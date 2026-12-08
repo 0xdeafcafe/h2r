@@ -17,6 +17,9 @@ pub mod auto;
 mod blockout_live;
 pub mod camera;
 pub(crate) mod display;
+pub mod exit;
+pub mod figure;
+pub mod fly_out;
 pub mod input;
 pub mod issues;
 pub mod launch;
@@ -25,6 +28,8 @@ pub mod mode;
 pub mod pair;
 pub mod objects;
 pub mod overlays;
+pub mod shading;
+pub mod env_sync;
 pub mod pane_size;
 pub mod picture;
 pub mod session;
@@ -62,6 +67,7 @@ pub mod light_tools;
 pub mod stage;
 pub mod stage_act;
 mod subject;
+mod sim_pause;
 mod light_reload;
 pub use edits::Apply;
 #[cfg(test)]
@@ -113,6 +119,13 @@ pub const MOVE_EVERY: Duration = Duration::from_millis(16);
 /// A pause holds this long at most before the game resumes by itself
 /// (the agent's limit; docs/extensions/agent/agent-api.md "Control").
 pub const PAUSE_MAX_MS: u64 = 600_000;
+
+/// The game's `sim.mount` (`game_core::sim_mount`): the simulation mounted
+/// or at rest, the picture drawn every frame either way.
+pub const SIM_MOUNT: &str = "sim.mount";
+/// The game's `superbounce.set` (`game_superbounce::superbounce_mode`):
+/// Walk here with Superbounce forces the mode on in the own game.
+pub const SUPERBOUNCE_SET: &str = "superbounce.set";
 /// Ticks into a level before a launched game's player is moved to the
 /// chosen spawn (the level's first ticks run its start-up scripts).
 pub const SPAWN_AFTER_TICKS: u64 = 30;
@@ -304,6 +317,9 @@ pub struct Play {
     pub world_cut: world_cut::Cut,
     /// Next read of the binary stream's writer counters over the control link.
     next_live_status: Instant,
+    /// When the own game in Forge's object pool is read next
+    /// (`play::forge::pool_due`).
+    next_forge_pool: Instant,
     /// Scenario datum from edit.map, for the placement paths in edit.batch.
     scenario_tag: Option<String>,
     pub session: Option<SessionKind>,
@@ -327,6 +343,11 @@ pub struct Play {
     /// We hold `session.claim`.
     pub controller: bool,
     pub paused: bool,
+    /// The own game's simulation is paused in place (`play::sim_pause`):
+    /// unmounted, the picture live, the editor camera free.
+    sim_paused: bool,
+    /// The Spartan is being read before an unmount (`play::figure`).
+    figure_wait: Option<figure::Then>,
     /// The launched game, its log, and the spawn it waits for.
     child: Option<launch::OwnedChild>,
     child_endpoint: Option<Endpoint>,
@@ -338,6 +359,16 @@ pub struct Play {
     camera_refused: Option<Instant>,
     /// The launched game's level and whether it runs in editor mode.
     own_game: Option<(String, bool)>,
+    /// The map whose game at rest was last asked for (`drive_rest`).
+    rest_tried: Option<String>,
+    /// When the game at rest that exited is started again (`play::exit`).
+    rest_due: Option<Instant>,
+    /// The Spartan's eye while the World shows it (`play::fly_out`): the
+    /// flight out of his head starts there.
+    spartan: Option<camera::Pose>,
+    /// When the launched game was spawned: one that ran [`exit::STEADY`]
+    /// has its restart owed again.
+    spawned_at: Option<Instant>,
     /// "Halo 2 running on {level}" has been printed for the launched game.
     own_announced: bool,
     /// The launched game boots in Forge (`h2 play --forge`).
@@ -369,6 +400,9 @@ pub struct Play {
     spawn_after_tick: u64,
     /// A warm game's player has been put at the editor camera for this Play.
     warm_placed: bool,
+    /// The game's Superbounce mode is forced on (`superbounce.set`), for a
+    /// Walk here with Superbounce; Stop gives it back to the game's type.
+    superbounce_forced: bool,
     /// When a warm game is next asked to stay paused, and when the machine's
     /// memory is next looked at (`warm::KEEP_PAUSED_EVERY`, `PRESSURE_EVERY`).
     warm_pause_at: Option<Instant>,
@@ -432,6 +466,7 @@ impl Play {
             status_activation: None,
             world_cut: world_cut::Cut::default(),
             next_live_status: Instant::now(),
+            next_forge_pool: Instant::now(),
             scenario_tag: None,
 
             session: None,
@@ -446,6 +481,8 @@ impl Play {
             reload: Vec::new(),
             controller: false,
             paused: false,
+            sim_paused: false,
+            figure_wait: None,
             child: None,
             child_endpoint: None,
             launched_h2: None,
@@ -469,11 +506,16 @@ impl Play {
             playtest_consent: false,
             spawn_after_tick: 0,
             warm_placed: false,
+            superbounce_forced: false,
             warm_pause_at: None,
             warm_pressure_at: None,
             spawn_deadline: None,
             pause_on_return: false,
             launches: 0,
+            rest_tried: None,
+            rest_due: None,
+            spartan: None,
+            spawned_at: None,
             h2_path: String::new(),
             bots: None,
             world_size: None,
@@ -545,7 +587,7 @@ impl Play {
         use LinkTone as Tone;
 
         let paired = self.is_paired();
-        let paused = paired && self.paused;
+        let paused = paired && (self.paused || self.sim_paused);
         // The game this editor just started is on its way up: the pill says
         // so, in step with the status line, until the link is paired.
         // That is the child process and its level, whatever the load does to
@@ -690,6 +732,12 @@ impl Play {
     }
 
     /// Leave a UI request for the next update.
+    /// The newest request still queued (tests).
+    #[cfg(test)]
+    pub(crate) fn queued_last(&self) -> Option<&Request> {
+        self.queue.last()
+    }
+
     pub fn request(&mut self, r: Request) {
         if matches!(r, Request::Edit(false) | Request::Unpair) {
             self.objects.cancel_unsent();
@@ -980,12 +1028,18 @@ impl Play {
             map_dir: Some(map_dir),
             editor: true,
             variant_file,
-            bots: self.bots,
+            bots: app
+                .pairing
+                .bots_next
+                .take()
+                .and_then(|n| boot::editor_bots::Request::new(n, boot::editor_bots::Difficulty::default()).ok())
+                .or(self.bots),
             forge: false,
             map_variant_file: None,
             size: self.world_size,
             hold: std::mem::take(&mut app.pairing.hold_next),
             walkthrough: false,
+            audio: app.pairing.game_audio,
             film: None,
         })
     }
@@ -1017,6 +1071,7 @@ impl Play {
         match l.spawn(&log) {
             Ok(child) => {
                 self.child = Some(child);
+                self.spawned_at = Some(Instant::now());
                 self.log_path = Some(log.clone());
                 self.last_command = Some(line.clone());
                 let endpoint = Endpoint::Unix(l.socket.clone());
@@ -1112,19 +1167,201 @@ impl Play {
         }
     }
 
-    /// The game is over (Stop, or it ended on its own): the World draws the
-    /// map again and the input goes back to Studio
-    /// (docs/apps/studio/game-view.md, "In the viewport").
+    /// The game is over (Stop, or it ended on its own): the World stays the
+    /// game's picture, on the editor camera, and the input goes back to
+    /// Studio (docs/apps/studio/game-view.md, "In the viewport").
     pub(crate) fn back_to_map(app: &mut App) {
-        app.frame.world.asked = crate::app::world::Source::Draft;
+        app.frame.world.asked = crate::app::world::Source::Game;
         app.pairing.input.request_release();
     }
 
+    /// Whether the own game can rest with its simulation unmounted
+    /// (`sim.mount`): Stop then unmounts it in place and the picture goes
+    /// on drawing the Editor camera.
+    pub(crate) fn rests(&self) -> bool {
+        self.own_game() && self.is_paired() && self.has_method(SIM_MOUNT)
+    }
+
+    /// Mounts (`true`) or unmounts the own game's simulation in place
+    /// (`sim.mount`; docs/apps/studio/game-view.md, "The game at rest").
+    fn mount(&mut self, app: &mut App, on: bool) {
+        app.pairing.held = !on;
+        if on {
+            // Play replaces the Spartan left standing.
+            app.pairing.figure = None;
+            self.sim_paused = false;
+        }
+        self.call(SIM_MOUNT, json!({"mounted": on}), Purpose::Control("mount"));
+        if !on {
+            self.apply_superbounce(false);
+        }
+    }
+
+    /// Superbounce for a walk: `true` forces the game's mode on, so its
+    /// assist, readout and guide run on this map whatever the game type;
+    /// `false` gives the mode back to the game type when a walk forced it.
+    fn apply_superbounce(&mut self, on: bool) {
+        if !self.has_method(SUPERBOUNCE_SET) || !self.own_game() {
+            return;
+        }
+        if on {
+            self.call(SUPERBOUNCE_SET, json!({"on": true}), Purpose::Control("superbounce"));
+        } else if self.superbounce_forced {
+            self.call(SUPERBOUNCE_SET, json!({"on": null}), Purpose::Control("superbounce"));
+        }
+        self.superbounce_forced = on;
+    }
+
+    /// The "Game audio" setting (the Game menu's, `game.settings
+    /// {game_audio}`): whether the own game opens the audio device. The
+    /// device is opened at boot, so a game at rest (or kept warm) is ended
+    /// and starts again on the open map with the new flag; a game being
+    /// played, or still booting, keeps its sound until the next start.
+    pub fn set_game_audio(&mut self, app: &mut App, on: bool) {
+        if app.pairing.game_audio == on {
+            return;
+        }
+        app.pairing.game_audio = on;
+        let state = if on { "on" } else { "off" };
+        let resting = self.child.is_some() && matches!(app.pairing.play_state, PlayState::Idle | PlayState::Warm);
+        if resting {
+            app.info(format!("Game audio {state}: the live view starts again"));
+            self.release_game(app, WarmEvent::Release);
+            self.rest_tried = None;
+        } else {
+            app.info(format!("Game audio {state}: from the next start of the game"));
+        }
+    }
+
+    /// Once a frame: the open map's game boots at rest in the background,
+    /// so Play drops in at once. Its picture is not shown at rest: Studio
+    /// draws the World with the same renderer.
+    /// Once per map: a failure stays said (with Retry) until Retry or
+    /// another map; a connected game, a game of Studio's already running or
+    /// booting, or `live_world` off starts nothing.
+    fn drive_rest(&mut self, app: &mut App, now: Instant) {
+        if !app.pairing.live_world || self.child.is_some() || self.is_paired() || app.pairing.play_state != PlayState::Idle {
+            return;
+        }
+        let Some(map) = app.session.map_name().map(str::to_owned) else { return };
+        if self.rest_due.is_some_and(|due| now < due) || self.rest_tried.as_deref() == Some(map.as_str()) {
+            return;
+        }
+        // A start of its own, not the restart after an exit: the last
+        // exit and its count are another game's.
+        if self.rest_due.take().is_none() {
+            app.pairing.exited = None;
+            app.pairing.restarts = 0;
+        }
+        self.rest_tried = Some(map);
+        // Studio draws the World itself at rest; this game is only kept
+        // ready so Play drops in at once.
+        app.pairing.requests.push(Request::StartAtRest);
+    }
+
+    /// The own game exited without Studio ending it: the Log and
+    /// `session.log` say how (`play::exit`), the World shows Studio's own
+    /// frame with the reason, and a game at rest is started again
+    /// once, after [`exit::BACKOFF`]. A game that was playing, or a second
+    /// exit in a row, waits for **Restart**.
+    fn child_exited(&mut self, app: &mut App, exited: exit::Exited, now: Instant) {
+        let mut lines = exited.log_lines().into_iter();
+        if let Some(head) = lines.next() {
+            app.error(head);
+        }
+        for line in lines {
+            app.log_only(line);
+        }
+        let at_rest = app.pairing.held && app.pairing.play_state != PlayState::Playing;
+        if self.spawned_at.is_some_and(|t| now.saturating_duration_since(t) >= exit::STEADY) {
+            app.pairing.restarts = 0;
+        }
+        let level = self.own_game.as_ref().map(|(level, _)| level.clone());
+        match exit::after(at_rest && app.pairing.live_world, app.pairing.restarts) {
+            exit::After::Restart(delay) => {
+                app.pairing.restarts += 1;
+                app.pairing.start_failure = None;
+                self.rest_due = Some(now + delay);
+                self.rest_tried = None;
+            }
+            exit::After::Stop => {
+                self.rest_due = None;
+                app.pairing.start_failure = Some(match (&level, self.is_paired()) {
+                    (Some(level), false) => format!("The live view closed before it showed {level}. {}", exited.why),
+                    _ => exited.why.clone(),
+                });
+            }
+        }
+        app.pairing.exited = Some(exited);
+        self.child = None;
+        self.spawned_at = None;
+        self.child_gone(app);
+        Self::back_to_map(app);
+    }
+
+    /// Once a frame: while the World shows the Spartan's view (the game's
+    /// picture on Player) his eye is kept; the frame it stops (Stop,
+    /// Free or Editor picked) the editor camera is put in his
+    /// eye with his lens and flies out behind him (`play::fly_out`).
+    fn drive_fly_out(&mut self, app: &mut App) {
+        let shows = self.is_paired()
+            && app.frame.world.asked == crate::app::world::Source::Game
+            && app.pairing.view.mode() == camera::Mode::Player;
+        if shows {
+            if let Some(eye) = spartan_eye(app) {
+                self.spartan = Some(eye);
+            }
+            return;
+        }
+        let Some(from) = self.spartan.take() else { return };
+        let fov = app.camera_fov();
+        let to = fly_out::third_person(from.eye, from.yaw, fov, |ray| app.session.surface_hit(ray));
+        let flight = fly_out::Flight::new(from, to);
+        *app.session.camera_mut() = flight.camera();
+        app.pairing.flight = Some(flight);
+    }
+
+    /// Whether the game at rest that exited is to be started again.
+    pub fn restarting(&self) -> bool {
+        self.rest_due.is_some()
+    }
+
+    /// The World's Restart: boot the open map's game again.
+    pub fn retry_rest(&mut self, app: &mut App) {
+        self.rest_tried = None;
+        self.rest_due = None;
+        app.pairing.restarts = 0;
+        app.pairing.exited = None;
+        app.pairing.start_failure = None;
+    }
+
     /// Stop: the World returns to the map at once. A game Studio started
-    /// stays loaded and paused for the next Play when "Keep the game loaded
-    /// after Stop" is on; a boot under way, or the setting off, ends it.
+    /// stays loaded for the next Play when "Keep the game loaded after Stop"
+    /// is on (at rest when it offers `sim.mount`, else paused); a boot under
+    /// way, or the setting off, ends it.
     fn stop_request(&mut self, app: &mut App) {
         let state = app.pairing.play_state;
+        // A game that rests: Stop unmounts the simulation in place and the
+        // picture returns to the Editor camera, at rest. Nothing is ended,
+        // unless the setting is off.
+        if app.pairing.keep_game_loaded && self.rests() && state != PlayState::Booting {
+            app.pairing.play_state = state.next(WarmEvent::Stop { keep: true });
+            self.waiting = Waiting::Idle;
+            self.pending_spawn = None;
+            self.warm_placed = false;
+            // The Spartan stays in the game's world in his pose: read now
+            // (unless Pause already did), the unmount follows the answer.
+            app.pairing.held = true;
+            if std::mem::take(&mut self.sim_paused) {
+                self.call(SIM_MOUNT, json!({"mounted": false}), Purpose::Control("mount"));
+                self.apply_superbounce(false);
+            } else {
+                self.keep_figure(app, figure::Then::Stop);
+            }
+            app.pairing.view.choose(camera::Mode::Editor, None);
+            Self::back_to_map(app);
+            return;
+        }
         let keep = app.pairing.keep_game_loaded
             && self.own_game()
             && self.is_paired()
@@ -1165,6 +1402,7 @@ impl Play {
             .own_game
             .as_ref()
             .is_some_and(|(level, _)| here.is_some_and(|map| map.eq_ignore_ascii_case(level)));
+        let rests = self.rests();
         if !app.pairing.keep_game_loaded {
             app.log_debug("the kept engine ended: the setting is off");
             self.release_game(app, WarmEvent::Release);
@@ -1177,7 +1415,7 @@ impl Play {
                 app.log_debug("the kept engine ended: the machine is short of memory");
                 self.release_game(app, WarmEvent::Release);
             }
-        } else if !self.paused && self.is_paired() && self.warm_pause_at.is_none_or(|due| now >= due) {
+        } else if !rests && !self.paused && self.is_paired() && self.warm_pause_at.is_none_or(|due| now >= due) {
             self.warm_pause_at = Some(now + warm::KEEP_PAUSED_EVERY);
             self.pause();
         }
@@ -1222,6 +1460,8 @@ impl Play {
     }
 
     fn child_gone(&mut self, app: &mut App) {
+        self.sim_paused = false;
+        self.figure_wait = None;
         app.pairing.play_state = app.pairing.play_state.next(WarmEvent::Gone);
         self.warm_placed = false;
         self.film_gone(app);
@@ -1288,27 +1528,10 @@ impl Play {
             app.update.set_game_stale(true);
         }
         if let Some(c) = &mut self.child
-            && let Ok(Some(code)) = c.try_wait()
+            && let Ok(Some(status)) = c.try_wait()
         {
-            app.log_debug(format!(
-                "the live view's engine exited ({code}){}",
-                self.log_path
-                    .as_ref()
-                    .map(|p| format!("; its log: {}", p.display()))
-                    .unwrap_or_default()
-            ));
-            // Gone before the link came up: the World says so, in the
-            // editor's words; the log path stays in the Log.
-            if !self.is_paired()
-                && let Some((level, _)) = &self.own_game
-            {
-                app.pairing.start_failure = Some(format!(
-                    "The live view closed before it showed {level} ({code})."
-                ));
-            }
-            self.child = None;
-            self.child_gone(app);
-            Self::back_to_map(app);
+            let exited = exit::Exited::of(&status, self.log_path.as_deref());
+            self.child_exited(app, exited, now);
         }
         self.announce_own_game(app);
         self.warm_upkeep(app, now);
@@ -1318,6 +1541,7 @@ impl Play {
             self.on_event(app, e);
         }
         self.follow_open_map(app);
+        self.forge_pool_tick(app, now);
         self.film_tick(app, now);
         if let Some(stream) = app.pairing.mirror.clone() {
             let previous_epoch = app.pairing.shown.as_ref().map(|sample| sample.epoch);
@@ -1352,8 +1576,13 @@ impl Play {
         self.send_maps_rescan(app);
         self.send_script_preview(app, now);
         self.send_shader_overrides(app);
+        self.drive_fly_out(app);
+        app.apply_camera_lens();
+        self.drive_rest(app, now);
         self.drive_camera(app);
         self.drive_blockout(app);
+        self.shading_pump(app);
+        self.env_pump(app);
         self.drive_overlays(app);
         self.drive_pane_size(app);
         self.drive_input(app);
@@ -1413,7 +1642,7 @@ impl Play {
                 if matches!(r, Request::Stop) {
                     Self::back_to_map(app);
                 }
-                if matches!(r, Request::StartOwn | Request::StartWalkthrough) {
+                if matches!(r, Request::StartOwn | Request::StartWalkthrough | Request::Launch(_)) {
                     app.pairing.start_failure = Some(why.to_owned());
                 }
                 app.error(why);
@@ -1451,6 +1680,21 @@ impl Play {
                         app.error(format!("Package preview: {why}"));
                     }
                 }
+                Request::StartAtRest => {
+                    // Booted held: the level's load unmounts the simulation
+                    // and the picture is the Editor camera's.
+                    app.pairing.hold_next = true;
+                    app.pairing.view.choose(camera::Mode::Editor, None);
+                    match self.start_own(app) {
+                        Ok(()) => app.pairing.start_failure = None,
+                        Err(why) => {
+                            app.pairing.hold_next = false;
+                            app.error(format!("Live view: {why}"));
+                            app.pairing.start_failure = Some(why);
+                        }
+                    }
+                }
+                Request::GameAudio(on) => self.set_game_audio(app, on),
                 Request::StartOwn | Request::StartWalkthrough | Request::StartOwnVariant(_) => {
                     app.pairing.hold_next = false;
                     let started = match &r {
@@ -1503,8 +1747,8 @@ impl Play {
                 Request::Vr(op) => self.vr_request(app, op),
                 Request::Bench(op) => self.bench_request(app, op),
                 Request::VrEditor(op) => self.editor_request(app, op),
-                Request::Pause => self.pause(),
-                Request::Resume => self.resume(),
+                Request::Pause => self.pause_request(app),
+                Request::Resume => self.resume_request(app),
                 Request::Step(ticks) => self.step(ticks),
                 Request::MovePlayer(request) => {
                     if let Err(why) = self.send_player_move(app, request) {
@@ -1512,6 +1756,17 @@ impl Play {
                     }
                 }
                 Request::PlayHere => self.teleport_to_camera(app),
+                Request::WalkHere(at) => self.walk_here(app, at),
+                Request::Launch(variant) => {
+                    app.pairing.hold_next = false;
+                    app.pairing.start_failure = None;
+                    app.pairing.view.choose(camera::Mode::Player, None);
+                    app.frame.world.asked = crate::app::world::Source::Game;
+                    if let Err(why) = self.start_own_variant(app, variant.as_deref()) {
+                        app.error(format!("Launch: {why}"));
+                        app.pairing.start_failure = Some(why);
+                    }
+                }
                 Request::Film(op) => self.film_request(app, op),
                 Request::PlayerMoveRefused(scope, why) => {
                     if scope == self.move_context(app) {
@@ -1630,7 +1885,7 @@ impl Play {
             "socket": self.endpoint().map(ToString::to_string),
             "map": self.map(),
             "phase": at.map(|a| format!("{:?}", a.phase).to_lowercase()),
-            "paused": at.map(|a| a.paused),
+            "paused": at.map(|a| a.paused || self.sim_paused),
             "tick": at.map(|a| a.tick.unwrap_or(a.ticks)),
             "matches": match self.map_match(app) {
                 MapMatch::Same => "same",
@@ -1853,11 +2108,12 @@ impl Play {
                         self.camera_refused = None;
                         return;
                     }
-                    "overlays" => return,
+                    _ if quiet_control(what) => return,
                     _ => {}
                 }
                 app.info(format!("game: {what}"));
             }
+            (Purpose::Figure(then), result) => self.figure_answer(app, then, result),
             (Purpose::Rules, result) => self.rules_answer(app, result),
             (Purpose::LightingReload, result) => self.lighting_reload_answer(app, result),
             (Purpose::ShaderOverride(program), result) => {
@@ -1882,6 +2138,7 @@ impl Play {
             (Purpose::LightTools, result) => self.light_tools_answer(app, method, result),
             (Purpose::Forge, result) => self.forge_propose_answer(app, result),
             (Purpose::ForgeThings, result) => self.forge_things_answer(app, result),
+            (Purpose::ForgeCapacity, result) => self.forge_capacity_answer(app, result),
             (Purpose::Film(what), result) => self.film_answer(app, what, result),
             (Purpose::Other, _) if method == agent_proto::editor::method::MARKS => {}
             (Purpose::Other, Ok(v)) if method == agent_proto::method::MAPS_RESCAN => {
@@ -2089,13 +2346,20 @@ impl Play {
         if self.waiting == Waiting::Reload || !self.is_paired() {
             return;
         }
+        // The wait counts from the level's gameplay: a level still loading
+        // (the first load of a map outlasts the wait) is not a player that
+        // never came.
+        let loaded = self.status.as_ref().is_some_and(|s| s.at.phase == Phase::Gameplay);
+        if !loaded {
+            self.spawn_deadline = Some(Instant::now() + SPAWN_WAIT);
+        }
         let deadline = *self
             .spawn_deadline
             .get_or_insert_with(|| Instant::now() + SPAWN_WAIT);
         if Instant::now() >= deadline {
             self.abandon_spawn(
                 app,
-                "timed out waiting for the local player to reach the chosen spawn",
+                "timed out waiting for the local player to reach the chosen spawn; the game keeps running",
             );
             return;
         }
@@ -2114,10 +2378,14 @@ impl Play {
             self.abandon_spawn(app, &format!("moving the local player needs {missing}"));
             return;
         }
+        let at_rest = app.pairing.held;
         let Some(s) = &self.status else { return };
+        // A game at rest (the simulation unmounted) ticks no more: the tick
+        // gates would wait for a count that never comes. The move needs the
+        // local player, which the gates below check.
+        let ticked = at_rest || (s.at.map_ticks >= SPAWN_AFTER_TICKS && s.at.ticks >= self.spawn_after_tick);
         if s.at.phase != Phase::Gameplay
-            || s.at.map_ticks < SPAWN_AFTER_TICKS
-            || s.at.ticks < self.spawn_after_tick
+            || !ticked
             || self.session.is_none()
             || !self.edits.journal_ready
             || self.map_match(app) != MapMatch::Same
@@ -2188,6 +2456,23 @@ impl Play {
         self.player_here(app, pos, false);
     }
 
+    /// **Walk here**: the game at rest mounts its simulation in place and
+    /// the Spartan stands at `at` (else the ground under the camera's
+    /// focus), facing the camera's heading; the World shows his view. Stop
+    /// unmounts it and the editor camera flies out of his head where he
+    /// stands (`play::fly_out`).
+    pub fn walk_here(&mut self, app: &mut App, at: Option<Vec3>) {
+        let pos = at.unwrap_or_else(|| ground(app, app.session.camera().target));
+        if std::mem::take(&mut app.pairing.held) {
+            app.pairing.figure = None;
+            self.resume();
+        }
+        app.pairing.view.choose(camera::Mode::Player, None);
+        app.frame.world.asked = crate::app::world::Source::Game;
+        self.player_here(app, pos, true);
+        self.apply_superbounce(app.pairing.superbounce);
+    }
+
     /// Move the player to the ground under the camera's focus.
     pub fn teleport_to_camera(&mut self, app: &mut App) {
         let p = ground(app, app.session.camera().target);
@@ -2206,6 +2491,10 @@ impl Play {
         );
     }
     pub fn resume(&mut self) {
+        // A game at rest runs once its simulation is mounted again.
+        if self.has_method(SIM_MOUNT) && self.own_game() {
+            self.call(SIM_MOUNT, json!({"mounted": true}), Purpose::Control("mount"));
+        }
         if self.controls().resume.is_some() {
             return;
         }
@@ -2244,6 +2533,39 @@ impl Play {
 /// The one quiet line while Studio's engine prepares the live view of
 /// `level`: the World's pill, the bar's link and the Game panel say the
 /// same (docs/apps/studio/design-standards.md, "Editor words").
+/// The Spartan's eye in the displayed sample: the game's first view of the
+/// first player (`render.view`'s conventions, the lens in the game's
+/// measure), else the player's unit at eye height along its aim.
+pub(crate) fn spartan_eye(app: &App) -> Option<camera::Pose> {
+    let shown = app.pairing.shown.as_ref()?;
+    let view = shown.cameras.iter().find(|v| v.key >> 16 == 0 && (v.key >> 8) & 0xff == 0);
+    let pose = match view {
+        Some(v) => {
+            let f = geometry::normalize(v.forward);
+            camera::Pose { eye: v.position, yaw: f[1].atan2(f[0]), pitch: f[2].clamp(-1.0, 1.0).asin(), fov: crate::camera::lens_of(v.fov) }
+        }
+        None => {
+            let (player, object) = app.pairing.player()?;
+            let a = player.aim;
+            let eye = [object.position[0], object.position[1], object.position[2] + 0.62];
+            camera::Pose { eye, yaw: a[1].atan2(a[0]), pitch: a[2].clamp(-1.0, 1.0).asin(), fov: app.camera_fov() }
+        }
+    };
+    (pose.eye.iter().all(|v| v.is_finite()) && pose.yaw.is_finite() && pose.pitch.is_finite() && pose.fov.is_finite()).then_some(pose)
+}
+
+/// The controls sent once a frame or once an input event (the overlays,
+/// the captured pad at up to 30 Hz, the pane's size, the live engine
+/// settings, the environment and shading sliders that send on each drag step): their answers make no console line, or the console fills
+/// with one every few milliseconds. Capture and release say so once
+/// (`play::input`).
+pub(crate) fn quiet_control(what: &str) -> bool {
+    matches!(what, "overlays" | "input" | "size" | "live" | "environment" | "shading")
+}
+
+/// The World's one quiet line until the game's first frame of the level.
+pub const STARTING: &str = "Starting the game\u{2026}";
+
 pub fn preparing(level: &str) -> String {
     format!("Preparing the live view of {level}\u{2026}")
 }

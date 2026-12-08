@@ -64,23 +64,23 @@ const METHODS: &[MethodDef] = &[
     ),
     def(
         m::GAME_PLAY,
-        "Play the open document in the game (F5). With a session, focus or resume it; while it is starting or reconnecting the press is absorbed; with none, start this document's game or use the one running. A confirmation answers the current playtest prompt. Needs the window or --serve",
-        r#"{"confirm?":"send|cancel|load|open","prompt?":"integer"}"#,
-        r#"{"step":"launch|pair|resume|reload|ask","ask?":"send|load","prompt?":"integer","place?":"{pos,yaw,pitch}","why?":"string","answer?":"cancel|open"}"#,
+        "Play the open level. mode walk is Walk here: the Spartan in the game at rest at at (default the camera's ground point), facing the camera, the simulation mounted; superbounce true turns the Superbounce mode on there (assist, readout, guide), false off, default as the Play bar's Superbounce switch is; Stop returns to the editor camera behind him. mode launch is Launch: a fresh start of the level as a normal game, a campaign mission from its start, any other level in variant (a game type's or script's key or a .h2variant path, superbounce for the Superbounce game type; default the last chosen, else Slayer). With no mode: F5, focus or resume the session, or start this document's game; a confirmation answers the current playtest prompt. Needs the window or --serve",
+        r#"{"mode?":"walk|launch","at?":"[x,y,z] (walk)","superbounce?":"boolean (walk)","variant?":"string (launch)","confirm?":"send|cancel|load|open","prompt?":"integer"}"#,
+        r#"{"mode?":"walk|launch","at?":"[x,y,z]|null","superbounce?":"boolean (walk)","variant?":"string|null (the mode id launched)","requested?":"boolean","step?":"launch|pair|resume|reload|ask","ask?":"send|load","prompt?":"integer","place?":"{pos,yaw,pitch}","why?":"string","answer?":"cancel|open"}"#,
         "null",
     ),
     def(
         m::GAME_SETTINGS,
-        "Read or set the playtest spawn, pause on editor focus and whether Stop keeps the game loaded, paused, for the next Play (default true)",
-        r#"{"spawn?":"auto|level|resume|camera|selection","pause_while_editing?":"boolean","keep_game_loaded?":"boolean"}"#,
-        r#"{"spawn":"auto|level|resume|camera|selection","pause_while_editing":"boolean","keep_game_loaded":"boolean"}"#,
+        "Read or set the playtest spawn, pause on editor focus, whether Stop keeps the game loaded for the next Play (default true), and whether opening a map boots its game at rest so Play drops in at once (live_world, default true), and whether the game plays its sound (game_audio, default false; a game at rest starts again with it)",
+        r#"{"spawn?":"auto|level|resume|camera|selection","pause_while_editing?":"boolean","keep_game_loaded?":"boolean","live_world?":"boolean","game_audio?":"boolean"}"#,
+        r#"{"spawn":"auto|level|resume|camera|selection","pause_while_editing":"boolean","keep_game_loaded":"boolean","live_world":"boolean","game_audio":"boolean"}"#,
         r#"{"keep_game_loaded":false}"#,
     ),
     def(
         m::PLAY_STATE,
         "Where Studio's own game is around Play: idle (none), booting (starting on the open level), playing (its picture fills the World) or warm (kept loaded and paused after Stop; the World shows Studio's own render and the next Play unpauses it). A game Studio did not start is always idle. Works without a window",
         "{}",
-        r#"{"state":"idle|booting|playing|warm","keep_game_loaded":"boolean"}"#,
+        r#"{"state":"idle|booting|playing|warm","keep_game_loaded":"boolean","paused":"boolean","figure":"{tick,unit,definition,position,forward,up,scale,animation:{graph,index,frame}|null,weapon}|null (the Spartan Stop or Pause left standing)"}"#,
         "null",
     ),
     def(
@@ -103,6 +103,20 @@ const METHODS: &[MethodDef] = &[
         r#"{"op":"enable|disable|status|perf|pose|capture|recordings|replay|replay_stop","file?":"string, a recording's name","lan?":"boolean","yaw_deg?":"number","pitch_deg?":"number","head?":"[x, y, z] metres","hands?":"boolean","view?":"eyes|left|right|wide","fov_deg?":"number","projection?":"fisheye|stereographic|panini|rectilinear","size?":"[width, height]","level?":"boolean","hud?":"boolean"}"#,
         r#"{"requested":"boolean","state?":"object, the section's state for status"}"#,
         r#"{"op":"enable"}"#,
+    ),
+    def(
+        m::GAME_PAUSE,
+        "Pause while playing (the Play bar's Pause, P): the own game's simulation freezes in place (no ticks, the picture held live), the Spartan stays where he stands, and the World's camera leaves his head for the free editor camera. game.resume carries on from the same tick; play.state and game.status report paused. Refused unless the game Studio started is playing. Needs the window or --serve",
+        "{}",
+        r#"{"requested":"boolean"}"#,
+        "null",
+    ),
+    def(
+        m::GAME_RESUME,
+        "Resume a game paused with game.pause: the simulation runs on from the same tick and the World shows the player's view again",
+        "{}",
+        r#"{"requested":"boolean"}"#,
+        "null",
     ),
     def(
         m::GAME_CONTROL,
@@ -141,6 +155,8 @@ fn call(app: &mut App, method: &str, p: &P) -> Reply {
         m::PLAY_STATE => Ok(json!({
             "state": app.pairing.play_state.name(),
             "keep_game_loaded": app.pairing.keep_game_loaded,
+            "paused": app.pairing.published.as_ref().is_some_and(|v| v["paused"] == true),
+            "figure": app.pairing.figure.as_ref().map(|f| f.wire()),
         })),
         m::GAME_CONNECT => {
             need_window(app)?;
@@ -182,6 +198,18 @@ fn call(app: &mut App, method: &str, p: &P) -> Reply {
             });
             Ok(json!({ "requested": requested }))
         }
+        m::GAME_PAUSE | m::GAME_RESUME => {
+            let pause = method == m::GAME_PAUSE;
+            need_window(app)?;
+            let paused = app.pairing.published.as_ref().is_some_and(|v| v["paused"] == true);
+            if app.pairing.play_state != crate::play::warm::PlayState::Playing {
+                return Err(err(code::REFUSED, "no game of Studio's is playing"));
+            }
+            if pause == paused {
+                return Err(err(code::REFUSED, if pause { "the game is already paused" } else { "the game is not paused" }));
+            }
+            enqueue(app, if pause { Request::Pause } else { Request::Resume })
+        }
         m::GAME_DISCONNECT => {
             need_window(app)?;
             let request = match p.opt_str("leave")? {
@@ -194,6 +222,14 @@ fn call(app: &mut App, method: &str, p: &P) -> Reply {
             Ok(json!({ "requested": true }))
         }
         m::GAME_PLAY => {
+            match p.opt_str("mode")? {
+                Some("walk") => return walk(app, p),
+                Some("launch") => return launch(app, p),
+                Some(other) => {
+                    return Err(err(code::INVALID_PARAMS, format!("mode is walk or launch, not {other}")));
+                }
+                None => {}
+            }
             let (_, link) = need_window(app)?;
             if let Some(why) = Request::Play.refusal(link) {
                 return Err(err(code::REFUSED, why));
@@ -259,6 +295,14 @@ fn call(app: &mut App, method: &str, p: &P) -> Reply {
             if p.get("keep_game_loaded").is_some() {
                 app.pairing.keep_game_loaded = p.bool("keep_game_loaded")?;
             }
+            if p.get("live_world").is_some() {
+                app.pairing.live_world = p.bool("live_world")?;
+            }
+            let mut game_audio = app.pairing.game_audio;
+            if p.get("game_audio").is_some() {
+                game_audio = p.bool("game_audio")?;
+                app.pairing.requests.push(Request::GameAudio(game_audio));
+            }
             app.pairing.spawn = spawn;
             let name = match spawn {
                 None => "auto",
@@ -271,6 +315,8 @@ fn call(app: &mut App, method: &str, p: &P) -> Reply {
                 "spawn": name,
                 "pause_while_editing": app.pairing.pause_while_editing,
                 "keep_game_loaded": app.pairing.keep_game_loaded,
+                "live_world": app.pairing.live_world,
+                "game_audio": game_audio,
             }))
         }
         m::GAME_EDIT => {
@@ -410,6 +456,72 @@ pub(super) fn link_status(app: &App) -> Result<Value, RpcError> {
         status["link"]["elapsed_ms"] = json!(since.elapsed().as_millis());
     }
     Ok(status)
+}
+
+/// `game.play {mode: "walk", at?, superbounce?}`: **Walk here**, the Spartan
+/// in the game at rest at `at` (else the camera's ground point), facing the
+/// camera, with the Superbounce mode on in the game when `superbounce` (else
+/// as the Play bar's switch is).
+fn walk(app: &mut App, p: &P) -> Reply {
+    let at = p.opt_vec3("at")?;
+    // `superbounce` sets the Play bar's switch, which the walk reads: the
+    // Superbounce mode on in the game, its assist, readout and guide.
+    let superbounce = p
+        .get("superbounce")
+        .map(|v| v.as_bool().ok_or_else(|| err(code::INVALID_PARAMS, "superbounce is true or false")))
+        .transpose()?;
+    if !matches!(app.game_at(), crate::app::world::GameAt::Here) {
+        return Err(err(code::REFUSED, "wait until the live view of the level is ready"));
+    }
+    let before = app.pairing.superbounce;
+    if let Some(on) = superbounce {
+        app.pairing.superbounce = on;
+    }
+    if let Err(refusal) = enqueue(app, Request::WalkHere(at)) {
+        app.pairing.superbounce = before;
+        return Err(refusal);
+    }
+    Ok(json!({"mode": "walk", "at": at, "superbounce": app.pairing.superbounce, "requested": true}))
+}
+
+/// The level's kind, from its header: campaign, multiplayer or neither.
+fn level_kind(app: &App) -> Option<map::CacheType> {
+    app.session.source().and_then(|source| source.open().ok()).map(|map| map.header().cache_type)
+}
+
+/// `game.play {mode: "launch", variant?}`: **Launch**, a fresh start of the
+/// level as a normal game. A campaign mission starts from its start and
+/// takes no variant; any other level starts in `variant` (a game type's or
+/// script's key, or a `.h2variant` path), else the last one chosen, else
+/// Slayer, which the document keeps.
+fn launch(app: &mut App, p: &P) -> Reply {
+    launch_variant(app, p.opt_str("variant")?)
+}
+
+/// [`launch`] with the variant already read: the Playtests and Simulations
+/// panel's Play buttons call it too.
+pub(crate) fn launch_variant(app: &mut App, variant: Option<&str>) -> Reply {
+    use crate::play::mode::Mode;
+    let document = app.session.map_name().map(str::to_owned)
+        .ok_or_else(|| err(code::REFUSED, "open a scenario first"))?;
+    if level_kind(app) == Some(map::CacheType::Campaign) {
+        if variant.is_some() {
+            return Err(err(code::INVALID_PARAMS, "a campaign mission starts from its start and takes no variant"));
+        }
+        enqueue(app, Request::Launch(None))?;
+        return Ok(json!({"mode": "launch", "variant": null, "requested": true}));
+    }
+    let mode = match variant {
+        Some(v) if v.to_ascii_lowercase().ends_with(".h2variant") => Mode::Variant(v.into()),
+        Some(v) => Mode::from_params(None, Some(v), None)
+            .map_err(|why| err(code::INVALID_PARAMS, why))?
+            .unwrap_or_default(),
+        None => app.pairing.modes.launch_mode(&document),
+    };
+    let text = mode.variant_text().map_err(|why| err(code::REFUSED, why))?;
+    enqueue(app, Request::Launch(text))?;
+    app.pairing.modes.set(&document, mode.clone());
+    Ok(json!({"mode": "launch", "variant": mode.id(), "requested": true}))
 }
 
 pub(super) fn enqueue(app: &mut App, req: Request) -> Reply {

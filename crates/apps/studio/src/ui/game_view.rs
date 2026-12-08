@@ -1,6 +1,8 @@
-//! The Game panel's picture: the paired game's own frames, uploaded from
-//! the picture ring (`play::picture`) to a texture and drawn above the
-//! session controls (docs/apps/studio/game-view.md, "The connected game's picture").
+//! The Game panel's picture: the paired game's own frames, drawn above the
+//! session controls (docs/apps/studio/game-view.md, "The connected game's
+//! picture"). A surface frame is the game's shared surface itself, opened
+//! as a texture once per pair and drawn with no copy; a ring frame is
+//! uploaded to a texture of the panel's own (`play::picture`).
 //!
 //! With a pose Studio sent (Free and Editor cameras), the picture is
 //! edited like the viewport: the viewport's toolbar sits over it, and its
@@ -23,7 +25,7 @@ use scenario_edit::geometry::Camera;
 use crate::app::App;
 use crate::play::camera::Mode;
 use crate::play::input::{Frame, PadSample};
-use crate::play::picture::{Picture, State, Stats};
+use crate::play::picture::{Frame as PictureFrame, Picture, State, Stats, SurfaceFrame, SurfacePair};
 use crate::theme;
 use crate::viewport::{GizmoSurface, Gpu, Pointer, Press, ViewportView};
 
@@ -37,10 +39,19 @@ struct Texture {
     serial: u64,
 }
 
+/// A surface pair opened as this panel's two textures.
+struct SurfaceTextures {
+    serial: u64,
+    pair: std::sync::Arc<SurfacePair>,
+    ids: [ExternalTextureId; 2],
+    _textures: [wgpu::Texture; 2],
+}
+
 /// The picture's UI-only state.
 #[derive(Default)]
 pub struct GameViewUi {
     texture: Option<Texture>,
+    surface: Option<SurfaceTextures>,
     /// The line under the picture, as last drawn.
     pub line: String,
     /// The frame (`rev`, size) the texture holds.
@@ -103,18 +114,20 @@ impl GameViewUi {
                 ui.text_disabled("Drag to wipe between Viewport (left) and Game (right)");
             }
             let avail = ui.content_region_avail();
-            let aspect = w as f32 / h as f32;
             let info_height = ui.text_line_height_with_spacing() + super::tool_options::footer_height(app);
-            let room = [avail[0], (avail[1] - info_height).max(1.0)];
-            // The game renders at the pane's pixels; until a frame of that
-            // size arrives the old one is letterboxed, never stretched.
+            let room = [avail[0].max(1.0), (avail[1] - info_height).max(1.0)];
+            // The game renders at the pane's pixels and fills the pane;
+            // until a frame of that size arrives the old one fills it
+            // cropped to the pane's shape: square pixels, no bars, never
+            // stretched (`pane_size::cover`).
             let scale = ui.io().display_framebuffer_scale();
-            app.pairing.pane.want(Some([(room[0] * scale[0]) as u32, (room[1] * scale[1]) as u32]), now);
-            let size = crate::play::pane_size::letterbox(room, [w, h]);
-            let wide = size[0];
-            let mut origin = ui.cursor_screen_pos();
-            origin[0] += (avail[0] - wide).max(0.0) * 0.5;
-            ui.set_cursor_screen_pos(origin);
+            let pane_px = [(room[0] * scale[0]) as u32, (room[1] * scale[1]) as u32];
+            app.pairing.pane.want(Some(pane_px), now);
+            app.frame.world.drawn = Some(crate::play::pane_size::Drawn::of(pane_px, [w, h]));
+            let size = room;
+            let aspect = size[0] / size[1];
+            let uv = crate::play::pane_size::cover(room, [w, h]);
+            let origin = ui.cursor_screen_pos();
             let comparison_pose = aligned.as_ref().map(|(_, camera)| *camera);
             if let Some((wipe, camera)) = aligned {
                 // Both textures have the frame's aspect; use one rectangle
@@ -123,10 +136,10 @@ impl GameViewUi {
                     draw_wipe(ui, editor, texture, origin, size, wipe);
                 } else {
                     ui.text_disabled("The viewport render is unavailable");
-                    ui.image(texture, size);
+                    draw_picture(ui, texture, origin, size, uv);
                 }
             } else {
-                ui.image(texture, size);
+                draw_picture(ui, texture, origin, size, uv);
             }
             let hovered = ui.is_item_hovered();
             let mouse = ui.io().mouse_pos();
@@ -214,6 +227,9 @@ impl GameViewUi {
         if size.0 == 0 || size.1 == 0 {
             return None;
         }
+        if let Some(surface) = &frame.surface {
+            return self.surface_texture(picture, frame, surface, gpu);
+        }
         if self.texture.as_ref().is_none_or(|t| t.size != size) {
             let texture = gpu.device.create_texture(&wgpu::TextureDescriptor {
                 label: Some("game picture"),
@@ -277,6 +293,71 @@ impl GameViewUi {
         self.uploaded = Some((t.rev, [size.0, size.1]));
         Some(t.id.texture_id())
     }
+
+    /// A surface frame's texture: its pair opened as two textures once
+    /// (per picture and pair), the frame's slot drawn. A surface Metal
+    /// refuses is told to the picture, which opens the ring instead.
+    fn surface_texture(
+        &mut self,
+        picture: &Picture,
+        frame: &PictureFrame,
+        surface: &SurfaceFrame,
+        gpu: &mut Gpu<'_>,
+    ) -> Option<dear_imgui_rs::TextureId> {
+        let fresh = self
+            .surface
+            .as_ref()
+            .is_some_and(|s| s.serial == picture.serial() && std::sync::Arc::ptr_eq(&s.pair, &surface.pair));
+        if !fresh {
+            let textures = match surface_textures(&surface.pair, gpu.device) {
+                Ok(t) => t,
+                Err(why) => {
+                    picture.import_failed(why);
+                    return None;
+                }
+            };
+            let views = textures.each_ref().map(|t| t.create_view(&Default::default()));
+            let old = self.surface.take().map(|s| s.ids);
+            let mut ids = Vec::with_capacity(2);
+            for (i, view) in views.iter().enumerate() {
+                let id = match old {
+                    Some(old) => gpu.renderer.update_external_texture(old[i], view).map(|()| old[i]),
+                    None => gpu.renderer.register_external_texture(view),
+                };
+                match id {
+                    Ok(id) => ids.push(id),
+                    Err(e) => {
+                        picture.import_failed(format!("registering the game's surface: {e}"));
+                        return None;
+                    }
+                }
+            }
+            self.surface = Some(SurfaceTextures {
+                serial: picture.serial(),
+                pair: std::sync::Arc::clone(&surface.pair),
+                ids: [ids[0], ids[1]],
+                _textures: textures,
+            });
+        }
+        let s = self.surface.as_ref()?;
+        self.uploaded = Some((frame.rev, [frame.width, frame.height]));
+        Some(s.ids[surface.slot].texture_id())
+    }
+}
+
+/// The pair's surfaces as textures Studio samples.
+#[cfg(target_os = "macos")]
+fn surface_textures(pair: &SurfacePair, device: &wgpu::Device) -> Result<[wgpu::Texture; 2], String> {
+    let usage = wgpu::TextureUsages::TEXTURE_BINDING;
+    Ok([
+        pair.surfaces[0].texture(device, "game picture surface 0", usage)?,
+        pair.surfaces[1].texture(device, "game picture surface 1", usage)?,
+    ])
+}
+
+#[cfg(not(target_os = "macos"))]
+fn surface_textures(_: &SurfacePair, _: &wgpu::Device) -> Result<[wgpu::Texture; 2], String> {
+    Err("shared surfaces are macOS only".into())
 }
 
 /// The stream names the tick and camera rectangle in guest pixels. Only a
@@ -304,6 +385,14 @@ fn comparison_camera(app: &App, tick: Option<u64>, size: [u32; 2]) -> Result<Cam
     let mut camera = *app.session.camera();
     crate::play::presence::game_view(&mut camera, view);
     Ok(camera)
+}
+
+/// The game's picture filling `size` at `origin`: the frame's part `uv`
+/// (`pane_size::cover`), as one item the pointer hovers.
+fn draw_picture(ui: &Ui, texture: TextureId, origin: [f32; 2], size: [f32; 2], uv: [f32; 4]) {
+    ui.invisible_button("##game-view-picture", size);
+    let end = [origin[0] + size[0], origin[1] + size[1]];
+    ui.get_window_draw_list().add_image(texture, origin, end, [uv[0], uv[1]], [uv[2], uv[3]], theme::IMAGE);
 }
 
 fn draw_wipe(
@@ -456,7 +545,9 @@ pub(crate) fn editable(captured: bool, posed: bool) -> bool {
 }
 
 /// Editing in the picture, drawn from the pose Studio last sent: the
-/// gizmo over the selection, and the tools' presses. In Player there is
+/// placements' captions (hidden behind the level), the gizmo and the
+/// selection's bracket and label over the selection, and the tools'
+/// presses. In Player there is
 /// no pose to draw from, so the picture is only shown, bar an armed Forge
 /// palette item, whose ray comes from the game's camera sample for the
 /// displayed frame (`tick`).
@@ -470,6 +561,11 @@ fn edit(
     tick: Option<u64>,
 ) {
     let Some(pose) = app.pairing.view.drawn() else {
+        // The Spartan's own view: Bot superbounce spots stay on the picture.
+        if let Some(eye) = crate::play::spartan_eye(app) {
+            let camera = eye.camera(size[0] / size[1].max(1.0));
+            viewport.picture_spots(ui, app, &camera, origin, size);
+        }
         if palette_on_game(app) {
             if hovered && ui.is_mouse_clicked(MouseButton::Left) {
                 let m = ui.io().mouse_pos();
@@ -482,13 +578,16 @@ fn edit(
             return;
         }
         if hovered {
-            ui.set_item_tooltip("Choose the Free or Editor camera to edit in the picture");
+            ui.set_item_tooltip("Choose Free cam in the Camera menu to edit in the picture");
         }
         return;
     };
     let aspect = size[0] / size[1].max(1.0);
     let camera = pose.camera(aspect);
+    viewport.picture_overlays(ui, app, &camera, origin, size);
+    let captions = viewport.picture_labels(ui, app, &camera, origin, size);
     let (over, using) = viewport.picture_gizmo(ui, app, &camera, origin, size);
+    viewport.picture_selection(ui, app, &camera, origin, size, &captions);
     // Edit mode's wire and selection, over the game's picture.
     viewport.mesh_overlay(ui, app, GizmoSurface::Picture, &camera, origin, size);
     let io = ui.io();
@@ -509,6 +608,20 @@ fn edit(
             && !io.key_alt()
             && ui.is_mouse_double_clicked(MouseButton::Left),
     };
+    // The Editor camera flies, orbits and pans over the game's picture as
+    // over Studio's: the moved eye goes to the game at the next frame
+    // (`Play::drive_camera`).
+    if app.pairing.view.mode() == crate::play::camera::Mode::Editor {
+        let at = crate::viewport::CameraPointer {
+            hovered,
+            alt: io.key_alt(),
+            using_gizmo: using,
+            mouse: m,
+            ray: camera.ray(uv[0], uv[1], aspect),
+            height: size[1],
+        };
+        viewport.camera_input(ui, app, at);
+    }
     press_picture(app, viewport, &camera, uv, aspect, press);
 }
 

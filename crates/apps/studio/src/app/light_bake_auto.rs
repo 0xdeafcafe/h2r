@@ -9,7 +9,7 @@
 //! ```text
 //! frame ──> App::light_bake_auto_tick ──> scan when the session, the packages or the recipe changed
 //!                 │                          └─> Auto::observe: diff ──> Scheduler::edited
-//!                 └─> Scheduler::tick(JobRunner) ──> bake-lightmaps --gpu-share low (niced) ──> settle ──> reload
+//!                 └─> Scheduler::tick(JobRunner) ──> bake-lightmaps (pages: --gpu-share low, niced) ──> settle ──> reload
 //! ```
 //!
 //! What the bake sees is the map as the bake process loads it: the saved
@@ -133,7 +133,11 @@ impl JobRunner<'_> {
             Piece::Bsp(b) => (Bsps::One(*b), Vec::new()),
             Piece::Pages { bsp, pages, .. } => (Bsps::One(*bsp), pages.iter().copied().collect()),
         };
-        Some(BakeAsk { map, bsps, tier: DEFAULT_TIER.to_owned(), pages, background: true })
+        // A whole BSP (a first bake, a stale bundle) runs at the full
+        // share: low, it took 20 times as long (Coagulation BSP 0, 42 s
+        // against over 20 min). An edit's pages stay low beside the editor.
+        let background = matches!(piece, Piece::Pages { .. });
+        Some(BakeAsk { map, bsps, tier: DEFAULT_TIER.to_owned(), pages, background, memory: None, resume: false })
     }
 }
 
@@ -159,7 +163,7 @@ impl Runner for JobRunner<'_> {
     }
 
     fn cancel(&mut self, run: u64) {
-        let _ = self.0.light_bake_cancel(run);
+        let _ = self.0.light_bake_stop(run);
     }
 }
 
@@ -198,8 +202,8 @@ impl App {
         let data = self.data_root();
         let file = self.light_bake.store.read(map, &data)?;
         let lights = tags::bake_lights::read(&mut open).map_err(|e| format!("the skies and light fixtures do not read ({e})"))?;
-        let map_checksum = open.header().checksum;
         let name = open.header().name.clone();
+        let map_checksum = tags::bake_lights::native_map_checksum(&data, &name, open.header().checksum);
         let pairs = tags::lighting::bsp_lightmaps(&mut open).map_err(|e| format!("the BSP list does not read ({e})"))?;
         let mut inputs = Inputs {
             recipe: bake_dirty::recipe_fields(&file.resolved),
@@ -238,7 +242,8 @@ impl App {
     /// Advances the background bake: scans when the session, the packages
     /// or the recipe changed, and ticks the scheduler. Called each frame.
     pub fn light_bake_auto_tick(&mut self, now_ms: u64) {
-        if !self.light_bake.auto.enabled {
+        // The queue owns the GPU while it runs; the background bake waits.
+        if !self.light_bake.auto.enabled || self.light_bake.queue.active() {
             return;
         }
         let Some(map) = self.light_bake_map(None) else { return };

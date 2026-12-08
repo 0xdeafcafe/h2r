@@ -24,6 +24,8 @@ use native_render::options::{Clouds, RenderOptions};
 use native_render::program::ViewInputs;
 use native_render::{Frame, FrameOp, HostedFrame, Lighting, Renderer, Stage, StageWork};
 
+pub mod collision;
+
 /// The view the level is drawn from: game view 0 of player 0.
 pub const VIEW: ViewKey = ViewKey { kind: ViewKind::Game, player: 0, view: 0 };
 
@@ -64,6 +66,12 @@ pub trait LevelLayer: Send {
         None
     }
 
+    /// The frame's object shadow casters of its view, and the scene's map
+    /// epoch, as the graph hands the game's world stage its scene's
+    /// (`Stage::set_casters`; none under Shadows Off): the world's sun
+    /// frame casts them under Dynamic.
+    fn set_casters(&mut self, _map_epoch: u64, _casters: Vec<frame_scene::NearbyCaster>) {}
+
     /// The pass the layer is, as the game's stage of it says
     /// (`Stage::pass`): the sky's is `Pass::Sky`, which the clouds' sky
     /// cube replays (`Walk::sky_cube`) and `render.toggle pass.sky` skips.
@@ -83,6 +91,23 @@ pub trait LevelLayer: Send {
 /// A layer shared between the host that holds its state and the frames
 /// that draw it.
 pub type Shared = Arc<Mutex<dyn LevelLayer>>;
+
+/// What a host puts in the frame's scene before it is sealed, with the
+/// game's own stages that draw it: the frame graph hands those stages the
+/// sealed scene's rows and casters (`Stage::set_model_rows`,
+/// `Stage::set_casters`) as it does the game's. The sky model is one
+/// (game-render `native_objects_glue::host::HostSky`).
+pub trait SceneLayer: Send {
+    /// The layer's name for the frame report.
+    fn name(&self) -> &'static str;
+
+    /// Pushes into the open view of `scene` (its camera `camera`) and
+    /// returns the stages that draw what it pushed, each with its slot.
+    fn build(&mut self, scene: &mut SceneBuilder, camera: &RenderCamera) -> Vec<(Slot, Box<dyn Stage>)>;
+}
+
+/// A scene layer shared between its host and the frames.
+pub type SharedScene = Arc<Mutex<dyn SceneLayer>>;
 
 /// A layer made of a name and a closure, for hosts that hold their own state.
 pub struct FnLayer<F>(pub &'static str, pub F);
@@ -127,6 +152,18 @@ impl Stage for LayerStage {
 
     fn record_mirrored(&mut self, t: &ExternalAttachments, view: &ViewInputs) -> StageWork {
         self.drawn(t, view)
+    }
+
+    fn set_casters(&mut self, scene: &FrameScene, shadows: native_render::options::Shadows) {
+        let casters = if shadows == native_render::options::Shadows::Off {
+            Vec::new()
+        } else {
+            scene.nearby_casters.iter()
+                .filter(|(i, _)| scene.views.get(*i as usize).is_some_and(|v| v.key.kind == ViewKind::Game))
+                .map(|(_, c)| c.clone())
+                .collect()
+        };
+        self.layer.lock().unwrap_or_else(|e| e.into_inner()).set_casters(scene.id.map_epoch, casters);
     }
 
     fn record(&mut self, t: &ExternalAttachments, view: &ViewInputs) -> StageWork {
@@ -179,6 +216,9 @@ pub enum Sun {
 #[derive(Clone, Debug)]
 pub struct Look {
     pub sun: Sun,
+    /// The sun's strength (`sun_live::set_scale`, `render.sun`'s `scale`):
+    /// 1 the tag's.
+    pub sun_scale: f32,
     /// Toward the sky tag's own sun, which the world's day turns from;
     /// `None` leaves what was noted.
     pub tag_sun: Option<[f32; 3]>,
@@ -196,11 +236,26 @@ pub struct Look {
     /// level with no baked bundle): the game's frame has them from the
     /// bundle, so the host gives them or the clouds cast no shadow here.
     pub bounds: Option<[[f32; 3]; 2]>,
+    /// The game renderer's debug view the frame draws in
+    /// (`native_render::debug_mode`: `lit` the game's picture, `flat`,
+    /// `lightmap`, ...), as the game's `render.mode` sets it: in force for
+    /// the frame's draw and put back after ([`LevelFrame::draw`]).
+    pub debug: native_render::debug_mode::DebugMode,
 }
 
 impl Look {
     pub const fn noon() -> Self {
-        Self { sun: Sun::Hour(12.0), tag_sun: None, fog: None, clouds: None, sky: [0.45, 0.6, 0.85, 1.0], lighting: Lighting::Dynamic, bounds: None }
+        Self {
+            sun: Sun::Hour(12.0),
+            sun_scale: 1.0,
+            tag_sun: None,
+            fog: None,
+            clouds: None,
+            sky: [0.45, 0.6, 0.85, 1.0],
+            lighting: Lighting::Dynamic,
+            bounds: None,
+            debug: native_render::debug_mode::DebugMode::Lit,
+        }
     }
 
     /// The renderer's options for the look: the Lighting row's values
@@ -237,6 +292,7 @@ impl Look {
                 sun_live::set(yaw.to_radians(), pitch.to_radians());
             }
         }
+        sun_live::set_scale(self.sun_scale);
         sky_clouds::set(self.clouds);
         if let Some(bounds) = self.bounds {
             native_render::cloud_shadow::note_level(bounds);
@@ -247,6 +303,96 @@ impl Look {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A stage of the game's that a scene layer hands the frame.
+    struct Probe;
+
+    impl Stage for Probe {
+        fn name(&self) -> &'static str {
+            "probe"
+        }
+
+        fn record(&mut self, _: &ExternalAttachments, _: &ViewInputs) -> StageWork {
+            unreachable!("the test builds the frame and draws nothing")
+        }
+    }
+
+    /// Pushes one item with its rows, as the sky's planner does, and hands
+    /// back its stage for the after-lights slot.
+    struct Rows;
+
+    impl SceneLayer for Rows {
+        fn name(&self) -> &'static str {
+            "rows"
+        }
+
+        fn build(&mut self, scene: &mut SceneBuilder, camera: &RenderCamera) -> Vec<(Slot, Box<dyn Stage>)> {
+            use frame_scene::{InstanceKey, ItemKey, LayerItem, LayerOwner, LayerPass, PartFlags};
+            assert_eq!(camera.position, [1.0, 2.0, 3.0], "the frame's camera");
+            scene.push_layer(LayerPass { layer: 15, stencil_off: false, texaccum: false, items: 0..0, remainder: 0, inputs: Default::default() }).unwrap();
+            let item = LayerItem {
+                slot: 0,
+                owner: LayerOwner::Object(InstanceKey(7)),
+                key: ItemKey { record: 0, shader: 1, section: 0, part: 0, implementation: 0 },
+                level: 0,
+                pass: 0,
+                model: 7,
+                rows: 0..0,
+                lighting: None,
+                flags: PartFlags::STRIP,
+                subparts: None,
+                refusal: None,
+                prt: None,
+            };
+            scene.push_layer_item(item, &[[2.0, 0.0, 0.0, 9.0]; 3]).unwrap();
+            vec![(Slot::AfterLights, Box::new(Probe))]
+        }
+    }
+
+    /// A scene layer fills the scene before it is sealed, and its stage
+    /// draws after the layers of its slot: the sky after the world's later
+    /// layers, with the sealed scene's rows the graph hands its stages.
+    #[test]
+    fn a_scene_layers_stage_draws_after_its_slots_layers_with_its_rows_sealed() {
+        let world = share(FnLayer("world layers", |_: &Attached, _: &mut wgpu::CommandEncoder, _: &RenderCamera, _: &ViewInputs| 0));
+        let frame = LevelFrame {
+            camera: camera([1.0, 2.0, 3.0], [1.0, 0.0, 0.0], [0.0, 0.0, 1.0], 1.0),
+            opaque: Vec::new(),
+            after_lights: vec![world],
+            scene: vec![Arc::new(Mutex::new(Rows))],
+            look: Look::noon(),
+        };
+        let built = frame.build(1);
+        let stages: Vec<(Slot, &str)> = built
+            .ops
+            .iter()
+            .filter_map(|op| match op {
+                FrameOp::Stage { slot, stage } => Some((slot.slot, stage.name())),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(stages, [(Slot::AfterLights, "world layers"), (Slot::AfterLights, "probe")]);
+        assert_eq!(built.scene.layer_passes.len(), 1);
+        assert!(built.scene.rows.contains(&[2.0, 0.0, 0.0, 9.0]), "the item's rows are in the sealed scene");
+    }
+
+    /// A capture and a hosted draw both record in the look's debug view
+    /// (the world's debug pass refuses under `lit`), and put the process's
+    /// back after.
+    #[test]
+    fn a_frame_records_in_its_looks_debug_view_and_puts_the_processs_back() {
+        use native_render::debug_mode::{self, DebugMode};
+        let frame = LevelFrame {
+            camera: camera([0.0; 3], [1.0, 0.0, 0.0], [0.0, 0.0, 1.0], 1.0),
+            opaque: Vec::new(),
+            after_lights: Vec::new(),
+            scene: Vec::new(),
+            look: Look { debug: DebugMode::Flat, ..Look::noon() },
+        };
+        let before = debug_mode::current();
+        assert_eq!(frame.in_debug_view(debug_mode::current), DebugMode::Flat);
+        assert_eq!(debug_mode::current(), before);
+    }
 
     /// The look puts its layer and its level's bounds in force, and takes a
     /// layer away with `None`: the frame draws the look, not what was there.
@@ -263,6 +409,22 @@ mod tests {
         assert_eq!(Look::noon().options().clouds, Clouds::Off);
         native_render::cloud_shadow::note_bounds(None);
     }
+
+    /// A frame of any shape draws with square pixels and the camera's
+    /// vertical field (Hor+): the owner's wide pane (2752 by 1276) and a
+    /// narrow one (700 by 1276) at a 1:1 blit.
+    #[test]
+    fn a_frame_of_any_shape_has_square_pixels_and_keeps_the_vertical_field() {
+        let fov_y = 1.0f32;
+        for (w, h) in [(2752u32, 1276u32), (700, 1276), (640, 480), (800, 800)] {
+            let fitted = fit_aspect(camera([0.0; 3], [1.0, 0.0, 0.0], [0.0, 0.0, 1.0], fov_y), w as f32 / h as f32);
+            let p = fitted.projection();
+            assert!((p[1][1] - 1.0 / (fov_y * 0.5).tan()).abs() < 1e-5, "{w}x{h}: the vertical field is the camera's");
+            // Pixels per unit of tangent, across and down: equal.
+            let (across, down) = (p[0][0] * w as f32 * 0.5, p[1][1] * h as f32 * 0.5);
+            assert!((across / down - 1.0).abs() < 1e-4, "{w}x{h}: {across} x {down}");
+        }
+    }
 }
 
 /// A level frame: the camera, the layers in the order they draw and the
@@ -275,6 +437,9 @@ pub struct LevelFrame {
     /// then the sky (the game's objects' late run, `ViewSlot::Late`, which
     /// draws the sky where nothing nearer was drawn).
     pub after_lights: Vec<Shared>,
+    /// The layers that fill the scene, in order; their stages draw after
+    /// the layers of the same slot.
+    pub scene: Vec<SharedScene>,
     pub look: Look,
 }
 
@@ -290,7 +455,18 @@ impl LevelFrame {
         if let Some(fog) = self.look.fog {
             b.set_view_fog(fog).expect("a view is open");
         }
+        let mut staged: Vec<(Slot, Box<dyn Stage>)> = Vec::new();
+        for layer in &self.scene {
+            staged.extend(layer.lock().unwrap_or_else(|e| e.into_inner()).build(&mut b, &self.camera));
+        }
         let scene: Arc<FrameScene> = b.seal(Stamp { ticks_run: 1, ..Default::default() }).expect("a scene");
+        // The frame clock ticks once a sealed frame, as the game's Swap
+        // ticks it (`render_bridge::frame_wait::swapped`): a pipeline the
+        // stages asked for is visible from the frame after it compiled
+        // (`gfx::compile::Pending::previous_frame`). With no game in the
+        // process nothing else ticks it, so the objects' and the sky's
+        // pipelines would stay compiling and never draw.
+        timeline::frame();
         let mut ops = vec![
             FrameOp::Bind { colour: TargetRef::SceneColour, depth: TargetRef::SceneDepth },
             FrameOp::Clear {
@@ -305,7 +481,12 @@ impl LevelFrame {
                 let name = layer.lock().unwrap_or_else(|e| e.into_inner()).name();
                 ops.push(FrameOp::Stage { slot: at, stage: Box::new(LayerStage { layer: Arc::clone(layer), camera: self.camera, name }) });
             }
+            let (here, later): (Vec<_>, Vec<_>) = staged.into_iter().partition(|(s, _)| *s == slot);
+            staged = later;
+            ops.extend(here.into_iter().map(|(_, stage)| FrameOp::Stage { slot: at, stage }));
         }
+        // A stage at a slot the frame has no layers for draws last.
+        ops.extend(staged.into_iter().map(|(slot, stage)| FrameOp::Stage { slot: SlotAt { slot, view: 0 }, stage }));
         Frame {
             scene,
             ops,
@@ -322,7 +503,18 @@ impl LevelFrame {
     pub fn capture(&self, renderer: &mut Renderer, size: (u32, u32), tick: u32) -> CapturedFrame {
         self.look.put_in_force();
         let mut frame = self.build(tick);
-        renderer.capture_frame_with(&mut frame, size, self.look.options())
+        self.in_debug_view(|| renderer.capture_frame_with(&mut frame, size, self.look.options()))
+    }
+
+    /// Runs `draw` with the look's debug view in force for this frame only:
+    /// the world stages read it as they record (`level_world::encode_debug`),
+    /// and the process's (a running game's `render.mode`) is put back after.
+    fn in_debug_view<T>(&self, draw: impl FnOnce() -> T) -> T {
+        let before = native_render::debug_mode::current();
+        native_render::debug_mode::set(self.look.debug);
+        let out = draw();
+        native_render::debug_mode::set(before);
+        out
     }
 
     /// Draws the frame at `size` (any size: the graph's targets are the
@@ -331,8 +523,8 @@ impl LevelFrame {
     /// for the host to copy or sample on the same device, with no readback.
     pub fn draw(&self, renderer: &mut Renderer, size: (u32, u32), tick: u32) -> HostedFrame {
         self.look.put_in_force();
-        let fitted = Self { camera: fit_aspect(self.camera, size.0 as f32 / size.1.max(1) as f32), opaque: self.opaque.clone(), after_lights: self.after_lights.clone(), look: self.look.clone() };
-        renderer.draw_hosted(&mut fitted.build(tick), size, self.look.options())
+        let fitted = Self { camera: fit_aspect(self.camera, size.0 as f32 / size.1.max(1) as f32), opaque: self.opaque.clone(), after_lights: self.after_lights.clone(), scene: self.scene.clone(), look: self.look.clone() };
+        self.in_debug_view(|| renderer.draw_hosted(&mut fitted.build(tick), size, self.look.options()))
     }
 }
 

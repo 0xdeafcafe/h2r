@@ -147,6 +147,96 @@ fn add_pass_methods(agent: &agent::Agent) {
     agent.add_method(method::RENDER_SUN, Access::Act, |p| {
         native_render::sun_live::call(&p).map_err(|m| RpcError::new(agent_proto::code::INVALID_PARAMS, m))
     });
+    // The 3D sky, its bodies and the cloud layer (`environment_call`).
+    agent.add_method(method::RENDER_ENVIRONMENT, Access::Act, |p| {
+        environment_call(&p).map_err(|m| RpcError::new(agent_proto::code::INVALID_PARAMS, m))
+    });
+}
+
+/// `render.environment` (docs/extensions/agent/agent-api-render-passes.md):
+/// puts the sky choice (`day_cycle::set_sky_3d`), the 3D sky's bodies
+/// (`sky_bodies::set_bodies`) and the cloud layer (`sky_clouds::set`) in
+/// force, each only when given, as a map load's saved environment does
+/// (`level_light::sky_light_package`). Every value is checked before any is
+/// put, so a refusal changes nothing. `clouds` is a layer's fields by
+/// `sky_clouds::FIELDS` name over the default layer, or null for no layer.
+#[cfg(feature = "gpu")]
+fn environment_call(p: &serde_json::Value) -> Result<serde_json::Value, String> {
+    use serde_json::{Value, json};
+    use sky_light::environment::SkyChoice;
+    let obj = match p {
+        Value::Null => serde_json::Map::new(),
+        Value::Object(o) => o.clone(),
+        _ => return Err("render.environment takes an object".into()),
+    };
+    if let Some(k) = obj.keys().find(|k| !["sky", "bodies", "clouds"].contains(&k.as_str())) {
+        return Err(format!("unknown field {k} (sky, bodies, clouds)"));
+    }
+    let sky = match obj.get("sky") {
+        None => None,
+        Some(Value::String(s)) => Some(SkyChoice::parse(s).ok_or_else(|| format!("sky is original or 3d, not {s:?}"))?),
+        Some(_) => return Err("sky is original or 3d".into()),
+    };
+    let bodies = obj.get("bodies").map(sky_light::sky3d::from_json).transpose()?;
+    let clouds = match obj.get("clouds") {
+        None => None,
+        Some(Value::Null) => Some(None),
+        Some(Value::Object(fields)) => {
+            let mut layer = sky_clouds::SkyClouds::default();
+            for (name, v) in fields {
+                let v = v.as_f64().ok_or_else(|| format!("clouds.{name} is a number"))? as f32;
+                if !layer.set_field(name, v) {
+                    return Err(format!("no cloud field {name:?} (sky_clouds::FIELDS)"));
+                }
+            }
+            layer.check()?;
+            Some(Some(layer))
+        }
+        Some(_) => return Err("clouds is an object of fields or null".into()),
+    };
+    if let Some(sky) = sky {
+        native_render::day_cycle::set_sky_3d(sky == SkyChoice::Threed);
+    }
+    if let Some(bodies) = &bodies {
+        native_render::sky_bodies::set_bodies(bodies);
+    }
+    if let Some(layer) = clouds {
+        sky_clouds::set(layer);
+    }
+    let on = native_render::day_cycle::sky_3d();
+    Ok(json!({
+        "sky": if on { SkyChoice::Threed.name() } else { SkyChoice::Original.name() },
+        "bodies": native_render::sky_bodies::placed().len(),
+        "clouds": sky_clouds::loaded().is_some(),
+    }))
+}
+
+#[cfg(all(test, feature = "gpu"))]
+mod environment_tests {
+    use super::environment_call;
+    use serde_json::json;
+
+    /// The state is process-global: one test holds it from start to end.
+    #[test]
+    fn the_environment_is_put_in_force_and_a_refusal_changes_nothing() {
+        let was = (native_render::day_cycle::sky_3d(), sky_clouds::loaded());
+        let ring = json!({"kind": "ring"});
+        let a = environment_call(&json!({"sky": "3d", "bodies": [ring], "clouds": {"coverage": 0.7}})).unwrap();
+        assert_eq!(a, json!({"sky": "3d", "bodies": 1, "clouds": true}));
+        assert!(native_render::day_cycle::sky_3d());
+        let layer = sky_clouds::loaded().unwrap();
+        assert!((layer.field("coverage").unwrap() - 0.7).abs() < 1e-6);
+        // A bad cloud field: the valid sky beside it is not taken.
+        let bad = environment_call(&json!({"sky": "original", "clouds": {"nope": 1.0}}));
+        assert!(bad.is_err_and(|e| e.contains("nope")));
+        assert!(native_render::day_cycle::sky_3d());
+        assert!(environment_call(&json!({"sky": "flat"})).is_err());
+        assert!(environment_call(&json!({"bogus": 1})).is_err());
+        let b = environment_call(&json!({"sky": "original", "bodies": [], "clouds": null})).unwrap();
+        assert_eq!(b, json!({"sky": "original", "bodies": 0, "clouds": false}));
+        native_render::day_cycle::set_sky_3d(was.0);
+        sky_clouds::set(was.1);
+    }
 }
 
 /// The layers whose structure parts the native stages draw, each a listed

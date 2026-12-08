@@ -137,6 +137,10 @@ pub(crate) enum Reply {
     RulesIr(Result<Vec<u8>, crate::game_variants::FetchError>),
     /// The first signed-in account's Live game variants.
     GameVariants(Vec<crate::game_variants::LiveVariant>),
+    /// The first signed-in account's Live map variants.
+    MapVariants(Vec<crate::map_variants::LiveMapVariant>),
+    /// One map variant's document as the server sent it, or why there is none.
+    MapVariantDoc(Result<Vec<u8>, crate::game_variants::FetchError>),
     /// Where content is fetched from (the API base) and the map gate that
     /// installs it, for a download on a thread of its own.
     Content {
@@ -435,6 +439,10 @@ enum Work {
     RulesIr(String),
     /// `GET /v1/variants?author=<xuid>`, the first signed-in account's.
     GameVariants,
+    /// `GET /v1/accounts/{xuid}/map-variants`, the first signed-in account's.
+    MapVariants,
+    /// `GET /v1/map-variants/{id}/document`, as the first account signed in.
+    MapVariantDoc(String),
     /// The co-op relay of a session (docs/live/live-server/api/live-api.md, "Co-op relay"):
     /// the WebSocket URL and a `sessions.relay` token for its upgrade,
     /// both made locally; nothing is sent to the server.
@@ -758,6 +766,14 @@ impl Service {
     /// The first signed-in account's game variants (`GET /v1/variants`).
     pub fn game_variants(&self, s: &Session) -> Result<Pending, u32> {
         self.submit(s, Work::GameVariants)
+    }
+    /// The first signed-in account's map variants (`GET /v1/accounts/{xuid}/map-variants`).
+    pub fn map_variants(&self, s: &Session) -> Result<Pending, u32> {
+        self.submit(s, Work::MapVariants)
+    }
+    /// One map variant's document, as the first account signed in.
+    pub fn map_variant_doc(&self, s: &Session, id: String) -> Result<Pending, u32> {
+        self.submit(s, Work::MapVariantDoc(id))
     }
     /// A page of the mod repository; `then` gets it on the worker.
     pub fn mods(
@@ -2678,6 +2694,40 @@ impl Worker {
                 serde_json::from_slice::<VariantList>(&bytes)
                     .map(|l| Reply::GameVariants(l.items))
                     .map_err(|_| Error::Protocol.result())
+            }
+            Work::MapVariants => {
+                use crate::map_variants::{MAX_LIST, MapVariantList, list_path};
+                let active = self
+                    .active
+                    .as_ref()
+                    .filter(|a| a.session.id == c.session.id)
+                    .ok_or(NO_SESSION)?;
+                let user = active.users.values().next().ok_or(NO_USER)?;
+                let path = list_path(Xuid(user.xuid));
+                let bytes = self
+                    .retried(|| self.request("GET", &path, user, lxm::READ), None, MAX_LIST)
+                    .map_err(Error::result)?;
+                serde_json::from_slice::<MapVariantList>(&bytes)
+                    .map(|l| Reply::MapVariants(l.items))
+                    .map_err(|_| Error::Protocol.result())
+            }
+            Work::MapVariantDoc(id) => {
+                use crate::game_variants::FetchError;
+                use crate::map_variants::{MAX_DOCUMENT, document_path};
+                let active = self
+                    .active
+                    .as_ref()
+                    .filter(|a| a.session.id == c.session.id)
+                    .ok_or(NO_SESSION)?;
+                let user = active.users.values().next().ok_or(NO_USER)?;
+                let path = document_path(id);
+                Ok(Reply::MapVariantDoc(
+                    match self.retried(|| self.request("GET", &path, user, lxm::READ), None, MAX_DOCUMENT) {
+                        Ok(bytes) => Ok(bytes),
+                        Err(Error::Status(404)) => Err(FetchError::NotFound),
+                        Err(e) => Err(FetchError::Server(e.describe())),
+                    },
+                ))
             }
             Work::ContentApi => {
                 self.active

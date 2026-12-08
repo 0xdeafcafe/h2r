@@ -31,6 +31,7 @@ pub mod placed;
 pub mod rays;
 pub mod receivers;
 pub mod receivers_cache;
+pub mod repack;
 pub mod rooms;
 pub mod shade;
 pub mod solve;
@@ -143,6 +144,15 @@ pub trait Cutout: Sync {
     /// first two on the device and a hit on the third again on the CPU
     /// (`transport::build`).
     fn uniform(&self, _material: u32) -> Option<bool> {
+        None
+    }
+
+    /// `material`'s coverage as the tracer's grid holds it
+    /// ([`mask::Coverage`]), which the compute tracer tests at each hit
+    /// itself (`transport::Device::new`). `None` (the default) leaves a
+    /// material whose cutout varies to the CPU's [`Cutout::covers`] at each
+    /// hit.
+    fn sampled(&self, _material: u32) -> Option<mask::Coverage> {
         None
     }
 }

@@ -798,10 +798,11 @@ static HOLDER: std::sync::Mutex<Option<Arc<dyn Fn() + Send + Sync>>> = std::sync
 /// `h2 play --editor [--editor-hold]`: a tool holds this game. The level
 /// boots straight in with no loading screen: no campaign loading widget
 /// ([`loading_widget::eligible`]) and no loading draw or cache-copy
-/// percentage (`render_bridge::loading_share::quiet`). With `hold` the game
-/// pauses as the level loads, and the tool resumes it (`session.resume`)
-/// when it wants the level to run (docs/apps/studio/game-view.md, "Own
-/// mode" and "No loading screens").
+/// percentage (`render_bridge::loading_share::quiet`). With `hold` the
+/// level's load unmounts the simulation (`sim_mount`): the game draws every
+/// frame and ticks nothing, and the tool mounts it (`sim.mount`) when it
+/// wants the level to run (docs/apps/studio/game-view.md, "Own mode", "Sim
+/// unmounted" and "No loading screens").
 pub fn set_editor(hold: bool) {
     EDITOR.store(true, Ordering::Relaxed);
     HOLD.store(hold, Ordering::Relaxed);
@@ -1188,6 +1189,7 @@ impl hooks::Feature for LoadedMark {
                 Some((mode, path)) if is_wanted(req.as_deref(), mode, &path) => {
                     let n = crate::presents::presents();
                     LOADED_AT.store(n, Ordering::Relaxed);
+                    timeline::launch::mark("level loaded");
                     let holder = HOLDER.lock().unwrap_or_else(|e| e.into_inner()).clone();
                     if hold_loaded(hold_requested(), holder.as_ref()) {
                         logging::info!(target: "level_boot", "editor hold: paused at present {n}");
@@ -1233,6 +1235,7 @@ fn request_level(cpu: &mut CpuAbi, ctx: &mut ExecCtx, req: Arc<Request>) -> Resu
     let ret_pc = mem.u32(cpu.esp)?;
     let reason = mem.u32(cpu.esp.wrapping_add(4))?;
     drop(mem);
+    timeline::launch::mark("level requested");
     logging::info!(
         target: "level_boot", "requesting {} {} (scenario {}, campaign {}, map {}; in place of the main menu, reason {reason})",
         req.name,

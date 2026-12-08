@@ -60,6 +60,18 @@ pub struct Cascade {
     pub end: f32,
 }
 
+/// The bundle arm's live direct strength for `light` at the live scale
+/// `scale` (`sun_live::scale`): the light's weight (the sun's disc fade,
+/// or the moon's share of the sun) times the scale. The arm lights with
+/// the bundle's fitted sun in the light's colour ([`SunBlock::tinted`]),
+/// so without it the moon lit the world as brightly as the noon sun
+/// (docs/engine/native-render/lighting/day-night.md, "The moon"). The tag's
+/// sun at the default scale is exactly 1. The clouds' cover is not in it:
+/// the arm reads the cloud shadow map by place.
+pub fn live_arm_strength(light: &crate::day_cycle::Light, scale: f32) -> f32 {
+    scale * light.weight
+}
+
 /// Where the cascades end along the view depth: the practical split of
 /// `near` to the shorter of `far` and [`DISTANCE`] past it.
 pub fn split_ends(near: f32, far: f32) -> [f32; CASCADES] {
@@ -259,6 +271,18 @@ impl SunBlock {
             self.info[1][2] = t[0].max(0.0) - 1.0;
             self.info[1][3] = t[1].max(0.0) - 1.0;
             self.info[2][2] = t[2].max(0.0) - 1.0;
+        }
+        self
+    }
+
+    /// The block with the live arm's direct strength `k` (`info[2].w`, `k`
+    /// less 1; [`live_arm_strength`]): the bundle arm's live sun
+    /// (`shaders::psh` `xps_lm_live_strength`) multiplies its fitted sun by
+    /// it, so the moon lights at its own share of the sun and a set sun at
+    /// none. 1 is the block itself, bit for bit.
+    pub fn live_strength(mut self, k: f32) -> Self {
+        if k != 1.0 && k.is_finite() {
+            self.info[2][3] = k.max(0.0) - 1.0;
         }
         self
     }
@@ -1287,6 +1311,42 @@ mod tests {
         assert_eq!(b.scaled(f32::NAN), b);
         // The scale does not move the boost the other way round either.
         assert_eq!(SunBlock::default().boosted(0.5).split[3], 0.0);
+    }
+
+    /// A darker environment gives the bundle arm's live sun a darker shade
+    /// (Coagulation's far cliffs, lit at night by the moon as brightly as
+    /// by the noon sun): the tag's sun is the block itself, bit for bit;
+    /// a sun under its disc gives none; the moon gives its share of the
+    /// sun, not the sun's.
+    #[test]
+    fn a_darker_environment_darkens_the_live_arms_sun() {
+        use crate::day_cycle::{Kind, Light, Night, World, light_of};
+        let tag = [0.6, 0.0, 0.8];
+        let noon = Light::sun(tag);
+        assert_eq!(live_arm_strength(&noon, 1.0), 1.0);
+        let b = SunBlock { light: [0.0, 0.0, 1.0, 0.0], ..Default::default() };
+        assert_eq!(b.live_strength(live_arm_strength(&noon, 1.0)), b, "the retail block, bit for bit");
+
+        let world = World::of_kind(Kind::Ring);
+        let night = Night::default();
+        let strength = night.strength_on(&world);
+        let mut shades = Vec::new();
+        for hours in [12.0, 17.0, 18.05, 21.0, 0.0] {
+            let (sun, seen) = world.sun_at(tag, hours);
+            let light = light_of(sun, seen, world.moon_at(tag, hours, night.offset), &night, strength);
+            let k = live_arm_strength(&light, 1.0);
+            let word = b.live_strength(k).info[2][3];
+            assert_eq!(1.0 + word, k, "{hours}: the word is the strength less 1");
+            shades.push((hours, k));
+        }
+        assert_eq!(shades[0].1, 1.0, "noon is the tag's sun");
+        for &(hours, k) in &shades[2..] {
+            assert!(k <= strength + 1e-6, "{hours}: night lights at most the moon's share, {k}");
+        }
+        assert!(shades.iter().skip(2).all(|&(_, k)| k < shades[1].1), "after sunset is darker than the afternoon: {shades:?}");
+        assert_eq!(b.live_strength(2.0).info[2][3], 1.0, "the live scale rides it too");
+        assert_eq!(b.live_strength(-1.0).info[2][3], -1.0, "never below none");
+        assert_eq!(b.live_strength(f32::NAN), b);
     }
 
     #[test]

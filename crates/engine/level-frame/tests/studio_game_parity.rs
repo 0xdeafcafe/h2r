@@ -10,12 +10,12 @@
 //!   `studio::viewport::level::WorldStage` does),
 //!
 //! must give the same picture: an unlit floor, a lightmapped floor under
-//! Retail (the retail page) and under Dynamic with our bake bound
-//! (`level_world::install_light`, the bundle's arm), and the sky: Studio's
-//! painted sky model as the game's sky stage (after the world, `Pass::Sky`,
-//! `scenario_edit::render::SkyDraw::stage`) keeps its pixels through
-//! Dynamic's sky passes, behind the floor. No retail data: the level, its
-//! programs, its bake and its colours are invented here.
+//! Retail (the retail page), under Dynamic with our bake bound
+//! (`level_world::install_light`, the bundle's arm), and under Dynamic with
+//! no bake (the sky's sun, live, with the cascades' shadow at two suns).
+//! The 3D sky's ring draws in Studio's frame and a sun behind its arch
+//! dims the floor. No retail data: the level, its programs, its bake and
+//! its colours are invented here.
 //!
 //! Not covered yet: an object casting a shadow (Studio's objects are not
 //! scene instances; docs/engine/native-render/world/level-world.md,
@@ -173,7 +173,7 @@ impl LevelLayer for GameStage {
 
     fn record(&mut self, t: &ExternalAttachments, camera: &RenderCamera, view: &ViewInputs) -> Option<StageWork> {
         let stencil = PassStencil::from_device(&native_render::object_state::structure_stencil(0), t.depth_format);
-        let draw = GameWorldDraw { parts: &self.parts, camera, stencil, time: None };
+        let draw = GameWorldDraw { parts: &self.parts, camera, stencil, time: None, casters: (0, &[]) };
         let on = On { uploads: &t.uploads, device: &t.device, queue: &t.queue, color: &t.color, depth: &t.depth, depth_format: t.depth_format, size: t.size };
         let drawn = draw.encoded(&mut self.gpu, &on, (t.color_format, t.depth_format), t.lighting, view, None).expect("the game's world draws");
         assert!(drawn.dropped.is_empty(), "{:?}", drawn.dropped);
@@ -206,6 +206,13 @@ fn camera() -> RenderCamera {
     level_frame::camera(eye, [d[0] / n, d[1] / n, d[2] / n], [0.0, 0.0, 1.0], 1.0)
 }
 
+/// The renderer's looks (`sun_live`, the sky choice and its bodies) are
+/// the process's: one test draws at a time.
+fn one_look() -> std::sync::MutexGuard<'static, ()> {
+    static ONE: Mutex<()> = Mutex::new(());
+    ONE.lock().unwrap_or_else(|e| e.into_inner())
+}
+
 fn differing(a: &[u8], b: &[u8]) -> usize {
     a.chunks_exact(4).zip(b.chunks_exact(4)).filter(|(x, y)| x.iter().zip(*y).any(|(p, q)| p.abs_diff(*q) > 6)).count()
 }
@@ -220,10 +227,10 @@ fn both(ctx: &GfxContext, renderer: &mut Renderer, game: &GameWorld, bake: Optio
     let size = (640, 480);
     let (gpu, refused) = game.upload(&ctx.device, &ctx.queue, bake);
     assert!(!refused.keys().any(|why| why.starts_with("our bake is refused")), "{refused:?}");
-    let games = LevelFrame { camera: camera(), opaque: vec![share(GameStage { gpu, parts: game.parts.clone() })], after_lights: Vec::new(), look: look.clone() };
+    let games = LevelFrame { camera: camera(), opaque: vec![share(GameStage { gpu, parts: game.parts.clone() })], after_lights: Vec::new(), scene: Vec::new(), look: look.clone() };
     let studio_world = Arc::new(Mutex::new(vec![NativeWorld::from_game(&ctx.device, &ctx.queue, game, bake)]));
     assert!(studio_world.lock().unwrap()[0].draws_game_world());
-    let studios = LevelFrame { camera: camera(), opaque: vec![share(StudioStage(Arc::clone(&studio_world)))], after_lights: Vec::new(), look: look.clone() };
+    let studios = LevelFrame { camera: camera(), opaque: vec![share(StudioStage(Arc::clone(&studio_world)))], after_lights: Vec::new(), scene: Vec::new(), look: look.clone() };
     let a = games.capture(renderer, size, 1);
     let b = studios.capture(renderer, size, 2);
     (a.rgba, b.rgba)
@@ -237,6 +244,7 @@ fn centre(rgba: &[u8]) -> [u8; 4] {
 
 #[test]
 fn studios_view_draws_the_games_picture_of_the_level() {
+    let _one = one_look();
     let Ok(ctx) = GfxContext::headless() else { return };
     let mut renderer = Renderer::new(ctx.clone(), (640, 480));
     let (a, b) = both(&ctx, &mut renderer, &invented_world(), None, &look());
@@ -253,6 +261,7 @@ fn studios_view_draws_the_games_picture_of_the_level() {
 /// its place, the same picture each time.
 #[test]
 fn a_lightmapped_floor_is_the_games_under_retail_and_our_bake() {
+    let _one = one_look();
     let Ok(ctx) = GfxContext::headless() else { return };
     let mut renderer = Renderer::new(ctx.clone(), (640, 480));
     let total = 640 * 480;
@@ -273,90 +282,116 @@ fn a_lightmapped_floor_is_the_games_under_retail_and_our_bake() {
     assert!(off <= total / 1000, "Dynamic with our bake: Studio's view and the game's frame differ in {off} of {total} pixels");
 }
 
-/// Studio's painted sky as the game's sky stage
-/// (`studio::viewport::level::SkyStage`): `Pass::Sky`, mirrored, drawn by
-/// `SkyDraw::stage` where the depth is the far plane.
-struct SkyLayer(scenario_edit::render::SkyDraw);
-
-impl LevelLayer for SkyLayer {
-    fn name(&self) -> &'static str {
-        "sky"
-    }
-
-    fn pass(&self) -> Option<native_render::passes::Pass> {
-        Some(native_render::passes::Pass::Sky)
-    }
-
-    fn mirrors(&self) -> bool {
-        true
-    }
-
-    fn draw(&mut self, on: &Attached, encoder: &mut wgpu::CommandEncoder, _: &RenderCamera, view: &ViewInputs) -> usize {
-        self.0.stage(&on.device, encoder, &on.color, on.color_format, &on.depth, on.depth_format, on.size, view)
-    }
-}
-
-/// An invented sky model: a red box about the eye (drawn at infinity).
-fn red_sky(ctx: &GfxContext) -> scenario_edit::render::Viewport {
-    use scenario_edit::scene::{Blend, Image as SceneImage, Look as SceneLook, Mesh, Scene, SceneSky};
-    let half = 5.0;
-    let mut part = scenario_edit::geometry::WorldPart::default();
-    for z in [-half, half] {
-        for y in [-half, half] {
-            for x in [-half, half] {
-                part.positions.push([x, y, z]);
-                part.normals.push([0.0, 0.0, 1.0]);
-                part.uvs.push([0.5, 0.5]);
-            }
-        }
-    }
-    for [a, b, c, d] in [[0, 1, 3, 2], [4, 5, 7, 6], [0, 1, 5, 4], [2, 3, 7, 6], [0, 2, 6, 4], [1, 3, 7, 5]] {
-        part.tris.push([a, b, c]);
-        part.tris.push([a, c, d]);
-    }
-    let mut mesh = Mesh::default();
-    mesh.push_look(&SceneLook::plain(Some(0)), None, Blend::Opaque, &part);
-    let scene = Scene {
-        textures: vec![SceneImage { width: 1, height: 1, rgba: vec![230, 10, 10, 255] }],
-        lifts: vec![1.0],
-        sky: Some(SceneSky { name: "parity sky".into(), mesh, clear: [0.0; 3], parts: Vec::new() }),
-        ..Scene::default()
+/// A 16 unit floor at z 0 and a 4 unit roof at z 4 over the origin, both
+/// of the lit floor's material on its page, as two clusters. The camera's
+/// ray to the origin passes the roof's height at y -8, so the frame's
+/// centre sees the floor under the roof.
+fn roofed_world(sun: native_render::nobake::AuthoredSun) -> GameWorld {
+    let square = |half: f32, z: f32| SectionInput {
+        positions: vec![[-half, -half, z], [half, -half, z], [-half, half, z], [half, half, z]],
+        uvs: vec![[0.0, 0.0], [1.0, 0.0], [0.0, 1.0], [1.0, 1.0]],
+        lightmap_uvs: vec![[0.5; 2]; 4],
+        normals: vec![[0.0, 0.0, 1.0]; 4],
+        parts: vec![PartInput { material: 0, transparent: false, triangles: vec![[0, 1, 2], [1, 3, 2]] }],
+        ..Default::default()
     };
-    let mut vp = scenario_edit::render::Viewport::new(&ctx.device);
-    vp.set_scene(&ctx.device, &ctx.queue, &scene);
-    vp
+    let mut b = WorldBuilder::new();
+    b.add_section(Owner::Cluster(0), &square(8.0, 0.0), &Placement::IDENTITY, Some(PAGE));
+    b.add_section(Owner::Cluster(1), &square(2.0, 4.0), &Placement::IDENTITY, Some(PAGE));
+    let mut game = lit_world();
+    game.world = b.finish();
+    game.parts = game.world.draws.iter().map(|d| (d.owner, d.part)).collect();
+    game.sky_sun = Some(sun);
+    game
 }
 
-/// The owner's report (12-07: no ring or planet in Studio on coagulation):
-/// the sky model must survive Lighting Dynamic's frame. Drawn where the
-/// game draws it, after the world's layers, the invented red sky holds the
-/// frame's top (over the floor's horizon) through the sun, the volumes'
-/// sky tint and haze, and the floor still covers it at the centre.
+/// The luminance of the frame's centre.
+fn centre_light(rgba: &[u8]) -> u32 {
+    let [r, g, b, _] = centre(rgba);
+    (u32::from(r) * 3 + u32::from(g) * 6 + u32::from(b)) / 10
+}
+
+/// Dynamic with no bake of ours (the no-bake path: the sky's own sun,
+/// live): the world stage's sun frame writes the block its programs read
+/// and draws the cascades, so the roof shadows the floor under a high sun
+/// and not under a low one from the side, and Studio's view draws the
+/// game's picture at both. Pins the sun frame's writes in
+/// `GameWorldDraw::encoded`: without them the block stays as made, with
+/// no sun, no shadow and one picture at every hour.
 #[test]
-fn the_sky_models_pixels_survive_dynamic() {
+fn dynamic_follows_the_sun_with_the_cascades_shadow() {
+    let _one = one_look();
     let Ok(ctx) = GfxContext::headless() else { return };
-    let game = invented_world();
     let mut renderer = Renderer::new(ctx.clone(), (640, 480));
-    let size = (640, 480);
-    let world = Arc::new(Mutex::new(vec![NativeWorld::from_game(&ctx.device, &ctx.queue, &game, None)]));
-    let vp = red_sky(&ctx);
-    let sky = vp.sky_draw().expect("the scene's sky model, the Sky layer on");
-    // The authored sun: the sky's tint is 1 there, the sky as painted.
-    let dynamic = Look { sun: Sun::Own, ..look() };
-    assert_eq!(dynamic.lighting, native_render::Lighting::Dynamic);
-    let frame = LevelFrame {
-        camera: camera(),
-        opaque: vec![share(StudioStage(Arc::clone(&world)))],
-        after_lights: vec![share(SkyLayer(sky))],
-        look: dynamic,
+    let total = 640 * 480;
+    let sun = native_render::nobake::AuthoredSun::new([0.0, 0.0, 1.0], Some([1.0, 0.95, 0.8])).unwrap();
+    let game = roofed_world(sun);
+    let mut at = |angles: [f32; 2]| {
+        let look = Look { sun: Sun::Angles(angles), tag_sun: Some(sun.to_sun), ..look() };
+        // The second frame: the first notes the cascades live for the walks after.
+        let _ = both(&ctx, &mut renderer, &game, None, &look);
+        both(&ctx, &mut renderer, &game, None, &look)
     };
-    let a = frame.capture(&mut renderer, size, 1);
-    let red = |p: &[u8]| p[0] > 120 && p[0] > p[1].saturating_add(60) && p[0] > p[2].saturating_add(60);
-    // The top tenth of the frame looks over the floor's far edge at the sky.
-    let top = &a.rgba[..(size.0 * size.1 / 10 * 4) as usize];
-    let kept = top.chunks_exact(4).filter(|p| red(p)).count();
-    let n = top.len() / 4;
-    assert!(kept > n * 9 / 10, "the sky model's red survives Dynamic in {kept} of {n} pixels at the top: {:?}", &top[..4]);
-    let px = centre(&a.rgba);
-    assert!(!red(&px), "the floor covers the sky: {px:?}");
+    let (high_game, high) = at([0.0, 89.0]);
+    let (low_game, low) = at([0.0, 30.0]);
+    for (a, b, which) in [(&high_game, &high, "high"), (&low_game, &low, "low")] {
+        let off = differing(a, b);
+        assert!(off <= total / 1000, "{which} sun: Studio's view and the game's frame differ in {off} of {total} pixels");
+    }
+    let (shadowed, lit) = (centre_light(&high), centre_light(&low));
+    assert!(lit > shadowed + 20, "the roof shadows the floor's centre under the high sun only: {shadowed} under it, {lit} beside it");
+    assert!(differing(&high, &low) > total / 50, "moving the sun moves the light");
+}
+
+/// Studio's view of `game` (uploaded with no bake) from `camera` in `look`,
+/// the second frame drawn (the first notes the cascades live).
+fn studio_at(ctx: &GfxContext, renderer: &mut Renderer, game: &GameWorld, camera: RenderCamera, look: &Look) -> Vec<u8> {
+    let world = Arc::new(Mutex::new(vec![NativeWorld::from_game(&ctx.device, &ctx.queue, game, None)]));
+    let frame = LevelFrame { camera, opaque: vec![share(StudioStage(world))], after_lights: Vec::new(), scene: Vec::new(), look: look.clone() };
+    let _ = frame.capture(renderer, (640, 480), 1);
+    frame.capture(renderer, (640, 480), 2).rgba
+}
+
+/// The 3D sky (`env.sky {choice: "3d"}`) in Studio's view is the game's,
+/// from the same process state (`day_cycle::set_sky_3d`,
+/// `sky_bodies::set_bodies`, which Studio's `app::sky3d::put` sets): the
+/// frame graph's volumes pass draws the ring where the sky was, and a sun
+/// behind the arch lights the level less (`sky_bodies::eclipse` in the
+/// live light's weight, which the world stage's sun block carries).
+#[test]
+fn the_3d_sky_draws_its_ring_and_the_arch_hides_the_sun() {
+    use sky_light::sky3d::{Body, BodyKind};
+    let _one = one_look();
+    let Ok(ctx) = GfxContext::headless() else { return };
+    let mut renderer = Renderer::new(ctx.clone(), (640, 480));
+    let total = 640 * 480;
+    let sun = native_render::nobake::AuthoredSun::new([0.0, 0.0, 1.0], Some([1.0, 0.95, 0.8])).unwrap();
+    let game = roofed_world(sun);
+    native_render::sky_bodies::set_bodies(&[Body::of(BodyKind::Ring)]);
+    native_render::day_cycle::set_sky_3d(true);
+    // A sun the arch covers, low enough that the roof's shadow misses the
+    // floor's centre (its offset 4 / tan(pitch) past the roof's 2).
+    let behind = (0..24)
+        .flat_map(|y| (20..=50).step_by(5).map(move |p| [y as f32 * 15.0, p as f32]))
+        .find(|&[y, p]| {
+            let d = native_render::sun_live::sun_direction(y.to_radians(), p.to_radians());
+            native_render::sky_bodies::eclipse(d, 1.0, None, 0.0) < 0.1
+        });
+    let Some(angles) = behind else {
+        native_render::day_cycle::set_sky_3d(false);
+        native_render::sky_bodies::set_bodies(&[]);
+        panic!("no sun between 20 and 50 degrees up is behind the arch");
+    };
+    let look = Look { sun: Sun::Angles(angles), tag_sun: Some(sun.to_sun), ..look() };
+    let floor = camera();
+    let to_sun = native_render::sun_live::sun_direction(angles[0].to_radians(), angles[1].to_radians());
+    let at_sky = level_frame::camera([0.0, 0.0, 1.0], to_sun, [0.0, 0.0, 1.0], 1.0);
+    let on = (studio_at(&ctx, &mut renderer, &game, floor, &look), studio_at(&ctx, &mut renderer, &game, at_sky, &look));
+    native_render::day_cycle::set_sky_3d(false);
+    let off = (studio_at(&ctx, &mut renderer, &game, floor, &look), studio_at(&ctx, &mut renderer, &game, at_sky, &look));
+    native_render::sky_bodies::set_bodies(&[]);
+    let drawn = differing(&on.1, &off.1);
+    assert!(drawn > total / 10, "the ring draws over the sky: {drawn} of {total} pixels change");
+    let (hidden, clear) = (centre_light(&on.0), centre_light(&off.0));
+    assert!(clear > hidden + 10, "the sun behind the arch at {angles:?} lights the floor less: {hidden} with the 3D sky, {clear} without");
 }

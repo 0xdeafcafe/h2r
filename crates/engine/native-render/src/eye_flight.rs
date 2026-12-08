@@ -6,10 +6,14 @@
 //! takes a [`Ticket`] before it walks the eyes and hands it to the queue's
 //! submitted-work-done callback; with [`CAP`] tickets out it skips the eye
 //! walk instead (the present shows the last eyes again), counted by
-//! [`note_skipped`]. Pure: no GPU here.
+//! [`note_skipped`]. The draw never waits for a place: every
+//! `Queue::submit` polls the device and runs the callbacks that are due
+//! (wgpu-core `Queue::submit`), so a finished walk's ticket is back by the
+//! render thread's next submit. Pure: no GPU here.
 
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
+use std::time::Instant;
 
 /// Eye frames the GPU may have queued or running at once.
 pub const CAP: usize = 2;
@@ -26,11 +30,16 @@ pub struct InFlight {
 #[derive(Debug)]
 pub struct Ticket {
     count: Arc<AtomicUsize>,
+    taken: Instant,
 }
 
 impl Drop for Ticket {
     fn drop(&mut self) {
         self.count.fetch_sub(1, Ordering::AcqRel);
+        let held_us = u64::try_from(self.taken.elapsed().as_micros()).unwrap_or(u64::MAX);
+        HELD_N.fetch_add(1, Ordering::Relaxed);
+        HELD_SUM_US.fetch_add(held_us, Ordering::Relaxed);
+        HELD_MAX_US.fetch_max(held_us, Ordering::Relaxed);
     }
 }
 
@@ -51,7 +60,7 @@ impl InFlight {
         self.count
             .fetch_update(Ordering::AcqRel, Ordering::Acquire, |n| (n < self.cap).then_some(n + 1))
             .ok()
-            .map(|_| Ticket { count: self.count.clone() })
+            .map(|_| Ticket { count: self.count.clone(), taken: Instant::now() })
     }
 
     /// Frames out now.
@@ -63,6 +72,21 @@ impl InFlight {
 /// Eye frames skipped at the cap since the last [`take_skipped`], and in all.
 static SKIPPED: AtomicU64 = AtomicU64::new(0);
 static SKIPPED_TOTAL: AtomicU64 = AtomicU64::new(0);
+
+/// Tickets given back since the last [`take_held`]: their count, total and
+/// longest time out, in microseconds. A ticket held far past the GPU stage
+/// is a late callback.
+static HELD_N: AtomicU64 = AtomicU64::new(0);
+static HELD_SUM_US: AtomicU64 = AtomicU64::new(0);
+static HELD_MAX_US: AtomicU64 = AtomicU64::new(0);
+/// How long tickets were out since the last call: `(count, mean ms, max ms)`.
+pub fn take_held() -> (u64, f32, f32) {
+    let n = HELD_N.swap(0, Ordering::Relaxed);
+    let sum = HELD_SUM_US.swap(0, Ordering::Relaxed);
+    let max = HELD_MAX_US.swap(0, Ordering::Relaxed);
+    let mean = if n == 0 { 0.0 } else { sum as f32 / n as f32 / 1e3 };
+    (n, mean, max as f32 / 1e3)
+}
 
 /// Counts one eye frame skipped at the cap.
 pub fn note_skipped() {
@@ -98,6 +122,17 @@ mod tests {
         assert!(flight.try_begin().is_none());
         drop((second, third));
         assert_eq!(flight.in_flight(), 0);
+    }
+
+    #[test]
+    fn tickets_report_how_long_they_were_out() {
+        take_held();
+        let flight = InFlight::new(1);
+        let ticket = flight.try_begin().unwrap();
+        std::thread::sleep(std::time::Duration::from_millis(5));
+        drop(ticket);
+        let (n, mean, max) = take_held();
+        assert!(n >= 1 && mean >= 0.0 && max >= 5.0, "{n} {mean} {max}");
     }
 
     #[test]

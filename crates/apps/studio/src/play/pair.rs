@@ -252,7 +252,14 @@ pub enum Request {
     EndGame,
     /// `game.start`: the own game, in editor mode, on the open map.
     StartOwn,
+    /// The open map's game at rest: the own game in editor mode with the
+    /// simulation unmounted (`--editor-hold`, `sim.mount`), drawing the
+    /// Editor camera, not shown; Play mounts it in place
+    /// (docs/apps/studio/game-view.md, "The game at rest").
+    StartAtRest,
     StartWalkthrough,
+    /// `game.settings {game_audio}`: the own game opens its audio device or not.
+    GameAudio(bool),
     StartOwnVariant(String),
     /// Preview the built package map in Studio's own game.
     StartPackage(super::launch::PackageMap),
@@ -292,6 +299,15 @@ pub enum Request {
     PlayerMoveRefused(super::feedback::MoveContext, String),
     /// Block-out's Play here: the player to the World camera's ground point.
     PlayHere,
+    /// **Walk here**: the Spartan at a point (else the World camera's
+    /// ground point), facing the camera's heading, in the game at rest
+    /// with its simulation mounted (docs/apps/studio/editor-play.md, "Walk
+    /// here and Launch").
+    WalkHere(Option<scenario_edit::geometry::Vec3>),
+    /// **Launch**: a fresh start of the level as a normal game, in the
+    /// variant text given (a multiplayer game type), else the level's own
+    /// start (a campaign mission from its start).
+    Launch(Option<String>),
     /// The film player (`play::film`, docs/apps/studio/films.md): start the
     /// session on a film, or drive the film it plays.
     Film(crate::app::films::FilmOp),
@@ -314,7 +330,10 @@ impl Request {
                 Some("a playtest is already in progress")
             }
             Self::Play | Self::PlayAnswer(..) if !link.can_play => Some("open a scenario first"),
-            Self::StartOwn | Self::StartWalkthrough | Self::StartOwnVariant(_) | Self::StartOwnForge if !link.can_play => {
+            Self::WalkHere(_) if !link.paired || link.own.is_none() => {
+                Some("wait until the live view of the level is ready")
+            }
+            Self::StartOwn | Self::StartWalkthrough | Self::StartOwnVariant(_) | Self::StartOwnForge | Self::Launch(_) if !link.can_play => {
                 Some("open a scenario first, and wait for the game link and any playtest to finish")
             }
             Self::ForgePropose(_) | Self::ForgeProposeBatch(_) | Self::ForgeThings
@@ -379,15 +398,41 @@ pub struct Bridge {
     /// Stop keeps the game loaded and paused for the next Play
     /// ("Keep the game loaded after Stop", on by default).
     pub keep_game_loaded: bool,
+    /// Walk here runs with Superbounce on: the Play bar's toggle, or
+    /// `game.play {mode: "walk", superbounce}`
+    /// (docs/apps/studio/editor-play.md, "Walk here and Launch").
+    pub superbounce: bool,
     /// The next editor-mode launch boots held (`--editor-hold`): set by a
     /// test, taken by the launch.
     pub hold_next: bool,
+    /// The next own-game launch seats this many bots (a simulation's
+    /// seats), over the Game panel's picker; taken by the launch.
+    pub bots_next: Option<u8>,
     /// The own game booted held and has not been released.
     pub held: bool,
+    /// The Spartan left standing in the game's world by Stop or Pause,
+    /// in his pose (`play::figure`); Play replaces it.
+    pub figure: Option<super::figure::Figure>,
+    /// Opening a map boots its game at rest in the background, which the
+    /// Play drops in at once (`Play::drive_rest`). On in the window and
+    /// `--serve`; off in tests; `game.settings {live_world}` sets it.
+    pub live_world: bool,
     pub walkthrough: bool,
+    /// The own game plays its sound (the Game menu's "Game audio"; default
+    /// off, `--no-audio`). Saved with the layout ([`game_audio_ini`]).
+    pub game_audio: bool,
     /// Why the own game did not start, or stopped before it paired; the
     /// World shows it in place of the picture. Cleared by the next start.
     pub start_failure: Option<String>,
+    /// How the own game last ended when Studio did not end it
+    /// (`play::exit`): `game.status` and `view.stats` give it.
+    pub exited: Option<super::exit::Exited>,
+    /// How many times in a row the game at rest was started again on its
+    /// own after an exit.
+    pub restarts: u32,
+    /// The editor camera's flight out of the Spartan's head
+    /// (`play::fly_out`), stepped by the World's camera input.
+    pub flight: Option<super::fly_out::Flight>,
     pub pending: super::issues::Pending,
     pub journal: Vec<Value>,
     pub leaving: bool,
@@ -401,6 +446,10 @@ pub struct Bridge {
     pub modes: super::mode::Modes,
     /// The own game's overlays (`play::overlays`).
     pub overlays: super::overlays::Sync,
+    /// What the own game was told of the View menu's Shading (`play::shading`).
+    pub shading: super::shading::Sync,
+    /// What the game was told of the sky choice and clouds (`play::env_sync`).
+    pub env: super::env_sync::Sync,
     /// The picture pane's size, asked of the own game (`play::pane_size`).
     pub pane: super::pane_size::Fit,
     /// The panel's hold on the keyboard, mouse and gamepad (`play::input`).
@@ -464,10 +513,18 @@ impl Default for Bridge {
             link: None,
             play_state: Default::default(),
             keep_game_loaded: true,
+            superbounce: false,
             hold_next: false,
+            bots_next: None,
             held: false,
+            figure: None,
+            live_world: !cfg!(test),
             walkthrough: false,
+            game_audio: false,
             start_failure: None,
+            exited: None,
+            restarts: 0,
+            flight: None,
             pending: Default::default(),
             journal: Vec::new(),
             leaving: false,
@@ -476,6 +533,8 @@ impl Default for Bridge {
             view: Default::default(),
             modes: Default::default(),
             overlays: Default::default(),
+            shading: Default::default(),
+            env: Default::default(),
             pane: Default::default(),
             input: Default::default(),
             shown: None,
@@ -627,5 +686,45 @@ mod isolation_tests {
     fn a_headless_studio_isolates_discovery() {
         let Ok(_h) = crate::headless::Headless::new([400.0, 300.0], 1.0) else { return };
         assert!(isolated().is_some(), "Headless::new points discovery at its own directory in tests");
+    }
+}
+
+/// The ini section the game's settings are saved in, after the layout's.
+const GAME_INI_SECTION: &str = "[Studio][Game]";
+
+/// The game settings as an ini section: `Audio=1` when the game plays
+/// its sound (docs/apps/studio/game-view.md, "Light").
+pub fn game_audio_ini(on: bool) -> String {
+    format!("{GAME_INI_SECTION}\nAudio={}\n", u8::from(on))
+}
+
+/// The "Game audio" setting in an ini text (off where it has none).
+pub fn game_audio_from_ini(text: &str) -> bool {
+    let mut inside = false;
+    for line in text.lines().map(str::trim) {
+        if line.starts_with('[') {
+            inside = line == GAME_INI_SECTION;
+        } else if inside && let Some(v) = line.strip_prefix("Audio=") {
+            return v == "1";
+        }
+    }
+    false
+}
+
+#[cfg(test)]
+mod game_audio_tests {
+    use super::*;
+
+    #[test]
+    fn game_audio_is_off_unless_saved_on() {
+        assert!(!game_audio_from_ini(""));
+        assert!(!game_audio_from_ini("[Studio][Tags]\nAudio=1\n"));
+        assert!(!game_audio_from_ini(&game_audio_ini(false)));
+        assert!(game_audio_from_ini(&format!("[Window][x]\nSize=1,1\n\n{}[Studio][Workspace]\n", game_audio_ini(true))));
+    }
+
+    #[test]
+    fn the_setting_starts_off() {
+        assert!(!Bridge::default().game_audio);
     }
 }

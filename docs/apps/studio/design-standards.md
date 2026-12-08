@@ -18,7 +18,7 @@
 | Interaction | Bare commands at rest. Hover `#2D2D2D`, press `#272727`. A persistent tool or view uses `#373737`, then `#414141` on hover and `#303030` while pressed. See [Control states](#control-states) |
 | Accent | `#96BCF2` on the active document, the selected tree row’s 2 pt leading rule, keyboard focus and the 2 pt strip beneath the drawer/status row |
 | Documents | The strip below the global bar names open levels, tags and tools, one tab per document. Use dark text on the active blue tab. A tag's tab leads with its type glyph and ends in its scope chip (**This scenario**, **All scenarios**: caption text in a 1 pt outline). A preview tab's name is faint with a dotted rule under it until it is kept. Keep the **Documents** overflow at the end of the strip, using the same chevron as other menus; the level menu is on the bar |
-| Scenario tools | Keep one rail of icons at the outer edge of the tool panel: Outliner, Scenario tags, Environment, Geometry, Playtest, Scripts, Cinematics. A tool is the scenario's own; a tag type never gets a tool (its tags open in the one editor). Use a coloured glyph 32 points square with the tool's name as its tooltip, and name the tool shown in the panel's head. Mark the tool shown with a 2 pt accent bar at the icon's left edge. The viewport is the editor: the panel is narrow, drags wider and folds to the rail |
+| Scenario tools | Keep one rail of icons at the outer edge of the tool panel: Outliner, Scenario tags, Environment, Geometry, Playtests and Simulations, Scripts, Cinematics. A tool is the scenario's own; a tag type never gets a tool (its tags open in the one editor). Use a coloured glyph 32 points square with the tool's name as its tooltip, and name the tool shown in the panel's head. Mark the tool shown with a 2 pt accent bar at the icon's left edge. The viewport is the editor: the panel is narrow, drags wider and folds to the rail |
 | Homes | The **Scenario** \| **Tags** switch leads the document strip, a divider after it. **Scenario** has the scenario glyph and shows while a scenario is open; **Tags** the library glyph. The home shown is raised with the 2 pt accent rule of a selected tab |
 | Navigation | Selected lens, drawer tab and breadcrumb use Medium text and a neutral underline. The Scenario home has one rail of tools; no tab row stands in its panel. A menu ends in a stroked ▾, a picker in … |
 | Chat | One conversation, the Console's **Chat** tab: a Rush session on the user's own account ([studio-chat.md](studio-chat.md)). No second chat panel, model picker or key field; a missing sign-in is one card whose buttons run Rush's sign-in |
@@ -61,7 +61,7 @@ Placement glyphs use their marker family’s colour from `crates/formats/game-ma
 
 | Row | Layout |
 |---|---|
-| Level | The Scenario tab names the level and the tool tab names the tool. In **Outliner**, put level facts in two caption lines, then the hierarchy, selection Properties and the collapsible Placement tool. The footer holds Jobs, Problems and Console (with the Chat) only |
+| Level | The Scenario tab names the level and the tool tab names the tool. In **Outliner**, put the map header (picture, name, description and its facts) first, then level facts in two caption lines, then the hierarchy, selection Properties and the collapsible Placement tool. The footer holds Jobs, Problems and Console (with the Chat) only |
 | Hierarchy | Give each kind a coloured glyph and count. Align Name, Type and Team in the expanded list. For an unnamed placement, dim the type or palette name in the Name column and append its index in caption text. Bound the list height so selected properties stay close |
 | Scenario tags | Same table as Hierarchy: each tag group has its glyph, plural name and count, and Name, Type and Size columns. Filter chips sit beneath the path filter, each with the type's glyph and a caption on the input well; an active chip uses the selected fill. After the name, one caption mark: **uses it** or **used by it** against the tag hovered or in front, else **Edited**, else **This scenario only**. Mark the tags of selected placements as selected rows |
 | Scalar | Align label, unit and value across rows. The label carries the schema help as its tooltip; the unit (**wu**, **deg**) shows once, faint, at the label column's end. A dim label is the map's value; an edited one is bright with an accent square that puts the map's value back. A selection that differs reads **Mixed**. See [Properties](editor-scenario.md#properties) |
@@ -182,7 +182,7 @@ view**, never a game, a test or a launch it was not asked for. Code:
 | Moment | What Studio shows |
 |---|---|
 | The live view starting | One quiet line, the same in the World's pill, the bar's link and the Game panel: `Preparing the live view of <level>…`. No load stage, percentage or engine map name (`mainmenu`) |
-| Play booting | The same quiet line, a thin progress line over Studio's own render; no loading screen. Stop returns the preview at once and the game stays loaded, paused |
+| Play booting | The same quiet line, a thin progress line over the World's own frame; no loading screen. Stop returns the preview at once and the game stays loaded, paused |
 | It failed | A dim line that says what failed in the editor's words (`<level> did not open in the live view: …`, `The live view closed before it showed <level> (…)`) and one primary **Start again**. Nothing starts again on its own |
 | Someone else's engine | `Engine running`, `Engine on <map>`, `N engines running` |
 | The live view on another level | `Live view of <map>` |
@@ -198,8 +198,8 @@ view**, never a game, a test or a launch it was not asked for. Code:
 
 The agent API keeps its method and param names (`map.*`, `map`, `maps`).
 
-The verbs the owner chose keep their names: **Run mission**, **Start
-round**, **End test** and **Stop preview** are the owner's own starts.
+The verbs the owner chose keep their names: **Walk here**, **Launch**,
+**Stop** and **Stop preview** are the owner's own starts.
 
 ## Geometry
 

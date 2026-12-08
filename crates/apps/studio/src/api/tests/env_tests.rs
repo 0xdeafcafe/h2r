@@ -117,6 +117,30 @@ fn env_sun_takes_the_paths_hour_or_stands_as_a_custom_sun() {
     assert_eq!(code_of(api.call(&mut app, m::ENV_SUN, json!({"yaw": 0.0, "pitch": 45.0}))), code::REFUSED);
 }
 
+/// The level frame's inputs, read each frame (`viewport::level::Inputs::of`),
+/// follow `env.set` and `env.sun` at once: the hour, then the custom sun's
+/// angles, under Lighting Dynamic; the frame's look puts that sun in force.
+#[test]
+fn the_level_frame_follows_env_set_and_env_sun_under_dynamic() {
+    use crate::viewport::level::Inputs;
+    use level_frame::Sun;
+    let t = Temp::new("env-frame");
+    let (mut app, mut api) = ready(&t);
+    app.pairing.engine.lighting = None;
+    let now = std::time::Instant::now();
+
+    call(&mut api, &mut app, m::ENV_SET, json!({"time": 18.0}));
+    let inputs = Inputs::of(&mut app, now);
+    assert_eq!((inputs.sun, inputs.lighting), (Sun::Hour(18.0), native_render::Lighting::Dynamic));
+
+    call(&mut api, &mut app, m::ENV_SUN, json!({"yaw": 30.0, "pitch": 10.0}));
+    let Sun::Angles([yaw, pitch]) = Inputs::of(&mut app, now).sun else { panic!("a custom sun") };
+    assert!((yaw - 30.0).abs() < 1e-3 && (pitch - 10.0).abs() < 1e-3, "{yaw} {pitch}");
+
+    call(&mut api, &mut app, m::ENV_SET, json!({"time": 6.0}));
+    assert_eq!(Inputs::of(&mut app, now).sun, Sun::Hour(6.0), "a time drops the custom sun");
+}
+
 /// A `content/sky` package of the test's own with only its header.
 fn sky_package(t: &Temp, app: &mut App) -> std::path::PathBuf {
     let sky = t.0.join("sky");
@@ -500,7 +524,7 @@ fn env_sky_rebuilds_the_levels_own_sky_and_switches_back() {
         [(-h, -h), (h, -h), (h, h), (-h, h)].iter().map(|(a, b)| unit([c[0] + a, c[1], c[2] + b])).collect()
     };
     let white = Image { width: 2, height: 2, rgba: vec![200; 16] };
-    let part = |shader: &str, directions: Vec<[f32; 3]>| SkyPart { shader: shader.into(), directions, texture: Some(0) };
+    let part = |shader: &str, directions: Vec<[f32; 3]>| SkyPart { shader: shader.into(), directions, texture: Some(0), corners: Vec::new() };
     let scene = Scene {
         textures: vec![white],
         sky: Some(SceneSky {
@@ -529,6 +553,11 @@ fn env_sky_rebuilds_the_levels_own_sky_and_switches_back() {
     assert_eq!(v["sky"]["bodies"][1]["source"], r"skies\coag\shaders\coag_moon", "the larger sphere is the planet");
     assert!(v["said"].as_str().unwrap().contains("coag_moon3"), "the extra sphere is left: {}", v["said"]);
     assert!(day_cycle::sky_3d() && sky_bodies::placed().len() == 3, "in Studio's renderer at once");
+    assert_eq!(
+        app.pairing.engine.lighting,
+        Some(crate::play::engine::Lighting::Dynamic),
+        "the 3D sky draws under Dynamic only: choosing it chooses Dynamic for the game"
+    );
     let planet_yaw = v["sky"]["bodies"][1]["yaw"].as_f64().unwrap();
     assert!((planet_yaw.rem_euclid(360.0) - 180.0).abs() < 1.0, "where its part is painted: {planet_yaw}");
 

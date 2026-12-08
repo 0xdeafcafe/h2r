@@ -115,6 +115,10 @@ pub struct Phases {
     /// The scene's buffers made and put on the device.
     pub setup: Duration,
     pub surfels: Duration,
+    /// The smoothed corner normals and facings of the triangles.
+    pub smooth: Duration,
+    /// The points and rows made for the gathers, between them.
+    pub points: Duration,
     /// Ray directions and each batch's order and rays (CPU).
     pub shoot: Duration,
     /// Waiting for the device's trace.
@@ -134,6 +138,15 @@ pub struct Phases {
     pub rounds: u64,
     /// Hits merged into links (with no device, the CPU's trace too).
     pub fold: Duration,
+    /// Each folded point's rows appended, in order, on the calling thread.
+    pub sink: Duration,
+    /// The surfel cell index made.
+    pub index: Duration,
+    /// Buried surfels' links mended ([`mend_buried`]).
+    pub mend: Duration,
+    /// The whole transport, setup to the footprints; what the phases leave
+    /// out is the time between them (the scene and the dropped buffers).
+    pub total: Duration,
     /// The probe grid laid out.
     pub probes: Duration,
     pub footprints: Duration,
@@ -150,12 +163,15 @@ impl std::fmt::Display for Phases {
         let s = |d: Duration| d.as_secs_f64();
         write!(
             f,
-            "setup {:.1} s, surfels {:.1}, shoot {:.1}, trace wait {:.1}, readback {:.1}, \
+            "setup {:.1} s, surfels {:.1}, smooth {:.1}, points {:.1}, shoot {:.1}, trace wait {:.1}, readback {:.1}, \
              resolve {:.1} (cutout tests {:.1}, CPU rays {:.1}, {} send-on rounds), fold {:.1}, \
-             probe grid {:.1}, footprints {:.1}; \
+             sink {:.1}, index {:.1}, mend {:.1}, probe grid {:.1}, footprints {:.1}; \
+             total {:.1}, left over {:.1}; \
              {:.1} M rays, {:.2} M sent on, {:.2} M on the CPU",
             s(self.setup),
             s(self.surfels),
+            s(self.smooth),
+            s(self.points),
             s(self.shoot),
             s(self.wait),
             s(self.readback),
@@ -164,8 +180,16 @@ impl std::fmt::Display for Phases {
             s(self.cpu_trace),
             self.rounds,
             s(self.fold),
+            s(self.sink),
+            s(self.index),
+            s(self.mend),
             s(self.probes),
             s(self.footprints),
+            s(self.total),
+            s(self.total.saturating_sub(
+                self.setup + self.surfels + self.smooth + self.points + self.shoot + self.wait + self.readback + self.resolve + self.fold
+                    + self.sink + self.index + self.mend + self.probes + self.footprints
+            )),
             self.rays as f64 / 1e6,
             self.sent_on as f64 / 1e6,
             self.cpu_rays as f64 / 1e6,
@@ -419,9 +443,10 @@ pub struct Inputs<'a, 'w> {
 }
 
 /// Traces the transport. On a device the rays go in batches through
-/// `gpu::Tracer`, a material whose cutout varies traced there as solid; a
-/// ray whose hit on one the cutout lets through is sent on past it, on the
-/// device, so both give the CPU's links but for a ray the device's float
+/// `gpu::Tracer`, a material whose cutout varies traced there with the
+/// grid the cutout gives (`Cutout::sampled`), or as solid when it gives none:
+/// a ray whose hit on one the cutout lets through is sent on past it, on the
+/// device. Both give the CPU's links but for a ray the device's float
 /// rounding parts at an edge.
 pub fn build(inputs: Inputs<'_, '_>) -> Result<Transport> {
     build_timed(inputs).map(|(t, _)| t)
@@ -437,6 +462,7 @@ pub fn build_timed(inputs: Inputs<'_, '_>) -> Result<(Transport, Phases)> {
         gpu,
     } = inputs;
     let mut phases = Phases::default();
+    let whole = Instant::now();
     let started = Instant::now();
     let device = gpu.map(|(device, queue)| Device::new(world, device, queue));
     let device = device.as_ref();
@@ -449,13 +475,17 @@ pub fn build_timed(inputs: Inputs<'_, '_>) -> Result<(Transport, Phases)> {
     let started = Instant::now();
     let smooth = smooth_normals(&world.tris);
     let facings = smooth_facings(&smooth);
+    phases.smooth = started.elapsed();
+    let started = Instant::now();
     let (surfels, anchors, cell) = surfels(world, &smooth)?;
     phases.surfels = started.elapsed();
+    let started = Instant::now();
     let index: FxMap<Cell, u32> = surfels
         .iter()
         .enumerate()
         .map(|(i, s)| (s.cell, i as u32))
         .collect();
+    phases.index = started.elapsed();
     let sky_dirs = fibonacci(SKY_BINS);
     let tracer = Tracer {
         world,
@@ -467,6 +497,7 @@ pub fn build_timed(inputs: Inputs<'_, '_>) -> Result<(Transport, Phases)> {
         smooth: &smooth,
         facings: &facings,
     };
+    let started = Instant::now();
     let surfel_points: Vec<Point> = surfels
         .iter()
         .zip(&anchors)
@@ -486,6 +517,7 @@ pub fn build_timed(inputs: Inputs<'_, '_>) -> Result<(Transport, Phases)> {
     let mut surfel_back: Vec<u32> = Vec::with_capacity(surfel_points.len());
     // The progress a paced bake prints (`pace`): the surfels' and the
     // receivers' gathers by their points, the probes after them.
+    phases.points += started.elapsed();
     let split = surfel_points.len() as f32 / (surfel_points.len() + receivers.len()).max(1) as f32;
     let span = crate::pace::span(0.0, split);
     tracer.gather_all(&surfel_points, device, &mut phases, &mut |_, f| {
@@ -495,12 +527,15 @@ pub fn build_timed(inputs: Inputs<'_, '_>) -> Result<(Transport, Phases)> {
     drop(span);
     let span = crate::pace::span(split, 1.0);
     drop(surfel_points);
+    let started = Instant::now();
     surfel_rows.links = mend_buried(&surfels, &index, &surfel_rows.links, &surfel_back);
+    phases.mend = started.elapsed();
     drop(surfel_back);
     let started = Instant::now();
     let anchors = receiver_anchors(world, &receivers, device);
     let feet = footprints_of(&receivers);
     phases.shoot += started.elapsed();
+    let started = Instant::now();
     let receiver_points: Vec<Point> = receivers
         .iter()
         .enumerate()
@@ -516,6 +551,7 @@ pub fn build_timed(inputs: Inputs<'_, '_>) -> Result<(Transport, Phases)> {
         .collect();
     drop((anchors, feet));
     let mut receiver_rows = Rows::new(receiver_points.len());
+    phases.points += started.elapsed();
     tracer.gather_all(&receiver_points, device, &mut phases, &mut |_, f| receiver_rows.push(&f, false));
     drop((receiver_points, span));
     let (probes, probe_rows) = probes(world, &tracer, cluster_of, device, &mut phases);
@@ -527,6 +563,7 @@ pub fn build_timed(inputs: Inputs<'_, '_>) -> Result<(Transport, Phases)> {
     let started = Instant::now();
     let footprints = footprints(world, sources, &surfels);
     phases.footprints = started.elapsed();
+    phases.total = whole.elapsed();
     let transport = Transport {
         surfels,
         surfel_links,
@@ -572,12 +609,13 @@ struct Acc {
 fn surfels(world: &World, smooth: &[[V3; 3]]) -> Result<(Vec<Surfel>, Vec<(u32, [f32; 3])>, f32)> {
     let mut size = CELL;
     for _ in 0..8 {
-        let cells = surfel_cells(world, smooth, size);
-        if cells.len() <= MAX_SURFELS {
+        let count = count_cells(world, smooth, size);
+        if count <= MAX_SURFELS {
+            let cells = surfel_cells(world, smooth, size);
             let (surfels, anchors) = finish_surfels(world, smooth, cells, size);
             return Ok((surfels, anchors, size));
         }
-        size *= ((cells.len() as f32 / MAX_SURFELS as f32).sqrt() * 1.05).max(1.05);
+        size *= ((count as f32 / MAX_SURFELS as f32).sqrt() * 1.05).max(1.05);
     }
     anyhow::bail!("over the cap of {MAX_SURFELS} surfels even at a {size:.2} unit grid")
 }
@@ -592,36 +630,84 @@ const SMOOTH_COS: f32 = 0.5;
 /// (welded at 1/1000 of a unit) and face within [`SMOOTH_COS`] of it.
 pub(crate) fn smooth_normals(tris: &[Tri]) -> Vec<[V3; 3]> {
     let key = |c: u32, p: V3| (c, p.map(|x| (x * 1000.0).round() as i64));
-    let mut at: HashMap<(u32, [i64; 3]), Vec<(V3, f32)>> = HashMap::new();
+    let mut at: FxMap<(u32, [i64; 3]), Vec<(V3, f32)>> = FxMap::default();
     for t in tris {
         let Some(n) = t.normal() else { continue };
         for p in t.p {
             at.entry(key(t.cluster, p)).or_default().push((n, t.area()));
         }
     }
-    tris.iter()
-        .map(|t| {
-            let Some(n) = t.normal() else { return [[0., 0., 1.]; 3] };
-            t.p.map(|p| {
-                let sum = at[&key(t.cluster, p)]
-                    .iter()
-                    .filter(|(m, _)| dot(*m, n) >= SMOOTH_COS)
-                    .fold([0.0f32; 3], |s, (m, a)| add(s, scale(*m, *a)));
-                unit(sum).unwrap_or(n)
-            })
+    par_map(tris.len(), |i| {
+        let t = &tris[i];
+        let Some(n) = t.normal() else { return [[0., 0., 1.]; 3] };
+        t.p.map(|p| {
+            let sum = at[&key(t.cluster, p)]
+                .iter()
+                .filter(|(m, _)| dot(*m, n) >= SMOOTH_COS)
+                .fold([0.0f32; 3], |s, (m, a)| add(s, scale(*m, *a)));
+            unit(sum).unwrap_or(n)
         })
-        .collect()
+    })
 }
 
-fn surfel_cells(world: &World, smooth: &[[V3; 3]], size: f32) -> BTreeMap<Cell, Acc> {
-    let mut cells: BTreeMap<Cell, Acc> = BTreeMap::new();
-    for (t, corners) in world.tris.iter().zip(smooth) {
+/// Shards the surfel cells are merged in, by a hash of the cell.
+const SHARDS: usize = 64;
+/// Runs the triangles are cut into by their sample counts. Fixed, so the
+/// sums are the same on every machine.
+const SAMPLE_RUNS: usize = 128;
+
+fn shard_of(c: &Cell) -> usize {
+    let h = (c.at[0] as u32).wrapping_mul(0x9E37_79B1)
+        ^ (c.at[1] as u32).wrapping_mul(0x85EB_CA6B)
+        ^ (c.at[2] as u32).wrapping_mul(0xC2B2_AE35)
+        ^ c.cluster.wrapping_mul(0x27D4_EB2F)
+        ^ u32::from(c.facing);
+    ((h ^ (h >> 15)).wrapping_mul(0x2C1B_3C6D) >> 26) as usize
+}
+
+/// Sub-triangles along a triangle's longest side at grid `size`.
+fn cuts(t: &Tri, size: f32) -> usize {
+    let longest = (0..3)
+        .map(|i| length(sub(t.p[(i + 1) % 3], t.p[i])))
+        .fold(0.0f32, f32::max);
+    ((longest / (size * 0.5)).ceil() as usize).clamp(1, 96)
+}
+
+/// The triangles cut into [`SAMPLE_RUNS`] ranges of about equal samples.
+fn sample_runs(world: &World, size: f32) -> Vec<std::ops::Range<usize>> {
+    let work: Vec<usize> = world
+        .tris
+        .iter()
+        .map(|t| if t.normal().is_some() { cuts(t, size).pow(2) } else { 0 })
+        .collect();
+    let each = work.iter().sum::<usize>().div_ceil(SAMPLE_RUNS).max(1);
+    let (mut runs, mut from, mut sum) = (Vec::new(), 0, 0);
+    for (i, w) in work.iter().enumerate() {
+        sum += w;
+        if sum >= each {
+            runs.push(from..i + 1);
+            (from, sum) = (i + 1, 0);
+        }
+    }
+    if from < work.len() {
+        runs.push(from..work.len());
+    }
+    runs
+}
+
+/// Every sub-centroid sample of the triangles in `range`: its cell, its
+/// triangle, its area, its point and its shading normal.
+fn for_samples(
+    world: &World,
+    smooth: &[[V3; 3]],
+    size: f32,
+    range: std::ops::Range<usize>,
+    mut f: impl FnMut(Cell, &Tri, f64, V3, V3),
+) {
+    for ti in range {
+        let (t, corners) = (&world.tris[ti], &smooth[ti]);
         let Some(n) = t.normal() else { continue };
-        let m = &world.materials[t.material as usize];
-        let longest = (0..3)
-            .map(|i| length(sub(t.p[(i + 1) % 3], t.p[i])))
-            .fold(0.0f32, f32::max);
-        let k = ((longest / (size * 0.5)).ceil() as usize).clamp(1, 96);
+        let k = cuts(t, size);
         let area = f64::from(t.area()) / (k * k) as f64;
         for (b1, b2) in sub_centroids(k) {
             let p = point(t, b1, b2);
@@ -629,7 +715,58 @@ fn surfel_cells(world: &World, smooth: &[[V3; 3]], size: f32) -> BTreeMap<Cell, 
                 corners[0][c] * (1.0 - b1 - b2) + corners[1][c] * b1 + corners[2][c] * b2
             });
             let shading = unit(shading).unwrap_or(n);
-            let a = cells.entry(Cell::of(t.cluster, shading, p, size)).or_default();
+            f(Cell::of(t.cluster, shading, p, size), t, area, p, shading);
+        }
+    }
+}
+
+/// How many cells the grid at `size` fills: each run's cells, merged by
+/// shard, every step on every core.
+fn count_cells(world: &World, smooth: &[[V3; 3]], size: f32) -> usize {
+    type Set = std::collections::HashSet<Cell, BuildHasherDefault<Fx>>;
+    let runs = sample_runs(world, size);
+    let parts: Vec<Vec<Vec<Cell>>> = par_each(runs.len(), |r| {
+        let mut sets: Vec<Set> = (0..SHARDS).map(|_| Set::default()).collect();
+        for_samples(world, smooth, size, runs[r].clone(), |cell, _, _, _, _| {
+            sets[shard_of(&cell)].insert(cell);
+        });
+        sets.into_iter().map(|s| s.into_iter().collect()).collect()
+    });
+    par_each(SHARDS, |s| {
+        let mut set = Set::default();
+        for part in &parts {
+            set.extend(part[s].iter().copied());
+        }
+        set.len()
+    })
+    .into_iter()
+    .sum()
+}
+
+impl Acc {
+    fn merge(&mut self, o: Acc) {
+        self.area += o.area;
+        for c in 0..3 {
+            self.p[c] += o.p[c];
+            self.n[c] += o.n[c];
+            self.albedo[c] += o.albedo[c];
+            self.emission[c] += o.emission[c];
+        }
+        for (g, a) in o.glow {
+            *self.glow.entry(g).or_default() += a;
+        }
+    }
+}
+
+/// The cells of the grid at `size`, summed by run on every core and merged
+/// by shard in run order.
+fn surfel_cells(world: &World, smooth: &[[V3; 3]], size: f32) -> BTreeMap<Cell, Acc> {
+    let runs = sample_runs(world, size);
+    let parts: Vec<Vec<FxMap<Cell, Acc>>> = par_each(runs.len(), |r| {
+        let mut maps: Vec<FxMap<Cell, Acc>> = (0..SHARDS).map(|_| FxMap::default()).collect();
+        for_samples(world, smooth, size, runs[r].clone(), |cell, t, area, p, shading| {
+            let m = &world.materials[t.material as usize];
+            let a = maps[shard_of(&cell)].entry(cell).or_default();
             a.area += area;
             for c in 0..3 {
                 a.p[c] += area * f64::from(p[c]);
@@ -640,9 +777,27 @@ fn surfel_cells(world: &World, smooth: &[[V3; 3]], size: f32) -> BTreeMap<Cell, 
             if let Some(g) = m.glow {
                 *a.glow.entry(g).or_default() += area;
             }
+        });
+        maps
+    });
+    let mut by_shard: Vec<std::sync::Mutex<Vec<FxMap<Cell, Acc>>>> =
+        (0..SHARDS).map(|_| Default::default()).collect();
+    for part in parts {
+        for (s, m) in part.into_iter().enumerate() {
+            by_shard[s].get_mut().unwrap().push(m);
         }
     }
-    cells
+    let merged: Vec<Vec<(Cell, Acc)>> = par_each(SHARDS, |s| {
+        let mut maps = std::mem::take(&mut *by_shard[s].lock().unwrap()).into_iter();
+        let mut all = maps.next().unwrap_or_default();
+        for m in maps {
+            for (cell, a) in m {
+                all.entry(cell).or_default().merge(a);
+            }
+        }
+        all.into_iter().collect()
+    });
+    merged.into_iter().flatten().collect()
 }
 
 /// The surfels of `cells`, and each one's anchor: the triangle and
@@ -918,7 +1073,6 @@ fn point(t: &Tri, b1: f32, b2: f32) -> V3 {
 
 /// Rays from one point, their hits merged by sender. The links sort the
 /// senders by weight and index, so the map's order is not in the answer.
-#[derive(Default)]
 pub struct Gathered {
     senders: FxMap<u32, (u32, V3)>,
     back: u32,
@@ -934,6 +1088,19 @@ pub(crate) struct Folded {
     back: u32,
     lost: u32,
     distance: [f32; 16],
+}
+
+impl Default for Gathered {
+    /// Room for a point's senders up front: the map would grow through
+    /// seven sizes to reach it, each a rehash.
+    fn default() -> Self {
+        Self {
+            senders: FxMap::with_capacity_and_hasher(RAYS as usize / 2, Default::default()),
+            back: 0,
+            lost: 0,
+            distance: [(0.0, 0); 16],
+        }
+    }
 }
 
 impl Gathered {
@@ -1123,14 +1290,16 @@ const CANDIDATES: u32 = 4 * RAYS;
 /// `receivers::FOOTPRINT`).
 const FOOT_POINTS: usize = 16;
 
-/// The transport's rays on the GPU (`gpu::Tracer`): every material whose
-/// cutout is the same everywhere is traced there, one that varies as solid.
-/// A hit on such a material is tested with the cutout itself on the CPU,
-/// and a ray it lets through is sent on past the hit on the device
+/// The transport's rays on the GPU (`gpu::Tracer`): every material is
+/// traced there with its coverage, a cutout that varies as the grid the
+/// cutout gives (`Cutout::sampled`), so the device's alpha test lets a ray
+/// through in the trace itself. A material whose cutout varies and gives no
+/// grid is traced as solid, and a hit on it is tested with the cutout on
+/// the CPU, a ray it lets through sent on past the hit on the device
 /// ([`Tracer::resolve`]), so the answer is the CPU's.
 struct Device {
     tracer: crate::gpu::Tracer,
-    /// Per material: its cutout depends on the point.
+    /// Per material: its cutout depends on the point and gave no grid.
     varies: Vec<bool>,
 }
 
@@ -1143,21 +1312,26 @@ impl Device {
             .max()
             .unwrap_or(0)
             .max(world.materials.len());
-        let kinds: Vec<Option<bool>> = (0..materials)
-            .map(|m| world.cutout.uniform(m as u32))
-            .collect();
-        let coverage: Vec<crate::mask::Coverage> = kinds
-            .iter()
-            .map(|k| match k {
+        // A material whose cutout varies is traced with its own grid on
+        // the device when the cutout gives one (`Cutout::sampled`, the
+        // grid the main bake's tracer tests); without one it is traced as
+        // solid and tested on the CPU at each hit ([`Tracer::resolve`]).
+        let mut varies = vec![false; materials];
+        let coverage: Vec<crate::mask::Coverage> = (0..materials)
+            .map(|m| match world.cutout.uniform(m as u32) {
                 Some(false) => crate::mask::Coverage::Empty,
-                Some(true) | None => crate::mask::Coverage::Solid,
+                Some(true) => crate::mask::Coverage::Solid,
+                None => world.cutout.sampled(m as u32).unwrap_or_else(|| {
+                    varies[m] = true;
+                    crate::mask::Coverage::Solid
+                }),
             })
             .collect();
         let masks = crate::mask::Masks::new(&coverage);
         let scene = crate::flat::Scene::new(&world.tris, &world.bvh, &masks);
         Self {
             tracer: crate::gpu::Tracer::new(device, queue, &scene),
-            varies: kinds.iter().map(Option::is_none).collect(),
+            varies,
         }
     }
 }
@@ -1313,9 +1487,11 @@ impl Tracer<'_, '_> {
             let rays = (run.len() * RAYS as usize) as u64;
             phases.rays += rays;
             phases.cpu_rays += rays;
+            let started = Instant::now();
             for (i, f) in folded.into_iter().enumerate() {
                 sink(r * GATHER_RUN + i, f);
             }
+            phases.sink += started.elapsed();
         }
     }
 
@@ -1358,17 +1534,23 @@ impl Tracer<'_, '_> {
                 let folded = par_map(prepared.shots.len(), |i| {
                     let shot = &prepared.shots[i];
                     let first = i * RAYS as usize;
+                    // The point's records in one pass first: they lie scattered
+                    // by direction order, and loads that do not wait on the
+                    // fold's own work overlap their cache misses.
+                    let mine: [Record; RAYS as usize] =
+                        std::array::from_fn(|j| records[prepared.place[first + j] as usize]);
                     let mut g = Gathered::default();
                     for (j, &dir) in shot.dirs.iter().enumerate() {
-                        let record = records[prepared.place[first + j] as usize];
-                        self.take(&mut g, shot, shot.origin(j), dir, record.hit());
+                        self.take(&mut g, shot, shot.origin(j), dir, mine[j].hit());
                     }
                     g.fold(self.surfels.len() as u32)
                 });
                 phases.fold += started.elapsed();
+                let started = Instant::now();
                 for (i, f) in folded.into_iter().enumerate() {
                     sink(at * GATHER_RUN + i, f);
                 }
+                phases.sink += started.elapsed();
             }
         }
     }
@@ -1564,6 +1746,66 @@ impl Tracer<'_, '_> {
     }
 }
 
+/// Grid rows (one `i`, `j` and every `l`) a worker takes at once.
+const GRID_ROWS: usize = 1024;
+
+/// The probe grid at `spacing`: cell centres inside each cluster's bounds,
+/// those `cluster_of` puts in that cluster, in cluster, `i`, `j`, `l`
+/// order; `None` when over [`MAX_PROBES`]. The rows are cut into runs for
+/// every core, and a run that starts after the count passed the cap does
+/// nothing, so a spacing too fine is refused after about a cap's worth of
+/// points, not after the whole grid.
+fn probe_grid(
+    bounds: &[([f32; 3], [f32; 3])],
+    spacing: f32,
+    cluster_of: Option<&(dyn Fn(V3) -> Option<u32> + Sync)>,
+) -> Option<Vec<(V3, u32)>> {
+    use std::sync::atomic::{AtomicUsize, Ordering::Relaxed};
+    // Per cluster: its index, its cells per axis and its first row.
+    let mut layout: Vec<(u32, [usize; 3], usize)> = Vec::new();
+    let mut rows = 0usize;
+    for (c, (lo, hi)) in bounds.iter().enumerate() {
+        if lo[0] > hi[0] {
+            continue;
+        }
+        // Cell centres: the grid stays off the bounds' own surfaces.
+        let n = std::array::from_fn::<usize, 3, _>(|k| ((hi[k] - lo[k]) / spacing).floor().max(1.0) as usize);
+        layout.push((c as u32, n, rows));
+        rows += n[0] * n[1];
+    }
+    let found = AtomicUsize::new(0);
+    let runs = par_map(rows.div_ceil(GRID_ROWS), |run| {
+        let mut out: Vec<(V3, u32)> = Vec::new();
+        let first = run * GRID_ROWS;
+        let mut at = layout.partition_point(|l| l.2 <= first) - 1;
+        for row in first..(first + GRID_ROWS).min(rows) {
+            if found.load(Relaxed) > MAX_PROBES {
+                break;
+            }
+            while at + 1 < layout.len() && layout[at + 1].2 <= row {
+                at += 1;
+            }
+            let (c, n, start) = layout[at];
+            let (lo, hi) = &bounds[c as usize];
+            let (i, j) = ((row - start) / n[1], (row - start) % n[1]);
+            let before = out.len();
+            for l in 0..n[2] {
+                let p = [i, j, l].map(|x| x as f32);
+                let p: V3 = std::array::from_fn(|k| {
+                    let span = hi[k] - lo[k];
+                    lo[k] + (span - (n[k] - 1) as f32 * spacing) * 0.5 + p[k] * spacing
+                });
+                if cluster_of.is_none_or(|f| f(p) == Some(c)) {
+                    out.push((p, c));
+                }
+            }
+            found.fetch_add(out.len() - before, Relaxed);
+        }
+        out
+    });
+    (found.load(Relaxed) <= MAX_PROBES).then(|| runs.into_iter().flatten().collect())
+}
+
 /// Probes on a grid inside each cluster's bounds, less those that see
 /// mostly back faces (inside solid). The grid widens until under the cap.
 fn probes(
@@ -1587,31 +1829,7 @@ fn probes(
     }
     let mut spacing = PROBE_SPACING;
     let points = loop {
-        let mut points = Vec::new();
-        for (c, (lo, hi)) in bounds.iter().enumerate() {
-            if lo[0] > hi[0] {
-                continue;
-            }
-            // Cell centres: the grid stays off the bounds' own surfaces.
-            let n = std::array::from_fn::<usize, 3, _>(|k| {
-                ((hi[k] - lo[k]) / spacing).floor().max(1.0) as usize
-            });
-            for i in 0..n[0] {
-                for j in 0..n[1] {
-                    for l in 0..n[2] {
-                        let p = [i, j, l].map(|x| x as f32);
-                        let p: V3 = std::array::from_fn(|k| {
-                            let span = hi[k] - lo[k];
-                            lo[k] + (span - (n[k] - 1) as f32 * spacing) * 0.5 + p[k] * spacing
-                        });
-                        if cluster_of.is_none_or(|f| f(p) == Some(c as u32)) {
-                            points.push((p, c as u32));
-                        }
-                    }
-                }
-            }
-        }
-        if points.len() <= MAX_PROBES {
+        if let Some(points) = probe_grid(&bounds, spacing, cluster_of) {
             break points;
         }
         spacing *= 1.26;
@@ -2278,5 +2496,88 @@ mod tests {
         got.sort();
         assert_eq!(got, vec![(10, 100), (12, 50)]);
         assert_eq!(mend_buried(&surfels, &index, &links, &[0, 0, 0]), links);
+    }
+
+    /// The surfel cells before they were summed by run on every core: one
+    /// walk of the triangles into one ordered map.
+    fn serial_cells(world: &World, smooth: &[[V3; 3]], size: f32) -> BTreeMap<Cell, Acc> {
+        let mut cells: BTreeMap<Cell, Acc> = BTreeMap::new();
+        for ti in 0..world.tris.len() {
+            for_samples(world, smooth, size, ti..ti + 1, |cell, t, area, p, shading| {
+                let m = &world.materials[t.material as usize];
+                let a = cells.entry(cell).or_default();
+                a.area += area;
+                for c in 0..3 {
+                    a.p[c] += area * f64::from(p[c]);
+                    a.n[c] += area * f64::from(shading[c]);
+                    a.albedo[c] += area * f64::from(m.albedo[c]);
+                    a.emission[c] += area * f64::from(m.emission[c]);
+                }
+            });
+        }
+        cells
+    }
+
+    /// The cells counted and summed by shard are the serial walk's: the
+    /// same cells, their sums equal to rounding.
+    #[test]
+    fn sharded_surfel_cells_are_the_serial_walks() {
+        let world = World::new(arc(6.0, -50.0, 60.0, 12), vec![GREY], &crate::Solid);
+        let smooth = smooth_normals(&world.tris);
+        for size in [CELL, 0.7] {
+            let serial = serial_cells(&world, &smooth, size);
+            assert_eq!(count_cells(&world, &smooth, size), serial.len());
+            let sharded = surfel_cells(&world, &smooth, size);
+            assert!(sharded.keys().eq(serial.keys()));
+            for (a, b) in sharded.values().zip(serial.values()) {
+                assert!((a.area - b.area).abs() <= 1e-9 * b.area.max(1.0), "{} {}", a.area, b.area);
+                for c in 0..3 {
+                    assert!((a.p[c] - b.p[c]).abs() <= 1e-9 * b.p[c].abs().max(1.0));
+                    assert!((a.n[c] - b.n[c]).abs() <= 1e-9 * b.n[c].abs().max(1.0));
+                }
+            }
+        }
+    }
+
+    /// The probe grid, as one thread walked it cluster by cluster.
+    fn serial_grid(
+        bounds: &[([f32; 3], [f32; 3])],
+        spacing: f32,
+        cluster_of: &(dyn Fn(V3) -> Option<u32> + Sync),
+    ) -> Option<Vec<(V3, u32)>> {
+        let mut points = Vec::new();
+        for (c, (lo, hi)) in bounds.iter().enumerate() {
+            let n = std::array::from_fn::<usize, 3, _>(|k| ((hi[k] - lo[k]) / spacing).floor().max(1.0) as usize);
+            for i in 0..n[0] {
+                for j in 0..n[1] {
+                    for l in 0..n[2] {
+                        let q = [i, j, l].map(|x| x as f32);
+                        let p: V3 = std::array::from_fn(|k| {
+                            lo[k] + ((hi[k] - lo[k]) - (n[k] - 1) as f32 * spacing) * 0.5 + q[k] * spacing
+                        });
+                        if cluster_of(p) == Some(c as u32) {
+                            points.push((p, c as u32));
+                        }
+                    }
+                }
+            }
+        }
+        (points.len() <= MAX_PROBES).then_some(points)
+    }
+
+    /// The probe grid cut into runs for every core is the serial grid, in
+    /// its order, and refuses a spacing over the cap as it does.
+    #[test]
+    fn the_probe_grid_by_runs_is_the_serial_grid() {
+        let bounds = vec![
+            ([-10.0, 0.0, 0.0], [0.0, 30.0, 12.0]),
+            ([-4.0, -2.0, 1.0], [20.0, 40.0, 25.0]),
+        ];
+        let split = |p: V3| Some(u32::from(p[0] > 0.0));
+        for spacing in [0.2, 0.5, 1.0, 1.26, 2.0] {
+            assert_eq!(probe_grid(&bounds, spacing, Some(&split)), serial_grid(&bounds, spacing, &split), "{spacing}");
+        }
+        assert!(probe_grid(&bounds, 0.2, Some(&split)).is_none());
+        assert!(probe_grid(&bounds, 2.0, Some(&split)).is_some());
     }
 }

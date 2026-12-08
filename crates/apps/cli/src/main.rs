@@ -1250,6 +1250,10 @@ fn refresh_store_levels(args: &[String]) {
     if !matches!(args.first().map(String::as_str), Some("halo1" | "halo3")) {
         return;
     }
+    // A lightmaps-only import changes no tag, so the index stands.
+    if args.iter().any(|a| a == "--lightmaps-only") {
+        return;
+    }
     let data = args
         .windows(2)
         .find(|w| w[0] == "--data")

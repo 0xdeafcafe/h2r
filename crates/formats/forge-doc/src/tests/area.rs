@@ -133,7 +133,7 @@ fn areas_follow_both_an_own_flag_and_an_added_flag_through_swap_removes() {
     );
     let rows = MapRows {
         counts: limits.base_counts.clone(),
-        flags: [10, 0, 10].map(|kind| FlagRow { kind, team: 0 }).to_vec(),
+        flags: [10, 0, 10].map(|kind| FlagRow { kind, team: 0, identifier: 0 }).to_vec(),
         ..MapRows::default()
     };
     let things = labelled(&rows, Some(&doc)).unwrap();
@@ -309,7 +309,7 @@ fn the_census_marks_the_flags_the_document_shows() {
     let limits = limits(&[10, 11]);
     let rows = MapRows {
         counts: limits.base_counts.clone(),
-        flags: [10, 11].map(|kind| FlagRow { kind, team: 0 }).to_vec(),
+        flags: [10, 11].map(|kind| FlagRow { kind, team: 0, identifier: 0 }).to_vec(),
         ..MapRows::default()
     };
     // A retail map with no document shows nothing.
@@ -321,4 +321,19 @@ fn the_census_marks_the_flags_the_document_shows() {
         things.iter().map(|t| (t.index, t.show)).collect::<Vec<_>>(),
         [(0, false), (1, true), (2, true)]
     );
+}
+
+/// One territory is the markers that share an identifier: nine markers of
+/// four identifiers (Coagulation's) are four territories in the census.
+#[test]
+fn territory_markers_of_one_identifier_are_one_territory() {
+    let ids = [0i16, 0, 0, 1, 1, 2, 2, 3, 3];
+    let rows = MapRows {
+        counts: limits(&[]).base_counts.clone(),
+        flags: ids.map(|identifier| FlagRow { kind: 10, team: 0, identifier }).to_vec(),
+        ..MapRows::default()
+    };
+    let things = labelled(&rows, None).unwrap();
+    assert_eq!(things.len(), 4);
+    assert_eq!(things.iter().map(|t| t.index).collect::<Vec<_>>(), [0, 3, 5, 7]);
 }

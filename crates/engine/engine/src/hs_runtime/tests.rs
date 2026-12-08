@@ -505,3 +505,49 @@ fn a_command_atom_stores_in_the_current_script_and_parks_its_thread() {
     assert_eq!(g.u32(record + 0x28).unwrap(), 0);
     assert!(builtins::take_park(7));
 }
+
+// A map whose scripts do not read loads with scripts off (`start`).
+
+#[test]
+fn scripts_off_clears_the_thread_flag_and_closes_the_update_gate() {
+    let mut g = FakeGuest::new();
+    let pool = 0x0050_0000;
+    g.map(0x004f_9000, 0x1000).map(pool, 0x1000);
+    g.put_u32(THREADS, pool).put_u8(pool + THREADS_FLAG, 1).put_u8(crate::hs_update::ENABLED, 1);
+    scripts_off(&mut g).unwrap();
+    assert_eq!(g.u8(pool + THREADS_FLAG), Ok(0));
+    assert_eq!(g.u8(crate::hs_update::ENABLED), Ok(0));
+}
+
+#[test]
+fn the_header_summary_names_the_tables_a_failed_read_saw() {
+    let mut g = FakeGuest::new();
+    let scnr = 0x0900_0000;
+    g.map(0x004f_5000, 0x1000).map(scnr, 0x400);
+    g.put_u32(points::SCENARIO.base, scnr).put_u32(scnr + 0x238, 12).put_u32(scnr + 0x23c, 0x0900_0900);
+    let text = header_summary(&g);
+    assert!(text.contains("scenario at 0x09000000"), "{text}");
+    assert!(text.contains("nodes 12 at 0x09000900"), "{text}");
+    g.put_u32(points::SCENARIO.base, 0x7000_0000);
+    assert!(header_summary(&g).contains("unreadable"));
+}
+
+#[test]
+fn the_header_summary_says_where_the_loader_put_the_tags() {
+    let mut g = FakeGuest::new();
+    g.map(0x004e_3000, 0x1000).map(0x0054_7000, 0x2000).map(0x0055_a000, 0x1000);
+    g.put_u32(LOADER_TABLE, 0x8006_15c0).put_u32(0x0055_aca8, 4);
+    g.put_u32(LOADER_HEADER + 0x1c, 0x00b4_c000);
+    for (i, b) in b"03a_oldmombasa\0".iter().enumerate() {
+        g.put_u8(LOADER_HEADER + 0x198 + i as u32, *b);
+    }
+    g.put_u32(LOADER_BASE, TAG_BASE);
+    let text = loader_summary(&g);
+    assert!(text.contains("header 03a_oldmombasa"), "{text}");
+    assert!(text.contains("loaded at 0x80061000 (at the tag base)"), "{text}");
+    assert!(text.contains("tag table 0x800615c0, slot 0x4"), "{text}");
+    // Another allocation below the map moves its tags; the loader does not
+    // relocate them, and the line says so.
+    g.put_u32(LOADER_BASE, 0x802a_b000);
+    assert!(loader_summary(&g).contains("OFF the tag base"), "{}", loader_summary(&g));
+}

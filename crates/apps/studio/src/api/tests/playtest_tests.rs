@@ -117,14 +117,21 @@ fn playtest_static_finds_each_problem_on_the_invented_map() {
     assert_eq!(r["ok"], false);
     assert_eq!(
         targets(&of_kind(&r, "off_mesh")),
+        [json!({"block": "starting_locations", "index": 1})],
+        "{r}"
+    );
+    // An item or flag off the floor is info.
+    let info: Vec<Value> = r["info"].as_array().unwrap().iter().filter(|p| p["kind"] == "off_mesh").cloned().collect();
+    assert_eq!(
+        targets(&info),
         [
-            json!({"block": "starting_locations", "index": 1}),
             json!({"block": "netgame_equipment", "index": 0}),
             json!({"block": "netgame_flags", "index": 0}),
         ],
         "{r}"
     );
-    let islands = of_kind(&r, "island");
+    assert!(of_kind(&r, "island").is_empty(), "an island is info: {r}");
+    let islands: Vec<Value> = r["info"].as_array().unwrap().iter().filter(|p| p["kind"] == "island").cloned().collect();
     assert_eq!(
         targets(&islands),
         [json!({"kind": "poly", "index": 2})],
@@ -204,7 +211,7 @@ fn playtest_static_finds_each_problem_on_the_invented_map() {
         ],
         "{r}"
     );
-    assert!(of_kind(&r, "island").is_empty(), "{r}");
+    assert!(r["info"].as_array().unwrap().iter().all(|p| p["kind"] != "island"), "{r}");
     assert!(of_kind(&r, "in_sight").is_empty(), "the wall: {r}");
 }
 

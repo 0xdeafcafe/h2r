@@ -142,6 +142,21 @@ impl Cutout for Masks {
             _ => Some(false),
         }
     }
+
+    fn sampled(&self, material: u32) -> Option<Coverage> {
+        let &[kind, first, width, height] = self.materials.get(material as usize)?;
+        Some(match kind {
+            SOLID => Coverage::Solid,
+            MASK => Coverage::Mask {
+                width,
+                height,
+                covered: (first..first + width * height)
+                    .map(|bit| self.words[(bit / 32) as usize] & (1 << (bit % 32)) != 0)
+                    .collect(),
+            },
+            _ => Coverage::Empty,
+        })
+    }
 }
 
 #[cfg(test)]

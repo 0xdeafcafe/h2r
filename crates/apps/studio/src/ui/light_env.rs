@@ -256,6 +256,12 @@ pub(super) fn save_tools(ui: &Ui, app: &mut App) {
         env::revert(app);
         said = env::apply(app).err();
     }
+    ui.same_line_with_spacing(0.0, theme::SEGMENT_GAP);
+    let off = (!env::overridden(app)).then_some("Everything is the game's own already");
+    let reset = ToolItem::new(Mark::Font(theme::icon::ROTATE), "env-reset-game", "Reset to game: every sun, sky and light setting back");
+    if controls::icon_tool(ui, &reset.off(off)) {
+        env::reset_to_game(app);
+    }
     say(app, said);
 }
 

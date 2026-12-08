@@ -52,6 +52,8 @@ The CLI generates its completion forms from its command declarations and the too
 
 | Where | Actions |
 |---|---|
+| Lines | A click picks a log line, Shift-click or a drag picks a run, Cmd+C copies the picked lines (all when none), **Copy selected** and **Copy all** copy them with a "Copied" toast. Rows are 18 pt: a monospace time column and the text, its severity in its colour. **Debug** is in the drawer's tab bar while the Console is open. |
+| The jobs list | The Shell, then a row per job: a status pill, its name and its time, with a bar moving along the row while it runs. |
 | The Console's job header | **Reveal in Finder** (`open -R`, `Action::RevealPath`) and **Copy path** of the job's `log_path`; the log itself is the view under it, kept open. |
 | The Console's job list, right-click | The same two. A click opens the job's log. |
 | The Problems panel, a job's row | **Open log** (the Console's job view, at the row's line), **Reveal in Finder** and **Copy path**, as buttons for the selected row and in its right-click menu. |

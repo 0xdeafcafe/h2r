@@ -521,6 +521,10 @@ pub struct LevelStep {
     pub tags: Counts,
     /// The unmapped entries recorded as errors, one per key, merged.
     pub unmapped: Vec<(TagKey, String)>,
+    /// The same entries one loss each: the tag it concerns (the shader, the
+    /// object, the placed tag) and its reason, unmerged
+    /// ([`crate::h3_store_losses`]).
+    pub losses: Vec<(TagKey, String)>,
     /// Whether the level was entered.
     pub entered: bool,
     /// Why it was not, each named.
@@ -693,6 +697,22 @@ fn convert_and_enter<R: Read + Seek>(
     // Halo 3's global materials, ported: the sheet a build appends to its
     // globals' materials, whose elements the indices above name.
     item_losses.extend(material_step(store, source, set, inputs, &mut objects, variants, step));
+    // A level without its sheet cannot build (its collision and models
+    // index past Halo 2's materials): refuse it here, saying why, rather
+    // than enter a level the loader then fails on.
+    let sheet = h3_convert::materials::sheet_key();
+    if !objects.written.contains_key(&sheet) {
+        let why: Vec<&str> = item_losses
+            .iter()
+            .filter(|(k, w)| *k == sheet && (w.starts_with("the sheet is not stored") || w.starts_with("not ported")))
+            .map(|(_, w)| w.as_str())
+            .collect();
+        return Err(format!(
+            "the global materials sheet ({}) was not written: {}; fix the cause and run h2 import halo3 --force",
+            sheet.path,
+            if why.is_empty() { "no reason recorded".to_owned() } else { why.join("; ") }
+        ));
+    }
     let mut material_keys = inputs.materials.clone();
     material_keys.extend(objects.materials.iter().cloned());
     step.object_methods = object_methods(&objects.materials);
@@ -780,8 +800,10 @@ fn convert_and_enter<R: Read + Seek>(
     let (lines, halo1_misses) = item_rows(&rows, &src);
     step.rows = lines;
     let mut merged: BTreeMap<TagKey, Vec<String>> = BTreeMap::new();
+    let mut lost: Vec<(TagKey, String)> = Vec::new();
     let notes = losses_key(&path);
     let mut note = |k: TagKey, why: String| {
+        lost.push((k.clone(), why.clone()));
         if objects.written.contains_key(&k) {
             merged.entry(notes.clone()).or_default().push(format!("{k}: {why}"));
         } else {
@@ -805,6 +827,7 @@ fn convert_and_enter<R: Read + Seek>(
     // is then unavailable, and named so).
     let items = items_key(&path);
     for (k, why) in item_losses {
+        lost.push((k.clone(), why.clone()));
         if objects.written.contains_key(&k) {
             merged.entry(items.clone()).or_default().push(format!("{k}: {why}"));
         } else {
@@ -814,8 +837,10 @@ fn convert_and_enter<R: Read + Seek>(
     // A native shader's key is one the level reaches: its losses go under
     // the scenario's `objects` key, each naming the shader.
     for (k, why) in &step.native_losses {
+        lost.push((k.clone(), why.clone()));
         merged.entry(notes.clone()).or_default().push(format!("{k}: {why}"));
     }
+    step.losses = lost;
     for (k, whys) in merged {
         let why = whys.join("; ");
         store.record_error(&stem, &k, &why).map_err(|e| e.to_string())?;

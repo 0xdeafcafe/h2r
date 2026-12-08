@@ -30,12 +30,18 @@ one large picture or grid with an inspector at the right.
 | Scan | runs on a thread (`Films::rescan`) when the browser first draws and after Refresh, a delete or a capture. The agent API's lists read synchronously |
 | Thumbnails | decoded off the UI thread (`Pictures`, at most 480 px on the long edge). A film shows a screenshot taken from it, else its map's card, else a tinted poster |
 | Browser | search (map, game type, variant, player, file name, date), sort (Newest, Oldest, Largest, Longest, Map), the All / Films / Screenshots segment, cards grouped by day. Click selects, double-click opens. The inspector holds the preview, **Watch film** or **Open screenshot**, facts, players, **Reveal in Finder** and **Delete…**, which asks for confirmation in place |
+| Retired films | a film recorded before the simulation hooks the last game on its root ran (`<root>/films/.simulation-hooks`) shows the reason in place of **Watch film**, does not open on a double-click or a drop, and `film.open` refuses it (`films::retired`; [theater.md](../../live/theater-state/theater.md#films-an-update-retired)) |
 
 ### The film player
 
 Opening a film (`App::open_film`) queues `pair::Request::Film(FilmOp::Open)`.
 `Play::start_film` then launches `h2 theater play <film> --editor
---editor-size <picture size>` as the session's process. This replaces a game
+--editor-size <picture size>` as the session's process. The player builds
+the game image first when it is out of date for this `h2` or the disc, as
+`h2 play` does (`theater_cmd::run`, `boot::tier::prepare`), so the film
+stays in Starting for that build.
+
+The film replaces a game
 Studio started. A game Studio only connected to is left running. The
 player's picture arrives through `render.picture` like any game's. Studio
 reads `theater.state` every 200 ms (`play::film::POLL`) into
@@ -85,7 +91,8 @@ either kind of file on the window does the same.
 
 The fields are in [agent-api-extensions.md](agent-api/agent-api-extensions.md).
 `film.open` and every op except `state` and `close` are `REFUSED` when there
-is no window or `--serve`, or when the film is not playing.
+is no window or `--serve`, or when the film is not playing. `film.open`
+also refuses a retired film, with the reason. A row's `retired` holds it.
 
 ## Rules and limits
 

@@ -57,7 +57,7 @@ pub fn lights(app: &mut App, now: Instant) -> Option<Lights> {
     let at = state.sun_at(now);
     let sun = env::sun_dir(&world, tag, at);
     let moon = match at {
-        SunAt::Hour(h) => world.moon_at(tag, h, native_render::day_cycle::night().offset),
+        SunAt::Hour(h) => native_render::sky_bodies::moon_at(&world, tag, h, native_render::day_cycle::night().offset, native_render::sun_live::orbit_days()),
         _ => Some(sun.map(|c| -c)),
     };
     Some(Lights { sun, moon, scripted: state.draft.kind == CycleKind::Scripted })

@@ -55,6 +55,21 @@ One game session per Studio instance, launched (the UI) or connected (agents onl
   A successful move or a change of scope clears the issue.
   A clear link reports
   an empty array. The pill shows the largest count. During reconnect, `link.elapsed_ms` counts from the drop.
+- **Walk here and Launch.** `game.play {mode: "walk", at?: [x,y,z],
+  superbounce?: bool}` is
+  **Walk here**: the Spartan in the game at rest at `at` (default the
+  camera's ground point), facing the camera, the simulation mounted.
+  `superbounce: true` forces the game's Superbounce mode on there
+  (`superbounce.set`: its assist, readout and guide), `false` leaves it to
+  the game type; absent, the Play bar's **Superbounce** switch decides,
+  and the reply's `superbounce` says what the walk used. It is
+  `REFUSED` until the game at rest is on this level. `game.play {mode:
+  "launch", variant?}` is **Launch**: a fresh start as a normal game. A
+  campaign mission takes no `variant`; any other level takes a game type's
+  or script's key or a `.h2variant` path (`superbounce` starts the
+  Superbounce game type), default the last chosen, else Slayer. Both reply `{mode, requested}`, walk with `at` and launch with
+  the mode id in `variant` ([editor-play.md](../editor-play.md), "Walk here
+  and Launch").
 - **Playtest.** `game.play {}` queues F5 and reports the step for the
   window's published state: `launch`, `pair` (use the game running),
   `resume`, `reload` or `ask`. With a connected or reconnecting session F5
@@ -72,11 +87,26 @@ One game session per Studio instance, launched (the UI) or connected (agents onl
   for the follow-up prompt. A stale offer or mismatched map identity
   returns `REFUSED` with the reason.
   `game.settings` reads or sets `pause_while_editing` (default false),
-  `keep_game_loaded` (default true: Stop pauses Studio's own game and keeps it
-  for the next Play) and `spawn` (`auto`, `level`, `resume`, `camera` or
+  `keep_game_loaded` (default true: Stop keeps Studio's own game, at rest or
+  paused, for the next Play), `live_world` (default true: opening a map
+  boots its game at rest so Play drops in at once, [game-view.md](../game-view.md#the-game-at-rest)),
+  `game_audio` (default false: the own game opens its audio device; a game
+  at rest starts again with the change) and `spawn` (`auto`, `level`, `resume`, `camera` or
   `selection`). `play.state` reads where Studio's own game is: `idle`,
   `booting`, `playing` or `warm` ([game-view.md](../game-view.md), "Play and
   the warm game"). `game.stop` ends the game even when it would be kept.
+  `play.state` also reports `paused` (the game frozen, by `game.pause` or
+  the game's own pause) and `figure`: the Spartan Stop or Pause left standing
+  (`tick`, `unit`, `definition`, `position`, `forward`, `up`, `scale`,
+  `animation {graph, index, frame}`, `weapon`), `null` when none.
+- **Pause and resume.** `game.pause {}` freezes the playing own game in place
+  (`sim.mount {mounted: false}`: no ticks, the picture held live), keeps the
+  Spartan and puts the World on the free editor camera, flown out of his head.
+  `game.resume {}` mounts it again from the same tick with the player's view
+  back. Both are the Play bar's Pause and Resume (`P`), need the window or
+  `--serve`, and return `REFUSED` unless the game Studio started is playing and
+  in the other state. `game.control`'s `pause` is the game's own
+  `session.pause` and does not move the camera.
 - **Game controls.** `game.play` queues the same action as F5. `game.stop` stops
   the game this editor launched. `game.control` accepts `pause`, `resume` or
   `step` as `action`. Step requires a paused game and accepts `ticks`
@@ -199,8 +229,9 @@ One game session per Studio instance, launched (the UI) or connected (agents onl
   waits for an outstanding batch, reverts the journal, and disconnects on
   acknowledgement. Omitting `leave` opens the prompt in the window. Both `edit.set` and
   `edit.revert` enforce the same game-side session check as `edit.batch`.
-- **Game picture.** The Game panel shows the paired game's own frames,
-  read from the game's `render.picture` ring ([game-view.md](../game-view.md),
+- **Game picture.** The Game panel and the World in Play show the
+  paired game's own frames, from the game's `render.picture` shared
+  surfaces, else its ring ([game-view.md](../game-view.md#frames),
   `play/picture.rs`). `game.status` answers the session (above) with the link fields of
   the published state (`state`, `why`, `socket`, `map`, `phase`, `paused`,
   `tick`, `matches`, `open_map`, `live_edits`, `edits_blocked`, `games`,
@@ -214,7 +245,9 @@ One game session per Studio instance, launched (the UI) or connected (agents onl
   `state` is `connecting`, `open`, `stalled` (no new frame for two
   seconds; `age_ms` says how long), `closed` (the game closed the picture)
   or `failed` (`why`: a game over `tcp://`, whose JPEG stream Studio does
-  not decode, a game with no frame source, a lost connection). It also has
+  not decode, a game with no frame source, a lost connection). `transport`
+  is `surface` or `ring` (null until the game answered) and `fell_back`
+  why the surfaces are not used. It also has
   `size` of the newest frame, `asked_fps`, the frames taken, `dropped`
   (frames the game published that no poll took), `fps` over the last
   second, `age_ms`, the frame's game `tick`, `tick_lag` (the game's tick at
@@ -254,7 +287,9 @@ One game session per Studio instance, launched (the UI) or connected (agents onl
   and the window sends the view at its next frame. `eye`, `yaw` and
   `pitch` are `INVALID_PARAMS` for any mode but `free`, and so is a pitch
   beyond `render.view`'s limit; it is `REFUSED` while the editor has no
-  game of its own. `game.status` reports the choice as `camera`.
+  game of its own. `game.status` reports the choice as `camera`. Editor
+  is the default; outside Play the game at rest takes Player back to
+  Editor at the next frame ([game-view.md](../game-view.md), "Cameras").
   `game.placement {to: "docked" | "window"}` pops the Game panel's
   picture out into Studio's Game window or snaps it back
   ([game-view.md](../game-view.md), "Pop out"). It answers
@@ -547,17 +582,21 @@ One game session per Studio instance, launched (the UI) or connected (agents onl
   first played) to the viewport's playtest layers and the Playtest panel
   (`app::playtest_shown`); `view.layers` counts them and `view.snapshot`
   draws them.
-- **Renders.** `ui.render` draws on the CPU (no GPU needed); `view.snapshot`
-  renders the open map offscreen as the viewport draws it (wgpu, no window):
+- **Renders.** `ui.render` draws on the CPU (no GPU needed). `view.snapshot`
+  with no `camera` of its own, while the World shows the game's picture,
+  writes the game's frame the pane shows, at the game's size, with
+  `source: game` (the reply of `game.snapshot`, plus the editor
+  `camera`). With a `camera`, an ortho `projection` or no game picture
+  (`source: studio`) it renders the open map offscreen (wgpu, no window):
   the level through the game's renderer (`viewport::level::LevelView`, the
   same stages, look, time of day and Lighting as the window), the overlays
   over it. It answers `NO_GPU` on a machine without an adapter. It
   answers `renderer` (the viewport's revision, `view::RENDERER`), `sha256` of
   the PNG, the `camera` as resolved and `picture`: `game` (the level came
   from the game's renderer; `false` for a map with no native world),
-  `stages` in order, `sky` (the sky stage ran), `game_world` (the worlds
-  drew the game's world programs, [level-world.md](../../../engine/native-render/world/level-world.md)),
-  `graph_stages`, `draws`, `passes` and `ms`. Beside the game's own frame at
+  `stages` in order, `look` (the Lighting look drawn), `game_world` (the
+  worlds drew the game's world programs, [level-world.md](../../../engine/native-render/world/level-world.md)),
+  `gaps` (what the game's renderer could not draw), `graph_stages`, `draws`, `passes` and `ms`. Beside the game's own frame at
   the same camera: `game.camera {mode: "editor"}` puts the game's view on
   the editor camera, `game.snapshot {out}` writes its frame
   ([frame.md](../frame.md), "One World"). `projection: "ortho"` draws a
@@ -609,12 +648,9 @@ One game session per Studio instance, launched (the UI) or connected (agents onl
   `pageless` (lit draws drawn with a white page for a page that did not
   decode), `failed_sections`, `lightmap_error`, `parts_refused` (every
   part the GPU sets leave out or the draw skips, as `layer N: material
-  M: cause` with how many; a base-look slot names its material as `own
-  pass` or `base look`; filled by the first render), its `base_look`
-  (`translated` when the base look draws as a translated pass; else the
-  `fallback` cause, such as a placement with no model rows or a program
-  that does not compile, with `world.wgsl` drawing it and `layers_off`
-  true: no world layer draws over it), its world `layers` (null
+  M: cause` with how many; filled by the first render), its `gap`
+  (why the game's renderer draws nothing of it in the Game look, else
+  null), its world `layers` (null
   when not read from the map: `unresolved`, the world materials that
   did not resolve by cause with how many, and `by_layer`, for each of
   layers 1, 3, 5, 7, 8, 15 and 20 the `layer`, the materials whose passes
@@ -623,18 +659,43 @@ One game session per Studio instance, launched (the UI) or connected (agents onl
   load's refusals, such as a palettized stage bitmap with no stage
   palette, and `animation` or `fog` when the plan cannot supply the pass inputs.
   The `parts_refused` field counts layer 3's parts of a drawn
-  material that its pass does not take, by cause with how many, which
-  draw the base look; they draw in the `game` mode only), the `errors` of BSPs that
+  material that its pass does not take, by cause with how many; they
+  draw in the `game` mode only), `gaps` (every named gap: a BSP the Game
+  look cannot draw, the sky model's refusal, the placed objects' lit stage), the `errors` of BSPs that
   did not load, and the placed `objects`: how many object tags have a
   native model (`models`), how many placements draw one (`placed`), and
-  each tag left to the scene's model with why (`errors`, `tag` and
+  each tag that draws no model with why (`errors`, `tag` and
   `error`). What each field means is in [editor.md](../editor.md),
-  "What the viewport shows".
-- **Lighting.** `view.lighting {}` returns `{mode, modes}`;
-  `view.lighting {"mode":"flat"}` sets it for the window and
-  `view.snapshot`: `game` (base map times lightmap), `flat` (no
-  lightmap), `lightmap` (the lightmap on white), `collision` (flat at a
-  third). Another mode is `INVALID_PARAMS`. To check a
+  "What the viewport shows". `render_view` is the World's
+  picture of the game, null with no game picture: its `source`
+  (`surface`, the game's shared GPU surfaces drawn with no copy, or
+  `ring`, one CPU copy a frame; null until the game answered), `state`
+  (as `game.status`' picture), `fps` (frames Studio took over the last
+  second), `frames`, `dropped`, `size` and `fell_back` (why the surfaces
+  are not used: the game's refusal or the surface Studio could not open;
+  null on the surfaces) ([game-view.md](../game-view.md#frames)).
+  Reading it takes the newest frame, as `game.status` does. `world` is
+  the World's `source` (`draft` outside Play and when the game asked
+  for in Play failed or exited; `game` in Play), `why` no
+  new game frame comes, and `exited {code, signal, why, log, restarts}`
+  (null until the own game exits without Studio ending it) with
+  `restarts`, as `game.status` gives them
+  ([game-view.md](../game-view.md#when-the-game-exits)). `picture` is the
+  World's picture as last drawn, in pixels: the `pane`, the `frame` drawn
+  in it (Studio's own target outside Play, the game's frame in Play), the
+  `shown` part of the frame, `pane_aspect`, `frame_aspect` and `cropped`
+  (a frame of another shape, such as the old size during a resize, fills
+  the pane with its centre cut to the pane's shape, never stretched);
+  null until a frame is drawn
+  ([game-view.md](../game-view.md#the-pictures-size)).
+- **Lighting.** `view.lighting {}` returns `{mode, modes,
+  debug_modes}`. `mode` is a view of the renderer, on whichever picture
+  the World shows: `game`, `flat` (the base colour, unlit), `lightmap`
+  (the lightmap term alone) or `collision` (the collision BSP,
+  flat-shaded, in place of the world). What the renderer cannot draw is
+  named in `view.stats`' `native.gaps`. `view.lighting {"mode":"flat"}`
+  sets it for the window and `view.snapshot`. The World has one view: a
+  `view` param, or another mode, is `INVALID_PARAMS`. To check a
   map: `h2 studio open mainmenu`, `h2 studio render-stats`, then
   `h2 studio snapshot` and look at the PNG.
 

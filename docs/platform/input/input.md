@@ -252,26 +252,48 @@ on the host frame rate
 ([vr-head-look.md](../../extensions/game/vr-head-look.md#hand-aim)); the
 game itself reads a centred right stick.
 
-The Touch buttons map onto the Xbox pad through `headset::state_with`, from the one list `headset::BINDINGS`. This table is `headset::bindings_table()`, and a unit test fails if they differ. A grip is never the flashlight. Each row is a game action, pressed on the button the player's [button layout](controller-layouts.md) gives it (`Layout::button`; `Headset::set_layout`, set from the profile when the game builds its action table), so on Bumper Jumper A presses White (jump) and the flashlight is X; the Xbox column is the Default layout. `headset::WIRE` pins each input to its OpenXR binding in `xr.c`, the line in `pose.c` and the `PAD_*` bit in `pose.h`; a unit test reads those files. Right stick click is melee (Halo 2's zoom click is not sent; VR sights engage by the weapon's geometry).
+The Touch buttons map onto the Xbox pad through `headset::state_with`, from the one list `headset::BINDINGS`. This table is `headset::bindings_table()`, and a unit test fails if they differ. The grips are the game's analog triggers (fire, grenade; their 0 to 1 value passes through); the index triggers are buttons (melee, switch weapons) pressed at 0.6 and released at 0.4. A grip is never the flashlight. Each row is a game action, pressed on the button the player's [button layout](controller-layouts.md) gives it (`Layout::button`; `Headset::set_layout`, set from the profile when the game builds its action table), so on Bumper Jumper A presses White (jump) and the flashlight is X; the Xbox column is the Default layout. `headset::WIRE` pins each input to its OpenXR binding in `xr.c`, the line in `pose.c` and the `PAD_*` bit in `pose.h`; a unit test reads those files. Right stick click is zoom.
 
 | Touch | Xbox (Default layout) | Halo 2 default |
 |---|---|---|
 | A | A | jump |
-| B | left stick click | crouch |
-| Right trigger | right trigger | fire |
-| Right grip | X | reload, use, pick up or grab a Grunt |
-| Right stick click | B | melee |
-| Left trigger | left trigger | throw grenade or fire the left weapon while dual wielding |
-| Left grip | Y | switch weapons, hold to pick up a second weapon or take a shield |
+| B | X | reload, use or pick up |
+| Right grip | right trigger | fire; a grab instead when the hand is within reach of a Grunt |
+| Right trigger | B | melee |
+| Right stick click | right stick click | zoom |
+| Left grip | left trigger | throw grenade or fire the left weapon while dual wielding; a grab instead when the hand is within reach of a weapon, shield or Grunt |
+| Left trigger | Y | switch weapons, hold to pick up a second weapon or take a shield |
 | X | White | flashlight or active camo in campaign |
 | Y | Black | change grenade type |
 | Left stick click | left stick click | crouch |
 | Menu tap | Start | pause |
 | Left grip then Menu | Back | Back |
 
-In campaign, the right grip takes a [reachable Grunt](../../extensions/game/vr-grunt-carry.md).
-The right trigger reads released while the Grunt is held. Motion
-detections from `gestures.rs` are reported in diagnostics.
+### Grips: grab or trigger
+
+A grip squeeze is a grab or a trigger, decided once at the press and kept until
+the release (`grip_role::Squeeze::decide`, the one function for both hands). A
+squeeze that starts while its hand is within reach of something it can grab is a
+grab: the grip reads released to the game (no fire, grenade or left weapon) and
+the grab paths see it (`Headset::grabs`). One that starts away is the trigger and
+the grab paths do not see it. A hand walking into reach mid-fire keeps firing; one
+that leaves reach mid-grab keeps grabbing. A squeeze starts when the pressed bit
+is set or the analog level passes 0.1 and ends when both fall (the analog under
+0.05), so the choice is made as soon as the trigger moves.
+
+Reach comes from the grab paths, each tick, through `Headset::set_near(source, hand,
+near)`; any source near makes the hand near:
+
+| Source | Hand | Near when |
+|---|---|---|
+| `Pickup` | left | the marked weapon is within `hand_interact::NEAR_M` (35 cm) of the grip |
+| `Grunt` | right | a [Grunt](../../extensions/game/vr-grunt-carry.md) is reachable or held |
+| `Shield` | left | reserved for the shield pickup, which is not yet driven |
+
+The sim reads the squeeze at the tick: `hand_aim_glue` clears `Admitted::left_grip`
+and `left_tap` unless the left squeeze is a grab, and `grunt_carry_glue::admit` does
+the same for the right. The right grip a toss holds ahead of a swap stays raw.
+Motion detections from `gestures.rs` are reported in diagnostics.
 
 A press that fits between two samples arrives in `edge`, and is held until
 the game has read the pad once (`state_read`). The sim's grips follow the

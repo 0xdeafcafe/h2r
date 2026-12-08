@@ -93,6 +93,17 @@ pub struct Host {
     pub film_capture: Option<Arc<dyn crate::theater_api::ClipAudio>>,
     /// Dedicated System Link profile, with no screen or speakers.
     pub host_light: bool,
+    /// Read every level as its own game (`vfs::level_map::NATIVE`), whatever
+    /// `game.sandbox` is saved as. The lighting verbs boot this way: a
+    /// bake depends only on the level's own geometry and lights
+    /// (`crate::sandbox::boot_id`).
+    pub levels_native: bool,
+    /// The host reads levels and draws no menu: the boot skips the map
+    /// select's catalogue, the campaigns' level pictures and the kits'
+    /// font and menu inputs, which change no level. The package set's map
+    /// items still lay over the disc's maps, so a level reads as the game
+    /// serves it. The lighting verbs boot this way.
+    pub levels_only: bool,
     /// Opt in to bot support on a light host.
     pub host_bots: bool,
     #[cfg(feature = "gpu")]

@@ -114,6 +114,8 @@ pub struct Fitted {
     /// Per receiver: the fill alone, and the fitted model with no fill.
     pub fill: Vec<V3>,
     pub model: Vec<V3>,
+    /// Where the fit's time went, in order.
+    pub timings: Vec<(&'static str, std::time::Duration)>,
 }
 
 struct Candidate {
@@ -157,13 +159,20 @@ pub fn fit(
     config: &Config,
 ) -> Fitted {
     assert_eq!(targets.len(), t.receivers.len());
+    let mut timings = Vec::new();
+    let mut clock = std::time::Instant::now();
+    let mut lap = |what: &'static str| {
+        timings.push((what, clock.elapsed()));
+        clock = std::time::Instant::now();
+    };
     let groups = Group::all(sources);
     let tints: Vec<Option<V3>> = groups.iter().map(|&g| sources.tint(g)).collect();
     let unknowns = Unknowns::new(&tints);
-    let directs: Vec<Direct> = groups
-        .iter()
-        .map(|&g| Direct::of(world, t, sources, g))
-        .collect();
+    // Each group's direct light is its own: a few at once, each already
+    // spread over the cores for the work with shadow rays.
+    let directs: Vec<Direct> =
+        crate::transport::par_each(groups.len(), |k| Direct::of(world, t, sources, groups[k]));
+    lap("direct light");
     let interior = interior(t);
     let flagged = |i: usize| config.flagged.get(i).copied().unwrap_or(false);
     let low = low_link(t);
@@ -202,7 +211,9 @@ pub fn fit(
     let mut best_bases: Option<Vec<Solved>> = None;
     for (gi, &gain) in config.gains.iter().enumerate() {
         let rho = solve::reflectance(t, gain);
-        let bases: Vec<Solved> = directs.iter().map(|d| solve::group(t, &rho, d)).collect();
+        let bases: Vec<Solved> =
+            crate::transport::par_each(directs.len(), |k| solve::group(t, &rho, &directs[k]));
+        lap("bounce solves");
         // Each channel's design over the fit rows, then every transfer and
         // over-cost's reweighted passes at once, the three channels in one
         // solve: a tinted group's strength is shared by them.
@@ -215,6 +226,7 @@ pub fn fit(
             let e = errors(&model, target, |i| used[i] && held_out(t.receivers[i].chart));
             (scales, e)
         });
+        lap("scales");
         for ((transfer, over_cost), (scales, e)) in combos.iter().copied().zip(picked) {
             keep_best(
                 &mut best,
@@ -257,7 +269,9 @@ pub fn fit(
     let gap: Vec<V3> = (0..model.len())
         .map(|i| target[i].map_or([0.0; 3], |v| sub(v, model[i]).map(|x| x.max(0.0))))
         .collect();
+    lap("model");
     let fill = fill(t, &rho, &gap);
+    lap("fill");
     let lit: Vec<V3> = model
         .iter()
         .zip(&fill.receivers)
@@ -314,6 +328,7 @@ pub fn fit(
         }
     }
     let passes = bases.iter().map(|b| b.passes).max().unwrap_or(0);
+    lap("baseline");
     Fitted {
         report: Report {
             gain,
@@ -335,6 +350,7 @@ pub fn fit(
         baseline_sky,
         fill: fill.receivers,
         model,
+        timings,
     }
 }
 

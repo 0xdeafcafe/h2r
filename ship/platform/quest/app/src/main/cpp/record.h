@@ -6,7 +6,7 @@
 #include <stddef.h>
 #include <stdint.h>
 
-#define RECORD_BODY_LEN 188
+#define RECORD_BODY_LEN 240
 /// `render_record.flags` bit 0: the unit also carries the HUD layer's SEI.
 #define RECORD_FLAG_HUD 1
 /// Immersive frame presents the interactive main-menu scene.
@@ -46,7 +46,34 @@ struct render_record {
     // ahead of the head (metres), the game's VR tuning.
     float hud_fov_deg;
     float hud_distance_m;
+    // Inset foveation: each eye's centre inset, drawn from the same pose
+    // through a window of its field and sent one to one. Its rect in the
+    // picture (x, y, w, h; w 0: none), the window (radians: left, right,
+    // up, down) and the band it blends over, a fraction of its half-width
+    // in from its edge.
+    uint16_t inset_rect[2][4];
+    float inset_fov[2][4];
+    float inset_feather;
 };
+
+/// An eye's inset as gl.c lays it over the eye: its rect in the picture
+/// (u0 u1 v0 v1, 0..1, v from the top), where it stands in the eye as drawn
+/// (`win`, the same form in the eye's 0..1 coordinates), and the feather.
+struct eye_inset {
+    bool on;
+    float rect[4];
+    float win[4];
+    float feather;
+};
+
+/// Eye `e`'s inset in a `pic_w` x `pic_h` picture: `out->on` false when the
+/// record carries none for it (or a window outside the eye's field).
+void record_eye_inset(const struct render_record *r, int e, unsigned pic_w, unsigned pic_h,
+                      struct eye_inset *out);
+/// The inset's weight at (u, v) of the eye (0..1, v from the top): 0
+/// outside it, rising over the feather band to 1 (smoothstep), as gl.c's
+/// shader blends it over the periphery.
+float record_inset_weight(const struct eye_inset *in, float u, float v);
 
 /// One axis of the foveation curve, in -1..1 coordinates across the eye
 /// (gfx::foveation::Axis): slope `scale` over the centre (abs x up to
@@ -63,6 +90,9 @@ void record_fov_axis(float scale, float centre, float edge_ratio, struct fov_axi
 /// the picture for a point of the eye as drawn.
 float record_fov_forward(const struct fov_axis *a, float x);
 
+/// The record from its body alone (the eye wire's FRAME carries it):
+/// false for another length or version.
+bool record_decode(const uint8_t *body, size_t len, struct render_record *out);
 /// Finds the record's SEI NAL in one Annex-B access unit and fills
 /// `out`. False when the unit carries none, or one of another version.
 bool record_parse(const uint8_t *au, size_t len, struct render_record *out);

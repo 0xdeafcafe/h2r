@@ -4,7 +4,6 @@
 //! GPU adapter.
 
 use reference_kit::index::{Index, load};
-use scenario_edit::geometry::Tri;
 
 use super::*;
 
@@ -129,29 +128,30 @@ fn reference_list_read_and_check_answer_over_invented_cards() {
     assert_eq!(checks, ["rules", "repo"]);
 }
 
-/// A flat 10 by 10 world unit floor under an orthographic top view 20 across
-/// and 200 pixels wide is 100 pixels across: `units_per_pixel` is 0.1.
+/// An orthographic top view 20 units across and 200 pixels wide draws 0.1
+/// units a pixel: `units_per_pixel` says so, and the spawn glyphs (the
+/// editor's overlays, drawn in the Draft; the game's renderer is
+/// perspective only, so the level is not part of an ortho picture) span the
+/// pixels their world bounds do.
 #[test]
 fn ortho_snapshot_units_per_pixel_matches_a_floor_of_known_size() {
     let t = Temp::new("reference-ortho");
     let mut app = app(&t);
     let mut api = Api::new();
-    let n = [0.0, 0.0, 1.0];
-    let at = |x: f32, y: f32| [x, y, 0.0];
-    app.session.set_world_for_tests(vec![
-        Tri { p: [at(-5.0, -5.0), at(5.0, -5.0), at(5.0, 5.0)], n },
-        Tri { p: [at(-5.0, -5.0), at(5.0, 5.0), at(-5.0, 5.0)], n },
-    ]);
-    // The invented map has a textured scene, whose own world is drawn in
-    // place of the grey one: drop it so the floor above is what draws.
-    app.session.clear_scene_for_tests();
-    // The art layers only: the invented map's markers and volumes are drawn
-    // over the floor and are not what is measured.
-    call(&mut api, &mut app, m::VIEW_LAYERS, json!({"preset": "art"}));
+    call(&mut api, &mut app, m::VIEW_LAYERS, json!({"preset": "gameplay"}));
+    let list = call(&mut api, &mut app, m::MARKERS_LIST, json!({"kind": "spawn"}));
+    let (mut lo, mut hi) = ([f64::MAX; 3], [f64::MIN; 3]);
+    for r in list["markers"].as_array().unwrap() {
+        for k in 0..3 {
+            lo[k] = lo[k].min(r["bounds"]["min"][k].as_f64().unwrap());
+            hi[k] = hi[k].max(r["bounds"]["max"][k].as_f64().unwrap());
+        }
+    }
+    let mid: Vec<f64> = (0..3).map(|k| (lo[k] + hi[k]) / 2.0).collect();
     let out = t.path("out/ortho.png");
     let params = json!({
         "out": out.display().to_string(), "size": [200, 200], "projection": "ortho", "axis": "top",
-        "span": 20, "camera": {"target": [0, 0, 0]}
+        "span": 20, "camera": {"target": mid}
     });
     let r = match api.call(&mut app, m::VIEW_SNAPSHOT, params.clone()) {
         Ok(v) => v,
@@ -162,24 +162,36 @@ fn ortho_snapshot_units_per_pixel_matches_a_floor_of_known_size() {
     assert!((r["units_per_pixel"].as_f64().unwrap() - 0.1).abs() < 1e-6, "{r}");
     assert_eq!(r["renderer"], crate::api::view::RENDERER);
     assert_eq!(r["sha256"].as_str().unwrap().len(), 64);
-    let px = png_pixels(&out);
-    let at_px = |x: usize, y: usize| px[(y * 200 + x) * 4..(y * 200 + x) * 4 + 3].to_vec();
-    // The run of the floor's colour through the centre of a row near the
-    // floor's top edge: 10 units over 0.1 units a pixel.
-    let row = 100 - 45;
-    // The grey world is a flat mid grey (about 138) over a near-black
-    // backdrop whose gradient varies along the row, so count by brightness,
-    // not by equality with one pixel.
-    let run = (0..200).filter(|&x| at_px(x, row)[0] > 80).count();
+    let shown = png_pixels(&out);
+    call(&mut api, &mut app, m::VIEW_LAYERS, json!({"set": {"spawn_points": false}}));
+    call(&mut api, &mut app, m::VIEW_SNAPSHOT, params.clone());
+    let hidden = png_pixels(&out);
+    // The box of the pixels the spawn glyphs change: no wider than the
+    // spawns' world bounds over 0.1 (a little more for the outline), and
+    // not a speck. The axes may come either way round.
+    let (mut pmin, mut pmax) = ([usize::MAX; 2], [0usize; 2]);
+    for y in 0..200usize {
+        for x in 0..200usize {
+            let at = (y * 200 + x) * 4;
+            if shown[at..at + 3] != hidden[at..at + 3] {
+                pmin = [pmin[0].min(x), pmin[1].min(y)];
+                pmax = [pmax[0].max(x), pmax[1].max(y)];
+            }
+        }
+    }
+    assert!(pmax[0] >= pmin[0], "the spawn glyphs change no pixel of the ortho picture");
+    let got = [(pmax[0] - pmin[0] + 1) as f64, (pmax[1] - pmin[1] + 1) as f64];
+    let world = [(hi[0] - lo[0]) / 0.1, (hi[1] - lo[1]) / 0.1];
+    let fits = |a: [f64; 2], b: [f64; 2]| (0..2).all(|k| a[k] <= b[k] + 4.0 && a[k] >= b[k] * 0.4);
     assert!(
-        (98..=102).contains(&run),
-        "the floor is {run} pixels across, not 100 (centre {:?}, edge {:?})",
-        at_px(100, row),
-        at_px(2, row)
+        fits(got, world) || fits(got, [world[1], world[0]]),
+        "the spawn glyphs span {got:?} pixels, their bounds {world:?} at 0.1 units a pixel"
     );
     // The same call twice draws the same bytes.
-    let again = call(&mut api, &mut app, m::VIEW_SNAPSHOT, params);
-    assert_eq!(again["sha256"], r["sha256"]);
+    call(&mut api, &mut app, m::VIEW_LAYERS, json!({"set": {"spawn_points": true}}));
+    let again = call(&mut api, &mut app, m::VIEW_SNAPSHOT, params.clone());
+    let once_more = call(&mut api, &mut app, m::VIEW_SNAPSHOT, params);
+    assert_eq!(again["sha256"], once_more["sha256"]);
 }
 
 #[test]

@@ -11,8 +11,11 @@
 //!
 //! [`Cut`] is fed every `session.status` the link polls
 //! ([`Cut::observe`]) and asked about the ring's newest frame
-//! ([`Cut::shows`]). It starts over for every game Studio pairs with and
-//! for every map reload Studio asks for.
+//! ([`Cut::shows`]). It starts over for every game Studio pairs with, for
+//! every map reload Studio asks for and when the game names another map.
+//! Once cut, it stays cut: a status that reads as a load on the same map
+//! (an at-rest game whose thread reached no boundary for a while answers
+//! `loading`) never takes the live picture back to the wait line.
 use agent_proto::{At, Phase};
 
 /// Whether `at` is a level's gameplay or cutscene, not a load, the main
@@ -24,12 +27,14 @@ pub fn in_level(at: &At) -> bool {
 }
 
 /// The World's cut to the game's picture.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Cut {
     /// The game's present count at the first status of the current stretch
     /// in a level. `None` while the game is loading, in a menu or a lobby,
     /// or not yet polled.
     since: Option<u64>,
+    /// The map the cut was made on.
+    map: Option<String>,
 }
 
 impl Cut {
@@ -37,16 +42,24 @@ impl Cut {
     /// for that has not finished: the old level's frames give way to the
     /// load, so the stretch starts again after it.
     pub fn observe(&mut self, at: &At, reloading: bool) {
-        if reloading || !in_level(at) {
-            self.since = None;
-        } else if self.since.is_none() {
+        let other_map = at.map.is_some() && at.map != self.map;
+        if reloading {
+            self.reset();
+            return;
+        }
+        if other_map && self.since.is_some() {
+            self.reset();
+        }
+        if self.since.is_none() && in_level(at) {
             self.since = Some(at.present);
+            self.map = at.map.clone();
         }
     }
 
     /// A new game, or a reload asked for: wait for the level again.
     pub fn reset(&mut self) {
         self.since = None;
+        self.map = None;
     }
 
     /// Whether the World shows a ring frame presented at `present`: one
@@ -132,12 +145,31 @@ mod tests {
         assert!(!cut.shows(131));
         cut.observe(&at(Phase::Gameplay, Some("campaign"), 160), false);
         assert!(!cut.shows(160) && cut.shows(161));
-        // A load from elsewhere (game.load) shows as Loading too.
-        cut.observe(&at(Phase::Loading, Some("campaign"), 170), false);
+        // A load of another map from elsewhere (game.load) starts over.
+        let mut other = at(Phase::Loading, Some("campaign"), 170);
+        other.map = Some("coagulation".into());
+        cut.observe(&other, false);
         assert!(cut.waiting() && !cut.shows(171));
         // A new game: start over.
         cut.observe(&at(Phase::Gameplay, Some("campaign"), 180), false);
         cut.reset();
         assert!(cut.waiting() && !cut.shows(500));
+    }
+
+    /// The owner's report: "Preparing the live view of coagulation…" over
+    /// the live picture. A game at rest whose thread reached no boundary
+    /// for a while answers its status as a load; the picture on show stays,
+    /// and the wait line never comes back while the view is live.
+    #[test]
+    fn once_live_a_status_read_as_a_load_keeps_the_picture() {
+        let mut cut = Cut::default();
+        cut.observe(&at(Phase::Gameplay, Some("multiplayer"), 10), false);
+        assert!(cut.shows(11));
+        for present in [20, 30, 40] {
+            cut.observe(&at(Phase::Loading, Some("multiplayer"), present), false);
+            assert!(!cut.waiting() && cut.shows(present + 1), "still live at {present}");
+            cut.observe(&at(Phase::Gameplay, Some("multiplayer"), present + 5), false);
+            assert!(cut.shows(present + 6));
+        }
     }
 }

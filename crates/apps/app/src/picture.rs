@@ -2,6 +2,11 @@
 //! feed"): the newest frame of the handoff, read back on the asking thread
 //! (the agent's picture worker), attached at [`agent_proto::picture::hub`]
 //! for as long as the window or the headless host lives.
+//!
+//! On a Mac the same frame can instead be copied on the GPU into a pair of
+//! shared surfaces ([`SurfacePair`], `render.picture.open {transport:
+//! "surface"}`; docs/apps/studio/game-view.md, "Frames"): no readback and
+//! no CPU copy.
 
 use std::sync::{Arc, Mutex};
 
@@ -25,6 +30,18 @@ impl Drop for Attached {
 
 /// Attaches `parts` as the process's picture source.
 pub(crate) fn attach(parts: Parts) -> Attached {
+    #[cfg(target_os = "macos")]
+    {
+        let parts = Arc::clone(&parts);
+        agent_proto::picture::hub().attach_surfaces(Box::new(move || {
+            // A device that cannot wrap the surfaces refuses at the open,
+            // so the client opens a ring at once.
+            if let Some((ctx, _)) = parts.lock().unwrap_or_else(|e| e.into_inner()).as_ref() {
+                gfx::surface::SharedSurface::supported(&ctx.device)?;
+            }
+            Ok(Box::new(SurfacePair::new(Arc::clone(&parts))) as Box<dyn agent_proto::picture_surface::SurfaceWriter>)
+        }));
+    }
     agent_proto::picture::hub().attach(Box::new(move |after| grab(&parts, after)));
     Attached
 }
@@ -53,4 +70,92 @@ fn grab(parts: &Parts, after: Option<u64>) -> Result<Option<Grabbed>, String> {
         size: frame.size,
         rgba,
     }))
+}
+
+/// A surface picture's GPU side: the frame copied into one of two shared
+/// surfaces, made again at the frame's size when it changes.
+#[cfg(target_os = "macos")]
+pub(crate) struct SurfacePair {
+    parts: Parts,
+    pair: Option<Made>,
+    generation: u64,
+}
+
+#[cfg(target_os = "macos")]
+struct Made {
+    generation: u64,
+    size: (u32, u32),
+    surfaces: [gfx::surface::SharedSurface; 2],
+    textures: [wgpu::Texture; 2],
+}
+
+/// How long the copy may take on the GPU before the frame is given up.
+#[cfg(target_os = "macos")]
+const COPY_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(2);
+
+#[cfg(target_os = "macos")]
+impl SurfacePair {
+    fn new(parts: Parts) -> SurfacePair {
+        SurfacePair { parts, pair: None, generation: 0 }
+    }
+
+    fn make(&mut self, ctx: &GfxContext, size: (u32, u32)) -> Result<(), String> {
+        use gfx::surface::SharedSurface;
+        let surfaces = [SharedSurface::create(size)?, SharedSurface::create(size)?];
+        let usage = wgpu::TextureUsages::COPY_DST;
+        let textures = [
+            surfaces[0].texture(&ctx.device, "picture surface 0", usage)?,
+            surfaces[1].texture(&ctx.device, "picture surface 1", usage)?,
+        ];
+        self.generation += 1;
+        self.pair = Some(Made { generation: self.generation, size, surfaces, textures });
+        Ok(())
+    }
+}
+
+#[cfg(target_os = "macos")]
+impl agent_proto::picture_surface::SurfaceWriter for SurfacePair {
+    fn write(&mut self, after: Option<u64>, slot: usize) -> Result<Option<agent_proto::picture_surface::Written>, String> {
+        use agent_proto::picture_surface::{Pair, Written};
+        let Some((ctx, source)) = self.parts.lock().unwrap_or_else(|e| e.into_inner()).clone() else {
+            return Ok(None);
+        };
+        let Some(frame) = source.peek() else {
+            return Ok(None);
+        };
+        if after == Some(frame.seq) {
+            return Ok(None);
+        }
+        if self.pair.as_ref().is_none_or(|p| p.size != frame.size) {
+            self.make(&ctx, frame.size)?;
+        }
+        let made = self.pair.as_ref().expect("made above");
+        let (w, h) = frame.size;
+        let mut enc = ctx.device.create_command_encoder(&wgpu::CommandEncoderDescriptor { label: Some("picture surface copy") });
+        enc.copy_texture_to_texture(
+            frame.texture.as_image_copy(),
+            made.textures[slot].as_image_copy(),
+            wgpu::Extent3d { width: w, height: h, depth_or_array_layers: 1 },
+        );
+        ctx.queue.submit([enc.finish()]);
+        // The frame is published only once the GPU has written it. The
+        // wait is on the copy's callback, not inside `device.poll`: a wait
+        // there holds wgpu's device lock until the GPU drains, and the
+        // render thread's present would wait on it with every frame
+        // (`gfx::readback::wait_for_callback`).
+        let (tx, copied) = std::sync::mpsc::channel();
+        ctx.queue.on_submitted_work_done(move || {
+            let _ = tx.send(());
+        });
+        gfx::readback::wait_for_callback(&ctx.device, &copied, Some(COPY_TIMEOUT))
+            .map_err(|e| format!("the picture surface copy: {e}"))?;
+        Ok(Some(Written {
+            seq: frame.seq,
+            pair: Pair {
+                generation: made.generation,
+                ids: [made.surfaces[0].id(), made.surfaces[1].id()],
+                size: made.size,
+            },
+        }))
+    }
 }

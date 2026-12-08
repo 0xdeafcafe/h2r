@@ -1,5 +1,5 @@
 // h2 quest player: a native OpenXR app that plays the game's eye stream
-// (GET /eyes on the pose server, Annex-B HEVC) on a floating screen in
+// (the eye wire, h2-eye-wire/1 on the pose server's port, HEVC) on a floating screen in
 // passthrough, and posts the head's motion to the game (POST /pose,
 // {dyaw, dpitch}) - the same protocol the WebXR page speaks.
 //
@@ -17,6 +17,7 @@
 #include <GLES3/gl3.h>
 #include <android/log.h>
 
+#include "eye_wire.h"
 #include "pose.h"
 #include "record.h"
 
@@ -33,6 +34,7 @@ struct app {
     JavaVM *vm;
     jobject context; // a global ref, for the codec's JNI
 
+    struct ANativeActivity *activity; // for the menu's Quit
     pthread_t thread; // the render thread (XR + GL)
     int thread_started;
 };
@@ -46,10 +48,26 @@ extern struct app g;
 int codec_start(JNIEnv *env, GLuint tex);
 /// Logs the device's avc and hevc decoder limits (limits.c), once at start.
 void codec_log_limits(JNIEnv *env);
+/// 1 when a hevc decoder lists Main10, 0 when none does, -1 before the probe ran.
+int codec_hevc_main10(void);
+/// The decoder could not run the stream's HEVC Main10 profile: the next
+/// eye wire HELLO leaves out `WIRE_APP_CAP_MAIN10`, and the stream reader
+/// drops the connection once ([`codec_take_reconnect`]) to send it.
+bool codec_wants_eight_bit(void);
+bool codec_take_reconnect(void);
 void codec_stop(void);
-/// One Annex-B access unit in. Owned by the caller only for the call;
-/// the HUD SEI is cut out of it in place before the decoder sees it.
-void codec_feed(uint8_t *au, size_t len);
+/// The eye wire's frames in, on the stream's reader thread: a FRAME header
+/// (`rec` its render record, NULL for none) takes a decoder input buffer;
+/// each slice's bytes are read straight to codec_frame_at (NULL: the frame
+/// is dropped, read the bytes away); its HUD payload, if any, goes to
+/// codec_frame_hud; codec_frame_end queues it (or reports its drop).
+/// codec_frame_abort ends a frame the connection cut off.
+void codec_frame_begin(const struct wire_frame *f, const struct render_record *rec,
+                       uint64_t t_first_ns);
+uint8_t *codec_frame_at(uint32_t offset, size_t len);
+void codec_frame_hud(const uint8_t *payload, size_t n);
+void codec_frame_end(uint64_t t_done_ns);
+void codec_frame_abort(void);
 /// The render record of the picture the last codec_update_texture
 /// latched (matched by its SurfaceTexture timestamp to the PTS the unit
 /// went in with), filled into `out`. False for a picture with no record
@@ -62,12 +80,16 @@ bool codec_latched_record(struct render_record *out);
 /// codec_hud_clean.
 const struct hud_canvas *codec_latched_hud(void);
 void codec_hud_clean(void);
+/// How long the decoder held the newest picture (queued to out), in ms.
+float codec_last_decode_ms(void);
 /// The decoded size so far, for the screen's aspect.
 unsigned codec_width(void);
 unsigned codec_height(void);
 /// On the GL thread: brings the newest decoded frame into the texture
 /// and fills `matrix` with the SurfaceTexture's 4x4 sampler matrix.
-void codec_update_texture(float *matrix16);
+/// `display_ns` is the XR frame's predicted display time (XrTime,
+/// CLOCK_MONOTONIC): a newly latched picture's DONE carries it.
+void codec_update_texture(float *matrix16, int64_t display_ns);
 
 // stream.c - the /eyes reader and the /pose poster.
 int stream_start(void);
@@ -89,8 +111,24 @@ void stream_rumble(uint16_t out[2]);
 bool stream_panel(float out[12]);
 /// Whether the newest pose answer was accepted (the game has the head).
 bool stream_answered(void);
-/// Whether a /eyes connection is live right now.
+/// Whether the eye wire connection is live right now.
 bool stream_connected(void);
+/// The /eyes bytes received so far, for the bitrate.
+uint64_t stream_bytes_total(void);
+/// Drops the /eyes connection once; the reader connects again.
+void stream_request_reconnect(void);
+/// Why the last connection ended or could not be made ("" none), copied into `out`.
+void stream_last_close(char *out, size_t cap);
+/// When the game was last knocked (view_now_ms clock), 0 never.
+uint64_t stream_last_knock_ms(void);
+/// The decoder's reports to the game on the eye wire (queued; the
+/// connection's writer thread sends them). Times are CLOCK_MONOTONIC ns, 0
+/// where the frame never got there.
+void stream_frame_done(uint64_t seq, enum wire_outcome outcome, uint64_t t_queued_ns,
+                       uint64_t t_decoded_ns, uint64_t t_latched_ns, uint64_t t_display_ns);
+/// A frame after `last_good` was lost: the encoder is to repair the picture
+/// (a refresh, or with `key` a key picture).
+void stream_recover(uint64_t last_good, bool key);
 /// Without a /eyes connection, tells the game a controller was pressed
 /// (one short POST /knock to 127.0.0.1:8772; at most one per 3 s, off the
 /// calling thread). With /eyes live it does nothing.

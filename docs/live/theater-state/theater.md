@@ -105,7 +105,18 @@ Local films and authored clips offer **Delete** with a second press to confirm. 
 
 A on a film opens its lobby: actions (Watch, Save, Delete, Share, Copy Link) and facts on the left, the map picture and player list on the right. The list shows the scoreboard, else the film's roster, ten players a page in two columns with team name (else score) beside each name; team games sort by team. Left and Right page. With no players it reads "Player list unavailable."
 
-An unavailable film has no **Watch** action and shows the reason in the status line, including a film that predates a breaking simulation change. **Watch** appears for playable films and host films awaiting their first download. End Film returns to the film page.
+An unavailable film has no **Watch** action and shows the reason in the status line, including a film an update retired (below). **Watch** appears for playable films and host films awaiting their first download. End Film returns to the film page.
+
+### Films an update retired
+
+A film replays only on the simulation hooks it was recorded with (`compatibility::hook_digest`). A change that adds, removes or reorders a hook on the simulation retires every film recorded before it.
+
+| Step | Where |
+|---|---|
+| Each game the player starts writes its hook digest to `<data>/films/.simulation-hooks`. Film players, replays and light hosts write none | `boot` after the plan, `film::installed::write_hooks` |
+| Theater's list and `theater.compat` mark a film whose digest differs unavailable, with "Recorded before a game update changed how matches play, so this version can't replay it." | `Installation::check`, `LibraryEntry::predates` |
+| Studio's Films page shows the same reason in place of **Watch film**, and `film.open` refuses the film | `app::films::retired` |
+| A root no game has run on judges no film by its hooks. A film that still reaches a player with other hooks is refused there with the same sentence | `Session::set_simulation_hooks`, `Play::check_build` |
 
 ### Controls
 
@@ -195,7 +206,7 @@ Offline samples are `theater.films`, `theater.film`, `theater.playback` and `the
 
 ## Playing in Studio
 
-Studio plays a film in its one game session with `h2 theater play <film> --editor [--editor-size <W>x<H>]` (`crates/apps/cli/src/theater_cmd.rs`, Studio's `play::launch::Launch::film`). The player's window is hidden and owned by Studio: it keeps running when it loses focus, opens at the size of Studio's picture, and quits when Studio does (`PARENT_ENV`, `watch_parent`). Studio shows its picture through `render.picture` and drives it with the `theater.*` methods; `theater.speed` takes 0.25 to 8 there as everywhere ([films.md](../../apps/studio/films.md)).
+Studio plays a film in its one game session with `h2 theater play <film> --editor [--editor-size <W>x<H>]` (`crates/apps/cli/src/theater_cmd.rs`, Studio's `play::launch::Launch::film`). The player's window is hidden and owned by Studio: it keeps running when it loses focus, opens at the size of Studio's picture, and quits when Studio does (`PARENT_ENV`, `watch_parent`). Studio shows its picture through `render.picture` and drives it with the `theater.*` methods. Like `h2 play`, `h2 theater play` builds the image under `--out` before it starts when none there is current for this `h2` and disc; `theater.speed` takes 0.25 to 8 there as everywhere ([films.md](../../apps/studio/films.md)).
 
 ## Sharing and the web
 

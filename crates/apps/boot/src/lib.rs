@@ -72,6 +72,10 @@ use timeline::host_clock::Instant;
 use anyhow::{Context, Result, bail};
 use runtime::Event;
 
+/// The bots' nav worker of a game held at rest, started at its first mount
+/// (Play) and kept for the process.
+static DEFERRED_NAV: Mutex<Option<bots::autonav::RunningWorker>> = Mutex::new(None);
+
 fn describe(ev: Option<&Event>, thread: u32) -> String {
     match ev {
         Some(Event::KernelCall(k)) => {
@@ -746,12 +750,17 @@ fn run_configured(
     let mods_not_shown = timeline::launch::timed("map list install", || new_maps::install_at_boot(&opts.data_root, &opts.disc));
     // The map select by category (docs/extensions/game/map-select.md), from the list
     // the main menu will build: the disc's maps and those packages.
-    let _ = timeline::launch::timed("map select", || map_select::prepare_at_boot(&opts.data_root, &opts.disc, mods_not_shown));
+    // A host that only reads levels (`Host::levels_only`) has no menu to list them in.
+    if !host.levels_only {
+        let _ = timeline::launch::timed("map select", || map_select::prepare_at_boot(&opts.data_root, &opts.disc, mods_not_shown));
+    }
     // The sandbox levels load in starts as the settings say; the "Sandbox"
     // rows and `--set game.sandbox=` change it (`sandbox::install`, at
     // registration), and the VFS's level backend reads it at each open
     // (docs/games/h1/asset-store.md, "Settings").
-    sandbox::set(&setting_defs::sandbox_id(&setting_defs::load(&opts.data_root, &[]).0));
+    // A boot that asks for native levels (the lighting verbs) ignores the
+    // saved setting (`sandbox::boot_id`).
+    sandbox::set(&sandbox::boot_id(host.levels_native, || setting_defs::sandbox_id(&setting_defs::load(&opts.data_root, &[]).0)));
     // A second campaign (docs/games/h1-runtime/campaign-picker.md): read before the
     // VFS mounts, which builds its levels from the store.
     let campaigns = timeline::launch::timed("campaigns", || campaigns::boot_state(&opts.data_root, &opts.disc));
@@ -798,7 +807,8 @@ fn run_configured(
     let level_builds = cfg.levels.as_ref().map(|l| l.builds.clone());
     // Our campaigns' level pictures, added to mainmenu as the VFS serves it
     // (docs/games/h1-runtime/campaign-picker.md, "Pictures").
-    let cards = campaigns.as_ref().and_then(|s| {
+    // A levels-only host draws no menu, so it reads no pictures.
+    let cards = campaigns.as_ref().filter(|_| !host.levels_only).and_then(|s| {
         let levels: Vec<(String, String)> = s
             .built
             .iter()
@@ -822,9 +832,11 @@ fn run_configured(
     let font_icons = icons.clone();
     #[cfg(not(feature = "desktop-runtime"))]
     let font_icons = None;
-    let content_packages = packages::at_boot(
-        &opts.data_root,
-        content_set,
+    // The kits' inputs change fonts and mainmenu, not a level: a
+    // levels-only host gives them none (the maps' items still lay over).
+    let kit_inputs = if host.levels_only {
+        workspace::KitInputs::default()
+    } else {
         workspace::KitInputs {
             cards,
             // The multiplayer list grown for the offers installed above.
@@ -839,9 +851,11 @@ fn run_configured(
             .into_iter()
             .flatten()
             .collect(),
-        },
-        cfg.store_maps.as_deref(),
-    );
+        }
+    };
+    let content_packages = timeline::launch::timed("package rewrite", || {
+        packages::at_boot(&opts.data_root, content_set, kit_inputs, cfg.store_maps.as_deref())
+    });
     // With `store-maps`, a level the set lays items over is served from its
     // image under <data>/store/images (docs/tools/workspace/asset-store.md,
     // "Runtime assembly").
@@ -1094,8 +1108,25 @@ fn run_configured(
     // (docs/live/bots/bots.md §10 stage 2); H2_BOTS_NAV_AUTO=0 turns it off.
     // Sim mode never builds them: a build on a thread is at the wall
     // clock's mercy (docs/live/sim-bench/sim.md §8).
+    // A game held at rest (`--editor-hold`, no bots asked for) starts it at
+    // the first mount instead: the nav and visibility grids are work for
+    // bots, which the unmounted simulation does not run, and the worker
+    // starved the level's own load (docs/apps/studio/notes/2026-12-07-game-boot-timeline.md).
+    let nav_at_mount = game::sim_mount::defers_bot_nav(game::level_boot::editor(), game::level_boot::hold_requested(), editor_request.is_some());
+    if nav_at_mount {
+        // The lighting rebuild's scan and bakes wait for Play the same way.
+        game::auto_rebake::wait_for_play();
+    }
     let _nav_worker = if let (true, Some(vfs), None) = (core.bots_on, k.vfs(), &sim_mode) {
-        bots_nav_auto::start(&opts.data_root, vfs, level_name.clone())
+        if nav_at_mount {
+            let (data_root, first) = (opts.data_root.clone(), level_name.clone());
+            game::sim_mount::on_next_mount(move || {
+                *DEFERRED_NAV.lock().unwrap_or_else(|e| e.into_inner()) = bots_nav_auto::start(&data_root, vfs, first);
+            });
+            None
+        } else {
+            bots_nav_auto::start(&opts.data_root, vfs, level_name.clone())
+        }
     } else {
         None
     };
@@ -1739,11 +1770,16 @@ fn run_configured(
         a.agent
             .collision_traces()
             .bind(&loaded.runtime, lockstep_on || film.is_some());
+        // `sim.mount`: the simulation mounted or not (game-view.md, "Sim
+        // unmounted").
+        game::sim_mount::install_method(&a.agent);
         if level_boot::hold_requested() {
-            // An editor-mode game boots frozen: the level's load pauses it
-            // (level_boot::set_editor).
-            let agent = a.agent.clone();
-            level_boot::set_holder(Arc::new(move || agent.hold()));
+            // An editor-mode game boots at rest: the level's load unmounts
+            // the simulation, so it draws every frame and ticks nothing
+            // until the tool mounts it (level_boot::set_editor).
+            level_boot::set_holder(Arc::new(|| {
+                game::sim_mount::set_mounted(false);
+            }));
         }
         agent::editor::install(&a.agent, editor_link.clone());
         agent::editor::install_scene(&a.agent, editor_link.clone());
@@ -1925,7 +1961,7 @@ fn run_configured(
     // Part of a machine snapshot's build key (snapshot_glue.rs).
     plan_inputs.switches = features.switches().spec();
     let switch_spec = plan_inputs.to_string();
-    let plan = features.build(&hooks::Base).map_err(|conflicts| {
+    let plan = timeline::launch::timed("hook plan build", || features.build(&hooks::Base)).map_err(|conflicts| {
         let c: Vec<String> = conflicts.iter().map(ToString::to_string).collect();
         anyhow::anyhow!("feature plan refused: {}", c.join("; "))
     })?;
@@ -1938,8 +1974,7 @@ fn run_configured(
         registration::HostAnswers { bink: opts.bink, d3d: opts.d3d, xapi: opts.xapi },
     )?;
     let verbose_plan = hooks::plan_verbose();
-    let installed = plan
-        .install(&loaded.runtime)
+    let installed = timeline::launch::timed("hook plan install", || plan.install(&loaded.runtime))
         .context("installing the feature plan")?;
     if let Some(why) = installed.off_reason(replication_admission::FEATURE) {
         bail!("replication admission needs its feature hooks: {why}");
@@ -1958,6 +1993,12 @@ fn run_configured(
     }
     if let Some(session) = &film {
         session.check_simulation_hooks(&plan, &installed)?;
+        // The hooks this machine's films are recorded with: Theater and
+        // Studio retire the films recorded before a change
+        // (docs/live/theater-state/theater.md, "Films an update retired").
+        if !replaying && !host_light {
+            film::installed::write_hooks(&opts.data_root, &theater::hook_digest(&plan, &installed));
+        }
     }
     for line in plan.startup_text(&installed, verbose_plan).lines() {
         eprintln!("feature plan: {line}");

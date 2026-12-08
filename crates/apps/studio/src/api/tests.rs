@@ -36,6 +36,7 @@ mod markers_tests;
 mod assets_tests;
 mod nodes_tests;
 mod chain_tests;
+mod layout_tests;
 mod bring_tests;
 mod patches_tests;
 mod bench_tests;
@@ -54,7 +55,9 @@ mod areas_tests;
 mod bsp_mesh_tests;
 mod bsp_whole_tests;
 mod interact_tests;
+mod forge_mode_tests;
 mod forge_tests;
+mod live_account_tests;
 mod mods_tests;
 mod packages_tests;
 mod edit_target_tests;
@@ -297,10 +300,14 @@ fn setup(api: &mut Api, app: &mut App, t: &Temp, name: &str) {
         | m::FORGE_VARIANT_SAVE
         | m::FORGE_VARIANT_PLACE
         | m::FORGE_VARIANT_MOVE
-        | m::FORGE_VARIANT_DELETE => {
+        | m::FORGE_VARIANT_ROTATE
+        | m::FORGE_VARIANT_DELETE
+        | m::FORGE_UPLOAD => {
             // The invented map variant `Castle` of the map `fixture`, open.
             forge_tests::open_castle(api, app);
         }
+        // The mode on over the invented map: its variant is open to export.
+        m::FORGE_EXPORT => c(m::FORGE_MODE, json!({"on": true})),
         m::FORGE_PREFAB_SAVE | m::FORGE_PREFAB_PLACE => {
             forge_tests::open_castle(api, app);
             app.forge_variants.open.as_mut().unwrap().selected = Some("added:1".into());
@@ -840,12 +847,12 @@ fn setup(api: &mut Api, app: &mut App, t: &Temp, name: &str) {
             call(api, app, m::UI_PICK, json!({"screen": UI_EDIT_SCREEN}));
         }
         // The window's pairing, as its first frame publishes it.
-        m::GAME_LIST | m::GAME_CONNECT | m::GAME_DISCONNECT | m::GAME_PLAY | m::GAME_EDIT | m::GAME_CONTROL | m::GAME_SETTINGS | m::GAME_GRIP | m::GAME_VR
+        m::GAME_LIST | m::GAME_CONNECT | m::GAME_DISCONNECT | m::GAME_PLAY | m::GAME_EDIT | m::GAME_CONTROL | m::GAME_PAUSE | m::GAME_RESUME | m::GAME_SETTINGS | m::GAME_GRIP | m::GAME_VR
         | m::VR_BENCH_STATUS | m::VR_BENCH_WEAPONS | m::VR_BENCH_VERDICTS
         | m::VR_BENCH_GIVE | m::VR_BENCH_MIRROR | m::VR_BENCH_SOURCE | m::VR_BENCH_REPLAY
         | m::VR_BENCH_HOLD | m::VR_BENCH_SAVE | m::VR_BENCH_AB | m::VR_BENCH_VERDICT
         | m::VR_EDITOR_STATUS | m::VR_EDITOR_GRAPHICS | m::VR_EDITOR_STREAM | m::VR_EDITOR_ORBIT
-        | m::VR_EDITOR_WEAPON | m::VR_EDITOR_KEYS | m::VR_EDITOR_RECORD
+        | m::VR_EDITOR_WEAPON | m::VR_EDITOR_KEYS | m::VR_EDITOR_RECORD | m::VR_EDITOR_PAUSE_MENU
         | m::GAME_PREVIEW | m::GAME_AUDIO | m::GAME_RESULT | m::GAME_STATUS | m::BENCH_STAGE => {
             crate::play::Play::new().update(app);
         }
@@ -1763,6 +1770,30 @@ fn view_camera_then_shell_capture_draws_the_new_pose() {
     assert!(close(shown, eye), "drawn from {shown:?}, asked {eye:?}");
 }
 
+/// A window far from 4:3 gives the World a pane of another shape, and
+/// Studio's frame is drawn at that pane's pixels: `view.stats`' `picture`
+/// has the pane's aspect, not stretched or letterboxed. Skipped (NO_GPU)
+/// with no renderer.
+#[test]
+fn a_wide_pane_draws_a_frame_of_its_own_aspect() {
+    let temp = Temp::new("wide-pane");
+    let mut app = app(&temp);
+    let mut api = Api::new();
+    let out = temp.path("wide.png");
+    match api.call(&mut app, m::SHELL_CAPTURE, json!({"size": [1800, 600], "out": out.display().to_string()})) {
+        Ok(_) => {}
+        Err(e) if e.code == code::NO_GPU => return,
+        Err(e) => panic!("{e}"),
+    }
+    let stats = call(&mut api, &mut app, m::VIEW_STATS, json!({}));
+    let picture = &stats["picture"];
+    assert_eq!(picture["frame"], picture["pane"], "{picture}");
+    assert_eq!(picture["letterboxed"], false, "{picture}");
+    let aspect = picture["pane_aspect"].as_f64().unwrap();
+    assert!((aspect - 4.0 / 3.0).abs() > 0.1, "the pane is not 4:3: {picture}");
+    assert!((picture["frame_aspect"].as_f64().unwrap() - aspect).abs() < 1e-9);
+}
+
 #[test]
 fn every_method_in_methods_has_a_test() {
     // Each method runs its own example from the table on a fresh app:
@@ -1798,6 +1829,8 @@ fn every_method_in_methods_has_a_test() {
                     m::GAME_STOP
                         | m::GAME_EDIT
                         | m::GAME_CONTROL
+                        | m::GAME_PAUSE
+                        | m::GAME_RESUME
                         | m::GAME_VR
                         // The bench's controls need a game session; its reads do not.
                         | m::VR_BENCH_GIVE
@@ -1814,6 +1847,7 @@ fn every_method_in_methods_has_a_test() {
                         | m::VR_EDITOR_ORBIT
                         | m::VR_EDITOR_WEAPON
                         | m::VR_EDITOR_RECORD
+                        | m::VR_EDITOR_PAUSE_MENU
                         | m::MIRROR_APPLY
                         | m::MIRROR_PLAYER
                         | m::MIRROR_CONTROL
@@ -1895,6 +1929,10 @@ fn every_method_in_methods_has_a_test() {
                         | m::MAKE_CODE_RUN
                         | m::MAKE_CODE_RESULT
                         | m::MAKE_CODE_KEEP
+                        // Signed out, and no Live to reach, under test
+                        // (api/tests/live_account_tests.rs signs in to a fake one).
+                        | m::LIVE_SIGN_IN
+                        | m::FORGE_UPLOAD
                 ) && e.code == code::REFUSED => {}
             // The invented map has no locale table to name a string of
             // (api/strings.rs tests the write over a package).
@@ -2017,7 +2055,7 @@ fn every_method_in_methods_has_a_test() {
             (None, Err(e)) if d.name == m::SESSION_BIND && e.code == code::REFUSED => {}
             // No bake ran in this session, so its example id names none
             // (`light_bake_tests` runs one).
-            (None, Err(e)) if matches!(d.name, m::LIGHTING_BAKE_RESULT | m::LIGHTING_BAKE_CANCEL | m::LIGHTING_BAKE_RELOAD) && e.code == code::REFUSED => {}
+            (None, Err(e)) if matches!(d.name, m::LIGHTING_BAKE_RESULT | m::LIGHTING_STATUS | m::LIGHTING_BAKE_CANCEL | m::LIGHTING_BAKE_RELOAD) && e.code == code::REFUSED => {}
             (None, Err(e)) => panic!("{} {params}: {e}", d.name),
             (None, Ok(v)) => {
                 assert!(
@@ -2086,7 +2124,7 @@ fn pair_playtest_and_settings_share_the_window_controls() {
     let settings = call(&mut api, &mut app, m::GAME_SETTINGS, json!({
         "pause_while_editing": true, "spawn": "resume"
     }));
-    assert_eq!(settings, json!({"pause_while_editing":true, "spawn":"resume", "keep_game_loaded":true}));
+    assert_eq!(settings, json!({"pause_while_editing":true, "spawn":"resume", "keep_game_loaded":true, "live_world":false, "game_audio":false}));
     assert!(app.pairing.pause_while_editing);
     // Play's own game is kept after Stop unless this is turned off.
     let kept = call(&mut api, &mut app, m::GAME_SETTINGS, json!({"keep_game_loaded": false}));
@@ -2095,6 +2133,76 @@ fn pair_playtest_and_settings_share_the_window_controls() {
     let state = call(&mut api, &mut app, m::PLAY_STATE, json!({}));
     assert_eq!(state, json!({"state":"idle", "keep_game_loaded":false}));
     assert_eq!(app.pairing.spawn, Some(crate::play::Spawn::Resume));
+}
+
+/// `game.play`'s two ways in: **Walk here** needs the level's game at rest;
+/// **Launch** starts a multiplayer level in the game type given, else the
+/// last one chosen, else Slayer, and a campaign mission from its start.
+#[test]
+fn game_play_walks_here_or_launches() {
+    use crate::play::pair::Request;
+    let t = Temp::new("play-walk-launch");
+    let mut app = app(&t);
+    let mut api = Api::new();
+    crate::play::Play::new().update(&mut app);
+    assert_eq!(code_of(api.call(&mut app, m::GAME_PLAY, json!({"mode": "walk"}))), code::REFUSED, "no game at rest");
+    assert_eq!(code_of(api.call(&mut app, m::GAME_PLAY, json!({"mode": "fly"}))), code::INVALID_PARAMS);
+    // Pause and resume need a game of Studio's in play.
+    assert_eq!(code_of(api.call(&mut app, m::GAME_PAUSE, Value::Null)), code::REFUSED);
+    assert_eq!(code_of(api.call(&mut app, m::GAME_RESUME, Value::Null)), code::REFUSED);
+    if crate::play::Play::walkthrough_available(&app) {
+        let v = call(&mut api, &mut app, m::GAME_PLAY, json!({"mode": "launch"}));
+        assert_eq!(v["variant"], Value::Null);
+        assert_eq!(app.pairing.requests.last(), Some(&Request::Launch(None)));
+        assert_eq!(code_of(api.call(&mut app, m::GAME_PLAY, json!({"mode": "launch", "variant": "koth"}))), code::INVALID_PARAMS);
+        return;
+    }
+    let v = call(&mut api, &mut app, m::GAME_PLAY, json!({"mode": "launch"}));
+    assert_eq!(v["variant"], "type:slayer", "Slayer when none was chosen: {v}");
+    assert!(matches!(app.pairing.requests.last(), Some(Request::Launch(Some(_)))));
+    let v = call(&mut api, &mut app, m::GAME_PLAY, json!({"mode": "launch", "variant": "koth"}));
+    let koth = v["variant"].as_str().unwrap().to_owned();
+    assert!(koth.ends_with(":koth"), "{v}");
+    let again = call(&mut api, &mut app, m::GAME_PLAY, json!({"mode": "launch"}));
+    assert_eq!(again["variant"], koth.as_str(), "the last one chosen");
+    // The Superbounce game type: a record that turns the mode on.
+    let v = call(&mut api, &mut app, m::GAME_PLAY, json!({"mode": "launch", "variant": "superbounce"}));
+    assert_eq!(v["variant"], "script:superbounce", "{v}");
+    let Some(Request::Launch(Some(text))) = app.pairing.requests.last() else { panic!("a launch with a record") };
+    assert!(variants::portable::import(text).is_ok());
+    // The walk's flag is checked before the game's state, and left alone
+    // by a refused walk.
+    assert_eq!(
+        code_of(api.call(&mut app, m::GAME_PLAY, json!({"mode": "walk", "superbounce": "yes"}))),
+        code::INVALID_PARAMS
+    );
+    assert_eq!(
+        code_of(api.call(&mut app, m::GAME_PLAY, json!({"mode": "walk", "superbounce": true}))),
+        code::REFUSED,
+        "no game at rest"
+    );
+    assert!(!app.pairing.superbounce, "a refused walk changes nothing");
+    assert_eq!(
+        code_of(api.call(&mut app, m::GAME_PLAY, json!({"mode": "launch", "variant": "no-such-type"}))),
+        code::INVALID_PARAMS
+    );
+}
+
+/// A Ready game type's Play button launches the level in that game type:
+/// the same request `game.play {mode: "launch", variant}` queues.
+#[test]
+fn the_play_button_launches_the_level_in_its_game_type() {
+    use crate::play::pair::Request;
+    let t = Temp::new("play-button");
+    let mut app = app(&t);
+    crate::play::Play::new().update(&mut app);
+    if crate::play::Play::walkthrough_available(&app) {
+        return;
+    }
+    assert_eq!(app.launch_game_type("Slayer"), Ok("slayer".to_owned()));
+    assert!(matches!(app.pairing.requests.last(), Some(Request::Launch(Some(_)))));
+    assert_eq!(app.launch_game_type("Superbounce"), Ok("superbounce".to_owned()));
+    assert!(app.launch_game_type("No such game type").is_err());
 }
 
 #[cfg(unix)]
@@ -2401,9 +2509,21 @@ fn view_lighting_sets_the_mode_and_stats_report_it() {
     let mut api = Api::new();
     let read = call(&mut api, &mut app, m::VIEW_LIGHTING, Value::Null);
     assert_eq!(read["mode"], "game");
+    assert!(read.get("view").is_none(), "the World has one view");
     assert_eq!(read["modes"], json!(["game", "flat", "lightmap", "collision"]));
-    let set = call(&mut api, &mut app, m::VIEW_LIGHTING, json!({"mode": "lightmap"}));
-    assert_eq!(set["mode"], "lightmap");
+    assert_eq!(read["debug_modes"], json!(["flat", "lightmap", "collision"]));
+    // Every look is the game renderer's.
+    for (look, want) in [
+        ("flat", scenario_edit::native_view::Lighting::Flat),
+        ("lightmap", scenario_edit::native_view::Lighting::LightmapOnly),
+        ("collision", scenario_edit::native_view::Lighting::Collision),
+    ] {
+        let set = call(&mut api, &mut app, m::VIEW_LIGHTING, json!({"mode": look}));
+        assert_eq!(set["mode"].as_str(), Some(look));
+        assert_eq!(app.lighting, want);
+    }
+    let reply = api.call(&mut app, m::VIEW_LIGHTING, json!({"view": "edit", "mode": "game"}));
+    assert_eq!(code_of(reply), code::INVALID_PARAMS, "no view to choose");
     assert_eq!(app.lighting, scenario_edit::native_view::Lighting::LightmapOnly);
     for invalid in [json!({"mode": "bright"}), json!({"mode": 3})] {
         let reply = api.call(&mut app, m::VIEW_LIGHTING, invalid);
@@ -2412,16 +2532,16 @@ fn view_lighting_sets_the_mode_and_stats_report_it() {
     assert_eq!(app.lighting, scenario_edit::native_view::Lighting::LightmapOnly);
     let stats = call(&mut api, &mut app, m::VIEW_STATS, Value::Null);
     assert_eq!(stats["native"]["lighting"], "lightmap");
+    // In the Game look each BSP the game's world cannot draw is one gap,
+    // never a stand-in.
+    let back = call(&mut api, &mut app, m::VIEW_LIGHTING, json!({"mode": "game"}));
+    assert_eq!(back["mode"].as_str(), Some("game"));
+    let render = call(&mut api, &mut app, m::VIEW_STATS, Value::Null);
+    let bsp_gaps: Vec<&Value> = render["native"]["bsps"].as_array().unwrap().iter().map(|b| &b["gap"]).filter(|g| g.is_string()).collect();
+    let gaps = render["native"]["gaps"].as_array().unwrap();
+    assert!(bsp_gaps.iter().all(|g| gaps.contains(g)), "{gaps:?}");
     assert!(stats["native"]["bsps"].as_array().is_some());
     assert!(stats["native"]["errors"].as_array().is_some());
-    // Each BSP's base look: translated, or the named fallback with its
-    // layers off.
-    for b in stats["native"]["bsps"].as_array().unwrap() {
-        let look = &b["base_look"];
-        let translated = look["translated"].as_bool().expect("base_look.translated");
-        assert_eq!(look["layers_off"], json!(!translated), "{look}");
-        assert_eq!(look["fallback"].is_string(), !translated, "{look}");
-    }
     // The placed objects: null with no art built, else the counts.
     let objects = &stats["native"]["objects"];
     assert!(stats["native"].get("objects").is_some());
@@ -6925,4 +7045,39 @@ fn card_render_one_level_from_the_store() {
     let lit = px.chunks(4).filter(|p| p[0] > 16 || p[1] > 16 || p[2] > 16).count();
     assert!(lit * 2 > px.len() / 4, "{}: mostly black ({lit} lit pixels)", out.display());
     eprintln!("{}", out.display());
+}
+
+/// The captions over the game's picture are the Draft's
+/// (`viewport::picture_marks`), made on the CPU for the picture's camera.
+#[test]
+fn the_pictures_captions_are_the_edit_views_from_the_pictures_camera() {
+    let t = Temp::new("picture-captions");
+    let app = app(&t);
+    let camera = *app.session.camera();
+    let mut marks = crate::viewport::picture_marks::PictureMarks::default();
+    marks.refresh(&app, &camera, [640, 480]);
+    let edit = crate::viewport::mirror::fixture_labels(&app);
+    assert!(!edit.is_empty(), "the fixture has placements with captions");
+    assert_eq!(marks.labels().len(), edit.len());
+}
+
+/// The World draws Studio's markers and volumes over the game's picture, projected on the CPU for the picture's camera: seen from
+/// a placement they are triangles and lines, and a camera that moves
+/// makes them again.
+#[test]
+fn the_pictures_markers_are_made_for_the_pictures_camera() {
+    let t = Temp::new("picture-markers");
+    let app = app(&t);
+    let mut marks = crate::viewport::picture_marks::PictureMarks::default();
+    let mut camera = *app.session.camera();
+    marks.refresh(&app, &camera, [640, 480]);
+    let anchor = marks.index().first().expect("the fixture has placements").anchor();
+    camera.target = anchor;
+    camera.distance = 8.0;
+    marks.refresh(&app, &camera, [640, 480]);
+    let near = marks.prims().to_vec();
+    assert!(!near.is_empty(), "markers are drawn near a placement");
+    camera.target = [anchor[0] + 500.0, anchor[1], anchor[2]];
+    marks.refresh(&app, &camera, [640, 480]);
+    assert_ne!(marks.prims(), near.as_slice(), "a moved camera makes them again");
 }

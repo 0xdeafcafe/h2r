@@ -402,6 +402,8 @@ fn hosted(
         film_media: None,
         film_capture: None,
         host_light: false,
+        levels_native: false,
+        levels_only: false,
         host_bots: false,
         gfx: Some(gfx),
         presenter: Some(presenter),
@@ -893,9 +895,16 @@ pub(crate) fn run_with_theater(
     // The packages' convert items (the Map Pack and Halo 1 discs beside
     // the game disc), before the level is resolved so `--level a30` finds
     // a level this converts.
-    timeline::launch::timed("package prepare", || crate::package_prepare::before_boot(&disc, &data, no_halo1, no_halo3, no_mappack, no_import));
-    // The built-in Firefight kits build on a worker while the game boots.
-    crate::firefight_kits::start(&disc, &data);
+    // An editor game (Studio's) converts nothing: it uses the store as it
+    // is, and Studio offers an import as a job (`editor::boot_work`).
+    let work = editor::boot_work(editor.is_some());
+    if work.imports {
+        timeline::launch::timed("package prepare", || crate::package_prepare::before_boot(&disc, &data, no_halo1, no_halo3, no_mappack, no_import));
+        // The built-in Firefight kits build on a worker while the game boots.
+        crate::firefight_kits::start(&disc, &data);
+    } else {
+        eprintln!("import: none for the editor game; it uses the store as it is (Studio's Jobs import what is missing)");
+    }
     // Before the build and the window, so a bad name stops here with the
     // disc's list.
     let mut level = match level_choice(
@@ -904,7 +913,10 @@ pub(crate) fn run_with_theater(
         std::env::var("H2_LEVEL").ok(),
         std::env::var("H2_DIFFICULTY").ok(),
     )? {
-        Some((name, difficulty)) => Some(boot::level_boot::resolve_in(&disc, Some(&data), &name, difficulty)?),
+        Some((name, difficulty)) => Some(
+            boot::level_boot::resolve_in(&disc, Some(&data), &name, difficulty)
+                .map_err(|e| editor::missing_level(editor.is_some(), &name, e))?,
+        ),
         None => None,
     };
     if editor.is_some_and(|mode| mode.walkthrough) {
@@ -1067,6 +1079,12 @@ pub(crate) fn run_with_theater(
     if let Some(env) = agent_proto::rebake::BakeEnv::of_this_process(opts.disc.clone(), opts.data_root.clone(), out.clone(), rebake_tier) {
         agent_proto::rebake::set_env(env);
     }
+    // The player's launch bakes the maps with no lightmaps of their state in
+    // the background (game_render::auto_rebake); h2 serve and h2 run don't.
+    agent_proto::rebake::offer_rebuild();
+    // The converted levels whose own lightmaps the rebuild imports again
+    // (gpu-lightmaps.md, "Rebuild at launch"): each game's side of its seam.
+    h3_convert::rebuild::register();
     let rebake_paths = (opts.disc.clone(), opts.data_root.clone(), out.clone());
     #[cfg(unix)]
     agent_proto::rebake::offer();

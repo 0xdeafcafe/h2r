@@ -169,7 +169,6 @@ fn fixture(name: &str) -> Fx {
         ("bipd", "a\\mpa"),
         ("weap", "b\\health"),
         ("vehi", "b\\hog"),
-        ("bipd", "b\\camp"),
         ("bipd", "b\\elite"),
         ("mode", "b\\fp"),
         ("bipd", "b\\mpelite"),
@@ -180,7 +179,7 @@ fn fixture(name: &str) -> Fx {
     }
     // aa's player units are whole bipeds: a mix under bb's HUD gives them
     // bb's units' HUD interfaces (`unit.hud`, rung 2).
-    for path in [r"a\mp", r"a\camp"] {
+    for path in [r"a\mp", r"a\camp", r"b\camp"] {
         let key = k("bipd", path);
         repo.put(&tag_of(&key, &default_record(def_of(key.group).unwrap()))).unwrap();
     }
@@ -726,6 +725,13 @@ fn level_sandbox_the_elite_draws_the_sandboxs_unit_hud() {
                 block(def, "unit.hud_interfaces", 2, |_, r| r.set("hud_interface", as_ref(h)).unwrap()),
             )
             .unwrap();
+            // The fixture holds the donor already (with camera heights): a
+            // put of other bytes would only be a variant no read picks, so
+            // the main file goes first.
+            let main = repo.path_of(unit_key, None);
+            if main.exists() {
+                std::fs::remove_file(main).unwrap();
+            }
             repo.put(&tag_of(unit_key, &unit)).unwrap();
         }
         for h in [&own, &hud] {
@@ -760,13 +766,16 @@ fn level_sandbox_the_elite_draws_the_sandboxs_unit_hud() {
             .find(|t| t.group == FourCC(*b"bipd") && t.name.as_deref() == Some("a\\mpe"))
             .expect("the Elite biped is in the map")
             .clone();
-        let base = tag.location.unwrap().address;
         let b = m.read_tag_bytes(tag.id).unwrap();
         let w = |at: usize| u32::from_le_bytes(b[at..at + 4].try_into().unwrap());
-        let first = (w(0x1a4) - base) as usize;
-        (0..w(0x1a0) as usize)
+        // The block's elements are where the map's address space puts them:
+        // the build shares identical blocks between tags, so they need not
+        // lie inside the tag's own bytes.
+        let (count, at) = (w(0x1a0), w(0x1a4));
+        let rows = m.file_offset(at, 8 * count).and_then(|o| m.read_file_range(o, u64::from(8 * count))).unwrap();
+        (0..count as usize)
             .map(|i| {
-                let id = map::TagId(w(first + 8 * i + 4));
+                let id = map::TagId(u32::from_le_bytes(rows[8 * i + 4..8 * i + 8].try_into().unwrap()));
                 m.tags().iter().find(|t| t.id == id).and_then(|t| t.name.clone())
             })
             .collect::<Vec<_>>()
@@ -1236,4 +1245,30 @@ fn level_sandbox_mix_has_its_own_image_id_and_builds_each_axis_from_its_sandbox(
     // Halo 2's health model with the same rows: gameplay aa.
     let b = fx.assemble("a10", &mixed("bb", "bb", "bb", "aa", "aa", "bb")).unwrap();
     assert_eq!(b.entry.unwrap().health, "halo2");
+}
+
+/// Halo 3's Guardian built from the machine's own tag store, under Halo 2's
+/// sandbox, as Studio's Open level and the game build it. Reads the real
+/// store (`H2_DATA`, else the app data folder), so it is ignored in a
+/// plain run: `cargo xtask test -p workspace -- --ignored halo3_guardian`.
+#[test]
+#[ignore = "reads the machine's real tag store"]
+fn halo3_guardian_builds_from_the_real_store() {
+    let store = content::store::tags_root(&content::store::default_data_root());
+    if !store.join("halo3").join("levels").join("guardian.toml").is_file() {
+        eprintln!("no imported Halo 3 Guardian at {}; nothing to check", store.display());
+        return;
+    }
+    let dirs = crate::sandbox::checkout_dirs(&std::env::current_dir().unwrap()).expect("a checkout");
+    let set = crate::sandbox::resolve_in(crate::sandbox::read_dirs(&dirs).unwrap(), &store).unwrap();
+    let level = level_ref(&store, "halo3/guardian").unwrap();
+    let sheet = TagKey::new(FourCC(*b"matg"), h1_convert::materials::sheet::PATH);
+    let mut repo = tags::repo::TagRepo::open(&store).unwrap();
+    let mut view = h1_store::View::new(&mut repo, &level.variants);
+    let read = tags::repo::TagSource::read(&mut view, &sheet).unwrap();
+    assert!(read.is_some(), "the level's own reads miss {sheet}: variant {:?}", level.variants.get(&sheet));
+    let target = target_of(vfs::level_map::NATIVE, &level, &set).unwrap();
+    if let Err(e) = build_file(&store, &set, &level, &target) {
+        panic!("halo3/guardian under {target}: {e}");
+    }
 }

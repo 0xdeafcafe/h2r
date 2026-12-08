@@ -134,14 +134,23 @@ material's alpha test applied at the hit). With a GPU device
 `collect`): the CPU folds run `r` and readies run `r + 2` while the device
 traces `r + 1`. A run's rays go sorted by direction (8 by 8 octahedral
 bins, stable), which changes no ray. A material whose cutout is uniform is
-traced as solid or empty (`Cutout::uniform`), one whose cutout varies as
-solid; the CPU tests a hit on it with the cutout, and a ray let through is
-sent on past the hit on the device (`flat::Ray::after`, up to
-`transport::SEND_ON_ROUNDS`), then on the CPU BVH. The points go 4,096 at a
+traced as solid or empty (`Cutout::uniform`), one whose cutout varies with
+the grid the cutout gives (`Cutout::sampled`, the grid the main bake's tracer
+tests), so the alpha test runs in the trace and no ray is sent on. A cutout
+that gives no grid has its varying materials traced as solid; the CPU tests a
+hit on one with the cutout, and a ray let through is sent on past the hit on
+the device (`flat::Ray::after`, up to `transport::SEND_ON_ROUNDS`), then on
+the CPU BVH. The points go 4,096 at a
 time (`transport::GATHER_RUN`), each folded into links by its worker: under
 128 MiB held (`transport::run_bytes`). `transport::Phases` (from
-`build_timed`) is printed after each BSP's transport line; `resolve` splits
-into the cutout's tests at hits and the rays traced on the CPU.
+`build_timed`) is printed after each BSP's transport line; `resolve` (nothing but that fallback) splits
+into the cutout's tests at hits and the rays traced on the CPU. The line also times
+`smooth` (the triangles' corner normals), `points` (the gathers' points and rows made), `sink` (each folded point's rows appended on the calling thread), `index`, `mend`, `probe grid` (the probe grid laid out),
+the whole (`total`) and what the phases leave out (`left over`). The surfel grid is counted per size and summed once, by run, on every core and merged by shard (`transport::count_cells`, `surfel_cells`); a size over the cap is refused on its count alone. The probe grid is cut into runs of rows on every core, and a spacing over the cap stops once the count passes it (`transport::probe_grid`). A point's fold reads its
+256 records in one pass before it takes any (`Gathered`'s map is sized for a point's
+senders), so the cache misses of the direction-ordered read-back overlap. The fit prints its
+own line, `fit phases` (`fit::Fitted::timings`): the groups' direct light and bounce solves run
+together (`par_each`), and `solve::converge` tests convergence by chunks on the workers.
 
 `Bvh::new` cuts each node by the surface area heuristic (16 centroid bins on
 each axis, a traversal costed as one triangle test, leaves of up to 8) and

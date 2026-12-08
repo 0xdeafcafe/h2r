@@ -47,6 +47,7 @@ menu_items! {
     Play => ("play", "View / Game", "Play", "F5"),
     Stop => ("stop", "View / Game", "Stop", "Shift+F5"),
     PauseEditing => ("pause-while-editing", "View / Game", "Pause the game while I edit", ""),
+    GameAudio => ("game-audio", "View / Game", "Game audio", ""),
     AimSelect => ("aim-select", "View / Game", "Aim select", ""),
     Pause => ("pause", "View / Game", "Pause", ""),
     Resume => ("resume", "View / Game", "Resume", ""),
@@ -94,6 +95,8 @@ pub(crate) const BAR_ITEMS: &[BarItem] = {
         bar("all", "Content", i::FOLDER_OPEN, "All", "Every tag of every kind, with no filter"),
         bar("tags", "Content", i::TREE, "Tags", "Browse every tag in the store, across all maps"),
         bar("map-tags", "Content", i::LAYERS, "Scenario tags", "The open level's tags and what uses each one"),
+        bar("lightmaps", "Content", i::SPARKLES, "Generate lightmaps...", "Bake lightmaps for maps, one after another"),
+        bar("bake-lightmaps", "Content", i::SPARKLES, "Bake lightmaps", "Bake the open level's lightmaps and show them at once"),
         bar("fonts", "Content", i::PENCIL_RULER, "Fonts", "Edit the game's fonts, glyph by glyph"),
         bar("engine-vr", "Engine", i::FOCUS, "VR", "Test scenes, hands and weapon grips in a headset"),
         bar("engine-ui", "Engine", i::MAXIMIZE, "UI", "The game's menus and screens, laid out and checked"),
@@ -101,7 +104,7 @@ pub(crate) const BAR_ITEMS: &[BarItem] = {
         bar("engine-session", "Engine", i::RUN, "Session", "The running game: its link, state and timing"),
         bar("engine-rendering", "Engine", i::LAYERS, "Rendering", "The game's render passes, with Off and Solo on each"),
         bar("engine-objects", "Engine", i::BOX, "Objects", "The objects alive in the running game"),
-        bar("engine-simulations", "Engine", i::RUN, "Simulations", "Playtest a level's game types and read its readiness"),
+        bar("engine-simulations", "Engine", i::RUN, "Playtests and Simulations", "Launch the level in a game type, simulate superbounce and read readiness"),
         bar("engine-benchmarking", "Engine", i::COG, "Benchmarking", "The game's frame timing and render pass groups"),
         bar("engine-patches", "Engine", i::ALERT, "Patches", "The edits the running engine has not taken yet"),
     ]
@@ -174,6 +177,7 @@ pub(crate) fn entries(app: &App) -> Vec<BarEntry> {
         ("engine-benchmarking", Action::OpenEngineBench),
         ("text", Action::OpenText),
         ("fonts", Action::OpenFonts),
+        ("bake-lightmaps", Action::BakeLightmaps),
         ("films", Action::OpenFilms),
     ] {
         let item = bar_item(id);

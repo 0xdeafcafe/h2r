@@ -52,6 +52,7 @@ pub mod cheats;
 pub mod community_variants;
 // Game variants as bundles: the store, the list, porting (docs/formats/rules/rules-engine.md).
 pub mod game_variants;
+pub mod map_variants_live;
 pub mod controls_text;
 pub mod coop_jip;
 pub mod coop_latency;
@@ -89,6 +90,8 @@ pub mod render_counters;
 pub mod render_rng;
 // The main loop's items as frame ledger rows (docs/extensions/agent/agent-api-sim.md, "Frame rows").
 pub mod frame_items;
+// The simulation mounted or not: no ticks, every frame drawn (docs/apps/studio/game-view.md, "The game at rest").
+pub mod sim_mount;
 #[cfg(feature = "gpu")]
 pub mod render_aspect;
 /// Without a window (the headless host) the UI lays out at the guest's
@@ -149,6 +152,7 @@ pub mod live_appearance;
 pub mod live_hopper;
 pub mod live_notice;
 pub mod lobby_options;
+pub mod intro_hold;
 pub mod menu_music;
 pub mod loaded_map;
 pub mod lockstep_glue;

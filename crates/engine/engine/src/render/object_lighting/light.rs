@@ -126,6 +126,17 @@ pub fn halo1(v: [f32; 3], a: [f32; 3], b: [f32; 3]) -> Halo1Light {
 /// the build clamps them (`0x000d4691`). Not retail: retail has no level
 /// that lights its objects itself.
 pub fn write_level(m: &mut dyn GuestMemory, light: u32, l: &crate::render::level_light::ObjectLight) -> Result<(), Error> {
+    for (o, v) in level_words(l) {
+        m.set_u32(light.wrapping_add(o), v.to_bits())?;
+    }
+    Ok(())
+}
+
+/// The words [`write_level`] writes, each with its offset from the light:
+/// what a host with no guest puts in an object's lighting copy
+/// (`frame_scene::Lighting`, the light at its `+0x10`;
+/// docs/engine/native-render/objects/native-objects-host.md).
+pub fn level_words(l: &crate::render::level_light::ObjectLight) -> Vec<(u32, f32)> {
     let colour = |c: [f32; 3]| c.map(|x| if x.is_finite() { x.clamp(0.0, 1.0) } else { 0.0 });
     let unit = |v: [f32; 3], fallback: [f32; 3]| {
         let n = (v[0] * v[0] + v[1] * v[1] + v[2] * v[2]).sqrt();
@@ -142,14 +153,11 @@ pub fn write_level(m: &mut dyn GuestMemory, light: u32, l: &crate::render::level
         (0x38, colour(l.secondary)),
         (0x44, unit(l.secondary_direction, [0.0, 0.0, 1.0])),
     ];
-    for (o, v) in fields {
-        for (i, c) in v.into_iter().enumerate() {
-            m.set_u32(light.wrapping_add(o + 4 * i as u32), c.to_bits())?;
-        }
-    }
-    m.set_u32(light.wrapping_add(0x18), 1.0f32.to_bits())?;
-    m.set_u32(light.wrapping_add(0x1c), 1.0f32.to_bits())?;
-    Ok(())
+    let mut words: Vec<(u32, f32)> =
+        fields.into_iter().flat_map(|(o, v)| v.into_iter().enumerate().map(move |(i, c)| (o + 4 * i as u32, c))).collect();
+    words.push((0x18, 1.0));
+    words.push((0x1c, 1.0));
+    words
 }
 
 /// `0x000d4080(esi = light, eax = sample, ecx = kind, push flags)`, `ret 4`.

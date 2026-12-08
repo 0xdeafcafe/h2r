@@ -10,21 +10,31 @@
 //! ([`crate::program::ProgramSet::install_bundle`]). A batch drawn without
 //! the bundle binds [`retail`]'s black layers and a block whose `w` is 0,
 //! which draws the page.
+//!
+//! Each page binds its chart remap too ([`upload_remap`],
+//! gpu-lightmaps.md, "Repacked charts"): the arm reads every layer at the
+//! bundle page's coordinates through it, and the retail page at its own.
+//! A page on retail's layout, and every group with no bundle page, binds
+//! the identity ([`identity_remap`]).
 
-use level_packs::lightmap_bundle::{Level, Page};
-use shaders::psh::{LIGHTMAP_ARM_BINDINGS, LightmapArmBlock};
+use level_packs::lightmap_bundle::{Bundle, ChartRemap, Level, Page};
+use shaders::psh::{LIGHTMAP_ARM_BINDINGS, LIGHTMAP_REMAP_BINDING, LightmapArmBlock};
 
-/// One page's layers and the arm's block, as a texture group binds them.
+/// One page's layers, the arm's block and the page's chart remap, as a
+/// texture group binds them.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct BundleLayers {
     /// `ambient`, `red`, `green`, `blue`, `sun0`, `shade0`.
     pub views: [wgpu::TextureView; 6],
     pub block: wgpu::Buffer,
+    /// The page's chart remap (`R32Uint`, [`upload_remap`]).
+    pub remap: wgpu::TextureView,
 }
 
 impl BundleLayers {
-    /// The group entries at [`LIGHTMAP_ARM_BINDINGS`].
-    pub fn entries(&self) -> [wgpu::BindGroupEntry<'_>; 7] {
+    /// The group entries at [`LIGHTMAP_ARM_BINDINGS`] and
+    /// [`LIGHTMAP_REMAP_BINDING`].
+    pub fn entries(&self) -> [wgpu::BindGroupEntry<'_>; 8] {
         let [a, r, g, b, s, shade, block] = LIGHTMAP_ARM_BINDINGS;
         let view = |binding, v| wgpu::BindGroupEntry { binding, resource: wgpu::BindingResource::TextureView(v) };
         [
@@ -35,12 +45,13 @@ impl BundleLayers {
             view(s, &self.views[4]),
             view(shade, &self.views[5]),
             wgpu::BindGroupEntry { binding: block, resource: self.block.as_entire_binding() },
+            view(LIGHTMAP_REMAP_BINDING, &self.remap),
         ]
     }
 }
 
 /// The layout entries a program with the arm adds to its texture group.
-pub fn layout_entries() -> [wgpu::BindGroupLayoutEntry; 7] {
+pub fn layout_entries() -> [wgpu::BindGroupLayoutEntry; 8] {
     let [a, r, g, b, s, shade, block] = LIGHTMAP_ARM_BINDINGS;
     let texture = |binding| wgpu::BindGroupLayoutEntry {
         binding,
@@ -69,7 +80,42 @@ pub fn layout_entries() -> [wgpu::BindGroupLayoutEntry; 7] {
             },
             count: None,
         },
+        wgpu::BindGroupLayoutEntry {
+            binding: LIGHTMAP_REMAP_BINDING,
+            visibility: wgpu::ShaderStages::FRAGMENT,
+            ty: wgpu::BindingType::Texture {
+                sample_type: wgpu::TextureSampleType::Uint,
+                view_dimension: wgpu::TextureViewDimension::D2,
+                multisampled: false,
+            },
+            count: None,
+        },
     ]
+}
+
+/// A chart remap as the arm reads it
+/// (`level_packs::lightmap_bundle::packed::remap_texels`): one `R32Uint`
+/// texture, no mips.
+fn remap_texture(device: &wgpu::Device, queue: &wgpu::Queue, charts: &[ChartRemap], retail: [u32; 2], bundle: [u32; 2]) -> wgpu::TextureView {
+    let r = level_packs::lightmap_bundle::packed::remap_texels(charts, retail, bundle);
+    let bytes: Vec<u8> = r.words.iter().flat_map(|w| w.to_le_bytes()).collect();
+    layer_texture(device, queue, r.width, r.height, wgpu::TextureFormat::R32Uint, 4, &[bytes], "bundle chart remap")
+}
+
+/// The remap that keeps retail's coordinates: what a page on retail's
+/// layout, the sky groups and the no-bundle groups bind.
+pub fn identity_remap(device: &wgpu::Device, queue: &wgpu::Queue) -> wgpu::TextureView {
+    remap_texture(device, queue, &[], [1, 1], [1, 1])
+}
+
+/// `page`'s chart remap under `bundle`'s repacked charts
+/// (`Manifest::packed`): its retail page is the bundle page over the
+/// manifest's scale.
+pub fn upload_remap(device: &wgpu::Device, queue: &wgpu::Queue, bundle: &Bundle, page: &Page) -> wgpu::TextureView {
+    let charts: Vec<ChartRemap> = bundle.manifest.packed.iter().filter(|c| c.page == page.index).copied().collect();
+    let scale = u32::from(bundle.manifest.scale.max(1));
+    let size = [page.width, page.height];
+    remap_texture(device, queue, &charts, size.map(|v| (v / scale).max(1)), size)
 }
 
 /// The arm's block as a uniform buffer.
@@ -190,12 +236,15 @@ pub fn upload_page(device: &wgpu::Device, queue: &wgpu::Queue, page: &Page) -> [
 pub struct DynamicLayers {
     pub ambient: wgpu::TextureView,
     pub zero: wgpu::TextureView,
+    /// The identity chart remap ([`identity_remap`]).
+    pub remap: wgpu::TextureView,
 }
 
 pub fn dynamic_layers(device: &wgpu::Device, queue: &wgpu::Queue) -> DynamicLayers {
     DynamicLayers {
         ambient: layer_texture(device, queue, 1, 1, wgpu::TextureFormat::Rgb9e5Ufloat, 4, &[vec![0; 4]], "dynamic ambient (unread)"),
         zero: layer_texture(device, queue, 1, 1, wgpu::TextureFormat::Rgba8Snorm, 4, &[vec![0; 4]], "dynamic zero layer"),
+        remap: identity_remap(device, queue),
     }
 }
 
@@ -212,7 +261,11 @@ pub fn retail(device: &wgpu::Device, queue: &wgpu::Queue) -> BundleLayers {
     }
     let black = Level { ambient: vec![0], sh: [vec![[0; 4]], vec![[0; 4]], vec![[0; 4]]], suns: Vec::new() };
     let page = Page { index: 0, width: 1, height: 1, mips: vec![black], shade: None };
-    let made = BundleLayers { views: upload_page(device, queue, &page), block: block(device, LightmapArmBlock::retail()) };
+    let made = BundleLayers {
+        views: upload_page(device, queue, &page),
+        block: block(device, LightmapArmBlock::retail()),
+        remap: identity_remap(device, queue),
+    };
     all.push((device.clone(), made.clone()));
     made
 }

@@ -326,6 +326,37 @@ pub fn sun_frame(
     frame
 }
 
+/// The world's debug view (`debug_mode::current`, when it replaces the
+/// programs: flat, lightmap, normals, depth, ...) on `color` and `depth`:
+/// the fixed pass (`world.wgsl`) over every batch with each batch's base
+/// map and lightmap page, at the camera, against the W depth the
+/// programs write. `Err` when the mode is
+/// `lit` (the programs draw: [`GameWorldDraw`]) or the world has no debug
+/// maps (`GpuWorld::has_debug_maps`; [`GameWorld::upload_with_debug_maps`]),
+/// with nothing recorded.
+pub fn encode_debug(
+    gpu: &mut GpuWorld,
+    uploads: &mut gfx::ring::EncoderUploads<'_>,
+    camera: &RenderCamera,
+    color: &wgpu::TextureView,
+    depth: &wgpu::TextureView,
+    formats: (wgpu::TextureFormat, wgpu::TextureFormat),
+    size: (u32, u32),
+) -> Result<(), String> {
+    let mode = crate::debug_mode::current();
+    if !mode.replaces_programs() {
+        return Err(format!("{} is the programs' picture, not a debug view", mode.name()));
+    }
+    if !gpu.has_debug_maps() {
+        return Err("the world was uploaded without the debug views' base maps".to_owned());
+    }
+    let viewport = crate::gpu::PassViewport { x: 0.0, y: 0.0, width: size.0 as f32, height: size.1 as f32 };
+    gpu.prepare(uploads, camera, viewport, crate::gpu::DepthRule::D24);
+    let device = uploads.device;
+    gpu.encode(device, &mut *uploads.encoder, color, formats.0, depth, formats.1, viewport, size);
+    Ok(())
+}
+
 /// The world as the game builds it, read from the map with no guest: the
 /// layer-3 materials grouped by lighting implementation, each H2
 /// material's lit program, the parts that draw them and why the rest do
@@ -471,6 +502,29 @@ impl GameWorld {
     /// published for the sky term. Returns the world and what its light
     /// could not take, by cause.
     pub fn upload(&self, device: &wgpu::Device, queue: &wgpu::Queue, bake: Option<&Baked>) -> (GpuWorld, BTreeMap<String, usize>) {
+        self.upload_maps(device, queue, bake, None)
+    }
+
+    /// [`Self::upload`] with the fixed pass's base maps and lightmap pages
+    /// bound too (`base_map` by material, the load's pages), so the world's
+    /// debug views draw ([`encode_debug`]; `GpuWorld::with_programs_and_debug_maps`).
+    pub fn upload_with_debug_maps(
+        &self,
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        bake: Option<&Baked>,
+        base_map: &mut dyn FnMut(u16) -> Option<Image>,
+    ) -> (GpuWorld, BTreeMap<String, usize>) {
+        self.upload_maps(device, queue, bake, Some(base_map))
+    }
+
+    fn upload_maps(
+        &self,
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        bake: Option<&Baked>,
+        base_map: Option<&mut dyn FnMut(u16) -> Option<Image>>,
+    ) -> (GpuWorld, BTreeMap<String, usize>) {
         let mut refused = BTreeMap::new();
         let stage_bitmap = |s: Stage| match s {
             Stage::Bitmap { bitmap, image } => self.images.get(&(bitmap, image)).cloned(),
@@ -504,7 +558,12 @@ impl GameWorld {
         }
         let sky_field = crate::sky_visibility::RoofField::of_world(&self.world).map(Arc::new);
         crate::sky_visibility::registered(device).publish(queue, sky_field);
-        let mut gpu = GpuWorld::with_programs(device, queue, self.world.clone(), set);
+        let mut gpu = match base_map {
+            None => GpuWorld::with_programs(device, queue, self.world.clone(), set),
+            Some(base_map) => GpuWorld::with_programs_and_debug_maps(
+                device, queue, self.world.clone(), set, base_map, &mut |k| self.pages.get(&k).cloned(),
+            ),
+        };
         // The cascades' casters as the game's load gives them: the
         // structure's alpha tests with no bundle of ours, solid with one.
         let none = HashMap::new();
@@ -586,6 +645,11 @@ pub struct GameWorldDraw<'a> {
     pub camera: &'a RenderCamera,
     pub stencil: PassStencil,
     pub time: Option<f64>,
+    /// The view's object shadow casters under Dynamic, as the game's world
+    /// stage takes its scene's (`Stage::set_casters`), and the map epoch
+    /// their caster models are offered for (`sun_casters::set_models`):
+    /// the cascades skin them (`sun_world::caster_meshes`).
+    pub casters: (u64, &'a [frame_scene::NearbyCaster]),
 }
 
 /// A [`GameWorldDraw`]'s commands and the materials left out of them.
@@ -639,11 +703,24 @@ impl GameWorldDraw<'_> {
             return Err(why);
         }
         let view = ViewInputs { size: on.size, ..*request };
-        let draws = gpu
+        let mut draws = gpu
             .selection_draws_bound(color_format, depth_format, on.size, &selection, &view, lighting,
                 accumulation.map(|(v, _)| (on.device, v)))
             .map_err(str::to_owned)?;
-        let sun = sun_frame(gpu, (on.device, on.queue, lighting), &view, self.camera, |_| Vec::new(), &[]);
+        let (epoch, casters) = self.casters;
+        let meshes = |writes: &mut Vec<crate::sun_tiles_gpu::BufferWrite>| {
+            crate::sun_world::caster_meshes(on.device, epoch, 0, casters, writes)
+        };
+        let sun = sun_frame(gpu, (on.device, on.queue, lighting), &view, self.camera, meshes, &[]);
+        // The sun frame's writes (the block the programs read: the
+        // cascades, the sun's colour and strength, the no-bake sky gain; the
+        // cascades' depth rows, the sky term, the cloud shadow, the
+        // atmosphere) run ahead of the packets, as the game's world stage
+        // puts them (`native_world_glue::WorldPass::record`). Without them
+        // the block stays as made and Dynamic draws no sun.
+        if let Some(sun) = &sun {
+            draws.writes.extend(sun.writes.iter().cloned());
+        }
         let scissor = gfx::ScissorRect { x: 0, y: 0, width: on.size.0, height: on.size.1 };
         Ok(GameWorldEncoded { encoded: world_commands(on, draws, Vec::new(), None, scissor, sun, None), dropped })
     }

@@ -58,6 +58,9 @@ impl Feature for StatusPoll {
                     }
                 },
             )
+            // Inside intro-hold: it notes the loading loop's entry first and
+            // has the last word on the answer (game-core `intro_hold`).
+            .after_feature("intro-hold")
             .optional();
         b.raw()
             .after(
@@ -72,6 +75,9 @@ impl Feature for StatusPoll {
                     Ok(())
                 },
             )
+            // Inside intro-hold: it notes the loading loop's entry first and
+            // has the last word on the answer (game-core `intro_hold`).
+            .after_feature("intro-hold")
             .optional();
         Ok(())
     }

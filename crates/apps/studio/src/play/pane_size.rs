@@ -5,8 +5,8 @@
 //! ([`Fit::want`]). Once the size has held for [`SETTLE`] it is sent to the
 //! game as `host.window.resize` ([`Fit::step`]), so a resize drag sends one
 //! call, not one a frame. Until a frame of the new size arrives the panel
-//! keeps the old one at its own aspect, letterboxed ([`letterbox`]): it is
-//! never stretched.
+//! fills the pane with the old one's centre at the pane's aspect
+//! ([`cover`]): square pixels, no bars, never stretched.
 
 use std::time::{Duration, Instant};
 
@@ -76,6 +76,65 @@ pub fn letterbox(avail: [f32; 2], frame: [u32; 2]) -> [f32; 2] {
     // rounding of the division.
     let snap = |v: f32, to: f32| if (v - to).abs() < 1e-3 { to } else { v };
     [snap(wide, avail[0]), snap(high, avail[1])]
+}
+
+/// The part of a `frame` that fills a `pane` with square pixels: the
+/// frame's centre at the pane's aspect, as texture coordinates
+/// `[u0, v0, u1, v1]`. A frame of the pane's shape is whole.
+pub fn cover(pane: [f32; 2], frame: [u32; 2]) -> [f32; 4] {
+    let pane_aspect = pane[0].max(1.0) / pane[1].max(1.0);
+    let frame_aspect = frame[0].max(1) as f32 / frame[1].max(1) as f32;
+    let ratio = pane_aspect / frame_aspect;
+    if (ratio - 1.0).abs() < 1e-3 {
+        [0.0, 0.0, 1.0, 1.0]
+    } else if ratio < 1.0 {
+        // A narrower pane: the frame's middle columns.
+        let cut = (1.0 - ratio) * 0.5;
+        [cut, 0.0, 1.0 - cut, 1.0]
+    } else {
+        let cut = (1.0 - ratio.recip()) * 0.5;
+        [0.0, cut, 1.0, 1.0 - cut]
+    }
+}
+
+/// The World's picture as last drawn, in pixels: the pane's size, the
+/// frame's (Studio's target in Edit, the game's in Render) and the
+/// rectangle the frame was shown in. `view.stats`' `picture`.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Drawn {
+    pub pane: [u32; 2],
+    pub frame: [u32; 2],
+    pub shown: [u32; 2],
+}
+
+impl Drawn {
+    /// A `frame` shown in a `pane`: it fills the pane; `shown` is the part
+    /// of the frame on show, in the frame's pixels ([`cover`]).
+    pub fn of(pane: [u32; 2], frame: [u32; 2]) -> Self {
+        let [u0, v0, u1, v1] = cover([pane[0] as f32, pane[1] as f32], frame);
+        let shown = [((u1 - u0) * frame[0] as f32).round() as u32, ((v1 - v0) * frame[1] as f32).round() as u32];
+        Self { pane, frame, shown }
+    }
+
+    /// Whether the frame has the pane's shape (within a pixel's rounding):
+    /// it is shown whole.
+    pub fn fits(&self) -> bool {
+        self.shown == self.frame
+    }
+
+    pub fn json(&self) -> Value {
+        let aspect = |s: [u32; 2]| f64::from(s[0]) / f64::from(s[1].max(1));
+        json!({
+            "pane": self.pane,
+            "frame": self.frame,
+            "shown": self.shown,
+            "pane_aspect": aspect(self.pane),
+            "frame_aspect": aspect(self.frame),
+            // A frame of another shape fills the pane cropped, never
+            // stretched, until the game draws at the pane's size.
+            "cropped": !self.fits(),
+        })
+    }
 }
 
 /// The real game's link: the call goes to the link's thread and its answer

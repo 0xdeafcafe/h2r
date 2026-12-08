@@ -23,6 +23,10 @@ use rules::builtin::{Registry, Script};
 
 use crate::app::rules_edit;
 
+/// The built-in Superbounce script's key: its record names the script that
+/// turns the Superbounce mode on, with its HUD, readout, guide and assist.
+pub const SUPERBOUNCE: &str = "superbounce";
+
 /// What the own game starts as.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub enum Mode {
@@ -117,6 +121,19 @@ impl Mode {
         }
     }
 
+    /// The mode that plays the game type the readiness check names `name`
+    /// ("Slayer", "Capture the Flag", "Superbounce"): a retail game type's
+    /// script, or the built-in Superbounce script.
+    pub fn for_game_type(name: &str) -> Option<Mode> {
+        let same = |s: &&Script| s.name.eq_ignore_ascii_case(name);
+        if let Some(s) = registry().retail_scripts().find(|s| same(s)) {
+            return Some(Mode::GameType(s.key.clone()));
+        }
+        script(SUPERBOUNCE)
+            .filter(|s| same(s))
+            .map(|s| Mode::Script(s.key.clone()))
+    }
+
     fn game_types() -> Vec<&'static Script> {
         registry().retail_scripts().collect()
     }
@@ -196,7 +213,14 @@ impl Mode {
             label: s.name.clone(),
             group: "Game types",
         }));
-        out.extend(Self::scripts().into_iter().map(|s| Entry {
+        // Superbounce is a game type of ours: its own group, so Launch
+        // finds it at once (`h2 play` registers its mode, editor games too).
+        out.extend(script(SUPERBOUNCE).map(|s| Entry {
+            mode: Mode::Script(s.key.clone()),
+            label: s.name.clone(),
+            group: "Superbounce",
+        }));
+        out.extend(Self::scripts().into_iter().filter(|s| s.key != SUPERBOUNCE).map(|s| Entry {
             mode: Mode::Script(s.key.clone()),
             label: s.name.clone(),
             group: "Scripts",
@@ -258,6 +282,8 @@ fn keys(list: Vec<&Script>) -> String {
 #[derive(Debug, Default)]
 pub struct Modes {
     by_document: HashMap<String, Mode>,
+    /// The last mode chosen for any document.
+    last: Option<Mode>,
 }
 
 impl Modes {
@@ -269,10 +295,23 @@ impl Modes {
         if mode == Mode::Default {
             self.by_document.remove(document);
         } else {
+            self.last = Some(mode.clone());
             self.by_document.insert(document.to_owned(), mode);
         }
     }
+
+    /// The game type **Launch** starts a multiplayer level in: the
+    /// document's, else the last one chosen, else Slayer.
+    pub fn launch_mode(&self, document: &str) -> Mode {
+        match self.get(document) {
+            Mode::Default => self.last.clone().unwrap_or_else(|| Mode::GameType(SLAYER.into())),
+            mode => mode,
+        }
+    }
 }
+
+/// The game type **Launch** starts in when none was chosen.
+pub const SLAYER: &str = "slayer";
 
 #[cfg(test)]
 mod tests;

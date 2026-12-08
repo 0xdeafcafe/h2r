@@ -118,6 +118,9 @@ impl crate::play::stage::Link for StageGame {
             "session.resume" => json!({"at": {"tick": 91, "paused": false}}),
             "render.view" => json!({"applied": true}),
             "debug.view" => json!({"views": [], "range": 48, "trace_ticks": 30}),
+            "render.mode" => json!({"mode": params["name"]}),
+            "render.toggle" => json!({"name": params["name"], "on": params["on"]}),
+            "render.environment" => json!({"sky": params["sky"], "bodies": 0, "clouds": !params["clouds"].is_null()}),
             "render.capture" => {
                 self.captures += 1;
                 let path = self.dir.join(format!("capture-{}.png", self.captures));
@@ -364,6 +367,49 @@ pub(crate) mod fake {
             agent.add_game_method(agent_proto::rules::method::RELOAD, Access::Act, move |params, _| {
                 reload(params);
                 Ok(json!({"mode":"in_place","hash":"invented","reasons":[],"tick":20}))
+            });
+            // The game's sim gate (`game_core::sim_mount`): mounted until
+            // told otherwise, the agent told each change.
+            let mount = rec(crate::play::SIM_MOUNT);
+            let mounted = Arc::new(AtomicBool::new(true));
+            let told = agent.clone();
+            agent.add_method(crate::play::SIM_MOUNT, Access::Act, move |params| {
+                let params = mount(params);
+                if let Some(on) = params["mounted"].as_bool() {
+                    mounted.store(on, Ordering::Relaxed);
+                    told.set_unmounted(!on);
+                }
+                Ok(json!({"mounted": mounted.load(Ordering::Relaxed)}))
+            });
+            // The player's Spartan, as `sim.objects` reads it: a biped a
+            // player controls, in an animation, holding a weapon.
+            let objects = rec(crate::play::figure::OBJECTS);
+            agent.add_method(crate::play::figure::OBJECTS, Access::Read, move |params| {
+                objects(params);
+                let object = |id: &str, kind: &str, definition: &str| {
+                    json!({
+                        "id": id, "kind": kind, "definition": definition, "flags": ["active"], "parent": null,
+                        "position": [10.0, -4.0, 2.0], "forward": [0.0, 1.0, 0.0], "up": [0.0, 0.0, 1.0],
+                        "scale": 1.0, "velocity": [0.0, 0.0, 0.0],
+                        "sphere": {"center": [10.0, -4.0, 2.5], "radius": 1.0},
+                        "vitality": {"body": 1.0, "shield": 1.0, "depleted": false}, "nodes": 3,
+                    })
+                };
+                let mut spartan = object("0xe3d00002", "bipd", "0xe3d10002");
+                spartan["unit"] = json!({"player": "0xe3d00010", "actor": null, "team": 0, "seat": null,
+                    "weapons": ["0xe3d00003", null, null, null], "held": "0xe3d00003"});
+                spartan["animation"] = json!({"graph": "0xe3d20001", "channels": [
+                    {"graph": "0xe3d20001", "index": 14, "frame": 7.5},
+                    {"graph": null, "index": null, "frame": 0.0},
+                    {"graph": null, "index": null, "frame": 0.0},
+                ]});
+                Ok(json!({"objects": [spartan, object("0xe3d00003", "weap", "0xe3d10003")], "truncated": false}))
+            });
+            // The Superbounce mode's override: Walk here with Superbounce.
+            let set = rec(crate::play::SUPERBOUNCE_SET);
+            agent.add_method(crate::play::SUPERBOUNCE_SET, Access::Act, move |params| {
+                let params = set(params);
+                Ok(json!({"mode": match params["on"].as_bool() { Some(true) => "on", Some(false) => "off", None => "game" }}))
             });
             let rescan = rec(agent_proto::method::MAPS_RESCAN);
             agent.add_method(agent_proto::method::MAPS_RESCAN, Access::Act, move |params| {

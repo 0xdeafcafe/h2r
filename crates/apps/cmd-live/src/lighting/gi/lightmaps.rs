@@ -37,7 +37,7 @@ static HELP: Help = Help {
         ("--all", "bake every BSP of each map; with no MAP, every map on the disc"),
         ("--tier <draft|preview|standard|final>", "page density and ray counts (default: the recipe's tier)"),
         ("--memory <low|balanced|high>", "how much a bake holds at once (default balanced, or the lighting.bake_memory setting)"),
-        ("--gpu-share <full|low>", "how much of the GPU the bake takes (default full)"),
+        ("--gpu-share <full|low|menu>", "how much of the GPU the bake takes (default full)"),
         ("--pages <N,N,...>", "with --bsp, not preview: bake only these pages; the rest carry from the newest bundle of another state when it matches, else the whole BSP bakes"),
         ("--resume", "also keep a bundle of the same tier, so a stopped run carries on"),
         ("--summary <FILE>", "write a TSV row per BSP: map, bsp, tier, seconds, bytes, status"),
@@ -54,7 +54,8 @@ static HELP: Help = Help {
         ("MEMORY AND GPU", &[
             ("low", "one 384 MiB page group at a time"),
             ("balanced, high", "larger groups, shading beside the next group's paths"),
-            ("--gpu-share low", "small pieces with rests, holds about 12% of the GPU; prints progress"),
+            ("--gpu-share low", "small pieces with rests, holds about 12% of the GPU"),
+            ("--gpu-share menu", "pieces of about 4 ms, holds about 80% of the GPU, waits only while the game's frames pass 50 ms"),
         ]),
         ("STATUS", &[
             ("baked", "a bundle was written"),
@@ -65,7 +66,7 @@ static HELP: Help = Help {
         ("ENVIRONMENT", &[
             ("H2_DISC", "the disc to read (default: disc/)"),
             ("H2_IMAGE", "the game image directory when --out is not given"),
-            ("H2_BAKE_PRESSURE", "a file holding the game's frame time; --gpu-share low waits while it is over budget"),
+            ("H2_BAKE_PRESSURE", "a file holding the game's frame time; --gpu-share low and menu wait while it is over budget"),
         ]),
     ],
     examples: &[
@@ -151,8 +152,8 @@ impl LightmapArgs {
                     );
                 }
                 "--gpu-share" if o.gpu_share.is_none() => {
-                    let g = value("full or low")?;
-                    o.gpu_share = Some(GpuShare::parse(&g).with_context(|| format!("--gpu-share {g}: full or low"))?);
+                    let g = value("full, low or menu")?;
+                    o.gpu_share = Some(GpuShare::parse(&g).with_context(|| format!("--gpu-share {g}: full, low or menu"))?);
                 }
                 "--pages" if o.pages.is_none() => {
                     let list = value("N,N,...")?;
@@ -348,6 +349,9 @@ pub fn lightmaps(a: &LightmapArgs, checkout: &Path, mut serve: Option<Serve<'_>>
             },
             None => None,
         };
+        if served.is_some() {
+            println!("lightmaps: {name}: served map written in {:.1} s", started.elapsed().as_secs_f64());
+        }
         let map = MapBake {
             name,
             a,
@@ -391,6 +395,7 @@ impl MapBake<'_> {
     /// is the map's, or with one BSP, the BSP's.
     fn run(&self, several: bool, gpu: &mut Option<gfx::GfxContext>, summary: &mut Summary) -> Result<Vec<String>> {
         let (name, a) = (self.name, self.a);
+        let opening = std::time::Instant::now();
         let (mut map, mut files) = match self.served {
             Some(s) => crate::bitmap::open_with_disc_shared(s.path(), a.disc.clone())?,
             None => crate::bitmap::open(name, a.disc.clone())?,
@@ -403,6 +408,7 @@ impl MapBake<'_> {
         };
         // The palette the map's palettised cutouts are read through.
         let palette = (!a.census).then(|| crate::lighting::scene_palette(a.disc.clone())).flatten();
+        println!("lightmaps: {name}: map opened in {:.1} s (open, BSP list, palette)", opening.elapsed().as_secs_f64());
         let mut failed = Vec::new();
         for bsp_index in indices {
             let &(bsp_tag, ltmp) = pairs
@@ -421,7 +427,9 @@ impl MapBake<'_> {
                 continue;
             }
             if gpu.is_none() {
+                let device = std::time::Instant::now();
                 *gpu = Some(gfx::GfxContext::headless().context("no GPU device for the bake")?);
+                println!("lightmaps: {name}: GPU device {:.1} s", device.elapsed().as_secs_f64());
             }
             let ctx = gpu.as_ref().expect("the device just made");
             let started = std::time::Instant::now();
@@ -493,6 +501,50 @@ pub(super) struct Bake<'a> {
     palette: Option<&'a [u32; 256]>,
 }
 
+/// The seconds each step of a bake's read took, printed as `, name X s`.
+struct Phases {
+    lap: std::time::Instant,
+    steps: Vec<(&'static str, f64)>,
+}
+
+impl Phases {
+    fn start() -> Self {
+        Self { lap: std::time::Instant::now(), steps: Vec::new() }
+    }
+
+    /// Ends the step `name` here and starts the next.
+    fn lap(&mut self, name: &'static str) {
+        let now = std::time::Instant::now();
+        self.steps.push((name, now.duration_since(self.lap).as_secs_f64()));
+        self.lap = now;
+    }
+}
+
+impl std::fmt::Display for Phases {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        for (name, seconds) in &self.steps {
+            write!(f, ", {name} {seconds:.1} s")?;
+        }
+        Ok(())
+    }
+}
+
+/// The boot's seconds to the VFS, which `h2 lighting lightmaps` records
+/// (`set_boot_seconds`); "-" when the map was read without a boot.
+static BOOT_SECONDS: std::sync::Mutex<Option<f64>> = std::sync::Mutex::new(None);
+
+/// Records how long the boot took to mount the VFS.
+pub fn set_boot_seconds(seconds: f64) {
+    *BOOT_SECONDS.lock().unwrap_or_else(|e| e.into_inner()) = Some(seconds);
+}
+
+fn boot_phase() -> String {
+    match *BOOT_SECONDS.lock().unwrap_or_else(|e| e.into_inner()) {
+        Some(s) => format!("{s:.1} s"),
+        None => "-".to_owned(),
+    }
+}
+
 /// What [`bake_one`] wrote, and the line the verb prints for it.
 pub(super) struct Done {
     pub(super) output: BakeOutput,
@@ -518,18 +570,23 @@ fn bake_one(
     queue: &light_bake::wgpu::Queue,
 ) -> Result<Done> {
     let (name, bsp_index) = (b.name, b.bsp_index);
+    let mut phases = Phases::start();
     let bsp = StructureRender::read(map, b.bsp_tag).with_context(|| format!("{name} BSP {bsp_index}: reading the structure BSP (clusters, instance definitions)"))?;
     // A level converted from another game bakes through the source that
     // claims its materials (gpu-lightmaps.md, "Other games").
     let shaders = scenario_edit::geometry::bsp_shaders(map, bsp.tag).with_context(|| format!("{name} BSP {bsp_index}: reading the BSP's shader list"))?;
     let tags = super::level_bake::material_tags(map, &shaders);
+    phases.lap("structure");
     if let Some(source) = light_bake::level::claiming(&tags) {
         println!("{name} BSP {bsp_index}: baked as {}", source.name());
         return super::level_bake::bake(map, files, b, &bsp, source.as_ref(), &tags, device, queue);
     }
     let started = std::time::Instant::now();
     let map_name = map.header().name.clone();
-    let (map_checksum, structure_checksum) = (map.header().checksum, bsp.checksum);
+    // The native map's checksum names the bundle, not the image's
+    // (`tags::bake_lights::native_map_checksum`).
+    let map_checksum = tags::bake_lights::native_map_checksum(b.root, &map_name, map.header().checksum);
+    let structure_checksum = bsp.checksum;
     // The recipe over the package stack, and the light state after patches.
     let resolved = recipe::resolve(&recipe::stack(b.checkout, b.root), &map_name);
     for problem in &resolved.problems {
@@ -554,6 +611,7 @@ fn bake_one(
     let path = level_packs::lightmap_bundle::path_for(b.root, &map_name, bsp_u16, &state_hash);
     // A bundle of this state that stands for the bake is kept, and nothing
     // is read or baked.
+    phases.lap("state hash");
     let held = level_packs::lightmap_bundle::Bundle::read_manifest(&path)
         .ok()
         .filter(|m| keeps(&m.tier, tier.into(), b.resume))
@@ -585,7 +643,9 @@ fn bake_one(
             },
         });
     }
+    phases.lap("bundle check");
     let input = receivers_mesh::load(map, files, bsp_index, &bsp, b.ltmp).with_context(|| format!("{name} BSP {bsp_index}: reading the lightmap receivers"))?;
+    phases.lap("receivers");
     let level = disc::load(map, files, bsp_index, &bsp, b.ltmp, b.palette).with_context(|| format!("{name} BSP {bsp_index}: reading the level's geometry, lights and materials"))?;
     let disc::Level {
         tris,
@@ -601,10 +661,12 @@ fn bake_one(
         receiver_level,
         ..
     } = level;
+    phases.lap("geometry");
     let mut world = World::new(tris, materials, &geometry);
     world.water = water;
     let coverage: Vec<Coverage> = (0..geometry.shaders.len()).map(|m| geometry.sampled(m)).collect();
     let masks = Masks::new(&coverage);
+    phases.lap("world");
     let pages: Vec<PageSpec> = input.pages.iter().map(page_spec).collect();
     let mut suns = suns(&input);
     // The cache sits beside the bundle.
@@ -623,6 +685,8 @@ fn bake_one(
     // fitted again on its transport: the trace is never redone for it.
     let cached = load_cache(&dir, &key, name, bsp_index)
         .filter(|(t, _)| same_receivers(t, receivers.len(), name, bsp_index));
+    phases.lap("cache");
+    println!("{name} BSP {bsp_index}: read phases: boot {}{phases}", boot_phase());
     // A paced bake's progress (light_bake::pace): the transport traced
     // takes the first TRANSPORT_SHARE of it, a fit alone a little.
     let (transport, baseline, bake_from) = match cached {
@@ -639,13 +703,16 @@ fn bake_one(
             let t = bake::trace_and_fit(&world, &sources, receivers, &|p| lookup.cluster(p).map(|c| c as u32), &targets, &config, prior, gpu)
                 .with_context(|| format!("{name} BSP {bsp_index}: transport and fit"))?;
             drop(span);
+            let written = std::time::Instant::now();
             write_cache(&dir, &key, &t.transport, &t.baseline)?;
             println!(
-                "{name} BSP {bsp_index}: transport {:.1} s, fit {:.1} s, cached in {}",
+                "{name} BSP {bsp_index}: transport {:.1} s, fit {:.1} s, cache written in {:.1} s to {}",
                 t.trace.as_secs_f64(),
                 t.fit.as_secs_f64(),
+                written.elapsed().as_secs_f64(),
                 dir.display()
             );
+            println!("{name} BSP {bsp_index}: fit phases: {}", bake::fit_phases(&t.fitted));
             if let Some(phases) = &t.phases {
                 println!("{name} BSP {bsp_index}: transport phases: {phases}");
             }
@@ -794,8 +861,12 @@ fn bake_one(
         mesh: &input.mesh,
         level: receiver_level,
         state_hash,
+        packed: &baked.bundle.manifest.packed,
+        scale: tier.density(&rcp),
     };
+    let live_start = std::time::Instant::now();
     let live_line = live_bounce_line(&live, name, bsp_index);
+    println!("{name} BSP {bsp_index}: live bounce {:.1} s", live_start.elapsed().as_secs_f64());
     let bytes = std::fs::metadata(&path)?.len();
     let mut line = format!(
         "{name} BSP {bsp_index}: {} {:.1} s ({:.1} s with the read), {} pages, {} texels, {} samples, {bytes} bytes, paths {} ({} of {} pages on the GPU), sky {}, state {state_hash}\n  {}",
@@ -812,6 +883,10 @@ fn bake_one(
         path.display()
     );
     line.push_str(&carried_line);
+    line.push_str(&format!(
+        "\n  charts: {} repacked at {:.2} texels a metre, {} pages on retail's layout",
+        baked.packed_charts, baked.texels_per_metre, baked.kept_pages
+    ));
     line.push_str(&format!("\n  phases, memory {}: {}", baked.memory, baked.phases));
     if baked.held_footprints > 0 {
         line.push_str(&format!(
@@ -980,6 +1055,11 @@ pub(super) struct LiveInputs<'a> {
     /// The texel receivers' page level (`disc::Level::receiver_level`).
     pub(super) level: u32,
     pub(super) state_hash: content_hash::Sha256,
+    /// The bundle's repacked charts (gpu-lightmaps.md, "Repacked charts")
+    /// and its pages' scale over `pages`' sizes: the file's pages are laid
+    /// out as the bundle's are. Empty for a bundle on retail's layout.
+    pub(super) packed: &'a [level_packs::lightmap_bundle::ChartRemap],
+    pub(super) scale: u32,
 }
 
 /// Writes `<state hash>.h2lb` beside the bundle
@@ -1027,7 +1107,7 @@ pub(super) fn write_live_bounce(l: &LiveInputs) -> Result<Option<String>> {
     let fill = b.page_fill(l.fill);
     let target = page(&b.receivers, 1.0);
     let dynamic = light_bake::live::Dynamic { world: l.world, sources: l.sources, sky: &sky, glows: &glows, lamps: &lamps, fill: &fill, target: &target };
-    let made = light_bake::live::make(
+    let mut made = light_bake::live::make(
         l.transport,
         &light_bake::live::Inputs {
             state_hash: l.state_hash,
@@ -1041,6 +1121,15 @@ pub(super) fn write_live_bounce(l: &LiveInputs) -> Result<Option<String>> {
         },
     )
     .map_err(anyhow::Error::msg)?;
+    // The receivers lie on retail's layout; the bundle's pages on its own.
+    if !l.packed.is_empty() {
+        for p in &mut made.pages {
+            let charts: Vec<level_packs::lightmap_bundle::ChartRemap> = l.packed.iter().filter(|c| c.page == p.page).copied().collect();
+            if let Some(&size) = sizes.get(&p.page) {
+                *p = p.repacked(&charts, size, size.map(|v| v * l.scale.max(1)));
+            }
+        }
+    }
     made.write(&path).with_context(|| format!("write {}", path.display()))?;
     let gathers = made.gather_count();
     let on_surfels: f32 = made.gather_words.iter().map(|&w| level_packs::live_bounce::tap_weight(w)).sum();
@@ -1230,6 +1319,7 @@ mod tests {
         assert_eq!(a.memory, None);
         assert_eq!(a.gpu_share, None, "a standalone bake takes the whole GPU");
         assert_eq!(parse("a --gpu-share low").unwrap().unwrap().gpu_share, Some(GpuShare::Low));
+        assert_eq!(parse("a --gpu-share menu").unwrap().unwrap().gpu_share, Some(GpuShare::Menu));
         assert!(parse("a --gpu-share half").is_err());
         assert!(parse("a --gpu-share low --gpu-share full").is_err());
         assert_eq!(a.summary.as_deref(), Some(Path::new("s.tsv")));

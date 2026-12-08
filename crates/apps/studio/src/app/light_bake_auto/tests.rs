@@ -105,8 +105,8 @@ fn the_scheduler_runs_a_piece_as_a_low_priority_job_and_cleans_it() {
     let args = std::fs::read_to_string(dir.join("args")).unwrap();
     let args: Vec<&str> = args.lines().collect();
     assert!(args.windows(2).any(|w| w == ["--bsp", "1"]), "{args:?}");
-    assert!(args.windows(2).any(|w| w == ["--gpu-share", "low"]), "{args:?}");
-    assert!(args.windows(2).any(|w| w == ["--memory", "low"]), "{args:?}");
+    // A whole BSP bakes at the full share.
+    assert!(!args.iter().any(|a| *a == "--gpu-share"), "{args:?}");
     let _ = std::fs::remove_dir_all(&dir);
 }
 
@@ -130,6 +130,9 @@ fn pages_go_to_the_baker_as_a_page_list_of_one_bsp() {
     let args: Vec<&str> = args.lines().collect();
     assert!(args.windows(2).any(|w| w == ["--pages", "2,9"]), "{args:?}");
     assert!(args.windows(2).any(|w| w == ["--bsp", "0"]), "{args:?}");
+    // An edit's pages bake low beside the editor.
+    assert!(args.windows(2).any(|w| w == ["--gpu-share", "low"]), "{args:?}");
+    assert!(args.windows(2).any(|w| w == ["--memory", "low"]), "{args:?}");
     let _ = std::fs::remove_dir_all(&dir);
 }
 

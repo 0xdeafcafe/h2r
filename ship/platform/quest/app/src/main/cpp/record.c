@@ -9,10 +9,10 @@
 #include <stdlib.h>
 #include <string.h>
 
-// The record's UUID ends in its version byte, 4; the body's own first byte
+// The record's UUID ends in its version byte, 5; the body's own first byte
 // says the same. Another version is not read.
 static const uint8_t UUID[16] = {'h', '2', 'r', 'e', 'c', 'o', 'm', 'p',
-                                 '-', 'r', 'e', 'n', 'd', 'e', 'r', 4};
+                                 '-', 'r', 'e', 'n', 'd', 'e', 'r', 5};
 static const uint8_t HUD_UUID[16] = {'h', '2', 'r', 'e', 'c', 'o', 'm', 'p',
                                      '-', 'h', 'u', 'd', 0, 0, 0, 1};
 
@@ -41,7 +41,7 @@ static const uint8_t *rd_pose(const uint8_t *p, struct record_pose *out) {
 }
 
 static bool decode_body(const uint8_t *b, size_t n, struct render_record *out) {
-    if (n != RECORD_BODY_LEN || b[0] != 4 || b[1] > 1)
+    if (n != RECORD_BODY_LEN || b[0] != 5 || b[1] > 1)
         return false;
     out->mode = b[1];
     out->flags = (uint16_t)(b[2] | b[3] << 8);
@@ -69,7 +69,64 @@ static bool decode_body(const uint8_t *b, size_t n, struct render_record *out) {
     out->fov_edge_ratio = rd_f32(p + 12);
     out->hud_fov_deg = rd_f32(p + 16);
     out->hud_distance_m = rd_f32(p + 20);
+    p += 24;
+    for (int e = 0; e < 2; e++) {
+        for (int i = 0; i < 4; i++)
+            out->inset_rect[e][i] = (uint16_t)(p[2 * i] | p[2 * i + 1] << 8);
+        p += 8;
+    }
+    for (int e = 0; e < 2; e++) {
+        for (int i = 0; i < 4; i++)
+            out->inset_fov[e][i] = rd_f32(p + 4 * i);
+        p += 16;
+    }
+    out->inset_feather = rd_f32(p);
     return true;
+}
+
+// ---- inset foveation (crates/platform/gfx/src/foveation.rs, Warp) ----
+
+void record_eye_inset(const struct render_record *r, int e, unsigned pic_w, unsigned pic_h,
+                      struct eye_inset *out) {
+    memset(out, 0, sizeof *out);
+    const uint16_t *q = r->inset_rect[e];
+    if (q[2] == 0 || q[3] == 0 || pic_w == 0 || pic_h == 0)
+        return;
+    // Both views are planar through one pose: the inset's window is a
+    // sub-rectangle of the eye's, linear in the tangents.
+    float l = tanf(r->eye[e].fov[0]), rt = tanf(r->eye[e].fov[1]);
+    float u = tanf(r->eye[e].fov[2]), d = tanf(r->eye[e].fov[3]);
+    if (!(rt > l && u > d))
+        return;
+    const float *w = r->inset_fov[e];
+    out->win[0] = (tanf(w[0]) - l) / (rt - l);
+    out->win[1] = (tanf(w[1]) - l) / (rt - l);
+    out->win[2] = (u - tanf(w[2])) / (u - d);
+    out->win[3] = (u - tanf(w[3])) / (u - d);
+    if (!(out->win[1] > out->win[0] && out->win[3] > out->win[2]) || !isfinite(out->win[0]) ||
+        !isfinite(out->win[3]))
+        return;
+    out->rect[0] = (float)q[0] / (float)pic_w;
+    out->rect[1] = (float)(q[0] + q[2]) / (float)pic_w;
+    out->rect[2] = (float)q[1] / (float)pic_h;
+    out->rect[3] = (float)(q[1] + q[3]) / (float)pic_h;
+    out->feather = isfinite(r->inset_feather) && r->inset_feather > 0.0f ? r->inset_feather : 0.0f;
+    out->on = true;
+}
+
+float record_inset_weight(const struct eye_inset *in, float u, float v) {
+    if (!in->on)
+        return 0.0f;
+    float s = (u - in->win[0]) / (in->win[1] - in->win[0]);
+    float t = (v - in->win[2]) / (in->win[3] - in->win[2]);
+    // the distance in from the nearest edge, in half-widths (1 at the centre)
+    float d = 2.0f * fminf(fminf(s, 1.0f - s), fminf(t, 1.0f - t));
+    if (d < 0.0f)
+        return 0.0f;
+    if (in->feather <= 0.0f)
+        return 1.0f;
+    float k = fminf(d / in->feather, 1.0f);
+    return k * k * (3.0f - 2.0f * k);
 }
 
 /// One SEI NAL of `uuid` in the unit: its payload after the UUID,
@@ -137,6 +194,10 @@ static bool sei_find(const uint8_t *au, size_t len, const uint8_t *uuid, size_t 
         }
     }
     return false;
+}
+
+bool record_decode(const uint8_t *body, size_t len, struct render_record *out) {
+    return decode_body(body, len, out);
 }
 
 bool record_parse(const uint8_t *au, size_t len, struct render_record *out) {

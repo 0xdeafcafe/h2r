@@ -32,6 +32,7 @@ mod areas;
 pub(crate) mod bsp_mesh;
 mod bsp_whole;
 mod interact;
+mod layout;
 mod assets;
 mod bitmaps;
 mod card;
@@ -65,6 +66,7 @@ mod docs;
 mod content;
 mod disc;
 mod forge_variants;
+mod live_account;
 mod game_setup;
 mod game_script;
 mod geometry;
@@ -80,7 +82,7 @@ pub(crate) fn tag_search_game_of(path: &str) -> &'static str {
 }
 mod import;
 mod slot_art;
-mod markers;
+pub(crate) mod markers;
 mod tool_options;
 mod markers_check;
 pub(crate) mod bench;
@@ -103,14 +105,14 @@ mod ground;
 mod jobs;
 mod siege;
 mod nav_mesh;
-mod game_link;
+pub(crate) mod game_link;
 mod vr_bench;
 mod vr_editor;
 mod params;
 mod perf;
 mod update;
 pub(crate) mod packages;
-mod preview;
+pub(crate) mod preview;
 mod tune;
 mod playlists;
 mod playtest;
@@ -148,6 +150,7 @@ mod ui_setting;
 mod ui_screens;
 mod menu;
 mod view;
+pub(crate) use view::preview_picture;
 mod voice;
 mod voice_clone;
 mod voice_newline;
@@ -673,6 +676,20 @@ pub const METHODS: &[MethodDef] = &[
         r#"{"here":20,"drawer":"console"}"#,
     ),
     def(
+        m::LAYOUT_GET,
+        "Where each panel of the window sits (the workspace in front: map or repository). The tree of places and splits (`tree`: `tabs` with the `active` one, or `split` across or down with its `ratio` and whether it `follows_window`), the panels that `floating` with their rects, those `closed`, and each panel's `state` (docked or floating), `open`, the panels it shares a place `with`, whether it was `shown` in the last frame and its `rect` there. Every panel of the Window menu is listed: world, library (the Tags home), inspector, outliner, tags (the scenario's), environment, geometry, encounters, firefight, siege, playtest, scripts, cinematics, console, problems, jobs",
+        "{}",
+        r#"{"workspace":"map|repository","locked":"boolean","presets":"[string]","tree":"node","floating":"[{panel,rect}]","closed":"[string]","panels":"[{id,label,state,open,shown,with,rect}]"}"#,
+        "null",
+    ),
+    def(
+        m::LAYOUT_SET,
+        "Set the layout, as the Workspace and Window menus and a drag of a tab do. `preset` puts both workspaces back to default, mapping (the viewport large, the Outliner and the scenario's tags at its right) or content; then `move` puts a panel as a tab beside another (`tab`), split beside it (`left_of`, `right_of`, `above`, `below`), along the window's edge (`window`: left, right, top, bottom) or floating (`float`: true or [x, y, w, h] in points); `close` hides a panel in its place and `open` shows it again there. REFUSED while the layout is locked, or for a move beside the panel itself or a panel that floats; a refused request changes nothing. Answers layout.get",
+        r#"{"preset?":"default|mapping|content","move?":{"panel":"string","tab?":"panel","left_of?":"panel","right_of?":"panel","above?":"panel","below?":"panel","window?":"left|right|top|bottom","float?":"true|[x, y, w, h]"},"open?":"panel","close?":"panel"}"#,
+        r#"{"workspace":"map|repository","locked":"boolean","presets":"[string]","tree":"node","floating":"[{panel,rect}]","closed":"[string]","panels":"[{id,label,state,open,shown,with,rect}]"}"#,
+        r#"{"preset":"mapping","move":{"panel":"tags","right_of":"outliner"}}"#,
+    ),
+    def(
         m::DOC_LIST,
         "Every document: each tool's, then each open tag tab's (its own undo stack); open, its name, dirty, undo and redo",
         "{}",
@@ -681,8 +698,8 @@ pub const METHODS: &[MethodDef] = &[
     ),
     def(
         m::DOC_OPEN,
-        "Open a document: a map of the source (or a .map path), a package, a variant (built-in, saved or new) or a playlist file (a path, default or blank). Refused over unsaved edits unless discard",
-        r#"{"map?":"string","path?":"string","package?":"string","variant?":{"builtin?":"integer","saved?":"integer","new?":"string (slayer, ctf, ...)","script?":"string (a starter's name from rules.get, or open)"},"playlists?":"string (a path, default or blank)","discard?":"boolean"}"#,
+        "Open a document: a map of the source (or a .map path), a level of the tag store (`level`, `halo3:guardian`: built as the game builds it; the load error is one line), a package, a variant (built-in, saved or new) or a playlist file (a path, default or blank). Refused over unsaved edits unless discard",
+        r#"{"map?":"string","path?":"string","level?":"string (<game>:<map>, halo3:guardian)","package?":"string","variant?":{"builtin?":"integer","saved?":"integer","new?":"string (slayer, ctf, ...)","script?":"string (a starter's name from rules.get, or open)"},"playlists?":"string (a path, default or blank)","discard?":"boolean"}"#,
         r#"{"doc":"string","name":"string|null","log":"[string]"}"#,
         r#"{"map":"example"}"#,
     ),
@@ -1123,9 +1140,9 @@ pub const METHODS: &[MethodDef] = &[
     ),
     def(
         m::VIEW_CAMERA,
-        "Read or set the viewport camera (degrees and world units), set fly speed, or frame a placement",
-        r#"{"yaw?":"number","pitch?":"number","distance?":"number","target?":"[x,y,z]","focus?":{"block":"string","index":"integer"},"all?":"boolean","fly_speed?":"number (0.5..1000 units/s)"}"#,
-        r#"{"yaw":"number","pitch":"number","distance":"number","target":"[x,y,z]","fly_speed":"number"}"#,
+        "Read or set the viewport camera (degrees and world units), set fly speed and the lens, or frame a placement",
+        r#"{"yaw?":"number","pitch?":"number","distance?":"number","target?":"[x,y,z]","focus?":{"block":"string","index":"integer"},"all?":"boolean","fly_speed?":"number (0.5..1000 units/s)","fov?":"number (30..110 degrees across 4:3, the game's measure; 70 default)"}"#,
+        r#"{"yaw":"number","pitch":"number","distance":"number","target":"[x,y,z]","fly_speed":"number","fov":"number"}"#,
         r#"{"yaw":45,"pitch":30,"distance":40}"#,
     ),
     def(
@@ -1137,14 +1154,14 @@ pub const METHODS: &[MethodDef] = &[
     ),
     def(
         m::VIEW_LIGHTING,
-        "Read the viewport's Lighting mode, or set it, for the window and snapshots: game (base map times lightmap), flat (no lightmap), lightmap (the lightmap on white), collision (flat at a third)",
+        "Read the World's Lighting mode, or set it, for the window and snapshots. mode: game (the game's picture), or a debug look of the game's renderer: flat (no lightmap), lightmap (the lightmap on white), collision (flat at a third). It applies to whichever picture shows (Studio's own drawing outside Play, the game's in Play). A view param is INVALID_PARAMS. Neither the drawing nor the picture runs the simulation: Play does",
         r#"{"mode?":"game|flat|lightmap|collision"}"#,
-        r#"{"mode":"string","modes":"[string]"}"#,
-        r#"{"mode":"flat"}"#,
+        r#"{"mode":"string","modes":"[string]","debug_modes":"[string]"}"#,
+        r#"{"view":"edit","mode":"flat"}"#,
     ),
     def(
         m::VIEW_SNAPSHOT,
-        "Render the open map from a camera (default: the viewport's) offscreen to a PNG (default: the cache directory's studio/view/; never into a Git checkout)",
+        "The World's picture as a PNG (default: the cache directory's studio/view/; never into a Git checkout): with no camera of its own and the game's picture on show, the game's frame the pane shows, at the game's size (`source: game`); with a `camera`, an ortho `projection`, or no game picture, the open map drawn offscreen (`source: studio`)",
         r#"{"out?":"string","size?":"[w,h] (default [960,540])","camera?":{"yaw?":"number","pitch?":"number","distance?":"number","target?":"[x,y,z]"},"projection?":"perspective|ortho (ortho: a measuring picture of the level alone, no labels or players)","axis?":"+x|-x|+y|-y|top (ortho: the direction the camera looks along, default top; top has image up toward +y)","span?":"number (ortho, required: world units across the picture's width)","clip?":{"near?":"number (ortho: world units kept in front of the target plane, default the span)","far?":"number (behind it, default the span)"},"scale_bar?":"boolean|number (ortho: draw a bar bottom left, true for a round length under a quarter of the span, or its length in world units)"}"#,
         r#"{"path":"string","width":"integer","height":"integer","camera":"object (as resolved)","renderer":"string (the renderer revision)","sha256":"string (of the PNG)","projection?":"ortho","units_per_pixel?":"number (ortho: span over width)","scale_bar?":"{length, pixels}"}"#,
         r#"{"out":"$OUT/view.png","size":[64,48]}"#,
@@ -1172,9 +1189,9 @@ pub const METHODS: &[MethodDef] = &[
     ),
     def(
         m::VIEW_STATS,
-        "What the viewport draws for the open map: lightmap pages and each BSP's lighting, the world's triangles by blend, every material (template, blend, picture), the sky (or why none draws), its sun and fog, and gameplay annotation counts from the last evaluated frame",
+        "What the viewport draws for the open map: lightmap pages and each BSP's lighting, the world's triangles by blend, every material (template, blend, picture), the sky (or why none draws), its sun and fog, gameplay annotation counts from the last evaluated frame, and the Render view's picture of the game: its source (surface: the game's shared GPU surfaces, no copy; ring: one CPU copy a frame), frames per second and why it fell back to the ring; and the World's view, its source, why no new game frame comes and how the own game last exited; and the picture's size against the pane's",
         "{}",
-        r#"{"scene":"boolean","lightmap_pages":"integer","bsps":"[{bsp,lighting,detail}]","triangles":"{blend: integer}","solid_triangles":"integer","lightmapped_triangles":"integer","materials":"[{shader,template,blend,blend_from_passes,emissive,base,details,mask}]","sky":"string|null","sky_gap":"string|null (why no sky draws: each sky and the step it failed at)","atmosphere":"{sky,sun,fog,fallback_rgb}","gameplay_overlay":"{size,view_projection,tiers,visible,clusters,classes,draws,fill_vertices,wires,glyph_vertices,uploads,uploaded_bytes,allocations}|null"}"#,
+        r#"{"scene":"boolean","lightmap_pages":"integer","bsps":"[{bsp,lighting,detail}]","triangles":"{blend: integer}","solid_triangles":"integer","lightmapped_triangles":"integer","materials":"[{shader,template,blend,blend_from_passes,emissive,base,details,mask}]","sky":"string|null","sky_gap":"string|null (why no sky draws: each sky and the step it failed at)","atmosphere":"{sky,sun,fog,fallback_rgb}","gameplay_overlay":"{size,view_projection,tiers,visible,clusters,classes,draws,fill_vertices,wires,glyph_vertices,uploads,uploaded_bytes,allocations}|null","render_view":"{source:surface|ring|null,state,fps,frames,dropped,size,fell_back}|null","world":"{view:render|edit,source:game|draft,why,exited:{code,signal,why,log,restarts}|null,restarts}","picture":"{pane:[w,h],frame:[w,h],shown:[w,h],pane_aspect,frame_aspect,letterboxed}|null (pixels: the World pane, the frame drawn in it and the rectangle it is shown in; null until a frame is drawn)"}"#,
         "null",
     ),
     // Planned namespaces: designed seams with no provider yet. `model.list`,
@@ -1370,6 +1387,13 @@ impl Api {
             return Err(e);
         }
         check_params(d, &params)?;
+        // In Forge mode a call that edits the scenario is refused as the
+        // window's action is (`app::forge_mode`).
+        if app.forge_mode_on()
+            && let Some(why) = crate::app::forge_mode::method_refusal(method)
+        {
+            return Err(err(code::REFUSED, format!("Forge mode: {why}")));
+        }
         // A tool's own Draft (`bench.stage {tool}`) is another provider's
         // picture: drawn here, then handed to the stage as `_made`. Diff
         // compares it unless the call names a `draft` of its own.
@@ -1427,6 +1451,7 @@ impl Api {
             "workspace" => workspace::call(app, method, &p),
             "node" => nodes::call(app, method, &p),
             "chain" => chain::call(app, method, &p),
+            "layout" => layout::call(app, method, &p),
             "patches" => patches::call(app, method, &p),
             "view" => self.view(app, method, &p),
             "card" => self.card(app, method, &p),

@@ -602,9 +602,11 @@ pub struct Frame {
 pub fn drive(m: &mut runtime::ffi::MemoryGuard<'_>, adm: &Admitted, f: &Frame) {
     use guest_layout::view::objects;
     use guest_layout::{DatumHandle, Unit};
+    use input_hands::grip_role::{Hand, Source};
 
     let headset = input_hands::headset::Headset::global();
     let off = |why: Option<Cause>| {
+        headset.set_near(Source::Pickup, Hand::Left, false);
         headset.hold_pickup(f.tick, false);
         headset.hold_fire_off(f.tick, false);
         *LABEL.lock().unwrap_or_else(|e| e.into_inner()) = None;
@@ -680,6 +682,13 @@ pub fn drive(m: &mut runtime::ffi::MemoryGuard<'_>, adm: &Admitted, f: &Frame) {
         take_name,
         held_name,
     };
+    // The left hand is in reach of the marked weapon (the distance that
+    // names the take): a squeeze that starts now is a grab, not a throw
+    // (`input_hands::grip_role`).
+    let near = marked
+        .zip(crate::hand_aim_glue::left_hand_usable(adm.hands))
+        .is_some_and(|(x, h)| scene.distance_m(h.grip.p, &x) <= NEAR_M);
+    headset.set_near(Source::Pickup, Hand::Left, near);
     let (out, owners, progress) = with(|s| {
         crate::hand_authority::lend(s, |s| (&mut s.commands, &mut s.authority), |s| {
             let out = s.step(f.tick, adm, &scene, marked.map(|x| x.target()));

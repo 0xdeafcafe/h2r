@@ -120,18 +120,34 @@ static unsigned char *read_all(const char *path, size_t *n) {
 /// xr.c's gl_blit_eye on the CPU: the record's rect of the picture over
 /// the whole eye image, scaled (the shader's linear filter is a nearest
 /// here). Rect y runs from the picture's top. The picture is un-warped with
-/// the record's foveation, as the shader does.
+/// the record's foveation, as the shader does, and the eye's inset (inset
+/// foveation) is blended over its centre by record_inset_weight.
 static void blit_eye(unsigned char *out, int stride, int x0, const unsigned char *frame,
-                     int fw, int fh, const uint16_t rect[4], const struct fov_axis fov[2]) {
+                     int fw, int fh, const uint16_t rect[4], const struct fov_axis fov[2],
+                     const struct eye_inset *inset) {
     for (int y = 0; y < EYE_H; y++)
         for (int x = 0; x < EYE_W; x++) {
-            float u = record_fov_forward(&fov[0], 2.0f * (x + 0.5f) / EYE_W - 1.0f) * 0.5f + 0.5f;
-            float v = record_fov_forward(&fov[1], 2.0f * (y + 0.5f) / EYE_H - 1.0f) * 0.5f + 0.5f;
+            float tu = (x + 0.5f) / EYE_W, tv = (y + 0.5f) / EYE_H;
+            float u = record_fov_forward(&fov[0], 2.0f * tu - 1.0f) * 0.5f + 0.5f;
+            float v = record_fov_forward(&fov[1], 2.0f * tv - 1.0f) * 0.5f + 0.5f;
             int fx = rect[0] + (int)(u * rect[2]);
             int fy = rect[1] + (int)(v * rect[3]);
             if (fx >= fw) fx = fw - 1;
             if (fy >= fh) fy = fh - 1;
-            memcpy(out + ((size_t)y * stride + x0 + x) * 3, frame + ((size_t)fy * fw + fx) * 3, 3);
+            unsigned char *px = out + ((size_t)y * stride + x0 + x) * 3;
+            memcpy(px, frame + ((size_t)fy * fw + fx) * 3, 3);
+            float w = record_inset_weight(inset, tu, tv);
+            if (w <= 0.0f)
+                continue;
+            float s = (tu - inset->win[0]) / (inset->win[1] - inset->win[0]);
+            float t = (tv - inset->win[2]) / (inset->win[3] - inset->win[2]);
+            int ix = (int)((inset->rect[0] + s * (inset->rect[1] - inset->rect[0])) * fw);
+            int iy = (int)((inset->rect[2] + t * (inset->rect[3] - inset->rect[2])) * fh);
+            if (ix >= fw) ix = fw - 1;
+            if (iy >= fh) iy = fh - 1;
+            const unsigned char *in = frame + ((size_t)iy * fw + ix) * 3;
+            for (int c = 0; c < 3; c++)
+                px[c] = (unsigned char)(px[c] + (in[c] - px[c]) * w + 0.5f);
         }
 }
 
@@ -197,7 +213,9 @@ int main(int argc, char **argv) {
     for (int a = 0; a < 2; a++)
         record_fov_axis(rec.fov_scale[a], rec.fov_centre, rec.fov_edge_ratio, &fov[a]);
     for (int e = 0; e < 2 && immersive; e++) {
-        blit_eye(out, W, e * EYE_W, frame, fw, fh, rec.rect[e], fov);
+        struct eye_inset inset;
+        record_eye_inset(&rec, e, (unsigned)fw, (unsigned)fh, &inset);
+        blit_eye(out, W, e * EYE_W, frame, fw, fh, rec.rect[e], fov, &inset);
         fprintf(stderr, "eye %d: rect %u,%u %ux%u  pos %.3f %.3f %.3f  fov %.3f %.3f %.3f %.3f\n", e,
                 rec.rect[e][0], rec.rect[e][1], rec.rect[e][2], rec.rect[e][3], rec.eye[e].pose.pos[0],
                 rec.eye[e].pose.pos[1], rec.eye[e].pose.pos[2], rec.eye[e].fov[0], rec.eye[e].fov[1],

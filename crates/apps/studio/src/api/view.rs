@@ -172,6 +172,10 @@ pub fn camera(app: &mut App, p: &P) -> Reply {
     if speed.is_some_and(|s| !(crate::camera::MIN_SPEED..=crate::camera::MAX_SPEED).contains(&s)) {
         return Err(err(code::INVALID_PARAMS, "fly_speed: 0.5..1000 world units per second"));
     }
+    let fov = p.opt_f32("fov")?;
+    if fov.is_some_and(|f| !(crate::camera::MIN_FOV..=crate::camera::MAX_FOV).contains(&f)) {
+        return Err(err(code::INVALID_PARAMS, "fov: 30..110 degrees across a 4:3 view, the game's measure"));
+    }
     if let Some(f) = p.get("focus") {
         let q = P(f);
         let entry = q.entry(app)?;
@@ -191,8 +195,14 @@ pub fn camera(app: &mut App, p: &P) -> Reply {
     if let Some(speed) = speed {
         app.dispatch(Action::SetFlySpeed(speed));
     }
+    if let Some(fov) = fov {
+        app.dispatch(Action::SetCameraFov(fov));
+    }
+    // The lens setting over any pose the call gave.
+    app.apply_camera_lens();
     let mut reply = camera_json(app.session.camera());
     reply["fly_speed"] = json!(app.fly_speed());
+    reply["fov"] = json!(app.camera_fov());
     Ok(reply)
 }
 
@@ -292,6 +302,28 @@ pub fn layers(app: &mut App, p: &P) -> Reply {
 
 pub fn snapshot(gpu: &Gpu, app: &mut App, p: &P) -> Reply {
     super::scenario::open(app)?;
+    // The World is the game's picture (docs/apps/studio/frame.md, "One
+    // World"): a picture from the World's own camera is the game's frame
+    // the pane shows, at the game's size. A camera of the call's own or an
+    // ortho measuring picture is drawn offscreen (`source: studio`).
+    let own_camera = p.has("camera") || p.opt_str("projection")?.is_some_and(|s| s != "perspective");
+    if !own_camera
+        && app.world_shown().source == crate::app::world::Source::Game
+        && app.pairing.picture.as_ref().is_some_and(|pic| pic.frame().is_some())
+    {
+        let mut params = serde_json::Map::new();
+        if let Some(out) = p.opt_str("out")? {
+            params.insert("out".into(), json!(out));
+        } else {
+            let out = studio_proto::output_dir().join("view").join(format!("{}.png", app.loaded_map().unwrap_or("map")));
+            params.insert("out".into(), json!(out.display().to_string()));
+        }
+        let params = Value::Object(params);
+        let mut reply = super::game::snapshot(app, &P(&params))?;
+        reply["source"] = json!("game");
+        reply["camera"] = camera_json(app.session.camera());
+        return Ok(reply);
+    }
     let size = size_param(p, [960, 540])?;
     let mut cam = *app.session.camera();
     cam.ortho = None;
@@ -347,6 +379,7 @@ pub fn snapshot(gpu: &Gpu, app: &mut App, p: &P) -> Reply {
         "renderer": RENDERER,
         "sha256": super::shader::sha256_hex(&bytes),
         "picture": picture_json(picture.as_ref()),
+        "source": "studio",
     });
     if let Some(o) = ortho {
         reply["projection"] = json!("ortho");
@@ -356,6 +389,45 @@ pub fn snapshot(gpu: &Gpu, app: &mut App, p: &P) -> Reply {
         }
     }
     Ok(reply)
+}
+
+/// The Forge window's **Preview**: `view.snapshot` of the World camera, as
+/// a PNG of at most [`live_proto::map_variants::MAX_PREVIEW`] bytes (the
+/// picture is drawn smaller until it fits). The renderer is made on the
+/// first and kept for the next. Returns where the picture is.
+pub(crate) fn preview_picture(app: &mut App) -> Result<PathBuf, String> {
+    use live_proto::map_variants::MAX_PREVIEW;
+    thread_local! {
+        static GPU: std::cell::RefCell<Option<Gpu>> = const { std::cell::RefCell::new(None) };
+    }
+    let out = studio_proto::output_dir()
+        .join("forge-preview")
+        .join(format!("{}.png", app.loaded_map().unwrap_or("map")));
+    let gpu = match GPU.with(|g| g.borrow_mut().take()) {
+        Some(g) => g,
+        None => Gpu::new().map_err(|e| format!("No renderer here: {e:#}"))?,
+    };
+    let mut result = Err("The view's picture is over the preview's size".to_owned());
+    for size in [[960, 540], [640, 360], [480, 270], [320, 180]] {
+        let params = json!({"size": size, "out": out.display().to_string()});
+        if let Err(e) = snapshot(&gpu, app, &P(&params)) {
+            result = Err(e.message);
+            break;
+        }
+        match std::fs::metadata(&out) {
+            Ok(m) if m.len() as usize <= MAX_PREVIEW => {
+                result = Ok(out.clone());
+                break;
+            }
+            Ok(_) => {}
+            Err(e) => {
+                result = Err(format!("{}: {e}", out.display()));
+                break;
+            }
+        }
+    }
+    GPU.with(|g| *g.borrow_mut() = Some(gpu));
+    result
 }
 
 /// `size` of `p` (`[w, h]` of 1..8192), else `default`.
@@ -408,17 +480,18 @@ pub(super) fn draw_with(
 
 /// What a snapshot's level frame drew (`picture` in `view.snapshot`):
 /// `game` when the level came from the game's renderer (the viewport's
-/// own path, `viewport::level::LevelView`), its stages in order, whether
-/// the sky stage ran and whether the worlds drew the game's world
-/// programs.
+/// own path, `viewport::level::LevelView`), its stages in order, the
+/// Lighting look it drew, whether the worlds drew the game's world
+/// programs and the named gaps.
 fn picture_json(drawn: Option<&crate::viewport::level::Drawn>) -> Value {
     match drawn {
         None => json!({ "game": false }),
         Some(d) => json!({
             "game": true,
             "stages": d.names,
-            "sky": d.names.contains(&"sky"),
             "game_world": d.game_world,
+            "look": d.look.id(),
+            "gaps": d.gaps,
             "graph_stages": d.stages,
             "draws": d.draws,
             "passes": d.passes,
@@ -450,12 +523,12 @@ fn draw_framed(
     vp.set_layers(&app.layers);
     match session.scene() {
         Some(scene) => vp.set_scene(&gpu.device, &gpu.queue, scene),
-        None => vp.set_world(&gpu.device, session.world().0),
+        None => vp.set_world(&gpu.device, &[]),
     }
     let native = session.native_world().map_or(&[][..], |n| n.as_slice());
-    vp.set_lighting(&gpu.device, &gpu.queue, native, app.lighting);
+    vp.set_lighting(app.lighting);
     vp.set_native(&gpu.device, &gpu.queue, native);
-    vp.set_fog_image(crate::viewport::fog_image(app));
+    vp.set_overlays(true);
     crate::viewport::follow_paint(&mut vp, &gpu.queue, app);
     let models = session.native_models().cloned().unwrap_or_default();
     vp.set_native_models(&gpu.device, &gpu.queue, models);
@@ -463,12 +536,22 @@ fn draw_framed(
     placements.sync(&mut vp, &gpu.device, &gpu.queue, app, &live.linked, &cam, size, None, true);
     crate::viewport::upload_overlays(&mut vp, &gpu.device, app);
     vp.set_live_instances(&gpu.device, &gpu.queue, session.source(), &live.instances);
-    // The level as the viewport draws it: the game's frame, then the
-    // overlays over it; a map with no native world draws Studio's own.
+    // The level as the viewport draws it: the game's frame, then the edit
+    // view's overlays over it; a map with no native world draws no level.
     let mut level = crate::viewport::level::LevelView::default();
     let drawn = if crate::viewport::level::LevelView::applies(&vp) {
         let inputs = crate::viewport::level::Inputs::of(app, std::time::Instant::now());
-        level.draw(&gpu.ctx, &vp, &app.layers, &inputs, &cam, size).map(|b| {
+        // The sky and the objects load off the UI thread and their
+        // pipelines are visible a frame after they compile: a fresh view
+        // draws again (a bounded number of times) until they have.
+        for _ in 0..crate::viewport::level::WARM_FRAMES {
+            level.draw(&gpu.ctx, &app.session, &vp, &app.layers, &inputs, &cam, size, app.session.collision());
+            if !level.warming {
+                break;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(20));
+        }
+        level.draw(&gpu.ctx, &app.session, &vp, &app.layers, &inputs, &cam, size, app.session.collision()).map(|b| {
             let base = scenario_edit::render::HostedBase { colour: &b.colour, depth: &b.depth, size: [b.size.0, b.size.1] };
             vp.render_over(&gpu.device, &gpu.queue, &cam, size, Some(&base));
         })
@@ -512,24 +595,30 @@ fn draw_bar(rgba: &mut [u8], width: u32, height: u32, length: u32) {
     }
 }
 
-/// `view.lighting`: the viewport's Lighting mode, set by `mode` (an id
-/// of [`Lighting`]) when given.
+/// `view.lighting`: the World's Lighting look (`mode`, an id of
+/// [`Lighting`]), set when given. Every look is the game renderer's and
+/// applies to whichever picture the World shows (Studio's own frame or the
+/// game's, `play::shading`); `debug_modes` lists the renderer's debug views
+/// (`flat`, `lightmap`, `collision`).
 pub fn lighting(app: &mut App, p: &P) -> Reply {
     let _ = m::VIEW_LIGHTING;
-    if let Some(id) = p.opt_str("mode")? {
-        let mode = Lighting::from_id(id).ok_or_else(|| {
+    if p.has("view") {
+        return Err(err(code::INVALID_PARAMS, "view: the World has one view; set mode"));
+    }
+    let mode = match p.opt_str("mode")? {
+        Some(id) => Some(Lighting::from_id(id).ok_or_else(|| {
             let ids: Vec<_> = Lighting::ALL.iter().map(|l| l.id()).collect();
-            err(
-                code::INVALID_PARAMS,
-                format!("mode: one of {}, not {id}", ids.join(", ")),
-            )
-        })?;
-        app.perform(Action::SetLighting(mode), false)
-            .map_err(super::scenario::refused)?;
+            err(code::INVALID_PARAMS, format!("mode: one of {}, not {id}", ids.join(", ")))
+        })?),
+        None => None,
+    };
+    if let Some(mode) = mode {
+        app.perform(Action::SetLighting(mode), false).map_err(super::scenario::refused)?;
     }
     Ok(json!({
         "mode": app.lighting.id(),
         "modes": Lighting::ALL.map(Lighting::id),
+        "debug_modes": Lighting::ALL.into_iter().filter(|l| l.is_debug()).map(Lighting::id).collect::<Vec<_>>(),
     }))
 }
 
@@ -672,7 +761,47 @@ pub fn stats(app: &mut App, _p: &P) -> Reply {
     out["hill_look"] = app.hill_look_stats();
     out["native"] = native_stats(app);
     out["halo1"] = super::h1_shaders::stats(app);
+    out["render_view"] = render_view_stats(app, std::time::Instant::now());
+    out["world"] = world_stats(app);
+    out["picture"] = app.frame.world.drawn.map_or(Value::Null, |d| d.json());
     Ok(out)
+}
+
+/// `view.stats`' `world`: what the World draws (`game` or `draft`) and
+/// why it is not the game, and how the own game last exited with the
+/// restarts after it (`play::exit`).
+pub fn world_stats(app: &App) -> Value {
+    let shown = app.world_shown();
+    json!({
+        "source": shown.source.name(),
+        "why": shown.why,
+        "exited": app.pairing.exited.as_ref().map(|e| e.json(app.pairing.restarts)),
+        "restarts": app.pairing.restarts,
+    })
+}
+
+/// `view.stats`' `render_view`: where the World's picture of the
+/// game comes from (`surface`: the game's shared GPU surfaces drawn with no
+/// copy; `ring`: the shared-memory ring, one CPU copy a frame), the frames
+/// Studio took a second over the last second, and why the surfaces are not
+/// used when it fell back (docs/apps/studio/game-view.md, "Frames"). `null`
+/// with no game picture. Reading it takes the newest frame, as
+/// `game.status` does.
+pub fn render_view_stats(app: &mut App, now: std::time::Instant) -> Value {
+    let Some(picture) = app.pairing.picture.as_mut() else {
+        return Value::Null;
+    };
+    picture.poll(now);
+    let s = picture.stats(now);
+    json!({
+        "source": s.transport.map(|t| t.name()),
+        "state": s.state.name(),
+        "fps": s.fps,
+        "frames": s.frames,
+        "dropped": s.dropped,
+        "size": s.size,
+        "fell_back": s.fell_back,
+    })
 }
 
 /// The open map's level on the native renderer: the Lighting mode, each
@@ -690,7 +819,7 @@ pub fn native_stats(app: &App) -> Value {
         .unwrap_or_default()
         .iter()
         .map(|l| {
-            let s = l.stats(app.lighting);
+            let s = l.stats();
             json!({
                 "bsp": l.bsp.0,
                 "draws": s.draws,
@@ -701,8 +830,8 @@ pub fn native_stats(app: &App) -> Value {
                 "pageless": s.pageless,
                 "failed_sections": s.failed_sections,
                 "parts_refused": l.parts_refused(),
+                "gap": l.render_gap(),
                 "lightmap_error": l.lightmap_error,
-                "base_look": base_look_stats(l),
                 "bake": bake_stats(l),
                 "layers": layer_stats(l),
             })
@@ -728,22 +857,26 @@ pub fn native_stats(app: &App) -> Value {
             .collect();
         json!({ "models": models.len(), "placed": placed, "errors": refused })
     });
+    // The gaps: what the game's renderer draws nothing of in this look,
+    // with nothing standing in (`viewport::level::gaps`), in the Draft and in the game's picture.
+    let bsp_gaps = session
+        .native_world()
+        .map(|n| n.as_slice())
+        .unwrap_or_default()
+        .iter()
+        .filter_map(|l| l.render_gap());
+    // With the last level frame's own (`part: reason`): the sky model's,
+    // the objects'.
+    let mut gaps = crate::viewport::level::gaps(app.lighting, bsp_gaps);
+    gaps.extend(app.level_gaps.iter().filter(|g| !g.starts_with("world: ")).cloned());
+    let gaps: Vec<Value> = gaps.into_iter().map(|g| json!(g)).collect();
     json!({
         "lighting": app.lighting.id(),
+        "gaps": gaps,
         "bsps": bsps,
         "errors": errors,
         "objects": objects,
     })
-}
-
-/// How a BSP's base look draws: as its translated pass, or with
-/// `world.wgsl` for the named reason, and then with its world layers off
-/// (`NativeLoad::base_fallback`).
-fn base_look_stats(load: &scenario_edit::native_view::NativeLoad) -> Value {
-    match load.base_fallback() {
-        None => json!({ "translated": true, "fallback": null, "layers_off": false }),
-        Some(why) => json!({ "translated": false, "fallback": why, "layers_off": true }),
-    }
 }
 
 /// Our bake of a BSP as the Game mode binds it (`NativeLoad::take_bake`,

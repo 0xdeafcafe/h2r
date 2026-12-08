@@ -52,6 +52,38 @@ pub struct Asked {
     pub walkthrough: bool,
 }
 
+/// The start-up work a launch does before the level boots.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct BootWork {
+    /// The import of every stale source in the disc folder (halo2 tags, map
+    /// pack, Halo 1, Halo 3) with its "Finishing" steps (store levels, nav
+    /// meshes, variant port), and the built-in Firefight kits.
+    pub imports: bool,
+}
+
+/// What a launch does before the level boots. A game a tool holds
+/// (`--editor`) converts nothing: it uses the store as it is, so a stale or
+/// missing import never delays its first picture. Studio runs the import as
+/// a job (docs/apps/studio/game-view.md, "The game at rest"). The nav
+/// worker, the lighting rebuild and bot data wait for Play
+/// (`sim_mount::on_next_mount`).
+pub fn boot_work(editor: bool) -> BootWork {
+    BootWork { imports: !editor }
+}
+
+/// An editor game's level that does not resolve, in one line that says the
+/// game imports nothing and where the import is; any other launch's error
+/// is unchanged.
+pub fn missing_level(editor: bool, name: &str, e: anyhow::Error) -> anyhow::Error {
+    if !editor {
+        return e;
+    }
+    let first = e.to_string().lines().next().unwrap_or_default().to_owned();
+    anyhow::anyhow!(
+        "{name} is not in the store ({first}); the editor game imports nothing: run the import from Studio's Jobs"
+    )
+}
+
 /// The mode for these flags, or why the combination is refused.
 pub fn check(a: Asked) -> Result<Option<EditorMode>> {
     if a.map_variant && !a.forge {
@@ -278,13 +310,44 @@ pub fn watch_parent(parent: Parent) {
 /// (Studio pauses it). Every pad passes through it, the window's keyboard
 /// (Escape is Start) and `input.pad` included. It runs after the debug
 /// menu's gate (`InputManager::add_gate`).
+///
+/// One way through: a request for the pause menu
+/// (`agent_proto::editor::pause_menu`: `editor.pause_menu`, Studio's Pause
+/// menu button, the Quest app's Game menu row) holds Start down on the
+/// first pad for a few polls, so the game opens its own pause menu.
 pub struct NoStart;
 
 impl PadGate for NoStart {
     fn filter(&mut self, pads: &mut [GatedPad]) {
-        for p in pads {
-            p.pad.state.buttons.set(HostButton::Start, false);
+        let press = !pads.is_empty() && agent_proto::editor::pause_menu::take();
+        for (i, p) in pads.iter_mut().enumerate() {
+            p.pad.state.buttons.set(HostButton::Start, press && i == 0);
         }
+    }
+}
+
+#[cfg(test)]
+mod boot_work_tests {
+    use super::*;
+
+    /// An editor game runs no import step, whatever the store holds; every
+    /// other launch still does.
+    #[test]
+    fn an_editor_launch_plans_no_import() {
+        assert!(!boot_work(true).imports);
+        assert!(boot_work(false).imports);
+    }
+
+    /// A level the store lacks is one line in the editor's words, and a
+    /// plain launch's error is left as it was.
+    #[test]
+    fn a_missing_level_is_one_line_that_points_at_the_jobs() {
+        let e = missing_level(true, "halo3_guardian", anyhow::anyhow!("no such level\nthe disc has: a10, a30"));
+        let text = e.to_string();
+        assert_eq!(text.lines().count(), 1, "{text}");
+        assert!(text.contains("imports nothing") && text.contains("Jobs"), "{text}");
+        let plain = missing_level(false, "x", anyhow::anyhow!("no such level"));
+        assert_eq!(plain.to_string(), "no such level");
     }
 }
 
@@ -292,6 +355,9 @@ impl PadGate for NoStart {
 mod tests {
     use super::*;
     use input::host::{HostPad, HostPadId};
+
+    /// The pause-menu request is one per process: tests that filter pads hold this.
+    static PAUSE_ASK: std::sync::Mutex<()> = std::sync::Mutex::new(());
 
     fn editor() -> Asked {
         Asked { editor: true, level: true, ..Asked::default() }
@@ -434,6 +500,7 @@ mod tests {
 
     #[test]
     fn start_is_hidden_from_every_pad_and_the_rest_passes() {
+        let _one = PAUSE_ASK.lock().unwrap_or_else(|e| e.into_inner());
         let mut pads = [
             pad(1, &[HostButton::Start, HostButton::South]),
             pad(2, &[HostButton::Start]),
@@ -448,5 +515,22 @@ mod tests {
         // Filtering again, with nothing held, changes nothing.
         NoStart.filter(&mut pads);
         assert!(pads[0].pad.state.buttons.contains(HostButton::South));
+    }
+
+    #[test]
+    fn a_pause_menu_request_presses_start_on_the_first_pad_only() {
+        use agent_proto::editor::pause_menu;
+        let _one = PAUSE_ASK.lock().unwrap_or_else(|e| e.into_inner());
+        let mut none: [GatedPad; 0] = [];
+        pause_menu::ask();
+        NoStart.filter(&mut none);
+        let mut pads = [pad(1, &[]), pad(2, &[HostButton::Start])];
+        let mut presses = 0;
+        for _ in 0..8 {
+            NoStart.filter(&mut pads);
+            assert!(!pads[1].pad.state.buttons.contains(HostButton::Start));
+            presses += usize::from(pads[0].pad.state.buttons.contains(HostButton::Start));
+        }
+        assert_eq!(presses, pause_menu::POLLS as usize, "a short press, then Start is hidden again");
     }
 }

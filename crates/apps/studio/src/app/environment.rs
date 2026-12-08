@@ -456,7 +456,7 @@ pub fn tag_sun(app: &mut App) -> Option<([f32; 3], [f32; 3])> {
 pub fn sun_dir(world: &World, tag: [f32; 3], at: SunAt) -> [f32; 3] {
     match at {
         SunAt::Own => tag,
-        SunAt::Hour(h) => world.sun_at(tag, h).0,
+        SunAt::Hour(h) => native_render::sky_bodies::sun_at(world, tag, h).0,
         SunAt::Angles(a) => dir_of(a),
     }
 }
@@ -465,7 +465,7 @@ pub fn sun_dir(world: &World, tag: [f32; 3], at: SunAt) -> [f32; 3] {
 /// that is within [`PATH_SNAP_DEGREES`]; `None` off the day's path (and
 /// on a fixed world, whose sun never moves, for any sun but the tag's).
 pub fn hour_on_path(world: &World, tag: [f32; 3], dir: [f32; 3]) -> Option<f32> {
-    let off = |h: f32| degrees_between(world.sun_at(tag, h).0, dir);
+    let off = |h: f32| degrees_between(native_render::sky_bodies::sun_at(world, tag, h).0, dir);
     // Every five minutes, then a third of a minute about the best.
     let mut best = (0.0f32, f32::MAX);
     for i in 0..288 {
@@ -549,18 +549,20 @@ pub fn preview(world: &World, night: &Night, tag: [f32; 3], at: SunAt, strength:
     if at == SunAt::Own && cover.is_none() && (strength - 1.0).abs() < 1e-6 {
         return None;
     }
-    let (sun, visible, moon) = match at {
-        SunAt::Own => (tag, 1.0, None),
+    // Under the 3D sky with a ring, the ring's day carries the sun and turns
+    // the bodies (`sky_bodies::sun_at`), as in game.
+    let (sun, visible, moon, hours) = match at {
+        SunAt::Own => (tag, 1.0, None, None),
         SunAt::Hour(h) => {
-            let (s, v) = world.sun_at(tag, h);
-            (s, v, world.moon_at(tag, h, night.offset))
+            let (s, v) = native_render::sky_bodies::sun_at(world, tag, h);
+            (s, v, native_render::sky_bodies::moon_at(world, tag, h, night.offset, native_render::sun_live::orbit_days()), Some(h))
         }
         SunAt::Angles(a) => {
             let s = dir_of(a);
-            (s, 1.0, Some(s.map(|c| -c)))
+            (s, 1.0, Some(s.map(|c| -c)), None)
         }
     };
-    let visible = native_render::sky_bodies::eclipse(sun, visible);
+    let visible = native_render::sky_bodies::eclipse(sun, visible, hours, native_render::sun_live::orbit_days());
     let light = day_cycle::light_of(sun, visible, moon, night, night.strength_on(world));
     let elevation = day_cycle::angles(sun).1.to_degrees();
     let tag_elevation = day_cycle::angles(tag).1.to_degrees();
@@ -750,6 +752,48 @@ fn put(app: &mut App) -> Sent {
     let env = &mut app.pairing.environment;
     env.cycle_from = (doc.kind == CycleKind::Cycle).then(|| (Instant::now(), doc.start_hour));
     sent
+}
+
+/// Whether anything in the Light and Sky panels is set away from the game's
+/// own: a dial, the live sun, a lighting chosen, or a draft that moves the
+/// sun off the sky's own (what Reset to game would clear).
+pub fn overridden(app: &App) -> bool {
+    let e = &app.pairing.engine;
+    let d = &app.pairing.environment.draft;
+    e.lighting.is_some()
+        || e.sun.touched
+        || any_dial_set()
+        || d.kind == CycleKind::Cycle
+        || d.hour.is_some()
+        || d.sun.is_some()
+        || (d.strength - 1.0).abs() > 1e-6
+}
+
+fn any_dial_set() -> bool {
+    crate::play::local::hub().params().iter().any(|p| p.set)
+}
+
+/// Reset to game: every sun, sky, cloud and lighting setting back at the
+/// game's own, here and on the game Studio started. The draft's time, sun
+/// and strength go back to the sky's own (the sky choice and the saved file
+/// stay); the renderer dials, the cloud overrides, the live sun and the
+/// lighting choice are cleared, and each reset is sent to the game as the
+/// change it is. A fresh game then looks as the game does.
+pub fn reset_to_game(app: &mut App) {
+    crate::app::clouds::clear_overrides(app);
+    app.pairing.engine.reset_to_game();
+    let env = &mut app.pairing.environment;
+    let mut doc = env.draft.clone();
+    if doc.kind == CycleKind::Cycle {
+        doc.kind = CycleKind::Static;
+    }
+    doc.hour = None;
+    doc.sun = None;
+    doc.strength = 1.0;
+    doc.clouds.clear();
+    env.take(doc);
+    env.said = Some("Reset to the game's own light".into());
+    sync_world(app);
 }
 
 /// Moves the timeline to `hour`: a static map's sun stands there, a

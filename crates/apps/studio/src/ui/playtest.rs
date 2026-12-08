@@ -17,7 +17,7 @@ use crate::app::playtest_shown::Shown;
 use crate::app::{Action, App};
 use crate::app::panel_state::Panel;
 use crate::app::bot_nav::BotNavState;
-use crate::app::playtest_static::{Fix, Kind, Problem, Ready, Report, Target, Verdict, team_name};
+use crate::app::playtest_static::{Fix, Kind, Problem, Ready, Report, Superbounce, Target, Verdict, team_name};
 use crate::theme::{self, ButtonKind, icon};
 use crate::ui::states;
 use crate::viewport::playtest::{count_shown, refused_shown};
@@ -267,7 +267,13 @@ enum Click {
     Go(usize),
     Fix(Fix),
     Recheck,
+    /// Play: launch the level in the game type of this name.
+    Launch(&'static str),
+    Sim(super::simulation::SimClick),
 }
+
+/// The line at the top of the panel: how to play the level.
+pub const HOW_TO_PLAY: &str = "Walk here or press F5 to play; pick a game type below to launch it";
 
 /// A card's least width, and the room inside its edge, in points.
 const CARD_MIN: f32 = 230.0;
@@ -331,17 +337,22 @@ fn static_checks(ui: &Ui, app: &mut App) {
     }
     app.poll_readiness();
     let mut clicks = Vec::new();
+    ui.text_disabled(HOW_TO_PLAY);
     summary_line(ui, app, &mut clicks);
     ui.separator();
     let loading = app.bot_nav_state() == BotNavState::Loading;
     let readiness = &app.readiness;
     let session = &app.session;
+    let sim = &mut app.sim;
     theme::panel_body(ui, "##playtest-readiness", || match &readiness.report {
         Some(Ok(report)) => {
             theme::group_header(ui, "Game types");
             cards(ui, report, &mut clicks);
             theme::group_header(ui, "In the level");
             findings(ui, report, readiness.focus, session, &mut clicks);
+            let mut sims = Vec::new();
+            super::simulation::section(ui, sim, session, &mut sims);
+            clicks.extend(sims.into_iter().map(Click::Sim));
         }
         Some(Err(error)) => states::failed(ui, "The level check failed", error),
         None if loading => states::loading_step(ui, "Loading the bots' walkable floor"),
@@ -352,6 +363,24 @@ fn static_checks(ui: &Ui, app: &mut App) {
             Click::Go(i) => app.readiness_go(i),
             Click::Fix(fix) => app.readiness_fix(fix),
             Click::Recheck => app.recheck_readiness(),
+            Click::Sim(click) => {
+                use super::simulation::SimClick;
+                match click {
+                    SimClick::Run => {
+                        if let Err(why) = app.sim_run() {
+                            app.error(why);
+                        }
+                    }
+                    SimClick::Stop => app.sim_cancel(),
+                    SimClick::Save => app.sim_save(),
+                    SimClick::Frame(spot) => app.sim_frame(spot),
+                }
+            }
+            Click::Launch(name) => {
+                if let Err(why) = app.launch_game_type(name) {
+                    app.error(why);
+                }
+            }
         }
     }
 }
@@ -401,7 +430,13 @@ fn cards(ui: &Ui, report: &Report, clicks: &mut Vec<Click>) {
     let cols = (((avail + CARD_GAP) / (CARD_MIN + CARD_GAP)).floor() as usize).max(1);
     let width = ((avail - CARD_GAP * (cols - 1) as f32) / cols as f32).floor();
     // Can't run first, then Needs work, then Ready: the work at the top.
-    let mut order: Vec<&Ready> = report.ready.iter().collect();
+    // Superbounce's card rides with the game types, under its spot counts.
+    let note = report.superbounce.as_ref().map(Superbounce::note);
+    let mut order: Vec<&Ready> = report
+        .ready
+        .iter()
+        .chain(report.superbounce.as_ref().map(|s| &s.ready))
+        .collect();
     order.sort_by_key(|r| match r.verdict() {
         Verdict::CantRun => 0,
         Verdict::NeedsWork => 1,
@@ -414,7 +449,8 @@ fn cards(ui: &Ui, report: &Report, clicks: &mut Vec<Click>) {
                 ui.same_line_with_spacing(0.0, CARD_GAP);
             }
             let top = ui.cursor_screen_pos();
-            card(ui, ready, width, clicks);
+            let note = note.as_deref().filter(|_| ready.game_type == Superbounce::NAME);
+            card(ui, ready, note, width, clicks);
             drawn.push((top, ui.item_rect_max()[1], ready.verdict()));
         }
         let bottom = drawn.iter().map(|d| d.1).fold(f32::MIN, f32::max);
@@ -434,7 +470,7 @@ fn cards(ui: &Ui, report: &Report, clicks: &mut Vec<Click>) {
 
 /// One game type's card: its name and verdict, then what it lacks with
 /// a button for each that one click can add.
-fn card(ui: &Ui, ready: &Ready, width: f32, clicks: &mut Vec<Click>) {
+fn card(ui: &Ui, ready: &Ready, note: Option<&str>, width: f32, clicks: &mut Vec<Click>) {
     let verdict = ready.verdict();
     let (colour, soft, glyph) = verdict_look(verdict);
     let left = ui.cursor_pos()[0];
@@ -462,7 +498,10 @@ fn card(ui: &Ui, ready: &Ready, width: f32, clicks: &mut Vec<Click>) {
         drop(dl);
         {
             let _wrap = ui.push_text_wrap_pos(left + width - CARD_PAD);
-            if ready.needs.is_empty() {
+            if let Some(note) = note {
+                ui.text_disabled(note);
+            }
+            if ready.needs.is_empty() && note.is_none() {
                 ui.text_disabled("Nothing missing. Bots can play it.");
             }
             for (j, need) in ready.needs.iter().enumerate() {
@@ -483,9 +522,21 @@ fn card(ui: &Ui, ready: &Ready, width: f32, clicks: &mut Vec<Click>) {
                 }
             }
         }
+        if verdict == Verdict::Ready && crate::play::mode::Mode::for_game_type(ready.game_type).is_some() {
+            let id = format!("Play##play-{}", ready.game_type);
+            if theme::button(ui, &id, ButtonKind::Primary) {
+                clicks.push(Click::Launch(ready.game_type));
+            }
+            ui.set_item_tooltip(play_tip(ready.game_type).as_str());
+        }
         ui.unindent_by(CARD_PAD);
         ui.dummy([width, CARD_PAD * 0.5]);
     });
+}
+
+/// What a Play button does, for its tooltip: one line, no full stop.
+pub fn play_tip(game_type: &str) -> String {
+    format!("Launch the level in {game_type}")
 }
 
 /// What a fix button does, for its tooltip.
@@ -713,7 +764,9 @@ mod tests {
         };
         let mut r = Report {
             problems: Vec::new(),
+            info: Vec::new(),
             ready: vec![ready("Slayer", Vec::new()), ready("Capture the Flag", vec![need])],
+            superbounce: None,
         };
         assert_eq!(
             summary(&r),
@@ -729,4 +782,31 @@ mod tests {
         assert_eq!(checked_ago(125), "Checked 2 min ago");
     }
 
+    /// The panel is Playtests and Simulations in its tab, its menu entry
+    /// and its dock title.
+    #[test]
+    fn the_panel_is_named_playtests_and_simulations() {
+        assert_eq!(crate::app::level_tab::LevelTab::Playtest.label(), "Playtests and Simulations");
+        assert_eq!(Panel::Playtest.title(), "Playtests and Simulations");
+        let menu = crate::app::commands::panels::PANELS
+            .iter()
+            .any(|p| p.label == "Playtests and Simulations");
+        assert!(menu, "the panel list");
+    }
+
+    /// Every built-in game type the check lists can be launched, and the
+    /// top line and a button tip keep to the rules for words.
+    #[test]
+    fn every_game_type_plays_and_the_words_are_short() {
+        for b in ::rules::builtin::ALL {
+            assert!(crate::play::mode::Mode::for_game_type(b.name).is_some(), "{}", b.name);
+        }
+        assert!(crate::play::mode::Mode::for_game_type("Superbounce").is_some());
+        assert_eq!(
+            HOW_TO_PLAY,
+            "Walk here or press F5 to play; pick a game type below to launch it"
+        );
+        let tip = play_tip("Capture the Flag");
+        assert!(tip.len() <= 90 && !tip.ends_with('.'), "{tip}");
+    }
 }

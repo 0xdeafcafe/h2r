@@ -422,7 +422,7 @@ fn entries_table(
         col("Weight", Some(130.0));
         col("Chance", Some(64.0));
         col("", Some(150.0));
-        ui.table_headers_row();
+        theme::table_head(ui, &[]);
         for (i, r) in h.records.iter_mut().enumerate() {
             let _id = ui.push_id(i as i32);
             ui.table_next_row();
@@ -837,7 +837,7 @@ fn advanced(ui: &Ui, h: &mut EditHopper, sel: usize, fr: &mut Frame) {
         for name in ["#", "map id", "string", "flags", "dword 2"] {
             ui.table_setup_column(name, TableColumnFlags::NONE, None);
         }
-        ui.table_headers_row();
+        theme::table_head(ui, &[]);
         for (i, r) in h.records.iter_mut().enumerate() {
             let _id = ui.push_id(i as i32);
             ui.table_next_row();

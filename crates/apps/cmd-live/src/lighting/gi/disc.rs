@@ -124,6 +124,9 @@ impl Cutout for GiGeometry {
     fn uniform(&self, material: u32) -> Option<bool> {
         GiGeometry::uniform(self, material as usize)
     }
+    fn sampled(&self, material: u32) -> Option<light_bake::mask::Coverage> {
+        Some(GiGeometry::sampled(self, material as usize))
+    }
 }
 
 pub(super) fn load(

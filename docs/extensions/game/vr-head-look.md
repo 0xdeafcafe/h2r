@@ -156,7 +156,8 @@ one eye per lens; the Video button is the flat preview of the same
 stream).
 
 The native Quest app (`ship/platform/quest/`, the OpenXR + MediaCodec player) is the
-headset's player in place of the page: same `/eyes`, same `/pose`
+headset's player in place of the page: the eye wire (`GET /eyes/wire`,
+["The eye wire"](#the-eye-wire)) in place of `/eyes`, the same `/pose`
 motions, the pair on a floating screen in passthrough. On USB,
 `adb reverse tcp:<port> tcp:<port>` on the headset puts the page at
 `http://localhost:<port>/`, a secure context, so the immersive session
@@ -164,7 +165,7 @@ starts; `H2_HEAD_POSE_ADB=1` has the game make the reverse mapping
 itself and open the page on the headset (`head_pose_adb.rs`), and keep
 the mapping: adbd drops reverses when the USB link resets or the headset
 sleeps, so a `head-pose-adb-route` thread checks `adb reverse --list`
-whenever no `/eyes` stream has been open for 2 s (at most every 2 s)
+whenever no eye stream (`/eyes` or the eye wire) has been open for 2 s (at most every 2 s)
 and re-adds a missing mapping, one log line when it does. Two mappings
 are kept (`head_pose_adb::routes`): the pose server's own port, and the
 Quest app's port 8771 (`H2QUEST_PORT`, `stream.c`) onto the server when
@@ -808,7 +809,7 @@ The reticle and the tracked markers stay in the eyes
 | Alpha | the overlay's blends write the colour as before and the alpha as coverage (`OverlayGpu::set_coverage_alpha`: `coverage_blend` makes the alpha channel source-over, and every item writes alpha), so the target holds colour premultiplied by alpha over a transparent clear. Only the layer's own target takes it: an offscreen pass of the list (the motion sensor's blips, filter and mask, `prepare_offscreens`) keeps the blends and colour masks the game gave it, because the alpha written there would be read back as coverage by the sensor's composite and cover its whole 64 x 64 window with a black box. The composite's alpha is the offscreen's, zero, so its light lands with alpha 0 (colour above alpha) and the compositor adds it, as the flat HUD's `ONE, INVSRCALPHA` pass does |
 | Readback | `Renderer::read_eyes_async` reads the layer's target through a pipelined reader of its own, beside the eyes' read, and answers once with both (`Join`); the answer sees the rows as `immersive::take_answered_hud`. A failed HUD read answers with the eyes and no HUD (the record's flag is then clear) |
 | Record | `render_record` version 3: the flags word at body offset 2, bit 0 `FLAG_HUD`, is set when the frame has the layer. The UUID's last byte is 3; the headset reads version 3 only |
-| Tiles | `head_eyes::hud_tiles`: 64 x 64 tiles (20 x 15), diffed against the last HUD sent. The diff runs where the units are stamped (`head_eyes::stamp`), in the order the headset gets them, so a frame the encoder replaced never leaves a hole. A unit carries the changed tiles (an emptied tile as a transparent one); a key unit, and the first unit after a frame with no layer, carries every non-empty tile with the full flag set, so a client that joins or skips to a key is whole. A unit with nothing changed has no HUD SEI. Each tile is a QOI file (`head_eyes::qoi`) of the target's own pixels, colour premultiplied by alpha in sRGB-encoded bytes (the flat HUD's blend space), unchanged: a pixel with alpha 0 and colour is added light and survives |
+| Tiles | `head_eyes::hud_tiles`: 64 x 64 tiles (20 x 15), diffed against the last HUD sent. The diff runs where the units are stamped (`head_eyes::stamp`), in the order the headset gets them, so a frame the encoder replaced never leaves a hole. A unit carries the changed tiles (an emptied tile as a transparent one); a key unit, a refresh unit (the eye wire's recovery) and the first unit after a frame with no layer carry every non-empty tile with the full flag set, so a client that joins or skips to a key is whole. A unit with nothing changed has no HUD SEI. Each tile is a QOI file (`head_eyes::qoi`) of the target's own pixels, colour premultiplied by alpha in sRGB-encoded bytes (the flat HUD's blend space), unchanged: a pixel with alpha 0 and colour is added light and survives |
 | SEI | a second NAL of the unit, type 6, payload type 5, UUID `h2recomp-hud` 00 00 00 01, inserted ahead of the first slice and emulation-prevented. After the UUID: flags u8 (bit 0 full), reserved u8, tile count u16, then per tile x u16, y u16 (pixel origin in the canvas), length u32, the QOI file; little-endian. `quest/app/src/main/cpp/record.h` ("the HUD layer") is the reader |
 
 Tests: `immersive::tests` (the layer rule, the layers outlast the walk, an
@@ -829,10 +830,12 @@ The pose server serves the presented frame as one Annex-B stream (HEVC for the h
 ring in `crates/extensions/game-vr/src/head_eyes.rs`. The stream is the
 stereo pair as the window composes it, whether or not `H2_HEAD_STEREO`
 is on. With a headset pose held (`native_render::immersive::present()`)
-the stream is the two eye targets side by side at their own size,
-`2 * eye_w` by `eye_h` (about 2580x2760 an eye by default, from the tuning's `stream.eye_cap`), left
-eye at x = 0 and right at x = `eye_w`, each its target squeezed to the
-stream's eye ("Foveated encoding"); the
+the stream is the two eye targets side by side, left eye at x = 0 and
+right at x = `eye_w`, each its target squeezed to the stream's eye; with
+`stream.foveation: inset` (the default) each eye is a wide periphery and
+the two centre insets ride in a column right of the eyes (about 4108x1916 at the default 20 degree margin;
+"Inset foveation"); with `warp` the frame is the two eyes alone (about
+2580x2760 an eye, from `stream.eye_cap`; "Foveated encoding"). The
 window keeps showing what it shows. Without a pose it is the window's
 frame.
 
@@ -868,40 +871,76 @@ drops its oldest entries first. A ring holding more than six units
 frames before it, so a slow client reads the live edge instead of a
 growing backlog (a ring with no key unit in it keeps all, since
 dropping a delta frame breaks the picture until the next key).
-`GET /eyes` writes one access unit per HTTP chunk. Clients without
-feedback start from the pinned key unit and read the ring as it fills.
+`GET /eyes` writes one access unit per HTTP chunk, starting from the
+pinned key unit, and reads the ring as it fills: the preview page's
+stream, and `questsim`'s (`/eyes?profile=immersive`, the immersive
+encode with its SEIs, at the default rate). The Quest app reads the eye
+wire instead.
 
-The Quest asks for feedback with `GET /eyes?profile=immersive&feedback=1`.
-The response carries `X-H2-Eyes-Ticket`, which identifies the connection,
-and each chunk size carries a `;seq=<number>` extension. After reading
-the whole chunk, the app includes the latest receipt as
-`"eyes_ack":{"ticket":X,"seq":Y}` in its next immersive `POST /pose`.
-When tracking is unavailable, the receipt goes in a post of its own.
+### The eye wire
 
-The Mac writes at most three units ahead of the acknowledged one. It
-starts each connection with a fresh key picture and restarts the encoder
-if ring eviction drops a picture the next delta needs. A client joining
-or an encoder restart (`head_eyes::KeyRequest`) makes the next immersive
-frame a key picture (ForceKeyFrame; a sidecar is restarted) and, for the
-direct session, replaces a session of an older epoch, whose units would
-otherwise carry a stale epoch and be dropped. The wait for the first key
-(`EYES_KEY_TIMEOUT`, 5 s) does not end the stream while that request is
-still pending (`head_pose_server::key_wait_over`). A stream that has had no unit from the encoder for `EYES_SILENT` (3 s) asks for a fresh session and key, as a gap does. Units of an older epoch than the client's restart are skipped; newer ones are kept.
+`GET /eyes/wire` with `upgrade: h2-eye-wire/1` is answered `101 Switching
+Protocols`, and the socket then carries `h2-eye-wire/1` messages both ways
+(`crates/extensions/game-vr/src/eye_wire.rs`, the connection in
+`head_pose_server/eye_wire_serve.rs`, pacing in `head_pose_server/eye_feedback.rs`;
+the app's side `ship/platform/quest/app/src/main/cpp/eye_wire.c`, `stream.c`,
+`codec.c`). The framing names no transport: the HTTP upgrade only opens
+the socket over `adb reverse`, and a LAN or USB-accessory transport starts
+at the first message. The reasoning and the evidence are in
+[the eye wire note](notes/2026-12-07-eye-wire-protocol.md).
 
-The immersive encoder starts at `head_eyes::default_mbps` (150 Mbit/s at the default VR Resolution of 125, scaled by the pixels, 40 to 150). When all three slots have
-been outstanding and the oldest has waited 180 ms, the Mac waits for
-receipt, discards pending encoded pictures and restarts the encoder at
-three quarters of the old rate, down to 20 Mbit/s. A key unit's own send
-time (a 1 to 2 MB burst) is not lateness: a window led by a key waits
-`KEY_GRACE` (300 ms) more. At the floor the
-writer waits for receipts when the window is full and keeps the encoder running.
-Acks on time (under 180 ms, key units aside) for `RECOVER` (3 s) in a row
-step the rate a quarter back up toward the configured one, by the same
-restart (`Window::rate_after_calm`, `eye_feedback.rs`); a late ack ends the
-run. With no receipt
-for an outstanding unit for two seconds, the stream ends and the app reconnects.
+Every message is an 8-byte header and a payload, little-endian:
 
-A client without feedback uses the same default.
+| Offset | Field |
+|---|---|
+| 0 | kind u8 |
+| 1 | flags u8 (0) |
+| 2 | reserved u16 (0) |
+| 4 | payload length u32 (at most 16 MiB) |
+
+| Kind | Way | Payload |
+|---|---|---|
+| `HELLO` 0x01 | game to app | version u16 (1), codec u8 (1 HEVC), bit depth u8 (8), caps u32 (bit 0 LTR), session u64, the game's clock u64 ns, frame rate u32, reserved u32 |
+| `FRAME` 0x02 | game to app | seq u64 (per connection), frame id u64, pose id u64, encoder epoch u32, flags u16 (bit 0 key, 1 refresh, 2 LTR, 3 HUD follows), slice count u16, unit bytes u32, record length u16, reserved u16, pose received / encoded / sent u64 ns (the game's clock), LTR token u64; then the render record's body (`render_record::encode_body`, its version in its first byte) |
+| `HUD` 0x04 | game to app | seq u64, the HUD layer's tile payload (`record.h`'s layout); after its `FRAME`, before its slices |
+| `SLICE` 0x03 | game to app | seq u64, index u16, reserved u16, offset u32, then that range of the Annex-B unit: whole NAL units packed to 64 KiB, a longer NAL cut at the limit |
+| `PING` 0x05 | game to app | id u32, reserved u32, the game's clock u64 ns; every 250 ms |
+| `HELLO` 0x81 | app to game | version u16, caps u16 (bit 0 Main10 decode, bit 1 partial frames), display Hz f32 (0 unknown), the app's clock u64 ns |
+| `RECEIVED` 0x82 | app to game | seq u64, first byte and last byte off the socket u64 ns |
+| `DONE` 0x83 | app to game | seq u64, outcome u8 (0 shown, 1 decoded and superseded, 2 no input buffer, 3 decoder error, 4 skipped awaiting a refresh), 7 reserved, queued / decoded / latched / display u64 ns (0 where it never got there) |
+| `RECOVER` 0x84 | app to game | last good seq u64, want a key u8, 7 reserved |
+| `PONG` 0x85 | app to game | id u32, reserved u32, the ping's time u64, received and answered u64 ns (the app's clock) |
+| `STATS` 0x86 | app to game | shown a second f32, display Hz f32, shown u64, dropped u64 |
+
+An unknown kind is skipped whole; a payload longer than its fields is read
+up to them, so a later version can append. The app's clock is
+`CLOCK_MONOTONIC`, the clock its `XrTime` runs on; the game's is
+`eye_wire_serve::wire_now_ns`.
+
+The app takes a decoder input buffer at `FRAME` and reads each `SLICE`
+straight into it (`codec_frame_begin`, `codec_frame_at`), then queues it at
+the last slice with the wire seq as its PTS (`codec_frame_end`): one copy
+off the socket, no splitter. The first frame is a key one, which
+configures the decoder. VideoToolbox makes one slice NAL a frame (it has
+no HEVC slice setting), so the decoder gets the whole unit and
+`BUFFER_FLAG_PARTIAL_FRAME` is not used.
+
+| Concern | Rule |
+|---|---|
+| Window | at most two frames on the link without a `RECEIVED` (`eye_feedback::WINDOW`) |
+| Clock | NTP's offset and round trip from each `PING`/`PONG`, keeping the least round trip of the newest 16 (`eye_wire::ClockSync`); a `RECEIVED` time maps onto the game's clock with it (until the first pong, the receipt's arrival stands in) |
+| Rate | in place: `head_eyes::set_immersive_rate`, which the in-process session sets live (`vt::Session::set_rate`, no new session, no key; the sidecar restarts). Down by 15 % when a delta's one-way time passes 21 ms or the app's decode passes 11 ms for 18 frames in a row; up by 5 % after a second of neither; floor 20 Mbit/s, ceiling the configured rate (`Pacer::observe`, `Pacer::tick`) |
+| Stale on the game | a ring of three or more units waiting is dropped whole and the encoder asked to recover; any unit after a gap that is neither a key nor a refresh is dropped, until one is (`eye_wire_serve::run`) |
+| Stale in the app | a frame that finds no free input buffer in 2 ms is dropped (`DONE` 2) and `RECOVER` sent; after a loss only a key or refresh is fed (`wire_decodable`); the GL thread renders only the newest decoded picture (`DONE` 1 for the others) |
+| Recovery | `head_eyes::request_recovery`: a refresh P frame from an acknowledged long-term reference (`ForceLTRRefresh`) where the session took `EnableLTR`, else a key (`ForceKeyFrame`), at most one key per 100 ms. Each decoded frame's LTR token goes back to the encoder (`head_eyes::ltr_decoded`, `AcknowledgedLTRTokens`) |
+| Keys | the first frame of a connection or an epoch, a feed gap of 250 ms, and recoveries; no periodic key (`hevc_units::KEY_INTERVAL` 0) |
+| End | no `RECEIVED` for two seconds, a newer client (the same one-viewer ticket as `/eyes`), the encoder giving up, or no key within `EYES_KEY_TIMEOUT` (5 s) while none is pending (`key_wait_over`); a stream with no unit for `EYES_SILENT` (3 s) gets a new session and key |
+
+The game's `HELLO` names the stream's bit depth (8 or 10) and the app's
+names whether it decodes Main10 ("Ten-bit stream"); the framing is the
+same at either depth. A key frame is read whole before it is queued, so
+`codec.c` reads its SPS profile and rebuilds the decoder on a change of
+depth.
 
 The Quest keeps the pose connection open between samples. It reads each
 response through one buffer and carries button presses forward until the host
@@ -917,14 +956,17 @@ game's rate (50 ms at 20 fps), so the design keeps none in a queue.
 
 | Stage | Where | Frames held |
 |---|---|---|
-| Pose to the next draw | the renderer latches the pose at the start of each draw (`native_render::immersive::latch_for_draw`); a post that lands mid-draw waits for the next | up to one draw, average half |
+| Pose to the next draw | the renderer latches the pose at the start of each draw for the draw's mode (`native_render::immersive::latch_for_draw`), then latches again just before the eye passes are recorded (`immersive::relatch`): the newest sample of the same extent, encoded eye, projection generation and overscan replaces the first, and a wide shot's face keeps its own. The draw carries the pose it drew, so the render record and the timewarp read it. A post that lands mid-draw waits for the next | up to one draw, average half |
+| Eyes first | the render thread queues the eye stream's compose, NV12 pass and read straight after the eye walk (`frame_owner::FrameOwner::read_eyes`), before the window's present; the mirror's drawable wait and blit come after, on the CPU and on the GPU queue | 0 |
+| Zero copy (macOS) | when the in-process encoder's sink lends a pool buffer's IOSurface (`RowSink::surface`, an IOSurface-backed `'420v'` NV12 buffer, or `'x420'` P010 for the Main10 session), the NV12 pass writes rows at the copy pitch and the same submission copies them into the surface's two planes, wrapped as Metal textures (R8 and RG8 unorm for NV12, R16 and RG16 uint for P010: the copy moves the samples' bytes) (`gfx::surface::nv12_planes`, `Nv12Pass::convert_into`). The read is done when that submission is (`PipelinedReader::start_surface`): no staging copy, map or CPU row copy, and the same ring, tag order and stamps as a mapped read. A sink that lends none, a device that cannot wrap one (not Metal, no unified memory: off for that depth for the process, said once in the log) or `H2_VR_EYE_READBACK=1` takes the readback below (`native_render::zero_copy`) | 0 |
 | Readback | `Renderer::read_eyes_async` queues the copy behind the draw and tags it with the draw's pose id. An NV12 read given a `RowSink` (the in-process encoder's pool buffer, [the in-process encoder](#the-in-process-encoder)) has the worker write the mapped rows into it with no `Vec`; otherwise the worker copies them unpadded into one. A `gfx-readback` worker (`gfx::readback::PipelinedReader`, 3 staging buffers, bookkeeping in `gfx::inflight::Ring`) watches every read in flight: a read whose mapping is ready is handed over without waiting for an older one, and a read with an older pose id than one already handed over is answered with an error (dropped as stale). A pose id below the newest seen starts a new run of ids (a reconnected headset, `vr.replay`, `vr.pose.set`), so the order restarts there and the reads still in flight from the old run go untagged. Answers run on a `gfx-readback-answer` thread, so the pack and encoder hand-off never delay the next mapping. When all staging buffers are busy, the renderer drops the read before composing the eyes or converting to NV12 | 0 (the render thread does not stall) |
+| Thread priority | the render thread, the `gfx-readback` worker and its answer thread, `head-eyes-encode`, `head-eyes-read` and the `head-pose-serve` threads that write the stream run at `QOS_CLASS_USER_INTERACTIVE` (`background::raise_current`); none is lowered | 0 |
 | Encoder inbox | one slot (`head_eyes::encoder::Inbox`): a frame the encoder thread has not taken yet is replaced by the newer one, never queued behind it | 0 (the newest wins) |
 | In-process encoder | at most `hevc_units::MAX_IN_FLIGHT` (2) frames are inside the VideoToolbox session; the submit of a third waits for one to leave (`hevc_units::InFlight`), and each frame is flushed by `VTCompressionSessionCompleteFrames` on its own thread (`vt-complete`), not on the encoder thread, so the next submit does not wait for the last encode | 0 (the encoder thread submits while the previous frame encodes) |
 | ffmpeg and VideoToolbox | `-flags +low_delay` and `-max_ref_frames 1`; without low delay the sidecar holds about 4 frames between stdin and stdout | 0 (4 without the flag) |
 | Unit end | the immersive FFmpeg sidecar sends each encoded packet's length on a control pipe, then the Annex-B bytes on stdout. The reader sends the picture as soon as all of its bytes arrive (`head_eyes::packet_pipe`) | 0 |
-| Ring and socket | `TCP_NODELAY` on the served sockets; a client more than six units behind jumps to the newest key unit | 0 |
-| App splitter | a chunk is a whole unit and goes to the decoder at its end, not at the next unit's delimiter (`stream.c`) | 0 (1 without) |
+| Ring and socket | `TCP_NODELAY` on the served sockets; at most two frames on the link without a receipt; three units waiting are dropped and the encoder recovers ("The eye wire") | 0 |
+| App reader | each slice is read straight into the decoder's input buffer, which is queued at the frame's last slice (`stream.c`, `codec.c`) | 0 |
 | MediaCodec | `low-latency`, realtime priority, the Qualcomm low-latency and decode-order keys; an SPS with `max_dec_frame_buffering` 1 | 0 to 1 |
 | Output to texture | only the newest decoded buffer is rendered per `updateTexImage`; older ones are released unrendered (`codec.c`) | 0 |
 | Pose post | the app posts the newest sample with `TCP_NODELAY` and one write for head and body (`stream.c`) | 0 |
@@ -934,24 +976,32 @@ stream it logs once a second, from the pose-received instant of each
 frame's pose:
 
 ```
-head eyes: latency, pose received to (ms, median/p95 over N frames): drawn A/B gpu_done A/B mapped A/B fed A/B encoded A/B sent A/B; frame F (pose P): d/g/m/f/e/s; encoder slot replaced R frames, ring skipped S units, eye frames skipped E
+head eyes: latency, pose received to (ms, median/p95 over N frames): drawn A/B submitted A/B gpu_done A/B mapped A/B fed A/B encoder_in A/B encoded A/B sent A/B; frame F (pose P): d/s/g/m/f/i/e/s; zero-copy Z of N frames; encoder slot replaced R frames, ring skipped S units, eye frames skipped E
 ```
 
-`drawn` is the renderer's latch of the frame's pose (the pose is found
+`drawn` is the renderer's late latch of the frame's pose (the pose is found
 by id, so the render record carries the pose the picture was drawn from,
-not a newer one that arrived during the readback), `gpu_done` the GPU
-finishing the frame's stereo submission and its readback copy
+not a newer one that arrived during the readback), `submitted` the eye
+passes and the stream's compose and NV12 pass all submitted
+(`immersive::note_eyes_submitted`), `gpu_done` the GPU finishing them
 (`Queue::on_submitted_work_done`, tagged with the pose id by
 `gfx::readback::PipelinedReader::set_observer`, seen on the readback
-worker's poll, so up to its 2 ms wait late), `mapped` the staging buffer's
-map callback, `fed` the readback's hand-over (rows unpadded, the answer
-thread's turn), `encoded` the unit leaving the sidecar, `sent` its chunk on
-the socket (`head_eyes::latency`). `drawn` to `gpu_done` is the GPU finishing the frame, `gpu_done` to
-`mapped` the driver's map, `mapped` to `fed` the row copy and the hand-off. A
-stage is clamped to no earlier than the one before it, and a frame without the
-GPU stamp (a ring-full or untagged read) leaves those columns null. The numbers behind the sidecar
-options are in
-[the latency note](notes/2026-12-03-eye-stream-latency.md).
+worker's poll, so up to its 1 ms wait late), `mapped` the staging buffer's
+map callback (the same instant on the zero-copy route), `fed` the read's
+hand-over (the answer thread's turn), `encoder_in` the encoder thread's
+submit, `encoded` the unit leaving the encoder, `sent` its chunk on the
+socket (`head_eyes::latency`). `drawn` to `submitted` is the render thread
+recording the eyes, `submitted` to `gpu_done` the GPU finishing them,
+`gpu_done` to `mapped` the driver's map, `mapped` to `fed` the row copy and
+the hand-off, `fed` to `encoder_in` the inbox. A stage is clamped to no
+earlier than the one before it, and a frame without a stamp (a ring-full or
+untagged read) leaves that column null. `vr.stream.status` `timing` has the
+same stages as `draw`, `record`, `gpu`, `readback`, `copy`, `encode_queue`,
+`encode_work` and `send`, with `zero_copy_frames`. The numbers behind the
+sidecar options are in
+[the latency note](notes/2026-12-03-eye-stream-latency.md); the expected
+savings of the late latch, eyes first, zero copy and the thread priorities
+are in [the pipeline note](notes/2026-12-07-eye-pipeline-latency.md).
 
 The app measures its half the same way. Once a second `codec.c` logs
 `codec: 1 s rx R fed F dropped D | out O skipped K shown N | recv->queued,
@@ -966,8 +1016,9 @@ The host's completed windows are also available through the read-only
 `vr.stream.metrics` Agent API; its bounded history exposes only host stages
 through socket-write completion and does not measure Quest decode or XR
 presentation ([Agent API](../agent/agent-api-input.md)).
-`stream.c` logs why each `/eyes` connection ended and how long it
-lived; the game logs `head pose: /eyes ended: <reason>`. A silent
+`stream.c` logs why each eye wire connection ended and how long it
+lived (`wire: connection closed`); the game logs `head pose: eye wire ended: <reason>`
+(`head pose: /eyes ended` for `/eyes`). A silent
 stream is waited out (up to 45 s, `SILENCE_MAX_MS`) rather than treated as closed.
 
 ### Performance profile
@@ -983,8 +1034,9 @@ a figure nobody can measure is `null`, never zero); the producer is
 | Group | Fields | Source |
 |---|---|---|
 | `encoding` | `codec`, `eye_width`/`eye_height` (half the encoded picture's width), `target_mbps` (immersive; the rate the pose server's window set), `actual_mbps`, `bytes_per_frame_p50`/`p95`, `keyframes` (window) and `keyframes_total`, `encoder_queue_depth` (render records waiting for their unit) | `head_eyes::sent` per unit, `head_eyes::target_mbps` |
-| `transport` | `sent_bytes_per_s`, `route` (`usb`: the client is on loopback, as `adb reverse` arrives; `lan`: any other peer), `send_backlog_bytes` (the ring), `send_stalls` (writes of 50 ms or more, window and total), `ack_rtt_ms` p50/p95 (a unit's write to the headset's ack of it), `pose_to_photon_ms`, `client_decode_ms`, `client_display_ms`, `client_fps`, `client_display_hz`, `client_displayed`, `client_dropped` | `send_feedback_eyes`, `Window::ack_at`, the `eyes_ack` body |
-| `frames` | `game_fps` (frames the readback fed the stream), `stream_fps` (units on the socket), `headset_fps` (acks a second, or the headset's own `fps`), `display_hz`, `dropped_per_s` (encoder inbox replaced plus ring drops), `skipped_per_s` (ring skips plus eye frames skipped), `repeated_per_s`, and the interval between units on the socket: `interval_mean_ms`, `interval_stddev_ms`, `interval_p50_ms`, `interval_p99_ms`, `interval_p99_minus_p50_ms` | `IntervalStats` |
+| `wire` | `protocol` (`h2-eye-wire/1`), `clock_offset_ms`, `clock_rtt_ms`, `one_way_ms`, `app_queue_ms`, `decode_ms`, `display_ms`, `pose_to_photon_ms` (p50/p95 over the last second), `in_flight`, `window`, `rate_mbps`, `ltr`, and totals `recoveries`, `keys_asked`, `dropped_mac`, `dropped_headset`, `superseded` | `eye_wire_serve::run` from `RECEIVED`, `DONE` and `PONG`, `stream_perf::wire` |
+| `transport` | `sent_bytes_per_s`, `route` (`usb`: the client is on loopback, as `adb reverse` arrives; `lan`: any other peer), `send_backlog_bytes` (the ring), `send_stalls` (writes of 50 ms or more, window and total), `ack_rtt_ms` p50/p95 (a frame's write to its `RECEIVED` arriving), `pose_to_photon_ms`, `client_decode_ms`, `client_display_ms`, `client_fps`, `client_display_hz`, `client_displayed`, `client_dropped` | `eye_wire_serve::run`, `stream_perf::acked`, the app's `STATS` |
+| `frames` | `game_fps` (frames the readback fed the stream), `stream_fps` (units on the socket), `headset_fps` (receipts a second, or the headset's own `fps`), `display_hz`, `dropped_per_s` (encoder inbox replaced plus ring drops), `skipped_per_s` (ring skips plus eye frames skipped), `repeated_per_s`, and the interval between units on the socket: `interval_mean_ms`, `interval_stddev_ms`, `interval_p50_ms`, `interval_p99_ms`, `interval_p99_minus_p50_ms` | `IntervalStats` |
 | `process` | `cpu_percent`, `guest_`/`render_`/`encoder_`/`sender_cpu_percent` (threads named `guest`, `render`, `head-eyes-*`/`*encode*`, `head-pose-serve`; `thread_role`), `hot_threads` (the eight busiest), `resident_bytes`, `gpu_ms` (the `gpu` stage's median, not the GPU's busy time) | Mach `thread_info`/`task_info` (`stream_perf/process.rs`), macOS only |
 
 CPU figures are the use since the previous status call, so the first call has
@@ -992,12 +1044,10 @@ none, and a status polled at 2 Hz reads half-second averages. `pose_to_photon_ms
 is an estimate: the `total` median plus the headset's reported decode and
 display times, absent until the app reports them.
 
-The headset can add to its `eyes_ack` body `decode_ms`, `display_ms`, `fps`,
-`display_hz`, `displayed` and `dropped` (all optional; `Ack` in
-`head_pose_server/eye_feedback.rs`). Until the Quest app sends them
-`client_*`, `display_hz` and `repeated_per_s` stay `null`; the game's own
-`ack_rtt_ms` and `headset_fps` (acks a second) stand in for the round trip and
-the headset's rate. Studio's Performance view charts these
+The app's `STATS` (once a second) fills `client_fps`, `client_displayed`
+and `client_dropped`; its `DONE` times fill `client_decode_ms` and
+`client_display_ms`. `display_hz` and `repeated_per_s` stay `null` while
+the app reports no display rate. Studio's Performance view charts these
 ([game-view.md](../../apps/studio/game-view.md#enable-vr)).
 
 ### Eye frames in flight
@@ -1013,10 +1063,26 @@ finishes, and each queued frame holds its upload arena and command buffers.
 | both places taken: skip the eye walk, present the last eyes again | `Renderer::draw`, `eye_flight::note_skipped` |
 | the skipped frame's eye read answers an error; the stream drops it | `FrameOwner::swap` |
 
-The render thread never waits on the GPU. `E` in the line above, and
-`eye_frames_skipped` in `vr.stream.status` timing and `vr.stream.metrics`,
-count the skipped draws in the window. A steady count means the GPU is
-behind the draw rate: lower VR Resolution.
+The render thread never waits on the GPU, and it does not poll the
+device for the tickets: every `Queue::submit` polls and runs the
+callbacks that are due (wgpu-core `Queue::submit`), so a finished walk's
+ticket is back by the render thread's next submit. A poll outside
+`gfx::turn` would also take the device's snatch lock between the
+window's presents ([graphics.md](../../platform/gfx/graphics.md#the-devices-turn)).
+`eye_frames_skipped` in `vr.stream.status` timing and `vr.stream.metrics`
+counts the skipped draws in the window. The `head eyes: latency` line ends
+with `eye flight held mean/max ms`: how long tickets were out, from the
+draw to the GPU finishing its walk. A steady skip count with held times
+near the GPU stage means the GPU is behind the draw rate: lower VR
+Resolution. Held times far past it mean something else holds the GPU or
+the device's locks (a thread waiting inside `device.poll`, another
+process's GPU work).
+
+The latency stages measure frames drawn from a live pose. A frame that
+redraws a pose older than `latency::STALE_POSE` (500 ms: the headset is
+off or the app paused) is not measured, so the draw stage does not climb
+while no poses arrive; with no frames measured the panel's timing ages
+(`window_age_ms`) and the rates fall to zero.
 
 ## Immersive pose
 
@@ -1068,22 +1134,27 @@ The Quest app suggests bindings for Oculus Touch and enables the Touch Plus
 and Touch Pro profiles when the runtime advertises their OpenXR 1.0 instance
 extensions. Each profile binds the same sticks, buttons and hand poses.
 
-| Bit | Value | Button | Xbox |
+| Bit | Value | Control | Halo 2 action (Xbox, Default layout) |
 |---|---|---|---|
-| 0 | 1 | right A | A |
-| 1 | 2 | right B | left stick click (crouch) |
-| 2 | 4 | left X | White |
-| 3 | 8 | left Y | Black |
-| 4 | 16 | left grip | Y |
-| 5 | 32 | right grip | X (or Grunt grab) |
+| 0 | 1 | right A | jump (A) |
+| 1 | 2 | right B | reload, use, pick up (X) |
+| 2 | 4 | left X | flashlight (White) |
+| 3 | 8 | left Y | change grenade type (Black) |
+| 4 | 16 | left grip | none on its own: its `lg` is grenade / left weapon (left trigger) unless the squeeze is a grab; the Back chord and hand grabs read the bit |
+| 5 | 32 | right grip | none on its own: its `rg` is fire (right trigger) unless the squeeze is a grab; hand grabs and Grunt carry read the bit |
 | 6 | 64 | Menu tap | Start |
 | 7 | 128 | left grip + Menu | Back |
-| 8 | 256 | left stick click | left click (crouch) |
-| 9 | 512 | right stick click | B (melee) |
+| 8 | 256 | left stick click | crouch (left click) |
+| 9 | 512 | right stick click | zoom (right click) |
+| 10 | 1024 | left index trigger | switch weapons, hold to pick up (Y) |
+| 11 | 2048 | right index trigger | melee (B) |
 
-B is crouch and right stick click is melee. The right grip uses the normal reload and interaction button
-or takes a reachable Grunt. See the [control mapping](../../platform/input/input.md#headset-controllers-backendheadsetrs-handsrs).
-The triggers ride `lt` and `rt` only (no bits). Grips press at 0.6 and
+The wire names controls, not actions; `headset::BINDINGS` (`crates/platform/input-hands/src/headset.rs`)
+is the one map from controls to actions, and the
+[control mapping](../../platform/input/input.md#headset-controllers-backendheadsetrs-handsrs) lists it.
+`lt`, `rt`, `lg` and `rg` carry the index triggers and grips as 0..1; the
+game reads `rg` as fire and `lg` as the left trigger, and the index
+triggers through their bits. Grips and index triggers press at 0.6 and
 release at 0.4 (`pad_hysteresis`). Start is sent when Menu is released
 after a tap: one sample with the bit set and in `edge`. Held 0.7 s,
 Menu recentres and sends no Start. Left grip then Menu is Back for as
@@ -1142,22 +1213,9 @@ dead connection cannot freeze the head.
 | Pad | `input_hands::headset::Headset::push`; the backend `HeadsetPads` is the game's port 0 pad |
 | Answer | the 204 carries `x-h2-rumble: <left u16>,<right u16>`, the motors the game last set, on every immersive answer, and, while a menu is up or a cutscene plays, `x-h2-panel` ([vr-menu-panel.md](vr-menu-panel.md)) |
 
-`pad.b` and `pad.edge` use one mask per Touch button (`input_hands::headset::bit`, matching `pose.h` on the headset):
+`pad.b` and `pad.edge` use one mask per Touch control (`input_hands::headset::bit`, matching `pose.h` on the headset); the masks and what each control does are the table under [the pad](#hands-and-pad) above and `headset::BINDINGS`.
 
-| Mask | Button | Xbox |
-|---|---|---|
-| 1 | right A | A |
-| 2 | right B | B |
-| 4 | left X | White |
-| 8 | left Y | Black |
-| 16 | left grip (press 0.6, release 0.4, on the headset) | Y |
-| 32 | right grip (the same) | X (or Grunt grab) |
-| 64 | Menu tap, one sample on release (in `b` and `edge`) | Start |
-| 128 | left grip held, then Menu | Back |
-| 256 | left stick click | left stick |
-| 512 | right stick click | right stick |
-
-Sticks are -1 to 1 with +y up; triggers are `lt`, `rt` 0 to 1 (analog 0 to 255) with no bits. A lost hand posts `ok` 0 with identity rotations and zeros; `v` and `w` are the aim space's. The headset reads `x-h2-rumble` as two u16s and takes an answer without it as 0,0.
+Sticks are -1 to 1 with +y up; `lt`, `rt`, `lg`, `rg` are the index triggers and grips, 0 to 1 (the game reads `rg` as fire and `lg` as its left trigger, analog 0 to 255). A lost hand posts `ok` 0 with identity rotations and zeros; `v` and `w` are the aim space's. The headset reads `x-h2-rumble` as two u16s and takes an answer without it as 0,0.
 The poster keeps the newest sample only, so a tap can vanish: `edge` is the OR
 of presses since the last sample actually sent, and the Mac holds an edge
 press on until the game has read the pad once (`state_read`). A stale
@@ -1306,14 +1364,15 @@ aim set, the retail camera), on foot, outside a cinematic.
 | Step | Rule |
 |---|---|
 | Offer | the marked weapon (`pickup_cue::candidate` through the [focus hold](#the-pickup-cue): the interaction record's item while its prompt shows). The command proposes it; `Scene` answers the authority: the datum's generation is the handle's salt, `legal` is true only for a left hand and the very target retail marked (any other target is `Illegal`: a mismatch is refused, another item is never taken), `reach` is the grip's world place (`camera + hand_aim::gun_frame_at_scale`) within `GRAB_M` of the item's origin (`TooFar`) and the sim's own cast from the unit's eye meeting no wall first (`pickup_cue::occluded`, `Obstructed`). The grab-reload (a left press at the right hand, `fired.reload`) wins: no offer |
-| Take | an accepted grab holds the retail pickup, Xbox X held (`Headset::hold_pickup`, re-asked every tick), so the take or swap, dual legality, ammunition and drop are retail's own for exactly its candidate. The hold ends when the target is in a weapon slot, the left grip is released, tracking is lost for over 3 ticks, the candidate stops naming the target (another item is marked: nothing else is taken) or after `PICK_TICKS` (24). The right grip also supplies the normal Xbox X action |
+| Take | an accepted grab holds the retail pickup, Xbox X held (`Headset::hold_pickup`, re-asked every tick), so the take or swap, dual legality, ammunition and drop are retail's own for exactly its candidate. The hold ends when the target is in a weapon slot, the left grip is released, tracking is lost for over 3 ticks, the candidate stops naming the target (another item is marked: nothing else is taken) or after `PICK_TICKS` (24). B also supplies the normal Xbox X action |
 | Toss | a right grip held at the accepted grab arms a toss. If the swap detached exactly one weapon (in the unit's slots before, not after), the right hand claims it (`Owner::Swap`, `claim_swap`) for up to `TOSS_TICKS` (8): each tick the weapon is placed at the right grip's place (`Call::ObjectSet` through the agent calls queue) with zero velocity, so it rides the hand. A release leaves it with the velocity of the last 3 accepted poses, rig space to world, capped at `MAX_RELEASE_SPEED` (12 m/s), written to the object and its Havok motions; a timeout or a tracking loss sets it down at the hand with none; a weapon that is no longer live is dropped from the hold. A free-slot pickup, or a swap with the right grip open, arms nothing: retail drops the old gun as it does for the button |
 | State | `State` (the grab and the toss; the commands and authority are the shared pair, above) is a snapshot section (JSON). Death, a vehicle and a level (the tick running backwards) clear it |
 
 | Focus | `State::focus` keeps the marked item through the two-tick hold. `Marked::retail` says whether it is retail's own candidate this tick: while a rival has stood fewer than two ticks it is not, and `legal` (and a grab in flight) refuse it, so a hand never takes an item retail would not |
 | Reach point | `Marked::grip` is the weapon's grip marker (`pickup_cue::grip_world`: the marker named `grip` in the weapon model's render groups, `origin::named_marker`, in the weapon's world pose) when its model has one, else its origin; `Scene::distance_m` measures `GRAB_M` and `NEAR_M` to it. The occlusion cast still aims at the origin |
 | Label | `State::step` makes `Out::label` from the scene's names while the left hand is within `NEAR_M` of the reach point and it is tracked (`Take X`; `Swap Y for X` with `SLOTS_CARRIED` (2) weapons held, `Y` the held one); `drive` keeps it for the cue (`label_for`) |
-| Fire gate | while a toss holds the old gun (`Toss` from the take to its release or timeout) `Out::hold_fire` is set and `drive` asks `Headset::hold_fire_off` each tick: the right trigger reads released (`Pulses::no_fire`, two ticks like the pickup hold, counted in game ticks), so the gun just taken does not fire; the left trigger and every button are untouched. A free-slot take or an open right grip arms no toss and no gate |
+| Grip role | a grip is a grab or a trigger, decided at the squeeze's press from reach and kept to the release ([Grips](../../platform/input/input.md#grips-grab-or-trigger)). `drive` tells the headset whether the marked weapon is within `NEAR_M` of the left grip (`set_near(Source::Pickup, Hand::Left, ..)`); `hand_aim_glue` then admits `left_grip` and `left_tap` only for a left squeeze that began near, so a squeeze away from weapons throws the grenade (or fires the left weapon dual wielding) and takes nothing, and a squeeze near one takes it and throws nothing. The right grip the toss reads is the raw one: a toss holds it, firing or not |
+| Fire gate | while a toss holds the old gun (`Toss` from the take to its release or timeout) `Out::hold_fire` is set and `drive` asks `Headset::hold_fire_off` each tick: fire (the right grip) reads released (`Pulses::no_fire`, two ticks like the pickup hold, counted in game ticks), so the gun just taken does not fire; the left trigger and every button are untouched. A free-slot take or an open right grip arms no toss and no gate |
 
 Not done: the pile choice by hand (the hand offers only the marked item) and
 left-Y dual pickup. The grip marker's name (`grip`) is the design's, not yet
@@ -1744,7 +1803,7 @@ runs unchanged.
 | `arm_ik` | the arms' IK: the shoulders, the body heading's dead zone, rate, lag and lean, the elbow pole, its hand-place terms, bias and smoothing, reach and stretch, the shoulder's reach shift, the forearm twist, the upper arm's fade, the two-handed span and fore-grip reach, the free wrist, the retail layers' weights, settle time and travel ([Arms from the hands](#arms-from-the-hands)) | `native_render::hand_pose::arms` |
 | `own_body` | the own body: on or off, the neck under and behind the eye, how much height it follows, the near-eye radius and a node's reach ([The own body](#the-own-body)) | `native_render::hand_pose::body` |
 | `menu` | the menu panel's distance, width, drop, the laser's hand, thickness and dot, the trigger's click levels, whether the main menu is a panel, how a panel follows the gaze, a cutscene's screen | `game_vr::menu_panel`, `native_render::immersive::latch_for_draw` ([vr-menu-panel.md](vr-menu-panel.md#tuning)) |
-| `stream` | `render_scale`: the eye's drawn size over its encoded size ("Frame budget"); `overscan_deg`: the margin drawn past the headset's fov (12); `eye_cap`: the largest encoded eye at VR Resolution 100 (1568x1840) | `game_vr::head_pose_server::draw_sample` |
+| `stream` | `foveation`: `inset` (default) or `warp` ("Inset foveation"); `overscan_deg`: the margin drawn past the headset's fov (20; `warp` is sized for 12); for `warp`, `render_scale` (the eye's drawn size over its encoded size, "Frame budget") and `eye_cap` (the largest encoded eye at VR Resolution 100, 2064x2304); for `inset`, `inset_deg` (40), `inset_ppd` (18), `periphery_ppd` (8), `periphery_scale` (1.8) and `inset_feather` (0.15); `ten_bit`: the stream is HEVC Main10 (true, "Ten-bit stream") | `game_vr::head_pose_server::draw_sample` |
 | `grunt_throw` | a thrown Grunt's speed cap and gain, its spin, the throw assist's cone, share, maximum and range, the hand's pulses | `game::grunt_carry_glue` ([vr-grunt-carry.md](vr-grunt-carry.md#throw)) |
 
 Each reader calls `vr_tuning::get()` where it uses a value, so a change reaches
@@ -1771,7 +1830,7 @@ carry Grunts shares one package.
 
 The headset's HUD layer takes its size and distance from the render record, not
 a constant of the app: `hud.layer_fov_deg` and `hud.layer_distance_m` are the
-last two floats of the record body (version 4, 188 bytes), and the app sizes
+floats at offset 180 of the record body (version 5, 240 bytes), and the app sizes
 the quad from the record of the picture it shows (`hud_quad_valid`, then
 `hud_width_m`, `hud_height_m` in `hud_layer.h`). A record whose pair cannot
 size a quad shows no HUD layer.
@@ -1804,8 +1863,8 @@ own metres and the flat view do not.
 
 ### The immersive profile
 
-`GET /eyes?profile=immersive` (the Quest player) selects the headset's
-encode (`head_eyes::Profile::Immersive`); bare `/eyes` stays the page's
+The eye wire and `GET /eyes?profile=immersive` (`questsim`) select the
+headset's encode (`head_eyes::Profile::Immersive`); bare `/eyes` stays the page's
 preview above (x264, H.264). The encoder then takes the full frame, both
 eye targets side by side, cropped to even sizes and not halved.
 
@@ -1838,12 +1897,13 @@ replaced by a new size is dropped, not encoded.
 
 | Setting | Value (`head_eyes/hevc_units.rs::properties`) |
 |---|---|
-| Codec, profile | HEVC, Main, level chosen by the encoder |
+| Codec, profile | HEVC, Main10 over P010 by default (`stream.ten_bit`, "Ten-bit stream"), Main over NV12 when it is off; level chosen by the encoder |
 | Encoder specification | hardware encoder enabled, low-latency rate control |
 | Real time, reordering, delay | RealTime true, AllowFrameReordering false, MaxFrameDelayCount 0 (best effort), and `VTCompressionSessionCompleteFrames` for each submitted frame, called from the session's `vt-complete` thread, so a frame is out when its encode is done and not when the next one arrives, and the encoder thread is free to submit the next one meanwhile |
 | Frames inside | one: `VTCompressionSessionCompleteFrames` runs on the encoder thread right after each submit (`hevc_units::InFlight`, whose depth of 2 is built only for its tests). The serial encode bounds the stream near 31 frames a second at the stream's size |
-| Rate | AverageBitRate = the stream's Mbps (60 by default, the adaptive rate when the app asks), ExpectedFrameRate 72 |
-| Key picture | every 72 frames (MaxKeyFrameInterval), the first frame, and the first after a feed gap of 250 ms (ForceKeyFrame) |
+| Rate | AverageBitRate = the stream's Mbps, ExpectedFrameRate 72; the eye wire's rate is set on the live session before the next frame (`vt::Session::set_rate`), without a new session or a key |
+| Key picture | the first frame, the first after a feed gap of 250 ms, and a recovery the session cannot answer with a refresh (ForceKeyFrame); no periodic key (`KEY_INTERVAL` 0, MaxKeyFrameInterval unset), so no once-a-second burst |
+| Long-term references | EnableLTR, optional: where the encoder takes it, each sample's `RequireLTRAcknowledgementToken` rides the wire as the `FRAME`'s token, the decoded ones come back as `AcknowledgedLTRTokens` on the next frame, and a recovery is a `ForceLTRRefresh` P frame instead of a key (`head_eyes::feed_direct`, `prepare`) |
 | Speed, references | none set: the encoder's own quality and reference choices stand (RealTime, no reordering and MaxFrameDelayCount 0 keep it low-latency) |
 | Refused properties | only the essential ones fail the session; a refused optional property (MaxFrameDelayCount, which some encoders answer with OSStatus -12900, the frame rate, the colour tags) is logged once and the session carries on |
 | Colour | BT.709 primaries and matrix, sRGB transfer, on the session and on each buffer |
@@ -1854,7 +1914,8 @@ key picture the VPS, SPS and PPS from the sample's format description, then
 each length-prefixed NAL behind a four-byte start code. The unit is stamped
 with the render record and HUD SEI of the frame fed (frames come out in the
 order they went in, no reordering) and pushed to the ring as the sidecar's
-packets were. A new size or bitrate makes a new session.
+packets were. A new size or encoder epoch makes a new session; a new rate
+does not.
 
 The fallback is the sidecar below. When the session cannot be made, a
 property it needs is refused, or a frame fails (an earlier build saw every
@@ -1870,7 +1931,7 @@ run on the headset checks the stream's VUI.
 #### The sidecar
 
 The immersive sidecar encodes with VideoToolbox HEVC (`hevc_videotoolbox`,
-Main profile, `head_eyes::default_mbps` (150 Mbps at the default VR Resolution of 125, backed off by the feedback window when the link queues); the encoder picks the level and tier):
+Main profile, `head_eyes::default_mbps` (150 Mbps at the default VR Resolution of 125, stepped down by the eye wire's rate when the link or decoder falls behind; each step restarts the sidecar); the encoder picks the level and tier):
 `-realtime 0 -prio_speed 1 -bf 0 -flags +low_delay -max_ref_frames 1`, no lookahead, a
 key every 72 frames, an access-unit delimiter (HEVC type 35) ahead of every
 frame from `hevc_metadata=aud=insert`, `-fps_mode passthrough`, `-f hevc`.
@@ -1887,7 +1948,7 @@ HEVC, 107 for H.264, against 59 for H.264 with `-realtime 1`); the numbers
 at the stream's own sizes are in the bench note's "HEVC at 150 Mbit/s"
 section ([the bench note](notes/2026-12-02-immersive-encoder-bench.md)).
 
-The unit splitter, the SEI carriage and the app's NAL parsing read HEVC's
+The SEI carriage and the wire's `take_apart` read HEVC's
 two-byte NAL headers (`render_record::Codec`): the AUD is type 35, the
 parameter sets 32 to 34, a slice 0 to 9 or 16 to 21, the IDR 16 to 21, and
 the SEI NALs are prefix SEI, type 39 (`0x4e 0x01`).
@@ -1907,6 +1968,34 @@ test card and the window's frame all come as RGBA, and the encoder converts
 those on the CPU with `gfx::nv12::reference`, the version the pass is
 tested against (within one code value), so the sidecar's input stays NV12.
 
+#### Ten-bit stream
+
+The in-process encoder streams HEVC Main10 by default, the VR tuning's
+`stream.ten_bit` (read live: `vr.tuning.set` switches it on the next
+frame, the session is remade at the other depth and its first picture is a
+key). Eight-bit limited range has 219 luma codes, and the foveation warp's
+bilinear squeeze lands between them, so a dark scene or a sky ramp bands;
+ten bits has four times the steps (Y 64 to 940, Cb and Cr 64 to 960), the
+same BT.709, sRGB-transfer, limited-range tags.
+
+| Step | What |
+|---|---|
+| Choice | `head_eyes::wants_ten_bit`: `ten_bit` on, the in-process session is the encoder (the sidecar takes NV12, so it stays 8-bit), VideoToolbox has not refused Main10, and the headset has not asked for 8-bit (`hevc_units::stream_depth`) |
+| Read | `native_render::EyeFormat::P010`: `Nv12Pass::convert(.., Depth::Ten)` writes each sample as a little-endian `u16` holding its 10-bit code shifted left six (`nv12.wgsl`, `Params.ten`), 3 bytes a pixel; the CPU version is `gfx::nv12::reference_at(.., Depth::Ten)` (within two codes) |
+| Land | `Picture::fill` writes the rows into a `kCVPixelFormatType_420YpCbCr10BiPlanarVideoRange` pool buffer (`gfx::readback::copy_p010`); a pool of the other depth takes none of a read, which then arrives as a `Vec` and remakes the session |
+| Encode | `vt::Session::new(.., ten_bit)` asks `kVTProfileLevel_HEVC_Main10_AutoLevel`; the SPS's `general_profile_idc` is 2 |
+| Mac refuses Main10 | the log says `head eyes: VideoToolbox refused HEVC Main10 (...); streaming 8-bit Main` once, the frame is lost and the stream is 8-bit from the next |
+| Headset cannot decode it | the app's eye wire `HELLO` leaves out the Main10 bit when no hevc decoder lists Main10; when configure, start or the input queue fails on Main10, the app logs `codec: HEVC Main10 cannot be decoded here` and reconnects with a `HELLO` without it. The game waits up to 500 ms for that `HELLO` before its first session (`eye_wire_serve::APP_HELLO_WAIT`) and sets the depth from it (`head_eyes::set_client_eight_bit`), so it stays 8-bit until a headset connects with the bit. `questsim`'s `/eyes?profile=immersive&ten=0` asks the same |
+
+On the headset `codec.c` reads the SPS's profile from each key unit: a
+unit whose profile differs from the running decoder's rebuilds the decoder
+(a change of bit depth is not followed in place), and Main10 is configured
+with `profile` 2. `limits.c` logs whether any hevc decoder lists Main10
+(`decoder ...: HEVC Main10 listed`); one that lists none makes the app ask
+for 8-bit at once. The decoder writes a 10-bit surface that the external
+OES sampler converts to RGB at full precision, so the 10-bit steps reach
+the eye with no 8-bit step in between.
+
 An immersive frame read as RGBA (`vr.capture` asked the same frame) is the
 eyes as drawn; `head_eyes::stream_pixels` warps it with
 `gfx::nv12::reference_warped`, so the stream keeps its size.
@@ -1920,23 +2009,27 @@ starts a new one, so the first unit after a gap is an IDR.
 Every access unit, keyframes included, carries the frame's render
 record as a UUID SEI NAL ahead of its first slice
 (`crates/extensions/game-vr/src/render_record.rs`): the NAL is an HEVC prefix
-SEI (type 39, header `0x4e 0x01`), payload type 5, a 16-byte UUID (`h2recomp-render` and a version byte, 4)
-and a 188-byte little-endian body (version 4, mode, flags (bit 0: HUD layer,
+SEI (type 39, header `0x4e 0x01`), payload type 5, a 16-byte UUID (`h2recomp-render` and a version byte, 5)
+and a 240-byte little-endian body (version 5, mode, flags (bit 0: HUD layer,
 bit 1: immersive main menu), epoch, frame id, pose
 id, XrTime in ns, the head pose, both eyes' poses and four fov angles,
-both eye rectangles, the foveation's four parameters, the HUD layer quad's field of view and distance; the offsets are on `render_record::encode_body`),
+both eye rectangles, the foveation's four parameters, the HUD layer quad's field of view and distance,
+both insets' rectangles (zero: no inset) and windows and the feather ("Inset foveation"); the offsets are on `render_record::encode_body`),
 emulation-prevented like any NAL. The sidecar emits one unit per frame
 fed and no B-frames reorder them, so the units take the records of the
-frames fed, in order (`head_eyes::stamp`). The headset reads it with
-`record_parse` (`ship/platform/quest/app/src/main/cpp/record.c`); `codec.c` sets each
-unit's PTS from its frame id and, after each `updateTexImage`, finds
-the picture's record by the SurfaceTexture timestamp
-(`codec_latched_record`).
+frames fed, in order (`head_eyes::stamp`). The ring keeps the SEIs for
+`/eyes` (the preview and `questsim` read them there); the eye wire takes
+them out (`eye_wire::take_apart`) and carries the record's body in the
+`FRAME` and the HUD payload in a `HUD` message. The headset reads the body
+with `record_decode` (`ship/platform/quest/app/src/main/cpp/record.c`);
+`codec.c` sets each frame's PTS from its wire seq and, after each
+`updateTexImage`, finds the picture's record by the SurfaceTexture
+timestamp (`codec_latched_record`).
 
 ### The app's submission
 
-The Quest app asks for `GET /eyes?profile=immersive`
-(`ship/platform/quest/app/src/main/cpp/stream.c`) and configures the decoder
+The Quest app opens the eye wire (`GET /eyes/wire`,
+`ship/platform/quest/app/src/main/cpp/stream.c`) and configures the decoder
 (`video/hevc`, `c2.qti.hevc.decoder` by name, `KEY_LOW_LATENCY` set; the
 low-latency decoder variant stops at 70 Mbps) for
 6192x3456 at most (the decoder's `max-width`, `max-height`; the stream is about 5160x2760) with BT.709 limited-range colour keys (`codec.c`). Each frame, after `updateTexImage`, `xr.c` reads
@@ -1945,7 +2038,7 @@ by its mode:
 
 | Record | Submission |
 |---|---|
-| mode 1, epoch equal to the app's | `gl_blit_eye` (`gl.c`) draws each eye's record rect over that eye's half of the swapchain image: a full-viewport quad, no screen in the world. The fragment shader un-warps the rect with the record's foveation ("Foveated encoding"). The two `XrCompositionLayerProjectionView`s carry that record's eye poses and fovs, in LOCAL space |
+| mode 1, epoch equal to the app's | `gl_blit_eye` (`gl.c`) draws each eye's record rect over that eye's half of the swapchain image: a full-viewport quad, no screen in the world. The fragment shader un-warps the rect with the record's foveation ("Foveated encoding") and lays the eye's inset over its centre ("Inset foveation"). The two `XrCompositionLayerProjectionView`s carry that record's eye poses and fovs, in LOCAL space |
 | mode 1, another epoch | the picture is dropped, once-logged; the frame ends with no layer: black |
 | mode 0, or no record | the floating screen: a world-locked quad per eye, placed 2.4 m along the view's level OpenXR forward axis when it appears or recentres (`xrmath.c`, `xm_screen_ahead`) |
 | mode 1 with the record's `hud` flag (flags bit 0, record v2) | the projection layer as above, then one `XrCompositionLayerQuad` after it: VIEW space (`g_view`), pose (0, 0, -`rec.hud_distance_m`) m (`hud.layer_distance_m`, 0.6 m shipped, the owner's pick; 1.2 m was the first pick, past arm's reach, and 0.6 and 0.9 m were felt as too close with a quad sized in metres: the quad is sized by angle now, `hud.layer_fov_deg`, so a nearer quad is a smaller one), `hud_width_m(rec.hud_fov_deg, rec.hud_distance_m)` x `hud_height_m(...)` (`hud_layer.h`: the width that spans `hud.layer_fov_deg`, the game camera's 70 degrees horizontal shipped, at that distance, 1.68 x 1.26 m, the canvas's 4:3; both numbers ride in the render record, and a record whose pair cannot size a quad (`hud_quad_valid`) shows no HUD; the headset's field is about 100 degrees, so the corners stay in view), both eyes, flags `HUD_LAYER_FLAGS` (`BLEND_TEXTURE_SOURCE_ALPHA`, not `UNPREMULTIPLIED_ALPHA`: the compositor makes `src + dst * (1 - alpha)`). It reads the HUD swapchain, a 1280x960 `GL_SRGB8_ALPHA8` image set. Without the flag, or in a floating or dropped frame, no quad is submitted |
@@ -1982,7 +2075,7 @@ QOI, canvas, the quad's angle, the layer flags, the swapchain format and the pix
 A picture is shown 100 to 150 ms after the pose it was drawn from, so a
 head turn moves the view past the picture's edge. The stock policy in
 `crates/platform/xr-projection/src/lib.rs` widens the headset's field of
-view by 12 degrees per side (the VR tuning's `stream.overscan_deg`, live through `vr.tuning.set`) and caps the angles at 85 degrees.
+view by 20 degrees per side (the VR tuning's `stream.overscan_deg`, live through `vr.tuning.set`) and caps the angles at 85 degrees.
 
 The pose server publishes one stereo sample with the recentred eye
 cameras, LOCAL-space stream pose, extent and projection generation. The
@@ -2049,7 +2142,7 @@ Colour is one chain, each link named and tested:
 | Link | Value | Where |
 |---|---|---|
 | Game readback | sRGB-encoded RGBA8 (`Rgba8Unorm` sink, the same values the flat window shows) | `gfx::presenter::SINK_FORMAT` |
-| RGB to YUV | the compute pass: full-range input used as it is, BT.709 matrix (Kr 0.2126, Kb 0.0722), limited range (Y 16 to 235, Cb and Cr 16 to 240), chroma from each 2x2 block's mean; the sidecar's `-pix_fmt nv12` runs no filter | `gfx::nv12` (`Nv12Pass`, `reference`) |
+| RGB to YUV | the compute pass: full-range input used as it is, BT.709 matrix (Kr 0.2126, Kb 0.0722), limited range (Y 16 to 235, Cb and Cr 16 to 240; four times that at ten bits, "Ten-bit stream"), chroma from each 2x2 block's mean; the sidecar's `-pix_fmt nv12` runs no filter | `gfx::nv12` (`Nv12Pass`, `reference`) |
 | Encoder tags | `-colorspace bt709 -color_primaries bt709 -color_trc iec61966-2-1 -color_range tv` | `immersive_args` |
 | SPS VUI | `hevc_metadata` writes `colour_primaries=1 transfer_characteristics=13 matrix_coefficients=1 video_full_range_flag=0`, whatever the encoder wrote | `IMMERSIVE_BSF` |
 | Decoder | `color-standard` 1 (BT.709) and `color-range` 2 (limited) in the MediaFormat, so a decoder that ignores the VUI converts the same way | `codec.c` |
@@ -2112,7 +2205,8 @@ tangent span of the widened fov. For a 110 degree eye (tangent span 2.86)
 the headset's own recommended 2064 pixels are about 12.6 per degree at the
 centre; widened by 12 degrees a side (span 4.71), the stream's 2580 pixels
 leave about 9.6, and the foveated eye, drawn at 3612, keeps about 13.4 (below;
-[the sweep](notes/2026-12-07-vr-centre-sharpness.md)).
+[the sweep](notes/2026-12-07-vr-centre-sharpness.md)); inset foveation
+keeps 18 in the centre at a 20 degree margin ("Inset foveation").
 The headset panel's quoted 25 per degree is its optical centre, which the
 recommended render does not reach either. Past the cap more pixels need a
 faster encode (10-bit Main10 is the other open step), not another decoder.
@@ -2136,7 +2230,8 @@ encoder restart. 125 is the bench's 150 Mbit/s case.
 
 ### Foveated encoding
 
-A rectilinear eye spends its pixels evenly in the tangent, so the wide
+The `warp` mode (`stream.foveation: warp`), and the periphery of the
+`inset` mode ("Inset foveation"). A rectilinear eye spends its pixels evenly in the tangent, so the wide
 overscanned edges get far more pixels per degree than the centre (about
 6.5 times as many at 67 degrees). The stream moves them to the centre, as
 ALVR and Virtual Desktop do: each eye is drawn larger than the stream's
@@ -2174,7 +2269,8 @@ there is no seam, and the ramp's quadratic inverts in closed form.
 | Carriage | the render record's last 16 bytes: scale x, scale y, centre, edge ratio (f32), so the headset always un-warps with the frame's own parameters; a scale of 1 or less is no warp |
 | Un-warp | `record_fov_axis` and `record_fov_forward` (`record.c`); `gl.c`'s fragment shader samples the rect at `F(t)` (`fovForward`, uniforms `uFovX`, `uFovY`); the floating screen passes the identity |
 
-At the centre of a 110 degree eye widened by the margin (12 degrees a side,
+At the centre of a 110 degree eye widened by a 12 degree margin (what
+`warp` is sized for; the default margin, 20, is inset foveation's; 12 degrees a side,
 tangent span 4.71; the stream's eye is 2580 wide at VR Resolution 125),
 pixels per degree are the drawn extent over the span, and the edge's are the
 centre's times `1 + tan^2` of the edge angle (67 degrees):
@@ -2204,6 +2300,80 @@ identity), `nv12::tests` (`the_warped_reference_keeps_the_centre_one_to_one`,
 `ship/platform/quest/test/record_test.c` (`fov_tests`: the same knots, `F(1) = 1`,
 a ramp value, monotonic, the identity cases).
 
+### Inset foveation
+
+The default (`stream.foveation: inset`). One planar view per eye at the
+centre's density costs its square across the whole widened field: a 20
+degree margin and 18 pixels a degree is about 8 frames a second
+([the sweep](notes/2026-12-07-vr-centre-sharpness.md)). Inset foveation
+draws each eye twice from the same pose: a periphery over the headset's
+field and margin at low density, and a centre inset at high density.
+
+| View | Field | Density | Drawn | Encoded |
+|---|---|---|---|---|
+| Periphery | the eye's fov widened by `overscan_deg` (the draw pose's) | `periphery_ppd` (8) where the inset ends, so 7.1 at its centre and more further out | 3022x3450 at the default 20 degree margin, 1908x2086 at 12 | squeezed by the stock warp at `periphery_scale` (1.8) to 1678x1916, 1060x1158 at 12 |
+| Inset | `inset_deg` (40) across and up about the eye's forward axis, cut to the headset's own fov (`gfx::foveation::inset_fov`) | `inset_ppd` (18) at its centre | 752x752 | one to one |
+
+Sizes at VR Resolution 125, a 110 degree eye; the densities are the
+tuning's at the default row (125) and scale with the row. `eye_cap` and
+`render_scale` are `warp`'s and do not apply here. Both views are planar
+through one pose, so the inset is a sub-window of its eye's view: the
+headset lays it over the eye's centre by the tangents alone, and the
+projection layer is submitted with the eye's own pose and fov, so the
+compositor's timewarp moves both as one picture.
+
+```text
+ drawn atlas (stream texture)            encoded frame (4108x1916)
+ +---------+---------+-------+           +------+------+-------+
+ | left    | right   | inset |  752      | left | right| inset |
+ | 3022x   | 3022x   | left  |    ->     | warp | warp | left  |
+ | 3450    | 3450    +-------+           |      |      +-------+
+ |         |         | inset |  752      |      |      | inset |
+ |         |         | right |           |      |      | right |
+ +---------+---------+-------+           +------+------+-------+
+```
+
+| Piece | Where |
+|---|---|
+| Sizes | `head_pose_server::inset_plan`: `gfx::foveation::InsetPlan::new` from the drawn fov, the inset window and the tuning; the periphery shrinks until the drawn atlas is at most 8192 wide (`MAX_SIDE`) |
+| Draw | `Sample::inset` (`native_render::immersive::InsetViews`: both windows and the inset size). `frame_graph::walk_insets` runs after the eyes' walks inside the same two-eye draw: the eyes' pose with each fov replaced by the window (`ImmersivePose::with_eye_fovs`), the HUD placements, reticle, markers, pickup and scope placed through the inset's lens, the eyes' probe cubes shared, the cull narrowed to the insets (`immersive::narrow_eye_cull`), the HUD layer left to the eye's walk (`immersive::set_inset_walk`). Where the device draws multiview both insets are one `stereo_run` walk, otherwise one walk each |
+| Pack | `Renderer::compose_eyes` blits the eyes and the inset column into the stream texture; `gfx::foveation::Warp` (`with_inset`) and `nv12.wgsl` warp the eyes and copy the insets one to one in the same NV12 pass |
+| Carriage | render record v5: each inset's rect in the picture, its window (radians) and `inset_feather` (`render_record::InsetRecord`), set from the frame's layout (`head_eyes::set_layout`); the layout can change live, frame by frame |
+| Compose | `record_eye_inset` (`record.c`) turns the windows into the eye's 0..1 coordinates; `gl.c`'s shader samples the periphery through the un-warp, then blends the inset over it by `insetWeight` (`record_inset_weight`): 1 inside, a smoothstep over the outer `inset_feather` of its half-width, 0 outside; each sample is clamped half a texel inside its rect |
+
+What the insets cost: one more pass over every stage at the inset's size
+(752x752 is 0.57 million pixels an eye, about 1.2 ms by the 1.07 ms per
+megapixel model), plus each extra walk's per-walk work, which the
+measured model does not split out (taken as 1 ms a walk). Plans made once
+per two-eye draw (sun tiles, cascades, volume grids) are not made again,
+and the probe cubes are the eyes'. With multiview the insets add one
+walk, without it two. The default (20 degree margin) models at 27 to 28
+ms of GPU time and 18 ms of encode, 36 to 38 frames a second, where
+`warp` at that margin gives 8 for a 16.8 pixel-a-degree centre; at a 12
+degree margin, 13 to 14 ms and 10 ms
+([the sweep](notes/2026-12-07-vr-centre-sharpness.md), "Inset foveation").
+`foveation: warp` wants `overscan_deg: 12` with it (the stream it was
+sized for).
+
+`vr.capture` crops an inset frame's eyes (the periphery) out of the
+atlas; the test card goes out at the encoded eyes' size with no inset.
+A wide shot's faces draw no insets.
+
+Tests: `gfx` `foveation::tests` (`the_inset_is_centred_on_the_forward_axis_and_cut_to_the_lens`,
+`the_inset_plan_meets_the_densities_it_is_given`,
+`a_plan_too_wide_for_the_texture_shrinks_its_periphery`,
+`the_inset_column_is_copied_one_to_one_beside_the_warped_eyes`,
+`the_inset_model_adds_the_walks_and_the_pixels`), `nv12::tests`
+(`the_reference_copies_the_insets_one_to_one`,
+`the_gpu_inset_atlas_matches_the_reference_within_one_code`), `game-vr`
+`render_record::tests::the_inset_round_trips_through_the_sei`,
+`head_eyes::tests::an_inset_layout_names_the_eyes_and_the_insets`,
+`vr_capture::tests::a_view_names_its_half_of_the_side_by_side_frame`,
+`vr_tuning` `the_stream_foveation_is_inset_by_default_and_warp_stays_a_choice`,
+and `ship/platform/quest/test/record_test.c` (`inset_tests`: the fixture's
+insets, the window in the eye, the weight inside, outside and across the
+feather).
+
 ### Frame budget
 
 The stream's rate is the slowest of three stages that now overlap across
@@ -2215,8 +2385,10 @@ frames: the GPU draw, the readback, and the encoder.
 | Readback | `gfx-readback` and `gfx-readback-answer` threads | the map and the row copy, 1 to 2 ms | yes, 3 reads in flight |
 | Encode | `vt::Session` | the hardware's latency for a 2580x2688 eye pair, about 30 ms | one frame inside, so the rate bound is the latency (31 frames a second) |
 
-`stream.render_scale` (`vr_tuning::Stream`, default 1.4; 1.8 is the most the stock warp closes at) sets the
-GPU row. `gfx::foveation::scale_for_budget` is the model's pick for a frame
+In `warp` mode `stream.render_scale` (`vr_tuning::Stream`, default 1.4; 1.8 is the most the stock warp closes at) sets the
+GPU row; in `inset` mode the drawn pixels are the periphery's and the
+insets' (`gfx::foveation::inset_gpu_ms`, "Inset foveation").
+`gfx::foveation::scale_for_budget` is the model's pick for a frame
 budget; at 72 Hz (13.9 ms) it is 1 at VR Resolution 125 (the encoded size
 alone is about 17 ms) and about 1.1 at 100. A raised scale buys centre
 sharpness (see [the sweep](notes/2026-12-07-vr-centre-sharpness.md)) at the square of the
@@ -2231,6 +2403,24 @@ locks against the window's present, which `gfx::turn` keeps out of the
 encode ([graphics.md](../../platform/gfx/graphics.md), "The device's
 turn"). In that session the guest thread, not the render thread, set the
 frame rate.
+
+## The app's own menu
+
+The Quest app has a UI of its own (`ship/platform/quest/app/src/main/cpp/ui.c`,
+state in `ui_state.h`, pictures in `ui_draw.c`). It draws no text with Android:
+the app is a native activity with no Java, so a built-in 5x7 bitmap font
+(`ui_text.c`, upper case) fills RGBA bitmaps that go to OpenXR quad layers like
+the HUD canvas, and the same code runs in the host test.
+
+| Piece | Behaviour |
+|---|---|
+| Menu | The left Menu button's tap (no longer the game's Start) opens and closes a 0.8 m panel, 1.4 m ahead where the head looked, world-locked; the controller laser points, the trigger selects. While it is up the game gets no pad. The hold still recentres |
+| Rows | Pause or Resume game, Recenter, Reconnect, Stats on or off, Quality (Auto, Sharp, Fast), Game menu (the game's own pause menu: a Start edge and `POST /app {op: menu}`, which a game Studio holds takes as its one Start press), Back to flat screen, Quit app |
+| Card | With no `/eyes` connection a card says "Waiting for h2 on your Mac" and "Press any button to ask the game to switch to VR" (the knock), the connection, how long ago the game was asked, and why the last connection ended |
+| Stats | A small head-locked quad: pictures per second, the pose's age at display (one way), the decoder's time, the stream's Mbit/s |
+| Pause | `POST /app {op: pause}` on the pose server (`app_control.rs`, agent method `vr.app`) holds the campaign's pause latch (`CampaignPause`) from a hook before the UI update. The headset coming off or the app losing focus pauses once; the game is resumed only by the Resume row, and coming back opens the menu on it. Outside a campaign there is nothing to hold and the panel says so |
+| Quality | Auto is the shipped `stream` block, Sharp draws at `render_scale` 1.8, Fast at 1.0 with a smaller eye cap and margin (`app_control::Quality::stream`), put in force like `vr.tuning.set` |
+| Flat | `flat` closes the headset service, as `vr.stream.stop` |
 
 ## Sound
 

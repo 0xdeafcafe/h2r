@@ -471,3 +471,13 @@ fn an_entry_into_another_graph_is_not_kept() {
     assert!(!own_animation(-1, 3, 3), "past the animations");
     assert!(!own_animation(-1, -1, 3));
 }
+
+#[test]
+fn a_mode_tree_entry_into_an_inherited_graph_is_not_written_as_a_slot() {
+    // Halo 2 resolves graph k through the inheritance list (`1dafc0`); the
+    // written graph has none, so such an entry would read a missing graph.
+    assert_eq!(own_ref(-1, 4, 2), Some((-1, 4)));
+    assert_eq!(own_ref(0, 4, 0), Some((-1, 4)), "no list: this graph");
+    assert_eq!(own_ref(0, 4, 2), None, "slot 0 of a list");
+    assert_eq!(own_ref(3, 4, 5), None);
+}

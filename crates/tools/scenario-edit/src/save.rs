@@ -102,14 +102,19 @@ impl MapSource {
     /// tail (`game_markers::record`): the editor sees the map it patches,
     /// and [`Self::areas`] reads the record.
     pub fn open(&self) -> Result<Map<MapReader>> {
+        self.open_with(|r| r)
+    }
+    /// [`Self::open`] with its reader wrapped by `wrap` (boxed as a
+    /// reader that takes a trait object: game-render's `NativeMap`).
+    pub fn open_with<R: Read + Seek>(&self, wrap: impl FnOnce(MapReader) -> R) -> Result<Map<R>> {
         if let Some(b) = &self.bytes {
             let mut reader = MapReader::Memory(Cursor::new(b.clone()));
             let len = b.len() as u64;
             let kept = len - tail_len(&mut reader, 0, len);
             return Ok(if kept == len {
-                Map::from_reader(reader)?
+                Map::from_reader(wrap(reader))?
             } else {
-                Map::from_region(reader, 0, kept)?
+                Map::from_region(wrap(reader), 0, kept)?
             });
         }
         let mut reader = MapReader::File(BufReader::new(File::open(&self.path)?));
@@ -119,8 +124,8 @@ impl MapSource {
         };
         let kept = len - tail_len(&mut reader, base, len);
         Ok(match (self.region, kept == len) {
-            (None, true) => Map::from_reader(reader)?,
-            _ => Map::from_region(reader, base, kept)?,
+            (None, true) => Map::from_reader(wrap(reader))?,
+            _ => Map::from_region(wrap(reader), base, kept)?,
         })
     }
     /// The areas the map was saved with (`game_markers::record`): the

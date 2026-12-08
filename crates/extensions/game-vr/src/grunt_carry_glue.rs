@@ -35,6 +35,7 @@ use std::sync::{Arc, Mutex};
 use guest_layout::{DatumHandle, GuestMemory, MemFault};
 use hooks::{Builder, Feature, Manifest, Registry};
 use input_hands::hand_admit::Admitted;
+use input_hands::grip_role::{Hand, Source};
 use input_hands::hand_command::{Authority, Cause, Commands, Outcome, Owner, Reach, Side, Target, World};
 use ::vr_tuning::GruntThrow;
 use sim_objects::biped::carry::{self, Carries, Contact, Effect, Life, Space, Throw, V};
@@ -123,7 +124,12 @@ fn with<R>(f: impl FnOnce(&mut State) -> R) -> R {
 }
 
 /// Hand aim's row hands over the tick's admitted inputs for seat 0.
-pub fn admit(a: Admit) {
+pub fn admit(mut a: Admit) {
+    // The right grip is a carry's only for a squeeze that began in reach of
+    // a Grunt; one that began away is fire (`input_hands::grip_role`).
+    let grabs = input_hands::headset::Headset::global().grabs(input_hands::grip_role::Hand::Right);
+    a.adm.right_grip &= grabs;
+    a.adm.right_tap &= grabs;
     with(|s| s.admit = Some(a));
 }
 
@@ -644,7 +650,7 @@ fn before_tick(m: &mut runtime::ffi::MemoryGuard<'_>) -> Option<Plan> {
     let s = g.get_or_insert_with(State::default);
     let pad = input_hands::headset::Headset::global();
     let Some(tick) = crate::coop_players::game_tick(&**m).map(u64::from) else {
-        pad.set_grunt_hand(false, false);
+        pad.set_near(Source::Grunt, Hand::Right, false);
         if !s.carries.is_empty() || s.ran.is_some() {
             let names = s.names.take();
             *s = State {
@@ -672,7 +678,7 @@ fn before_tick(m: &mut runtime::ffi::MemoryGuard<'_>) -> Option<Plan> {
         .take()
         .filter(|a| a.rig.is_some() && a.camera.is_some());
     if admit.is_none() && s.carries.is_empty() {
-        pad.set_grunt_hand(false, false);
+        pad.set_near(Source::Grunt, Hand::Right, false);
         return None;
     }
     let pc = crate::touch_glue::record(&**m, 0);
@@ -736,7 +742,7 @@ fn before_tick(m: &mut runtime::ffi::MemoryGuard<'_>) -> Option<Plan> {
     let plan = crate::hand_authority::lend(s, |s| (&mut s.commands, &mut s.authority), |s| {
         tick_once(s, &admit, &world, &space, carrier, on_foot, &tune)
     });
-    pad.set_grunt_hand(plan.grunt_grip, plan.grunt_held);
+    pad.set_near(Source::Grunt, Hand::Right, plan.grunt_grip || plan.grunt_held);
     if let Some((level, ticks)) = plan.pulse {
         pad.pulse_right(level, ticks, std::time::Instant::now());
     }

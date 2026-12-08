@@ -69,6 +69,11 @@ fn quad_model() -> Model {
     })
 }
 
+/// Noon in the game renderer's flat view (the look the worlds draw in).
+fn flat_noon() -> Look {
+    Look { debug: native_render::debug_mode::DebugMode::Flat, ..Look::noon() }
+}
+
 struct Level {
     world: level_frame::Shared,
     objects: level_frame::Shared,
@@ -80,12 +85,14 @@ fn level(ctx: &GfxContext) -> Level {
     files.set_bytes(map::ResourceFile::Local, bytes.clone().into());
     let mut map = Map::from_reader(std::io::Cursor::new(bytes)).unwrap();
     let load = NativeLoad::read(&mut map, &mut files, 0).unwrap();
-    let world = NativeWorld::new(&ctx.device, &ctx.queue, &load, View::Game);
+    // The flat view: the game renderer's debug pass draws the fixture's
+    // world whether or not its materials compile programs.
+    let world = NativeWorld::new(&ctx.device, &ctx.queue, &load, View::Flat);
 
     let tag = TagId(0x1234_0005);
     let green = HashMap::from([(0u16, native_render::gpu::Image::solid([20, 220, 40, 255]))]);
     let models = NativeModels::from_models([(tag, quad_model(), green)]);
-    let mut objects = NativeObjects::new(&ctx.device, &ctx.queue, &models, View::Game);
+    let mut objects = NativeObjects::new(&ctx.device, &ctx.queue, &models);
     let half = TEX_FLOOR / 2.0;
     let marker = Marker {
         block: BlockKind::Scenery,
@@ -110,7 +117,7 @@ fn frame(level: &Level, with_object: bool, look: Look) -> LevelFrame {
     if with_object {
         opaque.push(Arc::clone(&level.objects));
     }
-    LevelFrame { camera: level_frame::camera(eye, [d[0] / n, d[1] / n, d[2] / n], [0.0, 0.0, 1.0], 1.0), opaque, after_lights: Vec::new(), look }
+    LevelFrame { camera: level_frame::camera(eye, [d[0] / n, d[1] / n, d[2] / n], [0.0, 0.0, 1.0], 1.0), opaque, after_lights: Vec::new(), scene: Vec::new(), look }
 }
 
 fn differing(a: &[u8], b: &[u8]) -> usize {
@@ -130,8 +137,8 @@ fn the_level_frame_draws_the_fixture_through_the_frame_graph_and_the_hour_change
     // A cloud layer so the graph's own sky passes (clouds lit by the live
     // sun) draw above the level.
     let clouds = Some(sky_clouds::SkyClouds::default());
-    let noon = Look { sun: Sun::Hour(12.0), clouds, ..Look::noon() };
-    let night = Look { sun: Sun::Hour(0.0), clouds, ..Look::noon() };
+    let noon = Look { sun: Sun::Hour(12.0), clouds, ..flat_noon() };
+    let night = Look { sun: Sun::Hour(0.0), clouds, ..flat_noon() };
 
     let noon_frame = frame(&level, true, noon.clone()).capture(&mut renderer, size, 1);
     let night_frame = frame(&level, true, night).capture(&mut renderer, size, 2);
@@ -167,8 +174,8 @@ fn the_hosted_frame_is_the_graphs_scene_colour_at_any_size_and_follows_the_hour(
     let mut renderer = Renderer::new(ctx, (640, 480));
     let size = (800, 450);
     let clouds = Some(sky_clouds::SkyClouds::default());
-    let noon = Look { sun: Sun::Hour(12.0), clouds, ..Look::noon() };
-    let night = Look { sun: Sun::Hour(0.0), clouds, ..Look::noon() };
+    let noon = Look { sun: Sun::Hour(12.0), clouds, ..flat_noon() };
+    let night = Look { sun: Sun::Hour(0.0), clouds, ..flat_noon() };
 
     let a = frame(&level, true, noon.clone()).draw(&mut renderer, size, 1);
     assert_eq!(a.size, size);
@@ -204,6 +211,7 @@ fn the_viewport_shows_the_level_frame_and_the_hour_changes_it() {
     let mut map = Map::from_reader(std::io::Cursor::new(bytes)).unwrap();
     let load = NativeLoad::read(&mut map, &mut files, 0).unwrap();
     let mut vp = Viewport::new(&ctx.device);
+    vp.set_lighting(View::Flat);
     vp.set_native(&ctx.device, &ctx.queue, &[load]);
     assert!(vp.has_native());
     let (worlds, _) = vp.native_shared();
@@ -232,13 +240,14 @@ fn the_viewport_shows_the_level_frame_and_the_hour_changes_it() {
     let size = [320u32, 200];
     let mut shown = Vec::new();
     for hours in [12.0, 0.0] {
-        let look = Look { sun: Sun::Hour(hours), clouds: Some(sky_clouds::SkyClouds::default()), sky: Viewport::background(), ..Look::noon() };
+        let look = Look { sun: Sun::Hour(hours), clouds: Some(sky_clouds::SkyClouds::default()), sky: Viewport::background(), ..flat_noon() };
         let mut view = scenario_edit::native_view::render_camera(&camera, size);
         view.viewport = [0, 0, 480, 640];
         let frame = LevelFrame {
             camera: view,
             opaque: vec![share(Stage(Arc::clone(&worlds), Phase::Opaque))],
             after_lights: vec![share(Stage(Arc::clone(&worlds), Phase::After))],
+            scene: Vec::new(),
             look,
         };
         let hosted = frame.draw(&mut renderer, (size[0], size[1]), 1);

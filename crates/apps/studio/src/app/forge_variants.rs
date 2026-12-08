@@ -533,10 +533,148 @@ pub fn move_to(
     append(doc, op)
 }
 
+/// A spawn or a goal the palette adds as an entry of the variant, as
+/// in-game Forge adds one: a starting point, or a netgame flag of one type.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Marker {
+    /// The palette row's key.
+    pub key: &'static str,
+    pub name: &'static str,
+    pub block: BlockKind,
+    /// The netgame flag type a goal has (`forge_doc::builtin_label`'s).
+    pub flag_type: Option<u16>,
+}
+
+/// The palette's spawn and goals.
+pub const MARKERS: [Marker; 8] = [
+    Marker { key: "spawn", name: "Player spawn", block: BlockKind::StartingLocations, flag_type: None },
+    Marker { key: "flag-spawn", name: "Flag spawn", block: BlockKind::NetgameFlags, flag_type: Some(0) },
+    Marker { key: "flag-return", name: "Flag return", block: BlockKind::NetgameFlags, flag_type: Some(1) },
+    Marker { key: "bomb-spawn", name: "Bomb spawn", block: BlockKind::NetgameFlags, flag_type: Some(2) },
+    Marker { key: "bomb-return", name: "Bomb return", block: BlockKind::NetgameFlags, flag_type: Some(3) },
+    Marker { key: "oddball-spawn", name: "Oddball spawn", block: BlockKind::NetgameFlags, flag_type: Some(4) },
+    Marker { key: "territory", name: "Territory", block: BlockKind::NetgameFlags, flag_type: Some(10) },
+    Marker { key: "hill", name: "Hill corner", block: BlockKind::NetgameFlags, flag_type: Some(11) },
+];
+
+/// The palette's marker named `key`.
+pub fn marker(key: &str) -> Option<&'static Marker> {
+    MARKERS.iter().find(|m| m.key == key)
+}
+
+/// Add the spawn or goal `marker` at `at`, facing 0 and team 0: a
+/// `Placement::Add` op of its block with its fields written.
+pub fn place_marker(doc: &mut ForgeDoc, marker: &str, at: [f32; 3]) -> Result<Op, String> {
+    let m = self::marker(marker).ok_or_else(|| {
+        format!(
+            "{marker:?} is not a spawn or goal ({})",
+            MARKERS.iter().map(|m| m.key).collect::<Vec<_>>().join(", ")
+        )
+    })?;
+    let write = |field: &str, value: FieldValue| forge_doc::FieldWrite { field: field.into(), value };
+    let mut fields = vec![
+        write("position", position(at)?),
+        write("facing", FieldValue::Float(float(0.0)?)),
+        write("team", FieldValue::Int(0)),
+    ];
+    if let Some(kind) = m.flag_type {
+        fields.push(write("type", FieldValue::Int(kind.into())));
+    }
+    let op = Op {
+        id: next_op_id(doc),
+        edit: Edit::Placement(Placement::Add { block: m.block, like: None, fields }),
+    };
+    append(doc, op)
+}
+
+/// What the variant says of an entry's properties, by the document's ops.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Props {
+    pub team: Option<u8>,
+    pub spare_clips: Option<u8>,
+    pub weight: Option<forge_doc::SpawnWeight>,
+    /// An item spawner held back at a round's start.
+    pub held: bool,
+    pub games: Option<forge_doc::games::GameSet>,
+}
+
+/// The properties `target` has in `doc`.
+pub fn props(doc: &ForgeDoc, target: Endpoint) -> Props {
+    let id = target.identity();
+    Props {
+        team: forge_doc::teams(&doc.ops).get(&id).copied(),
+        spare_clips: forge_doc::spare_clips(&doc.ops).get(&id).copied(),
+        weight: forge_doc::spawn_weights(&doc.ops).get(&id).copied(),
+        held: forge_doc::held_at_start(&doc.ops).contains(&id),
+        games: forge_doc::object_games(&doc.ops).get(&id).copied(),
+    }
+}
+
+/// Set or clear a property of the entry `target`: an entry op that the
+/// document must still validate with (a team is an item spawner's, a weight
+/// a starting point's, game types an object's).
+pub fn set_property(
+    doc: &mut ForgeDoc,
+    live: Option<&[Value]>,
+    target: Endpoint,
+    property: forge_doc::Property,
+) -> Result<Op, String> {
+    let target = printed(doc, live, target)?;
+    let op = Op { id: next_op_id(doc), edit: Edit::Entry(EntryOp::Property { target, property }) };
+    append(doc, op)
+}
+
+/// The field that turns an entry of `block`, and whether it is a single
+/// facing angle (the markers) rather than three angles.
+pub fn rotation_field(block: BlockKind) -> (&'static str, bool) {
+    match block {
+        BlockKind::StartingLocations | BlockKind::NetgameFlags => ("facing", true),
+        BlockKind::NetgameEquipment => ("orientation", false),
+        _ => ("rotation", false),
+    }
+}
+
+/// Turn the entry `target` to `ypr`: an entry op that sets its rotation
+/// (a facing, for a spawn or a goal, takes the first angle).
+pub fn rotate(
+    doc: &mut ForgeDoc,
+    live: Option<&[Value]>,
+    target: Endpoint,
+    ypr: [f32; 3],
+) -> Result<Op, String> {
+    let target = printed(doc, live, target)?;
+    let block = match target.identity() {
+        Endpoint::Base { block, .. } => block,
+        Endpoint::Added(id) => things(doc)
+            .iter()
+            .find(|t| t.target == Endpoint::Added(id))
+            .map(|t| t.block)
+            .ok_or_else(|| format!("the variant has no entry {}", target_text(target)))?,
+    };
+    let (field, facing) = rotation_field(block);
+    let value = if facing { FieldValue::Float(float(f64::from(ypr[0]))?) } else { position(ypr)? };
+    let op = Op {
+        id: next_op_id(doc),
+        edit: Edit::Entry(EntryOp::Set {
+            target,
+            write: forge_doc::FieldWrite { field: field.into(), value },
+        }),
+    };
+    append(doc, op)
+}
+
 /// Delete the entry `target`: an entry op that removes it.
 pub fn delete(doc: &mut ForgeDoc, live: Option<&[Value]>, target: Endpoint) -> Result<Op, String> {
     let target = printed(doc, live, target)?;
     let op = Op { id: next_op_id(doc), edit: Edit::Entry(EntryOp::Remove { target }) };
+    append(doc, op)
+}
+
+/// Put the base entry `target` back as the map has it: an entry op that
+/// covers its earlier ops.
+pub fn reset(doc: &mut ForgeDoc, live: Option<&[Value]>, target: Endpoint) -> Result<Op, String> {
+    let target = printed(doc, live, target)?;
+    let op = Op { id: next_op_id(doc), edit: Edit::Entry(EntryOp::Reset { target }) };
     append(doc, op)
 }
 
@@ -819,13 +957,30 @@ pub enum ForgeAction {
     },
     /// Move an entry: an entry op setting its position, sent as Place is.
     Move { target: String, at: [f32; 3] },
+    /// Turn an entry: an entry op setting its rotation, sent as Place is.
+    Rotate { target: String, ypr: [f32; 3] },
+    /// Add a spawn or a goal ([`MARKERS`]) at a point.
+    PlaceMarker { marker: String, at: [f32; 3] },
+    /// Set or clear a property of an entry.
+    SetProperty { target: String, property: forge_doc::Property },
     /// Delete an entry: an entry op removing it, sent as Place is.
     Delete { target: String },
+    /// Put a base entry back as the map has it: an entry op that covers
+    /// the entry's earlier ops.
+    Reset { target: String },
+    /// Write the variant file to a path (`App::forge_export`).
+    Export(PathBuf),
     /// Ask the own game in Forge for its things again (`forge.things`).
     Refresh,
     /// Start the own game in Forge on the open map, opening with this
     /// document when it is a variant of that map (`game.start {forge}`).
     Play,
+    /// Upload the open variant to the signed-in Live account, with the
+    /// PNG at `preview` when there is one.
+    Upload { preview: Option<String> },
+    /// Render the open map's view as the variant's preview picture
+    /// (`view.snapshot` of the World camera) and keep it for **Upload**.
+    Preview,
 }
 
 /// The Forge variant document's state.
@@ -845,6 +1000,9 @@ pub struct LiveThings {
     pub things: Option<Vec<Value>>,
     /// Why the last `forge.propose` or `forge.things` was refused.
     pub error: Option<String>,
+    /// The game's object pool, `(used, limit)`, as `forge.capacity` last
+    /// answered; `None` before the first answer.
+    pub pool: Option<(u32, u32)>,
 }
 
 impl LiveThings {
@@ -1055,7 +1213,18 @@ impl App {
     /// [`super::Action::Forge`].
     pub(super) fn run_forge(&mut self, action: ForgeAction) {
         use crate::play::pair::Request;
-        let live = self.forge_variants.live.things.clone();
+        // The Live account's steps need no open edit.
+        match &action {
+            ForgeAction::Preview => return self.preview_request(),
+            ForgeAction::Upload { preview } => return self.forge_upload_start(preview.as_deref()),
+            _ => {}
+        }
+        let mut live = self.forge_variants.live.things.clone();
+        // A base entry's print, from the map's own data.
+        let prints = self.forge_map_prints(&action);
+        if !prints.is_empty() {
+            live.get_or_insert_with(Vec::new).extend(prints);
+        }
         let driving = self.forge_game();
         let Some(open) = self.forge_variants.open.as_mut() else {
             return self.error("no Forge variant is open (shell.open {asset: forge:<map>:<file>})");
@@ -1100,14 +1269,27 @@ impl App {
                     }
                 }
             }
-            edit @ (ForgeAction::Place { .. } | ForgeAction::Move { .. } | ForgeAction::Delete { .. }) => {
+            edit @ (ForgeAction::Place { .. }
+            | ForgeAction::Move { .. }
+            | ForgeAction::Rotate { .. }
+            | ForgeAction::PlaceMarker { .. }
+            | ForgeAction::SetProperty { .. }
+            | ForgeAction::Delete { .. }
+            | ForgeAction::Reset { .. }) => {
                 let before = open.doc.clone();
                 let made = match edit {
                     ForgeAction::Place { block, item, at } => place(&mut open.doc, block, item, at),
                     ForgeAction::Move { target, at } => parse_target(&target)
                         .and_then(|t| move_to(&mut open.doc, live.as_deref(), t, at)),
+                    ForgeAction::Rotate { target, ypr } => parse_target(&target)
+                        .and_then(|t| rotate(&mut open.doc, live.as_deref(), t, ypr)),
+                    ForgeAction::PlaceMarker { marker, at } => place_marker(&mut open.doc, &marker, at),
+                    ForgeAction::SetProperty { target, property } => parse_target(&target)
+                        .and_then(|t| set_property(&mut open.doc, live.as_deref(), t, property)),
                     ForgeAction::Delete { target } => parse_target(&target)
                         .and_then(|t| delete(&mut open.doc, live.as_deref(), t)),
+                    ForgeAction::Reset { target } => parse_target(&target)
+                        .and_then(|t| reset(&mut open.doc, live.as_deref(), t)),
                     _ => Err("not a Forge edit".into()),
                 };
                 match made {
@@ -1123,8 +1305,14 @@ impl App {
                     Err(e) => self.error(e),
                 }
             }
+            ForgeAction::Export(path) => {
+                if let Err(e) = self.forge_export(&path) {
+                    self.error(e);
+                }
+            }
             ForgeAction::Refresh => self.pairing.requests.push(Request::ForgeThings),
             ForgeAction::Play => self.pairing.requests.push(Request::StartOwnForge),
+            ForgeAction::Preview | ForgeAction::Upload { .. } => {}
         }
     }
 

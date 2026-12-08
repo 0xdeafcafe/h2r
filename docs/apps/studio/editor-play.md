@@ -27,15 +27,34 @@ maps, and Studio never ends it or loads another map into it. The other choice in
 `play::playtest::decide` supplies the bar, Game menu and socket API.
 
 Nothing here starts on its own: opening a map or changing tabs starts no game, and
-the World draws the map with Studio's own render ([game-view.md](game-view.md), "Play and the warm game").
+the World draws the map with the game's renderer on Studio's device, no game running ([game-view.md](game-view.md), "Play and the warm game").
 
 `game.start` ([agent-api.md](agent-api/agent-api.md)) and a launching F5 are the same
 start (`Play::start_own`): the game runs with `--editor`, no window of its
 own, and is shown in the Game panel ([game-view.md](game-view.md), "Own
 mode").
 
-**Stop** (Shift+F5) closes the game the editor started; it is refused for a
-connected game, which `game.disconnect` releases. With no game,
+**Pause** (the Play bar's Pause next to Stop, `P`; `game.pause`) freezes the
+playing game in place: the Spartan is read (`sim.objects`: transform, animation
+channels, held weapon), then `sim.mount {mounted: false}` stops the ticks while
+the game goes on drawing. The World's camera leaves his head for the free
+editor camera (`play::fly_out`) to fly round the frozen moment and edit it.
+**Resume** (the same button, `P`; `game.resume`) mounts the simulation again,
+from the same tick, with the player's view back. Code: `play/sim_pause.rs`.
+Without `sim.mount` the game's own `session.pause` is used and the camera stays.
+
+**The Spartan stays.** Stop and Pause keep the Spartan you controlled as a
+`Figure` (`play/figure.rs`, `play.state`'s `figure`): he stays in the game's own
+world at rest, where he stood, in the pose of the animation channels read, with
+his weapon, drawn by the game. The next Play (Walk here, Launch, F5) replaces him.
+
+**Stop** (Shift+F5) unmounts the simulation of the game the editor
+started (`sim.mount {mounted: false}`): the game stays booted, following the
+editor camera (its picture is not shown), and the next Play mounts it in place
+([game-view.md](game-view.md#the-game-at-rest)). A game with no
+`sim.mount` is paused instead. With `keep_game_loaded` off, Stop closes the
+game either way.
+Stop is refused for a connected game, which `game.disconnect` releases. With no game,
 Play launches the copy in editor mode, with no window of its own:
 
 ```
@@ -169,12 +188,50 @@ Not yet:
   Reading the game's placements back (`edit.get` per block) would show
   the difference before the first edit.
 
-### Embedded play (not built)
+### Embedded play
 
-The game's picture inside Studio is designed in
-[game-view.md](game-view.md): a Game panel fed by a shared-memory ring
-of the game's frames, one game session, launched in editor mode or connected,
-with the game always a separate process.
+The game's picture inside Studio is in [game-view.md](game-view.md): the
+World in Play and the Game panel, fed by a shared-memory ring of
+the game's frames, one game session, launched in editor mode or
+connected, with the game always a separate process.
+
+## Walk here and Launch
+
+The World's bar has two actions on an open level (`ui/play.rs`,
+`level_game`). Stop replaces both while one runs.
+
+| Action | What it does | Code |
+|---|---|---|
+| **Walk here** | A split button: the click walks, and its ▾ list has **Walk here** and **Walk here with Superbounce** (a pick sets `Pairing::superbounce` and walks; the choice stays for the next click). The Spartan stands at the camera's ground point, facing the camera's heading, in the game at rest; its simulation mounts and the World shows his view. **G** over the World (or F5 at rest) walks at the point under the cursor | `Request::WalkHere`, `PlayUi::walk_here`, `PlayUi::walk_pick` |
+| **Launch** | A fresh start of the level as a normal game on the Spartan's camera. A campaign mission starts from its start. Any other level opens a searchable dialog of game types, Superbounce, scripts and Firefight in their groups, marked at the last one chosen, else Slayer | `Request::Launch`, `Play::start_own_variant`, `Modes::launch_mode` |
+| **Superbounce** | The Walk here list's second row (`Pairing::superbounce`, off by default; no switch on the bar). With it on, Walk here forces the game's Superbounce mode on, so the assist, the readout and the guide run at the spot you walk to, on any map and game type | `Play::apply_superbounce`, `superbounce.set` |
+
+Stop on a walk unmounts the simulation and keeps the game at rest; the
+editor camera flies out of his head to behind him
+([game-view.md](game-view.md), "Out of his head"). Walk here needs the game
+at rest on this level, and is off until it is ready.
+
+`game.play {mode: "walk", at?, superbounce?}` and `game.play {mode:
+"launch", variant?}` are the same two actions
+([agent-api-pairing.md](agent-api/agent-api-pairing.md)).
+
+**Superbounce playtesting.** Launch with `variant: "superbounce"` (the
+dialog's Superbounce group) starts the map on the Superbounce game type:
+its script requires `hud.superbounce`, so the game's mode runs with its
+HUD, readout, guide and assist. Studio's game is `h2 play --editor`, which
+registers the mode as any `h2 play` does (`boot::superbounce_mode::register`).
+Walk here with Superbounce has no game type to turn the mode on, so
+Studio sends `superbounce.set {on: true}`, which the game accepts only
+for an editor's game; Stop unmounts the simulation and sends `{on: null}`,
+giving the mode back to the game type.
+
+The **Bot superbounce spots** layer
+stays drawn while playing: over the editor camera's picture and over the
+Spartan's own view (`viewport::spots_overlay`, within 70 units of the
+eye). The Playtests and Simulations panel's level check has a Superbounce card beside the
+game types, with the spots the bots know and the spots proven
+([playtest.md](playtest.md), "Level readiness"); its Simulations section runs the spots
+with many Spartans ([playtest.md](playtest.md), "The superbounce simulation").
 
 ## Start mode
 

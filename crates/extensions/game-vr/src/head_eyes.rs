@@ -59,6 +59,9 @@ pub enum Pixels {
     /// NV12 of the even top-left part of `size` (the luma plane, then the
     /// interleaved chroma), as `gfx::nv12` writes it.
     Nv12(Vec<u8>),
+    /// P010 of the same part (ten bits a sample, two bytes each), the
+    /// Main10 session's input (`gfx::nv12::Depth::Ten`).
+    P010(Vec<u8>),
     /// NV12 the readback already wrote into an encoder pool buffer
     /// ([`landing`]); the encoder takes it without a copy.
     Landed(Landed),
@@ -72,6 +75,18 @@ pub struct Landed(vt::Picture);
 /// No in-process encoder on this platform, so nothing lands.
 #[cfg(not(all(feature = "head-eyes", target_os = "macos")))]
 pub enum Landed {}
+
+impl Landed {
+    /// The picture is P010 (a Main10 session's pool buffer).
+    pub fn ten_bit(&self) -> bool {
+        #[cfg(all(feature = "head-eyes", target_os = "macos"))]
+        {
+            self.0.ten_bit
+        }
+        #[cfg(not(all(feature = "head-eyes", target_os = "macos")))]
+        match *self {}
+    }
+}
 
 /// Where the readback leaves a [`Landed`] picture for the frame's answer.
 pub type Slot = std::sync::Arc<Mutex<Option<Landed>>>;
@@ -102,17 +117,22 @@ fn withdraw(lender: &std::sync::Arc<vt::Lender>) {
     }
 }
 
-/// Writes the mapped NV12 into a pool buffer of the live session.
+/// Writes the mapped NV12 (P010) into a pool buffer of the live session.
 #[cfg(all(feature = "head-eyes", target_os = "macos"))]
 struct Landing {
     lender: std::sync::Arc<vt::Lender>,
     slot: Slot,
+    /// The depth the readback wrote: a pool of the other depth takes none of it.
+    ten_bit: bool,
+    /// The pool buffer whose IOSurface the GPU is writing (the zero-copy
+    /// route, [`gfx::readback::RowSink::surface`]), until it is written.
+    lent: Option<vt::Picture>,
 }
 
 #[cfg(all(feature = "head-eyes", target_os = "macos"))]
 impl gfx::readback::RowSink for Landing {
     fn take(&mut self, mapped: &[u8], size: (u32, u32)) -> bool {
-        if size != self.lender.size {
+        if size != self.lender.size || self.ten_bit != self.lender.ten_bit {
             return false;
         }
         let Ok(picture) = self.lender.borrow() else { return false };
@@ -122,7 +142,42 @@ impl gfx::readback::RowSink for Landing {
         *self.slot.lock().unwrap_or_else(|e| e.into_inner()) = Some(Landed(picture));
         true
     }
+
+    fn surface(&mut self, size: (u32, u32), depth: gfx::nv12::Depth) -> Option<gfx::readback::IoSurface> {
+        let ten_bit = depth == gfx::nv12::Depth::Ten;
+        if size != self.lender.size || ten_bit != self.ten_bit || ten_bit != self.lender.ten_bit {
+            return None;
+        }
+        let picture = self.lender.borrow().ok()?;
+        let surface = picture.io_surface()?;
+        self.lent = Some(picture);
+        Some(surface)
+    }
+
+    fn written(&mut self) -> bool {
+        let Some(picture) = self.lent.take() else { return false };
+        ZERO_COPY.fetch_add(1, Ordering::Relaxed);
+        *self.slot.lock().unwrap_or_else(|e| e.into_inner()) = Some(Landed(picture));
+        true
+    }
+
+    fn unwritten(&mut self) {
+        self.lent = None;
+    }
 }
+
+/// The renderer's stamps of one eye read ([`latency`]): its eye passes and
+/// conversion submitted, the GPU done, the buffer mapped.
+#[derive(Clone, Copy, Debug, Default)]
+pub(crate) struct ReadStamps {
+    pub submitted: Option<Instant>,
+    pub gpu_done: Option<Instant>,
+    pub mapped: Option<Instant>,
+}
+
+/// Frames the GPU wrote straight into an encoder pool buffer (the
+/// zero-copy route) since the last latency window.
+static ZERO_COPY: AtomicU64 = AtomicU64::new(0);
 
 /// The destination for the next NV12 read and the slot its picture is
 /// left in, when an in-process session is live to take it: the readback
@@ -130,7 +185,7 @@ impl gfx::readback::RowSink for Landing {
 /// buffers ([`frame_in`] takes the picture from the slot). `None` on the
 /// ffmpeg sidecar's path, which gets the rows in a `Vec`.
 #[cfg(feature = "gpu")]
-pub fn landing() -> Option<(Box<dyn gfx::readback::RowSink>, Slot)> {
+pub fn landing(ten_bit: bool) -> Option<(Box<dyn gfx::readback::RowSink>, Slot)> {
     #[cfg(all(feature = "head-eyes", target_os = "macos"))]
     {
         if profile() != Profile::Immersive {
@@ -138,7 +193,7 @@ pub fn landing() -> Option<(Box<dyn gfx::readback::RowSink>, Slot)> {
         }
         let lender = LENDER.lock().unwrap_or_else(|e| e.into_inner()).clone()?;
         let slot = Slot::default();
-        Some((Box::new(Landing { lender, slot: slot.clone() }), slot))
+        Some((Box::new(Landing { lender, slot: slot.clone(), ten_bit, lent: None }), slot))
     }
     #[cfg(not(all(feature = "head-eyes", target_os = "macos")))]
     None
@@ -149,6 +204,42 @@ pub fn landing() -> Option<(Box<dyn gfx::readback::RowSink>, Slot)> {
 /// readback `vr.capture` also asks of stays RGBA ([`crate::frame_writer`]).
 pub fn wants_nv12() -> bool {
     profile() == Profile::Immersive
+}
+
+/// Set once VideoToolbox refused a Main10 session on this Mac: the stream
+/// is eight-bit from then on.
+#[cfg(all(feature = "head-eyes", target_os = "macos"))]
+static TEN_REFUSED: AtomicBool = AtomicBool::new(false);
+
+/// The headset asked for 8-bit (`/eyes?...&ten=0`: its decoder could not
+/// run Main10), set at each immersive connection.
+static CLIENT_EIGHT_BIT: AtomicBool = AtomicBool::new(false);
+
+/// Records what the connecting headset's request said about Main10.
+pub fn set_client_eight_bit(eight: bool) {
+    if CLIENT_EIGHT_BIT.swap(eight, Ordering::Relaxed) != eight {
+        eprintln!("head eyes: the headset {} Main10; the stream is {}", if eight { "cannot decode" } else { "decodes" }, if eight { "8-bit Main" } else { "10-bit when the tuning says" });
+    }
+}
+
+/// Whether the next frame's readback should be P010 (ten bits a sample,
+/// `native_render::EyeFormat::P010`) for the Main10 session: the VR
+/// tuning's `stream.ten_bit` (read live, so `vr.tuning.set` switches it on
+/// the next frame and the encoder is remade), with the in-process encoder
+/// running and not refusing Main10 ([`hevc_units::stream_depth`]).
+pub fn wants_ten_bit() -> bool {
+    #[cfg(all(feature = "head-eyes", target_os = "macos"))]
+    {
+        wants_nv12()
+            && hevc_units::stream_depth(
+                ::vr_tuning::get().stream.ten_bit,
+                !encoder::direct_off(),
+                TEN_REFUSED.load(Ordering::Relaxed) || CLIENT_EIGHT_BIT.load(Ordering::Relaxed),
+            )
+                == gfx::nv12::Depth::Ten
+    }
+    #[cfg(not(all(feature = "head-eyes", target_os = "macos")))]
+    false
 }
 
 /// One encoded access unit in the ring: the entry's place in the
@@ -163,6 +254,65 @@ pub struct Entry {
     /// The render record's frame id the unit carries (0: none, the
     /// preview stream's), for the latency line ([`sent`]).
     pub frame_id: u64,
+    /// The unit answers a recovery ([`request_recovery`]) with a refresh
+    /// from an acknowledged long-term reference: decodable after a loss.
+    pub refresh: bool,
+    /// The LTR token the headset acknowledges once it decoded the unit
+    /// ([`ltr_decoded`]); 0 for none.
+    pub ltr_token: u64,
+    /// When the unit left the encoder.
+    pub encoded_at: Instant,
+}
+
+/// What the encoder knows of a unit beyond its bytes.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct UnitMeta {
+    pub refresh: bool,
+    pub ltr_token: u64,
+}
+
+/// A recovery the eye wire asked for (`RECOVERY_*`), taken by the encoder
+/// with the next immersive frame: a refresh from an acknowledged long-term
+/// reference where the session keeps them, a key picture otherwise or when
+/// asked for one (docs/extensions/game/vr-head-look.md, "The eye wire").
+static RECOVERY: std::sync::atomic::AtomicU8 = std::sync::atomic::AtomicU8::new(0);
+pub const RECOVERY_REFRESH: u8 = 1;
+pub const RECOVERY_KEY: u8 = 2;
+
+/// Asks the next immersive frame to recover a lost one; a key request
+/// outranks a refresh request.
+pub fn request_recovery(key: bool) {
+    RECOVERY.fetch_max(if key { RECOVERY_KEY } else { RECOVERY_REFRESH }, Ordering::SeqCst);
+}
+
+/// The pending recovery, once (0: none).
+#[cfg_attr(not(feature = "head-eyes"), allow(dead_code))]
+fn take_recovery() -> u8 {
+    RECOVERY.swap(0, Ordering::SeqCst)
+}
+
+/// LTR tokens of units the headset decoded, for the session's next frame.
+static LTR_ACKS: Mutex<Vec<i64>> = Mutex::new(Vec::new());
+/// The live session keeps long-term references.
+static LTR_ON: AtomicBool = AtomicBool::new(false);
+/// Frame ids of the frames submitted as a refresh, oldest first: their
+/// units carry `refresh`.
+static REFRESH_IDS: Mutex<VecDeque<u64>> = Mutex::new(VecDeque::new());
+
+/// The headset decoded the unit that carried `token`.
+pub fn ltr_decoded(token: u64) {
+    if token != 0 {
+        let mut acks = LTR_ACKS.lock().unwrap_or_else(|e| e.into_inner());
+        if acks.len() < 64 {
+            acks.push(token as i64);
+        }
+    }
+}
+
+/// Whether a recovery is a refresh P frame (the session took `EnableLTR`)
+/// rather than a key picture.
+pub fn ltr_on() -> bool {
+    LTR_ON.load(Ordering::Relaxed)
 }
 
 /// The ring's ceiling, in encoded bytes. A client slower than the
@@ -244,6 +394,13 @@ pub fn restart_immersive(mbps: u32) -> u64 {
     settings.epoch += 1;
     settings.mbps = mbps;
     settings.epoch
+}
+
+/// A new rate for the immersive encoder with no new epoch and no key: the
+/// in-process session takes it live (`vt::Session::set_rate`); the sidecar
+/// restarts, its first unit a key.
+pub fn set_immersive_rate(mbps: u32) {
+    IMMERSIVE_SETTINGS.lock().unwrap_or_else(|e| e.into_inner()).mbps = mbps;
 }
 
 pub fn restore_immersive_rate() {
@@ -441,6 +598,11 @@ pub fn frame(result: ReadbackResult, nv12: bool) {
 /// `slot`'s pool buffer ([`landing`]): the answer's bytes are then empty
 /// and the picture is in the slot.
 pub fn frame_in(result: ReadbackResult, nv12: bool, slot: Option<Slot>) {
+    frame_in_depth(result, nv12.then_some(gfx::nv12::Depth::Eight), slot);
+}
+
+/// [`frame_in`] for rows of `planar`'s depth (NV12 or P010), none for RGBA.
+pub fn frame_in_depth(result: ReadbackResult, planar: Option<gfx::nv12::Depth>, slot: Option<Slot>) {
     if !wants() {
         return;
     }
@@ -451,10 +613,10 @@ pub fn frame_in(result: ReadbackResult, nv12: bool, slot: Option<Slot>) {
         return;
     };
     let landed = slot.and_then(|slot| slot.lock().unwrap_or_else(|e| e.into_inner()).take());
-    let (size, pixels, foveation) = stream_pixels(size, bytes, nv12, landed);
+    let (size, pixels, layout) = stream_pixels(size, bytes, planar, landed);
     crate::stream_perf::stream_size(size);
     let (mut record, pose_at, drawn_at) = next_record(size);
-    record.foveation = foveation;
+    set_layout(&mut record, layout, inset_fovs());
     // A layered frame's HUD rides beside the eyes (the readback hands both
     // over); the record says so and the encoder's output stage turns the
     // HUD into the unit's second SEI ([`stamp`]).
@@ -468,52 +630,96 @@ pub fn frame_in(result: ReadbackResult, nv12: bool, slot: Option<Slot>) {
     #[cfg(feature = "gpu")]
     let read = native_render::immersive::answered_draw()
         .map(|draw| native_render::immersive::take_read_times(draw.sample.local_pose.id))
-        .map_or((None, None), |t| (t.gpu_done, t.mapped));
+        .map_or_else(ReadStamps::default, |t| ReadStamps { submitted: t.submitted, gpu_done: t.gpu_done, mapped: t.mapped });
     #[cfg(not(feature = "gpu"))]
-    let read = (None, None);
+    let read = ReadStamps::default();
     latency::fed(record.frame_id, record.pose.pose_id, pose_at, drawn_at, read, fed_at);
     encoder::encode(size, pixels, record);
 }
 
-/// The frame as the encoder takes it, its size, and the foveation it is
-/// squeezed with (docs/extensions/game/vr-head-look.md, "Foveated
-/// encoding"). The renderer's NV12 is already warped (the answered
-/// draw's `warped`). An immersive frame read as RGBA (a readback
-/// `vr.capture` also asked of) is the eyes as drawn: it is warped here by
-/// the pass's CPU reference (`gfx::nv12::reference_warped`), so the stream
-/// keeps its size. `head.testcard` sends the known card in place of the
-/// eyes at the encoded size, not warped.
-fn stream_pixels(size: (u32, u32), bytes: Vec<u8>, nv12: bool, landed: Option<Landed>) -> ((u32, u32), Pixels, gfx::foveation::Foveation) {
-    use gfx::foveation::Foveation;
+/// The depth the CPU reference converts an RGBA immersive frame to
+/// (`vr.capture`'s read, a size the compute pass cannot take): the one
+/// the stream wants now, so the session is not remade for it.
+fn rgba_depth() -> gfx::nv12::Depth {
+    if wants_ten_bit() { gfx::nv12::Depth::Ten } else { gfx::nv12::Depth::Eight }
+}
+
+/// `rows` of `depth` as the encoder's pixels.
+fn planar_rows(rows: Vec<u8>, depth: gfx::nv12::Depth) -> Pixels {
+    match depth {
+        gfx::nv12::Depth::Eight => Pixels::Nv12(rows),
+        gfx::nv12::Depth::Ten => Pixels::P010(rows),
+    }
+}
+
+/// The frame as the encoder takes it, its size, and its layout: the warp
+/// it is squeezed with and where its eyes and insets stand
+/// (docs/extensions/game/vr-head-look.md, "Foveated encoding", "Inset
+/// foveation"); `None` is two plain eyes side by side. The renderer's NV12
+/// (or P010) is already warped (the answered draw's `warped`, its `layout`). An
+/// immersive frame read as RGBA (a readback `vr.capture` also asked of) is
+/// the eyes (and insets) as drawn: it is warped here by the pass's CPU
+/// reference (`gfx::nv12::reference_warped`), so the stream keeps its
+/// size. `head.testcard` sends the known card in place of the eyes at the
+/// encoded eyes' size, not warped.
+fn stream_pixels(size: (u32, u32), bytes: Vec<u8>, planar: Option<gfx::nv12::Depth>, landed: Option<Landed>) -> ((u32, u32), Pixels, Option<gfx::foveation::Warp>) {
     #[cfg(feature = "gpu")]
     let draw = native_render::immersive::answered_draw();
     #[cfg(feature = "gpu")]
     let warp = draw
-        .filter(|_| !nv12 && profile() == Profile::Immersive)
-        .map(|d| native_render::immersive::stream_warp(&d.sample, (size.0 / 2, size.1)))
-        .filter(|w| !w.foveation.is_none() && w.src_size() == size);
+        .filter(|_| planar.is_none() && profile() == Profile::Immersive)
+        .and_then(|d| d.layout)
+        .filter(|w| (!w.foveation.is_none() || w.has_inset()) && w.src_size() == size);
     #[cfg(not(feature = "gpu"))]
     let warp: Option<gfx::foveation::Warp> = None;
     if crate::head_testcard::on() {
-        let out = warp.map_or(size, |w| w.out_size());
-        return (out, Pixels::Rgba(crate::head_testcard::card(out)), Foveation::NONE);
+        let out = warp.map_or(size, |w| (2 * w.encoded.0, w.encoded.1));
+        return (out, Pixels::Rgba(crate::head_testcard::card(out)), None);
     }
-    if nv12 {
+    if let Some(depth) = planar {
         #[cfg(feature = "gpu")]
-        let warped = draw.and_then(|d| d.warped).unwrap_or(Foveation::NONE);
+        let warped = draw.filter(|d| d.warped.is_some()).and_then(|d| d.layout).filter(|w| w.out_size() == size);
         #[cfg(not(feature = "gpu"))]
-        let warped = Foveation::NONE;
+        let warped = None;
         if let Some(landed) = landed {
             return (size, Pixels::Landed(landed), warped);
         }
-        return (size, Pixels::Nv12(bytes), warped);
+        let rows = if depth == gfx::nv12::Depth::Ten { Pixels::P010(bytes) } else { Pixels::Nv12(bytes) };
+        return (size, rows, warped);
     }
     match warp {
         Some(w) if bytes.len() >= (size.0 * size.1 * 4) as usize => {
-            (w.out_size(), Pixels::Nv12(gfx::nv12::reference_warped(&w, &bytes)), w.foveation)
+            let depth = rgba_depth();
+            (w.out_size(), planar_rows(gfx::nv12::reference_warped_at(&w, &bytes, depth), depth), Some(w))
         }
-        _ => (size, Pixels::Rgba(bytes), Foveation::NONE),
+        _ => (size, Pixels::Rgba(bytes), None),
     }
+}
+
+/// The record's picture layout from `layout` (a frame's warp): its
+/// foveation, each eye's rect, and with insets their rects, the windows
+/// `fovs` they were drawn through and the tuning's feather
+/// (`stream.inset_feather`). `None` leaves the record's two halves.
+fn set_layout(record: &mut crate::render_record::RenderRecord, layout: Option<gfx::foveation::Warp>, fovs: Option<[[f32; 4]; 2]>) {
+    use crate::render_record::{InsetRecord, Rect};
+    let Some(w) = layout else { return };
+    let rect = |[x, y, w, h]: [u32; 4]| Rect { x: x as u16, y: y as u16, w: w as u16, h: h as u16 };
+    record.foveation = w.foveation;
+    record.rects = w.eye_rects().map(rect);
+    record.inset = w.inset_rects().zip(fovs).map(|(rects, fovs)| InsetRecord {
+        rects: rects.map(rect),
+        fovs,
+        feather: vr_tuning::get().stream.inset_feather,
+    });
+}
+
+/// The answered draw's inset windows (inset foveation), in the record's
+/// pose; none in a build without the renderer.
+fn inset_fovs() -> Option<[[f32; 4]; 2]> {
+    #[cfg(feature = "gpu")]
+    return native_render::immersive::answered_draw().and_then(|d| d.sample.inset).map(|i| i.fovs);
+    #[cfg(not(feature = "gpu"))]
+    None
 }
 
 /// How the stream encodes.
@@ -619,6 +825,7 @@ fn next_record(
         hud: false,
         main_menu: immersive && main_menu,
         foveation: gfx::foveation::Foveation::NONE,
+        inset: None,
     };
     (record, pose_at, drawn_at)
 }
@@ -689,7 +896,10 @@ fn stamp_packet(
     codec: Codec,
 ) -> Vec<u8> {
     let Some(record) = record else { return unit };
-    let unit = match hud.payload(&record, hud_tiles::is_key(&unit, codec)) {
+    // A refresh restarts the picture after lost frames, whose HUD tiles
+    // went with them, so it carries the whole HUD as a key does.
+    let whole = hud_tiles::is_key(&unit, codec) || REFRESH_IDS.lock().unwrap_or_else(|e| e.into_inner()).contains(&record.frame_id);
+    let unit = match hud.payload(&record, whole) {
         Some(payload) => hud_tiles::insert_sei(&unit, &payload, codec),
         None => unit,
     };
@@ -762,6 +972,12 @@ static INBOX_BYTES: AtomicUsize = AtomicUsize::new(0);
 
 /// A unit the writer has put on the client's socket: the last stage of
 /// the latency line ([`latency`]).
+/// When the game received the pose the unit's frame was drawn from, while
+/// it is in flight (before [`sent`]): the eye wire's `FRAME` time.
+pub fn pose_received(entry: &Entry) -> Option<Instant> {
+    latency::pose_received(entry.frame_id)
+}
+
 pub fn sent(entry: &Entry) {
     crate::stream_perf::sent(entry.bytes.len(), entry.key_picture);
     latency::sent(entry.frame_id);
@@ -771,16 +987,19 @@ pub fn sent(entry: &Entry) {
 /// the picture drawn from it, per frame id, summed up once a second in
 /// the `head eyes: latency` line. Every column counts from the moment
 /// the game received the pose (the pose server's latch): `drawn` is when
-/// the renderer latched it for the frame, `gpu_done` when the GPU finished
-/// the frame's stereo submission and its readback copy (the queue's
-/// submitted-work-done callback, seen on the readback worker's poll, so
-/// within a poll's wait of the truth), `mapped` when the readback buffer's
-/// map callback fired, `fed` when the readback handed
-/// the frame over (rows unpadded, the answer thread's turn),
-/// `encoded` when the encoder's unit for it left the sidecar and `sent`
-/// when the writer had put it on the socket. What follows `sent` (adb
-/// reverse, the app's splitter, MediaCodec, the swapchain) is the app's
-/// own log line, `predictedDisplayTime - record.time_ns`.
+/// the renderer latched it for the eyes (the late latch, just before the
+/// eye passes are recorded), `submitted` when the eye passes and the
+/// stream's conversion were all submitted to the GPU, `gpu_done` when the
+/// GPU finished them (the queue's submitted-work-done callback, seen on
+/// the readback worker's poll, so within a poll's wait of the truth),
+/// `mapped` when the readback buffer's map callback fired (the same
+/// instant on the zero-copy route, which maps nothing), `fed` when the
+/// readback handed the frame over (the answer thread's turn), `encoder_in`
+/// when the encoder thread handed it to the encoder, `encoded` when the
+/// encoder's unit for it came out and `sent` when the writer had put it on
+/// the socket. What follows `sent` (adb reverse, the app's splitter,
+/// MediaCodec, the swapchain) is the app's own log line,
+/// `predictedDisplayTime - record.time_ns`.
 mod latency {
     use std::collections::VecDeque;
     use std::sync::Mutex;
@@ -793,22 +1012,39 @@ mod latency {
         pose_id: u64,
         pose: Instant,
         drawn: Option<Instant>,
-        gpu_done: Option<Instant>,
-        mapped: Option<Instant>,
+        read: super::ReadStamps,
         fed: Instant,
         /// The encoder thread handed the frame to the encoder.
         submitted: Option<Instant>,
         encoded: Option<Instant>,
     }
 
+    /// A pose received this long before its frame was drawn is stale: the
+    /// headset is not sending poses (a live one sends 72 a second).
+    pub const STALE_POSE: std::time::Duration = std::time::Duration::from_millis(500);
+
+    /// Whether a frame drawn at `drawn` from the pose received at `pose`
+    /// redrew a stale pose ([`STALE_POSE`]).
+    pub fn pose_is_stale(pose: Instant, drawn: Instant) -> bool {
+        drawn.saturating_duration_since(pose) > STALE_POSE
+    }
+
     /// Frames kept while their units are in flight.
     pub const IN_FLIGHT: usize = 256;
 
-    type Columns = [Option<f32>; 6];
+    /// One finished frame's stamps, ms from the pose, by the indices below.
+    type Columns = [Option<f32>; 8];
+    const DRAWN: usize = 0;
+    const SUBMITTED: usize = 1;
+    const GPU_DONE: usize = 2;
+    const MAPPED: usize = 3;
+    const FED: usize = 4;
+    const ENCODER_IN: usize = 5;
+    const ENCODED: usize = 6;
+    const SENT: usize = 7;
 
     static STAGES: Mutex<VecDeque<Stage>> = Mutex::new(VecDeque::new());
-    /// Finished frames' columns (`drawn`, `gpu_done`, `mapped`, `fed`, `encoded`, `sent`, ms)
-    /// since the last line, and the newest frame's.
+    /// Finished frames' columns since the last line, and the newest frame's.
     static DONE: Mutex<(Vec<Columns>, Option<(u64, u64, Columns)>)> =
         Mutex::new((Vec::new(), None));
     /// Finished frames kept between two lines: a second at 72 fps with
@@ -822,7 +1058,9 @@ mod latency {
 
     #[cfg(test)]
     pub fn keep_done_for_test(done: &mut Vec<Columns>, at: f32, cap: usize) {
-        keep_done(done, [Some(at), None, None, None, None, None], cap);
+        let mut columns = [None; 8];
+        columns[DRAWN] = Some(at);
+        keep_done(done, columns, cap);
     }
 
     /// Adds a finished frame to `done`, dropping the oldest at the cap.
@@ -833,12 +1071,11 @@ mod latency {
         done.push(columns);
     }
     /// The last window's per-stage timing, with the time it completed.
-    /// Finished frames' encode `(queue, work)` ms since the last line.
-    static SPLITS: Mutex<Vec<(f32, f32)>> = Mutex::new(Vec::new());
     static TIMING: Mutex<Option<(Instant, VrStreamTiming)>> = Mutex::new(None);
 
     /// One stage's median and p95 over the samples' differences between
-    /// column `to` and the column before it (`to` 0 is from the pose).
+    /// column `to` and column `from` (`None`: from the pose). A frame
+    /// without either stamp is left out of the stage.
     fn stage_ms(samples: &[Columns], from: Option<usize>, to: usize) -> VrStageMs {
         let mut values: Vec<f32> = samples
             .iter()
@@ -855,36 +1092,38 @@ mod latency {
         VrStageMs { p50: Some(quantile(&values, 0.5)), p95: Some(quantile(&values, 0.95)) }
     }
 
-    /// A median and p95 over one part of the encode split.
-    fn split_ms(splits: &[(f32, f32)], part: impl Fn(&(f32, f32)) -> f32) -> VrStageMs {
-        let mut values: Vec<f32> = splits.iter().map(|s| part(s).max(0.0)).collect();
-        if values.is_empty() {
-            return VrStageMs::default();
-        }
-        values.sort_by(f32::total_cmp);
-        VrStageMs { p50: Some(quantile(&values, 0.5)), p95: Some(quantile(&values, 0.95)) }
-    }
-
-    /// The window's stage times (see `VrStreamTiming`).
-    fn timing_of(samples: &[Columns], splits: &[(f32, f32)], encoder_slot_replaced: u64, ring_skipped: u64, eye_frames_skipped: u64) -> VrStreamTiming {
+    /// The window's stage times (see `VrStreamTiming`): pose, latched,
+    /// eyes submitted, GPU done, mapped, fed, encoder in, encoded, sent.
+    fn timing_of(samples: &[Columns], counts: Counts) -> VrStreamTiming {
         VrStreamTiming {
             window_age_ms: None,
             frames: samples.len(),
-            draw: stage_ms(samples, None, 0),
-            gpu: stage_ms(samples, Some(0), 1),
-            readback: stage_ms(samples, Some(1), 2),
-            copy: stage_ms(samples, Some(2), 3),
-            encode: stage_ms(samples, Some(3), 4),
-            encode_queue: split_ms(splits, |s| s.0),
-            encode_work: split_ms(splits, |s| s.1),
-            send: stage_ms(samples, Some(4), 5),
-            total: stage_ms(samples, None, 5),
-            encoder_slot_replaced,
-            ring_skipped,
-            eye_frames_skipped,
+            draw: stage_ms(samples, None, DRAWN),
+            record: stage_ms(samples, Some(DRAWN), SUBMITTED),
+            gpu: stage_ms(samples, Some(SUBMITTED), GPU_DONE),
+            readback: stage_ms(samples, Some(GPU_DONE), MAPPED),
+            copy: stage_ms(samples, Some(MAPPED), FED),
+            encode: stage_ms(samples, Some(FED), ENCODED),
+            encode_queue: stage_ms(samples, Some(FED), ENCODER_IN),
+            encode_work: stage_ms(samples, Some(ENCODER_IN), ENCODED),
+            send: stage_ms(samples, Some(ENCODED), SENT),
+            total: stage_ms(samples, None, SENT),
+            encoder_slot_replaced: counts.replaced,
+            ring_skipped: counts.skipped,
+            eye_frames_skipped: counts.eye_skipped,
+            zero_copy_frames: counts.zero_copy,
             client_decode_ms: None,
             client_display_ms: None,
         }
+    }
+
+    /// A window's counters.
+    #[derive(Clone, Copy, Default)]
+    struct Counts {
+        replaced: u64,
+        skipped: u64,
+        eye_skipped: u64,
+        zero_copy: u64,
     }
 
     /// The last window's timing, aged to now; empty before the first.
@@ -906,15 +1145,21 @@ mod latency {
         pose_id: u64,
         pose: Option<Instant>,
         drawn: Option<Instant>,
-        read: (Option<Instant>, Option<Instant>),
+        read: super::ReadStamps,
         fed: Instant,
     ) {
         let Some(pose) = pose else { return };
+        // A pose that old is a headset that stopped sending (taken off,
+        // app paused): the frame redraws the last pose, and its age would
+        // run the draw stage up forever. It is not measured.
+        if drawn.is_some_and(|drawn| pose_is_stale(pose, drawn)) {
+            return;
+        }
         let mut stages = STAGES.lock().unwrap_or_else(|e| e.into_inner());
         if stages.len() >= IN_FLIGHT {
             stages.pop_front();
         }
-        stages.push_back(Stage { frame, pose_id, pose, drawn, gpu_done: read.0, mapped: read.1, fed, submitted: None, encoded: None });
+        stages.push_back(Stage { frame, pose_id, pose, drawn, read, fed, submitted: None, encoded: None });
     }
 
     /// The encoder thread is about to hand the frame to the encoder:
@@ -928,7 +1173,7 @@ mod latency {
         }
     }
 
-    /// The frame's unit left the sidecar.
+    /// The frame's unit left the encoder.
     pub fn encoded(frame: u64) {
         let now = Instant::now();
         let mut stages = STAGES.lock().unwrap_or_else(|e| e.into_inner());
@@ -938,6 +1183,12 @@ mod latency {
     }
 
     /// The frame's unit is on the socket: the frame is done.
+    /// When the game received the pose frame `frame` was drawn from, while
+    /// the frame is in flight.
+    pub fn pose_received(frame: u64) -> Option<Instant> {
+        STAGES.lock().unwrap_or_else(|e| e.into_inner()).iter().find(|s| s.frame == frame).map(|s| s.pose)
+    }
+
     pub fn sent(frame: u64) {
         let now = Instant::now();
         let mut stages = STAGES.lock().unwrap_or_else(|e| e.into_inner());
@@ -947,25 +1198,9 @@ mod latency {
         let stage = stages.remove(at).expect("found");
         drop(stages);
         let columns = columns(&stage, now);
-        if let Some(split) = encode_split(&stage) {
-            let mut splits = SPLITS.lock().unwrap_or_else(|e| e.into_inner());
-            if splits.len() >= DONE_KEPT {
-                splits.remove(0);
-            }
-            splits.push(split);
-        }
         let mut done = DONE.lock().unwrap_or_else(|e| e.into_inner());
         keep_done(&mut done.0, columns, DONE_KEPT);
         done.1 = Some((frame, stage.pose_id, columns));
-    }
-
-    /// The encode stage's two parts in ms, `(queue, work)`: `fed` to
-    /// `submitted` (the inbox and the encoder thread's previous frame) and
-    /// `submitted` to `encoded` (the encoder). None for a frame without
-    /// both stamps.
-    fn encode_split(stage: &Stage) -> Option<(f32, f32)> {
-        let (submitted, encoded) = (stage.submitted?, stage.encoded?);
-        Some((elapsed_ms(stage.fed, submitted), elapsed_ms(submitted, encoded)))
     }
 
     /// One frame's columns, ms from the pose: each stage is clamped to
@@ -980,10 +1215,16 @@ mod latency {
                 elapsed_ms(stage.pose, floor)
             })
         };
-        let drawn = column(stage.drawn);
-        let gpu_done = column(stage.gpu_done);
-        let mapped = column(stage.mapped);
-        [drawn, gpu_done, mapped, column(Some(stage.fed)), column(stage.encoded), column(Some(sent))]
+        [
+            column(stage.drawn),
+            column(stage.read.submitted),
+            column(stage.read.gpu_done),
+            column(stage.read.mapped),
+            column(Some(stage.fed)),
+            column(stage.submitted),
+            column(stage.encoded),
+            column(Some(sent)),
+        ]
     }
 
     fn quantile(sorted: &[f32], q: f32) -> f32 {
@@ -1000,6 +1241,19 @@ mod latency {
     #[cfg(not(feature = "gpu"))]
     fn eye_frames_skipped() -> u64 {
         0
+    }
+
+    /// The eye-flight tickets' time out, as the line's tail; empty with no
+    /// GPU.
+    #[cfg(feature = "gpu")]
+    fn eye_flight_tail() -> String {
+        let (n, mean, max) = native_render::eye_flight::take_held();
+        format!(", eye flight held {mean:.1}/{max:.1} ms (mean/max over {n})")
+    }
+
+    #[cfg(not(feature = "gpu"))]
+    fn eye_flight_tail() -> String {
+        String::new()
     }
 
     fn elapsed_ms(start: Instant, end: Instant) -> f32 {
@@ -1024,6 +1278,7 @@ mod latency {
             let mut done = DONE.lock().unwrap_or_else(|e| e.into_inner());
             (std::mem::take(&mut done.0), done.1.take())
         };
+        let zero_copy = super::ZERO_COPY.swap(0, Ordering::Relaxed);
         let Some((last_frame, last_pose, last)) = last else {
             // No unit reached the socket: the window still closes, so the
             // rates fall to zero rather than hold the last second's.
@@ -1036,20 +1291,27 @@ mod latency {
             count: samples.len(),
             frame_id: last_frame,
             pose_id: last_pose,
-            drawn: stage(&samples, last, 0),
-            gpu_done: stage(&samples, last, 1),
-            mapped: stage(&samples, last, 2),
-            fed: stage(&samples, last, 3),
-            encoded: stage(&samples, last, 4),
-            sent: stage(&samples, last, 5),
+            drawn: stage(&samples, last, DRAWN),
+            eyes_submitted: stage(&samples, last, SUBMITTED),
+            gpu_done: stage(&samples, last, GPU_DONE),
+            mapped: stage(&samples, last, MAPPED),
+            fed: stage(&samples, last, FED),
+            encoder_in: stage(&samples, last, ENCODER_IN),
+            encoded: stage(&samples, last, ENCODED),
+            sent: stage(&samples, last, SENT),
             encoder_slot_replaced: super::REPLACED.swap(0, Ordering::Relaxed),
             ring_skipped: super::SKIPPED.swap(0, Ordering::Relaxed),
             eye_frames_skipped: eye_frames_skipped(),
+            zero_copy_frames: zero_copy,
         };
         super::close_perf_window(window.encoder_slot_replaced, window.ring_skipped, window.eye_frames_skipped);
-        let splits = std::mem::take(&mut *SPLITS.lock().unwrap_or_else(|e| e.into_inner()));
-        *TIMING.lock().unwrap_or_else(|e| e.into_inner()) =
-            Some((Instant::now(), timing_of(&samples, &splits, window.encoder_slot_replaced, window.ring_skipped, window.eye_frames_skipped)));
+        let counts = Counts {
+            replaced: window.encoder_slot_replaced,
+            skipped: window.ring_skipped,
+            eye_skipped: window.eye_frames_skipped,
+            zero_copy,
+        };
+        *TIMING.lock().unwrap_or_else(|e| e.into_inner()) = Some((Instant::now(), timing_of(&samples, counts)));
         {
             let mut windows = WINDOWS.lock().unwrap_or_else(|e| e.into_inner());
             push_history(&mut windows, window);
@@ -1058,33 +1320,32 @@ mod latency {
             "head eyes: latency, pose received to (ms, median/p95 over {} frames):",
             window.count
         );
-        for (name, stats) in [
+        let named = [
             ("drawn", window.drawn),
+            ("submitted", window.eyes_submitted),
             ("gpu_done", window.gpu_done),
             ("mapped", window.mapped),
             ("fed", window.fed),
+            ("encoder_in", window.encoder_in),
             ("encoded", window.encoded),
             ("sent", window.sent),
-        ]
-        .into_iter()
-        {
+        ];
+        for (name, stats) in named {
             out.push_str(&format!(
                 " {name} {:.0}/{:.0}",
                 stats.p50_ms.unwrap_or(0.0),
                 stats.p95_ms.unwrap_or(0.0),
             ));
         }
+        let latest: Vec<String> = named.iter().map(|(_, s)| format!("{:.0}", s.latest_ms.unwrap_or(0.0))).collect();
         out.push_str(&format!(
-            "; frame {last_frame} (pose {last_pose}): {:.0}/{:.0}/{:.0}/{:.0}/{:.0}/{:.0}; encoder slot replaced {} frames, ring skipped {} units, eye frames skipped {}",
-            window.drawn.latest_ms.unwrap_or(0.0),
-            window.gpu_done.latest_ms.unwrap_or(0.0),
-            window.mapped.latest_ms.unwrap_or(0.0),
-            window.fed.latest_ms.unwrap_or(0.0),
-            window.encoded.latest_ms.unwrap_or(0.0),
-            window.sent.latest_ms.unwrap_or(0.0),
+            "; frame {last_frame} (pose {last_pose}): {}; zero-copy {zero_copy} of {} frames; encoder slot replaced {} frames, ring skipped {} units, eye frames skipped {}{}",
+            latest.join("/"),
+            window.count,
             window.encoder_slot_replaced,
             window.ring_skipped,
             window.eye_frames_skipped,
+            eye_flight_tail(),
         ));
         Some(out)
     }
@@ -1113,33 +1374,39 @@ mod latency {
         windows.push_back(window);
     }
 
-
-
     #[cfg(test)]
     mod tests {
         use super::*;
 
+        /// Columns from ms values, `None` for a missing stamp.
+        fn row(ms: [Option<f32>; 8]) -> Columns {
+            ms
+        }
+
         #[test]
         fn a_windows_stages_are_the_gaps_between_a_frames_stamps() {
-            // pose -> drawn 2, gpu_done 5, mapped 6, fed 8, encoded 20, sent 21
-            let a: Columns = [Some(2.0), Some(5.0), Some(6.0), Some(8.0), Some(20.0), Some(21.0)];
+            // pose -> drawn 2, submitted 4, gpu_done 5, mapped 6, fed 8,
+            // encoder in 9, encoded 20, sent 21
+            let a = row([Some(2.0), Some(4.0), Some(5.0), Some(6.0), Some(8.0), Some(9.0), Some(20.0), Some(21.0)]);
             // a frame with no GPU or map stamp: the stages either side of them are left out
-            let b: Columns = [Some(4.0), None, None, Some(10.0), Some(14.0), Some(15.0)];
-            let t = timing_of(&[a, b], &[(1.0, 3.0), (3.0, 9.0)], 3, 1, 4);
+            let b = row([Some(4.0), Some(5.0), None, None, Some(10.0), Some(13.0), Some(14.0), Some(15.0)]);
+            let counts = Counts { replaced: 3, skipped: 1, eye_skipped: 4, zero_copy: 2 };
+            let t = timing_of(&[a, b], counts);
             assert_eq!(t.frames, 2);
             assert_eq!(t.draw.p50, Some(2.0));
-            assert_eq!((t.gpu.p50, t.gpu.p95), (Some(3.0), Some(3.0)));
+            assert_eq!((t.record.p50, t.record.p95), (Some(1.0), Some(2.0)));
+            assert_eq!((t.gpu.p50, t.gpu.p95), (Some(1.0), Some(1.0)));
             assert_eq!(t.readback.p50, Some(1.0));
             assert_eq!(t.copy.p50, Some(2.0));
             assert_eq!(t.encode.p50, Some(4.0));
             assert_eq!(t.encode.p95, Some(12.0));
             // The encode stage split: the wait to be submitted, the encoder's work.
             assert_eq!((t.encode_queue.p50, t.encode_queue.p95), (Some(1.0), Some(3.0)));
-            assert_eq!((t.encode_work.p50, t.encode_work.p95), (Some(3.0), Some(9.0)));
+            assert_eq!((t.encode_work.p50, t.encode_work.p95), (Some(1.0), Some(11.0)));
             assert_eq!(t.send.p50, Some(1.0));
             assert_eq!(t.total.p95, Some(21.0));
-            assert_eq!((t.encoder_slot_replaced, t.ring_skipped, t.eye_frames_skipped), (3, 1, 4));
-            assert_eq!(timing_of(&[], &[], 0, 0, 0).encode_work, VrStageMs::default());
+            assert_eq!((t.encoder_slot_replaced, t.ring_skipped, t.eye_frames_skipped, t.zero_copy_frames), (3, 1, 4, 2));
+            assert_eq!(timing_of(&[], Counts::default()).encode_work, VrStageMs::default());
         }
 
         #[test]
@@ -1159,7 +1426,7 @@ mod latency {
         }
 
         #[test]
-        fn the_gpu_and_map_stages_sit_between_drawn_and_fed() {
+        fn every_stage_sits_in_order_between_the_pose_and_the_socket() {
             let pose = Instant::now();
             let at = |ms: u64| pose + std::time::Duration::from_millis(ms);
             let stage = Stage {
@@ -1167,45 +1434,40 @@ mod latency {
                 pose_id: 1,
                 pose,
                 drawn: Some(at(5)),
-                gpu_done: Some(at(50)),
-                mapped: Some(at(52)),
+                read: super::super::ReadStamps { submitted: Some(at(20)), gpu_done: Some(at(50)), mapped: Some(at(52)) },
                 fed: at(60),
                 submitted: Some(at(64)),
                 encoded: Some(at(70)),
             };
             let got = columns(&stage, at(80));
-            let split = encode_split(&stage).unwrap();
-            assert!((split.0 - 4.0).abs() < 0.01 && (split.1 - 6.0).abs() < 0.01, "{split:?}");
-            assert_eq!(encode_split(&Stage { submitted: None, ..stage }), None);
-            let want = [5.0, 50.0, 52.0, 60.0, 70.0, 80.0];
+            let want = [5.0, 20.0, 50.0, 52.0, 60.0, 64.0, 70.0, 80.0];
             for (got, want) in got.iter().zip(want) {
                 assert!((got.unwrap() - want).abs() < 0.01, "{got:?} vs {want}");
             }
             // The GPU callback stamped after the map callback is clamped up
             // to it, never earlier than `drawn`; a frame with no read stamps
             // keeps those columns null.
-            let late = Stage { gpu_done: Some(at(55)), mapped: Some(at(53)), ..stage };
+            let late = Stage { read: super::super::ReadStamps { gpu_done: Some(at(55)), mapped: Some(at(53)), ..stage.read }, ..stage };
             let got = columns(&late, at(80));
-            assert_eq!(got[2], got[1]);
-            assert!(got[1].unwrap() <= got[3].unwrap());
-            let none = Stage { gpu_done: None, mapped: None, ..stage };
+            assert_eq!(got[MAPPED], got[GPU_DONE]);
+            assert!(got[GPU_DONE].unwrap() <= got[FED].unwrap());
+            let none = Stage { read: super::super::ReadStamps::default(), submitted: None, ..stage };
             let got = columns(&none, at(80));
-            assert_eq!((got[1], got[2]), (None, None));
-            assert!((got[3].unwrap() - 60.0).abs() < 0.01);
+            assert_eq!((got[SUBMITTED], got[GPU_DONE], got[MAPPED], got[ENCODER_IN]), (None, None, None, None));
+            assert!((got[FED].unwrap() - 60.0).abs() < 0.01);
             // p50 over frames counts only the frames that have the stage.
             let rows = [columns(&stage, at(80)), columns(&none, at(80))];
-            assert_eq!(super::stage(&rows, rows[1], 1).count, 1);
-            assert_eq!(super::stage(&rows, rows[1], 3).count, 2);
+            assert_eq!(super::stage(&rows, rows[1], GPU_DONE).count, 1);
+            assert_eq!(super::stage(&rows, rows[1], FED).count, 2);
         }
 
         #[test]
         fn stream_metrics_keep_missing_stages_null() {
-            let rows = [[None, None, None, Some(12.0), None, Some(20.0)]];
-            let missing = stage(&rows, rows[0], 0);
+            let rows = [row([None, None, None, None, Some(12.0), None, None, Some(20.0)])];
+            let missing = stage(&rows, rows[0], DRAWN);
             assert_eq!(missing.count, 0);
             assert_eq!((missing.p50_ms, missing.p95_ms, missing.latest_ms), (None, None, None));
         }
-
     }
 }
 
@@ -1230,6 +1492,11 @@ pub fn selftest() -> String {
 /// its newest key unit: a client that cannot keep up gets the live edge
 /// whole rather than the old frames first.
 fn push_as(bytes: Vec<u8>, codec: Codec, encoder_epoch: u64) {
+    push_unit(bytes, codec, encoder_epoch, UnitMeta::default());
+}
+
+/// [`push_as`] with what the in-process session knows of the unit.
+fn push_unit(bytes: Vec<u8>, codec: Codec, encoder_epoch: u64, meta: UnitMeta) {
     if bytes.is_empty() {
         return;
     }
@@ -1243,7 +1510,23 @@ fn push_as(bytes: Vec<u8>, codec: Codec, encoder_epoch: u64) {
     let key_picture = key && bytes.windows(4).any(|w| {
         w[..3] == [0, 0, 1] && codec.is_idr(codec.nal_type(w[3]))
     });
-    let entry = Entry { seq, bytes, encoder_epoch, key_picture, frame_id };
+    let refresh = meta.refresh || (frame_id != 0 && {
+        let mut ids = REFRESH_IDS.lock().unwrap_or_else(|e| e.into_inner());
+        while ids.front().is_some_and(|&id| id < frame_id) {
+            ids.pop_front();
+        }
+        ids.front() == Some(&frame_id) && ids.pop_front().is_some()
+    });
+    let entry = Entry {
+        seq,
+        bytes,
+        encoder_epoch,
+        key_picture,
+        frame_id,
+        refresh,
+        ltr_token: meta.ltr_token,
+        encoded_at: Instant::now(),
+    };
     if key {
         ring.key = Some(entry.clone());
     }
@@ -1322,6 +1605,11 @@ pub fn drain(timeout: Duration) -> Vec<Entry> {
     let mut ring = wait_for_ring(timeout);
     ring.bytes = 0;
     ring.queue.drain(..).collect()
+}
+
+/// Units waiting in the ring for the socket.
+pub fn ring_len() -> usize {
+    RING.lock().unwrap_or_else(|e| e.into_inner()).queue.len()
 }
 
 /// Take one unit without pulling pending units out of the ring.
@@ -1516,9 +1804,16 @@ mod encoder {
         }
 
         /// Puts a frame in the slot; the frame it replaces is dropped.
-        fn put(&self, job: Job) {
+        fn put(&self, mut job: Job) {
             let bytes = job.pixels.len();
-            let replaced = self.slot.lock().unwrap_or_else(|e| e.into_inner()).replace(job);
+            let mut slot = self.slot.lock().unwrap_or_else(|e| e.into_inner());
+            // A frame replaced before the thread took it hands its
+            // recovery on to the frame that replaces it.
+            if let Some(old) = slot.as_ref() {
+                job.recovery = job.recovery.max(old.recovery);
+            }
+            let replaced = slot.replace(job);
+            drop(slot);
             super::INBOX_BYTES.store(bytes, Ordering::Relaxed);
             if replaced.is_some() {
                 super::REPLACED.fetch_add(1, Ordering::Relaxed);
@@ -1533,8 +1828,10 @@ mod encoder {
         profile: Profile,
         record: RenderRecord,
         /// The sidecar's input rows: NV12 under the immersive profile,
-        /// RGBA under the preview's.
+        /// RGBA under the preview's (P010 when `ten_bit`).
         pixels: Vec<u8>,
+        /// The rows (or the landed picture) are P010 for a Main10 session.
+        ten_bit: bool,
         /// The immersive picture the readback already wrote into a pool
         /// buffer of the in-process session, in place of `pixels` (empty).
         landed: Option<super::Landed>,
@@ -1543,6 +1840,8 @@ mod encoder {
         /// doing (a new sidecar's first write blocks while VideoToolbox
         /// starts, longer than [`GAP`]).
         gap: Duration,
+        /// A recovery the eye wire asked for (`super::RECOVERY_*`, 0 none).
+        recovery: u8,
     }
 
     /// When the render thread last offered a frame.
@@ -1612,6 +1911,7 @@ mod encoder {
         let stopped = Arc::new(AtomicBool::new(false));
         let reader_stopped = Arc::clone(&stopped);
         let reader = match thread::Builder::new().name("head-eyes-read".to_owned()).spawn(move || {
+            background::raise_current();
             let result = if let Some(rows) = rows {
                 packet_pipe::read_packets(BufReader::new(rows), stdout, |packet| {
                     let record = PENDING.lock().unwrap_or_else(|e| e.into_inner()).pop_front();
@@ -1814,6 +2114,7 @@ mod encoder {
         let short = match &pixels {
             Pixels::Rgba(rgba) => rgba.len() < width * height * 4,
             Pixels::Nv12(nv12) => nv12.len() < nv12_bytes,
+            Pixels::P010(p010) => p010.len() < nv12_bytes * 2,
             Pixels::Landed(_) => false,
         };
         if width == 0 || height == 0 || short {
@@ -1822,7 +2123,10 @@ mod encoder {
         THREAD.call_once(|| {
             let _ = thread::Builder::new()
                 .name("head-eyes-encode".to_owned())
-                .spawn(run);
+                .spawn(|| {
+                    background::raise_current();
+                    run()
+                });
         });
         // The immersive frame goes whole (cropped to even sizes for 4:2:0);
         // the preview's is halved.
@@ -1835,7 +2139,14 @@ mod encoder {
         // A new client or epoch: past the gap, so the session forces a
         // key picture (a sidecar is restarted, its first unit a key).
         let gap = if super::profile() == Profile::Immersive && super::KEY.take() { GAP * 2 } else { gap };
-        let Some(job) = job_for(super::profile(), size, pixels, record, gap) else { return };
+        let recovery = if super::profile() == Profile::Immersive { super::take_recovery() } else { 0 };
+        let Some(mut job) = job_for(super::profile(), size, pixels, record, gap) else {
+            if recovery != 0 {
+                super::request_recovery(recovery == super::RECOVERY_KEY);
+            }
+            return;
+        };
+        job.recovery = recovery;
         INBOX.put(job);
     }
 
@@ -1845,15 +2156,21 @@ mod encoder {
         use super::Pixels;
         let (width, height) = (size.0 as usize, size.1 as usize);
         let nv12_bytes = gfx::nv12::nv12_len((size.0 & !1, size.1 & !1));
+        let depth = super::rgba_depth();
         Some(match (profile, pixels) {
             // The renderer's NV12, whole.
             (Profile::Immersive, Pixels::Nv12(mut nv12)) => {
                 nv12.truncate(nv12_bytes);
-                Job { size: (size.0 & !1, size.1 & !1), profile: Profile::Immersive, record, pixels: nv12, landed: None, gap }
+                Job { size: (size.0 & !1, size.1 & !1), profile: Profile::Immersive, record, pixels: nv12, ten_bit: false, landed: None, gap, recovery: 0 }
+            }
+            // The renderer's P010, whole.
+            (Profile::Immersive, Pixels::P010(mut p010)) => {
+                p010.truncate(nv12_bytes * 2);
+                Job { size: (size.0 & !1, size.1 & !1), profile: Profile::Immersive, record, pixels: p010, ten_bit: true, landed: None, gap, recovery: 0 }
             }
             // The readback's own write into the session's pool buffer.
             (Profile::Immersive, Pixels::Landed(landed)) => {
-                Job { size: (size.0 & !1, size.1 & !1), profile: Profile::Immersive, record, pixels: Vec::new(), landed: Some(landed), gap }
+                Job { size: (size.0 & !1, size.1 & !1), profile: Profile::Immersive, record, pixels: Vec::new(), ten_bit: landed.ten_bit(), landed: Some(landed), gap, recovery: 0 }
             }
             // An RGBA frame under the immersive profile (`vr.capture`'s
             // readback, `head.testcard`, a size the compute pass cannot
@@ -1863,21 +2180,25 @@ mod encoder {
                 size: (size.0 & !1, size.1 & !1),
                 profile: Profile::Immersive,
                 record,
-                pixels: gfx::nv12::reference(size, &rgba),
+                pixels: gfx::nv12::reference_at(size, &rgba, depth),
+                ten_bit: depth == gfx::nv12::Depth::Ten,
                 landed: None,
                 gap,
+                recovery: 0,
             },
             (Profile::Preview, Pixels::Rgba(rgba)) => Job {
                 size: ((size.0 / 2) & !1, (size.1 / 2) & !1),
                 profile: Profile::Preview,
                 record,
                 pixels: halved(width, height, &rgba),
+                ten_bit: false,
                 landed: None,
                 gap,
+                recovery: 0,
             },
             // NV12 for a preview the profile changed to after the read
             // was asked: the next frame is asked in RGBA.
-            (Profile::Preview, Pixels::Nv12(_) | Pixels::Landed(_)) => return None,
+            (Profile::Preview, Pixels::Nv12(_) | Pixels::P010(_) | Pixels::Landed(_)) => return None,
         })
     }
 
@@ -1911,7 +2232,7 @@ mod encoder {
         #[cfg(target_os = "macos")]
         let mut direct: Option<super::vt::Session> = None;
         loop {
-            let Some(Job { size, profile, record, pixels, landed, gap }) = INBOX.take() else {
+            let Some(Job { size, profile, record, pixels, ten_bit, landed, gap, recovery }) = INBOX.take() else {
                 // Nobody is watching: no process, no session, no pool.
                 stop_sidecar(&mut sidecar);
                 #[cfg(target_os = "macos")]
@@ -1929,7 +2250,7 @@ mod encoder {
                 if profile != Profile::Immersive {
                     direct = None;
                 } else if !DIRECT_OFF.load(Ordering::Relaxed) {
-                    match feed_direct(&mut direct, size, settings, gap, &pixels, landed, record) {
+                    match feed_direct(&mut direct, size, settings, gap, recovery, &pixels, ten_bit, landed, record) {
                         Ok(()) => {
                             // The session has the stream: a sidecar left
                             // from a preview or an earlier fallback is an
@@ -1948,6 +2269,11 @@ mod encoder {
                     }
                 }
             }
+            // P010 rows are for the in-process Main10 session; the sidecar
+            // takes NV12, and the next frame is read as that.
+            if ten_bit {
+                continue;
+            }
             // A picture the readback wrote into a pool buffer has no rows
             // for the sidecar: the frame is lost with the session.
             if pixels.is_empty() {
@@ -1962,7 +2288,7 @@ mod encoder {
             let stale = |live: &Sidecar| {
                 live.size != size
                     || live.profile != profile
-                    || (profile == Profile::Immersive && (gap > GAP || live.settings != settings))
+                    || (profile == Profile::Immersive && (gap > GAP || recovery != 0 || live.settings != settings))
             };
             if sidecar.as_ref().is_none_or(stale) {
                 stop_sidecar(&mut sidecar);
@@ -1994,18 +2320,28 @@ mod encoder {
     #[cfg(target_os = "macos")]
     static DIRECT_OFF: AtomicBool = AtomicBool::new(false);
 
+    /// The in-process session is not the encoder (it failed, so the ffmpeg
+    /// sidecar is): the stream is NV12 ([`super::wants_ten_bit`]).
+    #[cfg(target_os = "macos")]
+    pub fn direct_off() -> bool {
+        DIRECT_OFF.load(Ordering::Relaxed)
+    }
+
     /// One immersive frame through the in-process session, made (or
     /// remade, for a new size or bitrate) as needed. A feed that went
     /// quiet for [`GAP`] gets a key picture, as a fresh sidecar's first
     /// unit was. The session's units are stamped with the records of the
     /// frames fed, in order (no reordering), as the sidecar's were.
     #[cfg(target_os = "macos")]
+    #[allow(clippy::too_many_arguments)]
     fn feed_direct(
         direct: &mut Option<super::vt::Session>,
         size: (u32, u32),
         settings: ImmersiveSettings,
         gap: Duration,
+        recovery: u8,
         pixels: &[u8],
+        ten_bit: bool,
         landed: Option<super::Landed>,
         record: RenderRecord,
     ) -> Result<(), String> {
@@ -2015,7 +2351,7 @@ mod encoder {
         if let Some(landed) = landed {
             let fits = direct
                 .as_ref()
-                .is_some_and(|live| landed_fits((live.size, live.mbps, live.epoch), (size, settings.mbps, settings.epoch)));
+                .is_some_and(|live| live.ten_bit == ten_bit && landed_fits((live.size, live.mbps, live.epoch), (size, settings.mbps, settings.epoch)));
             if !fits {
                 // A new client or rate bumped the epoch (or the session is
                 // gone) while the readback went on writing into the old
@@ -2031,14 +2367,16 @@ mod encoder {
                 return Ok(());
             }
             let live = direct.as_mut().expect("fits");
+            let force_key = prepare(live, settings, gap > GAP, recovery, record.frame_id)?;
             keep_pending(record);
             super::latency::submitted(record.frame_id);
-            return live.encode_picture(landed.0, gap > GAP);
+            return live.encode_picture(landed.0, force_key);
         }
         let mut force_key = gap > GAP;
+        let mut recovery = recovery;
         let stale = direct
             .as_ref()
-            .is_some_and(|live| live.size != size || live.mbps != settings.mbps || live.epoch != settings.epoch);
+            .is_some_and(|live| live.size != size || live.epoch != settings.epoch || live.ten_bit != ten_bit);
         if stale {
             *direct = None;
         }
@@ -2047,33 +2385,91 @@ mod encoder {
             PENDING.lock().unwrap_or_else(|e| e.into_inner()).clear();
             // Its units carry this epoch, so a later epoch (a new client)
             // gets a session of its own, whose first picture is a key.
-            let mut made = super::vt::Session::new(
+            let made = super::vt::Session::new(
                 size,
                 settings.mbps,
-                Box::new(move |unit| {
+                ten_bit,
+                Box::new(move |unit, ltr_token| {
                     let record = PENDING.lock().unwrap_or_else(|e| e.into_inner()).pop_front();
                     let unit = stamp_packet(unit, record, &mut HUD.lock().unwrap_or_else(|e| e.into_inner()), Codec::Hevc);
-                    push_as(unit, Codec::Hevc, epoch);
+                    let meta = super::UnitMeta { refresh: false, ltr_token: ltr_token.map_or(0, |t| t as u64) };
+                    super::push_unit(unit, Codec::Hevc, epoch, meta);
                 }),
-            )?;
+            );
+            let mut made = match made {
+                Ok(made) => made,
+                Err(why) if ten_bit => {
+                    // The one named fallback for Main10: this Mac's
+                    // VideoToolbox refused it, so the stream is eight-bit
+                    // from the next frame (the rows of this one are P010,
+                    // which an eight-bit session cannot take).
+                    eprintln!("head eyes: VideoToolbox refused HEVC Main10 ({why}); streaming 8-bit Main");
+                    super::TEN_REFUSED.store(true, Ordering::Relaxed);
+                    super::unlend();
+                    return Ok(());
+                }
+                Err(why) => return Err(why),
+            };
             made.epoch = epoch;
+            super::LTR_ON.store(made.ltr, Ordering::Relaxed);
+            static LTR_SAID: AtomicBool = AtomicBool::new(false);
+            if !LTR_SAID.swap(true, Ordering::Relaxed) {
+                if made.ltr {
+                    eprintln!("head eyes: long-term references on: a lost frame is recovered by a refresh P frame");
+                } else {
+                    eprintln!("head eyes: VideoToolbox refused EnableLTR: a lost frame is recovered by a key picture");
+                }
+            }
+            // A fresh session's tokens start over.
+            super::LTR_ACKS.lock().unwrap_or_else(|e| e.into_inner()).clear();
             *direct = Some(made);
+            // Its first picture is a key: nothing left to recover.
             force_key = false;
+            recovery = 0;
         }
         let live = direct.as_mut().expect("just made");
         if let Ok(lender) = live.lend() {
             super::lend(lender);
         }
+        let force_key = prepare(live, settings, force_key, recovery, record.frame_id)?;
         keep_pending(record);
         super::latency::submitted(record.frame_id);
         live.encode(pixels, force_key)
     }
 
+    /// Readies the live session for one frame: the rate in force (set in
+    /// place), the LTR tokens the headset decoded, and the recovery asked
+    /// for. Whether the frame is to be a key.
+    #[cfg(target_os = "macos")]
+    fn prepare(
+        live: &mut super::vt::Session,
+        settings: ImmersiveSettings,
+        force_key: bool,
+        recovery: u8,
+        frame_id: u64,
+    ) -> Result<bool, String> {
+        if live.mbps != settings.mbps {
+            live.set_rate(settings.mbps)?;
+        }
+        live.acknowledge(std::mem::take(&mut *super::LTR_ACKS.lock().unwrap_or_else(|e| e.into_inner())));
+        let key = force_key || recovery == super::RECOVERY_KEY || (recovery == super::RECOVERY_REFRESH && !live.ltr);
+        if !key && recovery == super::RECOVERY_REFRESH {
+            live.request_refresh();
+            let mut ids = super::REFRESH_IDS.lock().unwrap_or_else(|e| e.into_inner());
+            if ids.len() >= 8 {
+                ids.pop_front();
+            }
+            ids.push_back(frame_id);
+        }
+        Ok(key)
+    }
+
     /// Whether a picture written into a live session's pool is for the
-    /// session wanted: its size, bitrate and epoch the same.
+    /// session wanted: its size and epoch the same (a new rate is set on
+    /// the live session, [`prepare`]).
     #[cfg(any(target_os = "macos", test))]
     pub fn landed_fits(live: ((u32, u32), u32, u64), want: ((u32, u32), u32, u64)) -> bool {
-        live == want
+        live.0 == want.0 && live.2 == want.2
     }
 
     /// The browser preview uses an elementary H.264 stream and splits it
@@ -2200,19 +2596,39 @@ mod encoder {
         }
 
         #[test]
+        fn a_p010_frame_is_a_ten_bit_job_and_never_goes_to_the_preview() {
+            let size = (8u32, 4u32);
+            let rgba: Vec<u8> = (0..size.0 * size.1).flat_map(|i| [i as u8 * 7, 200, 255 - i as u8, 255]).collect();
+            let ten = gfx::nv12::reference_at(size, &rgba, gfx::nv12::Depth::Ten);
+            assert_eq!(ten.len(), gfx::nv12::frame_len(size, gfx::nv12::Depth::Ten));
+            let job = |profile, pixels| job_for(profile, size, pixels, Default::default(), Duration::ZERO);
+            let from_gpu = job(Profile::Immersive, crate::head_eyes::Pixels::P010(ten.clone())).expect("a job");
+            assert!(from_gpu.ten_bit, "the session is remade at ten bits for it");
+            assert_eq!((from_gpu.size, from_gpu.pixels.as_slice()), (size, ten.as_slice()));
+            let eight = job(Profile::Immersive, crate::head_eyes::Pixels::Nv12(gfx::nv12::reference(size, &rgba))).expect("a job");
+            assert!(!eight.ten_bit);
+            assert!(job(Profile::Preview, crate::head_eyes::Pixels::P010(ten)).is_none());
+        }
+
+        #[test]
         fn the_inbox_hands_the_encoder_the_newest_frame() {
             let job = |n: u32| Job {
                 size: (n, n),
                 profile: Profile::Immersive,
                 record: Default::default(),
                 pixels: Vec::new(),
+                ten_bit: false,
                 landed: None,
                 gap: Duration::ZERO,
+                recovery: 0,
             };
-            INBOX.put(job(2));
+            // A replaced frame's recovery request carries to its successor.
+            INBOX.put(Job { recovery: super::super::RECOVERY_REFRESH, ..job(2) });
             INBOX.put(job(4));
             INBOX.put(job(6));
-            assert_eq!(INBOX.take().expect("a frame waits").size, (6, 6), "the older frames were replaced");
+            let taken = INBOX.take().expect("a frame waits");
+            assert_eq!(taken.size, (6, 6), "the older frames were replaced");
+            assert_eq!(taken.recovery, super::super::RECOVERY_REFRESH, "the recovery was not lost with its frame");
             assert_eq!(super::super::REPLACED.load(Ordering::Relaxed), 2);
         }
 
@@ -2246,8 +2662,10 @@ mod encoder {
                     profile: Profile::Immersive,
                     record: Default::default(),
                     pixels: vec![0; 6],
+                    ten_bit: false,
                     landed: None,
                     gap: Duration::ZERO,
+                    recovery: 0,
                 });
                 keep_pending(Default::default());
                 super::super::push_as(vec![0, 0, 0, 1, 0x40, n as u8], Codec::Hevc, 1);
@@ -2626,15 +3044,29 @@ mod tests {
     }
 
     #[test]
+    fn a_frame_that_redrew_a_stale_pose_is_not_measured() {
+        let now = Instant::now();
+        let old = now - latency::STALE_POSE - std::time::Duration::from_secs(17);
+        assert!(latency::pose_is_stale(old, now));
+        assert!(!latency::pose_is_stale(now - std::time::Duration::from_millis(40), now));
+        let stamps = ReadStamps { submitted: Some(now), gpu_done: Some(now), mapped: Some(now) };
+        latency::fed(0x57a1e, 1, Some(old), Some(now), stamps, now);
+        assert!(latency::pose_received(0x57a1e).is_none(), "the stale frame took no stage");
+        latency::fed(0x57a1f, 2, Some(now), Some(now), stamps, now);
+        assert!(latency::pose_received(0x57a1f).is_some());
+        latency::sent(0x57a1f);
+    }
+
+    #[test]
     fn the_latency_line_counts_from_the_pose_to_the_socket() {
         let frame = 0xfeed;
         let pose_id = 0xbeef;
         let pose_at = Instant::now();
-        latency::fed(frame, pose_id, Some(pose_at), Some(pose_at), (Some(pose_at), Some(pose_at)), Instant::now());
+        latency::fed(frame, pose_id, Some(pose_at), Some(pose_at), ReadStamps { submitted: Some(pose_at), gpu_done: Some(pose_at), mapped: Some(pose_at) }, Instant::now());
         latency::encoded(frame);
         latency::sent(frame);
         // A floating frame (no pose) is not measured.
-        latency::fed(8, 0, None, None, (None, None), Instant::now());
+        latency::fed(8, 0, None, None, ReadStamps::default(), Instant::now());
         latency::sent(8);
         let line = latency::line().expect("one frame finished");
         assert!(line.contains("over 1 frames"), "{line}");
@@ -2659,12 +3091,30 @@ mod tests {
         assert_eq!(next_record((8, 8)).0.frame_id, record.frame_id + 1);
     }
 
+    /// An inset atlas's record names the warped eyes' rects, the insets'
+    /// column and their windows; without a layout the halves stay.
+    #[test]
+    fn an_inset_layout_names_the_eyes_and_the_insets() {
+        let (mut record, _, _) = next_record((3108, 1922));
+        let warp = gfx::foveation::Warp::with_inset((3022, 3460), (1678, 1922), (752, 752));
+        let fovs = [[-0.35, 0.35, 0.35, -0.35]; 2];
+        set_layout(&mut record, Some(warp), Some(fovs));
+        assert_eq!((record.rects[1].x, record.rects[1].w, record.rects[1].h), (1678, 1678, 1922));
+        let inset = record.inset.expect("insets");
+        assert_eq!((inset.rects[0].x, inset.rects[0].y, inset.rects[1].y, inset.rects[1].w), (3356, 0, 752, 752));
+        assert_eq!(inset.fovs, fovs);
+        assert!(!record.foveation.is_none());
+        let (mut plain, _, _) = next_record((3840, 1920));
+        set_layout(&mut plain, None, Some(fovs));
+        assert_eq!((plain.rects[1].x, plain.inset), (1920, None));
+    }
+
     /// With no in-process session live there is no pool to write into: the
     /// readback keeps its `Vec`.
     #[cfg(feature = "gpu")]
     #[test]
     fn no_session_lends_no_landing() {
-        assert!(landing().is_none());
+        assert!(landing(false).is_none());
     }
 
     /// The readback's sink writes the mapped NV12 into a pool buffer of
@@ -2676,10 +3126,10 @@ mod tests {
     fn a_readback_lands_in_the_sessions_pool_buffer_and_encodes() {
         use gfx::readback::RowSink;
         let size = (256u32, 128u32);
-        let Ok(mut session) = vt::Session::new(size, 10, Box::new(|_| {})) else { return };
+        let Ok(mut session) = vt::Session::new(size, 10, false, Box::new(|_, _| {})) else { return };
         let Ok(lender) = session.lend() else { return };
         let slot = Slot::default();
-        let mut sink = Landing { lender, slot: slot.clone() };
+        let mut sink = Landing { lender, slot: slot.clone(), ten_bit: false, lent: None };
         let nv12 = vec![0x80u8; (size.0 * size.1 * 3 / 2) as usize];
         assert!(!sink.take(&nv12, (128, 128)), "a size the session is not for");
         assert!(!sink.take(&nv12[..10], size), "too few bytes");
@@ -2687,7 +3137,7 @@ mod tests {
         assert!(sink.take(&nv12, size));
         let landed = slot.lock().unwrap().take().expect("the picture is in the slot");
         session.encode_picture(landed.0, true).expect("a pool buffer encodes as it is");
-        let other = vt::Session::new((128, 128), 10, Box::new(|_| {}));
+        let other = vt::Session::new((128, 128), 10, false, Box::new(|_, _| {}));
         if let Ok(mut other) = other {
             assert!(sink.take(&nv12, size));
             let landed = slot.lock().unwrap().take().expect("a picture");
@@ -2695,18 +3145,69 @@ mod tests {
         }
     }
 
+    /// The zero-copy route end to end, NV12 (Main) and P010 (Main10): the
+    /// sink lends a pool buffer's IOSurface, the GPU's pass writes its
+    /// planes at the session's depth, `written` leaves the picture in the
+    /// slot and the session encodes it. A size or depth the session is not
+    /// for lends nothing, and `unwritten` drops the lent buffer. Skips where
+    /// VideoToolbox makes no session of that depth or there is no GPU.
+    #[cfg(all(feature = "gpu", target_os = "macos"))]
+    #[test]
+    fn the_gpu_writes_a_pool_buffer_and_the_session_encodes_it() {
+        use gfx::nv12::Depth;
+        use gfx::readback::RowSink;
+        let size = (256u32, 128u32);
+        let Ok(ctx) = gfx::GfxContext::headless() else { return };
+        for (ten_bit, depth, other) in [(false, Depth::Eight, Depth::Ten), (true, Depth::Ten, Depth::Eight)] {
+            let Ok(mut session) = vt::Session::new(size, 10, ten_bit, Box::new(|_, _| {})) else { continue };
+            let Ok(lender) = session.lend() else { continue };
+            let slot = Slot::default();
+            let mut sink = Landing { lender, slot: slot.clone(), ten_bit, lent: None };
+            assert!(sink.surface((128, 128), depth).is_none(), "a size the session is not for");
+            assert!(sink.surface(size, other).is_none(), "a depth the session is not for");
+            sink.surface(size, depth).expect("the pool's buffers are IOSurface NV12 or P010");
+            sink.unwritten();
+            assert!(!sink.written(), "nothing lent after unwritten");
+            let surface = sink.surface(size, depth).expect("lends again");
+            let Ok(planes) = (unsafe { gfx::surface::nv12_planes(&ctx.device, surface, size, depth) }) else { continue };
+            let grey = vec![0x80u8; (size.0 * size.1 * 4) as usize];
+            let texture = ctx.device.create_texture(&wgpu::TextureDescriptor {
+                label: Some("zero-copy test"),
+                size: wgpu::Extent3d { width: size.0, height: size.1, depth_or_array_layers: 1 },
+                mip_level_count: 1,
+                sample_count: 1,
+                dimension: wgpu::TextureDimension::D2,
+                format: wgpu::TextureFormat::Rgba8Unorm,
+                usage: wgpu::TextureUsages::COPY_DST | wgpu::TextureUsages::TEXTURE_BINDING,
+                view_formats: &[],
+            });
+            ctx.queue.write_texture(
+                texture.as_image_copy(),
+                &grey,
+                wgpu::TexelCopyBufferLayout { offset: 0, bytes_per_row: Some(size.0 * 4), rows_per_image: Some(size.1) },
+                wgpu::Extent3d { width: size.0, height: size.1, depth_or_array_layers: 1 },
+            );
+            let mut pass = gfx::nv12::Nv12Pass::new(&ctx.device);
+            pass.convert_into(&ctx, &texture, &gfx::foveation::Warp::none(size), &planes).expect("converts into the surface");
+            ctx.device.poll(wgpu::PollType::wait_indefinitely()).expect("poll");
+            assert!(sink.written());
+            let landed = slot.lock().unwrap().take().expect("the picture is in the slot");
+            session.encode_picture(landed.0, true).expect("the GPU-written buffer encodes");
+        }
+    }
+
     /// Off an answered draw nothing is warped: the rows go as read, and
     /// the renderer's NV12 keeps its size with no foveation named.
     #[test]
     fn a_frame_without_a_draw_is_sent_as_read() {
-        let (size, pixels, foveation) = stream_pixels((8, 4), vec![0; 8 * 4 * 4], false, None);
+        let (size, pixels, layout) = stream_pixels((8, 4), vec![0; 8 * 4 * 4], None, None);
         assert_eq!(size, (8, 4));
         assert!(matches!(pixels, Pixels::Rgba(_)));
-        assert!(foveation.is_none());
-        let (size, pixels, foveation) = stream_pixels((8, 4), vec![0; 48], true, None);
+        assert!(layout.is_none());
+        let (size, pixels, layout) = stream_pixels((8, 4), vec![0; 48], Some(gfx::nv12::Depth::Eight), None);
         assert_eq!(size, (8, 4));
         assert!(matches!(pixels, Pixels::Nv12(_)));
-        assert!(foveation.is_none());
+        assert!(layout.is_none());
     }
 
     #[test]

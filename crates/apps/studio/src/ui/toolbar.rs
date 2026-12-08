@@ -29,6 +29,8 @@ enum Tool {
     BlockoutBrush,
     /// The Plan tool: marks drawn on the draft (`app::plan_marks`).
     BlockoutPlan,
+    /// Forge mode: the scenario edited as a map variant (`app::forge_mode`).
+    Forge,
     Move,
     Rotate,
     Scale,
@@ -60,13 +62,14 @@ enum Group {
 }
 
 impl Tool {
-    const ALL: [Tool; 21] = [
+    const ALL: [Tool; 22] = [
         Tool::Objects,
         Tool::Geometry,
         Tool::Blockout,
         Tool::BlockoutCut,
         Tool::BlockoutBrush,
         Tool::BlockoutPlan,
+        Tool::Forge,
         Tool::Move,
         Tool::Rotate,
         Tool::Scale,
@@ -87,7 +90,7 @@ impl Tool {
     #[cfg(test)]
     fn group(self) -> Group {
         match self {
-            Tool::Objects | Tool::Geometry | Tool::Blockout | Tool::BlockoutCut | Tool::BlockoutBrush | Tool::BlockoutPlan => Group::Mode,
+            Tool::Objects | Tool::Geometry | Tool::Blockout | Tool::BlockoutCut | Tool::BlockoutBrush | Tool::BlockoutPlan | Tool::Forge => Group::Mode,
             Tool::Move | Tool::Rotate | Tool::Scale | Tool::Axes | Tool::Drop => Group::Transform,
             Tool::Snap | Tool::Options => Group::Snap,
             Tool::Place | Tool::Volume | Tool::Delete | Tool::Duplicate => Group::Place,
@@ -107,6 +110,7 @@ impl Tool {
             Tool::BlockoutCut => "Block-out: new brushes cut",
             Tool::BlockoutBrush => "Block-out: brush tool",
             Tool::BlockoutPlan => "Block-out: draw the plan",
+            Tool::Forge => "Forge: edit the map as a variant",
             Tool::Move => "Move",
             Tool::Rotate => "Rotate",
             Tool::Scale => "Scale",
@@ -177,14 +181,24 @@ pub(super) fn draw(
         + controls::switch_width(ui, "Cut brush") + spacing
         + controls::button_width(ui, "Plan")
         + rule_extra;
-    let extra: &[Tool] = if app.blockout.on && !narrow
+    const FORGE: &[Tool] = &[Tool::Forge];
+    let forge_width = controls::button_width(ui, "Forge") + rule_extra;
+    let extra: &[Tool] = if app.forge_mode_on() && !narrow
+        && available >= forge_width + controls::button_width(ui, "Select")
+    {
+        FORGE
+    } else if app.blockout.on && !narrow
         && available >= blockout_width + controls::button_width(ui, "Select")
     {
         BLOCKOUT
     } else {
         &[]
     };
-    let mut room = available - if extra.is_empty() { 0.0 } else { blockout_width };
+    let mut room = available - match extra {
+        [] => 0.0,
+        [Tool::Forge] => forge_width,
+        _ => blockout_width,
+    };
     let shown = if narrow {
         ((room / (theme::control_h() + spacing)).floor() as usize).min(3)
     } else {
@@ -218,6 +232,8 @@ pub(super) fn draw(
         }
         drawn = true;
         last_group = group_of(tool);
+        let forge_why = forge_off(app, tool);
+        let forge_guard = ui.begin_disabled_with_cond(forge_why.is_some());
         match tool {
             Tool::Objects if narrow => draw_tool(ui, app, viewport, actions, hint, Tool::Objects),
             Tool::Move | Tool::Rotate | Tool::Axes if narrow => draw_tool(ui, app, viewport, actions, hint, tool),
@@ -257,6 +273,8 @@ pub(super) fn draw(
             }
             _ => draw_tool(ui, app, viewport, actions, hint, tool),
         }
+        drop(forge_guard);
+        forge_hint(ui, hint, forge_why);
     }
     for (i, &tool) in extra.iter().enumerate() {
         if drawn && i == 0 {
@@ -358,7 +376,8 @@ fn begin_sub<'ui>(ui: &'ui Ui, id: &str) -> Option<dear_imgui_rs::PopupToken<'ui
 }
 
 /// The groups More lists, in order, and the tools under each.
-const MORE_GROUPS: [(&str, &[Tool]); 5] = [
+const MORE_GROUPS: [(&str, &[Tool]); 6] = [
+    ("Forge", &[Tool::Forge]),
     ("Block-out", &[Tool::Blockout, Tool::BlockoutBrush, Tool::BlockoutCut, Tool::BlockoutPlan]),
     ("Select and transform", &[Tool::Objects, Tool::Geometry, Tool::Move, Tool::Rotate, Tool::Scale, Tool::Axes, Tool::Drop]),
     ("Precision", &[Tool::Snap, Tool::Options]),
@@ -372,19 +391,27 @@ fn more_rows(app: &mut App, viewport: &ViewportView, narrow: bool, hidden: &[Too
     let open = app.session.is_open() || app.loaded_halo1().is_some();
     let mut find: Vec<MenuRow<More>> = Vec::new();
     if narrow && open {
-        find.push(MenuItem::new(More::Find, "more-find", icon::SEARCH, "Find placements\u{2026}", "Search the level's placements by name or type").row());
+        find.push(MenuItem::new(More::Find, "more-find", icon::SEARCH, "Find placements\u{2026}", "Search the level's placements by name or type")
+            .shortcut(crate::app::shortcuts::text(crate::app::shortcuts::Command::Find))
+            .row());
         if !app.bsp_groups().is_empty() {
-            find.push(MenuItem::new(More::Bsps, "more-bsps", icon::MAP, "BSPs\u{2026}", "Switch BSP or pick an area of geometry").row());
+            find.push(MenuItem::new(More::Bsps, "more-bsps", icon::MAP, "BSPs\u{2026}", "Switch BSP or pick an area of geometry")
+                .shortcut(crate::app::shortcuts::text(crate::app::shortcuts::Command::Tool("bsps")))
+                .row());
         }
     }
     if hidden.contains(&Tool::Place) {
         find.push(tool_row(app, viewport, Tool::Place).row());
     }
     if app.session.is_open() && app.loaded_halo1().is_none() {
-        find.push(MenuItem::new(More::MapText, "add-map-text", icon::SCROLL, "Add map text\u{2026}", "Click the level to pin a note of text there").row());
+        find.push(MenuItem::new(More::MapText, "add-map-text", icon::SCROLL, "Add map text\u{2026}", "Click the level to pin a note of text there")
+            .shortcut(crate::app::shortcuts::text(crate::app::shortcuts::Command::Tool("map-text")))
+            .row());
     }
     if app.loaded_halo1().is_none() && crate::app::places::here_map(app).is_some() {
-        find.push(MenuItem::new(More::NewTag, "new-map-tag", icon::PLUS, "New scenario tag\u{2026}", "Make a tag that lives in this scenario only").row());
+        find.push(MenuItem::new(More::NewTag, "new-map-tag", icon::PLUS, "New scenario tag\u{2026}", "Make a tag that lives in this scenario only")
+            .shortcut(crate::app::shortcuts::text(crate::app::shortcuts::Command::Tool("new-tag")))
+            .row());
     }
     let mut rows = Vec::new();
     if !find.is_empty() {
@@ -402,8 +429,159 @@ fn more_rows(app: &mut App, viewport: &ViewportView, narrow: bool, hidden: &[Too
     rows
 }
 
+/// Why Forge mode does not offer `tool`, when the mode is on.
+fn forge_off(app: &App, tool: Tool) -> Option<&'static str> {
+    use crate::app::forge_mode as fm;
+    if !app.forge_mode_on() {
+        return None;
+    }
+    match tool {
+        Tool::Geometry => Some(fm::GEOMETRY),
+        Tool::Blockout | Tool::BlockoutCut | Tool::BlockoutBrush | Tool::BlockoutPlan => Some(fm::NO_BLOCKOUT),
+        Tool::Scale => Some("A map variant has no scale"),
+        Tool::Drop | Tool::Place | Tool::Delete | Tool::Duplicate => Some(fm::USE_PANEL),
+        Tool::Volume => Some(fm::VOLUMES),
+        Tool::Ground => Some(fm::AI),
+        _ => None,
+    }
+}
+
+/// The reason a tool is off, as the status hint and a tooltip over it.
+fn forge_hint(ui: &Ui, hint: &mut Option<String>, why: Option<&str>) {
+    let Some(why) = why else { return };
+    if ui.is_item_hovered_with_flags(dear_imgui_rs::ItemHoveredFlags::ALLOW_WHEN_DISABLED) {
+        *hint = Some(why.to_owned());
+        ui.set_item_tooltip(why);
+    }
+}
+
 /// A tool as a rich row: its icon, name, what it does and its state.
 fn tool_row(app: &mut App, viewport: &ViewportView, tool: Tool) -> MenuItem<More> {
+    let why = forge_off(app, tool);
+    // The key is the one table's (`app::shortcuts`).
+    let row = tool_row_base(app, viewport, tool).shortcut(key_text(tool));
+    if why.is_some() { row.off(why) } else { row }
+}
+
+/// The id a tool's shortcut row carries in the table (`Command::Tool`).
+fn tool_id(tool: Tool) -> &'static str {
+    match tool {
+        Tool::Objects => "objects",
+        Tool::Geometry => "geometry",
+        Tool::Blockout => "blockout",
+        Tool::BlockoutCut => "cut",
+        Tool::BlockoutBrush => "brush",
+        Tool::BlockoutPlan => "plan",
+        Tool::Forge => "forge",
+        Tool::Move => "move",
+        Tool::Rotate => "rotate",
+        Tool::Scale => "scale",
+        Tool::Axes => "axes",
+        Tool::Drop => "drop",
+        Tool::Snap => "snap",
+        Tool::Options => "options",
+        Tool::Place => "place",
+        Tool::Volume => "volume",
+        Tool::Delete => "delete",
+        Tool::Duplicate => "duplicate",
+        Tool::View => "view",
+        Tool::Camera => "camera",
+        Tool::Ground => "ground",
+        Tool::Inspect => "inspect",
+    }
+}
+
+/// The key of a tool, from the table: a gizmo, snap, duplicate and delete
+/// have rows of their own commands, the rest a `Command::Tool` row.
+fn key_text(tool: Tool) -> String {
+    use crate::app::shortcuts::{Command as C, text};
+    match tool {
+        Tool::Move => text(C::GizmoMove),
+        Tool::Rotate => text(C::GizmoRotate),
+        Tool::Scale => text(C::GizmoScale),
+        Tool::Axes => text(C::LocalAxes),
+        Tool::Drop => text(C::SnapToGround),
+        Tool::Duplicate => text(C::Duplicate),
+        Tool::Delete => text(C::Delete),
+        other => text(C::Tool(tool_id(other))),
+    }
+}
+
+/// What a More tool's key does.
+pub(super) enum Keyed {
+    /// It acted, or was refused with the reason in the log.
+    Done,
+    /// It is a list: the viewport opens it at the cursor.
+    List,
+}
+
+/// The tool of a `Command::Tool` id.
+fn tool_of(id: &str) -> Option<Tool> {
+    Tool::ALL.into_iter().find(|t| tool_id(*t) == id)
+}
+
+/// A More row's key: what the row does when picked, run from the keyboard.
+/// A tool that opens a list answers [`Keyed::List`] (the viewport opens it
+/// at the cursor, `ui::viewport_menus`); a tool the Forge or Block-out
+/// state refuses says why, as its row does.
+pub(super) fn keyed(app: &mut App, viewport: &mut ViewportView, actions: &mut Vec<Action>, asked: &mut Asked, id: &str) -> Keyed {
+    match id {
+        "bsps" => {
+            if app.bsp_groups().is_empty() {
+                app.info("this level has no BSPs to pick");
+            } else {
+                asked.bsps = true;
+            }
+            return Keyed::Done;
+        }
+        "map-text" => {
+            if app.session.is_open() && app.loaded_halo1().is_none() {
+                viewport.arm_map_text(app);
+            }
+            return Keyed::Done;
+        }
+        "new-tag" => {
+            if app.loaded_halo1().is_none()
+                && let Some(map) = crate::app::places::here_map(app)
+            {
+                super::new_tag::open(app, crate::app::assets::NewTagScope::Map(map));
+            }
+            return Keyed::Done;
+        }
+        _ => {}
+    }
+    let Some(tool) = tool_of(id) else { return Keyed::Done };
+    if let Some(why) = forge_off(app, tool) {
+        app.info(why);
+        return Keyed::Done;
+    }
+    if matches!(tool, Tool::BlockoutBrush | Tool::BlockoutCut | Tool::BlockoutPlan) && !app.blockout.on {
+        app.info("Turn Block-out on first");
+        return Keyed::Done;
+    }
+    if sub_popup(tool).is_some() {
+        return Keyed::List;
+    }
+    run_tool(app, viewport, actions, tool);
+    Keyed::Done
+}
+
+/// The list of a tool a key opened, in the popup `ui::viewport_menus`
+/// began: the body More shows beside its row.
+pub(super) fn keyed_body(ui: &Ui, app: &mut App, viewport: &mut ViewportView, actions: &mut Vec<Action>, id: &str) {
+    let mut hint = None;
+    match tool_of(id) {
+        Some(Tool::Snap) => snap_body(ui, app, viewport, actions, &mut hint),
+        Some(Tool::Options) => super::tool_options::controls(ui, app, viewport),
+        Some(Tool::Place) => place_body(ui, app, viewport),
+        Some(Tool::View) => layers::controls(ui, app, actions),
+        Some(Tool::Camera) => camera_body(ui, app, actions),
+        Some(Tool::BlockoutBrush) => brush_body(ui, app),
+        _ => {}
+    }
+}
+
+fn tool_row_base(app: &mut App, viewport: &ViewportView, tool: Tool) -> MenuItem<More> {
     let item = |id: &str, glyph: &'static str, title: &str, explain: &str| {
         MenuItem::new(More::Tool(tool), id, glyph, title, explain)
     };
@@ -422,6 +600,8 @@ fn tool_row(app: &mut App, viewport: &ViewportView, tool: Tool) -> MenuItem<More
         Tool::BlockoutCut => item("more-cut", icon::DIFF, "Cut brush", "New brushes cut a hole in the geometry")
             .switch(app.blockout.new_cut)
             .off(blockout_off),
+        Tool::Forge => item("more-forge", icon::PENCIL_RULER, "Forge", "Edit the map as a map variant, with what a variant can hold")
+            .switch(app.forge_mode_on()),
         Tool::BlockoutPlan => item("more-plan", icon::MAP_PLUS, "Plan", "Draw regions, paths and points on the top view")
             .switch(app.plan.tool.kind.is_some())
             .off(blockout_off),
@@ -467,8 +647,13 @@ fn tool_row(app: &mut App, viewport: &ViewportView, tool: Tool) -> MenuItem<More
             .shortcut("Cmd+D")
             .off(nothing.then_some("Select a placement first")),
         Tool::View => item("more-view", icon::EYE, "View", "Shading, layers and what the viewport draws").value(app.lighting.name()),
-        Tool::Camera => item("more-camera", icon::FOCUS, "Camera", "Frame the level, fly speed and camera mode")
-            .value(app.pairing.camera.mode.label()),
+        Tool::Camera => {
+            let item = item("more-camera", icon::FOCUS, "Camera", "Frame the level, fly speed and lens");
+            match camera_choice(app) {
+                Some(label) => item.value(label),
+                None => item,
+            }
+        }
         Tool::Ground => item("more-ground", icon::FLAG, "Build AI ground", "Bake where the AI can walk in this level")
             .current(app.ground_state() == crate::app::ground::GroundState::Building),
         Tool::Inspect => item("more-inspect", icon::EYE, "Inspect", "A click on the picture picks what is under it")
@@ -487,6 +672,11 @@ fn run_tool(app: &mut App, viewport: &mut ViewportView, actions: &mut Vec<Action
             }
         }
         Tool::BlockoutCut => app.blockout.new_cut = !app.blockout.new_cut,
+        Tool::Forge => {
+            if let Err(e) = app.forge_mode_set(!app.forge_mode_on()) {
+                app.error(format!("Forge mode: {e}"));
+            }
+        }
         Tool::BlockoutPlan => {
             let kind = if app.plan.tool.kind.is_some() { None } else { Some(plan_gen::Section::Regions) };
             app.plan_tool(kind);
@@ -540,7 +730,31 @@ fn draw_tool(
     hint: &mut Option<String>,
     tool: Tool,
 ) {
+    let why = forge_off(app, tool);
+    let guard = ui.begin_disabled_with_cond(why.is_some());
+    draw_tool_base(ui, app, viewport, actions, hint, tool);
+    drop(guard);
+    forge_hint(ui, hint, why);
+}
+
+fn draw_tool_base(
+    ui: &Ui,
+    app: &mut App,
+    viewport: &mut ViewportView,
+    actions: &mut Vec<Action>,
+    hint: &mut Option<String>,
+    tool: Tool,
+) {
     match tool {
+        Tool::Forge => {
+            let on = app.forge_mode_on();
+            if controls::named_tool(ui, "Forge", "forge-mode", on) {
+                if let Err(e) = app.forge_mode_set(!on) {
+                    app.error(format!("Forge mode: {e}"));
+                }
+            }
+            describe(ui, hint, "Edit the map as a map variant: what a variant can hold");
+        }
         Tool::Objects | Tool::Geometry => {
             let mode = if tool == Tool::Objects { AreaMode::Objects } else { AreaMode::Geometry };
             let glyph = if tool == Tool::Objects { icon::CROSSHAIR } else { icon::BOX };
@@ -584,12 +798,12 @@ fn draw_tool(
         }
         Tool::Move => gizmo(ui, viewport, hint, GizmoOp::Translate, icon::MOVE, "Move (W)"),
         Tool::Rotate => gizmo(ui, viewport, hint, GizmoOp::Rotate, icon::ROTATE, "Rotate (E)"),
-        Tool::Scale => gizmo(ui, viewport, hint, GizmoOp::Scale, icon::MAXIMIZE, "Scale (R)"),
+        Tool::Scale => gizmo(ui, viewport, hint, GizmoOp::Scale, icon::MAXIMIZE, "Scale (Shift+S)"),
         Tool::Axes => {
             let (glyph, name) = if viewport.local {
-                (icon::BOX, "Local axes (X)")
+                (icon::BOX, "Local axes (Alt+X)")
             } else {
-                (icon::CROSSHAIR, "World axes (X)")
+                (icon::CROSSHAIR, "World axes (Alt+X)")
             };
             if button(ui, hint, glyph, name, name, viewport.local) {
                 viewport.local = !viewport.local;
@@ -658,7 +872,7 @@ fn draw_tool(
         Tool::Camera => {
             camera_menu(ui, app, actions);
             if ui.is_item_hovered() {
-                *hint = Some(format!("Camera mode: {}", app.pairing.camera.mode.label()));
+                *hint = Some(camera_choice(app).map_or_else(|| "The editor camera".to_owned(), |c| format!("Camera: {c}")));
             }
         }
         Tool::Ground => {
@@ -788,7 +1002,7 @@ fn place(ui: &Ui, app: &App, viewport: &mut ViewportView, hint: &mut Option<Stri
 }
 
 /// What each placeable block is, on its row.
-fn place_explain(kind: scenario_edit::BlockKind) -> &'static str {
+pub(super) fn place_explain(kind: scenario_edit::BlockKind) -> &'static str {
     use scenario_edit::BlockKind::*;
     match kind {
         StartingLocations => "Where players appear; set its team after",
@@ -824,16 +1038,45 @@ fn place_body(ui: &Ui, app: &App, viewport: &mut ViewportView) {
     }
 }
 
+/// Whether Play runs in Studio's own game: the simulation mounted, the
+/// Spartan in the level. Outside it the editor camera is the only camera.
+pub(crate) fn in_play(app: &App) -> bool {
+    !app.pairing.held
+        && app.pairing.link.as_deref().and_then(|l| l.own.as_ref()).is_some_and(|own| own.running)
+}
+
+/// Whether a connected game's stream carries players to follow (a game
+/// Studio did not start, its picture not at rest).
+fn following_offered(app: &App) -> bool {
+    !app.pairing.held
+        && app.pairing.shown.is_some()
+        && app.pairing.link.as_deref().is_none_or(|l| l.own.is_none())
+}
+
+/// What the Camera menu names as the camera in use: Play's choice
+/// (Spartan or Free cam), a connected game's follow mode, or `None` for
+/// the editor camera, the only one outside Play.
+pub(crate) fn camera_choice(app: &App) -> Option<&'static str> {
+    if in_play(app) {
+        Some(app.pairing.view.mode().label())
+    } else if following_offered(app) {
+        Some(app.pairing.camera.mode.label())
+    } else {
+        None
+    }
+}
+
 fn camera_menu(ui: &Ui, app: &mut App, actions: &mut Vec<Action>) {
-    let mode = app.pairing.camera.mode;
-    let tip = format!("Camera mode: {}", mode.label());
-    if let Some(_popup) = controls::menu(ui, "Camera", "Camera mode", &tip) {
+    let tip = "Frame the level, fly speed and lens";
+    if let Some(_popup) = controls::menu(ui, "Camera", "Camera mode", tip) {
         camera_body(ui, app, actions);
     }
 }
 
 /// The Camera list: the framing commands with their keys, the fly speed
-/// as a bar, and the camera modes as one segmented row.
+/// and the lens as bars; in Play, Spartan or Free cam as one segmented row
+/// (`play::camera::Mode::PLAY`); with a connected game's stream, its follow
+/// modes. Outside Play the editor camera is the only camera: no choice.
 fn camera_body(ui: &Ui, app: &mut App, actions: &mut Vec<Action>) {
     if ui.is_key_pressed(dear_imgui_rs::Key::Escape) {
         ui.close_current_popup();
@@ -870,14 +1113,40 @@ fn camera_body(ui: &Ui, app: &mut App, actions: &mut Vec<Action>) {
         actions.push(Action::SetFlySpeed(speed));
     }
     ui.set_item_tooltip("How fast the free camera flies, in world units a second");
-    theme::menu_group(ui, "Mode", width);
-    let mode = app.pairing.camera.mode;
-    let at = CameraMode::ALL.iter().position(|m| *m == mode).unwrap_or(0);
-    let options: Vec<&str> = labels.iter().map(String::as_str).collect();
-    if let Some(i) = controls::segmented(ui, &options, "camera-mode", at)
-        && let Err(why) = Play::set_camera_mode(app, CameraMode::ALL[i])
+    theme::menu_group(ui, "Field of view", width);
+    let mut fov = app.camera_fov();
+    ui.set_next_item_width(width);
+    if ui
+        .slider_config("##camera-fov", crate::camera::MIN_FOV, crate::camera::MAX_FOV)
+        .display_format(dear_imgui_rs::NumericFormat::new("%.0f°").expect("a valid float format"))
+        .flags(SliderFlags::ALWAYS_CLAMP)
+        .build(&mut fov)
     {
-        app.error(why);
+        actions.push(Action::SetCameraFov(fov));
+    }
+    ui.set_item_tooltip("Camera lens across a 4:3 view, as the game measures it; 70 is the game's own");
+    if in_play(app) {
+        use crate::play::camera::Mode;
+        theme::menu_group(ui, "Play", width);
+        let mode = app.pairing.view.mode();
+        let options: Vec<&str> = Mode::PLAY.iter().map(|m| m.label()).collect();
+        let at = Mode::PLAY.iter().position(|m| *m == mode).unwrap_or(1);
+        let off = ui.begin_disabled_with_cond(app.pairing.input.captured());
+        if let Some(i) = controls::segmented(ui, &options, "camera-play", at) {
+            app.pairing.view.choose(Mode::PLAY[i], None);
+        }
+        drop(off);
+        ui.set_item_tooltip("Spartan: his own view; Free cam: fly the editor camera while it runs");
+    } else if following_offered(app) {
+        theme::menu_group(ui, "Follow", width);
+        let mode = app.pairing.camera.mode;
+        let at = CameraMode::ALL.iter().position(|m| *m == mode).unwrap_or(0);
+        let options: Vec<&str> = labels.iter().map(String::as_str).collect();
+        if let Some(i) = controls::segmented(ui, &options, "camera-mode", at)
+            && let Err(why) = Play::set_camera_mode(app, CameraMode::ALL[i])
+        {
+            app.error(why);
+        }
     }
 }
 
@@ -968,6 +1237,44 @@ mod tests {
         assert_eq!(header_menus(117.0, view, camera), [Tool::View].as_slice());
         assert_eq!(header_menus(48.0, view, camera), [Tool::View].as_slice());
         assert!(header_menus(47.0, view, camera).is_empty());
+    }
+
+    /// Every row More lists has a key in the table, and a key that is the
+    /// row's own: no two rows share one, and none is a camera flying key.
+    #[test]
+    fn every_more_row_has_its_own_key() {
+        use crate::app::shortcuts::{Command as C, flies, text};
+        let mut keys: Vec<(String, String)> = Vec::new();
+        for (_, tools) in MORE_GROUPS {
+            for &tool in tools {
+                keys.push((key_text(tool), tool.title().to_owned()));
+            }
+        }
+        for id in ["bsps", "map-text", "new-tag"] {
+            keys.push((text(C::Tool(id)), id.to_owned()));
+        }
+        keys.push((text(C::Find), "find".to_owned()));
+        keys.push((text(C::Tool("place")), "place".to_owned()));
+        for (i, (key, name)) in keys.iter().enumerate() {
+            assert!(!key.is_empty(), "{name} has no key");
+            if let Some((_, other)) = keys[i + 1..].iter().find(|(k, _)| k == key) {
+                // The same row listed twice (Place is in both lists) is fine.
+                assert_eq!(name, other, "{key} is on {name} and {other}");
+            }
+        }
+        for row in crate::app::shortcuts::TABLE {
+            if let crate::app::shortcuts::Run::Shell(C::Tool(id)) = row.run {
+                assert!(!flies(row.chord), "{id} is on a flying key");
+                assert!(tool_of(id).is_some() || matches!(id, "bsps" | "map-text" | "new-tag"), "{id} names no tool");
+            }
+        }
+    }
+
+    #[test]
+    fn a_tool_id_finds_its_tool() {
+        for tool in Tool::ALL {
+            assert_eq!(tool_of(tool_id(tool)), Some(tool));
+        }
     }
 
     #[test]

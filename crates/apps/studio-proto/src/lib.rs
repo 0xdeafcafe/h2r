@@ -143,10 +143,19 @@ pub mod method {
     pub const FORGE_VARIANT_PLACE: &str = "forge.variant.place";
     pub const FORGE_VARIANT_MOVE: &str = "forge.variant.move";
     pub const FORGE_VARIANT_DELETE: &str = "forge.variant.delete";
+    pub const FORGE_VARIANT_ROTATE: &str = "forge.variant.rotate";
+    pub const FORGE_MODE: &str = "forge.mode";
+    pub const FORGE_EXPORT: &str = "forge.export";
     pub const FORGE_PALETTE: &str = "forge.palette";
     pub const FORGE_PREFAB_PLACE: &str = "forge.prefab.place";
     pub const FORGE_PREFAB_SAVE: &str = "forge.prefab.save";
     pub const FORGE_ITEMS: &str = "forge.items";
+    // The Live account Studio signs in to, and the Forge variant's upload
+    // to it (api/live_account.rs).
+    pub const FORGE_UPLOAD: &str = "forge.upload";
+    pub const LIVE_STATUS: &str = "live.status";
+    pub const LIVE_SIGN_IN: &str = "live.sign_in";
+    pub const LIVE_SIGN_OUT: &str = "live.sign_out";
     pub const ASSET_REVERT: &str = "asset.revert";
     // The package document (api/packages.rs).
     pub const PACKAGE_LIST: &str = "package.list";
@@ -190,6 +199,10 @@ pub mod method {
     pub const CHAIN_FORWARD: &str = "chain.forward";
     pub const CHAIN_CLOSE: &str = "chain.close";
     pub const CHAIN_LAYOUT: &str = "chain.layout";
+    // Where each panel sits: read the dock, set a preset, move a panel
+    // (api/layout.rs; docs/apps/studio/agent-api/agent-api-workspace.md).
+    pub const LAYOUT_GET: &str = "layout.get";
+    pub const LAYOUT_SET: &str = "layout.set";
     // The test, read-only: a node's Links column, the Library, the Live lens
     // and the Timeline (api/bench.rs; docs/apps/studio/frame.md).
     pub const NODE_COLUMN: &str = "node.column";
@@ -235,7 +248,9 @@ pub mod method {
     // paired game's `lighting.reload`, and the map's lightmap recipe.
     pub const LIGHTING_BAKE: &str = "lighting.bake";
     pub const LIGHTING_BAKE_RESULT: &str = "lighting.bake.result";
+    pub const LIGHTING_STATUS: &str = "lighting.status";
     pub const LIGHTING_BAKE_CANCEL: &str = "lighting.bake.cancel";
+    pub const LIGHTING_BAKE_QUEUE: &str = "lighting.bake.queue";
     pub const LIGHTING_BAKE_RELOAD: &str = "lighting.bake.reload";
     pub const LIGHTING_BAKE_STATUS: &str = "lighting.bake.status";
     pub const LIGHTING_BAKE_AUTO: &str = "lighting.bake.auto";
@@ -585,6 +600,8 @@ pub mod method {
     pub const GAME_PLAY: &str = "game.play";
     pub const GAME_EDIT: &str = "game.edit";
     pub const GAME_CONTROL: &str = "game.control";
+    pub const GAME_PAUSE: &str = "game.pause";
+    pub const GAME_RESUME: &str = "game.resume";
     pub const GAME_GRIP: &str = "game.grip";
     pub const GAME_VR: &str = "game.vr";
     // The VR bench (docs/apps/studio/game-view.md, "VR bench"; api/vr_bench.rs).
@@ -607,6 +624,7 @@ pub mod method {
     pub const VR_EDITOR_WEAPON: &str = "vr.editor.weapon";
     pub const VR_EDITOR_KEYS: &str = "vr.editor.keys";
     pub const VR_EDITOR_RECORD: &str = "vr.editor.record";
+    pub const VR_EDITOR_PAUSE_MENU: &str = "vr.editor.pause_menu";
     pub const GAME_SETTINGS: &str = "game.settings";
     pub const PLAY_STATE: &str = "play.state";
     pub const GAME_PREVIEW: &str = "game.preview";

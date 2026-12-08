@@ -105,6 +105,12 @@ impl Installation {
                 entry.version < 3 || film.hooks.is_some(),
                 "The film is missing its simulation hook digest."
             );
+            // The hooks this machine's games run (`film::installed`): a
+            // film recorded before a change cannot replay, so it is
+            // unavailable before Watch rather than refused after it.
+            if let Some(installed) = film::installed::read_hooks(&self.data) {
+                ensure!(!entry.predates(&installed), "{}", film::installed::OLDER_HOOKS);
+            }
             Ok(())
         };
         let mut reasons = Vec::new();
@@ -316,7 +322,8 @@ impl Session {
         } else {
             ensure!(
                 state.header.simulation_hooks.as_ref() == Some(&actual),
-                "{BREAKING_CHANGE} Installed simulation hooks differ from the film."
+                "{}",
+                film::installed::OLDER_HOOKS
             );
         }
         Ok(())
@@ -360,6 +367,26 @@ mod tests {
             game_id: None,
             path: "synthetic.h2film".into(),
         }
+    }
+
+    /// A film recorded before the hooks this machine's last game ran is
+    /// unavailable before Watch, with the plain reason; one recorded on them
+    /// plays, and a root no game has run on yet judges no film by its hooks.
+    #[test]
+    fn a_film_recorded_before_the_installed_hooks_is_unavailable_with_the_reason() {
+        use CompatibilityState::{Playable, Unavailable};
+        let dir = std::env::temp_dir().join(format!("theater-retired-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let installation = Installation::new(b"synthetic XBE", vec![STAMP.into()], dir.clone());
+        let film = entry(SIMULATION_ABI);
+        assert_eq!(installation.check(&film, || Ok(())).state, Playable, "no game has run here");
+        film::installed::write_hooks(&dir, "the hooks of a later build");
+        let report = installation.check(&film, || Ok(()));
+        assert_eq!(report.state, Unavailable);
+        assert_eq!(report.reasons, [film::installed::OLDER_HOOKS]);
+        film::installed::write_hooks(&dir, film.simulation_hooks.as_deref().unwrap());
+        assert_eq!(installation.check(&film, || Ok(())).state, Playable);
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 
     #[test]

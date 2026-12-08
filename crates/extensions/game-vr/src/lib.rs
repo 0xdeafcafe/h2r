@@ -25,6 +25,7 @@ pub mod head_audio;
 pub mod head_eyes;
 pub mod stream_perf;
 pub mod render_record;
+pub mod eye_wire;
 pub mod aim_hit;
 pub mod pickup_cue;
 pub mod grunt_carry_glue;
@@ -35,6 +36,7 @@ pub mod shield_hand;
 pub mod head_look_glue;
 pub mod head_pose_adb;
 pub mod head_pose_server;
+pub mod app_control;
 pub mod vr_record;
 #[cfg(feature = "gpu")]
 mod xr_projection;

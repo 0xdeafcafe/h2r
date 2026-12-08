@@ -654,6 +654,33 @@ comparison stops there and says so. A retail builtin with no Rust body panics
 the Rust side by name (`hs builtin gap`); the harness catches it, reports it
 with the map's line and stops that map.
 
+A map whose script tables do not read from guest memory
+(`engine::hs_runtime::read_tables`: for example a node table shorter than
+the scripts reach, `node 0x... is out of bounds`) is a named gap, not a
+panic. `initialize` logs once, target `hs`, key `map-scripts-unread`, with
+the scenario header's five `(count, address)` pairs (`header_summary`) and
+the tag loader's state (`loader_summary`), and leaves scripts off as `dispose` does (`scripts_off`: the thread pool flag and
+`hs_update::ENABLED` cleared, no VM held); the map loads without scripts.
+The error shape is tested in `hs::tests`
+(`a_node_table_shorter_than_the_graph_reads_as_out_of_bounds`) and the
+off state in `hs_runtime/tests.rs`. The ignored disc test
+`crates/formats/hs/tests/memory_disc.rs` reads every disc map's tables by
+guest address (as `read_memory` does) and checks them equal to the file
+reader's, every reached node of each (`03a_oldmombasa` among them) reads, and
+a node past the table is an error.
+
+The loader `0x1228f0` allocates the header's `+0x1c`
+at the arena's low cursor (`[0x4e642c + 4 * [0x4e6420]]`), keeps that base
+in `[0x5476fc]`, reads the index there, and takes the tag table from the
+index's `+8` as the file holds it (`[0x4e3b44]`); the scenario pointer
+`[0x4e0350]` is that table's entry for the scenario datum. Nothing is
+relocated, so a base other than `0x80061000` means the tags are away from
+their addresses and the scenario pointer is read from whatever lies at the
+table's address. `loader_summary` names the header copy the loader read
+(`0x547700`: name, `+0x10`, `+0x14`, `+0x18`, `+0x1c`), the base, whether it
+is the tag base, the table and the slot (`[0x55aca8]`)
+(`the_header_summary_says_where_the_loader_put_the_tags`).
+
 The synthetic guest differential in
 `crates/engine/sim-bridge/src/sim_native/hs_differential.rs` runs the
 owner's lifted map initialiser and five updates on invented tables. Its

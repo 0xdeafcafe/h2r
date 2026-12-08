@@ -176,11 +176,6 @@ pub fn loading_step(ui: &Ui, step: &str) {
     loading(ui, &Loading::step(step));
 }
 
-fn dim_line(ui: &Ui, text: &str) {
-    let _colour = ui.push_style_color(StyleColor::Text, theme::DIM);
-    ui.text_wrapped(text);
-}
-
 /// A region taller than this centres its empty state down as well as
 /// across.
 const EMPTY_CENTRE_MIN_H: f32 = 160.0;
@@ -264,9 +259,13 @@ fn banner(
     ui.group(|| {
         ui.text_colored(colour, glyph);
         ui.same_line();
-        ui.text_wrapped(what);
+        {
+            let room = ui.content_region_avail()[0].min(crate::ui::message::MAX_WIDTH);
+            let _wrap = ui.push_text_wrap_pos(ui.cursor_pos()[0] + room);
+            ui.text(what);
+        }
         if let Some(why) = why {
-            dim_line(ui, why);
+            crate::ui::message::line(ui, what, why, theme::DIM);
         }
         if let Some(action) = action {
             pressed = theme::button(ui, &format!("{action}##state-{what}"), ButtonKind::Secondary);

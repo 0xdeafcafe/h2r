@@ -142,6 +142,33 @@ pub struct Sample {
     pub generation: u32,
     pub overscan_degrees: f32,
     pub received_at: std::time::Instant,
+    /// Inset foveation's centre views ([`InsetViews`]); `None` draws each
+    /// eye once.
+    pub inset: Option<InsetViews>,
+}
+
+/// Inset foveation (docs/extensions/game/vr-head-look.md, "Inset
+/// foveation"): each eye is drawn a second time from the same pose through
+/// `fovs[eye]` (OpenXR angles, radians: left, right, up, down), a
+/// sub-window of the eye's own field, on targets of `extent` pixels. The
+/// stream packs the two beside the eyes (`gfx::foveation::Warp`) and the
+/// headset lays each over its eye's centre.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct InsetViews {
+    pub fovs: [[f32; 4]; 2],
+    pub extent: (u32, u32),
+}
+
+impl ImmersivePose {
+    /// This pose with each eye's field of view replaced by `fovs[eye]`:
+    /// the same eyes looking through another window (an inset).
+    pub fn with_eye_fovs(&self, fovs: [[f32; 4]; 2]) -> Self {
+        let mut out = *self;
+        for (eye, fov) in out.eyes.iter_mut().zip(fovs) {
+            eye.2 = fov;
+        }
+        out
+    }
 }
 
 /// The sample and mode used for one draw and its asynchronous readback.
@@ -156,6 +183,11 @@ pub struct Drawn {
     /// renderer for an NV12 answer; `None` for RGBA rows, drawn size).
     #[cfg(feature = "gpu")]
     pub warped: Option<gfx::foveation::Foveation>,
+    /// The stream's layout for this draw's read (set by the renderer as it
+    /// reads): the drawn atlas ([`gfx::foveation::Warp::src_size`]) and
+    /// the encoded frame it is warped to, insets included.
+    #[cfg(feature = "gpu")]
+    pub layout: Option<gfx::foveation::Warp>,
 }
 
 struct State {
@@ -199,6 +231,8 @@ struct State {
     walk_camera: Option<RenderCamera>,
     /// Both eyes of the two-eye draw in progress ([`begin_eye_draw`]).
     walk_eyes: Option<WalkEyes>,
+    /// The walk in progress is an inset's ([`set_inset_walk`]).
+    inset_walk: bool,
     /// The midpoint of the latest headset gather's eyes ([`set_gather_origin`]).
     gather_origin: Option<[f32; 3]>,
     /// Two-eye draws begun, the [`WalkEyes::draw`] of the newest.
@@ -299,6 +333,16 @@ pub fn pickup_ndc(eye: &RenderCamera, world: [f32; 3]) -> Option<[f32; 2]> {
 /// brackets part by the item's disparity. `facts` and an occluded item hide
 /// it ([`cue_hidden`]).
 pub fn place_pickup(eyes: &[RenderCamera; 2], facts: CueFacts) {
+    place_pickup_with(eyes, facts, true);
+}
+
+/// [`place_pickup`] for an inset walk: the placements only, the drawn
+/// report kept the eyes'.
+pub fn place_pickup_inset(eyes: &[RenderCamera; 2], facts: CueFacts) {
+    place_pickup_with(eyes, facts, false);
+}
+
+fn place_pickup_with(eyes: &[RenderCamera; 2], facts: CueFacts, report: bool) {
     let mut s = lock();
     let cue = s.pickup.clone();
     let hidden = cue.as_ref().and_then(|c| cue_hidden(c, facts));
@@ -312,7 +356,9 @@ pub fn place_pickup(eyes: &[RenderCamera; 2], facts: CueFacts) {
             p.pickup = at;
         }
     }
-    s.pickup_drawn = PickupDrawn { hidden, ndc };
+    if report {
+        s.pickup_drawn = PickupDrawn { hidden, ndc };
+    }
 }
 
 /// The two eyes one stereo or immersive draw walks, for the decisions
@@ -369,7 +415,7 @@ pub fn has_aim_point() -> bool {
 }
 
 static STATE: Mutex<State> =
-    Mutex::new(State { sample: None, drawn_cinematic: false, drawn_main_menu: false, chase: false, menu: false, cinematic: false, theatre: Theatre::OFF, zoomed: false, hud_colour: None, scopes: [None; 2], extent: DEFAULT_EXTENT, encoded: DEFAULT_EXTENT, aim: None, aim_left: None, eye: None, hud: [None; 2], layered: Layered::NONE, drawn_layered: Layered::NONE, rig: None, retail_position: None, drawn_rig: None, walk_camera: None, walk_eyes: None, gather_origin: None, eye_draws: 0, head_speed: HeadSpeed::NONE, pickup: None, pickup_drawn: PickupDrawn::NONE });
+    Mutex::new(State { sample: None, drawn_cinematic: false, drawn_main_menu: false, chase: false, menu: false, cinematic: false, theatre: Theatre::OFF, zoomed: false, hud_colour: None, scopes: [None; 2], extent: DEFAULT_EXTENT, encoded: DEFAULT_EXTENT, aim: None, aim_left: None, eye: None, hud: [None; 2], layered: Layered::NONE, drawn_layered: Layered::NONE, rig: None, retail_position: None, drawn_rig: None, walk_camera: None, walk_eyes: None, inset_walk: false, gather_origin: None, eye_draws: 0, head_speed: HeadSpeed::NONE, pickup: None, pickup_drawn: PickupDrawn::NONE });
 
 /// Which parts of an immersive frame are drawn on layers of their own
 /// instead of into the eyes (docs/extensions/game/vr-head-look.md, "HUD in
@@ -433,10 +479,28 @@ pub fn last_layered() -> Layered {
 }
 
 /// Whether the overlay stage now recording draws the HUD layer: a layered
-/// walk, on the first eye only (the layer is mono).
+/// walk, on the first eye only (the layer is mono), and not its inset's.
 pub fn hud_layer_eye() -> bool {
     let s = lock();
-    s.layered.hud && s.eye == Some(0)
+    s.layered.hud && s.eye == Some(0) && !s.inset_walk
+}
+
+/// Marks the walks that follow as the insets' (inset foveation): they
+/// leave the HUD layer to the eye's own walk.
+pub fn set_inset_walk(inset: bool) {
+    lock().inset_walk = inset;
+}
+
+/// Narrows the two-eye draw's cull to `insets` (the inset walks): the
+/// cover of the two, widened by the draw's margin. The draw's plans
+/// (keyed by its number) stay the eyes'.
+pub fn narrow_eye_cull(insets: &[RenderCamera; 2]) {
+    let mut s = lock();
+    if let Some(w) = s.walk_eyes.as_mut()
+        && w.cull.is_some()
+    {
+        w.cull = Some(crate::camera::margin_camera_clamped(cover(insets), w.margin));
+    }
 }
 
 fn lock() -> std::sync::MutexGuard<'static, State> {
@@ -510,17 +574,51 @@ pub(crate) fn latch_for_draw(menu_up: bool, main_menu_scene: bool) -> Option<Dra
         main_menu,
         #[cfg(feature = "gpu")]
         warped: None,
+        #[cfg(feature = "gpu")]
+        layout: None,
     })
+}
+
+/// The late latch (docs/extensions/game/vr-head-look.md, "Latency"): the
+/// draw [`latch_for_draw`] began with, given the newest sample just before
+/// its eye passes are recorded. The draw's mode (cinematic, main menu) stays
+/// the first latch's; the render record and the timewarp read the pose the
+/// eyes were drawn from, which is the one returned.
+#[cfg(feature = "gpu")]
+pub(crate) fn relatch(drawn: Drawn) -> Drawn {
+    let newest = lock().sample;
+    newer_draw(drawn, newest, std::time::Instant::now())
+}
+
+/// [`relatch`]'s choice: `newest` replaces the draw's sample when it is
+/// another pose of the same shape (extent, encoded eye, projection
+/// generation, overscan and inset views), so the eye targets, the warp and the gather's
+/// margin the frame was planned with still hold; otherwise the draw keeps
+/// its sample. Either way the latch time is `now`, the moment the pose was
+/// last read for the eyes.
+#[cfg_attr(not(feature = "gpu"), allow(dead_code))]
+pub(crate) fn newer_draw(drawn: Drawn, newest: Option<Sample>, now: std::time::Instant) -> Drawn {
+    let same_shape = |s: &Sample| {
+        let d = &drawn.sample;
+        s.extent == d.extent && s.encoded == d.encoded && s.generation == d.generation && s.overscan_degrees == d.overscan_degrees && s.inset == d.inset
+    };
+    let sample = match newest {
+        Some(s) if s.local_pose.id != drawn.sample.local_pose.id && same_shape(&s) => s,
+        _ => drawn.sample,
+    };
+    Drawn { sample, at: now, ..drawn }
 }
 
 /// The stream's warp for eyes drawn at `render` (each eye) under `sample`:
 /// to the sample's encoded eye with the stock foveation
 /// (`gfx::foveation`, docs/extensions/game/vr-head-look.md "Foveated
-/// encoding"), no warp when the sizes match.
+/// encoding"), no warp when the sizes match; with `inset` (each eye's
+/// inset as drawn, zero for none) the insets ride beside the eyes one to
+/// one ("Inset foveation").
 #[cfg(feature = "gpu")]
-pub fn stream_warp(sample: &Sample, render: (u32, u32)) -> gfx::foveation::Warp {
+pub fn stream_warp(sample: &Sample, render: (u32, u32), inset: (u32, u32)) -> gfx::foveation::Warp {
     let encoded = if sample.encoded.0 > 0 && sample.encoded.1 > 0 { sample.encoded } else { render };
-    gfx::foveation::Warp::new(render, encoded)
+    gfx::foveation::Warp::with_inset(render, encoded, inset)
 }
 
 /// When the GPU finished and the map callback fired for the eye readback
@@ -528,6 +626,9 @@ pub fn stream_warp(sample: &Sample, render: (u32, u32)) -> gfx::foveation::Warp 
 #[cfg(feature = "gpu")]
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct ReadTimes {
+    /// The eye passes and the stream's conversion were submitted to the
+    /// GPU (the eye read was queued behind them; [`note_eyes_submitted`]).
+    pub submitted: Option<std::time::Instant>,
     pub gpu_done: Option<std::time::Instant>,
     pub mapped: Option<std::time::Instant>,
 }
@@ -545,6 +646,24 @@ const READ_TIMES_KEPT: usize = 16;
 #[cfg(all(feature = "gpu", not(target_arch = "wasm32")))]
 pub(crate) fn note_read_stage(stage: gfx::readback::ReadStage, pose_id: u64, at: std::time::Instant) {
     use gfx::readback::ReadStage;
+    with_read_times(pose_id, |entry| match stage {
+        ReadStage::GpuDone => entry.gpu_done = Some(at),
+        ReadStage::Mapped => entry.mapped = Some(at),
+    });
+}
+
+/// Notes when the eyes drawn from `pose_id` and the stream's conversion of
+/// them were all submitted to the GPU: the eye read is queued behind them
+/// ([`ReadTimes::submitted`]). Pose 0 (no headset) is not noted.
+#[cfg(all(feature = "gpu", not(target_arch = "wasm32")))]
+pub(crate) fn note_eyes_submitted(pose_id: u64, at: std::time::Instant) {
+    if pose_id != 0 {
+        with_read_times(pose_id, |entry| entry.submitted = Some(at));
+    }
+}
+
+#[cfg(all(feature = "gpu", not(target_arch = "wasm32")))]
+fn with_read_times(pose_id: u64, set: impl FnOnce(&mut ReadTimes)) {
     let mut times = READ_TIMES.lock().unwrap_or_else(|e| e.into_inner());
     let at_pose = match times.iter().position(|(id, _)| *id == pose_id) {
         Some(at) => at,
@@ -556,11 +675,7 @@ pub(crate) fn note_read_stage(stage: gfx::readback::ReadStage, pose_id: u64, at:
             times.len() - 1
         }
     };
-    let entry = &mut times[at_pose].1;
-    match stage {
-        ReadStage::GpuDone => entry.gpu_done = Some(at),
-        ReadStage::Mapped => entry.mapped = Some(at),
-    }
+    set(&mut times[at_pose].1);
 }
 
 /// The stage times of the eye read for `pose_id`, once (the frame writer's
@@ -2476,6 +2591,7 @@ mod tests {
             generation: 0,
             overscan_degrees: 12.0,
             received_at: std::time::Instant::now(),
+            inset: None,
         }));
         set_menu(true);
         set_cinematic(true);
@@ -2511,6 +2627,48 @@ mod tests {
         set_rig(None);
         set_sample(None);
         assert!(latch_for_draw(true, true).is_none());
+    }
+
+    /// The late latch takes the newest pose of the same shape, keeps the
+    /// first latch's mode, and keeps its own sample when the newest would
+    /// change the eyes' size or projection or when there is none.
+    #[test]
+    fn the_late_latch_takes_the_newest_pose_of_the_same_shape() {
+        let sample = |id: u64| Sample {
+            draw_pose: ImmersivePose { id, ..pose() },
+            local_pose: ImmersivePose { id, ..pose() },
+            extent: DEFAULT_EXTENT,
+            encoded: DEFAULT_EXTENT,
+            generation: 3,
+            overscan_degrees: 12.0,
+            received_at: std::time::Instant::now(),
+            inset: None,
+        };
+        let first = std::time::Instant::now();
+        let drawn = Drawn {
+            sample: sample(7),
+            at: first,
+            cinematic: true,
+            main_menu: false,
+            #[cfg(feature = "gpu")]
+            warped: None,
+            #[cfg(feature = "gpu")]
+            layout: None,
+        };
+        let later = first + std::time::Duration::from_millis(3);
+        let late = newer_draw(drawn, Some(sample(9)), later);
+        assert_eq!(late.sample.local_pose.id, 9, "the newest pose");
+        assert_eq!(late.sample.draw_pose.id, 9);
+        assert!(late.cinematic && !late.main_menu, "the first latch's mode");
+        assert_eq!(late.at, later, "latched at the last read");
+        let resized = Sample { extent: (DEFAULT_EXTENT.0 + 2, DEFAULT_EXTENT.1), ..sample(10) };
+        assert_eq!(newer_draw(drawn, Some(resized), later).sample.local_pose.id, 7, "a new size waits for the next draw");
+        let reprojected = Sample { generation: 4, ..sample(11) };
+        assert_eq!(newer_draw(drawn, Some(reprojected), later).sample.local_pose.id, 7, "a new projection waits too");
+        let kept = newer_draw(drawn, None, later);
+        assert_eq!((kept.sample.local_pose.id, kept.at), (7, later), "no sample: the drawn one stays");
+        // A reconnected headset's lower id is still the newer sample.
+        assert_eq!(newer_draw(drawn, Some(sample(2)), later).sample.local_pose.id, 2);
     }
 
     #[test]

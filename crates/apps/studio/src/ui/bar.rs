@@ -10,6 +10,7 @@ use dear_imgui_rs::{Condition, StyleColor, StyleVar, Ui, WindowFlags};
 use super::controls::{self, MenuItem, MenuRow};
 use super::play::{LINK_POPUP, PlayUi};
 use crate::app::commands::menu_bar::bar_item;
+use crate::app::dock::{Panel, Preset};
 use crate::app::{Action, App};
 use crate::play::pair::Request;
 use crate::theme::{self, Fonts, icon};
@@ -27,10 +28,6 @@ pub(super) enum Command {
 pub(super) const fn height() -> f32 {
     theme::BAR
 }
-
-/// The room the breadcrumbs keep between the package controls and the
-/// game menu before the menu is hidden.
-const CHAIN_MIN: f32 = 220.0;
 
 /// What the Maps picker draws its cards with: its search and group, the
 /// levels' pictures and the GPU they load on.
@@ -97,6 +94,7 @@ pub(super) fn draw(
                 + controls::menu_width(ui, "Workspace")
                 + controls::menu_width(ui, "Content")
                 + controls::menu_width(ui, "Engine")
+                + controls::menu_width(ui, &live_label(app))
                 + super::package_bar::width(ui, app);
             // "Update ready", "Game out of date", "Restart needed": at the
             // link's left (`update::Update::bar_items`).
@@ -118,17 +116,13 @@ pub(super) fn draw(
             super::chain_row::maps_popup(ui, app, level.picker, level.pictures, level.gpu, content_at);
             ui.same_line();
             engine_menu(ui, app, actions);
+            ui.same_line();
+            live_menu(ui, app, actions);
             super::package_bar::draw(ui, app, play, &view, dialogs, actions);
-            let crumbs = if app.frame.home {
-                Vec::new()
-            } else {
-                super::chain_row::links(app)
-            };
-            let chain_reserve = if crumbs.is_empty() { 0.0 } else { CHAIN_MIN };
-            let show_link = width - session_width - update_width - nav_width - chain_reserve > 2.0 * EDGE;
+            // The chain's links are on the document row (`document_tabs`):
+            // the bar holds menus only.
+            let show_link = width - session_width - update_width - nav_width > 2.0 * EDGE;
             let link_start = width - EDGE - if show_link { session_width } else { 0.0 };
-            let end = if show_link { link_start - update_width } else { width - EDGE };
-            super::chain_row::draw(ui, app, &crumbs, end - spacing);
             controls::bar_bottom_rule(ui);
             if !show_link {
                 ui.set_item_tooltip(controls::tooltip(&view.text));
@@ -186,6 +180,13 @@ fn content_menu(ui: &Ui, app: &mut App, actions: &mut Vec<Action>) {
     use crate::app::Surface;
     let picked = controls::rich_menu(ui, "Content", "bar-content", "Scenarios, game types, strings, games, films and tags: content for every scenario", || {
         let no_level = (!app.session.is_open()).then_some("Open a level first: it lists that level's tags");
+        let no_bake = if !app.session.is_open() {
+            Some("Open a level to bake its lightmaps")
+        } else if app.light_bake.queue.active() || app.light_bake.running_job().is_some() {
+            Some("A bake is running")
+        } else {
+            None
+        };
         let shown = |surface: Surface| !app.frame.home && app.surface() == surface;
         vec![
             bar_row("maps").current(app.session.is_open() && !app.frame.home && !app.frame.repository).row(),
@@ -199,6 +200,8 @@ fn content_menu(ui: &Ui, app: &mut App, actions: &mut Vec<Action>) {
             bar_row("tags").current(app.frame.repository && !app.frame.home).row(),
             bar_row("map-tags").off(no_level).row(),
             bar_row("fonts").row(),
+            bar_row("bake-lightmaps").off(no_bake).row(),
+            bar_row("lightmaps").row(),
         ]
     });
     match picked {
@@ -214,6 +217,8 @@ fn content_menu(ui: &Ui, app: &mut App, actions: &mut Vec<Action>) {
         Some("map-tags") => super::frame::show_map_tags(app, false),
         Some("text") => actions.push(Action::OpenText),
         Some("fonts") => actions.push(Action::OpenFonts),
+        Some("lightmaps") => app.light_bake.dialog.open = true,
+        Some("bake-lightmaps") => actions.push(Action::BakeLightmaps),
         Some("films") => actions.push(Action::OpenFilms),
         Some("rules-script") => {
             // The script's tab is registered before the editor opens a
@@ -277,6 +282,59 @@ fn engine_menu(ui: &Ui, app: &mut App, actions: &mut Vec<Action>) {
     }
 }
 
+/// The Live menu's label: the signed-in gamertag, else "Account" (the
+/// documents' Live tab already has "Live").
+fn live_label(app: &App) -> String {
+    app.shown_gamertag().map_or_else(|| "Account".to_owned(), str::to_owned)
+}
+
+/// The Studio's one Live account (docs/apps/studio/agent-api/agent-api.md, "Live
+/// account"): the gamertag signed in, Sign out, or the gamertag and
+/// sign-in code that sign in. The Forge window's **Sign in to Live** opens
+/// it ([`crate::app::live_account::LiveAccount::open_menu`]).
+fn live_menu(ui: &Ui, app: &mut App, actions: &mut Vec<Action>) {
+    const LIST: &str = "##bar-live-list";
+    if std::mem::take(&mut app.live_account.open_menu) {
+        ui.open_popup(LIST);
+    }
+    let label = live_label(app);
+    let Some(_list) = controls::menu(ui, &label, "bar-live", "Your h2 Live account: sign in to put things in it") else {
+        return;
+    };
+    let busy = app.live_account.busy().then_some("Live is busy with the last request");
+    match app.shown_gamertag().map(str::to_owned) {
+        Some(who) => {
+            ui.text(format!("{} Signed in to Live as {who}", icon::USERS));
+            if controls::action_off(ui, "Sign out", "bar-live-sign-out", busy) {
+                actions.push(Action::Live(crate::app::live_account::LiveAction::SignOut));
+            }
+            ui.set_item_tooltip("Forget this sign-in on this Mac");
+        }
+        None => {
+            ui.set_next_item_width(220.0);
+            ui.input_text("##bar-live-gamertag", &mut app.live_account.gamertag_draft)
+                .hint("Gamertag")
+                .build();
+            ui.set_next_item_width(220.0);
+            ui.input_text("##bar-live-code", &mut app.live_account.code_draft)
+                .hint("Sign-in code")
+                .build();
+            if controls::action_off(ui, "Sign in", "bar-live-sign-in", busy) {
+                actions.push(Action::Live(crate::app::live_account::LiveAction::SignIn {
+                    gamertag: app.live_account.gamertag_draft.clone(),
+                    code: app.live_account.code_draft.clone(),
+                }));
+            }
+            ui.set_item_tooltip("Sign in with your gamertag and its sign-in code");
+        }
+    }
+    match &app.live_account.note {
+        Some(Ok(line)) => ui.text_disabled(line),
+        Some(Err(line)) => crate::ui::states::failed(ui, "Live did not take that", line),
+        None => {}
+    }
+}
+
 /// Leave Home, the repository and the level's link for a game type editor.
 pub(super) fn open_game_types(app: &mut App, actions: &mut Vec<Action>, action: Action) {
     app.frame.home = false;
@@ -294,6 +352,22 @@ enum Pane {
     Browser,
     Inspector,
     Dock,
+    Reset,
+    Preset(Preset),
+    Panel(Panel),
+}
+
+/// The icon a panel's row of the Workspace menu has.
+fn panel_icon(panel: Panel) -> &'static str {
+    match panel {
+        Panel::World => icon::MAP,
+        Panel::Library => icon::TREE,
+        Panel::Bench => icon::SLIDERS,
+        Panel::Console => icon::TERMINAL,
+        Panel::Problems => icon::ALERT,
+        Panel::Jobs => icon::LOG,
+        _ => icon::LAYERS,
+    }
 }
 
 fn workspace_menu(ui: &Ui, app: &mut App) {
@@ -315,27 +389,29 @@ fn workspace_menu(ui: &Ui, app: &mut App) {
         if app.frame.home || super::frame::full_width_editor(app) {
             return rows;
         }
-        let layout = &app.frame.panels[super::frame::panel_index(app)];
-        let (browser, about) = if super::frame::panel_index(app) == 0 {
-            ("Tag browser", "Show the tag tree beside the Inspector")
+        let index = super::frame::panel_index(app);
+        let layout = &app.frame.panels[index];
+        let dock = &app.frame.docks[index];
+        let (browser, about, home) = if index == 0 {
+            ("Tag browser", "Show the tag tree", Panel::Library)
         } else {
-            ("Viewport", "Show the level's 3D view beside the Inspector")
+            ("Viewport", "Show the level's 3D view", Panel::World)
         };
         let locked = layout.locked.then_some("The layout is locked: unlock it first");
-        let side = if layout.browser_on_right { "left" } else { "right" };
+        let side = if dock.mirrored() { "left" } else { "right" };
         rows.extend([
             MenuRow::Rule,
             MenuRow::group("Layout"),
-            MenuItem::new(Pane::Lock, "workspace-lock", icon::SHIELD, "Lock layout", "Keep the panes where they are")
+            MenuItem::new(Pane::Lock, "workspace-lock", icon::SHIELD, "Lock layout", "Keep the panels where they are")
                 .checked(layout.locked)
                 .row(),
             MenuItem::new(Pane::Browser, "workspace-browser", icon::TREE, browser, about)
-                .checked(!layout.browser_hidden)
-                .off(locked.or(layout.editor_hidden.then_some("The Inspector is hidden: one pane stays shown")))
+                .checked(dock.is_open(home))
+                .off(locked)
                 .row(),
             MenuItem::new(Pane::Inspector, "workspace-inspector", icon::SLIDERS, "Inspector", "Show the selection's fields and tools")
-                .checked(!layout.editor_hidden)
-                .off(locked.or(layout.browser_hidden.then_some("The browser is hidden: one pane stays shown")))
+                .checked(dock.is_open(Panel::Bench))
+                .off(locked)
                 .row(),
             MenuItem::new(
                 Pane::Dock,
@@ -346,7 +422,23 @@ fn workspace_menu(ui: &Ui, app: &mut App) {
             )
             .off(locked)
             .row(),
+            MenuItem::new(Pane::Reset, "workspace-reset-layout", icon::UNDO, "Reset layout", "Put every panel back where it starts")
+                .off(locked)
+                .row(),
+            MenuRow::Rule,
+            MenuRow::group("Layouts"),
         ]);
+        rows.extend(Preset::ALL.into_iter().map(|p| {
+            MenuItem::new(Pane::Preset(p), format!("workspace-preset-{}", p.id()), icon::LAYERS, p.label(), p.about())
+                .off(locked)
+                .row()
+        }));
+        rows.extend([MenuRow::Rule, MenuRow::group("Panels")]);
+        rows.extend(Panel::ALL.into_iter().map(|p| {
+            MenuItem::new(Pane::Panel(p), format!("workspace-panel-{}", p.id()), panel_icon(p), p.label(), "Show or close this panel")
+                .checked(dock.is_open(p))
+                .row()
+        }));
         rows
     });
     let Some(picked) = picked else {
@@ -361,8 +453,25 @@ fn workspace_menu(ui: &Ui, app: &mut App) {
             app.frame.chain.restore(app.scenario_link());
         }
         Pane::Lock => app.frame.panels[index].locked = !app.frame.panels[index].locked,
-        Pane::Browser => app.frame.panels[index].browser_hidden = !app.frame.panels[index].browser_hidden,
-        Pane::Inspector => app.frame.panels[index].editor_hidden = !app.frame.panels[index].editor_hidden,
-        Pane::Dock => app.frame.panels[index].browser_on_right = !app.frame.panels[index].browser_on_right,
+        Pane::Browser => {
+            let home = if index == 0 { Panel::Library } else { Panel::World };
+            let dock = &mut app.frame.docks[index];
+            let on = dock.is_open(home);
+            // The two homes share a place by default: both go and come.
+            for p in [Panel::World, Panel::Library] {
+                if on { dock.close(p) } else { dock.open(p) }
+            }
+        }
+        Pane::Inspector => {
+            let dock = &mut app.frame.docks[index];
+            let on = dock.is_open(Panel::Bench);
+            for p in Panel::ALL.into_iter().filter(|p| *p == Panel::Bench || p.tool().is_some()) {
+                if on { dock.close(p) } else { dock.open(p) }
+            }
+        }
+        Pane::Dock => app.frame.docks[index].mirror_main(),
+        Pane::Reset => app.reset_layout(Preset::Default),
+        Pane::Preset(p) => app.reset_layout(p),
+        Pane::Panel(p) => app.toggle_panel(p),
     }
 }

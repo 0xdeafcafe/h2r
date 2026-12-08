@@ -35,6 +35,66 @@ pub const DOLLY_STEP: f32 = 0.15;
 /// Nearer than this, dollying pushes the focus point ahead instead.
 pub const MIN_DISTANCE: f32 = 1.0;
 
+/// The World camera's lens when the editor starts, in the game's own
+/// measure: horizontal degrees across the guest's 4:3 view (`render.view`'s
+/// `fov`, `game_core::spectator_view::vertical_fov`), so Edit and the
+/// game's picture draw the same lens (docs/apps/studio/frame.md, "The
+/// World camera's lens"). 70 is the game's own free-camera lens: 55.7
+/// degrees vertical, kept at any picture shape (Hor+).
+pub const DEFAULT_FOV: f32 = 70.0;
+/// The narrowest and widest lens the setting takes, the same measure.
+pub const MIN_FOV: f32 = 30.0;
+pub const MAX_FOV: f32 = 110.0;
+
+/// The vertical field, radians, of a lens of `fov` horizontal degrees
+/// across 4:3, as the game turns `render.view`'s `fov` into its view
+/// record's (`spectator_view::vertical_fov`).
+pub fn vertical_of(fov: f32) -> f32 {
+    2.0 * ((fov.to_radians() * 0.5).tan() * 0.75).atan()
+}
+
+/// The lens, horizontal degrees across 4:3, of a vertical field of
+/// `fov_y` radians: [`vertical_of`]'s inverse.
+pub fn lens_of(fov_y: f32) -> f32 {
+    (2.0 * ((fov_y * 0.5).tan() / 0.75).atan()).to_degrees()
+}
+
+/// The vertical field the game draws, radians, for a lens whose 4:3 view
+/// has the vertical field `lens_y`, in a picture of `aspect` (width over
+/// height). The game's one widescreen rule (`canvas_fit::Lens::for_window`,
+/// docs/engine/native-render/post/high-resolution.md, "Window shapes"): a
+/// picture wider than 4:3 grows the horizontal lens and keeps `lens_y`; a
+/// narrower one keeps the horizontal lens and grows the vertical one.
+pub fn drawn_vertical(lens_y: f32, aspect: f32) -> f32 {
+    let narrow = (4.0 / 3.0) / aspect;
+    if aspect.is_finite() && aspect > 0.0 && narrow > 1.0 {
+        2.0 * ((lens_y * 0.5).tan() * narrow).atan()
+    } else {
+        lens_y
+    }
+}
+
+/// The 4:3 view's vertical field (radians) the game must be given for it to
+/// draw the vertical field `drawn_y` in a picture of `aspect`:
+/// [`drawn_vertical`]'s inverse.
+pub fn lens_vertical_for(drawn_y: f32, aspect: f32) -> f32 {
+    let narrow = (4.0 / 3.0) / aspect;
+    if aspect.is_finite() && aspect > 0.0 && narrow > 1.0 {
+        2.0 * ((drawn_y * 0.5).tan() / narrow).atan()
+    } else {
+        drawn_y
+    }
+}
+
+/// Puts the editor's lens of `fov` on `camera`: the World camera's
+/// vertical field, unless the camera is the game's exact view (Game
+/// camera keeps the game's own lens) or orthographic (no lens).
+pub fn apply_lens(camera: &mut Camera, fov: f32) {
+    if camera.exact.is_none() && camera.ortho.is_none() {
+        camera.fov_y = vertical_of(fov);
+    }
+}
+
 /// One frame of input for the camera.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct Input {
@@ -235,7 +295,7 @@ pub fn ease(t: f32) -> f32 {
 }
 
 /// The angle `b` taken the short way round from `a`.
-fn near_angle(a: f32, b: f32) -> f32 {
+pub(crate) fn near_angle(a: f32, b: f32) -> f32 {
     let tau = std::f32::consts::TAU;
     a + (b - a + std::f32::consts::PI).rem_euclid(tau) - std::f32::consts::PI
 }

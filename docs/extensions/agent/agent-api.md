@@ -29,6 +29,7 @@ connection to hold `session.claim`.
 | `session.request_takeover` | act | [Lab consent](agent-api-session.md#lab-consent) |
 | `live.subscribe`, `live.status`, `live.close` | read | [Live mirror](agent-api-session.md#live-mirror) |
 | `session.pause`, `resume`, `step` | claim | [Control](agent-api-session.md#control) |
+| `sim.mount` | act | [The simulation at rest](agent-api-session.md#the-simulation-at-rest) |
 | `host.pause`, `host.step` | act, without the controller check | [Window pause and frame step](agent-api-session.md#window-pause-and-frame-step) |
 | `host.screenshot` | act, without the controller check | [Window screenshots](agent-api-session.md#window-screenshots) |
 | `host.quit` | act, without the controller check | [Close the window](agent-api-session.md#close-the-window) |
@@ -52,7 +53,7 @@ connection to hold `session.claim`.
 | `superbounce.medal_test` | act | [`superbounce`](agent-api-world.md#superbounce-the-superbounce-game-type) |
 | `superbounce.assist` | read | [`superbounce`](agent-api-world.md#superbounce-the-superbounce-game-type) |
 | `superbounce.assist_test` | act | [`superbounce`](agent-api-world.md#superbounce-the-superbounce-game-type) |
-| `superbounce.verify`, `superbounce.verify_cancel` | act | [`superbounce`](agent-api-world.md#superbounce-the-superbounce-game-type) |
+| `superbounce.verify`, `superbounce.verify_cancel`, `superbounce.verify_save` | act | [`superbounce`](agent-api-world.md#superbounce-the-superbounce-game-type) |
 | `superbounce.verify_status` | read | [`superbounce`](agent-api-world.md#superbounce-the-superbounce-game-type) |
 | `superbounce.view` | read | [`superbounce`](agent-api-world.md#superbounce-the-superbounce-game-type) |
 | `superbounce.view_test` | act | [`superbounce`](agent-api-world.md#superbounce-the-superbounce-game-type) |
@@ -79,9 +80,9 @@ connection to hold `session.claim`.
 | `render.overrides`, `render.programs` | read | [`edit` and hot `render`](agent-api-edit.md#edit-and-hot-render-live-tag-and-shader-changes) |
 | `render.reload`, `render.dump`, `render.param`, `render.toggle` | act | [`edit` and hot `render`](agent-api-edit.md#edit-and-hot-render-live-tag-and-shader-changes) |
 | `render.passes` | read | [Render pass tree](agent-api-render-passes.md) |
-| `render.pass.set`, `render.pass.reset`, `render.mode`, `render.sun` | act | [Render pass tree](agent-api-render-passes.md) |
+| `render.pass.set`, `render.pass.reset`, `render.mode`, `render.sun`, `render.environment` | act | [Render pass tree](agent-api-render-passes.md) |
 | `lighting.state` | read | [`lighting`](#lighting-where-each-bsps-lightmaps-come-from) |
-| `lighting.rebake`, `lighting.rebake.cancel` | act | [`lighting`](#lighting-where-each-bsps-lightmaps-come-from) |
+| `lighting.rebake`, `lighting.rebake.cancel`, `lighting.rebuild` | act | [`lighting`](#lighting-where-each-bsps-lightmaps-come-from) |
 | `lighting.reload` | act | [`lighting`](#lighting-where-each-bsps-lightmaps-come-from) |
 | `edit.map`, `edit.tags`, `edit.get`, `edit.changes` | read | [`edit` and hot `render`](agent-api-edit.md#edit-and-hot-render-live-tag-and-shader-changes) |
 | `edit.set`, `edit.batch`, `edit.revert` | act | [`edit` and hot `render`](agent-api-edit.md#edit-and-hot-render-live-tag-and-shader-changes) |
@@ -793,7 +794,7 @@ coming; the no-bake path stays) or `off`.
            "hash": "<state hash>", "hash_error": null, "bundle_hash": "<the drawn bundle's>",
            "tier": "final", "path": "…/lightmaps/ascension-bsp0/<hash>.h2lm", "bytes": 52428800,
            "recipe": {"density": 2, "shade_density": 4, "sun_radius_deg": 0.27, "sky_gain": 1.0, "fill": 1.0,
-                      "calibrate": "retail", "tier": "final"},
+                      "calibrate": "retail", "tier": "final", "texels_per_metre": null},
            "bake_command": "h2 lighting lightmaps ascension --bsp 0",
            "installed": true, "refused": null, "live_bounce_refused": null}],
  "rebake": {"ok": true, "why": null, "restart": {"ok": true, "why": null},
@@ -844,9 +845,17 @@ process is killed and its BSPs go back to what they drew before. It
 answers `lighting.state`'s `rebake` with `cancelling: true`, and refuses
 (`UNAVAILABLE`) when no bake runs.
 
-`lighting.reload` (act, `{bsp?, bsps?}`) rereads `<data>/lightmaps` after
+`lighting.rebuild` (act, `{pause?}`) pauses (`true`) or resumes (`false`)
+the rebuild at launch, the background bake of every disc map with no
+lightmaps of its state; with no params it only reads. It answers
+`lighting.state`'s `rebuild` (its state, the BSPs done of all, the map and
+BSP baking, the percent and the seconds left) and refuses
+(`UNAVAILABLE`) when no rebuild runs
+([gpu-lightmaps.md](../../engine/native-render/lighting/gpu-lightmaps.md#rebuild-at-launch)).
+
+`lighting.reload` (act, `{bsp?, bsps?, pages?}`) rereads `<data>/lightmaps` after
 a bake run beside the open game (`lighting.rebake` calls it when its bake
-ends; Studio's Environment tool sends it,
+ends; Studio sends it when any of its bakes ends, with no button,
 [light-lens.md](../../apps/studio/light-lens.md#bake)). The active BSP's
 world reloads as a BSP switch does (`native_map_work::reload_bsp`): the
 map stays loaded and the game keeps running, and the load takes the BSP's
@@ -855,6 +864,10 @@ bounce (`.h2lb`) beside it, read again from disk, with a new live-bounce
 schedule that starts with a burst. With no params the active BSP reloads
 whatever it is; with `bsp` or `bsps`, only when the active BSP is one of
 them, and the others take their bundle at their next load (`next_load`).
+`pages` names the lightmap pages a bake rewrote, for a page-at-a-time
+update (progressive pages): it is accepted and echoed in the answer as
+`pages`, and today the active BSP's world reloads whole whatever it names;
+the baker's file contract will let a page swap alone.
 
 It answers `lighting.state` as it was when asked, with `reloading` (true
 when the world reloads); the BSP's new record (`hash`, `bundle_hash`,

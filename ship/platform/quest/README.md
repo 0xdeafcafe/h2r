@@ -9,23 +9,30 @@ from outside).
 It is a plain client of the game's pose server
 (`crates/extensions/game-vr/src/head_pose_server.rs`, `H2_HEAD_POSE`):
 
-- `GET /eyes` - the Annex-B HEVC stream, read over the headset's own
-  loopback (`adb reverse tcp:8771 tcp:8771`, which the game sets up with
-  `H2_HEAD_POSE_ADB=1`). The reader splits access units at their
-  delimiters and MediaCodec decodes them straight into a SurfaceTexture
-  the GL side owns; the first unit is the server's pinned key frame,
-  whose parameter sets configure the decoder.
+- `GET /eyes/wire` - the eye wire (`h2-eye-wire/1`, `eye_wire.c`), read
+  over the headset's own loopback (`adb reverse tcp:8771 tcp:8771`, which
+  the game sets up with `H2_HEAD_POSE_ADB=1`). Each frame is a `FRAME`
+  message (seq, ids, the render record, times), an optional `HUD`
+  message, and `SLICE` messages that the reader copies straight into a
+  MediaCodec input buffer (`codec_frame_begin`, `codec_frame_at`,
+  `codec_frame_end`); MediaCodec decodes into a SurfaceTexture the GL side
+  owns. The first frame is a key one, whose parameter sets configure the
+  decoder. A feedback thread writes `RECEIVED`, `DONE` (shown, superseded,
+  dropped), `RECOVER`, `PONG` and once-a-second `STATS` back on the same
+  socket; the game paces, sets the rate and recovers lost frames from
+  them. The format is in docs/extensions/game/vr-head-look.md, "The eye
+  wire".
 - `POST /pose` - `{"dyaw", "dpitch"}` motions (the page's form: the
   window's edge spends them turn by turn) and `{"recenter":true}` on
   either controller's trigger.
 - `POST /knock` to `127.0.0.1:8772` - the app is open and a controller
-  button or trigger was pressed while `/eyes` is not connected
+  button or trigger was pressed while the eye wire is not connected
   (`stream_knock` in `stream.c`, called from the frame loop in `xr.c`): one
   short request, at most one per 3 s, nothing shown in the headset. With a
   headset plugged in and VR off, `h2 play` listens on 8772 behind
   `adb reverse tcp:8772 tcp:8772` and answers by asking "Switch to VR?" on
   the monitor (`vr.on_headset`); plugging in alone asks nothing. Nobody
-  listening means the request just fails. With `/eyes` live the app does
+  listening means the request just fails. With the eye wire live the app does
   not knock.
 
 Rendering is OpenXR (the vendored Khronos loader in `third_party/openxr`
@@ -34,13 +41,46 @@ into a two-eye-wide swapchain, each eye sampling its half of the
 side-by-side frame onto a world-space quad; an `XR_FB_passthrough` layer
 under it puts the screen in the room rather than in a void.
 
+The app has its own UI (`ui.c`; docs/extensions/game/vr-head-look.md,
+"The app's own menu"): the left Menu button's tap opens a menu panel pointed at
+with the laser (Pause or Resume game, Recenter, Reconnect, Stats, Quality,
+Game menu, Back to flat screen, Quit); without a stream a card says the app
+waits for h2 and that any button asks the game to switch to VR; the game is
+paused when the headset comes off or focus is lost, and never resumed but by
+the menu. Its requests are `POST /app` on the pose server (`app_link.c`).
+Host check: `test/ui_test.c` (command in its first line).
+An immersive frame is drawn by its render record (`record.c`), not by
+halves: each eye's rect is un-warped (foveated encoding) and, when the
+record names insets (inset foveation, the game's default), the eye's
+inset is laid over its centre with a feathered edge
+(`record_eye_inset`, `record_inset_weight`, `gl.c`'s `insetWeight`).
+The frame is then an atlas: the two eyes side by side and the two
+insets in a column to their right; the record says where each one is,
+so the layout can change with any frame
+(docs/extensions/game/vr-head-look.md, "Inset foveation").
+`test/record_test.c` pins the record's parsing and the inset's weight
+against the game's fixture.
+
 The periodic `codec:` log reports received units, decoder outputs and
-texture updates. `shown` counts every XR-loop observation of a record and
+texture updates. The `wire:` lines say when the eye wire opens and why it
+closed. `shown` counts every XR-loop observation of a record and
 can include repeats of the retained image. `fresh texture PTS` counts
 new SurfaceTexture timestamps per elapsed second. Its `last` and
 `max complete` gaps measure completed intervals between fresh textures.
 `current` measures the time since the latest one. These timings end
 when the texture updates, before the XR frame submission.
+
+The stream is HEVC Main10 by default (the game's VR tuning
+`stream.ten_bit`). `codec.c` reads the profile from each key unit's SPS
+and configures `video/hevc` with `profile` 2 for Main10, rebuilding the
+decoder when the profile changes mid-stream. Log lines to look for:
+`decoder ...: HEVC Main10 listed` (limits probe at start),
+`codec: running HEVC Main10 (10-bit, P010 decode)`, and
+`codec: output colour-format ... profile 2 (HEVC Main10)`. When the device
+lists no Main10 decoder, or configure, start or the input queue fails on a
+Main10 stream, the app logs `codec: HEVC Main10 cannot be decoded here`
+and reconnects; its eye wire `HELLO` then leaves out the Main10 bit, which
+the game answers with 8-bit Main until a headset connects with it.
 
 ## Building
 
@@ -67,8 +107,24 @@ headset shows (the capture service `com.oculus.metacam`) into `<dir>`;
 with the game's `head.testcard` it is the colour and sharpness ground
 truth (docs/extensions/game/vr-head-look.md, "Colour and the test card").
 
+The host tests build with the system `cc`; each file's first lines hold
+its command (`test/eye_wire_test.c` checks the wire's bytes against the
+same hex as `eye_wire.rs`'s tests).
+
 Gradle works too (`gradle -p quest :app:assembleDebug`), for those who
 want it, and produces the same app with more ceremony.
+
+Controls. `pose.h` names the Touch controls on the wire (`PAD_*` bits and
+the analog `lt`, `rt`, `lg`, `rg`), not actions; the game maps them in one
+table, `headset::BINDINGS`
+(`crates/platform/input-hands/src/headset.rs`, listed in
+`docs/platform/input/input.md`). Right hand: grip fire, index trigger
+melee, A jump, B reload / use / pick up, stick click zoom. Left hand: grip
+grenade (or the left weapon when dual wielding), index trigger switch
+weapons (hold to pick up a second weapon), X flashlight, Y change grenade
+type, stick click crouch. Menu (tap Start, hold to recentre) and
+left grip + Menu (Back) are unchanged. `test/pad_test.c` covers the
+packing.
 
 The game side runs as ever:
 

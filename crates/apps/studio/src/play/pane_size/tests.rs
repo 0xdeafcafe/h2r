@@ -55,3 +55,46 @@ fn a_frame_of_another_shape_is_letterboxed_never_stretched() {
     // Exactly the pane's shape: it fills.
     assert_eq!(letterbox([1280.0, 624.0], [1280, 624]), [1280.0, 624.0]);
 }
+
+/// A frame fills the pane with square pixels: the part shown has the
+/// pane's aspect, whatever the frame's, and a frame of the pane's shape is
+/// shown whole. The owner's wide pane (2752 by 1276) and a narrow one.
+#[test]
+fn a_frame_fills_the_pane_with_square_pixels_at_any_shape() {
+    for pane in [[2752.0f32, 1276.0], [700.0, 1276.0], [1376.0, 638.0], [800.0, 800.0]] {
+        for frame in [[2752u32, 1276], [640, 480], [1920, 1080], [700, 1276]] {
+            let [u0, v0, u1, v1] = cover(pane, frame);
+            assert!(u0 >= 0.0 && v0 >= 0.0 && u1 <= 1.0 && v1 <= 1.0, "{pane:?} {frame:?}");
+            let shown = [(u1 - u0) * frame[0] as f32, (v1 - v0) * frame[1] as f32];
+            // The part shown, drawn into the pane: one pixel scale for
+            // both axes.
+            let (sx, sy) = (pane[0] / shown[0], pane[1] / shown[1]);
+            assert!((sx / sy - 1.0).abs() < 1e-3, "{pane:?} {frame:?}: {sx} x {sy}");
+        }
+    }
+    assert_eq!(cover([2752.0, 1276.0], [2752, 1276]), [0.0, 0.0, 1.0, 1.0]);
+    assert_eq!(cover([700.0, 1276.0], [700, 1276]), [0.0, 0.0, 1.0, 1.0]);
+}
+
+/// A pane that is not 4:3 is asked of the game at its own size, so the
+/// frame that comes back has the pane's aspect and fills it whole; the 4:3
+/// frame still on screen until then fills it cropped, never stretched.
+#[test]
+fn a_wide_pane_gets_a_frame_of_its_own_aspect() {
+    for pane in [[2752u32, 1276], [700, 1276]] {
+        let t0 = Instant::now();
+        let mut fit = Fit::default();
+        let mut game = Calls::default();
+        fit.want(Some(pane), t0);
+        assert_eq!(fit.step(&mut game, 1, t0 + SETTLE), Ok(true));
+        assert_eq!(game.0[0].1, json!({"width": pane[0], "height": pane[1]}));
+        let new = Drawn::of(pane, pane);
+        assert!(new.fits(), "{new:?}");
+        assert_eq!(new.json()["cropped"], false);
+        let old = Drawn::of(pane, [640, 480]);
+        assert_eq!(old.json()["cropped"], true);
+        let aspect = old.shown[0] as f64 / old.shown[1] as f64;
+        let want = pane[0] as f64 / pane[1] as f64;
+        assert!((aspect - want).abs() < 0.02, "the old frame is cropped to the pane's shape: {old:?}");
+    }
+}

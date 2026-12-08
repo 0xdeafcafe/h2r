@@ -97,7 +97,7 @@ fn a_map_file_and_the_game_rows_of_it_give_one_census() {
     assert_eq!(counts[&BlockKind::NetgameFlags], 1);
     let rows = MapRows {
         counts,
-        flags: vec![FlagRow { kind: 2, team: 1 }],
+        flags: vec![FlagRow { kind: 2, team: 1, identifier: 0 }],
         starts: vec![1, 1],
         tags: BTreeMap::from([("objects/test/blaster".to_string(), ObjectType::Weapon)]),
         sounds: None,

@@ -81,7 +81,7 @@ fn wait(app: &mut App, id: u64) -> BakeStatus {
 }
 
 fn ask(bsps: Bsps) -> BakeAsk {
-    BakeAsk { map: "ascension".into(), bsps, tier: "standard".into(), pages: Vec::new(), background: false }
+    BakeAsk { map: "ascension".into(), bsps, tier: "standard".into(), pages: Vec::new(), background: false, memory: None, resume: false }
 }
 
 #[cfg(unix)]
@@ -107,7 +107,14 @@ fn a_bake_job_runs_the_command_parses_its_phases_and_asks_the_reload() {
     assert!(v["seconds"].as_f64().unwrap() >= 0.0);
     assert!(!app.light_bake.reload_outbox);
     app.light_bake_settle();
-    assert!(app.light_bake.reload_outbox, "a finished bake asks the paired game to reload");
+    assert!(app.light_bake.reload_outbox, "a finished bake asks the paired game to swap");
+    assert_eq!(app.light_bake.reload_for, Some(id), "the swap is of this bake");
+    let applied = |app: &App| s.json(app.light_bake.run(id).unwrap(), &app.light_bake.reload);
+    assert_eq!(applied(&app)["applied"], false, "not applied until the game answers");
+    assert!(applied(&app)["applied_at_ms"].is_null());
+    app.light_bake_applied(id);
+    assert_eq!(applied(&app)["applied"], true);
+    assert!(applied(&app)["applied_at_ms"].as_u64().unwrap() > 0);
     app.light_bake.reload_outbox = false;
     app.light_bake_settle();
     assert!(!app.light_bake.reload_outbox, "once per bake");
@@ -299,4 +306,13 @@ fn the_api_lists_the_bake_and_reads_and_writes_the_recipe() {
     let e = api.call(&mut app, m::LIGHTING_BAKE, json!({"map": "ascension", "bsp": 1, "all": true})).unwrap_err();
     assert_eq!(e.code, studio_proto::code::INVALID_PARAMS);
     assert!(api.call(&mut app, m::LIGHTING_BAKE_RESULT, json!({})).is_err(), "no bake yet");
+}
+
+/// The lens draws no Reload control: a finished bake swaps by itself.
+#[test]
+fn the_lens_draws_no_reload_control() {
+    let ui = include_str!("../../ui/light_bake.rs");
+    let label = ["Reload", " game"].concat();
+    assert!(!ui.contains(&format!("\"{label}\"")), "no {label} button");
+    assert!(!ui.contains("light-bake-reload"));
 }

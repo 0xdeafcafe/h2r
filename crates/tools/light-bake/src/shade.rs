@@ -27,7 +27,9 @@
 //!    that edge point, in shade texels.
 //! 5. **Soft texels**: where `p` passes `SPREAD`, `p` is `SPREAD` and `d`
 //!    the one the arm turns into `V` (bilinear over the page's texels of
-//!    the chart).
+//!    the chart). So is a texel with no edge point of its chart in reach
+//!    whose `V` parts from its answer by over [`LONE_BAR`]: an edge that
+//!    crosses into another chart, which the chart's own pairs never see.
 //! 6. **Thin casters**: a page texel whose rebuilt shade, averaged over its
 //!    16 footprint points, parts from its `V` by over [`THIN_BAR`], and from
 //!    a stratified trace ([`recheck`]) too, makes each shade texel in it
@@ -76,6 +78,10 @@ pub const TEXEL_TARGET: f32 = 0.02;
 /// How far a page texel's rebuilt shade may part from its `V` before the
 /// texel is soft.
 pub const THIN_BAR: f32 = 0.1;
+/// How far a texel's `V` may part from its hard answer, with no edge point
+/// of its chart in reach, before the texel is soft: `V`'s 64 rays err by
+/// up to 0.2 at an edge.
+pub const LONE_BAR: f32 = 0.25;
 /// The bundle bytes a BSP may hold on the Mac (lighting-tiers.md,
 /// "Budget").
 pub const BYTE_LIMIT: u64 = 192 << 20;
@@ -191,6 +197,21 @@ pub fn bake_page(
     suns: &[SunParams],
     cap: u32,
 ) -> Option<Baked> {
+    bake_page_within(trace, mesh, page, visibility, suns, cap, WORK_BYTES)
+}
+
+/// [`bake_page`] holding at most `work` bytes of strip besides the layers
+/// it makes: pages shaded side by side each take their share of
+/// [`WORK_BYTES`]. The layer is the same whatever `work` is.
+pub fn bake_page_within(
+    trace: Trace<'_>,
+    mesh: &Mesh,
+    page: &Page,
+    visibility: &[&[f32]],
+    suns: &[SunParams],
+    cap: u32,
+    work: usize,
+) -> Option<Baked> {
     if suns.is_empty() {
         return None;
     }
@@ -216,7 +237,7 @@ pub fn bake_page(
         });
     }
     let density = texel_world(mesh, page).map_or(1, |s| wanted_density(s, cap, crop));
-    Some(bake_at(trace, mesh, page, visibility, suns, Frame { crop, density }))
+    Some(bake_at_within(trace, mesh, page, visibility, suns, Frame { crop, density }, work))
 }
 
 /// [`bake_page`] at a given frame, whatever `V` holds, a strip of rows at
@@ -230,7 +251,20 @@ pub fn bake_at(
     suns: &[SunParams],
     frame: Frame,
 ) -> Baked {
-    let rows = strip_rows(frame.size()[0] as usize, frame.density as usize);
+    bake_at_within(trace, mesh, page, visibility, suns, frame, WORK_BYTES)
+}
+
+/// [`bake_at`] holding at most `work` bytes of strip ([`strip_rows_within`]).
+pub fn bake_at_within(
+    trace: Trace<'_>,
+    mesh: &Mesh,
+    page: &Page,
+    visibility: &[&[f32]],
+    suns: &[SunParams],
+    frame: Frame,
+    work: usize,
+) -> Baked {
+    let rows = strip_rows_within(frame.size()[0] as usize, frame.density as usize, work);
     bake_in_strips(trace, mesh, page, visibility, suns, frame, rows)
 }
 
@@ -417,7 +451,12 @@ pub fn strip_bytes(width: usize, rows: usize, density: usize) -> usize {
 /// The most rows a strip of a layer `width` wide takes at `density` and
 /// stays within [`WORK_BYTES`]; at least one.
 pub fn strip_rows(width: usize, density: usize) -> usize {
-    let worked = (WORK_BYTES - STRIP_FIXED_BYTES) / (width.max(1) * STRIP_TEXEL_BYTES);
+    strip_rows_within(width, density, WORK_BYTES)
+}
+
+/// [`strip_rows`] within `work` bytes in place of [`WORK_BYTES`].
+pub fn strip_rows_within(width: usize, density: usize, work: usize) -> usize {
+    let worked = work.saturating_sub(STRIP_FIXED_BYTES) / (width.max(1) * STRIP_TEXEL_BYTES);
     worked.saturating_sub(2 * apron(density)).max(1)
 }
 
@@ -864,9 +903,15 @@ fn sun_strip(
                 }
                 _ => (SPREAD, 0.0),
             };
-            *out = if p > SPREAD || hard[i] == Hard::Soft {
-                let base = base_coords(f, c);
-                soft_texel(v_at(page, v, tri.chart, base))
+            let base = base_coords(f, c);
+            let vb = v_at(page, v, tri.chart, base);
+            // An edge across a chart's border has no point in the chart:
+            // a texel with none in reach whose `V` parts from its hard
+            // answer reads `V`, which runs on across the border
+            // ([`LONE_BAR`]).
+            let lone = dist >= SPREAD && (vb - if hard[i].lit() { 1.0 } else { 0.0 }).abs() > LONE_BAR;
+            *out = if p > SPREAD || hard[i] == Hard::Soft || lone {
+                soft_texel(vb)
             } else {
                 let sd = if hard[i].lit() { dist } else { -dist };
                 [0.5 + sd / (2.0 * SPREAD), (p / SPREAD).min(HARD_P)]

@@ -24,9 +24,10 @@ fn the_world_source_follows_where_the_game_is() {
     assert!(v["game"].is_null());
     assert!(app.pairing.requests.is_empty(), "opening a map starts nothing");
 
-    // The live view asked for with no game shows the Draft and says nothing.
+    // The live view asked for with no game stays the game and says why:
+    // never the Draft in its place.
     let v = call(&mut api, &mut app, m::WORLD_SOURCE, json!({"source": "game"}));
-    assert_eq!((v["source"].as_str(), v["why"].is_null()), (Some("draft"), true), "{v}");
+    assert_eq!((v["source"].as_str(), v["why"].as_str()), (Some("game"), Some(crate::app::world::NO_GAME)), "{v}");
 
     game_on(&mut app, "example");
     let v = call(&mut api, &mut app, m::WORLD_GET, json!({}));
@@ -35,7 +36,7 @@ fn the_world_source_follows_where_the_game_is() {
 
     game_on(&mut app, "other");
     let v = call(&mut api, &mut app, m::WORLD_GET, json!({}));
-    assert_eq!(v["source"], "draft");
+    assert_eq!(v["source"], "game");
     assert_eq!(v["why"], "The live view is on other");
     // The game here was not started by this editor, so it is not brought.
     assert_eq!(v["bring"], false);
@@ -375,7 +376,10 @@ fn world_lighting_keeps_the_choice_and_leaves_it_for_the_game() {
     let (mut app, mut api) = ready(&t);
 
     let v = call(&mut api, &mut app, m::WORLD_LIGHTING, json!({}));
-    assert_eq!(v["mode"], "dynamic", "Studio's game starts under Dynamic: {v}");
+    // Nothing chosen: Studio's game starts under the game's own lighting
+    // (docs/apps/studio/light-lens.md), which `default` names.
+    assert_eq!(v["mode"], Value::Null, "no lighting is chosen yet: {v}");
+    assert_eq!(v["default"], Lighting::game_default().name(), "{v}");
     let names: Vec<&str> = v["modes"].as_array().unwrap().iter().map(|r| r["name"].as_str().unwrap()).collect();
     assert_eq!(names, ["retail", "evolved", "dynamic"]);
 

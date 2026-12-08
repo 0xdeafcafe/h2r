@@ -10,7 +10,12 @@
 //! stream's binary queue. Nothing here runs on the game thread except
 //! opening, closing and the stamp.
 //!
-//! The idle skip: a ring whose newest frame stays unread for
+//! A surface picture is not read back: its [`SurfaceWriter`] copies the
+//! newest frame on the GPU into the pair's free surface and the worker
+//! publishes it in the picture's block ([`agent_proto::picture_surface`]).
+//! A frame the reader holds both surfaces for is skipped.
+//!
+//! The idle skip: a ring or surface whose newest frame stays unread for
 //! [`IDLE_AFTER`] gets no frames, and a stream whose queue is full gets
 //! none, so a client that stops reading costs the game no readbacks.
 //! When nothing is due the worker reads nothing.
@@ -25,6 +30,7 @@ use timeline::host_clock::Instant;
 use agent_proto::picture::{
     self as wire, Grabbed, Opened, PictureEvent, Ring, SlotMeta, Transport,
 };
+use agent_proto::picture_surface::{SurfaceBlock, SurfaceMeta, SurfaceWriter};
 use agent_proto::{Notification, RpcError, code};
 
 use crate::ConnId;
@@ -49,6 +55,11 @@ pub trait FrameFeed: Send + Sync {
     fn ready(&self) -> Result<(), String>;
     /// The newest presented frame unless it is `after` ([`Grabbed::seq`]).
     fn grab(&self, after: Option<u64>) -> Result<Option<Grabbed>, String>;
+    /// A writer for a new surface picture, or why this game shares no
+    /// GPU surfaces.
+    fn surface_writer(&self) -> Result<Box<dyn SurfaceWriter>, String> {
+        Err(agent_proto::picture_surface::NO_SURFACE.into())
+    }
 }
 
 /// The process's frame source: the hub the window shell attaches to.
@@ -66,6 +77,10 @@ impl FrameFeed for HubFeed {
     fn grab(&self, after: Option<u64>) -> Result<Option<Grabbed>, String> {
         wire::hub().grab(after)
     }
+
+    fn surface_writer(&self) -> Result<Box<dyn SurfaceWriter>, String> {
+        wire::hub().surface_writer()
+    }
 }
 
 /// Queues one JSON line for the opening connection; `false` when its
@@ -79,6 +94,12 @@ enum Out {
         events: Option<EventSink>,
     },
     Stream(FramesTx),
+    Surface {
+        block: SurfaceBlock,
+        path: PathBuf,
+        events: Option<EventSink>,
+        writer: Mutex<Box<dyn SurfaceWriter>>,
+    },
 }
 
 struct Entry {
@@ -95,22 +116,25 @@ struct Entry {
     read_seen: u64,
     read_moved: Instant,
     events_dropped: u64,
+    /// A surface's: the source's number of the newest frame copied, and
+    /// the pair it went to.
+    last_seq: Option<u64>,
+    generation: u64,
 }
 
 impl Entry {
     /// Skipped: a ring unread for [`IDLE_AFTER`], a full stream queue.
     fn idle(&mut self, now: Instant) -> bool {
-        match &*self.out {
-            Out::Ring { ring, .. } => {
-                let read = ring.read_ack();
-                if read != self.read_seen {
-                    self.read_seen = read;
-                    self.read_moved = now;
-                }
-                self.frame > read && now.saturating_duration_since(self.read_moved) >= IDLE_AFTER
-            }
-            Out::Stream(tx) => tx.queued() >= STREAM_QUEUE as u64,
+        let read = match &*self.out {
+            Out::Ring { ring, .. } => ring.read_ack(),
+            Out::Surface { block, .. } => block.read_ack(),
+            Out::Stream(tx) => return tx.queued() >= STREAM_QUEUE as u64,
+        };
+        if read != self.read_seen {
+            self.read_seen = read;
+            self.read_moved = now;
         }
+        self.frame > read && now.saturating_duration_since(self.read_moved) >= IDLE_AFTER
     }
 }
 
@@ -122,6 +146,10 @@ impl Drop for Out {
                 let _ = std::fs::remove_file(&*path);
             }
             Out::Stream(tx) => tx.close(),
+            Out::Surface { block, path, .. } => {
+                block.mark_closed();
+                let _ = std::fs::remove_file(&*path);
+            }
         }
     }
 }
@@ -164,6 +192,8 @@ pub struct Pictures {
     present: AtomicU64,
     /// Frames read back from the source.
     readbacks: AtomicU64,
+    /// Frames copied into surfaces on the GPU.
+    surface_copies: AtomicU64,
 }
 
 impl Default for Pictures {
@@ -188,6 +218,7 @@ impl Pictures {
             tick: AtomicU64::new(u64::MAX),
             present: AtomicU64::new(0),
             readbacks: AtomicU64::new(0),
+            surface_copies: AtomicU64::new(0),
         }
     }
 
@@ -204,6 +235,11 @@ impl Pictures {
     /// Frames read back from the source so far.
     pub fn readbacks(&self) -> u64 {
         self.readbacks.load(Ordering::Relaxed)
+    }
+
+    /// Frames copied into surfaces so far.
+    pub fn surface_copies(&self) -> u64 {
+        self.surface_copies.load(Ordering::Relaxed)
     }
 
     /// Pictures open.
@@ -229,6 +265,32 @@ impl Pictures {
                 ring,
                 path: path.to_owned(),
                 events,
+            })
+        })
+    }
+
+    /// Opens a pair of shared GPU surfaces for `conn`, refused with
+    /// `UNAVAILABLE` when the game shares none (the client opens a ring).
+    /// Its frames start at [`Pictures::start`].
+    pub(crate) fn open_surface(
+        self: &Arc<Self>,
+        conn: ConnId,
+        params: &wire::OpenParams,
+        events: Option<EventSink>,
+    ) -> Result<Opened, RpcError> {
+        let writer = self
+            .feed
+            .surface_writer()
+            .map_err(|e| RpcError::new(code::UNAVAILABLE, e))?;
+        self.open(conn, params, Transport::Surface, |path, _| {
+            let block = SurfaceBlock::create(path).map_err(|e| {
+                RpcError::new(code::UNAVAILABLE, format!("creating {}: {e}", path.display()))
+            })?;
+            Ok(Out::Surface {
+                block,
+                path: path.to_owned(),
+                events,
+                writer: Mutex::new(writer),
             })
         })
     }
@@ -262,16 +324,17 @@ impl Pictures {
         inner.next_id += 1;
         let id = inner.next_id;
         let path = match transport {
-            Transport::Ring => {
+            Transport::Ring | Transport::Surface => {
                 std::fs::create_dir_all(&self.dir).map_err(|e| {
                     RpcError::new(
                         code::UNAVAILABLE,
                         format!("creating {}: {e}", self.dir.display()),
                     )
                 })?;
+                let ext = if transport == Transport::Ring { "rgba" } else { "surf" };
                 Some(
                     self.dir
-                        .join(format!("picture-{}-{id}.rgba", std::process::id())),
+                        .join(format!("picture-{}-{id}.{ext}", std::process::id())),
                 )
             }
             Transport::Stream => None,
@@ -292,15 +355,17 @@ impl Pictures {
                 read_seen: 0,
                 read_moved: now,
                 events_dropped: 0,
+                last_seq: None,
+                generation: 0,
             },
         );
         Ok(Opened {
             id,
             transport,
             path,
-            size: [width, width],
+            size: if transport == Transport::Surface { [0, 0] } else { [width, width] },
             format: match transport {
-                Transport::Ring => "rgba8",
+                Transport::Ring | Transport::Surface => "rgba8",
                 Transport::Stream => "jpeg",
             }
             .into(),
@@ -374,12 +439,17 @@ impl Pictures {
             .map(|(id, e)| {
                 let (written, dropped) = match &*e.out {
                     Out::Stream(tx) => tx.written(),
-                    Out::Ring { .. } => (e.frame, e.events_dropped),
+                    Out::Ring { .. } | Out::Surface { .. } => (e.frame, e.events_dropped),
                 };
-                serde_json::json!({"id": id, "frames": e.frame, "written": written, "dropped": dropped})
+                let transport = match &*e.out {
+                    Out::Ring { .. } => Transport::Ring,
+                    Out::Stream(_) => Transport::Stream,
+                    Out::Surface { .. } => Transport::Surface,
+                };
+                serde_json::json!({"id": id, "transport": transport.name(), "frames": e.frame, "written": written, "dropped": dropped})
             })
             .collect();
-        serde_json::json!({"pictures": pictures, "readbacks": self.readbacks(), "error": inner.error})
+        serde_json::json!({"pictures": pictures, "readbacks": self.readbacks(), "surface_copies": self.surface_copies(), "error": inner.error})
     }
 
     fn run(self: Arc<Self>) {
@@ -433,8 +503,20 @@ impl Pictures {
             }
             (due, inner.last_seq)
         };
+        let tick = self.tick.load(Ordering::Relaxed);
+        let tick = (tick != u64::MAX).then_some(tick);
+        let present = self.present.load(Ordering::Relaxed);
+        let (copied, due, failed) = self.pump_surfaces(now, due, tick, present);
+        if due.is_empty() {
+            return match failed {
+                Some(e) if copied == 0 => Pump::Failed(e),
+                _ if copied == 0 => Pump::NoFrame,
+                _ => Pump::Published(copied),
+            };
+        }
         let grabbed = match self.feed.grab(after) {
             Ok(Some(g)) => g,
+            Ok(None) if copied > 0 => return Pump::Published(copied),
             Ok(None) => return Pump::NoFrame,
             Err(e) => {
                 self.lock().error = Some(e.clone());
@@ -442,16 +524,13 @@ impl Pictures {
             }
         };
         self.readbacks.fetch_add(1, Ordering::Relaxed);
-        let tick = self.tick.load(Ordering::Relaxed);
-        let tick = (tick != u64::MAX).then_some(tick);
-        let present = self.present.load(Ordering::Relaxed);
 
         // Rings are written under the lock (a copy); stream frames are
         // encoded after it.
         let mut scaled: BTreeMap<(u32, u32), Vec<u8>> = BTreeMap::new();
         let mut lines = Vec::new();
         let mut streams = Vec::new();
-        let mut published = 0;
+        let mut published = copied;
         {
             let mut inner = self.lock();
             inner.last_seq = Some(grabbed.seq);
@@ -501,6 +580,7 @@ impl Pictures {
                         }
                     }
                     Out::Stream(_) => streams.push((id, e.out.clone(), event, pixels.clone())),
+                    Out::Surface { .. } => unreachable!("surfaces are pumped apart"),
                 }
                 published += 1;
             }
@@ -541,6 +621,114 @@ impl Pictures {
             drop(closed);
         }
         Pump::Published(published)
+    }
+
+    /// The surface pictures among `due`: each copies the newest frame on
+    /// the GPU into its pair's free surface and publishes it. Returns how
+    /// many published, the pictures left (rings and streams) and the
+    /// last error.
+    fn pump_surfaces(
+        &self,
+        now: Instant,
+        due: Vec<u64>,
+        tick: Option<u64>,
+        present: u64,
+    ) -> (usize, Vec<u64>, Option<String>) {
+        let mut surfaces = Vec::new();
+        let mut rest = Vec::new();
+        {
+            let inner = self.lock();
+            for id in due {
+                match inner.open.get(&id) {
+                    Some(e) if matches!(&*e.out, Out::Surface { .. }) => {
+                        surfaces.push((id, e.out.clone(), e.last_seq, e.frame + 1, e.generation, e.opened));
+                    }
+                    Some(_) => rest.push(id),
+                    None => {}
+                }
+            }
+        }
+        if surfaces.is_empty() {
+            return (0, rest, None);
+        }
+        let mut done = Vec::new();
+        let mut failed = None;
+        // The copies wait on the GPU: outside the lock.
+        for (id, out, after, frame, generation, opened) in surfaces {
+            let Out::Surface { block, writer, .. } = &*out else { continue };
+            // The reader holds both surfaces: this frame is skipped.
+            let Some(writing) = block.begin_write() else { continue };
+            let written = writer.lock().unwrap_or_else(|e| e.into_inner()).write(after, writing.slot);
+            match written {
+                Ok(Some(w)) => {
+                    if w.pair.generation != generation {
+                        block.set_pair(w.pair);
+                    }
+                    let time_us = now.saturating_duration_since(opened).as_micros() as u64;
+                    let (width, height) = w.pair.size;
+                    block.publish(
+                        writing,
+                        SurfaceMeta { frame, generation: w.pair.generation, tick, present, time_us, width, height },
+                    );
+                    self.surface_copies.fetch_add(1, Ordering::Relaxed);
+                    let event = PictureEvent {
+                        id,
+                        frame,
+                        tick,
+                        present,
+                        time_ms: time_us as f64 / 1000.0,
+                        width,
+                        height,
+                    };
+                    done.push((id, out.clone(), w.seq, w.pair.generation, event));
+                }
+                Ok(None) => block.abort(writing),
+                Err(e) => {
+                    block.abort(writing);
+                    failed = Some(e);
+                }
+            }
+        }
+        let mut lines = Vec::new();
+        {
+            let mut inner = self.lock();
+            if let Some(e) = &failed {
+                inner.error = Some(e.clone());
+            }
+            for (id, out, seq, generation, event) in done.iter().cloned() {
+                let Some(e) = inner.open.get_mut(&id) else { continue };
+                e.frame = event.frame;
+                e.last_seq = Some(seq);
+                e.generation = generation;
+                e.next_due = if now.saturating_duration_since(e.next_due) >= e.interval {
+                    now + e.interval
+                } else {
+                    e.next_due + e.interval
+                };
+                if let Out::Surface { events: Some(_), .. } = &*out {
+                    let line = serde_json::to_string(&Notification::event(agent_proto::Event::Picture(event)))
+                        .expect("events serialise");
+                    lines.push((id, out, line));
+                }
+            }
+        }
+        let mut dropped = Vec::new();
+        for (id, out, line) in lines {
+            if let Out::Surface { events: Some(sink), .. } = &*out
+                && !sink(line)
+            {
+                dropped.push(id);
+            }
+        }
+        if !dropped.is_empty() {
+            let mut inner = self.lock();
+            for id in dropped {
+                if let Some(e) = inner.open.get_mut(&id) {
+                    e.events_dropped += 1;
+                }
+            }
+        }
+        (done.len(), rest, failed)
     }
 }
 

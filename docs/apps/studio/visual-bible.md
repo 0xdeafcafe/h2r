@@ -206,7 +206,7 @@ and are refused inside a Git checkout (**Code**: `agent-api.md`, "Renders").
 | Find the map | `source.maps`, `doc.open`, `tag.browse {map}` | open a level, or read another map's tags read-only |
 | Find the tags | `disc.search`, `tag.list {query}`, `tag.uses {tag}`, `tag.refs` | resolve a `local` evidence entry to exact tags; where a shader is used |
 | Context frame | `view.camera`, `view.lighting {mode: "game"}`, `view.snapshot {out, size, camera}` | the thing in its level |
-| Surface without light | `view.lighting {mode: "flat"}`, then `view.snapshot` | base maps alone; `lightmap` mode shows the light alone |
+| Surface without light | `view.lighting {mode: "flat"}`, then `view.snapshot` | the game renderer's `flat` view: base colour alone; `lightmap` shows the lightmap term alone; the Draft and the game's picture both draw them |
 | Swatch | `shader.preview {tag, shape: "quad" \| "sphere", size, out}` | answers `png`, `covered`, `passes_drawn`, `refusals`, `unresolved` |
 | Shader values | `shader.read {tag}`, `tag.colours {tag}`, `tag.fields {tag, path?}` | bitmaps, colours, vectors, scales: `measured` |
 | Pixels of a bitmap | `bitmap.read`, `bitmap.pixels {bitmap, image?, rect}` (at most 65,536 pixels) | palette of a base map, sampled in tiles |
@@ -487,7 +487,7 @@ strips at the entrance, with the ford and the high ramp left in place.
 | # | Slice | Ships | Proof |
 |---|---|---|---|
 | 1 (built) | Card and check | the schema, `reference.list`, `.read`, `.check`, the index | invented cards: each check fails on its fixture; two index builds are equal (`reference-kit` `src/tests.rs`, `api/tests/reference_tests.rs`) |
-| 2 (built) | Capture | `view.snapshot` ortho, `shader.preview` rig, `reference.capture` | an invented map: an ortho frame's `units_per_pixel` against a floor of known size (`api/tests/reference_tests.rs`, skipped without a GPU adapter) |
+| 2 (built) | Capture | `view.snapshot` ortho, `shader.preview` rig, `reference.capture` | an invented map: an ortho frame's `units_per_pixel` against the spawn glyphs' known bounds (`api/tests/reference_tests.rs`, skipped without a GPU adapter; the game's renderer is perspective only, so an ortho picture carries the editor's overlays and not the level) |
 | 3 (built) | Measure | `reference.sample`, `geometry.survey`, `reference.measure` | a synthetic PNG's shares; an invented structure's areas; the measure door's refusals (`reference-kit` `src/measure_tests.rs`, `api/tests/reference_tests.rs`) |
 | 4 (built) | Review | the Library's Art bible, the card page, the Style aside, `review.add` kind `reference`, the states | the verdict table, the Library's lines over invented cards (`app/reference.rs`, `ui/reference.rs`), a verdict over a card file and a `shell.capture` of the page with no findings (`api/tests/reference_bible_tests.rs`, capture skipped without a GPU adapter) |
 | 5 (built but the generator half) | Briefs | `reference.brief`, the plan's `references`, the `brief` param of `image.generate` and `ai.generate`, `reference.sources` | a frozen brief is byte-equal on a second cut; a disc input with a brief is `ai.disc_upload` (`reference-kit` `src/measure_tests.rs`, `plan-gen` `src/tests.rs`, `api/tests/reference_tests.rs`) |

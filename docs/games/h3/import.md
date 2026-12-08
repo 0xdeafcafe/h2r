@@ -189,19 +189,34 @@ Each map imports on its own: a map that cannot start (the disc lacks it, it does
 ## Import CLI
 
 ```sh
-h2 import halo3 [iso] [--map NAME]... [--data DIR] [--disc halo2.iso] [--force] [--dry-run]
+h2 import halo3 [iso] [--map NAME]... [--data DIR] [--disc halo2.iso] [--force] [--dry-run] [--lightmaps-only] [--verbose]
 ```
 
 | Part | Behaviour |
 |---|---|
 | `[iso]` | default `disc/halo3.iso` |
 | `--disc` | the Halo 2 disc, whose global materials the collision materials index: `$H2_DISC`, else `halo2.iso` beside the Halo 3 disc, else `disc/halo2.iso` |
+| `--lightmaps-only` | writes only each structure BSP's lightmap bundle (`<data>/lightmaps/<stem>-bsp<N>/<state hash>.h2lm`); no tag, store, pack or level entry is opened or written ([lighting.md](lighting.md), "The bundle") |
+| `--verbose` | prints every conversion loss, tag by tag, as the import goes ("Losses"); `H2_IMPORT_VERBOSE=1` does the same for the import before boot and Studio's `halo3` conversion |
 | `--map NAME` | a map of the disc, repeatable; default every multiplayer map of the disc ("The maps"). Opens it and the shared maps its `play` tag names (`h3_map::disc::open_set`) |
 | needs | Halo 2 extracted into the store (`h2 tags extract`): the level is written over its content's `base` map's elements (`beavercreek`, `lockout`, `coagulation` or `zanzibar`), reads its copies of the shared Halo 2 tags and names Halo 2's multiplayer collections; without it the level is refused, named. The level's content (`content/halo3/levels/<map>.toml`) and the sandbox rows are read from the checkout |
 | errors | A tag that does not convert (a format with no Halo 2 form, a BSP the writer refuses) and each placement or field the scenario leaves out is a named error under its key and the map's stem in `<store>/halo3/errors.txt`; the import goes on. A map that cannot be read is named and the other maps go on; the exit is non-zero when the disc cannot be listed or after the last map when any map was not imported |
 | left out | A bitmap that is no Halo 2 `bitm` by design is printed as `left out <key>: <why>`, not recorded: one with no pixels in the map ([bitmaps.md](bitmaps.md), "Empty resource rows") and an array, with what reads it (`h3_convert::textures::array_readers`; bitmaps.md, "Arrays") |
 | rerun | A map whose SHA-256 is in `halo3/sources.txt` under the current converter (`halo3/converter`, `h3.<n>`) is skipped; `--force` converts again and every unchanged key is reused |
-| output | Per map: bitmaps new, reused and left out, structure tags new and reused, looping sounds, sounds (ADPCM size, longest permutation) and environments, the error count, lightmap bundles and texture packs written, the level's starts, flags, items, starting equipment, native and placeholder shaders, then each error, what each sound lost, each item's `row` (role, Halo 2 tag, Halo 1 tag) and each unmapped entry |
+| output | Per map: bitmaps new, reused and left out, structure tags new and reused, looping sounds, sounds (ADPCM size, longest permutation) and environments, the error count, lightmap bundles and texture packs written, the level's starts, flags, items, starting equipment, native and placeholder shaders, then each error, what each sound lost and each item's `row` (role, Halo 2 tag, Halo 1 tag); after the maps, the loss summary ("Losses") |
+
+### Losses
+
+A loss is something a conversion leaves out or changes and names (a shader's detail map drawn with the base map alone, a start placed without its grenades). It is not an error, so it is not printed as one, and a retail import has thousands. The code is `crates/apps/cmd-h1/src/h3_store_losses.rs`.
+
+| Where | What |
+|---|---|
+| console | one block per kind, after the last map: `<n> shaders with a loss:` then each kind with its count of distinct tags and up to 3 example tags (numbers and bracketed lists in a reason are folded, so `starting grenades [2, 0, 0, 0]` and `[1, 1, 0, 0]` are one kind); then one block per level for its placement losses (`placed without`, `not placed`); then the line naming the file |
+| note | the loss every shader has, "its camera atmosphere follows the camera's cluster", is said once as a note and is not counted |
+| file | `<data>/tags/halo3/losses.txt`, every loss as `<tag>: <why>` under a `== <map> ==` section; a run replaces the sections of the maps it imported and keeps the others |
+| `--verbose` | also prints every loss, as before |
+
+The store's `errors.txt` is unchanged: it still names each tag's losses merged, per level.
 
 ### Prepare
 
@@ -211,7 +226,7 @@ h2 import halo3 [iso] [--map NAME]... [--data DIR] [--disc halo2.iso] [--force] 
 |---|---|
 | input | `halo3.iso` (any case) in the folder of the game disc (`$H2_DISC`); the game disc must be a disc image. Its size and modification time are the input's identity |
 | units | one per multiplayer map of the disc (`disc_maps`), the same maps `h2 import halo3` imports with none named; no settings. A map that is not imported is that unit's failure; the others are done |
-| stamp | each map converts once; a run that stopped carries on; a new converter version (`h3.<n>`) or a missing `halo3/sources.txt` converts again; `--force` converts all again |
+| stamp | each map converts once; a run that stopped carries on; a new converter version (`h3.<n>`), a missing `halo3/sources.txt` or a store without the global materials sheet (`halo3\globals\materials`, which every level reads) converts again; `--force` converts all again |
 | off | no `halo3.iso` and nothing converted before: the package is off, with the reason. A store with Halo 3 sources keeps it on without the disc |
 | not started | Halo 2 not extracted into the store, or a map the disc lacks: the import says so, no map is stamped, the game boots and the next prepare tries again |
 | before boot | `h2 play`, `run` and `serve` run the import for a Halo 3 disc the scan finds (`import_cmd::at_start`): a stale map converts, with one `import: halo3: ...` line; `--no-import` skips it |

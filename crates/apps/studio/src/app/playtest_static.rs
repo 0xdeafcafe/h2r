@@ -38,7 +38,7 @@ use ::rules::ir::Ir;
 use ::rules::labels::{self, Census, Class};
 use forge_doc::{CensusOf, FlagRow, MapRows};
 use scenario_edit::geometry::{Ray, Vec3, add, cross, dot, scale, sub};
-use scenario_edit::nav_view::{BotLinkKind, BotNav, BotPoly};
+use scenario_edit::nav_view::{BotLinkKind, BotNav, BotPoly, SpotState};
 use scenario_edit::{BlockKind, Session, Value};
 
 use super::App;
@@ -50,6 +50,10 @@ pub const STAND_ABOVE: f32 = 1.0;
 /// How far under the floor it may be (a marker sunk into it), as the
 /// bots' own `NavMesh::locate` allows.
 pub const STAND_BELOW: f32 = 0.1;
+/// How far beside a polygon's outline (world units, along the floor) a
+/// placement may stand and still be on it: the bots' mesh stops short of
+/// walls, and retail starts hug them.
+pub const STAND_BESIDE: f32 = 1.0;
 /// The eye's height over a starting location, for sight lines.
 pub const EYE: f32 = 0.6;
 /// Starting locations farther apart than this (world units) are not
@@ -253,7 +257,78 @@ impl Ready {
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Report {
     pub problems: Vec<Problem>,
+    /// What the mesh shows that a retail map has by design, never a
+    /// problem: islands outside the map (`BotPoly::out_of_map`), islands in
+    /// it no start walks to (a ledge reached by a jump or a grenade) with no
+    /// flag on them, one-way links (drops, jumps), off-floor items and flags, starts the others cannot walk to but that link to one, and opposing starts in sight. Islands are at least
+    /// [`MIN_ISLAND_AREA`] square units. The viewport draws them as dim dots.
+    pub info: Vec<Problem>,
     pub ready: Vec<Ready>,
+    /// Superbounce's card: the spots known and proven. It is no game type
+    /// of the built-in list, so it is not in [`Report::ready`] or the
+    /// summary; `None` with no bots' mesh.
+    pub superbounce: Option<Superbounce>,
+}
+
+/// Superbounce's readiness on the map: what the bots' spot files say
+/// (docs/apps/studio/playtest.md, "Level readiness").
+#[derive(Clone, Debug, PartialEq)]
+pub struct Superbounce {
+    /// Every spot the scan or the files know.
+    pub known: usize,
+    /// The spots a verified run or a hand measurement proved.
+    pub proven: usize,
+    /// The card: Needs work with no spot known, or none proven.
+    pub ready: Ready,
+}
+
+impl Superbounce {
+    /// The card name.
+    pub const NAME: &'static str = "Superbounce";
+
+    /// The line under the card's name.
+    pub fn note(&self) -> String {
+        format!("{} spots known, {} proven", self.known, self.proven)
+    }
+
+    /// The readiness over `nav`'s spots.
+    pub fn of(nav: &BotNav) -> Self {
+        let known = nav.spots.len();
+        let proven = nav.spot_count(SpotState::Proven);
+        let mut needs = Vec::new();
+        let mut missing = Vec::new();
+        let mut need = |text: &str, detail: &str| {
+            missing.push(text.to_owned());
+            needs.push(Need {
+                text: text.into(),
+                detail: Some(detail.into()),
+                blocks: false,
+                fix: None,
+            });
+        };
+        if known == 0 {
+            need(
+                "No superbounce spot is known on this map",
+                "The scan found none and no spots file lists any",
+            );
+        } else if proven == 0 {
+            need(
+                "No spot is proven yet",
+                "Run the verifier (superbounce.verify) so a run of the game proves a spot",
+            );
+        }
+        Self {
+            known,
+            proven,
+            ready: Ready {
+                game_type: Self::NAME,
+                engine: 0,
+                ok: needs.is_empty(),
+                missing,
+                needs,
+            },
+        }
+    }
 }
 
 impl Report {
@@ -267,6 +342,11 @@ impl Report {
         self.ready.iter().find(|r| r.game_type == name)
     }
 
+    /// The info findings of one kind.
+    pub fn info_of(&self, kind: Kind) -> impl Iterator<Item = &Problem> {
+        self.info.iter().filter(move |p| p.kind == kind)
+    }
+
     /// The problems of one kind.
     pub fn of(&self, kind: Kind) -> impl Iterator<Item = &Problem> {
         self.problems.iter().filter(move |p| p.kind == kind)
@@ -276,6 +356,7 @@ impl Report {
 /// Every check over `layout`.
 pub fn check(layout: &Layout) -> Report {
     let mut problems = Vec::new();
+    let mut info = Vec::new();
     let on_mesh = match layout.mesh {
         Err(ref why) => {
             problems.push(Problem {
@@ -297,11 +378,15 @@ pub fn check(layout: &Layout) -> Report {
             });
             None
         }
-        Ok(nav) => Some(mesh_checks(layout, nav, &mut problems)),
+        Ok(nav) => Some(mesh_checks(layout, nav, &mut problems, &mut info)),
     };
-    sight(layout, &mut problems);
+    sight(layout, &mut info);
     let ready = readiness(layout, on_mesh);
-    Report { problems, ready }
+    let superbounce = match layout.mesh {
+        Ok(nav) if on_mesh.is_some() => Some(Superbounce::of(nav)),
+        _ => None,
+    };
+    Report { problems, info, ready, superbounce }
 }
 
 // ---- the mesh ----
@@ -309,7 +394,8 @@ pub fn check(layout: &Layout) -> Report {
 /// The polygon `p` stands on: over its outline, from [`STAND_BELOW`]
 /// under its plane to [`STAND_ABOVE`] over it; the nearest such floor.
 pub fn locate(nav: &BotNav, p: Vec3) -> Option<usize> {
-    nav.polys
+    let over = nav
+        .polys
         .iter()
         .enumerate()
         .filter_map(|(i, poly)| {
@@ -319,7 +405,45 @@ pub fn locate(nav: &BotNav, p: Vec3) -> Option<usize> {
                 .then_some((h.abs(), i))
         })
         .min_by(|a, b| a.0.total_cmp(&b.0))
+        .map(|(_, i)| i);
+    over.or_else(|| beside(nav, p))
+}
+
+/// The polygon nearest `p` along the floor, within [`STAND_BESIDE`] of its
+/// outline and at a standing height over its plane.
+fn beside(nav: &BotNav, p: Vec3) -> Option<usize> {
+    nav.polys
+        .iter()
+        .enumerate()
+        .filter_map(|(i, poly)| {
+            let first = *poly.verts.first()?;
+            let h = dot(poly.normal, sub(p, first));
+            if !(-STAND_BELOW..=STAND_ABOVE).contains(&h) {
+                return None;
+            }
+            let d = edge_distance(&poly.verts, p);
+            (d <= STAND_BESIDE).then_some((d, i))
+        })
+        .min_by(|a, b| a.0.total_cmp(&b.0))
         .map(|(_, i)| i)
+}
+
+/// The distance from `p` to a ring's outline, along the floor (x and y).
+fn edge_distance(ring: &[Vec3], p: Vec3) -> f32 {
+    let mut best = f32::INFINITY;
+    for (i, a) in ring.iter().enumerate() {
+        let b = ring[(i + 1) % ring.len()];
+        let (ex, ey) = (b[0] - a[0], b[1] - a[1]);
+        let len2 = ex * ex + ey * ey;
+        let t = if len2 > 1e-12 {
+            (((p[0] - a[0]) * ex + (p[1] - a[1]) * ey) / len2).clamp(0.0, 1.0)
+        } else {
+            0.0
+        };
+        let (dx, dy) = (p[0] - (a[0] + t * ex), p[1] - (a[1] + t * ey));
+        best = best.min((dx * dx + dy * dy).sqrt());
+    }
+    best
 }
 
 /// How far `p` is over `poly`'s plane, when it is over the outline.
@@ -373,6 +497,31 @@ impl Graph {
             }
         }
         seen
+    }
+
+    /// Each polygon's weakly connected component: the links taken either
+    /// way.
+    fn weak(&self) -> Vec<usize> {
+        let n = self.both.len();
+        let mut comp = vec![usize::MAX; n];
+        let mut next = 0;
+        for s in 0..n {
+            if comp[s] != usize::MAX {
+                continue;
+            }
+            comp[s] = next;
+            let mut stack = vec![s];
+            while let Some(v) = stack.pop() {
+                for &w in &self.both[v] {
+                    if comp[w] == usize::MAX {
+                        comp[w] = next;
+                        stack.push(w);
+                    }
+                }
+            }
+            next += 1;
+        }
+        comp
     }
 
     /// Each polygon's strongly connected component (Kosaraju, without
@@ -467,7 +616,12 @@ fn plain_block(block: BlockKind) -> &'static str {
 
 /// The checks that need the mesh. Returns how many starting locations
 /// stand on it.
-fn mesh_checks(layout: &Layout, nav: &BotNav, out: &mut Vec<Problem>) -> usize {
+fn mesh_checks(
+    layout: &Layout,
+    nav: &BotNav,
+    out: &mut Vec<Problem>,
+    info: &mut Vec<Problem>,
+) -> usize {
     let mut starts = Vec::new();
     for (what, block, list) in [
         (
@@ -482,7 +636,7 @@ fn mesh_checks(layout: &Layout, nav: &BotNav, out: &mut Vec<Problem>) -> usize {
             match locate(nav, p.at) {
                 Some(poly) if block == BlockKind::StartingLocations => starts.push((p.index, poly)),
                 Some(_) => {}
-                None => out.push(Problem {
+                None => (if block == BlockKind::StartingLocations { &mut *out } else { &mut *info }).push(Problem {
                     kind: Kind::OffMesh,
                     text: format!(
                         "{what} {} at {} stands on no polygon of the bots' mesh",
@@ -501,14 +655,21 @@ fn mesh_checks(layout: &Layout, nav: &BotNav, out: &mut Vec<Problem>) -> usize {
     }
     let graph = Graph::new(nav);
     let reach: Vec<Vec<bool>> = starts.iter().map(|&(_, poly)| graph.reach(poly)).collect();
-    for (i, &(a, _)) in starts.iter().enumerate() {
+    let weak = graph.weak();
+    for (i, &(a, a_poly)) in starts.iter().enumerate() {
         let missed: Vec<usize> = starts
             .iter()
             .filter(|&&(b, poly)| b != a && !reach[i][poly])
             .map(|&(b, _)| b)
             .collect();
         if !missed.is_empty() {
-            out.push(Problem {
+            // A retail map has starts the others cannot walk to (a ledge, a
+            // pit, a room a drop leads out of); only a start with no link
+            // to any other start, either way, is a problem.
+            let cut_off = !starts
+                .iter()
+                .any(|&(b, poly)| b != a && weak[poly] == weak[a_poly]);
+            (if cut_off { &mut *out } else { &mut *info }).push(Problem {
                 kind: Kind::Unreachable,
                 text: format!(
                     "starting location {a} cannot reach {} along the bots' mesh",
@@ -527,15 +688,27 @@ fn mesh_checks(layout: &Layout, nav: &BotNav, out: &mut Vec<Problem>) -> usize {
     let reached: Vec<bool> = (0..nav.polys.len())
         .map(|p| reach.iter().any(|r| r[p]))
         .collect();
-    islands(nav, &graph, &reached, out);
-    one_way(nav, &graph, &reached, out);
+    let flagged: Vec<usize> = layout
+        .flags
+        .iter()
+        .filter_map(|f| locate(nav, f.at))
+        .collect();
+    islands(nav, &graph, &reached, &flagged, out, info);
+    one_way(nav, &graph, &reached, info);
     starts.len()
 }
 
 /// The polygons no starting location reaches, grouped by the links
 /// between them either way; one problem per group of at least
 /// [`MIN_ISLAND_AREA`].
-fn islands(nav: &BotNav, graph: &Graph, reached: &[bool], out: &mut Vec<Problem>) {
+fn islands(
+    nav: &BotNav,
+    graph: &Graph,
+    reached: &[bool],
+    flagged: &[usize],
+    out: &mut Vec<Problem>,
+    info: &mut Vec<Problem>,
+) {
     let mut grouped = reached.to_vec();
     for s in 0..nav.polys.len() {
         if grouped[s] {
@@ -560,7 +733,9 @@ fn islands(nav: &BotNav, graph: &Graph, reached: &[bool], out: &mut Vec<Problem>
         let first = *members.iter().min().unwrap_or(&s);
         let n = members.len();
         let out_of_map = members.iter().all(|&p| nav.polys[p].out_of_map);
-        out.push(Problem {
+        let objective = members.iter().any(|m| flagged.contains(m));
+        let list = if objective && !out_of_map { &mut *out } else { &mut *info };
+        list.push(Problem {
             kind: Kind::Island,
             text: format!(
                 "{n} polygon{} of the bots' mesh ({size:.1} square units{}) that no starting location reaches",
@@ -617,10 +792,11 @@ fn one_way(nav: &BotNav, graph: &Graph, reached: &[bool], out: &mut Vec<Problem>
 
 // ---- sight ----
 
-/// Whether starting locations of these teams are on opposing sides: any
-/// two but two of the same team.
+/// Whether starting locations of these teams are on opposing sides: both
+/// have a team and the teams differ. A neutral start (or none) is no side,
+/// so a map whose starts are all neutral (Midship's) has none opposed.
 fn opposed(a: Option<u8>, b: Option<u8>) -> bool {
-    !matches!((a, b), (Some(x), Some(y)) if x == y)
+    matches!((a, b), (Some(x), Some(y)) if x != y)
 }
 
 /// Whether nothing of `blockers` lies on the segment `a`-`b`.
@@ -640,6 +816,8 @@ pub fn clear(blockers: &[[Vec3; 3]], a: Vec3, b: Vec3) -> bool {
 }
 
 fn sight(layout: &Layout, out: &mut Vec<Problem>) {
+    // Retail maps put opposing starts in sight of each other (Headlong's
+    // 1768 pairs), so these are info.
     let eye = |p: Vec3| [p[0], p[1], p[2] + EYE];
     for (i, a) in layout.starts.iter().enumerate() {
         for b in &layout.starts[i + 1..] {
@@ -692,8 +870,10 @@ fn game_types() -> &'static [GameType] {
 
 /// What a match of the game type on `engine` needs past the start gate:
 /// Capture the Flag a flag spawn per team; Assault a bomb spawn per team
-/// (or a neutral one) and a plate per team; both a starting location
-/// each team can use (its own or one with no team). The scripts declare
+/// (or a neutral one) and a plate per team. The game gives no team its
+/// own starting locations (its spawn chooser reads no team, and every
+/// retail map's start on team 0 or none), so there is no per-team spawn
+/// need. The scripts declare
 /// these labels with no least count, since one script serves both games,
 /// so the gate's check passes a map without them.
 pub fn objectives(engine: u8, layout: &Layout) -> Vec<String> {
@@ -757,17 +937,6 @@ fn objective_needs(engine: u8, layout: &Layout) -> Vec<(String, Need)> {
             }
         }
         _ => return out,
-    }
-    for t in TEAMS {
-        if !layout.starts.iter().any(|s| s.team.is_none_or(|x| x == t)) {
-            out.push((
-                format!("a starting location for team {t}"),
-                need(
-                    format!("No spawn for the {} team", team_name(t)),
-                    Fix::AddStart { team: Some(t) },
-                ),
-            ));
-        }
     }
     out
 }
@@ -949,6 +1118,7 @@ pub fn layout_of<'a>(
             .map(|i| FlagRow {
                 kind: int(flags, i, "type").unwrap_or(-1) as u16,
                 team: int(flags, i, "team").unwrap_or(-1) as u16,
+                identifier: int(flags, i, "identifier").unwrap_or(0) as i16,
             })
             .collect(),
         starts: (0..scn.block(starts).len())
@@ -1152,6 +1322,10 @@ impl Readiness {
 }
 
 #[cfg(test)]
+#[path = "playtest_retail_tests.rs"]
+mod retail_tests;
+
+#[cfg(test)]
 mod tests {
     //! The checks on invented layouts. The stage's layout (`content-kit` (its `stage` module),
     //! docs/apps/studio/content-stage.md) joins these as
@@ -1222,7 +1396,7 @@ mod tests {
         let rows = MapRows {
             flags: flags
                 .iter()
-                .map(|&(kind, team)| FlagRow { kind, team })
+                .map(|&(kind, team)| FlagRow { kind, team, identifier: 0 })
                 .collect(),
             starts: starts.iter().map(|s| s.team.map_or(8, i16::from)).collect(),
             ..MapRows::default()
@@ -1272,6 +1446,36 @@ mod tests {
         assert_eq!(r.ready.len(), ::rules::builtin::ALL.len());
     }
 
+    /// The Playtest panel's Superbounce card reads the spots the bots
+    /// know: none known and none proven each need work, and one proven
+    /// spot is ready. The game types' list and summary stay as they were.
+    #[test]
+    fn superbounce_readiness_counts_the_spots_known_and_proven() {
+        use scenario_edit::nav_view::BotSpot;
+        let mut nav = hall();
+        let starts = vec![start(0, 5.0, 5.0, None), start(1, 25.0, 5.0, None)];
+        let r = check(&layout(&nav, starts.clone(), &[]));
+        let none = r.superbounce.as_ref().expect("a card with a mesh");
+        assert_eq!((none.known, none.proven), (0, 0));
+        assert_eq!(none.ready.verdict(), Verdict::NeedsWork);
+        assert!(none.ready.needs[0].text.contains("No superbounce spot"), "{:?}", none.ready.needs);
+        assert!(r.ready_for(Superbounce::NAME).is_none(), "not a built-in game type");
+        assert_eq!(r.ready.len(), ::rules::builtin::ALL.len());
+
+        let spot = |state| BotSpot { state: Some(state), ..BotSpot::default() };
+        nav.spots = vec![spot(SpotState::Likely), spot(SpotState::Learned)];
+        let unproven = check(&layout(&nav, starts.clone(), &[])).superbounce.unwrap();
+        assert_eq!((unproven.known, unproven.proven), (2, 0));
+        assert_eq!(unproven.ready.verdict(), Verdict::NeedsWork);
+        assert_eq!(unproven.note(), "2 spots known, 0 proven");
+
+        nav.spots.push(spot(SpotState::Proven));
+        let proven = check(&layout(&nav, starts, &[])).superbounce.unwrap();
+        assert_eq!((proven.known, proven.proven), (3, 1));
+        assert_eq!(proven.ready.verdict(), Verdict::Ready);
+        assert!(proven.ready.ok);
+    }
+
     #[test]
     fn an_off_mesh_start_item_and_flag_are_each_found() {
         let nav = hall();
@@ -1302,15 +1506,22 @@ mod tests {
             team: None,
         });
         let r = check(&l);
+        // An off-floor start is a problem; an item or flag is info.
         let off: Vec<_> = r.of(Kind::OffMesh).map(|p| p.target).collect();
+        assert_eq!(off, [Some(Target::Placement(BlockKind::StartingLocations, 1))]);
+        let off: Vec<_> = r.info_of(Kind::OffMesh).map(|p| p.target).collect();
         assert_eq!(
             off,
             [
-                Some(Target::Placement(BlockKind::StartingLocations, 1)),
                 Some(Target::Placement(BlockKind::NetgameEquipment, 0)),
                 Some(Target::Placement(BlockKind::NetgameFlags, 2)),
             ]
         );
+        // Beside the mesh, within `STAND_BESIDE` of its edge, is on it; a
+        // start sunk or floating past the tolerances is not.
+        assert!(locate(&nav, [-0.5, 5.0, 0.0]).is_some());
+        assert!(locate(&nav, [-1.5, 5.0, 0.0]).is_none());
+        assert!(locate(&nav, [-0.5, 5.0, 3.0]).is_none());
         // One start on the mesh is too few for any game type.
         let slayer = r.ready_for("Slayer").unwrap();
         assert!(!slayer.ok);
@@ -1318,7 +1529,7 @@ mod tests {
     }
 
     #[test]
-    fn an_island_and_a_start_on_it_are_found() {
+    fn an_island_is_info_until_a_flag_or_start_sits_on_it() {
         let mut nav = hall();
         // Polygon 3: a square off to the side, linked to nothing.
         nav.polys.push(square([0.0, 40.0, 0.0], 5.0));
@@ -1329,14 +1540,20 @@ mod tests {
             vec![start(0, 5.0, 5.0, Some(0)), start(1, 25.0, 5.0, Some(0))],
             &[],
         );
+        // A ledge no start walks to is info, not a problem.
         let r = check(&l);
+        assert!(r.ok(), "{:?}", r.problems);
+        assert_eq!(r.info.len(), 1);
+        assert_eq!(r.info[0].target, Some(Target::Poly(3)));
+        assert!(r.info[0].text.contains("25.0 square units"), "{}", r.info[0].text);
+
+        // A flag on it is a problem.
+        let mut flagged = l.clone();
+        flagged.flags = vec![start(0, 2.0, 42.0, None)];
+        let r = check(&flagged);
         assert_eq!(kinds(&r), [Kind::Island]);
         assert_eq!(r.problems[0].target, Some(Target::Poly(3)));
-        assert!(
-            r.problems[0].text.contains("25.0 square units"),
-            "{}",
-            r.problems[0].text
-        );
+        assert!(r.info.is_empty());
 
         // A third start on the island: it reaches no one, no one reaches
         // it, and the island is reached.
@@ -1350,15 +1567,19 @@ mod tests {
             &[],
         );
         let r = check(&l);
+        // Only the start cut off from every other is a problem; 0 and 1
+        // link to each other, so their miss of start 2 is info.
         let unreachable: Vec<_> = r.of(Kind::Unreachable).map(|p| p.text.as_str()).collect();
-        assert_eq!(unreachable.len(), 3, "{unreachable:?}");
-        assert!(unreachable[0].contains("cannot reach starting location 2"));
-        assert!(unreachable[2].contains("cannot reach starting locations 0, 1"));
+        assert_eq!(unreachable.len(), 1, "{unreachable:?}");
+        assert!(unreachable[0].contains("cannot reach starting locations 0, 1"));
+        let seen: Vec<_> = r.info_of(Kind::Unreachable).map(|p| p.text.as_str()).collect();
+        assert_eq!(seen.len(), 2, "{seen:?}");
+        assert!(seen[0].contains("cannot reach starting location 2"));
         assert_eq!(r.of(Kind::Island).count(), 0);
     }
 
     #[test]
-    fn a_drop_with_no_way_back_is_found_once() {
+    fn a_drop_with_no_way_back_is_info_and_found_once() {
         let mut nav = hall();
         // A pit under polygon 2 that two drops lead into.
         nav.polys.push(square([20.0, 0.0, -3.0], 10.0));
@@ -1374,7 +1595,8 @@ mod tests {
             &[],
         );
         let r = check(&l);
-        let traps: Vec<_> = r.of(Kind::OneWay).collect();
+        assert!(r.ok(), "one-way links are info: {:?}", r.problems);
+        let traps: Vec<_> = r.info.iter().filter(|p| p.kind == Kind::OneWay).collect();
         assert_eq!(traps.len(), 1, "{traps:?}");
         assert_eq!(traps[0].target, Some(Target::Poly(3)));
         assert!(
@@ -1385,7 +1607,7 @@ mod tests {
     }
 
     #[test]
-    fn opposing_starts_in_sight_are_found_and_a_wall_or_a_team_hides_them() {
+    fn opposing_starts_in_sight_are_info_and_a_wall_or_a_team_hides_them() {
         let nav = hall();
         // 0 and 1 are on one side of the wall at x 15, 2 on the other.
         let starts = vec![
@@ -1394,26 +1616,36 @@ mod tests {
             start(2, 25.0, 5.0, Some(1)),
         ];
         let r = check(&layout(&nav, starts.clone(), &[]));
-        let seen: Vec<_> = r.of(Kind::InSight).map(|p| p.target).collect();
+        let seen: Vec<_> = r.info_of(Kind::InSight).map(|p| p.target).collect();
         assert_eq!(
             seen,
             [Some(Target::Placement(BlockKind::StartingLocations, 0))]
         );
         assert!(
-            r.problems[0].text.contains("0 and 1"),
+            r.info[0].text.contains("0 and 1"),
             "{}",
-            r.problems[0].text
+            r.info[0].text
         );
 
         // The same team: no problem.
         let mut same = starts.clone();
         same[1].team = Some(0);
-        assert_eq!(check(&layout(&nav, same, &[])).of(Kind::InSight).count(), 0);
+        assert_eq!(check(&layout(&nav, same, &[])).info_of(Kind::InSight).count(), 0);
 
         // With no wall, 0 sees 2 as well; 1 and 2 are one team.
         let mut l = layout(&nav, starts, &[]);
         l.blockers.clear();
-        assert_eq!(check(&l).of(Kind::InSight).count(), 2);
+        assert_eq!(check(&l).info_of(Kind::InSight).count(), 2);
+
+        // Neutral starts are on no side: all in sight, none opposed.
+        let neutral = vec![
+            start(0, 5.0, 5.0, None),
+            start(1, 12.0, 5.0, None),
+            start(2, 25.0, 5.0, Some(0)),
+        ];
+        let mut l = layout(&nav, neutral, &[]);
+        l.blockers.clear();
+        assert_eq!(check(&l).info_of(Kind::InSight).count(), 0);
         assert!(clear(&[], [0.0; 3], [1.0, 0.0, 0.0]));
         assert!(!clear(&wall(), [5.0, 5.0, 1.0], [25.0, 5.0, 1.0]));
     }
@@ -1453,14 +1685,13 @@ mod tests {
         let r = check(&layout(&nav, starts.clone(), &[(0, 0), (0, 1)]));
         assert!(r.ready_for("Capture the Flag").unwrap().ok, "{:?}", r.ready);
 
-        // With every start on team 1, team 0 has none.
+        // The game's spawn chooser reads no team: with every start on
+        // team 1, team 0 spawns at them all the same (retail maps put
+        // every start on team 0, or on none).
         let mut one_side = starts;
         one_side[0].team = Some(1);
         let r = check(&layout(&nav, one_side, &[(0, 0), (0, 1)]));
-        assert_eq!(
-            r.ready_for("Capture the Flag").unwrap().missing,
-            ["a starting location for team 0"]
-        );
+        assert!(r.ready_for("Capture the Flag").unwrap().ok, "{:?}", r.ready);
     }
 
     #[test]

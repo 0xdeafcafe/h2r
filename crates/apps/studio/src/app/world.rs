@@ -1,14 +1,13 @@
 //! World, the one picture of the level (docs/apps/studio/frame.md, "One
-//! World"): Studio's own Draft render by default; the game's own frames
-//! only while Play runs and a game is on this level. Both carry the same
-//! gizmos, and a place or a move through either writes the same
-//! level-scoped patch. Nothing here starts a game: Play is the only way in
-//! (`play::warm`).
+//! World"): always the game's own picture, while editing (the simulation
+//! at rest) and while playing. Studio draws no picture of the level: until
+//! the game's first frame here the pane is empty under one quiet line, and
+//! the gizmos, markers and labels are drawn over the game's picture.
 //!
-//! The source is what is asked for (`Source`); what is shown follows from
-//! where the game is ([`shown`]). A game on another level, or none, shows
-//! the Draft and says why; **Bring the game here** is offered only for a game
-//! Studio started (the game's `rights.stop`).
+//! `Source::Draft` is left only for `world.source` (tests): it shows the
+//! empty pane. With no game on this level the World says why. **Bring the
+//! game here** is offered only for a game Studio started (the game's
+//! `rights.stop`).
 use serde_json::{Value, json};
 
 use scenario_edit::layout::{self, Role};
@@ -19,11 +18,10 @@ use super::places::{self, Place};
 /// What the World is asked to draw.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Source {
-    /// The paired game's frames, when it is on this level. Asked for by Play,
-    /// a test or `world.source`; Stop gives the World back to the Draft.
-    Game,
-    /// Studio's own render of the level.
+    /// The game's frames: the World at all times.
     #[default]
+    Game,
+    /// No picture (`world.source` for tests): the empty pane.
     Draft,
 }
 
@@ -67,20 +65,28 @@ pub struct Shown {
 
 /// What the World shows for `asked` with the game at `at`. `own` is whether
 /// Studio started the game, which is what may bring it to this level.
+/// Asked for the game, it is the game on this level; with none here the
+/// Draft stays, with why.
 pub fn shown(asked: Source, at: &GameAt, own: bool) -> Shown {
     let draft = |why: Option<String>, bring: bool| Shown { source: Source::Draft, why, bring };
     match (asked, at) {
         (Source::Draft, _) => draft(None, false),
         (Source::Game, GameAt::Here) => Shown { source: Source::Game, why: None, bring: false },
-        (Source::Game, GameAt::Nowhere) => draft(None, false),
+        (Source::Game, GameAt::Nowhere) => draft(Some(NO_GAME.to_owned()), false),
         (Source::Game, GameAt::Elsewhere(map)) => draft(Some(format!("The live view is on {map}")), own),
     }
 }
+
+/// Why the game's picture is still: no game runs.
+pub const NO_GAME: &str = "The game is not running";
 
 /// The World's state in the frame.
 #[derive(Debug, Default)]
 pub struct World {
     pub asked: Source,
+    /// The picture as last drawn: the pane's pixels against the frame's
+    /// (`view.stats`' `picture`).
+    pub drawn: Option<crate::play::pane_size::Drawn>,
 }
 
 impl super::App {
@@ -99,13 +105,21 @@ impl super::App {
     /// Rendering options leave simulation in its current state.
     pub fn world_release(&mut self) {
         if std::mem::take(&mut self.pairing.held) {
+            self.pairing.figure = None;
             self.pairing.requests.push(crate::play::pair::Request::Resume);
         }
     }
 
-    /// What the World draws now.
+    /// What the World draws now. With no game here, the reason is the
+    /// game's own when it ended or did not start (`play::exit`).
     pub fn world_shown(&self) -> Shown {
-        shown(self.frame.world.asked, &self.game_at(), self.pairing.resolver.may_stop().is_ok())
+        let mut s = shown(self.frame.world.asked, &self.game_at(), self.pairing.resolver.may_stop().is_ok());
+        if self.frame.world.asked == Source::Game && self.game_at() == GameAt::Nowhere {
+            if let Some(why) = self.pairing.start_failure.clone().or_else(|| self.pairing.exited.as_ref().map(|e| e.why.clone())) {
+                s.why = Some(why);
+            }
+        }
+        s
     }
 
     /// The World's state as `world.get` answers it.
@@ -167,21 +181,23 @@ mod tests {
     use super::*;
 
     #[test]
-    fn the_world_asks_for_the_draft_by_default() {
-        assert_eq!(World::default().asked, Source::Draft);
+    fn the_world_asks_for_the_game_by_default() {
+        assert_eq!(World::default().asked, Source::Game);
     }
 
+    /// Asked for the game, the World is the game on this level; with none
+    /// here Studio's own frame stays and says why.
     #[test]
-    fn the_game_shows_only_on_its_level() {
+    fn the_game_asked_for_shows_only_when_it_is_here() {
         let g = shown(Source::Game, &GameAt::Here, true);
         assert_eq!((g.source, g.why, g.bring), (Source::Game, None, false));
         let none = shown(Source::Game, &GameAt::Nowhere, false);
         assert_eq!((none.source, none.bring), (Source::Draft, false));
-        assert_eq!(none.why, None, "no game is not a reason to say anything");
+        assert_eq!(none.why.as_deref(), Some(NO_GAME));
     }
 
     #[test]
-    fn a_game_elsewhere_shows_the_draft_and_is_brought_only_when_studios() {
+    fn a_game_elsewhere_keeps_the_draft_and_is_brought_only_when_studios() {
         let there = GameAt::Elsewhere("ascension".into());
         let own = shown(Source::Game, &there, true);
         assert_eq!((own.source, own.bring), (Source::Draft, true));

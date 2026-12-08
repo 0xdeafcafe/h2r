@@ -2,6 +2,8 @@
 mod census;
 mod gi;
 mod measure;
+mod seam_measure;
+mod seams;
 mod solver;
 mod split;
 
@@ -43,6 +45,7 @@ static HELP: Help = Help {
         ("bake", "trace and fit live GI's light transport for one BSP"),
         ("rays", "time the light bake's GPU ray tracer"),
         ("lightmaps", "bake the lightmaps of a map's BSPs into bundles"),
+        ("seams", "measure a bundle's lightmap steps across shared triangle edges against retail"),
     ],
     options: &[
         ("--bsp <N>", "scenario BSP, counted from zero (default: all)"),
@@ -219,7 +222,7 @@ impl Stats {
     }
 }
 
-pub use gi::lightmaps::{LightmapArgs, SUMMARY_HEADER, Serve, ServedMap};
+pub use gi::lightmaps::{LightmapArgs, SUMMARY_HEADER, Serve, ServedMap, set_boot_seconds};
 
 /// `h2 lighting lightmaps` (docs/engine/native-render/lighting/gpu-lightmaps.md,
 /// "Install"): each BSP `a` picks baked one at a time, every map read
@@ -233,6 +236,9 @@ pub fn lightmaps(a: &LightmapArgs, checkout: &Path, serve: Option<Serve<'_>>) ->
 pub fn run(args: Vec<String>) -> Result<()> {
     if args.first().is_some_and(|a| a == "measure") {
         return measure::run(args.into_iter().skip(1));
+    }
+    if args.first().is_some_and(|a| a == "seams") {
+        return seams::run(args.into_iter().skip(1));
     }
     if args.first().is_some_and(|a| a == "split") {
         return split::run(args.into_iter().skip(1));

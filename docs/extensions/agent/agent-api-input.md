@@ -1022,21 +1022,28 @@ and VideoToolbox sessions: at most one in all while a client is on, none
 once the last has left), `encoder_slot_replaced`, `inbox_bytes`, and what each bounded queue dropped at its cap (`dropped_ring`, `dropped_pending`, `dropped_hud`, `dropped_landed`; the memory watchdog reads the same queues as `vr.eyes_*`). `timing` is where a frame's
 time goes over the last completed once-a-second window, in milliseconds
 (`p50`/`p95` each), the gaps between one frame's stamps: `draw` (pose receipt
-to the stereo draw submitted), `gpu` (to the GPU finishing the draw and the
-readback copy), `readback` (to the buffer mapped), `copy` (to the rows
-handed to the encoder), `encode` (to the encoded unit out), `send` (to the
+to the renderer's late latch of it), `record` (to the eye passes and the
+NV12 conversion all submitted), `gpu` (to the GPU finishing them),
+`readback` (to the buffer mapped; 0 on the zero-copy route), `copy` (to the
+frame handed to the encoder thread), `encode` (to the encoded unit out;
+`encode_queue` to the encoder's submit, then `encode_work`), `send` (to the
 unit on the socket) and `total`, with `frames` (the window's frames, about
-the stream's rate), `window_age_ms`, `encoder_slot_replaced` and
+the stream's rate), `zero_copy_frames` (frames the GPU wrote straight into
+the encoder's pool buffer), `window_age_ms`, `encoder_slot_replaced` and
 `ring_skipped` (the encoder or the socket falling behind),
 `eye_frames_skipped` (eye draws skipped with two eye frames still on the
 GPU: the GPU falling behind), and
 `client_decode_ms`/`client_display_ms`, the headset's own decode and display
-times for its newest acknowledged unit when its app puts `decode_ms` and
-`display_ms` on its `eyes_ack` (null until it does). A stage no frame had a
+times for its newest frame from the eye wire's `DONE` messages (null
+until one arrives). A stage no frame had a
 stamp for is null. `perf` is the performance profile of the last window:
 `encoding` (codec, per-eye size, target and actual Mbit/s, bytes a frame
-p50/p95, keyframes, encoder queue depth), `transport` (bytes a second, `usb` or
-`lan` route, send backlog, stalls, ack round trip, pose-to-photon estimate, the
+p50/p95, keyframes, encoder queue depth), `wire` (the eye wire: protocol,
+clock offset and round trip, one-way, app queue, decode, display and
+measured pose-to-photon p50/p95, frames in flight and the window, the rate
+it set, whether long-term references are on, recoveries, keys asked and
+frames dropped on each side), `transport` (bytes a second, `usb` or
+`lan` route, send backlog, stalls, receipt round trip, pose-to-photon, the
 headset's own decode, display and frame figures), `frames` (game, stream and
 headset fps, dropped and skipped a second, the frame interval's stddev and
 p99 minus p50) and `process` (CPU total and by thread role, the hot threads,
@@ -1053,8 +1060,8 @@ Types `VrStreamStartParams`, `VrStreamStatus` in
 completed pose-to-picture windows (30 by default), oldest first. Each row has
 its monotonic game-relative time, completed-frame count, newest frame and pose
 ids, and per-stage sample count plus p50/p95/latest milliseconds from pose
-receipt to `drawn`, `gpu_done` (the GPU finished the frame's stereo draw and readback copy), `mapped` (the readback buffer's map callback), `fed`, `encoded` and `sent`, plus encoder-slot replacement,
-ring-skip and `eye_frames_skipped` counts. A stage's times are null when no frame in that window
+receipt to `drawn` (the late latch), `eyes_submitted` (the eye passes and NV12 conversion submitted), `gpu_done` (the GPU finished them), `mapped` (the readback buffer's map callback; the GPU's instant on the zero-copy route), `fed`, `encoder_in` (the encoder thread's submit), `encoded` and `sent`, plus encoder-slot replacement,
+ring-skip, `eye_frames_skipped` and `zero_copy_frames` counts. A stage's times are null when no frame in that window
 has that timestamp; `count` is the number of frames that did. The
 reply's `active` says whether an `/eyes` client is attached; an empty
 `windows` array means no pose-backed access unit has completed. Increasing
@@ -1153,6 +1160,28 @@ The methods are in `crates/extensions/game-vr/src/vr_tuning.rs`.
 h2 agent vr.tuning
 h2 agent vr.tuning.set '{"tuning":{"hand_aim":{"turn_rate":3.0}}}'
 h2 agent vr.tuning.set '{"reset":true}'
+```
+
+#### `vr.app`: the Quest app's controls on the game
+
+| Method | Access | Params |
+|---|---|---|
+| `vr.app` | Act | `{op: "pause" \| "resume" \| "quality" \| "flat" \| "menu" \| "status", quality?: "auto" \| "sharp" \| "fast", why?}` |
+
+The Quest app's menu sends the same body as `POST /app` on the pose server
+([vr-head-look.md, "The app's own menu"](../game/vr-head-look.md#the-apps-own-menu)).
+Every answer is the state after the op: `{paused, held, available, quality, error?}`.
+`pause` holds the campaign's pause latch (the pause menu's) and `resume` releases
+only the latch this call held; a pause somebody else holds, or no running campaign,
+answers with `error` and `held: false`. `quality` puts the preset's `stream` block
+in force over the tuning (`vr.tuning.set`'s path, without its solo-game lease);
+`flat` closes the headset service; `menu` asks for the game's own pause menu (`editor.pause_menu`'s request, so it also opens in a game Studio holds, where Start is hidden). A bad `op`, a `quality` with the wrong op or an
+unknown field is `INVALID_PARAMS`. Code: `crates/extensions/game-vr/src/app_control.rs`.
+
+```sh
+h2 agent vr.app '{"op":"pause"}'
+h2 agent vr.app '{"op":"quality","quality":"fast"}'
+h2 agent vr.app '{"op":"resume"}'
 ```
 
 #### `vr.projection` live headset projection

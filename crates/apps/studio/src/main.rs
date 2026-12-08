@@ -337,6 +337,7 @@ fn main() -> Result<()> {
     let ini = std::fs::read_to_string(ini_path()).unwrap_or_default();
     app.tag_fields = studio::fields::Settings::from_ini(&ini);
     app.workspace = studio::app::workspace::Workspace::from_ini(&ini);
+    app.pairing.game_audio = studio::play::pair::game_audio_from_ini(&ini);
     app.refresh_packages();
     let disc = editor_core::default_disc(args.source.clone()).filter(|_| !args.no_disc);
     // The Map Pack: --mappack, else $H2_MAPPACK_ISO, else mappack.iso beside
@@ -831,7 +832,7 @@ impl Win {
             return;
         };
         let _t = studio::perf::span("game_window.frame");
-        if let Err(e) = game.draw(&mut self.ctx, &self.device, &self.queue, app, &mut self.studio) {
+        if let Err(e) = game.draw(&mut self.ctx, &self.device, &self.queue, &self.gfx, app, &mut self.studio) {
             eprintln!("h2-editor: the Game window: {e:#}");
         }
     }
@@ -964,6 +965,11 @@ impl Win {
             self.rules.child.place(&self.window, &mut app.rules_view, bounds, obstruction);
         }
         self.queue.submit([enc.finish()]);
+        // The game's surface slots this frame no longer shows go back to
+        // the game once the GPU is done with them (`play::picture`).
+        if let Some(picture) = app.pairing.picture.as_mut() {
+            picture.after_submit(&self.queue);
+        }
         drop(render);
         let present = studio::perf::span("gpu.present");
         self.queue.present(frame);
@@ -997,6 +1003,7 @@ impl Win {
         }
         ini.push_str(&app.tag_fields.ini());
         ini.push_str(&app.workspace.ini());
+        ini.push_str(&studio::play::pair::game_audio_ini(app.pairing.game_audio));
         if let Err(e) = std::fs::write(ini_path(), ini) {
             eprintln!("h2-editor: the layout was not saved: {e}");
         }
@@ -1145,6 +1152,7 @@ impl GameWin {
         main: &mut Option<Context>,
         device: &wgpu::Device,
         queue: &wgpu::Queue,
+        gfx: &gfx::GfxContext,
         app: &mut App,
         studio: &mut Studio,
     ) -> Result<()> {
@@ -1171,7 +1179,9 @@ impl GameWin {
                     device,
                     queue,
                     renderer: &mut *renderer,
-                    ctx: None,
+                    // The main window's device context: a viewport here
+                    // draws the level through the game's renderer too.
+                    ctx: Some(gfx),
                 };
                 game_ui.frame(ui, app, studio, &mut gpu);
             }
@@ -1204,6 +1214,9 @@ impl GameWin {
             queue.submit([enc.finish()]);
             Ok(())
         })?;
+        if let Some(picture) = app.pairing.picture.as_mut() {
+            picture.after_submit(queue);
+        }
         queue.present(frame);
         if reconfigure {
             self.surface.configure(device, &self.config);

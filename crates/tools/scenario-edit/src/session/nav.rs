@@ -4,7 +4,7 @@
 //! data, read when the map opens, the bots' mesh and spots the editor
 //! hands over, a pick and a selection. Read only.
 use super::*;
-use crate::nav_view::{self, BotNav, LevelPathfinding, NavPick};
+use crate::nav_view::{self, BotNav, LevelPathfinding, NavPick, SpotState};
 
 impl Session {
     /// The open map's pathfinding data.
@@ -33,6 +33,31 @@ impl Session {
             self.nav = None;
         }
         self.markers_rev += 1;
+    }
+
+    /// Set the state of spots (by index) in the bots' data, as a
+    /// simulation's trials prove or fail them; the overlays redraw. Spots
+    /// already in that state, and indices past the list, are left alone.
+    /// Returns how many changed.
+    pub fn set_spot_states(&mut self, states: &[(usize, SpotState)]) -> usize {
+        let Some(nav) = self.doc.as_mut().and_then(|d| d.bot_nav.as_mut()) else {
+            return 0;
+        };
+        let changes = states
+            .iter()
+            .filter(|(i, s)| nav.spots.get(*i).is_some_and(|spot| spot.state() != *s))
+            .count();
+        if changes == 0 {
+            return 0;
+        }
+        let nav = Arc::make_mut(nav);
+        for (i, s) in states {
+            if let Some(spot) = nav.spots.get_mut(*i) {
+                spot.state = Some(*s);
+            }
+        }
+        self.markers_rev += 1;
+        changes
     }
 
     /// Whether `pick` names something the open map has.
@@ -300,6 +325,36 @@ mod tests {
         ed.select_nav(Some(NavPick::Sector(0)));
         ed.set_bot_nav(Some(Arc::new(BotNav::default())));
         assert_eq!(ed.selected_nav(), Some(NavPick::Sector(0)));
+    }
+
+    /// A simulation sets spots' states in place: only real changes count,
+    /// and an index past the list is ignored.
+    #[test]
+    fn spot_states_are_set_in_place_and_only_changes_count() {
+        let mut ed = open(fixture::fixture_with_pathfinding(), "bots");
+        assert_eq!(ed.set_spot_states(&[(0, SpotState::Proven)]), 0, "no bot data yet");
+        let spot = |state| BotSpot {
+            state: Some(state),
+            ..BotSpot::default()
+        };
+        let nav = BotNav {
+            spots: vec![spot(SpotState::Likely), spot(SpotState::Proven)],
+            ..BotNav::default()
+        };
+        ed.set_bot_nav(Some(Arc::new(nav)));
+        let rev = ed.markers_rev();
+        let n = ed.set_spot_states(&[
+            (0, SpotState::Training),
+            (1, SpotState::Proven),
+            (9, SpotState::Failed),
+        ]);
+        assert_eq!(n, 1);
+        assert!(ed.markers_rev() > rev, "the overlays redraw");
+        let states: Vec<_> = ed.bot_nav().unwrap().spots.iter().map(|s| s.state()).collect();
+        assert_eq!(states, [SpotState::Training, SpotState::Proven]);
+        let rev = ed.markers_rev();
+        assert_eq!(ed.set_spot_states(&[(0, SpotState::Training)]), 0);
+        assert_eq!(ed.markers_rev(), rev, "nothing changed, nothing redrawn");
     }
 }
 

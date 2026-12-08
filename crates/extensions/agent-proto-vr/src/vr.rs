@@ -796,11 +796,14 @@ pub struct VrStageMs {
 /// `vr.stream.status`'s per-stage timing: each stage is the time between
 /// two stamps of one frame, so they add up to `total` (medians only
 /// approximately). The stages run in order: `draw` (pose receipt to the
-/// stereo draw submitted), `gpu` (to the GPU finishing the draw and the
-/// readback copy), `readback` (to the readback buffer mapped), `copy` (to
-/// the rows unpadded and handed to the encoder), `encode` (to the encoded
-/// unit out of the encoder), `send` (to the unit on the socket). A stage
-/// whose stamp a frame lacks is left out of that frame's sample.
+/// renderer's late latch of it for the eyes), `record` (to the eye passes
+/// and the stream's NV12 conversion all submitted to the GPU), `gpu` (to
+/// the GPU finishing them), `readback` (to the readback buffer mapped;
+/// 0 on the zero-copy route), `copy` (to the frame handed to the encoder
+/// thread), `encode` (to the encoded unit out of the encoder; split into
+/// `encode_queue`, to the encoder thread's submit, and `encode_work`),
+/// `send` (to the unit on the socket). A stage whose stamp a frame lacks
+/// is left out of that frame's sample.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 pub struct VrStreamTiming {
     /// Milliseconds since the window completed; `None` while there is none.
@@ -809,6 +812,10 @@ pub struct VrStreamTiming {
     /// frames a second.
     pub frames: usize,
     pub draw: VrStageMs,
+    /// The late latch to the eyes' GPU work all submitted: the render
+    /// thread recording and submitting the eye passes.
+    #[serde(default)]
+    pub record: VrStageMs,
     pub gpu: VrStageMs,
     pub readback: VrStageMs,
     pub copy: VrStageMs,
@@ -828,6 +835,10 @@ pub struct VrStreamTiming {
     /// Eye frames the renderer skipped in the window with its cap of eye
     /// frames (2) still on the GPU: the GPU falling behind the draw.
     pub eye_frames_skipped: u64,
+    /// Frames of the window the GPU wrote straight into the encoder's
+    /// pool buffer (the zero-copy route); the rest were read back.
+    #[serde(default)]
+    pub zero_copy_frames: u64,
     /// The headset's decode and display times for its newest
     /// acknowledged unit, when its app reports them; `None` otherwise.
     pub client_decode_ms: Option<f32>,
@@ -900,7 +911,11 @@ pub struct VrStreamMetricsWindow {
     pub count: usize,
     pub frame_id: u64,
     pub pose_id: u64,
+    /// The renderer's late latch of the pose for the eyes.
     pub drawn: VrStreamDelayStats,
+    /// The eye passes and the stream's NV12 conversion all submitted.
+    #[serde(default)]
+    pub eyes_submitted: VrStreamDelayStats,
     /// The GPU finished the frame's stereo draw and readback copy (the
     /// queue's submitted-work-done callback, seen on the readback worker's
     /// poll). Null for a frame without the stamp.
@@ -908,6 +923,9 @@ pub struct VrStreamMetricsWindow {
     /// The readback buffer's map callback fired.
     pub mapped: VrStreamDelayStats,
     pub fed: VrStreamDelayStats,
+    /// The encoder thread handed the frame to the encoder.
+    #[serde(default)]
+    pub encoder_in: VrStreamDelayStats,
     pub encoded: VrStreamDelayStats,
     pub sent: VrStreamDelayStats,
     /// Frames replaced in the encoder's one-slot inbox during this window.
@@ -917,6 +935,10 @@ pub struct VrStreamMetricsWindow {
     /// Eye frames the renderer skipped during this window with its cap of
     /// eye frames (2) still on the GPU.
     pub eye_frames_skipped: u64,
+    /// Frames the GPU wrote straight into the encoder's pool buffer (the
+    /// zero-copy route) during this window.
+    #[serde(default)]
+    pub zero_copy_frames: u64,
 }
 
 /// `vr.stream.metrics` reply. An empty history means no completed timing

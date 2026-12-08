@@ -24,6 +24,12 @@ h2 agent wait '{"phase":"gameplay","map_ticks":30}' && h2 agent loads 1
   module registration, the map stage, the map list install, feature
   registration, ...), in the order they began (`crates/runtime/timeline/src/launch.rs`).
   The same first tick prints them once on stderr as the `launch:` line.
+  Every answer also has `launch {now_ms, steps}`: the steps and marks so
+  far (`hook plan build`, `agent listening`, `level requested`, `level
+  loaded`, `first present`, `first level frame`, ...), which a game held at
+  rest reads, as it never ticks and its `boot` load never closes
+  (`agent::loads::launch_timeline`;
+  [the boot timeline](../../apps/studio/notes/2026-12-07-game-boot-timeline.md)).
 - **What each segment counted.** The difference of the frame-stats running
   totals (`timeline::phase::totals`) across it: frames, ms per phase
   (`cpu`, `gpu-wait`, `render-wait`, ...) and each counter that moved
@@ -310,6 +316,7 @@ in-flight GPU work, and heap pages the allocator keeps for reuse.
 | `native.sun_caster_model_bytes` | CPU vertex and index capacity of the sun-shadow caster models, one per render model |
 | `native.sun_caster_mesh_bytes` | GPU bytes of the Dynamic cascades' kept caster meshes, one per game view and object (`sun_world::caster_meshes`) |
 | `gfx.churn_buffers`, `gfx.churn_buffer_bytes`, `gfx.churn_textures`, `gfx.churn_texture_bytes`, `gfx.churn_bind_groups` | Process totals of the buffers, textures and bind groups made through `gfx::churn` (`gfx::churn::totals`), never reset: two reads apart give the creation rate, which a settled frame keeps at zero ([dynamic-gpu-memory.md](../../engine/native-render/lighting/dynamic-gpu-memory.md)) |
+| `gfx.churn_bind_groups.<label>` | The same bind groups by the label their creation site gives them (`gfx::churn::by_label`; `unlabelled` for none), one probe a label from its first creation: two reads apart name the site that churns |
 | `native.world_buffer_cache_bytes`, `native.world_section_payload_bytes`, `native.transparent_packed_bytes` | Indexed draw caches and packed transparent geometry |
 | `native.world_section_windows`, `native.transparent_packed_bindings` | Live indexed windows and packed binding entries |
 | `gfx.pipeline_cache_entries`, `gfx.shader_cache_entries`, `gfx.texture_group_cache_entries` | Entries across live renderers or binding sets |

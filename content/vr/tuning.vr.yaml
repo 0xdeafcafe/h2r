@@ -257,10 +257,20 @@ menu:
   cinema_distance_m: 3.0
   cinema_width_m: 5.0
 
-# The eye stream's draw size: each eye is drawn render_scale times the encoded
-# eye on each axis (1 to 2). 1 draws what is encoded and sends it unwarped,
-# the size the GPU holds 72 Hz at; above 1 draws larger and squeezes the
-# edges into the encoded eye (foveated encoding), sharper in the centre, at
-# the square of the number in GPU time (1.4 is about twice the pixels).
+# The eye stream's draw size. foveation inset (the default) draws each eye
+# twice from one pose: a periphery over the whole field and margin at
+# periphery_ppd (pixels a degree where the inset ends), squeezed by
+# periphery_scale, and a centre inset of inset_deg at inset_ppd, sent one to
+# one and blended in over inset_feather of its half-width. foveation warp
+# draws one view per eye render_scale times the encoded eye on each axis (1
+# to 1.8): 1 draws what is encoded and sends it unwarped; above 1 draws
+# larger and squeezes the edges into the encoded eye, sharper in the centre,
+# at the square of the number in GPU time.
 stream:
-  render_scale: 1.0
+  foveation: inset
+  inset_deg: 40.0
+  inset_ppd: 18.0
+  periphery_ppd: 8.0
+  periphery_scale: 1.8
+  inset_feather: 0.15
+  render_scale: 1.4

@@ -215,8 +215,9 @@ pub fn with_endpoint<S: xapi::Storage>(
                 .expect("superbounce.state serialises"))
         },
     );
-    // Forces the superbounce mode off over the game type (it can't
-    // force it on: only a script that requires `hud.superbounce` does).
+    // Forces the superbounce mode off over the game type, or on in a game
+    // an editor holds (elsewhere only a script that requires
+    // `hud.superbounce` turns it on).
     agent.add_game_method(
         agent_proto::superbounce::method::SET,
         Access::Act,
@@ -434,6 +435,7 @@ pub fn with_endpoint<S: xapi::Storage>(
             logging::info!(target: "agent", "frame stats: {e}");
         }
     }
+    timeline::launch::mark("agent listening");
     for listener in &listeners {
         logging::info!(
             target: "agent", "listening on {} (docs/extensions/agent/agent-api.md)",
@@ -929,6 +931,9 @@ pub fn add_host_methods(agent: &agent::Agent) {
     agent.add_method(agent_proto::rebake::REBAKE, Access::Act, crate::lightmap_state::rebake);
     #[cfg(feature = "gpu")]
     agent.add_method(agent_proto::rebake::REBAKE_CANCEL, Access::Act, crate::lightmap_state::rebake_cancel);
+    // lighting.rebuild: pauses or resumes the rebuild at launch (game_render::auto_rebake).
+    #[cfg(feature = "gpu")]
+    agent.add_method(agent_proto::rebake::REBUILD, Access::Act, crate::lightmap_state::rebuild);
     // lighting.reload: rereads <data>/lightmaps after a bake with the game
     // open; the active BSP's world reloads, the map stays.
     #[cfg(feature = "gpu")]

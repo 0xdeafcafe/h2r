@@ -25,6 +25,7 @@ impl super::Studio {
             super::compare_banner(ui, c);
         }
         if app.session.scenario().is_some() {
+            self.map_header(ui, app, gpu);
             level_facts(ui, app);
         }
         let selected = app.session.selected().is_some() || app.session.selected_volume().is_some()
@@ -40,6 +41,45 @@ impl super::Studio {
         super::tool_options::placement_group(ui, app, &mut self.viewport);
         super::place_tools::section(ui, app);
         super::modeling::section(ui, app, &mut self.modeling, gpu, &mut self.map_list, actions);
+    }
+}
+
+impl super::Studio {
+    /// The level's name, picture and description, then the map's own
+    /// facts. Read from the map's header and card, kept until the level or
+    /// its edits change (`app.session.world_rev`).
+    fn map_header(&mut self, ui: &Ui, app: &mut App, gpu: &mut Gpu<'_>) {
+        let Some(map) = app.loaded_map().map(str::to_owned) else { return };
+        let rev = app.session.world_rev();
+        if self.map_facts.as_ref().is_none_or(|(m, r, _)| *m != map || *r != rev) {
+            self.map_facts = Some((map.clone(), rev, app.map_facts()));
+        }
+        let card = app.level_card().map(|c| (c.name.clone(), c.description.clone(), c.picture.clone()));
+        let (name, description, picture) = card.unwrap_or_else(|| (map.clone(), String::new(), None));
+        if let Some(pic) = picture
+            && let Some(tex) = self.map_list.picture(gpu, "outliner-level", &pic)
+        {
+            let fit = (ui.content_region_avail()[0] / pic.width.max(1) as f32).min(1.0);
+            ui.image(tex, [pic.width as f32 * fit, pic.height as f32 * fit]);
+        }
+        theme::bold_text(ui, &self.fonts, &name);
+        if !description.is_empty() {
+            ui.text_disabled(crate::ui::controls::fit_text(ui, &description, ui.content_region_avail()[0]));
+            if ui.is_item_hovered() {
+                ui.set_item_tooltip(&description);
+            }
+        }
+        let Some((_, _, Some(facts))) = &self.map_facts else { return };
+        ui.spacing();
+        theme::kv(ui, "Scenario", &facts.scenario_path);
+        theme::kv(ui, "Size", &format!("{:.1} MB", f64::from(facts.size) / (1024.0 * 1024.0)));
+        theme::kv(ui, "Checksum", &format!("{:08X}", facts.checksum));
+        let bsps = app.bsp_groups().len();
+        theme::kv(ui, "BSPs", &bsps.to_string());
+        if !facts.game_types.is_empty() {
+            theme::kv(ui, "Game types", &facts.game_types.join(", "));
+        }
+        ui.spacing();
     }
 }
 
@@ -59,7 +99,8 @@ fn level_facts(ui: &Ui, app: &mut App) {
         "Size unavailable".into()
     };
     let bsps = groups.len();
-    ui.text_disabled(format!("{size}   ·   {bsps} BSP{}   ·   {faces} faces", if bsps == 1 { "" } else { "s" }));
+    let _ = bsps;
+    ui.text_disabled(format!("{size}   ·   {faces} faces"));
     let count = |n: Option<usize>, noun: &str| match n {
         Some(1) => format!("1 {noun}"),
         Some(n) => format!("{n} {noun}s"),
@@ -96,7 +137,7 @@ pub(super) fn instance_table(ui: &Ui, count: usize) -> Option<impl Drop + '_> {
         ui.table_setup_column(heading, TableColumnFlags::NONE, Some(width));
     }
     ui.table_setup_scroll_freeze(0, 1);
-    ui.table_headers_row();
+    theme::table_head(ui, &[]);
     Some(table)
 }
 

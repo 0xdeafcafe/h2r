@@ -55,7 +55,7 @@ Tool's own lightmapper (a CPU photon map with at most 8 gathers a texel) is comp
 | c20, Halo 2 materials and the level guide | Materials that emit only in the lightmapper, are skipped by it or refuse sky photons. Per-material resolution, power, half-life and diffuse scales. Instances lit per vertex or per pixel by the artist's choice | Part of what lit the retail bake is not on the disc, so no bake from the disc alone gives retail's rooms | the fit and the fill keep that light; a baked fixture is its editable form |
 | Chen and Liu, SIGGRAPH 2008 | Halo 3 stores incident light per texel as quadratic SH, not an exit colour, so bump maps render directly and shadows stay as sharp as a lightmap's. Baked by distributed photon mapping on a farm. A stored direction texture must survive filtering | Store incident light in a basis, per texel. Store vectors as ratios that filter, not unit directions | linear SH with the sun kept analytic: the sharp part is exact and can take a live shadow, the stored part is smooth |
 | Chen, GDC 2008, the pipeline and object slides | Stages: direct illumination, photon cast, radiance estimate, exit illumination, final gather, compression. 256 servers. Objects are lit from a sample of the surface, shadowed by per-vertex precomputed transfer (the slide is terse; the reading is ours) | Direct and bounce are separate problems | one machine; an edit never waits on a farm |
-| Hu, GDC 2008 (**P\***, a slide transcript) | Texels belong where the light changes: charts are resized by the SH gradient, then each coefficient is packed as a pair of DXT textures | Density should follow the signal | pages scale whole here; density per chart needs new coordinates ("Risks and decisions") |
+| Hu, GDC 2008 (**P\***, a slide transcript) | Texels belong where the light changes: charts are resized by the SH gradient, then each coefficient is packed as a pair of DXT textures | Density should follow the signal | charts are resized by their texels a metre and repacked ("Repacked charts"); by the light's gradient is open |
 | Microsoft Learn, Halo 3 lightmap quality | The sun takes 1 ray at draft and 64 from direct-only up. Final gather iterates until variance is under a threshold. 2x2 then 3x3 samples a texel | 64 sun rays; sample to a noise bar, not a count | the bar is per texel, with a denoiser after it |
 
 Research only: every row is **P** ("Sources"). No kit code, tool, tag
@@ -71,8 +71,8 @@ search and was not opened, its provenance being unknown.
 | the value is the pass's multiplier, 8 bits, base times lightmap times two | highlights clip at twice the base map | `Rgb9e5Ufloat`, clamped only by the display |
 | one colour a texel; the direction is per vertex (stream `30`) | bump maps go flat in shadow and take one direction for every colour | a vector per texel and per channel |
 | the sun is in the colour | a live shadow needs a fitted split (dynamic-lighting.md, "The split, offline") | the sun's direction and baked visibility in a layer of their own |
-| the page's size is the bitmap's | a shadow edge is a retail texel wide | 1x, 2x or 4x pages on the same coordinates, which are page-relative (**V**) |
-| **Kept**: page numbers, charts, `1f` coordinates, bucket runs, `native_render::world::LightmapKey` | | every reader finds its texel as it does today |
+| the page's size is the bitmap's, and its charts use under half of it | a shadow edge is a retail texel wide | 1x, 2x or 4x pages, each chart redrawn at its own scale and repacked on its page ("Repacked charts") |
+| **Kept**: page numbers, charts as units, `1f` coordinates in the vertex stream, bucket runs, `native_render::world::LightmapKey` | | a reader finds its texel through its page's chart remap |
 
 The retail page format holds the bake back in the five ways above. The
 bundle keeps what makes a page findable and replaces what it stores:
@@ -80,7 +80,7 @@ bundle keeps what makes a page findable and replaces what it stores:
 | Layer, per page and mip | Format | Holds | Bytes a texel |
 |---|---|---|---:|
 | `ambient` | `Rgb9e5Ufloat` | irradiance on the texel's normal (its triangle's vertex normals interpolated, `receivers::smooth_normal`) from everything but the suns' direct light: sky, every bounce, glow, baked fixtures, the fill | 4 |
-| `red`, `green`, `blue` | `Rgba8Snorm` x 3 | that channel's linear SH over its `ambient`, in the texel's tangent frame; `w` spare | 12 |
+| `red`, `green`, `blue` | `Rgba8Snorm` x 3 | that channel's irradiance gradient over its `ambient`, in the texel's tangent frame: `E(n) = ambient (1 + s dot(vec, n - z))`, so the mean over the sphere is `ambient (1 - s vec_z)` (the arm's L0); `w` spare | 12 |
 | `sun n`, one per sky light that lights the BSP | `Rgba8Snorm` | `xyz` the direction to the sun in the tangent frame, `w` its baked visibility `V` | 4 |
 | vertex streams, `v<n>.<layer>` | the page layers' formats, one texel a vertex in the mesh's vertex order | the same layers for geometry lit per vertex; the loader turns them into what the pass reads | as the layers |
 | manifest | text | basis, map and structure checksums, BSP, state hash, tier, the transfer ("Units"), each sun's sky and light index, direction and `k` (`colour`), the pages, streams and charts, digests | |
@@ -97,6 +97,39 @@ keeps Halo 3's own:
 | Charts | the retail charts, by the cluster's lightmap page | `charts`: each cluster or instance names a page (its lightmap coordinates address the whole page) or a vertex stream |
 | Bytes a texel | 16 + 4 a sun | 32 |
 
+### Repacked charts
+
+Retail's 1x pages are 8.6 to 24.1% covered ([notes/2026-12-06-lightmap-coverage.md](../notes/2026-12-06-lightmap-coverage.md)).
+The bake keeps each page's size and number and redraws its charts on it
+at the density each chart needs (`light_bake::repack`,
+`crates/tools/light-bake/src/repack.rs`):
+
+| Step | What it does |
+|---|---|
+| Charts | On each retail page, the triangles whose texel rectangles share a texel join, until no two charts' rectangles share one (`repack::islands`). A chart is a rectangle of retail texels; a retail coordinate's texel names one chart. No chart is unwrapped again |
+| Scale | Each chart's retail texels a metre, from its triangles' UV and world areas. Its scale, bundle texels a retail texel, is the target over that, clamped to 0.5 to 4 (`SCALE_RANGE`) |
+| Target | The recipe's `texels_per_metre` at Final, times a lower tier's density over Final's (`Recipe::texels_per_metre_at`). Unset: the target whose charts' boxes fill 70% of the pages' texels at the tier's density (`repack::fill_target`, `FILL`) |
+| Pack | A skyline, tallest first, into the bundle page of the same number and size, 2 texels between charts and from the edge (`repack::pack`, `GUTTER`). A page whose charts do not fit takes the largest share of the target that does |
+| Keep | A page whose packed charts hold fewer texels than its retail layout scaled whole keeps that layout and lists no charts (`Packed::kept`), as does a page of more than 4096 charts |
+| Store | Per chart: its retail page, rectangle, corner on the bundle page and scale (`lightmap_bundle::ChartRemap`, the manifest's `packed`) |
+
+The bake's every step after the repack (receivers, sun, paths, shade,
+finish, seams) reads the repacked mesh; nothing in them knows of charts.
+The live bounce file's grids are laid out as the bundle's pages
+(`live_bounce::Page::repacked`).
+
+The readers keep the disc's `1f` coordinates and remap them:
+
+| Reader | How |
+|---|---|
+| The arm | `xps_lm_packed` in `shaders::psh` reads the page's chart remap at `LIGHTMAP_REMAP_BINDING` (27, an `R32Uint` texture: a header, an entry `[kx, ky, ox, oy]` a chart with the identity first, then each retail texel's entry, empty texels taking a chart within 2 texels; `packed::remap_texels`, uploaded by `bundle_world::upload_remap`). Every bundle layer, the live ambient and the live normals are read at `uv * k + o`; the retail page, the bump and every other stage at `uv` |
+| The object query and Dynamic's CPU light | `Bundle::page_uv` (`level_light::relight::ObjectLight`) |
+| A converted level's pages | `light_bake::level::world_pages` reads each texel of the level's own layout through `Bundle::page_uv` |
+| Retail look, Retail pages | unchanged: no group without a bundle page binds anything but the identity (`bundle_world::identity_remap`) |
+
+A partial bake carries a page from the bundle before it only where its
+charts lie as this bake put them (`Bundle::carry_pages_from`).
+
 - **Tangent space.** A vector is stored in the frame the vertex program already interpolates, so the pixel program needs no new varying and the translated vertex programs do not change.
 - **Why linear SH.** With the sun out, what is left is smooth, and four
   coefficients a channel carry it. Quadratic SH is 2.25 times the bytes
@@ -108,16 +141,17 @@ keeps Halo 3's own:
   ([live-bounce.md](live-bounce.md)), beside it. All hold
   data derived from the owner's disc and stay out of Git and out of packages.
 - **Built.** `level_packs::lightmap_bundle` (`crates/formats/level-packs/src/lightmap_bundle.rs`)
-  writes and reads the file: the magic `H2LM`, version 3, the manifest as
+  writes and reads the file: the magic `H2LM`, version 4, the manifest as
   TOML (basis, checksums, BSP, state hash, tier, scale 1, 2 or 4, each sun's
   sky, light, direction and colour, the pages with each page's `shade`
-  crop and size, vertex streams and charts, and every
+  crop and size, vertex streams and charts, the repacked charts (`packed`), and every
   layer's name, size and SHA-256), then the layer blobs: pages first, each
   page's `shade` layers after its base mips ([lighting-tiers.md](lighting-tiers.md),
   "Retail: the shade layer"), then streams. `Bundle::read` refuses a wrong
   magic, version, size or digest, each with its own `BundleError` (an older
   version is `Outdated`, whose text says to bake it again), and a bundle
-  mixing the bases or a chart naming a page or stream it lacks. `Bundle::halo2` builds a Halo 2 bundle;
+  mixing the bases, a chart naming a page or stream it lacks, or a
+  repacked chart outside its page. `Bundle::halo2` builds a Halo 2 bundle;
   `rgb9e5_pack`, `snorm8_pack` and `f16_pack` store the layers;
   `HALO2_VECTOR_SCALE` is `s`; `path_for` gives the file's path.
 
@@ -193,9 +227,33 @@ returns irradiance `E`.
 A Halo 2 pass puts `E` where it read the lightmap colour; a Halo 3 family
 divides by pi, as Halo 3's shader does. The CPU reference is
 `level_packs::lightmap_bundle::irradiance(bundle, texel, normal, sun_colours)`
-(`Sample::irradiance`); `crates/formats/shaders/tests/lightmap.rs` runs
-the WGSL on the GPU against it for both bases. The layer-3 arm calls it
-with basis 0.
+(`Sample::irradiance`, and `Sample::irradiance_look` with the look's
+`soft`); `crates/formats/shaders/tests/lightmap.rs` runs
+the WGSL on the GPU against it for both bases, and for Halo 2's two
+evaluators. The layer-3 arm calls it with basis 0.
+
+**Halo 2's vectors, two evaluators.** The arm block's `s.x`
+(`LightmapArmBlock::with_look`) chooses, per arm of `ProgramSet::install_bundle`:
+
+| Arm | Lighting | Vectors | `ambient` fetch |
+|---|---|---|---|
+| `ARM_RETAIL` | Retail (the Lightmaps row's Rebaked) | linear: `ambient (1 + s dot(vec, n - z))` | one bilinear tap |
+| `ARM_EVOLVED` | Evolved | Hazel's non-linear L1 | four taps, a cubic B-spline (`xps_bicubic`) |
+| `ARM_DYNAMIC` | Dynamic | Hazel's non-linear L1 | as Evolved |
+
+Each channel's linear form is `E(n) = r0 + g . n` with `g = ambient s vec`
+and the mean `r0 = ambient - g_z`: the bundle stores `E(z)` and the
+vector's `z`, so it holds no L0 of its own. Hazel's evaluator
+(`xps_lightmap_halo2_soft`, CPU `lightmap_bundle::irradiance::halo2_soft`)
+takes `r1 = g / 2` and gives
+`r0 (a + (1 - a)(p + 1) q^p)`, `q = (1 + r1hat . n) / 2`,
+`p = 1 + 2 rho`, `a = (1 - rho) / (1 + rho)`, `rho = min(|r1| / r0, 1)`.
+It is never negative, its mean over the sphere is `r0` (the linear form's),
+at `r1 = 0` it is `r0`, and its slope at small `rho` is the linear form's.
+With `r0 <= 0` (a field the linear form takes negative everywhere) the arm
+draws the linear form clamped at zero. The four-tap `ambient` is off where
+the stereo draw runs (`stereo::active()`, read each frame: `ProgramSet::bundle_look_writes` rewrites the Evolved and Dynamic blocks when it changes; `BICUBIC_AMBIENT`);
+the other layers stay one bilinear tap.
 
 ## The bake
 
@@ -203,11 +261,11 @@ with basis 0.
 |---|---|---|---:|
 | 1 Scene | CPU, once per BSP | triangles, materials and the BVH (`light_bake::bvh`), flattened into storage buffers (`flat::Scene`); base maps, alpha and glow in one atlas | |
 | 2 Receivers (built, `receivers.rs`) | GPU raster, then a CPU pass | each page drawn in lightmap space in two passes: position, the smooth normal (the triangle's vertex normals interpolated, so a rock cut into flat triangles bakes without facets; `receivers::smooth_normal`), the flat normal rays lift along, tangent frame, triangle and chart per texel. Then `receivers::resolve` makes them leak-free: an uncovered texel that a triangle overlaps takes a receiver at the triangle's nearest point (`edge_receivers`), so a chart's edge texels are sampled, not filled; and each covered texel's 16 footprint positions are stored: a 4 by 4 cell centre inside the texel's triangle is that point, one outside moves to the triangle of the same chart that covers its UV or else to the nearest point of its own, and a segment from the texel's centre to it that meets geometry ends at the hit, so no point sits behind a wall or inside the solid a chart runs under (lighting-tiers.md, "No leaks, no seams"). `h2 lighting lightmaps` counts the edge texels, and the texels of triangles with almost no UV area for their size in the world (`receivers::FOOTPRINT_REACH`, the bound an unresolved page's footprint keeps). In a bake the edge receivers run as each page is drawn and the traced steps run over a whole page group at once (`receivers::resolve_traced`), and the pages are kept in the receivers' cache ("The receivers' cache") | |
-| 3 Transport (built, `transport.rs`) | GPU, once per BSP | live-gi.md's surfels, receivers and links, traced by the compute tracer with the CPU's ray set; a hit on a material whose cutout varies is tested with the cutout on the CPU and sent on past on the device when it lets the ray through (live-gi.md, "Transport, offline"). A receiver's and a surfel's rays leave their facet, a texel receiver's its 16 footprint points, and a direction below the facet is dropped and redrawn on the CPU before the batch goes to the device, so the device traces the same 256 a point; each receiver finds its facet with one short ray on the device first (live-gi.md, "Normals") | 170 M, and one a receiver |
+| 3 Transport (built, `transport.rs`) | GPU, once per BSP | live-gi.md's surfels, receivers and links, traced by the compute tracer with the CPU's ray set; a material whose cutout varies is traced with its grid on the device, the alpha test in the trace as in the paths (live-gi.md, "Transport, offline"). A receiver's and a surfel's rays leave their facet, a texel receiver's its 16 footprint points, and a direction below the facet is dropped and redrawn on the CPU before the batch goes to the device, so the device traces the same 256 a point; each receiver finds its facet with one short ray on the device first (live-gi.md, "Normals") | 170 M, and one a receiver |
 | 4 Sun (built, `sun.rs`) | compute | `sun.xyz` from the frame; `V` from rays over the footprint and the sun's disc, lifted along the flat normal, from the footprint point on the triangle when the ray is above the triangle's plane (`receivers::facet_point`). A ray below the smooth normal's plane is blocked; one between that plane and the triangle's is void, and so is one whose first hit is a back face nearer than a texel (it started inside a solid): void rays are left out of `V`, and a texel over half of whose rays are void takes its chart neighbours' `V` (`sun::fill_void`). A ray between the two planes from a footprint point on the smooth surface above a convex facet is traced, not void (lighting-tiers.md, "Smooth normals") | 1 (draft), 16, 64 a texel |
 | 5 Paths (built: `gpu_paths.rs` on the GPU, `paths.rs` on the CPU) | one sample a texel a pass | a cosine ray about the smooth normal from a footprint point on the triangle (`receivers::facet_point`), lifted along the flat normal, mirrored in front of the triangle's plane where it would leave behind it (`paths::above`); at each of two hits, a ray to each sun (a point of the disc) and one chosen placed light, the material's albedo and glow (a per-material table for now); a bounce; then the surfel solve's radiance at the third hit (`Tail`) or the sky ends the path. The sun's direct light at the texel is not added: the arm lights it live. The GPU's paths light a placed light's bounce without its gel, with one line naming how many have one. On the GPU a wavefront around the tracer ([gpu-paths.md](gpu-paths.md)); the CPU's `paths::bake_page` is its oracle and the fallback | 7 a sample |
 | 5b Placed lights (built, `placed.rs`) | CPU, per page, after its paths | each covered texel takes the direct light of every placed light whose reach meets the page: the mean over its 16 footprint points of the light's strength times its share (facing the smooth normal, the sphere's linear falloff or the frustum's fade and gel, and a shadow ray from the point lifted along the flat normal). Exact, not sampled, so every tier bakes the same value; it adds to `ambient` and its gradient `E l / max(l.z, COSINE_FLOOR)` to the vectors. Retail's lightmapper baked these lights into the page and nothing draws them live, so without it a room lit only by fixtures (Coagulation's bases) took their light only after three bounces ([notes/2026-12-07-coagulation-interiors-dark.md](../notes/2026-12-07-coagulation-interiors-dark.md)) | at most 16 a texel a light in reach |
-| 6 Accumulate (built, `accumulate.rs`; `gpu_sums.rs` on the device) | f32: on the device at a fixed sample count, on the CPU under the noise bar | per texel and channel, `ambient` (pi times the mean radiance) and the linear SH's gradient over it in the tangent frame, stored over `SH_SCALE`; the luminance's variance and standard error, and `done` when it is under the bar. `BakedPage` holds `ambient`, `sh`, `sun` and the variance as the bundle's writers take them | |
+| 6 Accumulate (built, `accumulate.rs`; `gpu_sums.rs` on the device) | f32: on the device at a fixed sample count, on the CPU under the noise bar | per texel and channel, `ambient` (pi times the mean radiance) and the gradient over it in the tangent frame, stored over `SH_SCALE`. The bake takes the L2 SH of the radiance over the upper hemisphere (each sample weighted `pi Y_k(w) / max(w.z, FLOOR)`), convolves it with the clamped cosine and projects the irradiance by least squares onto `e0 + g . n` over the hemisphere (`accumulate::projector`). The projection is linear, so a texel sums only what it reads, 19 floats in 76 bytes on the CPU (`Sums`) and on the device (`SUMS_ROW`, `gpu_sums.wgsl`) alike, which `bsp::group_bytes` counts as one: the radiance, each channel's gradient `g`, four luminance coefficients (`c0`, `c20`, `c2yz`, `c2xz`) that with the luminance's `g` rebuild its bands, and the variance's `m2`. Where the luminance's irradiance is negative somewhere on the hemisphere, one Sloan window `1 / (1 + lambda l^2 (l + 1)^2)`, the smallest `lambda` that leaves none negative, scales every channel's `g` (`accumulate::window_and_anchor`); the fit is scaled to the exact `ambient` by the luminance's ratio, so a colour's gradient follows the luminance's window and anchor. The luminance's variance and standard error, and `done` when it is under the bar. `BakedPage` holds `ambient`, `sh`, `sun` and the variance as the bundle's writers take them | |
 | 6b Denoise (built, `denoise.rs`; `gpu_sums.wgsl` on the device) | after the paths, before the placed lights | an edge-stopping à-trous filter within a chart, as Frostbite's preview runs it: 4 passes of a 5 by 5 B3-spline kernel, taps 1, 2, 4 and 8 texels apart, each tap stopped by its chart, the smooth normals' cosine to the 16th, its distance off the texel's plane, a world distance past twice the expected (a chart torn in the world), and its luminance against the larger of the two texels' standard errors (4 of them), each texel's variance first pooled over its 3 by 3 chart neighbours (`denoise::prefilter`, as SVGF does), so a texel that missed a rare bright path does not refuse the neighbour that found it and leave it a round blotch. It filters `ambient` and each channel's gradient, so the vectors are the filtered gradient over the filtered `ambient`. A buried texel gives and takes nothing. The placed lights' exact direct light and the fill are added after it, unfiltered | |
 | 6c Fill (built, `page_fill.rs`) | CPU, per page | the fit's fill joins `ambient` ("Units") | |
 | 7 Finish (built, `finish.rs`, on the CPU) | per page beside its group's shade: on one thread beside the next group's steps, on every core for the last group (`bsp::finish_workers`, [gpu-paths.md](gpu-paths.md#memory-profiles)) | the denoiser where the layers come unfiltered (`finish::Options::denoise`, for callers outside the bake); fill a texel with over half of its rays on back faces (the rest leave such rays out of their mean) from its valid neighbours in the chart, and a gutter of 4 texels around each chart; stitch each UV seam's two sides (`ambient` and each sun's `V`) to their mean at points along it (`receivers::seams`); box mips over the texels that hold data, each mip with a gutter of its own from the same fill, the chain ending where a page's shorter edge is 8 texels (`finish::MIP_FLOOR`); encode `rgb9e5` and `snorm8`. Sampling on where a texel is over the noise bar is the path loop's `done` | |
@@ -383,6 +441,19 @@ timed.
 | Bump maps | lit per texel and per channel, in sun and in shadow |
 | Mood | each cluster's mean luminance within 10% of retail with the authored lights and the fill at 1 (**Design**; the owner may move it) |
 
+### Seams measured
+
+`h2 lighting seams MAP [--bsp N] [--data DIR] [--disc ISO] [--tsv FILE]` (`lighting/seams.rs`, the measure in `lighting/seam_measure.rs`) checks the "Seams" target on a baked bundle and against retail. It reads the BSP's retail mesh as `h2 lighting lightmaps` does (`receivers_mesh::load`, retail coordinates), the newest Halo 2 bundle of the BSP's structure under the data root (`lightmap_bundle::of_structure`), and each retail page through its palette (`decode_page`, as `--page` exports it).
+
+| Step | Does |
+|---|---|
+| Edges | every world edge two triangles share, across all pages: positions welded by `receivers::SEAM_WELD`, a hard crease (vertex normals under `SEAM_NORMAL`) left out |
+| Points | 4 along each edge, stepped 0.25 retail texel into each triangle, the coordinate mapped to the bundle page by `packed::page_uv` and read bilinearly at mip 0: `ambient` luminance through the manifest's transfer, the first sun's shade as the arm draws it (the page's `shade` layer through `irradiance::shade_of`, edge 1 and a half shade texel's floor, else the baked `V`), and the retail page's luminance, each in 0 to 255 |
+| Rows | an edge's value is the mean over its points of the difference between its two sides; the TSV adds each side's mean `ambient`, retail luminance, drawn shade and baked `V` |
+| Classes | same chart, chart to chart on one page, page to page; each kept (the page lists no charts in `Manifest::packed`) or repacked; each side's chart scale (`ChartRemap::scale`) is listed |
+
+It prints a table of edge count and the median, 95th percentile and maximum of each difference per class, then the 20 edges with the largest `ambient` step with their position, pages, charts and scales; `--tsv` writes every edge. The retail column is the floor: a bundle step well above it on the same class is the seam the bake adds.
+
 ### Tiers and times
 
 | Tier | Runs | Density | Sun rays | Path samples | Rays | Time |
@@ -422,12 +493,12 @@ Where near-instant does not hold:
 | Part | Is |
 |---|---|
 | The item | `kind = "lightmap"`, `source = "lightmaps/<name>.lightmap.yaml"`, `maps = ["<map>"]` or a class word (`content::package::Kind::Lightmap`, client scope, checked by `workspace::lightmap`). It changes no map, as the `vr-grip` item does not |
-| The recipe | `level_packs::lightmap_recipe::RecipeDoc`: `format`, `density` (1, 2 or 4: Final's; Draft, Preview and Standard bake at 1x), `sun_radius_deg`, `sky_gain`, `fill`, `calibrate: retail \| none`, `tier` (what the CLI bakes with no `--tier`: `draft`, `preview` (progressive: Preview, then Standard), `standard` or `final`), each field known by name. A map's recipe is every item whose `maps` take it laid over the defaults in load order (`lightmap_recipe::resolve`): `content/lighting` (in a game, under the checkout `h2 play` was built from, `game_core::native_map::checkout`), then the folders under `<data>/packages/` in `set.toml`'s order less its `off` (`lightmap_recipe::stack`); a later item changes only the fields it names. The bake reads `density`, `sun_radius_deg`, `sky_gain` (on the fitted sky) and `fill` (on the fitted fill, "Units"); `calibrate` is in the hash and not yet read by the bake. Text, ours, exportable |
+| The recipe | `level_packs::lightmap_recipe::RecipeDoc`: `format`, `density` (1, 2 or 4: Final's; Draft, Preview and Standard bake at 1x), `sun_radius_deg`, `sky_gain`, `fill`, `calibrate: retail \| none`, `tier` (what the CLI bakes with no `--tier`: `draft`, `preview` (progressive: Preview, then Standard), `standard` or `final`), `texels_per_metre` (above 0: Final's target for the repacked charts; unset fills the pages, "Repacked charts"), each field known by name. A map's recipe is every item whose `maps` take it laid over the defaults in load order (`lightmap_recipe::resolve`): `content/lighting` (in a game, under the checkout `h2 play` was built from, `game_core::native_map::checkout`), then the folders under `<data>/packages/` in `set.toml`'s order less its `off` (`lightmap_recipe::stack`); a later item changes only the fields it names. The bake reads `density`, `texels_per_metre`, `sun_radius_deg`, `sky_gain` (on the fitted sky) and `fill` (on the fitted fill, "Units"); `calibrate` is in the hash and not yet read by the bake. Text, ours, exportable |
 | The built-in package | `content/lighting`: one item for `all` maps with the default recipe (`lightmaps/default.lightmap.yaml`: 2x, a 2-degree disc (the real sun is 0.27; wider softens far shadows of low-poly geometry), gains 1, `retail`, Final), on by default. An item per map where the look is tuned comes with slice 8 |
 | The state hash | `level_packs::lightmap_recipe::state_hash`: the recipe resolved over the stack, less its tier; the light state of the map as loaded, patches applied (`tags::bake_lights::read`: each of the scenario's skies with each light's yaw, pitch and parameter block, each light fixture placement, and each `ligh` it places with its shape, colour, intensity and function fields, every tag by its path and no pointer); map and structure checksums; `BAKE_VERSION`. The skies and fixtures are the scenario's, so a light of another BSP makes this one stale too. The glow inputs of the materials are not in it. A tier is how well a state was baked: Standard and Final of one state share the hash and the file, and a lower tier never replaces a higher one (`Tier::rank`) |
 | The cache | the bundle under its hash, `<data>/lightmaps/<map>-bsp<N>/<hash>.h2lm`, beside the BSP's `transport.h2gi`, with the live sun's bounce `<hash>.h2lb`. A package refuses all three by name (`.h2lm`, `.h2gi`, `.h2lb`: `Manifest::validate`, `workspace::forbidden_files`, `h2pkg::forbidden_name`), so `package_doc::exportable` and a `.h2pkg` carry the recipe alone: the receiver's machine bakes from its own disc |
-| Who bakes | Studio (`lighting.bake`, not built), the CLI (`h2 lighting lightmaps <map>... [--bsp N \| --all] [--tier T] [--memory M]`), the lab (`h2 lab bake`, which runs the CLI on the lab Mac into that Mac's own data root: [lab-bakes.md](../../../apps/cli/lab-bakes.md)), and never the running game's process: **the game never bakes in process**, whatever the tier or the Lightmaps row, because the first Standard bake's transport held about 6 GB and took a game down; `lighting.rebake` runs the CLI beside it as a child process ([Rebake from the game](#rebake-from-the-game)). A BSP that loads stale or retail draws what the loader chose and logs once, with the map and BSP, the command that bakes it (`h2 lighting lightmaps <map> --bsp N`, or `h2 lab bake --map <map>`); `lighting.state` carries it as `bake_command` (`game::lightmap_state`). The bake reads the map as the game's native loaders read it (`game::native_map::write_served`): the file the map's slot was loaded from, with the VFS's rewrites applied (the package set's items laid over a disc map or a store level's image, which give it a new header checksum and may patch its lights). It writes those bytes out whole to `<data>/lightmaps/<map>.level.map` for the bake, with the disc's shared maps for its resources (`cmd::bitmap::open_with_disc_shared`), and removes it after (`play_cmd::served_map_file`), so the bundle records the loaded map's checksums and state hash and the loader takes it at the next load. The CLI reads its maps this way: `h2 lighting lightmaps` boots the game as `h2 play` does (the image under `--out`, the data root, the switches, the package set, staged maps and store levels) to the moment its VFS is mounted (`boot::Host::on_vfs`), mounts the native loaders' sources over it (`game::native_map::mount`), writes each map through `play_cmd::served_map_file`, bakes it, and exits before the guest runs (`crates/apps/cli/src/lightmap_bake.rs`); a bake with no served map is refused (`cmd_live::lighting::lightmaps`). The new bundle is drawn at the BSP's next load, or at once on the BSP on screen after `lighting.reload` (which `lighting.rebake` sends when its bake ends) |
-| The verb's state | `h2 lighting lightmaps <map>... [--bsp N \| --all] [--tier draft\|preview\|standard\|final] [--memory low\|balanced\|high] [--gpu-share full\|low] [--pages N,N,...] [--resume] [--summary FILE] [--data DIR] [--out DIR] [--census]` bakes each BSP, one at a time, with `light_bake::bake_bsp` and writes the bundle at `level_packs::lightmap_bundle::path_for` under `--data` (default the game's root) (atomically, `Bundle::write`), printing a line as each BSP starts and, as it ends, the time, texels, samples, bytes and path, a `phases, memory <profile>:` line with each step's time (`bsp::Phases`) and a `lightmaps: <map> BSP <n> <tier>: <status> in <s> s` line; `--memory` is the memory profile the bake runs under (default the `lighting.bake_memory` setting, `balanced`; [gpu-paths.md](gpu-paths.md#memory-profiles)), which changes its speed and peak memory and not its bundle; `--gpu-share` is how much of the GPU it takes (default `full`; `low` is the rebake beside the game's, [Rebake from the game](#rebake-from-the-game)); `--all` takes every BSP of each map named, or of every map on the disc but `shared` and `single_player_shared`. With several BSPs, one that fails is reported and the next goes on; the verb then fails. `--summary` writes a TSV, a row a BSP as it ends (`map`, `bsp`, `tier`, `seconds`, `bytes`, `status`: `baked`, `kept`, `none`, `failed`). A tier is a density (1x, 1x, 1x, the recipe's), the sun's rays a texel (`sun::DRAFT`, `bsp::PREVIEW_SUN_RAYS`, `sun::STANDARD`, `FINAL`) and the path samples (8, 8, 64, and for Final 128 to 256 to a relative standard error of 2%); `preview` is progressive ("Progressive bakes"). The paths end in the solve of the BSP's `transport.h2gi` beside the bundle (`SolvedTail` on its fitted surfel radiance); the verb traces the transport, fits it and writes that file when none matches the BSP's checksums, and fits again without tracing when the file's trace reads but its fit does not (`cache::TRACE_SINCE`), since a trace is the bake's longest step and gigabytes of heap (`gi/bake.rs`, `trace_and_fit`, shared with `h2 lighting bake`; its rays run on the bake's device). A ray that leaves the level takes the fitted radiance of its cluster's sky in the nearest of the `SKY_BINS` directions (`cache::sky_radiance`); the fit has one strength a sky, so every bin of a sky holds it. The BSP's placed lights bake at their definitions' fitted strengths: at the paths' hits, and at each texel directly (step 5b). `light_bake::bake_bsp` alone, given no cache, ends the paths dark with one line saying so. The bundle is named by the state hash (`BspInput::state_hash`); with no `--tier` the recipe's tier bakes, and a bundle of a higher tier of the same state is kept; with `--resume` one of the same tier is kept too (`lightmaps::keeps`), checked before the BSP's geometry is read, so a stopped run carries on where it was. `--census` keeps the print-only census (`gi/receivers_mesh.rs`: each page's texels, covered rectangle and texel size in world units, and totals), read from the disc with no boot. `h2 lighting measure [PATH...] [--pages] [--tsv FILE]` reads the baked bundles and writes nothing else: each bundle's populated texels and their rectangles, the mean `ambient` `I` and sun term `D`, `k` against `I`, and the share of sun-facing texels whose `V` is 0, 1 or between (`level_packs::lightmap_bundle::measure`) |
+| Who bakes | Studio (`lighting.bake`, not built), the CLI (`h2 lighting lightmaps <map>... [--bsp N \| --all] [--tier T] [--memory M]`), the lab (`h2 lab bake`, which runs the CLI on the lab Mac into that Mac's own data root: [lab-bakes.md](../../../apps/cli/lab-bakes.md)), and never the running game's process: **the game never bakes in process**, whatever the tier or the Lightmaps row, because the first Standard bake's transport held about 6 GB and took a game down; `lighting.rebake` runs the CLI beside it as a child process ([Rebake from the game](#rebake-from-the-game)). A BSP that loads stale or retail draws what the loader chose and logs once, with the map and BSP, the command that bakes it (`h2 lighting lightmaps <map> --bsp N`, or `h2 lab bake --map <map>`); `lighting.state` carries it as `bake_command` (`game::lightmap_state`). The bake reads the map as the game's native loaders read it (`game::native_map::write_served`): the file the map's slot was loaded from, with the VFS's rewrites applied (the package set's items laid over a disc map or a store level's image, which give it a new header checksum and may patch its lights). It writes those bytes out whole to `<data>/lightmaps/<map>.level.map` for the bake, with the disc's shared maps for its resources (`cmd::bitmap::open_with_disc_shared`), and removes it after (`play_cmd::served_map_file`), so the bundle records the loaded map's checksums and state hash and the loader takes it at the next load. The CLI reads its maps this way: `h2 lighting lightmaps` boots the game as `h2 play` does (the image under `--out`, the data root, the switches, the package set, staged maps and store levels) to the moment its VFS is mounted (`boot::Host::on_vfs`), mounts the native loaders' sources over it (`game::native_map::mount`), writes each map through `play_cmd::served_map_file`, bakes it, and exits before the guest runs (`crates/apps/cli/src/lightmap_bake.rs`); that boot reads every level as its own game (`boot::Host::levels_native`, `game::sandbox::boot_id`), whatever `game.sandbox` is saved as, and draws no menu (`boot::Host::levels_only`: no map-select catalogue, no level pictures, no font or menu kit inputs; the package set's map items still lay over the maps), since a bake depends only on the level's own geometry and lights (the rebake child is this verb, so it does too); a bundle names a map by its native header checksum (`tags::bake_lights::native_map_checksum`, from the header the store keeps under `<data>/tags/maps`), not the checksum of the image in hand, which a sandbox rebuilds as its own identity (netgame map match, films); the bake, the game's loader (`level_light::lightmap_state::expected_state`, `relight::load_bundle`), the launch rebuild and Studio all take it there, so a bake and a game under a mix take the same bundle. The BSP's structure checksum is read as it is: a mix must not change it (unverified), and a level with no store header takes the image's checksum; a bake with no served map is refused (`cmd_live::lighting::lightmaps`). The new bundle is drawn at the BSP's next load, or at once on the BSP on screen after `lighting.reload` (which `lighting.rebake` sends when its bake ends) |
+| The verb's state | `h2 lighting lightmaps <map>... [--bsp N \| --all] [--tier draft\|preview\|standard\|final] [--memory low\|balanced\|high] [--gpu-share full\|low\|menu] [--pages N,N,...] [--resume] [--summary FILE] [--data DIR] [--out DIR] [--census]` bakes each BSP, one at a time, with `light_bake::bake_bsp` and writes the bundle at `level_packs::lightmap_bundle::path_for` under `--data` (default the game's root) (atomically, `Bundle::write`), printing a line as each BSP starts and, as it ends, the time, texels, samples, bytes and path, a `phases, memory <profile>:` line with each step's time (`bsp::Phases`) and a `lightmaps: <map> BSP <n> <tier>: <status> in <s> s` line; `--memory` is the memory profile the bake runs under (default the `lighting.bake_memory` setting, `balanced`; [gpu-paths.md](gpu-paths.md#memory-profiles)), which changes its speed and peak memory and not its bundle; `--gpu-share` is how much of the GPU it takes (default `full`; `low` is the rebake beside the game's, [Rebake from the game](#rebake-from-the-game); `menu` is the launch rebuild's in the menus); `--all` takes every BSP of each map named, or of every map on the disc but `shared` and `single_player_shared`. With several BSPs, one that fails is reported and the next goes on; the verb then fails. `--summary` writes a TSV, a row a BSP as it ends (`map`, `bsp`, `tier`, `seconds`, `bytes`, `status`: `baked`, `kept`, `none`, `failed`). A tier is a density (1x, 1x, 1x, the recipe's), the sun's rays a texel (`sun::DRAFT`, `bsp::PREVIEW_SUN_RAYS`, `sun::STANDARD`, `FINAL`) and the path samples (8, 8, 64, and for Final 128 to 256 to a relative standard error of 2%); `preview` is progressive ("Progressive bakes"). The paths end in the solve of the BSP's `transport.h2gi` beside the bundle (`SolvedTail` on its fitted surfel radiance); the verb traces the transport, fits it and writes that file when none matches the BSP's checksums, and fits again without tracing when the file's trace reads but its fit does not (`cache::TRACE_SINCE`), since a trace is the bake's longest step and gigabytes of heap (`gi/bake.rs`, `trace_and_fit`, shared with `h2 lighting bake`; its rays run on the bake's device). The verb prints the transport and fit times, the cache's write time and the fit's phases. A ray that leaves the level takes the fitted radiance of its cluster's sky in the nearest of the `SKY_BINS` directions (`cache::sky_radiance`); the fit has one strength a sky, so every bin of a sky holds it. The BSP's placed lights bake at their definitions' fitted strengths: at the paths' hits, and at each texel directly (step 5b). `light_bake::bake_bsp` alone, given no cache, ends the paths dark with one line saying so. The bundle is named by the state hash (`BspInput::state_hash`); with no `--tier` the recipe's tier bakes, and a bundle of a higher tier of the same state is kept; with `--resume` one of the same tier is kept too (`lightmaps::keeps`), checked before the BSP's geometry is read, so a stopped run carries on where it was. `--census` keeps the print-only census (`gi/receivers_mesh.rs`: each page's texels, covered rectangle and texel size in world units, and totals), read from the disc with no boot. The verb prints where its read goes: a `lightmaps: boot X s to the files; <step> Y s; ...` line when the boot mounts the VFS (the launch steps of 0.05 s or more, `timeline::launch`), a `served map written in`, `map opened in` and `GPU device` line a map, and a `<map> BSP <n>: read phases: boot X s, structure, state hash, bundle check, receivers, geometry, world, cache` line before each BSP's bake (`lightmaps::Phases`; "with the read" on the bake's line counts these, and the live bounce after it, whose time is its own `live bounce` line). `h2 lighting measure [PATH...] [--pages] [--tsv FILE]` reads the baked bundles and writes nothing else: each bundle's populated texels and their rectangles, the mean `ambient` `I` and sun term `D`, `k` against `I`, and the share of sun-facing texels whose `V` is 0, 1 or between (`level_packs::lightmap_bundle::measure`) |
 
 At BSP load the game takes the first that holds:
 
@@ -517,7 +588,7 @@ the bake is `h2 lighting lightmaps` in a background child process.
   an unpaced bake's submissions (a million rays a dispatch, half a
   million paths of three bounces a pass) left the game at 1.4 fps on an
   M1 at 2560x1662 (p50 620 ms, p99 1437 ms) while the game still ticked
-  at 30. Under `--gpu-share low` the bake paces itself
+  at 30. Under `--gpu-share low` (and `menu`, below) the bake paces itself
   (`crates/tools/light-bake/src/pace.rs`):
 
   | Part | How |
@@ -527,7 +598,7 @@ the bake is `h2 lighting lightmaps` in a background child process.
   | Adaptive duty | the 12% is the floor. While the game's recent frame interval stays within 5% (and 0.5 ms) of the interval it had before the bake, the duty rises 1 point a piece to 50%; between that and the gate's budget it holds; the moment frames go over budget it falls to 12%, and with no fresh pressure reading it stays at 12% (`light_bake::pace::adapt_duty`; test `the_duty_rises_with_headroom_and_drops_when_frames_slip`) |
   | The game's pressure | the window reports each new frame (`agent_proto::rebake::frame_shown`, from `app::shell`); `rebake_job` takes the game's median frame interval at the start as the baseline and writes `h2-bake-pressure <unix ms> <recent ms> <baseline ms>` (`agent_proto::rebake::pressure_line`; recent is the mean of the last half second, or the time since the last frame when longer) every 100 ms to the file `H2_BAKE_PRESSURE` names. Before each piece the bake reads it and waits while recent is over baseline x 1.2 + 2 ms (`pace::Gate`), at most a second; a game still over with the bake idle that long is slow on its own, so its interval becomes the baseline until it is back under the first. A file older than 2 s, or a game that showed no frame for 2 s (hidden, loading), holds nothing |
   | Small work | traces of at most 4096 rays run on the CPU (`Tracer::trace_or_walk`, the receiver anchors), which agrees with the device's walk to float ties |
-  | Progress | the bake prints `lightmaps: progress P%, about S s left` at most every 2 s (`pace::progress`): the transport's trace takes the first 40% where it runs (by surfel and receiver points), then the page groups by pages, each group's suns, path passes and finish in turn; a progressive bake's preview takes 15% of the rest. `Job::line` maps it to 5% to 98% of the BSP and stops taking the phase lines' steps; `lighting.state`'s `rebake.bsp_seconds_left` is the time left it said. A line `<map> BSP N: gpu share low: pieces, device s, rested s, held for the game s` follows each BSP |
+  | Progress | the bake prints `lightmaps: progress P%, about S s left` at most every 2 s at either share (`pace::progress`, Studio's `lighting.status` reads it too): the transport's trace takes the first 40% where it runs (by surfel and receiver points), then the page groups by pages, each group's suns, path passes and finish in turn; a progressive bake's preview takes 15% of the rest. `Job::line` maps it to 5% to 98% of the BSP and stops taking the phase lines' steps; `lighting.state`'s `rebake.bsp_seconds_left` is the time left it said. A line `<map> BSP N: gpu share low: pieces, device s, rested s, held for the game s` follows each BSP |
   | Bundle | the pieces are the same work, so the bundle is the full-speed bake's but for the CPU's small traces |
 
   A paced bake's GPU steps take about 1 / 0.12, 8 times, their
@@ -536,6 +607,22 @@ the bake is `h2 lighting lightmaps` in a background child process.
   whose full-speed bake is 2 minutes of mostly GPU work takes about 15 to
   20 minutes beside the game. A standalone `h2 lighting lightmaps` or
   `h2 lab bake` is `--gpu-share full` and paces nothing.
+- **The menu share** (`--gpu-share menu`, `GpuShare::Menu`,
+  `Budget::MENU`): the launch rebuild's bake behind a menu, which draws
+  little, so the bake takes most of the device and only the size of a
+  submission is bounded. An unpaced submission can hold the device for
+  seconds, and the menu's frames wait behind it (8.9 fps, p99 3.8 s frames).
+  Under `menu` every submission is a piece of about 4 ms of device time
+  (the same `Sizer`), followed by a rest of busy x 0.2 / 0.8 (1 ms), a fixed
+  80% duty (no adaptive rise), so a menu frame waits behind at most one
+  piece. The gate holds only while the game's recent frame interval passes
+  50 ms (`Budget::hold_over_ms`, whatever the baseline), at most 250 ms a
+  piece. Traces of at most 1024 rays run on the CPU. A BSP's GPU steps take
+  about 1.25 times their full-speed time. Its child runs `--memory
+  balanced` (`agent_proto::rebake::memory_for`: 768 MiB page groups, the
+  next group's shading beside the paths); `low` and `full` run `--memory
+  low`. Tests: `the_menu_budget_takes_most_of_the_device_in_small_pieces`,
+  `the_menu_gate_holds_only_for_frames_past_fifty_ms`.
 - **What bakes**: by default the loaded BSPs that draw a stale bundle or
   retail lightmaps; `all: true` every loaded BSP; `bsp` one
   (`lightmap_state::Ledger::plan`). One bake at a time: another
@@ -557,6 +644,105 @@ Code: `crates/engine/level-light/src/rebake_job.rs` (`Job`,
 (`Sizer`, `rest_after`, `Gate`, `submit`). Tests: `level_light::rebake_job::tests`, `game_render::rebake_job::tests`,
 `game_render::lightmap_state::tests`, `agent_proto::rebake::tests`,
 `light_bake::pace::tests`, the debug menu's `sources::game::tests`.
+
+## Rebuild at launch
+
+The player's launch (`h2 play`, which calls `agent_proto::rebake::offer_rebuild`;
+not a lab job, which sets `H2_LAB_JOB_ID`), or any game with a `BakeEnv` and
+`H2_LIGHTING_BACKGROUND_REBUILD=on` (`h2 serve`, `h2 run`;
+`auto_rebake::opted_in`), with the
+`lighting.background_rebuild` setting on (the Display page's Rebuild
+Lighting in the Background row, on by default;
+[switches.md](../../../runtime/switches.md#settings)) bakes, in the
+background, every disc map's BSPs that have no bundle of their state, and
+every converted level (a game's own levels, "Converted levels" below) whose
+imported lighting is missing or outdated. A first launch has none; a new `BAKE_VERSION`
+(`crates/formats/level-packs/src/lightmap_recipe.rs`) changes every state
+hash, so every BSP is baked again. When every bundle is current nothing
+runs and nothing is drawn.
+
+```text
+ first frame, BakeEnv set, setting on        thread "rebuild" (game_render::auto_rebake)
+ ------------------------------------        -------------------------------------------
+ frame start: the game's phase  ----------> disc maps (level_boot::disc_levels), less
+                                              shared and single_player_shared, in order:
+                                              the loaded map, multiplayer, campaign
+                                            each map as the loader reads it (native_map::open):
+                                              each BSP with a lightmap, its state hash
+                                              (lightmap_state::expected_state), its bundle kept?
+                                            none missing -> current: done, nothing drawn
+                                            per BSP, the loaded map's first:
+                                              rebake_job::start_with: --gpu-share by phase,
+                                                --resume, --memory low, nice 10
+                                              menus: menu (--memory balanced); loading: full;
+                                                a level: low
+                                              a menu or full bake when a level starts: stopped,
+                                                queued first, started again at low
+                                              paused, setting off: stopped, queued first
+ views end: the card (main menu) or         all ended -> "Lighting updated" once
+   the corner line (a level)
+```
+
+| Part | How |
+|---|---|
+| What needs a bake | a BSP whose bundle at `path_for(<data>, map, bsp, state hash)` does not read, is of a lower tier than the recipe's bake keeps (Preview keeps the Standard that replaces it), or has no live bounce beside it of its own (`level_light::auto_rebake::keeps`, as `h2 lighting lightmaps --resume` keeps one). A BSP whose state hash can't be taken, or a map that does not open, is skipped with a log line |
+| Converted levels | a game registers a `level_light::auto_rebake::ImportSource` at startup (`h3_convert::rebuild::register`, called by `h2 play`); the engine names no game. The source says which converted levels are installed (`maps`, by the name the game serves them as), whether each one's import bundles are current (`state`), the `h2` arguments that import only its lightmaps (`import_args`) and the state hash of the import our bake is fitted to (`import_hash`). A level whose import is missing or of an older bundle layout (`BundleError::Outdated`) is planned as an Import item, then its BSPs: they are fitted to the import ([Other games](#other-games)), so they are scanned after the import ends and queued behind it (`Run::extend`). A level with a current import is scanned like a disc map, its bundle named by `lightmap_recipe::fitted_state(base, import hash)`; a BSP with no import is left out |
+| Order | the map loaded at the scan first; then the multiplayer maps and then the campaign, each in the order of the main menu's levels lists the game shows (`tags::ui_levels::read_mp` by its sort order, `read_campaign` in play order), which also name the maps on the card; a disc map the lists don't name goes after all of them by its file's stem, named by it, with a log line (`auto_rebake::order`, `display_name`); the converted levels, which the lists never name, go after the disc maps by name (`auto_rebake::with_converted`). A map the player loads while the rebuild runs has its BSPs baked next (`Run::prefer`) |
+| An import | the child `h2 import <game> --map <stem> --lightmaps-only --data --disc` at nice 10 (`game_render::auto_rebake::import_one`): it writes only the level's lightmap bundles and removes the ones they supersede, and opens no tag store ([`h2 import halo3`](../../../games/h3/lighting.md#the-bundle)). It has no progress of its own: the bar holds while it runs, its time stays out of the bake mean (`Run::ended`), and it is not restarted when a level starts. A failure is listed in `failed` with the child's last lines and tried again at the next launch |
+| One BSP at a time | each BSP is one `rebake_job` bake ([Rebake from the game](#rebake-from-the-game)) of `--bsp N --resume` at nice 10 (`--memory` by share): the BSP draws retail lightmaps until it is baked, and when it is the BSP on screen its world reloads with the new bundle; any other takes its bundle at its next load. A `lighting.rebake` or Dynamic's own bake goes first; the rebuild waits for it |
+| GPU share | taken at each BSP's start from the game's phase (`auto_rebake::share_for`): `menu` on the main menu and in a lobby (about 4 ms pieces at 80% duty, `--memory balanced`, [the menu share](#rebake-from-the-game)); `full` while a level loads; `low` (paced, [Rebake from the game](#rebake-from-the-game)) while a level is played or in a cutscene. A `menu` or `full` bake still running when a level starts is stopped and started again at `low` (`Run::restart_due`); a transport the stopped bake had finished tracing is in its cache beside the bundle and is not traced again. A `low` bake carries on into the menus and the next BSP takes `menu` |
+| Phase | each frame's start (`At::FrameStart`): a load running (`render_bridge::load_progress`), else the active game's mode (`level_boot::active_mode`: campaign or multiplayer is a level), and in a level the cinematic globals' `+5` |
+| Resume | a quit or a crash part way leaves no bundle for the BSP baking (bundles are written beside and renamed) or a progressive bake's Preview, which `keeps` does not take: the next launch's scan plans it again with the rest |
+| Pause | `lighting.rebuild {pause: true}` or the setting turned off stop the bake under way (it is queued first again); `{pause: false}` or the setting on carry on. A `lighting.rebake.cancel` of the rebuild's bake pauses it. The setting off at launch plans nothing; turned on later, the rebuild starts then |
+| Failure | a BSP whose bake fails is counted as ended, listed in `failed`, and tried again at the next launch |
+
+**The card.** On the main menu (and in a lobby), while BSPs are left, a
+panel in the menus' colours (the `ui_kit` panel fill, the theater bar's
+track and fill, the body font) in the title-safe bottom right:
+
+```text
++----------------------------------------------+
+| Updating lighting                            |
+| This version of the game bakes new lighting  |
+| for every map. It runs in the background;    |
+| you can play now, and maps show their        |
+| original lighting until theirs is ready.     |
+| [##############............................] |
+| Map 3 of 40: Zanzibar                        |
+| About 25 minutes left                        |
+| Pause in Settings > Video                    |
++----------------------------------------------+
+```
+
+The bar is the BSPs ended and the one baking's part
+(`Run::fraction`); the time left is the baking BSP's own estimate and each
+BSP after it at the mean time the baked ones took (`Run::seconds_left`).
+Paused, the time line reads Paused and the prompt Resume. While a
+converted level's import runs the map line adds what is imported: "Map 41
+of 42: Guardian (importing Halo 3 lighting)", the label the source gives
+(`ImportSource::label`).
+
+**In a level.** Bare text in the bottom right, "Updating lighting 34%",
+shown for 4 s (fading over the last second) when a level starts and again
+when a map finishes; never in a cutscene (a map finished during one shows
+when it ends). When every BSP has ended, "Lighting updated" shows once,
+in a level or on a plate on the main menu, then nothing
+(`auto_rebake::Corner`).
+
+**`lighting.state`'s `rebuild`.** `state`: `no_env`, `not_offered` (not the player's launch), `off`, `idle`,
+`scanning` (`maps_read`, `maps_total`), `current`, `running`, `paused`,
+`done` or `failed` (`error`); while it runs `bsps_done`, `bsps_total`,
+`maps_done`, `maps_total`, the BSP baking (`map`, `map_name`, `bsp`,
+`share`, `bsp_percent`), `percent`, `seconds_left`, `queued` and
+`failed`; and `enabled`, `phase` and `why` (the card's reason).
+
+Code: `crates/engine/level-light/src/auto_rebake.rs` (`order`, `Listed`,
+`display_name`, `opted_in`, `plan`, `keeps`, `share_for`, `Run`, `card`,
+`Corner`), `crates/extensions/game-render/src/auto_rebake.rs` (the levels list, the scan, the thread,
+the draw, `LightingRebuild`), `crates/extensions/game-render/src/rebake_job.rs`
+(`start_with`, `Opts`), `crates/extensions/agent-proto/src/rebake.rs` (`offer_rebuild`), `crates/extensions/game-core/src/setting_defs.rs`
+(`BACKGROUND_REBUILD`). Tests: `level_light::auto_rebake::tests`,
+`game_render::rebake_job::tests`, `agent_proto::rebake::tests`.
 
 ## Where the sun is
 
@@ -688,6 +874,7 @@ The game ([agent-api.md](../../../extensions/agent/agent-api.md)):
 | `lighting.state` | read | none | per loaded BSP: `source` (`bundle`, `stale`, `retail`) with `why`, `hash` (or `hash_error`), the drawn bundle's `bundle_hash`, `tier`, `path` and `bytes`, the `recipe`, `bake_command` for a BSP that is not `bundle`, and `installed` and `refused` (whether the world bound the bundle); `drawn`, the last walk's world draws of lightmapped parts by source; `rebake`, whether `lighting.rebake` can bake beside this game (`ok`, `why`, `restart`) and its bake's `state`, `bsp`, `phase`, `percent`, `bsp_seconds_left`, `log_tail` and `error`. The game has no `lighting.bake`: its process never bakes |
 | `lighting.rebake` | act | `{all?, bsp?, difficulty?, restart?}` | bakes beside the running game and swaps the bundle in ([Rebake from the game](#rebake-from-the-game)); answers `{closing: false, started: true, map, bsps, commands}`. Refused `BUSY` while a bake runs, with the commands when the game was not started by `h2`, and when no BSP needs a bake (`all: true` bakes current ones too). `restart: true`: hands the bake to `h2 play` and closes the window |
 | `lighting.rebake.cancel` | act | none | stops the running bake; its BSPs go back to what they drew |
+| `lighting.rebuild` | act | `{pause?}` | pauses (`true`) or resumes (`false`) the rebuild at launch; answers `lighting.state`'s `rebuild` ([Rebuild at launch](#rebuild-at-launch)); refused `UNAVAILABLE` when no rebuild runs |
 | `render.capture`, `render.compare` | read | `options: {lighting, lightmaps}` | one sealed scene under each arm |
 
 - **The row.** No row of its own: the Lighting row picks the set
@@ -752,7 +939,14 @@ Risks, largest first:
 5. **Memory.** 53 MB a BSP at 2x against under 1 MB; block compression
    (BC6H on macOS, ASTC elsewhere) is the answer if it shows.
 6. **Retail's charts set where texels go**, and under half the atlas is
-   used (**P**, Chen). A re-chart needs new `1f` coordinates.
+   used (**P**, Chen; 8.6 to 24.1% on four disc BSPs). The bake repacks
+   them per page at a target density ("Repacked charts"), which leaves
+   three risks. A page's charts stay on that page, so a dense page gains
+   little. Charts joined by their rectangles may join a whole page into
+   one, which then scales whole. A 2 by 2 fragment quad that spans two
+   charts takes its mip from both, which may blur a chart's edge at a
+   distance. None is measured: the census after a bake gives the first
+   two, `render.capture` the third.
 7. **Objects** are lit from one sample under them, as retail's are, so a
    character in a doorway takes the light of the floor it stands on.
 
@@ -761,6 +955,7 @@ Risks, largest first:
 | Layout | layers on the retail charts; colour pages written into the map's own lightmap; quadratic SH | layers on the retail charts |
 | Default look | fitted to retail with the fill; authored values alone | fitted, with the fill |
 | Default density | 1x; 2x; 4x | 2x |
+| Chart density | pages scaled whole; charts redrawn at a target texels a metre and repacked on their page; re-unwrapped charts | repacked on their page, the target filling the pages ("Repacked charts") |
 | What travels | the recipe, each machine bakes; bundles too | the recipe |
 | The player's choice | a Lightmaps row; the package's box alone | the Lighting row's Evolved and Dynamic; Retail by default until ours match retail up close |
 | A player's first bake | Standard in the load (about 2 s), Final from the queue; Final before play | `h2 lighting lightmaps` from a terminal or `lighting.rebake` beside the game: the game's process never bakes |

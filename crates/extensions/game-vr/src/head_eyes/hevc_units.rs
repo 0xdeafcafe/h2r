@@ -13,6 +13,8 @@ pub enum Value {
     /// A colour tag the stream means (BT.709 matrix and primaries, the
     /// sRGB transfer).
     Colour(Colour),
+    /// HEVC Main10 profile, the encoder picking the level.
+    Main10AutoLevel,
     /// HEVC Main profile, the encoder picking the level.
     MainAutoLevel,
 }
@@ -37,22 +39,29 @@ pub enum Key {
     ColorPrimaries,
     TransferFunction,
     YCbCrMatrix,
+    /// Long-term references (`kVTCompressionPropertyKey_EnableLTR`): a
+    /// lost frame is recovered by a refresh P frame from an acknowledged
+    /// LTR instead of a key picture (the eye wire's `RECOVER`).
+    EnableLtr,
 }
 
-/// The stream's frame rate, and the key interval in frames: one a second
-/// at the headset's rate (the sidecar's `-g 72`).
+/// The stream's frame rate, and the key interval in frames: 0, the
+/// encoder's choice, which under low-latency rate control is an infinite
+/// GOP. Keys come only when a client joins or a recovery needs one (the
+/// eye wire, docs/extensions/game/notes/2026-12-07-eye-wire-protocol.md):
+/// a key a second was a 1 to 2 MB burst on the link every 72 frames.
 pub const FRAME_RATE: i32 = 72;
-pub const KEY_INTERVAL: i64 = 72;
+pub const KEY_INTERVAL: i64 = 0;
 
 /// The session's settings for a stream of `mbps`: real-time, no frame
-/// reordering, one frame of encoder delay, the sidecar's bitrate and key
-/// interval, Main profile and the stream's colour. The third field is
+/// reordering, one frame of encoder delay, the bitrate, no periodic key,
+/// Main profile, the stream's colour and long-term references. The third field is
 /// whether the session cannot run without the property; a refused
 /// optional one (the encoder answers -12900 for a property it does not
 /// have, as for the frame delay) is logged once and the session carries on. The encoder
 /// specification (hardware, low-latency rate control) is fixed where the
 /// session is made (`vt`).
-pub fn properties(mbps: u32) -> Vec<(Key, Value, bool)> {
+pub fn properties(mbps: u32, ten_bit: bool) -> Vec<(Key, Value, bool)> {
     vec![
         (Key::RealTime, Value::Bool(true), true),
         (Key::AllowFrameReordering, Value::Bool(false), true),
@@ -60,11 +69,20 @@ pub fn properties(mbps: u32) -> Vec<(Key, Value, bool)> {
         (Key::AverageBitRate, Value::Int(i64::from(mbps) * 1_000_000), true),
         (Key::ExpectedFrameRate, Value::Int(i64::from(FRAME_RATE)), false),
         (Key::MaxKeyFrameInterval, Value::Int(KEY_INTERVAL), true),
-        (Key::ProfileLevel, Value::MainAutoLevel, true),
+        (Key::ProfileLevel, if ten_bit { Value::Main10AutoLevel } else { Value::MainAutoLevel }, true),
         (Key::ColorPrimaries, Value::Colour(Colour::Primaries709), false),
         (Key::TransferFunction, Value::Colour(Colour::TransferSrgb), false),
         (Key::YCbCrMatrix, Value::Colour(Colour::Matrix709), false),
+        (Key::EnableLtr, Value::Bool(true), false),
     ]
+}
+
+/// The depth the stream is read and encoded at: ten bits (P010 into a
+/// Main10 session) when the VR tuning asks (`stream.ten_bit`), the
+/// in-process encoder is the one running (the ffmpeg sidecar takes NV12)
+/// and VideoToolbox has not refused Main10 on this Mac; else eight.
+pub fn stream_depth(tuning_ten_bit: bool, in_process: bool, main10_refused: bool) -> gfx::nv12::Depth {
+    if tuning_ten_bit && in_process && !main10_refused { gfx::nv12::Depth::Ten } else { gfx::nv12::Depth::Eight }
 }
 
 /// Frames inside the encoder at once. Two overlap one frame's encode
@@ -192,17 +210,35 @@ mod tests {
     use crate::render_record::Codec;
 
     #[test]
+    fn the_stream_is_ten_bit_only_when_asked_in_process_and_not_refused() {
+        use gfx::nv12::Depth::{Eight, Ten};
+        // (tuning, in-process encoder, Main10 refused) -> depth
+        for (tuning, direct, refused, want) in [
+            (true, true, false, Ten),
+            (false, true, false, Eight),
+            (true, false, false, Eight),
+            (true, true, true, Eight),
+            (false, false, true, Eight),
+        ] {
+            assert_eq!(stream_depth(tuning, direct, refused), want, "tuning {tuning}, in-process {direct}, refused {refused}");
+        }
+    }
+
+    #[test]
     fn the_session_asks_for_the_sidecars_stream() {
-        let props = properties(60);
+        let props = properties(60, false);
         let get = |key| props.iter().find(|p| p.0 == key).map(|p| p.1).expect("a property");
         assert_eq!(get(Key::RealTime), Value::Bool(true));
         assert_eq!(get(Key::AllowFrameReordering), Value::Bool(false));
         assert_eq!(get(Key::MaxFrameDelayCount), Value::Int(0));
         assert_eq!(get(Key::AverageBitRate), Value::Int(60_000_000));
-        assert_eq!(get(Key::MaxKeyFrameInterval), Value::Int(72));
+        assert_eq!(get(Key::MaxKeyFrameInterval), Value::Int(0));
+        assert_eq!(get(Key::EnableLtr), Value::Bool(true));
         assert_eq!(get(Key::ProfileLevel), Value::MainAutoLevel);
+        let ten = properties(60, true);
+        assert_eq!(ten.iter().find(|p| p.0 == Key::ProfileLevel).unwrap().1, Value::Main10AutoLevel);
         assert_eq!(get(Key::TransferFunction), Value::Colour(Colour::TransferSrgb));
-        let adaptive = properties(45);
+        let adaptive = properties(45, false);
         assert_eq!(adaptive.iter().find(|p| p.0 == Key::AverageBitRate).unwrap().1, Value::Int(45_000_000));
         // Only the options a decoder does not depend on may be refused.
         for (key, _, essential) in &props {
@@ -213,6 +249,7 @@ mod tests {
                     | Key::ColorPrimaries
                     | Key::TransferFunction
                     | Key::YCbCrMatrix
+                    | Key::EnableLtr
             );
             assert_eq!(*essential, !optional, "{key:?}");
         }

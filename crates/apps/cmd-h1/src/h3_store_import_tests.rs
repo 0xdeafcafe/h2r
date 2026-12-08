@@ -70,6 +70,20 @@ fn a_halo1_store_is_unchanged_and_refuses_halo3_keys() {
     assert!(matches!(e, StoreError::NotOwn { game: Game::Halo1, .. }), "{e}");
 }
 
+/// The global materials sheet is stored in a Halo 3 store: its root reaches
+/// the engine extension the store requires, so no level is left without it
+/// ("the sheet is not stored", `h3_convert::materials::sheet_root_len`).
+#[test]
+fn the_global_materials_sheet_is_stored_in_a_halo3_store() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut store = Store::open_game(Game::Halo3, dir.path()).unwrap();
+    let src = source_of("guardian");
+    let built = h3_convert::materials::sheet_out(&[]).to_store().unwrap();
+    let put = store.put_built(&src, CONVERTER, &built);
+    assert!(matches!(put, Ok(Outcome::New)), "{put:?}");
+    assert!(tags::repo::TagSource::read(store.repo(), &h3_convert::materials::sheet_key()).unwrap().is_some());
+}
+
 fn iso() -> Option<PathBuf> {
     let iso = std::env::var_os("H3_ISO")
         .map(PathBuf::from)
@@ -111,6 +125,7 @@ fn disc_guardian_imports_into_a_temp_store() {
         content: &content,
         force: false,
         dry_run: false,
+        verbose: false,
     };
     let sum = import(&req, &mut |l| eprintln!("{l}")).unwrap();
     let m = &sum.maps[0];
@@ -238,6 +253,7 @@ fn disc_guardian_enters_and_builds_under_both_sandboxes() {
         content: &content,
         force: false,
         dry_run: false,
+        verbose: false,
     };
     let sum = import(&req, &mut |l| eprintln!("{l}")).unwrap();
     let l = &sum.maps[0].level;
@@ -518,4 +534,40 @@ fn disc_every_multiplayer_map_is_listed_with_its_menu_data() {
         crate::h3_store_level::content_of(&content, m).unwrap_or_else(|e| panic!("{m}: {e}"));
         eprintln!("{m}: {}", menu.info.names["en"]);
     }
+}
+
+type NoSet = h3_map::resource::MapSet<std::io::Cursor<Vec<u8>>>;
+
+#[test]
+fn lightmaps_only_is_a_switch_that_reads_no_other_argument() {
+    let a = parse(&s(&["--map", "guardian", "--lightmaps-only"])).unwrap();
+    assert!(a.lightmaps_only && !a.force && !a.dry_run);
+    assert!(!parse(&s(&["--map", "guardian"])).unwrap().lightmaps_only);
+}
+
+/// The lightmaps-only import writes bundles and nothing else: a dry run
+/// writes nothing, and a map whose disc does not open is a named failure
+/// with no store, tag or bundle folder made; the next map still runs.
+#[test]
+fn lightmaps_only_writes_no_store_and_names_a_map_it_cannot_open() {
+    let data = tempfile::tempdir().unwrap();
+    let mut said = Vec::new();
+    let dry = lightmaps_only(&s(&["guardian"]), data.path(), true, |_| -> Result<NoSet> { unreachable!("a dry run opens nothing") }, &mut |l| said.push(l));
+    assert!(dry.maps.is_empty());
+    assert!(said[0].starts_with("would import guardian's lightmaps into"), "{said:?}");
+
+    let mut asked = Vec::new();
+    let sum = lightmaps_only(
+        &s(&["guardian", "riverworld"]),
+        data.path(),
+        false,
+        |stem| -> Result<NoSet> {
+            asked.push(stem.to_owned());
+            Err(anyhow!("no disc"))
+        },
+        &mut |_| {},
+    );
+    assert_eq!(asked, s(&["guardian", "riverworld"]));
+    assert!(sum.maps.iter().all(|m| m.failed.as_deref().is_some_and(|w| w.contains("no disc"))), "{:?}", sum.maps);
+    assert_eq!(std::fs::read_dir(data.path()).unwrap().count(), 0, "nothing was written");
 }

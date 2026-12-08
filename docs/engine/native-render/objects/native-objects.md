@@ -536,6 +536,10 @@ The value cannot reach the frame. The program blends the two into `oD0` only (`r
 
 Programs reading unbound registers on Lockout, by `vrtx` (classifications with fewer semantics than the registers read): `transparent_generic_*`, `stencil_env_*`, `stencil_light_specular_tangentspace_sphere`, `lightaccum_frustum*` (`v10`, `v11`); `stencil_texture` (`v10`); `transparent_simple_world`, `stencil_shadow_cap_proj` (`v11`); `stencil_shadow_stitch_*` (`v11`, `v15`); `lightmap_dynamic_tex_change_color_env` (`v11` to `v15`, the decorators', [native-decorators.md](native-decorators.md)); `particle` (`v15`); `particle_model` (`v12` to `v14`); `decal` (`v10`, `v11`, which the decal draw sets, [native-decals-research.md](native-decals.md)). The screen, HUD, `decal_hardcoded` and lens-flare programs have no semantics at all: their draws write every register inline.
 
+### The sky with no guest
+
+A host with no game draws the sky model with the walk's own loader and planner: [native-objects-sky-host.md](native-objects-sky-host.md).
+
 ### Memory and host state
 
 The observer reads the object array and bodies during the render. The node matrices are copied out of guest memory at the hook into the pass (`ObjectFrame`), and nothing reads guest memory after it.

@@ -979,6 +979,8 @@ pub fn install_with_live(
                 }
                 // The Live variants for the next load, off the game thread.
                 crate::game_variants::refresh_live();
+                // The Live map variants, into `live/` beside the saved ones.
+                crate::map_variants_live::refresh_live();
                 // The original, through the dispatch (the flag above sends
                 // it there), then the listed records' blocks once it has
                 // filed them, then back to our caller. The return address

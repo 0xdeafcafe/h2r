@@ -206,7 +206,7 @@ fn list(app: &App, p: &P) -> Reply {
 
 /// Every marker of the open map as the viewport draws it: the document's
 /// areas included.
-pub(super) fn placed_now(app: &App, scenario: &scenario_edit::Scenario) -> Vec<Placed> {
+pub(crate) fn placed_now(app: &App, scenario: &scenario_edit::Scenario) -> Vec<Placed> {
     let session = &app.session;
     marker_view::placed_with(
         session.markers(),

@@ -31,6 +31,8 @@
 //! it off the game's GPU (`light_bake::pace`): small pieces, a 12% duty
 //! cycle, and a hold while the game's frame interval is over its interval
 //! before the bake.
+//! The launch rebuild's `menu` share is for menus: pieces of about 4 ms at
+//! an 80% duty, held only past 50 ms frames, on `--memory balanced`.
 use std::io::{BufRead, BufReader, Read};
 use std::process::{Child, Command, Stdio};
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -47,7 +49,7 @@ pub(crate) use level_light::rebake_job::{BAKING_WHY, Exit, Job, Plan, State};
 /// The bake's niceness: below the game's threads, so the game keeps its
 /// frame rate while the bake takes the rest of the CPU.
 pub(crate) const NICE: &str = "10";
-const NICE_BIN: &str = "/usr/bin/nice";
+pub(crate) const NICE_BIN: &str = "/usr/bin/nice";
 /// The variable naming the pressure file (`light_bake::pace::PRESSURE_ENV`).
 pub(crate) const PRESSURE_ENV: &str = "H2_BAKE_PRESSURE";
 /// How often the pressure file is written.
@@ -56,6 +58,27 @@ const PRESSURE_EVERY: Duration = Duration::from_millis(100);
 /// The command that bakes `map`'s BSP `bsp` with `env`, under `nice` where
 /// the system has it, reading the game's frame times from `pressure`.
 pub(crate) fn command(env: &BakeEnv, map: &str, bsp: u16, nice: bool, pressure: Option<&std::path::Path>) -> Command {
+    command_with(env, map, bsp, nice, pressure, Opts::default())
+}
+
+/// How a bake runs: its GPU share and whether it keeps a bundle of the
+/// BSP's state of the same tier (`--resume`). `lighting.rebake` and the
+/// debug menu run at `low` with no resume; the rebuild at launch
+/// (`auto_rebake`) picks the share by the game's phase and resumes.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct Opts {
+    pub share: &'static str,
+    pub resume: bool,
+}
+
+impl Default for Opts {
+    fn default() -> Self {
+        Opts { share: "low", resume: false }
+    }
+}
+
+/// [`command`] with `opts`.
+pub(crate) fn command_with(env: &BakeEnv, map: &str, bsp: u16, nice: bool, pressure: Option<&std::path::Path>, opts: Opts) -> Command {
     let mut c = if nice {
         let mut c = Command::new(NICE_BIN);
         c.args(["-n", NICE]).arg(&env.exe);
@@ -63,7 +86,7 @@ pub(crate) fn command(env: &BakeEnv, map: &str, bsp: u16, nice: bool, pressure: 
     } else {
         Command::new(&env.exe)
     };
-    c.args(env.bake_args(map, bsp)).stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped());
+    c.args(env.bake_args_with(map, bsp, opts.share, opts.resume)).stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped());
     if let Some(tier) = &env.tier {
         c.env("H2_TIER", tier);
     }
@@ -127,6 +150,11 @@ pub(crate) struct Hooks {
 /// active one's world when it is one of them, and bakes on a thread. Errs
 /// while a bake runs or when the thread can't start.
 pub(crate) fn start(plan: Handoff, env: BakeEnv, hooks: Hooks) -> Result<(), String> {
+    start_with(plan, env, hooks, Opts::default())
+}
+
+/// [`start`] with `opts` (the rebuild at launch's share and resume).
+pub(crate) fn start_with(plan: Handoff, env: BakeEnv, hooks: Hooks, opts: Opts) -> Result<(), String> {
     job(|j| j.start(&Plan { map: plan.map.clone(), bsps: plan.bsps.clone() }))?;
     CANCEL.store(false, Ordering::SeqCst);
     // The game's pace before the bake, which the bake holds to.
@@ -138,7 +166,7 @@ pub(crate) fn start(plan: Handoff, env: BakeEnv, hooks: Hooks) -> Result<(), Str
     }
     logging::info!(target: "native_world", "rebake: baking {} BSP {:?} beside the game; retail lightmaps until done", map, plan.bsps);
     let (active, reload) = (hooks.active, hooks.reload);
-    let spawned = std::thread::Builder::new().name("rebake".into()).spawn(move || run(&plan, &env, &hooks));
+    let spawned = std::thread::Builder::new().name("rebake".into()).spawn(move || run(&plan, &env, &hooks, opts));
     if let Err(e) = spawned {
         let why = format!("the bake's thread could not start ({e})");
         let now = active();
@@ -155,13 +183,13 @@ pub(crate) fn start(plan: Handoff, env: BakeEnv, hooks: Hooks) -> Result<(), Str
 }
 
 /// The thread: each BSP's bake in turn, then the swap.
-fn run(plan: &Handoff, env: &BakeEnv, hooks: &Hooks) {
+fn run(plan: &Handoff, env: &BakeEnv, hooks: &Hooks, opts: Opts) {
     let nice = cfg!(unix) && std::path::Path::new(NICE_BIN).is_file();
     for &bsp in &plan.bsps {
         if CANCEL.load(Ordering::SeqCst) {
             break;
         }
-        let exit = bake_one(env, &plan.map, bsp, nice);
+        let exit = bake_one(env, &plan.map, bsp, nice, opts);
         if CANCEL.load(Ordering::SeqCst) {
             break;
         }
@@ -178,9 +206,9 @@ fn run(plan: &Handoff, env: &BakeEnv, hooks: &Hooks) {
 }
 
 /// One BSP's bake process, its output fed to the job line by line.
-fn bake_one(env: &BakeEnv, map: &str, bsp: u16, nice: bool) -> Exit {
+fn bake_one(env: &BakeEnv, map: &str, bsp: u16, nice: bool, opts: Opts) -> Exit {
     let pressure = pressure_path();
-    let mut child = match command(env, map, bsp, nice, Some(&pressure)).spawn() {
+    let mut child = match command_with(env, map, bsp, nice, Some(&pressure), opts).spawn() {
         Ok(c) => c,
         Err(e) => return Exit::Spawn(e.to_string()),
     };
@@ -275,6 +303,17 @@ pub(crate) fn loaded(map: &str, bsp: u16) {
 /// The rebake's state for `lighting.state`.
 pub(crate) fn state() -> Value {
     job(|j| j.json())
+}
+
+/// While a bake runs, how far its BSP is (0 to 1) and the time it said it
+/// has left (`auto_rebake`'s progress).
+pub(crate) fn progress() -> Option<(f32, Option<u64>)> {
+    job(|j| (j.state == State::Running).then_some((j.frac, j.left_s)))
+}
+
+/// How the last bake ended: its state, each BSP's result and its error.
+pub(crate) fn outcome() -> (State, Vec<(u16, String)>, Option<String>) {
+    job(|j| (j.state, j.results.clone(), j.error.clone()))
 }
 
 #[cfg(test)]

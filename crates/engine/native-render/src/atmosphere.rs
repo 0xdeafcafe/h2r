@@ -496,15 +496,30 @@ pub fn sky_shape(tables: &model::Tables, look: &Look, to_sun: [f32; 3], authored
     SkyShape { sh, reference: reference_mean, cloud: (look.cloud * cover).clamp(0.0, 1.0), sun: sun_ratio(tables, to_sun, authored) }
 }
 
+/// The ringshine of the light noted for the frame
+/// (`day_cycle::Light::ringshine`): `[0; 3]` with none noted.
+fn ringshine_now() -> [f32; 3] {
+    crate::sun_live::noted_light().map_or([0.0; 3], |l| l.ringshine)
+}
+
+/// The night's floor with the ring's light added: the sky never falls below
+/// it, so ringshine shows where the sky is dark (the ring's shadow, dusk,
+/// night) and is lost in a lit day's sky
+/// (docs/engine/native-render/lighting/day-night.md, "Ringshine").
+fn floor_with(ring: [f32; 3]) -> [f32; 3] {
+    let f = crate::day_cycle::night().floor_colour();
+    [0, 1, 2].map(|c| f[c] + ring[c])
+}
+
 /// What [`shape`] keeps between frames: the tables for the look's air,
 /// the last answer and what it was asked.
 struct Cache {
     generation: u64,
     look: Look,
     tables: Arc<model::Tables>,
-    last: Option<(([f32; 3], [f32; 3], u32, u64), SkyShape)>,
+    last: Option<(([f32; 3], [f32; 3], u32, u64, [u32; 3]), SkyShape)>,
     /// The last [`tint`] and what it was asked.
-    tint: Option<(([f32; 3], [f32; 3], u64), SkyTint)>,
+    tint: Option<(([f32; 3], [f32; 3], u64, [u32; 3]), SkyTint)>,
 }
 
 static CACHE: Mutex<Option<Cache>> = Mutex::new(None);
@@ -530,7 +545,8 @@ pub fn tables() -> (Look, Arc<model::Tables>) {
 pub fn shape(to_sun: [f32; 3], authored: [f32; 3]) -> SkyShape {
     let (look, tables) = tables();
     let cover = crate::cloud_shadow::cover();
-    let key = (to_sun, authored, cover.to_bits(), crate::day_cycle::generation());
+    let ring = ringshine_now();
+    let key = (to_sun, authored, cover.to_bits(), crate::day_cycle::generation(), ring.map(f32::to_bits));
     {
         let cache = CACHE.lock().unwrap_or_else(|e| e.into_inner());
         if let Some((k, s)) = cache.as_ref().and_then(|c| c.last) {
@@ -539,7 +555,7 @@ pub fn shape(to_sun: [f32; 3], authored: [f32; 3]) -> SkyShape {
             }
         }
     }
-    let s = sky_shape(&tables, &look, to_sun, authored, cover, crate::day_cycle::night().floor_colour());
+    let s = sky_shape(&tables, &look, to_sun, authored, cover, floor_with(ring));
     if let Some(c) = CACHE.lock().unwrap_or_else(|e| e.into_inner()).as_mut() {
         c.last = Some((key, s));
     }
@@ -843,7 +859,8 @@ pub fn sky_tint(tables: &model::Tables, to_sun: [f32; 3], authored: [f32; 3], re
 /// kept while neither moves.
 pub fn tint(to_sun: [f32; 3], authored: [f32; 3]) -> SkyTint {
     let (look, tables) = tables();
-    let key = (to_sun, authored, crate::day_cycle::generation());
+    let ring = ringshine_now();
+    let key = (to_sun, authored, crate::day_cycle::generation(), ring.map(f32::to_bits));
     {
         let cache = CACHE.lock().unwrap_or_else(|e| e.into_inner());
         if let Some((k, t)) = cache.as_ref().and_then(|c| c.tint) {
@@ -852,7 +869,7 @@ pub fn tint(to_sun: [f32; 3], authored: [f32; 3]) -> SkyTint {
             }
         }
     }
-    let t = sky_tint(&tables, to_sun, authored, look.repaint, crate::day_cycle::night().floor_colour());
+    let t = sky_tint(&tables, to_sun, authored, look.repaint, floor_with(ring));
     if let Some(c) = CACHE.lock().unwrap_or_else(|e| e.into_inner()).as_mut() {
         c.tint = Some((key, t));
     }

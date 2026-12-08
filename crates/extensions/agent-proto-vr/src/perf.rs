@@ -21,6 +21,9 @@ pub struct VrStreamPerf {
     pub transport: VrPerfTransport,
     pub frames: VrPerfFrames,
     pub process: VrPerfProcess,
+    /// The eye wire's own measures (`h2-eye-wire/1`), from the headset's
+    /// per-frame reports on a shared clock; defaults with no wire client.
+    pub wire: VrPerfWire,
 }
 
 /// The encoder's side of the window.
@@ -77,6 +80,51 @@ pub struct VrPerfTransport {
     pub client_display_hz: Option<f32>,
     pub client_displayed: Option<u64>,
     pub client_dropped: Option<u64>,
+}
+
+/// The eye wire (docs/extensions/game/vr-head-look.md, "The eye wire"):
+/// stage times from the headset's `RECEIVED` and `DONE` reports, the
+/// headset's times brought onto the Mac's clock by the `PING` exchange.
+/// Over the last completed second; totals since the connection opened.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct VrPerfWire {
+    /// `h2-eye-wire/1` while a wire client is on, else `None`.
+    pub protocol: Option<String>,
+    /// The headset's clock minus the Mac's, ms, and the round trip of the
+    /// exchange it came from (the offset's error is at most half of it).
+    pub clock_offset_ms: Option<f64>,
+    pub clock_rtt_ms: Option<f32>,
+    /// A frame's send on the Mac to its last byte on the headset.
+    pub one_way_ms: VrStageMs,
+    /// Off the socket to queued into MediaCodec (the input buffer's wait).
+    pub app_queue_ms: VrStageMs,
+    /// Queued into MediaCodec to its picture out.
+    pub decode_ms: VrStageMs,
+    /// The picture out to the display time of the XR frame that showed it.
+    pub display_ms: VrStageMs,
+    /// The pose's `XrTime` to that display time, on the headset's clock
+    /// alone: pose to photon, measured.
+    pub pose_to_photon_ms: VrStageMs,
+    /// Frames on the link without a receipt, and the most allowed.
+    pub in_flight: usize,
+    pub window: usize,
+    /// The rate the pacer holds, Mbit/s.
+    pub rate_mbps: Option<f32>,
+    /// The session keeps long-term references: a recovery is a refresh,
+    /// not a key.
+    pub ltr: bool,
+    /// Recoveries asked of the encoder (the headset's `RECOVER` and the
+    /// Mac's own drops), and how many of them asked for a key.
+    pub recoveries: u64,
+    pub keys_asked: u64,
+    /// Frames dropped stale on the Mac (a send queue of three or more, a
+    /// gap), and on the headset (no free input buffer, skipped awaiting a
+    /// refresh, refused by the decoder).
+    pub dropped_mac: u64,
+    pub dropped_headset: u64,
+    /// Pictures decoded and superseded before display.
+    pub superseded: u64,
 }
 
 /// Cadence of the frames that reached the socket.
@@ -215,11 +263,12 @@ impl IntervalStats {
 }
 
 /// The stage with the largest median among the ones that run one after
-/// another (`draw`, `gpu`, `readback`, `copy`, `encode`, `send`), and
-/// that median in ms. `None` with no window.
+/// another (`draw`, `record`, `gpu`, `readback`, `copy`, `encode`,
+/// `send`), and that median in ms. `None` with no window.
 pub fn bottleneck(timing: &VrStreamTiming) -> Option<(&'static str, f32)> {
     [
         ("draw", timing.draw),
+        ("record", timing.record),
         ("gpu", timing.gpu),
         ("readback", timing.readback),
         ("copy", timing.copy),

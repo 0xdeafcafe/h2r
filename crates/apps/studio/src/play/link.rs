@@ -52,6 +52,8 @@ pub enum Purpose {
     /// One call of the subject's object in the own game (`play::subject`).
     Subject(u64),
     Control(&'static str),
+    /// The Spartan read before an unmount (`play::figure`).
+    Figure(super::figure::Then),
     /// The script editor's `rules.reload`.
     Rules,
     /// The Environment tool's `lighting.reload` after a bake (`play::light_reload`).
@@ -62,6 +64,8 @@ pub enum Purpose {
     Forge,
     /// The own game in Forge's `forge.things` (`play::forge`).
     ForgeThings,
+    /// The own game in Forge's `forge.capacity`: its object pool (`play::forge`).
+    ForgeCapacity,
     /// One `vr.grip.set` or `vr.grip.reset` of the grip inspector (`play::grip`).
     Grip(u64),
     /// One call of the VR section (`play::vr`): status, poll, enable, disable, pose or capture.

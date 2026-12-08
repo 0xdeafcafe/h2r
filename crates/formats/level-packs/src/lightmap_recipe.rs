@@ -29,7 +29,7 @@ pub const FORMAT: u32 = 1;
 /// the state hash (`light_bake::BAKE_VERSION` is this). The bake writes
 /// the live sun's bounce (`<state hash>.h2lb`, `crate::live_bounce`)
 /// beside the bundle.
-pub const BAKE_VERSION: u32 = 21;
+pub const BAKE_VERSION: u32 = 24;
 /// The folder of the built-in package that holds the default recipe,
 /// under the checkout's top.
 pub const BUILT_IN: &str = "content/lighting";
@@ -129,6 +129,20 @@ pub struct Recipe {
     /// The tier the CLI bakes at when it is given none. A player's first
     /// bake is Standard whatever this says; the queue then bakes it.
     pub tier: Tier,
+    /// Final's target texels per metre for the repacked charts
+    /// (gpu-lightmaps.md, "Repacked charts"): each chart is drawn at this
+    /// over its retail texels per metre, clamped to 0.5x to 4x. `None`
+    /// takes the value that fills the pages' bytes (`light_bake::repack`).
+    /// A lower tier takes it times its density over Final's.
+    pub texels_per_metre: Option<f32>,
+}
+
+impl Recipe {
+    /// The repack's target at `tier`: [`Self::texels_per_metre`] times the
+    /// tier's density over Final's; `None` fills the pages.
+    pub fn texels_per_metre_at(&self, tier: Tier) -> Option<f32> {
+        self.texels_per_metre.map(|t| t * f32::from(tier.density(self)) / f32::from(self.density.max(1)))
+    }
 }
 
 impl Default for Recipe {
@@ -143,6 +157,7 @@ impl Default for Recipe {
             fill: 1.0,
             calibrate: Calibrate::Retail,
             tier: Tier::Final,
+            texels_per_metre: None,
         }
     }
 }
@@ -167,6 +182,8 @@ pub struct RecipeDoc {
     pub calibrate: Option<Calibrate>,
     #[serde(default)]
     pub tier: Option<Tier>,
+    #[serde(default)]
+    pub texels_per_metre: Option<f32>,
 }
 
 impl RecipeDoc {
@@ -202,6 +219,11 @@ impl RecipeDoc {
         {
             return Err(format!("sun_radius_deg must be above 0 and at most 10, not {r}"));
         }
+        if let Some(t) = self.texels_per_metre
+            && !(t.is_finite() && t > 0.0)
+        {
+            return Err(format!("texels_per_metre must be above 0, not {t}"));
+        }
         for (name, v) in [("sky_gain", self.sky_gain), ("fill", self.fill)] {
             if let Some(v) = v
                 && !(v.is_finite() && v >= 0.0)
@@ -234,6 +256,9 @@ impl RecipeDoc {
         }
         if let Some(v) = self.tier {
             recipe.tier = v;
+        }
+        if let Some(v) = self.texels_per_metre {
+            recipe.texels_per_metre = Some(v);
         }
         recipe
     }
@@ -352,6 +377,8 @@ pub fn state_hash(s: &StateInputs) -> Sha256 {
         h.update(&v.to_bits().to_le_bytes());
     }
     h.update(r.calibrate.name().as_bytes());
+    // 0 is the default: the pages filled.
+    h.update(&r.texels_per_metre.unwrap_or(0.0).to_bits().to_le_bytes());
     h.update(&(s.lights.len() as u64).to_le_bytes());
     for (name, bytes) in s.lights {
         h.update(&(name.len() as u64).to_le_bytes());

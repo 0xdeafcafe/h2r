@@ -8,6 +8,7 @@
 #include "h2quest.h"
 #include "xrmath.h"
 #include "view.h"
+#include "ui.h"
 
 // The platform header declares the Android loader binding and the ES
 // graphics types only under these; the OES image-target entry point
@@ -51,13 +52,14 @@ GLuint gl_texture(void);
 void gl_use_program(void);
 void gl_blit_eye(const int32_t viewport[4], const uint16_t rect[4],
                  unsigned pic_w, unsigned pic_h, const float tex_matrix[16],
-                 const struct fov_axis fov[2]);
+                 const struct fov_axis fov[2], const struct eye_inset *inset);
 void gl_draw_eye(const int32_t viewport[4], const float pos[3],
                  const float quat[4], const float fov[4], float near_z,
                  float far_z, const float screen_pos[3],
                  const float screen_quat[4], float width, float height,
-                 float half, const float tex_matrix[16],
-                 const struct fov_axis warp[2]);
+                 const float rect[4], unsigned pic_w, unsigned pic_h,
+                 const float tex_matrix[16], const struct fov_axis warp[2],
+                 const struct eye_inset *inset);
 void gl_draw_solid(const int32_t viewport[4], const float pos[3],
                    const float quat[4], const float fov[4], float near_z,
                    float far_z, const mat4 model, const float rgba[4], bool disc);
@@ -768,7 +770,7 @@ static bool panel_laser(const struct h2_hand *hand, const float spos[3],
 
 /// One eye's laser: a thin quad from `a` to `b` turned to the eye, and a disc
 /// of `dot_m` on the panel where it lands.
-static void draw_laser(const int32_t viewport[4], const float eye_pos[3],
+void draw_laser(const int32_t viewport[4], const float eye_pos[3],
                        const float eye_quat[4], const float fov[4],
                        const float a[3], const float b[3], bool on_panel,
                        const float hit[3], const float squat[4], float ray_w,
@@ -826,6 +828,7 @@ void xr_teardown(void) {
     g_local = XR_NULL_HANDLE;
     g_view = XR_NULL_HANDLE;
     g_swapchain = XR_NULL_HANDLE;
+    ui_teardown();
     g_hud_swapchain = XR_NULL_HANDLE;
     memset(g_hud_image_gen, 0, sizeof g_hud_image_gen);
     g_hud_gen = 1;
@@ -878,6 +881,7 @@ int xr_run(void) {
         return -1;
     if (make_hud_swapchain() != 0)
         return -1;
+    ui_init(g_session); // the app's own UI is not worth the session: logs and goes on
     if (make_actions() != 0)
         return -1;
     start_passthrough(has_passthrough == 0);
@@ -913,6 +917,7 @@ int xr_run(void) {
                 XrEventDataSessionStateChanged *s =
                     (XrEventDataSessionStateChanged *)&ev;
                 g_state = s->state;
+                ui_session_state(g_state);
                 if (g_state != XR_SESSION_STATE_FOCUSED && pointer_live) {
                     stream_clear_pointers();
                     pointer_live = false;
@@ -1028,6 +1033,16 @@ int xr_run(void) {
                 recentre = read_pad((int64_t)ts.tv_sec * 1000000000ll + ts.tv_nsec,
                                     &pad);
                 apply_rumble();
+                // The app's own menu: Menu's tap, its rows, and no pad for the
+                // game while it is up (ui.c).
+                {
+                    struct h2_hand ui_hands[2];
+                    locate_hands(frame.predictedDisplayTime, ui_hands);
+                    ui_frame(&(struct ui_frame_in){.pad = &pad, .hands = ui_hands,
+                                                   .head = head_ok ? &head_loc.pose : NULL,
+                                                   .state = g_state});
+                    recentre = recentre || ui_take_recenter();
+                }
                 // Not connected: any button or trigger press knocks.
                 if (pad.b || pad.lt > 0.6f || pad.rt > 0.6f || pad.lg > 0.6f ||
                     pad.rg > 0.6f)
@@ -1063,7 +1078,7 @@ int xr_run(void) {
             // the newest decoded frame into the texture
             float tex_matrix[16] = {
                 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1};
-            codec_update_texture(tex_matrix);
+            codec_update_texture(tex_matrix, (int64_t)frame.predictedDisplayTime);
 
             // the screen's size follows the frame's aspect
             unsigned cw = codec_width(), ch = codec_height();
@@ -1078,6 +1093,7 @@ int xr_run(void) {
             // Floating (mode 0, or no record) is the world-locked screen.
             struct render_record rec;
             bool have_rec = codec_latched_record(&rec);
+            ui_note_picture(have_rec ? &rec : NULL, frame.predictedDisplayTime);
             bool immersive = have_rec && rec.mode == 1;
             // What is shown (view.h): the immersive picture, the flat screen
             // or, until the game has answered a pose of this run, nothing.
@@ -1118,7 +1134,7 @@ int xr_run(void) {
             float scr_w = panel_on ? shown_panel[7] : g_screen_width;
             float scr_h = panel_on ? shown_panel[8] : height;
             bool main_menu = immersive && (rec.flags & RECORD_FLAG_MAIN_MENU) && rec.epoch == g_epoch;
-            bool pointer_active = (!immersive || main_menu) && head_ok &&
+            bool pointer_active = (!immersive || main_menu) && head_ok && !ui_open() &&
                 g_state == XR_SESSION_STATE_FOCUSED && sr == XR_SUCCESS;
             static bool pointer_was_main_menu;
             if (pointer_live && (!pointer_active || pointer_was_main_menu != main_menu))
@@ -1256,6 +1272,11 @@ int xr_run(void) {
                 int32_t viewport[4] = {e == 0 ? 0 : (int32_t)g_swap_w / 2,
                                        0, (int32_t)g_swap_w / 2,
                                        (int32_t)g_swap_h};
+                // Inset foveation: the record's inset for this eye, laid
+                // over its centre (none in a record without one).
+                struct eye_inset inset = {0};
+                if (have_rec)
+                    record_eye_inset(&rec, (int)e, pw, ph, &inset);
                 if (immersive) {
                     // the picture is squeezed (foveated encoding): un-warp
                     // it with the record's own parameters
@@ -1263,7 +1284,9 @@ int xr_run(void) {
                     for (int a = 0; a < 2; a++)
                         record_fov_axis(rec.fov_scale[a], rec.fov_centre,
                                         rec.fov_edge_ratio, &fov_axes[a]);
-                    gl_blit_eye(viewport, rec.rect[e], pw, ph, tex_matrix, fov_axes);
+                    gl_blit_eye(viewport, rec.rect[e], pw, ph, tex_matrix, fov_axes, &inset);
+                    ui_draw_lasers(viewport, rec.eye[e].pose.pos, rec.eye[e].pose.quat,
+                                   rec.eye[e].fov);
                     continue;
                 }
                 float fov[4] = {views[e].fov.angleLeft, views[e].fov.angleRight,
@@ -1279,19 +1302,30 @@ int xr_run(void) {
                     for (int a = 0; a < 2; a++)
                         record_fov_axis(rec.fov_scale[a], rec.fov_centre,
                                         rec.fov_edge_ratio, &warp[a]);
+                // the eye's part of the picture: the record's rect (an
+                // inset frame is an atlas, not two halves), else its half
+                float half = e == 0 ? 0.0f : 0.5f;
+                float uv[4] = {half, half + 0.5f, 0.0f, 1.0f};
+                if (have_rec && rec.rect[e][2] > 0 && rec.rect[e][3] > 0) {
+                    uv[0] = (float)rec.rect[e][0] / (float)pw;
+                    uv[1] = (float)(rec.rect[e][0] + rec.rect[e][2]) / (float)pw;
+                    uv[2] = (float)rec.rect[e][1] / (float)ph;
+                    uv[3] = (float)(rec.rect[e][1] + rec.rect[e][3]) / (float)ph;
+                }
                 gl_draw_eye(viewport, pos, quat, fov, 0.05f, 100.0f,
                             scr_pos, scr_quat, scr_w,
-                            scr_h, e == 0 ? 0.0f : 0.5f, tex_matrix, warp);
+                            scr_h, uv, pw, ph, tex_matrix, warp, &inset);
                 if (laser)
                     draw_laser(viewport, pos, quat, fov, laser_a, laser_b,
                                laser_on_panel, laser_hit, scr_quat, panel[9],
                                panel[10]);
+                ui_draw_lasers(viewport, pos, quat, fov);
             }
 
             CHK(xrReleaseSwapchainImage(g_swapchain, NULL));
 
             // layers: passthrough under the projection
-            const XrCompositionLayerBaseHeader *layers[3];
+            const XrCompositionLayerBaseHeader *layers[5];
             uint32_t nlayers = 0;
             // An immersive picture is the whole view: no passthrough under
             // it (the room would show around the picture's edge) and no
@@ -1346,6 +1380,8 @@ int xr_run(void) {
                     layers[nlayers++] = (XrCompositionLayerBaseHeader *)&hud_quad;
                 }
             }
+            // The app's own quads, last: the menu or card, the stats.
+            nlayers += ui_layers(layers + nlayers, 5 - nlayers, g_local, g_view);
             CHK(xrEndFrame(g_session,
                 &(XrFrameEndInfo){
                     .type = XR_TYPE_FRAME_END_INFO,
@@ -1358,7 +1394,7 @@ int xr_run(void) {
             // a discarded picture: the frame ends with nothing (black)
             // rather than a stale-epoch view or the room
             {
-                const XrCompositionLayerBaseHeader *pt[1];
+                const XrCompositionLayerBaseHeader *pt[4];
                 uint32_t npt = 0;
                 if (g_passthrough_on && !immersive)
                     pt[npt++] = (XrCompositionLayerBaseHeader *)&(
@@ -1366,6 +1402,8 @@ int xr_run(void) {
                         .type = XR_TYPE_COMPOSITION_LAYER_PASSTHROUGH_FB,
                         .layerHandle = g_passthrough_layer,
                         .space = g_local};
+                // no picture (or a dropped one): the card or the menu, still
+                npt += ui_layers(pt + npt, 4 - npt, g_local, g_view);
                 CHK(xrEndFrame(g_session,
                     &(XrFrameEndInfo){
                         .type = XR_TYPE_FRAME_END_INFO,

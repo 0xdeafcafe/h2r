@@ -22,6 +22,7 @@ pub fn load(
     retail: &Pages,
 ) -> Result<Option<[Pages; 2]>, String> {
     let dir = root.join(relight::DIRECTORY);
+    let map_checksum = crate::lightmap_state::native_checksum(Some(root), map, map_checksum);
     read(&dir, map, index, checksum, map_checksum, retail)
         .map_err(|e| format!("{}: {e:#}", dir.display()))
 }
@@ -91,6 +92,7 @@ pub fn load_bundle(
     let Some(dir) = lightmap_bundle::path_for(root, map, index, &Sha256::of(b"")).parent().map(Path::to_owned) else {
         return retail("no bundle directory".into());
     };
+    let map_checksum = crate::lightmap_state::native_checksum(Some(root), map, map_checksum);
     match read_bundle(&dir, map, index, checksum, map_checksum, expected.as_ref().ok()) {
         Ok(None) => retail(format!("no bundle in {}", dir.display())),
         Err(e) => retail(format!("{}: {e:#}", dir.display())),
@@ -313,6 +315,9 @@ impl ObjectLight {
             let x = (t * n as f32).floor();
             x.is_finite().then(|| (x as i64).rem_euclid(i64::from(n.max(1))) as u32)
         };
+        // The retail coordinates on the bundle's page (gpu-lightmaps.md,
+        // "Repacked charts").
+        let [u, v] = self.bundle.page_uv(page, [u, v])?;
         let at = lightmap_bundle::Texel { page, mip: 0, x: texel(u, p.width)?, y: texel(v, p.height)? };
         let mut sample = self.bundle.sample(at)?;
         if let (lightmap_bundle::Sample::Halo2 { ambient, .. }, Some(live)) = (&mut sample, live(page, at.x, at.y)) {
@@ -343,6 +348,7 @@ impl ObjectLight {
         };
         let at = u32::try_from(page).ok().and_then(|page| {
             let p = self.bundle.pages.iter().find(|p| p.index == page)?;
+            let [u, v] = self.bundle.page_uv(page, [u, v])?;
             Some((page, texel(u, p.width)?, texel(v, p.height)?))
         });
         let ambient = at.and_then(|(p, x, y)| live(p, x, y)).or_else(|| point.and_then(&sky)).unwrap_or([0.0; 3]);

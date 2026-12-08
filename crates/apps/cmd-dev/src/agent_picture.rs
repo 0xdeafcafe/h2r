@@ -144,6 +144,7 @@ pub fn run(mut c: Client, args: &[String], remote: bool) -> Result<()> {
             }
         }
         Transport::Stream => Feed::Stream(Box::new(c.into_live_reader())),
+        Transport::Surface => anyhow::bail!("asked for a ring or a stream, the game opened a surface"),
     };
     match o.frames {
         Some(n) => {

@@ -583,6 +583,63 @@ mod materials {
         assert_eq!(append_materials(&mut g, &T::new(0x284).0, true), Ok(0));
         assert_eq!(materials(&g).count, 2);
     }
+
+    const NATIVE: &str = r"
+sandbox: aa
+name: A
+prefix: ''
+health: halo2
+hud: halo2
+player:
+  multiplayer: { group: bipd, path: 'a\mp' }
+  campaign:    { group: bipd, path: 'a\camp' }
+";
+
+    /// A Halo 3 level under Halo 2's own sandbox (the import's native
+    /// sandbox): the store's sheet at `halo3\globals\materials` is read and
+    /// appended as Halo 2 aliases, and the root's count follows. The sheet
+    /// is one file to a read, however many lines the Halo 3 store's index
+    /// keeps for the key (one per converter version).
+    fn halo3_level(with_sheet: bool) -> Result<(Tree, usize), String> {
+        let scnr = k(b"scnr", r"halo3\levels\multi\guardian\guardian");
+        let matg = k(b"matg", r"globals\globals");
+        // A main-menu scenario (type 2): the player units are not this test's,
+        // the globals' materials are.
+        let def = def_of(FourCC(*b"scnr")).unwrap();
+        let mut rec = default_record(def);
+        rec.set("scenario_type", Val::Int(2)).unwrap();
+        let scenario = encode(def, scnr.clone(), &rec, Region::Metadata).unwrap();
+        let mut tags = vec![
+            LooseTag { key: matg.clone(), body: Body::Tree(globals()) },
+            scenario,
+            // The sandbox's player units are in the store, or it is not offered.
+            T::new(4).loose(k(b"bipd", r"a\mp")),
+            T::new(4).loose(k(b"bipd", r"a\camp")),
+        ];
+        if with_sheet {
+            let key = k(b"matg", x::PATH);
+            tags.push(LooseTag { key, body: Body::Tree(sheet(2, "hard_metal_thin")) });
+        }
+        let held: BTreeSet<TagKey> = tags.iter().map(|t| t.key.clone()).collect();
+        let set = resolve(vec![Sandbox::parse("aa.sandbox.yaml", NATIVE).unwrap()], &held).unwrap();
+        let mut src = SandboxSource::new(Mem(tags), set, "aa", scnr, matg.clone()).unwrap();
+        let out = src.read(&matg).map_err(|e| e.to_string())?.expect("the globals");
+        let Body::Tree(t) = out.body else { panic!("a tree") };
+        Ok((t, src.applied().materials))
+    }
+
+    #[test]
+    fn a_halo3_level_under_halo2s_sandbox_reads_the_sheet_the_store_holds() {
+        let (g, n) = halo3_level(true).unwrap();
+        assert_eq!(n, 1);
+        assert_eq!(materials(&g).count, 3);
+    }
+
+    #[test]
+    fn a_halo3_level_with_no_sheet_in_the_store_is_an_error_naming_it() {
+        let e = halo3_level(false).unwrap_err();
+        assert!(e.contains(x::PATH) && e.contains("not in the store"), "{e}");
+    }
 }
 
 /// Resolve the model from the Elite biped, even when their paths differ and

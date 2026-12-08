@@ -100,6 +100,8 @@ pub mod rig_probe;
 pub mod immersive;
 pub mod wide_face;
 pub mod eye_flight;
+#[cfg(all(feature = "gpu", not(target_arch = "wasm32")))]
+pub mod zero_copy;
 pub mod vr_cull;
 pub mod sight;
 #[cfg(feature = "gpu")]

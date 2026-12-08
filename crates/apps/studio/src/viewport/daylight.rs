@@ -34,7 +34,7 @@ use crate::ui::controls::CHEVRON;
 const HEIGHT: f32 = 30.0;
 const INSET: f32 = 8.0;
 /// A control's height in the bar.
-const CONTROL: f32 = 22.0;
+pub(super) const CONTROL: f32 = 22.0;
 /// The cover slider's width.
 const COVER_WIDTH: f32 = 84.0;
 /// The sun's and the moon's drawn radius, points.
@@ -74,6 +74,12 @@ struct Bar {
 /// Whether a picture `size` points across shows the bar (and the handles).
 pub(crate) fn shown(size: [f32; 2]) -> bool {
     size[0] >= 260.0 && size[1] >= 120.0
+}
+
+/// How far above a picture's foot the status rows start: the time-of-day
+/// bar's room when it is drawn, else the plain inset (`viewport::status_rows`).
+pub(crate) fn foot_clearance(size: [f32; 2]) -> f32 {
+    if shown(size) { HEIGHT + INSET + 4.0 } else { INSET }
 }
 
 /// The bar's top on a picture `height` points high, as a share of the
@@ -126,7 +132,7 @@ fn cloud_icon(dl: &Paint, c: [f32; 2], colour: [f32; 4]) {
 }
 
 /// A bar command: its face, its text, and whether it was clicked.
-fn command(ui: &Ui, dl: &Paint, a: [f32; 2], text: &str, selected: bool, mouse: [f32; 2], enabled: bool) -> (bool, [f32; 2]) {
+pub(super) fn command(ui: &Ui, dl: &Paint, a: [f32; 2], text: &str, selected: bool, mouse: [f32; 2], enabled: bool) -> (bool, [f32; 2]) {
     let w = ui.calc_text_size(text)[0] + 12.0;
     let b = [a[0] + w, a[1] + CONTROL];
     let hovered = enabled && inside(mouse, a, b);

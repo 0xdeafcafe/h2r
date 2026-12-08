@@ -2,7 +2,7 @@
 // tap, hold and chord), the edge accumulation of the newest-sample slot,
 // and the immersive post's JSON (hand-aim-design.md section 5).
 //
-//   cc -Wall -Wextra -I ship/platform/quest/app/src/main/cpp ship/platform/quest/app/src/main/cpp/{pose,xrmath,eyes_feedback}.c ship/platform/quest/test/pad_test.c -lm -o "$TMPDIR/pad_test" && "$TMPDIR/pad_test"
+//   cc -Wall -Wextra -I ship/platform/quest/app/src/main/cpp ship/platform/quest/app/src/main/cpp/{pose,xrmath}.c ship/platform/quest/test/pad_test.c -lm -o "$TMPDIR/pad_test" && "$TMPDIR/pad_test"
 #include "pose.h"
 
 #include <stdio.h>
@@ -43,7 +43,7 @@ static void grip_hysteresis(void) {
             presses++;
     }
     CHECK(presses == 1);
-    // grips are Black (right) and White (left)
+    // both grips are buttons too (the chord and the hands read them)
     step(&st, (struct pad_in){.rg = 1, .lg = 1}, 100, &p);
     CHECK((p.b & (PAD_RIGHT_GRIP | PAD_LEFT_GRIP)) == (PAD_RIGHT_GRIP | PAD_LEFT_GRIP));
     CHECK(p.rg == 1 && p.lg == 1);
@@ -54,11 +54,11 @@ static void buttons_and_edges(void) {
     struct h2_pad p;
     step(&st, (struct pad_in){0}, 0, &p);
     CHECK(p.b == 0 && p.edge == 0);
-    step(&st, (struct pad_in){.a = true, .x = true, .lclick = true, .rt = 0.7f,
+    step(&st, (struct pad_in){.a = true, .x = true, .lclick = true, .rt = 0.5f,
                               .lx = -0.5f, .ry = 0.25f}, 1, &p);
     CHECK(p.b == (PAD_A | PAD_X | PAD_LCLICK));
     CHECK(p.edge == p.b);
-    CHECK(p.rt == 0.7f && p.lx == -0.5f && p.ry == 0.25f);
+    CHECK(p.rt == 0.5f && p.lx == -0.5f && p.ry == 0.25f);
     // held: no new edge
     step(&st, (struct pad_in){.a = true, .x = true, .lclick = true}, 2, &p);
     CHECK(p.b == (PAD_A | PAD_X | PAD_LCLICK) && p.edge == 0);
@@ -68,6 +68,26 @@ static void buttons_and_edges(void) {
     step(&st, (struct pad_in){.a = true, .b = true, .y = true, .rclick = true,
                               .x = true, .lclick = true}, 4, &p);
     CHECK(p.edge == (PAD_A | PAD_B | PAD_Y | PAD_RCLICK));
+}
+
+// The index triggers are buttons at 0.6 / 0.4 and keep their analog value;
+// the grips keep theirs for the game's triggers.
+static void triggers_as_buttons(void) {
+    struct pad_state st = {0};
+    struct h2_pad p;
+    float path[] = {0.3f, 0.55f, 0.61f, 0.55f, 0.45f, 0.55f, 0.39f, 0.5f};
+    unsigned rpress = 0, lpress = 0;
+    for (unsigned i = 0; i < sizeof path / sizeof *path; i++) {
+        step(&st, (struct pad_in){.rt = path[i], .lt = path[i]}, i, &p);
+        if (p.edge & PAD_RTRIGGER) rpress++;
+        if (p.edge & PAD_LTRIGGER) lpress++;
+        CHECK(p.rt == path[i] && p.lt == path[i]);
+    }
+    CHECK(rpress == 1 && lpress == 1);
+    step(&st, (struct pad_in){.rt = 1}, 100, &p);
+    CHECK(p.b == PAD_RTRIGGER && p.edge == PAD_RTRIGGER && p.rt == 1 && p.lt == 0);
+    step(&st, (struct pad_in){.lt = 1, .rg = 0.5f}, 101, &p);
+    CHECK(p.b == PAD_LTRIGGER && p.rg == 0.5f && !(p.b & PAD_RIGHT_GRIP));
 }
 
 static void menu_tap_hold_chord(void) {
@@ -92,13 +112,14 @@ static void menu_tap_hold_chord(void) {
     CHECK(!(p.b & PAD_START) && !(p.edge & PAD_START));
 
     // chord: left grip, then Menu is Back (held), never Start, never a
-    // recentre however long it is held, and the flashlight stays quiet
+    // recentre however long it is held, and the left trigger stays quiet
     // until the grip is let go
     st = (struct pad_state){0};
     step(&st, (struct pad_in){.lg = 1}, 5000, &p);
     CHECK(p.b == PAD_LEFT_GRIP && p.edge == PAD_LEFT_GRIP);
     CHECK(!step(&st, (struct pad_in){.lg = 1, .menu = true}, 5100, &p));
     CHECK((p.b & PAD_BACK) && (p.edge & PAD_BACK) && !(p.b & PAD_LEFT_GRIP));
+    CHECK(p.lg == 0); // the chord's grip is not the left trigger either
     CHECK(!step(&st, (struct pad_in){.lg = 1, .menu = true}, 6000, &p));
     CHECK((p.b & PAD_BACK) && !(p.edge & PAD_BACK));
     CHECK(!step(&st, (struct pad_in){.lg = 1}, 6016, &p));
@@ -194,48 +215,6 @@ static void json_shape(void) {
     CHECK(pose_json(&s, small, sizeof small) == -1);
 }
 
-
-static void eyes_feedback(void) {
-    const struct eyes_ack standalone = {.ticket = 42, .seq = 9, .valid = true};
-    char receipt[64];
-    CHECK(pose_json_ack(NULL, &standalone, receipt, sizeof receipt) > 0);
-    CHECK(strcmp(receipt, "{\"eyes_ack\":{\"ticket\":42,\"seq\":9}}") == 0);
-    uint64_t ticket = 0, size = 0, seq = 0;
-    bool has_seq = false;
-    CHECK(eyes_ticket_header("X-H2-Eyes-Ticket: 18446744073709551615", &ticket));
-    CHECK(ticket == UINT64_MAX);
-    CHECK(eyes_ticket_header("x-h2-eyes-ticket:\t42 ", &ticket) && ticket == 42);
-    CHECK(!eyes_ticket_header("X-H2-Eyes-Ticket: -1", &ticket));
-    CHECK(!eyes_ticket_header("X-H2-Eyes-Ticket: 18446744073709551616", &ticket));
-    CHECK(!eyes_ticket_header("X-H2-Eyes-Ticket: 42oops", &ticket));
-    CHECK(!eyes_ticket_header("content-type: video/hevc", &ticket));
-    CHECK(eyes_chunk_header("aBc;seq=18446744073709551615", &size, &seq, &has_seq));
-    CHECK(size == 0xabc && has_seq && seq == UINT64_MAX);
-    CHECK(eyes_chunk_header("f", &size, &seq, &has_seq));
-    CHECK(size == 15 && !has_seq); // older host
-    CHECK(eyes_chunk_header("10;other=x;seq=9", &size, &seq, &has_seq));
-    CHECK(size == 16 && has_seq && seq == 9);
-    CHECK(!eyes_chunk_header("10;seq=-1", &size, &seq, &has_seq));
-    CHECK(!eyes_chunk_header("10;seq=18446744073709551616", &size, &seq, &has_seq));
-    CHECK(!eyes_chunk_header("10;seq=1;seq=2", &size, &seq, &has_seq));
-    CHECK(!eyes_chunk_header("not-a-size", &size, &seq, &has_seq));
-    CHECK(!eyes_chunk_header("0x10;seq=1", &size, &seq, &has_seq));
-
-    struct h2_immersive s = sample(7, 0);
-    struct eyes_ack ack = {.ticket = UINT64_MAX, .seq = 0, .valid = true};
-    char body[2048], plain[2048];
-    int n = pose_json_ack(&s, &ack, body, sizeof body);
-    CHECK(n > 0 && (size_t)n == strlen(body));
-    CHECK(strstr(body, ",\"eyes_ack\":{\"ticket\":18446744073709551615,\"seq\":0}}"));
-    ack.seq = 123;
-    CHECK(pose_json_ack(&s, &ack, body, sizeof body) > 0);
-    CHECK(strstr(body, "\"eyes_ack\":{\"ticket\":18446744073709551615,\"seq\":123}"));
-    ack.valid = false;
-    CHECK(pose_json_ack(&s, &ack, body, sizeof body) == pose_json(&s, plain, sizeof plain));
-    CHECK(strcmp(body, plain) == 0); // absent ticket: old host
-    ack.valid = true;
-    CHECK(pose_json_ack(&s, &ack, body, strlen(plain) + 1) == -1);
-}
 
 static void pointers(void) {
     struct h2_hand h = {.ok=3, .aim_q={0,0,0,1}};
@@ -341,10 +320,10 @@ int main(void) {
     pointers();
     grip_hysteresis();
     buttons_and_edges();
+    triggers_as_buttons();
     menu_tap_hold_chord();
     edges_survive_the_slot();
     json_shape();
-    eyes_feedback();
     printf("pad_test: ok\n");
     return 0;
 }

@@ -159,6 +159,10 @@ Sections 5 and 6 describe the join and action path.
     restores are identified in the per-map log.
   - **Off**: `H2_BOTS_NAV_AUTO=0` (or `off`). The worker also stays
     off when the bots feature is (`H2_FEATURES=-bots`).
+  - **Held at rest**: a game Studio holds (`--editor --editor-hold`, no
+    `--bots`) starts the worker at its first mount (Play) instead of at
+    boot: the grids starved the level's own load
+    ([the boot timeline](../../apps/studio/notes/2026-12-07-game-boot-timeline.md)).
 - **By hand**: `h2 bots nav <map|all> [--force] [--disc ISO] [--data DIR]`
   runs the same worker in the foreground over the disc. `all` builds
   the disc's stale multiplayer maps and uses the shared cache.

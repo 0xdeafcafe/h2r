@@ -351,7 +351,7 @@ fn candidate(
         match c.job.and_then(|id| app.imagegen.job(id)) {
             Some(job) => match job.error() {
                 Some(e) => {
-                    ui.text_colored(theme::ERROR, icon::ALERT);
+                    crate::ui::message::line(ui, "review-1", &icon::ALERT, theme::ERROR);
                     ui.same_line();
                     ui.text_wrapped(format!("The candidate failed: {}", e.message()));
                 }
@@ -365,7 +365,7 @@ fn candidate(
         st.candidate = Some((path.clone(), picture(path)));
     }
     let Some((_, Some(pic))) = &st.candidate else {
-        ui.text_colored(theme::ERROR, format!("{} does not read", path.display()));
+        crate::ui::message::line(ui, "review-2", &format!("{} does not read", path.display()), theme::ERROR);
         return None;
     };
     let size = sized(pic);

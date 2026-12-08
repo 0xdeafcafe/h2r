@@ -946,13 +946,15 @@ mod tests {
         h.frames(&mut app, 2).unwrap();
         assert!(h.scene.find("win:level-map-tags").is_ok());
         app.choose_level_tab(crate::app::level_tab::LevelTab::Outliner);
-        app.frame.panels[1].browser_on_right = true;
+        app.frame.docks[1].mirror_main();
         h.frames(&mut app, 2).unwrap();
         let after = h.scene.find("win:viewport").unwrap().0;
         assert!(after[0] > before[0]);
-        app.frame.panels[1].browser_hidden = true;
+        app.frame.docks[1].close(crate::app::dock::Panel::World);
+        app.frame.docks[1].close(crate::app::dock::Panel::Library);
         h.frames(&mut app, 2).unwrap();
         assert!(h.scene.find("win:viewport").is_err());
+        app.frame.docks[1].open(crate::app::dock::Panel::Library);
         app.frame.repository = true;
         h.frames(&mut app, 2).unwrap();
         assert!(h.scene.find("win:here-library").is_ok());

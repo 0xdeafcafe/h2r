@@ -210,11 +210,41 @@ pub fn create_buffer_init(device: &wgpu::Device, desc: &wgpu::util::BufferInitDe
     device.create_buffer_init(desc)
 }
 
-/// `device.create_bind_group`, counted.
+/// `device.create_bind_group`, counted, in all and by its label
+/// ([`by_label`]).
 pub fn create_bind_group(device: &wgpu::Device, desc: &wgpu::BindGroupDescriptor<'_>) -> wgpu::BindGroup {
     timeline::native::resource(timeline::native::Metric::BindGroups, 1);
     add(&BIND_GROUPS, 1);
+    label_counter(desc.label.unwrap_or("unlabelled")).fetch_add(1, Ordering::Relaxed);
     device.create_bind_group(desc)
+}
+
+/// The probe prefix of the bind groups counted by label: a creation site
+/// that churns names itself in `host.memory` as
+/// `gfx.churn_bind_groups.<label>`.
+pub const BY_LABEL_PREFIX: &str = "gfx.churn_bind_groups.";
+
+/// Each label's counter, made (and registered as a probe) at its first
+/// creation. Labels are a creation site's own, so the set is bounded.
+fn label_counter(label: &str) -> &'static AtomicU64 {
+    use std::collections::HashMap;
+    use std::sync::Mutex;
+    static COUNTERS: Mutex<Option<HashMap<String, &'static AtomicU64>>> = Mutex::new(None);
+    let mut counters = COUNTERS.lock().unwrap_or_else(|e| e.into_inner());
+    let counters = counters.get_or_insert_with(HashMap::new);
+    if let Some(counter) = counters.get(label) {
+        return counter;
+    }
+    let counter: &'static AtomicU64 = Box::leak(Box::new(AtomicU64::new(0)));
+    let name: &'static str = Box::leak(format!("{BY_LABEL_PREFIX}{label}").into_boxed_str());
+    mem_watch::register_probe(name, move || counter.load(Ordering::Relaxed));
+    counters.insert(label.to_owned(), counter);
+    counter
+}
+
+/// The bind groups [`create_bind_group`] has made so far under `label`.
+pub fn by_label(label: &str) -> u64 {
+    label_counter(label).load(Ordering::Relaxed)
 }
 
 /// Builds of one vertex module run one at a time
@@ -253,6 +283,20 @@ mod tests {
         let after = totals();
         assert!(after.bind_groups >= before.bind_groups + 2);
         assert!(after.texture_bytes >= before.texture_bytes + 64);
+    }
+
+    /// A bind group counts under its label too, which the watchdog reads
+    /// as a probe of its own.
+    #[test]
+    fn a_bind_groups_label_is_counted_and_a_probe() {
+        let Ok(ctx) = crate::GfxContext::headless() else { return };
+        let layout = ctx.device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor { label: None, entries: &[] });
+        let before = by_label("churn test group");
+        for _ in 0..3 {
+            create_bind_group(&ctx.device, &wgpu::BindGroupDescriptor { label: Some("churn test group"), layout: &layout, entries: &[] });
+        }
+        assert_eq!(by_label("churn test group"), before + 3);
+        assert!(mem_watch::probe_values().contains_key("gfx.churn_bind_groups.churn test group"));
     }
 
     #[test]

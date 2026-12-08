@@ -3,7 +3,10 @@
 //! game draws on the same GPU.
 //!
 //! Metal gives a process no GPU priority through wgpu, so a bake beside the
-//! game is paced instead. [`GpuShare::Full`] (the default, a standalone
+//! game is paced instead. [`GpuShare::Menu`] (`--gpu-share menu`, the
+//! launch rebuild behind a menu) paces too, but for speed: [`Budget::MENU`]
+//! pieces of about 4 ms at an 80% duty, held only while the menu's frames
+//! pass 50 ms, so no submission holds the device for a menu frame. [`GpuShare::Full`] (the default, a standalone
 //! `h2 lighting lightmaps`) submits as the bake always has. Under
 //! [`GpuShare::Low`] (`--gpu-share low`, which the game's rebake passes)
 //! every submission goes through [`submit`]:
@@ -25,8 +28,9 @@
 //! names ([`Pressure`]; `agent_proto::rebake::pressure_line` writes it),
 //! and [`Gate`] holds the bake while the game is over budget.
 //!
-//! Progress ([`span`], [`progress`]) is printed under `Low` as
-//! `lightmaps: progress P%, about S s left`, which the game's rebake reads.
+//! Progress ([`span`], [`progress`]) is printed at either share once
+//! [`configure`] ran, as `lightmaps: progress P%, about S s left`, which the
+//! game's rebake and Studio's `lighting.status` read.
 //! Every piece is the same work the whole submission did, so a paced bake
 //! writes the same bundle; only [`prefer_cpu`]'s traces take the CPU walk,
 //! which agrees with the device's to float ties (`flat::Scene::closest`).
@@ -46,16 +50,30 @@ pub enum GpuShare {
     /// A small duty cycle in small pieces, held while the game is over
     /// budget: a bake beside the running game.
     Low,
+    /// Most of the device in pieces of a few ms: a bake behind a menu,
+    /// which draws little. Held only while the menu's frames pass
+    /// [`Budget::hold_over_ms`].
+    Menu,
 }
 
 impl GpuShare {
-    pub const ALL: [GpuShare; 2] = [GpuShare::Full, GpuShare::Low];
+    pub const ALL: [GpuShare; 3] = [GpuShare::Full, GpuShare::Low, GpuShare::Menu];
 
     /// The word `--gpu-share` takes.
     pub const fn name(self) -> &'static str {
         match self {
             GpuShare::Full => "full",
             GpuShare::Low => "low",
+            GpuShare::Menu => "menu",
+        }
+    }
+
+    /// The pacing numbers the share runs under; `None` unpaced.
+    pub const fn budget(self) -> Option<Budget> {
+        match self {
+            GpuShare::Full => None,
+            GpuShare::Low => Some(Budget::LOW),
+            GpuShare::Menu => Some(Budget::MENU),
         }
     }
 
@@ -95,6 +113,10 @@ pub struct Budget {
     pub small: usize,
     /// The longest rest after one piece.
     pub rest_max: Duration,
+    /// When set, the game is over budget once its recent frame interval
+    /// passes this many ms, whatever it was before the bake; `None`: a
+    /// fifth and 2 ms over the interval before the bake ([`over_budget`]).
+    pub hold_over_ms: Option<f32>,
 }
 
 impl Budget {
@@ -110,7 +132,34 @@ impl Budget {
         poll: Duration::from_millis(20),
         small: 4096,
         rest_max: Duration::from_secs(2),
+        hold_over_ms: None,
     };
+
+    /// About 4 ms of device time a piece, 80% of the wall: a menu frame
+    /// waits behind at most one piece and a ~1 ms rest, so it keeps 30 fps
+    /// with room, and the bake runs near its unpaced speed. The gate holds
+    /// only when frames pass 50 ms, and for at most a quarter second.
+    pub const MENU: Budget = Budget {
+        target: Duration::from_millis(4),
+        duty: 0.8,
+        duty_max: 0.8,
+        duty_step: 0.0,
+        max_hold: Duration::from_millis(250),
+        stale: Duration::from_secs(2),
+        poll: Duration::from_millis(20),
+        small: 1024,
+        rest_max: Duration::from_millis(250),
+        hold_over_ms: Some(50.0),
+    };
+
+    /// Whether a recent frame interval is over this budget, given the
+    /// interval before the bake.
+    pub fn over(&self, recent_ms: f32, baseline_ms: f32) -> bool {
+        match self.hold_over_ms {
+            Some(limit) => recent_ms > limit,
+            None => over_budget(recent_ms, baseline_ms),
+        }
+    }
 }
 
 /// What a submission's pieces are counted in: each has its own cost.
@@ -245,8 +294,9 @@ pub fn adapt_duty(duty: f32, p: Option<&Pressure>, now_ms: u64, b: &Budget) -> f
     let Some(p) = p.filter(|p| now_ms.saturating_sub(p.written_ms) <= b.stale.as_millis() as u64) else {
         return b.duty;
     };
-    let (Some(recent), Some(base)) = (p.recent_ms, p.baseline_ms) else { return b.duty };
-    if over_budget(recent, base) {
+    let Some(recent) = p.recent_ms else { return b.duty };
+    let Some(base) = p.baseline_ms.or(b.hold_over_ms.map(|_| recent)) else { return b.duty };
+    if b.over(recent, base) {
         b.duty
     } else if recent <= base * 1.05 + 0.5 {
         (duty + b.duty_step).clamp(b.duty, b.duty_max)
@@ -278,9 +328,12 @@ impl Gate {
         let Some(p) = p.filter(|p| now_ms.saturating_sub(p.written_ms) <= b.stale.as_millis() as u64) else {
             return Verdict::Run;
         };
-        let (Some(recent), Some(first)) = (p.recent_ms, p.baseline_ms) else {
-            return Verdict::Run;
-        };
+        let Some(recent) = p.recent_ms else { return Verdict::Run };
+        // An absolute limit needs no baseline: the game's own pace is no one's but its.
+        if b.hold_over_ms.is_some() {
+            return if b.over(recent, 0.0) && held < b.max_hold { Verdict::Wait } else { Verdict::Run };
+        }
+        let Some(first) = p.baseline_ms else { return Verdict::Run };
         if !over_budget(recent, first) {
             self.rebased = None;
             return Verdict::Run;
@@ -335,12 +388,6 @@ struct Pacer {
     gate: Gate,
     /// The share now ([`adapt_duty`]).
     duty: f32,
-    /// The progress spans, outermost first, the bake's fraction so far,
-    /// when this BSP began and when the line was last printed.
-    spans: Vec<(f32, f32)>,
-    frac: f32,
-    begun: Instant,
-    said: Option<Instant>,
     /// Pieces, device time, rest and time held for the game, this BSP.
     pieces: u64,
     busy: Duration,
@@ -349,6 +396,22 @@ struct Pacer {
 }
 
 static PACER: Mutex<Option<Pacer>> = Mutex::new(None);
+
+/// A bake's progress, kept at either share once [`configure`] ran.
+struct Progress {
+    /// The spans, outermost first, the bake's fraction so far, when this
+    /// BSP began and when the line was last printed.
+    spans: Vec<(f32, f32)>,
+    frac: f32,
+    begun: Instant,
+    said: Option<Instant>,
+}
+
+static PROGRESS: Mutex<Option<Progress>> = Mutex::new(None);
+
+fn progress_state<T>(f: impl FnOnce(&mut Option<Progress>) -> T) -> T {
+    f(&mut PROGRESS.lock().unwrap_or_else(|e| e.into_inner()))
+}
 /// One paced submission at a time in the process, so the duty cycle is the
 /// whole bake's, whichever thread submits.
 static TURN: Mutex<()> = Mutex::new(());
@@ -357,28 +420,23 @@ fn pacer<T>(f: impl FnOnce(&mut Option<Pacer>) -> T) -> T {
     f(&mut PACER.lock().unwrap_or_else(|e| e.into_inner()))
 }
 
-/// Sets the process's share: `Low` paces every submission after it, with
+/// Sets the process's share: `Low` and `Menu` pace every submission after it, with
 /// the game's pressure read from `pressure`; `Full` stops the pacing.
+/// Either share prints the progress line.
 pub fn configure(share: GpuShare, pressure: Option<PathBuf>) {
+    progress_state(|p| *p = Some(Progress { spans: Vec::new(), frac: 0.0, begun: Instant::now(), said: None }));
     pacer(|p| {
-        *p = match share {
-            GpuShare::Full => None,
-            GpuShare::Low => Some(Pacer {
-                budget: Budget::LOW,
-                pressure,
-                sizers: [Sizer::default(); 4],
-                gate: Gate::default(),
-                duty: Budget::LOW.duty,
-                spans: Vec::new(),
-                frac: 0.0,
-                begun: Instant::now(),
-                said: None,
-                pieces: 0,
-                busy: Duration::ZERO,
-                rested: Duration::ZERO,
-                held: Duration::ZERO,
-            }),
-        }
+        *p = share.budget().map(|budget| Pacer {
+            budget,
+            pressure,
+            sizers: [Sizer::default(); 4],
+            gate: Gate::default(),
+            duty: budget.duty,
+            pieces: 0,
+            busy: Duration::ZERO,
+            rested: Duration::ZERO,
+            held: Duration::ZERO,
+        });
     });
 }
 
@@ -478,12 +536,16 @@ pub fn submit(
 
 /// Starts a BSP's progress at 0 and its clock.
 pub fn begin() {
-    pacer(|p| {
+    progress_state(|p| {
         if let Some(p) = p.as_mut() {
             p.spans.clear();
             p.frac = 0.0;
             p.begun = Instant::now();
             p.said = None;
+        }
+    });
+    pacer(|p| {
+        if let Some(p) = p.as_mut() {
             p.pieces = 0;
             p.busy = Duration::ZERO;
             p.rested = Duration::ZERO;
@@ -500,7 +562,7 @@ pub struct Span(bool);
 /// [`progress`] inside the guard counts within `lo..hi` of the span
 /// around it (the whole BSP at the top).
 pub fn span(lo: f32, hi: f32) -> Span {
-    Span(pacer(|p| {
+    Span(progress_state(|p| {
         let lo = if lo.is_nan() { 0.0 } else { lo.clamp(0.0, 1.0) };
         let hi = if hi.is_nan() { lo } else { hi.clamp(lo, 1.0) };
         p.as_mut().map(|p| p.spans.push((lo, hi))).is_some()
@@ -512,7 +574,7 @@ impl Drop for Span {
         if self.0 {
             // The span's end is reached however its counts went.
             progress(1, 1);
-            pacer(|p| {
+            progress_state(|p| {
                 if let Some(p) = p.as_mut() {
                     p.spans.pop();
                 }
@@ -524,7 +586,7 @@ impl Drop for Span {
 /// `done` of `total` of the innermost span: the progress line is printed
 /// when it moved and the last is [`SAY_EVERY`] old.
 pub fn progress(done: usize, total: usize) {
-    let line = pacer(|p| {
+    let line = progress_state(|p| {
         let p = p.as_mut()?;
         let f = if total == 0 { 1.0 } else { done as f32 / total as f32 };
         p.frac = p.frac.max(within(&p.spans, f));
@@ -644,7 +706,7 @@ mod tests {
             duty = adapt_duty(duty, Some(&at(16.7, 16.7)), now, &b);
         }
         assert_eq!(duty, b.duty_max, "rises to the ceiling, no further");
-        let grey = adapt_duty(0.3, Some(&at(18.0, 16.7)), now, &b);
+        let grey = adapt_duty(0.3, Some(&at(18.5, 16.7)), now, &b);
         assert_eq!(grey, 0.3, "between target and budget it holds");
         assert!(over_budget(25.0, 16.7));
         assert_eq!(adapt_duty(0.4, Some(&at(25.0, 16.7)), now, &b), b.duty, "slipping frames drop it to the floor");
@@ -699,6 +761,44 @@ mod tests {
         assert_eq!(g.verdict(Some(&at(30.0, 16.7)), 10_050, MS(0), &b), Verdict::Wait);
     }
 
+    /// The menu share: pieces of 4 ms, 80% duty, a hold only past 50 ms.
+    #[test]
+    fn the_menu_budget_takes_most_of_the_device_in_small_pieces() {
+        let b = Budget::MENU;
+        assert_eq!(GpuShare::parse("menu"), Some(GpuShare::Menu));
+        assert_eq!(GpuShare::Menu.budget(), Some(b));
+        assert_eq!(GpuShare::Low.budget(), Some(Budget::LOW));
+        assert_eq!(GpuShare::Full.budget(), None);
+        assert!(b.target <= Duration::from_millis(5), "a piece fits in a frame at 30 fps");
+        // Rest after a 4 ms piece at 80%: 1 ms.
+        assert_eq!(rest_after(b.target, b.duty, b.rest_max), Duration::from_millis(1));
+        // The pieces are sized to the target: 1 us an item makes 4000 items.
+        let mut s = Sizer::default();
+        s.observe(10_000, Duration::from_micros(10_300));
+        assert_eq!(s.piece(Kind::Rays, b.target, 1 << 20), 4000);
+        // The duty never rises or falls: it is the floor and the ceiling.
+        let now = 10_000;
+        assert_eq!(adapt_duty(b.duty, Some(&at(16.7, 16.7)), now, &b), b.duty);
+        assert_eq!(adapt_duty(b.duty, Some(&at(80.0, 16.7)), now, &b), b.duty);
+    }
+
+    /// The menu gate holds only past 50 ms, whatever the game's baseline,
+    /// and runs one piece after the shorter hold.
+    #[test]
+    fn the_menu_gate_holds_only_for_frames_past_fifty_ms() {
+        let b = Budget::MENU;
+        let mut g = Gate::default();
+        // 40 ms against a 16.7 ms baseline is slow, but under the limit: run.
+        assert_eq!(g.verdict(Some(&at(40.0, 16.7)), 10_050, MS(0), &b), Verdict::Run);
+        assert_eq!(g.verdict(Some(&at(49.0, 0.0)), 10_050, MS(0), &b), Verdict::Run);
+        assert_eq!(g.verdict(Some(&at(60.0, 16.7)), 10_050, MS(0), &b), Verdict::Wait);
+        let no_base = Pressure { baseline_ms: None, ..at(60.0, 0.0) };
+        assert_eq!(g.verdict(Some(&no_base), 10_050, MS(0), &b), Verdict::Wait, "no baseline needed");
+        assert_eq!(g.verdict(Some(&at(60.0, 16.7)), 10_050, b.max_hold, &b), Verdict::Run, "after the hold, one piece runs");
+        assert_eq!(g.verdict(None, 10_050, MS(0), &b), Verdict::Run);
+        assert_eq!(g.verdict(Some(&at(60.0, 16.7)), 10_000 + 2_500, MS(0), &b), Verdict::Run, "a stale file says nothing");
+    }
+
     #[test]
     fn the_budget_is_a_fifth_and_two_ms_over_the_baseline() {
         assert!(!over_budget(16.7 * 1.2 + 1.9, 16.7));
@@ -718,6 +818,20 @@ mod tests {
         assert_eq!(left(Duration::from_secs(10), 1.0), Some(Duration::ZERO));
         assert_eq!(progress_line(0.426, Some(Duration::from_secs(310))), "lightmaps: progress 42%, about 310 s left");
         assert_eq!(progress_line(0.01, None), "lightmaps: progress 1%");
+    }
+
+    /// The full share keeps progress too, so its bake prints the line.
+    #[test]
+    fn the_full_share_counts_progress() {
+        configure(GpuShare::Full, None);
+        begin();
+        assert!(!paced());
+        {
+            let _s = span(0.5, 1.0);
+            progress(1, 2);
+        }
+        let frac = progress_state(|p| p.as_ref().map(|p| p.frac));
+        assert_eq!(frac, Some(1.0));
     }
 
     #[test]

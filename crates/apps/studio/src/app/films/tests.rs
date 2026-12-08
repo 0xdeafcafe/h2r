@@ -83,6 +83,34 @@ fn a_film_lists_from_its_header() {
     assert_eq!(row.json()["length_s"], 125.0);
 }
 
+/// A film recorded before the hooks the last game on its root ran is
+/// retired with the reason and is not started; one on those hooks, or a
+/// root no game has run on, has no reason.
+#[test]
+fn a_film_older_than_the_installed_hooks_is_retired_and_does_not_open() {
+    let dir = root();
+    let path = dir.path().join("films/old.h2film");
+    write_film(&path, "lockout", 30);
+    let mut entry = film::LibraryEntry::read(&path).unwrap();
+    entry.version = 3;
+    entry.simulation_hooks = Some("hooks A".into());
+    assert_eq!(retired(&entry, dir.path()), None, "no game has run on this root");
+    film::installed::write_hooks(dir.path(), "hooks A");
+    assert_eq!(retired(&entry, dir.path()), None, "recorded on these hooks");
+    film::installed::write_hooks(dir.path(), "hooks B");
+    assert_eq!(retired(&entry, dir.path()).as_deref(), Some(film::installed::OLDER_HOOKS));
+
+    let mut row = read_film(&path, dir.path());
+    row.retired = Some(film::installed::OLDER_HOOKS.into());
+    assert_eq!(row.json()["retired"], film::installed::OLDER_HOOKS);
+    let mut app = crate::App::default();
+    app.films.films = vec![row];
+    app.open_film(&path);
+    assert!(app.pairing.requests.is_empty(), "an older film is not started");
+    assert_eq!(app.films.notice.as_deref(), Some(film::installed::OLDER_HOOKS));
+    assert_eq!(app.films.selected.as_deref(), Some(path.as_path()));
+}
+
 #[test]
 fn an_unreadable_film_still_lists_with_why() {
     let dir = root();

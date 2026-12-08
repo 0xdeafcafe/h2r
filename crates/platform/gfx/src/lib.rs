@@ -66,6 +66,8 @@ pub mod program;
 pub mod raster;
 #[cfg(feature = "gpu")]
 pub mod readback;
+#[cfg(all(feature = "gpu", target_os = "macos"))]
+pub mod surface;
 #[cfg(feature = "gpu")]
 pub mod renderer;
 #[cfg(feature = "gpu")]

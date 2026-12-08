@@ -1,7 +1,7 @@
 # The Environment tool: time, weather, sky, lighting and bake
 
 Status: Built. Every value is Studio's own state; tested with no game.
-Code: `crates/engine/level-light/src/` (the level lighting Studio reads with no game: `relight`, `lightmap_state`, `sky_light_package`, `material_look_package`, `rebake_job`, `dynamic_prep`, `sky_tag_store`), `crates/apps/studio/src/ui/light.rs` (`draw`), `crates/apps/studio/src/play/look.rs` (`dials`, `control_of`, `plan_save_light`, `plan_save_all`, `write`, `write_files`), `crates/apps/studio/src/play/engine.rs` (`Engine::set_param`, `Play::engine_pump`, `params_pump`), `crates/apps/studio/src/api/world.rs` (`light.params`, `light.set`, `clouds.save`, `sky_light.save`); the Bake and Recipe groups: `crates/apps/studio/src/ui/light_bake.rs`, `crates/apps/studio/src/app/light_bake.rs` (`parse_log`, `App::light_bake_start`, `light_bake_status`, `light_bake_settle`), `crates/apps/studio/src/app/light_recipe.rs` (`RecipeStore`, `PackageStore`), `crates/apps/studio/src/play/light_reload.rs`, `crates/apps/studio/src/api/light_bake.rs`, the game's `crates/extensions/game-render/src/lightmap_state.rs` (`reload`); the power tools in `crates/apps/studio/src/ui/light_ab.rs`, `ui/light_inspect.rs`, `app/light_sets.rs` (`quick`, `Term`, `capture`, `plan_apply`, `SetStore`, `store`), `app/light_inspect.rs` (`lights_of`, `match_pick`, `Inspector`), `play/light_tools.rs` (`Play::light_tools_pump`, `frame_light`) and `api/light_tools.rs` (`light.sets`, `light.view`, `light.inspect`). Tests: `ui::light_env::tests`, `ui::light::tests`, `play::look::tests`, `play::engine::tests`, `api::tests::world_tests`, `app::light_bake::tests`, `app::jobs::catalog::tests`, `game_render::lightmap_state::tests`, `app::light_sets::tests`, `app::light_inspect::tests`, `api::tests::light_tools_tests`.
+Code: `crates/engine/level-light/src/` (the level lighting Studio reads with no game: `relight`, `lightmap_state`, `sky_light_package`, `material_look_package`, `rebake_job`, `dynamic_prep`, `sky_tag_store`), `crates/apps/studio/src/ui/light.rs` (`draw`), `crates/apps/studio/src/play/look.rs` (`dials`, `control_of`, `plan_save_light`, `plan_save_all`, `write`, `write_files`), `crates/apps/studio/src/play/engine.rs` (`Engine::set_param`, `Play::engine_pump`, `params_pump`), `crates/apps/studio/src/api/world.rs` (`light.params`, `light.set`, `clouds.save`, `sky_light.save`); the Bake and Recipe groups: `crates/apps/studio/src/ui/light_bake.rs`, `crates/apps/studio/src/ui/light_dialog.rs` (the Generate lightmaps dialog), `crates/apps/studio/src/app/light_queue.rs` (`Queue`, `Plan`, `Dialog`, `App::light_queue_start`, `light_queue_tick`, `light_queue_cancel`), `crates/apps/studio/src/app/light_bake.rs` (`parse_log`, `App::light_bake_start`, `light_bake_status`, `light_bake_settle`), `crates/apps/studio/src/app/light_recipe.rs` (`RecipeStore`, `PackageStore`), `crates/apps/studio/src/play/light_reload.rs`, `crates/apps/studio/src/api/light_bake.rs`, the game's `crates/extensions/game-render/src/lightmap_state.rs` (`reload`); the power tools in `crates/apps/studio/src/ui/light_ab.rs`, `ui/light_inspect.rs`, `app/light_sets.rs` (`quick`, `Term`, `capture`, `plan_apply`, `SetStore`, `store`), `app/light_inspect.rs` (`lights_of`, `match_pick`, `Inspector`), `play/light_tools.rs` (`Play::light_tools_pump`, `frame_light`) and `api/light_tools.rs` (`light.sets`, `light.view`, `light.inspect`). Tests: `ui::light_env::tests`, `ui::light::tests`, `play::look::tests`, `play::engine::tests`, `api::tests::world_tests`, `app::light_bake::tests`, `app::light_queue::tests`, `app::jobs::catalog::tests`, `game_render::lightmap_state::tests`, `app::light_sets::tests`, `app::light_inspect::tests`, `api::tests::light_tools_tests`.
 Code (Environment): the viewport's bar and sun handle `crates/apps/studio/src/viewport/daylight.rs` (`Daylight::run`), `crates/apps/studio/src/ui/light_env.rs` (`day`, `cloud_presets`, `sun`, `save_tools`, `foot`), `crates/apps/studio/src/app/environment.rs` (`EnvironmentStore`, `store`, `apply`, `set_hour`, `set_kind`, `set_sun`, `reset_sun`, `set_playing`, `set_speed`, `world_of_map`, `hour_on_path`, `preview`), `crates/apps/studio/src/app/environment.rs` (`speeds`, `world`), `crates/apps/studio/src/api/environment.rs` (`env.get`, `env.set`, `env.sun`), the saved doc `crates/platform/sky-light/src/environment.rs` (`EnvDoc`, `Start`), the game's load-time read `crates/engine/level-light/src/sky_light_package.rs` (`start_environment`), Studio's preview pass `crates/tools/scenario-edit/src/render/day_light.rs` (`DayLight`, `DayPass`). Tests: `app::environment::tests`, `api::tests::env_tests`, `sky_light::environment::tests`, `level_light::sky_light_package::tests` (`a_map_load_reads_its_saved_environment`), `scenario_edit::render::day_light::tests`, `native_render::sun_cycle::tests`.
 Switch: none.
 
@@ -55,7 +55,7 @@ page's subject; every value is dragged, none is typed into a box
 
 | Part | Holds |
 |---|---|
-| Head | the lighting mode as segments, each lighting's line in the tooltip (`ui::light::head`; the World's Lighting menu, `ui::play::lighting_menu`, sets the same choice; Studio's game starts under Dynamic), then **Save environment** and **Revert** as icons, greyed with the reason while nothing has changed (`ui::light_env::save_tools`) |
+| Head | the lighting mode as segments, each lighting's line in the tooltip (`ui::light::head`; the World's Lighting menu, `ui::play::lighting_menu`, sets the same choice; Studio's game starts under the game's own lighting), then **Save environment**, **Revert** and **Reset to game** as icons, greyed with the reason while nothing has changed (`ui::light_env::save_tools`) |
 | The day | [The day](#the-day): the sky bar and the time tiles (`ui::light_env::day`) |
 | Sun | the ball, the yaw and pitch dials, the strength, the sweep and its speed, the sun's height over the day (`ui::light_env::sun`) |
 | Sky | the sky and atmosphere dials and their **Save to scenario…** |
@@ -124,14 +124,14 @@ shows in the World viewport's clouds the same frame
 
 ### Original sky or 3D sky
 
-The Sky section leads with **Original sky | 3D sky** (`ui::light_sky3d`, `app::sky3d`, agents `env.sky`). The original, the default, is the level's sky untouched. The 3D sky is that same skybox rebuilt as 3D bodies, its ring, one planet and one moon where, as large as and in the colour it paints them, lit by the live sun, which sets behind them ([notes/2026-12-07-3d-sky.md](../../engine/native-render/notes/2026-12-07-3d-sky.md)); nothing is invented.
+The Sky section leads with **Original sky | 3D sky** (`ui::light_sky3d`, `app::sky3d`, agents `env.sky`). The original, the default, is the level's sky untouched. The 3D sky is that same skybox rebuilt as 3D bodies to scale, its ring, one planet and one moon where, as large as and in the colour it paints them at the level's authored hour, lit by the live sun, which passes behind them; the day turns them with the ring ([notes/2026-12-07-3d-sky.md](../../engine/native-render/notes/2026-12-07-3d-sky.md)); nothing is invented.
 
 | Control | Does | Calls |
 |---|---|---|
 | Original sky \| 3D sky | the map's choice, in Studio's renderer at once (`day_cycle::set_sky_3d`, `sky_bodies::set_bodies`). The first 3D choice reads the bodies from the level's sky model; a sky with no ring, planet or moon refuses it and says why. Back to the original keeps the bodies | `sky3d::choose` |
 | The ball (planet, moon); Axis (ring) | where a sphere's centre stands (round: the orbit angle; out and in: its height); a compass for the ring's spin axis | `sky3d::set_body` (`yaw`, `pitch`) |
 | Lean, Bands; the swatch | a knob: the ring's axis off the level, a sphere's bands' lean; its colour (from the painted part's picture) | `tilt`, `colour` |
-| Size, Width; Distance, Radius | bars: a sphere's angular radius or the ring band's width overhead (degrees); how far a sphere is or the ring's radius, over powers of ten of km (only the bodies' shadows on each other read it) | `size`, `distance_km` |
+| Size, Width; Distance, Radius | bars: a sphere's angular radius or the ring band's width overhead (degrees); how far a sphere is or the ring's radius, over powers of ten of km. A sphere's distance follows from its true radius and its size: moving it out keeps its size on screen and makes it larger (`radius_km`). Its shadows, its eclipses and how far it swings over the day read it | `size`, `distance_km`, `radius_km` |
 | Read again | the bodies from the level's sky over the edited ones | `sky3d::resurvey` |
 
 The choice and the bodies are the environment draft's (`EnvDoc::sky`, `EnvDoc::bodies`): **Save environment** keeps them in the map's environment file, which the game reads at each map load; Cmd+Z takes back an edit, a drag one step.
@@ -166,6 +166,31 @@ hub setter ──> sun_live / day_cycle / atmosphere / sky_clouds / live_bounce 
 the renderer reads that state at its next frame
 ```
 
+### Defaults are the game's
+
+A Studio with nothing changed shows, and a game it starts draws, exactly
+what the game draws on its own. The rule:
+
+- Every sun, sky, cloud and lighting default shown is the game's answer
+  (`render.param` rows' `default`, the tag's sun, the authored hour,
+  `Lighting::game_default`), never a number Studio holds. The frame is the
+  new pipeline set so that it is the original look: the sun is the tag's
+  at the authored hour (the sky bodies' relight is exactly 1 there, so the
+  painted ring and planet show their retail paint), the level's own
+  lightmaps, the game's exposure and clouds. There is no separate
+  "original" mode beside it.
+- The live (Dynamic) sun relights only once the time or the sun is moved
+  away from the authored values.
+- Only what the user changed is sent to the game: a dial put back at its
+  default, a map's open with nothing saved, and an untouched sun send no
+  `render.param` or `render.sun` (`Engine::set_param`, `Sun::reset`). A new game
+  takes what is set (`live_params`, `Sun::resend`), nothing else.
+- **Reset to game** (`app::environment::reset_to_game`, `Engine::reset_to_game`)
+  clears every set dial, the cloud overrides, the live sun and the lighting
+  choice, and the draft's time, sun and strength, and sends each reset
+  (`render.param` with a null value, `render.sun` with `reset`). It is greyed
+  while nothing is set (`app::environment::overridden`).
+
 ### Where the values live
 
 Every value is Studio's own state, with no game paired: the renderer's
@@ -181,8 +206,8 @@ Under the game's Lighting with a native world the viewport draws the time of
 day through the game's frame graph (`viewport/level.rs`, [frame.md](frame.md),
 "One World"): the sun at the hour or angles, the moon, the atmosphere, the
 clouds and the volumes are the game's passes, with the Lighting the Environment
-chose. The one-pass preview below remains the picture of the editor's Flat,
-Lightmap only and Collision views and of a map with no native world.
+chose. The one-pass preview below remains the picture of a map with no
+native world and of a window with no device context.
 
 Studio's older preview draws the time of day on the level, with no game:
 the sun on the map's world (`day_cycle::World::sun_at`, the world from the
@@ -410,9 +435,9 @@ The Bake group shows with a level open (or a game paired), game or no game.
 |---|---|
 | All BSPs, BSP | every BSP of the map, or the one named (default 0) |
 | Draft, Standard, Final | the tier (`--tier`); Standard by default, about 6 s a BSP, about 30 s the first time after a trace change |
-| **Bake** `<map>` | starts the bake; off while one runs. Its progress (the BSP baking, the BSPs done, the seconds) and **Cancel** show under it |
+| **Bake lightmaps** (also Content and the command bar) | one click bakes every BSP of the open level at Draft, Standard (the default) or Final, as a console job; a failure is one line and opens the console on its log; when it ends Edit's views and a paired game take the new bake at once, with no button: the status line reads `Baked in N s · live in the game` once the game has it. Below it, **Bake** `<map>` | starts the bake; off while one runs. Its progress (the BSP baking, the BSPs done, the seconds) and **Cancel** show under it |
 | Last result | `Baked <map> in N s`, `Failed: <why>` or `Cancelled`, then a line per BSP (`BSP 0 standard: baked in 6.3 s, 52.4 MB`); a BSP's tooltip is its steps |
-| **Reload game** | the paired game rereads its lightmaps now; off with no game paired |
+| **Generate lightmaps...** | opens the [Generate lightmaps](#generate-lightmaps) dialog; **Bake** is off while its queue runs |
 
 ```text
 Bake ──> console job bake-lightmaps: h2 lighting lightmaps <map> [--bsp N | --all] --tier T --data <data root>
@@ -420,7 +445,8 @@ Bake ──> console job bake-lightmaps: h2 lighting lightmaps <map> [--bsp N | 
            └─> parse_log: "baking at" (a BSP starts), "phases, memory M: ..." (its steps),
                the .h2lm line, "<status> in S s, B bytes" (it ends), "failed in S s: why"
 success ──> light_bake_settle ──> reload outbox ──> play: lighting.reload on the paired game
-                                                     └─> the active BSP's world reloads, map stays
+                                                     └─> the active BSP swaps in the bundle, map stays
+                                                         answered: the bake's `applied`
 ```
 
 The bake is the console's `bake-lightmaps` job ([studio-console.md](studio-console.md)),
@@ -431,8 +457,46 @@ never bakes: Studio runs the bake as its own process, then sends the game
 `lighting.reload` ([agent-api.md](../../extensions/agent/agent-api.md#lighting-where-each-bsps-lightmaps-come-from)),
 which reloads the active BSP's world as a BSP switch does: the game keeps
 running and the world's load takes the BSP's state hash again and the
-newest bundle of it. With no game paired nothing is sent; the game's next
-load of the map reads the bundle.
+newest bundle of it. The swap needs no click: every finished bake, from **Bake**, the lens, **Generate lightmaps...** or the background, sends it. With no game paired nothing is sent; the game's next
+start reads the bundle. `lighting.reload` also takes `pages` for a page-at-a-time swap once the baker writes pages as they finish.
+
+## Generate lightmaps
+
+A modal that bakes several maps one after another. It opens from the
+Bake group's **Generate lightmaps...** and the Content menu's
+**Generate lightmaps...**; its state is the app's (`light_queue::Dialog`,
+`light_queue::Queue`), shared with `lighting.bake {maps}` and
+`lighting.bake.queue`.
+
+| Control | Does |
+|---|---|
+| Current map, Maps..., All maps | which maps. Current map: **All BSPs** or **One BSP** (a BSP index). Maps...: a searchable multi-select grouped as the level picker groups its levels (Halo 2 campaign and multiplayer, Halo 1, Shared, per source), each group with **Select all** (**Clear** when all of it is ticked); search narrows what Select all takes. All maps: every map of the host game that holds a scenario, as `h2 lighting lightmaps --all` picks them (not `shared` or `single_player_shared`, nor a Shared group's map) |
+| Draft, Standard, Final | the tier, as for **Bake** |
+| Skip maps already up to date | on (default): `--resume`, so a BSP whose bundle of this state has this tier or a higher one is kept. Off: no `--resume`; a BSP of the same tier bakes again, and a bundle of a higher tier is still kept (the verb has no force switch) |
+| Low, Balanced, High | the memory profile (`--memory`) |
+| Summary line | `12 maps, 31 BSPs, about 4 min`: the BSPs counted at 6 s each. A BSP count is read only for the open map; another map counts `ASSUMED_BSPS` (2), so the line is "about" |
+| **Generate**, **Cancel** | start the queue, or close the dialog |
+
+```text
+Generate ──> Queue [map, map, ...] ──> one console job bake-lightmaps per map, in order
+   frame ──> light_queue_tick: the running map's log ──> state, percent
+                            └─> the next map starts when that job ended (a failed map does not stop the rest)
+```
+
+Once started the dialog shows the queue: a bar per map (`queued`, a
+percent while it runs, `baked`, `up to date` when every BSP was kept,
+`failed` with its error as the tooltip, `cancelled`) and one for the whole
+queue, weighted by each map's BSPs. A map's percent is the BSPs ended of
+those expected, or the verb's own `progress` line when it prints one.
+**Cancel queue** stops the running map's job and drops the maps waiting. **Cancel** on a running bake of a queue does the same, and every Cancel holds the background bake: nothing starts again until a bake is asked for or `lighting.bake.auto {enabled: true}`.
+**Close** leaves the queue running: the Console's jobs list shows each
+`bake-lightmaps` job. **New bake** returns to the form once the queue ended.
+
+One queue and one bake run at a time. Each map that bakes sends the
+paired game `lighting.reload` as **Bake** does. The background bake
+([light-bake-background.md](light-bake-background.md)) takes no scan and
+starts no piece while the queue has work, and a queue waits for a
+background piece that is running.
 
 ## Bake in the background
 

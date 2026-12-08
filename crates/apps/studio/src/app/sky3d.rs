@@ -30,11 +30,10 @@ pub fn survey(app: &App) -> Result<(Vec<Body>, Vec<String>), String> {
         .parts
         .iter()
         .map(|p| {
-            let (colour, coverage) = p
-                .texture
-                .and_then(|i| scene.textures.get(i))
-                .map_or(([0.5; 3], 1.0), |img| sky3d::picture_stats(&img.rgba));
-            SurveyPart { shader: p.shader.clone(), directions: p.directions.clone(), colour, coverage }
+            let img = p.texture.and_then(|i| scene.textures.get(i));
+            let (colour, coverage) = img.map_or(([0.5; 3], 1.0), |img| sky3d::picture_stats(&img.rgba));
+            let drawn = img.map_or_else(Vec::new, |img| sky3d::drawn_directions(&p.corners, &img.rgba, img.width, img.height));
+            SurveyPart { shader: p.shader.clone(), directions: p.directions.clone(), colour, coverage, drawn }
         })
         .collect();
     let (bodies, mut said) = sky3d::bodies_from_survey(&parts);
@@ -80,6 +79,15 @@ pub fn choose(app: &mut App, choice: SkyChoice) -> Result<String, String> {
         d.sky = choice;
         d.bodies = bodies;
     });
+    // The 3D sky is drawn under Lighting Dynamic only (Retail and Evolved
+    // keep the painted sky), and a game starts under its own lighting
+    // (`Engine::lighting`), so choosing it chooses Dynamic when that is not
+    // what the game runs.
+    let engine = &mut app.pairing.engine;
+    if choice == SkyChoice::Threed && engine.lighting_shown() != crate::play::engine::Lighting::Dynamic {
+        engine.choose_lighting(crate::play::engine::Lighting::Dynamic);
+        said.push_str(" (Lighting Dynamic, which draws it)");
+    }
     Ok(said)
 }
 
@@ -134,7 +142,7 @@ pub fn json(app: &App) -> Value {
             let (size, dist, tilt) = b.ranges();
             let mut v = b.json();
             v["index"] = json!(i);
-            v["ranges"] = json!({"size": size, "distance_km": dist, "tilt": tilt});
+            v["ranges"] = json!({"size": size, "distance_km": dist, "radius_km": b.radius_range(), "tilt": tilt});
             v
         })
         .collect();

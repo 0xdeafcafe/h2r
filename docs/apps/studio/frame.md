@@ -45,14 +45,69 @@ The words, one each across the window and the guide:
  +---------------------------------------------------------------------------+
 ```
 
-**Workspace** controls pane position and visibility. Dock the viewport or
-tag browser on either side, hide the viewport or Inspector to give the other
-pane the full width, and lock the layout to keep the current arrangement.
-The map and repository each remember their panel position, visibility, and
-lock. While the layout is editable, drag the map divider to set the viewport
-to 75, 50, or 20 percent; beside the Scenario home's tool panel the drag sets
-the panel's width to the point, and the Scenario tags column beside a tag has a
-grip of its own.
+**Workspace** and **Window** control the layout ([Docking](#docking)): the
+panels sit where the user puts them, a layout is kept per workspace, and the
+lock keeps the arrangement as it is. While the layout is editable, drag a
+divider to size the two places it parts; the Scenario tags column beside a tag
+has a grip of its own.
+
+### Docking
+
+Every panel is a tab of a place in the window's dock (`app::dock`, drawn by
+`ui/frame/docking.rs`): World, Tags (the tag tree), Inspector (the Bench),
+the Map home's tools (Outliner, Scenario tags, Environment, Geometry,
+Encounters, Firefight, Siege, Playtests and Simulations, Scripts, Cinematics) and the drawer's
+Console, Problems and Jobs. A place is a strip of tabs over the front panel;
+places are split side by side or one over the other.
+
+| Do | Result |
+|---|---|
+| Drag a tab over the middle of a place, or its strip | The panel becomes a tab of that place |
+| Drag a tab over a side of a place | The panel splits beside it, on that side |
+| Drag a tab along the window's left, right or bottom edge | The panel takes a place along the whole edge |
+| Drag a tab outside the dock (the bar, the drawer row) | The panel floats there |
+| Right-click a tab | **Float**, **Close**, **Dock left**, **Dock right**, **Dock at the bottom** |
+| Close a tab (the cross at the strip's right) | The panel hides and keeps its place |
+| A floating panel's title | Drag to move, the corner to size, the layers button to dock it back, the cross to close it |
+
+A place with two or more of the Map home's tools shows them as a **rail**
+(`rail_tools`, `rail_rect` in `ui/frame/docking.rs`):
+
+| Rail | Rule |
+|---|---|
+| Look | A strip of icon buttons, one a tool, along the place's outer edge; the front tool's icon is lit and a tooltip names the tool |
+| Click | Brings the tool to the front of its place and picks it for the map (`choose_level_tab`, so the shortcuts and `chain.layout {level_tab}` agree) |
+| Drag, right-click | Move the tool like a tab; the tab menu |
+| Side | The edge of the place nearer the window's edge, so the rail follows the place to the left or the right |
+| Strip | None where a rail is: the tool's name heads its body; another panel of the place (the Inspector) is a tab in a strip over it |
+| Moving | A tool dragged to another place leaves this rail and joins that place's rail, or is a tab there while it is the only tool |
+
+A drag shows where the panel would land: the place or the half of it is
+filled, and let go at once. A place with more tabs than fit shows the
+rest under `+n`. A divider drags the share of the two places it parts; a
+double-click gives the share back to the window. A place with no panel that
+can show now (no level open, the Inspector hidden by the tools) takes no room.
+
+The layout starts as one of three presets (Workspace → Layouts, Window →
+Default, Mapping, Content layout): **Default** keeps the viewport at the left, the
+Inspector and the tools in one place at the right and the drawer under them;
+**Mapping** makes the viewport large with the Outliner and Scenario tags in two
+places at its right; **Content** puts the tag tree large with the Inspector
+beside it. **Reset layout** is Default. Every panel is a row of the Workspace
+menu's Panels group and of the Window menu, checked while open; a row shows or
+closes it, a tool's row also picks the tool.
+
+| Part | Rule |
+|---|---|
+| Two homes | The viewport and the tag tree share a place by default: the **Scenario** \| **Tags** switch picks the front tab. In separate places both show |
+| The front tab | The tool or document in front (`chain.open`, a click in the viewport, a lens that names a tool) brings its tab forward |
+| Width | The main divider follows the window until a drag pins it: a quarter of the room between 340 and 420 points for the tools in front, the share the Bench asks for (` and `chain.layout {here}` let go of a pinned share) |
+| Drawer | The row's tabs open and close Console, Problems and Jobs; the row stays at the window's foot with its note. A page with no dock (Home, a full-width editor) keeps the drawer under it |
+| Kept | One dock for the repository and one for the map, with the floats and the closed panels, in the session (`Frame::docks`, `app/restore.rs`); a panel a session did not know sits beside the Inspector |
+| Lock | **Lock layout** stops the drags, the menu rows and `layout.set` |
+
+`layout.get` and `layout.set` read and move the dock
+([agent-api-workspace.md](agent-api/agent-api-workspace.md#layout)).
 
 The viewport's share follows what is in front of the Bench
 (`app::bench_share`); a share the user sets beats it, per class.
@@ -63,9 +118,10 @@ The viewport's share follows what is in front of the Bench
 | Form | a tag with no editor of its own, a string table, the Fields, Bytes, Live and Patches lens of any tag | 50 % | 50 % |
 | Editor | the primary lens of a bitmap, material, model, sound, animation, HUD or screen; a package, the game | 20 %, hidden under 260 pt | 80 % |
 
-A divider drag or click, the backtick key and `chain.layout {here}` set the
-share for the class in front. Workspace resets it. The session keeps each
-choice in `"split": {"world": 75, "form": 50, "editor": 20}`.
+The backtick key and `chain.layout {here}` set the share for the class in
+front, and let go of a share a divider drag pinned ([Docking](#docking)).
+**Reset layout** resets every class. The session keeps each choice in
+`"split": {"world": 75, "form": 50, "editor": 20}`.
 
 The Bench keeps 360 pt when both panes fit. The default level editor column
 takes at least 440 pt when there is room for a 260 pt preview. A divider
@@ -77,12 +133,11 @@ editors hide Here below 260 pt.
 The standalone Textures, UI Screens, HUD and variant editors and the package
 stack use the full work area. The Drawer uses the space above its row when it is open.
 
-
 | Bench shows | When |
 |---|---|
 | the link's editor | the chain has a link in front (`bench_of`) |
 | an editor with no address yet (variants, playlists, screens, HUD, textures, voice, Forge, a source asset, a package) | it is the document in front; the chain goes back to Here (`sync::off_chain`), except when the bench in front opened it: a HUD link's HUD tool, a screen link's UI Screens (`sync::brought_by`) |
-| the Scenario home's tool panel: the rail of tool icons and the tool picked (Outliner, Scenario tags, Environment, Geometry, Playtest, Scripts, Cinematics) | at Here, the scenario, or a placement in a level; Environment is [light-lens.md](light-lens.md) |
+| the Scenario home's tools, each a panel of the dock beside the viewport (Outliner, Scenario tags, Environment, Geometry, Playtests and Simulations, Scripts, Cinematics) | at Here, the scenario, or a placement in a level; Environment is [light-lens.md](light-lens.md) |
 | a bench of [benches.md](benches.md) (design) | its destination's link is in front |
 | how to fill it | nothing open |
 
@@ -134,7 +189,7 @@ text as its tooltip; the gate reads it as cut, not as a picker.
 | Row menus | a row with many commands has one **Filter v** or ellipsis menu, not a run of inline words: the field panel's filters are one **Filter** menu beside its search, and a list's commands one ellipsis menu on its hovered line ([tag-editing.md](tag-editing.md#lists-blocks)) |
 | Names | fixed controls have distinct names. Breadcrumb labels come from the project and their position gives them context |
 | Actions | keep commands out of navigation groups. The **Documents** overflow menu follows the document tabs; the Maps picker is in the bar's **Content** menu |
-| Global bar | left to right: **Search** (⌘K); **Workspace ▾** (**Home**, then below a rule the layout items); **Content ▾** (**Scenarios**, **Game types** (rules scripts), **Playlists**, **Strings**, **Games**, **Films & Screenshots**, then below a rule **All** (the Tags browser with its search, type, origin and map filters cleared), **Tags**, **Scenario tags**, **Fonts**); **Engine ▾** (**VR**, **UI**, **HUD**, **Session**, **Rendering**, **Objects**, **Simulations**, **Benchmarking**; UI and HUD leave Home, the repository and the open link for their own pages, and Session, Rendering and Objects open the running game's Session, Render and Objects lenses). Playlists brings the playlist document forward even while a script tab is in front; **Package ▾**, named for where edits go; and at the right the active game ▾. The game's menu holds **End** and **Pause** or **Resume** at the top, then below a rule the Engine bench, patches, step and aim selection. The session menu holds the engine's controls, aim selection and sending edits, and under them at most one quiet line per problem in the editor's words (a build that lacks live-edit calls, an engine that didn't answer with **Retry**; rows the build can't offer are hidden, [Editor words](design-standards.md#editor-words)); the Engine bench and patches are in the **Engine** menu |
+| Global bar | left to right: **Search** (⌘K); **Workspace ▾** (**Home**, then below a rule the layout items); **Content ▾** (**Scenarios**, **Game types** (rules scripts), **Playlists**, **Strings**, **Games**, **Films & Screenshots**, then below a rule **All** (the Tags browser with its search, type, origin and map filters cleared), **Tags**, **Scenario tags**, **Fonts**, **Generate lightmaps...**, which opens the [bake queue dialog](light-lens.md#generate-lightmaps)); **Engine ▾** (**VR**, **UI**, **HUD**, **Session**, **Rendering**, **Objects**, **Simulations**, **Benchmarking**; UI and HUD leave Home, the repository and the open link for their own pages, and Session, Rendering and Objects open the running game's Session, Render and Objects lenses). Playlists brings the playlist document forward even while a script tab is in front; **Package ▾**, named for where edits go; and at the right the active game ▾. The game's menu holds **End** and **Pause** or **Resume** at the top, then below a rule the Engine bench, patches, step and aim selection. The session menu holds the engine's controls, aim selection and sending edits, and under them at most one quiet line per problem in the editor's words (a build that lacks live-edit calls, an engine that didn't answer with **Retry**; rows the build can't offer are hidden, [Editor words](design-standards.md#editor-words)); the Engine bench and patches are in the **Engine** menu |
 | Chain row | shares the global bar's row. A hairline precedes the breadcrumbs when any are shown. The current breadcrumb is underlined |
 | Document strip | the **Scenario** \| **Tags** switch, a divider, then the tag and tool tabs, with **Documents** if they overflow. **Scenario** is on the switch while a map is open; a click on it is the way back to the level from any tag |
 | Bench header | view tabs, with a picker at narrow widths. Tag actions (**New from this**, **Bring into**) sit at the right of the name row and open popovers. A tag's name row leads with Back and Forward and the link Back returns to, then the name with its type chip; at its right **Back to <map>** (or **Open <map>** for a browsed one) returns to the level. Its path and size are the sheet's path row, and where edits go is the sheet's edit line |
@@ -222,7 +277,7 @@ right are rich menus ([Menus](design-standards.md#menus), `ui/toolbar.rs`,
 | **Add placement** | a tile menu of the placeable kinds in their type glyphs; a refused kind fades with its reason |
 | **Snap** and **Options** | switch rows for grid and angle snap with their steps; Options' nudge steps, handles, placing and display switches, slope limit and random turns |
 
-**Run mission** or **Start round** starts the test from the scenario. The session
+**Walk here** or **Launch** plays the level ([editor-play.md](editor-play.md#walk-here-and-launch)). The session
 menu in the global bar carries pause, resume and stop controls across tabs.
 
 A multiplayer level with authored [camera points](cinematics.md#camera-points)
@@ -285,26 +340,25 @@ with schema defaults into the selected package and opens its source tab.
 Choose a package when no edit target is set. Add any required references and
 assets in the package before building it into a map.
 
-The Scenario home keeps the viewport beside a narrow tool panel
-(`ui/frame/level_panel.rs`, `app::level_tab::LevelTab`): a rail of the
-map's tools at the window's edge, one coloured icon a tool, and the tool
-picked beside it under its name. Studio saves the last tool for each level
-in the session.
+The Scenario home keeps the viewport beside the map's tools
+(`ui/frame/level_panel.rs`, `app::level_tab::LevelTab`): each tool is a
+panel of the dock, tabs of one place at the viewport's right until the user
+drags them elsewhere ([Docking](#docking)). Studio saves the last tool for
+each level in the session.
 
 | Part | Rule |
 |---|---|
-| Width | A quarter of the room between 340 and 420 points, plus the 40-point rail; the viewport keeps 260 (`level_panel::width`) |
-| Resize | Drag the divider; the panel keeps 300 to 720 points (`level_panel::dragged`). A share asked for (`chain.layout {here}`, the backtick key) replaces the dragged width |
-| Fold | The rail's icon of the tool shown, or the chevron in the panel's head, folds the panel to the rail; any rail icon opens it on that tool |
-| Kept | The session keeps the width and the fold (`Frame::widths`, `app/restore.rs`), with the Scenario tags column's width and the tag sheet's aside |
+| Width | A quarter of the room between 340 and 420 points; the viewport keeps 260 (`level_panel::width`) |
+| Resize | Drag the divider. A share asked for (`chain.layout {here}`, the backtick key) replaces a dragged width |
+| Kept | The session keeps the dock, with the Scenario tags column's width and the tag sheet's aside (`Frame::widths`, `app/restore.rs`) |
 
 | Tool | In the column |
 |---|---|
-| Outliner | Level dimensions, BSP and face totals, script and cinematic counts, then the placements by kind. Expand a kind for instance names, types and teams. Unnamed instances show their type or palette name in dim text with a small index suffix. Pick an instance to select and frame it. **Properties** edits the selection. **Placement tool** groups nudge, snap, gizmo and creation settings |
+| Outliner | The map's header: its picture, name and description (the package's card, else the source's), then its scenario path, file size, header checksum, BSP count and game types (`App::map_facts`, read from the map and its markers). Then level dimensions, face total, script and cinematic counts, then the placements by kind. Expand a kind for instance names, types and teams. Unnamed instances show their type or palette name in dim text with a small index suffix. Pick an instance to select and frame it. **Properties** edits the selection. **Placement tool** groups nudge, snap, gizmo and creation settings |
 | Scenario tags | Every tag the map holds, by type ([Scenario tags](#map-tags)) |
 | Environment | Time and weather, sky, lighting and bake ([light-lens.md](light-lens.md)) |
 | Geometry | Structure areas by BSP, cluster and instance, face counts and the selected area's mesh tools |
-| Playtest | The test's start, its checks and results |
+| Playtests and Simulations | The test's start, its checks and results |
 | Scripts | The map's scripts |
 | Cinematics | Cutscenes, timelines, camera points and playback. **Drafts** opens shot authoring |
 
@@ -514,7 +568,6 @@ in that language (`ui/text.rs`):
 The table draws the same glyph pictures in place of `‹E123›`. The glyphs are
 read from the open source's fonts folder (the font with the most icons); with
 no fonts the table and preview show the tokens and the picker says why.
-
 
 **Content → Fonts** opens the Font editor on the open source's `maps/fonts`
 ([fonts.md](fonts.md)).
@@ -745,71 +798,210 @@ window waits the same way (`App::patches_write`).
 
 ## One World
 
-The scenario viewport draws the open map with Studio's own render (Draft,
-the `world.source` default). Studio starts no game for it: opening a map or
-changing tabs queues no start. Play asks for the game's frames
-(`world.source` `game` does the same); the viewport keeps Studio's own picture
-until they match this scenario, and Stop gives it back at once while the game
-stays loaded, paused ([game-view.md](game-view.md), "Play and the warm game"). Opening geometry
-or entering Block-out brings the local editor forward while the test keeps
-running. **Play here** in Block-out brings the test forward at the camera's
-ground point.
+The World is one view that edits and plays. Outside Play Studio draws the
+open map itself, with the game's renderer on Studio's device and no game
+in front (the Draft, `level_frame::LevelFrame`); every edit, gizmo,
+selection and tool acts on it. **Play**, **Walk here** and **Launch** ask
+for the game (`world.source` `game`): its picture is the same renderer fed
+by the simulation, shown from its first frame on the level
+([game-view.md](game-view.md#in-the-viewport)), with the same tools over
+it. **Stop** gives the World back to Studio's drawing at the same camera
+(`Play::back_to_map`). **Play here** in Block-out brings the test forward
+at the camera's ground point.
 
-The picture is the game's own renderer's, whatever the Lighting menu
-says: with a native world, the sky model, the world and the placed objects
-are stages of a `level_frame::LevelFrame`, which `native_render::Renderer`
-draws on the UI's own `wgpu` device (`viewport/level.rs`, `LevelView::applies`):
-layer 1 and the world in the Opaque slot, the objects after them, the later
-layers (5, 8, 20, 7, 15) in AfterLights, the sky model last in AfterLights as
-the game's sky is (`viewport/level.rs`, `SkyStage`: `Pass::Sky`, mirrored into
-the clouds' sky cube; it draws in its own target and composites where the
-depth is the far plane), and the graph's sun, clouds, volumes, shadows and
-post around them. In the Game value the world is
-the game's own layer 3: its material programs compiled as the game compiles
-them, our lightmap bundle and its live bounce when the BSP has one (else the sky
-groups with the sun the level's sky names), the cascades with the
-structure's cutout casters
-([level-world.md](../../engine/native-render/world/level-world.md)). The
-bake is the game's choice for the BSP (`level_light::relight::level_bake`
+The open map's game still boots at rest in the background
+(`Play::drive_rest`), so Play drops in at once; its picture is not shown
+at rest. Only Play's starts and `world.source` (tests) ask for the game,
+and Stop asks for the Draft: no view switch exists. A mode that draws in
+Studio's own frame, Block-out (its drafts) and the BSP's geometry (edits
+before they are saved), shows the Draft while it is on
+(`App::world_needs_own_frame`).
+
+| Asked | The level | Over it |
+|---|---|---|
+| Draft (outside Play) | the game's renderer in Studio's process | gizmos, selection, markers, labels, layer overlays, block-out brushes (`Viewport::set_overlays`), depth-tested on the GPU |
+| Game (Play, Walk here, Launch) | the game's picture, from its shared GPU surfaces ([game-view.md](game-view.md#frames)) | with the Free or Editor camera, the same overlays, drawn by Studio with the camera the game drew the picture from and tested against the level's depth ([game-view.md](game-view.md#studios-marks-over-the-picture)) |
+
+Asked for the game with none on this level (booting, an exit, the restart,
+a game on another level), the World keeps Studio's drawing; an exit or a
+failed start says why along the picture's foot, with **Restart** after a
+failure (`PlayUi::world_note`, [game-view.md](game-view.md#when-the-game-exits)).
+`world.get` and `view.stats`' `world` answer `source: draft` with the
+`why`.
+
+**The foot of the picture** is one stack with no overlap
+(`viewport/status_rows.rs`): the time-of-day bar lowest, the status line
+(the BSP editor's "Editing BSP: ..." or the selection) above it, the gaps
+banner ("Edit view can't draw yet: ...", the Draft's gaps) above that. Each is one row; text
+that does not fit is cut with an ellipsis and whole in its tooltip.
+
+**Editing modes** (the BSP editor, Block-out, an armed placement tool) show
+a floating tool palette over the picture (`viewport/palette.rs`): the mode's
+name, its tools as large icons (the active one lit, its key in the tooltip)
+and an exit button marked Esc. Drag it by the title; it stays inside the
+picture and keeps its place. The BSP editor is the Geometry tool of the Map
+home: its exit, and **Esc** with no area picked (an armed tool, an edit
+mode, the selection and a picked area go first), return to the tool before
+it, else the Outliner, and put the pointer back to Select
+(`App::leave_geometry`, `Action::LeaveGeometry`, `App::step_out`).
+Esc in a text field drops its focus first; a second Esc leaves the mode.
+
+With `game.settings {live_world: false}` (tests) no game starts at rest;
+the World is the Draft as at any time outside Play.
+
+**One editor camera.** Studio's viewport camera is the only editor
+camera. The Draft draws from it and the game is sent the same pose and
+lens every frame it changes (outside Play it is the only camera: no
+picker, [game-view.md](game-view.md#follow-the-open-map), "Cameras").
+Flying over the game's picture moves this camera. Play and Stop do not
+move it: after Stop the World is where the camera was before Play.
+
+**One home per control.** The World's strip holds the editing tools,
+**Walk here** and **Launch**; nothing under it repeats a menu.
+
+| Control | Its one home |
+|---|---|
+| Shading (Game, Flat, Lightmap, Collision), Presets, layers | **View** |
+| Bake lightmaps, Lighting (Retail, Evolved, Dynamic), Dynamic's bake line and the sun | the **Environment** tool (`ui::light`, `ui::light_bake`, `ui::light_env`) |
+| Framing, fly speed, lens; in Play, Spartan or Free cam | **Camera** (`ui::toolbar::camera_body`) |
+| Start mode, the game's own overlays, session, bots, player, VR bench, renderer comparison | the Jobs drawer's **Game** fold (`PlayUi::game_details`) |
+| Taking control of the Spartan | a click on his picture; Escape gives it back |
+
+The Lighting looks are the game renderer's own views, applied to whichever
+picture the World shows (`scenario_edit::native_view::Lighting::debug_mode`, put in force
+for the frame by `level_frame::Look::debug`):
+
+| Look | What draws the level | Debug mode |
+|---|---|---|
+| **Game** | the world's programs, layers 1, 5, 7, 8, 15, 20 | `lit` |
+| **Flat** | the same world, base colour unlit (`world.wgsl`, `level_world::encode_debug`) | `flat` |
+| **Lightmap only** | the same world, lightmap alone | `lightmap` |
+| **Collision** | the collision BSP (`level_frame::collision::CollisionStage`, the game's model pass) in place of the world | `lit` |
+
+The choice also reaches the running game (`play::shading`), each time it
+changes and again to each game Studio pairs: Game is `render.mode lit`, Flat
+`flat`, Lightmap only `lightmap`. A new game starts lit and is sent nothing
+for Game. The game has no mode that draws the collision BSP's surfaces, so
+Collision there is `lit` with every structure layer hidden
+(`render.toggle structure.layer<N>`) and the Collision geometry overlay on
+(`debug.view`), the BSP's edges as world lines; leaving it shows the layers and
+turns off an overlay Collision turned on.
+
+Shading is the only source of the
+game's `render.mode`. The Light/Sky panel's 3D sky (with its bodies) and edited
+clouds reach it as `render.environment` (`play::env_sync`): the whole cloud
+layer, not only the moved fields, since a map with no `clds` tag has no layer
+for a `clouds.<field>` param. Choosing the 3D sky chooses Lighting Dynamic,
+the only lighting that draws it.
+
+Neither the Draft nor the game at rest runs the simulation: the level, its placements and objects
+stand at rest, with no AI, physics or scripts, until Play
+([game-view.md](game-view.md#play-and-the-warm-game)).
+
+Edit's picture is the game's own renderer's: with a native world, the world,
+the collision, the placed objects and the sky model are stages of a
+`level_frame::LevelFrame`, which `native_render::Renderer` draws on the UI's
+own `wgpu` device (`viewport/level.rs`, `LevelView::applies`): layer 1 and
+the world (or the collision) in the Opaque slot, the objects after them,
+the later layers (5, 8, 20, 7, 15) in AfterLights, then the sky model, and
+the graph's sun, clouds, volumes, sky bodies, shadows and post around them.
+
+The sky model is the game's sky stage with no game
+(game-render `native_objects_glue::host::HostSky`, a
+`level_frame::SceneLayer`): the scenario's first sky, loaded once per map
+with the game's loader and planned by its planner, its rows made from the
+tags and the executable's constants in place of guest memory
+([the sky with no guest](../../engine/native-render/objects/native-objects-sky-host.md)).
+It shows while the Sky layer is on. The sky and the placed objects load
+on a thread of their own (`viewport/level.rs`, `Loading`): the map reads
+and the programs' compiles never hold the window, which keeps drawing
+until they are in, as it does while their pipelines compile.
+
+In the Game
+look the world is the game's own layer 3: its material programs compiled
+as the game compiles them, our lightmap bundle and its live bounce when
+the BSP has one (else the sky groups with the sun the level's sky names),
+the cascades with the structure's cutout casters
+([level-world.md](../../engine/native-render/world/level-world.md)). One
+upload serves every look: a look change uploads nothing.
+
+The bake is the game's choice for the BSP (`level_light::relight::level_bake`
 from the store's checkout and the data root); a finished background bake
 re-reads it (`Session::retake_bakes`) and the world uploads again, with the
-game's no-bake fade. `view.stats` gives each BSP's `bake`; Flat,
-Lightmap only and Collision swap the images the base look draws, in the same
-frame. The sun is the Environment's time of day (`Sun::Hour`, or `Sun::Angles`
-off the day's path), the clouds the layer in force (`sky_clouds::get`), the
-Lighting the paired game's choice (Studio's default Dynamic), the fog the sky
-tag's.
+game's no-bake fade. `view.stats` gives each BSP's `bake`. A BSP with no
+bake of ours draws the no-bake path (the sky's own sun, live) at once, with
+no wait on a bake.
+
+Nothing else draws the level. What the game's renderer cannot draw is a
+gap, never a stand-in, written `part: reason`.
+
+Over the picture (`viewport/level.rs`, `gap_overlay`) one plain line names
+the parts, for example `Edit view can't draw yet: objects, sky model`, and
+its tooltip gives the first reason on one line. With no gap there is no
+line. `view.stats` lists every reason (`native.gaps`, each BSP's `gap`).
+
+| Part | Why | What is missing |
+|---|---|---|
+| world | a BSP in the Game look: the game's world compiles no material of it (`NativeWorld::gap`) | the material's templates |
+| sky model | its load or its plan refused (no sky in the scenario, the executable's constants or stream formats did not read, a part's pipeline, a Halo 3 sky's family parts) | what the reason names |
+| objects | a definition did not load, a part has no layer-3 program, or the sorted layer's parts (transparents) are left out | what the reason names |
+| object lighting | the game's lightmap sample under each object runs on its memory: the objects take the game's default lighting and cast straight down at full strength | a tag-fed sample ([native-objects-host.md](../../engine/native-render/objects/native-objects-host.md)) |
+| collision | the level's collision BSP did not read | |
+
+In the Game look the placed objects are the game's object stage
+(`HostObjects`, [native-objects-host.md](../../engine/native-render/objects/native-objects-host.md)):
+each at rest in the frame's scene, its layer-3 parts planned by the game's
+planner and drawn by its objects stage after the world, lit by the live sun
+and its cascades under Dynamic. The game's shadow list picks which of them
+cast, and the world's sun frame casts them into the cascades. In Flat, Lightmap only and Collision they
+draw through the game's model pass (`model_gpu::GpuModels`) in the frame's
+debug mode.
+
+The sun is the Environment's time of day (`Sun::Hour`, or `Sun::Angles` off
+the day's path), read each frame, so dragging the sun or the time of day
+moves the light, the sky and the clouds on the next frame. The clouds are
+the layer in force (`sky_clouds::get`), the Lighting the paired game's
+choice (the game's own, Retail, until one is chosen: `Engine::lighting_shown`), the fog the sky tag's. The map's sky
+choice (**Original sky** or **3D sky**, the Environment tool) is in force in
+the same process (`app::sky3d::put`), so the 3D sky's ring, planet and moon
+draw in this frame under Dynamic, lit by the live sun, at the authored sun
+as well as a moved one, and a sun behind the arch dims the level's direct
+light and its shadows as in the game (`sky_bodies::eclipse` in the sun
+block the world stage writes)
+([the 3D sky](../../engine/native-render/notes/2026-12-07-3d-sky.md)).
 
 The picture stays in the renderer's targets
 (`Renderer::draw_hosted`) and `Viewport::render_over` copies its colour and
-depth, GPU to GPU, under the glyphs, markers, selection, overlays and gizmos,
-which stay Studio's.
+depth, GPU to GPU, under the edit view's glyphs, markers, selection,
+overlays and gizmos.
 
 The camera flies (right mouse, WASD) and the sun's
 handle drags over this picture in every state: there is one view, Studio's
 own, and Play is not needed for either. It is drawn at the pane's pixel size
 (the pane's points times the display scale), the lens fitted to that aspect
-(`level_frame::fit_aspect`), so nothing stretches.
+(`level_frame::fit_aspect`), so nothing stretches. The lens is the Camera
+menu's **Field of view**, 70 degrees across 4:3 by default, the measure
+the game's `render.view` takes ([game-view.md](game-view.md#follow-the-open-map)).
 
-What stays on Studio's older path: a map with no native world, and a window with no
-`gfx::GfxContext` (the popped-out Game window). Objects are not yet scene
-instances (no shadows cast or received), and lights, decals, decorators,
-water and the HUD-side post are not drawn: the spike's table of what remains
-is in [the level frame spike](../../engine/native-render/notes/2026-12-07-level-frame-spike.md).
+A map with no native world draws no level, only the edit view's overlays.
+The popped-out Game window draws through the main window's
+`gfx::GfxContext`, the same frame. Lights, decals, decorators, water and the
+HUD-side post are not drawn: the spike's table of what remains is in
+[the level frame spike](../../engine/native-render/notes/2026-12-07-level-frame-spike.md).
 
 Studio's picture beside the game's at one camera, by the agent API:
 
 ```sh
 h2-editor call view.camera '{"target": [x, y, z], "yaw": 30, "pitch": 15, "distance": 12}'
-h2-editor call view.snapshot '{"out": "/tmp/studio.png", "size": [1280, 720]}'   # picture.game, picture.sky
+h2-editor call view.snapshot '{"out": "/tmp/studio.png", "size": [1280, 720]}'   # picture.game, picture.sky, picture.view, picture.gaps
 h2-editor call game.camera '{"mode": "editor"}'                                  # the game's view on the editor camera
 h2-editor call game.snapshot '{"out": "/tmp/game.png"}'
 h2-editor call bench.compare '{"draft": "/tmp/studio.png", "game": "/tmp/game.png", "out": "/tmp/diff.png"}'
 ```
 
 The local viewport smooths 3D edges with SMAA before drawing controls, labels,
-and editing handles (`scenario_edit::render::Viewport::antialiased`). **Run mission** or
-**Start round** starts simulation. Projection and lighting options affect the
+and editing handles (`scenario_edit::render::Viewport::antialiased`). **Walk here** or
+**Launch** starts simulation. Projection and lighting options affect the
 picture. A launch failure preserves the editor camera and selection and puts
 retry and details next to the run action. The trace and render comparison
 remain under Controls.

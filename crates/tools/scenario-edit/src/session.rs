@@ -188,6 +188,22 @@ pub struct Session {
     /// The source executable's default device palette for native material passes.
     #[cfg(feature = "native-preview")]
     pub scene_palette: Option<crate::native_view::ScenePalette>,
+    /// The source executable's object stream formats
+    /// (`native_render::object_streams::STREAM_FORMATS`), which the sky
+    /// model's lit programs read.
+    #[cfg(feature = "native-preview")]
+    pub stream_formats: Option<native_render::object_streams::StreamFormats>,
+    /// The source executable's sky constants
+    /// (`scene_extract::layout::sky_rows::SkyConstants`), or why they did
+    /// not read.
+    #[cfg(feature = "native-preview")]
+    pub sky_constants: std::result::Result<scene_extract::layout::sky_rows::SkyConstants, String>,
+    /// The source executable's object input defaults
+    /// (`scene_extract::layout::object_lighting::defaults_from_image`),
+    /// which the placed objects' lit programs fall back on; `None` when
+    /// they do not read.
+    #[cfg(feature = "native-preview")]
+    pub object_defaults: Option<scene_extract::layout::object_lighting::Defaults>,
     /// Where the game's loader finds our bakes: the checkout (the recipe
     /// stack's built-in layer) and the data root (`<data>/lightmaps`). The
     /// native worlds take their BSPs' bakes from it as the game does
@@ -253,6 +269,12 @@ impl Session {
             disc_maps: Vec::new(),
             #[cfg(feature = "native-preview")]
             scene_palette: None,
+            #[cfg(feature = "native-preview")]
+            stream_formats: None,
+            #[cfg(feature = "native-preview")]
+            sky_constants: Err("no source executable was read".into()),
+            #[cfg(feature = "native-preview")]
+            object_defaults: None,
             #[cfg(feature = "native-preview")]
             bake_roots: None,
             #[cfg(feature = "native-preview")]

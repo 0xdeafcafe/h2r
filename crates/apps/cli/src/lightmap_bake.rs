@@ -70,8 +70,18 @@ pub fn run(args: Vec<String>) -> Result<()> {
         xapi: true,
         movies: boot::movies_glue::Movies::Off,
     };
+    // The boot's clock, read when its VFS is mounted: the `read phases` line's boot.
+    let booted = std::time::Instant::now();
     let host = boot::Host {
+        // Lighting depends only on the level's own geometry and lights:
+        // the saved `game.sandbox` does not change what is baked.
+        levels_native: true,
+        // Nothing here draws a menu: no map catalogue, level pictures or
+        // font kits (`boot::Host::levels_only`).
+        levels_only: true,
         on_vfs: Some(Box::new(move |vfs: &Arc<Mutex<vfs::Vfs>>| {
+            lighting::set_boot_seconds(booted.elapsed().as_secs_f64());
+            eprintln!("{}", boot_phases(booted.elapsed().as_secs_f64()));
             let code = bake_on(vfs, &a, &checkout, &data);
             let _ = std::io::stdout().flush();
             let _ = std::io::stderr().flush();
@@ -83,6 +93,18 @@ pub fn run(args: Vec<String>) -> Result<()> {
     eprintln!("lightmaps: booting the game to its files ({})", plan.dylib.display());
     boot::run_hosted(&xbe, &plan.dylib, &opts, host)?;
     bail!("the game booted without mounting its files; nothing was baked")
+}
+
+/// The boot's line: its seconds to the mounted VFS and each step that took
+/// 0.05 s or more, in the order they began.
+fn boot_phases(total: f64) -> String {
+    let mut steps = timeline::launch::recorded();
+    steps.sort_by_key(|s| s.at);
+    let mut line = format!("lightmaps: boot {total:.1} s to the files");
+    for s in steps.iter().filter(|s| s.took.as_secs_f64() >= 0.05) {
+        line.push_str(&format!("; {} {:.1} s", s.name, s.took.as_secs_f64()));
+    }
+    line
 }
 
 /// The bake over the game's VFS `vfs`: the process's exit code.

@@ -548,7 +548,7 @@ fn switch_stream_params(adb: bool) -> VrStreamStartParams {
 
 /// `vr.stream.stop`: closes the service, releases the headset's input and
 /// turns the stereo eyes back to what `H2_HEAD_STEREO` says.
-fn vr_stream_stop() -> VrStreamStatus {
+pub(crate) fn vr_stream_stop() -> VrStreamStatus {
     crate::head_pose_server::close();
     #[cfg(feature = "gpu")]
     native_render::stereo::set(std::env::var("H2_HEAD_STEREO").is_ok_and(|v| v != "0"));
@@ -684,6 +684,7 @@ fn install_methods(agent: &agent::Agent) {
         serde_json::to_value(vr_scale(Some(params.scale)).map_err(invalid)?)
             .map_err(|err| RpcError::new(code::UNAVAILABLE, err.to_string()))
     });
+    agent.add_method(agent_proto_vr::method::VR_APP, agent::Access::Act, crate::app_control::call);
     #[cfg(feature = "gpu")]
     install_projection_methods(agent);
     #[cfg(feature = "gpu")]
@@ -750,6 +751,10 @@ pub fn install(registry: &mut Registry, agent: Option<&agent::Agent>) -> anyhow:
             on: || crate::head_pose_server::service().is_some(),
             switch: switch_to_vr,
         });
+        // The Quest app's pause latch (`app_control`, `POST /app`, `vr.app`).
+        registry
+            .add(&crate::app_control::AppPause)
+            .map_err(|e| anyhow::anyhow!("vr app pause: {e}"))?;
         // The stereo draw (H2_HEAD_STEREO; native_render::stereo).
         #[cfg(feature = "gpu")]
         native_render::stereo::set(std::env::var("H2_HEAD_STEREO").is_ok_and(|v| v != "0"));

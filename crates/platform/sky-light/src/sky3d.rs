@@ -16,20 +16,71 @@ use serde_json::{Value, json};
 /// The most bodies a sky holds: the ring, one planet, one moon.
 pub const MAX_BODIES: usize = 3;
 
-/// A planet's distance when its part says none (a painted part has no
-/// depth): km. Only shadows between bodies read it.
-pub const PLANET_KM: f32 = 400_000.0;
-/// A moon's, nearer than the planet so it can pass in front of it.
-pub const MOON_KM: f32 = 300_000.0;
-/// A Halo installation's radius, km (Installation 04 and 05, 5,000 km).
+// The model's figures (docs/engine/native-render/notes/2026-12-07-3d-sky.md,
+// "3a. Scale and the day"). A body's apparent size is the retail sky's; its true size is a
+// figure here; its distance follows from the two ([`Body::distance_km`]).
+
+/// Installation 05 (Delta Halo, Coagulation's ring)'s radius, km: 10,000
+/// km across (Halopedia, Installation 05, citing Halo: The Essential
+/// Visual Guide).
 pub const RING_KM: f32 = 5_000.0;
+/// Installation 05's width, km (the same source).
+pub const RING_WIDTH_KM: f32 = 318.0;
+/// The planet's true radius, km: Substance (Coelest IV), the ice giant
+/// Installation 05 orbits, 82,749 km across (Halopedia, Substance, citing
+/// Halo: The Essential Visual Guide p. 190).
+pub const PLANET_RADIUS_KM: f32 = 41_374.5;
+/// The planet's mean density, kg/m3, for its mass and so the ring's
+/// orbital period: Neptune's (NASA planetary fact sheet). **Stand-in**:
+/// no source gives Substance's mass.
+pub const PLANET_DENSITY: f64 = 1_638.0;
+/// The moon's true radius, km: Ganymede's (NASA). **Stand-in** for
+/// Opusculus, Substance's one moon (Halo Encyclopedia 2022 p. 346), whose
+/// size no source gives.
+pub const MOON_RADIUS_KM: f32 = 2_634.0;
+/// One astronomical unit, km (IAU 2012).
+pub const AU_KM: f64 = 149_597_870.7;
+/// The star's distance, km: 2.4 AU. **Inference**: the asteroid field near
+/// Substance lies "at 2.4 AU from Coelest" (Halo: Ghosts of Onyx ch. 22);
+/// Substance's own distance is not stated.
+pub const SUN_KM: f64 = 2.4 * AU_KM;
+/// The star's radius, km: the Sun's (IAU 2015 nominal). **Stand-in**:
+/// Coelest's type is not stated. Seen from [`SUN_KM`] it is 0.111 degrees
+/// ([`sun_disc_degrees`]); its light comes in parallel at this scale.
+pub const SUN_RADIUS_KM: f64 = 695_700.0;
+
+/// The star's true angular radius from the ring, degrees: 0.111.
+pub fn sun_disc_degrees() -> f32 {
+    (SUN_RADIUS_KM / SUN_KM).atan().to_degrees() as f32
+}
+
+/// How far the star stands off the ring's plane, degrees: a Halo is lit
+/// nearly edge-on, day and night coming from its spin. **Choice**: just
+/// past the far arch's half-width overhead (0.91 degrees), so the noon sun
+/// clears the arch and every morning and evening it passes behind the
+/// arch's legs (`native_render::sky_bodies::sun_on_spin`).
+pub const SUN_OFF_PLANE_DEGREES: f32 = 3.0;
+
+/// The gravitational constant, m3 / (kg s2) (CODATA 2018).
+const G: f64 = 6.674_30e-11;
+
+/// The ring's orbital period round its planet, hours, for a planet of
+/// true radius `radius_km` whose centre is `distance_km` from the ring's
+/// (Kepler's third law, the mass from [`PLANET_DENSITY`]). Substance at
+/// 297,300 km (an 8 degree disc) gives 49.7 hours.
+pub fn orbit_period_hours(radius_km: f64, distance_km: f64) -> f64 {
+    let r = radius_km * 1000.0;
+    let mass = PLANET_DENSITY * 4.0 / 3.0 * std::f64::consts::PI * r * r * r;
+    let a = distance_km * 1000.0;
+    std::f64::consts::TAU * (a * a * a / (G * mass)).sqrt() / 3600.0
+}
 
 /// What a body is.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum BodyKind {
     /// The ring the level stands on: an arch rising from the horizon over
     /// the sky, `yaw` and `tilt` its spin axis, `size` its band's width
-    /// overhead and `distance_km` its radius.
+    /// overhead and `radius_km` its radius.
     Ring,
     /// A sphere: `yaw` and `pitch` where its centre is, `size` its angular
     /// radius, `tilt` its bands' lean.
@@ -79,8 +130,10 @@ pub struct Body {
     /// Sphere: angular radius, degrees (0.05 to 60). Ring: the band's
     /// width overhead, degrees (0.05 to 30).
     pub size: f32,
-    /// Sphere: how far its centre is, km. Ring: its radius, km.
-    pub distance_km: f32,
+    /// Its true radius, km (a sphere's, or the ring's about its axis). A
+    /// sphere's distance follows from it and `size` ([`Self::distance_km`]),
+    /// so the body looks as large as the retail sky paints it.
+    pub radius_km: f32,
     /// Sphere: its bands' lean, degrees. Ring: the spin axis's lean off
     /// the level, degrees (-60 to 60).
     pub tilt: f32,
@@ -97,37 +150,57 @@ impl Body {
             "yaw": self.yaw,
             "pitch": self.pitch,
             "size": self.size,
-            "distance_km": self.distance_km,
+            "radius_km": self.radius_km,
+            "distance_km": self.distance_km(),
             "tilt": self.tilt,
             "colour": self.colour,
             "source": self.source,
         })
     }
 
-    /// A body from its JSON, every field given (as saved).
+    /// A body from its JSON, as saved. Its `distance_km` is the one its
+    /// `radius_km` and `size` give and is not read; a body saved with no
+    /// `radius_km` takes its kind's true radius ([`Self::of`]).
     pub fn from_json(v: &Value) -> Result<Self, String> {
         let kind = v.get("kind").and_then(Value::as_str).ok_or("a body's kind is ring, planet or moon")?;
         let kind = BodyKind::parse(kind).ok_or_else(|| format!("a body's kind is ring, planet or moon, not {kind:?}"))?;
         let mut b = Self::of(kind);
-        b.edit(v)?;
+        let mut fields = v.clone();
+        if let Some(m) = fields.as_object_mut() {
+            m.remove("distance_km");
+        }
+        b.edit(&fields)?;
         Ok(b)
     }
 
-    /// A kind's starting body: straight up, its usual size and distance.
+    /// A kind's starting body: its usual size and its true radius.
     pub fn of(kind: BodyKind) -> Self {
-        let (size, distance_km, pitch) = match kind {
+        let (size, radius_km, pitch) = match kind {
             BodyKind::Ring => (2.0 * (RING_WIDTH / 4.0).atan().to_degrees(), RING_KM, 0.0),
-            BodyKind::Planet => (8.0, PLANET_KM, 20.0),
-            BodyKind::Moon => (1.5, MOON_KM, 30.0),
+            BodyKind::Planet => (8.0, PLANET_RADIUS_KM, 20.0),
+            BodyKind::Moon => (1.5, MOON_RADIUS_KM, 30.0),
         };
-        Self { kind, yaw: 0.0, pitch, size, distance_km, tilt: 0.0, colour: [0.6; 3], source: None }
+        Self { kind, yaw: 0.0, pitch, size, radius_km, tilt: 0.0, colour: [0.6; 3], source: None }
     }
 
-    /// Sets the fields `v` names (`yaw`, `pitch`, `size`, `distance_km`,
-    /// `tilt`, `colour`), then checks the body. Unknown keys are refused.
+    /// How far it is, km: a sphere's centre, `radius_km / sin(size)` (as
+    /// large as it looks at its true size); the ring's radius.
+    pub fn distance_km(&self) -> f32 {
+        match self.kind {
+            BodyKind::Ring => self.radius_km,
+            _ => self.radius_km / self.size.to_radians().sin().max(1e-6),
+        }
+    }
+
+    /// Sets the fields `v` names (`yaw`, `pitch`, `size`, `radius_km`,
+    /// `distance_km`, `tilt`, `colour`), then checks the body. Unknown keys
+    /// are refused. A sphere's `distance_km` (when `radius_km` is not also
+    /// given) sets its true radius at its size, so it looks as large as
+    /// before; the ring's is its radius.
     pub fn edit(&mut self, v: &Value) -> Result<(), String> {
         let Some(m) = v.as_object() else { return Err("a body is an object".into()) };
         let mut b = self.clone();
+        let mut distance = None;
         for (k, x) in m {
             let num = || x.as_f64().map(|f| f as f32).ok_or_else(|| format!("{k} is a number"));
             match k.as_str() {
@@ -135,15 +208,22 @@ impl Body {
                 "yaw" => b.yaw = num()?,
                 "pitch" => b.pitch = num()?,
                 "size" => b.size = num()?,
-                "distance_km" => b.distance_km = num()?,
+                "radius_km" => b.radius_km = num()?,
+                "distance_km" => distance = Some(num()?),
                 "tilt" => b.tilt = num()?,
                 "colour" => {
                     let c: Vec<f32> = x.as_array().ok_or("colour is [r, g, b]")?.iter().filter_map(Value::as_f64).map(|f| f as f32).collect();
                     b.colour = <[f32; 3]>::try_from(c.as_slice()).map_err(|_| "colour is [r, g, b], each 0 to 1")?;
                 }
                 "source" => b.source = x.as_str().map(str::to_owned),
-                other => return Err(format!("a body has no field {other:?} (yaw, pitch, size, distance_km, tilt, colour)")),
+                other => return Err(format!("a body has no field {other:?} (yaw, pitch, size, radius_km, distance_km, tilt, colour)")),
             }
+        }
+        if let Some(d) = distance.filter(|_| !m.contains_key("radius_km")) {
+            b.radius_km = match b.kind {
+                BodyKind::Ring => d,
+                _ => d * b.size.to_radians().sin(),
+            };
         }
         b.check()?;
         *self = b;
@@ -152,12 +232,12 @@ impl Body {
 
     /// Each field finite and in its kind's range.
     pub fn check(&self) -> Result<(), String> {
-        let (size, dist, tilt) = self.ranges();
+        let (size, _, tilt) = self.ranges();
         for (name, v, (lo, hi)) in [
             ("yaw", self.yaw, (-360.0, 360.0)),
             ("pitch", self.pitch, (-90.0, 90.0)),
             ("size", self.size, size),
-            ("distance_km", self.distance_km, dist),
+            ("radius_km", self.radius_km, self.radius_range()),
             ("tilt", self.tilt, tilt),
         ] {
             if !(v.is_finite() && (lo..=hi).contains(&v)) {
@@ -174,8 +254,16 @@ impl Body {
     /// Studio's bars run over.
     pub fn ranges(&self) -> ((f32, f32), (f32, f32), (f32, f32)) {
         match self.kind {
-            BodyKind::Ring => ((0.05, 30.0), (100.0, 100_000.0), (-60.0, 60.0)),
-            _ => ((0.05, 60.0), (1_000.0, 10_000_000.0), (-90.0, 90.0)),
+            BodyKind::Ring => ((0.05, 30.0), self.radius_range(), (-60.0, 60.0)),
+            _ => ((0.05, 60.0), (1_000.0, 100_000_000.0), (-90.0, 90.0)),
+        }
+    }
+
+    /// The range of `radius_km` for the kind.
+    pub fn radius_range(&self) -> (f32, f32) {
+        match self.kind {
+            BodyKind::Ring => (100.0, 100_000.0),
+            _ => (1.0, 1_000_000.0),
         }
     }
 
@@ -198,8 +286,9 @@ impl Body {
     }
 }
 
-/// Installation 05's width over its radius (318 km over 5,000 km).
-pub const RING_WIDTH: f32 = 0.064;
+/// A Halo installation's width over its radius ([`RING_WIDTH_KM`] over
+/// [`RING_KM`]).
+pub const RING_WIDTH: f32 = RING_WIDTH_KM / RING_KM;
 
 /// The bodies as JSON.
 pub fn json(bodies: &[Body]) -> Value {
@@ -241,6 +330,46 @@ pub struct SurveyPart {
     /// The share of its picture's texels that are drawn (alpha and not
     /// black), 0 to 1: how much of a painted quad the body fills.
     pub coverage: f32,
+    /// Directions where its picture is drawn ([`drawn_directions`]): the
+    /// painted body itself, not the card it is painted on. Empty when the
+    /// part's triangles or picture are not known; the vertices stand in.
+    pub drawn: Vec<[f32; 3]>,
+}
+
+/// Samples a side of each triangle's barycentric grid (`SAMPLES * (SAMPLES
+/// + 1) / 2` points a triangle).
+const SAMPLES: usize = 24;
+
+/// The directions over `corners` (three a triangle: direction, base map
+/// coordinate) where the RGBA8 picture `rgba` (`width` by `height`, rows
+/// down from v = 0, coordinates wrapping) is drawn as [`picture_stats`]
+/// counts a texel: the painted body as the retail sky shows it, so a body's
+/// place and size are the art's and not its card's.
+pub fn drawn_directions(corners: &[([f32; 3], [f32; 2])], rgba: &[u8], width: u32, height: u32) -> Vec<[f32; 3]> {
+    let (w, h) = (width as usize, height as usize);
+    if w == 0 || h == 0 || rgba.len() < w * h * 4 {
+        return Vec::new();
+    }
+    let drawn = |uv: [f32; 2]| {
+        let x = ((uv[0].rem_euclid(1.0) * w as f32) as usize).min(w - 1);
+        let y = ((uv[1].rem_euclid(1.0) * h as f32) as usize).min(h - 1);
+        let p = &rgba[(y * w + x) * 4..][..4];
+        p[3] > 127 && p[..3].iter().any(|&c| c > 10)
+    };
+    let mut out = Vec::new();
+    for t in corners.chunks_exact(3) {
+        for i in 0..SAMPLES {
+            for j in 0..SAMPLES - i {
+                let (a, b) = ((i as f32 + 1.0 / 3.0) / SAMPLES as f32, (j as f32 + 1.0 / 3.0) / SAMPLES as f32);
+                let c = 1.0 - a - b;
+                let uv = [0, 1].map(|k| t[0].1[k] * c + t[1].1[k] * a + t[2].1[k] * b);
+                if drawn(uv) {
+                    out.push(unit([0, 1, 2].map(|k| t[0].0[k] * c + t[1].0[k] * a + t[2].0[k] * b)));
+                }
+            }
+        }
+    }
+    out
 }
 
 /// The mean colour and coverage of an RGBA8 picture (sRGB): a texel is
@@ -317,13 +446,13 @@ pub fn bodies_from_survey(parts: &[SurveyPart]) -> (Vec<Body>, Vec<String>) {
             }
         };
         let (yaw, pitch) = yaw_pitch(*c);
-        let distance_km = if kind == BodyKind::Planet { PLANET_KM } else { MOON_KM };
+        let radius_km = if kind == BodyKind::Planet { PLANET_RADIUS_KM } else { MOON_RADIUS_KM };
         bodies.push(Body {
             kind,
             yaw,
             pitch,
             size: r.to_degrees().clamp(0.05, 60.0),
-            distance_km,
+            radius_km,
             tilt: 0.0,
             colour: p.colour.map(|c| c.clamp(0.0, 1.0)),
             source: Some(p.shader.clone()),
@@ -347,11 +476,22 @@ fn unit(v: [f32; 3]) -> [f32; 3] {
     if l > 1e-9 { v.map(|c| c / l) } else { [0.0, 0.0, 1.0] }
 }
 
-/// A painted sphere's centre and angular radius (radians): the mean of its
-/// vertices' directions, and the farthest vertex's angle. A painted quad
+/// A painted sphere's centre and angular radius (radians). From where its
+/// picture is drawn ([`SurveyPart::drawn`]) when known: the drawn texels'
+/// mean direction and the angle that holds all but the farthest 1 percent
+/// (a stray texel of glow does not grow the body). Else from its vertices:
+/// their mean direction and the farthest vertex's angle; a painted quad
 /// (eight vertices at most) is a square whose corners stand `sqrt 2` half-
-/// sides out; the body is the disc of the picture's coverage inside it.
+/// sides out, the body the disc of the picture's coverage inside it.
 fn disc_of(p: &SurveyPart) -> ([f32; 3], f32) {
+    if p.drawn.len() >= 16 {
+        let sum = p.drawn.iter().fold([0.0f32; 3], |s, d| [s[0] + d[0], s[1] + d[1], s[2] + d[2]]);
+        let c = unit(sum);
+        let mut off: Vec<f32> = p.drawn.iter().map(|d| dot(*d, c).clamp(-1.0, 1.0).acos()).collect();
+        off.sort_by(f32::total_cmp);
+        let r = off[((off.len() - 1) as f32 * 0.99) as usize];
+        return (c, r.max(0.05f32.to_radians()));
+    }
     let sum = p.directions.iter().fold([0.0f32; 3], |s, d| [s[0] + d[0], s[1] + d[1], s[2] + d[2]]);
     let c = unit(sum);
     let far = p.directions.iter().map(|d| dot(*d, c).clamp(-1.0, 1.0).acos()).fold(0.0f32, f32::max);
@@ -369,24 +509,10 @@ fn disc_of(p: &SurveyPart) -> ([f32; 3], f32) {
 /// their directions' second moment), and the band's width overhead its
 /// vertices' spread off that plane high in the sky.
 fn ring_of(p: &SurveyPart) -> Body {
-    let mut m = [[0.0f32; 3]; 3];
-    for d in &p.directions {
-        for i in 0..3 {
-            for j in 0..3 {
-                m[i][j] += d[i] * d[j];
-            }
-        }
+    if p.drawn.len() >= 64 {
+        return ring_of_drawn(p);
     }
-    let trace = m[0][0] + m[1][1] + m[2][2];
-    // The largest eigenvector of trace I - M is M's least.
-    let mut a = [0.3f32, 0.5, 0.1];
-    for _ in 0..64 {
-        let v = [0, 1, 2].map(|i| trace * a[i] - (m[i][0] * a[0] + m[i][1] * a[1] + m[i][2] * a[2]));
-        a = unit(v);
-    }
-    if a[2] < 0.0 {
-        a = a.map(|c| -c);
-    }
+    let a = plane_axis(&p.directions);
     let high: Vec<f32> = p
         .directions
         .iter()
@@ -409,7 +535,74 @@ fn ring_of(p: &SurveyPart) -> Body {
         yaw,
         pitch: 0.0,
         size: (2.0 * spread).to_degrees().clamp(0.05, 30.0),
-        distance_km: RING_KM,
+        radius_km: RING_KM,
+        tilt: tilt.clamp(-60.0, 60.0),
+        colour: p.colour.map(|c| c.clamp(0.0, 1.0)),
+        source: Some(p.shader.clone()),
+    }
+}
+
+/// The spin axis of directions `ds` lying near a plane through the eye:
+/// the least eigenvector of their second moment, upward.
+fn plane_axis(ds: &[[f32; 3]]) -> [f32; 3] {
+    let mut m = [[0.0f32; 3]; 3];
+    for d in ds {
+        for i in 0..3 {
+            for j in 0..3 {
+                m[i][j] += d[i] * d[j];
+            }
+        }
+    }
+    let trace = m[0][0] + m[1][1] + m[2][2];
+    // The largest eigenvector of trace I - M is M's least.
+    let mut a = [0.3f32, 0.5, 0.1];
+    for _ in 0..64 {
+        let v = [0, 1, 2].map(|i| trace * a[i] - (m[i][0] * a[0] + m[i][1] * a[1] + m[i][2] * a[2]));
+        a = unit(v);
+    }
+    if a[2] < 0.0 { a.map(|c| -c) } else { a }
+}
+
+/// The ring from where its picture is drawn: the spin axis is the drawn
+/// texels' plane, and the width is the one the painted band shows at every
+/// height. A band of width `w` (over the radius) seen from its floor is
+/// `atan(w / (4 sin e))` either side of its plane at in-plane elevation
+/// `e`; each 2 degree step of `e` from 8 to 88 degrees that the art covers
+/// gives `w = 4 sin e tan h` from its widest drawn texel `h`, and the
+/// median of the steps is the ring's, so the 3D band lies on the painted
+/// one from the horizon to the zenith.
+fn ring_of_drawn(p: &SurveyPart) -> Body {
+    let a = plane_axis(&p.drawn);
+    let mut widest = [0.0f32; 45];
+    let mut seen = [false; 45];
+    for d in &p.drawn {
+        let along = dot(*d, a);
+        let flat = unit([d[0] - along * a[0], d[1] - along * a[1], d[2] - along * a[2]]);
+        let e = flat[2].clamp(-1.0, 1.0).asin().to_degrees();
+        if !(8.0..88.0).contains(&e) {
+            continue;
+        }
+        let bin = ((e - 8.0) / 2.0) as usize;
+        widest[bin] = widest[bin].max(along.clamp(-1.0, 1.0).asin().abs());
+        seen[bin] = true;
+    }
+    let mut ws: Vec<f32> = (0..40)
+        .filter(|&i| seen[i])
+        .map(|i| {
+            let e = (8.0 + 2.0 * i as f32 + 1.0).to_radians();
+            4.0 * e.sin() * widest[i].tan()
+        })
+        .collect();
+    ws.sort_by(f32::total_cmp);
+    let w = if ws.is_empty() { RING_WIDTH } else { ws[ws.len() / 2] };
+    let (yaw, _) = yaw_pitch([a[0], a[1], 0.0]);
+    let tilt = a[2].clamp(-1.0, 1.0).asin().to_degrees();
+    Body {
+        kind: BodyKind::Ring,
+        yaw,
+        pitch: 0.0,
+        size: (2.0 * (w / 4.0).atan()).to_degrees().clamp(0.05, 30.0),
+        radius_km: RING_KM,
         tilt: tilt.clamp(-60.0, 60.0),
         colour: p.colour.map(|c| c.clamp(0.0, 1.0)),
         source: Some(p.shader.clone()),
@@ -428,7 +621,7 @@ mod tests {
     /// A painted quad of half-side `h` degrees about `c`.
     fn quad(shader: &str, yaw: f32, pitch: f32, h: f32, coverage: f32, colour: [f32; 3]) -> SurveyPart {
         let directions = [(-h, -h), (h, -h), (h, h), (-h, h)].map(|(a, b)| dir(yaw + a / pitch.to_radians().cos(), pitch + b)).to_vec();
-        SurveyPart { shader: shader.into(), directions, colour, coverage }
+        SurveyPart { shader: shader.into(), directions, colour, coverage, drawn: Vec::new() }
     }
 
     /// An arch about the axis at `yaw`, `w` degrees wide overhead.
@@ -444,7 +637,7 @@ mod tests {
                 directions.push(unit([0, 1, 2].map(|k| in_plane[k] * off.cos() + a[k] * off.sin())));
             }
         }
-        SurveyPart { shader: r"scenarios\skies\multi\halo\coagulation\shaders\coag_ring".into(), directions, colour: [0.7, 0.75, 0.8], coverage: 0.9 }
+        SurveyPart { shader: r"scenarios\skies\multi\halo\coagulation\shaders\coag_ring".into(), directions, colour: [0.7, 0.75, 0.8], coverage: 0.9, drawn: Vec::new() }
     }
 
     #[test]
@@ -474,6 +667,42 @@ mod tests {
         assert!(said.iter().any(|s| s.contains("coag_moon3")), "the third sphere is left: {said:?}");
     }
 
+    /// A ring painted as Coagulation's is: its art cut out in alpha on a
+    /// card twice as wide as the band. The body is read from the art (the
+    /// drawn texels), so the 3D band lies on the painted one, not on the
+    /// card; a sphere's size likewise comes from its disc, not its quad.
+    #[test]
+    fn the_bodies_are_read_from_where_the_picture_is_drawn_not_from_the_card() {
+        let w = RING_WIDTH * 2.0;
+        let axis = dir(30.0, 0.0);
+        let side = dir(120.0, 0.0);
+        // At in-plane elevation e, the point `off` band-widths off the plane.
+        let at = |e: f32, off: f32| {
+            let e = e.to_radians();
+            let flat = [side[0] * e.cos(), side[1] * e.cos(), e.sin()];
+            let h = (off * w / (4.0 * e.sin())).atan();
+            unit([0, 1, 2].map(|k| flat[k] * h.cos() + axis[k] * h.sin()))
+        };
+        let mut corners = Vec::new();
+        for i in 0..40 {
+            let (e0, e1) = (8.0 + 2.0 * i as f32, 10.0 + 2.0 * i as f32);
+            // The card spans twice the band: v 0..1 across, art in v 0.25..0.75.
+            let q = [(at(e0, -1.0), [0.0, 0.0]), (at(e0, 1.0), [0.0, 1.0]), (at(e1, 1.0), [1.0, 1.0]), (at(e1, -1.0), [1.0, 0.0])];
+            corners.extend([q[0], q[1], q[2], q[0], q[2], q[3]]);
+        }
+        // 4 x 8 texels, rows down from v = 0: rows 2 to 5 drawn.
+        let rgba: Vec<u8> = (0..8).flat_map(|row| [if (2..6).contains(&row) { [90u8, 110, 200, 255] } else { [255, 255, 255, 0] }; 4]).flatten().collect();
+        let drawn = drawn_directions(&corners, &rgba, 4, 8);
+        let card = SurveyPart { shader: r"x\shaders\coag_ring".into(), directions: corners.iter().map(|c| c.0).collect(), colour: [0.3; 3], coverage: 0.5, drawn };
+        let (bodies, _) = bodies_from_survey(&[card.clone()]);
+        let ring = &bodies[0];
+        assert!((ring.yaw.rem_euclid(180.0) - 30.0).abs() < 1.0 && ring.tilt.abs() < 1.0, "the spin axis: {ring:?}");
+        let half = 2.0 * (RING_WIDTH / 4.0).atan().to_degrees();
+        assert!((ring.size - half).abs() < 0.1 * half, "the band's drawn width overhead {half}, not the card's: {}", ring.size);
+        let (from_card, _) = bodies_from_survey(&[SurveyPart { drawn: Vec::new(), ..card }]);
+        assert!(from_card[0].size > 1.6 * half, "the card alone reads twice as wide: {}", from_card[0].size);
+    }
+
     #[test]
     fn a_sky_with_no_named_parts_has_no_bodies() {
         let (bodies, _) = bodies_from_survey(&[quad("x\\clouds", 0.0, 20.0, 30.0, 1.0, [1.0; 3])]);
@@ -491,6 +720,39 @@ mod tests {
         p.edit(&json!({"size": 12, "pitch": 4})).unwrap();
         assert_eq!((p.size, p.pitch), (12.0, 4.0));
         assert!(check(&[Body::of(BodyKind::Moon), Body::of(BodyKind::Moon)]).is_err(), "one moon");
+    }
+
+    #[test]
+    fn the_model_is_to_scale_and_a_body_looks_as_large_at_any_true_size() {
+        // Installation 05: 10,000 km across, 318 km wide, 1.82 degrees
+        // overhead.
+        assert_eq!((2.0 * RING_KM, RING_WIDTH_KM), (10_000.0, 318.0));
+        let ring = Body::of(BodyKind::Ring);
+        assert!((ring.size - 1.822).abs() < 0.01, "{}", ring.size);
+        assert_eq!(ring.distance_km(), RING_KM);
+        // Coelest at 2.4 AU: 0.111 degrees across its radius.
+        assert!((sun_disc_degrees() - 0.111).abs() < 1e-3, "{}", sun_disc_degrees());
+        // A sphere's distance from its painted size: Substance at 8 degrees
+        // is 297,300 km off; the moon, Ganymede's radius at 1.5 degrees, a
+        // hundred thousand.
+        let planet = Body::of(BodyKind::Planet);
+        assert!((planet.distance_km() - 297_290.0).abs() < 500.0, "{}", planet.distance_km());
+        // The ring's orbit there: 49.7 hours round an ice giant of
+        // Neptune's density.
+        let period = orbit_period_hours(PLANET_RADIUS_KM.into(), planet.distance_km().into());
+        assert!((period - 49.7).abs() < 0.2, "{period}");
+        let moon = Body::of(BodyKind::Moon);
+        assert!((moon.distance_km() - 100_600.0).abs() < 500.0, "{}", moon.distance_km());
+        // Far past the ring either way: no body inside the installation.
+        assert!(moon.distance_km() > 10.0 * RING_KM);
+        // Moving it out keeps its look: the true radius grows instead.
+        let mut p = planet.clone();
+        p.edit(&json!({"distance_km": 2.0 * planet.distance_km()})).unwrap();
+        assert_eq!(p.size, planet.size);
+        assert!((p.radius_km / planet.radius_km - 2.0).abs() < 1e-3, "{}", p.radius_km);
+        // A saved body's distance is derived, never read back.
+        let saved = json!({"kind": "planet", "yaw": 10, "pitch": 5, "size": 8, "distance_km": 400_000, "tilt": 0, "colour": [0.5, 0.5, 0.5]});
+        assert_eq!(Body::from_json(&saved).unwrap().radius_km, PLANET_RADIUS_KM);
     }
 
     #[test]

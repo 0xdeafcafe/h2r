@@ -246,6 +246,21 @@ pub enum Command {
     /// The previous or next row of the Scene list.
     RowUp,
     RowDown,
+    /// The add menu at the cursor (Shift+A): a searchable list of what the
+    /// level can hold, placed on the ground under the cursor.
+    AddMenu,
+    /// The pie menu of common actions on the selection.
+    PieMenu,
+    /// The modal transforms of the selection (`viewport::modal`): grab,
+    /// rotate and scale, with X, Y, Z axis locks and typed numbers.
+    Grab,
+    RotateModal,
+    ScaleModal,
+    /// Duplicate the selection and grab the copies.
+    DuplicateGrab,
+    /// A tool of the World toolbar's More menu, by its id
+    /// (`ui::toolbar::tool_id`): the keys More's rows show.
+    Tool(&'static str),
 }
 
 /// Who answers the key.
@@ -302,6 +317,7 @@ pub const TABLE: &[Shortcut] = &[
     shell(cmd("]"), X::Global, C::ChainForward, "Forward again"),
     panel(key("F5"), X::Global, "Play"),
     panel(shift("F5"), X::Global, "Stop the game"),
+    panel(key("P"), X::Global, "Pause or resume the game"),
     panel(cmd("R"), X::Global, "Run a console command"),
     // A level.
     shell(alt("Left"), X::Scene, C::NavBack, "Back"),
@@ -316,10 +332,29 @@ pub const TABLE: &[Shortcut] = &[
     shell(key("Escape"), X::Scene, C::StepOut, "Step out: the tool, edit mode, then the selection"),
     shell(key("W"), X::Scene, C::GizmoMove, "Move gizmo"),
     shell(key("E"), X::Scene, C::GizmoRotate, "Rotate gizmo"),
-    shell(key("R"), X::Scene, C::GizmoScale, "Scale gizmo"),
-    shell(key("X"), X::Scene, C::LocalAxes, "Gizmo in local or world axes"),
+    shell(shift("S"), X::Scene, C::GizmoScale, "Scale gizmo"),
+    shell(alt("X"), X::Scene, C::LocalAxes, "Gizmo in local or world axes"),
     shell(key("F"), X::Scene, C::Frame, "Frame the selection"),
     shell(key("Home"), X::Scene, C::FrameAll, "Frame the level"),
+    // The World toolbar's More menu: every row has its key, shown in it.
+    shell(shift("F"), X::Scene, C::Tool("forge"), "Forge: edit the map as a variant"),
+    shell(shift("B"), X::Scene, C::Tool("blockout"), "Block-out mode"),
+    shell(alt("B"), X::Scene, C::Tool("brush"), "Block-out brush list"),
+    shell(shift("C"), X::Scene, C::Tool("cut"), "Block-out cut brush"),
+    shell(alt("P"), X::Scene, C::Tool("plan"), "Block-out plan tool"),
+    shell(key("O"), X::Scene, C::Tool("objects"), "Select objects mode"),
+    shell(shift("G"), X::Scene, C::Tool("geometry"), "Edit area geometry mode"),
+    shell(shift("N"), X::Scene, C::Tool("snap"), "Snap list"),
+    shell(shift("O"), X::Scene, C::Tool("options"), "Tool options list"),
+    shell(shift("P"), X::Scene, C::Tool("place"), "Place list: arm a placement for a click"),
+    shell(shift("V"), X::Scene, C::Tool("volume"), "Draw a trigger volume"),
+    shell(alt("V"), X::Scene, C::Tool("view"), "View list"),
+    shell(alt("C"), X::Scene, C::Tool("camera"), "Camera list"),
+    shell(key("I"), X::Scene, C::Tool("inspect"), "Inspect mode"),
+    shell(alt("G"), X::Scene, C::Tool("ground"), "Build AI ground"),
+    shell(shift("L"), X::Scene, C::Tool("bsps"), "BSPs list (narrow strip)"),
+    shell(shift("M"), X::Scene, C::Tool("map-text"), "Add map text"),
+    shell(shift_cmd("N"), X::Scene, C::Tool("new-tag"), "New scenario tag"),
     // Under the mouse in the viewport (`ui::tool_options::nudge_keys`,
     // `ui::play`).
     panel(key("Left"), X::Viewport, "Nudge left"),
@@ -335,6 +370,14 @@ pub const TABLE: &[Shortcut] = &[
     panel(shift("PageUp"), X::Viewport, "Roll right"),
     panel(shift("PageDown"), X::Viewport, "Roll left"),
     panel(key("T"), X::Viewport, "Put the player under the cursor (a game running)"),
+    // Blender-like editing (`viewport::modal`, `viewport::add_menu`).
+    shell(shift("A"), X::Viewport, C::AddMenu, "Add menu at the cursor"),
+    shell(key("Q"), X::Viewport, C::PieMenu, "Pie menu for the selection (or middle-click)"),
+    shell(key("G"), X::Viewport, C::Grab, "Grab: move the selection (X, Y, Z lock, type a distance)"),
+    shell(key("R"), X::Viewport, C::RotateModal, "Rotate the selection (X, Y, Z lock, type degrees)"),
+    shell(key("S"), X::Viewport, C::ScaleModal, "Scale the selection (type a factor)"),
+    shell(shift("D"), X::Viewport, C::DuplicateGrab, "Duplicate the selection and grab it"),
+    shell(key("X"), X::Viewport, C::Delete, "Delete the selection"),
     // The Scene list.
     shell(key("Up"), X::Outliner, C::RowUp, "The placement above"),
     shell(key("Down"), X::Outliner, C::RowDown, "The placement below"),
@@ -457,6 +500,14 @@ pub fn hint(command: Command) -> String {
     }
 }
 
+/// Whether a chord is one the camera flies with while the right button is
+/// held: W, A, S, D, Q and E, with Shift (faster) or without. The shell
+/// leaves such a chord to the camera then, so a row on one never fires
+/// mid-flight.
+pub fn flies(chord: Chord) -> bool {
+    !chord.cmd && !chord.ctrl && !chord.alt && matches!(chord.key, "W" | "A" | "S" | "D" | "Q" | "E")
+}
+
 /// The shell command a chord runs with `leaf` as the focused context:
 /// the nearest context's row wins. `None` when no row has the chord, or
 /// the nearest one is a panel's own.
@@ -569,6 +620,57 @@ mod tests {
         assert!(clashes(&[row(X::Fields, "a", false), row(X::Scene, "b", false)]).is_empty());
     }
 
+    /// The camera flies with W, A, S, D, Q and E while the right button is
+    /// held. A row on one of them must be the shell's (it gates it,
+    /// `ui::Studio::shortcuts`); a panel's own row on one would fire
+    /// mid-flight.
+    #[test]
+    fn a_row_on_a_flying_key_is_one_the_shell_can_gate() {
+        for row in all().iter().filter(|r| flies(r.chord) && r.context.within(X::Scene)) {
+            if row.context == X::MeshEdit {
+                continue;
+            }
+            assert!(matches!(row.run, Run::Shell(_)), "{} ({}) is a panel's row on a flying key", row.chord.label(), row.label);
+        }
+        assert!(flies(key("W")) && flies(shift("Q")) && !flies(cmd("S")) && !flies(alt("D")) && !flies(key("G")));
+    }
+
+    #[test]
+    fn the_blender_keys_are_the_viewports() {
+        for (chord, want) in [
+            (shift("A"), C::AddMenu),
+            (key("Q"), C::PieMenu),
+            (key("G"), C::Grab),
+            (key("R"), C::RotateModal),
+            (key("S"), C::ScaleModal),
+            (shift("D"), C::DuplicateGrab),
+            (key("X"), C::Delete),
+        ] {
+            assert_eq!(resolve(X::Viewport, chord), Some(want), "{}", chord.label());
+        }
+        // Off the viewport the level keeps its own: R and X are not the modal's.
+        assert_eq!(resolve(X::Outliner, key("R")), None);
+        assert_eq!(resolve(X::Scene, shift("S")), Some(C::GizmoScale));
+        assert_eq!(resolve(X::Scene, alt("X")), Some(C::LocalAxes));
+    }
+
+    #[test]
+    fn every_more_tool_has_one_distinct_key() {
+        let tools: Vec<(&str, Chord)> = TABLE
+            .iter()
+            .filter_map(|s| match s.run {
+                Run::Shell(C::Tool(id)) => Some((id, s.chord)),
+                _ => None,
+            })
+            .collect();
+        assert!(tools.len() >= 18, "{}", tools.len());
+        for (i, (id, chord)) in tools.iter().enumerate() {
+            assert!(!tools[i + 1..].iter().any(|(other, _)| other == id), "{id} is bound twice");
+            assert!(!flies(*chord), "{id} is on a flying key");
+            assert!(!text(C::Tool(id)).is_empty());
+        }
+    }
+
     #[test]
     fn the_nearest_context_answers_a_chord() {
         // The level's copy, the field panel's copy, and the same key in a
@@ -656,5 +758,16 @@ mod tests {
         }
         assert!(X::Viewport.within(X::Scene) && !X::Scene.within(X::Viewport));
         assert!(!X::Fields.within(X::Scene));
+    }
+
+    /// Pause is the key P in every context, with no other row on it.
+    #[test]
+    fn pause_has_its_key_and_no_other_row_shares_it() {
+        let rows = all();
+        let on_p: Vec<_> = rows.iter().filter(|r| r.chord == key("P")).collect();
+        assert_eq!(on_p.len(), 1, "{on_p:?}");
+        assert_eq!(on_p[0].label, "Pause or resume the game");
+        assert_eq!(on_p[0].context, X::Global);
+        assert!(clashes(&rows).is_empty());
     }
 }

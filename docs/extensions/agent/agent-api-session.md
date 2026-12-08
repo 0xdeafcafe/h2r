@@ -176,6 +176,24 @@ control.
 printf 'claim\npause\nstep 1\nobject player.0\nrelease\n' | h2 agent -
 ```
 
+### The simulation at rest
+
+`sim.mount {mounted?: bool}` mounts or unmounts the simulation and
+answers `{mounted}`; `{}` reads it (`game_core::sim_mount`, registered
+by `boot`). Unmounted, the game's frame still runs and draws at its
+rate, with every render method (`render.view`, `render.param`,
+`render.sun`, `editor.marks`) working, but each frame runs no tick: a
+before-hook on `GAME_UPDATE_TICKS`, ordered after Theater's, answers 0.
+AI, physics, scripts and the game clock stand still. The agent serves
+game methods between frames as it does paused, and `session.status`
+reports no load. `h2 play --editor-hold` starts the level unmounted
+(Studio's game at rest, [game-view.md](../../apps/studio/game-view.md#the-game-at-rest)).
+
+```sh
+h2 agent sim.mount '{"mounted": false}'
+h2 agent sim.mount '{}'
+```
+
 ### Window pause and frame step
 
 `host.pause {on}` is the window's own pause, the one Cmd+P toggles, asked

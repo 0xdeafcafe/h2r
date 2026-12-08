@@ -86,25 +86,6 @@ int pose_json(const struct h2_immersive *i, char *out, size_t cap) {
     return n;
 }
 
-int pose_json_ack(const struct h2_immersive *s, const struct eyes_ack *ack,
-                  char *out, size_t cap) {
-    if (!s) {
-        if (!ack || !ack->valid)
-            return -1;
-        int n = snprintf(out, cap, "{\"eyes_ack\":{\"ticket\":%llu,\"seq\":%llu}}",
-                         (unsigned long long)ack->ticket, (unsigned long long)ack->seq);
-        return n > 0 && (size_t)n < cap ? n : -1;
-    }
-    int n = pose_json(s, out, cap);
-    if (n < 0 || !ack || !ack->valid)
-        return n;
-    // Replace the root object's final brace; pose_json always writes it.
-    int extra = snprintf(out + n - 1, cap - (size_t)n + 1,
-                         ",\"eyes_ack\":{\"ticket\":%llu,\"seq\":%llu}}",
-                         (unsigned long long)ack->ticket, (unsigned long long)ack->seq);
-    return extra < 0 || (size_t)extra >= cap - (size_t)n + 1 ? -1 : n - 1 + extra;
-}
-
 void pose_slot_put(struct pose_slot *slot, const struct h2_immersive *s) {
     uint32_t edge = slot->carry;
     if (slot->pending)
@@ -171,6 +152,8 @@ bool pad_step(struct pad_state *st, const struct pad_in *in, int64_t now,
     memset(out, 0, sizeof *out);
     st->lgrip = pad_hysteresis(st->lgrip, in->lg);
     st->rgrip = pad_hysteresis(st->rgrip, in->rg);
+    st->ltrig = pad_hysteresis(st->ltrig, in->lt);
+    st->rtrig = pad_hysteresis(st->rtrig, in->rt);
 
     uint32_t b = 0, pulse = 0;
     if (in->a) b |= PAD_A;
@@ -180,6 +163,8 @@ bool pad_step(struct pad_state *st, const struct pad_in *in, int64_t now,
     if (in->lclick) b |= PAD_LCLICK;
     if (in->rclick) b |= PAD_RCLICK;
     if (st->rgrip) b |= PAD_RIGHT_GRIP;
+    if (st->ltrig) b |= PAD_LTRIGGER;
+    if (st->rtrig) b |= PAD_RTRIGGER;
     if (!st->lgrip)
         st->left_grip_spent = false;
     if (st->lgrip) b |= PAD_LEFT_GRIP;
@@ -218,6 +203,8 @@ bool pad_step(struct pad_state *st, const struct pad_in *in, int64_t now,
     st->prev = b & ~PAD_START;
     out->lx = in->lx; out->ly = in->ly; out->rx = in->rx; out->ry = in->ry;
     out->lt = in->lt; out->rt = in->rt; out->lg = in->lg; out->rg = in->rg;
+    if (st->left_grip_spent)
+        out->lg = 0; // the chord's grip is not also the left trigger
     return recentre;
 }
 

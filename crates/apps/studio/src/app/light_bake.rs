@@ -9,10 +9,14 @@
 //!       │                                        │ stdout/stderr lines (the job's log)
 //!       └─ BakeRun {job, map, ...}  <── parse ───┘ "baking at", "phases, memory", "baked in"
 //! success ──> reload outbox ──> Play: lighting.reload on the paired game ──> reload state
+//!                                                      └─ answered: the run's `applied_ms`
 //! ```
 //!
 //! The game never bakes; Studio runs the bake beside it and the game's
-//! active BSP reloads its world (the map stays loaded).
+//! active BSP swaps in the new lighting (the map stays loaded). No button
+//! asks for it. With no game paired nothing is sent: the next game start
+//! reads the bundle. `lighting.reload` also takes `pages` for a swap of
+//! some lightmap pages at a time (docs/extensions/agent/agent-api.md).
 use std::path::PathBuf;
 
 use serde_json::{Value, json};
@@ -47,6 +51,12 @@ pub struct BakeAsk {
     pub pages: Vec<u32>,
     /// Run low: niced, a share of the GPU (`--gpu-share low`, `--memory low`).
     pub background: bool,
+    /// `--memory` (`low`, `balanced`, `high`); `None`: the verb's default.
+    /// A background bake's `low` wins.
+    pub memory: Option<String>,
+    /// `--resume`: a bundle of the same tier of the same state is kept too
+    /// (the queue's "Skip maps already up to date").
+    pub resume: bool,
 }
 
 /// One bake Studio started: its console job and what it was asked.
@@ -59,6 +69,9 @@ pub struct BakeRun {
     recipe_saves: u64,
     /// Its success has been handed on (the reload asked, the mark cleared).
     settled: bool,
+    /// When the paired game took the bundle (unix ms), once it answered
+    /// the swap (`lighting.reload`); none with no game paired.
+    pub applied_ms: Option<u64>,
 }
 
 /// Where the last `lighting.reload` of the paired game stands.
@@ -90,7 +103,7 @@ impl Reload {
         match self {
             Reload::Idle => None,
             Reload::Sending => Some("Reloading the game's lightmaps...".into()),
-            Reload::Done(_) => Some("The game reloads its BSP's world with the new lightmaps".into()),
+            Reload::Done(_) => Some("The game takes the new lightmaps".into()),
             Reload::Refused(why) => Some(format!("Not reloaded: {why}")),
         }
     }
@@ -115,12 +128,20 @@ pub struct LightBake {
     pub reload: Reload,
     /// A reload of the paired game waits for the link (`play` takes it).
     pub reload_outbox: bool,
+    /// The bake whose swap `reload_outbox` asks, and the one in flight.
+    pub reload_for: Option<u64>,
+    pub reload_inflight: Option<u64>,
     /// The lens's picks: one BSP or all, and the tier.
     pub pick_bsp: i32,
     pub pick_all: bool,
     pub pick_tier: usize,
     /// The lens's last refusal or save, under its rows.
     pub note: Option<String>,
+    /// A bake failed: the window opens the console on its log (`ui`
+    /// takes this once).
+    pub show_log: bool,
+    /// The quality the one-click "Bake lightmaps" runs at (a [`TIERS`] index).
+    pub quick_tier: usize,
     /// The recipe editor of the tool's map, read on first show.
     pub recipe: Option<Result<RecipeEdit, String>>,
     /// Recipe writes so far; a bake started after the last one clears
@@ -131,6 +152,9 @@ pub struct LightBake {
     pub store: Box<dyn light_recipe::RecipeStore>,
     /// The level's lighting kept current in the background (`light_bake_auto`).
     pub auto: super::light_bake_auto::Auto,
+    /// The "Generate lightmaps" queue and its dialog (`light_queue`).
+    pub queue: super::light_queue::Queue,
+    pub dialog: super::light_queue::Dialog,
 }
 
 impl Default for LightBake {
@@ -139,15 +163,21 @@ impl Default for LightBake {
             runs: Vec::new(),
             reload: Reload::Idle,
             reload_outbox: false,
+            reload_for: None,
+            reload_inflight: None,
             pick_bsp: 0,
             pick_all: false,
             pick_tier: TIERS.iter().position(|t| *t == DEFAULT_TIER).unwrap_or(1),
             note: None,
+            show_log: false,
+            quick_tier: TIERS.iter().position(|t| *t == DEFAULT_TIER).unwrap_or(1),
             recipe: None,
             recipe_saves: 0,
             rebake_needed: false,
             store: Box::new(light_recipe::PackageStore::default()),
             auto: Default::default(),
+            queue: Default::default(),
+            dialog: Default::default(),
         }
     }
 }
@@ -375,12 +405,30 @@ impl BakeStatus {
             "done": self.done,
             "failed": self.failed,
             "seconds": (self.seconds * 10.0).round() / 10.0,
+            "progress": if self.done { self.state.clone() } else { self.progress() },
+            "percent": self.percent(&run.ask),
             "bsps": self.bsps.iter().map(BspOutcome::json).collect::<Vec<_>>(),
             "outputs": bundles,
             "error": self.error,
             "log_path": self.log_path,
             "reload": reload.json(),
+            "applied": run.applied_ms.is_some(),
+            "applied_at_ms": run.applied_ms,
         })
+    }
+
+    /// BSPs finished of those asked, as a percent: 100 when done and
+    /// well; `All` does not know the count, so a running one reads the
+    /// finished BSPs against the ones the log has met plus one.
+    pub fn percent(&self, ask: &BakeAsk) -> u32 {
+        if self.done {
+            return if self.failed { 0 } else { 100 };
+        }
+        let finished = self.bsps.iter().filter(|b| b.state != "running").count() as u32;
+        match ask.bsps {
+            Bsps::One(_) => 0,
+            Bsps::All => finished * 100 / (self.bsps.len() as u32 + 1),
+        }
     }
 
     /// The bake's progress for the lens: the BSP baking and the time.
@@ -418,22 +466,74 @@ impl App {
             }
             params["pages"] = json!(ask.pages.iter().map(u32::to_string).collect::<Vec<_>>().join(","));
         }
+        if let Some(memory) = &ask.memory {
+            params["memory"] = json!(memory);
+        }
+        if ask.resume {
+            params["resume"] = json!("true");
+        }
         if ask.background {
             params["gpu_share"] = json!("low");
             params["memory"] = json!("low");
         }
         let job = self.start_job(BAKE_LIGHTMAPS, &params)?;
         let recipe_saves = self.light_bake.recipe_saves;
-        self.light_bake.runs.push(BakeRun { job, ask, recipe_saves, settled: false });
+        self.light_bake.runs.push(BakeRun { job, ask, recipe_saves, settled: false, applied_ms: None });
         Ok(job)
     }
 
-    /// Stops bake `job`'s process (`job.stop`).
+    /// "Bake lightmaps": every BSP of the open level at the one-click
+    /// quality ([`LightBake::quick_tier`]), as a console job. The result is
+    /// taken as `light_bake_settle` sees it end (the World's bakes and the
+    /// paired game's reload). Its id, or the one line that says why not.
+    pub fn light_bake_open_level(&mut self) -> Result<u64, String> {
+        if !self.session.is_open() {
+            return Err("open a level to bake its lightmaps".into());
+        }
+        let map = self.light_bake_map(None).ok_or("no map to bake: open a level")?;
+        let tier = TIERS[self.light_bake.quick_tier.min(TIERS.len() - 1)].to_owned();
+        let ask = BakeAsk { map, bsps: Bsps::All, tier, pages: Vec::new(), background: false, memory: None, resume: false };
+        let started = self.light_bake_start(ask);
+        match &started {
+            Ok(_) => self.light_bake.note = None,
+            Err(why) => {
+                self.light_bake.note = Some(why.clone());
+                self.light_bake.show_log = true;
+            }
+        }
+        started
+    }
+
+    /// The user's Cancel: stops bake `job`'s process (`job.stop`) and
+    /// everything that would start after it. Of a queue's bake it cancels the
+    /// whole queue (the maps waiting too), and the background bake is held:
+    /// only a new Bake, Generate or `lighting.bake` starts one.
     pub fn light_bake_cancel(&mut self, job: u64) -> Result<(), String> {
         if self.light_bake.run(job).is_none() {
             return Err(format!("{job} is no bake of this session"));
         }
+        self.light_bake_hold_auto();
+        if self.light_bake.queue.active() {
+            return self.light_queue_cancel().map(|_| ());
+        }
+        self.light_bake_stop(job)
+    }
+
+    /// Stops bake `job`'s process and nothing else (the scheduler's own
+    /// cancel of a stale piece, which plans the next one itself).
+    pub fn light_bake_stop(&mut self, job: u64) -> Result<(), String> {
+        if self.light_bake.run(job).is_none() {
+            return Err(format!("{job} is no bake of this session"));
+        }
         self.jobs.stop(job)
+    }
+
+    /// Holds the background bake after a Cancel (`lighting.bake.auto
+    /// {enabled: true}` lets it go on).
+    pub fn light_bake_hold_auto(&mut self) {
+        if let Some(s) = self.light_bake.auto.scheduler_mut() {
+            s.hold();
+        }
     }
 
     /// Bake `job` as its job's log reads now.
@@ -489,6 +589,16 @@ impl App {
         })
     }
 
+    /// Marks bake `job` as taken by the paired game, now.
+    pub fn light_bake_applied(&mut self, job: u64) {
+        let now = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map_or(0, |d| d.as_millis() as u64);
+        if let Some(run) = self.light_bake.runs.iter_mut().find(|r| r.job == job) {
+            run.applied_ms = Some(now);
+        }
+    }
+
     /// Hands on each bake that has succeeded since the last call: the
     /// paired game rereads its lightmaps (`lighting.reload`, sent by
     /// `play`), and a bake started after the last recipe write clears
@@ -502,21 +612,31 @@ impl App {
                 continue;
             }
             match self.light_bake_status(run.job) {
-                Ok(s) if s.done => ended.push((i, !s.failed)),
+                Ok(s) if s.done => ended.push((i, !s.failed, (s.failed && s.state != "stopped").then_some(s.error))),
                 Ok(_) => {}
-                Err(_) => ended.push((i, false)),
+                Err(_) => ended.push((i, false, None)),
             }
         }
-        for (i, ok) in ended {
+        for (i, ok, failure) in ended {
             let run = &mut self.light_bake.runs[i];
             run.settled = true;
+            let (map, recipe_saves, job) = (run.ask.map.clone(), run.recipe_saves, run.job);
+            if let Some(why) = failure {
+                // One line, and the job log opens beside it.
+                let why = why.unwrap_or_else(|| "the bake failed".into());
+                let line = format!("Bake of {map} failed: {}", why.lines().next().unwrap_or_default());
+                self.light_bake.note = Some(line.clone());
+                self.light_bake.show_log = true;
+                self.error(line);
+            }
             if !ok {
                 continue;
             }
-            if run.recipe_saves == self.light_bake.recipe_saves {
+            if recipe_saves == self.light_bake.recipe_saves {
                 self.light_bake.rebake_needed = false;
             }
             self.light_bake.reload_outbox = true;
+            self.light_bake.reload_for = Some(job);
             studio_retake = true;
         }
         // Studio's own World view takes the new bundle and live bounce too,

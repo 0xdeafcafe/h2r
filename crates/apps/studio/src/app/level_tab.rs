@@ -52,7 +52,7 @@ impl LevelTab {
             Self::Encounters => "Encounters",
             Self::Firefight => "Firefight",
             Self::Siege => "Siege",
-            Self::Playtest => "Playtest",
+            Self::Playtest => "Playtests and Simulations",
             Self::Scripts => "Scripts",
             Self::Cinematics => "Cinematics",
         }
@@ -133,7 +133,65 @@ impl App {
         if let Some(i) = self.frame.chain.cursor {
             self.frame.chain.links[i].lens = "primary".into();
         }
+        let before = self.frame.level_tabs.get(&key).copied().unwrap_or_default();
+        if tab == LevelTab::Geometry && before != LevelTab::Geometry {
+            self.frame.level_tab_before = Some(before);
+        }
         self.frame.level_tabs.insert(key, tab);
         true
+    }
+
+    /// Done and Esc in the BSP editor (the Geometry tool): back to the tool
+    /// that was in front before it, else the Outliner. The camera, the
+    /// open areas and their edits stay as they are.
+    pub fn leave_geometry(&mut self) {
+        // Whatever tool was in hand, the area edit ends with the mode: the
+        // pointer goes back to Select (objects).
+        if self.areas.mode == super::bsp_areas::AreaMode::Geometry {
+            self.dispatch(Action::Area(super::bsp_areas::AreaAction::Mode(super::bsp_areas::AreaMode::Objects)));
+        }
+        if self.level_tab() != Some(LevelTab::Geometry) {
+            return;
+        }
+        let back = leave_target(self.frame.level_tab_before.take());
+        self.choose_level_tab(back);
+    }
+}
+
+/// The tool Done and Esc return to from Geometry: the one before it, else
+/// the Outliner.
+pub(crate) fn leave_target(before: Option<LevelTab>) -> LevelTab {
+    before.filter(|t| *t != LevelTab::Geometry).unwrap_or(LevelTab::Outliner)
+}
+
+#[cfg(test)]
+mod exit_tests {
+    use super::*;
+    use crate::app::bsp_areas::AreaMode;
+
+    /// Done and Esc go back to the tool before Geometry, else the Outliner.
+    #[test]
+    fn leaving_geometry_returns_to_the_tool_before_it() {
+        assert_eq!(leave_target(Some(LevelTab::Environment)), LevelTab::Environment);
+        assert_eq!(leave_target(Some(LevelTab::Geometry)), LevelTab::Outliner);
+        assert_eq!(leave_target(None), LevelTab::Outliner);
+    }
+
+    /// Esc (the step out) with nothing picked leaves the geometry edit and
+    /// puts the pointer back to Select, whatever tool was in hand; Done
+    /// (`Action::LeaveGeometry`) does the same.
+    #[test]
+    fn esc_and_done_leave_the_geometry_edit_to_select() {
+        for by_done in [false, true] {
+            let mut app = App::new();
+            app.dispatch(Action::Area(crate::app::bsp_areas::AreaAction::Mode(AreaMode::Geometry)));
+            assert_eq!(app.areas.mode, AreaMode::Geometry);
+            if by_done {
+                app.dispatch(Action::LeaveGeometry);
+            } else {
+                app.dispatch(Action::StepOut);
+            }
+            assert_eq!(app.areas.mode, AreaMode::Objects, "by_done={by_done}");
+        }
     }
 }

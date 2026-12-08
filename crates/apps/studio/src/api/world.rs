@@ -179,6 +179,8 @@ impl Provider for WorldApi {
     }
 }
 
+/// `world.source`: for tests. The World's source follows Play (the game)
+/// and Stop (the Draft); this sets it underneath them.
 fn source(app: &mut App, p: &P) -> Reply {
     let text = p.str("source")?;
     let s = Source::parse(text)
@@ -508,7 +510,8 @@ fn lighting(app: &mut App, p: &P) -> Reply {
         .map(|l| json!({"name": l.name(), "label": l.label(), "about": l.blurb()}))
         .collect();
     let mode = app.pairing.engine.lighting.map(Lighting::name);
-    Ok(json!({"mode": mode, "paired": app.pairing.published.is_some(), "modes": modes}))
+    let default = Lighting::game_default().name();
+    Ok(json!({"mode": mode, "default": default, "paired": app.pairing.published.is_some(), "modes": modes}))
 }
 
 /// `world.sun`: the Sun strip's values; `Play::engine_pump` sends them as
@@ -560,7 +563,7 @@ fn sun(app: &mut App, p: &P) -> Reply {
         Some(None) => sun.set_sweeping(false),
         None => {}
     }
-    let shown = app.pairing.engine.lighting == Some(Lighting::Dynamic);
+    let shown = app.pairing.engine.lighting_shown() == Lighting::Dynamic;
     let mut v = app.pairing.engine.sun.json();
     v["shown"] = json!(shown);
     v["paired"] = json!(app.pairing.published.is_some());

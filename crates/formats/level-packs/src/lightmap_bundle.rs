@@ -38,13 +38,16 @@ use content_hash::Sha256;
 
 pub mod irradiance;
 pub mod measure;
+pub mod packed;
 pub use irradiance::{Frame, Sample, Texel, WorldSh, irradiance};
+pub use packed::ChartRemap;
 
 /// The first four bytes of a bundle.
 pub const MAGIC: [u8; 4] = *b"H2LM";
 /// The layout this code writes and reads. Version 3 added the `shade`
-/// layers; an older file is refused by name ([`BundleError::Outdated`]).
-pub const VERSION: u32 = 3;
+/// layers, version 4 the repacked charts ([`Manifest::packed`]); an older
+/// file is refused by name ([`BundleError::Outdated`]).
+pub const VERSION: u32 = 4;
 /// `SPREAD`: the shade texels on each side of a sun's edge the `shade`
 /// layer's distance spans. `d` is 0.5 on the edge and 0 and 1 this far
 /// from it, and `p`, the penumbra's half width, is stored over it.
@@ -352,6 +355,11 @@ pub struct Manifest {
     pub streams: Vec<StreamShape>,
     #[serde(default)]
     pub charts: Vec<Chart>,
+    /// A [`Basis::Halo2`] bake's repacked charts ([`packed`]): each retail
+    /// chart's rectangle, its place on its bundle page and its scale. A
+    /// page none names keeps retail's coordinates, scaled whole.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub packed: Vec<ChartRemap>,
     pub layers: Vec<LayerDigest>,
     /// A [`Basis::Halo3`] level's camera exposure, which the lighting is
     /// drawn under; `None` for Halo 2's.
@@ -484,6 +492,7 @@ impl Manifest {
             pages: Vec::new(),
             streams: Vec::new(),
             charts: Vec::new(),
+            packed: Vec::new(),
             layers: Vec::new(),
             exposure: None,
             exposure_weights: None,
@@ -729,6 +738,21 @@ fn check_shape(m: &Manifest) -> Result<(), BundleError> {
     if !unique(m.streams.iter().map(|s| s.index).collect()) {
         return Err(bad("two vertex streams share an index".into()));
     }
+    for c in &m.packed {
+        let page = m.pages.iter().find(|p| p.index == c.page);
+        let fits = page.is_some_and(|p| {
+            let retail = [p.width, p.height].map(|v| v / u32::from(m.scale));
+            let [x0, y0, x1, y1] = c.rect;
+            let [_, _, px1, py1] = c.placed();
+            x0 < x1 && y0 < y1 && x1 <= retail[0] && y1 <= retail[1] && px1 <= p.width && py1 <= p.height
+        });
+        if m.basis != Basis::Halo2 || !(c.scale.is_finite() && c.scale > 0.0) || !fits {
+            return Err(BundleError::BadManifest(format!(
+                "packed chart {:?} at {:?} scale {} is not a Halo 2 chart inside page {}",
+                c.rect, c.at, c.scale, c.page
+            )));
+        }
+    }
     for c in &m.charts {
         let ok = match (c.page, c.stream) {
             (Some(p), None) => m.pages.iter().any(|s| s.index == p),
@@ -891,6 +915,14 @@ impl Bundle {
     /// that is not in `previous` or is another size: the bake is then
     /// whole.
     pub fn carry_pages_from(&mut self, previous: &Bundle, all: &[(u32, [u32; 2])]) -> Result<usize, String> {
+        // A carried page's charts lie where this bake put them, or its
+        // texels answer other coordinates.
+        let charts = |m: &Manifest, page: u32| -> Vec<ChartRemap> { m.packed.iter().filter(|c| c.page == page).copied().collect() };
+        for &(index, _) in all {
+            if !self.pages.iter().any(|p| p.index == index) && charts(&previous.manifest, index) != charts(&self.manifest, index) {
+                return Err(format!("page {index}'s charts lie elsewhere in the bundle before it"));
+            }
+        }
         let mut carried = 0;
         let mut pages = Vec::with_capacity(all.len());
         for &(index, size) in all {
@@ -914,6 +946,17 @@ impl Bundle {
         }
         self.pages = pages;
         Ok(carried)
+    }
+
+    /// Coordinates `uv` of retail lightmap page `page`, on the bundle's
+    /// page of that number: its chart's remap ([`packed::page_uv`]), or `uv`
+    /// where the bundle keeps retail's coordinates there. `None` where the
+    /// bundle has no such page.
+    pub fn page_uv(&self, page: u32, uv: [f32; 2]) -> Option<[f32; 2]> {
+        let p = self.pages.iter().find(|p| p.index == page)?;
+        let scale = u32::from(self.manifest.scale.max(1));
+        let bundle = [p.width, p.height];
+        Some(packed::page_uv(&self.manifest.packed, page, uv, bundle.map(|v| (v / scale).max(1)), bundle))
     }
 
     /// The manifest's page list, from whichever page list the basis uses.

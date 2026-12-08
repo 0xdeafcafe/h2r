@@ -292,6 +292,8 @@ pub fn state() -> Value {
     mark_baking(&mut v, crate::rebake_job::holds_retail);
     // Whether Dynamic draws its live bounce, and why not (`dynamic_prep`).
     v["dynamic"] = crate::dynamic_prep::status();
+    // The rebuild at launch (`auto_rebake`, gpu-lightmaps.md "Rebuild at launch").
+    v["rebuild"] = crate::auto_rebake::state();
     v
 }
 
@@ -342,13 +344,13 @@ pub(crate) fn active_live() -> Option<ActiveLive> {
 }
 
 /// The BSP the world draws: the one loaded last.
-fn active() -> Option<(String, u16)> {
+pub(crate) fn active() -> Option<(String, u16)> {
     with(|l| l.active.clone())
 }
 
 /// Reloads the active BSP's world as a BSP switch does: the map stays
 /// loaded and the load takes the BSP's bundle again.
-fn reload_active() {
+pub(crate) fn reload_active() {
     render_bridge::native_map_work::reload_bsp();
 }
 
@@ -408,6 +410,30 @@ pub fn rebake_cancel(params: Value) -> Result<Value, agent_proto::RpcError> {
     crate::rebake_job::cancel().map_err(|e| RpcError::new(code::UNAVAILABLE, e))
 }
 
+/// `lighting.rebuild`'s params: `pause` stops the rebuild's bake under way
+/// (`true`) or carries on (`false`); none reads the state.
+#[derive(Debug, Default, serde::Deserialize)]
+#[serde(default, deny_unknown_fields)]
+struct RebuildParams {
+    pause: Option<bool>,
+}
+
+/// `lighting.rebuild` (gpu-lightmaps.md, "Rebuild at launch"): pauses or
+/// resumes the rebuild at launch; the answer is `lighting.state`'s
+/// `rebuild`. Refused when no rebuild runs.
+pub fn rebuild(params: Value) -> Result<Value, agent_proto::RpcError> {
+    use agent_proto::{RpcError, code};
+    let p: RebuildParams = if params.is_null() {
+        RebuildParams::default()
+    } else {
+        serde_json::from_value(params).map_err(|e| RpcError::new(code::INVALID_PARAMS, e.to_string()))?
+    };
+    if let Some(pause) = p.pause {
+        crate::auto_rebake::set_paused(pause).map_err(|e| RpcError::new(code::UNAVAILABLE, e))?;
+    }
+    Ok(crate::auto_rebake::state())
+}
+
 /// `lighting.reload`'s params: none (the active BSP), or the BSPs a bake
 /// wrote (`bsp` one, `bsps` several).
 #[derive(Debug, Default, serde::Deserialize)]
@@ -415,6 +441,12 @@ pub fn rebake_cancel(params: Value) -> Result<Value, agent_proto::RpcError> {
 struct ReloadParams {
     bsp: Option<u16>,
     bsps: Option<Vec<u16>>,
+    /// Lightmap pages of the BSP that were rewritten: a page-at-a-time
+    /// update. The seam is the params and the answer's `pages`; today the
+    /// active BSP's world reloads whole whatever pages are named, and the
+    /// file contract that lets a page swap alone comes with the baker's
+    /// progressive pages.
+    pages: Option<Vec<u32>>,
 }
 
 impl ReloadParams {
@@ -459,7 +491,7 @@ pub fn reload(params: Value) -> Result<Value, agent_proto::RpcError> {
         ReloadParams::default()
     } else {
         serde_json::from_value(params)
-            .map_err(|e| RpcError::new(code::INVALID_PARAMS, format!("lighting.reload takes {{bsp?, bsps?}}: {e}")))?
+            .map_err(|e| RpcError::new(code::INVALID_PARAMS, format!("lighting.reload takes {{bsp?, bsps?, pages?}}: {e}")))?
     };
     let maps: Vec<String> = with(|l| l.bsps.keys().map(|(m, b)| format!("{} BSP {b}", recipe::bare_map(m))).collect());
     if maps.is_empty() {
@@ -475,6 +507,9 @@ pub fn reload(params: Value) -> Result<Value, agent_proto::RpcError> {
     v["reloading"] = json!(reloading);
     if asked.is_some() {
         v["next_load"] = json!(next_load);
+    }
+    if let Some(pages) = &p.pages {
+        v["pages"] = json!(pages);
     }
     Ok(v)
 }
@@ -599,7 +634,7 @@ mod tests {
         );
         let doc = include_str!("../../../../docs/extensions/agent/agent-api.md");
         assert!(doc.contains("| `lighting.reload` | act |"), "lighting.reload is in the method table");
-        assert!(doc.contains("`lighting.reload` (act, `{bsp?, bsps?}`)"), "lighting.reload is described");
+        assert!(doc.contains("`lighting.reload` (act, `{bsp?, bsps?, pages?}`)"), "lighting.reload is described");
     }
 
     /// No params reloads the active BSP whatever it is (Studio's call);
@@ -616,6 +651,8 @@ mod tests {
         assert_eq!(ReloadParams::default().asked(), None);
         let p: ReloadParams = serde_json::from_value(json!({})).unwrap();
         assert_eq!(p.asked(), None, "an empty object is no params");
+        let p: ReloadParams = serde_json::from_value(json!({"bsp": 0, "pages": [3, 4]})).unwrap();
+        assert_eq!(p.pages, Some(vec![3, 4]), "a page-at-a-time update is accepted");
     }
 
     /// The last BSP loaded is the active one.

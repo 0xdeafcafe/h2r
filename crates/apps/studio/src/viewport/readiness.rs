@@ -17,7 +17,7 @@ const PICKED: f32 = 8.0;
 
 /// A kind's colour, in the panel and the viewport alike: red for what
 /// spoils a match from its first second, amber for what traps or
-/// strands a player, blue for floor no one reaches.
+/// strands a player, blue for floor no one reaches (floor outside the map is a dimmer dot).
 pub fn colour(kind: Kind) -> [f32; 4] {
     match kind {
         Kind::NoMesh | Kind::InSight => theme::ERROR,
@@ -46,6 +46,13 @@ pub(super) fn overlay(ui: &Ui, app: &App, cam: &Camera, rect: [f32; 4]) {
     };
     let dl = ui.get_window_draw_list();
     let _clip = dl.push_clip_rect([rect[0], rect[1]], [rect[0] + rect[2], rect[1] + rect[3]], true);
+    // What the mesh shows by design (floor outside the map, ledges, drops):
+    // dim blue dots, under the findings.
+    for p in &report.info {
+        if let Some(at) = p.at.and_then(&screen) {
+            dl.add_circle(at, DOT - 1.0, theme::faded(theme::INFO, 0.35)).filled(true).build();
+        }
+    }
     let focus = app.readiness.focus;
     // The picked one last, so it draws over the rest.
     let order = report

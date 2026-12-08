@@ -42,7 +42,7 @@ pixels.
 | The bake | `relight::level_bake` in `load_ready` (data root, store checkout, the rebake's hold) | `NativeLoad::take_bake` with the same roots (`session::BakeRoots`); a finished background bake calls `Session::retake_bakes` and the view uploads again |
 | Upload | `ProgramSet`, the families, the relight, `install_light`, `attach_sun` | `GameWorld::upload`: `ProgramSet`, `install_light`, `attach_sun`; cutout casters when no bundle binds, as the game |
 | The no-bake fade | `nobake::Fade` in `GpuWorld::sun_frame` when a world with a live bounce follows no-bake frames | the same `GpuWorld::sun_frame` |
-| The sun each frame | `WorldPass::sun_frame` (the view's lights, the casters) around `level_world::sun_frame` | `level_world::sun_frame` with no casters or lights |
+| The sun each frame | `WorldPass::sun_frame` (the view's lights, the casters) around `level_world::sun_frame`; its writes join the packets' | `level_world::sun_frame` with no casters or lights; `GameWorldDraw::encoded` puts its writes with the packets' the same way |
 | The pass | `encoded_world` with the GPU cull's early and late packets | `world_commands` with every selected part, no cull |
 
 Studio's `NativeWorld` in the Game mode is the upload; its later layers
@@ -68,11 +68,15 @@ casters, so the game and Studio both give solid ones with a bundle.
 ## Rules and limits
 
 - One compile: a material's layer-3 program is `Layer3Compiler::compile`'s
-  in both hosts. Studio has no translated layer-3 base look of its own; the
-  base look (`native_view::base_set`) draws only the editor's Flat,
-  Lightmap only and Collision values, and the Game value of a world none of
-  whose materials compile (an invented level with no templates), named in
-  `view.stats` (`base_look.fallback`).
+  in both hosts. Studio has no layer-3 look of its own. Its Flat and
+  Lightmap only looks are the game's debug modes `flat` and `lightmap`:
+  the same upload (`level_world::upload_with_debug_maps`, which keeps the
+  fixed pass's base maps beside the programs,
+  `GpuWorld::with_programs_and_debug_maps`) drawn by the fixed debug pass
+  (`level_world::encode_debug`, `world.wgsl`). A world none of whose
+  materials compile (an invented level with no templates) draws nothing
+  in the Game look; `NativeWorld::gap` (`NativeLoad::render_gap` for
+  `view.stats`) names it.
 - What a host with no game refuses, by cause, in the BSP's
   `parts_refused` (`layer 3: ...`): a material whose pass does not compile,
   a part its program does not take, a batch that cannot take the sky term.
@@ -100,9 +104,12 @@ casters, so the game and Studio both give solid ones with a bundle.
 - Studio reads layer 3 at map load only into `GameWorld`; the translated
   layer-3 set (`NativeLayers::layer3`) is read when the Shader tab or a
   scene read asks for it (`read_for_scene(.., with_layer3)`).
+- The view's object casters: `GameWorldDraw::casters` (the scene's, by
+  `Stage::set_casters`, and their models' map epoch) go into the sun
+  frame's cascades (`sun_world::caster_meshes`), in the game and in Studio
+  (`NativeWorld::set_casters`, from the level frame's `LevelLayer::set_casters`).
 - Not shared yet: the Halo 1 and Halo 3 families (game crates), shader
-  levels 1 to 7, the objects as scene instances (Studio's objects draw by
-  its own layers, receive no cascades and cast no shadow), local lights,
+  levels 1 to 7, local lights,
   decals, decorators and water through the game's stages, the GPU cull and
   occlusion, the mirrors and stereo.
 
@@ -118,11 +125,23 @@ differs.
 |---|---|
 | `studios_view_draws_the_games_picture_of_the_level` | an unlit invented floor, game and Studio within 1/1000 |
 | `a_lightmapped_floor_is_the_games_under_retail_and_our_bake` | a floor whose program has the lightmap stage: under Retail the page's colour, under Dynamic with an invented bundle the bundle's light; game and Studio within 1/1000 in both |
+| `dynamic_follows_the_sun_with_the_cascades_shadow` | Dynamic on the no-bake path (a sky sun, no bundle) with a roof over the floor: a high sun shadows the floor under the roof, a low one from the side does not; game and Studio within 1/1000 at both |
+| `the_3d_sky_draws_its_ring_and_the_arch_hides_the_sun` | the 3D sky's ring in force (`day_cycle::set_sky_3d`, `sky_bodies::set_bodies`): the volumes pass draws it over the sky, and a sun behind the arch lights the floor less than the same sun under the original sky |
 | `the_sky_models_pixels_survive_dynamic` | Studio's sky stage (`Pass::Sky`, after lights) with an invented red box sky under Dynamic: the top of the frame stays the sky's, the floor stays the floor |
 
 Not covered: an object casting a shadow, since objects are not scene
 instances in Studio. The disc test checks that Ascension's world compiles
 its accumulation consumers and draws.
+
+The sun frame's writes (`SunFrame::writes`: the sun block the programs
+read, the cascades' rows, the no-bake sky gain, the sky term, the cloud
+shadow and the atmosphere) go with the world's packets' writes, ahead of
+the pass, in both hosts. `SunFrame::record` draws the cascades and does
+not write them: a draw that drops them leaves the block as made, with no
+sun, no shadow and one picture at every hour.
+
+The tests share the renderer's process state (`sun_live`, the sky choice
+and its bodies), so each takes `one_look` and they draw one at a time.
 
 ## Not verified
 

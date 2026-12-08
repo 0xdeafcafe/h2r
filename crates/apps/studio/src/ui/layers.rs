@@ -135,12 +135,16 @@ pub(super) fn controls(ui: &Ui, app: &mut App, actions: &mut Vec<Action>) {
         .max(controls::rich_width(ui, &all))
         .max(controls::segmented_width(ui, &shading_labels));
 
+    // One World: the look applies to whichever picture it shows, Studio's
+    // own frame or the game's (docs/apps/studio/frame.md, "One World").
     theme::menu_group(ui, "Shading", width);
     let at = scenario_edit::native_view::Lighting::ALL.iter().position(|l| *l == app.lighting).unwrap_or(0);
     if let Some(i) = controls::segmented(ui, &shading, "viewport-shading", at) {
         actions.push(Action::SetLighting(scenario_edit::native_view::Lighting::ALL[i]));
     }
+    ui.set_item_tooltip("How the World draws the level: the game's look, or one of its debug views");
 
+    // Lighting and the bake are the Environment tool's alone.
     theme::menu_group(ui, "Presets", width);
     let left = ui.cursor_screen_pos()[0];
     for (i, preset) in Preset::ALL.into_iter().enumerate() {

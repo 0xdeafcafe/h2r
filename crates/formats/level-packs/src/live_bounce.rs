@@ -15,9 +15,9 @@
 //! | Pass | Per | Does |
 //! |---|---|---|
 //! | Relight | every surfel, every working frame | `R = rho * (D + I) + M`, `D` the sun's `k * scale * max(0, n . l) * V` (plus, live, the sky's `o * C` and the placed lights' footprints), `M` the glow |
-//! | Bounce | every surfel (a burst) or a slice ([`BOUNCE_SLICES`]) | `I = sum of w * R[sender]` over the surfel's links |
+//! | Bounce | every surfel, every working frame ([`BOUNCE_SLICES`] is 1) | `I = sum of w * R[sender]` over the surfel's links |
 //! | Meter | every surfel, live | the log-mean of `D + I` against the bake's ([`LiveBounce::meter_ref`]): `auto` |
-//! | Receive | every page (a burst) or a slice ([`RECEIVE_SLICES`]) | each covered texel's light |
+//! | Receive | every page (a burst, and the frame that settles) or a slice ([`RECEIVE_SLICES`]) | each covered texel's light |
 //!
 //! File: [`MAGIC`], the version (u32 LE), then the fields of [`LiveBounce`]
 //! in order, little-endian.
@@ -58,21 +58,31 @@ pub const WATER_F0: f32 = 0.02;
 /// The exponent of the sun's glint on water: the lobe of the reflected
 /// sun, `(N + 1) / 2 * cos^N` as an exitance.
 pub const WATER_SHARPNESS: f32 = 48.0;
-/// Every frame bounces one of this many interleaved slices of the surfels.
-pub const BOUNCE_SLICES: u32 = 4;
-/// Every frame receives one of this many slices of the pages.
+/// Every working frame bounces one of this many interleaved slices of the
+/// surfels: 1, every surfel. A full pass of the links costs less than the
+/// pages' receive, and each frame a pass nearer the fixed point is what
+/// settles a change in [`SETTLE_PASSES`] frames
+/// (docs/engine/native-render/notes/2026-12-08-live-bounce-speed.md).
+pub const BOUNCE_SLICES: u32 = 1;
+/// A trickle frame receives one of this many slices of the pages; a burst
+/// frame and the frame a change settles on receive every page.
 pub const RECEIVE_SLICES: u32 = 8;
+/// Bounce passes a change takes to settle: on Coagulation 12 passes from
+/// another sun's fixed point leave every surfel within 0.03% of the new
+/// one (8 within 0.5%).
+pub const SETTLE_PASSES: u32 = 12;
 /// Working frames after the last change of the sun, the strength or the
 /// mode before the passes stop under [`Mode::Drawn`] and [`Mode::Alone`]:
-/// 48 bounces of every surfel, six receives of every page.
-pub const SETTLE_FRAMES: u32 = 48 * BOUNCE_SLICES;
-/// Under [`Mode::Live`], the trickle's frames after the burst: six more
-/// bounces of every surfel and three receives of every page.
-pub const TRICKLE_FRAMES: u32 = 24;
+/// a bounce of every surfel each, the last receiving every page.
+pub const SETTLE_FRAMES: u32 = SETTLE_PASSES / BOUNCE_SLICES;
+/// Under [`Mode::Live`], the trickle's frames after the burst: with the
+/// default burst (`gi.bounces` 3), [`SETTLE_PASSES`] in all.
+pub const TRICKLE_FRAMES: u32 = 9;
 /// The most bounce passes a burst runs (`gi.bounces`).
 pub const MAX_BOUNCES: u32 = 8;
-/// Full bounce passes the reference phase runs at the baked sun.
-pub const REFERENCE_PASSES: u32 = 48;
+/// Full bounce passes the reference phase runs at the baked sun: on
+/// Coagulation 16 leave every surfel within 0.005% of the fixed point.
+pub const REFERENCE_PASSES: u32 = 16;
 /// Of those, the passes one frame runs.
 pub const REFERENCE_PER_FRAME: u32 = 4;
 /// The bounce colour's ceiling under `gi.bounce.gain`, so the series
@@ -187,6 +197,70 @@ impl Page {
             return None;
         }
         Some(taps.into_iter().map(|(g, w)| (g, w / sum)).collect())
+    }
+
+    /// The page laid out as the bundle's repacked page is
+    /// (gpu-lightmaps.md, "Repacked charts"): the same grid, each grid
+    /// texel taking the gather of the retail point its centre comes from
+    /// under its chart (`charts`, this page's, of a retail page of
+    /// `retail` texels on a bundle page of `bundle`). A texel in the
+    /// gutter within [`crate::lightmap_bundle::packed::REACH`] bundle
+    /// texels of a chart takes that chart's nearest point, so the edge
+    /// filters against its own light. No charts: the page as it is.
+    pub fn repacked(&self, charts: &[crate::lightmap_bundle::ChartRemap], retail: [u32; 2], bundle: [u32; 2]) -> Page {
+        if charts.is_empty() {
+            return self.clone();
+        }
+        let [gw, gh] = self.grid;
+        let reach = crate::lightmap_bundle::packed::REACH as f32;
+        let mut full = vec![NO_GATHER; (gw as usize) * (gh as usize)];
+        for y in 0..gh {
+            for x in 0..gw {
+                // The centre, in bundle texels.
+                let p = [(x as f32 + 0.5) * bundle[0] as f32 / gw.max(1) as f32, (y as f32 + 0.5) * bundle[1] as f32 / gh.max(1) as f32];
+                let near = charts
+                    .iter()
+                    .map(|c| {
+                        let [x0, y0, x1, y1] = c.placed().map(|v| v as f32);
+                        let q = [p[0].clamp(x0, x1), p[1].clamp(y0, y1)];
+                        ((p[0] - q[0]).abs().max((p[1] - q[1]).abs()), q, c)
+                    })
+                    .filter(|(d, _, _)| *d <= reach)
+                    .min_by(|a, b| a.0.total_cmp(&b.0));
+                let Some((_, q, c)) = near else { continue };
+                let uv = c.unmap_uv([q[0] / bundle[0] as f32, q[1] / bundle[1] as f32], retail, bundle);
+                // Inside the chart's own retail texels, half a grid texel in.
+                let [rx0, ry0, rx1, ry1] = c.rect.map(|v| v as f32);
+                let inside = |v: f32, lo: f32, hi: f32, n: u32, g: u32| {
+                    let half = 0.5 * n as f32 / g.max(1) as f32;
+                    (v * n as f32).clamp(lo + half.min(0.5 * (hi - lo)), hi - half.min(0.5 * (hi - lo))) / n as f32
+                };
+                let uv = [inside(uv[0], rx0, rx1, retail[0], gw), inside(uv[1], ry0, ry1, retail[1], gh)];
+                let g = |v: f32, n: u32| ((v * n as f32).floor().max(0.0) as u32).min(n.saturating_sub(1));
+                if let Some(gather) = self.gather_at(g(uv[0], gw), g(uv[1], gh)) {
+                    full[(y * gw + x) as usize] = gather;
+                }
+            }
+        }
+        let mut crop: Option<[u32; 4]> = None;
+        for y in 0..gh {
+            for x in 0..gw {
+                if full[(y * gw + x) as usize] != NO_GATHER {
+                    crop = Some(match crop {
+                        None => [x, y, x + 1, y + 1],
+                        Some([x0, y0, x1, y1]) => [x0.min(x), y0.min(y), x1.max(x + 1), y1.max(y + 1)],
+                    });
+                }
+            }
+        }
+        let [x0, y0, x1, y1] = crop.unwrap_or([0, 0, 0, 0]);
+        let mut texels = Vec::with_capacity(((x1 - x0) * (y1 - y0)) as usize);
+        for y in y0..y1 {
+            for x in x0..x1 {
+                texels.push(full[(y * gw + x) as usize]);
+            }
+        }
+        Page { page: self.page, grid: self.grid, crop: [x0, y0, x1 - x0, y1 - y0], texels }
     }
 }
 
@@ -963,9 +1037,12 @@ type Said = ([f32; 3], f32, Mode, Knobs);
 ///
 /// | Mode | Each working frame | Stops |
 /// |---|---|---|
-/// | [`Mode::Live`] | a burst of `gi.bounces` frames, each bouncing every surfel and receiving every page; then a trickle, one slice of each | [`TRICKLE_FRAMES`] after the burst |
-/// | [`Mode::Drawn`], [`Mode::Alone`] | one slice of each | [`SETTLE_FRAMES`] after the change |
+/// | [`Mode::Live`] | a burst of `gi.bounces` frames, each bouncing every surfel and receiving every page; then a trickle, every surfel and one slice of the pages | [`TRICKLE_FRAMES`] after the burst |
+/// | [`Mode::Drawn`], [`Mode::Alone`] | every surfel and one slice of the pages | [`SETTLE_FRAMES`] after the change |
 /// | [`Mode::Off`] | one slice of the pages, no bounce | one sweep of the pages |
+///
+/// The frame a [`Mode::Live`], [`Mode::Drawn`] or [`Mode::Alone`] change
+/// settles on receives every page, so what stays drawn is the last pass's.
 ///
 /// A sun moved every frame keeps the passes running; where it stops, the
 /// result is the fixed point of that sun, whatever path it took.
@@ -1111,10 +1188,12 @@ impl Schedule {
             self.map = Some(to_sun);
         }
         let burst = self.since < self.burst();
+        // The frame the change settles on: every page takes the last pass.
+        let last = mode != Mode::Off && self.since + 1 >= self.settle();
         let f = self.frame;
         self.frame = self.frame.wrapping_add(1);
         self.since += 1;
-        let (bounce, receive) = if burst {
+        let (bounce, receive) = if burst || last {
             self.passes += 1;
             (Some((1, 0)), Some((1, 0)))
         } else {

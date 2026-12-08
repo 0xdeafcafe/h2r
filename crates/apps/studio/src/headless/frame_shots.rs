@@ -121,28 +121,45 @@ fn the_frame_screens_render_with_one_shape() {
     assert_eq!(app.scenario_link(), Some(0));
     assert!(rect(&h, "bench-scenario").is_some(), "the scenario's own lens");
     assert!(rect(&h, "viewport").is_some(), "Here is the map");
-    // The tool panel (its head spans it) and the rail of tool icons.
+    // The tools' place (its strip of tabs spans it) in the dock.
     let panel_w = |h: &Headless| {
-        let (head, rail) = (rect(h, "level-panel-head").unwrap(), rect(h, "level-tabs").unwrap());
-        (head[2] - head[0]) + (rail[2] - rail[0])
+        let strip = rect(h, "dock-strip-01").unwrap();
+        // The head over the tool, and the rail beside it.
+        strip[2] - strip[0] + crate::ui::frame::docking::RAIL_W + crate::app::dock::GAP
     };
     let w = panel_w(&h);
-    assert!((379.0..=461.0).contains(&w), "the default tool panel is a narrow column: {w}");
+    assert!((339.0..=421.0).contains(&w), "the default tool panel is a narrow column: {w}");
     use crate::app::level_tab::LevelTab;
     let jobs = LevelTab::ALL;
     let click = |target: &str| Step::Click(target.into(), Button::Left);
-    // The Map home has one rail of tools, Map tags and Environment among
-    // them, and no row of views in its panel.
+    // The Map home has its tools in one place of the dock, Map tags and
+    // Environment among them, and no row of views in its panel.
     shot(&mut h, &mut app, &dir, "0-map-tools-row");
-    assert!(h.scene.find("##level-tabs>###level-tab-Scenario tags").is_ok(), "the map's tags are a tool of the Scenario home");
-    assert!(h.scene.find("##level-tabs>###level-tab-Environment").is_ok(), "Environment is a visible tool");
-    assert!(rect(&h, "scenario-view").is_none(), "one rail of tools");
-    h.step(&mut app, &click("##level-tabs>###level-tab-Environment")).unwrap();
+    use crate::app::dock::Panel;
+    assert!(app.frame.docks[1].neighbours(Panel::Outliner).contains(&Panel::Tags), "the map's tags are a tool of the Scenario home");
+    assert!(app.frame.docks[1].neighbours(Panel::Outliner).contains(&Panel::Environment), "Environment is a tool");
+    assert!(rect(&h, "scenario-view").is_none(), "one place of tools");
+    // The place's rail lists its tools, and a click brings one to the front.
+    for job in jobs {
+        let label = format!("###level-tab-{}", job.label());
+        assert!(h.controls.iter().any(|d| d.label.ends_with(&label)), "{} is on the rail", job.label());
+    }
+    assert!(rect(&h, "dock-rail-01").is_some(), "the rail is beside the place's panel");
+    h.step(&mut app, &click("###level-tab-Environment")).unwrap();
+    h.frames(&mut app, 3).unwrap();
+    assert_eq!(app.level_tab(), Some(LevelTab::Environment), "a click on the rail picks the tool");
+    let group = app.frame.docks[1].group_of(Panel::Environment).expect("docked");
+    assert_eq!(group.panels[group.active], Panel::Environment, "and brings it to the front of its place");
+    app.choose_level_tab(LevelTab::Outliner);
+    h.frames(&mut app, 3).unwrap();
+    app.choose_level_tab(LevelTab::Environment);
+    h.frames(&mut app, 3).unwrap();
     assert_eq!(app.level_tab(), Some(LevelTab::Environment));
     assert_eq!(app.frame.chain.current().unwrap().lens, "primary", "a tool is not a lens of the scenario tag");
     assert!(rect(&h, "level-light").is_some());
     shot(&mut h, &mut app, &dir, "0b-environment-tool");
-    h.step(&mut app, &click("##level-tabs>###level-tab-Outliner")).unwrap();
+    app.choose_level_tab(LevelTab::Outliner);
+    h.frames(&mut app, 3).unwrap();
     assert_eq!(app.level_tab(), Some(LevelTab::Outliner));
 
     // With the user's wide World, the panel and its rail stay at 360 pt
@@ -154,7 +171,7 @@ fn the_frame_screens_render_with_one_shape() {
     let w = panel_w(&h);
     assert!((w - 360.0).abs() <= 2.0, "the divider choice holds: {w}");
     assert!(h.scene.items.iter().any(|i| i.label == "Bomb spawn###NetgameFlags-0"));
-    assert!(h.scene.find("##level-tabs>###level-tab-Cinematics").is_ok(), "the last tool is on the rail");
+    assert!(app.frame.docks[1].neighbours(Panel::Outliner).contains(&Panel::Cinematics), "the last tool is in the place");
     app.filter = "blaster".into();
     h.frames(&mut app, 4).unwrap();
     assert!(h.scene.items.iter().any(|i| i.label == "nm###Weapons-0"));
@@ -162,8 +179,8 @@ fn the_frame_screens_render_with_one_shape() {
 
     for job in jobs.into_iter().skip(1).chain([jobs[0]]) {
         let name = job.label();
-        let id = format!("###level-tab-{name}");
-        h.step(&mut app, &click(&format!("##level-tabs>{id}"))).unwrap();
+        app.choose_level_tab(job);
+        h.frames(&mut app, 3).unwrap();
         assert_eq!(app.level_tab(), Some(job));
         let body = match job {
             LevelTab::Outliner => "bench-scenario",
@@ -184,10 +201,7 @@ fn the_frame_screens_render_with_one_shape() {
 
     crate::app::bench_share::set_user(&mut app, Split::Half);
     h.frames(&mut app, 4).unwrap();
-    let labels: Vec<_> = h.controls.iter()
-        .filter(|control| control.window == "##level-tabs")
-        .map(|control| control.shown.as_str()).collect();
-    assert_eq!(labels, jobs.map(|job| job.short_label()));
+    assert!(jobs.iter().all(|job| app.frame.docks[1].is_docked(Panel::of_tool(*job))));
     crate::app::bench_share::reset(&mut app);
     h.frames(&mut app, 4).unwrap();
     // Opened, the World is framed on the level (`Session::frame_play`: low
@@ -268,7 +282,7 @@ fn the_frame_screens_render_with_one_shape() {
         );
         assert!(rect(&h, "bench-brush").is_some(), "the brush's bench");
         assert!(rect(&h, "bench-head").is_none(), "the brush has one inspector heading");
-        let run = h.scene.find("###run-scenario").unwrap().0;
+        let run = h.scene.find("###launch-level").unwrap().0;
         let more = h.scene.find("###toolbar-more").unwrap().0;
         let camera = h.scene.find("Camera###Camera mode").unwrap().0;
         let view = h.scene.find("View###viewport-overlays").unwrap().0;
@@ -282,7 +296,11 @@ fn the_frame_screens_render_with_one_shape() {
             assert!(!labels(&h, id).is_empty(), "the brush bench draws {id}: {:?}", labels(&h, "brush"));
         }
         h.step(&mut app, &Step::Click("###Camera mode".into(), Button::Left)).unwrap();
-        assert!(h.scene.find("###camera-mode-1").is_ok(), "Camera lists its modes as segments");
+        // Outside Play the editor camera is the only camera: the list has
+        // the framing commands and no mode segments (Play's Spartan and
+        // Free cam, a stream's follow modes, are offered with a game).
+        assert!(h.scene.find("###camera-mode-1").is_err(), "no follow modes with no game");
+        assert!(h.scene.find("###camera-play-1").is_err(), "no Play modes outside Play");
         assert!(h.scene.find("###camera-frame-selection").is_ok());
         h.step(&mut app, &Step::Key(dear_imgui_rs::Key::Escape, 1)).unwrap();
         assert!(h.scene.find("###camera-frame-selection").is_err(), "Escape closes Camera");
@@ -401,7 +419,7 @@ fn the_frame_screens_render_with_one_shape() {
     let link = app.frame.chain.current().expect("the placement's link");
     assert_eq!(link.address, first.address());
     assert_eq!(app.frame.chain.cursor, Some(1), "after the scenario");
-    let share = here_share(&h, "viewport", "level-tabs");
+    let share = here_share(&h, "viewport", "dock-strip-01");
     assert!(share > 0.6, "Here at 75 %: World is wide, {share}");
 
     // Tag data is a Form: Here and the Bench share the window 50 / 50.
@@ -662,7 +680,7 @@ fn the_levels_picker_is_grouped_and_keys_maps_by_game() {
     shot(&mut h, &mut app, &dir, "9-levels-opened");
     assert_eq!(app.frame.chain.cursor, Some(0));
     assert!(h.controls.iter().all(|d| !d.label.ends_with("###chain-here-menu")));
-    assert!(h.controls.iter().any(|d| d.window == "##level-tabs" && d.shown == "Outliner"));
+    assert!(h.controls.iter().any(|d| d.label.ends_with("###level-tab-Outliner")));
 
     let opener = "##studio-bar>###bar-content";
     assert!(h.scene.find("##document-tabs>###document-Map").is_ok(), "the Scenario home is on the strip");
@@ -911,7 +929,8 @@ fn the_map_home_lists_the_maps_tags_by_type() {
     // Map tags is a tool of the Map home, beside the Outliner; the
     // Outliner has no switch to a second list.
     assert!(h.scene.find("###level-sidebar-0").is_err());
-    h.step(&mut app, &click("##level-tabs>###level-tab-Scenario tags")).unwrap();
+    app.choose_level_tab(LevelTab::Tags);
+    h.frames(&mut app, 3).unwrap();
     assert_eq!(app.level_tab(), Some(LevelTab::Tags));
     shot(&mut h, &mut app, &dir, "0g-map-tags-tool");
     assert!(rect(&h, "level-map-tags").is_some());
@@ -1501,6 +1520,7 @@ fn the_vr_workspace_shots() {
             tick: Some(1),
             present: 1,
             rev: 1,
+            surface: None,
         })
     };
 

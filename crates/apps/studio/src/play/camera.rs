@@ -1,14 +1,22 @@
 //! The Game panel's cameras on the own game's `render.view`
 //! (docs/apps/studio/game-view.md, "Own mode", "Cameras").
 //!
-//! * **Player**: the game's own first-person view; `render.view` is reset.
-//! * **Free**: a private world view, placed once (at the viewport's eye, or
-//!   where `game.camera` says) and then left where it is.
-//! * **Editor**: the free view driven by the viewport's eye. The eye is sent
-//!   once a frame at most, and only when it changed since the last send.
+//! * **Editor** (the default; "Free cam" in Play): the view driven by the
+//!   editor camera, flown with the editor's controls. The eye is sent once
+//!   a frame at most, and only when it changed since the last send. Outside
+//!   Play (the simulation unmounted) it is the only camera
+//!   ([`Sync::editor_at_rest`]).
+//! * **Player** ("Spartan" in Play): the game's own first-person view, with
+//!   the game's own lens; `render.view` is reset.
+//! * **Free**: a private world view placed at a given pose (a cinematic's
+//!   look-through, `game.camera` with an `eye`) and then left where it is;
+//!   it takes the editor's lens when that changes. Never offered in the UI.
 //!
-//! Every pose carries its lens (`fov`, horizontal degrees: the viewport's
-//! vertical lens widened to the picture's aspect), so the pose last sent
+//! Play offers [`Mode::PLAY`] in the Camera menu: Spartan and Free cam.
+//!
+//! Every pose carries its lens (`fov`, horizontal degrees across the
+//! guest's 4:3 view, the game's measure: the game keeps that vertical
+//! field at any picture shape, Hor+), so the pose last sent
 //! ([`Sync::drawn`]) is the camera the picture was drawn from: the panel
 //! unprojects its pixels with [`Pose::camera`] (docs/apps/studio/game-view.md,
 //! "Editing in the panel").
@@ -29,14 +37,17 @@ use crate::App;
 /// The panel's camera.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Mode {
-    #[default]
     Player,
     Free,
+    #[default]
     Editor,
 }
 
 impl Mode {
     pub const ALL: [Self; 3] = [Self::Player, Self::Free, Self::Editor];
+    /// The cameras Play offers (the Camera menu): the Spartan's and the
+    /// editor camera flown while the simulation runs.
+    pub const PLAY: [Self; 2] = [Self::Player, Self::Editor];
 
     pub fn name(self) -> &'static str {
         match self {
@@ -48,9 +59,9 @@ impl Mode {
 
     pub fn label(self) -> &'static str {
         match self {
-            Self::Player => "Player",
-            Self::Free => "Free",
-            Self::Editor => "Editor",
+            Self::Player => "Spartan",
+            Self::Free => "Placed",
+            Self::Editor => "Free cam",
         }
     }
 
@@ -63,8 +74,8 @@ impl Mode {
 pub const DEFAULT_ASPECT: f32 = 16.0 / 9.0;
 
 /// The lens a Free view placed by `game.camera` takes when the viewport
-/// has none to give, horizontal degrees.
-pub const DEFAULT_FOV: f32 = 70.0;
+/// has none to give, horizontal degrees across 4:3.
+pub const DEFAULT_FOV: f32 = crate::camera::DEFAULT_FOV;
 
 /// The clip planes the panel's gizmo draws with: the picture has no depth
 /// to agree with, so only the near plane's clipping shows.
@@ -83,14 +94,18 @@ pub struct Pose {
 }
 
 impl Pose {
-    /// The pose the viewport's camera draws from, its vertical lens
-    /// widened to a picture of `aspect` (width over height), or `None`
-    /// when it is not finite.
+    /// The pose the viewport's camera draws from, or `None` when it is
+    /// not finite. Its lens is the 4:3 view's, in the game's measure
+    /// (horizontal degrees across 4:3, `crate::camera::lens_of`): the game
+    /// widens that view to the picture's `aspect` itself
+    /// (`crate::camera::drawn_vertical`), so the lens sent is the one whose
+    /// drawn vertical field is the camera's: the camera's own at 4:3 and
+    /// wider, a smaller 4:3 lens in a narrower picture. (A lens widened to
+    /// the picture's aspect first came out wider again in the game: 60
+    /// degrees vertical drew at 75.)
     pub fn of(camera: &Camera, aspect: f32) -> Option<Self> {
         let forward = camera.forward();
-        let aspect = aspect.max(1e-3);
-        let fov = (2.0 * ((camera.fov_y * 0.5).tan() * aspect).atan())
-            .to_degrees()
+        let fov = crate::camera::lens_of(crate::camera::lens_vertical_for(camera.fov_y, aspect))
             .clamp(*ViewParams::FOV_DEGREES.start(), *ViewParams::FOV_DEGREES.end());
         let pose = Self {
             eye: camera.eye(),
@@ -123,8 +138,8 @@ impl Pose {
         let forward = [cy * cp, sy * cp, sp];
         let right = normalize(cross(forward, [0.0, 0.0, 1.0]));
         let up = cross(right, forward);
-        let aspect = aspect.max(1e-3);
-        let fov_y = 2.0 * ((self.fov.to_radians() * 0.5).tan() / aspect).atan();
+        // The vertical field the game draws the lens with at this aspect.
+        let fov_y = crate::camera::drawn_vertical(crate::camera::vertical_of(self.fov), aspect);
         Camera {
             target: add(self.eye, forward),
             // The orbit camera's yaw and pitch name the other way.
@@ -168,6 +183,9 @@ pub struct Sync {
     /// The pose the game last drew from `render.view`; `None` after a reset
     /// or before any.
     sent: Option<Pose>,
+    /// A Free view placed at a given pose (a cinematic, `game.camera` with
+    /// an `eye`): it stays outside Play.
+    pinned: bool,
 }
 
 impl Sync {
@@ -186,8 +204,21 @@ impl Sync {
     /// Free view starts (default: the viewport's eye).
     pub fn choose(&mut self, mode: Mode, place: Option<Pose>) {
         self.mode = mode;
+        self.pinned = mode == Mode::Free && place.is_some();
         self.due = Some(place);
         self.sent = None;
+    }
+
+    /// Outside Play (`state` not playing) there is one camera, the
+    /// editor's, and the game at rest follows it:
+    /// Player and an unplaced Free view are left for Editor. A Free view
+    /// placed at a pose (a cinematic's camera, `game.camera` with an `eye`)
+    /// is a choice and stays.
+    pub fn editor_at_rest(&mut self, state: super::warm::PlayState) {
+        let pinned = self.mode == Mode::Free && self.pinned;
+        if state != super::warm::PlayState::Playing && self.mode != Mode::Editor && !pinned {
+            self.choose(Mode::Editor, None);
+        }
     }
 
     /// The game was not there this frame (or is a new one): whatever it
@@ -221,6 +252,16 @@ impl Sync {
                 return Err(why);
             }
             self.sent = pose;
+            return Ok(true);
+        }
+        // Free stays where it was placed, with the editor's lens.
+        if self.mode == Mode::Free
+            && let (Some(sent), Some(eye)) = (self.sent, eye)
+            && sent.fov != eye.fov
+        {
+            let pose = Pose { fov: eye.fov, ..sent };
+            game.call(method::RENDER_VIEW, pose.params())?;
+            self.sent = Some(pose);
             return Ok(true);
         }
         let Some(pose) = eye.filter(|_| self.mode == Mode::Editor) else {
@@ -268,6 +309,17 @@ impl Play {
         if !up {
             app.pairing.view.forget();
             return;
+        }
+        // At rest (the simulation unmounted) there is no Spartan to look
+        // through: the picture follows the viewport's camera.
+        if app.pairing.held && !app.pairing.input.captured() {
+            app.pairing.view.editor_at_rest(app.pairing.play_state);
+            // Nor a player to follow: the editor camera flies free.
+            if app.pairing.camera.mode != super::presence::CameraMode::Free
+                && let Err(why) = Play::set_camera_mode(app, super::presence::CameraMode::Free)
+            {
+                app.error(why);
+            }
         }
         let eye = Pose::of(app.session.camera(), picture_aspect(app));
         if let Err(why) = app.pairing.view.step(&mut Queued(self), eye) {
