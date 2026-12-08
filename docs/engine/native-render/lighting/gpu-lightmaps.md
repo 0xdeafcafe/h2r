@@ -447,7 +447,7 @@ timed.
 
 ### Seams measured
 
-`h2 lighting seams MAP [--bsp N] [--data DIR] [--disc ISO] [--tsv FILE]` (`lighting/seams.rs`, the measure in `lighting/seam_measure.rs`) checks the "Seams" target on a baked bundle and against retail. It reads the BSP's retail mesh as `h2 lighting lightmaps` does (`receivers_mesh::load`, retail coordinates), the newest Halo 2 bundle of the BSP's structure under the data root (`lightmap_bundle::of_structure`), and each retail page through its palette (`decode_page`, as `--page` exports it).
+`h2 lighting seams MAP [--bsp N] [--data DIR] [--disc ISO] [--tsv FILE] [--at X,Y,Z]` (`lighting/seams.rs`, the measure in `lighting/seam_measure.rs`) checks the "Seams" target on a baked bundle and against retail. It reads the BSP's retail mesh as `h2 lighting lightmaps` does (`receivers_mesh::load`, retail coordinates), the newest Halo 2 bundle of the BSP's structure under the data root (`lightmap_bundle::of_structure`), and each retail page through its palette (`decode_page`, as `--page` exports it).
 
 | Step | Does |
 |---|---|
@@ -459,6 +459,8 @@ timed.
 Two layers could show a seam, and the measure tells them apart. The sun's `V` is path traced and steps little across a chart's edge; the drawn shade steps if the shade layer is built a chart at a time, an edge bisected only between texels of one chart and a texel's distance read from that chart's edge points alone, so a shadow edge that crosses a chart's border is known to one side. `ambient` steps at a page's edge if the stitch stays within a page. "Joining seams" is how the bake closes both.
 
 It prints a table of edge count and the median, 95th percentile and maximum of each difference per class, then the 20 edges with the largest `ambient` step with their position, pages, charts and scales; `--tsv` writes every edge. The retail column is the floor: a bundle step well above it on the same class is the seam the bake adds.
+
+`--at X,Y,Z` (retail coordinates) probes one place instead of measuring all. For each shared edge passing within 0.05 m of the point (`seam_measure::probe`), at each of the 4 measured points and on each side, it prints the page and chart, the retail UV, the bundle page UV and texel with the chart remap that mapped it, `V`'s raw `i8` 2x2 texels, the shade layer's crop, size, shade UV and its 2x2 texels with their raw `[d, p]` bytes, and the drawn shade. Each shade texel's centre is mapped back to the retail page (through the page's repacked chart, if it lists any) and tested against the mesh: "covered by this chart", "covered by chart N only" or a gutter, so a shade read from a texel the side's chart does not draw shows as such.
 
 ### Joining seams
 
