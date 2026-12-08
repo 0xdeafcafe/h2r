@@ -30,6 +30,11 @@ pub fn now_ms() -> u64 {
     std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_millis() as u64)
 }
 
+/// The foot line while a game is played with edits waiting.
+const WAITING_WORDS: &str = "Lighting out of date \u{b7} waits for Stop";
+/// The foot line, and the chip's words, after Stop with edits waiting.
+pub const ASK_WORDS: &str = "Lighting out of date";
+
 /// Where a BSP's bundle stands against the inputs now.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Bundle {
@@ -63,6 +68,15 @@ pub struct Auto {
     /// Bake jobs the scheduler started that [`App::light_bake_settle`] has
     /// not yet handed on.
     pub config: Config,
+    /// Studio's game is being played (booting or playing): the scheduler
+    /// starts nothing.
+    pub playing: bool,
+    /// The scheduler is held because a game is or was played, not because
+    /// the user cancelled: Stop asks before it lets go.
+    play_hold: bool,
+    /// The World's "Lighting out of date" chip is up after a Stop
+    /// ([`App::light_bake_ask_accept`], [`App::light_bake_ask_dismiss`]).
+    pub ask: bool,
 }
 
 impl Default for Auto {
@@ -76,6 +90,9 @@ impl Default for Auto {
             next_scan_ms: 0,
             scan_error: None,
             config: Config::default(),
+            playing: false,
+            play_hold: false,
+            ask: false,
         }
     }
 }
@@ -260,10 +277,57 @@ impl App {
                 Err(e) => auto.scan_error = Some(e),
             }
         }
+        let playing = matches!(self.pairing.play_state, crate::play::warm::PlayState::Booting | crate::play::warm::PlayState::Playing);
+        let running = auto.sched.as_ref().is_some_and(|s| s.status(now_ms, &NoAreas, None).running.is_some());
+        if playing && !auto.playing {
+            // Play: nothing starts while the game runs; a piece under way is
+            // stopped and stays dirty, to come back as the chip after Stop.
+            auto.ask = false;
+            if let Some(s) = auto.sched.as_mut()
+                && !s.held()
+            {
+                s.hold();
+                auto.play_hold = true;
+            }
+            if running && let Some(job) = self.light_bake.running_job() {
+                let _ = self.light_bake_stop(job);
+            }
+        } else if !playing && auto.playing && auto.play_hold {
+            // Stop: dirty work asks; clean work lets go.
+            match auto.sched.as_mut() {
+                Some(s) if !s.dirty().is_clean() => auto.ask = true,
+                Some(s) => {
+                    s.resume();
+                    auto.play_hold = false;
+                }
+                None => auto.play_hold = false,
+            }
+        }
+        auto.playing = playing;
         if let Some(sched) = auto.sched.as_mut() {
+            if playing && auto.play_hold {
+                // `lighting.bake.auto {enabled: true}` resumes; the game still holds it.
+                sched.hold();
+            }
             sched.tick(now_ms, &mut JobRunner(self), &NoAreas, None);
         }
         self.light_bake.auto = auto;
+    }
+
+    /// The chip's **Bake**: the held background bake starts the dirty work.
+    pub fn light_bake_ask_accept(&mut self) {
+        let auto = &mut self.light_bake.auto;
+        auto.ask = false;
+        auto.play_hold = false;
+        if let Some(s) = auto.sched.as_mut() {
+            s.resume();
+        }
+    }
+
+    /// The chip's Esc or ✕: nothing bakes until the user asks (Bake
+    /// lightmaps, or `lighting.bake.auto {enabled: true}`).
+    pub fn light_bake_ask_dismiss(&mut self) {
+        self.light_bake.auto.ask = false;
     }
 
     /// `lighting.bake.status`: the background bake as the agent API says it.
@@ -278,6 +342,19 @@ impl App {
             Some(s) => s.status(now_ms, &NoAreas, None).json(),
             None => json!({"phase": "no_level", "words": null}),
         };
+        // A game is played (or its chip waits): the bake is held for Stop.
+        let held_for_play = auto.play_hold && auto.sched.as_ref().is_some_and(|s| !s.dirty().is_clean());
+        if auto.playing && held_for_play {
+            v["phase"] = json!("waiting_for_stop");
+            v["words"] = json!(WAITING_WORDS);
+        } else if auto.ask {
+            v["phase"] = json!("asking");
+            v["words"] = json!(ASK_WORDS);
+        } else if held_for_play {
+            v["phase"] = json!("held");
+        }
+        v["playing"] = json!(auto.playing);
+        v["ask"] = json!(auto.ask);
         v["enabled"] = json!(auto.enabled);
         v["map"] = json!(auto.map);
         v["scan_error"] = json!(auto.scan_error);
@@ -292,7 +369,13 @@ impl App {
         if !self.light_bake.auto.enabled {
             return None;
         }
-        self.light_bake.auto.words(now_ms)
+        let auto = &self.light_bake.auto;
+        let dirty = auto.play_hold && auto.sched.as_ref().is_some_and(|s| !s.dirty().is_clean());
+        match (dirty, auto.playing) {
+            (true, true) => Some(WAITING_WORDS.to_owned()),
+            (true, false) => Some(ASK_WORDS.to_owned()),
+            _ => auto.words(now_ms),
+        }
     }
 
     /// Pins the background bake's mode (`None`: by the level's size).

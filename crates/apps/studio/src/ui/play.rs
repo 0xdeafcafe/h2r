@@ -425,6 +425,7 @@ impl PlayUi {
         if app.session.map_name().is_none() {
             return;
         }
+        lighting_chip(ui, app);
         let revision = app.session.world_rev();
         if self.preview_kind.is_none_or(|(seen, _)| seen != revision) {
             let kind = app.session.source().and_then(|source| source.open().ok())
@@ -923,6 +924,27 @@ impl PlayUi {
 /// play, each picked from a list (`Play::bots`, `h2 play --editor --bots N`).
 /// The choice applies at the next start; `bots.add` and `bots.remove`
 /// change a running game's.
+/// The World's "Lighting out of date" chip, up after a Stop with edits the
+/// background bake held back (`Auto::ask`): **Bake** starts them, Esc or the
+/// close mark drops the ask and bakes nothing.
+fn lighting_chip(ui: &Ui, app: &mut App) {
+    if !app.light_bake.auto.ask {
+        return;
+    }
+    super::controls::readout(ui, crate::app::light_bake_auto::ASK_WORDS, None);
+    ui.same_line();
+    if super::controls::ghost(ui, "Bake", "lighting-ask-bake") {
+        app.light_bake_ask_accept();
+    }
+    ui.set_item_tooltip("Bake the lighting now");
+    ui.same_line();
+    let esc = !ui.io().want_text_input() && ui.is_key_pressed(Key::Escape);
+    if super::controls::ghost(ui, icon::CLOSE, "lighting-ask-dismiss") || esc {
+        app.light_bake_ask_dismiss();
+    }
+    ui.set_item_tooltip("Leave it; nothing bakes until you ask (Esc)");
+}
+
 fn bots_picker(ui: &Ui, play: &mut Play) {
     use boot::editor_bots::{Difficulty, Request};
     let count = play.bots.map_or(0, |b| b.count);
