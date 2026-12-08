@@ -61,14 +61,13 @@ pub struct GameViewUi {
 }
 
 impl GameViewUi {
-    /// Draws the picture, or why there is none. `header` is the game's map,
-    /// phase and the link plate's state.
+    /// Draws the picture, or why there is none. The game's state is the
+    /// bar's chip alone: no line of it above the picture.
     /// `viewport` lends the picture its tools, its gizmo and its settings.
     pub(super) fn draw(
         &mut self,
         ui: &Ui,
         app: &mut App,
-        header: &str,
         gpu: &mut Gpu<'_>,
         viewport: &mut ViewportView,
         wipe: Option<&mut f32>,
@@ -82,7 +81,6 @@ impl GameViewUi {
             ui.text_disabled("Start a game to see its picture.");
             return;
         }
-        ui.text(header);
         let Some(picture) = app.pairing.picture.as_mut() else { return };
         picture.poll(now);
         let stats = picture.stats(now);
@@ -656,9 +654,8 @@ pub fn line(stats: &Stats, still: bool) -> String {
     if still && matches!(stats.state, State::Open | State::Stalled) {
         return String::new();
     }
-    let size = stats
-        .size
-        .map_or_else(String::new, |[w, h]| format!("{w}x{h} · "));
+    // The picture's size is in the World's foot line, once.
+    let size = "";
     match &stats.state {
         State::Stalled => format!(
             "{size}no new frame for {:.1} s",
