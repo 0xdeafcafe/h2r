@@ -138,11 +138,13 @@ target, and each game type's readiness:
 - every starting location reaches every other along the mesh's links,
   per team and across;
 - islands of the mesh no starting location reaches, grouped by their
-  links (1 square unit or more); links from the reached mesh into
+  links (`MIN_ISLAND_AREA`, 1 square unit or more); islands wholly out
+  of the map go to `Report::outside`, information only: never a problem,
+  not in the panel, a dim blue dot in the viewport; links from the reached mesh into
   polygons with no way back, one per trap (a drop off a ledge into a
   pit);
-- lines between the eyes (0.6 units up) of starting locations not of
-  one team, at most 40 units apart, through the level collision's
+- lines between the eyes (0.6 units up) of starting locations of two
+  different teams (a neutral start is on no side), at most 40 units apart, through the level collision's
   triangles, for spawns in sight of each other;
 - what each built-in game type needs that the map lacks: the start
   gate's check on the census of the scenario's flags and starting
@@ -156,8 +158,10 @@ target, and each game type's readiness:
   (`0x14ef00` weighs every starting location by position) and every
   retail map puts all its starts on team 0 or on none. Territory markers
   that share an identifier are one territory (Coagulation's nine markers
-  are four), so the script's 1 to 8 limit counts identifiers
-  (`collapse_territories`).
+  are four), so the script's 1 to 8 limit counts identifiers. The count
+  is made in `forge_doc::labelled` (`FlagRow::identifier`, the flag's
+  `+0x14`), so the game's start gate, the lobby and Studio agree. The disc
+  tests `app::playtest_static::retail_tests` hold every retail map to it.
 
 The sight lines ignore the placed objects' collision. The thresholds
 are constants of `app::playtest_static`; none is measured yet.

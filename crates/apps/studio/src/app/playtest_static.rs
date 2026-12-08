@@ -57,7 +57,7 @@ pub const EYE: f32 = 0.6;
 pub const SIGHT_RANGE: f32 = 40.0;
 /// The least area (square world units) of an island that is reported:
 /// smaller slivers are the mesh builder's, not the map's.
-pub const MIN_ISLAND_AREA: f32 = 0.0;
+pub const MIN_ISLAND_AREA: f32 = 1.0;
 /// The least starting locations on the mesh any game type needs.
 pub const MIN_STARTS: usize = 2;
 /// The teams a census is checked for, and a team game type needs.
