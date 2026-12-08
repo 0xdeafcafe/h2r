@@ -1296,6 +1296,22 @@ impl Gathered {
 /// Distance kept for a ray that leaves the level.
 const SKY_DISTANCE: f32 = 1.0e4;
 
+/// Where each ray of a run is in the grouped batch: ray `k` is input ray
+/// `place[k]`, and grouped position `j` holds input ray `order[j]` (`None`:
+/// the batch went in as it came).
+pub(crate) fn slots(place: &[u32], order: Option<&[u32]>) -> Vec<u32> {
+    match order {
+        None => place.to_vec(),
+        Some(order) => {
+            let mut inverse = vec![0u32; order.len()];
+            for (j, &i) in order.iter().enumerate() {
+                inverse[i as usize] = j as u32;
+            }
+            par_map(place.len(), |k| inverse[place[k] as usize])
+        }
+    }
+}
+
 /// A run's rows as the device wrote them ([`crate::gpu_fold::Raw`]) as each
 /// point's [`Folded`]; a point's directions are kept only with `keep_dirs`.
 fn folded_rows(rows: &crate::gpu_fold::Raw, keep_dirs: bool) -> Vec<Folded> {
@@ -1745,16 +1761,7 @@ impl Tracer<'_, '_> {
                 let prepared = self.prepare(run);
                 let grouped = gpu.tracer.group(&prepared.rays);
                 // Ray `k` of the run is the grouped batch's `slot[k]`th.
-                let slot = match grouped.order() {
-                    None => prepared.place.clone(),
-                    Some(order) => {
-                        let mut inverse = vec![0u32; order.len()];
-                        for (j, &i) in order.iter().enumerate() {
-                            inverse[i as usize] = j as u32;
-                        }
-                        par_map(prepared.place.len(), |k| inverse[prepared.place[k] as usize])
-                    }
-                };
+                let slot = slots(&prepared.place, grouped.order());
                 let sky: Vec<u32> = prepared.shots.iter().map(|s| s.sky.unwrap_or(crate::gpu_fold::NONE)).collect();
                 phases.shoot += started.elapsed();
                 (prepared, grouped, slot, sky)
@@ -3074,6 +3081,33 @@ mod tests {
 
     /// The fold over every core, one map a worker cleared between points,
     /// is the fold of a fresh map a point, in order.
+    #[test]
+    fn the_slot_table_finds_each_ray_in_the_grouped_batch() {
+        let level = crate::rooms::level([4, 3], 3, 11);
+        let (mut lo, mut hi) = ([f32::INFINITY; 3], [f32::NEG_INFINITY; 3]);
+        for t in &level.tris {
+            for p in t.p {
+                for a in 0..3 {
+                    lo[a] = lo[a].min(p[a]);
+                    hi[a] = hi[a].max(p[a]);
+                }
+            }
+        }
+        let rays = crate::rays::proof(&level.tris, 20_000, 9);
+        // The transport's own order: a permutation standing for `place`.
+        let place: Vec<u32> = (0..rays.len() as u32).map(|k| (k * 7919) % rays.len() as u32).collect();
+        let mut seen = place.clone();
+        seen.sort_unstable();
+        assert!(seen.iter().copied().eq(0..rays.len() as u32));
+        let order = crate::group::order(&rays, lo, hi);
+        let moved = crate::group::gather(&rays, &order);
+        let slot = slots(&place, Some(&order));
+        for k in 0..rays.len() {
+            assert_eq!(moved[slot[k] as usize], rays[place[k] as usize], "{k}");
+        }
+        assert_eq!(slots(&place, None), place);
+    }
+
     #[test]
     fn the_fold_by_runs_is_the_serial_fold() {
         for n in [0, 1, FOLD_RUN - 1, FOLD_RUN, 5 * FOLD_RUN + 3, 3000] {

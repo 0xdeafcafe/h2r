@@ -982,10 +982,26 @@ fn the_device_fold_gives_the_cpu_folds_links() {
         .filter(|t| !t.p.iter().all(|p| p[2] == 3.0))
         .copied()
         .collect();
+    // The level's surfaces lie on whole numbers, on the surfel grid's cell
+    // edges (0.3 steps meet 0, 3, 6): a hit's cell there turns on the last
+    // bit of `origin + dir * t`, which the device rounds its own way (fused
+    // multiply-add, an approximate divide), and a hit in the cell beside
+    // the surfel's goes to the nearest surfel of 27 cells. Moved off the
+    // edges, the folds see the same cells.
+    let shift = [0.0437, 0.0711, 0.0523];
+    let tris: Vec<Tri> = tris
+        .into_iter()
+        .map(|mut t| {
+            for p in &mut t.p {
+                *p = [p[0] + shift[0], p[1] + shift[1], p[2] + shift[2]];
+            }
+            t
+        })
+        .collect();
     let masks = mask::Masks::new(&level.coverage);
     let world = World::new(tris, vec![GREY; 4], &masks);
     let sources = sky(1);
-    let receivers = floor([0.1, 0.1], [7.9, 7.9], 0.0, 24, 0);
+    let receivers = floor([0.1 + shift[0], 0.1 + shift[1]], [7.9 + shift[0], 7.9 + shift[1]], shift[2], 24, 0);
     let build = |fold| {
         transport::build_timed_on(
             Inputs {
