@@ -280,6 +280,17 @@ package ships it. Its key is a SHA-256 over the mesh, the tracer's
 triangles and coverage masks, the pages and their sizes, and
 `receivers_cache::VERSION`; a file of another key is baked over.
 
+`light_bake::prepare_receivers` writes the cache without the bake: it
+repacks the charts, draws each page, gives its edge receivers and resolves
+groups of pages (`PREPARE_GROUP_COVERED` covered texels a group) the way a
+bake's first run does, so the file is the one the bake would write. The
+lightmaps verb calls it on a thread beside the transport and the fit, which
+the receivers do not read; the bake then reads the cache and resolves
+nothing. Inside `receivers::resolve_traced` and `push_out` the rays of each
+block of `SEGMENT_BLOCK` texels are made on every core and listed in texel
+order, so the device is handed one large submission a block and the order of
+a serial run is kept.
+
 Pages are
 read and written one at a time in the bake's order, so the cache adds
 nothing to a group's bytes. A file that fails partway is deleted and made
