@@ -934,6 +934,9 @@ pub fn add_host_methods(agent: &agent::Agent) {
     // lighting.rebuild: pauses or resumes the rebuild at launch (game_render::auto_rebake).
     #[cfg(feature = "gpu")]
     agent.add_method(agent_proto::rebake::REBUILD, Access::Act, crate::lightmap_state::rebuild);
+    // lighting.live_only: holds Dynamic on its live, no-bake path (game_render::dynamic_prep).
+    #[cfg(feature = "gpu")]
+    agent.add_method(agent_proto::rebake::LIVE_ONLY, Access::Act, crate::dynamic_prep::live_only_method);
     // lighting.reload: rereads <data>/lightmaps after a bake with the game
     // open; the active BSP's world reloads, the map stays.
     #[cfg(feature = "gpu")]
