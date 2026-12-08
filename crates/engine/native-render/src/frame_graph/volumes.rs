@@ -49,7 +49,10 @@ fn lights_of(scene: &FrameScene, choice: &crate::light_choice::LightChoice, view
 /// index of the op it follows; none unless `lighting` is Evolved or
 /// Dynamic and `vol.on` ([`crate::volumes::runs`]).
 pub(crate) fn plan(ops: &[FrameOp], cameras: &Cameras, scene: &Arc<FrameScene>, lighting: Lighting) -> Vec<(usize, SlotAt, Box<dyn Stage>)> {
-    if !crate::volumes::runs(lighting) {
+    // Under a Lighting with no grid (Retail), the 3D sky's bodies still draw:
+    // a sky-only stage, lit by the sky tag's sun at the level's own time.
+    let sky_only = !crate::volumes::runs(lighting);
+    if sky_only && crate::sky_bodies::drawn().is_empty() {
         return Vec::new();
     }
     let anchors = last_stages(ops, before_transparents);
@@ -62,9 +65,9 @@ pub(crate) fn plan(ops: &[FrameOp], cameras: &Cameras, scene: &Arc<FrameScene>, 
     for (index, view) in anchors {
         let Some(camera) = cameras.get(view) else { continue };
         let Some(rect) = guest_rect(&camera) else { continue };
-        let lights = lights_of(scene, &choice, view);
+        let lights = if sky_only { Vec::new() } else { lights_of(scene, &choice, view) };
         let planar = cameras.view_fog(view).as_ref().and_then(crate::volumes::planar_row);
-        out.push((index, SlotAt { slot: Slot::AfterLights, view }, Box::new(VolumesStage { view, camera, rect, cut, lights, planar })));
+        out.push((index, SlotAt { slot: Slot::AfterLights, view }, Box::new(VolumesStage { view, camera, rect, cut, lights, planar, sky_only })));
     }
     out
 }
@@ -79,6 +82,8 @@ struct VolumesStage {
     lights: Vec<(u32, Light)>,
     /// The level's planar fog from the view's fog block, as density.
     planar: Option<[f32; 4]>,
+    /// No grid: only the 3D sky's bodies ([`crate::volumes_gpu::Volumes::encode_sky`]).
+    sky_only: bool,
 }
 
 impl Stage for VolumesStage {
@@ -89,7 +94,7 @@ impl Stage for VolumesStage {
     fn record(&mut self, t: &ExternalAttachments, _: &ViewInputs) -> StageWork {
         let eyes = crate::immersive::walk_eyes();
         // A two-eye draw has its grid only under `vol.vr`, until measured.
-        if eyes.is_some() && !crate::volumes::dials().vr {
+        if eyes.is_some() && !crate::volumes::dials().vr && !self.sky_only {
             return StageWork::Encoded(nothing());
         }
         let (Some(lens), Some(grid)) = (GridCamera::of(&self.camera), GridCamera::of(&crate::immersive::walk_cover_or(self.camera))) else {
@@ -115,6 +120,12 @@ impl Stage for VolumesStage {
         // The blocks are staged in the submission's upload ring and copied
         // in by the commands, ahead of the passes.
         let stage = |bytes: &[u8]| t.uploads.stage(&t.device, &t.queue, bytes);
+        if self.sky_only {
+            let Some(commands) = volumes.encode_sky(&t.device, &work, &stage) else {
+                return StageWork::Encoded(nothing());
+            };
+            return StageWork::Encoded(ExternalEncoded { ranges: 0, draws: 2, passes: 1, commands });
+        }
         let Some((commands, builds)) = volumes.encode(&t.device, &work, &stage) else {
             return StageWork::Encoded(nothing());
         };
