@@ -1938,7 +1938,8 @@ pub fn with_mips(s: &mut Shade) {
 /// The shade layers' gutter, made to agree with the finished `V`: every
 /// shade texel whose page texel no triangle covers (`covered`, row-major
 /// over the page) becomes the soft texel of `page`'s mip 0 `V` at that page
-/// texel, per sun. The bake's own gutter ([`fill_gutter`]) copies the
+/// texel, per sun; so does a covered texel whose drawn shade parts from
+/// that `V` by over [`OPPOSE_BAR`]. The bake's own gutter ([`fill_gutter`]) copies the
 /// neighbours' hard answers before the finish, so it parts from `V`, whose
 /// gutter the finish fills and stitches; a border drawn from these texels
 /// would read one over the shade and the other over `V`. Call it over the
@@ -1967,11 +1968,17 @@ pub fn rewrite_gutter(page: &mut lm::Page, covered: &[bool]) {
                     continue;
                 }
                 let b = py * pw + px;
-                if covered[b] {
-                    continue;
-                }
                 let vis = lm::snorm8_unpack(v[b][3]).clamp(0.0, 1.0);
-                layer[sy * w + sx] = unorm_pack(soft_texel(vis));
+                let t = &mut layer[sy * w + sx];
+                if covered[b] {
+                    // A covered texel keeps its answer unless the finish
+                    // turned `V` against it ([`OPPOSE_BAR`]): a sliver's
+                    // texel whose point lies off its triangle, stitched.
+                    if (shade_of(unorm_pair(*t), 1.0, 0.0) - vis).abs() <= OPPOSE_BAR {
+                        continue;
+                    }
+                }
+                *t = unorm_pack(soft_texel(vis));
             }
         }
     }
