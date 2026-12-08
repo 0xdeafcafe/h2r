@@ -19,8 +19,8 @@ The words, one each across the window and the guide:
 | Part | Scope | State |
 |---|---|---|
 | Global bar | global | **Search** (the search icon with its ⌘K key cap; opens Go to anything), **Workspace**, **Content**, **Engine**, **Package** (named for the write target), reload status, and at the right the active game and its session menu. `chain.get` reports the write target, the waiting count and the game under `global`. |
-| Documents | the two homes, then open editors | one strip: the **Scenario** \| **Tags** switch between the two homes at its left ([studio-redesign.md](studio-redesign.md#two-homes)), a divider, then the tag and tool tabs. The home shown and the document in front are raised with an accent rule. The Scenarios picker is in the bar's Content menu |
-| Chain | your path | breadcrumbs for followed links in the global bar (`ui/chain_row.rs`). The level tab represents the root scenario |
+| Documents | the two homes, then open editors | one row: the **World** \| **Tags** switch between the two homes at its left ([studio-redesign.md](studio-redesign.md#two-homes)), a divider, then the tag and tool tabs. The home shown and the document in front are raised with an accent rule. The Scenarios picker is in the bar's Content menu |
+| Chain | your path | breadcrumbs for followed links at the right end of the document row (`ui/chain_row.rs`, drawn by `ui/document_tabs.rs`). The level tab represents the root scenario |
 | Here | the Scenario home, or the Tags home | the scenario viewport, or the tag tree of every map and package |
 | Bench | one asset | the active editor. A tag of the open level stands beside the [Scenario tags column](#map-tags-column); tag forms include the edit line with its scope chip, a preview, Links and the fields |
 | Drawer | work waiting or running | Jobs (the edits not yet in the game, and generation), Problems, Console |
@@ -30,7 +30,7 @@ The words, one each across the window and the guide:
 ```text
  +-------------------------------------+-------------------------------------+
  | ⌕ ⌘K  Workspace ▾  Content ▾  Engine ▾  Unsaved content package ▾   • game ▾ |
- | Scenario  Tags  |  warthog This scenario   battle_rifle All scenarios      |
+ | World  Tags  |  warthog This scenario   battle_rifle All scenarios      |
  +-------------------------------------+-------------------------------------+
  | World      More ▾  Camera ▾  View ▾ | Outliner                      › | ▣ |
  |                                     +-------------------------------------+
@@ -50,6 +50,24 @@ panels sit where the user puts them, a layout is kept per workspace, and the
 lock keeps the arrangement as it is. While the layout is editable, drag a
 divider to size the two places it parts; the Scenario tags column beside a tag
 has a grip of its own.
+
+### Where each kind of item goes
+
+The header is the global bar and the document row; each kind of item has one
+place, and none is listed in two (`document_tabs.rs`, a test in
+`headless.rs`):
+
+| Item | Place |
+|---|---|
+| Menus (Workspace, Content, Engine, Package, the game's session) | the global bar, and nothing else |
+| The two homes, **World** and **Tags** | the switch at the left of the document row; the dock has no tab for either where both share a place |
+| Open maps and documents (a tag, a script, a session, a package) | the document row, after the switch, in open order |
+| Documents that do not fit | the **+n** menu at the end of the tabs; no tab is drawn past the window's edge |
+| Chain links | the right end of the document row, when the row is 640 points or wider |
+| A Map home tool | its icon on the place's rail, or a tab where the place has no rail ([Docking](#docking)) |
+| Drawer panels, the Inspector | tabs of the dock's places |
+| The viewport's own controls | the World toolbar, inside the World panel |
+
 
 ### Docking
 
