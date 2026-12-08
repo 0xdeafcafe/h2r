@@ -38,6 +38,7 @@ connection to hold `session.claim`.
 | `world.object.set`, `world.object.delete`, `world.object.respawn` | act | [Object edits](agent-api-sim.md#object-edits) |
 | `world.object.animate` | act | [`world.object.animate`](agent-api-input.md#worldobjectanimate) |
 | `world.placement.edit` | act | [Placement edits](agent-api-sim.md#placement-edits) |
+| `world.placement.fill` | act | [Placement fill](agent-api-sim.md#placement-fill) |
 | `world.ai` | read | [`world.ai`](agent-api-world.md#worldai) |
 | `world.pools` | read | [`world.pools`](agent-api-world.md#worldpools) |
 | `world.breakable` | read | [`world.breakable`](agent-api-world.md#worldbreakable-broken-glass) |
