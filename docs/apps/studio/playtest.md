@@ -1,7 +1,7 @@
-# Playtest: headless matches on the map being edited
+# Playtests and Simulations: headless matches on the map being edited
 
 Status: Design, in part built. `h2 sim`, its match and batch files, its reports, the spatial trace and its measures, and the bots are built ([sim.md](../../live/sim-bench/sim.md), "The spatial trace"; [bots.md](../../live/bots/bots.md)), and so are the static checks and `playtest.static`, and the runner's logic and `playtest.run`, `status`, `result` and `cancel` over a `Source` (the build, the bots' mesh and the sim) that tests fake. The overlays and the panel are built over the result the runner publishes, and so are `playtest.compare` and the difference layers. The real `Source`, the run on save and the pool are not built; with no `Source` connected `playtest.run` is refused.
-Code: `crates/apps/studio/src/app/playtest_static.rs` (the static checks), `crates/apps/studio/src/api/playtest.rs`, `crates/live/sim-bench/src/spatial.rs` (the trace and its measures), `crates/extensions/game-core/src/sim_glue.rs` (the observers), `crates/apps/studio/src/app/playtest.rs` (the runner, its `Source`, the baseline and `compare_runs`), `crates/live/sim-bench/src/spatial/compare.rs` (the comparison), `crates/apps/studio/src/app/playtest_shown.rs` (the result on show), `crates/apps/studio/src/viewport/playtest.rs` (the overlays), `crates/apps/studio/src/ui/playtest.rs` (the panel). Tests: `app::playtest_static::tests`, `api::tests::playtest_tests`, `sim::spatial::tests`, `app::playtest::tests`, `sim::spatial::compare::tests`, `viewport::playtest::tests`, `ui::playtest::tests`.
+Code: `crates/apps/studio/src/app/playtest_static.rs` (the static checks), `crates/apps/studio/src/api/playtest.rs`, `crates/live/sim-bench/src/spatial.rs` (the trace and its measures), `crates/extensions/game-core/src/sim_glue.rs` (the observers), `crates/apps/studio/src/app/playtest.rs` (the runner, its `Source`, the baseline and `compare_runs`), `crates/live/sim-bench/src/spatial/compare.rs` (the comparison), `crates/apps/studio/src/app/playtest_shown.rs` (the result on show), `crates/apps/studio/src/viewport/playtest.rs` (the overlays), `crates/apps/studio/src/ui/playtest.rs` (the panel), `crates/apps/studio/src/ui/simulation.rs` and `crates/apps/studio/src/app/simulation.rs` (the superbounce simulation). Tests: `app::playtest_static::tests`, `api::tests::playtest_tests`, `sim::spatial::tests`, `app::playtest::tests`, `sim::spatial::compare::tests`, `viewport::playtest::tests`, `ui::playtest::tests`, `ui::simulation::tests`, `app::simulation::tests`.
 Switch: none.
 
 While a map is being made, Studio plays it: bot matches on the current
@@ -115,7 +115,7 @@ A polygon is the bots' mesh polygon of the trace's index, so those layers
 draw only once the mesh has loaded (showing a playtest layer loads it).
 A measure refused for too few events draws nothing and `view.layers`
 gives its text in `refused`. A result marked stale keeps its marks at
-40% strength. The **Playtest** panel (a tab of the bottom dock) lists
+40% strength. The **Playtests and Simulations** panel (a tab of the bottom dock) lists
 the run, its flags, each refusal, the spawn rows, the distance histogram
 per weapon and a summary of flow, items and stuck, with a switch for each
 layer. A layer's marks are the bins of the measure, not the game's
@@ -166,15 +166,16 @@ are constants of `app::playtest_static`; none is measured yet.
 
 **Code**, `ui::playtest` (the panel), `app::playtest_static::Readiness`
 (when it runs) and `viewport::readiness` (the marks). With no playtest
-result on show, the **Playtest** tab is the level check, in plain words:
+result on show, the **Playtests and Simulations** tab is the level check, in plain words:
 
 ```
+ Walk here or press F5 to play; pick a game type below to launch it
  ⚠ Ready for 6 of 9 game types · 4 things to look at     Checked 2 s ago ⟳
  Game types
  ┌──────────────────────────────┐ ┌──────────────────────────────┐
  │ ✕ Capture the Flag Can't run │ │ ✓ Slayer               Ready │
  │ No flag for the Red team     │ │ Nothing missing. Bots can    │
- │ [Add flag]                   │ │ play it.                     │
+ │ [Add flag]                   │ │ play it.            [Play]   │
  └──────────────────────────────┘ └──────────────────────────────┘
  In the level
  ▾ Spawns in sight of an enemy spawn  2
@@ -186,6 +187,7 @@ result on show, the **Playtest** tab is the level check, in plain words:
 |---|---|
 | Summary | game types ready out of all built-in ones, and how many findings; when the check ran, and **Check again** |
 | Card, one per built-in game type | **Can't run**: a need the start gate refuses, or an objective a match cannot be won without. **Needs work**: only the bots' needs (the walkable floor, two spawns on it). **Ready**: nothing missing. Can't run cards come first |
+| Play | a **Play** button on each **Ready** card launches the level in that game type (`game.play {mode: "launch", variant}`, `App::launch_game_type`), as the Play bar's Launch does; a refusal is logged. The line over the summary says how to play: Walk here or F5 |
 | A need | a line in plain words; its technical text (the gate's, the script's error) on hover; a button when one placement fixes it |
 | Findings | a fold per kind with its count, a row each, up to 40; a click flies the camera there (a placement is selected and framed, a place on the floor framed 3 units round) |
 | Viewport | a dot per finding in its kind's colour (red: in sight, no floor; amber: off the floor, cut off, one way; blue: unreached floor); the picked one ringed with its line beside it |
@@ -209,6 +211,36 @@ The check runs on its own: after the map has sat unedited for 0.4 s
 a selection alone does not run it. It waits while the bots' mesh loads.
 The plain words live beside the agent API's: `Problem::plain`,
 `Need::text`, `Kind::heading`.
+
+### The superbounce simulation
+
+**Code**, `app::simulation` (the state and the calls), `ui::simulation`
+(the section). Under the findings, **Superbounce simulation** tries the
+level's superbounce spots in the game, a Spartan to each spot, and shows
+the engine's verdict as it comes:
+
+```
+ Bounce strips | Crouch spots     Unproven spots | All known spots | Selected spot
+ Spartans [15]     24 spots to try             [Run]
+ Trial 120 of 360 on 15 Spartans
+ Spot                 Tries   Result   Best
+ (12.0, 4.1, -1.2)    15 of 15 proven  launch 6.3 from 2.5
+ (-3.0, 8.0, 0.4)      6 of 15 trying
+ (7.5, 2.2, 1.0)       0 of 15 waiting                       [Save]
+```
+
+| Part | What it does |
+|---|---|
+| Choices | the kind (`drop` onto a strip, or `crouch`), the scope (spots not proven, every known spot, the spot selected in the World) and the Spartans (1 to 15: a game seats 15 bots). A run holds at most 26 strips or 66 crouch spots (the game's 400 trials a batch); the rest wait for another run, best score first |
+| Run | with no game paired, launches Superbounce with that many bots seated (`Pairing::bots_next`, the Game panel's Bots, a System Link lobby on this Mac) and starts when the game says its scan is ready; with a game already paired it asks at once and waits 15 s. It calls `superbounce.verify {kind, near, seats, save: false}`: the spots by where they stand (`near`), so Studio never depends on the game's scan order |
+| Watching | the game keeps running: the Spartans are teleported over each strip and fall into the cracks, in the Game panel's picture or its free camera. Studio polls `superbounce.verify_status {brief}` four times a second on its own thread |
+| World | each spot's post takes a state as its trials report, on the **Bot superbounce spots** layer: training (amber) while a Spartan is on it or it has tries, proven (green) when one launched, failed (dark red) when all its trials ran and none did; a waiting spot keeps its colour (`Session::set_spot_states`) |
+| Table | spot, tries (done of planned), result and best (a drop's launch speed and the height it fell from; a crouch's distance out); a click frames the spot in the World and selects it |
+| Stop | `superbounce.verify_cancel`: the Spartans are let go and nothing is written |
+| Save | after a finished run: `superbounce.verify_save` writes the proven and failed spots to the map's verified file, which the scan, the HUD and the bots read |
+
+The speed is the game's: it runs at 1x, and the game has no tick-rate
+control a run could ask for, so there is no 4x or fastest setting.
 
 ### How an edit gets in
 
