@@ -43,13 +43,16 @@ pub const FORMAT: wgpu::TextureFormat = crate::sun_world::FORMAT;
 pub const CUBE_FACES: usize = 6;
 /// The most layers the depth array is made with, whatever the device offers.
 pub const LAYER_CEILING: u32 = 1024;
-/// The most memory the depth array may take: 2 GiB, 512 faces at
+/// The most memory the depth array may take: 256 MiB, 64 faces at
 /// [`EDGE`] ([`face_budget`]), so a crowd of sphere lights cannot grow it
-/// to the gigabytes the device's layer limit alone would allow.
-pub const BYTE_BUDGET: u64 = 2 << 30;
-/// Frames the plan must need at most a quarter of the array's layers before
-/// [`LocalShadowMaps::prepare`] gives the rest back (about ten seconds at 60).
-pub const SHRINK_AFTER: u32 = 600;
+/// to the gigabytes the device's layer limit alone would allow. A plan that
+/// wants more faces keeps the lights ranked first ([`plan`]).
+pub const BYTE_BUDGET: u64 = 256 << 20;
+/// Layers the array grows by: a need is rounded up to a multiple of this.
+pub const GROW_STEP: u32 = 8;
+/// Frames the plan must need at most half the array's layers before
+/// [`LocalShadowMaps::prepare`] gives the rest back (about two seconds at 60).
+pub const SHRINK_AFTER: u32 = 120;
 
 /// The bytes one face's layer takes.
 pub const fn face_bytes() -> u64 {
@@ -227,16 +230,17 @@ pub fn layers_allowed(device_layers: u32) -> u32 {
 }
 
 /// The layers an array holding `capacity` is made with when the plan needs
-/// `need` and the device allows `device_layers`: the next power of two, so
-/// growth is rare, never past the allowance and never short of `need`.
+/// `need` and the device allows `device_layers`: `need` rounded up to a
+/// multiple of [`GROW_STEP`], never past the allowance and never short of
+/// `need`.
 pub fn grown(need: u32, device_layers: u32) -> u32 {
-    need.next_power_of_two().min(layers_allowed(device_layers)).max(need)
+    need.div_ceil(GROW_STEP).saturating_mul(GROW_STEP).min(layers_allowed(device_layers)).max(need)
 }
 
 /// Whether an array of `capacity` layers is to be shrunk, given `quiet`
-/// frames in a row that needed at most a quarter of it.
+/// frames in a row that needed at most half of it.
 pub fn shrinks(capacity: u32, need: u32, quiet: u32) -> bool {
-    capacity > 4 && need.saturating_mul(4) <= capacity && quiet >= SHRINK_AFTER
+    capacity > GROW_STEP && need.saturating_mul(2) <= capacity && quiet >= SHRINK_AFTER
 }
 
 /// A light offered to a view's plan: its datum, its source and how bright
@@ -475,7 +479,7 @@ pub struct LocalShadowMaps {
     /// The face rows of the frame's [`Plan`] (at least one, zeroed).
     pub faces: wgpu::Buffer,
     capacity: u32,
-    /// Frames in a row the plan needed a quarter of `capacity` or less.
+    /// Frames in a row the plan needed half of `capacity` or less.
     quiet: u32,
     /// The [`Published::generation`] of the array and buffers held now.
     generation: u64,
@@ -548,9 +552,10 @@ impl LocalShadowMaps {
         )
     }
 
-    /// Makes the depth array and buffers fit `plan`. The array grows by
-    /// doubling (capped at [`max_layers`]) and is given back when the plan
-    /// has needed a quarter of it or less for [`SHRINK_AFTER`] frames.
+    /// Makes the depth array and buffers fit `plan`. The array grows to
+    /// the need rounded up to a multiple of [`GROW_STEP`] (capped at
+    /// [`max_layers`]) and is given back when the plan has needed half of it
+    /// or less for [`SHRINK_AFTER`] frames.
     /// The light and face buffers are kept and grown to fit
     /// (`sun_tiles_gpu::room`): `plan`'s rows go into them as writes pushed
     /// to `writes`, run ahead of the passes that read them in their
@@ -561,7 +566,7 @@ impl LocalShadowMaps {
     pub fn prepare(&mut self, device: &wgpu::Device, plan: &Plan, writes: &mut Vec<crate::sun_tiles_gpu::BufferWrite>) -> bool {
         let need = plan.layers().max(1);
         let device_layers = device.limits().max_texture_array_layers;
-        self.quiet = if need.saturating_mul(4) <= self.capacity { self.quiet + 1 } else { 0 };
+        self.quiet = if need.saturating_mul(2) <= self.capacity { self.quiet + 1 } else { 0 };
         let resized = need > self.capacity || shrinks(self.capacity, need, self.quiet);
         if resized {
             let capacity = grown(need, device_layers);
@@ -680,19 +685,22 @@ mod tests {
     /// it stays until the next tick's offer replaces it.
     #[test]
     fn the_array_stays_within_the_limit_and_the_budget() {
-        assert_eq!(face_budget(), 512);
-        assert_eq!(layers_allowed(2048), 512, "the byte budget caps a roomy device");
-        assert_eq!(layers_allowed(100), 100, "the device's limit caps a small one");
+        assert_eq!(face_budget(), 64);
+        assert_eq!(layers_allowed(2048), 64, "the byte budget caps a roomy device");
+        assert_eq!(layers_allowed(30), 30, "the device's limit caps a small one");
         assert_eq!(layers_allowed(0), 1);
-        assert_eq!(grown(70, 2048), 128);
-        assert_eq!(grown(300, 2048), 512, "doubling stops at the budget");
-        assert_eq!(grown(65, 100), 100, "doubling never passes the device limit");
-        assert_eq!(grown(30, 2048), 32);
-        assert_eq!(grown(1, 2048), 1);
-        assert!(!shrinks(64, 20, SHRINK_AFTER), "a quarter is 16");
-        assert!(shrinks(64, 16, SHRINK_AFTER));
-        assert!(!shrinks(64, 16, SHRINK_AFTER - 1), "a brief lull keeps the array");
-        assert!(!shrinks(4, 1, SHRINK_AFTER), "a small array is not worth resizing");
+        assert_eq!(grown(70, 2048), 64, "the budget caps the rounding");
+        assert_eq!(grown(1, 2048), 8);
+        assert_eq!(grown(9, 2048), 16);
+        assert_eq!(grown(16, 2048), 16);
+        assert_eq!(grown(33, 2048), 40, "a multiple of eight, not a power of two");
+        assert_eq!(grown(30, 20), 30, "never short of the need");
+        assert_eq!(grown(17, 20), 20, "never past the device limit");
+        assert!(!shrinks(32, 17, SHRINK_AFTER), "half is 16");
+        assert!(shrinks(32, 16, SHRINK_AFTER));
+        assert!(!shrinks(32, 16, SHRINK_AFTER - 1), "a brief lull keeps the array");
+        assert!(!shrinks(8, 1, SHRINK_AFTER), "a small array is not worth resizing");
+        assert_eq!(SHRINK_AFTER, 120);
     }
 
     #[test]
