@@ -2860,6 +2860,8 @@ pub struct ProgramSet {
     /// ([`crate::options::texture_filtering_clamp`]) the groups' samplers
     /// were made for ([`ProgramSet::refilter`]).
     filtering: Option<u16>,
+    /// The cascade generation the groups were bound at ([`ProgramSet::refilter`]).
+    sun_generation: u64,
     /// The level's materials a game's shader families draw, bound
     /// ([`ProgramSet::install_family`]), in the order they were installed.
     families: Vec<Box<dyn crate::family::ShaderFamily>>,
@@ -2885,6 +2887,13 @@ const ARM_EVOLVED: usize = 2;
 const BICUBIC_AMBIENT: bool = true;
 
 /// What [`ProgramSet::install_bundle`] publishes.
+/// Where a kept bundle's baked layers 1 to 5 come back from.
+struct BakedFile {
+    path: std::path::PathBuf,
+    state_hash: content_hash::Sha256,
+    queue: wgpu::Queue,
+}
+
 struct BundleBatches {
     /// Per batch of the world, as `batch_groups`: shaded by the baked `V`
     /// (Retail, Evolved), by the cascades (Dynamic), and by the baked `V`
@@ -2895,14 +2904,19 @@ struct BundleBatches {
     /// `shade` crop ([`crate::bundle_world::page_block`]). Layers 1 to 5
     /// are the baked ones while `vectors` holds, else `dynamic.zero`.
     pages: HashMap<u16, ([wgpu::TextureView; 6], [wgpu::Buffer; 3])>,
-    /// The bundle the pages came from and the queue that uploads them, kept
+    /// The bundle's file, its state hash and the queue that uploads it, kept
     /// ([`ProgramSet::install_bundle_kept`]) so the baked layers 1 to 5 can be
-    /// dropped under Dynamic and uploaded again
-    /// ([`ProgramSet::sync_baked_layers`]). `None` holds them always.
-    source: Option<(Arc<level_packs::lightmap_bundle::Bundle>, wgpu::Queue)>,
+    /// dropped under Dynamic and read from the file again
+    /// ([`ProgramSet::sync_baked_layers`]); the bundle's texels are not kept.
+    /// `None` holds the layers always.
+    source: Option<BakedFile>,
     /// Whether the pages hold the baked layers 1 to 5 now
     /// ([`crate::bundle_world::layers_needed`]).
     vectors: bool,
+    /// The Lighting mode ([`crate::sun_world::receive_enabled`]: Dynamic or
+    /// not) the layers were last made to match, so an unchanged mode does
+    /// no work and a refused re-read is not tried every frame.
+    mode_dynamic: bool,
     /// Each page's chart remap ([`crate::bundle_world::upload_remap`]),
     /// which both arms bind: the live layers lie on the bundle page's
     /// layout as the baked ones do.
@@ -4124,6 +4138,7 @@ impl ProgramSet {
             frame_groups,
             batch_keys,
             filtering,
+            sun_generation: crate::sun_world::registered(device).map_or(0, |s| s.generation),
             families: Vec::new(),
             level_water: None,
             dropped,
@@ -4226,19 +4241,34 @@ impl ProgramSet {
     /// replaced by the one-texel zero layer under Dynamic. The bundle groups
     /// are bound again. Returns whether it changed them.
     pub(crate) fn sync_baked_layers(&mut self, device: &wgpu::Device) -> bool {
-        let want = crate::bundle_world::layers_needed(crate::sun_world::receive_enabled())[1];
+        let dynamic = crate::sun_world::receive_enabled();
         let Some(b) = self.bundle.as_mut() else { return false };
-        if b.vectors == want {
+        if b.mode_dynamic == dynamic {
             return false;
         }
-        let Some((source, queue)) = b.source.clone() else { return false };
+        b.mode_dynamic = dynamic;
+        let Some(want) = crate::bundle_world::vectors_step(b.vectors, dynamic) else { return false };
         let zero = b.dynamic.zero.clone();
-        for (number, (views, _)) in b.pages.iter_mut() {
-            if want {
-                let Some(page) = source.pages.iter().find(|p| p.index == u32::from(*number)) else { continue };
+        if want {
+            // Read from the file and dropped after the upload; refused, with
+            // the zero layers kept, when the file is not the installed bundle.
+            let Some(file) = &b.source else { return false };
+            let bundle = match crate::bundle_world::reread(&file.path, &file.state_hash) {
+                Ok(bundle) => bundle,
+                Err(why) => {
+                    logging::gap!((), "the baked lightmap layers are not read again: {why}; the world keeps drawing without them until the map reloads");
+                    return false;
+                }
+            };
+            let queue = file.queue.clone();
+            for (number, (views, _)) in b.pages.iter_mut() {
+                let Some(page) = bundle.pages.iter().find(|p| p.index == u32::from(*number)) else { continue };
                 let rest = crate::bundle_world::upload_vectors(device, &queue, page);
                 views[1..].clone_from_slice(&rest);
-            } else {
+            }
+            drop(bundle);
+        } else {
+            for (views, _) in b.pages.values_mut() {
                 views[1..].fill(zero.clone());
             }
         }
@@ -4287,10 +4317,14 @@ impl ProgramSet {
         // same points the groups are checked.
         self.sync_baked_layers(device);
         let clamp = crate::options::texture_filtering_clamp();
-        if clamp == self.filtering {
+        // The groups that bind the sun's cascades are made again when the
+        // array was built or freed ([`crate::sun_world::cascade_generation`]).
+        let sun = crate::sun_world::registered(device).map_or(0, |s| s.generation);
+        if clamp == self.filtering && sun == self.sun_generation {
             return false;
         }
         self.filtering = clamp;
+        self.sun_generation = sun;
         let (batch_groups, frame_groups) = bind_batches(device, &self.materials, &self.batch_keys, &self.pages);
         self.batch_groups = batch_groups;
         self.frame_groups = frame_groups;
@@ -4530,21 +4564,22 @@ impl ProgramSet {
         self.install_bundle_from(device, queue, world, bundle, None, k, to_sun, live)
     }
 
-    /// [`Self::install_bundle`] with `kept`, the same bundle held by an
-    /// `Arc`: the set keeps it, and holds the baked layers 1 to 5 only
-    /// while a Lighting value that reads them draws
-    /// ([`Self::sync_baked_layers`]). Under Dynamic they are not uploaded.
+    /// [`Self::install_bundle`] with `file`, the bundle's path: the set keeps
+    /// the path and the bundle's state hash, not the bundle, and holds the
+    /// baked layers 1 to 5 only while a Lighting value that reads them draws
+    /// ([`Self::sync_baked_layers`]), reading the file again when one does.
+    /// Under Dynamic they are not uploaded.
     pub fn install_bundle_kept(
         &mut self, device: &wgpu::Device, queue: &wgpu::Queue, world: &World,
-        kept: &Arc<level_packs::lightmap_bundle::Bundle>, k: [f32; 3], to_sun: Option<[f32; 3]>,
+        bundle: &level_packs::lightmap_bundle::Bundle, file: Option<&std::path::Path>, k: [f32; 3], to_sun: Option<[f32; 3]>,
         live: Option<&level_packs::live_bounce::LiveBounce>,
     ) -> Result<(), &'static str> {
-        self.install_bundle_from(device, queue, world, kept, Some(kept), k, to_sun, live)
+        self.install_bundle_from(device, queue, world, bundle, file, k, to_sun, live)
     }
 
     fn install_bundle_from(
         &mut self, device: &wgpu::Device, queue: &wgpu::Queue, world: &World,
-        bundle: &level_packs::lightmap_bundle::Bundle, kept: Option<&Arc<level_packs::lightmap_bundle::Bundle>>,
+        bundle: &level_packs::lightmap_bundle::Bundle, file: Option<&std::path::Path>,
         k: [f32; 3], to_sun: Option<[f32; 3]>, live: Option<&level_packs::live_bounce::LiveBounce>,
     ) -> Result<(), &'static str> {
         use level_packs::lightmap_bundle::{HALO2_VECTOR_SCALE, Transfer};
@@ -4572,8 +4607,9 @@ impl ProgramSet {
             pages: HashMap::new(),
             // Without the bundle kept the layers cannot come back: all
             // are held. With it, the vectors wait for a value that reads them.
-            vectors: kept.is_none() || crate::bundle_world::layers_needed(crate::sun_world::receive_enabled())[1],
-            source: kept.map(|b| (Arc::clone(b), queue.clone())),
+            vectors: file.is_none() || crate::bundle_world::layers_needed(crate::sun_world::receive_enabled())[1],
+            mode_dynamic: crate::sun_world::receive_enabled(),
+            source: file.map(|path| BakedFile { path: path.to_owned(), state_hash: bundle.manifest.state_hash, queue: queue.clone() }),
             remaps: HashMap::new(),
             live_ambient: HashMap::new(),
             live_normal: HashMap::new(),

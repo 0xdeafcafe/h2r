@@ -212,6 +212,26 @@ pub const fn layers_needed(dynamic: bool) -> [bool; 6] {
     [true, !dynamic, !dynamic, !dynamic, !dynamic, !dynamic]
 }
 
+/// What a switch of Lighting value does to the baked layers 1 to 5:
+/// `Some(true)` reads them from the bundle's file and uploads them,
+/// `Some(false)` drops them for the zero layer, `None` leaves them as they
+/// are (`held` already is what `dynamic` needs).
+pub const fn vectors_step(held: bool, dynamic: bool) -> Option<bool> {
+    let want = layers_needed(dynamic)[1];
+    if held == want { None } else { Some(want) }
+}
+
+/// The bundle at `path`, read again for a mode that reads its baked layers,
+/// when it is still the one installed: its state hash is `state_hash`. A
+/// file that is gone, unreadable or of another state is refused.
+pub fn reread(path: &std::path::Path, state_hash: &content_hash::Sha256) -> Result<Bundle, String> {
+    let bundle = Bundle::read(path).map_err(|e| format!("{} does not read ({e})", path.display()))?;
+    if bundle.manifest.state_hash != *state_hash {
+        return Err(format!("{} is another state ({}, not the installed {state_hash})", path.display(), bundle.manifest.state_hash));
+    }
+    Ok(bundle)
+}
+
 /// `page`'s `ambient` layer with all its mips.
 pub fn upload_ambient(device: &wgpu::Device, queue: &wgpu::Queue, page: &Page) -> wgpu::TextureView {
     let levels: Vec<Vec<u8>> = page.mips.iter().map(|l| layer_bytes(l, 0)).collect();
@@ -380,6 +400,43 @@ pub static DRAWN: DrawTally = DrawTally::new();
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A switch reads the layers back only into a mode that reads them, and
+    /// drops them only out of one that does not.
+    #[test]
+    fn a_switch_reads_or_drops_only_on_a_change() {
+        assert_eq!(vectors_step(true, false), None, "Retail holding them keeps them");
+        assert_eq!(vectors_step(false, true), None, "Dynamic without them keeps none");
+        assert_eq!(vectors_step(true, true), Some(false), "Dynamic drops them");
+        assert_eq!(vectors_step(false, false), Some(true), "Retail or Evolved reads them back");
+    }
+
+    fn written(state: u8, name: &str) -> std::path::PathBuf {
+        use level_packs::lightmap_bundle::{Level, Manifest, Page, Transfer, rgb9e5_pack};
+        let level = Level { ambient: vec![rgb9e5_pack([0.5; 3])], sh: [vec![[0; 4]], vec![[0; 4]], vec![[0; 4]]], suns: Vec::new() };
+        let mut manifest = Manifest::new("reread", 0, 0, 0, content_hash::Sha256([state; 32]), "draft", 1, Vec::new());
+        manifest.transfer = Some(Transfer::Linear);
+        let bundle = Bundle { manifest, pages: vec![Page { index: 0, width: 1, height: 1, mips: vec![level], shade: None }], sh_pages: Vec::new(), streams: Vec::new() };
+        let dir = std::env::temp_dir().join(format!("h2-reread-{}-{name}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("bundle.h2lm");
+        bundle.write(&path).unwrap();
+        path
+    }
+
+    /// The file is read again only while it is the installed bundle: a
+    /// bundle whose state hash changed, or a missing file, is refused.
+    #[test]
+    fn a_bundle_whose_hash_changed_is_not_read_again() {
+        let path = written(7, "hash");
+        let read = reread(&path, &content_hash::Sha256([7; 32])).expect("the installed bundle reads");
+        assert_eq!(read.pages.len(), 1);
+        let why = reread(&path, &content_hash::Sha256([8; 32])).expect_err("another state is refused");
+        assert!(why.contains("another state"), "{why}");
+        std::fs::remove_file(&path).unwrap();
+        assert!(reread(&path, &content_hash::Sha256([7; 32])).is_err(), "a missing file is refused");
+        std::fs::remove_dir(path.parent().unwrap()).unwrap();
+    }
 
     /// Dynamic holds the ambient alone; every other value holds all six.
     #[test]

@@ -883,7 +883,7 @@ impl GpuWorld {
         Some(SunFrame {
             writes,
             pass: SunPass {
-                shared: sun.shared.clone(),
+                shared: crate::sun_world::current(&sun.device, &sun.shared),
                 depth_draws: Arc::clone(&sun.depth),
                 geometry: sun.geometry.clone(),
                 casters: Vec::new(),
@@ -948,6 +948,13 @@ impl GpuWorld {
         lights: &[crate::local_shadows::Candidate],
     ) -> Option<SunFrame> {
         let sun = self.sun.as_ref()?;
+        // The cascade array exists from the first frame of a mode that draws
+        // it (`sun_world::sync_cascades`, run by the frame graph); the
+        // holder's copy is replaced when the array was made again.
+        let shared = crate::sun_world::current(&sun.device, &sun.shared);
+        if !shared.built {
+            return None;
+        }
         // The true sun (the sky's) and what casts: the sun, or past its
         // setting the moon (dynamic-live-gi.md, "Day and night").
         let light = self.note_light()?;
@@ -1105,7 +1112,7 @@ impl GpuWorld {
         Some(SunFrame {
             writes,
             pass: SunPass {
-                shared: sun.shared.clone(),
+                shared,
                 depth_draws: Arc::clone(&sun.depth),
                 geometry: sun.geometry.clone(),
                 casters,

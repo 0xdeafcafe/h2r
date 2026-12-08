@@ -325,13 +325,33 @@ pub struct SunShared {
     /// A black page: the direct page of a batch the sun does not light,
     /// and of every batch while the row is not Dynamic.
     pub black: wgpu::TextureView,
+    /// The cascade generation ([`cascade_generation`]) this array was made
+    /// at: a holder of a group over [`Self::map`] makes it again when the
+    /// generation changes ([`Keyed`]).
+    pub generation: u64,
+    /// Whether [`Self::map`] is the full cascade array (false: the
+    /// one-texel placeholder a mode that draws no cascades binds).
+    pub built: bool,
 }
 
 impl SunShared {
+    /// The full cascade array (3 layers of `EDGE` squared, 48 MiB), at the
+    /// current generation.
     pub fn new(device: &wgpu::Device, queue: &wgpu::Queue) -> Self {
+        Self::make(device, queue, EDGE, None, cascade_generation(), true)
+    }
+
+    /// The same resources with a one-texel cascade array: what a holder
+    /// binds until [`sync_cascades`] builds the real one.
+    fn placeholder(device: &wgpu::Device, queue: &wgpu::Queue, generation: u64) -> Self {
+        Self::make(device, queue, 1, None, generation, false)
+    }
+
+    /// `kept`'s block, sampler and black page with a new cascade array.
+    fn make(device: &wgpu::Device, queue: &wgpu::Queue, edge: u32, kept: Option<&SunShared>, generation: u64, built: bool) -> Self {
         let texture = device.create_texture(&wgpu::TextureDescriptor {
             label: Some("sun cascades"),
-            size: wgpu::Extent3d { width: EDGE, height: EDGE, depth_or_array_layers: CASCADES as u32 },
+            size: wgpu::Extent3d { width: edge, height: edge, depth_or_array_layers: CASCADES as u32 },
             mip_level_count: 1,
             sample_count: 1,
             dimension: wgpu::TextureDimension::D2,
@@ -355,6 +375,9 @@ impl SunShared {
                 })
             })
             .collect();
+        if let Some(k) = kept {
+            return Self { block: k.block.clone(), map, layers: Arc::new(layers), compare: k.compare.clone(), black: k.black.clone(), generation, built };
+        }
         let block = device.create_buffer(&wgpu::BufferDescriptor {
             label: Some("sun block"),
             size: std::mem::size_of::<SunBlock>() as u64,
@@ -377,7 +400,7 @@ impl SunShared {
             &crate::gpu::Image::from_levels(vec![(1, 1, vec![0; 4])]).expect("one black texel"),
             "sun black page",
         );
-        Self { block, map, layers: Arc::new(layers), compare, black }
+        Self { block, map, layers: Arc::new(layers), compare, black, generation, built }
     }
 
     /// The layout entries a program with a sun stage adds to its texture
@@ -531,17 +554,96 @@ pub fn direct_share(lighting: Option<&frame_scene::Lighting>) -> f32 {
     (direct / total).clamp(0.0, 1.0)
 }
 
-/// Each device's [`SunShared`], made when a world with a sun bake loads
-/// and read where a sun program's texture groups are made.
+/// Each device's [`SunShared`]: made with a placeholder cascade array when a
+/// world with a sun bake loads and read where a sun program's texture groups
+/// are made; the real array is built by [`sync_cascades`].
 static SHARED: std::sync::Mutex<Vec<(wgpu::Device, SunShared)>> = std::sync::Mutex::new(Vec::new());
 
-/// `device`'s sun resources, made at the first call.
+static CASCADE_GENERATION: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+
+/// Counts the builds and frees of the cascade array ([`sync_cascades`]). A
+/// group over [`SunShared::map`] is stale when its generation differs.
+pub fn cascade_generation() -> u64 {
+    CASCADE_GENERATION.load(std::sync::atomic::Ordering::Relaxed)
+}
+
+/// Whether a Lighting value draws the sun's cascades: Dynamic's world stage
+/// does ([`crate::gpu::GpuWorld::sun_frame`]); Retail and Evolved read none
+/// (Evolved's bounce frame draws no cascade).
+pub const fn cascades_needed(dynamic: bool) -> bool {
+    dynamic
+}
+
+/// What a mode switch does to the cascade array: `Some(true)` builds it,
+/// `Some(false)` frees it, `None` leaves it (`built` already is `want`).
+pub const fn cascade_step(built: bool, dynamic: bool) -> Option<bool> {
+    if built == cascades_needed(dynamic) { None } else { Some(cascades_needed(dynamic)) }
+}
+
+/// Builds the cascade array on the first frame of a mode that draws it and
+/// frees it on a switch away, bumping [`cascade_generation`] both times.
+/// Nothing happens (no allocation, no bump) while the mode is unchanged.
+/// Returns whether it changed the array.
+pub fn sync_cascades(device: &wgpu::Device, queue: &wgpu::Queue) -> bool {
+    let mut all = SHARED.lock().unwrap_or_else(|e| e.into_inner());
+    let Some((_, held)) = all.iter_mut().find(|(d, _)| d == device) else { return false };
+    let Some(build) = cascade_step(held.built, receive_enabled()) else { return false };
+    let generation = CASCADE_GENERATION.fetch_add(1, std::sync::atomic::Ordering::Relaxed) + 1;
+    *held = if build {
+        SunShared::make(device, queue, EDGE, Some(held), generation, true)
+    } else {
+        SunShared::make(device, queue, 1, Some(held), generation, false)
+    };
+    true
+}
+
+/// `held`, or `device`'s resources when their cascades were made again
+/// since `held` was taken ([`cascade_generation`]).
+pub fn current(device: &wgpu::Device, held: &SunShared) -> SunShared {
+    match registered(device) {
+        Some(now) if now.generation != held.generation => now,
+        _ => held.clone(),
+    }
+}
+
+/// A value made from the cascades, made again when [`cascade_generation`]
+/// has changed since it was.
+pub struct Keyed<T> {
+    generation: u64,
+    value: Option<T>,
+}
+
+impl<T> Default for Keyed<T> {
+    fn default() -> Self {
+        Self { generation: 0, value: None }
+    }
+}
+
+impl<T> Keyed<T> {
+    /// The value made at `generation`; `make` runs on the first call and
+    /// whenever `generation` is not the one the value was made at.
+    pub fn get(&mut self, generation: u64, make: impl FnOnce() -> T) -> &T {
+        if self.value.is_none() || self.generation != generation {
+            self.value = Some(make());
+            self.generation = generation;
+        }
+        self.value.as_ref().expect("made above")
+    }
+}
+
+/// `device`'s sun resources, made at the first call (with the placeholder
+/// cascades, until [`sync_cascades`]).
 pub fn shared(device: &wgpu::Device, queue: &wgpu::Queue) -> SunShared {
     let mut all = SHARED.lock().unwrap_or_else(|e| e.into_inner());
     if let Some((_, s)) = all.iter().find(|(d, _)| d == device) {
         return s.clone();
     }
-    let made = SunShared::new(device, queue);
+    let mut made = SunShared::placeholder(device, queue, cascade_generation());
+    // A first call in a mode that draws cascades builds them at once.
+    if cascades_needed(receive_enabled()) {
+        let generation = CASCADE_GENERATION.fetch_add(1, std::sync::atomic::Ordering::Relaxed) + 1;
+        made = SunShared::make(device, queue, EDGE, Some(&made), generation, true);
+    }
     all.push((device.clone(), made.clone()));
     made
 }
@@ -1236,6 +1338,27 @@ pub fn coalesce(parts: impl IntoIterator<Item = (u32, u32)>) -> Vec<Range<u32>> 
 
 #[cfg(test)]
 mod tests {
+    /// Only Dynamic draws the cascades; a switch builds or frees them once.
+    #[test]
+    fn cascades_follow_the_mode() {
+        assert!(cascades_needed(true) && !cascades_needed(false));
+        assert_eq!(cascade_step(false, true), Some(true), "Dynamic builds them");
+        assert_eq!(cascade_step(true, false), Some(false), "a switch away frees them");
+        assert_eq!(cascade_step(true, true), None);
+        assert_eq!(cascade_step(false, false), None);
+    }
+
+    /// A holder's value is made again when the generation changes, and only then.
+    #[test]
+    fn a_keyed_value_follows_the_generation() {
+        let mut made = 0;
+        let mut held: Keyed<u32> = Keyed::default();
+        assert_eq!(*held.get(1, || { made += 1; 10 }), 10);
+        assert_eq!(*held.get(1, || { made += 1; 11 }), 10, "the same generation keeps it");
+        assert_eq!(*held.get(2, || { made += 1; 12 }), 12, "a new generation makes it again");
+        assert_eq!(made, 2);
+    }
+
     use super::*;
 
     /// A face's clip volume: a sphere inside or straddling a plane meets
