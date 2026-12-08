@@ -91,7 +91,10 @@ One game session per Studio instance, launched (the UI) or connected (agents onl
   paused, for the next Play), `live_world` (default true: opening a map
   boots its game at rest so Play drops in at once, [game-view.md](../game-view.md#the-game-at-rest)),
   `game_audio` (default false: the own game opens its audio device; a game
-  at rest starts again with the change) and `spawn` (`auto`, `level`, `resume`, `camera` or
+  at rest starts again with the change), `live_only` (default true: the own
+  game holds Lighting Dynamic on its live, no-bake path and never bakes
+  bounce light; a running game is told `lighting.live_only {on}` at once, a
+  new one starts with `--editor-live-only`; `play.state` reports it) and `spawn` (`auto`, `level`, `resume`, `camera` or
   `selection`). `play.state` reads where Studio's own game is: `idle`,
   `booting`, `playing` or `warm` ([game-view.md](../game-view.md), "Play and
   the warm game"). `game.stop` ends the game even when it would be kept.
