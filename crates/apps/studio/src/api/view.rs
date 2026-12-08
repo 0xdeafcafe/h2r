@@ -302,6 +302,28 @@ pub fn layers(app: &mut App, p: &P) -> Reply {
 
 pub fn snapshot(gpu: &Gpu, app: &mut App, p: &P) -> Reply {
     super::scenario::open(app)?;
+    // The World is the game's picture (docs/apps/studio/frame.md, "One
+    // World"): a picture from the World's own camera is the game's frame
+    // the pane shows, at the game's size. A camera of the call's own or an
+    // ortho measuring picture is drawn offscreen (`source: studio`).
+    let own_camera = p.has("camera") || p.opt_str("projection")?.is_some_and(|s| s != "perspective");
+    if !own_camera
+        && app.world_shown().source == crate::app::world::Source::Game
+        && app.pairing.picture.as_ref().is_some_and(|pic| pic.frame().is_some())
+    {
+        let mut params = serde_json::Map::new();
+        if let Some(out) = p.opt_str("out")? {
+            params.insert("out".into(), json!(out));
+        } else {
+            let out = studio_proto::output_dir().join("view").join(format!("{}.png", app.loaded_map().unwrap_or("map")));
+            params.insert("out".into(), json!(out.display().to_string()));
+        }
+        let params = Value::Object(params);
+        let mut reply = super::game::snapshot(app, &P(&params))?;
+        reply["source"] = json!("game");
+        reply["camera"] = camera_json(app.session.camera());
+        return Ok(reply);
+    }
     let size = size_param(p, [960, 540])?;
     let mut cam = *app.session.camera();
     cam.ortho = None;
@@ -357,6 +379,7 @@ pub fn snapshot(gpu: &Gpu, app: &mut App, p: &P) -> Reply {
         "renderer": RENDERER,
         "sha256": super::shader::sha256_hex(&bytes),
         "picture": picture_json(picture.as_ref()),
+        "source": "studio",
     });
     if let Some(o) = ortho {
         reply["projection"] = json!("ortho");
