@@ -67,8 +67,6 @@ pub struct Sync {
     sent: Option<(u64, Value)>,
     /// The Clouds row last sent and the pairing it went to.
     row: Option<(u64, bool)>,
-    /// The sky choice the last frame saw, to find the frame it became 3D.
-    seen_sky: Option<SkyChoice>,
     /// The map whose saved ring has been checked against the drawn band.
     refit_for: Option<String>,
 }
@@ -113,16 +111,6 @@ impl Sync {
         Ok(true)
     }
 
-    /// Once a frame, with the panel's sky choice: `true` on the frame the
-    /// choice became the 3D sky (chosen, or read from the map's saved
-    /// environment) while the lighting is not Dynamic, the only lighting that
-    /// draws it. The caller then chooses Dynamic and says so; a Lighting
-    /// chosen later stays the owner's.
-    pub fn sky_needs_dynamic(&mut self, sky: SkyChoice, lighting_is_dynamic: bool) -> bool {
-        let became = sky == SkyChoice::Threed && self.seen_sky != Some(SkyChoice::Threed);
-        self.seen_sky = Some(sky);
-        became && !lighting_is_dynamic
-    }
 
     /// Once a frame, with the pairing the game is on and the panel's state:
     /// sends `render.environment` when it differs from what the game was
@@ -175,15 +163,6 @@ impl Play {
         let clouds_on = !e.cloud_removed && sky_clouds::get().is_some();
         let sky = e.draft.sky;
         let pairing = self.pairing_id;
-        // The 3D sky draws under Lighting Dynamic only: when it becomes the
-        // choice (a click, or a map saved with it) under another lighting,
-        // Dynamic is chosen and the console says why.
-        let engine = &mut app.pairing.engine;
-        let dynamic = engine.lighting_shown() == super::engine::Lighting::Dynamic;
-        if app.pairing.env.sky_needs_dynamic(sky, dynamic) {
-            app.pairing.engine.choose_lighting(super::engine::Lighting::Dynamic);
-            app.info("3D sky: Lighting Dynamic chosen, the only lighting that draws it".to_owned());
-        }
         // A saved ring from the card-based survey is refitted once per map.
         if let Some(map) = app.pairing.environment.map.clone()
             && sky == SkyChoice::Threed

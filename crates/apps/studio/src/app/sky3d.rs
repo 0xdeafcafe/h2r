@@ -79,15 +79,8 @@ pub fn choose(app: &mut App, choice: SkyChoice) -> Result<String, String> {
         d.sky = choice;
         d.bodies = bodies;
     });
-    // The 3D sky is drawn under Lighting Dynamic only (Retail and Evolved
-    // keep the painted sky), and a game starts under its own lighting
-    // (`Engine::lighting`), so choosing it chooses Dynamic when that is not
-    // what the game runs.
-    let engine = &mut app.pairing.engine;
-    if choice == SkyChoice::Threed && engine.lighting_shown() != crate::play::engine::Lighting::Dynamic {
-        engine.choose_lighting(crate::play::engine::Lighting::Dynamic);
-        said.push_str(" (Lighting Dynamic, which draws it)");
-    }
+    // The 3D sky draws under every Lighting; only Dynamic relights the level
+    // from the live sun, so the choice leaves the Lighting as it is.
     Ok(said)
 }
 

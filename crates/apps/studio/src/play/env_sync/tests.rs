@@ -121,19 +121,6 @@ fn the_clouds_row_is_put_on_a_new_game_and_follows_the_layer() {
 }
 
 #[test]
-fn the_3d_sky_chooses_dynamic_once_when_it_becomes_the_choice() {
-    let mut s = Sync::default();
-    assert!(!s.sky_needs_dynamic(SkyChoice::Original, false));
-    assert!(s.sky_needs_dynamic(SkyChoice::Threed, false), "chosen under Retail: Dynamic");
-    assert!(!s.sky_needs_dynamic(SkyChoice::Threed, false), "a Lighting chosen after stays the owner's");
-    assert!(!s.sky_needs_dynamic(SkyChoice::Original, false));
-    assert!(!s.sky_needs_dynamic(SkyChoice::Threed, true), "already Dynamic: nothing to do");
-    // A map saved with the 3D sky, on the first frame, under Retail.
-    let mut fresh = Sync::default();
-    assert!(fresh.sky_needs_dynamic(SkyChoice::Threed, false));
-}
-
-#[test]
 fn a_change_is_sent_at_once_with_sky_bodies_and_clouds_together() {
     let t = Temp::new("env-once");
     let mut game = StageGame::new(&t.0);
