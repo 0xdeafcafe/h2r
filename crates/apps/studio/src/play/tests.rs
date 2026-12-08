@@ -1938,9 +1938,9 @@ fn a_loading_game_still_reports_its_load_and_refusals_stay_quiet() {
     );
 }
 
-/// **End test** and the Stop request give the World back to the map: the
-/// live view is off, the picture is no longer shown and the input is
-/// Studio's (docs/apps/studio/game-view.md, "In the viewport").
+/// **End test** and the Stop request give the World back to editing: it
+/// stays the game's picture (docs/apps/studio/frame.md, "One World") and
+/// the input is Studio's (docs/apps/studio/game-view.md, "In the viewport").
 #[test]
 fn stop_returns_the_world_to_the_map() {
     use crate::app::world::Source;
@@ -1949,8 +1949,7 @@ fn stop_returns_the_world_to_the_map() {
     app.pairing.input.request_capture();
     play.request(Request::Stop);
     play.update(&mut app);
-    assert_eq!(app.frame.world.asked, Source::Draft);
-    assert_eq!(app.world_shown().source, Source::Draft);
+    assert_eq!(app.frame.world.asked, Source::Game, "the World stays the game's picture");
     assert!(!app.pairing.input.captured(), "the input goes back to Studio");
 }
 
