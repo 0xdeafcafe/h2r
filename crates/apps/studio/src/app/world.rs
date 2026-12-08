@@ -110,6 +110,7 @@ impl super::App {
     /// Rendering options leave simulation in its current state.
     pub fn world_release(&mut self) {
         if std::mem::take(&mut self.pairing.held) {
+            self.pairing.figure = None;
             self.pairing.requests.push(crate::play::pair::Request::Resume);
         }
     }
