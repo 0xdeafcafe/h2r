@@ -675,3 +675,65 @@ fn a_drop_s_entry_is_where_it_landed_and_the_height_it_fell() {
 fn the_drops_primed_word_is_the_verifiers() {
     assert_eq!(sim_bench::drops::PRIMED, PRIMED);
 }
+
+// ---- many seats ----
+
+fn strips(n: usize) -> Vec<Spot> {
+    (0..n).map(|i| strip([i as f32 * 5.0, 0.0, 2.0], 1.0 - i as f32 * 0.01)).collect()
+}
+
+#[test]
+fn spots_spread_across_seats_a_spartan_a_spot() {
+    let p = plan::plan(&ask("drop"), &strips(6)).unwrap();
+    let q = plan::assign(&p.trials, 3);
+    assert_eq!(q.len(), 3);
+    // Each spot's trials stay on one seat; the seats share the spots evenly.
+    for (seat, queue) in q.iter().enumerate() {
+        let spots: std::collections::BTreeSet<_> = queue.iter().map(|&t| p.trials[t].spot).collect();
+        assert_eq!(spots.len(), 2, "seat {seat}");
+        assert!(queue.windows(2).all(|w| w[0] < w[1]), "plan order");
+    }
+    let mut all: Vec<usize> = q.concat();
+    all.sort_unstable();
+    assert_eq!(all, (0..p.trials.len()).collect::<Vec<_>>(), "every trial once");
+}
+
+#[test]
+fn fewer_spots_than_seats_deal_the_trials_round_robin() {
+    let p = plan::plan(&ask("drop"), &strips(2)).unwrap();
+    let q = plan::assign(&p.trials, 5);
+    assert!(q.iter().all(|s| !s.is_empty()), "every seat has work");
+    let lens: Vec<usize> = q.iter().map(Vec::len).collect();
+    assert!(lens.iter().max().unwrap() - lens.iter().min().unwrap() <= 1, "{lens:?}");
+}
+
+#[test]
+fn idle_seats_steal_from_the_longest_queue() {
+    assert_eq!(plan::assign(&[], 4), vec![Vec::<usize>::new(); 4]);
+    assert_eq!(plan::steal_from(&[0, 5, 2], 0), Some(1));
+    assert_eq!(plan::steal_from(&[0, 0, 0], 0), None);
+    assert_eq!(plan::steal_from(&[3, 0], 0), None, "never from itself");
+}
+
+#[test]
+fn near_picks_the_scan_s_spots_by_where_they_stand() {
+    let spots = strips(4);
+    let p = plan::plan(
+        &VerifyParams {
+            near: Some(vec![[10.05, 0.0, 2.0], [0.0, 0.0, 2.0]]),
+            ..ask("drop")
+        },
+        &spots,
+    )
+    .unwrap();
+    let stands: Vec<_> = p.targets.iter().map(|t| t.spot.stand[0]).collect();
+    assert_eq!(stands, [0.0, 10.0], "best first, the scan's order");
+    assert!(p.config.save, "a scan spot is saved");
+    for bad in [
+        VerifyParams { near: Some(vec![[99.0, 0.0, 0.0]]), ..ask("drop") },
+        VerifyParams { near: Some(vec![]), ..ask("drop") },
+        VerifyParams { near: Some(vec![[0.0; 3]]), spots: Some(vec![0]), ..ask("drop") },
+    ] {
+        assert!(plan::plan(&bad, &spots).is_err());
+    }
+}
