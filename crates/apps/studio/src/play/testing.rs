@@ -381,6 +381,30 @@ pub(crate) mod fake {
                 }
                 Ok(json!({"mounted": mounted.load(Ordering::Relaxed)}))
             });
+            // The player's Spartan, as `sim.objects` reads it: a biped a
+            // player controls, in an animation, holding a weapon.
+            let objects = rec(crate::play::figure::OBJECTS);
+            agent.add_method(crate::play::figure::OBJECTS, Access::Read, move |params| {
+                objects(params);
+                let object = |id: &str, kind: &str, definition: &str| {
+                    json!({
+                        "id": id, "kind": kind, "definition": definition, "flags": ["active"], "parent": null,
+                        "position": [10.0, -4.0, 2.0], "forward": [0.0, 1.0, 0.0], "up": [0.0, 0.0, 1.0],
+                        "scale": 1.0, "velocity": [0.0, 0.0, 0.0],
+                        "sphere": {"center": [10.0, -4.0, 2.5], "radius": 1.0},
+                        "vitality": {"body": 1.0, "shield": 1.0, "depleted": false}, "nodes": 3,
+                    })
+                };
+                let mut spartan = object("0xe3d00002", "bipd", "0xe3d10002");
+                spartan["unit"] = json!({"player": "0xe3d00010", "actor": null, "team": 0, "seat": null,
+                    "weapons": ["0xe3d00003", null, null, null], "held": "0xe3d00003"});
+                spartan["animation"] = json!({"graph": "0xe3d20001", "channels": [
+                    {"graph": "0xe3d20001", "index": 14, "frame": 7.5},
+                    {"graph": null, "index": null, "frame": 0.0},
+                    {"graph": null, "index": null, "frame": 0.0},
+                ]});
+                Ok(json!({"objects": [spartan, object("0xe3d00003", "weap", "0xe3d10003")], "truncated": false}))
+            });
             // The Superbounce mode's override: Walk here with Superbounce.
             let set = rec(crate::play::SUPERBOUNCE_SET);
             agent.add_method(crate::play::SUPERBOUNCE_SET, Access::Act, move |params| {

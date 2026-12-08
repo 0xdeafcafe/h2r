@@ -34,6 +34,20 @@ start (`Play::start_own`): the game runs with `--editor`, no window of its
 own, and is shown in the Game panel ([game-view.md](game-view.md), "Own
 mode").
 
+**Pause** (the Play bar's Pause next to Stop, `P`; `game.pause`) freezes the
+playing game in place: the Spartan is read (`sim.objects`: transform, animation
+channels, held weapon), then `sim.mount {mounted: false}` stops the ticks while
+the game goes on drawing. The World's camera leaves his head for the free
+editor camera (`play::fly_out`) to fly round the frozen moment and edit it.
+**Resume** (the same button, `P`; `game.resume`) mounts the simulation again,
+from the same tick, with the player's view back. Code: `play/sim_pause.rs`.
+Without `sim.mount` the game's own `session.pause` is used and the camera stays.
+
+**The Spartan stays.** Stop and Pause keep the Spartan you controlled as a
+`Figure` (`play/figure.rs`, `play.state`'s `figure`): he stays in the game's own
+world at rest, where he stood, in the pose of the animation channels read, with
+his weapon, drawn by the game. The next Play (Walk here, Launch, F5) replaces him.
+
 **Stop** (Shift+F5) unmounts the simulation of the game the editor
 started (`sim.mount {mounted: false}`): the game stays booted, following the
 editor camera (its picture is not shown), and the next Play mounts it in place
