@@ -2204,10 +2204,40 @@ mod tests {
         );
     }
 
+    /// The World over the open map's game at rest: Studio's own invented
+    /// game paired as the World's (`fake::own_at_rest`), and a flat frame of
+    /// its picture published, so the World draws over the game's picture
+    /// from the editor camera's pose. Keep the returned game, temp dir and
+    /// ring alive for the test.
+    #[cfg(unix)]
+    pub(super) fn world_picture(
+        h: &mut Headless,
+        app: &mut App,
+        tag: &str,
+    ) -> (crate::play::testing::fake::Game, crate::play::testing::Temp, agent_proto::picture::Ring) {
+        use crate::play::picture::Picture;
+        use agent_proto::picture::{Opened, Ring, SlotMeta, Transport};
+        let game = crate::play::testing::fake::own_at_rest(&mut h.studio.play.play, app, tag);
+        let temp = crate::play::testing::Temp::new(&format!("{tag}-picture"));
+        let path = temp.0.join("picture.ring");
+        let writer = Ring::create(&path, (64, 64)).unwrap();
+        let opened = Opened { id: 1, transport: Transport::Ring, path: Some(path.clone()), size: [64, 64], format: "rgba8".into(), fps: 60 };
+        let mut pixels = vec![90u8; 64 * 64 * 4];
+        pixels.chunks_exact_mut(4).for_each(|p| p[3] = 255);
+        writer.publish(SlotMeta { frame: 1, tick: Some(1), present: 1, time_us: 0, width: 64, height: 64 }, &pixels);
+        app.pairing.picture = Some(Picture::with_ring(Ring::open(&path).unwrap(), opened, std::time::Instant::now()));
+        app.preview.focus_game = true;
+        h.frames(app, 3).unwrap();
+        assert!(h.studio.level_shows_game(), "the World shows the game's picture");
+        assert!(h.studio.viewport.shown().is_some(), "the World draws over the game's picture");
+        (game, temp, writer)
+    }
+
     /// P8: a click on a trigger volume in the viewport selects it in
     /// place of the placements, the Scene tab lists the volumes and the
     /// inspector shows the box; a click on nothing clears it. Skipped
     /// when the machine has no wgpu adapter.
+    #[cfg(unix)]
     #[test]
     fn a_click_on_a_volume_selects_it() {
         let Some((_turn, mut h)) = headless() else {
@@ -2244,6 +2274,7 @@ mod tests {
             distance: 20.0,
             ..*app.session.camera()
         };
+        let _world = world_picture(&mut h, &mut app, "volumes");
         h.frames(&mut app, 2).unwrap();
         let rect = h.studio.viewport.shown().unwrap();
         let middle = format!("{},{}", rect[0] + rect[2] / 2.0, rect[1] + rect[3] / 2.0);

@@ -782,4 +782,21 @@ pub(crate) mod fake {
             p.edits.journal_ready && p.edit_refusal(a).is_none()
         });
     }
+
+    /// The open map's game at rest, Studio's own, paired to `play` as the
+    /// World's game: it answers `render.view`, so its picture is drawn from
+    /// the editor camera's pose (`Play::drive_camera`, `Sync::drawn`) and
+    /// the World edits over it (docs/apps/studio/frame.md, "One World").
+    pub(crate) fn own_at_rest(play: &mut Play, app: &mut App, tag: &str) -> Game {
+        let map = app.session.map_name().expect("an open map").to_owned();
+        let game = Game::start(tag, &map, SessionKind::Local);
+        game.agent.add_method("render.view", Access::Act, |_| Ok(json!({})));
+        pair_for_view(play, app, &game);
+        play.child_endpoint = Some(agent_proto::Endpoint::Unix(game.path.clone()));
+        play.own_game = Some((map, true));
+        app.pairing.held = true;
+        app.frame.world.asked = crate::app::world::Source::Game;
+        until(play, app, "the editor camera's pose sent", |_, a| a.pairing.view.drawn().is_some());
+        game
+    }
 }
