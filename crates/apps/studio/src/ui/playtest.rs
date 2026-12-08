@@ -723,6 +723,7 @@ mod tests {
         };
         let mut r = Report {
             problems: Vec::new(),
+            outside: Vec::new(),
             ready: vec![ready("Slayer", Vec::new()), ready("Capture the Flag", vec![need])],
             superbounce: None,
         };
