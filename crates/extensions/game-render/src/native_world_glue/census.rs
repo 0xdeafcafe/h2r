@@ -66,6 +66,7 @@ pub fn bsp<R: Read + Seek>(
         index: index as u16,
         generation: native_map_work::generation(),
         bsp_generation: native_map_work::bsp_generation(),
+        swap: native_map_work::bsp_swap(),
     };
     let mut raw = Raw(files);
     let LoadedWorld {
