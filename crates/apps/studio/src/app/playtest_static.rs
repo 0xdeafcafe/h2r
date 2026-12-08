@@ -692,8 +692,10 @@ fn game_types() -> &'static [GameType] {
 
 /// What a match of the game type on `engine` needs past the start gate:
 /// Capture the Flag a flag spawn per team; Assault a bomb spawn per team
-/// (or a neutral one) and a plate per team; both a starting location
-/// each team can use (its own or one with no team). The scripts declare
+/// (or a neutral one) and a plate per team. The game gives no team its
+/// own starting locations (its spawn chooser reads no team, and every
+/// retail map's start on team 0 or none), so there is no per-team spawn
+/// need. The scripts declare
 /// these labels with no least count, since one script serves both games,
 /// so the gate's check passes a map without them.
 pub fn objectives(engine: u8, layout: &Layout) -> Vec<String> {
@@ -757,17 +759,6 @@ fn objective_needs(engine: u8, layout: &Layout) -> Vec<(String, Need)> {
             }
         }
         _ => return out,
-    }
-    for t in TEAMS {
-        if !layout.starts.iter().any(|s| s.team.is_none_or(|x| x == t)) {
-            out.push((
-                format!("a starting location for team {t}"),
-                need(
-                    format!("No spawn for the {} team", team_name(t)),
-                    Fix::AddStart { team: Some(t) },
-                ),
-            ));
-        }
     }
     out
 }
@@ -919,6 +910,28 @@ fn readiness(layout: &Layout, on_mesh: Option<usize>) -> Vec<Ready> {
 
 // ---- the open map ----
 
+/// The territory flag's type: markers of one territory share an identifier.
+const TERRITORY_FLAG: u16 = 10;
+/// The census label of a territory marker.
+const TERRITORY_IDENTIFIER_KEY: &str = "territory";
+
+/// One territory is the markers that share an identifier: retail maps place
+/// two or three of a territory (Coagulation's nine markers are four
+/// territories, 0 to 3), so the script's count limit is of identifiers,
+/// not markers. The census holds one member per marker; keep the first
+/// of each identifier.
+fn collapse_territories(census: &mut Census, ids: Vec<i64>) {
+    let Some(members) = census.labels.get_mut(TERRITORY_IDENTIFIER_KEY) else {
+        return;
+    };
+    if members.len() != ids.len() {
+        return;
+    }
+    let mut seen = std::collections::BTreeSet::new();
+    let mut ids = ids.into_iter();
+    members.retain(|_| ids.next().is_some_and(|id| seen.insert(id)));
+}
+
 /// The layout of the scenario `session` has open, as edited, with
 /// `mesh`; an error with no map open.
 pub fn layout_of<'a>(
@@ -956,7 +969,12 @@ pub fn layout_of<'a>(
             .collect(),
         ..MapRows::default()
     };
-    let census = Census::of_game(&rows, None).map_err(|e| e.to_string())?;
+    let mut census = Census::of_game(&rows, None).map_err(|e| e.to_string())?;
+    let territory_ids = (0..scn.block(flags).len())
+        .filter(|&i| int(flags, i, "type") == Some(i64::from(TERRITORY_FLAG)))
+        .map(|i| int(flags, i, "identifier").unwrap_or(0))
+        .collect();
+    collapse_territories(&mut census, territory_ids);
     let blockers: Vec<[Vec3; 3]> = session
         .collision()
         .map(|c| c.surfaces.iter().flat_map(|s| s.triangles()).collect())
@@ -1453,14 +1471,13 @@ mod tests {
         let r = check(&layout(&nav, starts.clone(), &[(0, 0), (0, 1)]));
         assert!(r.ready_for("Capture the Flag").unwrap().ok, "{:?}", r.ready);
 
-        // With every start on team 1, team 0 has none.
+        // The game's spawn chooser reads no team: with every start on
+        // team 1, team 0 spawns at them all the same (retail maps put
+        // every start on team 0, or on none).
         let mut one_side = starts;
         one_side[0].team = Some(1);
         let r = check(&layout(&nav, one_side, &[(0, 0), (0, 1)]));
-        assert_eq!(
-            r.ready_for("Capture the Flag").unwrap().missing,
-            ["a starting location for team 0"]
-        );
+        assert!(r.ready_for("Capture the Flag").unwrap().ok, "{:?}", r.ready);
     }
 
     #[test]
