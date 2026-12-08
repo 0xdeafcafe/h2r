@@ -569,6 +569,7 @@ fn the_properties_panel_draws_every_kind_with_one_set_of_controls() {
 /// label sits beside the flag's bracket and clear of the gizmo, in Move
 /// and in Rotate; two weapons share one bracket and a count. Screenshots
 /// go in [`out_dir`].
+#[cfg(unix)]
 #[test]
 fn the_selected_flag_shows_the_gizmo_and_a_clear_label() {
     use crate::viewport::{GizmoOp, gizmo_look};
@@ -583,6 +584,8 @@ fn the_selected_flag_shows_the_gizmo_and_a_clear_label() {
     let mut app = App::new();
     app.set_data_root(t.0.join("data"));
     app.dispatch(Action::OpenSource(t.map("example")));
+    // The gizmo and the label draw over the game's picture.
+    let _world = super::tests::world_picture(&mut h, &mut app, "gizmo-shots");
     app.dispatch(Action::Select(Some((NetgameFlags, 0))));
     app.dispatch(Action::FocusSelected);
     for (op, name) in [(GizmoOp::Translate, "12-gizmo-flag-move"), (GizmoOp::Rotate, "12-gizmo-flag-rotate")] {
