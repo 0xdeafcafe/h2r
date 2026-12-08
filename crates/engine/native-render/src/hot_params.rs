@@ -54,6 +54,9 @@ pub fn declare_sun_params(hub: &Hub) {
     hub.declare_param_with("sun.horizon", 0.0, "the skyline the sun sets behind, degrees over the level horizon all round (0 the sea's)", |v| {
         day_cycle::set_skyline(day_cycle::Skyline::level(if v.is_finite() { v } else { 0.0 }));
     });
+    hub.declare_param_with("ring.shine", 1.0, "the light the 3D sky's sunlit ring sends the level, over its own (0 off)", |v| {
+        day_cycle::set_night(|n| n.ring = if v.is_finite() { v.max(0.0) } else { 1.0 });
+    });
     hub.declare_param_with("night.floor", 0.03, "the night sky's least light over the authored sky's", |v| {
         day_cycle::set_night(|n| n.floor = if v.is_finite() { v.max(0.0) } else { 0.03 });
     });

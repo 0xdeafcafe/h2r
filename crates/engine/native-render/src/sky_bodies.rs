@@ -438,6 +438,88 @@ pub fn moon_at(world: &crate::day_cycle::World, tag: [f32; 3], hours: f32, offse
     world.moon_at(tag, hours, offset)
 }
 
+/// The ringshine's samples round the ring and across its width.
+pub const RINGSHINE_COLUMNS: usize = 48;
+pub const RINGSHINE_ROWS: usize = 3;
+/// The authored sky's open-sky irradiance over the sun's: what the ring's
+/// light is measured against, since the night floor is a share of the
+/// authored sky (`day_cycle::Night::floor_colour`).
+pub const RINGSHINE_SKY: f32 = 0.15;
+/// The ringshine's most, a channel, in the floor's units: the ring never
+/// lights the level past half the authored sky.
+pub const RINGSHINE_MAX: f32 = 0.5;
+
+/// The light the sunlit inside of the ring's band sends the eye's level
+/// (earthshine), for the sun towards `to_sun`, as a colour in the night
+/// floor's units (the horizontal irradiance over [`RINGSHINE_SKY`]).
+///
+/// The band's inner face is sampled ([`RINGSHINE_COLUMNS`] round,
+/// [`RINGSHINE_ROWS`] across). A point is lit by its cosine to the sun
+/// unless a body, the ring's own far side included, stands between it and
+/// the sun (the shadow rays [`seen`] uses); a lit point is a Lambert
+/// surface of the band's painted albedo, and sends the eye
+/// `albedo * cos(sun) / pi` over its solid angle, by the cosine to the
+/// level's up (the point's direction against the ring's centre's), nothing
+/// from under the horizon. A broad, soft term: no direction, a colour.
+/// Zero with the ring's inside unlit (the sun along its axis, or hidden
+/// from every point), and its colour is the ring's.
+pub fn ringshine_of(bodies: &[Placed], to_sun: [f32; 3]) -> [f32; 3] {
+    let s = unit(to_sun);
+    let mut out = [0.0f32; 3];
+    for ring in bodies.iter().filter(|b| b.ring) {
+        let a = ring.axis;
+        let e1 = unit(if a[2].abs() < 0.9 { cross(a, [0.0, 0.0, 1.0]) } else { cross(a, [1.0, 0.0, 0.0]) });
+        let e2 = cross(a, e1);
+        let up = unit(ring.centre);
+        let d_area = ring.radius * (std::f32::consts::TAU / RINGSHINE_COLUMNS as f32) * (2.0 * ring.half_width / RINGSHINE_ROWS as f32);
+        let mut sum = 0.0f32;
+        for i in 0..RINGSHINE_COLUMNS {
+            let phi = (i as f32 + 0.5) / RINGSHINE_COLUMNS as f32 * std::f32::consts::TAU;
+            let radial = add(scale(e1, phi.cos()), scale(e2, phi.sin()));
+            let n = scale(radial, -1.0);
+            let lambert = dot(n, s);
+            if lambert <= 1e-4 {
+                continue;
+            }
+            for j in 0..RINGSHINE_ROWS {
+                let h = ((j as f32 + 0.5) / RINGSHINE_ROWS as f32 * 2.0 - 1.0) * ring.half_width;
+                let x = add(add(ring.centre, scale(radial, ring.radius)), scale(a, h));
+                let r2 = dot(x, x).max(0.05 * 0.05);
+                let d = scale(x, 1.0 / r2.sqrt());
+                let (above, facing) = (dot(d, up), dot(n, scale(d, -1.0)));
+                if above <= 0.0 || facing <= 0.0 {
+                    continue;
+                }
+                if first_hit(bodies, add(x, scale(n, 1e-3 * ring.radius)), s).is_some() {
+                    continue;
+                }
+                sum += lambert * above * facing / r2 * d_area / std::f32::consts::PI;
+            }
+        }
+        for c in 0..3 {
+            out[c] += ring.colour[c] * sum;
+        }
+    }
+    out.map(|c| (c / RINGSHINE_SKY).clamp(0.0, RINGSHINE_MAX))
+}
+
+/// [`ringshine_of`] for the 3D sky's bodies at clock `hours`, `days` ring
+/// days after the authored day, the sun towards `to_sun`: zero under the
+/// original sky or with no ring. The days are given, not read here, for the
+/// reason [`eclipse`] gives. The frame's light carries it
+/// (`day_cycle::Light::ringshine`), the sky's floor takes it
+/// (`atmosphere::floor_with`), so it follows the clock and `render.sun`.
+pub fn ringshine(to_sun: [f32; 3], hours: Option<f32>, days: f32) -> [f32; 3] {
+    if !crate::day_cycle::sky_3d() {
+        return [0.0; 3];
+    }
+    let bodies = placed();
+    if spin_of(&bodies).is_none() {
+        return [0.0; 3];
+    }
+    ringshine_of(&at_time(&bodies, hours, days), to_sun)
+}
+
 /// Whether the 3D sky's ring sets the day (its spin carries the sun) on
 /// this map, whatever its world: the sky is the 3D sky and holds a ring.
 pub fn spins() -> bool {
@@ -825,6 +907,61 @@ mod tests {
             }
         }
         assert!(seen > 20, "{seen}");
+    }
+
+    /// Ringshine: nothing from a ring whose inside the sun does not touch
+    /// (the sun along its axis), nothing without a ring.
+    #[test]
+    fn ringshine_is_zero_with_the_rings_inside_unlit() {
+        let bodies = vec![ring()];
+        let along = bodies[0].axis;
+        for v in ringshine_of(&bodies, along) {
+            assert!(v < 1e-6, "edge on: {v}");
+        }
+        assert_eq!(ringshine_of(&[], dir(0.0, 30.0)), [0.0; 3]);
+    }
+
+    /// At 17:30 the eye stands in the ring's shadow (the sun behind the
+    /// arch's leg) while the far arc stands in sun: the level still gets
+    /// the ring's light.
+    #[test]
+    fn ringshine_is_there_in_the_rings_shadow_with_the_far_arc_in_sun() {
+        let bodies = vec![ring()];
+        let sun = sun_on_spin(&bodies, [0.0, 0.0, 1.0], 17.5).unwrap();
+        assert_eq!(sun_share(&bodies, sun, disc_radius()), 0.0, "in the ring's shadow");
+        let shine = ringshine_of(&bodies, sun);
+        assert!(shine.iter().all(|c| *c > 0.0), "{shine:?}");
+        assert!(shine.iter().all(|c| *c <= RINGSHINE_MAX));
+    }
+
+    /// The ringshine's colour is the ring's paint.
+    #[test]
+    fn ringshine_takes_the_rings_painted_colour() {
+        let sun = sun_on_spin(&[ring()], [0.0, 0.0, 1.0], 17.5).unwrap();
+        let painted = |colour| ringshine_of(&[Placed { colour, ..ring() }], sun);
+        let red = painted([0.8, 0.2, 0.1]);
+        assert!(red[0] > red[1] && red[1] > red[2], "{red:?}");
+        assert!((red[0] / red[1] - 4.0).abs() < 1e-3 && (red[1] / red[2] - 2.0).abs() < 1e-3, "{red:?}");
+        assert_eq!(painted([0.0; 3]), [0.0; 3], "a black ring sends nothing");
+    }
+
+    /// A sun half behind the band gives about half the light and a cut
+    /// disc; one clear of it gives all (the penumbra as the band's edge
+    /// crosses, the share that light, shadows, glare and the drawn disc take).
+    #[test]
+    fn a_sun_half_behind_the_band_gives_half_the_light() {
+        let bodies = vec![ring()];
+        let r = disc_radius();
+        // Looking along the floor at the far arch (2 R off, the band's
+        // half-width 0.159 Mm): its edge is at atan(0.159 / 10) overhead.
+        let edge = (bodies[0].half_width / 10.0).atan();
+        // Up the arch's centre line (overhead): behind the band. Sun at x
+        // offsets across the band (along the axis, +x).
+        let across = |x: f32| unit([x.sin(), 0.0, x.cos()]);
+        assert_eq!(sun_share(&bodies, across(0.0), r), 0.0, "behind the band");
+        let half = sun_share(&bodies, across(edge), r);
+        assert!(half > 0.3 && half < 0.7, "half behind the edge: {half}");
+        assert_eq!(sun_share(&bodies, across(edge + 4.0 * r), r), 1.0, "clear of the band");
     }
 
     /// The ring's shadow on its floor is a strip along the ring: at an hour
