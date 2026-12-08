@@ -74,6 +74,7 @@ use crate::sun::{MAX_VOID_DISTANCE, SunParams};
 use crate::{V3, add, dot, length, scale, sub, unit};
 use level_packs::lightmap_bundle::irradiance::{shade_of, soft_texel, unorm_pack, unorm_pair};
 use level_packs::lightmap_bundle::{self as lm, Shade};
+use std::time::{Duration, Instant};
 
 /// Shade texels on each side of an edge the distance spans.
 pub const SPREAD: f32 = lm::SHADE_SPREAD;
@@ -219,6 +220,46 @@ pub fn bake_page(
     bake_page_within(trace, mesh, page, visibility, suns, cap, WORK_BYTES)
 }
 
+/// Where a page's shade went, summed over its strips and suns (the bake's
+/// `shade phases` line sums them over its pages, `bsp::Phases`).
+#[derive(Clone, Copy, Debug, Default)]
+pub struct Times {
+    /// The seams' lattices laid out ([`seam_lattices`]).
+    pub lattices: Duration,
+    /// The edges across the seams found ([`seam_seeds`]): their lattice
+    /// points' rays and bisection.
+    pub ghosts: Duration,
+    /// The strips' cells rasterised.
+    pub raster: Duration,
+    /// Each strip's hard rays made, traced and answered.
+    pub hard: Duration,
+    /// Each strip's void fill ([`fill_void`]).
+    pub void: Duration,
+    /// Each strip's pairs bisected into edge points (`bisect`).
+    pub bisect: Duration,
+    /// The distance search, the penumbra and the soft texels.
+    pub distance: Duration,
+    /// The thin casters: candidates, their stratified recheck ([`recheck`])
+    /// and the layer rewritten where they stand.
+    pub thin: Duration,
+    /// The gutter ([`fill_gutter`]) and the strip's bytes.
+    pub gutter: Duration,
+}
+
+impl std::ops::AddAssign for Times {
+    fn add_assign(&mut self, o: Times) {
+        self.lattices += o.lattices;
+        self.ghosts += o.ghosts;
+        self.raster += o.raster;
+        self.hard += o.hard;
+        self.void += o.void;
+        self.bisect += o.bisect;
+        self.distance += o.distance;
+        self.thin += o.thin;
+        self.gutter += o.gutter;
+    }
+}
+
 /// [`bake_page`] holding at most `work` bytes of strip besides the layers
 /// it makes: pages shaded side by side each take their share of
 /// [`WORK_BYTES`]. The layer is the same whatever `work` is.
@@ -230,6 +271,35 @@ pub fn bake_page_within(
     suns: &[SunParams],
     cap: u32,
     work: usize,
+) -> Option<Baked> {
+    bake_page_timed(trace, mesh, page, visibility, suns, cap, work).0
+}
+
+/// [`bake_page_within`] with where its time went.
+pub fn bake_page_timed(
+    trace: Trace<'_>,
+    mesh: &Mesh,
+    page: &Page,
+    visibility: &[&[f32]],
+    suns: &[SunParams],
+    cap: u32,
+    work: usize,
+) -> (Option<Baked>, Times) {
+    let mut times = Times::default();
+    let baked = bake_page_counting(trace, mesh, page, visibility, suns, cap, work, &mut times);
+    (baked, times)
+}
+
+#[allow(clippy::too_many_arguments)]
+fn bake_page_counting(
+    trace: Trace<'_>,
+    mesh: &Mesh,
+    page: &Page,
+    visibility: &[&[f32]],
+    suns: &[SunParams],
+    cap: u32,
+    work: usize,
+    times: &mut Times,
 ) -> Option<Baked> {
     if suns.is_empty() {
         return None;
@@ -256,7 +326,9 @@ pub fn bake_page_within(
         });
     }
     let density = texel_world(mesh, page).map_or(1, |s| wanted_density(s, cap, crop));
-    Some(bake_at_within(trace, mesh, page, visibility, suns, Frame { crop, density }, work))
+    let frame = Frame { crop, density };
+    let rows = strip_rows_within(frame.size()[0] as usize, frame.density as usize, work);
+    Some(bake_in_strips_timed(trace, mesh, page, visibility, suns, frame, rows, times))
 }
 
 /// [`bake_page`] at a given frame, whatever `V` holds, a strip of rows at
@@ -299,6 +371,21 @@ pub(crate) fn bake_in_strips(
     frame: Frame,
     rows: usize,
 ) -> Baked {
+    bake_in_strips_timed(trace, mesh, page, visibility, suns, frame, rows, &mut Times::default())
+}
+
+/// [`bake_in_strips`] adding where its time went to `times`.
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn bake_in_strips_timed(
+    trace: Trace<'_>,
+    mesh: &Mesh,
+    page: &Page,
+    visibility: &[&[f32]],
+    suns: &[SunParams],
+    frame: Frame,
+    rows: usize,
+    times: &mut Times,
+) -> Baked {
     let [width, height] = frame.size();
     let (w, h) = (width as usize, height as usize);
     let mut layers: Vec<Vec<[u8; 2]>> = suns.iter().map(|_| vec![[0u8; 2]; w * h]).collect();
@@ -306,19 +393,25 @@ pub(crate) fn bake_in_strips(
     // The edges across the page's seams, per sun, whole: a chart's border
     // is anywhere on the page, so these are made once and each strip takes
     // those in its rows.
+    let at = Instant::now();
     let lattices = seam_lattices(mesh, page, &frame);
+    times.lattices += at.elapsed();
+    let at = Instant::now();
     let ghosts: Vec<Vec<Seed>> = suns
         .iter()
         .map(|sun| seam_seeds(trace, mesh, page, &frame, sun, &lattices))
         .collect();
+    times.ghosts += at.elapsed();
     drop(lattices);
     let mut y0 = 0;
     while y0 < h {
         let y1 = (y0 + rows.max(1)).min(h);
         let spans = Spans::new(y0, y1, h, frame.density as usize);
+        let at = Instant::now();
         let cells = rasterise(mesh, page, &frame, spans.raw);
+        times.raster += at.elapsed();
         for (((sun, v), layer), ghost) in suns.iter().zip(visibility).zip(layers.iter_mut()).zip(&ghosts) {
-            edges += sun_strip(trace, mesh, page, &frame, &cells, &spans, v, sun, ghost, layer);
+            edges += sun_strip(trace, mesh, page, &frame, &cells, &spans, v, sun, ghost, layer, times);
         }
         y0 = y1;
     }
@@ -449,6 +542,7 @@ pub const STRIP_TEXEL_BYTES: usize = std::mem::size_of::<Cell>()
     + 2 * std::mem::size_of::<(usize, f32)>()
     + std::mem::size_of::<Option<f32>>()
     + std::mem::size_of::<(u32, u32)>()
+    + 4
     + 4;
 
 /// The bytes a strip holds whatever its size: three batches of hard rays
@@ -1091,6 +1185,7 @@ fn sun_strip(
     sun: &SunParams,
     ghosts: &[Seed],
     out: &mut [[u8; 2]],
+    times: &mut Times,
 ) -> usize {
     let [w, h] = f.size().map(|s| s as usize);
     let r0 = s.raw.lo;
@@ -1104,6 +1199,7 @@ fn sun_strip(
 
     // 1. Hard rays over `raw`, a batch at a time: the workers make the
     // next batch while the device traces this one.
+    let at_hard = Instant::now();
     let mut hard = vec![Hard::Empty; n];
     let build = |lo: usize| hard_batch(mesh, cells, lo, (lo + SHADE_BATCH).min(n), d, sun.lift);
     let mut ahead = (n > 0).then(|| build(0));
@@ -1136,10 +1232,14 @@ fn sun_strip(
         });
         lo = hi;
     }
+    times.hard += at_hard.elapsed();
+    let at_void = Instant::now();
     fill_void(&mut hard, cells, mesh, w);
+    times.void += at_void.elapsed();
 
     // 2. Bisect each pair of neighbours of a chart in `seeds` that differ,
     // a batch at a time.
+    let at_bisect = Instant::now();
     let mut seeds: Vec<Seed> = Vec::new();
     let mut owned = 0usize;
     let mut batch: Vec<Edge> = Vec::new();
@@ -1190,8 +1290,10 @@ fn sun_strip(
             })
             .copied(),
     );
+    times.bisect += at_bisect.elapsed();
 
     // 3 to 5. Distance, penumbra and soft texels over `thin`.
+    let at_distance = Instant::now();
     let buckets = Buckets::new(&seeds, w, h, s.seeds);
     let reach = REACH as i64;
     let shade_size = [page.size[0] * f.density, page.size[1] * f.density];
@@ -1208,7 +1310,11 @@ fn sun_strip(
             let mut best: Option<(f32, f32)> = None;
             let (cx, cy) = (c[0].floor() as i64, c[1].floor() as i64);
             let (x0, x1) = ((cx - reach).max(0) as usize, (cx + reach).min(w as i64 - 1) as usize);
-            for by in (cy - reach).max(0)..=(cy + reach).min(h as i64 - 1) {
+            let (y0, y1) = ((cy - reach).max(0), (cy + reach).min(h as i64 - 1));
+            // No edge point under the window (most texels, far from any
+            // edge): no search.
+            let rows_to_search = if buckets.any(x0, x1, y0 as usize, y1 as usize) { y0..=y1 } else { 1..=0 };
+            for by in rows_to_search {
                 // The row's buckets `x0..=x1` in one run of items.
                 for &k in buckets.row(by as usize, x0, x1) {
                     let (p, t, ch) = seeds[k as usize];
@@ -1252,9 +1358,11 @@ fn sun_strip(
         }
     });
     drop((hard, buckets, seeds));
+    times.distance += at_distance.elapsed();
 
     // 6. Thin casters over the page rows `base`: decided on the layer as
     // it stands, then applied.
+    let at_thin = Instant::now();
     let have: Vec<bool> = (0..n).map(covered).collect();
     let px = page.size[0];
     let dd = f.density as usize;
@@ -1313,13 +1421,17 @@ fn sun_strip(
         }
     }
 
+    times.thin += at_thin.elapsed();
+
     // The gutter over `gutter`, then `own`'s bytes.
+    let at_gutter = Instant::now();
     fill_gutter(&mut rg, have, w, r0, s.gutter, GUTTER * dd + 1);
     for y in s.own.lo..s.own.hi {
         for x in 0..w {
             out[y * w + x] = unorm_pack(rg[at(x, y)]);
         }
     }
+    times.gutter += at_gutter.elapsed();
     owned
 }
 
@@ -1733,6 +1845,9 @@ struct Buckets {
     rows: Rows,
     start: Vec<u32>,
     items: Vec<u32>,
+    /// The buckets' counts summed over rectangles: `(w + 1)` by one more
+    /// than `rows`' rows, so [`Buckets::any`] reads four of them.
+    sums: Vec<u32>,
 }
 
 impl Buckets {
@@ -1758,12 +1873,39 @@ impl Buckets {
             items[next[c] as usize] = k as u32;
             next[c] += 1;
         }
+        let nrows = rows.hi.saturating_sub(rows.lo);
+        let sw = w + 1;
+        let mut sums = vec![0u32; sw * (nrows + 1)];
+        if !seeds.is_empty() {
+            for r in 0..nrows {
+                for x in 0..w {
+                    let j = r * w + x;
+                    let c = start[j + 1] - start[j];
+                    sums[(r + 1) * sw + x + 1] = c + sums[r * sw + x + 1] + sums[(r + 1) * sw + x] - sums[r * sw + x];
+                }
+            }
+        }
         Self {
             width: w,
             rows,
             start,
             items,
+            sums,
         }
+    }
+
+    /// Whether any edge point is under shade texels `x0..=x1` of rows
+    /// `y0..=y1` (the rows of `rows` among them): whether [`Buckets::row`]
+    /// has an item in any of them.
+    fn any(&self, x0: usize, x1: usize, y0: usize, y1: usize) -> bool {
+        let (lo, hi) = (y0.max(self.rows.lo), (y1 + 1).min(self.rows.hi));
+        if x1 < x0 || hi <= lo || self.items.is_empty() {
+            return false;
+        }
+        let sw = self.width + 1;
+        let (r0, r1) = (lo - self.rows.lo, hi - self.rows.lo);
+        let at = |r: usize, x: usize| self.sums[r * sw + x] as i64;
+        at(r1, x1 + 1) - at(r0, x1 + 1) - at(r1, x0) + at(r0, x0) > 0
     }
 
     /// The edge points under shade texel `(x, y)`: the tests' oracle for
@@ -1800,6 +1942,17 @@ pub(crate) fn buckets_rows_match(seeds: &[([f32; 2], f32, u32)], w: usize, h: us
             for x1 in x0..w {
                 let run: Vec<u32> = (x0..=x1).flat_map(|x| b.at(x, y).iter().copied()).collect();
                 assert_eq!(b.row(y, x0, x1), run.as_slice(), "row {y}, {x0}..={x1}");
+            }
+        }
+    }
+    // The window test is the rows' runs: any item under the window.
+    for y0 in 0..h {
+        for y1 in y0..h.min(y0 + 7) {
+            for x0 in (0..w).step_by(3) {
+                for x1 in (x0..w).step_by(2) {
+                    let items = (y0..=y1).any(|y| !b.row(y, x0, x1).is_empty());
+                    assert_eq!(b.any(x0, x1, y0, y1), items, "window {x0}..={x1} by {y0}..={y1}");
+                }
             }
         }
     }

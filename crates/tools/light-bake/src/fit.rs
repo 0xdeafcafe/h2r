@@ -29,6 +29,20 @@ impl Transfer {
 const MIN_LINK_WEIGHT: f32 = 0.5;
 const IRLS_PASSES: usize = 8;
 const FILL_PASSES: usize = 4;
+/// The fill's passes stop once a pass changes no receiver's term by more
+/// than this share of the largest gap: later passes only move it by less
+/// than a lightmap's 8-bit step (1/255 is 4e-3).
+const FILL_BAR: f32 = 1e-3;
+/// The scale passes stop once a pass moves no group's strength by more
+/// than this share of the largest strength.
+const IRLS_BAR: f64 = 1e-4;
+/// The gain rounds stop once a round lowers the best held-out median by
+/// less than this (a relative error: 1e-3 is a tenth of a percent of
+/// retail's value), the gains running in order.
+const GAIN_BAR: f32 = 1e-3;
+/// Fit rows a worker accumulates at a time in a scale pass: fixed, so the
+/// sums add in the same order whatever the core count.
+const ROW_CHUNK: usize = 4096;
 /// Every third chart is held out of the fit.
 pub fn held_out(chart: u32) -> bool {
     chart % 3 == 2
@@ -140,6 +154,16 @@ fn keep_best(best: &mut Option<Candidate>, c: Candidate) {
     }
 }
 
+/// A gain round that took the best median from `before` to `after` (the
+/// first round has no `before`) lowered it by under [`GAIN_BAR`], so the
+/// later gains are not tried.
+fn gain_settled(before: Option<f32>, after: Option<f32>) -> bool {
+    match (before, after) {
+        (Some(b), Some(a)) => b - a < GAIN_BAR,
+        _ => false,
+    }
+}
+
 /// Per receiver: its link weights sum under [`MIN_LINK_WEIGHT`].
 fn low_link(t: &Transport) -> Vec<bool> {
     (0..t.receivers.len())
@@ -227,6 +251,7 @@ pub fn fit(
             (scales, e)
         });
         lap("scales");
+        let before = best.as_ref().map(|b| b.median);
         for ((transfer, over_cost), (scales, e)) in combos.iter().copied().zip(picked) {
             keep_best(
                 &mut best,
@@ -244,6 +269,11 @@ pub fn fit(
         // Only this gain's candidates carry its index.
         if best.as_ref().is_some_and(|b| b.gain_index == gi) {
             best_bases = Some(bases);
+        }
+        // The held-out median over the gains is a bowl: a round that did
+        // not lower it past the bar has passed the bottom.
+        if gain_settled(before, best.as_ref().map(|b| b.median)) {
+            break;
         }
     }
     let Candidate {
@@ -503,33 +533,52 @@ fn scales_joint(
             (u, a * f)
         })
     };
+    use crate::transport::par_map;
     let mut w = vec![vec![1.0f64; rows.len()]; 3];
     let mut s = vec![0.0f64; m];
-    for _ in 0..IRLS_PASSES {
-        let mut g = vec![0.0f64; m * m];
-        let mut h = vec![0.0f64; m];
-        for (c, wc) in w.iter().enumerate() {
-            for (n, &i) in rows.iter().enumerate() {
-                for (x, a) in row(c, n) {
-                    let ax = a * wc[n];
-                    if ax == 0.0 {
-                        continue;
-                    }
-                    h[x] += ax * b(i, c);
-                    let gx = &mut g[x * m..(x + 1) * m];
-                    for (y, ay) in row(c, n) {
-                        gx[y] += ax * ay;
+    let chunks = rows.len().div_ceil(ROW_CHUNK);
+    for pass in 0..IRLS_PASSES {
+        // The normal equations: each chunk of rows summed on its own core,
+        // the chunks added in order.
+        let parts = par_map(chunks, |k| {
+            let range = k * ROW_CHUNK..((k + 1) * ROW_CHUNK).min(rows.len());
+            let mut g = vec![0.0f64; m * m];
+            let mut h = vec![0.0f64; m];
+            for (c, wc) in w.iter().enumerate() {
+                for n in range.clone() {
+                    let i = rows[n];
+                    for (x, a) in row(c, n) {
+                        let ax = a * wc[n];
+                        if ax == 0.0 {
+                            continue;
+                        }
+                        h[x] += ax * b(i, c);
+                        let gx = &mut g[x * m..(x + 1) * m];
+                        for (y, ay) in row(c, n) {
+                            gx[y] += ax * ay;
+                        }
                     }
                 }
             }
+            (g, h)
+        });
+        let mut parts = parts.into_iter();
+        let (mut g, mut h) = parts.next().unwrap_or_else(|| (vec![0.0; m * m], vec![0.0; m]));
+        for (pg, ph) in parts {
+            g.iter_mut().zip(&pg).for_each(|(a, b)| *a += b);
+            h.iter_mut().zip(&ph).for_each(|(a, b)| *a += b);
         }
-        s = nnls(&g, &h, m);
+        let prev = std::mem::replace(&mut s, nnls(&g, &h, m));
+        // Settled: the strengths moved by under the bar of the largest.
+        let top = s.iter().fold(0.0f64, |t, &x| t.max(x));
+        let moved = s.iter().zip(&prev).fold(0.0f64, |t, (a, b)| t.max((a - b).abs()));
+        if pass > 0 && moved <= IRLS_BAR * top {
+            break;
+        }
         for (c, wc) in w.iter_mut().enumerate() {
-            let residual: Vec<f64> = rows
-                .iter()
-                .enumerate()
-                .map(|(n, &i)| row(c, n).map(|(x, a)| a * s[x]).sum::<f64>() - b(i, c))
-                .collect();
+            let residual: Vec<f64> = par_map(rows.len(), |n| {
+                row(c, n).map(|(x, a)| a * s[x]).sum::<f64>() - b(rows[n], c)
+            });
             let mut abs: Vec<f64> = residual.iter().map(|r| r.abs()).collect();
             // The median: the value a full sort would put at the middle.
             let mad = if abs.is_empty() {
@@ -648,19 +697,21 @@ pub struct Fill {
 /// their receivers' term, low-passed over neighbouring cells, so the fill
 /// bounces and reaches probes.
 pub fn fill(t: &Transport, rho: &[V3], gap: &[V3]) -> Fill {
+    use crate::transport::par_map;
     let index = t.cell_index();
-    let owner: Vec<Option<u32>> = t
-        .receivers
-        .iter()
-        .map(|r| t.surfel_at(&index, r.cluster, r.normal, r.position))
-        .collect();
+    let owner: Vec<Option<u32>> = par_map(t.receivers.len(), |i| {
+        let r = &t.receivers[i];
+        t.surfel_at(&index, r.cluster, r.normal, r.position)
+    });
     let none = vec![[0.0f32; 3]; t.surfels.len()];
     let sky = vec![0.0f32; t.skies as usize * super::transport::SKY_BINS];
     let zero_r = vec![[0.0f32; 3]; t.receivers.len()];
+    let top = gap.iter().flatten().fold(0.0f32, |m, &x| m.max(x));
     let mut term = gap.to_vec();
-    let mut solved = solve::solve(t, rho, &none, &none, &sky, &zero_r);
+    let mut sum = vec![([0.0f32; 3], 0u32); t.surfels.len()];
+    let mut solved: Option<Solved> = None;
     for _ in 0..FILL_PASSES {
-        let mut sum = vec![([0.0f32; 3], 0u32); t.surfels.len()];
+        sum.fill(([0.0; 3], 0));
         for (r, o) in owner.iter().enumerate() {
             if let Some(s) = o {
                 let e = &mut sum[*s as usize];
@@ -668,24 +719,26 @@ pub fn fill(t: &Transport, rho: &[V3], gap: &[V3]) -> Fill {
                 e.1 += 1;
             }
         }
-        let mean: Vec<V3> = sum
-            .iter()
-            .map(|(v, n)| {
-                if *n == 0 {
-                    [0.0; 3]
-                } else {
-                    scale(*v, 1.0 / *n as f32)
-                }
-            })
-            .collect();
+        let mean: Vec<V3> = par_map(sum.len(), |i| {
+            let (v, n) = sum[i];
+            if n == 0 { [0.0; 3] } else { scale(v, 1.0 / n as f32) }
+        });
         let direct = low_pass(t, &index, &mean);
-        solved = solve::solve(t, rho, &direct, &none, &sky, &zero_r);
-        term = gap
-            .iter()
-            .zip(&solved.gathered)
-            .map(|(g, b)| sub(*g, *b).map(|x| x.max(0.0)))
-            .collect();
+        let now = solve::solve(t, rho, &direct, &none, &sky, &zero_r);
+        let next: Vec<V3> = par_map(gap.len(), |i| sub(gap[i], now.gathered[i]).map(|x| x.max(0.0)));
+        // The term's change in this pass; under the bar it has settled.
+        let change = par_map(next.len(), |i| {
+            (0..3).fold(0.0f32, |m, c| m.max((next[i][c] - term[i][c]).abs()))
+        })
+        .into_iter()
+        .fold(0.0f32, f32::max);
+        term = next;
+        solved = Some(now);
+        if change <= FILL_BAR * top {
+            break;
+        }
     }
+    let solved = solved.expect("at least one fill pass");
     Fill {
         receivers: term
             .iter()
@@ -700,9 +753,8 @@ pub fn fill(t: &Transport, rho: &[V3], gap: &[V3]) -> Fill {
 /// Area-weighted mean over each surfel's cell and its 26 neighbours of the
 /// same cluster and facing.
 fn low_pass(t: &Transport, index: &HashMap<super::transport::Cell, u32>, v: &[V3]) -> Vec<V3> {
-    t.surfels
-        .iter()
-        .map(|s| {
+    crate::transport::par_map(t.surfels.len(), |n| {
+            let s = &t.surfels[n];
             let (mut sum, mut area) = ([0.0f32; 3], 0.0f32);
             for dx in -1..=1 {
                 for dy in -1..=1 {
@@ -722,7 +774,6 @@ fn low_pass(t: &Transport, index: &HashMap<super::transport::Cell, u32>, v: &[V3
                 [0.0; 3]
             }
         })
-        .collect()
 }
 
 #[cfg(test)]
@@ -851,9 +902,16 @@ mod tests {
     }
 
     #[test]
-    fn the_sparse_passes_equal_the_dense_ones() {
+    fn the_sparse_passes_equal_the_dense_ones_within_the_bar() {
+        // 700 rows are one chunk; 9500 span several, summed in chunk order.
+        for n in [700usize, 9500] {
+            sparse_against_dense(n);
+        }
+    }
+
+    fn sparse_against_dense(n: usize) {
         let h = |i: u32| crate::transport::hash01(i);
-        let (n, k) = (700usize, 7usize);
+        let k = 7usize;
         // Most groups light few receivers, as glows and placed lights do.
         let bases: Vec<Solved> = (0..k)
             .map(|j| {
@@ -888,10 +946,23 @@ mod tests {
             for over_cost in [1.0, 2.0, 4.0] {
                 let want = dense_scales(&bases, &tints, &target, &rows, over_cost);
                 let got = scales_joint(&designs, &unknowns, &target, &rows, over_cost);
-                assert_eq!(got, want, "over-cost {over_cost}, tints {tints:?}");
+                // The passes stop early and add in chunks: equal within the
+                // bar's share of the largest strength, not bit for bit.
+                let top = want.iter().flatten().fold(0.0f32, |m, &x| m.max(x));
+                for (g, w) in got.iter().flatten().zip(want.iter().flatten()) {
+                    assert!((g - w).abs() <= 1e-3 * top, "{n} rows, over-cost {over_cost}, tints {tints:?}: {got:?} against {want:?}");
+                }
                 assert!(want.iter().flatten().any(|&x| x > 0.0));
             }
         }
+    }
+
+    #[test]
+    fn the_gain_rounds_stop_past_the_bottom() {
+        assert!(!gain_settled(None, Some(0.4)), "the first round always goes on");
+        assert!(!gain_settled(Some(0.40), Some(0.30)), "still falling");
+        assert!(gain_settled(Some(0.30), Some(0.30)), "no better");
+        assert!(gain_settled(Some(0.3005), Some(0.30)), "under the bar");
     }
 
     #[test]

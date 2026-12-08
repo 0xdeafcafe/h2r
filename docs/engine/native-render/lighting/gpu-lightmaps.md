@@ -280,6 +280,17 @@ package ships it. Its key is a SHA-256 over the mesh, the tracer's
 triangles and coverage masks, the pages and their sizes, and
 `receivers_cache::VERSION`; a file of another key is baked over.
 
+`light_bake::prepare_receivers` writes the cache without the bake: it
+repacks the charts, draws each page, gives its edge receivers and resolves
+groups of pages (`PREPARE_GROUP_COVERED` covered texels a group) the way a
+bake's first run does, so the file is the one the bake would write. The
+lightmaps verb calls it on a thread beside the transport and the fit, which
+the receivers do not read; the bake then reads the cache and resolves
+nothing. Inside `receivers::resolve_traced` and `push_out` the rays of each
+block of `SEGMENT_BLOCK` texels are made on every core and listed in texel
+order, so the device is handed one large submission a block and the order of
+a serial run is kept.
+
 Pages are
 read and written one at a time in the bake's order, so the cache adds
 nothing to a group's bytes. A file that fails partway is deleted and made
@@ -357,6 +368,20 @@ In `crates/tools/light-bake/src/` unless the path says `cli`
 The compute passes are new, in the bake's crate. Drawing changes are arms
 of existing stages and translator options, and the bake uses the
 renderer's device, meshes and texture uploads.
+
+### The shade step's time
+
+The shade step's own stages are timed into the `phases` output's second
+line, `shade phases` (`shade::Times`, summed over pages and strips):
+seam lattices, seam seeds, raster, hard rays (made, traced and answered),
+void fill, seeds/bisect, distance, thin casters and the gutter, then the
+tracer's time, its submits and the requests that made them. Pages shade
+side by side (`bsp::SHADE_PAGES`) and their rays go through a
+`coalesce::Coalescer`: a thread that finds the device idle traces its
+rays together with every request that queued while it was busy, as one
+submission, and each caller gets its own hits back (a ray's hit does not
+depend on its batch). The distance search skips a texel with no edge point
+under its window (`Buckets::any`, a summed-area table over the buckets).
 
 ### The tracer
 
