@@ -18,6 +18,7 @@ pub mod fit;
 pub mod flat;
 pub mod group;
 pub mod gpu;
+mod gpu_fold;
 pub mod gpu_paths;
 mod gpu_sums;
 pub mod level;
