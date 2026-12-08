@@ -7025,7 +7025,7 @@ fn card_render_one_level_from_the_store() {
     eprintln!("{}", out.display());
 }
 
-/// The Render view's captions over the game's picture are the Edit view's
+/// The captions over the game's picture are the Draft's
 /// (`viewport::picture_marks`), made on the CPU for the picture's camera.
 #[test]
 fn the_pictures_captions_are_the_edit_views_from_the_pictures_camera() {

@@ -23,7 +23,7 @@ use super::places::{self, Place};
 /// What the World is asked to draw.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Source {
-    /// The game's frames: the Render view's, and Play's in either view.
+    /// The game's frames, shown in Play (Play, Walk here, Launch).
     Game,
     /// Studio's own render of the level.
     #[default]

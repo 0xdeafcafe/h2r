@@ -71,7 +71,7 @@ const METHODS: &[MethodDef] = &[
     ),
     def(
         m::GAME_SETTINGS,
-        "Read or set the playtest spawn, pause on editor focus, whether Stop keeps the game loaded for the next Play (default true), and whether opening a map boots its game at rest for the Render view (live_world, default true), and whether the game plays its sound (game_audio, default false; a game at rest starts again with it)",
+        "Read or set the playtest spawn, pause on editor focus, whether Stop keeps the game loaded for the next Play (default true), and whether opening a map boots its game at rest so Play drops in at once (live_world, default true), and whether the game plays its sound (game_audio, default false; a game at rest starts again with it)",
         r#"{"spawn?":"auto|level|resume|camera|selection","pause_while_editing?":"boolean","keep_game_loaded?":"boolean","live_world?":"boolean","game_audio?":"boolean"}"#,
         r#"{"spawn":"auto|level|resume|camera|selection","pause_while_editing":"boolean","keep_game_loaded":"boolean","live_world":"boolean","game_audio":"boolean"}"#,
         r#"{"keep_game_loaded":false}"#,

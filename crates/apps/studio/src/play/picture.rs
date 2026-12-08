@@ -1,5 +1,5 @@
 //! The paired game's picture: `render.picture` read for the Game panel and
-//! the World's Render view (docs/apps/studio/game-view.md, "Frames" and
+//! the World while a game shows (docs/apps/studio/game-view.md, "Frames" and
 //! "The connected game's picture").
 //!
 //! A [`Picture`] opens the game's picture on a connection of its own. A

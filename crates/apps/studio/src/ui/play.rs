@@ -82,8 +82,9 @@ pub(crate) fn launch_entries(search: &str) -> Vec<crate::play::mode::Entry> {
         .collect()
 }
 
-/// The Render view's line while the game is not shown: why it ended or did
-/// not start, the restart under way, or the level being prepared.
+/// The line along the World's foot while the game asked for in Play is not
+/// shown: why it ended or did not start, the restart under way, or the
+/// level being prepared (`PlayUi::world_note`).
 pub(crate) fn render_wait_line(app: &App, restarting: bool, level: &str) -> String {
     if let Some(why) = &app.pairing.start_failure {
         return why.clone();

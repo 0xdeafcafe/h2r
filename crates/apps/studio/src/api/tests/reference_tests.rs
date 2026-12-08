@@ -130,7 +130,7 @@ fn reference_list_read_and_check_answer_over_invented_cards() {
 
 /// An orthographic top view 20 units across and 200 pixels wide draws 0.1
 /// units a pixel: `units_per_pixel` says so, and the spawn glyphs (the
-/// editor's overlays, drawn in the Edit view; the game's renderer is
+/// editor's overlays, drawn in the Draft; the game's renderer is
 /// perspective only, so the level is not part of an ortho picture) span the
 /// pixels their world bounds do.
 #[test]

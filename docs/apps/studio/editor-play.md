@@ -35,8 +35,8 @@ own, and is shown in the Game panel ([game-view.md](game-view.md), "Own
 mode").
 
 **Stop** (Shift+F5) unmounts the simulation of the game the editor
-started (`sim.mount {mounted: false}`): the game stays booted, drawing the
-Render view on the editor camera, and the next Play mounts it in place
+started (`sim.mount {mounted: false}`): the game stays booted, following the
+editor camera (its picture is not shown), and the next Play mounts it in place
 ([game-view.md](game-view.md#the-game-at-rest)). A game with no
 `sim.mount` is paused instead. With `keep_game_loaded` off, Stop closes the
 game either way.
@@ -177,7 +177,7 @@ Not yet:
 ### Embedded play
 
 The game's picture inside Studio is in [game-view.md](game-view.md): the
-World's Render view and the Game panel, fed by a shared-memory ring of
+World in Play and the Game panel, fed by a shared-memory ring of
 the game's frames, one game session, launched in editor mode or
 connected, with the game always a separate process.
 

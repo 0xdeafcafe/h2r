@@ -4,7 +4,7 @@ Status: Partial. Loading, placement, the draw and the cast shadows are built; th
 Code: `crates/extensions/game-render/src/native_objects_glue/host.rs` (`HostObjects`, `RestModel`), `crates/extensions/game-render/src/native_objects_glue.rs` (`load_definition`, `CasterSet`), `crates/extensions/game-render/src/native_objects_glue/plan.rs` (`opaque`, `held_objects`, `issue`). `crates/engine/scene-extract/src/layout/nearby_casters.rs` (`host_casters`). Tests: `native_objects_glue::host::tests`, `nearby_casters::tests::a_hosts_roots_are_ranked_as_the_pools`, `object_lighting::tests::the_defaults_read_from_the_executables_image`; the disc test `studio::viewport::level::tests::the_coagulation_objects_draw_and_cast`.
 Switch: none.
 
-A host with no game (Studio's Edit view) draws a scenario's placed objects
+A host with no game (Studio's own drawing) draws a scenario's placed objects
 with the game's own object code. `native_objects_glue::host::HostObjects`
 loads each placed definition through the map load's own step
 (`load_definition`, which `load_objects` calls for every definition of the
