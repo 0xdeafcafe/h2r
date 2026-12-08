@@ -481,7 +481,13 @@ impl Studio {
             return Some(why);
         }
         if own_game || self.play.play.is_paired() {
-            return Some("game");
+            // At rest (no input, the game's tick still) the World is
+            // drawn at the idle rate; a camera or input send, or the
+            // tick moving, ends it at the next turn.
+            let now = std::time::Instant::now();
+            if !app.pairing.picture.as_ref().is_some_and(|p| p.at_rest(now)) {
+                return Some("game");
+            }
         }
         if app.audition.is_playing() {
             return Some("sound");
@@ -1728,7 +1734,11 @@ impl Studio {
                 // shows the game only once it has one, and nothing else
                 // reads the ring before the Game panel draws.
                 if let Some(picture) = app.pairing.picture.as_mut() {
-                    picture.poll(std::time::Instant::now());
+                    let now = std::time::Instant::now();
+                    if map_visible {
+                        picture.show(now);
+                    }
+                    picture.poll(now);
                 }
                 let engine_picture = play.show_engine_picture(app);
                 if map_visible {
