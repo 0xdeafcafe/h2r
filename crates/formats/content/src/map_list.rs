@@ -495,6 +495,20 @@ pub fn preview_large_from_rgba(w: usize, h: usize, rgba: &[u8], retail: Option<&
     out
 }
 
+/// The bytes of `manifest`'s own image file (a PNG or JPEG), `None`
+/// without one or when it does not read.
+pub fn image_bytes(manifest: &Manifest, dir: &std::path::Path) -> Option<Vec<u8>> {
+    let image = manifest.package.image.as_ref()?;
+    std::fs::read(dir.join(crate::manifest::relative(image).ok()?)).ok()
+}
+
+/// [`preview_large_from_rgba`] on an image file's bytes (a PNG or JPEG),
+/// `None` when they do not decode.
+pub fn preview_large_from_image(bytes: &[u8], retail: Option<&[u8]>) -> Option<Vec<u8>> {
+    let (w, h, rgba) = decode_image(bytes).ok()?;
+    Some(preview_large_from_rgba(w, h, &rgba, retail))
+}
+
 /// The large preview for `manifest`'s own image, `None` without one or
 /// when it does not read.
 pub fn preview_large_for(
@@ -502,10 +516,7 @@ pub fn preview_large_for(
     dir: &std::path::Path,
     retail: Option<&[u8]>,
 ) -> Option<Vec<u8>> {
-    let image = manifest.package.image.as_ref()?;
-    let path = dir.join(crate::manifest::relative(image).ok()?);
-    let (w, h, rgba) = decode_image(&std::fs::read(path).ok()?).ok()?;
-    Some(preview_large_from_rgba(w, h, &rgba, retail))
+    preview_large_from_image(&image_bytes(manifest, dir)?, retail)
 }
 
 /// An RGBA image scaled to cover `dw` x `dh` and cropped to its centre

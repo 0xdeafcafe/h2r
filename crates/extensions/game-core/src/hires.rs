@@ -26,26 +26,73 @@ pub struct Picture {
     pub rgba: Arc<[u8]>,
 }
 
+/// Makes a picture on demand from what is small to keep (an image file's
+/// bytes, a 220x207 picture, the frame).
+pub type Make = Arc<dyn Fn() -> Option<Picture> + Send + Sync>;
+
+/// A picture as the table keeps it. The 880x828 previews are 2.8 MiB each
+/// and a map list holds dozens, and they are not a 4x4 repeat of the
+/// 220x207 one (the cover is resampled from the source at 880x828; only the
+/// cut and frame repeat), so they are kept as the inputs of
+/// `content::map_list::preview_large_from_image` and made on lookup.
+#[derive(Clone)]
+enum Stored {
+    Raw(Picture),
+    Lazy(Make),
+}
+
+impl std::fmt::Debug for Stored {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Stored::Raw(p) => write!(f, "Raw({}x{})", p.width, p.height),
+            Stored::Lazy(_) => f.write_str("Lazy"),
+        }
+    }
+}
+
+impl Stored {
+    fn make(&self) -> Option<Picture> {
+        match self {
+            Stored::Raw(p) => Some(p.clone()),
+            Stored::Lazy(f) => f(),
+        }
+    }
+}
+
 /// The substitutes by bitmap datum (image 0), and the multiplayer
 /// previews waiting for their slot's datum, by the slot's map file name.
+/// Both keep [`Stored`] pictures; a lookup makes them.
 #[derive(Debug, Default)]
 pub struct Table {
-    by_datum: BTreeMap<u32, Picture>,
-    staged: BTreeMap<String, Picture>,
+    by_datum: BTreeMap<u32, Stored>,
+    staged: BTreeMap<String, Stored>,
 }
 
 impl Table {
     pub fn register(&mut self, datum: u32, picture: Picture) {
-        self.by_datum.insert(datum, picture);
+        self.by_datum.insert(datum, Stored::Raw(picture));
     }
-    pub fn get(&self, datum: u32) -> Option<&Picture> {
-        self.by_datum.get(&datum)
+    /// Stages a picture [`Make`] builds when it is looked up.
+    pub fn stage_lazy(&mut self, file: &str, make: Make) {
+        self.staged.insert(file.to_ascii_lowercase(), Stored::Lazy(make));
+    }
+    pub fn get(&self, datum: u32) -> Option<Picture> {
+        self.by_datum.get(&datum)?.make()
     }
     pub fn stage(&mut self, file: &str, picture: Picture) {
-        self.staged.insert(file.to_ascii_lowercase(), picture);
+        self.staged.insert(file.to_ascii_lowercase(), Stored::Raw(picture));
     }
-    pub fn staged(&self, file: &str) -> Option<&Picture> {
-        self.staged.get(&file.to_ascii_lowercase())
+    pub fn staged(&self, file: &str) -> Option<Picture> {
+        self.staged.get(&file.to_ascii_lowercase())?.make()
+    }
+    /// Registers the picture staged for `file` under `datum`, without
+    /// unpacking it. Whether there was one.
+    pub fn register_staged(&mut self, file: &str, datum: u32) -> bool {
+        let Some(p) = self.staged.get(&file.to_ascii_lowercase()).cloned() else {
+            return false;
+        };
+        self.by_datum.insert(datum, p);
+        true
     }
     pub fn clear(&mut self) {
         self.by_datum.clear();
@@ -71,7 +118,7 @@ pub fn substitute(table: &Table, map: &str, datum: u32, image: u16) -> Option<Pi
     if image != 0 || !is_mainmenu(map) {
         return None;
     }
-    table.get(datum).cloned()
+    table.get(datum)
 }
 
 static TABLE: LazyLock<Mutex<Table>> = LazyLock::new(Mutex::default);
@@ -96,6 +143,11 @@ pub fn register(datum: u32, picture: Picture) {
 /// (`mod_slots::register_staged`).
 pub fn stage(file: &str, picture: Picture) {
     with(|t| t.stage(file, picture));
+}
+
+/// [`stage`] for a picture made on lookup ([`Make`]).
+pub fn stage_lazy(file: &str, make: Make) {
+    with(|t| t.stage_lazy(file, make));
 }
 
 #[cfg(test)]
@@ -127,8 +179,29 @@ mod tests {
     fn staged_pictures_are_found_by_file_name() {
         let mut t = Table::default();
         t.stage("Pogo", pic(4));
-        assert_eq!(t.staged("pogo"), Some(&pic(4)));
+        assert_eq!(t.staged("pogo"), Some(pic(4)));
         t.clear();
         assert!(t.staged("pogo").is_none() && t.is_empty());
+    }
+
+    #[test]
+    fn a_lazy_picture_is_made_on_lookup_and_moves_by_datum() {
+        let p = pic(4);
+        let mut t = Table::default();
+        let q = p.clone();
+        t.stage_lazy("Pogo", Arc::new(move || Some(q.clone())));
+        assert_eq!(t.staged("pogo"), Some(p.clone()));
+        assert!(t.register_staged("POGO", 0xe5));
+        assert!(!t.register_staged("absent", 0xe6));
+        assert_eq!(t.get(0xe5), Some(p.clone()));
+        assert_eq!(substitute(&t, "mainmenu", 0xe5, 0), Some(p));
+    }
+
+    #[test]
+    fn a_lazy_picture_that_does_not_make_is_none() {
+        let mut t = Table::default();
+        t.stage_lazy("pogo", Arc::new(|| None));
+        t.register_staged("pogo", 1);
+        assert_eq!(t.get(1), None);
     }
 }
