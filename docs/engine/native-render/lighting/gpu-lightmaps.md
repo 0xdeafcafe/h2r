@@ -385,7 +385,11 @@ where the bound would pass `wide::STACK_BUDGET` or the binary depth);
 A batch is traced with its rays grouped (`group.rs`, run before the upload
 on the CPU, at least `group::MIN` rays): by the octant of the direction,
 then the Morton code of the origin in the scene's box, so a wave of rays
-starts in one corner and goes one way and shares nodes. The hits are put
+starts in one corner and goes one way and shares nodes. The order and the
+gather run on every core (`group::order`: each chunk's key-and-index pairs
+sorted, then the key range cut into buckets sorted one a worker; the pairs are
+distinct, so it is the serial sort's order, pinned by
+`group::tests::the_order_on_every_core_is_the_serial_order`). The hits are put
 back in the order the rays came in. Rays the paths' wavefront writes on
 the device are not grouped.
 
