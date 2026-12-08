@@ -819,7 +819,11 @@ game the choice waits too. `world.lighting {mode?}` does the same for agents
 The map's time of day is set first on the level viewport's time-of-day bar
 and by dragging the sun's handle in its sky ([light-lens.md](light-lens.md),
 "Time of day"); a paired game follows each frame. The Sun strip below is
-the game's live sun for a look that is not saved with the map.
+the game's live sun for a look that is not saved with the map. Under
+Dynamic, once the strip is set, Studio's own drawing takes the same sun
+(its time, or its yaw and pitch, and its strength) in place of the bar's
+(`viewport::level::Inputs::of`, `level_frame::Look::sun_scale`), so the
+Draft and the game stand under one clock.
 
 Dynamic draws its no-bake live sun at once; the bake only adds bounce
 light. With Dynamic selected, the menu and the Environment tool carry a

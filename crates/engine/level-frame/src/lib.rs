@@ -216,6 +216,9 @@ pub enum Sun {
 #[derive(Clone, Debug)]
 pub struct Look {
     pub sun: Sun,
+    /// The sun's strength (`sun_live::set_scale`, `render.sun`'s `scale`):
+    /// 1 the tag's.
+    pub sun_scale: f32,
     /// Toward the sky tag's own sun, which the world's day turns from;
     /// `None` leaves what was noted.
     pub tag_sun: Option<[f32; 3]>,
@@ -244,6 +247,7 @@ impl Look {
     pub const fn noon() -> Self {
         Self {
             sun: Sun::Hour(12.0),
+            sun_scale: 1.0,
             tag_sun: None,
             fog: None,
             clouds: None,
@@ -288,6 +292,7 @@ impl Look {
                 sun_live::set(yaw.to_radians(), pitch.to_radians());
             }
         }
+        sun_live::set_scale(self.sun_scale);
         sky_clouds::set(self.clouds);
         if let Some(bounds) = self.bounds {
             native_render::cloud_shadow::note_level(bounds);

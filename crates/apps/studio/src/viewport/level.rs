@@ -42,6 +42,8 @@ use crate::app::environment::{self as env, SunAt};
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) struct Inputs {
     pub sun: Sun,
+    /// The Sun strip's strength (`world.sun` `scale`), 1 the tag's.
+    pub sun_scale: f32,
     pub tag_sun: Option<[f32; 3]>,
     pub clouds: Option<sky_clouds::SkyClouds>,
     pub lighting: native_render::Lighting,
@@ -52,7 +54,7 @@ pub(crate) struct Inputs {
 
 impl Default for Inputs {
     fn default() -> Self {
-        Self { sun: Sun::Own, tag_sun: None, clouds: None, lighting: native_render::Lighting::Dynamic, look: WorldLook::Game }
+        Self { sun: Sun::Own, sun_scale: 1.0, tag_sun: None, clouds: None, lighting: native_render::Lighting::Dynamic, look: WorldLook::Game }
     }
 }
 
@@ -78,7 +80,21 @@ impl Inputs {
             crate::play::engine::Lighting::Evolved => native_render::Lighting::Vibey,
             crate::play::engine::Lighting::Dynamic => native_render::Lighting::Dynamic,
         };
-        Self { sun, tag_sun, clouds, lighting, look: app.lighting }
+        // The Sun strip (`world.sun`) is the game's `render.sun` under
+        // Dynamic: once set, the Draft takes the same sun, so both pictures
+        // stand under one clock (docs/apps/studio/game-view.md, "Sun").
+        let live = &app.pairing.engine.sun;
+        let (sun, sun_scale) = if lighting == native_render::Lighting::Dynamic && live.touched {
+            let at = if live.by_time {
+                Sun::Hour(crate::play::sun::time_to_hours(live.time))
+            } else {
+                Sun::Angles([live.yaw, live.pitch])
+            };
+            (at, live.scale)
+        } else {
+            (sun, 1.0)
+        };
+        Self { sun, sun_scale, tag_sun, clouds, lighting, look: app.lighting }
     }
 }
 
@@ -604,6 +620,7 @@ impl LevelView {
         let fog = layers.visible(LayerId::Fog).then(|| vp.atmosphere().view_fog);
         let look = Look {
             sun: inputs.sun,
+            sun_scale: inputs.sun_scale,
             tag_sun: inputs.tag_sun,
             fog,
             clouds: inputs.clouds,
