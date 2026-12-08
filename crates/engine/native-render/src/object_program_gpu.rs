@@ -1004,7 +1004,8 @@ struct LitProgram {
     /// A program compiled with `PixelOptions::sun_receive` binds the sun's
     /// block, cascades and sampler at `SUN_RECEIVE_GROUP`
     /// ([`Shared::sun_group`]).
-    sun: Option<wgpu::BindGroup>,
+    /// With the cascade generation it was made at ([`crate::sun_world::Keyed`]).
+    sun: Option<(u64, wgpu::BindGroup)>,
     source_map: Option<&'static str>,
     /// `pass.program.wgsl` is emptied once the module exists: this is the
     /// set's one copy of the source, for the stipple variant
@@ -1283,7 +1284,7 @@ struct Shared {
     images: HashMap<StageImage, wgpu::TextureView>,
     /// The sun's receive group ([`Shared::sun_layout`], [`Shared::sun_group`]).
     sun_layout: Option<wgpu::BindGroupLayout>,
-    sun_group: Option<wgpu::BindGroup>,
+    sun_group: crate::sun_world::Keyed<wgpu::BindGroup>,
     created: Created,
 }
 
@@ -1330,19 +1331,23 @@ impl Shared {
     /// The device's sun block, cascades and sampler as that layout's
     /// group: the buffer the world stage writes each view
     /// ([`crate::gpu::GpuWorld::sun_frame`]).
-    fn sun_group(&mut self, device: &wgpu::Device, queue: &wgpu::Queue) -> wgpu::BindGroup {
-        if let Some(group) = &self.sun_group {
-            return group.clone();
-        }
-        let layout = self.sun_layout(device);
+    fn sun_group(&mut self, device: &wgpu::Device, queue: &wgpu::Queue) -> (u64, wgpu::BindGroup) {
         let sun = crate::sun_world::shared(device, queue);
-        let group = device.create_bind_group(&wgpu::BindGroupDescriptor {
-            label: Some("native object program sun"),
-            layout: &layout,
-            entries: &sun.receive_entries(),
+        self.sun_group_of(device, &sun)
+    }
+
+    /// The group over `sun`'s cascades, made again when the cascade
+    /// generation is not the one it was made at.
+    fn sun_group_of(&mut self, device: &wgpu::Device, sun: &crate::sun_world::SunShared) -> (u64, wgpu::BindGroup) {
+        let layout = self.sun_layout(device);
+        let group = self.sun_group.get(sun.generation, || {
+            device.create_bind_group(&wgpu::BindGroupDescriptor {
+                label: Some("native object program sun"),
+                layout: &layout,
+                entries: &sun.receive_entries(),
+            })
         });
-        self.sun_group = Some(group.clone());
-        group
+        (sun.generation, group.clone())
     }
 
     fn sampler(&mut self, device: &wgpu::Device, descriptor: wgpu::SamplerDescriptor<'static>) -> wgpu::Sampler {
@@ -2781,6 +2786,12 @@ impl LitObjects {
             }
             let p = &mut m.programs[d.program];
             p.refilter(&mut self.shared, device, crate::options::texture_filtering_clamp());
+            // The cascades were built or freed since the group was made.
+            if let (Some((held, _)), Some(sun)) = (&p.sun, crate::sun_world::registered(device))
+                && *held != sun.generation
+            {
+                p.sun = Some(self.shared.sun_group_of(device, &sun));
+            }
             let prt_formats = d.prt.as_ref().and_then(|(_, v)| v.as_ref()).map(|v| v.formats.clone()).unwrap_or_default();
             let multiview = crate::program::drawing_multiview();
             let (described, pipeline) = p.pipelines.get(&(color_format, depth_format, b.layout_id, d.state.pipeline_state(), prt_formats, d.stipple.is_some(), multiview, d.sky_fade.is_some()))
@@ -2868,7 +2879,7 @@ impl LitObjects {
                 BoundGroup::new(1, textures),
             ];
             groups.extend(crate::frame_graph::reflections::bound(p.march.as_ref()));
-            if let Some(sun) = &p.sun {
+            if let Some((_, sun)) = &p.sun {
                 groups.push(BoundGroup::new(shaders::psh::SUN_RECEIVE_GROUP, sun.clone()));
             }
             // Carry the resolved reference, including a marked part's mode 2.
