@@ -266,6 +266,8 @@ fn load(
 ) -> Result<ModelLights, String> {
     let (mut map, files) = crate::native_map::open(name).map_err(|e| e.to_string())?;
     let mut raw = Raw(files);
+    // The stage images decode again at their first bind, from this file.
+    let reader = super::stage_image::Reader::new(name);
     let meta = tags::object::Metadata::read(&mut map)
         .map_err(|e| format!("the shader tags do not read ({e})"))?;
     let mut lib = ShaderLibrary::with_metadata(&map, meta.shader_view());
@@ -354,7 +356,7 @@ fn load(
                 for key in bitmaps {
                     let (stage, bitmap, image) = key;
                     if !out.images.contains_key(&key)
-                        && let Some((pixels, expanded)) = light_image(
+                        && let Some((decoded, expanded)) = light_image(
                             &mut map,
                             &mut raw.0,
                             bitmap,
@@ -363,7 +365,12 @@ fn load(
                             &palettes[stage],
                         )
                     {
-                        out.images.insert(key, super::stage_image::StageImage::new(pixels));
+                        // The decode told the image reads; its pixels go at
+                        // once, a bind decodes them again (and only a bind
+                        // of an image some light samples pays for it).
+                        drop(decoded);
+                        let decode = reader.decode(bitmap, image, stage, palettes[stage].clone());
+                        out.images.insert(key, super::stage_image::StageImage::lazy(decode));
                         if expanded {
                             out.palettized.insert(key);
                         }

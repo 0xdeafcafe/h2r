@@ -1249,12 +1249,15 @@ fn lit_layers(material: &Material) -> bool {
 /// `shaders` gives the full shader datum of each material. `None` when the shader tags do not
 /// read. Says on stderr what loaded.
 pub fn load<R: std::io::Read + std::io::Seek>(
+    name: &str,
     map: &mut Map<R>,
     files: &mut assets::ResourceFiles,
     shaders: &[TagId],
     world: &World,
     palettes: &StagePalettes,
 ) -> Option<LightsWorld> {
+    // The stage images decode again at their first bind, from this file.
+    let reader = stage_image::Reader::new(name);
     let mut lib = match ShaderLibrary::read(map) {
         Ok(l) => l,
         Err(e) => {
@@ -1315,10 +1318,11 @@ pub fn load<R: std::io::Read + std::io::Seek>(
                 };
                 let key = (stage, bitmap, image);
                 if !images.contains_key(&key)
-                    && let Some((pixels, _)) =
+                    && let Some((decoded, _)) =
                         light_image(map, files, bitmap, image as usize, stage, &palettes[stage])
                 {
-                    images.insert(key, StageImage::new(pixels));
+                    drop(decoded);
+                    images.insert(key, StageImage::lazy(reader.decode(bitmap, image, stage, palettes[stage].clone())));
                 }
             }
         }

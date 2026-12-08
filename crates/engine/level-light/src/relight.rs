@@ -299,13 +299,16 @@ pub struct ObjectLight {
 
 /// One page's mip 0, as the flat-normal query needs it: per texel the
 /// baked `ambient` (`rgb9e5`, as stored) and the first sun's share
-/// `max(0, z) V`, which the sun's `k` scales.
+/// `max(0, z) V`, which the sun's `k` scales; the share is kept as the
+/// two snorm8 bytes it is the product of (`z` low, `V` high: 2 bytes a
+/// texel, not the 4 of the product), multiplied at the query, bit for bit
+/// as before. A bundle with no sun keeps none (share 0).
 /// [`lightmap_bundle::Sample::irradiance`] on the flat normal is
 /// `ambient + k share` (the vectors vanish at `n = z`), so the live
 /// ambient can stand in for the first.
 struct PageTexels {
     ambient: Vec<u32>,
-    share: Vec<f32>,
+    share: Vec<u16>,
 }
 
 impl ObjectLight {
@@ -325,15 +328,12 @@ impl ObjectLight {
                 continue;
             }
             shape.pages.push(lightmap_bundle::Page { index: p.index, width: p.width, height: p.height, mips: Vec::new(), shade: None });
-            let share = (0..l.ambient.len())
-                .map(|i| match l.suns.first().and_then(|s| s.get(i)) {
-                    Some(s) if k.is_some() => {
-                        let s = s.map(snorm8_unpack);
-                        s[2].max(0.0) * s[3]
-                    }
-                    _ => 0.0,
-                })
-                .collect();
+            let share = match l.suns.first().filter(|_| k.is_some()) {
+                Some(suns) => (0..l.ambient.len())
+                    .map(|i| suns.get(i).map_or(0, |s| u16::from(s[2] as u8) | u16::from(s[3] as u8) << 8))
+                    .collect(),
+                None => Vec::new(),
+            };
             texels.insert(p.index, PageTexels { ambient: l.ambient.clone(), share });
         }
         Self { shape, suns, texels }
@@ -341,7 +341,7 @@ impl ObjectLight {
 
     /// Bytes of texel data kept (for the report and the tests).
     pub fn texel_bytes(&self) -> usize {
-        self.texels.values().map(|t| (t.ambient.len() + t.share.len()) * 4).sum()
+        self.texels.values().map(|t| t.ambient.len() * 4 + t.share.len() * 2).sum()
     }
 
     /// The light at (`u`, `v`) of page `page`, point sampled at mip 0 with
@@ -354,7 +354,7 @@ impl ObjectLight {
     /// page, x, y at mip 0): where it answers, it stands in for the bundle
     /// texel's `ambient`. The transfer encodes the sum, as for the bundle's.
     fn at_live(&self, page: i32, u: f32, v: f32, live: impl Fn(u32, u32, u32) -> Option<[f32; 3]>) -> Option<[f32; 3]> {
-        use lightmap_bundle::rgb9e5_unpack;
+        use lightmap_bundle::{rgb9e5_unpack, snorm8_unpack};
         let page = u32::try_from(page).ok()?;
         let (x, y) = self.texel(page, u, v)?;
         let t = self.texels.get(&page)?;
@@ -362,7 +362,10 @@ impl ObjectLight {
         let i = y as usize * p.width as usize + x as usize;
         let baked = rgb9e5_unpack(*t.ambient.get(i)?);
         let ambient = live(page, x, y).unwrap_or(baked);
-        let share = *t.share.get(i)?;
+        let share = t.share.get(i).map_or(0.0, |&b| {
+            let (z, v) = (snorm8_unpack(b as u8 as i8), snorm8_unpack((b >> 8) as u8 as i8));
+            z.max(0.0) * v
+        });
         let k = self.suns.first().copied().unwrap_or([0.0; 3]);
         let light: [f32; 3] = std::array::from_fn(|c| ambient[c] + k[c] * share);
         Some(self.shape.manifest.transfer.map_or(light, |t| t.encode(light)))
@@ -769,7 +772,7 @@ mod tests {
     /// The slim query answers as the bundle's own samples do, for the
     /// non-Dynamic sample (`Sample::irradiance` on the flat normal, the
     /// live ambient in the ambient's place) and the Dynamic one, on a
-    /// bundle with two pages and mips; it keeps mip 0 only, 8 bytes a texel.
+    /// bundle with two pages and mips; it keeps mip 0 only, 6 bytes a texel.
     #[test]
     fn the_slim_object_light_answers_as_the_bundle_does() {
         use lightmap_bundle::{Level, Manifest, Page, Sun, Texel, rgb9e5_pack};
@@ -788,7 +791,7 @@ mod tests {
         ];
         let bundle = Bundle::halo2(manifest, pages);
         let slim = ObjectLight::new(&bundle);
-        assert_eq!(slim.texel_bytes(), (8 + 4) * 8, "mip 0 only, ambient and share a texel");
+        assert_eq!(slim.texel_bytes(), (6 + 4) * 8, "mip 0 only, ambient (4) and share (2) a texel");
         let close = |a: [f32; 3], b: [f32; 3]| a.iter().zip(b).all(|(a, b)| (a - b).abs() < 1e-6);
         let live = |page: u32, x: u32, y: u32| (page == 2 && x == 1 && y == 1).then_some([0.7, 0.6, 0.5]);
         let silent = |_: u32, _: u32, _: u32| None;

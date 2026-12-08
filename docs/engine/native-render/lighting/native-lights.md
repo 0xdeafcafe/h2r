@@ -556,17 +556,22 @@ drops its pool entries (`Resolver::refresh_images`), and a pass holding a
 pooled texture takes the edit in a texture of its own, as a retained pass
 does (`LightGpu::edit_image`), since other passes sample the pooled one.
 The load's images are `native_lights_glue/stage_image.rs`'s `StageImage`s
-(world and model sets): the RGBA8 levels until the first upload, the
-texture alone after (the pattern of `light_models::DeviceBuffer`), since on
-unified memory a CPU copy kept after the upload is waste. Presence checks
-(`Glue::binds`) read the key set. The holder keeps the texture it made, so
-an idle pool entry's trim frees the pool's count of it, not the texture; an
-image asked for again with another signed-channel bias, or on another
-device, has no pixels left and logs a gap. A live edit's image stays a
-pixel `Image` (`Shared::edited`) and takes the pool as before.
+(world and model sets): no pixels at all, only how to decode the image
+again (`Reader::decode`, `light_image` over `native_map::open` of the
+map), then the texture alone after the first bind (the pattern of
+`light_models::DeviceBuffer`), since on unified memory a CPU copy kept
+after the upload, or for a bind that never comes, is waste. The load
+decodes each image once to learn it reads (and whether a palette expanded
+it), then drops the pixels. Presence checks (`Glue::binds`) read the key
+set. The holder keeps the texture it made, so an idle pool entry's trim
+frees the pool's count of it, not the texture; an image asked for with
+another signed-channel bias, or on another device, decodes again. A live
+edit's image stays a pixel `Image` (`Shared::edited`) and takes the pool
+as before.
 Tests: `light_stage_pool::tests`,
 `pooled_passes_of_one_image_share_its_texture` (`light_gpu.rs`),
-`an_uploaded_stage_image_keeps_no_pixels` (`stage_image.rs`).
+`an_uploaded_stage_image_keeps_no_pixels` and
+`a_lazy_stage_image_decodes_at_its_bind_and_keeps_no_pixels` (`stage_image.rs`).
 
 ## Rules and limits
 
