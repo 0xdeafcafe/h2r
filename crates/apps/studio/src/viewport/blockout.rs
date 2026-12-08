@@ -9,10 +9,10 @@
 //! `app::blockout`; the placement picker and the brush's bench are
 //! `ui/blockout.rs` and `ui/frame/brush_lens.rs`.
 //!
-//! The Draft preview uses [`draft_faces`] to turn what
-//! `blockout_build::build` made of the document at the last edit into the
-//! Draft renderer's vertices, which the viewport uploads as the
-//! [`Blockout`](scenario_edit::layers::LayerId::Blockout) overlay (`viewport.rs`).
+//! Over the game's picture the Draft preview is the edges of what
+//! `blockout_build::build` made of the document at the last edit
+//! ([`crease_lines`]) and the construction grid ([`grid_lines`]), projected
+//! with the picture's camera and drawn through the draw list.
 
 use dear_imgui_rs::{DrawListMut, Key, MouseButton, TextureId, Ui};
 use dear_imgui_wgpu::ExternalTextureId;
@@ -349,6 +349,14 @@ fn line(list: &DrawListMut<'_>, s: &Screen<'_>, a: Vec3, b: Vec3, colour: [f32; 
     }
 }
 
+/// Line pairs of `vertices` (each two a line, in their colour and alpha).
+fn vertex_lines(list: &DrawListMut<'_>, s: &Screen<'_>, vertices: &[Vertex], width: f32) {
+    for pair in vertices.chunks_exact(2) {
+        let c = pair[0].color;
+        line(list, s, pair[0].position, pair[1].position, [c[0], c[1], c[2], pair[0].alpha], width);
+    }
+}
+
 /// The twelve edges of a box given by its eight corners.
 fn wire_box(list: &DrawListMut<'_>, s: &Screen<'_>, corners: [Vec3; 8], colour: [f32; 4], width: f32) {
     const EDGES: [(usize, usize); 12] =
@@ -377,32 +385,6 @@ fn brush_corners(b: &blockout_build::Brush) -> [Vec3; 8] {
     c.map(|p| bo::to_world(b, p))
 }
 
-/// The sun the Draft shades by, the way the stage's Draft light does: every
-/// face one flat level by its angle to it.
-const SUN: Vec3 = [-0.35, -0.25, 0.9];
-
-/// The Draft renderer's faces, fanned into triangles and lit by their normals.
-fn draft_faces(built: &blockout_build::Built) -> Vec<Vertex> {
-    let len = (SUN[0] * SUN[0] + SUN[1] * SUN[1] + SUN[2] * SUN[2]).sqrt();
-    let light = SUN.map(|c| c / len);
-    let mut tris = Vec::new();
-    for f in &built.brushed.mesh.faces {
-        if f.points.len() < 3 {
-            continue;
-        }
-        let n = f.normal;
-        let lit = 0.42 + 0.58 * (n[0] * light[0] + n[1] * light[1] + n[2] * light[2]).max(0.0);
-        let vertex = |p: Vec3, color: [f32; 3]| Vertex { position: p, normal: n, color, alpha: 1.0, center: p };
-        let color = [0.33, 0.35, 0.38].map(|c| c * lit);
-        for k in 1..f.points.len() - 1 {
-            for p in [f.points[0], f.points[k], f.points[k + 1]] {
-                tris.push(vertex(p, color));
-            }
-        }
-    }
-    tris
-}
-
 /// Visible borders and creases of the built structure. Polygon splits on a
 /// flat surface do not need a guide. Snap the edge keys to absorb CSG roundoff.
 fn crease_lines(faces: &[content_kit::stage::mesh::Face]) -> Vec<Vertex> {
@@ -427,18 +409,6 @@ fn crease_lines(faces: &[content_kit::stage::mesh::Face]) -> Vec<Vertex> {
             position: p, center: p, normal, color: [0.075, 0.14, 0.15], alpha: 0.65,
         }))
         .collect()
-}
-
-/// Keep edge guides in both previews; the flat fill stands in until the bake is ready.
-pub(crate) fn upload(vp: &mut scenario_edit::render::Viewport, device: &wgpu::Device, b: &bo::Blockout, faces: bool) {
-    let (tris, lines) = match &b.preview.built {
-        Some(built) if b.on => (
-            if faces { draft_faces(built) } else { Vec::new() },
-            crease_lines(&built.brushed.mesh.faces),
-        ),
-        _ => (Vec::new(), Vec::new()),
-    };
-    vp.set_layer_overlay(device, scenario_edit::layers::LayerId::Blockout, &tris, &lines);
 }
 
 fn power_of_two_at_least(value: f32) -> i32 {
@@ -780,6 +750,14 @@ pub(crate) fn overlay(ui: &Ui, app: &App, camera: &Camera, origin: [f32; 2], siz
     let list = ui.get_window_draw_list();
     let _clip = list.push_clip_rect(origin, [origin[0] + size[0], origin[1] + size[1]], true);
 
+    // The construction grid, then the built structure's edges: the Draft
+    // over the game's picture.
+    let stride = grid_stride(doc, camera, size[1].max(1.0) as u32);
+    vertex_lines(&list, &s, &grid_lines(doc, stride), 1.0);
+    if let Some(built) = &b.preview.built {
+        vertex_lines(&list, &s, &crease_lines(&built.brushed.mesh.faces), 1.5);
+    }
+
     if b.show_gauges && let Some(g) = &b.gauges {
         // The picked brush's handles are drawn after the gauges: the labels keep off them.
         let handles: Vec<[f32; 4]> = b
@@ -936,26 +914,16 @@ mod tests {
     }
 
     #[test]
-    fn the_draft_gets_the_built_faces_as_triangles_and_edges() {
+    fn the_draft_gets_the_built_edges_in_pairs() {
         let built = built();
-        let tris = draft_faces(&built);
         let lines = crease_lines(&built.brushed.mesh.faces);
-        assert_eq!(tris.len() % 3, 0);
-        assert_eq!(tris.len() / 3, built.report.triangles, "every triangle the build counted");
-        assert_eq!(lines.len() % 2, 0);
-        assert!(tris.iter().all(|v| v.alpha == 1.0), "opaque, like the structure it stands for");
-        // A face turned up is lit and one turned from the sun is not black.
-        let lightest = |up: bool| {
-            tris.iter().filter(|v| (v.normal[2] > 0.5) == up).map(|v| v.color[1]).fold(0.0f32, f32::max)
-        };
-        assert!(lightest(true) > 0.0 && lightest(false) > 0.0);
+        assert!(!lines.is_empty() && lines.len() % 2 == 0, "{}", lines.len());
     }
 
     #[test]
     fn a_degenerate_face_draws_nothing() {
         let mut built = built();
         built.brushed.mesh.faces.iter_mut().for_each(|f| f.points.truncate(2));
-        assert!(draft_faces(&built).is_empty());
         assert!(crease_lines(&built.brushed.mesh.faces).is_empty());
     }
 
