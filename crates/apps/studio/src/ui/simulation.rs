@@ -46,17 +46,24 @@ pub fn section(ui: &Ui, sim: &mut Sim, session: &Session, clicks: &mut Vec<SimCl
     let busy = sim.phase.active();
     {
         let _off = ui.begin_disabled_with_cond(busy);
+        ui.align_text_to_frame_padding();
+        ui.text_disabled("Kind");
+        ui.same_line();
         let mut kind = Kind::ALL.iter().position(|k| *k == sim.kind).unwrap_or(0);
         let names = Kind::ALL.map(Kind::label);
         if theme::segmented(ui, "sim-kind", &names, &mut kind) {
             sim.kind = Kind::ALL[kind];
         }
+        ui.set_item_tooltip("What to try: strips the Spartans fall onto, or crouch spots they walk into");
+        ui.align_text_to_frame_padding();
+        ui.text_disabled("Try");
         ui.same_line();
         let mut scope = Scope::ALL.iter().position(|s| *s == sim.scope).unwrap_or(0);
         let names = Scope::ALL.map(Scope::label);
         if theme::segmented(ui, "sim-scope", &names, &mut scope) {
             sim.scope = Scope::ALL[scope];
         }
+        ui.set_item_tooltip("Which spots: the ones not proven yet, every known one, or the one picked in the World");
         ui.align_text_to_frame_padding();
         ui.text("Spartans");
         ui.same_line();
@@ -72,13 +79,13 @@ pub fn section(ui: &Ui, sim: &mut Sim, session: &Session, clicks: &mut Vec<SimCl
     };
     if let Some(nav) = session.bot_nav() {
         let (picked, left) = choose(nav, sim.kind, sim.scope, selected);
-        let more = if left > 0 {
-            format!(", {left} more than one run holds")
-        } else {
-            String::new()
-        };
-        ui.text_disabled(format!("{} spots to try{more}", picked.len()));
+        ui.align_text_to_frame_padding();
+        ui.text_disabled(format!("{} spots to try", picked.len()));
+        if left > 0 {
+            ui.set_item_tooltip(format!("{left} more than one run holds wait for another run"));
+        }
     } else {
+        ui.align_text_to_frame_padding();
         ui.text_disabled("The bots' data of this level is loading");
     }
     ui.same_line();
@@ -92,7 +99,7 @@ pub fn section(ui: &Ui, sim: &mut Sim, session: &Session, clicks: &mut Vec<SimCl
         if theme::button(ui, "Run##sim-run", ButtonKind::Primary) {
             clicks.push(SimClick::Run);
         }
-        ui.set_item_tooltip("Seat the Spartans and try each spot in the game");
+        ui.set_item_tooltip("Turns Superbounce on in the game if needed, scans the map, then tries each spot");
     }
     if sim.phase != Phase::Idle {
         let colour = match sim.phase {
@@ -100,7 +107,7 @@ pub fn section(ui: &Ui, sim: &mut Sim, session: &Session, clicks: &mut Vec<SimCl
             Phase::Done => theme::OK,
             _ => theme::TEXT,
         };
-        ui.text_colored(colour, &sim.status);
+        status_line(ui, colour, sim.phase == Phase::Failed, &sim.status);
         if sim.left_out > 0 {
             ui.text_disabled(format!("{} more spots wait for another run", sim.left_out));
         }
@@ -122,6 +129,24 @@ pub fn section(ui: &Ui, sim: &mut Sim, session: &Session, clicks: &mut Vec<SimCl
         }
         ui.set_item_tooltip("Write the proven and failed spots to the files the bots read");
     }
+}
+
+/// The widest a status line runs, points: the card's room, never past the
+/// message area's maximum.
+pub fn status_width(avail: f32) -> f32 {
+    avail.clamp(1.0, crate::ui::message::MAX_WIDTH)
+}
+
+/// The run's step or failure. A failure is a message area (one line with an
+/// ellipsis, the whole text as its tooltip, a click copies it); a step wraps
+/// inside the card.
+fn status_line(ui: &Ui, colour: [f32; 4], failed: bool, text: &str) {
+    if failed {
+        crate::ui::message::line(ui, "sim-status", text, colour);
+        return;
+    }
+    let _wrap = ui.push_text_wrap_pos(ui.cursor_pos()[0] + status_width(ui.content_region_avail()[0]));
+    ui.text_colored(colour, text);
 }
 
 fn table(ui: &Ui, sim: &Sim, clicks: &mut Vec<SimClick>) {
@@ -171,6 +196,14 @@ mod tests {
     fn a_row_reads_its_place_and_its_tries() {
         assert_eq!(spot_label(&row()), "(1.0, -2.3, 0.5)");
         assert_eq!(tries_text(&row()), "4 of 15");
+    }
+
+    /// The status never runs past the card or the message area's maximum.
+    #[test]
+    fn the_status_stays_inside_the_card() {
+        assert_eq!(status_width(300.0), 300.0);
+        assert_eq!(status_width(2000.0), crate::ui::message::MAX_WIDTH);
+        assert_eq!(status_width(0.0), 1.0);
     }
 
     /// Each mark has its own colour.
