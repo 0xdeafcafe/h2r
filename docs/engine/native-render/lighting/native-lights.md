@@ -555,8 +555,18 @@ idle budget, whatever number of lights is in view. Its total is the
 drops its pool entries (`Resolver::refresh_images`), and a pass holding a
 pooled texture takes the edit in a texture of its own, as a retained pass
 does (`LightGpu::edit_image`), since other passes sample the pooled one.
+The load's images are `native_lights_glue/stage_image.rs`'s `StageImage`s
+(world and model sets): the RGBA8 levels until the first upload, the
+texture alone after (the pattern of `light_models::DeviceBuffer`), since on
+unified memory a CPU copy kept after the upload is waste. Presence checks
+(`Glue::binds`) read the key set. The holder keeps the texture it made, so
+an idle pool entry's trim frees the pool's count of it, not the texture; an
+image asked for again with another signed-channel bias, or on another
+device, has no pixels left and logs a gap. A live edit's image stays a
+pixel `Image` (`Shared::edited`) and takes the pool as before.
 Tests: `light_stage_pool::tests`,
-`pooled_passes_of_one_image_share_its_texture` (`light_gpu.rs`).
+`pooled_passes_of_one_image_share_its_texture` (`light_gpu.rs`),
+`an_uploaded_stage_image_keeps_no_pixels` (`stage_image.rs`).
 
 ## Rules and limits
 
