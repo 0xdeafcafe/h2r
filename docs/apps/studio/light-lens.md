@@ -435,10 +435,9 @@ The Bake group shows with a level open (or a game paired), game or no game.
 |---|---|
 | All BSPs, BSP | every BSP of the map, or the one named (default 0) |
 | Draft, Standard, Final | the tier (`--tier`); Standard by default, about 6 s a BSP, about 30 s the first time after a trace change |
-| **Bake lightmaps** (also Content and the command bar) | one click bakes every BSP of the open level at Draft, Standard (the default) or Final, as a console job; a failure is one line and opens the console on its log; when it ends Edit's views and a paired game take the new bake. Below it, **Bake** `<map>` | starts the bake; off while one runs. Its progress (the BSP baking, the BSPs done, the seconds) and **Cancel** show under it |
+| **Bake lightmaps** (also Content and the command bar) | one click bakes every BSP of the open level at Draft, Standard (the default) or Final, as a console job; a failure is one line and opens the console on its log; when it ends Edit's views and a paired game take the new bake at once, with no button: the status line reads `Baked in N s · live in the game` once the game has it. Below it, **Bake** `<map>` | starts the bake; off while one runs. Its progress (the BSP baking, the BSPs done, the seconds) and **Cancel** show under it |
 | Last result | `Baked <map> in N s`, `Failed: <why>` or `Cancelled`, then a line per BSP (`BSP 0 standard: baked in 6.3 s, 52.4 MB`); a BSP's tooltip is its steps |
 | **Generate lightmaps...** | opens the [Generate lightmaps](#generate-lightmaps) dialog; **Bake** is off while its queue runs |
-| **Reload game** | the paired game rereads its lightmaps now; off with no game paired |
 
 ```text
 Bake ──> console job bake-lightmaps: h2 lighting lightmaps <map> [--bsp N | --all] --tier T --data <data root>
@@ -446,7 +445,8 @@ Bake ──> console job bake-lightmaps: h2 lighting lightmaps <map> [--bsp N | 
            └─> parse_log: "baking at" (a BSP starts), "phases, memory M: ..." (its steps),
                the .h2lm line, "<status> in S s, B bytes" (it ends), "failed in S s: why"
 success ──> light_bake_settle ──> reload outbox ──> play: lighting.reload on the paired game
-                                                     └─> the active BSP's world reloads, map stays
+                                                     └─> the active BSP swaps in the bundle, map stays
+                                                         answered: the bake's `applied`
 ```
 
 The bake is the console's `bake-lightmaps` job ([studio-console.md](studio-console.md)),
@@ -457,8 +457,8 @@ never bakes: Studio runs the bake as its own process, then sends the game
 `lighting.reload` ([agent-api.md](../../extensions/agent/agent-api.md#lighting-where-each-bsps-lightmaps-come-from)),
 which reloads the active BSP's world as a BSP switch does: the game keeps
 running and the world's load takes the BSP's state hash again and the
-newest bundle of it. With no game paired nothing is sent; the game's next
-load of the map reads the bundle.
+newest bundle of it. The swap needs no click: every finished bake, from **Bake**, the lens, **Generate lightmaps...** or the background, sends it. With no game paired nothing is sent; the game's next
+start reads the bundle. `lighting.reload` also takes `pages` for a page-at-a-time swap once the baker writes pages as they finish.
 
 ## Generate lightmaps
 

@@ -853,9 +853,9 @@ BSP baking, the percent and the seconds left) and refuses
 (`UNAVAILABLE`) when no rebuild runs
 ([gpu-lightmaps.md](../../engine/native-render/lighting/gpu-lightmaps.md#rebuild-at-launch)).
 
-`lighting.reload` (act, `{bsp?, bsps?}`) rereads `<data>/lightmaps` after
+`lighting.reload` (act, `{bsp?, bsps?, pages?}`) rereads `<data>/lightmaps` after
 a bake run beside the open game (`lighting.rebake` calls it when its bake
-ends; Studio's Environment tool sends it,
+ends; Studio sends it when any of its bakes ends, with no button,
 [light-lens.md](../../apps/studio/light-lens.md#bake)). The active BSP's
 world reloads as a BSP switch does (`native_map_work::reload_bsp`): the
 map stays loaded and the game keeps running, and the load takes the BSP's
@@ -864,6 +864,10 @@ bounce (`.h2lb`) beside it, read again from disk, with a new live-bounce
 schedule that starts with a burst. With no params the active BSP reloads
 whatever it is; with `bsp` or `bsps`, only when the active BSP is one of
 them, and the others take their bundle at their next load (`next_load`).
+`pages` names the lightmap pages a bake rewrote, for a page-at-a-time
+update (progressive pages): it is accepted and echoed in the answer as
+`pages`, and today the active BSP's world reloads whole whatever it names;
+the baker's file contract will let a page swap alone.
 
 It answers `lighting.state` as it was when asked, with `reloading` (true
 when the world reloads); the BSP's new record (`hash`, `bundle_hash`,

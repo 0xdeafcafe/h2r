@@ -1,6 +1,6 @@
 //! The Environment tool's Bake and Recipe groups (docs/apps/studio/light-lens.md,
 //! "Bake" and "Recipe"): bake the level's lightmaps beside Studio (one BSP
-//! or all, at a tier), its progress and last result, **Reload game**, and
+//! or all, at a tier), its progress and last result, and
 //! the map's lightmap recipe with a "rebake needed" mark. The state is the
 //! app's (`app::light_bake`), shared with the `lighting.*` methods.
 use dear_imgui_rs::Ui;
@@ -23,7 +23,6 @@ pub fn draw(ui: &Ui, app: &mut App) {
     if let Some(s) = &status {
         result(ui, app, s);
     }
-    reload_row(ui, app);
     if let Some(note) = &app.light_bake.note {
         controls::readout(ui, note, Some(theme::WARN));
     }
@@ -66,7 +65,7 @@ fn bake_row(ui: &Ui, app: &mut App, map: &str, status: Option<&BakeStatus>) {
     }
     if off.is_none() {
         ui.set_item_tooltip(
-            "Bakes with h2 lighting lightmaps; a running game reloads its lightmaps after",
+            "Bakes with h2 lighting lightmaps; a running game takes the result at once",
         );
     }
     if let Some(s) = status.filter(|s| !s.done) {
@@ -82,6 +81,17 @@ fn bake_row(ui: &Ui, app: &mut App, map: &str, status: Option<&BakeStatus>) {
     ui.set_item_tooltip("Bake several maps, one after another, with a tier and a memory profile");
 }
 
+/// The status line of a bake that worked: `Baked in N s · live in the game`
+/// once the paired game has taken it, the map's name before.
+pub fn success_line(map: &str, seconds: f64, app: &App) -> String {
+    let live = app.light_bake.last().is_some_and(|r| r.applied_ms.is_some());
+    if live {
+        format!("Baked in {seconds:.1} s · live in the game")
+    } else {
+        format!("Baked {map} in {seconds:.1} s")
+    }
+}
+
 /// The last bake: its outcome, each BSP's line and steps.
 fn result(ui: &Ui, app: &App, s: &BakeStatus) {
     if !s.done {
@@ -92,35 +102,21 @@ fn result(ui: &Ui, app: &App, s: &BakeStatus) {
     }
     let map = app.light_bake.last().map(|r| r.ask.map.as_str()).unwrap_or("");
     let (head, colour) = match (s.state.as_str(), &s.error) {
-        ("success", _) => (format!("Baked {map} in {:.1} s", s.seconds), theme::OK),
+        ("success", _) => (success_line(map, s.seconds, app), theme::OK),
         ("stopped", _) => (format!("Cancelled after {:.1} s", s.seconds), theme::WARN),
         (_, Some(e)) => (format!("Failed: {e}"), theme::ERROR),
         _ => ("Failed (see the console)".to_owned(), theme::ERROR),
     };
     controls::readout(ui, &head, Some(colour));
+    if let Reload::Refused(why) = &app.light_bake.reload {
+        controls::readout(ui, &format!("Not live in the game: {why}"), Some(theme::WARN));
+    }
     for b in &s.bsps {
         let colour = (b.state == "failed").then_some(theme::ERROR);
         controls::readout(ui, &b.line(), colour);
         if let Some(phases) = &b.phases {
             ui.set_item_tooltip(format!("memory {}: {phases}", b.memory.as_deref().unwrap_or("?")));
         }
-    }
-}
-
-/// Reload game: the paired game rereads its lightmaps.
-fn reload_row(ui: &Ui, app: &mut App) {
-    let paired = app.pairing.published.is_some();
-    let off = (!paired).then_some("No game is running: the next load of the map reads the bundle");
-    if controls::action_off(ui, "Reload game", "light-bake-reload", off) {
-        app.light_bake.reload_outbox = true;
-        app.light_bake.reload = Reload::Sending;
-    }
-    if off.is_none() {
-        ui.set_item_tooltip("The game rereads its lightmaps: the active BSP's world reloads, the map stays");
-    }
-    if let Some(line) = app.light_bake.reload.line() {
-        let colour = matches!(app.light_bake.reload, Reload::Refused(_)).then_some(theme::WARN);
-        controls::readout(ui, &line, colour);
     }
 }
 
