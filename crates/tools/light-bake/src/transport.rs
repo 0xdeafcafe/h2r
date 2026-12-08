@@ -499,6 +499,7 @@ pub fn build_timed(inputs: Inputs<'_, '_>) -> Result<(Transport, Phases)> {
         .collect();
     phases.index = started.elapsed();
     let sky_dirs = fibonacci(SKY_BINS);
+    let sky_table = SkyTable::new(&sky_dirs);
     let tracer = Tracer {
         world,
         sources,
@@ -506,6 +507,7 @@ pub fn build_timed(inputs: Inputs<'_, '_>) -> Result<(Transport, Phases)> {
         index: &index,
         cell,
         sky_dirs: &sky_dirs,
+        sky_table: &sky_table,
         smooth: &smooth,
         facings: &facings,
     };
@@ -1094,6 +1096,11 @@ pub struct Gathered {
     back: u32,
     lost: u32,
     distance: [(f32, u32); 16],
+    /// [`Tracer::take_all`]'s scratch, kept between points: the surface
+    /// hits waiting for their surfel (ray, cell, position) and the surfels
+    /// found.
+    todo: Vec<(u32, Cell, V3)>,
+    found: Vec<Option<u32>>,
 }
 
 /// One point's rays folded: its links and their mean directions, the rays
@@ -1115,6 +1122,8 @@ impl Default for Gathered {
             back: 0,
             lost: 0,
             distance: [(0.0, 0); 16],
+            todo: Vec::with_capacity(RAYS as usize),
+            found: Vec::with_capacity(RAYS as usize),
         }
     }
 }
@@ -1266,6 +1275,8 @@ struct Tracer<'a, 'w> {
     index: &'a FxMap<Cell, u32>,
     cell: f32,
     sky_dirs: &'a [V3],
+    /// The nearest sky bin by direction, without the scan of every bin.
+    sky_table: &'a SkyTable,
     /// Each world triangle's smoothed corner normals ([`smooth_normals`]).
     smooth: &'a [[V3; 3]],
     /// Each world triangle's facing by them ([`smooth_facings`]).
@@ -1588,9 +1599,7 @@ impl Tracer<'_, '_> {
                     // fold's own work overlap their cache misses.
                     let mine: [Record; RAYS as usize] =
                         std::array::from_fn(|j| records[prepared.place[first + j] as usize]);
-                    for (j, &dir) in shot.dirs.iter().enumerate() {
-                        self.take(g, shot, shot.origin(j), dir, mine[j].hit());
-                    }
+                    self.take_all(g, shot, &mine);
                     g.fold(self.surfels.len() as u32)
                 });
                 phases.fold += started.elapsed();
@@ -1753,15 +1762,8 @@ impl Tracer<'_, '_> {
                     g.lost += 1;
                     return;
                 };
-                // The nearest bin, ties to the lower index: one dot a bin.
-                let mut b = 0;
-                let mut best = dot(dir, self.sky_dirs[0]);
-                for (i, &s) in self.sky_dirs.iter().enumerate().skip(1) {
-                    let d = dot(dir, s);
-                    if d.total_cmp(&best).is_gt() {
-                        (b, best) = (i, d);
-                    }
-                }
+                // The nearest bin, ties to the lower index.
+                let b = self.sky_table.nearest(self.sky_dirs, dir, oct(dir));
                 let first_sky = self.surfels.len() as u32;
                 let e = g
                     .senders
@@ -1792,6 +1794,66 @@ impl Tracer<'_, '_> {
                     }
                     None => g.lost += 1,
                 }
+            }
+        }
+    }
+}
+
+impl Tracer<'_, '_> {
+    /// [`Tracer::take`] for every ray of `shot`, `records[j]` the hit of ray
+    /// `j`, in three passes: each ray's cell and distance, then every
+    /// surfel lookup (independent of each other, so their cache misses
+    /// overlap), then the senders merged. A sender's rays are merged in ray
+    /// order as `take` merges them, so `g` holds what `take` per ray gives
+    /// (the sky's and the surfels' senders are different keys, so their
+    /// interleaving does not matter).
+    fn take_all(&self, g: &mut Gathered, shot: &Shot, records: &[Record; RAYS as usize]) {
+        g.todo.clear();
+        g.found.clear();
+        let first_sky = self.surfels.len() as u32;
+        for (j, &dir) in shot.dirs.iter().enumerate() {
+            let o = oct(dir);
+            let bin = oct_bin_of(o);
+            match records[j].hit() {
+                None => {
+                    g.distance[bin].0 += SKY_DISTANCE;
+                    g.distance[bin].1 += 1;
+                    let Some(sky) = shot.sky else {
+                        g.lost += 1;
+                        continue;
+                    };
+                    let b = self.sky_table.nearest(self.sky_dirs, dir, o);
+                    let e = g
+                        .senders
+                        .entry(first_sky + sky * SKY_BINS as u32 + b as u32)
+                        .or_insert((0, [0.; 3]));
+                    e.0 += 1;
+                    e.1 = add(e.1, dir);
+                }
+                Some(hit) => {
+                    g.distance[bin].0 += hit.t;
+                    g.distance[bin].1 += 1;
+                    let tri = &self.world.tris[hit.tri as usize];
+                    if !hit.front && !self.world.is_card(tri.material) {
+                        g.back += 1;
+                        continue;
+                    }
+                    let at = add(shot.origin(j), scale(dir, hit.t));
+                    let facing = self.hit_facing(hit.tri as usize, hit.uv);
+                    g.todo.push((j as u32, Cell::facing(tri.cluster, facing, at, self.cell), at));
+                }
+            }
+        }
+        g.found
+            .extend(g.todo.iter().map(|&(_, cell, at)| nearest_surfel(self.surfels, self.index, cell, at)));
+        for (&(j, _, _), found) in g.todo.iter().zip(&g.found) {
+            match *found {
+                Some(s) => {
+                    let e = g.senders.entry(s).or_insert((0, [0.; 3]));
+                    e.0 += 1;
+                    e.1 = add(e.1, shot.dirs[j as usize]);
+                }
+                None => g.lost += 1,
             }
         }
     }
@@ -2029,8 +2091,101 @@ fn oct(d: V3) -> [f32; 2] {
 }
 
 fn oct_bin(d: V3) -> usize {
-    let [u, v] = oct(d).map(|x| (((x + 1.0) * 2.0) as usize).min(3));
+    oct_bin_of(oct(d))
+}
+
+/// [`oct_bin`] of a direction's octahedral coordinates ([`oct`]).
+fn oct_bin_of(o: [f32; 2]) -> usize {
+    let [u, v] = o.map(|x| (((x + 1.0) * 2.0) as usize).min(3));
     v * 4 + u
+}
+
+/// Cells an axis of the sky table's octahedral grid.
+const SKY_GRID: usize = 128;
+/// A cell of the sky table whose nearest bin depends on the direction.
+const SKY_SCAN: u8 = u8::MAX;
+
+/// The nearest of `dirs` to `dir` by dot, ties to the lower index: one dot
+/// a bin.
+fn nearest_dir(dirs: &[V3], dir: V3) -> usize {
+    let mut b = 0;
+    let mut best = dot(dir, dirs[0]);
+    for (i, &s) in dirs.iter().enumerate().skip(1) {
+        let d = dot(dir, s);
+        if d.total_cmp(&best).is_gt() {
+            (b, best) = (i, d);
+        }
+    }
+    b
+}
+
+/// The sky bin nearest a direction, read from a grid over the octahedral
+/// map instead of a dot with every bin ([`nearest_dir`]). A cell holds a
+/// bin when the same bin is nearest to every direction in it, by a margin
+/// that covers the cell's size and float rounding; any other cell holds
+/// [`SKY_SCAN`] and the scan answers. The answer is the scan's always.
+pub(crate) struct SkyTable {
+    cells: Vec<u8>,
+}
+
+impl SkyTable {
+    pub(crate) fn new(dirs: &[V3]) -> Self {
+        if dirs.is_empty() || dirs.len() >= usize::from(SKY_SCAN) {
+            return Self { cells: Vec::new() };
+        }
+        let edge = 2.0 / SKY_GRID as f32;
+        let decode = |x: f32, y: f32| -> V3 {
+            let z = 1.0 - x.abs() - y.abs();
+            let (x, y) = if z < 0.0 {
+                ((1.0 - y.abs()) * x.signum(), (1.0 - x.abs()) * y.signum())
+            } else {
+                (x, y)
+            };
+            unit([x, y, z]).unwrap_or([0., 0., 1.])
+        };
+        let angle = |a: V3, b: V3| dot(a, b).clamp(-1.0, 1.0).acos();
+        let mut cells = vec![SKY_SCAN; SKY_GRID * SKY_GRID];
+        for j in 0..SKY_GRID {
+            for i in 0..SKY_GRID {
+                let (x0, y0) = (-1.0 + i as f32 * edge, -1.0 + j as f32 * edge);
+                let centre = decode(x0 + edge * 0.5, y0 + edge * 0.5);
+                // The cell's reach from its centre, on a 5 by 5 sampling
+                // with a margin over the sampling and the map's creases.
+                let mut reach = 0.0f32;
+                for sj in 0..5 {
+                    for si in 0..5 {
+                        let d = decode(x0 + edge * si as f32 / 4.0, y0 + edge * sj as f32 / 4.0);
+                        reach = reach.max(angle(centre, d));
+                    }
+                }
+                let reach = reach * 1.5 + 2.0e-3;
+                let angles: Vec<f32> = dirs.iter().map(|&s| angle(centre, s)).collect();
+                let nearest = nearest_dir(dirs, centre);
+                let near = angles[nearest];
+                let rivals = angles
+                    .iter()
+                    .enumerate()
+                    .filter(|&(k, &a)| k != nearest && a - reach <= near + reach)
+                    .count();
+                if rivals == 0 {
+                    cells[j * SKY_GRID + i] = nearest as u8;
+                }
+            }
+        }
+        Self { cells }
+    }
+
+    /// The bin of `dirs` nearest `dir`, whose octahedral coordinates are `o`.
+    fn nearest(&self, dirs: &[V3], dir: V3, o: [f32; 2]) -> usize {
+        if !self.cells.is_empty() && o[0].is_finite() && o[1].is_finite() {
+            let [i, j] = o.map(|x| (((x + 1.0) * (SKY_GRID as f32 * 0.5)) as usize).min(SKY_GRID - 1));
+            let b = self.cells[j * SKY_GRID + i];
+            if b != SKY_SCAN {
+                return usize::from(b);
+            }
+        }
+        nearest_dir(dirs, dir)
+    }
 }
 
 pub fn oct_encode(d: V3) -> [i16; 2] {
@@ -2206,6 +2361,91 @@ mod tests {
         );
     }
 
+    /// The sky table gives the scan's bin for every direction, and most
+    /// directions are read from the table.
+    #[test]
+    fn the_sky_table_is_the_scan() {
+        let dirs = fibonacci(SKY_BINS);
+        let table = SkyTable::new(&dirs);
+        let mut seed = 0x1234_5678u32;
+        let mut next = || {
+            seed = seed.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+            (seed >> 8) as f32 / (1u32 << 24) as f32
+        };
+        let mut from_table = 0;
+        let total = 200_000;
+        for _ in 0..total {
+            let z = 1.0 - 2.0 * next();
+            let r = (1.0 - z * z).max(0.0).sqrt();
+            let (s, c) = (std::f32::consts::TAU * next()).sin_cos();
+            let d = [r * c, r * s, z];
+            let o = oct(d);
+            let scan = nearest_dir(&dirs, d);
+            assert_eq!(table.nearest(&dirs, d, o), scan, "{d:?}");
+            let [i, j] = o.map(|x| (((x + 1.0) * (SKY_GRID as f32 * 0.5)) as usize).min(SKY_GRID - 1));
+            from_table += usize::from(table.cells[j * SKY_GRID + i] != SKY_SCAN);
+        }
+        assert!(from_table * 4 > total, "{from_table} of {total} from the table");
+        // The axes and the corners of the octahedron, where the map creases.
+        for d in [
+            [1., 0., 0.],
+            [-1., 0., 0.],
+            [0., 1., 0.],
+            [0., -1., 0.],
+            [0., 0., 1.],
+            [0., 0., -1.],
+            [0.577_350_3, 0.577_350_3, 0.577_350_3],
+            [-0.577_350_3, 0.577_350_3, -0.577_350_3],
+        ] {
+            assert_eq!(table.nearest(&dirs, d, oct(d)), nearest_dir(&dirs, d), "{d:?}");
+        }
+    }
+
+    /// `take_all` merges a point's rays as `take` merges them one by one:
+    /// sky rays here (no level), over probes' sphere of directions.
+    #[test]
+    fn take_all_is_take_per_ray() {
+        let surfels = Vec::new();
+        let index = FxMap::default();
+        let sky_dirs = fibonacci(SKY_BINS);
+        let world = World::new(Vec::new(), Vec::new(), &crate::Solid);
+        let mut sources = Sources::default();
+        sources.cluster_sky = vec![Some(0)];
+        let tracer = Tracer {
+            world: &world,
+            sources: &sources,
+            surfels: &surfels,
+            index: &index,
+            cell: CELL,
+            sky_dirs: &sky_dirs,
+            sky_table: &SkyTable::new(&sky_dirs),
+            smooth: &[],
+            facings: &[],
+        };
+        for seed in 0..8u32 {
+            let at = Point {
+                p: [seed as f32, 1.0, 2.0],
+                normal: None,
+                geometric: None,
+                cluster: 0,
+                seed,
+                anchor: None,
+                foot: None,
+            };
+            let shot = tracer.shoot(&at);
+            assert!(shot.sky.is_some());
+            let mut one = Gathered::default();
+            for (j, &dir) in shot.dirs.iter().enumerate() {
+                tracer.take(&mut one, &shot, shot.origin(j), dir, None);
+            }
+            let mut all = Gathered::default();
+            tracer.take_all(&mut all, &shot, &[Record::MISS; RAYS as usize]);
+            assert_eq!(one.senders, all.senders);
+            assert_eq!((one.back, one.lost, one.distance), (all.back, all.lost, all.distance));
+            assert_eq!(one.fold(0).links, all.fold(0).links);
+        }
+    }
+
     /// FxMap keys the trace's maps: the same entries whatever the hasher,
     /// and a cell's lookup finds it.
     #[test]
@@ -2242,6 +2482,7 @@ mod tests {
             index: &index,
             cell: CELL,
             sky_dirs: &sky_dirs,
+            sky_table: &SkyTable::new(&sky_dirs),
             smooth: &[],
             facings: &[],
         };
@@ -2400,6 +2641,7 @@ mod tests {
             index: &index,
             cell: CELL,
             sky_dirs: &sky_dirs,
+            sky_table: &SkyTable::new(&sky_dirs),
             smooth: &smooth,
             facings: &facings,
         };
