@@ -138,6 +138,14 @@ pub fn bsp_generation() -> u64 {
     BSP_GENERATION.load(Ordering::Acquire)
 }
 
+/// Counts the swap reloads ([`reload_bsp_swap`]): a world loaded for a swap
+/// has a key of its own while the world it replaces keeps drawing.
+static BSP_SWAP: AtomicU64 = AtomicU64::new(0);
+
+pub fn bsp_swap() -> u64 {
+    BSP_SWAP.load(Ordering::Acquire)
+}
+
 static MAP: MapWork = MapWork::new();
 pub(crate) static BSP_LOAD_PENDING: AtomicBool = AtomicBool::new(true);
 
@@ -244,6 +252,19 @@ pub fn reload_bsp() {
     request_bsp_load();
 }
 
+/// Reloads the active BSP's native stages as [`reload_bsp`] does, except the
+/// loaded copy keeps drawing until the new one is complete (its world,
+/// lights, fog, water and layers), and the frame after that draws the new
+/// one: a reload for new lightmaps (`lighting.reload`) never shows a frame
+/// with the world missing or half in
+/// (docs/engine/native-render/lighting/gpu-lightmaps.md, "Atomic swap"). A
+/// BSP switch or a map load meanwhile bumps the generation and the old copy
+/// stops drawing as it always did.
+pub fn reload_bsp_swap() {
+    BSP_SWAP.fetch_add(1, Ordering::Release);
+    request_bsp_load();
+}
+
 fn retire_bsp() {
     crate::native_world::retire_bsp();
 }
@@ -336,6 +357,18 @@ mod tests {
         assert!(!bsp_changed(Some(A)), "and again on the next revert");
         assert_eq!(bsp_generation(), before);
         assert!(!bsp_load_pending());
+    }
+
+    #[test]
+    fn a_swap_reload_asks_for_a_load_and_keeps_the_generation() {
+        let _serial = SERIAL.lock().unwrap_or_else(|e| e.into_inner());
+        BSP_LOAD_PENDING.store(false, Ordering::Release);
+        let (generation, swap) = (bsp_generation(), bsp_swap());
+        reload_bsp_swap();
+        assert_eq!(bsp_generation(), generation, "the loaded copy stays current and keeps drawing");
+        assert_eq!(bsp_swap(), swap + 1, "the new load has a key of its own");
+        assert!(bsp_load_pending());
+        BSP_LOAD_PENDING.store(false, Ordering::Release);
     }
 
     #[test]
