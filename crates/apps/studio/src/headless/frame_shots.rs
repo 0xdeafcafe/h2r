@@ -124,7 +124,8 @@ fn the_frame_screens_render_with_one_shape() {
     // The tools' place (its strip of tabs spans it) in the dock.
     let panel_w = |h: &Headless| {
         let strip = rect(h, "dock-strip-01").unwrap();
-        strip[2] - strip[0]
+        // The head over the tool, and the rail beside it.
+        strip[2] - strip[0] + crate::ui::frame::docking::RAIL_W + crate::app::dock::GAP
     };
     let w = panel_w(&h);
     assert!((339.0..=421.0).contains(&w), "the default tool panel is a narrow column: {w}");
@@ -138,6 +139,19 @@ fn the_frame_screens_render_with_one_shape() {
     assert!(app.frame.docks[1].neighbours(Panel::Outliner).contains(&Panel::Tags), "the map's tags are a tool of the Scenario home");
     assert!(app.frame.docks[1].neighbours(Panel::Outliner).contains(&Panel::Environment), "Environment is a tool");
     assert!(rect(&h, "scenario-view").is_none(), "one place of tools");
+    // The place's rail lists its tools, and a click brings one to the front.
+    for job in jobs {
+        let label = format!("###level-tab-{}", job.label());
+        assert!(h.controls.iter().any(|d| d.label.ends_with(&label)), "{} is on the rail", job.label());
+    }
+    assert!(rect(&h, "dock-rail-01").is_some(), "the rail is beside the place's panel");
+    h.step(&mut app, &click("###level-tab-Environment")).unwrap();
+    h.frames(&mut app, 3).unwrap();
+    assert_eq!(app.level_tab(), Some(LevelTab::Environment), "a click on the rail picks the tool");
+    let group = app.frame.docks[1].group_of(Panel::Environment).expect("docked");
+    assert_eq!(group.panels[group.active], Panel::Environment, "and brings it to the front of its place");
+    app.choose_level_tab(LevelTab::Outliner);
+    h.frames(&mut app, 3).unwrap();
     app.choose_level_tab(LevelTab::Environment);
     h.frames(&mut app, 3).unwrap();
     assert_eq!(app.level_tab(), Some(LevelTab::Environment));
@@ -666,7 +680,7 @@ fn the_levels_picker_is_grouped_and_keys_maps_by_game() {
     shot(&mut h, &mut app, &dir, "9-levels-opened");
     assert_eq!(app.frame.chain.cursor, Some(0));
     assert!(h.controls.iter().all(|d| !d.label.ends_with("###chain-here-menu")));
-    assert!(h.controls.iter().any(|d| d.window.starts_with("##dock-strip-") && d.shown == "Outliner"));
+    assert!(h.controls.iter().any(|d| d.label.ends_with("###level-tab-Outliner")));
 
     let opener = "##studio-bar>###bar-content";
     assert!(h.scene.find("##document-tabs>###document-Map").is_ok(), "the Scenario home is on the strip");
