@@ -106,6 +106,10 @@ enum QueuedCall {
     },
     /// Play owns the payload until the worker enters the socket.
     Object { ticket: u64, edit: Weak<ObjectDispatch> },
+    /// A token for one call waiting in the link's latest slots
+    /// ([`Link::call_latest`]); a token with its call already replaced
+    /// or run does nothing.
+    Latest,
 }
 
 impl QueuedCall {
@@ -167,7 +171,11 @@ pub struct Link {
     calls: Sender<QueuedCall>,
     events: Receiver<Event>,
     stop: Sender<Close>,
+    latest: Latest,
 }
+
+/// Calls where the newest of each kind replaces the one waiting.
+type Latest = Arc<std::sync::Mutex<Vec<Call>>>;
 
 #[derive(Debug, Default)]
 struct Close {
@@ -194,15 +202,47 @@ impl Link {
         let (event_tx, events) = mpsc::channel();
         let (stop, stop_rx) = mpsc::channel();
         let ep = endpoint.clone();
+        let latest = Latest::default();
+        let slots = Arc::clone(&latest);
         let _ = thread::Builder::new()
             .name("h2-editor-agent".into())
-            .spawn(move || run(ep, options, call_rx, event_tx, stop_rx));
+            .spawn(move || run(ep, options, call_rx, event_tx, stop_rx, slots));
         Link {
             endpoint,
             calls,
             events,
             stop,
+            latest,
         }
+    }
+
+    /// Like [`Link::call`], but the newest call of this `method` and
+    /// `purpose` replaces one still waiting its turn: a camera sent every
+    /// frame never queues behind its own older poses, so the game is told
+    /// where the camera is now, not where it was.
+    pub fn call_latest(&self, method: &str, params: Value, purpose: Purpose) {
+        let call = Call {
+            method: method.to_owned(),
+            params,
+            purpose,
+        };
+        {
+            let mut slots = self.latest.lock().unwrap_or_else(|e| e.into_inner());
+            match slots.iter_mut().find(|c| c.method == call.method && c.purpose == call.purpose) {
+                Some(waiting) => {
+                    *waiting = call;
+                    // The token of the call replaced is still in the queue.
+                    return;
+                }
+                None => slots.push(call),
+            }
+        }
+        let _ = self.calls.send(QueuedCall::Latest);
+    }
+
+    /// Calls waiting in the latest slots (tests).
+    pub fn latest_waiting(&self) -> usize {
+        self.latest.lock().unwrap_or_else(|e| e.into_inner()).len()
     }
 
     pub fn call(&self, method: &str, params: Value, purpose: Purpose) {
@@ -293,6 +333,7 @@ fn run(
     calls: Receiver<QueuedCall>,
     events: Sender<Event>,
     stop: Receiver<Close>,
+    latest: Latest,
 ) {
     let mut c = match connect(&ep, &options, &stop) {
         Ok(c) => c,
@@ -317,6 +358,13 @@ fn run(
                 }
                 let call = match queued {
                     QueuedCall::Control { call, .. } => call,
+                    QueuedCall::Latest => {
+                        let mut slots = latest.lock().unwrap_or_else(|e| e.into_inner());
+                        if slots.is_empty() {
+                            continue;
+                        }
+                        slots.remove(0)
+                    }
                     QueuedCall::Object { ticket, edit } => {
                         let edit = edit.upgrade();
                         let current = edit.as_ref().is_some_and(|edit| edit.current_stream());

@@ -175,11 +175,21 @@ const DRAWER_MIN: f32 = 80.0;
 const DRAWER_ROOM: f32 = 160.0;
 
 /// The open drawer's height in a space `above` points tall: the height the
-/// user dragged it to, else 36 % of it, kept between [`DRAWER_MIN`] and
+/// user dragged it to, else 36 % of it or what its content asks for, kept between [`DRAWER_MIN`] and
 /// what leaves [`DRAWER_ROOM`] above.
 fn drawer_height(app: &App, above: f32) -> f32 {
     let max = (above - DRAWER_ROOM).max(DRAWER_MIN);
-    app.frame.widths.drawer.unwrap_or(above * 0.36).clamp(DRAWER_MIN, max).round()
+    app.frame.widths.drawer.unwrap_or_else(|| (above * 0.36).min(content_height(app))).clamp(DRAWER_MIN, max).round()
+}
+
+/// The height the open drawer's content asks for when the user has not
+/// dragged it: the Jobs drawer is a short table under a heading, the
+/// others take the share.
+fn content_height(app: &App) -> f32 {
+    match active_drawer(app) {
+        Some(Drawer::Jobs) => 190.0,
+        _ => f32::MAX,
+    }
 }
 
 pub(super) fn panel_index(app: &App) -> usize {
@@ -1516,6 +1526,13 @@ impl Studio {
             // The work waiting or running: the edits not yet in the game,
             // and the generation jobs beside them.
             Drawer::Jobs => {
+                // The generation pane is there only while an image is
+                // picked; the waiting edits take the whole drawer else.
+                if app.image_panel.slot.is_none() {
+                    next(r);
+                    self.play.patches_window(ui, app, &self.keys.panels(self.scope).patches.clone());
+                    return;
+                }
                 let (waiting, generate) = r.split_x(r.size[0] * 0.5);
                 next(waiting);
                 self.play.patches_window(ui, app, &self.keys.panels(self.scope).patches.clone());

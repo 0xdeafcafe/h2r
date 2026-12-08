@@ -178,3 +178,72 @@ fn the_api_reports_the_background_bake_and_steers_it() {
     assert_eq!(v["enabled"], false);
     assert_eq!(app.light_bake_words(0), None, "off: the foot line says nothing");
 }
+
+fn stale_level_app() -> App {
+    let mut app = App::new();
+    app.loaded = Some("ascension".into());
+    app.light_bake.auto.observe("ascension", scan(&[(0, Bundle::Stale)], 1), &NoAreas, 0);
+    app.light_bake.auto.seen = (app.session.world_rev(), app.package_sets.rev(), 0);
+    app
+}
+
+#[test]
+fn play_holds_the_background_bake_and_nothing_starts_while_it_runs() {
+    use crate::play::warm::PlayState;
+    let mut app = stale_level_app();
+    app.pairing.play_state = PlayState::Playing;
+    for step in 0..10 {
+        app.light_bake_auto_tick(10_000 + step * 1_000);
+    }
+    // No piece was started (a start with no `h2` would have failed the scheduler).
+    let v = app.light_bake_auto_json(false, 30_000);
+    assert_eq!(v["phase"], "waiting_for_stop");
+    assert_eq!(v["playing"], true);
+    assert_eq!(v["running"], serde_json::Value::Null);
+    assert!(!app.light_bake_running());
+    assert_eq!(app.light_bake_words(0).as_deref(), Some("Lighting out of date \u{b7} waits for Stop"));
+}
+
+#[test]
+fn stop_raises_the_ask_and_no_job_starts_unasked() {
+    use crate::play::warm::PlayState;
+    let mut app = stale_level_app();
+    app.pairing.play_state = PlayState::Playing;
+    app.light_bake_auto_tick(10_000);
+    app.pairing.play_state = PlayState::Warm;
+    for step in 0..10 {
+        app.light_bake_auto_tick(20_000 + step * 1_000);
+    }
+    assert!(app.light_bake.auto.ask, "dirty work asks after Stop");
+    let v = app.light_bake_auto_json(false, 40_000);
+    assert_eq!((v["phase"].clone(), v["ask"].clone()), (json!("asking"), json!(true)));
+    assert!(app.light_bake.auto.scheduler().unwrap().held(), "held: it never bakes by itself");
+    assert!(!app.light_bake_running());
+    // Dismiss bakes nothing and keeps it held.
+    app.light_bake_ask_dismiss();
+    app.light_bake_auto_tick(50_000);
+    assert!(!app.light_bake.auto.ask && app.light_bake.auto.scheduler().unwrap().held());
+    // A second Play and Stop asks again; Bake lets the scheduler go.
+    app.pairing.play_state = PlayState::Playing;
+    app.light_bake_auto_tick(60_000);
+    app.pairing.play_state = PlayState::Idle;
+    app.light_bake_auto_tick(61_000);
+    assert!(app.light_bake.auto.ask);
+    app.light_bake_ask_accept();
+    assert!(!app.light_bake.auto.ask && !app.light_bake.auto.scheduler().unwrap().held());
+}
+
+#[test]
+fn stop_with_nothing_dirty_lets_go_without_asking() {
+    use crate::play::warm::PlayState;
+    let mut app = App::new();
+    app.loaded = Some("ascension".into());
+    app.light_bake.auto.observe("ascension", scan(&[(0, Bundle::Current)], 1), &NoAreas, 0);
+    app.light_bake.auto.seen = (app.session.world_rev(), app.package_sets.rev(), 0);
+    app.pairing.play_state = PlayState::Playing;
+    app.light_bake_auto_tick(10_000);
+    app.pairing.play_state = PlayState::Idle;
+    app.light_bake_auto_tick(11_000);
+    assert!(!app.light_bake.auto.ask);
+    assert!(!app.light_bake.auto.scheduler().unwrap().held());
+}

@@ -945,8 +945,11 @@ upload serves every look: a look change uploads nothing.
 
 The bake is the game's choice for the BSP (`level_light::relight::level_bake`
 from the store's checkout and the data root); a finished background bake
-re-reads it (`Session::retake_bakes`) and the world uploads again, with the
-game's no-bake fade. `view.stats` gives each BSP's `bake`. A BSP with no
+re-reads it (`Session::retake_bakes`; nothing is held to re-read until the
+native art is read, which takes the bake as it stands) and the world uploads
+again, with the game's no-bake fade. `view.stats` gives each BSP's `bake`
+once the native art is read (`native.loaded`); before that it says
+`loaded: false` and reads nothing. A BSP with no
 bake of ours draws the no-bake path (the sky's own sun, live) at once, with
 no wait on a bake.
 

@@ -75,6 +75,13 @@
 //!   entry: the same `placement_data_new` and `object_new` as a respawn,
 //!   with the entry's index written at placement `+0x10` first
 //!   (`addr::PLACEMENT_INDEX`).
+//! - **Placement fill** is `world.placement.fill`: the engine's own start
+//!   made whole for a game held at tick 0 (`placement::fill`). Every
+//!   placement of the loaded scenario with no live object gets one by the
+//!   linked creation above, and every netgame equipment entry with none
+//!   gets the engine's item spawner (`NETGAME_ITEM_SPAWN`), as the first
+//!   update would. Occupied entries are left alone, so a second call makes
+//!   nothing.
 //! - **Queue a game** is the level boot's sequence (docs/apps/app/level-boot.md)
 //!   run from a tick: the host gives the steps ([`GameStep`]: the game's
 //!   option builders, our field writes, its options check and its queue,
@@ -186,6 +193,7 @@ pub const GUEST_CALL_LISTS: &[(&str, &[u32])] = &[
     ("agent::probe::animation", crate::probe::animation::GUEST_CALLS),
     ("agent::sim::calls::placement::definition", placement::definition::GUEST_CALLS),
     ("agent::sim::calls::placement::edit", placement::edit::GUEST_CALLS),
+    ("agent::sim::calls::placement::fill", placement::fill::GUEST_CALLS),
 ];
 
 /// Scratch layout: the placement, then three vectors, then a game options
@@ -435,6 +443,9 @@ pub enum Call {
     ObjectRespawnDefinition { definition: u32 },
     /// One transaction on a scenario placement block (`world.placement.edit`).
     PlacementEdit { plan: Box<PlacementPlan> },
+    /// An object for every placement and netgame entry without one
+    /// (`world.placement.fill`).
+    PlacementFill,
     /// One local Forge edit's engine work, rechecking its admission and
     /// every live object at the next tick before the first guest call.
     Forge {
@@ -1941,6 +1952,7 @@ async fn run_call(
             placement::definition::run(cx, scratch, queue, definition).await
         }
         Call::PlacementEdit { ref plan } => placement::edit::run(cx, scratch, queue, plan).await,
+        Call::PlacementFill => placement::fill::run(cx, scratch, queue).await,
         Call::Forge { guard, ref steps } => run_forge(cx, scratch, queue, guard, steps).await,
         Call::ForgeBody {
             guard,

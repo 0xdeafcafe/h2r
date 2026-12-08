@@ -14,7 +14,6 @@ use std::sync::{Arc, Mutex, mpsc};
 use std::sync::atomic::{AtomicU64, Ordering};
 
 use map::TagId;
-use native_render::gpu::Image;
 use native_render::light_models::{LightModels, ModelSection, SectionPart, light_model};
 use native_render::look;
 use native_render::object_nodes::{Compression, decompression_rows};
@@ -47,7 +46,7 @@ pub struct ModelLights {
     /// Vertex programs by (`vrtx`, classification).
     pub microcode: HashMap<(TagId, u32), Vec<u8>>,
     /// Stage images by (stage, bitmap, image), as the world's.
-    pub images: HashMap<(usize, TagId, u32), Image>,
+    pub images: super::stage_image::StageImages,
     pub palettized: HashSet<(usize, TagId, u32)>,
     /// The palettes the load expanded through.
     pub palettes: StagePalettes,
@@ -364,7 +363,7 @@ fn load(
                             &palettes[stage],
                         )
                     {
-                        out.images.insert(key, pixels);
+                        out.images.insert(key, super::stage_image::StageImage::new(pixels));
                         if expanded {
                             out.palettized.insert(key);
                         }

@@ -129,8 +129,8 @@ impl LevelBake {
     /// What the world's upload binds (`level_world::Baked`): the bundle
     /// with the live bounce, or none (the no-bake path).
     pub fn into_baked(self) -> Option<native_render::level_world::Baked> {
-        let live = self.live;
-        self.chosen.bundle.map(|b| native_render::level_world::Baked { bundle: std::sync::Arc::new(b), live })
+        let (live, path) = (self.live, self.chosen.path);
+        self.chosen.bundle.map(|b| native_render::level_world::Baked { bundle: std::sync::Arc::new(b), live, path })
     }
 }
 
@@ -288,15 +288,60 @@ fn read_bundle(
 /// bundle draws (`engine::sim_lightmap::bundle`, through `game-render`), read under the Lightmaps
 /// row's Rebaked and under Dynamic.
 pub struct ObjectLight {
-    bundle: std::sync::Arc<Bundle>,
+    /// The bundle's manifest and page shapes with no texels: what
+    /// `page_uv` and the transfer read.
+    shape: Bundle,
     /// The first sun's `k`, as the arm's block carries it.
     suns: Vec<[f32; 3]>,
+    /// Mip 0 of each page, by page index: all the `at` query reads of it.
+    texels: std::collections::HashMap<u32, PageTexels>,
+}
+
+/// One page's mip 0, as the flat-normal query needs it: per texel the
+/// baked `ambient` (`rgb9e5`, as stored) and the first sun's share
+/// `max(0, z) V`, which the sun's `k` scales.
+/// [`lightmap_bundle::Sample::irradiance`] on the flat normal is
+/// `ambient + k share` (the vectors vanish at `n = z`), so the live
+/// ambient can stand in for the first.
+struct PageTexels {
+    ambient: Vec<u32>,
+    share: Vec<f32>,
 }
 
 impl ObjectLight {
-    pub fn new(bundle: std::sync::Arc<Bundle>) -> Self {
-        let suns = bundle.manifest.suns.first().map(|s| s.colour).into_iter().collect();
-        Self { bundle, suns }
+    /// Copies what the queries read out of `bundle` (page sizes, the first
+    /// sun, the transfer, mip 0's flat-normal light); the bundle's texels
+    /// are not kept, so the caller can drop the bundle after.
+    pub fn new(bundle: &Bundle) -> Self {
+        use lightmap_bundle::snorm8_unpack;
+        let suns: Vec<[f32; 3]> = bundle.manifest.suns.first().map(|s| s.colour).into_iter().collect();
+        let k = suns.first();
+        let mut shape = Bundle::halo2(bundle.manifest.clone(), Vec::new());
+        let mut texels = std::collections::HashMap::new();
+        for p in &bundle.pages {
+            let Some(l) = p.mips.first() else { continue };
+            // A page index that repeats: the first answers, as the bundle's `find`.
+            if texels.contains_key(&p.index) {
+                continue;
+            }
+            shape.pages.push(lightmap_bundle::Page { index: p.index, width: p.width, height: p.height, mips: Vec::new(), shade: None });
+            let share = (0..l.ambient.len())
+                .map(|i| match l.suns.first().and_then(|s| s.get(i)) {
+                    Some(s) if k.is_some() => {
+                        let s = s.map(snorm8_unpack);
+                        s[2].max(0.0) * s[3]
+                    }
+                    _ => 0.0,
+                })
+                .collect();
+            texels.insert(p.index, PageTexels { ambient: l.ambient.clone(), share });
+        }
+        Self { shape, suns, texels }
+    }
+
+    /// Bytes of texel data kept (for the report and the tests).
+    pub fn texel_bytes(&self) -> usize {
+        self.texels.values().map(|t| (t.ambient.len() + t.share.len()) * 4).sum()
     }
 
     /// The light at (`u`, `v`) of page `page`, point sampled at mip 0 with
@@ -309,22 +354,30 @@ impl ObjectLight {
     /// page, x, y at mip 0): where it answers, it stands in for the bundle
     /// texel's `ambient`. The transfer encodes the sum, as for the bundle's.
     fn at_live(&self, page: i32, u: f32, v: f32, live: impl Fn(u32, u32, u32) -> Option<[f32; 3]>) -> Option<[f32; 3]> {
+        use lightmap_bundle::rgb9e5_unpack;
         let page = u32::try_from(page).ok()?;
-        let p = self.bundle.pages.iter().find(|p| p.index == page)?;
-        let texel = |t: f32, n: u32| -> Option<u32> {
+        let (x, y) = self.texel(page, u, v)?;
+        let t = self.texels.get(&page)?;
+        let p = self.shape.pages.iter().find(|p| p.index == page)?;
+        let i = y as usize * p.width as usize + x as usize;
+        let baked = rgb9e5_unpack(*t.ambient.get(i)?);
+        let ambient = live(page, x, y).unwrap_or(baked);
+        let share = *t.share.get(i)?;
+        let k = self.suns.first().copied().unwrap_or([0.0; 3]);
+        let light: [f32; 3] = std::array::from_fn(|c| ambient[c] + k[c] * share);
+        Some(self.shape.manifest.transfer.map_or(light, |t| t.encode(light)))
+    }
+
+    /// The bundle page's texel (`x`, `y`) at retail coordinates (`u`, `v`)
+    /// of `page`, wrapped (gpu-lightmaps.md, "Repacked charts").
+    fn texel(&self, page: u32, u: f32, v: f32) -> Option<(u32, u32)> {
+        let p = self.shape.pages.iter().find(|p| p.index == page)?;
+        let at = |t: f32, n: u32| -> Option<u32> {
             let x = (t * n as f32).floor();
             x.is_finite().then(|| (x as i64).rem_euclid(i64::from(n.max(1))) as u32)
         };
-        // The retail coordinates on the bundle's page (gpu-lightmaps.md,
-        // "Repacked charts").
-        let [u, v] = self.bundle.page_uv(page, [u, v])?;
-        let at = lightmap_bundle::Texel { page, mip: 0, x: texel(u, p.width)?, y: texel(v, p.height)? };
-        let mut sample = self.bundle.sample(at)?;
-        if let (lightmap_bundle::Sample::Halo2 { ambient, .. }, Some(live)) = (&mut sample, live(page, at.x, at.y)) {
-            *ambient = live;
-        }
-        let light = sample.irradiance([0.0, 0.0, 1.0], &self.suns);
-        Some(self.bundle.manifest.transfer.map_or(light, |t| t.encode(light)))
+        let [u, v] = self.shape.page_uv(page, [u, v])?;
+        Some((at(u, p.width)?, at(v, p.height)?))
     }
 }
 
@@ -342,20 +395,12 @@ impl ObjectLight {
         &self, page: i32, u: f32, v: f32, point: Option<[f32; 3]>,
         live: impl Fn(u32, u32, u32) -> Option<[f32; 3]>, sky: impl Fn([f32; 3]) -> Option<[f32; 3]>, to_sun: Option<[f32; 3]>,
     ) -> [f32; 3] {
-        let texel = |t: f32, n: u32| -> Option<u32> {
-            let x = (t * n as f32).floor();
-            x.is_finite().then(|| (x as i64).rem_euclid(i64::from(n.max(1))) as u32)
-        };
-        let at = u32::try_from(page).ok().and_then(|page| {
-            let p = self.bundle.pages.iter().find(|p| p.index == page)?;
-            let [u, v] = self.bundle.page_uv(page, [u, v])?;
-            Some((page, texel(u, p.width)?, texel(v, p.height)?))
-        });
+        let at = u32::try_from(page).ok().and_then(|page| self.texel(page, u, v).map(|(x, y)| (page, x, y)));
         let ambient = at.and_then(|(p, x, y)| live(p, x, y)).or_else(|| point.and_then(&sky)).unwrap_or([0.0; 3]);
         let k = self.suns.first().copied().unwrap_or([0.0; 3]);
         let facing = to_sun.map_or(0.0, |s| s[2].max(0.0));
         let light: [f32; 3] = std::array::from_fn(|c| ambient[c] + k[c] * facing);
-        self.bundle.manifest.transfer.map_or(light, |t| t.encode(light))
+        self.shape.manifest.transfer.map_or(light, |t| t.encode(light))
     }
 }
 
@@ -674,8 +719,8 @@ mod tests {
         let page = Page { index: 4, width: 2, height: 1, mips: vec![level], shade: None };
         let mut gamma = Bundle::halo2(manifest.clone(), vec![page.clone()]);
         gamma.manifest.transfer = Some(lightmap_bundle::Transfer::Gamma22);
-        let gamma = ObjectLight::new(std::sync::Arc::new(gamma));
-        let light = ObjectLight::new(std::sync::Arc::new(Bundle::halo2(manifest, vec![page])));
+        let gamma = ObjectLight::new(&gamma);
+        let light = ObjectLight::new(&Bundle::halo2(manifest, vec![page]));
         let want = |x: usize| -> [f32; 3] {
             let a = rgb9e5_unpack(rgb9e5_pack(ambient[x]));
             let s = sun[x].map(snorm8_unpack);
@@ -719,6 +764,59 @@ mod tests {
         assert_eq!(dynamic, [0.0; 3], "under a roof with no sun: dark, not the baked ambient");
         let dynamic = light.at_dynamic(3, 0.25, 0.5, Some([0.0, 0.0, 1.0]), live, sky, None);
         assert!(close(dynamic, [0.1, 0.2, 0.3]), "a page the bundle lacks: the sky term, not retail's page");
+    }
+
+    /// The slim query answers as the bundle's own samples do, for the
+    /// non-Dynamic sample (`Sample::irradiance` on the flat normal, the
+    /// live ambient in the ambient's place) and the Dynamic one, on a
+    /// bundle with two pages and mips; it keeps mip 0 only, 8 bytes a texel.
+    #[test]
+    fn the_slim_object_light_answers_as_the_bundle_does() {
+        use lightmap_bundle::{Level, Manifest, Page, Sun, Texel, rgb9e5_pack};
+        let k = [0.5, 0.4, 0.3];
+        let sun = Sun { sky: 0, light: 0, direction: [0.0, 0.0, 1.0], colour: k };
+        let mut manifest = Manifest::new("invented", 71, 89, 1, Sha256::of(b"slim"), "draft", 1, vec![sun]);
+        manifest.transfer = Some(lightmap_bundle::Transfer::Gamma22);
+        let level = |w: usize, h: usize, seed: i8| Level {
+            ambient: (0..w * h).map(|i| rgb9e5_pack([0.1 + i as f32 * 0.03, 0.2, 0.05 * seed as f32])).collect(),
+            sh: [vec![[30, -20, 10, 0]; w * h], vec![[5; 4]; w * h], vec![[0; 4]; w * h]],
+            suns: vec![(0..w * h).map(|i| [40, i as i8 * 3, 100 - i as i8 * 9, (i as i8 * 17).wrapping_sub(20)]).collect()],
+        };
+        let pages = vec![
+            Page { index: 2, width: 4, height: 2, mips: vec![level(4, 2, 1), level(2, 1, 1)], shade: None },
+            Page { index: 7, width: 2, height: 2, mips: vec![level(2, 2, 3)], shade: None },
+        ];
+        let bundle = Bundle::halo2(manifest, pages);
+        let slim = ObjectLight::new(&bundle);
+        assert_eq!(slim.texel_bytes(), (8 + 4) * 8, "mip 0 only, ambient and share a texel");
+        let close = |a: [f32; 3], b: [f32; 3]| a.iter().zip(b).all(|(a, b)| (a - b).abs() < 1e-6);
+        let live = |page: u32, x: u32, y: u32| (page == 2 && x == 1 && y == 1).then_some([0.7, 0.6, 0.5]);
+        let silent = |_: u32, _: u32, _: u32| None;
+        for (page, w, h) in [(2, 4u32, 2u32), (7, 2, 2)] {
+            for y in 0..h {
+                for x in 0..w {
+                    let (u, v) = ((x as f32 + 0.5) / w as f32, (y as f32 + 0.5) / h as f32);
+                    for live in [&silent as &dyn Fn(u32, u32, u32) -> Option<[f32; 3]>, &live] {
+                        let mut s = bundle.sample(Texel { page, mip: 0, x, y }).unwrap();
+                        if let (lightmap_bundle::Sample::Halo2 { ambient, .. }, Some(l)) = (&mut s, live(page, x, y)) {
+                            *ambient = l;
+                        }
+                        let want = {
+                            let light = s.irradiance([0.0, 0.0, 1.0], &[k]);
+                            bundle.manifest.transfer.unwrap().encode(light)
+                        };
+                        let got = slim.at_live(page as i32, u, v, live).unwrap();
+                        assert!(close(got, want), "page {page} ({x},{y}): {got:?} vs {want:?}");
+                    }
+                }
+            }
+        }
+        // Dynamic reads no baked texel: it answers the same from the slim copy.
+        let sky = |_: [f32; 3]| Some([0.1, 0.2, 0.3]);
+        let d = slim.at_dynamic(2, 0.375, 0.75, Some([0.0, 0.0, 1.0]), live, sky, Some([0.0, 0.0, 1.0]));
+        let want: [f32; 3] = std::array::from_fn(|c| [0.7, 0.6, 0.5][c] + k[c]);
+        assert!(close(d, want.map(|c| c.powf(1.0 / 2.2))), "{d:?}");
+        assert_eq!(slim.at(9, 0.5, 0.5), None);
     }
 
     #[test]

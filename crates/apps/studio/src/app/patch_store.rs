@@ -166,9 +166,9 @@ impl App {
         let maps = ix
             .maps
             .iter()
-            .map(|(name, e)| {
+            .map(|(name, _)| {
                 let class = classes.get(name).copied().unwrap_or(MapScope::Shared);
-                (name.clone(), MapInfo { class, tags: e.tags.clone() })
+                (name.clone(), MapInfo { class, tags: ix.map_tags(name).unwrap_or_default() })
             })
             .collect();
         Some(World { maps })

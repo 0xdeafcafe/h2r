@@ -14,7 +14,9 @@ pub(crate) use level_light::dynamic_prep::chosen;
 /// file and none was tried.
 pub(crate) fn frame(dynamic: bool) {
     level_light::dynamic_prep::set_chosen(dynamic);
-    if !dynamic {
+    // Live light only: Dynamic stays on the no-bake path and never starts
+    // the bounce bake (a live bounce file already there still draws).
+    if !dynamic || level_light::dynamic_prep::live_only() {
         return;
     }
     let Some(a) = crate::lightmap_state::active_live() else { return };
@@ -45,4 +47,40 @@ pub(crate) fn status() -> Value {
     let job = crate::rebake_job::state();
     let active = crate::lightmap_state::active_live();
     level_light::dynamic_prep::status(&job, active.as_ref())
+}
+
+/// `lighting.live_only`: reads whether Dynamic is held on its live, no-bake
+/// path, and with `on` sets it. Turning it off lets the next Dynamic frame
+/// bake as it always has; turning it on stops a bake not yet started (one
+/// under way is `lighting.rebake.cancel`'s).
+pub fn live_only_method(params: Value) -> Result<Value, agent_proto::RpcError> {
+    use agent_proto::{RpcError, code};
+    if let Some(on) = params.get("on") {
+        let on = on.as_bool().ok_or_else(|| RpcError::new(code::INVALID_PARAMS, "on is true or false"))?;
+        level_light::dynamic_prep::set_live_only(on);
+    }
+    Ok(json!({"live_only": level_light::dynamic_prep::live_only()}))
+}
+
+/// Holds Dynamic on its live, no-bake path from the start (`h2 play
+/// --editor --editor-live-only`).
+pub fn set_live_only(on: bool) {
+    level_light::dynamic_prep::set_live_only(on);
+}
+
+#[cfg(test)]
+mod tests {
+    /// The gate: under live light only `frame` returns before the bake's
+    /// start, so no BSP is ever marked tried.
+    #[test]
+    fn live_light_only_never_starts_the_bounce_bake() {
+        super::set_live_only(true);
+        super::frame(true);
+        assert!(!level_light::dynamic_prep::tried("ascension", 0));
+        let v = super::live_only_method(serde_json::json!({})).unwrap();
+        assert_eq!(v["live_only"], true);
+        let v = super::live_only_method(serde_json::json!({"on": false})).unwrap();
+        assert_eq!(v["live_only"], false);
+        assert!(super::live_only_method(serde_json::json!({"on": 3})).is_err());
+    }
 }

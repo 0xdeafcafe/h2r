@@ -222,7 +222,7 @@ impl Loads {
 
 fn stage_at(i: usize) -> Option<ReadStage> {
     use ReadStage::*;
-    [Scenario, Structure, Collision, Pathfinding, Objects, Art, NativeWorld, NativeModels]
+    [Scenario, Structure, Collision, Pathfinding, Objects, Art]
         .get(i)
         .copied()
 }

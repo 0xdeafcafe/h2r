@@ -16,7 +16,7 @@ use native_render::light_look::{
 };
 use tags_material::{EngineInputs, ShaderLibrary};
 
-use super::{Compiled, Keep, LitMaterial, models::{ModelLights, ModelSetId}};
+use super::{Compiled, Keep, LitMaterial, models::{ModelLights, ModelSetId}, stage_image::StageImages};
 
 const CAPACITY: usize = 512;
 const QUEUE_DEPTH: usize = 64;
@@ -234,7 +234,7 @@ impl Resolver {
         device: &wgpu::Device,
         queue: &wgpu::Queue,
         layout: &wgpu::BindGroupLayout,
-        images: Arc<Images>,
+        images: Arc<StageImages>,
     ) {
         let Some((lib, code)) = self.source.lock().unwrap_or_else(|e| e.into_inner()).take() else {
             return;
@@ -428,7 +428,7 @@ impl Resolver {
 struct Worker {
     lib: ShaderLibrary,
     code: Programs,
-    images: Arc<Images>,
+    images: Arc<StageImages>,
     device: wgpu::Device,
     queue: wgpu::Queue,
     layout: wgpu::BindGroupLayout,
@@ -614,13 +614,18 @@ impl Worker {
                             return None;
                         };
                         let key = (stage, bitmap, image);
-                        pooled_stage(device, queue, &mut *pool, (scope, stage, bitmap, image, signed), signed, || {
-                            model
-                                .is_none()
-                                .then(|| edited.get(&key).cloned())
-                                .flatten()
-                                .or_else(|| images.get(&key).cloned())
+                        let pooled = (scope, stage, bitmap, image, signed);
+                        // A live edit's image, which a world pass takes over
+                        // the load's; else the load's, uploaded once.
+                        if let Some(edited) = model.is_none().then(|| edited.get(&key).cloned()).flatten() {
+                            return pooled_stage(device, queue, &mut *pool, pooled, signed, || Some(edited));
+                        }
+                        pool.get_or_make(pooled, || {
+                            let view = images.get(&key)?.view(device, queue, signed)?;
+                            let bytes = native_render::light_stage_pool::texture_bytes(view.texture());
+                            Some((view, bytes))
                         })
+                        .map(|(view, lease)| (view, Some(lease)))
                     },
                 );
                 // A retired pass's images stay within the pool's budget.

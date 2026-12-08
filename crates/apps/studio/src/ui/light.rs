@@ -242,7 +242,20 @@ fn head(ui: &Ui, app: &mut App) {
     let about: Vec<String> = Lighting::ALL.iter().map(|l| format!("{}: {}", l.label(), l.blurb())).collect();
     ui.set_item_tooltip(about.join(" \u{b7} "));
     super::light_env::save_tools(ui, app);
+    live_only_toggle(ui, app);
     dynamic_line(ui, app);
+}
+
+/// "Live light only (no bake)": the game Studio starts holds Dynamic on its
+/// live sun and sky term and never bakes bounce light (`Pairing::live_only`,
+/// default on, saved with the layout).
+fn live_only_toggle(ui: &Ui, app: &mut App) {
+    let mut on = app.pairing.live_only;
+    if controls::toggle(ui, "Live light only (no bake)", "light-live-only", &mut on) {
+        app.pairing.live_only = on;
+        app.pairing.requests.push(crate::play::pair::Request::LiveOnly(on));
+    }
+    ui.set_item_tooltip("The game draws live sun and sky light only and never bakes bounce light. Off lets Dynamic bake it.");
 }
 
 /// Dynamic's bounce-light line: quiet while a bake runs, a warning with

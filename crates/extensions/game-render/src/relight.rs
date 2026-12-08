@@ -2,7 +2,6 @@
 //! calls into it, which add the runtime data directory and the rebake's hold,
 //! and the object light's `PageLight` for the engine's sample.
 use std::collections::HashMap;
-use std::sync::Arc;
 
 use level_packs::lightmap_bundle::Bundle;
 use native_render::{gpu::Image, world::LightmapKey};
@@ -43,7 +42,7 @@ pub(crate) fn level_bake<R: std::io::Read + std::io::Seek>(
 pub(crate) struct ObjectLight(level_light::relight::ObjectLight);
 
 impl ObjectLight {
-    pub(crate) fn new(bundle: Arc<Bundle>) -> Self {
+    pub(crate) fn new(bundle: &Bundle) -> Self {
         Self(level_light::relight::ObjectLight::new(bundle))
     }
 }

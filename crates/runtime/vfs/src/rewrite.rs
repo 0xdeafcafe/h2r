@@ -14,7 +14,9 @@
 //! files (`docs/platform/input/button-icons.md`) and to serve the package set's maps
 //! (`docs/runtime/vfs/storage.md`, "Filesystem implementations").
 use std::collections::HashMap;
-use std::io;
+use std::fs::File;
+use std::io::{self, Write};
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use content::patch::{Overlay, OverlayView, Source};
@@ -27,6 +29,12 @@ use crate::{
 /// A directory enumeration can visit every map before the game opens one.
 /// Retain only a bounded set of their rewritten payloads.
 const MAP_CACHE_BYTES: u64 = 64 * 1024 * 1024;
+/// A rewritten file this large or larger is written to the spill directory
+/// ([`RewriteBackend::with_spill_dir`]) and served from a read-only mapping
+/// of it, so its bytes are clean file-backed pages the OS can drop, not heap.
+const SPILL_MIN_BYTES: u64 = 1024 * 1024;
+/// Spill files this old are removed when a spill directory is set.
+const SPILL_MAX_AGE: std::time::Duration = std::time::Duration::from_secs(14 * 24 * 3600);
 static MAP_BYTES: mem_watch::Counter = mem_watch::Counter::new("assets.rewritten_map_cache_bytes");
 static SHARED_MAP_BYTES: mem_watch::Counter =
     mem_watch::Counter::new("assets.rewritten_shared_map_cache_bytes");
@@ -242,6 +250,84 @@ enum Served {
         base_len: u64,
         id: content::MapId,
     },
+    /// The whole served file in a spill file, read through a read-only
+    /// mapping: no heap holds it.
+    Mapped(Arc<Spilled>),
+}
+
+/// A rewritten file as a spill file and its mapping.
+struct Spilled {
+    map: memmap2::Mmap,
+    path: PathBuf,
+    /// How the served bytes are named, for a film's stamp.
+    name: SpilledName,
+}
+
+enum SpilledName {
+    /// The hash of whole new bytes.
+    Bytes(content_hash::Sha256),
+    /// An overlay's id.
+    Over(content::MapId),
+}
+
+impl Spilled {
+    fn host_file(&self) -> HostFile {
+        HostFile {
+            generation: None,
+            path: self.path.clone(),
+            offset: 0,
+            len: self.map.len() as u64,
+        }
+    }
+}
+
+/// `file` in `dir` as a read-only mapping, written first by `fill` when it
+/// is not there with `len` bytes. The name is the hash of the inputs, so a
+/// file that is there holds the same bytes.
+fn spill_file(
+    dir: &Path,
+    file: &str,
+    len: u64,
+    fill: impl FnOnce(&mut File) -> io::Result<()>,
+) -> io::Result<(memmap2::Mmap, PathBuf)> {
+    let path = dir.join(file);
+    let there = std::fs::metadata(&path).is_ok_and(|m| m.is_file() && m.len() == len);
+    if !there {
+        std::fs::create_dir_all(dir)?;
+        static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+        let n = NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        let tmp = dir.join(format!(".{file}.{}.{n}.tmp", std::process::id()));
+        let done = File::create_new(&tmp).and_then(|mut f| {
+            fill(&mut f)?;
+            f.flush()
+        });
+        let done = done.and_then(|()| std::fs::rename(&tmp, &path));
+        if let Err(e) = done {
+            let _ = std::fs::remove_file(&tmp);
+            return Err(e);
+        }
+    }
+    let map = crate::disc::map_immutable(&File::open(&path)?)?;
+    if map.len() as u64 != len {
+        return Err(io::Error::other("spill file has the wrong length"));
+    }
+    Ok((map, path))
+}
+
+/// Removes files in `dir` older than [`SPILL_MAX_AGE`] (stale temporaries too).
+fn prune_spill_dir(dir: &Path) {
+    let Ok(entries) = std::fs::read_dir(dir) else { return };
+    for e in entries.flatten() {
+        let old = e
+            .metadata()
+            .and_then(|m| m.modified())
+            .ok()
+            .and_then(|t| t.elapsed().ok())
+            .is_some_and(|age| age > SPILL_MAX_AGE);
+        if old {
+            let _ = std::fs::remove_file(e.path());
+        }
+    }
 }
 
 impl Served {
@@ -249,12 +335,15 @@ impl Served {
         match self {
             Self::Bytes(b) => b.len() as u64,
             Self::Over { overlay, .. } => overlay.len(),
+            Self::Mapped(m) => m.map.len() as u64,
         }
     }
     fn held(&self) -> u64 {
         match self {
             Self::Bytes(b) => b.len() as u64,
             Self::Over { overlay, .. } => overlay.held(),
+            // File-backed pages, not heap.
+            Self::Mapped(_) => 0,
         }
     }
 }
@@ -297,6 +386,8 @@ pub struct RewriteBackend<B, R> {
     map_bytes: mem_watch::Gauge,
     shared_map_bytes: mem_watch::Gauge,
     map_byte_limit: u64,
+    /// Where large rewritten files are written and mapped from.
+    spill_dir: Option<PathBuf>,
 }
 
 impl<B: Backend, R: Rewrite> RewriteBackend<B, R> {
@@ -310,6 +401,73 @@ impl<B: Backend, R: Rewrite> RewriteBackend<B, R> {
             map_bytes: MAP_BYTES.track(0),
             shared_map_bytes: SHARED_MAP_BYTES.track(0),
             map_byte_limit: MAP_CACHE_BYTES,
+            spill_dir: None,
+        }
+    }
+
+    /// Keep each rewritten file of [`SPILL_MIN_BYTES`] or more in `dir`, one
+    /// file per hash of its bytes (or of the overlay and the inner file it
+    /// lies over), served from a read-only mapping. A rewrite served again,
+    /// in this run or the next, finds its file there. Without a directory,
+    /// or when the file cannot be written, the bytes are held in memory.
+    pub fn with_spill_dir(mut self, dir: impl Into<PathBuf>) -> Self {
+        let dir = dir.into();
+        prune_spill_dir(&dir);
+        self.spill_dir = Some(dir);
+        self
+    }
+
+    /// `rewritten` served from a spill file, or handed back to be held in
+    /// memory.
+    fn spill(
+        spill_dir: Option<&Path>,
+        path: &str,
+        base_len: u64,
+        identity: Option<&str>,
+        inner: &mut B,
+        rewritten: Rewritten,
+    ) -> std::result::Result<Served, Rewritten> {
+        let Some(dir) = spill_dir else { return Err(rewritten) };
+        if rewritten.held() < SPILL_MIN_BYTES {
+            return Err(rewritten);
+        }
+        let done = match &rewritten {
+            Rewritten::Whole(bytes) => {
+                let sha = content_hash::Sha256::of(bytes);
+                spill_file(dir, &format!("{sha}.bin"), bytes.len() as u64, |f| f.write_all(bytes))
+                    .map(|(map, path)| Spilled { map, path, name: SpilledName::Bytes(sha) })
+            }
+            Rewritten::Over(overlay) => {
+                // Only an inner file with an identity names the file.
+                let Some(identity) = identity else { return Err(rewritten) };
+                let id = overlay_id(path, base_len, overlay);
+                let mut h = content_hash::Hasher::default();
+                h.update(&id.0);
+                h.update(identity.as_bytes());
+                let name = h.finish();
+                spill_file(dir, &format!("{name}.bin"), overlay.len(), |f| {
+                    let mut source = InnerFile { inner, path, len: base_len, failed: None, identity: None };
+                    let mut at = 0u64;
+                    let mut chunk = vec![0u8; 1 << 20];
+                    while at < overlay.len() {
+                        let n = overlay.read_at(&mut source, at, &mut chunk)?;
+                        if n == 0 {
+                            return Err(io::Error::from(io::ErrorKind::UnexpectedEof));
+                        }
+                        f.write_all(&chunk[..n])?;
+                        at += n as u64;
+                    }
+                    Ok(())
+                })
+                .map(|(map, path)| Spilled { map, path, name: SpilledName::Over(id) })
+            }
+        };
+        match done {
+            Ok(spilled) => Ok(Served::Mapped(Arc::new(spilled))),
+            Err(e) => {
+                eprintln!("vfs: {path}: could not keep the rewritten file in {} ({e}); it stays in memory", dir.display());
+                Err(rewritten)
+            }
         }
     }
 
@@ -334,10 +492,12 @@ impl<B: Backend, R: Rewrite> RewriteBackend<B, R> {
                 "assets.file_rewrite"
             });
             let meta = self.inner.stat(path)?;
+            let mut inner_id = None;
             let new = if meta.is_directory() {
                 None
             } else {
                 let identity = inner_identity(&mut self.inner, path, meta.end_of_file);
+                inner_id = identity.clone();
                 let mut source = InnerFile {
                     inner: &mut self.inner,
                     path,
@@ -353,21 +513,30 @@ impl<B: Backend, R: Rewrite> RewriteBackend<B, R> {
             };
             let contents = match new {
                 Some(rewritten) => {
-                    let held = rewritten.held();
+                    let served = match Self::spill(
+                        self.spill_dir.as_deref(),
+                        path,
+                        meta.end_of_file,
+                        inner_id.as_deref(),
+                        &mut self.inner,
+                        rewritten,
+                    ) {
+                        Ok(served) => served,
+                        Err(Rewritten::Whole(bytes)) => Served::Bytes(Arc::from(bytes)),
+                        Err(Rewritten::Over(overlay)) => Served::Over {
+                            id: overlay_id(path, meta.end_of_file, &overlay),
+                            overlay: Arc::new(overlay),
+                            base_len: meta.end_of_file,
+                        },
+                    };
+                    let held = served.held();
                     if level {
                         self.map_bytes.set(self.map_bytes.get() + held);
                     } else if map_name.is_some() {
                         self.shared_map_bytes
                             .set(self.shared_map_bytes.get() + held);
                     }
-                    Cached::Served(match rewritten {
-                        Rewritten::Whole(bytes) => Served::Bytes(Arc::from(bytes)),
-                        Rewritten::Over(overlay) => Served::Over {
-                            id: overlay_id(path, meta.end_of_file, &overlay),
-                            overlay: Arc::new(overlay),
-                            base_len: meta.end_of_file,
-                        },
-                    })
+                    Cached::Served(served)
                 }
                 None => Cached::Unchanged,
             };
@@ -477,6 +646,10 @@ impl<B: Backend, R: Rewrite> Backend for RewriteBackend<B, R> {
     fn film_source(&mut self, path: &str) -> Result<Option<crate::FilmMapSource>> {
         match self.rewritten(path)? {
             Some(Served::Bytes(bytes)) => Ok(Some(crate::FilmMapSource::memory(bytes))),
+            Some(Served::Mapped(spilled)) => Ok(Some(crate::FilmMapSource::region(
+                File::open(&spilled.path)?,
+                0,
+            ))),
             Some(Served::Over {
                 overlay,
                 base_len,
@@ -536,6 +709,13 @@ impl<B: Backend, R: Rewrite> Backend for RewriteBackend<B, R> {
                 buffer[..n].copy_from_slice(&bytes[start..start + n]);
                 Ok(n)
             }
+            Some(Served::Mapped(spilled)) => {
+                let bytes: &[u8] = &spilled.map;
+                let start = usize::try_from(offset).unwrap_or(usize::MAX).min(bytes.len());
+                let n = (bytes.len() - start).min(buffer.len());
+                buffer[..n].copy_from_slice(&bytes[start..start + n]);
+                Ok(n)
+            }
             Some(Served::Over {
                 overlay, base_len, ..
             }) => {
@@ -568,6 +748,10 @@ impl<B: Backend, R: Rewrite> Backend for RewriteBackend<B, R> {
             None => inner.map(|i| format!("{i} unchanged")),
             Some(Served::Over { id, .. }) => Some(format!("{} over {id}", inner?)),
             Some(Served::Bytes(bytes)) => Some(format!("bytes {}", content_hash::Sha256::of(&bytes))),
+            Some(Served::Mapped(spilled)) => match &spilled.name {
+                SpilledName::Bytes(sha) => Some(format!("bytes {sha}")),
+                SpilledName::Over(id) => Some(format!("{} over {id}", inner?)),
+            },
         }
     }
     /// The inner file's host bytes, unless this file may be rewritten.
@@ -584,6 +768,7 @@ impl<B: Backend, R: Rewrite> Backend for RewriteBackend<B, R> {
     fn file_source(&mut self, path: &str) -> Option<FileSource> {
         match self.rewritten(path).ok()? {
             Some(Served::Bytes(bytes)) => Some(FileSource::Memory(bytes)),
+            Some(Served::Mapped(spilled)) => Some(FileSource::Host(spilled.host_file())),
             Some(Served::Over { overlay, .. }) => Some(FileSource::Spliced(SplicedFile {
                 base: SpliceBase::of(self.inner.file_source(path)?)?,
                 overlay,
@@ -1128,5 +1313,49 @@ mod tests {
         // The second declining keeps the first's.
         let mut d = Chain(Both, None::<Bang>);
         assert_eq!(d.rewrite("other", b"o").unwrap(), b"o+");
+    }
+
+    #[test]
+    fn a_large_rewrite_is_served_from_a_mapped_spill_file_not_the_heap() {
+        let dir = std::env::temp_dir().join(format!("h2-rewrite-spill-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let original: Vec<u8> = (0..600 * 1024u32).map(|i| (i % 251) as u8).collect();
+        let files = || vec![("fonts\\big", original.clone())];
+        let mut held = RewriteBackend::new(Mem { files: files(), reads: 0 }, Double(0));
+        let mut spilled =
+            RewriteBackend::new(Mem { files: files(), reads: 0 }, Double(0)).with_spill_dir(&dir);
+        let read = |b: &mut RewriteBackend<Mem, Double>| {
+            let len = b.stat("fonts\\big").unwrap().end_of_file as usize;
+            let mut out = vec![0u8; len + 10];
+            let n = b.read_at("fonts\\big", 0, &mut out).unwrap();
+            out.truncate(n);
+            out
+        };
+        let want = read(&mut held);
+        assert_eq!(want.len(), original.len() * 2);
+        assert_eq!(read(&mut spilled), want);
+        // The backend holds a mapping of a file, and no heap copy.
+        let entry = &spilled.files["fonts\\big"];
+        match &entry.contents {
+            Cached::Served(Served::Mapped(m)) => assert_eq!(m.map.len(), want.len()),
+            _ => panic!("the large rewrite should be mapped"),
+        }
+        assert_eq!(spilled.map_bytes.get(), 0);
+        assert!(matches!(
+            &held.files["fonts\\big"].contents,
+            Cached::Served(Served::Bytes(_))
+        ));
+        // Its file source is the spill file, byte for byte.
+        let Some(FileSource::Host(file)) = spilled.file_source("fonts\\big") else {
+            panic!("a mapped file is a host file");
+        };
+        assert_eq!(std::fs::read(&file.path).unwrap(), want);
+        // A second backend finds the file already there.
+        let mut again =
+            RewriteBackend::new(Mem { files: files(), reads: 0 }, Double(0)).with_spill_dir(&dir);
+        assert_eq!(read(&mut again), want);
+        assert_eq!(again.identity("fonts\\big"), spilled.identity("fonts\\big"));
+        drop((spilled, again));
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }
