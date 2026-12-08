@@ -106,6 +106,13 @@ impl Image {
         Self { width, height, pixels: Arc::new(ImagePixels::new(rgba, mips)) }
     }
 
+    /// How many handles share this image's decoded storage (the CPU
+    /// bytes `native.decoded_image_bytes` counts): they are freed when the
+    /// last one drops.
+    pub fn holders(&self) -> usize {
+        Arc::strong_count(&self.pixels)
+    }
+
     fn uncompressed_mut(&mut self) -> &mut ImagePixels {
         if Arc::get_mut(&mut self.pixels).is_none() {
             self.pixels = Arc::new(ImagePixels::new(self.rgba.clone(), self.mips.clone()));

@@ -180,6 +180,8 @@ The compile before the upload is shared the same way: `object_program::object_pa
 
 Each program keeps only its own bind group. A stage whose image is missing gets a black texel that is never shared.
 
+A load keeps no decoded CPU image: `native_objects_glue::load_definition` (and the first-person and Halo 1 loads) calls `stage_images::release_decoded` once a model's textures are uploaded, so the GPU texture is the only copy (`native.decoded_image_bytes` falls back); an image a later model shares is decoded again.
+
 A staging set (`LitObjects::empty_with_layout`) starts with nothing shared, so a refreshed model uploads its edited images again. An image rewrite (`LitObjects::rewrite_image`) writes the shared texture, so every program that binds it sees the edit. `LitObjects::created` counts what a set made. The size of the saving is in [notes/native-objects-resources.md](../../../graphics/notes/native-objects-resources.md).
 
 The palette status (`scene_palette_*` in `render.scene`) distinguishes pending definitions, explicit null model references, failures, partial native coverage and resident definitions. A resident definition has a published model and a layer-3 material program for every drawn part and declared implementation across the model's sections.
