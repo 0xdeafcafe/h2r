@@ -1119,6 +1119,7 @@ mod tests {
             ("api/models/fp_pose.rs", "a quaternion"),
             ("play/vr.rs", "a quaternion"),
             ("play/stage_act.rs", "time scales"),
+            ("play/pane_size.rs", "texture coordinates"),
         ];
         fn check(src: &Path, file: &Path, found: &mut Vec<String>) {
             if file.is_dir() {
