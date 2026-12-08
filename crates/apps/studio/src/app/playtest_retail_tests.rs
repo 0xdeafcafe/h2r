@@ -105,3 +105,27 @@ fn disc_every_retail_map_is_ready_for_every_game_type() {
     }
     assert!(failures.is_empty(), "{} findings:\n{}", failures.len(), failures.join("\n"));
 }
+
+/// The game's own start gate (`rules::labels::check`, which `Runtime::start`
+/// and the lobby run on the map file's census) accepts every built-in game
+/// type on every retail map, Territories included: Coagulation's nine
+/// territory markers and Burial Mounds' fourteen are fewer than eight
+/// territories by identifier.
+#[test]
+#[ignore = "needs disc/halo2.iso (or $H2_DISC)"]
+fn disc_the_start_gate_accepts_every_retail_map() {
+    let maps = scenario_edit::MapSource::disc_maps(&iso()).unwrap();
+    let mut refused = Vec::new();
+    for name in MAPS {
+        let (_, source) = maps.iter().find(|(n, _)| n == name).unwrap();
+        let mut map = source.open().unwrap();
+        let census = <Census as forge_doc::CensusOf>::of_file(&mut map, None).unwrap();
+        for g in ::rules::builtin::ALL {
+            let ir = ::rules::compile(g.source).unwrap();
+            for p in labels::check(&ir, &census, &TEAMS) {
+                refused.push(format!("{name}: {}: {}", g.name, p.text));
+            }
+        }
+    }
+    assert!(refused.is_empty(), "the gate refuses:\n{}", refused.join("\n"));
+}

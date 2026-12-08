@@ -704,10 +704,11 @@ fn one_way(nav: &BotNav, graph: &Graph, reached: &[bool], out: &mut Vec<Problem>
 
 // ---- sight ----
 
-/// Whether starting locations of these teams are on opposing sides: any
-/// two but two of the same team.
+/// Whether starting locations of these teams are on opposing sides: both
+/// have a team and the teams differ. A neutral start (or none) is no side,
+/// so a map whose starts are all neutral (Midship's) has none opposed.
 fn opposed(a: Option<u8>, b: Option<u8>) -> bool {
-    !matches!((a, b), (Some(x), Some(y)) if x == y)
+    matches!((a, b), (Some(x), Some(y)) if x != y)
 }
 
 /// Whether nothing of `blockers` lies on the segment `a`-`b`.
@@ -1527,6 +1528,16 @@ mod tests {
         let mut l = layout(&nav, starts, &[]);
         l.blockers.clear();
         assert_eq!(check(&l).of(Kind::InSight).count(), 2);
+
+        // Neutral starts are on no side: all in sight, none opposed.
+        let neutral = vec![
+            start(0, 5.0, 5.0, None),
+            start(1, 12.0, 5.0, None),
+            start(2, 25.0, 5.0, Some(0)),
+        ];
+        let mut l = layout(&nav, neutral, &[]);
+        l.blockers.clear();
+        assert_eq!(check(&l).of(Kind::InSight).count(), 0);
         assert!(clear(&[], [0.0; 3], [1.0, 0.0, 0.0]));
         assert!(!clear(&wall(), [5.0, 5.0, 1.0], [25.0, 5.0, 1.0]));
     }
