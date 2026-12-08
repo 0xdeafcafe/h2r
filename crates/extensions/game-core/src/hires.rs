@@ -26,76 +26,64 @@ pub struct Picture {
     pub rgba: Arc<[u8]>,
 }
 
-/// A picture as the table keeps it: PNG-packed (lossless), 880x828 RGBA
-/// being 2.8 MiB a picture and a map list holding dozens of them. A
-/// picture that does not pack is kept as it is. [`Packed::unpack`] gives
-/// back the exact bytes.
-#[derive(Clone, Debug)]
-enum Packed {
-    Png { width: u32, height: u32, png: Arc<[u8]> },
+/// Makes a picture on demand from what is small to keep (an image file's
+/// bytes, a 220x207 picture, the frame).
+pub type Make = Arc<dyn Fn() -> Option<Picture> + Send + Sync>;
+
+/// A picture as the table keeps it. The 880x828 previews are 2.8 MiB each
+/// and a map list holds dozens, and they are not a 4x4 repeat of the
+/// 220x207 one (the cover is resampled from the source at 880x828; only the
+/// cut and frame repeat), so they are kept as the inputs of
+/// `content::map_list::preview_large_from_image` and made on lookup.
+#[derive(Clone)]
+enum Stored {
     Raw(Picture),
+    Lazy(Make),
 }
 
-impl Packed {
-    fn pack(p: Picture) -> Self {
-        match encode(&p) {
-            Some(png) => Packed::Png { width: p.width, height: p.height, png: png.into() },
-            None => Packed::Raw(p),
-        }
-    }
-
-    fn unpack(&self) -> Option<Picture> {
+impl std::fmt::Debug for Stored {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
-            Packed::Raw(p) => Some(p.clone()),
-            Packed::Png { width, height, png } => {
-                let mut r = png::Decoder::new(std::io::Cursor::new(&png[..])).read_info().ok()?;
-                let mut buf = vec![0; r.output_buffer_size()?];
-                let info = r.next_frame(&mut buf).ok()?;
-                buf.truncate(info.buffer_size());
-                (info.width == *width && info.height == *height)
-                    .then(|| Picture { width: *width, height: *height, rgba: buf.into() })
-            }
+            Stored::Raw(p) => write!(f, "Raw({}x{})", p.width, p.height),
+            Stored::Lazy(_) => f.write_str("Lazy"),
         }
     }
 }
 
-fn encode(p: &Picture) -> Option<Vec<u8>> {
-    if p.rgba.len() != p.width as usize * p.height as usize * 4 || p.rgba.is_empty() {
-        return None;
+impl Stored {
+    fn make(&self) -> Option<Picture> {
+        match self {
+            Stored::Raw(p) => Some(p.clone()),
+            Stored::Lazy(f) => f(),
+        }
     }
-    let mut out = Vec::new();
-    let mut e = png::Encoder::new(&mut out, p.width, p.height);
-    e.set_color(png::ColorType::Rgba);
-    e.set_depth(png::BitDepth::Eight);
-    e.set_compression(png::Compression::Fast);
-    e.set_filter(png::Filter::Sub);
-    let mut w = e.write_header().ok()?;
-    w.write_image_data(&p.rgba).ok()?;
-    w.finish().ok()?;
-    Some(out)
 }
 
 /// The substitutes by bitmap datum (image 0), and the multiplayer
 /// previews waiting for their slot's datum, by the slot's map file name.
-/// Both keep their pictures packed ([`Packed`]); a lookup unpacks.
+/// Both keep [`Stored`] pictures; a lookup makes them.
 #[derive(Debug, Default)]
 pub struct Table {
-    by_datum: BTreeMap<u32, Packed>,
-    staged: BTreeMap<String, Packed>,
+    by_datum: BTreeMap<u32, Stored>,
+    staged: BTreeMap<String, Stored>,
 }
 
 impl Table {
     pub fn register(&mut self, datum: u32, picture: Picture) {
-        self.by_datum.insert(datum, Packed::pack(picture));
+        self.by_datum.insert(datum, Stored::Raw(picture));
+    }
+    /// Stages a picture [`Make`] builds when it is looked up.
+    pub fn stage_lazy(&mut self, file: &str, make: Make) {
+        self.staged.insert(file.to_ascii_lowercase(), Stored::Lazy(make));
     }
     pub fn get(&self, datum: u32) -> Option<Picture> {
-        self.by_datum.get(&datum)?.unpack()
+        self.by_datum.get(&datum)?.make()
     }
     pub fn stage(&mut self, file: &str, picture: Picture) {
-        self.staged.insert(file.to_ascii_lowercase(), Packed::pack(picture));
+        self.staged.insert(file.to_ascii_lowercase(), Stored::Raw(picture));
     }
     pub fn staged(&self, file: &str) -> Option<Picture> {
-        self.staged.get(&file.to_ascii_lowercase())?.unpack()
+        self.staged.get(&file.to_ascii_lowercase())?.make()
     }
     /// Registers the picture staged for `file` under `datum`, without
     /// unpacking it. Whether there was one.
@@ -157,6 +145,11 @@ pub fn stage(file: &str, picture: Picture) {
     with(|t| t.stage(file, picture));
 }
 
+/// [`stage`] for a picture made on lookup ([`Make`]).
+pub fn stage_lazy(file: &str, make: Make) {
+    with(|t| t.stage_lazy(file, make));
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -191,37 +184,24 @@ mod tests {
         assert!(t.staged("pogo").is_none() && t.is_empty());
     }
 
-    /// A picture shaped like a 4x preview: smooth runs, some noise.
-    fn busy(w: u32, h: u32) -> Picture {
-        let mut rgba = Vec::new();
-        for y in 0..h {
-            for x in 0..w {
-                let n = (x.wrapping_mul(2654435761) ^ y.wrapping_mul(40503)) >> 13 & 7;
-                rgba.extend([(x / 4) as u8, (y / 4) as u8, (n * 9) as u8, 255 - (x % 3) as u8]);
-            }
-        }
-        Picture { width: w, height: h, rgba: rgba.into() }
-    }
-
     #[test]
-    fn a_kept_picture_comes_back_byte_identical_and_smaller() {
-        let p = busy(88, 83);
+    fn a_lazy_picture_is_made_on_lookup_and_moves_by_datum() {
+        let p = pic(4);
         let mut t = Table::default();
-        t.stage("Pogo", p.clone());
+        let q = p.clone();
+        t.stage_lazy("Pogo", Arc::new(move || Some(q.clone())));
         assert_eq!(t.staged("pogo"), Some(p.clone()));
         assert!(t.register_staged("POGO", 0xe5));
         assert!(!t.register_staged("absent", 0xe6));
         assert_eq!(t.get(0xe5), Some(p.clone()));
-        assert_eq!(substitute(&t, "mainmenu", 0xe5, 0), Some(p.clone()));
-        let Some(Packed::Png { png, .. }) = t.staged.get("pogo") else { panic!("not packed") };
-        assert!(png.len() < p.rgba.len());
+        assert_eq!(substitute(&t, "mainmenu", 0xe5, 0), Some(p));
     }
 
     #[test]
-    fn a_picture_that_cannot_pack_is_kept_as_it_is() {
-        let p = Picture { width: 3, height: 3, rgba: vec![1; 5].into() };
+    fn a_lazy_picture_that_does_not_make_is_none() {
         let mut t = Table::default();
-        t.register(1, p.clone());
-        assert_eq!(t.get(1), Some(p));
+        t.stage_lazy("pogo", Arc::new(|| None));
+        t.register_staged("pogo", 1);
+        assert_eq!(t.get(1), None);
     }
 }

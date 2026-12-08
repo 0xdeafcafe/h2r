@@ -162,6 +162,18 @@ fn the_large_preview_lines_up_with_the_preview_at_every_fourth_pixel() {
 }
 
 #[test]
+fn the_large_preview_made_from_the_image_bytes_is_the_one_made_from_its_pixels() {
+    let png = png_bytes(300, 100, |x, y| [(x % 251) as u8, y as u8, 7]);
+    let (w, h, rgba) = decode_image(&png).unwrap();
+    let retail: Vec<u8> = (0..PREVIEW_LEN).map(|i| (i % 253) as u8).collect();
+    for retail in [None, Some(&retail[..])] {
+        let old = preview_large_from_rgba(w, h, &rgba, retail);
+        assert_eq!(preview_large_from_image(&png, retail), Some(old));
+    }
+    assert_eq!(preview_large_from_image(b"not an image", None), None);
+}
+
+#[test]
 fn the_alpha_mask_has_the_shipped_shape() {
     let count = |a: u8| {
         (0..PREVIEW_H)
