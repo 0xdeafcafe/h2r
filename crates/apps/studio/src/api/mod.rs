@@ -32,6 +32,7 @@ mod areas;
 pub(crate) mod bsp_mesh;
 mod bsp_whole;
 mod interact;
+mod layout;
 mod assets;
 mod bitmaps;
 mod card;
@@ -673,6 +674,20 @@ pub const METHODS: &[MethodDef] = &[
         r#"{"home?":"map|tags","here?":"75|50|20","drawer?":"string","level_tab?":"string","tags?":"{types?:[string],text?:string,uses?:tag id or name|null}"}"#,
         r#"{"home":"map|tags","here":"integer","drawer":"string|null","level_tab":"string|null","tags":"{types,text,uses,groups?:[{group,label,count,first}],shown?,total?}"}"#,
         r#"{"here":20,"drawer":"console"}"#,
+    ),
+    def(
+        m::LAYOUT_GET,
+        "Where each panel of the window sits (the workspace in front: map or repository). The tree of places and splits (`tree`: `tabs` with the `active` one, or `split` across or down with its `ratio` and whether it `follows_window`), the panels that `floating` with their rects, those `closed`, and each panel's `state` (docked or floating), `open`, the panels it shares a place `with`, whether it was `shown` in the last frame and its `rect` there. Every panel of the Window menu is listed: world, library (the Tags home), inspector, outliner, tags (the scenario's), environment, geometry, encounters, firefight, siege, playtest, scripts, cinematics, console, problems, jobs",
+        "{}",
+        r#"{"workspace":"map|repository","locked":"boolean","presets":"[string]","tree":"node","floating":"[{panel,rect}]","closed":"[string]","panels":"[{id,label,state,open,shown,with,rect}]"}"#,
+        "null",
+    ),
+    def(
+        m::LAYOUT_SET,
+        "Set the layout, as the Workspace and Window menus and a drag of a tab do. `preset` puts both workspaces back to default, mapping (the viewport large, the Outliner and the scenario's tags at its right) or content; then `move` puts a panel as a tab beside another (`tab`), split beside it (`left_of`, `right_of`, `above`, `below`), along the window's edge (`window`: left, right, top, bottom) or floating (`float`: true or [x, y, w, h] in points); `close` hides a panel in its place and `open` shows it again there. REFUSED while the layout is locked, or for a move beside the panel itself or a panel that floats; a refused request changes nothing. Answers layout.get",
+        r#"{"preset?":"default|mapping|content","move?":{"panel":"string","tab?":"panel","left_of?":"panel","right_of?":"panel","above?":"panel","below?":"panel","window?":"left|right|top|bottom","float?":"true|[x, y, w, h]"},"open?":"panel","close?":"panel"}"#,
+        r#"{"workspace":"map|repository","locked":"boolean","presets":"[string]","tree":"node","floating":"[{panel,rect}]","closed":"[string]","panels":"[{id,label,state,open,shown,with,rect}]"}"#,
+        r#"{"preset":"mapping","move":{"panel":"tags","right_of":"outliner"}}"#,
     ),
     def(
         m::DOC_LIST,
@@ -1436,6 +1451,7 @@ impl Api {
             "workspace" => workspace::call(app, method, &p),
             "node" => nodes::call(app, method, &p),
             "chain" => chain::call(app, method, &p),
+            "layout" => layout::call(app, method, &p),
             "patches" => patches::call(app, method, &p),
             "view" => self.view(app, method, &p),
             "card" => self.card(app, method, &p),

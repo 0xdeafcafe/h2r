@@ -36,6 +36,7 @@ mod markers_tests;
 mod assets_tests;
 mod nodes_tests;
 mod chain_tests;
+mod layout_tests;
 mod bring_tests;
 mod patches_tests;
 mod bench_tests;

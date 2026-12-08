@@ -149,6 +149,8 @@ pub fn by(app: &App) -> &'static str {
 pub fn set_user(app: &mut App, split: Split) {
     let class = class(app);
     app.bench_share.user[class.index()] = Some(split);
+    // The dock's main split follows the window again.
+    app.frame.docks.iter_mut().for_each(crate::app::dock::Dock::follow_window);
     // A share asked for takes the Map home's tool panel off its dragged width.
     if class == BenchClass::World {
         app.frame.widths.map_panel = None;

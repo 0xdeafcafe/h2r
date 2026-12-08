@@ -23,7 +23,7 @@ use dear_imgui_rs::{
 };
 
 use super::{Studio, controls, map_is_visible};
-use crate::app::frame::{self, Drawer, NodeType, Split};
+use crate::app::frame::{self, Drawer, NodeType};
 use crate::app::graph::Address;
 use crate::app::{Action, App, Doc, Surface};
 use crate::theme;
@@ -39,6 +39,7 @@ pub(crate) const PANE: WindowFlags = WindowFlags::NO_TITLE_BAR
     .union(WindowFlags::NO_BRING_TO_FRONT_ON_FOCUS);
 
 pub(crate) mod brush_lens;
+pub(crate) mod docking;
 mod level_panel;
 pub(crate) mod plan_lens;
 pub(crate) mod stage_lens;
@@ -122,10 +123,9 @@ pub(crate) fn pinned<'ui>(w: Window<'ui>, r: Rect, extra: WindowFlags) -> Window
 
 /// The parts' rectangles this frame.
 struct Regions {
-    here: Option<Rect>,
-    divider: Option<Rect>,
-    bench: Option<Rect>,
-    /// Here and the Bench together (the first start's page).
+    /// Everything above the drawer's row: the dock's area.
+    above: Rect,
+    /// What is above the open drawer: a page that has no dock fills it.
     main: Rect,
     drawer_row: Rect,
     drawer: Option<Rect>,
@@ -149,37 +149,25 @@ fn regions(ui: &Ui, app: &App, top: f32) -> Regions {
         None => (above, None),
     };
     let drawer_edge = drawer.map(|d| Rect::new(d.pos[0], d.pos[1] - PANE_GAP * 0.5 - DIVIDER_W * 0.5, d.size[0], DIVIDER_W));
-    // On the Repository the tree is the first of three columns, a fixed
-    // share; the divider's steps are for a level's World.
-    let panels = app.frame.panels[panel_index(app)];
-    let here_w = if repository(app) {
-        (main.size[0] * 0.28).clamp(260.0, 440.0).round()
+    Regions { above, main, drawer_row, drawer, drawer_edge }
+}
+
+/// The share of `area`'s width the viewport or the tag tree takes when its
+/// split follows the window (`app::dock::Auto::Main`): a fixed share on the
+/// Repository, the share the Bench in front asks for in a level
+/// (`app::bench_share`), and what the tool column leaves when the tools are
+/// in front.
+fn main_share(app: &App, width: f32) -> f32 {
+    use crate::app::bench_share;
+    let total = (width - PANE_GAP).max(1.0);
+    let here = if repository(app) {
+        (width * 0.28).clamp(260.0, 440.0).round()
+    } else if level_panel::tools_front(app) {
+        total - level_panel::width(app, total)
     } else {
-        use crate::app::bench_share;
-        let total = main.size[0] - PANE_GAP;
-        let (width, _) = bench_share::widths(total, bench_share::split(app).percent());
-        if level_panel::visible(app) {
-            // The viewport is the editor: the tool panel is a narrow
-            // column of its own width, or its rail alone.
-            total - level_panel::width(app, total)
-        } else {
-            width
-        }
+        bench_share::widths(total, bench_share::split(app).percent()).0
     };
-    let here_hidden = here_w <= 0.0 && !repository(app);
-    let (here, divider, bench) = match (panels.browser_hidden || here_hidden, panels.editor_hidden) {
-        (true, _) => (None, None, Some(main)),
-        (_, true) => (Some(main), None, None),
-        _ => {
-            let left_width = if panels.browser_on_right { main.size[0] - here_w - PANE_GAP } else { here_w };
-            let (left, right) = main.split_x(left_width);
-            let divider = Rect::new(left.pos[0] + left.size[0] + PANE_GAP * 0.5 - DIVIDER_W * 0.5, main.pos[1], DIVIDER_W, main.size[1]);
-            let (here, bench) = if panels.browser_on_right { (right, left) } else { (left, right) };
-            let folded = level_panel::visible(app) && app.frame.widths.map_panel_collapsed;
-            (Some(here), (!repository(app) && !folded).then_some(divider), Some(bench))
-        }
-    };
-    Regions { here, divider, bench, main, drawer_row, drawer, drawer_edge }
+    (here / total).clamp(0.05, 0.95)
 }
 
 /// The drawer's smallest height and the room it leaves above it.
@@ -208,7 +196,7 @@ fn active_drawer(app: &App) -> Option<Drawer> {
 /// The workspace uses the repository layout when the global browser is
 /// active or there is no map canvas to show.
 fn repository(app: &App) -> bool {
-    app.frame.repository || !(map_is_visible(app) || app.loaded_halo1().is_some())
+    app.on_repository()
 }
 
 pub(super) fn show_repository(app: &mut App) {
@@ -527,6 +515,7 @@ impl Studio {
         self.library.follow(app);
         self.frame_keys(ui, app);
         let r = regions(ui, app, top);
+        let docked = !(app.frame.home || self.first_start(app) || full_width_editor(app));
         let _rounding = ui.push_style_var(StyleVar::WindowRounding(0.0));
         // The panes sit PANE_GAP apart over one RULE rectangle, so every
         // gap between two of them is one hairline.
@@ -577,27 +566,16 @@ impl Studio {
         } else if full_width_editor(app) {
             self.bench(ui, app, gpu, r.main, actions);
         } else {
-            if let Some(here) = r.here {
-                let _t = crate::perf::span("ui.here");
-                self.here(ui, app, gpu, here, actions);
-            }
-            if let Some(bench) = r.bench {
-                let _t = crate::perf::span("ui.bench");
-                if level_panel::visible(app) {
-                    self.level_panel(ui, app, gpu, bench, actions);
-                } else {
-                    self.bench(ui, app, gpu, bench, actions);
-                }
-            }
-            // After the panes, so its hit area is on top of both.
-            if let Some(divider) = r.divider {
-                self.divider(ui, app, divider);
-            }
+            let _t = crate::perf::span("ui.dock");
+            self.dock_body(ui, app, gpu, r.above, actions);
         }
         if !app.frame.home {
             let _t = crate::perf::span("ui.drawer");
-            self.drawer(ui, app, gpu, r.drawer_row, r.drawer, actions);
-            if let (Some(edge), Some(drawer)) = (r.drawer_edge, r.drawer) {
+            // The dock draws the drawer's panels itself; a page that has no
+            // dock keeps the drawer under it.
+            let (body, edge) = if docked { (None, None) } else { (r.drawer, r.drawer_edge) };
+            self.drawer(ui, app, gpu, r.drawer_row, body, actions);
+            if let (Some(edge), Some(drawer)) = (edge, body) {
                 self.drawer_edge(ui, app, edge, drawer.pos[1] + drawer.size[1]);
             }
         }
@@ -635,78 +613,6 @@ impl Studio {
                 show_repository(app);
             }
         }
-    }
-
-    /// The scenario owns the viewport. The placement picker opens from its toolbar.
-    fn here(&mut self, ui: &Ui, app: &mut App, gpu: &mut Gpu<'_>, r: Rect, actions: &mut Vec<Action>) {
-        if repository(app) {
-            let window = pinned(ui.window("Library###here-library"), r, WindowFlags::empty());
-            window.build(|| super::library::draw(ui, app, &mut self.library, "here", true, gpu, &mut self.map_list, actions));
-        } else {
-            let _t = crate::perf::span("ui.viewport");
-            self.viewport_window(ui, app, gpu, r, actions);
-        }
-    }
-
-    /// The divider between Here and the Bench: a click steps it and a drag
-    /// stops at the nearest of 75, 50 and 20 %; beside the Map home's tool
-    /// panel a drag sets the panel's width to the point.
-    fn divider(&mut self, ui: &Ui, app: &mut App, r: Rect) {
-        let panels = app.frame.panels[panel_index(app)];
-        let _pad = ui.push_style_var(StyleVar::WindowPadding([0.0, 0.0]));
-        // Narrower than Dear ImGui's smallest window, which would cover
-        // the Bench's left edge.
-        let _min = ui.push_style_var(StyleVar::WindowMinSize([1.0, 1.0]));
-        let _bg = ui.push_style_color(StyleColor::WindowBg, [0.0; 4]);
-        let window = pinned(
-            ui.window("##frame-divider"),
-            r,
-            WindowFlags::NO_SCROLLBAR | WindowFlags::NO_SCROLL_WITH_MOUSE,
-        );
-        window.build(|| {
-            let _popups = theme::popup_padding(ui);
-            let _disabled = ui.begin_disabled_with_cond(panels.locked);
-            let clicked = ui.invisible_button("##divider", r.size);
-            let hot = ui.is_item_hovered() || ui.is_item_active();
-            #[cfg(all(target_os = "macos", feature = "rules-web"))]
-            if ui.is_item_active() {
-                super::rules_slot::obstruct("splitter");
-            }
-            let map_panel = level_panel::visible(app);
-            if ui.is_item_active() && ui.is_mouse_dragging(MouseButton::Left) {
-                let vp = ui.main_viewport();
-                let x = ui.io().mouse_pos()[0];
-                if map_panel && !panels.browser_on_right {
-                    // The Map home's tool panel has a width of its own.
-                    level_panel::dragged(app, x, vp.work_pos()[0] + vp.work_size()[0]);
-                } else {
-                    let share = (x - vp.work_pos()[0]) / vp.work_size()[0].max(1.0);
-                    let browser_share = if panels.browser_on_right { 1.0 - share } else { share };
-                    crate::app::bench_share::set_user(app, Split::nearest(browser_share));
-                }
-            } else if clicked && !map_panel && ui.mouse_drag_delta(MouseButton::Left) == [0.0, 0.0] {
-                let next = crate::app::bench_share::split(app).next();
-                crate::app::bench_share::set_user(app, next);
-            }
-            if !panels.locked {
-                if map_panel {
-                    ui.set_item_tooltip("Drag to resize the tools; a tool's icon on the rail folds them away");
-                } else {
-                    ui.set_item_tooltip(format!(
-                        "Viewport at {}% · Click or drag to resize",
-                        crate::app::bench_share::split(app).percent()
-                    ));
-                }
-            }
-            // Nothing at rest: the gap under it is the rule.
-            if hot {
-                let x = r.pos[0] + r.size[0] * 0.5;
-                ui.get_window_draw_list()
-                    .add_line([x, r.pos[1]], [x, r.pos[1] + r.size[1]], theme::DIM)
-                    .thickness(2.0)
-                    .build();
-            }
-        });
     }
 
     /// The drawer's top edge: a drag sets its height to the pointer, a
@@ -1579,6 +1485,20 @@ impl Studio {
         let (Some(r), Some(d)) = (body, active_drawer(app)) else {
             return;
         };
+        self.drawer_body(ui, app, gpu, d, r, actions);
+    }
+
+    /// One drawer tab's body in `r`: under the window for a page with no
+    /// dock, else the rectangle its panel got.
+    pub(super) fn drawer_body(
+        &mut self,
+        ui: &Ui,
+        app: &mut App,
+        gpu: &mut Gpu<'_>,
+        d: Drawer,
+        r: Rect,
+        actions: &mut Vec<Action>,
+    ) {
         match d {
             Drawer::Problems => {
                 next(r);

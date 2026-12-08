@@ -201,6 +201,8 @@ pub struct Studio {
     want_panel: Option<(String, u8)>,
     /// A drawer tab asked for from outside the frame (a state's fix).
     show_drawer: Option<crate::app::frame::Drawer>,
+    /// The dock's drag and what it last saw (`ui::frame::docking`).
+    dock_ui: frame::docking::DockUi,
     hint: Option<String>,
     /// Log lines already seen (to scroll to new ones).
     log_seen: usize,
@@ -403,6 +405,7 @@ impl Studio {
             palette: Default::default(),
             want_panel: None,
             show_drawer: None,
+            dock_ui: Default::default(),
             hint: None,
             log_seen: 0,
             log_debug: false,

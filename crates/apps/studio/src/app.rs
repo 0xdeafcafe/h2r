@@ -153,6 +153,7 @@ pub mod forge_variants;
 pub mod graph;
 pub mod bench_share;
 pub mod crumbs;
+pub mod dock;
 pub mod frame;
 pub mod level_tab;
 pub mod map_tags;
