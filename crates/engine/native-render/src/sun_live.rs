@@ -355,7 +355,12 @@ impl Live {
             Some(h) => crate::sky_bodies::moon_at(world, tag_to_sun, h, night.offset, days),
             None => Some(sun.map(|c| -c)),
         };
-        crate::day_cycle::light_over(&crate::day_cycle::skyline(), sun, visible, moon, night, night.strength_on(world))
+        let mut light = crate::day_cycle::light_over(&crate::day_cycle::skyline(), sun, visible, moon, night, night.strength_on(world));
+        // The sunlit arc of the ring lights the level too (ringshine), from
+        // the true sun now; the orbit day is passed, never read here.
+        let ring = crate::sky_bodies::ringshine(sun, hours, days);
+        light.ringshine = ring.map(|c| c * night.ring.max(0.0));
+        light
     }
 
     /// The clock hour at tick `now` while the time of day places the sun
