@@ -19,7 +19,7 @@ use crate::app::light_queue::{self, DEFAULT_MEMORY, MEMORIES, Plan};
 
 pub struct LightBakeApi;
 
-const RESULT_SHAPE: &str = r#"{"id":"integer","map":"string","bsp":"integer|null","all":"boolean","tier":"string","state":"running|success|failed|stopped","done":"boolean","failed":"boolean","seconds":"number","progress":"string","percent":"integer (BSPs finished of those asked, when known)","bsps":"[{bsp,state:running|baked|kept|none|failed|stopped,tier,seconds,bytes,memory,phases:[{name,seconds}],phases_line,transport_phases,bundle,live_bounce,error}]","outputs":"[string] (.h2lm)","error":"string|null","log_path":"string","reload":"{state:idle|sending|done|refused, bsps?, why?}"}"#;
+const RESULT_SHAPE: &str = r#"{"id":"integer","map":"string","bsp":"integer|null","all":"boolean","tier":"string","state":"running|success|failed|stopped","done":"boolean","failed":"boolean","seconds":"number","progress":"string","percent":"integer (BSPs finished of those asked, when known)","bsps":"[{bsp,state:running|baked|kept|none|failed|stopped,tier,seconds,bytes,memory,phases:[{name,seconds}],phases_line,transport_phases,bundle,live_bounce,error}]","outputs":"[string] (.h2lm)","error":"string|null","log_path":"string","reload":"{state:idle|sending|done|refused, bsps?, why?}","applied":"boolean (the paired game took the bundle)","applied_at_ms":"integer|null (unix ms)"}"#;
 
 const QUEUE_SHAPE: &str = r#"{"state":"idle|running|done|cancelled","active":"boolean","tier":"string","memory":"string","skip_up_to_date":"boolean","percent":"integer 0-100","counts":"{queued,running,done,kept,failed,cancelled}","estimate_seconds":"number","summary":"string|null","items":"[{map,bsp:integer|null,all,state:queued|running|done|kept|failed|cancelled,percent,job:integer|null,bsps_done,bsps_kept,bsps_expected,seconds,error:string|null}]"}"#;
 
@@ -79,7 +79,7 @@ const METHODS: &[MethodDef] = &[
     ),
     def(
         m::LIGHTING_BAKE_RELOAD,
-        "The lens's Reload game: the paired game rereads <data>/lightmaps (its lighting.reload: the active BSP's world reloads, the map stays) at the next frame. Answers the last reload's state; lighting.bake.result's `reload` follows it. REFUSED with no game paired",
+        "The paired game rereads <data>/lightmaps (its lighting.reload: the active BSP's world reloads, the map stays) at the next frame. Answers the last reload's state; lighting.bake.result's `reload` follows it. REFUSED with no game paired",
         "{}",
         r#"{"reload":"{state:idle|sending|done|refused, bsps?, why?}"}"#,
         "{}",

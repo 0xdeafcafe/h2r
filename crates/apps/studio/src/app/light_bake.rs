@@ -9,10 +9,14 @@
 //!       │                                        │ stdout/stderr lines (the job's log)
 //!       └─ BakeRun {job, map, ...}  <── parse ───┘ "baking at", "phases, memory", "baked in"
 //! success ──> reload outbox ──> Play: lighting.reload on the paired game ──> reload state
+//!                                                      └─ answered: the run's `applied_ms`
 //! ```
 //!
 //! The game never bakes; Studio runs the bake beside it and the game's
-//! active BSP reloads its world (the map stays loaded).
+//! active BSP swaps in the new lighting (the map stays loaded). No button
+//! asks for it. With no game paired nothing is sent: the next game start
+//! reads the bundle. `lighting.reload` also takes `pages` for a swap of
+//! some lightmap pages at a time (docs/extensions/agent/agent-api.md).
 use std::path::PathBuf;
 
 use serde_json::{Value, json};
@@ -65,6 +69,9 @@ pub struct BakeRun {
     recipe_saves: u64,
     /// Its success has been handed on (the reload asked, the mark cleared).
     settled: bool,
+    /// When the paired game took the bundle (unix ms), once it answered
+    /// the swap (`lighting.reload`); none with no game paired.
+    pub applied_ms: Option<u64>,
 }
 
 /// Where the last `lighting.reload` of the paired game stands.
@@ -96,7 +103,7 @@ impl Reload {
         match self {
             Reload::Idle => None,
             Reload::Sending => Some("Reloading the game's lightmaps...".into()),
-            Reload::Done(_) => Some("The game reloads its BSP's world with the new lightmaps".into()),
+            Reload::Done(_) => Some("The game takes the new lightmaps".into()),
             Reload::Refused(why) => Some(format!("Not reloaded: {why}")),
         }
     }
@@ -121,6 +128,9 @@ pub struct LightBake {
     pub reload: Reload,
     /// A reload of the paired game waits for the link (`play` takes it).
     pub reload_outbox: bool,
+    /// The bake whose swap `reload_outbox` asks, and the one in flight.
+    pub reload_for: Option<u64>,
+    pub reload_inflight: Option<u64>,
     /// The lens's picks: one BSP or all, and the tier.
     pub pick_bsp: i32,
     pub pick_all: bool,
@@ -153,6 +163,8 @@ impl Default for LightBake {
             runs: Vec::new(),
             reload: Reload::Idle,
             reload_outbox: false,
+            reload_for: None,
+            reload_inflight: None,
             pick_bsp: 0,
             pick_all: false,
             pick_tier: TIERS.iter().position(|t| *t == DEFAULT_TIER).unwrap_or(1),
@@ -400,6 +412,8 @@ impl BakeStatus {
             "error": self.error,
             "log_path": self.log_path,
             "reload": reload.json(),
+            "applied": run.applied_ms.is_some(),
+            "applied_at_ms": run.applied_ms,
         })
     }
 
@@ -464,7 +478,7 @@ impl App {
         }
         let job = self.start_job(BAKE_LIGHTMAPS, &params)?;
         let recipe_saves = self.light_bake.recipe_saves;
-        self.light_bake.runs.push(BakeRun { job, ask, recipe_saves, settled: false });
+        self.light_bake.runs.push(BakeRun { job, ask, recipe_saves, settled: false, applied_ms: None });
         Ok(job)
     }
 
@@ -575,6 +589,16 @@ impl App {
         })
     }
 
+    /// Marks bake `job` as taken by the paired game, now.
+    pub fn light_bake_applied(&mut self, job: u64) {
+        let now = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map_or(0, |d| d.as_millis() as u64);
+        if let Some(run) = self.light_bake.runs.iter_mut().find(|r| r.job == job) {
+            run.applied_ms = Some(now);
+        }
+    }
+
     /// Hands on each bake that has succeeded since the last call: the
     /// paired game rereads its lightmaps (`lighting.reload`, sent by
     /// `play`), and a bake started after the last recipe write clears
@@ -596,7 +620,7 @@ impl App {
         for (i, ok, failure) in ended {
             let run = &mut self.light_bake.runs[i];
             run.settled = true;
-            let (map, recipe_saves) = (run.ask.map.clone(), run.recipe_saves);
+            let (map, recipe_saves, job) = (run.ask.map.clone(), run.recipe_saves, run.job);
             if let Some(why) = failure {
                 // One line, and the job log opens beside it.
                 let why = why.unwrap_or_else(|| "the bake failed".into());
@@ -612,6 +636,7 @@ impl App {
                 self.light_bake.rebake_needed = false;
             }
             self.light_bake.reload_outbox = true;
+            self.light_bake.reload_for = Some(job);
             studio_retake = true;
         }
         // Studio's own World view takes the new bundle and live bounce too,
