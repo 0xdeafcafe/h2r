@@ -886,13 +886,17 @@ impl PlayUi {
     }
 
     /// G over the World: **Walk here** at the point under the cursor (else
-    /// the camera's spot), while the level's game is at rest.
+    /// the camera's spot), while the level's game is at rest and nothing
+    /// is selected to grab.
     fn walk_key(&mut self, ui: &Ui, app: &mut App, over: bool) {
         let held = app.pairing.held && matches!(app.game_at(), crate::app::world::GameAt::Here);
-        // G is the mesh tool's grab while a model is in edit mode.
+        // G is the mesh tool's grab while a model is in edit mode, and
+        // the World's Grab while a placement is selected.
         let editing_mesh = app.modeling.session.active.is_some();
+        let grab = app.session.selected_transform().is_some();
         if over
             && !editing_mesh
+            && !grab
             && held
             && !app.pairing.input.captured()
             && !ui.io().want_text_input()
