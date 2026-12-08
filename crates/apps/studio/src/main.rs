@@ -763,7 +763,10 @@ impl Win {
             present_mode: wgpu::PresentMode::Fifo,
             alpha_mode: wgpu::CompositeAlphaMode::Auto,
             view_formats: vec![],
-            desired_maximum_frame_latency: 2,
+            // One frame queued at most: the picture is taken after the
+            // frame's vsync wake (`get_current_texture` blocks on it), and
+            // it is shown at the next one, with no frame waiting between.
+            desired_maximum_frame_latency: 1,
         };
         surface.configure(&device, &config);
 
@@ -1476,6 +1479,15 @@ impl ApplicationHandler for Runner {
         let now = std::time::Instant::now();
         if served > 0 {
             self.redraw.wake(now, "agent");
+        }
+        // The game's picture is read every turn while a pane shows it, so
+        // the game's copier never idles out on frames nobody took
+        // (`play::picture`).
+        if let Some(picture) = self.app.pairing.picture.as_mut()
+            && picture.pump(now)
+            && !picture.at_rest(now)
+        {
+            self.redraw.wake(now, "picture");
         }
         // Pop out, snap back or raise the Game window, as asked.
         if let Some(w) = self.win.as_mut()
