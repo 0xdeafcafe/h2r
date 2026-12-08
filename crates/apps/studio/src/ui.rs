@@ -1755,16 +1755,8 @@ impl Studio {
                     theme::settle_cursor(ui);
                     return;
                 }
-                // Render is the game's picture alone: until it comes, or
-                // when the game cannot start, one line (and Retry), never
-                // Studio's own frame in its place.
-                if map_visible && play.render_waits(app) {
-                    viewport.hide_surface();
-                    play.render_wait(ui, app);
-                    tool_options::footer(ui, app, &self.fonts, r);
-                    theme::settle_cursor(ui);
-                    return;
-                }
+                // Until the game's first frame here, or with no game, the
+                // World is Studio's own frame (`PlayUi::overlay` says why).
                 if map_visible {
                     let cancel = !self.popup_was_open
                         && !ui.is_popup_open_with_flags("", dear_imgui_rs::PopupQueryFlags::ANY_POPUP)

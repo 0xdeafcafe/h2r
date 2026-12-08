@@ -178,19 +178,18 @@ fn opening_a_map_boots_its_game_at_rest_once() {
     assert!(app.pairing.requests.is_empty(), "no map open");
 }
 
-/// The game at rest exits on its own: the Render view stays the game's
-/// (its last frame and the reason, never the Draft), the Log says how it
-/// ended, and it is started again once after the backoff. A second exit
-/// in a row stops with the reason and **Restart**.
+/// The game at rest exits on its own: the World keeps Studio's own frame
+/// and says why, the Log says how it ended, and it is started again once
+/// after the backoff. A second exit in a row stops with the reason and
+/// **Restart**.
 #[test]
-fn an_exit_at_rest_keeps_the_game_shown_restarts_once_then_stops() {
+fn an_exit_at_rest_keeps_the_draft_restarts_once_then_stops() {
     use crate::app::world::Source;
-    use crate::app::world_view::WorldView;
     let t = super::testing::Temp::new("rest-exit");
     let mut app = super::tests::editor(&t);
     let mut play = Play::default();
     app.pairing.live_world = true;
-    app.dispatch(Action::SetWorldView(WorldView::Render));
+    app.frame.world.asked = Source::Game;
     app.pairing.requests.clear();
     let exit_at = |play: &mut Play, app: &mut App, now: Instant| {
         play.own_game = Some(("example".into(), true));
@@ -200,10 +199,9 @@ fn an_exit_at_rest_keeps_the_game_shown_restarts_once_then_stops() {
     };
     let now = Instant::now();
     exit_at(&mut play, &mut app, now);
-    assert_eq!(app.frame.world.asked, Source::Game, "the Render view stays the game");
-    assert!(app.render_is_the_game());
+    assert_eq!(app.frame.world.asked, Source::Game, "the game is still asked for");
     let shown = app.world_shown();
-    assert_eq!(shown.source, Source::Game, "never the Draft");
+    assert_eq!(shown.source, Source::Draft, "Studio's frame stays");
     assert!(shown.why.as_deref().is_some_and(|w| w.contains("signal 11") && w.contains("panicked")), "{shown:?}");
     assert!(app.log().iter().any(|l| l.status.is_error() && l.status.text().contains("SIGSEGV")));
     assert!(app.log().iter().any(|l| l.status.text().contains("loading example")), "the log's tail");
@@ -221,7 +219,7 @@ fn an_exit_at_rest_keeps_the_game_shown_restarts_once_then_stops() {
     assert!(app.pairing.start_failure.as_deref().is_some_and(|w| w.contains("signal 11")));
     play.drive_rest(&mut app, now + exit::BACKOFF * 10);
     assert!(app.pairing.requests.is_empty(), "nothing starts until Restart");
-    assert_eq!(app.world_shown().source, Source::Game);
+    assert_eq!(app.world_shown().source, Source::Draft);
     // Restart is the owner's: it starts the game again.
     play.retry_rest(&mut app);
     play.drive_rest(&mut app, now + exit::BACKOFF * 10);
@@ -279,34 +277,23 @@ fn moves_the_game(play: &mut Play, app: &mut App, views: &Views, to: [f32; 3]) {
     });
 }
 
-/// Outside Play the Render view always moves with the viewport's camera,
-/// however it was come to: the map's game at rest, the view switch, the
-/// end of BSP editing and Stop. Each leaves Player for Editor.
+/// Outside Play the game's picture always moves with the World's camera,
+/// however it was come to: the map's game at rest, the end of BSP editing
+/// and Stop. Each leaves Player for Editor.
 #[test]
-fn every_way_into_the_render_view_follows_the_camera() {
+fn every_way_back_to_the_game_at_rest_follows_the_camera() {
     use crate::app::bsp_areas::{AreaAction, AreaMode};
-    use crate::app::world_view::WorldView;
     let (_t, game, mut app, mut play, views) = at_rest_with_views("render-follows");
     // The map's game at rest, left on Player by something earlier.
     app.pairing.view.choose(camera::Mode::Player, None);
     moves_the_game(&mut play, &mut app, &views, [1.0, 2.0, 3.0]);
     assert_eq!(app.pairing.view.mode(), camera::Mode::Editor);
 
-    // The view switch.
-    app.dispatch(Action::SetWorldView(WorldView::Edit));
-    app.pairing.view.choose(camera::Mode::Player, None);
-    app.pairing.held = false;
-    app.dispatch(Action::SetWorldView(WorldView::Render));
-    assert_eq!(app.pairing.view.mode(), camera::Mode::Editor);
-    app.pairing.held = true;
-    moves_the_game(&mut play, &mut app, &views, [4.0, 5.0, 6.0]);
-
-    // BSP editing moves the picker to Edit and gives Render back after.
+    // BSP editing and back.
     app.dispatch(Action::Area(AreaAction::Mode(AreaMode::Geometry)));
-    assert_eq!(app.world_view, WorldView::Edit);
+    assert!(app.world_needs_own_frame());
     app.dispatch(Action::Area(AreaAction::Mode(AreaMode::Objects)));
-    assert_eq!(app.world_view, WorldView::Render);
-    assert_eq!(app.frame.world.asked, crate::app::world::Source::Game);
+    assert!(!app.world_needs_own_frame());
     moves_the_game(&mut play, &mut app, &views, [7.0, 8.0, 9.0]);
 
     // Stop after Play: the Spartan's camera gives way to the editor's.
@@ -369,12 +356,11 @@ fn walk_here_with_superbounce_forces_the_mode_on_and_stop_gives_it_back() {
     assert_eq!(game.calls(SUPERBOUNCE_SET)[1], json!({"on": null}));
 }
 
-/// Leaving the Spartan's view for Edit puts the editor camera in his eye
+/// Leaving the Spartan's view puts the editor camera in his eye
 /// with his lens on that very frame, and the flight out of his head
 /// starts there (`play::fly_out`).
 #[test]
 fn leaving_the_spartan_starts_the_editor_camera_in_his_eye() {
-    use crate::app::world_view::WorldView;
     let (_t, _game, mut app, mut play) = paired("fly-out", "example", SessionKind::Local);
     app.frame.world.asked = crate::app::world::Source::Game;
     app.pairing.view.choose(camera::Mode::Player, None);
@@ -391,7 +377,7 @@ fn leaving_the_spartan_starts_the_editor_camera_in_his_eye() {
     app.pairing.shown = Some(sample);
     play.drive_fly_out(&mut app);
     assert!(app.pairing.flight.is_none(), "still in his head");
-    app.dispatch(Action::SetWorldView(WorldView::Edit));
+    app.pairing.view.choose(camera::Mode::Editor, None);
     play.drive_fly_out(&mut app);
     let flight = app.pairing.flight.expect("the flight out");
     assert_eq!(flight.t, 0.0);
@@ -407,26 +393,22 @@ fn leaving_the_spartan_starts_the_editor_camera_in_his_eye() {
     assert_eq!(flight.to.fov, app.camera_fov(), "it ends on the editor's lens");
 }
 
-/// One editor camera: the Render view's game is sent the pose Edit drew
-/// from, and a move in the Render view is where Edit stands after.
+/// One editor camera: the game at rest is sent the pose Studio's own
+/// frame drew from, and a move over the game's picture is where Studio's
+/// frame stands after.
 #[test]
-fn render_and_edit_share_one_camera() {
-    use crate::app::world_view::WorldView;
+fn the_draft_and_the_game_share_one_camera() {
     let (_t, _game, mut app, mut play, views) = at_rest_with_views("one-camera");
-    app.dispatch(Action::SetWorldView(WorldView::Edit));
     app.session.camera_mut().exact = None;
     app.session.camera_mut().target = [2.0, -3.0, 4.0];
     app.session.camera_mut().yaw = 0.7;
     let edit = *app.session.camera();
-    app.dispatch(Action::SetWorldView(WorldView::Render));
     let want = camera::Pose::of(&edit, camera::picture_aspect(&app)).unwrap();
-    until(&mut play, &mut app, "Edit's pose sent", |_, _| {
+    until(&mut play, &mut app, "the Draft's pose sent", |_, _| {
         views.lock().unwrap().last().is_some_and(|v| *v == want.params())
     });
-    assert_eq!(*app.session.camera(), edit, "the switch moves nothing");
-    // The Render view's flying moves the one camera.
+    assert_eq!(*app.session.camera(), edit, "sending moves nothing");
+    // Flying over the game's picture moves the one camera.
     moves_the_game(&mut play, &mut app, &views, [6.0, 6.0, 1.0]);
-    let moved = *app.session.camera();
-    app.dispatch(Action::SetWorldView(WorldView::Edit));
-    assert_eq!(*app.session.camera(), moved);
+    assert_ne!(*app.session.camera(), edit);
 }

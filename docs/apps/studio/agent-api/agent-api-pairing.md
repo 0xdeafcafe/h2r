@@ -672,16 +672,14 @@ One game session per Studio instance, launched (the UI) or connected (agents onl
   the pane with its centre cut to the pane's shape, never stretched);
   null until a frame is drawn
   ([game-view.md](../game-view.md#the-pictures-size)).
-- **Lighting.** `view.lighting {}` returns `{view, mode, views, modes,
-  debug_modes}`. `view` is `render` (the default: the game's frame
-  alone) or `edit` (the same frame with the editor's overlays). `mode` is
-  a view of the game's renderer, in either view: `game`, `flat` (the base
-  colour, unlit), `lightmap` (the lightmap term alone) or `collision`
-  (the collision BSP, flat-shaded, in place of the world). What the
-  renderer cannot draw is named in `view.stats`' `native.gaps`, the same
-  in both views. `view.lighting {"view":"render","mode":"flat"}` sets both
-  for the window and `view.snapshot`. Another view or mode is
-  `INVALID_PARAMS`. To check a
+- **Lighting.** `view.lighting {}` returns `{mode, modes,
+  debug_modes}`. `mode` is a view of the renderer, on whichever picture
+  the World shows: `game`, `flat` (the base colour, unlit), `lightmap`
+  (the lightmap term alone) or `collision` (the collision BSP,
+  flat-shaded, in place of the world). What the renderer cannot draw is
+  named in `view.stats`' `native.gaps`. `view.lighting {"mode":"flat"}`
+  sets it for the window and `view.snapshot`. The World has one view: a
+  `view` param, or another mode, is `INVALID_PARAMS`. To check a
   map: `h2 studio open mainmenu`, `h2 studio render-stats`, then
   `h2 studio snapshot` and look at the PNG.
 

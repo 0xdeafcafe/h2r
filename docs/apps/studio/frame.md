@@ -121,7 +121,6 @@ editors hide Here below 260 pt.
 The standalone Textures, UI Screens, HUD and variant editors and the package
 stack use the full work area. The Drawer uses the space above its row when it is open.
 
-
 | Bench shows | When |
 |---|---|
 | the link's editor | the chain has a link in front (`bench_of`) |
@@ -558,7 +557,6 @@ The table draws the same glyph pictures in place of `‹E123›`. The glyphs are
 read from the open source's fonts folder (the font with the most icons); with
 no fonts the table and preview show the tokens and the picker says why.
 
-
 **Content → Fonts** opens the Font editor on the open source's `maps/fonts`
 ([fonts.md](fonts.md)).
 
@@ -788,38 +786,41 @@ window waits the same way (`App::patches_write`).
 
 ## One World
 
-The scenario viewport draws the open map two ways. **Edit** draws it
-with the game's renderer on Studio's device, no game running (Draft).
-**Render** is the running game's own picture: opening a map starts its
-game in the background with the simulation unmounted, and the Render
-view shows that game's frames, on the editor camera
-([game-view.md](game-view.md#the-game-at-rest)). Play mounts the
-simulation in that game; Stop unmounts it and the picture goes on.
-**Play here** in Block-out brings the test forward at the camera's
-ground point.
+The World is one view that edits and plays. Outside Play Studio draws the
+open map itself, with the game's renderer on Studio's device and no game
+in front (the Draft, `level_frame::LevelFrame`); every edit, gizmo,
+selection and tool acts on it. **Play**, **Walk here** and **Launch** ask
+for the game (`world.source` `game`): its picture is the same renderer fed
+by the simulation, shown from its first frame on the level
+([game-view.md](game-view.md#in-the-viewport)), with the same tools over
+it. **Stop** gives the World back to Studio's drawing at the same camera
+(`Play::back_to_map`). **Play here** in Block-out brings the test forward
+at the camera's ground point.
 
-The World has two views, chosen in the View menu (`app/world_view.rs`,
-`view.lighting`'s `view`). The view alone sets what the World asks for
-(`App::set_world_view`, `Source::of_view`), and Play: no other code writes
-it (`world.source` is for tests). A mode that draws in Studio's own frame,
-Block-out (its drafts) and the BSP's geometry (edits before they are
-saved), moves the picker to **Edit** and gives the view it had back when
-it ends (`App::world_mode_sync`). Choosing **Render** during such a mode
-shows the game, and it stays Render after.
+The open map's game still boots at rest in the background
+(`Play::drive_rest`), so Play drops in at once; its picture is not shown
+at rest. Only Play's starts and `world.source` (tests) ask for the game,
+and Stop asks for the Draft: no view switch exists. A mode that draws in
+Studio's own frame, Block-out (its drafts) and the BSP's geometry (edits
+before they are saved), shows the Draft while it is on
+(`App::world_needs_own_frame`).
 
-| Mode | On | Off |
+| Asked | The level | Over it |
 |---|---|---|
-| Block-out, the BSP's geometry | the view is kept; the picker goes to Edit | the kept view comes back, unless the owner chose another meanwhile |
+| Draft (outside Play) | the game's renderer in Studio's process | gizmos, selection, markers, labels, layer overlays, block-out brushes (`Viewport::set_overlays`), depth-tested on the GPU |
+| Game (Play, Walk here, Launch) | the game's picture, from its shared GPU surfaces ([game-view.md](game-view.md#frames)) | with the Free or Editor camera, the same overlays, drawn by Studio with the camera the game drew the picture from and tested against the level's depth ([game-view.md](game-view.md#studios-marks-over-the-picture)) |
 
-| View | The level | Over it |
-|---|---|---|
-| **Render** (the default) | the running game's picture (`world.source` `game`), sim at rest until Play, from its shared GPU surfaces ([game-view.md](game-view.md#frames)) | the game's editor marks (selection, volumes, spawns: [game-view.md](game-view.md#follow-the-open-map)); the Edit view's overlays, drawn by Studio with the camera the game drew the picture from: markers, volumes, captions, gizmo, selection label and the layer overlays ([game-view.md](game-view.md#studios-marks-over-the-picture)) |
-| **Edit** | the game's renderer in Studio's process (`world.source` `draft`) | gizmos, selection, markers, labels, layer overlays, block-out brushes (`Viewport::set_overlays`) |
+Asked for the game with none on this level (booting, an exit, the restart,
+a game on another level), the World keeps Studio's drawing; an exit or a
+failed start says why along the picture's foot, with **Restart** after a
+failure (`PlayUi::world_note`, [game-view.md](game-view.md#when-the-game-exits)).
+`world.get` and `view.stats`' `world` answer `source: draft` with the
+`why`.
 
 **The foot of the picture** is one stack with no overlap
 (`viewport/status_rows.rs`): the time-of-day bar lowest, the status line
 (the BSP editor's "Editing BSP: ..." or the selection) above it, the gaps
-banner ("Edit view can't draw yet: ...") above that. Each is one row; text
+banner ("Edit view can't draw yet: ...", the Draft's gaps) above that. Each is one row; text
 that does not fit is cut with an ellipsis and whole in its tooltip.
 
 **Editing modes** (the BSP editor, Block-out, an armed placement tool) show
@@ -833,41 +834,29 @@ it, else the Outliner, and put the pointer back to Select
 (`App::leave_geometry`, `Action::LeaveGeometry`, `App::step_out`).
 Esc in a text field drops its focus first; a second Esc leaves the mode.
 
-The Render view never draws Studio's frame in the game's place. While no
-game picture of this level is shown (booting, an exit, the restart, a game
-on another level) it keeps the game's last frame of the level, greyed,
-under one line: why (the exit code or signal and the game's last log
-line), `<reason>. Restarting…`, or `Preparing the live view of <level>…`,
-with **Restart** after a failure (`PlayUi::render_wait`,
-[game-view.md](game-view.md#when-the-game-exits)). `world.get` and
-`view.stats`' `world` answer `source: game` with the `why`.
-
-With `game.settings {live_world: false}` (tests) no game starts, so there
-is no game to show: Render draws Studio's own frame, as Edit does, with no
-overlays.
+With `game.settings {live_world: false}` (tests) no game starts at rest;
+the World is the Draft as at any time outside Play.
 
 **One editor camera.** Studio's viewport camera is the only editor
-camera. Edit draws from it and the Render view sends the same pose and
-lens to the game, every frame it changes, in either view (outside Play
-it is the only camera: no picker, [game-view.md](game-view.md#follow-the-open-map), "Cameras"); so a switch finds the game already on the pose, and nothing on a
-switch moves, resets or reframes the camera. Flying over the game's
-picture moves this camera, and Edit stands where Render was left. Play and
-Stop do not move it: after Stop the World is where the camera was before
-Play.
+camera. The Draft draws from it and the game is sent the same pose and
+lens every frame it changes (outside Play it is the only camera: no
+picker, [game-view.md](game-view.md#follow-the-open-map), "Cameras").
+Flying over the game's picture moves this camera. Play and Stop do not
+move it: after Stop the World is where the camera was before Play.
 
 **One home per control.** The World's strip holds the editing tools,
 **Walk here** and **Launch**; nothing under it repeats a menu.
 
 | Control | Its one home |
 |---|---|
-| The view (Render, Edit), Shading (Game, Flat, Lightmap, Collision), Presets, layers | **View** |
+| Shading (Game, Flat, Lightmap, Collision), Presets, layers | **View** |
 | Bake lightmaps, Lighting (Retail, Evolved, Dynamic), Dynamic's bake line and the sun | the **Environment** tool (`ui::light`, `ui::light_bake`, `ui::light_env`) |
 | Framing, fly speed, lens; in Play, Spartan or Free cam | **Camera** (`ui::toolbar::camera_body`) |
 | Start mode, the game's own overlays, session, bots, player, VR bench, renderer comparison | the Jobs drawer's **Game** fold (`PlayUi::game_details`) |
 | Taking control of the Spartan | a click on his picture; Escape gives it back |
 
-The Lighting looks are the game renderer's own views, pickable in both
-views (`scenario_edit::native_view::Lighting::debug_mode`, put in force
+The Lighting looks are the game renderer's own views, applied to whichever
+picture the World shows (`scenario_edit::native_view::Lighting::debug_mode`, put in force
 for the frame by `level_frame::Look::debug`):
 
 | Look | What draws the level | Debug mode |

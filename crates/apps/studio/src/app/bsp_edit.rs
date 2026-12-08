@@ -201,7 +201,6 @@ impl App {
         self.areas.selected = Some(t);
         self.areas.hover = None;
         self.run_model(ModelAction::Open(t));
-        self.world_mode_sync();
         if !self.modeling.session.is_open(t) {
             return Err(format!("{} did not open", t.id()));
         }

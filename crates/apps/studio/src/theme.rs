@@ -275,8 +275,6 @@ pub const PICTURE_CARD: [f32; 4] = [0.07, 0.07, 0.08, 0.86];
 pub const PICTURE_TIP: [f32; 4] = [0.05, 0.05, 0.06, 0.92];
 /// A picture drawn dimmed (a poster's still behind its play mark).
 pub const PICTURE_DIM: [f32; 4] = [0.35, 0.35, 0.35, 1.0];
-/// A picture drawn greyed: the game's last frame while no new one comes.
-pub const PICTURE_STILL: [f32; 4] = [0.45, 0.45, 0.45, 1.0];
 /// Every pane (a card on the canvas).
 pub const PANEL: [f32; 4] = grey(35);
 /// Wells: text inputs, number fields, search, a checkbox's box, a preview

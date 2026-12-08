@@ -58,9 +58,6 @@ pub struct GameViewUi {
     pub uploaded: Option<(u64, [u32; 2])>,
     /// The VR section's eye capture (`play::vr::Shot`).
     vr: Option<Texture>,
-    /// The last frame drawn, its size and its level: the Render view keeps
-    /// it, greyed, while no game is shown (`PlayUi::render_wait`).
-    held: Option<(TextureId, [u32; 2], String)>,
 }
 
 impl GameViewUi {
@@ -105,9 +102,6 @@ impl GameViewUi {
         if let Some(texture) = texture {
             let frame = picture.frame().expect("uploaded frame");
             let (w, h) = (frame.width, frame.height);
-            if let Some(level) = app.session.map_name() {
-                self.held = Some((texture, [w, h], level.to_owned()));
-            }
             let comparison = wipe.map(|wipe| (wipe, comparison_camera(app, stats.tick, [w, h])));
             let aligned = comparison.and_then(|(wipe, camera)| match camera {
                 Ok(camera) => Some((wipe, camera)),
@@ -176,11 +170,6 @@ impl GameViewUi {
         if !self.line.is_empty() {
             ui.text_colored(colour, &self.line);
         }
-    }
-
-    /// The last frame drawn of `level`, and its size.
-    pub fn held(&self, level: &str) -> Option<(TextureId, [u32; 2])> {
-        self.held.as_ref().filter(|(_, _, l)| l == level).map(|(t, size, _)| (*t, *size))
     }
 
     /// The newest eye capture as a texture, uploaded when its `rev` changes.

@@ -71,7 +71,6 @@ pub mod clouds_style;
 pub mod clouds_view;
 pub mod sky_tags;
 pub mod world_tag;
-pub mod world_view;
 pub mod environment;
 pub mod environment_undo;
 pub mod sky3d;
@@ -322,10 +321,6 @@ pub enum Action {
     /// result Edit and the paired game take when it ends
     /// (`App::light_bake_open_level`).
     BakeLightmaps,
-    /// The World's view: Render (the game's frame alone) or Edit (the same
-    /// frame with the editor's overlays; docs/apps/studio/frame.md, "One
-    /// World").
-    SetWorldView(world_view::WorldView),
     /// File > New map: build a starter map of the kind, called `title`,
     /// in the background, and open it (docs/apps/studio/editor.md, "New maps").
     NewMap {
@@ -898,10 +893,6 @@ pub struct App {
     /// reason` (`viewport::level::Drawn::gaps`): `view.stats`'
     /// `native.gaps` lists them with the BSPs'.
     pub level_gaps: Vec<String>,
-    /// The World's view: Render (the game's frame alone, the default) or
-    /// Edit (the same frame with the editor's overlays; `app::world_view`).
-    /// Set through [`Self::set_world_view`] only.
-    pub world_view: world_view::WorldView,
     /// The placements `tag.uses highlight` outlines in the viewport
     /// (a square on the ground each), until the next highlight or
     /// selection.
@@ -1143,7 +1134,6 @@ impl App {
             place_tools: Default::default(),
             lighting: Default::default(),
             level_gaps: Vec::new(),
-            world_view: Default::default(),
             highlighted: BTreeSet::new(),
             overlay_rev: 0,
             new_map: None,
@@ -1531,7 +1521,6 @@ impl App {
             return;
         }
         self.run(action);
-        self.world_mode_sync();
     }
 
     /// Answer the unsaved-changes prompt. With the edits saved or
@@ -1710,7 +1699,6 @@ impl App {
             }
             // Render is the running game's picture, Edit Studio's own: the
             // switch is instant, the game stays booted.
-            Action::SetWorldView(view) => self.set_world_view(view),
             Action::NewMap { title, kind, template } => {
                 let built = if template == "courtyard" {
                     self.start_new_map(&title, kind, false)

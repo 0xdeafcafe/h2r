@@ -27,6 +27,7 @@ pub(crate) mod place_tools;
 pub(crate) mod scatter;
 pub(crate) mod launch;
 pub(crate) mod placements;
+pub(crate) mod picture_depth;
 pub(crate) mod picture_marks;
 pub(crate) mod playtest;
 pub(crate) mod readiness;
@@ -618,9 +619,9 @@ impl ViewportView {
         if vp.lighting() != app.lighting {
             vp.set_lighting(app.lighting);
         }
-        // Render draws the game's frame alone; Edit the editor's glyphs,
-        // brushes and overlays over it.
-        vp.set_overlays(app.world_view.overlays());
+        // The World draws the editor's glyphs, brushes and overlays over
+        // its frame, as over the game's picture.
+        vp.set_overlays(true);
         // The Textures tool's painted pixels, drawn over the base maps the
         // upload made (docs/apps/studio/realtime-edits.md, R15). Dropped edits
         // upload the level again from the map as saved, on the next frame.
@@ -795,10 +796,10 @@ impl ViewportView {
         let rect = [origin[0], origin[1], size[0], size[1]];
         self.shown = Some(rect);
         let labelled = labels_selection(app);
-        // Both views draw the editor's overlays (docs/apps/studio/frame.md,
-        // "One World"); Render's, over the game's picture, are
+        // The World draws the editor's overlays (docs/apps/studio/frame.md,
+        // "One World"); over the game's picture they are
         // `picture_overlays`.
-        let edit = app.world_view.overlays();
+        let edit = true;
         let captions = {
             let _t = crate::perf::span("viewport.labels");
             let captions = if edit {

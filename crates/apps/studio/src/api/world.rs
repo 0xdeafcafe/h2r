@@ -179,8 +179,8 @@ impl Provider for WorldApi {
     }
 }
 
-/// `world.source`: for tests. The World's source follows its view
-/// (`App::set_world_view`) and Play; this sets it underneath them.
+/// `world.source`: for tests. The World's source follows Play (the game)
+/// and Stop (the Draft); this sets it underneath them.
 fn source(app: &mut App, p: &P) -> Reply {
     let text = p.str("source")?;
     let s = Source::parse(text)
