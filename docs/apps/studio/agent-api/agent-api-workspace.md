@@ -103,7 +103,10 @@ which tag files the map reads, and each distinct tag file is read once for
 the tags it references and the raw resources it holds. It is kept as
 `<data>/workspace/index/index.txt`, stamped with the hash of the manifests
 and `extract.toml`, and read again only when the tree changed; otherwise a
-thread builds it (`workspace.status` `index`, per map). While it is not
+thread builds it (`workspace.status` `index`, per map). In memory each
+distinct tag key, variant name, map name and raw hash is held once in a
+sorted table and everything else points at it by `u32` id
+(`graph.rs` `Names`, `Builder`); the text file keeps names. While it is not
 ready the three methods answer `NOT_YET` with `data.index`. A tag file that
 does not decode is a line in the Index's problems and a node with no edges.
 
