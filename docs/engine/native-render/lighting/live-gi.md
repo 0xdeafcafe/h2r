@@ -145,8 +145,8 @@ time (`transport::GATHER_RUN`), each folded into links by its worker: under
 128 MiB held (`transport::run_bytes`). `transport::Phases` (from
 `build_timed`) is printed after each BSP's transport line; `resolve` (nothing but that fallback) splits
 into the cutout's tests at hits and the rays traced on the CPU. The line also times
-`sink` (each folded point's rows appended on the calling thread), `index`, `mend`,
-the whole (`total`) and what the phases leave out (`left over`). A point's fold reads its
+`smooth` (the triangles' corner normals), `points` (the gathers' points and rows made), `sink` (each folded point's rows appended on the calling thread), `index`, `mend`, `probe grid` (the probe grid laid out),
+the whole (`total`) and what the phases leave out (`left over`). The surfel grid is counted per size and summed once, by run, on every core and merged by shard (`transport::count_cells`, `surfel_cells`); a size over the cap is refused on its count alone. The probe grid is cut into runs of rows on every core, and a spacing over the cap stops once the count passes it (`transport::probe_grid`). A point's fold reads its
 256 records in one pass before it takes any (`Gathered`'s map is sized for a point's
 senders), so the cache misses of the direction-ordered read-back overlap. The fit prints its
 own line, `fit phases` (`fit::Fitted::timings`): the groups' direct light and bounce solves run
