@@ -2892,8 +2892,17 @@ struct BundleBatches {
     batches: [Vec<Option<BatchTextures>>; 3],
     /// The layers of each retail page number the groups bind, and the
     /// page's two arm blocks in `batches`' order: each carries the page's
-    /// `shade` crop ([`crate::bundle_world::page_block`]).
+    /// `shade` crop ([`crate::bundle_world::page_block`]). Layers 1 to 5
+    /// are the baked ones while `vectors` holds, else `dynamic.zero`.
     pages: HashMap<u16, ([wgpu::TextureView; 6], [wgpu::Buffer; 3])>,
+    /// The bundle the pages came from and the queue that uploads them, kept
+    /// ([`ProgramSet::install_bundle_kept`]) so the baked layers 1 to 5 can be
+    /// dropped under Dynamic and uploaded again
+    /// ([`ProgramSet::sync_baked_layers`]). `None` holds them always.
+    source: Option<(Arc<level_packs::lightmap_bundle::Bundle>, wgpu::Queue)>,
+    /// Whether the pages hold the baked layers 1 to 5 now
+    /// ([`crate::bundle_world::layers_needed`]).
+    vectors: bool,
     /// Each page's chart remap ([`crate::bundle_world::upload_remap`]),
     /// which both arms bind: the live layers lie on the bundle page's
     /// layout as the baked ones do.
@@ -4210,6 +4219,61 @@ impl ProgramSet {
         all
     }
 
+    /// Makes the baked layers 1 to 5 (red, green, blue, sun, shade) of every
+    /// bundle page match the Lighting value drawing now
+    /// ([`crate::bundle_world::layers_needed`], [`crate::sun_world::receive_enabled`]):
+    /// uploaded from the kept bundle when a value that reads them draws,
+    /// replaced by the one-texel zero layer under Dynamic. The bundle groups
+    /// are bound again. Returns whether it changed them.
+    pub(crate) fn sync_baked_layers(&mut self, device: &wgpu::Device) -> bool {
+        let want = crate::bundle_world::layers_needed(crate::sun_world::receive_enabled())[1];
+        let Some(b) = self.bundle.as_mut() else { return false };
+        if b.vectors == want {
+            return false;
+        }
+        let Some((source, queue)) = b.source.clone() else { return false };
+        let zero = b.dynamic.zero.clone();
+        for (number, (views, _)) in b.pages.iter_mut() {
+            if want {
+                let Some(page) = source.pages.iter().find(|p| p.index == u32::from(*number)) else { continue };
+                let rest = crate::bundle_world::upload_vectors(device, &queue, page);
+                views[1..].clone_from_slice(&rest);
+            } else {
+                views[1..].fill(zero.clone());
+            }
+        }
+        b.vectors = want;
+        self.rebind_bundle(device);
+        true
+    }
+
+    /// The bundle's three arms' groups made again from the pages as they
+    /// are ([`BundleBatches::layers`]); an accumulating batch keeps its
+    /// per-draw group and takes the new layers.
+    fn rebind_bundle(&mut self, device: &wgpu::Device) {
+        let keys = &self.batch_keys;
+        let Some(bundle) = &mut self.bundle else { return };
+        for n in 0..3 {
+            let mut made: HashMap<(u16, Option<LightmapKey>), Option<BatchTextures>> = HashMap::new();
+            let mut batches = std::mem::take(&mut bundle.batches[n]);
+            for (batch, key) in batches.iter_mut().zip(keys) {
+                let (Some(batch), Some(gpu), Some(k)) = (batch.as_mut(), self.materials.get(&key.0), key.1) else { continue };
+                let (Some(layers), Some(page)) = (bundle.layers(k.page, n), self.pages.get(&k).and_then(Option::as_ref)) else {
+                    continue;
+                };
+                if let BatchTextures::Accumulation { layers: held, .. } = batch {
+                    *held = Some(layers);
+                    continue;
+                }
+                let group = made.entry(*key).or_insert_with(|| gpu.textures_bundle(device, Some(page), &layers).map(BatchTextures::Resident));
+                if let Some(group) = group {
+                    *batch = group.clone();
+                }
+            }
+            bundle.batches[n] = batches;
+        }
+    }
+
     /// Binds the batch, frame, relit and sun groups again when the Texture
     /// Filtering row's clamp ([`crate::options::texture_filtering_clamp`])
     /// is not the one they were built with, so a change of the row reaches
@@ -4219,6 +4283,9 @@ impl ProgramSet {
     /// as the load made them, from the kept pages. Returns whether it
     /// bound them again.
     pub(crate) fn refilter(&mut self, device: &wgpu::Device) -> bool {
+        // The baked layers follow the Lighting value drawing now, at the
+        // same points the groups are checked.
+        self.sync_baked_layers(device);
         let clamp = crate::options::texture_filtering_clamp();
         if clamp == self.filtering {
             return false;
@@ -4460,6 +4527,26 @@ impl ProgramSet {
         bundle: &level_packs::lightmap_bundle::Bundle, k: [f32; 3], to_sun: Option<[f32; 3]>,
         live: Option<&level_packs::live_bounce::LiveBounce>,
     ) -> Result<(), &'static str> {
+        self.install_bundle_from(device, queue, world, bundle, None, k, to_sun, live)
+    }
+
+    /// [`Self::install_bundle`] with `kept`, the same bundle held by an
+    /// `Arc`: the set keeps it, and holds the baked layers 1 to 5 only
+    /// while a Lighting value that reads them draws
+    /// ([`Self::sync_baked_layers`]). Under Dynamic they are not uploaded.
+    pub fn install_bundle_kept(
+        &mut self, device: &wgpu::Device, queue: &wgpu::Queue, world: &World,
+        kept: &Arc<level_packs::lightmap_bundle::Bundle>, k: [f32; 3], to_sun: Option<[f32; 3]>,
+        live: Option<&level_packs::live_bounce::LiveBounce>,
+    ) -> Result<(), &'static str> {
+        self.install_bundle_from(device, queue, world, kept, Some(kept), k, to_sun, live)
+    }
+
+    fn install_bundle_from(
+        &mut self, device: &wgpu::Device, queue: &wgpu::Queue, world: &World,
+        bundle: &level_packs::lightmap_bundle::Bundle, kept: Option<&Arc<level_packs::lightmap_bundle::Bundle>>,
+        k: [f32; 3], to_sun: Option<[f32; 3]>, live: Option<&level_packs::live_bounce::LiveBounce>,
+    ) -> Result<(), &'static str> {
         use level_packs::lightmap_bundle::{HALO2_VECTOR_SCALE, Transfer};
         use psh::LightmapArmBlock;
         // The bundle's light is linear in page units; the arm encodes it
@@ -4483,6 +4570,10 @@ impl ProgramSet {
         let mut out = BundleBatches {
             batches: [Vec::new(), Vec::new(), Vec::new()],
             pages: HashMap::new(),
+            // Without the bundle kept the layers cannot come back: all
+            // are held. With it, the vectors wait for a value that reads them.
+            vectors: kept.is_none() || crate::bundle_world::layers_needed(crate::sun_world::receive_enabled())[1],
+            source: kept.map(|b| (Arc::clone(b), queue.clone())),
             remaps: HashMap::new(),
             live_ambient: HashMap::new(),
             live_normal: HashMap::new(),
@@ -4544,7 +4635,14 @@ impl ProgramSet {
                     }
                 });
                 out.remaps.insert(key.page, crate::bundle_world::upload_remap(device, queue, bundle, page));
-                e.insert((crate::bundle_world::upload_page(device, queue, page), blocks));
+                let ambient = crate::bundle_world::upload_ambient(device, queue, page);
+                let rest: [wgpu::TextureView; 5] = if out.vectors {
+                    crate::bundle_world::upload_vectors(device, queue, page)
+                } else {
+                    std::array::from_fn(|_| out.dynamic.zero.clone())
+                };
+                let layers: [wgpu::TextureView; 6] = std::array::from_fn(|i| if i == 0 { ambient.clone() } else { rest[i - 1].clone() });
+                e.insert((layers, blocks));
             }
             let pair = match groups.get(&(batch.material, key)) {
                 Some(pair) => pair.clone(),

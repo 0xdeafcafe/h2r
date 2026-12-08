@@ -202,19 +202,33 @@ fn layer_texture(
     t.create_view(&wgpu::TextureViewDescriptor::default())
 }
 
-/// `page`'s six layers with all their mips. The page's size and its mips'
-/// sizes are the bundle's, checked when it was read
-/// (`level_packs::lightmap_bundle::Bundle::read`); the `shade` layer is the
-/// first sun's over the page's crop, or one black texel where the page has
-/// none ([`page_block`] then tells the arm to draw `sun.w`).
-pub fn upload_page(device: &wgpu::Device, queue: &wgpu::Queue, page: &Page) -> [wgpu::TextureView; 6] {
-    const NAMES: [&str; 5] = ["bundle ambient", "bundle red", "bundle green", "bundle blue", "bundle sun"];
-    let base: [wgpu::TextureView; 5] = std::array::from_fn(|n| {
-        let format = if n == 0 { wgpu::TextureFormat::Rgb9e5Ufloat } else { wgpu::TextureFormat::Rgba8Snorm };
-        let levels: Vec<Vec<u8>> = page.mips.iter().map(|l| layer_bytes(l, n)).collect();
-        layer_texture(device, queue, page.width, page.height, format, 4, &levels, NAMES[n])
+/// Which of a page's six layers (`ambient`, `red`, `green`, `blue`, `sun0`,
+/// `shade0`) a Lighting mode reads from the baked page. Dynamic's arm reads
+/// none of the vector, sun and shade layers (`program::layer_sources`: its
+/// ambient is the live one, the rest a zero texel), so they are held only
+/// while another value draws; the `ambient` is the live bounce's baked input
+/// and is always held.
+pub const fn layers_needed(dynamic: bool) -> [bool; 6] {
+    [true, !dynamic, !dynamic, !dynamic, !dynamic, !dynamic]
+}
+
+/// `page`'s `ambient` layer with all its mips.
+pub fn upload_ambient(device: &wgpu::Device, queue: &wgpu::Queue, page: &Page) -> wgpu::TextureView {
+    let levels: Vec<Vec<u8>> = page.mips.iter().map(|l| layer_bytes(l, 0)).collect();
+    layer_texture(device, queue, page.width, page.height, wgpu::TextureFormat::Rgb9e5Ufloat, 4, &levels, "bundle ambient")
+}
+
+/// `page`'s `red`, `green`, `blue`, `sun0` and `shade0` layers (layers 1 to
+/// 5) with all their mips. The `shade` layer is the first sun's over the
+/// page's crop, or one black texel where the page has none
+/// ([`page_block`] then tells the arm to draw `sun.w`).
+pub fn upload_vectors(device: &wgpu::Device, queue: &wgpu::Queue, page: &Page) -> [wgpu::TextureView; 5] {
+    const NAMES: [&str; 4] = ["bundle red", "bundle green", "bundle blue", "bundle sun"];
+    let base: [wgpu::TextureView; 4] = std::array::from_fn(|k| {
+        let levels: Vec<Vec<u8>> = page.mips.iter().map(|l| layer_bytes(l, k + 1)).collect();
+        layer_texture(device, queue, page.width, page.height, wgpu::TextureFormat::Rgba8Snorm, 4, &levels, NAMES[k])
     });
-    let [a, r, g, b, s] = base;
+    let [r, g, b, s] = base;
     let drawn = page.shade.as_ref().filter(|sh| sh.mips.first().is_some_and(|m| !m.is_empty()));
     let shade = match drawn {
         Some(sh) => {
@@ -223,6 +237,15 @@ pub fn upload_page(device: &wgpu::Device, queue: &wgpu::Queue, page: &Page) -> [
         }
         None => layer_texture(device, queue, 1, 1, wgpu::TextureFormat::Rg8Unorm, 2, &[vec![0, 0]], "bundle shade (none)"),
     };
+    [r, g, b, s, shade]
+}
+
+/// `page`'s six layers with all their mips. The page's size and its mips'
+/// sizes are the bundle's, checked when it was read
+/// (`level_packs::lightmap_bundle::Bundle::read`).
+pub fn upload_page(device: &wgpu::Device, queue: &wgpu::Queue, page: &Page) -> [wgpu::TextureView; 6] {
+    let a = upload_ambient(device, queue, page);
+    let [r, g, b, s, shade] = upload_vectors(device, queue, page);
     [a, r, g, b, s, shade]
 }
 
@@ -357,6 +380,13 @@ pub static DRAWN: DrawTally = DrawTally::new();
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Dynamic holds the ambient alone; every other value holds all six.
+    #[test]
+    fn a_mode_needs_the_layers_it_reads() {
+        assert_eq!(layers_needed(false), [true; 6], "Retail and Evolved read every baked layer");
+        assert_eq!(layers_needed(true), [true, false, false, false, false, false], "Dynamic reads the live ambient and no baked vector, sun or shade");
+    }
 
     /// A page's block carries its `shade` crop as the arm's scale and offset
     /// from page coordinates; a page with no layer keeps the whole-page

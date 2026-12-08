@@ -623,7 +623,7 @@ pub fn install_light(
         Some(why) => Err(why.to_owned()),
         None => {
             let sun = b.bundle.manifest.suns.first();
-            set.install_bundle(device, queue, world, &b.bundle, sun.map_or([0.0; 3], |s| s.colour), sun.map(|s| s.direction), b.live.as_deref())
+            set.install_bundle_kept(device, queue, world, &b.bundle, sun.map_or([0.0; 3], |s| s.colour), sun.map(|s| s.direction), b.live.as_deref())
                 .map_err(str::to_owned)
         }
     });
