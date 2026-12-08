@@ -1970,6 +1970,8 @@ fn load_definition(
         return Err("model and render model disagree on the node count".into());
     }
     casters.add(definition, mode, &model, fresh.take(), o);
+    // The model's textures are uploaded: no decoded copy stays.
+    o.release_decoded();
     Ok(Some((mode, model.regions.clone())))
 }
 
@@ -2155,6 +2157,15 @@ struct Opened {
     /// probe (`EngineStages::live_cubes`,
     /// docs/engine/native-render/h1-live-reflections.md, slice 4).
     live_cubes: bool,
+}
+
+impl Opened {
+    /// Lets go of the decoded stage images of the loads so far; what they
+    /// built is uploaded, and an image a later model shares is decoded
+    /// again (`native_render::stage_images::release_decoded`).
+    fn release_decoded(&mut self) {
+        native_render::stage_images::release_decoded(&mut self.images, &mut self.layered);
+    }
 }
 
 fn open(name: &str, palettes: StagePalettes, formats: Option<StreamFormats>, live_cubes: bool) -> Result<Opened, load::Error> {
@@ -2480,6 +2491,7 @@ fn upload_h1(
     };
     let count = parts.len();
     let refused = objects.add_model(queue, mode.0, parts, &mut images);
+    opened.release_decoded();
     for why in &refused {
         logging::warn!(target: "native_objects", "halo 1 part not drawn: {why}");
     }
