@@ -2186,6 +2186,23 @@ fn game_play_walks_here_or_launches() {
     );
 }
 
+/// A Ready game type's Play button launches the level in that game type:
+/// the same request `game.play {mode: "launch", variant}` queues.
+#[test]
+fn the_play_button_launches_the_level_in_its_game_type() {
+    use crate::play::pair::Request;
+    let t = Temp::new("play-button");
+    let mut app = app(&t);
+    crate::play::Play::new().update(&mut app);
+    if crate::play::Play::walkthrough_available(&app) {
+        return;
+    }
+    assert_eq!(app.launch_game_type("Slayer"), Ok("slayer".to_owned()));
+    assert!(matches!(app.pairing.requests.last(), Some(Request::Launch(Some(_)))));
+    assert_eq!(app.launch_game_type("Superbounce"), Ok("superbounce".to_owned()));
+    assert!(app.launch_game_type("No such game type").is_err());
+}
+
 #[cfg(unix)]
 #[test]
 fn pair_playtest_describes_manual_reload_and_prompt_answers() {
