@@ -203,6 +203,10 @@ pub struct BspKey {
     index: u16,
     generation: u64,
     bsp_generation: u64,
+    /// The swap reloads asked for when the load started
+    /// (`native_map_work::reload_bsp_swap`): a world loaded to replace the
+    /// drawn one for new lightmaps is another key of the same activation.
+    swap: u64,
 }
 
 impl BspKey {
@@ -222,9 +226,11 @@ impl BspKey {
 pub type State = Arc<Mutex<MapState>>;
 
 /// Match the guest's active BSP even if it changed before the next layer 3.
+///
+/// The world drawn is [`MapState::drawn`]: while a swap reload loads, the
+/// world it replaces, until the new one is complete.
 pub fn current_ready<'a>(state: &'a MapState, mem: &dyn GuestMemory) -> Option<&'a Arc<Ready>> {
-    let ready = state.ready.as_ref()?;
-    let key = state.key.as_ref()?;
+    let (key, ready) = state.drawn()?;
     (key.current()
         && mem.u32(render_bridge::native_world::ACTIVE_BSP).ok() == Some(key.bsp)
         && active_bsp_index(mem) == Some(key.index)
@@ -316,7 +322,7 @@ fn world_pending(in_flight: bool, requested: bool) -> Result<(), &'static str> {
 /// [`BspKey::current`] before it writes).
 pub fn current_ready_keyed(state: &MapState, mem: &dyn GuestMemory) -> Option<(Arc<Ready>, BspKey)> {
     let ready = current_ready(state, mem)?;
-    Some((Arc::clone(ready), state.key.clone()?))
+    Some((Arc::clone(ready), state.drawn()?.0.clone()))
 }
 
 /// The host: the current world.
@@ -342,7 +348,7 @@ impl Host for Glue {
             let state = self.state.lock().unwrap_or_else(|e| e.into_inner());
             let ready = current_ready(&state, mem)
                 .ok_or("the active BSP's world is not resident (it is loading, or no BSP is active)")?;
-            (Arc::clone(ready), state.key.clone().ok_or("the world has no key")?)
+            (Arc::clone(ready), state.drawn().map(|(key, _)| key.clone()).ok_or("the world has no key")?)
         };
         let guard = ready
             .gpu
@@ -431,7 +437,14 @@ impl Host for Glue {
         if !render_bridge::native_world::on(&self.switches) {
             return true;
         }
-        let key = BspKey { map, bsp, index, generation, bsp_generation: native_map_work::bsp_generation() };
+        let key = BspKey {
+            map,
+            bsp,
+            index,
+            generation,
+            bsp_generation: native_map_work::bsp_generation(),
+            swap: native_map_work::bsp_swap(),
+        };
         let (finished, pending) = mpsc::channel();
         let retired = {
             let mut state = self.state.lock().unwrap_or_else(|e| e.into_inner());
@@ -441,7 +454,11 @@ impl Host for Glue {
             if state.key.as_ref() == Some(&key) {
                 return true;
             }
-            std::mem::replace(&mut *state, MapState::loading(key.clone(), pending))
+            // A swap reload keeps the world drawn now drawing until this
+            // load is complete ([`MapState::loading_over`]).
+            let old = std::mem::take(&mut *state);
+            *state = MapState::loading_over(key.clone(), pending, &old);
+            old
         };
         retired.retire();
         let device = upload_device();
@@ -1735,9 +1752,10 @@ fn load_ready(
         if key.current() {
             crate::lightmap_state::live_refused(&name, key.index, live_why);
         }
-        (chosen.bundle.map(Arc::new), live, h3)
+        let path = chosen.path.clone();
+        (chosen.bundle.map(Arc::new), live, h3, path)
     };
-    let (bundle, live_bounce, h3_bundles) = bundle;
+    let (bundle, live_bounce, h3_bundles, bundle_path) = bundle;
     if key.current() {
         native_render::live_bounce::retire();
     }
@@ -1935,7 +1953,7 @@ fn load_ready(
         }
         // Our bundle, else the no-bake path's sky groups: the shared install
         // (`level_world::install_light`), which Studio's World view runs too.
-        let baked = bundle.as_ref().map(|b| native_render::level_world::Baked { bundle: Arc::clone(b), live: live_bounce.clone() });
+        let baked = bundle.as_ref().map(|b| native_render::level_world::Baked { bundle: Arc::clone(b), live: live_bounce.clone(), path: bundle_path.clone() });
         let light = native_render::level_world::install_light(&mut set, &device, &queue, &world, baked.as_ref(), unread_pages.as_deref(), || {
             native_render::level_world::sky_sun(&mut map, index)
         });
@@ -1950,7 +1968,7 @@ fn load_ready(
                     // The object lighting query samples it too
                     // (native-objects.md, "Object lighting").
                     if key.current() {
-                        engine::sim_lightmap::bundle::install(Some(Arc::new(crate::relight::ObjectLight::new(Arc::clone(bundle)))));
+                        engine::sim_lightmap::bundle::install(Some(Arc::new(crate::relight::ObjectLight::new(bundle))));
                     }
                 }
                 Err(why) => logging::warn!(target: "native_world", "{} BSP {}: using retail lightmaps, the bundle is refused ({why}); the Lightmaps row changes nothing here", key.map, key.index),

@@ -20,6 +20,16 @@ pub type StagePalettes = [Option<Vec<u32>>; 4];
 /// Stage images by (bitmap, image index).
 pub type StageImages = HashMap<(TagId, u32), Image>;
 
+/// Lets go of the decoded stage images a load cached, once what it built
+/// from them is uploaded: a texture on the GPU is the only copy that
+/// stays (unified memory makes a CPU copy kept after upload pure waste).
+/// The decoder's records stay valid: an image asked for again is decoded
+/// again ([`StageDecoder::take`]).
+pub fn release_decoded(images: &mut StageImages, layered: &mut LayeredImages) {
+    *images = StageImages::new();
+    *layered = LayeredImages::new();
+}
+
 /// Stage images that are not 2D (cubes, volumes), by (bitmap, image
 /// index): what [`layered_dimension`] decodes.
 pub type LayeredImages = HashMap<(TagId, u32), crate::light_gpu::LayeredImage>;
@@ -515,6 +525,29 @@ mod tests {
             stage_image(tags::PixelFormat::Argb8888, indexed([9, 8, 7, 6]), 3, &None).unwrap();
         assert!(!expanded);
         assert_eq!(&image.rgba[..4], &[9, 9, 9, 0xff]);
+    }
+
+    #[test]
+    fn a_decoded_image_is_released_once_its_upload_holds_it_alone() {
+        let mut d = StageDecoder::new([None, None, None, None]);
+        let mut images = StageImages::new();
+        let key = (TagId(0xe000_0060), 0);
+        d.take(&mut images, key, 0, &mut |pal| stage_image(tags::PixelFormat::Argb8888, indexed([1, 2, 3, 4]), 0, pal)).unwrap();
+        // What the upload consumed: a handle on the cached storage.
+        let upload = images[&key].clone();
+        assert_eq!(upload.holders(), 2, "the cache and the upload's input");
+        release_decoded(&mut images, &mut LayeredImages::new());
+        assert!(images.is_empty());
+        assert_eq!(upload.holders(), 1, "the cache holds no CPU copy");
+        // Asked again, it decodes again into the emptied cache.
+        let again = std::cell::Cell::new(0);
+        d.take(&mut images, key, 0, &mut |pal| {
+            again.set(again.get() + 1);
+            stage_image(tags::PixelFormat::Argb8888, indexed([1, 2, 3, 4]), 0, pal)
+        })
+        .unwrap();
+        assert_eq!(again.get(), 1);
+        assert!(images.contains_key(&key));
     }
 
     #[test]

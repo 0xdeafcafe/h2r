@@ -9,7 +9,8 @@ map's world has it at that hour, the moon on its far side, and the sky,
 the fog and the clouds after them. With no time set (NaN, the default)
 nothing moves: the tag's sun, bit for bit. Retail and Evolved keep their
 own sky; the sun's direction and the moon follow the time under every
-Lighting value, the sky only under Dynamic.
+Lighting value, the sky's light only under Dynamic. The 3D sky's bodies draw under every
+Lighting, lit by the tag's sun at the level's time where there is no live sun.
 
 ```text
 sun.time ──> World::sun_at / moon_at ──> light_of: sun (disc fade) or moon (crossfade)
@@ -200,7 +201,7 @@ hour, then held) and `time_of_day_get`
 | No time, no change | with `sun.time` NaN every frame is the tag's sun, bit for bit (`light_of`'s weight is exactly 1 above the disc) |
 | Never both | the sun casts while any of its disc is up, the moon only once the sun is a disc below; both weigh 0 at the hand-over |
 | The sky is the sun's | the atmosphere, the painted sky's tint and the fog read the true sun; the moon lights no haze and gets no glare |
-| Retail and Evolved | the sun's direction and the moon follow the time (their shadows and bounce do), the sky keeps the map's own |
+| Retail and Evolved | the sun's direction and the moon follow the time (their shadows and bounce do), the sky keeps the map's own; the 3D sky's bodies draw, lit by the tag's sun at the level's time (`Volumes::encode_sky`) |
 | Not built | a ring's own horizon for the clouds' twilight (the planet's curve is used); refraction at the horizon; a Halo 1 placeholder-family batch's light (`h1_render`, retail's page by day and night); the moon's disc in the sky; the stars; the ring's arch drawn in the sky; Halo's own fog blend (`fog.aerial`); the tint where `vol.on` is 0 (the tint pass rides the volumes' stage) |
 
 ## Not verified

@@ -202,7 +202,7 @@ The World's bar has two actions on an open level (`ui/play.rs`,
 
 | Action | What it does | Code |
 |---|---|---|
-| **Walk here** | A split button: the click walks, and its ▾ list has **Walk here** and **Walk here with Superbounce** (a pick sets `Pairing::superbounce` and walks; the choice stays for the next click). The Spartan stands at the camera's ground point, facing the camera's heading, in the game at rest; its simulation mounts and the World shows his view. **G** over the World (or F5 at rest) walks at the point under the cursor | `Request::WalkHere`, `PlayUi::walk_here`, `PlayUi::walk_pick` |
+| **Walk here** | A split button: the click walks, and its ▾ list has **Walk here** and **Walk here with Superbounce** (a pick sets `Pairing::superbounce` and walks; the choice stays for the next click). The Spartan stands at the camera's ground point, facing the camera's heading, in the game at rest; its simulation mounts and the World shows his view. **G** over the World with nothing selected (or F5 at rest) walks at the point under the cursor; with a placement selected G is Grab | `Request::WalkHere`, `PlayUi::walk_here`, `PlayUi::walk_pick` |
 | **Launch** | A fresh start of the level as a normal game on the Spartan's camera. A campaign mission starts from its start. Any other level opens a searchable dialog of game types, Superbounce, scripts and Firefight in their groups, marked at the last one chosen, else Slayer | `Request::Launch`, `Play::start_own_variant`, `Modes::launch_mode` |
 | **Superbounce** | The Walk here list's second row (`Pairing::superbounce`, off by default; no switch on the bar). With it on, Walk here forces the game's Superbounce mode on, so the assist, the readout and the guide run at the spot you walk to, on any map and game type | `Play::apply_superbounce`, `superbounce.set` |
 
@@ -231,7 +231,7 @@ Spartan's own view (`viewport::spots_overlay`, within 70 units of the
 eye). The Playtests and Simulations panel's level check has a Superbounce card beside the
 game types, with the spots the bots know and the spots proven
 ([playtest.md](playtest.md), "Level readiness"); its Simulations section runs the spots
-with many Spartans ([playtest.md](playtest.md), "The superbounce simulation").
+with many Spartans ([playtest.md](playtest.md), "The superbounce simulation"); its Run turns the mode on in Studio's game itself.
 
 ## Start mode
 

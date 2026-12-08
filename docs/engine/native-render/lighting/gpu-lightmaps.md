@@ -194,10 +194,10 @@ The game's side:
 |---|---|---|
 | Load | `level_light::relight::level_bake`, at BSP load | the newest `.h2lm` in `<data>/lightmaps/<map>-bsp<N>/` whose manifest is a Halo 2 bundle of the map and BSP with both checksums (the state hash is slice 4's), read whole by `Bundle::read`. None there: retail, nothing said. One refused (magic, version, size, digest, layer, another revision, no transfer, a sun not a unit vector): retail, named once. With none drawn, Lighting Dynamic draws the live sky term through the same arm (`ProgramSet::install_sky`, [dynamic-live-gi.md](dynamic-live-gi.md)) |
 | Compile | `native_render::program::bundle_scope` around the world's programs | a lit pass's lightmap stage takes the arm; a pass whose lightmap fetch is not a plain projective one is refused by name, as under the split |
-| Upload | `native_render::bundle_world`, `ProgramSet::install_bundle` | each bundle page the world's batches sample, by its retail page number: `ambient` `Rgb9e5Ufloat`, the vectors and the sun `Rgba8Snorm`, the first sun's `shade` `Rg8Unorm` (one black texel for a page with none), every mip, and the page's two arm blocks with its crop. Two groups a batch: the sun shaded by `V` (Retail, Vibey) and by the cascades (Dynamic). A pass that also samples the texture accumulation target (a `_combined` template's lighting pass over its layer-1 colour, such as `opaque\tex_bump_detail_blend_detail`, which converted Halo 1 `senv` detail blends draw with) keeps its page and layers instead (`BatchTextures::Accumulation`), and its group is made per draw with the target the frame pins (`ProgramSet::accumulation_group`), as at Retail. Refused when a lightmap page the world samples did not decode. A lit part with no native program, or in a section that did not read, draws nothing under any source (the gap `draw_scene` names), so it holds no install back; the relight review and the sky term install on the same rule. A refused bundle draws nowhere: `lighting.state` gives `installed: false` and `refused`, and the load logs a warning |
+| Upload | `native_render::bundle_world`, `ProgramSet::install_bundle` | each bundle page the world's batches sample, by its retail page number: `ambient` `Rgb9e5Ufloat`, the vectors and the sun `Rgba8Snorm`, the first sun's `shade` `Rg8Unorm` (one black texel for a page with none), every mip, and the page's two arm blocks with its crop. The `ambient` is always held; the vectors, the sun and the `shade` (layers 1 to 5, `bundle_world::layers_needed`) are held only while a Lighting value that reads them draws: under Dynamic they are the one-texel zero layer, read again from the bundle's file (`ProgramSet::install_bundle_kept` keeps its path and state hash, not the bundle; `bundle_world::reread`) when the value changes (`ProgramSet::sync_baked_layers`, at `refilter`'s points) and the bundle's groups bound again. Two groups a batch: the sun shaded by `V` (Retail, Vibey) and by the cascades (Dynamic). A pass that also samples the texture accumulation target (a `_combined` template's lighting pass over its layer-1 colour, such as `opaque\tex_bump_detail_blend_detail`, which converted Halo 1 `senv` detail blends draw with) keeps its page and layers instead (`BatchTextures::Accumulation`), and its group is made per draw with the target the frame pins (`ProgramSet::accumulation_group`), as at Retail. Refused when a lightmap page the world samples did not decode. A lit part with no native program, or in a section that did not read, draws nothing under any source (the gap `draw_scene` names), so it holds no install back; the relight review and the sky term install on the same rule. A refused bundle draws nowhere: `lighting.state` gives `installed: false` and `refused`, and the load logs a warning |
 | Draw | `ProgramSet::lit_batch_pick` | Rebaked: the bundle's group for the Lighting value. Retail, and a BSP without a bundle: the retail group, whose black layers and block (`bundle_world::retail`, `w` 0) draw the page. Each world pass counts its draws of lightmapped parts by the source it bound (`bundle_world::DRAWN`), which `lighting.state` gives as `drawn` |
 
-Objects keep the game's lighting inputs ([native-objects.md](../objects/native-objects.md), "Object lighting"): the frame's one sample under an object (`0x0003dfe0`, as retail) reads, where the page's texel was, the bundle's `ambient` plus the first sun's `k * max(0, sun.z) * V` at the same page and coordinates, point sampled at mip 0 (`relight::ObjectLight`, `light(z)` encoded by the transfer). The sample's result, normal and base colour stay retail's. `engine::sim_lightmap::bundle` holds it while the BSP's bundle draws and answers only under Rebaked and only in the render's refresh, so the tick's samples, and `sim.hashes`, are the same under both values of the row. A change of what answers (the bundle installed or removed, the row moved) has the render's pass sample every record again that was sampled before it, since a still object keeps its sample (native-objects.md, "The light sample pass"). `render.object`'s lighting stage shows, per ray, the page read and whether the bundle's light or the retail page's stood (`ray[].page`).
+Objects keep the game's lighting inputs ([native-objects.md](../objects/native-objects.md), "Object lighting"): the frame's one sample under an object (`0x0003dfe0`, as retail) reads, where the page's texel was, the bundle's `ambient` plus the first sun's `k * max(0, sun.z) * V` at the same page and coordinates, point sampled at mip 0 (`relight::ObjectLight`, `light(z)` encoded by the transfer). `ObjectLight::new` copies what the query reads and the load then drops the bundle: the page sizes, the manifest, the first sun's `k`, and per mip 0 texel the stored `ambient` and the share `max(0, sun.z) * V` (8 bytes a texel), so the sample is `ambient + k * share` and the live ambient still takes the first term's place. The sample's result, normal and base colour stay retail's. `engine::sim_lightmap::bundle` holds it while the BSP's bundle draws and answers only under Rebaked and only in the render's refresh, so the tick's samples, and `sim.hashes`, are the same under both values of the row. A change of what answers (the bundle installed or removed, the row moved) has the render's pass sample every record again that was sampled before it, since a still object keeps its sample (native-objects.md, "The light sample pass"). `render.object`'s lighting stage shows, per ray, the page read and whether the bundle's light or the retail page's stood (`ray[].page`).
 
 ### Units
 
@@ -280,6 +280,17 @@ package ships it. Its key is a SHA-256 over the mesh, the tracer's
 triangles and coverage masks, the pages and their sizes, and
 `receivers_cache::VERSION`; a file of another key is baked over.
 
+`light_bake::prepare_receivers` writes the cache without the bake: it
+repacks the charts, draws each page, gives its edge receivers and resolves
+groups of pages (`PREPARE_GROUP_COVERED` covered texels a group) the way a
+bake's first run does, so the file is the one the bake would write. The
+lightmaps verb calls it on a thread beside the transport and the fit, which
+the receivers do not read; the bake then reads the cache and resolves
+nothing. Inside `receivers::resolve_traced` and `push_out` the rays of each
+block of `SEGMENT_BLOCK` texels are made on every core and listed in texel
+order, so the device is handed one large submission a block and the order of
+a serial run is kept.
+
 Pages are
 read and written one at a time in the bake's order, so the cache adds
 nothing to a group's bytes. A file that fails partway is deleted and made
@@ -303,7 +314,10 @@ that cache is being written, the first bake of a BSP, every page bakes and
 (`--pages`, with `--bsp`, not `preview`) fills it from the BSP's newest bundle
 of another state with `Bundle::carry_pages_from`, which refuses a bundle with
 other suns, another density or another page size (`Bundle::carry_refusal`), and
-then the whole BSP bakes with the reason printed. The shade budget
+then the whole BSP bakes with the reason printed. The shade layers' gutter texels (page texels no triangle covers) are
+rewritten after the pages are stitched as the soft texel of the finished `V`
+there (`shade::rewrite_gutter`), for each page baked, so shade and `V` agree
+across a chart border. The shade budget
 (`settle_shades`) is settled over the pages baked, so a carried page keeps its
 densities and a baked one takes the budget alone. Nothing here says which pages
 an edit reaches: that is the area to page table
@@ -354,6 +368,20 @@ In `crates/tools/light-bake/src/` unless the path says `cli`
 The compute passes are new, in the bake's crate. Drawing changes are arms
 of existing stages and translator options, and the bake uses the
 renderer's device, meshes and texture uploads.
+
+### The shade step's time
+
+The shade step's own stages are timed into the `phases` output's second
+line, `shade phases` (`shade::Times`, summed over pages and strips):
+seam lattices, seam seeds, raster, hard rays (made, traced and answered),
+void fill, seeds/bisect, distance, thin casters and the gutter, then the
+tracer's time, its submits and the requests that made them. Pages shade
+side by side (`bsp::SHADE_PAGES`) and their rays go through a
+`coalesce::Coalescer`: a thread that finds the device idle traces its
+rays together with every request that queued while it was busy, as one
+submission, and each caller gets its own hits back (a ray's hit does not
+depend on its batch). The distance search skips a texel with no edge point
+under its window (`Buckets::any`, a summed-area table over the buckets).
 
 ### The tracer
 
@@ -447,7 +475,7 @@ timed.
 
 ### Seams measured
 
-`h2 lighting seams MAP [--bsp N] [--data DIR] [--disc ISO] [--tsv FILE]` (`lighting/seams.rs`, the measure in `lighting/seam_measure.rs`) checks the "Seams" target on a baked bundle and against retail. It reads the BSP's retail mesh as `h2 lighting lightmaps` does (`receivers_mesh::load`, retail coordinates), the newest Halo 2 bundle of the BSP's structure under the data root (`lightmap_bundle::of_structure`), and each retail page through its palette (`decode_page`, as `--page` exports it).
+`h2 lighting seams MAP [--bsp N] [--data DIR] [--disc ISO] [--tsv FILE] [--at X,Y,Z]` (`lighting/seams.rs`, the measure in `lighting/seam_measure.rs`) checks the "Seams" target on a baked bundle and against retail. It reads the BSP's retail mesh as `h2 lighting lightmaps` does (`receivers_mesh::load`, retail coordinates), the newest Halo 2 bundle of the BSP's structure under the data root (`lightmap_bundle::of_structure`), and each retail page through its palette (`decode_page`, as `--page` exports it).
 
 | Step | Does |
 |---|---|
@@ -459,6 +487,8 @@ timed.
 Two layers could show a seam, and the measure tells them apart. The sun's `V` is path traced and steps little across a chart's edge; the drawn shade steps if the shade layer is built a chart at a time, an edge bisected only between texels of one chart and a texel's distance read from that chart's edge points alone, so a shadow edge that crosses a chart's border is known to one side. `ambient` steps at a page's edge if the stitch stays within a page. "Joining seams" is how the bake closes both.
 
 It prints a table of edge count and the median, 95th percentile and maximum of each difference per class, then the 20 edges with the largest `ambient` step with their position, pages, charts and scales; `--tsv` writes every edge. The retail column is the floor: a bundle step well above it on the same class is the seam the bake adds.
+
+`--at X,Y,Z` (retail coordinates) probes one place instead of measuring all. For each shared edge passing within 0.05 m of the point (`seam_measure::probe`), at each of the 4 measured points and on each side, it prints the page and chart, the retail UV, the bundle page UV and texel with the chart remap that mapped it, `V`'s raw `i8` 2x2 texels, the shade layer's crop, size, shade UV and its 2x2 texels with their raw `[d, p]` bytes, and the drawn shade. Each shade texel's centre is mapped back to the retail page (through the page's repacked chart, if it lists any) and tested against the mesh: "covered by this chart", "covered by chart N only" or a gutter, so a shade read from a texel the side's chart does not draw shows as such.
 
 ### Joining seams
 
@@ -588,8 +618,13 @@ the bake is `h2 lighting lightmaps` in a background child process.
   the bake loads retail too. At the end the hold goes and the active BSP's
   world reloads again: the new bundle, or after a failure or a cancel,
   what it drew before.
-- **The swap** is `lighting.reload`'s path (`native_map_work::reload_bsp`):
-  the BSP's world loads again with the map loaded, takes the bundle of its
+- **The swap** is `lighting.reload`'s path (`native_map_work::reload_bsp_swap`):
+  the world drawn keeps drawing, with its old lightmaps, while a new one
+  loads on the worker; the frame after the new world is complete (its
+  world, lights, fog, water and layers all published,
+  `MapState::drawn`) draws the new one whole, so no frame has a world
+  missing or half in. A BSP switch or a map load meanwhile drops the old
+  copy as it always did. The new load of the BSP, with the map loaded, takes the bundle of its
   state hash and reads the live bounce (`.h2lb`) beside it from disk;
   `live_bounce::retire` drops the old live state and `install_bundle`
   makes a new `LiveBounce`, whose schedule starts with a burst. The

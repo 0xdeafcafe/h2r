@@ -12,12 +12,14 @@ pub mod accumulate;
 pub mod bsp;
 pub mod bvh;
 pub mod cache;
+pub mod coalesce;
 pub mod denoise;
 pub mod finish;
 pub mod fit;
 pub mod flat;
 pub mod group;
 pub mod gpu;
+mod gpu_fold;
 pub mod gpu_paths;
 mod gpu_sums;
 pub mod level;
@@ -39,7 +41,7 @@ pub mod sun;
 pub mod transport;
 pub mod wide;
 
-pub use bsp::{BAKE_VERSION, BspInput, LightBake, PageSpec, SunBake, Tier, bake_bsp, bake_bsp_pages, bake_bsp_progressive};
+pub use bsp::{BAKE_VERSION, BspInput, LightBake, PageSpec, ReceiversPrep, SunBake, Tier, bake_bsp, bake_bsp_pages, bake_bsp_progressive, prepare_receivers};
 pub use memory::Memory;
 pub use pace::GpuShare;
 /// The wgpu the bake runs on, for a caller that hands it the game's device.

@@ -10,6 +10,109 @@ evidence the machine already held, on the development Mac (Apple
 Silicon, shared and loaded). Absolute numbers are contended; re-measure
 on the lab laptop before acting on a frame time.
 
+## 2026-12-08: Studio's at-rest game on Coagulation
+
+Base `08c7b6e158`. Studio's background game (`h2 play --editor
+--level coagulation`), 30 min old, and a fresh one started under
+`MallocStackLogging=lite` and `H2_MEM_SAMPLE=256K`. Studio's own side:
+[../../studio/notes/2026-12-08-studio-memory.md](../../studio/notes/2026-12-08-studio-memory.md).
+
+| | MiB |
+|---|---:|
+| Footprint (peak 3.5 GiB) | 2,511 |
+| Rust heap, all tags | 1,343 |
+| `unscoped` | 455-506 |
+| `assets.map_rewrite` (+ 171 MiB rewritten map caches) | 207 |
+| `native.world.load` | 177 |
+| `native.objects.load` | 148 |
+| `render.shader_module.0`-`7` | 133 |
+| `native.light_models.load` | 63 |
+| Metal (`metal.current_allocated_bytes`) | 965 |
+
+| Owner (malloc stacks) | MiB |
+|---|---:|
+| `vfs::Vfs::format_cache_device` (rewritten map image) | 124 |
+| `PackageRewrite::load` overlay, `kits::Cards::register_large` | 108 |
+| `level_packs::lightmap_bundle::Bundle::read` | 98 |
+| decoded textures, CPU copies | 83-130 |
+| naga IR (WGSL parse, validation, constant evaluation) | ~150 |
+| XBE guest mapping (`load_xbe_with`, profile registry) | 72 + 216 |
+| `LitObjects::add_model`, `lit_model` | 67 |
+
+- Leak: `+[GCController controllers]` from
+  `input::backend::game_controller` (`AppleSource::refresh`) ran with no
+  autorelease pool, so each poll kept an NSArray: 1.18 M live after
+  30 min, growing about 380 a second. Fixed with a pool around the
+  refresh.
+- naga IR stays live while a `wgpu::ShaderModule` does (wgpu's Metal
+  backend keeps the module to write MSL per pipeline); 282 modules were
+  live.
+- Footprint was flat between 2.4 and 2.6 GiB over 30 min apart from the
+  leak: the size is load-time copies, not growth.
+- `gfx.churn_bind_groups` was 297,771 (`native world program textures`
+  all but 1,000) against 6,669 live, and flat once settled: the groups
+  are made and dropped during the load. Peak footprint 3.5 GiB.
+
+Lighting's live CPU heap after its GPU upload, 356 MiB:
+
+| Owner | MiB | Allocations |
+|---|---:|---:|
+| light stage images, `native_lights_glue::models::load` (`ModelsOut::images`, kept in an `Arc` for later binds) | 98 | 3,204 |
+| light stage images, `native_lights_glue::load` | 42 | 795 |
+| lightmap bundle texels (`lightmap_bundle::unpack_texels`, `read_halo2`, `read_shade`) | 105 | 3,345 |
+| `light_models::DeviceBuffer::get` (wgpu buffer handles) | 22 | 40,208 |
+| `sun_casters::Cutout` (`caster_cutouts`) | 20 | 464 |
+| `level_world::install_light` | 13 | 31,681 |
+| `LiveBounce::poll_readback` | 12 | 1 |
+
+- The bundle stays whole for the object lighting query
+  (`engine::sim_lightmap::bundle::install`, `relight::ObjectLight`).
+  Under Lighting Dynamic that query (`ObjectLight::at_dynamic`) reads
+  only page sizes, the first sun and the transfer, no texel; otherwise
+  it samples mip 0.
+
+Lighting's GPU share, read from the code (not measured; no per-owner GPU
+census exists): about 430 MiB of the 965 MiB under Dynamic, range
+330-560.
+
+| Owner | MiB | Source |
+|---|---:|---|
+| local light shadow array (`LocalShadowMaps`, 1024² Depth32F a layer, power-of-two layers, `BYTE_BUDGET` 2 GiB) | 128-256 | estimate (face count unknown) |
+| baked lightmap pages, all six layers, both arms (`bundle_world::upload_page`) | ~90 | estimate (texel count unknown) |
+| sun cascades, 2048² × 3 Depth32F (`SunShared::new`), made in every Lighting mode | 48 | constants |
+| live bounce pages, sun map, roof map, attached cubes | ~56 | constants and estimate |
+| clouds (paint cube, noise volumes, history) | ~30 | constants and estimate |
+| froxel grid, atmosphere LUTs, cloud shadow, other | ~17 | constants |
+
+- Under Dynamic the second arm reads only the live ambient, so the baked
+  red, green, blue, sun and shade layers (18 of 22 bytes a texel) are
+  unread while resident.
+
+After the fixes (base `704a479a42`, same map, Studio's at-rest game,
+3 min after load):
+
+| | Before | After |
+|---|---:|---:|
+| Game footprint (MB) | 2,511 | 2,168 |
+| Game peak (MB) | 3,500 | 2,532 |
+| Malloc Small dirty (MB) | 954 | 776 |
+| Studio footprint (MB) | 1,283 | 293 |
+| `gfx.churn_bind_groups` | 297,771 | 3,344 |
+
+| Largest remaining heap owners | MiB |
+|---|---:|
+| `assets.map_rewrite` (rewrite image 81 in one block, overlay 80, `Cards::register_large` 33) | 194 |
+| `game_core::new_maps::install` (baked packages, whole) | 64 |
+| `render.shader_module.*` (naga IR) | ~125 |
+| light and world stage images, `decode_texture` | ~85 |
+| `ObjectLight::new` | 18 |
+
+- `mem_watch::relieve` (`malloc_zone_pressure_relief`, every 10 s from
+  the monitor) hands freed malloc pages back; without it the freed
+  load-time heap stays dirty.
+- Metal: 742 MB unmapped graphics plus 242 MB IOAccelerator, not yet
+  split by owner.
+
 ### Memory
 
 Source: the memory flight recorder of a windowed `h2 play` (pid 13299,

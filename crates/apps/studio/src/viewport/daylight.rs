@@ -27,6 +27,7 @@ use crate::app::App;
 use crate::app::clouds;
 use crate::app::environment::{self as env, CycleKind, PRESETS, SkyPick, SunAt};
 use crate::app::sky_pick;
+use scenario_edit::geometry::Camera;
 use crate::theme::{self, Face, Paint, Press};
 use crate::ui::controls::CHEVRON;
 
@@ -151,7 +152,7 @@ impl Daylight {
     /// `size`, and runs their mouse. Returns whether the pointer is over
     /// either and whether one is being dragged, so picking and the camera
     /// leave the mouse alone. Nothing shows with no level open.
-    pub fn run(&mut self, ui: &Ui, app: &mut App, origin: [f32; 2], size: [f32; 2], aspect: f32) -> (bool, bool) {
+    pub fn run(&mut self, ui: &Ui, app: &mut App, origin: [f32; 2], size: [f32; 2], camera: &Camera) -> (bool, bool) {
         if env::ensure(app).is_err() || !shown(size) {
             self.drag = None;
             return (false, false);
@@ -162,7 +163,7 @@ impl Daylight {
             self.last = None;
             self.last_sun = None;
         }
-        let (over_sun, using_sun) = self.sun_handle(ui, app, origin, size, aspect, mouse);
+        let (over_sun, using_sun) = self.sun_handle(ui, app, origin, size, camera, mouse);
         let (over_bar, using_bar) = self.bar(ui, app, origin, size, mouse);
         if app.pairing.environment.playing() {
             crate::perf::keep_drawing("time of day");
@@ -171,13 +172,13 @@ impl Daylight {
     }
 
     /// The sun's handle in the sky, and the moon's at night.
-    fn sun_handle(&mut self, ui: &Ui, app: &mut App, origin: [f32; 2], size: [f32; 2], aspect: f32, mouse: [f32; 2]) -> (bool, bool) {
+    fn sun_handle(&mut self, ui: &Ui, app: &mut App, origin: [f32; 2], size: [f32; 2], camera: &Camera, mouse: [f32; 2]) -> (bool, bool) {
+        let aspect = size[0] / size[1].max(1.0);
         // Where the handles stand and which the pointer is on: the shared
         // test `view.pick` answers with (`app::sky_pick`).
         let Some(lights) = sky_pick::lights(app, Instant::now()) else { return (false, false) };
         let scripted = lights.scripted;
-        let camera = *app.session.camera();
-        let handles = sky_pick::handles(&camera, aspect, &lights, foot(size[1]));
+        let handles = sky_pick::handles(camera, aspect, &lights, foot(size[1]));
         let px = |uv: Option<[f32; 2]>| uv.map(|uv| [origin[0] + uv[0] * size[0], origin[1] + uv[1] * size[1]]);
         let (sun_px, moon_px) = (px(handles.sun), px(handles.moon));
         let mouse_uv = [(mouse[0] - origin[0]) / size[0].max(1.0), (mouse[1] - origin[1]) / size[1].max(1.0)];

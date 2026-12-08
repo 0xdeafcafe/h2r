@@ -535,7 +535,7 @@ pub fn texel_world_size(t: &MeshTri, size: [u32; 2]) -> Option<f32> {
 pub const SEGMENT_LIFT: f32 = 2e-3;
 
 /// Covered texels whose segments [`resolve`] traces in one call.
-const SEGMENT_BLOCK: usize = 1 << 16;
+const SEGMENT_BLOCK: usize = 1 << 17;
 
 /// A page's triangles listed under every texel their UV boxes touch.
 struct UvIndex {
@@ -774,24 +774,33 @@ fn push_out(
 ) -> usize {
     let mut moved = 0;
     for block in covered.chunks((SEGMENT_BLOCK / PUSH_RAYS).max(1)) {
-        let mut rays = Vec::with_capacity(block.len() * PUSH_RAYS);
-        let mut whom = Vec::with_capacity(block.len() * PUSH_RAYS);
-        for (b, &(p, i)) in block.iter().enumerate() {
+        // Each texel's rays made on every core, listed in texel order.
+        let built: Vec<Vec<(V3, Ray)>> = crate::transport::par_map(block.len(), |b| {
+            let (p, i) = block[b];
             let page = &*pages[p];
             let t = &page.texels[i];
             let Some(size) = texel_world_size(&mesh.tris[t.tri as usize], page.size) else {
-                continue;
+                return Vec::new();
             };
             let reach = (size * std::f32::consts::FRAC_1_SQRT_2).min(PUSH_REACH);
             if !(reach > SEGMENT_LIFT) {
-                continue;
+                return Vec::new();
             }
             let (e1, e2) = crate::sun::frame(t.flat);
             let from = add(t.position, scale(t.flat, SEGMENT_LIFT));
-            for r in 0..PUSH_RAYS {
-                let a = std::f32::consts::TAU * r as f32 / PUSH_RAYS as f32;
-                let d = add(scale(e1, a.cos()), scale(e2, a.sin()));
-                rays.push(Ray::new(from, d, reach));
+            (0..PUSH_RAYS)
+                .map(|r| {
+                    let a = std::f32::consts::TAU * r as f32 / PUSH_RAYS as f32;
+                    let d = add(scale(e1, a.cos()), scale(e2, a.sin()));
+                    (d, Ray::new(from, d, reach))
+                })
+                .collect()
+        });
+        let mut rays = Vec::with_capacity(block.len() * PUSH_RAYS);
+        let mut whom = Vec::with_capacity(block.len() * PUSH_RAYS);
+        for (b, made) in built.into_iter().enumerate() {
+            for (d, ray) in made {
+                rays.push(ray);
                 whom.push((b, d));
             }
         }
@@ -867,20 +876,33 @@ pub fn resolve_traced(mesh: &Mesh, pages: &mut [&mut Page], trace: &dyn Fn(&[Ray
         // Points whose segment met nothing: they lie on their triangle.
         let mut whole: Vec<u16> = vec![0; covered.len()];
         for first in (0..covered.len()).step_by(SEGMENT_BLOCK) {
+            // Each texel's rays made on every core, then listed in texel
+            // order: the order a serial loop makes them in.
+            let end = (first + SEGMENT_BLOCK).min(covered.len());
+            let built: Vec<(u16, Vec<(usize, usize, f32, Ray)>)> =
+                crate::transport::par_map(end - first, |n| {
+                    let c = first + n;
+                    let (p, i) = covered[c];
+                    let t = &pages[p].texels[i];
+                    let from = add(t.position, scale(t.flat, SEGMENT_LIFT));
+                    let (mut whole, mut made) = (0u16, Vec::new());
+                    for (k, q) in points[c].iter().enumerate() {
+                        let d = sub(add(*q, scale(t.flat, SEGMENT_LIFT)), from);
+                        let len = length(d);
+                        if !(len > SEGMENT_LIFT) {
+                            whole |= 1 << k;
+                            continue;
+                        }
+                        made.push((c, k, len, Ray::new(from, scale(d, 1.0 / len), len)));
+                    }
+                    (whole, made)
+                });
             let mut rays = Vec::new();
             let mut whom = Vec::new();
-            for c in first..(first + SEGMENT_BLOCK).min(covered.len()) {
-                let (p, i) = covered[c];
-                let t = &pages[p].texels[i];
-                let from = add(t.position, scale(t.flat, SEGMENT_LIFT));
-                for (k, q) in points[c].iter().enumerate() {
-                    let d = sub(add(*q, scale(t.flat, SEGMENT_LIFT)), from);
-                    let len = length(d);
-                    if !(len > SEGMENT_LIFT) {
-                        whole[c] |= 1 << k;
-                        continue;
-                    }
-                    rays.push(Ray::new(from, scale(d, 1.0 / len), len));
+            for (n, (w, made)) in built.into_iter().enumerate() {
+                whole[first + n] |= w;
+                for (c, k, len, ray) in made {
+                    rays.push(ray);
                     whom.push((c, k, len));
                 }
             }
@@ -898,9 +920,10 @@ pub fn resolve_traced(mesh: &Mesh, pages: &mut [&mut Page], trace: &dyn Fn(&[Ray
         }
         let mut lifted: Vec<u16> = vec![0; covered.len()];
         for first in (0..covered.len()).step_by(SEGMENT_BLOCK) {
-            let mut rays = Vec::new();
-            let mut whom = Vec::new();
-            for c in first..(first + SEGMENT_BLOCK).min(covered.len()) {
+            let end = (first + SEGMENT_BLOCK).min(covered.len());
+            let built: Vec<Vec<(usize, usize, V3, Ray)>> = crate::transport::par_map(end - first, |n| {
+                let c = first + n;
+                let mut made = Vec::new();
                 for k in 0..FOOTPRINT {
                     let (p, Some((j, b))) = found[c][k] else {
                         continue;
@@ -921,9 +944,15 @@ pub fn resolve_traced(mesh: &Mesh, pages: &mut [&mut Page], trace: &dyn Fn(&[Ray
                     if !(len > 0.0) {
                         continue;
                     }
-                    rays.push(Ray::new(from, scale(d, 1.0 / len), len));
-                    whom.push((c, k, q));
+                    made.push((c, k, q, Ray::new(from, scale(d, 1.0 / len), len)));
                 }
+                made
+            });
+            let mut rays = Vec::new();
+            let mut whom = Vec::new();
+            for (c, k, q, ray) in built.into_iter().flatten() {
+                rays.push(ray);
+                whom.push((c, k, q));
             }
             for (rec, &(c, k, q)) in trace(&rays).iter().zip(&whom) {
                 if rec.hit().is_none() {

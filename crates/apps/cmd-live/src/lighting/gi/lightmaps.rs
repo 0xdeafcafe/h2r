@@ -700,8 +700,32 @@ fn bake_one(
             let bake_from = if prior.is_some() { 0.05 } else { TRANSPORT_SHARE };
             let span = light_bake::pace::span(0.0, bake_from);
             let gpu = Some((device, queue));
-            let t = bake::trace_and_fit(&world, &sources, receivers, &|p| lookup.cluster(p).map(|c| c as u32), &targets, &config, prior, gpu)
-                .with_context(|| format!("{name} BSP {bsp_index}: transport and fit"))?;
+            // The page receivers (resolved into their cache) read the
+            // geometry and the pages, never the transport or the fit: they
+            // run beside both, so the wall time is the longer of the two
+            // (live-gi.md, "Transport, offline"). A failure leaves
+            // the bake to resolve them itself.
+            let prep = light_bake::ReceiversPrep {
+                recipe: &rcp,
+                world: &world,
+                masks: &masks,
+                mesh: &input.mesh,
+                pages: &pages,
+                cache: &dir,
+            };
+            let t = std::thread::scope(|s| {
+                let receivers_done = s.spawn(|| {
+                    let at = std::time::Instant::now();
+                    match light_bake::prepare_receivers(&prep, tier, device, queue) {
+                        Ok(()) => println!("{name} BSP {bsp_index}: receivers resolved beside the transport and fit in {:.1} s", at.elapsed().as_secs_f64()),
+                        Err(e) => eprintln!("{name} BSP {bsp_index}: receivers not prepared beside the transport: {e:#}; the bake resolves them"),
+                    }
+                });
+                let t = bake::trace_and_fit(&world, &sources, receivers, &|p| lookup.cluster(p).map(|c| c as u32), &targets, &config, prior, gpu);
+                receivers_done.join().unwrap_or_else(|e| std::panic::resume_unwind(e));
+                t
+            })
+            .with_context(|| format!("{name} BSP {bsp_index}: transport and fit"))?;
             drop(span);
             let written = std::time::Instant::now();
             write_cache(&dir, &key, &t.transport, &t.baseline)?;

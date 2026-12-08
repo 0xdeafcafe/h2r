@@ -18,11 +18,10 @@ fn the_world_source_follows_where_the_game_is() {
     let t = Temp::new("world-source");
     let (mut app, mut api) = ready(&t);
 
+    // An open map asks for the game; with none here yet the pane is empty.
     let v = call(&mut api, &mut app, m::WORLD_GET, json!({}));
-    assert_eq!((v["asked"].as_str(), v["source"].as_str()), (Some("draft"), Some("draft")));
-    assert!(v["why"].is_null(), "{v}");
+    assert_eq!((v["asked"].as_str(), v["source"].as_str()), (Some("game"), Some("draft")), "{v}");
     assert!(v["game"].is_null());
-    assert!(app.pairing.requests.is_empty(), "opening a map starts nothing");
 
     // The live view asked for with no game stays the game and says why:
     // never the Draft in its place.

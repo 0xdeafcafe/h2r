@@ -338,6 +338,7 @@ fn main() -> Result<()> {
     app.tag_fields = studio::fields::Settings::from_ini(&ini);
     app.workspace = studio::app::workspace::Workspace::from_ini(&ini);
     app.pairing.game_audio = studio::play::pair::game_audio_from_ini(&ini);
+    app.pairing.live_only = studio::play::pair::live_only_from_ini(&ini);
     app.refresh_packages();
     let disc = editor_core::default_disc(args.source.clone()).filter(|_| !args.no_disc);
     // The Map Pack: --mappack, else $H2_MAPPACK_ISO, else mappack.iso beside
@@ -763,7 +764,10 @@ impl Win {
             present_mode: wgpu::PresentMode::Fifo,
             alpha_mode: wgpu::CompositeAlphaMode::Auto,
             view_formats: vec![],
-            desired_maximum_frame_latency: 2,
+            // One frame queued at most: the picture is taken after the
+            // frame's vsync wake (`get_current_texture` blocks on it), and
+            // it is shown at the next one, with no frame waiting between.
+            desired_maximum_frame_latency: 1,
         };
         surface.configure(&device, &config);
 
@@ -1004,6 +1008,7 @@ impl Win {
         ini.push_str(&app.tag_fields.ini());
         ini.push_str(&app.workspace.ini());
         ini.push_str(&studio::play::pair::game_audio_ini(app.pairing.game_audio));
+        ini.push_str(&studio::play::pair::live_only_ini(app.pairing.live_only).replace("[Studio][Game]\n", ""));
         if let Err(e) = std::fs::write(ini_path(), ini) {
             eprintln!("h2-editor: the layout was not saved: {e}");
         }
@@ -1477,6 +1482,14 @@ impl ApplicationHandler for Runner {
         if served > 0 {
             self.redraw.wake(now, "agent");
         }
+        // The game's picture is read every turn while a pane shows it, so
+        // the game's copier never idles out on frames nobody took
+        // (`play::picture`).
+        if let Some(picture) = self.app.pairing.picture.as_mut()
+            && picture.pump(now)
+        {
+            self.redraw.wake(now, "picture");
+        }
         // Pop out, snap back or raise the Game window, as asked.
         if let Some(w) = self.win.as_mut()
             && w.place_game(event_loop, &mut self.app)
@@ -1506,6 +1519,10 @@ impl ApplicationHandler for Runner {
             }
             studio::perf::Next::Idle(until) => {
                 studio::perf::with(|r| r.skipped += 1);
+                // A shown game picture is looked at every few ms: a new
+                // frame wakes the loop (it is an atomic read, not a draw).
+                let shown = self.app.pairing.picture.as_ref().is_some_and(|p| p.is_shown(now));
+                let until = if shown { until.min(now + std::time::Duration::from_millis(4)) } else { until };
                 event_loop.set_control_flow(ControlFlow::WaitUntil(until));
             }
         }

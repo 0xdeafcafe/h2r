@@ -22,7 +22,9 @@
 //! manifests and the extraction record, so it is read again only when the
 //! tree changed. The build and the load run on a thread ([`Job`]); the
 //! maps done are in `workspace.status` under `index`.
-use std::collections::{BTreeMap, BTreeSet};
+use std::borrow::Borrow;
+use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::hash::Hash;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
@@ -158,16 +160,18 @@ impl std::fmt::Display for Address {
     }
 }
 
-/// One file of the tree: a key and its variant (`None`: the main file).
-pub type FileId = (TagKey, Option<String>);
+/// One file of the tree: the id of its key and of its variant (`None`: the
+/// main file). Ids are ranks in the Index's sorted tables, so the order of
+/// ids is the order of the names.
+pub type FileId = (u32, Option<u32>);
 
-/// What a file points at.
+/// What a file points at, by id.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 struct Edges {
-    /// The tags it references, in field order.
-    uses: Vec<TagKey>,
-    /// The raw resources it holds, by hash.
-    holds: Vec<String>,
+    /// The tags it references (key ids), in field order.
+    uses: Box<[u32]>,
+    /// The raw resources it holds (raw ids).
+    holds: Box<[u32]>,
 }
 
 /// What a map is.
@@ -176,8 +180,46 @@ pub struct MapEntry {
     /// `halo2` or `mappack` (`MapSet::name`).
     pub set: String,
     pub scenario: Option<TagKey>,
-    /// Each tag the map holds, with the file it reads.
-    pub tags: BTreeMap<TagKey, Option<String>>,
+    /// Each tag the map holds (key id) with the file it reads (variant id),
+    /// in key order.
+    pub tags: Vec<(u32, Option<u32>)>,
+}
+
+/// The sorted tables ids point into: each distinct value once.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+struct Names {
+    keys: Vec<TagKey>,
+    variants: Vec<String>,
+    /// Raw resource hashes.
+    raws: Vec<String>,
+    /// The map names, in the order of `Index::maps`.
+    maps: Vec<String>,
+}
+
+/// The asset hash of each (map, tag) the catalogue holds.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Assets {
+    /// (map id, key id, hash id), sorted by map then key.
+    list: Vec<(u32, u32, u32)>,
+    /// The asset hashes, sorted.
+    hashes: Vec<String>,
+    /// Entries put with [`Assets::insert`], taken in by [`Index::derive`].
+    pending: Vec<(String, TagKey, String)>,
+}
+
+impl Assets {
+    /// Add the hash of a (map, tag); it counts after [`Index::derive`].
+    pub fn insert(&mut self, at: (String, TagKey), hash: String) {
+        self.pending.push((at.0, at.1, hash));
+    }
+
+    fn get(&self, map: u32, key: u32) -> Option<&String> {
+        let i = self
+            .list
+            .binary_search_by(|&(m, k, _)| (m, k).cmp(&(map, key)))
+            .ok()?;
+        Some(&self.hashes[self.list[i].2 as usize])
+    }
 }
 
 /// The Index over a tags tree.
@@ -185,20 +227,188 @@ pub struct MapEntry {
 pub struct Index {
     /// Every map of the tree.
     pub maps: BTreeMap<String, MapEntry>,
+    names: Names,
     files: BTreeMap<FileId, Edges>,
     /// Derived: the files that reference a key, the files that hold a raw,
-    /// and each file's maps.
-    used_by: BTreeMap<TagKey, BTreeSet<FileId>>,
-    held_by: BTreeMap<String, BTreeSet<FileId>>,
-    reach: BTreeMap<FileId, BTreeSet<String>>,
+    /// and each file's maps (map ids).
+    used_by: BTreeMap<u32, Box<[FileId]>>,
+    held_by: BTreeMap<u32, Box<[FileId]>>,
+    reach: BTreeMap<FileId, Box<[u32]>>,
     /// The asset hash of each (map, tag) the store's catalogue holds
     /// (`assets.idx`): files that differ only in what ties them to their
     /// map are one asset, and so one variant. Empty without a current
     /// catalogue; a copy with no hash is a variant by its file.
-    assets: BTreeMap<(String, TagKey), String>,
+    pub(crate) assets: Assets,
     /// Tag files that could not be read, and why (they stay nodes with no
     /// edges).
     pub problems: Vec<String>,
+}
+
+/// Distinct values with dense ids, in the order first seen.
+struct Interner<T> {
+    items: Vec<T>,
+    ids: HashMap<T, u32>,
+}
+
+impl<T> Default for Interner<T> {
+    fn default() -> Self {
+        Interner {
+            items: Vec::new(),
+            ids: HashMap::new(),
+        }
+    }
+}
+
+impl<T: Clone + Eq + Hash + Ord> Interner<T> {
+    /// The id of `q`, made (from `make`) when new.
+    fn id<Q>(&mut self, q: &Q, make: impl FnOnce() -> T) -> u32
+    where
+        T: Borrow<Q>,
+        Q: ?Sized + Hash + Eq,
+    {
+        if let Some(&i) = self.ids.get(q) {
+            return i;
+        }
+        let i = self.items.len() as u32;
+        let t = make();
+        self.ids.insert(t.clone(), i);
+        self.items.push(t);
+        i
+    }
+
+    /// The values in order, and each first-seen id's rank.
+    fn sorted(self) -> (Vec<T>, Vec<u32>) {
+        let items = self.items;
+        let mut order: Vec<u32> = (0..items.len() as u32).collect();
+        order.sort_by(|&a, &b| items[a as usize].cmp(&items[b as usize]));
+        let mut remap = vec![0u32; items.len()];
+        for (rank, &old) in order.iter().enumerate() {
+            remap[old as usize] = rank as u32;
+        }
+        let mut slots: Vec<Option<T>> = items.into_iter().map(Some).collect();
+        let table = order
+            .iter()
+            .map(|&o| slots[o as usize].take().expect("each once"))
+            .collect();
+        (table, remap)
+    }
+}
+
+impl Interner<String> {
+    fn str_id(&mut self, s: &str) -> u32 {
+        self.id(s, || s.to_owned())
+    }
+}
+
+/// An Index being made: ids are first-seen ranks until [`Builder::finish`]
+/// sorts the tables and gives the ids their final values.
+#[derive(Default)]
+struct Builder {
+    keys: Interner<TagKey>,
+    variants: Interner<String>,
+    raws: Interner<String>,
+    map_names: Interner<String>,
+    asset_hashes: Interner<String>,
+    maps: BTreeMap<String, MapEntry>,
+    /// Each file's (uses, holds), until `finish` boxes them.
+    uses: BTreeMap<FileId, (Vec<u32>, Vec<u32>)>,
+    /// (map name id, key id, hash id)
+    assets: Vec<(u32, u32, u32)>,
+    problems: Vec<String>,
+}
+
+impl Builder {
+    fn key(&mut self, k: &TagKey) -> u32 {
+        self.keys.id(k, || k.clone())
+    }
+
+    fn variant(&mut self, v: &Option<String>) -> Option<u32> {
+        v.as_deref().map(|v| self.variants.str_id(v))
+    }
+
+    fn raw(&mut self, h: &str) -> u32 {
+        self.raws.str_id(h)
+    }
+
+    /// A file, with no edges yet (a repeat starts it again).
+    fn file(&mut self, id: FileId) {
+        self.uses.insert(id, (Vec::new(), Vec::new()));
+    }
+
+    fn asset(&mut self, map: &str, key: &TagKey, hash: &str) {
+        let m = self.map_names.str_id(map);
+        let k = self.key(key);
+        let h = self.asset_hashes.str_id(hash);
+        self.assets.push((m, k, h));
+    }
+
+    fn finish(self) -> Index {
+        let (keys, kmap) = self.keys.sorted();
+        let (variants, vmap) = self.variants.sorted();
+        let (raws, rmap) = self.raws.sorted();
+        let (hashes, hmap) = self.asset_hashes.sorted();
+        let asset_maps = self.map_names.items;
+        let map_names: Vec<String> = self.maps.keys().cloned().collect();
+        let mut maps = self.maps;
+        for e in maps.values_mut() {
+            for t in &mut e.tags {
+                *t = (kmap[t.0 as usize], t.1.map(|v| vmap[v as usize]));
+            }
+            e.tags.sort_unstable_by_key(|t| t.0);
+            e.tags.dedup_by_key(|t| t.0);
+            e.tags.shrink_to_fit();
+        }
+        let files = self
+            .uses
+            .into_iter()
+            .map(|((k, v), (uses, holds))| {
+                (
+                    (kmap[k as usize], v.map(|v| vmap[v as usize])),
+                    Edges {
+                        uses: uses.iter().map(|&u| kmap[u as usize]).collect(),
+                        holds: holds.iter().map(|&h| rmap[h as usize]).collect(),
+                    },
+                )
+            })
+            .collect();
+        let mut list: Vec<(u32, u32, u32)> = self
+            .assets
+            .iter()
+            .filter_map(|&(m, k, h)| {
+                let m = map_names.binary_search(&asset_maps[m as usize]).ok()?;
+                Some((m as u32, kmap[k as usize], hmap[h as usize]))
+            })
+            .collect();
+        // Later entries win, as a later insert did.
+        list.sort_by_key(|a| (a.0, a.1));
+        list.dedup_by(|cur, prev| {
+            let same = (cur.0, cur.1) == (prev.0, prev.1);
+            if same {
+                prev.2 = cur.2;
+            }
+            same
+        });
+        list.shrink_to_fit();
+        let mut ix = Index {
+            maps,
+            names: Names {
+                keys,
+                variants,
+                raws,
+                maps: map_names,
+            },
+            files,
+            assets: Assets {
+                list,
+                hashes,
+                pending: Vec::new(),
+            },
+            problems: self.problems,
+            ..Default::default()
+        };
+        ix.derive();
+        ix
+    }
 }
 
 /// One row of the Library: a tag, over every map and variant.
@@ -231,67 +441,158 @@ pub struct Variant {
 pub const DEFAULT_LIMIT: usize = 50;
 
 impl Index {
+    /// Each tag a map holds with the file it reads, by name; `None` for a
+    /// map the Index does not have.
+    pub fn map_tags(&self, map: &str) -> Option<BTreeMap<TagKey, Option<String>>> {
+        let e = self.maps.get(map)?;
+        Some(
+            e.tags
+                .iter()
+                .map(|&(k, v)| {
+                    let variant = v.map(|v| self.names.variants[v as usize].clone());
+                    (self.names.keys[k as usize].clone(), variant)
+                })
+                .collect(),
+        )
+    }
+
     fn derive(&mut self) {
-        self.used_by.clear();
-        self.held_by.clear();
-        self.reach.clear();
+        self.take_pending_assets();
+        debug_assert!(self.maps.keys().eq(self.names.maps.iter()));
+        let mut used_by: BTreeMap<u32, Vec<FileId>> = BTreeMap::new();
+        let mut held_by: BTreeMap<u32, Vec<FileId>> = BTreeMap::new();
         for (f, e) in &self.files {
-            for u in &e.uses {
-                self.used_by.entry(u.clone()).or_default().insert(f.clone());
+            for &u in e.uses.iter() {
+                let v = used_by.entry(u).or_default();
+                if v.last() != Some(f) {
+                    v.push(*f);
+                }
             }
-            for h in &e.holds {
-                self.held_by.entry(h.clone()).or_default().insert(f.clone());
-            }
-        }
-        for (name, m) in &self.maps {
-            for (k, v) in &m.tags {
-                self.reach
-                    .entry((k.clone(), v.clone()))
-                    .or_default()
-                    .insert(name.clone());
+            for &h in e.holds.iter() {
+                let v = held_by.entry(h).or_default();
+                if v.last() != Some(f) {
+                    v.push(*f);
+                }
             }
         }
+        let mut reach: BTreeMap<FileId, Vec<u32>> = BTreeMap::new();
+        for (mid, m) in self.maps.values().enumerate() {
+            for &t in &m.tags {
+                reach.entry(t).or_default().push(mid as u32);
+            }
+        }
+        let boxed = |m: BTreeMap<u32, Vec<FileId>>| -> BTreeMap<u32, Box<[FileId]>> {
+            m.into_iter().map(|(k, v)| (k, v.into_boxed_slice())).collect()
+        };
+        self.used_by = boxed(used_by);
+        self.held_by = boxed(held_by);
+        self.reach = reach
+            .into_iter()
+            .map(|(k, v)| (k, v.into_boxed_slice()))
+            .collect();
+    }
+
+    /// Take the entries put with [`Assets::insert`] into the tables: one for
+    /// a map or a tag the Index does not hold is dropped.
+    fn take_pending_assets(&mut self) {
+        if self.assets.pending.is_empty() {
+            return;
+        }
+        let pending = std::mem::take(&mut self.assets.pending);
+        let mut hashes: BTreeSet<String> = self.assets.hashes.iter().cloned().collect();
+        hashes.extend(pending.iter().map(|p| p.2.clone()));
+        let hashes: Vec<String> = hashes.into_iter().collect();
+        let at = |h: &String| hashes.binary_search(h).expect("a hash of the table") as u32;
+        let mut list: BTreeMap<(u32, u32), u32> = self
+            .assets
+            .list
+            .iter()
+            .map(|&(m, k, h)| ((m, k), at(&self.assets.hashes[h as usize])))
+            .collect();
+        for (m, k, h) in &pending {
+            if let (Some(m), Some(k)) = (self.map_id(m), self.key_id(k)) {
+                list.insert((m, k), at(h));
+            }
+        }
+        self.assets.list = list.into_iter().map(|((m, k), h)| (m, k, h)).collect();
+        self.assets.hashes = hashes;
+    }
+
+    fn key_id(&self, k: &TagKey) -> Option<u32> {
+        self.names.keys.binary_search(k).ok().map(|i| i as u32)
+    }
+
+    fn map_id(&self, m: &str) -> Option<u32> {
+        self.names
+            .maps
+            .binary_search_by(|x| x.as_str().cmp(m))
+            .ok()
+            .map(|i| i as u32)
+    }
+
+    fn raw_id(&self, h: &str) -> Option<u32> {
+        self.names
+            .raws
+            .binary_search_by(|x| x.as_str().cmp(h))
+            .ok()
+            .map(|i| i as u32)
+    }
+
+    fn variant_name(&self, v: Option<u32>) -> Option<String> {
+        v.map(|v| self.names.variants[v as usize].clone())
+    }
+
+    /// The reach entries of a key id, in file order.
+    fn reach_of(&self, k: u32) -> impl Iterator<Item = (&FileId, &Box<[u32]>)> + '_ {
+        self.reach
+            .range((k, None)..)
+            .take_while(move |((kk, _), _)| *kk == k)
     }
 
     /// Whether any map holds `key`.
     pub fn has_tag(&self, key: &TagKey) -> bool {
-        self.reach
-            .range((key.clone(), None)..)
-            .next()
-            .is_some_and(|((k, _), _)| k == key)
+        self.key_id(key)
+            .is_some_and(|k| self.reach_of(k).next().is_some())
     }
 
     /// The variants of a key, each with the maps that read it: one per
     /// asset of the catalogue, else one per file. A variant is named by its
     /// first file (`None` for the main file) and listed in that order.
     pub fn copies(&self, key: &TagKey) -> Vec<Variant> {
-        let mut by: BTreeMap<String, Variant> = BTreeMap::new();
-        for ((_, file), maps) in self
-            .reach
-            .range((key.clone(), None)..)
-            .take_while(|((k, _), _)| k == key)
-        {
-            for m in maps {
-                let hash = self.assets.get(&(m.clone(), key.clone()));
+        let Some(k) = self.key_id(key) else {
+            return Vec::new();
+        };
+        // By asset hash id, else by file: (variant id, maps).
+        type Group = (Option<u32>, Vec<u32>);
+        let mut by: BTreeMap<(Option<&String>, Option<u32>), Group> = BTreeMap::new();
+        for ((_, file), maps) in self.reach_of(k) {
+            for &m in maps.iter() {
+                let hash = self.assets.get(m, k);
                 let id = match hash {
-                    Some(h) => format!("a{h}"),
-                    None => format!("f{}", file.as_deref().unwrap_or("")),
+                    Some(_) => (hash, None),
+                    None => (None, *file),
                 };
-                let c = by.entry(id).or_insert_with(|| Variant {
-                    variant: file.clone(),
-                    hash: hash.cloned(),
-                    maps: Vec::new(),
-                });
-                if *file < c.variant {
-                    c.variant = file.clone();
+                let c = by.entry(id).or_insert_with(|| (*file, Vec::new()));
+                if *file < c.0 {
+                    c.0 = *file;
                 }
-                c.maps.push(m.clone());
+                c.1.push(m);
             }
         }
-        let mut out: Vec<Variant> = by.into_values().collect();
-        for c in &mut out {
-            c.maps.sort();
-        }
+        let mut out: Vec<Variant> = by
+            .into_iter()
+            .map(|((hash, _), (file, mut maps))| {
+                maps.sort_unstable();
+                Variant {
+                    variant: self.variant_name(file),
+                    hash: hash.cloned(),
+                    maps: maps
+                        .into_iter()
+                        .map(|m| self.names.maps[m as usize].clone())
+                        .collect(),
+                }
+            })
+            .collect();
         out.sort_by(|a, b| a.variant.cmp(&b.variant).then(a.hash.cmp(&b.hash)));
         out
     }
@@ -309,10 +610,12 @@ impl Index {
     /// (the Library, `library.list`).
     pub fn library(&self) -> Vec<LibRow> {
         let mut rows: Vec<LibRow> = Vec::new();
+        let mut last: Option<u32> = None;
         for ((k, _), maps) in &self.reach {
-            if rows.last().is_none_or(|r| &r.key != k) {
+            if last != Some(*k) {
+                last = Some(*k);
                 rows.push(LibRow {
-                    key: k.clone(),
+                    key: self.names.keys[*k as usize].clone(),
                     maps: BTreeSet::new(),
                     variants: 0,
                     copies: Vec::new(),
@@ -321,9 +624,12 @@ impl Index {
                 });
             }
             let row = rows.last_mut().expect("a row");
-            for m in maps {
-                row.maps.insert(m.clone());
-                match self.maps.get(m).map(|e| e.set.as_str()) {
+            for &m in maps.iter() {
+                let name = &self.names.maps[m as usize];
+                if !row.maps.contains(name) {
+                    row.maps.insert(name.clone());
+                }
+                match self.maps.get(name).map(|e| e.set.as_str()) {
                     Some("mappack") => row.pack = true,
                     Some(_) => row.disc = true,
                     None => {}
@@ -358,36 +664,48 @@ impl Index {
                 }
             }
             Address::Raw(h) => {
-                let files = self.held_by.get(h)?;
+                let files = self.held_by.get(&self.raw_id(h)?)?;
                 let mut maps = BTreeSet::new();
-                for f in files {
+                for f in files.iter() {
                     if let Some(m) = self.reach.get(f) {
-                        maps.extend(m.iter().cloned());
+                        maps.extend(m.iter().copied());
                     }
                 }
-                Some(maps.into_iter().collect())
+                Some(
+                    maps.into_iter()
+                        .map(|m| self.names.maps[m as usize].clone())
+                        .collect(),
+                )
             }
             Address::Other { .. } => None,
         }
     }
 
     /// The files an address stands for: every copy of a tag, or one map's.
-    fn files_of(&self, key: &TagKey, map: Option<&str>) -> Vec<&FileId> {
+    fn files_of(&self, key: &TagKey, map: Option<&str>) -> Vec<FileId> {
+        let Some(k) = self.key_id(key) else {
+            return Vec::new();
+        };
         match map {
             Some(m) => {
-                let Some(v) = self.maps.get(m).and_then(|e| e.tags.get(key)) else {
+                let Some(e) = self.maps.get(m) else {
                     return Vec::new();
                 };
-                self.files
-                    .get_key_value(&(key.clone(), v.clone()))
-                    .map(|(k, _)| vec![k])
-                    .unwrap_or_default()
+                let Ok(i) = e.tags.binary_search_by_key(&k, |t| t.0) else {
+                    return Vec::new();
+                };
+                let id = (k, e.tags[i].1);
+                if self.files.contains_key(&id) {
+                    vec![id]
+                } else {
+                    Vec::new()
+                }
             }
             None => self
                 .files
-                .range((key.clone(), None)..)
-                .take_while(|((k, _), _)| k == key)
-                .map(|(k, _)| k)
+                .range((k, None)..)
+                .take_while(|((kk, _), _)| *kk == k)
+                .map(|(f, _)| *f)
                 .collect(),
         }
     }
@@ -397,10 +715,15 @@ impl Index {
         match a {
             Address::Map(m) => self.maps.contains_key(m),
             Address::Tag { key, map, .. } => match map {
-                Some(m) => self.maps.get(m).is_some_and(|e| e.tags.contains_key(key)),
+                Some(m) => self.maps.get(m).is_some_and(|e| {
+                    self.key_id(key)
+                        .is_some_and(|k| e.tags.binary_search_by_key(&k, |t| t.0).is_ok())
+                }),
                 None => self.has_tag(key),
             },
-            Address::Raw(h) => self.held_by.contains_key(h),
+            Address::Raw(h) => self
+                .raw_id(h)
+                .is_some_and(|r| self.held_by.contains_key(&r)),
             Address::Other { .. } => false,
         }
     }
@@ -414,45 +737,60 @@ impl Index {
             return None;
         }
         let (mut out, mut inn) = (Links::default(), Links::default());
+        let keys = &self.names.keys;
         match a {
             Address::Tag { key, map, .. } => {
                 let scope = map.as_deref();
                 let files = self.files_of(key, scope);
                 for f in &files {
-                    if let Some(e) = self.files.get(*f) {
-                        for u in &e.uses {
+                    if let Some(e) = self.files.get(f) {
+                        for &u in e.uses.iter() {
+                            let u = &keys[u as usize];
                             out.add("uses", &fourcc_text(u.group), tag_in(u, scope));
                         }
-                        for h in &e.holds {
-                            out.add("holds", "raw", Address::Raw(h.clone()));
+                        for &h in e.holds.iter() {
+                            out.add(
+                                "holds",
+                                "raw",
+                                Address::Raw(self.names.raws[h as usize].clone()),
+                            );
                         }
                     }
-                    for m in self.reach.get(*f).into_iter().flatten() {
-                        if scope.is_none_or(|s| s == m.as_str()) {
-                            out.add("in", "map", Address::Map(m.clone()));
+                    for &m in self.reach.get(f).into_iter().flat_map(|b| b.iter()) {
+                        let name = &self.names.maps[m as usize];
+                        if scope.is_none_or(|s| s == name.as_str()) {
+                            out.add("in", "map", Address::Map(name.clone()));
                         }
                     }
                 }
-                for f in self.used_by.get(key).into_iter().flatten() {
-                    let there = match scope {
-                        Some(m) => self.reach.get(f).is_some_and(|ms| ms.contains(m)),
+                let scope_id = scope.map(|m| self.map_id(m));
+                let k = self.key_id(key)?;
+                for f in self.used_by.get(&k).into_iter().flat_map(|b| b.iter()) {
+                    let there = match scope_id {
+                        Some(m) => m.is_some_and(|m| {
+                            self.reach.get(f).is_some_and(|ms| ms.binary_search(&m).is_ok())
+                        }),
                         None => true,
                     };
                     if there {
-                        inn.add("uses", &fourcc_text(f.0.group), tag_in(&f.0, scope));
+                        let from = &keys[f.0 as usize];
+                        inn.add("uses", &fourcc_text(from.group), tag_in(from, scope));
                     }
                 }
             }
             Address::Map(m) => {
                 if let Some(e) = self.maps.get(m) {
-                    for k in e.tags.keys() {
+                    for t in &e.tags {
+                        let k = &keys[t.0 as usize];
                         inn.add("in", &fourcc_text(k.group), tag_in(k, Some(m)));
                     }
                 }
             }
             Address::Raw(h) => {
-                for f in self.held_by.get(h).into_iter().flatten() {
-                    inn.add("holds", &fourcc_text(f.0.group), Address::tag(&f.0));
+                let files = self.raw_id(h).and_then(|r| self.held_by.get(&r));
+                for f in files.into_iter().flat_map(|b| b.iter()) {
+                    let k = &keys[f.0 as usize];
+                    inn.add("holds", &fourcc_text(k.group), Address::tag(k));
                 }
             }
             Address::Other { .. } => {}
@@ -464,12 +802,14 @@ impl Index {
 
     fn write(&self, stamp: &str) -> String {
         let mut s = format!("{MAGIC}\nstamp\t{stamp}\n");
-        let key = |k: &TagKey, v: &Option<String>| {
+        let n = &self.names;
+        let key = |k: u32, v: Option<u32>| {
+            let k = &n.keys[k as usize];
             format!(
                 "{}\t{}\t{}",
                 fourcc_text(k.group),
                 k.path,
-                v.as_deref().unwrap_or("-")
+                v.map_or("-", |v| n.variants[v as usize].as_str())
             )
         };
         for (name, m) in &self.maps {
@@ -479,28 +819,32 @@ impl Index {
                 .map(|k| format!("{}:{}", fourcc_text(k.group), k.path))
                 .unwrap_or_else(|| "-".into());
             s.push_str(&format!("map\t{name}\t{}\t{scenario}\n", m.set));
-            for (k, v) in &m.tags {
+            for &(k, v) in &m.tags {
                 s.push_str(&format!("t\t{}\n", key(k, v)));
             }
         }
-        for ((k, v), e) in &self.files {
+        for (&(k, v), e) in &self.files {
             s.push_str(&format!("f\t{}\n", key(k, v)));
-            for u in &e.uses {
+            for &u in e.uses.iter() {
+                let u = &n.keys[u as usize];
                 s.push_str(&format!("u\t{}\t{}\n", fourcc_text(u.group), u.path));
             }
-            for h in &e.holds {
-                s.push_str(&format!("h\t{h}\n"));
+            for &h in e.holds.iter() {
+                s.push_str(&format!("h\t{}\n", n.raws[h as usize]));
             }
         }
-        let mut hashes: BTreeMap<(&TagKey, &String), Vec<&str>> = BTreeMap::new();
-        for ((m, k), h) in &self.assets {
-            hashes.entry((k, h)).or_default().push(m.as_str());
+        let mut hashes: BTreeMap<(u32, u32), Vec<u32>> = BTreeMap::new();
+        for &(m, k, h) in &self.assets.list {
+            hashes.entry((k, h)).or_default().push(m);
         }
         for ((k, h), maps) in hashes {
+            let k = &n.keys[k as usize];
+            let maps: Vec<&str> = maps.iter().map(|&m| n.maps[m as usize].as_str()).collect();
             s.push_str(&format!(
-                "a\t{}\t{}\t{h}\t{}\n",
+                "a\t{}\t{}\t{}\t{}\n",
                 fourcc_text(k.group),
                 k.path,
+                self.assets.hashes[h as usize],
                 maps.join(",")
             ));
         }
@@ -517,7 +861,7 @@ impl Index {
         if lines.next()? != MAGIC || lines.next()?.strip_prefix("stamp\t")? != stamp {
             return None;
         }
-        let mut ix = Index::default();
+        let mut b = Builder::default();
         let mut map: Option<String> = None;
         let mut file: Option<FileId> = None;
         let key = |g: &str, p: &str| Some(TagKey::new(parse_fourcc(g)?, p));
@@ -533,39 +877,46 @@ impl Index {
                             Some(key(g, p)?)
                         }
                     };
-                    ix.maps.insert(
+                    b.maps.insert(
                         f[1].to_owned(),
                         MapEntry {
                             set: f[2].to_owned(),
                             scenario,
-                            tags: BTreeMap::new(),
+                            tags: Vec::new(),
                         },
                     );
                     map = Some(f[1].to_owned());
                 }
                 ("t", 4) => {
-                    let tags = &mut ix.maps.get_mut(map.as_ref()?)?.tags;
-                    tags.insert(key(f[1], f[2])?, variant(f[3]));
+                    let k = b.key(&key(f[1], f[2])?);
+                    let v = b.variant(&variant(f[3]));
+                    b.maps.get_mut(map.as_ref()?)?.tags.push((k, v));
                 }
                 ("f", 4) => {
-                    let id = (key(f[1], f[2])?, variant(f[3]));
-                    ix.files.insert(id.clone(), Edges::default());
-                    file = Some(id);
+                    let k = b.key(&key(f[1], f[2])?);
+                    let v = b.variant(&variant(f[3]));
+                    b.file((k, v));
+                    file = Some((k, v));
                 }
-                ("u", 3) => ix.files.get_mut(file.as_ref()?)?.uses.push(key(f[1], f[2])?),
-                ("h", 2) => ix.files.get_mut(file.as_ref()?)?.holds.push(f[1].to_owned()),
+                ("u", 3) => {
+                    let k = b.key(&key(f[1], f[2])?);
+                    b.uses.get_mut(file.as_ref()?)?.0.push(k);
+                }
+                ("h", 2) => {
+                    let h = b.raw(f[1]);
+                    b.uses.get_mut(file.as_ref()?)?.1.push(h);
+                }
                 ("a", 5) => {
                     let k = key(f[1], f[2])?;
                     for m in f[4].split(',') {
-                        ix.assets.insert((m.to_owned(), k.clone()), f[3].to_owned());
+                        b.asset(m, &k, f[3]);
                     }
                 }
-                ("p", 2) => ix.problems.push(f[1].to_owned()),
+                ("p", 2) => b.problems.push(f[1].to_owned()),
                 _ => return None,
             }
         }
-        ix.derive();
-        Some(ix)
+        Some(b.finish())
     }
 }
 
@@ -661,49 +1012,47 @@ pub fn build(root: &Path, progress: &dyn Fn(usize, usize)) -> Result<Index, Stri
     let repo = TagRepo::open(root).map_err(|e| e.to_string())?;
     let mut stems = repo.maps().map_err(|e| e.to_string())?;
     extraction_order(&mut stems);
-    let mut ix = Index::default();
+    let mut b = Builder::default();
     progress(0, stems.len());
     for (n, stem) in stems.iter().enumerate() {
         let m: Manifest = repo.manifest(stem).map_err(|e| e.to_string())?;
         let mut entry = MapEntry {
             set: m.set.name().to_owned(),
             scenario: m.scenario.clone(),
-            tags: BTreeMap::new(),
+            tags: Vec::with_capacity(m.tags.len()),
         };
         for (key, variant) in &m.tags {
-            entry.tags.insert(key.clone(), variant.clone());
-            let id = (key.clone(), variant.clone());
-            if ix.files.contains_key(&id) {
+            let id = (b.key(key), b.variant(variant));
+            entry.tags.push(id);
+            if b.uses.contains_key(&id) {
                 continue;
             }
             let path = repo.path_of(key, variant.as_deref());
             let edges = std::fs::read(&path)
                 .map_err(|e| e.to_string())
-                .and_then(|b| format::decode(&b).map_err(|e| e.to_string()))
+                .and_then(|bytes| format::decode(&bytes).map_err(|e| e.to_string()))
                 .map(|tag| {
-                    let mut holds: Vec<String> = Vec::new();
+                    let mut holds: Vec<u32> = Vec::new();
                     if let Some(t) = tag.tree() {
                         for r in &t.raws {
-                            let h = r.hex();
+                            let h = b.raw(&r.hex());
                             if !holds.contains(&h) {
                                 holds.push(h);
                             }
                         }
                     }
-                    Edges {
-                        uses: tag.references(),
-                        holds,
-                    }
+                    let uses = tag.references().iter().map(|u| b.key(u)).collect();
+                    (uses, holds)
                 });
             match edges {
-                Ok(e) => ix.files.insert(id, e),
+                Ok(e) => b.uses.insert(id, e),
                 Err(e) => {
-                    ix.problems.push(format!("{stem}: {key}: {e}"));
-                    ix.files.insert(id, Edges::default())
+                    b.problems.push(format!("{stem}: {key}: {e}"));
+                    b.uses.insert(id, (Vec::new(), Vec::new()))
                 }
             };
         }
-        ix.maps.insert(stem.clone(), entry);
+        b.maps.insert(stem.clone(), entry);
         progress(n + 1, stems.len());
     }
     // The catalogue says which files are one asset; a stale or missing one
@@ -713,12 +1062,11 @@ pub fn build(root: &Path, progress: &dyn Fn(usize, usize)) -> Result<Index, Stri
     {
         for a in &c.assets {
             for m in &a.maps {
-                ix.assets.insert((m.clone(), a.key.clone()), a.hash.clone());
+                b.asset(m, &a.key, &a.hash);
             }
         }
     }
-    ix.derive();
-    Ok(ix)
+    Ok(b.finish())
 }
 
 /// The Index of the tree at `root`: read from `dir` when it is for this

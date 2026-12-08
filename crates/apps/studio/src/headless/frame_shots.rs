@@ -273,7 +273,6 @@ fn the_frame_screens_render_with_one_shape() {
         // The ramp picked: a hop to its node, whose bench holds its form,
         // material and size, and whose row the placement picker marks.
         app.blockout.selected = Some("ramp".into());
-        h.studio.viewport.blockout_textured.wait();
         shot(&mut h, &mut app, &dir, "0c-block-out-brush");
         assert_eq!(
             app.frame.chain.current().map(|l| l.address.clone()),
@@ -358,35 +357,6 @@ fn the_frame_screens_render_with_one_shape() {
         assert!(!labels(&h, "bridge-1  (3)").is_empty(), "the bridge is a group node in the picker");
         h.step(&mut app, &Step::Key(dear_imgui_rs::Key::Escape, 1)).unwrap();
         app.filter.clear();
-
-        // Real graphics (blockout.md, "Base textures", "Lighting"): the
-        // starter materials on the level's roles, each shader a picture of the
-        // test's own making (no disc here), lit by Quick with the sun's shadows.
-        // The Draft stood until this was ready.
-        {
-            use crate::viewport::blockout_textured::{Looks, tests::fixture_resolution};
-            let mut doc = app.blockout.doc().cloned().expect("the document");
-            for (role, m) in [("floor", "starter/human_floor"), ("wall", "starter/human_wall"), ("trim", "starter/human_trim")] {
-                doc.materials.insert(role.to_owned(), m.to_owned());
-            }
-            app.blockout_edit(|_| Ok((doc.clone(), "starter materials".to_owned(), ()))).expect("the materials are set");
-            app.blockout.selected = None;
-            assert!(app.blockout.preview.built.is_some(), "still builds: {:?}", app.blockout.preview.error);
-            shot(&mut h, &mut app, &dir, "0f-block-out-textured");
-            let built = app.blockout.preview.built.clone().expect("built");
-            let rev = app.blockout.preview_rev();
-            h.studio.viewport.blockout_textured.start(rev, built.clone(), Looks::Made(fixture_resolution(&built)), None);
-            h.studio.viewport.blockout_textured.wait();
-            shot(&mut h, &mut app, &dir, "0f-block-out-textured");
-            let shown = h.studio.viewport.blockout_textured.shown.clone().expect("the textured preview was drawn");
-            assert_eq!(shown.textured, shown.shaders, "{shown:?}");
-            // Floor and wall faces only: the courtyard has no trim.
-            assert!(shown.shaders >= 2, "{shown:?}");
-            assert!(shown.quick.is_some(), "Quick light: {:?}", shown.quick_error);
-            let rendered = h.viewport(&mut app, 2).expect("the World");
-            let mean = ViewportShot::mean(&rendered.rendered);
-            assert!(mean.iter().any(|&c| c > 20.0), "the World is lit: {mean:?}");
-        }
 
         // Leaving the mode drops the pick and the bench goes back to the level.
         app.blockout_set_mode(false, None).expect("the mode turns off");
@@ -599,6 +569,7 @@ fn the_properties_panel_draws_every_kind_with_one_set_of_controls() {
 /// label sits beside the flag's bracket and clear of the gizmo, in Move
 /// and in Rotate; two weapons share one bracket and a count. Screenshots
 /// go in [`out_dir`].
+#[cfg(unix)]
 #[test]
 fn the_selected_flag_shows_the_gizmo_and_a_clear_label() {
     use crate::viewport::{GizmoOp, gizmo_look};
@@ -613,6 +584,8 @@ fn the_selected_flag_shows_the_gizmo_and_a_clear_label() {
     let mut app = App::new();
     app.set_data_root(t.0.join("data"));
     app.dispatch(Action::OpenSource(t.map("example")));
+    // The gizmo and the label draw over the game's picture.
+    let _world = super::tests::world_picture(&mut h, &mut app, "gizmo-shots");
     app.dispatch(Action::Select(Some((NetgameFlags, 0))));
     app.dispatch(Action::FocusSelected);
     for (op, name) in [(GizmoOp::Translate, "12-gizmo-flag-move"), (GizmoOp::Rotate, "12-gizmo-flag-rotate")] {
@@ -845,51 +818,6 @@ fn the_repository_is_a_tree_with_the_tags_fields_and_links() {
     h.scene.find("###tag-links-all").expect("the Links section is in the tag form");
     h.scene.find("##tag-path-copy").expect("the path row has a copy button");
     assert!(h.scene.find("###tag-links-References").is_err(), "no References fold beside Links");
-    drop(turn);
-}
-
-/// On the owner's disc: the courtyard in each set's own shaders, drawn
-/// through the viewport as the window draws it (the document's base, else
-/// the map its set was picked from), one PNG per set,
-/// `0f-block-out-textured-<set>.png`. Run with
-/// `cargo xtask test -p studio -- --ignored disc_the_block_out`.
-#[test]
-#[ignore = "needs disc/halo2.iso (or $H2_DISC)"]
-fn disc_the_block_out_draws_with_each_sets_real_shaders() {
-    let turn = ONE_CONTEXT.lock().unwrap_or_else(|e| e.into_inner());
-    let Ok(mut h) = Headless::new([1440.0, 900.0], 1.0) else {
-        return;
-    };
-    let dir = out_dir();
-    let _ = std::fs::create_dir_all(&dir);
-    let t = crate::app::shell_tests::Temp::new("frame-shots-disc");
-    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../..");
-    let iso = std::env::var_os("H2_DISC").map_or_else(|| root.join("disc/halo2.iso"), PathBuf::from);
-    let mut app = App::new();
-    app.set_data_root(t.0.join("data"));
-    app.dispatch(Action::OpenSource(iso));
-    for set in ["human", "covenant", "forerunner"] {
-        let mut doc = starter_map::Template::named("courtyard")
-            .expect("the courtyard template")
-            .structure
-            .expect("a structure");
-        for role in ["floor", "wall", "trim"] {
-            doc.materials.insert(role.to_owned(), format!("starter/{set}_{role}"));
-        }
-        app.blockout.open_in_memory("yard", doc, Some(example_gauges()));
-        *app.session.camera_mut() = scenario_edit::geometry::Camera {
-            target: [0.0, 0.0, 0.0],
-            distance: 26.0,
-            ..Default::default()
-        };
-        h.screenshot(&mut app, 3, &dir.join(format!("0f-block-out-draft-{set}.png"))).unwrap();
-        h.studio.viewport.blockout_textured.wait();
-        h.screenshot(&mut app, 3, &dir.join(format!("0f-block-out-textured-{set}.png"))).unwrap();
-        let shown = h.studio.viewport.blockout_textured.shown.clone().expect("the textured preview was drawn");
-        assert_eq!(shown.missing, Vec::<String>::new(), "{set}: {shown:?}");
-        assert!(shown.shaders >= 3 && shown.textured == shown.shaders, "{set}: {shown:?}");
-        assert!(shown.quick.is_some(), "{set}: {:?}", shown.quick_error);
-    }
     drop(turn);
 }
 

@@ -107,8 +107,6 @@ pub struct PlayUi {
     launch_search: String,
     /// The World source last taken up from or written to `App::frame`.
     world_seen: Source,
-    compare: bool,
-    wipe: f32,
     /// The VR workspace's scene picker: its search and tab.
     vr_picker: super::chain_row::LevelPicker,
 }
@@ -124,8 +122,6 @@ impl Default for PlayUi {
             preview_kind: None,
             launch_search: String::new(),
             world_seen: Source::Draft,
-            compare: false,
-            wipe: 0.5,
             vr_picker: Default::default(),
         }
     }
@@ -425,6 +421,7 @@ impl PlayUi {
         if app.session.map_name().is_none() {
             return;
         }
+        lighting_chip(ui, app);
         let revision = app.session.world_rev();
         if self.preview_kind.is_none_or(|(seen, _)| seen != revision) {
             let kind = app.session.source().and_then(|source| source.open().ok())
@@ -550,30 +547,32 @@ impl PlayUi {
         gpu: &mut Gpu<'_>,
         viewport: &mut ViewportView,
         hint: &mut Option<String>,
+        cancel: bool,
+        actions: &mut Vec<crate::app::Action>,
     ) {
-        viewport.hide_surface();
         // One home per control (docs/apps/studio/frame.md, "One World"):
         // Shading and Lighting are in View, the camera in Camera, and the
         // game's details in the Jobs drawer (`PlayUi::game_details`).
         // Walk here and Launch are on the strip; a click on the Spartan's
         // picture takes control and Escape gives it back.
         let view = self.play.displayed_link(app);
-        let header = self.picture_header(&view);
-        let wipe = (self.compare && !app.pairing.input.captured() && !self.play.vr.on())
-            .then_some(&mut self.wipe);
         let still = view.paused
             || self.play.status.as_ref().is_some_and(|s| s.at.paused)
             || app.pairing.play_state == crate::play::warm::PlayState::Warm;
-        self.game_view.draw(ui, app, &header, gpu, viewport, wipe, still);
+        self.game_view.draw(ui, app, gpu, viewport, still, cancel, actions);
         self.walk_key(ui, app, ui.is_window_hovered());
-        if let Some(armed) = viewport.tool_hint() && ui.is_window_hovered() {
+        if viewport.hovered() || viewport.looking() {
+            *hint = Some(viewport.tool_hint().unwrap_or_else(|| {
+                "RMB look and fly · Alt+LMB orbit · MMB drag pan, click pie · Shift+A add · G R S transform".into()
+            }));
+        } else if let Some(armed) = viewport.tool_hint() && ui.is_window_hovered() {
             *hint = Some(armed);
         }
     }
 
     /// The game's details, in the Jobs drawer beside the edits waiting for
     /// it: what Play starts in, the game's own overlays, the session, bots,
-    /// player, VR bench and the renderer comparison.
+    /// player and VR bench.
     fn game_details(&mut self, ui: &Ui, app: &mut App) {
         let view = self.play.displayed_link(app);
         if view.own.is_none() && !view.paired {
@@ -587,7 +586,6 @@ impl PlayUi {
             overlay_menu(ui, app);
         }
         self.details(ui, app, &view);
-        super::controls::toggle(ui, "Compare renderers", "level-compare", &mut self.compare);
     }
 
     fn details(&mut self, ui: &Ui, app: &mut App, view: &LinkView) {
@@ -671,17 +669,6 @@ impl PlayUi {
             app.pairing.modes.set(&document, chosen);
             ui.close_current_popup();
         }
-    }
-
-    /// The game's map and phase, and the link plate's state, above the picture.
-    fn picture_header(&self, view: &LinkView) -> String {
-        let at = self.play.status.as_ref().map(|s| &s.at);
-        format!(
-            "{} · {} · {}",
-            at.and_then(|a| a.map.as_deref()).unwrap_or("No map yet"),
-            at.map_or("", |a| phase_label(a.phase, a.paused)),
-            view.text,
-        )
     }
 
     fn session(&mut self, ui: &Ui, app: &mut App, view: &LinkView) {
@@ -899,13 +886,17 @@ impl PlayUi {
     }
 
     /// G over the World: **Walk here** at the point under the cursor (else
-    /// the camera's spot), while the level's game is at rest.
+    /// the camera's spot), while the level's game is at rest and nothing
+    /// is selected to grab.
     fn walk_key(&mut self, ui: &Ui, app: &mut App, over: bool) {
         let held = app.pairing.held && matches!(app.game_at(), crate::app::world::GameAt::Here);
-        // G is the mesh tool's grab while a model is in edit mode.
+        // G is the mesh tool's grab while a model is in edit mode, and
+        // the World's Grab while a placement is selected.
         let editing_mesh = app.modeling.session.active.is_some();
+        let grab = app.session.selected_transform().is_some();
         if over
             && !editing_mesh
+            && !grab
             && held
             && !app.pairing.input.captured()
             && !ui.io().want_text_input()
@@ -923,6 +914,27 @@ impl PlayUi {
 /// play, each picked from a list (`Play::bots`, `h2 play --editor --bots N`).
 /// The choice applies at the next start; `bots.add` and `bots.remove`
 /// change a running game's.
+/// The World's "Lighting out of date" chip, up once edits settle, hidden
+/// while a game is played and back after Stop (`Auto::ask_up`): **Bake** starts them, Esc or the
+/// close mark drops the ask and bakes nothing.
+fn lighting_chip(ui: &Ui, app: &mut App) {
+    if !app.light_bake.auto.ask_up(crate::app::light_bake_auto::now_ms()) {
+        return;
+    }
+    super::controls::readout(ui, crate::app::light_bake_auto::ASK_WORDS, None);
+    ui.same_line();
+    if super::controls::ghost(ui, "Bake", "lighting-ask-bake") {
+        app.light_bake_ask_accept();
+    }
+    ui.set_item_tooltip("Bake the lighting now");
+    ui.same_line();
+    let esc = !ui.io().want_text_input() && ui.is_key_pressed(Key::Escape);
+    if super::controls::ghost(ui, icon::CLOSE, "lighting-ask-dismiss") || esc {
+        app.light_bake_ask_dismiss();
+    }
+    ui.set_item_tooltip("Leave it; nothing bakes until you ask (Esc)");
+}
+
 fn bots_picker(ui: &Ui, play: &mut Play) {
     use boot::editor_bots::{Difficulty, Request};
     let count = play.bots.map_or(0, |b| b.count);

@@ -131,6 +131,43 @@ pub struct Pending {
     /// The batch went in grouped ([`crate::group`]): the input index of the
     /// ray each hit is for.
     order: Option<Vec<u32>>,
+    /// The time the batch's rays took to upload to the device.
+    upload: Duration,
+    /// The time to bind, record and submit its dispatch (a paced batch's
+    /// pieces, their waits and rests too).
+    dispatch: Duration,
+}
+
+impl Pending {
+    /// The time [`Tracer::submit_grouped`] spent putting the rays on the device.
+    pub fn upload(&self) -> Duration {
+        self.upload
+    }
+
+    /// The time it spent binding, recording and submitting the dispatch.
+    pub fn dispatch(&self) -> Duration {
+        self.dispatch
+    }
+}
+
+/// A batch's rays put in the walk's order ([`Tracer::group`]), made ahead of
+/// the submit so the CPU groups the next batch while the device traces the
+/// current one.
+#[derive(Default)]
+pub struct Grouped {
+    /// The rays in the grouped order; `None` for a batch too small to group
+    /// (submitted as it came).
+    rays: Option<Vec<Ray>>,
+    /// The input index of the ray each hit is for.
+    order: Option<Vec<u32>>,
+}
+
+impl Grouped {
+    /// The input index of the ray each grouped position holds (`None` for a
+    /// batch submitted as it came).
+    pub(crate) fn order(&self) -> Option<&[u32]> {
+        self.order.as_deref()
+    }
 }
 
 /// What [`Tracer::collect`] spent: waiting for the device, and copying the
@@ -468,7 +505,86 @@ impl Tracer {
         out
     }
 
+    /// `rays` in the order the walk likes ([`crate::group`]), for
+    /// [`Tracer::submit_grouped`]. Needs no device and no turn: it runs on
+    /// every core while a batch traces.
+    pub fn group(&self, rays: &[Ray]) -> Grouped {
+        if rays.len() < crate::group::MIN {
+            return Grouped::default();
+        }
+        let order = crate::group::order(rays, self.bounds.0, self.bounds.1);
+        let moved = crate::group::gather(rays, &order);
+        Grouped {
+            rays: Some(moved),
+            order: Some(order),
+        }
+    }
+
+    /// [`Tracer::submit`] with the rays already grouped by [`Tracer::group`]
+    /// (`grouped` made from these `rays`).
+    pub fn submit_grouped(&self, rays: &[Ray], grouped: Grouped) -> Pending {
+        self.submit_grouped_with(rays, grouped, false)
+    }
+
+    /// [`Tracer::submit_grouped`] with the hits left on the device: no copy
+    /// to the read-back buffer and no map, so no [`Tracer::collect`]. The
+    /// batch's rays and hits stay in [`Tracer::with_resident`]'s buffers, in
+    /// the grouped order, until the next batch is submitted; work the caller
+    /// submits after this (the transport's fold, `gpu_fold`) runs after the
+    /// trace on the queue. Not for a paced share, whose pieces share the
+    /// front of the buffers.
+    pub(crate) fn submit_resident(&self, rays: &[Ray], grouped: Grouped) -> Pending {
+        assert!(!crate::pace::paced(), "a resident batch is not paced");
+        assert!(rays.len() <= BATCH, "a batch is at most {BATCH} rays");
+        let Grouped { rays: moved, order } = grouped;
+        let rays = moved.as_deref().unwrap_or(rays);
+        let count = u32::try_from(rays.len()).expect("a batch is under 4 G rays");
+        let mut scratch = self.scratch.lock().expect("the trace's buffers");
+        if rays.is_empty() {
+            return Pending {
+                count: 0,
+                index: None,
+                order: None,
+                upload: Duration::ZERO,
+                dispatch: Duration::ZERO,
+            };
+        }
+        if scratch.as_ref().is_none_or(|s| s.rays < rays.len()) {
+            *scratch = None;
+            *scratch = Some(Scratch::new(&self.device, rays.len()));
+        }
+        let s = scratch.as_ref().expect("made above");
+        let started = Instant::now();
+        self.queue.write_buffer(&s.input, 0, bytemuck::cast_slice(rays));
+        let upload = started.elapsed();
+        let bound = self.bind(&s.input, &s.hits, count);
+        let mut encoder = self.device.create_command_encoder(&Default::default());
+        self.record(&mut encoder, &bound);
+        let index = self.queue.submit([encoder.finish()]);
+        Pending {
+            count: rays.len(),
+            index: Some(index),
+            order,
+            upload,
+            dispatch: started.elapsed().saturating_sub(upload),
+        }
+    }
+
+    /// `f` given the ray and hit buffers of the batch last
+    /// [`Tracer::submit_resident`]ed (both in its grouped order).
+    pub(crate) fn with_resident<R>(&self, f: impl FnOnce(&wgpu::Buffer, &wgpu::Buffer) -> R) -> R {
+        let scratch = self.scratch.lock().expect("the trace's buffers");
+        let s = scratch.as_ref().expect("a resident batch has its buffers");
+        f(&s.input, &s.hits)
+    }
+
     fn submit_with(&self, rays: &[Ray], any: bool) -> Pending {
+        assert!(rays.len() <= BATCH, "a batch is at most {BATCH} rays");
+        let grouped = self.group(rays);
+        self.submit_grouped_with(rays, grouped, any)
+    }
+
+    fn submit_grouped_with(&self, rays: &[Ray], grouped: Grouped, any: bool) -> Pending {
         assert!(rays.len() <= BATCH, "a batch is at most {BATCH} rays");
         let mut scratch = self.scratch.lock().expect("the trace's buffers");
         assert!(
@@ -480,18 +596,12 @@ impl Tracer {
                 count: 0,
                 index: None,
                 order: None,
+                upload: Duration::ZERO,
+                dispatch: Duration::ZERO,
             };
         }
-        let order = (rays.len() >= crate::group::MIN)
-            .then(|| crate::group::order(rays, self.bounds.0, self.bounds.1));
-        let grouped;
-        let rays = match &order {
-            Some(o) => {
-                grouped = crate::group::gather(rays, o);
-                grouped.as_slice()
-            }
-            None => rays,
-        };
+        let Grouped { rays: moved, order } = grouped;
+        let rays = moved.as_deref().unwrap_or(rays);
         let count = u32::try_from(rays.len()).expect("a batch is under 4 G rays");
         if scratch.as_ref().is_none_or(|s| s.rays < rays.len()) {
             // The old buffers go before the new ones are made.
@@ -500,10 +610,13 @@ impl Tracer {
         }
         let s = scratch.as_mut().expect("made above");
         let size = (rays.len() * std::mem::size_of::<Record>()) as u64;
+        let started = Instant::now();
+        let mut upload = Duration::ZERO;
         let index = if crate::pace::paced() {
             self.submit_paced(s, rays, any)
         } else {
             self.queue.write_buffer(&s.input, 0, bytemuck::cast_slice(rays));
+            upload = started.elapsed();
             let bound = self.bind(&s.input, &s.hits, count);
             let mut encoder = self.device.create_command_encoder(&Default::default());
             if any {
@@ -522,6 +635,8 @@ impl Tracer {
             count: rays.len(),
             index: Some(index),
             order,
+            upload,
+            dispatch: started.elapsed().saturating_sub(upload),
         }
     }
 

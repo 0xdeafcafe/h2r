@@ -229,9 +229,11 @@ level's superbounce spots in the game, a Spartan to each spot, and shows
 the engine's verdict as it comes:
 
 ```
- Bounce strips | Crouch spots     Unproven spots | All known spots | Selected spot
- Spartans [15]     24 spots to try             [Run]
- Trial 120 of 360 on 15 Spartans
+ Kind  Bounce strips | Crouch spots
+ Try   Unproven spots | All known spots | Selected spot
+ Spartans [15]
+ 24 spots to try   [Run]
+ 7 of 24 spots tried
  Spot                 Tries   Result   Best
  (12.0, 4.1, -1.2)    15 of 15 proven  launch 6.3 from 2.5
  (-3.0, 8.0, 0.4)      6 of 15 trying
@@ -240,11 +242,12 @@ the engine's verdict as it comes:
 
 | Part | What it does |
 |---|---|
-| Choices | the kind (`drop` onto a strip, or `crouch`), the scope (spots not proven, every known spot, the spot selected in the World) and the Spartans (1 to 15: a game seats 15 bots). A run holds at most 26 strips or 66 crouch spots (the game's 400 trials a batch); the rest wait for another run, best score first |
-| Run | with no game paired, launches Superbounce with that many bots seated (`Pairing::bots_next`, the Game panel's Bots, a System Link lobby on this Mac) and starts when the game says its scan is ready; with a game already paired it asks at once and waits 15 s. It calls `superbounce.verify {kind, near, seats, save: false}`: the spots by where they stand (`near`), so Studio never depends on the game's scan order |
+| Choices | **Kind** (hover: what to try) is the kind (`drop` onto a strip, or `crouch`), **Try** is the scope (spots not proven, every known spot, the spot selected in the World) and the Spartans (1 to 15: a game seats 15 bots). A run holds at most 26 strips or 66 crouch spots (the game's 400 trials a batch); the rest wait for another run, best score first |
+| Run | does what it needs by itself and shows each step as a plain line: "Starting the game with the Spartans seated...", "Scanning the map for spots...", "Dropping 15 Spartans..." (crouch: "Sending"), then "3 of 7 spots tried". A game that answers `no spot scan of this map` is not a failure: Studio sends `superbounce.set {on: true}` once (the mode Walk here with Superbounce turns on, `app::simulation::mode_params`) and retries the start until the scan is ready or the wait ends. With no game paired, launches Superbounce with that many bots seated (`Pairing::bots_next`, the Game panel's Bots, a System Link lobby on this Mac) and starts when the game says its scan is ready; with a game already paired it asks at once and waits 15 s. It calls `superbounce.verify {kind, near, seats, save: false}`: the spots by where they stand (`near`), so Studio never depends on the game's scan order |
 | Watching | the game keeps running: the Spartans are teleported over each strip and fall into the cracks, in the Game panel's picture or its free camera. Studio polls `superbounce.verify_status {brief}` four times a second on its own thread |
 | World | each spot's post takes a state as its trials report, on the **Bot superbounce spots** layer: training (amber) while a Spartan is on it or it has tries, proven (green) when one launched, failed (dark red) when all its trials ran and none did; a waiting spot keeps its colour (`Session::set_spot_states`) |
 | Table | spot, tries (done of planned), result and best (a drop's launch speed and the height it fell from; a crouch's distance out); a click frames the spot in the World and selects it |
+| Failures | a real failure says what failed and what to press ("... Press Run to try again.", `plain_failure`). It is a message area (`ui::message::line`: one line inside the card, an ellipsis, the whole text as the tooltip, a click copies it); the steps wrap inside the card, at most `ui::message::MAX_WIDTH` wide |
 | Stop | `superbounce.verify_cancel`: the Spartans are let go and nothing is written |
 | Save | after a finished run: `superbounce.verify_save` writes the proven and failed spots to the map's verified file, which the scan, the HUD and the bots read |
 

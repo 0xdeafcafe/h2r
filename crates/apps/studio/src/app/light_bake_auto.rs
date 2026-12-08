@@ -30,6 +30,11 @@ pub fn now_ms() -> u64 {
     std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_millis() as u64)
 }
 
+/// The foot line while a game is played with edits waiting.
+const WAITING_WORDS: &str = "Lighting out of date \u{b7} waits for Stop";
+/// The foot line, and the chip's words, after Stop with edits waiting.
+pub const ASK_WORDS: &str = "Lighting out of date";
+
 /// Where a BSP's bundle stands against the inputs now.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Bundle {
@@ -49,7 +54,9 @@ pub struct Scan {
 
 /// The background bake's state on the app.
 pub struct Auto {
-    /// Bake in the background (`lighting.bake.auto`).
+    /// Bake by itself in the background (`lighting.bake.auto {enabled}`):
+    /// an opt-in, off by default. Off, dirty work asks (the World's chip)
+    /// and nothing starts until Bake is pressed.
     pub enabled: bool,
     sched: Option<Scheduler>,
     map: Option<String>,
@@ -63,12 +70,25 @@ pub struct Auto {
     /// Bake jobs the scheduler started that [`App::light_bake_settle`] has
     /// not yet handed on.
     pub config: Config,
+    /// Studio's game is being played (booting or playing): the scheduler
+    /// starts nothing.
+    pub playing: bool,
+    /// This tick holds the scheduler (a game is played, or baking waits to
+    /// be asked for), as against the user's Cancel, which holds it too.
+    gate: bool,
+    /// The chip's Bake was pressed: the dirty work runs, then the scheduler
+    /// is held again.
+    asked: bool,
+    /// The chip was dismissed: it stays down until new edits or the next Play.
+    dismissed: bool,
+    /// When the last edit was taken in (the chip waits for it to settle).
+    last_edit_ms: u64,
 }
 
 impl Default for Auto {
     fn default() -> Self {
         Self {
-            enabled: true,
+            enabled: false,
             sched: None,
             map: None,
             last: None,
@@ -76,6 +96,11 @@ impl Default for Auto {
             next_scan_ms: 0,
             scan_error: None,
             config: Config::default(),
+            playing: false,
+            gate: false,
+            asked: false,
+            dismissed: false,
+            last_edit_ms: 0,
         }
     }
 }
@@ -107,13 +132,37 @@ impl Auto {
                 })
                 .collect();
             sched.edited(&edits, now_ms);
+            self.last_edit_ms = now_ms;
+            self.dismissed = false;
             self.sched = Some(sched);
             self.map = Some(map.to_owned());
         } else if let (Some(sched), Some(last)) = (self.sched.as_mut(), self.last.as_ref()) {
             sched.set_bsps(bsps);
-            sched.edited(&bake_dirty::diff(Some(last), &scan.inputs, areas), now_ms);
+            let edits = bake_dirty::diff(Some(last), &scan.inputs, areas);
+            if !edits.is_empty() {
+                self.last_edit_ms = now_ms;
+                self.dismissed = false;
+            }
+            sched.edited(&edits, now_ms);
         }
         self.last = Some(scan.inputs);
+    }
+
+    /// Whether the World's "Lighting out of date" chip is up: work is dirty
+    /// and settled, no game is played, nothing was asked for, and the chip
+    /// was not dismissed. Only when baking waits to be asked for.
+    pub fn ask_up(&self, now_ms: u64) -> bool {
+        !self.enabled
+            && !self.playing
+            && !self.asked
+            && !self.dismissed
+            && now_ms.saturating_sub(self.last_edit_ms) >= self.config.debounce_ms
+            && self.dirty()
+    }
+
+    /// Dirty work waits.
+    pub fn dirty(&self) -> bool {
+        self.sched.as_ref().is_some_and(|s| !s.dirty().is_clean())
     }
 
     /// The foot line's words, if the level is being kept.
@@ -243,7 +292,7 @@ impl App {
     /// or the recipe changed, and ticks the scheduler. Called each frame.
     pub fn light_bake_auto_tick(&mut self, now_ms: u64) {
         // The queue owns the GPU while it runs; the background bake waits.
-        if !self.light_bake.auto.enabled || self.light_bake.queue.active() {
+        if self.light_bake.queue.active() {
             return;
         }
         let Some(map) = self.light_bake_map(None) else { return };
@@ -260,10 +309,51 @@ impl App {
                 Err(e) => auto.scan_error = Some(e),
             }
         }
+        let playing = matches!(self.pairing.play_state, crate::play::warm::PlayState::Booting | crate::play::warm::PlayState::Playing);
+        if playing && !auto.playing {
+            // Play: nothing starts while the game runs; a piece under way is
+            // stopped and stays dirty, to come back as the chip after Stop.
+            auto.asked = false;
+            auto.dismissed = false;
+            let running = auto.sched.as_ref().is_some_and(|s| s.status(now_ms, &NoAreas, None).running.is_some());
+            if running && let Some(job) = self.light_bake.running_job() {
+                let _ = self.light_bake_stop(job);
+            }
+        }
+        auto.playing = playing;
+        // Held while a game is played, and unless baking runs by itself or
+        // was asked for (the chip's Bake): then the scheduler is let go.
+        let want_hold = playing || !(auto.enabled || auto.asked);
         if let Some(sched) = auto.sched.as_mut() {
+            if want_hold && !sched.held() {
+                sched.hold();
+                auto.gate = true;
+            } else if !want_hold && auto.gate {
+                sched.resume();
+                auto.gate = false;
+            }
             sched.tick(now_ms, &mut JobRunner(self), &NoAreas, None);
+            // The asked-for bake is done (or failed): the next edits ask again.
+            let st = sched.status(now_ms, &NoAreas, None);
+            let failed = matches!(st.phase, level_light::bake_sched::Phase::Failed(_)) && !sched.held();
+            if auto.asked && (failed || (sched.dirty().is_clean() && st.running.is_none())) {
+                auto.asked = false;
+            }
         }
         self.light_bake.auto = auto;
+    }
+
+    /// The chip's **Bake**: the dirty work runs now, whatever the game was.
+    pub fn light_bake_ask_accept(&mut self) {
+        let auto = &mut self.light_bake.auto;
+        auto.asked = true;
+        auto.dismissed = false;
+    }
+
+    /// The chip's Esc or ✕: nothing bakes until asked (the chip is back
+    /// after new edits or the next Stop).
+    pub fn light_bake_ask_dismiss(&mut self) {
+        self.light_bake.auto.dismissed = true;
     }
 
     /// `lighting.bake.status`: the background bake as the agent API says it.
@@ -278,6 +368,22 @@ impl App {
             Some(s) => s.status(now_ms, &NoAreas, None).json(),
             None => json!({"phase": "no_level", "words": null}),
         };
+        // Held: a game is played (waiting for Stop), or baking waits to be asked for.
+        if auto.gate && auto.dirty() {
+            let (phase, words) = if auto.playing {
+                ("waiting_for_stop", WAITING_WORDS)
+            } else if auto.ask_up(now_ms) {
+                ("asking", ASK_WORDS)
+            } else if auto.dismissed {
+                ("held", ASK_WORDS)
+            } else {
+                ("settling", ASK_WORDS)
+            };
+            v["phase"] = json!(phase);
+            v["words"] = json!(words);
+        }
+        v["playing"] = json!(auto.playing);
+        v["ask"] = json!(auto.ask_up(now_ms));
         v["enabled"] = json!(auto.enabled);
         v["map"] = json!(auto.map);
         v["scan_error"] = json!(auto.scan_error);
@@ -289,10 +395,11 @@ impl App {
 
     /// The foot line of the Environment tool: the bake's state in words.
     pub fn light_bake_words(&self, now_ms: u64) -> Option<String> {
-        if !self.light_bake.auto.enabled {
-            return None;
+        let auto = &self.light_bake.auto;
+        if auto.gate && auto.dirty() {
+            return Some(if auto.playing { WAITING_WORDS } else { ASK_WORDS }.to_owned());
         }
-        self.light_bake.auto.words(now_ms)
+        auto.words(now_ms)
     }
 
     /// Pins the background bake's mode (`None`: by the level's size).

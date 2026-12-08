@@ -4,12 +4,11 @@
 //! as a texture once per pair and drawn with no copy; a ring frame is
 //! uploaded to a texture of the panel's own (`play::picture`).
 //!
-//! With a pose Studio sent (Free and Editor cameras), the picture is
-//! edited like the viewport: the viewport's toolbar sits over it, and its
-//! tools (select, the gizmo, place, draw a trigger volume, delete,
-//! duplicate, what is shown) take the picture's clicks through the same
-//! code (`viewport::tools`) while the game does not hold the input
-//! (docs/apps/studio/game-view.md, "Editing in the panel"). An armed Forge
+//! With a pose Studio sent (the Placed and Free cams), the picture is the
+//! World's one editing surface: `ViewportView::draw` draws every overlay
+//! over it with the pose's camera and runs every tool's input on it while
+//! the game does not hold the input (docs/apps/studio/game-view.md,
+//! "Editing in the panel"). An armed Forge
 //! palette item is one of those tools; without a pose (Player, or an
 //! attached game) its ray comes from the game's camera sample for the
 //! displayed frame instead.
@@ -20,6 +19,7 @@ use std::time::Instant;
 use dear_imgui_rs::{Key, MouseButton, TextureId, Ui};
 use input::bindings::MouseButton as PadMouse;
 use dear_imgui_wgpu::ExternalTextureId;
+#[cfg(test)]
 use scenario_edit::geometry::Camera;
 
 use crate::app::App;
@@ -27,7 +27,7 @@ use crate::play::camera::Mode;
 use crate::play::input::{Frame, PadSample};
 use crate::play::picture::{Frame as PictureFrame, Picture, State, Stats, SurfaceFrame, SurfacePair};
 use crate::theme;
-use crate::viewport::{GizmoSurface, Gpu, Pointer, Press, ViewportView};
+use crate::viewport::{GizmoSurface, Gpu, Pointer, Press, ViewportView, World};
 
 struct Texture {
     texture: wgpu::Texture,
@@ -61,18 +61,18 @@ pub struct GameViewUi {
 }
 
 impl GameViewUi {
-    /// Draws the picture, or why there is none. `header` is the game's map,
-    /// phase and the link plate's state.
+    /// Draws the picture, or why there is none. The game's state is the
+    /// bar's chip alone: no line of it above the picture.
     /// `viewport` lends the picture its tools, its gizmo and its settings.
     pub(super) fn draw(
         &mut self,
         ui: &Ui,
         app: &mut App,
-        header: &str,
         gpu: &mut Gpu<'_>,
         viewport: &mut ViewportView,
-        wipe: Option<&mut f32>,
         still: bool,
+        cancel: bool,
+        actions: &mut Vec<crate::app::Action>,
     ) {
         let now = Instant::now();
         if app.pairing.picture.is_none() {
@@ -82,8 +82,8 @@ impl GameViewUi {
             ui.text_disabled("Start a game to see its picture.");
             return;
         }
-        ui.text(header);
         let Some(picture) = app.pairing.picture.as_mut() else { return };
+        picture.show(now);
         picture.poll(now);
         let stats = picture.stats(now);
         self.line = line(&stats, still);
@@ -102,17 +102,6 @@ impl GameViewUi {
         if let Some(texture) = texture {
             let frame = picture.frame().expect("uploaded frame");
             let (w, h) = (frame.width, frame.height);
-            let comparison = wipe.map(|wipe| (wipe, comparison_camera(app, stats.tick, [w, h])));
-            let aligned = comparison.and_then(|(wipe, camera)| match camera {
-                Ok(camera) => Some((wipe, camera)),
-                Err(why) => {
-                    ui.text_disabled(why);
-                    None
-                }
-            });
-            if aligned.is_some() {
-                ui.text_disabled("Drag to wipe between Viewport (left) and Game (right)");
-            }
             let avail = ui.content_region_avail();
             let info_height = ui.text_line_height_with_spacing() + super::tool_options::footer_height(app);
             let room = [avail[0].max(1.0), (avail[1] - info_height).max(1.0)];
@@ -128,19 +117,7 @@ impl GameViewUi {
             let aspect = size[0] / size[1];
             let uv = crate::play::pane_size::cover(room, [w, h]);
             let origin = ui.cursor_screen_pos();
-            let comparison_pose = aligned.as_ref().map(|(_, camera)| *camera);
-            if let Some((wipe, camera)) = aligned {
-                // Both textures have the frame's aspect; use one rectangle
-                // for both even when the dock area letterboxes the picture.
-                if let Some(editor) = viewport.comparison_texture(gpu, app, &camera, [w, h]) {
-                    draw_wipe(ui, editor, texture, origin, size, wipe);
-                } else {
-                    ui.text_disabled("The viewport render is unavailable");
-                    draw_picture(ui, texture, origin, size, uv);
-                }
-            } else {
-                draw_picture(ui, texture, origin, size, uv);
-            }
+            draw_picture(ui, texture, origin, size, uv);
             let hovered = ui.is_item_hovered();
             let mouse = ui.io().mouse_pos();
             let uv = if hovered {
@@ -148,7 +125,7 @@ impl GameViewUi {
             } else {
                 [0.5, 0.5]
             };
-            let camera = comparison_pose.or_else(|| app.pairing.view.drawn().map(|p| p.camera(aspect)));
+            let camera = app.pairing.view.drawn().map(|p| p.camera(aspect));
             let pointer = camera.map(|camera| Pointer::at(camera, uv, aspect))
                 .or_else(|| sampled_pointer(app, stats.tick, uv, aspect).ok());
             app.tool_options.shown = Some(crate::viewport::placing::ViewportSample {
@@ -157,11 +134,16 @@ impl GameViewUi {
                 hit: pointer.filter(|_| hovered && app.tool_options.readout)
                     .and_then(|p| app.session.surface_hit(&p.ray)),
             });
-            if comparison_pose.is_none() && !play_input(ui, app, hovered, origin, size) {
-                edit(ui, app, viewport, origin, size, hovered, stats.tick);
+            let drew = !play_input(ui, app, hovered, origin, size)
+                && edit(ui, app, gpu, viewport, origin, size, hovered, stats.tick, cancel, actions);
+            if !drew {
+                viewport.hide_surface();
             }
-        } else if stats.frames == 0 {
-            crate::ui::states::loading_step(ui, "Waiting for the game's first frame");
+        } else {
+            viewport.hide_surface();
+            if stats.frames == 0 {
+                crate::ui::states::loading_step(ui, "Waiting for the game's first frame");
+            }
         }
         let colour = match stats.state {
             State::Open => theme::OK,
@@ -360,64 +342,12 @@ fn surface_textures(_: &SurfacePair, _: &wgpu::Device) -> Result<[wgpu::Texture;
     Err("shared surfaces are macOS only".into())
 }
 
-/// The stream names the tick and camera rectangle in guest pixels. Only a
-/// single full-frame world view has the same normalized image coordinates.
-fn comparison_camera(app: &App, tick: Option<u64>, size: [u32; 2]) -> Result<Camera, &'static str> {
-    let sample = tick
-        .and_then(|tick| app.pairing.mirror.as_ref()?.at_tick(tick))
-        .ok_or("Waiting for the camera sample for this game frame")?;
-    if !app.pairing.matches_sample(app, &sample) {
-        return Err("Open the paired game's level to compare");
-    }
-    let mut world = sample.cameras.iter().filter(|v| {
-        agent_proto::live::VIEW_KINDS.get((v.key >> 16) as usize) != Some(&"first_person")
-    });
-    let view = world.next().ok_or("Waiting for a world camera")?;
-    if world.next().is_some() || !view.is_game() || Some(u64::from(view.scene_tick)) != tick {
-        return Err("Compare needs one matching game camera");
-    }
-    // The guest raster is 640 × 480 (native-render frame_graph::targets::GUEST).
-    // Require its whole rect and the same aspect in the captured picture.
-    let [x0, y0, x1, y1] = view.viewport;
-    if (x0, y0, x1, y1) != (0, 0, 480, 640) || u64::from(size[0]) * 3 != u64::from(size[1]) * 4 {
-        return Err("Compare needs a full-frame game view");
-    }
-    let mut camera = *app.session.camera();
-    crate::play::presence::game_view(&mut camera, view);
-    Ok(camera)
-}
-
 /// The game's picture filling `size` at `origin`: the frame's part `uv`
 /// (`pane_size::cover`), as one item the pointer hovers.
 fn draw_picture(ui: &Ui, texture: TextureId, origin: [f32; 2], size: [f32; 2], uv: [f32; 4]) {
     ui.invisible_button("##game-view-picture", size);
     let end = [origin[0] + size[0], origin[1] + size[1]];
     ui.get_window_draw_list().add_image(texture, origin, end, [uv[0], uv[1]], [uv[2], uv[3]], theme::IMAGE);
-}
-
-fn draw_wipe(
-    ui: &Ui,
-    editor: TextureId,
-    game: TextureId,
-    origin: [f32; 2],
-    size: [f32; 2],
-    wipe: &mut f32,
-) {
-    ui.invisible_button("##game-view-wipe", size);
-    if ui.is_item_active() && ui.is_mouse_down(MouseButton::Left) {
-        *wipe = ((ui.io().mouse_pos()[0] - origin[0]) / size[0]).clamp(0.0, 1.0);
-    }
-    let end = [origin[0] + size[0], origin[1] + size[1]];
-    let split = origin[0] + size[0] * *wipe;
-    let draw = ui.get_window_draw_list();
-    draw.add_image(game, origin, end, [0.0, 0.0], [1.0, 1.0], theme::IMAGE);
-    {
-        let _clip = draw.push_clip_rect(origin, [split, end[1]], true);
-        draw.add_image(editor, origin, end, [0.0, 0.0], [1.0, 1.0], theme::IMAGE);
-    }
-    draw.add_line([split, origin[1]], [split, end[1]], theme::IMAGE)
-        .thickness(2.0)
-        .build();
 }
 
 /// The keys the captured panel reads, by the W3C `code` the game's bindings
@@ -544,22 +474,25 @@ pub(crate) fn editable(captured: bool, posed: bool) -> bool {
     !captured && posed
 }
 
-/// Editing in the picture, drawn from the pose Studio last sent: the
-/// placements' captions (hidden behind the level), the gizmo and the
-/// selection's bracket and label over the selection, and the tools'
-/// presses. In Player there is
-/// no pose to draw from, so the picture is only shown, bar an armed Forge
-/// palette item, whose ray comes from the game's camera sample for the
-/// displayed frame (`tick`).
+/// Editing in the picture, drawn from the pose Studio last sent: the World's
+/// one draw path (`ViewportView::draw`) over the game's frame, with every
+/// overlay and tool. In Player there is no pose to draw from, so the
+/// picture is only shown, bar an armed Forge palette item, whose ray comes
+/// from the game's camera sample for the displayed frame (`tick`). Whether
+/// the World drew over the picture.
+#[allow(clippy::too_many_arguments)]
 fn edit(
     ui: &Ui,
     app: &mut App,
+    gpu: &mut Gpu<'_>,
     viewport: &mut ViewportView,
     origin: [f32; 2],
     size: [f32; 2],
     hovered: bool,
     tick: Option<u64>,
-) {
+    cancel: bool,
+    actions: &mut Vec<crate::app::Action>,
+) -> bool {
     let Some(pose) = app.pairing.view.drawn() else {
         // The Spartan's own view: Bot superbounce spots stay on the picture.
         if let Some(eye) = crate::play::spartan_eye(app) {
@@ -575,60 +508,32 @@ fn edit(
                     Err(e) => app.error(e),
                 }
             }
-            return;
+            return false;
         }
         if hovered {
             ui.set_item_tooltip("Choose Free cam in the Camera menu to edit in the picture");
         }
-        return;
+        return false;
     };
-    let aspect = size[0] / size[1].max(1.0);
-    let camera = pose.camera(aspect);
-    viewport.picture_overlays(ui, app, &camera, origin, size);
-    let captions = viewport.picture_labels(ui, app, &camera, origin, size);
-    let (over, using) = viewport.picture_gizmo(ui, app, &camera, origin, size);
-    viewport.picture_selection(ui, app, &camera, origin, size, &captions);
-    // Edit mode's wire and selection, over the game's picture.
-    viewport.mesh_overlay(ui, app, GizmoSurface::Picture, &camera, origin, size);
-    let io = ui.io();
-    let m = io.mouse_pos();
-    let uv = [(m[0] - origin[0]) / size[0], (m[1] - origin[1]) / size[1]];
-    let press = Press {
-        pressed: hovered
-            && !over
-            && !using
-            && !io.key_alt()
-            && ui.is_mouse_clicked(MouseButton::Left),
-        released: ui.is_mouse_released(MouseButton::Left),
-        extend: io.key_ctrl() || io.key_super(),
-        cancel: hovered && ui.is_key_pressed(Key::Escape),
-        double: hovered
-            && !over
-            && !using
-            && !io.key_alt()
-            && ui.is_mouse_double_clicked(MouseButton::Left),
+    let world = World {
+        origin,
+        size,
+        camera: pose.camera(size[0] / size[1].max(1.0)),
+        // The Free cam flies, orbits and pans over the game's picture:
+        // the moved eye goes to the game at the next frame
+        // (`Play::drive_camera`).
+        steer: app.pairing.view.mode() == Mode::Editor,
+        cancel,
     };
-    // The Editor camera flies, orbits and pans over the game's picture as
-    // over Studio's: the moved eye goes to the game at the next frame
-    // (`Play::drive_camera`).
-    if app.pairing.view.mode() == crate::play::camera::Mode::Editor {
-        let at = crate::viewport::CameraPointer {
-            hovered,
-            alt: io.key_alt(),
-            using_gizmo: using,
-            mouse: m,
-            ray: camera.ray(uv[0], uv[1], aspect),
-            height: size[1],
-        };
-        viewport.camera_input(ui, app, at);
-    }
-    press_picture(app, viewport, &camera, uv, aspect, press);
+    viewport.draw(ui, app, gpu, &world, actions);
+    true
 }
 
 /// The left button on the picture at `uv` (0..1, x right, y down), drawn
 /// by `camera` at `aspect`: what the same press in the viewport does
 /// with the viewport's armed tool, through the same
 /// [`ViewportView::tool_input`].
+#[cfg(test)]
 pub(crate) fn press_picture(
     app: &mut App,
     viewport: &mut ViewportView,
@@ -656,9 +561,8 @@ pub fn line(stats: &Stats, still: bool) -> String {
     if still && matches!(stats.state, State::Open | State::Stalled) {
         return String::new();
     }
-    let size = stats
-        .size
-        .map_or_else(String::new, |[w, h]| format!("{w}x{h} · "));
+    // The picture's size is in the World's foot line, once.
+    let size = "";
     match &stats.state {
         State::Stalled => format!(
             "{size}no new frame for {:.1} s",

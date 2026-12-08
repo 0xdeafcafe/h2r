@@ -1008,6 +1008,8 @@ fn lit_parts(
             build.input.append(theirs.input);
         }
     }
+    // The build holds the images it uploads; the cache keeps no copy.
+    native_render::stage_images::release_decoded(&mut opened.images, &mut opened.layered);
     opened.overlays = Some(overlays);
     build
 }

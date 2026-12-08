@@ -158,23 +158,106 @@ fn the_api_reports_the_background_bake_and_steers_it() {
     let names: Vec<&str> = api.methods().iter().map(|d| d.name).collect();
     assert!(names.contains(&m::LIGHTING_BAKE_STATUS) && names.contains(&m::LIGHTING_BAKE_AUTO));
     let v = api.call(&mut app, m::LIGHTING_BAKE_STATUS, json!({})).unwrap();
-    assert_eq!((v["phase"].clone(), v["enabled"].clone(), v["page_seam"].clone()), (json!("no_level"), json!(true), json!(false)));
+    assert_eq!((v["phase"].clone(), v["enabled"].clone(), v["page_seam"].clone()), (json!("no_level"), json!(false), json!(false)));
     // A level with edits waiting: the status names them and the foot line says so.
     app.light_bake.auto.observe("ascension", scan(&[(0, Bundle::Current), (1, Bundle::Current)], 1), &NoAreas, 0);
     app.light_bake.auto.observe("ascension", scan(&[(0, Bundle::Current), (1, Bundle::Current)], 2), &NoAreas, now_ms());
     app.loaded = Some("ascension".into());
     app.light_bake.auto.seen = (app.session.world_rev(), app.package_sets.rev(), 0);
     let v = api.call(&mut app, m::LIGHTING_BAKE_STATUS, json!({})).unwrap();
-    assert_eq!(v["phase"], "settling");
+    assert_eq!(v["phase"], "settling", "baking waits to be asked for");
     assert_eq!(v["areas_left"], 2);
     assert_eq!(v["dirty"]["bsps"], json!([0, 1]));
     assert_eq!(v["queue"].as_array().unwrap().len(), 2);
-    assert_eq!(v["words"], "Lighting out of date \u{b7} updates when you stop editing");
-    let v = api.call(&mut app, m::LIGHTING_BAKE_AUTO, json!({"mode": "on_save"})).unwrap();
+    assert_eq!(v["words"], "Lighting out of date");
+    let v = api.call(&mut app, m::LIGHTING_BAKE_AUTO, json!({"enabled": true, "mode": "on_save"})).unwrap();
     assert_eq!((v["phase"].clone(), v["mode"].clone()), (json!("waiting_for_save"), json!("on_save")));
     let e = api.call(&mut app, m::LIGHTING_BAKE_AUTO, json!({"mode": "never"})).unwrap_err();
     assert_eq!(e.code, studio_proto::code::INVALID_PARAMS);
     let v = api.call(&mut app, m::LIGHTING_BAKE_AUTO, json!({"enabled": false})).unwrap();
     assert_eq!(v["enabled"], false);
-    assert_eq!(app.light_bake_words(0), None, "off: the foot line says nothing");
+    assert_eq!(app.light_bake_words(0).as_deref(), Some("Lighting out of date"), "off: dirty work asks");
+}
+
+fn stale_level_app() -> App {
+    let mut app = App::new();
+    app.loaded = Some("ascension".into());
+    app.light_bake.auto.observe("ascension", scan(&[(0, Bundle::Stale)], 1), &NoAreas, 0);
+    app.light_bake.auto.seen = (app.session.world_rev(), app.package_sets.rev(), 0);
+    app
+}
+
+/// No piece was started: a start with no `h2` would have failed the scheduler.
+fn nothing_started(app: &mut App, now: u64) {
+    let v = app.light_bake_auto_json(false, now);
+    assert_eq!(v["running"], serde_json::Value::Null);
+    assert_ne!(v["phase"], "failed");
+    assert_ne!(v["phase"], "baking");
+    assert!(!app.light_bake_running());
+}
+
+#[test]
+fn dirty_work_asks_once_edits_settle_and_nothing_starts_by_itself() {
+    let mut app = stale_level_app();
+    assert!(!app.light_bake.auto.enabled, "automatic baking is an opt-in");
+    for step in 0..10 {
+        app.light_bake_auto_tick(10_000 + step * 1_000);
+    }
+    let v = app.light_bake_auto_json(false, 30_000);
+    assert_eq!((v["phase"].clone(), v["ask"].clone()), (json!("asking"), json!(true)));
+    assert_eq!(app.light_bake_words(30_000).as_deref(), Some("Lighting out of date"));
+    nothing_started(&mut app, 31_000);
+    // Not settled yet: no chip.
+    app.light_bake.auto.last_edit_ms = 30_500;
+    assert!(!app.light_bake.auto.ask_up(31_000));
+    // Dismissed: no chip, still nothing baking.
+    app.light_bake_ask_dismiss();
+    assert!(!app.light_bake.auto.ask_up(60_000));
+    nothing_started(&mut app, 60_000);
+}
+
+#[test]
+fn play_holds_the_scheduler_and_hides_the_chip_until_stop() {
+    use crate::play::warm::PlayState;
+    let mut app = stale_level_app();
+    app.pairing.play_state = PlayState::Playing;
+    for step in 0..10 {
+        app.light_bake_auto_tick(10_000 + step * 1_000);
+    }
+    let v = app.light_bake_auto_json(false, 30_000);
+    assert_eq!((v["phase"].clone(), v["playing"].clone(), v["ask"].clone()), (json!("waiting_for_stop"), json!(true), json!(false)));
+    assert_eq!(app.light_bake_words(0).as_deref(), Some("Lighting out of date \u{b7} waits for Stop"));
+    nothing_started(&mut app, 31_000);
+    // Stop: the chip is back, and still nothing starts unasked.
+    app.pairing.play_state = PlayState::Warm;
+    for step in 0..10 {
+        app.light_bake_auto_tick(40_000 + step * 1_000);
+    }
+    let v = app.light_bake_auto_json(false, 60_000);
+    assert_eq!((v["phase"].clone(), v["ask"].clone()), (json!("asking"), json!(true)));
+    nothing_started(&mut app, 61_000);
+    // A dismissed chip comes back after the next Play and Stop.
+    app.light_bake_ask_dismiss();
+    app.pairing.play_state = PlayState::Playing;
+    app.light_bake_auto_tick(70_000);
+    app.pairing.play_state = PlayState::Idle;
+    app.light_bake_auto_tick(71_000);
+    assert!(app.light_bake.auto.ask_up(80_000));
+}
+
+#[test]
+fn bake_lets_the_scheduler_go_and_opt_in_bakes_by_itself() {
+    let mut app = stale_level_app();
+    app.light_bake_auto_tick(10_000);
+    assert!(app.light_bake.auto.scheduler().unwrap().held());
+    app.light_bake_ask_accept();
+    app.light_bake_auto_tick(11_000);
+    assert!(!app.light_bake.auto.scheduler().unwrap().held(), "Bake starts the work");
+    assert!(!app.light_bake.auto.ask_up(12_000), "the chip is down while it bakes");
+    // Opt-in: no chip, the scheduler is never held (outside a game).
+    let mut app = stale_level_app();
+    app.light_bake.auto.enabled = true;
+    app.light_bake_auto_tick(10_000);
+    assert!(!app.light_bake.auto.scheduler().unwrap().held());
+    assert!(!app.light_bake.auto.ask_up(30_000));
 }

@@ -2,12 +2,14 @@
 
 Status: Built. Tested with a fake bake job and a fake runner; not yet run on a real level.
 Code: `crates/engine/level-light/src/bake_dirty.rs` (`Inputs`, `diff`, `Dirty`, `Piece`, `Areas`), `crates/engine/level-light/src/bake_sched.rs` (`Scheduler`, `Runner`, `Status`), `crates/apps/studio/src/app/light_bake_auto.rs` (`Auto`, `JobRunner`, `App::light_bake_scan`, `light_bake_auto_tick`), `crates/apps/studio/src/ui/light_env.rs` (`foot`), `crates/apps/studio/src/api/light_bake.rs` (`lighting.bake.status`, `lighting.bake.auto`); the baker's seam `crates/tools/light-bake/src/bsp.rs` (`bake_bsp_pages`), `crates/formats/level-packs/src/lightmap_bundle.rs` (`Bundle::carry_pages_from`), `crates/apps/cmd-live/src/lighting/gi/lightmaps.rs` (`--pages`). Tests: `level_light::bake_dirty::tests`, `level_light::bake_sched::tests`, `app::light_bake_auto::tests`, `light_bake` bundle tests in `level_packs`.
-Switch: none (`lighting.bake.auto {enabled}` turns it off).
+Switch: none (`lighting.bake.auto {enabled: true}` opts in to baking by itself; off by default).
 
 Part of the Environment tool ([light-lens.md](light-lens.md), "Bake").
 
 The level's lighting (the Dynamic bundle and the live bounce `.h2lb` beside
-it) is kept current with no button. Until a bake lands the viewport shows
+it) is kept track of as you edit and never baked by itself: once edits settle,
+the World shows a "Lighting out of date · Bake ✕" chip, and nothing starts
+until **Bake** is pressed (below, "Asking, not baking"). Until a bake lands the viewport shows
 Dynamic's no-bake path, the sky's sun and the sky term ([dynamic-live-gi.md](../../engine/native-render/lighting/dynamic-live-gi.md),
 "No bake"); each piece that finishes reloads the paired
 game's lighting as a bake from the lens does. The Environment tool's foot
@@ -42,6 +44,42 @@ hook to forget:
 | a BSP's structure | that BSP | the whole BSP and its retrace |
 | a material's look | the BSPs it appears in | the whole BSP (see below) |
 | no bundle, or one of another state at open | each such BSP | the BSP |
+
+## Asking, not baking
+
+Baking in the editor made it lag, so the scheduler is held unless baking is
+asked for. The scan, the diff and the dirty areas work as above; only the
+start is gated (`Auto::enabled` false, the default):
+
+```text
+edits settle (2 s) ──> chip "Lighting out of date · Bake ✕" (Auto::ask_up; lighting.bake.status phase asking, ask true)
+Bake               ──> the held scheduler is let go, bakes the dirty work, is held again when clean or failed
+Esc or ✕           ──> chip down (phase held) until new edits or the next Stop
+```
+
+`lighting.bake.auto {enabled: true}` restores baking by itself (no chip, the
+Play hold below still applies); `{ask: "bake" | "dismiss"}` answers the chip.
+The foot line reads `Lighting out of date` while work waits.
+
+## While a game is played
+
+No bake runs while Studio's own game is booting or
+playing (Play, Walk here or Launch), where it made the game lag.
+`Auto::playing` follows `PlayState`:
+
+```text
+Play  ──> scheduler held; a piece under way is stopped, stays dirty; the chip is hidden
+          lighting.bake.status phase: waiting_for_stop, foot line "Lighting out of date · waits for Stop"
+Stop  ──> dirty work: the chip is back (ask: true, phase: asking); with
+          `enabled: true` the scheduler is let go and bakes
+```
+
+Scans go on during Play, so edits made then are dirty when the chip comes. `lighting.bake.status` reports
+`playing`, `ask` and the phases `waiting_for_stop`, `asking` and `held`.
+Code: `light_bake_auto_tick`, `light_bake_ask_accept`,
+`light_bake_ask_dismiss`; the chip is `ui::play::lighting_chip`. Tests:
+`app::light_bake_auto::tests` (`play_holds_the_background_bake_…`,
+`stop_raises_the_ask_…`).
 
 ## What the baker can and cannot do
 

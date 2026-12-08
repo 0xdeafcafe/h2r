@@ -863,6 +863,28 @@ fn the_viewport_draws_no_level_of_its_own() {
     assert!(crate::render::lock(&worlds).iter().all(|w| w.lighting() == Lighting::Collision));
 }
 
+/// A map open keeps no decoded texture, lightmap page or bake on the
+/// session: its scene holds no world mesh or lightmap page and the native
+/// art is not read until something draws it, which reads it once.
+#[test]
+fn a_map_open_keeps_no_decoded_texture_lightmap_or_bake() {
+    let bytes = crate::fixture::fixture_with_textured_bsp();
+    let dir = std::env::temp_dir().join(format!("native-lazy-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let path = dir.join("textured.map");
+    std::fs::write(&path, &bytes).unwrap();
+    let mut ed = crate::Session::new();
+    ed.open(crate::save::MapSource::file(&path)).unwrap();
+    assert!(!ed.native_loaded(), "no native world, bake or model read at open");
+    let scene = ed.scene().expect("the sky and models are still built");
+    assert_eq!(scene.world.triangle_count(), 0, "no textured world mesh");
+    assert_eq!(scene.stats.lightmap_pages, 0, "no lightmap page decoded");
+    assert!(!ed.retake_bakes().is_ok_and(|n| n > 0), "no bake held to retake");
+    assert!(!ed.native_loaded(), "retaking a bake reads nothing");
+    assert_eq!(ed.native_world().expect("a map is open").len(), 1, "{:?}", ed.native_errors());
+    assert!(ed.native_loaded(), "the first draw of the level reads it");
+}
+
 /// Step 5: picking against the native world's triangles meets the floor
 /// where picking against the editor's own world triangles does, for rays
 /// over it, beside it and from below; and the session opened on the map

@@ -862,8 +862,8 @@ impl App {
         } else {
             self.blockout.drag = None;
         }
-        // Block-out's drafts are Studio's own frame: the World shows it
-        // while block-out is on (`App::world_needs_own_frame`).
+        // The World stays the game's picture; block-out's grid and edges
+        // draw over it (`viewport::blockout::overlay`).
         self.blockout.on = on;
         Ok(())
     }

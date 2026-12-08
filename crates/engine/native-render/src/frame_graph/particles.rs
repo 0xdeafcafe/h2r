@@ -348,6 +348,13 @@ impl ParticleStage {
         // program (particle_light.rs).
         let share = particle_light::share_for(target.lighting, particle_light::sun());
         let sun = (share > 0.0 && crate::sun_world::cascades_live()).then(|| crate::sun_world::registered(device)).flatten();
+        // The smoke and the pooled systems' groups hold the cascades they were
+        // made over: the array built or freed since, they are made again.
+        let generation = crate::sun_world::registered(device).map(|s| s.generation);
+        if held.smoke.as_ref().is_some_and(|s| Some(s.resources.sun.generation) != generation) {
+            held.smoke = None;
+            held.pool.clear();
+        }
         if let Some(sun) = &sun
             && held.smoke.is_none()
         {

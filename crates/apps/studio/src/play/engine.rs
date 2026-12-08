@@ -331,6 +331,16 @@ pub struct Engine {
     pub game_out: Vec<(&'static str, Value)>,
     /// The launch the parameters set here were last all sent to.
     pub live_sent_for: u32,
+    /// The launch whose placed objects were last asked for
+    /// (`world.placement.fill`, [`Play::fill_pump`]).
+    pub filled_for: u32,
+}
+
+/// Whether the game at rest is asked to fill its level now: Studio's own
+/// game, held with its simulation unmounted, loaded, offering the method,
+/// and not asked since it launched.
+fn fill_wanted(own: bool, held: bool, loaded: bool, offered: bool, not_yet: bool) -> bool {
+    own && held && loaded && offered && not_yet
 }
 
 /// What a new game takes of the renderer's state held here: each
@@ -507,6 +517,11 @@ impl Engine {
             return None;
         }
         let d = self.dynamic.as_ref()?;
+        // Live light only: the game never bakes, so no line, whatever the
+        // last answer said before the option went on.
+        if d["live_only"] == true {
+            return None;
+        }
         match d["path"].as_str()? {
             "nobake" if d["state"] == "preparing" => {
                 let pct = d["percent"].as_u64().map(|n| format!(" \u{b7} {n}%")).unwrap_or_default();
@@ -585,6 +600,7 @@ impl Play {
         app.pairing.engine.pump_sun(now);
         crate::app::environment::sync_world(app);
         self.live_pump(app);
+        self.fill_pump(app);
         if !self.engine_offered() {
             // A lighting choice is Studio's, kept for the next game.
             app.pairing.engine.asks.clear();
@@ -663,6 +679,27 @@ impl Play {
                 continue;
             }
             self.call(name, params, Purpose::Control("live"));
+        }
+    }
+
+    /// Once per game Studio started and holds at rest, once its level has
+    /// loaded: every object the scenario places stands in the game
+    /// (`world.placement.fill`; the game made those its activation accepts,
+    /// and a multiplayer map's vehicles and weapons wait for a first tick it
+    /// never runs), so the World's picture shows them and the object edits
+    /// reach them. Play mounts the same game and finds them there.
+    fn fill_pump(&mut self, app: &mut App) {
+        let own = self.child.is_some() && self.is_paired() && self.endpoint() == self.child_endpoint.as_ref();
+        let wanted = fill_wanted(
+            own,
+            app.pairing.held,
+            self.game_load().is_none(),
+            self.has_method(agent_proto::sim::method::PLACEMENT_FILL),
+            app.pairing.engine.filled_for != self.launches,
+        );
+        if wanted {
+            app.pairing.engine.filled_for = self.launches;
+            self.call(agent_proto::sim::method::PLACEMENT_FILL, json!({}), Purpose::Control("fill"));
         }
     }
 
@@ -758,6 +795,18 @@ pub mod tests_stub {
 #[cfg(test)]
 mod tests {
     use super::tests_stub::{self, capture, passes};
+
+    #[test]
+    fn a_game_at_rest_is_asked_to_fill_once_its_level_is_loaded() {
+        assert!(super::fill_wanted(true, true, true, true, true));
+        // Not Studio's own, still playing, still loading, an old game, or asked already.
+        for off in 0..5 {
+            let mut f = [true; 5];
+            f[off] = false;
+            assert!(!super::fill_wanted(f[0], f[1], f[2], f[3], f[4]), "{off}");
+        }
+    }
+
     use super::*;
 
     /// A new game takes every parameter set in Studio, and none left at
@@ -854,7 +903,7 @@ mod tests {
 
     #[test]
     fn dynamic_says_nothing_while_its_live_sun_draws_and_no_bake_runs() {
-        for (path, state) in [("nobake", "waiting"), ("nobake", "loading"), ("blending", "live"), ("ready", "live"), ("off", "off")] {
+        for (path, state) in [("nobake", "waiting"), ("nobake", "live_only"), ("nobake", "loading"), ("blending", "live"), ("ready", "live"), ("off", "off")] {
             assert_eq!(dynamic(path, state, None, None).dynamic_line(), None, "{path}");
         }
         let other = Engine { lighting: Some(Lighting::Retail), ..dynamic("failed", "unavailable", None, Some("x")) };

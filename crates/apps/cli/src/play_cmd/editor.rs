@@ -25,6 +25,9 @@ pub struct EditorMode {
     pub hold: bool,
     /// `--editor-walkthrough`: campaign scripts run with AI and cutscene presentation held off.
     pub walkthrough: bool,
+    /// `--editor-live-only`: Lighting Dynamic stays on its live, no-bake
+    /// path; the game never starts the bounce bake.
+    pub live_only: bool,
 }
 
 /// What the rest of the command line asked for, as far as editor mode
@@ -50,6 +53,8 @@ pub struct Asked {
     /// `--editor-hold`.
     pub hold: bool,
     pub walkthrough: bool,
+    /// `--editor-live-only`.
+    pub live_only: bool,
 }
 
 /// The start-up work a launch does before the level boots.
@@ -102,6 +107,9 @@ pub fn check(a: Asked) -> Result<Option<EditorMode>> {
         if a.walkthrough {
             bail!("--editor-walkthrough needs --editor");
         }
+        if a.live_only {
+            bail!("--editor-live-only needs --editor");
+        }
         if a.size {
             bail!("--editor-size is for --editor: a plain h2 play opens a window of its own size");
         }
@@ -127,6 +135,7 @@ pub fn check(a: Asked) -> Result<Option<EditorMode>> {
         forge: a.forge,
         hold: a.hold,
         walkthrough: a.walkthrough,
+        live_only: a.live_only,
     }))
 }
 
@@ -387,6 +396,15 @@ mod tests {
         );
         let e = check(Asked { hold: true, ..Asked::default() }).unwrap_err().to_string();
         assert!(e.contains("--editor-hold is for --editor"), "{e}");
+    }
+
+    #[test]
+    fn live_only_is_an_editor_flag_that_reaches_the_mode() {
+        let mode = check(Asked { live_only: true, ..editor() }).unwrap().unwrap();
+        assert!(mode.live_only);
+        assert!(!check(editor()).unwrap().unwrap().live_only);
+        let e = check(Asked { live_only: true, ..Asked::default() }).unwrap_err().to_string();
+        assert!(e.contains("--editor-live-only needs --editor"), "{e}");
     }
 
     #[test]

@@ -76,7 +76,7 @@ pub struct WholeInput {
     /// An extrude or a copy was sent: a move follows it next frame.
     pending_grab: bool,
     /// Where the picture was drawn last (origin, size), for the keys' ray.
-    rect: Option<([f32; 2], [f32; 2])>,
+    rect: Option<([f32; 2], [f32; 2], Camera)>,
 }
 
 fn whole(a: WholeAction) -> Action {
@@ -110,7 +110,8 @@ impl WholeInput {
             self.hint = Some(format!("{}: select something first", kind.name()));
             return;
         };
-        let toward = math::scale(app.session.camera().forward(), -1.0);
+        let camera = self.rect.map_or(*app.session.camera(), |(_, _, c)| c);
+        let toward = math::scale(camera.forward(), -1.0);
         self.drag = Some(Drag { modal: Modal::new(kind, pivot, toward), start: mouse, sent: None, rigid });
         self.hint = None;
     }
@@ -166,7 +167,7 @@ impl WholeInput {
                 ToolKey::Scale => self.start(app, ModalKind::Scale, mouse, false),
                 other => {
                     self.hint = None;
-                    let ray = hovered.then(|| self.ray_at(app, mouse)).flatten();
+                    let ray = hovered.then(|| self.ray_at(mouse)).flatten();
                     actions.push(whole(WholeAction::Key { key: other, ray }));
                     // What an extrude or a copy made follows the pointer (G).
                     if matches!(other, ToolKey::Extrude | ToolKey::Duplicate) {
@@ -178,25 +179,26 @@ impl WholeInput {
         true
     }
 
-    fn ray_at(&self, app: &App, mouse: [f32; 2]) -> Option<([f32; 3], [f32; 3])> {
-        let (origin, size) = self.rect?;
+    fn ray_at(&self, mouse: [f32; 2]) -> Option<([f32; 3], [f32; 3])> {
+        let (origin, size, camera) = self.rect?;
         let uv = [(mouse[0] - origin[0]) / size[0], (mouse[1] - origin[1]) / size[1]];
-        let ray = app.session.camera().ray(uv[0], uv[1], size[0] / size[1].max(1.0));
+        let ray = camera.ray(uv[0], uv[1], size[0] / size[1].max(1.0));
         Some((ray.origin, ray.dir))
     }
 
     /// One frame of the pointer, and the overlay, while the whole BSP is
     /// open. Answers whether the pointer is the whole BSP's (over the
     /// picture) and whether a drag holds it, as the sculpt brush does.
-    pub fn run(&mut self, ui: &Ui, app: &mut App, origin: [f32; 2], size: [f32; 2], aspect: f32, hovered: bool) -> (bool, bool) {
+    pub fn run(&mut self, ui: &Ui, app: &mut App, origin: [f32; 2], size: [f32; 2], camera: &Camera, hovered: bool) -> (bool, bool) {
+        let aspect = size[0] / size[1].max(1.0);
         self.ate_right = false;
         self.ate_wheel = false;
         if app.bsp.whole.is_none() {
             *self = WholeInput::default();
             return (false, false);
         }
-        self.rect = Some((origin, size));
-        let camera = *app.session.camera();
+        self.rect = Some((origin, size, *camera));
+        let camera = *camera;
         let io = ui.io();
         let mouse = io.mouse_pos();
         let uv = [(mouse[0] - origin[0]) / size[0], (mouse[1] - origin[1]) / size[1]];

@@ -43,8 +43,10 @@
 //!    a stratified trace ([`recheck`]) too, makes each shade texel in it
 //!    soft, at its `V`.
 //!
-//! Uncovered texels of the crop take their neighbours' within the gutter.
-//! A soft texel stores `p` as 255 and no other does, so a layer the density
+//! Uncovered texels of the crop take their neighbours' within the gutter
+//! while the page is worked; once the pages are finished and stitched,
+//! [`rewrite_gutter`] makes each one the soft texel of the finished `V` at
+//! its page texel, so a border read over the gutter agrees with `V`. A soft texel stores `p` as 255 and no other does, so a layer the density
 //! picker halves ([`halve`]) knows its soft texels.
 //!
 //! The density a page takes ("Density per page") is [`wanted_density`],
@@ -72,6 +74,7 @@ use crate::sun::{MAX_VOID_DISTANCE, SunParams};
 use crate::{V3, add, dot, length, scale, sub, unit};
 use level_packs::lightmap_bundle::irradiance::{shade_of, soft_texel, unorm_pack, unorm_pair};
 use level_packs::lightmap_bundle::{self as lm, Shade};
+use std::time::{Duration, Instant};
 
 /// Shade texels on each side of an edge the distance spans.
 pub const SPREAD: f32 = lm::SHADE_SPREAD;
@@ -96,6 +99,9 @@ pub const LONE_BAR: f32 = 0.25;
 /// where a texel's point lies off its triangle, not an edge, as `V`
 /// averages a whole page texel and an edge leaves it part lit.
 pub const OPPOSE_BAR: f32 = 0.85;
+/// [`OPPOSE_BAR`] for a texel on its chart's border, once the pages are
+/// finished ([`rewrite_gutter`]).
+pub const BORDER_BAR: f32 = 0.45;
 /// The bundle bytes a BSP may hold on the Mac (lighting-tiers.md,
 /// "Budget").
 pub const BYTE_LIMIT: u64 = 192 << 20;
@@ -214,6 +220,46 @@ pub fn bake_page(
     bake_page_within(trace, mesh, page, visibility, suns, cap, WORK_BYTES)
 }
 
+/// Where a page's shade went, summed over its strips and suns (the bake's
+/// `shade phases` line sums them over its pages, `bsp::Phases`).
+#[derive(Clone, Copy, Debug, Default)]
+pub struct Times {
+    /// The seams' lattices laid out ([`seam_lattices`]).
+    pub lattices: Duration,
+    /// The edges across the seams found ([`seam_seeds`]): their lattice
+    /// points' rays and bisection.
+    pub ghosts: Duration,
+    /// The strips' cells rasterised.
+    pub raster: Duration,
+    /// Each strip's hard rays made, traced and answered.
+    pub hard: Duration,
+    /// Each strip's void fill ([`fill_void`]).
+    pub void: Duration,
+    /// Each strip's pairs bisected into edge points (`bisect`).
+    pub bisect: Duration,
+    /// The distance search, the penumbra and the soft texels.
+    pub distance: Duration,
+    /// The thin casters: candidates, their stratified recheck ([`recheck`])
+    /// and the layer rewritten where they stand.
+    pub thin: Duration,
+    /// The gutter ([`fill_gutter`]) and the strip's bytes.
+    pub gutter: Duration,
+}
+
+impl std::ops::AddAssign for Times {
+    fn add_assign(&mut self, o: Times) {
+        self.lattices += o.lattices;
+        self.ghosts += o.ghosts;
+        self.raster += o.raster;
+        self.hard += o.hard;
+        self.void += o.void;
+        self.bisect += o.bisect;
+        self.distance += o.distance;
+        self.thin += o.thin;
+        self.gutter += o.gutter;
+    }
+}
+
 /// [`bake_page`] holding at most `work` bytes of strip besides the layers
 /// it makes: pages shaded side by side each take their share of
 /// [`WORK_BYTES`]. The layer is the same whatever `work` is.
@@ -225,6 +271,35 @@ pub fn bake_page_within(
     suns: &[SunParams],
     cap: u32,
     work: usize,
+) -> Option<Baked> {
+    bake_page_timed(trace, mesh, page, visibility, suns, cap, work).0
+}
+
+/// [`bake_page_within`] with where its time went.
+pub fn bake_page_timed(
+    trace: Trace<'_>,
+    mesh: &Mesh,
+    page: &Page,
+    visibility: &[&[f32]],
+    suns: &[SunParams],
+    cap: u32,
+    work: usize,
+) -> (Option<Baked>, Times) {
+    let mut times = Times::default();
+    let baked = bake_page_counting(trace, mesh, page, visibility, suns, cap, work, &mut times);
+    (baked, times)
+}
+
+#[allow(clippy::too_many_arguments)]
+fn bake_page_counting(
+    trace: Trace<'_>,
+    mesh: &Mesh,
+    page: &Page,
+    visibility: &[&[f32]],
+    suns: &[SunParams],
+    cap: u32,
+    work: usize,
+    times: &mut Times,
 ) -> Option<Baked> {
     if suns.is_empty() {
         return None;
@@ -251,7 +326,9 @@ pub fn bake_page_within(
         });
     }
     let density = texel_world(mesh, page).map_or(1, |s| wanted_density(s, cap, crop));
-    Some(bake_at_within(trace, mesh, page, visibility, suns, Frame { crop, density }, work))
+    let frame = Frame { crop, density };
+    let rows = strip_rows_within(frame.size()[0] as usize, frame.density as usize, work);
+    Some(bake_in_strips_timed(trace, mesh, page, visibility, suns, frame, rows, times))
 }
 
 /// [`bake_page`] at a given frame, whatever `V` holds, a strip of rows at
@@ -294,6 +371,21 @@ pub(crate) fn bake_in_strips(
     frame: Frame,
     rows: usize,
 ) -> Baked {
+    bake_in_strips_timed(trace, mesh, page, visibility, suns, frame, rows, &mut Times::default())
+}
+
+/// [`bake_in_strips`] adding where its time went to `times`.
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn bake_in_strips_timed(
+    trace: Trace<'_>,
+    mesh: &Mesh,
+    page: &Page,
+    visibility: &[&[f32]],
+    suns: &[SunParams],
+    frame: Frame,
+    rows: usize,
+    times: &mut Times,
+) -> Baked {
     let [width, height] = frame.size();
     let (w, h) = (width as usize, height as usize);
     let mut layers: Vec<Vec<[u8; 2]>> = suns.iter().map(|_| vec![[0u8; 2]; w * h]).collect();
@@ -301,19 +393,25 @@ pub(crate) fn bake_in_strips(
     // The edges across the page's seams, per sun, whole: a chart's border
     // is anywhere on the page, so these are made once and each strip takes
     // those in its rows.
+    let at = Instant::now();
     let lattices = seam_lattices(mesh, page, &frame);
+    times.lattices += at.elapsed();
+    let at = Instant::now();
     let ghosts: Vec<Vec<Seed>> = suns
         .iter()
         .map(|sun| seam_seeds(trace, mesh, page, &frame, sun, &lattices))
         .collect();
+    times.ghosts += at.elapsed();
     drop(lattices);
     let mut y0 = 0;
     while y0 < h {
         let y1 = (y0 + rows.max(1)).min(h);
         let spans = Spans::new(y0, y1, h, frame.density as usize);
+        let at = Instant::now();
         let cells = rasterise(mesh, page, &frame, spans.raw);
+        times.raster += at.elapsed();
         for (((sun, v), layer), ghost) in suns.iter().zip(visibility).zip(layers.iter_mut()).zip(&ghosts) {
-            edges += sun_strip(trace, mesh, page, &frame, &cells, &spans, v, sun, ghost, layer);
+            edges += sun_strip(trace, mesh, page, &frame, &cells, &spans, v, sun, ghost, layer, times);
         }
         y0 = y1;
     }
@@ -444,6 +542,7 @@ pub const STRIP_TEXEL_BYTES: usize = std::mem::size_of::<Cell>()
     + 2 * std::mem::size_of::<(usize, f32)>()
     + std::mem::size_of::<Option<f32>>()
     + std::mem::size_of::<(u32, u32)>()
+    + 4
     + 4;
 
 /// The bytes a strip holds whatever its size: three batches of hard rays
@@ -1086,6 +1185,7 @@ fn sun_strip(
     sun: &SunParams,
     ghosts: &[Seed],
     out: &mut [[u8; 2]],
+    times: &mut Times,
 ) -> usize {
     let [w, h] = f.size().map(|s| s as usize);
     let r0 = s.raw.lo;
@@ -1099,6 +1199,7 @@ fn sun_strip(
 
     // 1. Hard rays over `raw`, a batch at a time: the workers make the
     // next batch while the device traces this one.
+    let at_hard = Instant::now();
     let mut hard = vec![Hard::Empty; n];
     let build = |lo: usize| hard_batch(mesh, cells, lo, (lo + SHADE_BATCH).min(n), d, sun.lift);
     let mut ahead = (n > 0).then(|| build(0));
@@ -1131,10 +1232,14 @@ fn sun_strip(
         });
         lo = hi;
     }
+    times.hard += at_hard.elapsed();
+    let at_void = Instant::now();
     fill_void(&mut hard, cells, mesh, w);
+    times.void += at_void.elapsed();
 
     // 2. Bisect each pair of neighbours of a chart in `seeds` that differ,
     // a batch at a time.
+    let at_bisect = Instant::now();
     let mut seeds: Vec<Seed> = Vec::new();
     let mut owned = 0usize;
     let mut batch: Vec<Edge> = Vec::new();
@@ -1185,8 +1290,10 @@ fn sun_strip(
             })
             .copied(),
     );
+    times.bisect += at_bisect.elapsed();
 
     // 3 to 5. Distance, penumbra and soft texels over `thin`.
+    let at_distance = Instant::now();
     let buckets = Buckets::new(&seeds, w, h, s.seeds);
     let reach = REACH as i64;
     let shade_size = [page.size[0] * f.density, page.size[1] * f.density];
@@ -1203,7 +1310,11 @@ fn sun_strip(
             let mut best: Option<(f32, f32)> = None;
             let (cx, cy) = (c[0].floor() as i64, c[1].floor() as i64);
             let (x0, x1) = ((cx - reach).max(0) as usize, (cx + reach).min(w as i64 - 1) as usize);
-            for by in (cy - reach).max(0)..=(cy + reach).min(h as i64 - 1) {
+            let (y0, y1) = ((cy - reach).max(0), (cy + reach).min(h as i64 - 1));
+            // No edge point under the window (most texels, far from any
+            // edge): no search.
+            let rows_to_search = if buckets.any(x0, x1, y0 as usize, y1 as usize) { y0..=y1 } else { 1..=0 };
+            for by in rows_to_search {
                 // The row's buckets `x0..=x1` in one run of items.
                 for &k in buckets.row(by as usize, x0, x1) {
                     let (p, t, ch) = seeds[k as usize];
@@ -1247,9 +1358,11 @@ fn sun_strip(
         }
     });
     drop((hard, buckets, seeds));
+    times.distance += at_distance.elapsed();
 
     // 6. Thin casters over the page rows `base`: decided on the layer as
     // it stands, then applied.
+    let at_thin = Instant::now();
     let have: Vec<bool> = (0..n).map(covered).collect();
     let px = page.size[0];
     let dd = f.density as usize;
@@ -1308,13 +1421,17 @@ fn sun_strip(
         }
     }
 
+    times.thin += at_thin.elapsed();
+
     // The gutter over `gutter`, then `own`'s bytes.
+    let at_gutter = Instant::now();
     fill_gutter(&mut rg, have, w, r0, s.gutter, GUTTER * dd + 1);
     for y in s.own.lo..s.own.hi {
         for x in 0..w {
             out[y * w + x] = unorm_pack(rg[at(x, y)]);
         }
     }
+    times.gutter += at_gutter.elapsed();
     owned
 }
 
@@ -1728,6 +1845,9 @@ struct Buckets {
     rows: Rows,
     start: Vec<u32>,
     items: Vec<u32>,
+    /// The buckets' counts summed over rectangles: `(w + 1)` by one more
+    /// than `rows`' rows, so [`Buckets::any`] reads four of them.
+    sums: Vec<u32>,
 }
 
 impl Buckets {
@@ -1753,12 +1873,39 @@ impl Buckets {
             items[next[c] as usize] = k as u32;
             next[c] += 1;
         }
+        let nrows = rows.hi.saturating_sub(rows.lo);
+        let sw = w + 1;
+        let mut sums = vec![0u32; sw * (nrows + 1)];
+        if !seeds.is_empty() {
+            for r in 0..nrows {
+                for x in 0..w {
+                    let j = r * w + x;
+                    let c = start[j + 1] - start[j];
+                    sums[(r + 1) * sw + x + 1] = c + sums[r * sw + x + 1] + sums[(r + 1) * sw + x] - sums[r * sw + x];
+                }
+            }
+        }
         Self {
             width: w,
             rows,
             start,
             items,
+            sums,
         }
+    }
+
+    /// Whether any edge point is under shade texels `x0..=x1` of rows
+    /// `y0..=y1` (the rows of `rows` among them): whether [`Buckets::row`]
+    /// has an item in any of them.
+    fn any(&self, x0: usize, x1: usize, y0: usize, y1: usize) -> bool {
+        let (lo, hi) = (y0.max(self.rows.lo), (y1 + 1).min(self.rows.hi));
+        if x1 < x0 || hi <= lo || self.items.is_empty() {
+            return false;
+        }
+        let sw = self.width + 1;
+        let (r0, r1) = (lo - self.rows.lo, hi - self.rows.lo);
+        let at = |r: usize, x: usize| self.sums[r * sw + x] as i64;
+        at(r1, x1 + 1) - at(r0, x1 + 1) - at(r1, x0) + at(r0, x0) > 0
     }
 
     /// The edge points under shade texel `(x, y)`: the tests' oracle for
@@ -1795,6 +1942,17 @@ pub(crate) fn buckets_rows_match(seeds: &[([f32; 2], f32, u32)], w: usize, h: us
             for x1 in x0..w {
                 let run: Vec<u32> = (x0..=x1).flat_map(|x| b.at(x, y).iter().copied()).collect();
                 assert_eq!(b.row(y, x0, x1), run.as_slice(), "row {y}, {x0}..={x1}");
+            }
+        }
+    }
+    // The window test is the rows' runs: any item under the window.
+    for y0 in 0..h {
+        for y1 in y0..h.min(y0 + 7) {
+            for x0 in (0..w).step_by(3) {
+                for x1 in (x0..w).step_by(2) {
+                    let items = (y0..=y1).any(|y| !b.row(y, x0, x1).is_empty());
+                    assert_eq!(b.any(x0, x1, y0, y1), items, "window {x0}..={x1} by {y0}..={y1}");
+                }
             }
         }
     }
@@ -1930,5 +2088,105 @@ pub fn with_mips(s: &mut Shade) {
             .collect();
         s.mips.push(next);
         (w, h) = (dw, dh);
+    }
+}
+
+/// The shade layers' gutter, made to agree with the finished `V`: every
+/// shade texel whose page texel no triangle covers (`covered`, row-major
+/// over the page) becomes the soft texel of `page`'s mip 0 `V` at that page
+/// texel, per sun; so does a covered texel whose drawn shade parts from
+/// that `V` by over [`OPPOSE_BAR`]. The bake's own gutter ([`fill_gutter`]) copies the
+/// neighbours' hard answers before the finish, so it parts from `V`, whose
+/// gutter the finish fills and stitches; a border drawn from these texels
+/// would read one over the shade and the other over `V`. Call it over the
+/// finished pages (after `finish::stitch_pages`) and before [`with_mips`].
+/// A page with no shade, or one whose layer is a single texel, is left.
+pub fn rewrite_gutter(page: &mut lm::Page, covered: &[bool]) {
+    let (pw, ph) = (page.width as usize, page.height as usize);
+    let Some(base) = page.mips.first() else { return };
+    let Some(s) = page.shade.as_mut() else { return };
+    let [cx, cy, cw, ch] = s.crop;
+    let (w, h) = (s.width as usize, s.height as usize);
+    if w == 0 || h == 0 || cw == 0 || ch == 0 || covered.len() != pw * ph || ((w, h) == (1, 1) && (cw, ch) != (1, 1)) {
+        return;
+    }
+    let dd = w / cw as usize;
+    if dd == 0 || w != cw as usize * dd || h != ch as usize * dd {
+        return;
+    }
+    let Some(level) = s.mips.first_mut() else { return };
+    for (k, layer) in level.iter_mut().enumerate() {
+        let Some(v) = base.suns.get(k) else { continue };
+        for sy in 0..h {
+            for sx in 0..w {
+                let (px, py) = (cx as usize + sx / dd, cy as usize + sy / dd);
+                if px >= pw || py >= ph {
+                    continue;
+                }
+                let b = py * pw + px;
+                let vis = lm::snorm8_unpack(v[b][3]).clamp(0.0, 1.0);
+                let t = &mut layer[sy * w + sx];
+                if covered[b] {
+                    // A covered texel keeps its answer unless the finish
+                    // turned `V` against it ([`OPPOSE_BAR`]): a sliver's
+                    // texel whose point lies off its triangle, stitched.
+                    // On a chart's border (a gutter texel beside it) the
+                    // bar is [`BORDER_BAR`]: an edge along the border is
+                    // placed by each chart apart, and `V` runs on across.
+                    let border = [(-1i64, 0i64), (1, 0), (0, -1), (0, 1)].iter().any(|&(ox, oy)| {
+                        let (nx, ny) = (px as i64 + ox, py as i64 + oy);
+                        nx < 0 || ny < 0 || nx >= pw as i64 || ny >= ph as i64 || !covered[ny as usize * pw + nx as usize]
+                    });
+                    let bar = if border { BORDER_BAR } else { OPPOSE_BAR };
+                    if (shade_of(unorm_pair(*t), 1.0, 0.0) - vis).abs() <= bar {
+                        continue;
+                    }
+                }
+                *t = unorm_pack(soft_texel(vis));
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod gutter_tests {
+    use super::*;
+
+    #[test]
+    fn gutter_texels_take_the_finished_v_as_soft_texels() {
+        // A 2x1 page: texel 0 covered, texel 1 gutter; shade density 2.
+        let mut page = lm::Page {
+            width: 2,
+            height: 1,
+            mips: vec![lm::Level {
+                suns: vec![vec![[0, 0, 0, lm::snorm8_pack(0.9)], [0, 0, 0, lm::snorm8_pack(0.4)]]],
+                ..lm::Level::default()
+            }],
+            ..lm::Page::default()
+        };
+        let hard = unorm_pack([0.9, 0.0]);
+        page.shade = Some(Shade {
+            crop: [0, 0, 2, 1],
+            width: 4,
+            height: 2,
+            mips: vec![vec![vec![hard; 8]]],
+        });
+        rewrite_gutter(&mut page, &[true, false]);
+        let soft = unorm_pack(soft_texel(lm::snorm8_unpack(lm::snorm8_pack(0.4))));
+        let l = &page.shade.as_ref().unwrap().mips[0][0];
+        for y in 0..2 {
+            assert_eq!(&l[y * 4..y * 4 + 2], &[hard, hard], "covered texel kept");
+            assert_eq!(&l[y * 4 + 2..y * 4 + 4], &[soft, soft], "gutter is soft V");
+        }
+        // A border texel whose hard answer (lit) the finished `V` (0.25)
+        // opposes by over BORDER_BAR reads `V` too.
+        page.mips[0].suns[0][0][3] = lm::snorm8_pack(0.25);
+        page.shade.as_mut().unwrap().mips = vec![vec![vec![hard; 8]]];
+        rewrite_gutter(&mut page, &[true, false]);
+        let opposed = unorm_pack(soft_texel(lm::snorm8_unpack(lm::snorm8_pack(0.25))));
+        let l = &page.shade.as_ref().unwrap().mips[0][0];
+        for y in 0..2 {
+            assert_eq!(&l[y * 4..y * 4 + 2], &[opposed, opposed], "opposed border texel is soft V");
+        }
     }
 }

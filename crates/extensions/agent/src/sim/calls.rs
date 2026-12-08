@@ -75,6 +75,13 @@
 //!   entry: the same `placement_data_new` and `object_new` as a respawn,
 //!   with the entry's index written at placement `+0x10` first
 //!   (`addr::PLACEMENT_INDEX`).
+//! - **Placement fill** is `world.placement.fill`: the engine's own start
+//!   made whole for a game held at tick 0 (`placement::fill`). Every
+//!   placement of the loaded scenario with no live object gets one by the
+//!   linked creation above, and every netgame equipment entry with none
+//!   gets the engine's item spawner (`NETGAME_ITEM_SPAWN`), as the first
+//!   update would. Occupied entries are left alone, so a second call makes
+//!   nothing.
 //! - **Queue a game** is the level boot's sequence (docs/apps/app/level-boot.md)
 //!   run from a tick: the host gives the steps ([`GameStep`]: the game's
 //!   option builders, our field writes, its options check and its queue,
@@ -152,6 +159,26 @@ pub mod addr {
     pub const MODE_REPLACE: u32 = 2;
 }
 
+/// Calls are queued and not yet drained. One per process, as the queue is.
+static QUEUED: AtomicBool = AtomicBool::new(false);
+/// The simulation is unmounted (`Agent::set_unmounted`): no tick comes, so
+/// the queue gets one asked for it ([`rest_tick_wanted`]) and the tick
+/// itself is not run ([`run_batch`]).
+static AT_REST: AtomicBool = AtomicBool::new(false);
+
+/// The simulation is unmounted (`true`) or mounted again.
+pub fn set_at_rest(on: bool) {
+    AT_REST.store(on, Ordering::SeqCst);
+}
+
+/// Whether an unmounted simulation owes the queued calls one tick's turn:
+/// the frame's tick count is then 1 instead of 0 (`game_core::sim_mount`),
+/// the queue's before-hook makes the calls and answers the tick without
+/// running it, so nothing in the level advances.
+pub fn rest_tick_wanted() -> bool {
+    AT_REST.load(Ordering::SeqCst) && QUEUED.load(Ordering::SeqCst)
+}
+
 pub const GUEST_CALLS: &[u32] = &[
     addr::PLACEMENT_NEW,
     addr::OBJECT_NEW,
@@ -186,6 +213,7 @@ pub const GUEST_CALL_LISTS: &[(&str, &[u32])] = &[
     ("agent::probe::animation", crate::probe::animation::GUEST_CALLS),
     ("agent::sim::calls::placement::definition", placement::definition::GUEST_CALLS),
     ("agent::sim::calls::placement::edit", placement::edit::GUEST_CALLS),
+    ("agent::sim::calls::placement::fill", placement::fill::GUEST_CALLS),
 ];
 
 /// Scratch layout: the placement, then three vectors, then a game options
@@ -435,6 +463,9 @@ pub enum Call {
     ObjectRespawnDefinition { definition: u32 },
     /// One transaction on a scenario placement block (`world.placement.edit`).
     PlacementEdit { plan: Box<PlacementPlan> },
+    /// An object for every placement and netgame entry without one
+    /// (`world.placement.fill`).
+    PlacementFill,
     /// One local Forge edit's engine work, rechecking its admission and
     /// every live object at the next tick before the first guest call.
     Forge {
@@ -583,6 +614,7 @@ impl PendingCall {
         debug_assert!(self.preparing);
         let mut q = lock(&self.queue);
         q.pending.push((self.ticket, replay_options(options.clone())));
+        QUEUED.store(true, Ordering::SeqCst);
         q.reload = Some(Reload {
             ticket: self.ticket,
             options,
@@ -761,6 +793,7 @@ impl Queue {
         }));
         let ticket = self.admit(queue, queues_game, check)?;
         self.pending.push((ticket.ticket, call));
+        QUEUED.store(true, Ordering::SeqCst);
         Ok(ticket)
     }
 
@@ -805,6 +838,7 @@ impl Queue {
 
     /// The calls to make now.
     pub fn drain(&mut self) -> Vec<(u64, Call)> {
+        QUEUED.store(false, Ordering::SeqCst);
         std::mem::take(&mut self.pending)
     }
 
@@ -1941,6 +1975,7 @@ async fn run_call(
             placement::definition::run(cx, scratch, queue, definition).await
         }
         Call::PlacementEdit { ref plan } => placement::edit::run(cx, scratch, queue, plan).await,
+        Call::PlacementFill => placement::fill::run(cx, scratch, queue).await,
         Call::Forge { guard, ref steps } => run_forge(cx, scratch, queue, guard, steps).await,
         Call::ForgeBody {
             guard,
@@ -2197,7 +2232,10 @@ async fn run_batch(
     }
     reentry.store(true, Ordering::SeqCst);
     let _reentry = TickReentry(reentry);
-    cx.call(GuestCall::new(guest_layout::points::GAME_TICK.base)).await?;
+    // An unmounted simulation was given this turn for the calls alone.
+    if !AT_REST.load(Ordering::SeqCst) {
+        cx.call(GuestCall::new(guest_layout::points::GAME_TICK.base)).await?;
+    }
     Ok(Ret::new(0, 0))
 }
 

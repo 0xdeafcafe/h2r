@@ -8,6 +8,7 @@
 use dear_imgui_rs::{MouseButton, Ui};
 use geometry_edit::TargetKind;
 use geometry_edit::mesh_edit::MeshOp;
+use scenario_edit::geometry::Camera;
 
 use crate::app::modeling::ModelAction;
 use crate::app::{Action, App};
@@ -36,7 +37,8 @@ impl SculptBrush {
     /// Draws the brush and runs its stroke. Returns whether the mouse is
     /// over the mesh with the brush on, and whether a stroke is being
     /// dragged, so the camera and picking leave the mouse alone.
-    pub fn run(&mut self, ui: &Ui, app: &mut App, origin: [f32; 2], size: [f32; 2], aspect: f32) -> (bool, bool) {
+    pub fn run(&mut self, ui: &Ui, app: &mut App, origin: [f32; 2], size: [f32; 2], camera: &Camera) -> (bool, bool) {
+        let aspect = size[0] / size[1].max(1.0);
         let settings = app.modeling.brush.clone();
         let target = app.modeling.session.active.filter(|t| t.kind == TargetKind::Cluster);
         let (Some(target), true) = (target, settings.on) else {
@@ -45,7 +47,6 @@ impl SculptBrush {
         let Some(mesh) = app.modeling.session.mesh(target) else {
             return self.reset();
         };
-        let camera = *app.session.camera();
         let mouse = ui.io().mouse_pos();
         let uv = [(mouse[0] - origin[0]) / size[0], (mouse[1] - origin[1]) / size[1]];
         let inside = (0.0..=1.0).contains(&uv[0]) && (0.0..=1.0).contains(&uv[1]);

@@ -481,7 +481,13 @@ impl Studio {
             return Some(why);
         }
         if own_game || self.play.play.is_paired() {
-            return Some("game");
+            // With the game's picture on show, a frame is drawn for each new
+            // game frame (`Picture::pump` wakes the loop) and the window idles
+            // only while none comes in. Until its first frame, full rate.
+            let now = std::time::Instant::now();
+            if !app.pairing.picture.as_ref().is_some_and(|p| p.frame().is_some() && p.is_shown(now)) {
+                return Some("game");
+            }
         }
         if app.audition.is_playing() {
             return Some("sound");
@@ -1728,7 +1734,11 @@ impl Studio {
                 // shows the game only once it has one, and nothing else
                 // reads the ring before the Game panel draws.
                 if let Some(picture) = app.pairing.picture.as_mut() {
-                    picture.poll(std::time::Instant::now());
+                    let now = std::time::Instant::now();
+                    if map_visible {
+                        picture.show(now);
+                    }
+                    picture.poll(now);
                 }
                 let engine_picture = play.show_engine_picture(app);
                 if map_visible {
@@ -1741,7 +1751,7 @@ impl Studio {
                     // menus and editing tools also fit beside the World title.
                     controls::same_line_with_room(ui, controls::menu_width(ui, "More") + theme::STRIP_INSET_X);
                     self.more_asked = toolbar::draw(ui, app, viewport, actions, &mut self.hint, r.pos[0] + r.size[0] - theme::STRIP_INSET_X, narrow);
-                    if !engine_picture && !app.blockout.on {
+                    if !app.blockout.on {
                         modeling::viewport_tools(ui, app, viewport, actions);
                     }
                 }
@@ -1751,7 +1761,11 @@ impl Studio {
                 let below = if drawn { ui.cursor_pos()[1] - ui.clone_style().item_spacing()[1] + theme::STRIP_INSET_Y } else { 0.0 };
                 ui.set_cursor_pos([0.0, below]);
                 if engine_picture {
-                    play.level_game(ui, app, gpu, viewport, &mut self.hint);
+                    let cancel = !self.popup_was_open
+                        && !ui.is_popup_open_with_flags("", dear_imgui_rs::PopupQueryFlags::ANY_POPUP)
+                        && !app.pairing.input.captured()
+                        && ui.is_key_pressed(Key::Escape);
+                    play.level_game(ui, app, gpu, viewport, &mut self.hint, cancel, actions);
                     tool_options::footer(ui, app, &self.fonts, r);
                     theme::settle_cursor(ui);
                     return;
@@ -1761,6 +1775,7 @@ impl Studio {
                 // game is not there (`PlayUi::overlay`): Studio draws no
                 // picture of the level (docs/apps/studio/frame.md, "One
                 // World").
+                viewport.hide_surface();
                 if map_visible {
                     let origin = ui.cursor_screen_pos();
                     let avail = ui.content_region_avail();

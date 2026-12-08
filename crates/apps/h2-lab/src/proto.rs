@@ -803,7 +803,7 @@ const PLAYER_ACT_METHODS: &[&str] = &[
     "session.claim", "session.release", "session.pause", "session.resume", "session.step",
     "session.request_takeover", "host.pause", "host.step", "host.quit", "sim.state.set",
     "sim.give", "sim.spawn", "world.poke", "world.object.set", "world.object.animate",
-    "world.object.delete", "world.object.respawn", "world.placement.edit", "player.bot",
+    "world.object.delete", "world.object.respawn", "world.placement.edit", "world.placement.fill", "player.bot",
     "player.goto", "player.goto_cancel", "player.mark", "player.recall", "player.appearance", "rules.reload",
     "map.reload", "sandbox.apply", "match.stop", "audio.play", "pogo.test", "render.toggle", "render.param",
     "render.pass.set", "render.pass.reset", "render.sun",

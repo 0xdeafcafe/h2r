@@ -1,8 +1,9 @@
 //! Guest RAM storage, and copy-on-write copies of it for a second executor
 //! (docs/runtime/second-executor.md, section 2).
 //!
-//! Windows and Linux x86-64 reserve live RAM between two guard pages. Other hosts use
-//! a heap block by default. Flat RAM uses a shared memfd on Linux and a
+//! Windows and Linux x86-64 reserve live RAM between two guard pages. macOS uses
+//! a zero-filled anonymous mapping by default (untouched pages cost
+//! nothing, none of it is malloc heap); other hosts use a heap block. Flat RAM uses a shared memfd on Linux and a
 //! dedicated anonymous mapping on macOS. A macOS snapshot can share pages through
 //! `mach_vm_remap(copy = TRUE)`. With that mapping,
 //! the kernel copies a host page on the first write to it from either side,
@@ -31,7 +32,7 @@ pub enum CopyKind {
     Copied,
 }
 
-/// One block of guest physical RAM: a heap allocation, or a mapping this
+/// One block of guest physical RAM: a heap allocation (off macOS), or a mapping this
 /// type made and owns.
 pub(crate) struct Ram {
     ptr: NonNull<u8>,
@@ -53,6 +54,10 @@ enum Backing {
     #[cfg(target_os = "macos")]
     /// A paged runtime's dedicated reservation, without shared flat aliases.
     MachPaged,
+    #[cfg(target_os = "macos")]
+    /// An ordinary guest's zero-filled anonymous mapping: untouched pages
+    /// cost nothing and none of it sits in the malloc heap.
+    MachAnon,
     #[cfg(target_os = "macos")]
     MachCopy,
     #[cfg(all(unix, not(all(target_os = "linux", target_arch = "x86_64"))))]
@@ -97,7 +102,7 @@ impl Ram {
         #[cfg(not(any(target_os = "macos", all(target_os = "linux", target_arch = "x86_64"))))]
         let _ = aliasable;
         #[cfg(target_os = "macos")]
-        if aliasable || (map_guest_reads && cfg!(feature = "guest-file-reads")) {
+        {
             // A dedicated mapping guarantees host-page alignment for shared
             // aliases, independent of the selected global allocator.
             let p = unsafe {
@@ -115,7 +120,13 @@ impl Ram {
                     return Self {
                         ptr,
                         len,
-                        backing: if aliasable { Backing::MachLive } else { Backing::MachPaged },
+                        backing: if aliasable {
+                            Backing::MachLive
+                        } else if map_guest_reads && cfg!(feature = "guest-file-reads") {
+                            Backing::MachPaged
+                        } else {
+                            Backing::MachAnon
+                        },
                         cow_base: None,
                     };
                 }
@@ -521,7 +532,7 @@ impl Drop for Ram {
                 unsafe { win::unmap(self.ptr) };
             }
             #[cfg(target_os = "macos")]
-            Backing::MachLive | Backing::MachPaged => {
+            Backing::MachLive | Backing::MachPaged | Backing::MachAnon => {
                 // SAFETY: this is the original live anonymous mapping.
                 unsafe { libc::munmap(self.ptr.as_ptr().cast(), self.len) };
             }
@@ -769,9 +780,17 @@ mod tests {
         let ordinary = Ram::zeroed_with(64 * 1024, false, false);
         let mapped = Ram::zeroed_with(64 * 1024, false, true);
         let flat = Ram::zeroed_with(64 * 1024, true, true);
-        assert!(matches!(ordinary.backing, Backing::Heap));
+        assert!(matches!(ordinary.backing, Backing::MachAnon));
         assert!(matches!(mapped.backing, Backing::MachPaged));
         assert!(matches!(flat.backing, Backing::MachLive));
+    }
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn mac_ordinary_ram_is_an_anonymous_mapping_not_heap() {
+        let ram = Ram::zeroed_with(64 * 1024, false, false);
+        assert!(matches!(ram.backing, Backing::MachAnon));
+        assert!(ram.iter().all(|&b| b == 0));
     }
 
     #[cfg(all(target_os = "linux", target_arch = "x86_64"))]

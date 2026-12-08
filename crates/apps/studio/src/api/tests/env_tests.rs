@@ -553,11 +553,7 @@ fn env_sky_rebuilds_the_levels_own_sky_and_switches_back() {
     assert_eq!(v["sky"]["bodies"][1]["source"], r"skies\coag\shaders\coag_moon", "the larger sphere is the planet");
     assert!(v["said"].as_str().unwrap().contains("coag_moon3"), "the extra sphere is left: {}", v["said"]);
     assert!(day_cycle::sky_3d() && sky_bodies::placed().len() == 3, "in Studio's renderer at once");
-    assert_eq!(
-        app.pairing.engine.lighting,
-        Some(crate::play::engine::Lighting::Dynamic),
-        "the 3D sky draws under Dynamic only: choosing it chooses Dynamic for the game"
-    );
+    assert_eq!(app.pairing.engine.lighting, None, "the 3D sky draws under every Lighting: choosing it leaves the Lighting alone");
     let planet_yaw = v["sky"]["bodies"][1]["yaw"].as_f64().unwrap();
     assert!((planet_yaw.rem_euclid(360.0) - 180.0).abs() < 1.0, "where its part is painted: {planet_yaw}");
 
