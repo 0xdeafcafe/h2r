@@ -1883,6 +1883,10 @@ fn load_objects(
     let skies = sky_models.into_iter().map(|mode| {
         (mode, sky::load(&mut opened, mode, &device, &queue, &mut lit, &mut h3))
     }).collect();
+    // Every model's textures are uploaded: no decoded copy stays. Released
+    // once here, not per definition, so a bitmap several models share is
+    // decoded once.
+    opened.release_decoded();
     let loaded = index.len();
     if lit.is_some() {
         // Flush queued texture writes before offering the models for draws.
@@ -1970,8 +1974,6 @@ fn load_definition(
         return Err("model and render model disagree on the node count".into());
     }
     casters.add(definition, mode, &model, fresh.take(), o);
-    // The model's textures are uploaded: no decoded copy stays.
-    o.release_decoded();
     Ok(Some((mode, model.regions.clone())))
 }
 
