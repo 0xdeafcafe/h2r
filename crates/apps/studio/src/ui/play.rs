@@ -543,13 +543,12 @@ impl PlayUi {
         // Walk here and Launch are on the strip; a click on the Spartan's
         // picture takes control and Escape gives it back.
         let view = self.play.displayed_link(app);
-        let header = self.picture_header(&view);
         let wipe = (self.compare && !app.pairing.input.captured() && !self.play.vr.on())
             .then_some(&mut self.wipe);
         let still = view.paused
             || self.play.status.as_ref().is_some_and(|s| s.at.paused)
             || app.pairing.play_state == crate::play::warm::PlayState::Warm;
-        self.game_view.draw(ui, app, &header, gpu, viewport, wipe, still);
+        self.game_view.draw(ui, app, gpu, viewport, wipe, still);
         self.walk_key(ui, app, ui.is_window_hovered());
         if let Some(armed) = viewport.tool_hint() && ui.is_window_hovered() {
             *hint = Some(armed);
@@ -656,17 +655,6 @@ impl PlayUi {
             app.pairing.modes.set(&document, chosen);
             ui.close_current_popup();
         }
-    }
-
-    /// The game's map and phase, and the link plate's state, above the picture.
-    fn picture_header(&self, view: &LinkView) -> String {
-        let at = self.play.status.as_ref().map(|s| &s.at);
-        format!(
-            "{} · {} · {}",
-            at.and_then(|a| a.map.as_deref()).unwrap_or("No map yet"),
-            at.map_or("", |a| phase_label(a.phase, a.paused)),
-            view.text,
-        )
     }
 
     fn session(&mut self, ui: &Ui, app: &mut App, view: &LinkView) {
