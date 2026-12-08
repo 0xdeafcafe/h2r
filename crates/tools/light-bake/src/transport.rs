@@ -576,7 +576,8 @@ pub fn build_timed(inputs: Inputs<'_, '_>) -> Result<(Transport, Phases)> {
     let footprints = footprints(world, sources, &surfels);
     phases.footprints = started.elapsed();
     let started = Instant::now();
-    drop((tracer, index, smooth, facings));
+    drop(tracer);
+    drop((index, smooth, facings));
     let transport = Transport {
         surfels,
         surfel_links,
