@@ -2,7 +2,7 @@
 
 Status: Built, untested. Tests are written but not yet run; nothing is seen on screen.
 Code: `crates/engine/native-render/src/day_cycle.rs` (the world model, the sun's and moon's paths, the disc fade, the hand-over, the `moon.*` and `night.floor` dials), `sun_live.rs` (`sun.time`, the clock, `light`), `atmosphere.rs` (`SkyTint`, `sky_tint`, `tint`, `glow_lobe`, `sun_ratio`, `sun_at_height`, `cloud_light`, `cloud_sun`, the floor in `sky_shape`), `volumes.wgsl` `fs_sky_tint`, `gpu.rs` (`note_light`, `sun_frame`'s light), `sun_world.rs` (`live_arm_strength`, `SunBlock::live_strength`), `shaders::psh` `xps_lm_live_strength`, `live_bounce.rs` (`plan` takes the light), `frame_graph.rs` (`lit_clouds`, the clouds' twilight sun, the glare's gate), `game-render/src/native_fog_glue.rs` (`fog_of`), the `wrld` tag (`crates/platform/sky-light/src/world.rs`, `world/tag.rs`, `crates/formats/tag-defs-data/defs/wrld.txt`, `game-core/src/sky_tag_store.rs` and `level-light/src/sky_tag_store.rs` (`install`, `world_of`) with `hot_glue::tag_written`, `game-render/src/sky_tags.rs`, `content/sky/tags/*.wrld.yaml`). Tests: `day_cycle::tests`, `sun_world::tests::a_darker_environment_darkens_the_live_arms_sun`, `shaders/tests/lightmap_arm.rs` (`dynamic_scales_the_fitted_sun_by_the_lights_strength`), `sun_live::tests`, `atmosphere::tests` (`the_night_keeps_its_floor`, `the_sky_tint_follows_the_suns_elevation`, `the_suns_light_reddens_and_dims_to_the_horizon`, `ozone_makes_the_blue_hour`, `the_twilight_band_falls_off`, `a_cloud_base_is_underlit_only_after_the_grounds_sunset`), `frame_graph::tests::the_clouds_keep_the_sun_under_their_base_after_sunset`, `volumes::tests`, `sky_light::world::tests`, `sky_light_package::tests`, `hot_glue/tests.rs`, `studio` `play::sun::tests`, `world_tests`, `env_tests` and `app::world_tag::tests`.
-Switch: none. The `sun.time`, `sun.time.speed`, `sun.time.real`, `moon.*` and `night.floor` render params ([dynamic-live-gi.md](dynamic-live-gi.md), "Dials").
+Switch: none. The `sun.time`, `sun.time.speed`, `sun.time.real`, `moon.*`, `night.floor` and `ring.shine` render params ([dynamic-live-gi.md](dynamic-live-gi.md), "Dials").
 
 A time of day (`sun.time`, clock hours, noon 12) puts the sun where the
 map's world has it at that hour, the moon on its far side, and the sky,
@@ -121,6 +121,10 @@ At the authored sun every ratio is 1: a map's palette and brightness stay.
 A low sun warms the horizon on its side (the glow is the model's forward
 scattering, reddened by the long path); dusk falls with the model's
 twilight; night holds the floor, dark but readable.
+
+## Ringshine
+
+Under the 3D sky the ring's sunlit arc lights the level (`sky_bodies::ringshine`, `Light::ringshine`): a ring-coloured fill added to the night's floor in `atmosphere::shape` and `tint` (`floor_with`), strongest where the sky is dark: the ring's shadow, dusk and night. A lit day's sky is above the floor and hides it. `ring.shine` scales it (1; 0 off); none under the original sky. The sun's disc cut by the band, the light, the glare take the uncovered share of the disc ([notes/2026-12-07-3d-sky.md](../notes/2026-12-07-3d-sky.md), "Ringshine").
 
 ## Sunrise and sunset
 
