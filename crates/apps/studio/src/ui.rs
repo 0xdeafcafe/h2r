@@ -76,6 +76,7 @@ pub mod cinematic_timeline;
 pub mod cinematics;
 mod encounters;
 pub mod playtest;
+pub mod simulation;
 pub mod render_passes;
 pub mod bench;
 pub(crate) mod message;
