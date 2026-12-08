@@ -85,9 +85,15 @@ pub fn defers_bot_nav(editor: bool, hold: bool, bots_asked: bool) -> bool {
 }
 
 /// The tick count the frame runs: the engine's own when mounted, none
-/// when not.
-pub fn frame_ticks(asked: u32, mounted: bool) -> u32 {
-    if mounted { asked } else { 0 }
+/// when not, except one when the agent's queued calls wait for a turn
+/// (`agent::sim::calls::rest_tick_wanted`): that tick makes the calls and
+/// runs no simulation.
+pub fn frame_ticks(asked: u32, mounted: bool, calls_wait: bool) -> u32 {
+    match (mounted, calls_wait) {
+        (true, _) => asked,
+        (false, true) => asked.min(1),
+        (false, false) => 0,
+    }
 }
 
 /// Writes the unmounted answer: no ticks (`eax`) and no elapsed seconds
@@ -113,12 +119,13 @@ impl Feature for SimMount {
             if mounted() || c.cpu.eax == 0 {
                 return Ok(hooks::Flow::Continue);
             }
-            let mut eax = c.cpu.eax;
+            let asked = c.cpu.eax;
+            let mut eax = asked;
             let result = {
                 let mut memory = c.ctx.memory();
                 answer_none(&mut *memory, &mut eax, c.cpu.ebx)
             };
-            c.cpu.eax = frame_ticks(eax, false);
+            c.cpu.eax = frame_ticks(asked, false, agent::sim::calls::rest_tick_wanted());
             if let Err(why) = result {
                 logging::warn!(target: "sim_mount", "{why}");
             }
@@ -163,8 +170,11 @@ mod tests {
     /// engine's count stands.
     #[test]
     fn unmounted_the_frame_ticks_nothing() {
-        assert_eq!(frame_ticks(3, true), 3);
-        assert_eq!(frame_ticks(3, false), 0);
+        assert_eq!(frame_ticks(3, true, true), 3);
+        assert_eq!(frame_ticks(3, false, false), 0);
+        // Queued calls get one tick's turn, which runs no simulation.
+        assert_eq!(frame_ticks(3, false, true), 1);
+        assert_eq!(frame_ticks(0, false, true), 0);
         let mut mem = FlatMemory::new(0x8000, 0x100);
         mem.write(0x8010, &(1.0f32 / 30.0).to_le_bytes()).unwrap();
         let mut eax = 2;
