@@ -138,11 +138,12 @@ target, and each game type's readiness:
 - every starting location reaches every other along the mesh's links,
   per team and across;
 - islands of the mesh no starting location reaches, grouped by their
-  links (`MIN_ISLAND_AREA`, 1 square unit or more); islands wholly out
-  of the map go to `Report::outside`, information only: never a problem,
-  not in the panel, a dim blue dot in the viewport; links from the reached mesh into
-  polygons with no way back, one per trap (a drop off a ledge into a
-  pit);
+  links (`MIN_ISLAND_AREA`, 1 square unit or more), and links from the
+  reached mesh into polygons with no way back, one per trap (a drop off a
+  ledge into a pit). A retail map has both by design (a ledge reached by
+  a jump or a grenade, a drop), so they are `Report::info`: never a
+  problem, not in the panel, a dim blue dot in the viewport. An island
+  with a netgame flag on it is a problem;
 - lines between the eyes (0.6 units up) of starting locations of two
   different teams (a neutral start is on no side), at most 40 units apart, through the level collision's
   triangles, for spawns in sight of each other;
@@ -194,7 +195,7 @@ result on show, the **Playtests and Simulations** tab is the level check, in pla
 | Play | a **Play** button on each **Ready** card launches the level in that game type (`game.play {mode: "launch", variant}`, `App::launch_game_type`), as the Play bar's Launch does; a refusal is logged. The line over the summary says how to play: Walk here or F5 |
 | A need | a line in plain words; its technical text (the gate's, the script's error) on hover; a button when one placement fixes it |
 | Findings | a fold per kind with its count, a row each, up to 40; a click flies the camera there (a placement is selected and framed, a place on the floor framed 3 units round) |
-| Viewport | a dot per finding in its kind's colour (red: in sight, no floor; amber: off the floor, cut off, one way; blue: unreached floor); the picked one ringed with its line beside it |
+| Viewport | a dot per finding in its kind's colour (red: in sight, no floor; amber: off the floor, cut off; blue: floor the map has by design, dimmer); the picked one ringed with its line beside it |
 
 Superbounce has a card beside the game types (`Superbounce` in
 `app::playtest_static`; `Report::superbounce`, `playtest.static`'s

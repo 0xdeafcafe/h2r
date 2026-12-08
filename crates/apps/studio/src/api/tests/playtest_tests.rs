@@ -124,7 +124,8 @@ fn playtest_static_finds_each_problem_on_the_invented_map() {
         ],
         "{r}"
     );
-    let islands = of_kind(&r, "island");
+    assert!(of_kind(&r, "island").is_empty(), "an island is info: {r}");
+    let islands: Vec<Value> = r["info"].as_array().unwrap().iter().filter(|p| p["kind"] == "island").cloned().collect();
     assert_eq!(
         targets(&islands),
         [json!({"kind": "poly", "index": 2})],
@@ -204,7 +205,7 @@ fn playtest_static_finds_each_problem_on_the_invented_map() {
         ],
         "{r}"
     );
-    assert!(of_kind(&r, "island").is_empty(), "{r}");
+    assert!(r["info"].as_array().unwrap().is_empty(), "{r}");
     assert!(of_kind(&r, "in_sight").is_empty(), "the wall: {r}");
 }
 

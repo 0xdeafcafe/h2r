@@ -46,8 +46,9 @@ pub(super) fn overlay(ui: &Ui, app: &App, cam: &Camera, rect: [f32; 4]) {
     };
     let dl = ui.get_window_draw_list();
     let _clip = dl.push_clip_rect([rect[0], rect[1]], [rect[0] + rect[2], rect[1] + rect[3]], true);
-    // Floor outside the map: dim blue dots, under the findings.
-    for p in &report.outside {
+    // What the mesh shows by design (floor outside the map, ledges, drops):
+    // dim blue dots, under the findings.
+    for p in &report.info {
         if let Some(at) = p.at.and_then(&screen) {
             dl.add_circle(at, DOT - 1.0, theme::faded(theme::INFO, 0.35)).filled(true).build();
         }
