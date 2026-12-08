@@ -450,14 +450,15 @@ fn world_context_counts_and_budget_refuse_before_replay() {
     validate(&doc, &limits).unwrap();
 
     let mut doc = draft();
-    doc.ops = (1..=100)
+    // The engine's block holds 255 entries (0xff is no entry), not retail's 100.
+    doc.ops = (1..=255)
         .map(|i| add(i, BlockKind::NetgameEquipment))
         .collect();
     validate(&doc, &Limits::default()).unwrap();
-    doc.ops.push(add(101, BlockKind::NetgameEquipment));
+    doc.ops.push(add(256, BlockKind::NetgameEquipment));
     refuse(&doc, &Limits::default(), "netgame_equipment");
     doc.ops.clear();
-    limits.base_counts.insert(BlockKind::NetgameEquipment, 101);
+    limits.base_counts.insert(BlockKind::NetgameEquipment, 256);
     refuse(&doc, &limits, "netgame_equipment");
 }
 

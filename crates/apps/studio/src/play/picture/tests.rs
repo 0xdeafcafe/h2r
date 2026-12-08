@@ -300,3 +300,53 @@ fn surfaces_studio_cannot_open_fall_back_once_with_the_reason() {
     // The last surface frame stays on show, as pixels.
     assert_eq!(picture.frame().unwrap().rgba, vec![1u8; 32]);
 }
+
+#[test]
+fn a_shown_picture_keeps_reading_every_turn_and_a_hidden_one_does_not() {
+    let fake = Fake::new("pump");
+    let t0 = Instant::now();
+    let mut picture = fake.picture(t0);
+    fake.publish(1);
+    // Never shown: the pump leaves the frame to the game's idle skip.
+    assert!(!picture.pump(t0));
+    picture.show(t0);
+    assert!(picture.pump(t0));
+    // Every frame published while the pane is shown is read, with no
+    // pane draw in between, until the pane stops saying it shows it.
+    for n in 2..=5u64 {
+        fake.publish(n);
+        let t = t0 + Duration::from_millis(100 * (n - 1));
+        picture.show(t);
+        assert!(picture.pump(t), "frame {n} read");
+    }
+    assert_eq!(picture.stats(t0 + Duration::from_millis(400)).dropped, 0);
+    fake.publish(6);
+    assert!(!picture.pump(t0 + Duration::from_millis(400) + SHOWN_FOR * 2));
+}
+
+#[test]
+fn the_stats_give_game_fps_read_fps_and_input_to_photon() {
+    let fake = Fake::new("stats");
+    let t0 = Instant::now();
+    let mut picture = fake.picture(t0);
+    for n in 1..=4u64 {
+        fake.publish(n);
+        assert!(picture.poll(t0 + Duration::from_millis(100 * n)));
+    }
+    // A camera sent after frame 4 was taken: frame 5 may predate it, 6 not.
+    picture.note_input(t0 + Duration::from_millis(450));
+    fake.publish(5);
+    picture.poll(t0 + Duration::from_millis(480));
+    assert_eq!(picture.stats(t0 + Duration::from_millis(480)).input_to_photon_ms, None);
+    fake.publish(6);
+    let now = t0 + Duration::from_millis(520);
+    picture.poll(now);
+    let s = picture.stats(now);
+    assert_eq!(s.input_to_photon_ms.map(|m| m.round()), Some(70.0));
+    assert!(s.game_fps > 0.0 && s.fps > 0.0, "{s:?}");
+    // Input ends the rest at once; the tick standing still starts it.
+    assert!(!picture.at_rest(now));
+    assert!(picture.at_rest(now + REST_AFTER * 2));
+    picture.note_input(now + REST_AFTER * 2);
+    assert!(!picture.at_rest(now + REST_AFTER * 2));
+}

@@ -135,6 +135,9 @@ pub mod method {
     pub const SANDBOX_APPLY: &str = "sandbox.apply";
     /// One transaction on a scenario placement block ([`super::PlacementEditParams`]).
     pub const PLACEMENT_EDIT: &str = "world.placement.edit";
+    /// Make an object for every scenario placement that has none, and every
+    /// netgame equipment entry that has none; a second call makes nothing.
+    pub const PLACEMENT_FILL: &str = "world.placement.fill";
     /// Play a named animation of an object's own graph from its first
     /// frame ([`super::AnimateParams`]): host only, never in a co-op
     /// session. Not in [`EDITS`]: it changes no placement.
@@ -142,7 +145,7 @@ pub mod method {
 
     /// The edit methods above.
     pub const EDITS: &[&str] =
-        &[OBJECT_SET, OBJECT_DELETE, OBJECT_RESPAWN, MAP_RELOAD, PLACEMENT_EDIT];
+        &[OBJECT_SET, OBJECT_DELETE, OBJECT_RESPAWN, MAP_RELOAD, PLACEMENT_EDIT, PLACEMENT_FILL];
 
     pub const ALL: &[&str] = &[
         PLAYER_ADD,
@@ -177,6 +180,7 @@ pub mod method {
         OBJECT_RESPAWN,
         MAP_RELOAD,
         PLACEMENT_EDIT,
+        PLACEMENT_FILL,
         OBJECT_ANIMATE,
     ];
 }
