@@ -98,6 +98,9 @@ pub const LONE_BAR: f32 = 0.25;
 /// where a texel's point lies off its triangle, not an edge, as `V`
 /// averages a whole page texel and an edge leaves it part lit.
 pub const OPPOSE_BAR: f32 = 0.85;
+/// [`OPPOSE_BAR`] for a texel on its chart's border, once the pages are
+/// finished ([`rewrite_gutter`]).
+pub const BORDER_BAR: f32 = 0.45;
 /// The bundle bytes a BSP may hold on the Mac (lighting-tiers.md,
 /// "Budget").
 pub const BYTE_LIMIT: u64 = 192 << 20;
@@ -1974,7 +1977,15 @@ pub fn rewrite_gutter(page: &mut lm::Page, covered: &[bool]) {
                     // A covered texel keeps its answer unless the finish
                     // turned `V` against it ([`OPPOSE_BAR`]): a sliver's
                     // texel whose point lies off its triangle, stitched.
-                    if (shade_of(unorm_pair(*t), 1.0, 0.0) - vis).abs() <= OPPOSE_BAR {
+                    // On a chart's border (a gutter texel beside it) the
+                    // bar is [`BORDER_BAR`]: an edge along the border is
+                    // placed by each chart apart, and `V` runs on across.
+                    let border = [(-1i64, 0i64), (1, 0), (0, -1), (0, 1)].iter().any(|&(ox, oy)| {
+                        let (nx, ny) = (px as i64 + ox, py as i64 + oy);
+                        nx < 0 || ny < 0 || nx >= pw as i64 || ny >= ph as i64 || !covered[ny as usize * pw + nx as usize]
+                    });
+                    let bar = if border { BORDER_BAR } else { OPPOSE_BAR };
+                    if (shade_of(unorm_pair(*t), 1.0, 0.0) - vis).abs() <= bar {
                         continue;
                     }
                 }
@@ -1995,7 +2006,7 @@ mod gutter_tests {
             width: 2,
             height: 1,
             mips: vec![lm::Level {
-                suns: vec![vec![[0, 0, 0, lm::snorm8_pack(0.25)], [0, 0, 0, lm::snorm8_pack(0.4)]]],
+                suns: vec![vec![[0, 0, 0, lm::snorm8_pack(0.9)], [0, 0, 0, lm::snorm8_pack(0.4)]]],
                 ..lm::Level::default()
             }],
             ..lm::Page::default()
@@ -2013,6 +2024,16 @@ mod gutter_tests {
         for y in 0..2 {
             assert_eq!(&l[y * 4..y * 4 + 2], &[hard, hard], "covered texel kept");
             assert_eq!(&l[y * 4 + 2..y * 4 + 4], &[soft, soft], "gutter is soft V");
+        }
+        // A border texel whose hard answer (lit) the finished `V` (0.25)
+        // opposes by over BORDER_BAR reads `V` too.
+        page.mips[0].suns[0][0][3] = lm::snorm8_pack(0.25);
+        page.shade.as_mut().unwrap().mips = vec![vec![vec![hard; 8]]];
+        rewrite_gutter(&mut page, &[true, false]);
+        let opposed = unorm_pack(soft_texel(lm::snorm8_unpack(lm::snorm8_pack(0.25))));
+        let l = &page.shade.as_ref().unwrap().mips[0][0];
+        for y in 0..2 {
+            assert_eq!(&l[y * 4..y * 4 + 2], &[opposed, opposed], "opposed border texel is soft V");
         }
     }
 }
