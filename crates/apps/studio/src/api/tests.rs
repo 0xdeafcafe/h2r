@@ -1765,33 +1765,9 @@ fn view_camera_then_shell_capture_draws_the_new_pose() {
         Err(e) if e.code == code::NO_GPU => return,
         Err(e) => panic!("{e}"),
     }
+    // With no game the World is the empty pane: the pose is what the game
+    // draws from when it is there (`Play::drive_camera`).
     assert_eq!(*app.session.camera(), camera, "the capture's frames kept the pose");
-    let shown = app.tool_options.shown.as_ref().and_then(|s| s.eye).expect("the viewport drew");
-    assert!(close(shown, eye), "drawn from {shown:?}, asked {eye:?}");
-}
-
-/// A window far from 4:3 gives the World a pane of another shape, and
-/// Studio's frame is drawn at that pane's pixels: `view.stats`' `picture`
-/// has the pane's aspect, not stretched or letterboxed. Skipped (NO_GPU)
-/// with no renderer.
-#[test]
-fn a_wide_pane_draws_a_frame_of_its_own_aspect() {
-    let temp = Temp::new("wide-pane");
-    let mut app = app(&temp);
-    let mut api = Api::new();
-    let out = temp.path("wide.png");
-    match api.call(&mut app, m::SHELL_CAPTURE, json!({"size": [1800, 600], "out": out.display().to_string()})) {
-        Ok(_) => {}
-        Err(e) if e.code == code::NO_GPU => return,
-        Err(e) => panic!("{e}"),
-    }
-    let stats = call(&mut api, &mut app, m::VIEW_STATS, json!({}));
-    let picture = &stats["picture"];
-    assert_eq!(picture["frame"], picture["pane"], "{picture}");
-    assert_eq!(picture["letterboxed"], false, "{picture}");
-    let aspect = picture["pane_aspect"].as_f64().unwrap();
-    assert!((aspect - 4.0 / 3.0).abs() > 0.1, "the pane is not 4:3: {picture}");
-    assert!((picture["frame_aspect"].as_f64().unwrap() - aspect).abs() < 1e-9);
 }
 
 #[test]
@@ -2131,7 +2107,7 @@ fn pair_playtest_and_settings_share_the_window_controls() {
     assert_eq!(kept["keep_game_loaded"], false);
     assert!(!app.pairing.keep_game_loaded);
     let state = call(&mut api, &mut app, m::PLAY_STATE, json!({}));
-    assert_eq!(state, json!({"state":"idle", "keep_game_loaded":false}));
+    assert_eq!(state, json!({"state":"idle", "keep_game_loaded":false, "live_only":true, "paused":false, "figure":null}));
     assert_eq!(app.pairing.spawn, Some(crate::play::Spawn::Resume));
 }
 

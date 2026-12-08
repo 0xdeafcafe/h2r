@@ -43,8 +43,8 @@ pub(crate) mod palette;
 pub use tools::{Pointer, Press};
 
 use std::collections::BTreeSet;
-use dear_imgui_rs::{Key, MouseButton, TextureId, Ui};
-use dear_imgui_wgpu::{ExternalTextureId, WgpuRenderer};
+use dear_imgui_rs::{Key, MouseButton, Ui};
+use dear_imgui_wgpu::WgpuRenderer;
 use dear_imguizmo::{GizmoUi, GuizmoExt, Mode, MoveType, Operation};
 use scenario_edit::gameplay_view::Projected;
 use scenario_edit::layers::{LayerId, Layers};
@@ -349,32 +349,8 @@ pub struct World {
 
 /// The viewport's GPU state and camera interaction.
 pub struct ViewportView {
-    vp: Option<Viewport>,
-    texture: Option<ExternalTextureId>,
-    world_rev: Option<u64>,
-    /// The session's bake revision the native worlds were uploaded at
-    /// (`Session::bake_rev`): a new bake uploads them again.
-    bake_rev: Option<u64>,
-    /// The tag document's revision the sun and fog last read.
-    sky_rev: Option<u64>,
-    /// The geometry session revision the native world last redrew.
-    modeling_rev: Option<u64>,
-    /// The painted bitmaps the native level has drawn (R15).
-    painted: paint::Painted,
-    native_models: Option<std::sync::Arc<scenario_edit::native_view::NativeModels>>,
-    overlay_rev: Option<u64>,
-    /// The block-out preview last uploaded: its revision and whether the mode shows it.
-    blockout_rev: Option<(u64, bool)>,
-    blockout_grid: Option<(u64, i32)>,
-    /// The block-out's textured, Quick-lit preview, made off the frame; the
-    /// Draft stands until it is ready (docs/apps/studio/blockout.md, "Lighting").
-    pub(crate) blockout_textured: blockout_textured::Preview,
     /// The Plan bench draft's sketch, for the Plan layer.
     blockout_underlay: blockout::UnderlayTexture,
-    placements: placements::Placements,
-    /// The picture through the game's renderer ([`level`]).
-    pub(crate) level: level::LevelView,
-    level_inputs: level::Inputs,
     live_scene: mirror::SceneCache,
     pub op: GizmoOp,
     /// The editing mode's floating tool palette (`viewport::palette`).
@@ -453,8 +429,6 @@ pub struct ViewportView {
     picture_marks: picture_marks::PictureMarks,
     /// The time-of-day bar and the sun's handle.
     daylight: daylight::Daylight,
-    /// The time of day the picture previews, as last reckoned by [`Self::draw`].
-    day: Option<crate::app::environment::Preview>,
 }
 
 impl Default for ViewportView {
@@ -466,22 +440,7 @@ impl Default for ViewportView {
 impl ViewportView {
     pub fn new() -> Self {
         Self {
-            vp: None,
-            texture: None,
-            world_rev: None,
-            bake_rev: None,
-            sky_rev: None,
-            modeling_rev: None,
-            painted: Default::default(),
-            native_models: None,
-            overlay_rev: None,
-            blockout_rev: None,
-            blockout_grid: None,
-            blockout_textured: Default::default(),
-            level: Default::default(),
-            level_inputs: Default::default(),
             blockout_underlay: Default::default(),
-            placements: Default::default(),
             live_scene: Default::default(),
             op: GizmoOp::Translate,
             palette: palette::Palette::default(),
@@ -519,14 +478,13 @@ impl ViewportView {
             selection_chip: None,
             picture_marks: Default::default(),
             daylight: Default::default(),
-            day: None,
         }
     }
 
-    /// Where the last frame showed the viewport (origin and size in
-    /// points), and its render target: the headless tests compare the two.
-    pub fn shown(&self) -> Option<([f32; 4], &wgpu::Texture)> {
-        Some((self.shown?, self.vp.as_ref()?.color_texture()?))
+    /// Where the last frame drew the World over the game's picture
+    /// (x, y, width, height in points).
+    pub fn shown(&self) -> Option<[f32; 4]> {
+        self.shown
     }
 
     pub fn hovered(&self) -> bool {
@@ -538,208 +496,12 @@ impl ViewportView {
         self.flying
     }
 
-    /// Whether the uploaded map has a sky model.
-    pub fn has_sky(&self) -> bool {
-        self.vp.as_ref().is_some_and(Viewport::has_sky)
-    }
-
     pub(crate) fn hide_surface(&mut self) {
         self.hovered = false;
         self.flying = false;
         self.orbiting = false;
         self.panning = false;
         self.shown = None;
-    }
-
-    /// Render the editor world at a sampled game camera, with no tool input.
-    pub(crate) fn comparison_texture(
-        &mut self,
-        gpu: &mut Gpu<'_>,
-        app: &App,
-        camera: &geometry::Camera,
-        size_px: [u32; 2],
-    ) -> Option<TextureId> {
-        let (live, changed) = self.live_scene.shown(app);
-        self.prepare(gpu, app, &live, changed, camera, size_px)
-    }
-
-    /// Render the scene at `size_px` and return the ImGui texture showing it.
-    fn prepare(
-        &mut self,
-        gpu: &mut Gpu<'_>,
-        app: &App,
-        live: &mirror::Scene,
-        live_changed: bool,
-        camera: &geometry::Camera,
-        size_px: [u32; 2],
-    ) -> Option<TextureId> {
-        let vp = self.vp.get_or_insert_with(|| Viewport::antialiased(gpu.device, gpu.queue));
-        let session = &app.session;
-        // The map's textured world and models when it has them (built once
-        // per map and kept on the GPU until another map opens), else the
-        // grey world and glyphs.
-        let world_changed = self.world_rev != Some(session.world_rev());
-        if world_changed {
-            match session.scene() {
-                Some(scene) => vp.set_scene(gpu.device, gpu.queue, scene),
-                // No level geometry of the editor's own: the level is the
-                // game renderer's (docs/apps/studio/frame.md, "One World").
-                None => vp.set_world(gpu.device, &[]),
-            }
-            // The level itself through the native renderer, when its BSPs
-            // loaded (docs/apps/studio/editor.md).
-            let native = session.native_world().map_or(&[][..], |n| n.as_slice());
-            vp.set_native(gpu.device, gpu.queue, native);
-            self.world_rev = Some(session.world_rev());
-            self.bake_rev = Some(session.bake_rev());
-            self.painted.reset();
-        } else if self.bake_rev != Some(session.bake_rev()) {
-            // A background bake's bundle and live bounce arrived: the
-            // worlds bind them as the game's reload does, and a world that
-            // drew the no-bake path fades to the bounce (`nobake::Fade`).
-            let native = session.native_world().map_or(&[][..], |n| n.as_slice());
-            vp.set_native(gpu.device, gpu.queue, native);
-            self.bake_rev = Some(session.bake_rev());
-        }
-        // The sky tag's sun and fog, as the document has them: a sun
-        // direction written in the field panel moves the viewport's sun
-        // on this frame (docs/apps/studio/live-editors.md, "Sky and fog").
-        if world_changed || self.sky_rev != Some(app.tags.rev()) {
-            crate::ui::sky::apply(vp, session.scene().map(|s| &s.atmosphere), &app.tags);
-            self.sky_rev = Some(app.tags.rev());
-        }
-        // The time of day, sun and cloud cover the map's environment draft
-        // has (docs/apps/studio/light-lens.md, "Studio's preview").
-        vp.set_day(self.day.map(|d| render::DayLight {
-            to_light: d.to_light,
-            light: d.light,
-            tag_to_sun: d.tag,
-            ambient: d.ambient,
-            sky: d.sky,
-        }));
-        // The Modeling tool's in-place edits, redrawn over the sections
-        // they came from (docs/tools/mesh-edit/modeling.md, "Interfaces").
-        if world_changed || self.modeling_rev != Some(app.modeling_rev()) {
-            for p in app.modeling_previews() {
-                for d in &p.drawn {
-                    let owner = match *d {
-                        geometry_edit::Drawn::Cluster(i) => render::SectionOwner::Cluster(i),
-                        geometry_edit::Drawn::Instance(i) => render::SectionOwner::Instance(i),
-                    };
-                    vp.set_native_section(gpu.queue, p.bsp, owner, &p.positions, None, Some(&p.uvs));
-                }
-            }
-            self.modeling_rev = Some(app.modeling_rev());
-        }
-        // The Lighting look: the same upload, drawn in the look's debug
-        // mode by the game's renderer (nothing is uploaded again).
-        if vp.lighting() != app.lighting {
-            vp.set_lighting(app.lighting);
-        }
-        // The World draws the editor's glyphs, brushes and overlays over
-        // its frame, as over the game's picture.
-        vp.set_overlays(true);
-        // The Textures tool's painted pixels, drawn over the base maps the
-        // upload made (docs/apps/studio/realtime-edits.md, R15). Dropped edits
-        // upload the level again from the map as saved, on the next frame.
-        if self.painted.sync(vp, gpu.queue, app).reload {
-            self.world_rev = None;
-        }
-        // Its placed objects too, again whenever the session reads a new
-        // tag's model; the scene draws only those with no native model.
-        let models = session.native_models();
-        let models_changed = world_changed
-            || match (&self.native_models, models) {
-                (Some(a), Some(b)) => !std::sync::Arc::ptr_eq(a, b),
-                (None, None) => false,
-                _ => true,
-            };
-        if models_changed {
-            let upload = models.cloned().unwrap_or_default();
-            vp.set_native_models(gpu.device, gpu.queue, upload);
-            self.native_models = models.cloned();
-        }
-        if self.placements.sync(
-            vp, gpu.device, gpu.queue, app, &live.linked, camera, size_px, self.hover, models_changed,
-        ) {
-            self.hover_at = None;
-        }
-        if world_changed || live_changed {
-            vp.set_live_instances(gpu.device, gpu.queue, session.source(), &live.instances);
-        }
-        if self.overlay_rev != Some(app.overlay_rev()) {
-            upload_overlays(vp, gpu.device, app);
-            self.overlay_rev = Some(app.overlay_rev());
-        }
-        // Block-out mode's Draft: the built brushes, drawn by this renderer
-        // at once; the textured preview with Quick light is made off the
-        // frame and takes the Draft's faces when it is ready.
-        let blockout_rev = (app.blockout.preview_rev(), app.blockout.on);
-        if self.blockout_rev != Some(blockout_rev) {
-            blockout::upload(vp, gpu.device, &app.blockout, true);
-            vp.set_brushed(gpu.device, gpu.queue, None);
-            self.blockout_textured.clear();
-            if let Some(built) = app.blockout.preview.built.clone().filter(|_| blockout_rev.1) {
-                let base = app
-                    .blockout
-                    .doc()
-                    .map(|d| d.base.clone())
-                    .filter(|b| !b.is_empty())
-                    .or_else(|| starter_map::Template::builtin().ok().map(|t| t.multiplayer.base))
-                    .unwrap_or_default();
-                let looks = blockout_textured::Looks::Disc(blockout_textured::Sources::of(app, &base));
-                let mood = app.blockout.doc().and_then(|d| d.mood.clone());
-                self.blockout_textured.start(blockout_rev.0, built, looks, mood);
-            }
-            self.blockout_rev = Some(blockout_rev);
-        }
-        self.blockout_textured.poll();
-        if let Some((rev, done)) = self.blockout_textured.take()
-            && rev == app.blockout.preview_rev()
-        {
-            vp.set_brushed(gpu.device, gpu.queue, Some(&done.scene));
-            blockout::upload(vp, gpu.device, &app.blockout, false);
-            self.blockout_textured.shown = Some(done.report);
-        }
-        let doc = app.blockout.doc().filter(|_| app.blockout.on);
-        let grid = doc.map(|doc| (blockout_rev.0, blockout::grid_stride(doc, camera, size_px[1])));
-        if self.blockout_grid != grid {
-            let lines = doc.zip(grid).map_or_else(Vec::new, |(doc, (_, stride))| blockout::grid_lines(doc, stride));
-            vp.set_construction_grid(gpu.device, &lines);
-            self.blockout_grid = grid;
-        }
-        // The level through the game's renderer on the UI's device; the
-        // edit view's glyphs and overlays and the edge smoothing go over it.
-        // With no native world (or no device context) no level is drawn.
-        let based = gpu
-            .ctx
-            .filter(|_| level::LevelView::applies(vp))
-            .and_then(|ctx| self.level.draw(ctx, session, vp, &app.layers, &self.level_inputs, camera, size_px, session.collision()));
-        let resized = match based {
-            Some(b) => {
-                let base = render::HostedBase { colour: &b.colour, depth: &b.depth, size: [b.size.0, b.size.1] };
-                vp.render_over(gpu.device, gpu.queue, camera, size_px, Some(&base))
-            }
-            None => vp.render(gpu.device, gpu.queue, camera, size_px),
-        };
-        self.placements.record_frame(app, vp);
-        let view = vp.ui_view()?;
-        match self.texture {
-            Some(id) if resized => {
-                if let Err(e) = gpu.renderer.update_external_texture(id, view) {
-                    eprintln!("viewport texture: {e}");
-                }
-            }
-            Some(_) => {}
-            None => match gpu.renderer.register_external_texture(view) {
-                Ok(id) => self.texture = Some(id),
-                Err(e) => {
-                    eprintln!("viewport texture: {e}");
-                    return None;
-                }
-            },
-        }
-        self.texture.map(|t| t.texture_id())
     }
 
     /// The World over the game's picture (docs/apps/studio/frame.md, "One
@@ -1021,7 +783,7 @@ impl ViewportView {
         actions: &mut Vec<Action>,
     ) {
         let ray = *ray;
-        let projected = self.placements.projected.as_ref();
+        let projected = Some(self.picture_marks.projected());
         if let Some(point) = select_live_at(app, &ray, linked, projected, false, actions) {
             let to = camera::focus_point(app.session.camera(), point, 30.0);
             self.camera.go_to(app.session.camera_mut(), to);
@@ -1491,7 +1253,7 @@ impl ViewportView {
         let text = if many {
             format!("{} selected", selection.len())
         } else {
-            mirror::selected_caption(&self.placements.labels, kind, i)
+            mirror::selected_caption(self.picture_marks.labels(), kind, i)
                 .or_else(|| app.session.scenario().map(|s| s.label(kind, i)))
                 .unwrap_or_else(|| format!("{kind:?} {i}"))
         };

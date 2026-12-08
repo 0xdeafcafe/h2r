@@ -123,6 +123,22 @@ frame, as retail's reads the whole cache file; after it, a set not
 resident in a game view stops the frame by name
 ([native-map-load.md](world/native-map-load.md), `render_bridge::map_load`).
 
+### Residency and the materialising look
+
+No frame draws a level surface as flat grey or white for want of a
+resident asset.
+
+| Case | What draws |
+|---|---|
+| A swap reload (`lighting.reload`, a rebake ending) | the world drawn now, with its old lightmaps, until the new world is complete; then the new one in one frame (`native_map_work::reload_bsp_swap`, `MapState::drawn`) |
+| A surface of the lightmap pass (`world.wgsl`) whose base map is not resident | the shader's `materialise` branch: its colour under a soft scanline over a faint grid (`gpu::SurfaceLook`), logged once by material |
+| A surface whose lightmap page is missing | its base map unlit, the textured no-bake look |
+
+The look has no fade into the real material yet, and the compiled
+material passes of a game view (`ProgramSet`) have no branch of it: a
+view's world is never missing for a reload (the swap), and a first load
+holds the frame ([Waits](#waits)).
+
 ### Waits
 
 A stage that finds its resources not yet loaded draws nothing that frame

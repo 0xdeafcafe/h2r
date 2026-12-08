@@ -43,8 +43,10 @@
 //!    a stratified trace ([`recheck`]) too, makes each shade texel in it
 //!    soft, at its `V`.
 //!
-//! Uncovered texels of the crop take their neighbours' within the gutter.
-//! A soft texel stores `p` as 255 and no other does, so a layer the density
+//! Uncovered texels of the crop take their neighbours' within the gutter
+//! while the page is worked; once the pages are finished and stitched,
+//! [`rewrite_gutter`] makes each one the soft texel of the finished `V` at
+//! its page texel, so a border read over the gutter agrees with `V`. A soft texel stores `p` as 255 and no other does, so a layer the density
 //! picker halves ([`halve`]) knows its soft texels.
 //!
 //! The density a page takes ("Density per page") is [`wanted_density`],
@@ -96,6 +98,9 @@ pub const LONE_BAR: f32 = 0.25;
 /// where a texel's point lies off its triangle, not an edge, as `V`
 /// averages a whole page texel and an edge leaves it part lit.
 pub const OPPOSE_BAR: f32 = 0.85;
+/// [`OPPOSE_BAR`] for a texel on its chart's border, once the pages are
+/// finished ([`rewrite_gutter`]).
+pub const BORDER_BAR: f32 = 0.45;
 /// The bundle bytes a BSP may hold on the Mac (lighting-tiers.md,
 /// "Budget").
 pub const BYTE_LIMIT: u64 = 192 << 20;
@@ -1930,5 +1935,105 @@ pub fn with_mips(s: &mut Shade) {
             .collect();
         s.mips.push(next);
         (w, h) = (dw, dh);
+    }
+}
+
+/// The shade layers' gutter, made to agree with the finished `V`: every
+/// shade texel whose page texel no triangle covers (`covered`, row-major
+/// over the page) becomes the soft texel of `page`'s mip 0 `V` at that page
+/// texel, per sun; so does a covered texel whose drawn shade parts from
+/// that `V` by over [`OPPOSE_BAR`]. The bake's own gutter ([`fill_gutter`]) copies the
+/// neighbours' hard answers before the finish, so it parts from `V`, whose
+/// gutter the finish fills and stitches; a border drawn from these texels
+/// would read one over the shade and the other over `V`. Call it over the
+/// finished pages (after `finish::stitch_pages`) and before [`with_mips`].
+/// A page with no shade, or one whose layer is a single texel, is left.
+pub fn rewrite_gutter(page: &mut lm::Page, covered: &[bool]) {
+    let (pw, ph) = (page.width as usize, page.height as usize);
+    let Some(base) = page.mips.first() else { return };
+    let Some(s) = page.shade.as_mut() else { return };
+    let [cx, cy, cw, ch] = s.crop;
+    let (w, h) = (s.width as usize, s.height as usize);
+    if w == 0 || h == 0 || cw == 0 || ch == 0 || covered.len() != pw * ph || ((w, h) == (1, 1) && (cw, ch) != (1, 1)) {
+        return;
+    }
+    let dd = w / cw as usize;
+    if dd == 0 || w != cw as usize * dd || h != ch as usize * dd {
+        return;
+    }
+    let Some(level) = s.mips.first_mut() else { return };
+    for (k, layer) in level.iter_mut().enumerate() {
+        let Some(v) = base.suns.get(k) else { continue };
+        for sy in 0..h {
+            for sx in 0..w {
+                let (px, py) = (cx as usize + sx / dd, cy as usize + sy / dd);
+                if px >= pw || py >= ph {
+                    continue;
+                }
+                let b = py * pw + px;
+                let vis = lm::snorm8_unpack(v[b][3]).clamp(0.0, 1.0);
+                let t = &mut layer[sy * w + sx];
+                if covered[b] {
+                    // A covered texel keeps its answer unless the finish
+                    // turned `V` against it ([`OPPOSE_BAR`]): a sliver's
+                    // texel whose point lies off its triangle, stitched.
+                    // On a chart's border (a gutter texel beside it) the
+                    // bar is [`BORDER_BAR`]: an edge along the border is
+                    // placed by each chart apart, and `V` runs on across.
+                    let border = [(-1i64, 0i64), (1, 0), (0, -1), (0, 1)].iter().any(|&(ox, oy)| {
+                        let (nx, ny) = (px as i64 + ox, py as i64 + oy);
+                        nx < 0 || ny < 0 || nx >= pw as i64 || ny >= ph as i64 || !covered[ny as usize * pw + nx as usize]
+                    });
+                    let bar = if border { BORDER_BAR } else { OPPOSE_BAR };
+                    if (shade_of(unorm_pair(*t), 1.0, 0.0) - vis).abs() <= bar {
+                        continue;
+                    }
+                }
+                *t = unorm_pack(soft_texel(vis));
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod gutter_tests {
+    use super::*;
+
+    #[test]
+    fn gutter_texels_take_the_finished_v_as_soft_texels() {
+        // A 2x1 page: texel 0 covered, texel 1 gutter; shade density 2.
+        let mut page = lm::Page {
+            width: 2,
+            height: 1,
+            mips: vec![lm::Level {
+                suns: vec![vec![[0, 0, 0, lm::snorm8_pack(0.9)], [0, 0, 0, lm::snorm8_pack(0.4)]]],
+                ..lm::Level::default()
+            }],
+            ..lm::Page::default()
+        };
+        let hard = unorm_pack([0.9, 0.0]);
+        page.shade = Some(Shade {
+            crop: [0, 0, 2, 1],
+            width: 4,
+            height: 2,
+            mips: vec![vec![vec![hard; 8]]],
+        });
+        rewrite_gutter(&mut page, &[true, false]);
+        let soft = unorm_pack(soft_texel(lm::snorm8_unpack(lm::snorm8_pack(0.4))));
+        let l = &page.shade.as_ref().unwrap().mips[0][0];
+        for y in 0..2 {
+            assert_eq!(&l[y * 4..y * 4 + 2], &[hard, hard], "covered texel kept");
+            assert_eq!(&l[y * 4 + 2..y * 4 + 4], &[soft, soft], "gutter is soft V");
+        }
+        // A border texel whose hard answer (lit) the finished `V` (0.25)
+        // opposes by over BORDER_BAR reads `V` too.
+        page.mips[0].suns[0][0][3] = lm::snorm8_pack(0.25);
+        page.shade.as_mut().unwrap().mips = vec![vec![vec![hard; 8]]];
+        rewrite_gutter(&mut page, &[true, false]);
+        let opposed = unorm_pack(soft_texel(lm::snorm8_unpack(lm::snorm8_pack(0.25))));
+        let l = &page.shade.as_ref().unwrap().mips[0][0];
+        for y in 0..2 {
+            assert_eq!(&l[y * 4..y * 4 + 2], &[opposed, opposed], "opposed border texel is soft V");
+        }
     }
 }

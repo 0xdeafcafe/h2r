@@ -199,6 +199,9 @@ enum What {
     Status,
     Cancel,
     Save,
+    /// Turn the game's Superbounce mode on (`superbounce.set {on: true}`),
+    /// so the map's spots are scanned.
+    Mode,
 }
 
 struct Inflight {
@@ -222,6 +225,9 @@ pub struct Sim {
     pub done: usize,
     pub total: usize,
     pub saved: Option<String>,
+    /// The mode was asked for this run (or the game started in it), so the
+    /// scan is being waited for and not asked for again.
+    mode_asked: bool,
     inflight: Option<Inflight>,
     want: Option<What>,
     started: Option<Instant>,
@@ -245,6 +251,7 @@ impl Default for Sim {
             done: 0,
             total: 0,
             saved: None,
+            mode_asked: false,
             inflight: None,
             want: None,
             started: None,
@@ -270,11 +277,60 @@ impl Sim {
         self.rows.iter().filter(|r| r.mark == Mark::Proven).count()
     }
 
+    /// What the game answered to a start that it refused. A game with no
+    /// spot scan yet is not a failure: the mode is turned on (once) and the
+    /// start retried until the scan is ready. Anything else is shown as the
+    /// game said it and retried until the wait ends.
+    fn start_refused(&mut self, said: String) {
+        if is_no_scan(&said) {
+            self.status = SCANNING.into();
+            if !self.mode_asked {
+                self.mode_asked = true;
+                self.want = Some(What::Mode);
+            }
+        } else {
+            self.status = said;
+        }
+    }
+
     fn fail(&mut self, why: impl Into<String>) {
         self.phase = Phase::Failed;
         self.status = why.into();
         self.spartans.clear();
     }
+}
+
+/// The step shown while the map's spots are scanned.
+const SCANNING: &str = "Scanning the map for spots...";
+
+/// Whether the game's refusal is that it has not scanned the map yet.
+pub fn is_no_scan(said: &str) -> bool {
+    said.contains("no spot scan")
+}
+
+/// `superbounce.set`'s params for a run: the mode forced on.
+pub fn mode_params() -> Value {
+    json!({"on": true})
+}
+
+/// A refusal or a lost call in plain words, with what to press.
+pub fn plain_failure(said: &str) -> String {
+    let said = said.trim();
+    if said.contains("connecting to the game") || said.contains("the game is not paired") {
+        "Studio lost the game. Start the game again, then press Run.".into()
+    } else if said.is_empty() {
+        "The run stopped. Press Run to try again.".into()
+    } else {
+        let end = if said.ends_with(['.', '!', '?']) { "" } else { "." };
+        format!("{said}{end} Press Run to try again.")
+    }
+}
+
+/// How many spots of the table have all their tries in.
+fn tried(rows: &[Row]) -> usize {
+    rows.iter()
+        .filter(|r| matches!(r.mark, Mark::Proven | Mark::Failed))
+        .count()
 }
 
 /// The spots of `nav` a run of `kind` over `scope` tries, best score
@@ -462,15 +518,18 @@ impl App {
         sim.last = None;
         sim.inflight = None;
         sim.want = None;
+        sim.mode_asked = false;
         sim.started = Some(Instant::now());
         sim.phase = Phase::Waiting;
         let seats = sim.seats.clamp(1, MAX_SEATS);
         if crate::api::preview::paired(self).is_ok() {
             self.sim.deadline = WAIT_RUNNING;
-            self.sim.status = "Asking the game".into();
+            self.sim.status = "Asking the game...".into();
         } else {
             self.sim.deadline = WAIT_LAUNCHED;
-            self.sim.status = "Starting Superbounce with the Spartans seated".into();
+            self.sim.status = "Starting the game with the Spartans seated...".into();
+            // The game type turns the mode on itself.
+            self.sim.mode_asked = true;
             self.pairing.bots_next = Some(seats as u8);
             if let Err(e) = crate::api::game_link::launch_variant(self, Some(crate::play::mode::SUPERBOUNCE)) {
                 self.pairing.bots_next = None;
@@ -531,9 +590,14 @@ impl App {
         let (what, method, params) = match (self.sim.want, self.sim.phase) {
             (Some(What::Cancel), Phase::Running) => (What::Cancel, wire::VERIFY_CANCEL, Value::Null),
             (Some(What::Save), Phase::Done) => (What::Save, wire::VERIFY_SAVE, Value::Null),
+            (Some(What::Mode), Phase::Waiting) => (What::Mode, crate::play::SUPERBOUNCE_SET, mode_params()),
             (_, Phase::Waiting) if due(self.sim.last, RETRY) => {
                 if self.sim.started.is_some_and(|t| t.elapsed() > self.sim.deadline) {
-                    let why = format!("{}: the game did not take the run", self.sim.status);
+                    let why = if self.sim.status == SCANNING {
+                        "The map's spots were not scanned in time. Press Run to try again.".to_owned()
+                    } else {
+                        plain_failure(&format!("The game did not take the run ({})", self.sim.status))
+                    };
                     self.sim.fail(why);
                     return;
                 }
@@ -569,7 +633,7 @@ impl App {
     fn sim_lost(&mut self, why: &str) {
         self.sim.misses += 1;
         if self.sim.misses >= LOST {
-            self.sim.fail(format!("The run was lost: {why}"));
+            self.sim.fail(plain_failure(&format!("The run was lost ({why})")));
         }
     }
 
@@ -578,7 +642,8 @@ impl App {
             (What::Start, Ok(v)) => {
                 let seats = v["seats"].as_array().map_or(0, Vec::len);
                 self.sim.phase = Phase::Running;
-                self.sim.status = format!("Running on {seats} Spartans");
+                let verb = if self.sim.kind == Kind::Bounce { "Dropping" } else { "Sending" };
+                self.sim.status = format!("{verb} {seats} Spartans...");
                 self.sim.total = v["trials"].as_array().map_or(0, Vec::len);
                 self.sim.misses = 0;
                 self.sim.last = None;
@@ -586,8 +651,12 @@ impl App {
             (What::Start, Err(e)) => {
                 // The game is up but not ready (its bots, its scan): try again
                 // until the wait is over, then say what it last said.
-                self.sim.status = e;
+                self.sim.start_refused(e);
             }
+            (What::Mode, Ok(_)) => self.sim.status = SCANNING.into(),
+            (What::Mode, Err(e)) => self.sim.fail(plain_failure(&format!(
+                "Studio could not turn Superbounce on in the game ({e})"
+            ))),
             (What::Status | What::Cancel | What::Save, Ok(v)) => match serde_json::from_value::<VerifyReport>(v) {
                 Ok(report) => self.sim_report(what, &report),
                 Err(e) => self.sim_lost(&format!("an unreadable report: {e}")),
@@ -630,7 +699,7 @@ impl App {
         }
         match report.state.as_str() {
             "running" => {
-                sim.status = format!("Trial {} of {} on {} Spartans", report.done, report.total, report.seats.len());
+                sim.status = format!("{} of {} spots tried", tried(&sim.rows), sim.rows.len());
             }
             "done" => {
                 sim.phase = Phase::Done;
@@ -642,7 +711,7 @@ impl App {
                 sim.spartans.clear();
                 sim.status = "Stopped; nothing was written".into();
             }
-            _ => sim.fail(report.error.clone().unwrap_or_else(|| "the game ended the run".into())),
+            _ => sim.fail(plain_failure(&report.error.clone().unwrap_or_default())),
         }
     }
 }
@@ -762,6 +831,36 @@ mod tests {
             ],
             ..VerifyReport::default()
         }
+    }
+
+    /// A start the game refuses for want of a spot scan turns the mode on
+    /// once and keeps waiting, with the step in plain words; it is no
+    /// failure.
+    #[test]
+    fn no_spot_scan_turns_the_mode_on_and_queues_the_scan() {
+        let said = "no spot scan of this map: turn the mode on (play a game whose script requires hud.superbounce)".to_owned();
+        assert!(is_no_scan(&said));
+        let mut s = Sim { phase: Phase::Waiting, ..Sim::default() };
+        s.start_refused(said.clone());
+        assert_eq!(s.phase, Phase::Waiting, "not a failure");
+        assert_eq!(s.want, Some(What::Mode));
+        assert_eq!(s.status, SCANNING);
+        s.want = None;
+        s.start_refused(said);
+        assert_eq!(s.want, None, "asked once");
+        assert_eq!(mode_params(), json!({"on": true}));
+        s.start_refused("no bots seated".into());
+        assert_eq!(s.status, "no bots seated");
+    }
+
+    /// A failure says what happened and what to press, with no trailing
+    /// clutter.
+    #[test]
+    fn a_failure_says_what_to_press() {
+        assert_eq!(plain_failure("the game is not paired"), "Studio lost the game. Start the game again, then press Run.");
+        assert_eq!(plain_failure("No map."), "No map. Press Run to try again.");
+        assert_eq!(plain_failure("bad"), "bad. Press Run to try again.");
+        assert_eq!(plain_failure(""), "The run stopped. Press Run to try again.");
     }
 
     /// A report becomes the table: spot, tries, mark and best; a spot that

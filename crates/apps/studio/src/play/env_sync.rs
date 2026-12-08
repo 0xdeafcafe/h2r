@@ -65,6 +65,20 @@ fn start() -> Value {
 pub struct Sync {
     /// The last params sent and the pairing they went to.
     sent: Option<(u64, Value)>,
+    /// The Clouds row last sent and the pairing it went to.
+    row: Option<(u64, bool)>,
+    /// The map whose saved ring has been checked against the drawn band.
+    refit_for: Option<String>,
+}
+
+/// The game's `settings.set`.
+const SETTINGS_SET: &str = "settings.set";
+
+/// The `settings.set` params that put the game's Clouds row
+/// (`graphics.clouds`) on or off. A game's row starts Off and the cloud pass
+/// draws only with it On, so a layer sent with the row Off shows nothing.
+pub fn clouds_row_params(on: bool) -> Value {
+    json!({"key": "graphics.clouds", "value": if on { "on" } else { "off" }})
 }
 
 impl Sync {
@@ -77,7 +91,26 @@ impl Sync {
     /// The own game was not there this frame: the next one is told again.
     pub fn forget(&mut self) {
         self.sent = None;
+        self.row = None;
     }
+
+    /// Once a frame, with the pairing the game is on: puts the game's Clouds
+    /// row at `on` when it is not there (a new game's row is Off). `true`
+    /// when it sent.
+    pub fn step_clouds_row(&mut self, game: &mut dyn Link, pairing: u64, on: bool) -> Result<bool, String> {
+        let before = match self.row {
+            Some((p, v)) if p == pairing => v,
+            _ => false,
+        };
+        if on == before {
+            self.row = Some((pairing, on));
+            return Ok(false);
+        }
+        game.call(SETTINGS_SET, clouds_row_params(on))?;
+        self.row = Some((pairing, on));
+        Ok(true)
+    }
+
 
     /// Once a frame, with the pairing the game is on and the panel's state:
     /// sends `render.environment` when it differs from what the game was
@@ -127,7 +160,23 @@ impl Play {
             _ => Cloud::Untouched,
         };
         let want = params(e.draft.sky, &e.draft.bodies, cloud);
+        let clouds_on = !e.cloud_removed && sky_clouds::get().is_some();
+        let sky = e.draft.sky;
         let pairing = self.pairing_id;
+        // A saved ring from the card-based survey is refitted once per map.
+        if let Some(map) = app.pairing.environment.map.clone()
+            && sky == SkyChoice::Threed
+            && app.pairing.env.refit_for.as_deref() != Some(map.as_str())
+            && let Ok(said) = crate::app::sky3d::refit_stale(app)
+        {
+            app.pairing.env.refit_for = Some(map);
+            if let Some(said) = said {
+                app.info(said);
+            }
+        }
+        if let Err(why) = app.pairing.env.step_clouds_row(&mut Queued(self), pairing, clouds_on) {
+            app.error(why);
+        }
         if let Err(why) = app.pairing.env.step(&mut Queued(self), pairing, want) {
             app.error(why);
         }

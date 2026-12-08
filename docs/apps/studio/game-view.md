@@ -1,7 +1,7 @@
 # The game view: the game's picture inside Studio
 
 Status: Partly built. The frame feed (`render.picture`, GV1), the Game panel (GV2: the ring's picture of the session's game, `game.status`, `game.snapshot`), the editor-mode game (GV3, below: the flag, the hidden-window picture, the suppressed pause menu, `game.start`, `game.stop`, F5 through `game.play`), the one session resolver ("The one session"), the cameras (GV5, `game.camera`: Player, Free and Editor on `render.view`) and the editor-mode overlays (`debug.view` and the selection's `editor.marks`, below) are built; input is not. F5 and `game.start` start the editor-mode game and the panel shows its picture. A game over `tcp://` has no picture in Studio yet: the JPEG stream is not decoded. Editing in the panel is built (PM5: click to select, the gizmo over the picture; "Editing in the panel"). Input capture is built (GV4: Play captures keyboard, mouse and gamepad as `input.pad`; Escape releases; "Input"). Bots are built (PM3: `--bots N`, `bots.add`, `bots.remove`; "Bots"). Pop out is built: the panel moves into Studio's Game window and snaps back (`game.placement`; "Pop out").
-Code: built in `crates/extensions/agent/src/picture.rs`, `crates/extensions/agent-proto/src/picture.rs` and `picture_surface.rs` (the frame feed, `render.picture`, and its shared surfaces), `crates/apps/app/src/picture.rs` and `crates/platform/gfx/src/surface.rs` (the game's surface copy, `SharedSurface`) and in Studio's `crates/apps/studio/src/play/picture.rs` (the surface and ring reader), `src/viewport/picture_marks.rs` (the captions over the picture), `src/app/game_window.rs`, `src/ui/game_window.rs` and `src/main.rs` (`GameWin`: the Game window), `src/ui/game_view.rs` (the panel's texture), `src/play/session.rs` (the session resolver), `src/api/game.rs` (`game.status`, `game.snapshot`, `game.start`, `game.stop`, `game.camera`) and `src/api/game_link.rs` (`game.list`, `game.connect`, `game.disconnect`, `game.play`, `game.edit`, `game.control`, `game.settings`); and, for GV3, `crates/apps/cli/src/play_cmd/editor.rs` (the flag, its refusals and `NoStart`), `crates/apps/app` (`AppConfig::hidden`), Studio's `play/launch.rs` (`Launch::editor`), `play.rs` (`start_own`, `OwnGame`) and `play/pair.rs` (`Request::StartOwn`); for GV5, Studio's `play/camera.rs` (`Sync`, the policy; `Play::drive_camera`, once a frame), the Game panel's camera picker in `ui/play.rs` and `game.camera` in `api/game.rs`; for the overlays, Studio's `play/overlays.rs` (`Sync`; `Play::drive_overlays`, once a frame), the panel's overlay menu in `ui/play.rs`, and the game's views in `crates/extensions/agent/src/debug_views/debug_static.rs`; input (GV4) is planned in Studio's `play` and `ui` modules. Tests: `studio::play::session::tests` (the resolver), `studio::play::tests::a_second_game_never_replaces_the_live_session`, `studio::play::tests::a_reconnect_to_another_process_ends_the_session_and_its_pending_writes`, `studio::play::tests::the_one_running_game_is_offered_and_never_connected_on_its_own`, `studio::api::tests::game_tests` (session status, stop refused when not owned, start and stop), `studio::play::camera::tests`, `studio::play::overlays::tests`, `agent::debug_views::debug_static::tests` (spawn points, netgame flags, nav), `cli::play_cmd::editor::tests` (the Start gate), `cli::play_cmd::tests::play_parses_the_editor_flags`, `studio::play::launch::tests` (with `find_h2_follows_a_symlinked_editor_to_its_build` and `a_level_that_fell_back_to_the_menu_is_said_in_the_editors_words`), `studio::play::tests::a_held_launch_finishes_without_resuming_the_engine`, `game_render::render_agent::picture::tests`, `studio::play::picture::tests`, `headless::tests::the_game_panel_shows_the_picture_and_its_stall`; for Pop out, `studio::app::game_window::tests` (the placement, close as snap back, session.json, the focused surface), `studio::api::tests::game_tests::placement_is_refused_without_a_window` and `studio::api::tests::game_tests::placement_moves_the_picture_and_keeps_its_one_subscription`; editing in the panel in `ui/game_view.rs` (`click_picture`, the picture gizmo) and `viewport.rs` (`pick_click`, `gizmo_action`, `ViewportView::picture_gizmo`).
+Code: built in `crates/extensions/agent/src/picture.rs`, `crates/extensions/agent-proto/src/picture.rs` and `picture_surface.rs` (the frame feed, `render.picture`, and its shared surfaces), `crates/apps/app/src/picture.rs` and `crates/platform/gfx/src/surface.rs` (the game's surface copy, `SharedSurface`) and in Studio's `crates/apps/studio/src/play/picture.rs` (the surface and ring reader), `src/viewport/picture_marks.rs` (the captions over the picture), `src/app/game_window.rs`, `src/ui/game_window.rs` and `src/main.rs` (`GameWin`: the Game window), `src/ui/game_view.rs` (the panel's texture), `src/play/session.rs` (the session resolver), `src/api/game.rs` (`game.status`, `game.snapshot`, `game.start`, `game.stop`, `game.camera`) and `src/api/game_link.rs` (`game.list`, `game.connect`, `game.disconnect`, `game.play`, `game.edit`, `game.control`, `game.settings`); and, for GV3, `crates/apps/cli/src/play_cmd/editor.rs` (the flag, its refusals and `NoStart`), `crates/apps/app` (`AppConfig::hidden`), Studio's `play/launch.rs` (`Launch::editor`), `play.rs` (`start_own`, `OwnGame`) and `play/pair.rs` (`Request::StartOwn`); for GV5, Studio's `play/camera.rs` (`Sync`, the policy; `Play::drive_camera`, once a frame), the Game panel's camera picker in `ui/play.rs` and `game.camera` in `api/game.rs`; for the overlays, Studio's `play/overlays.rs` (`Sync`; `Play::drive_overlays`, once a frame), the panel's overlay menu in `ui/play.rs`, and the game's views in `crates/extensions/agent/src/debug_views/debug_static.rs`; input (GV4) is planned in Studio's `play` and `ui` modules. Tests: `studio::play::session::tests` (the resolver), `studio::play::tests::a_second_game_never_replaces_the_live_session`, `studio::play::tests::a_reconnect_to_another_process_ends_the_session_and_its_pending_writes`, `studio::play::tests::the_one_running_game_is_offered_and_never_connected_on_its_own`, `studio::api::tests::game_tests` (session status, stop refused when not owned, start and stop), `studio::play::camera::tests`, `studio::play::overlays::tests`, `agent::debug_views::debug_static::tests` (spawn points, netgame flags, nav), `cli::play_cmd::editor::tests` (the Start gate), `cli::play_cmd::tests::play_parses_the_editor_flags`, `studio::play::launch::tests` (with `find_h2_follows_a_symlinked_editor_to_its_build` and `a_level_that_fell_back_to_the_menu_is_said_in_the_editors_words`), `studio::play::tests::a_held_launch_finishes_without_resuming_the_engine`, `game_render::render_agent::picture::tests`, `studio::play::picture::tests`, `headless::tests::the_game_panel_shows_the_picture_and_its_stall`; for Pop out, `studio::app::game_window::tests` (the placement, close as snap back, session.json, the focused surface), `studio::api::tests::game_tests::placement_is_refused_without_a_window` and `studio::api::tests::game_tests::placement_moves_the_picture_and_keeps_its_one_subscription`; editing in the panel in `ui/game_view.rs` (`edit`, the World's backdrop) and `viewport.rs` (`ViewportView::draw`, `pick_click`, `gizmo_action`).
 Switch: none.
 
 Studio has a **Game** panel that shows a running game's own frames, live.
@@ -660,34 +660,35 @@ Input goes to a launched game only, and only while the panel holds it.
 
 ### Editing in the panel
 
-The own game plays inside the level's viewport. A new game or pairing
-switches the surface to **Game**. Use **Viewport** or **Game** on the
-surface to switch views (`ui/play.rs`, `level_view_switch`).
-
-With a pose Studio sent (the editor camera, Free cam), the picture is edited like the
-viewport: the viewport's toolbar sits over it, and its tools take the
-picture's presses through the viewport's own code.
+The game's picture is the World ([frame.md](frame.md#one-world)), and it
+is edited through the World's one draw path: `GameViewUi::draw` draws the
+frame as the picture's item, and with a pose Studio sent (the Free cam or
+the Placed cam) `game_view::edit` hands it to `ViewportView::draw` with
+the camera the game drew it from (`viewport::World`). Every overlay and
+tool of the World runs there.
 
 ```
- viewport pixel ─uv─> session camera ─┐
-                                      ├─> Pointer {camera, ray, uv} + Press ─> ViewportView::tool_input ─> actions ─> document ─> play::sync ─> edit.batch
- panel pixel ────uv─> Pose::camera ───┘
- gizmo drag (either surface) ─> gizmo_action ─> document
+ game frame ─> draw_picture (the item) ─┐
+ Sync::drawn ─> Pose::camera ───────────┼─> viewport::World ─> ViewportView::draw
+                                        │      overlays: picture_marks (+ picture_depth), layers, gizmo, palette, daylight
+                                        │      input: drop, G/R/S, menus, block-out, encounters, place tools, picks, tool_input
+                                        └─> actions ─> document ─> play::sync ─> edit.batch
 ```
 
 | Part | How |
 |---|---|
 | Camera | `Pose::camera` rebuilds the camera of the pose last sent (`Sync::drawn`) at the picture's aspect: its ray unprojects a pixel, its view and projection place the gizmo |
-| Toolbar | The scenario toolbar (`ui/toolbar.rs`) serves both pictures. **Camera** holds framing, fly speed, the lens and, in Play, Spartan or Free cam. **View** holds the view, Shading and layer visibility; lighting and the bake are in the Environment tool. The strip under it holds only **Walk here** and **Launch**; the game's details (start mode, the game's own overlays, session, bots, player, VR bench, renderer comparison) are in the Jobs drawer's **Game** fold (`PlayUi::game_details`). **More** holds secondary tools and controls that do not fit on the rail. Captured play disables the row. |
+| Toolbar | The scenario toolbar (`ui/toolbar.rs`) serves both pictures. **Camera** holds framing, fly speed, the lens and, in Play, Spartan or Free cam. **View** holds the view, Shading and layer visibility; lighting and the bake are in the Environment tool. The strip under it holds only **Walk here** and **Launch**; the game's details (start mode, the game's own overlays, session, bots, player, VR bench) are in the Jobs drawer's **Game** fold (`PlayUi::game_details`). **More** holds secondary tools and controls that do not fit on the rail. Captured play disables the row. |
 | Tools | `viewport::tools`: each surface turns its mouse into a `Pointer` (its camera and the ray under the cursor) and a `Press`, and `ViewportView::tool_input` does the armed tool: place an entry where the ray meets the level (`PlaceAt`, on the grid when snapping), place a ground label facing the picture's yaw (`PlaceLabelAt`), draw a trigger volume, or select through `viewport::pick_click` (a live object first, else a placement, volume, nav piece or surface; Ctrl/Cmd adds to or takes from the selection). Escape disarms |
 | Volumes | **Draw trigger volume**: press on the level for one corner, release on the same surface for the other. `tools::drawn_volume` makes the upright box between them (a click without a drag makes a 2 by 2 square), 2 units tall over the lower corner, added and selected with `AddVolume`. The gizmo's Scale resizes it |
-| Gizmo | `ViewportView::picture_gizmo` draws the viewport's gizmo over the picture, with its operation, axes and snapping. Each surface has its own ImGuizmo id, and the gesture ends when neither holds a drag |
+| Gizmo | `ViewportView::gizmo` draws the gizmo over the picture with its operation, axes and snapping; G, R and S run the modal grab, rotate and scale (`viewport/modal.rs`) |
 | Modeling | with a Modeling target in edit mode, `tool_input` hands the same `Pointer` and `Press` to `ViewportView::mesh_input` (`viewport/mesh_tool.rs`): click, box and loop selection of its vertices, edges and faces, the component gizmo and the overlay over the picture ([modeling.md](../../tools/mesh-edit/modeling.md), "The tools in the window") |
 | Edits | every tool dispatches the viewport's actions, so it is the same document edit and `play::sync` carries it to the game. There is no game method of its own |
 | Input | captured play keeps priority: while the game holds the input the toolbar is off and no press reaches the tools (`game_view::editable`) |
 
 In Player, and for a connected game, Studio sends no pose, so the
-picture is only shown and its toolbar is off.
+picture is only shown and its toolbar is off. Only the Free cam flies
+(`World::steer`): the Placed cam stays where it was put.
 
 ### Studio's marks over the picture
 
@@ -702,10 +703,11 @@ the editor camera and its lens, 70 degrees by default, `view.camera
 |---|---|---|
 | Placement markers and volumes (spawns, netgame flags, objects' glyphs, trigger and kill volumes) | the Draft's gameplay batches for the picture's camera (`Projected::batches`), projected to screen triangles and lines on the CPU and drawn through the draw list (`picture_marks::project_batches`): the same marks, clusters and counts as Studio's own frame | a glyph whose centre, a fill's corners and a 12-point piece of wire the level stands in front of are left out (`picture_depth::Depth`) |
 | Placement captions | the Draft's (`mirror::label_sources`), made on the CPU (`viewport::picture_marks`): the selection's, map annotations' and the one under the pointer only, unless the View menu asks for all labels (`mirror::update_picture_labels`) | hidden where the level stands in front of the placement (`picture_depth::Depth`) |
-| The layer overlays: the live link's players and paths, cinematics, decals, readiness, encounters, game setup, the place tools | the Draft's, with the picture's camera (`ViewportView::picture_overlays`) | as in the Draft |
-| The gizmo | `ViewportView::picture_gizmo` | over everything, as in the Draft |
-| The selection's bracket and label | the Draft's selection widget (`ViewportView::picture_selection`) | over everything, as in the Draft |
-| Edit mode's wire | `ViewportView::mesh_overlay` | as in the Draft |
+| The layer overlays: the live link's players and paths, cinematics, decals, readiness, spots, encounters, game setup, the place tools | with the picture's camera (`ViewportView::draw`) | none: over the picture |
+| Block-out's grid and the built structure's edges | `blockout::overlay`, line pairs through the draw list | none: over the picture |
+| The gizmo | `ViewportView::gizmo` | over everything |
+| The selection's bracket and label | `ViewportView::selection_widget` | over everything |
+| Edit mode's wire | `ViewportView::mesh_overlay` | as drawn |
 
 The markers and volumes are made again only when the camera, the
 picture's size or the placements change (`PictureMarks::refresh`), and
@@ -719,16 +721,15 @@ cell (`viewport/picture_depth.rs`), made again only when the camera, the
 picture's size or the level changes. A point is hidden when it lies past
 the farthest of its 3 by 3 cells by more than 2% and 0.35 units, so a
 mark on a floor or against a wall stays. It does not see objects that
-move (bipeds, vehicles): a mark behind one still shows. Outside Play the
-World is Studio's own frame, whose marks the GPU depth-tests.
+move (bipeds, vehicles): a mark behind one still shows.
 
 ### In the viewport
 
 Walk here and Launch show the game in the World's own surface, where
 the map is: Studio owns the game process and embeds its picture, so there
 is no game window, Dock icon, menu bar, loading screen or Game panel to go
-to. Until the game's first frame in the level the World keeps Studio's frame
-and a quiet line (`Preparing the live view of <level>…`, "No loading screens").
+to. Until the game's first frame in the level the World is an empty pane
+under a quiet line (`Starting the game...`, "No loading screens").
 
 | Rule | Where |
 |---|---|
@@ -736,7 +737,7 @@ and a quiet line (`Preparing the live view of <level>…`, "No loading screens")
 | It never attaches to a stranger's game: a start with a connected game refuses | `Resolver::may_launch`; test `run_mission_never_attaches_to_a_strangers_game` |
 | No window, Dock icon or menu bar | `AppConfig::hidden`, `shell::owned_policy`; tests `an_embedded_launch_has_no_window_and_boots_the_level`, `an_embedded_game_has_no_dock_icon_and_no_menu`; the pad gate `NoStart` hides Start |
 | Its picture is the World's | `PlayUi::show_engine_picture`; test `the_game_picture_fills_the_world_and_stop_returns_the_map` |
-| Stop returns the World to the map, and the input to Studio; so does the game ending on its own | `Play::back_to_map`; test `stop_returns_the_world_to_the_map` |
+| Stop returns the World to editing over the game's picture, and the input to Studio | `Play::back_to_map`; test `stop_returns_the_world_to_the_map` |
 | Input goes to the game while the viewport holds it; Escape gives it back | ["Input"](#input) |
 
 The World's bar has no **Pop out**. The Game window below is reached only

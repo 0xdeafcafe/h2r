@@ -455,8 +455,7 @@ so its output, log file and Problems rows are the Console's. It writes
 `.h2lb` beside it, under the data root the paired game reads. The game
 never bakes: Studio runs the bake as its own process, then sends the game
 `lighting.reload` ([agent-api.md](../../extensions/agent/agent-api.md#lighting-where-each-bsps-lightmaps-come-from)),
-which reloads the active BSP's world as a BSP switch does: the game keeps
-running and the world's load takes the BSP's state hash again and the
+which swaps the active BSP's world: the game keeps running and keeps drawing the old world and its lightmaps until the new world is complete, then draws the new one in one frame (never a flat or missing ground in the picture); the world's load takes the BSP's state hash again and the
 newest bundle of it. The swap needs no click: every finished bake, from **Bake**, the lens, **Generate lightmaps...** or the background, sends it. With no game paired nothing is sent; the game's next
 start reads the bundle. `lighting.reload` also takes `pages` for a page-at-a-time swap once the baker writes pages as they finish.
 

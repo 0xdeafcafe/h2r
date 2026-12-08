@@ -97,3 +97,37 @@ fn a_refusal_names_the_method_and_is_not_taken_as_sent() {
     game.fail = None;
     assert_eq!(s.step(&mut game, 1, want), Ok(true), "tried again");
 }
+
+#[test]
+fn the_clouds_row_is_put_on_a_new_game_and_follows_the_layer() {
+    let t = Temp::new("env-row");
+    let mut game = StageGame::new(&t.0);
+    let mut s = Sync::default();
+    // A new game's row is Off: nothing to send while no layer is wanted.
+    assert_eq!(s.step_clouds_row(&mut game, 1, false), Ok(false));
+    assert!(game.calls.is_empty());
+    // A layer in force turns the row on at once, held or playing.
+    assert_eq!(s.step_clouds_row(&mut game, 1, true), Ok(true));
+    assert_eq!(s.step_clouds_row(&mut game, 1, true), Ok(false), "once");
+    assert_eq!(game.params("settings.set")[0], &clouds_row_params(true));
+    assert_eq!(game.params("settings.set")[0]["key"], "graphics.clouds");
+    // A new game is told again; removing the layer turns it off.
+    assert_eq!(s.step_clouds_row(&mut game, 2, true), Ok(true));
+    assert_eq!(s.step_clouds_row(&mut game, 2, false), Ok(true));
+    assert_eq!(game.params("settings.set")[2]["value"], "off");
+    // No game in between: told again.
+    s.forget();
+    assert_eq!(s.step_clouds_row(&mut game, 2, true), Ok(true));
+}
+
+#[test]
+fn a_change_is_sent_at_once_with_sky_bodies_and_clouds_together() {
+    let t = Temp::new("env-once");
+    let mut game = StageGame::new(&t.0);
+    let mut s = Sync::default();
+    let want = params(SkyChoice::Threed, &ring(), Cloud::Layer(covered(0.5)));
+    assert_eq!(s.step(&mut game, 1, want), Ok(true));
+    let sent = &game.params("render.environment")[0];
+    assert_eq!((sent["sky"].clone(), sent["bodies"][0]["kind"].clone()), (json!("3d"), json!("ring")));
+    assert!((sent["clouds"]["coverage"].as_f64().unwrap() - 0.5).abs() < 1e-6);
+}

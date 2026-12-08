@@ -27,6 +27,9 @@ pub struct MapState {
     pub(super) key: Option<BspKey>,
     pub(super) ready: Option<Arc<Ready>>,
     pending: Option<mpsc::Receiver<StageReady>>,
+    /// The world a swap reload replaces, which keeps drawing until the new
+    /// one is complete ([`Self::drawn`]).
+    serving: Option<(BspKey, Arc<Ready>)>,
 }
 
 impl MapState {
@@ -35,7 +38,42 @@ impl MapState {
             key: Some(key),
             ready: None,
             pending: Some(pending),
+            serving: None,
         }
+    }
+
+    /// [`Self::loading`] for `key`, which keeps `old`'s drawn world drawing
+    /// when `key` is a swap reload of the same activation (same map load
+    /// and BSP load, another swap): the new world's lightmaps then switch
+    /// in whole, in one frame. Any other load (a BSP switch, a map load)
+    /// draws nothing of the old one.
+    pub(super) fn loading_over(key: BspKey, pending: mpsc::Receiver<StageReady>, old: &Self) -> Self {
+        let mut next = Self::loading(key, pending);
+        next.serving = old
+            .drawn()
+            .filter(|(old_key, _)| {
+                let new = next.key.as_ref().expect("a load has a key");
+                old_key.generation == new.generation
+                    && old_key.bsp_generation == new.bsp_generation
+                    && old_key.bsp == new.bsp
+                    && old_key.index == new.index
+                    && old_key.swap != new.swap
+            })
+            .map(|(k, r)| (k.clone(), Arc::clone(r)));
+        next
+    }
+
+    /// The world to draw and its key: this load's once it is complete (its
+    /// worker has ended with every stage published, [`Self::loaded`]), the
+    /// world a swap reload replaces until then, and nothing for a load with
+    /// no world to show yet. A world whose activation has ended is none.
+    pub(super) fn drawn(&self) -> Option<(&BspKey, &Arc<Ready>)> {
+        let own = self.key.as_ref().zip(self.ready.as_ref());
+        let shown = match (&self.serving, own) {
+            (Some((k, r)), _) if !self.loaded() => Some((k, r)),
+            (_, own) => own,
+        };
+        shown.filter(|(k, _)| k.current())
     }
 
     /// A load of the current BSP activation that has not published its
@@ -147,6 +185,9 @@ impl MapState {
                         .loader_ended
                         .store(true, std::sync::atomic::Ordering::Release);
                     self.pending = None;
+                    // The new world is complete: the next frame draws it
+                    // whole and the replaced one retires.
+                    self.serving = None;
                     return;
                 }
             }
@@ -166,7 +207,45 @@ mod tests {
             index: 0,
             generation: native_map_work::generation(),
             bsp_generation: native_map_work::bsp_generation(),
+            swap: native_map_work::bsp_swap(),
         }
+    }
+
+    /// A swap reload keeps the old lightmaps (the world drawn) bound until
+    /// the new world is complete, then switches in one step; a load of
+    /// another activation never shows the old world.
+    #[test]
+    fn a_swap_reload_draws_the_old_world_until_the_new_one_is_complete() {
+        let (old_send, old_receive) = mpsc::channel();
+        let mut old = MapState::loading(key(), old_receive);
+        let old_world = Arc::new(Ready::default());
+        old_send.send(StageReady::World(Arc::clone(&old_world))).unwrap();
+        drop(old_send);
+        old.publish();
+        // A test world has no GPU to drain the other stages into: its
+        // worker ending is set as `publish` sets it.
+        old.pending = None;
+        assert!(old.loaded());
+        assert!(Arc::ptr_eq(old.drawn().unwrap().1, &old_world));
+
+        let swapped = BspKey { swap: key().swap + 1, ..key() };
+        let (send, receive) = mpsc::channel();
+        let mut state = MapState::loading_over(swapped, receive, &old);
+        assert!(Arc::ptr_eq(state.drawn().unwrap().1, &old_world), "loading: the old lightmaps draw");
+        let new_world = Arc::new(Ready::default());
+        send.send(StageReady::World(Arc::clone(&new_world))).unwrap();
+        state.publish();
+        assert!(state.ready.is_some() && !state.loaded(), "the new world is in, its stages are not");
+        assert!(Arc::ptr_eq(state.drawn().unwrap().1, &old_world), "published but incomplete: still the old");
+        drop(send);
+        state.pending = None;
+        assert!(state.loaded());
+        assert!(Arc::ptr_eq(state.drawn().unwrap().1, &new_world), "complete: the new one, whole");
+
+        // Another BSP activation: nothing of the old world draws.
+        let other = BspKey { bsp_generation: key().bsp_generation.wrapping_add(1), swap: key().swap + 2, ..key() };
+        let (_send, receive) = mpsc::channel();
+        assert!(MapState::loading_over(other, receive, &old).drawn().is_none());
     }
 
     #[test]
