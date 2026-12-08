@@ -4,6 +4,8 @@ mod host;
 mod materials;
 pub mod models;
 mod residency;
+pub mod stage_image;
+use stage_image::{StageImage, StageImages};
 
 use crate::native_gels_glue::Binding;
 use std::collections::HashMap;
@@ -784,7 +786,7 @@ pub struct LightsWorld {
     clusters: ClusterParts,
     placements: HashMap<u32, ModelRows>,
     /// Stage images by (stage, bitmap, image) since palettes are per stage.
-    images: Arc<HashMap<(usize, TagId, u32), Image>>,
+    images: Arc<StageImages>,
     palettes: StagePalettes,
     /// Gel bitmaps' image 0 by datum.
     gels: HashMap<u32, Image>,
@@ -1192,7 +1194,7 @@ impl LightsWorld {
         program: &LightProgram,
         gel: Option<u32>,
         produced_gel: bool,
-        images: &HashMap<(usize, TagId, u32), Image>,
+        images: &StageImages,
     ) -> Result<(), Keep> {
         for (stage, (s, d)) in program.stages.iter().zip(&program.dims).enumerate() {
             if d.is_none() {
@@ -1316,7 +1318,7 @@ pub fn load<R: std::io::Read + std::io::Seek>(
                     && let Some((pixels, _)) =
                         light_image(map, files, bitmap, image as usize, stage, &palettes[stage])
                 {
-                    images.insert(key, pixels);
+                    images.insert(key, StageImage::new(pixels));
                 }
             }
         }
