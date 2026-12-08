@@ -932,7 +932,11 @@ fn fs_sky_bodies(@builtin(position) frag: vec4f) -> @location(0) vec4f {
         + light * rim * 0.35 * smoothstep(-0.3, 0.3, dot(n, to_sun));
     // Into the horizon's haze; in a bright sky the air in front shows
     // through a dark side.
-    let haze = smoothstep(-0.002, 0.04, d.z);
+    // A ring's band is thousands of km off: its near foot (low in the sky)
+    // fades into the sky's colour over about 17 degrees of elevation, as
+    // distant air does, instead of standing crisp as a wall behind the
+    // cliffs. A sphere keeps the short fade at the horizon.
+    let haze = select(smoothstep(-0.002, 0.04, d.z), smoothstep(-0.002, 0.30, d.z), ring);
     let cover = haze * mix(1.0, 0.55, day * (1.0 - lambert));
     return vec4f(lit * haze, cover);
 }

@@ -50,18 +50,23 @@ fn status_with_no_game_has_no_picture() {
     assert!(s.get("mode").is_none() && s.get("own").is_none() && s.get("attached").is_none());
 }
 
-/// Opening a map (and the editor's frames after it) starts no game: Studio
-/// shows the level with its own render until something explicit asks.
+/// Opening a map asks for the game: the World is the game's picture
+/// (docs/apps/studio/frame.md, "One World"), and Play boots the level's
+/// game at rest (`Play::drive_rest`) on its next update. Until then nothing
+/// is launched.
 #[test]
-fn opening_a_map_starts_no_game() {
+fn opening_a_map_asks_for_the_game_at_rest() {
     let t = Temp::new("game-status-open");
     let mut app = app(&t);
     let mut api = Api::new();
     assert!(app.session.is_open());
-    assert_eq!(app.frame.world.asked, crate::app::world::Source::Draft);
-    assert!(app.pairing.requests.is_empty(), "{:?}", app.pairing.requests);
+    assert_eq!(app.frame.world.asked, crate::app::world::Source::Game);
     let s = call(&mut api, &mut app, m::GAME_STATUS, Value::Null);
     assert_eq!(s["launched"]["state"], "none");
+    app.pairing.live_world = true;
+    let mut play = crate::play::Play::default();
+    play.update(&mut app);
+    assert_eq!(app.pairing.requests, [crate::play::pair::Request::StartAtRest], "the game boots at rest");
 }
 
 #[test]

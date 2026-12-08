@@ -37,7 +37,7 @@ const METHODS: &[MethodDef] = &[
     ),
     def(
         m::LIGHTING_BAKE_AUTO,
-        "Steer the background bake: `enabled` turns it off or on, `mode` pins `background` or `on_save` (or `auto`, by the level's size), `save` tells a level that bakes on save that it was saved, `ask` answers the World's \"Lighting out of date\" chip (`bake` starts the waiting work, `dismiss` closes it and bakes nothing). While Studio's game is booting or playing nothing starts and a piece under way is stopped (`phase` `waiting_for_stop`); on Stop, dirty work raises the chip (`asking`, `ask` true) and nothing bakes until `ask: bake`. Answers lighting.bake.status",
+        "Steer the background bake: `enabled` (default false) turns automatic baking on: off, dirty work only asks (the World's chip) and nothing starts until Bake, `mode` pins `background` or `on_save` (or `auto`, by the level's size), `save` tells a level that bakes on save that it was saved, `ask` answers the World's \"Lighting out of date\" chip (`bake` starts the waiting work, `dismiss` closes it and bakes nothing). While Studio's game is booting or playing nothing starts and a piece under way is stopped (`phase` `waiting_for_stop`); once edits settle, off, dirty work raises the chip (`asking`, `ask` true) and nothing bakes until `ask: bake`; `held` is a dismissed chip. Answers lighting.bake.status",
         r#"{"enabled?":"boolean","mode?":"background|on_save|auto","save?":"boolean","ask?":"bake|dismiss"}"#,
         STATUS_SHAPE,
         r#"{"mode":"on_save"}"#,

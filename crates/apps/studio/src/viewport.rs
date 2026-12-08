@@ -43,8 +43,8 @@ pub(crate) mod palette;
 pub use tools::{Pointer, Press};
 
 use std::collections::BTreeSet;
-use dear_imgui_rs::{Key, MouseButton, TextureId, Ui};
-use dear_imgui_wgpu::{ExternalTextureId, WgpuRenderer};
+use dear_imgui_rs::{Key, MouseButton, Ui};
+use dear_imgui_wgpu::WgpuRenderer;
 use dear_imguizmo::{GizmoUi, GuizmoExt, Mode, MoveType, Operation};
 use scenario_edit::gameplay_view::Projected;
 use scenario_edit::layers::{LayerId, Layers};
@@ -330,34 +330,27 @@ pub struct Gpu<'a> {
     pub ctx: Option<&'a gfx::GfxContext>,
 }
 
+/// The World's picture this frame, for [`ViewportView::draw`]: where the
+/// game's frame was drawn (in points) and the camera it was drawn from.
+#[derive(Clone, Copy, Debug)]
+pub struct World {
+    pub origin: [f32; 2],
+    pub size: [f32; 2],
+    /// The camera the game drew the frame from
+    /// (`play::camera::Pose::camera`).
+    pub camera: geometry::Camera,
+    /// Studio's camera steers the picture (the Free cam): the mouse and
+    /// keys fly it, and the game draws from it at its next frame.
+    pub steer: bool,
+    /// Escape this frame, with no popup open and no game holding the keys:
+    /// the armed tool is put down.
+    pub cancel: bool,
+}
+
 /// The viewport's GPU state and camera interaction.
 pub struct ViewportView {
-    vp: Option<Viewport>,
-    texture: Option<ExternalTextureId>,
-    world_rev: Option<u64>,
-    /// The session's bake revision the native worlds were uploaded at
-    /// (`Session::bake_rev`): a new bake uploads them again.
-    bake_rev: Option<u64>,
-    /// The tag document's revision the sun and fog last read.
-    sky_rev: Option<u64>,
-    /// The geometry session revision the native world last redrew.
-    modeling_rev: Option<u64>,
-    /// The painted bitmaps the native level has drawn (R15).
-    painted: paint::Painted,
-    native_models: Option<std::sync::Arc<scenario_edit::native_view::NativeModels>>,
-    overlay_rev: Option<u64>,
-    /// The block-out preview last uploaded: its revision and whether the mode shows it.
-    blockout_rev: Option<(u64, bool)>,
-    blockout_grid: Option<(u64, i32)>,
-    /// The block-out's textured, Quick-lit preview, made off the frame; the
-    /// Draft stands until it is ready (docs/apps/studio/blockout.md, "Lighting").
-    pub(crate) blockout_textured: blockout_textured::Preview,
     /// The Plan bench draft's sketch, for the Plan layer.
     blockout_underlay: blockout::UnderlayTexture,
-    placements: placements::Placements,
-    /// The picture through the game's renderer ([`level`]).
-    pub(crate) level: level::LevelView,
-    level_inputs: level::Inputs,
     live_scene: mirror::SceneCache,
     pub op: GizmoOp,
     /// The editing mode's floating tool palette (`viewport::palette`).
@@ -436,8 +429,6 @@ pub struct ViewportView {
     picture_marks: picture_marks::PictureMarks,
     /// The time-of-day bar and the sun's handle.
     daylight: daylight::Daylight,
-    /// The time of day the picture previews, as last reckoned by [`Self::draw`].
-    day: Option<crate::app::environment::Preview>,
 }
 
 impl Default for ViewportView {
@@ -449,22 +440,7 @@ impl Default for ViewportView {
 impl ViewportView {
     pub fn new() -> Self {
         Self {
-            vp: None,
-            texture: None,
-            world_rev: None,
-            bake_rev: None,
-            sky_rev: None,
-            modeling_rev: None,
-            painted: Default::default(),
-            native_models: None,
-            overlay_rev: None,
-            blockout_rev: None,
-            blockout_grid: None,
-            blockout_textured: Default::default(),
-            level: Default::default(),
-            level_inputs: Default::default(),
             blockout_underlay: Default::default(),
-            placements: Default::default(),
             live_scene: Default::default(),
             op: GizmoOp::Translate,
             palette: palette::Palette::default(),
@@ -502,14 +478,13 @@ impl ViewportView {
             selection_chip: None,
             picture_marks: Default::default(),
             daylight: Default::default(),
-            day: None,
         }
     }
 
-    /// Where the last frame showed the viewport (origin and size in
-    /// points), and its render target: the headless tests compare the two.
-    pub fn shown(&self) -> Option<([f32; 4], &wgpu::Texture)> {
-        Some((self.shown?, self.vp.as_ref()?.color_texture()?))
+    /// Where the last frame drew the World over the game's picture
+    /// (x, y, width, height in points).
+    pub fn shown(&self) -> Option<[f32; 4]> {
+        self.shown
     }
 
     pub fn hovered(&self) -> bool {
@@ -521,11 +496,6 @@ impl ViewportView {
         self.flying
     }
 
-    /// Whether the uploaded map has a sky model.
-    pub fn has_sky(&self) -> bool {
-        self.vp.as_ref().is_some_and(Viewport::has_sky)
-    }
-
     pub(crate) fn hide_surface(&mut self) {
         self.hovered = false;
         self.flying = false;
@@ -534,233 +504,26 @@ impl ViewportView {
         self.shown = None;
     }
 
-    /// Render the editor world at a sampled game camera, with no tool input.
-    pub(crate) fn comparison_texture(
-        &mut self,
-        gpu: &mut Gpu<'_>,
-        app: &App,
-        camera: &geometry::Camera,
-        size_px: [u32; 2],
-    ) -> Option<TextureId> {
-        let (live, changed) = self.live_scene.shown(app);
-        self.prepare(gpu, app, &live, changed, camera, size_px)
-    }
-
-    /// Render the scene at `size_px` and return the ImGui texture showing it.
-    fn prepare(
-        &mut self,
-        gpu: &mut Gpu<'_>,
-        app: &App,
-        live: &mirror::Scene,
-        live_changed: bool,
-        camera: &geometry::Camera,
-        size_px: [u32; 2],
-    ) -> Option<TextureId> {
-        let vp = self.vp.get_or_insert_with(|| Viewport::antialiased(gpu.device, gpu.queue));
-        let session = &app.session;
-        // The map's textured world and models when it has them (built once
-        // per map and kept on the GPU until another map opens), else the
-        // grey world and glyphs.
-        let world_changed = self.world_rev != Some(session.world_rev());
-        if world_changed {
-            match session.scene() {
-                Some(scene) => vp.set_scene(gpu.device, gpu.queue, scene),
-                // No level geometry of the editor's own: the level is the
-                // game renderer's (docs/apps/studio/frame.md, "One World").
-                None => vp.set_world(gpu.device, &[]),
-            }
-            // The level itself through the native renderer, when its BSPs
-            // loaded (docs/apps/studio/editor.md).
-            let native = session.native_world().map_or(&[][..], |n| n.as_slice());
-            vp.set_native(gpu.device, gpu.queue, native);
-            self.world_rev = Some(session.world_rev());
-            self.bake_rev = Some(session.bake_rev());
-            self.painted.reset();
-        } else if self.bake_rev != Some(session.bake_rev()) {
-            // A background bake's bundle and live bounce arrived: the
-            // worlds bind them as the game's reload does, and a world that
-            // drew the no-bake path fades to the bounce (`nobake::Fade`).
-            let native = session.native_world().map_or(&[][..], |n| n.as_slice());
-            vp.set_native(gpu.device, gpu.queue, native);
-            self.bake_rev = Some(session.bake_rev());
-        }
-        // The sky tag's sun and fog, as the document has them: a sun
-        // direction written in the field panel moves the viewport's sun
-        // on this frame (docs/apps/studio/live-editors.md, "Sky and fog").
-        if world_changed || self.sky_rev != Some(app.tags.rev()) {
-            crate::ui::sky::apply(vp, session.scene().map(|s| &s.atmosphere), &app.tags);
-            self.sky_rev = Some(app.tags.rev());
-        }
-        // The time of day, sun and cloud cover the map's environment draft
-        // has (docs/apps/studio/light-lens.md, "Studio's preview").
-        vp.set_day(self.day.map(|d| render::DayLight {
-            to_light: d.to_light,
-            light: d.light,
-            tag_to_sun: d.tag,
-            ambient: d.ambient,
-            sky: d.sky,
-        }));
-        // The Modeling tool's in-place edits, redrawn over the sections
-        // they came from (docs/tools/mesh-edit/modeling.md, "Interfaces").
-        if world_changed || self.modeling_rev != Some(app.modeling_rev()) {
-            for p in app.modeling_previews() {
-                for d in &p.drawn {
-                    let owner = match *d {
-                        geometry_edit::Drawn::Cluster(i) => render::SectionOwner::Cluster(i),
-                        geometry_edit::Drawn::Instance(i) => render::SectionOwner::Instance(i),
-                    };
-                    vp.set_native_section(gpu.queue, p.bsp, owner, &p.positions, None, Some(&p.uvs));
-                }
-            }
-            self.modeling_rev = Some(app.modeling_rev());
-        }
-        // The Lighting look: the same upload, drawn in the look's debug
-        // mode by the game's renderer (nothing is uploaded again).
-        if vp.lighting() != app.lighting {
-            vp.set_lighting(app.lighting);
-        }
-        // The World draws the editor's glyphs, brushes and overlays over
-        // its frame, as over the game's picture.
-        vp.set_overlays(true);
-        // The Textures tool's painted pixels, drawn over the base maps the
-        // upload made (docs/apps/studio/realtime-edits.md, R15). Dropped edits
-        // upload the level again from the map as saved, on the next frame.
-        if self.painted.sync(vp, gpu.queue, app).reload {
-            self.world_rev = None;
-        }
-        // Its placed objects too, again whenever the session reads a new
-        // tag's model; the scene draws only those with no native model.
-        let models = session.native_models();
-        let models_changed = world_changed
-            || match (&self.native_models, models) {
-                (Some(a), Some(b)) => !std::sync::Arc::ptr_eq(a, b),
-                (None, None) => false,
-                _ => true,
-            };
-        if models_changed {
-            let upload = models.cloned().unwrap_or_default();
-            vp.set_native_models(gpu.device, gpu.queue, upload);
-            self.native_models = models.cloned();
-        }
-        if self.placements.sync(
-            vp, gpu.device, gpu.queue, app, &live.linked, camera, size_px, self.hover, models_changed,
-        ) {
-            self.hover_at = None;
-        }
-        if world_changed || live_changed {
-            vp.set_live_instances(gpu.device, gpu.queue, session.source(), &live.instances);
-        }
-        if self.overlay_rev != Some(app.overlay_rev()) {
-            upload_overlays(vp, gpu.device, app);
-            self.overlay_rev = Some(app.overlay_rev());
-        }
-        // Block-out mode's Draft: the built brushes, drawn by this renderer
-        // at once; the textured preview with Quick light is made off the
-        // frame and takes the Draft's faces when it is ready.
-        let blockout_rev = (app.blockout.preview_rev(), app.blockout.on);
-        if self.blockout_rev != Some(blockout_rev) {
-            blockout::upload(vp, gpu.device, &app.blockout, true);
-            vp.set_brushed(gpu.device, gpu.queue, None);
-            self.blockout_textured.clear();
-            if let Some(built) = app.blockout.preview.built.clone().filter(|_| blockout_rev.1) {
-                let base = app
-                    .blockout
-                    .doc()
-                    .map(|d| d.base.clone())
-                    .filter(|b| !b.is_empty())
-                    .or_else(|| starter_map::Template::builtin().ok().map(|t| t.multiplayer.base))
-                    .unwrap_or_default();
-                let looks = blockout_textured::Looks::Disc(blockout_textured::Sources::of(app, &base));
-                let mood = app.blockout.doc().and_then(|d| d.mood.clone());
-                self.blockout_textured.start(blockout_rev.0, built, looks, mood);
-            }
-            self.blockout_rev = Some(blockout_rev);
-        }
-        self.blockout_textured.poll();
-        if let Some((rev, done)) = self.blockout_textured.take()
-            && rev == app.blockout.preview_rev()
-        {
-            vp.set_brushed(gpu.device, gpu.queue, Some(&done.scene));
-            blockout::upload(vp, gpu.device, &app.blockout, false);
-            self.blockout_textured.shown = Some(done.report);
-        }
-        let doc = app.blockout.doc().filter(|_| app.blockout.on);
-        let grid = doc.map(|doc| (blockout_rev.0, blockout::grid_stride(doc, camera, size_px[1])));
-        if self.blockout_grid != grid {
-            let lines = doc.zip(grid).map_or_else(Vec::new, |(doc, (_, stride))| blockout::grid_lines(doc, stride));
-            vp.set_construction_grid(gpu.device, &lines);
-            self.blockout_grid = grid;
-        }
-        // The level through the game's renderer on the UI's device; the
-        // edit view's glyphs and overlays and the edge smoothing go over it.
-        // With no native world (or no device context) no level is drawn.
-        let based = gpu
-            .ctx
-            .filter(|_| level::LevelView::applies(vp))
-            .and_then(|ctx| self.level.draw(ctx, session, vp, &app.layers, &self.level_inputs, camera, size_px, session.collision()));
-        let resized = match based {
-            Some(b) => {
-                let base = render::HostedBase { colour: &b.colour, depth: &b.depth, size: [b.size.0, b.size.1] };
-                vp.render_over(gpu.device, gpu.queue, camera, size_px, Some(&base))
-            }
-            None => vp.render(gpu.device, gpu.queue, camera, size_px),
-        };
-        self.placements.record_frame(app, vp);
-        let view = vp.ui_view()?;
-        match self.texture {
-            Some(id) if resized => {
-                if let Err(e) = gpu.renderer.update_external_texture(id, view) {
-                    eprintln!("viewport texture: {e}");
-                }
-            }
-            Some(_) => {}
-            None => match gpu.renderer.register_external_texture(view) {
-                Ok(id) => self.texture = Some(id),
-                Err(e) => {
-                    eprintln!("viewport texture: {e}");
-                    return None;
-                }
-            },
-        }
-        self.texture.map(|t| t.texture_id())
-    }
-
-    /// Draw the viewport into the current window's remaining space and
-    /// handle its input. Returns the actions it asks for.
-    pub fn draw(&mut self, ui: &Ui, app: &mut App, gpu: &mut Gpu<'_>, cancel: bool, actions: &mut Vec<Action>) {
+    /// The World over the game's picture (docs/apps/studio/frame.md, "One
+    /// World"): the caller has just drawn the game's frame as the last item
+    /// at `world.origin`, `world.size`; this draws the editor's overlays
+    /// over it with the camera the game drew it from, and runs every tool's
+    /// input on it. The actions it asks for go to `actions`.
+    pub fn draw(&mut self, ui: &Ui, app: &mut App, gpu: &mut Gpu<'_>, world: &World, actions: &mut Vec<Action>) {
         app.sync_map_text();
-        // The picture is the content region left, exactly: a window that
-        // cannot scroll then has no content past its edge. Overlays draw on
-        // the window's draw list and add no items.
-        let avail = ui.content_region_avail();
-        let footer = crate::ui::tool_options::footer_height(app);
-        let size = [avail[0].max(1.0), (avail[1] - footer).max(1.0)];
-        let scale = ui.io().display_framebuffer_scale();
-        let px = target_px(size, scale);
-        let origin = ui.cursor_screen_pos();
-        self.hovered = false;
-        self.shown = None;
-        let (live, live_changed) = {
-            let _t = crate::perf::span("viewport.live");
-            self.live_scene.shown(app)
-        };
-        self.day = crate::app::environment::preview_now(app, std::time::Instant::now());
-        // The cloud state the renderer reads is the open map's layer
-        // (edits put theirs there as they are made).
-        // Every frame: what the renderer reads is what the Clouds panels
-        // say (`clouds::drawn`), whichever route changed either.
+        let World { origin, size, camera: drawn_by, steer, cancel } = *world;
+        let hovered = ui.is_item_hovered();
+        self.hovered = hovered;
+        let rect = [origin[0], origin[1], size[0], size[1]];
+        self.shown = Some(rect);
+        let aspect = size[0] / size[1].max(1.0);
+        app.frame.picture_aspect = Some(aspect);
+        // The cloud state the game reads is the open map's layer, as the
+        // Clouds panels say (`clouds::drawn`), whichever route changed it.
         crate::app::clouds::sync(app);
-        self.level_inputs = level::Inputs::of(app, std::time::Instant::now());
-        let prepared = {
-            let _t = crate::perf::span("viewport.render");
-            self.prepare(gpu, app, &live, live_changed, app.session.camera(), px)
-        };
-        app.level_gaps = self.level.drawn.as_ref().map(|d| d.gaps.clone()).unwrap_or_default();
-        let Some(texture) = prepared else {
-            ui.text_disabled("The viewport could not create its render target.");
-            return;
-        };
-        ui.image(texture, size);
+        // The game draws every placement itself: no live object stands
+        // for one in Studio's place.
+        let linked = BTreeSet::new();
         // A tag dragged from the Browser is placed where the cursor meets
         // the level (`app::interact`); off the level it has nowhere to go.
         let dropped = crate::ui::interact::drop_target(
@@ -771,7 +534,7 @@ impl ViewportView {
                 }
                 let m = ui.io().mouse_pos();
                 let uv = [(m[0] - origin[0]) / size[0], (m[1] - origin[1]) / size[1]];
-                let ray = app.session.camera().ray(uv[0], uv[1], size[0] / size[1].max(1.0));
+                let ray = drawn_by.ray(uv[0], uv[1], aspect);
                 let at = app
                     .session
                     .surface_hit_visible(&ray, &app.layers)
@@ -793,65 +556,47 @@ impl ViewportView {
                     if at[0].is_nan()
             )
         }));
-        let rect = [origin[0], origin[1], size[0], size[1]];
-        self.shown = Some(rect);
         let labelled = labels_selection(app);
-        // The World draws the editor's overlays (docs/apps/studio/frame.md,
-        // "One World"); over the game's picture they are
-        // `picture_overlays`.
-        let edit = true;
+        // The layer overlays, then the placements' marks and captions,
+        // hidden behind the level (`picture_marks`, `picture_depth`).
         let captions = {
             let _t = crate::perf::span("viewport.labels");
-            let captions = if edit {
-                let captions = mirror::draw_labels(ui, app.session.camera(), rect, &self.placements.labels, labelled);
-                live.overlay(ui, app.session.camera(), rect);
-                cinematics::overlay(ui, app, app.session.camera(), rect);
-                decals::overlay(ui, app, app.session.camera(), rect);
-                readiness::overlay(ui, app, app.session.camera(), rect);
-                encounters::overlay(ui, app, app.session.camera(), rect);
-                game_setup::overlay(ui, app, app.session.camera(), rect);
-                captions
-            } else {
-                Vec::new()
-            };
-            captions
+            let (live, _) = self.live_scene.shown(app);
+            live.overlay(ui, &drawn_by, rect);
+            cinematics::overlay(ui, app, &drawn_by, rect);
+            decals::overlay(ui, app, &drawn_by, rect);
+            readiness::overlay(ui, app, &drawn_by, rect);
+            spots_overlay::overlay(ui, app, &drawn_by, rect);
+            encounters::overlay(ui, app, &drawn_by, rect);
+            game_setup::overlay(ui, app, &drawn_by, rect);
+            self.picture_marks.draw(ui, app, &drawn_by, rect, labelled)
         };
-        let hovered = ui.is_item_hovered();
-        self.hovered = hovered;
-        let aspect = size[0] / size[1].max(1.0);
-        app.frame.picture_aspect = Some(aspect);
 
-        let (over_gizmo, using_gizmo) =
-            if edit { self.gizmo(ui, app, origin, size, aspect, &live.linked) } else { (false, false) };
+        let (over_gizmo, using_gizmo) = self.gizmo(ui, app, &drawn_by, origin, size);
         // The selection's brackets and label, clear of the gizmo and the
         // captions.
-        if edit {
-            self.selection_widget(ui, app, app.session.camera(), rect, labelled, &captions);
-        }
+        self.selection_widget(ui, app, &drawn_by, rect, labelled, &captions);
         // The area's handles, on the selected netgame flag.
-        let (over_area, using_area) = self.area.run(ui, app, origin, size, aspect);
+        let (over_area, using_area) = self.area.run(ui, app, origin, size, &drawn_by);
         // The sculpt brush, while Modeling's brush is on.
-        let (over_brush, using_brush) = self.sculpt.run(ui, app, origin, size, aspect);
+        let (over_brush, using_brush) = self.sculpt.run(ui, app, origin, size, &drawn_by);
         // The whole BSP: its selection gestures, drags and paint
         // (viewport/bsp_whole.rs).
-        let (over_whole, using_whole) = self.whole.run(ui, app, origin, size, aspect, hovered && !over_gizmo && !using_gizmo);
+        let (over_whole, using_whole) = self.whole.run(ui, app, origin, size, &drawn_by, hovered && !over_gizmo && !using_gizmo);
         let (over_brush, using_brush) = (over_brush || over_whole, using_brush || using_whole);
-        let drawn_by = *app.session.camera();
-        if edit {
-            // Edit mode's wire, selection and normals over the level.
-            self.mesh_overlay(ui, app, GizmoSurface::Viewport, &drawn_by, origin, size);
-            // The hovered and the selected BSP area, in the geometry mode.
-            self.area_overlay(ui, app, &drawn_by, origin, size);
-            // Block-out mode: the grid, the gauges and the Draft preview.
-            let underlay = self.blockout_underlay.sync(gpu, app);
-            blockout::overlay(ui, app, &drawn_by, origin, size, underlay);
-            // Scatter's area and points, and the selected launcher's arc.
-            place_tools::overlay(ui, app, &drawn_by, origin, size);
-        }
+        // Edit mode's wire, selection and normals over the level.
+        self.mesh_overlay(ui, app, GizmoSurface::Viewport, &drawn_by, origin, size);
+        // The hovered and the selected BSP area, in the geometry mode.
+        self.area_overlay(ui, app, &drawn_by, origin, size);
+        // Block-out mode: the grid, the gauges and the Draft preview.
+        let underlay = self.blockout_underlay.sync(gpu, app);
+        blockout::overlay(ui, app, &drawn_by, origin, size, underlay);
+        // Scatter's area and points, and the selected launcher's arc.
+        place_tools::overlay(ui, app, &drawn_by, origin, size);
         // The time-of-day bar along the foot and the sun's handle in the sky.
-        let (over_day, using_day) = self.daylight.run(ui, app, origin, size, aspect);
-        // Done and Esc for the World's sub-modes, on the status row.
-        let over_done = edit && self.status_done(ui, app, origin, size, actions);
+        let (over_day, using_day) = self.daylight.run(ui, app, origin, size, &drawn_by);
+        // The editing mode's floating palette: its tools, Done and Esc.
+        let over_done = self.status_done(ui, app, origin, size, actions);
         let (over_day, using_day) = (over_day || over_done, using_day);
         let (over_gizmo, using_gizmo) = (
             over_gizmo || over_area || over_brush || over_day,
@@ -863,34 +608,25 @@ impl ViewportView {
         let cmd = io.key_ctrl() || io.key_super();
         let m = io.mouse_pos();
         let uv = [(m[0] - origin[0]) / size[0], (m[1] - origin[1]) / size[1]];
-        let ray = app.session.camera().ray(uv[0], uv[1], aspect);
-        let hit = (hovered && app.tool_options.readout)
-            .then(|| app.session.surface_hit_visible(&ray, &app.layers))
-            .flatten();
-        // Studio's frame is drawn at the pane's own pixels: its shape.
-        let frame = self.vp.as_ref().and_then(|vp| vp.color_texture()).map_or(px, |t| [t.width(), t.height()]);
-        app.frame.world.drawn = Some(crate::play::pane_size::Drawn::of(px, frame));
-        app.tool_options.shown = Some(placing::ViewportSample {
-            pixels: px,
-            eye: Some(app.session.camera().eye()),
-            hit,
-        });
+        let ray = drawn_by.ray(uv[0], uv[1], aspect);
         if hovered && app.tool_options.readout {
+            let hit = app.session.surface_hit_visible(&ray, &app.layers);
             app.tool_options.pointer = hit.map(|p| if self.snap.grid { snap_to_grid(p, self.snap.grid_step) } else { p });
         }
         app.pairing.camera.cursor = hovered.then_some((ray, app.session.world_rev()));
         // What the pointer is over, found again only when it moves: its
-        // annotation draws in its hover state from the next frame.
-        let pixel = std::array::from_fn(|i| uv[i] * px[i].clamp(1, 8192) as f32);
+        // annotation draws in its hover state from the next frame. The
+        // marks are packed at the picture's size in points.
+        let pixel = std::array::from_fn(|i| uv[i] * size[i].clamp(1.0, 8192.0));
         let pointer_at = (hovered && !self.flying && !using_gizmo).then_some(pixel);
-        let projected = self.placements.projected.as_ref();
+        let projected = Some(self.picture_marks.projected());
         let cluster = projected.and_then(|p| p.clusters.iter().find(|c| c.hit(pixel)))
             .map(|c| c.bounds);
         let dot = projected.and_then(|p| p.dot_at(pixel));
         if pointer_at.is_none() || pointer_at != self.hover_at {
             self.hover_at = pointer_at;
             let target = pointer_at.filter(|_| cluster.is_none()).and_then(|_| {
-                dot.or_else(|| gameplay::hover_target(&app.session, &ray, &app.layers, &live.linked, projected))
+                dot.or_else(|| gameplay::hover_target(&app.session, &ray, &app.layers, &linked, projected))
             });
             if self.hover != target {
                 self.hover = target;
@@ -907,7 +643,7 @@ impl ViewportView {
                 && self.placing_text.is_none();
             let sky = pointer_at
                 .filter(|_| selects && target.is_none() && cluster.is_none())
-                .filter(|_| open_sky(app, &ray, &live.linked, projected))
+                .filter(|_| open_sky(app, &ray, &linked, projected))
                 .map(|_| crate::app::sky_pick::open_sky_pick(ray.dir, crate::app::sky_pick::has_clouds(app)));
             if self.sky_hover != sky {
                 self.sky_hover = sky;
@@ -926,17 +662,16 @@ impl ViewportView {
         }
 
         // Camera: right button looks and flies, Alt + left orbits, middle
-        // pans, the wheel dollies (or sets the fly speed while flying).
-        self.camera_input(ui, app, CameraPointer { hovered, alt, using_gizmo, mouse: m, ray, height: size[1] });
+        // pans, the wheel dollies (or sets the fly speed while flying). The
+        // moved eye goes to the game at its next frame
+        // (`Play::drive_camera`); a Placed camera stays where it was put.
+        if steer {
+            self.camera_input(ui, app, CameraPointer { hovered, alt, using_gizmo, mouse: m, ray, height: size[1] });
+        }
 
-        // The ray under the cursor before the camera moved this frame, as
-        // the cursor's hover above.
-        let pointer = Pointer {
-            camera: *app.session.camera(),
-            ray,
-            uv,
-            aspect,
-        };
+        // The pointer from the camera the picture was drawn from, as the
+        // cursor's hover above.
+        let pointer = Pointer::at(drawn_by, uv, aspect);
         // A middle click that does not drag opens the pie menu; a drag pans.
         self.menus.pointer = hovered.then_some(pointer);
         if hovered && ui.is_mouse_clicked(MouseButton::Middle) {
@@ -1016,13 +751,13 @@ impl ViewportView {
             }
         }
         if double && !self.tool_armed() && !editing_mesh && objects {
-            self.focus_at(app, &ray, &live.linked, actions);
+            self.focus_at(app, &ray, &linked, actions);
             return;
         }
         let press = Press { double, ..press };
-        // The tools the Game panel's picture shares: place, draw a volume,
-        // or pick (Ctrl/Cmd adds to or takes from the selection).
-        self.tool_input(app, GizmoSurface::Viewport, &pointer, press, &live.linked, actions);
+        // The armed tool, or a pick (Ctrl/Cmd adds to or takes from the
+        // selection).
+        self.tool_input(app, GizmoSurface::Viewport, &pointer, press, &linked, actions);
     }
 
     /// How many things behind the first a pick along `ray` takes: none for
@@ -1048,7 +783,7 @@ impl ViewportView {
         actions: &mut Vec<Action>,
     ) {
         let ray = *ray;
-        let projected = self.placements.projected.as_ref();
+        let projected = Some(self.picture_marks.projected());
         if let Some(point) = select_live_at(app, &ray, linked, projected, false, actions) {
             let to = camera::focus_point(app.session.camera(), point, 30.0);
             self.camera.go_to(app.session.camera_mut(), to);
@@ -1085,19 +820,13 @@ impl ViewportView {
         }
     }
 
-    /// The gizmo on the primary selection, over the viewport; the rest of
-    /// a multi-selection moves with it. Returns whether the mouse is over
-    /// it and whether it is being dragged.
-    fn gizmo(
-        &mut self,
-        ui: &Ui,
-        app: &mut App,
-        origin: [f32; 2],
-        size: [f32; 2],
-        aspect: f32,
-        linked: &BTreeSet<(BlockKind, usize)>,
-    ) -> (bool, bool) {
-        let camera = *app.session.camera();
+    /// The gizmo on the primary selection over the picture `camera` drew;
+    /// the rest of a multi-selection moves with it. The game draws every
+    /// placement, so the gizmo shows on any selected placement whose layer
+    /// is on. Returns whether the mouse is over it and whether it is being
+    /// dragged.
+    fn gizmo(&mut self, ui: &Ui, app: &mut App, camera: &geometry::Camera, origin: [f32; 2], size: [f32; 2]) -> (bool, bool) {
+        let aspect = size[0] / size[1].max(1.0);
         self.gizmo_disc = None;
         // The Cinematics panel's picked camera point takes the gizmo: a
         // placement selected under it gets none while the point is picked.
@@ -1112,15 +841,10 @@ impl ViewportView {
         }
         // The geometry mode has no placement gizmo: only edit mode's own.
         let objects = app.areas.mode == crate::app::bsp_areas::AreaMode::Objects;
-        let shown = objects && app.session.selected().is_some_and(|(kind, i)| {
-            app.layers.placement(kind) && (app.layers.visible(LayerId::Markers)
-                || (app.layers.visible(LayerId::Objects) && !linked.contains(&(kind, i))
-                    && app.session.markers().iter().find(|m| (m.block, m.index) == (kind, i))
-                        .is_some_and(|m| app.session.scene().and_then(|s| s.model_of(m)).is_some())))
-        });
+        let shown = objects && app.session.selected().is_some_and(|(kind, _)| app.layers.placement(kind));
         let at = GizmoAt {
             surface: GizmoSurface::Viewport,
-            camera,
+            camera: *camera,
             origin,
             size,
             aspect,
@@ -1219,73 +943,10 @@ impl ViewportView {
         }
     }
 
-    /// The gizmo on the primary selection over the Game panel's picture,
-    /// drawn with the camera the picture was drawn from
-    /// (docs/apps/studio/game-view.md, "Editing in the panel"): the viewport's
-    /// operation, axes and snapping, and the same edits. The game draws
-    /// every placement, so the gizmo shows on a selection Studio's own
-    /// layers draw nothing for.
-    /// The placements' captions over the game's picture at `origin`,
-    /// `size`, seen from `camera` (the pose the game drew it from), hidden
-    /// behind the level ([`picture_marks`]). Returns their rectangles for
-    /// [`Self::picture_selection`].
-    pub fn picture_labels(&mut self, ui: &Ui, app: &App, camera: &geometry::Camera, origin: [f32; 2], size: [f32; 2]) -> Vec<[f32; 4]> {
-        let rect = [origin[0], origin[1], size[0], size[1]];
-        self.picture_marks.draw(ui, app, camera, rect, labels_selection(app))
-    }
-
-    /// The Draft's layer overlays over the game's picture at `origin`,
-    /// `size`, seen from `camera`: the live link's players and paths, the
-    /// cinematics' camera points, decals, readiness, encounters, the game
-    /// setup's marks and the place tools' scatter and arcs. All are drawn
-    /// on the CPU through the draw list, with the picture's camera.
-    pub fn picture_overlays(&mut self, ui: &Ui, app: &mut App, camera: &geometry::Camera, origin: [f32; 2], size: [f32; 2]) {
-        let rect = [origin[0], origin[1], size[0], size[1]];
-        let (live, _) = self.live_scene.shown(app);
-        live.overlay(ui, camera, rect);
-        cinematics::overlay(ui, app, camera, rect);
-        decals::overlay(ui, app, camera, rect);
-        readiness::overlay(ui, app, camera, rect);
-        spots_overlay::overlay(ui, app, camera, rect);
-        encounters::overlay(ui, app, camera, rect);
-        game_setup::overlay(ui, app, camera, rect);
-        place_tools::overlay(ui, app, camera, origin, size);
-    }
-
     /// The Bot superbounce spots layer alone over the Spartan's view, where
-    /// the other overlays have no camera of their own to draw from.
+    /// the World has no camera of its own to draw from.
     pub fn picture_spots(&mut self, ui: &Ui, app: &App, camera: &geometry::Camera, origin: [f32; 2], size: [f32; 2]) {
         spots_overlay::overlay(ui, app, camera, [origin[0], origin[1], size[0], size[1]]);
-    }
-
-    /// The selection's bracket and label over the game's picture, clear
-    /// of the gizmo and of `captions` (the Draft's selection widget,
-    /// with the picture's camera).
-    pub fn picture_selection(&mut self, ui: &Ui, app: &App, camera: &geometry::Camera, origin: [f32; 2], size: [f32; 2], captions: &[[f32; 4]]) {
-        let rect = [origin[0], origin[1], size[0], size[1]];
-        self.selection_widget(ui, app, camera, rect, labels_selection(app), captions);
-    }
-
-    pub fn picture_gizmo(
-        &mut self,
-        ui: &Ui,
-        app: &mut App,
-        camera: &geometry::Camera,
-        origin: [f32; 2],
-        size: [f32; 2],
-    ) -> (bool, bool) {
-        let shown = app
-            .session
-            .selected()
-            .is_some_and(|(kind, _)| app.layers.placement(kind));
-        let at = GizmoAt {
-            surface: GizmoSurface::Picture,
-            camera: *camera,
-            origin,
-            size,
-            aspect: size[0] / size[1].max(1.0),
-        };
-        self.gizmo_at(ui, app, &at, shown)
     }
 
     /// The selection's gizmo (a shown volume's, and the placement's when
@@ -1592,7 +1253,7 @@ impl ViewportView {
         let text = if many {
             format!("{} selected", selection.len())
         } else {
-            mirror::selected_caption(&self.placements.labels, kind, i)
+            mirror::selected_caption(self.picture_marks.labels(), kind, i)
                 .or_else(|| app.session.scenario().map(|s| s.label(kind, i)))
                 .unwrap_or_else(|| format!("{kind:?} {i}"))
         };
@@ -1652,6 +1313,7 @@ impl ViewportView {
     /// The viewport gizmo's screen disc this frame (centre, radius), and
     /// the selection's label (x0, y0, x1, y1, and its text): the headless
     /// tests check the label keeps off the gizmo.
+    #[cfg(test)]
     pub(crate) fn gizmo_widgets(&self) -> (Option<([f32; 2], f32)>, Option<&([f32; 4], String)>) {
         (self.gizmo_disc, self.selection_chip.as_ref())
     }
@@ -2147,23 +1809,10 @@ pub(crate) fn upload_overlays(vp: &mut Viewport, device: &wgpu::Device, app: &Ap
     vp.set_layer_overlay(device, LayerId::Markers, &[], &lines);
 }
 
-/// The render target's size in pixels for a viewport of `size` logical
-/// points on a display scaled by `scale` (2 on a Retina screen): the
-/// level is drawn at the framebuffer's resolution, and shown at `size`.
-fn target_px(size: [f32; 2], scale: [f32; 2]) -> [u32; 2] {
-    [(size[0] * scale[0]).round() as u32, (size[1] * scale[1]).round() as u32]
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
     use scenario_edit::{RotationField, Transform};
-
-    #[test]
-    fn the_target_is_the_logical_size_times_the_display_scale() {
-        assert_eq!(target_px([800.0, 450.5], [2.0, 2.0]), [1600, 901]);
-        assert_eq!(target_px([800.0, 450.0], [1.0, 1.0]), [800, 450]);
-    }
 
     #[test]
     fn placing_snaps_x_and_y_to_the_grid_and_keeps_the_surface_height() {

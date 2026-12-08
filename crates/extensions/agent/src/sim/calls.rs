@@ -159,6 +159,26 @@ pub mod addr {
     pub const MODE_REPLACE: u32 = 2;
 }
 
+/// Calls are queued and not yet drained. One per process, as the queue is.
+static QUEUED: AtomicBool = AtomicBool::new(false);
+/// The simulation is unmounted (`Agent::set_unmounted`): no tick comes, so
+/// the queue gets one asked for it ([`rest_tick_wanted`]) and the tick
+/// itself is not run ([`run_batch`]).
+static AT_REST: AtomicBool = AtomicBool::new(false);
+
+/// The simulation is unmounted (`true`) or mounted again.
+pub fn set_at_rest(on: bool) {
+    AT_REST.store(on, Ordering::SeqCst);
+}
+
+/// Whether an unmounted simulation owes the queued calls one tick's turn:
+/// the frame's tick count is then 1 instead of 0 (`game_core::sim_mount`),
+/// the queue's before-hook makes the calls and answers the tick without
+/// running it, so nothing in the level advances.
+pub fn rest_tick_wanted() -> bool {
+    AT_REST.load(Ordering::SeqCst) && QUEUED.load(Ordering::SeqCst)
+}
+
 pub const GUEST_CALLS: &[u32] = &[
     addr::PLACEMENT_NEW,
     addr::OBJECT_NEW,
@@ -594,6 +614,7 @@ impl PendingCall {
         debug_assert!(self.preparing);
         let mut q = lock(&self.queue);
         q.pending.push((self.ticket, replay_options(options.clone())));
+        QUEUED.store(true, Ordering::SeqCst);
         q.reload = Some(Reload {
             ticket: self.ticket,
             options,
@@ -772,6 +793,7 @@ impl Queue {
         }));
         let ticket = self.admit(queue, queues_game, check)?;
         self.pending.push((ticket.ticket, call));
+        QUEUED.store(true, Ordering::SeqCst);
         Ok(ticket)
     }
 
@@ -816,6 +838,7 @@ impl Queue {
 
     /// The calls to make now.
     pub fn drain(&mut self) -> Vec<(u64, Call)> {
+        QUEUED.store(false, Ordering::SeqCst);
         std::mem::take(&mut self.pending)
     }
 
@@ -2209,7 +2232,10 @@ async fn run_batch(
     }
     reentry.store(true, Ordering::SeqCst);
     let _reentry = TickReentry(reentry);
-    cx.call(GuestCall::new(guest_layout::points::GAME_TICK.base)).await?;
+    // An unmounted simulation was given this turn for the calls alone.
+    if !AT_REST.load(Ordering::SeqCst) {
+        cx.call(GuestCall::new(guest_layout::points::GAME_TICK.base)).await?;
+    }
     Ok(Ret::new(0, 0))
 }
 
