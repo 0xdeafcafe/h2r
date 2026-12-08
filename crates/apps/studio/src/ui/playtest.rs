@@ -269,6 +269,7 @@ enum Click {
     Recheck,
     /// Play: launch the level in the game type of this name.
     Launch(&'static str),
+    Sim(super::simulation::SimClick),
 }
 
 /// The line at the top of the panel: how to play the level.
@@ -342,12 +343,16 @@ fn static_checks(ui: &Ui, app: &mut App) {
     let loading = app.bot_nav_state() == BotNavState::Loading;
     let readiness = &app.readiness;
     let session = &app.session;
+    let sim = &mut app.sim;
     theme::panel_body(ui, "##playtest-readiness", || match &readiness.report {
         Some(Ok(report)) => {
             theme::group_header(ui, "Game types");
             cards(ui, report, &mut clicks);
             theme::group_header(ui, "In the level");
             findings(ui, report, readiness.focus, session, &mut clicks);
+            let mut sims = Vec::new();
+            super::simulation::section(ui, sim, session, &mut sims);
+            clicks.extend(sims.into_iter().map(Click::Sim));
         }
         Some(Err(error)) => states::failed(ui, "The level check failed", error),
         None if loading => states::loading_step(ui, "Loading the bots' walkable floor"),
@@ -358,6 +363,19 @@ fn static_checks(ui: &Ui, app: &mut App) {
             Click::Go(i) => app.readiness_go(i),
             Click::Fix(fix) => app.readiness_fix(fix),
             Click::Recheck => app.recheck_readiness(),
+            Click::Sim(click) => {
+                use super::simulation::SimClick;
+                match click {
+                    SimClick::Run => {
+                        if let Err(why) = app.sim_run() {
+                            app.error(why);
+                        }
+                    }
+                    SimClick::Stop => app.sim_cancel(),
+                    SimClick::Save => app.sim_save(),
+                    SimClick::Frame(spot) => app.sim_frame(spot),
+                }
+            }
             Click::Launch(name) => {
                 if let Err(why) = app.launch_game_type(name) {
                     app.error(why);
