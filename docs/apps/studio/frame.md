@@ -849,9 +849,9 @@ failure (`PlayUi::world_note`, [game-view.md](game-view.md#when-the-game-exits))
 
 **The foot of the picture** is one stack with no overlap
 (`viewport/status_rows.rs`): the time-of-day bar lowest, the status line
-(the BSP editor's "Editing BSP: ..." or the selection) above it, the gaps
-banner ("Edit view can't draw yet: ...", the Draft's gaps) above that. Each is one row; text
-that does not fit is cut with an ellipsis and whole in its tooltip.
+(the BSP editor's "Editing BSP: ..." or the selection) above it. Each is
+one row; text that does not fit is cut with an ellipsis and whole in its
+tooltip.
 
 **Editing modes** (the BSP editor, Block-out, an armed placement tool) show
 a floating tool palette over the picture (`viewport/palette.rs`): the mode's
@@ -953,10 +953,9 @@ no wait on a bake.
 Nothing else draws the level. What the game's renderer cannot draw is a
 gap, never a stand-in, written `part: reason`.
 
-Over the picture (`viewport/level.rs`, `gap_overlay`) one plain line names
-the parts, for example `Edit view can't draw yet: objects, sky model`, and
-its tooltip gives the first reason on one line. With no gap there is no
-line. `view.stats` lists every reason (`native.gaps`, each BSP's `gap`).
+Studio's offscreen pictures (`view.snapshot` with a camera of its own)
+list every reason in `view.stats` (`native.gaps`, each BSP's `gap`); no
+banner is drawn over the World, which is the game's picture.
 
 | Part | Why | What is missing |
 |---|---|---|

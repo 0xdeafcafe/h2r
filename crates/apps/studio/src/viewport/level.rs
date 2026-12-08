@@ -120,31 +120,6 @@ pub(crate) struct Drawn {
     pub look: WorldLook,
 }
 
-impl Drawn {
-    /// The gaps line the viewport shows over the picture: the plain name
-    /// of each part missing (each gap's text before its first `: `), once,
-    /// in order. `None` with no gap.
-    pub(crate) fn gap_line(&self) -> Option<String> {
-        let mut names: Vec<&str> = Vec::new();
-        for gap in &self.gaps {
-            let name = gap.split_once(": ").map_or(gap.as_str(), |(name, _)| name);
-            if !names.contains(&name) {
-                names.push(name);
-            }
-        }
-        (!names.is_empty()).then(|| format!("Edit view can't draw yet: {}", names.join(", ")))
-    }
-
-    /// The tooltip over the gaps line: the first gap's reason, one line
-    /// of at most 90 characters with no full stop (every reason is in
-    /// `view.stats`' `native.gaps`).
-    pub(crate) fn gap_tip(&self) -> Option<String> {
-        let first = self.gaps.first()?;
-        let tip = crate::ui::controls::tooltip(first);
-        Some(tip.trim_end_matches('.').to_owned())
-    }
-}
-
 /// How many frames a one-shot picture (`view.snapshot`) draws at most while
 /// the sky and the objects load and their pipelines compile (20 ms apart).
 pub(crate) const WARM_FRAMES: usize = 1500;
@@ -675,50 +650,9 @@ impl LevelView {
     }
 }
 
-/// The gaps over the picture at `rect` (origin and size): one
-/// line at the bottom left, warning-coloured, naming what the game's
-/// renderer did not draw ([`Drawn::gap_line`]). Nothing with no gap.
-pub(crate) fn gap_overlay(ui: &dear_imgui_rs::Ui, drawn: Option<&Drawn>, rect: [f32; 4], row: usize) {
-    let Some(full) = drawn.and_then(Drawn::gap_line) else { return };
-    let dl = ui.get_window_draw_list();
-    let origin = [rect[0], rect[1]];
-    let size = [rect[2], rect[3]];
-    let text = crate::ui::controls::fit_text(ui, &full, (size[0] - 30.0).max(40.0));
-    let [w, h] = ui.calc_text_size(&text);
-    let a = [rect[0] + 10.0, super::status_rows::text_y(origin, size, row, h)];
-    dl.add_rect([a[0] - 5.0, a[1] - 3.0], [a[0] + w + 5.0, a[1] + h + 3.0], crate::theme::faded(crate::theme::SHADOW, 0.85))
-        .rounding(crate::theme::CONTROL_R)
-        .filled(true)
-        .build();
-    dl.add_text(a, crate::theme::WARN, &text);
-    crate::ui::controls::record_overlay(&text, a, [w, h]);
-    if ui.is_mouse_hovering_rect([a[0] - 5.0, a[1] - 3.0], [a[0] + w + 5.0, a[1] + h + 3.0]) {
-        match drawn.and_then(Drawn::gap_tip) {
-            Some(tip) if text == full => ui.tooltip_text(tip),
-            _ => ui.tooltip_text(full),
-        }
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    /// The line over the picture names each missing part plainly, once;
-    /// the tooltip gives the first reason on one short line; with no gap
-    /// there is no line.
-    #[test]
-    fn the_gaps_are_named_plainly_over_the_picture() {
-        let mut drawn = Drawn::default();
-        assert_eq!((drawn.gap_line(), drawn.gap_tip()), (None, None));
-        drawn.gaps.push("objects: the definition 0x1234 did not load because its render model has no node.".into());
-        drawn.gaps.push("world: BSP 0x7: the game's world compiles no material here".into());
-        drawn.gaps.push("objects: another".into());
-        assert_eq!(drawn.gap_line().unwrap(), "Edit view can't draw yet: objects, world");
-        let tip = drawn.gap_tip().unwrap();
-        assert!(tip.starts_with("objects: the definition 0x1234"), "{tip}");
-        assert!(tip.chars().count() <= crate::ui::controls::TOOLTIP_MAX && !tip.ends_with('.') && !tip.contains('\n'), "{tip}");
-    }
 
     /// The frame's inputs default to the game's picture.
     #[test]
