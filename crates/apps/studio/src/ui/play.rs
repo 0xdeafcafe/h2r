@@ -373,12 +373,10 @@ impl PlayUi {
     /// Keep a menu, a different level, a load or a stale frame out of the
     /// scenario canvas: the game's picture shows only from its first frame
     /// in the level (`play::world_cut`); until then the canvas keeps
-    /// Studio's own frame (docs/apps/studio/game-view.md, "No loading screens").
+    /// the empty pane (docs/apps/studio/game-view.md, "No loading screens").
     pub(super) fn show_engine_picture(&self, app: &App) -> bool {
         self.level_game
             && !app.game_window.popped()
-            // Block-out and the BSP's geometry draw in Studio's own frame.
-            && !app.world_needs_own_frame()
             && matches!(app.game_at(), crate::app::world::GameAt::Here)
             && self.play.displayed_link(app).paired
             && app
@@ -389,22 +387,16 @@ impl PlayUi {
                 .is_some_and(|f| self.play.world_cut.shows(f.present))
     }
 
-    /// What the canvas says while the live view of this level is on its
-    /// way in and Studio's own frame stands in for it: the one quiet line
-    /// `Preparing the live view of <level>…` (`play::preparing`), or
-    /// `None` when none is coming, it failed, or its picture is shown.
+    /// What the empty pane says until the game's first frame of this
+    /// level: the one quiet line `Starting the game…` (`play::STARTING`),
+    /// or `None` once its picture is shown or when it failed or exited
+    /// (`Self::world_note` says why).
     pub(super) fn world_loading(&self, app: &App) -> Option<String> {
-        if !self.level_game
-            || app.pairing.start_failure.is_some()
-            || self.show_engine_picture(app)
-        {
+        if app.pairing.start_failure.is_some() || app.pairing.exited.is_some() || self.show_engine_picture(app) {
             return None;
         }
-        let map = app.session.map_name()?;
-        let view = self.play.displayed_link(app);
-        let starting = view.own.as_ref().is_some_and(|own| own.level == map);
-        let here = view.paired && matches!(app.game_at(), crate::app::world::GameAt::Here);
-        (starting || here).then(|| play::preparing(map))
+        app.session.map_name()?;
+        Some(play::STARTING.to_owned())
     }
 
     pub(super) fn preview_header(&mut self, ui: &Ui, app: &mut App, world_size: [f32; 2]) {

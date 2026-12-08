@@ -409,6 +409,22 @@ mod tests {
         assert_eq!(Look::noon().options().clouds, Clouds::Off);
         native_render::cloud_shadow::note_bounds(None);
     }
+
+    /// A frame of any shape draws with square pixels and the camera's
+    /// vertical field (Hor+): the owner's wide pane (2752 by 1276) and a
+    /// narrow one (700 by 1276) at a 1:1 blit.
+    #[test]
+    fn a_frame_of_any_shape_has_square_pixels_and_keeps_the_vertical_field() {
+        let fov_y = 1.0f32;
+        for (w, h) in [(2752u32, 1276u32), (700, 1276), (640, 480), (800, 800)] {
+            let fitted = fit_aspect(camera([0.0; 3], [1.0, 0.0, 0.0], [0.0, 0.0, 1.0], fov_y), w as f32 / h as f32);
+            let p = fitted.projection();
+            assert!((p[1][1] - 1.0 / (fov_y * 0.5).tan()).abs() < 1e-5, "{w}x{h}: the vertical field is the camera's");
+            // Pixels per unit of tangent, across and down: equal.
+            let (across, down) = (p[0][0] * w as f32 * 0.5, p[1][1] * h as f32 * 0.5);
+            assert!((across / down - 1.0).abs() < 1e-4, "{w}x{h}: {across} x {down}");
+        }
+    }
 }
 
 /// A level frame: the camera, the layers in the order they draw and the

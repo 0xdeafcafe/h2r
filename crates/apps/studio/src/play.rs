@@ -1158,11 +1158,11 @@ impl Play {
         }
     }
 
-    /// The game is over (Stop, or it ended on its own): the World is
-    /// Studio's own drawing again and the input goes back to Studio
-    /// (docs/apps/studio/game-view.md, "In the viewport").
+    /// The game is over (Stop, or it ended on its own): the World stays the
+    /// game's picture, on the editor camera, and the input goes back to
+    /// Studio (docs/apps/studio/game-view.md, "In the viewport").
     pub(crate) fn back_to_map(app: &mut App) {
-        app.frame.world.asked = crate::app::world::Source::Draft;
+        app.frame.world.asked = crate::app::world::Source::Game;
         app.pairing.input.request_release();
     }
 
@@ -2536,6 +2536,9 @@ pub(crate) fn spartan_eye(app: &App) -> Option<camera::Pose> {
 pub(crate) fn quiet_control(what: &str) -> bool {
     matches!(what, "overlays" | "input" | "size" | "live" | "environment" | "shading")
 }
+
+/// The World's one quiet line until the game's first frame of the level.
+pub const STARTING: &str = "Starting the game\u{2026}";
 
 pub fn preparing(level: &str) -> String {
     format!("Preparing the live view of {level}\u{2026}")

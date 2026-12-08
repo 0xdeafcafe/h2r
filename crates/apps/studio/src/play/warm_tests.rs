@@ -291,9 +291,7 @@ fn every_way_back_to_the_game_at_rest_follows_the_camera() {
 
     // BSP editing and back.
     app.dispatch(Action::Area(AreaAction::Mode(AreaMode::Geometry)));
-    assert!(app.world_needs_own_frame());
     app.dispatch(Action::Area(AreaAction::Mode(AreaMode::Objects)));
-    assert!(!app.world_needs_own_frame());
     moves_the_game(&mut play, &mut app, &views, [7.0, 8.0, 9.0]);
 
     // Stop after Play: the Spartan's camera gives way to the editor's.
