@@ -1639,3 +1639,18 @@ fn a_damaged_analysis_encoding_is_refused() {
         assert!(Analysis::decode(&bytes[..n]).is_none(), "prefix of {n} bytes");
     }
 }
+
+/// A holder that only lifts drops the claim tables and keeps what the CFG
+/// reads.
+#[test]
+fn releasing_claims_keeps_functions_and_frees_the_tables() {
+    let mut a = analysed();
+    assert!(a.claim_bytes() > 0, "discovery leaves claim tables");
+    let functions: Vec<u32> = a.functions.keys().copied().collect();
+    let jump_tables = a.jump_tables.len();
+    a.release_claims();
+    assert_eq!(a.claim_bytes(), 0);
+    assert_eq!(a.claim(0x11000), None);
+    assert_eq!(a.functions.keys().copied().collect::<Vec<_>>(), functions);
+    assert_eq!(a.jump_tables.len(), jump_tables);
+}

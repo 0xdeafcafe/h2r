@@ -8535,6 +8535,7 @@ dependencies = [
  "libloading",
  "lift",
  "logging",
+ "memmap2",
  "runtime",
  "rustc-hash 2.1.3",
  "serde",
