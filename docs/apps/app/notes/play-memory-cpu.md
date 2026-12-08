@@ -88,6 +88,31 @@ census exists): about 430 MiB of the 965 MiB under Dynamic, range
   red, green, blue, sun and shade layers (18 of 22 bytes a texel) are
   unread while resident.
 
+After the fixes (base `704a479a42`, same map, Studio's at-rest game,
+3 min after load):
+
+| | Before | After |
+|---|---:|---:|
+| Game footprint (MB) | 2,511 | 2,168 |
+| Game peak (MB) | 3,500 | 2,532 |
+| Malloc Small dirty (MB) | 954 | 776 |
+| Studio footprint (MB) | 1,283 | 293 |
+| `gfx.churn_bind_groups` | 297,771 | 3,344 |
+
+| Largest remaining heap owners | MiB |
+|---|---:|
+| `assets.map_rewrite` (rewrite image 81 in one block, overlay 80, `Cards::register_large` 33) | 194 |
+| `game_core::new_maps::install` (baked packages, whole) | 64 |
+| `render.shader_module.*` (naga IR) | ~125 |
+| light and world stage images, `decode_texture` | ~85 |
+| `ObjectLight::new` | 18 |
+
+- `mem_watch::relieve` (`malloc_zone_pressure_relief`, every 10 s from
+  the monitor) hands freed malloc pages back; without it the freed
+  load-time heap stays dirty.
+- Metal: 742 MB unmapped graphics plus 242 MB IOAccelerator, not yet
+  split by owner.
+
 ### Memory
 
 Source: the memory flight recorder of a windowed `h2 play` (pid 13299,

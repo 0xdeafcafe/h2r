@@ -12,6 +12,9 @@ Measured 2026-12-08 on the development Mac (M1 Max, 64 GiB). Base
 | another `--serve` on Coagulation | 1,722 MiB | |
 | the game it starts at rest (`h2 play --editor`) | 2,511 MiB | 3.5 GiB |
 
+After the graph index, on-demand render loads and bake release
+(base `704a479a42`): Studio 293 MiB, its game 2,168 MiB.
+
 Opening a map costs Studio plus the game that Studio starts in the
 background, about 4 GiB together. Both load the same map separately.
 
