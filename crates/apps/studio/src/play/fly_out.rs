@@ -1,6 +1,6 @@
 //! Out of the Spartan's head (docs/apps/studio/game-view.md, "Cameras"):
 //! when the World stops showing the player's first-person view (Stop, the
-//! Edit view, Free or Editor picked while playing), the editor camera
+//! Draft, Free or Editor picked while playing), the editor camera
 //! starts at the Spartan's eye with the player's lens and flies back and up
 //! to a spot behind and above him, looking at him, blending the lens to the
 //! editor's, over [`SECONDS`]. Any camera input ends the flight where it is.

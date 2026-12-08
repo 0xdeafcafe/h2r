@@ -141,7 +141,7 @@ fn game_stop_ends_even_a_playing_game() {
 
 /// A game that rests (`sim.mount`): Stop unmounts its simulation in place.
 /// Nothing is paused or ended, the picture goes on drawing the Editor
-/// camera, and the World stays on the game in the Render view.
+/// camera, and the World stays on the Draft.
 #[test]
 fn stop_unmounts_the_simulation_in_place() {
     let (_t, game, mut app, mut play) = playing("rest-stop");

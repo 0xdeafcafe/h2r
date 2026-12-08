@@ -1133,7 +1133,7 @@ impl ViewportView {
     }
 
     /// The camera's mouse and keys, over the World's picture whichever
-    /// draws it (Studio's Edit view or the game's picture): right button
+    /// draws it (Studio's own drawing or the game's picture): right button
     /// looks and flies, Alt + left orbits, middle pans, the wheel dollies
     /// (or sets the fly speed while flying). The game's picture follows the
     /// moved camera through `render.view` (`play::camera`).
@@ -1238,7 +1238,7 @@ impl ViewportView {
         self.picture_marks.draw(ui, app, camera, rect, labels_selection(app))
     }
 
-    /// The Edit view's layer overlays over the game's picture at `origin`,
+    /// The Draft's layer overlays over the game's picture at `origin`,
     /// `size`, seen from `camera`: the live link's players and paths, the
     /// cinematics' camera points, decals, readiness, encounters, the game
     /// setup's marks and the place tools' scatter and arcs. All are drawn
@@ -1263,7 +1263,7 @@ impl ViewportView {
     }
 
     /// The selection's bracket and label over the game's picture, clear
-    /// of the gizmo and of `captions` (the Edit view's selection widget,
+    /// of the gizmo and of `captions` (the Draft's selection widget,
     /// with the picture's camera).
     pub fn picture_selection(&mut self, ui: &Ui, app: &App, camera: &geometry::Camera, origin: [f32; 2], size: [f32; 2], captions: &[[f32; 4]]) {
         let rect = [origin[0], origin[1], size[0], size[1]];

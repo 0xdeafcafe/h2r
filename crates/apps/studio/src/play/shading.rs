@@ -1,6 +1,6 @@
 //! The View menu's Shading on the running game (docs/apps/studio/frame.md,
 //! "One World", "Lighting looks"): Game, Flat, Lightmap only and Collision
-//! reach the game's picture as they reach the Edit view, each time the choice
+//! reach the game's picture as they reach the Draft, each time the choice
 //! changes and again to each game Studio pairs.
 //!
 //! | Shading | The game is told |

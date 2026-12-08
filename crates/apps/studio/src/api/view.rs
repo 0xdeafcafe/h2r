@@ -757,7 +757,7 @@ pub fn world_stats(app: &App) -> Value {
     })
 }
 
-/// `view.stats`' `render_view`: where the Render view's picture of the
+/// `view.stats`' `render_view`: where the World's picture of the
 /// game comes from (`surface`: the game's shared GPU surfaces drawn with no
 /// copy; `ring`: the shared-memory ring, one CPU copy a frame), the frames
 /// Studio took a second over the last second, and why the surfaces are not
@@ -835,7 +835,7 @@ pub fn native_stats(app: &App) -> Value {
         json!({ "models": models.len(), "placed": placed, "errors": refused })
     });
     // The gaps: what the game's renderer draws nothing of in this look,
-    // with nothing standing in (`viewport::level::gaps`), in both views.
+    // with nothing standing in (`viewport::level::gaps`), in the Draft and in the game's picture.
     let bsp_gaps = session
         .native_world()
         .map(|n| n.as_slice())

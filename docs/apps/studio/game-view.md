@@ -345,7 +345,7 @@ first surface between (`play::fly_out`, `Play::drive_fly_out`):
 | 1 | behind and above, looking at him | the editor's (70 by default) |
 
 Any camera input ends the flight where it is. The camera ends there, so
-Edit and Render both start from it; the flight back into his eye is not
+the Draft and the game at rest both start from it; the flight back into his eye is not
 drawn.
 - `free`: a private world view (`render.view`,
   [content-stage.md](content-stage.md), S4), placed once at the viewport's
@@ -357,7 +357,7 @@ drawn.
   frame, so the viewport and the Game panel show the same eye. The eye
   is sent at most once a frame, and only when it changed. Choosing
   Spartan resets `render.view`. A new game is told the camera again. In
-  the Render view the editor camera flies over the game's picture
+  Play the editor camera flies over the game's picture
   itself (`Viewport::camera_input`, called from `game_view::edit`).
 
 `free` and `editor` send the editor lens with every pose (`fov`): the
@@ -700,10 +700,10 @@ the editor camera and its lens, 70 degrees by default, `view.camera
 |---|---|---|
 | Placement markers and volumes (spawns, netgame flags, objects' glyphs, trigger and kill volumes) | the Draft's gameplay batches for the picture's camera (`Projected::batches`), projected to screen triangles and lines on the CPU and drawn through the draw list (`picture_marks::project_batches`): the same marks, clusters and counts as Studio's own frame | a glyph whose centre, a fill's corners and a 12-point piece of wire the level stands in front of are left out (`picture_depth::Depth`) |
 | Placement captions | the Draft's (`mirror::label_sources`), made on the CPU (`viewport::picture_marks`): the selection's, map annotations' and the one under the pointer only, unless the View menu asks for all labels (`mirror::update_picture_labels`) | hidden where the level stands in front of the placement (`picture_depth::Depth`) |
-| The layer overlays: the live link's players and paths, cinematics, decals, readiness, encounters, game setup, the place tools | the Edit view's, with the picture's camera (`ViewportView::picture_overlays`) | as in Edit |
-| The gizmo | `ViewportView::picture_gizmo` | over everything, as in Edit |
-| The selection's bracket and label | the Edit view's selection widget (`ViewportView::picture_selection`) | over everything, as in Edit |
-| Edit mode's wire | `ViewportView::mesh_overlay` | as in Edit |
+| The layer overlays: the live link's players and paths, cinematics, decals, readiness, encounters, game setup, the place tools | the Draft's, with the picture's camera (`ViewportView::picture_overlays`) | as in the Draft |
+| The gizmo | `ViewportView::picture_gizmo` | over everything, as in the Draft |
+| The selection's bracket and label | the Draft's selection widget (`ViewportView::picture_selection`) | over everything, as in the Draft |
+| Edit mode's wire | `ViewportView::mesh_overlay` | as in the Draft |
 
 The markers and volumes are made again only when the camera, the
 picture's size or the placements change (`PictureMarks::refresh`), and

@@ -89,7 +89,7 @@ One game session per Studio instance, launched (the UI) or connected (agents onl
   `game.settings` reads or sets `pause_while_editing` (default false),
   `keep_game_loaded` (default true: Stop keeps Studio's own game, at rest or
   paused, for the next Play), `live_world` (default true: opening a map
-  starts its game at rest for the Render view, [game-view.md](../game-view.md#the-game-at-rest)),
+  boots its game at rest so Play drops in at once, [game-view.md](../game-view.md#the-game-at-rest)),
   `game_audio` (default false: the own game opens its audio device; a game
   at rest starts again with the change) and `spawn` (`auto`, `level`, `resume`, `camera` or
   `selection`). `play.state` reads where Studio's own game is: `idle`,
@@ -217,7 +217,7 @@ One game session per Studio instance, launched (the UI) or connected (agents onl
   waits for an outstanding batch, reverts the journal, and disconnects on
   acknowledgement. Omitting `leave` opens the prompt in the window. Both `edit.set` and
   `edit.revert` enforce the same game-side session check as `edit.batch`.
-- **Game picture.** The Game panel and the World's Render view show the
+- **Game picture.** The Game panel and the World in Play show the
   paired game's own frames, from the game's `render.picture` shared
   surfaces, else its ring ([game-view.md](../game-view.md#frames),
   `play/picture.rs`). `game.status` answers the session (above) with the link fields of
@@ -276,7 +276,7 @@ One game session per Studio instance, launched (the UI) or connected (agents onl
   `pitch` are `INVALID_PARAMS` for any mode but `free`, and so is a pitch
   beyond `render.view`'s limit; it is `REFUSED` while the editor has no
   game of its own. `game.status` reports the choice as `camera`. Editor
-  is the default; outside Play the Render view takes Player back to
+  is the default; outside Play the game at rest takes Player back to
   Editor at the next frame ([game-view.md](../game-view.md), "Cameras").
   `game.placement {to: "docked" | "window"}` pops the Game panel's
   picture out into Studio's Game window or snaps it back
@@ -650,7 +650,7 @@ One game session per Studio instance, launched (the UI) or connected (agents onl
   native model (`models`), how many placements draw one (`placed`), and
   each tag that draws no model with why (`errors`, `tag` and
   `error`). What each field means is in [editor.md](../editor.md),
-  "What the viewport shows". `render_view` is the Render view's
+  "What the viewport shows". `render_view` is the World's
   picture of the game, null with no game picture: its `source`
   (`surface`, the game's shared GPU surfaces drawn with no copy, or
   `ring`, one CPU copy a frame; null until the game answered), `state`
@@ -659,8 +659,8 @@ One game session per Studio instance, launched (the UI) or connected (agents onl
   are not used: the game's refusal or the surface Studio could not open;
   null on the surfaces) ([game-view.md](../game-view.md#frames)).
   Reading it takes the newest frame, as `game.status` does. `world` is
-  the World's `view` (`render` or `edit`), its `source` (`game` in the
-  Render view whatever happened to the game; `draft` in Edit), `why` no
+  the World's `source` (`draft` outside Play and when the game asked
+  for in Play failed or exited; `game` in Play), `why` no
   new game frame comes, and `exited {code, signal, why, log, restarts}`
   (null until the own game exits without Studio ending it) with
   `restarts`, as `game.status` gives them

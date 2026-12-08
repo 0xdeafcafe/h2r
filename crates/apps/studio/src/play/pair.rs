@@ -254,7 +254,7 @@ pub enum Request {
     StartOwn,
     /// The open map's game at rest: the own game in editor mode with the
     /// simulation unmounted (`--editor-hold`, `sim.mount`), drawing the
-    /// Editor camera; the Render view shows it and Play mounts it in place
+    /// Editor camera, not shown; Play mounts it in place
     /// (docs/apps/studio/game-view.md, "The game at rest").
     StartAtRest,
     StartWalkthrough,
@@ -411,7 +411,7 @@ pub struct Bridge {
     /// The own game booted held and has not been released.
     pub held: bool,
     /// Opening a map boots its game at rest in the background, which the
-    /// Render view shows (`Play::drive_rest`). On in the window and
+    /// Play drops in at once (`Play::drive_rest`). On in the window and
     /// `--serve`; off in tests; `game.settings {live_world}` sets it.
     pub live_world: bool,
     pub walkthrough: bool,

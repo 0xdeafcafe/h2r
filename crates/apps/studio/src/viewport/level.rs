@@ -46,7 +46,7 @@ pub(crate) struct Inputs {
     pub clouds: Option<sky_clouds::SkyClouds>,
     pub lighting: native_render::Lighting,
     /// The Lighting look: the game's picture or one of its renderer's
-    /// debug views ([`WorldLook::debug_mode`]), in both views.
+    /// debug views ([`WorldLook::debug_mode`]).
     pub look: WorldLook,
 }
 
@@ -778,7 +778,7 @@ mod tests {
     }
 
     /// Coagulation's placed objects, loaded by the game's loader with no
-    /// game (`HostObjects`) through the Edit view's own layer, draw: the
+    /// game (`HostObjects`) through the Draft's own layer, draw: the
     /// frame looking at the first placed object differs from the one
     /// without them, the stage names no error, and placed objects cast
     /// into the sun's cascades (the shadow list keeps some, above the draw

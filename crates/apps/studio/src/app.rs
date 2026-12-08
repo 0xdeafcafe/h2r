@@ -315,7 +315,7 @@ pub enum Action {
     /// Block-out mode's grid, in units (the View menu's).
     BlockoutGrid(u16),
     /// The viewport's Lighting look (docs/apps/studio/editor.md): the
-    /// game's picture or one of its renderer's debug views, in either view.
+    /// game's picture or one of its renderer's debug views.
     SetLighting(scenario_edit::native_view::Lighting),
     /// "Bake lightmaps": every BSP of the open level, as a console job whose
     /// result Edit and the paired game take when it ends
@@ -887,7 +887,7 @@ pub struct App {
     /// "Scatter" and "Launchers").
     pub place_tools: place_tools::PlaceTools,
     /// What the viewport's level shows: the Lighting menu's look, drawn
-    /// by the game's renderer in both views.
+    /// by the game's renderer, in the Draft and in the game's picture.
     pub lighting: scenario_edit::native_view::Lighting,
     /// What the viewport's last level frame could not draw, each as `part:
     /// reason` (`viewport::level::Drawn::gaps`): `view.stats`'

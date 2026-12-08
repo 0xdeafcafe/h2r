@@ -1,9 +1,9 @@
 //! The level's depth, drawn on the CPU at a small size, for Studio's marks
 //! over the game's picture (docs/apps/studio/game-view.md, "Studio's marks
-//! over the picture"): no depth crosses from the game, so the Render view
+//! over the picture"): no depth crosses from the game, so Studio
 //! rasterises the level's own triangles from the camera the game drew the
 //! picture from, and a mark the level stands in front of is left out, as
-//! the Edit view's depth test leaves it out on the GPU.
+//! the Draft's depth test leaves it out on the GPU.
 //!
 //! The buffer holds the nearest view depth (clip w) per cell. It is made
 //! again only when the camera or the picture's size changes

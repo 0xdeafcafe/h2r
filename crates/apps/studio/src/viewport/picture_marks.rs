@@ -1,17 +1,17 @@
-//! Studio's marks over the game's picture in the Render view
+//! Studio's marks over the game's picture in Play
 //! (docs/apps/studio/game-view.md, "Studio's marks over the picture"): the
 //! placements' captions, drawn with the camera the game drew the picture
 //! from (`play::camera::Pose::camera`, the editor lens), and hidden where
 //! the level stands between the eye and the placement.
 //!
-//! The captions are the Edit view's (`mirror::label_sources`), made on the
-//! CPU alone: the Render view has no viewport of its own on the GPU. The
-//! depth test is the Edit view's too (`mirror::update_labels`): a ray from
+//! The captions are the Draft's (`mirror::label_sources`), made on the
+//! CPU alone: the game's picture has no viewport of its own on the GPU. The
+//! depth test is the Draft's too (`mirror::update_labels`): a ray from
 //! the eye to each caption's anchor against the level's triangles, at
 //! most `OCCLUSION_RAYS` rays, again only when the camera, the picture's
 //! size or the placements change. No depth crosses from the game.
 //!
-//! The placements' markers and volumes are the Edit view's too: the
+//! The placements' markers and volumes are the Draft's too: the
 //! gameplay batches `scenario_edit` packs for the picture's camera
 //! (`Projected::batches`: the glyph and fill triangles, the wire
 //! segments), projected here to screen triangles and lines and drawn
@@ -22,7 +22,7 @@
 //! Depth: the level's triangles are rasterised on the CPU from the
 //! picture's camera at a small size (`picture_depth::Depth`), and a
 //! marker, a stretch of wire or a caption the level stands in front of is
-//! left out, as the Edit view's depth test leaves it out. The captions
+//! left out, as the Draft's depth test leaves it out. The captions
 //! show for the selection, a map annotation and the pointer only
 //! ([`mirror::update_picture_labels`]).
 
@@ -79,7 +79,7 @@ const NEAR_W: f32 = 0.01;
 const WIRE_PIECE: f32 = 12.0;
 
 /// Projects the gameplay `batches` seen from `camera` into a picture
-/// `size` points across, as the GPU draws them in the Edit view: fills,
+/// `size` points across, as the GPU draws them in the Draft: fills,
 /// then wires, then glyphs (grown with distance, `geometry::glyph_scale`).
 /// A wire crossing the lens plane is cut there; a triangle behind it is
 /// left out. With the level's `depth` from the same camera, a glyph whose

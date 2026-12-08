@@ -882,7 +882,7 @@ layer, not only the moved fields, since a map with no `clds` tag has no layer
 for a `clouds.<field>` param. Choosing the 3D sky chooses Lighting Dynamic,
 the only lighting that draws it.
 
-Neither view runs the simulation: the level, its placements and objects
+Neither the Draft nor the game at rest runs the simulation: the level, its placements and objects
 stand at rest, with no AI, physics or scripts, until Play
 ([game-view.md](game-view.md#play-and-the-warm-game)).
 
