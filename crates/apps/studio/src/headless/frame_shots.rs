@@ -130,7 +130,7 @@ fn the_frame_screens_render_with_one_shape() {
     assert!((339.0..=421.0).contains(&w), "the default tool panel is a narrow column: {w}");
     use crate::app::level_tab::LevelTab;
     let jobs = LevelTab::ALL;
-    let _click = |target: &str| Step::Click(target.into(), Button::Left);
+    let click = |target: &str| Step::Click(target.into(), Button::Left);
     // The Map home has its tools in one place of the dock, Map tags and
     // Environment among them, and no row of views in its panel.
     shot(&mut h, &mut app, &dir, "0-map-tools-row");
@@ -462,7 +462,7 @@ fn the_frame_screens_render_with_one_shape() {
     // Game types are global: the bar's Content menu opens their workspace
     // over whatever level is open (the menu also shows the floating
     // surfaces' padding, border and shadow), and no level tab edits them.
-    let _click = |target: &str| Step::Click(target.into(), Button::Left);
+    let click = |target: &str| Step::Click(target.into(), Button::Left);
     h.step(&mut app, &click("##studio-bar>###bar-content")).unwrap();
     shot(&mut h, &mut app, &dir, "7a-game-types-menu");
     h.step(&mut app, &Step::Key(dear_imgui_rs::Key::Escape, 1)).unwrap();
@@ -900,7 +900,7 @@ fn the_map_home_lists_the_maps_tags_by_type() {
     app.start_index();
     app.wait_index();
     h.frames(&mut app, 4).unwrap();
-    let _click = |target: &str| Step::Click(target.into(), Button::Left);
+    let click = |target: &str| Step::Click(target.into(), Button::Left);
     let rows = |h: &Headless| -> Vec<String> {
         h.scene
             .items
@@ -1562,7 +1562,7 @@ fn the_command_bar_previews_the_selected_row_with_its_actions() {
     );
     app.start_index();
     app.wait_index();
-    let _click = |target: &str| Step::Click(target.into(), Button::Left);
+    let click = |target: &str| Step::Click(target.into(), Button::Left);
     let open = |h: &mut Headless, app: &mut App, query: &str| {
         h.ctx.io_mut().add_key_event(Key::ModCtrl, true);
         h.step(app, &Step::Key(Key::K, 1)).unwrap();
