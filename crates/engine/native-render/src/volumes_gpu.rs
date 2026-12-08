@@ -522,6 +522,7 @@ impl Volumes {
                 local: local.is_some(),
                 lights,
                 planar: w.planar,
+                sky_tint: noted.map(|t| t.mean()),
             };
             let block: GridBlock = volumes::grid_block(&w.grid, size, Built { frame: grid.builds, prev: prev.as_ref(), dt, tiles }, &inputs);
             let bytes = bytemuck::bytes_of(&block);

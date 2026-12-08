@@ -536,7 +536,15 @@ pub struct Inputs {
     pub planar: Option<[f32; 4]>,
     /// A cloud layer lowered to the ground, as fog ([`crate::cloud_fog`]).
     pub ground_fog: Option<crate::cloud_fog::GroundFog>,
+    /// The painted sky's mean tint now (`atmosphere::sky_mean_tint`: 1 at
+    /// the authored sun, the night's floor after dark, warm and dim at
+    /// dusk), which the haze's sky fill follows where no live solve gives
+    /// the sky; `None` is 1.
+    pub sky_tint: Option<[f32; 3]>,
 }
+
+/// The haze's sky fill with no live solve, at the authored sun.
+pub const NO_SOLVE_SKY: f32 = 0.2;
 
 /// The sun's light where it is up: full from 3 degrees over the horizon,
 /// none below it.
@@ -573,7 +581,10 @@ pub fn grid_block(camera: &GridCamera, size: [u32; 3], built: Built<'_>, inputs:
         ..GridBlock::default()
     };
     let live = inputs.live.as_ref();
-    let sky = live.map_or([0.2; 3], |l| l.sky);
+    // With no solve the fill is the authored sky's, times the painted
+    // sky's tint now: it goes dark at night as the sky does (a fixed fill
+    // lit the far haze blue after dark).
+    let sky = live.map_or_else(|| inputs.sky_tint.unwrap_or([1.0; 3]).map(|k| NO_SOLVE_SKY * k.max(0.0)), |l| l.sky);
     b.sky = [sky[0], sky[1], sky[2], d.lamps];
     if let Some(to_sun) = inputs.to_sun.and_then(unit) {
         let k = live.map_or([1.0; 3], |l| l.colour).map(|c| c * inputs.strength.max(0.0) * sun_height(to_sun));
@@ -967,8 +978,14 @@ mod tests {
         assert_eq!(cloudy.haze[..2], [-3.0, 1.0 / 10.0], "thinning over the fog's height at a full share");
         let half = grid_block(&g, [160, 90, 64], first, &Inputs { ground_fog: Some(crate::cloud_fog::GroundFog { share: 0.5, ..low }), ..inputs.clone() });
         assert_eq!(half.haze[1], 1.0 / 25.0, "half way between vol.height and the fog's");
-        let no_solve = grid_block(&g, [160, 90, 64], first, &Inputs { live: None, ground_fog: Some(low), ..inputs });
+        let no_solve = grid_block(&g, [160, 90, 64], first, &Inputs { live: None, ground_fog: Some(low), ..inputs.clone() });
         assert_eq!(no_solve.haze[..2], [-3.0, 0.1], "no solve: the fog stands on its own ground");
+        // With no solve the sky fill follows the painted sky's tint: as
+        // authored with none, the night's floor after dark.
+        assert_eq!(&even.sky[..3], &[NO_SOLVE_SKY; 3], "no tint: the authored fill");
+        let floor = [0.02, 0.025, 0.035];
+        let dark = grid_block(&g, [160, 90, 64], first, &Inputs { live: None, sky_tint: Some(floor), ..inputs });
+        assert_eq!(&dark.sky[..3], &floor.map(|k| NO_SOLVE_SKY * k), "the haze goes dark with the sky at night");
     }
 
     /// The planar fog's row is `c[13]`, the plane over its depth; none out
