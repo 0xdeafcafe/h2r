@@ -251,37 +251,32 @@ fn build_state() -> &'static Mutex<State> {
         let bytes = *XBE.get().unwrap();
         let t = timeline::host_clock::Instant::now();
         let x: &'static xbe::Xbe<'static> = Box::leak(Box::new(xbe::Xbe::parse(bytes).unwrap()));
-        // The build left this image's analysis in the cache, if it ran
-        // since the analyzer last changed.
-        let (mut analysis, cached) =
-            crate::analyze_cached(x, crate::analysis_cache(bytes).as_deref()).unwrap();
-        // The interpreter's own copy: with the stopgap, unread jump-table
-        // targets become entries so the lazy lifter can reach them.
-        let unread = UNREAD_ENABLED.load(std::sync::atomic::Ordering::SeqCst)
-            .then(|| UNREAD.get_or_init(|| {
-                let targets = unread_targets(bytes, &analysis);
-                if let Some(path) = unread_cache_path(bytes) {
-                    write_unread_cache(&path, &targets);
+        let unread_on = UNREAD_ENABLED.load(std::sync::atomic::Ordering::SeqCst);
+        // The lifting view of the analysis (exposed entries and unread
+        // targets in, claim tables out), written on the first run and
+        // mapped read-only after it: boot decodes no discovery result and
+        // reads no image bytes for it. When the unread set must still be
+        // produced for `unread()` the cold path below runs instead.
+        let lift_path = lift_cache_path(bytes, unread_on);
+        let mapped = (!unread_on || UNREAD.get().is_some())
+            .then(|| lift_path.as_deref().and_then(read_lift_cache))
+            .flatten();
+        let (analysis, cached) = match mapped {
+            Some(a) => (a, true),
+            None => {
+                let (a, cached) = derive_lift_analysis(bytes, x, unread_on);
+                if let Some(p) = lift_path.as_deref() {
+                    write_lift_cache(p, &a);
                 }
-                targets
-            }));
-        for &addr in unread.map_or(&[][..], |u| u.all.as_slice()) {
-            analysis.functions.entry(addr).or_insert(analyze::Function {
-                start: addr,
-                source: analyze::Source::CodeRef,
-                section: ".text".into(),
-                returns: true,
-            });
-        }
-        // The lazy lifter reads functions, jump tables and tail sites; the
-        // per-byte claim tables (about 5 bytes per code byte) stay behind.
-        analysis.release_claims();
+                (a, cached)
+            }
+        };
         let a: &'static analyze::Analysis = Box::leak(Box::new(analysis));
         let lifter = lift::Lifter::new(a, x).unwrap();
         let functions = a.functions.keys().copied().collect();
         if crate::log::verbose() {
             let source = if cached { "analysis cache hit" } else { "image analysed" };
-            let targets = unread.map_or(0, |u| u.all.len());
+            let targets = UNREAD.get().map_or(0, |u| u.all.len());
             eprintln!(
                 "fallback: interpreter safety net ready ({source} in {:.1}s, {targets} unread jump-table targets)",
                 t.elapsed().as_secs_f64()
@@ -808,6 +803,84 @@ pub fn boot_cache_dir() -> Option<std::path::PathBuf> {
         Some(d) => Some(std::path::PathBuf::from(d)),
         None => Some(std::env::temp_dir().join("h2boot-cache")),
     }
+}
+
+/// The analysis the lazy lifter reads, derived from the image: discovery
+/// (cached), the retail entries exposed, the unread jump-table targets
+/// added as entries when `unread_on`, then the claim tables dropped (the
+/// lifter reads functions, jump tables and tail sites, not the per-byte
+/// claims, about 5 bytes per code byte). Sets [`UNREAD`] when `unread_on`.
+fn derive_lift_analysis(bytes: &[u8], x: &xbe::Xbe, unread_on: bool) -> (analyze::Analysis, bool) {
+    // The build left this image's analysis in the cache, if it ran
+    // since the analyzer last changed.
+    let (mut analysis, cached) =
+        crate::analyze_cached(x, crate::analysis_cache(bytes).as_deref()).unwrap();
+    // The interpreter's own copy: with the stopgap, unread jump-table
+    // targets become entries so the lazy lifter can reach them.
+    let unread = unread_on.then(|| {
+        UNREAD.get_or_init(|| {
+            let targets = unread_targets(bytes, &analysis);
+            if let Some(path) = unread_cache_path(bytes) {
+                write_unread_cache(&path, &targets);
+            }
+            targets
+        })
+    });
+    for &addr in unread.map_or(&[][..], |u| u.all.as_slice()) {
+        analysis.functions.entry(addr).or_insert(analyze::Function {
+            start: addr,
+            source: analyze::Source::CodeRef,
+            section: ".text".into(),
+            returns: true,
+        });
+    }
+    analysis.release_claims();
+    (analysis, cached)
+}
+
+/// Where the lifting view of the analysis is kept: the boot cache
+/// directory, keyed on the image, discovery's sources, the registered
+/// retail entries (exposure), whether unread targets are in, and their
+/// source hash. `None` when caching is off or `H2_TRACE` is set.
+fn lift_cache_path(xbe: &[u8], unread_on: bool) -> Option<std::path::PathBuf> {
+    if std::env::var_os("H2_TRACE").is_some_and(|v| !v.is_empty()) {
+        return None;
+    }
+    Some(boot_cache_dir()?.join(format!(
+        "lift-{:016x}-{:x}-{}-{:016x}-{}{}.h2a",
+        fnv64(xbe),
+        xbe.len(),
+        env!("ANALYSIS_SOURCE_HASH"),
+        crate::render_entries::entries_hash(),
+        env!("UNREAD_SOURCE_HASH"),
+        if unread_on { "-u" } else { "" },
+    )))
+}
+
+/// The lifting analysis from its cache file, read through a read-only
+/// mapping off wasm (the file is replaced whole, never written in place);
+/// the mapping is dropped once the maps are decoded.
+fn read_lift_cache(path: &std::path::Path) -> Option<analyze::Analysis> {
+    #[cfg(not(target_arch = "wasm32"))]
+    {
+        let file = std::fs::File::open(path).ok()?;
+        // SAFETY: the file is published by an atomic rename and never
+        // modified in place; the mapping lives only for this decode.
+        let map = unsafe { memmap2::Mmap::map(&file) }.ok()?;
+        analyze::Analysis::decode(&map)
+    }
+    #[cfg(target_arch = "wasm32")]
+    {
+        analyze::Analysis::decode(&std::fs::read(path).ok()?)
+    }
+}
+
+/// Best effort: a failed write only costs the next boot the derivation.
+fn write_lift_cache(path: &std::path::Path, analysis: &analyze::Analysis) {
+    if let Some(dir) = path.parent() {
+        let _ = std::fs::create_dir_all(dir);
+    }
+    let _ = emit::output::replace(path, &analysis.encode());
 }
 
 /// Where the unread-target set for this image is cached: `H2_BOOT_CACHE`
