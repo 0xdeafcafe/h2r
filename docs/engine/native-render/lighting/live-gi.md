@@ -131,8 +131,9 @@ It traces the level's render geometry (clusters and placements, each
 material's alpha test applied at the hit). With a GPU device
 (`transport::Inputs::gpu`) the rays go through the compute tracer
 (`gpu::Tracer`) a million at a time, one batch in flight (`submit`,
-`collect`): the CPU folds run `r` and readies run `r + 2` while the device
-traces `r + 1`. A run's rays go sorted by direction (8 by 8 octahedral
+`collect`) or, when no cutout is tested on the CPU, kept on the device
+(`submit_resident`): the CPU readies run `r + 1` while the device traces
+and folds run `r` (below). A run's rays go sorted by direction (8 by 8 octahedral
 bins, stable), which changes no ray. A material whose cutout is uniform is
 traced as solid or empty (`Cutout::uniform`), one whose cutout varies with
 the grid the cutout gives (`Cutout::sampled`, the grid the main bake's tracer
@@ -141,14 +142,52 @@ that gives no grid has its varying materials traced as solid; the CPU tests a
 hit on one with the cutout, and a ray let through is sent on past the hit on
 the device (`flat::Ray::after`, up to `transport::SEND_ON_ROUNDS`), then on
 the CPU BVH. The points go 4,096 at a
-time (`transport::GATHER_RUN`), each folded into links by its worker: under
-128 MiB held (`transport::run_bytes`). `transport::Phases` (from
+time (`transport::GATHER_RUN`), each folded into links: on the device
+(below) or by its worker on the CPU. Under 128 MiB held (`transport::run_bytes`). `transport::Phases` (from
 `build_timed`) is printed after each BSP's transport line; `resolve` (nothing but that fallback) splits
 into the cutout's tests at hits and the rays traced on the CPU. The line also times
-`smooth` (the triangles' corner normals), `points` (the gathers' points and rows made), `group` (each batch's rays put in the walk's order, `Tracer::group`, made while the device traces the batch before), `upload` and `dispatch` (the rays put on the device, and the dispatch bound, recorded and submitted: `Tracer::submit_grouped`), `release` (a batch's buffers dropped), `sink` (each folded point's rows appended on the calling thread), `assemble` (the result put together and the working buffers dropped), `index`, `mend`, `probe grid` (the probe grid laid out),
-the whole (`total`) and what the phases leave out (`left over`). The surfel grid is counted per size and summed once, by run, on every core and merged by shard (`transport::count_cells`, `surfel_cells`); a size over the cap is refused on its count alone. The probe grid is cut into runs of rows on every core, and a spacing over the cap stops once the count passes it (`transport::probe_grid`). A run's folds go over every core, a worker clearing one sender map between its points (`transport::par_fold`; its links are the fresh map's, `tests::the_fold_by_runs_is_the_serial_fold`). A point's rays are taken in three passes (`Tracer::take_all`: cells and distances, every surfel lookup, the senders merged), a sky ray's bin is read from a grid over the octahedral map where one bin is nearest to the whole cell and scanned elsewhere (`transport::SkyTable`, `tests::the_sky_table_is_the_scan`); the links are `take`'s per ray (`tests::take_all_is_take_per_ray`). A point's fold reads its
+`smooth` (the triangles' corner normals), `points` (the gathers' points and rows made), `group` (each batch's rays put in the walk's order, `Tracer::group`, made while the device traces the batch before), `upload` and `dispatch` (the rays put on the device, and the dispatch bound, recorded and submitted: `Tracer::submit_grouped`), `release` (a batch's buffers dropped), `fold` (hits merged into links on the CPU, the remainder) and `fold (gpu)` (the fold's slots uploaded and dispatched, and its rows waited for and read back), `sink` (each folded point's rows appended on the calling thread), `assemble` (the result put together and the working buffers dropped), `index`, `mend`, `probe grid` (the probe grid laid out),
+the whole (`total`) and what the phases leave out (`left over`). The surfel grid is counted per size and summed once, by run, on every core and merged by shard (`transport::count_cells`, `surfel_cells`); a size over the cap is refused on its count alone. The probe grid is cut into runs of rows on every core, and a spacing over the cap stops once the count passes it (`transport::probe_grid`). The fold is on the device unless `transport::build_timed_on` is given `FoldOn::Cpu` (the reference, `transport::par_fold`: a run's folds go over every core, a worker clearing one sender map between its points; its links are the fresh map's, `tests::the_fold_by_runs_is_the_serial_fold`). A point's rays are taken in three passes (`Tracer::take_all`: cells and distances, every surfel lookup, the senders merged), a sky ray's bin is read from a grid over the octahedral map where one bin is nearest to the whole cell and scanned elsewhere (`transport::SkyTable`, `tests::the_sky_table_is_the_scan`); the links are `take`'s per ray (`tests::take_all_is_take_per_ray`). The CPU's fold reads a point's
 256 records in one pass before it takes any (`Gathered`'s map is sized for a point's
-senders), so the cache misses of the direction-ordered read-back overlap. The fit prints its
+senders), so the cache misses of the direction-ordered read-back overlap.
+
+On the device the fold is `gpu_fold.rs` and `gpu_fold.wgsl`, which do what `Gathered::fold` does, one workgroup
+a point and one invocation a ray of its 256, after the trace on the same
+queue. A run's hits stay in the tracer's buffers (`Tracer::submit_resident`,
+`with_resident`); the CPU uploads only each ray's slot (where the batch's
+direction grouping and the transport's own ordering put it) and each
+point's sky, and reads back the folded rows: per point 20 words of meta (back,
+lost, link count, 16 mean distances), 48 links and, for probes, 48
+directions. No run's hits are read back.
+
+Per ray the shader maps the hit to its sender as `take_all` does: a miss to
+the sky bin (the octahedral grid, scanned where the grid holds none), a back
+face to a back count, a front face to the surfel of its cell by the smoothed
+normal's facing (`Tracer::hit_facing`; the mixed triangles' corner normals
+are in the tables), the cell found in an open-addressing hash table of the
+surfels (`gpu_fold::hash`) and else the nearest surfel of the 27 cells round
+it by distance, ties to the lower index. The point's keys (sender, ray) are
+sorted in the workgroup (bitonic), so a sender's rays lie together in ray
+order and every sum (a sender's direction sum, a distance bin's mean) is
+taken in the order the CPU's map takes it, whatever the device's schedule:
+the same run gives the same rows. Senders are ranked by count then sender;
+the top `MAX_LINKS` are kept and one invocation gives each dropped sender's
+count and direction to the kept sender of its kind nearest it in direction,
+in rank order, each seeing the directions the ones before it moved (as
+`Gathered::links_to`). The units are the counts (the largest-remainder step of
+the CPU's fold is the identity once every dropped sender is given away).
+
+The CPU's fold stays the reference: `tests::the_device_fold_gives_the_cpu_folds_links`
+builds the transport twice on the device, folding on each, and holds the
+links, back and lost rays, mean distances and probe directions to the
+CPU's. They part only where the device's arithmetic puts a hit's point in
+the next surfel cell (a unit a ray) or ties two directions. A cutout tested
+on the CPU (no grid) reads the run's hits back for the send-on rounds, then
+uploads the resolved records for the device's fold (`Folder::start_uploaded`);
+a paced share (`pace`) does the same, and with no device the fold is the
+CPU's.
+
+The fit prints its
 own line, `fit phases` (`fit::Fitted::timings`): the groups' direct light and bounce solves run
 together (`par_each`), and `solve::converge` tests convergence by chunks on the workers.
 

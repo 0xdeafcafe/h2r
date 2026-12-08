@@ -141,8 +141,13 @@ pub struct Phases {
     pub cpu_trace: Duration,
     /// Send-on rounds run, over every batch.
     pub rounds: u64,
-    /// Hits merged into links (with no device, the CPU's trace too).
+    /// Hits merged into links on the CPU (with no device, the CPU's trace
+    /// too).
     pub fold: Duration,
+    /// Hits merged into links on the device: the fold's slots uploaded and
+    /// dispatched, and its rows waited for and read back
+    /// ([`FoldOn::Gpu`]).
+    pub fold_gpu: Duration,
     /// Each folded point's rows appended, in order, on the calling thread.
     pub sink: Duration,
     /// The surfel cell index made.
@@ -172,7 +177,7 @@ impl std::fmt::Display for Phases {
         write!(
             f,
             "setup {:.1} s, surfels {:.1}, smooth {:.1}, points {:.1}, shoot {:.1}, submit {:.1}, trace wait {:.1}, readback {:.1}, \
-             resolve {:.1} (cutout tests {:.1}, CPU rays {:.1}, {} send-on rounds), fold {:.1}, \
+             resolve {:.1} (cutout tests {:.1}, CPU rays {:.1}, {} send-on rounds), fold {:.1}, fold (gpu) {:.1}, \
              release {:.1}, sink {:.1}, index {:.1}, mend {:.1}, probe grid {:.1}, footprints {:.1}, \
              assemble {:.1}; \
              total {:.1}, left over {:.1}; \
@@ -190,6 +195,7 @@ impl std::fmt::Display for Phases {
             s(self.cpu_trace),
             self.rounds,
             s(self.fold),
+            s(self.fold_gpu),
             s(self.release),
             s(self.sink),
             s(self.index),
@@ -200,7 +206,7 @@ impl std::fmt::Display for Phases {
             s(self.total),
             s(self.total.saturating_sub(
                 self.setup + self.surfels + self.smooth + self.points + self.shoot + self.submit + self.wait + self.readback + self.resolve
-                    + self.fold + self.release + self.sink + self.index + self.mend + self.probes + self.footprints + self.assemble
+                    + self.fold + self.fold_gpu + self.release + self.sink + self.index + self.mend + self.probes + self.footprints + self.assemble
             )),
             self.rays as f64 / 1e6,
             self.sent_on as f64 / 1e6,
@@ -466,6 +472,22 @@ pub fn build(inputs: Inputs<'_, '_>) -> Result<Transport> {
 
 /// [`build`], with where its time went.
 pub fn build_timed(inputs: Inputs<'_, '_>) -> Result<(Transport, Phases)> {
+    build_timed_on(inputs, FoldOn::Gpu)
+}
+
+/// Where the hits are folded into links. The CPU's fold ([`Gathered`]) is
+/// the reference the device's (`gpu_fold`) is held to.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum FoldOn {
+    /// On the device when there is one (the CPU's with none).
+    #[default]
+    Gpu,
+    /// On the CPU, every core.
+    Cpu,
+}
+
+/// [`build_timed`] with the fold's place chosen.
+pub fn build_timed_on(inputs: Inputs<'_, '_>, fold: FoldOn) -> Result<(Transport, Phases)> {
     let Inputs {
         world,
         sources,
@@ -500,6 +522,12 @@ pub fn build_timed(inputs: Inputs<'_, '_>) -> Result<(Transport, Phases)> {
     phases.index = started.elapsed();
     let sky_dirs = fibonacci(SKY_BINS);
     let sky_table = SkyTable::new(&sky_dirs);
+    if let (Some(device), Some((dev, queue)), FoldOn::Gpu) = (device, gpu, fold) {
+        let started = Instant::now();
+        let tables = fold_tables(world, &surfels, &smooth, &facings, cell, &sky_dirs, &sky_table);
+        let _ = device.folder.set(crate::gpu_fold::Folder::new(dev, queue, tables));
+        phases.index += started.elapsed();
+    }
     let tracer = Tracer {
         world,
         sources,
@@ -534,7 +562,7 @@ pub fn build_timed(inputs: Inputs<'_, '_>) -> Result<(Transport, Phases)> {
     phases.points += started.elapsed();
     let split = surfel_points.len() as f32 / (surfel_points.len() + receivers.len()).max(1) as f32;
     let span = crate::pace::span(0.0, split);
-    tracer.gather_all(&surfel_points, device, &mut phases, &mut |_, f| {
+    tracer.gather_all(&surfel_points, device, &mut phases, false, &mut |_, f| {
         surfel_back.push(f.back);
         surfel_rows.push(&f, false);
     });
@@ -566,7 +594,7 @@ pub fn build_timed(inputs: Inputs<'_, '_>) -> Result<(Transport, Phases)> {
     drop((anchors, feet));
     let mut receiver_rows = Rows::new(receiver_points.len());
     phases.points += started.elapsed();
-    tracer.gather_all(&receiver_points, device, &mut phases, &mut |_, f| receiver_rows.push(&f, false));
+    tracer.gather_all(&receiver_points, device, &mut phases, false, &mut |_, f| receiver_rows.push(&f, false));
     drop((receiver_points, span));
     let (probes, probe_rows) = probes(world, &tracer, cluster_of, device, &mut phases);
     let back_by_origin = [surfel_rows.back, receiver_rows.back, probe_rows.back];
@@ -1268,6 +1296,78 @@ impl Gathered {
 /// Distance kept for a ray that leaves the level.
 const SKY_DISTANCE: f32 = 1.0e4;
 
+/// Where each ray of a run is in the grouped batch: ray `k` is input ray
+/// `place[k]`, and grouped position `j` holds input ray `order[j]` (`None`:
+/// the batch went in as it came).
+pub(crate) fn slots(place: &[u32], order: Option<&[u32]>) -> Vec<u32> {
+    match order {
+        None => place.to_vec(),
+        Some(order) => {
+            let mut inverse = vec![0u32; order.len()];
+            for (j, &i) in order.iter().enumerate() {
+                inverse[i as usize] = j as u32;
+            }
+            par_map(place.len(), |k| inverse[place[k] as usize])
+        }
+    }
+}
+
+/// A run's rows as the device wrote them ([`crate::gpu_fold::Raw`]) as each
+/// point's [`Folded`]; a point's directions are kept only with `keep_dirs`.
+fn folded_rows(rows: &crate::gpu_fold::Raw, keep_dirs: bool) -> Vec<Folded> {
+    use crate::gpu_fold::META;
+    (0..rows.points)
+        .map(|i| {
+            let m = &rows.meta[i * META..(i + 1) * META];
+            let n = (m[2] as usize).min(MAX_LINKS);
+            let at = i * MAX_LINKS;
+            Folded {
+                links: rows.links[at..at + n].to_vec(),
+                dirs: if keep_dirs {
+                    rows.dirs[at..at + n].iter().map(|&w| [w as u16 as i16, (w >> 16) as u16 as i16]).collect()
+                } else {
+                    Vec::new()
+                },
+                back: m[0],
+                lost: m[1],
+                distance: std::array::from_fn(|b| f32::from_bits(m[4 + b])),
+            }
+        })
+        .collect()
+}
+
+/// The tables the device's fold looks up ([`crate::gpu_fold::Tables`]): per
+/// world triangle its cluster, its facing (or [`MIXED`]) with the card bit
+/// at 8 and its place among the mixed triangles' corner normals.
+fn fold_tables(
+    world: &World,
+    surfels: &[Surfel],
+    smooth: &[[V3; 3]],
+    facings: &[u8],
+    cell: f32,
+    sky_dirs: &[V3],
+    sky_table: &SkyTable,
+) -> crate::gpu_fold::Tables {
+    let materials = world.tris.iter().map(|t| t.material as usize + 1).max().unwrap_or(0);
+    let card: Vec<bool> = (0..materials).map(|m| world.is_card(m as u32)).collect();
+    let mut mixed: Vec<f32> = Vec::new();
+    let mut tris: Vec<u32> = Vec::with_capacity(world.tris.len() * 3);
+    for (i, t) in world.tris.iter().enumerate() {
+        let f = facings.get(i).copied().unwrap_or(MIXED);
+        let at = if f == MIXED {
+            let at = (mixed.len() / 12) as u32;
+            for c in smooth.get(i).copied().unwrap_or([[0.0; 3]; 3]) {
+                mixed.extend([c[0], c[1], c[2], 0.0]);
+            }
+            at
+        } else {
+            0
+        };
+        tris.extend([t.cluster, u32::from(f) | u32::from(card[t.material as usize]) << 8, at]);
+    }
+    crate::gpu_fold::Tables::new(surfels, &tris, &mixed, sky_dirs, sky_table.cells(), cell)
+}
+
 struct Tracer<'a, 'w> {
     world: &'a World<'w>,
     sources: &'a Sources,
@@ -1359,6 +1459,9 @@ struct Device {
     tracer: crate::gpu::Tracer,
     /// Per material: its cutout depends on the point and gave no grid.
     varies: Vec<bool>,
+    /// The fold on the device ([`FoldOn::Gpu`]): made once the surfels are,
+    /// since its tables hold them. Unset, the CPU folds.
+    folder: std::sync::OnceLock<crate::gpu_fold::Folder>,
 }
 
 impl Device {
@@ -1390,6 +1493,7 @@ impl Device {
         Self {
             tracer: crate::gpu::Tracer::new(device, queue, &scene),
             varies,
+            folder: std::sync::OnceLock::new(),
         }
     }
 }
@@ -1532,10 +1636,16 @@ impl Tracer<'_, '_> {
         points: &[Point],
         gpu: Option<&Device>,
         phases: &mut Phases,
+        keep_dirs: bool,
         sink: &mut dyn FnMut(usize, Folded),
     ) {
         if let Some(gpu) = gpu {
-            return self.gather_device(points, gpu, phases, sink);
+            if let Some(folder) = gpu.folder.get() {
+                if !gpu.varies.iter().any(|&v| v) && !crate::pace::paced() {
+                    return self.gather_resident(points, gpu, folder, phases, keep_dirs, sink);
+                }
+            }
+            return self.gather_device(points, gpu, phases, keep_dirs, sink);
         }
         for (r, run) in points.chunks(GATHER_RUN).enumerate() {
             crate::pace::progress(r * GATHER_RUN, points.len());
@@ -1562,6 +1672,7 @@ impl Tracer<'_, '_> {
         points: &[Point],
         gpu: &Device,
         phases: &mut Phases,
+        keep_dirs: bool,
         sink: &mut dyn FnMut(usize, Folded),
     ) {
         let runs: Vec<&[Point]> = points.chunks(GATHER_RUN).collect();
@@ -1591,18 +1702,29 @@ impl Tracer<'_, '_> {
             }
             if let Some((at, prepared, records)) = done {
                 let started = Instant::now();
-                let folded = par_fold(prepared.shots.len(), |g, i| {
-                    let shot = &prepared.shots[i];
-                    let first = i * RAYS as usize;
-                    // The point's records in one pass first: they lie scattered
-                    // by direction order, and loads that do not wait on the
-                    // fold's own work overlap their cache misses.
-                    let mine: [Record; RAYS as usize] =
-                        std::array::from_fn(|j| records[prepared.place[first + j] as usize]);
-                    self.take_all(g, shot, &mine);
-                    g.fold(self.surfels.len() as u32)
-                });
-                phases.fold += started.elapsed();
+                let folded = if let Some(folder) = gpu.folder.get() {
+                    // The records the cutout's rounds left, folded on the
+                    // device (a run whose materials vary, or a paced one).
+                    let sky: Vec<u32> = prepared.shots.iter().map(|s| s.sky.unwrap_or(crate::gpu_fold::NONE)).collect();
+                    let job = folder.start_uploaded(at % 2, &prepared.rays, &records, &prepared.place, &sky, keep_dirs);
+                    let rows = folder.finish(job);
+                    phases.fold_gpu += started.elapsed();
+                    folded_rows(&rows, keep_dirs)
+                } else {
+                    let folded = par_fold(prepared.shots.len(), |g, i| {
+                        let shot = &prepared.shots[i];
+                        let first = i * RAYS as usize;
+                        // The point's records in one pass first: they lie scattered
+                        // by direction order, and loads that do not wait on the
+                        // fold's own work overlap their cache misses.
+                        let mine: [Record; RAYS as usize] =
+                            std::array::from_fn(|j| records[prepared.place[first + j] as usize]);
+                        self.take_all(g, shot, &mine);
+                        g.fold(self.surfels.len() as u32)
+                    });
+                    phases.fold += started.elapsed();
+                    folded
+                };
                 let started = Instant::now();
                 for (i, f) in folded.into_iter().enumerate() {
                     sink(at * GATHER_RUN + i, f);
@@ -1612,6 +1734,65 @@ impl Tracer<'_, '_> {
                 drop((prepared, records));
                 phases.release += started.elapsed();
             }
+        }
+    }
+
+    /// [`Tracer::gather_device`] with the hits kept on the device: no
+    /// material's cutout is tested on the CPU, so no run's hits are needed
+    /// there, and each run's fold (`gpu_fold`) is queued behind its trace.
+    /// While the device traces and folds run `r`, the CPU readies run
+    /// `r + 1`; run `r`'s rows are read after run `r + 1` is submitted.
+    /// Only the folded rows cross to the CPU.
+    fn gather_resident(
+        &self,
+        points: &[Point],
+        gpu: &Device,
+        folder: &crate::gpu_fold::Folder,
+        phases: &mut Phases,
+        keep_dirs: bool,
+        sink: &mut dyn FnMut(usize, Folded),
+    ) {
+        let runs: Vec<&[Point]> = points.chunks(GATHER_RUN).collect();
+        let mut flight: Option<(usize, crate::gpu_fold::Job)> = None;
+        for r in 0..=runs.len() {
+            crate::pace::progress(r * GATHER_RUN, points.len());
+            let next = runs.get(r).map(|run| {
+                let started = Instant::now();
+                let prepared = self.prepare(run);
+                let grouped = gpu.tracer.group(&prepared.rays);
+                // Ray `k` of the run is the grouped batch's `slot[k]`th.
+                let slot = slots(&prepared.place, grouped.order());
+                let sky: Vec<u32> = prepared.shots.iter().map(|s| s.sky.unwrap_or(crate::gpu_fold::NONE)).collect();
+                phases.shoot += started.elapsed();
+                (prepared, grouped, slot, sky)
+            });
+            let job = next.map(|(prepared, grouped, slot, sky)| {
+                phases.rays += prepared.rays.len() as u64;
+                let started = Instant::now();
+                let _pending = gpu.tracer.submit_resident(&prepared.rays, grouped);
+                phases.submit += started.elapsed();
+                let started = Instant::now();
+                let job = gpu
+                    .tracer
+                    .with_resident(|rays, hits| folder.start(r % 2, rays, hits, &slot, &sky, keep_dirs));
+                phases.fold_gpu += started.elapsed();
+                let started = Instant::now();
+                drop((prepared, slot, sky));
+                phases.release += started.elapsed();
+                (r, job)
+            });
+            if let Some((at, job)) = flight.take() {
+                let started = Instant::now();
+                let rows = folder.finish(job);
+                phases.fold_gpu += started.elapsed();
+                let folded = folded_rows(&rows, keep_dirs);
+                let started = Instant::now();
+                for (i, f) in folded.into_iter().enumerate() {
+                    sink(at * GATHER_RUN + i, f);
+                }
+                phases.sink += started.elapsed();
+            }
+            flight = job;
         }
     }
 
@@ -1965,7 +2146,7 @@ fn probes(
     let mut probes = Vec::new();
     let mut rows = Rows::new(points.len());
     phases.points += started.elapsed();
-    tracer.gather_all(&shots, device, phases, &mut |i, f| {
+    tracer.gather_all(&shots, device, phases, true, &mut |i, f| {
         if f.back * 2 > RAYS {
             return;
         }
@@ -2173,6 +2354,12 @@ impl SkyTable {
             }
         }
         Self { cells }
+    }
+
+    /// The grid's cells, bin or [`SKY_SCAN`] (none when the table is empty),
+    /// for the device's fold.
+    pub(crate) fn cells(&self) -> &[u8] {
+        &self.cells
     }
 
     /// The bin of `dirs` nearest `dir`, whose octahedral coordinates are `o`.
@@ -2894,6 +3081,33 @@ mod tests {
 
     /// The fold over every core, one map a worker cleared between points,
     /// is the fold of a fresh map a point, in order.
+    #[test]
+    fn the_slot_table_finds_each_ray_in_the_grouped_batch() {
+        let level = crate::rooms::level([4, 3], 3, 11);
+        let (mut lo, mut hi) = ([f32::INFINITY; 3], [f32::NEG_INFINITY; 3]);
+        for t in &level.tris {
+            for p in t.p {
+                for a in 0..3 {
+                    lo[a] = lo[a].min(p[a]);
+                    hi[a] = hi[a].max(p[a]);
+                }
+            }
+        }
+        let rays = crate::rays::proof(&level.tris, 20_000, 9);
+        // The transport's own order: a permutation standing for `place`.
+        let place: Vec<u32> = (0..rays.len() as u32).map(|k| (k * 7919) % rays.len() as u32).collect();
+        let mut seen = place.clone();
+        seen.sort_unstable();
+        assert!(seen.iter().copied().eq(0..rays.len() as u32));
+        let order = crate::group::order(&rays, lo, hi);
+        let moved = crate::group::gather(&rays, &order);
+        let slot = slots(&place, Some(&order));
+        for k in 0..rays.len() {
+            assert_eq!(moved[slot[k] as usize], rays[place[k] as usize], "{k}");
+        }
+        assert_eq!(slots(&place, None), place);
+    }
+
     #[test]
     fn the_fold_by_runs_is_the_serial_fold() {
         for n in [0, 1, FOLD_RUN - 1, FOLD_RUN, 5 * FOLD_RUN + 3, 3000] {
