@@ -809,23 +809,6 @@ impl PlayUi {
             toasts::loading(ui, [x, y, w, h], &text);
         }
         toasts::draw(ui, &self.play, [x, y, w, h]);
-        let view = self.play.displayed_link(app);
-        if matches!(
-            view.state,
-            LinkState::Editing { .. } | LinkState::Blocked { .. }
-        ) && w > theme::LIVE_FRAME
-            && h > theme::LIVE_FRAME
-        {
-            let inset = theme::LIVE_FRAME * 0.5;
-            ui.get_window_draw_list()
-                .add_rect(
-                    [x + inset, y + inset],
-                    [x + w - inset, y + h - inset],
-                    theme::link_colour(view.tone),
-                )
-                .thickness(theme::LIVE_FRAME)
-                .build();
-        }
         let m = ui.io().mouse_pos();
         let inside = m[0] >= x && m[0] < x + w && m[1] >= y && m[1] < y + h;
         self.walk_key(ui, app, inside && ui.is_window_hovered());
