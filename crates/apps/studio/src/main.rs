@@ -1487,7 +1487,6 @@ impl ApplicationHandler for Runner {
         // (`play::picture`).
         if let Some(picture) = self.app.pairing.picture.as_mut()
             && picture.pump(now)
-            && !picture.at_rest(now)
         {
             self.redraw.wake(now, "picture");
         }
@@ -1520,6 +1519,10 @@ impl ApplicationHandler for Runner {
             }
             studio::perf::Next::Idle(until) => {
                 studio::perf::with(|r| r.skipped += 1);
+                // A shown game picture is looked at every few ms: a new
+                // frame wakes the loop (it is an atomic read, not a draw).
+                let shown = self.app.pairing.picture.as_ref().is_some_and(|p| p.is_shown(now));
+                let until = if shown { until.min(now + std::time::Duration::from_millis(4)) } else { until };
                 event_loop.set_control_flow(ControlFlow::WaitUntil(until));
             }
         }

@@ -481,11 +481,11 @@ impl Studio {
             return Some(why);
         }
         if own_game || self.play.play.is_paired() {
-            // At rest (no input, the game's tick still) the World is
-            // drawn at the idle rate; a camera or input send, or the
-            // tick moving, ends it at the next turn.
+            // With the game's picture on show, a frame is drawn for each new
+            // game frame (`Picture::pump` wakes the loop) and the window idles
+            // only while none comes in. Until its first frame, full rate.
             let now = std::time::Instant::now();
-            if !app.pairing.picture.as_ref().is_some_and(|p| p.at_rest(now)) {
+            if !app.pairing.picture.as_ref().is_some_and(|p| p.frame().is_some() && p.is_shown(now)) {
                 return Some("game");
             }
         }
