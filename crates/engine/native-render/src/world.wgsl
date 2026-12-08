@@ -9,11 +9,16 @@ struct Frame {
     // 0 lit, 1 wireframe, 2 normals, 3 depth, 4 overdraw, 5 lightmap,
     // 6 lightmap density, 7 flat (the base colour, unlit).
     depth: vec4<f32>,
+    // x: seconds, for the materialising look.
+    clock: vec4<f32>,
 };
 
 struct Batch {
-    // x: 1 when the batch has a lightmap page.
+    // x: 1 when the batch has a lightmap page; y: 1 when its base map is not
+    // resident and it draws the materialising look.
     flags: vec4<f32>,
+    // rgb: the surface's colour for the materialising look.
+    tint: vec4<f32>,
 };
 
 @group(0) @binding(0) var<uniform> frame: Frame;
@@ -111,6 +116,18 @@ fn debug_color(mode: f32, v: V, lit: vec3<f32>, has_lightmap: bool) -> vec3<f32>
     return c;
 }
 
+// The materialising look of a surface whose base map is not resident
+// (docs/engine/native-render/native-renderer.md, "Residency and the
+// materialising look"): the surface's colour under a soft Forerunner scanline
+// that drifts upward, over a faint grid. Never a flat colour.
+fn materialise(v: V, tint: vec3<f32>) -> vec3<f32> {
+    let t = frame.clock.x;
+    let scan = 0.5 + 0.5 * sin(v.world.z * 14.0 - t * 2.4);
+    let grid = abs(fract(v.world.xy * 0.5) - vec2<f32>(0.5));
+    let line = smoothstep(0.46, 0.5, max(grid.x, grid.y));
+    return tint * (0.22 + 0.30 * scan) + vec3<f32>(0.12, 0.30, 0.38) * line * 0.6;
+}
+
 @fragment
 fn fs_main(v: V) -> Out {
     let base = textureSample(base_map, linear, v.uv);
@@ -120,6 +137,9 @@ fn fs_main(v: V) -> Out {
         light = textureSample(lightmap, linear, v.lightmap_uv).rgb;
     }
     var color = base.rgb * light;
+    if (batch.flags.y != 0.0) {
+        color = materialise(v, batch.tint.rgb);
+    }
     let mode = frame.depth.w;
     if (mode > 6.5) {
         color = base.rgb;

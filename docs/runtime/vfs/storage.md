@@ -257,17 +257,6 @@ bytes in `read_at`:
 | `workspace::PackageRewrite` on a map | `Over`: only what the package build changes ([studio-redesign.md](../../apps/studio/studio-redesign.md), "How the game consumes packages") |
 | `Chain(a, b)` | `b` reads `a`'s output; two overlays compose into one (`Overlay::then`) |
 
-With a spill directory (`RewriteBackend::with_spill_dir`; the boot sets
-`<data>/metadata/rewritten`), a result of 1 MiB or more is written there,
-one `<hash>.bin` per hash of its bytes (`Over`: of the overlay and the inner
-file's identity, written by streaming the overlay over the inner file), and
-served from a read-only mapping (`Served::Mapped`): clean file-backed pages
-the OS can drop, no heap, so it adds 0 to `assets.rewritten_map_cache_bytes`.
-`file_source` is then `FileSource::Host` for the spill file. A file already
-there is reused, in this run and the next; files over 14 days old are
-removed when the directory is set. Without a directory, or if the write
-fails (logged), the result is held as the table says.
-
 There is no size limit: a map of any size takes its packages. A short
 source read is rejected instead of rewriting a truncated file. A failed
 inner read fails the `stat` or `read_at` with the inner backend's error.
@@ -278,8 +267,7 @@ Idle level payloads are kept up to 64 MiB of held bytes
 kept apart. An evicted map keeps its size for listings and is rebuilt, or
 read from the package cache, at its next read. Test:
 `crates/runtime/vfs/src/rewrite.rs`
-(`an_overlay_serves_the_unchanged_ranges_from_the_inner_file`,
-`a_large_rewrite_is_served_from_a_mapped_spill_file_not_the_heap`).
+(`an_overlay_serves_the_unchanged_ranges_from_the_inner_file`).
 
 ### Map overrides
 

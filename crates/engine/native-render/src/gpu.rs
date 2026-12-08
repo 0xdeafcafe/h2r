@@ -205,13 +205,59 @@ fn overdraw_state() -> crate::pass_state::PassState {
 struct FrameUniform {
     view_proj: Mat4,
     depth: [f32; 4],
+    /// x: seconds, for the materialising look's shimmer.
+    clock: [f32; 4],
 }
 
 #[repr(C)]
 #[derive(Clone, Copy, Debug, Pod, Zeroable)]
 struct BatchUniform {
+    /// x: 1 with a lightmap page; y: 1 when the batch draws the
+    /// materialising look ([`SurfaceLook`]).
     flags: [f32; 4],
+    /// rgb: the surface's average colour for the materialising look.
+    tint: [f32; 4],
 }
+
+/// How a surface of the world's lightmap pass draws given what of it is
+/// resident (docs/engine/native-render/native-renderer.md, "Residency
+/// and the materialising look"): a surface whose base map is not resident
+/// never draws flat grey or white; it draws the materialising look, the
+/// shader's `materialise` branch, and its absence is logged once.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum SurfaceLook {
+    /// Base map times lightmap (no lightmap page: the base map unlit,
+    /// the textured no-bake look).
+    Material,
+    /// A soft scanline shimmer in the surface's colour, until its base map
+    /// is resident.
+    Materialising,
+}
+
+impl SurfaceLook {
+    /// What a batch draws with `base_resident` (its base map decoded and
+    /// uploaded). A missing lightmap page alone keeps [`Self::Material`]:
+    /// the textured, unlit look is the right one while a page is absent.
+    pub fn of(base_resident: bool) -> Self {
+        if base_resident { Self::Material } else { Self::Materialising }
+    }
+
+    /// The batch uniform's `flags.y`.
+    fn flag(self) -> f32 {
+        f32::from(u8::from(self == Self::Materialising))
+    }
+}
+
+/// Seconds since the first frame, wrapped, for the shimmer (cosmetic: it
+/// feeds no game state).
+fn shimmer_clock() -> f32 {
+    static START: std::sync::OnceLock<std::time::Instant> = std::sync::OnceLock::new();
+    (START.get_or_init(std::time::Instant::now).elapsed().as_secs_f32()) % 600.0
+}
+
+/// The colour a materialising surface takes when its average is not known:
+/// a Forerunner cyan.
+const MATERIALISE_TINT: [f32; 4] = [0.35, 0.62, 0.78, 1.0];
 
 /// The depth the pass writes: the format's full scale and whether to floor
 /// to its step (the game's W-buffer; [`crate::camera::w_depth`]).
@@ -1321,6 +1367,7 @@ impl GpuWorld {
         });
         let white = texture(device, queue, &Image::solid([255; 4]), "native world white");
         let mut bases: HashMap<u16, wgpu::TextureView> = HashMap::new();
+        let mut missing_bases: HashSet<u16> = HashSet::new();
         let mut pages: HashMap<LightmapKey, wgpu::TextureView> = HashMap::new();
         let fixed_batches = if fixed_maps { &world.batches[..] } else { &[] };
         let mut batch_groups = Vec::with_capacity(fixed_batches.len());
@@ -1328,9 +1375,19 @@ impl GpuWorld {
             let base = bases
                 .entry(b.material)
                 .or_insert_with(|| {
-                    base_map(b.material).map_or_else(|| white.clone(), |i| texture(device, queue, &i, "native world base"))
+                    base_map(b.material).map_or_else(
+                        || {
+                            // Not resident: the batch draws the materialising
+                            // look below, never a flat colour.
+                            missing_bases.insert(b.material);
+                            logging::warn_once!(target: "native_render", "world material {}: its base map is not resident; its surfaces draw the materialising look", b.material);
+                            white.clone()
+                        },
+                        |i| texture(device, queue, &i, "native world base"),
+                    )
                 })
                 .clone();
+            let look = SurfaceLook::of(!missing_bases.contains(&b.material));
             let lit = b.lightmap.and_then(|k| {
                 if let Some(v) = pages.get(&k) {
                     return Some(v.clone());
@@ -1342,7 +1399,8 @@ impl GpuWorld {
             let uniform = init(
                 "native world batch",
                 bytemuck::bytes_of(&BatchUniform {
-                    flags: [f32::from(u8::from(lit.is_some())), 0.0, 0.0, 0.0],
+                    flags: [f32::from(u8::from(lit.is_some())), look.flag(), 0.0, 0.0],
+                    tint: MATERIALISE_TINT,
                 }),
                 wgpu::BufferUsages::UNIFORM,
             );
@@ -2617,6 +2675,7 @@ impl GpuWorld {
         let u = FrameUniform {
             view_proj: camera.view_projection(),
             depth: [depth.full_scale, 1.0 / camera.far, f32::from(u8::from(depth.floor)), debug_mode::current().code()],
+            clock: [shimmer_clock(), 0.0, 0.0, 0.0],
         };
         uploads.write(&self.frame, 0, bytemuck::bytes_of(&u));
     }
@@ -3375,7 +3434,20 @@ fn append_triangles(
 
 #[cfg(test)]
 mod tests {
-    use super::{Blocks, Image, PassStencil, append_triangles, block_bytes, shadow_map_draws};
+    use super::{Blocks, Image, PassStencil, SurfaceLook, append_triangles, block_bytes, shadow_map_draws};
+
+    /// A surface whose base map is not resident selects the materialising
+    /// branch of the world shader, never a flat colour; a missing lightmap
+    /// page alone keeps the textured look.
+    #[test]
+    fn an_unresident_surface_selects_the_materialise_branch() {
+        assert_eq!(SurfaceLook::of(false), SurfaceLook::Materialising);
+        assert_eq!(SurfaceLook::Materialising.flag(), 1.0, "batch.flags.y");
+        assert_eq!(SurfaceLook::of(true), SurfaceLook::Material);
+        assert_eq!(SurfaceLook::Material.flag(), 0.0);
+        let shader = include_str!("world.wgsl");
+        assert!(shader.contains("if (batch.flags.y != 0.0) {\n        color = materialise(v, batch.tint.rgb);"));
+    }
 
     /// A two-eye draw draws its cascades and local faces on the first
     /// eye's walk only: the second eye and a scope ring record none.

@@ -128,6 +128,47 @@ fn edit(app: &mut App, change: impl FnOnce(&mut env::EnvDoc)) {
     put(&app.pairing.environment.draft);
 }
 
+/// A saved ring whose width is more than this times the painted band's is
+/// from the survey that read the width off the sky's cards (about twice the
+/// painted band), before the drawn-width fit (`sky3d::ring_of_drawn`).
+const STALE_WIDTH: f32 = 1.3;
+
+/// Whether `saved` is a ring of the card-based survey: the same painted part
+/// as `fresh`'s ring and far wider than the drawn band.
+pub fn ring_is_stale(saved: &Body, fresh: &Body) -> bool {
+    saved.kind == sky3d::BodyKind::Ring
+        && fresh.kind == sky3d::BodyKind::Ring
+        && saved.source.is_some()
+        && saved.source == fresh.source
+        && saved.size > fresh.size * STALE_WIDTH
+}
+
+/// A saved environment whose ring predates the drawn-width fit is read
+/// again, its width (and nothing else a hand moved) taking the survey's.
+/// Once the level's sky is there to read; `Some(what was said)` when a ring
+/// changed, `Err` while there is no sky to read. The change is one undo step, live at once.
+pub fn refit_stale(app: &mut App) -> Result<Option<String>, String> {
+    if app.pairing.environment.draft.sky != SkyChoice::Threed || app.pairing.environment.draft.bodies.is_empty() {
+        return Ok(None);
+    }
+    let (fresh, _) = survey(app)?;
+    let mut widths = Vec::new();
+    for (i, saved) in app.pairing.environment.draft.bodies.iter().enumerate() {
+        if let Some(f) = fresh.iter().find(|f| ring_is_stale(saved, f)) {
+            widths.push((i, f.size));
+        }
+    }
+    if widths.is_empty() {
+        return Ok(None);
+    }
+    edit(app, |d| {
+        for (i, w) in &widths {
+            d.bodies[*i].size = *w;
+        }
+    });
+    Ok(Some(format!("3D sky: the saved ring was read from the sky's cards, twice the painted band; its width is refitted to the drawn band ({} ring)", widths.len())))
+}
+
 /// The sky as `env.get` and `env.sky` give it: the choice, the bodies with
 /// their ranges, and whether it differs from what is saved.
 pub fn json(app: &App) -> Value {
@@ -152,4 +193,24 @@ pub fn json(app: &App) -> Value {
         "dirty": saved.map_or(e.draft.sky != SkyChoice::Original || !e.draft.bodies.is_empty(), |s| s.sky != e.draft.sky || s.bodies != e.draft.bodies),
         "drawn": native_render::day_cycle::sky_3d(),
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use sky_light::sky3d::BodyKind;
+
+    fn ring(size: f32, source: Option<&str>) -> Body {
+        Body { size, source: source.map(str::to_owned), ..Body::of(BodyKind::Ring) }
+    }
+
+    #[test]
+    fn a_ring_twice_the_drawn_band_is_stale_and_one_near_it_or_by_hand_is_not() {
+        let fresh = ring(4.0, Some("coag_ring"));
+        assert!(ring_is_stale(&ring(8.0, Some("coag_ring")), &fresh), "the card-based width");
+        assert!(!ring_is_stale(&ring(4.4, Some("coag_ring")), &fresh), "within the fit");
+        assert!(!ring_is_stale(&ring(8.0, Some("other")), &fresh), "another part");
+        assert!(!ring_is_stale(&ring(8.0, None), &fresh), "placed by hand");
+        assert!(!ring_is_stale(&Body::of(BodyKind::Planet), &fresh));
+    }
 }

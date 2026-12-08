@@ -35,11 +35,6 @@ pub(super) struct Synced {
 }
 
 impl Painted {
-    /// The level was uploaded again, from the map as saved.
-    pub fn reset(&mut self) {
-        self.seen.clear();
-    }
-
     /// Draws every open bitmap that changed since the last call. A bitmap
     /// opened and never painted is not drawn: the level has its pixels.
     pub fn sync(&mut self, vp: &mut Viewport, queue: &wgpu::Queue, app: &App) -> Synced {

@@ -225,6 +225,13 @@ impl PictureMarks {
         }
     }
 
+    /// The placements' marks as last packed, at the picture's size in
+    /// points: what the pointer hovers and picks (clusters, dots, which
+    /// glyphs show).
+    pub(crate) fn projected(&self) -> &Projected {
+        &self.projected
+    }
+
     /// The markers and volumes as last made, for the tests.
     #[cfg(test)]
     pub(crate) fn prims(&self) -> &[Prim] {
@@ -237,8 +244,8 @@ impl PictureMarks {
         &self.index
     }
 
-    /// The captions as last made, for the tests.
-    #[cfg(test)]
+    /// The captions as last made: the selection's label names it as its
+    /// caption does.
     pub(crate) fn labels(&self) -> &[mirror::Label] {
         &self.labels
     }

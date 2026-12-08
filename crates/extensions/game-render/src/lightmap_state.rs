@@ -348,10 +348,13 @@ pub(crate) fn active() -> Option<(String, u16)> {
     with(|l| l.active.clone())
 }
 
-/// Reloads the active BSP's world as a BSP switch does: the map stays
-/// loaded and the load takes the BSP's bundle again.
+/// Reloads the active BSP's world for its newest bundle: the map stays
+/// loaded, the load takes the BSP's bundle again, and the world drawn now
+/// (old lightmaps and all) keeps drawing until the new one is complete,
+/// then the new one draws from the next frame
+/// (`native_map_work::reload_bsp_swap`).
 pub(crate) fn reload_active() {
-    render_bridge::native_map_work::reload_bsp();
+    render_bridge::native_map_work::reload_bsp_swap();
 }
 
 /// `lighting.rebake` (docs/engine/native-render/lighting/gpu-lightmaps.md,
