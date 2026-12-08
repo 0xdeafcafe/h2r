@@ -358,6 +358,20 @@ The compute passes are new, in the bake's crate. Drawing changes are arms
 of existing stages and translator options, and the bake uses the
 renderer's device, meshes and texture uploads.
 
+### The shade step's time
+
+The shade step's own stages are timed into the `phases` output's second
+line, `shade phases` (`shade::Times`, summed over pages and strips):
+seam lattices, seam seeds, raster, hard rays (made, traced and answered),
+void fill, seeds/bisect, distance, thin casters and the gutter, then the
+tracer's time, its submits and the requests that made them. Pages shade
+side by side (`bsp::SHADE_PAGES`) and their rays go through a
+`coalesce::Coalescer`: a thread that finds the device idle traces its
+rays together with every request that queued while it was busy, as one
+submission, and each caller gets its own hits back (a ray's hit does not
+depend on its batch). The distance search skips a texel with no edge point
+under its window (`Buckets::any`, a summed-area table over the buckets).
+
 ### The tracer
 
 `light_bake::gpu::Tracer` runs `trace.wgsl`, one ray an invocation, over

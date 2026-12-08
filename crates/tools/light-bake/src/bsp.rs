@@ -396,6 +396,10 @@ pub struct Phases {
     pub placed: Duration,
     /// The shade layers (`shade::bake_page`).
     pub shade: Duration,
+    /// Of `shade`: its steps ([`shade::Times`]), summed over pages.
+    pub shade_times: shade::Times,
+    /// Of `shade`: the rays it traced, through [`crate::coalesce`].
+    pub shade_trace: crate::coalesce::Counts,
     /// The sun layers, the seams found and the finish (`finish::finish`).
     pub finish: Duration,
     /// Of `finish`: the sun layers (`sun_layer`).
@@ -455,6 +459,26 @@ impl std::fmt::Display for Phases {
             s(self.waited),
             s(self.settle),
             self.groups
+        )?;
+        let (h, n) = (&self.shade_times, &self.shade_trace);
+        write!(
+            f,
+            "\n  shade phases: lattices {:.2} s, seam seeds {:.2}, raster {:.2}, hard rays {:.2}, void fill {:.2}, \
+             seeds/bisect {:.2}, distance {:.2}, thin casters {:.2}, gutter {:.2}; tracer {:.2} s in {} submits of {} \
+             requests, {} rays",
+            s(h.lattices),
+            s(h.ghosts),
+            s(h.raster),
+            s(h.hard),
+            s(h.void),
+            s(h.bisect),
+            s(h.distance),
+            s(h.thin),
+            s(h.gutter),
+            s(n.traced),
+            n.submits,
+            n.requests,
+            n.rays
         )
     }
 }
@@ -496,6 +520,8 @@ struct Finished {
     denoise: Duration,
     placed: Duration,
     shade: Duration,
+    shade_times: shade::Times,
+    shade_trace: crate::coalesce::Counts,
     finish: Duration,
     sun_layers: Duration,
     seams: Duration,
@@ -564,7 +590,10 @@ impl Finishing<'_, '_, '_> {
             })
             .collect();
         // A card's back face shades: no void, no contact (`trace_two_sided`).
-        let trace = |rays: &[flat::Ray]| self.tracer.trace_two_sided_or_walk(rays, self.walk);
+        // The pages' rays queued while the device is busy go to it as one
+        // submission ([`crate::coalesce`]).
+        let merged = crate::coalesce::Coalescer::new(|rays: &[flat::Ray]| self.tracer.trace_two_sided_or_walk(rays, self.walk));
+        let trace = |rays: &[flat::Ray]| merged.trace(rays);
         let views = |k: usize| visible.iter().map(|s| s[k].as_slice()).collect::<Vec<_>>();
         let (shades, made) = std::thread::scope(|s| {
             // Pages shade side by side, each on its share of the work
@@ -576,7 +605,7 @@ impl Finishing<'_, '_, '_> {
                 crate::transport::par_each_on(group.len(), SHADE_PAGES, |k| {
                     let w = &group[k];
                     let started = Instant::now();
-                    let shaded = shade::bake_page_within(
+                    let (shaded, times) = shade::bake_page_timed(
                         &trace,
                         self.mesh,
                         &w.page,
@@ -585,7 +614,7 @@ impl Finishing<'_, '_, '_> {
                         self.shade_cap,
                         shade::WORK_BYTES / SHADE_PAGES,
                     );
-                    (shaded, started.elapsed())
+                    (shaded, started.elapsed(), times)
                 })
             });
             let made: Vec<Made> = crate::transport::par_each_on(group.len(), workers, |k| {
@@ -635,7 +664,8 @@ impl Finishing<'_, '_, '_> {
             });
             (shading.join().unwrap_or_else(|e| std::panic::resume_unwind(e)), made)
         });
-        for (k, ((mut page, samples, t), (shaded, shade_time))) in made.into_iter().zip(shades).enumerate() {
+        out.shade_trace = merged.counts();
+        for (k, ((mut page, samples, t), (shaded, shade_time, shade_times))) in made.into_iter().zip(shades).enumerate() {
             out.samples += samples;
             out.denoise += t.denoise;
             out.placed += t.placed;
@@ -648,6 +678,7 @@ impl Finishing<'_, '_, '_> {
             out.seams += t.seams;
             out.finish += t.sun_layers + t.seams + t.finish.setup + t.finish.fill + t.finish.stitch + t.finish.mips;
             out.shade += shade_time;
+            out.shade_times += shade_times;
             let want = shaded.as_ref().map(|s| shade::Want {
                 crop: s.shade.crop,
                 density: s.density,
@@ -692,6 +723,12 @@ impl Done {
         phases.denoise += f.denoise;
         phases.placed += f.placed;
         phases.shade += f.shade;
+        phases.shade_times += f.shade_times;
+        let n = &mut phases.shade_trace;
+        n.requests += f.shade_trace.requests;
+        n.submits += f.shade_trace.submits;
+        n.rays += f.shade_trace.rays;
+        n.traced += f.shade_trace.traced;
         phases.finish += f.finish;
         phases.sun_layers += f.sun_layers;
         phases.seams += f.seams;

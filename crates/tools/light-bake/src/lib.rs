@@ -12,6 +12,7 @@ pub mod accumulate;
 pub mod bsp;
 pub mod bvh;
 pub mod cache;
+pub mod coalesce;
 pub mod denoise;
 pub mod finish;
 pub mod fit;
