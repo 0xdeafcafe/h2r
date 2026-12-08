@@ -1013,7 +1013,12 @@ impl Play {
             map_dir: Some(map_dir),
             editor: true,
             variant_file,
-            bots: self.bots,
+            bots: app
+                .pairing
+                .bots_next
+                .take()
+                .and_then(|n| boot::editor_bots::Request::new(n, boot::editor_bots::Difficulty::default()).ok())
+                .or(self.bots),
             forge: false,
             map_variant_file: None,
             size: self.world_size,

@@ -52,7 +52,7 @@ impl LevelTab {
             Self::Encounters => "Encounters",
             Self::Firefight => "Firefight",
             Self::Siege => "Siege",
-            Self::Playtest => "Playtest",
+            Self::Playtest => "Playtests and Simulations",
             Self::Scripts => "Scripts",
             Self::Cinematics => "Cinematics",
         }

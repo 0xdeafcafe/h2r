@@ -84,6 +84,7 @@ pub mod modeling;
 pub mod playtest;
 pub mod playtest_shown;
 pub mod playtest_static;
+pub mod simulation;
 pub mod external;
 pub mod rules_edit;
 pub mod rules_view;
@@ -954,6 +955,8 @@ pub struct App {
     /// The Playtest panel's level check, run after each edit
     /// (`app::playtest_static::Readiness`).
     pub readiness: playtest_static::Readiness,
+    /// The superbounce simulation of the same panel (`app::simulation`).
+    pub sim: simulation::Sim,
     /// Each document's preview target and the Preview in game ask
     /// (`app::preview_switch`).
     pub preview: preview_switch::PreviewSwitch,
@@ -1086,6 +1089,7 @@ impl App {
             light_bake: Default::default(),
             playtest: Default::default(),
             readiness: Default::default(),
+            sim: Default::default(),
             preview: Default::default(),
             bench_stage: Default::default(),
             fly_speed: crate::camera::DEFAULT_SPEED,

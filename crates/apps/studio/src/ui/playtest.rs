@@ -267,7 +267,12 @@ enum Click {
     Go(usize),
     Fix(Fix),
     Recheck,
+    /// Play: launch the level in the game type of this name.
+    Launch(&'static str),
 }
+
+/// The line at the top of the panel: how to play the level.
+pub const HOW_TO_PLAY: &str = "Walk here or press F5 to play; pick a game type below to launch it";
 
 /// A card's least width, and the room inside its edge, in points.
 const CARD_MIN: f32 = 230.0;
@@ -331,6 +336,7 @@ fn static_checks(ui: &Ui, app: &mut App) {
     }
     app.poll_readiness();
     let mut clicks = Vec::new();
+    ui.text_disabled(HOW_TO_PLAY);
     summary_line(ui, app, &mut clicks);
     ui.separator();
     let loading = app.bot_nav_state() == BotNavState::Loading;
@@ -352,6 +358,11 @@ fn static_checks(ui: &Ui, app: &mut App) {
             Click::Go(i) => app.readiness_go(i),
             Click::Fix(fix) => app.readiness_fix(fix),
             Click::Recheck => app.recheck_readiness(),
+            Click::Launch(name) => {
+                if let Err(why) = app.launch_game_type(name) {
+                    app.error(why);
+                }
+            }
         }
     }
 }
@@ -493,9 +504,21 @@ fn card(ui: &Ui, ready: &Ready, note: Option<&str>, width: f32, clicks: &mut Vec
                 }
             }
         }
+        if verdict == Verdict::Ready && crate::play::mode::Mode::for_game_type(ready.game_type).is_some() {
+            let id = format!("Play##play-{}", ready.game_type);
+            if theme::button(ui, &id, ButtonKind::Primary) {
+                clicks.push(Click::Launch(ready.game_type));
+            }
+            ui.set_item_tooltip(play_tip(ready.game_type).as_str());
+        }
         ui.unindent_by(CARD_PAD);
         ui.dummy([width, CARD_PAD * 0.5]);
     });
+}
+
+/// What a Play button does, for its tooltip: one line, no full stop.
+pub fn play_tip(game_type: &str) -> String {
+    format!("Launch the level in {game_type}")
 }
 
 /// What a fix button does, for its tooltip.
