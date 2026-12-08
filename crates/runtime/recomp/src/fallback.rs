@@ -273,6 +273,9 @@ fn build_state() -> &'static Mutex<State> {
                 returns: true,
             });
         }
+        // The lazy lifter reads functions, jump tables and tail sites; the
+        // per-byte claim tables (about 5 bytes per code byte) stay behind.
+        analysis.release_claims();
         let a: &'static analyze::Analysis = Box::leak(Box::new(analysis));
         let lifter = lift::Lifter::new(a, x).unwrap();
         let functions = a.functions.keys().copied().collect();
