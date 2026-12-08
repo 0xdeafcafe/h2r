@@ -48,7 +48,6 @@ pub(crate) fn launch_entries(search: &str) -> Vec<crate::play::mode::Entry> {
 
 /// The panel's state around [`Play`].
 /// The tint of the game's last frame while no new one comes: greyed.
-const STILL_TINT: [f32; 4] = [0.45, 0.45, 0.45, 1.0];
 
 /// The Render view's line while the game is not shown: why it ended or did
 /// not start, the restart under way, or the level being prepared.
@@ -336,6 +335,8 @@ impl PlayUi {
     pub(super) fn show_engine_picture(&self, app: &App) -> bool {
         self.level_game
             && !app.game_window.popped()
+            // Block-out and the BSP's geometry draw in Studio's own frame.
+            && !app.world_needs_own_frame()
             && matches!(app.game_at(), crate::app::world::GameAt::Here)
             && self.play.displayed_link(app).paired
             && app
@@ -763,44 +764,40 @@ impl PlayUi {
         self.step_ticks = self.step_ticks.clamp(1, 600);
     }
 
-    /// Whether the World's Render view waits for the game: Render is the
-    /// running game's picture alone, so while it is not shown (booting, an
-    /// exit, a restart, a game on another level) the World keeps the
-    /// game's last frame, greyed, with one line and **Restart**, never
-    /// Studio's own frame in its place (docs/apps/studio/frame.md, "One
-    /// World"). Whatever mode is on: block-out and the BSP's geometry move
-    /// the picker to Edit, and choosing Render again shows the game.
-    pub(super) fn render_waits(&self, app: &App) -> bool {
-        app.render_is_the_game() && !self.show_engine_picture(app)
-    }
-
-    /// The Render view while the game is not shown: its last frame of this
-    /// level, greyed, under the reason (the game's exit or start failure
-    /// with **Restart**, the restart under way, or the quiet
-    /// `Preparing the live view of <level>…`).
-    pub(super) fn render_wait(&mut self, ui: &Ui, app: &mut App) {
-        let [w, h] = ui.content_region_avail();
-        let at = ui.cursor_pos();
-        let level = app.session.map_name().unwrap_or("the level").to_owned();
-        if let Some((texture, size)) = self.game_view.held(&level) {
-            let room = [w, h.max(1.0)];
-            let fit = crate::play::pane_size::letterbox(room, size);
-            ui.set_cursor_pos([at[0] + (w - fit[0]).max(0.0) * 0.5, at[1] + (h - fit[1]).max(0.0) * 0.5]);
-            ui.image_with_bg(texture, fit, [0.0, 0.0, 0.0, 1.0], STILL_TINT);
-            ui.set_cursor_pos(at);
+    /// While the game asked for is not shown because it failed to start or
+    /// exited, the World keeps Studio's own frame and says why along its
+    /// foot, with **Restart** after a failure (docs/apps/studio/frame.md,
+    /// "One World"). A game still booting says so through
+    /// [`Self::world_loading`].
+    fn world_note(&mut self, ui: &Ui, app: &mut App, [x, y, w, h]: [f32; 4]) {
+        let failed = app.pairing.start_failure.is_some();
+        if app.frame.world.asked != Source::Game
+            || self.show_engine_picture(app)
+            || !(failed || app.pairing.exited.is_some())
+            || matches!(app.game_at(), crate::app::world::GameAt::Here)
+        {
+            return;
         }
+        let level = app.session.map_name().unwrap_or("the level").to_owned();
         let text = render_wait_line(app, self.play.restarting(), &level);
         let [tw, th] = ui.calc_text_size(&text);
-        ui.set_cursor_pos([at[0] + ((w - tw) * 0.5).max(8.0), at[1] + (h * 0.5 - th).max(8.0)]);
-        ui.text_wrapped(&text);
-        crate::ui::controls::record_overlay(&text, ui.item_rect_min(), [tw, th]);
-        if app.pairing.start_failure.is_some() {
-            ui.set_cursor_pos([at[0] + ((w - 80.0) * 0.5).max(8.0), ui.cursor_pos()[1] + 6.0]);
+        let back = ui.cursor_screen_pos();
+        let at = [x + ((w - tw) * 0.5).max(8.0), y + h - th - if failed { 44.0 } else { 16.0 }];
+        ui.get_window_draw_list()
+            .add_rect([at[0] - 8.0, at[1] - 4.0], [at[0] + tw + 8.0, at[1] + th + 4.0], [0.0, 0.0, 0.0, 0.6])
+            .filled(true)
+            .rounding(4.0)
+            .build();
+        ui.get_window_draw_list().add_text(at, theme::TEXT, &text);
+        crate::ui::controls::record_overlay(&text, at, [tw, th]);
+        if failed {
+            ui.set_cursor_screen_pos([x + ((w - 80.0) * 0.5).max(8.0), at[1] + th + 8.0]);
             if theme::button(ui, "Restart##render-retry", theme::ButtonKind::Secondary) {
                 self.play.retry_rest(app);
             }
             ui.set_item_tooltip("Start the level's game again");
         }
+        ui.set_cursor_screen_pos(back);
     }
 
     pub fn overlay(&mut self, ui: &Ui, app: &mut App, rect: Option<[f32; 4]>) {
@@ -809,6 +806,7 @@ impl PlayUi {
             toasts::loading(ui, [x, y, w, h], &text);
         }
         toasts::draw(ui, &self.play, [x, y, w, h]);
+        self.world_note(ui, app, [x, y, w, h]);
         let m = ui.io().mouse_pos();
         let inside = m[0] >= x && m[0] < x + w && m[1] >= y && m[1] < y + h;
         self.walk_key(ui, app, inside && ui.is_window_hovered());

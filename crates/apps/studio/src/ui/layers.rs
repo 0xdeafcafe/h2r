@@ -173,21 +173,14 @@ pub(super) fn controls(ui: &Ui, app: &mut App, actions: &mut Vec<Action>) {
         .max(controls::rich_width(ui, &all))
         .max(controls::segmented_width(ui, &shading_labels));
 
-    // Both views are the game's renderer; Edit adds the editor's overlays
-    // (docs/apps/studio/frame.md, "One World").
-    use crate::app::world_view::WorldView;
-    theme::menu_group(ui, "View", width);
-    let views: Vec<&str> = WorldView::ALL.iter().map(|v| v.name()).collect();
-    let at = WorldView::ALL.iter().position(|v| *v == app.world_view).unwrap_or(0);
-    if let Some(i) = controls::segmented(ui, &views, "viewport-world-view", at) {
-        actions.push(Action::SetWorldView(WorldView::ALL[i]));
-    }
+    // One World: the look applies to whichever picture it shows, Studio's
+    // own frame or the game's (docs/apps/studio/frame.md, "One World").
     theme::menu_group(ui, "Shading", width);
     let at = scenario_edit::native_view::Lighting::ALL.iter().position(|l| *l == app.lighting).unwrap_or(0);
     if let Some(i) = controls::segmented(ui, &shading, "viewport-shading", at) {
         actions.push(Action::SetLighting(scenario_edit::native_view::Lighting::ALL[i]));
     }
-    ui.set_item_tooltip("How both views draw the level: the game's look, or one of its debug views");
+    ui.set_item_tooltip("How the World draws the level: the game's look, or one of its debug views");
 
     bake_row(ui, app, actions);
 

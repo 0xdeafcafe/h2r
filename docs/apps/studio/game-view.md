@@ -333,7 +333,7 @@ the default:
 A third mode, `free`, is for the API and the cinematics alone (below).
 
 **Out of his head.** The frame the World stops showing the Spartan's view
-(Stop, the Edit view, Free cam picked while playing), the editor
+(Stop, Free cam picked while playing), the editor
 camera is put in his eye with his lens, and flies back and up to a spot
 3 m behind and 1.5 m above, looking at him, brought in short of the
 first surface between (`play::fly_out`, `Play::drive_fly_out`):
@@ -446,22 +446,21 @@ with a pill at its bottom left, a spinner and `Preparing the live view of <level
 
 Opening a map starts its game in the background, once per map, with the
 simulation unmounted (`Play::drive_rest`, `Request::StartAtRest`,
-`--editor-hold`). The **Render** view is that game's picture at its
-frame rate, on the Editor camera: the level, its sky, objects at rest,
-shadows and lights as the game draws them, and every Environment and
-Lighting change sent to it as it is made (`Play::live_pump`:
-`render.param` for each set parameter, `render.sun` for the sun and time
-of day; a new game is sent all of them). **Edit** is Studio's own frame
-([frame.md](frame.md#one-world)); switching is instant and the game stays
-booted.
+`--editor-hold`), so Play drops in at once. The World does not show it
+at rest: outside Play Studio draws the level itself with the same
+renderer ([frame.md](frame.md#one-world)). The game is kept on the Editor
+camera and sent every Environment and Lighting change as it is made
+(`Play::live_pump`: `render.param` for each set parameter, `render.sun`
+for the sun and time of day; a new game is sent all of them), so its
+first frame in Play matches.
 
 | Step | What happens |
 |---|---|
-| Open a map | the game starts at rest; the Render view shows `Preparing the live view of <level>…`, then the game's picture |
-| The game cannot start | the Render view shows one line, the reason, and **Restart** (`Play::retry_rest`) |
+| Open a map | Studio's drawing at once; the game starts at rest behind it |
+| The game cannot start | Studio's drawing stays; Play says the reason, with **Restart** (`Play::retry_rest`) |
 | The game exits at rest | started again once after 2 s; a second exit in a row stops with the reason and **Restart** ([When the game exits](#when-the-game-exits)) |
-| **Play** | `sim.mount {mounted: true}` and the player at the editor camera, in the same game: no second boot |
-| **Stop** | `sim.mount {mounted: false}`: the picture goes on, on the Editor camera, and the state is `warm` |
+| **Play** | `sim.mount {mounted: true}` and the player at the editor camera, in the same game: no second boot; the World shows the game's picture |
+| **Stop** | `sim.mount {mounted: false}`: the World is Studio's drawing again at the same camera, and the state is `warm` |
 
 The start is short because the held game does only what a held game
 needs ([the boot timeline](notes/2026-12-07-game-boot-timeline.md)): it
@@ -505,7 +504,7 @@ exit ─> Exited {code, signal, why, tail, log} ─> the Log and session.log
 | Part | What |
 |---|---|
 | The Log | an error line, `The game was stopped by signal 11 (SIGSEGV): <last log line>` or `The game exited with code <n>: ...`, then the game log's last 20 lines and its path. `session.log` reads the same lines |
-| The Render view | the game's last frame of the level, greyed, under the reason (`<reason>. Restarting…` while the restart is due); never Studio's own frame ([frame.md](frame.md#one-world)) |
+| The World | Studio's own drawing; asked for the game (in Play), the reason along its foot (`<reason>. Restarting…` while the restart is due), with **Restart** after a failure (`PlayUi::world_note`, [frame.md](frame.md#one-world)) |
 | The restart | once in a row (`exit::MAX_RESTARTS`), after `exit::BACKOFF` (2 s). A game that ran 60 s or more before it exited has its restart owed again (`exit::STEADY`). **Restart** clears the count |
 | The answers | `game.status` and `view.stats`' `world` give `exited {code, signal, why, log, restarts}` and `restarts` |
 
@@ -594,17 +593,20 @@ first (`game.disconnect`, `game.stop`).
 
 ### The picture's size
 
-Neither picture is ever stretched: each is drawn at the World pane's
-pixels (its points times the display scale), and a frame of another shape
-is letterboxed at its own aspect (`play::pane_size::letterbox`).
+Neither picture is ever stretched or boxed: each fills the World pane at
+its pixels (its points times the display scale) with square pixels. A
+game frame of another shape (the one on show while the game resizes)
+fills the pane with its centre cut to the pane's aspect
+(`play::pane_size::cover`); no bars and no frame are drawn round it.
 
 | Picture | Drawn at | Lens |
 |---|---|---|
-| Edit (Studio's frame) | the pane's pixels, every frame (`viewport::target_px`) | the editor's vertical lens kept, wider panes show more at the sides (`level_frame::fit_aspect`) |
-| Render (the game's frame) | the pane's pixels once they have held 300 ms: `Play::drive_pane_size` sends `host.window.resize {width, height}` (clamped to 64..16384) once per size and game (`Pairing.pane`, `play::pane_size::Fit`); until a frame of the new size arrives the old one stays letterboxed | the game is Hor+ at 4:3 and wider (the same vertical lens), and keeps the horizontal lens in a narrower pane (`canvas_fit::Lens::for_window`); `Pose::of` sends the lens that draws the viewport's vertical field at the frame's aspect |
+| Studio's frame | the pane's pixels, every frame (`viewport::target_px`) | the editor's vertical lens kept, wider panes show more at the sides (`level_frame::fit_aspect`) |
+| The game's frame (Play) | the pane's pixels once they have held 300 ms: `Play::drive_pane_size` sends `host.window.resize {width, height}` (clamped to 64..16384) once per size and game (`Pairing.pane`, `play::pane_size::Fit`); until a frame of the new size arrives the old one fills the pane cropped | the game is Hor+ at 4:3 and wider (the same vertical lens), and keeps the horizontal lens in a narrower pane (`canvas_fit::Lens::for_window`); `Pose::of` sends the lens that draws the viewport's vertical field at the frame's aspect |
 
 `view.stats`' `picture` gives the pane's pixels against the frame's
-(`pane`, `frame`, `shown`, both aspects and `letterboxed`;
+(`pane`, `frame`, `shown` (the part of the frame on show), both aspects
+and `cropped`;
 `pane_size::Drawn`). A paused game, or one kept warm, shows its last frame
 with no line under it: no size, no rate, no "no new frame"
 (`ui::game_view::line`, `still`).
@@ -686,8 +688,8 @@ the editor camera and its lens, 70 degrees by default, `view.camera
 
 | Mark | Drawn | Depth |
 |---|---|---|
-| Placement markers and volumes (spawns, netgame flags, objects' glyphs, trigger and kill volumes) | the Edit view's gameplay batches for the picture's camera (`Projected::batches`), projected to screen triangles and lines on the CPU and drawn through the draw list (`picture_marks::project_batches`) | over everything: no depth reaches Studio |
-| Placement captions | the Edit view's (`mirror::label_sources`), made on the CPU (`viewport::picture_marks`) | hidden where the level stands between the eye and the placement |
+| Placement markers and volumes (spawns, netgame flags, objects' glyphs, trigger and kill volumes) | the Draft's gameplay batches for the picture's camera (`Projected::batches`), projected to screen triangles and lines on the CPU and drawn through the draw list (`picture_marks::project_batches`): the same marks, clusters and counts as Studio's own frame | a glyph whose centre, a fill's corners and a 12-point piece of wire the level stands in front of are left out (`picture_depth::Depth`) |
+| Placement captions | the Draft's (`mirror::label_sources`), made on the CPU (`viewport::picture_marks`): the selection's, map annotations' and the one under the pointer only, unless the View menu asks for all labels (`mirror::update_picture_labels`) | hidden where the level stands in front of the placement (`picture_depth::Depth`) |
 | The layer overlays: the live link's players and paths, cinematics, decals, readiness, encounters, game setup, the place tools | the Edit view's, with the picture's camera (`ViewportView::picture_overlays`) | as in Edit |
 | The gizmo | `ViewportView::picture_gizmo` | over everything, as in Edit |
 | The selection's bracket and label | the Edit view's selection widget (`ViewportView::picture_selection`) | over everything, as in Edit |
@@ -698,16 +700,15 @@ picture's size or the placements change (`PictureMarks::refresh`), and
 cost no GPU resource: the draw list takes them as points. `WorldView::overlays`
 is true for Render and Edit alike.
 
-**Depth.** No depth crosses from the game. The captions take the Edit
-view's test: a ray from the eye to each caption's anchor against the
-level's triangles (`mirror::update_labels`, at most 128 rays), made again
-only when the camera, the picture's size or the placements change.
-Sharing the game's depth as a second surface would need the renderer to
-copy its depth buffer, at the world's render size, into a colour surface
-each frame; reprojecting would need Studio to draw the level's depth
-itself, the frame the Render view exists not to draw. The ray test is
-the one the Edit view already trusts. It does not see objects that move
-(bipeds, vehicles): a caption behind one still shows.
+**Depth.** The level's own triangles (the Structure layer, `Session::world`)
+are rasterised on the CPU from the picture's camera into a buffer 320
+cells wide at the picture's aspect, holding the nearest view depth per
+cell (`viewport/picture_depth.rs`), made again only when the camera, the
+picture's size or the level changes. A point is hidden when it lies past
+the farthest of its 3 by 3 cells by more than 2% and 0.35 units, so a
+mark on a floor or against a wall stays. It does not see objects that
+move (bipeds, vehicles): a mark behind one still shows. Outside Play the
+World is Studio's own frame, whose marks the GPU depth-tests.
 
 ### In the viewport
 

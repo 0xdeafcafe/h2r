@@ -1140,11 +1140,11 @@ impl Play {
         }
     }
 
-    /// The game is over (Stop, or it ended on its own): the World draws the
-    /// map again and the input goes back to Studio
+    /// The game is over (Stop, or it ended on its own): the World is
+    /// Studio's own drawing again and the input goes back to Studio
     /// (docs/apps/studio/game-view.md, "In the viewport").
     pub(crate) fn back_to_map(app: &mut App) {
-        app.frame.world.asked = crate::app::world::Source::of_view(app.world_view, app.pairing.live_world);
+        app.frame.world.asked = crate::app::world::Source::Draft;
         app.pairing.input.request_release();
     }
 
@@ -1183,8 +1183,9 @@ impl Play {
         }
     }
 
-    /// Once a frame: the open map's game boots at rest in the background, so
-    /// the Render view shows the game's picture and Play drops in at once.
+    /// Once a frame: the open map's game boots at rest in the background,
+    /// so Play drops in at once. Its picture is not shown at rest: Studio
+    /// draws the World with the same renderer.
     /// Once per map: a failure stays said (with Retry) until Retry or
     /// another map; a connected game, a game of Studio's already running or
     /// booting, or `live_world` off starts nothing.
@@ -1203,14 +1204,14 @@ impl Play {
             app.pairing.restarts = 0;
         }
         self.rest_tried = Some(map);
+        // Studio draws the World itself at rest; this game is only kept
+        // ready so Play drops in at once.
         app.pairing.requests.push(Request::StartAtRest);
-        // The Render view shows it from its first frame in the level.
-        app.frame.world.asked = crate::app::world::Source::of_view(app.world_view, true);
     }
 
     /// The own game exited without Studio ending it: the Log and
-    /// `session.log` say how (`play::exit`), the Render view keeps its
-    /// last frame with the reason, and a game at rest is started again
+    /// `session.log` say how (`play::exit`), the World shows Studio's own
+    /// frame with the reason, and a game at rest is started again
     /// once, after [`exit::BACKOFF`]. A game that was playing, or a second
     /// exit in a row, waits for **Restart**.
     fn child_exited(&mut self, app: &mut App, exited: exit::Exited, now: Instant) {
@@ -1249,8 +1250,8 @@ impl Play {
     }
 
     /// Once a frame: while the World shows the Spartan's view (the game's
-    /// picture on Player) his eye is kept; the frame it stops (Stop, the
-    /// Edit view, Free or Editor picked) the editor camera is put in his
+    /// picture on Player) his eye is kept; the frame it stops (Stop,
+    /// Free or Editor picked) the editor camera is put in his
     /// eye with his lens and flies out behind him (`play::fly_out`).
     fn drive_fly_out(&mut self, app: &mut App) {
         let shows = self.is_paired()
@@ -1275,7 +1276,7 @@ impl Play {
         self.rest_due.is_some()
     }
 
-    /// The Render view's Retry: boot the open map's game again.
+    /// The World's Restart: boot the open map's game again.
     pub fn retry_rest(&mut self, app: &mut App) {
         self.rest_tried = None;
         self.rest_due = None;
@@ -1515,7 +1516,6 @@ impl Play {
         self.send_maps_rescan(app);
         self.send_script_preview(app, now);
         self.send_shader_overrides(app);
-        app.world_mode_sync();
         self.drive_fly_out(app);
         app.apply_camera_lens();
         self.drive_rest(app, now);
