@@ -816,34 +816,47 @@ window waits the same way (`App::patches_write`).
 
 ## One World
 
-The World is one view that edits and plays. Outside Play Studio draws the
-open map itself, with the game's renderer on Studio's device and no game
-in front (the Draft, `level_frame::LevelFrame`); every edit, gizmo,
-selection and tool acts on it. **Play**, **Walk here** and **Launch** ask
-for the game (`world.source` `game`): its picture is the same renderer fed
-by the simulation, shown from its first frame on the level
-([game-view.md](game-view.md#in-the-viewport)), with the same tools over
-it. **Stop** gives the World back to Studio's drawing at the same camera
-(`Play::back_to_map`). **Play here** in Block-out brings the test forward
-at the camera's ground point.
+The World is one view that edits and plays, and it is always the game's
+own picture: the open map's game, at rest while editing
+(`Play::drive_rest`, its simulation unmounted) and running in Play. Studio
+draws no picture of the level. **Play**, **Walk here** and **Launch** mount
+the simulation in the same game; **Stop** unmounts it and the World stays
+the game's picture at the same camera (`Play::back_to_map`). **Play here**
+in Block-out brings the test forward at the camera's ground point.
 
-The open map's game still boots at rest in the background
-(`Play::drive_rest`), so Play drops in at once; its picture is not shown
-at rest. Only Play's starts and `world.source` (tests) ask for the game,
-and Stop asks for the Draft: no view switch exists. A mode that draws in
-Studio's own frame, Block-out (its drafts) and the BSP's geometry (edits
-before they are saved), shows the Draft while it is on
-(`App::world_needs_own_frame`).
+The World has one draw path, `ViewportView::draw` (`viewport.rs`): the
+game's frame is the backdrop (`ui/game_view.rs`), and with the editor
+camera's pose (`play::camera::Pose::camera`, the camera the game drew the
+frame from) it draws every overlay and runs every tool on it:
 
-| Asked | The level | Over it |
-|---|---|---|
-| Draft (outside Play) | the game's renderer in Studio's process | gizmos, selection, markers, labels, layer overlays, block-out brushes (`Viewport::set_overlays`), depth-tested on the GPU |
-| Game (Play, Walk here, Launch) | the game's picture, from its shared GPU surfaces ([game-view.md](game-view.md#frames)) | with the Free or Editor camera, the same overlays, drawn by Studio with the camera the game drew the picture from and tested against the level's depth ([game-view.md](game-view.md#studios-marks-over-the-picture)) |
+| Over the game's picture | Where |
+|---|---|
+| Markers, volumes and captions, hidden behind the level | `viewport/picture_marks.rs`, depth from `viewport/picture_depth.rs` |
+| Gizmo, G / R / S, the selection's bracket and label | `ViewportView::gizmo`, `viewport/modal.rs` |
+| Add (Shift+A) and pie (Q, middle click) menus | `viewport/menus.rs`, `ui/viewport_menus.rs` |
+| Tags dropped from the Browser, placed where the cursor meets the level | `ui::interact::drop_target` |
+| Picks, Alt-click cycling, cluster and dot picks, double-click focus, sky hover | `viewport/tools.rs`, `ViewportView::focus_at` |
+| Place, label, map text and volume tools; Encounters; Scatter and launchers | `viewport/tools.rs`, `viewport/encounters.rs`, `viewport/place_tools.rs` |
+| Block-out: grid, built edges, gauges, picked brush and its tools | `viewport/blockout.rs` |
+| BSP areas, edit mode, sculpt, the whole BSP | `viewport/bsp_area.rs`, `viewport/mesh_tool.rs`, `viewport/sculpt.rs`, `viewport/bsp_whole.rs` |
+| Time-of-day bar and the sun's handle | `viewport/daylight.rs` |
+| The editing mode's palette with Done / Esc | `viewport/palette.rs` |
+| Layer overlays: live players, cinematics, decals, readiness, spots, encounters, game setup | `viewport/{mirror,cinematics,decals,readiness,spots_overlay,encounters,game_setup}.rs` |
 
-Asked for the game with none on this level (booting, an exit, the restart,
-a game on another level), the World keeps Studio's drawing; an exit or a
-failed start says why along the picture's foot, with **Restart** after a
-failure (`PlayUi::world_note`, [game-view.md](game-view.md#when-the-game-exits)).
+Everything is drawn on the CPU through ImGui's draw list; Studio holds no
+GPU picture of the level. The World edits while the game does not hold the
+input and Studio sent the pose: the Free cam (Editor) and the Placed cam.
+Only the Free cam flies: right button and WASD/QE, the wheel, middle-drag
+pan, Alt-drag orbit; the moved pose goes to the game each frame it changes
+(`Play::drive_camera`). The Spartan's view has no pose to aim tools from:
+it shows the picture only, bar a Forge palette item placed by the game's
+own camera sample.
+
+Until the game's first frame of this level (booting, an exit, the restart,
+a game on another level) the pane is empty under one quiet line,
+`Starting the game...` (`PlayUi::world_loading`); an exit or a failed start
+says why along the picture's foot, with **Restart** after a failure
+(`PlayUi::world_note`, [game-view.md](game-view.md#when-the-game-exits)).
 `world.get` and `view.stats`' `world` answer `source: draft` with the
 `why`.
 
@@ -865,11 +878,10 @@ it, else the Outliner, and put the pointer back to Select
 Esc in a text field drops its focus first; a second Esc leaves the mode.
 
 With `game.settings {live_world: false}` (tests) no game starts at rest;
-the World is the Draft as at any time outside Play.
+the World is the empty pane until a game is started.
 
 **One editor camera.** Studio's viewport camera is the only editor
-camera. The Draft draws from it and the game is sent the same pose and
-lens every frame it changes (outside Play it is the only camera: no
+camera. The game is sent its pose and lens every frame it changes (outside Play it is the only camera: no
 picker, [game-view.md](game-view.md#follow-the-open-map), "Cameras").
 Flying over the game's picture moves this camera. Play and Stop do not
 move it: after Stop the World is where the camera was before Play.
