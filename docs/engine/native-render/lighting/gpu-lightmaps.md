@@ -588,8 +588,13 @@ the bake is `h2 lighting lightmaps` in a background child process.
   the bake loads retail too. At the end the hold goes and the active BSP's
   world reloads again: the new bundle, or after a failure or a cancel,
   what it drew before.
-- **The swap** is `lighting.reload`'s path (`native_map_work::reload_bsp`):
-  the BSP's world loads again with the map loaded, takes the bundle of its
+- **The swap** is `lighting.reload`'s path (`native_map_work::reload_bsp_swap`):
+  the world drawn keeps drawing, with its old lightmaps, while a new one
+  loads on the worker; the frame after the new world is complete (its
+  world, lights, fog, water and layers all published,
+  `MapState::drawn`) draws the new one whole, so no frame has a world
+  missing or half in. A BSP switch or a map load meanwhile drops the old
+  copy as it always did. The new load of the BSP, with the map loaded, takes the bundle of its
   state hash and reads the live bounce (`.h2lb`) beside it from disk;
   `live_bounce::retire` drops the old live state and `install_bundle`
   makes a new `LiveBounce`, whose schedule starts with a burst. The
