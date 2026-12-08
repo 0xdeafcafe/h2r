@@ -326,6 +326,8 @@ fn every_way_into_the_render_view_follows_the_camera() {
 #[test]
 fn walk_here_mounts_the_game_at_rest_and_stands_the_spartan_there() {
     let (_t, game, mut app, mut play, _views) = at_rest_with_views("walk-here");
+    // Walk here needs the own game: a child process behind the link (Stop ends it).
+    play.child = Some(std::process::Command::new("/bin/sleep").arg("30").spawn().unwrap().into());
     until(&mut play, &mut app, "the gate offered", |p, _| p.rests());
     play.request(Request::WalkHere(Some([3.0, 4.0, 5.0])));
     until(&mut play, &mut app, "the Spartan moved", |_, _| !game.calls("sim.state.set").is_empty());
@@ -348,6 +350,8 @@ fn walk_here_mounts_the_game_at_rest_and_stands_the_spartan_there() {
 fn walk_here_with_superbounce_forces_the_mode_on_and_stop_gives_it_back() {
     use crate::play::SUPERBOUNCE_SET;
     let (_t, game, mut app, mut play, _views) = at_rest_with_views("walk-superbounce");
+    // Walk here needs the own game: a child process behind the link (Stop ends it).
+    play.child = Some(std::process::Command::new("/bin/sleep").arg("30").spawn().unwrap().into());
     until(&mut play, &mut app, "the gate offered", |p, _| p.rests());
     play.request(Request::WalkHere(Some([3.0, 4.0, 5.0])));
     until(&mut play, &mut app, "the Spartan moved", |_, _| !game.calls("sim.state.set").is_empty());
