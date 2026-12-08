@@ -140,6 +140,17 @@ pub const CACHE_SEED_ENV: &str = "H2_SIM_CACHE_SEED";
 /// last filled from ([`Vfs::note_slot_source`]).
 pub const SLOT_SOURCES: &str = "slot-sources";
 
+/// The version of the slot payload's recorded form, mixed into each
+/// record's identity: a record made under another version is never kept, so
+/// every kept slot is copied again once when the copy or the serving of maps
+/// changes. Bump it with any change to what a slot file holds for a source.
+pub const SLOT_FORMAT: u32 = 2;
+
+/// How many spread windows of a slot's bytes its record digests, beside the
+/// map header ([`SLOT_HEADER_LEN`]), and the size of each.
+pub const SLOT_SAMPLE_WINDOWS: u64 = 16;
+pub const SLOT_SAMPLE_WINDOW_LEN: usize = 4096;
+
 /// A cache slot file's header, which the copy writes as zeros first and as
 /// the map's header last (docs/runtime/cache-slots.md, "The slot files").
 pub const SLOT_HEADER_LEN: usize = 0x800;
@@ -555,10 +566,44 @@ impl Vfs {
         let volume = self.mounts[mount].device.rsplit('\\').next()?.to_ascii_lowercase();
         Some(self.slot_sources.as_ref()?.join(volume).join(path.to_ascii_lowercase().replace('\\', "_")))
     }
+    /// The (offset, length) windows a slot's digest covers for a source of
+    /// `len` bytes: the header, then [`SLOT_SAMPLE_WINDOWS`] windows at fixed
+    /// fractions of the length (the first at 0, the last at the end).
+    fn sample_windows(len: u64) -> Vec<(u64, usize)> {
+        let mut windows = vec![(0, (SLOT_HEADER_LEN as u64).min(len) as usize)];
+        let win = SLOT_SAMPLE_WINDOW_LEN as u64;
+        for i in 0..SLOT_SAMPLE_WINDOWS {
+            let at = len.saturating_sub(win) * i / (SLOT_SAMPLE_WINDOWS - 1);
+            windows.push((at, win.min(len - at) as usize));
+        }
+        windows
+    }
+    /// The digest of the sample windows of a `len`-byte file `path` on
+    /// `mount`, read through the backend (the bytes the VFS serves); `None`
+    /// when a window does not read in full.
+    fn sample_digest(&mut self, mount: usize, path: &str, len: u64) -> Option<String> {
+        let mut hasher = content_hash::Hasher::default();
+        hasher.update(&len.to_le_bytes());
+        let backend = &mut self.mounts[mount].backend;
+        for (at, n) in Self::sample_windows(len) {
+            let mut buf = vec![0u8; n];
+            let mut got = 0;
+            while got < n {
+                match backend.read_at(path, at + got as u64, &mut buf[got..]) {
+                    Ok(0) | Err(_) => return None,
+                    Ok(k) => got += k,
+                }
+            }
+            hasher.update(&buf);
+        }
+        Some(hasher.finish().to_string())
+    }
     /// Records that the cache slot file open as `slot` is being filled from
-    /// the file open as `source`: its volume, path and identity. A source
-    /// with no identity removes the record, so the slot is never kept. The
-    /// copy machine's hook calls it as the payload starts
+    /// the file open as `source`: its volume, path, identity (with
+    /// [`SLOT_FORMAT`]) and the digest of a sample of the source's bytes as
+    /// the VFS serves them now (the map header and [`SLOT_SAMPLE_WINDOWS`]
+    /// windows). A source with no identity removes the record, so the slot
+    /// is never kept. The copy machine's hook calls it as the payload starts
     /// (`game_core::map_copy`), after the slot's header was zeroed.
     pub fn note_slot_source(&mut self, slot: Handle, source: Handle) {
         let Ok(f) = self.object(slot) else { return };
@@ -566,7 +611,9 @@ impl Vfs {
         let Some(record) = self.slot_source_path(mount, &path) else { return };
         let text = self.object(source).ok().map(|s| (s.mount, s.path.clone())).and_then(|(m, p)| {
             let id = self.identity_at(m, &p)?;
-            Some(format!("{}\n{p}\n{id}\n", self.mounts[m].device))
+            let len = self.mounts[m].backend.stat(&p).ok()?.end_of_file;
+            let digest = self.sample_digest(m, &p, len)?;
+            Some(format!("{}\n{p}\nv{SLOT_FORMAT} {id}\n{len} {digest}\n", self.mounts[m].device))
         });
         let done = match text {
             Some(text) => record
@@ -583,8 +630,37 @@ impl Vfs {
             let _ = std::fs::remove_file(&record);
         }
     }
+    /// Why the record `text` of slot file `name` on `mount` does not hold
+    /// now, or `None` when the slot may stay: the source's identity (with
+    /// [`SLOT_FORMAT`]) is the recorded one, and the sample windows read from
+    /// the source and from the slot file both digest to the recorded digest.
+    fn slot_stale(&mut self, mount: usize, name: &str, text: &str) -> Option<String> {
+        let mut lines = text.lines();
+        let (Some(device), Some(path), Some(id), Some(sample)) =
+            (lines.next(), lines.next(), lines.next(), lines.next())
+        else {
+            return Some("its record is not in this version's form".into());
+        };
+        let Some(source) = self.mounts.iter().position(|m| m.device.eq_ignore_ascii_case(device)) else {
+            return Some(format!("its source volume {device} is not mounted"));
+        };
+        if self.identity_at(source, path).map(|now| format!("v{SLOT_FORMAT} {now}")).as_deref() != Some(id) {
+            return Some(format!("{path} changed, or the slot was copied under another slot format"));
+        }
+        let Some((len, digest)) = sample.split_once(' ').and_then(|(l, d)| Some((l.parse::<u64>().ok()?, d))) else {
+            return Some("its sample record is malformed".into());
+        };
+        if self.sample_digest(source, path, len).as_deref() != Some(digest) {
+            return Some(format!("{path} reads differently from when it was copied"));
+        }
+        if self.sample_digest(mount, name, len).as_deref() != Some(digest) {
+            return Some("the slot file's bytes differ from its source's".into());
+        }
+        None
+    }
     /// The root files of `mount` whose recorded source has the identity
-    /// it was copied with.
+    /// it was copied with and whose bytes still match it
+    /// ([`Vfs::slot_stale`]); each other record's slot is named on a line.
     fn unchanged_slots(&mut self, mount: usize) -> Vec<String> {
         let Some(dir) = self.slot_source_path(mount, "x").and_then(|p| p.parent().map(PathBuf::from)) else {
             return Vec::new();
@@ -593,12 +669,17 @@ impl Vfs {
         let mut keep = Vec::new();
         for entry in entries.flatten() {
             let Some(name) = entry.file_name().to_str().map(str::to_owned) else { continue };
+            if name.contains('_') {
+                continue;
+            }
             let Ok(text) = std::fs::read_to_string(entry.path()) else { continue };
-            let mut lines = text.lines();
-            let (Some(device), Some(path), Some(id)) = (lines.next(), lines.next(), lines.next()) else { continue };
-            let Some(source) = self.mounts.iter().position(|m| m.device.eq_ignore_ascii_case(device)) else { continue };
-            if !name.contains('_') && self.identity_at(source, path).as_deref() == Some(id) {
-                keep.push(name);
+            match self.slot_stale(mount, &name, &text) {
+                None => keep.push(name),
+                Some(why) => {
+                    let slot = name.trim_start_matches("cache").trim_end_matches(".map");
+                    let slot = slot.parse::<u32>().map_or(name.clone(), |n| n.to_string());
+                    eprintln!("vfs: N: slot {slot} re-copied: {why}");
+                }
             }
         }
         keep.sort();

@@ -98,7 +98,10 @@ screen, and a level played last time is copied again.
 - **What is recorded.** As each payload starts (state 11, offset 0x800,
   nothing moved: the slot's header was zeroed on disk at state 8), the
   copy machine's hook records the slot file's source
-  (`vfs::Vfs::note_slot_source`): its volume, path and identity, in
+  (`vfs::Vfs::note_slot_source`): its volume, path, identity and a digest of a
+  sample of the source's bytes as the VFS serves them (the map header, the
+  first 0x800 bytes, and 16 windows of 4 KiB at fixed fractions of the
+  length, the last at the end), in
   `<data>/metadata/slot-sources/<partition>/<slot file>`. The hook runs on
   every call of the machine, whoever makes it, and the host copy records
   a payload that began inside a boosted call before it copies its first
@@ -116,12 +119,19 @@ screen, and a level played last time is copied again.
   bytes come from (`host_file`) with that file's length, modification
   time and inode; through a package rewrite (`RewriteBackend`) that, plus
   the overlay's id or the hash of whole new bytes; a file the raw overlay
-  edits has none.
+  edits has none. The recorded identity is prefixed with `SLOT_FORMAT`
+  (`vfs`), which is bumped when the copy or the serving of maps changes,
+  so every slot kept under an older version is copied again once. The
+  identity covers the source, not the slot's bytes: the sample digest does.
 - **At the format.** `VfsStorage::mount_cache` formats N: with
   `Vfs::format_cache_device`: each slot file whose record's source has
-  the same identity now moves aside with its FATX record, the volume is
+  the same identity now, and whose sample windows read from the slot file
+  and from the source through the VFS both hash to the recorded digest,
+  moves aside with its FATX record, the volume is
   formatted, and they move back (`HostBackend::format_keeping`, renames).
-  The other records go. The game's boot then reads the kept headers as it
+  The other records go, and a slot dropped for a changed identity, source
+  bytes or slot bytes is named by
+  `vfs: N: slot K re-copied: <why>`. The game's boot then reads the kept headers as it
   reads Z:'s ([what the boot accepts](cache-slots.md#sim-batches-a-warm-z)): a valid
   slot 2 means no copy before the menu, a valid slot 4 or 5 no copy of
   that level. A slot whose copy did not finish has a zeroed header, which
