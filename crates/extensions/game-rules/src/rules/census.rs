@@ -377,7 +377,7 @@ mod tests {
         use forge_doc::{FlagRow, MapRows};
         let rows = MapRows {
             counts: [(BlockKind::NetgameFlags, 3), (BlockKind::StartingLocations, 2)].into(),
-            flags: vec![FlagRow { kind: 10, team: 0, identifier: 0 }, FlagRow { kind: 10, team: 0, identifier: 0 }, FlagRow { kind: 0, team: 1, identifier: 0 }],
+            flags: vec![FlagRow { kind: 10, team: 0, identifier: 0 }, FlagRow { kind: 10, team: 0, identifier: 1 }, FlagRow { kind: 0, team: 1, identifier: 0 }],
             starts: vec![0, 1],
             ..MapRows::default()
         };
@@ -424,7 +424,7 @@ mod tests {
         let teams: [u16; 72] = [0,0,1,1,8,1,0,8,1,0,8,8,8,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,1,1,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0];
         let zan = MapRows {
             counts: [(BlockKind::NetgameFlags, 72), (BlockKind::StartingLocations, 48)].into(),
-            flags: kinds.iter().zip(teams).map(|(&kind, team)| FlagRow { kind, team, identifier: 0 }).collect(),
+            flags: kinds.iter().zip(teams).enumerate().map(|(i, (&kind, team))| FlagRow { kind, team, identifier: i as i16 }).collect(),
             starts: vec![0; 48],
             ..MapRows::default()
         };
