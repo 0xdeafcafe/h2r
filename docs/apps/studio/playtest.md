@@ -151,8 +151,13 @@ target, and each game type's readiness:
   starting locations on the mesh, and for Capture the Flag and Assault
   what `ctf.rules` declares with no least count since one script serves
   both: a `ctf_flag_spawn` flag per team, an `assault_bomb_spawn` per
-  team (or a neutral one) and an `assault_bomb_return` per team, and a
-  starting location each team can use.
+  team (or a neutral one) and an `assault_bomb_return` per team. No game
+  type needs a spawn per team: the game's spawn chooser reads no team
+  (`0x14ef00` weighs every starting location by position) and every
+  retail map puts all its starts on team 0 or on none. Territory markers
+  that share an identifier are one territory (Coagulation's nine markers
+  are four), so the script's 1 to 8 limit counts identifiers
+  (`collapse_territories`).
 
 The sight lines ignore the placed objects' collision. The thresholds
 are constants of `app::playtest_static`; none is measured yet.
