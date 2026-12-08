@@ -67,7 +67,7 @@ pub(super) fn draw(ui: &Ui, app: &mut App, doc: Doc, actions: &mut Vec<Action>, 
             grip.edit(draft.clone(), active);
         }
         if let Some(why) = &invalid {
-            ui.text_colored(theme::ERROR, why);
+            crate::ui::message::line(ui, "vr_grip-1", &why, theme::ERROR);
         }
         if preview_blocked.is_none() {
             match play.grip.outcome() {

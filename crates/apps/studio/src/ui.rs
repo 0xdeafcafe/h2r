@@ -42,6 +42,7 @@ mod font_edit;
 mod films;
 pub(crate) mod reference;
 mod toolbar;
+mod viewport_menus;
 mod blockout;
 pub(crate) mod tool_options;
 mod place_tools;
@@ -77,6 +78,8 @@ mod encounters;
 pub mod playtest;
 pub mod render_passes;
 pub mod bench;
+pub(crate) mod message;
+pub(crate) mod toast;
 pub mod engine;
 pub mod problems;
 pub mod review;
@@ -124,6 +127,8 @@ use crate::app::commands::menu_bar::WindowItem;
 use crate::app::panel_state::{Fix, Panel};
 use crate::app::shell::Scope;
 use crate::app::shortcuts::{self, Context};
+use crate::viewport::menus::Ask;
+use crate::viewport::modal::Kind as ModalKind;
 use crate::app::{Action, Answer, App, EditChoice, NavAction, SaveTarget, Surface};
 use crate::theme::{self, Fonts, icon};
 use crate::viewport::{GizmoOp, Gpu, ViewportView};
@@ -201,11 +206,16 @@ pub struct Studio {
     want_panel: Option<(String, u8)>,
     /// A drawer tab asked for from outside the frame (a state's fix).
     show_drawer: Option<crate::app::frame::Drawer>,
+    /// The dock's drag and what it last saw (`ui::frame::docking`).
+    dock_ui: frame::docking::DockUi,
     hint: Option<String>,
     /// Log lines already seen (to scroll to new ones).
     log_seen: usize,
     /// The Log shows its `Debug` lines.
     log_debug: bool,
+    log_pick: console::Pick,
+    /// The Outliner header's map facts, by level and world revision.
+    map_facts: Option<(String, u64, Option<crate::app::MapFacts>)>,
     /// The trigger volume the Scene tab last brought into view.
     volume_shown: [Option<usize>; 2],
     /// The block-out brush the Outline last opened its kind for.
@@ -403,9 +413,12 @@ impl Studio {
             palette: Default::default(),
             want_panel: None,
             show_drawer: None,
+            dock_ui: Default::default(),
             hint: None,
             log_seen: 0,
             log_debug: false,
+            log_pick: Default::default(),
+            map_facts: None,
             volume_shown: [None, None],
             blockout_shown: [None, None],
             dialogs: true,
@@ -538,6 +551,8 @@ impl Studio {
             ui.is_popup_open_with_flags("", dear_imgui_rs::PopupQueryFlags::ANY_POPUP),
         );
         self.shortcuts(ui, app, &mut actions);
+        // The add and pie menus and the More lists a key opened, at the cursor.
+        viewport_menus::draw(ui, app, &mut self.viewport, &mut actions);
         if app.rules_view.focus_owner != "editor" && !self.palette.is_open(ui) && !self.console.keyboard_active() {
             self.play.shortcuts(ui);
         }
@@ -618,6 +633,7 @@ impl Studio {
             frame::open_in_tags(app, &mut self.library, &address);
         }
         self.perf.draw(ui);
+        toast::draw(ui);
         self.busy_notice(ui, app);
         // Every popup and tooltip of the frame floats on its shadow.
         theme::float_shadows();
@@ -800,6 +816,11 @@ impl Studio {
         }
         let context = self.key_context(app);
         interact::set_context(context);
+        // A grab, rotate or scale has every key until it is kept or
+        // cancelled (`viewport::modal`).
+        if self.viewport.modal_active() {
+            return;
+        }
         interact::note_fields_clip(match app.clip() {
             Some(crate::app::interact::Clip::Fields(group)) => Some(group),
             _ => None,
@@ -844,6 +865,10 @@ impl Studio {
             };
             // A text field has the keys but Cmd+P.
             if typing && !matches!(command, C::Palette | C::CommandBar) {
+                continue;
+            }
+            // The right button is held: W, A, S, D, Q and E fly the camera.
+            if self.viewport.looking() && shortcuts::flies(chord) {
                 continue;
             }
             // A menu or a dialog is open: the rows that are live
@@ -981,6 +1006,45 @@ impl Studio {
                 C::LocalAxes => self.viewport.local = !self.viewport.local,
                 C::Frame => actions.push(Action::FocusSelected),
                 C::FrameAll => actions.push(Action::FrameAll),
+                C::AddMenu | C::PieMenu => {
+                    if map && app.session.is_open() {
+                        let ask = if command == C::AddMenu { Ask::Add } else { Ask::Pie };
+                        self.viewport.ask_menu(app, ask, io.mouse_pos());
+                    }
+                }
+                C::Grab | C::RotateModal | C::ScaleModal => {
+                    if map && app.session.is_open() {
+                        let kind = match command {
+                            C::Grab => ModalKind::Grab,
+                            C::RotateModal => ModalKind::Rotate,
+                            _ => ModalKind::Scale,
+                        };
+                        self.viewport.begin_modal(ui, app, kind);
+                    }
+                }
+                // Shift+D: the copies are made at once (their own undo
+                // step) and grabbed; a cancel takes them away.
+                C::DuplicateGrab => {
+                    if map && app.session.is_open() {
+                        if app.session.selection().is_empty() {
+                            app.info("select a placement to duplicate");
+                        } else {
+                            app.dispatch(Action::Duplicate);
+                            self.viewport.begin_modal(ui, app, ModalKind::Grab);
+                            if let Some(run) = self.viewport.modal.as_mut() {
+                                run.duplicated = true;
+                            }
+                        }
+                    }
+                }
+                C::Tool(id) => {
+                    if map {
+                        let keyed = toolbar::keyed(app, &mut self.viewport, actions, &mut self.more_asked, id);
+                        if let toolbar::Keyed::List = keyed {
+                            self.viewport.ask_menu(app, Ask::Tool(id), io.mouse_pos());
+                        }
+                    }
+                }
                 C::RowUp | C::RowDown => {
                     let step = if command == C::RowUp { -1 } else { 1 };
                     if app.surface() == Surface::Scene
@@ -1711,7 +1775,7 @@ impl Studio {
                     tool_options::footer(ui, app, &self.fonts, r);
                     if viewport.hovered() || viewport.looking() {
                         self.hint = Some(viewport.tool_hint().unwrap_or_else(|| {
-                            "RMB look and fly · Alt+LMB orbit · MMB pan · Wheel dolly".into()
+                            "RMB look and fly · Alt+LMB orbit · MMB drag pan, click pie · Shift+A add · G R S transform".into()
                         }));
                     }
                 } else {
@@ -1733,18 +1797,36 @@ impl Studio {
             if !states::panel(ui, app, Panel::Log) {
                 return;
             }
-            controls::toggle(ui, "Debug", "log-debug", &mut self.log_debug);
             let show_debug = self.log_debug;
+            let log: Vec<_> = app.log().iter().filter(|l| show_debug || !l.debug).collect();
+            let texts: Vec<String> = log.iter().map(|l| l.status.text().to_owned()).collect();
+            let picked = console::picked_text(&self.log_pick, &texts);
+            if let Some(text) = &picked {
+                if controls::action(ui, "Copy selected", "log-copy-selected") {
+                    console::copy_text(ui, text);
+                    toast::push("Copied");
+                }
+                ui.set_item_tooltip("Copy the lines picked");
+                ui.same_line();
+            }
+            if controls::action(ui, "Copy all", "log-copy-all") {
+                console::copy_text(ui, &texts.join("\n"));
+                toast::push("Copied");
+            }
+            ui.set_item_tooltip("Copy every line shown");
+            if console::Pick::copy_pressed(ui) {
+                console::copy_text(ui, &picked.unwrap_or_else(|| texts.join("\n")));
+                toast::push("Copied");
+            }
             theme::panel_body(ui, "##log-lines", || {
                 // Only the rows in view are built: the log only grows.
-                let log: Vec<_> = app.log().iter().filter(|l| show_debug || !l.debug).collect();
                 for i in ListClipper::new(log.len()).begin(ui).iter() {
                     let line = log[i];
-                    let (color, mark) = match &line.status {
-                        Status::Info(_) => (theme::DIM, icon::INFO),
-                        Status::Error(_) => (theme::ERROR, icon::ALERT),
+                    let color = match &line.status {
+                        Status::Info(_) => theme::DIM,
+                        Status::Error(_) => theme::ERROR,
                     };
-                    console::app_row(ui, &self.fonts, line.at, color, mark, line.status.text());
+                    console::app_row(ui, &self.fonts, &mut self.log_pick, i, line.at, color, line.status.text());
                 }
                 if app.log().len() != self.log_seen {
                     self.log_seen = app.log().len();

@@ -531,3 +531,23 @@ fn the_header_summary_names_the_tables_a_failed_read_saw() {
     g.put_u32(points::SCENARIO.base, 0x7000_0000);
     assert!(header_summary(&g).contains("unreadable"));
 }
+
+#[test]
+fn the_header_summary_says_where_the_loader_put_the_tags() {
+    let mut g = FakeGuest::new();
+    g.map(0x004e_3000, 0x1000).map(0x0054_7000, 0x2000).map(0x0055_a000, 0x1000);
+    g.put_u32(LOADER_TABLE, 0x8006_15c0).put_u32(0x0055_aca8, 4);
+    g.put_u32(LOADER_HEADER + 0x1c, 0x00b4_c000);
+    for (i, b) in b"03a_oldmombasa\0".iter().enumerate() {
+        g.put_u8(LOADER_HEADER + 0x198 + i as u32, *b);
+    }
+    g.put_u32(LOADER_BASE, TAG_BASE);
+    let text = loader_summary(&g);
+    assert!(text.contains("header 03a_oldmombasa"), "{text}");
+    assert!(text.contains("loaded at 0x80061000 (at the tag base)"), "{text}");
+    assert!(text.contains("tag table 0x800615c0, slot 0x4"), "{text}");
+    // Another allocation below the map moves its tags; the loader does not
+    // relocate them, and the line says so.
+    g.put_u32(LOADER_BASE, 0x802a_b000);
+    assert!(loader_summary(&g).contains("OFF the tag base"), "{}", loader_summary(&g));
+}

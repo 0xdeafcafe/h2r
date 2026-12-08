@@ -134,6 +134,15 @@ pub struct Phases {
     pub rounds: u64,
     /// Hits merged into links (with no device, the CPU's trace too).
     pub fold: Duration,
+    /// Each folded point's rows appended, in order, on the calling thread.
+    pub sink: Duration,
+    /// The surfel cell index made.
+    pub index: Duration,
+    /// Buried surfels' links mended ([`mend_buried`]).
+    pub mend: Duration,
+    /// The whole transport, setup to the footprints; what the phases leave
+    /// out is the time between them (the scene and the dropped buffers).
+    pub total: Duration,
     /// The probe grid laid out.
     pub probes: Duration,
     pub footprints: Duration,
@@ -152,7 +161,8 @@ impl std::fmt::Display for Phases {
             f,
             "setup {:.1} s, surfels {:.1}, shoot {:.1}, trace wait {:.1}, readback {:.1}, \
              resolve {:.1} (cutout tests {:.1}, CPU rays {:.1}, {} send-on rounds), fold {:.1}, \
-             probe grid {:.1}, footprints {:.1}; \
+             sink {:.1}, index {:.1}, mend {:.1}, probe grid {:.1}, footprints {:.1}; \
+             total {:.1}, left over {:.1}; \
              {:.1} M rays, {:.2} M sent on, {:.2} M on the CPU",
             s(self.setup),
             s(self.surfels),
@@ -164,8 +174,16 @@ impl std::fmt::Display for Phases {
             s(self.cpu_trace),
             self.rounds,
             s(self.fold),
+            s(self.sink),
+            s(self.index),
+            s(self.mend),
             s(self.probes),
             s(self.footprints),
+            s(self.total),
+            s(self.total.saturating_sub(
+                self.setup + self.surfels + self.shoot + self.wait + self.readback + self.resolve + self.fold
+                    + self.sink + self.index + self.mend + self.probes + self.footprints
+            )),
             self.rays as f64 / 1e6,
             self.sent_on as f64 / 1e6,
             self.cpu_rays as f64 / 1e6,
@@ -438,6 +456,7 @@ pub fn build_timed(inputs: Inputs<'_, '_>) -> Result<(Transport, Phases)> {
         gpu,
     } = inputs;
     let mut phases = Phases::default();
+    let whole = Instant::now();
     let started = Instant::now();
     let device = gpu.map(|(device, queue)| Device::new(world, device, queue));
     let device = device.as_ref();
@@ -452,11 +471,13 @@ pub fn build_timed(inputs: Inputs<'_, '_>) -> Result<(Transport, Phases)> {
     let facings = smooth_facings(&smooth);
     let (surfels, anchors, cell) = surfels(world, &smooth)?;
     phases.surfels = started.elapsed();
+    let started = Instant::now();
     let index: FxMap<Cell, u32> = surfels
         .iter()
         .enumerate()
         .map(|(i, s)| (s.cell, i as u32))
         .collect();
+    phases.index = started.elapsed();
     let sky_dirs = fibonacci(SKY_BINS);
     let tracer = Tracer {
         world,
@@ -496,7 +517,9 @@ pub fn build_timed(inputs: Inputs<'_, '_>) -> Result<(Transport, Phases)> {
     drop(span);
     let span = crate::pace::span(split, 1.0);
     drop(surfel_points);
+    let started = Instant::now();
     surfel_rows.links = mend_buried(&surfels, &index, &surfel_rows.links, &surfel_back);
+    phases.mend = started.elapsed();
     drop(surfel_back);
     let started = Instant::now();
     let anchors = receiver_anchors(world, &receivers, device);
@@ -528,6 +551,7 @@ pub fn build_timed(inputs: Inputs<'_, '_>) -> Result<(Transport, Phases)> {
     let started = Instant::now();
     let footprints = footprints(world, sources, &surfels);
     phases.footprints = started.elapsed();
+    phases.total = whole.elapsed();
     let transport = Transport {
         surfels,
         surfel_links,
@@ -919,7 +943,6 @@ fn point(t: &Tri, b1: f32, b2: f32) -> V3 {
 
 /// Rays from one point, their hits merged by sender. The links sort the
 /// senders by weight and index, so the map's order is not in the answer.
-#[derive(Default)]
 pub struct Gathered {
     senders: FxMap<u32, (u32, V3)>,
     back: u32,
@@ -935,6 +958,19 @@ pub(crate) struct Folded {
     back: u32,
     lost: u32,
     distance: [f32; 16],
+}
+
+impl Default for Gathered {
+    /// Room for a point's senders up front: the map would grow through
+    /// seven sizes to reach it, each a rehash.
+    fn default() -> Self {
+        Self {
+            senders: FxMap::with_capacity_and_hasher(RAYS as usize / 2, Default::default()),
+            back: 0,
+            lost: 0,
+            distance: [(0.0, 0); 16],
+        }
+    }
 }
 
 impl Gathered {
@@ -1321,9 +1357,11 @@ impl Tracer<'_, '_> {
             let rays = (run.len() * RAYS as usize) as u64;
             phases.rays += rays;
             phases.cpu_rays += rays;
+            let started = Instant::now();
             for (i, f) in folded.into_iter().enumerate() {
                 sink(r * GATHER_RUN + i, f);
             }
+            phases.sink += started.elapsed();
         }
     }
 
@@ -1366,17 +1404,23 @@ impl Tracer<'_, '_> {
                 let folded = par_map(prepared.shots.len(), |i| {
                     let shot = &prepared.shots[i];
                     let first = i * RAYS as usize;
+                    // The point's records in one pass first: they lie scattered
+                    // by direction order, and loads that do not wait on the
+                    // fold's own work overlap their cache misses.
+                    let mine: [Record; RAYS as usize] =
+                        std::array::from_fn(|j| records[prepared.place[first + j] as usize]);
                     let mut g = Gathered::default();
                     for (j, &dir) in shot.dirs.iter().enumerate() {
-                        let record = records[prepared.place[first + j] as usize];
-                        self.take(&mut g, shot, shot.origin(j), dir, record.hit());
+                        self.take(&mut g, shot, shot.origin(j), dir, mine[j].hit());
                     }
                     g.fold(self.surfels.len() as u32)
                 });
                 phases.fold += started.elapsed();
+                let started = Instant::now();
                 for (i, f) in folded.into_iter().enumerate() {
                     sink(at * GATHER_RUN + i, f);
                 }
+                phases.sink += started.elapsed();
             }
         }
     }

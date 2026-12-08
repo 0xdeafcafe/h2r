@@ -905,6 +905,22 @@ pub fn badge(ui: &Ui, colour: [f32; 4], text: &str) {
     ui.dummy(size);
 }
 
+/// A [`badge`] drawn at screen point `at` on the window's draw list, with no
+/// cursor movement: a status pill inside a row of the caller's own. The
+/// pill's width.
+pub(crate) fn pill_at(ui: &Ui, at: [f32; 2], colour: [f32; 4], text: &str) -> f32 {
+    let w = caption_width(ui, text) + 2.0 * BADGE_PAD;
+    let dl = paint();
+    dl.add_rect(at, [at[0] + w, at[1] + BADGE_H], ink(INPUT)).rounding(CONTROL_R).filled(true).build();
+    caption_text(ui, &dl, [at[0] + BADGE_PAD, at[1] + (BADGE_H - CAPTION_SIZE) * 0.5], ink(colour), text);
+    w
+}
+
+/// The height of a badge or pill.
+pub(crate) const fn pill_h() -> f32 {
+    BADGE_H
+}
+
 /// Apply the theme to a style.
 pub fn apply(style: &mut Style) {
     // Field descriptions and reference paths open on a deliberate hover.
@@ -3198,6 +3214,39 @@ pub fn table_flags() -> TableOptions {
         .sizing_policy(TableSizingPolicy::StretchProp)
 }
 
+/// A table's header row: each column's name as a `DIM` caption on the
+/// chrome surface, one row tall, level with the first row's text. The
+/// columns in `right` (the numbers) align at the right edge, as their
+/// cells do ([`cell_right`]). The columns are set up by the caller.
+pub fn table_head(ui: &Ui, right: &[usize]) {
+    ui.table_next_row_with_flags(dear_imgui_rs::TableRowFlags::HEADERS, row_h());
+    for column in 0..ui.table_get_column_count() {
+        ui.table_set_column_index(column);
+        let name = ui.table_get_column_name(column);
+        let name = shown(&name);
+        ui.align_text_to_frame_padding();
+        if right.contains(&column) {
+            cell_right_coloured(ui, name, DIM);
+        } else {
+            ui.text_colored(DIM, name);
+        }
+    }
+}
+
+/// `text` against the right edge of the table cell it is in: a number.
+pub fn cell_right(ui: &Ui, text: &str) {
+    cell_right_coloured(ui, text, TEXT);
+}
+
+pub(crate) fn cell_right_coloured(ui: &Ui, text: &str, colour: [f32; 4]) {
+    let room = ui.content_region_avail()[0];
+    let width = ui.calc_text_size(text)[0];
+    if room > width {
+        ui.set_cursor_pos_x(ui.cursor_pos()[0] + room - width);
+    }
+    ui.text_colored(colour, text);
+}
+
 /// The popup look pushed while it lives: the popup fill, the strong
 /// border, rounding `POPUP_R` and the popup padding. Push it around a popup's
 /// or a tooltip's Begin (the border colour is the controls' too, so not
@@ -4053,7 +4102,7 @@ pub fn hint_number(v: f32, decimals: usize, unit: &str) -> String {
 /// A value set by dragging (design-standards.md, "Visual tools", rule 1):
 /// a bar `width` wide whose fill is the value between `lo` and `hi`, its
 /// short label inside. Drag along it to change the value; the number
-/// shows faint at the right only under the pointer or while dragging;
+/// shows at the right, faint at rest;
 /// a double-click types an exact value. Whether the value changed.
 pub fn value_bar(ui: &Ui, id: &str, v: &mut f32, width: f32, bar: ValueBar<'_>) -> bool {
     let span = (bar.hi - bar.lo).max(f32::EPSILON);
@@ -4108,7 +4157,8 @@ pub fn value_bar(ui: &Ui, id: &str, v: &mut f32, width: f32, bar: ValueBar<'_>) 
     let number = hint_number(*v, bar.decimals, bar.unit);
     let number_w = ui.calc_text_size(&number)[0];
     let room = x1 - x0 - 12.0;
-    let show_number = active || hovered;
+    // The value is always there: a slider is its label and its number.
+    let show_number = true;
     let label_room = if show_number { room - number_w - 6.0 } else { room };
     if !bar.label.is_empty() && label_room > 12.0 {
         let text = fit(ui, bar.label, label_room);

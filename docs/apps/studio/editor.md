@@ -159,7 +159,7 @@ no menu bar of its own: the menus are the system's
   selection to its size. Motion eases in and out by elapsed time, the
   same at any frame rate, and the camera glides to a new focus. The
   selection has an ImGuizmo gizmo ([look](editor-scenario.md#the-gizmo)): W moves, E rotates (facing-only
-  placements turn about z), R scales (objects with a scale field); X or **World**/**Local** in the toolbar switches the axes. Toolbar icons show their shortcuts on
+  placements turn about z), Shift+S scales (objects with a scale field); Alt+X or **World**/**Local** in the toolbar switches the axes. G, R and S grab, rotate and scale with the mouse, Shift+A adds and Q opens a pie menu ([Blender keys](editor-scenario.md#blender-keys)). Toolbar icons show their shortcuts on
   hover. Grid and angle snapping each have a toggle and an adjacent
   step dropdown. They apply to the gizmo and to placing with the mouse; Ctrl or Cmd during a drag flips them.
   Other selected placements ride along with the

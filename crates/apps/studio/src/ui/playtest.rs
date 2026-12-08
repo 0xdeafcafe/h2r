@@ -17,7 +17,7 @@ use crate::app::playtest_shown::Shown;
 use crate::app::{Action, App};
 use crate::app::panel_state::Panel;
 use crate::app::bot_nav::BotNavState;
-use crate::app::playtest_static::{Fix, Kind, Problem, Ready, Report, Target, Verdict, team_name};
+use crate::app::playtest_static::{Fix, Kind, Problem, Ready, Report, Superbounce, Target, Verdict, team_name};
 use crate::theme::{self, ButtonKind, icon};
 use crate::ui::states;
 use crate::viewport::playtest::{count_shown, refused_shown};
@@ -401,7 +401,13 @@ fn cards(ui: &Ui, report: &Report, clicks: &mut Vec<Click>) {
     let cols = (((avail + CARD_GAP) / (CARD_MIN + CARD_GAP)).floor() as usize).max(1);
     let width = ((avail - CARD_GAP * (cols - 1) as f32) / cols as f32).floor();
     // Can't run first, then Needs work, then Ready: the work at the top.
-    let mut order: Vec<&Ready> = report.ready.iter().collect();
+    // Superbounce's card rides with the game types, under its spot counts.
+    let note = report.superbounce.as_ref().map(Superbounce::note);
+    let mut order: Vec<&Ready> = report
+        .ready
+        .iter()
+        .chain(report.superbounce.as_ref().map(|s| &s.ready))
+        .collect();
     order.sort_by_key(|r| match r.verdict() {
         Verdict::CantRun => 0,
         Verdict::NeedsWork => 1,
@@ -414,7 +420,8 @@ fn cards(ui: &Ui, report: &Report, clicks: &mut Vec<Click>) {
                 ui.same_line_with_spacing(0.0, CARD_GAP);
             }
             let top = ui.cursor_screen_pos();
-            card(ui, ready, width, clicks);
+            let note = note.as_deref().filter(|_| ready.game_type == Superbounce::NAME);
+            card(ui, ready, note, width, clicks);
             drawn.push((top, ui.item_rect_max()[1], ready.verdict()));
         }
         let bottom = drawn.iter().map(|d| d.1).fold(f32::MIN, f32::max);
@@ -434,7 +441,7 @@ fn cards(ui: &Ui, report: &Report, clicks: &mut Vec<Click>) {
 
 /// One game type's card: its name and verdict, then what it lacks with
 /// a button for each that one click can add.
-fn card(ui: &Ui, ready: &Ready, width: f32, clicks: &mut Vec<Click>) {
+fn card(ui: &Ui, ready: &Ready, note: Option<&str>, width: f32, clicks: &mut Vec<Click>) {
     let verdict = ready.verdict();
     let (colour, soft, glyph) = verdict_look(verdict);
     let left = ui.cursor_pos()[0];
@@ -462,7 +469,10 @@ fn card(ui: &Ui, ready: &Ready, width: f32, clicks: &mut Vec<Click>) {
         drop(dl);
         {
             let _wrap = ui.push_text_wrap_pos(left + width - CARD_PAD);
-            if ready.needs.is_empty() {
+            if let Some(note) = note {
+                ui.text_disabled(note);
+            }
+            if ready.needs.is_empty() && note.is_none() {
                 ui.text_disabled("Nothing missing. Bots can play it.");
             }
             for (j, need) in ready.needs.iter().enumerate() {
@@ -714,6 +724,7 @@ mod tests {
         let mut r = Report {
             problems: Vec::new(),
             ready: vec![ready("Slayer", Vec::new()), ready("Capture the Flag", vec![need])],
+            superbounce: None,
         };
         assert_eq!(
             summary(&r),

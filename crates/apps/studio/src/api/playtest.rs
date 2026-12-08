@@ -20,7 +20,7 @@ use crate::App;
 use crate::app::playtest::{self as run, Preset, Run, Runner, Source, Spec};
 use crate::app::playtest_static::{Fix, Report, Target, Verdict};
 
-const RESULT: &str = r#"{"ok":"boolean","nav":"no_map|idle|loading|ready|failed","problems":"[{kind,text,target,at,plain}]","ready":"[{game_type,engine,ok,verdict: ready|needs_work|cant_run,missing,needs: [{text,blocks,fix}]}]"}"#;
+const RESULT: &str = r#"{"ok":"boolean","nav":"no_map|idle|loading|ready|failed","problems":"[{kind,text,target,at,plain}]","ready":"[{game_type,engine,ok,verdict: ready|needs_work|cant_run,missing,needs: [{text,blocks,fix}]}]","superbounce":"{known,proven,ok,verdict,needs}|null: the spots the bots know and those proven"}"#;
 const RUN_PARAMS: &str = r#"{"preset?":"probe|standard|soak","game_types?":"[string]","seeds?":"number","minutes?":"number","bots?":"number","compare_to?":"run id|baseline"}"#;
 const COMPARE_PARAMS: &str = r#"{"a?":"run id|baseline","b?":"run id","game_type?":"string"}"#;
 const COMPARE_RESULT: &str = r#"{"compared":"boolean","why?":"string","a":"string","b":"string","game_type":"string","measures":"[{name,a,b,spread,n_a,n_b,changed}]","changed":"[string]","traces":"{a,b}","layers":"{layer: {marks, top?, refused?}}","static":"{gained: [string], lost: [string]}"}"#;
@@ -462,5 +462,12 @@ pub fn report_json(r: &Report, nav: &str) -> Value {
                 "fix": n.fix.map(fix_json),
             })).collect::<Vec<_>>(),
         })).collect::<Vec<_>>(),
+        "superbounce": r.superbounce.as_ref().map(|s| json!({
+            "known": s.known,
+            "proven": s.proven,
+            "ok": s.ready.ok,
+            "verdict": verdict_name(s.ready.verdict()),
+            "needs": s.ready.needs.iter().map(|n| n.text.clone()).collect::<Vec<_>>(),
+        })),
     })
 }

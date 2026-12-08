@@ -389,7 +389,7 @@ with `INVALID_PARAMS`) answers from the state the
 
 | Field | Meaning |
 |---|---|
-| `active` | the mode is on: the game's script requires `hud.superbounce` (Superbounce, Bounce Practice) and `superbounce.set` has not forced it off. Everything below is empty or `idle` while it is off |
+| `active` | the mode is on: the game's script requires `hud.superbounce` (Superbounce, Bounce Practice) and `superbounce.set` has not forced it off, or an editor's game has it forced on. Everything below is empty or `idle` while it is off |
 | `primed` | the local player's level pair word is -3 |
 | `word`, `word_signed` | the pair word as eight hex digits and as a signed number; absent without a level pair (between lives) |
 | `position` | the local player's position, world units |
@@ -419,9 +419,11 @@ printf '%s\n' 'superbounce.state' | h2 agent -
 
 `superbounce.set {"on": false|null}` (access: act) forces the mode off in
 any game (`false`), or follows the game again (`null` or `{}`: its
-script). It cannot turn the mode on: `true` is refused with
-`invalid_params`, because only a game whose script requires
-`hud.superbounce` runs the mode. The answer is `{"mode": "off"|"game"}`.
+script). `true` forces it on in a game an editor holds (`h2 play
+--editor`; Studio's Walk here with Superbounce asks for it) and is
+refused with `invalid_params` elsewhere, where only a game whose script
+requires `hud.superbounce` runs the mode. The answer is
+`{"mode": "on"|"off"|"game"}`.
 The tick's on/off check runs every 30 ticks, so `superbounce.state` shows
 the change within a second.
 

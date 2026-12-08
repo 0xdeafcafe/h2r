@@ -220,6 +220,52 @@ from the open level and the paired game (`app/places.rs`): well formed and
 absent (another level, an index past the list, no game) answers
 `exists: false`, and `chain.open` refuses it.
 
+### Layout
+
+`layout.get` answers where each panel of the window sits, for the workspace
+in front (`workspace`: `map` or `repository`). `layout.set` moves them, as
+a drag of a tab and the Workspace and Window menus do ([frame.md](../frame.md#docking)).
+Both are `api/layout.rs`.
+
+`layout.get {}` answers `{workspace, locked, presets, tree, floating, closed, panels}`:
+
+| Field | Meaning |
+|---|---|
+| `tree` | The places and splits. A place is `{tabs: [id], active: id}`; a split is `{split: "across" or "down", ratio, follows_window, a, b}`, `across` putting `a` at the left and `down` putting it on top |
+| `floating` | `[{panel, rect: [x, y, w, h]}]`, the panels in windows of their own |
+| `closed` | The ids of the panels that are closed; they keep their place |
+| `panels` | Every panel: `{id, label, state: "docked" or "floating", open, shown, with, rect}`. `with` is the ids it shares a place with, `shown` is whether the last frame drew it, `rect` its rectangle there |
+| `presets` | `default`, `mapping`, `content` |
+
+The panel ids are `world`, `library` (the Tags home), `inspector`, `outliner`,
+`tags` (the scenario's), `environment`, `geometry`, `encounters`, `firefight`,
+`siege`, `playtest`, `scripts`, `cinematics`, `console`, `problems` and `jobs`.
+
+`layout.set {preset?, move?, open?, close?}` changes the layout and answers
+`layout.get`. `preset` puts both workspaces back to a preset first. `move` is
+`{panel, <where>}` with one place:
+
+| Where | Result |
+|---|---|
+| `tab: id` | a tab of the place `id` is in |
+| `left_of`, `right_of`, `above`, `below: id` | a place of its own beside `id`'s |
+| `window: left`, `right`, `top` or `bottom` | a place along the window's edge |
+| `float: true` or `[x, y, w, h]` | a window of its own |
+
+`close` hides a panel in its place and `open` shows it again there (a tool's
+`open` also picks the tool; a drawer's opens the drawer). A request that
+cannot be made changes nothing: `INVALID_PARAMS` for an unknown panel,
+preset or place, or more than one place; `REFUSED` for a move beside the
+panel itself or a floating panel, or any change while the layout is locked.
+`chain.layout {drawer, level_tab, here}` still work and move the same dock.
+
+```sh
+h2 studio layout.set '{"preset":"mapping"}'
+h2 studio layout.set '{"move":{"panel":"tags","right_of":"outliner"}}'
+h2 studio layout.set '{"move":{"panel":"console","window":"right"}}'
+h2 studio layout.get '{}'
+```
+
 ## The test, read-only
 
 Reads over the nodes above, none of which writes (`tags.side` only moves

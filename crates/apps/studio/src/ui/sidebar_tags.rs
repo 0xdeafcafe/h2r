@@ -329,7 +329,7 @@ impl super::Studio {
                     ui.table_next_column();
                     ui.text_disabled(t.group_label());
                     ui.table_next_column();
-                    ui.text_disabled(&size);
+                    theme::cell_right_coloured(ui, &size, theme::DIM);
                 }
             }
         };
@@ -418,6 +418,6 @@ fn table(ui: &Ui, count: usize) -> Option<impl Drop + '_> {
         ui.table_setup_column(heading, TableColumnFlags::NONE, Some(width));
     }
     ui.table_setup_scroll_freeze(0, 1);
-    ui.table_headers_row();
+    theme::table_head(ui, &[2]);
     Some(table)
 }

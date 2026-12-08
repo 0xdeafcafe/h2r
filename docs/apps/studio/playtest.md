@@ -151,8 +151,13 @@ target, and each game type's readiness:
   starting locations on the mesh, and for Capture the Flag and Assault
   what `ctf.rules` declares with no least count since one script serves
   both: a `ctf_flag_spawn` flag per team, an `assault_bomb_spawn` per
-  team (or a neutral one) and an `assault_bomb_return` per team, and a
-  starting location each team can use.
+  team (or a neutral one) and an `assault_bomb_return` per team. No game
+  type needs a spawn per team: the game's spawn chooser reads no team
+  (`0x14ef00` weighs every starting location by position) and every
+  retail map puts all its starts on team 0 or on none. Territory markers
+  that share an identifier are one territory (Coagulation's nine markers
+  are four), so the script's 1 to 8 limit counts identifiers
+  (`collapse_territories`).
 
 The sight lines ignore the placed objects' collision. The thresholds
 are constants of `app::playtest_static`; none is measured yet.
@@ -184,6 +189,14 @@ result on show, the **Playtest** tab is the level check, in plain words:
 | A need | a line in plain words; its technical text (the gate's, the script's error) on hover; a button when one placement fixes it |
 | Findings | a fold per kind with its count, a row each, up to 40; a click flies the camera there (a placement is selected and framed, a place on the floor framed 3 units round) |
 | Viewport | a dot per finding in its kind's colour (red: in sight, no floor; amber: off the floor, cut off, one way; blue: unreached floor); the picked one ringed with its line beside it |
+
+Superbounce has a card beside the game types (`Superbounce` in
+`app::playtest_static`; `Report::superbounce`, `playtest.static`'s
+`superbounce`). It is no built-in game type, so the summary does not count
+it. It reads the bots' spot files: the spots known (the scan and the
+files) and the spots proven (a verified run or a hand-measured one). It is
+**Ready** with a spot proven, and **Needs work** with none known or none
+proven; the bots' mesh must have loaded.
 
 A fix button (`Fix`: **Add flag**, **Add bomb**, **Add plate**,
 **Add spawn**, ...) adds the netgame flag of that type and team, or the

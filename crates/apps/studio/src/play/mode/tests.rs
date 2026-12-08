@@ -164,3 +164,33 @@ fn each_document_keeps_its_own_mode() {
     assert_eq!(modes.get("ascension"), Mode::Default);
     assert_eq!(modes.get("coagulation"), Mode::Firefight);
 }
+
+/// Superbounce is a game type of its own in the picker, and Launch starts
+/// the map on its script's record: the record names the script that turns
+/// the Superbounce mode on (HUD, readout, guide, assist), and the command
+/// line carries it as `--game-variant` to a game that registers the mode.
+#[test]
+fn superbounce_is_a_launch_game_type_and_starts_on_its_scripts_record() {
+    let entries = Mode::catalogue();
+    let rows: Vec<_> = entries.iter().filter(|e| e.mode == Mode::Script(SUPERBOUNCE.into())).collect();
+    assert_eq!(rows.len(), 1, "listed once");
+    assert_eq!(rows[0].group, "Superbounce");
+    assert_eq!(
+        Mode::from_params(None, Some("superbounce"), None),
+        Ok(Some(Mode::Script("superbounce".into())))
+    );
+    assert_eq!(Mode::parse_id(&Mode::Script("superbounce".into()).id()), Some(Mode::Script("superbounce".into())));
+
+    let mode = Mode::Script(SUPERBOUNCE.into());
+    let text = mode.variant_text().unwrap().expect("superbounce has a record");
+    let (record, _) = portable::import(&text).unwrap();
+    assert_eq!(record.ext().script.mode, ScriptMode::Rules);
+    assert_eq!(portable::read(&text).unwrap().name, mode.label());
+
+    let dir = scratch("superbounce");
+    let file = launch::write_variant(&dir, &text).unwrap();
+    let (_, args, _) = launch_with(Some(file.clone())).command();
+    assert!(args.contains(&"--editor".to_owned()), "{args:?}");
+    assert!(args.ends_with(&["--game-variant".to_owned(), file.display().to_string()]), "{args:?}");
+    let _ = std::fs::remove_dir_all(dir);
+}
