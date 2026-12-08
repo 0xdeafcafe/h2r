@@ -1336,7 +1336,8 @@ mod tests {
             let light = light_of(sun, seen, world.moon_at(tag, hours, night.offset), &night, strength);
             let k = live_arm_strength(&light, 1.0);
             let word = b.live_strength(k).info[2][3];
-            assert_eq!(1.0 + word, k, "{hours}: the word is the strength less 1");
+            // The word is k - 1 in f32, so adding 1 back rounds k to 1's ulp.
+            assert!((1.0 + word - k).abs() <= 1e-6, "{hours}: the word is the strength less 1");
             shades.push((hours, k));
         }
         assert_eq!(shades[0].1, 1.0, "noon is the tag's sun");
