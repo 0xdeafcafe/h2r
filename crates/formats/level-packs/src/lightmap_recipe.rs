@@ -29,7 +29,7 @@ pub const FORMAT: u32 = 1;
 /// the state hash (`light_bake::BAKE_VERSION` is this). The bake writes
 /// the live sun's bounce (`<state hash>.h2lb`, `crate::live_bounce`)
 /// beside the bundle.
-pub const BAKE_VERSION: u32 = 24;
+pub const BAKE_VERSION: u32 = 25;
 /// The folder of the built-in package that holds the default recipe,
 /// under the checkout's top.
 pub const BUILT_IN: &str = "content/lighting";

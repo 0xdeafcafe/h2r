@@ -1184,6 +1184,15 @@ fn bake(input: &BspInput, how: &How, device: &wgpu::Device, queue: &wgpu::Queue)
         gpu_pages,
         samples,
     } = done;
+    // The seams between pages: each page was finished on its own, so the
+    // texels either side of a chart's edge against a chart on another page
+    // are stitched here, over the finished pages.
+    let at = Instant::now();
+    let sizes: std::collections::HashMap<u32, [u32; 2]> =
+        pages.iter().map(|p| (p.index, [p.width, p.height])).collect();
+    let cross = receivers::cross_seams(mesh, &|p| sizes.get(&p).copied());
+    finish::stitch_pages(&mut pages, &cross, input.suns.len());
+    phases.seams += at.elapsed();
     let at = Instant::now();
     let shade_bytes = settle_shades(&mut pages, &wants, input.suns.len(), shade::BYTE_LIMIT);
     phases.settle = at.elapsed();
