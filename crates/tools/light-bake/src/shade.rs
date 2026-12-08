@@ -36,7 +36,8 @@
 //!    the chart). So is a texel with no edge point of its chart in reach
 //!    whose `V` parts from its answer by over [`LONE_BAR`]: an edge that
 //!    crosses into another chart past a seam the lattices do not reach (a
-//!    triangle that is not the seam's).
+//!    triangle that is not the seam's). So is any texel whose `V` parts
+//!    from its answer by over [`OPPOSE_BAR`].
 //! 6. **Thin casters**: a page texel whose rebuilt shade, averaged over its
 //!    16 footprint points, parts from its `V` by over [`THIN_BAR`], and from
 //!    a stratified trace ([`recheck`]) too, makes each shade texel in it
@@ -89,6 +90,12 @@ pub const THIN_BAR: f32 = 0.1;
 /// of its chart in reach, before the texel is soft: `V`'s 64 rays err by
 /// up to 0.2 at an edge.
 pub const LONE_BAR: f32 = 0.25;
+/// How far a texel's `V` may part from its hard answer, edge point in
+/// reach or not, before the texel is soft: `V` all dark under a lit answer
+/// (or all lit under a dark one) is a wrong answer at a chart's border,
+/// where a texel's point lies off its triangle, not an edge, as `V`
+/// averages a whole page texel and an edge leaves it part lit.
+pub const OPPOSE_BAR: f32 = 0.85;
 /// The bundle bytes a BSP may hold on the Mac (lighting-tiers.md,
 /// "Budget").
 pub const BYTE_LIMIT: u64 = 192 << 20;
@@ -1229,8 +1236,9 @@ fn sun_strip(
             // a texel with none in reach whose `V` parts from its hard
             // answer reads `V`, which runs on across the border
             // ([`LONE_BAR`]).
-            let lone = dist >= SPREAD && (vb - if hard[i].lit() { 1.0 } else { 0.0 }).abs() > LONE_BAR;
-            *out = if p > SPREAD || hard[i] == Hard::Soft || lone {
+            let apart = (vb - if hard[i].lit() { 1.0 } else { 0.0 }).abs();
+            let lone = dist >= SPREAD && apart > LONE_BAR;
+            *out = if p > SPREAD || hard[i] == Hard::Soft || lone || apart > OPPOSE_BAR {
                 soft_texel(vb)
             } else {
                 let sd = if hard[i].lit() { dist } else { -dist };
