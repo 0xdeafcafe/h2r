@@ -397,6 +397,13 @@ impl AppleSource {
     /// object identity) in order, drop vanished ones, append new ones with a
     /// fresh key.
     fn refresh(&mut self) {
+        // The framework builds the array with `-[NSSet allObjects]` and
+        // autoreleases it. The polling thread has no pool of its own, so
+        // without this one every call leaks an NSArray (about 380 a second).
+        objc2::rc::autoreleasepool(|_| self.refresh_in_pool());
+    }
+
+    fn refresh_in_pool(&mut self) {
         // SAFETY: plain class method returning a retained array snapshot.
         let current = unsafe { GCController::controllers() };
         self.entries.retain(|e| {
