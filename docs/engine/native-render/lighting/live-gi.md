@@ -190,6 +190,24 @@ CPU's.
 The fit prints its
 own line, `fit phases` (`fit::Fitted::timings`): the groups' direct light and bounce solves run
 together (`par_each`), and `solve::converge` tests convergence by chunks on the workers.
+The scale passes (`fit::scales_joint`) sum the normal equations over chunks of
+`ROW_CHUNK` fit rows on every core, added in chunk order (the sums do not
+depend on the core count), and the residuals and their weights are made on
+every core. Three bars end work early, each a named const in `fit.rs`:
+`IRLS_BAR` stops a combination's reweighted passes once no group's strength
+moves by more than that share of the largest; `GAIN_BAR` stops the gain rounds
+once a round lowers the best held-out median by less than it (the median over
+the gains is a bowl, so the gains after the bottom are not tried); `FILL_BAR`
+stops the fill's passes once no receiver's term moves by more than that share
+of the largest gap. The fill's owner lookup, means and low-pass run on every
+core, and its first, dead solve is not made. The result equals the full run
+within the bars (`tests::the_sparse_passes_equal_the_dense_ones_within_the_bar`).
+
+The page receivers do not read the transport or the fit, so the verb resolves
+them into the receivers' cache on a thread of its own while the transport and
+fit run (`light_bake::prepare_receivers`, called in `gi/lightmaps.rs`): the
+wall time of the two is the longer, and the bake that follows finds the
+cache. A failure there leaves the bake to resolve them itself.
 
 `Bvh::new` cuts each node by the surface area heuristic (16 centroid bins on
 each axis, a traversal costed as one triangle test, leaves of up to 8) and

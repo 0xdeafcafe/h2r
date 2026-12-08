@@ -851,6 +851,79 @@ pub fn bake_bsp_progressive(
     bake_bsp(input, Tier::Standard, memory, device, queue, cache)
 }
 
+/// What [`prepare_receivers`] reads: the part of a [`BspInput`] the
+/// receivers depend on, none of which the transport or the fit makes.
+pub struct ReceiversPrep<'a> {
+    pub recipe: &'a Recipe,
+    pub world: &'a World<'a>,
+    pub masks: &'a Masks,
+    pub mesh: &'a Mesh,
+    pub pages: &'a [PageSpec],
+    /// Where the receivers' cache goes ([`BspInput::receivers_cache`]).
+    pub cache: &'a std::path::Path,
+}
+
+/// Covered texels a page group holds in [`prepare_receivers`] before its
+/// rays are traced, in blocks of `receivers::SEGMENT_BLOCK` texels.
+const PREPARE_GROUP_COVERED: usize = 1 << 19;
+
+/// Resolves the receivers of every page at `tier`'s density and writes them
+/// to the receivers' cache ([`crate::receivers_cache`]), so the bake that
+/// follows reads them. The receivers read the geometry and the pages, never
+/// the transport or the fit, so the caller runs this beside them
+/// (live-gi.md, "Transport, offline"); the bake then finds the cache
+/// and resolves nothing. A cache of this key already there is left alone.
+/// The pages, their order and the resolve are the ones [`bake_bsp`] makes,
+/// so the cache is the one a bake would have written.
+pub fn prepare_receivers(prep: &ReceiversPrep, tier: Tier, device: &wgpu::Device, queue: &wgpu::Queue) -> Result<()> {
+    ensure!(!prep.pages.is_empty(), "the BSP has no lightmap pages");
+    let density = tier.density(prep.recipe);
+    let packed = crate::repack::repack(
+        prep.mesh,
+        prep.pages,
+        density,
+        prep.recipe.texels_per_metre_at(recipe::Tier::from(tier)),
+    );
+    let mesh = &packed.mesh;
+    let file = crate::receivers_cache::path(prep.cache, density);
+    let list: Vec<(u32, [u32; 2])> = prep.pages.iter().map(|s| (s.index, s.size.map(|v| v * density))).collect();
+    let key = crate::receivers_cache::key(mesh, prep.world, prep.masks, &list);
+    if crate::receivers_cache::Reader::open(&file, &key).is_some() {
+        return Ok(());
+    }
+    let mut writer = crate::receivers_cache::Writer::create(&file, &key, prep.pages.len() as u32)?;
+    let scene_gpu = flat::Scene::new(&prep.world.tris, &prep.world.bvh, prep.masks);
+    let tracer = Tracer::new(device, queue, &scene_gpu);
+    let rasteriser = Rasteriser::new(device, queue);
+    let mut group: Vec<(crate::receivers::Page, usize)> = Vec::new();
+    let mut covered = 0usize;
+    let mut flush = |group: &mut Vec<(crate::receivers::Page, usize)>, covered: &mut usize| -> Result<()> {
+        // Each page's edge receivers (already on every core within a page).
+        for (page, edges) in group.iter_mut() {
+            *edges = receivers::edge_receivers(mesh, page);
+        }
+        let mut todo: Vec<&mut crate::receivers::Page> = group.iter_mut().map(|(p, _)| p).collect();
+        receivers::resolve_traced(mesh, &mut todo, &|rays: &[flat::Ray]| {
+            tracer.trace_two_sided_or_walk(rays, &scene_gpu)
+        });
+        for (page, edges) in group.drain(..) {
+            writer.page(&page, edges)?;
+        }
+        *covered = 0;
+        Ok(())
+    };
+    for spec in prep.pages {
+        let page = rasteriser.page(mesh, spec.index, spec.size.map(|v| v * density));
+        covered += page.covered();
+        group.push((page, 0));
+        if covered >= PREPARE_GROUP_COVERED {
+            flush(&mut group, &mut covered)?;
+        }
+    }
+    flush(&mut group, &mut covered)?;
+    writer.finish()
+}
+
 /// [`bake_bsp`] with the paths' tail given, the paths on the CPU.
 pub fn bake_with_tail(
     input: &BspInput,
