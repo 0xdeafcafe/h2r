@@ -94,7 +94,8 @@ px at 1440p. The guest keeps 220x207 (the record, the slot's bitmap, the
 draw coordinates). A package's own image is also kept at 880x828
 (`map_list::preview_large_for`: covered to 4x, each preview pixel's alpha
 and frame colour repeated 4x4, RGBA) in `game::hires`, staged by map file
-name at install (`new_maps`). `mod_slots::register_staged` moves each
+name at install (`new_maps`). The table keeps each picture PNG-packed
+(lossless; 2.8 MiB raw, a map list holds dozens) and unpacks on lookup. `mod_slots::register_staged` moves each
 staged picture to the datum of the slot that holds the map when Select Map
 opens (`map_select::write_ours`); the native overlay (`game_render::hud_overlay`) then draws it
 in place of the slot's decoded image. The coordinates are normalised over
