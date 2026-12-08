@@ -2,7 +2,6 @@
 //! calls into it, which add the runtime data directory and the rebake's hold,
 //! and the object light's `PageLight` for the engine's sample.
 use std::collections::HashMap;
-use std::sync::Arc;
 
 use level_packs::lightmap_bundle::Bundle;
 use native_render::{gpu::Image, world::LightmapKey};

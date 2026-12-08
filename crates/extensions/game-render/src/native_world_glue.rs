@@ -1950,7 +1950,7 @@ fn load_ready(
                     // The object lighting query samples it too
                     // (native-objects.md, "Object lighting").
                     if key.current() {
-                        engine::sim_lightmap::bundle::install(Some(Arc::new(crate::relight::ObjectLight::new(Arc::clone(bundle)))));
+                        engine::sim_lightmap::bundle::install(Some(Arc::new(crate::relight::ObjectLight::new(bundle))));
                     }
                 }
                 Err(why) => logging::warn!(target: "native_world", "{} BSP {}: using retail lightmaps, the bundle is refused ({why}); the Lightmaps row changes nothing here", key.map, key.index),
