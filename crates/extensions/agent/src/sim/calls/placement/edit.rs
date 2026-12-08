@@ -360,7 +360,7 @@ fn mismatch(message: String, data: Value) -> RpcError {
 
 /// Every live, unheld object of `ty` by its placement index, and the indices
 /// whose object is attached to another.
-fn placed(
+pub(super) fn placed(
     m: &dyn GuestMemory,
     kind: Kind,
     ty: ObjectType,

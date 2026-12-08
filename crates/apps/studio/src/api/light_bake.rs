@@ -25,7 +25,7 @@ const QUEUE_SHAPE: &str = r#"{"state":"idle|running|done|cancelled","active":"bo
 
 const RECIPE_SHAPE: &str = r#"{"map":"string","file":"string","package":"string","shared":"boolean","from":"[string]","values":"{sun_radius_deg,shade_density,sky_gain,fill}","recipe":"object (every field resolved)","rebake_needed":"boolean","written?":"boolean"}"#;
 
-const STATUS_SHAPE: &str = r#"{"phase":"up_to_date|settling|waiting_for_save|baking|failed|no_level","words":"string|null (the Environment foot line)","mode":"background|on_save","enabled":"boolean","map":"string|null","areas_left":"integer","dirty":"{bsps:[integer], areas:[{bsp,areas:[integer]}], causes:[string]}","queue":"[{kind:bsp|pages, bsp, areas?, pages?}]","running":"{piece, percent, ms}|null","estimate_seconds":"number","baked_pieces":"integer","error":"string|null","scan_error":"string|null","page_seam":"boolean","debounce_ms":"integer","large_seconds":"number"}"#;
+const STATUS_SHAPE: &str = r#"{"phase":"up_to_date|settling|waiting_for_save|baking|failed|waiting_for_stop|asking|held|no_level","playing":"boolean (Studio's game is booting or playing)","ask":"boolean (the World's Lighting out of date chip is up)","words":"string|null (the Environment foot line)","mode":"background|on_save","enabled":"boolean","map":"string|null","areas_left":"integer","dirty":"{bsps:[integer], areas:[{bsp,areas:[integer]}], causes:[string]}","queue":"[{kind:bsp|pages, bsp, areas?, pages?}]","running":"{piece, percent, ms}|null","estimate_seconds":"number","baked_pieces":"integer","error":"string|null","scan_error":"string|null","page_seam":"boolean","debounce_ms":"integer","large_seconds":"number"}"#;
 
 const METHODS: &[MethodDef] = &[
     def(
@@ -37,8 +37,8 @@ const METHODS: &[MethodDef] = &[
     ),
     def(
         m::LIGHTING_BAKE_AUTO,
-        "Steer the background bake: `enabled` turns it off or on, `mode` pins `background` or `on_save` (or `auto`, by the level's size), `save` tells a level that bakes on save that it was saved. Answers lighting.bake.status",
-        r#"{"enabled?":"boolean","mode?":"background|on_save|auto","save?":"boolean"}"#,
+        "Steer the background bake: `enabled` turns it off or on, `mode` pins `background` or `on_save` (or `auto`, by the level's size), `save` tells a level that bakes on save that it was saved, `ask` answers the World's \"Lighting out of date\" chip (`bake` starts the waiting work, `dismiss` closes it and bakes nothing). While Studio's game is booting or playing nothing starts and a piece under way is stopped (`phase` `waiting_for_stop`); on Stop, dirty work raises the chip (`asking`, `ask` true) and nothing bakes until `ask: bake`. Answers lighting.bake.status",
+        r#"{"enabled?":"boolean","mode?":"background|on_save|auto","save?":"boolean","ask?":"bake|dismiss"}"#,
         STATUS_SHAPE,
         r#"{"mode":"on_save"}"#,
     ),
@@ -145,6 +145,12 @@ fn auto(app: &mut App, p: &P) -> Reply {
             other => return Err(err(code::INVALID_PARAMS, format!("mode is background, on_save or auto, not {other:?}"))),
         };
         app.light_bake_pin_mode(mode);
+    }
+    match p.opt_str("ask")? {
+        None => {}
+        Some("bake") => app.light_bake_ask_accept(),
+        Some("dismiss") => app.light_bake_ask_dismiss(),
+        Some(other) => return Err(err(code::INVALID_PARAMS, format!("ask is bake or dismiss, not {other:?}"))),
     }
     if p.bool("save")? {
         app.light_bake_saved();

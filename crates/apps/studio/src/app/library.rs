@@ -153,10 +153,7 @@ impl App {
         let scene = self.session.scene();
         let markers = self.session.markers();
         match id {
-            LayerId::Structure => scene.map_or_else(
-                || self.session.world().0.len(),
-                |s| s.world.triangle_count(),
-            ),
+            LayerId::Structure => self.session.world().0.len(),
             LayerId::Sky => usize::from(scene.is_some_and(|s| s.sky.is_some())),
             LayerId::Fog => usize::from(scene.is_some_and(|s| s.atmosphere.fog.is_some())),
             LayerId::Objects => scene.map_or(0, |s| {

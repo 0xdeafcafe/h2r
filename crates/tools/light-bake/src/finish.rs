@@ -22,15 +22,16 @@
 //!    to the four texels under each read, over [`STITCH_PASSES`] passes
 //!    (Iwanicki's least squares, solved by relaxation). The vectors and
 //!    the sun's direction are in each side's own tangent frame and are not
-//!    stitched.
+//!    stitched. A seam between two pages is stitched once the pages are
+//!    finished ([`stitch_pages`]).
 //! 4. **Mips**: box means over the texels that hold data, each mip with a
 //!    gutter of its own from the same fill, down to the level whose
 //!    shorter edge is [`MIP_FLOOR`] texels.
 //! 5. **Encode**: `rgb9e5` for `ambient`, `snorm8` for the vectors and the
 //!    suns.
 use crate::accumulate::BakedPage;
-use crate::receivers::{Page, Stitch};
-use level_packs::lightmap_bundle::{self, Level, rgb9e5_pack, snorm8_pack};
+use crate::receivers::{Page, PageStitch, Stitch};
+use level_packs::lightmap_bundle::{self, Level, rgb9e5_pack, rgb9e5_unpack, snorm8_pack, snorm8_unpack};
 use std::time::{Duration, Instant};
 
 /// A texel with a larger share of its rays on back faces is invalid
@@ -205,7 +206,12 @@ pub fn finish_timed(
 /// The texels a bilinear read at `p` (texel units, centres at `+0.5`)
 /// takes, those that hold data, with their weights made to sum to 1.
 fn taps(g: &Grid, p: [f32; 2]) -> Vec<(usize, f32)> {
-    let [w, h] = g.size;
+    taps_of(g.size, &|i| g.have[i], p)
+}
+
+/// [`taps`] over a page of `size` whose texels `have` says hold data.
+fn taps_of(size: [usize; 2], have: &dyn Fn(usize) -> bool, p: [f32; 2]) -> Vec<(usize, f32)> {
+    let [w, h] = size;
     let (fx, fy) = (p[0] - 0.5, p[1] - 0.5);
     let (x0, y0) = (fx.floor(), fy.floor());
     let (tx, ty) = (fx - x0, fy - y0);
@@ -221,7 +227,7 @@ fn taps(g: &Grid, p: [f32; 2]) -> Vec<(usize, f32)> {
             continue;
         }
         let i = y as usize * w + x as usize;
-        if g.have[i] {
+        if have(i) {
             out.push((i, wt));
         }
     }
@@ -245,24 +251,33 @@ fn stitch(g: &mut Grid, stitches: &[Stitch], suns: usize) {
         return;
     }
     let slots: Vec<usize> = (0..3).chain((0..suns).map(|s| HEAD + 4 * s + 3)).collect();
-    // The reads with both sides holding data, each side's squared
-    // weights and each texel's weight under them are the same every pass:
-    // made once. A pass changes only the texels some read takes
-    // (`touched`, in texel order; `row` is a texel's row of `change`), so
-    // a pass clears and walks those alone, not the page (a page's passes
-    // allocating and walking `n` floats each were most of the finish).
+    // The reads with both sides holding data.
     let reads: Vec<[Vec<(usize, f32)>; 2]> = stitches
         .iter()
         .map(|s| [taps(g, s.a), taps(g, s.b)])
         .filter(|[a, b]| !a.is_empty() && !b.is_empty())
         .collect();
+    let n = g.size[0] * g.size[1];
+    relax(&mut g.data, g.stride, &slots, &reads, n);
+}
+
+/// The relaxation of [`stitch`] over `n` records of `stride` floats in
+/// `data`, whose `reads` (two sides' texels and weights, each with data)
+/// move towards their means in `slots`. A slot under 3 is an irradiance
+/// (not under 0), the rest a visibility (in 0 to 1).
+fn relax(data: &mut [f32], stride: usize, slots: &[usize], reads: &[[Vec<(usize, f32)>; 2]], n: usize) {
+    // Each side's squared weights and each texel's weight under the reads
+    // are the same every pass: made once. A pass changes only the texels
+    // some read takes (`touched`, in texel order; `row` is a texel's row
+    // of `change`), so a pass clears and walks those alone, not the page
+    // (a page's passes allocating and walking `n` floats each were most
+    // of the finish).
     let squares: Vec<[f32; 2]> = reads
         .iter()
         .map(|sides| sides.each_ref().map(|side| side.iter().map(|t| t.1 * t.1).sum::<f32>()))
         .collect();
-    let n = g.size[0] * g.size[1];
     let mut weight = vec![0.0f32; n];
-    for [a, b] in &reads {
+    for [a, b] in reads {
         for &(i, w) in a.iter().chain(b.iter()) {
             weight[i] += w;
         }
@@ -277,7 +292,7 @@ fn stitch(g: &mut Grid, stitches: &[Stitch], suns: usize) {
         change.fill(0.0);
         for ([a, b], sq) in reads.iter().zip(&squares) {
             for (k, &slot) in slots.iter().enumerate() {
-                let read = |t: &[(usize, f32)]| t.iter().map(|&(i, w)| w * g.data[i * g.stride + slot]).sum::<f32>();
+                let read = |t: &[(usize, f32)]| t.iter().map(|&(i, w)| w * data[i * stride + slot]).sum::<f32>();
                 let (va, vb) = (read(a.as_slice()), read(b.as_slice()));
                 let mean = 0.5 * (va + vb);
                 for ((side, v), &squares) in [(a, va), (b, vb)].into_iter().zip(sq) {
@@ -289,11 +304,130 @@ fn stitch(g: &mut Grid, stitches: &[Stitch], suns: usize) {
         }
         for (r, &i) in touched.iter().enumerate() {
             for (k, &slot) in slots.iter().enumerate() {
-                let v = &mut g.data[i * g.stride + slot];
+                let v = &mut data[i * stride + slot];
                 *v += change[r * slots.len() + k] / weight[i];
                 *v = if slot < 3 { v.max(0.0) } else { v.clamp(0.0, 1.0) };
             }
         }
+    }
+}
+
+/// Step 3 across pages: the stitch points of seams whose two sides are on
+/// different pages (`receivers::cross_seams`), over the finished `pages`
+/// (a stitch naming a page that is not in `pages` is left out). The two
+/// sides' reads of `ambient` and each sun's visibility at mip 0 move to
+/// their mean as [`stitch`] moves them within a page, over the texels the
+/// reads take, and each page it changed has its mips made again from its
+/// mip 0. A texel with no ambient holds no data. The vectors and the suns'
+/// directions are left as they are.
+pub fn stitch_pages(pages: &mut [lightmap_bundle::Page], stitches: &[PageStitch], suns: usize) {
+    use std::collections::HashMap;
+    if stitches.is_empty() {
+        return;
+    }
+    let index: HashMap<u32, usize> = pages.iter().enumerate().map(|(k, p)| (p.index, k)).collect();
+    let has = |k: usize, i: usize| {
+        let a = pages[k].mips.first().map_or(0, |l| l.ambient.get(i).copied().unwrap_or(0));
+        let [r, g, b] = rgb9e5_unpack(a);
+        r + g + b > 0.0
+    };
+    // Each texel a read takes, by (page, texel), and its row of `data`.
+    let mut rows: HashMap<(usize, usize), usize> = HashMap::new();
+    let mut who: Vec<(usize, usize)> = Vec::new();
+    let mut reads: Vec<[Vec<(usize, f32)>; 2]> = Vec::new();
+    for s in stitches {
+        let (Some(&ka), Some(&kb)) = (index.get(&s.pages[0]), index.get(&s.pages[1])) else {
+            continue;
+        };
+        let mut sides = [Vec::new(), Vec::new()];
+        for (side, (k, p)) in sides.iter_mut().zip([(ka, s.stitch.a), (kb, s.stitch.b)]) {
+            let size = [pages[k].width as usize, pages[k].height as usize];
+            for (i, w) in taps_of(size, &|i| has(k, i), p) {
+                let next = who.len();
+                let row = *rows.entry((k, i)).or_insert(next);
+                if row == next {
+                    who.push((k, i));
+                }
+                side.push((row, w));
+            }
+        }
+        if !sides[0].is_empty() && !sides[1].is_empty() {
+            reads.push(sides);
+        }
+    }
+    if reads.is_empty() {
+        return;
+    }
+    let stride = 3 + suns;
+    let mut data = vec![0.0f32; who.len() * stride];
+    for (r, &(k, i)) in who.iter().enumerate() {
+        let level = &pages[k].mips[0];
+        data[r * stride..r * stride + 3].copy_from_slice(&rgb9e5_unpack(level.ambient[i]));
+        for s in 0..suns {
+            data[r * stride + 3 + s] = level.suns.get(s).map_or(0.0, |l| snorm8_unpack(l[i][3]));
+        }
+    }
+    let slots: Vec<usize> = (0..stride).collect();
+    relax(&mut data, stride, &slots, &reads, who.len());
+    let mut changed: Vec<usize> = Vec::new();
+    for (r, &(k, i)) in who.iter().enumerate() {
+        let level = &mut pages[k].mips[0];
+        level.ambient[i] = rgb9e5_pack([data[r * stride], data[r * stride + 1], data[r * stride + 2]]);
+        for s in 0..suns {
+            if let Some(l) = level.suns.get_mut(s) {
+                l[i][3] = snorm8_pack(data[r * stride + 3 + s]);
+            }
+        }
+        changed.push(k);
+    }
+    changed.sort_unstable();
+    changed.dedup();
+    for k in changed {
+        rebuild_mips(&mut pages[k], suns);
+    }
+}
+
+/// `page`'s mips below mip 0 made again from mip 0, as [`finish_timed`]
+/// makes them: box means of the texels that hold data (those with
+/// ambient), each mip with a gutter of its own. The page's charts are not
+/// known, so a gutter takes from any neighbour.
+fn rebuild_mips(page: &mut lightmap_bundle::Page, suns: usize) {
+    let [w, h] = [page.width as usize, page.height as usize];
+    let stride = HEAD + 4 * suns;
+    let Some(base) = page.mips.first() else { return };
+    let n = w * h;
+    let mut data = vec![0.0f32; n * stride];
+    let mut have = vec![false; n];
+    for i in 0..n {
+        let r = &mut data[i * stride..(i + 1) * stride];
+        let a = rgb9e5_unpack(base.ambient[i]);
+        r[..3].copy_from_slice(&a);
+        have[i] = a[0] + a[1] + a[2] > 0.0;
+        for c in 0..3 {
+            for k in 0..4 {
+                r[3 + 4 * c + k] = snorm8_unpack(base.sh[c][i][k]);
+            }
+        }
+        for s in 0..suns {
+            for k in 0..4 {
+                r[HEAD + 4 * s + k] = base.suns.get(s).map_or(0.0, |l| snorm8_unpack(l[i][k]));
+            }
+        }
+    }
+    let mut chart: Vec<u32> = have.iter().map(|&h| if h { 0 } else { NONE }).collect();
+    let mut level = Grid {
+        size: [w, h],
+        stride,
+        data,
+        have,
+    };
+    page.mips.truncate(1);
+    while (level.size[0].min(level.size[1]) >> 1) >= MIP_FLOOR {
+        let next = halve(&level, &chart);
+        level = next.0;
+        let have = level.have.clone();
+        chart = fill(&mut level, &have, next.1);
+        page.mips.push(encode(&level));
     }
 }
 
@@ -629,5 +763,60 @@ mod tests {
         stitch_page_wide(&mut b, &stitches, 2);
         assert!(same_bits(&a.data, &b.data));
         assert!(!same_bits(&a.data, &g.data), "the stitches moved something");
+    }
+
+    /// A 16 by 16 page of one irradiance and one visibility, mip 0 alone.
+    fn flat_page(index: u32, ambient: f32, visibility: f32) -> lightmap_bundle::Page {
+        let n = 16 * 16;
+        lightmap_bundle::Page {
+            index,
+            width: 16,
+            height: 16,
+            mips: vec![Level {
+                ambient: vec![rgb9e5_pack([ambient; 3]); n],
+                sh: std::array::from_fn(|_| vec![[0; 4]; n]),
+                suns: vec![vec![[0, 0, 0, snorm8_pack(visibility)]; n]],
+            }],
+            shade: None,
+        }
+    }
+
+    /// Seams across pages: two pages meet along page 0's right edge and
+    /// page 1's left, one a dark texel column and one a bright. After the
+    /// stitch the texels either side hold the mean, ambient and the sun's
+    /// visibility alike, a texel away from the seam is left, and each
+    /// page's mips are made again.
+    #[test]
+    fn texels_either_side_of_a_page_seam_match_after_the_cross_page_stitch() {
+        let mut pages = vec![flat_page(3, 1.0, 0.2), flat_page(7, 3.0, 0.8)];
+        let stitches: Vec<PageStitch> = (0..16)
+            .map(|y| PageStitch {
+                pages: [3, 7],
+                stitch: Stitch {
+                    a: [15.5, y as f32 + 0.5],
+                    b: [0.5, y as f32 + 0.5],
+                },
+            })
+            .collect();
+        stitch_pages(&mut pages, &stitches, 1);
+        let at = |p: &lightmap_bundle::Page, x: usize, y: usize| {
+            let l = &p.mips[0];
+            (rgb9e5_unpack(l.ambient[y * 16 + x])[0], snorm8_unpack(l.suns[0][y * 16 + x][3]))
+        };
+        for y in 0..16 {
+            let (a, b) = (at(&pages[0], 15, y), at(&pages[1], 0, y));
+            assert!((a.0 - 2.0).abs() < 0.02 && (b.0 - 2.0).abs() < 0.02, "ambient {a:?} {b:?}");
+            assert!((a.1 - 0.5).abs() < 0.02 && (b.1 - 0.5).abs() < 0.02, "visibility {a:?} {b:?}");
+            assert!((at(&pages[0], 14, y).0 - 1.0).abs() < 0.02, "a texel off the seam moved");
+            assert!((at(&pages[1], 1, y).0 - 3.0).abs() < 0.02, "a texel off the seam moved");
+        }
+        for p in &pages {
+            assert_eq!(p.mips.len(), 2, "mip 1 is made from mip 0");
+            assert_eq!(p.mips[1].ambient.len(), 64);
+        }
+        // A stitch naming a page that is not there changes nothing.
+        let mut alone = vec![flat_page(3, 1.0, 0.2)];
+        stitch_pages(&mut alone, &stitches, 1);
+        assert_eq!(alone, vec![flat_page(3, 1.0, 0.2)]);
     }
 }

@@ -425,6 +425,7 @@ impl PlayUi {
         if app.session.map_name().is_none() {
             return;
         }
+        lighting_chip(ui, app);
         let revision = app.session.world_rev();
         if self.preview_kind.is_none_or(|(seen, _)| seen != revision) {
             let kind = app.session.source().and_then(|source| source.open().ok())
@@ -559,13 +560,12 @@ impl PlayUi {
         // Walk here and Launch are on the strip; a click on the Spartan's
         // picture takes control and Escape gives it back.
         let view = self.play.displayed_link(app);
-        let header = self.picture_header(&view);
         let wipe = (self.compare && !app.pairing.input.captured() && !self.play.vr.on())
             .then_some(&mut self.wipe);
         let still = view.paused
             || self.play.status.as_ref().is_some_and(|s| s.at.paused)
             || app.pairing.play_state == crate::play::warm::PlayState::Warm;
-        self.game_view.draw(ui, app, &header, gpu, viewport, wipe, still, cancel, actions);
+        self.game_view.draw(ui, app, gpu, viewport, wipe, still, cancel, actions);
         self.walk_key(ui, app, ui.is_window_hovered());
         if viewport.hovered() || viewport.looking() {
             *hint = Some(viewport.tool_hint().unwrap_or_else(|| {
@@ -676,17 +676,6 @@ impl PlayUi {
             app.pairing.modes.set(&document, chosen);
             ui.close_current_popup();
         }
-    }
-
-    /// The game's map and phase, and the link plate's state, above the picture.
-    fn picture_header(&self, view: &LinkView) -> String {
-        let at = self.play.status.as_ref().map(|s| &s.at);
-        format!(
-            "{} · {} · {}",
-            at.and_then(|a| a.map.as_deref()).unwrap_or("No map yet"),
-            at.map_or("", |a| phase_label(a.phase, a.paused)),
-            view.text,
-        )
     }
 
     fn session(&mut self, ui: &Ui, app: &mut App, view: &LinkView) {
@@ -928,6 +917,27 @@ impl PlayUi {
 /// play, each picked from a list (`Play::bots`, `h2 play --editor --bots N`).
 /// The choice applies at the next start; `bots.add` and `bots.remove`
 /// change a running game's.
+/// The World's "Lighting out of date" chip, up after a Stop with edits the
+/// background bake held back (`Auto::ask`): **Bake** starts them, Esc or the
+/// close mark drops the ask and bakes nothing.
+fn lighting_chip(ui: &Ui, app: &mut App) {
+    if !app.light_bake.auto.ask {
+        return;
+    }
+    super::controls::readout(ui, crate::app::light_bake_auto::ASK_WORDS, None);
+    ui.same_line();
+    if super::controls::ghost(ui, "Bake", "lighting-ask-bake") {
+        app.light_bake_ask_accept();
+    }
+    ui.set_item_tooltip("Bake the lighting now");
+    ui.same_line();
+    let esc = !ui.io().want_text_input() && ui.is_key_pressed(Key::Escape);
+    if super::controls::ghost(ui, icon::CLOSE, "lighting-ask-dismiss") || esc {
+        app.light_bake_ask_dismiss();
+    }
+    ui.set_item_tooltip("Leave it; nothing bakes until you ask (Esc)");
+}
+
 fn bots_picker(ui: &Ui, play: &mut Play) {
     use boot::editor_bots::{Difficulty, Request};
     let count = play.bots.map_or(0, |b| b.count);

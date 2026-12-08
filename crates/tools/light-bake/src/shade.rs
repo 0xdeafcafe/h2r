@@ -21,15 +21,23 @@
 //! 2. **Bisect**: where two neighbours of a chart differ, [`BISECT_RAYS`]
 //!    rays halve the segment between their centres, so the edge is known
 //!    to 1/32 of a shade texel; the edge point keeps the blocked side's `t`.
+//!    The same is done across each seam of the page ([`seam_seeds`]): a
+//!    lattice of points over both sides of the shared world edge has its
+//!    differing neighbours bisected, and each edge point is a seed in the
+//!    UV of both charts, so the texels either side of the border see the
+//!    one edge.
 //! 3. **Distance**: the exact distance to the nearest edge point of the
-//!    texel's chart, clamped at [`SPREAD`], signed by the texel's answer.
+//!    texel's chart (its own bisected pairs and the seams' seeds in its
+//!    UV), clamped at [`SPREAD`], signed by the texel's answer.
 //! 4. **Penumbra**: `p = t tan(radius) / max(dot(n, sun), COS_FLOOR)` at
 //!    that edge point, in shade texels.
 //! 5. **Soft texels**: where `p` passes `SPREAD`, `p` is `SPREAD` and `d`
 //!    the one the arm turns into `V` (bilinear over the page's texels of
 //!    the chart). So is a texel with no edge point of its chart in reach
 //!    whose `V` parts from its answer by over [`LONE_BAR`]: an edge that
-//!    crosses into another chart, which the chart's own pairs never see.
+//!    crosses into another chart past a seam the lattices do not reach (a
+//!    triangle that is not the seam's). So is any texel whose `V` parts
+//!    from its answer by over [`OPPOSE_BAR`].
 //! 6. **Thin casters**: a page texel whose rebuilt shade, averaged over its
 //!    16 footprint points, parts from its `V` by over [`THIN_BAR`], and from
 //!    a stratified trace ([`recheck`]) too, makes each shade texel in it
@@ -61,7 +69,7 @@ use crate::finish::{GUTTER, MIP_FLOOR};
 use crate::flat::{self, Ray, Record};
 use crate::receivers::{self, Mesh, MeshTri, NONE, Page};
 use crate::sun::{MAX_VOID_DISTANCE, SunParams};
-use crate::{V3, add, dot, scale, unit};
+use crate::{V3, add, dot, length, scale, sub, unit};
 use level_packs::lightmap_bundle::irradiance::{shade_of, soft_texel, unorm_pack, unorm_pair};
 use level_packs::lightmap_bundle::{self as lm, Shade};
 
@@ -82,6 +90,12 @@ pub const THIN_BAR: f32 = 0.1;
 /// of its chart in reach, before the texel is soft: `V`'s 64 rays err by
 /// up to 0.2 at an edge.
 pub const LONE_BAR: f32 = 0.25;
+/// How far a texel's `V` may part from its hard answer, edge point in
+/// reach or not, before the texel is soft: `V` all dark under a lit answer
+/// (or all lit under a dark one) is a wrong answer at a chart's border,
+/// where a texel's point lies off its triangle, not an edge, as `V`
+/// averages a whole page texel and an edge leaves it part lit.
+pub const OPPOSE_BAR: f32 = 0.85;
 /// The bundle bytes a BSP may hold on the Mac (lighting-tiers.md,
 /// "Budget").
 pub const BYTE_LIMIT: u64 = 192 << 20;
@@ -284,13 +298,22 @@ pub(crate) fn bake_in_strips(
     let (w, h) = (width as usize, height as usize);
     let mut layers: Vec<Vec<[u8; 2]>> = suns.iter().map(|_| vec![[0u8; 2]; w * h]).collect();
     let mut edges = 0usize;
+    // The edges across the page's seams, per sun, whole: a chart's border
+    // is anywhere on the page, so these are made once and each strip takes
+    // those in its rows.
+    let lattices = seam_lattices(mesh, page, &frame);
+    let ghosts: Vec<Vec<Seed>> = suns
+        .iter()
+        .map(|sun| seam_seeds(trace, mesh, page, &frame, sun, &lattices))
+        .collect();
+    drop(lattices);
     let mut y0 = 0;
     while y0 < h {
         let y1 = (y0 + rows.max(1)).min(h);
         let spans = Spans::new(y0, y1, h, frame.density as usize);
         let cells = rasterise(mesh, page, &frame, spans.raw);
-        for ((sun, v), layer) in suns.iter().zip(visibility).zip(layers.iter_mut()) {
-            edges += sun_strip(trace, mesh, page, &frame, &cells, &spans, v, sun, layer);
+        for (((sun, v), layer), ghost) in suns.iter().zip(visibility).zip(layers.iter_mut()).zip(&ghosts) {
+            edges += sun_strip(trace, mesh, page, &frame, &cells, &spans, v, sun, ghost, layer);
         }
         y0 = y1;
     }
@@ -752,7 +775,300 @@ fn point_at(mesh: &Mesh, tris: [u32; 2], q: [f32; 2]) -> Option<(Point<'_>, u32)
 }
 
 /// An edge point: where, the blocked side's `t`, and its chart.
-type Seed = ([f32; 2], f32, u32);
+pub(crate) type Seed = ([f32; 2], f32, u32);
+
+/// Shade texels either side of a seam the edge lattice reaches: the
+/// distance search's reach.
+const GHOST_REACH: f32 = SPREAD + 1.0;
+/// The most rows a seam's lattice takes on a side, and the most points
+/// along it.
+const GHOST_ROWS: usize = 48;
+const GHOST_ALONG: usize = 8192;
+/// How far past its triangle (in barycentrics) a lattice point may lie and
+/// still be on it.
+const GHOST_TOL: f32 = 1e-3;
+
+/// A lattice of points over the two sides of one seam, in world space
+/// ("Seams"): `n` points along the edge (point `i` at `i + 0.5`), and
+/// rows of them on each side at a step of `s`, the offset from the edge
+/// `y` running negative into side 0's triangle and positive into side 1's.
+/// A side's rows lie in its triangle's plane; the seam's other side is
+/// that plane unfolded past the edge (the two charts are one surface
+/// there).
+pub(crate) struct Lattice {
+    tris: [u32; 2],
+    e: [V3; 2],
+    /// In each triangle's plane, square to the edge, into the triangle.
+    dir: [V3; 2],
+    s: f32,
+    n: usize,
+    rows: [usize; 2],
+    /// A shade texel's world size on each side.
+    texel: [f32; 2],
+}
+
+impl Lattice {
+    fn new(mesh: &Mesh, l: &receivers::SeamLink, shade_size: [u32; 2]) -> Option<Self> {
+        let ts = l.tris.map(|k| &mesh.tris[k as usize]);
+        let texel = [
+            receivers::texel_world_size(ts[0], shade_size)?,
+            receivers::texel_world_size(ts[1], shade_size)?,
+        ];
+        if !texel.iter().all(|t| t.is_finite() && *t > 0.0) {
+            return None;
+        }
+        let e = [l.ends[0][0].position, l.ends[0][1].position];
+        let edge = sub(e[1], e[0]);
+        let len = length(edge);
+        let along = unit(edge)?;
+        let perp = |p: V3| {
+            let v = sub(p, e[0]);
+            sub(v, scale(along, dot(v, along)))
+        };
+        let mut dir = [[0.0; 3]; 2];
+        for k in 0..2 {
+            let third = ts[k]
+                .v
+                .iter()
+                .map(|v| perp(v.position))
+                .max_by(|a, b| length(*a).total_cmp(&length(*b)))?;
+            dir[k] = unit(third)?;
+        }
+        let s = texel[0].min(texel[1]);
+        let rows = texel.map(|t| ((GHOST_REACH * t / s).ceil() as usize).clamp(1, GHOST_ROWS));
+        let n = ((len / s).ceil() as usize).clamp(2, GHOST_ALONG);
+        Some(Self {
+            tris: l.tris,
+            e,
+            dir,
+            s,
+            n,
+            rows,
+            texel,
+        })
+    }
+
+    fn height(&self) -> usize {
+        self.rows[0] + self.rows[1]
+    }
+
+    /// The offset of lattice row `j`: the rows on side 0 first, the one
+    /// nearest the edge last.
+    fn y(&self, j: usize) -> f32 {
+        (j as f32 - self.rows[0] as f32 + 0.5) * self.s
+    }
+
+    /// The side a row's or offset's point is on.
+    fn side(&self, y: f32) -> usize {
+        usize::from(y >= 0.0)
+    }
+
+    /// The point `y` off the edge at `c` along it (in lattice points) in
+    /// the plane of side `k`, `y` being the lattice's offset.
+    fn on_plane(&self, c: f32, y: f32, k: usize) -> V3 {
+        let u = c / self.n as f32;
+        let at = add(self.e[0], scale(sub(self.e[1], self.e[0]), u));
+        let inward = if k == 0 { -y } else { y };
+        add(at, scale(self.dir[k], inward))
+    }
+
+    /// The hard ray from the lattice point `(c, y)`: of the triangle of
+    /// the side it is on, or the answer that needs none; `Hard::Empty`
+    /// where it lies off the triangle.
+    fn ray(&self, mesh: &Mesh, c: f32, y: f32, d: V3, lift: f32) -> Result<Ray, Hard> {
+        let k = self.side(y);
+        let t = &mesh.tris[self.tris[k] as usize];
+        let w = receivers::world_bary(t, self.on_plane(c, y, k)).ok_or(Hard::Empty)?;
+        if w.iter().any(|&x| x < -GHOST_TOL) {
+            return Err(Hard::Empty);
+        }
+        ray(&point(t, w).ok_or(Hard::Empty)?, d, lift)
+    }
+}
+
+/// The lattices of `page`'s seams (`receivers::seam_links`, those whose two
+/// sides draw the edge at different UVs).
+pub(crate) fn seam_lattices(mesh: &Mesh, page: &Page, f: &Frame) -> Vec<Lattice> {
+    let shade_size = [page.size[0] * f.density, page.size[1] * f.density];
+    receivers::seam_links(mesh, &|t| t.page == page.index)
+        .iter()
+        .filter(|l| receivers::link_is_seam(l, [page.size; 2]))
+        .filter_map(|l| Lattice::new(mesh, l, shade_size))
+        .collect()
+}
+
+/// The sun's edge points across `page`'s seams, as seeds in both charts of
+/// each: each seam's lattice, whose points on both sides of the edge are
+/// one surface, has its neighbours that differ bisected ([`BISECT_RAYS`]
+/// rays), and each edge point found is put in the UV of each side's
+/// triangle, so the texels of both charts see the one shade edge. A texel
+/// pair's bisection and the distance search read one chart only
+/// (`sun_strip`); these are the edges that cross a chart's border. The
+/// seeds of one point come together, side 0's first; those within the
+/// distance search's reach of the border, the point's offset into a side's
+/// plane being measured from the edge, are kept. The lattices are worked
+/// in groups of at most [`SHADE_BATCH`] points.
+pub(crate) fn seam_seeds(trace: Trace<'_>, mesh: &Mesh, page: &Page, f: &Frame, sun: &SunParams, lattices: &[Lattice]) -> Vec<Seed> {
+    let Some(d) = unit(sun.direction) else {
+        return Vec::new();
+    };
+    let mut out = Vec::new();
+    let mut group: Vec<&Lattice> = Vec::new();
+    let mut points = 0usize;
+    for l in lattices {
+        let size = l.n * l.height();
+        if !group.is_empty() && points + size > SHADE_BATCH {
+            ghost_group(trace, mesh, page, f, sun, d, &group, &mut out);
+            group.clear();
+            points = 0;
+        }
+        group.push(l);
+        points += size;
+    }
+    if !group.is_empty() {
+        ghost_group(trace, mesh, page, f, sun, d, &group, &mut out);
+    }
+    out
+}
+
+/// A pair of lattice neighbours that differ, bisected: their lattice
+/// points on the lit and blocked sides, and the blocked side's `t`.
+struct Pair {
+    lattice: usize,
+    lit: [f32; 2],
+    dark: [f32; 2],
+    t: f32,
+}
+
+#[allow(clippy::too_many_arguments)]
+fn ghost_group(
+    trace: Trace<'_>,
+    mesh: &Mesh,
+    page: &Page,
+    f: &Frame,
+    sun: &SunParams,
+    d: V3,
+    group: &[&Lattice],
+    out: &mut Vec<Seed>,
+) {
+    let near = |l: &Lattice, y: f32| near_of(&mesh.tris[l.tris[l.side(y)] as usize], page);
+    // The hard answers over each lattice, row-major.
+    let mut hard: Vec<Vec<Hard>> = group.iter().map(|l| vec![Hard::Empty; l.n * l.height()]).collect();
+    let mut rays: Vec<Ray> = Vec::new();
+    let mut who: Vec<(usize, usize)> = Vec::new();
+    for (g, l) in group.iter().enumerate() {
+        for j in 0..l.height() {
+            for i in 0..l.n {
+                match l.ray(mesh, i as f32 + 0.5, l.y(j), d, sun.lift) {
+                    Ok(r) => {
+                        rays.push(r);
+                        who.push((g, j * l.n + i));
+                    }
+                    Err(answer) => hard[g][j * l.n + i] = answer,
+                }
+            }
+        }
+    }
+    if !rays.is_empty() {
+        for (&(g, k), rec) in who.iter().zip(trace(&rays)) {
+            let l = group[g];
+            hard[g][k] = outcome(&rec, near(l, l.y(k / l.n)));
+        }
+    }
+    // The neighbours, along the edge and across the rows, that differ.
+    let usable = |h: Hard| matches!(h, Hard::Lit | Hard::Blocked(_));
+    let mut pairs: Vec<Pair> = Vec::new();
+    for (g, l) in group.iter().enumerate() {
+        for j in 0..l.height() {
+            for i in 0..l.n {
+                let a = hard[g][j * l.n + i];
+                for (ni, nj) in [(i + 1, j), (i, j + 1)] {
+                    if ni >= l.n || nj >= l.height() {
+                        continue;
+                    }
+                    let b = hard[g][nj * l.n + ni];
+                    if !usable(a) || !usable(b) || a.lit() == b.lit() {
+                        continue;
+                    }
+                    let (pa, pb) = ([i as f32 + 0.5, l.y(j)], [ni as f32 + 0.5, l.y(nj)]);
+                    let (lit, dark, blocked) = if a.lit() { (pa, pb, b) } else { (pb, pa, a) };
+                    pairs.push(Pair {
+                        lattice: g,
+                        lit,
+                        dark,
+                        t: match blocked {
+                            Hard::Blocked(t) => t,
+                            _ => 0.0,
+                        },
+                    });
+                }
+            }
+        }
+    }
+    // Each pair's segment halved, its edge known to 1/32 of a step.
+    for _ in 0..BISECT_RAYS {
+        rays.clear();
+        who.clear();
+        let mut mids: Vec<[f32; 2]> = Vec::new();
+        for k in 0..pairs.len() {
+            let (lit, dark, lattice) = (pairs[k].lit, pairs[k].dark, pairs[k].lattice);
+            let mid = [0.5 * (lit[0] + dark[0]), 0.5 * (lit[1] + dark[1])];
+            match group[lattice].ray(mesh, mid[0], mid[1], d, sun.lift) {
+                Ok(r) => {
+                    rays.push(r);
+                    who.push((k, mids.len()));
+                    mids.push(mid);
+                }
+                // Facing away from the sun: blocked at contact.
+                Err(Hard::Blocked(t)) => {
+                    pairs[k].dark = mid;
+                    pairs[k].t = t;
+                }
+                Err(_) => {}
+            }
+        }
+        if rays.is_empty() {
+            break;
+        }
+        for (&(k, m), rec) in who.iter().zip(trace(&rays)) {
+            let l = group[pairs[k].lattice];
+            match outcome(&rec, near(l, mids[m][1])) {
+                Hard::Lit => pairs[k].lit = mids[m],
+                Hard::Blocked(t) => {
+                    pairs[k].dark = mids[m];
+                    pairs[k].t = t;
+                }
+                _ => {}
+            }
+        }
+    }
+    // Each edge point in the UV of both sides' triangles.
+    let density = f.density as f32;
+    for p in &pairs {
+        let l = group[p.lattice];
+        let c = 0.5 * (p.lit[0] + p.dark[0]);
+        let y = 0.5 * (p.lit[1] + p.dark[1]);
+        for k in 0..2 {
+            let inward = if k == 0 { -y } else { y };
+            if inward.abs() > GHOST_REACH * l.texel[k] {
+                continue;
+            }
+            let t = &mesh.tris[l.tris[k] as usize];
+            let Some(w) = receivers::world_bary(t, l.on_plane(c, y, k)) else {
+                continue;
+            };
+            let uv = receivers::uv_at(t, w);
+            out.push((
+                [
+                    (uv[0] * page.size[0] as f32 - f.crop[0] as f32) * density,
+                    (uv[1] * page.size[1] as f32 - f.crop[1] as f32) * density,
+                ],
+                p.t,
+                t.chart,
+            ));
+        }
+    }
+}
 
 /// One sun's layer over the strip `s`, its rows `s.own` written into
 /// `out` (the whole layer, row-major), and how many neighbour pairs whose
@@ -768,6 +1084,7 @@ fn sun_strip(
     s: &Spans,
     v: &[f32],
     sun: &SunParams,
+    ghosts: &[Seed],
     out: &mut [[u8; 2]],
 ) -> usize {
     let [w, h] = f.size().map(|s| s as usize);
@@ -858,6 +1175,16 @@ fn sun_strip(
     }
     bisect(trace, mesh, page, f, d, sun, &mut batch, &mut seeds);
     drop(batch);
+    // The edges across seams, those in the rows the search reads.
+    seeds.extend(
+        ghosts
+            .iter()
+            .filter(|g| {
+                let [x, y] = g.0;
+                x >= 0.0 && y >= 0.0 && x < w as f32 && y < h as f32 && s.seeds.has(y as usize)
+            })
+            .copied(),
+    );
 
     // 3 to 5. Distance, penumbra and soft texels over `thin`.
     let buckets = Buckets::new(&seeds, w, h, s.seeds);
@@ -909,8 +1236,9 @@ fn sun_strip(
             // a texel with none in reach whose `V` parts from its hard
             // answer reads `V`, which runs on across the border
             // ([`LONE_BAR`]).
-            let lone = dist >= SPREAD && (vb - if hard[i].lit() { 1.0 } else { 0.0 }).abs() > LONE_BAR;
-            *out = if p > SPREAD || hard[i] == Hard::Soft || lone {
+            let apart = (vb - if hard[i].lit() { 1.0 } else { 0.0 }).abs();
+            let lone = dist >= SPREAD && apart > LONE_BAR;
+            *out = if p > SPREAD || hard[i] == Hard::Soft || lone || apart > OPPOSE_BAR {
                 soft_texel(vb)
             } else {
                 let sd = if hard[i].lit() { dist } else { -dist };

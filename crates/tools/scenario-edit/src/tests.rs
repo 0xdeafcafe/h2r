@@ -916,12 +916,13 @@ fn disc_ascension_frames_its_structure_not_its_cloud_deck() {
     assert!(cam.target[0].abs() < 30.0 && cam.target[1].abs() < 30.0);
     let scene = s.scene().expect("a scene");
     assert!(
-        scene.stats.textured * 2 > scene.stats.shaders,
+        scene.stats.modelled * 2 > scene.stats.objects,
         "{:?}",
         scene.stats
     );
+    let scene = &textured_world_scene(&source);
     assert!(
-        scene.stats.modelled * 2 > scene.stats.objects,
+        scene.stats.textured * 2 > scene.stats.shaders,
         "{:?}",
         scene.stats
     );
@@ -1423,6 +1424,17 @@ fn opening_bounds_frame_the_play_placements() {
     assert_eq!(crate::session::opening_points(&few).len(), 5);
 }
 
+/// A map's textured world, built the way a map open no longer does (the
+/// session's scene holds no world mesh: the game draws the level).
+fn textured_world_scene(source: &MapSource) -> crate::scene::Scene {
+    let mut map = source.open().unwrap();
+    let mut raw = geometry::RawFiles::open(source).unwrap();
+    let lit = geometry::world_parts_lit(&mut map, &mut raw).unwrap();
+    let mut b = crate::scene::SceneBuilder::new(&mut map, &mut raw, crate::scene::resource_files(source));
+    b.world(&lit.parts, &lit.lightmaps);
+    b.finish()
+}
+
 /// The BSP is lit by its lightmap pages: most of Zanzibar's solid world
 /// draws through one.
 #[test]
@@ -1430,9 +1442,7 @@ fn opening_bounds_frame_the_play_placements() {
 fn disc_zanzibar_world_is_lightmapped() {
     let maps = MapSource::disc_maps(&disc_iso()).unwrap();
     let (_, source) = maps.iter().find(|(n, _)| n == "zanzibar").unwrap();
-    let mut s = crate::Session::new();
-    s.open_named(source.clone(), "zanzibar").unwrap();
-    let scene = s.scene().unwrap();
+    let scene = &textured_world_scene(source);
     assert!(scene.stats.lightmap_pages > 50, "{:?}", scene.stats);
     let (lit, all) = scene
         .world

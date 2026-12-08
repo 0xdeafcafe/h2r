@@ -121,6 +121,11 @@ pub struct Phases {
     pub points: Duration,
     /// Ray directions and each batch's order and rays (CPU).
     pub shoot: Duration,
+    /// Each batch handed to the device: the rays grouped for the walk
+    /// ([`crate::group`]), uploaded and dispatched (`Tracer::submit`).
+    pub submit: Duration,
+    /// Each batch's buffers (shots, rays, hits, folded runs) dropped.
+    pub release: Duration,
     /// Waiting for the device's trace.
     pub wait: Duration,
     /// Hits copied out of the read-back buffer.
@@ -150,6 +155,9 @@ pub struct Phases {
     /// The probe grid laid out.
     pub probes: Duration,
     pub footprints: Duration,
+    /// The result put together and the working buffers dropped, after the
+    /// footprints.
+    pub assemble: Duration,
     pub rays: u64,
     /// Rays sent on past a hit the cutout let through, every round.
     pub sent_on: u64,
@@ -163,9 +171,10 @@ impl std::fmt::Display for Phases {
         let s = |d: Duration| d.as_secs_f64();
         write!(
             f,
-            "setup {:.1} s, surfels {:.1}, smooth {:.1}, points {:.1}, shoot {:.1}, trace wait {:.1}, readback {:.1}, \
+            "setup {:.1} s, surfels {:.1}, smooth {:.1}, points {:.1}, shoot {:.1}, submit {:.1}, trace wait {:.1}, readback {:.1}, \
              resolve {:.1} (cutout tests {:.1}, CPU rays {:.1}, {} send-on rounds), fold {:.1}, \
-             sink {:.1}, index {:.1}, mend {:.1}, probe grid {:.1}, footprints {:.1}; \
+             release {:.1}, sink {:.1}, index {:.1}, mend {:.1}, probe grid {:.1}, footprints {:.1}, \
+             assemble {:.1}; \
              total {:.1}, left over {:.1}; \
              {:.1} M rays, {:.2} M sent on, {:.2} M on the CPU",
             s(self.setup),
@@ -173,6 +182,7 @@ impl std::fmt::Display for Phases {
             s(self.smooth),
             s(self.points),
             s(self.shoot),
+            s(self.submit),
             s(self.wait),
             s(self.readback),
             s(self.resolve),
@@ -180,15 +190,17 @@ impl std::fmt::Display for Phases {
             s(self.cpu_trace),
             self.rounds,
             s(self.fold),
+            s(self.release),
             s(self.sink),
             s(self.index),
             s(self.mend),
             s(self.probes),
             s(self.footprints),
+            s(self.assemble),
             s(self.total),
             s(self.total.saturating_sub(
-                self.setup + self.surfels + self.smooth + self.points + self.shoot + self.wait + self.readback + self.resolve + self.fold
-                    + self.sink + self.index + self.mend + self.probes + self.footprints
+                self.setup + self.surfels + self.smooth + self.points + self.shoot + self.submit + self.wait + self.readback + self.resolve
+                    + self.fold + self.release + self.sink + self.index + self.mend + self.probes + self.footprints + self.assemble
             )),
             self.rays as f64 / 1e6,
             self.sent_on as f64 / 1e6,
@@ -563,7 +575,9 @@ pub fn build_timed(inputs: Inputs<'_, '_>) -> Result<(Transport, Phases)> {
     let started = Instant::now();
     let footprints = footprints(world, sources, &surfels);
     phases.footprints = started.elapsed();
-    phases.total = whole.elapsed();
+    let started = Instant::now();
+    drop(tracer);
+    drop((index, smooth, facings));
     let transport = Transport {
         surfels,
         surfel_links,
@@ -580,6 +594,8 @@ pub fn build_timed(inputs: Inputs<'_, '_>) -> Result<(Transport, Phases)> {
         lost_rays,
         cell,
     };
+    phases.assemble = started.elapsed();
+    phases.total = whole.elapsed();
     Ok((transport, phases))
 }
 
@@ -1103,7 +1119,38 @@ impl Default for Gathered {
     }
 }
 
+/// Points a worker folds with one [`Gathered`] (its map's allocation kept).
+const FOLD_RUN: usize = 32;
+
+/// `fold(g, i)` for `i` in `0..n`, in order, over every core: each worker
+/// takes [`FOLD_RUN`] points at a time and clears one [`Gathered`] between
+/// them, rather than allocating a sender map a point. A fold reads only the
+/// map's contents (its links sort by count then sender), so the result is
+/// the one a fresh map a point gives.
+fn par_fold(n: usize, fold: impl Fn(&mut Gathered, usize) -> Folded + Sync) -> Vec<Folded> {
+    par_each(n.div_ceil(FOLD_RUN), |run| {
+        let mut g = Gathered::default();
+        (run * FOLD_RUN..((run + 1) * FOLD_RUN).min(n))
+            .map(|i| {
+                g.clear();
+                fold(&mut g, i)
+            })
+            .collect::<Vec<Folded>>()
+    })
+    .into_iter()
+    .flatten()
+    .collect()
+}
+
 impl Gathered {
+    /// Empty, the map's room kept.
+    fn clear(&mut self) {
+        self.senders.clear();
+        self.back = 0;
+        self.lost = 0;
+        self.distance = [(0.0, 0); 16];
+    }
+
     /// Its links ([`Gathered::links`]); senders under `surfels` are
     /// surfels, the rest the sky's bins.
     fn fold(&self, surfels: u32) -> Folded {
@@ -1526,12 +1573,14 @@ impl Tracer<'_, '_> {
             });
             if let Some(prepared) = next {
                 phases.rays += prepared.rays.len() as u64;
+                let started = Instant::now();
                 let pending = gpu.tracer.submit(&prepared.rays);
+                phases.submit += started.elapsed();
                 flight = Some((r, prepared, pending));
             }
             if let Some((at, prepared, records)) = done {
                 let started = Instant::now();
-                let folded = par_map(prepared.shots.len(), |i| {
+                let folded = par_fold(prepared.shots.len(), |g, i| {
                     let shot = &prepared.shots[i];
                     let first = i * RAYS as usize;
                     // The point's records in one pass first: they lie scattered
@@ -1539,9 +1588,8 @@ impl Tracer<'_, '_> {
                     // fold's own work overlap their cache misses.
                     let mine: [Record; RAYS as usize] =
                         std::array::from_fn(|j| records[prepared.place[first + j] as usize]);
-                    let mut g = Gathered::default();
                     for (j, &dir) in shot.dirs.iter().enumerate() {
-                        self.take(&mut g, shot, shot.origin(j), dir, mine[j].hit());
+                        self.take(g, shot, shot.origin(j), dir, mine[j].hit());
                     }
                     g.fold(self.surfels.len() as u32)
                 });
@@ -1551,6 +1599,9 @@ impl Tracer<'_, '_> {
                     sink(at * GATHER_RUN + i, f);
                 }
                 phases.sink += started.elapsed();
+                let started = Instant::now();
+                drop((prepared, records));
+                phases.release += started.elapsed();
             }
         }
     }
@@ -1835,6 +1886,7 @@ fn probes(
         spacing *= 1.26;
     };
     phases.probes += started.elapsed();
+    let started = Instant::now();
     let shots: Vec<Point> = points
         .iter()
         .enumerate()
@@ -1850,6 +1902,7 @@ fn probes(
         .collect();
     let mut probes = Vec::new();
     let mut rows = Rows::new(points.len());
+    phases.points += started.elapsed();
     tracer.gather_all(&shots, device, phases, &mut |i, f| {
         if f.back * 2 > RAYS {
             return;
@@ -2579,5 +2632,43 @@ mod tests {
         }
         assert!(probe_grid(&bounds, 0.2, Some(&split)).is_none());
         assert!(probe_grid(&bounds, 2.0, Some(&split)).is_some());
+    }
+
+    /// Point `i`'s rays as a stand-in for a trace: senders hashed from the
+    /// point, more than [`MAX_LINKS`] of them on some, so links are dropped.
+    fn fake_rays(g: &mut Gathered, i: usize) {
+        let spread = 8 + (hash01(i as u32) * 120.0) as u32;
+        for r in 0..RAYS {
+            let h = (hash01(i as u32 * 977 + r) * 4096.0) as u32;
+            let e = g.senders.entry(h % spread.max(1)).or_insert((0, [0.; 3]));
+            e.0 += 1;
+            e.1 = add(e.1, [hash01(r + 1), hash01(r + 2), hash01(r + 3)]);
+            g.distance[(r % 16) as usize].0 += hash01(r + i as u32);
+            g.distance[(r % 16) as usize].1 += 1;
+            g.back += u32::from(h % 17 == 0);
+            g.lost += u32::from(h % 23 == 0);
+        }
+    }
+
+    /// The fold over every core, one map a worker cleared between points,
+    /// is the fold of a fresh map a point, in order.
+    #[test]
+    fn the_fold_by_runs_is_the_serial_fold() {
+        for n in [0, 1, FOLD_RUN - 1, FOLD_RUN, 5 * FOLD_RUN + 3, 3000] {
+            let by_runs = par_fold(n, |g, i| {
+                fake_rays(g, i);
+                g.fold(100)
+            });
+            assert_eq!(by_runs.len(), n);
+            for (i, f) in by_runs.iter().enumerate() {
+                let mut g = Gathered::default();
+                fake_rays(&mut g, i);
+                let s = g.fold(100);
+                assert_eq!(f.links, s.links, "links {i}");
+                assert_eq!(f.dirs, s.dirs, "dirs {i}");
+                assert_eq!((f.back, f.lost), (s.back, s.lost), "{i}");
+                assert_eq!(f.distance.map(f32::to_bits), s.distance.map(f32::to_bits), "{i}");
+            }
+        }
     }
 }

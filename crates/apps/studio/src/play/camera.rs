@@ -282,7 +282,10 @@ struct Queued<'a>(&'a Play);
 
 impl Link for Queued<'_> {
     fn call(&mut self, method: &str, params: Value) -> Result<Value, String> {
-        self.0.call(method, params, Purpose::Control("camera"));
+        // The newest pose replaces one the link has not sent yet.
+        if let Some(l) = &self.0.link {
+            l.call_latest(method, params, Purpose::Control("camera"));
+        }
         Ok(Value::Null)
     }
 }
@@ -322,8 +325,14 @@ impl Play {
             }
         }
         let eye = Pose::of(app.session.camera(), picture_aspect(app));
-        if let Err(why) = app.pairing.view.step(&mut Queued(self), eye) {
-            app.error(why);
+        match app.pairing.view.step(&mut Queued(self), eye) {
+            Ok(true) => {
+                if let Some(picture) = app.pairing.picture.as_mut() {
+                    picture.note_input(std::time::Instant::now());
+                }
+            }
+            Ok(false) => {}
+            Err(why) => app.error(why),
         }
     }
 }

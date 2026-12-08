@@ -43,6 +43,30 @@ hook to forget:
 | a material's look | the BSPs it appears in | the whole BSP (see below) |
 | no bundle, or one of another state at open | each such BSP | the BSP |
 
+## While a game is played
+
+The background bake never runs while Studio's own game is booting or
+playing (Play, Walk here or Launch), where it made the game lag.
+`Auto::playing` follows `PlayState`:
+
+```text
+Play  ──> scheduler held (play_hold); a piece under way is stopped, stays dirty
+          lighting.bake.status phase: waiting_for_stop, foot line "Lighting out of date · waits for Stop"
+Stop  ──> dirty work: the World's "Lighting out of date · Bake ✕" chip (ask: true, phase: asking)
+          nothing dirty: the scheduler is let go, no chip
+chip  ──> Bake: resume, the work starts   |   Esc or ✕: nothing bakes until asked (phase: held)
+```
+
+It never starts a bake by itself after a Stop: only **Bake** (or
+`lighting.bake.auto {ask: "bake"}`), a Bake from the lens, or
+`lighting.bake.auto {enabled: true}` lets it go. Scans go on during Play, so
+edits made then are dirty when the chip comes. `lighting.bake.status` reports
+`playing`, `ask` and the phases `waiting_for_stop`, `asking` and `held`.
+Code: `light_bake_auto_tick`, `light_bake_ask_accept`,
+`light_bake_ask_dismiss`; the chip is `ui::play::lighting_chip`. Tests:
+`app::light_bake_auto::tests` (`play_holds_the_background_bake_…`,
+`stop_raises_the_ask_…`).
+
 ## What the baker can and cannot do
 
 It bakes whole BSPs, one at a time. A BSP's caches serve every edit that

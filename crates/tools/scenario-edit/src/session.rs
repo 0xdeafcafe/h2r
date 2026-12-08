@@ -67,22 +67,85 @@ struct Doc {
     /// The textured BSP and the placed objects' models, when the map's art
     /// could be read.
     scene: Option<Arc<Scene>>,
-    /// Each BSP's world for the native renderer, read with the scene
-    /// (`crate::native_view`), and why any BSP did not load.
+    /// The native renderer's art: each BSP's world (decoded textures and
+    /// lightmap pages, our bake), the placed objects' models and why any BSP
+    /// did not load. Not read when the map opens: the first caller that
+    /// draws it reads it ([`Doc::native_art`]), so a Studio whose World is
+    /// the game's picture holds none of it.
     #[cfg(feature = "native-preview")]
-    native: Arc<Vec<crate::native_view::NativeLoad>>,
+    native: std::sync::OnceLock<NativeArt>,
+    /// What [`Doc::native_art`] reads the native art with.
     #[cfg(feature = "native-preview")]
-    native_errors: Vec<(usize, String)>,
-    /// The placed objects' models for the native renderer: every palette
-    /// entry's and every placement's own tag, read with the native world.
-    #[cfg(feature = "native-preview")]
-    native_models: Arc<crate::native_view::NativeModels>,
+    native_plan: NativePlan,
     /// A new map (no disc base): `source.bytes` is its whole unedited file,
     /// and a package saved from it carries that file as its first layer.
     derived: bool,
     /// The map's tag memory as opened: its limit and its `+0x1c`; none for
     /// a cache type with no known limit.
     tag_memory: Option<(u32, u32)>,
+}
+
+/// The native renderer's art for an open map ([`Doc::native`]).
+#[cfg(feature = "native-preview")]
+#[derive(Clone, Default)]
+struct NativeArt {
+    loads: Arc<Vec<crate::native_view::NativeLoad>>,
+    errors: Vec<(usize, String)>,
+    /// Every palette entry's and every placement's own tag.
+    models: Arc<crate::native_view::NativeModels>,
+}
+
+/// What reads a [`NativeArt`]: whether the session builds art at all, the
+/// source executable's palette and where our bakes are.
+#[cfg(feature = "native-preview")]
+struct NativePlan {
+    build: bool,
+    palette: Option<crate::native_view::ScenePalette>,
+    bakes: Option<BakeRoots>,
+}
+
+#[cfg(feature = "native-preview")]
+impl Doc {
+    /// The native art, read on the first call: each BSP's world, its bake as
+    /// the game's loader takes it, and the placed objects' models.
+    fn native_art(&self) -> &NativeArt {
+        self.native.get_or_init(|| {
+            if !self.native_plan.build {
+                return NativeArt::default();
+            }
+            let mut map = match self.source.open() {
+                Ok(map) => map,
+                Err(e) => {
+                    return NativeArt {
+                        errors: vec![(0, format!("reading the map: {e}"))],
+                        ..NativeArt::default()
+                    };
+                }
+            };
+            let mut files = crate::scene::resource_files(&self.source);
+            let (mut loads, errors) = crate::native_view::read_all_with_palette(
+                &mut map,
+                &mut files,
+                self.native_plan.palette.as_ref(),
+            );
+            if let Some(roots) = &self.native_plan.bakes {
+                for load in &mut loads {
+                    load.retake_bake(&mut map, roots);
+                }
+            }
+            let markers = geometry::markers(&self.scenario);
+            let models = crate::native_view::NativeModels::read(
+                &mut map,
+                &mut files,
+                placed_objects(&self.scenario, &markers),
+            );
+            NativeArt {
+                loads: Arc::new(loads),
+                errors,
+                models: Arc::new(models),
+            }
+        })
+    }
 }
 
 /// A map shown read-only: triangles and markers with no scenario to edit
@@ -640,26 +703,43 @@ impl Session {
     }
 
     /// The open map's BSPs for the native renderer (none for a reference
-    /// map, or when scenes are not built), shared with the viewport.
+    /// map, or when scenes are not built), shared with the viewport. The
+    /// first call reads them; [`Self::native_loaded`] asks without.
     #[cfg(feature = "native-preview")]
     pub fn native_world(&self) -> Option<&Arc<Vec<crate::native_view::NativeLoad>>> {
-        self.doc.as_ref().map(|d| &d.native)
+        self.doc.as_ref().map(|d| &d.native_art().loads)
     }
 
-    /// Takes each native world's bake again from [`Self::bake_roots`] (a
-    /// background bake wrote a bundle and its live bounce): the Game mode
+    /// Whether the native art (worlds with their textures, lightmap pages
+    /// and bake, and the objects' models) is in memory. A map open reads
+    /// none; the first draw of the level does.
+    #[cfg(feature = "native-preview")]
+    pub fn native_loaded(&self) -> bool {
+        self.doc.as_ref().is_some_and(|d| d.native.get().is_some())
+    }
+
+    /// Takes each loaded native world's bake again from [`Self::bake_roots`]
+    /// (a background bake wrote a bundle and its live bounce): the Game mode
     /// binds the new one at the next upload, and a world that drew the
     /// no-bake path fades to it (`nobake::Fade`). Returns how many BSPs'
-    /// bakes changed; with any, [`Self::bake_rev`] moves on.
+    /// bakes changed; with any, [`Self::bake_rev`] moves on. With no native
+    /// art read, nothing is held to retake: the first read takes the bake
+    /// from the roots as they stand.
     #[cfg(feature = "native-preview")]
     pub fn retake_bakes(&mut self) -> std::result::Result<usize, String> {
         let roots = self.bake_roots.clone().ok_or("no bake roots")?;
         let Some(doc) = self.doc.as_mut() else { return Ok(0) };
+        doc.native_plan.bakes = Some(roots.clone());
+        if doc.native.get().is_none() {
+            return Ok(0);
+        }
         let mut level = doc.source.open().map_err(|e| format!("reading the map: {e}"))?;
         let mut changed = 0;
-        for load in Arc::make_mut(&mut doc.native).iter_mut() {
-            if load.retake_bake(&mut level, &roots) {
-                changed += 1;
+        if let Some(art) = doc.native.get_mut() {
+            for load in Arc::make_mut(&mut art.loads).iter_mut() {
+                if load.retake_bake(&mut level, &roots) {
+                    changed += 1;
+                }
             }
         }
         if changed > 0 {
@@ -674,28 +754,25 @@ impl Session {
         self.bake_rev
     }
 
-    /// The BSPs whose native world did not load, by index, and why.
+    /// The BSPs whose native world did not load, by index, and why (reads
+    /// the native art when it is not read yet).
     #[cfg(feature = "native-preview")]
     pub fn native_errors(&self) -> &[(usize, String)] {
-        self.doc.as_ref().map_or(&[], |d| &d.native_errors)
+        self.doc.as_ref().map_or(&[], |d| d.native_art().errors.as_slice())
     }
 
     /// The placed objects' models for the native renderer, shared with
     /// the viewport (none for a reference map, or when scenes are not
-    /// built).
+    /// built). The first call reads them with the native worlds.
     #[cfg(feature = "native-preview")]
     pub fn native_models(&self) -> Option<&Arc<crate::native_view::NativeModels>> {
-        self.doc.as_ref().map(|d| &d.native_models)
+        self.doc.as_ref().map(|d| &d.native_art().models)
     }
 
-    /// Whether a placement has a drawable model in this map.
+    /// Whether a placement has a drawable model in this map (the scene's:
+    /// asking never reads the native art).
     pub fn has_placement_model(&self, marker: &Marker) -> bool {
-        let has_model = self.scene().is_some_and(|s| s.model_of(marker).is_some());
-        #[cfg(feature = "native-preview")]
-        let has_model = has_model
-            || (self.native_world().is_some_and(|w| !w.is_empty())
-                && marker.object.is_some_and(|o| self.native_models().is_some_and(|n| n.of(o).is_some())));
-        has_model
+        self.scene().is_some_and(|s| s.model_of(marker).is_some())
     }
 
     /// Changes when another map (or none) is opened.
@@ -757,28 +834,32 @@ impl Session {
 
     /// Read the native models of object tags the markers place that were
     /// not read when the map opened, the same way
-    /// [`Self::read_new_objects`] reads their collision. Only a map with a
-    /// native world reads them; the viewport sees a new
+    /// [`Self::read_new_objects`] reads their collision. Only a map whose
+    /// native art is read reads them; the viewport sees a new
     /// [`Self::native_models`] and uploads it.
     #[cfg(feature = "native-preview")]
     fn read_new_models(&mut self) {
         let Some(doc) = self.doc.as_mut() else {
             return;
         };
-        if doc.native.is_empty() {
+        // Models are read with the native art: nothing to add before it.
+        let Some(art) = doc.native.get_mut() else {
+            return;
+        };
+        if art.loads.is_empty() {
             return;
         }
         let unread: Vec<TagId> = self
             .markers
             .iter()
             .filter_map(|m| m.object)
-            .filter(|&o| o != TagId::NULL && !doc.native_models.has_read(o))
+            .filter(|&o| o != TagId::NULL && !art.models.has_read(o))
             .collect();
         if unread.is_empty() {
             return;
         }
         let mut files = crate::scene::resource_files(&doc.source);
-        let models = std::sync::Arc::make_mut(&mut doc.native_models);
+        let models = std::sync::Arc::make_mut(&mut art.models);
         match doc.source.open() {
             Ok(mut map) => models.add(&mut map, &mut files, unread),
             Err(e) => models

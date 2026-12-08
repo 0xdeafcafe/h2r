@@ -18,6 +18,7 @@ other each read their own. A buffer is replaced only when it has to grow.
 |---|---|---|
 | Caster meshes (`sun_world::caster_meshes`) | One mesh per game view and object handle (`HeldCasters`); a caster posed as last frame is neither skinned nor written | its triangles outgrow the buffers (`sun_tiles_gpu::room`, a power of two); dropped after 32 calls unused, or on a new map or device |
 | Local lights' records and faces (`LocalShadowMaps::prepare`) | Two storage buffers, written whole each frame | the plan outgrows them; `Published::generation` changes only then, so the light passes' receiver groups (`light_gpu`, keyed on it) and the volumetrics' local group stay |
+| Local depth array (`LocalShadowMaps::prepare`) | One `Depth32F` 2D array at 1024 squared, at most 64 layers (`local_shadows::BYTE_BUDGET`, 256 MiB); a plan past that keeps its first-ranked lights | the need passes its layers (grown to the need rounded up to a multiple of 8, `local_shadows::grown`), or half of them or fewer were needed for 120 frames (`local_shadows::shrinks`) |
 | Local face rows (`SunDepth::face_writes`) | One uniform and group per face slot, written when its rows change (compared bit for bit, so rows holding a NaN match themselves) | more faces than ever before |
 | Local face depth (`SunDepth::record_faces`) | The layer itself | its rows, the world (vertices, ranges, an in-place edit, `sun_world::world_edited`) or the revisions of the casters whose sphere meets it change (`sun_world::sphere_meets`, `SunMesh::revision`) |
 | Clouds' params and groups (`Clouds::apply`) | One params buffer; inputs groups by depth texture and sky cube; pair groups by history slot | the targets are resized |
@@ -35,7 +36,7 @@ other each read their own. A buffer is replaced only when it has to grow.
 | Contact AO's inputs (`ContactAo::encode_with`) | The params block, depth view and both groups a depth target (4 kept); the params copied in from the arena ahead of the passes | the depth target, the half target or the pipelines change |
 | Reflections' view rows (`frame_graph::reflections`) | Staged in the submission's arena and copied in draw order | never |
 | Particle smoke (`Smoke::kept_shade`, `kept_splat_group`) | The shade's view block and group by target format and depth, the splat groups by particles, sprite and sampler; dropped after 8 views unused | a new depth, format or system |
-| World accumulation groups (`ProgramSet::accumulation_group`) | The last 4 a material, by every resource they bind | a target, page or sampler changes |
+| World accumulation groups (`ProgramSet::accumulation_group`) | Every group of the last 3 targets a material drew (a view's, the other eye's, one across a resize), by every resource they bind, whatever its page count | a target, page or sampler changes |
 
 A level with no sun (no bundle and no sun in its sky) skins no caster: `GpuWorld::sun_frame` takes the
 casters as a closure and calls it only for a frame that draws the

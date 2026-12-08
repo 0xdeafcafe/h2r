@@ -425,6 +425,7 @@ impl Sim {
                 }
                 Call::PlacementEdit { plan: Box::new(plan) }
             }
+            method::PLACEMENT_FILL => Call::PlacementFill,
             _ => unreachable!("only the registered edit methods"),
         };
         self.adopt_editor()?;

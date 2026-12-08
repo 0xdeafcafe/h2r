@@ -481,7 +481,13 @@ impl Studio {
             return Some(why);
         }
         if own_game || self.play.play.is_paired() {
-            return Some("game");
+            // With the game's picture on show, a frame is drawn for each new
+            // game frame (`Picture::pump` wakes the loop) and the window idles
+            // only while none comes in. Until its first frame, full rate.
+            let now = std::time::Instant::now();
+            if !app.pairing.picture.as_ref().is_some_and(|p| p.frame().is_some() && p.is_shown(now)) {
+                return Some("game");
+            }
         }
         if app.audition.is_playing() {
             return Some("sound");
@@ -1728,7 +1734,11 @@ impl Studio {
                 // shows the game only once it has one, and nothing else
                 // reads the ring before the Game panel draws.
                 if let Some(picture) = app.pairing.picture.as_mut() {
-                    picture.poll(std::time::Instant::now());
+                    let now = std::time::Instant::now();
+                    if map_visible {
+                        picture.show(now);
+                    }
+                    picture.poll(now);
                 }
                 let engine_picture = play.show_engine_picture(app);
                 if map_visible {

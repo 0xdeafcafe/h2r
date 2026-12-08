@@ -278,7 +278,10 @@ pub(super) fn foot(ui: &Ui, app: &mut App) {
             format!("{saved} \u{b7} {}", env::store(app).place(&map))
         }
     };
-    controls::readout(ui, &line, None);
+    // A long path ends in an ellipsis; the tooltip holds the whole line.
+    let room = ui.content_region_avail()[0].max(1.0);
+    controls::readout(ui, &controls::fit_text(ui, &line, room), None);
+    ui.set_item_tooltip(&line);
     // The level's lighting, kept current in the background (`app::light_bake_auto`).
     if let Some(words) = app.light_bake_words(crate::app::light_bake_auto::now_ms()) {
         controls::readout(ui, &words, Some(theme::DIM));

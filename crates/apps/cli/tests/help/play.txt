@@ -103,6 +103,7 @@ EDITOR OPTIONS
                         resume
   --editor-walkthrough  keep mission scripts running, with no AI and no
                         cutscenes
+  --editor-live-only    hold Dynamic lighting on its live path; never bake
   --bots <N>            seat N Clankers (1 to 15) in an --editor multiplayer
                         level
   --bot-difficulty <easy|normal|heroic|legendary|mixed>

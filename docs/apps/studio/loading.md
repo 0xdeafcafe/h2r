@@ -5,7 +5,12 @@ Code: `crates/apps/studio/src/app/loading.rs` (`App::start_open`, `App::poll_loa
 Switch: none (`Loads::background`, set by the window).
 
 Opening a level reads its scenario, structure, collision, pathfinding,
-textures and models: seconds on a large map. The window does that read on
+sky and object models: seconds on a large map. It reads no world textures,
+lightmap pages or bake: the World is the game's picture, and Studio reads the
+native art (`Session::native_world`, `native_models`: decoded textures,
+lightmap pages, our bake, the objects' models) the first time something draws
+the level itself (`view.snapshot`, `card.render`, the comparison view), once
+per open map (`Session::native_loaded`). The window does that read on
 a worker thread and stays live while it runs: it draws every frame, shows
 what it is reading, and takes the result between frames. The rule: nothing
 the read does touches the `App` or the `Session`; only the landing does,
