@@ -107,8 +107,6 @@ pub struct PlayUi {
     launch_search: String,
     /// The World source last taken up from or written to `App::frame`.
     world_seen: Source,
-    compare: bool,
-    wipe: f32,
     /// The VR workspace's scene picker: its search and tab.
     vr_picker: super::chain_row::LevelPicker,
 }
@@ -124,8 +122,6 @@ impl Default for PlayUi {
             preview_kind: None,
             launch_search: String::new(),
             world_seen: Source::Draft,
-            compare: false,
-            wipe: 0.5,
             vr_picker: Default::default(),
         }
     }
@@ -560,12 +556,10 @@ impl PlayUi {
         // Walk here and Launch are on the strip; a click on the Spartan's
         // picture takes control and Escape gives it back.
         let view = self.play.displayed_link(app);
-        let wipe = (self.compare && !app.pairing.input.captured() && !self.play.vr.on())
-            .then_some(&mut self.wipe);
         let still = view.paused
             || self.play.status.as_ref().is_some_and(|s| s.at.paused)
             || app.pairing.play_state == crate::play::warm::PlayState::Warm;
-        self.game_view.draw(ui, app, gpu, viewport, wipe, still, cancel, actions);
+        self.game_view.draw(ui, app, gpu, viewport, still, cancel, actions);
         self.walk_key(ui, app, ui.is_window_hovered());
         if viewport.hovered() || viewport.looking() {
             *hint = Some(viewport.tool_hint().unwrap_or_else(|| {
@@ -578,7 +572,7 @@ impl PlayUi {
 
     /// The game's details, in the Jobs drawer beside the edits waiting for
     /// it: what Play starts in, the game's own overlays, the session, bots,
-    /// player, VR bench and the renderer comparison.
+    /// player and VR bench.
     fn game_details(&mut self, ui: &Ui, app: &mut App) {
         let view = self.play.displayed_link(app);
         if view.own.is_none() && !view.paired {
@@ -592,7 +586,6 @@ impl PlayUi {
             overlay_menu(ui, app);
         }
         self.details(ui, app, &view);
-        super::controls::toggle(ui, "Compare renderers", "level-compare", &mut self.compare);
     }
 
     fn details(&mut self, ui: &Ui, app: &mut App, view: &LinkView) {
