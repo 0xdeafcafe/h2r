@@ -279,6 +279,10 @@ const WAIT_DEFAULT: Duration = Duration::from_secs(30);
 const WAIT_MAX: Duration = Duration::from_secs(600);
 const STEP_MAX: u64 = 1800;
 const SLICE_REFRESH: Duration = Duration::from_millis(20);
+/// How often an unmounted simulation, which has no tick to capture at,
+/// sends a live frame of its level to a subscriber (the editor reads the
+/// objects it stands there).
+const REST_CAPTURE: Duration = Duration::from_millis(250);
 
 /// The executor's handle. Cheap to clone; the game thread and every
 /// connection share one.
@@ -366,6 +370,8 @@ struct State {
     stepping: Option<u64>,
     /// When the status was last read between slices.
     slice_refresh: Option<Instant>,
+    /// The last live capture of an unmounted simulation ([`REST_CAPTURE`]).
+    rest_capture: Option<Instant>,
     ticks: u64,
     /// Ticks since the current map loaded.
     map_ticks: u64,
@@ -1054,6 +1060,7 @@ impl Agent {
         // No state lock: `sim.mount` calls this from inside a host method,
         // which runs with the lock held.
         let mount = &self.shared.mount;
+        crate::sim::calls::set_at_rest(on);
         if mount.unmounted.swap(on, Ordering::SeqCst) != on {
             // Ticks start again from here: not stale at once.
             *mount.remounted.lock().unwrap_or_else(|e| e.into_inner()) = (!on).then(Instant::now);
@@ -1162,6 +1169,13 @@ impl Agent {
         // A capture by time ends here too (the game may not be ticking).
         s.settle_capture();
         s.settle_held();
+        // An unmounted simulation has no tick boundary to capture at: a
+        // subscriber is sent the level as it stands, a few times a second.
+        if s.mount.unmounted() && s.live.active() && s.rest_capture.is_none_or(|t| t.elapsed() >= REST_CAPTURE) {
+            s.rest_capture = Some(Instant::now());
+            s.refresh(reader, Where::Slice);
+            s.capture_live(reader, None, true);
+        }
         // While ticking, the tick boundary does the reading; between
         // slices only queued requests that don't need a tick, and wall
         // clock timeouts. Once ticks stop (loading), read here, at most
