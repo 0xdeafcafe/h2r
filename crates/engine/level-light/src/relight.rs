@@ -129,8 +129,8 @@ impl LevelBake {
     /// What the world's upload binds (`level_world::Baked`): the bundle
     /// with the live bounce, or none (the no-bake path).
     pub fn into_baked(self) -> Option<native_render::level_world::Baked> {
-        let live = self.live;
-        self.chosen.bundle.map(|b| native_render::level_world::Baked { bundle: std::sync::Arc::new(b), live })
+        let (live, path) = (self.live, self.chosen.path);
+        self.chosen.bundle.map(|b| native_render::level_world::Baked { bundle: std::sync::Arc::new(b), live, path })
     }
 }
 

@@ -1735,9 +1735,10 @@ fn load_ready(
         if key.current() {
             crate::lightmap_state::live_refused(&name, key.index, live_why);
         }
-        (chosen.bundle.map(Arc::new), live, h3)
+        let path = chosen.path.clone();
+        (chosen.bundle.map(Arc::new), live, h3, path)
     };
-    let (bundle, live_bounce, h3_bundles) = bundle;
+    let (bundle, live_bounce, h3_bundles, bundle_path) = bundle;
     if key.current() {
         native_render::live_bounce::retire();
     }
@@ -1935,7 +1936,7 @@ fn load_ready(
         }
         // Our bundle, else the no-bake path's sky groups: the shared install
         // (`level_world::install_light`), which Studio's World view runs too.
-        let baked = bundle.as_ref().map(|b| native_render::level_world::Baked { bundle: Arc::clone(b), live: live_bounce.clone() });
+        let baked = bundle.as_ref().map(|b| native_render::level_world::Baked { bundle: Arc::clone(b), live: live_bounce.clone(), path: bundle_path.clone() });
         let light = native_render::level_world::install_light(&mut set, &device, &queue, &world, baked.as_ref(), unread_pages.as_deref(), || {
             native_render::level_world::sky_sun(&mut map, index)
         });

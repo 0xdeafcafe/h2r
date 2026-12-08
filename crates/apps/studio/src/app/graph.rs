@@ -441,6 +441,21 @@ pub struct Variant {
 pub const DEFAULT_LIMIT: usize = 50;
 
 impl Index {
+    /// Each tag a map holds with the file it reads, by name; `None` for a
+    /// map the Index does not have.
+    pub fn map_tags(&self, map: &str) -> Option<BTreeMap<TagKey, Option<String>>> {
+        let e = self.maps.get(map)?;
+        Some(
+            e.tags
+                .iter()
+                .map(|&(k, v)| {
+                    let variant = v.map(|v| self.names.variants[v as usize].clone());
+                    (self.names.keys[k as usize].clone(), variant)
+                })
+                .collect(),
+        )
+    }
+
     fn derive(&mut self) {
         self.take_pending_assets();
         debug_assert!(self.maps.keys().eq(self.names.maps.iter()));

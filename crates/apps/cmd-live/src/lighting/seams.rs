@@ -13,7 +13,7 @@ use tags::{DecodedTag, TagData, lighting::{LightmapLighting, bsp_lightmaps}, str
 
 static HELP: Help = Help {
     name: "h2 lighting seams",
-    usage: &["h2 lighting seams MAP [--bsp N] [--data DIR] [--disc ISO] [--tsv FILE]"],
+    usage: &["h2 lighting seams MAP [--bsp N] [--data DIR] [--disc ISO] [--tsv FILE] [--at X,Y,Z]"],
     summary: "Measure the lightmap steps across the world edges two triangles share, the newest baked bundle against the retail lightmap.",
     commands: &[],
     options: &[
@@ -21,18 +21,19 @@ static HELP: Help = Help {
         ("--data <DIR>", "the data root that holds the bundles (default: the data root)"),
         ("--disc <ISO>", "the disc to read (default: the repo disc)"),
         ("--tsv <FILE>", "also write every edge as a TSV row"),
+        ("--at <X,Y,Z>", "probe instead of measuring: retail coordinates; for each shared edge within 0.05 m, per point and side, the page UVs, the shade layer's 2x2 texels (raw [d,p], whether that side's chart covers them), V's raw 2x2 and the drawn shade"),
     ],
     sections: &[("NOTES", &[
         ("edges", "positions weld within 1e-4, a hard crease (vertex normals under 0.95) is left out, edges are taken across all pages"),
         ("points", "4 along each edge, 0.25 retail texel into each triangle, read at mip 0 as the arm reads"),
         ("units", "0 to 255: the bundle's ambient luminance through its transfer, the sun's drawn shade (the page's shade layer, else its baked V) times 255, the retail page's palette luminance"),
     ])],
-    examples: &["h2 lighting seams coagulation --bsp 0", "h2 lighting seams coagulation --tsv /tmp/seams.tsv"],
+    examples: &["h2 lighting seams coagulation --bsp 0", "h2 lighting seams coagulation --tsv /tmp/seams.tsv", "h2 lighting seams coagulation --bsp 0 --at 25.445,-93.748,1.162"],
     see: &["docs/engine/native-render/lighting/gpu-lightmaps.md"],
 };
 
 pub(super) fn run(mut args: impl Iterator<Item = String>) -> Result<()> {
-    let (mut map, mut bsp, mut data, mut disc, mut tsv) = (None, None, None, None, None);
+    let (mut map, mut bsp, mut data, mut disc, mut tsv, mut at) = (None, None, None, None, None, None);
     while let Some(arg) = args.next() {
         match arg.as_str() {
             "--help" | "-h" => {
@@ -42,6 +43,7 @@ pub(super) fn run(mut args: impl Iterator<Item = String>) -> Result<()> {
             "--data" if data.is_none() => data = Some(PathBuf::from(args.next().context("--data needs DIR")?)),
             "--disc" if disc.is_none() => disc = Some(PathBuf::from(args.next().context("--disc needs ISO")?)),
             "--tsv" if tsv.is_none() => tsv = Some(PathBuf::from(args.next().context("--tsv needs FILE")?)),
+            "--at" if at.is_none() => at = Some(parse_at(&args.next().context("--at needs X,Y,Z")?)?),
             _ if HELP.flags().contains(arg.as_str()) => return Err(HELP.error(format!("{arg} given twice"))),
             s if s.starts_with('-') => return Err(HELP.unknown(s)),
             _ if map.is_none() => map = Some(arg),
@@ -102,6 +104,10 @@ pub(super) fn run(mut args: impl Iterator<Item = String>) -> Result<()> {
         }
     }
 
+    if let Some(at) = at {
+        print!("{}", seam_measure::probe(&input.mesh, &bundle, &retail, at));
+        return Ok(());
+    }
     let edges = seam_measure::measure(&input.mesh, &bundle, &retail);
     println!("{} shared edges, {} points each; differences in 0 to 255 units (mean over an edge's points)", edges.len(), seam_measure::POINTS);
     print!("{}", seam_measure::table(&edges));
@@ -113,8 +119,20 @@ pub(super) fn run(mut args: impl Iterator<Item = String>) -> Result<()> {
     Ok(())
 }
 
+/// `X,Y,Z`, retail coordinates.
+fn parse_at(s: &str) -> Result<[f32; 3]> {
+    let v: Vec<f32> = s.split(',').map(|c| c.trim().parse::<f32>()).collect::<Result<_, _>>().with_context(|| format!("--at {s}: X,Y,Z numbers"))?;
+    <[f32; 3]>::try_from(v).map_err(|_| anyhow::anyhow!("--at {s}: needs three numbers X,Y,Z"))
+}
+
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn at_reads_three_numbers() {
+        assert_eq!(super::parse_at("25.445,-93.748, 1.162").unwrap(), [25.445, -93.748, 1.162]);
+        assert!(super::parse_at("1,2").is_err());
+    }
+
     #[test]
     fn help_documents_every_flag() {
         cli_help::assert_help_documented!(super::HELP, &[]);

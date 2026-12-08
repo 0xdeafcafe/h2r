@@ -5,8 +5,8 @@
 //! the retail page's own step. The mesh carries retail coordinates; each
 //! side's coordinate is mapped onto the bundle page as the arm does
 //! (`level_packs::lightmap_bundle::packed::page_uv`).
-use level_packs::lightmap_bundle::{Bundle, ChartRemap, Transfer, packed, rgb9e5_unpack, snorm8_unpack};
-use light_bake::receivers::{Mesh, MeshTri, SEAM_NORMAL, SEAM_WELD, settle_normal};
+use level_packs::lightmap_bundle::{Bundle, ChartRemap, Page, Shade, Transfer, packed, rgb9e5_unpack, snorm8_unpack};
+use light_bake::receivers::{Mesh, MeshTri, SEAM_NORMAL, SEAM_WELD, Vertex, settle_normal};
 use light_bake::{V3, dot};
 use std::collections::{BTreeMap, HashMap};
 
@@ -152,9 +152,7 @@ impl Sampler<'_> {
                     if v.len() != (sh.width * sh.height) as usize {
                         return None;
                     }
-                    let [x, y, w, h] = sh.crop.map(|c| c.max(0) as f32);
-                    let (w, h) = (w.max(1.0), h.max(1.0));
-                    let cuv = [buv[0] * p.width as f32 / w - x / w, buv[1] * p.height as f32 / h - y / h];
+                    let cuv = shade_cuv(p, sh, buv);
                     let d = bilinear(size, cuv, &|i| f32::from(v[i][0]) / 255.0);
                     let q = bilinear(size, cuv, &|i| f32::from(v[i][1]) / 255.0);
                     Some(level_packs::lightmap_bundle::irradiance::shade_of([d, q], 1.0, 0.5) * 255.0)
@@ -174,6 +172,23 @@ impl Sampler<'_> {
         };
         (ambient, sun, retail, baked_v)
     }
+}
+
+/// `buv` on the bundle page, in the shade layer's own coordinates: the
+/// crop's origin and size are page texels.
+fn shade_cuv(p: &Page, sh: &Shade, buv: [f32; 2]) -> [f32; 2] {
+    let [x, y, w, h] = sh.crop.map(|c| c.max(0) as f32);
+    let (w, h) = (w.max(1.0), h.max(1.0));
+    [buv[0] * p.width as f32 / w - x / w, buv[1] * p.height as f32 / h - y / h]
+}
+
+/// The four texels [`bilinear`] reads at `uv`, `(x, y)`: `00, 10, 01, 11`.
+fn taps(size: [u32; 2], uv: [f32; 2]) -> [[usize; 2]; 4] {
+    let (w, h) = (size[0].max(1) as usize, size[1].max(1) as usize);
+    let (x0, y0) = ((uv[0] * w as f32 - 0.5).floor(), (uv[1] * h as f32 - 0.5).floor());
+    let cl = |v: f32, n: usize| (v.max(0.0) as usize).min(n - 1);
+    let (xa, xb, ya, yb) = (cl(x0, w), cl(x0 + 1.0, w), cl(y0, h), cl(y0 + 1.0, h));
+    [[xa, ya], [xb, ya], [xa, yb], [xb, yb]]
 }
 
 /// The bilinear read of a `size` page at `uv`, texel centres at `+0.5`,
@@ -237,6 +252,17 @@ fn mean_abs(pairs: &[(f32, f32)]) -> f32 {
 /// luminance by page number; a page it lacks has no retail value.
 pub fn measure(mesh: &Mesh, bundle: &Bundle, retail: &BTreeMap<u32, RetailPage>) -> Vec<Edge> {
     let sampler = Sampler { bundle, retail };
+    let mut out = Vec::new();
+    for (i, e, j, f) in edge_pairs(mesh) {
+        if let Some(edge) = pair(&sampler, &mesh.tris[i], e, &mesh.tris[j], f) {
+            out.push(edge);
+        }
+    }
+    out
+}
+
+/// Every pair of triangles that share a world edge: `(tri, edge, tri, edge)`.
+fn edge_pairs(mesh: &Mesh) -> Vec<(usize, usize, usize, usize)> {
     let mut edges: HashMap<([i64; 3], [i64; 3]), Vec<(usize, usize)>> = HashMap::new();
     for (i, t) in mesh.tris.iter().enumerate() {
         if t.flat_normal().is_none() {
@@ -256,11 +282,8 @@ pub fn measure(mesh: &Mesh, bundle: &Bundle, retail: &BTreeMap<u32, RetailPage>)
         let sides = &edges[&key];
         for (n, &(i, e)) in sides.iter().enumerate() {
             for &(j, f) in &sides[n + 1..] {
-                if i == j {
-                    continue;
-                }
-                if let Some(edge) = pair(&sampler, &mesh.tris[i], e, &mesh.tris[j], f) {
-                    out.push(edge);
+                if i != j {
+                    out.push((i, e, j, f));
                 }
             }
         }
@@ -268,7 +291,16 @@ pub fn measure(mesh: &Mesh, bundle: &Bundle, retail: &BTreeMap<u32, RetailPage>)
     out
 }
 
-fn pair(s: &Sampler, ta: &MeshTri, e: usize, tb: &MeshTri, f: usize) -> Option<Edge> {
+/// A shared edge's two sides, oriented to run the same way.
+struct Geo {
+    a: [Vertex; 2],
+    b: [Vertex; 2],
+    /// Each triangle's third vertex's UV.
+    third: [[f32; 2]; 2],
+}
+
+/// `None` for a hard crease or a degenerate triangle.
+fn geometry(ta: &MeshTri, e: usize, tb: &MeshTri, f: usize) -> Option<Geo> {
     let (fa, fb) = (ta.flat_normal()?, tb.flat_normal()?);
     let a = [ta.v[e], ta.v[(e + 1) % 3]];
     let mut b = [tb.v[f], tb.v[(f + 1) % 3]];
@@ -276,10 +308,11 @@ fn pair(s: &Sampler, ta: &MeshTri, e: usize, tb: &MeshTri, f: usize) -> Option<E
         b.swap(0, 1);
     }
     let same_normal = (0..2).all(|k| dot(settle_normal(a[k].normal, fa), settle_normal(b[k].normal, fb)) >= SEAM_NORMAL);
-    if !same_normal {
-        return None;
-    }
-    let (ca, cb) = (ta.v[(e + 2) % 3].uv, tb.v[(f + 2) % 3].uv);
+    same_normal.then(|| Geo { a, b, third: [ta.v[(e + 2) % 3].uv, tb.v[(f + 2) % 3].uv] })
+}
+
+fn pair(s: &Sampler, ta: &MeshTri, e: usize, tb: &MeshTri, f: usize) -> Option<Edge> {
+    let Geo { a, b, third: [ca, cb] } = geometry(ta, e, tb, f)?;
     let sizes = [s.retail_size(ta.page).unwrap_or([1, 1]), s.retail_size(tb.page).unwrap_or([1, 1])];
     let (mut amb, mut sun, mut ret, mut bv) = (Vec::new(), Vec::new(), Vec::new(), Vec::new());
     for k in 0..POINTS {
@@ -314,6 +347,189 @@ fn pair(s: &Sampler, ta: &MeshTri, e: usize, tb: &MeshTri, f: usize) -> Option<E
         retail: mean_abs(&ret),
         sides: [side(&amb, 0), side(&amb, 1), side(&ret, 0), side(&ret, 1), side(&sun, 0), side(&sun, 1), side(&bv, 0), side(&bv, 1)],
     })
+}
+
+/// How near a shared edge must pass a probe point, in metres.
+pub const PROBE_RADIUS: f32 = 0.05;
+
+fn segment_distance(p: V3, a: V3, b: V3) -> f32 {
+    let ab: V3 = std::array::from_fn(|i| b[i] - a[i]);
+    let ap: V3 = std::array::from_fn(|i| p[i] - a[i]);
+    let len2 = dot(ab, ab);
+    let t = if len2 > 0.0 { (dot(ap, ab) / len2).clamp(0.0, 1.0) } else { 0.0 };
+    let q = lerp3(a, b, t);
+    let d: V3 = std::array::from_fn(|i| p[i] - q[i]);
+    dot(d, d).sqrt()
+}
+
+fn in_tri(uv: [f32; 2], t: &MeshTri) -> bool {
+    let [a, b, c] = [t.v[0].uv, t.v[1].uv, t.v[2].uv];
+    let cross = |p: [f32; 2], q: [f32; 2]| (q[0] - p[0]) * (uv[1] - p[1]) - (q[1] - p[1]) * (uv[0] - p[0]);
+    let (d0, d1, d2) = (cross(a, b), cross(b, c), cross(c, a));
+    let eps = 1e-7;
+    (d0 >= -eps && d1 >= -eps && d2 >= -eps) || (d0 <= eps && d1 <= eps && d2 <= eps)
+}
+
+/// What the bundle page's texel centre `centre` (page texels) belongs to,
+/// for a side whose chart is `chart`: the retail UV it maps to (through the
+/// page's repacked chart, if it lists any), and whether a triangle of that
+/// chart, of another chart, or none draws there.
+fn coverage(s: &Sampler, mesh: &Mesh, p: &Page, chart: u32, centre: [f32; 2]) -> String {
+    let bsize = [p.width, p.height];
+    let buv = [centre[0] / p.width.max(1) as f32, centre[1] / p.height.max(1) as f32];
+    let charts = s.charts(p.index);
+    let uv = if charts.is_empty() {
+        buv
+    } else {
+        let t = [centre[0].floor().max(0.0) as u32, centre[1].floor().max(0.0) as u32];
+        match charts.iter().find(|c| {
+            let [x0, y0, x1, y1] = c.placed();
+            t[0] >= x0 && t[0] < x1 && t[1] >= y0 && t[1] < y1
+        }) {
+            Some(c) => c.unmap_uv(buv, s.retail_size(p.index).unwrap_or(bsize), bsize),
+            None => return "no placed chart (gutter)".into(),
+        }
+    };
+    let mut own = false;
+    let mut other = None;
+    for t in mesh.tris.iter().filter(|t| t.page == p.index && in_tri(uv, t)) {
+        if t.chart == chart {
+            own = true;
+        } else {
+            other.get_or_insert(t.chart);
+        }
+    }
+    match (own, other) {
+        (true, _) => "covered by this chart".into(),
+        (false, Some(c)) => format!("covered by chart {c} only"),
+        (false, None) => "no triangle (gutter)".into(),
+    }
+}
+
+fn probe_side(s: &Sampler, mesh: &Mesh, tri: &MeshTri, uv: [f32; 2]) -> String {
+    let page = tri.page;
+    let mut out = format!("    page {page} chart {} retail uv ({:.5}, {:.5})\n", tri.chart, uv[0], uv[1]);
+    let (Some(p), Some(retail_size)) = (s.bundle.pages.iter().find(|p| p.index == page), s.retail_size(page)) else {
+        return out + "    page not in the bundle\n";
+    };
+    let bsize = [p.width, p.height];
+    let buv = packed::page_uv(&s.bundle.manifest.packed, page, uv, retail_size, bsize);
+    let listed = s.charts(page);
+    let chart = packed::chart_at(&listed, packed::retail_texel(uv, retail_size));
+    out += &format!(
+        "    bundle page {}x{} uv ({:.5}, {:.5}) = texel ({:.2}, {:.2}); remap {}\n",
+        p.width,
+        p.height,
+        buv[0],
+        buv[1],
+        buv[0] * p.width as f32,
+        buv[1] * p.height as f32,
+        match chart {
+            Some(c) => format!("chart rect {:?} at {:?} scale {}", c.rect, c.at, c.scale),
+            None if listed.is_empty() => "none (page lists no charts)".into(),
+            None => "NO CHART NEAR (uv kept)".into(),
+        }
+    );
+    let texels = (p.width * p.height) as usize;
+    match p.mips.first().and_then(|l| l.suns.first()) {
+        Some(v) if v.len() == texels => {
+            let t = taps(bsize, buv);
+            let raw = t.map(|[x, y]| v[y * p.width as usize + x][3]);
+            out += &format!(
+                "    V raw (i8) texels {:?} {:?} / {:?} {:?} = [{} {}; {} {}] -> {:.1}\n",
+                t[0],
+                t[1],
+                t[2],
+                t[3],
+                raw[0],
+                raw[1],
+                raw[2],
+                raw[3],
+                bilinear(bsize, buv, &|i| snorm8_unpack(v[i][3])) * 255.0
+            );
+        }
+        _ => out += "    V: no baked sun layer\n",
+    }
+    let Some(sh) = p.shade.as_ref() else {
+        return out + "    shade: the page has no shade layer (the arm draws V)\n";
+    };
+    let Some(layer) = sh.mips.first().and_then(|m| m.first()).filter(|l| l.len() == (sh.width * sh.height) as usize) else {
+        return out + "    shade: layer missing or the wrong size\n";
+    };
+    let ssize = [sh.width, sh.height];
+    let cuv = shade_cuv(p, sh, buv);
+    let [cx, cy, cw, ch] = sh.crop;
+    out += &format!(
+        "    shade crop [{cx} {cy} {cw} {ch}] size {}x{} cuv ({:.5}, {:.5}) = texel ({:.2}, {:.2})\n",
+        sh.width,
+        sh.height,
+        cuv[0],
+        cuv[1],
+        cuv[0] * sh.width as f32,
+        cuv[1] * sh.height as f32
+    );
+    for [x, y] in taps(ssize, cuv) {
+        let dp = layer[y * sh.width as usize + x];
+        // The texel centre in page texels, as the layer maps onto the crop.
+        let centre = [
+            cx as f32 + (x as f32 + 0.5) * cw.max(1) as f32 / sh.width.max(1) as f32,
+            cy as f32 + (y as f32 + 0.5) * ch.max(1) as f32 / sh.height.max(1) as f32,
+        ];
+        out += &format!(
+            "      shade texel ({x}, {y}) [d {}, p {}] page texel ({:.1}, {:.1}): {}\n",
+            dp[0],
+            dp[1],
+            centre[0],
+            centre[1],
+            coverage(s, mesh, p, tri.chart, centre)
+        );
+    }
+    let d = bilinear(ssize, cuv, &|i| f32::from(layer[i][0]) / 255.0);
+    let q = bilinear(ssize, cuv, &|i| f32::from(layer[i][1]) / 255.0);
+    out + &format!(
+        "    drawn shade {:.1} (d {:.3}, p {:.3})\n",
+        level_packs::lightmap_bundle::irradiance::shade_of([d, q], 1.0, 0.5) * 255.0,
+        d,
+        q
+    )
+}
+
+/// The shared edges within [`PROBE_RADIUS`] of retail point `at`: for each,
+/// per measured point and side, the retail and bundle page UVs, the shade
+/// layer's 2x2 texels with their raw `[d, p]` and whether that side's chart
+/// covers them, `V`'s raw 2x2 and the drawn shade.
+pub fn probe(mesh: &Mesh, bundle: &Bundle, retail: &BTreeMap<u32, RetailPage>, at: V3) -> String {
+    let sampler = Sampler { bundle, retail };
+    let mut out = String::new();
+    let mut n = 0;
+    for (i, e, j, f) in edge_pairs(mesh) {
+        let (ta, tb) = (&mesh.tris[i], &mesh.tris[j]);
+        let Some(g) = geometry(ta, e, tb, f) else { continue };
+        let dist = segment_distance(at, g.a[0].position, g.a[1].position);
+        if dist > PROBE_RADIUS {
+            continue;
+        }
+        n += 1;
+        let mid = lerp3(g.a[0].position, g.a[1].position, 0.5);
+        out += &format!(
+            "edge {n}: ({:.3}, {:.3}, {:.3}) {:.3} m from the point, pages {}/{} charts {}/{}\n",
+            mid[0], mid[1], mid[2], dist, ta.page, tb.page, ta.chart, tb.chart
+        );
+        let sizes = [sampler.retail_size(ta.page).unwrap_or([1, 1]), sampler.retail_size(tb.page).unwrap_or([1, 1])];
+        for k in 0..POINTS {
+            let t = (k as f32 + 0.5) / POINTS as f32;
+            let w = lerp3(g.a[0].position, g.a[1].position, t);
+            out += &format!("  point {k} (s {t:.3}), world ({:.3}, {:.3}, {:.3})\n", w[0], w[1], w[2]);
+            out += "   side a\n";
+            out += &probe_side(&sampler, mesh, ta, inward(g.a[0].uv, g.a[1].uv, g.third[0], t, sizes[0]));
+            out += "   side b\n";
+            out += &probe_side(&sampler, mesh, tb, inward(g.b[0].uv, g.b[1].uv, g.third[1], t, sizes[1]));
+        }
+    }
+    if n == 0 {
+        out = format!("no shared edge within {PROBE_RADIUS} m of ({:.3}, {:.3}, {:.3})\n", at[0], at[1], at[2]);
+    }
+    out
 }
 
 /// Median, 95th percentile and maximum of the finite values, and how many.
