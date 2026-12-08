@@ -30,11 +30,10 @@ pub fn survey(app: &App) -> Result<(Vec<Body>, Vec<String>), String> {
         .parts
         .iter()
         .map(|p| {
-            let (colour, coverage) = p
-                .texture
-                .and_then(|i| scene.textures.get(i))
-                .map_or(([0.5; 3], 1.0), |img| sky3d::picture_stats(&img.rgba));
-            SurveyPart { shader: p.shader.clone(), directions: p.directions.clone(), colour, coverage }
+            let img = p.texture.and_then(|i| scene.textures.get(i));
+            let (colour, coverage) = img.map_or(([0.5; 3], 1.0), |img| sky3d::picture_stats(&img.rgba));
+            let drawn = img.map_or_else(Vec::new, |img| sky3d::drawn_directions(&p.corners, &img.rgba, img.width, img.height));
+            SurveyPart { shader: p.shader.clone(), directions: p.directions.clone(), colour, coverage, drawn }
         })
         .collect();
     let (bodies, mut said) = sky3d::bodies_from_survey(&parts);
