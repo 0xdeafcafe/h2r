@@ -244,8 +244,8 @@ impl PictureMarks {
         &self.index
     }
 
-    /// The captions as last made, for the tests.
-    #[cfg(test)]
+    /// The captions as last made: the selection's label names it as its
+    /// caption does.
     pub(crate) fn labels(&self) -> &[mirror::Label] {
         &self.labels
     }
