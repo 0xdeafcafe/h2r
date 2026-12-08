@@ -72,6 +72,8 @@ pub fn results(
             VerifySpotResult {
                 spot: i,
                 trials: mine.len() as u32,
+                planned: planned.get(i).copied().unwrap_or(0) as u32,
+                running: false,
                 ok,
                 status: status.into(),
                 best: best(kind, &mine),

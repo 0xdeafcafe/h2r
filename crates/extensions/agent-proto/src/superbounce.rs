@@ -33,6 +33,10 @@ pub mod method {
     /// Stops the batch and lets go of the seat ([`super::VerifyReport`]).
     pub const VERIFY_CANCEL: &str = super::VERIFY_CANCEL;
 
+    /// Writes a finished batch's verdicts to the map's verified file when
+    /// it did not save itself ([`super::VerifyReport`]).
+    pub const VERIFY_SAVE: &str = super::VERIFY_SAVE;
+
     /// Files a bounce at a chain count for the first local player, as a
     /// real one would show it ([`super::MedalTestParams`],
     /// [`super::MedalTest`]).
@@ -58,6 +62,7 @@ pub mod method {
         VERIFY,
         VERIFY_STATUS,
         VERIFY_CANCEL,
+        VERIFY_SAVE,
         super::GHOSTS,
         super::GHOST_SHOW,
     ];
@@ -933,6 +938,10 @@ pub const VERIFY: &str = "superbounce.verify";
 pub const VERIFY_STATUS: &str = "superbounce.verify_status";
 /// `superbounce.verify_cancel`: stops the batch. An act; no params.
 pub const VERIFY_CANCEL: &str = "superbounce.verify_cancel";
+/// `superbounce.verify_save`: writes the finished batch's verdicts to the
+/// map's verified file (a batch started with `save: false` writes nothing
+/// itself). An act; no params; answers with the report, `saved` set.
+pub const VERIFY_SAVE: &str = "superbounce.verify_save";
 
 /// An explicit spot to try, instead of the scan's by index.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
@@ -974,6 +983,19 @@ pub struct VerifyParams {
     /// Explicit spots instead of the scan's.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub points: Option<Vec<VerifyPoint>>,
+    /// The scan's spots of that kind whose stand is within 0.1 world units
+    /// of one of these points: a way to name spots another tool lists by
+    /// place (Studio's Simulations) without knowing the scan's order. Not
+    /// with `spots` or `points`; a point that matches none is refused.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub near: Option<Vec<[f32; 3]>>,
+    /// Run the trials on this many seats at once (1 to 15 bots), one
+    /// Spartan a spot, or a trial when the spots are fewer: the bots the
+    /// game already seats are used first, the rest are seated (`bots.add`'s
+    /// gate: a game this console hosts) and taken off at the end. Not with
+    /// `seat`; not with `route`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub seats: Option<u32>,
     /// With no `spots` or `points`: this many of the scan's, best first
     /// (default 12).
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -1101,6 +1123,9 @@ pub struct VerifyStarted {
     pub estimated_ticks: u64,
     /// Nothing runs: `dry_run` was set.
     pub dry_run: bool,
+    /// The seats the trials run on, by name (one without `seats`).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub seats: Vec<String>,
 }
 
 /// `superbounce.verify_status`'s params.
@@ -1232,6 +1257,12 @@ pub struct VerifySpotResult {
     /// Index into the batch's `spots`.
     pub spot: usize,
     pub trials: u32,
+    /// The trials planned for the spot.
+    #[serde(default)]
+    pub planned: u32,
+    /// A seat is trying the spot now.
+    #[serde(default)]
+    pub running: bool,
     pub ok: u32,
     /// `proven` (one worked), `failed` (all were tried and none did),
     /// `untried` (the batch ended first).
@@ -1242,6 +1273,26 @@ pub struct VerifySpotResult {
     /// `not_primed`, `missed`, `too_slow`, `no_bounce`, ...).
     #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
     pub why: std::collections::BTreeMap<String, u32>,
+}
+
+/// One seat of a batch, as `superbounce.verify_status` reports it.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct VerifySeat {
+    /// The seat's name: `player.<n>` or a bot's gamertag.
+    pub name: String,
+    /// The trial it runs now, and that trial's spot (index into `spots`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub trial: Option<usize>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub spot: Option<usize>,
+    /// Its phase (`in`, `release`, `out`, `fall`, `after`, a route's step,
+    /// or `joining` while a bot seated for the batch has no player yet).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub phase: Option<String>,
+    /// Trials it has finished.
+    pub done: usize,
+    /// Trials still queued for it.
+    pub queued: usize,
 }
 
 /// `superbounce.verify_status`'s result (and `superbounce.verify_cancel`'s).
@@ -1263,6 +1314,9 @@ pub struct VerifyReport {
     /// The trial running and its phase.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub current: Option<String>,
+    /// Each seat and what it does now.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub seats: Vec<VerifySeat>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub spots: Vec<VerifySpot>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -1672,6 +1726,7 @@ mod tests {
                 VERIFY,
                 VERIFY_STATUS,
                 VERIFY_CANCEL,
+                VERIFY_SAVE,
                 GHOSTS,
                 GHOST_SHOW,
             ]
