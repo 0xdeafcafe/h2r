@@ -70,6 +70,18 @@ places are split side by side or one over the other.
 | Close a tab (the cross at the strip's right) | The panel hides and keeps its place |
 | A floating panel's title | Drag to move, the corner to size, the layers button to dock it back, the cross to close it |
 
+A place with two or more of the Map home's tools shows them as a **rail**
+(`rail_tools`, `rail_rect` in `ui/frame/docking.rs`):
+
+| Rail | Rule |
+|---|---|
+| Look | A strip of icon buttons, one a tool, along the place's outer edge; the front tool's icon is lit and a tooltip names the tool |
+| Click | Brings the tool to the front of its place and picks it for the map (`choose_level_tab`, so the shortcuts and `chain.layout {level_tab}` agree) |
+| Drag, right-click | Move the tool like a tab; the tab menu |
+| Side | The edge of the place nearer the window's edge, so the rail follows the place to the left or the right |
+| Strip | None where a rail is: the tool's name heads its body; another panel of the place (the Inspector) is a tab in a strip over it |
+| Moving | A tool dragged to another place leaves this rail and joins that place's rail, or is a tab there while it is the only tool |
+
 A drag shows where the panel would land: the place or the half of it is
 filled, and let go at once. A place with more tabs than fit shows the
 rest under `+n`. A divider drags the share of the two places it parts; a

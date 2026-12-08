@@ -17,7 +17,7 @@ pub(crate) mod forge_palette;
 mod forge_thumbnails;
 mod game_view;
 pub mod game_window;
-mod frame;
+pub(crate) mod frame;
 mod level_assets;
 mod level_editors;
 mod inspect;

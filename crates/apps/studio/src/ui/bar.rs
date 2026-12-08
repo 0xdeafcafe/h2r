@@ -29,10 +29,6 @@ pub(super) const fn height() -> f32 {
     theme::BAR
 }
 
-/// The room the breadcrumbs keep between the package controls and the
-/// game menu before the menu is hidden.
-const CHAIN_MIN: f32 = 220.0;
-
 /// What the Maps picker draws its cards with: its search and group, the
 /// levels' pictures and the GPU they load on.
 pub(super) struct LevelMenu<'a, 'g> {
@@ -123,16 +119,10 @@ pub(super) fn draw(
             ui.same_line();
             live_menu(ui, app, actions);
             super::package_bar::draw(ui, app, play, &view, dialogs, actions);
-            let crumbs = if app.frame.home {
-                Vec::new()
-            } else {
-                super::chain_row::links(app)
-            };
-            let chain_reserve = if crumbs.is_empty() { 0.0 } else { CHAIN_MIN };
-            let show_link = width - session_width - update_width - nav_width - chain_reserve > 2.0 * EDGE;
+            // The chain's links are on the document row (`document_tabs`):
+            // the bar holds menus only.
+            let show_link = width - session_width - update_width - nav_width > 2.0 * EDGE;
             let link_start = width - EDGE - if show_link { session_width } else { 0.0 };
-            let end = if show_link { link_start - update_width } else { width - EDGE };
-            super::chain_row::draw(ui, app, &crumbs, end - spacing);
             controls::bar_bottom_rule(ui);
             if !show_link {
                 ui.set_item_tooltip(controls::tooltip(&view.text));

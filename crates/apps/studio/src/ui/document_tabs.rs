@@ -1,4 +1,4 @@
-//! The one tab strip below the global bar: the Map | Tags switch between
+//! The one tab strip below the global bar: the World | Tags switch between
 //! the two homes at its left, a divider, then the open shell documents in
 //! shell.tabs order (docs/apps/studio/studio-redesign.md, "Two homes").
 //! The level menu is on the global bar (`bar::draw`).
@@ -15,8 +15,10 @@ use crate::theme;
 
 pub(super) const WINDOW: &str = "##document-tabs";
 /// The switch's two words: the Map home and the Tags home.
-const MAP_HOME: &str = "Scenario";
+const MAP_HOME: &str = "World";
 const TAGS_HOME: &str = "Tags";
+/// The strip's width under which the chain's links are left out.
+const CHAIN_NEEDS: f32 = 640.0;
 /// The gap after the switch, with the divider in its middle.
 const HOME_RULE: f32 = 13.0;
 
@@ -42,6 +44,7 @@ fn visible(widths: &[f32], front: usize, room: f32) -> Range<usize> {
 
 /// Draw the home switch and the tabs. An empty Home has no strip.
 pub(super) fn draw(ui: &Ui, app: &mut App, top: f32, actions: &mut Vec<Action>) -> f32 {
+    app.frame.hovered = None;
     if app.frame.home && app.tabs().is_empty() {
         return 0.0;
     }
@@ -63,6 +66,12 @@ pub(super) fn draw(ui: &Ui, app: &mut App, top: f32, actions: &mut Vec<Action>) 
     )
     .build(|| {
         let mut room = ui.content_region_avail()[0];
+        // The chain's links keep the strip's right end, when it is wide
+        // enough for both; the tabs overflow into the +n menu before they
+        // take the links' room or leave the window.
+        let crumbs = if app.frame.home { Vec::new() } else { super::chain_row::links(app) };
+        let chain_w = if crumbs.is_empty() || room < CHAIN_NEEDS { 0.0 } else { (room * 0.3).clamp(120.0, 260.0).round() };
+        room -= chain_w;
         let docs = app.tabs();
         // The switch leads the strip: Map (while a map is open), then Tags.
         let map_at = docs.iter().position(|tab| tab.doc == Doc::Map);
@@ -165,7 +174,7 @@ pub(super) fn draw(ui: &Ui, app: &mut App, top: f32, actions: &mut Vec<Action>) 
             visible(
                 &widths,
                 active,
-                room - controls::menu_width(ui, "Documents"),
+                room - controls::menu_width(ui, "+99"),
             )
         } else {
             0..docs.len()
@@ -221,7 +230,8 @@ pub(super) fn draw(ui: &Ui, app: &mut App, top: f32, actions: &mut Vec<Action>) 
             if !first {
                 ui.same_line();
             }
-            let picked = controls::rich_menu(ui, "Documents", "document-overflow", "All open documents", || {
+            let hidden = docs.len() - shown.len();
+            let picked = controls::rich_menu(ui, &format!("+{hidden}"), "document-overflow", "All open documents", || {
                 docs.iter()
                     .zip(&marks)
                     .map(|(tab, (glyph, chip))| {
@@ -243,6 +253,11 @@ pub(super) fn draw(ui: &Ui, app: &mut App, top: f32, actions: &mut Vec<Action>) 
             if let Some(doc) = picked {
                 actions.push(Action::FocusDoc(doc));
             }
+        }
+        if chain_w > 0.0 {
+            let right = ui.window_size()[0] - super::bar::EDGE;
+            ui.same_line_with_pos(right - chain_w);
+            super::chain_row::draw(ui, app, &crumbs, right);
         }
         if let Some(doc) = pin {
             app.pin_doc(doc);
