@@ -132,21 +132,25 @@ triangles and the start gate's census) and gives each problem with its
 target, and each game type's readiness:
 
 - the bots' mesh is there (`app::bot_nav`'s load, read or built in
-  memory), and every starting location, item and flag stands on it:
-  over a polygon, from 0.1 units under its floor to 1 over it
-  (`locate`);
-- every starting location reaches every other along the mesh's links,
-  per team and across;
+  memory), and every starting location stands on it: over a polygon, from
+  0.1 units under its floor to 1 over it, or within 1 unit beside its
+  outline (`locate`; the mesh stops short of walls and retail starts hug
+  them). An item or flag off the floor is info;
+- a starting location cut off from every other (no link either way) is a
+  problem. One the others cannot walk to but that links to one (a ledge,
+  a pit a drop leads into) is info;
 - islands of the mesh no starting location reaches, grouped by their
   links (`MIN_ISLAND_AREA`, 1 square unit or more), and links from the
-  reached mesh into polygons with no way back, one per trap (a drop off a
-  ledge into a pit). A retail map has both by design (a ledge reached by
-  a jump or a grenade, a drop), so they are `Report::info`: never a
-  problem, not in the panel, a dim blue dot in the viewport. An island
+  reached mesh into polygons with no way back (a drop off a ledge into a
+  pit). A retail map has both by design, so they are info. An island
   with a netgame flag on it is a problem;
 - lines between the eyes (0.6 units up) of starting locations of two
-  different teams (a neutral start is on no side), at most 40 units apart, through the level collision's
-  triangles, for spawns in sight of each other;
+  different teams (a neutral start is on no side), at most 40 units
+  apart, through the level collision's triangles. Retail maps put
+  opposing starts in sight (Headlong has 1768 pairs), so these are info.
+
+`Report::info` holds what a retail map has by design: never a problem,
+not in the panel, a dim blue dot in the viewport.
 - what each built-in game type needs that the map lacks: the start
   gate's check on the census of the scenario's flags and starting
   locations for teams 0 and 1 ([rules-start-gate.md](../../formats/rules/rules-start-gate.md);

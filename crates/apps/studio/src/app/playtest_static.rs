@@ -50,6 +50,10 @@ pub const STAND_ABOVE: f32 = 1.0;
 /// How far under the floor it may be (a marker sunk into it), as the
 /// bots' own `NavMesh::locate` allows.
 pub const STAND_BELOW: f32 = 0.1;
+/// How far beside a polygon's outline (world units, along the floor) a
+/// placement may stand and still be on it: the bots' mesh stops short of
+/// walls, and retail starts hug them.
+pub const STAND_BESIDE: f32 = 1.0;
 /// The eye's height over a starting location, for sight lines.
 pub const EYE: f32 = 0.6;
 /// Starting locations farther apart than this (world units) are not
@@ -256,7 +260,7 @@ pub struct Report {
     /// What the mesh shows that a retail map has by design, never a
     /// problem: islands outside the map (`BotPoly::out_of_map`), islands in
     /// it no start walks to (a ledge reached by a jump or a grenade) with no
-    /// flag on them, and one-way links (drops, jumps). Islands are at least
+    /// flag on them, one-way links (drops, jumps), off-floor items and flags, starts the others cannot walk to but that link to one, and opposing starts in sight. Islands are at least
     /// [`MIN_ISLAND_AREA`] square units. The viewport draws them as dim dots.
     pub info: Vec<Problem>,
     pub ready: Vec<Ready>,
@@ -338,6 +342,11 @@ impl Report {
         self.ready.iter().find(|r| r.game_type == name)
     }
 
+    /// The info findings of one kind.
+    pub fn info_of(&self, kind: Kind) -> impl Iterator<Item = &Problem> {
+        self.info.iter().filter(move |p| p.kind == kind)
+    }
+
     /// The problems of one kind.
     pub fn of(&self, kind: Kind) -> impl Iterator<Item = &Problem> {
         self.problems.iter().filter(move |p| p.kind == kind)
@@ -371,7 +380,7 @@ pub fn check(layout: &Layout) -> Report {
         }
         Ok(nav) => Some(mesh_checks(layout, nav, &mut problems, &mut info)),
     };
-    sight(layout, &mut problems);
+    sight(layout, &mut info);
     let ready = readiness(layout, on_mesh);
     let superbounce = match layout.mesh {
         Ok(nav) if on_mesh.is_some() => Some(Superbounce::of(nav)),
@@ -385,7 +394,8 @@ pub fn check(layout: &Layout) -> Report {
 /// The polygon `p` stands on: over its outline, from [`STAND_BELOW`]
 /// under its plane to [`STAND_ABOVE`] over it; the nearest such floor.
 pub fn locate(nav: &BotNav, p: Vec3) -> Option<usize> {
-    nav.polys
+    let over = nav
+        .polys
         .iter()
         .enumerate()
         .filter_map(|(i, poly)| {
@@ -395,7 +405,45 @@ pub fn locate(nav: &BotNav, p: Vec3) -> Option<usize> {
                 .then_some((h.abs(), i))
         })
         .min_by(|a, b| a.0.total_cmp(&b.0))
+        .map(|(_, i)| i);
+    over.or_else(|| beside(nav, p))
+}
+
+/// The polygon nearest `p` along the floor, within [`STAND_BESIDE`] of its
+/// outline and at a standing height over its plane.
+fn beside(nav: &BotNav, p: Vec3) -> Option<usize> {
+    nav.polys
+        .iter()
+        .enumerate()
+        .filter_map(|(i, poly)| {
+            let first = *poly.verts.first()?;
+            let h = dot(poly.normal, sub(p, first));
+            if !(-STAND_BELOW..=STAND_ABOVE).contains(&h) {
+                return None;
+            }
+            let d = edge_distance(&poly.verts, p);
+            (d <= STAND_BESIDE).then_some((d, i))
+        })
+        .min_by(|a, b| a.0.total_cmp(&b.0))
         .map(|(_, i)| i)
+}
+
+/// The distance from `p` to a ring's outline, along the floor (x and y).
+fn edge_distance(ring: &[Vec3], p: Vec3) -> f32 {
+    let mut best = f32::INFINITY;
+    for (i, a) in ring.iter().enumerate() {
+        let b = ring[(i + 1) % ring.len()];
+        let (ex, ey) = (b[0] - a[0], b[1] - a[1]);
+        let len2 = ex * ex + ey * ey;
+        let t = if len2 > 1e-12 {
+            (((p[0] - a[0]) * ex + (p[1] - a[1]) * ey) / len2).clamp(0.0, 1.0)
+        } else {
+            0.0
+        };
+        let (dx, dy) = (p[0] - (a[0] + t * ex), p[1] - (a[1] + t * ey));
+        best = best.min((dx * dx + dy * dy).sqrt());
+    }
+    best
 }
 
 /// How far `p` is over `poly`'s plane, when it is over the outline.
@@ -449,6 +497,31 @@ impl Graph {
             }
         }
         seen
+    }
+
+    /// Each polygon's weakly connected component: the links taken either
+    /// way.
+    fn weak(&self) -> Vec<usize> {
+        let n = self.both.len();
+        let mut comp = vec![usize::MAX; n];
+        let mut next = 0;
+        for s in 0..n {
+            if comp[s] != usize::MAX {
+                continue;
+            }
+            comp[s] = next;
+            let mut stack = vec![s];
+            while let Some(v) = stack.pop() {
+                for &w in &self.both[v] {
+                    if comp[w] == usize::MAX {
+                        comp[w] = next;
+                        stack.push(w);
+                    }
+                }
+            }
+            next += 1;
+        }
+        comp
     }
 
     /// Each polygon's strongly connected component (Kosaraju, without
@@ -563,7 +636,7 @@ fn mesh_checks(
             match locate(nav, p.at) {
                 Some(poly) if block == BlockKind::StartingLocations => starts.push((p.index, poly)),
                 Some(_) => {}
-                None => out.push(Problem {
+                None => (if block == BlockKind::StartingLocations { &mut *out } else { &mut *info }).push(Problem {
                     kind: Kind::OffMesh,
                     text: format!(
                         "{what} {} at {} stands on no polygon of the bots' mesh",
@@ -582,14 +655,21 @@ fn mesh_checks(
     }
     let graph = Graph::new(nav);
     let reach: Vec<Vec<bool>> = starts.iter().map(|&(_, poly)| graph.reach(poly)).collect();
-    for (i, &(a, _)) in starts.iter().enumerate() {
+    let weak = graph.weak();
+    for (i, &(a, a_poly)) in starts.iter().enumerate() {
         let missed: Vec<usize> = starts
             .iter()
             .filter(|&&(b, poly)| b != a && !reach[i][poly])
             .map(|&(b, _)| b)
             .collect();
         if !missed.is_empty() {
-            out.push(Problem {
+            // A retail map has starts the others cannot walk to (a ledge, a
+            // pit, a room a drop leads out of); only a start with no link
+            // to any other start, either way, is a problem.
+            let cut_off = !starts
+                .iter()
+                .any(|&(b, poly)| b != a && weak[poly] == weak[a_poly]);
+            (if cut_off { &mut *out } else { &mut *info }).push(Problem {
                 kind: Kind::Unreachable,
                 text: format!(
                     "starting location {a} cannot reach {} along the bots' mesh",
@@ -736,6 +816,8 @@ pub fn clear(blockers: &[[Vec3; 3]], a: Vec3, b: Vec3) -> bool {
 }
 
 fn sight(layout: &Layout, out: &mut Vec<Problem>) {
+    // Retail maps put opposing starts in sight of each other (Headlong's
+    // 1768 pairs), so these are info.
     let eye = |p: Vec3| [p[0], p[1], p[2] + EYE];
     for (i, a) in layout.starts.iter().enumerate() {
         for b in &layout.starts[i + 1..] {
@@ -1424,15 +1506,22 @@ mod tests {
             team: None,
         });
         let r = check(&l);
+        // An off-floor start is a problem; an item or flag is info.
         let off: Vec<_> = r.of(Kind::OffMesh).map(|p| p.target).collect();
+        assert_eq!(off, [Some(Target::Placement(BlockKind::StartingLocations, 1))]);
+        let off: Vec<_> = r.info_of(Kind::OffMesh).map(|p| p.target).collect();
         assert_eq!(
             off,
             [
-                Some(Target::Placement(BlockKind::StartingLocations, 1)),
                 Some(Target::Placement(BlockKind::NetgameEquipment, 0)),
                 Some(Target::Placement(BlockKind::NetgameFlags, 2)),
             ]
         );
+        // Beside the mesh, within `STAND_BESIDE` of its edge, is on it; a
+        // start sunk or floating past the tolerances is not.
+        assert!(locate(&nav, [-0.5, 5.0, 0.0]).is_some());
+        assert!(locate(&nav, [-1.5, 5.0, 0.0]).is_none());
+        assert!(locate(&nav, [-0.5, 5.0, 3.0]).is_none());
         // One start on the mesh is too few for any game type.
         let slayer = r.ready_for("Slayer").unwrap();
         assert!(!slayer.ok);
@@ -1478,10 +1567,14 @@ mod tests {
             &[],
         );
         let r = check(&l);
+        // Only the start cut off from every other is a problem; 0 and 1
+        // link to each other, so their miss of start 2 is info.
         let unreachable: Vec<_> = r.of(Kind::Unreachable).map(|p| p.text.as_str()).collect();
-        assert_eq!(unreachable.len(), 3, "{unreachable:?}");
-        assert!(unreachable[0].contains("cannot reach starting location 2"));
-        assert!(unreachable[2].contains("cannot reach starting locations 0, 1"));
+        assert_eq!(unreachable.len(), 1, "{unreachable:?}");
+        assert!(unreachable[0].contains("cannot reach starting locations 0, 1"));
+        let seen: Vec<_> = r.info_of(Kind::Unreachable).map(|p| p.text.as_str()).collect();
+        assert_eq!(seen.len(), 2, "{seen:?}");
+        assert!(seen[0].contains("cannot reach starting location 2"));
         assert_eq!(r.of(Kind::Island).count(), 0);
     }
 
@@ -1514,7 +1607,7 @@ mod tests {
     }
 
     #[test]
-    fn opposing_starts_in_sight_are_found_and_a_wall_or_a_team_hides_them() {
+    fn opposing_starts_in_sight_are_info_and_a_wall_or_a_team_hides_them() {
         let nav = hall();
         // 0 and 1 are on one side of the wall at x 15, 2 on the other.
         let starts = vec![
@@ -1523,26 +1616,26 @@ mod tests {
             start(2, 25.0, 5.0, Some(1)),
         ];
         let r = check(&layout(&nav, starts.clone(), &[]));
-        let seen: Vec<_> = r.of(Kind::InSight).map(|p| p.target).collect();
+        let seen: Vec<_> = r.info_of(Kind::InSight).map(|p| p.target).collect();
         assert_eq!(
             seen,
             [Some(Target::Placement(BlockKind::StartingLocations, 0))]
         );
         assert!(
-            r.problems[0].text.contains("0 and 1"),
+            r.info[0].text.contains("0 and 1"),
             "{}",
-            r.problems[0].text
+            r.info[0].text
         );
 
         // The same team: no problem.
         let mut same = starts.clone();
         same[1].team = Some(0);
-        assert_eq!(check(&layout(&nav, same, &[])).of(Kind::InSight).count(), 0);
+        assert_eq!(check(&layout(&nav, same, &[])).info_of(Kind::InSight).count(), 0);
 
         // With no wall, 0 sees 2 as well; 1 and 2 are one team.
         let mut l = layout(&nav, starts, &[]);
         l.blockers.clear();
-        assert_eq!(check(&l).of(Kind::InSight).count(), 2);
+        assert_eq!(check(&l).info_of(Kind::InSight).count(), 2);
 
         // Neutral starts are on no side: all in sight, none opposed.
         let neutral = vec![
@@ -1552,7 +1645,7 @@ mod tests {
         ];
         let mut l = layout(&nav, neutral, &[]);
         l.blockers.clear();
-        assert_eq!(check(&l).of(Kind::InSight).count(), 0);
+        assert_eq!(check(&l).info_of(Kind::InSight).count(), 0);
         assert!(clear(&[], [0.0; 3], [1.0, 0.0, 0.0]));
         assert!(!clear(&wall(), [5.0, 5.0, 1.0], [25.0, 5.0, 1.0]));
     }
