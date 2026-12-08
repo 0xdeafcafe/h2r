@@ -550,8 +550,9 @@ impl PlayUi {
         gpu: &mut Gpu<'_>,
         viewport: &mut ViewportView,
         hint: &mut Option<String>,
+        cancel: bool,
+        actions: &mut Vec<crate::app::Action>,
     ) {
-        viewport.hide_surface();
         // One home per control (docs/apps/studio/frame.md, "One World"):
         // Shading and Lighting are in View, the camera in Camera, and the
         // game's details in the Jobs drawer (`PlayUi::game_details`).
@@ -564,9 +565,13 @@ impl PlayUi {
         let still = view.paused
             || self.play.status.as_ref().is_some_and(|s| s.at.paused)
             || app.pairing.play_state == crate::play::warm::PlayState::Warm;
-        self.game_view.draw(ui, app, &header, gpu, viewport, wipe, still);
+        self.game_view.draw(ui, app, &header, gpu, viewport, wipe, still, cancel, actions);
         self.walk_key(ui, app, ui.is_window_hovered());
-        if let Some(armed) = viewport.tool_hint() && ui.is_window_hovered() {
+        if viewport.hovered() || viewport.looking() {
+            *hint = Some(viewport.tool_hint().unwrap_or_else(|| {
+                "RMB look and fly · Alt+LMB orbit · MMB drag pan, click pie · Shift+A add · G R S transform".into()
+            }));
+        } else if let Some(armed) = viewport.tool_hint() && ui.is_window_hovered() {
             *hint = Some(armed);
         }
     }

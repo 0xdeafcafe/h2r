@@ -4,12 +4,11 @@
 //! as a texture once per pair and drawn with no copy; a ring frame is
 //! uploaded to a texture of the panel's own (`play::picture`).
 //!
-//! With a pose Studio sent (Free and Editor cameras), the picture is
-//! edited like the viewport: the viewport's toolbar sits over it, and its
-//! tools (select, the gizmo, place, draw a trigger volume, delete,
-//! duplicate, what is shown) take the picture's clicks through the same
-//! code (`viewport::tools`) while the game does not hold the input
-//! (docs/apps/studio/game-view.md, "Editing in the panel"). An armed Forge
+//! With a pose Studio sent (the Placed and Free cams), the picture is the
+//! World's one editing surface: `ViewportView::draw` draws every overlay
+//! over it with the pose's camera and runs every tool's input on it while
+//! the game does not hold the input (docs/apps/studio/game-view.md,
+//! "Editing in the panel"). An armed Forge
 //! palette item is one of those tools; without a pose (Player, or an
 //! attached game) its ray comes from the game's camera sample for the
 //! displayed frame instead.
@@ -27,7 +26,7 @@ use crate::play::camera::Mode;
 use crate::play::input::{Frame, PadSample};
 use crate::play::picture::{Frame as PictureFrame, Picture, State, Stats, SurfaceFrame, SurfacePair};
 use crate::theme;
-use crate::viewport::{GizmoSurface, Gpu, Pointer, Press, ViewportView};
+use crate::viewport::{GizmoSurface, Gpu, Pointer, Press, ViewportView, World};
 
 struct Texture {
     texture: wgpu::Texture,
@@ -73,6 +72,8 @@ impl GameViewUi {
         viewport: &mut ViewportView,
         wipe: Option<&mut f32>,
         still: bool,
+        cancel: bool,
+        actions: &mut Vec<crate::app::Action>,
     ) {
         let now = Instant::now();
         if app.pairing.picture.is_none() {
@@ -157,11 +158,17 @@ impl GameViewUi {
                 hit: pointer.filter(|_| hovered && app.tool_options.readout)
                     .and_then(|p| app.session.surface_hit(&p.ray)),
             });
-            if comparison_pose.is_none() && !play_input(ui, app, hovered, origin, size) {
-                edit(ui, app, viewport, origin, size, hovered, stats.tick);
+            let drew = comparison_pose.is_none()
+                && !play_input(ui, app, hovered, origin, size)
+                && edit(ui, app, gpu, viewport, origin, size, hovered, stats.tick, cancel, actions);
+            if !drew {
+                viewport.hide_surface();
             }
-        } else if stats.frames == 0 {
-            crate::ui::states::loading_step(ui, "Waiting for the game's first frame");
+        } else {
+            viewport.hide_surface();
+            if stats.frames == 0 {
+                crate::ui::states::loading_step(ui, "Waiting for the game's first frame");
+            }
         }
         let colour = match stats.state {
             State::Open => theme::OK,
@@ -544,22 +551,25 @@ pub(crate) fn editable(captured: bool, posed: bool) -> bool {
     !captured && posed
 }
 
-/// Editing in the picture, drawn from the pose Studio last sent: the
-/// placements' captions (hidden behind the level), the gizmo and the
-/// selection's bracket and label over the selection, and the tools'
-/// presses. In Player there is
-/// no pose to draw from, so the picture is only shown, bar an armed Forge
-/// palette item, whose ray comes from the game's camera sample for the
-/// displayed frame (`tick`).
+/// Editing in the picture, drawn from the pose Studio last sent: the World's
+/// one draw path (`ViewportView::draw`) over the game's frame, with every
+/// overlay and tool. In Player there is no pose to draw from, so the
+/// picture is only shown, bar an armed Forge palette item, whose ray comes
+/// from the game's camera sample for the displayed frame (`tick`). Whether
+/// the World drew over the picture.
+#[allow(clippy::too_many_arguments)]
 fn edit(
     ui: &Ui,
     app: &mut App,
+    gpu: &mut Gpu<'_>,
     viewport: &mut ViewportView,
     origin: [f32; 2],
     size: [f32; 2],
     hovered: bool,
     tick: Option<u64>,
-) {
+    cancel: bool,
+    actions: &mut Vec<crate::app::Action>,
+) -> bool {
     let Some(pose) = app.pairing.view.drawn() else {
         // The Spartan's own view: Bot superbounce spots stay on the picture.
         if let Some(eye) = crate::play::spartan_eye(app) {
@@ -575,60 +585,32 @@ fn edit(
                     Err(e) => app.error(e),
                 }
             }
-            return;
+            return false;
         }
         if hovered {
             ui.set_item_tooltip("Choose Free cam in the Camera menu to edit in the picture");
         }
-        return;
+        return false;
     };
-    let aspect = size[0] / size[1].max(1.0);
-    let camera = pose.camera(aspect);
-    viewport.picture_overlays(ui, app, &camera, origin, size);
-    let captions = viewport.picture_labels(ui, app, &camera, origin, size);
-    let (over, using) = viewport.picture_gizmo(ui, app, &camera, origin, size);
-    viewport.picture_selection(ui, app, &camera, origin, size, &captions);
-    // Edit mode's wire and selection, over the game's picture.
-    viewport.mesh_overlay(ui, app, GizmoSurface::Picture, &camera, origin, size);
-    let io = ui.io();
-    let m = io.mouse_pos();
-    let uv = [(m[0] - origin[0]) / size[0], (m[1] - origin[1]) / size[1]];
-    let press = Press {
-        pressed: hovered
-            && !over
-            && !using
-            && !io.key_alt()
-            && ui.is_mouse_clicked(MouseButton::Left),
-        released: ui.is_mouse_released(MouseButton::Left),
-        extend: io.key_ctrl() || io.key_super(),
-        cancel: hovered && ui.is_key_pressed(Key::Escape),
-        double: hovered
-            && !over
-            && !using
-            && !io.key_alt()
-            && ui.is_mouse_double_clicked(MouseButton::Left),
+    let world = World {
+        origin,
+        size,
+        camera: pose.camera(size[0] / size[1].max(1.0)),
+        // The Free cam flies, orbits and pans over the game's picture:
+        // the moved eye goes to the game at the next frame
+        // (`Play::drive_camera`).
+        steer: app.pairing.view.mode() == Mode::Editor,
+        cancel,
     };
-    // The Editor camera flies, orbits and pans over the game's picture as
-    // over Studio's: the moved eye goes to the game at the next frame
-    // (`Play::drive_camera`).
-    if app.pairing.view.mode() == crate::play::camera::Mode::Editor {
-        let at = crate::viewport::CameraPointer {
-            hovered,
-            alt: io.key_alt(),
-            using_gizmo: using,
-            mouse: m,
-            ray: camera.ray(uv[0], uv[1], aspect),
-            height: size[1],
-        };
-        viewport.camera_input(ui, app, at);
-    }
-    press_picture(app, viewport, &camera, uv, aspect, press);
+    viewport.draw(ui, app, gpu, &world, actions);
+    true
 }
 
 /// The left button on the picture at `uv` (0..1, x right, y down), drawn
 /// by `camera` at `aspect`: what the same press in the viewport does
 /// with the viewport's armed tool, through the same
 /// [`ViewportView::tool_input`].
+#[cfg(test)]
 pub(crate) fn press_picture(
     app: &mut App,
     viewport: &mut ViewportView,

@@ -11,7 +11,7 @@
 use dear_imgui_rs::{Key, MouseButton, Ui};
 use scenario_edit::BlockKind;
 use scenario_edit::area_edit::{self, Handle};
-use scenario_edit::geometry::{Ray, Vec3};
+use scenario_edit::geometry::{Camera, Ray, Vec3};
 use scenario_edit::layers::LayerId;
 
 use crate::app::{Action, App};
@@ -81,8 +81,9 @@ impl AreaHandles {
         app: &mut App,
         origin: [f32; 2],
         size: [f32; 2],
-        aspect: f32,
+        camera: &Camera,
     ) -> (bool, bool) {
+        let aspect = size[0] / size[1].max(1.0);
         let selected = app
             .session
             .selected()
@@ -96,7 +97,6 @@ impl AreaHandles {
         let Some((centre, area, _)) = app.session.editable_area(index) else {
             return self.reset();
         };
-        let camera = *app.session.camera();
         let yaw = app.session.flag_yaw(index);
         let handles = area_edit::handles(centre, yaw, &area);
         let px = |p: Vec3| {

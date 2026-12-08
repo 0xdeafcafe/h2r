@@ -295,7 +295,7 @@ impl ViewportView {
         let skip = if press.extend { 0 } else { self.cycle_skip(&pointer.ray) };
         let before = actions.len();
         let projected = if surface == GizmoSurface::Viewport {
-            self.placements.projected.as_ref()
+            Some(self.picture_marks.projected())
         } else {
             None
         };
