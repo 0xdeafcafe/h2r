@@ -111,7 +111,7 @@ the moon.
 | Term | Under the live sun | Where |
 |---|---|---|
 | Sky light (`E_sky`, the solve) | the model at the live sun (Hillaire, "Sky light"), with the night's floor added to its even term: the open sky never falls under `night.floor` times the authored sky's luminance, tinted the moon's colour | `atmosphere::sky_shape` |
-| Volumes' sky fill | the solve's open sky (`open_sky` of the same shape) | `live_bounce.rs` `LiveSun::sky` |
+| Volumes' sky fill | the solve's open sky (`open_sky` of the same shape); with no solve, `NO_SOLVE_SKY` (0.2) times the painted sky's mean tint (`SkyTint::mean`), so it falls to the night's floor after dark | `live_bounce.rs` `LiveSun::sky`, `volumes::grid_block` |
 | Painted sky | sky pixels times `SkyTint::at(d)`: the model's radiance at the live sun over the authored one at the zenith, at three rows (1.5, 6 and 16 degrees up) towards and away from the sun and round the sun ("Sunrise and sunset"), blended by direction; brightness whole, colour at `sky.repaint`'s share, at most 2 (the glow 3; scaled whole, keeping the hue), never under the floor. One full-screen pass ahead of the volumes' apply (`fs_sky_tint`, blend `dst * src`); none at the authored sun | `atmosphere::sky_tint`, `volumes.wgsl` |
 | Fog colour | times the low sky's tint (`SkyTint::haze`: `at` over 16 headings at 1.5 and 6 degrees, so the glow's in-scattering towards the sun is in it) | `native_fog_glue::fog_of` |
 | Aerial haze | the LUTs at the true sun; the moon lights no haze | `AtmoBlock` |
