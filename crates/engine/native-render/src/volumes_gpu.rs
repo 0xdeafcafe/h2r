@@ -244,6 +244,9 @@ pub struct Volumes {
     /// [`volumes::NOISE`], four texels a word.
     noise: wgpu::Buffer,
     grids: Vec<(u8, Grid)>,
+    /// The sky-only draw's apply block and its groups ([`Volumes::encode_sky`]).
+    sky_block: wgpu::Buffer,
+    sky_groups: Vec<((wgpu::TextureFormat, wgpu::Texture), (wgpu::TextureView, wgpu::BindGroup))>,
 }
 
 /// Each device's [`Volumes`], made at first use.
@@ -349,6 +352,13 @@ impl Volumes {
             fallbacks: Fallbacks::new(device),
             noise,
             grids: Vec::new(),
+            sky_block: gfx::churn::create_buffer(device, &wgpu::BufferDescriptor {
+                label: Some("volumes sky block"),
+                size: std::mem::size_of::<ApplyBlock>() as u64,
+                usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
+                mapped_at_creation: false,
+            }),
+            sky_groups: Vec::new(),
         }
     }
 
@@ -416,6 +426,71 @@ impl Volumes {
         pipeline
     }
 
+    /// The 3D sky's bodies alone, over the scene's sky pixels, for a frame
+    /// whose Lighting draws no grid (Retail, or Evolved with `vol.on` off):
+    /// the painted twins relit and the traced bodies, lit by the sky tag's
+    /// sun at the level's own time ([`crate::sky_bodies::noon_now`]), which
+    /// is exactly as the retail sky paints them. No grid, no aerial
+    /// perspective, no moving sun disc. `None` with no body to draw, no
+    /// sun noted yet, or no usable rectangle.
+    pub fn encode_sky(&mut self, device: &wgpu::Device, w: &ViewWork<'_>, stage: &dyn Fn(&[u8]) -> (wgpu::Buffer, u64)) -> Option<Commands> {
+        let depth_texture = w.depth.texture();
+        if !depth_texture.format().has_depth_aspect() || w.size.0 == 0 || w.size.1 == 0 {
+            return None;
+        }
+        let x0 = w.rect[0].floor().max(0.0) as u32;
+        let y0 = w.rect[1].floor().max(0.0) as u32;
+        let x1 = ((w.rect[0] + w.rect[2]).ceil().max(0.0) as u32).min(w.size.0);
+        let y1 = ((w.rect[1] + w.rect[3]).ceil().max(0.0) as u32).min(w.size.1);
+        if x1 <= x0 || y1 <= y0 {
+            return None;
+        }
+        let bodies = crate::sky_bodies::drawn();
+        let sun = crate::sky_bodies::noon_now().filter(|_| !bodies.is_empty())?;
+        let tint = crate::atmosphere::tint(sun, sun);
+        let mut block: ApplyBlock = volumes::apply_block(&w.lens, w.far, w.rect, None, 0, Some(&tint));
+        block.bodies = crate::sky_bodies::rows(&bodies, crate::sky_bodies::SPACE_LIGHT, tint.light, sun);
+        let bytes = bytemuck::bytes_of(&block);
+        let (src, src_at) = stage(bytes);
+        let (dst, len) = (self.sky_block.clone(), bytes.len() as u64);
+        let tint_pipe = self.sky_tint_pipeline(device, w.format);
+        let body_pipe = self.sky_bodies_pipeline(device, w.format);
+        let layout = &self.sky_layout;
+        let block_buffer = &self.sky_block;
+        let (_, group) = kept(&mut self.sky_groups, (w.format, depth_texture.clone()), || {
+            let depth_only = depth_view(depth_texture);
+            let group = gfx::churn::create_bind_group(device, &wgpu::BindGroupDescriptor {
+                label: Some("volumes sky only"),
+                layout,
+                entries: &[entry(11, block_buffer.as_entire_binding()), entry(12, wgpu::BindingResource::TextureView(&depth_only))],
+            });
+            (depth_only, group)
+        });
+        let colour = w.colour.clone();
+        Some(Box::new(move |encoder: &mut wgpu::CommandEncoder| {
+            encoder.copy_buffer_to_buffer(&src, src_at, &dst, 0, len);
+            let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+                label: Some("volumes sky only"),
+                color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                    view: &colour,
+                    depth_slice: None,
+                    resolve_target: None,
+                    ops: wgpu::Operations { load: wgpu::LoadOp::Load, store: wgpu::StoreOp::Store },
+                })],
+                depth_stencil_attachment: None,
+                timestamp_writes: None,
+                occlusion_query_set: None,
+                multiview_mask: None,
+            });
+            pass.set_scissor_rect(x0, y0, x1 - x0, y1 - y0);
+            pass.set_bind_group(0, &group, &[]);
+            pass.set_pipeline(&tint_pipe);
+            pass.draw(0..3, 0..1);
+            pass.set_pipeline(&body_pipe);
+            pass.draw(0..3, 0..1);
+        }))
+    }
+
     /// The commands that build `w.view`'s grid (unless this two-eye draw
     /// built it already) and composite it over `w.colour`, and whether they
     /// build it. `None` when the rectangle holds no texel or the depth has
@@ -463,7 +538,9 @@ impl Volumes {
         let noted = crate::atmosphere::noted_tint();
         // The 3D sky's bodies: none under the original sky.
         let bodies = crate::sky_bodies::drawn();
-        let tint = bodies_tint(noted, !bodies.is_empty(), light.map(|l| l.to_sun));
+        // With no live sun (Evolved), the sky tag's own sun at the level's
+        // time: the bodies draw as the retail sky paints them.
+        let tint = bodies_tint(noted, !bodies.is_empty(), light.map(|l| l.to_sun).or_else(crate::sky_bodies::noon_now));
         let sky_tint = tint.map(|_| self.sky_tint_pipeline(device, w.format));
         // The moving disc only where the sun moved off the painted one.
         let sun_disc = noted.map(|_| self.sun_disc_pipeline(device, w.format));
