@@ -25,10 +25,12 @@ Design page: [game-view.md](../game-view.md#frames).
 - Pacing: the surface asks for one frame of latency
   (`desired_maximum_frame_latency: 1`), and the frame is taken after the
   vsync wake of `get_current_texture`, then shown at the next vsync.
-- At rest (`Picture::at_rest`: no camera or input send and no game tick
-  change for 1 s) the redraw loop drops to its idle tick
-  (`perf::TICK`, 10 Hz); the next send or tick change draws at full rate.
-  The game's own rate is unchanged; a game-side throttle is not built.
+- Redraw follows the game's frames: with the picture shown, each new
+  frame `pump` takes wakes a draw, and the loop looks again every 4 ms
+  while idle. The window idles (`perf::TICK`) only while no new frame
+  comes in. `Picture::at_rest` (no send and no tick change for 1 s) is
+  reported by `view.stats` but does not slow the redraw: the game's
+  picture moves on its own (water, clouds, the clock, the bake swap).
 
 ## Measure with `view.stats`
 
@@ -40,7 +42,7 @@ Design page: [game-view.md](../game-view.md#frames).
 | `read_fps` (also `fps`) | Frames a second Studio took over 1 s |
 | `dropped` | Frames the game published that Studio never took |
 | `input_to_photon_ms` | From the newest camera or input send to the first frame taken after the one in flight; an estimate to the take, not to the display |
-| `at_rest` | Whether the World is on the idle rate |
+| `at_rest` | No camera or input send and no game tick change for 1 s |
 
 Move the World camera, then read
 `view.stats` a few times: `read_fps` should match `game_fps`, `dropped`
