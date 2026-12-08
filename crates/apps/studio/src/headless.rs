@@ -1308,7 +1308,27 @@ mod tests {
         }
         let docs: Vec<_> = app.tabs().iter().map(|t| t.doc).collect();
         assert!(docs.len() >= 4, "{docs:?}");
-        for doc in docs {
+        // The header has one structure: no item is listed twice, and no
+        // opened document puts a tab outside the document row.
+        h.frames(&mut app, 4).unwrap();
+        let (strip, _) = h.scene.find("win:##document-tabs").expect("the document row");
+        let row: Vec<_> = h.scene.items.iter().filter(|i| i.window == "##document-tabs").collect();
+        for item in &row {
+            assert!(
+                item.rect[0] >= strip[0] - 0.5 && item.rect[2] <= strip[2] + 0.5,
+                "{} is outside the document row {strip:?}: {:?}",
+                item.label,
+                item.rect
+            );
+        }
+        let mut names: Vec<&str> = row.iter().map(|i| i.label.as_str()).collect();
+        names.sort_unstable();
+        assert!(names.windows(2).all(|w| w[0] != w[1]), "an item is listed twice: {names:?}");
+        assert!(
+            h.scene.items.iter().filter(|i| i.window == "##studio-bar").all(|i| !i.label.contains("chain-link")),
+            "the bar holds menus only"
+        );
+        for doc in docs.iter().copied() {
             app.dispatch(Action::FocusDoc(doc));
             h.frames(&mut app, 4).unwrap();
             assert_eq!(app.front_doc(), Some(doc));
