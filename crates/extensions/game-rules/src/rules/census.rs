@@ -66,7 +66,6 @@ pub fn rows(m: &dyn GuestMemory) -> Result<MapRows, MemFault> {
             kind: m.u16(f + objs::FLAG_TYPE)?,
             team: m.u16(f + objs::FLAG_TEAM)?,
             identifier: m.u16(f + objs::FLAG_IDENTIFIER)? as i16,
-            identifier: 0,
         });
     }
     let starts = map::scenario_layout::block(BlockKind::StartingLocations);
