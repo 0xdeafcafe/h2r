@@ -43,7 +43,7 @@ pub(crate) fn level_bake<R: std::io::Read + std::io::Seek>(
 pub(crate) struct ObjectLight(level_light::relight::ObjectLight);
 
 impl ObjectLight {
-    pub(crate) fn new(bundle: Arc<Bundle>) -> Self {
+    pub(crate) fn new(bundle: &Bundle) -> Self {
         Self(level_light::relight::ObjectLight::new(bundle))
     }
 }
