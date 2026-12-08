@@ -746,7 +746,7 @@ mod tests {
 
         h.studio.play.play.request(crate::play::pair::Request::Stop);
         h.frames(&mut app, 2).unwrap();
-        assert_eq!(app.frame.world.asked, Source::Draft, "Stop returns to the map");
+        assert_eq!(app.frame.world.asked, Source::Game, "Stop returns to editing over the game's picture");
     }
 
     #[cfg(unix)]
@@ -952,7 +952,8 @@ mod tests {
         assert!(app.modeling.session.mesh(target).unwrap().vert_count() > original);
     }
 
-    /// The own game's start switches the viewport to the live picture.
+    /// An open level's World is the game's picture from the first frame
+    /// (docs/apps/studio/frame.md, "One World").
     #[test]
     fn the_viewport_switches_to_game_when_the_own_game_starts() {
         let Some((_turn, mut h)) = headless() else { return };
@@ -963,10 +964,7 @@ mod tests {
         app.set_data_root(source.0.join("data"));
         app.dispatch(Action::OpenSource(path));
         h.frames(&mut app, 12).unwrap();
-        assert_eq!(app.frame.world.asked, crate::app::world::Source::Draft, "Draft is what the World asks for");
-        assert!(!h.studio.level_shows_game());
-        app.preview.focus_game = true;
-        h.frames(&mut app, 12).unwrap();
+        assert_eq!(app.frame.world.asked, crate::app::world::Source::Game, "the World asks for the game");
         assert!(h.studio.level_shows_game());
     }
 

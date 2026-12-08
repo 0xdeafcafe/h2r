@@ -58,7 +58,7 @@ fn stop_keeps_a_game_without_mount_paused_and_returns_the_preview() {
     play.request(Request::Stop);
     until(&mut play, &mut app, "the game paused", |p, _| p.paused);
     assert_eq!(app.pairing.play_state, PlayState::Warm);
-    assert_eq!(app.frame.world.asked, crate::app::world::Source::Draft, "the World is the preview");
+    assert_eq!(app.frame.world.asked, crate::app::world::Source::Game, "the World stays the game's picture");
     assert!(!app.pairing.input.captured());
     assert!(play.is_paired(), "the game stays loaded");
     assert!(game.agent.is_paused());
@@ -73,7 +73,7 @@ fn stop_with_the_setting_off_ends_the_game() {
         play.request(Request::Stop);
         play.update(&mut app);
         assert_eq!(app.pairing.play_state, PlayState::Idle, "{tag}");
-        assert_eq!(app.frame.world.asked, crate::app::world::Source::Draft, "{tag}");
+        assert_eq!(app.frame.world.asked, crate::app::world::Source::Game, "{tag}: the World still asks for the game");
         assert!(game.calls(SIM_MOUNT).is_empty(), "{tag}: ended, not unmounted");
     }
 }
