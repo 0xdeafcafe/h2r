@@ -782,4 +782,31 @@ mod tests {
         assert_eq!(checked_ago(125), "Checked 2 min ago");
     }
 
+    /// The panel is Playtests and Simulations in its tab, its menu entry
+    /// and its dock title.
+    #[test]
+    fn the_panel_is_named_playtests_and_simulations() {
+        assert_eq!(crate::app::level_tab::LevelTab::Playtest.label(), "Playtests and Simulations");
+        assert_eq!(Panel::Playtest.title(), "Playtests and Simulations");
+        let menu = crate::app::commands::panels::PANELS
+            .iter()
+            .any(|p| p.label == "Playtests and Simulations");
+        assert!(menu, "the panel list");
+    }
+
+    /// Every built-in game type the check lists can be launched, and the
+    /// top line and a button tip keep to the rules for words.
+    #[test]
+    fn every_game_type_plays_and_the_words_are_short() {
+        for b in ::rules::builtin::ALL {
+            assert!(crate::play::mode::Mode::for_game_type(b.name).is_some(), "{}", b.name);
+        }
+        assert!(crate::play::mode::Mode::for_game_type("Superbounce").is_some());
+        assert_eq!(
+            HOW_TO_PLAY,
+            "Walk here or press F5 to play; pick a game type below to launch it"
+        );
+        let tip = play_tip("Capture the Flag");
+        assert!(tip.len() <= 90 && !tip.ends_with('.'), "{tip}");
+    }
 }
