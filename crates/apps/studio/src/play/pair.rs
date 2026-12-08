@@ -410,6 +410,9 @@ pub struct Bridge {
     pub bots_next: Option<u8>,
     /// The own game booted held and has not been released.
     pub held: bool,
+    /// The Spartan left standing in the game's world by Stop or Pause,
+    /// in his pose (`play::figure`); Play replaces it.
+    pub figure: Option<super::figure::Figure>,
     /// Opening a map boots its game at rest in the background, which the
     /// Play drops in at once (`Play::drive_rest`). On in the window and
     /// `--serve`; off in tests; `game.settings {live_world}` sets it.
@@ -514,6 +517,7 @@ impl Default for Bridge {
             hold_next: false,
             bots_next: None,
             held: false,
+            figure: None,
             live_world: !cfg!(test),
             walkthrough: false,
             game_audio: false,

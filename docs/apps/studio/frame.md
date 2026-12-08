@@ -19,8 +19,8 @@ The words, one each across the window and the guide:
 | Part | Scope | State |
 |---|---|---|
 | Global bar | global | **Search** (the search icon with its ⌘K key cap; opens Go to anything), **Workspace**, **Content**, **Engine**, **Package** (named for the write target), reload status, and at the right the active game and its session menu. `chain.get` reports the write target, the waiting count and the game under `global`. |
-| Documents | the two homes, then open editors | one strip: the **Scenario** \| **Tags** switch between the two homes at its left ([studio-redesign.md](studio-redesign.md#two-homes)), a divider, then the tag and tool tabs. The home shown and the document in front are raised with an accent rule. The Scenarios picker is in the bar's Content menu |
-| Chain | your path | breadcrumbs for followed links in the global bar (`ui/chain_row.rs`). The level tab represents the root scenario |
+| Documents | the two homes, then open editors | one row: the **World** \| **Tags** switch between the two homes at its left ([studio-redesign.md](studio-redesign.md#two-homes)), a divider, then the tag and tool tabs. The home shown and the document in front are raised with an accent rule. The Scenarios picker is in the bar's Content menu |
+| Chain | your path | breadcrumbs for followed links at the right end of the document row (`ui/chain_row.rs`, drawn by `ui/document_tabs.rs`). The level tab represents the root scenario |
 | Here | the Scenario home, or the Tags home | the scenario viewport, or the tag tree of every map and package |
 | Bench | one asset | the active editor. A tag of the open level stands beside the [Scenario tags column](#map-tags-column); tag forms include the edit line with its scope chip, a preview, Links and the fields |
 | Drawer | work waiting or running | Jobs (the edits not yet in the game, and generation), Problems, Console |
@@ -30,7 +30,7 @@ The words, one each across the window and the guide:
 ```text
  +-------------------------------------+-------------------------------------+
  | ⌕ ⌘K  Workspace ▾  Content ▾  Engine ▾  Unsaved content package ▾   • game ▾ |
- | Scenario  Tags  |  warthog This scenario   battle_rifle All scenarios      |
+ | World  Tags  |  warthog This scenario   battle_rifle All scenarios      |
  +-------------------------------------+-------------------------------------+
  | World      More ▾  Camera ▾  View ▾ | Outliner                      › | ▣ |
  |                                     +-------------------------------------+
@@ -51,12 +51,30 @@ lock keeps the arrangement as it is. While the layout is editable, drag a
 divider to size the two places it parts; the Scenario tags column beside a tag
 has a grip of its own.
 
+### Where each kind of item goes
+
+The header is the global bar and the document row; each kind of item has one
+place, and none is listed in two (`document_tabs.rs`, a test in
+`headless.rs`):
+
+| Item | Place |
+|---|---|
+| Menus (Workspace, Content, Engine, Package, the game's session) | the global bar, and nothing else |
+| The two homes, **World** and **Tags** | the switch at the left of the document row; the dock has no tab for either where both share a place |
+| Open maps and documents (a tag, a script, a session, a package) | the document row, after the switch, in open order |
+| Documents that do not fit | the **+n** menu at the end of the tabs; no tab is drawn past the window's edge |
+| Chain links | the right end of the document row, when the row is 640 points or wider |
+| A Map home tool | its icon on the place's rail, or a tab where the place has no rail ([Docking](#docking)) |
+| Drawer panels, the Inspector | tabs of the dock's places |
+| The viewport's own controls | the World toolbar, inside the World panel |
+
+
 ### Docking
 
 Every panel is a tab of a place in the window's dock (`app::dock`, drawn by
 `ui/frame/docking.rs`): World, Tags (the tag tree), Inspector (the Bench),
 the Map home's tools (Outliner, Scenario tags, Environment, Geometry,
-Encounters, Firefight, Siege, Playtest, Scripts, Cinematics) and the drawer's
+Encounters, Firefight, Siege, Playtests and Simulations, Scripts, Cinematics) and the drawer's
 Console, Problems and Jobs. A place is a strip of tabs over the front panel;
 places are split side by side or one over the other.
 
@@ -69,6 +87,18 @@ places are split side by side or one over the other.
 | Right-click a tab | **Float**, **Close**, **Dock left**, **Dock right**, **Dock at the bottom** |
 | Close a tab (the cross at the strip's right) | The panel hides and keeps its place |
 | A floating panel's title | Drag to move, the corner to size, the layers button to dock it back, the cross to close it |
+
+A place with two or more of the Map home's tools shows them as a **rail**
+(`rail_tools`, `rail_rect` in `ui/frame/docking.rs`):
+
+| Rail | Rule |
+|---|---|
+| Look | A strip of icon buttons, one a tool, along the place's outer edge; the front tool's icon is lit and a tooltip names the tool |
+| Click | Brings the tool to the front of its place and picks it for the map (`choose_level_tab`, so the shortcuts and `chain.layout {level_tab}` agree) |
+| Drag, right-click | Move the tool like a tab; the tab menu |
+| Side | The edge of the place nearer the window's edge, so the rail follows the place to the left or the right |
+| Strip | None where a rail is: the tool's name heads its body; another panel of the place (the Inspector) is a tab in a strip over it |
+| Moving | A tool dragged to another place leaves this rail and joins that place's rail, or is a tab there while it is the only tool |
 
 A drag shows where the panel would land: the place or the half of it is
 filled, and let go at once. A place with more tabs than fit shows the
@@ -125,7 +155,7 @@ stack use the full work area. The Drawer uses the space above its row when it is
 |---|---|
 | the link's editor | the chain has a link in front (`bench_of`) |
 | an editor with no address yet (variants, playlists, screens, HUD, textures, voice, Forge, a source asset, a package) | it is the document in front; the chain goes back to Here (`sync::off_chain`), except when the bench in front opened it: a HUD link's HUD tool, a screen link's UI Screens (`sync::brought_by`) |
-| the Scenario home's tools, each a panel of the dock beside the viewport (Outliner, Scenario tags, Environment, Geometry, Playtest, Scripts, Cinematics) | at Here, the scenario, or a placement in a level; Environment is [light-lens.md](light-lens.md) |
+| the Scenario home's tools, each a panel of the dock beside the viewport (Outliner, Scenario tags, Environment, Geometry, Playtests and Simulations, Scripts, Cinematics) | at Here, the scenario, or a placement in a level; Environment is [light-lens.md](light-lens.md) |
 | a bench of [benches.md](benches.md) (design) | its destination's link is in front |
 | how to fill it | nothing open |
 
@@ -346,7 +376,7 @@ each level in the session.
 | Scenario tags | Every tag the map holds, by type ([Scenario tags](#map-tags)) |
 | Environment | Time and weather, sky, lighting and bake ([light-lens.md](light-lens.md)) |
 | Geometry | Structure areas by BSP, cluster and instance, face counts and the selected area's mesh tools |
-| Playtest | The test's start, its checks and results |
+| Playtests and Simulations | The test's start, its checks and results |
 | Scripts | The map's scripts |
 | Cinematics | Cutscenes, timelines, camera points and playback. **Drafts** opens shot authoring |
 
@@ -819,9 +849,9 @@ failure (`PlayUi::world_note`, [game-view.md](game-view.md#when-the-game-exits))
 
 **The foot of the picture** is one stack with no overlap
 (`viewport/status_rows.rs`): the time-of-day bar lowest, the status line
-(the BSP editor's "Editing BSP: ..." or the selection) above it, the gaps
-banner ("Edit view can't draw yet: ...", the Draft's gaps) above that. Each is one row; text
-that does not fit is cut with an ellipsis and whole in its tooltip.
+(the BSP editor's "Editing BSP: ..." or the selection) above it. Each is
+one row; text that does not fit is cut with an ellipsis and whole in its
+tooltip.
 
 **Editing modes** (the BSP editor, Block-out, an armed placement tool) show
 a floating tool palette over the picture (`viewport/palette.rs`): the mode's
@@ -923,10 +953,9 @@ no wait on a bake.
 Nothing else draws the level. What the game's renderer cannot draw is a
 gap, never a stand-in, written `part: reason`.
 
-Over the picture (`viewport/level.rs`, `gap_overlay`) one plain line names
-the parts, for example `Edit view can't draw yet: objects, sky model`, and
-its tooltip gives the first reason on one line. With no gap there is no
-line. `view.stats` lists every reason (`native.gaps`, each BSP's `gap`).
+Studio's offscreen pictures (`view.snapshot` with a camera of its own)
+list every reason in `view.stats` (`native.gaps`, each BSP's `gap`); no
+banner is drawn over the World, which is the game's picture.
 
 | Part | Why | What is missing |
 |---|---|---|

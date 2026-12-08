@@ -460,7 +460,8 @@ first frame in Play matches.
 | The game cannot start | Studio's drawing stays; Play says the reason, with **Restart** (`Play::retry_rest`) |
 | The game exits at rest | started again once after 2 s; a second exit in a row stops with the reason and **Restart** ([When the game exits](#when-the-game-exits)) |
 | **Play** | `sim.mount {mounted: true}` and the player at the editor camera, in the same game: no second boot; the World shows the game's picture |
-| **Stop** | `sim.mount {mounted: false}`: the World is Studio's drawing again at the same camera, and the state is `warm` |
+| **Pause** | the Spartan is read (`sim.objects`), then `sim.mount {mounted: false}`; the picture stays live on the free editor camera, flown out of his head; **Resume** mounts it from the same tick ([editor-play.md](editor-play.md)) |
+| **Stop** | the Spartan is read the same way and stays in the game in his pose; `sim.mount {mounted: false}`, and the state is `warm` |
 
 The start is short because the held game does only what a held game
 needs ([the boot timeline](notes/2026-12-07-game-boot-timeline.md)): it
@@ -819,7 +820,11 @@ game the choice waits too. `world.lighting {mode?}` does the same for agents
 The map's time of day is set first on the level viewport's time-of-day bar
 and by dragging the sun's handle in its sky ([light-lens.md](light-lens.md),
 "Time of day"); a paired game follows each frame. The Sun strip below is
-the game's live sun for a look that is not saved with the map.
+the game's live sun for a look that is not saved with the map. Under
+Dynamic, once the strip is set, Studio's own drawing takes the same sun
+(its time, or its yaw and pitch, and its strength) in place of the bar's
+(`viewport::level::Inputs::of`, `level_frame::Look::sun_scale`), so the
+Draft and the game stand under one clock.
 
 Dynamic draws its no-bake live sun at once; the bake only adds bounce
 light. With Dynamic selected, the menu and the Environment tool carry a

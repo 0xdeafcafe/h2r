@@ -317,6 +317,7 @@ pub const TABLE: &[Shortcut] = &[
     shell(cmd("]"), X::Global, C::ChainForward, "Forward again"),
     panel(key("F5"), X::Global, "Play"),
     panel(shift("F5"), X::Global, "Stop the game"),
+    panel(key("P"), X::Global, "Pause or resume the game"),
     panel(cmd("R"), X::Global, "Run a console command"),
     // A level.
     shell(alt("Left"), X::Scene, C::NavBack, "Back"),
@@ -757,5 +758,16 @@ mod tests {
         }
         assert!(X::Viewport.within(X::Scene) && !X::Scene.within(X::Viewport));
         assert!(!X::Fields.within(X::Scene));
+    }
+
+    /// Pause is the key P in every context, with no other row on it.
+    #[test]
+    fn pause_has_its_key_and_no_other_row_shares_it() {
+        let rows = all();
+        let on_p: Vec<_> = rows.iter().filter(|r| r.chord == key("P")).collect();
+        assert_eq!(on_p.len(), 1, "{on_p:?}");
+        assert_eq!(on_p[0].label, "Pause or resume the game");
+        assert_eq!(on_p[0].context, X::Global);
+        assert!(clashes(&rows).is_empty());
     }
 }

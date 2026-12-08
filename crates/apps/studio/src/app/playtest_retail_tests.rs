@@ -88,7 +88,7 @@ fn disc_every_retail_map_is_ready_for_every_game_type() {
                 }
             }
         }
-        for p in &report.outside {
+        for p in &report.info {
             let area: f32 = p.text.split('(').nth(1).and_then(|t| t.split(' ').next()).and_then(|t| t.parse().ok()).unwrap_or(0.0);
             let _ = writeln!(log, "  [outside] {area} {}", p.text);
         }

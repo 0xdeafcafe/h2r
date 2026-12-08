@@ -17,7 +17,7 @@ pub(crate) mod forge_palette;
 mod forge_thumbnails;
 mod game_view;
 pub mod game_window;
-mod frame;
+pub(crate) mod frame;
 mod level_assets;
 mod level_editors;
 mod inspect;
@@ -555,7 +555,7 @@ impl Studio {
         // The add and pie menus and the More lists a key opened, at the cursor.
         viewport_menus::draw(ui, app, &mut self.viewport, &mut actions);
         if app.rules_view.focus_owner != "editor" && !self.palette.is_open(ui) && !self.console.keyboard_active() {
-            self.play.shortcuts(ui);
+            self.play.shortcuts(ui, app);
         }
         {
             let _t = span("ui.menu");
@@ -1262,7 +1262,7 @@ impl Studio {
             }
             ui.separator();
             ui.text_disabled("Game");
-            for line in ["  F5  play", "  Shift+F5  stop", "  Cmd+Enter  preview in game"] {
+            for line in ["  F5  play", "  Shift+F5  stop", "  P  pause or resume", "  Cmd+Enter  preview in game"] {
                 ui.text_disabled(line);
             }
         }
@@ -1757,20 +1757,18 @@ impl Studio {
                     return;
                 }
                 // Until the game's first frame here, or with no game, the
-                // World is Studio's own frame (`PlayUi::overlay` says why).
+                // World is an empty pane under one quiet line, or why the
+                // game is not there (`PlayUi::overlay`): Studio draws no
+                // picture of the level (docs/apps/studio/frame.md, "One
+                // World").
                 if map_visible {
-                    let cancel = !self.popup_was_open
-                        && !ui.is_popup_open_with_flags("", dear_imgui_rs::PopupQueryFlags::ANY_POPUP)
-                        && !app.pairing.input.captured()
-                        && ui.is_key_pressed(Key::Escape);
-                    viewport.draw(ui, app, gpu, cancel, actions);
-                    play.overlay(ui, app, viewport.shown().map(|(r, _)| r));
+                    let origin = ui.cursor_screen_pos();
+                    let avail = ui.content_region_avail();
+                    let footer = ui.text_line_height_with_spacing() + tool_options::footer_height(app);
+                    let size = [avail[0].max(1.0), (avail[1] - footer).max(1.0)];
+                    ui.invisible_button("##world-empty", size);
+                    play.overlay(ui, app, Some([origin[0], origin[1], size[0], size[1]]));
                     tool_options::footer(ui, app, &self.fonts, r);
-                    if viewport.hovered() || viewport.looking() {
-                        self.hint = Some(viewport.tool_hint().unwrap_or_else(|| {
-                            "RMB look and fly · Alt+LMB orbit · MMB drag pan, click pie · Shift+A add · G R S transform".into()
-                        }));
-                    }
                 } else {
                     // A ready panel with no level on show (a source open,
                     // no level picked) draws nothing under the strip.

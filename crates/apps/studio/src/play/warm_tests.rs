@@ -291,9 +291,7 @@ fn every_way_back_to_the_game_at_rest_follows_the_camera() {
 
     // BSP editing and back.
     app.dispatch(Action::Area(AreaAction::Mode(AreaMode::Geometry)));
-    assert!(app.world_needs_own_frame());
     app.dispatch(Action::Area(AreaAction::Mode(AreaMode::Objects)));
-    assert!(!app.world_needs_own_frame());
     moves_the_game(&mut play, &mut app, &views, [7.0, 8.0, 9.0]);
 
     // Stop after Play: the Spartan's camera gives way to the editor's.
@@ -411,4 +409,63 @@ fn the_draft_and_the_game_share_one_camera() {
     // Flying over the game's picture moves the one camera.
     moves_the_game(&mut play, &mut app, &views, [6.0, 6.0, 1.0]);
     assert_ne!(*app.session.camera(), edit);
+}
+
+/// Pause freezes the simulation in place and leaves the player's view for
+/// the free editor camera; Resume mounts it again. The Spartan is read
+/// before the unmount and goes when the game is live again.
+#[test]
+fn pause_unmounts_in_place_and_resume_mounts_again() {
+    let (_t, game, mut app, mut play) = playing("pause-resume");
+    until(&mut play, &mut app, "the gate offered", |p, _| p.rests());
+    assert!(play.can_pause_sim(&app));
+    play.request(Request::Pause);
+    until(&mut play, &mut app, "paused", |p, _| p.sim_paused());
+    until(&mut play, &mut app, "unmounted", |_, _| game.agent.is_unmounted());
+    assert_eq!(game.calls(SIM_MOUNT).last(), Some(&json!({"mounted": false})));
+    assert!(!game.calls(figure::OBJECTS).is_empty(), "the Spartan was read before the unmount");
+    assert!(app.pairing.figure.is_some());
+    assert_eq!(app.pairing.view.mode(), camera::Mode::Editor, "the free camera");
+    assert!(play.link_view(&app).paused, "the bar says paused");
+    assert_eq!(app.pairing.play_state, PlayState::Playing, "still the game being played");
+    assert!(!game.agent.is_paused(), "frozen by the mount, not the game's pause");
+    play.request(Request::Resume);
+    until(&mut play, &mut app, "mounted", |_, _| !game.agent.is_unmounted());
+    assert!(!play.sim_paused());
+    assert_eq!(app.pairing.view.mode(), camera::Mode::Player, "his view again");
+    assert!(app.pairing.figure.is_none(), "live again: no figure");
+    assert!(!play.link_view(&app).paused);
+}
+
+/// Stop leaves the Spartan standing in the game in his pose: his
+/// transform, animation frame and weapon are recorded before the unmount.
+#[test]
+fn stop_leaves_a_posed_figure() {
+    let (_t, game, mut app, mut play) = playing("stop-figure");
+    until(&mut play, &mut app, "the gate offered", |p, _| p.rests());
+    play.request(Request::Stop);
+    until(&mut play, &mut app, "unmounted", |_, _| game.agent.is_unmounted());
+    let figure = app.pairing.figure.clone().expect("the Spartan stays");
+    assert_eq!((figure.position, figure.forward, figure.up), ([10.0, -4.0, 2.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]));
+    let animation = figure.animation.expect("his animation");
+    assert_eq!((animation.index, animation.frame), (14, 7.5));
+    assert_eq!(figure.weapon, Some(0xe3d1_0003));
+    assert!(game.calls(figure::OBJECTS)[0]["kinds"].as_array().is_some());
+    // The next Play replaces him.
+    app.world_release();
+    assert!(app.pairing.figure.is_none());
+}
+
+/// A paused game stopped keeps the figure Pause read, with no second read.
+#[test]
+fn stop_after_pause_keeps_the_paused_figure() {
+    let (_t, game, mut app, mut play) = playing("pause-stop");
+    until(&mut play, &mut app, "the gate offered", |p, _| p.rests());
+    play.request(Request::Pause);
+    until(&mut play, &mut app, "paused", |p, _| p.sim_paused());
+    play.request(Request::Stop);
+    until(&mut play, &mut app, "stopped", |p, _| !p.sim_paused());
+    assert_eq!(game.calls(figure::OBJECTS).len(), 1, "read once, at the pause");
+    assert!(app.pairing.figure.is_some());
+    assert_eq!(app.pairing.play_state, PlayState::Warm);
 }

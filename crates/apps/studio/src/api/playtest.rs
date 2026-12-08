@@ -20,7 +20,7 @@ use crate::App;
 use crate::app::playtest::{self as run, Preset, Run, Runner, Source, Spec};
 use crate::app::playtest_static::{Fix, Report, Target, Verdict};
 
-const RESULT: &str = r#"{"ok":"boolean","nav":"no_map|idle|loading|ready|failed","problems":"[{kind,text,target,at,plain}]","ready":"[{game_type,engine,ok,verdict: ready|needs_work|cant_run,missing,needs: [{text,blocks,fix}]}]","superbounce":"{known,proven,ok,verdict,needs}|null: the spots the bots know and those proven"}"#;
+const RESULT: &str = r#"{"ok":"boolean","nav":"no_map|idle|loading|ready|failed","problems":"[{kind,text,target,at,plain}]","info":"[{kind,text,target,at,plain}]: what a retail map has by design (islands no start reaches, one-way links); never a problem","ready":"[{game_type,engine,ok,verdict: ready|needs_work|cant_run,missing,needs: [{text,blocks,fix}]}]","superbounce":"{known,proven,ok,verdict,needs}|null: the spots the bots know and those proven"}"#;
 const RUN_PARAMS: &str = r#"{"preset?":"probe|standard|soak","game_types?":"[string]","seeds?":"number","minutes?":"number","bots?":"number","compare_to?":"run id|baseline"}"#;
 const COMPARE_PARAMS: &str = r#"{"a?":"run id|baseline","b?":"run id","game_type?":"string"}"#;
 const COMPARE_RESULT: &str = r#"{"compared":"boolean","why?":"string","a":"string","b":"string","game_type":"string","measures":"[{name,a,b,spread,n_a,n_b,changed}]","changed":"[string]","traces":"{a,b}","layers":"{layer: {marks, top?, refused?}}","static":"{gained: [string], lost: [string]}"}"#;
@@ -78,7 +78,7 @@ impl Provider for Playtest {
         vec![
             def(
                 m::PLAYTEST_STATIC,
-                "The open map's static checks, as edited: placements off the bots' mesh, starting locations that cannot reach each other, islands no start reaches, one-way links with no way back, opposing starts in sight, and each built-in game type's readiness with what it lacks (verdict ready, needs_work or cant_run; needs in plain words, each with the placement that fixes it when one does). A problem's target is {block, index} for nav.go or {kind: poly, index} for nav.pick. Starts the bots' mesh load; wait blocks until it is done",
+                "The open map's static checks, as edited: placements off the bots' mesh, starting locations that cannot reach each other, an island with a flag on it, opposing starts in sight, and each built-in game type's readiness with what it lacks (verdict ready, needs_work or cant_run; needs in plain words, each with the placement that fixes it when one does). A problem's target is {block, index} for nav.go or {kind: poly, index} for nav.pick. Starts the bots' mesh load; wait blocks until it is done",
                 r#"{"wait?":"boolean"}"#,
                 RESULT,
                 r#"{"wait":true}"#,
@@ -438,18 +438,23 @@ fn fix_json(fix: Fix) -> Value {
     }
 }
 
+fn finding_json(p: &crate::app::playtest_static::Problem) -> Value {
+    json!({
+        "kind": p.kind.name(),
+        "text": p.text,
+        "target": target_json(p.target),
+        "at": p.at,
+        "plain": p.plain,
+    })
+}
+
 /// The report as `playtest.static` answers it.
 pub fn report_json(r: &Report, nav: &str) -> Value {
     json!({
         "ok": r.ok(),
         "nav": nav,
-        "problems": r.problems.iter().map(|p| json!({
-            "kind": p.kind.name(),
-            "text": p.text,
-            "target": target_json(p.target),
-            "at": p.at,
-            "plain": p.plain,
-        })).collect::<Vec<_>>(),
+        "problems": r.problems.iter().map(finding_json).collect::<Vec<_>>(),
+        "info": r.info.iter().map(finding_json).collect::<Vec<_>>(),
         "ready": r.ready.iter().map(|g| json!({
             "game_type": g.game_type,
             "engine": g.engine,

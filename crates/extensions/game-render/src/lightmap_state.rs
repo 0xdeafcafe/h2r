@@ -441,6 +441,12 @@ pub fn rebuild(params: Value) -> Result<Value, agent_proto::RpcError> {
 struct ReloadParams {
     bsp: Option<u16>,
     bsps: Option<Vec<u16>>,
+    /// Lightmap pages of the BSP that were rewritten: a page-at-a-time
+    /// update. The seam is the params and the answer's `pages`; today the
+    /// active BSP's world reloads whole whatever pages are named, and the
+    /// file contract that lets a page swap alone comes with the baker's
+    /// progressive pages.
+    pages: Option<Vec<u32>>,
 }
 
 impl ReloadParams {
@@ -485,7 +491,7 @@ pub fn reload(params: Value) -> Result<Value, agent_proto::RpcError> {
         ReloadParams::default()
     } else {
         serde_json::from_value(params)
-            .map_err(|e| RpcError::new(code::INVALID_PARAMS, format!("lighting.reload takes {{bsp?, bsps?}}: {e}")))?
+            .map_err(|e| RpcError::new(code::INVALID_PARAMS, format!("lighting.reload takes {{bsp?, bsps?, pages?}}: {e}")))?
     };
     let maps: Vec<String> = with(|l| l.bsps.keys().map(|(m, b)| format!("{} BSP {b}", recipe::bare_map(m))).collect());
     if maps.is_empty() {
@@ -501,6 +507,9 @@ pub fn reload(params: Value) -> Result<Value, agent_proto::RpcError> {
     v["reloading"] = json!(reloading);
     if asked.is_some() {
         v["next_load"] = json!(next_load);
+    }
+    if let Some(pages) = &p.pages {
+        v["pages"] = json!(pages);
     }
     Ok(v)
 }
@@ -625,7 +634,7 @@ mod tests {
         );
         let doc = include_str!("../../../../docs/extensions/agent/agent-api.md");
         assert!(doc.contains("| `lighting.reload` | act |"), "lighting.reload is in the method table");
-        assert!(doc.contains("`lighting.reload` (act, `{bsp?, bsps?}`)"), "lighting.reload is described");
+        assert!(doc.contains("`lighting.reload` (act, `{bsp?, bsps?, pages?}`)"), "lighting.reload is described");
     }
 
     /// No params reloads the active BSP whatever it is (Studio's call);
@@ -642,6 +651,8 @@ mod tests {
         assert_eq!(ReloadParams::default().asked(), None);
         let p: ReloadParams = serde_json::from_value(json!({})).unwrap();
         assert_eq!(p.asked(), None, "an empty object is no params");
+        let p: ReloadParams = serde_json::from_value(json!({"bsp": 0, "pages": [3, 4]})).unwrap();
+        assert_eq!(p.pages, Some(vec![3, 4]), "a page-at-a-time update is accepted");
     }
 
     /// The last BSP loaded is the active one.

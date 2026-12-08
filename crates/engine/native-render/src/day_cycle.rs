@@ -290,6 +290,8 @@ pub struct Night {
     /// `night.floor`: the least sky light, over the authored sky's mean,
     /// tinted the moon's colour.
     pub floor: f32,
+    /// `ring.shine`: the ringshine's strength (1: the ring's own, 0 off).
+    pub ring: f32,
 }
 
 /// The moonlight's colour: blue-white.
@@ -301,7 +303,7 @@ pub const PLANET_SHINE: f32 = 1.0 / 150.0;
 
 impl Default for Night {
     fn default() -> Self {
-        Self { moon: true, strength: None, colour: MOON_COLOUR, offset: 0.0, floor: 0.03 }
+        Self { moon: true, strength: None, colour: MOON_COLOUR, offset: 0.0, floor: 0.03, ring: 1.0 }
     }
 }
 
@@ -347,12 +349,17 @@ pub struct Light {
     /// side; 1 elsewhere), whichever light casts: the clouds' twilight
     /// reads it ([`crate::atmosphere::cloud_sun`]).
     pub seen: f32,
+    /// The light the sunlit arc of the 3D sky's ring sends the level, as a
+    /// colour over the authored sky's mean (the night floor's units, added
+    /// to it where the sky takes the floor): `[0; 3]` outside the 3D sky
+    /// or with `ring.shine` 0 ([`crate::sky_bodies::ringshine`]).
+    pub ringshine: [f32; 3],
 }
 
 impl Light {
     /// The sun as the tag has it, at full strength.
     pub fn sun(to_sun: [f32; 3]) -> Self {
-        Self { to_light: to_sun, to_sun, weight: 1.0, moon: None, seen: 1.0 }
+        Self { to_light: to_sun, to_sun, weight: 1.0, moon: None, seen: 1.0, ringshine: [0.0; 3] }
     }
 
     /// Whether a cascade would show anything.
@@ -374,15 +381,15 @@ pub fn light_of(to_sun: [f32; 3], visible: f32, moon: Option<[f32; 3]>, night: &
         // Above the disc and unhidden: exactly 1, so the tag's own sun
         // draws as it always has.
         let weight = if fade >= 1.0 && visible >= 1.0 { 1.0 } else { fade * seen };
-        return Light { to_light: to_sun, to_sun, weight, moon: None, seen };
+        return Light { to_light: to_sun, to_sun, weight, moon: None, seen, ringshine: [0.0; 3] };
     }
     match moon.filter(|_| night.moon) {
         Some(m) => {
             let rise = smoothstep(DISC_DEGREES, DISC_DEGREES + MOON_RISE_DEGREES, -elevation);
             let weight = strength.max(0.0) * rise * disc_fade(m);
-            Light { to_light: m, to_sun, weight, moon: Some(night.colour), seen }
+            Light { to_light: m, to_sun, weight, moon: Some(night.colour), seen, ringshine: [0.0; 3] }
         }
-        None => Light { to_light: to_sun, to_sun, weight: 0.0, moon: None, seen },
+        None => Light { to_light: to_sun, to_sun, weight: 0.0, moon: None, seen, ringshine: [0.0; 3] },
     }
 }
 

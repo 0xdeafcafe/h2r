@@ -18,6 +18,7 @@ mod blockout_live;
 pub mod camera;
 pub(crate) mod display;
 pub mod exit;
+pub mod figure;
 pub mod fly_out;
 pub mod input;
 pub mod issues;
@@ -66,6 +67,7 @@ pub mod light_tools;
 pub mod stage;
 pub mod stage_act;
 mod subject;
+mod sim_pause;
 mod light_reload;
 pub use edits::Apply;
 #[cfg(test)]
@@ -341,6 +343,11 @@ pub struct Play {
     /// We hold `session.claim`.
     pub controller: bool,
     pub paused: bool,
+    /// The own game's simulation is paused in place (`play::sim_pause`):
+    /// unmounted, the picture live, the editor camera free.
+    sim_paused: bool,
+    /// The Spartan is being read before an unmount (`play::figure`).
+    figure_wait: Option<figure::Then>,
     /// The launched game, its log, and the spawn it waits for.
     child: Option<launch::OwnedChild>,
     child_endpoint: Option<Endpoint>,
@@ -474,6 +481,8 @@ impl Play {
             reload: Vec::new(),
             controller: false,
             paused: false,
+            sim_paused: false,
+            figure_wait: None,
             child: None,
             child_endpoint: None,
             launched_h2: None,
@@ -578,7 +587,7 @@ impl Play {
         use LinkTone as Tone;
 
         let paired = self.is_paired();
-        let paused = paired && self.paused;
+        let paused = paired && (self.paused || self.sim_paused);
         // The game this editor just started is on its way up: the pill says
         // so, in step with the status line, until the link is paired.
         // That is the child process and its level, whatever the load does to
@@ -1158,11 +1167,11 @@ impl Play {
         }
     }
 
-    /// The game is over (Stop, or it ended on its own): the World is
-    /// Studio's own drawing again and the input goes back to Studio
-    /// (docs/apps/studio/game-view.md, "In the viewport").
+    /// The game is over (Stop, or it ended on its own): the World stays the
+    /// game's picture, on the editor camera, and the input goes back to
+    /// Studio (docs/apps/studio/game-view.md, "In the viewport").
     pub(crate) fn back_to_map(app: &mut App) {
-        app.frame.world.asked = crate::app::world::Source::Draft;
+        app.frame.world.asked = crate::app::world::Source::Game;
         app.pairing.input.request_release();
     }
 
@@ -1177,6 +1186,11 @@ impl Play {
     /// (`sim.mount`; docs/apps/studio/game-view.md, "The game at rest").
     fn mount(&mut self, app: &mut App, on: bool) {
         app.pairing.held = !on;
+        if on {
+            // Play replaces the Spartan left standing.
+            app.pairing.figure = None;
+            self.sim_paused = false;
+        }
         self.call(SIM_MOUNT, json!({"mounted": on}), Purpose::Control("mount"));
         if !on {
             self.apply_superbounce(false);
@@ -1335,7 +1349,15 @@ impl Play {
             self.waiting = Waiting::Idle;
             self.pending_spawn = None;
             self.warm_placed = false;
-            self.mount(app, false);
+            // The Spartan stays in the game's world in his pose: read now
+            // (unless Pause already did), the unmount follows the answer.
+            app.pairing.held = true;
+            if std::mem::take(&mut self.sim_paused) {
+                self.call(SIM_MOUNT, json!({"mounted": false}), Purpose::Control("mount"));
+                self.apply_superbounce(false);
+            } else {
+                self.keep_figure(app, figure::Then::Stop);
+            }
             app.pairing.view.choose(camera::Mode::Editor, None);
             Self::back_to_map(app);
             return;
@@ -1438,6 +1460,8 @@ impl Play {
     }
 
     fn child_gone(&mut self, app: &mut App) {
+        self.sim_paused = false;
+        self.figure_wait = None;
         app.pairing.play_state = app.pairing.play_state.next(WarmEvent::Gone);
         self.warm_placed = false;
         self.film_gone(app);
@@ -1723,8 +1747,8 @@ impl Play {
                 Request::Vr(op) => self.vr_request(app, op),
                 Request::Bench(op) => self.bench_request(app, op),
                 Request::VrEditor(op) => self.editor_request(app, op),
-                Request::Pause => self.pause(),
-                Request::Resume => self.resume(),
+                Request::Pause => self.pause_request(app),
+                Request::Resume => self.resume_request(app),
                 Request::Step(ticks) => self.step(ticks),
                 Request::MovePlayer(request) => {
                     if let Err(why) = self.send_player_move(app, request) {
@@ -1861,7 +1885,7 @@ impl Play {
             "socket": self.endpoint().map(ToString::to_string),
             "map": self.map(),
             "phase": at.map(|a| format!("{:?}", a.phase).to_lowercase()),
-            "paused": at.map(|a| a.paused),
+            "paused": at.map(|a| a.paused || self.sim_paused),
             "tick": at.map(|a| a.tick.unwrap_or(a.ticks)),
             "matches": match self.map_match(app) {
                 MapMatch::Same => "same",
@@ -2089,6 +2113,7 @@ impl Play {
                 }
                 app.info(format!("game: {what}"));
             }
+            (Purpose::Figure(then), result) => self.figure_answer(app, then, result),
             (Purpose::Rules, result) => self.rules_answer(app, result),
             (Purpose::LightingReload, result) => self.lighting_reload_answer(app, result),
             (Purpose::ShaderOverride(program), result) => {
@@ -2439,6 +2464,7 @@ impl Play {
     pub fn walk_here(&mut self, app: &mut App, at: Option<Vec3>) {
         let pos = at.unwrap_or_else(|| ground(app, app.session.camera().target));
         if std::mem::take(&mut app.pairing.held) {
+            app.pairing.figure = None;
             self.resume();
         }
         app.pairing.view.choose(camera::Mode::Player, None);
@@ -2536,6 +2562,9 @@ pub(crate) fn spartan_eye(app: &App) -> Option<camera::Pose> {
 pub(crate) fn quiet_control(what: &str) -> bool {
     matches!(what, "overlays" | "input" | "size" | "live" | "environment" | "shading")
 }
+
+/// The World's one quiet line until the game's first frame of the level.
+pub const STARTING: &str = "Starting the game\u{2026}";
 
 pub fn preparing(level: &str) -> String {
     format!("Preparing the live view of {level}\u{2026}")

@@ -61,6 +61,29 @@ pub struct SimObject {
     /// Bipeds and vehicles.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub unit: Option<SimUnit>,
+    /// The animation it is in (its manager's channels), when it has one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub animation: Option<SimAnimation>,
+}
+
+/// An object's animation state, as its manager holds it: the graph (`jmad`
+/// tag datum) and the three channels, the base one first. A still figure
+/// is posed from the first channel that plays an animation.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct SimAnimation {
+    /// The manager's graph datum, `null` when unset.
+    pub graph: Option<String>,
+    pub channels: Vec<SimChannel>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct SimChannel {
+    /// The channel's graph datum, `null` when unset.
+    pub graph: Option<String>,
+    /// The animation's index in that graph, `null` for none.
+    pub index: Option<u16>,
+    /// The frame it is at.
+    pub frame: f32,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]

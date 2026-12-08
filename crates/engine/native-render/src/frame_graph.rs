@@ -762,7 +762,11 @@ impl<'a, 'g> Walk<'a, 'g> {
             .and_then(|(slot, to_sun)| crate::glamour::sun_uv(&view(slot, scene.size).constants, to_sun));
         let lens = camera.and_then(|c| crate::glamour::Lens::of(&c, texel_viewport(guest_rect(&c)?, scene.size)));
         let scope = self.open(gfx::timing::StageKey::frame("glamour"));
-        let look = crate::glamour::Look::GLAMOUR.with(self.options.sun_glare == crate::options::SunGlare::On, self.options.sharpen == crate::options::Sharpen::On);
+        let mut look = crate::glamour::Look::GLAMOUR.with(self.options.sun_glare == crate::options::SunGlare::On, self.options.sharpen == crate::options::Sharpen::On);
+        // The glare is the uncovered share of the sun's disc: a band or a
+        // planet across it cuts the glare as it cuts the light
+        // (`day_cycle::Light::seen`, `sky_bodies::eclipse`).
+        look.glare *= crate::sun_live::noted_light().map_or(1.0, |l| l.seen.clamp(0.0, 1.0));
         let passes = self.targets.glamour(self.gpu.device).apply(
             self.gpu.device,
             &mut self.encoder,

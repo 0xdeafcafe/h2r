@@ -4,7 +4,7 @@
 //! here: the views own them.
 
 use agent_proto::sim::objects::{
-    ObjectsParams, ObjectsReply, SimObject, SimSphere, SimUnit, SimVitality, handle,
+    ObjectsParams, ObjectsReply, SimAnimation, SimChannel, SimObject, SimSphere, SimUnit, SimVitality, handle,
 };
 use agent_proto::{RpcError, code};
 use guest_layout::GuestMemory;
@@ -56,7 +56,23 @@ fn datum(d: guest_layout::Datum) -> Option<String> {
     d.get().map(handle)
 }
 
-fn object(o: &ObjectView<'_, dyn GuestMemory + '_>) -> Result<SimObject, guest_layout::MemFault> {
+/// The object's animation manager: its graph and three channels.
+fn animation(
+    m: &(dyn GuestMemory + '_), o: &ObjectView<'_, dyn GuestMemory + '_>,
+) -> Result<Option<SimAnimation>, guest_layout::MemFault> {
+    Ok(sim_state::anim(m, o.body())?.map(|a| SimAnimation {
+        graph: a.graph.map(handle),
+        channels: a
+            .channels
+            .iter()
+            .map(|c| SimChannel { graph: c.graph.map(handle), index: u16::try_from(c.index).ok(), frame: c.frame })
+            .collect(),
+    }))
+}
+
+fn object(
+    m: &(dyn GuestMemory + '_), o: &ObjectView<'_, dyn GuestMemory + '_>,
+) -> Result<SimObject, guest_layout::MemFault> {
     let t = o.transform()?;
     let sphere = o.bounding_sphere()?;
     let v = o.vitality()?;
@@ -86,6 +102,7 @@ fn object(o: &ObjectView<'_, dyn GuestMemory + '_>) -> Result<SimObject, guest_l
         vitality: SimVitality { body: v.body, shield: v.shield, depleted: v.depleted() },
         nodes: o.node_count()?,
         unit,
+        animation: animation(m, o)?,
     })
 }
 
@@ -104,7 +121,7 @@ pub fn list(m: &(dyn GuestMemory + '_), p: &ObjectsParams) -> Result<ObjectsRepl
             truncated = true;
             break;
         }
-        objects.push(object(&o).map_err(fault)?);
+        objects.push(object(m, &o).map_err(fault)?);
     }
     Ok(ObjectsReply { objects, truncated })
 }

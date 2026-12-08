@@ -60,6 +60,34 @@ pub(super) fn available(app: &App, panel: Panel) -> bool {
     }
 }
 
+/// The rail of tool icons at a place's outer edge, and one icon in it.
+pub(crate) const RAIL_W: f32 = 40.0;
+const RAIL_ICON: f32 = 32.0;
+/// The head over a tool's body where no strip is: the tool's name.
+const RAIL_HEAD: f32 = 28.0;
+
+/// The tools a place shows on a rail: two or more of the Map home's tools
+/// make a rail; one alone is a tab.
+pub(super) fn rail_tools(leaf: &Leaf) -> Vec<Panel> {
+    let tools: Vec<Panel> = leaf.panels.iter().copied().filter(|p| p.tool().is_some()).collect();
+    if tools.len() >= 2 { tools } else { Vec::new() }
+}
+
+/// Where the rail of a place sits: along the place's edge that is nearer
+/// the window's edge, so it follows the place to the left or the right.
+pub(super) fn rail_rect(place: Area, window: Area) -> Rect {
+    let left = place.x + place.w * 0.5 < window.x + window.w * 0.5;
+    let w = RAIL_W.min(place.w);
+    Rect::new(if left { place.x } else { place.x + place.w - w }, place.y, w, place.h)
+}
+
+/// What a place has left beside its rail.
+fn rail_rest(place: Area, rail: Rect) -> Rect {
+    let w = (place.w - rail.size[0] - GAP).max(1.0);
+    let x = if rail.pos[0] <= place.x { place.x + rail.size[0] + GAP } else { place.x };
+    Rect::new(x, place.y, w, place.h)
+}
+
 /// What a tab's menu asks for.
 enum Ask {
     Float(Panel),
@@ -184,7 +212,7 @@ impl Studio {
         app.frame.dock_seen = placed.leaves.iter().map(|l| (l.active, l.rect)).collect();
 
         for leaf in &placed.leaves {
-            self.dock_leaf(ui, app, gpu, idx, leaf, locked, actions);
+            self.dock_leaf(ui, app, gpu, idx, leaf, area_of(area), locked, actions);
         }
         // After the places, so a divider's hit area is over their edges.
         for divider in &placed.dividers {
@@ -249,17 +277,45 @@ impl Studio {
         gpu: &mut Gpu<'_>,
         idx: usize,
         leaf: &Leaf,
+        window: Area,
         locked: bool,
         actions: &mut Vec<Action>,
     ) {
-        let (strip, body) = rect_of(leaf.rect).cut_top(theme::STRIP_H);
-        let labels: Vec<(Panel, String)> = leaf.panels.iter().map(|p| (*p, tab_label(app, *p))).collect();
+        // A place of tools has the rail of their icons at its outer edge.
+        let tools = rail_tools(leaf);
+        let rail = (!tools.is_empty()).then(|| rail_rect(leaf.rect, window));
+        let place = match rail {
+            Some(r) => rail_rest(leaf.rect, r),
+            None => rect_of(leaf.rect),
+        };
+        // The two homes sharing a place are chosen by the document row's
+        // World | Tags switch, not by tabs.
+        let homes = leaf.panels.contains(&Panel::World) && leaf.panels.contains(&Panel::Library);
+        let labels: Vec<(Panel, String)> = leaf
+            .panels
+            .iter()
+            .filter(|p| rail.is_none() || !tools.contains(p))
+            .filter(|p| !homes || !matches!(p, Panel::World | Panel::Library))
+            .map(|p| (*p, tab_label(app, *p)))
+            .collect();
+        // Where a rail or the home switch chooses, the strip holds the other
+        // panels and is not there when there are none: the tool's name heads
+        // the body.
+        let has_strip = (rail.is_none() && !homes) || !labels.is_empty();
+        let head_h = if !has_strip && leaf.active.tool().is_some() { RAIL_HEAD } else { 0.0 };
+        let (strip, body) = if has_strip {
+            place.cut_top(theme::STRIP_H)
+        } else if head_h > 0.0 {
+            place.cut_top(head_h)
+        } else {
+            (Rect::new(place.pos[0], place.pos[1], place.size[0], 0.0), place)
+        };
         let name = format!("##dock-strip-{}", leaf.path.iter().map(|b| if *b { '1' } else { '0' }).collect::<String>());
         let mut clicked = None;
         let mut dragged = None;
         let mut ask = None;
         let mut closed = false;
-        {
+        if has_strip {
             let _pad = ui.push_style_var(StyleVar::WindowPadding([theme::BAR_PAD_X, 0.0]));
             let _bg = ui.push_style_color(StyleColor::WindowBg, theme::BAR_BG);
             let window = pinned(ui.window(&name), strip, WindowFlags::NO_SCROLLBAR | WindowFlags::NO_SCROLL_WITH_MOUSE);
@@ -331,6 +387,20 @@ impl Studio {
                 }
             });
         }
+        if head_h > 0.0 {
+            self.rail_head(ui, &leaf.path, strip, leaf.active);
+        }
+        if let Some(rail) = rail
+            && let Some((picked, dragging, menu)) = self.dock_rail(ui, leaf, &tools, rail, locked)
+        {
+            if dragging {
+                dragged = Some(picked);
+            } else if menu.is_some() {
+                ask = menu;
+            } else {
+                clicked = Some(picked);
+            }
+        }
         self.dock_panel(ui, app, gpu, leaf.active, body, actions);
 
         if let Some(panel) = dragged {
@@ -343,6 +413,64 @@ impl Studio {
             app.frame.docks[idx].close(leaf.active);
         }
         self.dock_ask(ui, app, idx, ask);
+    }
+
+    /// The tool's name over its body where the place has a rail and no strip.
+    fn rail_head(&mut self, ui: &Ui, path: &[bool], head: Rect, tool: Panel) {
+        let Some(tab) = tool.tool() else { return };
+        let flags = WindowFlags::NO_SCROLLBAR | WindowFlags::NO_SCROLL_WITH_MOUSE;
+        let name = format!("##dock-strip-{}", path.iter().map(|b| if *b { '1' } else { '0' }).collect::<String>());
+        pinned(ui.window(&name), head, flags).build(|| {
+            ui.set_cursor_pos([ui.cursor_pos()[0], ((RAIL_HEAD - ui.text_line_height()) * 0.5).round()]);
+            theme::type_glyph::lead(ui, theme::type_glyph::level_tab(tab));
+            let _bold = ui.push_font(self.fonts.bold);
+            ui.text_colored(theme::TEXT, tab.label());
+        });
+    }
+
+    /// The rail: one icon a tool, top down, the front one lit. Answers the
+    /// icon clicked or dragged, or what its menu asks for.
+    fn dock_rail(&mut self, ui: &Ui, leaf: &Leaf, tools: &[Panel], rail: Rect, locked: bool) -> Option<(Panel, bool, Option<Ask>)> {
+        let flags = WindowFlags::NO_SCROLLBAR | WindowFlags::NO_SCROLL_WITH_MOUSE;
+        let _pad = ui.push_style_var(StyleVar::WindowPadding([0.0, 0.0]));
+        let _min = ui.push_style_var(StyleVar::WindowMinSize([1.0, 1.0]));
+        let name = format!("##dock-rail-{}", leaf.path.iter().map(|b| if *b { '1' } else { '0' }).collect::<String>());
+        pinned(ui.window(&name), rail, flags)
+            .build(|| {
+                let _popups = theme::popup_padding(ui);
+                let x = ((ui.window_size()[0] - RAIL_ICON) * 0.5).round();
+                let mut out = None;
+                for (n, panel) in tools.iter().enumerate() {
+                    let Some(tab) = panel.tool() else { continue };
+                    ui.set_cursor_pos([x, 4.0 + n as f32 * (RAIL_ICON + 2.0)]);
+                    let clicked = controls::level_tab(ui, tab, RAIL_ICON, *panel == leaf.active, tab.label());
+                    if !locked && ui.is_item_active() && ui.is_mouse_dragging(MouseButton::Left) {
+                        out = Some((*panel, true, None));
+                    } else if clicked {
+                        out = Some((*panel, false, None));
+                    }
+                    if !locked && let Some(_menu) = ui.begin_popup_context_item() {
+                        let mut ask = None;
+                        if ui.menu_item("Float") {
+                            ask = Some(Ask::Float(*panel));
+                        }
+                        if ui.menu_item("Close") {
+                            ask = Some(Ask::Close(*panel));
+                        }
+                        ui.separator();
+                        for (text, side) in [("Dock left", Side::Left), ("Dock right", Side::Right), ("Dock at the bottom", Side::Bottom)] {
+                            if ui.menu_item(text) {
+                                ask = Some(Ask::Edge(*panel, side));
+                            }
+                        }
+                        if ask.is_some() {
+                            out = Some((*panel, false, ask));
+                        }
+                    }
+                }
+                out
+            })
+            .flatten()
     }
 
     /// A tab was clicked: its panel comes forward, and the app's own state
@@ -602,6 +730,28 @@ mod tests {
         let area = Area::new(0.0, 0.0, 1600.0, 900.0);
         let dock = Dock::default();
         (dock.place(area, &|_| true, &|_, _| 0.7), area)
+    }
+
+    #[test]
+    fn the_rail_lists_the_tools_of_its_place_and_follows_it_to_a_side() {
+        let (placed, area) = placed();
+        let leaf = placed.leaves.iter().find(|l| l.panels.contains(&Panel::Outliner)).unwrap();
+        let tools = rail_tools(leaf);
+        assert!(tools.contains(&Panel::Outliner) && tools.contains(&Panel::Cinematics));
+        assert!(tools.iter().all(|p| p.tool().is_some()) && !tools.contains(&Panel::Bench));
+        // The place at the right has its rail at the right edge; at the left, the left.
+        let rail = rail_rect(leaf.rect, area);
+        assert_eq!(rail.pos[0] + rail.size[0], leaf.rect.x + leaf.rect.w);
+        let left = Area::new(0.0, 0.0, 400.0, 900.0);
+        assert_eq!(rail_rect(left, area).pos[0], 0.0);
+        // A tool dragged out leaves the rail; one alone is a tab, not a rail.
+        let mut dock = Dock::default();
+        dock.dock(Panel::Cinematics, Drop::Window(Side::Left));
+        let placed = dock.place(area, &|_| true, &|_, _| 0.7);
+        let leaf = placed.leaves.iter().find(|l| l.panels.contains(&Panel::Outliner)).unwrap();
+        assert!(!rail_tools(leaf).contains(&Panel::Cinematics));
+        let alone = placed.leaves.iter().find(|l| l.panels == [Panel::Cinematics]).unwrap();
+        assert!(rail_tools(alone).is_empty());
     }
 
     #[test]

@@ -1,16 +1,11 @@
 //! World, the one picture of the level (docs/apps/studio/frame.md, "One
-//! World"): one view that edits and plays. Outside Play Studio draws the
-//! level itself (the Draft) with the game's renderer; Play, Walk here and
-//! Launch ask for the game (`Source::Game`), whose picture is the same
-//! renderer fed by the simulation, and Stop gives the World back to
-//! Studio's drawing. Both carry the same gizmos, and a place or a move
-//! through either writes the same level-scoped patch.
+//! World"): always the game's own picture, while editing (the simulation
+//! at rest) and while playing. Studio draws no picture of the level: until
+//! the game's first frame here the pane is empty under one quiet line, and
+//! the gizmos, markers and labels are drawn over the game's picture.
 //!
-//! Only Play's starts and `world.source` write the source asked for; Stop
-//! writes the Draft. A mode that needs Studio's own frame (block-out, the
-//! BSP's geometry) shows the Draft while it is on
-//! ([`App::world_needs_own_frame`]). With no game on this level the World
-//! keeps the Draft and says why. **Bring the
+//! `Source::Draft` is left only for `world.source` (tests): it shows the
+//! empty pane. With no game on this level the World says why. **Bring the
 //! game here** is offered only for a game Studio started (the game's
 //! `rights.stop`).
 use serde_json::{Value, json};
@@ -23,10 +18,10 @@ use super::places::{self, Place};
 /// What the World is asked to draw.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Source {
-    /// The game's frames, shown in Play (Play, Walk here, Launch).
-    Game,
-    /// Studio's own render of the level.
+    /// The game's frames: the World at all times.
     #[default]
+    Game,
+    /// No picture (`world.source` for tests): the empty pane.
     Draft,
 }
 
@@ -110,30 +105,21 @@ impl super::App {
     /// Rendering options leave simulation in its current state.
     pub fn world_release(&mut self) {
         if std::mem::take(&mut self.pairing.held) {
+            self.pairing.figure = None;
             self.pairing.requests.push(crate::play::pair::Request::Resume);
         }
     }
 
     /// What the World draws now. With no game here, the reason is the
-    /// game's own when it ended or did not start (`play::exit`). A mode on
-    /// Studio's own frame shows the Draft.
+    /// game's own when it ended or did not start (`play::exit`).
     pub fn world_shown(&self) -> Shown {
         let mut s = shown(self.frame.world.asked, &self.game_at(), self.pairing.resolver.may_stop().is_ok());
-        if s.source == Source::Game && self.world_needs_own_frame() {
-            s.source = Source::Draft;
-        }
         if self.frame.world.asked == Source::Game && self.game_at() == GameAt::Nowhere {
             if let Some(why) = self.pairing.start_failure.clone().or_else(|| self.pairing.exited.as_ref().map(|e| e.why.clone())) {
                 s.why = Some(why);
             }
         }
         s
-    }
-
-    /// Whether a mode that draws in Studio's own frame is on: block-out
-    /// (its drafts) or the BSP's geometry (its edits before they are saved).
-    pub fn world_needs_own_frame(&self) -> bool {
-        self.blockout.on || self.areas.mode == super::bsp_areas::AreaMode::Geometry
     }
 
     /// The World's state as `world.get` answers it.
@@ -195,8 +181,8 @@ mod tests {
     use super::*;
 
     #[test]
-    fn the_world_asks_for_the_draft_by_default() {
-        assert_eq!(World::default().asked, Source::Draft);
+    fn the_world_asks_for_the_game_by_default() {
+        assert_eq!(World::default().asked, Source::Game);
     }
 
     /// Asked for the game, the World is the game on this level; with none
@@ -225,26 +211,5 @@ mod tests {
         assert_eq!((d.source, d.why, d.bring), (Source::Draft, None, false));
         assert_eq!(Source::parse("draft"), Some(Source::Draft));
         assert_eq!(Source::parse("x"), None);
-    }
-
-    /// Block-out and the BSP's geometry show Studio's own frame while they
-    /// are on; the game asked for comes back when they end. Nothing but
-    /// Play, Stop and `world.source` write the source.
-    #[test]
-    fn a_mode_on_studios_frame_shows_the_draft_while_it_is_on() {
-        use crate::app::bsp_areas::{AreaAction, AreaMode};
-        use crate::app::{Action, App};
-        let mut app = App::new();
-        app.frame.world.asked = Source::Game;
-        app.blockout.on = true;
-        assert!(app.world_needs_own_frame());
-        assert_eq!(app.world_shown().source, Source::Draft);
-        app.blockout.on = false;
-        assert!(!app.world_needs_own_frame());
-        app.dispatch(Action::Area(AreaAction::Mode(AreaMode::Geometry)));
-        assert!(app.world_needs_own_frame());
-        app.dispatch(Action::Area(AreaAction::Mode(AreaMode::Objects)));
-        assert!(!app.world_needs_own_frame());
-        assert_eq!(app.frame.world.asked, Source::Game, "the mode never wrote the source");
     }
 }

@@ -95,6 +95,18 @@ One game session per Studio instance, launched (the UI) or connected (agents onl
   `selection`). `play.state` reads where Studio's own game is: `idle`,
   `booting`, `playing` or `warm` ([game-view.md](../game-view.md), "Play and
   the warm game"). `game.stop` ends the game even when it would be kept.
+  `play.state` also reports `paused` (the game frozen, by `game.pause` or
+  the game's own pause) and `figure`: the Spartan Stop or Pause left standing
+  (`tick`, `unit`, `definition`, `position`, `forward`, `up`, `scale`,
+  `animation {graph, index, frame}`, `weapon`), `null` when none.
+- **Pause and resume.** `game.pause {}` freezes the playing own game in place
+  (`sim.mount {mounted: false}`: no ticks, the picture held live), keeps the
+  Spartan and puts the World on the free editor camera, flown out of his head.
+  `game.resume {}` mounts it again from the same tick with the player's view
+  back. Both are the Play bar's Pause and Resume (`P`), need the window or
+  `--serve`, and return `REFUSED` unless the game Studio started is playing and
+  in the other state. `game.control`'s `pause` is the game's own
+  `session.pause` and does not move the camera.
 - **Game controls.** `game.play` queues the same action as F5. `game.stop` stops
   the game this editor launched. `game.control` accepts `pause`, `resume` or
   `step` as `action`. Step requires a paused game and accepts `ticks`
@@ -570,8 +582,12 @@ One game session per Studio instance, launched (the UI) or connected (agents onl
   first played) to the viewport's playtest layers and the Playtest panel
   (`app::playtest_shown`); `view.layers` counts them and `view.snapshot`
   draws them.
-- **Renders.** `ui.render` draws on the CPU (no GPU needed); `view.snapshot`
-  renders the open map offscreen as the viewport draws it (wgpu, no window):
+- **Renders.** `ui.render` draws on the CPU (no GPU needed). `view.snapshot`
+  with no `camera` of its own, while the World shows the game's picture,
+  writes the game's frame the pane shows, at the game's size, with
+  `source: game` (the reply of `game.snapshot`, plus the editor
+  `camera`). With a `camera`, an ortho `projection` or no game picture
+  (`source: studio`) it renders the open map offscreen (wgpu, no window):
   the level through the game's renderer (`viewport::level::LevelView`, the
   same stages, look, time of day and Lighting as the window), the overlays
   over it. It answers `NO_GPU` on a machine without an adapter. It
