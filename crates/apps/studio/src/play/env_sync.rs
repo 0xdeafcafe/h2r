@@ -65,6 +65,20 @@ fn start() -> Value {
 pub struct Sync {
     /// The last params sent and the pairing they went to.
     sent: Option<(u64, Value)>,
+    /// The Clouds row last sent and the pairing it went to.
+    row: Option<(u64, bool)>,
+    /// The sky choice the last frame saw, to find the frame it became 3D.
+    seen_sky: Option<SkyChoice>,
+}
+
+/// The game's `settings.set`.
+const SETTINGS_SET: &str = "settings.set";
+
+/// The `settings.set` params that put the game's Clouds row
+/// (`graphics.clouds`) on or off. A game's row starts Off and the cloud pass
+/// draws only with it On, so a layer sent with the row Off shows nothing.
+pub fn clouds_row_params(on: bool) -> Value {
+    json!({"key": "graphics.clouds", "value": if on { "on" } else { "off" }})
 }
 
 impl Sync {
@@ -77,6 +91,35 @@ impl Sync {
     /// The own game was not there this frame: the next one is told again.
     pub fn forget(&mut self) {
         self.sent = None;
+        self.row = None;
+    }
+
+    /// Once a frame, with the pairing the game is on: puts the game's Clouds
+    /// row at `on` when it is not there (a new game's row is Off). `true`
+    /// when it sent.
+    pub fn step_clouds_row(&mut self, game: &mut dyn Link, pairing: u64, on: bool) -> Result<bool, String> {
+        let before = match self.row {
+            Some((p, v)) if p == pairing => v,
+            _ => false,
+        };
+        if on == before {
+            self.row = Some((pairing, on));
+            return Ok(false);
+        }
+        game.call(SETTINGS_SET, clouds_row_params(on))?;
+        self.row = Some((pairing, on));
+        Ok(true)
+    }
+
+    /// Once a frame, with the panel's sky choice: `true` on the frame the
+    /// choice became the 3D sky (chosen, or read from the map's saved
+    /// environment) while the lighting is not Dynamic, the only lighting that
+    /// draws it. The caller then chooses Dynamic and says so; a Lighting
+    /// chosen later stays the owner's.
+    pub fn sky_needs_dynamic(&mut self, sky: SkyChoice, lighting_is_dynamic: bool) -> bool {
+        let became = sky == SkyChoice::Threed && self.seen_sky != Some(SkyChoice::Threed);
+        self.seen_sky = Some(sky);
+        became && !lighting_is_dynamic
     }
 
     /// Once a frame, with the pairing the game is on and the panel's state:
@@ -127,7 +170,21 @@ impl Play {
             _ => Cloud::Untouched,
         };
         let want = params(e.draft.sky, &e.draft.bodies, cloud);
+        let clouds_on = !e.cloud_removed && sky_clouds::get().is_some();
+        let sky = e.draft.sky;
         let pairing = self.pairing_id;
+        // The 3D sky draws under Lighting Dynamic only: when it becomes the
+        // choice (a click, or a map saved with it) under another lighting,
+        // Dynamic is chosen and the console says why.
+        let engine = &mut app.pairing.engine;
+        let dynamic = engine.lighting_shown() == super::engine::Lighting::Dynamic;
+        if app.pairing.env.sky_needs_dynamic(sky, dynamic) {
+            app.pairing.engine.choose_lighting(super::engine::Lighting::Dynamic);
+            app.info("3D sky: Lighting Dynamic chosen, the only lighting that draws it".to_owned());
+        }
+        if let Err(why) = app.pairing.env.step_clouds_row(&mut Queued(self), pairing, clouds_on) {
+            app.error(why);
+        }
         if let Err(why) = app.pairing.env.step(&mut Queued(self), pairing, want) {
             app.error(why);
         }
