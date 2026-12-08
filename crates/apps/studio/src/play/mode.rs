@@ -121,6 +121,19 @@ impl Mode {
         }
     }
 
+    /// The mode that plays the game type the readiness check names `name`
+    /// ("Slayer", "Capture the Flag", "Superbounce"): a retail game type's
+    /// script, or the built-in Superbounce script.
+    pub fn for_game_type(name: &str) -> Option<Mode> {
+        let same = |s: &&Script| s.name.eq_ignore_ascii_case(name);
+        if let Some(s) = registry().retail_scripts().find(|s| same(s)) {
+            return Some(Mode::GameType(s.key.clone()));
+        }
+        script(SUPERBOUNCE)
+            .filter(|s| same(s))
+            .map(|s| Mode::Script(s.key.clone()))
+    }
+
     fn game_types() -> Vec<&'static Script> {
         registry().retail_scripts().collect()
     }

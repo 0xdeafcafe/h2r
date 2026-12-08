@@ -393,7 +393,7 @@ impl Panel {
             Panel::Patches => "Patches",
             Panel::Log => "Log",
             Panel::Problems => "Problems",
-            Panel::Playtest => "Playtest",
+            Panel::Playtest => "Playtests and Simulations",
             Panel::Cinematics => "Cinematics",
             Panel::GameScript => "Game type script",
             Panel::Package => "Package",

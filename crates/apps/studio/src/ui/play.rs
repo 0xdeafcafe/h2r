@@ -99,6 +99,7 @@ impl Default for PlayUi {
 impl PlayUi {
     pub fn update(&mut self, app: &mut App) {
         self.play.update(app);
+        app.poll_simulation();
     }
 
     /// F5 plays, Shift+F5 stops the game this editor started.

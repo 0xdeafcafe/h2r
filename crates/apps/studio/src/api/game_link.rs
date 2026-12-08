@@ -467,8 +467,13 @@ fn level_kind(app: &App) -> Option<map::CacheType> {
 /// script's key, or a `.h2variant` path), else the last one chosen, else
 /// Slayer, which the document keeps.
 fn launch(app: &mut App, p: &P) -> Reply {
+    launch_variant(app, p.opt_str("variant")?)
+}
+
+/// [`launch`] with the variant already read: the Playtests and Simulations
+/// panel's Play buttons call it too.
+pub(crate) fn launch_variant(app: &mut App, variant: Option<&str>) -> Reply {
     use crate::play::mode::Mode;
-    let variant = p.opt_str("variant")?;
     let document = app.session.map_name().map(str::to_owned)
         .ok_or_else(|| err(code::REFUSED, "open a scenario first"))?;
     if level_kind(app) == Some(map::CacheType::Campaign) {
