@@ -489,7 +489,7 @@ struct Finishing<'s, 'a, 'w> {
 /// What a group's last steps made: its pages and their shade, in order.
 #[derive(Default)]
 struct Finished {
-    pages: Vec<(lightmap_bundle::Page, Option<shade::Want>)>,
+    pages: Vec<(lightmap_bundle::Page, Option<shade::Want>, Vec<bool>)>,
     gpu_pages: usize,
     samples: u64,
     cpu_paths: Duration,
@@ -635,7 +635,7 @@ impl Finishing<'_, '_, '_> {
             });
             (shading.join().unwrap_or_else(|e| std::panic::resume_unwind(e)), made)
         });
-        for ((mut page, samples, t), (shaded, shade_time)) in made.into_iter().zip(shades) {
+        for (k, ((mut page, samples, t), (shaded, shade_time))) in made.into_iter().zip(shades).enumerate() {
             out.samples += samples;
             out.denoise += t.denoise;
             out.placed += t.placed;
@@ -653,8 +653,15 @@ impl Finishing<'_, '_, '_> {
                 density: s.density,
                 edge: s.edge,
             });
+            // Which page texels a triangle covers, kept for the gutter's
+            // rewrite over the finished pages ([`shade::rewrite_gutter`]).
+            let covered = if shaded.is_some() {
+                group[k].page.texels.iter().map(|t| t.covered()).collect()
+            } else {
+                Vec::new()
+            };
             page.shade = shaded.map(|s| s.shade);
-            out.pages.push((page, want));
+            out.pages.push((page, want, covered));
         }
         out.wall = wall.elapsed();
         out
@@ -666,15 +673,18 @@ impl Finishing<'_, '_, '_> {
 struct Done {
     pages: Vec<lightmap_bundle::Page>,
     wants: Vec<Option<shade::Want>>,
+    /// Each page's covered texels (empty for a page with no shade).
+    covered: Vec<Vec<bool>>,
     gpu_pages: usize,
     samples: u64,
 }
 
 impl Done {
     fn take(&mut self, f: Finished, phases: &mut Phases) {
-        for (page, want) in f.pages {
+        for (page, want, covered) in f.pages {
             self.pages.push(page);
             self.wants.push(want);
+            self.covered.push(covered);
         }
         self.gpu_pages += f.gpu_pages;
         self.samples += f.samples;
@@ -1181,6 +1191,7 @@ fn bake(input: &BspInput, how: &How, device: &wgpu::Device, queue: &wgpu::Queue)
     let Done {
         mut pages,
         wants,
+        covered,
         gpu_pages,
         samples,
     } = done;
@@ -1192,6 +1203,10 @@ fn bake(input: &BspInput, how: &How, device: &wgpu::Device, queue: &wgpu::Queue)
         pages.iter().map(|p| (p.index, [p.width, p.height])).collect();
     let cross = receivers::cross_seams(mesh, &|p| sizes.get(&p).copied());
     finish::stitch_pages(&mut pages, &cross, input.suns.len());
+    // The shade's gutter agrees with the finished `V` there.
+    for (page, covered) in pages.iter_mut().zip(&covered) {
+        shade::rewrite_gutter(page, covered);
+    }
     phases.seams += at.elapsed();
     let at = Instant::now();
     let shade_bytes = settle_shades(&mut pages, &wants, input.suns.len(), shade::BYTE_LIMIT);

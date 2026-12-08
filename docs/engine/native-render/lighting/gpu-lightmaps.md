@@ -303,7 +303,10 @@ that cache is being written, the first bake of a BSP, every page bakes and
 (`--pages`, with `--bsp`, not `preview`) fills it from the BSP's newest bundle
 of another state with `Bundle::carry_pages_from`, which refuses a bundle with
 other suns, another density or another page size (`Bundle::carry_refusal`), and
-then the whole BSP bakes with the reason printed. The shade budget
+then the whole BSP bakes with the reason printed. The shade layers' gutter texels (page texels no triangle covers) are
+rewritten after the pages are stitched as the soft texel of the finished `V`
+there (`shade::rewrite_gutter`), for each page baked, so shade and `V` agree
+across a chart border. The shade budget
 (`settle_shades`) is settled over the pages baked, so a carried page keeps its
 densities and a baked one takes the budget alone. Nothing here says which pages
 an edit reaches: that is the area to page table
