@@ -790,6 +790,18 @@ pub fn render_view_stats(app: &mut App, now: std::time::Instant) -> Value {
 /// not load.
 pub fn native_stats(app: &App) -> Value {
     let session = &app.session;
+    // A map open reads no native art: reading the stats does not either.
+    // `loaded` false says nothing has drawn the level here yet.
+    if !session.native_loaded() {
+        return json!({
+            "loaded": false,
+            "lighting": app.lighting.id(),
+            "gaps": [],
+            "bsps": [],
+            "errors": [],
+            "objects": null,
+        });
+    }
     let bsps: Vec<Value> = session
         .native_world()
         .map(|n| n.as_slice())
@@ -848,6 +860,7 @@ pub fn native_stats(app: &App) -> Value {
     gaps.extend(app.level_gaps.iter().filter(|g| !g.starts_with("world: ")).cloned());
     let gaps: Vec<Value> = gaps.into_iter().map(|g| json!(g)).collect();
     json!({
+        "loaded": true,
         "lighting": app.lighting.id(),
         "gaps": gaps,
         "bsps": bsps,

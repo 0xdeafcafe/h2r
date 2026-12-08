@@ -20,7 +20,8 @@ use crate::{Error, Result};
 /// can run on another thread ([`Session::read_options`]).
 #[derive(Clone)]
 pub struct ReadOptions {
-    /// Whether the read builds the map's [`Scene`] and native world.
+    /// Whether the read builds the map's [`Scene`] (sky, atmosphere, object
+    /// models) and lets the native world load when something draws it.
     pub build_scenes: bool,
     #[cfg(feature = "native-preview")]
     pub palette: Option<crate::native_view::ScenePalette>,
@@ -41,13 +42,11 @@ pub enum ReadStage {
     Pathfinding,
     Objects,
     Art,
-    NativeWorld,
-    NativeModels,
 }
 
 impl ReadStage {
     /// How many stages a read has.
-    pub const COUNT: usize = 8;
+    pub const COUNT: usize = 6;
 
     /// Its place in the read, from 0.
     pub fn index(self) -> usize {
@@ -62,9 +61,7 @@ impl ReadStage {
             Self::Collision => "the collision",
             Self::Pathfinding => "the pathfinding",
             Self::Objects => "the objects' collision",
-            Self::Art => "the textures and models",
-            Self::NativeWorld => "the lit world",
-            Self::NativeModels => "the object models",
+            Self::Art => "the sky and models",
         }
     }
 }
@@ -157,7 +154,6 @@ pub fn read_map(
             None => {
                 let mut b =
                     SceneBuilder::new(&mut map, &mut raw, crate::scene::resource_files(&source));
-                b.world(&lit.parts, &lit.lightmaps);
                 b.lighting(&lit.bsps);
                 b.sky();
                 b.atmosphere();
@@ -170,31 +166,6 @@ pub fn read_map(
     } else {
         None
     };
-    #[cfg(feature = "native-preview")]
-    let (native, native_errors, native_models) = if options.build_scenes {
-        stage(ReadStage::NativeWorld)?;
-        let mut files = crate::scene::resource_files(&source);
-        let (mut native, errors) = crate::native_view::read_all_with_palette(
-            &mut map,
-            &mut files,
-            options.palette.as_ref(),
-        );
-        // Each BSP's bake as the game's loader takes it.
-        if let Some(roots) = &options.bakes {
-            for load in &mut native {
-                load.retake_bake(&mut map, roots);
-            }
-        }
-        stage(ReadStage::NativeModels)?;
-        let models = crate::native_view::NativeModels::read(
-            &mut map,
-            &mut files,
-            placed_objects(&scenario, &markers),
-        );
-        (native, errors, models)
-    } else {
-        Default::default()
-    };
     let camera = Camera::frame_play_clear(
         &opening_bounds(&world, &markers),
         FRAME_ASPECT,
@@ -203,10 +174,7 @@ pub fn read_map(
     );
     let art = match &scene {
         Some(s) => format!(
-            ", {} of {} shaders textured, {} lightmap pages{}{}, {} of {} objects modelled ({} ms)",
-            s.stats.textured,
-            s.stats.shaders,
-            s.stats.lightmap_pages,
+            "{}{}, {} of {} objects modelled ({} ms)",
             s.unlit_note(),
             s.sky_note(),
             s.stats.modelled,
@@ -247,12 +215,16 @@ pub fn read_map(
         ground_pathfinding: None,
         bot_nav: None,
         scene,
+        // The native world, its objects' models and its bake are read when
+        // something draws them (`Doc::native_art`), not when the map opens.
         #[cfg(feature = "native-preview")]
-        native: Arc::new(native),
+        native: Default::default(),
         #[cfg(feature = "native-preview")]
-        native_errors,
-        #[cfg(feature = "native-preview")]
-        native_models: Arc::new(native_models),
+        native_plan: super::NativePlan {
+            build: options.build_scenes,
+            palette: options.palette.clone(),
+            bakes: options.bakes.clone(),
+        },
         derived: false,
     };
     Ok(ReadMap {
