@@ -349,9 +349,10 @@ impl Live {
         // Under the 3D sky the level's ring, planet and moon, where the
         // day has turned them, hide the sun as it passes behind them (the
         // eclipse dims its light, its shadows and its shafts).
-        let visible = crate::sky_bodies::eclipse(sun, visible, hours);
+        let days = self.orbit_days_at(now);
+        let visible = crate::sky_bodies::eclipse(sun, visible, hours, days);
         let moon = match hours {
-            Some(h) => crate::sky_bodies::moon_at(world, tag_to_sun, h, night.offset),
+            Some(h) => crate::sky_bodies::moon_at(world, tag_to_sun, h, night.offset, days),
             None => Some(sun.map(|c| -c)),
         };
         crate::day_cycle::light_over(&crate::day_cycle::skyline(), sun, visible, moon, night, night.strength_on(world))
@@ -1047,5 +1048,28 @@ mod tests {
             (Some(1.0), Some(false))
         );
         assert!((a["live"]["yaw"].as_f64().unwrap() - 28.6479).abs() < 1e-2);
+    }
+
+    /// The frame's light under the 3D sky with a time of day set takes the
+    /// eclipse and the planet's shine at the live sun's orbit day, while
+    /// `light` holds the live sun's lock: it must answer, not wait on that
+    /// lock again (it hung Studio's and the game's frame once the 3D sky
+    /// was chosen).
+    #[test]
+    fn the_light_under_the_3d_sky_answers_with_a_time_set() {
+        use sky_light::sky3d::{Body, BodyKind};
+        let (tx, rx) = std::sync::mpsc::channel();
+        std::thread::spawn(move || {
+            crate::sky_bodies::set_bodies(&[Body::of(BodyKind::Ring), Body::of(BodyKind::Planet)]);
+            crate::day_cycle::set_sky_3d(true);
+            set_time(7.0);
+            let l = light([0.0, 0.0, 1.0]);
+            set_time(f32::NAN);
+            crate::day_cycle::set_sky_3d(false);
+            crate::sky_bodies::set_bodies(&[]);
+            let _ = tx.send(l.weight);
+        });
+        let weight = rx.recv_timeout(std::time::Duration::from_secs(10)).expect("sun_live::light hung under the 3D sky");
+        assert!(weight.is_finite());
     }
 }
