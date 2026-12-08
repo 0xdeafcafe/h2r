@@ -794,8 +794,10 @@ fn the_shade_either_side_of_a_seam_matches() {
         bundle.drawn_shade(0, 0, uv, 1.0, 0.0).expect("the page's shade")
     };
     // 0.46 of a shade texel (1/76.8 m) off the line, 0.3 of one from the cut.
+    // Only near the cut: the penumbra widens away from the box, so points
+    // 0.4 m apart along the edge rightly draw different shade.
     let (off, near) = (0.006f32, 0.004f32);
-    for k in 0..5 {
+    for k in 0..2 {
         let along = 0.1 * k as f32;
         let (xl, xr) = (4.0 - near - along, 4.0 + near + along);
         for sign in [1.0f32, -1.0] {
