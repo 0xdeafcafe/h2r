@@ -35,7 +35,7 @@ other each read their own. A buffer is replaced only when it has to grow.
 | Contact AO's inputs (`ContactAo::encode_with`) | The params block, depth view and both groups a depth target (4 kept); the params copied in from the arena ahead of the passes | the depth target, the half target or the pipelines change |
 | Reflections' view rows (`frame_graph::reflections`) | Staged in the submission's arena and copied in draw order | never |
 | Particle smoke (`Smoke::kept_shade`, `kept_splat_group`) | The shade's view block and group by target format and depth, the splat groups by particles, sprite and sampler; dropped after 8 views unused | a new depth, format or system |
-| World accumulation groups (`ProgramSet::accumulation_group`) | The last 4 a material, by every resource they bind | a target, page or sampler changes |
+| World accumulation groups (`ProgramSet::accumulation_group`) | Every group of the last 3 targets a material drew (a view's, the other eye's, one across a resize), by every resource they bind, whatever its page count | a target, page or sampler changes |
 
 A level with no sun (no bundle and no sun in its sky) skins no caster: `GpuWorld::sun_frame` takes the
 casters as a closure and calls it only for a frame that draws the
