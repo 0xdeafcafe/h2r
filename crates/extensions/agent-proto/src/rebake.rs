@@ -53,6 +53,14 @@ pub const REBAKE_CANCEL: &str = "lighting.rebake.cancel";
 /// `rebuild`. An act.
 pub const REBUILD: &str = "lighting.rebuild";
 
+/// Live light only: `{"on": true}` holds Lighting Dynamic on its live,
+/// no-bake path (the live sun, the sky term and any live bounce file
+/// already there; the bounce bake is never started), `{"on": false}` lets
+/// it bake again; no params reads. The answer is `{"live_only": bool}`;
+/// `lighting.state`'s `dynamic.live_only` says it too. Studio's editor
+/// games start with it on (`h2 play --editor-live-only`). An act.
+pub const LIVE_ONLY: &str = "lighting.live_only";
+
 static REBUILD_OFFERED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
 /// `h2 play` offers the rebuild at launch: the player's own launch bakes
