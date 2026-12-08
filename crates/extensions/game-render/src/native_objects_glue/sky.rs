@@ -56,7 +56,9 @@ impl Section {
     /// Whether the part with shader `shader` is one of `hidden`'s painted
     /// twins (`sky_bodies::names_twin`).
     fn hides(&self, shader: u32, hidden: &[String]) -> bool {
-        !hidden.is_empty() && self.names.iter().any(|(s, n)| *s == shader && native_render::sky_bodies::names_twin(hidden, n))
+        self.names.iter().any(|(s, n)| {
+            *s == shader && ((!hidden.is_empty() && native_render::sky_bodies::names_twin(hidden, n)) || native_render::sky_bodies::hides_stars_by_day(n))
+        })
     }
 }
 
