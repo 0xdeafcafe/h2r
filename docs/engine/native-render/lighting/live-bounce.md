@@ -1,7 +1,7 @@
 # The live sun's bounce
 
-Status: Built, with tests written but not yet run, and no cost measured. Water (see "Water") is built the same way: no tests run, no map baked.
-Code: `crates/formats/level-packs/src/live_bounce.rs` (file, schedule, CPU solve), `crates/tools/light-bake/src/live.rs` (`make`; `water_patches`, `water_taps`), `crates/apps/cmd-live/src/lighting/solver/scene.rs` and `scene/mask.rs` (`GiGeometry::water`, `Materials::for_gi`), `crates/apps/cmd-live/src/lighting/gi/lightmaps.rs` (`write_live_bounce`), `crates/engine/native-render/src/live_bounce.rs` and `live_bounce.wgsl` (the passes), `program.rs` (`install_bundle`), `gpu.rs` (`sun_frame`, `bounce_frame`), `game-render/src/native_world_glue.rs` (`WorldPass::sun_frame`: the bounce alone under Evolved). Tests: `level-packs/src/live_bounce/tests.rs` (`a_bundle_texel_blends_the_grid_texels_about_it` among them); `light-bake/src/tests/live_bounce.rs` (a shaft lit by a sun turned a quarter bounces onto the wall opposite the newly lit one; a sun moved every frame settles where one set there does; a texel over a surfel that gathers nothing draws its receiver's gather; texels of two facets with one shading normal draw the same bounce); the WGSL and layout tests in `native-render/src/live_bounce.rs`; `game-core/src/hot_glue/tests.rs` (the params).
+Status: Built; the passes measured on Coagulation and Ascension ([notes/2026-12-08-live-bounce-speed.md](../notes/2026-12-08-live-bounce-speed.md)). Water (see "Water") is built the same way: no map with water baked.
+Code: `crates/formats/level-packs/src/live_bounce.rs` (file, schedule, CPU solve), `crates/tools/light-bake/src/live.rs` (`make`; `water_patches`, `water_taps`), `crates/apps/cmd-live/src/lighting/solver/scene.rs` and `scene/mask.rs` (`GiGeometry::water`, `Materials::for_gi`), `crates/apps/cmd-live/src/lighting/gi/lightmaps.rs` (`write_live_bounce`), `crates/engine/native-render/src/live_bounce.rs` and `live_bounce.wgsl` (the passes), `program.rs` (`install_bundle`), `gpu.rs` (`sun_frame`, `bounce_frame`), `game-render/src/native_world_glue.rs` (`WorldPass::sun_frame`: the bounce alone under Evolved). Tests: `level-packs/src/live_bounce/tests.rs` (`a_bundle_texel_blends_the_grid_texels_about_it` among them); `light-bake/src/tests/live_bounce.rs` (a shaft lit by a sun turned a quarter bounces onto the wall opposite the newly lit one; a sun moved every frame settles where one set there does; a texel over a surfel that gathers nothing draws its receiver's gather; texels of two facets with one shading normal draw the same bounce); the WGSL and layout tests in `native-render/src/live_bounce.rs`; `native-render/src/live_bounce/gpu_tests.rs` (the passes on a device draw each texel as `Solver` does, in each mode); the bench `native-render/examples/live_bounce_bench.rs` (a real `.h2lb`'s passes timed, and its fixed point compared with another build's); `game-core/src/hot_glue/tests.rs` (the params).
 Switch: `render.param gi.bounce` (1) and `gi.bounce.view` (0), in [inspect.md](../../../apps/studio/inspect.md) "Values"; no environment variable.
 
 The first runtime piece of [live-gi.md](live-gi.md), ahead of its G2 to
@@ -16,8 +16,8 @@ is the part both share.
 
 ```text
 bake   transport.h2gi --light_bake::live::make--> <bundle>.h2lb  (beside the .h2lm)
-frame  sun_live --> sun map --> relight --> bounce (1/4) --> receive (1/8 pages)
-                                                               |
+frame  sun_live --> sun map --> relight --> bounce (every surfel) --> gathers --> receive (1/8 pages)
+                                                                                     |
        layer 3 samples ambient' = max(0, ambient + E_live - E_ref), E over the texel's gather
 ```
 
@@ -91,16 +91,20 @@ and the GPU; it counts frames, never the clock):
 
 | Phase | Each working frame | Ends |
 |---|---|---|
-| Reference | 4 full passes (relight, bounce every surfel) at the baked sun | after 48 passes: each surfel's `R` is kept as `R_ref` |
-| Live (Evolved) | sun map if the direction moved; relight every surfel; bounce surfels `i ≡ f (mod 4)`; receive pages `p ≡ f (mod 8)` | 192 frames after the last change of sun, strength or mode |
+| Reference | 4 full passes (relight, bounce every surfel) at the baked sun | after 16 passes (`REFERENCE_PASSES`): each surfel's `R` is kept as `R_ref`, and each gather's `E_ref` (`cs_keep_gathers`) |
+| Live (Evolved) | sun map if the direction moved; relight and bounce every surfel; receive pages `p ≡ f (mod 8)`, and every page on the last frame | 12 frames (`SETTLE_PASSES`) after the last change of sun, strength or mode |
 | Settled | nothing | the next change |
+
+Twelve passes from another sun's fixed point leave every surfel within
+0.03% (Coagulation) and 0.06% (Ascension) of the new one, and the frame it
+settles on receives every page, so what stays drawn is the last pass's.
 
 A drag restarts the live phase every frame and never re-bakes or stalls:
 each frame moves `I` one step towards the new sun's fixed point, which
 does not depend on the path, so a sun moved every frame for N frames
-settles where one set there at once does. The pages change by part of
-a bounce a frame, so a drag shows no flicker; the bounce trails the sun
-by a few frames.
+settles where one set there at once does. The pages change by a bounce
+a frame, so a drag shows no flicker; the bounce trails the sun by a few
+frames.
 
 **The sun map** is the solve's own: 2048² depth, orthographic over the
 surfels' bounding sphere, the static world alone (`SunDepth::record_faces`),
@@ -113,10 +117,15 @@ their texture is clear. A surfel reads a 3×3 block
 **The pages.** Each page with gathers gets a live ambient texture
 (`Rgb9e5Ufloat`, the bundle page's size, one mip) that replaces the
 bundle's `ambient` view in its layers; `cs_receive` writes the cropped
-rectangle through a staging buffer. Each bundle texel blends the
-gathers of the four grid texels about its centre, bilinear
-(`Page::grid_taps`, the shader's `gather_at` and `texel_light`): on a grid
-the page's size that is its own grid texel alone.
+rectangle through a staging buffer. First `cs_gather` lights each
+gather of the received pages once (its sum over the surfels' radiance,
+less `E_ref` and with its water under Evolved, or Dynamic's whole texel
+light), one dispatch over the slice's list of gathers made at install;
+then each bundle texel blends the lit gathers of the four grid texels
+about its centre, bilinear (`Page::grid_taps`, the shader's `gather_at`
+and `texel_light`): on a grid the page's size that is its own grid texel
+alone. A gather is read once a frame, not once for each of the up to 16
+bundle texels that blend it.
 
 **A level-1 grid.** The writer lays a
 level-1 grid's gathers on the page's own size first (`live::refine`):
@@ -127,8 +136,11 @@ drew a bright or dark line along terrain triangle edges (Coagulation's
 receivers are at level 1). A tap with no gather drops out and the rest
 carry the whole.
 
-One storage buffer holds the gathers' rows, their words
-and every page's texels. A page with no gathers, an object and a
+One storage buffer holds the gathers' rows, their words,
+every page's texels and each receive slice's list of gathers. The
+surfels' radiance is kept as halves, 8 bytes a surfel (`half_bits`, by
+hand: `pack2x16float` needs a capability naga's default validation
+lacks), since the links and the gathers read it at random. A page with no gathers, an object and a
 vertex-lit surface keep the baked ambient.
 
 ## Interfaces
@@ -180,15 +192,23 @@ through it are not drawn into the light).
 
 ## Rules and limits
 
-**Cost** (**Estimate**, M1 Max, unmeasured): a working frame relights
-every surfel (9 depth loads each), reads a quarter of the links, writes
-an eighth of the pages, each texel reading up to 32 surfels from each of
-up to four gathers (one where the grid is the page's size), and draws
-the sun map when the sun moved; a settled frame costs nothing. On a BSP
-of 150,000 surfels, 7 million links and 300,000 gathers that is about 0.2
-to 0.5 ms. Memory: the surfels and links once more on the GPU, the
-gathers (4 bytes a word, up to 32 a receiver), 4 bytes a texel of each
-live page and its staging buffer, and 16 MB of sun map.
+**Cost** (M1 Max, measured with the bench while another game drew on the
+same GPU; [notes/2026-12-08-live-bounce-speed.md](../notes/2026-12-08-live-bounce-speed.md)):
+a working frame relights every surfel (9 depth loads each), reads every
+link, lights an eighth of the gathers and writes an eighth of the pages
+(every gather and page in a burst and on the frame that settles), and
+draws the sun map when the sun moved; a settled frame costs nothing.
+
+| Coagulation BSP 0 (150k surfels, 2.9M links, 221k gathers, 2.8M texels) | GPU a frame | Frames to settle |
+|---|---|---|
+| Evolved, a sun change | about 2.1 ms (links 1.1, gathers 0.4, receive 0.4, relight 0.2) | 12 |
+| Dynamic, a sun change | about 2.8 ms | 12 |
+| Dynamic, a drag (a burst every frame) | about 4.9 ms (gathers 1.9, receive 1.7, links 1.0) | 12 after it stops |
+
+Memory: the surfels and links once more on the GPU, the gathers (4 bytes
+a word, up to 32 a receiver) and their slices' lists, 32 bytes a gather
+of lit light and `E_ref`, 4 bytes a texel of each live page and its
+staging buffer, and 16 MB of sun map.
 
 - A page with no gathers, an object (`relight::ObjectLight`) and a
   vertex-lit surface keep the baked ambient.
@@ -205,14 +225,14 @@ live page and its staging buffer, and 16 MB of sun map.
   passes alone (`native_world_glue.rs`, `WorldPass::sun_frame`).
 - The live ambient has one mip, so far surfaces under Evolved and Dynamic
   sample mip 0 of `ambient` where the bundle's chain has smaller ones.
-- When Evolved or Dynamic first turns on, the reference costs 12 frames
+- When Evolved or Dynamic first turns on, the reference costs 4 frames
   of 4 full passes before the bounce moves.
 - `render.capture` has no `gi: "converged"` yet: a capture during a drag
   shows the bounce a few frames behind the sun.
 
 ## Not verified
 
-- Every cost and the memory on this page; nothing has run on a GPU.
+- The costs on another GPU than the M1 Max's, and on the Quest.
 - That 2048² over the BSP's bounding sphere is fine enough for the
   largest outdoor BSPs' surfels.
 - That the trail behind a drag reads well on a disc level.

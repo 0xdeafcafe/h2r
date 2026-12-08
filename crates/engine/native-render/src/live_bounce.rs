@@ -46,6 +46,8 @@ use level_packs::live_bounce::{self as file, Knobs, Mode, Schedule, Stage, Work}
 use crate::sun_world::SunGeometry;
 
 pub mod attached;
+#[cfg(test)]
+mod gpu_tests;
 
 /// The sun map's edge in texels.
 pub const MAP_EDGE: u32 = 2048;
@@ -540,6 +542,8 @@ pub struct Layout {
     pub water_at: [u32; 4],
     /// The file has water taps and patches to read.
     pub water: bool,
+    /// The gathers: `cs_gather`'s and `cs_keep_gathers`' threads.
+    pub gathers: u32,
 }
 
 impl Layout {
@@ -566,6 +570,7 @@ impl Layout {
             extra_at: [words_at, tap_rows_at, taps_at, info_at],
             water_at: if water { [rows_at, water_words_at, dirs_at, patches_at] } else { [0; 4] },
             water,
+            gathers: lb.gather_count() as u32,
         }
     }
 
@@ -607,7 +612,7 @@ impl Layout {
 /// The params block's bytes. Under the live light the sun's `k` takes the
 /// shape's `k' / k` and the sky its shape (`Work::knobs.shape`); the
 /// reference's passes and the other modes read neither.
-fn params_bytes(work: &Work, k: [f32; 3], rows: &[[f32; 4]; 4], radius: f32, surfels: u32, layout: &Layout) -> Vec<u8> {
+fn params_bytes(work: &Work, k: [f32; 3], rows: &[[f32; 4]; 4], radius: f32, surfels: u32, layout: &Layout, list: [u32; 2]) -> Vec<u8> {
     let texel = 2.0 * radius / MAP_EDGE as f32;
     let (stride, slice) = if work.full_passes > 0 { (1, 0) } else { work.bounce.unwrap_or((1, 0)) };
     let s = work.scale;
@@ -639,7 +644,7 @@ fn params_bytes(work: &Work, k: [f32; 3], rows: &[[f32; 4]; 4], radius: f32, sur
     }
     // gi.water; the reference's passes are the sun's bounce alone.
     let water = if layout.water && work.full_passes == 0 { kn.water } else { 0.0 };
-    out.extend([water, 0.0, 0.0, 0.0].iter().flat_map(|x| x.to_le_bytes()));
+    out.extend([water, f32::from_bits(layout.gathers), f32::from_bits(list[0]), f32::from_bits(list[1])].iter().flat_map(|x| x.to_le_bytes()));
     let mut sky = [[0.0f32; 4]; 11];
     if let Some(sh) = shape.as_ref() {
         for (i, c) in sh.sh.iter().enumerate() {
@@ -719,6 +724,9 @@ pub struct LiveBounce {
     /// The placed lights' fitted strengths, and where the table holds them.
     fitted: Vec<[f32; 3]>,
     table: wgpu::Buffer,
+    /// The gathers of each slice of the pages a trickle receives: first
+    /// index in the gathers' buffer, and how many.
+    slices: Vec<[u32; 2]>,
     /// The received pages' words: bundle page, rectangle, first word, row.
     placed: Vec<(u32, [u32; 4], u32, u32)>,
     words_len: u32,
@@ -734,6 +742,8 @@ pub struct LiveBounce {
     relight: wgpu::ComputePipeline,
     bounce: wgpu::ComputePipeline,
     keep: wgpu::ComputePipeline,
+    keep_gathers: wgpu::ComputePipeline,
+    gather: wgpu::ComputePipeline,
     meter: wgpu::ComputePipeline,
     meter_final: wgpu::ComputePipeline,
     receive: wgpu::ComputePipeline,
@@ -830,13 +840,16 @@ impl LiveBounce {
         let extra_buffer = buffer(device, "live bounce lamps and texels", &extra, read);
         let radiance = device.create_buffer(&wgpu::BufferDescriptor {
             label: Some("live bounce radiance"),
-            size: 16 * n as u64,
+            size: 8 * n as u64,
             usage: wgpu::BufferUsages::STORAGE,
             mapped_at_creation: false,
         });
+        // Each surfel's indirect light and its reference radiance, then
+        // each gather's light this frame and its reference (`cs_gather`,
+        // `cs_keep_gathers`).
         let indirect = device.create_buffer(&wgpu::BufferDescriptor {
             label: Some("live bounce indirect"),
-            size: 32 * n as u64,
+            size: 32 * (n as u64 + u64::from(layout.gathers)),
             usage: wgpu::BufferUsages::STORAGE,
             mapped_at_creation: false,
         });
@@ -853,6 +866,24 @@ impl LiveBounce {
             let row = rect[2].div_ceil(ROW_WORDS) * ROW_WORDS;
             placed.push((first_texel, words, row, rect));
             words += row * rect[3];
+        }
+        // The gathers of each slice of the pages a trickle receives
+        // (`RECEIVE_SLICES`), once each: what `cs_gather` lights for their
+        // texels to blend in one dispatch. A frame that receives every page
+        // lights every gather.
+        let mut slices = Vec::with_capacity(file::RECEIVE_SLICES as usize);
+        for k in 0..file::RECEIVE_SLICES as usize {
+            let mut list: Vec<u32> = pages
+                .iter()
+                .skip(k)
+                .step_by(file::RECEIVE_SLICES as usize)
+                .flat_map(|p| p.page.texels.iter().copied())
+                .filter(|&g| g != file::NO_GATHER)
+                .collect();
+            list.sort_unstable();
+            list.dedup();
+            slices.push([gather_words.len() as u32, list.len() as u32]);
+            gather_words.extend_from_slice(&list);
         }
         let gather_bytes: Vec<u8> = gather_words.iter().flat_map(|w| w.to_le_bytes()).collect();
         let limit = u64::from(device.limits().max_storage_buffer_binding_size);
@@ -1063,6 +1094,7 @@ impl LiveBounce {
             fitted: lb.lamps.clone(),
             table,
             placed: readback_pages,
+            slices,
             words_len: words,
             centre,
             radius,
@@ -1086,6 +1118,8 @@ impl LiveBounce {
             relight: pipeline("cs_relight", &one),
             bounce: pipeline("cs_bounce", &one),
             keep: pipeline("cs_keep", &one),
+            keep_gathers: pipeline("cs_keep_gathers", &one),
+            gather: pipeline("cs_gather", &one),
             meter: pipeline("cs_meter", &one),
             meter_final: pipeline("cs_meter_final", &one),
             receive: pipeline("cs_receive", &two),
@@ -1097,6 +1131,16 @@ impl LiveBounce {
             roof,
             roof_depth: crate::sun_world::SunDepth::new(device),
         })
+    }
+
+    /// The gathers `cs_gather` lights for the pages `receive` names: a
+    /// slice's list, or every gather ([`file::NO_GATHER`] as the list).
+    fn gather_list(&self, receive: Option<(u32, u32)>) -> [u32; 2] {
+        match receive {
+            Some((stride, slice)) if stride == file::RECEIVE_SLICES && stride > 1 => self.slices.get(slice as usize).copied().unwrap_or([0, 0]),
+            Some(_) => [file::NO_GATHER, self.layout.gathers],
+            None => [0, 0],
+        }
     }
 
     /// The first sun's fitted `k`, page units.
@@ -1237,7 +1281,7 @@ impl LiveBounce {
         }
         state.roof = true;
         let rows = map_rows(state.map.unwrap_or(work.to_sun), self.centre, self.radius);
-        let bytes = params_bytes(&work, self.k, &rows, self.radius, self.surfels, &self.layout);
+        let bytes = params_bytes(&work, self.k, &rows, self.radius, self.surfels, &self.layout, self.gather_list(work.receive));
         writes.push((self.params.clone(), 0, bytes));
         let mut faces = Vec::new();
         if let Some(a) = attached {
@@ -1339,34 +1383,54 @@ impl LiveBounce {
             None => Vec::new(),
         };
         let all = self.surfels.div_ceil(GROUP);
-        {
-            let mut pass = encoder.begin_compute_pass(&wgpu::ComputePassDescriptor {
-                label: Some("live bounce"),
-                timestamp_writes: gfx::timing::pass_stamps("live bounce").compute(),
-            });
-            let mut run = |pipeline: &wgpu::ComputePipeline, groups: u32| {
+        let gathers = self.layout.gathers.div_ceil(GROUP);
+        // A compute pass a step, each timed under its own label
+        // (`profile.gpu`'s passes).
+        let shared = &self.shared;
+        let step = |encoder: &mut wgpu::CommandEncoder, label: &'static str, runs: &[(&wgpu::ComputePipeline, u32)]| {
+            if runs.is_empty() {
+                return;
+            }
+            let mut pass = encoder.begin_compute_pass(&wgpu::ComputePassDescriptor { label: Some(label), timestamp_writes: gfx::timing::pass_stamps(label).compute() });
+            pass.set_bind_group(0, shared, &[]);
+            for (pipeline, groups) in runs {
                 pass.set_pipeline(pipeline);
-                pass.set_bind_group(0, &self.shared, &[]);
-                pass.dispatch_workgroups(groups, 1, 1);
-            };
-            for _ in 0..w.full_passes {
-                run(&self.relight, all);
-                run(&self.bounce, all);
+                pass.dispatch_workgroups(*groups, 1, 1);
             }
-            if w.keep_reference {
-                run(&self.keep, all);
+        };
+        let mut reference = Vec::new();
+        for _ in 0..w.full_passes {
+            reference.push((&self.relight, all));
+            reference.push((&self.bounce, all));
+        }
+        if w.keep_reference {
+            reference.push((&self.keep, all));
+            reference.push((&self.keep_gathers, gathers));
+        }
+        step(encoder, "live bounce reference", &reference);
+        if let Some((stride, _)) = w.bounce {
+            let mut relight = vec![(&self.relight, all)];
+            if w.sources() == Mode::Live {
+                relight.push((&self.meter, self.surfels.div_ceil(METER_GROUP)));
+                relight.push((&self.meter_final, 1));
             }
-            if let Some((stride, _)) = w.bounce {
-                run(&self.relight, all);
-                if w.sources() == Mode::Live {
-                    run(&self.meter, self.surfels.div_ceil(METER_GROUP));
-                    run(&self.meter_final, 1);
-                }
-                run(&self.bounce, self.surfels.div_ceil(stride.max(1)).div_ceil(GROUP));
-            }
+            step(encoder, "live bounce relight", &relight);
+            step(encoder, "live bounce links", &[(&self.bounce, self.surfels.div_ceil(stride.max(1)).div_ceil(GROUP))]);
+        }
+        // The received pages' gathers' light once, for their texels to
+        // blend; the bundle's ambient (Off) reads none.
+        if !received.is_empty() && w.sources() != Mode::Off {
+            let listed = self.gather_list(w.receive)[1];
+            step(encoder, "live bounce gathers", &[(&self.gather, listed.div_ceil(GROUP))]);
+        }
+        if !received.is_empty() {
+            let mut pass = encoder.begin_compute_pass(&wgpu::ComputePassDescriptor {
+                label: Some("live bounce receive"),
+                timestamp_writes: gfx::timing::pass_stamps("live bounce receive").compute(),
+            });
+            pass.set_pipeline(&self.receive);
+            pass.set_bind_group(0, shared, &[]);
             for p in &received {
-                pass.set_pipeline(&self.receive);
-                pass.set_bind_group(0, &self.shared, &[]);
                 pass.set_bind_group(1, &p.group, &[]);
                 pass.dispatch_workgroups(p.rect[2].div_ceil(TILE), p.rect[3].div_ceil(TILE), 1);
             }
@@ -1447,8 +1511,8 @@ mod tests {
     fn the_params_block_is_the_shaders_size_and_reads_the_slice() {
         let work = Work { to_sun: [0.0, 0.0, 1.0], scale: 0.5, bounce: Some((4, 3)), mode: Mode::Alone, ..Work::default() };
         let rows = map_rows([0.0, 0.0, 1.0], [0.0; 3], 10.0);
-        let layout = Layout { meter_ref: -2.0, tint: [0.5, 0.75, 1.0], table_at: [3, 4, 5, 6], extra_at: [7, 8, 9, 10], water_at: [11, 12, 13, 14], water: true };
-        let b = params_bytes(&work, [2.0, 4.0, 6.0], &rows, 10.0, 99, &layout);
+        let layout = Layout { meter_ref: -2.0, tint: [0.5, 0.75, 1.0], table_at: [3, 4, 5, 6], extra_at: [7, 8, 9, 10], water_at: [11, 12, 13, 14], water: true, gathers: 77 };
+        let b = params_bytes(&work, [2.0, 4.0, 6.0], &rows, 10.0, 99, &layout, [5, 6]);
         assert_eq!(b.len() as u64, PARAMS_BYTES);
         let f = |i: usize| f32::from_le_bytes(b[4 * i..4 * i + 4].try_into().unwrap());
         let u = |i: usize| u32::from_le_bytes(b[4 * i..4 * i + 4].try_into().unwrap());
@@ -1460,10 +1524,11 @@ mod tests {
         assert_eq!([f(36), f(37), f(38), f(39)], [0.5, 0.75, 1.0, 1.0], "the tint, and auto on");
         assert_eq!((40..48).map(u).collect::<Vec<_>>(), vec![3, 4, 5, 6, 7, 8, 9, 10]);
         assert_eq!((48..52).map(u).collect::<Vec<_>>(), vec![11, 12, 13, 14], "where the water starts");
-        assert_eq!((52..56).map(f).collect::<Vec<_>>(), vec![Knobs::default().water, 0.0, 0.0, 0.0], "gi.water");
+        assert_eq!(f(52), Knobs::default().water, "gi.water");
+        assert_eq!([u(53), u(54), u(55)], [77, 5, 6], "the gathers, and the list cs_gather lights");
         assert_eq!([f(56 + 36), f(56 + 39), f(56 + 41)], [0.0, 0.0, 1.0], "no shape: off, and the fill's open sky 1");
         let reference = Work { full_passes: 4, bounce: Some((4, 3)), mode: Mode::Live, ..work };
-        let b = params_bytes(&reference, [1.0; 3], &rows, 10.0, 99, &layout);
+        let b = params_bytes(&reference, [1.0; 3], &rows, 10.0, 99, &layout, [0, 0]);
         let u = |i: usize| u32::from_le_bytes(b[4 * i..4 * i + 4].try_into().unwrap());
         assert_eq!([u(25), u(26), u(27)], [1, 0, Mode::Drawn.word()], "the reference bounces every surfel, lit by the sun alone");
         let f = |i: usize| f32::from_le_bytes(b[4 * i..4 * i + 4].try_into().unwrap());
@@ -1472,14 +1537,14 @@ mod tests {
         // the cloud; the reference's passes read none of it.
         let shape = file::SkyShape { sun: [1.0, 0.5, 0.25], cloud: 0.25, ..file::SkyShape::flat() };
         let live = Work { mode: Mode::Live, knobs: Knobs { shape: Some(shape), ..Knobs::default() }, ..work };
-        let b = params_bytes(&live, [2.0, 4.0, 8.0], &rows, 10.0, 99, &layout);
+        let b = params_bytes(&live, [2.0, 4.0, 8.0], &rows, 10.0, 99, &layout, [0, 0]);
         let f = |i: usize| f32::from_le_bytes(b[4 * i..4 * i + 4].try_into().unwrap());
         assert_eq!([f(4), f(5), f(6)], [1.0, 1.0, 1.0], "k' / k on the sun, times the strength");
         assert_eq!(f(56), shape.sh[0][0]);
         assert_eq!([f(56 + 36), f(56 + 37), f(56 + 38), f(56 + 39)], [1.0, 1.0, 1.0, 1.0]);
         assert_eq!(f(56 + 40), 0.25);
         let early = Work { full_passes: 4, ..live };
-        let b = params_bytes(&early, [2.0, 4.0, 8.0], &rows, 10.0, 99, &layout);
+        let b = params_bytes(&early, [2.0, 4.0, 8.0], &rows, 10.0, 99, &layout, [0, 0]);
         let f = |i: usize| f32::from_le_bytes(b[4 * i..4 * i + 4].try_into().unwrap());
         assert_eq!([f(4), f(5), f(6), f(56 + 39)], [1.0, 2.0, 4.0, 0.0], "the reference: the fitted sun, no shape");
     }

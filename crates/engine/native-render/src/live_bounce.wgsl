@@ -9,13 +9,18 @@
 //                   cubes, M the glow; R.w = ln(lum(D + I))
 //   cs_bounce       one slice of the surfels: I = sum of w * R[sender]
 //   cs_keep         every surfel: R_ref = R (the reference's end)
+//   cs_keep_gathers every gather: E_ref, its gather over R_ref
 //   cs_meter        each 256 surfels: the sum of their R.w
 //   cs_meter_final  one group: the mean, and auto = exp(meter_ref - mean)
+//   cs_gather       the received pages' gathers: each one's light in the mode, for the
+//                   texels about it to blend: mode 0 E - E_ref + E_water,
+//                   1 the live bounce E alone, 3 (live) max(floor, key *
+//                   auto * (E_sky + E + E_lamps + F + E_water)) or one
+//                   term alone (gi.view)
 //   cs_receive      one page: each bundle texel of its crop, as rgb9e5,
-//                   blending the four grid texels about it; mode 0 the bundle's ambient + (E - E_ref) over its
-//                   gather, 1 the live bounce E alone, 2 the bundle's
-//                   ambient, 3 (live) max(floor, key * auto * (E_sky + E +
-//                   E_lamps + F + E_water)) or one term alone (gi.view)
+//                   blending the four grid texels' gathers about it; mode 0
+//                   the bundle's ambient + the gather's change, 2 the
+//                   bundle's ambient, else the gather's light
 //
 // Water (docs/engine/native-render/lighting/live-bounce.md, "Water"): every
 // surfel's and every gather's water taps name a patch of water surface and
@@ -36,7 +41,8 @@ struct Params {
     table_at: vec4u,// x: meter partials, y: first lamp strength, z: first cluster, w: clusters
     extra_at: vec4u,// x: first lamp word, y: first tap row, z: first tap word, w: first texel info
     water_at: vec4u,// x: first water row, y: first water word, z: first water direction, w: first patch
-    live3: vec4f,   // x: gi.water (0 when the file has none, and in the reference's passes)
+    live3: vec4f,   // x: gi.water (0 when the file has none, and in the reference's passes); y: the gathers;
+                    // z: the received pages' gathers' list in `gathers` (NO_GATHER: every gather), w: its length (bitcast)
     // The live sky (level_packs::live_bounce::SkyShape): its SH (rgb) a
     // coefficient; the authored open-floor mean (rgb) and w 1 with the
     // shape on; x: sky.cloud * cover, y: the open sky's change (the fill's).
@@ -64,9 +70,13 @@ struct Page {
 @group(0) @binding(1) var<storage, read> surfels: array<Surfel>;
 // Surfel i's links are graph[n + 1 + graph[i]] .. graph[n + 1 + graph[i + 1]].
 @group(0) @binding(2) var<storage, read> graph: array<u32>;
-@group(0) @binding(3) var<storage, read_write> radiance: array<vec4f>;
-// The live solve's light at each surfel, then each surfel's radiance at
-// the reference.
+// Each surfel's radiance as halves: (r, g), (b, 0). The links and the
+// gathers read it at random, so it is kept small (8 bytes a surfel).
+@group(0) @binding(3) var<storage, read_write> radiance: array<vec2u>;
+// The live solve's light at each surfel (n; w: ln(lum(D + I)) at the last
+// relight, the meter's), each surfel's radiance at
+// the reference (n), each gather's light this frame (G: cs_gather), then
+// each gather's E_ref (G: cs_keep_gathers).
 @group(0) @binding(4) var<storage, read_write> indirect: array<vec4f>;
 // The gathers' rows (count + 1 offsets), their words, then every page's
 // texels, each a gather's index or NO_GATHER.
@@ -207,6 +217,40 @@ fn lit(p: vec3f) -> f32 {
         }
     }
     return sum / 9.0;
+}
+
+// A half's bits of x >= 0, rounded to nearest: under the half's least
+// normal (6.1e-5) is 0, past its largest finite value its largest. By
+// hand: pack2x16float needs a capability naga's default validation and
+// some backends lack.
+fn half_bits(x: f32) -> u32 {
+    let b = bitcast<u32>(max(x, 0.0));
+    let e = i32((b >> 23u) & 0xffu) - 112;
+    if e <= 0 {
+        return 0u;
+    }
+    if e >= 31 {
+        return 0x7bffu;
+    }
+    let m = b & 0x7fffffu;
+    return min((u32(e) << 10u) + (m >> 13u) + ((m >> 12u) & 1u), 0x7bffu);
+}
+
+fn half_of(h: u32) -> f32 {
+    let e = (h >> 10u) & 0x1fu;
+    if e == 0u {
+        return 0.0;
+    }
+    return bitcast<f32>(((e + 112u) << 23u) | ((h & 0x3ffu) << 13u));
+}
+
+fn radiance_of(s: u32) -> vec3f {
+    let h = radiance[s];
+    return vec3f(half_of(h.x & 0xffffu), half_of(h.x >> 16u), half_of(h.y));
+}
+
+fn put_radiance(s: u32, c: vec3f) {
+    radiance[s] = vec2u(half_bits(c.r) | (half_bits(c.g) << 16u), half_bits(c.b));
 }
 
 fn luminance(c: vec3f) -> f32 {
@@ -364,7 +408,8 @@ fn cs_relight(@builtin(global_invocation_id) id: vec3u) {
     }
     let e = d + indirect[i].rgb;
     // The meter reads D + I; the light water sends joins the radiance only.
-    radiance[i] = vec4f(rho * (e + moving + water_in(i)) + emit, log(max(luminance(e), METER_FLOOR)));
+    put_radiance(i, rho * (e + moving + water_in(i)) + emit);
+    indirect[i].w = log(max(luminance(e), METER_FLOOR));
 }
 
 @compute @workgroup_size(64)
@@ -380,7 +425,7 @@ fn cs_bounce(@builtin(global_invocation_id) id: vec3u) {
     for (var l = a; l < b; l++) {
         let word = graph[n + 1u + l];
         let w = f32(((word >> 20u) & 0xffu) + 1u) / 256.0;
-        sum += radiance[word & SURFEL_MASK].rgb * w;
+        sum += radiance_of(word & SURFEL_MASK) * w;
     }
     indirect[i] = vec4f(sum, 0.0);
 }
@@ -391,7 +436,66 @@ fn cs_keep(@builtin(global_invocation_id) id: vec3u) {
     if id.x >= n {
         return;
     }
-    indirect[n + id.x] = radiance[id.x];
+    indirect[n + id.x] = vec4f(radiance_of(id.x), 0.0);
+}
+
+// The gathers: params.live3.y's bits.
+fn gather_count() -> u32 {
+    return bitcast<u32>(params.live3.y);
+}
+
+// Gather `g`'s sum over the surfels' live radiance, or their radiance at
+// the reference.
+fn gathered(g: u32, reference: bool) -> vec3f {
+    let n = params.counts.x;
+    // The rows (count + 1), then the words.
+    let words = gather_count() + 1u;
+    let a = gathers[g];
+    let b = gathers[g + 1u];
+    var sum = vec3f(0.0);
+    for (var k = a; k < b; k++) {
+        let word = gathers[words + k];
+        let w = f32(word >> 20u) / 4095.0;
+        let s = word & SURFEL_MASK;
+        if reference {
+            sum += indirect[n + s].rgb * w;
+        } else {
+            sum += radiance_of(s) * w;
+        }
+    }
+    return sum;
+}
+
+@compute @workgroup_size(64)
+fn cs_keep_gathers(@builtin(global_invocation_id) id: vec3u) {
+    let count = gather_count();
+    if id.x < count {
+        indirect[2u * params.counts.x + count + id.x] = vec4f(gathered(id.x, true), 0.0);
+    }
+}
+
+// Each gather of this frame's received pages (live3.zw): its light in the
+// mode, which cs_receive's texels blend: what the texel over it draws
+// (mode 1, 3), or what it adds to the bundle's ambient there (mode 0).
+@compute @workgroup_size(64)
+fn cs_gather(@builtin(global_invocation_id) id: vec3u) {
+    if id.x >= bitcast<u32>(params.live3.w) {
+        return;
+    }
+    let list = bitcast<u32>(params.live3.z);
+    var g = id.x;
+    if list != NO_GATHER {
+        g = gathers[list + id.x];
+    }
+    let n = params.counts.x;
+    let live = gathered(g, false);
+    var out = live;
+    if params.counts.w == 0u {
+        out = live - indirect[2u * n + gather_count() + g].rgb + water_in(n + g);
+    } else if params.counts.w == MODE_LIVE {
+        out = live_texel(g, live, water_in(n + g));
+    }
+    indirect[2u * n + g] = vec4f(out, 0.0);
 }
 
 // Sums `part` over the workgroup into part[0].
@@ -408,7 +512,7 @@ fn sum_part(li: u32) {
 fn cs_meter(@builtin(global_invocation_id) id: vec3u, @builtin(local_invocation_index) li: u32, @builtin(workgroup_id) wg: vec3u) {
     var v = 0.0;
     if id.x < params.counts.x {
-        v = radiance[id.x].w;
+        v = indirect[id.x].w;
     }
     part[li] = v;
     workgroupBarrier();
@@ -495,31 +599,16 @@ fn gather_at(x: i32, y: i32) -> u32 {
 }
 
 // What a bundle texel over gather `g` draws in the page's mode, `base` the
-// bundle's ambient there.
+// bundle's ambient there: the gather's light from cs_gather.
 fn texel_light(g: u32, base: vec3f) -> vec3f {
-    let n = params.counts.x;
-    let a = gathers[g];
-    let b = gathers[g + 1u];
-    var live = vec3f(0.0);
-    var reference = vec3f(0.0);
-    for (var k = a; k < b; k++) {
-        let word = gathers[page.at.w + k];
-        let w = f32(word >> 20u) / 4095.0;
-        let s = word & SURFEL_MASK;
-        live += radiance[s].rgb * w;
-        reference += indirect[n + s].rgb * w;
+    if params.counts.w == 2u {
+        return base;
     }
-    let water = water_in(n + g);
+    let light = indirect[2u * params.counts.x + g].rgb;
     if params.counts.w == 0u {
-        return max(base + live - reference + water, vec3f(0.0));
+        return max(base + light, vec3f(0.0));
     }
-    if params.counts.w == 1u {
-        return live;
-    }
-    if params.counts.w == MODE_LIVE {
-        return live_texel(g, live, water);
-    }
-    return base;
+    return light;
 }
 
 // Each bundle texel of the page's crop blends the gathers of the four grid
