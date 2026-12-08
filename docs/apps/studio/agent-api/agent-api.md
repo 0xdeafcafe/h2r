@@ -679,7 +679,7 @@ system temp directory):
   (`api::tests::nav_bots_builds_the_mesh_when_there_is_no_cache`);
 - `playtest.static` over the invented map with sectors and an invented
   bots' mesh finds an off-mesh starting location, item and flag, an
-  island, two opposing starting locations in sight and the missing
+  island (in `info`, not `problems`), two opposing starting locations in sight and the missing
   Capture the Flag flags; with both starts on the mesh Slayer is ready;
   a start moved onto the island cannot reach the other and the room's
   wall hides it

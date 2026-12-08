@@ -253,11 +253,12 @@ impl Ready {
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Report {
     pub problems: Vec<Problem>,
-    /// Islands of the mesh outside the map (`BotPoly::out_of_map`), at
-    /// least [`MIN_ISLAND_AREA`] square units each: floor the level has
-    /// beyond its bounds, which no player walks. Information, never a
-    /// problem; the viewport draws them as dim dots.
-    pub outside: Vec<Problem>,
+    /// What the mesh shows that a retail map has by design, never a
+    /// problem: islands outside the map (`BotPoly::out_of_map`), islands in
+    /// it no start walks to (a ledge reached by a jump or a grenade) with no
+    /// flag on them, and one-way links (drops, jumps). Islands are at least
+    /// [`MIN_ISLAND_AREA`] square units. The viewport draws them as dim dots.
+    pub info: Vec<Problem>,
     pub ready: Vec<Ready>,
     /// Superbounce's card: the spots known and proven. It is no game type
     /// of the built-in list, so it is not in [`Report::ready`] or the
@@ -346,7 +347,7 @@ impl Report {
 /// Every check over `layout`.
 pub fn check(layout: &Layout) -> Report {
     let mut problems = Vec::new();
-    let mut outside = Vec::new();
+    let mut info = Vec::new();
     let on_mesh = match layout.mesh {
         Err(ref why) => {
             problems.push(Problem {
@@ -368,7 +369,7 @@ pub fn check(layout: &Layout) -> Report {
             });
             None
         }
-        Ok(nav) => Some(mesh_checks(layout, nav, &mut problems, &mut outside)),
+        Ok(nav) => Some(mesh_checks(layout, nav, &mut problems, &mut info)),
     };
     sight(layout, &mut problems);
     let ready = readiness(layout, on_mesh);
@@ -376,7 +377,7 @@ pub fn check(layout: &Layout) -> Report {
         Ok(nav) if on_mesh.is_some() => Some(Superbounce::of(nav)),
         _ => None,
     };
-    Report { problems, outside, ready, superbounce }
+    Report { problems, info, ready, superbounce }
 }
 
 // ---- the mesh ----
@@ -546,7 +547,7 @@ fn mesh_checks(
     layout: &Layout,
     nav: &BotNav,
     out: &mut Vec<Problem>,
-    outside: &mut Vec<Problem>,
+    info: &mut Vec<Problem>,
 ) -> usize {
     let mut starts = Vec::new();
     for (what, block, list) in [
@@ -607,8 +608,13 @@ fn mesh_checks(
     let reached: Vec<bool> = (0..nav.polys.len())
         .map(|p| reach.iter().any(|r| r[p]))
         .collect();
-    islands(nav, &graph, &reached, out, outside);
-    one_way(nav, &graph, &reached, out);
+    let flagged: Vec<usize> = layout
+        .flags
+        .iter()
+        .filter_map(|f| locate(nav, f.at))
+        .collect();
+    islands(nav, &graph, &reached, &flagged, out, info);
+    one_way(nav, &graph, &reached, info);
     starts.len()
 }
 
@@ -619,8 +625,9 @@ fn islands(
     nav: &BotNav,
     graph: &Graph,
     reached: &[bool],
+    flagged: &[usize],
     out: &mut Vec<Problem>,
-    outside: &mut Vec<Problem>,
+    info: &mut Vec<Problem>,
 ) {
     let mut grouped = reached.to_vec();
     for s in 0..nav.polys.len() {
@@ -646,7 +653,8 @@ fn islands(
         let first = *members.iter().min().unwrap_or(&s);
         let n = members.len();
         let out_of_map = members.iter().all(|&p| nav.polys[p].out_of_map);
-        let list = if out_of_map { &mut *outside } else { &mut *out };
+        let objective = members.iter().any(|m| flagged.contains(m));
+        let list = if objective && !out_of_map { &mut *out } else { &mut *info };
         list.push(Problem {
             kind: Kind::Island,
             text: format!(
@@ -1432,7 +1440,7 @@ mod tests {
     }
 
     #[test]
-    fn an_island_and_a_start_on_it_are_found() {
+    fn an_island_is_info_until_a_flag_or_start_sits_on_it() {
         let mut nav = hall();
         // Polygon 3: a square off to the side, linked to nothing.
         nav.polys.push(square([0.0, 40.0, 0.0], 5.0));
@@ -1443,14 +1451,20 @@ mod tests {
             vec![start(0, 5.0, 5.0, Some(0)), start(1, 25.0, 5.0, Some(0))],
             &[],
         );
+        // A ledge no start walks to is info, not a problem.
         let r = check(&l);
+        assert!(r.ok(), "{:?}", r.problems);
+        assert_eq!(r.info.len(), 1);
+        assert_eq!(r.info[0].target, Some(Target::Poly(3)));
+        assert!(r.info[0].text.contains("25.0 square units"), "{}", r.info[0].text);
+
+        // A flag on it is a problem.
+        let mut flagged = l.clone();
+        flagged.flags = vec![start(0, 2.0, 42.0, None)];
+        let r = check(&flagged);
         assert_eq!(kinds(&r), [Kind::Island]);
         assert_eq!(r.problems[0].target, Some(Target::Poly(3)));
-        assert!(
-            r.problems[0].text.contains("25.0 square units"),
-            "{}",
-            r.problems[0].text
-        );
+        assert!(r.info.is_empty());
 
         // A third start on the island: it reaches no one, no one reaches
         // it, and the island is reached.
@@ -1472,7 +1486,7 @@ mod tests {
     }
 
     #[test]
-    fn a_drop_with_no_way_back_is_found_once() {
+    fn a_drop_with_no_way_back_is_info_and_found_once() {
         let mut nav = hall();
         // A pit under polygon 2 that two drops lead into.
         nav.polys.push(square([20.0, 0.0, -3.0], 10.0));
@@ -1488,7 +1502,8 @@ mod tests {
             &[],
         );
         let r = check(&l);
-        let traps: Vec<_> = r.of(Kind::OneWay).collect();
+        assert!(r.ok(), "one-way links are info: {:?}", r.problems);
+        let traps: Vec<_> = r.info.iter().filter(|p| p.kind == Kind::OneWay).collect();
         assert_eq!(traps.len(), 1, "{traps:?}");
         assert_eq!(traps[0].target, Some(Target::Poly(3)));
         assert!(
