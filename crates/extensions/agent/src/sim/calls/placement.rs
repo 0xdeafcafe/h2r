@@ -19,6 +19,9 @@ pub(super) mod edit;
 /// `world.object.respawn {definition}`.
 pub(super) mod definition;
 
+/// `world.placement.fill`.
+pub(super) mod fill;
+
 fn fault(e: guest_layout::MemFault) -> RpcError {
     RpcError::new(
         code::UNAVAILABLE,

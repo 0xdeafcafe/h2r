@@ -1199,6 +1199,35 @@ capacity}` when the block grew into the edit arena.
 - **Not reverted by `edit.revert`.** Objects were made and deleted: the
   editor sends the inverse transaction.
 
+### Placement fill
+
+`world.placement.fill {epoch?, confirm_peers?}` makes an object for every
+scenario placement and netgame equipment entry that has none, at one tick
+boundary, with the session, epoch, identity and `confirm_peers` checks of
+[Object edits](#object-edits). A game held at tick 0 (Studio's game at
+rest, `sim.mount {mounted: false}`) has the objects the activation pass
+(`0xd5560`, called by `GAME_ACTIVATE`) accepts; a multiplayer map's vehicles
+and weapons come from the netgame equipment spawner on the first update,
+which it never runs. Code: `crates/extensions/agent/src/sim/calls/placement/fill.rs`.
+
+- **Placements** of `scenery`, `vehicles`, `equipment`, `weapons`,
+  `machines`, `controls`, `crates` and `creatures`: an index with no live
+  object (a held or attached one counts) is made by the linked creation of
+  [Placement edits](#placement-edits). A record that path cannot honour
+  (named, flagged, extra fields) is counted as skipped, with its reason.
+- **Netgame equipment**: an entry whose state (`G+0xc9c+8*index`) names no
+  live object and whose record names an item gets the engine's own spawner,
+  `NETGAME_ITEM_SPAWN` (`0x15aad0 (state, index)`), which stores the handle
+  in the state and the index in the object's byte `+0xaf`; the first
+  mounted tick finds the entry occupied and spawns nothing more.
+- **Idempotent**: an occupied entry is never touched, so a second call
+  creates nothing.
+
+The result is `{created, blocks}`, `blocks` keyed by block name (and
+`netgame_equipment`), each `{count, occupied, created, skipped,
+skipped_named}`, `skipped_named` the first eight `{index, why}`. Tests:
+`sim::calls::tests::fill`.
+
 ### Phantom backend
 
 `boot::sim_bots::SimBots` implements `agent::sim::bots::Bots` over the

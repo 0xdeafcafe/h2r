@@ -158,6 +158,7 @@ fn sparse_control_methods_refuse_before_claiming_or_queueing_a_call() {
             calls,
             events,
             stop,
+            latest: Default::default(),
         });
         play.conn = Conn::Connected;
         play.paused = action != "pause";
@@ -197,3 +198,25 @@ fn sparse_control_methods_refuse_before_claiming_or_queueing_a_call() {
 }
 
 mod object_dispatch;
+
+#[test]
+fn the_latest_call_of_a_kind_replaces_one_still_waiting() {
+    // No worker drains the slots: nothing waits on an answer.
+    let (calls, _queued) = mpsc::channel();
+    let (_events_tx, events) = mpsc::channel();
+    let (stop, _stopping) = mpsc::channel();
+    let link = Link {
+        endpoint: Endpoint::Unix("latest-test.sock".into()),
+        calls,
+        events,
+        stop,
+        latest: Latest::default(),
+    };
+    for n in 0..50 {
+        link.call_latest("render.view", json!({ "n": n }), Purpose::Control("camera"));
+    }
+    link.call_latest("input.pad", Value::Null, Purpose::Control("input"));
+    // Fifty camera sends wait as one, the newest, with no ack between.
+    assert_eq!(link.latest_waiting(), 2);
+    assert_eq!(link.latest.lock().unwrap()[0].params["n"], 49);
+}

@@ -82,6 +82,7 @@ impl GameViewUi {
             return;
         }
         let Some(picture) = app.pairing.picture.as_mut() else { return };
+        picture.show(now);
         picture.poll(now);
         let stats = picture.stats(now);
         self.line = line(&stats, still);

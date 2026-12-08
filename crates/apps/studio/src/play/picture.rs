@@ -42,7 +42,13 @@ const RATE_WINDOW: Duration = Duration::from_secs(1);
 const OPEN_TIMEOUT: Duration = Duration::from_secs(10);
 /// A surface slot whose release never came from a GPU submission (no
 /// frame was drawn: a headless run) is released after this long.
-const RELEASE_AFTER: Duration = Duration::from_secs(1);
+const RELEASE_AFTER: Duration = Duration::from_millis(100);
+/// A pane that said it is shown ([`Picture::show`]) this recently is still
+/// shown: [`Picture::pump`] keeps reading for it.
+pub const SHOWN_FOR: Duration = Duration::from_millis(500);
+/// No input and no new tick for this long and the picture is at rest
+/// ([`Picture::at_rest`]).
+pub const REST_AFTER: Duration = Duration::from_secs(1);
 
 /// One frame taken from the picture.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -153,6 +159,13 @@ pub struct Stats {
     pub tick: Option<u64>,
     /// `picture` events the game sent.
     pub events: u64,
+    /// Frames a second the game presented, over the last second
+    /// (`present` counts every one, read or not).
+    pub game_fps: f64,
+    /// Estimated milliseconds from the newest camera or input send to the
+    /// first frame taken that the game drew after it arrived; `None`
+    /// before one was measured.
+    pub input_to_photon_ms: Option<f64>,
 }
 
 #[derive(Default)]
@@ -276,6 +289,18 @@ pub struct Picture {
     /// one picture's frames is not taken for a later picture's (whose `rev`
     /// counts from 1 again).
     serial: u64,
+    /// When the pane last said it shows this picture.
+    shown: Option<Instant>,
+    /// `(when taken, the game's present count)` of the frames of the last
+    /// second.
+    presents: VecDeque<(Instant, u64)>,
+    /// The newest camera or input send, and the newest frame number the
+    /// game had published then.
+    sent: Option<(Instant, u64)>,
+    last_input: Option<Instant>,
+    /// When the game's tick last moved.
+    tick_moved: Option<Instant>,
+    latency_ms: Option<f64>,
 }
 
 impl std::fmt::Debug for Picture {
@@ -304,7 +329,53 @@ impl Picture {
             arrivals: VecDeque::new(),
             since: None,
             serial: NEXT_SERIAL.fetch_add(1, std::sync::atomic::Ordering::Relaxed),
+            shown: None,
+            presents: VecDeque::new(),
+            sent: None,
+            last_input: None,
+            tick_moved: None,
+            latency_ms: None,
         }
+    }
+
+    /// The pane draws this picture now: [`Picture::pump`] keeps taking
+    /// its frames for [`SHOWN_FOR`] after the last call, so the game's
+    /// copier never sees an unread frame while the pane is on screen.
+    pub fn show(&mut self, now: Instant) {
+        self.shown = Some(now);
+    }
+
+    /// Whether the pane showed this picture within [`SHOWN_FOR`].
+    pub fn is_shown(&self, now: Instant) -> bool {
+        self.shown.is_some_and(|t| now.saturating_duration_since(t) <= SHOWN_FOR)
+    }
+
+    /// Takes the newest frame while the pane is shown, whatever the UI is
+    /// doing (the event loop calls it every turn). Returns whether a new
+    /// frame was taken.
+    pub fn pump(&mut self, now: Instant) -> bool {
+        self.is_shown(now) && self.poll(now)
+    }
+
+    /// A camera or an input went to the game at `now`: the next frame the
+    /// game draws after it arrived measures [`Stats::input_to_photon_ms`].
+    pub fn note_input(&mut self, now: Instant) {
+        self.last_input = Some(now);
+        let newest = match self.source.as_ref() {
+            Some(Source::Ring(r)) => r.newest(),
+            Some(Source::Surface(s)) => s.block.newest(),
+            None => self.last_number,
+        };
+        // The frame being drawn as the call lands may predate it: the
+        // one after is the first the input can be in.
+        self.sent.get_or_insert((now, newest.max(self.last_number)));
+    }
+
+    /// No input for [`REST_AFTER`] and the game's tick still: the World
+    /// may be drawn at a low rate. Any input ends it at once.
+    pub fn at_rest(&self, now: Instant) -> bool {
+        let quiet = |t: Option<Instant>| t.is_none_or(|t| now.saturating_duration_since(t) >= REST_AFTER);
+        self.frame.is_some() && quiet(self.last_input) && quiet(self.tick_moved)
     }
 
     /// This picture's identity ([`Frame::rev`] counts within it).
@@ -495,6 +566,9 @@ impl Picture {
         }
         self.last_number = number;
         self.taken += 1;
+        if self.frame.as_ref().map(|f| f.tick) != Some(tick) {
+            self.tick_moved = Some(now);
+        }
         self.frame = Some(Frame {
             width,
             height,
@@ -506,6 +580,16 @@ impl Picture {
             surface,
         });
         self.arrivals.push_back(now);
+        self.presents.push_back((now, present));
+        while self.presents.front().is_some_and(|(t, _)| now.saturating_duration_since(*t) > RATE_WINDOW) {
+            self.presents.pop_front();
+        }
+        if let Some((t, newest)) = self.sent
+            && number > newest + 1
+        {
+            self.latency_ms = Some(now.saturating_duration_since(t).as_secs_f64() * 1000.0);
+            self.sent = None;
+        }
         while self
             .arrivals
             .front()
@@ -633,6 +717,19 @@ impl Picture {
             age: self.since.map(|t| now.saturating_duration_since(t)),
             tick: self.frame.as_ref().and_then(|f| f.tick),
             events,
+            game_fps: self.game_fps(),
+            input_to_photon_ms: self.latency_ms,
+        }
+    }
+
+    /// Frames a second the game presented over the window: the present
+    /// count's rise over the time between the first and last frame taken.
+    fn game_fps(&self) -> f64 {
+        match (self.presents.front(), self.presents.back()) {
+            (Some((t0, p0)), Some((t1, p1))) if t1 > t0 => {
+                p1.saturating_sub(*p0) as f64 / t1.saturating_duration_since(*t0).as_secs_f64()
+            }
+            _ => 0.0,
         }
     }
 

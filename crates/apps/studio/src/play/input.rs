@@ -366,8 +366,14 @@ impl Play {
         } else {
             bridge.input.drive(None, &mut bridge.view, now)
         };
-        if let Err(why) = result {
-            app.error(why);
+        match result {
+            Ok(true) => {
+                if let Some(picture) = app.pairing.picture.as_mut() {
+                    picture.note_input(now);
+                }
+            }
+            Ok(false) => {}
+            Err(why) => app.error(why),
         }
     }
 }

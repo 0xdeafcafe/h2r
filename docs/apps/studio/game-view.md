@@ -498,7 +498,7 @@ as a paused warm game does ([Play and the warm game](#play-and-the-warm-game)).
 The picture reaches Studio through the game's shared GPU surfaces, drawn
 with no copy at the game's own size and rate, else through the
 shared-memory ring, one CPU copy a frame ([Frames](#frames)).
-`view.stats`' `render_view` reads which, and the frames a second.
+`view.stats`' `render_view` reads which, the game's and Studio's frames a second, and the input-to-photon estimate.
 
 ### When the game exits
 
@@ -590,8 +590,9 @@ session controls, under the game's map, phase and the link plate's state.
 Under it, the size, rate, dropped frames and the frame's tick; a picture
 that has published nothing for two seconds says how long, and keeps the
 last frame. A hidden panel does
-not poll, and the game stops reading frames back a second after the newest
-one went unread. A game over `tcp://` has no ring and the panel says why
+not read, and the game stops copying frames a second after the newest one
+went unread; a shown one is read every event-loop turn (`Picture::pump`),
+so it never idles out. See [Snappy World](notes/2026-12-08-snappy-world.md). A game over `tcp://` has no ring and the panel says why
 (the stream's JPEG frames are not decoded yet). The picture ends with the
 session and is opened again after the game closed it. An independently
 launched game keeps its own window and its own input. Studio does not load
@@ -833,7 +834,19 @@ line from `lighting.state`'s `dynamic.path` (`Engine::dynamic_line`):
 when the bounce is blending in or ready, and "Bounce light bake failed:
 <reason>" with **Retry** (`lighting.rebake`) and **Log** (the bake's last
 output lines, `rebake.log_tail`) when it failed. The game starts the bake
-itself.
+itself, unless **Live light only (no bake)** is on.
+
+**Live light only (no bake)** is a toggle in the Environment tool's Lighting
+section, on by default and saved with the layout (`Pairing::live_only`,
+`game.settings {live_only}`). On, Studio starts each game with
+`--editor-live-only` and sends a running one `lighting.live_only {on: true}`:
+Dynamic keeps the live sun, the sky term and any live bounce file already
+there, the game never starts the bounce bake
+(`game_render::dynamic_prep::frame`), `lighting.state`'s `dynamic.state` is
+`live_only` and Studio shows no "Bounce light baking" line. Off, Dynamic
+bakes as above. Studio's own background bake of the level
+([light-bake-background.md](light-bake-background.md)) is unaffected; a
+finished bake still swaps in.
 
 The sun is the **Environment** tool's ([light-lens.md](light-lens.md), `ui::light_env`); the viewport's menus hold none of it.
 The controls drive the game's live sun through

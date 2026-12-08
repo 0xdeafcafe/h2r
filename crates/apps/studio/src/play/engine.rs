@@ -507,6 +507,11 @@ impl Engine {
             return None;
         }
         let d = self.dynamic.as_ref()?;
+        // Live light only: the game never bakes, so no line, whatever the
+        // last answer said before the option went on.
+        if d["live_only"] == true {
+            return None;
+        }
         match d["path"].as_str()? {
             "nobake" if d["state"] == "preparing" => {
                 let pct = d["percent"].as_u64().map(|n| format!(" \u{b7} {n}%")).unwrap_or_default();
@@ -854,7 +859,7 @@ mod tests {
 
     #[test]
     fn dynamic_says_nothing_while_its_live_sun_draws_and_no_bake_runs() {
-        for (path, state) in [("nobake", "waiting"), ("nobake", "loading"), ("blending", "live"), ("ready", "live"), ("off", "off")] {
+        for (path, state) in [("nobake", "waiting"), ("nobake", "live_only"), ("nobake", "loading"), ("blending", "live"), ("ready", "live"), ("off", "off")] {
             assert_eq!(dynamic(path, state, None, None).dynamic_line(), None, "{path}");
         }
         let other = Engine { lighting: Some(Lighting::Retail), ..dynamic("failed", "unavailable", None, Some("x")) };

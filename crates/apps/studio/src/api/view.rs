@@ -797,8 +797,12 @@ pub fn render_view_stats(app: &mut App, now: std::time::Instant) -> Value {
         "source": s.transport.map(|t| t.name()),
         "state": s.state.name(),
         "fps": s.fps,
+        "game_fps": s.game_fps,
+        "read_fps": s.fps,
         "frames": s.frames,
         "dropped": s.dropped,
+        "input_to_photon_ms": s.input_to_photon_ms,
+        "at_rest": picture.at_rest(now),
         "size": s.size,
         "fell_back": s.fell_back,
     })

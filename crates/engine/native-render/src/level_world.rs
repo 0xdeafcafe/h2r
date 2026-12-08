@@ -580,6 +580,11 @@ impl GameWorld {
 pub struct Baked {
     pub bundle: Arc<level_packs::lightmap_bundle::Bundle>,
     pub live: Option<Arc<level_packs::live_bounce::LiveBounce>>,
+    /// The bundle's file (`level_light::relight::Chosen::path`): the program
+    /// set keeps it and the bundle's state hash, not the bundle, and reads
+    /// the baked layers 1 to 5 from it when a Lighting value that reads them
+    /// draws ([`ProgramSet::install_bundle_kept`]). `None` holds them always.
+    pub path: Option<std::path::PathBuf>,
 }
 
 impl std::fmt::Debug for Baked {
@@ -623,7 +628,7 @@ pub fn install_light(
         Some(why) => Err(why.to_owned()),
         None => {
             let sun = b.bundle.manifest.suns.first();
-            set.install_bundle(device, queue, world, &b.bundle, sun.map_or([0.0; 3], |s| s.colour), sun.map(|s| s.direction), b.live.as_deref())
+            set.install_bundle_kept(device, queue, world, &b.bundle, b.path.as_deref(), sun.map_or([0.0; 3], |s| s.colour), sun.map(|s| s.direction), b.live.as_deref())
                 .map_err(str::to_owned)
         }
     });
