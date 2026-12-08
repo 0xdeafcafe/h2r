@@ -555,7 +555,7 @@ impl Studio {
         // The add and pie menus and the More lists a key opened, at the cursor.
         viewport_menus::draw(ui, app, &mut self.viewport, &mut actions);
         if app.rules_view.focus_owner != "editor" && !self.palette.is_open(ui) && !self.console.keyboard_active() {
-            self.play.shortcuts(ui);
+            self.play.shortcuts(ui, app);
         }
         {
             let _t = span("ui.menu");
@@ -1262,7 +1262,7 @@ impl Studio {
             }
             ui.separator();
             ui.text_disabled("Game");
-            for line in ["  F5  play", "  Shift+F5  stop", "  Cmd+Enter  preview in game"] {
+            for line in ["  F5  play", "  Shift+F5  stop", "  P  pause or resume", "  Cmd+Enter  preview in game"] {
                 ui.text_disabled(line);
             }
         }

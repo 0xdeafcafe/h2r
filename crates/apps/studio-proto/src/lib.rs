@@ -600,6 +600,8 @@ pub mod method {
     pub const GAME_PLAY: &str = "game.play";
     pub const GAME_EDIT: &str = "game.edit";
     pub const GAME_CONTROL: &str = "game.control";
+    pub const GAME_PAUSE: &str = "game.pause";
+    pub const GAME_RESUME: &str = "game.resume";
     pub const GAME_GRIP: &str = "game.grip";
     pub const GAME_VR: &str = "game.vr";
     // The VR bench (docs/apps/studio/game-view.md, "VR bench"; api/vr_bench.rs).

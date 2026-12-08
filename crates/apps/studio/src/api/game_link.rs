@@ -80,7 +80,7 @@ const METHODS: &[MethodDef] = &[
         m::PLAY_STATE,
         "Where Studio's own game is around Play: idle (none), booting (starting on the open level), playing (its picture fills the World) or warm (kept loaded and paused after Stop; the World shows Studio's own render and the next Play unpauses it). A game Studio did not start is always idle. Works without a window",
         "{}",
-        r#"{"state":"idle|booting|playing|warm","keep_game_loaded":"boolean"}"#,
+        r#"{"state":"idle|booting|playing|warm","keep_game_loaded":"boolean","paused":"boolean","figure":"{tick,unit,definition,position,forward,up,scale,animation:{graph,index,frame}|null,weapon}|null (the Spartan Stop or Pause left standing)"}"#,
         "null",
     ),
     def(
@@ -103,6 +103,20 @@ const METHODS: &[MethodDef] = &[
         r#"{"op":"enable|disable|status|perf|pose|capture|recordings|replay|replay_stop","file?":"string, a recording's name","lan?":"boolean","yaw_deg?":"number","pitch_deg?":"number","head?":"[x, y, z] metres","hands?":"boolean","view?":"eyes|left|right|wide","fov_deg?":"number","projection?":"fisheye|stereographic|panini|rectilinear","size?":"[width, height]","level?":"boolean","hud?":"boolean"}"#,
         r#"{"requested":"boolean","state?":"object, the section's state for status"}"#,
         r#"{"op":"enable"}"#,
+    ),
+    def(
+        m::GAME_PAUSE,
+        "Pause while playing (the Play bar's Pause, P): the own game's simulation freezes in place (no ticks, the picture held live), the Spartan stays where he stands, and the World's camera leaves his head for the free editor camera. game.resume carries on from the same tick; play.state and game.status report paused. Refused unless the game Studio started is playing. Needs the window or --serve",
+        "{}",
+        r#"{"requested":"boolean"}"#,
+        "null",
+    ),
+    def(
+        m::GAME_RESUME,
+        "Resume a game paused with game.pause: the simulation runs on from the same tick and the World shows the player's view again",
+        "{}",
+        r#"{"requested":"boolean"}"#,
+        "null",
     ),
     def(
         m::GAME_CONTROL,
@@ -141,6 +155,8 @@ fn call(app: &mut App, method: &str, p: &P) -> Reply {
         m::PLAY_STATE => Ok(json!({
             "state": app.pairing.play_state.name(),
             "keep_game_loaded": app.pairing.keep_game_loaded,
+            "paused": app.pairing.published.as_ref().is_some_and(|v| v["paused"] == true),
+            "figure": app.pairing.figure.as_ref().map(|f| f.wire()),
         })),
         m::GAME_CONNECT => {
             need_window(app)?;
@@ -181,6 +197,18 @@ fn call(app: &mut App, method: &str, p: &P) -> Reply {
                 Request::Pair(endpoint)
             });
             Ok(json!({ "requested": requested }))
+        }
+        m::GAME_PAUSE | m::GAME_RESUME => {
+            let pause = method == m::GAME_PAUSE;
+            need_window(app)?;
+            let paused = app.pairing.published.as_ref().is_some_and(|v| v["paused"] == true);
+            if app.pairing.play_state != crate::play::warm::PlayState::Playing {
+                return Err(err(code::REFUSED, "no game of Studio's is playing"));
+            }
+            if pause == paused {
+                return Err(err(code::REFUSED, if pause { "the game is already paused" } else { "the game is not paused" }));
+            }
+            enqueue(app, if pause { Request::Pause } else { Request::Resume })
         }
         m::GAME_DISCONNECT => {
             need_window(app)?;

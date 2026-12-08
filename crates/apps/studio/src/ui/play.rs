@@ -137,8 +137,21 @@ impl PlayUi {
     }
 
     /// F5 plays, Shift+F5 stops the game this editor started.
-    pub fn shortcuts(&mut self, ui: &Ui) {
-        if ui.io().want_text_input() || !ui.is_key_pressed_with_repeat(Key::F5, false) {
+    pub fn shortcuts(&mut self, ui: &Ui, app: &App) {
+        if ui.io().want_text_input() {
+            return;
+        }
+        // P pauses the game being played, and resumes it paused
+        // (`play::sim_pause`), with no other key held.
+        let io = ui.io();
+        if ui.is_key_pressed_with_repeat(Key::P, false) && !io.key_ctrl() && !io.key_shift() && !io.key_alt() && !io.key_super() {
+            let view = self.play.displayed_link(app);
+            if self.play.can_pause_sim(app) || self.play.sim_paused() {
+                self.play.request(if view.paused { Request::Resume } else { Request::Pause });
+            }
+            return;
+        }
+        if !ui.is_key_pressed_with_repeat(Key::F5, false) {
             return;
         }
         self.play.request(if ui.io().key_shift() {
@@ -440,6 +453,15 @@ impl PlayUi {
             if super::controls::ghost(ui, "Stop", "end-scenario-test") {
                 app.pairing.input.request_release();
                 self.play.request(Request::Stop);
+            }
+            ui.set_item_tooltip("End the game and go back to editing");
+            if self.play.can_pause_sim(app) || self.play.sim_paused() {
+                ui.same_line();
+                let paused = self.play.sim_paused();
+                if super::controls::ghost(ui, if paused { "Resume" } else { "Pause" }, "pause-scenario-test") {
+                    self.play.request(if paused { Request::Resume } else { Request::Pause });
+                }
+                ui.set_item_tooltip(if paused { "Carry on from this tick (P)" } else { "Freeze the game and look around (P)" });
             }
             if app.pairing.walkthrough {
                 ui.same_line();

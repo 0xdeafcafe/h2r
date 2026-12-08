@@ -50,7 +50,7 @@ impl GameWindowUi {
         // F5 plays and Shift+F5 stops from here too, unless the game holds
         // the keys.
         if !app.pairing.input.captured() {
-            studio.play.shortcuts(ui);
+            studio.play.shortcuts(ui, app);
         }
     }
 
