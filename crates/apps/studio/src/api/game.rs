@@ -245,7 +245,7 @@ fn camera(app: &mut App, p: &P) -> Reply {
 }
 
 /// `game.snapshot`.
-fn snapshot(app: &mut App, p: &P) -> Reply {
+pub(super) fn snapshot(app: &mut App, p: &P) -> Reply {
     let out = match p.opt_str("out")? {
         Some(o) => PathBuf::from(o),
         None => studio_proto::output_dir()

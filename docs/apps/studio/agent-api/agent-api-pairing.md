@@ -570,8 +570,12 @@ One game session per Studio instance, launched (the UI) or connected (agents onl
   first played) to the viewport's playtest layers and the Playtest panel
   (`app::playtest_shown`); `view.layers` counts them and `view.snapshot`
   draws them.
-- **Renders.** `ui.render` draws on the CPU (no GPU needed); `view.snapshot`
-  renders the open map offscreen as the viewport draws it (wgpu, no window):
+- **Renders.** `ui.render` draws on the CPU (no GPU needed). `view.snapshot`
+  with no `camera` of its own, while the World shows the game's picture,
+  writes the game's frame the pane shows, at the game's size, with
+  `source: game` (the reply of `game.snapshot`, plus the editor
+  `camera`). With a `camera`, an ortho `projection` or no game picture
+  (`source: studio`) it renders the open map offscreen (wgpu, no window):
   the level through the game's renderer (`viewport::level::LevelView`, the
   same stages, look, time of day and Lighting as the window), the overlays
   over it. It answers `NO_GPU` on a machine without an adapter. It
