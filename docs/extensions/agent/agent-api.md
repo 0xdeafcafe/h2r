@@ -82,6 +82,7 @@ connection to hold `session.claim`.
 | `render.passes` | read | [Render pass tree](agent-api-render-passes.md) |
 | `render.pass.set`, `render.pass.reset`, `render.mode`, `render.sun`, `render.environment` | act | [Render pass tree](agent-api-render-passes.md) |
 | `lighting.state` | read | [`lighting`](#lighting-where-each-bsps-lightmaps-come-from) |
+| `lighting.live_only` | act | `{on?}` | holds Lighting Dynamic on its live, no-bake path (`true`) or lets it bake (`false`); answers `{live_only}`, also `lighting.state`'s `dynamic.live_only`; `h2 play --editor-live-only` starts a game with it on |
 | `lighting.rebake`, `lighting.rebake.cancel`, `lighting.rebuild` | act | [`lighting`](#lighting-where-each-bsps-lightmaps-come-from) |
 | `lighting.reload` | act | [`lighting`](#lighting-where-each-bsps-lightmaps-come-from) |
 | `edit.map`, `edit.tags`, `edit.get`, `edit.changes` | read | [`edit` and hot `render`](agent-api-edit.md#edit-and-hot-render-live-tag-and-shader-changes) |

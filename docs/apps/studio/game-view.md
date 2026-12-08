@@ -834,7 +834,19 @@ line from `lighting.state`'s `dynamic.path` (`Engine::dynamic_line`):
 when the bounce is blending in or ready, and "Bounce light bake failed:
 <reason>" with **Retry** (`lighting.rebake`) and **Log** (the bake's last
 output lines, `rebake.log_tail`) when it failed. The game starts the bake
-itself.
+itself, unless **Live light only (no bake)** is on.
+
+**Live light only (no bake)** is a toggle in the Environment tool's Lighting
+section, on by default and saved with the layout (`Pairing::live_only`,
+`game.settings {live_only}`). On, Studio starts each game with
+`--editor-live-only` and sends a running one `lighting.live_only {on: true}`:
+Dynamic keeps the live sun, the sky term and any live bounce file already
+there, the game never starts the bounce bake
+(`game_render::dynamic_prep::frame`), `lighting.state`'s `dynamic.state` is
+`live_only` and Studio shows no "Bounce light baking" line. Off, Dynamic
+bakes as above. Studio's own background bake of the level
+([light-bake-background.md](light-bake-background.md)) is unaffected; a
+finished bake still swaps in.
 
 The sun is the **Environment** tool's ([light-lens.md](light-lens.md), `ui::light_env`); the viewport's menus hold none of it.
 The controls drive the game's live sun through

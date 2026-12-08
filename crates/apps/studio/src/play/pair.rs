@@ -260,6 +260,9 @@ pub enum Request {
     StartWalkthrough,
     /// `game.settings {game_audio}`: the own game opens its audio device or not.
     GameAudio(bool),
+    /// `game.settings {live_only}`, the Environment tool's "Live light only
+    /// (no bake)": the own game holds Dynamic on its live path or not.
+    LiveOnly(bool),
     StartOwnVariant(String),
     /// Preview the built package map in Studio's own game.
     StartPackage(super::launch::PackageMap),
@@ -421,6 +424,10 @@ pub struct Bridge {
     /// The own game plays its sound (the Game menu's "Game audio"; default
     /// off, `--no-audio`). Saved with the layout ([`game_audio_ini`]).
     pub game_audio: bool,
+    /// The own game holds Lighting Dynamic on its live, no-bake path
+    /// (`--editor-live-only`; the Environment tool's "Live light only (no
+    /// bake)", default on). Saved with the layout ([`live_only_ini`]).
+    pub live_only: bool,
     /// Why the own game did not start, or stopped before it paired; the
     /// World shows it in place of the picture. Cleared by the next start.
     pub start_failure: Option<String>,
@@ -521,6 +528,7 @@ impl Default for Bridge {
             live_world: !cfg!(test),
             walkthrough: false,
             game_audio: false,
+            live_only: true,
             start_failure: None,
             exited: None,
             restarts: 0,
@@ -698,6 +706,25 @@ pub fn game_audio_ini(on: bool) -> String {
     format!("{GAME_INI_SECTION}\nAudio={}\n", u8::from(on))
 }
 
+/// The "Live light only" setting as an ini line, kept in the game's section
+/// after `Audio=` (see [`game_audio_ini`]); on by default, so only off is saved.
+pub fn live_only_ini(on: bool) -> String {
+    format!("{GAME_INI_SECTION}\nLiveOnly={}\n", u8::from(on))
+}
+
+/// The "Live light only" setting in an ini text (on where it has none).
+pub fn live_only_from_ini(text: &str) -> bool {
+    let mut inside = false;
+    for line in text.lines().map(str::trim) {
+        if line.starts_with('[') {
+            inside = line == GAME_INI_SECTION;
+        } else if inside && let Some(v) = line.strip_prefix("LiveOnly=") {
+            return v != "0";
+        }
+    }
+    true
+}
+
 /// The "Game audio" setting in an ini text (off where it has none).
 pub fn game_audio_from_ini(text: &str) -> bool {
     let mut inside = false;
@@ -721,6 +748,14 @@ mod game_audio_tests {
         assert!(!game_audio_from_ini("[Studio][Tags]\nAudio=1\n"));
         assert!(!game_audio_from_ini(&game_audio_ini(false)));
         assert!(game_audio_from_ini(&format!("[Window][x]\nSize=1,1\n\n{}[Studio][Workspace]\n", game_audio_ini(true))));
+    }
+
+    #[test]
+    fn live_only_is_on_unless_saved_off() {
+        assert!(live_only_from_ini(""));
+        assert!(live_only_from_ini(&live_only_ini(true)));
+        assert!(!live_only_from_ini(&live_only_ini(false)));
+        assert!(Bridge::default().live_only, "Studio's games start live light only");
     }
 
     #[test]

@@ -1040,6 +1040,7 @@ impl Play {
             hold: std::mem::take(&mut app.pairing.hold_next),
             walkthrough: false,
             audio: app.pairing.game_audio,
+            live_only: app.pairing.live_only,
             film: None,
         })
     }
@@ -1230,6 +1231,16 @@ impl Play {
             self.rest_tried = None;
         } else {
             app.info(format!("Game audio {state}: from the next start of the game"));
+        }
+    }
+
+    /// The Environment tool's "Live light only (no bake)" (`game.settings
+    /// {live_only}`): kept for the session and each game Studio starts, and
+    /// sent to the running game as `lighting.live_only`, live.
+    pub fn set_live_only(&mut self, app: &mut App, on: bool) {
+        app.pairing.live_only = on;
+        if self.child.is_some() && self.is_paired() && self.has_method(agent_proto::rebake::LIVE_ONLY) {
+            self.call(agent_proto::rebake::LIVE_ONLY, json!({"on": on}), Purpose::Engine);
         }
     }
 
@@ -1695,6 +1706,7 @@ impl Play {
                     }
                 }
                 Request::GameAudio(on) => self.set_game_audio(app, on),
+                Request::LiveOnly(on) => self.set_live_only(app, on),
                 Request::StartOwn | Request::StartWalkthrough | Request::StartOwnVariant(_) => {
                     app.pairing.hold_next = false;
                     let started = match &r {
