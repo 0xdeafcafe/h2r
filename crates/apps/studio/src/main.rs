@@ -338,6 +338,7 @@ fn main() -> Result<()> {
     app.tag_fields = studio::fields::Settings::from_ini(&ini);
     app.workspace = studio::app::workspace::Workspace::from_ini(&ini);
     app.pairing.game_audio = studio::play::pair::game_audio_from_ini(&ini);
+    app.pairing.live_only = studio::play::pair::live_only_from_ini(&ini);
     app.refresh_packages();
     let disc = editor_core::default_disc(args.source.clone()).filter(|_| !args.no_disc);
     // The Map Pack: --mappack, else $H2_MAPPACK_ISO, else mappack.iso beside
@@ -1004,6 +1005,7 @@ impl Win {
         ini.push_str(&app.tag_fields.ini());
         ini.push_str(&app.workspace.ini());
         ini.push_str(&studio::play::pair::game_audio_ini(app.pairing.game_audio));
+        ini.push_str(&studio::play::pair::live_only_ini(app.pairing.live_only).replace("[Studio][Game]\n", ""));
         if let Err(e) = std::fs::write(ini_path(), ini) {
             eprintln!("h2-editor: the layout was not saved: {e}");
         }

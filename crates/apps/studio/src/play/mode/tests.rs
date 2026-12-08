@@ -30,6 +30,7 @@ fn launch_with(variant_file: Option<PathBuf>) -> Launch {
         hold: false,
         walkthrough: false,
         audio: false,
+        live_only: false,
         film: None,
     }
 }
