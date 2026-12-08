@@ -814,10 +814,6 @@ impl ViewportView {
             } else {
                 Vec::new()
             };
-            // The gaps banner stacks above the status line when that is drawn.
-            let status_row = edit && (app.areas.mode == crate::app::bsp_areas::AreaMode::Geometry
-                || bsp_area::bsp_tab(app) || app.blockout.on || self.tool_armed());
-            level::gap_overlay(ui, self.level.drawn.as_ref(), rect, usize::from(status_row));
             captions
         };
         let hovered = ui.is_item_hovered();
