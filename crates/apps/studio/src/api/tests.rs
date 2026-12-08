@@ -2047,6 +2047,9 @@ fn every_method_in_methods_has_a_test() {
             (None, Err(e)) if d.name == m::LOOK_ACCEPT && e.code == code::REFUSED => {}
             // Settling a paid hold is the owner's: the socket is refused.
             (None, Err(e)) if d.name == m::CONCEPT_SETTLE && e.code == code::REFUSED => {}
+            // The example names packages this test's data holds none of
+            // (`packages_tests` orders its own).
+            (None, Err(e)) if d.name == m::PACKAGE_ORDER && e.code == code::INVALID_PARAMS => {}
             // The example film is not on this machine, and no film is open
             // (`api/films.rs`'s tests make one).
             (None, Err(e)) if d.name == m::FILM_OPEN && e.code == code::INVALID_PARAMS => {}
@@ -2131,7 +2134,7 @@ fn pair_playtest_and_settings_share_the_window_controls() {
     assert_eq!(kept["keep_game_loaded"], false);
     assert!(!app.pairing.keep_game_loaded);
     let state = call(&mut api, &mut app, m::PLAY_STATE, json!({}));
-    assert_eq!(state, json!({"state":"idle", "keep_game_loaded":false}));
+    assert_eq!(state, json!({"state":"idle", "keep_game_loaded":false, "paused":false, "figure":null}));
     assert_eq!(app.pairing.spawn, Some(crate::play::Spawn::Resume));
 }
 
@@ -2524,14 +2527,14 @@ fn view_lighting_sets_the_mode_and_stats_report_it() {
     }
     let reply = api.call(&mut app, m::VIEW_LIGHTING, json!({"view": "edit", "mode": "game"}));
     assert_eq!(code_of(reply), code::INVALID_PARAMS, "no view to choose");
-    assert_eq!(app.lighting, scenario_edit::native_view::Lighting::LightmapOnly);
+    assert_eq!(app.lighting, scenario_edit::native_view::Lighting::Collision);
     for invalid in [json!({"mode": "bright"}), json!({"mode": 3})] {
         let reply = api.call(&mut app, m::VIEW_LIGHTING, invalid);
         assert_eq!(code_of(reply), code::INVALID_PARAMS);
     }
-    assert_eq!(app.lighting, scenario_edit::native_view::Lighting::LightmapOnly);
+    assert_eq!(app.lighting, scenario_edit::native_view::Lighting::Collision);
     let stats = call(&mut api, &mut app, m::VIEW_STATS, Value::Null);
-    assert_eq!(stats["native"]["lighting"], "lightmap");
+    assert_eq!(stats["native"]["lighting"], "collision");
     // In the Game look each BSP the game's world cannot draw is one gap,
     // never a stand-in.
     let back = call(&mut api, &mut app, m::VIEW_LIGHTING, json!({"mode": "game"}));
