@@ -681,3 +681,129 @@ fn a_faceted_curve_draws_the_shade_its_visibility_has() {
     assert!(means[cut].1 > 0.0, "V lights the smooth side of facet {cut}: {:?}", means[cut]);
     assert!(means[cut].0 > 0.0, "facet {cut} drawn as contact shade: {:?}", means[cut]);
 }
+
+/// A floor 0..8 by 0..4 at `z = 0` cut at `x = 4` into two charts, the
+/// left (chart 0) at u 0.1..0.4 and the right (chart 1) at u 0.6..0.9 of
+/// the page, both at v 0.1..0.9: the cut is a seam, drawn at one scale on
+/// both sides.
+fn cut_floor() -> Mesh {
+    let v = |x: f32, y: f32, uv: [f32; 2]| Vertex {
+        position: [x, y, 0.0],
+        normal: [0.0, 0.0, 1.0],
+        tangent: [1.0, 0.0, 0.0, 1.0],
+        uv,
+    };
+    let mut tris = Vec::new();
+    for (x0, u0, chart) in [(0.0, 0.1, 0), (4.0, 0.6, 1)] {
+        let uv = |x: f32, y: f32| [u0 + (x - x0) / 4.0 * 0.3, 0.1 + y / 4.0 * 0.8];
+        let a = v(x0, 0.0, uv(x0, 0.0));
+        let b = v(x0 + 4.0, 0.0, uv(x0 + 4.0, 0.0));
+        let c = v(x0 + 4.0, 4.0, uv(x0 + 4.0, 4.0));
+        let d = v(x0, 4.0, uv(x0, 4.0));
+        tris.push(MeshTri { v: [a, b, c], page: 0, chart });
+        tris.push(MeshTri { v: [a, c, d], page: 0, chart });
+    }
+    Mesh { tris }
+}
+
+/// The world point of page UV `uv` on `cut_floor`'s chart `chart`.
+fn cut_world(chart: u32, uv: [f32; 2]) -> [f32; 2] {
+    let x0 = if chart == 0 { 0.0 } else { 4.0 };
+    let u0 = if chart == 0 { 0.1 } else { 0.6 };
+    [x0 + (uv[0] - u0) / 0.075, (uv[1] - 0.1) / 0.2]
+}
+
+/// The sun for the seam proofs, and the box that casts a shadow across the
+/// cut: the box stands over x 2..2.5, y -1..1, 2 high, so the shadow's edge
+/// along its +y side is the line `y = 2.25 - x / 2` on the floor, and
+/// crosses the cut at (4, 0.25).
+const SEAM_SUN: V3 = [-1.0, 0.5, 1.0];
+
+fn shadow_line(x: f32) -> f32 {
+    2.25 - 0.5 * x
+}
+
+/// "No seams": the shade edge across a seam is one edge in both charts.
+/// The edge points of the seam's lattice (`shade::seam_seeds`) come in
+/// pairs, one in each chart's UV, which are one world point on the
+/// shadow's edge.
+#[test]
+fn a_shade_edge_across_a_seam_is_one_edge_in_both_charts() {
+    let mesh = cut_floor();
+    let size = [256u32, 128];
+    let page = receivers::reference(&mesh, 0, size);
+    let scene = walls::scene(&walls::open_box([2.0, -1.0, 0.0], [2.5, 1.0, 2.0]));
+    let trace = |r: &[Ray]| walls::cpu_trace(&scene, r);
+    let params = SunParams {
+        radius_degrees: DISC_DEGREES,
+        ..SunParams::new(SEAM_SUN, FINAL)
+    };
+    let frame = Frame {
+        crop: [0, 0, size[0], size[1]],
+        density: 4,
+    };
+    let lattices = shade::seam_lattices(&mesh, &page, &frame);
+    assert_eq!(lattices.len(), 1, "one seam: the cut");
+    let seeds = shade::seam_seeds(&trace, &mesh, &page, &frame, &params, &lattices);
+    assert!(seeds.len() >= 12 && seeds.len() % 2 == 0, "{} seeds", seeds.len());
+    let world = |s: &([f32; 2], f32, u32)| {
+        let d = frame.density as f32;
+        let uv = [
+            (s.0[0] / d + frame.crop[0] as f32) / size[0] as f32,
+            (s.0[1] / d + frame.crop[1] as f32) / size[1] as f32,
+        ];
+        cut_world(s.2, uv)
+    };
+    for pair in seeds.chunks(2) {
+        assert_eq!((pair[0].2, pair[1].2), (0, 1), "one seed in each chart");
+        let (a, b) = (world(&pair[0]), world(&pair[1]));
+        assert!((a[0] - b[0]).abs() < 1e-3 && (a[1] - b[1]).abs() < 1e-3, "{a:?} against {b:?}");
+        assert!((a[1] - shadow_line(a[0])).abs() < 5e-3, "{a:?} is off the shadow's edge");
+        assert!((a[0] - 4.0).abs() < 0.1, "{a:?} is far from the cut");
+        assert!(pair[0].1 == pair[1].1, "the blocker's distance is one value");
+    }
+}
+
+/// "No seams": a point `off` from the shadow's edge on either side of the
+/// cut, at the same distance from it, draws the same shade. Traces on the
+/// GPU and skips with no device.
+#[test]
+fn the_shade_either_side_of_a_seam_matches() {
+    let Ok(ctx) = gfx::GfxContext::headless() else {
+        eprintln!("skipped: no GPU device");
+        return;
+    };
+    let mesh = cut_floor();
+    let size = [256u32, 128];
+    let tris = walls::open_box([2.0, -1.0, 0.0], [2.5, 1.0, 2.0]);
+    let tracer = Tracer::new(&ctx.device, &ctx.queue, &walls::scene(&tris));
+    let mut page = receivers::reference(&mesh, 0, size);
+    receivers::resolve(&mesh, &mut page, &|r: &[Ray]| tracer.trace(r));
+    let params = SunParams {
+        radius_degrees: DISC_DEGREES,
+        ..SunParams::new(SEAM_SUN, FINAL)
+    };
+    let v = sun::visibility(&tracer, &mesh, &page, &params);
+    let trace = |r: &[Ray]| tracer.trace(r);
+    let crop = shade::crop(&page).expect("covered texels");
+    let baked = shade::bake_at(&trace, &mesh, &page, &[v.as_slice()], &[params], Frame { crop, density: 4 });
+    let bundle = wrap(&baked.shade, size);
+    let drawn = |chart: u32, x: f32, y: f32| {
+        let (x0, u0) = if chart == 0 { (0.0, 0.1) } else { (4.0, 0.6) };
+        let uv = [u0 + (x - x0) * 0.075, 0.1 + y * 0.2];
+        bundle.drawn_shade(0, 0, uv, 1.0, 0.0).expect("the page's shade")
+    };
+    // 0.46 of a shade texel (1/76.8 m) off the line, 0.3 of one from the cut.
+    // Only near the cut: the penumbra widens away from the box, so points
+    // 0.4 m apart along the edge rightly draw different shade.
+    let (off, near) = (0.006f32, 0.004f32);
+    for k in 0..2 {
+        let along = 0.1 * k as f32;
+        let (xl, xr) = (4.0 - near - along, 4.0 + near + along);
+        for sign in [1.0f32, -1.0] {
+            let left = drawn(0, xl, shadow_line(xl) + sign * off);
+            let right = drawn(1, xr, shadow_line(xr) + sign * off);
+            assert!((left - right).abs() < 0.08, "{along}: {left} against {right}");
+        }
+    }
+}

@@ -18,6 +18,9 @@ use serde_json::{Value, json};
 
 /// The last walk drew Lighting Dynamic.
 static CHOSEN: AtomicBool = AtomicBool::new(false);
+/// The run holds Dynamic on its live, no-bake path (`h2 play --editor
+/// --editor-live-only`, `lighting.live_only`): no bounce bake is started.
+static LIVE_ONLY: AtomicBool = AtomicBool::new(false);
 /// The BSPs a bake was started for (or found to have its file): one try each.
 static TRIED: Mutex<BTreeSet<(String, u16)>> = Mutex::new(BTreeSet::new());
 /// Why the last start was refused.
@@ -31,6 +34,18 @@ pub fn chosen() -> bool {
 /// Notes the Lighting the last walk drew.
 pub fn set_chosen(dynamic: bool) {
     CHOSEN.store(dynamic, Ordering::Relaxed);
+}
+
+/// Whether the run holds Dynamic on its live, no-bake path: the live sun,
+/// the sky term and any live bounce file already there, and never a bounce
+/// bake.
+pub fn live_only() -> bool {
+    LIVE_ONLY.load(Ordering::Relaxed)
+}
+
+/// Holds Dynamic on its live, no-bake path (or lets it bake again).
+pub fn set_live_only(on: bool) {
+    LIVE_ONLY.store(on, Ordering::Relaxed);
 }
 
 /// Notes that a bake was tried for `map`'s BSP `bsp`; false when one was
@@ -52,6 +67,8 @@ pub fn set_refused(why: Option<String>) {
 /// What [`decide`] reads.
 pub struct Facts {
     pub chosen: bool,
+    /// [`live_only`]: no bounce bake is started.
+    pub live_only: bool,
     pub running: bool,
     pub loaded: bool,
     pub file: bool,
@@ -63,11 +80,16 @@ pub struct Facts {
     pub failed: Option<String>,
 }
 
-/// The state (`off`, `preparing`, `waiting`, `loading`, `live`,
-/// `unavailable`) and why Dynamic is not live.
+/// The state (`off`, `live_only`, `preparing`, `waiting`, `loading`,
+/// `live`, `unavailable`) and why Dynamic is not live.
 pub fn decide(f: &Facts) -> (&'static str, Option<String>) {
     if !f.chosen {
         return ("off", Some("Lighting is not Dynamic".into()));
+    }
+    // Live light only: no bake runs or is waited on; a live bounce file
+    // already beside the bundle still draws (the arms below).
+    if f.live_only && !(f.file && f.file_refused.is_none()) {
+        return ("live_only", Some("live light only: the bounce light is not baked".into()));
     }
     if f.running {
         return ("preparing", None);
@@ -152,6 +174,7 @@ fn solver() -> bool {
 pub fn status(job: &Value, active: Option<&Active>) -> Value {
     let facts = Facts {
         chosen: CHOSEN.load(Ordering::Relaxed),
+        live_only: live_only(),
         running: job["running"] == json!(true),
         loaded: active.is_some(),
         file: active.is_some_and(|a| a.file),
@@ -165,6 +188,7 @@ pub fn status(job: &Value, active: Option<&Active>) -> Value {
     let fade = fading();
     json!({
         "state": state,
+        "live_only": live_only(),
         "why": why,
         "path": path(state, fade),
         "nobake_share": fade,
@@ -180,7 +204,7 @@ mod tests {
     use super::*;
 
     fn facts() -> Facts {
-        Facts { chosen: true, running: false, loaded: true, file: false, file_refused: None, solver: false, tried: false, refused: None, failed: None }
+        Facts { chosen: true, live_only: false, running: false, loaded: true, file: false, file_refused: None, solver: false, tried: false, refused: None, failed: None }
     }
 
     #[test]
@@ -196,6 +220,25 @@ mod tests {
         assert!(none.1.unwrap().contains("no sun"));
         let refused = decide(&Facts { tried: true, refused: Some("not started by h2".into()), ..facts() });
         assert_eq!(refused.1.as_deref(), Some("not started by h2"));
+    }
+
+    /// Live light only keeps Dynamic from waiting on or running a bake: the
+    /// state is `live_only` (path `nobake`), never `preparing`, `waiting` or
+    /// `unavailable`; a live bounce file already there still draws.
+    #[test]
+    fn live_light_only_never_prepares_a_bake() {
+        let only = Facts { live_only: true, ..facts() };
+        assert_eq!(decide(&only).0, "live_only");
+        assert_eq!(decide(&Facts { running: true, ..only }).0, "live_only", "no bake is reported as preparing");
+        assert_eq!(decide(&Facts { tried: true, failed: Some("x".into()), ..facts() }).0, "unavailable");
+        assert_eq!(decide(&Facts { live_only: true, tried: true, failed: Some("x".into()), ..facts() }).0, "live_only");
+        assert_eq!(decide(&Facts { live_only: true, file: true, solver: true, ..facts() }), ("live", None));
+        assert_eq!(decide(&Facts { live_only: true, chosen: false, ..facts() }).0, "off");
+        assert_eq!(path("live_only", None), "nobake");
+        set_live_only(true);
+        assert!(live_only());
+        set_live_only(false);
+        assert!(!live_only());
     }
 
     /// `path` says which light draws: the no-bake path while the bake is

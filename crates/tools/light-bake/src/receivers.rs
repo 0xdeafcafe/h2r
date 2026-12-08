@@ -970,19 +970,25 @@ pub const SEAM_WELD: f32 = 1e-4;
 /// which [`seams`] leaves unstitched.
 pub const SEAM_NORMAL: f32 = 0.95;
 
-/// The stitch points of every seam on page `page` of `size` (Iwanicki,
-/// "Lighting technology of The Last of Us", SIGGRAPH 2013): edges of two
-/// triangles with the same end points and, at each end, the same vertex
-/// normal ([`SEAM_NORMAL`]), whose UVs differ. Each takes points at two
-/// a texel along its longer side in UV, between its ends (a corner is
-/// left to the edges' points either side of it).
-pub fn seams(mesh: &Mesh, page: u32, size: [u32; 2]) -> Vec<Stitch> {
+/// One world edge two triangles share, with the same vertex normals at its
+/// ends: the two triangles and, for each, the edge's two vertices, `ends[1]`
+/// ordered to the same world ends as `ends[0]`. The two may draw it at
+/// different UVs (a seam), or at the same.
+#[derive(Clone, Copy, Debug)]
+pub struct SeamLink {
+    pub tris: [u32; 2],
+    pub ends: [[Vertex; 2]; 2],
+}
+
+/// The [`SeamLink`]s of the triangles `keep` takes, in a fixed order:
+/// edges of two triangles with the same end points ([`SEAM_WELD`]) and,
+/// at each end, the same vertex normal ([`SEAM_NORMAL`]).
+pub fn seam_links(mesh: &Mesh, keep: &dyn Fn(&MeshTri) -> bool) -> Vec<SeamLink> {
     use std::collections::HashMap;
     let weld = |p: V3| p.map(|c| (c / SEAM_WELD).round() as i64);
-    let texels = |uv: [f32; 2]| [uv[0] * size[0] as f32, uv[1] * size[1] as f32];
     let mut edges: HashMap<([i64; 3], [i64; 3]), Vec<(usize, usize)>> = HashMap::new();
     for (i, t) in mesh.tris.iter().enumerate() {
-        if t.page != page || t.flat_normal().is_none() || bary(t, [0.0; 2]).is_none() {
+        if !keep(t) || t.flat_normal().is_none() || bary(t, [0.0; 2]).is_none() {
             continue;
         }
         for e in 0..3 {
@@ -1012,28 +1018,114 @@ pub fn seams(mesh: &Mesh, page: u32, size: [u32; 2]) -> Vec<Stitch> {
                 }
                 let same_normal =
                     (0..2).all(|k| dot(vertex_normal(&a[k], fa), vertex_normal(&b[k], fb)) >= SEAM_NORMAL);
-                if !same_normal {
-                    continue;
-                }
-                let (a0, a1, b0, b1) = (texels(a[0].uv), texels(a[1].uv), texels(b[0].uv), texels(b[1].uv));
-                let gap = |p: [f32; 2], q: [f32; 2]| ((p[0] - q[0]).powi(2) + (p[1] - q[1]).powi(2)).sqrt();
-                if gap(a0, b0) < 0.01 && gap(a1, b1) < 0.01 {
-                    continue;
-                }
-                let long = gap(a0, a1).max(gap(b0, b1));
-                let count = ((2.0 * long).ceil() as usize).clamp(1, 1 << 14);
-                let lerp = |p: [f32; 2], q: [f32; 2], s: f32| [p[0] + s * (q[0] - p[0]), p[1] + s * (q[1] - p[1])];
-                for k in 0..count {
-                    let s = (k as f32 + 0.5) / count as f32;
-                    out.push(Stitch {
-                        a: lerp(a0, a1, s),
-                        b: lerp(b0, b1, s),
+                if same_normal {
+                    out.push(SeamLink {
+                        tris: [i as u32, j as u32],
+                        ends: [a, b],
                     });
                 }
             }
         }
     }
     out
+}
+
+/// `l`'s ends at the UVs of a side's page of `size`, in texels.
+fn link_texels(l: &SeamLink, side: usize, size: [u32; 2]) -> [[f32; 2]; 2] {
+    l.ends[side].map(|v| [v.uv[0] * size[0] as f32, v.uv[1] * size[1] as f32])
+}
+
+/// Whether the two sides of `l` draw the edge at different UVs, the sides
+/// on pages of `sizes`: some end parts by a hundredth of a texel.
+pub fn link_is_seam(l: &SeamLink, sizes: [[u32; 2]; 2]) -> bool {
+    let (a, b) = (link_texels(l, 0, sizes[0]), link_texels(l, 1, sizes[1]));
+    let gap = |p: [f32; 2], q: [f32; 2]| ((p[0] - q[0]).powi(2) + (p[1] - q[1]).powi(2)).sqrt();
+    !(gap(a[0], b[0]) < 0.01 && gap(a[1], b[1]) < 0.01)
+}
+
+/// The stitch points of `l`, two a texel along its longer side in UV
+/// between its ends (a corner is left to the edges' points either side of
+/// it), the sides on pages of `sizes`; none where it is no seam.
+fn link_stitches(l: &SeamLink, sizes: [[u32; 2]; 2], out: &mut Vec<Stitch>) {
+    if !link_is_seam(l, sizes) {
+        return;
+    }
+    let (a, b) = (link_texels(l, 0, sizes[0]), link_texels(l, 1, sizes[1]));
+    let gap = |p: [f32; 2], q: [f32; 2]| ((p[0] - q[0]).powi(2) + (p[1] - q[1]).powi(2)).sqrt();
+    let long = gap(a[0], a[1]).max(gap(b[0], b[1]));
+    let count = ((2.0 * long).ceil() as usize).clamp(1, 1 << 14);
+    let lerp = |p: [f32; 2], q: [f32; 2], s: f32| [p[0] + s * (q[0] - p[0]), p[1] + s * (q[1] - p[1])];
+    for k in 0..count {
+        let s = (k as f32 + 0.5) / count as f32;
+        out.push(Stitch {
+            a: lerp(a[0], a[1], s),
+            b: lerp(b[0], b[1], s),
+        });
+    }
+}
+
+/// The stitch points of every seam on page `page` of `size` (Iwanicki,
+/// "Lighting technology of The Last of Us", SIGGRAPH 2013): its
+/// [`seam_links`] whose UVs differ, each with points at two a texel along
+/// its longer side in UV, between its ends.
+pub fn seams(mesh: &Mesh, page: u32, size: [u32; 2]) -> Vec<Stitch> {
+    let mut out = Vec::new();
+    for l in seam_links(mesh, &|t| t.page == page) {
+        link_stitches(&l, [size, size], &mut out);
+    }
+    out
+}
+
+/// A stitch point of a seam between two pages: `stitch.a` is on `pages[0]`,
+/// `stitch.b` on `pages[1]`, each in texels of its page.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct PageStitch {
+    pub pages: [u32; 2],
+    pub stitch: Stitch,
+}
+
+/// The stitch points of every seam whose two sides are on different pages
+/// (a chart's edge against a chart on another page), in the way
+/// [`seams`] makes a page's. `size_of` gives a page's size in texels; an
+/// edge with a side on a page it has none for is left out.
+pub fn cross_seams(mesh: &Mesh, size_of: &dyn Fn(u32) -> Option<[u32; 2]>) -> Vec<PageStitch> {
+    let mut out = Vec::new();
+    for l in seam_links(mesh, &|_| true) {
+        let pages = l.tris.map(|k| mesh.tris[k as usize].page);
+        if pages[0] == pages[1] {
+            continue;
+        }
+        let (Some(a), Some(b)) = (size_of(pages[0]), size_of(pages[1])) else {
+            continue;
+        };
+        let mut points = Vec::new();
+        link_stitches(&l, [a, b], &mut points);
+        out.extend(points.into_iter().map(|stitch| PageStitch { pages, stitch }));
+    }
+    out
+}
+
+/// The barycentrics of `p` projected onto the plane of `t`, by position
+/// (not UV); `None` for a degenerate triangle. Outside the triangle some
+/// are negative.
+pub fn world_bary(t: &MeshTri, p: V3) -> Option<[f32; 3]> {
+    let [a, b, c] = t.v.map(|v| v.position);
+    let (v0, v1, v2) = (sub(b, a), sub(c, a), sub(p, a));
+    let (d00, d01, d11) = (dot(v0, v0), dot(v0, v1), dot(v1, v1));
+    let (d20, d21) = (dot(v2, v0), dot(v2, v1));
+    let den = d00 * d11 - d01 * d01;
+    if !(den.abs() > 1e-20) {
+        return None;
+    }
+    let w1 = (d11 * d20 - d01 * d21) / den;
+    let w2 = (d00 * d21 - d01 * d20) / den;
+    Some([1.0 - w1 - w2, w1, w2])
+}
+
+/// The UV at barycentrics `w` of `t`, past the triangle where some are
+/// negative.
+pub fn uv_at(t: &MeshTri, w: [f32; 3]) -> [f32; 2] {
+    blend(w, t.v[0].uv, t.v[1].uv, t.v[2].uv)
 }
 
 /// The vertex the shader reads: 64 bytes.
@@ -1926,6 +2018,30 @@ mod tests {
             let right = (s.a[0] - 0.6 * 32.0).abs() < 1e-3 && (s.b[0] - 0.4 * 32.0).abs() < 1e-3;
             assert!((left || right) && (s.a[1] - s.b[1]).abs() < 1e-3, "{s:?}");
         }
+    }
+
+    /// Seams across pages: the same two charts with the right one on page
+    /// 1 give no stitch points within either page, and the cut's points
+    /// across them, page 0's side first, as on one page.
+    #[test]
+    fn a_seam_between_two_pages_has_cross_page_stitch_points() {
+        let mut mesh = two_charts();
+        for t in mesh.tris.iter_mut().filter(|t| t.chart == 1) {
+            t.page = 1;
+        }
+        let size = [32, 16];
+        assert!(seams(&mesh, 0, size).is_empty());
+        assert!(seams(&mesh, 1, size).is_empty());
+        let st = cross_seams(&mesh, &|_| Some(size));
+        assert_eq!(st.len(), 26);
+        for s in &st {
+            assert_eq!(s.pages, [0, 1]);
+            assert!((s.stitch.a[0] - 0.4 * 32.0).abs() < 1e-3, "{s:?}");
+            assert!((s.stitch.b[0] - 0.6 * 32.0).abs() < 1e-3, "{s:?}");
+            assert!((s.stitch.a[1] - s.stitch.b[1]).abs() < 1e-3, "{s:?}");
+        }
+        // A page with no size leaves its seams out.
+        assert!(cross_seams(&mesh, &|p| (p == 0).then_some(size)).is_empty());
     }
 
     /// The slice's raster proof: the GPU's coverage and everything it
