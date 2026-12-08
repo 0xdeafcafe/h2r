@@ -367,7 +367,7 @@ mean reflectance of 0.3, three bounces hold 97% of the series.
 | Phase | Each frame | Ends |
 |---|---|---|
 | Burst, after a change of sun, sky or a lamp over a threshold | relight every surfel; bounce every surfel `gi.bounces` times over that many frames (3), reading the newest values; receive the pages in view | 3 frames: bounce 1 shows in the frame of the change, 3 by the third |
-| Trickle, while clouds drift, a lamp flickers or a glow animates | relight and bounce surfels `i = f (mod 4)`; receive pages `p = f (mod 8)`, pages in view first | 24 frames after the last change |
+| Trickle, while clouds drift, a lamp flickers or a glow animates | relight and bounce every surfel; receive pages `p = f (mod 8)`, every page on the frame it settles | 9 frames after the burst (12 bounce passes in all) |
 | Settled | nothing | the next change |
 
 A day cycle or a dragged sun stays in the burst's first row at one bounce

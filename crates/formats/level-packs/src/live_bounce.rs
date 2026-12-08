@@ -15,9 +15,9 @@
 //! | Pass | Per | Does |
 //! |---|---|---|
 //! | Relight | every surfel, every working frame | `R = rho * (D + I) + M`, `D` the sun's `k * scale * max(0, n . l) * V` (plus, live, the sky's `o * C` and the placed lights' footprints), `M` the glow |
-//! | Bounce | every surfel (a burst) or a slice ([`BOUNCE_SLICES`]) | `I = sum of w * R[sender]` over the surfel's links |
+//! | Bounce | every surfel, every working frame ([`BOUNCE_SLICES`] is 1) | `I = sum of w * R[sender]` over the surfel's links |
 //! | Meter | every surfel, live | the log-mean of `D + I` against the bake's ([`LiveBounce::meter_ref`]): `auto` |
-//! | Receive | every page (a burst) or a slice ([`RECEIVE_SLICES`]) | each covered texel's light |
+//! | Receive | every page (a burst, and the frame that settles) or a slice ([`RECEIVE_SLICES`]) | each covered texel's light |
 //!
 //! File: [`MAGIC`], the version (u32 LE), then the fields of [`LiveBounce`]
 //! in order, little-endian.
@@ -58,21 +58,31 @@ pub const WATER_F0: f32 = 0.02;
 /// The exponent of the sun's glint on water: the lobe of the reflected
 /// sun, `(N + 1) / 2 * cos^N` as an exitance.
 pub const WATER_SHARPNESS: f32 = 48.0;
-/// Every frame bounces one of this many interleaved slices of the surfels.
-pub const BOUNCE_SLICES: u32 = 4;
-/// Every frame receives one of this many slices of the pages.
+/// Every working frame bounces one of this many interleaved slices of the
+/// surfels: 1, every surfel. A full pass of the links costs less than the
+/// pages' receive, and each frame a pass nearer the fixed point is what
+/// settles a change in [`SETTLE_PASSES`] frames
+/// (docs/engine/native-render/notes/2026-12-08-live-bounce-speed.md).
+pub const BOUNCE_SLICES: u32 = 1;
+/// A trickle frame receives one of this many slices of the pages; a burst
+/// frame and the frame a change settles on receive every page.
 pub const RECEIVE_SLICES: u32 = 8;
+/// Bounce passes a change takes to settle: on Coagulation 12 passes from
+/// another sun's fixed point leave every surfel within 0.03% of the new
+/// one (8 within 0.5%).
+pub const SETTLE_PASSES: u32 = 12;
 /// Working frames after the last change of the sun, the strength or the
 /// mode before the passes stop under [`Mode::Drawn`] and [`Mode::Alone`]:
-/// 48 bounces of every surfel, six receives of every page.
-pub const SETTLE_FRAMES: u32 = 48 * BOUNCE_SLICES;
-/// Under [`Mode::Live`], the trickle's frames after the burst: six more
-/// bounces of every surfel and three receives of every page.
-pub const TRICKLE_FRAMES: u32 = 24;
+/// a bounce of every surfel each, the last receiving every page.
+pub const SETTLE_FRAMES: u32 = SETTLE_PASSES / BOUNCE_SLICES;
+/// Under [`Mode::Live`], the trickle's frames after the burst: with the
+/// default burst (`gi.bounces` 3), [`SETTLE_PASSES`] in all.
+pub const TRICKLE_FRAMES: u32 = 9;
 /// The most bounce passes a burst runs (`gi.bounces`).
 pub const MAX_BOUNCES: u32 = 8;
-/// Full bounce passes the reference phase runs at the baked sun.
-pub const REFERENCE_PASSES: u32 = 48;
+/// Full bounce passes the reference phase runs at the baked sun: on
+/// Coagulation 16 leave every surfel within 0.005% of the fixed point.
+pub const REFERENCE_PASSES: u32 = 16;
 /// Of those, the passes one frame runs.
 pub const REFERENCE_PER_FRAME: u32 = 4;
 /// The bounce colour's ceiling under `gi.bounce.gain`, so the series
@@ -1027,9 +1037,12 @@ type Said = ([f32; 3], f32, Mode, Knobs);
 ///
 /// | Mode | Each working frame | Stops |
 /// |---|---|---|
-/// | [`Mode::Live`] | a burst of `gi.bounces` frames, each bouncing every surfel and receiving every page; then a trickle, one slice of each | [`TRICKLE_FRAMES`] after the burst |
-/// | [`Mode::Drawn`], [`Mode::Alone`] | one slice of each | [`SETTLE_FRAMES`] after the change |
+/// | [`Mode::Live`] | a burst of `gi.bounces` frames, each bouncing every surfel and receiving every page; then a trickle, every surfel and one slice of the pages | [`TRICKLE_FRAMES`] after the burst |
+/// | [`Mode::Drawn`], [`Mode::Alone`] | every surfel and one slice of the pages | [`SETTLE_FRAMES`] after the change |
 /// | [`Mode::Off`] | one slice of the pages, no bounce | one sweep of the pages |
+///
+/// The frame a [`Mode::Live`], [`Mode::Drawn`] or [`Mode::Alone`] change
+/// settles on receives every page, so what stays drawn is the last pass's.
 ///
 /// A sun moved every frame keeps the passes running; where it stops, the
 /// result is the fixed point of that sun, whatever path it took.
@@ -1175,10 +1188,12 @@ impl Schedule {
             self.map = Some(to_sun);
         }
         let burst = self.since < self.burst();
+        // The frame the change settles on: every page takes the last pass.
+        let last = mode != Mode::Off && self.since + 1 >= self.settle();
         let f = self.frame;
         self.frame = self.frame.wrapping_add(1);
         self.since += 1;
-        let (bounce, receive) = if burst {
+        let (bounce, receive) = if burst || last {
             self.passes += 1;
             (Some((1, 0)), Some((1, 0)))
         } else {
