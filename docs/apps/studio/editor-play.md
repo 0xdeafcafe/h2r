@@ -231,7 +231,7 @@ Spartan's own view (`viewport::spots_overlay`, within 70 units of the
 eye). The Playtests and Simulations panel's level check has a Superbounce card beside the
 game types, with the spots the bots know and the spots proven
 ([playtest.md](playtest.md), "Level readiness"); its Simulations section runs the spots
-with many Spartans ([playtest.md](playtest.md), "The superbounce simulation").
+with many Spartans ([playtest.md](playtest.md), "The superbounce simulation"); its Run turns the mode on in Studio's game itself.
 
 ## Start mode
 
