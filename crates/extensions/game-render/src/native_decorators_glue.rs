@@ -34,14 +34,16 @@ use std::io::{Read, Seek};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, OnceLock, mpsc};
 
+mod images;
+
 use frame_scene::decorator::DecalDecorator;
 use guest_layout::memory::GuestMemory;
 use map::{FourCC, Map, TagId};
 use native_render::decorators::{DECAL_LAYER, Material, Plan};
 use native_render::decorators_gpu::{DecoratorTarget, DrawKey, MaterialGpu, bind, encode};
 use native_render::decorators_load::{
-    DECORATOR_CLASSIFICATION, DecoratorLook, DecoratorRecord, MountedRecords, SetGeometry, buffers, compile,
-    decorator_look, compile_decal, load_decorator_records, load_set_geometry, mounted_records, stage_images,
+    DECORATOR_CLASSIFICATION, DecoratorLook, DecoratorRecord, MountedRecords, SetGeometry, StageSource, buffers, compile,
+    decorator_look, compile_decal, load_decorator_records, load_set_geometry, mounted_records,
 };
 use gfx::external::{ExternalAttachments, ExternalEncoded};
 use native_render::stage::StageWork;
@@ -82,7 +84,9 @@ pub struct DecoratorLooks {
     /// The records' instances as the frame's placement walk reads them
     /// (`scene_extract::decorators::frame`).
     mounted: Arc<MountedRecords>,
-    images: StageImages,
+    /// The load's stage images: pixels until a material first samples
+    /// them, the shared texture alone after (`images::DecoratorImages`).
+    images: images::DecoratorImages,
     /// Images a live edit decoded again, by (bitmap, image): a material
     /// made after the edit takes them over the load's `images`.
     edited: Mutex<StageImages>,
@@ -190,7 +194,7 @@ pub fn load<R: Read + Seek>(
                 sets: read_sets(map, files),
                 records,
                 mounted,
-                images: StageImages::new(),
+                images: images::DecoratorImages::default(),
                 edited: Mutex::default(),
                 lightmap: None,
                 palettes: StagePalettes::default(),
@@ -286,7 +290,7 @@ pub fn load<R: Read + Seek>(
         sets: read_sets(map, files),
         records,
         mounted,
-        images,
+        images: images::DecoratorImages::new(images),
         edited: Mutex::default(),
         lightmap,
         palettes: decoder.used().clone(),
@@ -391,16 +395,27 @@ impl DecoratorLooks {
         buffers: &native_render::decorators_load::DecoratorBuffers, layer: u8,
     ) -> MaterialResult {
         let edited = self.edited.lock().unwrap_or_else(|e| e.into_inner());
-        let bitmap = |bitmap: TagId, image: u32| {
-            edited.get(&(bitmap, image)).or_else(|| self.images.get(&(bitmap, image))).cloned()
+        let sources = native_render::decorators_load::stage_sources(
+            &program,
+            &|bitmap, image| edited.contains_key(&(bitmap, image)) || self.images.has(bitmap, image),
+            self.lightmap.as_ref(),
+        )?;
+        // A bitmap stage's texture is the shared one, made from the
+        // edited image when a live edit decoded it again, else from the
+        // load's pixels, which the upload takes.
+        let mut stage = |n: usize, _: &Stage, signed: [bool; 4]| match sources[n].as_ref()? {
+            StageSource::Bitmap(bitmap, image) => {
+                self.images.view(device, queue, *bitmap, *image, signed, edited.get(&(*bitmap, *image)))
+            }
+            StageSource::Lightmap(image) => {
+                let mut image = image.clone();
+                native_render::program::bias_signed(&mut image, signed);
+                Some(native_render::gpu::texture(device, queue, &image, "native decorator stage"))
+            }
         };
-        let images = stage_images(&program, &bitmap, self.lightmap.as_ref())?;
+        let gpu = MaterialGpu::new_staged(device, queue, program, buffers, &mut stage, layer == DECAL_LAYER)
+            .map_err(str::to_owned)?;
         drop(edited);
-        let gpu = if layer == DECAL_LAYER {
-            MaterialGpu::new_decal(device, queue, program, buffers, &images)
-        } else {
-            MaterialGpu::new(device, queue, program, buffers, &images)
-        }.map_err(str::to_owned)?;
         queue.submit([]);
         Ok(gpu)
     }
@@ -549,6 +564,7 @@ fn refresh_images(looks: &DecoratorLooks, key: &crate::native_world_glue::BspKey
             // the load's.
             if let Some(first) = pixels.keys().min().and_then(|n| pixels.get(n)) {
                 edited.insert((*bitmap, *image), first.clone());
+                looks.images.replace(*bitmap, *image);
             }
         }
     }
