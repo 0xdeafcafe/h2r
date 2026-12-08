@@ -273,7 +273,7 @@ fn at_rest_with_views(tag: &str) -> (super::testing::Temp, Game, App, Play, View
 fn moves_the_game(play: &mut Play, app: &mut App, views: &Views, to: [f32; 3]) {
     app.session.camera_mut().exact = None;
     app.session.camera_mut().target = to;
-    let want = camera::Pose::of(app.session.camera(), 1.0).expect("a finite camera");
+    let want = camera::Pose::of(app.session.camera(), camera::picture_aspect(app)).expect("a finite camera");
     until(play, app, "the moved eye sent", |_, _| {
         views.lock().unwrap().last().is_some_and(|v| *v == want.params())
     });
@@ -415,7 +415,7 @@ fn render_and_edit_share_one_camera() {
     app.session.camera_mut().yaw = 0.7;
     let edit = *app.session.camera();
     app.dispatch(Action::SetWorldView(WorldView::Render));
-    let want = camera::Pose::of(&edit, 1.0).unwrap();
+    let want = camera::Pose::of(&edit, camera::picture_aspect(&app)).unwrap();
     until(&mut play, &mut app, "Edit's pose sent", |_, _| {
         views.lock().unwrap().last().is_some_and(|v| *v == want.params())
     });
