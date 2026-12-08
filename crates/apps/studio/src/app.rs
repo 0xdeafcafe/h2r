@@ -542,6 +542,9 @@ pub enum Action {
     /// Esc: leave edit mode, else clear the selection
     /// (`App::step_out`).
     StepOut,
+    /// **Done** in the BSP editor: back to the tool before Geometry
+    /// (`App::leave_geometry`).
+    LeaveGeometry,
     /// **Where used**: the Browser lists what uses the asset, the
     /// `used_by` rows of the link table (`app::assets::browse`).
     WhereUsed { asset: String },
@@ -1740,6 +1743,7 @@ impl App {
             Action::Clipboard(action) => self.run_clip(action),
             Action::Drop { payload, target } => self.run_drop(payload, target),
             Action::StepOut => self.step_out(),
+            Action::LeaveGeometry => self.leave_geometry(),
             Action::WhereUsed { asset } => self.show_where_used(&asset),
             Action::ShowEdits { asset } => self.show_edits(&asset),
             Action::ClearBrowse => self.clear_browse(),

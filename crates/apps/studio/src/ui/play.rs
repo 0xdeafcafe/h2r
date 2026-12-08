@@ -34,8 +34,42 @@ use super::game_view::GameViewUi;
 pub(super) const LINK_POPUP: &str = "##game-link-popup";
 const MODE_POPUP: &str = "Start mode";
 const LAUNCH_POPUP: &str = "Launch";
-/// The Play bar's switch for Walk here with Superbounce on.
-const SUPERBOUNCE_TOGGLE: &str = "Superbounce";
+
+/// What the Walk here split button's list offers: the click's own walk, or
+/// a walk with the Superbounce assist, readout and guide on
+/// (`Pairing::superbounce`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum WalkPick {
+    Plain,
+    Superbounce,
+}
+
+impl WalkPick {
+    /// The `Pairing::superbounce` flag this pick walks with.
+    pub(crate) fn superbounce(self) -> bool {
+        self == Self::Superbounce
+    }
+}
+
+/// The ▾ list of the Walk here split button, `on` marking the one in
+/// effect.
+fn walk_rows(on: bool) -> Vec<super::controls::MenuRow<WalkPick>> {
+    use super::controls::MenuItem;
+    vec![
+        MenuItem::new(WalkPick::Plain, "walk-here-plain", icon::PLAY, "Walk here", "A Spartan at the camera's spot")
+            .current(!on)
+            .row(),
+        MenuItem::new(
+            WalkPick::Superbounce,
+            "walk-here-superbounce",
+            icon::PLAY,
+            "Walk here with Superbounce",
+            "The assist, readout and guide on at the spot",
+        )
+        .current(on)
+        .row(),
+    ]
+}
 
 /// **Launch**'s rows for `search` (by name, any case): every mode but the
 /// map's default, which is no normal game of its own.
@@ -297,6 +331,13 @@ impl PlayUi {
         self.play.request(Request::WalkHere(at));
     }
 
+    /// A pick of the Walk here split button's list: walk with or without
+    /// Superbounce, which stays the choice for the next click and G.
+    pub(super) fn walk_pick(&mut self, app: &mut App, pick: WalkPick, at: Option<scenario_edit::geometry::Vec3>) {
+        app.pairing.superbounce = pick.superbounce();
+        self.walk_here(app, at);
+    }
+
     /// **Launch**: a fresh start of the level as a normal game in
     /// `variant` (a multiplayer game type's text; none for a campaign
     /// mission from its start), on the Spartan's camera.
@@ -415,7 +456,21 @@ impl PlayUi {
         if super::controls::primary_action_off(ui, "Walk here", "walk-here", walk_off) {
             self.walk_here(app, None);
         }
-        ui.set_item_tooltip("A Spartan at the camera's spot; G over the World walks at the cursor");
+        ui.set_item_tooltip(if app.pairing.superbounce {
+            "A Spartan at the camera's spot, Superbounce on; G walks at the cursor"
+        } else {
+            "A Spartan at the camera's spot; G over the World walks at the cursor"
+        });
+        // Its ▾ list: Walk here, and Walk here with Superbounce.
+        ui.same_line_with_spacing(0.0, 2.0);
+        let walk_picked = {
+            let _off = ui.begin_disabled_with_cond(walk_off.is_some());
+            super::controls::menu(ui, "", "walk-here-menu", "Walk here and Superbounce")
+                .and_then(|_list| super::controls::rich_rows(ui, &walk_rows(app.pairing.superbounce), false))
+        };
+        if let Some(pick) = walk_picked {
+            self.walk_pick(app, pick, None);
+        }
         super::controls::same_line_if_fits(ui, "Launch");
         let launch_off = (!view.can_play && !held).then_some("Wait until the live view of the level is ready");
         if super::controls::primary_action_off(ui, "Launch", "launch-level", launch_off) {
@@ -432,9 +487,6 @@ impl PlayUi {
             "Start a round as a normal game in a game type you pick"
         });
         self.launch_picker(ui, app);
-        super::controls::same_line_with_room(ui, super::controls::switch_width(ui, SUPERBOUNCE_TOGGLE));
-        super::controls::toggle(ui, SUPERBOUNCE_TOGGLE, "walk-superbounce", &mut app.pairing.superbounce);
-        ui.set_item_tooltip("Walk here with the Superbounce assist, readout and guide on");
     }
 
     /// **Launch**'s game type dialog: the game types, scripts and Firefight
@@ -1041,5 +1093,33 @@ impl PlayUi {
         if let Some(action) = action {
             self.play.request(Request::Apply(action));
         }
+    }
+}
+
+#[cfg(test)]
+mod walk_split_tests {
+    use super::*;
+
+    /// The split button's list has the plain walk and the Superbounce walk,
+    /// the one in effect marked; a pick sets the pairing flag and asks the
+    /// one `Walk here` request, the flag and request unchanged otherwise.
+    #[test]
+    fn the_walk_here_list_walks_with_or_without_superbounce() {
+        use super::super::controls::MenuRow;
+        let titles = |on| -> Vec<String> {
+            walk_rows(on).into_iter().filter_map(|r| if let MenuRow::Item(i) = r { Some(i.title) } else { None }).collect()
+        };
+        assert_eq!(titles(false), ["Walk here", "Walk here with Superbounce"]);
+        assert!(!WalkPick::Plain.superbounce() && WalkPick::Superbounce.superbounce());
+
+        let mut app = App::new();
+        let mut ui = PlayUi::default();
+        assert!(!app.pairing.superbounce);
+        ui.walk_pick(&mut app, WalkPick::Superbounce, Some([1.0, 2.0, 3.0]));
+        assert!(app.pairing.superbounce);
+        assert!(matches!(ui.play.queued_last(), Some(Request::WalkHere(Some([1.0, 2.0, 3.0])))));
+        ui.walk_pick(&mut app, WalkPick::Plain, None);
+        assert!(!app.pairing.superbounce);
+        assert!(matches!(ui.play.queued_last(), Some(Request::WalkHere(None))));
     }
 }

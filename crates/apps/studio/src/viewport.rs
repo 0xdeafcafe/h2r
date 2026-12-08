@@ -36,6 +36,8 @@ pub(crate) mod sculpt;
 pub(crate) mod tools;
 mod paint;
 pub(crate) mod level;
+pub(crate) mod status_rows;
+pub(crate) mod palette;
 
 pub use tools::{Pointer, Press};
 
@@ -357,6 +359,8 @@ pub struct ViewportView {
     level_inputs: level::Inputs,
     live_scene: mirror::SceneCache,
     pub op: GizmoOp,
+    /// The editing mode's floating tool palette (`viewport::palette`).
+    pub(crate) palette: palette::Palette,
     /// Gizmo axes follow the placement (local) or the world.
     pub local: bool,
     pub snap: Snap,
@@ -462,6 +466,7 @@ impl ViewportView {
             placements: Default::default(),
             live_scene: Default::default(),
             op: GizmoOp::Translate,
+            palette: palette::Palette::default(),
             local: false,
             snap: Snap::default(),
             camera: camera::Controller::new(),
@@ -808,7 +813,10 @@ impl ViewportView {
             } else {
                 Vec::new()
             };
-            level::gap_overlay(ui, self.level.drawn.as_ref(), rect);
+            // The gaps banner stacks above the status line when that is drawn.
+            let status_row = edit && (app.areas.mode == crate::app::bsp_areas::AreaMode::Geometry
+                || bsp_area::bsp_tab(app) || app.blockout.on || self.tool_armed());
+            level::gap_overlay(ui, self.level.drawn.as_ref(), rect, usize::from(status_row));
             captions
         };
         let hovered = ui.is_item_hovered();
@@ -845,6 +853,9 @@ impl ViewportView {
         }
         // The time-of-day bar along the foot and the sun's handle in the sky.
         let (over_day, using_day) = self.daylight.run(ui, app, origin, size, aspect);
+        // Done and Esc for the World's sub-modes, on the status row.
+        let over_done = edit && self.status_done(ui, app, origin, size, actions);
+        let (over_day, using_day) = (over_day || over_done, using_day);
         let (over_gizmo, using_gizmo) = (
             over_gizmo || over_area || over_brush || over_day,
             using_gizmo || using_area || using_brush || using_day,

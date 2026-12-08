@@ -385,6 +385,9 @@ pub struct Frame {
     pub repository: bool,
     pub chain: Chain,
     pub level_tabs: std::collections::BTreeMap<String, super::level_tab::LevelTab>,
+    /// The tool that was in front before Geometry came to the front: where
+    /// Done and Esc go back to (`App::leave_geometry`).
+    pub level_tab_before: Option<super::level_tab::LevelTab>,
     /// The node a click would open, shown as a card (Space on a chip);
     /// the chain does not move.
     pub peek: Option<Address>,

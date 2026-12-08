@@ -816,6 +816,23 @@ shows the game, and it stays Render after.
 | **Render** (the default) | the running game's picture (`world.source` `game`), sim at rest until Play, from its shared GPU surfaces ([game-view.md](game-view.md#frames)) | the game's editor marks (selection, volumes, spawns: [game-view.md](game-view.md#follow-the-open-map)); the Edit view's overlays, drawn by Studio with the camera the game drew the picture from: markers, volumes, captions, gizmo, selection label and the layer overlays ([game-view.md](game-view.md#studios-marks-over-the-picture)) |
 | **Edit** | the game's renderer in Studio's process (`world.source` `draft`) | gizmos, selection, markers, labels, layer overlays, block-out brushes (`Viewport::set_overlays`) |
 
+**The foot of the picture** is one stack with no overlap
+(`viewport/status_rows.rs`): the time-of-day bar lowest, the status line
+(the BSP editor's "Editing BSP: ..." or the selection) above it, the gaps
+banner ("Edit view can't draw yet: ...") above that. Each is one row; text
+that does not fit is cut with an ellipsis and whole in its tooltip.
+
+**Editing modes** (the BSP editor, Block-out, an armed placement tool) show
+a floating tool palette over the picture (`viewport/palette.rs`): the mode's
+name, its tools as large icons (the active one lit, its key in the tooltip)
+and an exit button marked Esc. Drag it by the title; it stays inside the
+picture and keeps its place. The BSP editor is the Geometry tool of the Map
+home: its exit, and **Esc** with no area picked (an armed tool, an edit
+mode, the selection and a picked area go first), return to the tool before
+it, else the Outliner, and put the pointer back to Select
+(`App::leave_geometry`, `Action::LeaveGeometry`, `App::step_out`).
+Esc in a text field drops its focus first; a second Esc leaves the mode.
+
 The Render view never draws Studio's frame in the game's place. While no
 game picture of this level is shown (booting, an exit, the restart, a game
 on another level) it keeps the game's last frame of the level, greyed,
