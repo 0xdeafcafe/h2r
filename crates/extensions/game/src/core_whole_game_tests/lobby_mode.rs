@@ -53,6 +53,7 @@ fn territory_map() -> Census {
         flags: vec![FlagRow {
             kind: engine::objectives::kind::TERRITORY,
             team: 0,
+            identifier: 0,
         }],
         ..MapRows::default()
     };
@@ -211,7 +212,7 @@ fn no_layout_keeps_builtin_labels() {
     // A map with no layout reads as it did: the territory keeps its label.
     let rows = MapRows {
         counts: [(BlockKind::NetgameFlags, 1)].into_iter().collect(),
-        flags: vec![FlagRow { kind: engine::objectives::kind::TERRITORY, team: 0 }],
+        flags: vec![FlagRow { kind: engine::objectives::kind::TERRITORY, team: 0, identifier: 0 }],
         ..MapRows::default()
     };
     assert!(crate::rules_gate::layout_doc(Some("siege"), "lockout", &rows.counts).is_none());

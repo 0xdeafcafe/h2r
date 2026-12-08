@@ -210,7 +210,7 @@ impl Sync {
     }
 
     /// Outside Play (`state` not playing) there is one camera, the
-    /// editor's, and the Render view moves the game's picture with it:
+    /// editor's, and the game at rest follows it:
     /// Player and an unplaced Free view are left for Editor. A Free view
     /// placed at a pose (a cinematic's camera, `game.camera` with an `eye`)
     /// is a choice and stays.

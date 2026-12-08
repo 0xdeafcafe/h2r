@@ -25,14 +25,15 @@ pub mod trial;
 #[cfg(test)]
 mod tests;
 
+use std::collections::VecDeque;
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::{Mutex, MutexGuard, OnceLock};
 
 use agent::sim::calls::{self, Call, PendingCall, Shared};
 use agent::{Access, GameCtx};
 use agent_proto::superbounce::{
-    self as wire, VerifyParams, VerifyReport, VerifyStarted, VerifyStatusParams, VerifyTick,
-    VerifyTrial,
+    self as wire, VerifyParams, VerifyReport, VerifySeat, VerifyStarted, VerifyStatusParams,
+    VerifyTick, VerifyTrial,
 };
 use agent_proto::{RpcError, code};
 use guest_layout::GuestMemory;
@@ -306,19 +307,54 @@ enum Running {
     Route(RouteRun),
 }
 
+/// Ticks a bot seated for the batch is waited for before it counts as
+/// never having joined (30 seconds of game time).
+pub const JOIN_TICKS: u32 = 900;
+
+/// One seat of a batch: the Spartan, its queue of trials and the trial it
+/// runs now. Seats run at the same time, each a trial at a time.
+struct Lane {
+    seat: Seat,
+    /// Trial indices not started.
+    queue: VecDeque<usize>,
+    running: Option<Running>,
+    done: usize,
+    /// Ticks spent waiting for the seat's player.
+    waited: u32,
+    /// The seat never joined: its queue went to the others.
+    gone: bool,
+}
+
+impl Lane {
+    fn new(seat: Seat, queue: Vec<usize>) -> Self {
+        Lane {
+            seat,
+            queue: queue.into(),
+            running: None,
+            done: 0,
+            waited: 0,
+            gone: false,
+        }
+    }
+
+    fn busy(&self) -> bool {
+        self.running.is_some() || !self.queue.is_empty()
+    }
+}
+
 struct Job {
     id: u32,
     plan: Plan,
-    seat: Seat,
+    lanes: Vec<Lane>,
     map: String,
     state: JobState,
-    next: usize,
-    running: Option<Running>,
     outcomes: Vec<VerifyTrial>,
     trace: Vec<VerifyTick>,
     saved: Option<String>,
     error: Option<String>,
     notes: Vec<String>,
+    /// The bots this batch seated, taken off when it ends.
+    seated: Vec<String>,
 }
 
 impl Job {
@@ -330,29 +366,68 @@ impl Job {
         n
     }
 
+    fn seat_label(&self) -> String {
+        match self.lanes.as_slice() {
+            [one] => one.seat.name(),
+            many => format!("{} bots", many.len()),
+        }
+    }
+
     fn report(&self, brief: bool) -> VerifyReport {
         let kind = self.plan.config.kind;
-        let results = summary::results(kind, &self.plan.targets, &self.planned(), &self.outcomes);
+        let mut results =
+            summary::results(kind, &self.plan.targets, &self.planned(), &self.outcomes);
         let mut lines = summary::lines(kind, &self.plan.targets, &results);
         lines.extend(self.notes.iter().cloned());
-        let current = match &self.running {
-            Some(Running::Body { run, .. }) => Some(format!("trial {} {}", run.index, run.phase())),
-            Some(Running::Route(r)) => Some(format!(
-                "trial {} {}",
-                r.index,
-                r.view.as_ref().map_or("asked", |v| v.state)
-            )),
-            None => None,
-        };
+        let mut seats = Vec::with_capacity(self.lanes.len());
+        let mut current = None;
+        for lane in &self.lanes {
+            let (trial, spot, phase) = match &lane.running {
+                Some(Running::Body { run, .. }) => (
+                    Some(run.index),
+                    Some(self.plan.trials[run.index].spot),
+                    Some(run.phase().to_string()),
+                ),
+                Some(Running::Route(r)) => (
+                    Some(r.index),
+                    Some(r.trial.spot),
+                    Some(r.view.as_ref().map_or("asked", |v| v.state).to_string()),
+                ),
+                None if lane.gone => (None, None, Some("never joined".to_string())),
+                None if lane.seat.index().is_none() && lane.busy() => {
+                    (None, None, Some("joining".to_string()))
+                }
+                None => (None, None, None),
+            };
+            if let Some(s) = spot
+                && let Some(r) = results.get_mut(s)
+            {
+                r.running = true;
+            }
+            if current.is_none()
+                && let (Some(t), Some(p)) = (trial, &phase)
+            {
+                current = Some(format!("trial {t} {p}"));
+            }
+            seats.push(VerifySeat {
+                name: lane.seat.name(),
+                trial,
+                spot,
+                phase,
+                done: lane.done,
+                queued: lane.queue.len(),
+            });
+        }
         VerifyReport {
             state: self.state.name().into(),
             job: Some(self.id),
             kind: kind.name().into(),
-            seat: self.seat.name(),
+            seat: self.seat_label(),
             map: self.map.clone(),
             done: self.outcomes.len(),
             total: self.plan.trials.len(),
             current,
+            seats,
             spots: self.plan.targets.iter().map(|t| t.view()).collect(),
             results,
             trials: if brief {
@@ -367,29 +442,49 @@ impl Job {
         }
     }
 
-    /// Lets go of the seat.
+    /// Lets go of every seat.
     fn release(&self) {
-        self.seat.hold(None, None);
+        for lane in &self.lanes {
+            lane.seat.hold(None, None);
+        }
     }
 
     fn end(&mut self, state: JobState) {
-        if let Some(r) = self.running.take() {
-            let out = match r {
-                Running::Body { mut run, .. } => {
-                    run.abort("the batch ended");
-                    run.outcome()
+        for lane in &mut self.lanes {
+            if let Some(r) = lane.running.take() {
+                let out = match r {
+                    Running::Body { mut run, .. } => {
+                        run.abort("the batch ended");
+                        run.outcome()
+                    }
+                    Running::Route(r) => r.outcome(),
+                };
+                // A cut-off trial says nothing about its spot.
+                if state == JobState::Done {
+                    self.outcomes.push(out);
                 }
-                Running::Route(r) => r.outcome(),
-            };
-            // A cut-off trial says nothing about its spot.
-            if state == JobState::Done {
-                self.outcomes.push(out);
             }
         }
         self.release();
         self.state = state;
+        self.unseat();
         if state == JobState::Done && self.plan.config.save {
             self.save();
+        }
+    }
+
+    /// Takes off the bots this batch seated.
+    fn unseat(&mut self) {
+        if self.seated.is_empty() {
+            return;
+        }
+        let which = agent_proto::bot_seats::RemoveParams {
+            bots: std::mem::take(&mut self.seated),
+            ..Default::default()
+        };
+        if let Err(e) = game_core::editor_bots::global().remove(&which) {
+            self.notes
+                .push(format!("the seated bots were not taken off: {e}"));
         }
     }
 
@@ -409,7 +504,7 @@ impl Job {
         }
     }
 
-    /// One tick of the batch.
+    /// One tick of the batch: every seat takes a tick.
     fn tick(&mut self, ctx: &mut GameCtx<'_>) {
         if self.state != JobState::Running {
             return;
@@ -424,15 +519,65 @@ impl Job {
             self.end(JobState::Failed);
             return;
         }
-        if self.running.is_none() {
-            let Some(&trial) = self.plan.trials.get(self.next) else {
-                self.end(JobState::Done);
+        for li in 0..self.lanes.len() {
+            self.lane_tick(li, ctx);
+        }
+        if self.lanes.iter().all(|l| l.gone) {
+            self.error = Some("no seat joined the game".into());
+            self.end(JobState::Failed);
+        } else if !self.lanes.iter().any(Lane::busy) {
+            self.end(JobState::Done);
+        }
+    }
+
+    /// Hands a seat that never joined's queue to the seats that did.
+    fn give_up(&mut self, li: usize) {
+        let name = self.lanes[li].seat.name();
+        self.notes.push(format!("{name} never joined the game"));
+        self.lanes[li].gone = true;
+        let mut queue = std::mem::take(&mut self.lanes[li].queue);
+        while let Some(t) = queue.pop_front() {
+            let to = (0..self.lanes.len())
+                .filter(|i| !self.lanes[*i].gone)
+                .min_by_key(|i| self.lanes[*i].queue.len());
+            match to {
+                Some(i) => self.lanes[i].queue.push_back(t),
+                None => break,
+            }
+        }
+    }
+
+    fn lane_tick(&mut self, li: usize, ctx: &mut GameCtx<'_>) {
+        if self.lanes[li].gone {
+            return;
+        }
+        if self.lanes[li].running.is_none() {
+            // A bot seated for the batch takes a while to join.
+            if self.lanes[li].seat.index().is_none() {
+                self.lanes[li].waited += 1;
+                if self.lanes[li].waited > JOIN_TICKS {
+                    self.give_up(li);
+                }
+                return;
+            }
+            let next = match self.lanes[li].queue.pop_front() {
+                Some(t) => Some(t),
+                None => {
+                    let queued: Vec<usize> = self
+                        .lanes
+                        .iter()
+                        .map(|l| if l.gone { 0 } else { l.queue.len() })
+                        .collect();
+                    plan::steal_from(&queued, li)
+                        .and_then(|from| self.lanes[from].queue.pop_back())
+                }
+            };
+            let Some(index) = next else {
                 return;
             };
-            let index = self.next;
-            self.next += 1;
+            let trial = self.plan.trials[index];
             let spot = self.plan.targets[trial.spot].spot;
-            self.running = Some(match self.plan.config.kind {
+            self.lanes[li].running = Some(match self.plan.config.kind {
                 TrialKind::Route => Running::Route(RouteRun {
                     index,
                     trial,
@@ -447,12 +592,13 @@ impl Job {
                 },
             });
         }
-        let Some(mut running) = self.running.take() else {
+        let Some(mut running) = self.lanes[li].running.take() else {
             return;
         };
+        let seat = self.lanes[li].seat.clone();
         let finished = match &mut running {
-            Running::Body { run, ticket } => self.body_tick(ctx, run, ticket),
-            Running::Route(r) => self.route_tick(r),
+            Running::Body { run, ticket } => self.body_tick(ctx, &seat, run, ticket),
+            Running::Route(r) => self.route_tick(&seat, r),
         };
         if finished {
             let out = match &running {
@@ -460,20 +606,22 @@ impl Job {
                 Running::Route(r) => r.outcome(),
             };
             self.outcomes.push(out);
+            self.lanes[li].done += 1;
             // Let go between trials: the next one starts from a clean pad.
-            self.release();
+            seat.hold(None, None);
         } else {
-            self.running = Some(running);
+            self.lanes[li].running = Some(running);
         }
     }
 
     fn body_tick(
         &mut self,
         ctx: &mut GameCtx<'_>,
+        seat: &Seat,
         run: &mut Run,
         ticket: &mut Option<PendingCall>,
     ) -> bool {
-        let Some(index) = self.seat.index() else {
+        let Some(index) = seat.index() else {
             run.abort("the seat has no player now");
             return true;
         };
@@ -531,12 +679,12 @@ impl Job {
         } else {
             act.pad
         };
-        self.seat.hold(Some(pad), read.yaw);
+        seat.hold(Some(pad), read.yaw);
         false
     }
 
-    fn route_tick(&mut self, r: &mut RouteRun) -> bool {
-        let Seat::Bot { handle, .. } = &self.seat else {
+    fn route_tick(&mut self, seat: &Seat, r: &mut RouteRun) -> bool {
+        let Seat::Bot { handle, .. } = seat else {
             r.note = Some("a route needs a bot seat".into());
             return true;
         };
@@ -579,40 +727,8 @@ fn params<T: serde::de::DeserializeOwned + Default>(v: Value, method: &str) -> R
     serde_json::from_value(v).map_err(|e| invalid(format!("{method}: {e}")))
 }
 
-/// `superbounce.verify`.
-fn verify(v: Value, ctx: &mut GameCtx<'_>) -> Result<Value, RpcError> {
-    if v.is_null() {
-        return Err(invalid(
-            "superbounce.verify: kind is required (crouch, drop or route)",
-        ));
-    }
-    let p: VerifyParams = params(v, wire::VERIFY)?;
-    if let Some(j) = lock(&JOB).as_ref()
-        && j.state == JobState::Running
-        && !p.dry_run
-    {
-        return Err(invalid(format!(
-            "batch {} is running; superbounce.verify_cancel stops it",
-            j.id
-        )));
-    }
-    let loaded = ctx
-        .read_guest(|m| crate::health::loaded_map_name(m).ok())?
-        .filter(|n| !n.is_empty())
-        .ok_or_else(|| unavailable("no map is loaded"))?;
-    let scanned = if p.points.is_some() {
-        Vec::new()
-    } else {
-        let (map, spots) = crate::superbounce_mode::scanned_spots();
-        if map.as_deref() != Some(loaded.as_str()) || spots.is_empty() {
-            return Err(unavailable(
-                "no spot scan of this map: turn the mode on (play a game whose script requires hud.superbounce) and \
-                 wait for superbounce.state's scan.status to read ready",
-            ));
-        }
-        spots.to_vec()
-    };
-    let plan = plan::plan(&p, &scanned).map_err(invalid)?;
+/// The one seat a batch without `seats` runs on, checked.
+fn single_seat(p: &VerifyParams, plan: &Plan, ctx: &mut GameCtx<'_>) -> Result<Seat, RpcError> {
     let seat =
         parse_seat(p.seat.as_deref().unwrap_or("player.0"), &bot_seats()).map_err(invalid)?;
     match (&seat, plan.config.kind) {
@@ -651,6 +767,102 @@ fn verify(v: Value, ctx: &mut GameCtx<'_>) -> Result<Value, RpcError> {
             seat.name()
         )));
     }
+    Ok(seat)
+}
+
+/// The seats of a batch asked for with `seats: n`: the bots the game has
+/// first, then bots seated for it (not in a dry run, which only lists
+/// the bots there are). The second is the names this call seated.
+fn batch_seats(
+    p: &VerifyParams,
+    n: u32,
+    kind: TrialKind,
+    ctx: &mut GameCtx<'_>,
+) -> Result<(Vec<Seat>, Vec<String>), RpcError> {
+    if p.seat.is_some() {
+        return Err(invalid("seat and seats are alternatives: give one"));
+    }
+    if kind == TrialKind::Route {
+        return Err(invalid("a route batch runs on one bot: give seat, not seats"));
+    }
+    if !(1..=plan::MAX_SEATS).contains(&n) {
+        return Err(invalid(format!(
+            "seats: 1 to {} (a game seats 15 bots beside the player)",
+            plan::MAX_SEATS
+        )));
+    }
+    if CALLS.get().is_none_or(|q| !calls::lock(q).armed()) {
+        return Err(unavailable(
+            "the game's teleport isn't reachable (the agent-calls feature is off)",
+        ));
+    }
+    let mut seats: Vec<Seat> = bots::phantom::global()
+        .list()
+        .into_iter()
+        .take(n as usize)
+        .map(|b| Seat::Bot {
+            handle: b.handle.0,
+            name: b.identity.gamertag,
+        })
+        .collect();
+    let mut seated = Vec::new();
+    let more = n as usize - seats.len();
+    if more > 0 && !p.dry_run {
+        ctx.read_guest(game_core::editor_bots::hosts_game)?
+            .map_err(unavailable)?;
+        let added = game_core::editor_bots::global()
+            .add(more as u8, game_core::editor_bots::Difficulty::Normal, None)
+            .map_err(unavailable)?;
+        for b in added {
+            seated.push(b.name.clone());
+            seats.push(Seat::Bot {
+                handle: b.handle,
+                name: b.name,
+            });
+        }
+    }
+    Ok((seats, seated))
+}
+
+/// `superbounce.verify`.
+fn verify(v: Value, ctx: &mut GameCtx<'_>) -> Result<Value, RpcError> {
+    if v.is_null() {
+        return Err(invalid(
+            "superbounce.verify: kind is required (crouch, drop or route)",
+        ));
+    }
+    let p: VerifyParams = params(v, wire::VERIFY)?;
+    if let Some(j) = lock(&JOB).as_ref()
+        && j.state == JobState::Running
+        && !p.dry_run
+    {
+        return Err(invalid(format!(
+            "batch {} is running; superbounce.verify_cancel stops it",
+            j.id
+        )));
+    }
+    let loaded = ctx
+        .read_guest(|m| crate::health::loaded_map_name(m).ok())?
+        .filter(|n| !n.is_empty())
+        .ok_or_else(|| unavailable("no map is loaded"))?;
+    let scanned = if p.points.is_some() {
+        Vec::new()
+    } else {
+        let (map, spots) = crate::superbounce_mode::scanned_spots();
+        if map.as_deref() != Some(loaded.as_str()) || spots.is_empty() {
+            return Err(unavailable(
+                "no spot scan of this map: turn the mode on (play a game whose script requires hud.superbounce) and \
+                 wait for superbounce.state's scan.status to read ready",
+            ));
+        }
+        spots.to_vec()
+    };
+    let plan = plan::plan(&p, &scanned).map_err(invalid)?;
+    let (seats, seated) = if let Some(n) = p.seats {
+        batch_seats(&p, n, plan.config.kind, ctx)?
+    } else {
+        (vec![single_seat(&p, &plan, ctx)?], Vec::new())
+    };
     let id = if p.dry_run {
         0
     } else {
@@ -659,27 +871,33 @@ fn verify(v: Value, ctx: &mut GameCtx<'_>) -> Result<Value, RpcError> {
     let started = VerifyStarted {
         job: id,
         kind: plan.config.kind.name().into(),
-        seat: seat.name(),
+        seat: seats.first().map(|s| s.name()).unwrap_or_default(),
         map: loaded.clone(),
         spots: plan.targets.iter().map(|t| t.view()).collect(),
         trials: plan.trials.iter().map(|t| t.view()).collect(),
         estimated_ticks: plan::estimate(&plan),
         dry_run: p.dry_run,
+        seats: seats.iter().map(Seat::name).collect(),
     };
     if !p.dry_run {
+        let queues = plan::assign(&plan.trials, seats.len());
+        let lanes = seats
+            .into_iter()
+            .zip(queues)
+            .map(|(seat, queue)| Lane::new(seat, queue))
+            .collect();
         *lock(&JOB) = Some(Job {
             id,
             plan,
-            seat,
+            lanes,
             map: loaded,
             state: JobState::Running,
-            next: 0,
-            running: None,
             outcomes: Vec::new(),
             trace: Vec::new(),
             saved: None,
             error: None,
             notes: Vec::new(),
+            seated,
         });
     }
     Ok(serde_json::to_value(started).expect("verify serialises"))
@@ -708,7 +926,10 @@ pub fn running() -> bool {
 pub fn drives_pad() -> bool {
     lock(&JOB)
         .as_ref()
-        .is_some_and(|j| j.state == JobState::Running && matches!(j.seat, Seat::Pad { .. }))
+        .is_some_and(|j| {
+            j.state == JobState::Running
+                && j.lanes.iter().any(|l| matches!(l.seat, Seat::Pad { .. }))
+        })
 }
 
 /// `superbounce.verify_status`.
@@ -755,6 +976,29 @@ fn verify_cancel(v: Value) -> Result<Value, RpcError> {
     Ok(serde_json::to_value(report).expect("report serialises"))
 }
 
+/// `superbounce.verify_save`.
+fn verify_save(v: Value) -> Result<Value, RpcError> {
+    if !(v.is_null() || v.as_object().is_some_and(|o| o.is_empty())) {
+        return Err(invalid("superbounce.verify_save takes no parameters"));
+    }
+    let mut j = lock(&JOB);
+    let Some(job) = j.as_mut() else {
+        return Err(invalid("no batch has run"));
+    };
+    match job.state {
+        JobState::Done => {}
+        JobState::Running => return Err(invalid("the batch is still running")),
+        _ => return Err(invalid("only a batch that finished writes its verdicts")),
+    }
+    if job.plan.config.points || job.plan.config.kind == TrialKind::Route {
+        return Err(invalid("a batch over points or routes writes nothing"));
+    }
+    if job.saved.is_none() {
+        job.save();
+    }
+    Ok(serde_json::to_value(job.report(true)).expect("report serialises"))
+}
+
 /// The ticker: one tick of the batch, if one is running.
 fn on_tick(ctx: &mut GameCtx<'_>) {
     let mut j = lock(&JOB);
@@ -768,5 +1012,6 @@ pub fn install(agent: &agent::Agent) {
     agent.add_game_method(wire::VERIFY, Access::Act, verify);
     agent.add_game_method(wire::VERIFY_STATUS, Access::Read, verify_status);
     agent.add_method(wire::VERIFY_CANCEL, Access::Act, verify_cancel);
+    agent.add_method(wire::VERIFY_SAVE, Access::Act, verify_save);
     agent.add_ticker(TICKER, on_tick);
 }

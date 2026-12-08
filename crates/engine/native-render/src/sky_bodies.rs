@@ -374,11 +374,15 @@ pub fn sun_share(bodies: &[Placed], to_sun: [f32; 3], radius: f32) -> f32 {
 }
 
 /// `visible` (the world's own share of the sun's disc) with the 3D sky's
-/// bodies at clock `hours` (on the live sun's orbit day,
-/// `sun_live::orbit_days`) in front of it: the less of the two, so the
-/// ring's arch and the wrld tag's analytic `ring_shadow` never count twice.
-/// Unchanged under the original sky.
-pub fn eclipse(to_sun: [f32; 3], visible: f32, hours: Option<f32>) -> f32 {
+/// bodies at clock `hours`, `days` ring days after the authored day (the
+/// live sun's, `sun_live::Live::orbit_days_at`), in front of it: the less
+/// of the two, so the ring's arch and the wrld tag's analytic
+/// `ring_shadow` never count twice. Unchanged under the original sky.
+///
+/// The days are given, not read here: `sun_live::light` calls this while it
+/// holds the live sun's lock, and reading `sun_live::orbit_days` under it
+/// hung every frame of the 3D sky.
+pub fn eclipse(to_sun: [f32; 3], visible: f32, hours: Option<f32>, days: f32) -> f32 {
     if !crate::day_cycle::sky_3d() {
         return visible;
     }
@@ -386,7 +390,7 @@ pub fn eclipse(to_sun: [f32; 3], visible: f32, hours: Option<f32>) -> f32 {
     if bodies.is_empty() {
         return visible;
     }
-    let now = at_time(&bodies, hours, crate::sun_live::orbit_days());
+    let now = at_time(&bodies, hours, days);
     visible.min(sun_share(&now, to_sun, crate::day_cycle::drawn_disc_radius()))
 }
 
@@ -403,14 +407,16 @@ pub fn sun_at(world: &crate::day_cycle::World, tag: [f32; 3], hours: f32) -> ([f
     world.sun_at(tag, hours)
 }
 
-/// The night's light at clock `hours`: under the 3D sky with a ring and a
-/// planet, the planet's shine from where the planet stands then; else the
-/// world's moon (`day_cycle::World::moon_at`).
-pub fn moon_at(world: &crate::day_cycle::World, tag: [f32; 3], hours: f32, offset: f32) -> Option<[f32; 3]> {
+/// The night's light at clock `hours`, `days` ring days after the authored
+/// day: under the 3D sky with a ring and a planet, the planet's shine from
+/// where the planet stands then; else the world's moon
+/// (`day_cycle::World::moon_at`). The days are given for the reason
+/// [`eclipse`] gives.
+pub fn moon_at(world: &crate::day_cycle::World, tag: [f32; 3], hours: f32, offset: f32, days: f32) -> Option<[f32; 3]> {
     if crate::day_cycle::sky_3d() {
         let bodies = placed();
         if spin_of(&bodies).is_some()
-            && let Some(p) = at_time(&bodies, Some(hours), crate::sun_live::orbit_days())
+            && let Some(p) = at_time(&bodies, Some(hours), days)
                 .iter()
                 .filter(|b| !b.ring)
                 .max_by(|a, b| a.radius.total_cmp(&b.radius))
@@ -936,7 +942,7 @@ mod tests {
         // The global choice is off by default: the bodies are kept but not drawn.
         if !crate::day_cycle::sky_3d() {
             assert!(drawn().is_empty());
-            assert_eq!(eclipse(dir(0.0, 10.0), 0.7, Some(15.0)), 0.7);
+            assert_eq!(eclipse(dir(0.0, 10.0), 0.7, Some(15.0), 0.0), 0.7);
         }
     }
 }

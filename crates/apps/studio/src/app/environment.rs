@@ -555,14 +555,14 @@ pub fn preview(world: &World, night: &Night, tag: [f32; 3], at: SunAt, strength:
         SunAt::Own => (tag, 1.0, None, None),
         SunAt::Hour(h) => {
             let (s, v) = native_render::sky_bodies::sun_at(world, tag, h);
-            (s, v, native_render::sky_bodies::moon_at(world, tag, h, night.offset), Some(h))
+            (s, v, native_render::sky_bodies::moon_at(world, tag, h, night.offset, native_render::sun_live::orbit_days()), Some(h))
         }
         SunAt::Angles(a) => {
             let s = dir_of(a);
             (s, 1.0, Some(s.map(|c| -c)), None)
         }
     };
-    let visible = native_render::sky_bodies::eclipse(sun, visible, hours);
+    let visible = native_render::sky_bodies::eclipse(sun, visible, hours, native_render::sun_live::orbit_days());
     let light = day_cycle::light_of(sun, visible, moon, night, night.strength_on(world));
     let elevation = day_cycle::angles(sun).1.to_degrees();
     let tag_elevation = day_cycle::angles(tag).1.to_degrees();

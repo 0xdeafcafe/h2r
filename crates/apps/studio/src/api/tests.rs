@@ -124,9 +124,6 @@ fn app(t: &Temp) -> App {
     // the ones that grow turn it on).
     app.session.set_allow_growth(false);
     app.tags.allow_growth = false;
-    // The editor's marks, volumes and gizmos draw in the Edit view only
-    // (docs/apps/studio/frame.md, "One World"); the snapshot tests look at them.
-    app.dispatch(Action::SetWorldView(crate::app::world_view::WorldView::Edit));
     app
 }
 
@@ -2125,7 +2122,7 @@ fn pair_playtest_and_settings_share_the_window_controls() {
     let settings = call(&mut api, &mut app, m::GAME_SETTINGS, json!({
         "pause_while_editing": true, "spawn": "resume"
     }));
-    assert_eq!(settings, json!({"pause_while_editing":true, "spawn":"resume", "keep_game_loaded":true, "live_world":false}));
+    assert_eq!(settings, json!({"pause_while_editing":true, "spawn":"resume", "keep_game_loaded":true, "live_world":false, "game_audio":false}));
     assert!(app.pairing.pause_while_editing);
     // Play's own game is kept after Stop unless this is turned off.
     let kept = call(&mut api, &mut app, m::GAME_SETTINGS, json!({"keep_game_loaded": false}));
@@ -2487,51 +2484,40 @@ mod paired_socket {
 fn view_lighting_sets_the_mode_and_stats_report_it() {
     let t = Temp::new("view-lighting");
     let mut app = app(&t);
-    app.dispatch(Action::SetWorldView(crate::app::world_view::WorldView::Render));
     let mut api = Api::new();
     let read = call(&mut api, &mut app, m::VIEW_LIGHTING, Value::Null);
     assert_eq!(read["mode"], "game");
-    assert_eq!(read["view"], "render", "the render view is the default");
+    assert!(read.get("view").is_none(), "the World has one view");
     assert_eq!(read["modes"], json!(["game", "flat", "lightmap", "collision"]));
     assert_eq!(read["debug_modes"], json!(["flat", "lightmap", "collision"]));
-    // Every look is the game renderer's: each is chosen in the render view
-    // and keeps it.
+    // Every look is the game renderer's.
     for (look, want) in [
         ("flat", scenario_edit::native_view::Lighting::Flat),
         ("lightmap", scenario_edit::native_view::Lighting::LightmapOnly),
         ("collision", scenario_edit::native_view::Lighting::Collision),
     ] {
         let set = call(&mut api, &mut app, m::VIEW_LIGHTING, json!({"mode": look}));
-        assert_eq!((set["view"].as_str(), set["mode"].as_str()), (Some("render"), Some(look)));
+        assert_eq!(set["mode"].as_str(), Some(look));
         assert_eq!(app.lighting, want);
-        assert_eq!(app.world_view, crate::app::world_view::WorldView::Render);
     }
-    let set = call(&mut api, &mut app, m::VIEW_LIGHTING, json!({"view": "edit", "mode": "lightmap"}));
-    assert_eq!((set["view"].as_str(), set["mode"].as_str()), (Some("edit"), Some("lightmap")));
+    let reply = api.call(&mut app, m::VIEW_LIGHTING, json!({"view": "edit", "mode": "game"}));
+    assert_eq!(code_of(reply), code::INVALID_PARAMS, "no view to choose");
     assert_eq!(app.lighting, scenario_edit::native_view::Lighting::LightmapOnly);
     for invalid in [json!({"mode": "bright"}), json!({"mode": 3})] {
         let reply = api.call(&mut app, m::VIEW_LIGHTING, invalid);
         assert_eq!(code_of(reply), code::INVALID_PARAMS);
     }
     assert_eq!(app.lighting, scenario_edit::native_view::Lighting::LightmapOnly);
-    let reply = api.call(&mut app, m::VIEW_LIGHTING, json!({"view": "lit"}));
-    assert_eq!(code_of(reply), code::INVALID_PARAMS);
     let stats = call(&mut api, &mut app, m::VIEW_STATS, Value::Null);
     assert_eq!(stats["native"]["lighting"], "lightmap");
-    assert_eq!(stats["native"]["view"], "edit");
-    // The gaps are the same in both views: the view changes only the
-    // overlays. In the Game look each BSP the game's world cannot draw is
-    // one, never a stand-in.
-    let back = call(&mut api, &mut app, m::VIEW_LIGHTING, json!({"view": "render", "mode": "game"}));
-    assert_eq!((back["view"].as_str(), back["mode"].as_str()), (Some("render"), Some("game")));
+    // In the Game look each BSP the game's world cannot draw is one gap,
+    // never a stand-in.
+    let back = call(&mut api, &mut app, m::VIEW_LIGHTING, json!({"mode": "game"}));
+    assert_eq!(back["mode"].as_str(), Some("game"));
     let render = call(&mut api, &mut app, m::VIEW_STATS, Value::Null);
-    assert_eq!(render["native"]["view"], "render");
     let bsp_gaps: Vec<&Value> = render["native"]["bsps"].as_array().unwrap().iter().map(|b| &b["gap"]).filter(|g| g.is_string()).collect();
     let gaps = render["native"]["gaps"].as_array().unwrap();
     assert!(bsp_gaps.iter().all(|g| gaps.contains(g)), "{gaps:?}");
-    let _ = call(&mut api, &mut app, m::VIEW_LIGHTING, json!({"view": "edit"}));
-    let edit = call(&mut api, &mut app, m::VIEW_STATS, Value::Null);
-    assert_eq!(edit["native"]["gaps"], render["native"]["gaps"]);
     assert!(stats["native"]["bsps"].as_array().is_some());
     assert!(stats["native"]["errors"].as_array().is_some());
     // The placed objects: null with no art built, else the counts.
@@ -7039,7 +7025,7 @@ fn card_render_one_level_from_the_store() {
     eprintln!("{}", out.display());
 }
 
-/// The Render view's captions over the game's picture are the Edit view's
+/// The captions over the game's picture are the Draft's
 /// (`viewport::picture_marks`), made on the CPU for the picture's camera.
 #[test]
 fn the_pictures_captions_are_the_edit_views_from_the_pictures_camera() {
@@ -7053,15 +7039,13 @@ fn the_pictures_captions_are_the_edit_views_from_the_pictures_camera() {
     assert_eq!(marks.labels().len(), edit.len());
 }
 
-/// The Render view draws the Edit view's markers and volumes over the
-/// game's picture, projected on the CPU for the picture's camera: seen from
+/// The World draws Studio's markers and volumes over the game's picture, projected on the CPU for the picture's camera: seen from
 /// a placement they are triangles and lines, and a camera that moves
 /// makes them again.
 #[test]
 fn the_pictures_markers_are_made_for_the_pictures_camera() {
     let t = Temp::new("picture-markers");
     let app = app(&t);
-    assert!(app.world_view.overlays(), "Render draws the overlays");
     let mut marks = crate::viewport::picture_marks::PictureMarks::default();
     let mut camera = *app.session.camera();
     marks.refresh(&app, &camera, [640, 480]);

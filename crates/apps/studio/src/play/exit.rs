@@ -8,8 +8,9 @@
 //!   playing (sim mounted)    ─> stop: the reason and Restart
 //! ```
 //!
-//! The Render view keeps the game's last frame, greyed, with the reason
-//! over it: it never draws Studio's own frame in the game's place.
+//! At rest, once the one restart is spent, the World keeps the Draft and
+//! shows the reason along its foot with Restart (`PlayUi::world_note`); no
+//! last frame is held.
 
 use std::path::{Path, PathBuf};
 use std::time::Duration;

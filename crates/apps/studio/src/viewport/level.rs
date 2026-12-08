@@ -46,7 +46,7 @@ pub(crate) struct Inputs {
     pub clouds: Option<sky_clouds::SkyClouds>,
     pub lighting: native_render::Lighting,
     /// The Lighting look: the game's picture or one of its renderer's
-    /// debug views ([`WorldLook::debug_mode`]), in both views.
+    /// debug views ([`WorldLook::debug_mode`]).
     pub look: WorldLook,
 }
 
@@ -661,21 +661,25 @@ impl LevelView {
 /// The gaps over the picture at `rect` (origin and size): one
 /// line at the bottom left, warning-coloured, naming what the game's
 /// renderer did not draw ([`Drawn::gap_line`]). Nothing with no gap.
-pub(crate) fn gap_overlay(ui: &dear_imgui_rs::Ui, drawn: Option<&Drawn>, rect: [f32; 4]) {
-    let Some(text) = drawn.and_then(Drawn::gap_line) else { return };
+pub(crate) fn gap_overlay(ui: &dear_imgui_rs::Ui, drawn: Option<&Drawn>, rect: [f32; 4], row: usize) {
+    let Some(full) = drawn.and_then(Drawn::gap_line) else { return };
     let dl = ui.get_window_draw_list();
+    let origin = [rect[0], rect[1]];
+    let size = [rect[2], rect[3]];
+    let text = crate::ui::controls::fit_text(ui, &full, (size[0] - 30.0).max(40.0));
     let [w, h] = ui.calc_text_size(&text);
-    let a = [rect[0] + 10.0, rect[1] + rect[3] - h - 34.0];
+    let a = [rect[0] + 10.0, super::status_rows::text_y(origin, size, row, h)];
     dl.add_rect([a[0] - 5.0, a[1] - 3.0], [a[0] + w + 5.0, a[1] + h + 3.0], crate::theme::faded(crate::theme::SHADOW, 0.85))
         .rounding(crate::theme::CONTROL_R)
         .filled(true)
         .build();
     dl.add_text(a, crate::theme::WARN, &text);
     crate::ui::controls::record_overlay(&text, a, [w, h]);
-    if ui.is_mouse_hovering_rect([a[0] - 5.0, a[1] - 3.0], [a[0] + w + 5.0, a[1] + h + 3.0])
-        && let Some(tip) = drawn.and_then(Drawn::gap_tip)
-    {
-        ui.tooltip_text(tip);
+    if ui.is_mouse_hovering_rect([a[0] - 5.0, a[1] - 3.0], [a[0] + w + 5.0, a[1] + h + 3.0]) {
+        match drawn.and_then(Drawn::gap_tip) {
+            Some(tip) if text == full => ui.tooltip_text(tip),
+            _ => ui.tooltip_text(full),
+        }
     }
 }
 
@@ -774,7 +778,7 @@ mod tests {
     }
 
     /// Coagulation's placed objects, loaded by the game's loader with no
-    /// game (`HostObjects`) through the Edit view's own layer, draw: the
+    /// game (`HostObjects`) through the Draft's own layer, draw: the
     /// frame looking at the first placed object differs from the one
     /// without them, the stage names no error, and placed objects cast
     /// into the sun's cascades (the shadow list keeps some, above the draw

@@ -187,7 +187,7 @@ before-hook on `GAME_UPDATE_TICKS`, ordered after Theater's, answers 0.
 AI, physics, scripts and the game clock stand still. The agent serves
 game methods between frames as it does paused, and `session.status`
 reports no load. `h2 play --editor-hold` starts the level unmounted
-(Studio's Render view, [game-view.md](../../apps/studio/game-view.md#the-game-at-rest)).
+(Studio's game at rest, [game-view.md](../../apps/studio/game-view.md#the-game-at-rest)).
 
 ```sh
 h2 agent sim.mount '{"mounted": false}'

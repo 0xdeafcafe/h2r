@@ -330,6 +330,46 @@ pub struct SurveyPart {
     /// The share of its picture's texels that are drawn (alpha and not
     /// black), 0 to 1: how much of a painted quad the body fills.
     pub coverage: f32,
+    /// Directions where its picture is drawn ([`drawn_directions`]): the
+    /// painted body itself, not the card it is painted on. Empty when the
+    /// part's triangles or picture are not known; the vertices stand in.
+    pub drawn: Vec<[f32; 3]>,
+}
+
+/// Samples a side of each triangle's barycentric grid (`SAMPLES * (SAMPLES
+/// + 1) / 2` points a triangle).
+const SAMPLES: usize = 24;
+
+/// The directions over `corners` (three a triangle: direction, base map
+/// coordinate) where the RGBA8 picture `rgba` (`width` by `height`, rows
+/// down from v = 0, coordinates wrapping) is drawn as [`picture_stats`]
+/// counts a texel: the painted body as the retail sky shows it, so a body's
+/// place and size are the art's and not its card's.
+pub fn drawn_directions(corners: &[([f32; 3], [f32; 2])], rgba: &[u8], width: u32, height: u32) -> Vec<[f32; 3]> {
+    let (w, h) = (width as usize, height as usize);
+    if w == 0 || h == 0 || rgba.len() < w * h * 4 {
+        return Vec::new();
+    }
+    let drawn = |uv: [f32; 2]| {
+        let x = ((uv[0].rem_euclid(1.0) * w as f32) as usize).min(w - 1);
+        let y = ((uv[1].rem_euclid(1.0) * h as f32) as usize).min(h - 1);
+        let p = &rgba[(y * w + x) * 4..][..4];
+        p[3] > 127 && p[..3].iter().any(|&c| c > 10)
+    };
+    let mut out = Vec::new();
+    for t in corners.chunks_exact(3) {
+        for i in 0..SAMPLES {
+            for j in 0..SAMPLES - i {
+                let (a, b) = ((i as f32 + 1.0 / 3.0) / SAMPLES as f32, (j as f32 + 1.0 / 3.0) / SAMPLES as f32);
+                let c = 1.0 - a - b;
+                let uv = [0, 1].map(|k| t[0].1[k] * c + t[1].1[k] * a + t[2].1[k] * b);
+                if drawn(uv) {
+                    out.push(unit([0, 1, 2].map(|k| t[0].0[k] * c + t[1].0[k] * a + t[2].0[k] * b)));
+                }
+            }
+        }
+    }
+    out
 }
 
 /// The mean colour and coverage of an RGBA8 picture (sRGB): a texel is
@@ -436,11 +476,22 @@ fn unit(v: [f32; 3]) -> [f32; 3] {
     if l > 1e-9 { v.map(|c| c / l) } else { [0.0, 0.0, 1.0] }
 }
 
-/// A painted sphere's centre and angular radius (radians): the mean of its
-/// vertices' directions, and the farthest vertex's angle. A painted quad
+/// A painted sphere's centre and angular radius (radians). From where its
+/// picture is drawn ([`SurveyPart::drawn`]) when known: the drawn texels'
+/// mean direction and the angle that holds all but the farthest 1 percent
+/// (a stray texel of glow does not grow the body). Else from its vertices:
+/// their mean direction and the farthest vertex's angle; a painted quad
 /// (eight vertices at most) is a square whose corners stand `sqrt 2` half-
-/// sides out; the body is the disc of the picture's coverage inside it.
+/// sides out, the body the disc of the picture's coverage inside it.
 fn disc_of(p: &SurveyPart) -> ([f32; 3], f32) {
+    if p.drawn.len() >= 16 {
+        let sum = p.drawn.iter().fold([0.0f32; 3], |s, d| [s[0] + d[0], s[1] + d[1], s[2] + d[2]]);
+        let c = unit(sum);
+        let mut off: Vec<f32> = p.drawn.iter().map(|d| dot(*d, c).clamp(-1.0, 1.0).acos()).collect();
+        off.sort_by(f32::total_cmp);
+        let r = off[((off.len() - 1) as f32 * 0.99) as usize];
+        return (c, r.max(0.05f32.to_radians()));
+    }
     let sum = p.directions.iter().fold([0.0f32; 3], |s, d| [s[0] + d[0], s[1] + d[1], s[2] + d[2]]);
     let c = unit(sum);
     let far = p.directions.iter().map(|d| dot(*d, c).clamp(-1.0, 1.0).acos()).fold(0.0f32, f32::max);
@@ -458,24 +509,10 @@ fn disc_of(p: &SurveyPart) -> ([f32; 3], f32) {
 /// their directions' second moment), and the band's width overhead its
 /// vertices' spread off that plane high in the sky.
 fn ring_of(p: &SurveyPart) -> Body {
-    let mut m = [[0.0f32; 3]; 3];
-    for d in &p.directions {
-        for i in 0..3 {
-            for j in 0..3 {
-                m[i][j] += d[i] * d[j];
-            }
-        }
+    if p.drawn.len() >= 64 {
+        return ring_of_drawn(p);
     }
-    let trace = m[0][0] + m[1][1] + m[2][2];
-    // The largest eigenvector of trace I - M is M's least.
-    let mut a = [0.3f32, 0.5, 0.1];
-    for _ in 0..64 {
-        let v = [0, 1, 2].map(|i| trace * a[i] - (m[i][0] * a[0] + m[i][1] * a[1] + m[i][2] * a[2]));
-        a = unit(v);
-    }
-    if a[2] < 0.0 {
-        a = a.map(|c| -c);
-    }
+    let a = plane_axis(&p.directions);
     let high: Vec<f32> = p
         .directions
         .iter()
@@ -505,6 +542,73 @@ fn ring_of(p: &SurveyPart) -> Body {
     }
 }
 
+/// The spin axis of directions `ds` lying near a plane through the eye:
+/// the least eigenvector of their second moment, upward.
+fn plane_axis(ds: &[[f32; 3]]) -> [f32; 3] {
+    let mut m = [[0.0f32; 3]; 3];
+    for d in ds {
+        for i in 0..3 {
+            for j in 0..3 {
+                m[i][j] += d[i] * d[j];
+            }
+        }
+    }
+    let trace = m[0][0] + m[1][1] + m[2][2];
+    // The largest eigenvector of trace I - M is M's least.
+    let mut a = [0.3f32, 0.5, 0.1];
+    for _ in 0..64 {
+        let v = [0, 1, 2].map(|i| trace * a[i] - (m[i][0] * a[0] + m[i][1] * a[1] + m[i][2] * a[2]));
+        a = unit(v);
+    }
+    if a[2] < 0.0 { a.map(|c| -c) } else { a }
+}
+
+/// The ring from where its picture is drawn: the spin axis is the drawn
+/// texels' plane, and the width is the one the painted band shows at every
+/// height. A band of width `w` (over the radius) seen from its floor is
+/// `atan(w / (4 sin e))` either side of its plane at in-plane elevation
+/// `e`; each 2 degree step of `e` from 8 to 88 degrees that the art covers
+/// gives `w = 4 sin e tan h` from its widest drawn texel `h`, and the
+/// median of the steps is the ring's, so the 3D band lies on the painted
+/// one from the horizon to the zenith.
+fn ring_of_drawn(p: &SurveyPart) -> Body {
+    let a = plane_axis(&p.drawn);
+    let mut widest = [0.0f32; 45];
+    let mut seen = [false; 45];
+    for d in &p.drawn {
+        let along = dot(*d, a);
+        let flat = unit([d[0] - along * a[0], d[1] - along * a[1], d[2] - along * a[2]]);
+        let e = flat[2].clamp(-1.0, 1.0).asin().to_degrees();
+        if !(8.0..88.0).contains(&e) {
+            continue;
+        }
+        let bin = ((e - 8.0) / 2.0) as usize;
+        widest[bin] = widest[bin].max(along.clamp(-1.0, 1.0).asin().abs());
+        seen[bin] = true;
+    }
+    let mut ws: Vec<f32> = (0..40)
+        .filter(|&i| seen[i])
+        .map(|i| {
+            let e = (8.0 + 2.0 * i as f32 + 1.0).to_radians();
+            4.0 * e.sin() * widest[i].tan()
+        })
+        .collect();
+    ws.sort_by(f32::total_cmp);
+    let w = if ws.is_empty() { RING_WIDTH } else { ws[ws.len() / 2] };
+    let (yaw, _) = yaw_pitch([a[0], a[1], 0.0]);
+    let tilt = a[2].clamp(-1.0, 1.0).asin().to_degrees();
+    Body {
+        kind: BodyKind::Ring,
+        yaw,
+        pitch: 0.0,
+        size: (2.0 * (w / 4.0).atan()).to_degrees().clamp(0.05, 30.0),
+        radius_km: RING_KM,
+        tilt: tilt.clamp(-60.0, 60.0),
+        colour: p.colour.map(|c| c.clamp(0.0, 1.0)),
+        source: Some(p.shader.clone()),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -517,7 +621,7 @@ mod tests {
     /// A painted quad of half-side `h` degrees about `c`.
     fn quad(shader: &str, yaw: f32, pitch: f32, h: f32, coverage: f32, colour: [f32; 3]) -> SurveyPart {
         let directions = [(-h, -h), (h, -h), (h, h), (-h, h)].map(|(a, b)| dir(yaw + a / pitch.to_radians().cos(), pitch + b)).to_vec();
-        SurveyPart { shader: shader.into(), directions, colour, coverage }
+        SurveyPart { shader: shader.into(), directions, colour, coverage, drawn: Vec::new() }
     }
 
     /// An arch about the axis at `yaw`, `w` degrees wide overhead.
@@ -533,7 +637,7 @@ mod tests {
                 directions.push(unit([0, 1, 2].map(|k| in_plane[k] * off.cos() + a[k] * off.sin())));
             }
         }
-        SurveyPart { shader: r"scenarios\skies\multi\halo\coagulation\shaders\coag_ring".into(), directions, colour: [0.7, 0.75, 0.8], coverage: 0.9 }
+        SurveyPart { shader: r"scenarios\skies\multi\halo\coagulation\shaders\coag_ring".into(), directions, colour: [0.7, 0.75, 0.8], coverage: 0.9, drawn: Vec::new() }
     }
 
     #[test]
@@ -561,6 +665,42 @@ mod tests {
         assert_eq!(planet.colour, [0.5, 0.55, 0.7]);
         assert_eq!(bodies[2].source.as_deref(), Some(r"x\shaders\coag_moon2"));
         assert!(said.iter().any(|s| s.contains("coag_moon3")), "the third sphere is left: {said:?}");
+    }
+
+    /// A ring painted as Coagulation's is: its art cut out in alpha on a
+    /// card twice as wide as the band. The body is read from the art (the
+    /// drawn texels), so the 3D band lies on the painted one, not on the
+    /// card; a sphere's size likewise comes from its disc, not its quad.
+    #[test]
+    fn the_bodies_are_read_from_where_the_picture_is_drawn_not_from_the_card() {
+        let w = RING_WIDTH * 2.0;
+        let axis = dir(30.0, 0.0);
+        let side = dir(120.0, 0.0);
+        // At in-plane elevation e, the point `off` band-widths off the plane.
+        let at = |e: f32, off: f32| {
+            let e = e.to_radians();
+            let flat = [side[0] * e.cos(), side[1] * e.cos(), e.sin()];
+            let h = (off * w / (4.0 * e.sin())).atan();
+            unit([0, 1, 2].map(|k| flat[k] * h.cos() + axis[k] * h.sin()))
+        };
+        let mut corners = Vec::new();
+        for i in 0..40 {
+            let (e0, e1) = (8.0 + 2.0 * i as f32, 10.0 + 2.0 * i as f32);
+            // The card spans twice the band: v 0..1 across, art in v 0.25..0.75.
+            let q = [(at(e0, -1.0), [0.0, 0.0]), (at(e0, 1.0), [0.0, 1.0]), (at(e1, 1.0), [1.0, 1.0]), (at(e1, -1.0), [1.0, 0.0])];
+            corners.extend([q[0], q[1], q[2], q[0], q[2], q[3]]);
+        }
+        // 4 x 8 texels, rows down from v = 0: rows 2 to 5 drawn.
+        let rgba: Vec<u8> = (0..8).flat_map(|row| [if (2..6).contains(&row) { [90u8, 110, 200, 255] } else { [255, 255, 255, 0] }; 4]).flatten().collect();
+        let drawn = drawn_directions(&corners, &rgba, 4, 8);
+        let card = SurveyPart { shader: r"x\shaders\coag_ring".into(), directions: corners.iter().map(|c| c.0).collect(), colour: [0.3; 3], coverage: 0.5, drawn };
+        let (bodies, _) = bodies_from_survey(&[card.clone()]);
+        let ring = &bodies[0];
+        assert!((ring.yaw.rem_euclid(180.0) - 30.0).abs() < 1.0 && ring.tilt.abs() < 1.0, "the spin axis: {ring:?}");
+        let half = 2.0 * (RING_WIDTH / 4.0).atan().to_degrees();
+        assert!((ring.size - half).abs() < 0.1 * half, "the band's drawn width overhead {half}, not the card's: {}", ring.size);
+        let (from_card, _) = bodies_from_survey(&[SurveyPart { drawn: Vec::new(), ..card }]);
+        assert!(from_card[0].size > 1.6 * half, "the card alone reads twice as wide: {}", from_card[0].size);
     }
 
     #[test]

@@ -600,7 +600,6 @@ pub const ROW_H_COMPACT: f32 = 22.0;
 pub const STRIP_H: f32 = 34.0;
 /// The gap between two panes: the hairline the frame's rule shows through.
 pub const PANE_GAP: f32 = 1.0;
-pub const LIVE_FRAME: f32 = 2.0;
 /// Insets on a one-row viewport strip, in logical points.
 pub const STRIP_INSET_X: f32 = 8.0;
 pub const STRIP_INSET_Y: f32 = (STRIP_H - CONTROL_H) * 0.5;

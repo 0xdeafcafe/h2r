@@ -636,7 +636,7 @@ impl Play {
     /// change as it is made, and everything set here once to each new
     /// game (its parameters and the live sun), so light, sun, time of day,
     /// sky light and cloud dials show in the game's picture at its next
-    /// frame as they do in the Edit view. A game Studio did not start
+    /// frame as they do in the Draft. A game Studio did not start
     /// (connected, read-only) is sent nothing; with no game the changes
     /// stay in this process and the next game takes them.
     fn live_pump(&mut self, app: &mut App) {

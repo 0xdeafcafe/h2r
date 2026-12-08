@@ -1245,6 +1245,11 @@ pub struct SkyPart {
     pub directions: Vec<[f32; 3]>,
     /// Its base map, an index into [`Scene::textures`].
     pub texture: Option<usize>,
+    /// Its triangles' corners, three a triangle: each corner's direction
+    /// and its base map coordinate, so the survey reads where the picture
+    /// is drawn, not only where the card is (a sky's cards carry their art
+    /// in alpha: Coagulation's ring is an atlas of cut-out strips).
+    pub corners: Vec<([f32; 3], [f32; 2])>,
 }
 
 /// `sky +0x10`: flags; bit 5 says the clear colour at [`SKY_CLEAR`]
@@ -1780,37 +1785,44 @@ impl<'a, R: Read + Seek> SceneBuilder<'a, R> {
             return Vec::new();
         };
         let shaders: Vec<TagId> = geo.materials.iter().map(|m| m.shader.id).collect();
-        let mut by: Vec<(TagId, Vec<[f32; 3]>)> = Vec::new();
+        type Corners = Vec<([f32; 3], [f32; 2])>;
+        let mut by: Vec<(TagId, Vec<[f32; 3]>, Corners)> = Vec::new();
         for si in geo.default_sections() {
             let Some(section) = geo.sections.get(si) else { continue };
             let v = &section.vertices;
             for part in section.geometry.parts.iter().filter(|p| p.is_drawn()) {
                 let shader = shaders.get(usize::from(part.material)).copied().unwrap_or(TagId::NULL);
-                let at = match by.iter().position(|(s, _)| *s == shader) {
+                let at = match by.iter().position(|(s, _, _)| *s == shader) {
                     Some(i) => i,
                     None => {
-                        by.push((shader, Vec::new()));
+                        by.push((shader, Vec::new(), Vec::new()));
                         by.len() - 1
                     }
                 };
+                let dir = |i: u16| {
+                    let p = v.positions.get(usize::from(i))?;
+                    let l = (p[0] * p[0] + p[1] * p[1] + p[2] * p[2]).sqrt();
+                    (l > 1e-6).then(|| [p[0] / l, p[1] / l, p[2] / l])
+                };
                 for t in section.geometry.part_triangles(part) {
                     for i in t {
-                        if let Some(p) = v.positions.get(usize::from(i)) {
-                            let l = (p[0] * p[0] + p[1] * p[1] + p[2] * p[2]).sqrt();
-                            if l > 1e-6 {
-                                by[at].1.push([p[0] / l, p[1] / l, p[2] / l]);
-                            }
+                        if let Some(d) = dir(i) {
+                            by[at].1.push(d);
                         }
+                    }
+                    if let [Some(a), Some(b), Some(c)] = t.map(dir) {
+                        let uv = |i: u16| v.texcoords.get(usize::from(i)).copied().unwrap_or([0.0; 2]);
+                        by[at].2.extend([(a, uv(t[0])), (b, uv(t[1])), (c, uv(t[2]))]);
                     }
                 }
             }
         }
         by.into_iter()
-            .map(|(shader, mut directions)| {
+            .map(|(shader, mut directions, corners)| {
                 directions.dedup();
                 let name = self.map.tag(shader).ok().and_then(|t| t.name.clone()).unwrap_or_else(|| format!("{shader}"));
                 let texture = self.look(shader).0.texture;
-                SkyPart { shader: name, directions, texture }
+                SkyPart { shader: name, directions, texture, corners }
             })
             .collect()
     }

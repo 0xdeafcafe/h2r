@@ -71,7 +71,6 @@ pub mod clouds_style;
 pub mod clouds_view;
 pub mod sky_tags;
 pub mod world_tag;
-pub mod world_view;
 pub mod environment;
 pub mod environment_undo;
 pub mod sky3d;
@@ -84,6 +83,7 @@ pub mod modeling;
 pub mod playtest;
 pub mod playtest_shown;
 pub mod playtest_static;
+pub mod simulation;
 pub mod external;
 pub mod rules_edit;
 pub mod rules_view;
@@ -315,16 +315,12 @@ pub enum Action {
     /// Block-out mode's grid, in units (the View menu's).
     BlockoutGrid(u16),
     /// The viewport's Lighting look (docs/apps/studio/editor.md): the
-    /// game's picture or one of its renderer's debug views, in either view.
+    /// game's picture or one of its renderer's debug views.
     SetLighting(scenario_edit::native_view::Lighting),
     /// "Bake lightmaps": every BSP of the open level, as a console job whose
     /// result Edit and the paired game take when it ends
     /// (`App::light_bake_open_level`).
     BakeLightmaps,
-    /// The World's view: Render (the game's frame alone) or Edit (the same
-    /// frame with the editor's overlays; docs/apps/studio/frame.md, "One
-    /// World").
-    SetWorldView(world_view::WorldView),
     /// File > New map: build a starter map of the kind, called `title`,
     /// in the background, and open it (docs/apps/studio/editor.md, "New maps").
     NewMap {
@@ -542,6 +538,9 @@ pub enum Action {
     /// Esc: leave edit mode, else clear the selection
     /// (`App::step_out`).
     StepOut,
+    /// **Done** in the BSP editor: back to the tool before Geometry
+    /// (`App::leave_geometry`).
+    LeaveGeometry,
     /// **Where used**: the Browser lists what uses the asset, the
     /// `used_by` rows of the link table (`app::assets::browse`).
     WhereUsed { asset: String },
@@ -888,16 +887,12 @@ pub struct App {
     /// "Scatter" and "Launchers").
     pub place_tools: place_tools::PlaceTools,
     /// What the viewport's level shows: the Lighting menu's look, drawn
-    /// by the game's renderer in both views.
+    /// by the game's renderer, in the Draft and in the game's picture.
     pub lighting: scenario_edit::native_view::Lighting,
     /// What the viewport's last level frame could not draw, each as `part:
     /// reason` (`viewport::level::Drawn::gaps`): `view.stats`'
     /// `native.gaps` lists them with the BSPs'.
     pub level_gaps: Vec<String>,
-    /// The World's view: Render (the game's frame alone, the default) or
-    /// Edit (the same frame with the editor's overlays; `app::world_view`).
-    /// Set through [`Self::set_world_view`] only.
-    pub world_view: world_view::WorldView,
     /// The placements `tag.uses highlight` outlines in the viewport
     /// (a square on the ground each), until the next highlight or
     /// selection.
@@ -954,6 +949,8 @@ pub struct App {
     /// The Playtest panel's level check, run after each edit
     /// (`app::playtest_static::Readiness`).
     pub readiness: playtest_static::Readiness,
+    /// The superbounce simulation of the same panel (`app::simulation`).
+    pub sim: simulation::Sim,
     /// Each document's preview target and the Preview in game ask
     /// (`app::preview_switch`).
     pub preview: preview_switch::PreviewSwitch,
@@ -1086,6 +1083,7 @@ impl App {
             light_bake: Default::default(),
             playtest: Default::default(),
             readiness: Default::default(),
+            sim: Default::default(),
             preview: Default::default(),
             bench_stage: Default::default(),
             fly_speed: crate::camera::DEFAULT_SPEED,
@@ -1136,7 +1134,6 @@ impl App {
             place_tools: Default::default(),
             lighting: Default::default(),
             level_gaps: Vec::new(),
-            world_view: Default::default(),
             highlighted: BTreeSet::new(),
             overlay_rev: 0,
             new_map: None,
@@ -1524,7 +1521,6 @@ impl App {
             return;
         }
         self.run(action);
-        self.world_mode_sync();
     }
 
     /// Answer the unsaved-changes prompt. With the edits saved or
@@ -1703,7 +1699,6 @@ impl App {
             }
             // Render is the running game's picture, Edit Studio's own: the
             // switch is instant, the game stays booted.
-            Action::SetWorldView(view) => self.set_world_view(view),
             Action::NewMap { title, kind, template } => {
                 let built = if template == "courtyard" {
                     self.start_new_map(&title, kind, false)
@@ -1740,6 +1735,7 @@ impl App {
             Action::Clipboard(action) => self.run_clip(action),
             Action::Drop { payload, target } => self.run_drop(payload, target),
             Action::StepOut => self.step_out(),
+            Action::LeaveGeometry => self.leave_geometry(),
             Action::WhereUsed { asset } => self.show_where_used(&asset),
             Action::ShowEdits { asset } => self.show_edits(&asset),
             Action::ClearBrowse => self.clear_browse(),

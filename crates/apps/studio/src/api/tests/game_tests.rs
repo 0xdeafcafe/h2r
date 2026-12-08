@@ -310,7 +310,8 @@ fn camera_is_refused_with_no_game_and_follows_the_choice_with_one() {
     assert_eq!(example, json!({"mode": "player"}));
     // No game of its own: nothing to aim a camera at.
     assert_eq!(code_of(api.call(&mut app, m::GAME_CAMERA, example.clone())), code::REFUSED);
-    assert_eq!(app.pairing.view.mode(), Mode::Player);
+    // The refusal leaves the default: the editor camera, the only one outside Play.
+    assert_eq!(app.pairing.view.mode(), Mode::Editor);
 
     let mut view = crate::play::Play::new().link_view(&app);
     view.own = Some(own(true));

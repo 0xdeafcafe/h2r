@@ -273,4 +273,4 @@ stream:
   periphery_ppd: 8.0
   periphery_scale: 1.8
   inset_feather: 0.15
-  render_scale: 1.0
+  render_scale: 1.4

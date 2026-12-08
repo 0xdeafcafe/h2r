@@ -58,9 +58,6 @@ pub struct GameViewUi {
     pub uploaded: Option<(u64, [u32; 2])>,
     /// The VR section's eye capture (`play::vr::Shot`).
     vr: Option<Texture>,
-    /// The last frame drawn, its size and its level: the Render view keeps
-    /// it, greyed, while no game is shown (`PlayUi::render_wait`).
-    held: Option<(TextureId, [u32; 2], String)>,
 }
 
 impl GameViewUi {
@@ -105,9 +102,6 @@ impl GameViewUi {
         if let Some(texture) = texture {
             let frame = picture.frame().expect("uploaded frame");
             let (w, h) = (frame.width, frame.height);
-            if let Some(level) = app.session.map_name() {
-                self.held = Some((texture, [w, h], level.to_owned()));
-            }
             let comparison = wipe.map(|wipe| (wipe, comparison_camera(app, stats.tick, [w, h])));
             let aligned = comparison.and_then(|(wipe, camera)| match camera {
                 Ok(camera) => Some((wipe, camera)),
@@ -120,20 +114,20 @@ impl GameViewUi {
                 ui.text_disabled("Drag to wipe between Viewport (left) and Game (right)");
             }
             let avail = ui.content_region_avail();
-            let aspect = w as f32 / h as f32;
             let info_height = ui.text_line_height_with_spacing() + super::tool_options::footer_height(app);
-            let room = [avail[0], (avail[1] - info_height).max(1.0)];
-            // The game renders at the pane's pixels; until a frame of that
-            // size arrives the old one is letterboxed, never stretched.
+            let room = [avail[0].max(1.0), (avail[1] - info_height).max(1.0)];
+            // The game renders at the pane's pixels and fills the pane;
+            // until a frame of that size arrives the old one fills it
+            // cropped to the pane's shape: square pixels, no bars, never
+            // stretched (`pane_size::cover`).
             let scale = ui.io().display_framebuffer_scale();
             let pane_px = [(room[0] * scale[0]) as u32, (room[1] * scale[1]) as u32];
             app.pairing.pane.want(Some(pane_px), now);
             app.frame.world.drawn = Some(crate::play::pane_size::Drawn::of(pane_px, [w, h]));
-            let size = crate::play::pane_size::letterbox(room, [w, h]);
-            let wide = size[0];
-            let mut origin = ui.cursor_screen_pos();
-            origin[0] += (avail[0] - wide).max(0.0) * 0.5;
-            ui.set_cursor_screen_pos(origin);
+            let size = room;
+            let aspect = size[0] / size[1];
+            let uv = crate::play::pane_size::cover(room, [w, h]);
+            let origin = ui.cursor_screen_pos();
             let comparison_pose = aligned.as_ref().map(|(_, camera)| *camera);
             if let Some((wipe, camera)) = aligned {
                 // Both textures have the frame's aspect; use one rectangle
@@ -142,10 +136,10 @@ impl GameViewUi {
                     draw_wipe(ui, editor, texture, origin, size, wipe);
                 } else {
                     ui.text_disabled("The viewport render is unavailable");
-                    ui.image(texture, size);
+                    draw_picture(ui, texture, origin, size, uv);
                 }
             } else {
-                ui.image(texture, size);
+                draw_picture(ui, texture, origin, size, uv);
             }
             let hovered = ui.is_item_hovered();
             let mouse = ui.io().mouse_pos();
@@ -176,11 +170,6 @@ impl GameViewUi {
         if !self.line.is_empty() {
             ui.text_colored(colour, &self.line);
         }
-    }
-
-    /// The last frame drawn of `level`, and its size.
-    pub fn held(&self, level: &str) -> Option<(TextureId, [u32; 2])> {
-        self.held.as_ref().filter(|(_, _, l)| l == level).map(|(t, size, _)| (*t, *size))
     }
 
     /// The newest eye capture as a texture, uploaded when its `rev` changes.
@@ -396,6 +385,14 @@ fn comparison_camera(app: &App, tick: Option<u64>, size: [u32; 2]) -> Result<Cam
     let mut camera = *app.session.camera();
     crate::play::presence::game_view(&mut camera, view);
     Ok(camera)
+}
+
+/// The game's picture filling `size` at `origin`: the frame's part `uv`
+/// (`pane_size::cover`), as one item the pointer hovers.
+fn draw_picture(ui: &Ui, texture: TextureId, origin: [f32; 2], size: [f32; 2], uv: [f32; 4]) {
+    ui.invisible_button("##game-view-picture", size);
+    let end = [origin[0] + size[0], origin[1] + size[1]];
+    ui.get_window_draw_list().add_image(texture, origin, end, [uv[0], uv[1]], [uv[2], uv[3]], theme::IMAGE);
 }
 
 fn draw_wipe(

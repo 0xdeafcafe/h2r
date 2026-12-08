@@ -378,6 +378,10 @@ pub(crate) struct Label {
     show_detail: bool,
     /// Behind level geometry from the eye the labels were built for.
     occluded: bool,
+    /// Shown while the pointer is near its anchor, as a map annotation
+    /// is: the game's picture has no hover pass of its own
+    /// ([`update_picture_labels`]).
+    pointer_hover: bool,
 }
 
 impl Label {
@@ -400,6 +404,7 @@ impl Label {
             alpha: 1.0,
             hovered: false,
             show_detail: false,
+            pointer_hover: false,
         }
     }
 }
@@ -542,6 +547,29 @@ pub(crate) fn update_labels(
         label.hovered = label.target.is_some_and(|t| projected.hovered(t));
     }
     mark_occluded(labels, eye, wall);
+}
+
+/// The captions over the game's picture (docs/apps/studio/game-view.md,
+/// "Studio's marks over the picture"): only the selection's, a map
+/// annotation's and the one under the pointer show, unless every label is
+/// asked for (`all_labels`); one the level's depth (`depth`, the picture's
+/// camera) stands in front of is hidden.
+pub(crate) fn update_picture_labels(
+    labels: &mut [Label],
+    projected: &Projected,
+    depth: &super::picture_depth::Depth,
+    all_labels: bool,
+) {
+    for label in &mut *labels {
+        // Only the few shown draw, so none fades with distance; a mark the
+        // projection culled (off the picture, past the far tier) has none.
+        label.alpha = label.target.map_or(1.0, |t| if projected.glyph_visible(t) || label.selected { 1.0 } else { 0.0 });
+        label.hovered = false;
+        label.pointer_hover = true;
+        label.base = label.selected || label.target.is_none() || all_labels;
+        let [x, y, z] = label.position;
+        label.occluded = !label.selected && !depth.visible([x, y, z + 0.5]);
+    }
 }
 
 /// Rays at most this many labels per projection. Selection and hover take
@@ -690,7 +718,7 @@ fn projected_labels(
         inside
             .iter()
             .enumerate()
-            .filter(|(_, (label, ..))| label.target.is_none())
+            .filter(|(_, (label, ..))| label.target.is_none() || label.pointer_hover)
             .map(|(i, (_, a, _))| (i, (a[0] - p[0]).hypot(a[1] - p[1])))
             .filter(|(_, d)| *d <= HOVER_RADIUS)
             .min_by(|a, b| a.1.total_cmp(&b.1))

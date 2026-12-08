@@ -40,6 +40,8 @@ pub const NETGAME_FLAG_STRIDE: u32 = 0x20;
 pub const FLAG_FACING: u32 = 0xc;
 pub const FLAG_TYPE: u32 = 0x10;
 pub const FLAG_TEAM: u32 = 0x12;
+/// A netgame flag's identifier (`i16`): the markers of one territory share it.
+pub const FLAG_IDENTIFIER: u32 = 0x14;
 /// Netgame flags looked at, at most.
 pub const NETGAME_FLAG_LIMIT: i32 = 512;
 

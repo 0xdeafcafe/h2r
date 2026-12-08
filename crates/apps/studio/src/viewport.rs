@@ -27,6 +27,7 @@ pub(crate) mod place_tools;
 pub(crate) mod scatter;
 pub(crate) mod launch;
 pub(crate) mod placements;
+pub(crate) mod picture_depth;
 pub(crate) mod picture_marks;
 pub(crate) mod playtest;
 pub(crate) mod readiness;
@@ -36,6 +37,8 @@ pub(crate) mod sculpt;
 pub(crate) mod tools;
 mod paint;
 pub(crate) mod level;
+pub(crate) mod status_rows;
+pub(crate) mod palette;
 
 pub use tools::{Pointer, Press};
 
@@ -357,6 +360,8 @@ pub struct ViewportView {
     level_inputs: level::Inputs,
     live_scene: mirror::SceneCache,
     pub op: GizmoOp,
+    /// The editing mode's floating tool palette (`viewport::palette`).
+    pub(crate) palette: palette::Palette,
     /// Gizmo axes follow the placement (local) or the world.
     pub local: bool,
     pub snap: Snap,
@@ -462,6 +467,7 @@ impl ViewportView {
             placements: Default::default(),
             live_scene: Default::default(),
             op: GizmoOp::Translate,
+            palette: palette::Palette::default(),
             local: false,
             snap: Snap::default(),
             camera: camera::Controller::new(),
@@ -613,9 +619,9 @@ impl ViewportView {
         if vp.lighting() != app.lighting {
             vp.set_lighting(app.lighting);
         }
-        // Render draws the game's frame alone; Edit the editor's glyphs,
-        // brushes and overlays over it.
-        vp.set_overlays(app.world_view.overlays());
+        // The World draws the editor's glyphs, brushes and overlays over
+        // its frame, as over the game's picture.
+        vp.set_overlays(true);
         // The Textures tool's painted pixels, drawn over the base maps the
         // upload made (docs/apps/studio/realtime-edits.md, R15). Dropped edits
         // upload the level again from the map as saved, on the next frame.
@@ -790,10 +796,10 @@ impl ViewportView {
         let rect = [origin[0], origin[1], size[0], size[1]];
         self.shown = Some(rect);
         let labelled = labels_selection(app);
-        // Both views draw the editor's overlays (docs/apps/studio/frame.md,
-        // "One World"); Render's, over the game's picture, are
+        // The World draws the editor's overlays (docs/apps/studio/frame.md,
+        // "One World"); over the game's picture they are
         // `picture_overlays`.
-        let edit = app.world_view.overlays();
+        let edit = true;
         let captions = {
             let _t = crate::perf::span("viewport.labels");
             let captions = if edit {
@@ -808,7 +814,10 @@ impl ViewportView {
             } else {
                 Vec::new()
             };
-            level::gap_overlay(ui, self.level.drawn.as_ref(), rect);
+            // The gaps banner stacks above the status line when that is drawn.
+            let status_row = edit && (app.areas.mode == crate::app::bsp_areas::AreaMode::Geometry
+                || bsp_area::bsp_tab(app) || app.blockout.on || self.tool_armed());
+            level::gap_overlay(ui, self.level.drawn.as_ref(), rect, usize::from(status_row));
             captions
         };
         let hovered = ui.is_item_hovered();
@@ -845,6 +854,9 @@ impl ViewportView {
         }
         // The time-of-day bar along the foot and the sun's handle in the sky.
         let (over_day, using_day) = self.daylight.run(ui, app, origin, size, aspect);
+        // Done and Esc for the World's sub-modes, on the status row.
+        let over_done = edit && self.status_done(ui, app, origin, size, actions);
+        let (over_day, using_day) = (over_day || over_done, using_day);
         let (over_gizmo, using_gizmo) = (
             over_gizmo || over_area || over_brush || over_day,
             using_gizmo || using_area || using_brush || using_day,
@@ -1121,7 +1133,7 @@ impl ViewportView {
     }
 
     /// The camera's mouse and keys, over the World's picture whichever
-    /// draws it (Studio's Edit view or the game's picture): right button
+    /// draws it (Studio's own drawing or the game's picture): right button
     /// looks and flies, Alt + left orbits, middle pans, the wheel dollies
     /// (or sets the fly speed while flying). The game's picture follows the
     /// moved camera through `render.view` (`play::camera`).
@@ -1226,7 +1238,7 @@ impl ViewportView {
         self.picture_marks.draw(ui, app, camera, rect, labels_selection(app))
     }
 
-    /// The Edit view's layer overlays over the game's picture at `origin`,
+    /// The Draft's layer overlays over the game's picture at `origin`,
     /// `size`, seen from `camera`: the live link's players and paths, the
     /// cinematics' camera points, decals, readiness, encounters, the game
     /// setup's marks and the place tools' scatter and arcs. All are drawn
@@ -1251,7 +1263,7 @@ impl ViewportView {
     }
 
     /// The selection's bracket and label over the game's picture, clear
-    /// of the gizmo and of `captions` (the Edit view's selection widget,
+    /// of the gizmo and of `captions` (the Draft's selection widget,
     /// with the picture's camera).
     pub fn picture_selection(&mut self, ui: &Ui, app: &App, camera: &geometry::Camera, origin: [f32; 2], size: [f32; 2], captions: &[[f32; 4]]) {
         let rect = [origin[0], origin[1], size[0], size[1]];

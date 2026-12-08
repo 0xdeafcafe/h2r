@@ -128,10 +128,12 @@ fn the_schedule_solves_the_reference_then_works_until_the_sun_settles() {
     let w = s.next(baked, live, 1.0, Mode::Drawn);
     assert_eq!((w.sun_map, w.bounce, w.receive), (Some(live), Some((BOUNCE_SLICES, 0)), Some((RECEIVE_SLICES, 0))));
     let w = s.next(baked, live, 1.0, Mode::Drawn);
-    assert_eq!((w.sun_map, w.bounce, w.receive), (None, Some((BOUNCE_SLICES, 1)), Some((RECEIVE_SLICES, 1))));
-    for _ in 2..SETTLE_FRAMES {
-        assert!(!s.next(baked, live, 1.0, Mode::Drawn).is_idle());
+    assert_eq!((w.sun_map, w.bounce, w.receive), (None, Some((1, 0)), Some((RECEIVE_SLICES, 1))), "every surfel bounces each frame");
+    for _ in 2..SETTLE_FRAMES - 1 {
+        assert_eq!(s.next(baked, live, 1.0, Mode::Drawn).receive.map(|r| r.0), Some(RECEIVE_SLICES));
     }
+    let w = s.next(baked, live, 1.0, Mode::Drawn);
+    assert_eq!(w.receive, Some((1, 0)), "the frame it settles on receives every page");
     assert!(s.next(baked, live, 1.0, Mode::Drawn).is_idle(), "a still sun stops the passes");
     assert!(s.settled());
     // A change of strength starts them again, with no new map.
@@ -297,7 +299,7 @@ fn live_bursts_then_trickles_then_settles_and_a_dial_restarts_it() {
     assert_eq!(s.stage(), Stage::Settled);
     let brighter = Knobs { sky: 2.0, ..knobs };
     let w = s.next_with(baked, baked, 1.0, Mode::Live, brighter);
-    assert_eq!(w.bounce, Some((1, 0)), "a dial starts a burst");
+    assert_eq!(w.receive, Some((1, 0)), "a dial starts a burst");
     let mut d = Schedule::new();
     while !d.live() {
         d.next(baked, baked, 1.0, Mode::Drawn);
@@ -483,7 +485,7 @@ fn a_stir_trickles_a_settled_live_phase_without_a_burst() {
     s.stir();
     assert_eq!(s.stage(), Stage::Trickle);
     let w = s.next_with(baked, baked, 1.0, Mode::Live, knobs);
-    assert_eq!(w.bounce.map(|b| b.0), Some(BOUNCE_SLICES), "a trickle, not a burst");
+    assert_eq!(w.receive.map(|r| r.0), Some(RECEIVE_SLICES), "a trickle, not a burst");
     for _ in 1..TRICKLE_FRAMES {
         assert!(!s.next_with(baked, baked, 1.0, Mode::Live, knobs).is_idle());
     }
@@ -588,13 +590,13 @@ fn drifting_clouds_keep_the_trickle_and_a_restart_bursts() {
     assert_eq!(s.stage(), Stage::Settled);
     s.keep_trickling();
     let w = s.next_with(baked, baked, 1.0, Mode::Live, k);
-    assert_eq!(w.bounce.map(|b| b.0), Some(BOUNCE_SLICES), "a trickle, not a burst");
+    assert_eq!(w.receive.map(|r| r.0), Some(RECEIVE_SLICES), "a trickle, not a burst");
     for _ in 0..200 {
         s.keep_trickling();
         assert!(!s.next_with(baked, baked, 1.0, Mode::Live, k).is_idle(), "it never settles while the clouds drift");
     }
     s.restart();
-    assert_eq!(s.next_with(baked, baked, 1.0, Mode::Live, k).bounce, Some((1, 0)), "a restart bursts");
+    assert_eq!(s.next_with(baked, baked, 1.0, Mode::Live, k).receive, Some((1, 0)), "a restart bursts");
 }
 
 #[test]

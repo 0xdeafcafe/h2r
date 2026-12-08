@@ -253,6 +253,11 @@ impl Ready {
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Report {
     pub problems: Vec<Problem>,
+    /// Islands of the mesh outside the map (`BotPoly::out_of_map`), at
+    /// least [`MIN_ISLAND_AREA`] square units each: floor the level has
+    /// beyond its bounds, which no player walks. Information, never a
+    /// problem; the viewport draws them as dim dots.
+    pub outside: Vec<Problem>,
     pub ready: Vec<Ready>,
     /// Superbounce's card: the spots known and proven. It is no game type
     /// of the built-in list, so it is not in [`Report::ready`] or the
@@ -341,6 +346,7 @@ impl Report {
 /// Every check over `layout`.
 pub fn check(layout: &Layout) -> Report {
     let mut problems = Vec::new();
+    let mut outside = Vec::new();
     let on_mesh = match layout.mesh {
         Err(ref why) => {
             problems.push(Problem {
@@ -362,7 +368,7 @@ pub fn check(layout: &Layout) -> Report {
             });
             None
         }
-        Ok(nav) => Some(mesh_checks(layout, nav, &mut problems)),
+        Ok(nav) => Some(mesh_checks(layout, nav, &mut problems, &mut outside)),
     };
     sight(layout, &mut problems);
     let ready = readiness(layout, on_mesh);
@@ -370,7 +376,7 @@ pub fn check(layout: &Layout) -> Report {
         Ok(nav) if on_mesh.is_some() => Some(Superbounce::of(nav)),
         _ => None,
     };
-    Report { problems, ready, superbounce }
+    Report { problems, outside, ready, superbounce }
 }
 
 // ---- the mesh ----
@@ -536,7 +542,12 @@ fn plain_block(block: BlockKind) -> &'static str {
 
 /// The checks that need the mesh. Returns how many starting locations
 /// stand on it.
-fn mesh_checks(layout: &Layout, nav: &BotNav, out: &mut Vec<Problem>) -> usize {
+fn mesh_checks(
+    layout: &Layout,
+    nav: &BotNav,
+    out: &mut Vec<Problem>,
+    outside: &mut Vec<Problem>,
+) -> usize {
     let mut starts = Vec::new();
     for (what, block, list) in [
         (
@@ -596,7 +607,7 @@ fn mesh_checks(layout: &Layout, nav: &BotNav, out: &mut Vec<Problem>) -> usize {
     let reached: Vec<bool> = (0..nav.polys.len())
         .map(|p| reach.iter().any(|r| r[p]))
         .collect();
-    islands(nav, &graph, &reached, out);
+    islands(nav, &graph, &reached, out, outside);
     one_way(nav, &graph, &reached, out);
     starts.len()
 }
@@ -604,7 +615,13 @@ fn mesh_checks(layout: &Layout, nav: &BotNav, out: &mut Vec<Problem>) -> usize {
 /// The polygons no starting location reaches, grouped by the links
 /// between them either way; one problem per group of at least
 /// [`MIN_ISLAND_AREA`].
-fn islands(nav: &BotNav, graph: &Graph, reached: &[bool], out: &mut Vec<Problem>) {
+fn islands(
+    nav: &BotNav,
+    graph: &Graph,
+    reached: &[bool],
+    out: &mut Vec<Problem>,
+    outside: &mut Vec<Problem>,
+) {
     let mut grouped = reached.to_vec();
     for s in 0..nav.polys.len() {
         if grouped[s] {
@@ -629,7 +646,8 @@ fn islands(nav: &BotNav, graph: &Graph, reached: &[bool], out: &mut Vec<Problem>
         let first = *members.iter().min().unwrap_or(&s);
         let n = members.len();
         let out_of_map = members.iter().all(|&p| nav.polys[p].out_of_map);
-        out.push(Problem {
+        let list = if out_of_map { &mut *outside } else { &mut *out };
+        list.push(Problem {
             kind: Kind::Island,
             text: format!(
                 "{n} polygon{} of the bots' mesh ({size:.1} square units{}) that no starting location reaches",
@@ -686,10 +704,11 @@ fn one_way(nav: &BotNav, graph: &Graph, reached: &[bool], out: &mut Vec<Problem>
 
 // ---- sight ----
 
-/// Whether starting locations of these teams are on opposing sides: any
-/// two but two of the same team.
+/// Whether starting locations of these teams are on opposing sides: both
+/// have a team and the teams differ. A neutral start (or none) is no side,
+/// so a map whose starts are all neutral (Midship's) has none opposed.
 fn opposed(a: Option<u8>, b: Option<u8>) -> bool {
-    !matches!((a, b), (Some(x), Some(y)) if x == y)
+    matches!((a, b), (Some(x), Some(y)) if x != y)
 }
 
 /// Whether nothing of `blockers` lies on the segment `a`-`b`.
@@ -979,28 +998,6 @@ fn readiness(layout: &Layout, on_mesh: Option<usize>) -> Vec<Ready> {
 
 // ---- the open map ----
 
-/// The territory flag's type: markers of one territory share an identifier.
-const TERRITORY_FLAG: u16 = 10;
-/// The census label of a territory marker.
-const TERRITORY_IDENTIFIER_KEY: &str = "territory";
-
-/// One territory is the markers that share an identifier: retail maps place
-/// two or three of a territory (Coagulation's nine markers are four
-/// territories, 0 to 3), so the script's count limit is of identifiers,
-/// not markers. The census holds one member per marker; keep the first
-/// of each identifier.
-fn collapse_territories(census: &mut Census, ids: Vec<i64>) {
-    let Some(members) = census.labels.get_mut(TERRITORY_IDENTIFIER_KEY) else {
-        return;
-    };
-    if members.len() != ids.len() {
-        return;
-    }
-    let mut seen = std::collections::BTreeSet::new();
-    let mut ids = ids.into_iter();
-    members.retain(|_| ids.next().is_some_and(|id| seen.insert(id)));
-}
-
 /// The layout of the scenario `session` has open, as edited, with
 /// `mesh`; an error with no map open.
 pub fn layout_of<'a>(
@@ -1031,6 +1028,7 @@ pub fn layout_of<'a>(
             .map(|i| FlagRow {
                 kind: int(flags, i, "type").unwrap_or(-1) as u16,
                 team: int(flags, i, "team").unwrap_or(-1) as u16,
+                identifier: int(flags, i, "identifier").unwrap_or(0) as i16,
             })
             .collect(),
         starts: (0..scn.block(starts).len())
@@ -1038,12 +1036,7 @@ pub fn layout_of<'a>(
             .collect(),
         ..MapRows::default()
     };
-    let mut census = Census::of_game(&rows, None).map_err(|e| e.to_string())?;
-    let territory_ids = (0..scn.block(flags).len())
-        .filter(|&i| int(flags, i, "type") == Some(i64::from(TERRITORY_FLAG)))
-        .map(|i| int(flags, i, "identifier").unwrap_or(0))
-        .collect();
-    collapse_territories(&mut census, territory_ids);
+    let census = Census::of_game(&rows, None).map_err(|e| e.to_string())?;
     let blockers: Vec<[Vec3; 3]> = session
         .collision()
         .map(|c| c.surfaces.iter().flat_map(|s| s.triangles()).collect())
@@ -1239,6 +1232,10 @@ impl Readiness {
 }
 
 #[cfg(test)]
+#[path = "playtest_retail_tests.rs"]
+mod retail_tests;
+
+#[cfg(test)]
 mod tests {
     //! The checks on invented layouts. The stage's layout (`content-kit` (its `stage` module),
     //! docs/apps/studio/content-stage.md) joins these as
@@ -1309,7 +1306,7 @@ mod tests {
         let rows = MapRows {
             flags: flags
                 .iter()
-                .map(|&(kind, team)| FlagRow { kind, team })
+                .map(|&(kind, team)| FlagRow { kind, team, identifier: 0 })
                 .collect(),
             starts: starts.iter().map(|s| s.team.map_or(8, i16::from)).collect(),
             ..MapRows::default()
@@ -1531,6 +1528,16 @@ mod tests {
         let mut l = layout(&nav, starts, &[]);
         l.blockers.clear();
         assert_eq!(check(&l).of(Kind::InSight).count(), 2);
+
+        // Neutral starts are on no side: all in sight, none opposed.
+        let neutral = vec![
+            start(0, 5.0, 5.0, None),
+            start(1, 12.0, 5.0, None),
+            start(2, 25.0, 5.0, Some(0)),
+        ];
+        let mut l = layout(&nav, neutral, &[]);
+        l.blockers.clear();
+        assert_eq!(check(&l).of(Kind::InSight).count(), 0);
         assert!(clear(&[], [0.0; 3], [1.0, 0.0, 0.0]));
         assert!(!clear(&wall(), [5.0, 5.0, 1.0], [25.0, 5.0, 1.0]));
     }

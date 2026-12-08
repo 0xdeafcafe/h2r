@@ -505,7 +505,7 @@ fn draw_framed(
     let native = session.native_world().map_or(&[][..], |n| n.as_slice());
     vp.set_lighting(app.lighting);
     vp.set_native(&gpu.device, &gpu.queue, native);
-    vp.set_overlays(app.world_view.overlays());
+    vp.set_overlays(true);
     crate::viewport::follow_paint(&mut vp, &gpu.queue, app);
     let models = session.native_models().cloned().unwrap_or_default();
     vp.set_native_models(&gpu.device, &gpu.queue, models);
@@ -545,7 +545,7 @@ fn draw_framed(
         .ok_or_else(|| err(code::FAILED, "the viewport drew nothing"))?;
     let mut rgba = crate::headless::read_texture(&gpu.device, &gpu.queue, texture)
         .map_err(|e| err(code::FAILED, format!("{e:#}")))?;
-    if marks && app.world_view.overlays() {
+    if marks {
         crate::viewport::mirror::snapshot_labels(&mut rgba, size, &cam, &placements.labels);
         live.snapshot(&mut rgba, size, &cam);
     }
@@ -572,22 +572,16 @@ fn draw_bar(rgba: &mut [u8], width: u32, height: u32, length: u32) {
     }
 }
 
-/// `view.lighting`: the World's view (`view`: `render`, the game's frame
-/// alone, or `edit`, the same frame with the editor's overlays;
-/// `app::world_view`) and its Lighting look (`mode`, an id of
-/// [`Lighting`]), each set when given. Every look is the game renderer's
-/// and draws in both views; `debug_modes` lists the renderer's debug views
+/// `view.lighting`: the World's Lighting look (`mode`, an id of
+/// [`Lighting`]), set when given. Every look is the game renderer's and
+/// applies to whichever picture the World shows (Studio's own frame or the
+/// game's, `play::shading`); `debug_modes` lists the renderer's debug views
 /// (`flat`, `lightmap`, `collision`).
 pub fn lighting(app: &mut App, p: &P) -> Reply {
-    use crate::app::world_view::WorldView;
     let _ = m::VIEW_LIGHTING;
-    let view = match p.opt_str("view")? {
-        Some(id) => Some(WorldView::from_id(id).ok_or_else(|| {
-            let ids: Vec<_> = WorldView::ALL.iter().map(|v| v.id()).collect();
-            err(code::INVALID_PARAMS, format!("view: one of {}, not {id}", ids.join(", ")))
-        })?),
-        None => None,
-    };
+    if p.has("view") {
+        return Err(err(code::INVALID_PARAMS, "view: the World has one view; set mode"));
+    }
     let mode = match p.opt_str("mode")? {
         Some(id) => Some(Lighting::from_id(id).ok_or_else(|| {
             let ids: Vec<_> = Lighting::ALL.iter().map(|l| l.id()).collect();
@@ -595,16 +589,11 @@ pub fn lighting(app: &mut App, p: &P) -> Reply {
         })?),
         None => None,
     };
-    if let Some(view) = view.filter(|v| *v != app.world_view) {
-        app.perform(Action::SetWorldView(view), false).map_err(super::scenario::refused)?;
-    }
     if let Some(mode) = mode {
         app.perform(Action::SetLighting(mode), false).map_err(super::scenario::refused)?;
     }
     Ok(json!({
-        "view": app.world_view.id(),
         "mode": app.lighting.id(),
-        "views": WorldView::ALL.map(WorldView::id),
         "modes": Lighting::ALL.map(Lighting::id),
         "debug_modes": Lighting::ALL.into_iter().filter(|l| l.is_debug()).map(Lighting::id).collect::<Vec<_>>(),
     }))
@@ -755,13 +744,12 @@ pub fn stats(app: &mut App, _p: &P) -> Reply {
     Ok(out)
 }
 
-/// `view.stats`' `world`: the World's view, what it draws (`game` or
-/// `draft`) and why no new game frame comes, and how the own game last
-/// exited with the restarts after it (`play::exit`).
+/// `view.stats`' `world`: what the World draws (`game` or `draft`) and
+/// why it is not the game, and how the own game last exited with the
+/// restarts after it (`play::exit`).
 pub fn world_stats(app: &App) -> Value {
     let shown = app.world_shown();
     json!({
-        "view": app.world_view.id(),
         "source": shown.source.name(),
         "why": shown.why,
         "exited": app.pairing.exited.as_ref().map(|e| e.json(app.pairing.restarts)),
@@ -769,7 +757,7 @@ pub fn world_stats(app: &App) -> Value {
     })
 }
 
-/// `view.stats`' `render_view`: where the Render view's picture of the
+/// `view.stats`' `render_view`: where the World's picture of the
 /// game comes from (`surface`: the game's shared GPU surfaces drawn with no
 /// copy; `ring`: the shared-memory ring, one CPU copy a frame), the frames
 /// Studio took a second over the last second, and why the surfaces are not
@@ -847,7 +835,7 @@ pub fn native_stats(app: &App) -> Value {
         json!({ "models": models.len(), "placed": placed, "errors": refused })
     });
     // The gaps: what the game's renderer draws nothing of in this look,
-    // with nothing standing in (`viewport::level::gaps`), in both views.
+    // with nothing standing in (`viewport::level::gaps`), in the Draft and in the game's picture.
     let bsp_gaps = session
         .native_world()
         .map(|n| n.as_slice())
@@ -860,7 +848,6 @@ pub fn native_stats(app: &App) -> Value {
     gaps.extend(app.level_gaps.iter().filter(|g| !g.starts_with("world: ")).cloned());
     let gaps: Vec<Value> = gaps.into_iter().map(|g| json!(g)).collect();
     json!({
-        "view": app.world_view.id(),
         "lighting": app.lighting.id(),
         "gaps": gaps,
         "bsps": bsps,

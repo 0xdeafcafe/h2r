@@ -456,6 +456,30 @@ fn targets(p: &VerifyParams, scanned: &[Spot], kind: TrialKind) -> Result<Vec<Ta
             kind_name(spot_kind)
         ));
     }
+    if let Some(near) = &p.near {
+        if p.spots.is_some() {
+            return Err("near and spots are alternatives: give one".into());
+        }
+        if near.is_empty() || !near.iter().flatten().all(|v| v.is_finite()) {
+            return Err("near: at least one point, each of three finite numbers".into());
+        }
+        let picked: Vec<Target> = all
+            .iter()
+            .enumerate()
+            .filter(|(_, s)| near.iter().any(|n| within(s.stand, *n, NEAR)))
+            .map(|(i, s)| Target {
+                index: Some(i),
+                spot: *s,
+            })
+            .collect();
+        return match picked.is_empty() {
+            true => Err(format!(
+                "near: no {} spot of the scan stands within {NEAR} of those points",
+                kind_name(spot_kind)
+            )),
+            false => Ok(picked),
+        };
+    }
     match &p.spots {
         Some(ix) => {
             if ix.is_empty() {
@@ -492,6 +516,54 @@ fn targets(p: &VerifyParams, scanned: &[Spot], kind: TrialKind) -> Result<Vec<Ta
                 .collect())
         }
     }
+}
+
+/// How close (world units) a scan spot's stand must be to a `near` point.
+pub const NEAR: f32 = 0.1;
+
+fn within(a: Vec3, b: Vec3, r: f32) -> bool {
+    let d = [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
+    d[0] * d[0] + d[1] * d[1] + d[2] * d[2] <= r * r
+}
+
+/// The most seats a batch runs on: the bots a game seats (`bots::phantom::MAX_PHANTOMS`).
+pub const MAX_SEATS: u32 = bots::phantom::MAX_PHANTOMS as u32;
+
+/// The trials each of `seats` seats runs, as indices into `trials`, in
+/// plan order. With at least as many spots as seats, each spot's trials
+/// stay on one seat (a Spartan a spot) and spots go to the seat with the
+/// fewest trials so far; with fewer spots than seats the trials are dealt
+/// round robin, so every seat has work.
+pub fn assign(trials: &[Trial], seats: usize) -> Vec<Vec<usize>> {
+    let seats = seats.max(1);
+    let mut out = vec![Vec::new(); seats];
+    let spots = trials.iter().map(|t| t.spot).max().map_or(0, |m| m + 1);
+    if spots >= seats {
+        let mut spot_seat: Vec<Option<usize>> = vec![None; spots];
+        for (i, t) in trials.iter().enumerate() {
+            let seat = *spot_seat[t.spot].get_or_insert_with(|| {
+                (0..seats).min_by_key(|s| out[*s].len()).unwrap_or(0)
+            });
+            out[seat].push(i);
+        }
+    } else {
+        for i in 0..trials.len() {
+            out[i % seats].push(i);
+        }
+    }
+    out
+}
+
+/// A seat with nothing queued takes the last trial of the longest other
+/// queue (`queued`: trials not yet started, a seat each), so the batch
+/// ends together. Returns the seat to take from.
+pub fn steal_from(queued: &[usize], me: usize) -> Option<usize> {
+    queued
+        .iter()
+        .enumerate()
+        .filter(|(i, n)| *i != me && **n > 0)
+        .max_by_key(|(_, n)| **n)
+        .map(|(i, _)| i)
 }
 
 /// A crouch trial: the way in turned `turn_by` degrees off straight in
