@@ -1785,7 +1785,20 @@ impl App {
             return self.run(Action::SelectVolume(None));
         }
         if self.areas.selected.is_some() {
-            self.run(Action::Area(super::bsp_areas::AreaAction::Select(None)));
+            return self.run(Action::Area(super::bsp_areas::AreaAction::Select(None)));
+        }
+        // The BSP editor is the Geometry tool: with nothing picked, Esc
+        // leaves it, as its Done does.
+        if self.level_tab() == Some(super::level_tab::LevelTab::Geometry)
+            || self.areas.mode == super::bsp_areas::AreaMode::Geometry
+        {
+            return self.leave_geometry();
+        }
+        if self.bsp.whole.is_some() {
+            return self.run(Action::Bsp(super::bsp_edit::BspAction::Whole(super::bsp_whole::WholeAction::Close)));
+        }
+        if self.blockout.on {
+            let _ = self.blockout_set_mode(false, None);
         }
     }
 

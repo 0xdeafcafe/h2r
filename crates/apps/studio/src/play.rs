@@ -723,6 +723,12 @@ impl Play {
     }
 
     /// Leave a UI request for the next update.
+    /// The newest request still queued (tests).
+    #[cfg(test)]
+    pub(crate) fn queued_last(&self) -> Option<&Request> {
+        self.queue.last()
+    }
+
     pub fn request(&mut self, r: Request) {
         if matches!(r, Request::Edit(false) | Request::Unpair) {
             self.objects.cancel_unsent();
