@@ -438,6 +438,14 @@ pub struct Frame {
     pub tags_show_all: bool,
     /// What fills the Tags home beside the tree (`app::tags_side`).
     pub side: super::tags_side::TagsSide,
+    /// Where each panel sits, one dock for each of the repository and the
+    /// map (`panel_index`), kept by the session (`app::dock`).
+    pub docks: [super::dock::Dock; 2],
+    /// The rectangles of the panels the last frame drew, for `layout.get`.
+    pub dock_seen: Vec<(super::dock::Panel, super::dock::Area)>,
+    /// The drawer tab the dock last agreed on with `drawer`: a change of
+    /// `drawer` since moves the dock, else the dock's front drawer is it.
+    pub drawer_seen: Option<Drawer>,
 }
 
 /// The Tags home's own filters, shared by its controls and `chain.layout`.
