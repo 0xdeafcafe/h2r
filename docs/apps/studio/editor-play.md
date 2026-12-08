@@ -214,9 +214,10 @@ giving the mode back to the game type.
 The **Bot superbounce spots** layer
 stays drawn while playing: over the editor camera's picture and over the
 Spartan's own view (`viewport::spots_overlay`, within 70 units of the
-eye). The Playtest panel's level check has a Superbounce card beside the
+eye). The Playtests and Simulations panel's level check has a Superbounce card beside the
 game types, with the spots the bots know and the spots proven
-([playtest.md](playtest.md), "Level readiness").
+([playtest.md](playtest.md), "Level readiness"); its Simulations section runs the spots
+with many Spartans ([playtest.md](playtest.md), "The superbounce simulation").
 
 ## Start mode
 

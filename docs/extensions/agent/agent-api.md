@@ -53,7 +53,7 @@ connection to hold `session.claim`.
 | `superbounce.medal_test` | act | [`superbounce`](agent-api-world.md#superbounce-the-superbounce-game-type) |
 | `superbounce.assist` | read | [`superbounce`](agent-api-world.md#superbounce-the-superbounce-game-type) |
 | `superbounce.assist_test` | act | [`superbounce`](agent-api-world.md#superbounce-the-superbounce-game-type) |
-| `superbounce.verify`, `superbounce.verify_cancel` | act | [`superbounce`](agent-api-world.md#superbounce-the-superbounce-game-type) |
+| `superbounce.verify`, `superbounce.verify_cancel`, `superbounce.verify_save` | act | [`superbounce`](agent-api-world.md#superbounce-the-superbounce-game-type) |
 | `superbounce.verify_status` | read | [`superbounce`](agent-api-world.md#superbounce-the-superbounce-game-type) |
 | `superbounce.view` | read | [`superbounce`](agent-api-world.md#superbounce-the-superbounce-game-type) |
 | `superbounce.view_test` | act | [`superbounce`](agent-api-world.md#superbounce-the-superbounce-game-type) |

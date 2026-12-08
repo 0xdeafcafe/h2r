@@ -109,7 +109,7 @@ no menu bar of its own: the menus are the system's
   Use the adjacent controls for Play, Stop, Pause, Resume, Step and Edit.
 - **Level workspace** opens the **Scene** outliner and a shared
   **World** surface (Game or Draft). **Level tools** opens Cinematics,
-  Playtest, Pending changes or Render passes. **Playtest** checks spawns,
+  Playtests and Simulations, Pending changes or Render passes. **Playtests and Simulations** checks spawns,
   objectives and routes after each edit ([playtest.md](playtest.md#level-readiness)). The Scene contains
   placements specific to the level. The Tags home groups reusable
   tags by kind and path, with **Open on map** and **Where used** on each tag.

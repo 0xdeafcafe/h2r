@@ -517,6 +517,8 @@ every kind but `route` needs the `agent-calls` feature's teleport
 | `spots` | the scan's spots of that kind by index, best score first (the order `dry_run` lists); default the first `max_spots` (12) that have not failed |
 | `points` | explicit spots instead: `{stand, out?, edge?, drift?, need?}` (a drop's hit is the one catch either side of `edge`, [superbounce.md, "The target: the collision edge"](../../live/superbounce/superbounce.md#the-target-the-collision-edge)); never saved |
 | `seat` | `player.<n>` (default `player.0`, driven through the first controller's pad) or a brain-driven bot by gamertag, handle or `player.<n>` (driven by holding its pad); `route` needs a bot |
+| `seats` | run on this many bots at once (1 to 15), a Spartan a spot (spots share the seats evenly, a seat that finishes takes trials from the longest queue; with fewer spots than seats the trials are dealt round robin). The bots the game already seats are used first; the rest are seated as `bots.add` does (it needs a game this console hosts, `UNAVAILABLE` otherwise) and taken off when the batch ends. A bot seated for it that does not join in 900 ticks gives its trials to the others. Not with `seat`, not with `route`. `dry_run` seats none |
+| `near` | the scan's spots of that kind whose stand is within 0.1 of one of these `[x, y, z]` points, in the scan's order; a way to name spots by place. Not with `spots` or `points`; a point that matches none is refused |
 | `turns`, `distances`, `offsets` | crouch: approach turns in degrees from straight in (default `[0,25,-25]`), starts outside the lip along it (default `[0.3,0.6]`), and X/Y offsets (default `[[0,0]]`) |
 | `across`, `along`, `heights` | drop: offsets across the spot's target line toward the drift (default `[-0.1,-0.05,0,0.05,0.1]`), along it (`[0]`), and heights over the strip (`[1.5,2.5,3.5]`) |
 | `prime` | drop: `set` (−3, default), `none` (0, the control) or `keep` |
@@ -529,14 +531,19 @@ every kind but `route` needs the `agent-calls` feature's teleport
 
 The answer is `{job, kind, seat, map, spots, trials, estimated_ticks,
 dry_run}`: each spot's `index`, `kind`, `stand`, `status` and `score`, and
-each trial's `spot`, `start`, `yaw`, `distance`, `offset` and `height`.
+each trial's `spot`, `start`, `yaw`, `distance`, `offset` and `height`, and
+`seats`, the names of the seats the trials run on.
 
 `superbounce.verify_status {wait_ticks?, brief?}` (access: read) reports
 on the newest batch: `state` (`none`, `running`, `done`, `failed`,
 `cancelled`), `job`, `kind`, `seat`, `map`, `done` and `total` trials,
-`current` (the trial and its phase), `spots`, `results` (each spot's
-`trials`, `ok`, `status` `proven`, `failed` or `untried`, its `best`
-trial and `why` the others failed, by count), `trials` (left out with
+`current` (the first running trial and its phase), `seats` (each seat's
+`name`, its `trial`, `spot` and `phase` now, `done` and `queued` trials;
+the phase reads `joining` while a bot seated for the batch has no player,
+`never joined` after it gave up), `spots`, `results` (each spot's
+`trials` done, `planned`, `running` (a seat is on it now), `ok`, `status`
+`proven`, `failed` or `untried`, its `best` trial and `why` the others
+failed, by count), `trials` (left out with
 `brief`), `trace`, `lines` (one a spot), `saved` (the verified file
 written) and `error`. With `wait_ticks` (at most 290) it answers when the
 batch ends or that many ticks pass. A crouch trial carries
@@ -544,14 +551,21 @@ batch ends or that many ticks pass. A crouch trial carries
 `closest`; a drop `contact_tick`, `speed_in`, `vz_out`, `landed_at`,
 `word_before` and `landing`; a route `route`, `steps` and its
 touchdown. `superbounce.verify_cancel` (access: act; no params) stops the
-batch, lets go of the seat and answers with the report; a cancelled batch
-writes nothing.
+batch, lets go of every seat and answers with the report; a cancelled batch
+writes nothing. `superbounce.verify_save` (access: act; no params) writes a
+finished batch's verdicts to the map's verified file when it was started
+with `save: false` (refused while it runs, after a cancel, and for points
+and routes) and answers with the brief report, `saved` set. Studio's
+Simulations section drives these ([playtest.md](../../apps/studio/playtest.md),
+"The superbounce simulation").
 
 ```sh
 h2 agent superbounce.verify '{"kind":"crouch","dry_run":true}'
 h2 agent superbounce.verify '{"kind":"crouch","spots":[0,1,2],"trace":0}'
 h2 agent superbounce.verify_status '{"wait_ticks":290,"brief":true}'
 h2 agent superbounce.verify '{"kind":"drop","prime":"none","spots":[0]}'
+h2 agent superbounce.verify '{"kind":"drop","seats":15,"save":false}'
+h2 agent superbounce.verify_save
 ```
 
 `superbounce.view` (access: read; no parameters) says what the bounce

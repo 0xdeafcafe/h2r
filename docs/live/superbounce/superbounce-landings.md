@@ -419,8 +419,10 @@ It is `crates/extensions/game-superbounce/src/superbounce_verify.rs`: the plan i
 `route`) over the scan's spots of that kind, best score first (the order
 `dry_run` lists, which `spots` indexes count in; failed spots are left out
 unless named or `max_spots` is given), or over explicit `points`. An
-agent ticker then runs the trials one after another on one seat, a tick
-at a time, because a batch runs far longer than a deferred answer may
+agent ticker then runs the trials a tick at a time, on one seat or, with
+`seats: N`, on N bots at once (`plan::assign` deals each spot's trials to
+one seat, or deals the trials round robin when spots are fewer than
+seats; an idle seat takes from the longest queue, `plan::steal_from`), because a batch runs far longer than a deferred answer may
 wait. `superbounce.verify_status` reports progress and, at the end, a
 verdict and one line a spot; `superbounce.verify_cancel` stops it. A
 batch needs the mode on (a game whose script requires
