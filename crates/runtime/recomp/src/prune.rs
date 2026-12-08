@@ -30,9 +30,55 @@ fn declared() -> Option<&'static Replaced> {
 pub(super) fn stamp_digest() -> u64 {
     match emit::pruned::enabled() {
         Ok(false) => crate::fallback::fnv64(&[0]),
-        Ok(true) => declared().map_or_else(|| crate::fallback::fnv64(&[1]), declared_digest),
+        Ok(true) => {
+            if REPLACED.get().is_none() {
+                return crate::fallback::fnv64(&[1]);
+            }
+            kept_digest().unwrap_or_else(|| declared().map_or(0, declared_digest))
+        }
         Err(error) => crate::fallback::fnv64(error.as_bytes()),
     }
+}
+
+/// Where the declared list's digest is kept for this executable: the boot
+/// cache directory, keyed on the running executable's size and
+/// modification time and on the registered retail entries. The list is
+/// what the binary's registrations declare, so one binary has one digest;
+/// a boot then validates the module's stamp without building the three
+/// boot profiles' registries (`boot::registration::lift_replaced`).
+fn digest_path() -> Option<std::path::PathBuf> {
+    let exe = std::env::current_exe().ok()?;
+    let meta = std::fs::metadata(&exe).ok()?;
+    let nanos = meta
+        .modified()
+        .ok()?
+        .duration_since(std::time::UNIX_EPOCH)
+        .ok()?
+        .as_nanos();
+    Some(crate::fallback::boot_cache_dir()?.join(format!(
+        "replaced-{:016x}-{:x}-{nanos:x}-{:016x}.digest",
+        crate::fallback::fnv64(exe.as_os_str().as_encoded_bytes()),
+        meta.len(),
+        crate::render_entries::entries_hash(),
+    )))
+}
+
+/// The declared list's digest: from its cache file when this executable
+/// has written one, else built from the registrations and written.
+fn kept_digest() -> Option<u64> {
+    let path = digest_path()?;
+    if let Some(d) = std::fs::read_to_string(&path)
+        .ok()
+        .and_then(|t| u64::from_str_radix(t.trim(), 16).ok())
+    {
+        return Some(d);
+    }
+    let digest = declared_digest(declared()?);
+    if let Some(dir) = path.parent() {
+        let _ = std::fs::create_dir_all(dir);
+    }
+    let _ = emit::output::replace(&path, format!("{digest:016x}\n").as_bytes());
+    Some(digest)
 }
 
 pub(super) fn declared_digest(replaced: &Replaced) -> u64 {

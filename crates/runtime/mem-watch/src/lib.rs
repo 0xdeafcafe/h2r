@@ -36,6 +36,9 @@ pub const MEMORY_LIMIT_EXIT: i32 = 86;
 const PERIOD: Duration = Duration::from_secs(2);
 /// One flight-recorder row per period.
 const RECORD_PERIOD: Duration = Duration::from_secs(10);
+/// How often the watchdog hands malloc's free pages back to the system
+/// ([`relieve`]).
+const RELIEF_PERIOD: Duration = Duration::from_secs(10);
 type Probes = BTreeMap<&'static str, Box<dyn Fn() -> u64 + Send + Sync>>;
 type GameContext = Box<dyn Fn() -> (Option<String>, Option<u64>) + Send + Sync>;
 static PROBES: LazyLock<Mutex<Probes>> = LazyLock::new(Mutex::default);
@@ -256,10 +259,34 @@ pub fn active_report_dir() -> io::Result<PathBuf> {
         .ok_or_else(|| io::Error::other("watchdog has not started"))
 }
 
+/// Hands the pages of freed small and tiny allocations back to the system.
+/// A map load frees hundreds of MB of temporaries (decoded images, staged
+/// bytes, parse trees) that macOS's malloc keeps as dirty pages, so the
+/// footprint stays at the load's high-water mark until they go back
+/// (docs/apps/app/notes/play-memory-cpu.md, 2026-12-08).
+#[cfg(target_os = "macos")]
+pub fn relieve() -> usize {
+    unsafe extern "C" {
+        fn malloc_zone_pressure_relief(zone: *mut std::ffi::c_void, goal: usize) -> usize;
+    }
+    // SAFETY: a null zone asks every zone; a zero goal frees all it can.
+    unsafe { malloc_zone_pressure_relief(std::ptr::null_mut(), 0) }
+}
+
+#[cfg(not(target_os = "macos"))]
+pub fn relieve() -> usize {
+    0
+}
+
 fn monitor(watch: &'static Watch) {
     let pid = std::process::id();
     let mut failed = false;
+    let mut relieved = Instant::now();
     loop {
+        if relieved.elapsed() >= RELIEF_PERIOD {
+            relieve();
+            relieved = Instant::now();
+        }
         let sample = footprint(pid);
         if sample.is_none() && !failed {
             eprintln!("memory watchdog: cannot read footprint for pid {pid}");

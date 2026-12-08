@@ -206,6 +206,21 @@ pub struct MaterialGpu {
     formats: HashMap<(wgpu::TextureFormat, wgpu::TextureFormat, DrawKey), Arc<PendingPipeline>>,
 }
 
+/// Makes the texture of one sampled stage: its index, what it samples and
+/// its signed channels ([`bias_signed`]); `None` when it has no image.
+pub type StageViews<'a> = dyn FnMut(usize, &Stage, [bool; 4]) -> Option<wgpu::TextureView> + 'a;
+
+/// Stage textures uploaded from `images`, each biased for its channels.
+fn from_images<'a>(
+    device: &'a wgpu::Device, queue: &'a wgpu::Queue, images: &'a [Option<Image>; 4],
+) -> impl FnMut(usize, &Stage, [bool; 4]) -> Option<wgpu::TextureView> + 'a {
+    move |n, _, signed| {
+        let mut image = images[n].clone()?;
+        bias_signed(&mut image, signed);
+        Some(texture(device, queue, &image, "native decorator stage"))
+    }
+}
+
 impl MaterialGpu {
     /// Uploads a material: `images` holds each sampled bitmap stage's
     /// image. An error when the program does not validate, a sampled stage
@@ -214,19 +229,30 @@ impl MaterialGpu {
         device: &wgpu::Device, queue: &wgpu::Queue, program: DecoratorProgram, buffers: &DecoratorBuffers,
         images: &[Option<Image>; 4],
     ) -> Result<Self, &'static str> {
-        Self::upload(device, queue, program, buffers, images, true)
+        Self::upload(device, queue, program, buffers, &mut from_images(device, queue, images), true)
+    }
+
+    /// As [`Self::new`], the stage textures made by `stage` (stage index,
+    /// its source, its signed channels) rather than from images held here:
+    /// a caller that keeps the textures, not the pixels, shares them
+    /// between materials.
+    pub fn new_staged(
+        device: &wgpu::Device, queue: &wgpu::Queue, program: DecoratorProgram, buffers: &DecoratorBuffers,
+        stage: &mut StageViews, decal: bool,
+    ) -> Result<Self, &'static str> {
+        Self::upload(device, queue, program, buffers, stage, !decal)
     }
 
     pub fn new_decal(
         device: &wgpu::Device, queue: &wgpu::Queue, program: DecoratorProgram, buffers: &DecoratorBuffers,
         images: &[Option<Image>; 4],
     ) -> Result<Self, &'static str> {
-        Self::upload(device, queue, program, buffers, images, false)
+        Self::upload(device, queue, program, buffers, &mut from_images(device, queue, images), false)
     }
 
     fn upload(
         device: &wgpu::Device, queue: &wgpu::Queue, program: DecoratorProgram, buffers: &DecoratorBuffers,
-        images: &[Option<Image>; 4], instanced: bool,
+        stage: &mut StageViews, instanced: bool,
     ) -> Result<Self, &'static str> {
         if buffers.vertices.is_empty() || buffers.indices.is_empty() || buffers.registers.is_empty() {
             return Err("the set has no geometry");
@@ -247,9 +273,8 @@ impl MaterialGpu {
             let (Stage::Bitmap { .. } | Stage::Lightmap) = program.stages[n] else {
                 return Err("a sampled stage is not a bitmap");
             };
-            let mut image = images[n].clone().ok_or("a sampled stage has no image")?;
-            bias_signed(&mut image, program.signed[n]);
-            views.push((n, texture(device, queue, &image, "native decorator stage")));
+            let view = stage(n, &program.stages[n], program.signed[n]).ok_or("a sampled stage has no image")?;
+            views.push((n, view));
         }
         let uniforms_layout = uniforms_layout(device);
         let mut entries = Vec::new();

@@ -322,21 +322,59 @@ pub fn stage_images(
             Stage::Bitmap { bitmap: id, image } => {
                 bitmap(id, image).ok_or_else(|| format!("stage {n} bitmap did not load"))?
             }
-            Stage::Lightmap => {
-                let image = lightmap
-                    .ok_or_else(|| format!("stage {n} samples the lightmap, which did not load"))?;
-                if !crate::object_program_gpu::uniform(image) {
-                    return Err(format!(
-                        "stage {n} samples the lightmap, whose image ({}x{}) is not uniform, so the coordinates the draw leaves would matter",
-                        image.width, image.height
-                    ));
-                }
-                image.clone()
-            }
+            Stage::Lightmap => lightmap_image(n, lightmap)?,
             _ => return Err(format!("stage {n} samples what is not a bitmap")),
         });
     }
     Ok(images)
+}
+
+/// What one sampled stage of a decorator program reads.
+#[derive(Clone, Debug)]
+pub enum StageSource {
+    /// Image `image` of `bitmap`, which the caller holds.
+    Bitmap(TagId, u32),
+    /// The uniform lightmap.
+    Lightmap(Image),
+}
+
+/// What each sampled stage of `program` reads, as [`stage_images`] checks
+/// it but for a caller that keeps bitmap textures rather than pixels:
+/// `has_bitmap` says whether the caller can make a bitmap image.
+pub fn stage_sources(
+    program: &DecoratorProgram,
+    has_bitmap: &dyn Fn(TagId, u32) -> bool,
+    lightmap: Option<&Image>,
+) -> Result<[Option<StageSource>; 4], String> {
+    let mut sources: [Option<StageSource>; 4] = Default::default();
+    for (n, dim) in program.dims.iter().enumerate() {
+        if dim.is_none() {
+            continue;
+        }
+        sources[n] = Some(match program.stages[n] {
+            Stage::Bitmap { bitmap: id, image } => {
+                if !has_bitmap(id, image) {
+                    return Err(format!("stage {n} bitmap did not load"));
+                }
+                StageSource::Bitmap(id, image)
+            }
+            Stage::Lightmap => StageSource::Lightmap(lightmap_image(n, lightmap)?),
+            _ => return Err(format!("stage {n} samples what is not a bitmap")),
+        });
+    }
+    Ok(sources)
+}
+
+/// The lightmap image stage `n` samples, which must be uniform.
+fn lightmap_image(n: usize, lightmap: Option<&Image>) -> Result<Image, String> {
+    let image = lightmap.ok_or_else(|| format!("stage {n} samples the lightmap, which did not load"))?;
+    if !crate::object_program_gpu::uniform(image) {
+        return Err(format!(
+            "stage {n} samples the lightmap, whose image ({}x{}) is not uniform, so the coordinates the draw leaves would matter",
+            image.width, image.height
+        ));
+    }
+    Ok(image.clone())
 }
 
 /// A set's vertices as one program reads them, and its indices: per

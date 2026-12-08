@@ -2018,6 +2018,22 @@ fn padding_len(bytes: &[u8], va: u32) -> usize {
 }
 
 impl Analysis {
+    /// Drop the per-byte claim tables (about five bytes per code byte) and
+    /// the round's losers, for a holder that only lifts: the CFG reads
+    /// functions, jump tables and tail sites, not the byte claims
+    /// (`cfg.rs`). After this [`Analysis::claim`] answers `None`, so call
+    /// it once pruning, [`Analysis::expose_instructions`] and the dispatch
+    /// catalogue are done with the analysis.
+    pub fn release_claims(&mut self) {
+        self.claims = Vec::new();
+        self.losers = Vec::new();
+    }
+
+    /// Bytes the claim tables hold (state plus owner, per code byte).
+    pub fn claim_bytes(&self) -> usize {
+        self.claims.iter().map(|(_, s, o)| s.len() + o.len() * 4).sum()
+    }
+
     /// What a code byte was claimed as ('?' unknown, 'I' instruction start,
     /// 'i' instruction body, 'd' data) and by which function.
     pub fn claim(&self, va: u32) -> Option<(char, Option<u32>)> {

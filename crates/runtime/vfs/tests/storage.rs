@@ -2062,7 +2062,7 @@ fn the_cache_format_keeps_unchanged_slots_and_empties_the_slots_below() {
     };
     // Slots 2 and 4 hold copies of the source; 3 was never filled; 5's
     // copy has no record.
-    let slots = [2u8, 3, 4, 5].map(|i| slot(&mut fs, &format!("cache00{i}.map"), i));
+    let slots = [2u8, 3, 4, 5].map(|i| slot(&mut fs, &format!("cache00{i}.map"), if i % 2 == 0 { 7 } else { i }));
     fs.note_slot_source(slots[0], source);
     fs.note_slot_source(slots[2], source);
     for h in slots.into_iter().chain([source]) {
@@ -2076,8 +2076,8 @@ fn the_cache_format_keeps_unchanged_slots_and_empties_the_slots_below() {
         fs.close(h).unwrap();
         Some(bytes)
     };
-    assert_eq!(read(&mut fs, "cache002.map"), Some(vec![2; 0x2000]));
-    assert_eq!(read(&mut fs, "cache004.map"), Some(vec![4; 0x2000]));
+    assert_eq!(read(&mut fs, "cache002.map"), Some(vec![7; 0x2000]));
+    assert_eq!(read(&mut fs, "cache004.map"), Some(vec![7; 0x2000]));
     let empty = read(&mut fs, "cache003.map").expect("slot 3 kept below slot 4");
     assert_eq!(empty.len(), 0x2000, "at its size");
     assert!(empty[..SLOT_HEADER_LEN].iter().all(|&b| b == 0), "header zeroed");
@@ -2096,6 +2096,49 @@ fn the_cache_format_keeps_unchanged_slots_and_empties_the_slots_below() {
     fs.close(h).unwrap();
     assert_eq!(fs.format_cache_device(n).unwrap(), ["cache002.map"]);
     assert_eq!(read(&mut fs, "cache003.map"), None);
+}
+
+/// A kept slot must still hold its source's bytes at the sampled windows
+/// and its record must be of the current `SLOT_FORMAT`; otherwise the
+/// format empties it to be copied again.
+#[test]
+fn the_cache_format_drops_slots_whose_bytes_or_record_version_differ() {
+    let temp = TempDir::new();
+    let mut config = Config::new(&temp.0, 0x4D530065);
+    config.keep_cache_slots = true;
+    let mut fs = linked(config);
+    let n = "\\Device\\Harddisk0\\Partition4";
+    let source_path = "\\Device\\Harddisk0\\Partition5\\source.map";
+    let source = create(&mut fs, source_path);
+    let bytes: Vec<u8> = (0..0x20000u32).map(|i| (i.wrapping_mul(31) >> 3) as u8).collect();
+    fs.write(source, Offset::Absolute(0), &bytes).unwrap();
+    fs.close(source).unwrap();
+    let source = fs.open(source_path, options(CreateDisposition::Open)).unwrap().handle;
+    // Slot 2 is a faithful copy, slot 3 differs at the last sampled window
+    // (the end of the file), slot 4 differs in the header, slot 5 is a
+    // faithful copy whose record was made under an older slot format.
+    let mut slots = Vec::new();
+    for i in 2u8..=5 {
+        let mut copy = bytes.clone();
+        match i {
+            3 => *copy.last_mut().unwrap() ^= 0xFF,
+            4 => copy[0x10] ^= 0xFF,
+            _ => {}
+        }
+        let h = create(&mut fs, &format!("{n}\\cache00{i}.map"));
+        fs.write(h, Offset::Absolute(0), &copy).unwrap();
+        fs.note_slot_source(h, source);
+        slots.push(h);
+    }
+    for h in slots.into_iter().chain([source]) {
+        fs.close(h).unwrap();
+    }
+    let record = temp.0.join("metadata/slot-sources/partition4/cache005.map");
+    let text = std::fs::read_to_string(&record).expect("slot 5 has a record");
+    assert!(text.contains(&format!("v{SLOT_FORMAT} ")), "the identity carries the slot format");
+    std::fs::write(&record, text.replace(&format!("v{SLOT_FORMAT} "), &format!("v{} ", SLOT_FORMAT - 1))).unwrap();
+
+    assert_eq!(fs.format_cache_device(n).unwrap(), ["cache002.map"]);
 }
 
 #[test]

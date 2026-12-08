@@ -2233,6 +2233,139 @@ mod tests {
         (game, temp, writer)
     }
 
+    /// The World's middle as a `Step` target.
+    #[cfg(unix)]
+    fn world_middle(h: &Headless) -> String {
+        let r = h.studio.viewport.shown().expect("the World drew");
+        format!("{},{}", r[0] + r[2] / 2.0, r[1] + r[3] / 2.0)
+    }
+
+    /// The example level open with `select` picked, over the game's picture
+    /// at rest, the pointer resting in the World's middle.
+    #[cfg(unix)]
+    fn over_the_world(
+        h: &mut Headless,
+        tag: &str,
+        select: Option<(BlockKind, usize)>,
+    ) -> (App, crate::play::testing::Temp, (crate::play::testing::fake::Game, crate::play::testing::Temp, agent_proto::picture::Ring)) {
+        let dir = crate::play::testing::Temp::new(tag);
+        let mut app = App::new();
+        app.set_data_root(dir.0.join("data"));
+        app.dispatch(Action::OpenSource(dir.map("example")));
+        app.dispatch(Action::Select(select));
+        if select.is_some() {
+            app.dispatch(Action::FocusSelected);
+        }
+        let world = world_picture(h, &mut app, tag);
+        let middle = world_middle(h);
+        h.step(&mut app, &Step::Move(middle)).unwrap();
+        (app, dir, world)
+    }
+
+    /// G, R and S over the game's picture run the modal grab, rotate and
+    /// scale (`viewport/modal.rs`): a click keeps a grab, Esc takes a
+    /// rotate back. G with a selection is Grab, not Walk here.
+    #[cfg(unix)]
+    #[test]
+    fn g_r_and_s_run_over_the_game_picture() {
+        use crate::viewport::modal::Kind;
+        use dear_imgui_rs::Key;
+        let Some((_turn, mut h)) = headless() else { return };
+        let (mut app, _dir, _world) = over_the_world(&mut h, "world-grs", Some((BlockKind::Scenery, 0)));
+        let start = app.session.selected_transform().expect("a scenery transform");
+        h.step(&mut app, &Step::Key(Key::G, 1)).unwrap();
+        assert!(
+            matches!(h.studio.viewport.modal.as_ref().map(|m| m.kind), Some(Kind::Grab)),
+            "G grabs over the game's picture"
+        );
+        let r = h.studio.viewport.shown().unwrap();
+        let aside = format!("{},{}", r[0] + r[2] * 0.7, r[1] + r[3] * 0.6);
+        h.step(&mut app, &Step::Move(aside.clone())).unwrap();
+        h.step(&mut app, &Step::Click(aside, Button::Left)).unwrap();
+        assert!(h.studio.viewport.modal.is_none(), "the click keeps the grab");
+        let moved = app.session.selected_transform().unwrap();
+        assert_ne!(moved.position, start.position, "the grab moved the scenery");
+
+        h.step(&mut app, &Step::Key(Key::R, 1)).unwrap();
+        assert!(matches!(h.studio.viewport.modal.as_ref().map(|m| m.kind), Some(Kind::Rotate)));
+        h.step(&mut app, &Step::Move(world_middle(&h))).unwrap();
+        h.step(&mut app, &Step::Key(Key::Escape, 1)).unwrap();
+        assert!(h.studio.viewport.modal.is_none(), "Esc ends the rotate");
+        assert_eq!(app.session.selected_transform().unwrap().ypr(), moved.ypr(), "and takes it back");
+
+        h.step(&mut app, &Step::Key(Key::S, 1)).unwrap();
+        assert!(matches!(h.studio.viewport.modal.as_ref().map(|m| m.kind), Some(Kind::Scale)));
+        h.step(&mut app, &Step::Key(Key::Escape, 1)).unwrap();
+        assert!(h.studio.viewport.modal.is_none());
+    }
+
+    /// Shift+A opens the Add menu and Q the pie at the cursor over the
+    /// game's picture; Esc closes them.
+    #[cfg(unix)]
+    #[test]
+    fn the_add_and_pie_menus_open_over_the_game_picture() {
+        use crate::viewport::menus::Ask;
+        use dear_imgui_rs::Key;
+        let Some((_turn, mut h)) = headless() else { return };
+        let (mut app, _dir, _world) = over_the_world(&mut h, "world-menus", Some((BlockKind::Scenery, 0)));
+        h.ctx.io_mut().add_key_event(Key::ModShift, true);
+        h.step(&mut app, &Step::Key(Key::A, 1)).unwrap();
+        h.ctx.io_mut().add_key_event(Key::ModShift, false);
+        h.frames(&mut app, 2).unwrap();
+        assert_eq!(h.studio.viewport.menus.ask, Some(Ask::Add), "Shift+A over the game's picture");
+        h.step(&mut app, &Step::Key(Key::Escape, 1)).unwrap();
+        assert_eq!(h.studio.viewport.menus.ask, None);
+        h.step(&mut app, &Step::Move(world_middle(&h))).unwrap();
+        h.step(&mut app, &Step::Key(Key::Q, 1)).unwrap();
+        assert_eq!(h.studio.viewport.menus.ask, Some(Ask::Pie), "Q over the game's picture");
+        h.step(&mut app, &Step::Key(Key::Escape, 1)).unwrap();
+        assert_eq!(h.studio.viewport.menus.ask, None);
+    }
+
+    /// An armed place tool shows the palette over the game's picture, and
+    /// Esc there puts it down.
+    #[cfg(unix)]
+    #[test]
+    fn esc_over_the_game_picture_puts_the_armed_tool_down() {
+        use dear_imgui_rs::Key;
+        let Some((_turn, mut h)) = headless() else { return };
+        let (mut app, _dir, _world) = over_the_world(&mut h, "world-esc", None);
+        h.studio.viewport.arm_place(BlockKind::Scenery, None);
+        h.frames(&mut app, 2).unwrap();
+        assert!(h.studio.viewport.tool_armed());
+        h.step(&mut app, &Step::Key(Key::Escape, 1)).unwrap();
+        assert!(!h.studio.viewport.tool_armed(), "Esc over the game's picture disarms");
+    }
+
+    /// Block-out takes the pointer over the game's picture: a click on a
+    /// brush picks it, a click on bare ground drops the pick.
+    #[cfg(unix)]
+    #[test]
+    fn a_block_out_click_on_the_game_picture_picks_a_brush() {
+        let Some((_turn, mut h)) = headless() else { return };
+        let (mut app, _dir, _world) = over_the_world(&mut h, "world-blockout", None);
+        let doc = blockout_build::Document::parse(
+            "map: yard\nbase: coagulation\ngrid: 16\nbrushes:\n  - {id: a, shape: block, size: [400, 400, 100], at: [0, 0, 0]}\n",
+        )
+        .unwrap();
+        app.blockout.open_in_memory("yard", doc, None);
+        app.blockout.tool = "select".into();
+        *app.session.camera_mut() = scenario_edit::geometry::Camera {
+            target: [0.0, 0.0, 1.0],
+            yaw: 0.0,
+            pitch: 1.5,
+            distance: 12.0,
+            ..*app.session.camera()
+        };
+        h.frames(&mut app, 6).unwrap();
+        h.step(&mut app, &Step::Click(world_middle(&h), Button::Left)).unwrap();
+        assert_eq!(app.blockout.selected.as_deref(), Some("a"), "the click picks the brush under it");
+        let r = h.studio.viewport.shown().unwrap();
+        let bare = format!("{},{}", r[0] + r[2] * 0.95, r[1] + r[3] * 0.1);
+        h.step(&mut app, &Step::Click(bare, Button::Left)).unwrap();
+        assert_ne!(app.blockout.selected.as_deref(), Some("a"), "a click off it drops the pick");
+    }
+
     /// P8: a click on a trigger volume in the viewport selects it in
     /// place of the placements, the Scene tab lists the volumes and the
     /// inspector shows the box; a click on nothing clears it. Skipped
