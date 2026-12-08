@@ -612,7 +612,7 @@ mod tests {
                 rest: inverse_binds.iter().map(Matrix::inverse).collect(),
                 inverse_binds,
                 one_matrix: false,
-                blends: Some(vec![([0, 1, 0xff, 0xff], [0.5, 0.0, 0.0])]),
+                blends: Some(vec![([0, 1, 0xff, 0xff], [0.5, 0.5, 0.0])]),
             },
             sphere: ([0.0, 0.0, 0.5], 1.0),
         }

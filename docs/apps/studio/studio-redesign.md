@@ -1678,7 +1678,10 @@ table for the sheet and the check.
          └─ textures, ui-screens, script, console, game
 ```
 
-A context's keys reach the contexts inside it. A row may hide an outer
+A context's keys reach the contexts inside it. W, A, S, D, Q and E fly
+the camera while the right button is held: the shell skips a chord on
+one then (`shortcuts::flies`), and a test fails on a panel's own row with
+one. A row may hide an outer
 one only by saying so (`over`); `shortcuts::clashes` lists a chord bound
 twice in a context and a silent shadow, and the test
 `no_chord_is_bound_twice_and_every_shadow_says_so` fails on either. Edit
@@ -1697,6 +1700,10 @@ copy, paste, duplicate and delete stand down.
 | F, Enter (Scene list) | A level | Frame the selection |
 | Up, Down | The Scene list | The placement above, below |
 | The arrows, PgUp, PgDn | The viewport | Nudge; with Shift, turn |
+| Shift+A, Q (or a middle click) | The viewport | The add menu, the pie menu at the cursor |
+| G, R, S, Shift+D, X | The viewport | Grab, rotate, scale, duplicate and grab, delete ([Blender keys](editor-scenario.md#blender-keys)) |
+| Shift+S, Alt+X | A level | The scale gizmo; local or world axes |
+| Shift+F, Shift+B, Alt+B, Shift+C, Alt+P, O, Shift+G, Shift+N, Shift+O, Shift+P, Shift+V, Alt+V, Alt+C, I, Alt+G, Shift+L, Shift+M, Shift+Cmd+N | A level | The World toolbar's More menu, row by row: Forge, Block-out, Brush, Cut brush, Plan, Select objects, Edit area geometry, Snap, Tool options, Place, Trigger volume, View, Camera, Inspect, Build AI ground, BSPs, Add map text, New scenario tag. Move, Rotate, Snap to ground, Duplicate, Delete and Find keep W, E, End, Cmd+D, Del and Cmd+F. The rows show the key |
 | Tab, Shift+Tab, Enter, Esc | A field being typed in | The next field, the one before, keep, put back |
 | Cmd+/ | Everywhere | The shortcut sheet |
 

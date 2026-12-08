@@ -133,7 +133,7 @@ fn areas_follow_both_an_own_flag_and_an_added_flag_through_swap_removes() {
     );
     let rows = MapRows {
         counts: limits.base_counts.clone(),
-        flags: [10, 0, 10].map(|kind| FlagRow { kind, team: 0 }).to_vec(),
+        flags: [10, 0, 10].map(|kind| FlagRow { kind, team: 0, identifier: 0 }).to_vec(),
         ..MapRows::default()
     };
     let things = labelled(&rows, Some(&doc)).unwrap();
@@ -309,7 +309,7 @@ fn the_census_marks_the_flags_the_document_shows() {
     let limits = limits(&[10, 11]);
     let rows = MapRows {
         counts: limits.base_counts.clone(),
-        flags: [10, 11].map(|kind| FlagRow { kind, team: 0 }).to_vec(),
+        flags: [10, 11].map(|kind| FlagRow { kind, team: 0, identifier: 0 }).to_vec(),
         ..MapRows::default()
     };
     // A retail map with no document shows nothing.

@@ -5,11 +5,13 @@
 use dear_imgui_rs::Ui;
 
 use crate::app::App;
-use crate::app::panel_state::Panel;
+use crate::app::panel_state::{Kind, Panel};
 use crate::ui::{engine, states};
 
 pub fn draw(ui: &Ui, app: &mut App) {
-    if !states::panel(ui, app, Panel::Bench) {
+    // While the game starts the one status line stands alone: its
+    // sections come with their data.
+    if !states::panel(ui, app, Panel::Bench) || app.panel_state(Panel::Bench).kind() == Kind::Loading {
         return;
     }
     engine::draw(ui, app);

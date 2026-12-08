@@ -44,6 +44,8 @@ mod navigation;
 pub mod level_catalog;
 pub mod store_levels;
 pub mod map_cards;
+mod map_facts;
+pub use map_facts::MapFacts;
 pub mod map_pack;
 pub mod map_text;
 pub mod blockout;
@@ -81,6 +83,7 @@ pub mod modeling;
 pub mod playtest;
 pub mod playtest_shown;
 pub mod playtest_static;
+pub mod simulation;
 pub mod external;
 pub mod rules_edit;
 pub mod rules_view;
@@ -152,6 +155,7 @@ pub mod forge_variants;
 pub mod graph;
 pub mod bench_share;
 pub mod crumbs;
+pub mod dock;
 pub mod frame;
 pub mod level_tab;
 pub mod map_tags;
@@ -534,6 +538,9 @@ pub enum Action {
     /// Esc: leave edit mode, else clear the selection
     /// (`App::step_out`).
     StepOut,
+    /// **Done** in the BSP editor: back to the tool before Geometry
+    /// (`App::leave_geometry`).
+    LeaveGeometry,
     /// **Where used**: the Browser lists what uses the asset, the
     /// `used_by` rows of the link table (`app::assets::browse`).
     WhereUsed { asset: String },
@@ -942,6 +949,8 @@ pub struct App {
     /// The Playtest panel's level check, run after each edit
     /// (`app::playtest_static::Readiness`).
     pub readiness: playtest_static::Readiness,
+    /// The superbounce simulation of the same panel (`app::simulation`).
+    pub sim: simulation::Sim,
     /// Each document's preview target and the Preview in game ask
     /// (`app::preview_switch`).
     pub preview: preview_switch::PreviewSwitch,
@@ -1074,6 +1083,7 @@ impl App {
             light_bake: Default::default(),
             playtest: Default::default(),
             readiness: Default::default(),
+            sim: Default::default(),
             preview: Default::default(),
             bench_stage: Default::default(),
             fly_speed: crate::camera::DEFAULT_SPEED,
@@ -1725,6 +1735,7 @@ impl App {
             Action::Clipboard(action) => self.run_clip(action),
             Action::Drop { payload, target } => self.run_drop(payload, target),
             Action::StepOut => self.step_out(),
+            Action::LeaveGeometry => self.leave_geometry(),
             Action::WhereUsed { asset } => self.show_where_used(&asset),
             Action::ShowEdits { asset } => self.show_edits(&asset),
             Action::ClearBrowse => self.clear_browse(),

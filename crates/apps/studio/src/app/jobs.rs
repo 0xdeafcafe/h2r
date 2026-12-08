@@ -36,6 +36,8 @@ struct Entry {
     id: u64,
     spec: &'static JobSpec,
     started: u64,
+    /// When it stopped running, milliseconds; 0 while it runs.
+    ended: u64,
     path: PathBuf,
     log: Log,
     state: &'static str,
@@ -46,7 +48,7 @@ struct Entry {
 impl Entry {
     fn summary(&self) -> Value {
         let failed = self.state == "failed";
-        json!({"id":self.id,"key":self.spec.key,"label":self.spec.label,"started_at":self.started,
+        json!({"id":self.id,"key":self.spec.key,"label":self.spec.label,"started_at":self.started,"ended_at":self.ended,
             "log_path":self.path,"state":self.state,"last_seq":self.log.ring.last,
             "reason":failed.then(|| self.log.reason()).flatten()})
     }
@@ -70,6 +72,7 @@ impl Entry {
         app.packages_changed();
         self.log.line("system", end.into());
         self.log.flush();
+        self.ended = now_ms();
         self.state = if self.log.disk_error.is_some() {
             "failed"
         } else {
@@ -301,6 +304,7 @@ impl App {
             id,
             spec,
             started,
+            ended: 0,
             path,
             log,
             state,

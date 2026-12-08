@@ -128,6 +128,9 @@ pub fn builtin_label(flag_type: u16) -> Option<Label> {
     })
 }
 
+/// The netgame flag type of a territory marker (`engine::objectives::kind`).
+pub const TERRITORY_FLAG: u16 = 10;
+
 /// The netgame flag type of a race checkpoint: Halo 2's public tag
 /// definitions name type 6 so (S), no retail map places one and no Halo 2
 /// engine reads it. A converted Halo 1 level's race track flags are of this
@@ -184,12 +187,14 @@ pub const CENSUS_FLAG_LIMIT: u32 = 512;
 /// an entry by an index of at most `i16::MAX`.
 pub const CENSUS_ENTRY_LIMIT: u32 = i16::MAX as u32 + 1;
 
-/// The type and team fields of one netgame flag (`scnr+0x118`, `+0x10` and
-/// `+0x12`).
+/// The type, team and identifier fields of one netgame flag (`scnr+0x118`,
+/// `+0x10`, `+0x12` and `+0x14`). Markers of one territory share an
+/// identifier ([`labelled`] counts a territory once).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct FlagRow {
     pub kind: u16,
     pub team: u16,
+    pub identifier: i16,
 }
 
 /// What a census reads of a map before its Forge document: each block's
@@ -287,9 +292,20 @@ pub fn labelled(rows: &MapRows, doc: Option<&ForgeDoc>) -> Result<Vec<LabelledTh
             .map(|l| l.label.clone())
     };
     let mut out = Vec::new();
+    // One territory is the markers of one identifier: retail maps place two
+    // or three of each (Coagulation's nine markers are four territories), so
+    // the built-in label keeps the first marker of each identifier.
+    let mut territories = std::collections::BTreeSet::new();
     for (i, f) in flags.iter().enumerate() {
         let index = i as u32;
-        if let Some(label) = own(BlockKind::NetgameFlags, index).or_else(|| flag_label(*f)) {
+        let own_label = own(BlockKind::NetgameFlags, index);
+        if own_label.is_none()
+            && f.kind == TERRITORY_FLAG
+            && !territories.insert(f.identifier)
+        {
+            continue;
+        }
+        if let Some(label) = own_label.or_else(|| flag_label(*f)) {
             out.push(LabelledThing {
                 block: BlockKind::NetgameFlags,
                 index,
@@ -338,6 +354,7 @@ fn write_flag(f: &mut FlagRow, w: &FieldWrite) {
     match (w.field.as_str(), int(&w.value)) {
         ("type", Some(n)) => f.kind = n as u16,
         ("team", Some(n)) => f.team = n as u16,
+        ("identifier", Some(n)) => f.identifier = n as i16,
         _ => {}
     }
 }
@@ -544,6 +561,7 @@ pub fn rows_of_file<R: Read + Seek>(map: &mut map::Map<R>) -> Result<MapRows> {
     .map(|e| FlagRow {
         kind: u16_at(e, 0x10),
         team: u16_at(e, 0x12),
+        identifier: u16_at(e, 0x14) as i16,
     })
     .collect();
     rows.starts = read_block(

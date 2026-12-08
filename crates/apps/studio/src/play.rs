@@ -121,6 +121,9 @@ pub const PAUSE_MAX_MS: u64 = 600_000;
 /// The game's `sim.mount` (`game_core::sim_mount`): the simulation mounted
 /// or at rest, the picture drawn every frame either way.
 pub const SIM_MOUNT: &str = "sim.mount";
+/// The game's `superbounce.set` (`game_superbounce::superbounce_mode`):
+/// Walk here with Superbounce forces the mode on in the own game.
+pub const SUPERBOUNCE_SET: &str = "superbounce.set";
 /// Ticks into a level before a launched game's player is moved to the
 /// chosen spawn (the level's first ticks run its start-up scripts).
 pub const SPAWN_AFTER_TICKS: u64 = 30;
@@ -390,6 +393,9 @@ pub struct Play {
     spawn_after_tick: u64,
     /// A warm game's player has been put at the editor camera for this Play.
     warm_placed: bool,
+    /// The game's Superbounce mode is forced on (`superbounce.set`), for a
+    /// Walk here with Superbounce; Stop gives it back to the game's type.
+    superbounce_forced: bool,
     /// When a warm game is next asked to stay paused, and when the machine's
     /// memory is next looked at (`warm::KEEP_PAUSED_EVERY`, `PRESSURE_EVERY`).
     warm_pause_at: Option<Instant>,
@@ -491,6 +497,7 @@ impl Play {
             playtest_consent: false,
             spawn_after_tick: 0,
             warm_placed: false,
+            superbounce_forced: false,
             warm_pause_at: None,
             warm_pressure_at: None,
             spawn_deadline: None,
@@ -716,6 +723,12 @@ impl Play {
     }
 
     /// Leave a UI request for the next update.
+    /// The newest request still queued (tests).
+    #[cfg(test)]
+    pub(crate) fn queued_last(&self) -> Option<&Request> {
+        self.queue.last()
+    }
+
     pub fn request(&mut self, r: Request) {
         if matches!(r, Request::Edit(false) | Request::Unpair) {
             self.objects.cancel_unsent();
@@ -1006,7 +1019,12 @@ impl Play {
             map_dir: Some(map_dir),
             editor: true,
             variant_file,
-            bots: self.bots,
+            bots: app
+                .pairing
+                .bots_next
+                .take()
+                .and_then(|n| boot::editor_bots::Request::new(n, boot::editor_bots::Difficulty::default()).ok())
+                .or(self.bots),
             forge: false,
             map_variant_file: None,
             size: self.world_size,
@@ -1160,6 +1178,24 @@ impl Play {
     fn mount(&mut self, app: &mut App, on: bool) {
         app.pairing.held = !on;
         self.call(SIM_MOUNT, json!({"mounted": on}), Purpose::Control("mount"));
+        if !on {
+            self.apply_superbounce(false);
+        }
+    }
+
+    /// Superbounce for a walk: `true` forces the game's mode on, so its
+    /// assist, readout and guide run on this map whatever the game type;
+    /// `false` gives the mode back to the game type when a walk forced it.
+    fn apply_superbounce(&mut self, on: bool) {
+        if !self.has_method(SUPERBOUNCE_SET) || !self.own_game() {
+            return;
+        }
+        if on {
+            self.call(SUPERBOUNCE_SET, json!({"on": true}), Purpose::Control("superbounce"));
+        } else if self.superbounce_forced {
+            self.call(SUPERBOUNCE_SET, json!({"on": null}), Purpose::Control("superbounce"));
+        }
+        self.superbounce_forced = on;
     }
 
     /// The "Game audio" setting (the Game menu's, `game.settings
@@ -2408,6 +2444,7 @@ impl Play {
         app.pairing.view.choose(camera::Mode::Player, None);
         app.frame.world.asked = crate::app::world::Source::Game;
         self.player_here(app, pos, true);
+        self.apply_superbounce(app.pairing.superbounce);
     }
 
     /// Move the player to the ground under the camera's focus.
@@ -2473,7 +2510,7 @@ impl Play {
 /// The Spartan's eye in the displayed sample: the game's first view of the
 /// first player (`render.view`'s conventions, the lens in the game's
 /// measure), else the player's unit at eye height along its aim.
-fn spartan_eye(app: &App) -> Option<camera::Pose> {
+pub(crate) fn spartan_eye(app: &App) -> Option<camera::Pose> {
     let shown = app.pairing.shown.as_ref()?;
     let view = shown.cameras.iter().find(|v| v.key >> 16 == 0 && (v.key >> 8) & 0xff == 0);
     let pose = match view {
@@ -2493,11 +2530,11 @@ fn spartan_eye(app: &App) -> Option<camera::Pose> {
 
 /// The controls sent once a frame or once an input event (the overlays,
 /// the captured pad at up to 30 Hz, the pane's size, the live engine
-/// settings): their answers make no console line, or the console fills
+/// settings, the environment and shading sliders that send on each drag step): their answers make no console line, or the console fills
 /// with one every few milliseconds. Capture and release say so once
 /// (`play::input`).
 pub(crate) fn quiet_control(what: &str) -> bool {
-    matches!(what, "overlays" | "input" | "size" | "live")
+    matches!(what, "overlays" | "input" | "size" | "live" | "environment" | "shading")
 }
 
 pub fn preparing(level: &str) -> String {

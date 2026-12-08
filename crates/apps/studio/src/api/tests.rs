@@ -36,6 +36,7 @@ mod markers_tests;
 mod assets_tests;
 mod nodes_tests;
 mod chain_tests;
+mod layout_tests;
 mod bring_tests;
 mod patches_tests;
 mod bench_tests;
@@ -2121,7 +2122,7 @@ fn pair_playtest_and_settings_share_the_window_controls() {
     let settings = call(&mut api, &mut app, m::GAME_SETTINGS, json!({
         "pause_while_editing": true, "spawn": "resume"
     }));
-    assert_eq!(settings, json!({"pause_while_editing":true, "spawn":"resume", "keep_game_loaded":true, "live_world":false}));
+    assert_eq!(settings, json!({"pause_while_editing":true, "spawn":"resume", "keep_game_loaded":true, "live_world":false, "game_audio":false}));
     assert!(app.pairing.pause_while_editing);
     // Play's own game is kept after Stop unless this is turned off.
     let kept = call(&mut api, &mut app, m::GAME_SETTINGS, json!({"keep_game_loaded": false}));
@@ -2159,6 +2160,23 @@ fn game_play_walks_here_or_launches() {
     assert!(koth.ends_with(":koth"), "{v}");
     let again = call(&mut api, &mut app, m::GAME_PLAY, json!({"mode": "launch"}));
     assert_eq!(again["variant"], koth.as_str(), "the last one chosen");
+    // The Superbounce game type: a record that turns the mode on.
+    let v = call(&mut api, &mut app, m::GAME_PLAY, json!({"mode": "launch", "variant": "superbounce"}));
+    assert_eq!(v["variant"], "script:superbounce", "{v}");
+    let Some(Request::Launch(Some(text))) = app.pairing.requests.last() else { panic!("a launch with a record") };
+    assert!(variants::portable::import(text).is_ok());
+    // The walk's flag is checked before the game's state, and left alone
+    // by a refused walk.
+    assert_eq!(
+        code_of(api.call(&mut app, m::GAME_PLAY, json!({"mode": "walk", "superbounce": "yes"}))),
+        code::INVALID_PARAMS
+    );
+    assert_eq!(
+        code_of(api.call(&mut app, m::GAME_PLAY, json!({"mode": "walk", "superbounce": true}))),
+        code::REFUSED,
+        "no game at rest"
+    );
+    assert!(!app.pairing.superbounce, "a refused walk changes nothing");
     assert_eq!(
         code_of(api.call(&mut app, m::GAME_PLAY, json!({"mode": "launch", "variant": "no-such-type"}))),
         code::INVALID_PARAMS

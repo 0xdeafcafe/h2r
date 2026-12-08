@@ -45,14 +45,57 @@ The words, one each across the window and the guide:
  +---------------------------------------------------------------------------+
 ```
 
-**Workspace** controls pane position and visibility. Dock the viewport or
-tag browser on either side, hide the viewport or Inspector to give the other
-pane the full width, and lock the layout to keep the current arrangement.
-The map and repository each remember their panel position, visibility, and
-lock. While the layout is editable, drag the map divider to set the viewport
-to 75, 50, or 20 percent; beside the Scenario home's tool panel the drag sets
-the panel's width to the point, and the Scenario tags column beside a tag has a
-grip of its own.
+**Workspace** and **Window** control the layout ([Docking](#docking)): the
+panels sit where the user puts them, a layout is kept per workspace, and the
+lock keeps the arrangement as it is. While the layout is editable, drag a
+divider to size the two places it parts; the Scenario tags column beside a tag
+has a grip of its own.
+
+### Docking
+
+Every panel is a tab of a place in the window's dock (`app::dock`, drawn by
+`ui/frame/docking.rs`): World, Tags (the tag tree), Inspector (the Bench),
+the Map home's tools (Outliner, Scenario tags, Environment, Geometry,
+Encounters, Firefight, Siege, Playtest, Scripts, Cinematics) and the drawer's
+Console, Problems and Jobs. A place is a strip of tabs over the front panel;
+places are split side by side or one over the other.
+
+| Do | Result |
+|---|---|
+| Drag a tab over the middle of a place, or its strip | The panel becomes a tab of that place |
+| Drag a tab over a side of a place | The panel splits beside it, on that side |
+| Drag a tab along the window's left, right or bottom edge | The panel takes a place along the whole edge |
+| Drag a tab outside the dock (the bar, the drawer row) | The panel floats there |
+| Right-click a tab | **Float**, **Close**, **Dock left**, **Dock right**, **Dock at the bottom** |
+| Close a tab (the cross at the strip's right) | The panel hides and keeps its place |
+| A floating panel's title | Drag to move, the corner to size, the layers button to dock it back, the cross to close it |
+
+A drag shows where the panel would land: the place or the half of it is
+filled, and let go at once. A place with more tabs than fit shows the
+rest under `+n`. A divider drags the share of the two places it parts; a
+double-click gives the share back to the window. A place with no panel that
+can show now (no level open, the Inspector hidden by the tools) takes no room.
+
+The layout starts as one of three presets (Workspace → Layouts, Window →
+Default, Mapping, Content layout): **Default** keeps the viewport at the left, the
+Inspector and the tools in one place at the right and the drawer under them;
+**Mapping** makes the viewport large with the Outliner and Scenario tags in two
+places at its right; **Content** puts the tag tree large with the Inspector
+beside it. **Reset layout** is Default. Every panel is a row of the Workspace
+menu's Panels group and of the Window menu, checked while open; a row shows or
+closes it, a tool's row also picks the tool.
+
+| Part | Rule |
+|---|---|
+| Two homes | The viewport and the tag tree share a place by default: the **Scenario** \| **Tags** switch picks the front tab. In separate places both show |
+| The front tab | The tool or document in front (`chain.open`, a click in the viewport, a lens that names a tool) brings its tab forward |
+| Width | The main divider follows the window until a drag pins it: a quarter of the room between 340 and 420 points for the tools in front, the share the Bench asks for (` and `chain.layout {here}` let go of a pinned share) |
+| Drawer | The row's tabs open and close Console, Problems and Jobs; the row stays at the window's foot with its note. A page with no dock (Home, a full-width editor) keeps the drawer under it |
+| Kept | One dock for the repository and one for the map, with the floats and the closed panels, in the session (`Frame::docks`, `app/restore.rs`); a panel a session did not know sits beside the Inspector |
+| Lock | **Lock layout** stops the drags, the menu rows and `layout.set` |
+
+`layout.get` and `layout.set` read and move the dock
+([agent-api-workspace.md](agent-api/agent-api-workspace.md#layout)).
 
 The viewport's share follows what is in front of the Bench
 (`app::bench_share`); a share the user sets beats it, per class.
@@ -63,9 +106,10 @@ The viewport's share follows what is in front of the Bench
 | Form | a tag with no editor of its own, a string table, the Fields, Bytes, Live and Patches lens of any tag | 50 % | 50 % |
 | Editor | the primary lens of a bitmap, material, model, sound, animation, HUD or screen; a package, the game | 20 %, hidden under 260 pt | 80 % |
 
-A divider drag or click, the backtick key and `chain.layout {here}` set the
-share for the class in front. Workspace resets it. The session keeps each
-choice in `"split": {"world": 75, "form": 50, "editor": 20}`.
+The backtick key and `chain.layout {here}` set the share for the class in
+front, and let go of a share a divider drag pinned ([Docking](#docking)).
+**Reset layout** resets every class. The session keeps each choice in
+`"split": {"world": 75, "form": 50, "editor": 20}`.
 
 The Bench keeps 360 pt when both panes fit. The default level editor column
 takes at least 440 pt when there is room for a 260 pt preview. A divider
@@ -77,12 +121,11 @@ editors hide Here below 260 pt.
 The standalone Textures, UI Screens, HUD and variant editors and the package
 stack use the full work area. The Drawer uses the space above its row when it is open.
 
-
 | Bench shows | When |
 |---|---|
 | the link's editor | the chain has a link in front (`bench_of`) |
 | an editor with no address yet (variants, playlists, screens, HUD, textures, voice, Forge, a source asset, a package) | it is the document in front; the chain goes back to Here (`sync::off_chain`), except when the bench in front opened it: a HUD link's HUD tool, a screen link's UI Screens (`sync::brought_by`) |
-| the Scenario home's tool panel: the rail of tool icons and the tool picked (Outliner, Scenario tags, Environment, Geometry, Playtest, Scripts, Cinematics) | at Here, the scenario, or a placement in a level; Environment is [light-lens.md](light-lens.md) |
+| the Scenario home's tools, each a panel of the dock beside the viewport (Outliner, Scenario tags, Environment, Geometry, Playtest, Scripts, Cinematics) | at Here, the scenario, or a placement in a level; Environment is [light-lens.md](light-lens.md) |
 | a bench of [benches.md](benches.md) (design) | its destination's link is in front |
 | how to fill it | nothing open |
 
@@ -285,22 +328,21 @@ with schema defaults into the selected package and opens its source tab.
 Choose a package when no edit target is set. Add any required references and
 assets in the package before building it into a map.
 
-The Scenario home keeps the viewport beside a narrow tool panel
-(`ui/frame/level_panel.rs`, `app::level_tab::LevelTab`): a rail of the
-map's tools at the window's edge, one coloured icon a tool, and the tool
-picked beside it under its name. Studio saves the last tool for each level
-in the session.
+The Scenario home keeps the viewport beside the map's tools
+(`ui/frame/level_panel.rs`, `app::level_tab::LevelTab`): each tool is a
+panel of the dock, tabs of one place at the viewport's right until the user
+drags them elsewhere ([Docking](#docking)). Studio saves the last tool for
+each level in the session.
 
 | Part | Rule |
 |---|---|
-| Width | A quarter of the room between 340 and 420 points, plus the 40-point rail; the viewport keeps 260 (`level_panel::width`) |
-| Resize | Drag the divider; the panel keeps 300 to 720 points (`level_panel::dragged`). A share asked for (`chain.layout {here}`, the backtick key) replaces the dragged width |
-| Fold | The rail's icon of the tool shown, or the chevron in the panel's head, folds the panel to the rail; any rail icon opens it on that tool |
-| Kept | The session keeps the width and the fold (`Frame::widths`, `app/restore.rs`), with the Scenario tags column's width and the tag sheet's aside |
+| Width | A quarter of the room between 340 and 420 points; the viewport keeps 260 (`level_panel::width`) |
+| Resize | Drag the divider. A share asked for (`chain.layout {here}`, the backtick key) replaces a dragged width |
+| Kept | The session keeps the dock, with the Scenario tags column's width and the tag sheet's aside (`Frame::widths`, `app/restore.rs`) |
 
 | Tool | In the column |
 |---|---|
-| Outliner | Level dimensions, BSP and face totals, script and cinematic counts, then the placements by kind. Expand a kind for instance names, types and teams. Unnamed instances show their type or palette name in dim text with a small index suffix. Pick an instance to select and frame it. **Properties** edits the selection. **Placement tool** groups nudge, snap, gizmo and creation settings |
+| Outliner | The map's header: its picture, name and description (the package's card, else the source's), then its scenario path, file size, header checksum, BSP count and game types (`App::map_facts`, read from the map and its markers). Then level dimensions, face total, script and cinematic counts, then the placements by kind. Expand a kind for instance names, types and teams. Unnamed instances show their type or palette name in dim text with a small index suffix. Pick an instance to select and frame it. **Properties** edits the selection. **Placement tool** groups nudge, snap, gizmo and creation settings |
 | Scenario tags | Every tag the map holds, by type ([Scenario tags](#map-tags)) |
 | Environment | Time and weather, sky, lighting and bake ([light-lens.md](light-lens.md)) |
 | Geometry | Structure areas by BSP, cluster and instance, face counts and the selected area's mesh tools |
@@ -514,7 +556,6 @@ in that language (`ui/text.rs`):
 The table draws the same glyph pictures in place of `‹E123›`. The glyphs are
 read from the open source's fonts folder (the font with the most icons); with
 no fonts the table and preview show the tokens and the picker says why.
-
 
 **Content → Fonts** opens the Font editor on the open source's `maps/fonts`
 ([fonts.md](fonts.md)).
@@ -776,6 +817,26 @@ failure (`PlayUi::world_note`, [game-view.md](game-view.md#when-the-game-exits))
 `world.get` and `view.stats`' `world` answer `source: draft` with the
 `why`.
 
+**The foot of the picture** is one stack with no overlap
+(`viewport/status_rows.rs`): the time-of-day bar lowest, the status line
+(the BSP editor's "Editing BSP: ..." or the selection) above it, the gaps
+banner ("Edit view can't draw yet: ...", the Draft's gaps) above that. Each is one row; text
+that does not fit is cut with an ellipsis and whole in its tooltip.
+
+**Editing modes** (the BSP editor, Block-out, an armed placement tool) show
+a floating tool palette over the picture (`viewport/palette.rs`): the mode's
+name, its tools as large icons (the active one lit, its key in the tooltip)
+and an exit button marked Esc. Drag it by the title; it stays inside the
+picture and keeps its place. The BSP editor is the Geometry tool of the Map
+home: its exit, and **Esc** with no area picked (an armed tool, an edit
+mode, the selection and a picked area go first), return to the tool before
+it, else the Outliner, and put the pointer back to Select
+(`App::leave_geometry`, `Action::LeaveGeometry`, `App::step_out`).
+Esc in a text field drops its focus first; a second Esc leaves the mode.
+
+With `game.settings {live_world: false}` (tests) no game starts at rest;
+the World is the Draft as at any time outside Play.
+
 **One editor camera.** Studio's viewport camera is the only editor
 camera. The Draft draws from it and the game is sent the same pose and
 lens every frame it changes (outside Play it is the only camera: no
@@ -788,8 +849,8 @@ move it: after Stop the World is where the camera was before Play.
 
 | Control | Its one home |
 |---|---|
-| Shading, Bake lightmaps, Presets, layers | **View** |
-| Lighting (Retail, Evolved, Dynamic), Dynamic's bake line and the sun | **View**, under Shading (`ui::play::lighting_rows`) |
+| Shading (Game, Flat, Lightmap, Collision), Presets, layers | **View** |
+| Bake lightmaps, Lighting (Retail, Evolved, Dynamic), Dynamic's bake line and the sun | the **Environment** tool (`ui::light`, `ui::light_bake`, `ui::light_env`) |
 | Framing, fly speed, lens; in Play, Spartan or Free cam | **Camera** (`ui::toolbar::camera_body`) |
 | Start mode, the game's own overlays, session, bots, player, VR bench, renderer comparison | the Jobs drawer's **Game** fold (`PlayUi::game_details`) |
 | Taking control of the Spartan | a click on his picture; Escape gives it back |

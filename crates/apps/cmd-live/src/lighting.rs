@@ -222,7 +222,7 @@ impl Stats {
     }
 }
 
-pub use gi::lightmaps::{LightmapArgs, SUMMARY_HEADER, Serve, ServedMap};
+pub use gi::lightmaps::{LightmapArgs, SUMMARY_HEADER, Serve, ServedMap, set_boot_seconds};
 
 /// `h2 lighting lightmaps` (docs/engine/native-render/lighting/gpu-lightmaps.md,
 /// "Install"): each BSP `a` picks baked one at a time, every map read

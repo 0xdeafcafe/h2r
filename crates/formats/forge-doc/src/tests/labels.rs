@@ -486,7 +486,7 @@ fn the_builtin_table_names_each_traced_flag_type() {
 /// beside it keeps its own label.
 #[test]
 fn a_race_checkpoint_is_numbered_by_its_team_field() {
-    let row = |kind, team| FlagRow { kind, team };
+    let row = |kind, team| FlagRow { kind, team, identifier: 0 };
     assert_eq!(flag_label(row(RACE_CHECKPOINT, 7)), Some(text("race_checkpoint", Some(7))));
     assert_eq!(flag_team(row(RACE_CHECKPOINT, 7)), None);
     assert_eq!(flag_label(row(0, 1)), builtin_label(0));

@@ -375,7 +375,7 @@ fn the_3d_sky_draws_its_ring_and_the_arch_hides_the_sun() {
         .flat_map(|y| (20..=50).step_by(5).map(move |p| [y as f32 * 15.0, p as f32]))
         .find(|&[y, p]| {
             let d = native_render::sun_live::sun_direction(y.to_radians(), p.to_radians());
-            native_render::sky_bodies::eclipse(d, 1.0, None) < 0.1
+            native_render::sky_bodies::eclipse(d, 1.0, None, 0.0) < 0.1
         });
     let Some(angles) = behind else {
         native_render::day_cycle::set_sky_3d(false);

@@ -38,7 +38,7 @@ use ::rules::ir::Ir;
 use ::rules::labels::{self, Census, Class};
 use forge_doc::{CensusOf, FlagRow, MapRows};
 use scenario_edit::geometry::{Ray, Vec3, add, cross, dot, scale, sub};
-use scenario_edit::nav_view::{BotLinkKind, BotNav, BotPoly};
+use scenario_edit::nav_view::{BotLinkKind, BotNav, BotPoly, SpotState};
 use scenario_edit::{BlockKind, Session, Value};
 
 use super::App;
@@ -57,7 +57,7 @@ pub const EYE: f32 = 0.6;
 pub const SIGHT_RANGE: f32 = 40.0;
 /// The least area (square world units) of an island that is reported:
 /// smaller slivers are the mesh builder's, not the map's.
-pub const MIN_ISLAND_AREA: f32 = 1.0;
+pub const MIN_ISLAND_AREA: f32 = 0.0;
 /// The least starting locations on the mesh any game type needs.
 pub const MIN_STARTS: usize = 2;
 /// The teams a census is checked for, and a team game type needs.
@@ -253,7 +253,77 @@ impl Ready {
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Report {
     pub problems: Vec<Problem>,
+    /// Islands of the mesh outside the map (`BotPoly::out_of_map`), at
+    /// least [`MIN_ISLAND_AREA`] square units each: floor the level has
+    /// beyond its bounds, which no player walks. Information, never a
+    /// problem; the viewport draws them as dim dots.
+    pub outside: Vec<Problem>,
     pub ready: Vec<Ready>,
+    /// Superbounce's card: the spots known and proven. It is no game type
+    /// of the built-in list, so it is not in [`Report::ready`] or the
+    /// summary; `None` with no bots' mesh.
+    pub superbounce: Option<Superbounce>,
+}
+
+/// Superbounce's readiness on the map: what the bots' spot files say
+/// (docs/apps/studio/playtest.md, "Level readiness").
+#[derive(Clone, Debug, PartialEq)]
+pub struct Superbounce {
+    /// Every spot the scan or the files know.
+    pub known: usize,
+    /// The spots a verified run or a hand measurement proved.
+    pub proven: usize,
+    /// The card: Needs work with no spot known, or none proven.
+    pub ready: Ready,
+}
+
+impl Superbounce {
+    /// The card name.
+    pub const NAME: &'static str = "Superbounce";
+
+    /// The line under the card's name.
+    pub fn note(&self) -> String {
+        format!("{} spots known, {} proven", self.known, self.proven)
+    }
+
+    /// The readiness over `nav`'s spots.
+    pub fn of(nav: &BotNav) -> Self {
+        let known = nav.spots.len();
+        let proven = nav.spot_count(SpotState::Proven);
+        let mut needs = Vec::new();
+        let mut missing = Vec::new();
+        let mut need = |text: &str, detail: &str| {
+            missing.push(text.to_owned());
+            needs.push(Need {
+                text: text.into(),
+                detail: Some(detail.into()),
+                blocks: false,
+                fix: None,
+            });
+        };
+        if known == 0 {
+            need(
+                "No superbounce spot is known on this map",
+                "The scan found none and no spots file lists any",
+            );
+        } else if proven == 0 {
+            need(
+                "No spot is proven yet",
+                "Run the verifier (superbounce.verify) so a run of the game proves a spot",
+            );
+        }
+        Self {
+            known,
+            proven,
+            ready: Ready {
+                game_type: Self::NAME,
+                engine: 0,
+                ok: needs.is_empty(),
+                missing,
+                needs,
+            },
+        }
+    }
 }
 
 impl Report {
@@ -276,6 +346,7 @@ impl Report {
 /// Every check over `layout`.
 pub fn check(layout: &Layout) -> Report {
     let mut problems = Vec::new();
+    let mut outside = Vec::new();
     let on_mesh = match layout.mesh {
         Err(ref why) => {
             problems.push(Problem {
@@ -297,11 +368,15 @@ pub fn check(layout: &Layout) -> Report {
             });
             None
         }
-        Ok(nav) => Some(mesh_checks(layout, nav, &mut problems)),
+        Ok(nav) => Some(mesh_checks(layout, nav, &mut problems, &mut outside)),
     };
     sight(layout, &mut problems);
     let ready = readiness(layout, on_mesh);
-    Report { problems, ready }
+    let superbounce = match layout.mesh {
+        Ok(nav) if on_mesh.is_some() => Some(Superbounce::of(nav)),
+        _ => None,
+    };
+    Report { problems, outside, ready, superbounce }
 }
 
 // ---- the mesh ----
@@ -467,7 +542,12 @@ fn plain_block(block: BlockKind) -> &'static str {
 
 /// The checks that need the mesh. Returns how many starting locations
 /// stand on it.
-fn mesh_checks(layout: &Layout, nav: &BotNav, out: &mut Vec<Problem>) -> usize {
+fn mesh_checks(
+    layout: &Layout,
+    nav: &BotNav,
+    out: &mut Vec<Problem>,
+    outside: &mut Vec<Problem>,
+) -> usize {
     let mut starts = Vec::new();
     for (what, block, list) in [
         (
@@ -527,7 +607,7 @@ fn mesh_checks(layout: &Layout, nav: &BotNav, out: &mut Vec<Problem>) -> usize {
     let reached: Vec<bool> = (0..nav.polys.len())
         .map(|p| reach.iter().any(|r| r[p]))
         .collect();
-    islands(nav, &graph, &reached, out);
+    islands(nav, &graph, &reached, out, outside);
     one_way(nav, &graph, &reached, out);
     starts.len()
 }
@@ -535,7 +615,13 @@ fn mesh_checks(layout: &Layout, nav: &BotNav, out: &mut Vec<Problem>) -> usize {
 /// The polygons no starting location reaches, grouped by the links
 /// between them either way; one problem per group of at least
 /// [`MIN_ISLAND_AREA`].
-fn islands(nav: &BotNav, graph: &Graph, reached: &[bool], out: &mut Vec<Problem>) {
+fn islands(
+    nav: &BotNav,
+    graph: &Graph,
+    reached: &[bool],
+    out: &mut Vec<Problem>,
+    outside: &mut Vec<Problem>,
+) {
     let mut grouped = reached.to_vec();
     for s in 0..nav.polys.len() {
         if grouped[s] {
@@ -560,7 +646,8 @@ fn islands(nav: &BotNav, graph: &Graph, reached: &[bool], out: &mut Vec<Problem>
         let first = *members.iter().min().unwrap_or(&s);
         let n = members.len();
         let out_of_map = members.iter().all(|&p| nav.polys[p].out_of_map);
-        out.push(Problem {
+        let list = if out_of_map { &mut *outside } else { &mut *out };
+        list.push(Problem {
             kind: Kind::Island,
             text: format!(
                 "{n} polygon{} of the bots' mesh ({size:.1} square units{}) that no starting location reaches",
@@ -692,8 +779,10 @@ fn game_types() -> &'static [GameType] {
 
 /// What a match of the game type on `engine` needs past the start gate:
 /// Capture the Flag a flag spawn per team; Assault a bomb spawn per team
-/// (or a neutral one) and a plate per team; both a starting location
-/// each team can use (its own or one with no team). The scripts declare
+/// (or a neutral one) and a plate per team. The game gives no team its
+/// own starting locations (its spawn chooser reads no team, and every
+/// retail map's start on team 0 or none), so there is no per-team spawn
+/// need. The scripts declare
 /// these labels with no least count, since one script serves both games,
 /// so the gate's check passes a map without them.
 pub fn objectives(engine: u8, layout: &Layout) -> Vec<String> {
@@ -757,17 +846,6 @@ fn objective_needs(engine: u8, layout: &Layout) -> Vec<(String, Need)> {
             }
         }
         _ => return out,
-    }
-    for t in TEAMS {
-        if !layout.starts.iter().any(|s| s.team.is_none_or(|x| x == t)) {
-            out.push((
-                format!("a starting location for team {t}"),
-                need(
-                    format!("No spawn for the {} team", team_name(t)),
-                    Fix::AddStart { team: Some(t) },
-                ),
-            ));
-        }
     }
     out
 }
@@ -949,6 +1027,7 @@ pub fn layout_of<'a>(
             .map(|i| FlagRow {
                 kind: int(flags, i, "type").unwrap_or(-1) as u16,
                 team: int(flags, i, "team").unwrap_or(-1) as u16,
+                identifier: int(flags, i, "identifier").unwrap_or(0) as i16,
             })
             .collect(),
         starts: (0..scn.block(starts).len())
@@ -1152,6 +1231,10 @@ impl Readiness {
 }
 
 #[cfg(test)]
+#[path = "playtest_retail_tests.rs"]
+mod retail_tests;
+
+#[cfg(test)]
 mod tests {
     //! The checks on invented layouts. The stage's layout (`content-kit` (its `stage` module),
     //! docs/apps/studio/content-stage.md) joins these as
@@ -1222,7 +1305,7 @@ mod tests {
         let rows = MapRows {
             flags: flags
                 .iter()
-                .map(|&(kind, team)| FlagRow { kind, team })
+                .map(|&(kind, team)| FlagRow { kind, team, identifier: 0 })
                 .collect(),
             starts: starts.iter().map(|s| s.team.map_or(8, i16::from)).collect(),
             ..MapRows::default()
@@ -1270,6 +1353,36 @@ mod tests {
         assert!(slayer.ok, "{slayer:?}");
         assert_eq!(slayer.engine, 2);
         assert_eq!(r.ready.len(), ::rules::builtin::ALL.len());
+    }
+
+    /// The Playtest panel's Superbounce card reads the spots the bots
+    /// know: none known and none proven each need work, and one proven
+    /// spot is ready. The game types' list and summary stay as they were.
+    #[test]
+    fn superbounce_readiness_counts_the_spots_known_and_proven() {
+        use scenario_edit::nav_view::BotSpot;
+        let mut nav = hall();
+        let starts = vec![start(0, 5.0, 5.0, None), start(1, 25.0, 5.0, None)];
+        let r = check(&layout(&nav, starts.clone(), &[]));
+        let none = r.superbounce.as_ref().expect("a card with a mesh");
+        assert_eq!((none.known, none.proven), (0, 0));
+        assert_eq!(none.ready.verdict(), Verdict::NeedsWork);
+        assert!(none.ready.needs[0].text.contains("No superbounce spot"), "{:?}", none.ready.needs);
+        assert!(r.ready_for(Superbounce::NAME).is_none(), "not a built-in game type");
+        assert_eq!(r.ready.len(), ::rules::builtin::ALL.len());
+
+        let spot = |state| BotSpot { state: Some(state), ..BotSpot::default() };
+        nav.spots = vec![spot(SpotState::Likely), spot(SpotState::Learned)];
+        let unproven = check(&layout(&nav, starts.clone(), &[])).superbounce.unwrap();
+        assert_eq!((unproven.known, unproven.proven), (2, 0));
+        assert_eq!(unproven.ready.verdict(), Verdict::NeedsWork);
+        assert_eq!(unproven.note(), "2 spots known, 0 proven");
+
+        nav.spots.push(spot(SpotState::Proven));
+        let proven = check(&layout(&nav, starts, &[])).superbounce.unwrap();
+        assert_eq!((proven.known, proven.proven), (3, 1));
+        assert_eq!(proven.ready.verdict(), Verdict::Ready);
+        assert!(proven.ready.ok);
     }
 
     #[test]
@@ -1453,14 +1566,13 @@ mod tests {
         let r = check(&layout(&nav, starts.clone(), &[(0, 0), (0, 1)]));
         assert!(r.ready_for("Capture the Flag").unwrap().ok, "{:?}", r.ready);
 
-        // With every start on team 1, team 0 has none.
+        // The game's spawn chooser reads no team: with every start on
+        // team 1, team 0 spawns at them all the same (retail maps put
+        // every start on team 0, or on none).
         let mut one_side = starts;
         one_side[0].team = Some(1);
         let r = check(&layout(&nav, one_side, &[(0, 0), (0, 1)]));
-        assert_eq!(
-            r.ready_for("Capture the Flag").unwrap().missing,
-            ["a starting location for team 0"]
-        );
+        assert!(r.ready_for("Capture the Flag").unwrap().ok, "{:?}", r.ready);
     }
 
     #[test]

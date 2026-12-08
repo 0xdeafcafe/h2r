@@ -197,6 +197,21 @@ pub fn bake_page(
     suns: &[SunParams],
     cap: u32,
 ) -> Option<Baked> {
+    bake_page_within(trace, mesh, page, visibility, suns, cap, WORK_BYTES)
+}
+
+/// [`bake_page`] holding at most `work` bytes of strip besides the layers
+/// it makes: pages shaded side by side each take their share of
+/// [`WORK_BYTES`]. The layer is the same whatever `work` is.
+pub fn bake_page_within(
+    trace: Trace<'_>,
+    mesh: &Mesh,
+    page: &Page,
+    visibility: &[&[f32]],
+    suns: &[SunParams],
+    cap: u32,
+    work: usize,
+) -> Option<Baked> {
     if suns.is_empty() {
         return None;
     }
@@ -222,7 +237,7 @@ pub fn bake_page(
         });
     }
     let density = texel_world(mesh, page).map_or(1, |s| wanted_density(s, cap, crop));
-    Some(bake_at(trace, mesh, page, visibility, suns, Frame { crop, density }))
+    Some(bake_at_within(trace, mesh, page, visibility, suns, Frame { crop, density }, work))
 }
 
 /// [`bake_page`] at a given frame, whatever `V` holds, a strip of rows at
@@ -236,7 +251,20 @@ pub fn bake_at(
     suns: &[SunParams],
     frame: Frame,
 ) -> Baked {
-    let rows = strip_rows(frame.size()[0] as usize, frame.density as usize);
+    bake_at_within(trace, mesh, page, visibility, suns, frame, WORK_BYTES)
+}
+
+/// [`bake_at`] holding at most `work` bytes of strip ([`strip_rows_within`]).
+pub fn bake_at_within(
+    trace: Trace<'_>,
+    mesh: &Mesh,
+    page: &Page,
+    visibility: &[&[f32]],
+    suns: &[SunParams],
+    frame: Frame,
+    work: usize,
+) -> Baked {
+    let rows = strip_rows_within(frame.size()[0] as usize, frame.density as usize, work);
     bake_in_strips(trace, mesh, page, visibility, suns, frame, rows)
 }
 
@@ -423,7 +451,12 @@ pub fn strip_bytes(width: usize, rows: usize, density: usize) -> usize {
 /// The most rows a strip of a layer `width` wide takes at `density` and
 /// stays within [`WORK_BYTES`]; at least one.
 pub fn strip_rows(width: usize, density: usize) -> usize {
-    let worked = (WORK_BYTES - STRIP_FIXED_BYTES) / (width.max(1) * STRIP_TEXEL_BYTES);
+    strip_rows_within(width, density, WORK_BYTES)
+}
+
+/// [`strip_rows`] within `work` bytes in place of [`WORK_BYTES`].
+pub fn strip_rows_within(width: usize, density: usize, work: usize) -> usize {
+    let worked = work.saturating_sub(STRIP_FIXED_BYTES) / (width.max(1) * STRIP_TEXEL_BYTES);
     worked.saturating_sub(2 * apron(density)).max(1)
 }
 

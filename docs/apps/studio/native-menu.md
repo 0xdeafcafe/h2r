@@ -19,6 +19,7 @@ code the window's menu runs:
 | `Clip(Command)` | Cut, Copy, Paste | `clip_command` for the panel that had the keys |
 | `Home`, `Review`, `Chat`, `CheatSheet` | the View and Help rows of the window's menu | the same toggles |
 | `Std(Std)` | About, Hide, Hide Others, Show All, Minimize, Zoom, Bring All to Front | AppKit's own actions, down the responder chain |
+| `Dock(DockItem)` | Reset layout, a layout preset, a panel | `App::reset_layout`, `App::toggle_panel`; a panel's row is checked while it is open |
 
 | Menu | Holds |
 |---|---|
@@ -27,7 +28,7 @@ code the window's menu runs:
 | Edit | Undo, Redo, Cut, Copy, Paste, Duplicate, Delete, the command bar, quick open, the two allow switches |
 | View | frame, focus, the gizmo and snap items, overlay, Home, Review, Chat, Reset layout |
 | Game | the `View / Game` items: Play, Stop, Pair ... Edit |
-| Window | Minimize, Zoom, Bring All to Front |
+| Window | Minimize, Zoom, Bring All to Front, then Reset layout, the Default, Mapping and Content layouts, and a row for every panel of the dock ([frame.md](frame.md#docking)) |
 | Help | Keyboard shortcuts |
 
 The window's own menu holds a few more things that depend on the front

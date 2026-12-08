@@ -393,7 +393,7 @@ impl Panel {
             Panel::Patches => "Patches",
             Panel::Log => "Log",
             Panel::Problems => "Problems",
-            Panel::Playtest => "Playtest",
+            Panel::Playtest => "Playtests and Simulations",
             Panel::Cinematics => "Cinematics",
             Panel::GameScript => "Game type script",
             Panel::Package => "Package",
@@ -602,6 +602,10 @@ impl App {
                     }
                     Some(crate::play::LinkState::Reconnecting { .. }) => {
                         State::Loading(Loading::step("The game stopped answering: connecting again"))
+                    }
+                    // A game still starting is one quiet line, not a failure.
+                    Some(crate::play::LinkState::Blocked { why }) if is_waiting(why) => {
+                        State::Loading(Loading::step(sentence(why)))
                     }
                     Some(crate::play::LinkState::Blocked { why }) => {
                         State::Error(Failure::new("Edits are not reaching the game", why))
@@ -884,4 +888,16 @@ mod tests {
         assert_eq!(app.panel_state(Panel::Problems).fix(), Some(Fix::CheckProblems));
         std::fs::remove_dir_all(&dir).unwrap();
     }
+}
+
+/// Whether a link's reason is the game still coming up: its map name, its
+/// editable tag index or its loaded map are not there yet.
+fn is_waiting(why: &str) -> bool {
+    why.starts_with("waiting for") || why.starts_with("the game is loading")
+}
+
+/// `text` as a sentence: its first letter in capitals.
+fn sentence(text: &str) -> String {
+    let mut chars = text.chars();
+    chars.next().map(|c| c.to_uppercase().chain(chars).collect()).unwrap_or_default()
 }

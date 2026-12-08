@@ -147,11 +147,80 @@ impl ViewportView {
         }
         // What is selected, and what to do, along the bottom.
         let selected = app.areas.selected.and_then(|t| Some((app.geometry_kind(t), app.areas.chip(t)?)));
-        let (text, kind) = match selected {
-            Some((kind, chip)) => (format!("Selected: {}", kind.hover_label(&chip)), Some(kind)),
-            None => ("Edit geometry: click an area to pick it".to_owned(), None),
+        let editor = bsp_tab(app);
+        let (text, kind) = match (selected, editor) {
+            (Some((kind, chip)), true) => (format!("Editing BSP: {}", kind.hover_label(&chip)), Some(kind)),
+            (Some((kind, chip)), false) => (format!("Selected: {}", kind.hover_label(&chip)), Some(kind)),
+            (None, true) => ("Editing BSP: click an area to pick it".to_owned(), None),
+            (None, false) => ("Edit geometry: click an area to pick it".to_owned(), None),
         };
-        chip([origin[0] + 10.0, origin[1] + size[1] - 26.0], &text, kind);
+        // One row above the time bar, cut with an ellipsis (the whole text
+        // as its tooltip) before the Done button's room.
+        let room = size[0] - 60.0;
+        let shown = crate::ui::controls::fit_text(ui, &text, room.max(40.0));
+        let h = ui.calc_text_size(&shown)[1];
+        let at = [origin[0] + 10.0, super::status_rows::text_y(origin, size, 0, h)];
+        chip(at, &shown, kind);
+        if shown != text {
+            let w = ui.calc_text_size(&shown)[0] + 30.0;
+            if ui.is_mouse_hovering_rect([at[0] - 5.0, at[1] - 3.0], [at[0] + w, at[1] + h + 3.0]) {
+                ui.tooltip_text(&text);
+            }
+        }
+    }
+
+    /// The tool palette of the World's editing mode in play: the BSP
+    /// editor (Geometry), Block-out, or an armed placement tool
+    /// ([`super::palette`]). Its exit and Esc do the same
+    /// (`App::step_out`, the armed tool first). Returns whether the pointer
+    /// is over it.
+    pub(crate) fn status_done(&mut self, ui: &Ui, app: &mut App, origin: [f32; 2], size: [f32; 2], actions: &mut Vec<Action>) -> bool {
+        use super::GizmoOp;
+        use super::palette::{Mode, Tool};
+        let gizmo = |op: GizmoOp, id, label, icon, key, on: GizmoOp| Tool { id, label, icon, key, active: on == op };
+        let op = self.op;
+        let gizmos = [
+            gizmo(GizmoOp::Translate, "move", "Move", crate::theme::icon::MOVE, "W", op),
+            gizmo(GizmoOp::Rotate, "rotate", "Rotate", crate::theme::icon::ROTATE, "E", op),
+            gizmo(GizmoOp::Scale, "scale", "Scale", crate::theme::icon::MAXIMIZE, "Shift+S", op),
+        ];
+        let select = |active| Tool { id: "select", label: "Select", icon: crate::theme::icon::POINTER, key: "", active };
+        let mode = if bsp_tab(app) {
+            let mut tools = vec![select(app.areas.mode == AreaMode::Objects)];
+            tools.extend(gizmos);
+            Mode { name: "BSP", tools }
+        } else if app.blockout.on {
+            let mut tools = vec![select(false)];
+            tools.extend(gizmos);
+            tools.push(Tool { id: "cut", label: "Cut brush", icon: crate::theme::icon::KNIFE, key: "Shift+C", active: app.blockout.new_cut });
+            Mode { name: "Block-out", tools }
+        } else if self.tool_armed() {
+            Mode { name: "Placing", tools: vec![select(false)] }
+        } else {
+            return false;
+        };
+        let answer = self.palette.run(ui, origin, size, &mode);
+        match answer.picked {
+            Some("select") => {
+                self.disarm();
+                actions.push(Action::Area(AreaAction::Mode(AreaMode::Objects)));
+            }
+            Some("move") => self.op = GizmoOp::Translate,
+            Some("rotate") => self.op = GizmoOp::Rotate,
+            Some("scale") => self.op = GizmoOp::Scale,
+            Some("cut") => app.blockout.new_cut = !app.blockout.new_cut,
+            _ => {}
+        }
+        if answer.exit {
+            if bsp_tab(app) {
+                actions.push(Action::LeaveGeometry);
+            } else if app.blockout.on {
+                let _ = app.blockout_set_mode(false, None);
+            } else {
+                self.disarm();
+            }
+        }
+        answer.over
     }
 }
 

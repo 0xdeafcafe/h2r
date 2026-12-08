@@ -561,6 +561,11 @@ fn edit(
     tick: Option<u64>,
 ) {
     let Some(pose) = app.pairing.view.drawn() else {
+        // The Spartan's own view: Bot superbounce spots stay on the picture.
+        if let Some(eye) = crate::play::spartan_eye(app) {
+            let camera = eye.camera(size[0] / size[1].max(1.0));
+            viewport.picture_spots(ui, app, &camera, origin, size);
+        }
         if palette_on_game(app) {
             if hovered && ui.is_mouse_clicked(MouseButton::Left) {
                 let m = ui.io().mouse_pos();

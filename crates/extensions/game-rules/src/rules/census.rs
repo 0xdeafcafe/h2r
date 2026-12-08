@@ -65,6 +65,7 @@ pub fn rows(m: &dyn GuestMemory) -> Result<MapRows, MemFault> {
         rows.flags.push(FlagRow {
             kind: m.u16(f + objs::FLAG_TYPE)?,
             team: m.u16(f + objs::FLAG_TEAM)?,
+            identifier: m.u16(f + objs::FLAG_IDENTIFIER)? as i16,
         });
     }
     let starts = map::scenario_layout::block(BlockKind::StartingLocations);
@@ -376,7 +377,7 @@ mod tests {
         use forge_doc::{FlagRow, MapRows};
         let rows = MapRows {
             counts: [(BlockKind::NetgameFlags, 3), (BlockKind::StartingLocations, 2)].into(),
-            flags: vec![FlagRow { kind: 10, team: 0 }, FlagRow { kind: 10, team: 0 }, FlagRow { kind: 0, team: 1 }],
+            flags: vec![FlagRow { kind: 10, team: 0, identifier: 0 }, FlagRow { kind: 10, team: 0, identifier: 0 }, FlagRow { kind: 0, team: 1, identifier: 0 }],
             starts: vec![0, 1],
             ..MapRows::default()
         };
@@ -423,7 +424,7 @@ mod tests {
         let teams: [u16; 72] = [0,0,1,1,8,1,0,8,1,0,8,8,8,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,1,1,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0];
         let zan = MapRows {
             counts: [(BlockKind::NetgameFlags, 72), (BlockKind::StartingLocations, 48)].into(),
-            flags: kinds.iter().zip(teams).map(|(&kind, team)| FlagRow { kind, team }).collect(),
+            flags: kinds.iter().zip(teams).map(|(&kind, team)| FlagRow { kind, team, identifier: 0 }).collect(),
             starts: vec![0; 48],
             ..MapRows::default()
         };

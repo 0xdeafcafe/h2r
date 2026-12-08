@@ -476,12 +476,54 @@ fn header_summary(m: &dyn GuestMemory) -> String {
         _ => format!("{name} unreadable"),
     };
     format!(
-        "scenario at {base:#010x}: {}, {}, {}, {}, {}",
+        "scenario at {base:#010x}: {}, {}, {}, {}, {}; {}",
         pair("nodes", 0x238),
         pair("strings", 0x1b0),
         pair("scripts", 0x1b8),
         pair("globals", 0x1c0),
-        pair("references", 0x1c8)
+        pair("references", 0x1c8),
+        loader_summary(m)
+    )
+}
+
+/// The tag loader `0x1228f0`'s state after the load: the header copy it
+/// read (`0x547700`), the base it allocated the map's `+0x1c` at
+/// (`[0x5476fc]`, the arena's low cursor at the time) and the tag table it
+/// keeps (`[0x4e3b44]`, the index's `+8` as the file holds it). The loader
+/// does not relocate: a map whose base is not `TAG_BASE` has its tags away
+/// from the addresses they name, and the scenario pointer comes from
+/// whatever the table address holds (docs/formats/hs/hs_vm.md).
+const LOADER_HEADER: u32 = 0x0054_7700;
+const LOADER_BASE: u32 = 0x0054_76fc;
+const LOADER_TABLE: u32 = 0x004e_3b44;
+const TAG_BASE: u32 = 0x8006_1000;
+
+fn loader_summary(m: &dyn GuestMemory) -> String {
+    let word = |at: u32| m.u32(at).map_or_else(|_| "unreadable".to_owned(), |v| format!("{v:#x}"));
+    let name = {
+        let mut b = [0u8; 32];
+        let ok = b.iter_mut().enumerate().all(|(i, c)| {
+            m.u8(LOADER_HEADER + 0x198 + i as u32).map(|v| *c = v).is_ok()
+        });
+        let end = b.iter().position(|&c| c == 0).unwrap_or(b.len());
+        if ok { String::from_utf8_lossy(&b[..end]).into_owned() } else { "unreadable".into() }
+    };
+    let base = m.u32(LOADER_BASE).ok();
+    let placed = match base {
+        Some(TAG_BASE) => "at the tag base",
+        Some(0) => "none loaded",
+        Some(_) => "OFF the tag base: the tags are not where they name",
+        None => "unreadable",
+    };
+    format!(
+        "loader: header {name} (index {} +{}, metadata +{}, total +{}), loaded at {} ({placed}), tag table {}, slot {}",
+        word(LOADER_HEADER + 0x10),
+        word(LOADER_HEADER + 0x14),
+        word(LOADER_HEADER + 0x18),
+        word(LOADER_HEADER + 0x1c),
+        word(LOADER_BASE),
+        word(LOADER_TABLE),
+        word(0x0055_aca8),
     )
 }
 

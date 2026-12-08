@@ -64,9 +64,9 @@ const METHODS: &[MethodDef] = &[
     ),
     def(
         m::GAME_PLAY,
-        "Play the open level. mode walk is Walk here: the Spartan in the game at rest at at (default the camera's ground point), facing the camera, the simulation mounted; Stop returns to the editor camera behind him. mode launch is Launch: a fresh start of the level as a normal game, a campaign mission from its start, any other level in variant (a game type's or script's key or a .h2variant path; default the last chosen, else Slayer). With no mode: F5, focus or resume the session, or start this document's game; a confirmation answers the current playtest prompt. Needs the window or --serve",
-        r#"{"mode?":"walk|launch","at?":"[x,y,z] (walk)","variant?":"string (launch)","confirm?":"send|cancel|load|open","prompt?":"integer"}"#,
-        r#"{"mode?":"walk|launch","at?":"[x,y,z]|null","variant?":"string|null (the mode id launched)","requested?":"boolean","step?":"launch|pair|resume|reload|ask","ask?":"send|load","prompt?":"integer","place?":"{pos,yaw,pitch}","why?":"string","answer?":"cancel|open"}"#,
+        "Play the open level. mode walk is Walk here: the Spartan in the game at rest at at (default the camera's ground point), facing the camera, the simulation mounted; superbounce true turns the Superbounce mode on there (assist, readout, guide), false off, default as the Play bar's Superbounce switch is; Stop returns to the editor camera behind him. mode launch is Launch: a fresh start of the level as a normal game, a campaign mission from its start, any other level in variant (a game type's or script's key or a .h2variant path, superbounce for the Superbounce game type; default the last chosen, else Slayer). With no mode: F5, focus or resume the session, or start this document's game; a confirmation answers the current playtest prompt. Needs the window or --serve",
+        r#"{"mode?":"walk|launch","at?":"[x,y,z] (walk)","superbounce?":"boolean (walk)","variant?":"string (launch)","confirm?":"send|cancel|load|open","prompt?":"integer"}"#,
+        r#"{"mode?":"walk|launch","at?":"[x,y,z]|null","superbounce?":"boolean (walk)","variant?":"string|null (the mode id launched)","requested?":"boolean","step?":"launch|pair|resume|reload|ask","ask?":"send|load","prompt?":"integer","place?":"{pos,yaw,pitch}","why?":"string","answer?":"cancel|open"}"#,
         "null",
     ),
     def(
@@ -430,15 +430,30 @@ pub(super) fn link_status(app: &App) -> Result<Value, RpcError> {
     Ok(status)
 }
 
-/// `game.play {mode: "walk", at?}`: **Walk here**, the Spartan in the game
-/// at rest at `at` (else the camera's ground point), facing the camera.
+/// `game.play {mode: "walk", at?, superbounce?}`: **Walk here**, the Spartan
+/// in the game at rest at `at` (else the camera's ground point), facing the
+/// camera, with the Superbounce mode on in the game when `superbounce` (else
+/// as the Play bar's switch is).
 fn walk(app: &mut App, p: &P) -> Reply {
     let at = p.opt_vec3("at")?;
+    // `superbounce` sets the Play bar's switch, which the walk reads: the
+    // Superbounce mode on in the game, its assist, readout and guide.
+    let superbounce = p
+        .get("superbounce")
+        .map(|v| v.as_bool().ok_or_else(|| err(code::INVALID_PARAMS, "superbounce is true or false")))
+        .transpose()?;
     if !matches!(app.game_at(), crate::app::world::GameAt::Here) {
         return Err(err(code::REFUSED, "wait until the live view of the level is ready"));
     }
-    enqueue(app, Request::WalkHere(at))?;
-    Ok(json!({"mode": "walk", "at": at, "requested": true}))
+    let before = app.pairing.superbounce;
+    if let Some(on) = superbounce {
+        app.pairing.superbounce = on;
+    }
+    if let Err(refusal) = enqueue(app, Request::WalkHere(at)) {
+        app.pairing.superbounce = before;
+        return Err(refusal);
+    }
+    Ok(json!({"mode": "walk", "at": at, "superbounce": app.pairing.superbounce, "requested": true}))
 }
 
 /// The level's kind, from its header: campaign, multiplayer or neither.
@@ -452,8 +467,13 @@ fn level_kind(app: &App) -> Option<map::CacheType> {
 /// script's key, or a `.h2variant` path), else the last one chosen, else
 /// Slayer, which the document keeps.
 fn launch(app: &mut App, p: &P) -> Reply {
+    launch_variant(app, p.opt_str("variant")?)
+}
+
+/// [`launch`] with the variant already read: the Playtests and Simulations
+/// panel's Play buttons call it too.
+pub(crate) fn launch_variant(app: &mut App, variant: Option<&str>) -> Reply {
     use crate::play::mode::Mode;
-    let variant = p.opt_str("variant")?;
     let document = app.session.map_name().map(str::to_owned)
         .ok_or_else(|| err(code::REFUSED, "open a scenario first"))?;
     if level_kind(app) == Some(map::CacheType::Campaign) {

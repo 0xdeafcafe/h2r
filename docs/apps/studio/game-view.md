@@ -473,6 +473,16 @@ Its visibility grids were the single largest cost of the level's load, and
 a game at rest runs no bot. The background lighting rebuild (the scan and
 the bakes, `auto_rebake::wait_for_play`) waits for the same first mount, as
 it competes with the first frames and nothing at rest reads its bakes.
+An editor game imports nothing, whatever the store holds: no Halo 2, Map
+Pack, Halo 1 or Halo 3 import, no "Finishing" step (store levels, nav
+meshes, variant port) and no built-in Firefight kit build run before the
+boot (`play_cmd::editor::boot_work`). It plays the store as it is. A store
+the current converter would call stale (a new converter version, a missing
+sheet) still boots; a level the store lacks is one line, `<level> is not in
+the store ...; run the import from Studio's Jobs` (`editor::missing_level`),
+and the import is Studio's `install-content` job, with its progress in Jobs.
+Studio opening a disc or map starts no import either: its content scan and
+tag extraction run on workers and an install is a job the owner starts.
 Theater's film, Live, telemetry and the host lobby start nothing in an
 editor game (`editor mode records no film`, the Live flags refused, no
 upload config); Forge's and Firefight's hooks are in the hook plan, which
@@ -666,7 +676,7 @@ picture's presses through the viewport's own code.
 | Part | How |
 |---|---|
 | Camera | `Pose::camera` rebuilds the camera of the pose last sent (`Sync::drawn`) at the picture's aspect: its ray unprojects a pixel, its view and projection place the gizmo |
-| Toolbar | The scenario toolbar (`ui/toolbar.rs`) serves both pictures. **Camera** holds framing, fly speed, the lens and, in Play, Spartan or Free cam. **View** holds the view, Shading, Lighting (Retail, Evolved, Dynamic and the sun) and layer visibility. The strip under it holds only **Walk here** and **Launch**; the game's details (start mode, the game's own overlays, session, bots, player, VR bench, renderer comparison) are in the Jobs drawer's **Game** fold (`PlayUi::game_details`). **More** holds secondary tools and controls that do not fit on the rail. Captured play disables the row. |
+| Toolbar | The scenario toolbar (`ui/toolbar.rs`) serves both pictures. **Camera** holds framing, fly speed, the lens and, in Play, Spartan or Free cam. **View** holds the view, Shading and layer visibility; lighting and the bake are in the Environment tool. The strip under it holds only **Walk here** and **Launch**; the game's details (start mode, the game's own overlays, session, bots, player, VR bench, renderer comparison) are in the Jobs drawer's **Game** fold (`PlayUi::game_details`). **More** holds secondary tools and controls that do not fit on the rail. Captured play disables the row. |
 | Tools | `viewport::tools`: each surface turns its mouse into a `Pointer` (its camera and the ray under the cursor) and a `Press`, and `ViewportView::tool_input` does the armed tool: place an entry where the ray meets the level (`PlaceAt`, on the grid when snapping), place a ground label facing the picture's yaw (`PlaceLabelAt`), draw a trigger volume, or select through `viewport::pick_click` (a live object first, else a placement, volume, nav piece or surface; Ctrl/Cmd adds to or takes from the selection). Escape disarms |
 | Volumes | **Draw trigger volume**: press on the level for one corner, release on the same surface for the other. `tools::drawn_volume` makes the upright box between them (a click without a drag makes a 2 by 2 square), 2 units tall over the lower corner, added and selected with `AddVolume`. The gizmo's Scale resizes it |
 | Gizmo | `ViewportView::picture_gizmo` draws the viewport's gizmo over the picture, with its operation, axes and snapping. Each surface has its own ImGuizmo id, and the gesture ends when neither holds a drag |
@@ -820,9 +830,7 @@ when the bounce is blending in or ready, and "Bounce light bake failed:
 output lines, `rebake.log_tail`) when it failed. The game starts the bake
 itself.
 
-With Dynamic selected, the viewport's **Lighting** menu shows **Sun**
-(`ui::play::sun_strip`); the map's time of day is the viewport's time bar
-and the **Environment** tool ([light-lens.md](light-lens.md)).
+The sun is the **Environment** tool's ([light-lens.md](light-lens.md), `ui::light_env`); the viewport's menus hold none of it.
 The controls drive the game's live sun through
 [`render.sun`](../../extensions/agent/agent-api-render-passes.md#the-live-sun).
 The settings apply to the current editor session. Each value is dragged

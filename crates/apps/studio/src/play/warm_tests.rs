@@ -271,7 +271,7 @@ fn at_rest_with_views(tag: &str) -> (super::testing::Temp, Game, App, Play, View
 fn moves_the_game(play: &mut Play, app: &mut App, views: &Views, to: [f32; 3]) {
     app.session.camera_mut().exact = None;
     app.session.camera_mut().target = to;
-    let want = camera::Pose::of(app.session.camera(), 1.0).expect("a finite camera");
+    let want = camera::Pose::of(app.session.camera(), camera::picture_aspect(app)).expect("a finite camera");
     until(play, app, "the moved eye sent", |_, _| {
         views.lock().unwrap().last().is_some_and(|v| *v == want.params())
     });
@@ -313,6 +313,8 @@ fn every_way_back_to_the_game_at_rest_follows_the_camera() {
 #[test]
 fn walk_here_mounts_the_game_at_rest_and_stands_the_spartan_there() {
     let (_t, game, mut app, mut play, _views) = at_rest_with_views("walk-here");
+    // Walk here needs the own game: a child process behind the link (Stop ends it).
+    play.child = Some(std::process::Command::new("/bin/sleep").arg("30").spawn().unwrap().into());
     until(&mut play, &mut app, "the gate offered", |p, _| p.rests());
     play.request(Request::WalkHere(Some([3.0, 4.0, 5.0])));
     until(&mut play, &mut app, "the Spartan moved", |_, _| !game.calls("sim.state.set").is_empty());
@@ -328,9 +330,35 @@ fn walk_here_mounts_the_game_at_rest_and_stands_the_spartan_there() {
     assert_eq!(app.pairing.view.mode(), camera::Mode::Editor);
 }
 
-/// Leaving the Spartan's view puts the editor camera in his eye with his
-/// lens on that very frame, and the flight out of his head starts there
-/// (`play::fly_out`).
+/// **Walk here** with Superbounce on forces the game's Superbounce mode on
+/// (`superbounce.set {on: true}`), and Stop gives it back to the game type
+/// (`on: null`). With the switch off a walk never touches it.
+#[test]
+fn walk_here_with_superbounce_forces_the_mode_on_and_stop_gives_it_back() {
+    use crate::play::SUPERBOUNCE_SET;
+    let (_t, game, mut app, mut play, _views) = at_rest_with_views("walk-superbounce");
+    // Walk here needs the own game: a child process behind the link (Stop ends it).
+    play.child = Some(std::process::Command::new("/bin/sleep").arg("30").spawn().unwrap().into());
+    until(&mut play, &mut app, "the gate offered", |p, _| p.rests());
+    play.request(Request::WalkHere(Some([3.0, 4.0, 5.0])));
+    until(&mut play, &mut app, "the Spartan moved", |_, _| !game.calls("sim.state.set").is_empty());
+    assert!(game.calls(SUPERBOUNCE_SET).is_empty(), "the switch was off");
+    play.request(Request::Stop);
+    until(&mut play, &mut app, "unmounted", |_, _| game.calls(SIM_MOUNT).last() == Some(&json!({"mounted": false})));
+    assert!(game.calls(SUPERBOUNCE_SET).is_empty(), "nothing forced, nothing given back");
+
+    app.pairing.superbounce = true;
+    play.request(Request::WalkHere(Some([3.0, 4.0, 5.0])));
+    until(&mut play, &mut app, "the mode forced on", |_, _| !game.calls(SUPERBOUNCE_SET).is_empty());
+    assert_eq!(game.calls(SUPERBOUNCE_SET), [json!({"on": true})]);
+    play.request(Request::Stop);
+    until(&mut play, &mut app, "the mode given back", |_, _| game.calls(SUPERBOUNCE_SET).len() == 2);
+    assert_eq!(game.calls(SUPERBOUNCE_SET)[1], json!({"on": null}));
+}
+
+/// Leaving the Spartan's view puts the editor camera in his eye
+/// with his lens on that very frame, and the flight out of his head
+/// starts there (`play::fly_out`).
 #[test]
 fn leaving_the_spartan_starts_the_editor_camera_in_his_eye() {
     let (_t, _game, mut app, mut play) = paired("fly-out", "example", SessionKind::Local);
@@ -375,7 +403,7 @@ fn the_draft_and_the_game_share_one_camera() {
     app.session.camera_mut().target = [2.0, -3.0, 4.0];
     app.session.camera_mut().yaw = 0.7;
     let edit = *app.session.camera();
-    let want = camera::Pose::of(&edit, 1.0).unwrap();
+    let want = camera::Pose::of(&edit, camera::picture_aspect(&app)).unwrap();
     until(&mut play, &mut app, "the Draft's pose sent", |_, _| {
         views.lock().unwrap().last().is_some_and(|v| *v == want.params())
     });

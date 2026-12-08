@@ -381,6 +381,12 @@ pub(crate) mod fake {
                 }
                 Ok(json!({"mounted": mounted.load(Ordering::Relaxed)}))
             });
+            // The Superbounce mode's override: Walk here with Superbounce.
+            let set = rec(crate::play::SUPERBOUNCE_SET);
+            agent.add_method(crate::play::SUPERBOUNCE_SET, Access::Act, move |params| {
+                let params = set(params);
+                Ok(json!({"mode": match params["on"].as_bool() { Some(true) => "on", Some(false) => "off", None => "game" }}))
+            });
             let rescan = rec(agent_proto::method::MAPS_RESCAN);
             agent.add_method(agent_proto::method::MAPS_RESCAN, Access::Act, move |params| {
                 rescan(params);

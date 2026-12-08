@@ -35,6 +35,42 @@ pub(super) const LINK_POPUP: &str = "##game-link-popup";
 const MODE_POPUP: &str = "Start mode";
 const LAUNCH_POPUP: &str = "Launch";
 
+/// What the Walk here split button's list offers: the click's own walk, or
+/// a walk with the Superbounce assist, readout and guide on
+/// (`Pairing::superbounce`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum WalkPick {
+    Plain,
+    Superbounce,
+}
+
+impl WalkPick {
+    /// The `Pairing::superbounce` flag this pick walks with.
+    pub(crate) fn superbounce(self) -> bool {
+        self == Self::Superbounce
+    }
+}
+
+/// The ▾ list of the Walk here split button, `on` marking the one in
+/// effect.
+fn walk_rows(on: bool) -> Vec<super::controls::MenuRow<WalkPick>> {
+    use super::controls::MenuItem;
+    vec![
+        MenuItem::new(WalkPick::Plain, "walk-here-plain", icon::PLAY, "Walk here", "A Spartan at the camera's spot")
+            .current(!on)
+            .row(),
+        MenuItem::new(
+            WalkPick::Superbounce,
+            "walk-here-superbounce",
+            icon::PLAY,
+            "Walk here with Superbounce",
+            "The assist, readout and guide on at the spot",
+        )
+        .current(on)
+        .row(),
+    ]
+}
+
 /// **Launch**'s rows for `search` (by name, any case): every mode but the
 /// map's default, which is no normal game of its own.
 pub(crate) fn launch_entries(search: &str) -> Vec<crate::play::mode::Entry> {
@@ -45,9 +81,6 @@ pub(crate) fn launch_entries(search: &str) -> Vec<crate::play::mode::Entry> {
         .filter(|e| needle.is_empty() || e.label.to_lowercase().contains(&needle) || e.group.to_lowercase().contains(&needle))
         .collect()
 }
-
-/// The panel's state around [`Play`].
-/// The tint of the game's last frame while no new one comes: greyed.
 
 /// The Render view's line while the game is not shown: why it ended or did
 /// not start, the restart under way, or the level being prepared.
@@ -100,6 +133,7 @@ impl Default for PlayUi {
 impl PlayUi {
     pub fn update(&mut self, app: &mut App) {
         self.play.update(app);
+        app.poll_simulation();
     }
 
     /// F5 plays, Shift+F5 stops the game this editor started.
@@ -294,6 +328,13 @@ impl PlayUi {
         self.play.request(Request::WalkHere(at));
     }
 
+    /// A pick of the Walk here split button's list: walk with or without
+    /// Superbounce, which stays the choice for the next click and G.
+    pub(super) fn walk_pick(&mut self, app: &mut App, pick: WalkPick, at: Option<scenario_edit::geometry::Vec3>) {
+        app.pairing.superbounce = pick.superbounce();
+        self.walk_here(app, at);
+    }
+
     /// **Launch**: a fresh start of the level as a normal game in
     /// `variant` (a multiplayer game type's text; none for a campaign
     /// mission from its start), on the Spartan's camera.
@@ -414,7 +455,21 @@ impl PlayUi {
         if super::controls::primary_action_off(ui, "Walk here", "walk-here", walk_off) {
             self.walk_here(app, None);
         }
-        ui.set_item_tooltip("A Spartan at the camera's spot; G over the World walks at the cursor");
+        ui.set_item_tooltip(if app.pairing.superbounce {
+            "A Spartan at the camera's spot, Superbounce on; G walks at the cursor"
+        } else {
+            "A Spartan at the camera's spot; G over the World walks at the cursor"
+        });
+        // Its ▾ list: Walk here, and Walk here with Superbounce.
+        ui.same_line_with_spacing(0.0, 2.0);
+        let walk_picked = {
+            let _off = ui.begin_disabled_with_cond(walk_off.is_some());
+            super::controls::menu(ui, "", "walk-here-menu", "Walk here and Superbounce")
+                .and_then(|_list| super::controls::rich_rows(ui, &walk_rows(app.pairing.superbounce), false))
+        };
+        if let Some(pick) = walk_picked {
+            self.walk_pick(app, pick, None);
+        }
         super::controls::same_line_if_fits(ui, "Launch");
         let launch_off = (!view.can_play && !held).then_some("Wait until the live view of the level is ready");
         if super::controls::primary_action_off(ui, "Launch", "launch-level", launch_off) {
@@ -885,76 +940,6 @@ fn bots_picker(ui: &Ui, play: &mut Play) {
     ui.set_item_tooltip("How well the bots play; Mixed is Normal, Heroic and Easy in turn");
 }
 
-/// View's Lighting (docs/apps/studio/frame.md, "One World"): Retail,
-/// Evolved and Dynamic as one segmented row under Shading, each changing
-/// the game live, then Dynamic's bake line and the sun. The choice is the
-/// session's (`Engine::choose_lighting`), applied to each game Studio starts.
-pub(super) fn lighting_rows(ui: &Ui, app: &mut App, width: f32) {
-    use crate::play::engine::Lighting;
-    let chosen = app.pairing.engine.lighting_shown();
-    app.pairing.engine.dynamic_wanted |= chosen == Lighting::Dynamic;
-    theme::menu_group(ui, "Lighting", width);
-    let labels: Vec<&str> = Lighting::ALL.iter().map(|l| l.label()).collect();
-    let at = Lighting::ALL.iter().position(|l| *l == chosen).unwrap_or(0);
-    if let Some(i) = super::controls::segmented(ui, &labels, "viewport-lighting", at) {
-        app.pairing.engine.choose_lighting(Lighting::ALL[i]);
-    }
-    ui.set_item_tooltip(chosen.blurb());
-    if app.pairing.engine.dynamic_line().is_some() {
-        super::light::dynamic_line(ui, app);
-    }
-    if chosen == Lighting::Dynamic {
-        theme::menu_group(ui, "Sun", width);
-        sun_strip(ui, app);
-    }
-}
-
-/// The sun controls in the viewport's Lighting menu when the choice is
-/// Dynamic (docs/apps/studio/game-view.md, "Sun"): the day as a bar of sky
-/// (drag the sun for the time), the ball (drag the sun round for its yaw
-/// and pitch), the strength, the sweep and its speed, and Reset. Each
-/// change is left on `Engine::sun`; the pump sends one `render.sun` a
-/// frame.
-pub(super) fn sun_strip(ui: &Ui, app: &mut App) {
-    use super::controls::{self, Mark, ToolItem};
-    use crate::play::sun::{DAYS, PITCH_MIN, SCALE_MAX};
-    use crate::theme::tool_glyph::ToolGlyph;
-    let sun = &mut app.pairing.engine.sun;
-    let mut time = sun.time;
-    if controls::sky_bar(ui, "sun-time", &mut time, [260.0, 44.0]) {
-        sun.set_time(time);
-    }
-    let (mut yaw, mut pitch) = (sun.yaw.rem_euclid(360.0), sun.pitch);
-    if controls::direction_ball(ui, "sun-ball", &mut yaw, &mut pitch, 84.0, PITCH_MIN) {
-        sun.set_yaw(yaw);
-        sun.set_pitch(pitch);
-    }
-    ui.same_line();
-    ui.group(|| {
-        let mut scale = sun.scale;
-        let bar = theme::ValueBar { label: "Strength", lo: 0.0, hi: SCALE_MAX, decimals: 2, unit: "" };
-        if controls::value_bar(ui, "sun-strength", &mut scale, 160.0, bar) {
-            sun.set_scale(scale);
-        }
-        let mut sweeping = sun.sweeping;
-        if controls::icon_toggle(ui, Mark::Drawn(ToolGlyph::Sweep), "sun-sweep", "Run the day round and round", &mut sweeping) {
-            sun.set_sweeping(sweeping);
-        }
-        ui.same_line();
-        let names: Vec<&str> = DAYS.iter().map(|(label, _)| *label).collect();
-        let listed = sun.day.min(DAYS.len() - 1);
-        let mut day = if sun.day_seconds() == DAYS[listed].1 { listed } else { usize::MAX };
-        if theme::segmented(ui, "sun-day", &names, &mut day) {
-            sun.choose_day(day);
-        }
-        ui.set_item_tooltip("How long the sweep takes for one day");
-        let back = ToolItem::new(Mark::Font(theme::icon::UNDO), "sun-reset", "Back to the sky tag's own sun");
-        if controls::icon_tool(ui, &back) {
-            sun.reset();
-        }
-    });
-}
-
 /// The panel toolbar's overlays on the editor-mode game's picture: each
 /// `debug.view` kind and the selection (`play::overlays`).
 fn overlay_menu(ui: &Ui, app: &mut App) {
@@ -1087,5 +1072,33 @@ impl PlayUi {
         if let Some(action) = action {
             self.play.request(Request::Apply(action));
         }
+    }
+}
+
+#[cfg(test)]
+mod walk_split_tests {
+    use super::*;
+
+    /// The split button's list has the plain walk and the Superbounce walk,
+    /// the one in effect marked; a pick sets the pairing flag and asks the
+    /// one `Walk here` request, the flag and request unchanged otherwise.
+    #[test]
+    fn the_walk_here_list_walks_with_or_without_superbounce() {
+        use super::super::controls::MenuRow;
+        let titles = |on| -> Vec<String> {
+            walk_rows(on).into_iter().filter_map(|r| if let MenuRow::Item(i) = r { Some(i.title) } else { None }).collect()
+        };
+        assert_eq!(titles(false), ["Walk here", "Walk here with Superbounce"]);
+        assert!(!WalkPick::Plain.superbounce() && WalkPick::Superbounce.superbounce());
+
+        let mut app = App::new();
+        let mut ui = PlayUi::default();
+        assert!(!app.pairing.superbounce);
+        ui.walk_pick(&mut app, WalkPick::Superbounce, Some([1.0, 2.0, 3.0]));
+        assert!(app.pairing.superbounce);
+        assert!(matches!(ui.play.queued_last(), Some(Request::WalkHere(Some([1.0, 2.0, 3.0])))));
+        ui.walk_pick(&mut app, WalkPick::Plain, None);
+        assert!(!app.pairing.superbounce);
+        assert!(matches!(ui.play.queued_last(), Some(Request::WalkHere(None))));
     }
 }

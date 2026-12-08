@@ -436,7 +436,7 @@ fn model_setup(ui: &Ui, app: &mut App, tag: TagId, setup: &Setup, st: &mut Model
 fn said(ui: &Ui, said: &Option<Result<String, String>>) {
     match said {
         Some(Ok(s)) => ui.text_disabled(s),
-        Some(Err(e)) => ui.text_colored(theme::ERROR, e),
+        Some(Err(e)) => crate::ui::message::line(ui, "model_view-1", &e, theme::ERROR),
         None => {}
     }
 }

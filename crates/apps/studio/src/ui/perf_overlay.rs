@@ -57,20 +57,19 @@ impl PerfOverlay {
                     s.skipped
                 ));
                 ui.separator();
-                if let Some(_t) = ui.begin_table("##perf-top", 3) {
-                    ui.table_next_row();
-                    for head in ["Stage", "mean ms", "max ms"] {
-                        ui.table_next_column();
-                        ui.text_disabled(head);
+                if let Some(_t) = ui.begin_table_with_flags("##perf-top", 3, crate::theme::table_flags()) {
+                    for head in ["Stage", "Mean ms", "Max ms"] {
+                        ui.table_setup_column(head, dear_imgui_rs::TableColumnFlags::NONE, None);
                     }
+                    crate::theme::table_head(ui, &[1, 2]);
                     for c in &s.top {
                         ui.table_next_row();
                         ui.table_next_column();
                         ui.text(c.stage);
                         ui.table_next_column();
-                        ui.text(format!("{:.3}", c.mean_ms));
+                        crate::theme::cell_right(ui, &format!("{:.3}", c.mean_ms));
                         ui.table_next_column();
-                        ui.text(format!("{:.3}", c.max_ms));
+                        crate::theme::cell_right(ui, &format!("{:.3}", c.max_ms));
                     }
                 }
                 reset = controls::ghost(ui, "Reset", "perf-reset");

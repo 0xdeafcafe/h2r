@@ -905,6 +905,7 @@ mod gate {
             flags: vec![FlagRow {
                 kind: engine::objectives::kind::TERRITORY,
                 team: 0,
+                identifier: 0,
             }],
             ..MapRows::default()
         };
