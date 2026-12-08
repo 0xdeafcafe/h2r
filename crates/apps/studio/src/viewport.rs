@@ -16,7 +16,6 @@ pub(crate) mod gameplay;
 pub(crate) mod gizmo_look;
 pub(crate) mod blockout;
 pub(crate) mod blockout_textured;
-mod compare;
 pub(crate) mod bsp_area;
 pub(crate) mod bsp_whole;
 pub(crate) mod menus;
@@ -44,7 +43,7 @@ pub(crate) mod palette;
 pub use tools::{Pointer, Press};
 
 use std::collections::BTreeSet;
-use dear_imgui_rs::{Key, MouseButton, TextureId, Ui};
+use dear_imgui_rs::{Key, MouseButton, Ui};
 use dear_imgui_wgpu::WgpuRenderer;
 use dear_imguizmo::{GizmoUi, GuizmoExt, Mode, MoveType, Operation};
 use scenario_edit::gameplay_view::Projected;
@@ -350,8 +349,6 @@ pub struct World {
 
 /// The viewport's GPU state and camera interaction.
 pub struct ViewportView {
-    /// Compare renderers' own picture of the level (not the World).
-    comparison: compare::Comparison,
     /// The Plan bench draft's sketch, for the Plan layer.
     blockout_underlay: blockout::UnderlayTexture,
     live_scene: mirror::SceneCache,
@@ -443,7 +440,6 @@ impl Default for ViewportView {
 impl ViewportView {
     pub fn new() -> Self {
         Self {
-            comparison: Default::default(),
             blockout_underlay: Default::default(),
             live_scene: Default::default(),
             op: GizmoOp::Translate,
@@ -506,18 +502,6 @@ impl ViewportView {
         self.orbiting = false;
         self.panning = false;
         self.shown = None;
-    }
-
-    /// Compare renderers: the level drawn by Studio's copy of the game's
-    /// renderer at the game's sampled camera ([`compare`]), not the World.
-    pub(crate) fn comparison_texture(
-        &mut self,
-        gpu: &mut Gpu<'_>,
-        app: &mut App,
-        camera: &geometry::Camera,
-        size_px: [u32; 2],
-    ) -> Option<TextureId> {
-        self.comparison.texture(gpu, app, camera, size_px)
     }
 
     /// The World over the game's picture (docs/apps/studio/frame.md, "One
