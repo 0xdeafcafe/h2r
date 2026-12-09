@@ -6,12 +6,25 @@
 //! A load that asks for its sources one at a time hands them to a
 //! [`Prewarm`] first, whose workers parse distinct sources side by side.
 //! Pipelines still differ per layout and live in `pipelines`.
+//!
+//! A wgpu module keeps the naga IR it was parsed from (wgpu's Metal
+//! backend holds it to write MSL per pipeline), which came to about
+//! 125 MiB over the few hundred live modules a map leaves behind. The
+//! cache therefore keeps only each source, not its module: a module is
+//! made on ask, and [`settle`] takes every made module back once no
+//! pipeline work is left and no load is reading models. A pipeline asked
+//! for after that (lazy creation is unchanged) makes the module again
+//! from the kept source, once per quiet spell; at steady state nothing
+//! is asked for and nothing is parsed twice.
 
 use std::sync::atomic::{AtomicU64, Ordering};
 
 static PARSED: AtomicU64 = AtomicU64::new(0);
 static REUSED: AtomicU64 = AtomicU64::new(0);
 static REFUSED: AtomicU64 = AtomicU64::new(0);
+static RELEASED: AtomicU64 = AtomicU64::new(0);
+/// How many `Prewarm`s are live: a load is reading models while one is.
+static PREWARMING: AtomicU64 = AtomicU64::new(0);
 
 /// The cache's key for `source`: two independent FNV-1a 64 passes with the
 /// length folded in. A collision would hand one program another's module,
@@ -28,13 +41,15 @@ pub fn key(source: &str) -> u128 {
 
 /// The counters, named as `render.scene` lists them: sources parsed by
 /// naga, sources served from the cache (parses avoided), sources the
-/// device refused. A source a [`Prewarm`] worker parsed counts as parsed
-/// once; its first ask is that parse's, not a reuse.
+/// device refused, modules taken back by [`settle`]. A source a
+/// [`Prewarm`] worker parsed counts as parsed once; its first ask is
+/// that parse's, not a reuse.
 pub fn counters() -> impl Iterator<Item = (&'static str, u64)> {
     [
         ("native_shader_module_parsed", PARSED.load(Ordering::Relaxed)),
         ("native_shader_module_reused", REUSED.load(Ordering::Relaxed)),
         ("native_shader_module_refused", REFUSED.load(Ordering::Relaxed)),
+        ("native_shader_module_released", RELEASED.load(Ordering::Relaxed)),
     ]
     .into_iter()
 }
@@ -74,32 +89,75 @@ mod gpu {
     use std::sync::atomic::AtomicBool;
     use std::sync::{Arc, Mutex, OnceLock, mpsc};
 
-    /// A source's module, made once.
-    #[derive(Default)]
-    pub(super) struct Entry {
-        pub(super) module: OnceLock<Option<wgpu::ShaderModule>>,
+    /// One make of a source's module. Threads that ask while it parses
+    /// block on it rather than parse the same source twice; a
+    /// [`settle`] takes the whole cell, and the next ask makes a new one.
+    type Generation = Arc<OnceLock<Option<wgpu::ShaderModule>>>;
+
+    /// A source's module, made on ask and taken back by [`settle`].
+    pub(crate) struct Entry {
+        /// The source the module is made from: kept in place of the naga
+        /// IR a live module holds, about a tenth the bytes, so a module
+        /// dropped between loads can be made again.
+        pub(super) source: Arc<str>,
+        /// The label the module is (re)made with.
+        label: &'static str,
+        /// The kept source's bytes, under `native.shader_module_source_bytes`:
+        /// what the cache costs between settles.
+        source_bytes: mem_watch::Gauge,
+        /// The live module generation, or `None` once [`settle`] took it
+        /// and before the next ask replaces it.
+        pub(super) module: Mutex<Option<Generation>>,
         /// Made by a [`Prewarm`] worker and not asked for since: the first
         /// ask is the parse the worker made ahead of it, not one avoided,
         /// so it does not count as reused.
         pub(super) unasked: AtomicBool,
-        /// How many times naga parsed this source: one once made.
+        /// How many times naga parsed this source: once per quiet spell.
         pub(super) parses: AtomicU64,
     }
 
-    pub(super) type Slot = Arc<Entry>;
+    impl Entry {
+        fn new(source: Arc<str>, label: &'static str) -> Self {
+            static SOURCE_BYTES: mem_watch::Counter = mem_watch::Counter::new("native.shader_module_source_bytes");
+            let source_bytes = SOURCE_BYTES.track(source.len() as u64);
+            Self {
+                source,
+                label,
+                source_bytes,
+                module: Mutex::new(None),
+                unasked: AtomicBool::new(false),
+                parses: AtomicU64::new(0),
+            }
+        }
+    }
+
+    pub(crate) type Slot = Arc<Entry>;
+
+    impl Entry {
+        /// The live module of the current generation, if the cache holds
+        /// one (tests read it through [`held`] at the cache level).
+        #[cfg(test)]
+        pub(super) fn made(&self) -> Option<wgpu::ShaderModule> {
+            self.module
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .as_ref()
+                .and_then(|cell| cell.get().and_then(|made| made.clone()))
+        }
+    }
 
     /// Per key the device the module belongs to and the module's slot. A
     /// slot is filled outside the map's lock, by whichever thread asks
     /// first; the others block on it rather than parse the same source.
     static MODULES: Mutex<Option<HashMap<u128, (wgpu::Device, Slot)>>> = Mutex::new(None);
 
-    pub(super) fn slot(device: &wgpu::Device, key: u128) -> Slot {
+    pub(super) fn slot(device: &wgpu::Device, key: u128, source: &str, label: &'static str) -> Slot {
         let mut guard = MODULES.lock().unwrap_or_else(|e| e.into_inner());
         let map = guard.get_or_insert_with(HashMap::new);
         match map.get(&key) {
             Some((owner, slot)) if owner == device => Arc::clone(slot),
             _ => {
-                let slot = Slot::default();
+                let slot = Arc::new(Entry::new(Arc::from(source), label));
                 map.insert(key, (device.clone(), Arc::clone(&slot)));
                 slot
             }
@@ -108,16 +166,30 @@ mod gpu {
 
     /// `slot`'s module, parsed here when no thread has made it yet, and
     /// whether this call made it. A worker's make (`ahead`) marks the
-    /// module unasked before the slot completes, so a thread waiting on
-    /// the slot sees the mark.
-    fn make(slot: &Entry, device: &wgpu::Device, label: &'static str, source: &str, ahead: bool) -> (Option<wgpu::ShaderModule>, bool) {
+    /// module unasked before the generation completes, so a thread
+    /// waiting on it sees the mark. The parse runs outside the slot's
+    /// lock: the [`Prewarm`] workers parse side by side, and askers of
+    /// one generation block on its cell, not on the lock.
+    fn make(slot: &Entry, device: &wgpu::Device, ahead: bool) -> (Option<wgpu::ShaderModule>, bool) {
+        let cell = {
+            let mut live = slot.module.lock().unwrap_or_else(|e| e.into_inner());
+            match live.as_ref() {
+                Some(cell) => Arc::clone(cell),
+                None => {
+                    let cell: Generation = Arc::new(OnceLock::new());
+                    *live = Some(Arc::clone(&cell));
+                    cell
+                }
+            }
+        };
         let mut made = false;
-        let module = slot.module.get_or_init(|| {
+        let module = cell.get_or_init(|| {
             made = true;
+            let source = Arc::clone(&slot.source);
             let module = gfx::program::validated_resource(device, || {
                 device.create_shader_module(wgpu::ShaderModuleDescriptor {
-                    label: Some(label),
-                    source: wgpu::ShaderSource::Wgsl(source.into()),
+                    label: Some(slot.label),
+                    source: wgpu::ShaderSource::Wgsl((*source).into()),
                 })
             });
             slot.parses.fetch_add(1, Ordering::Relaxed);
@@ -134,15 +206,97 @@ mod gpu {
         (module.clone(), made)
     }
 
-    /// The module for `source` on `device`, made (parsed and validated) the
-    /// first time and shared after. `None` when the device refuses it.
+    /// The module for `source` on `device`, made (parsed and validated)
+    /// when no live generation serves the ask, and shared after. `None`
+    /// when the device refuses it.
     pub fn module(device: &wgpu::Device, label: &'static str, source: &str) -> Option<wgpu::ShaderModule> {
-        let slot = slot(device, key(source));
-        let (module, made) = make(&slot, device, label, source, false);
+        let slot = slot(device, key(source), source, label);
+        let (module, made) = make(&slot, device, false);
         if !made && !slot.unasked.swap(false, Ordering::Relaxed) {
             REUSED.fetch_add(1, Ordering::Relaxed);
         }
         module
+    }
+
+    /// `slot`'s module for a pipeline build: the live one, or one made
+    /// again from the kept source after a [`settle`].
+    pub(crate) fn ask(slot: &Slot, device: &wgpu::Device) -> Option<wgpu::ShaderModule> {
+        make(slot, device, false).0
+    }
+
+    /// The slot for a `module` its maker already compiled from `source`,
+    /// parking the module there when no live generation holds one: the
+    /// cache then owns the only handle and [`settle`] can take it back.
+    /// A module made by [`module`] is already the cache's; the passed
+    /// handle is then a second handle to the same module, dropped here.
+    pub fn park(device: &wgpu::Device, label: &'static str, source: &str, module: wgpu::ShaderModule) -> Slot {
+        let slot = slot(device, key(source), source, label);
+        {
+            let mut live = slot.module.lock().unwrap_or_else(|e| e.into_inner());
+            if !live.as_ref().is_some_and(|cell| cell.get().is_some()) {
+                *live = Some(Arc::new(OnceLock::from(Some(module))));
+            }
+        }
+        slot
+    }
+
+    /// Takes back every made module of `device`, keeping the sources (to
+    /// make the modules again), refusals (a refused source asks often and
+    /// must not reparse) and generations still parsing. Handles already
+    /// handed out keep their modules alive until their last pipeline is
+    /// built; the wgpu resource, and with it the naga IR, frees when the
+    /// last one drops. Returns how many modules it took.
+    pub fn settle(device: &wgpu::Device) -> usize {
+        let mut released = 0;
+        let guard = MODULES.lock().unwrap_or_else(|e| e.into_inner());
+        if let Some(map) = guard.as_ref() {
+            for (_, (owner, slot)) in map {
+                if owner != device {
+                    continue;
+                }
+                let mut live = slot.module.lock().unwrap_or_else(|e| e.into_inner());
+                if live.as_ref().is_some_and(|cell| matches!(cell.get(), Some(Some(_)))) {
+                    *live = None;
+                    slot.unasked.store(false, Ordering::Relaxed);
+                    released += 1;
+                }
+            }
+        }
+        RELEASED.fetch_add(released as u64, Ordering::Relaxed);
+        released
+    }
+
+    /// Whether a load is reading models through a [`Prewarm`]: modules
+    /// are not settled while one is.
+    pub fn loading() -> bool {
+        PREWARMING.load(Ordering::Relaxed) > 0
+    }
+
+    /// Whether the cache still holds the module for `source` on `device`.
+    #[cfg(test)]
+    pub(crate) fn held(device: &wgpu::Device, source: &str) -> bool {
+        let guard = MODULES.lock().unwrap_or_else(|e| e.into_inner());
+        guard
+            .as_ref()
+            .and_then(|map| map.get(&key(source)))
+            .is_some_and(|(owner, slot)| {
+                owner == device
+                    && slot.module.lock().unwrap_or_else(|e| e.into_inner())
+                        .as_ref()
+                        .is_some_and(|cell| cell.get().is_some())
+            })
+    }
+
+    /// How many times naga parsed `source` on `device`.
+    #[cfg(test)]
+    pub(crate) fn parses(device: &wgpu::Device, source: &str) -> u64 {
+        let guard = MODULES.lock().unwrap_or_else(|e| e.into_inner());
+        guard
+            .as_ref()
+            .and_then(|map| map.get(&key(source)))
+            .map_or(0, |(owner, slot)| {
+                (owner == device).then(|| slot.parses.load(Ordering::Relaxed)).unwrap_or(0)
+            })
     }
 
     /// Each worker's heap tag. One tag per worker keeps the workers off
@@ -160,13 +314,18 @@ mod gpu {
     /// The modules are the cache's own: an ask gets the module a worker
     /// made, a source no worker has reached is made by its asker (and
     /// skipped by the worker), and each source is parsed once either way.
-    /// Dropping it stops the workers after their current parse and joins
-    /// them; a source not reached is made when it is asked for.
+    /// A load is reading models while a prewarm lives, so modules are
+    /// not settled under one. Dropping it stops the workers after their
+    /// current parse and joins them; a source not reached is made when
+    /// it is asked for.
     pub struct Prewarm {
         send: Option<mpsc::Sender<String>>,
         stop: Arc<AtomicBool>,
         sent: HashSet<u128>,
         workers: Vec<background::Job<()>>,
+        /// The device the modules are made on, for the settle its drop
+        /// asks for.
+        device: wgpu::Device,
     }
 
     impl Prewarm {
@@ -175,6 +334,7 @@ mod gpu {
         /// [`Self::submit`] does nothing and every source is made by its
         /// first asker.
         pub fn start(device: &wgpu::Device, label: &'static str, threads: usize) -> Self {
+            PREWARMING.fetch_add(1, Ordering::Relaxed);
             let (send, receive) = mpsc::channel::<String>();
             let receive = Arc::new(Mutex::new(receive));
             let stop = Arc::new(AtomicBool::new(false));
@@ -189,16 +349,20 @@ mod gpu {
                             if stop.load(Ordering::Relaxed) {
                                 break;
                             }
-                            let slot = slot(&device, key(&source));
-                            if slot.module.get().is_none() {
-                                make(&slot, &device, label, &source, true);
+                            let slot = slot(&device, key(&source), &source, label);
+                            let made = {
+                                let live = slot.module.lock().unwrap_or_else(|e| e.into_inner());
+                                live.as_ref().and_then(|cell| cell.get()).is_some()
+                            };
+                            if !made {
+                                make(&slot, &device, true);
                             }
                         }
                     })
                     .ok()
                 })
                 .collect();
-            Self { send: (!workers.is_empty()).then_some(send), stop, sent: HashSet::new(), workers }
+            Self { send: (!workers.is_empty()).then_some(send), stop, sent: HashSet::new(), workers, device: device.clone() }
         }
 
         /// Queues `source` for a worker, once per prewarm.
@@ -230,12 +394,20 @@ mod gpu {
             for worker in std::mem::take(&mut self.workers) {
                 let _ = worker.join();
             }
+            PREWARMING.fetch_sub(1, Ordering::Relaxed);
+            // The load this prewarm read for is over: the modules it made
+            // can go unless pipeline work is still queued.
+            crate::pipelines::settle_when_idle(&self.device);
         }
     }
 }
 
 #[cfg(feature = "gpu")]
 pub use gpu::{Prewarm, module};
+#[cfg(feature = "gpu")]
+pub(crate) use gpu::{Slot, ask, loading, park, settle};
+#[cfg(all(test, feature = "gpu"))]
+pub(crate) use gpu::{held, parses};
 
 #[cfg(test)]
 mod tests {
@@ -271,7 +443,7 @@ mod tests {
         let (p0, r0) = (PARSED.load(Ordering::Relaxed), REUSED.load(Ordering::Relaxed));
         assert!(module(&ctx.device, "test", src).is_some());
         assert!(module(&ctx.device, "test", &String::from(src)).is_some());
-        assert_eq!(gpu::slot(&ctx.device, key(src)).parses.load(Ordering::Relaxed), 1);
+        assert_eq!(gpu::slot(&ctx.device, key(src), src, "test").parses.load(Ordering::Relaxed), 1);
         assert!(PARSED.load(Ordering::Relaxed) - p0 >= 1);
         assert!(REUSED.load(Ordering::Relaxed) - r0 >= 1);
     }
@@ -287,7 +459,9 @@ mod tests {
     /// is parsed once (the slot's count and the `PARSED` counter), the
     /// asks after get the very module the worker made, distinct sources
     /// get distinct modules, and the first ask of each is not a reuse
-    /// while the second is, as on the serial path.
+    /// while the second is, as on the serial path. A load is still
+    /// reading while the asks run (a second prewarm holds it), so the
+    /// finished prewarm's drop does not settle the modules first.
     #[cfg(feature = "gpu")]
     #[test]
     fn a_parallel_make_parses_each_source_once_and_serves_the_same_modules() {
@@ -301,14 +475,15 @@ mod tests {
         for source in sources.iter().chain(&sources) {
             prewarm.submit(source.clone());
         }
+        let _still_loading = Prewarm::start(device, "test", 0);
         prewarm.finish();
         assert!(PARSED.load(Ordering::Relaxed) - p0 >= n as u64, "every source parsed");
         let mut made = Vec::new();
         for source in &sources {
-            let slot = gpu::slot(device, key(source));
+            let slot = gpu::slot(device, key(source), source, "test");
             assert_eq!(slot.parses.load(Ordering::Relaxed), 1, "{source}");
             assert!(slot.unasked.load(Ordering::Relaxed), "made ahead and not asked for yet");
-            let ahead = slot.module.get().cloned().flatten().expect("the worker made it");
+            let ahead = slot.made().expect("the worker made it");
             let first = module(device, "test", source).expect("valid");
             assert!(!slot.unasked.load(Ordering::Relaxed), "the first ask claimed the worker's parse");
             let second = module(device, "test", &source.clone()).expect("valid");
@@ -328,7 +503,9 @@ mod tests {
     /// them: whichever of the two reaches a slot first parses it, the other
     /// waits on the slot, and both end with the same valid module, parsed
     /// once. A worker that holds a slot never leaves its other user
-    /// without a module.
+    /// without a module. A load is still reading while the asserts run
+    /// (a second prewarm holds it), so the finished prewarm's drop does
+    /// not settle the modules first.
     #[cfg(feature = "gpu")]
     #[test]
     fn a_source_asked_while_a_worker_makes_it_is_ready_for_both() {
@@ -336,6 +513,7 @@ mod tests {
         let device = &ctx.device;
         let sources = sources("asked while made", 24);
         let mut prewarm = Prewarm::start(device, "test", 4);
+        let _still_loading = Prewarm::start(device, "test", 0);
         for source in &sources {
             prewarm.submit(source.clone());
         }
@@ -351,8 +529,8 @@ mod tests {
         let mut asked = asker.join().expect("the asker ends");
         asked.reverse();
         for (source, theirs) in sources.iter().zip(asked) {
-            let slot = gpu::slot(device, key(source));
-            let made = slot.module.get().cloned().flatten().expect("the slot is made");
+            let slot = gpu::slot(device, key(source), source, "test");
+            let made = slot.made().expect("the slot is made");
             assert_eq!(theirs, made, "the asker got the slot's module");
             assert_eq!(module(device, "test", source), Some(made), "a later ask gets it too");
             assert_eq!(slot.parses.load(Ordering::Relaxed), 1, "{source}");
@@ -374,12 +552,67 @@ mod tests {
         }
         drop(prewarm);
         for source in &sources {
-            let slot = gpu::slot(device, key(source));
-            assert!(slot.module.get().is_none(), "no worker made it");
+            let slot = gpu::slot(device, key(source), source, "test");
+            assert!(slot.made().is_none(), "no worker made it");
             let first = module(device, "test", source).expect("valid");
             assert!(!slot.unasked.load(Ordering::Relaxed));
             assert_eq!(module(device, "test", source), Some(first));
             assert_eq!(slot.parses.load(Ordering::Relaxed), 1);
         }
+    }
+
+    /// A settle takes the made modules the cache holds, keeps the sources,
+    /// and the next ask makes a module again: one parse per quiet spell,
+    /// not one per process. A parked module is the cache's to take.
+    #[cfg(feature = "gpu")]
+    #[test]
+    fn a_settle_takes_the_modules_and_the_next_ask_makes_them_again() {
+        let Ok(ctx) = gfx::GfxContext::headless() else { return };
+        let device = &ctx.device;
+        let sources = sources("settled", 3);
+        for source in &sources {
+            assert!(module(device, "test", source).is_some());
+            assert!(gpu::held(device, source), "the cache holds the made module");
+        }
+        assert_eq!(settle(device), sources.len(), "each made module is taken");
+        for source in &sources {
+            assert!(!gpu::held(device, source), "only the source is kept");
+        }
+        assert_eq!(settle(device), 0, "a second settle has nothing to take");
+        let p0 = PARSED.load(Ordering::Relaxed);
+        for source in &sources {
+            assert!(module(device, "test", source).is_some(), "made again from the kept source");
+            assert!(gpu::held(device, source));
+        }
+        assert!(PARSED.load(Ordering::Relaxed) - p0 >= sources.len() as u64, "each remade once");
+        assert_eq!(
+            gpu::slot(device, key(&sources[0]), &sources[0], "test").parses.load(Ordering::Relaxed),
+            2,
+            "one parse before the settle, one after"
+        );
+    }
+
+    /// A module its maker compiled itself is parked in the cache and taken
+    /// by a settle like one the cache parsed; a parked handle for a source
+    /// the cache already holds is dropped in favour of the cache's own.
+    #[cfg(feature = "gpu")]
+    #[test]
+    fn a_parked_module_is_settleable_too() {
+        let Ok(ctx) = gfx::GfxContext::headless() else { return };
+        let device = &ctx.device;
+        let direct = sources("parked", 1).remove(0);
+        let made = device.create_shader_module(wgpu::ShaderModuleDescriptor {
+            label: Some("test"),
+            source: wgpu::ShaderSource::Wgsl(direct.as_str().into()),
+        });
+        park(device, "test", &direct, made);
+        assert!(gpu::held(device, &direct), "the parked module is the cache's");
+        let shared = sources("parked shared", 1).remove(0);
+        let first = module(device, "test", &shared).expect("valid");
+        park(device, "test", &shared, first);
+        let slot = gpu::slot(device, key(&shared), &shared, "test");
+        assert_eq!(slot.parses.load(Ordering::Relaxed), 1, "parking a held module parses nothing");
+        assert_eq!(settle(device), 2);
+        assert!(!gpu::held(device, &direct) && !gpu::held(device, &shared));
     }
 }

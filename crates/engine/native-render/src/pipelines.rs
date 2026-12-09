@@ -106,7 +106,16 @@ struct Entry {
 
 struct Program {
     device: wgpu::Device,
-    shader: ShaderProgram,
+    /// The program's module slot in the shader cache, which owns the
+    /// module between asks: a wgpu module keeps the naga IR it was
+    /// parsed from, so the cache takes the modules back once no pipeline
+    /// work is left ([`settle_when_idle`]) rather than holding the IR
+    /// for the process. A variant asked for after that makes the module
+    /// again from the kept source, on this worker, before its pipeline.
+    slot: crate::shader_cache::Slot,
+    layout: wgpu::PipelineLayout,
+    vs_entry: String,
+    fs_entry: String,
     label: &'static str,
     id: u64,
     // The archive can seed this table while the guest requests a variant.
@@ -130,7 +139,8 @@ impl Program {
             entries.clear();
         }
         // Queued jobs may outlive the map. They only retain this small key
-        // until claimed; their device, modules and layouts belong to the map.
+        // until claimed; their device, layouts and module slots belong to
+        // the map, the modules themselves to the shader cache.
         let _scope = mem_watch::scope("render.pipeline");
         let weak = Arc::downgrade(self);
         let recipe = key.clone();
@@ -138,12 +148,23 @@ impl Program {
             let _scope = mem_watch::scope("render.pipeline");
             let program = weak.upgrade()?;
             let _timer = timeline::setup::Stage::Pipelines.worker();
-            let result = gfx::program::validated_resource(&program.device, || {
-                create_render_pipeline(&program.device, &recipe, &program.shader, program.label)
+            let result = crate::shader_cache::ask(&program.slot, &program.device).and_then(|module| {
+                let shader = ShaderProgram {
+                    module,
+                    layout: program.layout.clone(),
+                    vs_entry: program.vs_entry.clone(),
+                    fs_entry: program.fs_entry.clone(),
+                };
+                gfx::program::validated_resource(&program.device, || {
+                    create_render_pipeline(&program.device, &recipe, &shader, program.label)
+                })
             });
             if result.is_some() && let Some(Some(send)) = ARCHIVE.get() {
                 let _ = send.try_send(Message::Record(program.id, recipe));
             }
+            let device = program.device.clone();
+            drop(program);
+            settle_when_idle(&device);
             result
         });
         COMPILER.submit(&pipeline, priority);
@@ -152,15 +173,40 @@ impl Program {
     }
 }
 
+/// Settles `device`'s shader modules when nothing will ask for one right
+/// away: no pipeline is queued and no load is reading models (a prewarm).
+/// Called as each pipeline job ends and when a load's prewarm drops, so
+/// the naga IR the modules keep is freed between bursts of pipeline
+/// creation instead of living as long as the process.
+pub(crate) fn settle_when_idle(device: &wgpu::Device) {
+    if COMPILER.queued() == 0 && !crate::shader_cache::loading() {
+        crate::shader_cache::settle(device);
+    }
+}
+
 /// One live shader, layout and table of validated pipelines.
 #[derive(Clone)]
 pub struct Pipelines(Arc<Program>);
 
 impl Pipelines {
+    /// The table for `shader` on `device`. The shader's module is parked
+    /// in the shader cache ([`crate::shader_cache::park`]): the program
+    /// keeps the layout and entry points, and each pipeline build asks
+    /// the cache for the module, so the naga IR the module keeps is
+    /// freed between pipeline bursts instead of living as long as the
+    /// program.
     pub fn new(device: &wgpu::Device, source: &str, shader: ShaderProgram, label: &'static str) -> Self {
         let id = fingerprint(source, &shader, label);
+        let slot = crate::shader_cache::park(device, label, source, shader.module);
         let program = Arc::new(Program {
-            device: device.clone(), shader, label, id, entries: Mutex::default(),
+            device: device.clone(),
+            slot,
+            layout: shader.layout,
+            vs_entry: shader.vs_entry,
+            fs_entry: shader.fs_entry,
+            label,
+            id,
+            entries: Mutex::default(),
         });
         if let Some(Some(send)) = ARCHIVE.get() {
             let _ = send.try_send(Message::Warm(Arc::downgrade(&program)));
@@ -284,5 +330,58 @@ mod tests {
         assert!(Arc::ptr_eq(&warm, &reloaded.request(&ctx.device, &current)));
         assert!(warm.get().is_some());
         std::fs::remove_file(path).unwrap();
+    }
+
+    /// A program's module belongs to the shader cache, not the program:
+    /// once every pipeline of the source so far is created and the cache
+    /// settles, it holds only the source, and a variant asked for after
+    /// that (lazy creation, unchanged) still builds, its module parsed
+    /// once more on the build's worker.
+    #[test]
+    fn a_settled_program_builds_a_later_variant_from_the_source_again() {
+        let Ok(ctx) = gfx::GfxContext::headless() else { return };
+        let device = &ctx.device;
+        let source = format!("{SOURCE} // settle test");
+        let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
+            label: None, source: wgpu::ShaderSource::Wgsl(source.as_str().into()),
+        });
+        let layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+            label: None, bind_group_layouts: &[], immediate_size: 0,
+        });
+        let pipelines = Pipelines::new(device, &source, ShaderProgram {
+            module, layout, vs_entry: "vs_main".into(), fs_entry: "fs_main".into(),
+        }, "settle test");
+        assert!(crate::shader_cache::held(device, &source), "the program's module is the cache's");
+        assert_eq!(crate::shader_cache::parses(device, &source), 0, "the made module parsed once, outside the cache");
+        let key = PipelineKey {
+            shader: ShaderId(0),
+            vertex_buffers: vec![OwnedVertexBufferLayout {
+                stride: 16, step_mode: wgpu::VertexStepMode::Vertex,
+                attributes: vec![wgpu::VertexAttribute { format: wgpu::VertexFormat::Float32x4, offset: 0, shader_location: 0 }],
+            }],
+            primitive: Default::default(),
+            depth_stencil: None,
+            color_target: wgpu::ColorTargetState {
+                format: wgpu::TextureFormat::Rgba8Unorm, blend: None, write_mask: wgpu::ColorWrites::ALL,
+            },
+            samples: 1,
+            multiview: false,
+        };
+        let r0 = crate::shader_cache::counters().find(|(name, _)| *name == "native_shader_module_released").unwrap().1;
+        assert!(pipelines.request(device, &key).get().is_some(), "the first variant builds");
+        // The job's own settle-when-idle may have taken the module already;
+        // a direct settle takes it if not, and either way one module on
+        // this device was released.
+        let took = crate::shader_cache::settle(device);
+        assert!(took <= 1);
+        assert!(!crate::shader_cache::held(device, &source), "only the source is kept");
+        assert!(
+            crate::shader_cache::counters().any(|(name, value)| name == "native_shader_module_released" && value > r0),
+            "the built program's module was released"
+        );
+        let mut later = key;
+        later.samples = 4;
+        assert!(pipelines.request(device, &later).get().is_some(), "a variant after the settle still builds");
+        assert_eq!(crate::shader_cache::parses(device, &source), 1, "its module was parsed once more");
     }
 }
