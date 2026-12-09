@@ -1267,7 +1267,12 @@ impl<'a> PathTracer<'a> {
     }
 
     /// [`PathTracer::accumulate`] over [`Prepared`] inputs.
-    fn accumulate_prepared(&self, pages: &[&Page], plan: Plan, prepared: Prepared<'_>) -> Result<Done> {
+    fn accumulate_prepared(
+        &self,
+        pages: &[&Page],
+        plan: Plan,
+        prepared: Prepared<'_>,
+    ) -> Result<Done> {
         let Some(PreparedParts { at, work, sums, prep }) = prepared.0 else {
             return Ok(Done::Sums(pages.iter().map(|p| Accumulator::covered(p)).collect()));
         };

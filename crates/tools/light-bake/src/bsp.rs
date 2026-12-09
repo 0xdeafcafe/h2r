@@ -1133,12 +1133,12 @@ fn bake(input: &BspInput, how: &How, device: &wgpu::Device, queue: &wgpu::Queue)
                 .collect::<Vec<Option<crate::accumulate::BakedPage>>>()
         };
         let baked: Vec<Option<crate::accumulate::BakedPage>> = match (&path_tracer, prepared) {
-            (Some(p), Some(prepared)) => match
-                prepared.and_then(|made| p.bake_pages_prepared(&refs, tier.plan(), made))
-            {
-                Ok(b) => b.into_iter().map(Some).collect(),
-                Err(_) => alone(p),
-            },
+            (Some(p), Some(prepared)) => {
+                match prepared.and_then(|made| p.bake_pages_prepared(&refs, tier.plan(), made)) {
+                    Ok(b) => b.into_iter().map(Some).collect(),
+                    Err(_) => alone(p),
+                }
+            }
             (Some(p), None) => match p.bake_pages(mesh, &refs, tier.plan()) {
                 Ok(b) => b.into_iter().map(Some).collect(),
                 Err(_) => alone(p),

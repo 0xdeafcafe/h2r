@@ -255,9 +255,9 @@ struct Made {
     void: Vec<u32>,
 }
 
-/// Rays a batch holds at most. A batch is a run of whole texels, so a
-/// batch of the most a texel can fill it with
-/// ([`batch_texels`]) never goes over.
+/// Rays a batch holds at most. A batch is a run of whole texels and
+/// [`batch_texels`] takes the most whose rays can fill it, so a batch
+/// never goes over.
 pub(crate) const BATCH_RAYS: usize = BATCH;
 
 /// Texels a batch takes at most, whatever share of a texel's `rays` it
@@ -283,7 +283,10 @@ fn make_rays(
 ) -> Made {
     let part = |range: Range<usize>| -> Made {
         let mut rays = Vec::new();
-        let (mut traced, mut void) = (Vec::with_capacity(range.len()), Vec::with_capacity(range.len()));
+        let (mut traced, mut void) = (
+            Vec::with_capacity(range.len()),
+            Vec::with_capacity(range.len()),
+        );
         for &Spot { page: k, at, .. } in &list[range] {
             let page = pages[k as usize];
             let w = page.size[0];
@@ -294,7 +297,9 @@ fn make_rays(
         Made { rays, traced, void }
     };
     let runs = range.len().div_ceil(MAKE_RUN);
-    let parts = par_map(runs, |i| part(range.start + i * MAKE_RUN..(range.start + (i + 1) * MAKE_RUN).min(range.end)));
+    let parts = par_map(runs, |i| {
+        part(range.start + i * MAKE_RUN..(range.start + (i + 1) * MAKE_RUN).min(range.end))
+    });
     let mut out = Made {
         rays: Vec::with_capacity(range.len() * params.rays as usize),
         traced: Vec::with_capacity(range.len()),
@@ -322,7 +327,13 @@ struct Flight {
 /// One batch's hits counted into its texels' `counts`: the batch's texels
 /// are `list`, their ray and void counts `traced` and `void`, their hits
 /// `records`, a texel's rays at its running offset.
-fn count_hits(list: &[Spot], traced: &[u32], void: &[u32], records: &[Record], counts: &mut [Vec<Count>]) {
+fn count_hits(
+    list: &[Spot],
+    traced: &[u32],
+    void: &[u32],
+    records: &[Record],
+    counts: &mut [Vec<Count>],
+) {
     let mut at = 0usize;
     for ((spot, &n), &v) in list.iter().zip(traced).zip(void) {
         let c = &mut counts[spot.page as usize][spot.at as usize];
@@ -391,7 +402,15 @@ pub fn visibility_pages_timed(
     for (b, batch) in list.chunks(stride).enumerate() {
         crate::pace::progress(b, list.len().div_ceil(stride));
         let at = Instant::now();
-        let made = make_rays(mesh, pages, &list, b * stride..b * stride + batch.len(), d, basis, params);
+        let made = make_rays(
+            mesh,
+            pages,
+            &list,
+            b * stride..b * stride + batch.len(),
+            d,
+            basis,
+            params,
+        );
         times.make += at.elapsed();
         times.rays += made.rays.len() as u64;
         // The next batch grouped while this one is made; the batch before
