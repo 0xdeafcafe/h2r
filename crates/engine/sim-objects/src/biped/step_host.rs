@@ -198,6 +198,13 @@ pub fn pill_of(bipd: &Bipd, origin: [f32; 3], crouch: f32) -> Pill {
 const LOOK: f32 = 0.25;
 /// The gap at which a sphere counts as touching what it swept into.
 const TOUCH: f32 = 2e-3;
+/// How far under its feet the ground probe looks for a floor ([`prepare`]).
+/// A sweep stops a pill up to [`TOUCH`] short of a surface and the slide
+/// leaves [`pill::SKIN`], so a probe of only [`pill::TOUCH`] misses a pill
+/// the sweep just rested (a slope, an edge): the step then finds no ground,
+/// and with none kept answers unported to Halo 2's physics. Havok keeps
+/// contact points within its collision tolerance, which is wider than this.
+pub const GROUND_MARGIN: f32 = 0.02;
 /// The least a sweep advances along or away from a surface it touches.
 const MIN_ADVANCE: f32 = 0.05;
 /// The rounds a sweep takes before it stops advancing (a move of a metre
@@ -369,7 +376,7 @@ pub async fn prepare<H: BipedHost>(host: &mut H, object: u32) -> Option<Prepared
     let pill = bipd.as_deref().map(|b| pill_of(b, position, crouch));
     let contacts = match &pill {
         Some(p) => {
-            let found = contacts_of(host, p, pill::TOUCH).await;
+            let found = contacts_of(host, p, GROUND_MARGIN).await;
             Some(Contacts {
                 origin_z: position[2],
                 reference: core(host, object, ObjectCore::UP),
@@ -1083,6 +1090,22 @@ mod tests {
         near(crouched.top[2], 0.7, 1e-6);
         let half = pill_of(&bipd(), [0.0; 3], 0.5);
         near(half.top[2], 0.95, 1e-6);
+    }
+
+    #[test]
+    fn a_pill_the_sweep_rested_a_little_above_the_floor_still_has_its_ground_contact() {
+        // The sweep stops a pill up to `TOUCH` short of a surface, more than
+        // the contact tolerance of `pill::TOUCH`: it must still stand.
+        assert!(GROUND_MARGIN > TOUCH + pill::SKIN, "the probe reaches past where a sweep rests");
+        let (mut f, o) = standing(TOUCH);
+        let p = block_on(prepare(&mut f, o)).expect("the fake runs a move");
+        let c = p.contacts.expect("contacts");
+        assert_eq!(c.points.len(), 1, "a pill {TOUCH} above the floor stands on it");
+        assert_eq!(c.points[0].normal, [0.0, 0.0, 1.0]);
+        // Well above the margin it is in the air.
+        let (mut f, o) = standing(2.0 * GROUND_MARGIN);
+        let p = block_on(prepare(&mut f, o)).expect("the fake runs a move");
+        assert!(p.contacts.expect("contacts").points.is_empty());
     }
 
     #[test]
