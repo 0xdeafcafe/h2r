@@ -270,7 +270,17 @@ pub fn carry_cap(v: Vec3, c: &GroundCarry) -> Vec3 {
 /// follows when the host filled `ground_carry`.
 pub fn tick(n: &Numbers, m: &mut Motion, normal: Vec3) -> Result<(), &'static str> {
     let g = m.ground_velocity;
-    let on_ground = Motion { velocity: [0, 1, 2].map(|i| m.velocity[i] - g[i]), ..*m };
+    let mut relative = [0, 1, 2].map(|i| m.velocity[i] - g[i]);
+    // Havok's contact stops what presses into the ground, so the solve starts
+    // from a velocity with no part into it. The port's move cuts a pressed
+    // velocity only where it meets the ground; without this the push of one
+    // tick is the next tick's start and the press grows by the push each
+    // tick the move does not stop it.
+    let into = relative[0].mul_add(normal[0], relative[1].mul_add(normal[1], relative[2] * normal[2]));
+    if into < 0.0 {
+        relative = [0, 1, 2].map(|i| relative[i] - normal[i] * into);
+    }
+    let on_ground = Motion { velocity: relative, ..*m };
     let v = solve(n, &on_ground, animation_velocity(m), speed_scale(m), normal)?;
     let v = [0, 1, 2].map(|i| v[i] + g[i]);
     m.crouch += crouch_step(n, m.crouch, m.crouch_held);

@@ -422,3 +422,20 @@ fn a_ground_tick_that_lands_sets_the_landing_class_and_length() {
     let o = h.store.get(7).unwrap();
     assert_eq!((o.landing_kind, o.landing_ticks), (crate::state::LandingKind::Soft, 9));
 }
+
+#[test]
+fn a_biped_standing_on_a_slope_presses_into_it_by_the_push_and_no_more_however_long() {
+    // The slope of the hop on Valhalla: a unit normal tilted off up.
+    let mut normal = [-0.147, 0.066, 0.987];
+    let l = length(normal);
+    normal = normal.map(|c| c / l);
+    let n = numbers();
+    let mut m = Motion { ground_normal: Some(normal), ..Motion::default() };
+    for tick_no in 0..60 {
+        tick(&n, &mut m, normal).unwrap();
+        let into = dot(m.velocity, normal);
+        near(into, -PUSH_STANDING.0, 1e-4);
+        let along = [0, 1, 2].map(|i| m.velocity[i] - normal[i] * into);
+        assert!(length(along) < 1e-4, "tick {tick_no}: slides along the slope: {along:?}");
+    }
+}
