@@ -111,6 +111,9 @@ pub mod map_load;
 pub mod device_state;
 pub mod guest_entries;
 pub mod game_random;
+/// The window lens on the view end's projection words, and the session's
+/// fit for the cameras the Rust view end projects.
+pub mod lens_fit;
 #[cfg(feature = "native-render")]
 pub mod one_frame;
 #[cfg(feature = "native-render")]

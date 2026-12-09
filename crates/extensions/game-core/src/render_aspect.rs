@@ -123,11 +123,6 @@ fn starting_lens(factor: f32) -> render_bridge::scene_step::VisibilityLens {
     }
 }
 
-// 0x2fd90 reserves 0x74 stack bytes. After its call to 0x2fb70 (the hook
-// runs at 0x2fda3, whose stack is the continuation's), +0x54 holds the X/Y biases, X/Y scales and four tangent bounds.
-// The matrix and the CPU pixel scale use the biases and scales, the
-// frustum the bounds. Keep the vertical lens and the centre of an
-// off-axis window.
 /// What [`fit_view_projection`] did with one call of the projection terms.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Fit {
@@ -140,11 +135,23 @@ enum Fit {
     Unchanged,
 }
 
-fn fit_view_projection(mem: &mut impl GuestMemory, esp: u32, factor: f32, gather: f32) -> Fit {
+/// The lens a displayed camera takes through a window at `factor` over the
+/// gather lens at `gather`: `Some(frustum)` when its terms are fittable,
+/// `None` for a window of the retail lens's own shape or terms that are
+/// not usable. The guest's hook and the Rust view end's fit
+/// ([`ViewFit`]) both ask it.
+fn lens_terms(factor: f32, gather: f32) -> Option<f32> {
     let usable = |v: f32| v.is_finite() && v > 0.0;
     if !usable(factor) || !usable(gather) || (factor == 1.0 && gather >= 1.0) {
-        return Fit::Unchanged;
+        return None;
     }
+    Some(frustum_factor(factor, gather))
+}
+
+fn fit_view_projection(mem: &mut impl GuestMemory, esp: u32, factor: f32, gather: f32) -> Fit {
+    let Some(frustum) = lens_terms(factor, gather) else {
+        return Fit::Unchanged;
+    };
     let Some(caller) = esp.checked_add(0x74).and_then(|at| mem.u32(at).ok()) else {
         return Fit::Unchanged;
     };
@@ -155,61 +162,96 @@ fn fit_view_projection(mem: &mut impl GuestMemory, esp: u32, factor: f32, gather
         0x0001_3cc0 if mem.u32(0x0046_701c).ok() == Some(0) => {}
         _ => return Fit::Caller(caller),
     }
-    widen_terms(mem, esp, factor, frustum_factor(factor, gather)).map_or(Fit::Unchanged, |()| Fit::Applied)
+    widen_terms(mem, esp, factor, frustum).map_or(Fit::Unchanged, |()| Fit::Applied)
 }
 
-/// The factor on the guest's tangent bounds for a window at `factor` and
-/// the gather lens at `gather`: the gather lens, the window's own when it
-/// is the wider, and never narrower than the guest's lens. A window
-/// within rounding of the gather lens takes the gather lens exactly.
-fn frustum_factor(factor: f32, gather: f32) -> f32 {
-    let frustum = if factor < gather * (1.0 - 1e-4) { factor } else { gather };
-    frustum.min(1.0)
+/// The fit for the cameras the Rust view end projects
+/// (`render_bridge::one_frame`, `projection::finish_fitted`): the rule the
+/// guest's hook applies at `VIEW_PROJECTION_TERMS` ([`fit_view_projection`]),
+/// asked per view with the lens the view selected (`select the GPU
+/// projection`). Every camera the view end projects for a game view is one
+/// the hook recognises (the view's active camera and its displayed copy),
+/// so there is no caller to test. On a fit the sink is told the camera now
+/// projects through the window's lens
+/// ([`UiLayoutSink::set_camera_projection_factor`]), so nothing widens
+/// after it, and the gather is told to take the fitted camera itself
+/// (`scene_step::set_camera_fitted`): its terms are the width the display
+/// supplement gave the retail one. The hook's own guest lens (a 12:5
+/// gather over the fitted camera) is not asked of the Rust flood.
+#[cfg(feature = "desktop-runtime")]
+struct ViewFit {
+    lens: Arc<AtomicU32>,
+    gather: Arc<AtomicU32>,
+    projected: Arc<AtomicBool>,
+    sink: Arc<dyn UiLayoutSink>,
 }
 
-// The projection's bias and scale take the window's `factor`: they make
-// the matrix and the CPU pixel scale. The tangent bounds take `frustum`:
-// the portal walk and the object planes are built from them, so the
-// guest lists what the gather lens holds while it draws the window's.
+#[cfg(feature = "desktop-runtime")]
+impl render_bridge::lens_fit::LensFit for ViewFit {
+    fn decide(&self, mem: &dyn GuestMemory) -> render_bridge::lens_fit::Decision {
+        use render_bridge::lens_fit::Decision;
+        // The players' globals are the sim's (`render_bridge::sim_view`).
+        let networked = render_bridge::sim_view::with_sim_owned(mem, crate::render_rng::networked);
+        if networked {
+            return Decision::Networked;
+        }
+        let (factor, gather) = (
+            f32::from_bits(self.lens.load(Ordering::Relaxed)),
+            f32::from_bits(self.gather.load(Ordering::Relaxed)),
+        );
+        match lens_terms(factor, gather) {
+            Some(frustum) => Decision::Fit { factor, frustum },
+            None => Decision::Unchanged,
+        }
+    }
+
+    fn applied(&self, factor: f32, _frustum: f32) {
+        self.projected.store(true, Ordering::Relaxed);
+        self.sink.set_camera_projection_factor(factor);
+        render_bridge::scene_step::set_camera_fitted(true);
+    }
+}
+
+use render_bridge::lens_fit::frustum_factor;
+
+// 0x2fd90 reserves 0x74 stack bytes. After its call to 0x2fb70 (the hook
+// runs at 0x2fda3, whose stack is the continuation's), +0x54 holds the X/Y
+// biases, X/Y scales and four tangent bounds.
+// The matrix and the CPU pixel scale use the biases and scales, the
+// frustum the bounds. Keep the vertical lens and the centre of an
+// off-axis window.
+/// The projection's bias and scale take the window's `factor`: they make
+/// the matrix and the CPU pixel scale. The tangent bounds take `frustum`:
+/// the portal walk and the object planes are built from them, so the
+/// guest lists what the gather lens holds while it draws the window's.
+/// The rewrite is `render_bridge::lens_fit::fit_words`, the one the Rust
+/// view end applies to the builder's own words.
 fn widen_terms(mem: &mut impl GuestMemory, esp: u32, factor: f32, frustum: f32) -> Option<()> {
     let at = esp.checked_add(0x54)?;
-    let mut words = [0u8; 24];
-    mem.read(at, &mut words).ok()?;
-    let get = |i: usize| f32::from_le_bytes(words[i..i + 4].try_into().unwrap());
-    let (bias, scale, left, right) = (get(0), get(8), get(16), get(20));
-    let centre = (left + right) * 0.5;
-    let half = (right - left) * 0.5 / frustum;
-    let horizontal = canvas_fit::horizontal_term(factor);
-    let terms = [bias * horizontal, scale * horizontal, centre - half, centre + half];
-    if !terms.iter().all(|v| v.is_finite()) || terms[1] <= 0.0 || terms[2] >= terms[3] {
+    let mut bytes = [0u8; 24];
+    mem.read(at, &mut bytes).ok()?;
+    // The vertical bounds are read and written by a window narrower than
+    // 4:3 alone (`fit_words`'s vertical terms).
+    let vertical = canvas_fit::vertical_term(factor) < 1.0;
+    let mut extra = [0u8; 8];
+    if vertical {
+        mem.read(at + 24, &mut extra).ok()?;
+    }
+    let mut words = [0u32; 8];
+    for (word, slot) in words.iter_mut().zip(bytes.chunks_exact(4).chain(extra.chunks_exact(4))) {
+        *word = u32::from_le_bytes(slot.try_into().unwrap());
+    }
+    if !render_bridge::lens_fit::fit_words(&mut words, factor, frustum) {
         return None;
     }
-    for (i, value) in [0, 8, 16, 20].into_iter().zip(terms) {
-        words[i..i + 4].copy_from_slice(&value.to_le_bytes());
+    for (word, slot) in words.into_iter().zip(bytes.chunks_exact_mut(4).chain(extra.chunks_exact_mut(4))) {
+        slot.copy_from_slice(&word.to_le_bytes());
     }
-    // A window narrower than 4:3 grows the vertical lens: the Y bias and
-    // scale (words 1 and 3) and the vertical tangent bounds (words 6 and 7)
-    // take the vertical term, the horizontal ones stay retail.
-    let vertical = canvas_fit::vertical_term(factor);
-    if vertical < 1.0 {
-        let mut extra = [0u8; 8];
-        mem.read(at + 24, &mut extra).ok()?;
-        let get = |b: &[u8], i: usize| f32::from_le_bytes(b[i..i + 4].try_into().unwrap());
-        let (top, bottom) = (get(&extra, 0), get(&extra, 4));
-        let centre = (top + bottom) * 0.5;
-        let half = (bottom - top) * 0.5 / vertical;
-        let terms = [get(&words, 4) * vertical, get(&words, 12) * vertical, centre - half, centre + half];
-        if !terms.iter().all(|v| v.is_finite()) || terms[1] <= 0.0 || terms[2] >= terms[3] {
-            return None;
-        }
-        for (i, value) in [4, 12].into_iter().zip(terms) {
-            words[i..i + 4].copy_from_slice(&value.to_le_bytes());
-        }
-        extra[0..4].copy_from_slice(&terms[2].to_le_bytes());
-        extra[4..8].copy_from_slice(&terms[3].to_le_bytes());
+    mem.write(at, &bytes).ok()?;
+    if vertical {
         mem.write(at + 24, &extra).ok()?;
     }
-    mem.write(at, &words).ok()
+    Some(())
 }
 
 /// The aspect the ocean's grid setup (`0x0003ca90`) has stored at
@@ -712,6 +754,12 @@ impl Feature for RenderAspect {
                     sink.set_projection_factor(factor);
                     #[cfg(feature = "desktop-runtime")]
                     render_bridge::scene_step::set_visibility_lens(starting_lens(factor));
+                    // The view end fits this view's camera when it opens it
+                    // (`ViewFit`), or leaves it to the lens above.
+                    #[cfg(feature = "desktop-runtime")]
+                    if guest_lens {
+                        render_bridge::scene_step::set_camera_fitted(false);
+                    }
                 },
             )
             // Reads this view's guest memory and tells the sink, as the
@@ -721,6 +769,17 @@ impl Feature for RenderAspect {
         }
 
         if guest_lens {
+            // The Rust view end projects a game view's displayed camera
+            // itself (`one_frame::game::open_view`), so the guest's own
+            // `0x0002fd90` and its hook below are not reached for it: the
+            // same rule fits it there, through [`ViewFit`].
+            #[cfg(feature = "desktop-runtime")]
+            render_bridge::lens_fit::set_fit(Some(Arc::new(ViewFit {
+                lens: view_lens.clone(),
+                gather: view_gather.clone(),
+                projected: projected.clone(),
+                sink: self.sink.clone(),
+            })));
             // The ocean's grid takes the lens the view is displayed through
             // (`widen_ocean_grid`): the fitted guest camera's, or on a view
             // the fit left retail (several machines, another caller) the

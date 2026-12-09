@@ -55,8 +55,8 @@ The guest builds its projection for 640x480 (builder at `0x0002fb70`, retail wid
 | Piece | Rule |
 |---|---|
 | Horizontal field of view | `2 * atan(tan(v / 2) * a)` for vertical `v` and presented aspect `a` |
-| Window lens | the projection's bias and scale take the window's aspect (`widen_terms`, `VIEW_PROJECTION_TERMS` in `crates/extensions/game-core/src/render_aspect.rs`) |
-| Gather lens | the visibility, portal and object bounds take a fixed 12:5 frustum (`GATHER_ASPECT`), so every window up to 12:5 lists and draws the same clusters and objects |
+| Window lens | the projection's bias and scale take the window's aspect (`render_bridge::lens_fit::fit_words`, by the Rust view end's `projection::finish_fitted` and at `VIEW_PROJECTION_TERMS` in `crates/extensions/game-core/src/render_aspect.rs`) |
+| Gather lens | the portal and object bounds take a fixed 12:5 frustum (`GATHER_ASPECT`); the Rust view end's visibility gathers through the window's own lens, the fitted camera itself (`scene_step::camera_fitted`) |
 | Ocean grid | the camera-attached `water_ocean` grid widens to the lens that displays the view, fitted camera or per-draw lens (`widen_ocean_grid`) |
 | Wider than 12:5 | the window's own bounds; objects outside the gather lens come from the display supplement |
 | Networked, lockstep, input tape | the retail terms stay |

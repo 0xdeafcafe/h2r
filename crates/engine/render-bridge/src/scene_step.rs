@@ -116,6 +116,12 @@ struct Step {
 }
 
 static STEP: Mutex<Option<Step>> = Mutex::new(None);
+/// The view end fitted the open view's camera to the window
+/// (`one_frame::game::projection::finish_fitted`): its terms are the lens
+/// the view draws through, so the gather needs no other
+/// ([`game_record`]). An atomic, not the step's: the view end sets it
+/// while it holds the execution context, and takes no lock there.
+static CAMERA_FITTED: AtomicBool = AtomicBool::new(false);
 static PRESENT_READY: AtomicBool = AtomicBool::new(false);
 static LAST: Mutex<Option<Arc<FrameScene>>> = Mutex::new(None);
 static SEALED: AtomicU64 = AtomicU64::new(0);
@@ -205,6 +211,20 @@ pub fn count_ocean_grid(widened: bool) {
 
 pub fn set_visibility_lens(lens: VisibilityLens) {
     with_step(|step| step.visibility_lens = lens);
+}
+
+/// Whether the view end fitted the open view's camera to the window
+/// ([`set_camera_fitted`]). Set for the view and cleared where the view
+/// begins, as the lens the view starts with is.
+pub fn camera_fitted() -> bool {
+    CAMERA_FITTED.load(Ordering::Relaxed)
+}
+
+/// Says whether the view end fitted the open view's camera to the window.
+/// A fitted camera's terms are the lens the view draws through, so
+/// [`game_record`]'s gather takes the camera itself.
+pub fn set_camera_fitted(fitted: bool) {
+    CAMERA_FITTED.store(fitted, Ordering::Relaxed);
 }
 
 /// The head-look offset the head-look glue publishes each view
@@ -470,6 +490,10 @@ pub(crate) fn game_record(mem: &dyn GuestMemory, key: ViewKey, camera: Camera,
         let cover = eyes.as_ref().map(native_render::immersive::cover);
         let gather_camera = match step.visibility_lens {
             _ if cover.is_some() => cover.unwrap_or(camera),
+            // The view's camera already takes the window's lens: the same
+            // width the display supplement gave the retail one, on the camera
+            // every stage draws with.
+            _ if camera_fitted() => camera,
             VisibilityLens::Display(factor) => native_render::camera::display_camera(camera, factor),
             VisibilityLens::Guest { frustum, .. } => native_render::camera::display_camera(camera, frustum),
             VisibilityLens::Retail => camera,
