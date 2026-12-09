@@ -402,6 +402,70 @@ fn disc_guardian_enters_and_builds_under_both_sandboxes() {
     }
 }
 
+/// The disc tier over every multiplayer map: each imports, is entered,
+/// and builds under every sandbox the store offers (halo2 always). The
+/// failures are gathered and printed as one table before the test fails,
+/// so one run names every map's state.
+#[test]
+#[cfg(unix)]
+#[ignore = "reads the Halo 3 and Halo 2 discs ($H3_ISO, $H2_DISC) and a store with Halo 2 extracted ($H2_TAGS); imports all eleven maps"]
+fn disc_every_map_enters_and_builds_under_each_sandbox() {
+    use workspace::level_sandbox::{build_file, level_ref};
+    use workspace::sandbox::{checkout_dirs, read_dirs, resolve_in};
+    let (Some(iso), Some(h2)) = (iso(), h2_disc()) else {
+        eprintln!("skipped: no Halo 3 or Halo 2 disc (set H3_ISO, H2_DISC)");
+        return;
+    };
+    let extracted = std::env::var_os("H2_TAGS")
+        .map(PathBuf::from)
+        .unwrap_or_else(|| content::store::tags_root(&content::store::default_data_root()));
+    if !crate::h1_store_import::halo2_extracted(&extracted) {
+        eprintln!("skipped: no Halo 2 extracted at {} (set H2_TAGS)", extracted.display());
+        return;
+    }
+    let data = tempfile::tempdir().unwrap();
+    let root = content::store::tags_root(data.path());
+    linked_store(&extracted, &root);
+    let maps = s(&RETAIL_MULTIPLAYER);
+    let content = crate::repo_root().join("content");
+    let req = Request { iso: &iso, data: data.path(), h2_disc: &h2, maps: &maps, content: &content, force: false, dry_run: false, verbose: false };
+    let sum = import(&req, &mut |l| eprintln!("{l}")).unwrap();
+    let dirs = checkout_dirs(&crate::repo_root()).unwrap();
+    let set = resolve_in(read_dirs(&dirs).unwrap(), &root).unwrap();
+    let mut rows = Vec::new();
+    let mut bad = 0;
+    for m in &sum.maps {
+        if let Some(why) = &m.failed {
+            rows.push(format!("{:<10} import FAILED: {why}", m.stem));
+            bad += 1;
+            continue;
+        }
+        if !m.level.entered {
+            rows.push(format!("{:<10} REFUSED: {:?}", m.stem, m.level.refused));
+            bad += 1;
+            continue;
+        }
+        let level = level_ref(&root, &m.stem).unwrap();
+        let mut cells = vec![format!("{:<10} entered, {} losses", m.stem, m.losses.len())];
+        for sandbox in ["halo2", "halo1", "halo3"] {
+            if set.get(sandbox).is_none() {
+                cells.push(format!("{sandbox} not offered"));
+                continue;
+            }
+            match build_file(&root, &set, &level, sandbox) {
+                Ok(b) => cells.push(format!("{sandbox} {:.1} MiB {} tags {} swapped {} dropped", b.bytes.len() as f64 / f64::from(1 << 20), b.tags, b.applied.swapped, b.applied.dropped)),
+                Err(e) => {
+                    cells.push(format!("{sandbox} FAILED: {e}"));
+                    bad += 1;
+                }
+            }
+        }
+        rows.push(cells.join(" | "));
+    }
+    eprintln!("\n{}", rows.join("\n"));
+    assert_eq!(bad, 0, "{bad} map or sandbox failures:\n{}", rows.join("\n"));
+}
+
 /// A Halo 3 cache header (`head`, version 11, `foot`) of map type `kind`
 /// (`+0x13c`): what the disc listing reads of each map.
 fn h3_header(kind: i16) -> Vec<u8> {
