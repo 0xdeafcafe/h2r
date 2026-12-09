@@ -1106,19 +1106,24 @@ pub fn bake_memory(store: &Store) -> &'static str {
         .map_or("balanced", |c| c.name)
 }
 
-/// Whether the game bakes, in the background from launch, the lightmaps
-/// of every disc map whose bundle for its state is missing
+/// Whether the game bakes on its own: from launch, in the background, the
+/// lightmaps of every disc map whose bundle for its state is missing
 /// (docs/engine/native-render/lighting/gpu-lightmaps.md, "Rebuild at
-/// launch"). On by default; Off plans nothing at the next launch, and
-/// turned off while it runs stops the bake under way (it carries on when
-/// turned on again or at the next launch).
+/// launch"), and, under Lighting Dynamic, the bounce light of the map on
+/// screen (docs/engine/native-render/lighting/dynamic-live-gi.md, "Before
+/// the bounce exists"). Off by default: nothing is planned at launch and
+/// Dynamic stays on its no-bake path. Turned off while a rebuild runs stops
+/// the bake under way (it carries on when turned on again or at the next
+/// launch). A `lighting.rebake` or `h2 lighting lightmaps` that is asked
+/// for bakes whatever the setting.
 pub static BACKGROUND_REBUILD: Def = Def {
     key: "lighting.background_rebuild",
     label: "Rebuild Lighting in the Background",
-    help: "Bakes new lighting for every map whose lighting is missing or out of date, \
-           in the background from launch: full speed in the menus, gently while you \
-           play. A map shows its original lighting until its own is ready. Off bakes \
-           nothing on its own; turned off while it runs, the bake under way stops.",
+    help: "Bakes new lighting in the background: every map whose lighting is \
+           missing or out of date, from launch, and the bounce light of the \
+           map you are on under Dynamic. A map shows its original lighting \
+           until its own is ready. Off (the default) bakes nothing on its \
+           own; turned off while it runs, the bake under way stops.",
     kind: Kind::Choice(&[
         Choice {
             value: 1,
@@ -1131,7 +1136,7 @@ pub static BACKGROUND_REBUILD: Def = Def {
             label: "Off",
         },
     ]),
-    default: Value::Int(1),
+    default: Value::Int(0),
     env: Some("H2_LIGHTING_BACKGROUND_REBUILD"),
     flag: None,
     aliases: &[],
@@ -1145,9 +1150,9 @@ pub static BACKGROUND_REBUILD: Def = Def {
     }),
 };
 
-/// [`BACKGROUND_REBUILD`] in `store`: on unless set to Off.
+/// [`BACKGROUND_REBUILD`] in `store`: on unless it is Off, its default.
 pub fn background_rebuild(store: &Store) -> bool {
-    !matches!(store.get(BACKGROUND_REBUILD.key), Some(Value::Int(0)))
+    store.get(BACKGROUND_REBUILD.key).is_some_and(|v| v != Value::Int(0))
 }
 
 /// Every setting, in the order `h2 settings list` shows them.

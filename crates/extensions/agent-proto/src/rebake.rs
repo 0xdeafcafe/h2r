@@ -64,7 +64,8 @@ pub const LIVE_ONLY: &str = "lighting.live_only";
 static REBUILD_OFFERED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
 /// `h2 play` offers the rebuild at launch: the player's own launch bakes
-/// the maps that need it. `h2 serve`, `h2 run` and lab jobs don't, unless
+/// the maps that need it when `lighting.background_rebuild` is on (it is
+/// off by default). `h2 serve`, `h2 run` and lab jobs don't, unless
 /// `H2_LIGHTING_BACKGROUND_REBUILD=on` (`level_light::auto_rebake::opted_in`).
 pub fn offer_rebuild() {
     REBUILD_OFFERED.store(true, std::sync::atomic::Ordering::SeqCst);

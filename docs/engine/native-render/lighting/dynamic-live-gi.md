@@ -45,8 +45,20 @@ facing is exact, a bumped texel's azimuth is not (`xps_lm_live_sun`'s
 The bounce needs the bundle's `.h2lb`, which `h2 lighting lightmaps`
 writes beside a bundle that has a sun (`write_live_bounce`; a bundle of
 the state already on disc but with no `.h2lb` is baked again, not kept).
-The game starts that bake itself, once a BSP, when Dynamic is drawn and the
-active BSP has none (`level_light::dynamic_prep` decides and reports, `game_render::dynamic_prep` starts it; the rebake's child
+The game starts that bake itself, once a BSP, when Dynamic is drawn, the
+active BSP has none, and the game bakes on its own:
+`lighting.background_rebuild` (off by default,
+[switches.md](../../../runtime/switches.md#settings)) is the one switch
+for both this bake and the launch rebuild
+([gpu-lightmaps.md](gpu-lightmaps.md#rebuild-at-launch)).
+
+With it off the BSP stays on the no-bake path below until the setting is
+turned on or a `lighting.rebake` is asked for, and `lighting.state`'s
+`dynamic.state` is `live_only` with the setting named in `dynamic.why`
+(`dynamic.auto_bake` is false). The run can also be held to live light
+only (`--editor-live-only`, `lighting.live_only`), whatever the setting.
+A BSP that may bake has it started when it has none
+(`level_light::dynamic_prep` decides and reports, `game_render::dynamic_prep` starts it; the rebake's child
 process; `lighting.state`'s `dynamic` has its progress and, when Dynamic is
 not live, why).
 

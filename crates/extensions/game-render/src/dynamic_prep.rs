@@ -1,22 +1,27 @@
 //! Lighting Dynamic's own bake, started by the game
-//! (docs/engine/native-render/lighting/dynamic-live-gi.md, "Made on its
-//! own"): a BSP drawn under Dynamic with no live-bounce file has that bake
-//! run beside the game, once, through the rebake (`lightmap_state::rebake`,
-//! `rebake_job`). The game thread only looks up a set: [`frame`] is a lock
-//! and a lookup. What it decides by and what `lighting.state` says
-//! ([`status`]) are `level_light::dynamic_prep`'s.
+//! (docs/engine/native-render/lighting/dynamic-live-gi.md, "Before the
+//! bounce exists"): a BSP drawn under Dynamic with no live-bounce file has
+//! that bake run beside the game, once, through the rebake
+//! (`lightmap_state::rebake`, `rebake_job`), when the game bakes on its own
+//! (`lighting.background_rebuild`, `crate::auto_rebake::enabled`). The game
+//! thread only looks up a set: [`frame`] is a lock and a lookup. What it
+//! decides by and what `lighting.state` says ([`status`]) are
+//! `level_light::dynamic_prep`'s.
 use serde_json::{Value, json};
 
 pub(crate) use level_light::dynamic_prep::chosen;
 
 /// Once a walk, from the sun's frame: notes the Lighting drawn and, under
 /// Dynamic, starts the bake of the active BSP when it has no live bounce
-/// file and none was tried.
+/// file, none was tried, and the game bakes on its own.
 pub(crate) fn frame(dynamic: bool) {
     level_light::dynamic_prep::set_chosen(dynamic);
-    // Live light only: Dynamic stays on the no-bake path and never starts
-    // the bounce bake (a live bounce file already there still draws).
-    if !dynamic || level_light::dynamic_prep::live_only() {
+    level_light::dynamic_prep::set_auto_bake(crate::auto_rebake::enabled());
+    // Live light only, or the game bakes nothing on its own
+    // (`lighting.background_rebuild` off, its default): Dynamic stays on
+    // the no-bake path and never starts the bounce bake (a live bounce
+    // file already there still draws).
+    if !dynamic || level_light::dynamic_prep::live_only() || !crate::auto_rebake::enabled() {
         return;
     }
     let Some(a) = crate::lightmap_state::active_live() else { return };
@@ -46,6 +51,7 @@ pub(crate) fn frame(dynamic: bool) {
 pub(crate) fn status() -> Value {
     let job = crate::rebake_job::state();
     let active = crate::lightmap_state::active_live();
+    level_light::dynamic_prep::set_auto_bake(crate::auto_rebake::enabled());
     level_light::dynamic_prep::status(&job, active.as_ref())
 }
 
@@ -82,5 +88,20 @@ mod tests {
         let v = super::live_only_method(serde_json::json!({"on": false})).unwrap();
         assert_eq!(v["live_only"], false);
         assert!(super::live_only_method(serde_json::json!({"on": 3})).is_err());
+    }
+
+    /// The gate: with the setting off (`lighting.background_rebuild`, its
+    /// default) `frame` returns before the bake's start, so no BSP is ever
+    /// marked tried, and notes that the game bakes nothing on its own.
+    #[test]
+    fn the_setting_off_never_starts_the_bounce_bake() {
+        super::set_live_only(false);
+        crate::auto_rebake::set_enabled_for_test(false);
+        super::frame(true);
+        assert!(!level_light::dynamic_prep::tried("ascension", 0));
+        assert!(!level_light::dynamic_prep::auto_bake());
+        crate::auto_rebake::set_enabled_for_test(true);
+        super::frame(true);
+        assert!(level_light::dynamic_prep::auto_bake());
     }
 }

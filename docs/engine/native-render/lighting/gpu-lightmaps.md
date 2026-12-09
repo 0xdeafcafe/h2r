@@ -704,7 +704,10 @@ not a lab job, which sets `H2_LAB_JOB_ID`), or any game with a `BakeEnv` and
 `H2_LIGHTING_BACKGROUND_REBUILD=on` (`h2 serve`, `h2 run`;
 `auto_rebake::opted_in`), with the
 `lighting.background_rebuild` setting on (the Display page's Rebuild
-Lighting in the Background row, on by default;
+Lighting in the Background row, off by default: the one switch for what the
+game bakes on its own, which also lets Lighting Dynamic bake the bounce
+light of the map on screen,
+[dynamic-live-gi.md](dynamic-live-gi.md#before-the-bounce-exists);
 [switches.md](../../../runtime/switches.md#settings)) bakes, in the
 background, every disc map's BSPs that have no bundle of their state, and
 every converted level (a game's own levels, "Converted levels" below) whose
