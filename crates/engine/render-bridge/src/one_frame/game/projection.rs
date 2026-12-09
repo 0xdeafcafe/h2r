@@ -343,13 +343,61 @@ fn refused(r: Refusal) -> Cause {
 /// and the clip rows `+0x78..0xb8`, whose depth row takes the camera's
 /// plane `+0x48..0x54` through the inverse when `+0x40` is 0.
 pub fn finish(mem: &mut dyn GuestMemory, local: u32, esp: u32, mxcsr: u32, x87_control: u16) -> Result<Finished, Cause> {
+    project(mem, local, esp, mxcsr, x87_control, false)
+}
+
+/// [`finish`] for a game view's cameras, its active one and its displayed
+/// copy: the same body, and the session's lens fit
+/// (`render_bridge::lens_fit`) on the eight words the view end copies on,
+/// where the builder has just left them in its frame at `output + 0x20`
+/// (the guest's own body carries them at `esp + 0x54`, where a hook fits
+/// them). So the camera matrix, the CPU pixel scale and the bounds take
+/// the window's lens, and a resize or fullscreen change reaches the
+/// picture at the view that follows it. The active camera's terms are the
+/// ones the view's camera is read with (`scene_extract::layout::camera::read`
+/// takes its `projection_xy` from them), so every stage of the view draws
+/// through the lens fitted here.
+pub fn finish_fitted(mem: &mut dyn GuestMemory, local: u32, esp: u32, mxcsr: u32, x87_control: u16) -> Result<Finished, Cause> {
+    project(mem, local, esp, mxcsr, x87_control, true)
+}
+
+/// The session's fit on a camera's words (`words[8..16]`), its outcome
+/// counted as the guest's hook counts its own (`scene_guest_lens_fit_*`
+/// in `render.scene`).
+fn fit(mem: &dyn GuestMemory, words: &mut [u32; 16]) {
+    use crate::lens_fit::Decision;
+    use crate::scene_step::{GuestFit, count_guest_fit};
+    crate::lens_fit::with_fit(|fit| {
+        let Some(fit) = fit else { return };
+        let outcome = match fit.decide(mem) {
+            Decision::Fit { factor, frustum } => {
+                let Some(eight) = words.get_mut(8..16) else { return };
+                let eight: &mut [u32; 8] = eight.try_into().expect("eight projection words");
+                if crate::lens_fit::fit_words(eight, factor, frustum) {
+                    fit.applied(factor, frustum);
+                    GuestFit::Applied
+                } else {
+                    GuestFit::Unchanged
+                }
+            }
+            Decision::Networked => GuestFit::Networked,
+            Decision::Unchanged => GuestFit::Unchanged,
+        };
+        count_guest_fit(outcome);
+    });
+}
+
+fn project(mem: &mut dyn GuestMemory, local: u32, esp: u32, mxcsr: u32, x87_control: u16, display: bool) -> Result<Finished, Cause> {
     simd_state(mxcsr)?;
     if x87_control != X87_CONTROL {
         return Err("x87");
     }
     let output = esp.wrapping_sub(0x74).wrapping_add(0x34);
-    let built = view_projection::build(&*mem, Call { camera: CAMERA, extents: local, output }, mxcsr, x87_control)
+    let mut built = view_projection::build(&*mem, Call { camera: CAMERA, extents: local, output }, mxcsr, x87_control)
         .map_err(refused)?;
+    if display {
+        fit(&*mem, &mut built.words);
+    }
     let b = |off: u32| built.words[(off as usize - 0x34) / 4];
     let mut g = G(mem);
 
@@ -618,6 +666,8 @@ fn inverse(g: &mut G<'_>, input: u32, output: u32) -> Result<(), Cause> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::sync::Arc;
+    use std::sync::atomic::{AtomicUsize, Ordering};
     use guest_layout::memory::FlatMemory;
     use engine::view_projection::guest as vp;
 
@@ -822,6 +872,81 @@ mod tests {
         assert_eq!(rows[11], -1.0);
         assert_eq!(rows[14], 0.375);
         assert_eq!(r.xmm[7], 0.75f32.to_bits());
+    }
+
+    /// A session's fit for the test: every camera it is asked about takes
+    /// 16:9 through the retail lens, and it counts the fits that held.
+    struct Fit(AtomicUsize);
+
+    impl crate::lens_fit::LensFit for Fit {
+        fn decide(&self, _: &dyn GuestMemory) -> crate::lens_fit::Decision {
+            crate::lens_fit::Decision::Fit { factor: 0.75, frustum: 5.0 / 9.0 }
+        }
+
+        fn applied(&self, _: f32, frustum: f32) {
+            assert_eq!(frustum, 5.0 / 9.0, "told the gather frustum with the factor");
+            self.0.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        }
+    }
+
+    /// Takes the session's fit away when the test ends, panic or not.
+    struct Unfit;
+
+    impl Drop for Unfit {
+        fn drop(&mut self) {
+            crate::lens_fit::set_fit(None);
+        }
+    }
+
+    #[test]
+    fn the_fitted_finish_takes_the_window_lens_and_the_unfitted_one_keeps_retail() {
+        let fit = Arc::new(Fit(AtomicUsize::new(0)));
+        crate::lens_fit::set_fit(Some(fit.clone()));
+        let _unfit = Unfit;
+        let mut m = image();
+        camera(&mut m, [1.0, 0.0, 0.0]);
+        put(&mut m, c(0x40), -0.5);
+        put(&mut m, c(0x44), 1.5);
+        let b = projection(&m).map(f32::from_bits);
+        // The body on its own is not asked, and keeps the retail terms.
+        finish(&mut m, LOCAL, ESP, MXCSR, X87_CONTROL).unwrap();
+        let retail = (words(&m, p(0x68), 4), words(&m, p(0x78), 16), f(&m, p(0xb8)), f(&m, p(0xbc)));
+        assert_eq!(fit.0.load(Ordering::Relaxed), 0, "the unfitted body is not asked");
+        // A game view's camera through the fitted body is.
+        finish_fitted(&mut m, LOCAL, ESP, MXCSR, X87_CONTROL).unwrap();
+        let (bounds, rows, x, y) = (words(&m, p(0x68), 4), words(&m, p(0x78), 16), f(&m, p(0xb8)), f(&m, p(0xbc)));
+        assert_eq!(fit.0.load(Ordering::Relaxed), 1, "the fit is told once");
+        // The X scale takes the window's term, in the camera matrix and in
+        // the CPU pixel scale; the Y ones stand.
+        assert_eq!(rows[0], (b[10] * 0.75).to_bits());
+        assert_eq!(x.to_bits(), (b[10] * 0.75 * b[4] * 0.5).to_bits());
+        assert_eq!(rows[5], retail.1[5]);
+        assert_eq!(y.to_bits(), retail.3.to_bits(), "the vertical pixel scale stands");
+        // Every other word of the camera matrix is the retail one: the
+        // shifts, the empty columns and the depth row.
+        for k in (0..16).filter(|&k| k != 0 && k != 5) {
+            assert_eq!(rows[k], retail.1[k], "clip row word {k}");
+        }
+        // The bounds keep their centre and take the gather lens's half span.
+        let (left, right) = (b[12], b[13]);
+        let centre = (left + right) * 0.5;
+        let half = (right - left) * 0.5 / (5.0 / 9.0);
+        assert_eq!(bounds, [(centre - half).to_bits(), (centre + half).to_bits(), b[14].to_bits(), b[15].to_bits()]);
+
+        // A game of several machines keeps the retail terms, told to nobody.
+        struct Networked;
+        impl crate::lens_fit::LensFit for Networked {
+            fn decide(&self, _: &dyn GuestMemory) -> crate::lens_fit::Decision {
+                crate::lens_fit::Decision::Networked
+            }
+            fn applied(&self, _: f32, _: f32) {
+                panic!("a networked view is not fitted");
+            }
+        }
+        crate::lens_fit::set_fit(Some(Arc::new(Networked)));
+        finish_fitted(&mut m, LOCAL, ESP, MXCSR, X87_CONTROL).unwrap();
+        assert_eq!(words(&m, p(0x78), 16), retail.1, "networked: the camera matrix is the retail one");
+        assert_eq!(words(&m, p(0x68), 4), retail.0, "networked: the bounds are the retail ones");
     }
 
     /// `+0x40` 0: the plane `(−1, 0, 0, d)` through the inverse, `+0x44` 1.

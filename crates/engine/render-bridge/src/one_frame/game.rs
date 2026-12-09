@@ -109,7 +109,11 @@ pub(super) fn publish_camera(mem: &mut dyn GuestMemory, source: u32, fpu: Fpu,
     let extents = stack.wrapping_sub(16);
     projection::update(mem, extents, fpu.mxcsr)
         .unwrap_or_else(|why| panic!("one_frame: camera extents: {why}"));
-    projection::finish(mem, extents, extents, fpu.mxcsr, fpu.x87_control)
+    // The view's camera is read back with the projection this leaves
+    // (`camera::read` takes its `projection_xy` from the terms), so the
+    // window's lens is fitted here, as the guest's hook fits the active
+    // camera's terms (`projection::finish_fitted`).
+    projection::finish_fitted(mem, extents, extents, fpu.mxcsr, fpu.x87_control)
         .unwrap_or_else(|why| panic!("one_frame: view projection: {why}"));
     Ok(camera::read(&crate::native_world::Mem(mem), camera::RENDER_CAMERA)
         .expect("one_frame: unusable render camera"))
@@ -144,7 +148,9 @@ pub(super) fn open_view(mem: &mut dyn GuestMemory, addr: u32, fpu: Fpu, stack: u
     mem.read(addr + record::SCRATCH, &mut display[..record::CAMERA_SIZE as usize])?;
     mem.write(camera::RENDER_CAMERA, &display[..record::CAMERA_SIZE as usize])?;
     let extents = stack.wrapping_sub(16);
-    projection::finish(mem, extents, extents, fpu.mxcsr, fpu.x87_control)
+    // The displayed copy's projection takes the window's lens too, as the
+    // guest's hook fits the saved camera's terms.
+    projection::finish_fitted(mem, extents, extents, fpu.mxcsr, fpu.x87_control)
         .unwrap_or_else(|why| panic!("one_frame: display projection: {why}"));
     mem.read(camera::RENDER_CAMERA, &mut display)?;
     mem.write(crate::view_setup::CONTEXT + 0x18, &display)?;

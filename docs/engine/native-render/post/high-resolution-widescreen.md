@@ -1,7 +1,7 @@
 # High resolution: widescreen projection and the display fit
 
 Status: Built. The window's aspect drives the projection and the UI fit; the gather lens and display supplement keep every window up to 12:5 (and wider with the supplement) showing the same objects.
-Code: `crates/extensions/game-core/src/render_aspect.rs`, `crates/engine/render-bridge/src/ui_layout.rs`. Tests: named per section.
+Code: `crates/extensions/game-core/src/render_aspect.rs`, `crates/engine/render-bridge/src/lens_fit.rs`, `crates/engine/render-bridge/src/ui_layout.rs`. Tests: named per section.
 Switch: HUD layout (`Centered` or `Pinned`), listed in [switches.md](../../../runtime/switches.md#settings).
 
 This page is the detail behind "Widescreen projection" in [high-resolution.md](high-resolution.md). The guest builds its camera for 640x480. The host widens the horizontal terms to the window's aspect, so the picture is Hor+ at any window shape, and fits menus and HUD inside a uniform safe area.
@@ -10,7 +10,7 @@ This page is the detail behind "Widescreen projection" in [high-resolution.md](h
 |---|---|---|
 | Projection rule | horizontal field of view from the vertical one and the presented aspect | the builder at `0x0002fb70` |
 | Exact-mode lens | scales the horizontal clip coordinate of recognised perspective draws | `render_aspect.rs` |
-| Lens fit | widens the guest's own projection terms per view | `VIEW_PROJECTION_TERMS`, `widen_terms` |
+| Lens fit | widens each game view's cameras' projection terms to the window's aspect | `lens_fit::fit_words`, by `projection::finish_fitted` and at `VIEW_PROJECTION_TERMS` (`widen_terms`) |
 | Gather lens | a fixed 12:5 frustum for the visibility, portal and object bounds | `GATHER_ASPECT` |
 | Display supplement | draws what the gather lens leaves out of a wider window | `VisibilityLens::Display` |
 | UI fit | uniform scale in a centred safe area; background art keeps the full view | `render_bridge::ui_layout`, `Device::set_ui_fit` |
@@ -70,18 +70,20 @@ Corner HUD groups can use the fitted rectangle or the viewport edges. If the gam
 
 ## The lens fit
 
-Every session that draws in a window fits the horizontal projection terms in the guest's active and saved display cameras at `VIEW_PROJECTION_TERMS` to the window's aspect, view by view, so a resize or fullscreen change takes effect at the next view. Lockstep and input tapes do not register the fit. A game of more than one machine (System Link, Live, co-op, or a bot's phantom machine; `render_rng::networked`) keeps the retail terms, since its peers simulate the same world through retail cameras. [Determinism](high-resolution.md#determinism) says why the fit leaves the simulation alone.
+Every session that draws in a window fits the projection terms of each game view's cameras, its active one and its displayed copy, to the window's aspect, view by view, so a resize or fullscreen change takes effect at the next view. The Rust view end projects both (`one_frame::game::open_view`, `projection::finish_fitted`, [display.md](../../render-bridge/display.md)): it asks the session's fit (`render_bridge::lens_fit::LensFit`, `render_aspect`'s `ViewFit`) and applies the one rewrite (`lens_fit::fit_words` in `crates/engine/render-bridge/src/lens_fit.rs`) to the eight words the builder has just left. The view's camera is read back with the active camera's terms (`scene_extract::layout::camera::read`), so every stage of the view draws through the lens. The guest's own `0x0002fd90` takes the same rewrite wherever its body projects a displayed camera, through a hook at `VIEW_PROJECTION_TERMS` (`widen_terms`, on the words at `esp + 0x54`): its active and saved cameras in `render_view_scene` and `render_alternate_view`, and the displayed camera a popped nested view rebuilds.
 
-The fit writes two lenses (`widen_terms`):
+Lockstep and input tapes install no fit. A game of more than one machine (System Link, Live, co-op, or a bot's phantom machine; `render_rng::networked`) keeps the retail terms, since its peers simulate the same world through retail cameras. [Determinism](high-resolution.md#determinism) says why the fit leaves the simulation alone.
+
+The fit writes two lenses (`lens_fit::fit_words`):
 
 | Lens | Takes | Feeds |
 |---|---|---|
 | Window lens | the window's aspect, in the projection's bias and scale | the camera matrix and the CPU pixel scale |
 | Gather lens | a fixed 12:5 frustum (`GATHER_ASPECT`) about the same centre, in the four tangent bounds | the root portal bounds, the portal walk and the object planes |
 
-In every window up to 12:5 (4:3, 16:10, 16:9 and the 21:9 monitors: 2560x1080, 3440x1440, 3840x1600) the guest therefore lists, sets up and draws through all of its layers every cluster and object the picture can show, the same ones whatever the window. A window wider than 12:5 (32:9) takes its own aspect for the bounds too (`frustum_factor`); the objects it lists outside the gather lens come from the display supplement ([Determinism](high-resolution.md#determinism), "Object setup"). The cost is the guest's setup and draws for what the gather lens holds outside a narrower window.
+The bounds hold the gather lens in every window up to 12:5 (4:3, 16:10, 16:9 and the 21:9 monitors: 2560x1080, 3440x1440, 3840x1600). A window wider than 12:5 (32:9) takes its own aspect for them too (`frustum_factor`); the objects it lists outside the gather lens come from the display supplement ([Determinism](high-resolution.md#determinism), "Object setup"). The Rust visibility gathers through the window's own lens, the fitted camera itself, so it lists what the picture shows and nothing past it; where the guest's own portal walk and object planes read the bounds, their cost is the setup and draws for what the gather lens holds outside a narrower window.
 
-Every wide view starts with the display supplement's lens. The hook swaps in the guest lens once it has fitted the view, and a view it does not fit keeps the supplement (`starting_lens`). `render.scene`'s `scene_guest_lens_fit_*` counts the hook's calls by outcome: applied, networked, another caller (with the last one's address), unchanged. The site is one instruction past the builder call's continuation, because a return resumes the caller's own code and a hook on a continuation never runs.
+Every wide view starts with the display supplement's lens (`starting_lens`), and a view the fit does not reach keeps it. The Rust view end's fit leaves the gather on the fitted camera itself, the same width the supplement gives the retail one (`scene_step::camera_fitted`, an atomic: the view end takes no lock there); the hook swaps in the guest lens (`VisibilityLens::Guest`). `render.scene`'s `scene_guest_lens_fit_*` counts the fit's calls by outcome: applied, networked, another caller (with the last one's address; the hook alone), unchanged. The hook's site is one instruction past the builder call's continuation, because a return resumes the caller's own code and a hook on a continuation never runs.
 
 Water and fog geometry built with this camera, the sky and CPU-projected effects share its horizontal lens. The BSP flood clips each open portal to its parent window. An object is listed while its sphere intersects one of its cluster's window frusta, at the sides, top and bottom alike (test `a_sphere_is_listed_until_it_is_wholly_off_a_wide_pitched_screen` in `crates/engine/scene-extract/src/visibility/frusta.rs`). The observer supplies the vertical field of view.
 
