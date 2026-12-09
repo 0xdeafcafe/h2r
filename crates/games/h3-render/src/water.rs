@@ -181,8 +181,10 @@ pub fn install(
 /// The commands that draw the level's Halo 3 water for `view` on `t`
 /// (docs/engine/native-render/water.md, "Drawing"): its looks at `time`
 /// seconds, under the Reflections row's `mode`, the surfaces whose bounds
-/// `visible` passes. `None` when the level has no water or the view sees
-/// none of it.
+/// `visible` passes, then, with the eye under a water surface, the
+/// full-screen underwater fog over the frame
+/// ([`native_render::water::under`]). `None` when the level has no water
+/// or the view sees none of it and the eye is above water.
 pub fn draw(
     gpu: &GpuWorld,
     t: &ExternalAttachments,
@@ -194,14 +196,35 @@ pub fn draw(
     let water = gpu.level_water()?;
     let exposure = crate::world::current_camera().map_or(crate::world::EXPOSURE, |c| c.exposure);
     let eye = crate::world::eye_of(view);
+    let eye = [eye[0], eye[1], eye[2]];
+    // The eye under a surface at the frame's tick (the wave query): the
+    // surface seen from below and the full-screen stage fog with the
+    // level's underwater setting. Above water the blocks are unchanged.
+    let active = native_render::water::under::active(native_render::water::sim::bodies(), water.underwater(), eye, native_render::sun_live::noted_tick());
     let blocks = water
         .looks()
-        .map(|(l, curves)| native_render::water::look_block(l, time, exposure, mode, [eye[0], eye[1], eye[2]], curves))
+        .map(|(l, curves)| {
+            let mut block = native_render::water::look_block(l, time, exposure, mode, eye, curves);
+            native_render::water::under::set_look(&mut block, active.as_ref());
+            block
+        })
         .collect();
     water.retessellate(&t.device, [eye[0], eye[1], eye[2]]);
     let frame = bytemuck::cast_slice(&native_render::family::frame_bytes(view)).to_vec();
-    let lights = crate::lights::bytes(&crate::lights::current(), [eye[0], eye[1], eye[2]], None, false, crate::day::Day::now(false));
-    water.encode(t, frame, lights, blocks, visible)
+    let lights = crate::lights::bytes(&crate::lights::current(), eye, None, false, crate::day::Day::now(false));
+    let fog = active.map(|a| water.under_pass().encode(t, frame.clone(), &a, eye, exposure));
+    let surfaces = water.encode(t, frame, lights, blocks, visible);
+    match (surfaces, fog) {
+        (surfaces, None) => surfaces,
+        (None, Some(fog)) => Some((0, fog)),
+        (Some((n, draw)), Some(fog)) => Some((
+            n,
+            Box::new(move |encoder: &mut wgpu::CommandEncoder| {
+                draw(encoder);
+                fog(encoder);
+            }),
+        )),
+    }
 }
 
 #[cfg(test)]

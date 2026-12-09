@@ -96,6 +96,10 @@ pub struct Water {
     /// The eye the surfaces were last tessellated for; none: every edge
     /// is unsplit.
     eye: Mutex<Option<[f32; 3]>>,
+    /// The level's underwater settings ([`super::under::select`]).
+    underwater: Vec<level_packs::water_pack::Underwater>,
+    /// The full-screen underwater stage.
+    under: super::under::Pass,
 }
 
 fn curve_of(c: level_packs::texture_pack::Curve) -> f32 {
@@ -357,6 +361,8 @@ impl Water {
             planes: super::planes(pack),
             sources: pack.surfaces.clone(),
             eye: Mutex::new(None),
+            underwater: pack.underwater.clone(),
+            under: super::under::Pass::new(device),
         })
     }
 
@@ -364,6 +370,16 @@ impl Water {
     /// ([`super::planes`]).
     pub fn planes(&self) -> &[WaterPlane] {
         &self.planes
+    }
+
+    /// The level's underwater settings, in the sky's order.
+    pub fn underwater(&self) -> &[level_packs::water_pack::Underwater] {
+        &self.underwater
+    }
+
+    /// The full-screen underwater stage ([`super::under::Pass`]).
+    pub fn under_pass(&self) -> &super::under::Pass {
+        &self.under
     }
 
     /// The triangles it draws, tessellated for the eye it was last made for.

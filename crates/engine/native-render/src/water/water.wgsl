@@ -49,8 +49,10 @@ struct Look {
     // The camera's world position.
     eye: vec4<f32>,
     // x the colour map's curve, y the foam maps' (0 linear, 1 gamma 2,
-    // 2 sRGB).
+    // 2 sRGB); z 1 when the eye is under water (`water::under`).
     curves: vec4<f32>,
+    // The underwater fog colour (linear, unexposed); w its murkiness.
+    under: vec4<f32>,
 };
 
 @group(1) @binding(0) var<uniform> look: Look;
@@ -365,6 +367,12 @@ fn fs_main(v: V) -> Out {
     // the water's own colour where it is the surface drawn
     // (`reference::lit_by`, `reference::with_lamps`).
     let lamps = colour * look.colour.x * water_dynamic(v.world, n);
-    let fogged = lit * v.fog_extinction + v.fog_inscatter * exposure + lamps * (bank * (1.0 - amount));
+    var fogged = lit * v.fog_extinction + v.fog_inscatter * exposure + lamps * (bank * (1.0 - amount));
+    // The surface seen from below (`b103`, `water::under::fogged`): the
+    // underwater fog, half the colour left at no distance.
+    if (look.curves.z > 0.5) {
+        let under_fog = look.under.rgb * exposure;
+        fogged = under_fog + 0.5 * exp(-look.under.w * distance) * (fogged - under_fog);
+    }
     return Out(vec4<f32>(water_to_screen(fogged), 1.0), depth);
 }

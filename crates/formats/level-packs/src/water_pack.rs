@@ -12,12 +12,14 @@
 //!
 //! File, little-endian: the magic [`MAGIC`], the version (u32), the
 //! structure checksum of the BSP (u32), the look count (u32), the surface
-//! count (u32); per look its name (u16 length, UTF-8), [`Options`] (8
+//! count (u32), the underwater setting count (u32); per look its name (u16 length, UTF-8), [`Options`] (8
 //! bytes), [`param::COUNT`] `f32`, and [`MAPS`] maps (key u64, [`Layout`]
 //! u8, layers u8, clamp u8, a zero byte); per surface its look (u16), a
 //! zero u16, its lightmap page (i32, -1 for none), its cluster (u32), the
 //! vertex count (u32), the triangle count (u32), the vertices
-//! ([`Vertex::FLOATS`] `f32` each) and the triangles (three u32 each).
+//! ([`Vertex::FLOATS`] `f32` each) and the triangles (three u32 each); then
+//! per underwater setting ([`Underwater`]) its name (u16 length, UTF-8), the
+//! murkiness (`f32`) and the fog colour (three `f32`).
 
 use std::{
     fs, io,
@@ -29,7 +31,7 @@ use crate::relight::sun_directory;
 /// The first four bytes of a pack.
 pub const MAGIC: [u8; 4] = *b"H2WP";
 /// The layout this code writes and reads.
-pub const VERSION: u32 = 1;
+pub const VERSION: u32 = 2;
 /// A pack's file name in its BSP's directory (the texture pack's,
 /// `crate::texture_pack::DIRECTORY`).
 pub const FILE: &str = "water.h2wp";
@@ -259,6 +261,21 @@ impl Surface {
     }
 }
 
+/// One underwater setting: how murky the water is and the colour the
+/// view fogs to when the eye is under the surface (Halo 3's `skya`
+/// `underwater_settings` element, docs/engine/native-render/water.md,
+/// "Underwater").
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Underwater {
+    /// The setting's name (`water_physicsNN`).
+    pub name: String,
+    /// The extinction per world unit of the view ray: `T = exp(-murkiness
+    /// * distance)`.
+    pub murkiness: f32,
+    /// The fog colour, linear and unexposed.
+    pub fog_color: [f32; 3],
+}
+
 /// A BSP's water.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Pack {
@@ -266,6 +283,8 @@ pub struct Pack {
     pub structure_checksum: u32,
     pub looks: Vec<Look>,
     pub surfaces: Vec<Surface>,
+    /// The level's underwater settings, in the sky's order.
+    pub underwater: Vec<Underwater>,
 }
 
 /// Why a pack does not read.
@@ -316,6 +335,9 @@ impl Pack {
                 return Err(invalid(format!("surface {i}: triangle {t:?} past its {n} vertices")));
             }
         }
+        if let Some((i, _)) = self.underwater.iter().enumerate().find(|(_, u)| !u.murkiness.is_finite() || u.fog_color.iter().any(|c| !c.is_finite())) {
+            return Err(invalid(format!("underwater setting {i} has a value that is not finite")));
+        }
         Ok(())
     }
 
@@ -323,7 +345,7 @@ impl Pack {
         self.check()?;
         let mut b = Vec::new();
         b.extend_from_slice(&MAGIC);
-        for v in [VERSION, self.structure_checksum, self.looks.len() as u32, self.surfaces.len() as u32] {
+        for v in [VERSION, self.structure_checksum, self.looks.len() as u32, self.surfaces.len() as u32, self.underwater.len() as u32] {
             b.extend_from_slice(&v.to_le_bytes());
         }
         for l in &self.looks {
@@ -354,6 +376,15 @@ impl Pack {
                 b.extend_from_slice(&k.to_le_bytes());
             }
         }
+        for u in &self.underwater {
+            let name = u.name.as_bytes();
+            let len = u16::try_from(name.len()).map_err(|_| invalid("an underwater name past 65535 bytes"))?;
+            b.extend_from_slice(&len.to_le_bytes());
+            b.extend_from_slice(name);
+            for f in [u.murkiness, u.fog_color[0], u.fog_color[1], u.fog_color[2]] {
+                b.extend_from_slice(&f.to_le_bytes());
+            }
+        }
         Ok(b)
     }
 
@@ -376,6 +407,7 @@ impl Pack {
         let structure_checksum = u32_of(take(4)?);
         let looks_n = u32_of(take(4)?) as usize;
         let surfaces_n = u32_of(take(4)?) as usize;
+        let underwater_n = u32_of(take(4)?) as usize;
         let mut looks = Vec::with_capacity(looks_n.min(256));
         for _ in 0..looks_n {
             let len = usize::from(u16::from_le_bytes(take(2)?.try_into().expect("2 bytes")));
@@ -414,10 +446,17 @@ impl Pack {
             let triangles = tb.chunks_exact(12).map(|t| [u32_of(&t[0..4]), u32_of(&t[4..8]), u32_of(&t[8..12])]).collect();
             surfaces.push(Surface { look, page, cluster, vertices, triangles });
         }
-        if at != b.len() {
-            return Err(invalid(format!("{} bytes past the last surface", b.len() - at)));
+        let mut underwater = Vec::with_capacity(underwater_n.min(256));
+        for _ in 0..underwater_n {
+            let len = usize::from(u16::from_le_bytes(take(2)?.try_into().expect("2 bytes")));
+            let name = String::from_utf8(take(len)?.to_vec()).map_err(|_| invalid("an underwater name that is not UTF-8"))?;
+            let f = take(16)?;
+            underwater.push(Underwater { name, murkiness: f32_of(&f[0..4]), fog_color: [f32_of(&f[4..8]), f32_of(&f[8..12]), f32_of(&f[12..16])] });
         }
-        let pack = Self { structure_checksum, looks, surfaces };
+        if at != b.len() {
+            return Err(invalid(format!("{} bytes past the last setting", b.len() - at)));
+        }
+        let pack = Self { structure_checksum, looks, surfaces, underwater };
         pack.check()?;
         Ok(pack)
     }
@@ -454,6 +493,7 @@ mod tests {
             structure_checksum: 0xdead_beef,
             looks: vec![Look { name: "levels\\water".into(), options: Options { global_shape: 1, foam: 3, reflection: 1, refraction: 1, bank_alpha: 1, watercolor: 1 }, params, maps }],
             surfaces: vec![Surface { look: 0, page: 3, cluster: 12, vertices: vec![v(0.0), v(1.0), v(2.0)], triangles: vec![[0, 1, 2]] }],
+            underwater: vec![Underwater { name: "water_physics00".into(), murkiness: 1.0, fog_color: [0.318, 0.459, 0.659] }, Underwater { name: "water_physics01".into(), murkiness: 0.5, fog_color: [0.345, 0.58, 0.596] }],
         }
     }
 
@@ -479,6 +519,9 @@ mod tests {
     fn a_bad_water_pack_is_refused() {
         let mut p = sample();
         p.surfaces[0].triangles[0][2] = 3;
+        assert!(p.to_bytes().is_err());
+        let mut p = sample();
+        p.underwater[1].murkiness = f32::INFINITY;
         assert!(p.to_bytes().is_err());
         let mut p = sample();
         p.surfaces[0].look = 1;

@@ -17,6 +17,8 @@
 //! - [`look_block`] is the per-frame uniform: the look's values with its
 //!   animation stepped to `time`.
 //! - [`reference`] is the CPU copy of the shader's maths the WGSL follows.
+//! - [`under`] is the underwater view: the full-screen fog stage and the
+//!   values the surface seen from below reads.
 //! - [`gpu::Water`] holds the buffers, maps and pipelines and records a
 //!   view's draw.
 
@@ -24,6 +26,7 @@ pub mod edges;
 pub mod gpu;
 pub mod reference;
 pub mod sim;
+pub mod under;
 
 use level_packs::water_pack::{Look, Pack, Surface, Vertex, param};
 
@@ -158,7 +161,7 @@ fn point(src: &[GpuVertex], t: [u32; 3], w: [u32; 3], n: u32) -> GpuVertex {
 }
 
 /// The floats of the look block (`water.wgsl`'s `Look`).
-pub const LOOK_FLOATS: usize = 4 * 18;
+pub const LOOK_FLOATS: usize = 4 * 19;
 
 /// How the frame reflects: the Reflections row (docs/engine/native-render/post/graphics-options.md,
 /// "Reflections").
@@ -202,7 +205,7 @@ pub fn look_block(look: &Look, time: f32, exposure: f32, mode: Mode, eye: [f32; 
         x
     };
     let o = look.options;
-    let rows: [[f32; 4]; 18] = [
+    let rows: [[f32; 4]; 19] = [
         [p[param::SLOPE_RANGE], p[param::SLOPE_RANGE + 1], 0.0, 0.0],
         v(param::DISPLACEMENT_XFORM, 4),
         scrolled(param::SLOPE_XFORM, param::SLOPE_SCROLL),
@@ -221,6 +224,7 @@ pub fn look_block(look: &Look, time: f32, exposure: f32, mode: Mode, eye: [f32; 
         [p[param::WATER_COLOR_PURE], p[param::WATER_COLOR_PURE + 1], p[param::WATER_COLOR_PURE + 2], f32::from(o.watercolor)],
         [eye[0], eye[1], eye[2], 1.0],
         [curves[0], curves[1], 0.0, 0.0],
+        [0.0; 4],
     ];
     let mut out = [0.0; LOOK_FLOATS];
     for (i, f) in rows.iter().flatten().enumerate() {
