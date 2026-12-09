@@ -23,7 +23,7 @@ Every weapon below converts with Halo 3's tuning, model, projectiles, damage, ef
 | Assault rifle | `assault_rifle` | `weapon.rifle.automatic` | |
 | SMG | `smg` | `weapon.smg` (its own weapon, dual-wieldable: Halo 3's dual wield flags are kept; Halo 2 and Halo 1 alias it to their automatic rifle) | |
 | Battle rifle, carbine, magnum, plasma pistol, plasma rifle, needler, sniper, shotgun, rocket launcher, brute shot | their own | their own | |
-| Mauler, spiker, gravity hammer, Spartan laser | `excavator`, `spike_rifle`, `gravity_hammer`, `spartan_laser` | their own | |
+| Mauler, spiker, gravity hammer, Spartan laser | `excavator`, `spike_rifle`, `gravity_hammer`, `spartan_laser` | their own roles (`weapon.mauler`, `.spiker`, `.gravity.hammer`, `.spartan.laser`) under `halo3`; `halo2.sandbox.yaml` and `halo1.sandbox.yaml` alias them to the shotgun, plasma rifle, energy sword and rocket launcher, so a level placing one under those sandboxes places that stand-in (`h3_store_level_tests::the_mauler_spiker_hammer_and_laser_have_a_row_in_every_sandbox`) | |
 | Energy sword | `energy_blade` | `weapon.energy.sword` | |
 | Flamethrower | `flamethrower` | `weapon.flamethrower` | |
 | Beam rifle, fuel rod, sentinel beam | `beam_rifle`, `flak_cannon`, `sentinel_gun` | their own | |

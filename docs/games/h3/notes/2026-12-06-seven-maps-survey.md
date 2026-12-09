@@ -32,11 +32,11 @@ Nothing else found that would refuse a level: every map has one `sbsp`, one sky,
 | `ctrl` controls | deadlock 2, zanzibar 1 | placed as machines, named ("does not operate") |
 | `lswd` | deadlock 1 | no converter; not referenced by any step |
 | `mffn` | zanzibar 1 | no converter |
-| `char` (+14 `styl`) | isolation 2 | AI characters: `halo3.sandbox.yaml` `characters` rows are `none`; not placed |
+| `char` (+14 `styl`) | isolation 2 | AI characters, placed only by AI squads: `halo3.sandbox.yaml` `characters` rows are `none`; named losses since `CONVERTER` 94 (`scenario::character_loss`, [scenario.md](../scenario.md), "Characters") |
 | Water look options `bankalpha=paint`, `watercolor=pure` | deadlock, zanzibar | refused, see 2 |
 | Teams 2-7 on spawns | deadlock, zanzibar, isolation | see 5 |
 | 27 and 59 `player_starting_locations` | construct, zanzibar | read as starts by `scenario::read`; the four done maps have 1 |
-| `environment_objects` | isolation 1, snowbound 9 | not read by any step (counted only) |
+| `environment_objects` | isolation 1, snowbound 9 | read and placed since `CONVERTER` 94 (`scenario::read_environment_objects`; [objects.md](../objects.md), "Placements") |
 | `zone_sets` > 1, BSP count > 1 | none | all 11 maps have 1 |
 
 ## Per map

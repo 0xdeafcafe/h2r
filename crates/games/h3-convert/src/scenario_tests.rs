@@ -1020,3 +1020,190 @@ fn sound_scenery_is_placed_at_halo_3_s_distances() {
     assert!(lines.contains("placed without: volume type pill"), "{lines}");
     assert_eq!(out.report.dropped(), 0, "{lines}");
 }
+
+// ---------------------------------------------------------------------------
+// Structure BSP objects and AI characters.
+
+/// The matrix of quaternion `q` (`i, j, k, w`).
+fn matrix_of(q: [f32; 4]) -> [[f64; 3]; 3] {
+    let [x, y, z, w] = q.map(f64::from);
+    [
+        [1.0 - 2.0 * (y * y + z * z), 2.0 * (x * y - w * z), 2.0 * (x * z + w * y)],
+        [2.0 * (x * y + w * z), 1.0 - 2.0 * (x * x + z * z), 2.0 * (y * z - w * x)],
+        [2.0 * (x * z - w * y), 2.0 * (y * z + w * x), 1.0 - 2.0 * (x * x + y * y)],
+    ]
+}
+
+/// `Rz(yaw) * Ry(-pitch) * Rx(roll)`, [`Placement::rotation`]'s meaning.
+fn euler_matrix([yaw, pitch, roll]: [f32; 3]) -> [[f64; 3]; 3] {
+    let (sy, cy) = f64::from(yaw).sin_cos();
+    let (sp, cp) = f64::from(-pitch).sin_cos();
+    let (sr, cr) = f64::from(roll).sin_cos();
+    [
+        [cy * cp, cy * sp * sr - sy * cr, cy * sp * cr + sy * sr],
+        [sy * cp, sy * sp * sr + cy * cr, sy * sp * cr - cy * sr],
+        [-sp, cp * sr, cp * cr],
+    ]
+}
+
+#[test]
+fn a_quaternion_is_yaw_pitch_and_roll_of_a_placement() {
+    let near = |a: [f32; 3], b: [f32; 3]| a.iter().zip(&b).all(|(a, b)| (a - b).abs() < 1e-5);
+    // Yaw alone turns about up; pitch tips forward up (a rotation about
+    // `y` by minus the pitch); roll turns about forward.
+    assert!(near(euler_of([0.0, 0.0, (0.5f32).sin(), (0.5f32).cos()]), [1.0, 0.0, 0.0]));
+    assert!(near(euler_of([0.0, (-0.25f32).sin(), 0.0, (0.25f32).cos()]), [0.0, 0.5, 0.0]));
+    assert!(near(euler_of([(0.3f32).sin(), 0.0, 0.0, (0.3f32).cos()]), [0.0, 0.0, 0.6]));
+    assert_eq!(euler_of([0.0; 4]), [0.0; 3], "a zero quaternion is no rotation");
+    assert!(near(euler_of([0.0, 0.0, 0.0, 2.0]), [0.0; 3]), "a quaternion need not be unit");
+    // Any turn is the rotation of the angles it gives.
+    for q in [[0.1f32, 0.2, 0.3, 0.9], [-0.5, 0.1, 0.7, 0.3], [0.4, -0.4, 0.4, 0.7]] {
+        let n = q.iter().map(|c| c * c).sum::<f32>().sqrt();
+        let q = q.map(|c| c / n);
+        let (a, b) = (matrix_of(q), euler_matrix(euler_of(q)));
+        for r in 0..3 {
+            for c in 0..3 {
+                assert!((a[r][c] - b[r][c]).abs() < 1e-5, "{q:?}: [{r}][{c}] {} vs {}", a[r][c], b[r][c]);
+            }
+        }
+    }
+}
+
+fn bsp_source() -> Source {
+    let mut thing = place(BSP_SCENERY, obj("scen", THING), [1.0, 2.0, 3.0], None);
+    thing.rotation = euler_of([0.0, 0.0, (0.5f32).sin(), (0.5f32).cos()]);
+    thing.scale = 2.0;
+    Source {
+        path: "levels\\multi\\test\\test".into(),
+        placements: vec![
+            thing,
+            place(BSP_CRATES, obj("bloc", BATTERY), [4.0, 5.0, 6.0], None),
+            place(BSP_MACHINES, obj("mach", CANNON), [7.0, 8.0, 9.0], None),
+            place(BSP_CONTROLS, obj("ctrl", LIFT), [0.0; 3], None),
+            place(BSP_SCENERY, obj("scen", "objects\\levels\\rock\\rock"), [0.0; 3], None),
+            place(BSP_OTHER, obj("vehi", "objects\\vehicles\\ghost\\ghost"), [0.0; 3], None),
+        ],
+        ..Source::default()
+    }
+}
+
+fn convert_bsp(src: &Source) -> Converted {
+    let b = bases();
+    let bsps = [bsp()];
+    let level = Level {
+        key: TagKey::new(FourCC(*b"scnr"), "halo3\\levels\\multi\\test\\test"),
+        bsps: &bsps,
+        fog: Some(fog()),
+        bases: &b,
+        items: &items,
+        objects: &objects,
+        skies: &skies,
+        sound_scenery: &sound_scenery,
+    };
+    convert(src, &level).unwrap()
+}
+
+#[test]
+fn a_structure_bsp_s_objects_are_placed_like_the_scenario_s_own() {
+    let src = bsp_source();
+    assert_eq!(src.placements.iter().filter(|p| is_object(p)).count(), 5, "all but the vehicle are objects");
+    let c = convert_bsp(&src);
+    assert_eq!((c.report.scenery, c.report.machines, c.report.crates, c.report.controls), (1, 1, 1, 1));
+    let l = layout_of(BlockKind::Scenery);
+    let (n, placed) = child(&c.root, l.offset);
+    assert_eq!(n, 1);
+    let e = &placed.bytes[..SCENERY_PLACEMENT];
+    assert_eq!((f32_at(e, 8), f32_at(e, 0x0c), f32_at(e, 0x10)), (1.0, 2.0, 3.0));
+    assert!((f32_at(e, placement::ROTATION) - 1.0).abs() < 1e-6, "the quaternion's yaw");
+    assert_eq!(f32_at(e, placement::SCALE), 2.0);
+    assert_eq!(e[placement::TYPE], object_type::SCENERY);
+    // A control is placed on its `ctrl`, as the scenario's own are.
+    let (n, _) = child(&c.root, CONTROLS);
+    assert_eq!(n, 1);
+    // What is not placed is named: the rock that does not convert and the
+    // vehicle no object block places.
+    let lines = c.report.lines().join("\n");
+    for want in [
+        "rock.scen: not placed: rock: not converted in this test",
+        "ghost.vehi: not placed: a structure BSP object of group vehi: only scenery, crates, machines and controls are placed",
+    ] {
+        assert!(lines.contains(want), "{want} in\n{lines}");
+    }
+    assert_eq!(c.report.dropped(), 2, "{lines}");
+}
+
+#[test]
+fn a_structure_bsp_scenery_under_objects_multi_is_not_a_spawn_point() {
+    let src = Source {
+        placements: vec![place(BSP_SCENERY, obj("scen", "objects\\multi\\spawning\\respawn_point"), [1.0; 3], None)],
+        ..bsp_source()
+    };
+    let c = convert_bsp(&src);
+    assert_eq!(c.report.starts, 0, "the scenario's spawn points are its own block's");
+}
+
+#[test]
+fn an_ai_character_is_a_named_loss_with_what_names_it() {
+    let src = Source {
+        path: "levels\\multi\\test\\test".into(),
+        characters: vec![
+            CharacterUse { object: obj("char", "characters\\sentinel\\sentinel"), fire_teams: 2, locations: 5 },
+            CharacterUse { object: None, fire_teams: 0, locations: 0 },
+        ],
+        squads: 3,
+        ..Source::default()
+    };
+    let c = convert_bsp(&src);
+    let lines = c.report.lines().join("\n");
+    let why = character_loss(&src.characters[0], 3);
+    assert!(why.contains("2 fire team(s) and 5 starting location(s)") && why.contains("3 squad(s)"), "{why}");
+    assert!(lines.contains(&format!("sentinel.char: not placed: {why}")), "{lines}");
+    assert!(lines.contains("character_palette"), "an empty palette entry is named: {lines}");
+    assert_eq!(c.report.dropped(), 2, "{lines}");
+}
+
+/// Isolation's and Snowbound's structure BSP objects and Isolation's AI
+/// characters, from the disc: what the survey counted and no step read
+/// (docs/games/h3/notes/2026-12-06-seven-maps-survey.md).
+#[test]
+#[ignore = "reads the Halo 3 disc ($H3_ISO)"]
+fn disc_isolation_and_snowbound_structure_objects_and_characters() {
+    let Some(path) = crate::tests::iso_path() else {
+        eprintln!("skipped: no disc/halo3.iso (set H3_ISO)");
+        return;
+    };
+    let open = |map: &str| {
+        h3_map::disc::open_set(|| std::fs::File::open(&path).map(std::io::BufReader::new), map).unwrap()
+    };
+    for (map, want) in [("isolation", 1), ("snowbound", 9)] {
+        let mut set = open(map);
+        let sbsp = h3_map::FourCc::new("sbsp").unwrap();
+        let mut found = Vec::new();
+        for (n, name) in crate::structure::bsp_names(&mut set).unwrap().iter().enumerate() {
+            let id = set.main.find_tag(name, sbsp).unwrap();
+            let tag = set.main.read_typed(id).unwrap();
+            found.extend(read_environment_objects(&set.main, &tag.root, n as i16).unwrap());
+        }
+        for p in &found {
+            eprintln!(
+                "{map}: {} {:?} at {:?} yaw/pitch/roll {:?}",
+                p.block,
+                p.object.as_ref().map(|o| o.key("halo3\\").to_string()),
+                p.position,
+                p.rotation
+            );
+        }
+        assert_eq!(found.len(), want, "{map}: the survey's environment object count");
+        assert!(found.iter().all(|p| p.object.is_some()), "{map}: every one names its definition");
+        assert!(found.iter().all(|p| p.position.iter().all(|c| c.is_finite() && c.abs() < 5000.0)), "{map}: world positions");
+    }
+    let mut set = open("isolation");
+    let id = set.main.singleton(h3_map::FourCc::new("scnr").unwrap()).unwrap();
+    let name = set.main.tag_name(id).unwrap().to_owned();
+    let scnr = set.main.read_typed(id).unwrap();
+    let src = read(&set.main, &scnr.root, &name).unwrap();
+    eprintln!("{} squads, characters {:?}", src.squads, src.characters);
+    assert!(!src.characters.is_empty(), "Isolation's AI characters are read");
+    assert!(src.characters.iter().all(|c| c.object.as_ref().is_some_and(|o| o.group == "char")));
+    assert!(src.characters.iter().any(|c| c.fire_teams + c.locations > 0), "a squad names a character");
+}

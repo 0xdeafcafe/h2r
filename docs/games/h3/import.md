@@ -107,7 +107,7 @@ One table; each row's owner page holds the detail. Size: S under a day, M a few 
 | Halo 3 effects' particles (`prt3`), lights, decals, contrails and other parts; projectile material effects (impacts on surfaces); skinned first-person weapon models | 13 | [weapons.md](weapons.md) | M | Halo 2 layouts for each, checked on retail data; skinned model conversion |
 | Halo 3's own grenades thrown, deployable equipment, spike and firebomb grenades | 13 | [weapons.md](weapons.md) | L | Globals' grenades not swapped; no Halo 2 kind |
 | Hornet, Chopper, automated map turrets; Halo 3's vehicle HUD, camera, phantom shapes, damage and sounds | 13 | [vehicles.md](vehicles.md) | L | No Halo 2 vehicle type or template; the template's kept |
-| Guardian's mauler, spiker, gravity hammer and Spartan laser placed under `halo3` | 13 | [weapons.md](weapons.md), [scenario.md](scenario.md) | M | The level's native sandbox is `halo2`, which has no row for their roles |
+| AI characters (`char`, the squads that place them): Isolation's two, with their `styl` styles | 13 | [scenario.md](scenario.md), "Characters" | L | Named loss: a `char` is placed only by an AI squad; Halo 3's AI (tasks, styles, perception) is not converted |
 | Halo 3 HUD: colours, animations and flashes, zoom widgets, messages, a render against a capture | 13 | [hud.md](hud.md) | M | Halo 2's widget shaders have one HUD colour and no animation |
 | Xenos microcode gaps: multi-entry literal tables, vertex loop operands, opcodes not in Guardian | 11 | [xenos-ucode.md](../../formats/xenos-ucode/xenos-ucode.md) | S | Only if a port needs them |
 

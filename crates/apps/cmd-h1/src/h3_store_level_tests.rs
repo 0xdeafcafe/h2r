@@ -150,6 +150,52 @@ fn the_rows_give_each_halo3_item_its_halo2_and_halo1_tags() {
     assert!(e.contains("halo3.sandbox.yaml"), "{e}");
 }
 
+/// The mauler, the spiker, the gravity hammer and the Spartan laser have a
+/// row in every sandbox file: their own under `halo3`, and under `halo2` and
+/// `halo1` an alias to the nearest weapon by role (shotgun, plasma rifle,
+/// energy sword, rocket launcher). A level placing one places that stand-in
+/// under those sandboxes and is not missing a row (docs/games/h3/import.md,
+/// "What's left").
+#[test]
+fn the_mauler_spiker_hammer_and_laser_have_a_row_in_every_sandbox() {
+    let rows = Rows::read(&content()).unwrap();
+    let h2 = |path: &str| key(b"weap", path);
+    for (tag, role, halo2, halo1) in [
+        (
+            "objects\\weapons\\pistol\\excavator\\excavator",
+            "weapon.mauler",
+            "objects\\weapons\\rifle\\shotgun\\shotgun",
+            "halo1\\weapons\\shotgun\\shotgun",
+        ),
+        (
+            "objects\\weapons\\rifle\\spike_rifle\\spike_rifle",
+            "weapon.spiker",
+            "objects\\weapons\\rifle\\plasma_rifle\\plasma_rifle",
+            "halo1\\weapons\\plasma rifle\\plasma rifle",
+        ),
+        (
+            "objects\\weapons\\melee\\gravity_hammer\\gravity_hammer",
+            "weapon.gravity.hammer",
+            "objects\\weapons\\melee\\energy_blade\\energy_blade",
+            "halo1\\weapons\\energy sword\\energy sword",
+        ),
+        (
+            "objects\\weapons\\support_high\\spartan_laser\\spartan_laser",
+            "weapon.spartan.laser",
+            "objects\\weapons\\support_high\\rocket_launcher\\rocket_launcher",
+            "halo1\\weapons\\rocket launcher\\rocket launcher",
+        ),
+    ] {
+        let w = weap(tag);
+        assert_eq!(rows.role(&w.key("halo3\\")), Some(role), "{tag}");
+        assert_eq!(rows.halo2(&w).unwrap(), h2(halo2), "{role}: the halo2 sandbox's row");
+        assert_eq!(rows.halo1(&w).unwrap(), h2(halo1), "{role}: the halo1 sandbox's row");
+        for s in [&rows.halo2, &rows.halo1] {
+            assert!(!matches!(s.role_row(role), None | Some(Row::None)), "{role}: {} has no row", s.file);
+        }
+    }
+}
+
 /// Halo 3's vehicles have halo3 rows; a vehicle Halo 2 or Halo 1 has no
 /// counterpart for swaps to its nearest there (the Mongoose to the Ghost,
 /// the machine-gun turret to the Shade, the Prowler to the Ghost), never
