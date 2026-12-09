@@ -240,7 +240,7 @@ fn a_mirror_flag_draws_the_sprite_again_flipped_across_its_point() {
     bar.mirror = [true, false];
     let mut mask = widget("scope", "simple", "zero", Some(place("crosshair", [-1.0, -1.0], [0.0; 2], [1.5, 1.5])), &[]);
     mask.mirror = [true, true];
-    let ring = collection("in_helmet_bottom", "undefined_use_parent", Some(place("center", [0.0; 2], [0.0; 2], [1.0; 2])), vec![bar]);
+    let ring = collection("motion_tracker", "motion_sensor", Some(place("center", [0.0; 2], [0.0; 2], [1.0; 2])), vec![bar]);
     let plan = plan_unit(&Chud { collections: vec![ring] });
     let got: Vec<_> = plan.pieces.iter().map(|p| (p.registration, p.flags, p.offset)).collect();
     assert_eq!(got, [([1.01, 1.0], 0, (272, 411)), ([1.0 - 1.01, 1.0], 1, (272, 411))], "a bar each side of the centre");
@@ -294,6 +294,31 @@ fn a_stowed_weapons_icon_shows_on_the_backpack_pass_and_other_gates_are_losses()
 /// A widget Halo 3 lists for every multiplayer game draws under the Halo 3
 /// sandbox (a multiplayer HUD); one for the campaign, a single game type or
 /// Forge alone is a named loss, not drawn.
+/// The helmet frame's corner plates drew as big translucent panels at the
+/// top corners (lab capture); they are named losses, whole, in the full-screen
+/// view only, and the rest of the unit HUD is unaffected.
+#[test]
+fn the_helmet_frame_is_a_named_loss_not_corner_panels() {
+    let frame = |name: &str, states: &[&str]| {
+        widget(name, "really_simple", "zero", Some(place("parent", [2.73, -1.0], [0.0; 2], [1.0; 2])), states)
+    };
+    let mut corners = frame("corners_480i", &["window_state.f_480i_fullscreen"]);
+    corners.mirror = [true, false];
+    let top = collection("in_helmet_top", "undefined_use_parent", Some(place("top_center", [0.0; 2], [0.0; 2], [1.0; 2])), vec![
+        corners,
+        frame("corners_720", &["window_state.f_720p_fullscreen"]),
+    ]);
+    let bottom = collection("in_helmet_bottom", "undefined_use_parent", Some(place("bottom_center", [0.0; 2], [0.0; 2], [1.0; 2])), vec![
+        frame("middle_bar_480i", &["window_state.f_480i_fullscreen"]),
+    ]);
+    let plan = plan_unit(&Chud { collections: vec![top, bottom] });
+    assert!(plan.pieces.is_empty(), "{:?}", plan.pieces);
+    let all = plan.losses.join("\n");
+    assert!(all.contains("in_helmet_top / corners_480i") && all.contains("in_helmet_bottom / middle_bar_480i"), "{all}");
+    assert!(!all.contains("corners_720"), "another view's widget is no loss: {all}");
+    assert_eq!(plan.losses.len(), 2, "{all}");
+}
+
 #[test]
 fn a_widget_for_any_multiplayer_game_draws_and_the_campaigns_does_not() {
     let at = Some(place("parent", [0.0; 2], [0.0; 2], [1.0; 2]));
@@ -427,7 +452,7 @@ fn disc_the_globals_give_the_view_the_plan_takes() {
 
 /// Guardian's player HUD in Halo 2's frame: the shield centred at the top,
 /// the frag and plasma grenades side by side at the top left, the tracker
-/// at the bottom left, the helmet frame's mirrored pairs, and no widget
+/// at the bottom left, no helmet frame, and no widget
 /// gated by a state Halo 2 cannot tell drawn.
 #[test]
 #[ignore = "reads the Halo 3 disc ($H3_ISO)"]
@@ -453,10 +478,8 @@ fn disc_guardians_player_hud_is_laid_out_as_halo_3s() {
     assert_eq!((tracker.anchor, tracker.registration), (Anchor::BottomLeft, [0.0, 1.0]));
     assert_eq!(named("motion_tracker_25m").len(), 1);
     assert!(named("motion_tracker_75m").is_empty() && named("voice_broadcast1").is_empty() && named("ping").is_empty());
-    let corners = named("corners_480i");
-    assert_eq!(corners.len(), 4, "top and bottom, each mirrored: {corners:?}");
-    assert!(corners.iter().any(|p| p.flags == 1) && corners.iter().any(|p| p.flags == 0));
-    assert!(named("corners_720").is_empty(), "the 720p view's widgets are not drawn");
+    assert!(named("corners_480i").is_empty() && named("corners_720").is_empty(), "the helmet frame is not drawn");
+    assert!(plan.losses.iter().any(|l| l.contains("corners_480i") && l.contains("helmet frame")), "and is named");
     eprintln!("{} pieces; losses:\n{}", plan.pieces.len(), plan.losses.join("\n"));
 }
 

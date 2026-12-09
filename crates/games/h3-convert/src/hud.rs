@@ -817,7 +817,19 @@ pub fn plan_unit(chud: &Chud) -> Plan {
             plan.losses.push(format!("{}: a grenade collection at an anchor that is not its slot's", c.name));
             continue;
         }
-        if !(shield || ring || sensor || grenade.is_some()) {
+        // The helmet frame's corner and bar art (`in_helmet_top`,
+        // `in_helmet_bottom`): big translucent plates at the screen's
+        // corners, which Halo 3's first-person multiplayer HUD does not
+        // show (the lab capture drew them as panels at the top corners,
+        // behind the grenades and, mirrored, the weapon icon). Named, not
+        // drawn.
+        if ring {
+            for w in c.widgets.iter().filter(|w| in_view(c, w)) {
+                lose(&mut plan, c, w, "the helmet frame: Halo 3's first-person multiplayer HUD does not show it");
+            }
+            continue;
+        }
+        if !(shield || sensor || grenade.is_some()) {
             continue;
         }
         for w in &c.widgets {

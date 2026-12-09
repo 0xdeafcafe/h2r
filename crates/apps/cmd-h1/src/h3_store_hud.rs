@@ -86,11 +86,12 @@ fn owners<R: Read + Seek>(set: &MapSet<R>, group: &str, name: &str, prefix: &str
 }
 
 /// The shader a meter piece's ramp is for: Halo 2's legacy meter shader
-/// (alpha plus, filled, green) for a meter the plan fills from an input,
-/// the scoreboard's own shader for its fed-as-retail meters.
+/// (alpha plus, filled, green) for a meter the plan fills from an input;
+/// the scoreboard's fed-as-retail meters take it too, shown only while
+/// filled (Halo 3 draws a score bar only with a score).
 fn ramp_shader(p: &hud::Piece) -> h3_assets::ramp::Shader {
     match p.role {
-        hud::Role::Retail(_) => h3_assets::ramp::Shader::Plain,
+        hud::Role::Retail(_) => h3_assets::ramp::Shader::LegacyFilledOnly,
         _ => h3_assets::ramp::Shader::Legacy,
     }
 }
@@ -148,7 +149,7 @@ pub fn hud<R: Read + Seek>(store: &mut Store, source: &Source, set: &mut MapSet<
                 let rkey = h3_convert::structure::key(
                     prefix,
                     FourCC(*b"bitm"),
-                    &format!("{art}_ramp{}{}", p.sequence, if legacy { "" } else { "_plain" }),
+                    &format!("{art}_ramp{}{}", p.sequence, if legacy { "" } else { "_filled" }),
                 );
                 // The ramp takes the art's shape; art that does not decode
                 // gives the sprite's rectangle, named.

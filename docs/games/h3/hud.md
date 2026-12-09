@@ -75,7 +75,7 @@ The centre anchors go through Halo 2's corners, not its centre, because Halo 2's
 | Source | Halo 2 piece | Rule |
 |---|---|---|
 | `shield` collection | the meter on input 16 and its border, at the top centre | `plan_unit`; widgets without `shield_available` (the overshield layers) and the flash-only `flahsy` are losses |
-| `in_helmet_top`, `in_helmet_bottom` | the helmet frame's corners and bars, mirrored pairs | `plan_unit` |
+| `in_helmet_top`, `in_helmet_bottom` | nothing: the corner plates drew as big translucent panels at the top corners and Halo 3's first-person multiplayer HUD shows none; each widget is a named loss | `plan_unit` |
 | `motion_sensor` collection | the tracker frame and the 25 m range label | the ping (its sweep) and the meters are losses: Halo 2's sensor draws its own |
 | `grenades` collections (frag, plasma) and the `spike_grenade` and `fire_grenade` collections | schematic and count always; the highlight while the slot is selected (`h1hud::GRENADE_STATES` for frag and plasma, `hud::HIGH_GRENADE_STATES` for spike and firebomb) | each slot at its own grenade anchor |
 | `weapon_stats`, `crosshair` collections of a weapon | the panel's sprites, ammo meter, counts, the crosshair | `plan_weapon`, `h1hud::ACTIVE_WEAPON_STATE` |
@@ -90,11 +90,11 @@ The centre anchors go through Halo 2's corners, not its centre, because Halo 2's
 
 ### Meters
 
-Halo 2's meter shader fills where the texture's blue channel is below `hud_input1` ([h1-runtime/hud.md](../h1-runtime/hud.md), "Placement"). A Halo 3 meter takes a derived bitmap: `h3_assets::ramp::meter_ramp_masked` gives it the sprite's size, blue rising across the long side (left to right when wide, bottom to top when tall), and the art's shape (`ramp::mask`: the art's alpha, or its brightest channel when the alpha is flat), so bullet ticks fill tick by tick. The fill direction is **S**. A sprite whose art does not decode gets the opaque rectangle (`meter_ramp`), named in the report.
+Halo 2's meter shader fills where the texture's blue channel is below `hud_input1` ([h1-runtime/hud.md](../h1-runtime/hud.md), "Placement"). A Halo 3 meter takes a derived bitmap: `h3_assets::ramp::meter_ramp_masked` gives it the sprite's size, blue rising across the long side (left to right when wide, bottom to top when tall), and the art's shape (`ramp::mask`: the art's alpha, or the brighter of its red and green when the alpha is flat or next to nothing; never blue, which Halo 3 reads as the fill order), so bullet ticks fill tick by tick. The fill direction is **S**. A sprite whose art does not decode gets the opaque rectangle (`meter_ramp`), named in the report.
 
 Where the shape lives depends on the shader (`ramp::Shader`).
 
-Halo 2's legacy meter shader (`ammo_meter`, a meter the plan fills from an input) shows a texel's alpha plus, on the filled side, its green (`h1hud::legacy_meter_alpha`, **V**), so its ramp splits the shape (`ramp::legacy_split`): alpha a quarter of it, green the rest. A filled texel shows the shape whole, an unfilled one a quarter, as Halo 3's empty ticks and shield segments dim. A ramp with the whole shape in the alpha shows the same on both sides, so the meter reads as neither filled nor empty (an art whose alpha is a solid bar drew as a solid bar at any fill; one whose alpha is an outline drew only the outline). The scoreboard's meters (`Role::Retail`, `widget_meter_custom`) take the shape as alpha (`Shader::Plain`) and are stored as `<bitmap path>_ramp<sequence>_plain`.
+Halo 2's legacy meter shader (`ammo_meter`) shows a texel's alpha plus, on the filled side, its green (`h1hud::legacy_meter_alpha`, **V**), so its ramp splits the shape (`ramp::legacy_split`): alpha a quarter of it, green the rest. A filled texel shows the shape whole, an unfilled one a quarter, as Halo 3's empty ticks and shield segments dim. The scoreboard's score bars (`Role::Retail`, drawn through `widget_meter_custom`) take `Shader::LegacyFilledOnly`: the shape all green, alpha 0, so an empty bar shows nothing and the bar appears with a score (stored as `<bitmap path>_ramp<sequence>_filled`; **S** that `widget_meter_custom` adds green as `ammo_meter` does: if it does not, the bars never show). A ramp with the whole shape in the alpha shows the same on both sides, so the meter reads as neither filled nor empty (an art whose alpha is a solid bar drew as a solid bar at any fill; one whose alpha is an outline drew only the outline).
 
 | Halo 3 external input | Halo 2 input |
 |---|---|
@@ -180,7 +180,8 @@ The report prints the counts and each widget left out. `HudStep::pairs` lists ea
 
 | Part | State |
 |---|---|
-| Shield meter and border, helmet frame, tracker frame and 25 m label | planned |
+| Shield meter and border, tracker frame and 25 m label | planned |
+| Helmet frame (`in_helmet_*` corner plates and bars) | not planned: named losses |
 | Four grenades, side by side, counts, selected highlight | built, not yet seen in game |
 | Weapon panel: icon, ammo meter (ticks), reserve count, divider; stowed weapon's icon; crosshair | planned |
 | Halo 3's colours of static sprites and crosshairs | planned: baked at rest ([Colours](#colours)) |
@@ -204,6 +205,7 @@ The report prints the counts and each widget left out. `HudStep::pairs` lists ea
 - That Halo 3's 480i virtual frame meets Halo 2's frame at its corners (both safe areas): the tracker sits 8 virtual pixels outside it, as in Halo 3.
 - Halo 2's rounds input for the loaded-ammo meter, and the ramps' fill direction.
 - The first capture under the `halo3` sandbox (riverworld, 640 by 480) showed the shield and ammo meters as outlines only, no weapon icon, one grenade icon, a solid bar at the bottom right (the scoreboard's meter) and a tracker label that did not read 25 m. The ramp's alpha-only shape (above) explains the meters and the solid bar; unread: the shield and rounds inputs' values (16, `0x36`) for a Halo 3 body (the record's shield, `+0x2c`, and the magazine size, weapon record `+0x0a`, which gives 0 when the size is 0), the weapon icon's and plasma icon's draw, and the label's sprite sequence.
-- That `widget_meter_custom` takes the shape as alpha.
+- That `widget_meter_custom` adds green to alpha as `ammo_meter` does.
+- The assault rifle's bullet-tick row did not draw in the second lab capture (taken before the legacy ramp). Candidates, none read: a mask taken from the wrong channel (blue, the fill order, is no longer used), no ramp for the tick sprite's sequence (a meter whose sequence gives no sprite size is left out by name), and a rounds input of 0 (the magazine size at weapon record `+0x0a`). The import report names the first two.
 - The text widgets' placement: Halo 2's offset is the text's top, Halo 3's origin (0, 0) centres it; Halo 2's number font, not Halo 3's.
 - That Halo 2's `nhdt` draw takes Halo 3 bitmaps' sprite sequences as authored (it takes the converted sequence's first sprite).
