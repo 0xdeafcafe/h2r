@@ -28,8 +28,13 @@ pub mod water;
 pub mod world;
 
 /// The standard family: base times detail times `albedo_color`, lit by the
-/// SH lightmap's diffuse light ([`reference::shade`]).
-pub const STANDARD: &str = include_str!("standard.wgsl");
+/// SH lightmap's diffuse light ([`reference::shade`]), with the atmosphere
+/// routine ([`ATMOSPHERE`]) its vertex stage runs.
+pub const STANDARD: &str = concat!(include_str!("atmosphere.wgsl"), "\n", include_str!("standard.wgsl"));
+
+/// Halo 3's atmosphere (`atmosphere.wgsl`): its constants and `h3_scatter`,
+/// shared by the family's vertex stages and the water.
+pub const ATMOSPHERE: &str = include_str!("atmosphere.wgsl");
 
 /// The object vertex stage the standard family draws an object part with
 /// ([`objects::source`]): skinned by the palette, lit by the probe.

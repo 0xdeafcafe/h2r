@@ -1929,10 +1929,11 @@ fn load_ready(
                 });
             }
         }
+        let water_atmosphere = h3_render::water::level_atmosphere(&h3_looks, h3_fog);
         h3_render::world::install(&mut set, &device, &queue, &world, h3_looks, &mut |k| h3_pack.as_deref().and_then(|p| h3_render::world::pack_image(p, k)), h3_bundle.as_deref(), h3_ours.as_deref(), h3_fog);
         if let Some(water) = halo3_water(key, checksum) {
             let maps = h3_pack.clone().or_else(|| halo3_textures(key, checksum).map(Arc::new));
-            h3_render::water::install(&mut set, &device, &queue, &water, maps.as_deref(), h3_bundle.as_deref());
+            h3_render::water::install(&mut set, &device, &queue, &water, maps.as_deref(), h3_bundle.as_deref(), &water_atmosphere);
         }
         if relight_requested {
             let header = map.header();

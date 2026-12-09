@@ -121,3 +121,59 @@ pub fn compose(scene: [f32; 3], refraction: [f32; 3], reflection: [f32; 3], diff
         banked + (foam[i] - banked) * foam_amount
     })
 }
+
+/// The surface's colour under the atmosphere: `lit * extinction + inscatter
+/// * exposure` (`lit` is exposed; the inscatter is not, as the atmosphere
+/// is added before the exposure).
+pub fn fogged(lit: [f32; 3], extinction: [f32; 3], inscatter: [f32; 3], exposure: f32) -> [f32; 3] {
+    std::array::from_fn(|i| lit[i] * extinction[i] + inscatter[i] * exposure)
+}
+
+/// What a dynamic light's irradiance adds to a surface of colour
+/// `albedo`: the product, in the exposed colour's units (the light's
+/// colour is display-referred, so no exposure applies).
+pub fn lit_by(albedo: [f32; 3], irradiance: [f32; 3]) -> [f32; 3] {
+    std::array::from_fn(|i| albedo[i] * irradiance[i])
+}
+
+/// The lamps' light on the water where it is the surface drawn: its weight
+/// is the bank's, less the foam over it.
+pub fn with_lamps(fogged: [f32; 3], lamps: [f32; 3], bank: f32, foam_amount: f32) -> [f32; 3] {
+    let w = bank * (1.0 - foam_amount);
+    std::array::from_fn(|i| fogged[i] + lamps[i] * w)
+}
+
+/// A light as the water's dynamic loop reads it: a position, a unit axis,
+/// a colour, the distance falloff `max(scale / (d^2 + offset) + bias, 0)`
+/// and the cone term `max((l . axis) cone_scale + cone_bias, 0)^exponent +
+/// cone_add` (the power taken only where the base is positive).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Lamp {
+    pub position: [f32; 3],
+    pub axis: [f32; 3],
+    pub colour: [f32; 3],
+    pub scale: f32,
+    pub offset: f32,
+    pub bias: f32,
+    pub cone_scale: f32,
+    pub cone_bias: f32,
+    pub cone_add: f32,
+    pub exponent: f32,
+}
+
+/// One lamp's irradiance at `point` on unit normal `n`, before the albedo:
+/// `colour * reach * cone * (n . l)`, clamped at zero; 0 at the lamp
+/// itself. What `water_dynamic` sums over the view's lights.
+pub fn lamp(l: &Lamp, point: [f32; 3], n: [f32; 3]) -> [f32; 3] {
+    let to: [f32; 3] = std::array::from_fn(|i| l.position[i] - point[i]);
+    let dot = |a: [f32; 3], b: [f32; 3]| a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+    let d2 = dot(to, to);
+    if d2 <= 1e-12 {
+        return [0.0; 3];
+    }
+    let dir = to.map(|c| c / d2.sqrt());
+    let reach = (l.scale / (d2 + l.offset) + l.bias).max(0.0);
+    let c = (dot(dir, l.axis) * l.cone_scale + l.cone_bias).max(0.0);
+    let cone = l.cone_add + if c > 0.0 { c.powf(l.exponent) } else { 0.0 };
+    l.colour.map(|k| (k * (reach * cone * dot(n, dir))).max(0.0))
+}

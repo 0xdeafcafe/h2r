@@ -147,3 +147,96 @@ fn the_water_composes_scene_refraction_reflection_and_foam() {
     assert_eq!(n, [0.0, 0.0, 1.0]);
     assert_eq!(lod(4.0, 8.0), 1.0);
 }
+
+fn a_lamp() -> Lamp {
+    Lamp {
+        position: [0.0, 0.0, 4.0],
+        axis: [0.0, 0.0, 1.0],
+        colour: [1.0, 0.5, 0.25],
+        scale: 8.0,
+        offset: 4.0,
+        bias: -1.0,
+        cone_scale: 1.0,
+        cone_bias: 0.0,
+        cone_add: 0.0,
+        exponent: 2.0,
+    }
+}
+
+/// One lamp's light: the falloff `scale / (d^2 + offset) + bias`, the cone
+/// term squared and the cosine; none past the falloff's reach, none on a
+/// surface facing away, none at the lamp.
+#[test]
+fn a_lamp_lights_by_its_reach_cone_and_cosine() {
+    let l = a_lamp();
+    // d = 4: reach 8 / 20 - 1 < 0, out of reach.
+    assert_eq!(lamp(&l, [0.0; 3], [0.0, 0.0, 1.0]), [0.0; 3]);
+    // d = 1: reach 8 / 5 - 1 = 0.6, cone 1, cosine 1.
+    let e = lamp(&l, [0.0, 0.0, 3.0], [0.0, 0.0, 1.0]);
+    assert!((e[0] - 0.6).abs() < 1e-6 && (e[1] - 0.3).abs() < 1e-6 && (e[2] - 0.15).abs() < 1e-6, "{e:?}");
+    // 45 degrees off the axis: the cone term is (1 / sqrt 2)^2 = 0.5 and
+    // the cosine to the normal 1 / sqrt 2; d^2 = 2.
+    let off = lamp(&l, [1.0, 0.0, 3.0], [0.0, 0.0, 1.0]);
+    let want = (8.0 / (2.0 + 4.0) - 1.0) * 0.5 * (1.0 / 2.0f32.sqrt());
+    assert!((off[0] - want).abs() < 1e-6, "{off:?} {want}");
+    assert_eq!(lamp(&l, [0.0, 0.0, 3.0], [0.0, 0.0, -1.0]), [0.0; 3], "facing away");
+    assert_eq!(lamp(&l, l.position, [0.0, 0.0, 1.0]), [0.0; 3], "at the lamp");
+}
+
+/// The atmosphere takes the colour by the extinction and adds the exposed
+/// inscatter; the lamps add on the water's colour, weighted by the bank
+/// less the foam; with no atmosphere (1, 0) and no lamps the colour is
+/// unchanged.
+#[test]
+fn the_atmosphere_and_the_lamps_compose_over_the_surface() {
+    let lit = [0.4, 0.5, 0.6];
+    assert_eq!(fogged(lit, [1.0; 3], [0.0; 3], 0.7), lit);
+    let f = fogged(lit, [0.5, 0.25, 0.0], [0.2, 0.2, 0.2], 2.0);
+    assert!((f[0] - 0.6).abs() < 1e-6 && (f[1] - 0.525).abs() < 1e-6 && (f[2] - 0.4).abs() < 1e-6, "{f:?}");
+    assert_eq!(lit_by([0.5, 1.0, 0.0], [2.0, 0.25, 9.0]), [1.0, 0.25, 0.0]);
+    assert_eq!(with_lamps(f, [0.0; 3], 1.0, 0.0), f);
+    assert_eq!(with_lamps(f, [1.0; 3], 0.0, 0.0), f, "no bank: the scene shows, unlit");
+    assert_eq!(with_lamps(f, [1.0; 3], 1.0, 1.0), f, "all foam: the foam hides the lamps");
+    let w = with_lamps(f, [1.0, 2.0, 3.0], 0.5, 0.5);
+    assert!((w[1] - (f[1] + 0.5)).abs() < 1e-6);
+}
+
+/// A stand-in adapter: the three functions and the binding the water
+/// declares for them, over nothing of any game.
+fn stub() -> Light {
+    Light {
+        wgsl: format!(
+            "@group(0) @binding({}) var<storage, read> stub_view: array<vec4<f32>>;
+fn water_light(lightmap: vec2<f32>, n: vec3<f32>) -> vec3<f32> {{ return vec3<f32>(lightmap, n.z); }}
+fn water_dynamic(world: vec3<f32>, n: vec3<f32>) -> vec3<f32> {{ return stub_view[0].xyz * dot(world, n); }}
+fn water_fog(world: vec3<f32>, eye: vec3<f32>) -> WaterFog {{ return WaterFog(vec3<f32>(0.5), vec3<f32>(length(eye - world))); }}",
+            gpu::VIEW_BINDING
+        ),
+        entries: Vec::new(),
+        view_bytes: 16,
+    }
+}
+
+/// The water's module with an adapter that only holds the contract is
+/// valid WGSL (no reserved word an identifier, every binding declared
+/// once), defines the contract's three functions, and the pixel's
+/// composition is written in the form the CPU reference states:
+/// `fogged`, then `with_lamps` over `lit_by`.
+#[test]
+fn the_water_module_is_valid_and_composes_as_the_reference_does() {
+    let source = source(&stub());
+    let module = wgpu::naga::front::wgsl::parse_str(&source).unwrap_or_else(|e| panic!("{}", e.emit_to_string(&source)));
+    wgpu::naga::valid::Validator::new(wgpu::naga::valid::ValidationFlags::all(), wgpu::naga::valid::Capabilities::all())
+        .validate(&module)
+        .unwrap_or_else(|e| panic!("{}", e.emit_to_string(&source)));
+    let flat: String = WGSL.split_whitespace().collect::<Vec<_>>().join(" ");
+    // fogged: lit * extinction + inscatter * exposure; with_lamps: + lamps * bank * (1 - foam).
+    assert!(flat.contains("lit * v.fog_extinction + v.fog_inscatter * exposure + lamps * (bank * (1.0 - amount))"), "the fragment stage's composition");
+    // lit_by: the water's colour times its coefficient times the irradiance.
+    assert!(flat.contains("let lamps = colour * look.colour.x * water_dynamic(v.world, n);"));
+    for name in ["water_light", "water_dynamic", "water_fog"] {
+        let f = module.functions.iter().find(|(_, f)| f.name.as_deref() == Some(name)).unwrap_or_else(|| panic!("{name} is not defined")).1;
+        assert_eq!(f.arguments.len(), 2, "{name}");
+        assert!(f.result.is_some(), "{name} returns");
+    }
+}
