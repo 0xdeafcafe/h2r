@@ -194,24 +194,52 @@ mod tests {
 /// The header word a map keeps its checksum in.
 const HEADER_CHECKSUM: usize = 0x2d0;
 
+/// The header range a map keeps its map name in (32 bytes, NUL padded).
+const HEADER_NAME: std::ops::Range<usize> = 0x198..0x1b8;
+
 /// The checksum a lightmap bundle names a map by: the native map's header
-/// checksum, as the store kept the header (`<data_root>/tags/maps/<map>.header`),
+/// checksum, as the store kept the header (`<data_root>/tags/maps/<file>.header`),
 /// whatever sandbox the image in hand was built for. A sandbox image is
 /// rebuilt from the store and carries its own checksum, which is its
 /// identity for a netgame's map match and a film's; a bundle is the level's
 /// own lighting and takes the native one, so a bake under one sandbox and a
-/// game under a mix take the same bundle. Where the store holds no header
-/// for `map` (no store, a level imported from another game) it is `served`,
-/// the checksum of the image in hand. The BSP's structure checksum is read
-/// as it is and a mix must not change it (unverified).
-/// `h2 lighting lightmaps`, the game's loader, the launch rebuild and
-/// Studio all take it here.
+/// game under a mix take the same bundle. `map` is the name the map's
+/// header holds. The store files a header by the name the game serves the
+/// level as, which for a converted level is not that name
+/// (`halo3_guardian.header` holds the map named `guardian`): when no file is
+/// named `map`, the one header whose own name is `map` stands for it. Where
+/// the store holds no header for `map`, or two files claim the name with
+/// different checksums, it is `served`, the checksum of the image in hand.
+/// The BSP's structure checksum is read as it is and a mix must not change
+/// it (unverified). `h2 lighting lightmaps`, the game's loader, the launch
+/// rebuild and Studio all take it here.
 pub fn native_map_checksum(data_root: &std::path::Path, map: &str, served: u32) -> u32 {
-    let path = data_root.join("tags").join("maps").join(format!("{}.header", map.to_ascii_lowercase()));
-    std::fs::read(path)
-        .ok()
-        .and_then(|h| h.get(HEADER_CHECKSUM..HEADER_CHECKSUM + 4).map(|w| u32::from_le_bytes([w[0], w[1], w[2], w[3]])))
-        .unwrap_or(served)
+    let dir = data_root.join("tags").join("maps");
+    let word = |h: &[u8]| h.get(HEADER_CHECKSUM..HEADER_CHECKSUM + 4).map(|w| u32::from_le_bytes([w[0], w[1], w[2], w[3]]));
+    if let Some(sum) = std::fs::read(dir.join(format!("{}.header", map.to_ascii_lowercase()))).ok().and_then(|h| word(&h)) {
+        return sum;
+    }
+    let mut found: Option<u32> = None;
+    for entry in std::fs::read_dir(&dir).into_iter().flatten().flatten() {
+        let path = entry.path();
+        if path.extension().is_none_or(|e| e != "header") {
+            continue;
+        }
+        let Ok(h) = std::fs::read(&path) else { continue };
+        let Some(name) = h.get(HEADER_NAME) else { continue };
+        let end = name.iter().position(|&b| b == 0).unwrap_or(name.len());
+        if !name[..end].eq_ignore_ascii_case(map.as_bytes()) {
+            continue;
+        }
+        match (found, word(&h)) {
+            (_, None) => {}
+            (None, Some(sum)) => found = Some(sum),
+            (Some(a), Some(b)) if a == b => {}
+            // Two different maps claim the name: no guess.
+            (Some(_), Some(_)) => return served,
+        }
+    }
+    found.unwrap_or(served)
 }
 
 #[cfg(test)]
@@ -231,6 +259,36 @@ mod native_checksum_tests {
         assert_eq!(native_map_checksum(&root, "coagulation", 0x2222), 0xfeed_beef);
         // No header kept: the image's own.
         assert_eq!(native_map_checksum(&root, "other", 0x3333), 0x3333);
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    fn header(name: &str, checksum: u32) -> Vec<u8> {
+        let mut h = vec![0u8; 0x800];
+        h[0x198..0x198 + name.len()].copy_from_slice(name.as_bytes());
+        h[0x2d0..0x2d4].copy_from_slice(&checksum.to_le_bytes());
+        h
+    }
+
+    /// A converted level is filed as `halo3_guardian` and its header names the
+    /// map `guardian`: the bundle names it by the stored checksum whichever
+    /// sandbox's image is served, so a bake and a game under a mix agree.
+    #[test]
+    fn a_converted_level_is_found_by_the_name_its_header_holds() {
+        let root = std::env::temp_dir().join(format!("h2-native-checksum-conv-{}", std::process::id()));
+        let dir = root.join("tags").join("maps");
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join("halo3_guardian.header"), header("guardian", 0xabcd_0001)).unwrap();
+        std::fs::write(dir.join("halo3_chill.header"), header("riverworld", 0xabcd_0002)).unwrap();
+        std::fs::write(dir.join("ascension.header"), header("ascension", 0xabcd_0003)).unwrap();
+        for served in [0x1111, 0x2222] {
+            assert_eq!(native_map_checksum(&root, "guardian", served), 0xabcd_0001);
+            assert_eq!(native_map_checksum(&root, "Riverworld", served), 0xabcd_0002);
+            assert_eq!(native_map_checksum(&root, "ascension", served), 0xabcd_0003);
+            assert_eq!(native_map_checksum(&root, "unknown", served), served);
+        }
+        // Two different maps under one name: the image's own, no guess.
+        std::fs::write(dir.join("other_guardian.header"), header("guardian", 0xabcd_0009)).unwrap();
+        assert_eq!(native_map_checksum(&root, "guardian", 0x5555), 0x5555);
         let _ = std::fs::remove_dir_all(&root);
     }
 }
