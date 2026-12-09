@@ -41,7 +41,7 @@ use h1_assets::sky::h1::Fog;
 use h1_store::key::Game;
 use h1_store::{Built, Refs};
 use h3_map::H3Map;
-use h3_map::tag::Struct;
+use h3_map::tag::{Struct, Value};
 use map::FourCC;
 use map::build::{Block, BspField, FixupKind};
 use map::scenario_layout::{BlockKind, block as layout_of, game_types};
@@ -291,6 +291,42 @@ pub struct Source {
     pub characters: Vec<CharacterUse>,
     /// The scenario's `squads`.
     pub squads: usize,
+    /// The `creatures_palette`'s tags, each with the flocks naming it.
+    pub creatures: Vec<CreatureUse>,
+    /// The `flock_palette`'s tags, each with the scenario's flocks that
+    /// use it.
+    pub flock_tags: Vec<FlockUse>,
+    /// The count of the scenario's `creatures` block, the placed creatures
+    /// ([`creature_placements_loss`]).
+    pub creature_placements: usize,
+}
+
+/// One `creatures_palette` entry (a `crea` tag: an AI-free creature, a
+/// sentinel, a bird, a fish) and the flocks that name it. The scenario's
+/// `creatures` block places one by palette index too, but `scnr.txt` holds
+/// that block as three raw words (the first is its count, read into
+/// [`Source::creature_placements`]); no disc map has an element in it. A
+/// `crea` is a named loss, never a placement (docs/games/h3/scenario.md,
+/// "Creatures and flocks").
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct CreatureUse {
+    pub object: Option<Object>,
+    /// Flocks (`flocks`, `creature_palette_index`) naming it.
+    pub flocks: usize,
+}
+
+/// One `flock_palette` entry (a `flck` tag) and the scenario's flocks that
+/// use it: how many, with their sources and sinks, the sum of their largest
+/// boid counts, and the creature tags they release.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct FlockUse {
+    pub object: Option<Object>,
+    pub flocks: usize,
+    pub sources: usize,
+    pub sinks: usize,
+    pub boids: usize,
+    /// The paths of the creatures the flocks release, once each.
+    pub creatures: Vec<String>,
 }
 
 /// One `character_palette` entry (a `char` tag, an AI character: a unit with
@@ -399,6 +435,48 @@ pub const BLOCKS: &[(&str, &str, &str)] = &[
     ("effect_scenery", "effect_scenery_palette", "effect_scenery"),
     ("crates", "crates_palette", "crate"),
 ];
+
+/// The scenario's creature palette, flock palette and flocks into
+/// [`Source::creatures`], [`Source::flock_tags`] and
+/// [`Source::creature_placements`]. `object` names the tag a palette entry's
+/// reference field holds.
+fn read_creatures(scnr: &Struct, object: &dyn Fn(&Struct, &str) -> Option<Object>, out: &mut Source) {
+    out.creatures = scnr
+        .block("creatures_palette")
+        .unwrap_or_default()
+        .iter()
+        .map(|e| CreatureUse { object: object(e, "creature"), flocks: 0 })
+        .collect();
+    out.flock_tags = scnr
+        .block("flock_palette")
+        .unwrap_or_default()
+        .iter()
+        .map(|e| FlockUse { object: object(e, "flock"), ..FlockUse::default() })
+        .collect();
+    let index = |s: &Struct, name: &str| s.int(name).and_then(|i| usize::try_from(i).ok());
+    for f in scnr.block("flocks").unwrap_or_default() {
+        let creature = index(f, "creature_palette_index");
+        if let Some(c) = creature.and_then(|i| out.creatures.get_mut(i)) {
+            c.flocks += 1;
+        }
+        let creature_path = creature
+            .and_then(|i| out.creatures.get(i))
+            .and_then(|c| c.object.as_ref())
+            .map(|o| o.path.clone());
+        if let Some(t) = index(f, "flock_palette_index").and_then(|i| out.flock_tags.get_mut(i)) {
+            t.flocks += 1;
+            t.sources += f.block("sources").map_or(0, <[Struct]>::len);
+            t.sinks += f.block("sinks").map_or(0, <[Struct]>::len);
+            if let Some(Value::Ints(r)) = f.get("boid_count") {
+                t.boids += r.get(1).map_or(0, |&hi| hi.max(0) as usize);
+            }
+            if let Some(p) = creature_path.filter(|p| !t.creatures.contains(p)) {
+                t.creatures.push(p);
+            }
+        }
+    }
+    out.creature_placements = index(scnr, "creatures_block").unwrap_or(0);
+}
 
 fn floats<const N: usize>(s: &Struct, name: &str) -> Result<[f32; N]> {
     s.floats(name)
@@ -527,6 +605,7 @@ pub fn read<R: Read + Seek>(map: &H3Map<R>, scnr: &Struct, path: &str) -> Result
         .iter()
         .map(|e| CharacterUse { object: object(e, "character"), ..CharacterUse::default() })
         .collect();
+    read_creatures(scnr, &object, &mut out);
     let squads = scnr.block("squads").unwrap_or_default();
     out.squads = squads.len();
     for team in squads.iter().flat_map(|s| s.block("fire_teams").unwrap_or_default()) {
@@ -1160,6 +1239,40 @@ pub fn character_loss(c: &CharacterUse, squads: usize) -> String {
     )
 }
 
+/// Why a creature is not placed: Halo 3's `crea` has no definition in
+/// `h3-map` and no converter in `h3-convert` (Halo 2's `crea` is a different
+/// tag, with its own AI-free movement and damage), so the tag itself does not
+/// reach the store, and the flocks that release it are a loss of their own
+/// ([`flock_loss`]).
+pub fn creature_loss(c: &CreatureUse) -> String {
+    format!(
+        "a creature (a `crea`: an AI-free sentinel, bird or fish): named by {} flock(s); Halo 3's `crea` tag is not converted to a Halo 2 `crea`, so no creature is placed",
+        c.flocks
+    )
+}
+
+/// Why a flock is not placed: it is the boids Halo 3's flock simulation
+/// releases from sources toward sinks. Halo 2's scenario has a `flocks` block
+/// (`scnr.txt`), but its layout is mostly unnamed and no Halo 3 `flck` is
+/// converted to Halo 2's flock tag, so no flock is written.
+pub fn flock_loss(f: &FlockUse) -> String {
+    let creatures = if f.creatures.is_empty() { "no creature".to_owned() } else { f.creatures.join(", ") };
+    format!(
+        "a flock (a `flck`): used by {} flock(s) of the scenario with {} source(s), {} sink(s) and up to {} boid(s) of {creatures}; Halo 3's `flck` is not converted to Halo 2's flock tag, so no flock is placed",
+        f.flocks, f.sources, f.sinks, f.boids
+    )
+}
+
+/// Why the scenario's `creatures` block is not placed: its count is read,
+/// its elements are not (the block is three raw words in `scnr.txt`; the
+/// element layout is in neither Assembly's plugin nor any disc map, which all
+/// hold zero), and a `crea` is not converted ([`creature_loss`]).
+pub fn creature_placements_loss(count: usize) -> String {
+    format!(
+        "{count} creature placement(s) in the scenario's `creatures` block: its element layout is not defined (every disc map holds none) and a Halo 3 `crea` is not converted, so none is placed"
+    )
+}
+
 /// Whether `p` is placed as a Halo 2 object (scenery, a machine, a
 /// control, a crate outside `objects\multi\`): what the import's object
 /// step converts first.
@@ -1656,6 +1769,19 @@ pub fn convert(src: &Source, level: &Level<'_>) -> Result<Converted> {
     for c in &src.characters {
         let key = c.object.as_ref().map_or_else(|| none_key("character_palette"), |o| o.key(prefix));
         misses.add(key, character_loss(c, src.squads), true);
+    }
+
+    // The creatures and flocks: named, never placed (see [`CreatureUse`]).
+    for c in &src.creatures {
+        let key = c.object.as_ref().map_or_else(|| none_key("creatures_palette"), |o| o.key(prefix));
+        misses.add(key, creature_loss(c), true);
+    }
+    for f in &src.flock_tags {
+        let key = f.object.as_ref().map_or_else(|| none_key("flock_palette"), |o| o.key(prefix));
+        misses.add(key, flock_loss(f), true);
+    }
+    if src.creature_placements > 0 {
+        misses.add(none_key("creatures"), creature_placements_loss(src.creature_placements), true);
     }
 
     let starting = starting_equipment(src, level, &mut refs, &mut misses, &none_key);

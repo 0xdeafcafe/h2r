@@ -90,6 +90,7 @@ One table; each row's owner page holds the detail. Size: S under a day, M a few 
 | Instanced meshes and PRT streams not carried; a structure's vertex colour | 8, 10 | [objects.md](objects.md) | M | None |
 | The sky's stored parts and atmosphere in game | 8 | [objects.md](objects.md), "The sky" | S | An in-game look against a Halo 3 capture |
 | Giants and bipeds, effect scenery | 8, 13 | [scenario.md](scenario.md) | M | Named losses |
+| Creatures (`crea`) and flocks (`flck`) of Construct, Cyberdyne, Deadlock, Guardian, Isolation, Riverworld, Salvation and Zanzibar | 8, 13 | [scenario.md](scenario.md), "Creatures and flocks" | M | Named losses: no Halo 3 `crea` or `flck` is converted to Halo 2's; the `creatures` block's element layout is unread (no disc map has one) |
 | Ambient sound heard in game: loop seam, indoor change, Valhalla's sound scenery | 9 | [sound.md](sound.md) | S | A listening run |
 | XMA start position, 5.1, other sample rates, shared and campaign sounds, quad mix-down | 9 | [xma.md](../../formats/xma/xma.md), [sound.md](sound.md) | M | Sounds and a game run to settle them |
 | Unmapped guest read at pc `0x00318c10` (and `0x001ee43d` under `halo1`) reading `0xd3` | 6 | [scenario.md](scenario.md) | M | Cause unknown |

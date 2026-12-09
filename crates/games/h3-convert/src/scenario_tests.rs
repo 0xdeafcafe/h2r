@@ -1207,3 +1207,191 @@ fn disc_isolation_and_snowbound_structure_objects_and_characters() {
     assert!(src.characters.iter().all(|c| c.object.as_ref().is_some_and(|o| o.group == "char")));
     assert!(src.characters.iter().any(|c| c.fire_teams + c.locations > 0), "a squad names a character");
 }
+
+// ---------------------------------------------------------------------------
+// Creatures and flocks.
+
+/// Tag memory for a decoded `scnr`: regions at addresses, zero elsewhere.
+#[derive(Default)]
+struct Mem(std::collections::BTreeMap<u32, Vec<u8>>);
+
+impl h3_map::tag::TagMemory for Mem {
+    fn read_addr(&mut self, addr: u32, len: usize) -> h3_map::Result<Vec<u8>> {
+        let mut out = vec![0u8; len];
+        for (&at, bytes) in &self.0 {
+            for (i, b) in bytes.iter().enumerate() {
+                let a = at as usize + i;
+                if a >= addr as usize && a < addr as usize + len {
+                    out[a - addr as usize] = *b;
+                }
+            }
+        }
+        Ok(out)
+    }
+}
+
+/// Writes `bytes` at the field `name` of a struct of `def` held in `b`.
+fn set(b: &mut [u8], def: &h3_map::def::StructDef, name: &str, bytes: &[u8]) {
+    let i = def.index(name).unwrap_or_else(|| panic!("{} has no {name}", def.name));
+    let o = def.fields[i].offset as usize;
+    b[o..o + bytes.len()].copy_from_slice(bytes);
+}
+
+/// Writes a block field's count and the address of its elements.
+fn block_header(b: &mut [u8], def: &h3_map::def::StructDef, name: &str, count: u32, addr: u32) {
+    set(b, def, name, &count.to_be_bytes());
+    let o = def.fields[def.index(name).unwrap()].offset as usize + 4;
+    b[o..o + 4].copy_from_slice(&addr.to_be_bytes());
+}
+
+fn child_def<'a>(d: &'a h3_map::def::StructDef, name: &str) -> &'a h3_map::def::StructDef {
+    match &d.fields[d.index(name).unwrap()].kind {
+        h3_map::def::Kind::Block(e) => e,
+        _ => panic!("{name} is not a block"),
+    }
+}
+
+/// A tag reference's 16 bytes: the group and the datum with tag `index`.
+fn tag_ref_bytes(group: &str, index: u16) -> [u8; 16] {
+    let mut r = [0u8; 16];
+    r[..4].copy_from_slice(group.as_bytes());
+    r[12..].copy_from_slice(&h3_map::TagId::new(index, 0).0.to_be_bytes());
+    r
+}
+
+const CREATURE_TAGS: [&str; 2] = ["objects\\characters\\sentinel\\sentinel", "objects\\characters\\bird\\bird"];
+const FLOCK_TAGS: [&str; 2] = ["objects\\characters\\sentinel\\flock\\sentinel", "objects\\characters\\bird\\flock\\bird"];
+
+/// An invented `scnr` with two creature tags, two flock tags and three
+/// flocks, decoded and read; `placements` is the `creatures` block's count
+/// word.
+fn creature_source(placements: u32) -> Source {
+    let scnr = h3_map::def::group(h3_map::FourCc::new("scnr").unwrap()).unwrap();
+    let root = &scnr.root;
+    let (cpal, fpal, flocks) =
+        (child_def(root, "creatures_palette"), child_def(root, "flock_palette"), child_def(root, "flocks"));
+    let mut mem = Mem::default();
+    let mut r = vec![0u8; root.size as usize];
+    block_header(&mut r, root, "creatures_palette", 2, 0x4100_0000);
+    block_header(&mut r, root, "flock_palette", 2, 0x4200_0000);
+    block_header(&mut r, root, "flocks", 3, 0x4300_0000);
+    set(&mut r, root, "creatures_block", &placements.to_be_bytes());
+    mem.0.insert(0x4000_0000, r);
+    for i in 0..2u16 {
+        let mut e = vec![0u8; cpal.size as usize];
+        set(&mut e, cpal, "creature", &tag_ref_bytes("crea", i));
+        mem.0.insert(0x4100_0000 + u32::from(i) * cpal.size, e);
+        let mut e = vec![0u8; fpal.size as usize];
+        set(&mut e, fpal, "flock", &tag_ref_bytes("flck", 10 + i));
+        mem.0.insert(0x4200_0000 + u32::from(i) * fpal.size, e);
+    }
+    // (flock palette, creature palette, boid count, sources, sinks)
+    let spec = [(0u16, 1u16, (3i16, 10i16), 2u32, 1u32), (0, 1, (0, 4), 0, 0), (1, 0, (1, 2), 3, 0)];
+    for (i, &(tag, creature, boids, sources, sinks)) in spec.iter().enumerate() {
+        let mut e = vec![0u8; flocks.size as usize];
+        set(&mut e, flocks, "flock_palette_index", &tag.to_be_bytes());
+        set(&mut e, flocks, "creature_palette_index", &creature.to_be_bytes());
+        let mut range = boids.0.to_be_bytes().to_vec();
+        range.extend(boids.1.to_be_bytes());
+        set(&mut e, flocks, "boid_count", &range);
+        block_header(&mut e, flocks, "sources", sources, 0x4400_0000 + i as u32 * 0x1000);
+        block_header(&mut e, flocks, "sinks", sinks, 0x4500_0000 + i as u32 * 0x1000);
+        mem.0.insert(0x4300_0000 + i as u32 * flocks.size, e);
+    }
+    let tag = h3_map::tag::read_root(&mut mem, h3_map::TagId::new(0, 0), 0x4000_0000, scnr).unwrap();
+    // A reference names its path by its datum: creatures 0 and 1, flocks 10 and 11.
+    let object = |e: &Struct, field: &str| {
+        let i = e.tag_ref(field)?.datum.index();
+        match field {
+            "creature" => obj("crea", CREATURE_TAGS[i]),
+            _ => obj("flck", FLOCK_TAGS[i - 10]),
+        }
+    };
+    let mut out = Source::default();
+    read_creatures(&tag.root, &object, &mut out);
+    out
+}
+
+#[test]
+fn the_creature_and_flock_blocks_are_read_with_their_palettes() {
+    let src = creature_source(0);
+    assert_eq!(src.creatures.len(), 2);
+    assert_eq!((src.creatures[0].flocks, src.creatures[1].flocks), (1, 2), "flocks naming each creature");
+    assert_eq!(src.creatures[1].object, obj("crea", CREATURE_TAGS[1]));
+    assert_eq!(src.flock_tags.len(), 2);
+    let (a, b) = (&src.flock_tags[0], &src.flock_tags[1]);
+    assert_eq!((a.flocks, a.sources, a.sinks, a.boids), (2, 2, 1, 14), "boids are the largest counts, summed");
+    assert_eq!(a.creatures, vec![CREATURE_TAGS[1].to_owned()], "a creature is listed once");
+    assert_eq!((b.flocks, b.sources, b.sinks, b.boids), (1, 3, 0, 2));
+    assert_eq!(b.creatures, vec![CREATURE_TAGS[0].to_owned()]);
+    assert_eq!(a.object, obj("flck", FLOCK_TAGS[0]));
+    assert_eq!(src.creature_placements, 0);
+    assert_eq!(creature_source(4).creature_placements, 4, "the creatures block's count word");
+}
+
+#[test]
+fn a_creature_and_a_flock_are_named_losses() {
+    let src = Source { path: "levels\\multi\\test\\test".into(), ..creature_source(4) };
+    let c = convert_bsp(&src);
+    let lines = c.report.lines().join("\n");
+    let why = creature_loss(&src.creatures[1]);
+    assert!(why.contains("named by 2 flock(s)"), "{why}");
+    assert!(lines.contains(&format!("bird.crea: not placed: {why}")), "{lines}");
+    let why = flock_loss(&src.flock_tags[0]);
+    assert!(
+        why.contains("2 flock(s)") && why.contains("2 source(s), 1 sink(s) and up to 14 boid(s) of objects\\characters\\bird\\bird"),
+        "{why}"
+    );
+    assert!(lines.contains(&format!("sentinel.flck: not placed: {why}")), "{lines}");
+    assert!(lines.contains("4 creature placement(s) in the scenario's `creatures` block"), "{lines}");
+    // Two creature tags, two flock tags and the placements block.
+    assert_eq!(c.report.dropped(), 5, "{lines}");
+    let c = convert_bsp(&Source { creature_placements: 0, ..src });
+    assert_eq!(c.report.dropped(), 4, "no placements, none named");
+}
+
+/// The flocks and creature tags of the disc's maps that hold them, and that
+/// no disc map has an element in the `creatures` block.
+#[test]
+#[ignore = "reads the Halo 3 disc ($H3_ISO)"]
+fn disc_creatures_and_flocks_are_read_and_named() {
+    let Some(path) = crate::tests::iso_path() else {
+        eprintln!("skipped: no disc/halo3.iso (set H3_ISO)");
+        return;
+    };
+    // (map, flocks, creature palette entries), counted from the scenarios.
+    for (map, flocks, creature_tags) in [
+        ("construct", 8, 2),
+        ("cyberdyne", 4, 5),
+        ("deadlock", 1, 1),
+        ("guardian", 6, 3),
+        ("isolation", 5, 2),
+        ("riverworld", 6, 4),
+        ("salvation", 3, 1),
+        ("zanzibar", 5, 1),
+    ] {
+        let mut set = h3_map::disc::open_set(|| std::fs::File::open(&path).map(std::io::BufReader::new), map).unwrap();
+        let id = set.main.singleton(h3_map::FourCc::new("scnr").unwrap()).unwrap();
+        let name = set.main.tag_name(id).unwrap().to_owned();
+        let scnr = set.main.read_typed(id).unwrap();
+        let src = read(&set.main, &scnr.root, &name).unwrap();
+        eprintln!("{map}: creatures {:?}\n  flocks {:?}", src.creatures, src.flock_tags);
+        assert_eq!(src.creatures.len(), creature_tags, "{map}: creature tags");
+        assert_eq!(src.flock_tags.iter().map(|f| f.flocks).sum::<usize>(), flocks, "{map}: flocks");
+        assert!(src.creatures.iter().all(|c| c.object.as_ref().is_some_and(|o| o.group == "crea")), "{map}");
+        assert!(src.flock_tags.iter().all(|f| f.object.as_ref().is_some_and(|o| o.group == "flck")), "{map}");
+        assert_eq!(src.creature_placements, 0, "{map}: no disc map places a creature");
+        if map == "construct" {
+            // Read off the scenario's blocks: eight flocks of `fly_to_sink`,
+            // 14 sources, 8 sinks, boid counts 3+3+4+4+3+3+1+2, six of the
+            // constructor sentinel and two of the aggressor.
+            let f = &src.flock_tags[0];
+            assert_eq!((f.flocks, f.sources, f.sinks, f.boids), (8, 14, 8, 23));
+            assert!(f.object.as_ref().unwrap().path.ends_with("fly_to_sink"));
+            assert_eq!((src.creatures[0].flocks, src.creatures[1].flocks), (6, 2));
+            let c = convert_bsp(&src).report.lines().join("\n");
+            assert!(c.contains("sentinel_aggressor.crea: not placed"), "{c}");
+            assert!(c.contains("fly_to_sink.flck: not placed"), "{c}");
+        }
+    }
+}

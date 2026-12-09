@@ -77,9 +77,27 @@ Several collections can hold one tag when their entry's variant differs (the war
 
 ### Characters
 
-A `char` is an AI character: a unit with its perception, firing and `styl` behaviour styles. The scenario reaches one only through its `character_palette`, named by a fire team's `character_type_index` or one of that fire team's starting locations', inside a `squads` element that holds the AI's activity, patrol points and tasks (`scnr.txt`). No other block places a `char`: the AI-free creatures (sentinels, birds, fish) are `crea` tags in the scenario's creature blocks (`creatures_palette`; the `creatures` block itself is a raw span in `scnr.txt`, so no step reads either yet), and the units a player drives are `bipd`s. So a `char` has no placement without an AI squad, and Halo 3's AI is not converted (the `characters:` rows of `halo3.sandbox.yaml` are `none`).
+A `char` is an AI character: a unit with its perception, firing and `styl` behaviour styles. The scenario reaches one only through its `character_palette`, named by a fire team's `character_type_index` or one of that fire team's starting locations', inside a `squads` element that holds the AI's activity, patrol points and tasks (`scnr.txt`). No other block places a `char`: the AI-free creatures (sentinels, birds, fish) are `crea` tags in the scenario's creature blocks (`creatures_palette`, with the flocks that release them: "Creatures and flocks" below), and the units a player drives are `bipd`s. So a `char` has no placement without an AI squad, and Halo 3's AI is not converted (the `characters:` rows of `halo3.sandbox.yaml` are `none`).
 
 `scenario::read` keeps each palette entry with the fire teams and starting locations naming it (`CharacterUse`) and the squad count; `convert` names each as not placed (`scenario::character_loss`) under its `char` key, so a level that has them (Isolation's two) says so in `h2 h1 store errors` instead of passing them in silence. They stay a loss until the AI is ported: [import.md](import.md), "What's left".
+
+### Creatures and flocks
+
+A `crea` is an AI-free creature: a sentinel, a bird, a butterfly or a fish. The scenario reaches one two ways: its `creatures` block places one by `creatures_palette` index, and a flock (`flocks`, with its `flock_palette` entry, a `flck` tag) releases boids of one by `creature_palette_index` from its `sources` toward its `sinks`.
+
+| Part | Read | Becomes |
+|---|---|---|
+| `creatures_palette` entry (`crea`) | the tag and the flocks naming it (`CreatureUse`) | named loss (`scenario::creature_loss`) |
+| `flock_palette` entry (`flck`) | the tag, the flocks using it with their sources, sinks, largest boid counts and creatures (`FlockUse`) | named loss (`scenario::flock_loss`) |
+| `creatures` block | its count (the first word of the raw span `creatures_block` in `scnr.txt`) | one named loss when the count is not zero (`scenario::creature_placements_loss`) |
+
+None is placed:
+
+- A Halo 3 `crea` has no definition in `h3-map` and no converter in `h3-convert`; Halo 2's `crea` is a different tag, so there is no creature tag to place from a converted object. The level would name a Halo 2 `crea` the store does not hold.
+- Halo 2's scenario has a `flocks` block, but `tag-defs-data`'s layout of it is mostly unnamed and no Halo 3 `flck` is converted to Halo 2's flock tag, so no flock is written.
+- The `creatures` block's element layout is in neither our definition nor Assembly's Halo 3 plugin (both hold three raw words), and no disc map has an element in it: every flock's creature is released by a flock, not placed. Its count is read so a future map that places creatures names them; the layout is to be read from such a map.
+
+`scenario::read` (`read_creatures`) keeps the palettes with their uses; `convert` names each tag under its own key (`bird_quadwing.crea`, `fly_to_sink.flck`), so `h2 h1 store errors` lists them. The disc's flock maps: Construct (8 flocks of `fly_to_sink`, sentinels), Cyberdyne (4, cockatoo and other birds), Deadlock (1, elephantnose fish), Guardian (6, quadwing, glowbug, glowfly), Isolation (5, sentinels), Riverworld (6, butterflies, fish), Salvation (3, quadwing) and Zanzibar (5, seagulls); the other multiplayer maps have none. They stay a loss until a Halo 3 `crea` and `flck` convert: [import.md](import.md), "What's left".
 
 ### Unmapped entries
 
