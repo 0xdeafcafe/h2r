@@ -56,7 +56,10 @@
 //! A page is worked a strip of rows at a time ([`bake_at`], `Spans`):
 //! each strip works the apron its steps read, so the layer is the one the
 //! whole page gives, and the step holds at most [`WORK_BYTES`] besides the
-//! layers it makes.
+//! layers it makes. A group's pages are planned ([`plan_page`]) and shade
+//! in waves that together hold that budget: many small pages at once, each
+//! its whole page in one strip, a page too big for it alone over strips of
+//! the budget.
 //!
 //! Within a strip the per-texel passes (the receivers, making the hard,
 //! bisect and recheck rays, the hits' answers, the distance and penumbra,
@@ -288,6 +291,70 @@ pub fn bake_page_timed(
     let mut times = Times::default();
     let baked = bake_page_counting(trace, mesh, page, visibility, suns, cap, work, &mut times);
     (baked, times)
+}
+
+/// A page's shade planned before the waves run ([`plan_page`]).
+#[derive(Clone, Copy, Debug)]
+pub enum Plan {
+    /// One texel a sun: every sun's `V` is one value over the page's
+    /// covered texels, so no ray is traced and the page holds nothing.
+    Uniform,
+    /// The page traces, over strips within `work` bytes, holding `hold` of
+    /// [`WORK_BYTES`] besides the layers it makes.
+    Framed(Planned),
+}
+
+/// A framed page's place in the shade step's waves ([`Plan::Framed`]).
+#[derive(Clone, Copy, Debug)]
+pub struct Planned {
+    /// The bytes its strips run under ([`strip_rows_within`]): the whole
+    /// page in one strip where that fits the step's budget.
+    pub work: usize,
+    /// What the page holds of [`WORK_BYTES`] while it shades: its strips
+    /// at most ([`real_strip_bytes`]) and its seam seeds ([`GHOST_BYTES`]).
+    pub hold: usize,
+}
+
+/// [`bake_page`]'s layer planned, no ray traced: `None` where `bake_page`
+/// makes no layer (no sun, nothing covered); [`Plan::Uniform`] where it
+/// makes one texel a sun; the bytes of its strips where it traces, so the
+/// pages of a group pack into waves under [`WORK_BYTES`] before any of
+/// them starts. [`bake_page_within`] makes the same layer under the
+/// planned `work`.
+pub fn plan_page(
+    mesh: &Mesh,
+    page: &Page,
+    visibility: &[&[f32]],
+    suns: &[SunParams],
+    cap: u32,
+) -> Option<Plan> {
+    if suns.is_empty() {
+        return None;
+    }
+    let crop = crop(page)?;
+    let first = page.texels.iter().position(|t| t.covered())?;
+    let uniform = visibility.iter().all(|v| {
+        page.texels
+            .iter()
+            .zip(v.iter())
+            .all(|(t, &x)| !t.covered() || x == v[first])
+    });
+    if uniform {
+        return Some(Plan::Uniform);
+    }
+    let density = texel_world(mesh, page).map_or(1, |s| wanted_density(s, cap, crop));
+    let frame = Frame { crop, density };
+    let [w, h] = frame.size().map(|s| s as usize);
+    let whole = real_strip_bytes(w, h, density as usize);
+    let (work, hold) = if whole + GHOST_BYTES <= WORK_BYTES {
+        // One strip of the whole page: `strip_bytes`' bound is the work
+        // that has `strip_rows_within` take the page whole.
+        (strip_bytes(w, h, density as usize), whole + GHOST_BYTES)
+    } else {
+        // Strips of what the budget leaves beside the page's seeds.
+        (WORK_BYTES - GHOST_BYTES, WORK_BYTES)
+    };
+    Some(Plan::Framed(Planned { work, hold }))
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -580,6 +647,28 @@ pub fn strip_rows(width: usize, density: usize) -> usize {
 pub fn strip_rows_within(width: usize, density: usize, work: usize) -> usize {
     let worked = work.saturating_sub(STRIP_FIXED_BYTES) / (width.max(1) * STRIP_TEXEL_BYTES);
     worked.saturating_sub(2 * apron(density)).max(1)
+}
+
+/// The bytes a page's seam seeds hold at most besides its strips while
+/// they are made: one lattice group's points (at most [`SHADE_BATCH`]) hold
+/// their hard answers, a ray, a hit, the two pairs a point bisects with
+/// their midpoints, and the seeds the pairs leave in both charts.
+pub const GHOST_BYTES: usize = SHADE_BATCH
+    * (std::mem::size_of::<Hard>()
+        + std::mem::size_of::<Ray>()
+        + std::mem::size_of::<Record>()
+        + 2 * (std::mem::size_of::<Pair>() + std::mem::size_of::<[f32; 2]>())
+        + 2 * std::mem::size_of::<Seed>());
+
+/// The bytes a strip of `rows` rows of a layer `width` shade texels wide
+/// really holds at most at `density`: [`strip_bytes`]'s bound with its
+/// fixed part counted only for the batches of rays the strip's texels
+/// fill, so a small page's whole-page strip costs what its texels hold,
+/// not a full batch's overhead. Never above [`strip_bytes`].
+pub fn real_strip_bytes(width: usize, rows: usize, density: usize) -> usize {
+    let texels = (rows + 2 * apron(density)) * width.max(1);
+    let per_ray = STRIP_FIXED_BYTES.div_ceil(SHADE_BATCH);
+    per_ray * texels.min(SHADE_BATCH) + texels * STRIP_TEXEL_BYTES
 }
 
 /// Shade rows `lo..hi` of the frame.

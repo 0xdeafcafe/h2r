@@ -321,8 +321,9 @@ impl Bounds {
 ///   hands them over, and a page's sun layers;
 /// - the CPU's paths (a page the GPU cannot take): its sums, its active
 ///   texels and their samples, and the baked layers;
-/// - a page's shade step: the baked layers and one strip
-///   (`shade::WORK_BYTES`, whatever the page's size).
+/// - the shade step: the baked layers and the waves' pages' strips and
+///   seam seeds, `shade::WORK_BYTES` over every page in flight at once
+///   ([`shade::plan_page`], `shade_waves`).
 ///
 /// The layers a page's steps make (its bundle page and shade layers) are
 /// the BSP's, held to the end, and not in this bound. Where the memory
@@ -544,10 +545,38 @@ struct PageTimes {
     finish: finish::Times,
 }
 
-/// Pages the shade layers of a group work at once, each on this share of
-/// `shade::WORK_BYTES` (so the shade step still holds `WORK_BYTES` in all,
-/// as [`group_bytes`] counts it).
-const SHADE_PAGES: usize = 2;
+/// The framed pages of a group, in shade waves ([`Finishing::run`]): each
+/// wave's pages shade side by side and in lockstep, one thread a page,
+/// their strips and seam seeds together within [`shade::WORK_BYTES`] (as
+/// [`group_bytes`] counts the step), so many small pages go at once, each
+/// its whole page in one strip, and a page too big for the budget shades
+/// alone over strips of it. Largest first: a wave's pages, alike in size,
+/// have alike round counts and finish together.
+fn shade_waves(plans: &[Option<shade::Plan>]) -> Vec<Vec<usize>> {
+    let mut framed: Vec<(usize, usize)> = plans
+        .iter()
+        .enumerate()
+        .filter_map(|(k, p)| match p {
+            Some(shade::Plan::Framed(p)) => Some((k, p.hold)),
+            _ => None,
+        })
+        .collect();
+    framed.sort_by(|a, b| b.1.cmp(&a.1));
+    let mut waves = Vec::new();
+    let (mut wave, mut held) = (Vec::new(), 0usize);
+    for (k, hold) in framed {
+        if !wave.is_empty() && held + hold > shade::WORK_BYTES {
+            waves.push(std::mem::take(&mut wave));
+            held = 0;
+        }
+        wave.push(k);
+        held += hold;
+    }
+    if !wave.is_empty() {
+        waves.push(wave);
+    }
+    waves
+}
 
 /// Threads the pages' denoise, placed lights and finish run on
 /// ([`Finishing::run`]): one beside the next group's steps (the bake's
@@ -562,12 +591,12 @@ pub fn finish_workers(beside_next: bool, cores: usize) -> usize {
 
 impl Finishing<'_, '_, '_> {
     /// The group's pages: first the CPU paths of any page whose GPU paths
-    /// are `None`; then, side by side, the shade of each page in turn (on
-    /// a thread of its own: it traces, and holds one strip's work at a
-    /// time) and each page's denoise (where the GPU has not), placed
-    /// lights, fill, sun layers and finish, on `workers` threads
-    /// ([`finish_workers`]). `visible` is each sun's `V` over the group's
-    /// pages, `baked` each page's paths.
+    /// are `None`; then, side by side, the group's pages in shade waves
+    /// (one thread a page in flight: the pages trace in lockstep, and the
+    /// waves hold at most the work budget in all) and each page's denoise
+    /// (where the GPU has not), placed lights, fill, sun layers and finish,
+    /// on `workers` threads ([`finish_workers`]). `visible` is each sun's
+    /// `V` over the group's pages, `baked` each page's paths.
     fn run(
         &self,
         group: Vec<Pending>,
@@ -590,32 +619,69 @@ impl Finishing<'_, '_, '_> {
             })
             .collect();
         // A card's back face shades: no void, no contact (`trace_two_sided`).
-        // The pages' rays queued while the device is busy go to it as one
-        // submission ([`crate::coalesce`]).
+        // The pages' rays go through the coalescer's round gate
+        // ([`crate::coalesce`]): a wave's round, every page's batch in one
+        // submission.
         let merged = crate::coalesce::Coalescer::new(|rays: &[flat::Ray]| self.tracer.trace_two_sided_or_walk(rays, self.walk));
         let trace = |rays: &[flat::Ray]| merged.trace(rays);
         let views = |k: usize| visible.iter().map(|s| s[k].as_slice()).collect::<Vec<_>>();
         let (shades, made) = std::thread::scope(|s| {
-            // Pages shade side by side, each on its share of the work
-            // bytes: while one page waits for the device's hits the other
-            // makes its rays (the tracer takes one batch at a time), so
-            // the device idles less. The layers are the same whatever the
-            // count; the pages come back in order.
+            // The group's pages shade in waves, in lockstep: each page's
+            // round waits at the coalescer until every page of its wave
+            // has asked, so a round of the whole wave reaches the device
+            // as one submission and under load what stretches is the
+            // rays, not a round trip a page. The layers are the same
+            // whatever the strips and the batching; the pages come back in
+            // order.
             let shading = s.spawn(|| {
-                crate::transport::par_each_on(group.len(), SHADE_PAGES, |k| {
-                    let w = &group[k];
+                let shade_page = |k: usize, work: usize| {
                     let started = Instant::now();
                     let (shaded, times) = shade::bake_page_timed(
                         &trace,
                         self.mesh,
-                        &w.page,
+                        &group[k].page,
                         &views(k),
                         self.sun_params,
                         self.shade_cap,
-                        shade::WORK_BYTES / SHADE_PAGES,
+                        work,
                     );
                     (shaded, started.elapsed(), times)
-                })
+                };
+                let plans: Vec<Option<shade::Plan>> = (0..group.len())
+                    .map(|k| {
+                        shade::plan_page(
+                            self.mesh,
+                            &group[k].page,
+                            &views(k),
+                            self.sun_params,
+                            self.shade_cap,
+                        )
+                    })
+                    .collect();
+                let mut shades: Vec<(Option<shade::Baked>, Duration, shade::Times)> =
+                    vec![(None, Duration::ZERO, shade::Times::default()); group.len()];
+                // Pages whose layer traces no ray shade here on the wave's
+                // thread: a round would only wait on them.
+                for k in 0..group.len() {
+                    if !matches!(plans[k], Some(shade::Plan::Framed(_))) {
+                        shades[k] = shade_page(k, shade::WORK_BYTES);
+                    }
+                }
+                for wave in shade_waves(&plans) {
+                    let baked = crate::transport::par_each_on(wave.len(), wave.len(), |j| {
+                        let k = wave[j];
+                        let work = match &plans[k] {
+                            Some(shade::Plan::Framed(p)) => p.work,
+                            _ => shade::WORK_BYTES,
+                        };
+                        let _round = merged.page();
+                        shade_page(k, work)
+                    });
+                    for (k, b) in wave.into_iter().zip(baked) {
+                        shades[k] = b;
+                    }
+                }
+                shades
             });
             let made: Vec<Made> = crate::transport::par_each_on(group.len(), workers, |k| {
                 let w = &group[k];
@@ -1400,4 +1466,67 @@ pub fn settle_shades(
         }
     }
     bytes
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn framed(hold: usize) -> Option<shade::Plan> {
+        Some(shade::Plan::Framed(shade::Planned {
+            work: shade::WORK_BYTES,
+            hold,
+        }))
+    }
+
+    /// A wave's pages together hold at most the budget: many small pages
+    /// at once, largest first, a page that fills the budget alone; pages
+    /// that trace no ray are never in a wave.
+    #[test]
+    fn waves_fill_the_budget() {
+        let small = shade::GHOST_BYTES + 1;
+        let plans = vec![
+            framed(small),
+            framed(shade::WORK_BYTES),
+            None,
+            Some(shade::Plan::Uniform),
+            framed(small),
+        ];
+        let waves = shade_waves(&plans);
+        assert_eq!(waves, vec![vec![1], vec![0, 4]]);
+        for wave in &waves {
+            let held: usize = wave
+                .iter()
+                .map(|&k| match &plans[k] {
+                    Some(shade::Plan::Framed(p)) => p.hold,
+                    _ => 0,
+                })
+                .sum();
+            assert!(held <= shade::WORK_BYTES, "{held} over a wave's budget");
+        }
+        // Small pages share a wave until the budget is full.
+        let many = vec![framed(small); 2 * (shade::WORK_BYTES / small)];
+        let waves = shade_waves(&many);
+        assert!(waves.iter().all(|w| w.len() <= shade::WORK_BYTES / small));
+        assert_eq!(waves.iter().map(Vec::len).sum::<usize>(), many.len());
+    }
+
+    /// The work a planned small page runs under takes its whole page in
+    /// one strip, and the bytes the page really holds never pass the bound
+    /// that work came from.
+    #[test]
+    fn a_whole_page_strip_is_the_planned_work() {
+        for &(w, h, d) in &[(64usize, 64usize, 2usize), (256, 128, 4), (1024, 1024, 1)] {
+            let whole = shade::strip_bytes(w, h, d);
+            assert_eq!(
+                shade::strip_rows_within(w, d, whole),
+                h,
+                "{w} by {h} at {d}x"
+            );
+            assert!(
+                shade::real_strip_bytes(w, h, d) <= whole,
+                "{w} by {h} at {d}x"
+            );
+        }
+    }
 }
