@@ -231,10 +231,11 @@ pub fn layers_allowed(device_layers: u32) -> u32 {
 
 /// The layers an array holding `capacity` is made with when the plan needs
 /// `need` and the device allows `device_layers`: `need` rounded up to a
-/// multiple of [`GROW_STEP`], never past the allowance and never short of
-/// `need`.
+/// multiple of [`GROW_STEP`], never past the allowance ([`layers_allowed`]).
+/// A plan made with [`max_layers`] for the same device never needs more
+/// than that, so the array is never short of its plan either.
 pub fn grown(need: u32, device_layers: u32) -> u32 {
-    need.div_ceil(GROW_STEP).saturating_mul(GROW_STEP).min(layers_allowed(device_layers)).max(need)
+    need.div_ceil(GROW_STEP).saturating_mul(GROW_STEP).min(layers_allowed(device_layers))
 }
 
 /// Whether an array of `capacity` layers is to be shrunk, given `quiet`
@@ -694,8 +695,8 @@ mod tests {
         assert_eq!(grown(9, 2048), 16);
         assert_eq!(grown(16, 2048), 16);
         assert_eq!(grown(33, 2048), 40, "a multiple of eight, not a power of two");
-        assert_eq!(grown(30, 20), 30, "never short of the need");
-        assert_eq!(grown(17, 20), 20, "never past the device limit");
+        assert_eq!(grown(30, 20), 20, "never past the device limit: a plan made for it refuses the rest");
+        assert_eq!(grown(17, 20), 20);
         assert!(!shrinks(32, 17, SHRINK_AFTER), "half is 16");
         assert!(shrinks(32, 16, SHRINK_AFTER));
         assert!(!shrinks(32, 16, SHRINK_AFTER - 1), "a brief lull keeps the array");
