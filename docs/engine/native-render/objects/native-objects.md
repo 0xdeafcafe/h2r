@@ -153,13 +153,15 @@ The sun's caster models (`native_render::sun_casters`) keep the geometry they lo
 
 Because the load walks every object tag, a multiplayer map uploads a few thousand material programs. They repeat a small set of generated shaders, stage layouts and samplers, and a material's passes bind the same bitmaps. One `LitObjects` set makes each of these once (`object_program_gpu::Shared`):
 
-- a module with its pipeline layout and pipeline table per WGSL and stage layout;
+- the module's shader cache slot with its pipeline layout and pipeline table per WGSL and stage layout;
 - a bind group layout per entry list;
 - a sampler per descriptor;
 - a stage texture per stage index, bitmap image (or the objects' lightmap stage) and signed channels.
 - a copy of each module's WGSL (`intern_wgsl`); a program empties its pass's own string once its module exists and reads the shared copy for the stipple variant.
 
-Below the sets, `native_render::shader_cache::module` keeps one `wgpu::ShaderModule` per process, device and 128-bit source key, so a source naga has parsed is not parsed again by another set, layout, world program or decal program; threads asking for the same source at once share one parse. `render.scene` lists `native_shader_module_parsed`, `_reused` (parses avoided) and `_refused`. The module is cached, not the naga IR: wgpu has no on-disk shader cache on Metal, and the pipeline archive (`pipelines.rs`) already persists the compiled variants.
+Below the sets, `native_render::shader_cache::module` keeps one `wgpu::ShaderModule` per process, device and 128-bit source key, so a source naga has parsed is not parsed again by another set, layout, world program or decal program; threads asking for the same source at once share one parse. `render.scene` lists `native_shader_module_parsed`, `_reused` (parses avoided), `_refused` and `_released`. The module is cached, not the naga IR: wgpu has no on-disk shader cache on Metal, and the pipeline archive (`pipelines.rs`) already persists the compiled variants.
+
+A `wgpu::ShaderModule` keeps the naga IR it was parsed from for as long as it lives (wgpu's Metal backend writes each pipeline's MSL from it), which came to about 125 MiB over the few hundred modules a map leaves behind. The cache therefore keeps each source and owns the modules: a program (`pipelines::Pipelines`) parks its module there and each pipeline build asks for it (`shader_cache::ask`), and when the last pipeline job of a burst ends with nothing queued and no load reading models (`shader_cache::settle_when_idle`), every made module of the device is taken back (`shader_cache::settle`) and its IR frees. A variant asked for after that is still built as before, its module parsed once more from the kept source on the build's worker; at steady state nothing is asked for and nothing is reparsed. The kept sources' bytes are gauged as `native.shader_module_source_bytes`.
 
 The object load parses its sources side by side. Each parse is a few tenths of a second of naga on one core, and a map has a few hundred distinct sources, so one thread making them as its models upload is most of the load's time. `load_objects` reads the models of the next 32 definitions ahead of their upload (`native_objects_glue::LoadAhead`) and hands each model's distinct sources (`LitModelInput::program_sources`) to a `shader_cache::Prewarm`. Its workers make the modules into the same cache, so the upload, which keeps the definitions' order, finds each module made or being made:
 
