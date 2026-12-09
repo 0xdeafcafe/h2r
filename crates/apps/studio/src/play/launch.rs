@@ -376,6 +376,10 @@ pub struct Launch {
     /// The game holds Lighting Dynamic on its live, no-bake path
     /// (`--editor-live-only`; the Environment tool's "Live light only (no
     /// bake)", `Pairing::live_only`): the game never starts the bounce bake.
+    /// The game bakes on its own only with `lighting.background_rebuild` on,
+    /// and that setting is off by default, so the toggle also says which
+    /// this run has (`--set`, saved nowhere): off with the toggle on, on
+    /// with it off, so Dynamic bakes its bounce light.
     pub live_only: bool,
     /// A film to replay in place of the level: `h2 theater play <film>
     /// --editor`, the film's game on its own map
@@ -400,6 +404,11 @@ impl Launch {
             format!("Halo 2 - {} (h2-editor)", self.level),
         ];
         if self.editor {
+            // The game bakes on its own only with `lighting.background_rebuild`
+            // on, and that setting is off by default. The toggle says which
+            // this run has, for this run only: nothing is saved.
+            let rebuild = if self.live_only { "off" } else { "on" };
+            args.extend(["--set".to_owned(), format!("lighting.background_rebuild={rebuild}")]);
             args.push("--editor".to_owned());
             // The light engine (docs/apps/studio/game-view.md, "The one
             // session"): the tool reads the picture and the meters, so no
@@ -916,12 +925,17 @@ mod tests {
         let walkthrough = Launch { level: "01b_spacestation".into(), walkthrough: true, ..l.clone() };
         assert!(walkthrough.shell_line().ends_with(" --editor --no-audio --editor-walkthrough"));
         // "Live light only" (Studio's default, `Pairing::live_only`) holds
-        // Dynamic on its no-bake path; off, the flag is left out.
+        // Dynamic on its no-bake path; off, the flag is left out. The game
+        // bakes on its own only with its setting on (off by default), so
+        // the toggle also says which the run has.
         let default = crate::play::pair::Bridge::default().live_only;
         assert!(default, "Studio's games start live light only");
+        let pinned = |l: &Launch| l.command().1.iter().find(|a| a.starts_with("lighting.background_rebuild=")).cloned();
         let live = Launch { live_only: default, ..l.clone() };
         assert!(live.command().1.contains(&"--editor-live-only".to_owned()));
+        assert_eq!(pinned(&live).as_deref(), Some("lighting.background_rebuild=off"), "the toggle on pins it off");
         assert!(!l.command().1.contains(&"--editor-live-only".to_owned()));
+        assert_eq!(pinned(&l).as_deref(), Some("lighting.background_rebuild=on"), "the toggle off pins it on, so Dynamic bakes");
         // The "Game audio" setting leaves `--no-audio` off.
         let loud = Launch { audio: true, ..l.clone() };
         assert!(!loud.command().1.contains(&"--no-audio".to_owned()));

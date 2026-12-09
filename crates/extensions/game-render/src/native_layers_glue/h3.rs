@@ -94,11 +94,13 @@ pub(crate) struct H3WaterStage {
     pub ready: Arc<Ready>,
 }
 
-/// Seconds since the first water drawn: the clock the water's animation
-/// runs on (**S**: retail steps it by game time).
+/// The water's animation clock: game time, the tick the frame noted
+/// (`sun_live::note_tick`, set from `SceneId::tick`), so a pause holds the
+/// waves and a replay or another peer reads the same height the simulation
+/// does (`native_render::water::sim`, docs/engine/native-render/water.md,
+/// "Waves as simulation state").
 fn water_time() -> f32 {
-    static START: std::sync::OnceLock<std::time::Instant> = std::sync::OnceLock::new();
-    START.get_or_init(std::time::Instant::now).elapsed().as_secs_f32()
+    native_render::water::sim::time_at(native_render::sun_live::noted_tick())
 }
 
 impl Stage for H3WaterStage {

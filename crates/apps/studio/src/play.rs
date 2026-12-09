@@ -1236,11 +1236,28 @@ impl Play {
 
     /// The Environment tool's "Live light only (no bake)" (`game.settings
     /// {live_only}`): kept for the session and each game Studio starts, and
-    /// sent to the running game as `lighting.live_only`, live.
+    /// sent to the running game as `lighting.live_only`, live. The game
+    /// bakes its bounce light only with `lighting.background_rebuild` on,
+    /// which a launch gives it (`Launch::command`) and a running game
+    /// cannot be given without saving it: turned off while a game rests,
+    /// that game starts again with it on; turned off while one plays, the
+    /// bake waits for the game's next start.
     pub fn set_live_only(&mut self, app: &mut App, on: bool) {
+        let was = app.pairing.live_only;
         app.pairing.live_only = on;
         if self.child.is_some() && self.is_paired() && self.has_method(agent_proto::rebake::LIVE_ONLY) {
             self.call(agent_proto::rebake::LIVE_ONLY, json!({"on": on}), Purpose::Engine);
+        }
+        if on || !was || self.child.is_none() {
+            return;
+        }
+        let resting = matches!(app.pairing.play_state, PlayState::Idle | PlayState::Warm);
+        if resting {
+            app.info("Bounce light baking: the live view starts again");
+            self.release_game(app, WarmEvent::Release);
+            self.rest_tried = None;
+        } else {
+            app.info("Bounce light baking: from the next start of the game");
         }
     }
 

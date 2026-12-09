@@ -1930,8 +1930,20 @@ fn load_ready(
             }
         }
         h3_render::world::install(&mut set, &device, &queue, &world, h3_looks, &mut |k| h3_pack.as_deref().and_then(|p| h3_render::world::pack_image(p, k)), h3_bundle.as_deref(), h3_ours.as_deref(), h3_fog);
+        // The level's waves are simulation state: the bodies of the last
+        // level go, and this one's are registered for the sim's depth test.
+        native_render::water::sim::bodies().clear();
         if let Some(water) = halo3_water(key, checksum) {
             let maps = h3_pack.clone().or_else(|| halo3_textures(key, checksum).map(Arc::new));
+            match maps.as_deref() {
+                Some(textures) => {
+                    let skipped = native_render::water::sim::register(&water, textures);
+                    if skipped > 0 {
+                        logging::info!(target: "native_world", "{} BSP {}: {skipped} water surfaces have no displacement map and give the simulation no waves", key.map, key.index);
+                    }
+                }
+                None => logging::info!(target: "native_world", "{} BSP {}: no texture pack, so the water gives the simulation no waves", key.map, key.index),
+            }
             h3_render::water::install(&mut set, &device, &queue, &water, maps.as_deref(), h3_bundle.as_deref());
         }
         if relight_requested {

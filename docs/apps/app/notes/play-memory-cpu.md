@@ -29,15 +29,16 @@ load.
   off the CPU.
 - Studio does not change: neither fix touches it.
 - With the background rebuild on (`lighting.background_rebuild`, its
-  default) the same at-rest game read 2,800-6,400 MB, peak 6,525, while
-  it re-baked 38 disc maps after a `BAKE_VERSION` change.
-- That setting gates the launch rebuild only. With it off, a boot to the
-  main menu still started Dynamic lighting's own bake of the map on
-  screen (`rebake: baking mainmenu BSP [0] beside the game`, from
-  `game-render/src/dynamic_prep.rs`; that one failed on `first lightmap
-  group belongs to another BSP checksum`). Its only holds are
-  `--editor-live-only`, `lighting.live_only` and Studio's Environment
-  tool.
+  default until `9df2044d99`) the same at-rest game read 2,800-6,400 MB,
+  peak 6,525, while it re-baked 38 disc maps after a `BAKE_VERSION` change.
+- Until `9df2044d99` that setting gated the launch rebuild only. With it
+  off, a boot to the main menu still started Dynamic lighting's own bake of
+  the map on screen (`rebake: baking mainmenu BSP [0] beside the game`,
+  from `game-render/src/dynamic_prep.rs`; that one failed on `first lightmap
+  group belongs to another BSP checksum`), and its only holds were
+  `--editor-live-only`, `lighting.live_only` and Studio's Environment tool.
+  From `9df2044d99` the setting is off by default and stops both bakes;
+  Studio's toggle pins it for each game it starts (`0024ac56b9`).
 
 A third change was measured with these two and taken back out the same
 day: rewritten maps served from a mapped file under

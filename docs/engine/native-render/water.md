@@ -1,7 +1,7 @@
 # Water surfaces
 
 Status: Partly built. Halo 3's water (`rmw `) draws: tessellated, displaced, refracting, reflecting, foamed. Dynamic lights, the ripple pass and the underwater view are not drawn. Not checked in a running game yet.
-Code: `crates/engine/native-render/src/water/` (`mod.rs` tessellation and the look block, `water.wgsl`, `gpu.rs`, `reference.rs`), `h3/water.rs` (the Halo 3 adapter), `crates/formats/level-packs/src/water_pack.rs`, `crates/games/h3-convert/src/water.rs`. Tests: `water/tests.rs`, `h3-convert/src/water_tests.rs`, `water_pack.rs`.
+Code: `crates/engine/native-render/src/water/` (`mod.rs` tessellation and the look block, `water.wgsl`, `gpu.rs`, `reference.rs`, `sim.rs` the waves for the simulation), `crates/engine/sim-core/src/water.rs` (the clock, the wave maths and the query), `h3/water.rs` (the Halo 3 adapter), `crates/formats/level-packs/src/water_pack.rs`, `crates/games/h3-convert/src/water.rs`. Tests: `water/tests.rs`, `h3-convert/src/water_tests.rs`, `water_pack.rs`.
 Switch: the Reflections row (`H2_REFLECTIONS`), listed in [switches.md](../../runtime/switches.md).
 
 A game-neutral water renderer: a BSP's water surfaces and their looks come from a water pack beside the map, are tessellated at load, displaced by the look's wave arrays in the vertex stage, and shaded in one pass that reads a copy of the scene behind. The maths is Halo 3's water shader ported from its retail microcode; nothing in `water/` names a game, so Halo 1 and Halo 2 water can feed it a pack and a light. The surface reflects the look's cube, or under Reflections Planar and Full the frame's own mirrors and probe.
@@ -99,7 +99,23 @@ A game's adapter gives a `water::Light`: WGSL defining `water_light(lightmap, n)
 - A map the texture pack lacks draws a neutral stand-in (no displacement, no slope, white, a black cube), logged once.
 - Not drawn: dynamic lights on the water (`no_dynamic_lights` loop), the ripple pass (`k_is_water_interaction`), the underwater fog, the atmosphere (extinction 1, inscatter 0 as the level families draw the world).
 - Every surface draws each frame; no cull by bounds.
-- The animation runs on the wall clock from the first water drawn (**S**: retail's game time).
+- The animation runs on game time: the tick the frame noted (`sun_live::noted_tick`), as seconds (`water::sim::time_at`), stepped at the tick rate (30 a second), so a pause holds the waves and a replay reads the same ones. A frame between two ticks draws the last tick's waves.
+
+## Waves as simulation state
+
+The waves carry buoyancy, so they are simulation state every peer shares: a function of the surface's place and the game tick, never a wall clock, with no render type in the maths.
+
+| Piece | Where |
+|---|---|
+| The clock: `game_seconds(tick)` (30 ticks a second) | `sim-core/src/water.rs`; `water::sim::time_at` is what the water stage reads |
+| The wave maths: `signed`, `displacement_texel`, `Wave`, `displace` (the vertex stage's, one source; `water::reference` re-exports it) | `sim-core/src/water.rs` |
+| A look's wave values and a displacement array read on the CPU (`WaveLook`, `Texels`: bilinear within a slice, two slices mixed, as `water_array`) | `sim-core/src/water.rs` |
+| The query: `WaveSurfaces::sample(position, tick)` gives the surface height and normal; `Bodies::depth` how far a point is under it | `sim-core/src/water.rs` |
+| The seam: `sim_core::water::bodies()`, the level's bodies; a game's loader registers, a map change clears | `native_render::water::sim::register` builds a body from a water pack and its texture pack; `native_world_glue` calls it beside `h3_render::water::install` |
+
+The query takes the triangle of the surface holding the point's x and y (of several, the one whose height is nearest its z), mixes its corners' uv, amplitude, depth and shape coordinates, and adds the displaced rise times the normal's z to the surface's height. The normal is the slope of that height 0.05 world units either side. The forward and side shifts the vertex stage also makes do not change a point's height to first order and are left out; the painted global shape is read from its map as the shader does.
+
+The simulation has no water test for Halo 3 levels yet: no buoyancy or swim step reads `Bodies`. Halo 2's sim has none to route either: no Rust sim crate (`sim-havok`, `sim-objects`, `sim-world`, `sim-bridge`) reads a water plane, volume or medium, `disc/ghidra-functions.tsv` names no water, buoyancy or liquid routine, and `h3_convert` emits water only as the render pack's surfaces (no plane or volume for the sim). Halo 1's `sim-collision` `queries::liquid` is a flat-plane test on Halo 1's structure, not reachable from a Halo 2 level. A buoyancy step is a new feature with no retail Halo 2 behaviour to match; its design (Halo 3's water drag by material, `matg` extension `+0xc4`) is open. The first step to ask it is `sim_core::water::bodies().depth(position, tick)` (positive under the surface). Tests: `sim-core` `water::tests` (the clock, the array's slice mixing, the height and its tick dependence, the registry), `native_render::water::sim::tests` (the query against `reference` at fixed ticks, the clock, a missing map, the registry's depth).
 
 ## Evidence
 

@@ -67,8 +67,13 @@ struct Auto {
 }
 
 static AUTO: Mutex<Auto> = Mutex::new(Auto { status: Status::Idle, corner: Corner::new(), phase: Phase::Menu });
-/// The setting (`lighting.background_rebuild`): on by default.
-static ENABLED: AtomicBool = AtomicBool::new(true);
+/// The setting (`lighting.background_rebuild`): off, its default, until
+/// [`install_setting`] reads the store. It holds Dynamic's own bake too
+/// ([`crate::dynamic_prep::frame`]).
+static ENABLED: AtomicBool = AtomicBool::new(false);
+/// [`install_setting`] read the store, so `ENABLED` follows it. Without
+/// one (`h2 serve`, `h2 run`) the variable alone says ([`enabled`]).
+static INSTALLED: AtomicBool = AtomicBool::new(false);
 /// The thread was started.
 static STARTED: AtomicBool = AtomicBool::new(false);
 /// A game a tool holds at rest leaves the rebuild for Play: its scan and
@@ -98,9 +103,28 @@ fn now() -> f64 {
 /// rebuild when it was off at launch.
 pub fn install_setting(store: &Arc<settings::Store>) {
     ENABLED.store(crate::setting_defs::background_rebuild(store), Ordering::SeqCst);
+    INSTALLED.store(true, Ordering::SeqCst);
     store.on_change(crate::setting_defs::BACKGROUND_REBUILD.key, |v| {
         ENABLED.store(!matches!(v, settings::Value::Int(0)), Ordering::SeqCst);
     });
+}
+
+/// Whether the game bakes on its own (`lighting.background_rebuild`,
+/// off by default): the launch rebuild and Dynamic's own bake both wait
+/// on it. With no store the variable alone turns it on, as the opt-in
+/// reads it.
+pub fn enabled() -> bool {
+    if INSTALLED.load(Ordering::SeqCst) {
+        return ENABLED.load(Ordering::SeqCst);
+    }
+    auto::opted_in(false, false, std::env::var(ENV).ok().as_deref())
+}
+
+/// A test sets the setting as a store would, with no store.
+#[cfg(test)]
+pub(crate) fn set_enabled_for_test(on: bool) {
+    ENABLED.store(on, Ordering::SeqCst);
+    INSTALLED.store(true, Ordering::SeqCst);
 }
 
 /// The game's phase from guest memory: a load running, a level (played or
@@ -127,7 +151,7 @@ fn phase() -> Phase {
 fn frame_start(mem: &dyn GuestMemory) {
     let phase = phase_of(mem);
     with(|a| a.phase = phase);
-    if STARTED.load(Ordering::SeqCst) || !ENABLED.load(Ordering::SeqCst) || WAITS_FOR_PLAY.load(Ordering::SeqCst) {
+    if STARTED.load(Ordering::SeqCst) || !enabled() || WAITS_FOR_PLAY.load(Ordering::SeqCst) {
         return;
     }
     let Some(env) = agent_proto::rebake::env() else { return };
@@ -322,7 +346,7 @@ fn bundle_keeps(path: &Path, tier: Tier) -> bool {
 
 /// Whether the run may start a bake now: the setting on and not paused.
 fn going() -> bool {
-    ENABLED.load(Ordering::SeqCst) && with(|a| matches!(&a.status, Status::Running(r) if !r.paused))
+    enabled() && with(|a| matches!(&a.status, Status::Running(r) if !r.paused))
 }
 
 fn with_run<T>(f: impl FnOnce(&mut Run) -> T) -> Option<T> {
@@ -520,7 +544,7 @@ pub(crate) fn set_paused(paused: bool) -> Result<(), String> {
 /// `lighting.state`'s `rebuild`: the setting, where the rebuild stands,
 /// and while it runs its progress across every BSP.
 pub fn state() -> Value {
-    let enabled = ENABLED.load(Ordering::SeqCst);
+    let enabled = enabled();
     let env = agent_proto::rebake::env().is_some();
     with(|a| {
         let mut v = match &a.status {
@@ -685,7 +709,7 @@ fn line_overlay(fonts: &Fonts, line: &auto::Line, plate: bool) -> Overlay {
 /// The views ended: the card on the main menu, the corner line in a level.
 fn draw(mem: &mut dyn GuestMemory) {
     let t = now();
-    let enabled = ENABLED.load(Ordering::SeqCst);
+    let enabled = enabled();
     let (card, line, phase) = with(|a| {
         let phase = a.phase;
         let Status::Running(run) = &a.status else { return (None, None, phase) };

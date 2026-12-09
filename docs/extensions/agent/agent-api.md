@@ -83,7 +83,7 @@ connection to hold `session.claim`.
 | `render.passes` | read | [Render pass tree](agent-api-render-passes.md) |
 | `render.pass.set`, `render.pass.reset`, `render.mode`, `render.sun`, `render.environment` | act | [Render pass tree](agent-api-render-passes.md) |
 | `lighting.state` | read | [`lighting`](#lighting-where-each-bsps-lightmaps-come-from) |
-| `lighting.live_only` | act | `{on?}` | holds Lighting Dynamic on its live, no-bake path (`true`) or lets it bake (`false`); answers `{live_only}`, also `lighting.state`'s `dynamic.live_only`; `h2 play --editor-live-only` starts a game with it on |
+| `lighting.live_only` | act | `{on?}` | holds Lighting Dynamic on its live, no-bake path (`true`) or lets it bake (`false`, when the game bakes on its own: `lighting.background_rebuild`, off by default); answers `{live_only}`, also `lighting.state`'s `dynamic.live_only`; `h2 play --editor-live-only` starts a game with it on |
 | `lighting.rebake`, `lighting.rebake.cancel`, `lighting.rebuild` | act | [`lighting`](#lighting-where-each-bsps-lightmaps-come-from) |
 | `lighting.reload` | act | [`lighting`](#lighting-where-each-bsps-lightmaps-come-from) |
 | `edit.map`, `edit.tags`, `edit.get`, `edit.changes` | read | [`edit` and hot `render`](agent-api-edit.md#edit-and-hot-render-live-tag-and-shader-changes) |
@@ -780,10 +780,15 @@ why (`level_light::dynamic_prep`): `state` is `off` (Lighting is not
 Dynamic), `preparing` (the bake of the live bounce file runs beside the
 game; `percent` is its progress), `waiting`, `loading` (the file is there,
 the world is taking it), `live`, or `unavailable` (`why`: no `h2` to bake
-with, the bake failed, or the bundle has no sun). Under Dynamic the game
-starts that bake itself, once a BSP, when the active BSP has no `.h2lb`
-beside its bundle (the `lighting.rebake` path, so the world reloads in
-place when it ends); there is no step to run. `path` says which light
+with, the bake failed, or the bundle has no sun), or `live_only` (the run
+is held to live light only, or the game bakes nothing on its own).
+Under Dynamic the game starts that bake itself, once a BSP, when the active
+BSP has no `.h2lb` beside its bundle and the game bakes on its own
+(`lighting.background_rebuild`, off by default; with it off `live_only` is
+the state, `auto_bake` is false and `why` names the setting, until it is
+turned on or a `lighting.rebake` is asked for) (the `lighting.rebake`
+path, so the world reloads in place when it ends); there is no step to
+run. `path` says which light
 draws ([dynamic-live-gi.md](../../engine/native-render/lighting/dynamic-live-gi.md),
 "No bake"): `nobake` (the sky's sun and the sky term while the bake is
 waited on), `blending` (the bounce fading in; `nobake_share` is the no-bake

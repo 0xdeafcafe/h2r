@@ -204,7 +204,7 @@ pub static DISPLAY_HELP: [(&str, &str); 7] = [
     ),
     (
         "lighting.background_rebuild",
-        "Bakes new lighting for maps that need it while you play. Off bakes nothing on its own.",
+        "Bakes new lighting for maps that need it and the map you are on. Off (the default) bakes nothing.",
     ),
 ];
 
@@ -1075,7 +1075,7 @@ mod tests {
         assert_eq!(drawn(&m, DISPLAY_LIST, 5), s("VR Headset", "Ask"));
         assert_eq!(
             drawn(&m, DISPLAY_LIST, 6),
-            s("Rebuild Lighting in the Background", "On")
+            s("Rebuild Lighting in the Background", "Off")
         );
         assert_eq!(drawn(&m, DISPLAY_LIST, 7), None);
         // Video's rows open their pages and show no value; the Graphics
@@ -1209,9 +1209,9 @@ mod tests {
         assert_eq!(press(&m, DISPLAY_LIST, 5), Chosen::Open("kit.picker"), "VR Headset opens its picker");
         assert_eq!(
             press(&m, DISPLAY_LIST, 6),
-            Chosen::Stepped("lighting.background_rebuild: off".into())
+            Chosen::Stepped("lighting.background_rebuild: on".into())
         );
-        assert_eq!(drawn(&m, DISPLAY_LIST, 6), s("Rebuild Lighting in the Background", "Off"));
+        assert_eq!(drawn(&m, DISPLAY_LIST, 6), s("Rebuild Lighting in the Background", "On"));
         assert_eq!(press(&m, DISPLAY_LIST, 7), Chosen::Nothing);
         assert_eq!(press(&m, List::Controls, 5), Chosen::Nothing);
         assert_eq!(press(&m, List::Controls, 12), Chosen::Nothing);

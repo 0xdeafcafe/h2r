@@ -94,7 +94,10 @@ One game session per Studio instance, launched (the UI) or connected (agents onl
   at rest starts again with the change), `live_only` (default true: the own
   game holds Lighting Dynamic on its live, no-bake path and never bakes
   bounce light; a running game is told `lighting.live_only {on}` at once, a
-  new one starts with `--editor-live-only`; `play.state` reports it) and `spawn` (`auto`, `level`, `resume`, `camera` or
+  new one starts with `--editor-live-only`; off, a game starts with
+  `lighting.background_rebuild` on for its run, so Dynamic bakes its bounce
+  light: a game at rest starts again with the change, a playing one bakes
+  from its next start; `play.state` reports it) and `spawn` (`auto`, `level`, `resume`, `camera` or
   `selection`). `play.state` reads where Studio's own game is: `idle`,
   `booting`, `playing` or `warm` ([game-view.md](../game-view.md), "Play and
   the warm game"). `game.stop` ends the game even when it would be kept.
