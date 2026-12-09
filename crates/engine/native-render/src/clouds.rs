@@ -1954,7 +1954,47 @@ struct Sized {
     /// The pair groups of the four passes for each history slot `next`,
     /// with the scene colour the march's binds; made at a slot's first
     /// frame (or a new scene colour) and kept with the textures.
-    pairs: [Option<(wgpu::TextureView, [wgpu::BindGroup; 4])>; 2],
+    pairs: PairCache<(usize, wgpu::TextureView), [wgpu::BindGroup; 4]>,
+}
+
+/// Most pair sets a [`Sized`] keeps: two history slots times the two scene
+/// colours the display buffers alternate between.
+const PAIR_SETS: usize = 4;
+
+/// A few kept values by key, oldest dropped first. The pair groups are
+/// kept by (history slot, scene colour): the slot flips every apply and
+/// the scene colour every game present, so under display interpolation
+/// (several draws of one scene) a slot sees both colours in turn, and a
+/// cache of one colour a slot rebuilt all four groups on most applies.
+struct PairCache<K, V> {
+    entries: Vec<(K, V)>,
+    made: u64,
+}
+
+impl<K: PartialEq, V> PairCache<K, V> {
+    fn new() -> Self {
+        Self { entries: Vec::new(), made: 0 }
+    }
+
+    fn kept(&self, key: &K) -> bool {
+        self.entries.iter().any(|(k, _)| k == key)
+    }
+
+    /// The value for `key`, from `make` when none is kept.
+    fn get_or_make(&mut self, key: K, make: impl FnOnce() -> V) -> &V {
+        let at = match self.entries.iter().position(|(k, _)| *k == key) {
+            Some(at) => at,
+            None => {
+                if self.entries.len() == PAIR_SETS {
+                    self.entries.remove(0);
+                }
+                self.made += 1;
+                self.entries.push((key, make()));
+                self.entries.len() - 1
+            }
+        };
+        &self.entries[at].1
+    }
 }
 
 fn attach(view: &wgpu::TextureView, load: wgpu::LoadOp<wgpu::Color>) -> Option<wgpu::RenderPassColorAttachment<'_>> {
@@ -2339,7 +2379,7 @@ impl Clouds {
                 next: 0,
                 prev: None,
                 view: None,
-                pairs: [None, None],
+                pairs: PairCache::new(),
             });
         }
         self.sized.as_mut().expect("sized above")
@@ -2364,7 +2404,7 @@ impl Clouds {
     /// The frame's [`Params`] are copied into the one kept buffer ahead of
     /// the passes, in record order (`uploads`), so views drawn one after
     /// another each read their own; the groups are kept, the inputs by
-    /// depth texture and sky cube and the pairs by history slot, so a
+    /// depth texture and sky cube and the pairs by history slot and scene colour, so a
     /// settled frame makes no buffer and no group
     /// (docs/engine/native-render/lighting/dynamic-gpu-memory.md).
     #[allow(clippy::too_many_arguments)]
@@ -2482,16 +2522,17 @@ impl Clouds {
         // not write; the shafts' bindings 1 and 3 are not read and hold
         // textures that pass does not write; the composite's binding 1 is
         // not read and holds the other history, which no pass here writes.
-        if sized.pairs[next].as_ref().is_none_or(|(held, _)| held != scene) {
+        let key = (next, scene.clone());
+        if !sized.pairs.kept(&key) {
             let groups = [
                 pair(scene, &sized.history[last], &sized.history[next], &sized.shafts),
                 pair(&sized.colour, &sized.history[last], &sized.front, &sized.shafts),
                 pair(&sized.history[next], &sized.history[last], &sized.front, &sized.colour),
                 pair(&sized.history[next], &sized.history[last], &sized.front, &sized.shafts),
             ];
-            sized.pairs[next] = Some((scene.clone(), groups));
+            sized.pairs.get_or_make(key.clone(), || groups);
         }
-        let [march_group, resolve_group, shafts_group, composite_group] = &sized.pairs[next].as_ref().expect("made above").1;
+        let [march_group, resolve_group, shafts_group, composite_group] = sized.pairs.get_or_make(key, || unreachable!("made above"));
 
         {
             let group = march_group;
@@ -2617,6 +2658,35 @@ mod tests {
         wgpu::naga::valid::Validator::new(wgpu::naga::valid::ValidationFlags::all(), wgpu::naga::valid::Capabilities::empty())
             .validate(&module)
             .unwrap();
+    }
+
+    /// Display interpolation draws each scene several times: the history
+    /// slot flips every draw and the scene colour every scene. N draws
+    /// build at most one set per (slot, colour), not one per draw.
+    #[test]
+    fn pair_groups_are_kept_per_slot_and_scene_colour() {
+        for draws_per_scene in 1..=4usize {
+            let mut cache = PairCache::<(usize, u32), u32>::new();
+            let (mut next, mut scene) = (0usize, 0u32);
+            for frame in 0..240usize {
+                if frame % draws_per_scene == 0 {
+                    scene ^= 1;
+                }
+                cache.get_or_make((next, scene), || 0);
+                next = 1 - next;
+            }
+            assert!(cache.made <= PAIR_SETS as u64, "{draws_per_scene} draws a scene made {} sets in 240 draws", cache.made);
+        }
+    }
+
+    #[test]
+    fn pair_cache_drops_the_oldest_past_its_cap() {
+        let mut cache = PairCache::<u32, u32>::new();
+        for k in 0..PAIR_SETS as u32 + 1 {
+            cache.get_or_make(k, || k);
+        }
+        assert_eq!(cache.entries.len(), PAIR_SETS);
+        assert!(cache.entries.iter().all(|(k, _)| *k != 0));
     }
 
     #[test]
