@@ -673,7 +673,8 @@ fn convert_and_enter<R: Read + Seek>(
     let key = TagKey::new(FourCC(*b"scnr"), format!("{prefix}{}", path.to_ascii_lowercase()));
     step.scenario = Some(key.clone());
     let scnr = m.read_typed(id).map_err(|e| format!("reading {path}: {e}"))?;
-    let src = scenario::read(m, &scnr.root, &path).map_err(|e| e.to_string())?;
+    let mut src = scenario::read(m, &scnr.root, &path).map_err(|e| e.to_string())?;
+    let env_losses = environment_objects(set, &mut src);
 
     let content = content_of(inputs.content, &stem)?;
     let rows = Rows::read(inputs.content)?;
@@ -689,6 +690,7 @@ fn convert_and_enter<R: Read + Seek>(
     // The objects and skies, before the placeholders: their render models
     // name more material keys.
     let mut objects = object_step(store, source, set, inputs, &src, content.sky_fallback, variants, step);
+    objects.losses.extend(env_losses);
     character_step(store, source, set, inputs.globals, &mut objects, variants, step);
     sound_scenery_step(store, source, set, inputs, &src, &mut objects, variants, step);
     // The Halo 3 items the halo3 sandbox swaps in, after the objects: they
@@ -1331,6 +1333,42 @@ pub struct Objects {
     pub written: BTreeMap<TagKey, Vec<u8>>,
     /// What the converted chains leave out, by Halo 3 key.
     pub losses: Vec<(TagKey, String)>,
+}
+
+/// Reads each structure BSP's `environment_objects`
+/// ([`scenario::read_environment_objects`]) into `src`'s placements, after
+/// the scenario's own, so the object step converts what they name and the
+/// scenario places them (docs/games/h3/objects.md, "Placements"). A BSP that
+/// cannot be read is a loss under its key; its objects are not placed.
+fn environment_objects<R: Read + Seek>(set: &mut MapSet<R>, src: &mut scenario::Source) -> Vec<(TagKey, String)> {
+    use h3_convert::structure;
+    let prefix = Game::Halo3.prefix();
+    let sbsp = h3_map::FourCc::new("sbsp").expect("fourcc");
+    let mut losses = Vec::new();
+    let names = match structure::bsp_names(set) {
+        Ok(n) => n,
+        Err(e) => {
+            let key = TagKey::new(FourCC(*b"scnr"), format!("{prefix}{}", src.path.to_ascii_lowercase()));
+            losses.push((key, format!("the structure BSPs' environment objects not read: {e}")));
+            return losses;
+        }
+    };
+    for (n, name) in names.iter().enumerate() {
+        let read = set
+            .main
+            .find_tag(name, sbsp)
+            .ok_or_else(|| "not in the map".to_owned())
+            .and_then(|id| set.main.read_typed(id).map_err(|e| e.to_string()))
+            .and_then(|tag| scenario::read_environment_objects(&set.main, &tag.root, n as i16).map_err(|e| e.to_string()));
+        match read {
+            Ok(placements) => src.placements.extend(placements),
+            Err(why) => {
+                let key = structure::key(prefix, FourCC(*b"sbsp"), name);
+                losses.push((key, format!("its environment objects not read: {why}")));
+            }
+        }
+    }
+    losses
 }
 
 /// Converts every object a scenery, machine, control or crate placement names, and

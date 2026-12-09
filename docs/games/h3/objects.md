@@ -178,6 +178,7 @@ The authored `[fog]` is not seeded from `skya`. Retail draws the level's surface
 | `scenery` outside `objects\multi\` | scenery `+0x50` (`0x5c`), palette `+0x58` | palette, no name, flags bit 0, position, rotation, scale (0 is 1), unique ID `0x4833xxxx`, type 6, source editor |
 | `machines` | machines `+0xa8` (`0x48`), palette `+0xb0` | as above, type 7, power and position groups, device flags (`+0x38`), machine flags (`+0x3c`) |
 | `controls` | controls `+0xb8` (`0x44`), palette `+0xc0` (`0x28`), on the `ctrl` | as above, type 8, the same device fields; control flags at `+0x3c` |
+| a structure BSP's `environment_objects` | the block of the palette definition's group (`scen`, `bloc`, `mach`, `ctrl`), as the rows above | translation, rotation (quaternion to yaw, pitch, roll), scale; no groups, flags or multiplayer fields; another group is dropped, named ([scenario.md](scenario.md)) |
 | `device_groups` | device groups `+0xa0` (`0x28`) | name, initial value, flags bit 0 (change only once) |
 | `crates` outside `objects\multi\` | crates `+0x328` (`0x4c`), palette `+0x330`; one converted as `scen` goes to scenery | as above, type 11 (6 as scenery) |
 | `skies` | skies `+0x08` (8) | the `sky ` reference |
