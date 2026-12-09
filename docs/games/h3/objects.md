@@ -30,6 +30,7 @@ flowchart LR
 | `mode` | `mode` | nodes, regions, permutations, markers, one section per permutation, materials naming `halo3\<rm path>@none.rmsh` where a native family covers the render method ([materials.md](materials.md), "Object materials"), a placeholder `shad` otherwise |
 | `coll` | `coll` | materials, regions, permutations, BSPs (`collision::decode_counted`), pathfinding spheres, nodes; a scenery's BSPs each get a BSP physics slot (`h1_convert::bsp_physics::slot`) |
 | `phmo`, when the `hlmt` names no `coll` | `coll` at the `phmo`'s path | its solid shapes, one convex BSP each ([Collision from the physics model](#collision-from-the-physics-model)) |
+| `crea` (a flock's creature, [scenario.md](scenario.md), "Creatures and flocks") | `crea` | object type 12; the `hlmt`, `mode`, `coll` and `jmad` as a scenery's, the body numbers and sphere shapes by `flocks::apply_creature` |
 | `jmad` | `jmad` | the graph as a vehicle's (`characters::graph_out`, [animation.md](animation.md)); the `hlmt` names it at `+0x10` |
 | `skies` block's `scen` | `sky ` at its path | render model as strips at `<mode path>_strips`, scale 1, camera translation scale 0, authored fallback colour |
 

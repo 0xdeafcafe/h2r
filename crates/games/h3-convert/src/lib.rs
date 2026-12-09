@@ -76,6 +76,7 @@ pub mod collision;
 pub mod decals;
 pub mod devices;
 pub mod effects;
+pub mod flocks;
 pub mod geometry;
 pub mod glyphs;
 pub mod hud;

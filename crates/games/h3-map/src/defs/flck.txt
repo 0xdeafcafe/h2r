@@ -1,0 +1,26 @@
+# flock: Halo 3 (Xbox 360) tag layout, big-endian. Offsets are bytes into the element.
+# Names and layout from Assembly's retail Halo 3 plugin, not yet proven on retail data (the round trip is the disc test `disc_creatures_and_flocks_are_read_and_named`);
+# made by scripts/h3-plugin-to-def.py. Bytes no field names are raw spans.
+group flck 0x5c flock
+  0x0 f32 forward_scale
+  0x4 f32 leveling_force_scale
+  0x8 f32 sink_scale
+  0xc f32 average_throttle
+  0x10 f32 maximum_throttle
+  0x14 f32 movement_weight_threshold
+  0x18 f32 danger_radius
+  0x1c f32 danger_scale
+  0x20 f32 target_scale
+  0x24 f32 target_distance
+  0x28 f32 target_delay_time
+  0x2c f32 target_kill_chance
+  0x30 f32 random_offset_scale
+  0x34 rangef random_offset_period
+  0x3c f32 neighborhood_radius
+  0x40 degree perception_angle
+  0x44 f32 avoidance_scale
+  0x48 f32 avoidance_radius
+  0x4c f32 alignment_scale
+  0x50 f32 position_scale
+  0x54 f32 position_minimum_radius
+  0x58 f32 position_maximum_radius

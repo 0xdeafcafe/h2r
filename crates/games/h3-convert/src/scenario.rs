@@ -47,6 +47,7 @@ use map::build::{Block, BspField, FixupKind};
 use map::scenario_layout::{BlockKind, block as layout_of, game_types};
 use tags::repo::TagKey;
 
+use crate::flocks::{self, Flock, Params, Volume};
 use crate::{Result, invalid};
 
 /// `scnr` root size (`tag-defs-data/defs/scnr.txt`).
@@ -299,6 +300,11 @@ pub struct Source {
     /// The count of the scenario's `creatures` block, the placed creatures
     /// ([`creature_placements_loss`]).
     pub creature_placements: usize,
+    /// The scenario's `flocks`, in its order ([`crate::flocks`]).
+    pub flocks: Vec<Flock>,
+    /// The scenario's `trigger_volumes`, which the flocks' bounding volumes
+    /// index.
+    pub volumes: Vec<Volume>,
 }
 
 /// One `creatures_palette` entry (a `crea` tag: an AI-free creature, a
@@ -306,8 +312,8 @@ pub struct Source {
 /// `creatures` block places one by palette index too, but `scnr.txt` holds
 /// that block as three raw words (the first is its count, read into
 /// [`Source::creature_placements`]); no disc map has an element in it. A
-/// `crea` is a named loss, never a placement (docs/games/h3/scenario.md,
-/// "Creatures and flocks").
+/// `crea` converts when a flock releases it ([`crate::flocks`]); a placed one
+/// is a named loss (docs/games/h3/scenario.md, "Creatures and flocks").
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct CreatureUse {
     pub object: Option<Object>,
@@ -327,6 +333,9 @@ pub struct FlockUse {
     pub boids: usize,
     /// The paths of the creatures the flocks release, once each.
     pub creatures: Vec<String>,
+    /// The tag's steering numbers, read by [`read_flock_params`]; the error
+    /// when it did not read.
+    pub params: Option<std::result::Result<Params, String>>,
 }
 
 /// One `character_palette` entry (a `char` tag, an AI character: a unit with
@@ -440,7 +449,12 @@ pub const BLOCKS: &[(&str, &str, &str)] = &[
 /// [`Source::creatures`], [`Source::flock_tags`] and
 /// [`Source::creature_placements`]. `object` names the tag a palette entry's
 /// reference field holds.
-fn read_creatures(scnr: &Struct, object: &dyn Fn(&Struct, &str) -> Option<Object>, out: &mut Source) {
+fn read_creatures(
+    scnr: &Struct,
+    object: &dyn Fn(&Struct, &str) -> Option<Object>,
+    name: &dyn Fn(&Struct, &str) -> String,
+    out: &mut Source,
+) {
     out.creatures = scnr
         .block("creatures_palette")
         .unwrap_or_default()
@@ -476,6 +490,22 @@ fn read_creatures(scnr: &Struct, object: &dyn Fn(&Struct, &str) -> Option<Object
         }
     }
     out.creature_placements = index(scnr, "creatures_block").unwrap_or(0);
+    out.flocks = scnr.block("flocks").unwrap_or_default().iter().map(|f| Flock::read(f, name)).collect();
+    out.volumes = scnr.block("trigger_volumes").unwrap_or_default().iter().map(|v| Volume::read(v, name)).collect();
+}
+
+/// Reads each `flck` of the flock palette into [`FlockUse::params`]; one
+/// that does not read keeps the reason.
+pub fn read_flock_params<R: Read + Seek>(map: &mut H3Map<R>, out: &mut Source) {
+    for t in &mut out.flock_tags {
+        let Some(o) = &t.object else { continue };
+        let read = h3_map::FourCc::new(&o.group)
+            .and_then(|g| map.find_tag(&o.path, g))
+            .ok_or_else(|| "not in the map".to_owned())
+            .and_then(|id| map.read_typed(id).map_err(|e| e.to_string()))
+            .and_then(|tag| Params::read(&tag.root).map_err(|e| e.to_string()));
+        t.params = Some(read);
+    }
 }
 
 fn floats<const N: usize>(s: &Struct, name: &str) -> Result<[f32; N]> {
@@ -605,7 +635,14 @@ pub fn read<R: Read + Seek>(map: &H3Map<R>, scnr: &Struct, path: &str) -> Result
         .iter()
         .map(|e| CharacterUse { object: object(e, "character"), ..CharacterUse::default() })
         .collect();
-    read_creatures(scnr, &object, &mut out);
+    let name = |s: &Struct, field: &str| -> String {
+        s.int(field)
+            .and_then(|i| u32::try_from(i).ok())
+            .and_then(|i| map.string_id(i))
+            .map(str::to_owned)
+            .unwrap_or_default()
+    };
+    read_creatures(scnr, &object, &name, &mut out);
     let squads = scnr.block("squads").unwrap_or_default();
     out.squads = squads.len();
     for team in squads.iter().flat_map(|s| s.block("fire_teams").unwrap_or_default()) {
@@ -1049,6 +1086,10 @@ pub struct Report {
     pub sound_scenery_palette: usize,
     /// Skies written (`+0x08`).
     pub skies: usize,
+    /// Flocks written (`+0x350`), and the trigger volumes they bound
+    /// (`+0x108`).
+    pub flocks: usize,
+    pub flock_volumes: usize,
     /// Each thing not written, sorted, one entry per (tag, reason).
     pub unmapped: Vec<Unmapped>,
 }
@@ -1538,6 +1579,101 @@ fn lost_fields(mp: &Mp, flag: bool) -> Vec<String> {
     out
 }
 
+/// The scenario's flocks as Halo 2 elements and the trigger volumes they
+/// bound ([`crate::flocks`]). A flock is written when its creature
+/// converted (`level.objects` gives its `crea`) and its `flck` read; any
+/// other is left out, named, with the reason. What a written flock does not
+/// carry is named under its `flck` (the target numbers) or the scenario
+/// (the rest).
+fn flock_blocks(
+    src: &Source,
+    level: &Level<'_>,
+    refs: &mut Refs,
+    misses: &mut Misses,
+    none_key: &dyn Fn(&str) -> TagKey,
+) -> (Vec<Block>, Vec<Block>) {
+    let prefix = Game::Halo3.prefix();
+    // Each creature a flock releases, converted once.
+    let mut creatures: Vec<Option<std::result::Result<TagKey, String>>> = vec![None; src.creatures.len()];
+    for f in &src.flocks {
+        let Some(i) = f.creature.filter(|&i| i < src.creatures.len()) else { continue };
+        if creatures[i].is_some() {
+            continue;
+        }
+        let c = &src.creatures[i];
+        creatures[i] = Some(match &c.object {
+            None => Err("the creature palette entry names no tag".to_owned()),
+            Some(o) => (level.objects)(o).and_then(|k| {
+                if &k.group.0 == b"crea" {
+                    Ok(k)
+                } else {
+                    Err(format!("converted as a {}, not a crea", FourCC(k.group.0)))
+                }
+            }),
+        });
+    }
+    for (c, r) in src.creatures.iter().zip(&creatures) {
+        if let (Some(Err(why)), Some(o)) = (r, &c.object) {
+            misses.add(o.key(prefix), format!("a creature (a `crea`): {why}; its {} flock(s) are not placed", c.flocks), true);
+        }
+    }
+    let usable: Vec<&Flock> = src
+        .flocks
+        .iter()
+        .enumerate()
+        .filter_map(|(n, f)| {
+            let label = if f.name.is_empty() { format!("flock {n}") } else { format!("flock {n} ({})", f.name) };
+            let key = none_key("flocks");
+            let creature = f.creature.and_then(|i| creatures.get(i)).and_then(Option::as_ref);
+            match creature {
+                Some(Ok(_)) => {}
+                Some(Err(_)) => {
+                    misses.add(key, format!("{label}: its creature did not convert (named on the creature)"), true);
+                    return None;
+                }
+                None => {
+                    misses.add(key, format!("{label}: names no creature in the palette"), true);
+                    return None;
+                }
+            }
+            match f.palette.and_then(|i| src.flock_tags.get(i)).and_then(|t| t.params.as_ref()) {
+                Some(Ok(_)) => Some(f),
+                Some(Err(why)) => {
+                    misses.add(key, format!("{label}: its flck did not read: {why}"), true);
+                    None
+                }
+                None => {
+                    misses.add(key, format!("{label}: its flck was not read"), true);
+                    None
+                }
+            }
+        })
+        .collect();
+    let owned: Vec<Flock> = usable.iter().map(|f| (*f).clone()).collect();
+    let (volumes, volume_map, volume_losses) = flocks::volume_elements(&owned, &src.volumes);
+    for why in volume_losses {
+        misses.add(none_key("flocks"), why, false);
+    }
+    let mut elements = Vec::new();
+    for f in usable {
+        let creature = f.creature.and_then(|i| creatures[i].as_ref()).and_then(|r| r.as_ref().ok());
+        let tag = f.palette.and_then(|i| src.flock_tags.get(i));
+        let params = tag.and_then(|t| t.params.as_ref()).and_then(|p| p.as_ref().ok());
+        let volume = volume_map.iter().find(|&&(from, _)| from == f.volume).map_or(-1, |&(_, to)| to);
+        elements.push(flocks::element(f, creature.map(|k| refs.id(k)), params, volume));
+        for why in flocks::element_losses(f, volume >= 0) {
+            misses.add(none_key("flocks"), why, false);
+        }
+        if let (Some(t), Some(p)) = (tag, params) {
+            let key = t.object.as_ref().map_or_else(|| none_key("flock_palette"), |o| o.key(prefix));
+            for why in p.losses() {
+                misses.add(key.clone(), why, false);
+            }
+        }
+    }
+    (elements, volumes)
+}
+
 /// Converts `src` into a Halo 2 multiplayer scenario (module docs).
 pub fn convert(src: &Source, level: &Level<'_>) -> Result<Converted> {
     level.bases.check()?;
@@ -1771,15 +1907,9 @@ pub fn convert(src: &Source, level: &Level<'_>) -> Result<Converted> {
         misses.add(key, character_loss(c, src.squads), true);
     }
 
-    // The creatures and flocks: named, never placed (see [`CreatureUse`]).
-    for c in &src.creatures {
-        let key = c.object.as_ref().map_or_else(|| none_key("creatures_palette"), |o| o.key(prefix));
-        misses.add(key, creature_loss(c), true);
-    }
-    for f in &src.flock_tags {
-        let key = f.object.as_ref().map_or_else(|| none_key("flock_palette"), |o| o.key(prefix));
-        misses.add(key, flock_loss(f), true);
-    }
+    // The flocks and the creatures they release ([`crate::flocks`]); a
+    // placed creature is named, never placed (see [`CreatureUse`]).
+    let (flock_elements, volume_elements) = flock_blocks(src, level, &mut refs, &mut misses, &none_key);
     if src.creature_placements > 0 {
         misses.add(none_key("creatures"), creature_placements_loss(src.creature_placements), true);
     }
@@ -1819,7 +1949,11 @@ pub fn convert(src: &Source, level: &Level<'_>) -> Result<Converted> {
     report.sound_scenery = sounds.placements.len();
     report.sound_scenery_palette = sounds.palette.len();
     report.skies = skies.len();
+    report.flocks = flock_elements.len();
+    report.flock_volumes = volume_elements.len();
     put_block(&mut root, SKIES, SKY, skies);
+    put_block(&mut root, flocks::TRIGGER_VOLUMES, flocks::TRIGGER_VOLUME, volume_elements);
+    put_block(&mut root, flocks::FLOCKS, flocks::FLOCK, flock_elements);
     for (placed, kind) in [
         (scenery, BlockKind::Scenery),
         (machines, BlockKind::Machines),

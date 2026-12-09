@@ -140,6 +140,7 @@ pub fn halo2_group(source: &[u8; 4], collision: bool) -> Option<&'static [u8; 4]
         b"mach" | b"ctrl" => Some(b"mach"),
         b"bloc" if collision => Some(b"bloc"),
         b"bloc" => Some(b"scen"),
+        b"crea" => Some(b"crea"),
         _ => None,
     }
 }
@@ -806,6 +807,7 @@ fn object_record(group: &[u8; 4], h: &Header, hlmt: TagId, mode: TagId) -> Resul
         b"mach" => ("devi.obje", MACHINE_TYPE),
         b"ctrl" => ("devi.obje", CONTROL_TYPE),
         b"bloc" => ("object", CRATE_TYPE),
+        b"crea" => ("object", CREATURE_TYPE),
         g => return Err(invalid(format!("no Halo 2 object root for {}", FourCC(*g)))),
     };
     set(&mut r, &format!("{obje}.object_type"), Val::Enum(ty))?;
@@ -1004,6 +1006,16 @@ pub fn convert_object_with<R: Read + Seek>(
     }
     let bytes = set.main.read_tag(id)?;
     let h = Header::read(&bytes, &what)?;
+    let creature = if &source.group.0 == b"crea" {
+        if halo2_object_type(h.object_type) != Some(CREATURE_TYPE) {
+            return Err(invalid(format!("{what}: object type {} is not a creature", h.object_type)));
+        }
+        let tag = set.main.read_typed(id)?;
+        let name = |s: &Struct, n: &str| sid(&set.main, s, n).unwrap_or_default();
+        Some(crate::flocks::Creature::read(&tag.root, &name).map_err(|e| invalid(format!("{what}: {e}")))?)
+    } else {
+        None
+    };
     let device = match &source.group.0 {
         b"mach" | b"ctrl" => {
             let d = devices::read(&mut set.main, id, &what)?;
@@ -1046,10 +1058,12 @@ pub fn convert_object_with<R: Read + Seek>(
         losses.push((source.clone(), CRATE_STATIC.into()));
     } else if let Some(p) = refs3.physics.filter(|_| &source.group.0 != b"bloc") {
         let k = h3_key(&set.main, p, prefix)?;
-        losses.push((
-            k,
-            format!("{what}: its physics model is not converted: the object is static, and what its physics does (a lift's or man cannon's push) does not happen"),
-        ));
+        let why = if group == b"crea" {
+            "its physics model is not converted: a Halo 2 creature's body is its crea spheres"
+        } else {
+            "its physics model is not converted: the object is static, and what its physics does (a lift's or man cannon's push) does not happen"
+        };
+        losses.push((k, format!("{what}: {why}")));
     }
     let render = refs3.render.ok_or_else(|| invalid(format!("{hlmt_key}: no render model")))?;
     let (mode_key, m) = render_model(set, render, prefix, &mut losses)?;
@@ -1146,6 +1160,27 @@ pub fn convert_object_with<R: Read + Seek>(
             device_root_with(group, &h, hlmt_ref, mode_ref, d, &slots)?
         }
         _ => object_root(group, &h, hlmt_ref, mode_ref)?,
+    };
+    let root = match &creature {
+        Some(c) => {
+            let mut root = root;
+            let material = |n: &str| -> Option<(String, i16)> {
+                if n.is_empty() {
+                    return None;
+                }
+                global_materials(&[n.to_owned()], halo2).ok().and_then(|v| v.into_iter().next())
+            };
+            let (living, dead) = (material(&c.living_material), material(&c.dead_material));
+            let lost = crate::flocks::apply_creature(
+                &mut root,
+                c,
+                living.as_ref().map(|(n, i)| (n.as_str(), *i)),
+                dead.as_ref().map(|(n, i)| (n.as_str(), *i)),
+            );
+            losses.extend(lost.into_iter().map(|why| (source.clone(), format!("{what}: {why}"))));
+            root
+        }
+        None => root,
     };
     tags.push(Out { key: key.clone(), root, raw: Vec::new(), refs: obj_refs });
     if let Some(d @ devices::Source::Control(_)) = &device {
