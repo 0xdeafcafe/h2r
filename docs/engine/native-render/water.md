@@ -1,7 +1,7 @@
 # Water surfaces
 
-Status: Partly built. Halo 3's water (`rmw `) draws: tessellated, displaced, refracting, reflecting, foamed, lit by the view's dynamic lights and under the level's atmosphere. The ripple pass and the underwater view are not drawn. Not checked in a running game yet.
-Code: `crates/engine/native-render/src/water/` (`mod.rs` tessellation and the look block, `water.wgsl`, `gpu.rs`, `reference.rs`, `sim.rs` the waves for the simulation), `crates/engine/sim-core/src/water.rs` (the clock, the wave maths and the query), `h3/water.rs` (the Halo 3 adapter), `crates/formats/level-packs/src/water_pack.rs`, `crates/games/h3-convert/src/water.rs`. Tests: `water/tests.rs`, `h3-convert/src/water_tests.rs`, `water_pack.rs`.
+Status: Partly built. Halo 3's water (`rmw `) draws: tessellated, displaced, refracting, reflecting, foamed, lit by the view's dynamic lights and under the level's atmosphere. Its ripples draw (stamp and step passes before the water). The underwater view is not drawn. Not checked in a running game yet.
+Code: `crates/engine/native-render/src/water/` (`mod.rs` tessellation and the look block, `water.wgsl`, `ripple.rs` with its two passes, `gpu.rs`, `reference.rs`, `sim.rs` the waves for the simulation), `crates/engine/sim-core/src/water.rs` (the clock, the wave maths and the query), `h3/water.rs` (the Halo 3 adapter), `crates/formats/level-packs/src/water_pack.rs`, `crates/games/h3-convert/src/water.rs`. Tests: `water/tests.rs`, `h3-convert/src/water_tests.rs`, `water_pack.rs`.
 Switch: the Reflections row (`H2_REFLECTIONS`), listed in [switches.md](../../runtime/switches.md).
 
 A game-neutral water renderer: a BSP's water surfaces and their looks come from a water pack beside the map, are tessellated at load, displaced by the look's wave arrays in the vertex stage, and shaded in one pass that reads a copy of the scene behind. The maths is Halo 3's water shader ported from its retail microcode; nothing in `water/` names a game, so Halo 1 and Halo 2 water can feed it a pack and a light. The surface reflects the look's cube, or under Reflections Planar and Full the frame's own mirrors and probe.
@@ -28,6 +28,7 @@ flowchart LR
 | header | magic `H2WP`, version, the BSP's structure checksum, look and surface counts |
 | look | name; `Options` (global shape none/paint/depth, foam none/auto/paint/both, reflection, refraction, bank alpha, colour map); 59 `f32` by `param::*`; seven maps (`map::*`: texture pack key, `Layout`, layers, clamp) |
 | surface | look index, lightmap page (-1 none), cluster, vertices (25 `f32`: position, uv, normal, tangent, binormal, lightmap uv, the nine water values), triangles (`u32` x3) |
+| ripples | a flag byte, then when 1: the pattern map (the `water_ripples` array's texture pack key), the `rwrd` definitions (path, header word, up to three entries of eight `f32` named `unknown_0` to `unknown_7`) and the liquid global materials' three definition indices (small, medium, large) |
 
 A look's arrays and cube are pack textures with their square slices stacked down one 2D texture, mips made per slice (`h3_convert::water::stacked`); an array's slice count is its height over its width. `v8u8` (the slope array) is stored biased: byte `b` is `(b - 128) / 127`, so the shader's `(t * 255 - 128) / 127` gives back the signed texel.
 
@@ -100,9 +101,38 @@ Halo 3's (`h3_render::water`): `water_light` reads the surface's SH lightmap pag
 - The water draws first in the sorted list: over the opaque world, under every sorted transparent; it writes depth. A transparent under the surface is hidden by it.
 - Multiview passes draw no water (logged once).
 - A map the texture pack lacks draws a neutral stand-in (no displacement, no slope, white, a black cube), logged once.
-- Not drawn: the ripple pass (`k_is_water_interaction`) and the underwater fog. The dynamic lights draw unshadowed (no sun cascades, no local shadow lookups on the water) and always: the `no_dynamic_lights` pick is not read from the look.
+- Not drawn: the underwater fog. The dynamic lights draw unshadowed (no sun cascades, no local shadow lookups on the water) and always: the `no_dynamic_lights` pick is not read from the look.
 - Every surface draws each frame; no cull by bounds.
 - The animation runs on game time: the tick the frame noted (`sun_live::noted_tick`), as seconds (`water::sim::time_at`), stepped at the tick rate (30 a second), so a pause holds the waves and a replay reads the same ones. A frame between two ticks draws the last tick's waves.
+
+## Ripples
+
+Halo 3's ripple pass, game-neutral in `crates/engine/native-render/src/water/ripple.rs` (`ripple_stamp.wgsl`, `ripple_step.wgsl`); the evidence is [the ripple note](../../games/h3/notes/2026-12-09-h3-water-ripple-underwater.md). Constants marked **S** are values the disc does not give; they are named once, in `ripple.rs` (`BUFFER_SIZE` 256, `WINDOW_RADIUS` 24, `MAX_PARTICLES` 256, `RING_SPEED`, `RING_CYCLES`, `WINDOW_OUTER`, `WINDOW_FALLOFF`, `MAX_FRAME_DT`) and in `h3-render/src/water.rs` (`SMALL_BELOW`, `MEDIUM_BELOW`, `STRENGTH_SCALE`, `SPREAD_SCALE`, `SAME_IMPACT`).
+
+```mermaid
+flowchart LR
+  E["part events (decal, light)"] --> C["ripple::note_contact"]
+  C --> A["h3_render::water::stamps"]
+  A --> P["Particles (CPU ring, ages by frame time)"]
+  P --> S["stamp pass: quads, additive, Rgba16Float"]
+  S --> T["step pass: height, 2 slopes, weight"]
+  T --> W["water.wgsl: slope, foam, vertex lift"]
+```
+
+| Piece | What it does |
+|---|---|
+| `Stamp` | position, radius, strength, pattern slice, ring cycles, life, spread: the neutral input; `Ripples::spawn` |
+| `Particles` | the live stamps, a ring that drops its oldest past `MAX_PARTICLES`; aged by real frame time (`Ripples::frame`, at most `MAX_FRAME_DT`); retail's memexport spawn and update are this CPU copy (**S**) |
+| Stamp pass | each particle a quad in the camera-centred window (`ripple_uv`: `d / sqrt(|d|)`, shared WGSL with the water), `x = (pattern.r - 0.5) * amplitude` times a ring cosine, `y` a window weight, summed additively (`stamp_texel`) |
+| Step pass | `step_texel`: height, slopes by one-texel differences, weight, each 0.5-biased, edge mask 0.497 |
+| Water read | slope added (gain 6, buffer v to the frame's x), the slope divisor's floor becomes `1 + sx + sy` in 0.3 to 2.1, foam `max(foam, weight)`, vertex lift `0.1 h min(10 bank + 0.1, 1)` with the chop divided by `1 + 3 |h|` |
+| Off | the window block's `w` is 0 with no live particle; every read sits behind it and the neutral values add nothing, so the output is the water without ripples |
+
+Bindings: group 0 from `gpu::RIPPLE_BINDING` (window block, slope buffer, sampler). The pattern is the pack's `water_ripples` array; without it the buffers exist and no ripple starts.
+
+Stamps come from the engine's decal and light part events (`part_scene::account` offers each as a `Contact`); the Halo 3 adapter keeps those within `MIRROR_REACH` of a water plane's height and inside its bounds, sizes them by the effect's scale, and makes each stamp from the first liquid material's definition (`stamp_of`: `unknown_0` amplitude, `unknown_2` radius, `unknown_5` life, `unknown_6` growth, all **S**). 
+
+Objects moving through water start none yet: no object frame stream gives a handle and a world position at the draw. Whether a bullet that hits water makes a part event is unchecked in a running game.
 
 ## Waves as simulation state
 

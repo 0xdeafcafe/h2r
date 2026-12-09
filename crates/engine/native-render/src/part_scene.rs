@@ -65,6 +65,11 @@ fn owner_index(owner: Owner) -> usize {
 pub fn account(scene: &FrameScene) -> [u64; 3] {
     let mut totals = [0u64; 3];
     for event in &scene.part_events {
+        // A decal or a light part is a place the engine made an effect at:
+        // the water's ripples read it (`water::ripple::note_contact`).
+        if matches!(event.kind, PartKind::Decal | PartKind::Light) {
+            crate::water::ripple::note_contact(crate::water::ripple::Contact { position: event.position, scale: event.scale });
+        }
         let o = owner_index(owner(event));
         totals[o] += 1;
         COUNTS[kind_index(event.kind)][o].fetch_add(1, Ordering::Relaxed);

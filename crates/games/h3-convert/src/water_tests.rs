@@ -313,3 +313,25 @@ fn disc_every_multiplayer_map_s_water_reads() {
     }
     assert_eq!(seen, 3, "Valhalla, Deadlock and Zanzibar hold the only `rmw ` tags");
 }
+
+/// A `rwrd` tag's bytes: a big-endian word, then entries of eight floats at
+/// a stride of 0x4c, read as the disc's `default_small` holds them.
+#[test]
+fn a_ripple_definition_reads_its_word_and_its_entries() {
+    let small = [[0.05f32, 0.01, 0.3, 1.0, 0.01, 0.2, 0.1, 0.1], [0.15, 0.06, 0.6, 1.0, 0.15, 1.3, 0.4, 0.1], [0.2, 0.06, 1.0, 1.0, 0.1, 2.0, 0.5, 0.1]];
+    let mut bytes = vec![0u8; 4 + 3 * 0x4c + 8];
+    bytes[..4].copy_from_slice(&1u32.to_be_bytes());
+    for (k, e) in small.iter().enumerate() {
+        for (i, f) in e.iter().enumerate() {
+            let at = 4 + k * 0x4c + i * 4;
+            bytes[at..at + 4].copy_from_slice(&f.to_be_bytes());
+        }
+    }
+    let d = ripple_definition("fx\\water\\default_small", &bytes).unwrap();
+    assert_eq!((d.header, d.entries.len()), (1, 3));
+    assert_eq!(d.entries, small.to_vec());
+    // A tag with room for one entry keeps one; one with none is refused.
+    assert_eq!(ripple_definition("x", &bytes[..4 + 32]).unwrap().entries.len(), 1);
+    assert!(ripple_definition("x", &bytes[..8]).is_err());
+    assert!(ripple_definition("x", &bytes[..2]).is_err());
+}

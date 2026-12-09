@@ -1,0 +1,150 @@
+use super::*;
+
+fn validate(source: &str) {
+    let module = wgpu::naga::front::wgsl::parse_str(source).unwrap();
+    wgpu::naga::valid::Validator::new(wgpu::naga::valid::ValidationFlags::all(), wgpu::naga::valid::Capabilities::all()).validate(&module).unwrap();
+}
+
+fn near(a: f32, b: f32) -> bool {
+    (a - b).abs() < 1e-5
+}
+
+/// The stamp pass's shader and the step pass's parse and validate (WGSL
+/// reserves words such as `from`, `ref` and `type`; the parse is the check).
+#[test]
+fn the_ripple_passes_validate() {
+    validate(&stamp_source());
+    validate(STEP_WGSL);
+}
+
+/// The water module carries the same warp text the stamp pass does, reads the
+/// ripple buffer, and gates every read on the window's `w`.
+#[test]
+fn the_water_reads_the_ripple_buffer_behind_its_gate() {
+    let water = super::super::WGSL;
+    for needle in ["ripple_window", "ripple_slope", "ripple_uv(", "ripple_on()"] {
+        assert!(water.contains(needle), "{needle}");
+    }
+    let source = super::super::source(&super::super::Light { wgsl: String::new(), entries: Vec::new(), view_bytes: 0 });
+    assert!(source.contains(WARP_WGSL));
+}
+
+/// The window maps the eye to the middle, the radius to the edge's half-way
+/// square root, and is symmetric.
+#[test]
+fn the_window_warps_by_a_square_root() {
+    let eye = [10.0, -4.0];
+    assert_eq!(window_uv(eye, eye, 24.0), [0.5, 0.5]);
+    // A quarter of the radius out along +x lands at sqrt(1/4) = 0.5 of the half-width.
+    let q = window_uv([eye[0] + 6.0, eye[1]], eye, 24.0);
+    assert!(near(q[0], 0.75) && near(q[1], 0.5), "{q:?}");
+    let m = window_uv([eye[0] - 6.0, eye[1]], eye, 24.0);
+    assert!(near(m[0], 0.25), "{m:?}");
+    // The radius is the edge; past it clamps.
+    assert!(near(window_uv([eye[0] + 24.0, eye[1]], eye, 24.0)[0], 1.0));
+    assert_eq!(window_uv([eye[0] + 1000.0, eye[1]], eye, 24.0)[0], 1.0);
+}
+
+/// A hand case of the stamp: a particle with no ring, pattern red 1, alpha
+/// 1, amplitude 0.5 gives height 0.25 and a window weight that is 1 inside
+/// the falloff and 0 outside the outer radius; a ring multiplies by the cosine.
+#[test]
+fn a_stamp_texel_is_pattern_times_amplitude_and_a_window() {
+    let p = GpuParticle { a: [0.0, 0.0, 1.0, 0.5], b: [-1.0, 0.0, 1.0, 1.0], c: [0.0, 0.5, 0.0, 0.0] };
+    let centre = stamp_texel([1.0, 1.0], [0.5, 0.5], &p);
+    assert!(near(centre[0], 0.25) && near(centre[1], 1.0), "{centre:?}");
+    // d = 0.75 (u = 0.875): inside the outer radius, half the falloff: 0.5.
+    let edge = stamp_texel([1.0, 1.0], [0.875, 0.5], &p);
+    assert!(near(edge[1], 0.5), "{edge:?}");
+    // d = 1.2: outside.
+    assert_eq!(stamp_texel([1.0, 1.0], [0.5, 1.1], &p)[1], 0.0);
+    // The pattern's centre value (0.5) adds nothing; its alpha scales the weight.
+    let flat = stamp_texel([0.5, 0.25], [0.5, 0.5], &p);
+    assert!(near(flat[0], 0.0) && near(flat[1], 0.25), "{flat:?}");
+    // A live ring: phase 0, no distance: cos 0 = 1; at d * freq = pi: -1.
+    let r = GpuParticle { b: [0.0, std::f32::consts::PI, 1.0, 1.0], ..p };
+    assert!(near(stamp_texel([1.0, 1.0], [0.5, 0.5], &r)[0], 0.25));
+    assert!(near(stamp_texel([1.0, 1.0], [1.0, 0.5], &r)[0], -0.25), "{:?}", stamp_texel([1.0, 1.0], [1.0, 0.5], &r));
+    // A faded-out particle (fade 0.01 or less) has no window.
+    let gone = GpuParticle { b: [-1.0, 0.0, 0.0, 1.0], ..p };
+    assert_eq!(stamp_texel([1.0, 1.0], [0.5, 0.5], &gone)[1], 0.0);
+}
+
+/// A hand case of the step: height 0.5 with neighbours 0.7 (right) and 0.3
+/// (down) at the middle gives height 0.75, slopes 0.6 and 0.4 and the weight;
+/// at the edge the mask zeroes it to the neutral 0.5.
+#[test]
+fn a_step_texel_is_biased_height_slopes_and_weight() {
+    let o = step_texel([0.5, 0.8], 0.7, 0.3, [0.5, 0.5]);
+    assert!(near(o[0], 0.75) && near(o[1], 0.6) && near(o[2], 0.4) && near(o[3], 0.8), "{o:?}");
+    let e = step_texel([0.5, 0.8], 0.7, 0.3, [0.0, 0.5]);
+    assert_eq!(e, [0.5, 0.5, 0.5, 0.0]);
+    // Just inside the mask's ramp (0.497 - |u - 0.5| = 0.005 at u = 0.002): half.
+    let half = step_texel([0.0, 1.0], 0.0, 0.0, [0.5 - 0.492, 0.5]);
+    assert!((half[3] - 0.5).abs() < 1e-3, "{half:?}");
+    // Flat height 0: everything neutral except the weight.
+    let flat = step_texel([0.0, 0.3], 0.0, 0.0, [0.5, 0.5]);
+    assert!(near(flat[0], 0.5) && near(flat[1], 0.5) && near(flat[2], 0.5) && near(flat[3], 0.3));
+}
+
+/// Stamps age out: a particle is live until its life, fades to nothing, and
+/// the ring drops its oldest past the maximum.
+#[test]
+fn stamps_age_out() {
+    let mut p = Particles::default();
+    let mut s = Stamp::new([1.0, 2.0], 0.5, 2.0);
+    s.life = 1.0;
+    s.rings = 2.0;
+    s.spread = 3.0;
+    p.spawn(s);
+    let g = p.gpu()[0];
+    assert_eq!((g.a[0], g.a[1], g.a[2], g.a[3]), (1.0, 2.0, 0.5, 2.0));
+    assert!(near(g.b[1], 2.0 * std::f32::consts::TAU) && near(g.b[2], 1.0));
+    p.advance(0.5);
+    let g = p.gpu()[0];
+    assert!(near(g.a[2], 1.0) && near(g.a[3], 1.0) && near(g.b[2], 0.5), "{g:?}");
+    assert!(near(g.b[0], 0.5 * RING_SPEED));
+    p.advance(0.6);
+    assert!(p.is_empty());
+    for k in 0..MAX_PARTICLES + 5 {
+        p.spawn(Stamp::new([k as f32, 0.0], 1.0, 1.0));
+    }
+    assert_eq!(p.len(), MAX_PARTICLES);
+    assert_eq!(p.gpu()[0].a[0], 5.0);
+    // A stamp without a ring has no phase; a pattern past the array is clamped.
+    let mut q = Particles::default();
+    q.spawn(Stamp { pattern: 9, ..Stamp::new([0.0; 2], 1.0, 1.0) });
+    assert!(q.gpu()[0].b[0] < -0.01 && q.gpu()[0].c[0] == (PATTERN_SLICES - 1) as f32);
+}
+
+/// With no ripple the water is as it was: every read of the ripple buffer
+/// in `water.wgsl` sits behind `ripple_on()` / `ripple_live`, and the neutral
+/// texel (what a step over an empty height buffer gives) adds no slope and
+/// no foam, so the ungated terms are zero.
+#[test]
+fn no_ripple_changes_nothing() {
+    let water = super::super::WGSL;
+    let reads: Vec<usize> = water.match_indices("textureSampleLevel(ripple_slope").map(|(i, _)| i).collect();
+    assert_eq!(reads.len(), 2, "the vertex and the fragment read it");
+    for at in reads {
+        let before = &water[at.saturating_sub(200)..at];
+        assert!(before.contains("if (ripple_on())") || before.contains("if (ripple_live)"), "an ungated read: {before}");
+    }
+    let empty = step_texel([0.0, 0.0], 0.0, 0.0, [0.5, 0.5]);
+    assert_eq!(empty, [0.5, 0.5, 0.5, 0.0]);
+    let slope = [(empty[2] - 0.5) * SLOPE_GAIN, (empty[1] - 0.5) * SLOPE_GAIN];
+    assert_eq!(slope, [0.0, 0.0]);
+}
+
+/// Contacts are held to the newest few and taken once.
+#[test]
+fn contacts_are_taken_once() {
+    take_contacts();
+    for k in 0..MAX_CONTACTS + 3 {
+        note_contact(Contact { position: [k as f32, 0.0, 0.0], scale: 1.0 });
+    }
+    let got = take_contacts();
+    assert_eq!(got.len(), MAX_CONTACTS);
+    assert_eq!(got[0].position[0], 3.0);
+    assert!(take_contacts().is_empty());
+}
