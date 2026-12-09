@@ -1247,14 +1247,23 @@ fn lit_layers(material: &Material) -> bool {
 
 /// Load light programs and their geometry from the complete BSP.
 /// `shaders` gives the full shader datum of each material. `None` when the shader tags do not
-/// read. Says on stderr what loaded.
+/// read. Says on stderr what loaded. The structure's stage images are
+/// decoded and uploaded here, while the load screen is up, with every
+/// signed-channel bias their materials' stages read; an image only a
+/// later bind reaches decodes then, and logs that it did.
 pub fn load<R: std::io::Read + std::io::Seek>(
+    name: &str,
     map: &mut Map<R>,
     files: &mut assets::ResourceFiles,
     shaders: &[TagId],
     world: &World,
     palettes: &StagePalettes,
+    device: &wgpu::Device,
+    queue: &wgpu::Queue,
 ) -> Option<LightsWorld> {
+    // A stage image the load did not warm decodes again at its bind, from
+    // this file.
+    let reader = stage_image::Reader::new(name);
     let mut lib = match ShaderLibrary::read(map) {
         Ok(l) => l,
         Err(e) => {
@@ -1267,6 +1276,11 @@ pub fn load<R: std::io::Read + std::io::Seek>(
     let mut materials = HashMap::new();
     let mut microcode = HashMap::new();
     let mut images = HashMap::new();
+    // The signed-channel biases a bind will ask each stage image with, as
+    // its implementations' sampler states read them under the default
+    // inputs: what the load warms. A light whose resolved inputs sign
+    // other channels finds them decoded at the bind, and logged.
+    let mut biases: HashMap<(usize, map::TagId, u32), Vec<[bool; 4]>> = HashMap::new();
     // Each material once, with default inputs: what any light's pass may
     // need that does not depend on the light (programs, bitmaps).
     let mut lit_shaders = HashMap::new();
@@ -1314,13 +1328,36 @@ pub fn load<R: std::io::Read + std::io::Seek>(
                     continue;
                 };
                 let key = (stage, bitmap, image);
-                if !images.contains_key(&key)
-                    && let Some((pixels, _)) =
-                        light_image(map, files, bitmap, image as usize, stage, &palettes[stage])
-                {
-                    images.insert(key, StageImage::new(pixels));
+                let states = match native_render::engine_states::apply_static(imp, &material.inputs) {
+                    Ok(applied) => applied.stage_states,
+                    // States the engine drives per draw keep the pass on
+                    // the guest; the pass's own states still give the bias.
+                    Err(_) => imp.stage_states.clone(),
+                };
+                let signed = states.get(stage).map_or([false; 4], |s| {
+                    native_render::program::signed_channels(s.color_sign)
+                });
+                let biases = biases.entry(key).or_default();
+                if !biases.contains(&signed) {
+                    biases.push(signed);
                 }
             }
+        }
+    }
+    // Decode each image the structure's lit materials name and upload it
+    // with its biases now, behind the load screen: a first bind then takes
+    // its texture, with no decode and no pixels held on the CPU.
+    let mut warmed = Vec::with_capacity(biases.len());
+    warmed.extend(biases.keys().copied());
+    warmed.sort_unstable_by_key(|&(_, bitmap, image)| (bitmap.0, image));
+    for key in warmed {
+        let (stage, bitmap, image) = key;
+        if let Some((decoded, _)) = light_image(map, files, bitmap, image as usize, stage, &palettes[stage]) {
+            let name = format!("stage {stage} bitmap {:#010x} image {image}", bitmap.0);
+            let source = reader.decode(bitmap, image, stage, palettes[stage].clone());
+            let stage_image = StageImage::held(name, decoded, source);
+            stage_image.warm(device, queue, &biases[&key]);
+            images.insert(key, stage_image);
         }
     }
     let (clusters, unread) = residency::structure_parts(world, &lit_shaders, &materials);
