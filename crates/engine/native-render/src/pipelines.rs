@@ -355,7 +355,10 @@ mod tests {
         assert_eq!(crate::shader_cache::parses(device, &source), 0, "the made module parsed once, outside the cache");
         let key = PipelineKey {
             shader: ShaderId(0),
-            vertex_buffers: Vec::new(),
+            vertex_buffers: vec![OwnedVertexBufferLayout {
+                stride: 16, step_mode: wgpu::VertexStepMode::Vertex,
+                attributes: vec![wgpu::VertexAttribute { format: wgpu::VertexFormat::Float32x4, offset: 0, shader_location: 0 }],
+            }],
             primitive: Default::default(),
             depth_stencil: None,
             color_target: wgpu::ColorTargetState {
@@ -364,11 +367,12 @@ mod tests {
             samples: 1,
             multiview: false,
         };
+        let r0 = crate::shader_cache::counters().find(|(name, _)| *name == "native_shader_module_released").unwrap().1;
         assert!(pipelines.request(device, &key).get().is_some(), "the first variant builds");
         // The job's own settle-when-idle may have taken the module already;
         // a direct settle takes it if not, and either way one module on
         // this device was released.
-        let (r0, took) = (crate::shader_cache::counters().find(|(name, _)| *name == "native_shader_module_released").unwrap().1, crate::shader_cache::settle(device));
+        let took = crate::shader_cache::settle(device);
         assert!(took <= 1);
         assert!(!crate::shader_cache::held(device, &source), "only the source is kept");
         assert!(

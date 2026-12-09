@@ -459,7 +459,9 @@ mod tests {
     /// is parsed once (the slot's count and the `PARSED` counter), the
     /// asks after get the very module the worker made, distinct sources
     /// get distinct modules, and the first ask of each is not a reuse
-    /// while the second is, as on the serial path.
+    /// while the second is, as on the serial path. A load is still
+    /// reading while the asks run (a second prewarm holds it), so the
+    /// finished prewarm's drop does not settle the modules first.
     #[cfg(feature = "gpu")]
     #[test]
     fn a_parallel_make_parses_each_source_once_and_serves_the_same_modules() {
@@ -473,6 +475,7 @@ mod tests {
         for source in sources.iter().chain(&sources) {
             prewarm.submit(source.clone());
         }
+        let _still_loading = Prewarm::start(device, "test", 0);
         prewarm.finish();
         assert!(PARSED.load(Ordering::Relaxed) - p0 >= n as u64, "every source parsed");
         let mut made = Vec::new();
@@ -500,7 +503,9 @@ mod tests {
     /// them: whichever of the two reaches a slot first parses it, the other
     /// waits on the slot, and both end with the same valid module, parsed
     /// once. A worker that holds a slot never leaves its other user
-    /// without a module.
+    /// without a module. A load is still reading while the asserts run
+    /// (a second prewarm holds it), so the finished prewarm's drop does
+    /// not settle the modules first.
     #[cfg(feature = "gpu")]
     #[test]
     fn a_source_asked_while_a_worker_makes_it_is_ready_for_both() {
@@ -508,6 +513,7 @@ mod tests {
         let device = &ctx.device;
         let sources = sources("asked while made", 24);
         let mut prewarm = Prewarm::start(device, "test", 4);
+        let _still_loading = Prewarm::start(device, "test", 0);
         for source in &sources {
             prewarm.submit(source.clone());
         }
