@@ -2,6 +2,39 @@
 
 Evidence for [high-resolution-widescreen.md](../post/high-resolution-widescreen.md), "The lens fit", and [high-resolution.md](../post/high-resolution.md), "Widescreen projection".
 
+## 2026-12-09: a game whose other machines are bots
+
+`34a8485d84` fits a game with no machine on another console (`render_rng::other_consoles`). `4c4ebdf5cf` orders the editor's bots' tick hook inside Forge's; before it the editor's game with bots refused its plan (`GAME_TICK (0x00137fe0): editor-bots and forge both hook it before with no order between them`) and exited at start. The machine and the build are those of the entry below.
+
+Reproduce:
+
+```sh
+H2_AGENT="$RUSH_KEEP/lens/bots.sock" h2 play disc/halo2.iso --data "$HOME/Library/Application Support/h2recomp/data" \
+  --level coagulation --editor --no-audio --editor-live-only --bots 3 --title "lens bots" &
+G="$RUSH_KEEP/lens/bots.sock"
+h2 agent --socket "$G" --timeout 185 session.wait '{"until":{"phase":"gameplay"},"timeout_ms":175000}'
+h2 agent --socket "$G" sim.session '{}'      # mp_host, 4 peers, 4 players, protocol distributed
+h2 agent --socket "$G" render.view '{"eye":[0,-150,55],"yaw":1.5708,"pitch":-0.33,"fov":70}'
+# host.window.resize to 2304x1186, 2108x1186, 2304x1186 again and 2560x1186; render.capture after each
+```
+
+The camera is fixed and the three Clankers play, so the first row is the noise of that.
+
+| Frames, bots playing | More at the sides | Stretched |
+|---|---:|---:|
+| 2304x1186 twice | 0.57 | |
+| 2108x1186 against 2304x1186 | 0.57 | 9.75 |
+| 2304x1186 against 2560x1186 | 0.58 | 10.10 |
+| 2108x1186 against 2560x1186 | 0.60 | 12.18 |
+
+| Reading | Value |
+|---|---|
+| `scene_guest_lens_fit_applied`, at tick 744 | 1,488 and growing |
+| `scene_guest_lens_fit_networked` | 1,264, every count in the menu and the lobby before the level loads, none in the match |
+| Studio's own launch (`--editor-hold --editor-live-only --bots 3 --editor-size 2560x1186`) | the match runs; `applied` 546 at tick 272, the crosshair and the motion sensor round |
+
+That no simulation reads the fitted projection is read from the code, not replayed: the projection's readers are the render's (`frame-scene`, `scene-extract`, `render-bridge`), and the level-of-detail choice takes the vertical pixel scale, which the fit leaves on a wide window.
+
 ## 2026-12-09: the fit's counts and same-height frames on Coagulation
 
 Master `f1e664e8db` holds the unread fit; `f053b974a8` the fitted view end. Apple M1 Max (10 cores, Metal), clang tier, release binaries, muted, the machine at a load average of 37 to 92 from other builds.
