@@ -3,6 +3,29 @@
 Evidence for [../app.md](../app.md) ("Hidden window") and
 [../app-overlays.md](../app-overlays.md) ("Watermark"). Newest first.
 
+## 2026-12-09: stage images decoded and uploaded at the load
+
+Base `b37126ce80` (`lane-mem-light`). A release `h2 play` of the disc,
+Coagulation queued from the menu through the agent (`game.load`), two
+idle minutes at the slayer spawn, read with `h2 agent host.memory`:
+
+| | Before (12-08 rows above) | This run |
+|---|---:|---:|
+| `native.decoded_image_bytes` | 130 MiB (Lockout, settled) to 440 MiB (campaign, growing) | 0.43 MiB |
+
+- The world light set and every decorator bitmap decode and upload
+  during the map load (`native_lights_glue`'s walk warms each
+  `StageImage`, `native_decorators_glue::load` uploads its looks'
+  stages); the model set stays lazy, and no bind of it fired in the
+  window (no fallback line; `native.light_stage_texture_bytes` 0: no
+  per-light pass drew from the idle spawn). Footprint numbers of this
+  run are not comparable to the 12-08 rows (a fresh boot, no settle, no
+  `H2_MEM_SAMPLE`).
+- A debug build cannot reach a level in this window: the live-in check
+  panics at level boot (`H2_GUEST_LIVE_IN` unset), and with
+  `H2_GUEST_LIVE_IN=warn` the warn flood and slot re-copies push the
+  load past `map_load`'s 180 s limit. Release builds check nothing.
+
 ## 2026-12-01: where a windowed game's memory and CPU go
 
 Base `3371e10ef2`. Nothing here was run for this entry: it reads the
