@@ -881,7 +881,7 @@ pub fn convert<R: Read + Seek>(set: &mut MapSet<R>, bsp: usize, prefix: &str) ->
         // placement, like a cluster's (docs/games/h3/geometry.md,
         // "Instanced geometry").
         let method = |k: i16| render_method_path(k);
-        let mut placed = crate::water::split(&mut m, mesh(d.mesh)?, cluster, tex.map(|t| t as u32), &method)?;
+        let mut placed = crate::water::split(&mut m, mesh(d.mesh)?, u32::from(cluster), tex.map(|t| t as u32), &method)?;
         crate::water::place(&mut placed, p);
         water.extend(placed);
         let per_vertex = if tex.is_none() { vertex_lit.get(&i).copied() } else { None };
