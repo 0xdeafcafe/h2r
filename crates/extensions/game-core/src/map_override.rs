@@ -488,7 +488,12 @@ fn finish<B: vfs::Backend + 'static, R: vfs::Rewrite + 'static>(
 ) -> vfs::Result<vfs::Vfs> {
     match fonts {
         // Fonts live under `fonts\`, maps under `maps\`: the layers never meet.
-        Some(r) => vfs::Vfs::with_disc_backend(cfg, vfs::RewriteBackend::new(disc, r)),
+        // Rewritten maps are kept in files under `metadata\rewritten` and
+        // served from mappings of them: clean pages, not heap.
+        Some(r) => {
+            let spill = cfg.data_root.join("metadata").join("rewritten");
+            vfs::Vfs::with_disc_backend(cfg, vfs::RewriteBackend::new(disc, r).with_spill_dir(spill))
+        }
         None => vfs::Vfs::with_disc_backend(cfg, disc),
     }
 }
