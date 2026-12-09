@@ -43,6 +43,8 @@ serde_json.workspace = true
 font = { path = "../../formats/font" }
 frame-scene = { path = "../../engine/frame-scene" }
 frame-types = { path = "../../platform/frame-types" }
+# The water waves the simulation shares (`water::sim`, `sim_core::water`).
+sim-core.workspace = true
 sky-clouds = { path = "../../platform/sky-clouds" }
 # The sun's one angles-to-direction conversion (sun_live.rs, day_cycle.rs).
 sky-light = { path = "../../platform/sky-light" }
