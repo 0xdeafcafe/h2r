@@ -100,6 +100,10 @@ pub mod native_fog_fans_glue;
 pub mod native_fog_quad_glue;
 #[cfg(feature = "gpu")]
 pub mod native_flare_query_glue;
+// Halo 3's water on Halo 2 maps' ocean and pools: the Halo 2 tag reader into the neutral water module (docs/engine/native-render/water.md, "Halo 2").
+pub mod native_h2_water;
+#[cfg(feature = "gpu")]
+pub mod native_h2_water_glue;
 #[cfg(feature = "gpu")]
 pub mod native_ocean_glue;
 #[cfg(feature = "gpu")]
