@@ -556,22 +556,29 @@ drops its pool entries (`Resolver::refresh_images`), and a pass holding a
 pooled texture takes the edit in a texture of its own, as a retained pass
 does (`LightGpu::edit_image`), since other passes sample the pooled one.
 The load's images are `native_lights_glue/stage_image.rs`'s `StageImage`s
-(world and model sets): no pixels at all, only how to decode the image
-again (`Reader::decode`, `light_image` over `native_map::open` of the
-map), then the texture alone after the first bind (the pattern of
-`light_models::DeviceBuffer`), since on unified memory a CPU copy kept
-after the upload, or for a bind that never comes, is waste. The load
-decodes each image once to learn it reads (and whether a palette expanded
-it), then drops the pixels. Presence checks (`Glue::binds`) read the key
+(world and model sets). The world set is warmed at the load: each image
+the structure's lit materials name is decoded and uploaded while the load
+screen is up, once per signed-channel bias its stages' sampler states
+read (`engine_states::apply_static` under the default inputs), so a first
+bind takes its texture and no decoded CPU copy survives the load (the
+pattern of `light_models::DeviceBuffer`; on unified memory a CPU copy
+kept after the upload is waste). The model set stays lazy, holding only
+how to decode each image again (`Reader::decode`, `light_image` over
+`native_map::open` of the map): which of a map's models ever draw lit is
+what the game spawns, which the load pass cannot predict, and most never
+do, so only a bind of an image some light samples pays for its pixels. A
+bind the load did not warm (a model image, another bias a light's
+resolved inputs read, another device) decodes on the resolver's worker
+and logs once that it did. Presence checks (`Glue::binds`) read the key
 set. The holder keeps the texture it made, so an idle pool entry's trim
-frees the pool's count of it, not the texture; an image asked for with
-another signed-channel bias, or on another device, decodes again. A live
+frees the pool's count of it, not the texture. A live
 edit's image stays a pixel `Image` (`Shared::edited`) and takes the pool
 as before.
 Tests: `light_stage_pool::tests`,
 `pooled_passes_of_one_image_share_its_texture` (`light_gpu.rs`),
-`an_uploaded_stage_image_keeps_no_pixels` and
-`a_lazy_stage_image_decodes_at_its_bind_and_keeps_no_pixels` (`stage_image.rs`).
+`an_uploaded_stage_image_keeps_no_pixels`,
+`a_lazy_stage_image_decodes_at_its_bind_and_keeps_no_pixels` and
+`a_warmed_stage_image_binds_without_decoding` (`stage_image.rs`).
 
 ## Rules and limits
 

@@ -316,7 +316,6 @@ impl ObjectLight {
     /// sun, the transfer, mip 0's flat-normal light); the bundle's texels
     /// are not kept, so the caller can drop the bundle after.
     pub fn new(bundle: &Bundle) -> Self {
-        use lightmap_bundle::snorm8_unpack;
         let suns: Vec<[f32; 3]> = bundle.manifest.suns.first().map(|s| s.colour).into_iter().collect();
         let k = suns.first();
         let mut shape = Bundle::halo2(bundle.manifest.clone(), Vec::new());

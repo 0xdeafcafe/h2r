@@ -10,7 +10,8 @@
 //!   decorator set (`DECR`) names, resolved (`tags_material`), and each
 //!   of its layer-3 passes at each detail level as the build picks it
 //!   (`native_render::decorators_load::decorator_look`), with the stage
-//!   bitmaps decoded (a palettized one expanded through the device
+//!   bitmaps decoded and uploaded with the signed channels their stages
+//!   read (a palettized one expanded through the device
 //!   palette its stage holds at load, as the world's are). One line says
 //!   how many passes load and why the rest do not. The BSP's decorator
 //!   cache blocks are read from the map too (`decorators_load::
@@ -176,11 +177,12 @@ fn read_records<R: Read + Seek>(
     load_decorator_records(&view, &mut Raw(files)).map_err(|e| e.to_string())
 }
 
-/// Reads the layer-3 and decal passes of the map's decorator shaders.
-/// Called from the world's worker.
+/// Reads the layer-3 and decal passes of the map's decorator shaders, and
+/// uploads every bitmap stage they sample, so no material's first sight
+/// decodes mid-game. Called from the world's worker.
 pub fn load<R: Read + Seek>(
     map: &mut Map<R>, files: &mut assets::ResourceFiles, decoder: &mut StageDecoder,
-    mut images: StageImages, bsp: TagId,
+    mut images: StageImages, bsp: TagId, device: &wgpu::Device, queue: &wgpu::Queue,
 ) -> Arc<DecoratorLooks> {
     let records = read_records(map, files, bsp);
     let mounted = Arc::new(mounted_records(&records));
@@ -285,12 +287,29 @@ pub fn load<R: Read + Seek>(
         })
         .collect();
     images.retain(|key, _| used.contains(key));
+    let held = images::DecoratorImages::new(images);
+    // Warm: upload each bitmap stage the loaded looks sample here, behind
+    // the load screen, with the signed channels its stage's sampler reads
+    // (`compile` derives the program's from the same states). The upload
+    // takes the pixels, so after the load no decoded copy is held; a
+    // material's first sight then finds its texture and decodes nothing.
+    for look in looks.values().filter_map(|look| look.as_ref().ok()) {
+        for (n, stage) in look.look.textures.iter().enumerate() {
+            let &Stage::Bitmap { bitmap, image } = stage else { continue };
+            let signed = look
+                .look
+                .stage_states
+                .get(n)
+                .map_or([false; 4], |s| native_render::program::signed_channels(s.color_sign));
+            held.view(device, queue, bitmap, image, signed, None);
+        }
+    }
     Arc::new(DecoratorLooks {
         looks,
         sets: read_sets(map, files),
         records,
         mounted,
-        images: images::DecoratorImages::new(images),
+        images: held,
         edited: Mutex::default(),
         lightmap,
         palettes: decoder.used().clone(),

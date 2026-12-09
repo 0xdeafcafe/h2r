@@ -366,11 +366,16 @@ fn load(
                         )
                     {
                         // The decode told the image reads; its pixels go at
-                        // once, a bind decodes them again (and only a bind
-                        // of an image some light samples pays for it).
+                        // once. Which of a map's models ever draw lit is
+                        // what the game spawns, not something the load
+                        // pass can predict, so these stay lazy: a bind
+                        // decodes again, on the resolver's worker, and
+                        // logs that it did. Only a bind of an image some
+                        // light samples pays for it.
                         drop(decoded);
+                        let name = format!("stage {stage} bitmap {:#010x} image {image}", bitmap.0);
                         let decode = reader.decode(bitmap, image, stage, palettes[stage].clone());
-                        out.images.insert(key, super::stage_image::StageImage::lazy(decode));
+                        out.images.insert(key, super::stage_image::StageImage::lazy(name, decode));
                         if expanded {
                             out.palettized.insert(key);
                         }

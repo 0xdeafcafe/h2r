@@ -1,11 +1,13 @@
-//! A light stage image held for the resolver's lazy binds: nothing the CPU
-//! keeps but how to decode it again (docs/engine/native-render/lighting/native-lights.md,
-//! "Stage textures"), and the texture once a bind uploads it, as
-//! `native_render::light_models::DeviceBuffer` holds a section's bytes. On
-//! unified memory the device's texture is the process's too, and a map's
-//! stage images are about 140 MiB of RGBA8 levels, most never sampled by a
-//! light the map draws: a CPU copy kept for a bind that may never come
-//! (or kept after it) is waste.
+//! A light stage image held for the resolver's lazy binds: its pixels and
+//! how to decode it again until the load uploads it (the load screen up),
+//! then the texture alone (docs/engine/native-render/lighting/native-lights.md,
+//! "Stage textures"), as `native_render::light_models::DeviceBuffer` holds
+//! a section's bytes. On unified memory the device's texture is the
+//! process's too, and a map's stage images are over a hundred MiB of RGBA8
+//! levels: a CPU copy kept after the upload, or for a bind that never
+//! comes, is waste. The world set is warmed at the load, an image a later
+//! bind alone reaches (the model set's, whose objects spawn as the game
+//! runs) decodes then, once, and says so.
 
 use std::sync::{Arc, Mutex};
 
@@ -48,9 +50,13 @@ impl Reader {
     }
 }
 
-/// One stage image: [`Self::new`] holds its pixels, [`Self::lazy`] only
-/// how to decode them; [`Self::view`] uploads them and the pixels go.
+/// One stage image: [`Self::held`] holds its pixels and its decode,
+/// [`Self::lazy`] only the decode; [`Self::warm`] uploads during the load
+/// and the pixels go, [`Self::view`] is what a bind asks.
 pub struct StageImage {
+    /// Names the image in the fallback's log ("stage {n} bitmap {id}
+    /// image {i}").
+    name: String,
     held: Mutex<Held>,
 }
 
@@ -58,8 +64,8 @@ pub struct StageImage {
 struct Held {
     /// Decoded, not yet uploaded.
     pixels: Option<Image>,
-    /// Decodes the image again, for the first upload and for a bind the
-    /// uploaded textures do not answer (another bias, another device).
+    /// Decodes the image again, for a bind the load did not warm (another
+    /// bias, another device, an image only a bind reaches).
     source: Option<Decode>,
     /// The device `views` belong to, and the texture per signed-channel
     /// bias it was made with.
@@ -69,12 +75,20 @@ struct Held {
 
 impl StageImage {
     pub fn new(image: Image) -> Self {
-        Self { held: Mutex::new(Held { pixels: Some(image), ..Held::default() }) }
+        Self { name: "an unnamed light stage image".into(), held: Mutex::new(Held { pixels: Some(image), ..Held::default() }) }
     }
 
     /// An image held as its decode alone: no pixels until a bind uploads it.
-    pub fn lazy(source: Decode) -> Self {
-        Self { held: Mutex::new(Held { source: Some(source), ..Held::default() }) }
+    pub fn lazy(name: impl Into<String>, source: Decode) -> Self {
+        Self { name: name.into(), held: Mutex::new(Held { source: Some(source), ..Held::default() }) }
+    }
+
+    /// An image held as its pixels and its decode, for the load to warm.
+    pub fn held(name: impl Into<String>, image: Image, source: Decode) -> Self {
+        Self {
+            name: name.into(),
+            held: Mutex::new(Held { pixels: Some(image), source: Some(source), ..Held::default() }),
+        }
     }
 
     /// Whether the pixels are held (nothing has uploaded them, and the
@@ -83,11 +97,30 @@ impl StageImage {
         self.held.lock().unwrap_or_else(|e| e.into_inner()).pixels.is_some()
     }
 
+    /// Uploads the image with each of `biases` while the load screen is
+    /// up, then takes the pixels: a bind of a warmed bias finds its
+    /// texture and decodes nothing. A bias that does not come from the
+    /// load's walk (a light's resolved inputs sign other channels) still
+    /// decodes at its bind, and [`Self::view`] says so.
+    pub fn warm(&self, device: &wgpu::Device, queue: &wgpu::Queue, biases: &[[bool; 4]]) {
+        let mut held = self.held.lock().unwrap_or_else(|e| e.into_inner());
+        for signed in biases {
+            if held.views.iter().any(|(s, _)| s == signed) {
+                continue;
+            }
+            if let Some(view) = held.upload(device, queue, *signed) {
+                held.views.push((*signed, view));
+            }
+        }
+        held.pixels = None;
+    }
+
     /// The texture of the image with its `signed` channels biased
     /// (`native_render::program::bias_signed`), uploaded the first time and
     /// shared after. The upload takes the pixels (or decodes them, for a
-    /// lazy image), so a second bias or another device decodes again; an
-    /// image with no decode logs the gap and gives `None`.
+    /// bias or an image the load did not warm, saying so once), so a
+    /// second bias or another device decodes again; an image with no
+    /// decode logs the gap and gives `None`.
     pub fn view(&self, device: &wgpu::Device, queue: &wgpu::Queue, signed: [bool; 4]) -> Option<wgpu::TextureView> {
         let mut held = self.held.lock().unwrap_or_else(|e| e.into_inner());
         if held.device.as_ref().is_some_and(|owner| owner != device) {
@@ -100,18 +133,35 @@ impl StageImage {
         if let Some((_, view)) = held.views.iter().find(|(s, _)| *s == signed) {
             return Some(view.clone());
         }
-        let image = match held.pixels.take() {
-            Some(image) => Some(image),
-            None => held.source.as_ref().and_then(|decode| decode()),
-        };
+        let from_source = held.pixels.is_none();
+        let view = held.upload(device, queue, signed)?;
+        if from_source && held.source.is_some() {
+            logging::log_once!(
+                warn, target: "native_lights",
+                "{name}: a light stage image decoded at its first bind, not at the load; the load pass could not predict it",
+                name = self.name
+            );
+        }
+        held.views.push((signed, view.clone()));
+        Some(view)
+    }
+}
+
+impl Held {
+    /// The texture of the held image with `signed` biased, from the pixels
+    /// or the decode, recorded on the device.
+    fn upload(&mut self, device: &wgpu::Device, queue: &wgpu::Queue, signed: [bool; 4]) -> Option<wgpu::TextureView> {
+        let image = self
+            .pixels
+            .clone()
+            .or_else(|| self.source.as_ref().and_then(|decode| decode()));
         let Some(mut biased) = image else {
             return logging::gap!(None, "a light stage image was uploaded with another signed-channel bias ({signed:?}), or does not decode again, and its pixels went with it");
         };
         native_render::program::bias_signed(&mut biased, signed);
         let view = native_render::gpu::texture(device, queue, &biased, "native light stage");
         drop(biased);
-        held.device = Some(device.clone());
-        held.views.push((signed, view.clone()));
+        self.device = Some(device.clone());
         Some(view)
     }
 }
@@ -119,6 +169,14 @@ impl StageImage {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn counted_image(decodes: &Arc<std::sync::atomic::AtomicU32>) -> Decode {
+        let counted = Arc::clone(decodes);
+        Arc::new(move || {
+            counted.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+            Some(Image::from_rgba(2, 2, vec![7; 16], Vec::new()))
+        })
+    }
 
     /// The upload takes the pixels: the device's texture is the only copy,
     /// and the same view answers the next ask.
@@ -141,11 +199,7 @@ mod tests {
         use std::sync::atomic::{AtomicU32, Ordering};
         let Ok(ctx) = gfx::GfxContext::headless() else { return };
         let decodes = Arc::new(AtomicU32::new(0));
-        let counted = Arc::clone(&decodes);
-        let stage = StageImage::lazy(Arc::new(move || {
-            counted.fetch_add(1, Ordering::Relaxed);
-            Some(Image::from_rgba(2, 2, vec![7; 16], Vec::new()))
-        }));
+        let stage = StageImage::lazy("stage 0 bitmap 1 image 0", counted_image(&decodes));
         assert!(!stage.holds_pixels());
         assert_eq!(decodes.load(Ordering::Relaxed), 0, "nothing decoded before a bind");
         let first = stage.view(&ctx.device, &ctx.queue, [false; 4]).unwrap();
@@ -155,5 +209,29 @@ mod tests {
         assert!(!stage.holds_pixels());
         stage.view(&ctx.device, &ctx.queue, [true, false, false, false]).unwrap();
         assert_eq!(decodes.load(Ordering::Relaxed), 2, "another bias decodes again");
+    }
+
+    /// A warmed image is uploaded at the load, once per bias, and keeps no
+    /// pixels: a bind of a warmed bias decodes nothing, one of another
+    /// bias decodes again.
+    #[test]
+    fn a_warmed_stage_image_binds_without_decoding() {
+        use std::sync::atomic::{AtomicU32, Ordering};
+        let Ok(ctx) = gfx::GfxContext::headless() else { return };
+        let decodes = Arc::new(AtomicU32::new(0));
+        let stage = StageImage::held(
+            "stage 0 bitmap 1 image 0",
+            Image::from_rgba(2, 2, vec![7; 16], Vec::new()),
+            counted_image(&decodes),
+        );
+        stage.warm(&ctx.device, &ctx.queue, &[[false; 4], [true, false, false, false]]);
+        assert!(!stage.holds_pixels(), "the warm took the pixels");
+        assert_eq!(decodes.load(Ordering::Relaxed), 0, "the warm decoded nothing");
+        let first = stage.view(&ctx.device, &ctx.queue, [false; 4]).unwrap();
+        let other = stage.view(&ctx.device, &ctx.queue, [true, false, false, false]).unwrap();
+        assert_ne!(first.texture(), other.texture(), "one texture a bias");
+        assert_eq!(decodes.load(Ordering::Relaxed), 0, "a bind of a warmed bias decodes nothing");
+        stage.view(&ctx.device, &ctx.queue, [false, true, false, false]).unwrap();
+        assert_eq!(decodes.load(Ordering::Relaxed), 1, "an unwarmed bias decodes at its bind");
     }
 }
