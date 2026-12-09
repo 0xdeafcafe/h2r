@@ -129,6 +129,8 @@ async fn body(
     crate::parity::entry(&cx, &sound);
     let ret = sim_tick::run_rows(cx.clone(), &LEDGER, present, bodies, &seamed).await?;
     crate::parity::exit(&cx, &sound);
+    // Floating objects on the level's waves, before the poses are built.
+    crate::sim_vehicle::water::phase(&cx).await?;
     build_poses(&cx, &crate::world::objects()).await?;
     crate::sim_sound::entries::phase(&cx, &sound).await?;
     Ok(ret)

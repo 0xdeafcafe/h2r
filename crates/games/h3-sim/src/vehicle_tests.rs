@@ -403,7 +403,6 @@ fn the_buoyancy_bit_is_no_behaviour_of_the_update() {
     let word = |at: u32| words.get(&at).copied().unwrap_or(0);
     let b = crate::seam::Halo3Vehicle;
     assert!(!b.applies(&word), "only the buoyancy bit");
-    assert!(b.floater(&word).is_some());
     let mut with_boost = words.clone();
     with_boost.insert(0x304, BUOYANT | BOOST);
     assert!(b.applies(&|at| with_boost.get(&at).copied().unwrap_or(0)), "a behaviour beside it still applies");
@@ -423,4 +422,41 @@ fn a_vehicle_with_the_water_fields_rises_in_water_and_not_out_of_it() {
     let out = sim_objects::buoyancy::step(&f, [0.0, 0.0, 10.0], at_rest(), DT, 4.1712, &under);
     assert!(near(out.linear[2], 4.1712 / 0.5 * DT), "{out:?}");
     assert_eq!(sim_objects::buoyancy::step(&f, [0.0, 0.0, 10.0], at_rest(), DT, 4.1712, &|_| None), at_rest());
+}
+
+/// No tags to lend a floater source that reads a definition's words alone.
+struct NoTags;
+
+impl sim_tags::TagBytes for NoTags {
+    fn tag_count(&self) -> u32 {
+        0
+    }
+    fn locate(&self, _: u16) -> Result<Option<sim_tags::TagLoc>, sim_tags::Fault> {
+        Ok(None)
+    }
+    fn read(&self, at: u32, buf: &mut [u8]) -> Result<(), sim_tags::Fault> {
+        Err(sim_tags::Fault::Read { at, len: buf.len() as u32 })
+    }
+}
+
+/// The Halo 3 source gives a vehicle its extension's floater, claims no
+/// other format, and gives a biped or a crate none (the converter writes
+/// the water fields for vehicles only, so they take the engine's default).
+#[test]
+fn the_halo_3_floater_source_reads_a_vehicles_extension_only() {
+    use sim_objects::object_floats::{Definition, FloaterSource, ObjectKind};
+    use sim_tags::formats::TagFormat;
+    let words = floating_words();
+    let word = |at: u32| words.get(&at).copied().unwrap_or(0);
+    let def = Definition { datum: 1, address: 0, format: TagFormat::Halo3, word: &word, tags: &NoTags };
+    let s = crate::seam::Halo3Floats;
+    assert!(s.claims(TagFormat::Halo3) && !s.claims(TagFormat::Halo2) && !s.claims(TagFormat::Halo1));
+    let f = s.floater(ObjectKind::Vehicle, &def).expect("the bit and a box");
+    assert_eq!(f.density, 0.5);
+    assert!(s.floater(ObjectKind::Biped, &def).is_none());
+    assert!(s.floater(ObjectKind::Crate, &def).is_none());
+    // A vehicle of the extension at its defaults has none.
+    let blank = |_: u32| 0u32;
+    let def = Definition { word: &blank, ..def };
+    assert!(s.floater(ObjectKind::Vehicle, &def).is_none());
 }

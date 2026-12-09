@@ -103,13 +103,6 @@ pub trait VehicleBehaviour: Send + Sync {
     /// offset, has a behaviour to run; false leaves the retail update
     /// untouched (no velocity is read or written).
     fn applies(&self, word: &dyn Fn(u32) -> u32) -> bool;
-    /// What the definition floats on ([`crate::buoyancy`]), when it gives
-    /// water values. The host steps it through the level's bodies of
-    /// water, apart from [`VehicleBehaviour::applies`]; a level with none
-    /// leaves the motion alone.
-    fn floater(&self, _word: &dyn Fn(u32) -> u32) -> Option<crate::buoyancy::Floater> {
-        None
-    }
     /// One tick: the motion after the behaviours. The host writes it back
     /// when it differs from `m`.
     fn step(&self, word: &dyn Fn(u32) -> u32, m: Motion, t: Tick) -> Motion;
@@ -190,40 +183,6 @@ mod tests {
         assert_eq!(b.step(&|_| 0, Motion::default(), Tick::default()).linear[0], 2.0);
         assert!(all.claiming(TagFormat::Halo2).is_none());
         assert!(all.claiming(TagFormat::Halo1).is_none());
-    }
-
-    /// A floater is asked of the behaviour a vehicle runs, so a Halo 2
-    /// vehicle (no behaviour) is never given one, whatever its bytes say.
-    #[test]
-    fn a_halo_2_vehicle_is_never_given_a_floater() {
-        use crate::movement::vehicle_game;
-        struct Floats;
-        impl VehicleBehaviour for Floats {
-            fn model(&self) -> MovementModel {
-                MovementModel::Halo3
-            }
-            fn claims(&self, format: TagFormat) -> bool {
-                format == TagFormat::Halo3
-            }
-            fn applies(&self, _: &dyn Fn(u32) -> u32) -> bool {
-                false
-            }
-            fn floater(&self, _: &dyn Fn(u32) -> u32) -> Option<crate::buoyancy::Floater> {
-                Some(crate::buoyancy::Floater::default())
-            }
-            fn step(&self, _: &dyn Fn(u32) -> u32, m: Motion, _: Tick) -> Motion {
-                m
-            }
-        }
-        let mut all = VehicleBehaviours::default();
-        all.register(Arc::new(Floats));
-        for format in TagFormat::ALL {
-            let b = all.for_vehicle(vehicle_game(MovementModel::Halo2, false, format), format);
-            assert!(b.is_none(), "Halo 2's game has no behaviour, so no floater ({format:?})");
-        }
-        let halo3 = all.for_vehicle(MovementModel::Halo3, TagFormat::Halo3).expect("claimed");
-        assert!(halo3.floater(&|_| 0).is_some());
-        assert!(all.for_vehicle(MovementModel::Halo3, TagFormat::Halo2).is_none());
     }
 
     #[test]
