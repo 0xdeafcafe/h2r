@@ -149,7 +149,7 @@ mod tests {
             vertices: vec![vertex(0.0, 0.0), vertex(8.0, 0.0), vertex(0.0, 8.0), vertex(8.0, 8.0)],
             triangles: vec![[0, 1, 2], [3, 2, 1]],
         };
-        (Pack { structure_checksum: 1, looks: vec![look], surfaces: vec![surface] }, Textures { structure_checksum: 1, textures: vec![array()] })
+        (Pack { structure_checksum: 1, looks: vec![look], surfaces: vec![surface], ..Default::default() }, Textures { structure_checksum: 1, textures: vec![array()] })
     }
 
     /// The slice position `t` of a cycle `period` seconds long: the blue

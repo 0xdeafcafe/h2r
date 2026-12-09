@@ -75,6 +75,10 @@ pub struct Water {
     pipelines: Mutex<HashMap<(wgpu::TextureFormat, wgpu::TextureFormat), Arc<wgpu::RenderPipeline>>>,
     copies: Mutex<Option<Copies>>,
     planes: Vec<WaterPlane>,
+    /// The level's underwater settings ([`super::under::select`]).
+    underwater: Vec<level_packs::water_pack::Underwater>,
+    /// The full-screen underwater stage.
+    under: super::under::Pass,
     triangles: usize,
 }
 
@@ -343,6 +347,8 @@ impl Water {
             pipelines: Mutex::new(HashMap::new()),
             copies: Mutex::new(None),
             planes: super::planes(pack),
+            underwater: pack.underwater.clone(),
+            under: super::under::Pass::new(device),
             triangles,
         })
     }
@@ -351,6 +357,16 @@ impl Water {
     /// ([`super::planes`]).
     pub fn planes(&self) -> &[WaterPlane] {
         &self.planes
+    }
+
+    /// The level's underwater settings, in the sky's order.
+    pub fn underwater(&self) -> &[level_packs::water_pack::Underwater] {
+        &self.underwater
+    }
+
+    /// The full-screen underwater stage ([`super::under::Pass`]).
+    pub fn under_pass(&self) -> &super::under::Pass {
+        &self.under
     }
 
     /// The triangles it draws, tessellated.

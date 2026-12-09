@@ -1,6 +1,6 @@
 # Water surfaces
 
-Status: Partly built. Halo 3's water (`rmw `) draws: tessellated, displaced, refracting, reflecting, foamed, lit by the view's dynamic lights and under the level's atmosphere. The ripple pass and the underwater view are not drawn. Not checked in a running game yet.
+Status: Partly built. Halo 3's water (`rmw `) draws: tessellated, displaced, refracting, reflecting, foamed, lit by the view's dynamic lights and under the level's atmosphere. The underwater view draws (the eye under a surface); the ripple pass is not drawn. Not checked in a running game yet.
 Code: `crates/engine/native-render/src/water/` (`mod.rs` tessellation and the look block, `water.wgsl`, `gpu.rs`, `reference.rs`, `sim.rs` the waves for the simulation), `crates/engine/sim-core/src/water.rs` (the clock, the wave maths and the query), `h3/water.rs` (the Halo 3 adapter), `crates/formats/level-packs/src/water_pack.rs`, `crates/games/h3-convert/src/water.rs`. Tests: `water/tests.rs`, `h3-convert/src/water_tests.rs`, `water_pack.rs`.
 Switch: the Reflections row (`H2_REFLECTIONS`), listed in [switches.md](../../runtime/switches.md).
 
@@ -25,9 +25,10 @@ flowchart LR
 
 | Part | Holds |
 |---|---|
-| header | magic `H2WP`, version, the BSP's structure checksum, look and surface counts |
+| header | magic `H2WP`, version, the BSP's structure checksum, look, surface and underwater setting counts |
 | look | name; `Options` (global shape none/paint/depth, foam none/auto/paint/both, reflection, refraction, bank alpha, colour map); 59 `f32` by `param::*`; seven maps (`map::*`: texture pack key, `Layout`, layers, clamp) |
 | surface | look index, lightmap page (-1 none), cluster, vertices (25 `f32`: position, uv, normal, tangent, binormal, lightmap uv, the nine water values), triangles (`u32` x3) |
+| underwater setting | name (`water_physicsNN`), murkiness, fog colour (linear, unexposed): a `skya` `underwater_settings` element, in the sky's order (`h3_convert::water::underwater_settings`) |
 
 A look's arrays and cube are pack textures with their square slices stacked down one 2D texture, mips made per slice (`h3_convert::water::stacked`); an array's slice count is its height over its width. `v8u8` (the slope array) is stored biased: byte `b` is `(b - 128) / 127`, so the shader's `(t * 255 - 128) / 127` gives back the signed texel.
 
@@ -100,9 +101,23 @@ Halo 3's (`h3_render::water`): `water_light` reads the surface's SH lightmap pag
 - The water draws first in the sorted list: over the opaque world, under every sorted transparent; it writes depth. A transparent under the surface is hidden by it.
 - Multiview passes draw no water (logged once).
 - A map the texture pack lacks draws a neutral stand-in (no displacement, no slope, white, a black cube), logged once.
-- Not drawn: the ripple pass (`k_is_water_interaction`) and the underwater fog. The dynamic lights draw unshadowed (no sun cascades, no local shadow lookups on the water) and always: the `no_dynamic_lights` pick is not read from the look.
+- Not drawn: the ripple pass (`k_is_water_interaction`). The dynamic lights draw unshadowed (no sun cascades, no local shadow lookups on the water) and always: the `no_dynamic_lights` pick is not read from the look.
 - Every surface draws each frame; no cull by bounds.
 - The animation runs on game time: the tick the frame noted (`sun_live::noted_tick`), as seconds (`water::sim::time_at`), stepped at the tick rate (30 a second), so a pause holds the waves and a replay reads the same ones. A frame between two ticks draws the last tick's waves.
+
+## Underwater
+
+`native-render/src/water/under.rs` (neutral; the adapter gives the settings from its pack, `Water::underwater`). Each frame `h3_render::water::draw` asks `under::active`: the eye is under water when the wave query (`sim_core::water::bodies()`, at the frame's noted tick, the clock the waves draw at) holds a surface over its x and y whose height is above its z. 
+The setting is `under::select`'s: the first of the level's (which of Valhalla's fourteen the camera reads is in no tag, **G**; the thirteen of one colour differ from the first only in colour). With the eye above water, or a level with no setting, nothing changes: the look blocks keep the flag at 0 and no stage is encoded.
+
+Under water two things run, both `fog + 0.5 T (scene - fog)`, `T = exp(-murkiness * distance)` (`under::fogged`, the CPU copy), per [the evidence](../../games/h3/notes/2026-12-09-h3-water-ripple-underwater.md):
+
+| Piece | Where | Reads |
+|---|---|---|
+| The surface seen from below | `water.wgsl`, the last step before the screen, when the look block's `curves.z` is 1 (`under::set_look`: row 17 z the flag, row 18 the fog and murkiness) | the exposed colour, the fog times the exposure, the distance to the eye |
+| The full-screen stage | `under::Pass`, `under.wgsl`, one triangle over the colour after the water's draw, in the same stage | a copy of the colour (the screen's values) and of the depth; the world point under each pixel from the W depth through the view block (`under::world_at`, the inverse of `h1_position`); the fog taken to the screen as the level families do |
+
+**S**: the stage blends in the screen's space (the fog through the tone curve), and runs inside the water's stage, so a transparent drawn after it is not fogged. **G**: the engine's own test for the eye being underwater (retail sets `b103` from the XEX), `k_is_under_screenshot`, and the surface seen from below keeps the above-water refraction and Fresnel terms.
 
 ## Waves as simulation state
 

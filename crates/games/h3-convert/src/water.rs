@@ -8,6 +8,7 @@
 //! | `rmw ` categories | [`Options`]; a pick no decode covers refuses the look ([`ACCEPTED`]) |
 //! | `postprocess[0]` float constants | [`Look::params`] by name ([`look`]) |
 //! | `parameters[].animated_parameters` whose function moves (its first two values differ) | the periods of `time_warp`, `time_warp_aux`; the scroll a second of the slope, foam and foam detail maps' offsets (**S**: every function read as a ramp from its first to its second value over its period); another moving one is named |
+//! | `skya` `underwater_settings` (`name`, `murkiness`, `fog_color`) | [`wp::Underwater`] per element, in the sky's order ([`underwater_settings`]) |
 //! | the seven maps | [`MapRef`]s by texture pack key; arrays and the cube stacked ([`stacked`]); `v8u8` biased by 128 |
 
 use std::collections::BTreeMap;
@@ -361,7 +362,38 @@ pub fn pack<R: Read + Seek>(m: &mut H3Map<R>, checksum: u32, surfaces: &[WaterSu
             out.surfaces.push(Surface { look, ..s.surface.clone() });
         }
     }
+    match underwater_settings(m) {
+        Ok(u) => out.underwater = u,
+        Err(why) => losses.push(format!("underwater settings: {why}; the view under water is not fogged")),
+    }
     (out, losses)
+}
+
+/// One underwater setting from its fields: a fog colour short of three
+/// values reads zero for the rest.
+pub fn underwater_entry(name: &str, murkiness: f32, fog_color: &[f32]) -> wp::Underwater {
+    wp::Underwater { name: name.to_owned(), murkiness, fog_color: std::array::from_fn(|k| fog_color.get(k).copied().unwrap_or(0.0)) }
+}
+
+/// The map's underwater settings: the `underwater_settings` block of its
+/// sky (`skya`), element by element. A map with no sky has none. More than
+/// one sky is an error (which of them the camera reads is not known).
+pub fn underwater_settings<R: Read + Seek>(m: &mut H3Map<R>) -> Result<Vec<wp::Underwater>> {
+    let skya = FourCc::new("skya").ok_or_else(|| invalid("fourcc"))?;
+    let all = m.tags_of_group(skya);
+    let id = match all.as_slice() {
+        [] => return Ok(Vec::new()),
+        [one] => *one,
+        many => return Err(invalid(format!("the map has {} sky_atmosphere tags, not one", many.len()))),
+    };
+    let tag = m.read_typed(id)?;
+    let mut out = Vec::new();
+    for s in tag.root.block("underwater_settings").unwrap_or(&[]) {
+        let sid = s.int("name").unwrap_or(0) as u32;
+        let name = if sid == 0 { String::new() } else { m.string_id(sid).map(str::to_owned).unwrap_or_default() };
+        out.push(underwater_entry(&name, s.float("murkiness").unwrap_or(0.0), s.floats("fog_color").unwrap_or(&[])));
+    }
+    Ok(out)
 }
 
 /// The levels of a stacked texture from per-slice base levels `slices`

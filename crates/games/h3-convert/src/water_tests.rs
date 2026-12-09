@@ -313,3 +313,35 @@ fn disc_every_multiplayer_map_s_water_reads() {
     }
     assert_eq!(seen, 3, "Valhalla, Deadlock and Zanzibar hold the only `rmw ` tags");
 }
+
+/// An underwater setting keeps its name and murkiness; a short colour
+/// reads zero past its values.
+#[test]
+fn an_underwater_setting_keeps_its_fields() {
+    let u = underwater_entry("water_physics03", 1.0, &[0.345, 0.58, 0.596]);
+    assert_eq!((u.name.as_str(), u.murkiness, u.fog_color), ("water_physics03", 1.0, [0.345, 0.58, 0.596]));
+    assert_eq!(underwater_entry("x", 2.0, &[0.5]).fog_color, [0.5, 0.0, 0.0]);
+}
+
+/// The underwater settings of the maps, off the disc
+/// (docs/games/h3/notes/2026-12-09-h3-water-ripple-underwater.md):
+/// Valhalla 14 of murkiness 1, Deadlock and Zanzibar one each; the others
+/// none.
+///
+/// ```sh
+/// H3_ISO=disc/halo3.iso cargo xtask test -p h3_convert --disc
+/// ```
+#[test]
+#[ignore = "reads the Halo 3 disc ($H3_ISO)"]
+fn disc_the_underwater_settings_read() {
+    let Some(path) = crate::tests::iso_path() else {
+        eprintln!("skipped: no disc/halo3.iso (set H3_ISO)");
+        return;
+    };
+    for (stem, count) in [("riverworld", 14), ("deadlock", 1), ("zanzibar", 1), ("chill", 0), ("guardian", 0)] {
+        let mut set = h3_map::disc::open_set(|| std::fs::File::open(&path).map(std::io::BufReader::new), stem).unwrap();
+        let u = underwater_settings(&mut set.main).unwrap_or_else(|e| panic!("{stem}: {e}"));
+        assert_eq!(u.len(), count, "{stem}");
+        assert!(u.iter().all(|e| e.murkiness == 1.0 && e.name.starts_with("water_physics")), "{stem}: {u:?}");
+    }
+}
