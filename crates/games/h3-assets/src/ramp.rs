@@ -30,8 +30,14 @@ pub enum Shader {
     /// The legacy meter shader (`ui\hud\shaders\ammo_meter`): alpha plus,
     /// on the filled side, green ([`legacy_split`]).
     Legacy,
-    /// A shader that takes the texel's alpha as the shape (the scoreboard's
-    /// `widget_meter_custom`): the grey ramp is the fill order.
+    /// The legacy meter shader for a meter that shows nothing while empty
+    /// (the scoreboard's score bars: Halo 3 draws them only with a score):
+    /// the whole shape is the green, the alpha 0 ([`legacy_split`]'s
+    /// unfilled share is none).
+    LegacyFilledOnly,
+    /// A shader that takes the texel's alpha as the shape: the grey ramp is
+    /// the fill order. No Halo 2 shader the plan uses needs it now; kept
+    /// for a shader that is known to ignore green.
     Plain,
 }
 
@@ -79,13 +85,16 @@ pub fn baked(width: u32, height: u32, rgba: &[u8]) -> Result<Converted> {
 }
 
 /// The shape of meter art from its RGBA8 texels: the alpha, or, when the
-/// alpha is the same everywhere (an opaque sprite whose shape is in its
-/// colour), the brightest colour channel.
+/// alpha is the same everywhere or nearly nothing (an opaque sprite whose
+/// shape is in its colour), the brighter of red and green. Blue is never
+/// the shape: Halo 3's meter shaders read it as the fill order (`chud_meter`
+/// fills where `255 B - sa < 0.5`), a ramp across the whole sprite that
+/// would make a bullet-tick row a gradient plate.
 pub fn mask(rgba: &[u8]) -> Vec<u8> {
     let alpha = rgba.chunks_exact(4).map(|p| p[3]);
-    let flat = alpha.clone().min() == alpha.clone().max();
-    if flat {
-        rgba.chunks_exact(4).map(|p| p[0].max(p[1]).max(p[2])).collect()
+    let (lo, hi) = (alpha.clone().min().unwrap_or(0), alpha.clone().max().unwrap_or(0));
+    if lo == hi || hi < 8 {
+        rgba.chunks_exact(4).map(|p| p[0].max(p[1])).collect()
     } else {
         alpha.collect()
     }
@@ -110,6 +119,7 @@ fn level(width: u32, height: u32, mask: Option<&[u8]>, shader: Shader) -> Level 
                     let (green, alpha) = legacy_split(shape);
                     [v, green, green, alpha]
                 }
+                Shader::LegacyFilledOnly => [v, shape, shape, 0],
             };
             data.extend_from_slice(&texel);
         }
@@ -211,6 +221,12 @@ mod tests {
         // Unmasked: the whole rectangle is the shape.
         let l = level(2, 1, None, Shader::Legacy);
         assert!(l.data.chunks_exact(4).all(|p| p[1] == 192 && p[3] == 63));
+        // A meter shown only while filled carries no alpha at all.
+        let l = level(4, 1, Some(&mask), Shader::LegacyFilledOnly);
+        let texels: Vec<&[u8]> = l.data.chunks_exact(4).collect();
+        assert_eq!(texels[0], [0, 255, 255, 0]);
+        assert_eq!(texels[1], [85, 0, 0, 0]);
+        assert!(texels.iter().all(|t| t[3] == 0), "empty shows nothing");
         // The plain shader keeps the old encoding.
         let l = level(4, 1, Some(&mask), Shader::Plain);
         assert_eq!(l.data[0..4], [0, 0, 0, 255]);
@@ -231,6 +247,12 @@ mod tests {
         let shaped = [9, 9, 9, 0, 9, 9, 9, 200];
         assert_eq!(mask(&shaped), [0, 200]);
         let opaque = [10, 20, 30, 255, 200, 0, 0, 255];
-        assert_eq!(mask(&opaque), [30, 200], "the brightest channel");
+        assert_eq!(mask(&opaque), [20, 200], "the brighter of red and green");
+        // Blue is the fill order, not the shape: a tick row with blue rising
+        // across it and ticks in green stays ticks.
+        let ticks = [0, 255, 0, 255, 0, 0, 10, 255, 0, 255, 200, 255, 0, 0, 255, 255];
+        assert_eq!(mask(&ticks), [255, 0, 255, 0]);
+        // An alpha of next to nothing is no shape either.
+        assert_eq!(mask(&[90, 40, 0, 0, 10, 80, 0, 3]), [90, 80]);
     }
 }
