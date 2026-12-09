@@ -179,7 +179,12 @@ fn alpha_func(f: CompareFunc) -> AlphaFunc {
 }
 
 struct Compiled {
-    module: wgpu::ShaderModule,
+    /// The program's module slot in the shader cache: the module itself
+    /// is held by the cache between asks and taken by a settle, so the
+    /// naga IR it keeps is freed rather than living as long as the
+    /// decal; a pipeline for a format it has not drawn yet asks the slot
+    /// and the module is made again from the kept source.
+    slot: crate::shader_cache::Slot,
     layout: wgpu::PipelineLayout,
     uniforms_layout: wgpu::BindGroupLayout,
     textures_layout: wgpu::BindGroupLayout,
@@ -423,6 +428,7 @@ fn compile(
         false,
     )?;
     let module = crate::shader_cache::module(device, "native decal program", &wgsl).ok_or("shader validation")?;
+    let slot = crate::shader_cache::park(device, "native decal program", &wgsl, module);
     let uniform = |binding| program::uniform_entry(binding, wgpu::ShaderStages::VERTEX_FRAGMENT);
     let uniforms_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
         label: Some("native decal uniforms"),
@@ -474,7 +480,7 @@ fn compile(
         wgpu::TextureFormat::Depth24PlusStencil8,
     );
     Ok(Compiled {
-        module,
+        slot,
         layout,
         uniforms_layout,
         textures_layout,
@@ -573,23 +579,27 @@ impl DecalGpu {
         self.compiled.sampled
     }
 
+    /// The pipeline for a target's formats, made on first draw of the
+    /// pair. `None` when the module cannot be made again (the source was
+    /// validated when the program was, so only a device refusal).
     fn pipeline(
         &mut self,
         device: &wgpu::Device,
         color: wgpu::TextureFormat,
         depth: wgpu::TextureFormat,
-    ) -> &wgpu::RenderPipeline {
-        let c = &self.compiled;
-        self.pipelines.entry((color, depth)).or_insert_with(|| {
+    ) -> Option<&wgpu::RenderPipeline> {
+        if !self.pipelines.contains_key(&(color, depth)) {
+            let c = &self.compiled;
+            let module = crate::shader_cache::ask(&c.slot, device)?;
             let attributes = vertex_attributes(self.packed_location);
             let mut ds = c.depth.clone();
             ds.format = depth;
             ds.stencil = crate::fog_gpu::layer_stencil(&c.stencil, depth);
-            device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+            let made = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
                 label: Some("native decal program"),
                 layout: Some(&c.layout),
                 vertex: wgpu::VertexState {
-                    module: &c.module,
+                    module: &module,
                     entry_point: Some("vs_main"),
                     compilation_options: Default::default(),
                     buffers: &[Some(wgpu::VertexBufferLayout {
@@ -602,7 +612,7 @@ impl DecalGpu {
                 depth_stencil: Some(ds),
                 multisample: wgpu::MultisampleState::default(),
                 fragment: Some(wgpu::FragmentState {
-                    module: &c.module,
+                    module: &module,
                     entry_point: Some("fs_main"),
                     compilation_options: Default::default(),
                     targets: &[Some(wgpu::ColorTargetState {
@@ -613,8 +623,10 @@ impl DecalGpu {
                 }),
                 multiview_mask: None,
                 cache: None,
-            })
-        })
+            });
+            self.pipelines.insert((color, depth), made);
+        }
+        Some(&self.pipelines[&(color, depth)])
     }
 
     /// Records this resolved draw on one target copy.
@@ -697,9 +709,10 @@ impl DecalGpu {
                 entries: &[],
             })
         };
-        let pipeline = self
-            .pipeline(t.device, t.color_format, t.depth_format)
-            .clone();
+        let Some(pipeline) = self.pipeline(t.device, t.color_format, t.depth_format) else {
+            return false;
+        };
+        let pipeline = pipeline.clone();
         let mut pass = t.encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
             label: Some("native decal draw"),
             color_attachments: &[Some(wgpu::RenderPassColorAttachment {
@@ -761,7 +774,9 @@ struct ProgramKey {
 
 struct CachedProgram {
     id: ShaderId,
-    module: wgpu::ShaderModule,
+    /// The program's module slot in the shader cache, which owns the
+    /// module between asks and takes it back on a settle.
+    slot: crate::shader_cache::Slot,
     layout: wgpu::PipelineLayout,
     /// The uniforms group's layout the program's pipelines take: the
     /// vertex and pixel blocks, and the eye block for a stereo program.
@@ -1098,6 +1113,7 @@ fn build_program(
     let stereo = stereo_entry.is_some();
     let source = crate::stereo::single_pass::program_source(device, &wgsl, stereo_entry.as_deref());
     let module = crate::shader_cache::module(device, "native decal program", &source).ok_or("shader validation")?;
+    let slot = crate::shader_cache::park(device, "native decal program", &source, module);
     let uniforms = if stereo { stereo_uniforms } else { uniforms };
     let entries: Vec<_> = if sampled {
         vec![
@@ -1142,7 +1158,7 @@ fn build_program(
     });
     Ok(CachedProgram {
         id,
-        module,
+        slot,
         layout,
         uniforms: uniforms.clone(),
         stereo: stereo && crate::stereo::single_pass::multiview(device),
@@ -1160,6 +1176,7 @@ fn decal_pipeline(
     packed: u32,
 ) -> Option<CachedPipeline> {
     let attributes = vertex_attributes(packed);
+    let module = crate::shader_cache::ask(&program.slot, device)?;
     let pipeline = gfx::program::validated_resource(device, || {
         gfx::churn::create_render_pipeline(
             device,
@@ -1167,7 +1184,7 @@ fn decal_pipeline(
                 label: Some("native decal program"),
                 layout: Some(&program.layout),
                 vertex: wgpu::VertexState {
-                    module: &program.module,
+                    module: &module,
                     entry_point: Some(if key.multiview { gfx::pipeline::STEREO_VS_ENTRY } else { "vs_main" }),
                     compilation_options: Default::default(),
                     buffers: &[Some(wgpu::VertexBufferLayout {
@@ -1180,7 +1197,7 @@ fn decal_pipeline(
                 depth_stencil: key.depth_stencil.clone(),
                 multisample: wgpu::MultisampleState::default(),
                 fragment: Some(wgpu::FragmentState {
-                    module: &program.module,
+                    module: &module,
                     entry_point: Some(if key.multiview { gfx::pipeline::STEREO_FS_ENTRY } else { "fs_main" }),
                     compilation_options: Default::default(),
                     targets: &[Some(key.color_target.clone())],
