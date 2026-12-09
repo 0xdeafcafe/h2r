@@ -72,7 +72,7 @@ pub const POOL_COLOUR: [f32; 3] = [0.06, 0.2, 0.24];
 
 /// A texture-pack key above every bitmap's ([`key`]): the one flat
 /// displacement slice every Halo 2 look names.
-pub const FLAT_KEY: u64 = 0x4832_ffff_ffff_ffff;
+pub const FLAT_KEY: u64 = 0x4833_0000_0000_0000;
 
 const KEY_BASE: u64 = 0x4832_0000_0000_0000;
 
