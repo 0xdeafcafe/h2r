@@ -167,20 +167,20 @@ because their stride is either unproven or only an upper bound.
 
 A `vehi` converted from Halo 3 carries fields retail Halo 2 has no room
 for, in an engine extension appended past the retail root:
-`0x300..0x3a0`, opened by the signature word `h2ex` at `0x300`
+`0x300..0x3d8`, opened by the signature word `h2ex` at `0x300`
 ([tag-definitions.md](tag-definitions.md), "Engine extensions"). Its
 format marker (`vehi·h3`) says it has the area: every Halo 3 `vehi` has
 the whole root, the Hornet and the Chopper with their fields set, the
 others at the defaults. A Halo 2 or Halo 1 `vehi` has no extension: its
 root stays `0x300`, and its first child block starts there. With an
 image's format table (`--entry`), `h2 object --all` takes a Halo 3
-vehicle's root as `0x3a0` long, and `h2 object` prints its extension
+vehicle's root as `0x3d8` long, and `h2 object` prints its extension
 after the layers.
 
 | Bytes | Fields | Shown beside | From Halo 3 |
 |---|---|---|---|
 | `0x300` | `extension_signature` | (hidden) | written by `defs::encode_as`; not read |
-| `0x304` | `h3_behaviours`: bit 0 vtol, bit 1 chopper, bit 3 jeep boost (the def names bits 0 and 1); the Banshee sets none: Halo 2's type 5 does its trick | `vehicle_type` | the type block filled |
+| `0x304` | `h3_behaviours`: bit 0 vtol, bit 1 chopper, bit 3 jeep boost, bit 4 buoyancy (the def names bits 0 and 1); the Banshee sets none: Halo 2's type 5 does its trick | `vehicle_type` | the type block filled |
 | `0x308..0x334` | lift and thrust markers, lift angles (radians), arm pivot, lift angle rates, propeller speeds | `thrust_multiplier` | `vtol_type +0xc..+0x24`, `+0x4c`, `+0x64..+0x6c` |
 | `0x338`, `0x340` | `vtol_rise_target_lag`, `vtol_up_acceleration` (`f32[2]`) | `maximum_forward_speed` | `vtol_type +0x28`, `+0x30` |
 | `0x348`, `0x34c` | unused: Halo 3's turn acceleration and gain are not written (the Hornet turns at Halo 2's `turn_rate`) | `turn_rate` | `vtol_type +0x38`, `+0x3c` |
@@ -191,6 +191,7 @@ after the layers.
 | `0x394` | `chopper_wheel_acceleration` | `wheel_circumference` | `chopper_type +0x68` |
 | `0x398` | `chopper_gyroscopic_damping` | `engine_maximum_angular_velocity` | `chopper_type +0x6c` |
 | `0x39c` | `chopper_boost_push` | `boost_peak` | `vehi +0x2d0` (`boost_peak_power`) |
+| `0x3a0..0x3d8` | `water_density`, `water_drag`, `water_box_min`, `water_box_max`, `water_center_of_mass`, `water_mass`; bit 4 of `h3_behaviours` says they are set | `anti_gravity_points` | the water density class, the material's water drag and the heaviest `phmo` body's water physics box, centre of mass and mass ([vehicles.md](../../games/h3/vehicles.md), "Buoyancy") |
 
 The fields' lines and evidence are in `defs/unit.txt`. The native vehicle
 update applies the behaviours the bits name on top of the type's physics

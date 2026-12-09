@@ -79,7 +79,14 @@ impl VehicleBehaviour for Halo3Vehicle {
     fn applies(&self, word: &dyn Fn(u32) -> u32) -> bool {
         // A Halo 3 vehicle of neither behaviour (its extension at the
         // defaults) has nothing to run.
-        crate::vehicle::Extension::read(TagFormat::Halo3, word).is_some_and(|e| e.behaviours != 0)
+        // The buoyancy bit is not one of them: the host steps the floater
+        // itself ([`Self::floater`]).
+        crate::vehicle::Extension::read(TagFormat::Halo3, word)
+            .is_some_and(|e| e.behaviours & !crate::vehicle::BUOYANT != 0)
+    }
+
+    fn floater(&self, word: &dyn Fn(u32) -> u32) -> Option<sim_objects::buoyancy::Floater> {
+        crate::vehicle::Extension::read(TagFormat::Halo3, word).and_then(|e| e.floater())
     }
 
     fn step(&self, word: &dyn Fn(u32) -> u32, m: Motion, t: Tick) -> Motion {

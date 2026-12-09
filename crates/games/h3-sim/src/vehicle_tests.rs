@@ -346,3 +346,81 @@ fn the_boost_bit_alone_applies_a_behaviour() {
     let e = Extension::read(sim_tags::formats::TagFormat::Halo3, word).unwrap();
     assert_eq!(e.behaviours, BOOST);
 }
+
+fn at_rest() -> Motion {
+    Motion { linear: [0.0; 3], ..level() }
+}
+
+/// A Halo 3 vehicle's definition words with the buoyancy bit and a water
+/// box (a 4 by 2 by 1 body of 100, half as dense as water, centre of mass
+/// at the origin), by offset.
+fn floating_words() -> std::collections::HashMap<u32, u32> {
+    let mut w = std::collections::HashMap::new();
+    w.insert(0x304u32, BUOYANT);
+    for (at, v) in [
+        (0x3a0u32, 0.5f32),
+        (0x3a4, 0.1),
+        (0x3a8, 0.2),
+        (0x3ac, 2.0),
+        (0x3b0, -2.0),
+        (0x3b4, -1.0),
+        (0x3b8, -0.5),
+        (0x3bc, 2.0),
+        (0x3c0, 1.0),
+        (0x3c4, 0.5),
+        (0x3d4, 100.0),
+    ] {
+        w.insert(at, v.to_bits());
+    }
+    w
+}
+
+/// The extension reads the water fields at their offsets, and a vehicle
+/// with the bit and a box has a floater of exactly those numbers.
+#[test]
+fn the_extension_reads_a_floater_from_its_water_fields() {
+    let words = floating_words();
+    let word = |at: u32| words.get(&at).copied().unwrap_or(0);
+    let e = Extension::read(sim_tags::formats::TagFormat::Halo3, word).unwrap();
+    let f = e.floater().expect("the bit and a box");
+    assert_eq!(f.density, 0.5);
+    assert_eq!(f.mass, 100.0);
+    assert_eq!(f.drag, [0.1, 0.2, 2.0]);
+    assert_eq!((f.min, f.max), ([-2.0, -1.0, -0.5], [2.0, 1.0, 0.5]));
+    assert_eq!(f.center_of_mass, [0.0; 3]);
+    // No bit, no floater; a bit with no box, none either.
+    assert!(Extension { behaviours: 0, ..e }.floater().is_none());
+    assert!(Extension { water_max: e.water_min, ..e }.floater().is_none());
+    assert!(Extension::default().floater().is_none());
+}
+
+/// The buoyancy bit is no behaviour of the update: it leaves the vehicle
+/// out of `applies`, so a floater alone changes nothing off the water.
+#[test]
+fn the_buoyancy_bit_is_no_behaviour_of_the_update() {
+    use sim_objects::vehicle_behaviour::VehicleBehaviour;
+    let words = floating_words();
+    let word = |at: u32| words.get(&at).copied().unwrap_or(0);
+    let b = crate::seam::Halo3Vehicle;
+    assert!(!b.applies(&word), "only the buoyancy bit");
+    assert!(b.floater(&word).is_some());
+    let mut with_boost = words.clone();
+    with_boost.insert(0x304, BUOYANT | BOOST);
+    assert!(b.applies(&|at| with_boost.get(&at).copied().unwrap_or(0)), "a behaviour beside it still applies");
+    // The update itself leaves the motion alone for the bit alone.
+    let m = at_rest();
+    assert_eq!(step(&Extension::read(sim_tags::formats::TagFormat::Halo3, word).unwrap(), m, Tick::default()), m);
+}
+
+/// The floater the tag fields give rises in water at a fixed tick: its
+/// push is `g / density` a second at full depth.
+#[test]
+fn a_vehicle_with_the_water_fields_rises_in_water_and_not_out_of_it() {
+    let words = floating_words();
+    let word = |at: u32| words.get(&at).copied().unwrap_or(0);
+    let f = Extension::read(sim_tags::formats::TagFormat::Halo3, word).unwrap().floater().unwrap();
+    let under = |_: [f32; 3]| Some(sim_objects::buoyancy::Sample { height: 20.0, normal: [0.0, 0.0, 1.0] });
+    let out = sim_objects::buoyancy::step(&f, [0.0, 0.0, 10.0], at_rest(), DT, 4.1712, &under);
+    assert!(near(out.linear[2], 4.1712 / 0.5 * DT), "{out:?}");
+    assert_eq!(sim_objects::buoyancy::step(&f, [0.0, 0.0, 10.0], at_rest(), DT, 4.1712, &|_| None), at_rest());
+}
