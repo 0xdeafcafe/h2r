@@ -77,6 +77,29 @@ fn core_velocity(host: &mut impl BipedHost, object: u32, velocity: [f32; 3]) {
     crate::biped::set_core(host, object, ObjectCore::VELOCITY, velocity);
 }
 
+/// The most Havok's world step may have moved a stepped biped for the post
+/// update to take it back: its depenetration of the component (a few
+/// centimetres a tick), not a teleport or a carry.
+const PUT_BACK_LIMIT: f32 = 0.25;
+
+/// The position a registered step placed `object` at, put back after the
+/// component transform `bc5e0` copied the component's over it. The component
+/// is the step's pill's stand-in, a shape of its own that can rest in the
+/// floor; Havok pushes it out as a velocity, and the object, copied from
+/// it, hops by that every other tick. The step's position is the
+/// authority, so the object and the component are placed there again.
+async fn put_back<H: BipedHost>(host: &mut H, object: u32, position: [f32; 3]) {
+    let now = core(host, object, ObjectCore::POSITION);
+    let off = [0, 1, 2].map(|i| now[i] - position[i]);
+    let far = off[0] * off[0] + off[1] * off[1] + off[2] * off[2];
+    if far == 0.0 || !(far <= PUT_BACK_LIMIT * PUT_BACK_LIMIT) {
+        return;
+    }
+    let (forward, up) = (core(host, object, ObjectCore::FORWARD), core(host, object, ObjectCore::UP));
+    crate::biped::set_core(host, object, ObjectCore::POSITION, position);
+    host.step_place(object, position, forward, up).await;
+}
+
 /// Every exit: the flags' bit 7 cleared.
 fn exit(host: &mut impl BipedHost, object: u32) {
     let v = part(host, object, BipedPart::FLAGS) & 0x7f;
@@ -97,10 +120,13 @@ pub async fn post_update<H: BipedHost>(host: &mut H, object: u32) {
     }
     // A registered step moved the object this tick (its move is the physics
     // step's): Halo 2's character physics below does not run.
-    let moved = crate::biped::step_host::take_stepped(object);
+    let moved = crate::biped::step_host::take_stepped_at(object);
     let stepped = moved.is_some();
-    if let Some(velocity) = moved {
+    if let Some((velocity, position)) = moved {
         core_velocity(host, object, velocity);
+        if let Some(position) = position {
+            put_back(host, object, position).await;
+        }
     }
     let data = host.read32(host.read32(points::PHYSICS_COMPONENTS.base).wrapping_add(DATA));
     let component = at(data, (handle & 0xffff).wrapping_mul(0xa0));
@@ -400,6 +426,38 @@ mod tests {
         assert_eq!(core(&f, o, ObjectCore::VELOCITY), [1.0, 2.0, -3.0], "the step's velocity over the component's");
         assert_eq!(part(&f, o, BipedPart::FLAGS) & 0x80, 0, "every exit clears bit 7");
         assert_eq!(crate::biped::step_host::take_stepped(o), None, "the mark is spent");
+    }
+
+    /// A stepped biped on a slope that Havok's depenetration of the
+    /// component hopped each tick stays where its step placed it: the
+    /// object and the component are put back, and the velocity is the
+    /// step's, none along the ground normal.
+    #[test]
+    fn a_stepped_biped_havok_hopped_is_put_back_where_its_step_placed_it() {
+        let placed = [10.0, 20.0, 3.4];
+        let mut f = Fake::default();
+        let o = f.biped();
+        set_core(&mut f, o, ObjectCore::PHYSICS, 0xe300_0005);
+        f.put(points::PHYSICS_COMPONENTS.base, 0x1800);
+        f.put(0x1800 + DATA, 0x2000);
+        set_part(&mut f, o, BipedPart::STATE, 3);
+        f.put(STATE_TABLE + 8, 0x000d_d25d);
+        set_part(&mut f, o, BipedPart::FLAGS, 0x80);
+        for hop in [0.0f32, 0.0, 0.04, -0.02, 0.0, 0.04] {
+            crate::biped::step_host::mark_stepped_at(o, Some([0.0; 3]), Some(placed));
+            // `bc5e0` copied the component's depenetrated position over it.
+            set_core(&mut f, o, ObjectCore::POSITION, [placed[0] - 0.01 * hop, placed[1], placed[2] + hop]);
+            block_on(post_update(&mut f, o));
+            let z = core(&f, o, ObjectCore::POSITION)[2];
+            assert!((z - placed[2]).abs() < 1e-3, "z {z} after a hop of {hop}");
+            assert_eq!(core(&f, o, ObjectCore::POSITION), placed);
+            assert_eq!(core(&f, o, ObjectCore::VELOCITY), [0.0; 3], "no velocity along the normal");
+        }
+        // A move too big to be a depenetration (a teleport) is not undone.
+        crate::biped::step_host::mark_stepped_at(o, Some([0.0; 3]), Some(placed));
+        set_core(&mut f, o, ObjectCore::POSITION, [50.0, 20.0, 3.4]);
+        block_on(post_update(&mut f, o));
+        assert_eq!(core(&f, o, ObjectCore::POSITION), [50.0, 20.0, 3.4]);
     }
 
     /// A crouching biped: the crouch request held, the definition's crouch

@@ -658,20 +658,24 @@ impl<H: BipedHost> StepHost for StepView<'_, H> {
     }
 }
 
-/// The objects whose registered step ran this tick, with the velocity the
-/// step left them, until the post update takes them ([`take_stepped`]).
-/// Under test each thread holds its own.
-#[cfg(not(test))]
-static STEPPED: std::sync::Mutex<Vec<(u32, [f32; 3])>> = std::sync::Mutex::new(Vec::new());
+/// What a step left for the post update: the velocity and, when it placed
+/// the biped, the position.
+type Stepped = (u32, [f32; 3], Option<[f32; 3]>);
 
-fn with_stepped<R>(f: impl FnOnce(&mut Vec<(u32, [f32; 3])>) -> R) -> R {
+/// The objects whose registered step ran this tick, with the velocity (and
+/// the position) the step left them, until the post update takes them
+/// ([`take_stepped`]). Under test each thread holds its own.
+#[cfg(not(test))]
+static STEPPED: std::sync::Mutex<Vec<Stepped>> = std::sync::Mutex::new(Vec::new());
+
+fn with_stepped<R>(f: impl FnOnce(&mut Vec<Stepped>) -> R) -> R {
     #[cfg(not(test))]
     {
         f(&mut STEPPED.lock().unwrap_or_else(|e| e.into_inner()))
     }
     #[cfg(test)]
     {
-        thread_local!(static LOCAL: std::cell::RefCell<Vec<(u32, [f32; 3])>> = const { std::cell::RefCell::new(Vec::new()) });
+        thread_local!(static LOCAL: std::cell::RefCell<Vec<Stepped>> = const { std::cell::RefCell::new(Vec::new()) });
         LOCAL.with(|s| f(&mut s.borrow_mut()))
     }
 }
@@ -679,10 +683,18 @@ fn with_stepped<R>(f: impl FnOnce(&mut Vec<(u32, [f32; 3])>) -> R) -> R {
 /// Marks `object` as moved by its step this tick with the velocity the
 /// step left (`Some`), or not moved (`None`).
 pub(crate) fn mark_stepped(object: u32, velocity: Option<[f32; 3]>) {
+    mark_stepped_at(object, velocity, None);
+}
+
+/// [`mark_stepped`] with the position the step placed the biped at: the
+/// post update puts the object back there after Havok's world step, whose
+/// depenetration of the physics component would otherwise hop it
+/// ([`take_stepped_at`]).
+pub(crate) fn mark_stepped_at(object: u32, velocity: Option<[f32; 3]>, position: Option<[f32; 3]>) {
     with_stepped(|s| {
-        s.retain(|(o, _)| *o != object);
+        s.retain(|(o, ..)| *o != object);
         if let Some(v) = velocity {
-            s.push((object, v));
+            s.push((object, v, position));
         }
     });
 }
@@ -690,9 +702,14 @@ pub(crate) fn mark_stepped(object: u32, velocity: Option<[f32; 3]>) {
 /// The velocity `object`'s registered step left it this tick, when the
 /// step moved it (and forgets it); `None` when Halo 2's movement ran.
 pub fn take_stepped(object: u32) -> Option<[f32; 3]> {
+    take_stepped_at(object).map(|(v, _)| v)
+}
+
+/// [`take_stepped`] with the position the step placed the biped at.
+pub fn take_stepped_at(object: u32) -> Option<([f32; 3], Option<[f32; 3]>)> {
     with_stepped(|s| {
-        let had = s.iter().find(|(o, _)| *o == object).map(|(_, v)| *v);
-        s.retain(|(o, _)| *o != object);
+        let had = s.iter().find(|(o, ..)| *o == object).map(|(_, v, p)| (*v, *p));
+        s.retain(|(o, ..)| *o != object);
         had
     })
 }
@@ -733,7 +750,11 @@ pub(crate) async fn run<H: BipedHost>(
             host.step_request(object, r).await;
         }
     }
-    mark_stepped(object, ran.then(|| core(host, object, ObjectCore::VELOCITY)));
+    mark_stepped_at(
+        object,
+        ran.then(|| core(host, object, ObjectCore::VELOCITY)),
+        ran.then(|| core(host, object, ObjectCore::POSITION)),
+    );
     ran
 }
 
@@ -1129,6 +1150,25 @@ mod tests {
         let after = Motion { velocity: [0.0; 3], ..before };
         block_on(finish(&mut f, o, &prepared, &before, &after));
         assert_eq!(core(&f, o, tail::SPEED), 0.0);
+    }
+
+    #[test]
+    fn a_biped_standing_on_the_ground_stays_put_with_no_velocity_into_it() {
+        // The ground step presses a standing biped into the ground each tick
+        // (the adhesion push, 0.31 here): the move meets the floor, so it
+        // stays and its velocity is what it travelled, none.
+        let start = pill::SKIN;
+        let (mut f, o) = standing(start);
+        for tick in 0..60 {
+            let prepared = block_on(prepare(&mut f, o)).unwrap();
+            let before = motion(&f, o, &prepared);
+            let after = Motion { velocity: [0.0, 0.0, -0.31], ground_normal: Some([0.0, 0.0, 1.0]), ..before };
+            block_on(finish(&mut f, o, &prepared, &before, &after));
+            let z = core(&f, o, ObjectCore::POSITION)[2];
+            assert!((z - start).abs() < 1e-3, "tick {tick}: z {z}");
+            let v = core(&f, o, ObjectCore::VELOCITY);
+            assert!(v[2].abs() < 1e-3, "tick {tick}: vertical velocity {}", v[2]);
+        }
     }
 
     #[test]
