@@ -131,6 +131,40 @@ pool that is not allocated, or whose header fails its signature or capacity
 check, is `null`. The watermark's `full` level reads it for its AI, decal and
 particle counts ([app.md](../../apps/app/app.md#watermark)).
 
+## `memory.tags`
+
+`h2 agent memory.tags` returns where the loaded map's tag memory sits in the
+physical arena and how much room lies after it
+(`crates/extensions/agent/src/tag_memory.rs`). It takes no parameters and
+reads a few guest words; run it after a level has loaded. The loader
+`0x1228f0` takes the header's `+0x1c`, rounded up to a page, at the arena's
+low cursor; the game carves from the high cursor; `0x12c1e0` gives the pages
+between them to one pool ([map-format.md](../../formats/map/map-format.md#growing-the-metadata)).
+Cursors are physical (`0x80000000 + p` is virtual) and are read at the arena
+depth `[0x4e6420]`. A word that cannot be read, and every figure built from
+it, is `null`.
+
+| Field | Meaning |
+|---|---|
+| `at`, `loaded` | The game boundary; whether the loader has a base (`[0x5476fc]`) |
+| `base` | The map's tag base, virtual (`0x80061000`) |
+| `header_total`, `header_index`, `header_index_size`, `header_metadata_size` | The header copy the loader read (`0x547700`: `+0x1c`, `+0x10`, `+0x14`, `+0x18`), the size the cache asks for |
+| `pages_taken`, `loader_end` | `header_total` rounded up to a page; `base + pages_taken`, the end of the region the loader maps |
+| `depth`, `low_bound`, `high_bound` | The arena's stack depth and its physical bounds (`0x61000`, `0x3945000`) |
+| `low_cursor`, `high_cursor`, `low_cursor_virtual` | The cursors at that depth, physical, and the low one virtual |
+| `next_allocation` | The high cursor, virtual: where the next allocation from the top of the arena starts |
+| `gap_between_cursors` | `high_cursor - low_cursor`: the pages the pool takes |
+| `room_after_tags` | `next_allocation - loader_end`: the free bytes after the tag region (negative when something lies inside it) |
+| `largest_total_that_fits` | `next_allocation - base`: the largest `+0x1c` that would have loaded before the high cursor |
+
+`largest_total_that_fits - header_total` is the room tag growth has; the
+bound `map::writer::MULTIPLAYER_METADATA_BOUND` is set from it, less what the
+pool needs to run.
+
+```sh
+h2 agent memory.tags '{}'
+```
+
 ## `world.ai`
 
 `h2 agent world.ai` returns `{at, globals, actors}` at one game boundary and takes

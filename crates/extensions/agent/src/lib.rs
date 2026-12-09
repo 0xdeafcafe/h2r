@@ -96,6 +96,7 @@ mod memory;
 pub mod menu;
 pub mod net;
 pub mod pools;
+pub mod tag_memory;
 mod outputs;
 pub mod probe;
 pub mod raw;

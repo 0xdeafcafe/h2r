@@ -498,7 +498,10 @@ past its declared length, when a BSP's address space would overlap the new
 range, when the file would pass the per-type cache size limit, and when
 `+0x1c` would pass `writer::max_metadata_size(cache_type)`.
 
-That last bound is empirical. No constant in the loader limits `+0x1c`; the
+That last bound is empirical, and one named constant,
+`writer::MULTIPLAYER_METADATA_BOUND`, for multiplayer. The agent API's
+[`memory.tags`](../../extensions/agent/agent-api-world.md#memorytags) reads the
+room a loaded level leaves. No constant in the loader limits `+0x1c`; the
 real limit is the arena: after the load `0x12c1e0` gives every free page to
 one pool, so growth shrinks that pool, and how much the high side has used by
 then was not measured. The bound is the largest `+0x1c` of any retail map of
