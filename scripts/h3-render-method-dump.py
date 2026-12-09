@@ -160,6 +160,10 @@ def fetch_text(w):
         bias = sext(bits(w2, 2, 7), 7)
         if bias:
             extra += " lod_bias=%g" % (bias / 16.0)
+        for j, lab in enumerate(("offset_x", "offset_y", "offset_z")):
+            off = sext(bits(w2, 16 + 5 * j, 5), 5)
+            if j < comps and off:
+                extra += " %s=%g" % (lab, off / 2.0)
         return "%s%s %s%s, %s, tf%d%s" % (pred, nm, dst, "" if sw == "xyzw" else "." + sw, srcs, bits(w0, 20, 5), extra)
     return "%sfop%d raw=%08x %08x %08x" % (pred, opc, w0, w1, w2)
 
@@ -198,6 +202,14 @@ def disassemble(words, pix):
                         out.append("    %3d: %s" % (addr + k, l))
         elif opc == 12:
             out.append("cf%d: alloc kind=%d" % (n, bits(hi, 9, 2)))
+        elif opc == 11:
+            if bits(lo, 13, 1):
+                gate = ""
+            elif bits(lo, 14, 1):
+                gate = " %sp0" % ("" if cond else "!")
+            else:
+                gate = " %sb%d" % ("" if cond else "!", bits(hi, 2, 8))
+            out.append("cf%d: jmp%s -> cf%d" % (n, gate, bits(lo, 0, 13)))
         elif opc != 0:
             out.append("cf%d: op%d lo=%08x hi=%04x" % (n, opc, lo, hi))
     return "\n".join(out)
