@@ -85,13 +85,23 @@ fn owners<R: Read + Seek>(set: &MapSet<R>, group: &str, name: &str, prefix: &str
         .collect()
 }
 
+/// The shader a meter piece's ramp is for: Halo 2's legacy meter shader
+/// (alpha plus, filled, green) for a meter the plan fills from an input,
+/// the scoreboard's own shader for its fed-as-retail meters.
+fn ramp_shader(p: &hud::Piece) -> h3_assets::ramp::Shader {
+    match p.role {
+        hud::Role::Retail(_) => h3_assets::ramp::Shader::Plain,
+        _ => h3_assets::ramp::Shader::Legacy,
+    }
+}
+
 /// Puts the map's HUDs, as the import's step: failures are named errors of
 /// the report, never a stop.
 pub fn hud<R: Read + Seek>(store: &mut Store, source: &Source, set: &mut MapSet<R>, report: &mut MapReport) {
     let prefix = Game::Halo3.prefix();
     let Some(code) = h3_map::FourCc::new("chdt") else { return };
     let mut step = HudStep::default();
-    let mut ramps: BTreeMap<(u32, u8), TagKey> = BTreeMap::new();
+    let mut ramps: BTreeMap<(u32, u8, bool), TagKey> = BTreeMap::new();
     let mut pages = h3_map::bitmap::Pages::default();
     let mut tints: BTreeMap<(u32, u8, String), TagKey> = BTreeMap::new();
     // The colours of `ui\chud\globals`; with none, every sprite is drawn in
@@ -123,7 +133,9 @@ pub fn hud<R: Read + Seek>(store: &mut Store, source: &Source, set: &mut MapSet<
             // One ramp a meter sprite, of its size and shape.
             for p in plan.pieces.iter().filter(|p| p.role.meter()) {
                 let Some(bitmap) = p.bitmap else { continue };
-                if ramps.contains_key(&(bitmap.0, p.sequence)) {
+                let shader = ramp_shader(p);
+                let legacy = shader == h3_assets::ramp::Shader::Legacy;
+                if ramps.contains_key(&(bitmap.0, p.sequence, legacy)) {
                     continue;
                 }
                 let tag = set.main.read_typed(bitmap).map_err(|e| e.to_string())?;
@@ -133,14 +145,18 @@ pub fn hud<R: Read + Seek>(store: &mut Store, source: &Source, set: &mut MapSet<
                 // is written (a weapon names its HUD whatever its meters).
                 let Some((w, h)) = hud::sprite_size(&bm, p.sequence) else { continue };
                 let art = set.main.tag_name(bitmap).unwrap_or("?").to_owned();
-                let rkey = h3_convert::structure::key(prefix, FourCC(*b"bitm"), &format!("{art}_ramp{}", p.sequence));
+                let rkey = h3_convert::structure::key(
+                    prefix,
+                    FourCC(*b"bitm"),
+                    &format!("{art}_ramp{}{}", p.sequence, if legacy { "" } else { "_plain" }),
+                );
                 // The ramp takes the art's shape; art that does not decode
                 // gives the sprite's rectangle, named.
                 let c = match hud::sprite_texels(set, &mut pages, &bm, bitmap, p.sequence) {
-                    Ok((w, h, texels)) => h3_assets::ramp::meter_ramp_masked(w, h, &h3_assets::ramp::mask(&texels)),
+                    Ok((w, h, texels)) => h3_assets::ramp::meter_ramp_masked(w, h, &h3_assets::ramp::mask(&texels), shader),
                     Err(e) => {
                         unshaped.push(format!("{}: ramp {art}[{}]: the sprite's rectangle, the art did not decode: {e}", p.name, p.sequence));
-                        h3_assets::ramp::meter_ramp(w, h)
+                        h3_assets::ramp::meter_ramp(w, h, shader)
                     }
                 }
                 .map_err(|e| e.to_string())?;
@@ -148,7 +164,7 @@ pub fn hud<R: Read + Seek>(store: &mut Store, source: &Source, set: &mut MapSet<
                     .map_err(|e| e.to_string())?;
                 let o = store.put_built(source, CONVERTER, &b).map_err(|e| e.to_string())?;
                 step.ramps.add(&o);
-                ramps.insert((bitmap.0, p.sequence), rkey);
+                ramps.insert((bitmap.0, p.sequence, legacy), rkey);
             }
             // One baked sprite a sprite and colour set (`hud::tinted`).
             let mut untinted = Vec::new();
@@ -186,7 +202,7 @@ pub fn hud<R: Read + Seek>(store: &mut Store, source: &Source, set: &mut MapSet<
             step.untinted.extend(untinted.into_iter().map(|u| format!("{name}: {u}")));
             let (out, skipped) = hud::nhdt(&set.main, &plan, &name, prefix, &Shaders::default(), |p, _| {
                 if p.role.meter() {
-                    ramps.get(&(p.bitmap?.0, p.sequence)).cloned()
+                    ramps.get(&(p.bitmap?.0, p.sequence, ramp_shader(p) == h3_assets::ramp::Shader::Legacy)).cloned()
                 } else {
                     let t = hud::tint(p, &palette).ok()?;
                     tints.get(&(p.bitmap?.0, p.sequence, hud::tint_name(&t))).cloned()
