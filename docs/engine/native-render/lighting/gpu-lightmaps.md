@@ -375,16 +375,34 @@ The shade step's own stages are timed into the `phases` output's second
 line, `shade phases` (`shade::Times`, summed over pages and strips):
 seam lattices, seam seeds, raster, hard rays (made, traced and answered),
 void fill, seeds/bisect, distance, thin casters and the gutter, then the
-tracer's time, its submits and the requests that made them. Pages shade
-side by side (`bsp::SHADE_PAGES`) and their rays go through a
-`coalesce::Coalescer`: a thread that finds the device idle traces its
-rays together with every request that queued while it was busy, as one
-submission, and each caller gets its own hits back (a ray's hit does not
-depend on its batch). The distance search skips a texel with no edge point
-under its window (`Buckets::any`, a summed-area table over the buckets).
-What a submit costs an idle and a loaded Mac, and where a rebake's time
-goes, is in
-[notes/2026-12-09-bake-critical-path.md](../notes/2026-12-09-bake-critical-path.md).
+tracer's time, its submits and the requests that made them. A submit and
+its wait cost about 1 ms on an idle Mac and about 10 ms on a loaded one,
+so the shade's cost is its round trips, not its rays; the step runs the
+pages of a group in waves to keep the round trips few.
+
+Each page is planned before any of them starts (`shade::plan_page`: its
+layer's frame, or a layer that traces no ray) and the framed pages are
+packed largest first (`bsp::shade_waves`) into waves whose pages' strips
+and seam seeds together hold at most `shade::WORK_BYTES`: many small
+pages shade at once, each its whole page in one strip, and a page too big
+for the budget shades alone over strips of it. The pages of a wave shade
+side by side, one thread a page, and in lockstep: their rays go through a
+`coalesce::Coalescer`, a round gate where a request waits until every
+page in flight has asked (or finished its page), and the thread that
+completes a round traces all the queued requests as one submission and
+hands each caller its own hits back (a ray's hit does not depend on its
+batch). Every submit carries a request of every page still in flight, so
+a wave submits exactly as many times as its deepest page asks, however
+the requests of the other pages fall inside those rounds; a page that
+traces nothing, or unwinds, leaves the wave and opens the round it held.
+The layers are the same whatever the strips and the batching. The
+distance search skips a texel with no edge point under its window
+(`Buckets::any`, a summed-area table over the buckets). What a submit
+costs an idle and a loaded Mac, where a rebake's time went before the
+waves, and what the waves saved, is in
+[notes/2026-12-09-bake-critical-path.md](../notes/2026-12-09-bake-critical-path.md)
+and
+[notes/2026-12-09-shade-lockstep.md](../notes/2026-12-09-shade-lockstep.md).
 
 ### The tracer
 

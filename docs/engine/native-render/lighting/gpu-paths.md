@@ -193,10 +193,13 @@ taken in order, before the group after hands its own over. The tracer's
 batches take turns (`Tracer::trace` holds its turn), and each wait is for
 its own submission.
 
-In a group's last steps the shade runs `bsp::SHADE_PAGES` (2) pages at
-once on threads of their own, each page on its share of `shade::WORK_BYTES`
-(`shade::bake_page_within`), so one page's rays are made while the other's
-wait on the tracer's turn; the layers are the same whatever the count. Its
+In a group's last steps the shade runs its pages in waves (`bsp::shade_waves`,
+`shade::plan_page`): each wave's pages at once on threads of their own, as
+many as their strips and seam seeds together fit `shade::WORK_BYTES`, each
+small page its whole page in one strip, and the wave's pages trace in
+lockstep (a round waits for every page of it, `coalesce::Coalescer`), so a
+round of the whole wave reaches the tracer as one submission; the layers are
+the same whatever the strips and the batching. Its
 per-texel passes fan out over every core (`shade::workers`) while the pages' denoise, placed lights, fill, sun layers and finish run
 beside it on `bsp::finish_workers` threads:
 
