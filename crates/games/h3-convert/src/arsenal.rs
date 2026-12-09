@@ -1422,11 +1422,17 @@ impl<R: Read + Seek> Cx<'_, '_, R> {
     /// is Halo 2's: the Spartan's element, then the Elite's (its graphs in
     /// the Arbiter's folder, `characters::ELITE_FIRST_PERSON_GRAPHS`). A
     /// graph outside both folders and a model that does not convert are
-    /// named losses.
+    /// named losses. Halo 2 picks the element by the player representation
+    /// (`weapon_model_index`: 0 the Spartan, 1 the Elite) and ends the first
+    /// person when it is past the block, so each of the two slots is filled
+    /// ([`character_slots`]): Halo 3's rifles, magnum and others name one
+    /// element, the Spartan's graph, which the Elite's arms bind too (their
+    /// nodes are among the graph's).
     fn first_person(&mut self, refs: &mut Refs, key: &TagKey, s: &Struct) -> Result<Vec<Record>> {
         let ed = child(def(b"weap"), "first_person");
-        let mut out = Vec::new();
+        let mut out: Vec<Option<Record>> = Vec::new();
         for (i, e) in elements(s, "first_person")?.iter().enumerate() {
+            out.push(None);
             let Some(graph) = reference(e, "first_person_animations", "jmad")? else {
                 self.loss(key, format!("first person {i}: no graph, left out"));
                 continue;
@@ -1451,9 +1457,13 @@ impl<R: Read + Seek> Cx<'_, '_, R> {
                     ),
                 }
             }
-            out.push(x);
+            out[i] = Some(x);
         }
-        Ok(out)
+        let slots = character_slots(out);
+        if slots.len() == 2 && elements(s, "first_person")?.len() == 1 {
+            self.loss(key, "first person 1: Halo 3 names one element; the Elite's slot takes the Spartan's graph and model".to_owned());
+        }
+        Ok(slots)
     }
 
     /// The render model `id` alone as a Halo 2 `mode`, converted once.
@@ -2021,6 +2031,21 @@ pub fn convert_refs<R: Read + Seek>(
         keys.push(key);
     }
     Converted { keys, tags: cx.tags, losses: cx.losses }
+}
+
+/// Halo 2's `first_person` block from Halo 3's elements by their place
+/// (`None` for one that names no converted graph): slot 0 is the Spartan's,
+/// slot 1 the Elite's, each taking the other's when it has none (a Halo 3
+/// weapon with a single element serves both characters; Halo 2 ends the first
+/// person for an Elite whose index is past the block). Elements from the
+/// third on follow as they are. Nothing at all gives an empty block.
+pub fn character_slots(elements: Vec<Option<Record>>) -> Vec<Record> {
+    let first = |i: usize| elements.get(i).cloned().flatten();
+    let (spartan, elite) = (first(0).or_else(|| first(1)), first(1).or_else(|| first(0)));
+    let (Some(spartan), Some(elite)) = (spartan, elite) else { return Vec::new() };
+    let mut out = vec![spartan, elite];
+    out.extend(elements.into_iter().skip(2).flatten());
+    out
 }
 
 #[cfg(test)]

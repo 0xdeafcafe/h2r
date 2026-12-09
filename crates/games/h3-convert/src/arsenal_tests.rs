@@ -1020,3 +1020,55 @@ fn a_halo_2_foot_takes_sounds_and_effects_by_material() {
     set(&mut r, "effects", Val::Block(vec![k])).unwrap();
     built(d, &r).unwrap();
 }
+
+// ---- first person: one slot per character -----------------------------------------
+
+/// A Halo 2 `first_person` element whose graph is the datum `n`.
+fn fp_element(n: u32) -> Record {
+    let ed = child(def(b"weap"), "first_person");
+    let mut x = defs::default_record(ed);
+    x.set("animations", Val::tag(FourCC(*b"jmad"), TagId(n))).unwrap();
+    x
+}
+
+fn fp_graph(r: &Record) -> Val {
+    r.at("animations").cloned().expect("a graph")
+}
+
+/// Halo 3's rifles, magnum and others name one first-person element (the
+/// Spartan's): the Elite's slot (Halo 2 index 1) takes it, else Halo 2 ends
+/// the Elite's first person (`weapon_model_index` past the block) and its
+/// arms draw at rest.
+#[test]
+fn a_weapon_with_one_first_person_element_serves_the_elite_too() {
+    let slots = character_slots(vec![Some(fp_element(7))]);
+    assert_eq!(slots.len(), 2);
+    assert_eq!(fp_graph(&slots[0]), fp_graph(&slots[1]));
+}
+
+/// Two elements stay the Spartan's, then the Elite's.
+#[test]
+fn a_weapon_with_both_first_person_elements_keeps_each_in_its_slot() {
+    let slots = character_slots(vec![Some(fp_element(7)), Some(fp_element(8))]);
+    assert_eq!(slots.len(), 2);
+    assert_eq!(fp_graph(&slots[0]), fp_graph(&fp_element(7)));
+    assert_eq!(fp_graph(&slots[1]), fp_graph(&fp_element(8)));
+}
+
+/// A missing element no longer shifts the other into the wrong slot.
+#[test]
+fn a_first_person_element_with_no_graph_does_not_shift_the_slots() {
+    let slots = character_slots(vec![None, Some(fp_element(8))]);
+    assert_eq!(slots.len(), 2);
+    assert_eq!(fp_graph(&slots[0]), fp_graph(&fp_element(8)));
+    assert_eq!(fp_graph(&slots[1]), fp_graph(&fp_element(8)));
+    let slots = character_slots(vec![Some(fp_element(7)), None]);
+    assert_eq!(fp_graph(&slots[1]), fp_graph(&fp_element(7)));
+}
+
+/// A vehicle's weapon names no graph at all: no first person.
+#[test]
+fn a_weapon_with_no_first_person_graph_has_no_slots() {
+    assert!(character_slots(vec![None, None]).is_empty());
+    assert!(character_slots(Vec::new()).is_empty());
+}
