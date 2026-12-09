@@ -928,6 +928,78 @@ mod tests {
         assert!(shade > 0 && open > 0, "{shade} {open}");
     }
 
+    /// [`world`]'s floor a page each of `pages` copies, side by side in x,
+    /// the wall shading the first: enough covered texels that a group of
+    /// them fills more than one batch.
+    fn paged_world(pages: usize) -> (Vec<Tri>, Mesh) {
+        let (tris, mesh) = world();
+        let mut all_tris = tris.clone();
+        let mut all_mesh = mesh.clone();
+        for p in 1..pages {
+            let dx = [12.0 * p as f32, 0.0, 0.0];
+            for t in &mesh.tris {
+                let mut t = t.clone();
+                t.page = p as u32;
+                for v in &mut t.v {
+                    v.position = [v.position[0] + dx[0], v.position[1], v.position[2]];
+                }
+                all_mesh.tris.push(t);
+            }
+            for t in &tris[..2] {
+                let mut t = t.clone();
+                for q in &mut t.p {
+                    q[0] += dx[0];
+                }
+                all_tris.push(t);
+            }
+        }
+        (all_tris, all_mesh)
+    }
+
+    /// A batch is a run of whole texels sized so it cannot pass
+    /// [`BATCH_RAYS`] whatever each texel keeps, at every tier.
+    #[test]
+    fn a_batch_of_texels_never_holds_more_rays_than_the_tracer_takes() {
+        for rays in [DRAFT, STANDARD, FINAL] {
+            assert!(batch_texels(rays) * rays as usize <= BATCH_RAYS, "{rays} rays");
+        }
+        assert_eq!(batch_texels(DRAFT), BATCH_RAYS);
+    }
+
+    /// Three pages' rays traced together, over batch boundaries that cut
+    /// through a page's texels, give each page the visibility it has alone:
+    /// a ray's hit does not depend on its batch, and a batch's texels, in
+    /// texel order, say whose hits are whose. The first page is shaded and
+    /// the others lit, so a miscounted owner cannot pass unnoticed.
+    #[test]
+    fn a_rays_batch_mates_do_not_change_its_visibility() {
+        let Ok(ctx) = gfx::GfxContext::headless() else {
+            eprintln!("skipped: no GPU device");
+            return;
+        };
+        let (tris, mesh) = paged_world(3);
+        let bvh = Bvh::new(&tris);
+        let masks = Masks::new(&[Coverage::Solid]);
+        let scene = Scene::new(&tris, &bvh, &masks);
+        let tracer = Tracer::new(&ctx.device, &ctx.queue, &scene);
+        let pages = Rasteriser::new(&ctx.device, &ctx.queue).rasterise(&mesh, SIZE);
+        assert_eq!(pages.len(), 3, "a page a mesh page");
+        assert!(
+            pages.iter().map(|p| p.covered()).sum::<usize>() > batch_texels(STANDARD),
+            "the pages' texels fill more than one batch"
+        );
+        let refs: Vec<&Page> = pages.iter().collect();
+        let s = std::f32::consts::FRAC_1_SQRT_2;
+        let params = SunParams::new([-s, 0.0, s], STANDARD);
+        let together = visibility_pages(&tracer, &mesh, &refs, &params);
+        for (k, page) in pages.iter().enumerate() {
+            let alone = visibility(&tracer, &mesh, page, &params);
+            assert_eq!(together[k], alone, "page {k}");
+        }
+        assert!(together[0].iter().any(|&v| v == 0.0), "the wall shades page 0");
+        assert!(together[1].iter().all(|&v| v == 1.0), "pages past the wall are lit");
+    }
+
     #[test]
     fn the_same_inputs_give_the_same_visibility() {
         let Some((a, page)) = run(STANDARD, DISC_DEGREES) else {

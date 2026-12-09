@@ -1435,3 +1435,36 @@ pub fn settle_shades(
     }
     bytes
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The `phases, memory` line keeps the fields Studio parses the phase
+    /// names from, and its second lines name the sun's and the shade's
+    /// steps.
+    #[test]
+    fn the_phases_line_keeps_its_fields() {
+        let said = Phases::default().to_string();
+        for field in [
+            "setup 0.00 s",
+            "raster",
+            "receivers",
+            "sun 0.00 s",
+            "paths 0.00 s (prep",
+            "cpu paths",
+            "denoise",
+            "placed",
+            "shade",
+            "finish",
+            "steps",
+            "waited",
+            "settle",
+            "groups",
+        ] {
+            assert!(said.contains(field), "the phases line lacks {field}: {said}");
+        }
+        assert!(said.contains("\n  sun phases: make"), "the sun's steps: {said}");
+        assert!(said.contains("\n  shade phases: lattices"), "the shade's steps: {said}");
+    }
+}
