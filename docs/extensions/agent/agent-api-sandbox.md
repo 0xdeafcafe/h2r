@@ -53,7 +53,28 @@ h2 agent sandbox.apply '{}'
 h2 agent session.wait '{"until":{"activation":4,"map":"lockout","phase":"gameplay","map_ticks":1}}'
 ```
 
+## A headless run
+
+`h2 serve --settings DIR` and `h2 run --settings DIR` put the sandbox in
+force as `h2 play` does. The boot reads it from the run's own store
+(`sandbox::boot_id_of`, `crates/apps/boot/src/lib.rs`), before the first
+level opens; `sandbox::install` then keeps it in step with the settings.
+A preset the file names alone (`h2 settings --data DIR set game.sandbox
+halo3`, which writes no axis) is carried to the four axes for the run, so
+`[game] sandbox = "halo3"` loads every level under `halo3`.
+The file is not rewritten.
+
+A file that names axes keeps them, and the preset follows
+(`custom` when they differ). Without `--settings` the run has no store:
+levels load native and neither `settings.*` nor the flow above is offered.
+
+With a store the session lists `settings.list` and `settings.set`
+(`debug_menu_glue::install`), so the two calls above work on a serve:
+`settings.set` moves the sandbox in force at once, `sandbox.apply`
+reloads the running level in it.
+
 ## Tests
+
 
 | What | Where |
 |---|---|
@@ -63,6 +84,8 @@ h2 agent session.wait '{"until":{"activation":4,"map":"lockout","phase":"gamepla
 | a disc or content level's key retired and restored | `a_sandbox_refresh_retires_the_active_level_disc_or_content` (`game-core/src/map_slots.rs`) |
 | a slot path names the level the backend serves | `a_slot_source_names_the_level_the_backend_serves` (`game-core/src/sandbox.rs`) |
 | the build ahead writes the image the open hits, tells no one | `level_sandbox_a_build_job_makes_the_image_the_open_hits` (`workspace/src/level_sandbox_tests.rs`) |
+| a preset the file names alone is the sandbox in force, from the boot's read on | `a_preset_the_file_names_alone_is_the_sandbox_in_force` (`game-core/src/sandbox.rs`) |
+| a menu-less host with a store lists `settings.set`, and it moves the sandbox | `a_menuless_host_with_settings_offers_settings_set_and_it_moves_the_sandbox` (`game-core/src/debug_menu_glue.rs`) |
 | the menu's action, its greying and its toast | `the_sandbox_page_*`, `the_apply_action_*` (`debug-menu/src/sources/settings.rs`) |
 
 ## Not verified

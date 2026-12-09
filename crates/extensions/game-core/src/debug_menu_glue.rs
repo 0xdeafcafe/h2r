@@ -79,3 +79,45 @@ fn watch_cheats(agent: &agent::Agent, line: Arc<Mutex<Vec<String>>>) {
         logging::info!(target: "debug_menu", "cheat line off: {e}");
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    struct NoGuest;
+    impl agent::Reader for NoGuest {
+        fn status(&mut self) -> agent::GameStatus {
+            agent::GameStatus::default()
+        }
+        fn objects(&mut self) -> Result<Vec<agent_proto::Object>, String> {
+            Ok(Vec::new())
+        }
+    }
+
+    /// `h2 serve --settings`: no menu, no pads, a settings store. The
+    /// documented two-call flow (`settings.set game.sandbox`, then
+    /// `sandbox.apply`) starts with a `settings.set` that moves the
+    /// sandbox in force.
+    #[test]
+    fn a_menuless_host_with_settings_offers_settings_set_and_it_moves_the_sandbox() {
+        let _g = crate::sandbox::TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let store = Arc::new(settings::Store::defaults(crate::setting_defs::ALL));
+        crate::sandbox::install(&store);
+        let a = agent::Agent::new();
+        install(None, None, &a, Some(Arc::clone(&store)), None, None);
+        let (tx, rx) = std::sync::mpsc::sync_channel(8);
+        let conn = a.connect(tx);
+        let call = |id: u32, method: &str, params: serde_json::Value| {
+            let line = serde_json::json!({"jsonrpc": "2.0", "id": id, "method": method, "params": params});
+            a.submit(conn, &line.to_string());
+            a.between_slices(&mut NoGuest, 0);
+            rx.recv_timeout(Duration::from_secs(5)).unwrap()
+        };
+        let methods = call(1, "session.methods", serde_json::json!({}));
+        assert!(methods.contains("settings.set") && methods.contains("settings.list"), "{methods}");
+        let reply = call(2, "settings.set", serde_json::json!({"key": "game.sandbox", "value": "halo1"}));
+        assert!(!reply.contains("\"error\""), "{reply}");
+        assert_eq!(crate::sandbox::get(), "halo1");
+        crate::sandbox::set(crate::sandbox::NATIVE);
+    }
+}

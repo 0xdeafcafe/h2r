@@ -268,6 +268,9 @@ printf 'claim\npause\nstep 30\ncount\nresume\n' | h2 agent -
   `h2 play` does (`boot::setting_defs::load`, `crates/apps/cli/src/boot_cmd.rs`):
   `DIR/settings.toml`, then the `H2_*` variables, then the defaults. A
   setting changed in a menu is written back to that file, so pass a copy.
+  With a store, `settings.list` and `settings.set` are on the session, and
+  `game.sandbox` (or the `game.sandbox.*` axes) in the file is the sandbox
+  levels load in from the first open ([the sandbox reload](agent-api-sandbox.md#a-headless-run)).
 - **Cost.** The agent is one more observer on `GAME_TICK`, which costs
   dispatch transfers as `lockstep`'s does: compare runs that all have it,
   or all lack it. With `H2_FEATURES=-agent` requests are answered only

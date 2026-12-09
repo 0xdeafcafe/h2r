@@ -138,6 +138,34 @@ fn preset_of(store: &settings::Store) -> i64 {
     if SANDBOX_AXES.iter().all(|d| at(d) == first) { first } else { SANDBOX_CUSTOM }
 }
 
+/// The preset `store` holds when something other than the default names it
+/// and no axis is set by anything: a named preset (not `custom`) the four
+/// axes have not been set to match.
+fn preset_alone(store: &settings::Store) -> Option<i64> {
+    use crate::setting_defs::{GAME_SANDBOX, SANDBOX_ALL, SANDBOX_CUSTOM};
+    use settings::{Source, Value};
+    let preset = store.state(GAME_SANDBOX.key)?;
+    let Value::Int(v) = preset.value else { return None };
+    let named = !matches!(preset.source, Source::Default);
+    let axes_default = SANDBOX_ALL
+        .iter()
+        .all(|d| store.state(d.key).is_some_and(|s| matches!(s.source, Source::Default)));
+    (named && axes_default && v != SANDBOX_CUSTOM).then_some(v)
+}
+
+/// The sandbox id `store` names at boot, before [`install`] runs: the
+/// preset a settings file names alone is the axes' mix, as `install` will
+/// put it in force.
+pub fn boot_id_of(store: &settings::Store) -> String {
+    use crate::setting_defs::{SANDBOX_AXES, sandbox_id};
+    if let Some(v) = preset_alone(store) {
+        for d in SANDBOX_AXES {
+            let _ = store.run_as(d.key, settings::Value::Int(v));
+        }
+    }
+    sandbox_id(store)
+}
+
 /// Puts the sandbox in force from `store`'s six axes (`game.sandbox.hud`,
 /// `.weapons`, `.vehicles`, `.bipeds`, `.gameplay`, `.campaign`) now, and again each time one
 /// changes, and keeps the `game.sandbox` preset in step with them: choosing
@@ -161,6 +189,14 @@ pub fn install(store: &std::sync::Arc<settings::Store>) {
             for d in SANDBOX_ALL {
                 let _ = store.run_as(d.key, Value::Int(v));
             }
+        }
+    } else if let Some(v) = preset_alone(store) {
+        // A preset the file, the environment or the run named alone (`h2
+        // settings set game.sandbox halo3` writes no axis): it is the run's
+        // choice, not the default axes' mix. Carried to the four axes for
+        // the run; the file is not touched.
+        for d in SANDBOX_AXES {
+            let _ = store.run_as(d.key, Value::Int(v));
         }
     } else {
         let _ = store.run_as(GAME_SANDBOX.key, Value::Int(preset_of(store)));
@@ -511,6 +547,28 @@ mod tests {
         // The VFS's level backend serves under the sandbox in force.
         assert_eq!(active().get(), NATIVE);
         set(NATIVE);
+    }
+
+    #[test]
+    fn a_preset_the_file_names_alone_is_the_sandbox_in_force() {
+        use crate::setting_defs::*;
+        let _g = TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let dir = std::env::temp_dir().join(format!("h2-sandbox-file-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(settings::path_in(&dir), "[game]\nsandbox = \"halo3\"\n").unwrap();
+        let (s, p) = load(&dir, &[]);
+        assert!(p.is_empty(), "{p:?}");
+        // What the boot reads before the registrations.
+        assert_eq!(boot_id_of(&s), "halo3");
+        let s = std::sync::Arc::new(s);
+        install(&s);
+        assert_eq!(get(), "halo3");
+        assert_eq!(int(&s, &GAME_SANDBOX), SANDBOX_HALO3);
+        for d in SANDBOX_AXES {
+            assert_eq!(int(&s, d), SANDBOX_HALO3, "{}", d.key);
+        }
+        set(NATIVE);
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]
