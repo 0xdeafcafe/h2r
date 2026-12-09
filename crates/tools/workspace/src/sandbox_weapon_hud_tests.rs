@@ -121,3 +121,77 @@ fn a_mixed_weapon_takes_the_hud_sandboxs_weapon_hud() {
 fn filled(src: &SandboxSource<Mem>) -> usize {
     src.applied().fills.iter().filter(|f| f.facet == "weapon.hud").count()
 }
+
+/// A weapon with a HUD and the pickup and swap prompt strings `pickup`
+/// and `swap` (empty: none).
+fn weapon_with_prompts(key: &TagKey, hud: &TagKey, pickup: &str, swap: &str) -> LooseTag {
+    use tags::defs::Str;
+    let def = def_of(FourCC(*b"weap")).unwrap();
+    let mut rec = default_record(def);
+    rec.set("hud", as_ref(hud)).unwrap();
+    for (field, text) in [("pickup_message", pickup), ("swap_message", swap)] {
+        let s = if text.is_empty() { Str::Null } else { Str::Text(text.into()) };
+        rec.set(&format!("item.{field}"), Val::String(s)).unwrap();
+    }
+    encode(def, key.clone(), &rec, Region::Metadata).unwrap()
+}
+
+fn prompts_of(tag: &LooseTag) -> (Option<Val>, Option<Val>) {
+    let rec = decode(def_of(tag.key.group).unwrap(), tag).unwrap();
+    (rec.at("item.pickup_message").cloned(), rec.at("item.swap_message").cloned())
+}
+
+fn text(s: &str) -> Option<Val> {
+    use tags::defs::Str;
+    Some(Val::String(if s.is_empty() { Str::Null } else { Str::Text(s.into()) }))
+}
+
+/// A Halo 1 weapon (its prompts name rows of its level's own `hmt `) and a
+/// Halo 3 weapon (no prompts) under Halo 2's HUD draw the prompt rows of
+/// the HUD sandbox's weapon of their role, which Halo 2's HUD globals
+/// carry; under their own HUD model they keep theirs.
+#[test]
+fn a_mixed_weapons_prompts_are_the_hud_sandboxs_weapons() {
+    let (smg, smg_hud) = (k(b"weap", r"rifle\smg"), k(b"nhdt", r"ui\hud\smg"));
+    let (h1, h1_hud) = (k(b"weap", r"h1\rifle\ar"), k(b"nhdt", r"h1\ar_hud"));
+    let (h3, h3_hud) = (k(b"weap", r"h3\rifle\ar"), k(b"nhdt", r"h3\ar_hud"));
+    let tags = vec![
+        weapon_with_prompts(&smg, &smg_hud, "pick_up_smg", "swap_smg"),
+        weapon_with_prompts(&h1, &h1_hud, "h1_pickup_route", "h1_swap_route"),
+        weapon_with_prompts(&h3, &h3_hud, "", ""),
+        LooseTag { key: k(b"bipd", "unit"), body: Body::Tree(Default::default()) },
+        LooseTag { key: k(b"bipd", r"h1\unit"), body: Body::Tree(Default::default()) },
+        LooseTag { key: k(b"bipd", r"h3\unit"), body: Body::Tree(Default::default()) },
+    ];
+    let held: BTreeSet<TagKey> = tags.iter().map(|t| t.key.clone()).collect();
+    let scnr = k(b"scnr", r"levels\test\test");
+    let matg = k(b"matg", r"globals\globals");
+
+    for (other, prefix, weapon_key, hud_model) in
+        [("h1", r"h1\", &h1, "halo1"), ("h3", r"h3\", &h3, "halo3")]
+    {
+        let rifle = weapon_key.path.clone();
+        let set = vec![sandbox("aa", "", "halo2", &smg.path), sandbox(other, prefix, hud_model, &rifle)];
+        // The other game's weapon under Halo 2's HUD: the SMG's rows.
+        let mut r = resolve(set.clone(), &held).unwrap();
+        let m = mix("aa", other);
+        r.add_mix(&m).unwrap();
+        let mut src = SandboxSource::new(Mem(tags.clone()), r, &m.id(), scnr.clone(), matg.clone()).unwrap();
+        assert_eq!(
+            prompts_of(&src.read(weapon_key).unwrap().unwrap()),
+            (text("pick_up_smg"), text("swap_smg")),
+            "{other}"
+        );
+        assert_eq!(filled(&src), 1);
+        // Halo 2's own weapon is as stored.
+        assert_eq!(prompts_of(&src.read(&smg).unwrap().unwrap()), (text("pick_up_smg"), text("swap_smg")));
+
+        // Under its own sandbox the weapon keeps its prompts.
+        let r = resolve(set, &held).unwrap();
+        let mut src = SandboxSource::new(Mem(tags.clone()), r, other, scnr.clone(), matg.clone()).unwrap();
+        let own = src.read(weapon_key).unwrap().unwrap();
+        let want = if other == "h1" { (text("h1_pickup_route"), text("h1_swap_route")) } else { (text(""), text("")) };
+        assert_eq!(prompts_of(&own), want, "{other}");
+        assert_eq!(filled(&src), 0);
+    }
+}

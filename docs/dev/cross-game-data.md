@@ -82,7 +82,7 @@ whose sandbox gives them through its own tables.
 | | `unit.grenades` | slots, counts, throw launch | `weapons` | portable |
 | | `unit.camera` | standing and crouched heights | `bipeds` | portable |
 | | `unit.body` | shapes, seats, first-person arms and graphs | `bipeds` | bound |
-| weapon | `weapon.hud` | the panel and crosshair it draws (ladder) | `hud` | portable |
+| weapon | `weapon.hud` | the panel and crosshair it draws, and the pickup and swap prompts it shows (ladder) | `hud` | portable |
 | | `weapon.triggers` | triggers, barrels, charge, heat | `weapons` | bound |
 | | `weapon.aim` | aim assist, magnetism, lock-on | `weapons` | bound |
 | | `weapon.melee` | the weapon's own blows | `weapons` | bound |
@@ -201,7 +201,7 @@ asks for. No code tests which game either side is.
 `SandboxSource` resolves the ladder when it opens (a gap fails the build
 there) and writes each fill into the image's copy of the tag as it reads
 it, by the facet's writer (`SandboxSource::fill`: `unit.hud` copies the
-donor's HUD interfaces, `unit +0x1a0`; `weapon.hud` its HUD reference,
+donor's HUD interfaces, `unit +0x1a0`; `weapon.hud` its HUD reference and its item prompt strings (`item +0xcc..+0xf0`, `sandbox_source::WEAPON_PROMPTS`),
 `weap +0x2b0`). It records:
 
 | Record | Where | Read by |

@@ -16,7 +16,7 @@ facets:
   - { name: unit.grenades,     kind: unit,    axis: weapons,  fit: portable, holds: 'slots, counts, throw launch' }
   - { name: unit.camera,       kind: unit,    axis: bipeds,   fit: portable, holds: standing and crouched heights }
   - { name: unit.body,         kind: unit,    axis: bipeds,   fit: bound,    holds: 'shapes, seats, first-person arms and graphs' }
-  - { name: weapon.hud,        kind: weapon,  axis: hud,      fit: portable, ladder: true,  holds: the panel and crosshair it draws }
+  - { name: weapon.hud,        kind: weapon,  axis: hud,      fit: portable, ladder: true,  holds: 'the panel and crosshair it draws, the pickup and swap prompts it shows' }
   - { name: weapon.triggers,   kind: weapon,  axis: weapons,  fit: bound,    holds: 'triggers, barrels, charge, heat' }
   - { name: weapon.aim,        kind: weapon,  axis: weapons,  fit: bound,    holds: 'aim assist, magnetism, lock-on' }
   - { name: weapon.melee,      kind: weapon,  axis: weapons,  fit: bound,    holds: the weapon's own blows }

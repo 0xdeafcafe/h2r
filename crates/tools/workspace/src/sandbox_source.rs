@@ -56,6 +56,21 @@ use crate::sandbox::{CameraHeights, CharSwap, Game, Resolved, Swap, Vitality, WE
 use crate::sandbox_health;
 use crate::sandbox_globals::{self as sheets, Copied};
 
+/// The item's prompt strings a weapon takes from its HUD donor
+/// (`item.pickup_message` to `item.switch_to_from_ai_message`, `+0xcc..+0xf0`).
+const WEAPON_PROMPTS: [&str; 10] = [
+    "pickup_message",
+    "swap_message",
+    "pickup_or_dual_wield_message",
+    "swap_or_dual_wield_message",
+    "dual_wield_only_message",
+    "picked_up_message",
+    "singular_quantity_message",
+    "plural_quantity_message",
+    "switch_to_message",
+    "switch_to_from_ai_message",
+];
+
 /// A player unit's HUD interfaces (`bipd`, `unit +0x1a0`).
 const UNIT_HUDS: &str = "unit.hud_interfaces";
 
@@ -1106,11 +1121,37 @@ impl<S: TagSource> SandboxSource<S> {
         let Some(root) = tree.nodes.first_mut().filter(|n| n.bytes.len() >= WEAPON_HUD + 8) else {
             return Err(self.fail(&key, "the weapon's root is too short for its HUD reference"));
         };
-        if sheets::ref_at(root, WEAPON_HUD) == hud {
+        let hud_changed = sheets::ref_at(root, WEAPON_HUD) != hud;
+        if hud_changed {
+            sheets::set_ref(root, WEAPON_HUD, hud.as_ref());
+        }
+        let (tag, prompts_changed) = self.weapon_prompts(tag, &source)?;
+        Ok((tag, hud_changed || prompts_changed))
+    }
+
+    /// `weapon.hud`'s other half: the item's prompt strings (`item +0xcc..
+    /// +0xf0`, [`WEAPON_PROMPTS`]) of the donor. Halo 2's HUD code looks a
+    /// weapon's prompt up in the HUD globals' own `unic` by string id
+    /// (`0x13925f`), so a weapon whose strings name another game's rows
+    /// (Halo 1's routes into its level `hmt `) or none (Halo 3's) draws no
+    /// "Hold X to pick up". The donor's rows exist in that `unic`.
+    fn weapon_prompts(&self, tag: LooseTag, source: &LooseTag) -> Result<(LooseTag, bool)> {
+        let key = tag.key.clone();
+        let theirs = self.rec_of(source)?;
+        let mut rec = self.rec_of(&tag)?;
+        let mut changed = false;
+        for field in WEAPON_PROMPTS {
+            let path = format!("item.{field}");
+            let Some(value) = theirs.at(&path).cloned() else { continue };
+            if rec.at(&path) != Some(&value) {
+                rec.set(&path, value).map_err(|e| self.fail(&key, format!("{path}: {e}")))?;
+                changed = true;
+            }
+        }
+        if !changed {
             return Ok((tag, false));
         }
-        sheets::set_ref(root, WEAPON_HUD, hud.as_ref());
-        Ok((tag, true))
+        Ok((self.tag_of(&key, &tag, &rec)?, true))
     }
 
     /// The HUD globals the level's globals name (interface `+0x110`,
