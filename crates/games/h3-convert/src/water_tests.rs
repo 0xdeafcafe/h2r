@@ -409,4 +409,9 @@ fn a_ripple_definition_reads_its_word_and_its_entries() {
     assert_eq!(ripple_definition("x", &bytes[..4 + 32]).unwrap().entries.len(), 1);
     assert!(ripple_definition("x", &bytes[..8]).is_err());
     assert!(ripple_definition("x", &bytes[..2]).is_err());
+    // A value that is not finite refuses the definition (the map then has
+    // no ripples), never the whole water pack.
+    let mut bad = bytes.clone();
+    bad[4..8].copy_from_slice(&f32::NAN.to_be_bytes());
+    assert!(ripple_definition("x", &bad).is_err());
 }

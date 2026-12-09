@@ -464,6 +464,12 @@ pub fn ripple_definition(name: &str, bytes: &[u8]) -> std::result::Result<Ripple
     if entries.is_empty() {
         return Err(format!("{name}: no entry of eight floats after the header word"));
     }
+    // The layout is read from the evidence, not a tag definition: a value
+    // that is not finite says it is wrong for this tag, so the map gives no
+    // ripples (a named loss) rather than a pack that does not write.
+    if entries.iter().flatten().any(|f| !f.is_finite()) {
+        return Err(format!("{name}: an entry value is not finite (the assumed rwrd layout does not fit this tag)"));
+    }
     Ok(RippleDefinition { name: name.to_owned(), header, entries })
 }
 
