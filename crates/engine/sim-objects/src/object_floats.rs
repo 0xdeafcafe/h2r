@@ -344,9 +344,11 @@ mod tests {
         assert!(vehicle > 0.0 && crate_ > 0.0, "{vehicle} {crate_}");
         assert!(vehicle > crate_, "a denser crate rides lower: {vehicle} {crate_}");
         assert!(biped >= 0.0 && biped < vehicle * 1.0e-3, "no lift for a biped: {biped}");
-        // Wholly under, a floater's lift beats gravity.
+        // Half under (the box is centred on the surface), the lift is the
+        // same submerged share over each density: lift x density matches.
+        assert!((vehicle * VEHICLE_DENSITY - crate_ * CRATE_DENSITY).abs() < 1e-3 * vehicle, "{vehicle} {crate_}");
+        // The lighter vehicle's half-under lift already beats gravity.
         assert!(vehicle / DT > G, "{}", vehicle / DT);
-        assert!(crate_ / DT > G, "{}", crate_ / DT);
         // Drag slows a wading biped, a drop in its speed and none in height.
         let r = resolve(&sources, ObjectKind::Biped, &def(TagFormat::Halo2));
         let moving = tick(&r, &b, [4.0, 0.0, 0.0]);
