@@ -60,6 +60,156 @@ fn the_level_keeps_the_water_under_its_budget() {
     assert_eq!(level_for(10_000_000), 1);
 }
 
+/// A `cells` x `cells` grid of unit squares in the plane z = 0, each two
+/// triangles wound counter-clockwise seen from above, sharing every inner
+/// edge (so the water vertices are shared, as the converter's are).
+fn grid(cells: u32) -> Surface {
+    let side = cells + 1;
+    let vertices = (0..side * side).map(|k| vertex([(k % side) as f32, (k / side) as f32, 0.0])).collect();
+    let mut triangles = Vec::new();
+    for y in 0..cells {
+        for x in 0..cells {
+            let a = y * side + x;
+            triangles.push([a, a + 1, a + side]);
+            triangles.push([a + 1, a + side + 1, a + side]);
+        }
+    }
+    Surface { vertices, triangles, ..Default::default() }
+}
+
+/// The edge of each triangle of a tessellation, keyed by the bits of the
+/// positions it joins, with how many triangles use it; and the signed
+/// area over x and y.
+fn edge_use(v: &[GpuVertex], i: &[u32]) -> (std::collections::HashMap<([u32; 3], [u32; 3]), u32>, f64) {
+    let mut uses = std::collections::HashMap::new();
+    let mut area = 0.0f64;
+    for t in i.chunks(3) {
+        let p: Vec<[f32; 3]> = t.iter().map(|&k| v[k as usize].position).collect();
+        for e in 0..3 {
+            let (a, b) = (p[e].map(f32::to_bits), p[(e + 1) % 3].map(f32::to_bits));
+            *uses.entry(if a < b { (a, b) } else { (b, a) }).or_insert(0) += 1;
+        }
+        let (a, b, c) = (p[0], p[1], p[2]);
+        let cross = f64::from(b[0] - a[0]) * f64::from(c[1] - a[1]) - f64::from(c[0] - a[0]) * f64::from(b[1] - a[1]);
+        assert!(cross > 0.0, "a triangle is wound against its source: {p:?}");
+        area += 0.5 * cross;
+    }
+    (uses, area)
+}
+
+/// Per-edge tessellation by distance never cracks: whatever the eye, every
+/// edge of the result not on the grid's rim is shared by exactly two
+/// triangles (a crack or a T-junction would leave an edge used once), the
+/// triangles keep their winding and they tile the grid (area 16).
+#[test]
+fn per_edge_tessellation_by_distance_has_no_cracks() {
+    let s = grid(4);
+    let on_rim = |p: [u32; 3]| {
+        let (x, y) = (f32::from_bits(p[0]), f32::from_bits(p[1]));
+        (x == 0.0 || x == 4.0 || y == 0.0 || y == 4.0, x, y)
+    };
+    for eye in [[0.2, 0.3, 0.5], [2.0, 2.0, 1.0], [3.9, 0.1, 5.0], [1.0, 3.0, 30.0], [100.0, 0.0, 0.0]] {
+        let (v, i) = edges::tessellate_for(&s, eye, 1.0);
+        assert!(i.iter().all(|&k| (k as usize) < v.len()));
+        let (uses, area) = edge_use(&v, &i);
+        assert!((area - 16.0).abs() < 1e-3, "eye {eye:?}: the triangles cover {area}");
+        for ((a, b), n) in &uses {
+            let (ra, rb) = (on_rim(*a), on_rim(*b));
+            let rim_edge = (ra.1 == rb.1 && (ra.1 == 0.0 || ra.1 == 4.0)) || (ra.2 == rb.2 && (ra.2 == 0.0 || ra.2 == 4.0));
+            assert_eq!(*n, if rim_edge { 1 } else { 2 }, "eye {eye:?}: edge {a:?} {b:?}");
+        }
+    }
+    // The eye near one corner does split unevenly: near edges more than far.
+    let near = edges::edge_factor([0.0, 0.0, 0.0], [1.0, 0.0, 0.0], [0.2, 0.3, 0.5], 1.0);
+    let far = edges::edge_factor([3.0, 3.0, 0.0], [4.0, 3.0, 0.0], [0.2, 0.3, 0.5], 1.0);
+    assert!(near > far && near > 3, "{near} {far}");
+}
+
+/// The two triangles that share an edge with different other edges'
+/// factors still make the shared edge's points alike, bit for bit.
+#[test]
+fn a_shared_edge_has_the_same_points_whatever_the_other_edges_factors() {
+    let s = quad([0.1, 0.37, 0.91, 0.5]);
+    let eye = [-0.1, -0.1, 0.3];
+    let f0 = edges::triangle_factors(&s, [0, 1, 2], eye, 1.0);
+    let f1 = edges::triangle_factors(&s, [3, 2, 1], eye, 1.0);
+    // Edge 1-2 is corner 1 to 2 of the first and 1 to 2 of the second.
+    assert_eq!(f0[1], f1[1]);
+    assert_ne!(f0, f1, "the triangles' other edges differ");
+    let (v, i) = edges::tessellate_for(&s, eye, 1.0);
+    assert_eq!(i.len() / 3, edges::triangles_in(f0) + edges::triangles_in(f1));
+    let on_edge = |p: &GpuVertex| (p.position[0] + p.position[1] - 1.0).abs() < 1e-5;
+    let (first, second) = v.split_at(vertex_count(f0));
+    let mut a: Vec<[u32; 3]> = first.iter().filter(|p| on_edge(p)).map(|p| p.position.map(f32::to_bits)).collect();
+    let mut b: Vec<[u32; 3]> = second.iter().filter(|p| on_edge(p)).map(|p| p.position.map(f32::to_bits)).collect();
+    a.sort_unstable();
+    b.sort_unstable();
+    assert_eq!(a.len() as u32, f0[1] + 1);
+    assert_eq!(a, b);
+}
+
+/// The vertices a triangle of factors `f` makes (`edges::triangle`'s).
+fn vertex_count(f: [u32; 3]) -> usize {
+    let n = f.into_iter().max().unwrap() as usize;
+    let ring: usize = f.iter().map(|&x| x as usize).sum();
+    match n {
+        1 => 3,
+        2 => ring + 1,
+        _ => ring + (n - 2) * (n - 1) / 2,
+    }
+}
+
+/// The counted triangles are the made ones, and past [`edges::REACH`] an
+/// edge is not split.
+#[test]
+fn the_counted_triangles_are_the_made_ones() {
+    let s = grid(3);
+    for eye in [[1.5, 1.5, 0.4], [0.0, 0.0, 3.0], [500.0, 0.0, 0.0]] {
+        for detail in [1.0, 0.25] {
+            let (_, i) = edges::tessellate_for(&s, eye, detail);
+            assert_eq!(i.len() / 3, edges::surface_triangles(&s, eye, detail), "eye {eye:?} detail {detail}");
+        }
+    }
+    assert_eq!(edges::edge_factor([0.0; 3], [10.0, 0.0, 0.0], [0.0, 0.0, 50.0], 1.0), 1);
+    for f in [[1, 1, 1], [2, 1, 1], [2, 2, 2], [3, 3, 3], [4, 4, 4], [15, 1, 7], [15, 15, 15], [5, 2, 9]] {
+        let src: Vec<GpuVertex> = grid(1).vertices.iter().map(GpuVertex::of).collect();
+        let (mut vs, mut is) = (Vec::new(), Vec::new());
+        edges::triangle(&src, [0, 1, 2], f, &mut vs, &mut is);
+        assert_eq!(is.len() / 3, edges::triangles_in(f), "factors {f:?}");
+        assert_eq!(vs.len(), vertex_count(f), "factors {f:?}");
+        assert!(is.iter().all(|&k| (k as usize) < vs.len()));
+        // The triangle is tiled: its area is the source's, 0.5.
+        let (_, area) = edge_use(&vs, &is);
+        assert!((area - 0.5).abs() < 1e-4, "factors {f:?}: area {area}");
+    }
+}
+
+/// The tessellated water of a level stays under its budget: the detail
+/// halves until the triangles fit, an eye far from the water costs
+/// nothing, and the level's own budget is [`TRIANGLE_BUDGET`].
+#[test]
+fn per_edge_tessellation_keeps_the_triangle_budget() {
+    assert_eq!(TRIANGLE_BUDGET, 600_000);
+    let s = [grid(20)];
+    let eye = [10.0, 10.0, 0.5];
+    let base = s[0].triangles.len();
+    let wanted = edges::surface_triangles(&s[0], eye, 1.0);
+    let budget = 1200;
+    assert!(base <= budget && wanted > budget, "fixture: {base} {wanted}");
+    let detail = edges::detail_under(&s, eye, budget);
+    assert!(detail < 1.0);
+    let made = edges::surface_triangles(&s[0], eye, detail);
+    assert!(made <= budget, "{made} over {budget}");
+    let (_, i) = edges::tessellate_for(&s[0], eye, detail);
+    assert_eq!(i.len() / 3, made);
+    // Under the budget the detail is not cut; far away it is not either.
+    assert_eq!(edges::detail_under(&s, eye, 10_000_000), 1.0);
+    assert_eq!(edges::detail_for(&s, [1000.0, 0.0, 0.0]), 1.0);
+    assert_eq!(edges::detail_for(&[], eye), 1.0);
+    // Triangles over the budget even untessellated: the search ends.
+    assert!(edges::detail_under(&s, eye, 10) < 1e-6);
+}
+
 fn look() -> Look {
     let mut params = [0.0; param::COUNT];
     params[param::SLOPE_XFORM..param::SLOPE_XFORM + 4].copy_from_slice(&[2.0, 2.0, 0.0, 0.0]);

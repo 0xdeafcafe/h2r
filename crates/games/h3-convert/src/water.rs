@@ -5,6 +5,7 @@
 //! | Halo 3 | Pack |
 //! |---|---|
 //! | a cluster mesh's water parts (`is_water_surface`) and its water vertex stream ([`geometry::Mesh::water`]) | a [`Surface`] per part: its triangles over the vertices they name, each with its nine water values; the part leaves the structure ([`split`]) |
+//! | an instance mesh's water parts | the same, then moved by the placement ([`place`]) |
 //! | `rmw ` categories | [`Options`]; a pick no decode covers refuses the look ([`ACCEPTED`]) |
 //! | `postprocess[0]` float constants | [`Look::params`] by name ([`look`]) |
 //! | `parameters[].animated_parameters` whose function moves (its first two values differ) | the periods of `time_warp`, `time_warp_aux`; the scroll a second of the slope, foam and foam detail maps' offsets (**S**: every function read as a ramp from its first to its second value over its period); another moving one is named |
@@ -22,6 +23,7 @@ use h3_map::{H3Map, TagId};
 use h3_tags::shader::map_key;
 
 use crate::geometry::{self, MeshDef};
+use crate::structure::Placement;
 use crate::{Result, invalid};
 
 /// The water render method group.
@@ -114,6 +116,32 @@ pub fn split(
         out.push(WaterSurface { method: method(part.material), surface: Surface { look: 0, page, cluster, vertices, triangles } });
     }
     Ok(out)
+}
+
+/// Moves instance `surfaces` (from [`split`] over a definition's mesh) to
+/// the placement `place`, as the placement bakes the instance's other
+/// parts: positions by [`Placement::point`], the frame turned by its basis,
+/// the depth below the surface (water value 1) and the scale. A mirrored
+/// basis (a negative determinant) turns each triangle's winding back. The
+/// amplitude and the shape coordinates (water values 0, 6, 7) stay as
+/// stored (**S**: the definition's own).
+pub fn place(surfaces: &mut [WaterSurface], place: &Placement) {
+    let [f, l, u] = place.basis;
+    let det = f[0] * (l[1] * u[2] - l[2] * u[1]) - f[1] * (l[0] * u[2] - l[2] * u[0]) + f[2] * (l[0] * u[1] - l[1] * u[0]);
+    for s in surfaces {
+        for v in &mut s.surface.vertices {
+            v.position = place.point(v.position);
+            v.normal = place.direction(v.normal);
+            v.tangent = place.direction(v.tangent);
+            v.binormal = place.direction(v.binormal);
+            v.water[1] *= place.scale;
+        }
+        if det < 0.0 {
+            for t in &mut s.surface.triangles {
+                t.swap(1, 2);
+            }
+        }
+    }
 }
 
 /// One animated value of a render method: its parameter, its type

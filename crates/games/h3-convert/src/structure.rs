@@ -324,7 +324,7 @@ pub struct Converted {
     /// What the collision could not carry.
     pub losses: Losses,
     /// Each stream the render meshes name that the conversion does not
-    /// carry (PRT, an instance's water: [`geometry::Mesh::left_out`]), with the pieces
+    /// carry (PRT: [`geometry::Mesh::left_out`]), with the pieces
     /// (cluster meshes and placements) whose mesh names it: named losses.
     pub left_out: BTreeMap<String, usize>,
     /// Definitions added as scaled copies for the collidable placements
@@ -873,15 +873,17 @@ pub fn convert<R: Read + Seek>(set: &mut MapSet<R>, bsp: usize, prefix: &str) ->
         } else {
             None
         };
-        let m = geometry::decode_mesh(&buffers, mesh(d.mesh)?, Some(k), uv)?;
+        let mut m = geometry::decode_mesh(&buffers, mesh(d.mesh)?, Some(k), uv)?;
         structure_streams(&m, &mut left_out);
-        if !m.water.is_empty() {
-            // The water pack holds the clusters' water: an instance's
-            // keeps its parts, drawn untessellated as their material.
-            *left_out.entry("an instance's water streams: its water parts draw untessellated; not carried".to_owned()).or_default() += 1;
-        }
         let cluster = cluster_of(&cluster_boxes, p.sphere.0);
         let tex = lit_instances.get(i).copied().filter(|&t| t >= 0);
+        // The instance's water parts join the water pack, moved by the
+        // placement, like a cluster's (docs/games/h3/geometry.md,
+        // "Instanced geometry").
+        let method = |k: i16| render_method_path(k);
+        let mut placed = crate::water::split(&mut m, mesh(d.mesh)?, cluster, tex.map(|t| t as u32), &method)?;
+        crate::water::place(&mut placed, p);
+        water.extend(placed);
         let per_vertex = if tex.is_none() { vertex_lit.get(&i).copied() } else { None };
         add(Source::Instance(i), cluster, m, Some(p), tex, per_vertex, &mut pieces)?;
     }

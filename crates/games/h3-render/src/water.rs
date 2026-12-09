@@ -198,6 +198,7 @@ pub fn draw(
         .looks()
         .map(|(l, curves)| native_render::water::look_block(l, time, exposure, mode, [eye[0], eye[1], eye[2]], curves))
         .collect();
+    water.retessellate(&t.device, [eye[0], eye[1], eye[2]]);
     let frame = bytemuck::cast_slice(&native_render::family::frame_bytes(view)).to_vec();
     let lights = crate::lights::bytes(&crate::lights::current(), [eye[0], eye[1], eye[2]], None, false, crate::day::Day::now(false));
     water.encode(t, frame, lights, blocks, visible)
