@@ -38,6 +38,7 @@ A world material with no layer-16 pass (a template whose layers omit 16) has not
 
 - The layer-16 items are the scene list's structure and object items with bit 16 set. Every shader with a layer-16 pass has them: 16,668 resolved `(lod, layer)` passes on the disc's 30 maps, against layer 3's 16,622. The fog pass is a per-material pass like the lightmap one, drawn where the same geometry drew in layer 3.
 - Retail pool templates (`water_pool`, `water_pool_static`) have a sorted layer-15 pass.
+- The ocean's grid and the layer-15 pool parts draw through the neutral water stage when the Halo 2 water reader made them (`Ready::h2_water`; [water.md](../water.md), "Halo 2"): the ocean's retail grid draw is skipped and the covered pool parts leave the sorted list. A surface the reader could not make draws as below.
 - Layer 6 selects `water_edge_blend` on Old Mombasa and Zanzibar. The static ocean and opaque water templates select layer 3.
 - Layers 18 and 19 (111 and 30 passes) belong to the active-camouflage materials and layer 21 (6 passes) to the hologram. Their items are object render records, stage 2's.
 

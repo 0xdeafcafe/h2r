@@ -125,6 +125,41 @@ fn ocean_shader_of(view: &TagView<'_>) -> Result<OceanShader, Error> {
     Ok(if shader == u32::MAX { OceanShader::NoShader } else { OceanShader::Shader(TagId(shader)) })
 }
 
+/// The first water definition's height and colour: what a water surface
+/// that stands in for the ocean's grid is made at. The reflection pass
+/// `0x0003bd00` reads them as `+0x84` (the height, a float) and `+0x58`
+/// (the colour, three floats from 0 to 1).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct OceanLevel {
+    pub height: f32,
+    pub colour: [f32; 3],
+}
+
+const OCEAN_HEIGHT: usize = 0x84;
+const OCEAN_COLOUR: usize = 0x58;
+
+/// The height and colour of the BSP's first water definition, `None` for
+/// a BSP with no water.
+pub fn ocean_level<R: Read + Seek>(map: &mut Map<R>, bsp: TagId) -> Result<Option<OceanLevel>, Error> {
+    let location = map.tag(bsp)?.location.ok_or("BSP has no payload")?;
+    let bytes = map.read_tag_bytes(bsp)?;
+    ocean_level_of(&TagView::new(&bytes, location.address))
+}
+
+fn ocean_level_of(view: &TagView<'_>) -> Result<Option<OceanLevel>, Error> {
+    let word = |b: &[u8], o: usize| u32::from_le_bytes([b[o], b[o + 1], b[o + 2], b[o + 3]]);
+    let float = |b: &[u8], o: usize| f32::from_bits(word(b, o));
+    let pair = view.at(0x214, 8)?;
+    if word(pair, 0) as i32 <= 0 {
+        return Ok(None);
+    }
+    let definition = view.range(word(pair, 4), (OCEAN_HEIGHT + 4) as u64)?;
+    Ok(Some(OceanLevel {
+        height: float(definition, OCEAN_HEIGHT),
+        colour: std::array::from_fn(|i| float(definition, OCEAN_COLOUR + 4 * i)),
+    }))
+}
+
 /// The ocean's geometry: the first water definition's section, read from
 /// the map's raw block. Retail draws it at `0x0003c598`,
 /// `0x0001c8a0(8, [geometry + 0x24], [geometry + 0x20])` (`0x003fafa0`, a
@@ -676,6 +711,24 @@ mod tests {
         assert!(none.found() && !OceanShader::NoWater.found(), "a definition is found whatever its shader");
         put(&mut bytes, 0x218, AT + 0x23c);
         assert!(ocean_shader_of(&TagView::new(&bytes, AT)).is_err(), "past the payload");
+    }
+
+    #[test]
+    fn the_ocean_level_is_the_first_definitions_height_and_colour() {
+        const AT: u32 = 0x1000;
+        let mut bytes = vec![0u8; 0x300];
+        let put = |b: &mut Vec<u8>, o: usize, v: u32| b[o..o + 4].copy_from_slice(&v.to_le_bytes());
+        assert_eq!(ocean_level_of(&TagView::new(&bytes, AT)).unwrap(), None, "no definitions");
+        put(&mut bytes, 0x214, 1);
+        put(&mut bytes, 0x218, AT + 0x220);
+        put(&mut bytes, 0x220 + OCEAN_HEIGHT, 12.5f32.to_bits());
+        for (i, c) in [0.25f32, 0.5, 0.75].into_iter().enumerate() {
+            put(&mut bytes, 0x220 + OCEAN_COLOUR + 4 * i, c.to_bits());
+        }
+        let level = ocean_level_of(&TagView::new(&bytes, AT)).unwrap().unwrap();
+        assert_eq!(level, OceanLevel { height: 12.5, colour: [0.25, 0.5, 0.75] });
+        put(&mut bytes, 0x218, AT + 0x2fc);
+        assert!(ocean_level_of(&TagView::new(&bytes, AT)).is_err(), "a definition past the payload");
     }
 
     /// A BSP at `0x1000` whose one water definition (at `+0x240`) names a

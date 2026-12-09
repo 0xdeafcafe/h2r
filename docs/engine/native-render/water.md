@@ -1,7 +1,7 @@
 # Water surfaces
 
 Status: Partly built. Halo 3's water (`rmw `) draws: tessellated, displaced, refracting, reflecting, foamed, lit by the view's dynamic lights and under the level's atmosphere. The underwater view draws (the eye under a surface); the ripple pass is not drawn. Not checked in a running game yet.
-Code: `crates/engine/native-render/src/water/` (`mod.rs` tessellation and the look block, `edges.rs` per-edge tessellation, `under.rs` the underwater stage, `water.wgsl`, `gpu.rs`, `reference.rs`, `sim.rs` the waves for the simulation), `crates/engine/sim-core/src/water.rs` (the clock, the wave maths and the query), `h3/water.rs` (the Halo 3 adapter), `crates/formats/level-packs/src/water_pack.rs`, `crates/games/h3-convert/src/water.rs`. Tests: `water/tests.rs`, `water/under_tests.rs`, `h3-convert/src/water_tests.rs`, `water_pack.rs`.
+Code: `crates/engine/native-render/src/water/` (`mod.rs` tessellation and the look block, `edges.rs` per-edge tessellation, `under.rs` the underwater stage, `water.wgsl`, `gpu.rs`, `reference.rs`, `sim.rs` the waves for the simulation), `crates/engine/sim-core/src/water.rs` (the clock, the wave maths and the query), `h3/water.rs` (the Halo 3 adapter), `crates/extensions/game-render/src/native_h2_water/` and `native_h2_water_glue.rs` (the Halo 2 reader and glue), `crates/formats/level-packs/src/water_pack.rs`, `crates/games/h3-convert/src/water.rs`. Tests: `water/tests.rs`, `water/under_tests.rs`, `h3-convert/src/water_tests.rs`, `water_pack.rs`.
 Switch: the Reflections row (`H2_REFLECTIONS`), listed in [switches.md](../../runtime/switches.md).
 
 A game-neutral water renderer: a BSP's water surfaces and their looks come from a water pack beside the map, are tessellated at load, displaced by the look's wave arrays in the vertex stage, and shaded in one pass that reads a copy of the scene behind. The maths is Halo 3's water shader ported from its retail microcode; nothing in `water/` names a game, so Halo 1 and Halo 2 water can feed it a pack and a light. The surface reflects the look's cube, or under Reflections Planar and Full the frame's own mirrors and probe.
@@ -37,6 +37,23 @@ A look's arrays and cube are pack textures with their square slices stacked down
 `h3_convert::structure::convert` takes each cluster mesh's water parts out of the sections (`water::split`): each part's triangles over the vertices they name, each vertex with the nine floats of its water vertex (`geometry::Mesh::water`, from declaration 27 through declaration 26's corners). The import writes the pack (`cmd-h1::h3_store_import::water_pack`) with one look per `rmw ` method (`water::look`), and the texture pack gains the looks' maps (`textures::map_paths`, `water::texture`). An instance mesh's water parts are taken out the same way and moved by the placement (`water::place`: positions by the placement's scale, basis and position, the frame turned by the basis, the depth below the surface (water value 1) scaled, the winding turned for a mirrored basis; the amplitude and the shape coordinates stay as stored, **S**), so they draw, light and register simulation wave bodies like a cluster's.
 
 `water::ACCEPTED` lists the picks the decode covers; another refuses the look by name and its surfaces are left out, named. `watercolor` `pure` draws the flat `water_color_pure` in place of the colour map and `bankalpha` `paint` takes the bank from the colour map's alpha ([notes/2026-12-06-water-shader-evidence.md](../../games/h3/notes/2026-12-06-water-shader-evidence.md), "Options of the other maps").
+
+### Halo 2
+
+A Halo 2 map's ocean and pools draw through the same stage, always on (no switch): the tag reader is `crates/extensions/game-render/src/native_h2_water/` (`look.rs`, `surface.rs`, `pack.rs`; plain data, tests on synthetic tags) and its world and GPU side `native_h2_water_glue.rs`. The glue runs in the world's load for a BSP with no Halo 3 water pack (`native_world_glue`), binds the result as the level's water, registers its bodies with the wave query (`water::sim::register`), and keeps what retail draws no more in `Ready::h2_water` (`Covers`).
+
+| Halo 2 | Water |
+|---|---|
+| ocean definition (`sbsp +0x214`): height `+0x84`, colour `+0x58` (`native_render::load::ocean_level`) | one flat plane at the height over the BSP's bounds and 2,500 units past them, the colour the look's flat colour |
+| a `water_pool` part (layer 15, `water_gpu::sorted_pool`) | one surface per material of its parts' triangles, their uv and tangent frame |
+| the pass's stage 0 (the ripple bump) | the slope array's one slice; the main and aux ripples are that slice at two scales, the aux scrolling |
+| stage 1 | a cube bitmap is the environment cube; a 2D bitmap or the ocean's mirror target is none, the Reflections modes' mirrors stand in |
+| vertex constant `c[20]` | the transforms' scale |
+| stages 2 and 3, the refraction copy and the Fresnel ramp | not read: the stage copies the scene itself and the look's coefficient is the Fresnel |
+
+There are no displacement maps: the displacement array is one flat slice with range 0, so the surface does not move and the simulation reads a flat body. A vertex's depth is far and the bank comes from the scene's depth. The light is one constant (the frame's fog pass draws Halo 2's atmosphere; dynamic lights are not read). **S**: the look's values are Halo 3 Valhalla's with the cube's sun-spot cut and coefficient set for a low-range cube; the ripple bump and the cube's face order are taken as they decode.
+
+A shader or part that does not read (no ripple bitmap, a ripple that is not square, a part that is not whole triangles) is a gap, logged once as `water h2: <cause>`, and that surface draws as retail does: the grid through `native_ocean_glue`, the pool parts through the sorted list (`Covers::uncovered`). The edge blend (layer 6) stays retail's. Tests: `game-render` `native_h2_water::tests`, `native_h2_water_glue::tests`, `native_render::load` `the_ocean_level_is_the_first_definitions_height_and_colour`.
 
 ### Tessellation
 
