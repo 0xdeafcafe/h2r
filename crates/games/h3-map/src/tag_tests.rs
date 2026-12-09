@@ -15,14 +15,14 @@ fn fourcc(s: &str) -> FourCc {
 /// and decal systems, the custom shaders (`rmcs`), the globals' materials, the
 /// bipeds' layouts (`bipd`, `hlmt`, the globals' player blocks) and the devices
 /// (`mach`, `ctrl`).
-const GROUPS: [&str; 45] = [
+const GROUPS: [&str; 47] = [
     "bitm", "sbsp", "sLdT", "scnr", "mode", "rmsh", "rmtr", "rmd ", "rmhg", "rmw ", "rmt2", "rmdf", "rmop", "pixl", "vtsh", "skya",
     "coll", "phmo", "scen", "lsnd", "snd!", "ugh!", "snde", "cfxs", "chdt", "chgd", "weap", "eqip", "proj", "jpt!", "jmad",
-    "vehi", "ssce", "rmfl", "rmcs", "decs", "ligh", "foot", "effe", "matg", "bipd", "hlmt", "mach", "ctrl", "prt3",
+    "vehi", "ssce", "rmfl", "rmcs", "decs", "ligh", "foot", "effe", "matg", "bipd", "hlmt", "mach", "ctrl", "prt3", "lswd", "mffn",
 ];
 
 /// Groups Guardian has no tag of.
-const NOT_ON_GUARDIAN: [&str; 6] = ["rmfl", "rmw ", "ssce", "rmcs", "mach", "ctrl"];
+const NOT_ON_GUARDIAN: [&str; 8] = ["rmfl", "rmw ", "ssce", "rmcs", "mach", "ctrl", "lswd", "mffn"];
 
 struct Mem {
     base: u32,
@@ -401,6 +401,41 @@ fn disc_multiplayer_custom_shaders_read_and_write_back_to_their_bytes() {
     }
     eprintln!("{count} custom shaders");
     assert!(count > 0, "no multiplayer map has a custom shader");
+}
+
+/// Deadlock's leaf system and Zanzibar's muffins read through the `lswd` and
+/// `mffn` definitions and write back to their bytes (the survey of
+/// docs/games/h3/notes/2026-12-06-seven-maps-survey.md finds one of each).
+#[test]
+#[ignore = "reads the Halo 3 disc ($H3_ISO)"]
+fn disc_every_leaf_system_and_muffin_reads_and_writes_back_to_its_bytes() {
+    let maps = ["chill", "construct", "cyberdyne", "deadlock", "guardian", "isolation", "riverworld", "salvation", "shrine", "snowbound", "zanzibar"];
+    let (mut leaves, mut muffins) = (0usize, 0usize);
+    for map in maps {
+        let Some(img) = image() else { return };
+        let mut m = disc::open_map(img, &format!("maps/{map}.map")).unwrap();
+        for code in ["lswd", "mffn"] {
+            for id in m.tags_of_group(fourcc(code)) {
+                let name = format!("{map}: {code} {}", m.tag_name(id).unwrap_or("?"));
+                let tag = m.read_typed(id).unwrap_or_else(|e| panic!("{name}: {e}"));
+                let root_len = tag.def.root.size as usize;
+                assert_eq!(tag.root_bytes().unwrap(), m.read_tag_addr(tag.addr, root_len).unwrap(), "{name}: root");
+                for seg in tag.segments().unwrap() {
+                    let want = m.read_tag_addr(seg.addr, seg.bytes.len()).unwrap();
+                    assert!(want == seg.bytes, "{name}: segment at {:#x}+{:#x}", seg.addr, seg.bytes.len());
+                }
+                if code == "lswd" {
+                    assert!(tag.root.block("leaf_types").is_some(), "{name}");
+                    leaves += 1;
+                } else {
+                    assert!(tag.root.block("muffin_types").is_some(), "{name}");
+                    muffins += 1;
+                }
+            }
+        }
+    }
+    eprintln!("{leaves} leaf systems, {muffins} muffins");
+    assert!(leaves > 0 && muffins > 0, "the survey found a leaf system on deadlock and muffins on zanzibar");
 }
 
 #[test]

@@ -1,0 +1,31 @@
+# leaf_system: Halo 3 (Xbox 360) tag layout, big-endian. Offsets are bytes into the element.
+# Names and layout from Assembly's retail Halo 3 plugin, not yet proven on retail data (no disc read; the round trip is the disc test `disc_every_leaf_system_and_muffin_reads_and_writes_back_to_its_bytes`);
+# made by scripts/h3-plugin-to-def.py. Bytes no field names are raw spans.
+group lswd 0x58 leaf_system
+  0x0 flags32 flags 0=collides_structure 1=collides_objects 2=collides_water 3=affected_by_explosions
+  0x4 stringid marker_attach_name
+  0x8 tagref bitmap_sprite_plate
+  0x18 rangef emission_rate
+  0x20 f32 lifetime
+  0x24 rangef wind
+  0x2c f32 wind_scale
+  0x30 f32 time_scale
+  0x34 rangef fade_distance
+  0x3c f32 emissions_sphere_radius
+  0x40 f32 movement_cylinder_radius
+  0x44 f32 fade_in_time
+  0x48 f32 fade_out_time
+  0x4c block leaf_types 0x3c
+    0x0 i16 bitmap_sprite_index
+    0x4 f32 frequency
+    0x8 f32 mass
+    0xc rangef geometry_scale
+    0x14 f32 flitteriness
+    0x18 f32 flitteriness_swing_arm_length
+    0x1c f32 flitteriness_scale
+    0x20 f32 flitteriness_speed
+    0x24 f32 flitteriness_leaves_phase
+    0x28 f32 tumble_scale
+    0x2c f32 rotation_scale
+    0x30 f32 starting_velocity
+    0x34 rangef air_friction_xyz

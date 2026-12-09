@@ -30,8 +30,8 @@ Nothing else found that would refuse a level: every map has one `sbsp`, one sky,
 |---|---|---|
 | `rmcs` (custom shader) | construct 1 (not on the level), deadlock 2 (on the level) | no native family: placeholder, named error |
 | `ctrl` controls | deadlock 2, zanzibar 1 | placed as machines, named ("does not operate") |
-| `lswd` | deadlock 1 | no converter; not referenced by any step |
-| `mffn` | zanzibar 1 | no converter |
+| `lswd` | deadlock 1 | a named loss (`CONVERTER` 94, `h3_convert::ambient`, [objects.md](../objects.md), "Leaf systems and muffins") |
+| `mffn` | zanzibar 1 | a named loss (the same) |
 | `char` (+14 `styl`) | isolation 2 | AI characters: `halo3.sandbox.yaml` `characters` rows are `none`; not placed |
 | Water look options `bankalpha=paint`, `watercolor=pure` | deadlock, zanzibar | refused, see 2 |
 | Teams 2-7 on spawns | deadlock, zanzibar, isolation | see 5 |

@@ -1,0 +1,28 @@
+# muffin: Halo 3 (Xbox 360) tag layout, big-endian. Offsets are bytes into the element.
+# Names and layout from Assembly's retail Halo 3 plugin, not yet proven on retail data (no disc read; the round trip is the disc test `disc_every_leaf_system_and_muffin_reads_and_writes_back_to_its_bytes`);
+# made by scripts/h3-plugin-to-def.py. Bytes no field names are raw spans.
+group mffn 0x38 muffin
+  0x0 tagref render_model
+  0x10 block render_model_permutation_names 0x4
+    0x0 stringid name
+  0x1c i32 render_model_permutation_name_valid_count
+  0x20 block muffin_markers 0x8
+    0x0 stringid name
+    0x4 i16 muffinage_chance
+    0x6 flags16 allowed_muffin_types 0=index_0 1=index_1 2=index_2 3=index_3 4=index_4 5=index_5 6=index_6 7=index_7 8=index_8 9=index_9 10=index_10 11=index_11 12=index_12 13=index_13 14=index_14 15=index_15
+  0x2c block muffin_types 0x70
+    0x0 i16 mesh_index
+    0x2 flags16 flags 0=disable_for_debug 1=jump_to_marker_on_transition
+    0x4 rangef spawn_delay
+    0xc rangef random_scale
+    0x14 dataref function
+    0x28 f32 growth_time
+    0x2c dataref periodic_noise_function
+    0x40 f32 jiggle
+    0x44 f32 jiggle_spring_length
+    0x48 f32 jiggle_spring_strength
+    0x4c f32 jiggle_velocity_damp
+    0x50 f32 jiggle_max_velocity
+    0x54 rangef lifetime
+    0x5c f32 immortality_chance
+    0x60 tagref death_effect

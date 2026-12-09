@@ -1,7 +1,7 @@
 # Halo 3 scenery, devices and sky as Halo 2 objects
 
 Status: Partly built (slice 8 of [import.md](import.md)). Scenery, machines, controls (on their `ctrl`), device groups, crates and the sky convert and are placed, static or visible-only; Guardian plays with them. An object whose shape is only in its physics model collides through a `coll` built from that model's solid shapes. Graphs convert. Man cannons and lifts do not push. Device behaviour and Halo 3 crate physics are left out by name. Disc tier not run in full.
-Code: `crates/games/h3-convert/src/objects.rs` (`convert_object`, `crate_physics`, `convert_sky`), `h3-convert/src/physics_shapes.rs` (`read_shapes`, `convex_faces`, `to_collision`, `collision_from_physics`), `h3-convert/src/model.rs` (`read`, `to_halo1`, `convert`), `h3-convert/src/atmosphere.rs`, `crates/apps/cmd-h1/src/h3_store_level.rs` (`object_step`), `crates/extensions/game-render/src/native_objects_glue/sky.rs`, `crates/games/h3-render/src/objects.rs` (`SkyStage`). Tests: `h3-convert/src/{objects_tests,physics_shapes_tests,model_tests,scenario_tests}.rs`, `cmd-h1/src/{h3_store_level_tests,h3_store_import_tests}.rs`.
+Code: `crates/games/h3-convert/src/objects.rs` (`convert_object`, `crate_physics`, `convert_sky`), `h3-convert/src/physics_shapes.rs` (`read_shapes`, `convex_faces`, `to_collision`, `collision_from_physics`), `h3-convert/src/model.rs` (`read`, `to_halo1`, `convert`), `h3-convert/src/atmosphere.rs`, `h3-convert/src/ambient.rs` (`losses`), `crates/apps/cmd-h1/src/h3_store_level.rs` (`object_step`), `crates/extensions/game-render/src/native_objects_glue/sky.rs`, `crates/games/h3-render/src/objects.rs` (`SkyStage`). Tests: `h3-convert/src/{objects_tests,physics_shapes_tests,model_tests,scenario_tests}.rs`, `cmd-h1/src/{h3_store_level_tests,h3_store_import_tests}.rs`.
 Switch: none. Evidence: [notes/2026-12-05-objects-evidence.md](notes/2026-12-05-objects-evidence.md), [notes/2026-12-06-sky-evidence.md](notes/2026-12-06-sky-evidence.md).
 
 The level step converts every object a scenery, machine, control or crate placement names, and the scenario's sky, into Halo 2 tags under `halo3\` before the scenario places them. What does not convert, or converts without a part, is a named error.
@@ -182,6 +182,17 @@ The authored `[fog]` is not seeded from `skya`. Retail draws the level's surface
 | `crates` outside `objects\multi\` | crates `+0x328` (`0x4c`), palette `+0x330`; one converted as `scen` goes to scenery | as above, type 11 (6 as scenery) |
 | `skies` | skies `+0x08` (8) | the `sky ` reference |
 
+### Leaf systems and muffins
+
+A map's leaf systems (`lswd`: Deadlock has one) and muffins (`mffn`: Zanzibar has one) are read by the level step (`h3_store_level`, after the materials; `h3_convert::ambient::losses`) and each is one named loss under its own key. Neither is written as a Halo 2 tag. Layouts: `h3-map` `defs/lswd.txt` and `defs/mffn.txt`, from Assembly's retail Halo 3 plugins; round trip on retail data not yet run (`disc_every_leaf_system_and_muffin_reads_and_writes_back_to_its_bytes`).
+
+| Halo 3 | What it is | Nearest Halo 2 | Why it is not written |
+|---|---|---|---|
+| `lswd` leaf system | sprites (one plate bitmap, N leaf types) emitted in a sphere round a marker, blown by wind, with flutter, tumble, mass, air friction, collision (structure, objects, water) and fade | `weat` weather system | a `weat` is a view-sized sheet of plates the structure sets per cluster through its weather palette (`sbsp+0x84`, left empty by the structure step, [structure-bsp.md](../../formats/tags/structure-bsp.md)); it has none of the per-leaf motion, so the leaves would be a different effect, and the tag that names the leaf system is not read |
+| `mffn` muffin | extra meshes of a render model, put on its markers by chance, that grow on a function, spring, jiggle and die on a timer (optionally with a death effect) | none | Halo 2 has no model attachment that grows from a marker, springs or dies; an effect or sound attachment is a point, not a mesh |
+
+The loss text carries the tag's counts (leaf types, markers, jiggling types, death effects), its sprite plate or render model and, for a leaf system, the marker, rates, wind, radii and collision flags. The console folds every leaf system into one kind and every muffin tag into another ([import.md](import.md), "Losses"). Tests: `h3-convert/src/ambient_tests.rs`; disc tier `disc_the_leaf_systems_and_muffins_are_each_one_named_loss` (`$H3_ISO`).
+
 ## Rules and limits
 
 | Left out | Named error |
@@ -200,6 +211,7 @@ The authored `[fog]` is not seeded from `skya`. Retail draws the level's surface
 | Placement flags past bit 0, `game_engine_flags`, `symmetric_placement` | on the placement; placed in every game |
 | Decals | not objects: projected onto the structure and drawn by the decal family ([decals.md](decals.md)) |
 | Sound scenery, giants and bipeds, effect scenery | each with its reason ([scenario.md](scenario.md)) |
+| Leaf systems (`lswd`), muffins (`mffn`) | `leaf system not converted: ...`, `muffins not converted: ...`, each on its own tag ("Leaf systems and muffins") |
 
 `h3_store_level::losses_key` records the losses of a tag the level reaches under `halo3\<scenario path>\objects.scnr` (they would refuse the level on their own key), each naming its tag. An object that fails to convert is not placed; its error is under its Halo 3 key.
 

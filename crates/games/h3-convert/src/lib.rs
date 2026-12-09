@@ -54,6 +54,8 @@
 //!   items as a Halo 2 `scnr` (docs/games/h3/scenario.md).
 //! - [`decals`]: the scenario's decals projected onto the structure's
 //!   triangles, drawn by the decal family (docs/games/h3/decals.md).
+//! - [`ambient`]: leaf systems (`lswd`) and muffins (`mffn`), read and named
+//!   as losses (docs/games/h3/objects.md, "Leaf systems and muffins").
 //!
 //! No game data is in this crate or its tests: the unit tests build invented
 //! buffers and BSPs, and the disc tests (the disc tier) read `$H3_ISO`.
@@ -64,6 +66,7 @@
 tag_defs_data::install_for_tests!();
 
 pub mod acoustics;
+pub mod ambient;
 pub mod animation;
 pub mod bake;
 pub mod characters;

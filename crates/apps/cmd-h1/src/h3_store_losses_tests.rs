@@ -63,3 +63,27 @@ fn the_file_lists_every_loss_and_a_run_replaces_only_its_levels() {
     assert!(!next.contains("isolation"), "{next}");
     assert!(next.contains("halo3\\s4@none.rmsh"), "{next}");
 }
+
+/// Every leaf system is one kind and every muffin tag another, whatever
+/// their numbers (`h3_convert::ambient`).
+#[test]
+fn leaf_systems_and_muffins_are_one_kind_each() {
+    use h3_convert::ambient::{LeafSystem, Muffin};
+    let leaf = |types, wind| LeafSystem {
+        marker: String::new(),
+        bitmap: "levels\\x\\leaf".into(),
+        leaf_types: types,
+        emission_rate: [1.0, 2.0],
+        lifetime: 5.0,
+        wind: [0.0, wind],
+        wind_scale: 1.0,
+        emission_radius: 4.0,
+        movement_radius: 9.0,
+        flags: vec![],
+    };
+    let muffin = |types| Muffin { render_model: "m".into(), markers: 2, types, with_death_effect: 0, jiggling: 1 };
+    assert_eq!(kind_of(&leaf(3, 1.5).loss()), kind_of(&leaf(9, 0.25).loss()));
+    assert_eq!(kind_of(&muffin(2).loss()), kind_of(&muffin(7).loss()));
+    assert_ne!(kind_of(&leaf(3, 1.5).loss()), kind_of(&muffin(2).loss()));
+    assert!(!is_placement(&leaf(3, 1.5).loss()) && !is_structural(&muffin(2).loss()));
+}
