@@ -22,7 +22,7 @@ use crate::volumes::GridCamera;
 pub const NAME: &str = "volumes";
 
 /// The slots before a view's sorted transparents (the particles' anchor).
-fn before_transparents(slot: Slot) -> bool {
+pub(super) fn before_transparents(slot: Slot) -> bool {
     matches!(slot, Slot::Opaque | Slot::AfterOpaque | Slot::AfterLights)
 }
 
@@ -67,6 +67,9 @@ pub(crate) fn plan(ops: &[FrameOp], cameras: &Cameras, scene: &Arc<FrameScene>, 
         let Some(rect) = guest_rect(&camera) else { continue };
         let lights = if sky_only { Vec::new() } else { lights_of(scene, &choice, view) };
         let planar = cameras.view_fog(view).as_ref().and_then(crate::volumes::planar_row);
+        if !sky_only {
+            crate::volumes::note_planned(view);
+        }
         out.push((index, SlotAt { slot: Slot::AfterLights, view }, Box::new(VolumesStage { view, camera, rect, cut, lights, planar, sky_only })));
     }
     out

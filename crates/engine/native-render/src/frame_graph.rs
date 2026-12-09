@@ -321,6 +321,20 @@ pub(crate) fn last_stages(ops: &[FrameOp], keep: impl Fn(Slot) -> bool) -> Vec<(
     out
 }
 
+/// The op each game view's clouds follow, with the view: the view's last
+/// stage before its sorted transparents (the anchor of the air,
+/// [`volumes::before_transparents`]), so the clouds are in the scene's
+/// colour before the air, the transparents, the screen effects, the
+/// cinematic grade and bloom (all of the transparents slot or later), and
+/// before Edge and Glamour. A view with no stage there takes its last stage.
+pub(crate) fn cloud_anchors(ops: &[FrameOp]) -> Vec<(usize, u8)> {
+    let early = last_stages(ops, volumes::before_transparents);
+    last_stages(ops, Slot::in_game_view)
+        .into_iter()
+        .map(|(last, view)| (early.iter().find(|(_, v)| *v == view).map_or(last, |(i, _)| *i), view))
+        .collect()
+}
+
 /// The graph's own stages, by the index of the op they follow, in the
 /// order they draw there.
 fn graph_stages(
@@ -1872,7 +1886,7 @@ impl<'a, 'g> Stepped<'a, 'g> {
         if clouds.is_none() {
             crate::cloud_shadow::note_layer(0.0, 0.0);
         }
-        let cloud_views = if clouds.is_some() { last_stages(ops, Slot::in_game_view) } else { Vec::new() };
+        let cloud_views = if clouds.is_some() { cloud_anchors(ops) } else { Vec::new() };
         // Glamour grades the scene after that, at the same place.
         let grade_after = (options.glamour == Glamour::On)
             .then(|| last_stages(ops, Slot::in_game_view).into_iter().map(|(i, _)| i).max())
@@ -1928,9 +1942,10 @@ impl<'a, 'g> Stepped<'a, 'g> {
         for p in &probes {
             self.walk.probe(ops, p, self.lake_clear, view);
         }
-        for (slot, mut stage) in self.extra.remove(&i).unwrap_or_default() {
-            self.walk.stage(slot, &mut *stage, view);
-        }
+        // The clouds draw first among the graph's stages here: ahead of the
+        // air (`volumes`), the particles and every transparent, which lie
+        // over them, and ahead of the guest's screen effects, the cinematic
+        // grade, bloom and Glamour, which grade the sky and the clouds alike.
         if let Some(look) = &self.clouds {
             for &(_, game_view) in self.cloud_views.iter().filter(|(at, _)| *at == i) {
                 if let Some(camera) = cameras.get(game_view) {
@@ -1944,6 +1959,9 @@ impl<'a, 'g> Stepped<'a, 'g> {
                     self.walk.clouds(game_view, &camera, look);
                 }
             }
+        }
+        for (slot, mut stage) in self.extra.remove(&i).unwrap_or_default() {
+            self.walk.stage(slot, &mut *stage, view);
         }
         if self.smooth_after == Some(i) {
             self.walk.anti_alias();
@@ -1962,6 +1980,7 @@ impl<'a, 'g> Stepped<'a, 'g> {
         self.extra.get(&i).is_some_and(|s| !s.is_empty())
             || self.smooth_after == Some(i)
             || self.grade_after == Some(i)
+            || self.cloud_views.iter().any(|(at, _)| *at == i)
             || self.lakes.iter().any(|m| m.at == i)
             || self.probes.iter().any(|p| p.at == i)
     }
@@ -2063,6 +2082,36 @@ mod tests {
 
     fn stage(slot: Slot, view: u8) -> FrameOp {
         FrameOp::Stage { slot: SlotAt { slot, view }, stage: Box::new(Named) }
+    }
+
+    /// The clouds follow a view's last stage before its transparents, so
+    /// every screen effect, glow and cinematic stage (transparents slot)
+    /// and the post's end draws over them.
+    #[test]
+    fn the_clouds_pass_precedes_the_screen_effect_and_colour_passes() {
+        let ops = vec![
+            stage(Slot::Opaque, 0),
+            stage(Slot::AfterLights, 0),
+            stage(Slot::Transparents, 0),
+            stage(Slot::Transparents, 0),
+            stage(Slot::AfterPost, 0),
+            stage(Slot::Overlay, 0),
+            stage(Slot::Opaque, 1),
+            stage(Slot::Transparents, 1),
+        ];
+        let anchors = cloud_anchors(&ops);
+        assert_eq!(anchors, [(1, 0), (6, 1)]);
+        for (at, view) in anchors {
+            for (i, op) in ops.iter().enumerate() {
+                let FrameOp::Stage { slot, .. } = op else { continue };
+                if slot.view == view && slot.slot >= Slot::Transparents && slot.slot.in_game_view() {
+                    assert!(i > at, "view {view}: the {} stage at op {i} must follow the clouds at op {at}", slot.slot.name());
+                }
+            }
+        }
+        // A view with nothing before its transparents keeps its last stage.
+        let only_post = vec![stage(Slot::Transparents, 0), stage(Slot::AfterPost, 0)];
+        assert_eq!(cloud_anchors(&only_post), [(1, 0)]);
     }
 
     #[test]

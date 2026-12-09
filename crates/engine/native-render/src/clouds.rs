@@ -2444,11 +2444,12 @@ impl Clouds {
         // fades in over the blend band as it fades out.
         let crossfade = sky_clouds::fading();
         let mut params = Params::new(look, camera, rect, sized.march, scene_size, sun, clock, sized.prev, crossfade);
-        // Where Dynamic's froxel grid drew this view's air, its beams are in
-        // true depth over the terrain: the shafts light the sky's pixels
-        // alone (docs/engine/native-render/lighting/dynamic-live-gi.md,
+        // Where Dynamic's froxel grid draws this view's air (it follows the
+        // clouds in the walk, so it is planned, not yet drawn), its beams
+        // are in true depth over the terrain: the shafts light the sky's
+        // pixels alone (docs/engine/native-render/lighting/dynamic-live-gi.md,
         // "Haze and shafts").
-        params.blend[3] = if crate::volumes::drawn(view) { 1.0 } else { 0.0 };
+        params.blend[3] = if crate::volumes::drawn(view) || crate::volumes::planned(view) { 1.0 } else { 0.0 };
         uploads.write(&self.params, 0, bytemuck::bytes_of(&params));
         // Under Dynamic, the band of the cloud shadow map this frame draws
         // (after the composite): its block goes into the kept one ahead of

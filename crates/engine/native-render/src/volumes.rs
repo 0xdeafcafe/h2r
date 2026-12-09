@@ -758,17 +758,34 @@ pub struct Status {
 struct Walked {
     /// Game views the apply pass drew over in this walk.
     views: Vec<u8>,
+    /// Game views whose grid the walk plans ([`note_planned`]).
+    planned: Vec<u8>,
     status: Option<Status>,
     grids: u32,
 }
 
-static WALKED: Mutex<Walked> = Mutex::new(Walked { views: Vec::new(), status: None, grids: 0 });
+static WALKED: Mutex<Walked> = Mutex::new(Walked { views: Vec::new(), planned: Vec::new(), status: None, grids: 0 });
 
 /// A walk starts (`frame_graph`): no view has its grid yet.
 pub fn note_walk() {
     let mut w = WALKED.lock().unwrap_or_else(|e| e.into_inner());
     w.views.clear();
+    w.planned.clear();
     w.grids = 0;
+}
+
+/// The walk plans game view `view`'s grid, which draws after the clouds
+/// do (they sit in the scene's colour ahead of the air).
+pub fn note_planned(view: u8) {
+    let mut w = WALKED.lock().unwrap_or_else(|e| e.into_inner());
+    if !w.planned.contains(&view) {
+        w.planned.push(view);
+    }
+}
+
+/// Whether the walk plans game view `view`'s grid ([`note_planned`]).
+pub fn planned(view: u8) -> bool {
+    WALKED.lock().unwrap_or_else(|e| e.into_inner()).planned.contains(&view)
 }
 
 /// Game view `view` took the apply pass; `built` the status of a grid this
@@ -800,6 +817,7 @@ pub fn retire() {
     let mut w = WALKED.lock().unwrap_or_else(|e| e.into_inner());
     w.status = None;
     w.views.clear();
+    w.planned.clear();
 }
 
 #[cfg(test)]
