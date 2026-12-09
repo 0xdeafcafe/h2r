@@ -170,6 +170,7 @@ Carried in the extension and not run, each named here:
 
 | Halo 2 | From |
 |---|---|
+| `first_person` elements (two slots) | Halo 2 picks the element by the player representation (`weapon_model_index`: 0 the Spartan, 1 the Elite) and ends the first person when the index is past the block, so `arsenal::character_slots` fills both: Halo 3's two elements keep their places, and a weapon naming one (the rifles, magnum: the Arbiter's folder holds graphs they do not name) gives it to the Elite too, a named loss (the Elite's arms bind by node name, and theirs are among the Spartan graph's). Tests: `a_weapon_with_one_first_person_element_serves_the_elite_too`, `a_weapon_with_both_first_person_elements_keeps_each_in_its_slot`, `a_first_person_element_with_no_graph_does_not_shift_the_slots`, `a_weapon_with_no_first_person_graph_has_no_slots` |
 | `first_person` element `animations` | each Halo 3 `first_person` element whose graph is under `objects\characters\masterchief\fp\weapons\` (`FIRST_PERSON_GRAPHS`, the Spartan's) or `objects\characters\dervish\fp\weapons\` (`ELITE_FIRST_PERSON_GRAPHS`, the Elite's): the graph's own key, `halo3\<path>.jmad`, which the biped step stores (`characters::first_person_graph`) |
 | `first_person` element `model` | the element's first-person weapon model, converted here as a `mode`, skinned or rigid (`model::to_halo1_skinned`, [animation.md](animation.md)) |
 | `hud` (`+0x2b0`) | `halo3\<chdt path>_h3_hud.nhdt`, the HUD step's `nhdt` for the weapon's `hud_interface` (`hud_key`) |
