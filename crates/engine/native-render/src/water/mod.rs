@@ -276,14 +276,30 @@ pub fn source(light: &Light) -> String {
     format!("{}\n{}\n{}\n{}", crate::family::VIEW, light.wgsl, shaders::psh::ssr::wgsl_water(), WGSL)
 }
 
-/// The light a surface reads, from its game's adapter: WGSL defining
-/// `fn water_light(lightmap: vec2<f32>, n: vec3<f32>) -> vec3<f32>` (the
-/// irradiance over pi a unit normal `n` takes at the surface's lightmap
-/// coordinates) over group 1's bindings from [`gpu::LIGHT_BINDING`] on,
-/// and those bindings' layout entries and resources per page.
+/// What a surface reads of its game, from the game's adapter: WGSL and the
+/// bindings it reads.
+///
+/// The WGSL defines three functions the water calls:
+///
+/// - `fn water_light(lightmap: vec2<f32>, n: vec3<f32>) -> vec3<f32>`: the
+///   irradiance over pi a unit normal `n` takes at the surface's lightmap
+///   coordinates.
+/// - `fn water_dynamic(world: vec3<f32>, n: vec3<f32>) -> vec3<f32>`: the
+///   irradiance the view's dynamic lights give a unit normal `n` at `world`,
+///   before the albedo, in the units [`reference::lit_by`] adds it in.
+/// - `fn water_fog(world: vec3<f32>, eye: vec3<f32>) -> WaterFog`: the
+///   atmosphere between `eye` and `world` (`WaterFog` is the water's own
+///   struct), run in the vertex stage; extinction 1 and inscatter 0 for none.
+///
+/// Group 1's bindings from [`gpu::LIGHT_BINDING`] on are `entries` (the
+/// resources per page come from the adapter). A block of `view_bytes` bytes
+/// the adapter writes each draw ([`gpu::Water::encode`]) is bound read-only
+/// at group 0 binding [`gpu::VIEW_BINDING`] (a storage buffer, vertex and
+/// fragment stages), which the WGSL declares; 0 binds one empty vector.
 pub struct Light {
     pub wgsl: String,
     pub entries: Vec<wgpu::BindGroupLayoutEntry>,
+    pub view_bytes: u64,
 }
 
 #[cfg(test)]

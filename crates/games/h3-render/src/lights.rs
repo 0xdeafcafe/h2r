@@ -69,8 +69,14 @@ pub const CONE_EXPONENT: f32 = 1.0;
 /// below the first it is another light and keeps its baked shade.
 pub const SUN_SHARE: [f32; 2] = [0.80, 0.95];
 
-/// The lights' and the sun's WGSL (`lights.wgsl`).
-pub const LIGHTS_WGSL: &str = include_str!("lights.wgsl");
+/// The light list, one light's maths, the day's turn and the unshadowed
+/// loop (`lights_core.wgsl`): what needs no sun or shadow maps. The water
+/// reads it with the list at a binding of its own (`h3::water`).
+pub const LIGHTS_CORE_WGSL: &str = include_str!("lights_core.wgsl");
+
+/// The lights' and the sun's WGSL: [`LIGHTS_CORE_WGSL`], then the shadowed
+/// loop and the live sun (`lights.wgsl`).
+pub const LIGHTS_WGSL: &str = concat!(include_str!("lights_core.wgsl"), "\n", include_str!("lights.wgsl"));
 
 /// One light as the Halo 3 surfaces take it: the `simple_lights` constants
 /// of retail's `dynamic_light` (`c18` position and distance offset, `c19`

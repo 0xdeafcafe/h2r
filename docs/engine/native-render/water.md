@@ -1,6 +1,6 @@
 # Water surfaces
 
-Status: Partly built. Halo 3's water (`rmw `) draws: tessellated, displaced, refracting, reflecting, foamed. Dynamic lights, the ripple pass and the underwater view are not drawn. Not checked in a running game yet.
+Status: Partly built. Halo 3's water (`rmw `) draws: tessellated, displaced, refracting, reflecting, foamed, lit by the view's dynamic lights and under the level's atmosphere. The ripple pass and the underwater view are not drawn. Not checked in a running game yet.
 Code: `crates/engine/native-render/src/water/` (`mod.rs` tessellation and the look block, `water.wgsl`, `gpu.rs`, `reference.rs`, `sim.rs` the waves for the simulation), `crates/engine/sim-core/src/water.rs` (the clock, the wave maths and the query), `h3/water.rs` (the Halo 3 adapter), `crates/formats/level-packs/src/water_pack.rs`, `crates/games/h3-convert/src/water.rs`. Tests: `water/tests.rs`, `h3-convert/src/water_tests.rs`, `water_pack.rs`.
 Switch: the Reflections row (`H2_REFLECTIONS`), listed in [switches.md](../../runtime/switches.md).
 
@@ -43,7 +43,7 @@ A look's arrays and cube are pack textures with their square slices stacked down
 
 ### The shader
 
-`water.wgsl`, after Halo 1's view block, the adapter's `water_light` and the reflections' declarations (`shaders::psh::ssr::wgsl_water`). `water::reference` is its CPU copy.
+`water.wgsl`, after Halo 1's view block, the adapter's WGSL (`water_light`, `water_dynamic`, `water_fog`) and the reflections' declarations (`shaders::psh::ssr::wgsl_water`). `water::reference` is its CPU copy.
 
 Vertex (`static_per_pixel`'s vertex shader):
 
@@ -61,7 +61,8 @@ Pixel:
 5. Fresnel `F0 + (1 - F0)(1 - N.V)^2.5`, `F0` the look's `fresnel_coefficient`.
 6. Diffuse `saturate(N.z) * water_diffuse * light`; bank `saturate(depth / bankalpha_infuence_depth)`, or with painted bank alpha (option 2) the colour map's alpha at the colour uv.
 7. Foam: by height `saturate((rise - foam_height) / (top - foam_height))^foam_pow`, painted the shape map's blue, or the larger; times the foam maps' alphas.
-8. `colour = lerp(lerp(scene, lerp(refraction, reflection, F) + diffuse, bank), foam, foam amount)`, then to the screen as the level families take it (`h3_to_screen`).
+8. `lit = lerp(lerp(scene, lerp(refraction, reflection, F) + diffuse, bank), foam, foam amount)`.
+9. The atmosphere, last (`reference::fogged`): `lit * extinction + inscatter * exposure`, the extinction and inscatter from the adapter's `water_fog` at the vertex (the displaced position and the eye). Then the dynamic lights (`reference::with_lamps`, `lit_by`): `water colour * watercolor_coefficient * water_dynamic(world, N)` weighted by `bank * (1 - foam amount)`, so they light the water where it is the surface drawn and not the scene it shows through. Then to the screen as the level families take it (`h3_to_screen`).
 
 The scene copy is the frame's display colour; `water_from_screen` inverts `h3_to_screen` (`x = 2 cos(acos(-s²)/3 - 2π/3)`) so the scene and the water's light add in exposed units. The water's own terms are times the camera's exposure (`h3::world::current_camera`).
 
@@ -88,16 +89,18 @@ The stage reports its flat stretches as mirror planes (`water::planes`: triangle
 | `H3WaterStage::record` | `h3_render::water::draw`: the look blocks (`look_block`) and `Water::encode` (copies, uniforms, draws) |
 | `Water::encode` | `frame_graph::reflections::group_for` for group 2 |
 
-Groups: 0 the view block; 1 the look block, the seven maps, two samplers, the light (`LIGHT_BINDING` on); 2 the reflections; 3 the scene copies.
+Groups: 0 the view block and the adapter's view block (`VIEW_BINDING`, a read-only storage buffer of `Light::view_bytes`, written each draw from `Water::encode`'s `view` bytes); 1 the look block, the seven maps, two samplers, the light (`LIGHT_BINDING` on); 2 the reflections; 3 the scene copies.
 
-A game's adapter gives a `water::Light`: WGSL defining `water_light(lightmap, n)` (irradiance over pi) and its bindings. Halo 3's reads the surface's SH lightmap page through `xps_lightmap_halo3`.
+A game's adapter gives a `water::Light` (`water/mod.rs`): WGSL defining `water_light(lightmap, n)` (irradiance over pi), `water_dynamic(world, n)` (the dynamic lights' irradiance before the albedo) and `water_fog(world, eye)` (a `WaterFog`: extinction and inscatter, `1` and `0` for none), its group 1 bindings, and the size of the view block it fills each draw.
+
+Halo 3's (`h3_render::water`): `water_light` reads the surface's SH lightmap page through `xps_lightmap_halo3`; `water_dynamic` is the family's light list (`lights_core.wgsl`: `H3Light`, `h3_light`, `h3_lights_plain`) at the water's view block, each light through `h3_light` as the family's loop runs it, none shadowed; `water_fog` is the family's `h3_scatter` (`atmosphere.wgsl`) over an atmosphere uniform in group 1 (`level_atmosphere`: the level's materials' atmosphere, off under Halo 2's authored fog). The light list is `lights::bytes` for the view's lights, nearest the eye first, with the day's words (the atmosphere's sun turns with the true sun as the family's does).
 
 ## Rules and limits
 
 - The water draws first in the sorted list: over the opaque world, under every sorted transparent; it writes depth. A transparent under the surface is hidden by it.
 - Multiview passes draw no water (logged once).
 - A map the texture pack lacks draws a neutral stand-in (no displacement, no slope, white, a black cube), logged once.
-- Not drawn: dynamic lights on the water (`no_dynamic_lights` loop), the ripple pass (`k_is_water_interaction`), the underwater fog, the atmosphere (extinction 1, inscatter 0 as the level families draw the world).
+- Not drawn: the ripple pass (`k_is_water_interaction`) and the underwater fog. The dynamic lights draw unshadowed (no sun cascades, no local shadow lookups on the water) and always: the `no_dynamic_lights` pick is not read from the look.
 - Every surface draws each frame; no cull by bounds.
 - The animation runs on game time: the tick the frame noted (`sun_live::noted_tick`), as seconds (`water::sim::time_at`), stepped at the tick rate (30 a second), so a pause holds the waves and a replay reads the same ones. A frame between two ticks draws the last tick's waves.
 
@@ -122,5 +125,6 @@ The simulation has no water test for Halo 3 levels yet: no buoyancy or swim step
 - The shader's decode, values and maps of Valhalla's `riverworld_water_rough`: [tools/h3/notes/2026-12-06-water-shader-evidence.md](../../games/h3/notes/2026-12-06-water-shader-evidence.md).
 - The streams: [tools/h3/notes/2026-12-06-water-streams-evidence.md](../../games/h3/notes/2026-12-06-water-streams-evidence.md).
 - **S**: the light. Retail reads its lightmap's two layers (`(a + b) * 2 - 2` times `c210` and the layers' alphas); the bundle holds SH, so the water takes the SH irradiance for its bent normal.
+- **S**: the atmosphere. The `rmw ` look holds none; the water takes the level's materials' (every material of a level takes the camera's setting), evaluated per vertex on the displaced position as the family evaluates it on the undisplaced one. The lamps' albedo is the water colour times `watercolor_coefficient` and their weight the bank less the foam; retail's water light pass is not traced.
 - **S**: the animation functions. Every animated value is read as a ramp from its function's first value to its second over its period (types 2 and 8 on Valhalla).
 - **S**: the slices. The arrays' two nearest slices are mixed; Xenos' filter across slices is not traced.

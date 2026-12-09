@@ -7,7 +7,7 @@
 //!
 //! | Group | Bindings |
 //! |---|---|
-//! | 0 | the view block (`family::frame_bytes`) |
+//! | 0 | the view block (`family::frame_bytes`), then the adapter's view block at [`VIEW_BINDING`] (its dynamic lights, written each draw) |
 //! | 1 | the look block ([`super::look_block`]), the seven maps, the wrap and clamp samplers, then the adapter's light from [`LIGHT_BINDING`] |
 //! | 2 | the frame's reflections (`shaders::psh::ssr::GROUP`, `frame_graph::reflections::group_for`) |
 //! | 3 | the scene's colour and depth copies |
@@ -26,10 +26,14 @@ use crate::world::{Aabb, WaterPlane};
 /// The first binding of group 1 the adapter's light takes.
 pub const LIGHT_BINDING: u32 = 10;
 
+/// The binding of group 0 the adapter's view block takes ([`Light::view_bytes`]).
+pub const VIEW_BINDING: u32 = 1;
+
 /// What a light binding holds.
 pub enum LightResource {
     Texture(wgpu::TextureView),
     Sampler(wgpu::Sampler),
+    Buffer(wgpu::Buffer),
 }
 
 struct Surface {
@@ -64,6 +68,8 @@ pub struct Water {
     look_layout: wgpu::BindGroupLayout,
     scene_layout: wgpu::BindGroupLayout,
     frame: wgpu::Buffer,
+    /// The adapter's view block ([`Light::view_bytes`]), group 0.
+    view_block: wgpu::Buffer,
     frame_group: wgpu::BindGroup,
     source: String,
     pipelines: Mutex<HashMap<(wgpu::TextureFormat, wgpu::TextureFormat), Arc<wgpu::RenderPipeline>>>,
@@ -165,7 +171,13 @@ impl Water {
         ];
         entries.extend(light.entries.iter().cloned());
         let look_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor { label: Some("water look"), entries: &entries });
-        let frame_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor { label: Some("water view"), entries: &[uniform(0, vf)] });
+        let view_entry = wgpu::BindGroupLayoutEntry {
+            binding: VIEW_BINDING,
+            visibility: vf,
+            ty: wgpu::BindingType::Buffer { ty: wgpu::BufferBindingType::Storage { read_only: true }, has_dynamic_offset: false, min_binding_size: None },
+            count: None,
+        };
+        let frame_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor { label: Some("water view"), entries: &[uniform(0, vf), view_entry] });
         let scene_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
             label: Some("water scene"),
             entries: &[
@@ -189,10 +201,19 @@ impl Water {
             usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
             mapped_at_creation: false,
         });
+        let view_block = device.create_buffer(&wgpu::BufferDescriptor {
+            label: Some("water view block"),
+            size: light.view_bytes.max(16),
+            usage: wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_DST,
+            mapped_at_creation: false,
+        });
         let frame_group = device.create_bind_group(&wgpu::BindGroupDescriptor {
             label: Some("water view"),
             layout: &frame_layout,
-            entries: &[wgpu::BindGroupEntry { binding: 0, resource: frame.as_entire_binding() }],
+            entries: &[
+                wgpu::BindGroupEntry { binding: 0, resource: frame.as_entire_binding() },
+                wgpu::BindGroupEntry { binding: VIEW_BINDING, resource: view_block.as_entire_binding() },
+            ],
         });
         let wrap = device.create_sampler(&wgpu::SamplerDescriptor {
             label: Some("water wrap"),
@@ -286,6 +307,7 @@ impl Water {
                 let resource = match r {
                     LightResource::Texture(v) => wgpu::BindingResource::TextureView(v),
                     LightResource::Sampler(x) => wgpu::BindingResource::Sampler(x),
+                    LightResource::Buffer(b) => b.as_entire_binding(),
                 };
                 entries.push(wgpu::BindGroupEntry { binding: LIGHT_BINDING + k as u32, resource });
             }
@@ -315,6 +337,7 @@ impl Water {
             look_layout,
             scene_layout,
             frame,
+            view_block,
             frame_group,
             source,
             pipelines: Mutex::new(HashMap::new()),
@@ -434,7 +457,9 @@ impl Water {
 
     /// The commands that draw the surfaces whose bounds `visible` passes
     /// on `t`: the scene's colour and depth copied for the refraction, the
-    /// view block (`frame`) and each look's block (`blocks`, in the
+    /// view block (`frame`), the adapter's (`view`, at most
+    /// [`Light::view_bytes`] bytes; the rest of the block is left as it
+    /// was) and each look's block (`blocks`, in the
     /// pack's order, [`super::look_block`]) written, then the surfaces
     /// drawn with the frame's reflections. `None` when nothing is
     /// visible.
@@ -442,6 +467,7 @@ impl Water {
         &self,
         t: &ExternalAttachments,
         frame: Vec<u8>,
+        view: Vec<u8>,
         blocks: Vec<[f32; LOOK_FLOATS]>,
         visible: &dyn Fn(&Aabb) -> bool,
     ) -> Option<(usize, Box<dyn Fn(&mut wgpu::CommandEncoder) + Send>)> {
@@ -455,6 +481,11 @@ impl Water {
         let ssr = crate::frame_graph::reflections::group_for(t);
         let frame_staged = device.create_buffer_init(&wgpu::util::BufferInitDescriptor { label: Some("water view"), contents: &frame, usage: wgpu::BufferUsages::COPY_SRC });
         let frame_size = frame.len() as u64;
+        let view_size = (view.len() as u64).min(self.view_block.size()) & !3;
+        let view_staged = (view_size > 0).then(|| {
+            device.create_buffer_init(&wgpu::util::BufferInitDescriptor { label: Some("water view block"), contents: &view[..view_size as usize], usage: wgpu::BufferUsages::COPY_SRC })
+        });
+        let view_block = self.view_block.clone();
         let looks: Vec<(wgpu::Buffer, wgpu::Buffer)> = blocks
             .iter()
             .zip(&self.looks)
@@ -479,6 +510,9 @@ impl Water {
                 encoder.copy_texture_to_texture(colour_src.as_image_copy(), colour_copy.as_image_copy(), extent);
                 encoder.copy_texture_to_texture(depth_src.as_image_copy(), depth_copy.as_image_copy(), extent);
                 encoder.copy_buffer_to_buffer(&frame_staged, 0, &frame_buffer, 0, frame_size);
+                if let Some(staged) = &view_staged {
+                    encoder.copy_buffer_to_buffer(staged, 0, &view_block, 0, view_size);
+                }
                 for (staged, uniform) in &looks {
                     encoder.copy_buffer_to_buffer(staged, 0, uniform, 0, (LOOK_FLOATS * 4) as u64);
                 }

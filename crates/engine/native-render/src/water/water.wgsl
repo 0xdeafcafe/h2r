@@ -5,7 +5,9 @@
 // family/view.wgsl (the view block, `h1_position`,
 // `h1_w_depth`), the adapter's `water_light`, and the reflections'
 // declarations (`shaders::psh::ssr::wgsl_water`), which read `xps_frag` and
-// `xps.depth`. The CPU copy of the maths is `water::reference`.
+// `xps.depth`. The adapter's WGSL also defines `water_dynamic` and
+// `water_fog` (`water::Light`). The CPU copy of the maths is
+// `water::reference`.
 
 struct Look {
     // x, y: slope_range_x, _y.
@@ -81,6 +83,14 @@ const WATER_MIRROR_REACH: f32 = 0.5;
 const WATER_FULL_F0: f32 = 0.04;
 const WATER_FULL_K: f32 = 2.0;
 
+// The atmosphere between the eye and a point, as the adapter's `water_fog`
+// returns it: the colour is multiplied by the extinction, then the
+// inscatter (unexposed) is added.
+struct WaterFog {
+    extinction: vec3<f32>,
+    inscatter: vec3<f32>,
+};
+
 struct VIn {
     @location(0) position: vec3<f32>,
     @location(1) uv: vec2<f32>,
@@ -107,6 +117,9 @@ struct V {
     // The shape's coordinates, the rise times 10, the most it rises
     // times 10 (o8).
     @location(7) foam: vec4<f32>,
+    // The atmosphere at the vertex (`water_fog`).
+    @location(8) fog_extinction: vec3<f32>,
+    @location(9) fog_inscatter: vec3<f32>,
 };
 
 struct Out {
@@ -190,6 +203,9 @@ fn vs_main(i: VIn) -> V {
     );
     let top = 0.5 * i.water.x * look.displ_range.z * (look.waves.x + look.waves.y) * shape.x / sqrt(max(look.displ_xform.x, look.displ_xform.y));
     out.foam = vec4<f32>(i.water.zw, up * 10.0, top * 10.0);
+    let fog = water_fog(p, look.eye.xyz);
+    out.fog_extinction = fog.extinction;
+    out.fog_inscatter = fog.inscatter;
     return out;
 }
 
@@ -345,5 +361,10 @@ fn fs_main(v: V) -> Out {
     let water = mix(refraction, reflection, fresnel) + diffuse;
     let banked = mix(behind, water, bank);
     let lit = mix(banked, foam, amount);
-    return Out(vec4<f32>(water_to_screen(lit), 1.0), depth);
+    // The atmosphere last (`reference::fogged`), then the dynamic lights on
+    // the water's own colour where it is the surface drawn
+    // (`reference::lit_by`, `reference::with_lamps`).
+    let lamps = colour * look.colour.x * water_dynamic(v.world, n);
+    let fogged = lit * v.fog_extinction + v.fog_inscatter * exposure + lamps * (bank * (1.0 - amount));
+    return Out(vec4<f32>(water_to_screen(fogged), 1.0), depth);
 }
