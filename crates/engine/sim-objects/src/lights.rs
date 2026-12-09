@@ -422,7 +422,8 @@ pub async fn unlink<H: LightHost>(lights: &mut LightTable, host: &mut H, light: 
 /// `c3260 (light, notify)`: a linked, active light leaves the lists first.
 /// With a marker parent and `notify`, the parent's body flags (`+4`) bit 6
 /// is set when another live light has the same parent and cleared when
-/// none has. Then the light is deleted.
+/// none has. A parent that is no live object with a body has no flags to
+/// change: it is left alone, said once. Then the light is deleted.
 pub async fn expire<H: LightHost, O: ObjectAccess>(
     lights: &mut LightTable,
     objects: &mut O,
@@ -442,11 +443,16 @@ pub async fn expire<H: LightHost, O: ObjectAccess>(
             .iter()
             .any(|(h, r)| h != light && r.u32(field::PARENT) == parent);
         let slot = (parent & 0xffff) as u16;
-        let Some(flags) = objects.body_u32(slot, 4) else {
-            unimplemented!("lights: expire: marker parent {parent:#x} is no live object with body flags")
-        };
-        let flags = if shared { flags | PARENT_LIGHT } else { flags & !PARENT_LIGHT };
-        objects.set_body_u32(slot, 4, flags);
+        if let Some(flags) = objects.body_u32(slot, 4) {
+            let flags = if shared { flags | PARENT_LIGHT } else { flags & !PARENT_LIGHT };
+            objects.set_body_u32(slot, 4, flags);
+        } else {
+            logging::warn_once!(
+                target: "gap",
+                key: "lights: expire: dead parent",
+                "lights: expire: marker parent {parent:#x} (the first) is no live object with body flags; its flags are left alone and the light still goes"
+            );
+        }
     }
     lights.delete(light).expect("a host callee frees no light");
 }

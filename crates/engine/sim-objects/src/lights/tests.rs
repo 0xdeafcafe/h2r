@@ -136,6 +136,20 @@ fn expire_without_notify_leaves_the_parent_alone() {
     assert_eq!(objects.get(parent).unwrap().body[4], 0x40);
 }
 
+/// A light outliving its marker parent (03a_oldmombasa's opening) is still
+/// deleted; there are no parent flags to change.
+#[test]
+fn expire_of_a_light_whose_parent_is_no_live_object_still_deletes_it() {
+    let mut objects = ObjectTable::new(4, 0x626f);
+    let mut t = LightTable::new(8, 0x696c);
+    let a = t.alloc(light(flag::ACTIVE | flag::LINKED, NONE, 0x626f_0002, 0, 0x5)).unwrap();
+    let mut host = Host::default();
+    block_on(expire(&mut t, &mut objects, &mut host, a, true));
+    assert_eq!(host.calls, ["remove 0 0x5"]);
+    assert!(t.get(a).is_none());
+    assert!(objects.is_empty());
+}
+
 #[test]
 fn unlink_removes_an_active_light_only() {
     let mut t = LightTable::new(8, 0x696c);
