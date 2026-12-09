@@ -1011,7 +1011,7 @@ fn bad_extensions_and_display_groups_are_refused() {
 #[test]
 fn the_vehi_extension_is_past_every_retail_byte() {
     let def = Defs::builtin().group(FourCC(*b"vehi")).unwrap();
-    assert_eq!((def.retail, def.size), (Some(0x300), 0x3a0));
+    assert_eq!((def.retail, def.size), (Some(0x300), 0x3d8));
     for f in def.fields.iter().filter(|f| f.offset > 0x300) {
         let b = f.beside.as_deref().unwrap_or_else(|| panic!("{} has no display group", f.name));
         assert!(def.field(b).unwrap().offset < 0x300, "{} beside {b}", f.name);

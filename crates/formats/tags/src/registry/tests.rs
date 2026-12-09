@@ -499,7 +499,7 @@ fn a_shader_bitmap_slot_applies_on_the_next_frame() {
 fn the_vehi_layout_shows_its_extension_beside_the_retail_fields() {
     let r = Registry::builtin();
     let l = r.group(FourCC(*b"vehi")).unwrap();
-    assert_eq!(l.size, 0x3a0);
+    assert_eq!(l.size, 0x3d8);
     assert!(r.conflicts.iter().all(|c| !c.starts_with("vehi")), "{:?}", r.conflicts);
     let def = Defs::builtin().group(FourCC(*b"vehi")).unwrap();
     let names = |order: Vec<usize>| order.into_iter().map(|i| l.fields[i].name.clone()).collect::<Vec<_>>();
