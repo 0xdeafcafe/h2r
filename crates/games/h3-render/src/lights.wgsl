@@ -130,7 +130,7 @@ fn h3_sun_live(e_retail: vec3<f32>, sh0: vec4<f32>, sh1: vec4<f32>, sh2: vec4<f3
         return vec3<f32>(0.0);
     }
     let day = h3_day_on();
-    let from = select(xps_sun.light.xyz, h3_lights.day_from.xyz, day);
+    let sun_from = select(xps_sun.light.xyz, h3_lights.day_from.xyz, day);
     let ambient = select(vec3<f32>(1.0), h3_lights.day_tint.rgb, day);
     // The sky's and the bounce's part, dimmed with the sky.
     let rest = select(vec3<f32>(0.0), e_retail * (ambient - vec3<f32>(1.0)), day);
@@ -141,11 +141,11 @@ fn h3_sun_live(e_retail: vec3<f32>, sh0: vec4<f32>, sh1: vec4<f32>, sh2: vec4<f3
         return rest;
     }
     let d = raw * inverseSqrt(len2);
-    let share = smoothstep(H3_SUN_SHARE_LOW, H3_SUN_SHARE_HIGH, dot(d, from));
+    let share = smoothstep(H3_SUN_SHARE_LOW, H3_SUN_SHARE_HIGH, dot(d, sun_from));
     let cosine = max(0.0, dot(n, d));
     var live_d = d;
     if (day) {
-        live_d = h3_turn(d, from, xps_sun.light.xyz);
+        live_d = h3_turn(d, sun_from, xps_sun.light.xyz);
     }
     let live_cos = max(0.0, dot(n, live_d));
     if (share <= 0.0 || (cosine <= 0.0 && live_cos <= 0.0)) {
