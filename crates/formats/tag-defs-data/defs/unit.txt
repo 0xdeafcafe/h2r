@@ -292,11 +292,11 @@ group bipd 0x360 retail=0x314
   0x354 f32 pivot_stride_length_scale beside=crouch_velocity_modifier -- D engine extension: Halo 3 bipd +0x4d4
   0x358 f32 pivot_throttle_scale beside=crouch_velocity_modifier -- D engine extension: Halo 3 bipd +0x4d8
   0x35c f32 pivot_offset_dampening beside=crouch_velocity_modifier -- D engine extension: Halo 3 bipd +0x4dc
-# vehi 0x300..0x3a0 is an engine extension: Halo 3's Hornet and Chopper
-# behaviours that Halo 2's vehicle types have no field for, written by
+# vehi 0x300..0x3d8 is an engine extension: Halo 3's Hornet and Chopper
+# behaviours and water values that Halo 2's vehicle types have no field for, written by
 # h3-convert and applied by the native vehicle update
 # (docs/formats/tags/objects.md, "Engine extension: vehi").
-group vehi 0x3a0 retail=0x300
+group vehi 0x3d8 retail=0x300
   0x0 struct unit unit -- the unit layer
   0x1c8 block seats 0xb0 align 4 doc="Describes the seats available to riders."
     0x0 flags32 flags -- E bit 6 (the aim is not clamped) tested by 0x000c48f0; bit 11 (the primary seat, whose occupant's team is the unit's) by the team update 0x000c6990
@@ -660,3 +660,9 @@ group vehi 0x3a0 retail=0x300
   0x394 f32 chopper_wheel_acceleration beside=wheel_circumference -- D engine extension: Halo 3 chopper_type +0x68
   0x398 f32 chopper_gyroscopic_damping beside=engine_maximum_angular_velocity -- D engine extension: Halo 3 chopper_type +0x6c: the roll damping of 0x82378af8
   0x39c f32 chopper_boost_push beside=boost_peak -- D engine extension: Halo 3 vehi +0x2d0 (boost_peak_power): the push along the heading while boosting (0x82378a28)
+  0x3a0 f32 water_density beside=anti_gravity_points -- D engine extension: the body's density against water's (1; under 1 floats): Halo 3's water_density class (vehi +0x1b) picked from the vehicle's material's water drag (matg +0x24 element: super floater .. super sinker at +0x10..+0x20); read when h3_behaviours bit 4 is set (sim_objects::buoyancy)
+  0x3a4 f32[3] water_drag beside=anti_gravity_points -- D engine extension: the same material's water drag k, q, e (matg water_drag_properties +0x0, +0x4, +0x8)
+  0x3b0 f32[3] water_box_min beside=anti_gravity_points unit=world_units -- D engine extension: Halo 3 phmo rigid_bodies +0x38, +0x40, +0x48 (water_physics_x0, y0, z0) of the heaviest body: the box the body floats on, object space
+  0x3bc f32[3] water_box_max beside=anti_gravity_points unit=world_units -- D engine extension: Halo 3 phmo rigid_bodies +0x3c, +0x44, +0x4c (water_physics_x1, y1, z1)
+  0x3c8 f32[3] water_center_of_mass beside=anti_gravity_points unit=world_units -- D engine extension: Halo 3 phmo rigid_bodies +0x60 (center_of_mass) of the heaviest body
+  0x3d4 f32 water_mass beside=anti_gravity_points -- D engine extension: Halo 3 phmo rigid_bodies +0x5c (mass) of the heaviest body

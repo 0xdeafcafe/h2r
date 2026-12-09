@@ -18,6 +18,7 @@ pub mod anim_channels;
 pub mod biped;
 pub mod biped_leaves;
 pub mod body_access;
+pub mod buoyancy;
 pub mod callout;
 pub mod creature;
 pub mod object_core;

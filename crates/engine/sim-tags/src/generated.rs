@@ -2747,6 +2747,18 @@ pub struct Vehi {
     pub chopper_gyroscopic_damping: f32,
     /// `+0x39c`
     pub chopper_boost_push: f32,
+    /// `+0x3a0`
+    pub water_density: f32,
+    /// `+0x3a4`
+    pub water_drag: [f32; 3],
+    /// `+0x3b0`
+    pub water_box_min: [f32; 3],
+    /// `+0x3bc`
+    pub water_box_max: [f32; 3],
+    /// `+0x3c8`
+    pub water_center_of_mass: [f32; 3],
+    /// `+0x3d4`
+    pub water_mass: f32,
 }
 
 impl Decode for Vehi {
@@ -2857,6 +2869,12 @@ impl Decode for Vehi {
             chopper_wheel_acceleration: f32_at(&b, 0x394),
             chopper_gyroscopic_damping: f32_at(&b, 0x398),
             chopper_boost_push: f32_at(&b, 0x39c),
+            water_density: f32_at(&b, 0x3a0),
+            water_drag: std::array::from_fn(|k| f32_at(&b, 0x3a4 + 4 * k)),
+            water_box_min: std::array::from_fn(|k| f32_at(&b, 0x3b0 + 4 * k)),
+            water_box_max: std::array::from_fn(|k| f32_at(&b, 0x3bc + 4 * k)),
+            water_center_of_mass: std::array::from_fn(|k| f32_at(&b, 0x3c8 + 4 * k)),
+            water_mass: f32_at(&b, 0x3d4),
         })
     }
 }

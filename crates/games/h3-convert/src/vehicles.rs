@@ -478,6 +478,9 @@ pub const BEHAVIOUR_CHOPPER: u32 = 1 << 1;
 /// A jeep-type vehicle that boosts (the Mongoose): the engine runs Halo 2's
 /// boost words as a speed limit on it.
 pub const BEHAVIOUR_BOOST: u32 = 1 << 3;
+/// A vehicle that floats: the extension holds its water values
+/// ([`Water`]) for the native buoyancy step.
+pub const BEHAVIOUR_BUOYANT: u32 = 1 << 4;
 
 /// Halo 3's tick rate, the drag's clamp scale (`*(short *)(clock + 4)`,
 /// 30 on Halo 3).
@@ -887,6 +890,9 @@ pub struct VehicleSource {
     /// overlays name ([`crate::vehicle_functions`]).
     pub functions: Vec<FunctionSource>,
     pub overlay_functions: Vec<String>,
+    /// What the vehicle floats on, when Halo 3's tags give it
+    /// ([`water_of`]); `None` writes no buoyancy.
+    pub water: Option<Water>,
 }
 
 /// Whether the attachment `a` is a looping sound.
@@ -1146,6 +1152,13 @@ pub fn vehicle_tag(template: &LooseTag, src: &VehicleSource, halo2: &[String]) -
             );
         }
     }
+    if let Some(w) = &src.water {
+        write_water(&mut r, w)?;
+        losses.push(format!(
+            "water values kept in the engine extension for the buoyancy step: density {} against water's, mass {}, box {:?} to {:?}",
+            w.density, w.mass, w.min, w.max
+        ));
+    }
     copy_pairs(&mut r, "", &src.root, GROUND_FIELDS)?;
     copy_present(&mut r, "", &src.root, VEHICLE_FIELDS)?;
     let fd = d.child("friction_points").expect("vehi friction points");
@@ -1249,6 +1262,152 @@ pub fn physics_mass<R: Read + Seek>(m: &mut H3Map<R>, id: H3Id) -> Result<f32> {
     let t = m.read_typed(id)?;
     let bodies = t.root.block("rigid_bodies").ok_or_else(|| invalid("phmo has no rigid_bodies"))?;
     Ok(bodies.iter().filter_map(|b| b.float("mass")).filter(|x| x.is_finite() && *x > 0.0).sum())
+}
+
+/// What a vehicle floats on, from Halo 3's tags: the object's water
+/// density class (`vehi +0x1b`), the heaviest rigid body of its physics
+/// model (the water physics box `+0x38..+0x4c`, centre of mass `+0x60`,
+/// mass `+0x5c`) and the water drag of the body's first physics material
+/// (`matg` materials `+0x24`: `k`, `q`, `e`, then the five classes'
+/// values).
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Water {
+    /// The class's value from the material's drag: the object's density
+    /// against water's.
+    pub density: f32,
+    /// The material's drag `k`, `q`, `e`.
+    pub drag: [f32; 3],
+    /// The water physics box, `x0 y0 z0` and `x1 y1 z1`.
+    pub min: [f32; 3],
+    pub max: [f32; 3],
+    pub center_of_mass: [f32; 3],
+    pub mass: f32,
+}
+
+/// A physics model's heaviest rigid body as buoyancy reads it.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct WaterBody {
+    pub min: [f32; 3],
+    pub max: [f32; 3],
+    pub center_of_mass: [f32; 3],
+    pub mass: f32,
+    /// The global material name of the model's first material.
+    pub material: String,
+}
+
+/// The heaviest rigid body of the Halo 3 physics model `id`, `None` when
+/// it has no body with a mass.
+pub fn physics_water<R: Read + Seek>(m: &mut H3Map<R>, id: H3Id) -> Result<Option<WaterBody>> {
+    let t = m.read_typed(id)?;
+    let bodies = t.root.block("rigid_bodies").ok_or_else(|| invalid("phmo has no rigid_bodies"))?;
+    let mass = |b: &Struct| b.float("mass").filter(|x| x.is_finite() && *x > 0.0);
+    let Some(b) = bodies.iter().filter(|b| mass(b).is_some()).max_by(|a, b| mass(a).unwrap_or(0.0).total_cmp(&mass(b).unwrap_or(0.0)))
+    else {
+        return Ok(None);
+    };
+    let f = |n: &str| b.float(n).filter(|x| x.is_finite()).ok_or_else(|| invalid(format!("phmo rigid body: no float {n}")));
+    let com = match b.floats("center_of_mass") {
+        Some([x, y, z]) => [*x, *y, *z],
+        _ => return Err(invalid("phmo rigid body: no center_of_mass")),
+    };
+    let material = match t.root.block("materials").and_then(|e| e.first()).and_then(|e| e.int("global_material_name")) {
+        Some(sid) if sid != 0 => m.string_id(sid as u32).unwrap_or("").to_owned(),
+        _ => String::new(),
+    };
+    Ok(Some(WaterBody {
+        min: [f("water_physics_x0")?, f("water_physics_y0")?, f("water_physics_z0")?],
+        max: [f("water_physics_x1")?, f("water_physics_y1")?, f("water_physics_z1")?],
+        center_of_mass: com,
+        mass: mass(b).unwrap_or(0.0),
+        material,
+    }))
+}
+
+/// A water density class's value in a material's water drag (`k`, `q`, `e`,
+/// super floater, floater, neutral, sinker, super sinker). `default` (0) is
+/// read as neutral (not established against Halo 3's code); `none` (6) and
+/// an unknown class give none.
+pub fn water_class_value(drag: &[f32; 8], class: i64) -> Option<f32> {
+    match class {
+        0 | 3 => Some(drag[5]),
+        1 => Some(drag[3]),
+        2 => Some(drag[4]),
+        4 => Some(drag[6]),
+        5 => Some(drag[7]),
+        _ => None,
+    }
+}
+
+/// The values a vehicle floats on, from its class, its body and its
+/// material's drag. `None` when the class is `none`, the density is not
+/// positive or the box has no height.
+pub fn water_of(class: i64, body: &WaterBody, drag: &[f32; 8]) -> Option<Water> {
+    let density = water_class_value(drag, class).filter(|d| d.is_finite() && *d > 0.0)?;
+    (body.max[2] > body.min[2] && body.mass > 0.0).then(|| Water {
+        density,
+        drag: [drag[0], drag[1], drag[2]],
+        min: body.min,
+        max: body.max,
+        center_of_mass: body.center_of_mass,
+        mass: body.mass,
+    })
+}
+
+/// Writes the extension's water fields and the buoyancy bit.
+fn write_water(r: &mut Record, w: &Water) -> Result<()> {
+    let put3 = |r: &mut Record, path: &str, v: [f32; 3]| set(r, path, Val::floats(&v));
+    set(r, "water_density", Val::Float(w.density))?;
+    put3(r, "water_drag", w.drag)?;
+    put3(r, "water_box_min", w.min)?;
+    put3(r, "water_box_max", w.max)?;
+    put3(r, "water_center_of_mass", w.center_of_mass)?;
+    set(r, "water_mass", Val::Float(w.mass))?;
+    let bits = match r.at("h3_behaviours") {
+        Some(Val::Flags(b)) => *b,
+        _ => 0,
+    };
+    set(r, "h3_behaviours", Val::Flags(bits | BEHAVIOUR_BUOYANT))
+}
+
+impl<R: Read + Seek> Cx<'_, '_, '_, R> {
+    /// The vehicle `key`'s water values (`root` its Halo 3 root's fields),
+    /// or `None` with the reason in the losses: no physics model, no body,
+    /// a class of `none`, or a material with no water drag.
+    fn water(&mut self, key: TagKey, physics: Option<H3Id>, root: &Fields) -> Option<Water> {
+        let class = int_of(root, "water_density");
+        let mut lose = |why: String| self.losses.push((key.clone(), format!("no buoyancy: {why}")));
+        let Some(p) = physics else {
+            lose("the model has no physics model".into());
+            return None;
+        };
+        let body = match physics_water(&mut self.set.main, p) {
+            Ok(Some(b)) => b,
+            Ok(None) => {
+                lose("the physics model has no rigid body with a mass".into());
+                return None;
+            }
+            Err(e) => {
+                lose(format!("the physics model's water fields: {e}"));
+                return None;
+            }
+        };
+        let materials = match crate::materials::read_globals(&mut self.set.main) {
+            Ok(m) => m,
+            Err(e) => {
+                lose(format!("the global materials: {e}"));
+                return None;
+            }
+        };
+        let Some(drag) = materials.iter().find(|m| m.name == body.material).and_then(|m| m.water_drag) else {
+            lose(format!("global material {:?} has no water drag", body.material));
+            return None;
+        };
+        let water = water_of(class, &body, &drag);
+        if water.is_none() {
+            lose(format!("water density class {class} gives no floating density, or the water box has no height"));
+        }
+        water
+    }
 }
 
 // ---- the hlmt's variants --------------------------------------------------------
@@ -1534,6 +1693,7 @@ impl<R: Read + Seek> Cx<'_, '_, '_, R> {
             self.losses.push((key.clone(), "no Halo 3 physics mass: the body weighs its pieces' volume".into()));
             phmo_volume(&col, &wheels) * h1_objects::convert::DENSITY
         };
+        let water = self.water(key.clone(), refs3.physics, &root);
         let (phmo_root, how) = vehicle_physics(&col, &h1, &wheels, mass).map_err(|e| invalid(format!("{what}: {e}")))?;
         self.losses.push((coll_key.clone(), format!("{what}: physics model {how}")));
         let phmo_key = TagKey::new(FourCC(*b"phmo"), coll_key.path.clone());
@@ -1711,6 +1871,7 @@ impl<R: Read + Seek> Cx<'_, '_, '_, R> {
             foot,
             functions,
             overlay_functions,
+            water,
         };
         let (tag, lost) = vehicle_tag(&template, &src, self.halo2)?;
         self.losses.extend(lost.into_iter().map(|l| (key.clone(), format!("{l} ({template_key})"))));

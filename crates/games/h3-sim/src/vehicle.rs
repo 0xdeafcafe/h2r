@@ -24,6 +24,10 @@ pub const CHOPPER: u32 = 1 << 1;
 /// A ground vehicle on Halo 2's jeep type, which has no boost of its own
 /// (the Mongoose): the boost raises its forward speed ([`jeep_boost`]).
 pub const BOOST: u32 = 1 << 3;
+/// A vehicle that floats: the extension holds its water values
+/// ([`Extension::floater`]), which the host steps through the level's
+/// waves (`sim_objects::buoyancy`). Not a behaviour of [`step`].
+pub const BUOYANT: u32 = 1 << 4;
 
 /// The `1e-4` Halo 3's maths treats as zero (`0x8202490c`).
 const EPSILON: f32 = 1.0e-4;
@@ -71,6 +75,18 @@ pub struct Extension {
     /// Retail `+0x20c`, `+0x264`.
     pub wheel_circumference: f32,
     pub engine_maximum_angular_velocity: f32,
+    /// `+0x3a0`: the object's density against water's, the class's value
+    /// of its material's water drag.
+    pub water_density: f32,
+    /// `+0x3a4`: the material's water drag `k`, `q`, `e`.
+    pub water_drag: [f32; 3],
+    /// `+0x3b0`, `+0x3bc`: the body's water physics box, `x0 y0 z0` then
+    /// `x1 y1 z1`.
+    pub water_min: [f32; 3],
+    pub water_max: [f32; 3],
+    /// `+0x3c8`, `+0x3d4`: the body's centre of mass and mass.
+    pub water_center_of_mass: [f32; 3],
+    pub water_mass: f32,
 }
 
 impl Extension {
@@ -110,7 +126,31 @@ impl Extension {
             maximum_forward_speed: f(0x1f4),
             wheel_circumference: f(0x20c),
             engine_maximum_angular_velocity: f(0x264),
+            water_density: f(0x3a0),
+            water_drag: [f(0x3a4), f(0x3a8), f(0x3ac)],
+            water_min: [f(0x3b0), f(0x3b4), f(0x3b8)],
+            water_max: [f(0x3bc), f(0x3c0), f(0x3c4)],
+            water_center_of_mass: [f(0x3c8), f(0x3cc), f(0x3d0)],
+            water_mass: f(0x3d4),
         })
+    }
+
+    /// What the vehicle floats on, when the extension says it floats and
+    /// its values describe a body that can
+    /// ([`sim_objects::buoyancy::Floater::is_valid`]).
+    pub fn floater(&self) -> Option<sim_objects::buoyancy::Floater> {
+        if self.behaviours & BUOYANT == 0 {
+            return None;
+        }
+        let f = sim_objects::buoyancy::Floater {
+            mass: self.water_mass,
+            density: self.water_density,
+            drag: self.water_drag,
+            min: self.water_min,
+            max: self.water_max,
+            center_of_mass: self.water_center_of_mass,
+        };
+        f.is_valid().then_some(f)
     }
 }
 
