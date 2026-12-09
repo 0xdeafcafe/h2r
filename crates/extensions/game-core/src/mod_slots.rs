@@ -223,8 +223,7 @@ fn register_from(table: &mut crate::hires::Table, slots: &[Slot]) -> usize {
         if s.id() == FREE || datum == FREE {
             continue;
         }
-        if let Some(p) = table.staged(&s.file()).cloned() {
-            table.register(datum, p);
+        if table.register_staged(&s.file(), datum) {
             n += 1;
         }
     }

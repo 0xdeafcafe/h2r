@@ -6,7 +6,7 @@ use std::{
     fs::File,
     io::BufReader,
     path::{Path, PathBuf},
-    sync::{Mutex, OnceLock},
+    sync::{Arc, Mutex, OnceLock},
 };
 
 use anyhow::{Context, Result, anyhow, bail};
@@ -246,6 +246,15 @@ fn store_packages(data_root: &Path) -> Vec<(Package, crate::sandbox::StoreLevel)
         .collect()
 }
 
+/// A large preview's pixels as the hires table's picture.
+fn large_picture(rgba: Vec<u8>) -> crate::hires::Picture {
+    crate::hires::Picture {
+        width: map_list::LARGE_W as u32,
+        height: map_list::LARGE_H as u32,
+        rgba: rgba.into(),
+    }
+}
+
 pub fn install(data_root: &Path, disc: &mut dyn Disc) -> Result<Report> {
     let cfg = vfs::Config::new(data_root, HALO2_TITLE);
     let content_root = cfg.title_data_dir().join(vfs::CONTENT_DIR);
@@ -297,6 +306,7 @@ pub fn install(data_root: &Path, disc: &mut dyn Disc) -> Result<Report> {
             let template = map_pack_meta(&content_root);
             let first_slot = bases.iter().min_by_key(|(b, _)| (b.sort, b.map_id));
             let mut frame: Option<Option<Vec<u8>>> = None;
+            let mut frame_shared: Option<Arc<[u8]>> = None;
             let mut name_counts = HashMap::new();
             for (p, _) in &packages {
                 *name_counts
@@ -384,20 +394,31 @@ pub fn install(data_root: &Path, disc: &mut dyn Disc) -> Result<Report> {
                             }
                             // The same picture at 4x for the native menu
                             // overlay, kept for the slot's datum
-                            // (`mod_slots::register_staged`).
-                            let large = match &map_picture {
-                                Some(rgba) => Some(map_list::preview_large_from_rgba(w, h, rgba, retail)),
-                                None => map_list::preview_large_for(&p.manifest, &p.dir, retail),
+                            // (`mod_slots::register_staged`). It is made
+                            // when the menu looks it up, from the inputs
+                            // kept here (the 4x is covered from the source,
+                            // not a repeat of the preview, and is 2.8 MiB).
+                            if frame_shared.is_none() {
+                                frame_shared = retail.map(Arc::from);
+                            }
+                            let retail = frame_shared.clone();
+                            let large: Option<crate::hires::Make> = match &map_picture {
+                                Some(rgba) => {
+                                    let rgba: Arc<[u8]> = rgba.as_slice().into();
+                                    Some(Arc::new(move || {
+                                        let out = map_list::preview_large_from_rgba(w, h, &rgba, retail.as_deref());
+                                        Some(large_picture(out))
+                                    }))
+                                }
+                                None => map_list::image_bytes(&p.manifest, &p.dir).map(|bytes| -> crate::hires::Make {
+                                    Arc::new(move || {
+                                        map_list::preview_large_from_image(&bytes, retail.as_deref())
+                                            .map(large_picture)
+                                    })
+                                }),
                             };
-                            if let Some(rgba) = large {
-                                crate::hires::stage(
-                                    map,
-                                    crate::hires::Picture {
-                                        width: map_list::LARGE_W as u32,
-                                        height: map_list::LARGE_H as u32,
-                                        rgba: rgba.into(),
-                                    },
-                                );
+                            if let Some(make) = large {
+                                crate::hires::stage_lazy(map, make);
                             }
                             pixels
                         }
