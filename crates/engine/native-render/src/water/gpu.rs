@@ -20,7 +20,7 @@ use level_packs::water_pack::{Layout, MapRef, Pack, map};
 use gfx::external::ExternalAttachments;
 use wgpu::util::DeviceExt as _;
 
-use super::{GpuVertex, LOOK_FLOATS, Light, level_for, tessellate};
+use super::{GpuVertex, LOOK_FLOATS, Light, edges, tessellate};
 use crate::world::{Aabb, WaterPlane};
 
 /// The first binding of group 1 the adapter's light takes.
@@ -36,10 +36,26 @@ pub enum LightResource {
     Buffer(wgpu::Buffer),
 }
 
-struct Surface {
+/// A surface's tessellated triangles on the GPU.
+struct Mesh {
     vertices: wgpu::Buffer,
     indices: wgpu::Buffer,
     count: u32,
+}
+
+impl Mesh {
+    fn new(device: &wgpu::Device, v: &[GpuVertex], i: &[u32]) -> Self {
+        Self {
+            vertices: device.create_buffer_init(&wgpu::util::BufferInitDescriptor { label: Some("water vertices"), contents: bytemuck::cast_slice(v), usage: wgpu::BufferUsages::VERTEX }),
+            indices: device.create_buffer_init(&wgpu::util::BufferInitDescriptor { label: Some("water indices"), contents: bytemuck::cast_slice(i), usage: wgpu::BufferUsages::INDEX }),
+            count: i.len() as u32,
+        }
+    }
+}
+
+struct Surface {
+    /// Remade as the eye moves ([`Water::retessellate`]).
+    mesh: Mutex<Mesh>,
     group: wgpu::BindGroup,
     bounds: Aabb,
 }
@@ -75,7 +91,11 @@ pub struct Water {
     pipelines: Mutex<HashMap<(wgpu::TextureFormat, wgpu::TextureFormat), Arc<wgpu::RenderPipeline>>>,
     copies: Mutex<Option<Copies>>,
     planes: Vec<WaterPlane>,
-    triangles: usize,
+    /// The pack's surfaces, in `surfaces`' order, for [`Self::retessellate`].
+    sources: Vec<level_packs::water_pack::Surface>,
+    /// The eye the surfaces were last tessellated for; none: every edge
+    /// is unsplit.
+    eye: Mutex<Option<[f32; 3]>>,
 }
 
 fn curve_of(c: level_packs::texture_pack::Curve) -> f32 {
@@ -288,9 +308,7 @@ impl Water {
             })
             .collect();
         let mut looks = looks;
-        let level = level_for(pack.surfaces.iter().map(|s| s.triangles.len()).sum());
         let mut surfaces = Vec::with_capacity(pack.surfaces.len());
-        let mut triangles = 0;
         for s in &pack.surfaces {
             let li = usize::from(s.look);
             let look = &pack.looks[li];
@@ -312,8 +330,8 @@ impl Water {
                 entries.push(wgpu::BindGroupEntry { binding: LIGHT_BINDING + k as u32, resource });
             }
             let group = device.create_bind_group(&wgpu::BindGroupDescriptor { label: Some("water surface"), layout: &look_layout, entries: &entries });
-            let (v, i) = tessellate(s, level);
-            triangles += i.len() / 3;
+            // Unsplit until the first eye ([`Self::retessellate`]).
+            let (v, i) = tessellate(s, 1);
             let mut bounds = Aabb { min: [f32::MAX; 3], max: [f32::MIN; 3] };
             for p in v.iter().map(|v| v.position) {
                 for a in 0..3 {
@@ -321,13 +339,7 @@ impl Water {
                     bounds.max[a] = bounds.max[a].max(p[a]);
                 }
             }
-            surfaces.push(Surface {
-                vertices: device.create_buffer_init(&wgpu::util::BufferInitDescriptor { label: Some("water vertices"), contents: bytemuck::cast_slice(&v), usage: wgpu::BufferUsages::VERTEX }),
-                indices: device.create_buffer_init(&wgpu::util::BufferInitDescriptor { label: Some("water indices"), contents: bytemuck::cast_slice(&i), usage: wgpu::BufferUsages::INDEX }),
-                count: i.len() as u32,
-                group,
-                bounds,
-            });
+            surfaces.push(Surface { mesh: Mutex::new(Mesh::new(device, &v, &i)), group, bounds });
         }
         let source = super::source(light);
         Some(Self {
@@ -343,7 +355,8 @@ impl Water {
             pipelines: Mutex::new(HashMap::new()),
             copies: Mutex::new(None),
             planes: super::planes(pack),
-            triangles,
+            sources: pack.surfaces.clone(),
+            eye: Mutex::new(None),
         })
     }
 
@@ -353,9 +366,31 @@ impl Water {
         &self.planes
     }
 
-    /// The triangles it draws, tessellated.
+    /// The triangles it draws, tessellated for the eye it was last made for.
     pub fn triangles(&self) -> usize {
-        self.triangles
+        self.surfaces.iter().map(|s| s.mesh.lock().unwrap_or_else(|e| e.into_inner()).count as usize / 3).sum()
+    }
+
+    /// Splits each edge by its distance from `eye` ([`edges`]), keeping the
+    /// level under [`super::TRIANGLE_BUDGET`] triangles. Does nothing until
+    /// the eye has moved [`edges::REBUILD_DISTANCE`] from the last call's;
+    /// then remakes the surfaces within [`edges::REACH`] of the new eye or
+    /// the old (the rest are unsplit either way).
+    pub fn retessellate(&self, device: &wgpu::Device, eye: [f32; 3]) {
+        let mut last = self.eye.lock().unwrap_or_else(|e| e.into_inner());
+        if last.is_some_and(|p| (0..3).map(|a| (p[a] - eye[a]).powi(2)).sum::<f32>() < edges::REBUILD_DISTANCE * edges::REBUILD_DISTANCE) {
+            return;
+        }
+        let detail = edges::detail_for(&self.sources, eye);
+        for (s, src) in self.surfaces.iter().zip(&self.sources) {
+            let (lo, hi) = (s.bounds.min, s.bounds.max);
+            if !(edges::near(lo, hi, eye) || last.is_some_and(|p| edges::near(lo, hi, p))) {
+                continue;
+            }
+            let (v, i) = edges::tessellate_for(src, eye, detail);
+            *s.mesh.lock().unwrap_or_else(|e| e.into_inner()) = Mesh::new(device, &v, &i);
+        }
+        *last = Some(eye);
     }
 
     /// The looks, in the pack's order ([`super::look_block`]'s input).
@@ -495,7 +530,8 @@ impl Water {
             .iter()
             .map(|&k| {
                 let s = &self.surfaces[k];
-                (s.vertices.clone(), s.indices.clone(), s.count, s.group.clone())
+                let m = s.mesh.lock().unwrap_or_else(|e| e.into_inner());
+                (m.vertices.clone(), m.indices.clone(), m.count, s.group.clone())
             })
             .collect();
         let (color, depth) = (t.color.clone(), t.depth.clone());

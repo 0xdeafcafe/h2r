@@ -1,7 +1,7 @@
 # Water surfaces
 
 Status: Partly built. Halo 3's water (`rmw `) draws: tessellated, displaced, refracting, reflecting, foamed, lit by the view's dynamic lights and under the level's atmosphere. The ripple pass and the underwater view are not drawn. Not checked in a running game yet.
-Code: `crates/engine/native-render/src/water/` (`mod.rs` tessellation and the look block, `water.wgsl`, `gpu.rs`, `reference.rs`, `sim.rs` the waves for the simulation), `crates/engine/sim-core/src/water.rs` (the clock, the wave maths and the query), `h3/water.rs` (the Halo 3 adapter), `crates/formats/level-packs/src/water_pack.rs`, `crates/games/h3-convert/src/water.rs`. Tests: `water/tests.rs`, `h3-convert/src/water_tests.rs`, `water_pack.rs`.
+Code: `crates/engine/native-render/src/water/` (`mod.rs` tessellation and the look block, `edges.rs` per-edge tessellation, `water.wgsl`, `gpu.rs`, `reference.rs`, `sim.rs` the waves for the simulation), `crates/engine/sim-core/src/water.rs` (the clock, the wave maths and the query), `h3/water.rs` (the Halo 3 adapter), `crates/formats/level-packs/src/water_pack.rs`, `crates/games/h3-convert/src/water.rs`. Tests: `water/tests.rs`, `h3-convert/src/water_tests.rs`, `water_pack.rs`.
 Switch: the Reflections row (`H2_REFLECTIONS`), listed in [switches.md](../../runtime/switches.md).
 
 A game-neutral water renderer: a BSP's water surfaces and their looks come from a water pack beside the map, are tessellated at load, displaced by the look's wave arrays in the vertex stage, and shaded in one pass that reads a copy of the scene behind. The maths is Halo 3's water shader ported from its retail microcode; nothing in `water/` names a game, so Halo 1 and Halo 2 water can feed it a pack and a light. The surface reflects the look's cube, or under Reflections Planar and Full the frame's own mirrors and probe.
@@ -33,13 +33,23 @@ A look's arrays and cube are pack textures with their square slices stacked down
 
 ### Halo 3
 
-`h3_convert::structure::convert` takes each cluster mesh's water parts out of the sections (`water::split`): each part's triangles over the vertices they name, each vertex with the nine floats of its water vertex (`geometry::Mesh::water`, from declaration 27 through declaration 26's corners). The import writes the pack (`cmd-h1::h3_store_import::water_pack`) with one look per `rmw ` method (`water::look`), and the texture pack gains the looks' maps (`textures::map_paths`, `water::texture`). An instance mesh's water stays in its section, untessellated, named as a loss.
+`h3_convert::structure::convert` takes each cluster mesh's water parts out of the sections (`water::split`): each part's triangles over the vertices they name, each vertex with the nine floats of its water vertex (`geometry::Mesh::water`, from declaration 27 through declaration 26's corners). The import writes the pack (`cmd-h1::h3_store_import::water_pack`) with one look per `rmw ` method (`water::look`), and the texture pack gains the looks' maps (`textures::map_paths`, `water::texture`). An instance mesh's water parts are taken out the same way and moved by the placement (`water::place`: positions by the placement's scale, basis and position, the frame turned by the basis, the depth below the surface (water value 1) scaled, the winding turned for a mirrored basis; the amplitude and the shape coordinates stay as stored, **S**), so they draw, light and register simulation wave bodies like a cluster's.
 
 `water::ACCEPTED` lists the picks the decode covers; another refuses the look by name and its surfaces are left out, named. `watercolor` `pure` draws the flat `water_color_pure` in place of the colour map and `bankalpha` `paint` takes the bank from the colour map's alpha ([notes/2026-12-06-water-shader-evidence.md](../../games/h3/notes/2026-12-06-water-shader-evidence.md), "Options of the other maps").
 
 ### Tessellation
 
-`water::tessellate` splits each triangle into `level²` at load, `level` the largest that keeps the level under 600,000 triangles (`level_for`), 15 at most (retail's cap). A point on an edge is made from the edge's two vertices in index order, so neighbours make it bit for bit alike and the displaced surface has no cracks. Retail's `water_tessellation` pass sets a factor per edge by distance (**S**: uniform here).
+Retail's `water_tessellation` pass gives each edge a factor by distance; `water::edges` is that on the CPU.
+
+| Piece | What it does |
+|---|---|
+| `edges::edge_factor` | `detail * 25 * (half length / dist) * saturate(1 - 0.025 dist)²`, rounded up, 1 to 15 (retail's cap); `dist` from the edge's middle to the eye, at least 0.5. Beyond 40 units every factor is 1. The 25 is retail's `100 / diagonal` with the diagonal taken as 4 (**S**; the units are world units, **S**) |
+| `edges::triangle_factors` | the three edges' factors, each taken over the edge's two vertices in index order |
+| `edges::tessellate_for` | one triangle: the ring of its edges' points (an edge of factor `f` has `f` points, made from the edge's two vertices alone, so the triangle on the other side makes them bit for bit alike), a uniform inner grid of level `n - 3` (`n` the largest factor), and strips joining the ring to the grid; a triangle of factors 1 is itself, one of largest factor 2 a fan from its middle |
+| `edges::detail_for` | the detail scale (1, halved until it fits) that keeps the surfaces under `TRIANGLE_BUDGET` (600,000) at the eye; surfaces beyond 40 units count as their source triangles |
+| `gpu::Water::retessellate` | called each frame by the adapter with the eye (`h3_render::water::draw`): after the eye has moved 4 units it remakes the surfaces within 40 units of the new eye or the old; the rest stay unsplit. The first frame splits nothing until it runs |
+
+Neighbouring triangles never crack whatever their other edges' factors, because a factor and its points depend on that edge alone. A crack across two surfaces (a cluster seam, an instance beside the cluster) is not closed: their vertices are separate. `water::tessellate` (uniform, `level_for`) stays for the load-time unsplit build and the reference tests. The remake is a CPU job on the render thread, sized by the surfaces near the eye (**S**: no hitch measured; no running-game check).
 
 ### The shader
 

@@ -196,6 +196,49 @@ fn a_water_part_leaves_its_mesh_as_a_surface() {
     assert!(split(&mut bad, &def, 7, None, &|_| String::new()).is_err());
 }
 
+/// An instance's water surfaces are moved by the placement as its other
+/// parts are baked: positions scaled, turned and moved, the frame turned,
+/// the depth below the surface scaled; a mirrored basis turns the winding.
+#[test]
+fn an_instance_surface_is_transformed_by_its_placement() {
+    let v = |x: f32| Vertex {
+        position: [x, 0.0, 1.0],
+        normal: [0.0, 0.0, 1.0],
+        tangent: [1.0, 0.0, 0.0],
+        binormal: [0.0, 1.0, 0.0],
+        water: [3.0, 0.5, 0.0, 0.0, 0.0, 0.0, 0.25, 0.75, 0.0],
+        ..Default::default()
+    };
+    let surface = |tri| WaterSurface { method: "m".into(), surface: Surface { look: 0, page: 2, cluster: 4, vertices: vec![v(0.0), v(1.0), v(2.0)], triangles: vec![tri] } };
+    // Forward is +y, left is -x, up is +z: a quarter turn about up.
+    let turned = Placement {
+        scale: 2.0,
+        basis: [[0.0, 1.0, 0.0], [-1.0, 0.0, 0.0], [0.0, 0.0, 1.0]],
+        position: [10.0, 20.0, 30.0],
+        definition: 0,
+        flags: 0,
+        sphere: ([0.0; 3], 0.0),
+        lightmap_texcoords: -1,
+    };
+    let mut out = [surface([0, 1, 2])];
+    place(&mut out, &turned);
+    let s = &out[0].surface;
+    // (x, 0, 1) is x forward and 1 up: 2 * x along +y, 2 up.
+    assert_eq!(s.vertices[1].position, [10.0, 22.0, 32.0]);
+    assert_eq!(s.vertices[2].position, [10.0, 24.0, 32.0]);
+    assert_eq!(s.vertices[0].normal, [0.0, 0.0, 1.0]);
+    assert_eq!(s.vertices[0].tangent, [0.0, 1.0, 0.0], "x turns to forward");
+    assert_eq!(s.vertices[0].binormal, [-1.0, 0.0, 0.0], "y turns to left");
+    // The depth scales; the amplitude and the shape coordinates stay.
+    assert_eq!(s.vertices[0].water, [3.0, 1.0, 0.0, 0.0, 0.0, 0.0, 0.25, 0.75, 0.0]);
+    assert_eq!((s.look, s.page, s.cluster, s.triangles.clone()), (0, 2, 4, vec![[0, 1, 2]]));
+    // A mirrored basis (left flipped) reverses each triangle.
+    let mirrored = Placement { basis: [[0.0, 1.0, 0.0], [1.0, 0.0, 0.0], [0.0, 0.0, 1.0]], ..turned };
+    let mut out = [surface([0, 1, 2])];
+    place(&mut out, &mirrored);
+    assert_eq!(out[0].surface.triangles, vec![[0, 2, 1]]);
+}
+
 /// `picks` with `category` set to `option`.
 fn with(picks: &[(String, String)], category: &str, option: &str) -> Vec<(String, String)> {
     picks.iter().map(|(c, o)| if c == category { s(c, option) } else { (c.clone(), o.clone()) }).collect()

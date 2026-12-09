@@ -10,14 +10,17 @@
 //! game: the light a surface reads comes from its game's adapter as WGSL
 //! ([`Light`]); Halo 3's is `h3_render::water`.
 //!
-//! - [`tessellate`] splits each triangle into `level²` on the CPU at load
-//!   (retail splits by distance on the GPU; **S**, see the doc).
+//! - [`tessellate`] splits each triangle into `level²` uniformly;
+//!   [`edges::tessellate_for`] splits per edge by distance from the eye
+//!   (retail's `water_tessellation`), which the GPU copy remakes as the eye
+//!   moves ([`gpu::Water::retessellate`]).
 //! - [`look_block`] is the per-frame uniform: the look's values with its
 //!   animation stepped to `time`.
 //! - [`reference`] is the CPU copy of the shader's maths the WGSL follows.
 //! - [`gpu::Water`] holds the buffers, maps and pipelines and records a
 //!   view's draw.
 
+pub mod edges;
 pub mod gpu;
 pub mod reference;
 pub mod sim;
