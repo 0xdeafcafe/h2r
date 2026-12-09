@@ -2762,7 +2762,7 @@ pub struct Vehi {
 }
 
 impl Decode for Vehi {
-    const SIZE: u32 = 0x3a0;
+    const SIZE: u32 = 0x3d8;
 
     #[allow(unused_variables)]
     fn decode(r: &dyn TagBytes, at: u32) -> Result<Self, Fault> {
