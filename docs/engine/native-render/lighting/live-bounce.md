@@ -33,6 +33,13 @@ texel reads, dilated 2 texels and cropped to the texels with one. It
 carries the bundle's state hash and is refused when that differs. The
 cache's `Baseline::gain` is what makes it. Each bake writes the file with these gathers and Dynamic's fields (sky visibility, lamps, glow, fill, clusters; [dynamic-live-gi.md](dynamic-live-gi.md), "Interfaces"), and each gather's smooth shading normal, which Dynamic's arm lights the live sun's facing on ([live-sun-facing.md](live-sun-facing.md), "The smooth normal").
 
+The making takes the transport, the fit and the level alone, none of the
+bake's pages. The Halo 2 bake makes the file beside its pages
+(`lightmaps::make_live_bounce`, on the cores while the bake waits on the
+device) and writes it once the bundle is (`lightmaps::write_live_bounce`);
+the converted Halo 3 level's makes and writes it after its own pages
+(`lightmaps::live_bounce_line`).
+
 **Gathers** (`light_bake::live::gather`). A texel's light is its own
 receiver's gather: the transport's links of the texel receiver, traced
 from the surface about the texel's shading normal, the same gather the
@@ -45,6 +52,15 @@ agrees with its own by 0.9:
 | Join | each surfel's share is the mean, over the texel and its joined neighbours, of their links' weights to it; sky senders are left out |
 | Keep | the 32 largest shares (`MAX_GATHER`); each dropped share added to the kept surfel nearest it, so the gather still sums to the whole and a far wall's light stays on it |
 | Store | each a surfel and its share in 12 bits (`live_bounce::tap`) |
+
+Each gather is summed in its thread's own work space, a slot a surfel
+(`live::GatherWork`), and a dropped share's nearest kept surfel is found
+by squared distance, with the roots taken for the least and for those that
+could round to its length (`live::NEAR_SURE`, `live::nearest`). The shares,
+their order and the surfel each dropped share lands on are those of
+summing them in a tree over every root (`live::gather_tests`); the bake's
+cost of them is in
+[notes/2026-12-09-bake-critical-path.md](../notes/2026-12-09-bake-critical-path.md).
 
 A texel draws `E = sum of share * R[surfel]` at the live sun, so its
 bounce follows its smooth shading normal across a faceted cliff as the
@@ -215,7 +231,8 @@ staging buffer, and 16 MB of sun map.
 - A texel's gather is its receiver's 256 rays, joined with up to 8
   neighbours'; a texel whose receiver saw only sky draws no sun bounce.
 - The bake's log line gives the surfels, the gathers, how many meet no
-  surfel and the share of their rays on surfels.
+  surfel and the share of their rays on surfels; the seconds it prints for
+  the live bounce are the making's own, which run beside the pages' bake.
 - The sun's bounce is not boosted by `glamour::sun_boost`.
 - A `.h2lb` whose state hash is not the bundle's is refused by name and
   the bounce stays baked; so is a bundle with no sun.
