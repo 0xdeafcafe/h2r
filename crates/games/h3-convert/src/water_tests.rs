@@ -265,3 +265,51 @@ fn disc_deadlock_s_and_zanzibar_s_water_convert() {
         assert_eq!(colour.iter().any(|&v| v != 0.0), pure, "{stem}: pure colour");
     }
 }
+
+/// The `rmw ` picks of the eleven multiplayer maps, read off the disc
+/// (docs/games/h3/notes/2026-12-09-h3-water-ripple-underwater.md): only
+/// Valhalla, Deadlock and Zanzibar hold water, one `rmw ` each, and every
+/// pick of those three is in [`ACCEPTED`]; no other pick is in use.
+#[test]
+fn every_pick_the_multiplayer_maps_use_is_accepted() {
+    // In `ACCEPTED`'s category order: waveshape, watercolor, reflection,
+    // refraction, bankalpha, appearance, global_shape, foam.
+    let maps: [(&str, [&str; 8]); 3] = [
+        ("riverworld", ["default", "texture", "static", "dynamic", "depth", "default", "paint", "both"]),
+        ("deadlock", ["default", "texture", "static", "dynamic", "paint", "default", "depth", "both"]),
+        ("zanzibar", ["default", "pure", "static", "dynamic", "paint", "default", "depth", "both"]),
+    ];
+    for (stem, options) in maps {
+        for ((category, allowed), option) in ACCEPTED.iter().zip(options) {
+            assert!(allowed.contains(&option), "{stem}: {category}={option} is not accepted");
+        }
+    }
+    assert_eq!(ACCEPTED.len(), 8, "a category no multiplayer map uses was added");
+}
+
+/// Every `rmw ` of the eleven multiplayer maps reads into a look: none
+/// refuses a pick.
+///
+/// ```sh
+/// H3_ISO=disc/halo3.iso cargo xtask test -p h3_convert --disc
+/// ```
+#[test]
+#[ignore = "reads the Halo 3 disc ($H3_ISO)"]
+fn disc_every_multiplayer_map_s_water_reads() {
+    let Some(path) = crate::tests::iso_path() else {
+        eprintln!("skipped: no disc/halo3.iso (set H3_ISO)");
+        return;
+    };
+    let mut seen = 0;
+    for stem in [
+        "riverworld", "deadlock", "zanzibar", "chill", "construct", "cyberdyne", "guardian", "isolation", "salvation", "shrine", "snowbound",
+    ] {
+        let mut set = h3_map::disc::open_set(|| std::fs::File::open(&path).map(std::io::BufReader::new), stem).unwrap();
+        let m = &mut set.main;
+        for id in m.tags_of_group(FourCc::new(RMW).unwrap()) {
+            look(m, id).unwrap_or_else(|e| panic!("{stem}: {e}"));
+            seen += 1;
+        }
+    }
+    assert_eq!(seen, 3, "Valhalla, Deadlock and Zanzibar hold the only `rmw ` tags");
+}
