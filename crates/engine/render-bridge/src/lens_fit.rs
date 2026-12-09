@@ -44,8 +44,9 @@ pub enum Decision {
     /// Fit the terms: the window's `factor` and the gather `frustum`
     /// ([`frustum_factor`]).
     Fit { factor: f32, frustum: f32 },
-    /// A game of several machines keeps the retail terms: its peers
-    /// simulate the same world through their own retail cameras.
+    /// A game with a machine on another console keeps the retail terms:
+    /// its peers there simulate the same world through their own retail
+    /// cameras.
     Networked,
     /// The window is the retail lens's own shape, or the terms are unusable.
     Unchanged,

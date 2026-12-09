@@ -31,8 +31,9 @@ struct RenderAspect {
     size: Size,
     /// Fit the guest camera to the window at `VIEW_PROJECTION_TERMS`
     /// (docs/engine/native-render/post/high-resolution.md, "Widescreen projection"): every
-    /// session but lockstep and input tapes. A game of several machines
-    /// keeps the retail terms at the hook (`render_rng::networked`).
+    /// session but lockstep and input tapes. A game with a machine on
+    /// another console keeps the retail terms (`render_rng::other_consoles`);
+    /// a game whose other machines are all bots in this process is fitted.
     guest_lens: bool,
     position: Position,
     sink: Arc<dyn UiLayoutSink>,
@@ -127,7 +128,7 @@ fn starting_lens(factor: f32) -> render_bridge::scene_step::VisibilityLens {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Fit {
     Applied,
-    /// A game of several machines keeps the retail terms.
+    /// A game with a machine on another console keeps the retail terms.
     Networked,
     /// The terms were built for a caller that is not the displayed camera.
     Caller(u32),
@@ -191,8 +192,8 @@ impl render_bridge::lens_fit::LensFit for ViewFit {
     fn decide(&self, mem: &dyn GuestMemory) -> render_bridge::lens_fit::Decision {
         use render_bridge::lens_fit::Decision;
         // The players' globals are the sim's (`render_bridge::sim_view`).
-        let networked = render_bridge::sim_view::with_sim_owned(mem, crate::render_rng::networked);
-        if networked {
+        let other_consoles = render_bridge::sim_view::with_sim_owned(mem, crate::render_rng::other_consoles);
+        if other_consoles {
             return Decision::Networked;
         }
         let (factor, gather) = (
@@ -782,7 +783,7 @@ impl Feature for RenderAspect {
             })));
             // The ocean's grid takes the lens the view is displayed through
             // (`widen_ocean_grid`): the fitted guest camera's, or on a view
-            // the fit left retail (several machines, another caller) the
+            // the fit left retail (another console, another caller) the
             // device's per-draw lens, which widens the grid's draws all the
             // same. The grid is drawn geometry only; nothing simulated reads it.
             let lens = view_lens.clone();
@@ -807,10 +808,10 @@ impl Feature for RenderAspect {
                     let mut mem = c.ctx.memory();
                     // The players' globals are the sim's (`render_bridge::sim_view`).
                     #[cfg(feature = "desktop-runtime")]
-                    let networked = render_bridge::sim_view::with_sim_owned(&*mem, crate::render_rng::networked);
+                    let other_consoles = render_bridge::sim_view::with_sim_owned(&*mem, crate::render_rng::other_consoles);
                     #[cfg(not(feature = "desktop-runtime"))]
-                    let networked = crate::render_rng::networked(&*mem);
-                    let fit = if networked {
+                    let other_consoles = crate::render_rng::other_consoles(&*mem);
+                    let fit = if other_consoles {
                         Fit::Networked
                     } else {
                         fit_view_projection(&mut *mem, c.cpu.esp, factor, gather)
@@ -1492,8 +1493,9 @@ mod tests {
         }
     }
 
-    /// A game of several machines (a peer, or a bot's phantom machine)
-    /// keeps the retail camera, and the device's per-draw lens widens the
+    /// A game with a machine on another console (here one whose
+    /// identifiers do not read) keeps the retail camera, and the device's
+    /// per-draw lens widens the
     /// grid's draws. The grid is widened to that lens too, so at 16:9 and
     /// 21:9 it reaches past both sides of the window, with retail's margin:
     /// the retail grid there shows its curved sides inside the window.
@@ -1506,7 +1508,7 @@ mod tests {
         for output in [(2560, 1440), (3440, 1440)] {
             let mut mem = FakeGuest::new();
             mem.put_u32(0x004e_8c20, globals).put_u32(globals + 0x2c, 0b11);
-            assert!(crate::render_rng::networked(&mem));
+            assert!(crate::render_rng::other_consoles(&mem));
             let factor = projection_factor(&mem, output);
             assert!(factor < 1.0, "{output:?}");
             mem.put_f32(at, 4.0 / 3.0);
