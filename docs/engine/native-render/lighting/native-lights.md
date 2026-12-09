@@ -555,25 +555,22 @@ idle budget, whatever number of lights is in view. Its total is the
 drops its pool entries (`Resolver::refresh_images`), and a pass holding a
 pooled texture takes the edit in a texture of its own, as a retained pass
 does (`LightGpu::edit_image`), since other passes sample the pooled one.
+
 The load's images are `native_lights_glue/stage_image.rs`'s `StageImage`s
 (world and model sets). The world set is warmed at the load: each image
-the structure's lit materials name is decoded and uploaded while the load
-screen is up, once per signed-channel bias its stages' sampler states
-read (`engine_states::apply_static` under the default inputs), so a first
-bind takes its texture and no decoded CPU copy survives the load (the
-pattern of `light_models::DeviceBuffer`; on unified memory a CPU copy
-kept after the upload is waste). The model set stays lazy, holding only
-how to decode each image again (`Reader::decode`, `light_image` over
-`native_map::open` of the map): which of a map's models ever draw lit is
-what the game spawns, which the load pass cannot predict, and most never
-do, so only a bind of an image some light samples pays for its pixels. A
-bind the load did not warm (a model image, another bias a light's
-resolved inputs read, another device) decodes on the resolver's worker
-and logs once that it did. Presence checks (`Glue::binds`) read the key
-set. The holder keeps the texture it made, so an idle pool entry's trim
-frees the pool's count of it, not the texture. A live
-edit's image stays a pixel `Image` (`Shared::edited`) and takes the pool
-as before.
+the structure's lit materials name is decoded and uploaded behind the
+load screen, once per signed-channel bias its stages' sampler states
+read, so no decoded CPU copy survives the load and a first bind takes
+its texture (the pattern of `light_models::DeviceBuffer`). The model set stays
+lazy (`Reader::decode`, `light_image` over `native_map::open`): which
+models ever draw lit is what the game spawns, which the load pass cannot
+predict, so only a bind of an image some light samples pays for its
+pixels, and that bind decodes on the resolver's worker and logs once.
+
+Presence checks (`Glue::binds`) read the key set. The holder keeps the
+texture it made, so an idle pool entry's trim frees the pool's count of
+it, not the texture. A live edit's image stays a pixel `Image`
+(`Shared::edited`) and takes the pool as before.
 Tests: `light_stage_pool::tests`,
 `pooled_passes_of_one_image_share_its_texture` (`light_gpu.rs`),
 `an_uploaded_stage_image_keeps_no_pixels`,

@@ -104,15 +104,19 @@ impl StageImage {
     /// decodes at its bind, and [`Self::view`] says so.
     pub fn warm(&self, device: &wgpu::Device, queue: &wgpu::Queue, biases: &[[bool; 4]]) {
         let mut held = self.held.lock().unwrap_or_else(|e| e.into_inner());
+        let pixels = held.pixels.take();
         for signed in biases {
             if held.views.iter().any(|(s, _)| s == signed) {
                 continue;
             }
-            if let Some(view) = held.upload(device, queue, *signed) {
-                held.views.push((*signed, view));
-            }
+            let image = pixels.as_ref().cloned().or_else(|| held.source.as_ref().and_then(|decode| decode()));
+            let Some(image) = image else {
+                logging::gap!((), "a light stage image does not decode at the load");
+                continue;
+            };
+            let view = held.upload(device, queue, *signed, image);
+            held.views.push((*signed, view));
         }
-        held.pixels = None;
     }
 
     /// The texture of the image with its `signed` channels biased
@@ -134,7 +138,14 @@ impl StageImage {
             return Some(view.clone());
         }
         let from_source = held.pixels.is_none();
-        let view = held.upload(device, queue, signed)?;
+        let image = held
+            .pixels
+            .take()
+            .or_else(|| held.source.as_ref().and_then(|decode| decode()));
+        let Some(image) = image else {
+            return logging::gap!(None, "a light stage image was uploaded with another signed-channel bias ({signed:?}), or does not decode again, and its pixels went with it");
+        };
+        let view = held.upload(device, queue, signed, image);
         if from_source && held.source.is_some() {
             logging::log_once!(
                 warn, target: "native_lights",
@@ -148,21 +159,13 @@ impl StageImage {
 }
 
 impl Held {
-    /// The texture of the held image with `signed` biased, from the pixels
-    /// or the decode, recorded on the device.
-    fn upload(&mut self, device: &wgpu::Device, queue: &wgpu::Queue, signed: [bool; 4]) -> Option<wgpu::TextureView> {
-        let image = self
-            .pixels
-            .clone()
-            .or_else(|| self.source.as_ref().and_then(|decode| decode()));
-        let Some(mut biased) = image else {
-            return logging::gap!(None, "a light stage image was uploaded with another signed-channel bias ({signed:?}), or does not decode again, and its pixels went with it");
-        };
+    /// The texture of `image` with `signed` biased, recorded on the device.
+    fn upload(&mut self, device: &wgpu::Device, queue: &wgpu::Queue, signed: [bool; 4], mut biased: Image) -> wgpu::TextureView {
         native_render::program::bias_signed(&mut biased, signed);
         let view = native_render::gpu::texture(device, queue, &biased, "native light stage");
         drop(biased);
         self.device = Some(device.clone());
-        Some(view)
+        view
     }
 }
 

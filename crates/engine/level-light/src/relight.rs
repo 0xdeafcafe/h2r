@@ -790,7 +790,7 @@ mod tests {
         ];
         let bundle = Bundle::halo2(manifest, pages);
         let slim = ObjectLight::new(&bundle);
-        assert_eq!(slim.texel_bytes(), (6 + 4) * 8, "mip 0 only, ambient (4) and share (2) a texel");
+        assert_eq!(slim.texel_bytes(), (4 + 2) * 12, "mip 0 only (12 texels over both pages), ambient (4) and share (2) a texel");
         let close = |a: [f32; 3], b: [f32; 3]| a.iter().zip(b).all(|(a, b)| (a - b).abs() < 1e-6);
         let live = |page: u32, x: u32, y: u32| (page == 2 && x == 1 && y == 1).then_some([0.7, 0.6, 0.5]);
         let silent = |_: u32, _: u32, _: u32| None;
