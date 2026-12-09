@@ -3,45 +3,52 @@
 Evidence for [../app.md](../app.md) ("Hidden window") and
 [../app-overlays.md](../app-overlays.md) ("Watermark"). Newest first.
 
-## 2026-12-09: the rewritten map, the shader data and the stage images: a same-day A/B
+## 2026-12-09: the shader data and the stage images: a same-day A/B
 
-Base `1a983dfa4b`: on `f1e664e8db`, rewritten maps served from a mapped
-spill file, the shader cache keeping sources, and stage images uploaded at
-the load. Two release builds of the same disc, Studio's at-rest game on
-Coagulation, `H2_LIGHTING_BACKGROUND_REBUILD=off` and `H2_MEM_SAMPLE=1M`,
-each build measured twice back to back on a quiet machine (load average
-under 7), `footprint` read 1 to 3 minutes after the load.
+Before: `f1e664e8db`. Master: `5ef6a0c534`, the shader cache keeping
+sources and stage images uploaded at the load. Two release builds of the
+same disc, Studio's at-rest game on Coagulation,
+`H2_LIGHTING_BACKGROUND_REBUILD=off` and `H2_MEM_SAMPLE=1M`, measured back
+to back (load average 2 to 25), `footprint` read 1 to 3 minutes after the
+load.
 
-| | Before (2 runs) | After (2 runs) |
+| | Before (3 runs) | Master (2 runs) |
 |---|---:|---:|
-| Process footprint (MB) | 2,382-2,439 | 1,853-1,904 |
-| Tagged Rust heap (MiB) | 904 | 522 |
-| Malloc Small dirty, Malloc Large dirty (MB) | 919-979, 356-372 | 613-650, 139-170 |
-| Graphics: the device's own and the driver's (MB) | 937-939 | 1,007-1,125 |
-| `assets.map_rewrite` (MiB) | 207 | 33 |
+| Process footprint (MB) | 2,280-2,439 | 2,169-2,300 |
+| Tagged Rust heap (MiB) | 903 | 695-697 |
+| Malloc Small dirty (MB) | 891-979 | 737-757 |
+| Graphics: the device's own and the driver's (MB) | 937-948 | 979-990 |
 | `render.shader_module.*` (MiB), live modules | 133, 283 | 65, 15 |
 | `native.decoded_image_bytes` (MiB) | 129 | 0.4 |
-| `wgpu.texture_count` | 1,361 | 1,418 |
-| Studio footprint (MB) | 430-431 | 441-442 |
+| Studio footprint (MB) | 430-443 | 439-441 |
 
-- The spill takes the rewritten map image and the package overlay off the
-  heap (Malloc Large drops by about 200 MB) and puts whole rewritten maps
-  on disk: `<data>/metadata/rewritten` held 30 files, 4.0 GB, for this
-  data folder.
 - The shader cache keeps 15 modules live where it kept 283; the 65 MiB
   that stays belongs to the pipelines still to be built from them.
-- Warming every light and decorator stage image moves 80 to 190 MB onto
+- Warming every light and decorator stage image moves 40 to 190 MB onto
   the GPU (57 more textures) for the 129 MiB of decoded pixels it takes
   off the CPU.
-- Studio does not change: none of the three fixes touches it.
+- Studio does not change: neither fix touches it.
 - With the background rebuild on (`lighting.background_rebuild`, its
   default) the same at-rest game read 2,800-6,400 MB, peak 6,525, while
   it re-baked 38 disc maps after a `BAKE_VERSION` change.
+- That setting gates the launch rebuild only. With it off, a boot to the
+  main menu still started Dynamic lighting's own bake of the map on
+  screen (`rebake: baking mainmenu BSP [0] beside the game`, from
+  `game-render/src/dynamic_prep.rs`; that one failed on `first lightmap
+  group belongs to another BSP checksum`). Its only holds are
+  `--editor-live-only`, `lighting.live_only` and Studio's Environment
+  tool.
+
+A third change was measured with these two and taken back out the same
+day: rewritten maps served from a mapped file under
+`<data>/metadata/rewritten`. With it the game read 1,853-1,904 MB (heap
+522 MiB, base `1a983dfa4b`), but every game wrote the files, and 30 maps
+came to 4.0 GB for about 300 MB: not adopted (`5ef6a0c534`).
 
 Readings taken while other sessions' games and builds held the machine at
 a load average of 50 to 100 scattered by 350 MB between runs of one
 build. One game was killed by another booting on the same data folder.
-Compare builds back to back on a quiet machine, and repeat each.
+Compare builds back to back, and repeat each.
 
 Reproduce: `H2_BIN=<h2> H2_LIGHTING_BACKGROUND_REBUILD=off H2_MEM_SAMPLE=1M
 h2-editor --serve --socket <sock> --pick coagulation`, then after a
