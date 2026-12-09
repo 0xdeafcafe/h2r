@@ -494,3 +494,59 @@ mod seated {
         );
     }
 }
+
+/// The editor's game with bots registers the host and Forge together
+/// (`--editor --bots N`). Both hook the tick `before` and `last`, so the
+/// plan needs an order between them: without one it refuses the boot.
+/// Forge is a stand-in with Forge's id and its kind of hook, since this
+/// crate cannot depend on the Forge one.
+#[test]
+fn the_hosts_tick_hook_is_ordered_inside_forges() {
+    use hooks::{Builder, BuildError, Feature, Manifest, TickFlow};
+
+    struct ForgeTick;
+    impl Feature for ForgeTick {
+        fn manifest(&self) -> Manifest {
+            Manifest::new(crate::feature_ids::FORGE, "Forge's before-tick hook")
+                .doc("docs/extensions/forge/forge-design.md")
+        }
+
+        fn build(&self, b: &mut Builder) -> Result<(), BuildError> {
+            b.tick()
+                .before("park the Forge body's biped", |_| Ok(TickFlow::Continue))
+                .last()
+                .after_feature("sim-metrics");
+            Ok(())
+        }
+    }
+
+    let level = crate::level_boot::Request {
+        name: "ascension".into(),
+        scenario: r"scenarios\multi\ascension\ascension".into(),
+        campaign: u32::MAX,
+        map: 305,
+        difficulty: crate::level_boot::Difficulty::Normal,
+        kind: crate::level_boot::Kind::Multiplayer,
+        variant: None,
+        options: None,
+    };
+    let mut features = hooks::Registry::new(hooks::Switches::defaults());
+    assert!(features.add(&ForgeTick).unwrap(), "the stand-in is on");
+    let host = host::EditorHost::new(level).unwrap();
+    assert!(features.add(&host).unwrap(), "the host is on");
+    let plan = features
+        .build(&hooks::Base)
+        .map_err(|conflicts| panic!("the editor's game with bots would not boot: {conflicts:?}"))
+        .unwrap();
+    // The tick's rows in run order: the outer `before` runs first.
+    let order: Vec<(&str, &str)> = plan.tick_rows.iter().map(|r| (r.feature, r.label)).collect();
+    let position = |feature: &str, label: &str| {
+        order
+            .iter()
+            .position(|(f, l)| *f == feature && *l == label)
+            .unwrap_or_else(|| panic!("{feature}: {label} is not a tick row: {order:?}"))
+    };
+    let forge = position(crate::feature_ids::FORGE, "park the Forge body's biped");
+    let bots = position(host::FEATURE, "editor bots: System Link host");
+    assert!(forge < bots, "Forge's park runs outside the host's: {order:?}");
+}

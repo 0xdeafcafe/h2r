@@ -194,7 +194,12 @@ impl Feature for EditorHost {
                     })
                 })
             })
-            .last();
+            .last()
+            // Forge parks its body's biped before the tick too, and last:
+            // it runs outside this one. The editor's game registers both
+            // (`--editor --bots N`), and two `before` hooks with no order
+            // between them refuse the plan.
+            .after_feature(crate::feature_ids::FORGE);
         Ok(())
     }
 }
