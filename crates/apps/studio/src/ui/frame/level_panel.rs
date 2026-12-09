@@ -123,8 +123,9 @@ mod tests {
         assert_eq!(width(&app, 1440.0), 360.0);
         assert_eq!(width(&app, 2400.0), 420.0);
         assert_eq!(width(&app, 1000.0), 340.0);
-        // A narrow window: the viewport keeps its floor.
-        assert_eq!(width(&app, 600.0), 300.0);
+        // A narrow window: the viewport keeps its floor (HERE_MIN, 260).
+        assert_eq!(width(&app, 600.0), 340.0);
+        assert_eq!(width(&app, 500.0), 250.0);
         // A set width holds.
         app.frame.widths.map_panel = Some(500.0);
         assert_eq!(width(&app, 1440.0), 500.0);

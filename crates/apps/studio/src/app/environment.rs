@@ -731,6 +731,7 @@ fn put(app: &mut App) -> Sent {
             Some(h) => {
                 sent.param(e, PERIOD_PARAM, None);
                 sent.param(e, START_PARAM, Some(f64::from(h)));
+                follow_hour(e, h);
                 sent.strength(e, doc.strength);
             }
             None => {
@@ -820,8 +821,20 @@ pub fn set_hour(app: &mut App, hour: f32) -> Result<Option<Sent>, String> {
     let mut sent = Sent::default();
     let e = &mut app.pairing.engine;
     sent.param(e, START_PARAM, Some(f64::from(hour)));
+    if kind == CycleKind::Static {
+        follow_hour(e, hour);
+    }
     sent.dynamic(e);
     Ok(Some(sent))
+}
+
+/// A static hour takes over a sun the Sun strip holds (a custom sun's
+/// angles, or its own time): the strip's sun is what the Draft draws once
+/// touched (`viewport::level::Inputs::of`), so it follows the bar.
+fn follow_hour(e: &mut crate::play::engine::Engine, hour: f32) {
+    if e.sun.touched {
+        e.sun.set_time(hour / 24.0);
+    }
 }
 
 /// The cycle type, kept in the draft and put on the game.

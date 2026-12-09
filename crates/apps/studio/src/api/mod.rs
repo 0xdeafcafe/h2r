@@ -1157,7 +1157,7 @@ pub const METHODS: &[MethodDef] = &[
         "Read the World's Lighting mode, or set it, for the window and snapshots. mode: game (the game's picture), or a debug look of the game's renderer: flat (no lightmap), lightmap (the lightmap on white), collision (flat at a third). It applies to whichever picture shows (Studio's own drawing outside Play, the game's in Play). A view param is INVALID_PARAMS. Neither the drawing nor the picture runs the simulation: Play does",
         r#"{"mode?":"game|flat|lightmap|collision"}"#,
         r#"{"mode":"string","modes":"[string]","debug_modes":"[string]"}"#,
-        r#"{"view":"edit","mode":"flat"}"#,
+        r#"{"mode":"flat"}"#,
     ),
     def(
         m::VIEW_SNAPSHOT,

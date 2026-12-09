@@ -152,7 +152,11 @@ fn clip_near(t: &[[f32; 4]; 3]) -> Vec<[[f32; 4]; 3]> {
     }
     let cut = |a: [f32; 4], b: [f32; 4]| {
         let s = (NEAR - a[3]) / (b[3] - a[3]);
-        std::array::from_fn::<f32, 4, _>(|i| a[i] + (b[i] - a[i]) * s)
+        let mut point = std::array::from_fn::<f32, 4, _>(|i| a[i] + (b[i] - a[i]) * s);
+        // The interpolated w can land a hair under the plane it was cut
+        // at, and `Depth::cell` then drops the triangle.
+        point[3] = NEAR;
+        point
     };
     let mut poly = Vec::with_capacity(4);
     for i in 0..3 {

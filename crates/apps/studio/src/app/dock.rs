@@ -934,11 +934,12 @@ impl Dock {
             if seen.contains(&p) {
                 continue;
             }
+            let to = if dock.is_docked(Panel::Bench) { Drop::Tab(Panel::Bench) } else { Drop::Window(Side::Right) };
+            dock.dock(p, to);
+            // Docking opens a panel, so a drawer is closed after it.
             if DRAWERS.contains(&p) {
                 dock.closed.insert(p);
             }
-            let to = if dock.is_docked(Panel::Bench) { Drop::Tab(Panel::Bench) } else { Drop::Window(Side::Right) };
-            dock.dock(p, to);
         }
         if let Some(front) = front {
             dock.activate(front);

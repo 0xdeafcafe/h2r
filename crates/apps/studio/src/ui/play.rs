@@ -841,7 +841,7 @@ impl PlayUi {
         let back = ui.cursor_screen_pos();
         let at = [x + ((w - tw) * 0.5).max(8.0), y + h - th - if failed { 44.0 } else { 16.0 }];
         ui.get_window_draw_list()
-            .add_rect([at[0] - 8.0, at[1] - 4.0], [at[0] + tw + 8.0, at[1] + th + 4.0], [0.0, 0.0, 0.0, 0.6])
+            .add_rect([at[0] - 8.0, at[1] - 4.0], [at[0] + tw + 8.0, at[1] + th + 4.0], theme::HANDLE_SHADOW)
             .filled(true)
             .rounding(4.0)
             .build();

@@ -61,6 +61,12 @@ fn set(api: &mut Api, app: &mut App, index: usize, field: &str, value: Value) {
     );
 }
 
+/// The info findings of one kind: a start in sight of another side's is
+/// what a retail map has by design, so info, never a problem.
+fn info_of(r: &Value, kind: &str) -> Vec<Value> {
+    r["info"].as_array().unwrap().iter().filter(|p| p["kind"] == kind).cloned().collect()
+}
+
 fn of_kind(r: &Value, kind: &str) -> Vec<Value> {
     r["problems"]
         .as_array()
@@ -143,7 +149,7 @@ fn playtest_static_finds_each_problem_on_the_invented_map() {
             .unwrap()
             .contains("25.0 square units")
     );
-    assert!(of_kind(&r, "in_sight").is_empty(), "one team: {r}");
+    assert!(info_of(&r, "in_sight").is_empty(), "one team: {r}");
     let slayer = ready(&r, "Slayer");
     assert_eq!(slayer["ok"], false, "one start on the mesh: {r}");
     // The fixture's one flag is an Assault bomb spawn: no CTF flag.
@@ -177,7 +183,7 @@ fn playtest_static_finds_each_problem_on_the_invented_map() {
         !off.contains(&json!({"block": "starting_locations", "index": 1})),
         "{r}"
     );
-    let seen = of_kind(&r, "in_sight");
+    let seen = info_of(&r, "in_sight");
     assert_eq!(
         targets(&seen),
         [json!({"block": "starting_locations", "index": 0})],
@@ -212,7 +218,7 @@ fn playtest_static_finds_each_problem_on_the_invented_map() {
         "{r}"
     );
     assert!(r["info"].as_array().unwrap().iter().all(|p| p["kind"] != "island"), "{r}");
-    assert!(of_kind(&r, "in_sight").is_empty(), "the wall: {r}");
+    assert!(info_of(&r, "in_sight").is_empty(), "the wall: {r}");
 }
 
 /// With no map open there is nothing to check.
