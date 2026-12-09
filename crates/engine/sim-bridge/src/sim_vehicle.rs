@@ -677,12 +677,7 @@ impl VehicleHost for VehicleCalls {
         let cx = self.cx.clone();
         let address = def.address;
         let word = move |at: u32| cx.read(|m| m.u32(address.wrapping_add(at))).unwrap_or(0);
-        // What the definition floats on, stepped through the level's bodies
-        // of water: nothing with none registered, so a level with no waves
-        // keeps the retail update (docs/engine/native-render/water.md).
-        let floater = behaviour.floater(&word).filter(|_| !sim_core::water::bodies().is_empty());
-        let applies = behaviour.applies(&word);
-        if !applies && floater.is_none() {
+        if !behaviour.applies(&word) {
             return;
         }
         // `ba1d0(object, &linear, &angular)`, then `b77d0` with both.
@@ -715,19 +710,7 @@ impl VehicleHost for VehicleCalls {
                 .then(|| body.unit_field(sim_objects::UnitPart::DESIRED_AIM))
                 .and_then(|aim| vehicle_behaviour::aim_error(aim, before.forward, before.up)),
         };
-        let mut after = if applies { behaviour.step(&word, before, tick) } else { before };
-        if let Some(floater) = &floater {
-            let clock = self.clock();
-            after = sim_objects::buoyancy::step_in(
-                sim_core::water::bodies(),
-                clock.tick,
-                floater,
-                body.field(ObjectCore::POSITION),
-                after,
-                clock.step,
-                GRAVITY,
-            );
-        }
+        let after = behaviour.step(&word, before, tick);
         if after == before {
             return;
         }
@@ -1158,6 +1141,7 @@ pub(crate) fn install(b: &mut Builder) {
 }
 
 mod pose;
+pub(crate) mod water;
 
 #[cfg(test)]
 mod leaf_tests;

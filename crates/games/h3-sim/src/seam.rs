@@ -9,7 +9,9 @@ use crate::hit::Halo3Hit;
 
 use sim_objects::damage_steps::{self, DamageSteps};
 use sim_objects::detach_rules::{self, Ammo, Detach, DetachRule};
+use sim_objects::buoyancy::Floater;
 use sim_objects::grenade_steps::{self, GrenadeSteps};
+use sim_objects::object_floats::{self, Definition, FloaterSource, ObjectKind};
 use sim_objects::vehicle_behaviour::{self, Motion, Tick, VehicleBehaviour, VehicleBehaviours};
 use sim_objects::weapon_steps::{self, WeaponSteps};
 use sim_objects::movement::{Kind, MovementModel};
@@ -80,13 +82,9 @@ impl VehicleBehaviour for Halo3Vehicle {
         // A Halo 3 vehicle of neither behaviour (its extension at the
         // defaults) has nothing to run.
         // The buoyancy bit is not one of them: the host steps the floater
-        // itself ([`Self::floater`]).
+        // itself ([`Halo3Floats`]).
         crate::vehicle::Extension::read(TagFormat::Halo3, word)
             .is_some_and(|e| e.behaviours & !crate::vehicle::BUOYANT != 0)
-    }
-
-    fn floater(&self, word: &dyn Fn(u32) -> u32) -> Option<sim_objects::buoyancy::Floater> {
-        crate::vehicle::Extension::read(TagFormat::Halo3, word).and_then(|e| e.floater())
     }
 
     fn step(&self, word: &dyn Fn(u32) -> u32, m: Motion, t: Tick) -> Motion {
@@ -94,6 +92,30 @@ impl VehicleBehaviour for Halo3Vehicle {
             Some(ext) => crate::vehicle::step(&ext, m, t),
             None => m,
         }
+    }
+}
+
+/// Halo 3's water values: a converted vehicle's `vehi` extension
+/// ([`crate::vehicle::Extension::floater`]). A converted biped or crate
+/// carries none yet (the converter writes the water fields for vehicles
+/// only), so those take the engine's neutral default
+/// (`sim_objects::object_floats::neutral`).
+pub struct Halo3Floats;
+
+impl FloaterSource for Halo3Floats {
+    fn id(&self) -> &'static str {
+        "halo3"
+    }
+
+    fn claims(&self, format: TagFormat) -> bool {
+        format == TagFormat::Halo3
+    }
+
+    fn floater(&self, kind: ObjectKind, def: &Definition<'_>) -> Option<Floater> {
+        if kind != ObjectKind::Vehicle {
+            return None;
+        }
+        crate::vehicle::Extension::read(TagFormat::Halo3, def.word).and_then(|e| e.floater())
     }
 }
 
@@ -139,6 +161,7 @@ pub fn register() {
     sim_objects::projectile_steps::register(Arc::new(crate::projectile::Halo3Projectile));
     sim_objects::machine_rules::register(crate::machine::rules());
     vehicle_behaviour::register(Arc::new(Halo3Vehicle));
+    object_floats::register(Arc::new(Halo3Floats));
     detach_rules::register(Arc::new(Halo3Detach));
 }
 

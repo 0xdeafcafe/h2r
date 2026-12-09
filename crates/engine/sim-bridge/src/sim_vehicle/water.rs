@@ -1,0 +1,101 @@
+//! The water phase: vehicles, bipeds and crates on a level with registered
+//! bodies of water float on its waves, whatever game their definition is
+//! from (docs/engine/native-render/water.md, "Waves as simulation state";
+//! the values are `sim_objects::object_floats`).
+//!
+//! It runs once at the end of the tick, after the phases and before the
+//! node matrices ([`crate::tick`]): the object table goes to the arena, each
+//! eligible object's root velocity is read (`ba1d0`), the buoyancy step
+//! ([`sim_objects::buoyancy::step_in`], at the game tick) gives the motion
+//! after the tick, and a changed motion is written back as an impulse
+//! (`b77d0`, as a vehicle behaviour's is); the table is then read back.
+//!
+//! Eligible: an object of header type biped, vehicle or crate
+//! ([`ObjectKind::of_header`]) with a physics body and no parent (a rider
+//! or a carried crate moves with what holds it). With no body of water
+//! registered the phase returns before it touches the table, so a level
+//! without waves is bit-identical.
+
+use guest_layout::entry::{Cx, EntryError};
+use sim_objects::ObjectCore;
+use sim_objects::defs::GuestTags;
+use sim_objects::object_floats::{self, Definition, ObjectKind};
+use sim_objects::vehicle::VehicleHost;
+use sim_objects::vehicle_behaviour::Motion;
+use sim_objects::vehicle_leaves::{self, ImpulseHost, VecRef};
+
+use super::{GRAVITY, K_WAKE, NONE, VECTOR, VehicleCalls};
+
+/// The objects the phase works on: handle and kind.
+fn candidates() -> Vec<(u32, ObjectKind)> {
+    let objects = crate::world::objects();
+    let table = sim_objects::store::lock_objects(&objects);
+    table
+        .iter()
+        .filter_map(|(handle, record)| {
+            let kind = ObjectKind::of_header(record.kind)?;
+            if record.body_addr == 0 {
+                return None;
+            }
+            let physics = record.field(ObjectCore::PHYSICS);
+            let parent = record.field(ObjectCore::PARENT).raw();
+            (physics != NONE && parent == NONE).then_some((handle.raw(), kind))
+        })
+        .collect()
+}
+
+/// One tick of the water phase: how many objects it moved.
+pub async fn phase(cx: &Cx) -> Result<usize, EntryError> {
+    if sim_core::water::bodies().is_empty() {
+        return Ok(0);
+    }
+    let found = candidates();
+    if found.is_empty() {
+        return Ok(0);
+    }
+    let objects = crate::world::objects();
+    cx.write(|m| crate::world::scatter_object_table(m, &objects))?;
+    let sources = object_floats::registered();
+    let mut moved = 0;
+    for (handle, kind) in found {
+        let (body_addr, mut body) = VehicleCalls::record(cx, handle);
+        let mut host = VehicleCalls::new(cx.clone(), body_addr, &body);
+        let datum = body.field(ObjectCore::DEFINITION).raw();
+        let address = host.definition_address(datum);
+        let resolved = cx.read(|m| {
+            let word = |at: u32| m.u32(address.wrapping_add(at)).unwrap_or(0);
+            let tags = GuestTags(m);
+            let def = Definition { datum, address, format: sim_tags::formats::of(datum), word: &word, tags: &tags };
+            object_floats::resolve(&sources, kind, &def)
+        });
+        let (linear_at, angular_at) = (host.s(VECTOR), host.s(VECTOR + 0x18));
+        let linear = host.velocity(&mut body, handle).await;
+        let before = Motion {
+            linear,
+            angular: host.vector_at(angular_at),
+            forward: body.field(ObjectCore::FORWARD),
+            up: body.field(ObjectCore::UP),
+        };
+        let clock = host.clock();
+        let after = sim_objects::buoyancy::step_in(
+            sim_core::water::bodies(),
+            clock.tick,
+            &resolved.floater,
+            body.field(ObjectCore::POSITION),
+            before,
+            clock.step,
+            GRAVITY,
+        );
+        if after == before {
+            continue;
+        }
+        let threshold = host.f32_at(K_WAKE);
+        let first = VecRef { addr: linear_at, v: after.linear };
+        let second = VecRef { addr: angular_at, v: after.angular };
+        vehicle_leaves::impulse(&mut host, &mut body, handle, Some(first), Some(second), threshold).await;
+        host.flush(&body);
+        moved += 1;
+    }
+    cx.write(|m| crate::world::import_object_table_watched(m, &objects));
+    Ok(moved)
+}

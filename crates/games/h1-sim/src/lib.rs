@@ -7,6 +7,7 @@
 //! | [`reconcile`] | the hand-off between the Halo 1 pose and the host's rigid body |
 //! | [`gravity`] | Halo 1's gravity for the objects Halo 2's update moves, on `sim-objects`' gravity seam |
 //! | [`functions`] | Halo 1's object functions the converter carries, evaluated with Halo 1's formulas through `sim-objects`' native function seam |
+//! | [`floats`] | the water values of a Halo 1 `phys`, for the engine's buoyancy step on a level's waves |
 //! | [`lookup`] | the `h1mv` lookup a definition's mark leads to |
 //! | [`outputs`] | what the vehicle step leaves for the function and animation readers: the function inputs, suspension bytes, travel and blur |
 //! | [`state`] | the per-object state and its saved layout |
@@ -27,6 +28,7 @@
 
 pub mod biped;
 pub mod features;
+pub mod floats;
 pub mod functions;
 pub mod gravity;
 pub mod grenade;
