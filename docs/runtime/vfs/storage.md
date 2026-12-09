@@ -266,7 +266,10 @@ clean file-backed pages the OS can drop, no heap, so it adds 0 to
 `assets.rewritten_map_cache_bytes`. `file_source` is then
 `FileSource::Host` for the spill file. A file already there is reused, in
 this run and the next; files over 14 days old are removed when the
-directory is set. Without a directory, or if the write fails (logged),
+directory is set, and as each is a whole rewritten map the directory
+grows with the store (30 maps: 4.0 GB, for about 200 MB of heap;
+[the 12-09 A/B](../../apps/app/notes/play-memory-cpu.md#2026-12-09-the-rewritten-map-the-shader-data-and-the-stage-images-a-same-day-ab)).
+Without a directory, or if the write fails (logged),
 the result is held as the table says. Test:
 `crates/tools/workspace/tests/spill_bytes.rs` walks every byte both
 paths serve for a multiplayer map and a campaign map, including the
