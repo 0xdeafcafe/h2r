@@ -699,6 +699,10 @@ fn convert_and_enter<R: Read + Seek>(
     // Halo 3's global materials, ported: the sheet a build appends to its
     // globals' materials, whose elements the indices above name.
     item_losses.extend(material_step(store, source, set, inputs, &mut objects, variants, step));
+    // The map's leaf systems (`lswd`) and muffins (`mffn`): Halo 2 has no
+    // form that carries either, so each is a named loss, not a silent skip
+    // (h3_convert::ambient).
+    objects.losses.extend(h3_convert::ambient::losses(&mut set.main, prefix));
     // A level without its sheet cannot build (its collision and models
     // index past Halo 2's materials): refuse it here, saying why, rather
     // than enter a level the loader then fails on.

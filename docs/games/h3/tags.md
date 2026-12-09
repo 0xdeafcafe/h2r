@@ -62,7 +62,7 @@ A block's elements may lie anywhere in the tag image, and two blocks may name th
 
 ## Groups
 
-`bitm`, `sbsp`, `sLdT`, `scnr`, `mode`, `rmsh` `rmtr` `rmd ` `rmhg` `rmw ` `rmfl` `rmcs`, `rmt2` `rmdf` `rmop`, `pixl` `vtsh`, `skya`, `coll`, `phmo`, `scen`, `jmad` ([animation.md](animation.md)), and `lsnd` `snd!` `ugh!` `snde` ([sound.md](sound.md)), `chdt` `chgd` ([hud.md](hud.md)), `weap` `eqip` `proj` `jpt!` `effe` ([weapons.md](weapons.md)), `vehi` ([vehicles.md](vehicles.md)), `decs` ([decals.md](decals.md)), `matg` ([geometry.md](geometry.md#global-materials)).
+`bitm`, `sbsp`, `sLdT`, `scnr`, `mode`, `rmsh` `rmtr` `rmd ` `rmhg` `rmw ` `rmfl` `rmcs`, `rmt2` `rmdf` `rmop`, `pixl` `vtsh`, `skya`, `coll`, `phmo`, `scen`, `jmad` ([animation.md](animation.md)), and `lsnd` `snd!` `ugh!` `snde` ([sound.md](sound.md)), `chdt` `chgd` ([hud.md](hud.md)), `weap` `eqip` `proj` `jpt!` `effe` ([weapons.md](weapons.md)), `vehi` ([vehicles.md](vehicles.md)), `decs` ([decals.md](decals.md)), `matg` ([geometry.md](geometry.md#global-materials)), `lswd` `mffn` ([objects.md](objects.md), "Leaf systems and muffins"; layouts from Assembly's plugins, not yet round-tripped on retail data).
 
 | Need | Where |
 |---|---|
