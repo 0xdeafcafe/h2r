@@ -4,6 +4,58 @@ Supports [live-bounce.md](../lighting/live-bounce.md) ("The file",
 "Gathers") and [gpu-lightmaps.md](../lighting/gpu-lightmaps.md) ("The
 shade step's time", "Tiers and times").
 
+## 2026-12-09, afternoon
+
+Master `792e5429e8`, with both cuts. The same Mac: idle (load 5 to 8,
+other sessions quiet), under loads made for the test (processes that
+spin, or stream 128 MB each), and under its natural load.
+
+### Idle
+
+| | Coagulation BSP 0 | Midship BSP 0 | 05a_deltaapproach BSP 0 |
+|---|---|---|---|
+| First bake, with the read | 11.6 s: transport 5.0 s, fit 1.0 s, bake 4.9 s | 10.7 s: 5.2 s, 2.3 s, 2.3 s | 19.4 s: 6.3 s, 2.4 s, 9.4 s |
+| Rebake, end to end | 5.5 s, the bake's steps 4.6 s | | 9.9 s, 8.4 s |
+| Rebake, CPU | 16 to 17 s | | 19 s |
+
+In the bake's 4.6 s: the sun 1.0 s and the paths 2.4 s (the device 1.6 s
+of them), on the bake's own thread, the first group's with nothing
+beside it, then the last group's finishing 0.4 s. The live bounce (2.4 s)
+hides behind them.
+
+### Where the CPU goes
+
+`xctrace record --template 'Time Profiler'`, the `time-profile` table
+summed by stage (the export shares its backtraces and frames by
+reference: resolve both, or a quarter of the samples read as nameless).
+One Coagulation rebake at `792e5429e8`, idle and under the natural load:
+
+| Stage | Idle, 16.8 s | Loaded, 39.7 s |
+|---|---|---|
+| The live bounce's making, of which `live::gather` | 8.3 s, 7.4 s | 21.3 s, 17.5 s |
+| All the rest | 8.6 s | 18.5 s |
+| Samples on the two efficiency cores | 15% | 35% |
+
+Every stage takes 2.3 to 2.6 times the CPU under that load. Forty
+spinning processes (load 27 to 74) reproduce none of it, nor do twelve
+that stream memory beside twenty that spin (load 35 to 58): the rebake
+keeps its 16 to 18 s of CPU and takes 12 to 14 s. So it is the Mac with
+compilers, games and another bake on it at once, and a rebake's wall
+there is its CPU over the cores it gets.
+
+A receiver has 47 links at the most 48 (10.5M over 221,390 receivers,
+2.0M of them to the sky), to 38 surfels (8.4M distinct pairs), so a
+gather's 34 us is its two sorts of about 340 shares and the placing of
+about 300 dropped ones, not its links.
+
+### Tried beside the cuts
+
+| Change | Result |
+|---|---|
+| The shade step's pages in lockstep waves | Submits 662 to 278, files identical; the whole rebake the same within the load's noise, 0.9 s the shorter under a pure CPU load ([2026-12-09-shade-lockstep.md](2026-12-09-shade-lockstep.md)); on `rush/lm-shade-batch`, not on master |
+| A gather's shares in a 32 KiB table a thread | The same 7.6 s of CPU and the same wall, idle and loaded |
+| The bake's threads at `QOS_CLASS_USER_INITIATED`, then `USER_INTERACTIVE` | 12.9 s and 13.1 s against 12.8 s under the 40 processes |
+
 ## 2026-12-09
 
 Base `f01ac83651`, the cuts at `55f7d6e295` (the gathers) and
