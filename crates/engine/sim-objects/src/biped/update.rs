@@ -97,6 +97,10 @@ fn kind_ids(host: &impl BipedHost) -> KindIds {
     KindIds { a: w(0), b: w(1), c: w(2), d: w(3), e: w(4), f: w(5), g: w(6), step: host.read8(KIND_ADDRESSES[7]) as i8, i: w(8) }
 }
 
+/// The gap a registered step's limp biped is: Halo 2's update runs it, so
+/// its state 3 step can hand the body to the ragdoll.
+const LIMP_BODY: &str = "a biped in the limp movement state (dying or dead) runs Halo 2's update: its state 3 step builds the ragdoll from the physics model (docs/games/h3/bipeds.md, \"The engine host\")";
+
 /// A counter of the part: up by one unless it is `7f` (the signed byte's
 /// compare).
 fn count_up(n: u8) -> u8 {
@@ -241,6 +245,17 @@ pub async fn update<H: BipedHost>(host: &mut H, object: u32) -> bool {
             result |= did;
         }
         let stepped = match registered {
+            // A biped in Halo 2's state 3 (limp: dying or dead) is Halo 2's:
+            // its state 3 step `e0ef0` is what puts the body set on the
+            // physics model's ragdoll, and the mode moves below call it.
+            // The registered step would move the corpse as a living biped
+            // and skip both (the body hung in the air, frozen). A named
+            // gap, listed once.
+            Some(model) if part(host, object, BipedPart::STATE) == 3 => {
+                let ran = crate::steps::ran(crate::steps::Step::Unported(LIMP_BODY), model, "biped", datum);
+                super::step_host::mark_stepped(object, None);
+                ran
+            }
             Some(model) => super::step_host::run(host, &steps, model, object, datum, table).await,
             None => false,
         };
@@ -405,6 +420,30 @@ mod tests {
             assert!(block_on(update(&mut f, o)));
             assert!(f.step_log.lock().unwrap().is_empty(), "{model}");
         }
+    }
+
+    #[test]
+    fn a_limp_biped_runs_halo_2s_update_so_its_state_3_step_reaches_the_ragdoll() {
+        let (mut f, o) = biped();
+        f.model = MovementModel::Halo3;
+        f.format = TagFormat::Halo3;
+        f.registered = Some(crate::steps::Step::Ran);
+        set_part(&mut f, o, BipedPart::STATE, 3);
+        assert!(block_on(update(&mut f, o)));
+        assert!(f.step_log.lock().unwrap().is_empty(), "the registered step does not move a limp biped");
+        let calls: Vec<&str> = f.log.iter().map(|l| l.split('(').next().unwrap()).collect();
+        for halo2 in ["movement_input", "movement_step", "state3_step"] {
+            assert!(calls.contains(&halo2), "Halo 2's {halo2} runs: {calls:?}");
+        }
+        assert_eq!(super::super::step_host::take_stepped(o), None, "no velocity is kept from the step");
+        // A living biped (state 2, ground) is still moved by the step.
+        let (mut f, o) = biped();
+        f.model = MovementModel::Halo3;
+        f.format = TagFormat::Halo3;
+        f.registered = Some(crate::steps::Step::Ran);
+        set_part(&mut f, o, BipedPart::STATE, 2);
+        assert!(block_on(update(&mut f, o)));
+        assert_eq!(*f.step_log.lock().unwrap(), [format!("step({o:#x})")]);
     }
 
     #[test]

@@ -360,6 +360,8 @@ Halo 3's routines.
 
 ## The engine host
 
+A biped in Halo 2's limp movement state (body `+0x3dc` == 3, dying or dead) is not given to the registered step: `biped::update` runs Halo 2's update for it, a named gap listed once, because Halo 2's state 3 step (`0xe0ef0`) and state 3 move are what put the body set on the physics model's ragdoll. Handing it to the step left a Spartan killed in the air (his own grenade) frozen in his launch pose (`a_limp_biped_runs_halo_2s_update_so_its_state_3_step_reaches_the_ragdoll`).
+
 Code: `crates/engine/sim-objects/src/biped/step_host.rs` (game-neutral), `crates/engine/sim-bridge/src/{sim_biped,tag_store,world}.rs` and `src/sim_damage_appliers/`, `src/sim_damage_update.rs` (the live hosts).
 
 ```text
