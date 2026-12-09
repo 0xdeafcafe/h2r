@@ -279,6 +279,8 @@ pub struct Underwater {
     pub murkiness: f32,
     /// The fog colour, linear and unexposed.
     pub fog_color: [f32; 3],
+}
+
 /// One water ripple definition (`rwrd`), as the tag holds it: a header word
 /// and entries of eight floats whose roles the disc evidence does not name
 /// (docs/games/h3/notes/2026-12-09-h3-water-ripple-underwater.md, "Particles").

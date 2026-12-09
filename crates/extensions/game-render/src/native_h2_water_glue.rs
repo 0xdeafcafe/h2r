@@ -264,7 +264,7 @@ pub fn draw(gpu: &GpuWorld, t: &ExternalAttachments, view: &ViewInputs, time: f3
     let c = view.constants[7];
     let blocks = water.looks().map(|(l, curves)| native_render::water::look_block(l, time, 1.0, mode, [c[0], c[1], c[2]], curves)).collect();
     let frame: Vec<u8> = native_render::family::frame_bytes(view).iter().flat_map(|f| f.to_le_bytes()).collect();
-    water.encode(t, frame, Vec::new(), blocks, &|_| true)
+    water.encode(t, frame, Vec::new(), blocks, [c[0], c[1]], &|_| true)
 }
 
 #[cfg(test)]
