@@ -641,63 +641,155 @@ fn gathers(t: &Transport, grid: &dyn Fn(u32) -> Option<[u32; 2]>, fine: Option<&
 /// receivers beside it on the grid in the same chart whose shading normal
 /// agrees with its own by [`MERGE_AGREE`]; each surfel's share is the mean
 /// over them. The [`MAX_GATHER`] largest shares are kept, each dropped
-/// one added to the kept surfel nearest it, so the gather holds the share
-/// of the rays that met a surfel, from about where they met it. The same receivers' links to the sky fold into the texel's sky
+/// one added to the kept surfel nearest it ([`nearest`]), so the gather
+/// holds the share of the rays that met a surfel, from about where they met
+/// it. The same receivers' links to the sky fold into the texel's sky
 /// visibility (dynamic-live-gi.md, "Sky light"), the second value.
+///
+/// The shares are summed in the thread's own work space ([`GatherWork`]),
+/// a slot a surfel: a gather allocates its words alone.
 fn gather(t: &Transport, at: &HashMap<(u32, u32, u32), usize>, page: u32, x: u32, y: u32) -> (Vec<u32>, u32) {
     let n = t.surfels.len();
     let own = at[&(page, x, y)];
     let r = &t.receivers[own];
-    let mut members = 0u32;
-    let mut share: BTreeMap<u32, f32> = BTreeMap::new();
-    let mut fold = SkyFold::default();
-    for dy in -1i64..=1 {
-        for dx in -1i64..=1 {
-            let (nx, ny) = (i64::from(x) + dx, i64::from(y) + dy);
-            if nx < 0 || ny < 0 {
-                continue;
-            }
-            let Some(&j) = at.get(&(page, nx as u32, ny as u32)) else { continue };
-            let o = &t.receivers[j];
-            if j != own && (o.chart != r.chart || dot(o.normal, r.normal) < MERGE_AGREE) {
-                continue;
-            }
-            members += 1;
-            for &l in t.receiver_links.of(j) {
-                let s = sender(l);
-                if s < n {
-                    *share.entry(s as u32).or_default() += transport::weight(l);
-                } else {
-                    fold.add(l, n, &t.sky_dirs);
+    GATHER.with_borrow_mut(|work| {
+        if work.share.len() < n {
+            work.share.resize(n, 0.0);
+            work.touched_by.resize(n, 0);
+        }
+        work.number = work.number.wrapping_add(1);
+        if work.number == 0 {
+            work.touched_by.fill(0);
+            work.number = 1;
+        }
+        work.surfels.clear();
+        let mut members = 0u32;
+        let mut fold = SkyFold::default();
+        for dy in -1i64..=1 {
+            for dx in -1i64..=1 {
+                let (nx, ny) = (i64::from(x) + dx, i64::from(y) + dy);
+                if nx < 0 || ny < 0 {
+                    continue;
+                }
+                let Some(&j) = at.get(&(page, nx as u32, ny as u32)) else { continue };
+                let o = &t.receivers[j];
+                if j != own && (o.chart != r.chart || dot(o.normal, r.normal) < MERGE_AGREE) {
+                    continue;
+                }
+                members += 1;
+                for &l in t.receiver_links.of(j) {
+                    let s = sender(l);
+                    if s < n {
+                        if work.touched_by[s] != work.number {
+                            work.touched_by[s] = work.number;
+                            work.surfels.push(s as u32);
+                            work.share[s] = 0.0;
+                        }
+                        work.share[s] += transport::weight(l);
+                    } else {
+                        fold.add(l, n, &t.sky_dirs);
+                    }
                 }
             }
         }
+        work.surfels.sort_unstable();
+        let members = members.max(1) as f32;
+        let total: f32 = work.surfels.iter().map(|&s| work.share[s as usize]).sum::<f32>() / members;
+        work.kept.clear();
+        work.kept.extend(work.surfels.iter().map(|&s| (s, work.share[s as usize] / members)));
+        work.kept.sort_by(|a, b| b.1.total_cmp(&a.1).then(a.0.cmp(&b.0)));
+        let cut = work.kept.len().min(MAX_GATHER);
+        work.dropped.clear();
+        work.dropped.extend_from_slice(&work.kept[cut..]);
+        work.kept.truncate(cut);
+        for (k, &(s, _)) in work.kept.iter().enumerate() {
+            for a in 0..3 {
+                work.axes[a][k] = t.surfels[s as usize].position[a];
+            }
+        }
+        // The slots past the kept lie at infinity: their squares drop out.
+        for a in 0..3 {
+            work.axes[a][work.kept.len()..].fill(f32::INFINITY);
+        }
+        // Each dropped share goes to the kept surfel nearest it, so the
+        // light still comes from where it was met. Scaled over all the
+        // kept, it went to the near, strong surfels: a far wall's many
+        // small shares fell to the walls beside the texel.
+        for i in 0..work.dropped.len() {
+            let (s, w) = work.dropped[i];
+            let near = nearest(&work.axes, &work.kept, &mut work.squared, t.surfels[s as usize].position);
+            work.kept[near].1 += w;
+        }
+        let kept_sum: f32 = work.kept.iter().map(|k| k.1).sum::<f32>();
+        let scale = if kept_sum > 0.0 { total / kept_sum } else { 0.0 };
+        work.kept.sort_unstable_by_key(|k| k.0);
+        work.words.clear();
+        work.words.extend(work.kept.iter().map(|&(s, w)| tap(s, w * scale)).filter(|&w| tap_weight(w) > 0.0));
+        (work.words.clone(), fold.word(members))
+    })
+}
+
+/// The relative gap between two squared distances past which the greater
+/// one has the greater [`length`]: the square root halves the gap (to
+/// `2^-21` here), far over a root's `2^-24` of rounding.
+const NEAR_SURE: f32 = 1.0 / (1 << 20) as f32;
+
+/// Of the kept surfels, the one nearest the surfel at `p`: the one least
+/// far by [`length`], and of two at one length the lower surfel. `length`
+/// is the square root of `dot`, and two squared distances [`NEAR_SURE`]
+/// apart have roots in their order, so the squares pick the least and the
+/// roots are taken for it and for those that could round to its root.
+fn nearest(axes: &[[f32; MAX_GATHER]; 3], kept: &[(u32, f32)], squared: &mut [f32; MAX_GATHER], p: V3) -> usize {
+    let [xs, ys, zs] = axes;
+    for i in 0..MAX_GATHER {
+        let (dx, dy, dz) = (xs[i] - p[0], ys[i] - p[1], zs[i] - p[2]);
+        squared[i] = dx * dx + dy * dy + dz * dz;
     }
-    let members = members.max(1) as f32;
-    let total: f32 = share.values().sum::<f32>() / members;
-    let mut kept: Vec<(u32, f32)> = share.into_iter().map(|(s, w)| (s, w / members)).collect();
-    kept.sort_by(|a, b| b.1.total_cmp(&a.1).then(a.0.cmp(&b.0)));
-    let dropped = kept.split_off(kept.len().min(MAX_GATHER));
-    // Each dropped share goes to the kept surfel nearest it, so the light
-    // still comes from where it was met. Scaled over all the kept, it went
-    // to the near, strong surfels: a far wall's many small shares fell to
-    // the walls beside the texel.
-    for (s, w) in dropped {
-        let p = t.surfels[s as usize].position;
-        let near = kept
-            .iter_mut()
-            .min_by(|a, b| {
-                let d = |k: u32| length(sub(t.surfels[k as usize].position, p));
-                d(a.0).total_cmp(&d(b.0)).then(a.0.cmp(&b.0))
-            })
-            .expect("a gather keeps a surfel when it drops one");
-        near.1 += w;
+    let mut least = 0;
+    for i in 1..MAX_GATHER {
+        if squared[i] < squared[least] {
+            least = i;
+        }
     }
-    let kept_sum: f32 = kept.iter().map(|k| k.1).sum();
-    let scale = if kept_sum > 0.0 { total / kept_sum } else { 0.0 };
-    kept.sort_unstable_by_key(|k| k.0);
-    let words = kept.into_iter().map(|(s, w)| tap(s, w * scale)).filter(|&w| tap_weight(w) > 0.0).collect();
-    (words, fold.word(members))
+    let limit = squared[least] * (1.0 + NEAR_SURE);
+    let (mut best, mut best_d) = (least, squared[least].sqrt());
+    for i in 0..MAX_GATHER {
+        if i == least || squared[i] > limit {
+            continue;
+        }
+        let d = squared[i].sqrt();
+        if d < best_d || (d == best_d && kept[i].0 < kept[best].0) {
+            best = i;
+            best_d = d;
+        }
+    }
+    best
+}
+
+/// [`gather`]'s work space, each thread's own ([`GATHER`]).
+#[derive(Default)]
+struct GatherWork {
+    /// The share of each surfel that has one in the gather being made.
+    share: Vec<f32>,
+    /// The number of the gather that last gave each surfel its share.
+    touched_by: Vec<u32>,
+    /// The gather being made's number.
+    number: u32,
+    /// The surfels with a share, in surfel order once sorted.
+    surfels: Vec<u32>,
+    /// The shares kept ([`MAX_GATHER`] at the most), largest first.
+    kept: Vec<(u32, f32)>,
+    /// The shares not kept, largest first.
+    dropped: Vec<(u32, f32)>,
+    /// The kept surfels' positions, an axis at a time.
+    axes: [[f32; MAX_GATHER]; 3],
+    /// Each kept slot's squared distance from the dropped surfel being placed.
+    squared: [f32; MAX_GATHER],
+    words: Vec<u32>,
+}
+
+thread_local! {
+    static GATHER: std::cell::RefCell<GatherWork> = std::cell::RefCell::new(GatherWork::default());
 }
 
 /// `held` laid on the bundle page's own grid (`fine`), from a coarser
@@ -909,5 +1001,203 @@ mod water_tests {
         let near = index(&patches);
         assert!(water_taps(&world, &patches, &near, [3.0, 3.0, 2.0], [0.0, 0.0, -1.0]).is_empty(), "the roof is in the way");
         assert!(!water_taps(&world, &patches, &near, [3.0, 3.0, 0.5], [0.0, 0.0, -1.0]).is_empty(), "under the roof it sees the water");
+    }
+}
+
+#[cfg(test)]
+mod gather_tests {
+    use super::*;
+    use crate::transport::{Cell, Links, Receiver, Surfel};
+
+    /// [`gather`] as it first stood, the shares in a `BTreeMap` and each
+    /// dropped share's nearest kept surfel found over the roots of every
+    /// distance: [`gather`] gives what it gives, word for word.
+    fn gather_tree(t: &Transport, at: &HashMap<(u32, u32, u32), usize>, page: u32, x: u32, y: u32) -> (Vec<u32>, u32) {
+        let n = t.surfels.len();
+        let own = at[&(page, x, y)];
+        let r = &t.receivers[own];
+        let mut members = 0u32;
+        let mut share: BTreeMap<u32, f32> = BTreeMap::new();
+        let mut fold = SkyFold::default();
+        for dy in -1i64..=1 {
+            for dx in -1i64..=1 {
+                let (nx, ny) = (i64::from(x) + dx, i64::from(y) + dy);
+                if nx < 0 || ny < 0 {
+                    continue;
+                }
+                let Some(&j) = at.get(&(page, nx as u32, ny as u32)) else { continue };
+                let o = &t.receivers[j];
+                if j != own && (o.chart != r.chart || dot(o.normal, r.normal) < MERGE_AGREE) {
+                    continue;
+                }
+                members += 1;
+                for &l in t.receiver_links.of(j) {
+                    let s = sender(l);
+                    if s < n {
+                        *share.entry(s as u32).or_default() += transport::weight(l);
+                    } else {
+                        fold.add(l, n, &t.sky_dirs);
+                    }
+                }
+            }
+        }
+        let members = members.max(1) as f32;
+        let total: f32 = share.values().sum::<f32>() / members;
+        let mut kept: Vec<(u32, f32)> = share.into_iter().map(|(s, w)| (s, w / members)).collect();
+        kept.sort_by(|a, b| b.1.total_cmp(&a.1).then(a.0.cmp(&b.0)));
+        let dropped = kept.split_off(kept.len().min(MAX_GATHER));
+        for (s, w) in dropped {
+            let p = t.surfels[s as usize].position;
+            let near = kept
+                .iter_mut()
+                .min_by(|a, b| {
+                    let d = |k: u32| length(sub(t.surfels[k as usize].position, p));
+                    d(a.0).total_cmp(&d(b.0)).then(a.0.cmp(&b.0))
+                })
+                .expect("a gather keeps a surfel when it drops one");
+            near.1 += w;
+        }
+        let kept_sum: f32 = kept.iter().map(|k| k.1).sum();
+        let scale = if kept_sum > 0.0 { total / kept_sum } else { 0.0 };
+        kept.sort_unstable_by_key(|k| k.0);
+        let words = kept.into_iter().map(|(s, w)| tap(s, w * scale)).filter(|&w| tap_weight(w) > 0.0).collect();
+        (words, fold.word(members))
+    }
+
+    /// A fixed run of numbers, the same at every call.
+    struct Chance(u64);
+
+    impl Chance {
+        fn next(&mut self) -> u64 {
+            self.0 = self.0.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407);
+            self.0 >> 11
+        }
+        fn below(&mut self, n: u64) -> u64 {
+            self.next() % n
+        }
+    }
+
+    /// A transport of `n` surfels on a lattice of quarter units (every
+    /// ninth a copy of another's place, so distances tie) and texel
+    /// receivers on a grid of each of two pages, in blocks of charts whose
+    /// normals agree or do not, with links whose weights come from a few
+    /// steps (so shares tie) and one in five to the sky; the corner of
+    /// each page has none, so its gathers meet no surfel.
+    fn scatter(n: usize, seed: u64) -> (Transport, HashMap<(u32, u32, u32), usize>) {
+        let mut chance = Chance(seed);
+        let cell = Cell { cluster: 0, facing: 2, at: [0; 3] };
+        let mut surfels: Vec<Surfel> = (0..n)
+            .map(|_| Surfel {
+                position: [-32.0 + 0.25 * chance.below(256) as f32, -32.0 + 0.25 * chance.below(256) as f32, 0.25 * chance.below(64) as f32],
+                normal: [0.0, 0.0, 1.0],
+                area: 1.0,
+                albedo: [0.5; 3],
+                emission: [0.0; 3],
+                glow: None,
+                cluster: 0,
+                cell,
+            })
+            .collect();
+        for s in (9..n).step_by(9) {
+            surfels[s].position = surfels[s / 3].position;
+        }
+        let steps = [1u32, 2, 3, 8, 64, 255, 256];
+        let (side, block) = (14u32, 5u32);
+        let mut receivers = Vec::new();
+        let mut rows: Vec<Vec<u32>> = Vec::new();
+        let mut at = HashMap::new();
+        for page in [7u32, 9u32] {
+            for y in 0..side {
+                for x in 0..side {
+                    let tilt = [0.0, 0.2, 0.7][chance.below(3) as usize];
+                    let l = length([tilt, 0.0, 1.0]);
+                    let i = receivers.len();
+                    let in_grid = (x * 7 + y * 3 + page) % 11 != 0;
+                    receivers.push(Receiver {
+                        position: [x as f32, y as f32, 0.0],
+                        normal: [tilt / l, 0.0, 1.0 / l],
+                        geometric: [0.0, 0.0, 1.0],
+                        cluster: 0,
+                        chart: (x / block) * 4 + y / block + page,
+                        at: if in_grid { At::Texel { page, x: x as u16, y: y as u16 } } else { At::Vertex { run: page, index: i as u32 } },
+                    });
+                    if in_grid {
+                        at.insert((page, x, y), i);
+                    }
+                    let links = if x < 3 && y < 3 { 0 } else { 1 + chance.below(90) };
+                    rows.push(
+                        (0..links)
+                            .map(|_| {
+                                let sky = chance.below(5) == 0;
+                                let s = if sky { n + chance.below(transport::SKY_BINS as u64) as usize } else { chance.below(n as u64) as usize };
+                                transport::pack(s as u32, steps[chance.below(steps.len() as u64) as usize], chance.below(16) as u8)
+                            })
+                            .collect(),
+                    );
+                }
+            }
+        }
+        let mut offsets = Vec::with_capacity(rows.len() + 1);
+        offsets.push(0u32);
+        let mut packed = Vec::new();
+        for row in &rows {
+            packed.extend_from_slice(row);
+            offsets.push(packed.len() as u32);
+        }
+        let t = Transport {
+            surfels,
+            surfel_links: Links::default(),
+            receivers,
+            receiver_links: Links { offsets, packed },
+            probes: Vec::new(),
+            probe_links: Links::default(),
+            probe_dirs: Vec::new(),
+            skies: 1,
+            sky_dirs: transport::fibonacci(transport::SKY_BINS),
+            footprints: Vec::new(),
+            back_rays: 0,
+            back_by_origin: [0; 3],
+            lost_rays: 0,
+            cell: 1.0,
+        };
+        (t, at)
+    }
+
+    /// The shares a gather sums are found by surfel and its dropped shares'
+    /// nearest kept surfels by squared distance, where it first summed them
+    /// in a tree and took every root: on ties of share, of order and of
+    /// distance the one is the other.
+    #[test]
+    fn a_gather_is_what_summing_the_shares_in_a_tree_gives_word_for_word() {
+        let (t, at) = scatter(220, 0x5eed);
+        let mut keys: Vec<(u32, u32, u32)> = at.keys().copied().collect();
+        keys.sort_unstable();
+        let (mut full, mut bare, mut tied) = (0usize, 0usize, 0usize);
+        for &(page, x, y) in &keys {
+            let mine = gather(&t, &at, page, x, y);
+            let tree = gather_tree(&t, &at, page, x, y);
+            assert_eq!(mine, tree, "page {page}, texel {x}, {y}");
+            full += usize::from(mine.0.len() == MAX_GATHER);
+            bare += usize::from(mine.0.is_empty());
+            tied += usize::from(mine.0.len() > 0 && mine.0.len() < MAX_GATHER);
+        }
+        // The run covers a gather at the cap (shares dropped and placed),
+        // one with no surfel, and those between.
+        assert!(full > 100 && bare > 0 && tied > 0, "{full} at the cap, {bare} bare, {tied} between");
+    }
+
+    /// The same gathered over threads, each with a work space of its own.
+    #[test]
+    fn gathers_made_side_by_side_are_each_the_tree_s() {
+        let (t, at) = scatter(120, 0x5eed + 1);
+        let mut keys: Vec<(u32, u32, u32)> = at.keys().copied().collect();
+        keys.sort_unstable();
+        let mine = par_map(keys.len(), |k| {
+            let (page, x, y) = keys[k];
+            gather(&t, &at, page, x, y)
+        });
+        for (&(page, x, y), mine) in keys.iter().zip(mine) {
+            assert_eq!(mine, gather_tree(&t, &at, page, x, y), "page {page}, texel {x}, {y}");
+        }
     }
 }

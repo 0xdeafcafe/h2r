@@ -277,11 +277,10 @@ pub(super) fn bake(
         mesh: &laid.mesh,
         level: receiver_level,
         state_hash,
-        // The level's own pages are on its own layout (`world_pages`).
-        packed: &[],
-        scale: 1,
     };
-    let live_line = live_bounce_line(&live, name, bsp_index);
+    // The level's own pages are on its own layout (`world_pages`): no
+    // remap, at their own scale.
+    let live_line = live_bounce_line(&live, &[], 1, name, bsp_index);
     let bytes = std::fs::metadata(&path)?.len();
     let line = format!(
         "{name} BSP {bsp_index}: {} {:.1} s ({:.1} s with the read), {} pages, {} texels, {} samples, {bytes} bytes, fitted to {} ({} receivers at page level {receiver_level}), {} suns, state {state_hash}\n  {}\n  phases, memory {}: {}{live_line}",

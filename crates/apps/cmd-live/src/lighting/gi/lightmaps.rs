@@ -834,22 +834,49 @@ fn bake_one(
             .ok(),
         None => None,
     };
-    let baked = if let Some((only, _)) = &partial {
-        light_bake::bake_bsp_pages(&bake_input, tier, b.memory, only, device, queue, cache)
-    } else if progressive {
-        light_bake::bake_bsp_progressive(&bake_input, b.memory, device, queue, cache, |preview| {
-            preview.bundle.write(&path).with_context(|| format!("write {}", path.display()))?;
-            println!(
-                "{name} BSP {bsp_index}: preview {:.1} s, written; refining to standard
+    // The live sun's bounce beside the bundle (live-bounce.md, "The live
+    // sun's bounce") is made from the transport, the fit and the level
+    // alone, beside the pages' bake: that waits on the device more than on
+    // the cores. The file is written once the bundle is.
+    let live = LiveInputs {
+        bundle: &path,
+        transport: &transport,
+        world: &world,
+        baseline: &baseline,
+        sky_gain: rcp.sky_gain,
+        fill: rcp.fill,
+        gain: baseline.gain,
+        sun: suns.first(),
+        sun_ids: &sun_ids,
+        sources: &sources,
+        pages: &pages,
+        mesh: &input.mesh,
+        level: receiver_level,
+        state_hash,
+    };
+    let (baked, (live_made, live_seconds)) = std::thread::scope(|s| {
+        let making = s.spawn(|| {
+            let live_started = std::time::Instant::now();
+            (make_live_bounce(&live), live_started.elapsed())
+        });
+        let baked = if let Some((only, _)) = &partial {
+            light_bake::bake_bsp_pages(&bake_input, tier, b.memory, only, device, queue, cache)
+        } else if progressive {
+            light_bake::bake_bsp_progressive(&bake_input, b.memory, device, queue, cache, |preview| {
+                preview.bundle.write(&path).with_context(|| format!("write {}", path.display()))?;
+                println!(
+                    "{name} BSP {bsp_index}: preview {:.1} s, written; refining to standard
   phases, memory {}: {}",
-                preview.seconds, preview.memory, preview.phases
-            );
-            Ok(())
-        })
-    } else {
-        light_bake::bake_bsp(&bake_input, tier, b.memory, device, queue, cache)
-    }
-    .with_context(|| format!("{name} BSP {bsp_index}"))?;
+                    preview.seconds, preview.memory, preview.phases
+                );
+                Ok(())
+            })
+        } else {
+            light_bake::bake_bsp(&bake_input, tier, b.memory, device, queue, cache)
+        }
+        .with_context(|| format!("{name} BSP {bsp_index}"))?;
+        anyhow::Ok((baked, making.join().unwrap_or_else(|e| std::panic::resume_unwind(e))))
+    })?;
     drop(span);
     let mut baked = baked;
     let mut carried_line = String::new();
@@ -869,28 +896,12 @@ fn bake_one(
         .bundle
         .write(&path)
         .with_context(|| format!("write {}", path.display()))?;
-    // The live sun's bounce beside it (live-bounce.md, "The live sun's bounce").
-    let live = LiveInputs {
-        bundle: &path,
-        transport: &transport,
-        world: &world,
-        baseline: &baseline,
-        sky_gain: rcp.sky_gain,
-        fill: rcp.fill,
-        gain: baseline.gain,
-        sun: suns.first(),
-        sun_ids: &sun_ids,
-        sources: &sources,
-        pages: &pages,
-        mesh: &input.mesh,
-        level: receiver_level,
-        state_hash,
-        packed: &baked.bundle.manifest.packed,
-        scale: tier.density(&rcp),
-    };
-    let live_start = std::time::Instant::now();
-    let live_line = live_bounce_line(&live, name, bsp_index);
-    println!("{name} BSP {bsp_index}: live bounce {:.1} s", live_start.elapsed().as_secs_f64());
+    let live_line = made_line(
+        live_made.and_then(|made| write_live_bounce(&live, made, &baked.bundle.manifest.packed, tier.density(&rcp))),
+        name,
+        bsp_index,
+    );
+    println!("{name} BSP {bsp_index}: live bounce {:.1} s, made beside the bake", live_seconds.as_secs_f64());
     let bytes = std::fs::metadata(&path)?.len();
     let mut line = format!(
         "{name} BSP {bsp_index}: {} {:.1} s ({:.1} s with the read), {} pages, {} texels, {} samples, {bytes} bytes, paths {} ({} of {} pages on the GPU), sky {}, state {state_hash}\n  {}",
@@ -1039,11 +1050,18 @@ fn suns(input: &ReceiversInput) -> Vec<SunBake> {
         .collect()
 }
 
+/// [`make_live_bounce`] then [`write_live_bounce`]: the file's line for a
+/// bake's output, and its failure on stderr. The converted Halo 3 level's
+/// bake takes this (`level_bake`); the Halo 2 bake makes its file beside
+/// the bake ([`bake_one`]).
+pub(super) fn live_bounce_line(l: &LiveInputs, packed: &[level_packs::lightmap_bundle::ChartRemap], scale: u32, name: &str, bsp_index: usize) -> String {
+    made_line(make_live_bounce(l).and_then(|made| write_live_bounce(l, made, packed, scale)), name, bsp_index)
+}
+
 /// [`write_live_bounce`]'s line for a bake's output, and its failure on
-/// stderr; shared by the Halo 2 bake here and the converted Halo 3 level's
-/// (`level_bake`).
-pub(super) fn live_bounce_line(l: &LiveInputs, name: &str, bsp_index: usize) -> String {
-    match write_live_bounce(l) {
+/// stderr.
+fn made_line(written: Result<Option<String>>, name: &str, bsp_index: usize) -> String {
+    match written {
         Ok(Some(said)) => format!("\n  live bounce: {said}"),
         Ok(None) => "\n  live bounce: none (no sun)".to_string(),
         Err(e) => {
@@ -1053,9 +1071,9 @@ pub(super) fn live_bounce_line(l: &LiveInputs, name: &str, bsp_index: usize) -> 
     }
 }
 
-/// What the live sun's bounce file is made from ([`write_live_bounce`]).
+/// What the live sun's bounce file is made from ([`make_live_bounce`]).
 pub(super) struct LiveInputs<'a> {
-    /// The bundle just written: the file goes beside it.
+    /// The bundle the file goes beside.
     pub(super) bundle: &'a Path,
     pub(super) transport: &'a Transport,
     /// The level, for the lamp taps' and the keys' shadow rays.
@@ -1079,24 +1097,17 @@ pub(super) struct LiveInputs<'a> {
     /// The texel receivers' page level (`disc::Level::receiver_level`).
     pub(super) level: u32,
     pub(super) state_hash: content_hash::Sha256,
-    /// The bundle's repacked charts (gpu-lightmaps.md, "Repacked charts")
-    /// and its pages' scale over `pages`' sizes: the file's pages are laid
-    /// out as the bundle's are. Empty for a bundle on retail's layout.
-    pub(super) packed: &'a [level_packs::lightmap_bundle::ChartRemap],
-    pub(super) scale: u32,
 }
 
-/// Writes `<state hash>.h2lb` beside the bundle
+/// `<state hash>.h2lb` beside the bundle
 /// (docs/engine/native-render/lighting/live-bounce.md, "The live sun's
-/// bounce"): the transport's surfels lit by the bundle's first sun, which
-/// is the transport's sun of the same scenario sky and light. `None`, and
-/// a file of the same name removed, for a bundle with no sun. Gives the
-/// log's account of it: the surfels, the texel gathers and the share of
-/// the gathers' rays that met a surfel (live-bounce.md, "Gathers").
-pub(super) fn write_live_bounce(l: &LiveInputs) -> Result<Option<String>> {
-    let path = level_packs::live_bounce::LiveBounce::path_beside(l.bundle);
+/// bounce") made, not written: the transport's surfels lit by the bundle's
+/// first sun, which is the transport's sun of the same scenario sky and
+/// light. `None` for a bundle with no sun. It takes the transport, the fit
+/// and the level alone and none of the bake's pages, so the Halo 2 bake
+/// makes it beside them ([`bake_one`]).
+pub(super) fn make_live_bounce(l: &LiveInputs) -> Result<Option<level_packs::live_bounce::LiveBounce>> {
     let Some(sun) = l.sun else {
-        let _ = std::fs::remove_file(&path);
         return Ok(None);
     };
     let k = l
@@ -1131,7 +1142,7 @@ pub(super) fn write_live_bounce(l: &LiveInputs) -> Result<Option<String>> {
     let fill = b.page_fill(l.fill);
     let target = page(&b.receivers, 1.0);
     let dynamic = light_bake::live::Dynamic { world: l.world, sources: l.sources, sky: &sky, glows: &glows, lamps: &lamps, fill: &fill, target: &target };
-    let mut made = light_bake::live::make(
+    let made = light_bake::live::make(
         l.transport,
         &light_bake::live::Inputs {
             state_hash: l.state_hash,
@@ -1145,12 +1156,34 @@ pub(super) fn write_live_bounce(l: &LiveInputs) -> Result<Option<String>> {
         },
     )
     .map_err(anyhow::Error::msg)?;
+    Ok(Some(made))
+}
+
+/// [`make_live_bounce`]'s file written beside the bundle, its pages laid
+/// out as the bundle's are: `packed` is the bundle's repacked charts
+/// (gpu-lightmaps.md, "Repacked charts") and `scale` its pages' scale over
+/// `pages`' sizes (no `packed`: a bundle on retail's layout). `None`, and
+/// a file of the same name removed, for a bake with no sun. Gives the log's
+/// account of it: the surfels, the texel gathers and the share of the
+/// gathers' rays that met a surfel (live-bounce.md, "Gathers").
+pub(super) fn write_live_bounce(
+    l: &LiveInputs,
+    made: Option<level_packs::live_bounce::LiveBounce>,
+    packed: &[level_packs::lightmap_bundle::ChartRemap],
+    scale: u32,
+) -> Result<Option<String>> {
+    let path = level_packs::live_bounce::LiveBounce::path_beside(l.bundle);
+    let Some(mut made) = made else {
+        let _ = std::fs::remove_file(&path);
+        return Ok(None);
+    };
+    let sizes: std::collections::HashMap<u32, [u32; 2]> = l.pages.iter().map(|p| (p.index, p.size)).collect();
     // The receivers lie on retail's layout; the bundle's pages on its own.
-    if !l.packed.is_empty() {
+    if !packed.is_empty() {
         for p in &mut made.pages {
-            let charts: Vec<level_packs::lightmap_bundle::ChartRemap> = l.packed.iter().filter(|c| c.page == p.page).copied().collect();
+            let charts: Vec<level_packs::lightmap_bundle::ChartRemap> = packed.iter().filter(|c| c.page == p.page).copied().collect();
             if let Some(&size) = sizes.get(&p.page) {
-                *p = p.repacked(&charts, size, size.map(|v| v * l.scale.max(1)));
+                *p = p.repacked(&charts, size, size.map(|v| v * scale.max(1)));
             }
         }
     }

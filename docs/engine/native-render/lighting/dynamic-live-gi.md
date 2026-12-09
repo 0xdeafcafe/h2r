@@ -78,7 +78,7 @@ A time moves the live sun from it on the map's world, the sky
 term, the objects' sky and the painted sky's tint with it, and at night
 the world falls to the night's floor. The sky's sun casts from the start
 ("No bake"); the world reloads when the bake ends and the bounce fades in. The Halo 3 level bake writes the `.h2lb` through the same
-`write_live_bounce` ([lighting.md](../../../games/h3/lighting.md), "Our
+making (`lightmaps::live_bounce_line`; [lighting.md](../../../games/h3/lighting.md), "Our
 bake"), so Dynamic's automatic rebake gives a converted level its bounce.
 
 ```text
