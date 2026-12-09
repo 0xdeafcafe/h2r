@@ -2061,7 +2061,9 @@ fn load_ready(
     let empty_lights = {
         let _scope = mem_watch::scope("native.lights.load");
         let _setup = Setup::Lights.worker();
-        let lights = crate::native_lights_glue::load(&mut map, &mut files, &shaders, &stage_world, decoder.palettes());
+        let lights = crate::native_lights_glue::load(
+            &key.map, &mut map, &mut files, &shaders, &stage_world, decoder.palettes(), &device, &queue,
+        );
         if let Some(lights) = lights {
             let lights = Arc::new(lights);
             let set = lights.upload_engine_textures(&device, &queue);
@@ -2150,12 +2152,17 @@ fn load_ready(
         }
     }
     if !key.current() { return Ok(()); }
+    // The world's passes, fog, water, ocean and layers have uploaded what
+    // they built from the decoded stage images: the CPU copies go here, as
+    // the objects' and first-person loads release theirs. The decorators
+    // re-decode what their own passes sample and upload it in their load.
+    native_render::stage_images::release_decoded(&mut stage_images, &mut LayeredImages::new());
 
     drop(lightmaps);
     let decorators = {
         let _scope = mem_watch::scope("native.decorators.load");
         let _setup = Setup::Decorators.worker();
-        crate::native_decorators_glue::load(&mut map, &mut files, &mut decoder, stage_images, bsp_tag)
+        crate::native_decorators_glue::load(&mut map, &mut files, &mut decoder, stage_images, bsp_tag, &device, &queue)
     };
     if key.current() && finished.send(StageReady::Decorators(decorators)).is_ok() {
         native_map_work::bsp_loaded(key.generation, &key.map, index, bsps.len(), [

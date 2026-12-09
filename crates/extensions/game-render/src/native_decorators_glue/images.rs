@@ -1,7 +1,8 @@
-//! The decorators' stage images: pixels until a material first samples
-//! them, the texture alone after (docs/engine/native-render/objects/native-decorators.md,
-//! "Stage textures"), as `native_lights_glue::stage_image::StageImage` holds
-//! a light stage's. On unified memory the device's texture is the
+//! The decorators' stage images: uploaded at the load, with every bias the
+//! level's looks read, and held as the texture alone after
+//! (docs/engine/native-render/objects/native-decorators.md, "Rules and
+//! limits"), as `native_lights_glue::stage_image::StageImage` holds a
+//! light stage's. On unified memory the device's texture is the
 //! process's too, so a decoded copy kept past its upload is waste. The
 //! textures are shared between materials by (bitmap, image, signed channels).
 
@@ -135,5 +136,19 @@ mod tests {
         assert_ne!(first.texture(), after.texture());
         assert_eq!(after.texture().width(), 4);
         assert!(!images.holds_pixels(BITMAP, 0));
+    }
+
+    /// The load's warm uploads the pixels a look's bias asks for: no
+    /// pixels are held after it, and a material's upload takes its
+    /// texture without decoding.
+    #[test]
+    fn a_warmed_decorator_image_holds_no_pixels_and_uploads_nothing() {
+        let Ok(ctx) = gfx::GfxContext::headless() else { return };
+        let images = images();
+        let warm = images.view(&ctx.device, &ctx.queue, BITMAP, 0, [false; 4], None).unwrap();
+        assert!(!images.holds_pixels(BITMAP, 0), "the warm left the pixels held");
+        assert!(images.has(BITMAP, 0));
+        let again = images.view(&ctx.device, &ctx.queue, BITMAP, 0, [false; 4], None).unwrap();
+        assert_eq!(warm.texture(), again.texture(), "the one texture, made at the load");
     }
 }
