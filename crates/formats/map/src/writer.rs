@@ -866,15 +866,20 @@ pub fn max_metadata_size(cache_type: crate::CacheType) -> Result<u32> {
 /// multiplayer map may grow to (`max_metadata_size(Multiplayer)`, which every
 /// multiplayer check, the level sandbox and the kits read).
 ///
-/// Today it is retail's largest multiplayer `+0x1c` (`0x62c000`) plus the
-/// arena's growth ([`crate::arena::GROWTH`]), which is a guess that the pool
-/// keeps retail's worst case, not a measurement. Snowbound under the halo3
-/// sandbox needs `0xf2d000`, `0x101000` over it
-/// (docs/games/h3/notes/2026-12-09-snowbound-halo3-tag-memory.md). Set this
-/// from the room `memory.tags` reports on a loaded level
-/// (`largest_total_that_fits`, docs/extensions/agent/agent-api-world.md,
-/// "`memory.tags`"), less what the pool `0x13d8b0` needs.
-pub const MULTIPLAYER_METADATA_BOUND: u32 = RETAIL_MULTIPLAYER_METADATA + crate::arena::GROWTH;
+/// It is the campaign's bound: retail's largest campaign `+0x1c`
+/// (`0xc24000`) plus the arena's growth ([`crate::arena::GROWTH`]). The
+/// loader takes `+0x1c` from the low end of one arena and `0x12c1e0` gives
+/// every page left to the pool, whatever the map's type. `memory.tags` on a
+/// loaded riverworld (2026-12-10) reads that arena as `0x61000..0x3945000`
+/// for a multiplayer map, the same arena a campaign loads into, so a
+/// multiplayer map at the campaign's bound leaves the pool exactly what
+/// retail's largest campaign left it: retail's worst case, measured, not
+/// guessed. Snowbound under the halo3 sandbox needs `0xf2d000`
+/// (docs/games/h3/notes/2026-12-09-snowbound-halo3-tag-memory.md).
+pub const MULTIPLAYER_METADATA_BOUND: u32 = RETAIL_CAMPAIGN_METADATA + crate::arena::GROWTH;
+
+/// The largest `+0x1c` of any retail campaign map on the owner's disc (V).
+const RETAIL_CAMPAIGN_METADATA: u32 = 0x00c2_4000;
 
 /// The largest `+0x1c` of any retail multiplayer map on the owner's disc (V).
 const RETAIL_MULTIPLAYER_METADATA: u32 = 0x0062_c000;
@@ -883,7 +888,7 @@ const RETAIL_MULTIPLAYER_METADATA: u32 = 0x0062_c000;
 /// (V): the bound on a retail arena.
 pub fn retail_max_metadata_size(cache_type: crate::CacheType) -> Result<u32> {
     Ok(match cache_type {
-        crate::CacheType::Campaign => 0x00c2_4000,
+        crate::CacheType::Campaign => RETAIL_CAMPAIGN_METADATA,
         crate::CacheType::Multiplayer => RETAIL_MULTIPLAYER_METADATA,
         crate::CacheType::MainMenu => 0x001d_3000,
         crate::CacheType::Shared => 0x0044_5000,

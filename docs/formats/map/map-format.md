@@ -509,7 +509,10 @@ the same type on the owner's disc (V, `writer::retail_max_metadata_size`):
 campaign `0xc24000`, multiplayer `0x62c000`, main menu `0x1d3000`, shared
 `0x445000`, campaign-shared `0x69e000`, plus the arena's growth
 (`0x800000`, "The tag arena"), so the pool keeps at least retail's worst
-case. [scenario-editor.md](../../tools/scenario-edit/scenario-editor.md) §6 has the details and
+case. Multiplayer takes the campaign's figure: `memory.tags` reads the same
+arena for a multiplayer map as for a campaign, so a multiplayer map at the
+campaign's bound leaves the pool retail's worst case
+([note](../../games/h3/notes/2026-12-09-snowbound-halo3-tag-memory.md)). [scenario-editor.md](../../tools/scenario-edit/scenario-editor.md) §6 has the details and
 the open question.
 
 ### Inserting raw data

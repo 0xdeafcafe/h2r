@@ -87,7 +87,13 @@ mod tests {
             CacheType::Shared,
             CacheType::SinglePlayerShared,
         ] {
-            let retail = writer::retail_max_metadata_size(t).unwrap();
+            // A multiplayer map takes the campaign's bound: one arena, and
+            // the pool keeps what retail's largest campaign left it.
+            let retail = writer::retail_max_metadata_size(match t {
+                CacheType::Multiplayer => CacheType::Campaign,
+                t => t,
+            })
+            .unwrap();
             assert_eq!(writer::max_metadata_size(t).unwrap(), retail + GROWTH, "{t:?}");
         }
         assert_eq!(writer::retail_max_metadata_size(CacheType::Multiplayer).unwrap(), 0x0062_c000);

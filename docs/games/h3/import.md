@@ -89,7 +89,6 @@ One table; each row's owner page holds the detail. Size: S under a day, M a few 
 | Device power and position groups, a device's graph played, control operation | 8, 13 | [objects.md](objects.md) | M | Devices are static; an object's `jmad` converts and its `hlmt` names it, unplayed |
 | Instanced meshes and PRT streams not carried; a structure's vertex colour | 8, 10 | [objects.md](objects.md) | M | None |
 | The sky's stored parts and atmosphere in game | 8 | [objects.md](objects.md), "The sky" | S | An in-game look against a Halo 3 capture |
-| Snowbound under the `halo3` sandbox is `0x101000` over tag memory: its BSP region is `0xa32000` of the `0xe2c000` bound | 4, 7 | [note](notes/2026-12-09-snowbound-halo3-tag-memory.md) | M | The pool the loader leaves, measured on a game run |
 | Giants and bipeds, effect scenery | 8, 13 | [scenario.md](scenario.md) | M | Named losses |
 | Creatures (`crea`) and flocks (`flck`) of Construct, Cyberdyne, Deadlock, Guardian, Isolation, Riverworld, Salvation and Zanzibar | 8, 13 | [scenario.md](scenario.md), "Creatures and flocks" | M | Converted (converter 98): each flock becomes a Halo 2 flock element naming a converted `crea`; not seen flying in a Halo 2 build; the flock flags and the roles of its 19 steering numbers are unproven, a `flck`'s target numbers and a flock's enemy flock are named losses, and the `creatures` block's element layout is unread (no disc map has one) |
 | Ambient sound heard in game: loop seam, indoor change, Valhalla's sound scenery | 9 | [sound.md](sound.md) | S | A listening run |

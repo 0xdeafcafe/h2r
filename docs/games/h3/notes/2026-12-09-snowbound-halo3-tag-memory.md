@@ -46,3 +46,18 @@ No tag the halo3 build carries is unreachable or duplicated: every Halo 3 item i
 | A per-level halo3 sandbox `keep` list that drops the vehicle roles the level does not place | changes what game types can spawn | the owner's call |
 
 Not adopted by this lane: none of these was run, and the lane had no game.
+
+## The bound, measured (2026-12-10)
+
+`memory.tags` on riverworld under `halo3` (local `h2 serve`, master
+`bff2b38dcb`): `base 0x80061000`, arena `low_bound 0x61000`,
+`high_bound 0x3945000`, `header_total 0xa40000`, and after the load
+`low_cursor == high_cursor == 0xaa1000`: `0x12c1e0` has handed every free
+page to the pool. A multiplayer map loads into the same arena as a
+campaign, so the multiplayer bound is the campaign's (`0xc24000 + GROWTH =
+0x1424000`): a map at it leaves the pool what retail's largest campaign
+left it. Snowbound's `0xf2d000` fits with `0x4f7000` to spare
+(`map::writer::MULTIPLAYER_METADATA_BOUND`).
+
+Reproduce: `h2 serve --settings <dir>` with `game.sandbox = halo3`,
+`h2 agent game.load '{"scenario":"riverworld"}'`, `h2 agent memory.tags '{}'`.
