@@ -840,12 +840,20 @@ itself, unless **Live light only (no bake)** is on.
 **Live light only (no bake)** is a toggle in the Environment tool's Lighting
 section, on by default and saved with the layout (`Pairing::live_only`,
 `game.settings {live_only}`). On, Studio starts each game with
-`--editor-live-only` and sends a running one `lighting.live_only {on: true}`:
+`--editor-live-only` and the game's `lighting.background_rebuild` off for
+that run, and sends a running one `lighting.live_only {on: true}`:
 Dynamic keeps the live sun, the sky term and any live bounce file already
 there, the game never starts the bounce bake
 (`game_render::dynamic_prep::frame`), `lighting.state`'s `dynamic.state` is
-`live_only` and Studio shows no "Bounce light baking" line. Off, Dynamic
-bakes as above. Studio's own background bake of the level
+`live_only` and Studio shows no "Bounce light baking" line. Off, each game
+starts with that setting on for its run: it is off by default in a player's
+game and holds the bounce bake too ("Before the bounce exists" in
+[dynamic-live-gi.md](../../engine/native-render/lighting/dynamic-live-gi.md#before-the-bounce-exists)),
+so Dynamic bakes as above.
+
+Turned off while a game rests, that game starts again; while one plays, the
+bake waits for its next start. Nothing is saved to the settings file.
+Studio's own background bake of the level
 ([light-bake-background.md](light-bake-background.md)) is unaffected; a
 finished bake still swaps in.
 
