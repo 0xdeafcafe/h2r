@@ -117,7 +117,10 @@ mod tests {
         assert!(methods.contains("settings.set") && methods.contains("settings.list"), "{methods}");
         let reply = call(2, "settings.set", serde_json::json!({"key": "game.sandbox", "value": "halo1"}));
         assert!(!reply.contains("\"error\""), "{reply}");
-        assert_eq!(crate::sandbox::get(), "halo1");
+        assert_eq!(
+            crate::sandbox::get(),
+            "mix:hud=halo1,weapons=halo1,vehicles=halo1,bipeds=halo1,gameplay=halo1,campaign=native"
+        );
         crate::sandbox::set(crate::sandbox::NATIVE);
     }
 }

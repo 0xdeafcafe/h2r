@@ -559,10 +559,11 @@ mod tests {
         let (s, p) = load(&dir, &[]);
         assert!(p.is_empty(), "{p:?}");
         // What the boot reads before the registrations.
-        assert_eq!(boot_id_of(&s), "halo3");
+        // The preset leaves the campaign's axis where it was.
+        assert_eq!(boot_id_of(&s), "mix:hud=halo3,weapons=halo3,vehicles=halo3,bipeds=halo3,gameplay=halo3,campaign=native");
         let s = std::sync::Arc::new(s);
         install(&s);
-        assert_eq!(get(), "halo3");
+        assert_eq!(get(), "mix:hud=halo3,weapons=halo3,vehicles=halo3,bipeds=halo3,gameplay=halo3,campaign=native");
         assert_eq!(int(&s, &GAME_SANDBOX), SANDBOX_HALO3);
         for d in SANDBOX_AXES {
             assert_eq!(int(&s, d), SANDBOX_HALO3, "{}", d.key);
