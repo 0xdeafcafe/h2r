@@ -20,6 +20,7 @@
 
 pub mod gpu;
 pub mod reference;
+pub mod sim;
 
 use level_packs::water_pack::{Look, Pack, Surface, Vertex, param};
 

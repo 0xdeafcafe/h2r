@@ -12,5 +12,6 @@ pub mod epoch;
 pub mod fpu;
 pub mod lanes;
 pub mod math;
+pub mod water;
 
 pub use epoch::Epoch;

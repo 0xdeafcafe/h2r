@@ -6709,6 +6709,7 @@ dependencies = [
  "serde_json",
  "serde_yaml_ng",
  "shaders",
+ "sim-core",
  "sky-clouds",
  "sky-light",
  "tags",
