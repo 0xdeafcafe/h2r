@@ -187,11 +187,15 @@ where pages with few covered texels fill a group's bytes first.
 
 Above `low`, `bsp::bake` hands a group's last steps (`bsp::Finishing::run`:
 the CPU paths of a page the GPU could not take, the shade, the sun layers,
-the finish) to a thread of its own, and the next group is rasterised and
-its visibility and paths run beside it; the thread is joined, its pages
-taken in order, before the group after hands its own over. The tracer's
-batches take turns (`Tracer::trace` holds its turn), and each wait is for
-its own submission.
+the finish) to a thread of its own, and the next group is rasterised, its
+visibility traced and its paths run beside it; the thread is joined, its
+pages taken in order, before the group after hands its own over. Where the
+bake is not paced, a group's head makes the paths' inputs
+(`PathTracer::prepare`) on a thread beside the sun's rays: both want the
+cores, and the device takes the sun's batches while they are made. The
+tracer's batches take turns (`Tracer::trace` holds its turn; the sun's
+visibility holds it from its first submit to its last collect,
+`Tracer::turn`), and each wait is for its own submission.
 
 In a group's last steps the shade runs `bsp::SHADE_PAGES` (2) pages at
 once on threads of their own, each page on its share of `shade::WORK_BYTES`
@@ -202,7 +206,7 @@ beside it on `bsp::finish_workers` threads:
 
 | The group | Finish threads | Why |
 |---|---|---|
-| beside the next group's steps (above `low`, every group but the last) | 1 | the bake's own thread rasterises, resolves receivers and submits the paths, and the shade already takes every core; more finish workers oversubscribe the cores and slow every step |
+| beside the next group's steps (above `low`, every group but the last) | 1 | the bake's own thread rasterises, resolves receivers, makes the sun's rays and submits the paths, and the shade already takes every core; more finish workers oversubscribe the cores and slow every step |
 | the last group, or any group under `low` | every core | nothing runs beside it |
 
 `bsp::Phases` times each step and `h2 lighting lightmaps` prints them
@@ -213,11 +217,13 @@ phases, memory <profile>: setup …, raster …, receivers … [(cached)] (edges
   paths … (prep …, submit …, wait …, read …), cpu paths …, denoise …, placed …, shade …,
   finish … (sun layers …, seams …, setup …, fill …, stitch …, mips …),
   steps … wall (last group …), waited …, settle …; N groups
+  sun phases: make …, submit …, device …, count …, fill …; R rays in B submits
 ```
 
 | Phase | Time of | Thread |
 |---|---|---|
 | setup, raster, sun | as named | the bake's |
+| of `sun` (`sun::Times`, the `sun phases` line) | `make` (the texels' rays on the cores, their counts), `submit` (batches grouped, uploaded, submitted), `device` (waiting for a batch's trace), `count` (the hits read back, a card's back face flipped, counted a texel), `fill` (`V` and `fill_void`) | the bake's |
 | receivers | `edges` (`edge_receivers`), `resolve` (a group's footprints traced, `resolve_traced`), `cache` (the receivers' cache's key, reads and writes) | the bake's |
 | paths | `prep` (the texels' path inputs and the sums' buffers), `submit` (passes encoded and submitted), `wait` (for the pass `DEVICE_AHEAD` back), `read` (the passes still ahead, the sums made into layers and filtered, read back); `gpu_paths::PathTimes` | the bake's |
 | cpu paths, denoise, placed, finish | each page's, summed: `denoise` is the CPU's for pages whose paths ran there, `placed` the placed lights' direct light (`placed::apply`), `finish` the sun layers, the seams found (`receivers::seams`) and `finish::Times` | the finish threads |
