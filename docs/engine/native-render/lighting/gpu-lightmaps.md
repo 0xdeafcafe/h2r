@@ -382,6 +382,9 @@ rays together with every request that queued while it was busy, as one
 submission, and each caller gets its own hits back (a ray's hit does not
 depend on its batch). The distance search skips a texel with no edge point
 under its window (`Buckets::any`, a summed-area table over the buckets).
+What a submit costs an idle and a loaded Mac, and where a rebake's time
+goes, is in
+[notes/2026-12-09-bake-critical-path.md](../notes/2026-12-09-bake-critical-path.md).
 
 ### The tracer
 
