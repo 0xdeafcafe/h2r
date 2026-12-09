@@ -714,6 +714,56 @@ pub fn take_stepped_at(object: u32) -> Option<([f32; 3], Option<[f32; 3]>)> {
     })
 }
 
+/// The most the world may lift a stepped biped between its ticks for the
+/// step to take it back: Havok's depenetration of the physics component, a
+/// few centimetres, not a platform or a teleport.
+const LIFT_LIMIT: f32 = 0.05;
+
+/// Where each stepped biped's last step left it.
+#[cfg(not(test))]
+static PLACED: std::sync::Mutex<Vec<(u32, [f32; 3])>> = std::sync::Mutex::new(Vec::new());
+
+fn with_placed<R>(f: impl FnOnce(&mut Vec<(u32, [f32; 3])>) -> R) -> R {
+    #[cfg(not(test))]
+    {
+        f(&mut PLACED.lock().unwrap_or_else(|e| e.into_inner()))
+    }
+    #[cfg(test)]
+    {
+        thread_local!(static LOCAL: std::cell::RefCell<Vec<(u32, [f32; 3])>> = const { std::cell::RefCell::new(Vec::new()) });
+        LOCAL.with(|s| f(&mut s.borrow_mut()))
+    }
+}
+
+/// Remembers where `object`'s step left it (`Some`) or forgets it.
+fn note_placed(object: u32, position: Option<[f32; 3]>) {
+    with_placed(|s| {
+        s.retain(|(o, _)| *o != object);
+        if let Some(p) = position {
+            s.push((object, p));
+        }
+    });
+}
+
+/// Puts a biped its step left resting on the ground back where it left it
+/// when something lifted it a little since. The physics component is a shape
+/// of its own that rests in the floor; Havok pushes it out and the component
+/// transform copies that over the object (a hop of a centimetre or two every
+/// other tick, whatever the order of the frame's updates). The step's
+/// position is the surface plus the skin, so it stands there, not at the
+/// probe's margin. Only an upward move within [`LIFT_LIMIT`] is undone.
+async fn undo_lift<H: BipedHost>(host: &mut H, object: u32) {
+    let Some(last) = with_placed(|s| s.iter().find(|(o, _)| *o == object).map(|(_, p)| *p)) else { return };
+    let now = core(host, object, ObjectCore::POSITION);
+    let up = core(host, object, ObjectCore::UP);
+    let moved = sub(now, last);
+    if dot(moved, up) > 0.0 && length(moved) <= LIFT_LIMIT {
+        let forward = core(host, object, ObjectCore::FORWARD);
+        set_core(host, object, ObjectCore::POSITION, last);
+        host.step_place(object, last, forward, up).await;
+    }
+}
+
 /// One tick of `object` through the registered step of `model`; `true` when
 /// it ran (the object is moved and Halo 2's movement does not run), `false`
 /// when the step is unported (a named gap, logged) and Halo 2's runs.
@@ -725,6 +775,7 @@ pub(crate) async fn run<H: BipedHost>(
     datum: u32,
     table: Option<crate::steps::MovementTable>,
 ) -> bool {
+    undo_lift(host, object).await;
     let mut prepared = prepare(host, object).await;
     if let Some(p) = prepared.as_mut() {
         p.numbers = table.zip(p.bipd.as_deref()).map(|(t, b)| Arc::new(t.applied_to(b)));
@@ -755,6 +806,7 @@ pub(crate) async fn run<H: BipedHost>(
         ran.then(|| core(host, object, ObjectCore::VELOCITY)),
         ran.then(|| core(host, object, ObjectCore::POSITION)),
     );
+    note_placed(object, ran.then(|| core(host, object, ObjectCore::POSITION)));
     ran
 }
 
@@ -1169,6 +1221,32 @@ mod tests {
             let v = core(&f, o, ObjectCore::VELOCITY);
             assert!(v[2].abs() < 1e-3, "tick {tick}: vertical velocity {}", v[2]);
         }
+    }
+
+    #[test]
+    fn a_biped_the_world_lifted_a_centimetre_since_its_step_is_put_back_where_the_step_left_it() {
+        let rest = [3.0, 4.0, 3.4089];
+        let (mut f, o) = standing(0.0);
+        note_placed(o, Some(rest));
+        // Havok's depenetration of the component, copied over the object.
+        for lift in [0.014f32, 0.017, 0.02] {
+            set_core(&mut f, o, ObjectCore::POSITION, [rest[0] - 0.003, rest[1] + 0.001, rest[2] + lift]);
+            block_on(undo_lift(&mut f, o));
+            assert_eq!(core(&f, o, ObjectCore::POSITION), rest, "a lift of {lift}");
+            assert_eq!(f.placed.last(), Some(&(o, rest)), "the component goes with it");
+        }
+        // Lower, or a long way up (a platform, a teleport): left alone.
+        set_core(&mut f, o, ObjectCore::POSITION, [rest[0], rest[1], rest[2] - 0.01]);
+        block_on(undo_lift(&mut f, o));
+        assert_eq!(core(&f, o, ObjectCore::POSITION)[2], rest[2] - 0.01);
+        set_core(&mut f, o, ObjectCore::POSITION, [rest[0], rest[1], rest[2] + 0.5]);
+        block_on(undo_lift(&mut f, o));
+        assert_eq!(core(&f, o, ObjectCore::POSITION)[2], rest[2] + 0.5);
+        // A biped no step has placed is not touched.
+        note_placed(o, None);
+        set_core(&mut f, o, ObjectCore::POSITION, [rest[0], rest[1], rest[2] + 0.01]);
+        block_on(undo_lift(&mut f, o));
+        assert_eq!(core(&f, o, ObjectCore::POSITION)[2], rest[2] + 0.01);
     }
 
     #[test]
