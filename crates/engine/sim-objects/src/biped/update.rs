@@ -252,7 +252,7 @@ pub async fn update<H: BipedHost>(host: &mut H, object: u32) -> bool {
             // and skip both (the body hung in the air, frozen). A named
             // gap, listed once.
             Some(model) if part(host, object, BipedPart::STATE) == 3 => {
-                logging::info_once!(key: "biped: limp body to halo 2", "{model} biped (definition {datum:#010x}): {LIMP_BODY}");
+                logging::info_once!(target: "sim", key: "biped: limp body to halo 2", "{model} biped (definition {datum:#010x}): {LIMP_BODY}");
                 super::step_host::mark_stepped(object, None);
                 false
             }
