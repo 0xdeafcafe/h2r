@@ -139,11 +139,6 @@ pub(super) fn draw(
         }
     };
     drop_materials(&mut parts, &bad);
-    // The pool parts the neutral water stage draws (`native_h2_water_glue`) are
-    // not the sorted list's: the water stage is its first.
-    if layer == native_render::layers_load::TRANSPARENT_LAYER {
-        parts = crate::native_h2_water::pack::Covers::uncovered(ready.h2_water.as_ref(), parts);
-    }
     if parts.is_empty() {
         return only_objects(objects);
     }

@@ -226,12 +226,6 @@ impl water_end::OceanHost for Glue {
 
     fn draw(&self, mem: &mut dyn GuestMemory, draw: &ocean::Draw, quads: &frame_scene::late::WaterComposite) -> Result<(), ocean::Cause> {
         let ready = self.world(&*mem, draw.ocean.shader)?;
-        // The neutral water stage draws this BSP's ocean (`native_h2_water_glue`):
-        // the retail grid is not drawn; the guest's copy and mirror passes
-        // still run.
-        if ready.h2_water.as_ref().is_some_and(|c| c.ocean) {
-            return Ok(());
-        }
         let data = ready.ocean.get().and_then(|d| d.as_ref().as_ref().ok()).ok_or("program")?;
         let program = self.program(&ready, data, &*mem)?;
         let grid = self.grid(Arc::as_ptr(&ready) as usize, &program, &data.geometry, &quads.quads)?;

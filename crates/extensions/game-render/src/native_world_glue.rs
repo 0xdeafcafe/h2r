@@ -92,10 +92,6 @@ pub struct Ready {
     /// (docs/engine/native-render/water.md, "Drawing"), drawn by
     /// `native_layers_glue::h3::H3WaterStage`.
     pub(super) h3_water: Option<Vec<native_render::world::WaterPlane>>,
-    /// What the BSP's Halo 2 ocean and pool water (`native_h2_water_glue`) stands
-    /// in for, when it read: the retail ocean grid and pool parts are not
-    /// drawn.
-    pub(crate) h2_water: Option<crate::native_h2_water::pack::Covers>,
     /// The structure BSP tag this world was loaded from: what a live
     /// edit's `Section` names.
     bsp_tag: Option<TagId>,
@@ -1906,7 +1902,6 @@ fn load_ready(
         }
         native_render::sky_visibility::registered(&device).publish(&queue, sky_field);
     }
-    let mut h2_water = None;
     let gpu = {
         let mut set = ProgramSet::with_layered(&device, &queue, &world, programs, &mut |s| stage_bitmap(&stage_images, s),
             &mut |k| lightmaps.get(&k).cloned(), &layered_images);
@@ -1951,21 +1946,6 @@ fn load_ready(
                 None => logging::info!(target: "native_world", "{} BSP {}: no texture pack, so the water gives the simulation no waves", key.map, key.index),
             }
             h3_render::water::install(&mut set, &device, &queue, &water, maps.as_deref(), h3_bundle.as_deref(), &water_atmosphere);
-        } else if key.current() {
-            // A Halo 2 BSP: its ocean and pools through the same module
-            // (docs/engine/native-render/water.md, "Halo 2").
-            let mut load = crate::native_h2_water_glue::Load {
-                map: &mut map,
-                files: &mut files,
-                bsp: bsp_tag,
-                checksum,
-                shaders: &shaders,
-                world: &world,
-                decoder: &mut decoder,
-                images: &mut stage_images,
-                layered: &mut layered_images,
-            };
-            h2_water = crate::native_h2_water_glue::install(&mut load, &mut set, &device, &queue);
         }
         if relight_requested {
             let header = map.header();
@@ -2066,7 +2046,6 @@ fn load_ready(
         part_bounds,
         h3_transparents,
         h3_water,
-        h2_water,
         bsp_tag: Some(bsp_tag),
         gpu: Mutex::new(Some(gpu)),
         section_parts,

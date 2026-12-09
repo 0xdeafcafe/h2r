@@ -126,14 +126,7 @@ impl Stage for H3WaterStage {
         let guard = self.ready.gpu();
         let Some(gpu) = guard.as_ref() else { return nothing() };
         let mode = native_render::water::Mode::of(native_render::options::reflections());
-        // A Halo 2 level's water is read by `native_h2_water_glue`; a Halo 3
-        // level's by its adapter.
-        let drawn = if self.ready.h2_water.is_some() {
-            crate::native_h2_water_glue::draw(gpu, t, view, water_time(), mode)
-        } else {
-            h3_render::water::draw(gpu, t, view, water_time(), mode, &|_| true)
-        };
-        let Some((draws, commands)) = drawn else {
+        let Some((draws, commands)) = h3_render::water::draw(gpu, t, view, water_time(), mode, &|_| true) else {
             return nothing();
         };
         drop(guard);
