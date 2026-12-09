@@ -19,7 +19,12 @@
 //! vertex count (u32), the triangle count (u32), the vertices
 //! ([`Vertex::FLOATS`] `f32` each) and the triangles (three u32 each); then
 //! per underwater setting ([`Underwater`]) its name (u16 length, UTF-8), the
-//! murkiness (`f32`) and the fog colour (three `f32`).
+//! murkiness (`f32`) and the fog colour (three `f32`);
+//! then a byte, 1 when the pack carries [`Ripples`]: the pattern map (as
+//! a look's map), the definition count (u32), per definition its name
+//! (u16 length, UTF-8), its header (u32), its entry count (u8) and the
+//! entries (eight `f32` each), the material count (u32), per material its
+//! name (u16 length, UTF-8) and three definition indices (i16, -1 none).
 
 use std::{
     fs, io,
@@ -31,7 +36,7 @@ use crate::relight::sun_directory;
 /// The first four bytes of a pack.
 pub const MAGIC: [u8; 4] = *b"H2WP";
 /// The layout this code writes and reads.
-pub const VERSION: u32 = 2;
+pub const VERSION: u32 = 3;
 /// A pack's file name in its BSP's directory (the texture pack's,
 /// `crate::texture_pack::DIRECTORY`).
 pub const FILE: &str = "water.h2wp";
@@ -274,6 +279,37 @@ pub struct Underwater {
     pub murkiness: f32,
     /// The fog colour, linear and unexposed.
     pub fog_color: [f32; 3],
+/// One water ripple definition (`rwrd`), as the tag holds it: a header word
+/// and entries of eight floats whose roles the disc evidence does not name
+/// (docs/games/h3/notes/2026-12-09-h3-water-ripple-underwater.md, "Particles").
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct RippleDefinition {
+    /// The tag's path.
+    pub name: String,
+    /// The word before the entries (1 on every tag read; unread).
+    pub header: u32,
+    /// The entries' eight floats each, in tag order: `unknown_0` to
+    /// `unknown_7`.
+    pub entries: Vec<[f32; 8]>,
+}
+
+/// A global material's three ripples: the definitions (small, medium, large)
+/// its `water_ripple_*` slots name, by index into [`Ripples::definitions`].
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct RippleMaterial {
+    pub name: String,
+    pub sizes: [Option<u16>; 3],
+}
+
+/// What the ripple pass reads of a map: the pattern array and the ripple
+/// definitions its liquid materials name.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Ripples {
+    /// The pattern bitmap (`water_ripples`): an array of square slices, red
+    /// the centred pattern, alpha its window.
+    pub pattern: MapRef,
+    pub definitions: Vec<RippleDefinition>,
+    pub materials: Vec<RippleMaterial>,
 }
 
 /// A BSP's water.
@@ -285,6 +321,18 @@ pub struct Pack {
     pub surfaces: Vec<Surface>,
     /// The level's underwater settings, in the sky's order.
     pub underwater: Vec<Underwater>,
+    /// The ripple pass's data; `None` for a map that gives none.
+    pub ripples: Option<Ripples>,
+}
+
+fn layout_of(code: u8, what: &str) -> Result<Layout, PackError> {
+    Ok(match code {
+        0 => Layout::None,
+        1 => Layout::Flat,
+        2 => Layout::Array,
+        3 => Layout::Cube,
+        l => return Err(invalid(format!("{what}: map layout {l}"))),
+    })
 }
 
 /// Why a pack does not read.
@@ -338,6 +386,19 @@ impl Pack {
         if let Some((i, _)) = self.underwater.iter().enumerate().find(|(_, u)| !u.murkiness.is_finite() || u.fog_color.iter().any(|c| !c.is_finite())) {
             return Err(invalid(format!("underwater setting {i} has a value that is not finite")));
         }
+        if let Some(r) = &self.ripples {
+            if r.definitions.iter().flat_map(|d| d.entries.iter().flatten()).any(|f| !f.is_finite()) {
+                return Err(invalid("a ripple definition value that is not finite"));
+            }
+            if r.definitions.iter().any(|d| d.entries.len() > usize::from(u8::MAX)) {
+                return Err(invalid("a ripple definition with more than 255 entries"));
+            }
+            for m in &r.materials {
+                if m.sizes.iter().flatten().any(|&k| usize::from(k) >= r.definitions.len()) {
+                    return Err(invalid(format!("ripple material {}: a definition past the {}", m.name, r.definitions.len())));
+                }
+            }
+        }
         Ok(())
     }
 
@@ -385,6 +446,35 @@ impl Pack {
                 b.extend_from_slice(&f.to_le_bytes());
             }
         }
+        let Some(r) = &self.ripples else {
+            b.push(0);
+            return Ok(b);
+        };
+        b.push(1);
+        b.extend_from_slice(&r.pattern.key.to_le_bytes());
+        b.extend_from_slice(&[r.pattern.layout as u8, r.pattern.layers, u8::from(r.pattern.clamp), 0]);
+        fn name(b: &mut Vec<u8>, n: &str) -> Result<(), PackError> {
+            let len = u16::try_from(n.len()).map_err(|_| invalid("a name past 65535 bytes"))?;
+            b.extend_from_slice(&len.to_le_bytes());
+            b.extend_from_slice(n.as_bytes());
+            Ok(())
+        }
+        b.extend_from_slice(&(r.definitions.len() as u32).to_le_bytes());
+        for d in &r.definitions {
+            name(&mut b, &d.name)?;
+            b.extend_from_slice(&d.header.to_le_bytes());
+            b.push(d.entries.len() as u8);
+            for f in d.entries.iter().flatten() {
+                b.extend_from_slice(&f.to_le_bytes());
+            }
+        }
+        b.extend_from_slice(&(r.materials.len() as u32).to_le_bytes());
+        for m in &r.materials {
+            name(&mut b, &m.name)?;
+            for k in m.sizes {
+                b.extend_from_slice(&k.map_or(-1i16, |k| k as i16).to_le_bytes());
+            }
+        }
         Ok(b)
     }
 
@@ -421,13 +511,7 @@ impl Pack {
             for m in &mut maps {
                 let key = u64::from_le_bytes(take(8)?.try_into().expect("8 bytes"));
                 let h = take(4)?;
-                let layout = match h[0] {
-                    0 => Layout::None,
-                    1 => Layout::Flat,
-                    2 => Layout::Array,
-                    3 => Layout::Cube,
-                    l => return Err(invalid(format!("{name}: map layout {l}"))),
-                };
+                let layout = layout_of(h[0], &name)?;
                 *m = MapRef { key, layout, layers: h[1], clamp: h[2] != 0 };
             }
             looks.push(Look { name, options, params, maps });
@@ -453,10 +537,41 @@ impl Pack {
             let f = take(16)?;
             underwater.push(Underwater { name, murkiness: f32_of(&f[0..4]), fog_color: [f32_of(&f[4..8]), f32_of(&f[8..12]), f32_of(&f[12..16])] });
         }
+        let ripples = if take(1)?[0] == 0 {
+            None
+        } else {
+            let key = u64::from_le_bytes(take(8)?.try_into().expect("8 bytes"));
+            let h = take(4)?;
+            let pattern = MapRef { key, layout: layout_of(h[0], "ripple pattern")?, layers: h[1], clamp: h[2] != 0 };
+            let defs_n = u32_of(take(4)?) as usize;
+            let mut definitions = Vec::with_capacity(defs_n.min(256));
+            for _ in 0..defs_n {
+                let len = usize::from(u16::from_le_bytes(take(2)?.try_into().expect("2 bytes")));
+                let name = String::from_utf8(take(len)?.to_vec()).map_err(|_| invalid("a ripple name that is not UTF-8"))?;
+                let header = u32_of(take(4)?);
+                let count = usize::from(take(1)?[0]);
+                let floats: Vec<f32> = take(count * 32)?.chunks_exact(4).map(f32_of).collect();
+                let entries: Vec<[f32; 8]> = floats.chunks_exact(8).map(|c| <[f32; 8]>::try_from(c).expect("8 floats")).collect();
+                definitions.push(RippleDefinition { name, header, entries });
+            }
+            let mats_n = u32_of(take(4)?) as usize;
+            let mut materials = Vec::with_capacity(mats_n.min(256));
+            for _ in 0..mats_n {
+                let len = usize::from(u16::from_le_bytes(take(2)?.try_into().expect("2 bytes")));
+                let name = String::from_utf8(take(len)?.to_vec()).map_err(|_| invalid("a ripple name that is not UTF-8"))?;
+                let mut sizes = [None; 3];
+                for s in &mut sizes {
+                    let k = i16::from_le_bytes(take(2)?.try_into().expect("2 bytes"));
+                    *s = u16::try_from(k).ok();
+                }
+                materials.push(RippleMaterial { name, sizes });
+            }
+            Some(Ripples { pattern, definitions, materials })
+        };
         if at != b.len() {
-            return Err(invalid(format!("{} bytes past the last setting", b.len() - at)));
+            return Err(invalid(format!("{} bytes past the last ripple", b.len() - at)));
         }
-        let pack = Self { structure_checksum, looks, surfaces, underwater };
+        let pack = Self { structure_checksum, looks, surfaces, underwater, ripples };
         pack.check()?;
         Ok(pack)
     }
@@ -494,7 +609,32 @@ mod tests {
             looks: vec![Look { name: "levels\\water".into(), options: Options { global_shape: 1, foam: 3, reflection: 1, refraction: 1, bank_alpha: 1, watercolor: 1 }, params, maps }],
             surfaces: vec![Surface { look: 0, page: 3, cluster: 12, vertices: vec![v(0.0), v(1.0), v(2.0)], triangles: vec![[0, 1, 2]] }],
             underwater: vec![Underwater { name: "water_physics00".into(), murkiness: 1.0, fog_color: [0.318, 0.459, 0.659] }, Underwater { name: "water_physics01".into(), murkiness: 0.5, fog_color: [0.345, 0.58, 0.596] }],
+            ripples: None,
         }
+    }
+
+    fn with_ripples() -> Pack {
+        let mut p = sample();
+        p.ripples = Some(Ripples {
+            pattern: MapRef { key: 11, layout: Layout::Array, layers: 0, clamp: false },
+            definitions: vec![
+                RippleDefinition { name: "fx\\water\\default_small".into(), header: 1, entries: vec![[0.05, 0.01, 0.3, 1.0, 0.01, 0.2, 0.1, 0.1], [0.15, 0.06, 0.6, 1.0, 0.15, 1.3, 0.4, 0.1]] },
+                RippleDefinition { name: "fx\\water\\default_large".into(), header: 1, entries: vec![] },
+            ],
+            materials: vec![RippleMaterial { name: "liquid_shallow".into(), sizes: [Some(0), None, Some(1)] }],
+        });
+        p
+    }
+
+    /// A pack with ripples reads back as written; one with a material naming
+    /// a definition it lacks is refused.
+    #[test]
+    fn a_water_pack_s_ripples_round_trip() {
+        let p = with_ripples();
+        assert_eq!(Pack::parse(&p.to_bytes().unwrap()).unwrap(), p);
+        let mut bad = with_ripples();
+        bad.ripples.as_mut().unwrap().materials[0].sizes[1] = Some(2);
+        assert!(bad.to_bytes().is_err());
     }
 
     /// A pack reads back as written.

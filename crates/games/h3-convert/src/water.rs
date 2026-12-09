@@ -16,7 +16,7 @@ use std::collections::BTreeMap;
 use std::io::{Read, Seek};
 
 use level_packs::texture_pack::{Curve, Format as PackFormat, Texture};
-use level_packs::water_pack::{self as wp, Layout, Look, MapRef, Options, Surface, Vertex, map, param};
+use level_packs::water_pack::{self as wp, Layout, Look, MapRef, Options, RippleDefinition, RippleMaterial, Ripples, Surface, Vertex, map, param};
 use h3_map::FourCc;
 use h3_map::bitmap::{Bitmap, Format, Kind, Level, Pages, read_levels};
 use h3_map::resource::MapSet;
@@ -29,6 +29,22 @@ use crate::{Result, invalid};
 
 /// The water render method group.
 pub const RMW: &str = "rmw ";
+
+/// The ripple pattern array (`water_ripples`, 3 slices of 256 x 256
+/// `a8r8g8b8`): fixed by the engine, named by no tag
+/// (docs/games/h3/notes/2026-12-09-h3-water-ripple-underwater.md, "Pattern
+/// bitmap and authoring").
+pub const RIPPLE_PATTERN: &str = r"levels\shared\bitmaps\nature\water\water_ripples";
+
+/// The global materials whose ripples the pack carries: the liquid ones.
+pub const RIPPLE_MATERIAL_PREFIX: &str = "liquid_";
+
+/// The `water_ripple_*` slots of [`crate::materials::Material::sweeteners`]
+/// (small, medium, large).
+const RIPPLE_SLOTS: [usize; 3] = [14, 15, 16];
+
+/// The bytes between one `rwrd` entry's first float and the next's.
+const RIPPLE_STRIDE: usize = 0x4c;
 
 /// The options each category may pick: Valhalla's `riverworld_water_rough`
 /// decode (its vertex and pixel microcode), widened by the render method
@@ -370,6 +386,12 @@ pub fn pack<R: Read + Seek>(m: &mut H3Map<R>, checksum: u32, surfaces: &[WaterSu
     let mut out = wp::Pack { structure_checksum: checksum, ..Default::default() };
     let mut losses = Vec::new();
     let mut looks: BTreeMap<String, Option<u16>> = BTreeMap::new();
+    if !surfaces.is_empty() {
+        match ripples(m) {
+            Ok(r) => out.ripples = Some(r),
+            Err(why) => losses.push(format!("ripples: {why}; the water draws none")),
+        }
+    }
     for s in surfaces {
         let at = looks.entry(s.method.to_ascii_lowercase()).or_insert_with(|| {
             let id = m.tags_of_group(FourCc::new(RMW).expect("fourcc")).into_iter().find(|&id| m.tag_name(id).is_some_and(|n| n.eq_ignore_ascii_case(&s.method)));
@@ -420,6 +442,66 @@ pub fn underwater_settings<R: Read + Seek>(m: &mut H3Map<R>) -> Result<Vec<wp::U
         let sid = s.int("name").unwrap_or(0) as u32;
         let name = if sid == 0 { String::new() } else { m.string_id(sid).map(str::to_owned).unwrap_or_default() };
         out.push(underwater_entry(&name, s.float("murkiness").unwrap_or(0.0), s.floats("fog_color").unwrap_or(&[])));
+    }
+    Ok(out)
+}
+
+/// The ripple definition `name` from the bytes of its tag: the big-endian
+/// word at 0 and, from 4, up to three entries of eight floats at a stride
+/// of 0x4c bytes (the rest of each entry is not carried; its fields are
+/// named `unknown_0` to `unknown_7` in the pack). `Err` for a tag too short
+/// to hold the word and one entry.
+pub fn ripple_definition(name: &str, bytes: &[u8]) -> std::result::Result<RippleDefinition, String> {
+    let word = bytes.get(0..4).ok_or("a tag shorter than its header word")?;
+    let header = u32::from_be_bytes(word.try_into().expect("4"));
+    let mut entries = Vec::new();
+    for k in 0..3 {
+        let at = 4 + k * RIPPLE_STRIDE;
+        let Some(f) = bytes.get(at..at + 32) else { break };
+        let e: [f32; 8] = std::array::from_fn(|i| f32::from_be_bytes(f[i * 4..i * 4 + 4].try_into().expect("4")));
+        entries.push(e);
+    }
+    if entries.is_empty() {
+        return Err(format!("{name}: no entry of eight floats after the header word"));
+    }
+    Ok(RippleDefinition { name: name.to_owned(), header, entries })
+}
+
+/// The map's ripple data: the pattern array and, for each liquid global
+/// material (inheritance applied) that names a `water_ripple_*` tag, the
+/// definitions of its three sizes. `Err` says why the map gives none.
+pub fn ripples<R: Read + Seek>(m: &mut H3Map<R>) -> std::result::Result<Ripples, String> {
+    let bitm = FourCc::new("bitm").expect("fourcc");
+    if m.find_tag(RIPPLE_PATTERN, bitm).is_none() {
+        return Err("the map has no water_ripples bitmap".into());
+    }
+    let mut globals = crate::materials::read_globals(m).map_err(|e| e.to_string())?;
+    crate::materials::inherit(&mut globals);
+    let mut out = Ripples { pattern: MapRef { key: map_key(RIPPLE_PATTERN), layout: Layout::Array, layers: 0, clamp: true }, ..Default::default() };
+    let mut by_name: BTreeMap<String, u16> = BTreeMap::new();
+    for g in globals.iter().filter(|g| g.name.starts_with(RIPPLE_MATERIAL_PREFIX)) {
+        let mut sizes = [None; 3];
+        for (size, &slot) in sizes.iter_mut().zip(&RIPPLE_SLOTS) {
+            let Some((_, id)) = g.sweeteners[slot] else { continue };
+            let Some(name) = m.tag_name(id).map(str::to_owned) else { continue };
+            let at = match by_name.get(&name) {
+                Some(&at) => at,
+                None => {
+                    let bytes = m.read_tag(id).map_err(|e| format!("{name}: {e}"))?;
+                    out.definitions.push(ripple_definition(&name, &bytes)?);
+                    let at = (out.definitions.len() - 1) as u16;
+                    by_name.insert(name, at);
+                    at
+                }
+            };
+            *size = Some(at);
+        }
+        if sizes.iter().any(Option::is_some) {
+            out.materials.push(RippleMaterial { name: g.name.clone(), sizes });
+        }
+    }
+    if out.materials.is_empty() {
+        return Err("no liquid material names a water ripple".into());
     }
     Ok(out)
 }

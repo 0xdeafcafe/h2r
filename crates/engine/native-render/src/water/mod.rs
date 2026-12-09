@@ -25,6 +25,7 @@
 pub mod edges;
 pub mod gpu;
 pub mod reference;
+pub mod ripple;
 pub mod sim;
 pub mod under;
 
@@ -280,7 +281,7 @@ pub fn planes(pack: &Pack) -> Vec<crate::world::WaterPlane> {
 /// The water's whole module for `light`: the family view block, the light,
 /// the reflections' declarations, then [`WGSL`].
 pub fn source(light: &Light) -> String {
-    format!("{}\n{}\n{}\n{}", crate::family::VIEW, light.wgsl, shaders::psh::ssr::wgsl_water(), WGSL)
+    format!("{}\n{}\n{}\n{}\n{}", crate::family::VIEW, light.wgsl, shaders::psh::ssr::wgsl_water(), ripple::WARP_WGSL, WGSL)
 }
 
 /// What a surface reads of its game, from the game's adapter: WGSL and the

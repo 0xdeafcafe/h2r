@@ -178,6 +178,82 @@ pub fn install(
     set.install_level_water(new(device, queue, pack, textures, bundle, atmosphere));
 }
 
+/// A contact's `scale` below this is a small ripple, below
+/// [`MEDIUM_BELOW`] a medium one, else a large one (**S**: the effect's
+/// scale stands for the sweetener's size).
+pub const SMALL_BELOW: f32 = 0.15;
+pub const MEDIUM_BELOW: f32 = 0.5;
+/// What a definition entry's first float (`unknown_0`) is multiplied by to
+/// be the stamp's strength (**S**; the disc gives no field names).
+pub const STRENGTH_SCALE: f32 = 10.0;
+/// What `unknown_6` is multiplied by to be the radius growth over the life
+/// (**S**).
+pub const SPREAD_SCALE: f32 = 4.0;
+/// Ring cycles of a Halo 3 stamp (**S**).
+pub const RING_CYCLES: f32 = native_render::water::ripple::RING_CYCLES;
+/// Contacts closer than this, in the plane, are one impact (a decal and a
+/// light of the same effect) (**S**).
+pub const SAME_IMPACT: f32 = 0.25;
+
+/// The size class of a contact of `scale`: 0 small, 1 medium, 2 large.
+pub fn size_of(scale: f32) -> usize {
+    if scale < SMALL_BELOW {
+        0
+    } else if scale < MEDIUM_BELOW {
+        1
+    } else {
+        2
+    }
+}
+
+/// The stamp of definition `def`'s first entry at `at`, for size class
+/// `size` (the pattern slice), under the field roles the disc does not name
+/// (**S**: `unknown_0` the amplitude, `unknown_2` the radius in world units,
+/// `unknown_5` the life in seconds, `unknown_6` the growth). `None` for an
+/// entry with no radius or life.
+pub fn stamp_of(def: &level_packs::water_pack::RippleDefinition, size: usize, at: [f32; 2]) -> Option<native_render::water::ripple::Stamp> {
+    let e = def.entries.first()?;
+    if !(e[2] > 0.0 && e[5] > 0.0) {
+        return None;
+    }
+    Some(native_render::water::ripple::Stamp {
+        position: at,
+        radius: e[2],
+        strength: e[0] * STRENGTH_SCALE,
+        pattern: size as u32,
+        rings: RING_CYCLES,
+        life: e[5],
+        spread: 1.0 + e[6] * SPREAD_SCALE,
+    })
+}
+
+/// The stamps `contacts` make on a water of `planes` with `ripples`' data:
+/// a contact within the waves' reach of a plane's height and inside its
+/// bounds takes the first liquid material's definition of its size
+/// ([`size_of`]); contacts of one impact ([`SAME_IMPACT`]) make one.
+pub fn stamps(
+    ripples: &level_packs::water_pack::Ripples,
+    planes: &[native_render::world::WaterPlane],
+    contacts: &[native_render::water::ripple::Contact],
+) -> Vec<native_render::water::ripple::Stamp> {
+    let mut out: Vec<native_render::water::ripple::Stamp> = Vec::new();
+    for c in contacts {
+        let [x, y, z] = c.position;
+        let on_water = planes.iter().any(|p| {
+            (z - p.height).abs() <= native_render::water::MIRROR_REACH && x >= p.bounds.min[0] && x <= p.bounds.max[0] && y >= p.bounds.min[1] && y <= p.bounds.max[1]
+        });
+        if !on_water || out.iter().any(|s| (s.position[0] - x).abs() < SAME_IMPACT && (s.position[1] - y).abs() < SAME_IMPACT) {
+            continue;
+        }
+        let size = size_of(c.scale);
+        let def = ripples.materials.iter().find_map(|m| m.sizes[size]).and_then(|k| ripples.definitions.get(usize::from(k)));
+        if let Some(stamp) = def.and_then(|d| stamp_of(d, size, [x, y])) {
+            out.push(stamp);
+        }
+    }
+    out
+}
+
 /// The commands that draw the level's Halo 3 water for `view` on `t`
 /// (docs/engine/native-render/water.md, "Drawing"): its looks at `time`
 /// seconds, under the Reflections row's `mode`, the surfaces whose bounds
@@ -211,9 +287,17 @@ pub fn draw(
         .collect();
     water.retessellate(&t.device, [eye[0], eye[1], eye[2]]);
     let frame = bytemuck::cast_slice(&native_render::family::frame_bytes(view)).to_vec();
-    let lights = crate::lights::bytes(&crate::lights::current(), eye, None, false, crate::day::Day::now(false));
+    let lights = crate::lights::bytes(&crate::lights::current(), [eye[0], eye[1], eye[2]], None, false, crate::day::Day::now(false));
+    // The effects the engine made since the last draw that land on the
+    // water start ripples.
+    let contacts = native_render::water::ripple::take_contacts();
+    if let Some(r) = water.ripple_data() {
+        for s in stamps(r, water.planes(), &contacts) {
+            water.ripples().spawn(s);
+        }
+    }
     let fog = active.map(|a| water.under_pass().encode(t, frame.clone(), &a, eye, exposure));
-    let surfaces = water.encode(t, frame, lights, blocks, visible);
+    let surfaces = water.encode(t, frame, lights, blocks, [eye[0], eye[1]], visible);
     match (surfaces, fog) {
         (surfaces, None) => surfaces,
         (None, Some(fog)) => Some((0, fog)),
@@ -243,6 +327,47 @@ mod tests {
         wgpu::naga::valid::Validator::new(wgpu::naga::valid::ValidationFlags::all(), wgpu::naga::valid::Capabilities::all())
             .validate(&module)
             .unwrap();
+    }
+
+    /// A contact on the water's plane starts the ripple of the size its
+    /// scale names, from the first liquid material's definition; one off the
+    /// plane, outside its bounds, or of the same impact as another starts
+    /// none.
+    #[test]
+    fn contacts_on_the_water_make_stamps_by_size() {
+        use level_packs::water_pack::{RippleDefinition, RippleMaterial, Ripples};
+        use native_render::water::ripple::Contact;
+        use native_render::world::{Aabb, WaterPlane};
+        let def = |e: [f32; 8]| RippleDefinition { name: "d".into(), header: 1, entries: vec![e] };
+        let ripples = Ripples {
+            definitions: vec![
+                def([0.05, 0.01, 0.3, 1.0, 0.01, 0.2, 0.1, 0.1]),
+                def([0.15, 0.06, 0.6, 1.0, 0.15, 1.3, 0.4, 0.1]),
+                def([0.2, 0.06, 1.0, 1.0, 0.1, 2.0, 0.5, 0.1]),
+            ],
+            materials: vec![RippleMaterial { name: "liquid_shallow".into(), sizes: [Some(0), Some(1), Some(2)] }],
+            ..Default::default()
+        };
+        let planes = [WaterPlane { height: 5.0, bounds: Aabb { min: [0.0, 0.0, 5.0], max: [10.0, 10.0, 5.0] } }];
+        let at = |p: [f32; 3], scale: f32| Contact { position: p, scale };
+        let contacts = [
+            at([2.0, 2.0, 5.1], 0.05),
+            at([2.1, 2.1, 5.0], 0.05),
+            at([6.0, 6.0, 5.0], 0.3),
+            at([8.0, 3.0, 5.0], 2.0),
+            at([2.0, 8.0, 9.0], 0.3),
+            at([20.0, 2.0, 5.0], 0.3),
+        ];
+        let made = super::stamps(&ripples, &planes, &contacts);
+        assert_eq!(made.len(), 3, "{made:?}");
+        assert_eq!(made.iter().map(|s| s.pattern).collect::<Vec<_>>(), [0, 1, 2]);
+        let small = made[0];
+        assert_eq!(small.position, [2.0, 2.0]);
+        assert!((small.radius - 0.3).abs() < 1e-6 && (small.life - 0.2).abs() < 1e-6);
+        assert!((small.strength - 0.5).abs() < 1e-6 && (small.spread - 1.4).abs() < 1e-6, "{small:?}");
+        assert_eq!((super::size_of(0.1), super::size_of(0.3), super::size_of(0.9)), (0, 1, 2));
+        // An entry with no radius makes none.
+        assert!(super::stamp_of(&def([0.1, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0]), 0, [0.0; 2]).is_none());
     }
 
     /// The screen's tone curve inverts back to the exposed value.

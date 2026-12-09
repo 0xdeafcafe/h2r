@@ -1882,8 +1882,9 @@ fn disc_the_assault_rifle_counter_stores_its_frame_and_packs_every_digit() {
 }
 
 /// What reads each array and cube map: Cyberdyne's two lightmap arrays are
-/// the lightmap bundle's and `water_ripples` (the ripple pass's, which the
-/// native water does not draw) has no reader; Valhalla's water method's
+/// the lightmap bundle's and `water_ripples` (the ripple pass's) has no
+/// reader on a map with no water, the water pack's ripples on one with
+/// (Valhalla); Valhalla's water method's
 /// arrays and cube are the water pack's (docs/games/h3/bitmaps.md, "Arrays").
 /// Shrine's `v8u8` HEV bump map packs as linear RGBA8, biased by 128.
 #[test]
@@ -1906,6 +1907,7 @@ fn disc_array_readers_and_the_v8u8_bump_pack() {
     let mut set = open("riverworld");
     let readers = crate::textures::array_readers(&mut set).unwrap();
     assert!(readers.values().any(|r| r.contains("water pack")), "{readers:?}");
+    assert!(readers.contains_key(r"levels\shared\bitmaps\nature\water\water_ripples"), "{readers:?}");
 
     let mut set = open("shrine");
     let mut pages = h3_map::bitmap::Pages::default();

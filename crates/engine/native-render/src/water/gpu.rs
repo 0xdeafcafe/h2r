@@ -7,7 +7,7 @@
 //!
 //! | Group | Bindings |
 //! |---|---|
-//! | 0 | the view block (`family::frame_bytes`), then the adapter's view block at [`VIEW_BINDING`] (its dynamic lights, written each draw) |
+//! | 0 | the view block (`family::frame_bytes`), then the adapter's view block at [`VIEW_BINDING`] (its dynamic lights, written each draw), then the ripples from [`RIPPLE_BINDING`] (window block, slope buffer, sampler) |
 //! | 1 | the look block ([`super::look_block`]), the seven maps, the wrap and clamp samplers, then the adapter's light from [`LIGHT_BINDING`] |
 //! | 2 | the frame's reflections (`shaders::psh::ssr::GROUP`, `frame_graph::reflections::group_for`) |
 //! | 3 | the scene's colour and depth copies |
@@ -28,6 +28,10 @@ pub const LIGHT_BINDING: u32 = 10;
 
 /// The binding of group 0 the adapter's view block takes ([`Light::view_bytes`]).
 pub const VIEW_BINDING: u32 = 1;
+
+/// The first of group 0's three ripple bindings: the window block, the
+/// slope and height buffer, its sampler.
+pub const RIPPLE_BINDING: u32 = 2;
 
 /// What a light binding holds.
 pub enum LightResource {
@@ -84,6 +88,12 @@ pub struct Water {
     look_layout: wgpu::BindGroupLayout,
     scene_layout: wgpu::BindGroupLayout,
     frame: wgpu::Buffer,
+    /// The ripple buffers and passes (`super::ripple`); their window block,
+    /// slope buffer and sampler are group 0's bindings
+    /// [`RIPPLE_BINDING`] to `RIPPLE_BINDING + 2`.
+    ripples: Arc<super::ripple::Ripples>,
+    /// The pack's ripple definitions, for the adapter's stamps.
+    ripple_data: Option<level_packs::water_pack::Ripples>,
     /// The adapter's view block ([`Light::view_bytes`]), group 0.
     view_block: wgpu::Buffer,
     frame_group: wgpu::BindGroup,
@@ -201,7 +211,9 @@ impl Water {
             ty: wgpu::BindingType::Buffer { ty: wgpu::BufferBindingType::Storage { read_only: true }, has_dynamic_offset: false, min_binding_size: None },
             count: None,
         };
-        let frame_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor { label: Some("water view"), entries: &[uniform(0, vf), view_entry] });
+        let frame_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor { label: Some("water view"),
+            entries: &[uniform(0, vf), view_entry, uniform(RIPPLE_BINDING, vf), texture(RIPPLE_BINDING + 1, D::D2, vf), sampler(RIPPLE_BINDING + 2)],
+        });
         let scene_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
             label: Some("water scene"),
             entries: &[
@@ -231,12 +243,30 @@ impl Water {
             usage: wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_DST,
             mapped_at_creation: false,
         });
+        // The ripple pattern (`water_ripples`) from the texture pack; with
+        // none the buffers exist (the water binds them) but no ripple starts.
+        let pattern = pack.ripples.as_ref().and_then(|r| {
+            let t = textures.and_then(|p| p.get(r.pattern.key));
+            if t.is_none() {
+                logging::warn_once!(target: "native_render", "water ripples: the pattern map {:#x} is not in the texture pack; the water draws no ripples", r.pattern.key);
+            }
+            t
+        });
+        let array_view = |t: wgpu::Texture| t.create_view(&wgpu::TextureViewDescriptor { dimension: Some(D::D2Array), ..Default::default() });
+        let (pattern_view, ripples_on) = match pattern {
+            Some(t) => (array_view(layered(device, queue, t, (t.height / t.width.max(1)).max(1), "water ripple pattern")), true),
+            None => (array_view(solid(device, queue, [128, 255, 255, 255], super::ripple::PATTERN_SLICES, "water ripple stand-in")), false),
+        };
+        let ripples = Arc::new(super::ripple::Ripples::new(device, &pattern_view, ripples_on));
         let frame_group = device.create_bind_group(&wgpu::BindGroupDescriptor {
             label: Some("water view"),
             layout: &frame_layout,
             entries: &[
                 wgpu::BindGroupEntry { binding: 0, resource: frame.as_entire_binding() },
                 wgpu::BindGroupEntry { binding: VIEW_BINDING, resource: view_block.as_entire_binding() },
+                wgpu::BindGroupEntry { binding: RIPPLE_BINDING, resource: ripples.window_buffer().as_entire_binding() },
+                wgpu::BindGroupEntry { binding: RIPPLE_BINDING + 1, resource: wgpu::BindingResource::TextureView(ripples.slope_view()) },
+                wgpu::BindGroupEntry { binding: RIPPLE_BINDING + 2, resource: wgpu::BindingResource::Sampler(ripples.sampler()) },
             ],
         });
         let wrap = device.create_sampler(&wgpu::SamplerDescriptor {
@@ -353,6 +383,8 @@ impl Water {
             look_layout,
             scene_layout,
             frame,
+            ripples,
+            ripple_data: pack.ripples.clone(),
             view_block,
             frame_group,
             source,
@@ -380,6 +412,17 @@ impl Water {
     /// The full-screen underwater stage ([`super::under::Pass`]).
     pub fn under_pass(&self) -> &super::under::Pass {
         &self.under
+    }
+
+    /// What the pack held of the ripples: the pattern and the definitions
+    /// the adapter makes its stamps from.
+    pub fn ripple_data(&self) -> Option<&level_packs::water_pack::Ripples> {
+        self.ripple_data.as_ref()
+    }
+
+    /// The ripples: start one with [`super::ripple::Ripples::spawn`].
+    pub fn ripples(&self) -> &super::ripple::Ripples {
+        &self.ripples
     }
 
     /// The triangles it draws, tessellated for the eye it was last made for.
@@ -511,7 +554,8 @@ impl Water {
     /// view block (`frame`), the adapter's (`view`, at most
     /// [`Light::view_bytes`] bytes; the rest of the block is left as it
     /// was) and each look's block (`blocks`, in the
-    /// pack's order, [`super::look_block`]) written, then the surfaces
+    /// pack's order, [`super::look_block`]) written, the ripple passes
+    /// recorded for an eye at `ripple_eye` (world x, y), then the surfaces
     /// drawn with the frame's reflections. `None` when nothing is
     /// visible.
     pub fn encode(
@@ -520,6 +564,7 @@ impl Water {
         frame: Vec<u8>,
         view: Vec<u8>,
         blocks: Vec<[f32; LOOK_FLOATS]>,
+        ripple_eye: [f32; 2],
         visible: &dyn Fn(&Aabb) -> bool,
     ) -> Option<(usize, Box<dyn Fn(&mut wgpu::CommandEncoder) + Send>)> {
         let drawn: Vec<usize> = (0..self.surfaces.len()).filter(|&k| visible(&self.surfaces[k].bounds)).collect();
@@ -554,6 +599,9 @@ impl Water {
         let (colour_src, depth_src) = (t.color.texture().clone(), t.depth.texture().clone());
         let stencil = t.depth_format.has_stencil_aspect();
         let (frame_buffer, frame_group) = (self.frame.clone(), self.frame_group.clone());
+        let ripples = Arc::clone(&self.ripples);
+        let ripple_frame = ripples.frame(ripple_eye);
+        let ripple_device = device.clone();
         let count = draws.len();
         Some((
             count,
@@ -568,6 +616,8 @@ impl Water {
                 for (staged, uniform) in &looks {
                     encoder.copy_buffer_to_buffer(staged, 0, uniform, 0, (LOOK_FLOATS * 4) as u64);
                 }
+                // The ripple passes before the water's (`ripple::Ripples::record`).
+                ripples.record(&ripple_device, encoder, &ripple_frame);
                 fn keep<V>() -> wgpu::Operations<V> {
                     wgpu::Operations { load: wgpu::LoadOp::Load, store: wgpu::StoreOp::Store }
                 }

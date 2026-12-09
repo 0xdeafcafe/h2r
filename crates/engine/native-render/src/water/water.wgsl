@@ -68,6 +68,22 @@ struct Look {
 @group(3) @binding(0) var scene_colour: texture_2d<f32>;
 @group(3) @binding(1) var scene_depth: texture_depth_2d;
 
+// The ripples (`water::ripple`, docs/engine/native-render/water.md,
+// "Ripples"): the window block (eye x, y, 1 over the radius, 1 while a ripple
+// is live) and the buffer the step pass makes (height, slope along u,
+// slope along v, window weight, each biased 0.5). Every read is behind
+// `ripple_on`: with none live the water is as it was without them.
+@group(0) @binding(2) var<uniform> ripple_window: vec4<f32>;
+@group(0) @binding(3) var ripple_slope: texture_2d<f32>;
+@group(0) @binding(4) var ripple_sampler: sampler;
+// `ripple::SLOPE_GAIN` and `ripple::DISPLACEMENT`.
+const RIPPLE_SLOPE_GAIN: f32 = 6.0;
+const RIPPLE_DISPLACEMENT: f32 = 0.1;
+
+fn ripple_on() -> bool {
+    return ripple_window.w > 0.5;
+}
+
 // The reflections' reads (`shaders::psh::ssr`): the fragment's position and
 // the view block's depth scale.
 struct XpsShim {
@@ -122,6 +138,8 @@ struct V {
     // The atmosphere at the vertex (`water_fog`).
     @location(8) fog_extinction: vec3<f32>,
     @location(9) fog_inscatter: vec3<f32>,
+    // The ripple buffer's coordinates at the vertex.
+    @location(10) ripple: vec2<f32>,
 };
 
 struct Out {
@@ -185,10 +203,21 @@ fn vs_main(i: VIn) -> V {
     let aux = water_displacement(water_xform(i.uv, look.slope_xform), look.bank.w);
     let k = i.water.x / sqrt(max(look.displ_xform.x, look.displ_xform.y));
     let d = (main * look.waves.x + aux * look.waves.y) * k;
-    let forward = d.x * select(look.chop.x, look.chop.y, d.x >= 0.0) * shape.y;
-    let across = d.y * look.chop.z * shape.y;
+    var forward = d.x * select(look.chop.x, look.chop.y, d.x >= 0.0) * shape.y;
+    var across = d.y * look.chop.z * shape.y;
     let up = d.z * shape.x;
-    let p = i.position + n * up + side * across + t * forward;
+    var p = i.position + n * up + side * across + t * forward;
+    // A live ripple lifts the surface along its normal, less on the bank,
+    // and calms the chop (`ripple::DISPLACEMENT`).
+    if (ripple_on()) {
+        let r = textureSampleLevel(ripple_slope, ripple_sampler, ripple_uv(i.position.xy, ripple_window), 0.0);
+        let h = 2.0 * r.x - 1.0;
+        let calm = 1.0 / (1.0 + 3.0 * abs(h));
+        forward = forward * calm;
+        across = across * calm;
+        let bank = clamp(i.water.y / max(look.bank.x, 1e-6), 0.0, 1.0);
+        p = i.position + n * (up + RIPPLE_DISPLACEMENT * h * min(10.0 * bank + 0.1, 1.0)) + side * across + t * forward;
+    }
     let distance = length(i.position - look.eye.xyz);
     out.position = h1_position(p);
     out.uv = i.uv;
@@ -208,6 +237,7 @@ fn vs_main(i: VIn) -> V {
     let fog = water_fog(p, look.eye.xyz);
     out.fog_extinction = fog.extinction;
     out.fog_inscatter = fog.inscatter;
+    out.ripple = ripple_uv(i.position.xy, ripple_window);
     return out;
 }
 
@@ -255,7 +285,20 @@ fn fs_main(v: V) -> Out {
     xps_frag = v.position;
     xps.depth = frame.depth;
     let depth = h1_w_depth(v.position);
-    let lod = max(v.shape.z, 1.0);
+    // The ripples' slope and weight (neutral: none live).
+    var rip = vec4<f32>(0.5, 0.5, 0.5, 0.0);
+    let ripple_live = ripple_on();
+    if (ripple_live) {
+        rip = textureSampleLevel(ripple_slope, ripple_sampler, v.ripple, 0.0);
+    }
+    // The buffer's v slope is the frame's x, its u slope the frame's y.
+    let rip_slope = vec2<f32>((rip.z - 0.5) * RIPPLE_SLOPE_GAIN, (rip.y - 0.5) * RIPPLE_SLOPE_GAIN);
+    var lod = max(v.shape.z, 1.0);
+    if (ripple_live) {
+        // The divisor's floor of 1 becomes 1 + sx + sy, 0.3 to 2.1.
+        let floor_k = clamp(1.0 + rip_slope.x + rip_slope.y, 0.3, 2.1);
+        lod = max(length(look.eye.xyz - v.world) / max(look.displ_range.w, 1e-6), floor_k);
+    }
     // The three slopes: the main wave, the aux, the detail (the main's
     // coordinates and slice scaled).
     let main = water_slope(water_xform(v.uv, look.displ_xform), look.chop.w);
@@ -265,8 +308,8 @@ fn fs_main(v: V) -> Out {
     let hk = v.shape.x;
     let hak = v.shape.y;
     let rest = aux * hak + detail * look.detail.w;
-    let slope = (rest + main * hk) / lod;
-    let bent = (rest + main * max(hk, look.waves.w)) / lod;
+    let slope = (rest + main * hk) / lod + rip_slope;
+    let bent = (rest + main * max(hk, look.waves.w)) / lod + rip_slope;
     let nt = normalize(vec3<f32>(slope, 1.0));
     let n = normalize(nt.z * normalize(v.normal) + nt.y * normalize(v.side) + nt.x * normalize(v.tangent));
     let to_eye = look.eye.xyz - v.world;
@@ -357,6 +400,8 @@ fn fs_main(v: V) -> Out {
     } else if (look.foam.z > 0.5) {
         amount = height_foam;
     }
+    // A ripple's window weight raises the foam.
+    amount = max(amount, rip.w);
     amount = amount * foam_t.a * foam_d.a;
     let foam = water_degamma(foam_t.rgb, look.curves.y) * water_degamma(foam_d.rgb, look.curves.y) * light * exposure;
 

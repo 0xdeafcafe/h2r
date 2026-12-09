@@ -83,8 +83,10 @@ pub fn paths<R: Read + Seek>(set: &mut MapSet<R>, bsp: usize, objects: &[String]
             methods.push((name.clone(), id));
         }
     }
+    let mut has_water = false;
     for (name, id) in methods {
         if set.main.tag_group(id).ok() == FourCc::new(crate::water::RMW) {
+            has_water = true;
             let Ok((_, maps, _)) = crate::water::look(&mut set.main, id) else { continue };
             for (p, _) in maps {
                 let users = by_path.entry(p).or_default();
@@ -104,6 +106,11 @@ pub fn paths<R: Read + Seek>(set: &mut MapSet<R>, bsp: usize, objects: &[String]
                 users.push(name.clone());
             }
         }
+    }
+    // A BSP with water also holds the ripple pass's pattern array
+    // (`water::ripples`).
+    if has_water {
+        by_path.entry(crate::water::RIPPLE_PATTERN.to_owned()).or_default().push("water ripples".to_owned());
     }
     // The scenario's decals the decal family draws (docs/games/h3/decals.md).
     for (name, s) in crate::decals::methods(&mut set.main)? {
@@ -130,7 +137,11 @@ pub fn array_readers<R: Read + Seek>(set: &mut MapSet<R>) -> Result<BTreeMap<Str
             out.insert(name.to_ascii_lowercase(), "read by the lightmap bundle (h3_convert::lighting)");
         }
     }
-    for id in set.main.tags_of_group(FourCc::new(crate::water::RMW).expect("fourcc")) {
+    let methods = set.main.tags_of_group(FourCc::new(crate::water::RMW).expect("fourcc"));
+    if !methods.is_empty() {
+        out.insert(crate::water::RIPPLE_PATTERN.to_owned(), "stacked into the water pack's ripples (h3_convert::water::ripples)");
+    }
+    for id in methods {
         let Ok((_, maps, _)) = crate::water::look(&mut set.main, id) else { continue };
         for (path, layout) in maps {
             if matches!(layout, Layout::Array | Layout::Cube) {
@@ -148,6 +159,7 @@ fn water_layouts<R: Read + Seek>(set: &mut MapSet<R>, bsp: usize) -> Result<BTre
         if set.main.tag_group(id).ok() != FourCc::new(crate::water::RMW) {
             continue;
         }
+        out.insert(crate::water::RIPPLE_PATTERN.to_owned(), Layout::Array);
         if let Ok((_, maps, _)) = crate::water::look(&mut set.main, id) {
             out.extend(maps);
         }
