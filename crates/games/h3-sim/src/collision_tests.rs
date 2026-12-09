@@ -444,8 +444,25 @@ fn a_tick_with_no_contacts_from_the_host_is_the_ground_step_as_before() {
     assert_eq!((o.no_ground_ticks, o.since_jump), (0, COUNT_MAX), "no transition ran");
     let mut o = standing_object();
     assert_eq!(biped::step_with(&mut o, &mut Motion::default(), &bipd()), Step::Unported(biped::NO_CONTACT));
-    // Contacts with no ground and none kept: the same answer.
-    assert_eq!(biped::step_contacts(&mut o, &mut Motion::default(), &bipd(), &in_air()), Step::Unported(biped::NO_CONTACT));
+    // Contacts with no ground and none kept: the biped is airborne, and
+    // with no gravity from the host that is named, not walked on (the
+    // object stays as it was).
+    assert_eq!(biped::step_contacts(&mut o, &mut Motion::default(), &bipd(), &in_air()), Step::Unported(crate::air::NO_GRAVITY));
+    assert_eq!(o, standing_object());
+}
+
+#[test]
+fn a_move_that_finds_no_ground_and_none_kept_falls_under_the_step_not_halo_2s_physics() {
+    let mut o = standing_object();
+    let mut m = Motion { world_gravity: Some(4.0), ..Motion::default() };
+    assert_eq!(biped::step_contacts(&mut o, &mut m, &bipd(), &in_air()), Step::Ran, "the step owns the fall");
+    assert_eq!(o.mode, Mode::Airborne);
+    assert!(!o.grounded);
+    assert!(m.velocity[2] < 0.0, "gravity pulls it down: {:?}", m.velocity);
+    // It lands on the tick the move leaves a landing speed.
+    let mut m = Motion { world_gravity: Some(4.0), landing_speed: Some(1.0), ..m };
+    assert_eq!(biped::step_contacts(&mut o, &mut m, &bipd(), &in_air()), Step::Ran);
+    assert_eq!(o.mode, Mode::Ground);
 }
 
 #[test]

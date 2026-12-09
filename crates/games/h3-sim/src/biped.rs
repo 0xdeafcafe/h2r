@@ -191,36 +191,56 @@ fn timers(object: &mut H3Object, motion: &mut Motion, bipd: &Bipd) {
 }
 
 fn step_mode(object: &mut H3Object, motion: &mut Motion, bipd: &Bipd, contacts: Option<&Contacts>) -> Step {
-    let n = Numbers::of(bipd);
     timers(object, motion, bipd);
     match object.mode {
-        Mode::Ground => ground_mode(object, motion, bipd, contacts),
-        Mode::Airborne => {
-            let mut next = *motion;
-            // The final gravity of the build (`0x8236e254`): the world's
-            // gravity from the host times the biped's scale. The object's
-            // own scale (`+0x6a8`) is not in the host's motion (neutral 1);
-            // a player's is its traits' (`0x820f0748`), which the host
-            // fills (docs/games/h3/bipeds.md, "The engine host").
-            if next.gravity.is_none() {
-                if let Some(world) = next.world_gravity {
-                    let scale = next.player_gravity.unwrap_or_else(|| air::gravity_scale(AirNumbers::of(bipd).gravity_scale, 0.0));
-                    next.gravity = Some(air::gravity(world, scale));
+        Mode::Ground => match ground_mode(object, motion, bipd, contacts) {
+            // The host ran a move and the biped has no ground under it and
+            // none kept (a spawn in the air, a normal cleared by a fall): it
+            // is airborne. Answering unported hands the tick to Halo 2's
+            // character physics, which does not hold this biped's numbers,
+            // and the biped bounces between the two.
+            Step::Unported(NO_CONTACT) if contacts.is_some() => {
+                let mut o = *object;
+                enter_airborne(&mut o);
+                let step = airborne_mode(&mut o, motion, bipd);
+                if step == Step::Ran {
+                    *object = o;
                 }
+                step
             }
-            if let Err(why) = air::tick(&n, &mut next) {
-                return Step::Unported(why);
-            }
-            *motion = next;
-            object.airborne_ticks = air::count(object.airborne_ticks);
-            object.crouching = motion.crouching;
-            if motion.landing_speed.is_some() {
-                enter_ground(object);
-            }
-            Step::Ran
-        }
+            other => other,
+        },
+        Mode::Airborne => airborne_mode(object, motion, bipd),
         Mode::Dead => Step::Unported(DEAD_VELOCITY),
     }
+}
+
+/// The airborne mode's tick: gravity, the solve, and the landing that
+/// returns the biped to the ground mode.
+fn airborne_mode(object: &mut H3Object, motion: &mut Motion, bipd: &Bipd) -> Step {
+    let n = Numbers::of(bipd);
+    let mut next = *motion;
+    // The final gravity of the build (`0x8236e254`): the world's
+    // gravity from the host times the biped's scale. The object's
+    // own scale (`+0x6a8`) is not in the host's motion (neutral 1);
+    // a player's is its traits' (`0x820f0748`), which the host
+    // fills (docs/games/h3/bipeds.md, "The engine host").
+    if next.gravity.is_none() {
+        if let Some(world) = next.world_gravity {
+            let scale = next.player_gravity.unwrap_or_else(|| air::gravity_scale(AirNumbers::of(bipd).gravity_scale, 0.0));
+            next.gravity = Some(air::gravity(world, scale));
+        }
+    }
+    if let Err(why) = air::tick(&n, &mut next) {
+        return Step::Unported(why);
+    }
+    *motion = next;
+    object.airborne_ticks = air::count(object.airborne_ticks);
+    object.crouching = motion.crouching;
+    if motion.landing_speed.is_some() {
+        enter_ground(object);
+    }
+    Step::Ran
 }
 
 /// One tick of `object` when the host gave no motion: unported.
