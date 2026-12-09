@@ -286,6 +286,102 @@ pub struct Source {
     pub decals: Vec<(Option<Object>, usize)>,
     /// The scenario's device groups, in its order.
     pub device_groups: Vec<DeviceGroup>,
+    /// The `character_palette`'s tags, each with what places it (the AI
+    /// squads; [`CharacterUse`]).
+    pub characters: Vec<CharacterUse>,
+    /// The scenario's `squads`.
+    pub squads: usize,
+}
+
+/// One `character_palette` entry (a `char` tag, an AI character: a unit with
+/// its perception, firing and `styl` behaviour styles) and the places that
+/// name it. A `char` is placed only by a squad: a fire team's
+/// `character_type_index` or one of its starting locations'
+/// (`scnr.txt`, `squads`), and a squad is driven by AI tasks, so it is a
+/// named loss, never a placement (docs/games/h3/scenario.md, "Characters").
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct CharacterUse {
+    pub object: Option<Object>,
+    /// Fire teams naming it.
+    pub fire_teams: usize,
+    /// Starting locations naming it.
+    pub locations: usize,
+}
+
+/// The block names a structure BSP's `environment_objects` take as
+/// [`Placement::block`]: by the palette tag's group, scenery, crate, machine
+/// and control (placed like the scenario's own of those blocks), and
+/// [`BSP_OTHER`] for any other group (dropped, named).
+pub const BSP_SCENERY: &str = "bsp_scenery";
+pub const BSP_CRATES: &str = "bsp_crates";
+pub const BSP_MACHINES: &str = "bsp_machines";
+pub const BSP_CONTROLS: &str = "bsp_controls";
+pub const BSP_OTHER: &str = "bsp_objects";
+
+/// Yaw, pitch and roll (radians, the `Rz(yaw) * Ry(-pitch) * Rx(roll)` of
+/// [`Placement::rotation`]) of the quaternion `q` (`i, j, k, w`), which is
+/// how a structure BSP's `environment_objects` hold a rotation. A zero
+/// quaternion is no rotation.
+pub fn euler_of(q: [f32; 4]) -> [f32; 3] {
+    let [x, y, z, w] = q.map(f64::from);
+    let n = x * x + y * y + z * z + w * w;
+    if n <= 1e-12 {
+        return [0.0; 3];
+    }
+    let s = 2.0 / n;
+    // The rotation matrix's first column and the last row's tail.
+    let (r00, r10, r20) = (1.0 - s * (y * y + z * z), s * (x * y + w * z), s * (x * z - w * y));
+    let (r21, r22) = (s * (y * z + w * x), 1.0 - s * (x * x + y * y));
+    let pitch = r20.clamp(-1.0, 1.0).asin();
+    if r20.abs() > 0.999_999 {
+        // Looking straight up or down: yaw and roll turn the same axis.
+        let (r01, r11) = (s * (x * y - w * z), 1.0 - s * (x * x + z * z));
+        return [(-r01).atan2(r11) as f32, pitch as f32, 0.0];
+    }
+    [r10.atan2(r00) as f32, pitch as f32, r21.atan2(r22) as f32]
+}
+
+/// The objects a structure BSP places (`sbsp.environment_objects`) as
+/// placements for BSP number `bsp`: each names its palette entry's
+/// definition (`environment_object_palette`), whose group picks the block
+/// ([`BSP_SCENERY`] and the rest). Their position is world space, as the
+/// scenario's. Returns them in the block's order.
+pub fn read_environment_objects<R: Read + Seek>(map: &H3Map<R>, sbsp: &Struct, bsp: i16) -> Result<Vec<Placement>> {
+    let palette: Vec<Option<Object>> = sbsp
+        .block("environment_object_palette")
+        .unwrap_or_default()
+        .iter()
+        .map(|e| {
+            let r = e.tag_ref("definition")?;
+            if r.datum.is_none() {
+                return None;
+            }
+            Some(Object { group: map.tag_group(r.datum).ok()?.to_string(), path: map.tag_name(r.datum)?.to_owned() })
+        })
+        .collect();
+    let mut out = Vec::new();
+    for (index, e) in sbsp.block("environment_objects").unwrap_or_default().iter().enumerate() {
+        let object = usize::try_from(int(e, "palette_index")?).ok().and_then(|i| palette.get(i).cloned().flatten());
+        let block = match object.as_ref().map(|o| o.group.as_str()) {
+            Some("scen") => BSP_SCENERY,
+            Some("bloc") => BSP_CRATES,
+            Some("mach") => BSP_MACHINES,
+            Some("ctrl") => BSP_CONTROLS,
+            _ => BSP_OTHER,
+        };
+        out.push(Placement {
+            block,
+            index,
+            object,
+            position: floats(e, "translation")?,
+            rotation: euler_of(floats(e, "rotation")?),
+            bsp,
+            scale: e.float("scale").unwrap_or(1.0),
+            groups: [-1, -1],
+            ..Placement::default()
+        });
+    }
+    Ok(out)
 }
 
 /// The placement blocks read: block, palette, the palette entry's
@@ -424,6 +520,29 @@ pub fn read<R: Read + Seek>(map: &H3Map<R>, scnr: &Struct, path: &str) -> Result
     }
     for s in scnr.block("skies").unwrap_or_default() {
         out.skies.push(object(s, "sky_object"));
+    }
+    out.characters = scnr
+        .block("character_palette")
+        .unwrap_or_default()
+        .iter()
+        .map(|e| CharacterUse { object: object(e, "character"), ..CharacterUse::default() })
+        .collect();
+    let squads = scnr.block("squads").unwrap_or_default();
+    out.squads = squads.len();
+    for team in squads.iter().flat_map(|s| s.block("fire_teams").unwrap_or_default()) {
+        let mut bump = |at: Option<i64>, location: bool| {
+            if let Some(c) = at.and_then(|i| usize::try_from(i).ok()).and_then(|i| out.characters.get_mut(i)) {
+                if location {
+                    c.locations += 1;
+                } else {
+                    c.fire_teams += 1;
+                }
+            }
+        };
+        bump(team.int("character_type_index"), false);
+        for l in team.block("starting_locations").unwrap_or_default() {
+            bump(l.int("character_type_index"), true);
+        }
     }
     let decals = scnr.block("decals").unwrap_or_default();
     for (k, e) in scnr.block("decal_palette").unwrap_or_default().iter().enumerate() {
@@ -1017,12 +1136,28 @@ fn becomes(p: &Placement) -> Becomes {
             }
             _ => Becomes::Dropped("a multiplayer object with no Halo 2 netgame flag".into()),
         },
-        "scenery" | "machines" | "controls" | "crates" => Becomes::Object,
+        "scenery" | "machines" | "controls" | "crates" | BSP_SCENERY | BSP_MACHINES | BSP_CONTROLS | BSP_CRATES => {
+            Becomes::Object
+        }
+        BSP_OTHER => Becomes::Dropped(format!(
+            "a structure BSP object of group {}: only scenery, crates, machines and controls are placed",
+            o.group
+        )),
         "sound_scenery" => Becomes::SoundScenery,
         "giants" | "bipeds" => Becomes::Dropped(format!("a {} placement: Halo 3's units are slice 13", p.block)),
         "effect_scenery" => Becomes::Dropped("an effect scenery placement: Halo 3's effects are not converted".into()),
         other => Becomes::Dropped(format!("{other} placement: no conversion")),
     }
+}
+
+/// Why an AI character is not placed: it is a squad's unit, which Halo 3's
+/// AI (tasks, `styl` styles, perception) drives, and no sandbox has a row
+/// for it (`characters:` in `halo3.sandbox.yaml` are `none`).
+pub fn character_loss(c: &CharacterUse, squads: usize) -> String {
+    format!(
+        "an AI character (a `char`, with its `styl` behaviour styles): named by {} fire team(s) and {} starting location(s) of the scenario's {squads} squad(s), placed only by AI squads whose tasks Halo 3's AI drives; Halo 3's AI is not converted, so no unit is placed",
+        c.fire_teams, c.locations
+    )
 }
 
 /// Whether `p` is placed as a Halo 2 object (scenery, a machine, a
@@ -1383,7 +1518,7 @@ pub fn convert(src: &Source, level: &Level<'_>) -> Result<Converted> {
             // shape to collide with is scenery ([`crate::objects::halo2_group`]).
             // A control is placed on its `ctrl` tag, written beside the
             // machine stand-in the object step returns.
-            let to = if p.block == "controls" && &to.group.0 == b"mach" {
+            let to = if matches!(p.block, "controls" | BSP_CONTROLS) && &to.group.0 == b"mach" {
                 TagKey::new(FourCC(*b"ctrl"), to.path.clone())
             } else {
                 to
@@ -1515,6 +1650,12 @@ pub fn convert(src: &Source, level: &Level<'_>) -> Result<Converted> {
             }
             Becomes::Dropped(_) | Becomes::Object | Becomes::SoundScenery => unreachable!("handled above"),
         }
+    }
+
+    // The AI characters: named, never placed (see [`CharacterUse`]).
+    for c in &src.characters {
+        let key = c.object.as_ref().map_or_else(|| none_key("character_palette"), |o| o.key(prefix));
+        misses.add(key, character_loss(c, src.squads), true);
     }
 
     let starting = starting_equipment(src, level, &mut refs, &mut misses, &none_key);
