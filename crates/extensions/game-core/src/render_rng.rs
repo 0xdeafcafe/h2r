@@ -79,10 +79,14 @@ pub fn shared() -> Arc<Mutex<Seeds>> {
     SHARED.get_or_init(Default::default).clone()
 }
 
-/// The players' globals and their bitmask of valid machines (`+0x2c`;
+/// The players' globals and their bitmask of valid machines (`+0x2c`);
+/// their sixteen machine identifiers of six bytes (`+0x30`;
 /// docs/live/bots/bots.md, "Players globals").
 const PLAYER_GLOBALS: u32 = 0x004e_8c20;
 const VALID_MACHINES: u32 = 0x2c;
+const MACHINE_IDS: u32 = 0x30;
+const MACHINE_ID_BYTES: u32 = 6;
+const MACHINES: u32 = 16;
 
 /// A game of more than one machine (another console, or a bot's phantom
 /// machine): its peers simulate the same world through their own retail
@@ -98,6 +102,51 @@ pub fn networked(mem: &dyn GuestMemory) -> bool {
         Some(Ok(mask)) => mask.count_ones() > 1,
         _ => true,
     }
+}
+
+/// A game with a machine on another console: a valid machine that is
+/// neither this console's (`engine::game_seam::results::LOCAL_ID`) nor a
+/// phantom bot's (`bots::phantom::handle_of`). Those peers simulate the
+/// same world through their own retail cameras, so the game keeps the
+/// retail lens. A game whose other machines are all phantoms has the one
+/// simulation, this process's, so for the lens it is an offline game
+/// ([`networked`] counts its machines too).
+/// Unreadable globals, a mask or an identifier that does not read, or a
+/// machine past the identifiers count as another console; none yet (the
+/// menus) does not.
+pub fn other_consoles(mem: &dyn GuestMemory) -> bool {
+    let id_at = |at: u32| {
+        let mut id = [0u8; 6];
+        mem.read(at, &mut id).is_ok().then_some(id)
+    };
+    let Ok(globals) = mem.u32(PLAYER_GLOBALS) else { return true };
+    if globals == 0 {
+        return false;
+    }
+    let Some(mask) = globals.checked_add(VALID_MACHINES).and_then(|at| mem.u32(at).ok()) else {
+        return true;
+    };
+    if mask >> MACHINES != 0 {
+        return true;
+    }
+    let Some(local) = id_at(engine::game_seam::results::LOCAL_ID) else { return true };
+    for index in 0..MACHINES {
+        if mask & (1 << index) == 0 {
+            continue;
+        }
+        let Some(id) = MACHINE_ID_BYTES
+            .checked_mul(index)
+            .and_then(|offset| MACHINE_IDS.checked_add(offset))
+            .and_then(|offset| globals.checked_add(offset))
+            .and_then(id_at)
+        else {
+            return true;
+        };
+        if id != local && bots::phantom::handle_of(id).is_none() {
+            return true;
+        }
+    }
+    false
 }
 
 /// Whether a frame takes the private stream: every world frame, whatever
@@ -250,5 +299,54 @@ mod tests {
         mem.put_u32(0x1000 + VALID_MACHINES, 0b11);
         assert!(networked(&mem), "a peer or a bot's phantom machine");
         assert!(networked(&FakeGuest::new()), "unreadable");
+    }
+
+    /// The players' globals at `0x1000` with a local machine id and the
+    /// given valid machines' identifiers.
+    fn machines(local: [u8; 6], ids: &[(u32, [u8; 6])], mask: u32) -> FakeGuest {
+        let mut mem = FakeGuest::new();
+        mem.put_u32(PLAYER_GLOBALS, 0x1000).put_u32(0x1000 + VALID_MACHINES, mask);
+        mem.put(engine::game_seam::results::LOCAL_ID, &local);
+        for (index, id) in ids {
+            let at = 0x1000 + MACHINE_IDS + MACHINE_ID_BYTES * index;
+            mem.map(at, MACHINE_ID_BYTES).put(at, id);
+        }
+        mem
+    }
+
+    fn machine_id(low: u8) -> [u8; 6] {
+        [0x00, 0x0d, 0xed, 0xba, 0x53, low]
+    }
+
+    #[test]
+    fn only_phantom_machines_beyond_ours_leave_the_lens_fittable() {
+        let ours = machine_id(1);
+        let bot = bots::phantom::machine_id(bots::phantom::PhantomHandle(7));
+        assert!(bots::phantom::handle_of(bot).is_some_and(|handle| bots::phantom::machine_id(handle) == bot));
+        let mut none = FakeGuest::new();
+        none.put_u32(PLAYER_GLOBALS, 0);
+        assert!(!other_consoles(&none), "no players yet");
+        assert!(other_consoles(&FakeGuest::new()), "unreadable counts as another console");
+        assert!(!other_consoles(&machines(ours, &[(0, ours)], 0b1)), "this console alone");
+        assert!(!other_consoles(&machines(ours, &[(0, ours), (1, bot)], 0b11)), "this console and a bot");
+        assert!(networked(&machines(ours, &[(0, ours), (1, bot)], 0b11)), "which is still a game of several machines");
+        let peer = machine_id(2);
+        assert!(other_consoles(&machines(ours, &[(0, ours), (1, peer)], 0b11)), "another console");
+        assert!(other_consoles(&machines(ours, &[(0, ours), (1, bot), (2, peer)], 0b111)), "a bot beside another console");
+    }
+
+    #[test]
+    fn an_unreadable_machine_counts_as_another_console() {
+        let ours = machine_id(1);
+        let bot = bots::phantom::machine_id(bots::phantom::PhantomHandle(1));
+        // A machine bit with no identifier behind it.
+        assert!(other_consoles(&machines(ours, &[(0, ours)], 0b101)));
+        // A bit past the sixteen identifiers.
+        assert!(other_consoles(&machines(ours, &[(0, ours), (1, bot)], 0b1 << 16 | 0b11)));
+        // The mask or the local machine's id unreadable.
+        let mut mem = machines(ours, &[(0, ours)], 0b1);
+        mem.put_u32(PLAYER_GLOBALS, 0x2000);
+        assert!(other_consoles(&mem));
+        assert!(other_consoles(&FakeGuest::new()), "no players block at all");
     }
 }

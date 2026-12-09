@@ -335,8 +335,8 @@ One copy of the frame is drawn, at display size, in every session. No guest read
 
 | Session | Camera the guest sees |
 |---|---|
-| Offline | the window's lens, gather lens |
-| Network, film, input tape, lockstep | the retail terms (lockstep and tapes register no fit); the render's own random stream |
+| Offline, bots in this process | the window's lens, gather lens |
+| A machine on another console in the game, input tape, lockstep | the retail terms (lockstep and tapes register no fit); the render's own random stream |
 | Headless sim, dedicated host | no display-aspect hook installed |
 
 Resolution is a Host setting. A film viewer chooses the display raster independently of the recorded guest. The Video row itself writes its label into guest memory, so local films record each size the row or picker observes and replaying a trip through Settings shows the same choices on another monitor ([film playback](../../../live/film/film-format.md#choosing-a-players-view)).
@@ -397,7 +397,7 @@ Whole-frame retail capture replay has no test coverage.
 The wide view's remaining work, in order:
 
 1. **Supplement objects past 12:5.** In a 32:9 window the objects outside the gather lens draw their opaque layer alone (`native_objects_glue/display.rs`): no accumulation layer of their own (a part sampling it reads what is behind the object), no dynamic lights, shadows, decals or transparent parts. Either the film records the gather lens it was made with, so each session gathers through its own window, or the supplement draws layer 1 before layer 3.
-2. **Networked games.** A game of several machines keeps the retail gather and shows the sides through the display supplement (`VisibilityLens::Display`), with the same object limits and with clusters left out whole when a layer has no display draw. The gather lens needs every peer to take it.
+2. **Games with another console.** A game with a machine on another console keeps the retail gather and shows the sides through the display supplement (`VisibilityLens::Display`), with the same object limits and with clusters left out whole when a layer has no display draw. The gather lens needs every peer to take it.
 
 ## Not verified
 
