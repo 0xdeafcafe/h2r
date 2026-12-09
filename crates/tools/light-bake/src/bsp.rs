@@ -382,6 +382,8 @@ pub struct Phases {
     pub receivers_cached: bool,
     /// The suns' visibility traced (`sun::visibility_pages`).
     pub sun: Duration,
+    /// Of `sun`: its steps ([`sun::Times`]), summed over the suns.
+    pub sun_times: sun::Times,
     /// The GPU's paths, inputs to layers: on the device, their sums and
     /// the denoiser too (`gpu_sums`).
     pub paths: Duration,
@@ -459,6 +461,19 @@ impl std::fmt::Display for Phases {
             s(self.waited),
             s(self.settle),
             self.groups
+        )?;
+        let n = &self.sun_times;
+        write!(
+            f,
+            "\n  sun phases: make {:.2} s, submit {:.2}, device {:.2}, count {:.2}, fill {:.2}; \
+             {} rays in {} submits",
+            s(n.make),
+            s(n.submit),
+            s(n.device),
+            s(n.count),
+            s(n.fill),
+            n.rays,
+            n.submits
         )?;
         let (h, n) = (&self.shade_times, &self.shade_trace);
         write!(
@@ -551,9 +566,10 @@ const SHADE_PAGES: usize = 2;
 
 /// Threads the pages' denoise, placed lights and finish run on
 /// ([`Finishing::run`]): one beside the next group's steps (the bake's
-/// own thread rasterises, resolves receivers and submits the paths, and
-/// the shade beside it fans out over every core already: more workers
-/// here oversubscribed the cores and slowed every step of the bake); every
+/// own thread rasterises, resolves receivers, makes the sun's rays and
+/// submits the paths, and the shade beside it fans out over every core
+/// already: more workers here oversubscribed the cores and slowed every
+/// step of the bake); every
 /// core where nothing runs beside them (the last group, or the `low`
 /// profile, whose steps run in turn).
 pub fn finish_workers(beside_next: bool, cores: usize) -> usize {
@@ -1075,41 +1091,59 @@ fn bake(input: &BspInput, how: &How, device: &wgpu::Device, queue: &wgpu::Queue)
         tier,
         fill: input.fill,
     };
-    // A group's suns' visibility in shared batches, then its paths; the
-    // sun layers and the shade wait for the paths, a page at a time after
-    // them ([`Finishing::run`]), so the paths' window holds only `V`
+    // A group's head: its suns' visibility and its paths. Where the bake
+    // is not paced, the paths' inputs are made on a thread of their own
+    // beside the sun's rays (both want the cores; the device takes the
+    // sun's batches while they are made), and one span of the progress
+    // covers both; paced, the suns then the paths, in turn, each with its
+    // span, as the duty cycle stays one thread's. The sun layers and the
+    // shade wait for the paths, a page at a time after them
+    // ([`Finishing::run`]), so the paths' window holds only `V`
     // ([`group_bytes`]).
     let head = |group: &[Pending], phases: &mut Phases| {
         let refs: Vec<&crate::receivers::Page> = group.iter().map(|w| &w.page).collect();
+        let prep_beside = path_tracer.as_ref().filter(|_| !crate::pace::paced());
+        let (visible, prepared) = std::thread::scope(|s| {
+            let prep = prep_beside.map(|p| s.spawn(|| p.prepare(mesh, &refs, tier.plan())));
+            let span = crate::pace::span(0.0, if prep.is_some() { 0.9 } else { 0.2 });
+            let at = Instant::now();
+            let visible: Vec<Vec<Vec<f32>>> = sun_params
+                .iter()
+                .map(|params| {
+                    sun::visibility_pages_timed(&tracer, mesh, &refs, params, &mut phases.sun_times)
+                })
+                .collect();
+            phases.sun += at.elapsed();
+            drop(span);
+            let prepared = prep.map(|h| h.join().unwrap_or_else(|e| std::panic::resume_unwind(e)));
+            (visible, prepared)
+        });
+        let _span = prep_beside.is_none().then(|| crate::pace::span(0.2, 0.9));
         let at = Instant::now();
-        // Of the group's progress (`pace`): the suns, the paths, then the
-        // shade and finish.
-        let span = crate::pace::span(0.0, 0.2);
-        let visible: Vec<Vec<Vec<f32>>> = sun_params
-            .iter()
-            .map(|params| sun::visibility_pages(&tracer, mesh, &refs, params))
-            .collect();
-        drop(span);
-        phases.sun += at.elapsed();
-        let _span = crate::pace::span(0.2, 0.9);
-        let at = Instant::now();
-        let baked: Vec<Option<crate::accumulate::BakedPage>> = match &path_tracer {
-            Some(p) => match p.bake_pages(mesh, &refs, tier.plan()) {
+        // A group over the device's limits: each page alone, as a page is
+        // baked by itself.
+        let alone = |p: &crate::gpu_paths::PathTracer| {
+            group
+                .iter()
+                .map(|w| {
+                    p.bake_page(mesh, &w.page, tier.plan(), None)
+                        .inspect_err(|e| eprintln!("{where_}: page {}: {e:#}; its paths run on the CPU", w.index))
+                        .ok()
+                })
+                .collect::<Vec<Option<crate::accumulate::BakedPage>>>()
+        };
+        let baked: Vec<Option<crate::accumulate::BakedPage>> = match (&path_tracer, prepared) {
+            (Some(p), Some(prepared)) => match
+                prepared.and_then(|made| p.bake_pages_prepared(&refs, tier.plan(), made))
+            {
                 Ok(b) => b.into_iter().map(Some).collect(),
-                // A group over the device's limits: each page alone, as
-                // a page is baked by itself.
-                Err(_) => group
-                    .iter()
-                    .map(|w| {
-                        p.bake_page(mesh, &w.page, tier.plan(), None)
-                            .inspect_err(|e| {
-                                eprintln!("{where_}: page {}: {e:#}; its paths run on the CPU", w.index)
-                            })
-                            .ok()
-                    })
-                    .collect(),
+                Err(_) => alone(p),
             },
-            None => group.iter().map(|_| None).collect(),
+            (Some(p), None) => match p.bake_pages(mesh, &refs, tier.plan()) {
+                Ok(b) => b.into_iter().map(Some).collect(),
+                Err(_) => alone(p),
+            },
+            (None, _) => group.iter().map(|_| None).collect(),
         };
         phases.paths += at.elapsed();
         (visible, baked)

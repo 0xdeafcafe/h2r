@@ -438,13 +438,30 @@ impl Tracer {
     /// objects' edges").
     pub fn trace_two_sided(&self, rays: &[Ray]) -> Vec<Record> {
         let mut out = self.trace(rays);
-        for r in &mut out {
+        self.two_sided(&mut out);
+        out
+    }
+
+    /// The flip [`Tracer::trace_two_sided`] reads its hits by, in place, for
+    /// a caller that submits and collects its batches itself
+    /// ([`Tracer::submit_grouped`], [`Tracer::collect`], under
+    /// [`Tracer::turn`]): the sun's visibility does.
+    pub fn two_sided(&self, records: &mut [Record]) {
+        for r in records {
             let tri = r.tri & !crate::flat::FRONT;
             if r.tri != crate::flat::MISS && self.cards.get(tri as usize).copied().unwrap_or(false) {
                 r.tri |= crate::flat::FRONT;
             }
         }
-        out
+    }
+
+    /// The tracer's turn ([`Tracer::trace`] holds it for a whole trace): a
+    /// caller that makes its rays between batches holds it from its first
+    /// submit to its last collect, however long that takes, so a trace
+    /// beside it (a group's shade, through the coalescer) cannot meet its
+    /// batch in flight.
+    pub fn turn(&self) -> std::sync::MutexGuard<'_, ()> {
+        self.turn.lock().expect("the tracer's turn")
     }
 
     /// Each ray's nearest covered hit, in order. The batches share one set
@@ -465,12 +482,7 @@ impl Tracer {
     /// ([`Tracer::trace_two_sided`]).
     pub fn trace_two_sided_or_walk(&self, rays: &[Ray], walk: &Scene) -> Vec<Record> {
         let mut out = self.trace_or_walk(rays, walk);
-        for r in &mut out {
-            let tri = r.tri & !crate::flat::FRONT;
-            if r.tri != crate::flat::MISS && self.cards.get(tri as usize).copied().unwrap_or(false) {
-                r.tri |= crate::flat::FRONT;
-            }
-        }
+        self.two_sided(&mut out);
         out
     }
 

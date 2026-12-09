@@ -472,6 +472,21 @@ enum Done {
     Layers(Vec<BakedPage>),
 }
 
+/// The passes' inputs for a group's pages, made apart from the passes
+/// ([`PathTracer::prepare`]) so a bake can run them beside its sun's rays:
+/// every covered texel's page and index, the work's buffers with their
+/// inputs uploaded, and the sums where they stay on the device. `None`
+/// inside: no covered texel, nothing to make and no pass to run.
+pub(crate) struct Prepared<'t>(Option<PreparedParts<'t>>);
+
+struct PreparedParts<'t> {
+    at: Vec<(usize, usize)>,
+    work: Work,
+    sums: Option<crate::gpu_sums::DeviceSums<'t>>,
+    /// What making the inputs took, folded into the paths' `prep` time.
+    prep: Duration,
+}
+
 impl Done {
     /// Each page's layers, with no sun layer.
     fn layers(self, pages: &[&Page]) -> Vec<BakedPage> {
@@ -1193,9 +1208,24 @@ impl<'a> PathTracer<'a> {
         Ok(self.accumulate(mesh, pages, plan)?.layers(pages))
     }
 
-    /// The passes over `pages`' covered texels: each page's sums, or its
-    /// layers where the sums stayed on the device.
-    fn accumulate(&self, mesh: &Mesh, pages: &[&Page], plan: Plan) -> Result<Done> {
+    /// [`PathTracer::bake_pages`] over [`Prepared`] inputs: the passes
+    /// alone. `pages` and `plan` are the ones the inputs were prepared
+    /// for.
+    pub(crate) fn bake_pages_prepared(
+        &self,
+        pages: &[&Page],
+        plan: Plan,
+        prepared: Prepared<'_>,
+    ) -> Result<Vec<BakedPage>> {
+        Ok(self.accumulate_prepared(pages, plan, prepared)?.layers(pages))
+    }
+
+    /// The passes' inputs for `pages`' covered texels made and uploaded,
+    /// apart from the passes: a bake runs this beside a group's sun's rays
+    /// (the cores make both, the device takes the sun's batches meanwhile)
+    /// and the passes after ([`PathTracer::bake_pages_prepared`]). `plan`
+    /// is the one the passes will run.
+    pub(crate) fn prepare(&self, mesh: &Mesh, pages: &[&Page], plan: Plan) -> Result<Prepared<'_>> {
         // Every covered texel, page by page: its page and its index there.
         let at: Vec<(usize, usize)> = pages
             .iter()
@@ -1207,25 +1237,46 @@ impl<'a> PathTracer<'a> {
             })
             .collect();
         if at.is_empty() {
-            return Ok(Done::Sums(pages.iter().map(|p| Accumulator::covered(p)).collect()));
+            return Ok(Prepared(None));
         }
-        let chunk = self.chunk;
-        let mut times = PathTimes::default();
         let started = Instant::now();
-        let work = self.work(at.len(), at.len().min(chunk), |first, n| {
+        let work = self.work(at.len(), at.len().min(self.chunk), |first, n| {
             crate::transport::par_map(n, |c| {
                 let (k, i) = at[first + c];
                 self.texel(mesh, pages[k], i)
             })
         })?;
-        times.prep = started.elapsed();
-        if !plan.relative && plan.bar < 0.0 && self.on_device {
-            // No texel is ever done and the sums stay on the device: the
-            // passes go back to back, a few ahead of the one waited for.
+        let mut prep = started.elapsed();
+        let sums = if !plan.relative && plan.bar < 0.0 && self.on_device {
+            // No texel is ever done and the sums stay on the device.
             let started = Instant::now();
             let sums = crate::gpu_sums::DeviceSums::new(self.tracer, &self.sums, pages, &at, &work.samples)?;
+            prep += started.elapsed();
+            Some(sums)
+        } else {
+            None
+        };
+        Ok(Prepared(Some(PreparedParts { at, work, sums, prep })))
+    }
+
+    /// The passes over `pages`' covered texels: each page's sums, or its
+    /// layers where the sums stayed on the device.
+    fn accumulate(&self, mesh: &Mesh, pages: &[&Page], plan: Plan) -> Result<Done> {
+        let prepared = self.prepare(mesh, pages, plan)?;
+        self.accumulate_prepared(pages, plan, prepared)
+    }
+
+    /// [`PathTracer::accumulate`] over [`Prepared`] inputs.
+    fn accumulate_prepared(&self, pages: &[&Page], plan: Plan, prepared: Prepared<'_>) -> Result<Done> {
+        let Some(PreparedParts { at, work, sums, prep }) = prepared.0 else {
+            return Ok(Done::Sums(pages.iter().map(|p| Accumulator::covered(p)).collect()));
+        };
+        let chunk = self.chunk;
+        let mut times = PathTimes { prep, ..Default::default() };
+        if let Some(sums) = sums {
+            // No texel is ever done and the sums stay on the device: the
+            // passes go back to back, a few ahead of the one waited for.
             let all: Vec<u32> = (0..count(at.len())).collect();
-            times.prep += started.elapsed();
             let mut ahead: std::collections::VecDeque<wgpu::SubmissionIndex> = std::collections::VecDeque::new();
             for pass in 0..plan.passes {
                 crate::pace::progress(pass as usize, plan.passes as usize);
