@@ -83,21 +83,48 @@ A `char` is an AI character: a unit with its perception, firing and `styl` behav
 
 ### Creatures and flocks
 
-A `crea` is an AI-free creature: a sentinel, a bird, a butterfly or a fish. The scenario reaches one two ways: its `creatures` block places one by `creatures_palette` index, and a flock (`flocks`, with its `flock_palette` entry, a `flck` tag) releases boids of one by `creature_palette_index` from its `sources` toward its `sinks`.
+A `crea` is an AI-free creature: a sentinel, a bird, a butterfly or a fish. A flock (`flocks`) releases boids of one (`creature_palette_index`, an entry of `creatures_palette`) from its `sources` toward its `sinks`, steered by a `flck` tag (`flock_palette_index`). Halo 3 holds a flock in three tags; Halo 2 holds it in the scenario's `flocks` element alone (`scnr+0x350`, `0x84` bytes), which carries the `flck`'s numbers itself and names a `crea`. The scenario's `creatures` block places a creature too, by palette index.
 
 | Part | Read | Becomes |
 |---|---|---|
-| `creatures_palette` entry (`crea`) | the tag and the flocks naming it (`CreatureUse`) | named loss (`scenario::creature_loss`) |
-| `flock_palette` entry (`flck`) | the tag, the flocks using it with their sources, sinks, largest boid counts and creatures (`FlockUse`) | named loss (`scenario::flock_loss`) |
+| `flocks` element + its `flck` | `Flock`, `Params` (`flocks.rs`) | one Halo 2 flock element ([`flocks::element`](../../../crates/games/h3-convert/src/flocks.rs)) |
+| `creatures_palette` entry (`crea`) a flock names | `CreatureUse`, then `Creature` | a Halo 2 `crea` at its path, through `objects::convert_object_with` (`flocks::apply_creature`) |
+| `trigger_volumes` a flock names | `Volume` | the same element in Halo 2's `trigger_volumes` (`+0x108`, same `0x44` layout), reindexed |
 | `creatures` block | its count (the first word of the raw span `creatures_block` in `scnr.txt`) | one named loss when the count is not zero (`scenario::creature_placements_loss`) |
 
-None is placed:
+The Halo 2 flock element (the retail campaign's 31 flocks, in 03a, 03b, 04b, 05a, 05b, 06a, 06b and 07a, were read for it; `tag-defs-data` names only `+0x0`, `+0x1c` and `+0x32`, which the flock step reads, E `0x293b82`, `0x293b30`, `0x293bc0`):
 
-- A Halo 3 `crea` has no definition in `h3-map` and no converter in `h3-convert`; Halo 2's `crea` is a different tag, so there is no creature tag to place from a converted object. The level would name a Halo 2 `crea` the store does not hold.
-- Halo 2's scenario has a `flocks` block, but `tag-defs-data`'s layout of it is mostly unnamed and no Halo 3 `flck` is converted to Halo 2's flock tag, so no flock is written.
-- The `creatures` block's element layout is in neither our definition nor Assembly's Halo 3 plugin (both hold three raw words), and no disc map has an element in it: every flock's creature is released by a flock, not placed. Its count is read so a future map that places creatures names them; the layout is to be read from such a map.
+| `+` | Field | From |
+|---|---|---|
+| `0x00` | `i16` structure BSP | `bsp_index` |
+| `0x04` | `i16` bounding trigger volume | `bounding_trigger_volume_index`, the volume rewritten at its new index; `-1` when it names none |
+| `0x06` | `u16` flags | not written (meaning unproven: the retail values 0, 1, 2 do not line up with Halo 3's six) |
+| `0x08` | `f32` ecology margin | `ecology_margin` |
+| `0x0c` | sources, `0x1c` each: position, yaw, pitch, radius, weight | `sources` |
+| `0x14` | sinks, `0x10` each: position, radius | `sinks` |
+| `0x1c` | `f32` production frequency | mean of `production_frequency_bounds` |
+| `0x20` | two `f32` scale | `scale` |
+| `0x28` | `crea` reference | the creature's converted `crea` |
+| `0x30` | two `i16` boid count; the second is the most objects | `boid_count` |
+| `0x34` | 19 `f32` of steering: neighbourhood radius, avoidance radius, forward scale, alignment scale, avoidance scale, leveling force scale, sink scale, perception angle, average throttle, maximum throttle, position scale, position minimum radius, position maximum radius, movement weight threshold, danger radius, danger scale, random offset scale, random offset period (two) | the `flck` (`Params::halo2`) |
+| `0x80` | string ID name | `name` |
 
-`scenario::read` (`read_creatures`) keeps the palettes with their uses; `convert` names each tag under its own key (`bird_quadwing.crea`, `fly_to_sink.flck`), so `h2 h1 store errors` lists them. The disc's flock maps: Construct (8 flocks of `fly_to_sink`, sentinels), Cyberdyne (4, cockatoo and other birds), Deadlock (1, elephantnose fish), Guardian (6, quadwing, glowbug, glowfly), Isolation (5, sentinels), Riverworld (6, butterflies, fish), Salvation (3, quadwing) and Zanzibar (5, seagulls); the other multiplayer maps have none. They stay a loss until a Halo 3 `crea` and `flck` convert: [import.md](import.md), "What's left".
+The roles of the `0x34` numbers are named from the order of the same parameters in Halo 3's `flck` and by the retail values (the perception angle 2.094 at `+0x50`, throttles at most 1, a neighbourhood radius `0` on the sentinel flocks which Halo 3 says makes a flock cheap, a minimum position radius under the maximum, the recommended random offset 0.2 and period 1 to 3). The flock step that reads them is lifted retail code and is not read here, so they are named, not proved. The `crea` and `flck` layouts (`h3-map` `defs/crea.txt`, `flck.txt`) come from Assembly's Halo 3 plugins and are not proved on retail by a read beyond the disc test below.
+
+A Halo 3 `crea` becomes a Halo 2 `crea` the way a scenery's chain does (`hlmt`, `mode`, `coll`, graph: [objects.md](objects.md)), its header object type 12, and `flocks::apply_creature` writes its body: flags and physics flags (the same bits in both games, `0x4c` and `0x33` on every retail flyer), team, motion sensor blip, turning, autoaim width, heights, radius, mass, the 12 ground and 11 flying numbers (same order, `+0x10c` and `+0x13c`), destroy-after-death time, and the living and dead global material by name with the index from the global materials. A spherical creature gets the sphere shapes every retail flyer holds (6 of 6): two living of the radius, three dead of 1, 1.35 and 1.7 times it, in the shape's `0x80` bytes with the runtime pointers zero.
+
+The runtime runs flocks: `sim-ai` steps each flock of the scenario (`flocks::f293b30`, spawn rate at `+0x1c`, most objects at `+0x32`) and the guest functions behind it make and steer the boids.
+
+Named losses, each under the tag or scenario it comes from (`h2 h1 store errors`):
+
+- A flock whose creature did not convert, or whose `flck` did not read, is left out, naming the reason; the creature's own loss names why it did not convert.
+- Flock flags, whose Halo 2 meaning is unproven (none is set); `production_frequency_bounds` when its two ends differ (the mean is written); `enemy_flock_index`, `source_scale_to_0_radius`, `sink_scale_to_0_radius`, a source's `ground_source` flag, `bsp_index` and `cluster_index` (Halo 2's source has none).
+- A `flck`'s target numbers (`target_scale`, `target_distance`, `target_delay_time`, `target_kill_chance`) when set: Halo 2's flock has no target to chase.
+- A trigger volume attached to an object or node is written in world space at its stored frame; a volume index that names none is written `-1`.
+- A `crea`'s team above Halo 2's sentinel (heretic, prophet, guilty), the suppress-ground-planes physics flag, flying flags, `climb_inflection_angle`, `airborne_reaction_time_scale`, `gravity_scale` (other than 1), impact damage, the metagame bucket, a material name that names no global material, and the shapes of a creature that is not spherical (Halo 3's pills).
+- The `creatures` block's placements: its element layout is in neither our definition nor Assembly's plugin (three raw words) and no disc map has an element in it.
+
+`scenario::read` (`read_creatures`) keeps the palettes with their uses, the flocks and the volumes; `read_flock_params` reads each `flck`; `convert` (`flock_blocks`) writes the flocks. The disc's flock maps: Construct (8 flocks of `fly_to_sink`, sentinels), Cyberdyne (4, cockatoo and other birds), Deadlock (1, elephantnose fish), Guardian (6, quadwing, glowbug, glowfly), Isolation (5, sentinels), Riverworld (6, butterflies, fish), Salvation (3, quadwing) and Zanzibar (5, seagulls); the other multiplayer maps have none. Disc test: `disc_creatures_and_flocks_are_read_and_named` (`h3-convert`, ignored, `$H3_ISO`) reads every `crea` and `flck` and writes it back to its bytes, then converts each map's flocks. Whether the converted flocks fly in a Halo 2 build is not checked here.
 
 ### Unmapped entries
 

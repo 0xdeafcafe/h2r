@@ -62,7 +62,7 @@ A block's elements may lie anywhere in the tag image, and two blocks may name th
 
 ## Groups
 
-`bitm`, `sbsp`, `sLdT`, `scnr`, `mode`, `rmsh` `rmtr` `rmd ` `rmhg` `rmw ` `rmfl` `rmcs`, `rmt2` `rmdf` `rmop`, `pixl` `vtsh`, `skya`, `coll`, `phmo`, `scen`, `jmad` ([animation.md](animation.md)), and `lsnd` `snd!` `ugh!` `snde` ([sound.md](sound.md)), `chdt` `chgd` ([hud.md](hud.md)), `weap` `eqip` `proj` `jpt!` `effe` ([weapons.md](weapons.md)), `vehi` ([vehicles.md](vehicles.md)), `decs` ([decals.md](decals.md)), `matg` ([geometry.md](geometry.md#global-materials)), `lswd` `mffn` ([objects.md](objects.md), "Leaf systems and muffins"; layouts from Assembly's plugins, not yet round-tripped on retail data).
+`bitm`, `sbsp`, `sLdT`, `scnr`, `mode`, `rmsh` `rmtr` `rmd ` `rmhg` `rmw ` `rmfl` `rmcs`, `rmt2` `rmdf` `rmop`, `pixl` `vtsh`, `skya`, `coll`, `phmo`, `scen`, `jmad` ([animation.md](animation.md)), and `lsnd` `snd!` `ugh!` `snde` ([sound.md](sound.md)), `chdt` `chgd` ([hud.md](hud.md)), `weap` `eqip` `proj` `jpt!` `effe` ([weapons.md](weapons.md)), `vehi` ([vehicles.md](vehicles.md)), `decs` ([decals.md](decals.md)), `matg` ([geometry.md](geometry.md#global-materials)), `lswd` `mffn` ([objects.md](objects.md), "Leaf systems and muffins"; layouts from Assembly's plugins, not yet round-tripped on retail data). `crea` `flck` ([scenario.md](scenario.md), "Creatures and flocks"; layouts from Assembly's plugins, round-tripped by the disc tests `disc_every_typed_tag_of_guardian_reads_and_writes_back_to_its_bytes` and `disc_creatures_and_flocks_are_read_and_named`; not yet run).
 
 | Need | Where |
 |---|---|

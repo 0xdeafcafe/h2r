@@ -79,7 +79,12 @@ const THING: &str = "objects\\halograms\\thing\\thing";
 /// cannon, a lift and the battery crate convert (a control as a machine),
 /// every other object does not.
 fn objects(o: &Object) -> std::result::Result<TagKey, String> {
-    if o.path == THING || o.path.contains("man_cannon") || o.path.contains("lift") || o.path == BATTERY {
+    if o.path == THING
+        || o.path.contains("man_cannon")
+        || o.path.contains("lift")
+        || o.path == BATTERY
+        || (o.group == "crea" && o.path.contains("bird"))
+    {
         let group = if o.group == "ctrl" { "mach" } else { o.group.as_str() };
         Ok(Object { group: group.into(), path: o.path.clone() }.key("halo3\\"))
     } else {
@@ -1308,7 +1313,7 @@ fn creature_source(placements: u32) -> Source {
         }
     };
     let mut out = Source::default();
-    read_creatures(&tag.root, &object, &mut out);
+    read_creatures(&tag.root, &object, &|_, _| String::new(), &mut out);
     out
 }
 
@@ -1329,29 +1334,307 @@ fn the_creature_and_flock_blocks_are_read_with_their_palettes() {
     assert_eq!(creature_source(4).creature_placements, 4, "the creatures block's count word");
 }
 
+/// A flock's steering numbers, each a different value so a misplaced one
+/// shows.
+fn params() -> Params {
+    Params {
+        forward_scale: 0.5,
+        leveling_force_scale: 0.3,
+        sink_scale: 0.7,
+        average_throttle: 0.6,
+        maximum_throttle: 1.0,
+        movement_weight_threshold: 0.1,
+        danger_radius: 2.0,
+        danger_scale: 1.5,
+        target_scale: 0.0,
+        target_distance: 0.0,
+        target_delay_time: 0.0,
+        target_kill_chance: 0.0,
+        random_offset_scale: 0.2,
+        random_offset_period: [1.0, 3.0],
+        neighborhood_radius: 4.0,
+        perception_angle: 2.094,
+        avoidance_scale: 0.9,
+        avoidance_radius: 1.5,
+        alignment_scale: 0.25,
+        position_scale: 0.4,
+        position_minimum_radius: 1.0,
+        position_maximum_radius: 6.0,
+    }
+}
+
+/// [`creature_source`] with its three flocks given sources, sinks, a volume
+/// and the steering numbers of [`params`]: the first two release the bird
+/// (the one creature that converts in these tests), the third the sentinel.
+fn flock_source() -> Source {
+    let mut src = Source { path: "levels\\multi\\test\\test".into(), ..creature_source(0) };
+    for t in &mut src.flock_tags {
+        t.params = Some(Ok(params()));
+    }
+    src.volumes = vec![
+        flocks::Volume {
+            name: "bird_box".into(),
+            position: [1.0, 2.0, 3.0],
+            extents: [4.0, 5.0, 6.0],
+            object_name: -1,
+            node: -1,
+            ..Default::default()
+        },
+        flocks::Volume { name: "unused".into(), ..Default::default() },
+    ];
+    let f = &mut src.flocks[0];
+    f.bsp = 1;
+    f.volume = 0;
+    f.ecology_margin = 2.5;
+    f.production = [1.0, 3.0];
+    f.scale = [0.4, 0.65];
+    f.sources = vec![flocks::FlockSource {
+        position: [1.0, 2.0, 3.0],
+        starting: [0.5, 0.25],
+        radius: 2.0,
+        weight: 3.0,
+        ..Default::default()
+    }];
+    f.sinks = vec![[4.0, 5.0, 6.0, 7.0]];
+    f.name = "gulls".into();
+    src.flocks[1].volume = 7;
+    src
+}
+
 #[test]
-fn a_creature_and_a_flock_are_named_losses() {
-    let src = Source { path: "levels\\multi\\test\\test".into(), ..creature_source(4) };
+fn flocks_are_read_with_their_palette_indices_and_counts() {
+    let src = creature_source(0);
+    assert_eq!(src.flocks.len(), 3);
+    let counts: Vec<_> =
+        src.flocks.iter().map(|f| (f.palette, f.creature, f.boids, f.sources.len(), f.sinks.len())).collect();
+    assert_eq!(
+        counts,
+        vec![(Some(0), Some(1), [3, 10], 2, 1), (Some(0), Some(1), [0, 4], 0, 0), (Some(1), Some(0), [1, 2], 3, 0)]
+    );
+    assert!(src.volumes.is_empty());
+}
+
+#[test]
+fn a_flock_becomes_a_halo_2_flock_naming_its_creature() {
+    let c = convert_bsp(&flock_source());
+    assert_eq!((c.report.flocks, c.report.flock_volumes), (2, 1), "the sentinel's flock is left out, one volume is named");
+    let (n, e) = child(&c.root, flocks::FLOCKS);
+    assert_eq!(n, 2);
+    assert_eq!(e.bytes.len(), 2 * flocks::FLOCK);
+    let f = &e.bytes[..flocks::FLOCK];
+    assert_eq!(u16_at(f, flocks::at::BSP), 1);
+    assert_eq!(u16_at(f, flocks::at::VOLUME), 0, "the first volume named is element 0");
+    assert_eq!(f32_at(f, flocks::at::ECOLOGY_MARGIN), 2.5);
+    assert_eq!(f32_at(f, flocks::at::PRODUCTION), 2.0, "the mean of 1 and 3");
+    assert_eq!((f32_at(f, flocks::at::SCALE), f32_at(f, flocks::at::SCALE + 4)), (0.4, 0.65));
+    assert_eq!((u16_at(f, flocks::at::BOIDS), u16_at(f, flocks::at::BOIDS + 2)), (3, 10), "the largest is the most objects");
+    // The steering numbers in Halo 2's order.
+    let p: Vec<f32> = (0..19).map(|k| f32_at(f, flocks::at::PARAMS + 4 * k)).collect();
+    assert_eq!(p, params().halo2().to_vec());
+    assert_eq!(p[0], 4.0, "the neighbourhood radius is first");
+    assert_eq!(p[7], 2.094, "the perception angle is the eighth, at +0x50");
+    // The creature is the bird's `crea`, the name a string ID, the blocks sized.
+    let at = |off: u32| e.fixups.iter().find(|x| x.offset == off).map(|x| &x.kind);
+    assert!(matches!(at(flocks::at::CREATURE), Some(FixupKind::TagRef(_))));
+    assert!(matches!(at(flocks::at::NAME), Some(FixupKind::StringId(n)) if n == "gulls"));
+    let Some(FixupKind::Block { count, child: sources }) = at(flocks::at::SOURCES) else {
+        panic!("no sources")
+    };
+    assert_eq!((*count, sources.bytes.len()), (1, flocks::SOURCE));
+    let s = &sources.bytes;
+    assert_eq!([f32_at(s, 0), f32_at(s, 4), f32_at(s, 8)], [1.0, 2.0, 3.0]);
+    assert_eq!([f32_at(s, 0xc), f32_at(s, 0x10), f32_at(s, 0x14), f32_at(s, 0x18)], [0.5, 0.25, 2.0, 3.0]);
+    let Some(FixupKind::Block { count, child: sinks }) = at(flocks::at::SINKS) else {
+        panic!("no sinks")
+    };
+    assert_eq!((*count, sinks.bytes.len()), (1, flocks::SINK));
+    assert_eq!([f32_at(&sinks.bytes, 0), f32_at(&sinks.bytes, 8), f32_at(&sinks.bytes, 0xc)], [4.0, 6.0, 7.0]);
+    // The second flock's volume index names no volume: none is written, named.
+    let g = &e.bytes[flocks::FLOCK..];
+    assert_eq!(u16_at(g, flocks::at::VOLUME), 0xffff);
+    let lines = c.report.lines().join("\n");
+    assert!(lines.contains("bounding_trigger_volume_index 7: names no trigger volume"), "{lines}");
+    assert!(lines.contains("production_frequency_bounds 1..3: Halo 2 has one rate, the mean is written"), "{lines}");
+    // The volume: the stored frame in world space, named by its string ID.
+    let (n, v) = child(&c.root, flocks::TRIGGER_VOLUMES);
+    assert_eq!((n, v.bytes.len()), (1, flocks::TRIGGER_VOLUME));
+    assert_eq!([f32_at(&v.bytes, 0x24), f32_at(&v.bytes, 0x28), f32_at(&v.bytes, 0x2c)], [1.0, 2.0, 3.0]);
+    assert_eq!([f32_at(&v.bytes, 0x30), f32_at(&v.bytes, 0x34), f32_at(&v.bytes, 0x38)], [4.0, 5.0, 6.0]);
+    assert!(
+        matches!(v.fixups.iter().find(|x| x.offset == 0).map(|x| &x.kind), Some(FixupKind::StringId(n)) if n == "bird_box")
+    );
+    assert_eq!((u16_at(&v.bytes, 4), u16_at(&v.bytes, 0x40)), (0xffff, 0xffff), "world space, no kill volume");
+}
+
+#[test]
+fn a_flock_whose_creature_or_flck_does_not_convert_is_named_and_left_out() {
+    let c = convert_bsp(&flock_source());
+    let lines = c.report.lines().join("\n");
+    assert!(
+        lines.contains(
+            "sentinel.crea: not placed: a creature (a `crea`): sentinel: not converted in this test; its 1 flock(s) are not placed"
+        ),
+        "{lines}"
+    );
+    assert!(lines.contains("flock 2: its creature did not convert (named on the creature)"), "{lines}");
+    // The sentinel creature and its one flock; nothing else is dropped.
+    assert_eq!(c.report.dropped(), 2, "{lines}");
+    // A flock whose flck did not read is left out too, with the reason.
+    let mut src = flock_source();
+    src.flock_tags[0].params = Some(Err("not in the map".into()));
     let c = convert_bsp(&src);
     let lines = c.report.lines().join("\n");
-    let why = creature_loss(&src.creatures[1]);
-    assert!(why.contains("named by 2 flock(s)"), "{why}");
-    assert!(lines.contains(&format!("bird.crea: not placed: {why}")), "{lines}");
-    let why = flock_loss(&src.flock_tags[0]);
+    assert_eq!(c.report.flocks, 0);
+    assert!(lines.contains("flock 0 (gulls): its flck did not read: not in the map"), "{lines}");
+    // A placement count is named when there is one.
+    assert!(!lines.contains("creature placement"), "{lines}");
+    let c = convert_bsp(&Source { creature_placements: 4, ..flock_source() });
+    assert!(c.report.lines().join("\n").contains("4 creature placement(s) in the scenario's `creatures` block"));
+}
+
+#[test]
+fn a_flcks_target_numbers_are_a_named_loss() {
+    assert!(params().losses().is_empty());
+    let p = Params { target_scale: 2.0, target_kill_chance: 0.5, ..params() };
+    let lost = p.losses();
+    assert_eq!(lost.len(), 2, "{lost:?}");
+    assert!(lost[0].starts_with("target_scale 2:"), "{lost:?}");
+    let mut src = flock_source();
+    src.flock_tags[0].params = Some(Ok(p));
+    let lines = convert_bsp(&src).report.lines().join("\n");
+    assert!(lines.contains("sentinel.flck (x2): placed without: target_scale 2:"), "{lines}");
+}
+
+#[test]
+fn a_flcks_numbers_and_a_creatures_are_read_from_their_decoded_tags() {
+    // A `flck` of 22 numbers, each its own value.
+    let flck = h3_map::def::group(h3_map::FourCc::new("flck").unwrap()).unwrap();
+    let mut mem = Mem::default();
+    let mut r = vec![0u8; flck.root.size as usize];
+    let names = [
+        "forward_scale",
+        "leveling_force_scale",
+        "sink_scale",
+        "average_throttle",
+        "maximum_throttle",
+        "movement_weight_threshold",
+        "danger_radius",
+        "danger_scale",
+        "target_scale",
+        "target_distance",
+        "target_delay_time",
+        "target_kill_chance",
+        "random_offset_scale",
+        "neighborhood_radius",
+        "perception_angle",
+        "avoidance_scale",
+        "avoidance_radius",
+        "alignment_scale",
+        "position_scale",
+        "position_minimum_radius",
+        "position_maximum_radius",
+    ];
+    for (k, n) in names.iter().enumerate() {
+        set(&mut r, &flck.root, n, &(k as f32 + 1.0).to_be_bytes());
+    }
+    let mut period = 0.5f32.to_be_bytes().to_vec();
+    period.extend(2.5f32.to_be_bytes());
+    set(&mut r, &flck.root, "random_offset_period", &period);
+    mem.0.insert(0x4000_0000, r);
+    let tag = h3_map::tag::read_root(&mut mem, h3_map::TagId::new(0, 0), 0x4000_0000, flck).unwrap();
+    let p = Params::read(&tag.root).unwrap();
+    assert_eq!((p.forward_scale, p.danger_scale, p.target_kill_chance, p.position_maximum_radius), (1.0, 8.0, 12.0, 21.0));
+    assert_eq!(p.random_offset_period, [0.5, 2.5]);
+    assert_eq!(p.neighborhood_radius, 14.0);
+    // Halo 2's order puts the neighbourhood radius first and the period last.
+    let h = p.halo2();
+    assert_eq!((h[0], h[1], h[2], h[7], h[17], h[18]), (14.0, 17.0, 1.0, 15.0, 0.5, 2.5));
+
+    // A `crea`: the numbers Halo 2's keeps, and what it has no place for.
+    let crea = h3_map::def::group(h3_map::FourCc::new("crea").unwrap()).unwrap();
+    let mut r = vec![0u8; crea.root.size as usize];
+    for (n, v) in [("height_standing", 0.55f32), ("radius", 0.275), ("mass", 30.0), ("maximum_velocity", 6.0), ("bank_angle", 0.6)]
+    {
+        set(&mut r, &crea.root, n, &v.to_be_bytes());
+    }
+    set(&mut r, &crea.root, "creature_flags", &0x4cu32.to_be_bytes());
+    set(&mut r, &crea.root, "physics_flags", &0xb3u32.to_be_bytes());
+    set(&mut r, &crea.root, "default_team", &6u16.to_be_bytes());
+    set(&mut r, &crea.root, "gravity_scale", &0.5f32.to_be_bytes());
+    let mut mem = Mem::default();
+    mem.0.insert(0x4000_0000, r);
+    let tag = h3_map::tag::read_root(&mut mem, h3_map::TagId::new(0, 0), 0x4000_0000, crea).unwrap();
+    let c = flocks::Creature::read(&tag.root, &|_, _| String::new()).unwrap();
+    assert_eq!((c.flags, c.physics_flags, c.team), (0x4c, 0xb3, 6));
+    assert_eq!((c.radius, c.mass, c.flying[4], c.flying[0]), (0.275, 30.0, 6.0, 0.6));
+    let lost = c.lost.join("\n");
+    assert!(lost.contains("default_team 6: Halo 2 has no such team"), "{lost}");
+    assert!(lost.contains("suppress_ground_planes_on_bipeds"), "{lost}");
+    assert!(lost.contains("gravity_scale 0.5"), "{lost}");
+}
+
+#[test]
+fn a_creature_is_written_over_halo_2_s_crea_layout() {
+    let c = flocks::Creature {
+        flags: 0x4c,
+        team: 1,
+        blip: 1,
+        turning_velocity: 12.5,
+        turning_acceleration: 25.0,
+        casual_turning: 0.5,
+        autoaim_width: 0.03,
+        physics_flags: 0x33,
+        height_standing: 0.55,
+        height_crouching: 0.55,
+        radius: 0.275,
+        mass: 30.0,
+        living_material: "flesh".into(),
+        dead_material: "unknown".into(),
+        ground: [1.0; 12],
+        flying: [2.0; 11],
+        destroy_after_death: [3.0, 4.0],
+        lost: Vec::new(),
+    };
+    let mut root = Block::zeroed(0x180);
+    let lost = flocks::apply_creature(&mut root, &c, Some(("flesh", 67)), None);
+    let b = &root.bytes;
+    assert_eq!(u32_at(b, 0xbc), 0x4c);
+    assert_eq!((u16_at(b, 0xc0), u16_at(b, 0xc2)), (1, 1));
+    assert_eq!((f32_at(b, 0xc4), f32_at(b, 0xc8), f32_at(b, 0xcc), f32_at(b, 0xd0)), (12.5, 25.0, 0.5, 0.03));
+    assert_eq!(u32_at(b, 0xd4), 0x33, "centred, spherical, flying, not physical");
+    assert_eq!((f32_at(b, 0xd8), f32_at(b, 0xdc), f32_at(b, 0xe0), f32_at(b, 0xe4)), (0.55, 0.55, 0.275, 30.0));
+    assert_eq!((u16_at(b, 0xf0), u16_at(b, 0xf2)), (67, 0xffff), "the dead material names no global material");
+    assert_eq!((f32_at(b, 0x10c), f32_at(b, 0x138)), (1.0, 1.0), "the ground numbers, 12 of them");
+    assert_eq!((f32_at(b, 0x13c), f32_at(b, 0x164)), (2.0, 2.0), "the flying numbers, 11 of them");
+    assert_eq!((f32_at(b, 0x178), f32_at(b, 0x17c)), (3.0, 4.0));
     assert!(
-        why.contains("2 flock(s)") && why.contains("2 source(s), 1 sink(s) and up to 14 boid(s) of objects\\characters\\bird\\bird"),
-        "{why}"
+        matches!(root.fixups.iter().find(|x| x.offset == 0xe8).map(|x| &x.kind), Some(FixupKind::StringId(n)) if n == "flesh")
     );
-    assert!(lines.contains(&format!("sentinel.flck: not placed: {why}")), "{lines}");
-    assert!(lines.contains("4 creature placement(s) in the scenario's `creatures` block"), "{lines}");
-    // Two creature tags, two flock tags and the placements block.
-    assert_eq!(c.report.dropped(), 5, "{lines}");
-    let c = convert_bsp(&Source { creature_placements: 0, ..src });
-    assert_eq!(c.report.dropped(), 4, "no placements, none named");
+    // Two living spheres of the radius, three dead of 1, 1.35 and 1.7 times it.
+    let (n, living) = child(&root, flocks::crea::SPHERES);
+    assert_eq!((n, living.bytes.len()), (2, 2 * 0x80));
+    assert_eq!(f32_at(&living.bytes, 0x2c), 0.275);
+    let (n, dead) = child(&root, flocks::crea::DEAD_SPHERES);
+    assert_eq!(n, 3);
+    let r: Vec<f32> = (0..3).map(|k| f32_at(&dead.bytes, k * 0x80 + 0x2c) / 0.275).collect();
+    assert!((r[1] - 1.35).abs() < 1e-5 && (r[2] - 1.7).abs() < 1e-5, "{r:?}");
+    assert_eq!(f32_at(&dead.bytes, 0x40), 1.0, "the shape's identity basis");
+    assert_eq!(u16_at(&dead.bytes, 4), 0xffff, "material -1");
+    // The dead material was named and found nowhere: that is the loss.
+    assert_eq!(lost.len(), 1, "{lost:?}");
+    assert!(lost[0].starts_with("dead_global_material_name \"unknown\""), "{lost:?}");
+    // A creature that is not spherical keeps no shapes and says so.
+    let mut root = Block::zeroed(0x180);
+    let lost = flocks::apply_creature(&mut root, &flocks::Creature { physics_flags: 0xc, ..c }, None, None);
+    assert!(root.fixups.iter().all(|x| x.offset != flocks::crea::SPHERES));
+    assert!(lost.iter().any(|w| w.starts_with("physics shapes")), "{lost:?}");
+    assert_eq!(u32_at(&root.bytes, 0xd4), 0xc);
 }
 
 /// The flocks and creature tags of the disc's maps that hold them, and that
-/// no disc map has an element in the `creatures` block.
+/// no disc map has an element in the `creatures` block; every `crea` and
+/// `flck` of them reads and writes back to its bytes, and the flocks
+/// convert with their steering numbers in Halo 2's order.
 #[test]
 #[ignore = "reads the Halo 3 disc ($H3_ISO)"]
 fn disc_creatures_and_flocks_are_read_and_named() {
@@ -1360,7 +1643,7 @@ fn disc_creatures_and_flocks_are_read_and_named() {
         return;
     };
     // (map, flocks, creature palette entries), counted from the scenarios.
-    for (map, flocks, creature_tags) in [
+    for (map, flock_count, creature_tags) in [
         ("construct", 8, 2),
         ("cyberdyne", 4, 5),
         ("deadlock", 1, 1),
@@ -1374,13 +1657,66 @@ fn disc_creatures_and_flocks_are_read_and_named() {
         let id = set.main.singleton(h3_map::FourCc::new("scnr").unwrap()).unwrap();
         let name = set.main.tag_name(id).unwrap().to_owned();
         let scnr = set.main.read_typed(id).unwrap();
-        let src = read(&set.main, &scnr.root, &name).unwrap();
+        let mut src = read(&set.main, &scnr.root, &name).unwrap();
+        read_flock_params(&mut set.main, &mut src);
         eprintln!("{map}: creatures {:?}\n  flocks {:?}", src.creatures, src.flock_tags);
         assert_eq!(src.creatures.len(), creature_tags, "{map}: creature tags");
-        assert_eq!(src.flock_tags.iter().map(|f| f.flocks).sum::<usize>(), flocks, "{map}: flocks");
+        assert_eq!(src.flock_tags.iter().map(|f| f.flocks).sum::<usize>(), flock_count, "{map}: flocks");
+        assert_eq!(src.flocks.len(), flock_count, "{map}: the flocks block");
         assert!(src.creatures.iter().all(|c| c.object.as_ref().is_some_and(|o| o.group == "crea")), "{map}");
         assert!(src.flock_tags.iter().all(|f| f.object.as_ref().is_some_and(|o| o.group == "flck")), "{map}");
         assert_eq!(src.creature_placements, 0, "{map}: no disc map places a creature");
+        // Every crea and flck of the palettes reads and writes back to its bytes.
+        for (group, objects) in [
+            ("crea", src.creatures.iter().filter_map(|c| c.object.clone()).collect::<Vec<_>>()),
+            ("flck", src.flock_tags.iter().filter_map(|f| f.object.clone()).collect::<Vec<_>>()),
+        ] {
+            for o in objects {
+                let id = set.main.find_tag(&o.path, h3_map::FourCc::new(group).unwrap()).unwrap();
+                let tag = set.main.read_typed(id).unwrap();
+                let at = format!("{map}: {group} {}", o.path);
+                let len = tag.def.root.size as usize;
+                assert_eq!(tag.root_bytes().unwrap(), set.main.read_tag_addr(tag.addr, len).unwrap(), "{at}: root");
+                for seg in tag.segments().unwrap() {
+                    let want = set.main.read_tag_addr(seg.addr, seg.bytes.len()).unwrap();
+                    assert!(want == seg.bytes, "{at}: segment at {:#x}", seg.addr);
+                }
+                if group == "crea" {
+                    let c = flocks::Creature::read(&tag.root, &|_, _| String::new()).unwrap();
+                    eprintln!("  {at}: radius {} flags {:#x} physics {:#x} lost {:?}", c.radius, c.flags, c.physics_flags, c.lost);
+                    assert!(c.radius > 0.0 && c.mass > 0.0, "{at}");
+                }
+            }
+        }
+        for t in &src.flock_tags {
+            let p = t.params.as_ref().unwrap_or_else(|| panic!("{map}: flck not read")).as_ref().unwrap();
+            assert!(p.maximum_throttle > 0.0 && p.perception_angle > 0.0, "{map}: {p:?}");
+        }
+        for f in &src.flocks {
+            assert!(f.creature.is_some_and(|i| i < src.creatures.len()) && f.palette.is_some_and(|i| i < src.flock_tags.len()));
+            assert!(f.volume < 0 || (f.volume as usize) < src.volumes.len(), "{map}: a flock's volume exists");
+            assert!(f.boids[1] > 0 && !f.sources.is_empty(), "{map}: a flock has boids and sources: {f:?}");
+        }
+        // The flocks convert, every creature standing in as converted.
+        let b = bases();
+        let bsps = [bsp()];
+        let all = |o: &Object| -> std::result::Result<TagKey, String> { Ok(o.key("halo3\\")) };
+        let level = Level {
+            key: TagKey::new(FourCC(*b"scnr"), "halo3\\levels\\multi\\test\\test"),
+            bsps: &bsps,
+            fog: Some(fog()),
+            bases: &b,
+            items: &items,
+            objects: &all,
+            skies: &skies,
+            sound_scenery: &sound_scenery,
+        };
+        let c = convert(&src, &level).unwrap();
+        assert_eq!(c.report.flocks, flock_count, "{map}: every flock is written");
+        let lines = c.report.lines().join("\n");
+        assert!(!lines.contains("not placed"), "{map}: {lines}");
+        let (n, e) = child(&c.root, flocks::FLOCKS);
+        assert_eq!((n as usize, e.bytes.len()), (flock_count, flock_count * flocks::FLOCK), "{map}");
         if map == "construct" {
             // Read off the scenario's blocks: eight flocks of `fly_to_sink`,
             // 14 sources, 8 sinks, boid counts 3+3+4+4+3+3+1+2, six of the
@@ -1389,9 +1725,6 @@ fn disc_creatures_and_flocks_are_read_and_named() {
             assert_eq!((f.flocks, f.sources, f.sinks, f.boids), (8, 14, 8, 23));
             assert!(f.object.as_ref().unwrap().path.ends_with("fly_to_sink"));
             assert_eq!((src.creatures[0].flocks, src.creatures[1].flocks), (6, 2));
-            let c = convert_bsp(&src).report.lines().join("\n");
-            assert!(c.contains("sentinel_aggressor.crea: not placed"), "{c}");
-            assert!(c.contains("fly_to_sink.flck: not placed"), "{c}");
         }
     }
 }

@@ -62,6 +62,8 @@ const FILES: &[(&str, &str)] = &[
     ("hlmt", include_str!("defs/hlmt.txt")),
     ("lswd", include_str!("defs/lswd.txt")),
     ("mffn", include_str!("defs/mffn.txt")),
+    ("crea", include_str!("defs/crea.txt")),
+    ("flck", include_str!("defs/flck.txt")),
 ];
 
 /// Bytes of a block field in a struct: count, address, one more word.

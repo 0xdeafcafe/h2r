@@ -674,6 +674,7 @@ fn convert_and_enter<R: Read + Seek>(
     step.scenario = Some(key.clone());
     let scnr = m.read_typed(id).map_err(|e| format!("reading {path}: {e}"))?;
     let mut src = scenario::read(m, &scnr.root, &path).map_err(|e| e.to_string())?;
+    scenario::read_flock_params(m, &mut src);
     let env_losses = environment_objects(set, &mut src);
 
     let content = content_of(inputs.content, &stem)?;
@@ -1392,8 +1393,16 @@ fn object_step<R: Read + Seek>(
 ) -> Objects {
     let prefix = Game::Halo3.prefix();
     let mut out = Objects::default();
-    let wanted: BTreeSet<Object> =
+    let mut wanted: BTreeSet<Object> =
         src.placements.iter().filter(|p| scenario::is_object(p)).filter_map(|p| p.object.clone()).collect();
+    // The creatures the scenario's flocks release (`h3_convert::flocks`).
+    wanted.extend(
+        src.flocks
+            .iter()
+            .filter_map(|f| f.creature)
+            .filter_map(|i| src.creatures.get(i))
+            .filter_map(|c| c.object.clone()),
+    );
     let skies: BTreeSet<Object> = src.skies.iter().flatten().cloned().collect();
     let jobs = wanted.into_iter().map(|o| (o, false)).chain(skies.into_iter().map(|o| (o, true)));
     // The sounds machines and controls play, stored once per map as the
