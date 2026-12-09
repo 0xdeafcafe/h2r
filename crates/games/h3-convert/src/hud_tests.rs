@@ -291,6 +291,29 @@ fn a_stowed_weapons_icon_shows_on_the_backpack_pass_and_other_gates_are_losses()
     assert!(plan.losses[0].contains("sensor_range_75m"), "{:?}", plan.losses);
 }
 
+/// A widget Halo 3 lists for every multiplayer game draws under the Halo 3
+/// sandbox (a multiplayer HUD); one for the campaign, a single game type or
+/// Forge alone is a named loss, not drawn.
+#[test]
+fn a_widget_for_any_multiplayer_game_draws_and_the_campaigns_does_not() {
+    let at = Some(place("parent", [0.0; 2], [0.0; 2], [1.0; 2]));
+    let panel = collection("ammo_area", "weapon_stats", Some(place("top_right", [0.0; 2], [0.0; 2], [1.0; 2])), vec![
+        widget("any_mp", "simple", "zero", at.clone(), &["game_state.multi_ffa", "game_state.multi_team", "game_state.mp_slayer"]),
+        widget("team_only", "simple", "zero", at.clone(), &["game_state.multi_team", "game_state.mp_ctf"]),
+        widget("campaign", "simple", "zero", at.clone(), &["game_state.campaign_solo", "game_state.campaign_coop"]),
+        widget("one_type", "simple", "zero", at.clone(), &["game_state.mp_ctf"]),
+        widget("forge", "simple", "zero", at, &["game_state.mp_sandbox"]),
+    ]);
+    let plan = plan_weapon(&Chud { collections: vec![panel] });
+    let drawn: Vec<_> = plan.pieces.iter().map(|p| p.name.as_str()).collect();
+    assert_eq!(drawn, ["any_mp", "team_only"]);
+    let all = plan.losses.join("\n");
+    for lost in ["campaign_solo", "mp_ctf", "mp_sandbox"] {
+        assert!(all.contains(lost), "{lost}: {all}");
+    }
+    assert_eq!(plan.losses.len(), 3, "{all}");
+}
+
 #[test]
 fn halo_3s_sensor_centre_in_halo_2s_frame() {
     assert_eq!(sensor_centre(), [33, -35], "(55, 630 - 690) * 544 / 920");

@@ -6,9 +6,16 @@
 //! order. [`meter_ramp`] makes one of the meter art's size: an A8R8G8B8
 //! image, grey, rising across its long side (left to right on a wide
 //! sprite, bottom to top on a tall one). [`meter_ramp_masked`] takes the
-//! art's own shape as the ramp's alpha ([`mask`]), so a meter of bullet
-//! ticks fills tick by tick; [`meter_ramp`] is opaque, the sprite's
-//! rectangle.
+//! art's own shape ([`mask`]), so a meter of bullet ticks fills tick by
+//! tick; [`meter_ramp`] is the sprite's rectangle.
+//!
+//! Which channel carries the shape depends on the shader ([`Shader`]).
+//! Halo 2's legacy meter shader (`ammo_meter`) shows a texel's alpha plus,
+//! on the filled side, its green (`h1hud::legacy_meter_alpha`, V), so its
+//! ramp splits the shape between the two: the unfilled side shows a
+//! quarter of it and the filled side all of it. A ramp whose alpha held
+//! the whole shape would show the same on both sides, a meter that never
+//! reads as filled or empty.
 
 use h1_assets::models::Converted;
 use h3_map::bitmap::{Bitmap, Format, Image, Kind, Level, Sequence};
@@ -16,24 +23,46 @@ use h3_map::bitmap::{Bitmap, Format, Image, Kind, Level, Sequence};
 use crate::bitmaps::convert_with;
 use crate::{Error, Result};
 
+/// The Halo 2 shader a ramp is for, which decides how it carries the
+/// meter's shape.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Shader {
+    /// The legacy meter shader (`ui\hud\shaders\ammo_meter`): alpha plus,
+    /// on the filled side, green ([`legacy_split`]).
+    Legacy,
+    /// A shader that takes the texel's alpha as the shape (the scoreboard's
+    /// `widget_meter_custom`): the grey ramp is the fill order.
+    Plain,
+}
+
+/// The green and alpha of a legacy meter texel of `shape` (0 to 255): the
+/// alpha shows on both sides of the fill, a quarter of the shape, and the
+/// green adds the rest on the filled side, so a filled texel's alpha
+/// (`alpha + green`, at most 255) is the shape and an unfilled one's a
+/// quarter of it.
+pub fn legacy_split(shape: u8) -> (u8, u8) {
+    let alpha = shape / 4;
+    (shape - alpha, alpha)
+}
+
 /// The ramp of a `width` by `height` meter sprite, as a Halo 2 `bitm`.
-pub fn meter_ramp(width: u32, height: u32) -> Result<Converted> {
+pub fn meter_ramp(width: u32, height: u32, shader: Shader) -> Result<Converted> {
     if width == 0 || height == 0 || width > 4096 || height > 4096 {
         return Err(Error::Invalid(format!("a {width}x{height} meter")));
     }
-    Ok(convert_with(&bitmap(width, height), |_| Ok(vec![level(width, height, None)]))?.0)
+    Ok(convert_with(&bitmap(width, height), |_| Ok(vec![level(width, height, None, shader)]))?.0)
 }
 
 /// The ramp of a `width` by `height` meter sprite under the art's shape:
-/// `mask` (one byte a texel, rows top down) is the ramp's alpha.
-pub fn meter_ramp_masked(width: u32, height: u32, mask: &[u8]) -> Result<Converted> {
+/// `mask` (one byte a texel, rows top down) is the shape.
+pub fn meter_ramp_masked(width: u32, height: u32, mask: &[u8], shader: Shader) -> Result<Converted> {
     if width == 0 || height == 0 || width > 4096 || height > 4096 {
         return Err(Error::Invalid(format!("a {width}x{height} meter")));
     }
     if mask.len() != width as usize * height as usize {
         return Err(Error::Invalid(format!("a {width}x{height} meter with a mask of {} texels", mask.len())));
     }
-    Ok(convert_with(&bitmap(width, height), |_| Ok(vec![level(width, height, Some(mask))]))?.0)
+    Ok(convert_with(&bitmap(width, height), |_| Ok(vec![level(width, height, Some(mask), shader)]))?.0)
 }
 
 /// A `width` by `height` sprite of RGBA8 texels (rows top down) as a
@@ -68,13 +97,21 @@ pub fn fill_order(width: u32, height: u32, x: u32, y: u32) -> u8 {
     if span <= 1 { 0 } else { (pos * 255 / (span - 1)) as u8 }
 }
 
-fn level(width: u32, height: u32, mask: Option<&[u8]>) -> Level {
+fn level(width: u32, height: u32, mask: Option<&[u8]>, shader: Shader) -> Level {
     let mut data = Vec::with_capacity(width as usize * height as usize * 4);
     for y in 0..height {
         for x in 0..width {
             let v = fill_order(width, height, x, y);
-            let a = mask.map_or(255, |m| m[(y * width + x) as usize]);
-            data.extend_from_slice(&[v, v, v, a]);
+            let shape = mask.map_or(255, |m| m[(y * width + x) as usize]);
+            // Stored B, G, R, A: the blue is the fill order for both.
+            let texel = match shader {
+                Shader::Plain => [v, v, v, shape],
+                Shader::Legacy => {
+                    let (green, alpha) = legacy_split(shape);
+                    [v, green, green, alpha]
+                }
+            };
+            data.extend_from_slice(&texel);
         }
     }
     Level { level: 0, face: 0, width, height, format: Format::A8R8G8B8, data }
@@ -123,27 +160,60 @@ mod tests {
 
     #[test]
     fn the_ramp_is_one_opaque_image_of_the_sprites_size() {
-        let c = meter_ramp(37, 9).unwrap();
+        let c = meter_ramp(37, 9, Shader::Plain).unwrap();
         assert_eq!(&c.group.0, b"bitm");
         assert_eq!(c.raw.len(), 1, "one image");
         // 37 x 9 texels of four bytes, rounded up to the LOD alignment.
         assert!(c.raw[0].0.len() >= 37 * 9 * 4);
-        let l = level(37, 9, None);
+        let l = level(37, 9, None, Shader::Plain);
         assert_eq!(l.data.len(), 37 * 9 * 4);
         assert!(l.data.chunks_exact(4).all(|p| p[3] == 255 && p[0] == p[1] && p[1] == p[2]));
-        assert!(meter_ramp(0, 5).is_err());
+        assert!(meter_ramp(0, 5, Shader::Plain).is_err());
+        assert!(meter_ramp(37, 9, Shader::Legacy).is_ok());
     }
 
     #[test]
     fn a_masked_ramp_keeps_the_arts_shape_as_its_alpha() {
         let mask: Vec<u8> = (0..6 * 2).map(|i| if i % 2 == 0 { 255 } else { 0 }).collect();
-        let l = level(6, 2, Some(&mask));
+        let l = level(6, 2, Some(&mask), Shader::Plain);
         let alpha: Vec<u8> = l.data.chunks_exact(4).map(|p| p[3]).collect();
         assert_eq!(alpha, mask, "ticks stay ticks");
         assert_eq!(l.data[0], 0, "the fill order is the ramp's");
         assert_eq!(l.data[5 * 4], 255);
-        assert!(meter_ramp_masked(6, 2, &mask).is_ok());
-        assert!(meter_ramp_masked(6, 2, &mask[1..]).is_err(), "a mask of the wrong size");
+        assert!(meter_ramp_masked(6, 2, &mask, Shader::Plain).is_ok());
+        assert!(meter_ramp_masked(6, 2, &mask[1..], Shader::Plain).is_err(), "a mask of the wrong size");
+    }
+
+    /// Halo 2's legacy meter shows `alpha + green` on the filled side and
+    /// `alpha` on the other (`h1hud::legacy_meter_alpha`): the shape must
+    /// show whole where filled and dimmer where not, at every texel.
+    #[test]
+    fn a_legacy_ramp_shows_the_whole_shape_filled_and_a_quarter_of_it_empty() {
+        for shape in 0..=255u8 {
+            let (green, alpha) = legacy_split(shape);
+            assert_eq!(alpha.saturating_add(green), shape, "filled shows the shape at {shape}");
+            assert_eq!(alpha, shape / 4, "empty shows a quarter at {shape}");
+        }
+        assert_eq!(legacy_split(0), (0, 0), "a gap between ticks shows nothing either way");
+    }
+
+    #[test]
+    fn a_legacy_ramp_texel_is_blue_fill_order_green_and_red_the_shape_and_alpha_the_rest() {
+        // Two ticks and two gaps along a wide sprite.
+        let mask = [255u8, 0, 255, 0];
+        let l = level(4, 1, Some(&mask), Shader::Legacy);
+        let texels: Vec<&[u8]> = l.data.chunks_exact(4).collect();
+        // B, G, R, A.
+        assert_eq!(texels[0], [0, 192, 192, 63]);
+        assert_eq!(texels[1][1..], [0, 0, 0], "a gap carries no shape");
+        assert_eq!(texels[3][0], 255, "the fill order still rises to the full end");
+        assert!(texels.windows(2).all(|w| w[1][0] > w[0][0]), "blue rises across the long side");
+        // Unmasked: the whole rectangle is the shape.
+        let l = level(2, 1, None, Shader::Legacy);
+        assert!(l.data.chunks_exact(4).all(|p| p[1] == 192 && p[3] == 63));
+        // The plain shader keeps the old encoding.
+        let l = level(4, 1, Some(&mask), Shader::Plain);
+        assert_eq!(l.data[0..4], [0, 0, 0, 255]);
     }
 
     #[test]

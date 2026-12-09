@@ -671,8 +671,11 @@ pub enum Gate {
 /// them into: the Spartan, in first person, one weapon in the right hand,
 /// unzoomed, the shield and the sensor there, the binoculars away.
 /// Halo 3's sensor range flags pick the range's label; Halo 2's sensor has
-/// one range, Halo 3's multiplayer default 25 m.
-const HOLDS: [&str; 10] = [
+/// one range, Halo 3's multiplayer default 25 m. The `game_state` word
+/// lists the modes a widget draws in: a widget for any multiplayer game
+/// (`multi_ffa`, `multi_team`) draws; one for the campaign alone, a single
+/// game type (`mp_ctf`, ...) or Forge does not.
+const HOLDS: [&str; 12] = [
     "skin_state.spartan",
     "unit_zoom_state.unzoomed",
     "unit_armed_state.unarmed",
@@ -683,6 +686,8 @@ const HOLDS: [&str; 10] = [
     "unit_misc_state.shield_available",
     "weapon_armed_state.right_hand",
     "hindsight_state.sensor_range_25m",
+    "game_state.multi_ffa",
+    "game_state.multi_team",
 ];
 
 /// The fields of the state block that never gate: hidden-state words
