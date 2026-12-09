@@ -468,7 +468,7 @@ fn the_hornet_maps_its_vtol_fields_onto_type_3_and_the_extension() {
     assert_eq!(float(&r, "chopper_gyroscopic_damping"), 0.0, "no chopper fields");
     let tree = tag.tree().unwrap();
     let root = &tree.nodes[0];
-    assert_eq!(root.bytes.len(), 0x3a0, "the root carries the extension");
+    assert_eq!(root.bytes.len(), 0x3d8, "the root carries the extension");
     assert_eq!(&root.bytes[0x300..0x304], &defs::EXTENSION_SIGNATURE.to_le_bytes());
     assert_eq!(tree.format, tags::repo::TagFormat::Halo3, "a converted vehicle says it is Halo 3's");
     assert_eq!(tag.group_label(), "vehi\u{b7}h3");
@@ -545,7 +545,7 @@ fn a_vehicle_of_another_type_has_the_extension_at_its_defaults() {
     let (tag, _) = vehicle_tag(&template(), &source(), &names(&["default_material"])).unwrap();
     let tree = tag.tree().unwrap();
     assert_eq!(tree.format, tags::repo::TagFormat::Halo3);
-    assert_eq!(tree.nodes[0].bytes.len(), 0x3a0);
+    assert_eq!(tree.nodes[0].bytes.len(), 0x3d8);
     let r = defs::decode(vehi_def(), &tag).unwrap();
     assert_eq!(r.at("h3_behaviours"), Some(&Val::Flags(0)));
 }
