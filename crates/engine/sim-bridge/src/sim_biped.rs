@@ -323,6 +323,15 @@ impl BipedCalls {
         self.table.at_slot_of(raw).map_or(NONE, |(_, r)| r.field(field).raw())
     }
 
+    /// The biped's first attached child (the weapon in its hand, which
+    /// keeps its collision model), the second object the step's collision
+    /// queries ignore (`1697c0` and `16a8e0` take two). A biped's step that
+    /// met its own weapon at its side stopped every move into it, so the
+    /// biped could not walk.
+    fn held_child(&self) -> u32 {
+        self.link(self.object, ObjectCore::FIRST_CHILD)
+    }
+
     /// A callout with its frame below the kernel's own frames: the table
     /// goes out before it and comes back after it.
     async fn go(&mut self, what: &str, g: GuestCall) -> Regs {
@@ -775,7 +784,8 @@ impl BipedHost for BipedCalls {
         self.put(s.at(0x20), &[0; 0x60]);
         let flags = self.read32(RAY_FLAGS);
         let ignore = self.object;
-        let g = s.below(GuestCall::new(points::SIM_COLLISION_QUERY.base).args([flags, s.at(0), s.at(0x10), ignore, NONE, s.at(0x20)]));
+        let held = self.held_child();
+        let g = s.below(GuestCall::new(points::SIM_COLLISION_QUERY.base).args([flags, s.at(0), s.at(0x10), ignore, held, s.at(0x20)]));
         if self.go("biped step ray 1697c0", g).await.eax as u8 == 0 {
             return None;
         }
@@ -800,7 +810,8 @@ impl BipedHost for BipedCalls {
         self.put(s.at(0x10), &[0; 0x10]);
         let flags = self.read32(RAY_FLAGS);
         let ignore = self.object;
-        let g = s.below(GuestCall::new(points::COLLISION_SPHERE_CONTACT.base).args([flags, s.at(0), radius.to_bits(), ignore, NONE, s.at(0x10), s.at(0x1c)]));
+        let held = self.held_child();
+        let g = s.below(GuestCall::new(points::COLLISION_SPHERE_CONTACT.base).args([flags, s.at(0), radius.to_bits(), ignore, held, s.at(0x10), s.at(0x1c)]));
         if self.go("biped step sphere 16a8e0", g).await.eax as u8 == 0 {
             return None;
         }

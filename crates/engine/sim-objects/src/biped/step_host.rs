@@ -567,8 +567,15 @@ pub async fn finish<H: BipedHost>(host: &mut H, object: u32, prepared: &Prepared
         // position never disagrees with the step's.
         let (forward, up) = (core(host, object, ObjectCore::FORWARD), core(host, object, ObjectCore::UP));
         host.step_place(object, placed, forward, up).await;
-        if !moved.hits.is_empty() {
-            velocity = scale(travelled, 1.0 / TICK);
+        // What the move met takes the part of the velocity that runs into
+        // it and leaves the rest, as a contact does: a biped pressed to the
+        // ground that walks keeps its walk. (The distance travelled would
+        // read zero whenever a surface touches at the start of the move.)
+        for hit in &moved.hits {
+            let into = dot(velocity, hit.normal);
+            if into < 0.0 {
+                velocity = sub(velocity, scale(hit.normal, into));
+            }
         }
         let up = after.up;
         let lands = moved.hits.iter().any(|h| dot(h.normal, up) >= FLOOR);
@@ -1221,6 +1228,26 @@ mod tests {
             let v = core(&f, o, ObjectCore::VELOCITY);
             assert!(v[2].abs() < 1e-3, "tick {tick}: vertical velocity {}", v[2]);
         }
+    }
+
+    #[test]
+    fn a_pill_on_flat_ground_walks_at_its_speed_and_keeps_its_walk_through_the_ground_touch() {
+        // The step walks 3 a second and presses 0.24 into the floor each
+        // tick; the sweep meets the floor at the start of every move.
+        let (mut f, o) = standing(pill::SKIN);
+        f.boxes = Some(vec![([-50.0, -50.0, -1.0], [50.0, 50.0, 0.0])]);
+        for tick in 0..30 {
+            let prepared = block_on(prepare(&mut f, o)).unwrap();
+            let before = motion(&f, o, &prepared);
+            let after = Motion { velocity: [0.0, 3.0, -0.24], ground_normal: Some([0.0, 0.0, 1.0]), ..before };
+            block_on(finish(&mut f, o, &prepared, &before, &after));
+            let v = core(&f, o, ObjectCore::VELOCITY);
+            near(v[1], 3.0, 1e-3);
+            assert!(v[2].abs() < 1e-3, "tick {tick}: the press into the floor is cut: {v:?}");
+        }
+        let p = core(&f, o, ObjectCore::POSITION);
+        near(p[1], 3.0, 5e-3);
+        assert!((p[2] - pill::SKIN).abs() < 1e-3, "it stayed on the floor: {}", p[2]);
     }
 
     #[test]
