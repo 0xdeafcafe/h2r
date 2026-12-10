@@ -17,30 +17,55 @@ const PARTICLE_POOL: u32 = 0x0051_ec84;
 /// `None` while there is no array, its signature is wrong, or the count is
 /// not within its capacity.
 fn live(m: &dyn GuestMemory, global: u32) -> Option<i32> {
+    counts(m, global).map(|(live, _)| live)
+}
+
+/// [`live`] and the array's capacity.
+fn counts(m: &dyn GuestMemory, global: u32) -> Option<(i32, i32)> {
     let header = m.u32(global).ok()?;
     if header == 0 || m.u32(header.checked_add(layout::SIGNATURE)?).ok()? != SIGNATURE {
         return None;
     }
     let live = m.i32(header.checked_add(layout::ACTIVE_COUNT)?).ok()?;
     let capacity = m.i32(header.checked_add(layout::MAXIMUM_COUNT)?).ok()?;
-    (0..=capacity).contains(&live).then_some(live)
+    (0..=capacity).contains(&live).then_some((live, capacity))
 }
 
-/// `{actors, decals, particles}`; a pool that cannot be read is `null`.
+/// `{actors, decals, particles, capacity: {decals, particles}}`; a pool that cannot be read is `null`.
 fn pools(m: &dyn GuestMemory) -> Value {
     json!({
         "actors": crate::ai::actor_count(m).ok(),
         "decals": live(m, DECAL_POOL),
         "particles": live(m, PARTICLE_POOL),
+        "capacity": {
+            "decals": counts(m, DECAL_POOL).map(|c| c.1),
+            "particles": counts(m, PARTICLE_POOL).map(|c| c.1),
+        },
     })
 }
 
-/// Registers `world.pools`.
+/// `world.effect_parts`'s answer: the effect parts entered since the map
+/// load, per effect definition datum and part group.
+fn effect_parts(rows: &[(u32, u32, u64)], at: impl serde::Serialize) -> Value {
+    let group = |g: u32| String::from_utf8_lossy(&g.to_be_bytes()).into_owned();
+    json!({
+        "at": at,
+        "parts": rows.iter().map(|&(effect, g, n)| json!({
+            "effect": format!("{effect:08x}"), "group": group(g), "entered": n,
+        })).collect::<Vec<_>>(),
+    })
+}
+
+/// Registers `world.pools` and `world.effect_parts`.
 pub fn install(agent: &Agent) {
     agent.add_game_method("world.pools", Access::Read, |_, ctx| {
         let mut counts = ctx.with_guest(|m| Ok(pools(m)))?;
         counts["at"] = json!(ctx.at);
         Ok(counts)
+    });
+    agent.add_game_method("world.effect_parts", Access::Read, |_, ctx| {
+        let rows = sim_bridge::sim_effects_parts::tally();
+        Ok(effect_parts(&rows, ctx.at.clone()))
     });
 }
 
@@ -76,5 +101,13 @@ mod tests {
         let v = pools(&m);
         assert_eq!(v["particles"], 130);
         assert!(v["decals"].is_null());
+        assert_eq!(v["capacity"]["particles"], 1024);
+        assert!(v["capacity"]["decals"].is_null());
+    }
+
+    #[test]
+    fn effect_parts_name_the_group_and_the_effect() {
+        let v = effect_parts(&[(0xe100_0007, u32::from_be_bytes(*b"deca"), 3)], 5);
+        assert_eq!(v["parts"][0], json!({"effect": "e1000007", "group": "deca", "entered": 3}));
     }
 }

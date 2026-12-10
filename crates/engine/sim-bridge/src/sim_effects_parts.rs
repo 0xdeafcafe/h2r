@@ -90,6 +90,12 @@ pub fn status() -> Stats {
     parts().stats()
 }
 
+/// The parts entered since the map load by (effect definition tag, group
+/// word), for `world.effect_parts`.
+pub fn tally() -> Vec<(u32, u32, u64)> {
+    parts().tally()
+}
+
 fn to_x87(r: &runtime::cpu::X87Abi) -> x87::abi::X87Abi {
     x87::abi::X87Abi {
         st: r.st,
