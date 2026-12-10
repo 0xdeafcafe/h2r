@@ -568,11 +568,14 @@ pub fn file_size_limit(level: &LevelRef) -> Option<u64> {
 /// none of them, and its build would read the first import's copy of every
 /// tag the sandbox places: a copy the importer has long since replaced in
 /// every level of the game (the Spartan's one-resource graph the animation
-/// cache cannot hold, a HUD laid out before the frame's scale). Each key is
-/// read at the variant of the first level of `game` that names it, the
-/// levels in order of how many keys under the prefix they name (the most
-/// complete conversion first), then by stem. `own` (the level's variants)
-/// wins.
+/// cache cannot hold, a HUD laid out before the frame's scale).
+///
+/// The variants are one level's, whole: a variant's tags (a model's
+/// shaders) resolve in the level that converted it, at its variants or the
+/// main files, and not necessarily in another's. The level is the one that
+/// names the most keys under the prefix (the most complete conversion),
+/// then the first stem. A key it does not name is read at its main file, as
+/// that level reads it. `own` (the level's variants) wins.
 pub fn foreign_variants(
     store: &Path,
     game: h1_store::key::Game,
@@ -580,17 +583,13 @@ pub fn foreign_variants(
 ) -> BTreeMap<TagKey, String> {
     let prefix = game.prefix();
     let named = |e: &h1_store::LevelEntry| e.variants.keys().filter(|k| k.path.starts_with(prefix)).count();
-    let mut entries = h1_store::LevelEntry::list_in(game, store);
-    entries.sort_by(|a, b| named(b).cmp(&named(a)).then_with(|| a.stem.cmp(&b.stem)));
-    let mut out = BTreeMap::new();
-    for e in entries {
-        for (k, v) in e.variants {
-            if k.path.starts_with(prefix) && !own.contains_key(&k) {
-                out.entry(k).or_insert(v);
-            }
-        }
-    }
-    out
+    let best = h1_store::LevelEntry::list_in(game, store)
+        .into_iter()
+        .max_by(|a, b| named(a).cmp(&named(b)).then_with(|| b.stem.cmp(&a.stem)));
+    best.into_iter()
+        .flat_map(|e| e.variants)
+        .filter(|(k, _)| k.path.starts_with(prefix) && !own.contains_key(k))
+        .collect()
 }
 
 /// Build `level` under sandbox `target` of `set` from the store's tags.
