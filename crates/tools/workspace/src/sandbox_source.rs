@@ -1024,6 +1024,9 @@ impl<S: TagSource> SandboxSource<S> {
             return Ok(());
         };
         let mut node = tree.nodes[block].clone();
+        if node.bytes.len() < node.count as usize * sheets::H3_GRENADE_SIZE {
+            return Err(self.fail(&tag.key, format!("the extension's grenade block is {:#x} bytes for {} slots", node.bytes.len(), node.count)));
+        }
         for slot in 0..node.count as usize {
             let at = slot * sheets::H3_GRENADE_SIZE;
             let keys: Vec<TagKey> = sheets::H3_GRENADE_REFS.iter().filter_map(|r| sheets::ref_at(&node, at + r)).collect();
