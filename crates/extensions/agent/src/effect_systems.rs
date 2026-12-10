@@ -52,6 +52,26 @@ fn handles(m: &dyn GuestMemory, head: u32) -> Result<Vec<u32>, MemFault> {
     Ok(out)
 }
 
+/// The handles of a chain whose element no longer holds them: the element's
+/// salt word (`+0`) is 0 (free) or differs from the handle's high half (the
+/// index was freed and reused). A stale handle's `nodes` are another
+/// location's data.
+fn stale(m: &dyn GuestMemory, handles: &[u32]) -> Result<Vec<u32>, MemFault> {
+    let array = m.u32(LOCATIONS)?;
+    if array == 0 {
+        return Ok(Vec::new());
+    }
+    let data = m.u32(array.wrapping_add(0x44))?;
+    let mut out = Vec::new();
+    for &h in handles {
+        let salt = m.u16(data.wrapping_add((h & 0xffff).wrapping_mul(LOCATION)))?;
+        if salt == 0 || u32::from(salt) != h >> 16 {
+            out.push(h);
+        }
+    }
+    Ok(out)
+}
+
 /// The effect's running systems: `(handle, owning event, flag byte)`.
 fn systems(m: &dyn GuestMemory, head: u32) -> Result<Vec<(u32, i32, u8)>, MemFault> {
     let mut out = Vec::new();
@@ -150,7 +170,9 @@ pub fn effect_systems_with(
             .map(|(slot, &h)| {
                 chain(m, h).and_then(|nodes| {
                     let handles = handles(m, h)?;
+                    let stale = stale(m, &handles)?;
                     Ok(json!({
+                        "stale_handles": stale.iter().map(|&x| format!("{x:08x}")).collect::<Vec<_>>(),
                         "slot": slot,
                         "handles": handles.iter().map(|&x| format!("{x:08x}")).collect::<Vec<_>>(),
                         "name_id": names.get(slot).map(|n| format!("{n:08x}")),
@@ -270,6 +292,22 @@ mod tests {
         assert_eq!(v["effects"][0]["locations"][0]["nodes"][0], "0004");
         assert_eq!(v["effects"][0]["locations"][0]["name_id"], "0f002720");
         assert_eq!(v["effects"][0]["event"], 0);
+    }
+
+    #[test]
+    fn a_handle_whose_element_was_freed_or_reused_is_stale() {
+        // The head is handle 0 (salt 0): the element's salt word is 0 (free).
+        let mut g = world(&[0x0004], 0, 0);
+        let v = effect_systems(&g, &names).unwrap();
+        assert_eq!(v["effects"][0]["locations"][0]["stale_handles"][0], "00000000");
+        // Salted 0x7001 with a handle of salt 0x7001: live.
+        g.put_u32(DATA + 0x7c, 0x7001_0000).put_u16(LOC_DATA, 0x7001);
+        let v = effect_systems(&g, &names).unwrap();
+        assert!(v["effects"][0]["locations"][0]["stale_handles"].as_array().unwrap().is_empty());
+        // The element reused under a newer salt: the old handle is stale.
+        g.put_u16(LOC_DATA, 0x7003);
+        let v = effect_systems(&g, &names).unwrap();
+        assert_eq!(v["effects"][0]["locations"][0]["stale_handles"][0], "70010000");
     }
 
     #[test]
