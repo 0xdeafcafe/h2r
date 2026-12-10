@@ -3,7 +3,10 @@ use std::sync::Arc;
 use timeline::host_clock::Instant;
 
 pub use gfx::world_lines::ImageSamples;
-use gfx::world_lines::{Fade, HudMark, LineStyle, Pulse, ShownMarks, TextLayout, WorldLine};
+use gfx::world_lines::{
+    Fade, GLYPH_NATIVE_DISTANCE, HudMark, LineStyle, Pulse, ShownMarks, TextLayout, TrisLayer,
+    WorldLine, WorldTris, WorldVertex,
+};
 
 use crate::scale::Viewport;
 
@@ -44,6 +47,18 @@ impl ProjectedMarks {
     ) -> ShownMarks {
         self.samples
             .visit(&|| now, &mut |line| visitor(&self.cameras, line))
+    }
+
+    /// The samples' world triangles ([`WorldTris`]) of `layer`: fills go
+    /// before the world lines, glyphs after them.
+    pub(crate) fn visit_tris(
+        &self,
+        now: Instant,
+        layer: TrisLayer,
+        visitor: &mut dyn FnMut(&MarkCameras, WorldTris<'_>),
+    ) {
+        self.samples
+            .visit_tris(&|| now, layer, &mut |tris| visitor(&self.cameras, tris));
     }
 
     /// The samples' HUD-space marks ([`HudMark`]), after the world lines.
@@ -124,6 +139,61 @@ impl FrameMarks {
 fn clip(camera: &MarkCamera, [x, y, z]: [f32; 3]) -> [f32; 4] {
     let m = &camera.view_projection;
     std::array::from_fn(|i| m[0][i] * x + m[1][i] * y + m[2][i] * z + m[3][i])
+}
+
+/// The world position of `camera`'s eye: where the clip's x, y and w are
+/// all zero (the three planes through the eye). `None` for a matrix that
+/// has none (a degenerate or an orthographic one).
+fn eye_of(camera: &MarkCamera) -> Option<[f32; 3]> {
+    let m = &camera.view_projection;
+    // Row r of the matrix: clip[r] = row[0] x + row[1] y + row[2] z + m[3][r].
+    let row = |r: usize| [m[0][r], m[1][r], m[2][r]];
+    let rows = [row(0), row(1), row(3)];
+    let det = |[p, q, r]: [[f32; 3]; 3]| {
+        p[0] * (q[1] * r[2] - q[2] * r[1]) - p[1] * (q[0] * r[2] - q[2] * r[0])
+            + p[2] * (q[0] * r[1] - q[1] * r[0])
+    };
+    let d = det(rows);
+    if !d.is_finite() || d.abs() < 1e-12 {
+        return None;
+    }
+    // Solve rows * e = -[m30, m31, m33] by Cramer's rule.
+    let rhs = [-m[3][0], -m[3][1], -m[3][3]];
+    let column = |k: usize| {
+        let mut swapped = rows;
+        for (r, value) in swapped.iter_mut().zip(rhs) {
+            r[k] = value;
+        }
+        det(swapped) / d
+    };
+    let eye = [column(0), column(1), column(2)];
+    eye.iter().all(|n| n.is_finite()).then_some(eye)
+}
+
+/// `vertex`'s position pushed out from its centre as a glyph grows with
+/// the distance to `eye`: a vertex with its position as its centre stays.
+fn grown(vertex: &WorldVertex, eye: Option<[f32; 3]>) -> [f32; 3] {
+    let (position, center) = ([vertex[0], vertex[1], vertex[2]], [vertex[3], vertex[4], vertex[5]]);
+    let Some(eye) = eye else { return position };
+    let d = std::array::from_fn::<f32, 3, _>(|i| center[i] - eye[i]);
+    let k = ((d[0] * d[0] + d[1] * d[1] + d[2] * d[2]).sqrt() / GLYPH_NATIVE_DISTANCE).max(1.0);
+    std::array::from_fn(|i| center[i] + (position[i] - center[i]) * k)
+}
+
+/// The window pixels of the polygon a world triangle leaves on the screen
+/// seen from `camera`: its vertices grown for `eye` (`grown`), cut at the
+/// near plane. Empty when it is wholly behind the lens.
+fn tri_pixels(
+    camera: &MarkCamera,
+    area: Viewport,
+    tri: &[WorldVertex],
+    eye: Option<[f32; 3]>,
+) -> Vec<[f32; 2]> {
+    let corners: Vec<[f32; 4]> = tri.iter().map(|v| clip(camera, grown(v, eye))).collect();
+    clip_near(&corners)
+        .into_iter()
+        .filter_map(|p| pixels(camera, area, p))
+        .collect()
 }
 
 fn planes([x, y, z, w]: [f32; 4]) -> [f32; 6] {
@@ -735,6 +805,35 @@ fn fs(in: Out) -> @location(0) vec4<f32> {
             }
         }
 
+        /// World triangles ([`WorldTris`]) through every camera of the
+        /// frame, flat-filled with their first vertex's colour and alpha:
+        /// the placement markers' fills and glyphs. Glyphs grow with the
+        /// eye's distance (`grown`).
+        pub(crate) fn push_tris(
+            &mut self,
+            tris: &WorldTris<'_>,
+            cameras: &MarkCameras,
+            area: Viewport,
+            size: (u32, u32),
+        ) {
+            let shape = [FILL, FILL, 0.0, 0.0];
+            for camera in cameras.iter().flatten() {
+                let eye = eye_of(camera);
+                for tri in tris.vertices.chunks_exact(3) {
+                    let color = [tri[0][6], tri[0][7], tri[0][8], tri[0][9].clamp(0.0, 1.0)];
+                    if color[3] <= 0.0 {
+                        continue;
+                    }
+                    let points = tri_pixels(camera, area, tri, eye);
+                    for i in 1..points.len().saturating_sub(1) {
+                        for pos in [points[0], points[i], points[i + 1]] {
+                            self.vertex(pos, color, [0.0, 0.0], shape, size);
+                        }
+                    }
+                }
+            }
+        }
+
         /// One HUD-space mark ([`HudMark`]) in the image's `area`: its
         /// guest pixels scaled with the image, as the guest's own HUD is.
         pub(crate) fn push_hud(&mut self, mark: &HudMark<'_>, area: Viewport, size: (u32, u32)) {
@@ -1306,6 +1405,61 @@ mod tests {
         width: 200,
         height: 100,
     };
+
+    #[test]
+    fn the_eye_is_where_the_lens_planes_meet() {
+        assert_eq!(eye_of(&CAMERA), Some([0.0; 3]));
+        // Move the camera to (1, 2, 3): the world is shifted by the opposite.
+        let eye = [1.0, 2.0, 3.0];
+        let mut moved = CAMERA;
+        for r in 0..4 {
+            let along: f32 = (0..3).map(|k| CAMERA.view_projection[k][r] * eye[k]).sum();
+            moved.view_projection[3][r] -= along;
+        }
+        let found = eye_of(&moved).expect("a perspective camera has an eye");
+        assert!(found.iter().zip(eye).all(|(a, b)| (a - b).abs() < 1e-4), "{found:?}");
+        let flat = MarkCamera { view_projection: [[0.0; 4]; 4], ..CAMERA };
+        assert_eq!(eye_of(&flat), None);
+    }
+
+    #[test]
+    fn a_glyph_grows_with_the_eyes_distance_and_a_fill_keeps_its_size() {
+        let vertex = |position: [f32; 3], center: [f32; 3]| -> WorldVertex {
+            [
+                position[0], position[1], position[2], center[0], center[1], center[2], 1.0, 1.0,
+                1.0, 1.0,
+            ]
+        };
+        let eye = Some([0.0; 3]);
+        // Past the native distance a vertex's offset from its centre scales
+        // with the distance over it; nearer it is left.
+        let far = vertex([1.0, 0.0, -80.0], [0.0, 0.0, -80.0]);
+        assert_eq!(grown(&far, eye), [2.0, 0.0, -80.0]);
+        let near = vertex([1.0, 0.0, -10.0], [0.0, 0.0, -10.0]);
+        assert_eq!(grown(&near, eye), [1.0, 0.0, -10.0]);
+        let fill = vertex([1.0, 0.0, -80.0], [1.0, 0.0, -80.0]);
+        assert_eq!(grown(&fill, eye), [1.0, 0.0, -80.0]);
+        assert_eq!(grown(&far, None), [1.0, 0.0, -80.0], "without an eye nothing grows");
+    }
+
+    #[test]
+    fn a_world_triangle_in_front_of_the_lens_is_drawn_and_one_behind_it_is_not() {
+        let at = |z: f32| -> Vec<WorldVertex> {
+            [[-1.0, -1.0], [1.0, -1.0], [0.0, 1.0]]
+                .map(|[x, y]| [x, y, z, x, y, z, 1.0, 1.0, 1.0, 1.0])
+                .to_vec()
+        };
+        let eye = eye_of(&CAMERA);
+        assert_eq!(tri_pixels(&CAMERA, AREA, &at(-3.0), eye).len(), 3);
+        assert!(tri_pixels(&CAMERA, AREA, &at(3.0), eye).is_empty());
+        // A triangle half behind the lens is cut at it: at least a triangle remains.
+        let across: Vec<WorldVertex> = vec![
+            [0.0, 0.0, -3.0, 0.0, 0.0, -3.0, 1.0, 1.0, 1.0, 1.0],
+            [1.0, 0.0, -3.0, 1.0, 0.0, -3.0, 1.0, 1.0, 1.0, 1.0],
+            [0.0, 0.0, 3.0, 0.0, 0.0, 3.0, 1.0, 1.0, 1.0, 1.0],
+        ];
+        assert!(tri_pixels(&CAMERA, AREA, &across, eye).len() >= 3);
+    }
 
     #[test]
     fn marks_project_straight_ahead_to_the_viewport_centre() {

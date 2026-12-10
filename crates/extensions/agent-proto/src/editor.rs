@@ -138,6 +138,8 @@ impl<'de> Deserialize<'de> for Mark {
             point: Option<[f32; 3]>,
             #[serde(default, deserialize_with = "present")]
             gizmo: Option<MarkGizmo>,
+            #[serde(default, deserialize_with = "present")]
+            placements: Option<MarkPlacements>,
             color: [f32; 3],
             style: Option<MarkStyle>,
             label: Option<String>,
@@ -152,14 +154,15 @@ impl<'de> Deserialize<'de> for Mark {
         }
 
         let fields = Fields::deserialize(deserializer)?;
-        let geometry = match (fields.object, fields.bounds, fields.point, fields.gizmo) {
-            (Some(id), None, None, None) => MarkGeometry::Object(id),
-            (None, Some(bounds), None, None) => MarkGeometry::Box(bounds),
-            (None, None, Some(point), None) => MarkGeometry::Point(point),
-            (None, None, None, Some(gizmo)) => MarkGeometry::Gizmo(gizmo),
+        let geometry = match (fields.object, fields.bounds, fields.point, fields.gizmo, fields.placements) {
+            (Some(id), None, None, None, None) => MarkGeometry::Object(id),
+            (None, Some(bounds), None, None, None) => MarkGeometry::Box(bounds),
+            (None, None, Some(point), None, None) => MarkGeometry::Point(point),
+            (None, None, None, Some(gizmo), None) => MarkGeometry::Gizmo(gizmo),
+            (None, None, None, None, Some(placements)) => MarkGeometry::Placements(placements),
             _ => {
                 return Err(serde::de::Error::custom(
-                    "mark needs exactly one of object, box, point or gizmo",
+                    "mark needs exactly one of object, box, point, gizmo or placements",
                 ));
             }
         };
@@ -182,6 +185,100 @@ pub enum MarkGeometry {
     Point([f32; 3]),
     /// The editor's transform gizmo, drawn by the game in world space.
     Gizmo(MarkGizmo),
+    /// The editor's placement markers, drawn by the game in world space.
+    Placements(MarkPlacements),
+}
+
+/// The most vertices of the fills, and of the glyphs, a
+/// [`PlacementGeometry`] carries (a triangle is three).
+pub const PLACEMENT_VERTICES_MAX: usize = 600_000;
+/// The most wire segments, all groups together, a [`PlacementGeometry`] carries.
+pub const PLACEMENT_SEGMENTS_MAX: usize = 300_000;
+/// The most wire groups a [`PlacementGeometry`] carries.
+pub const PLACEMENT_GROUPS_MAX: usize = 4096;
+
+/// One vertex of a placement triangle, as ten numbers: position (3), centre
+/// (3), colour (3) and straight alpha (1). A glyph grows with its distance
+/// from the eye about its centre (`scenario_edit::geometry::glyph_scale`); a
+/// vertex of geometry that keeps its size has its position as its centre.
+pub type PlacementVertex = [f32; 10];
+
+/// The placements' markers and volumes in world space, independent of any
+/// camera (what `scenario_edit::gameplay_view::pack_selection` packs). `rev`
+/// names the geometry. An entry with `rev` alone (no `geometry`) asks the
+/// game to keep drawing the geometry it holds for `rev`; a game that does
+/// not hold it refuses the entry by index, and the editor sends the geometry.
+/// The geometry travels when the marks change, never when the camera moves.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct MarkPlacements {
+    pub rev: u64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub geometry: Option<PlacementGeometry>,
+}
+
+/// A group of wire segments sharing one look.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct PlacementWires {
+    pub color: [f32; 3],
+    pub alpha: f32,
+    /// The core width, in pixels at 1080p.
+    pub width: f32,
+    pub segments: Vec<[[f32; 3]; 2]>,
+}
+
+/// The gameplay view's three batches, drawn in this order: translucent
+/// fills, wires, then glyphs.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct PlacementGeometry {
+    /// A triangle list.
+    pub fills: Vec<PlacementVertex>,
+    pub wires: Vec<PlacementWires>,
+    /// A triangle list.
+    pub glyphs: Vec<PlacementVertex>,
+}
+
+impl PlacementGeometry {
+    /// Whether it draws nothing.
+    pub fn is_empty(&self) -> bool {
+        self.fills.is_empty() && self.glyphs.is_empty() && self.wires.iter().all(|g| g.segments.is_empty())
+    }
+
+    /// Checks the counts, that every number is finite, and that every
+    /// colour and alpha is in 0 to 1.
+    pub fn check(&self) -> Result<(), String> {
+        for (name, list) in [("fills", &self.fills), ("glyphs", &self.glyphs)] {
+            if list.len() % 3 != 0 || list.len() > PLACEMENT_VERTICES_MAX {
+                return Err(format!(
+                    "placement {name} must be whole triangles, at most {PLACEMENT_VERTICES_MAX} vertices"
+                ));
+            }
+            let ok = |v: &PlacementVertex| {
+                v.iter().all(|n| n.is_finite()) && v[6..].iter().all(|n| (0.0..=1.0).contains(n))
+            };
+            if !list.iter().all(ok) {
+                return Err(format!("placement {name} need finite numbers and colours in 0..=1"));
+            }
+        }
+        let segments: usize = self.wires.iter().map(|g| g.segments.len()).sum();
+        if self.wires.len() > PLACEMENT_GROUPS_MAX || segments > PLACEMENT_SEGMENTS_MAX {
+            return Err(format!(
+                "placement wires are limited to {PLACEMENT_GROUPS_MAX} groups and {PLACEMENT_SEGMENTS_MAX} segments"
+            ));
+        }
+        let ok = |g: &PlacementWires| {
+            g.color.iter().chain([&g.alpha]).all(|n| (0.0..=1.0).contains(n))
+                && g.width.is_finite()
+                && g.width > 0.0
+                && g.segments.iter().flatten().flatten().all(|n| n.is_finite())
+        };
+        if !self.wires.iter().all(ok) {
+            return Err("placement wires need finite points, a positive width and colours in 0..=1".into());
+        }
+        Ok(())
+    }
 }
 
 /// The largest world length of a gizmo axis.
@@ -374,4 +471,50 @@ mod tests {
         );
     }
 
+    #[test]
+    fn a_placements_mark_round_trips_with_and_without_its_geometry() {
+        // The revision alone: keep what the game holds for it.
+        round_trip::<MarksParams>(json!({"marks": [{"placements": {"rev": 7}, "color": [1.0, 1.0, 1.0]}]}));
+        round_trip::<MarksParams>(json!({
+            "marks": [{
+                "placements": {
+                    "rev": 8,
+                    "geometry": {
+                        "fills": [[0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.5]],
+                        "wires": [{"color": [1.0, 0.0, 0.0], "alpha": 1.0, "width": 2.0,
+                                   "segments": [[[0.0, 0.0, 0.0], [1.0, 0.0, 0.0]]]}],
+                        "glyphs": []
+                    }
+                },
+                "color": [1.0, 1.0, 1.0]
+            }]
+        }));
+        let two = json!({"placements": {"rev": 1}, "point": [0, 0, 0], "color": [1, 1, 1]});
+        assert!(serde_json::from_value::<Mark>(two).is_err());
+        let unknown = json!({"placements": {"rev": 1, "camera": 3}, "color": [1, 1, 1]});
+        assert!(serde_json::from_value::<Mark>(unknown).is_err());
+    }
+
+    #[test]
+    fn placement_geometry_is_checked_for_triangles_finite_numbers_and_colours() {
+        let vertex = [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.5, 0.0, 1.0];
+        let tri = |v: PlacementVertex| PlacementGeometry { glyphs: vec![v; 3], ..Default::default() };
+        assert!(tri(vertex).check().is_ok());
+        let two = PlacementGeometry { fills: vec![vertex; 2], ..Default::default() };
+        assert!(two.check().unwrap_err().contains("whole triangles"));
+        let mut nan = vertex;
+        nan[0] = f32::NAN;
+        assert!(tri(nan).check().is_err());
+        let mut bright = vertex;
+        bright[6] = 2.0;
+        assert!(tri(bright).check().is_err());
+        let wire = |width: f32| PlacementGeometry {
+            wires: vec![PlacementWires { color: [1.0; 3], alpha: 1.0, width, segments: vec![[[0.0; 3], [1.0; 3]]] }],
+            ..Default::default()
+        };
+        assert!(wire(2.0).check().is_ok());
+        assert!(wire(0.0).check().is_err());
+        assert!(PlacementGeometry::default().is_empty());
+        assert!(!wire(2.0).is_empty());
+    }
 }

@@ -148,6 +148,105 @@ pub fn drawn_recently() -> bool {
         .is_some_and(|at| at.elapsed() < DREW_FOR)
 }
 
+/// Beyond this distance from the eye (world units) an editor glyph grows
+/// with the distance, so it keeps its size on screen (the Draft's rule,
+/// `scenario_edit::geometry::GLYPH_NATIVE_DISTANCE`).
+pub const EDITOR_GLYPH_DISTANCE: f32 = 40.0;
+
+/// How far towards the eye the editor's markers meet the scene's depth, in
+/// view depth (world units): more than [`crate::frame_graph::markers`]'s
+/// receiver bias, so a glyph standing on the floor and a volume's wire along
+/// a wall are not cut by rounding.
+pub const EDITOR_DEPTH_BIAS: f32 = 0.03;
+
+/// One vertex of an editor triangle: a world point, the centre it grows
+/// about with the eye's distance (its own position when it keeps its size)
+/// and a straight RGBA colour.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct EditorVertex {
+    pub position: [f32; 3],
+    pub center: [f32; 3],
+    pub colour: [f32; 4],
+}
+
+/// The editor's placement markers (docs/extensions/agent/agent-api-edit.md,
+/// "The placements mark"), in world space with no camera in them. The game
+/// publishes them with a lease ([`publish_editor`]); the frame graph draws
+/// them in each game view with that view's camera, merged into the marker
+/// stage, so they are depth-tested against the scene and the wires have the
+/// X-ray look behind it.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Editor {
+    /// Three vertices a face: the fills, then the glyphs.
+    pub tris: Vec<EditorVertex>,
+    /// Two vertices a line: the volumes' wires. A line is one pixel wide.
+    pub lines: Vec<Vertex>,
+}
+
+impl Editor {
+    pub fn is_empty(&self) -> bool {
+        self.tris.is_empty() && self.lines.is_empty()
+    }
+
+    /// A vertex's position seen from `eye`: pushed out from its centre as
+    /// the distance passes [`EDITOR_GLYPH_DISTANCE`].
+    pub fn grown(vertex: &EditorVertex, eye: [f32; 3]) -> [f32; 3] {
+        let d: [f32; 3] = std::array::from_fn(|i| vertex.center[i] - eye[i]);
+        let k = ((d[0] * d[0] + d[1] * d[1] + d[2] * d[2]).sqrt() / EDITOR_GLYPH_DISTANCE).max(1.0);
+        std::array::from_fn(|i| vertex.center[i] + (vertex.position[i] - vertex.center[i]) * k)
+    }
+
+    /// The faces and lines the pass draws for a view whose eye is `eye`.
+    pub fn batch_for(&self, eye: [f32; 3]) -> Batch {
+        Batch {
+            tris: self
+                .tris
+                .iter()
+                .map(|v| Vertex { position: Self::grown(v, eye), colour: v.colour })
+                .collect(),
+            lines: self.lines.clone(),
+            ..Batch::default()
+        }
+    }
+}
+
+static EDITOR: Mutex<Option<(Arc<Editor>, Instant)>> = Mutex::new(None);
+static EDITOR_DREW: Mutex<Option<Instant>> = Mutex::new(None);
+
+/// The editor markers the frame graph draws from now on, until `expires`
+/// (the editor's mark lease), in place of the last; none clears them.
+pub fn publish_editor(editor: Option<(Arc<Editor>, Instant)>) {
+    *EDITOR.lock().unwrap_or_else(|e| e.into_inner()) = editor.filter(|(e, _)| !e.is_empty());
+}
+
+/// The editor markers to draw at `now`, if the lease still holds.
+pub fn published_editor(now: Instant) -> Option<Arc<Editor>> {
+    EDITOR
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .as_ref()
+        .filter(|(_, expires)| now < *expires)
+        .map(|(editor, _)| Arc::clone(editor))
+}
+
+/// The frame graph recorded the editor markers for a view.
+pub fn note_editor_drawn() {
+    if cfg!(target_arch = "wasm32") {
+        return;
+    }
+    *EDITOR_DREW.lock().unwrap_or_else(|e| e.into_inner()) = Some(Instant::now());
+}
+
+/// Whether the frame graph recorded the editor markers within
+/// [`DREW_FOR`]: the window then leaves them out of its own line pass, so
+/// none is drawn twice (and none without depth).
+pub fn editor_drawn_recently() -> bool {
+    EDITOR_DREW
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .is_some_and(|at| at.elapsed() < DREW_FOR)
+}
+
 /// Whether the window's world-line pass leaves the marker lines out: the
 /// native renderer is on and this pass drew them a moment ago, so a line is
 /// never drawn twice. Anywhere the pass does not run (the switch off, a
@@ -496,5 +595,47 @@ mod tests {
         publish(Some(batch));
         publish(None);
         assert!(published().is_none());
+    }
+
+    fn corner(at: [f32; 3], centre: [f32; 3]) -> EditorVertex {
+        EditorVertex { position: at, center: centre, colour: [1.0, 0.5, 0.0, 0.25] }
+    }
+
+    #[test]
+    fn an_editor_glyph_grows_with_the_eyes_distance_and_a_fill_keeps_its_size() {
+        let eye = [0.0; 3];
+        let far = corner([1.0, 0.0, -80.0], [0.0, 0.0, -80.0]);
+        assert_eq!(Editor::grown(&far, eye), [2.0, 0.0, -80.0]);
+        let near = corner([1.0, 0.0, -10.0], [0.0, 0.0, -10.0]);
+        assert_eq!(Editor::grown(&near, eye), [1.0, 0.0, -10.0]);
+        let fill = corner([1.0, 0.0, -80.0], [1.0, 0.0, -80.0]);
+        assert_eq!(Editor::grown(&fill, eye), [1.0, 0.0, -80.0]);
+    }
+
+    #[test]
+    fn an_editor_batch_is_the_views_faces_and_lines() {
+        let editor = Editor {
+            tris: vec![corner([1.0, 0.0, -80.0], [0.0, 0.0, -80.0]); 3],
+            lines: vec![Vertex { position: [0.0; 3], colour: [1.0; 4] }, Vertex { position: [1.0; 3], colour: [1.0; 4] }],
+        };
+        let batch = editor.batch_for([0.0; 3]);
+        assert_eq!((batch.tris.len(), batch.lines.len()), (3, 2));
+        assert_eq!(batch.tris[0].position, [2.0, 0.0, -80.0], "grown for this eye");
+        assert_eq!(batch.tris[0].colour, [1.0, 0.5, 0.0, 0.25]);
+        assert_eq!(editor.batch_for([0.0, 0.0, -80.0]).tris[0].position, [1.0, 0.0, -80.0], "at the glyph: its own size");
+    }
+
+    #[test]
+    fn the_editor_markers_are_read_back_until_their_lease_ends() {
+        let editor = Arc::new(Editor { tris: vec![corner([0.0; 3], [0.0; 3]); 3], lines: Vec::new() });
+        let now = Instant::now();
+        publish_editor(Some((Arc::clone(&editor), now + Duration::from_secs(1))));
+        assert_eq!(published_editor(now).as_deref(), Some(&*editor));
+        assert!(published_editor(now + Duration::from_secs(1)).is_none(), "the lease ended");
+        publish_editor(Some((Arc::new(Editor::default()), now + Duration::from_secs(1))));
+        assert!(published_editor(now).is_none(), "nothing to draw clears it");
+        publish_editor(Some((editor, now + Duration::from_secs(1))));
+        publish_editor(None);
+        assert!(published_editor(now).is_none());
     }
 }

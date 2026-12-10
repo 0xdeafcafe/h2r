@@ -7063,3 +7063,50 @@ fn the_pictures_markers_are_made_for_the_pictures_camera() {
     marks.refresh(&app, &camera, [640, 480]);
     assert_ne!(marks.prims(), near.as_slice(), "a moved camera makes them again");
 }
+
+/// The game draws the markers and volumes with its own camera and depth
+/// (`play::presence::placements`): Studio packs them in world space, made
+/// again only when the marks change (never for a camera move), and while the
+/// game draws them it makes no screen shapes and keeps the pick targets.
+#[test]
+fn the_placements_markers_for_the_game_are_made_for_the_marks_not_the_camera() {
+    let t = Temp::new("picture-placements");
+    let mut app = app(&t);
+    let mut marks = crate::viewport::picture_marks::PictureMarks::default();
+    let mut camera = *app.session.camera();
+    marks.refresh(&app, &camera, [640, 480]);
+    let first = marks.placed().expect("the markers are packed").clone();
+    assert!(!first.geometry.is_empty(), "the fixture has placements to draw");
+    assert!(first.geometry.check().is_ok(), "what the game accepts");
+
+    let anchor = marks.index().first().expect("the fixture has placements").anchor();
+    camera.target = anchor;
+    camera.distance = 8.0;
+    marks.refresh(&app, &camera, [640, 480]);
+    assert!(!marks.prims().is_empty(), "without a game that draws them, Studio's own shapes");
+    assert!(std::sync::Arc::ptr_eq(marks.placed().unwrap(), &first), "a camera move leaves them as they were");
+
+    // The game takes them: no shapes, no per-move work, the picks stay.
+    marks.set_game_draws(true);
+    marks.refresh(&app, &camera, [640, 480]);
+    assert!(marks.prims().is_empty());
+    camera.target = [anchor[0] + 1.0, anchor[1], anchor[2]];
+    marks.refresh(&app, &camera, [640, 480]);
+    assert!(marks.prims().is_empty());
+    let batches = &marks.projected().batches;
+    assert!(
+        batches.glyphs.len() + batches.wires.len() + batches.fills.len() > 0,
+        "hover and pick keep their projection"
+    );
+    assert!(std::sync::Arc::ptr_eq(marks.placed().unwrap(), &first));
+
+    // A new selection changes how a placement draws: a new revision.
+    app.dispatch(Action::Select(Some((BlockKind::Weapons, 0))));
+    marks.refresh(&app, &camera, [640, 480]);
+    assert!(marks.placed().unwrap().rev > first.rev);
+
+    // And Studio's own shapes are back as soon as the game stops drawing.
+    marks.set_game_draws(false);
+    marks.refresh(&app, &camera, [640, 480]);
+    assert!(!marks.prims().is_empty());
+}
