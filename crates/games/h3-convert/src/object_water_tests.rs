@@ -1,4 +1,4 @@
-//! The water values of a biped or crate (docs/games/h3/objects.md,
+//! The water values of a biped, crate, scenery, machine, weapon or equipment (docs/games/h3/objects.md,
 //! "Buoyancy").
 
 use map::FourCC;
@@ -68,13 +68,21 @@ fn a_physics_body_gives_the_box_the_centre_and_the_mass() {
     assert!(water_of(2, &WaterBody { max: body.min, ..body.clone() }, &DRAG).is_none(), "no height");
 }
 
-/// A `bloc` and a `bipd` carry the values in their extension with the bit,
-/// at the offsets the sim reads (`h3_sim::water`).
+/// A `bloc`, `bipd`, `scen`, `mach`, `weap` and `eqip` carry the values in
+/// their extension with the bit, at the offsets the sim reads
+/// (`h3_sim::water`).
 #[test]
-fn the_values_land_in_the_extension_of_a_bloc_and_a_bipd() {
+fn the_values_land_in_the_extension_of_each_group_with_an_area() {
     let body = cube(3.0f32.sqrt(), [0.0, 0.0, 1.0], "wood".into());
     let w = water_of(2, &body, &DRAG).unwrap();
-    for (group, flags_at, size) in [(b"bloc", 0xc4u32, 0x100u32), (b"bipd", 0x360, 0x39c)] {
+    for (group, flags_at, size) in [
+        (b"bloc", 0xc4u32, 0x100u32),
+        (b"bipd", 0x360, 0x39c),
+        (b"scen", 0xc8, 0x104),
+        (b"mach", 0x13c, 0x178),
+        (b"weap", 0x364, 0x3a0),
+        (b"eqip", 0x140, 0x17c),
+    ] {
         let d = Defs::builtin().group(FourCC(*group)).unwrap();
         assert_eq!(d.size, size);
         let mut r = defs::default_record(d);

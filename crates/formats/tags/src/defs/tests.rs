@@ -1084,6 +1084,14 @@ fn the_bipd_extension_is_past_every_retail_byte() {
     check_h3_extension(b"bipd", 0x314, 0x39c, ("jump_velocity", Val::Float(0.75)), ("gravity_scale", Val::Float(0.15)));
 }
 
+/// `scen`'s extension, `0xc4..0x104`, and `eqip`'s, `0x13c..0x17c`: the
+/// water values (docs/games/h3/objects.md, "Buoyancy").
+#[test]
+fn the_scen_and_eqip_extensions_are_past_every_retail_byte() {
+    check_h3_extension(b"scen", 0xc4, 0x104, ("flags", Val::Flags(1)), ("water_density", Val::Float(0.5)));
+    check_h3_extension(b"eqip", 0x13c, 0x17c, ("powerup_type", Val::Int(2)), ("water_density", Val::Float(0.5)));
+}
+
 /// `bloc`'s extension, `0xc0..0x100`: the water values
 /// (docs/games/h3/objects.md, "Buoyancy").
 #[test]
@@ -1142,11 +1150,11 @@ fn the_matg_extension_is_past_every_retail_byte() {
     check_h3_extension(b"matg", 0x284, 0x304, ("english_index_count", Val::Int(5)), ("h3_stun_movement_penalty", Val::Float(0.8)));
 }
 
-/// `weap`'s Halo 3 extension, `0x31c..0x364` (docs/games/h3/weapon-sim.md,
+/// `weap`'s Halo 3 extension, `0x31c..0x3a0` (docs/games/h3/weapon-sim.md,
 /// "The extension bytes").
 #[test]
 fn the_weap_extension_is_past_every_retail_byte() {
-    check_h3_extension(b"weap", 0x31c, 0x364, ("turn_on_time", Val::Float(0.5)), ("h3_weapon_type", Val::Enum(7)));
+    check_h3_extension(b"weap", 0x31c, 0x3a0, ("turn_on_time", Val::Float(0.5)), ("h3_weapon_type", Val::Enum(7)));
 }
 
 /// `proj`'s Halo 3 extension, `0x1a4..0x1ec`.
@@ -1310,7 +1318,7 @@ fn a_halo3_built_root_always_has_its_extension() {
 /// (docs/engine/sim-objects/devices.md).
 #[test]
 fn the_device_extensions_are_past_every_retail_byte() {
-    for (group, retail, size, beside) in [(b"mach", 0x134, 0x13c, "machine_flags"), (b"ctrl", 0x140, 0x148, "control_trigger")] {
+    for (group, retail, size, beside) in [(b"mach", 0x134, 0x178, "machine_flags"), (b"ctrl", 0x140, 0x148, "control_trigger")] {
         let def = Defs::builtin().group(FourCC(*group)).unwrap();
         assert_eq!((def.retail, def.size), (Some(retail), size));
         let f = def.field("h3_device_flags").unwrap();

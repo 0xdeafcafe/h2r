@@ -724,20 +724,44 @@ pub struct Eqip {
     pub powerup_time: f32,
     /// `+0x134`
     pub pickup_sound: TagRef<AnyGroup>,
+    /// `+0x13c`
+    pub extension_signature: u32,
+    /// `+0x140`
+    pub h3_water_flags: u32,
+    /// `+0x144`
+    pub water_density: f32,
+    /// `+0x148`
+    pub water_drag: [f32; 3],
+    /// `+0x154`
+    pub water_box_min: [f32; 3],
+    /// `+0x160`
+    pub water_box_max: [f32; 3],
+    /// `+0x16c`
+    pub water_center_of_mass: [f32; 3],
+    /// `+0x178`
+    pub water_mass: f32,
 }
 
 impl Decode for Eqip {
-    const SIZE: u32 = 0x13c;
+    const SIZE: u32 = 0x17c;
 
     #[allow(unused_variables)]
     fn decode(r: &dyn TagBytes, at: u32) -> Result<Self, Fault> {
-        let b = bytes(r, at, Self::SIZE)?;
+        let b = extended(r, at, 0x13c, Self::SIZE)?;
         Ok(Self {
             item: Item::decode(r, at + 0x0)?,
             powerup_type: i16_at(&b, 0x12c),
             grenade_type: i16_at(&b, 0x12e),
             powerup_time: f32_at(&b, 0x130),
             pickup_sound: TagRef::new(u32_at(&b, 0x138)),
+            extension_signature: u32_at(&b, 0x13c),
+            h3_water_flags: u32_at(&b, 0x140),
+            water_density: f32_at(&b, 0x144),
+            water_drag: std::array::from_fn(|k| f32_at(&b, 0x148 + 4 * k)),
+            water_box_min: std::array::from_fn(|k| f32_at(&b, 0x154 + 4 * k)),
+            water_box_max: std::array::from_fn(|k| f32_at(&b, 0x160 + 4 * k)),
+            water_center_of_mass: std::array::from_fn(|k| f32_at(&b, 0x16c + 4 * k)),
+            water_mass: f32_at(&b, 0x178),
         })
     }
 }
@@ -3581,10 +3605,24 @@ pub struct Weap {
     pub h3_triggers: Vec<WeapH3Triggers>,
     /// `+0x35c`
     pub h3_barrels: Vec<WeapH3Barrels>,
+    /// `+0x364`
+    pub h3_water_flags: u32,
+    /// `+0x368`
+    pub water_density: f32,
+    /// `+0x36c`
+    pub water_drag: [f32; 3],
+    /// `+0x378`
+    pub water_box_min: [f32; 3],
+    /// `+0x384`
+    pub water_box_max: [f32; 3],
+    /// `+0x390`
+    pub water_center_of_mass: [f32; 3],
+    /// `+0x39c`
+    pub water_mass: f32,
 }
 
 impl Decode for Weap {
-    const SIZE: u32 = 0x364;
+    const SIZE: u32 = 0x3a0;
 
     #[allow(unused_variables)]
     fn decode(r: &dyn TagBytes, at: u32) -> Result<Self, Fault> {
@@ -3683,6 +3721,13 @@ impl Decode for Weap {
             clang_effect: TagRef::new(u32_at(&b, 0x350)),
             h3_triggers: block::<WeapH3Triggers>(r, &b, 0x354)?,
             h3_barrels: block::<WeapH3Barrels>(r, &b, 0x35c)?,
+            h3_water_flags: u32_at(&b, 0x364),
+            water_density: f32_at(&b, 0x368),
+            water_drag: std::array::from_fn(|k| f32_at(&b, 0x36c + 4 * k)),
+            water_box_min: std::array::from_fn(|k| f32_at(&b, 0x378 + 4 * k)),
+            water_box_max: std::array::from_fn(|k| f32_at(&b, 0x384 + 4 * k)),
+            water_center_of_mass: std::array::from_fn(|k| f32_at(&b, 0x390 + 4 * k)),
+            water_mass: f32_at(&b, 0x39c),
         })
     }
 }

@@ -203,7 +203,7 @@ update applies the behaviours the bits name on top of the type's physics
 
 A `mach` or `ctrl` converted from Halo 3 has the whole root: Halo 2's
 retail layout, then an extension of two words opened by the signature
-`h2ex` (`mach` `0x134..0x13c`, `ctrl` `0x140..0x148`). A Halo 2 or Halo 1
+`h2ex` (`mach` `0x134..0x178`, `ctrl` `0x140..0x148`). A Halo 2 or Halo 1
 device keeps its retail root (`0x134`, `0x140`). Design:
 [devices.md](../../engine/sim-objects/devices.md).
 

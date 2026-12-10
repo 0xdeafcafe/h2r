@@ -1,9 +1,9 @@
-//! What a Halo 3 biped or crate floats on (docs/games/h3/objects.md,
+//! What a Halo 3 biped, crate, scenery, machine, weapon or equipment floats on (docs/games/h3/objects.md,
 //! "Buoyancy"): the object header's `water_density` class (`+0x1b`, the same
 //! byte on every object group, V: `h3_map` `defs/*.txt`), the heaviest rigid
 //! body of its physics model (or, with none, the cube inscribed in its
 //! bounding sphere) and the water drag of the body's material, written into
-//! the engine extension area of the converted `bipd` and `bloc`.
+//! the engine extension area of the converted `bipd`, `bloc`, `scen`,
 //!
 //! The class is read as a vehicle's is ([`crate::vehicles::water_class_value`]):
 //!
@@ -110,7 +110,7 @@ pub fn water<R: Read + Seek>(
 }
 
 /// Writes the extension area's water fields and the `buoyant` bit into a
-/// `bipd` or `bloc` record.
+/// `bipd`, `bloc`, `scen`, `mach`, `weap` or `eqip` record.
 pub fn write_area(r: &mut Record, w: &Water) -> Result<()> {
     let mut put = |path: &str, v: Val| r.set(path, v).map_err(|e| invalid(format!("{path}: {e}")));
     put("water_density", Val::Float(w.density))?;

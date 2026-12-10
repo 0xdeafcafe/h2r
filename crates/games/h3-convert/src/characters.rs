@@ -319,7 +319,7 @@ pub fn convert_spartan<R: Read + Seek>(set: &mut MapSet<R>, prefix: &str, halo2:
 /// [`convert_spartan`] for any multiplayer player character `p` (the
 /// Spartan, the Elite): the same chain from its own tags.
 pub fn convert_player<R: Read + Seek>(set: &mut MapSet<R>, prefix: &str, halo2: &[String], p: &Player) -> Result<Spartan> {
-    convert_player_with(set, prefix, halo2, p, None)
+    convert_player_with(set, prefix, halo2, p, None, None)
 }
 
 /// [`convert_player`], storing each sound the biped's material effects
@@ -331,6 +331,7 @@ pub fn convert_player_with<R: Read + Seek>(
     halo2: &[String],
     p: &Player,
     sounds: Option<&mut crate::arsenal::Sounds<'_, R>>,
+    particles: Option<&[h1_objects::particles::ParticleShader]>,
 ) -> Result<Spartan> {
     let mut losses = Vec::new();
     let mut materials = BTreeSet::new();
@@ -377,7 +378,7 @@ pub fn convert_player_with<R: Read + Seek>(
         losses.push((bipd_key.clone(), "eviction_melee_damage: Halo 2's unit has no such slot".to_owned()));
     }
     let refs: Vec<(FourCc, H3Id)> = named.iter().map(|(_, _, id)| (FourCc::new("jpt!").expect("fourcc"), *id)).collect();
-    let damage = crate::arsenal::convert_refs(set, prefix, halo2, None, &bipd_key, &refs);
+    let damage = crate::arsenal::convert_refs(set, prefix, halo2, None, &bipd_key, &refs, particles);
     losses.extend(damage.losses);
     materials.extend(damage.materials);
     for ((h2, h3, _), k) in named.iter().zip(&damage.keys) {
@@ -393,7 +394,7 @@ pub fn convert_player_with<R: Read + Seek>(
     let root = set.main.read_typed(bipd)?.root;
     match crate::arsenal::reference(&root, "material_effects", "foot") {
         Ok(Some(f)) => {
-            let c = crate::arsenal::convert_refs(set, prefix, halo2, sounds, &bipd_key, &[(FourCc::new("foot").expect("fourcc"), f)]);
+            let c = crate::arsenal::convert_refs(set, prefix, halo2, sounds, &bipd_key, &[(FourCc::new("foot").expect("fourcc"), f)], particles);
             losses.extend(c.losses);
             materials.extend(c.materials);
             tags.extend(c.tags);
