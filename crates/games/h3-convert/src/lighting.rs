@@ -144,9 +144,17 @@ pub fn sky_sun<R: Read + Seek>(set: &mut MapSet<R>, scnr: &Struct, bsp: usize) -
     let Some(render) = refs.render else {
         return Ok(Err(format!("sky {sky}'s model has no render model")));
     };
+    Ok(model_sun(set, render)?.map(|(direction, colour)| SkySun { sky, direction, colour }).map_err(|why| format!("sky {sky}: {why}")))
+}
+
+/// The sun a sky's render model `render` names ([`sun_of`] over its
+/// `sky_lights`): the unit direction towards it and its colour. The
+/// sky's lightmap bundle ([`sky_sun`]) and its converted `sky ` tag
+/// ([`crate::objects::sky_root_with_sun`]) take the same one.
+pub fn model_sun<R: Read + Seek>(set: &mut MapSet<R>, render: TagId) -> Result<std::result::Result<([f32; 3], [f32; 3]), String>> {
     let mode = set.main.read_typed(render)?;
     let lights = mode.root.block("sky_lights").unwrap_or_default().iter().map(SkyLight::read).collect::<Result<Vec<_>>>()?;
-    Ok(sun_of(&lights).map(|(direction, colour)| SkySun { sky, direction, colour }).map_err(|why| format!("sky {sky}: {why}")))
+    Ok(sun_of(&lights))
 }
 
 fn float(s: &Struct, name: &str) -> Result<f32> {

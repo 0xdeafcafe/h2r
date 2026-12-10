@@ -1208,14 +1208,59 @@ pub fn convert_object_with<R: Read + Seek>(
 /// (the sky's translation is that scale times the camera position, E
 /// `0x0003ebd0`: Halo 3's sky object stands where it was built, so it stays
 /// put), the fallback object-lighting colour, no fog (the level's fog is
-/// the scenario's authored atmosphere), no lights.
+/// the scenario's authored atmosphere), no lights ([`sky_root_with_sun`]
+/// adds the sun).
 pub fn sky_root(model: TagId, fallback: [f32; 3]) -> Result<Block> {
+    sky_root_with_sun(model, fallback, None)
+}
+
+/// The flags of a sky light's parameters: the value on 49 of 91 retail
+/// Halo 2 skies (`h1_assets::sky::convert::LIGHT_FLAGS` writes the same).
+const SKY_LIGHT_FLAGS: i64 = 15;
+
+/// The yaw and pitch (radians) of the unit vector towards a sun, as a
+/// `sky ` light stores its direction (`sky_light::sun::to_sun` is the
+/// inverse), and its colour scaled so its brightest channel is 1: Halo 3's
+/// is `intensity * solid_angle`, a radiance; a Halo 2 sky light's colour is
+/// a hue, the renderers take the brightness from their own dials. `None`
+/// for a direction with no length or a colour with no light.
+pub fn sky_light_of(direction: [f32; 3], colour: [f32; 3]) -> Option<(f32, f32, [f32; 3])> {
+    let [x, y, z] = direction;
+    let len = (x * x + y * y + z * z).sqrt();
+    let peak = colour.iter().copied().fold(0.0f32, f32::max);
+    if !(len.is_finite() && len > 1e-4 && peak.is_finite() && peak > 0.0) || colour.iter().any(|c| *c < 0.0) {
+        return None;
+    }
+    Some((y.atan2(x), (z / len).clamp(-1.0, 1.0).asin(), colour.map(|c| c / peak)))
+}
+
+/// [`sky_root`] with the sun the sky's render model names
+/// ([`crate::lighting::model_sun`]: the unit direction towards it and its
+/// colour) as the sky's one light. Halo 2's no-bake lighting
+/// (`level_world::sky_sun`), the live sun, the Sun Glare and the clouds
+/// read the sun from the `sky ` tag's first light with parameters, so a
+/// converted sky that names none there leaves the level with no sun until
+/// a lightmap bundle supplies one.
+pub fn sky_root_with_sun(model: TagId, fallback: [f32; 3], sun: Option<([f32; 3], [f32; 3])>) -> Result<Block> {
     let d = def(b"sky ");
     let mut r = defs::default_record(d);
     set(&mut r, "model", Val::tag(FourCC(*b"mode"), model))?;
     set(&mut r, "model_scale", Val::Float(1.0))?;
     set(&mut r, "camera_translation_scale", Val::Float(0.0))?;
     set(&mut r, "fallback_color", Val::floats(&fallback))?;
+    if let Some((yaw, pitch, colour)) = sun.and_then(|(d, c)| sky_light_of(d, c)) {
+        let ldef = d.child("lights").ok_or_else(|| invalid("the sky definition has no lights"))?;
+        let pdef = ldef.child("parameters").ok_or_else(|| invalid("the sky light has no parameters"))?;
+        let mut light = defs::default_record(ldef);
+        set(&mut light, "yaw", Val::Float(yaw))?;
+        set(&mut light, "pitch", Val::Float(pitch))?;
+        let mut p = defs::default_record(pdef);
+        set(&mut p, "flags", Val::Int(SKY_LIGHT_FLAGS))?;
+        set(&mut p, "color", Val::floats(&colour))?;
+        set(&mut p, "power", Val::Float(1.0))?;
+        set(&mut light, "parameters", Val::Block(vec![p]))?;
+        set(&mut r, "lights", Val::Block(vec![light]))?;
+    }
     built(d, &r)
 }
 
@@ -1248,7 +1293,16 @@ pub fn convert_sky<R: Read + Seek>(set: &mut MapSet<R>, id: H3Id, prefix: &str, 
     let key = TagKey::new(FourCC(*b"sky "), source.path.clone());
     let mut refs = Refs::new();
     let model_id = refs.id(&strips_key);
-    let root = sky_root(model_id, fallback)?;
+    // The sky's sun, the lightmap bundle's: a sky that names none keeps no
+    // light and says why.
+    let sun = match crate::lighting::model_sun(set, render)? {
+        Ok(sun) => Some(sun),
+        Err(why) => {
+            losses.push((key.clone(), format!("{what}: no sun on the converted sky ({why}); the level's sun comes from a lightmap bundle alone")));
+            None
+        }
+    };
+    let root = sky_root_with_sun(model_id, fallback, sun)?;
     let materials = m.materials.iter().map(|x| x.key.clone()).collect();
     Ok(Object { key: key.clone(), tags: vec![Out { key, root, raw: Vec::new(), refs }, mode], materials, losses })
 }

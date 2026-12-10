@@ -97,7 +97,9 @@ Hull faces wind counter-clockwise seen from outside. The convex radius (Havok's 
 
 ### The sky
 
-Halo 2's sky draw draws every part as a strip, so the sky's model is a second `mode` with `ModelOptions::strips`. Its camera translation scale is 0 (translation is that scale times camera position, E `0x0003ebd0`): Halo 3's sky stands where built. The fallback colour (`sky +0x34`, E `0x000d1a30`) is authored in `content/halo3/levels/<stem>.toml` `[sky] fallback_color`. The level's fog stays authored ([scenario.md](scenario.md), "Fog and the structure").
+Halo 2's sky draw draws every part as a strip, so the sky's model is a second `mode` with `ModelOptions::strips`. Its camera translation scale is 0 (translation is that scale times camera position, E `0x0003ebd0`): Halo 3's sky stands where built.
+
+Its one light is the sun the sky's render model names (`sky_lights`' last element, [dynamic-lighting.md](dynamic-lighting.md#the-sun); `sky_root_with_sun`), which Halo 2's no-bake lighting, the live sun, the Sun Glare and the clouds read. The fallback colour (`sky +0x34`, E `0x000d1a30`) is authored in `content/halo3/levels/<stem>.toml` `[sky] fallback_color`. The level's fog stays authored ([scenario.md](scenario.md), "Fog and the structure").
 
 Every sky material on Guardian and Valhalla is an `rmsh` of `shaders\shader` that the standard family draws, so each part names its stored shader and draws through the family's sky stage, not Halo 2's layer 15:
 
@@ -230,6 +232,8 @@ Rolled up in [import.md](import.md), "What's left".
 - That a `phmo`'s shapes are in world units, the `coll`'s: `disc_guardian_physics_only_objects_build_collision_inside_their_bounds` checks each piece lies within the object's bounding reach; written, not yet run. No converted graph of an object has been seen to play.
 - The sky's look against a Halo 3 capture: the stored parts' colour, blend order and atmosphere in game; whether camera translation 0 suits Guardian.
 - The probe at the sky's origin for a sky part with no vertex colour (**S**).
+- Valhalla's horizon: its inscatter tends to (0.69, 0.71, 1.08) before the exposure, `0.66943 * 2^stops` of 1.6 to 3.8 at Guardian's stops, so the dome's brightest band clamps to white at the LDR target (`h3_to_screen`); the retail highlight roll-off (bloom, the HDR target's range) is not drawn ([materials.md](materials.md), "To the screen"). Whether retail's frame is as white there needs a Halo 3 capture.
+- Painted cloud layers and the repo's volumetric clouds on a Halo 3 level: the level's `[clouds]` lists no painted layers (`painted_clouds` names tags of the converted map), so the volumetric layer covers every elevation and the sky model's own cloud meshes draw whole beneath it.
 - `two_detail_overlay`'s alpha: the ucode's `oC0.w` multiplies a previous scalar the disassembly does not show; taken as `oC1.w`'s, the mixed detail alpha times the overlay's.
 - Placement rotation order (Halo 3 yaw, pitch, roll written as Halo 2's).
 
