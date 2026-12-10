@@ -17,6 +17,7 @@
 
 pub mod bundles;
 pub mod day;
+pub mod draw_slots;
 pub mod exposure;
 pub mod exposure_stage;
 pub mod lights;

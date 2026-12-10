@@ -1394,6 +1394,8 @@ impl Transparents {
     pub fn encode(
         self,
         device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        uploads: &gfx::ring::SubmissionUploads,
         color: &wgpu::TextureView,
         depth: &wgpu::TextureView,
         stencil: bool,
@@ -1403,17 +1405,16 @@ impl Transparents {
             return (0, Box::new(|_| {}));
         }
         let (frame, offset, bytes) = self.frame;
-        let staged = wgpu::util::DeviceExt::create_buffer_init(
-            device,
-            &wgpu::util::BufferInitDescriptor { label: Some("h3 transparents view"), contents: &bytes, usage: wgpu::BufferUsages::COPY_SRC },
-        );
+        // The view block's bytes ride the submission's upload ring: no
+        // buffer a view.
+        let (staged, staged_at) = uploads.stage(device, queue, &bytes);
         let (color, depth) = (color.clone(), depth.clone());
         let Self { vertices, indices, draws, .. } = self;
         let size = bytes.len() as u64;
         (
             count,
             Box::new(move |encoder: &mut wgpu::CommandEncoder| {
-                encoder.copy_buffer_to_buffer(&staged, 0, &frame, offset, size);
+                encoder.copy_buffer_to_buffer(&staged, staged_at, &frame, offset, size);
                 fn keep<V>() -> wgpu::Operations<V> {
                     wgpu::Operations { load: wgpu::LoadOp::Load, store: wgpu::StoreOp::Store }
                 }

@@ -372,6 +372,15 @@ pub trait BipedHost {
         false
     }
 
+    /// Whether the collision queries meet the objects a placed biped must
+    /// not pass: vehicles, crates, bipeds and creatures, whether or not
+    /// their body state carries the in-world bit (bit 22) the retail ground
+    /// probe asks for, which a vehicle and a crate lack. [`step_host::object_clip`]
+    /// holds it for its queries only. The default has nothing to switch.
+    fn step_solid_objects(&mut self, on: bool) {
+        let _ = on;
+    }
+
     /// The nearest point of the level's structure and objects within
     /// `radius` of `center`, `None` when there is none. The sphere sweep of
     /// [`step_host`] is built on it.
@@ -514,6 +523,8 @@ pub(crate) mod fake {
         pub(crate) sourced: usize,
         /// Whether the surfaces the fake's rays find are an object's.
         pub(crate) objects: bool,
+        /// The values `step_solid_objects` was given, in order.
+        pub(crate) solid: Vec<bool>,
         /// The bipeds [`Fake::biped`] made.
         bodies: Vec<u32>,
         /// The stores the fake holds for a registered step.
@@ -821,6 +832,9 @@ pub(crate) mod fake {
         async fn step_source(&mut self, _: [f32; 3], _: [f32; 3]) -> Option<super::step_host::HitSource> {
             self.sourced += 1;
             Some(if self.objects { super::step_host::HitSource::Object(7) } else { super::step_host::HitSource::Structure })
+        }
+        fn step_solid_objects(&mut self, on: bool) {
+            self.solid.push(on);
         }
         async fn step_root_motion(&mut self, _: u32) -> Option<[f32; 3]> {
             self.root

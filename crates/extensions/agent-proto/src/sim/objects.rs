@@ -64,6 +64,16 @@ pub struct SimObject {
     /// The animation it is in (its manager's channels), when it has one.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub animation: Option<SimAnimation>,
+    /// The body's state word (`+4`) whole: bit 22 is what the step's
+    /// collision queries take an object by (`probe.move`'s `children`),
+    /// bit 0 hides it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub body_flags: Option<u32>,
+    /// Every game store's reading of the object, keyed by the report's name
+    /// (`{"h1": {"reconcile_adopted": 0, ...}}`), as `probe.move`'s `store`;
+    /// absent when no store holds state for it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub store: Option<serde_json::Value>,
 }
 
 /// An object's animation state, as its manager holds it: the graph (`jmad`

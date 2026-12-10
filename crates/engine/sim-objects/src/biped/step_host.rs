@@ -442,16 +442,20 @@ pub async fn object_clip<H: BipedHost>(host: &mut H, pill: &Pill, delta: [f32; 3
     if length(delta) < 1e-6 {
         return None;
     }
+    host.step_solid_objects(true);
     let (moved, stops) = slide_over(host, None, pill, delta).await;
-    for (hit, stop) in moved.hits.iter().zip(&stops) {
+    let mut found = false;
+    'hits: for (hit, stop) in moved.hits.iter().zip(&stops) {
         let reach = scale(hit.normal, -(pill.radius + 0.05));
         for centre in if stop.bottom == stop.top { vec![stop.bottom] } else { vec![stop.bottom, stop.top] } {
             if let Some(HitSource::Object(_)) = host.step_source(centre, reach).await {
-                return Some(moved);
+                found = true;
+                break 'hits;
             }
         }
     }
-    None
+    host.step_solid_objects(false);
+    found.then_some(moved)
 }
 
 /// The kept ground normal: the object's contact normal word of the biped
@@ -1858,6 +1862,15 @@ mod tests {
             host.set_motion(object, &m);
             Step::Ran
         }
+    }
+
+    #[test]
+    fn the_object_clip_holds_the_solid_objects_for_its_queries_only() {
+        let (mut f, o) = standing(pill::SKIN);
+        f.boxes = Some(vec![([-50.0, -50.0, -1.0], [50.0, 50.0, 0.0])]);
+        let prepared = block_on(prepare(&mut f, o)).unwrap();
+        block_on(object_clip(&mut f, &prepared.pill.unwrap(), [0.0, 1.0, 0.0]));
+        assert_eq!(f.solid, [true, false], "on for the slide and its classification, off after");
     }
 
     fn walks_into_a_wall(objects: bool) -> ([f32; 3], [f32; 3]) {
