@@ -110,6 +110,8 @@ pub(super) fn draw(
         .iter()
         .map(|&(part, _)| part)
         .filter(|(owner, _)| owners.contains(owner))
+        // Halo 2's water is the water renderer's (`native_water_h2`).
+        .filter(|key| !ready.h2_water_parts.contains(key))
         .filter(|key| {
             // The world's indices are 32-bit already; only the owner's
             // number rides the scene's 16-bit `LayerOwner`.

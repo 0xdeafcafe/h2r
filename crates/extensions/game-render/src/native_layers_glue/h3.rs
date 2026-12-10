@@ -85,7 +85,7 @@ impl Stage for H3TransparentStage {
     }
 }
 
-/// The BSP's Halo 3 water (docs/engine/native-render/water.md,
+/// The BSP's water, Halo 3's or Halo 2's (docs/engine/native-render/water.md,
 /// "Drawing"): the sorted list's first stage, so the water is over the
 /// opaque world and under every transparent the list sorts. It reports
 /// its mirror planes, so under Planar and Full the frame graph draws the
@@ -126,7 +126,14 @@ impl Stage for H3WaterStage {
         let guard = self.ready.gpu();
         let Some(gpu) = guard.as_ref() else { return nothing() };
         let mode = native_render::water::Mode::of(native_render::options::reflections());
-        let Some((draws, commands)) = h3_render::water::draw(gpu, t, view, water_time(), mode, &|_| true) else {
+        // The level's water is one game's: Halo 2's adapter where the load
+        // lifted its water parts, else Halo 3's.
+        let drawn = if self.ready.h2_water_parts.is_empty() {
+            h3_render::water::draw(gpu, t, view, water_time(), mode, &|_| true)
+        } else {
+            crate::native_water_h2::draw(gpu, t, view, water_time(), mode, &|_| true)
+        };
+        let Some((draws, commands)) = drawn else {
             return nothing();
         };
         drop(guard);
