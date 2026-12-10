@@ -68,6 +68,7 @@ An object model's material (`h3_convert::model::read`: placed scenery, weapons a
 | Piece | Rule |
 |---|---|
 | Part | a part whose material is a stored Halo 3 shader leaves the item walk (`first_person_items::Native`, `ModelPart.native` by `native_objects_glue::is_family`) |
+| Parts the pass does not draw | only the standard family draws on an object; a halogram part is named once at its model's load (`halo 3 part not drawn`) and the frame leaves it out as Halo 3's (`H3Objects::unsupported`), never handing it to the Halo 1 family |
 | Vertices | the game's stream formats read to `h3::objects::ObjectVertex` (position, tangent frame, texture coordinate, up to four nodes and weights; `h3::objects::vertices`) |
 | Skinning | each vertex blends its nodes' palette rows by weight (`object.wgsl`, `vs_object`); a rigid part has one node at weight 1 |
 | Maps | the level's texture pack, installed with the bundle (`h3::objects::install_level`); a material's group is made at its first draw in a level |
