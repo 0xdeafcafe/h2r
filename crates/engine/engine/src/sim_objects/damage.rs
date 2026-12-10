@@ -41,6 +41,31 @@ pub fn damage_report(g: &Guest, report: u32, victim: u32) {
     }
 }
 
+/// With the `damage` log at debug: a depleting report names the guest
+/// functions that led to it (`esp` at `d9640`'s entry), so a death no
+/// gameplay reason explains can be traced to its caller.
+pub fn trace_depleting(g: &Guest, esp: u32, report: u32, victim: u32) {
+    if !logging::enabled!(target: "damage", logging::Level::DEBUG) {
+        return;
+    }
+    if ::sim_objects::damage::damage(mem(g), report, Datum(victim)).is_ok_and(|d| d.depleting()) {
+        logging::debug!(target: "damage", "depleting damage to {victim:#010x}; return addresses on the guest stack: {:x?}", callers(g, esp));
+    }
+}
+
+/// The words on the guest stack (from `esp`, 256 of them) that read as
+/// return addresses: in `.text` and just after a `call rel32` (`e8`). A
+/// scan, not a frame walk: a stale word can show, but the chain of
+/// callers that reached the damage is there, nearest first.
+fn callers(g: &Guest, esp: u32) -> Vec<u32> {
+    const TEXT: std::ops::Range<u32> = 0x0001_2000..0x0036_8000;
+    (0..256u32)
+        .filter_map(|i| g.u32(esp.wrapping_add(4 * i)).ok())
+        .filter(|&a| TEXT.contains(&a) && g.u8(a.wrapping_sub(5)).is_ok_and(|b| b == 0xe8))
+        .take(16)
+        .collect()
+}
+
 /// `PLAYER_KILLED` (`15ce70`) is about to credit a kill; `esp` is at its
 /// entry: attacker player `[esp+4]`, victim player `[esp+8]`, the packed
 /// damage code in `[esp+10]`'s low byte. Record the `Kill` event.

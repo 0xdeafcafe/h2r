@@ -572,7 +572,7 @@ fn enter(cpu: &mut CpuAbi, ctx: &mut ExecCtx, pc: u32) -> Result<TransferAbi, Gu
 const LOCATION_MAKE: Point = Point::new("EFFECT_LOCATION_MAKE", 0x0017_85c0, Sig::Opaque, "docs/extensions/agent/agent-api-world.md");
 /// The datum free `0x16ba40` (`eax` handle, `edx` the pool), watched for
 /// the effect locations array.
-const DATUM_FREE: Point = Point::new("EFFECT_LOCATION_FREE", 0x0016_ba40, Sig::Opaque, "docs/extensions/agent/agent-api-world.md");
+const DATUM_FREE: Point = Point::new("datum_delete", 0x0016_ba40, Sig::Opaque, "docs/extensions/agent/agent-api-world.md");
 /// The effect locations array's pointer.
 const LOCATIONS_POOL: u32 = 0x004e_a938;
 
