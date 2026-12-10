@@ -84,7 +84,14 @@ impl Converter<'_> {
                 let bm = h1_map::bitmap::Bitmap::read(self.h1, self.h1_tag(id)?)?;
                 let widths: Vec<u16> = bm.images.iter().map(|i| i.width).collect();
                 let (first, count) = p.sequence_range();
-                particles::sprite_scale(&bm.sequences, &widths, first, count, draw.pixel_scale)
+                particles::sprite_scale(
+                    &bm.sequences,
+                    &widths,
+                    first,
+                    count,
+                    draw.pixel_scale,
+                    p.flags & particles::RANDOM_FIRST_FRAME != 0,
+                )
             }
             None => 1.0,
         };
