@@ -146,7 +146,9 @@ the `link` in `game.status`.
 | Game lost | Hover for the reason or click for **Connect again**. |
 
 Connecting to an already-running game starts in View. Play starts its own
-game in Edit. Use the **Edit** switch in the bar or Game panel to change
+game in Edit, and keeps Edit through the loads the game reports while it
+settles on the level (`edits.rs`, the `own_start` lease); only a play copy
+whose checksum differs puts it in View. Use the **Edit** switch in the bar or Game panel to change
 mode. The Game panel's Session section shows the map, phase, tick,
 session kind, stream rate, delay and counters. Player holds the camera,
 teleport and spawn controls.
