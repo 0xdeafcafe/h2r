@@ -1077,11 +1077,18 @@ fn check_h3_extension(code: &[u8; 4], retail: u32, size: u32, retail_field: (&st
     }
 }
 
-/// `bipd`'s extension, `0x314..0x360` (docs/games/h3/bipeds.md, "The
+/// `bipd`'s extension, `0x314..0x39c` (docs/games/h3/bipeds.md, "The
 /// extension bytes").
 #[test]
 fn the_bipd_extension_is_past_every_retail_byte() {
-    check_h3_extension(b"bipd", 0x314, 0x360, ("jump_velocity", Val::Float(0.75)), ("gravity_scale", Val::Float(0.15)));
+    check_h3_extension(b"bipd", 0x314, 0x39c, ("jump_velocity", Val::Float(0.75)), ("gravity_scale", Val::Float(0.15)));
+}
+
+/// `bloc`'s extension, `0xc0..0x100`: the water values
+/// (docs/games/h3/objects.md, "Buoyancy").
+#[test]
+fn the_bloc_extension_is_past_every_retail_byte() {
+    check_h3_extension(b"bloc", 0xc0, 0x100, ("flags", Val::Flags(1)), ("water_density", Val::Float(0.5)));
 }
 
 /// Halo 2's damage information block names every field it types, down to

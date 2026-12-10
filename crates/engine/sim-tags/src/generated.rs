@@ -329,10 +329,24 @@ pub struct Bipd {
     pub pivot_throttle_scale: f32,
     /// `+0x35c`
     pub pivot_offset_dampening: f32,
+    /// `+0x360`
+    pub h3_water_flags: u32,
+    /// `+0x364`
+    pub water_density: f32,
+    /// `+0x368`
+    pub water_drag: [f32; 3],
+    /// `+0x374`
+    pub water_box_min: [f32; 3],
+    /// `+0x380`
+    pub water_box_max: [f32; 3],
+    /// `+0x38c`
+    pub water_center_of_mass: [f32; 3],
+    /// `+0x398`
+    pub water_mass: f32,
 }
 
 impl Decode for Bipd {
-    const SIZE: u32 = 0x360;
+    const SIZE: u32 = 0x39c;
 
     #[allow(unused_variables)]
     fn decode(r: &dyn TagBytes, at: u32) -> Result<Self, Fault> {
@@ -434,6 +448,13 @@ impl Decode for Bipd {
             pivot_stride_length_scale: f32_at(&b, 0x354),
             pivot_throttle_scale: f32_at(&b, 0x358),
             pivot_offset_dampening: f32_at(&b, 0x35c),
+            h3_water_flags: u32_at(&b, 0x360),
+            water_density: f32_at(&b, 0x364),
+            water_drag: std::array::from_fn(|k| f32_at(&b, 0x368 + 4 * k)),
+            water_box_min: std::array::from_fn(|k| f32_at(&b, 0x374 + 4 * k)),
+            water_box_max: std::array::from_fn(|k| f32_at(&b, 0x380 + 4 * k)),
+            water_center_of_mass: std::array::from_fn(|k| f32_at(&b, 0x38c + 4 * k)),
+            water_mass: f32_at(&b, 0x398),
         })
     }
 }

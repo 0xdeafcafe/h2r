@@ -1432,11 +1432,11 @@ pub struct H3Variant {
     pub objects: Vec<(String, String, String, Option<H3Id>)>,
 }
 
-fn be32(b: &[u8], o: usize) -> u32 {
+pub(crate) fn be32(b: &[u8], o: usize) -> u32 {
     u32::from_be_bytes(b[o..o + 4].try_into().expect("4 bytes"))
 }
 
-fn block_bytes<R: Read + Seek>(m: &mut H3Map<R>, b: &[u8], at: usize, stride: usize) -> Result<Vec<Vec<u8>>> {
+pub(crate) fn block_bytes<R: Read + Seek>(m: &mut H3Map<R>, b: &[u8], at: usize, stride: usize) -> Result<Vec<Vec<u8>>> {
     if b.len() < at + 8 {
         return Err(invalid(format!("a block at {at:#x} past the element")));
     }

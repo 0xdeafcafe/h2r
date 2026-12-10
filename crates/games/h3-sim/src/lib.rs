@@ -48,6 +48,7 @@ pub mod state;
 pub mod store;
 pub mod trace;
 pub mod vehicle;
+pub mod water;
 pub mod weapon;
 
 #[cfg(test)]
@@ -65,6 +66,8 @@ mod machine_tests;
 mod stun_tests;
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod water_tests;
 
 pub use seam::register;
 pub use sim_objects::steps::Step;

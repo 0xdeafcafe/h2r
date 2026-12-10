@@ -246,8 +246,12 @@ fn an_object_root_is_its_halo2_type_with_the_model_as_its_predicted_resource() {
         }
     }
     assert!(object_root(b"weap", &h, hlmt, mode).is_err());
-    // A crate is the object header and its own tail (bloc.txt, 0xc0).
-    assert_eq!(object_root(b"bloc", &h, hlmt, mode).unwrap().bytes.len(), 0xc0);
+    // A crate is the object header and its own tail (bloc.txt, 0xc0), then
+    // the water area (0xc0..0x100) at its defaults: no bit, no values.
+    let root = object_root(b"bloc", &h, hlmt, mode).unwrap();
+    assert_eq!(root.bytes.len(), 0x100);
+    assert_eq!(u32_at(&root.bytes, 0xc4), 0, "h3_water_flags");
+    assert!(root.bytes[0xc8..].iter().all(|b| *b == 0), "the water values at their defaults");
 }
 
 /// A box from `lo` to `hi` as a collision BSP, solid inside: six outward
