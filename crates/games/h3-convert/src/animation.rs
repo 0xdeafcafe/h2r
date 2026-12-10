@@ -599,7 +599,19 @@ fn read_graph<R: Read + Seek>(set: &mut MapSet<R>, id: H3Id, stack: &mut Vec<H3I
                     a.clip.frames
                 )));
             }
-            a.clip = decode_member(&blob.header, &blob.data, nodes, frames, &what)?;
+            match decode_member(&blob.header, &blob.data, nodes, frames, &what) {
+                Ok(clip) => a.clip = clip,
+                // A clip of a codec not carried (uncompressed or pill data:
+                // the morph clips) is named and left at the rest pose; the
+                // graph's other clips (an inherited graph's weapon idles)
+                // still convert.
+                Err(Error::Unsupported(_)) => {
+                    lose("clips of uncompressed or pill data (left at the rest pose)", 1);
+                    a.clip.movement.clear();
+                    a.frame_info = 0;
+                }
+                Err(e) => return Err(e),
+            }
         }
     }
     flatten(&mut |id: H3Id, stack: &mut Vec<H3Id>| read_in(set, id, stack), &mut g, entries, stack, &mut lose)?;
