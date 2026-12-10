@@ -102,8 +102,8 @@ impl VehicleBehaviour for Halo3Vehicle {
 /// Halo 3's water values: a converted vehicle's `vehi` extension
 /// ([`crate::vehicle::Extension::floater`]). A converted biped or crate
 /// carries none yet (the converter writes the water fields for vehicles
-/// only), so those take the engine's neutral default
-/// (`sim_objects::object_floats::neutral`).
+/// only), so those, and a vehicle with no bit (class `none`, no water drag,
+/// no body), have no lift (`sim_objects::object_floats::Source::Unlifted`).
 pub struct Halo3Floats;
 
 impl FloaterSource for Halo3Floats {
