@@ -401,8 +401,8 @@ fn fs_main(v: V) -> Out {
         amount = height_foam;
     }
     // A ripple's window weight raises the foam.
-    amount = max(amount, rip.w);
-    amount = amount * foam_t.a * foam_d.a;
+    amount = clamp(max(amount, rip.w), 0.0, 1.0);
+    amount = clamp(amount * foam_t.a * foam_d.a, 0.0, 1.0);
     let foam = water_degamma(foam_t.rgb, look.curves.y) * water_degamma(foam_d.rgb, look.curves.y) * light * exposure;
 
     let water = mix(refraction, reflection, fresnel) + diffuse;

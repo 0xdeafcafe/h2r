@@ -87,6 +87,27 @@ fn a_step_texel_is_biased_height_slopes_and_weight() {
     assert!(near(flat[0], 0.5) && near(flat[1], 0.5) && near(flat[2], 0.5) && near(flat[3], 0.3));
 }
 
+/// Several shots on one spot stamp over each other and the additive blend sums
+/// their window weights past 1. The water mixes `lit` to foam by that weight
+/// (`mix(banked, foam, amount)`), so an unclamped 3 extrapolates the colour to
+/// twice the foam's distance beyond it: the "super weird colour" on a shot water.
+#[test]
+fn overlapping_stamps_do_not_push_the_foam_weight_past_one() {
+    let p = GpuParticle { a: [0.0, 0.0, 1.0, 1.0], b: [-1.0, 0.0, 1.0, WINDOW_OUTER], c: [0.0, WINDOW_FALLOFF, 0.0, 0.0] };
+    let one = stamp_texel([0.5, 1.0], [0.5, 0.5], &p)[1];
+    assert!(near(one, 1.0), "{one}");
+    let summed = 3.0 * one;
+    let o = step_texel([0.0, summed], 0.0, 0.0, [0.5, 0.5]);
+    assert!(near(o[3], 1.0), "{o:?}");
+    // What the unclamped weight did to the colour: banked 0.2, foam 0.9.
+    let mix = |a: f32, b: f32, t: f32| a + (b - a) * t;
+    assert!(mix(0.2, 0.9, summed) > 2.0);
+    assert!(mix(0.2, 0.9, o[3]) <= 0.9 + 1e-6);
+    let src = include_str!("ripple_step.wgsl");
+    assert!(src.contains("clamp(here.y, 0.0, 1.0)"));
+    assert!(super::super::WGSL.contains("amount = clamp(max(amount, rip.w), 0.0, 1.0);"));
+}
+
 /// Stamps age out: a particle is live until its life, fades to nothing, and
 /// the ring drops its oldest past the maximum.
 #[test]
