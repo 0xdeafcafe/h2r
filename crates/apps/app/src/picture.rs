@@ -42,6 +42,12 @@ pub(crate) fn attach(parts: Parts) -> Attached {
             Ok(Box::new(SurfacePair::new(Arc::clone(&parts))) as Box<dyn agent_proto::picture_surface::SurfaceWriter>)
         }));
     }
+    let counted = Arc::clone(&parts);
+    agent_proto::picture::hub().attach_handoff(Box::new(move || {
+        let parts = counted.lock().unwrap_or_else(|e| e.into_inner());
+        let s = parts.as_ref()?.1.stats();
+        Some(agent_proto::picture::Handoff { published: s.published, made: s.made, shown: s.shown, dropped: s.dropped })
+    }));
     agent_proto::picture::hub().attach(Box::new(move |after| grab(&parts, after)));
     Attached
 }
