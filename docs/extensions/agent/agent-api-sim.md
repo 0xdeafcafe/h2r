@@ -443,9 +443,9 @@ The answer:
 |---|---|
 | `fields` | per field, in the Appearance screen's order: `{field, key, label, value, name, text, set, applies}`; `set` is whether the player chose it (else it follows the profile), `applies` is `now` or `next_spawn` (the model) |
 | `setting` | the settings as `{field: name}` |
-| `profile` | `{port, name, look}`: the slot of local user 0 (`name` null with no profile), or null |
-| `live` | `{player, look}`: the active configuration of local user 0's player, or null outside a game |
-| `pending` | the slot does not hold the settings yet (the next tick writes them) |
+| `profile` | `{port, name, look}`: the slot of local user 0 (`name` null with no profile), or null (a level boot has none; the settings then go to the living player directly) |
+| `live` | `{player, look}`: the active configuration of local user 0's player, or null outside a game; it follows the settings on the next tick, with or without a slot |
+| `pending` | the slot (with no slot, the living player) does not hold the settings yet (the next tick writes them) |
 | `colours` | the 18 colours `{index, name, label, rgb}`, `rgb` read from the loaded map's globals (null when none is loaded) |
 | `feature` | the `appearance` feature is on; off, `note` says the settings are kept but not put on the player |
 | `changed` | with fields given: the fields whose saved value changed |

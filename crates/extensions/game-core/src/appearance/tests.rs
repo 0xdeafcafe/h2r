@@ -238,14 +238,15 @@ fn the_feature_keeps_the_store_and_the_slot_together() {
     // on port 2.
     st.set(Field::Primary.def().key, SettingValue::Int(11)).unwrap();
     assert!(shared.wanted()[Field::Primary as usize].set);
-    let (port, look) = shared.tick(&m).expect("a write");
+    let (target, look) = shared.tick(&m).expect("a write");
+    let Target::Slot(port) = target else { panic!("{target:?}") };
     assert_eq!((port, look), (2, [11, 1, 3, 4, 1, 5, 6, 0]));
     m.put(slot(port) + SLOT_LOOK, &look[..7]);
     assert_eq!(shared.tick(&m), None);
     assert_eq!(look_at(&m, 2), [11, 1, 3, 4, 1, 5, 6, 0]);
     // Another profile signs in: the chosen primary stays, the rest are its.
     sign_in(&mut m, 2, Some("Chief"), [0; 8]);
-    assert_eq!(shared.tick(&m), Some((2, [11, 0, 0, 0, 0, 0, 0, 0])));
+    assert_eq!(shared.tick(&m), Some((Target::Slot(2), [11, 0, 0, 0, 0, 0, 0, 0])));
     assert_eq!(int(&st, Field::Model), 0);
 }
 
@@ -339,4 +340,92 @@ fn the_answer_holds_the_settings_the_profile_and_the_living_player() {
     let off = answer(&shared, &FakeGuest::new(), false);
     assert_eq!((off["profile"].clone(), off["live"].clone(), off["pending"].clone()), (Value::Null, Value::Null, json!(false)));
     assert!(off["note"].as_str().unwrap().contains("off"));
+}
+
+/// A level boot: the player of local user 0 is alive, and no slot is in
+/// use (nobody is signed in on any port).
+fn level_boot() -> FakeGuest {
+    let mut m = game();
+    m.put_u32(slot(0) + SLOT_LOCAL_USER, u32::MAX);
+    m.put_u32(slot(0) + SLOT_FLAGS, 0);
+    m
+}
+
+#[test]
+fn with_no_slot_the_settings_go_to_the_living_player_through_the_apply() {
+    let st = store();
+    let shared = Shared::new(Arc::clone(&st));
+    let mut m = level_boot();
+    assert_eq!(local_slot(&m).unwrap(), None);
+    let (index, addr, live) = live_player(&m).unwrap().expect("our player");
+    assert_eq!((index, live), (1, [3, 1, 10, 0, 0, 12, 14, 0]));
+    // Nothing chosen: the player's look is taken, and nothing is written.
+    assert_eq!(shared.tick(&m), None);
+    assert_eq!(int(&st, Field::Primary), 3);
+    assert!(shared.wanted().iter().all(|w| !w.set));
+    // The model and a colour are chosen: written to the player, the rest
+    // kept as it is.
+    st.set(Field::Model.def().key, SettingValue::Int(1)).unwrap();
+    st.set(Field::Primary.def().key, SettingValue::Int(11)).unwrap();
+    let want = [11, 1, 10, 0, 1, 12, 14, 0];
+    assert_eq!(shared.tick(&m), Some((Target::Player { index, addr }, want)));
+    assert!(valid(want), "only a look the game's check passes is written");
+    // The apply (`0x14be90`) makes the player's active look the settings';
+    // the next tick has nothing to do and the answer follows.
+    m.put(addr + PLAYER_LOOK, &want[..7]);
+    assert_eq!(shared.tick(&m), None);
+    let a = answer(&shared, &m, true);
+    assert_eq!(a["profile"], Value::Null);
+    assert_eq!(a["live"]["look"]["model"], "elite");
+    assert_eq!(a["live"]["look"]["primary"], "blue");
+    assert_eq!(a["pending"], false);
+}
+
+#[test]
+fn with_no_slot_a_look_the_session_puts_back_is_written_again_not_taken() {
+    let st = store();
+    let shared = Shared::new(Arc::clone(&st));
+    let mut m = level_boot();
+    let (index, addr, _) = live_player(&m).unwrap().unwrap();
+    st.set(Field::Model.def().key, SettingValue::Int(1)).unwrap();
+    let first = shared.tick(&m).expect("a write");
+    assert_eq!(first.0, Target::Player { index, addr });
+    // The player takes the look, then the session puts the old one back:
+    // the setting is the player's choice, so it is written again and stays.
+    m.put(addr + PLAYER_LOOK, &[3, 1, 10, 0, 1, 12, 14, 0]);
+    assert_eq!(shared.tick(&m), None);
+    m.put(addr + PLAYER_LOOK, &[3, 1, 10, 0, 0, 12, 14, 0]);
+    assert_eq!(shared.tick(&m), Some(first));
+    assert_eq!(int(&st, Field::Model), 1);
+}
+
+#[test]
+fn with_no_slot_a_look_the_check_refuses_is_never_written() {
+    let st = store();
+    let shared = Shared::new(Arc::clone(&st));
+    let mut m = level_boot();
+    let (_, addr, _) = live_player(&m).unwrap().unwrap();
+    // The flags byte is out of range: the whole look would fail `0x153750`.
+    m.put(addr + PLAYER_LOOK, &[0, 0, 0, 0, 0, 0, 0, 0x20]);
+    st.set(Field::Primary.def().key, SettingValue::Int(2)).unwrap();
+    assert_eq!(shared.tick(&m), None);
+}
+
+#[test]
+fn with_no_slot_and_no_player_there_is_nothing_to_do() {
+    let st = store();
+    let shared = Shared::new(Arc::clone(&st));
+    st.set(Field::Primary.def().key, SettingValue::Int(2)).unwrap();
+    assert_eq!(shared.tick(&slots()), None);
+    assert_eq!(shared.tick(&FakeGuest::new()), None);
+}
+
+#[test]
+fn a_slot_wins_over_the_player_when_there_is_one() {
+    let st = store();
+    let shared = Shared::new(Arc::clone(&st));
+    let m = game();
+    st.set(Field::Primary.def().key, SettingValue::Int(11)).unwrap();
+    let (target, _) = shared.tick(&m).expect("a write");
+    assert_eq!(target, Target::Slot(0));
 }

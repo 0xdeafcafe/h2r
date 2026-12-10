@@ -78,8 +78,28 @@ pub const PUBLISH: u32 = 0x0018_fe9e;
 pub const GLOBALS_COLOURS: u32 = 0x160;
 pub const COLOUR_SIZE: u32 = 12;
 
-/// What the feature calls: the publish, then the tick itself.
-pub const GUEST_CALLS: &[u32] = &[PUBLISH, guest_layout::points::GAME_TICK.base];
+/// `0x14be90`: apply a configuration to a player; the player's index on the
+/// stack, the configuration in EAX. It copies the configuration to player
+/// `+0xd4` (the requested one) and `+0x44` (the active one), checks it
+/// (`0x14bc80`) and, with a unit, recolours it (`0x14bfc0`).
+pub const APPLY: u32 = 0x0014_be90;
+/// Player datum `+0xd4`: the requested configuration (`0x90` bytes), the
+/// appearance at `+0x40` within it.
+pub const PLAYER_REQUESTED: u32 = 0xd4;
+pub const CONFIG_LOOK: u32 = 0x40;
+
+/// What the feature calls: the publish, the apply, then the tick itself.
+pub const GUEST_CALLS: &[u32] = &[PUBLISH, APPLY, guest_layout::points::GAME_TICK.base];
+
+/// Where a look is written and applied.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Target {
+    /// The profile slot of a port, then published (`0x18fe9e`).
+    Slot(u32),
+    /// A living player with no slot behind it: its requested configuration,
+    /// then applied (`0x14be90`).
+    Player { index: u32, addr: u32 },
+}
 
 const fn c(value: i64, name: &'static str, label: &'static str) -> Choice {
     Choice { value, name, label }
@@ -422,6 +442,11 @@ pub fn local_slot(m: &dyn GuestMemory) -> Result<Option<Slot>, MemFault> {
 /// The active configuration's appearance of the player of local user 0,
 /// with the player's id (`player.<slot>`), while there is one.
 pub fn live_look(m: &dyn GuestMemory) -> Result<Option<(String, Look)>, MemFault> {
+    Ok(live_player(m)?.map(|(index, _, look)| (format!("player.{index}"), look)))
+}
+
+/// The player of local user 0: its index, datum address and active look.
+pub fn live_player(m: &dyn GuestMemory) -> Result<Option<(u32, u32, Look)>, MemFault> {
     let Some(players) = guest_layout::view::players::array(m)? else {
         return Ok(None);
     };
@@ -431,7 +456,7 @@ pub fn live_look(m: &dyn GuestMemory) -> Result<Option<(String, Look)>, MemFault
         }
         let mut look = [0u8; 8];
         m.read(p.addr + PLAYER_LOOK, &mut look)?;
-        return Ok(Some((format!("player.{}", h.index()), look)));
+        return Ok(Some((u32::from(h.index()), p.addr, look)));
     }
     Ok(None)
 }
@@ -591,7 +616,7 @@ impl Shared {
 
     /// One tick's [`step`] over guest memory `m`, with its adoptions made
     /// in the settings. Returns the port and the look to write and publish.
-    pub fn tick(&self, m: &dyn GuestMemory) -> Option<(u32, Look)> {
+    pub fn tick(&self, m: &dyn GuestMemory) -> Option<(Target, Look)> {
         let slot = match local_slot(m) {
             Ok(s) => s,
             Err(e) => {
@@ -600,9 +625,29 @@ impl Shared {
             }
         };
         let wanted = self.wanted();
+        let mut target = slot.as_ref().map(|s| Target::Slot(s.port));
         let st = {
             let mut t = self.tracker.lock().unwrap_or_else(|e| e.into_inner());
-            step(&mut t, slot.as_ref(), &wanted)
+            match slot.as_ref() {
+                Some(s) => step(&mut t, Some(s), &wanted),
+                None => {
+                    // The tracker forgets the slot; the player's look is
+                    // judged afresh each tick.
+                    step(&mut t, None, &wanted);
+                    match live_player(m) {
+                        Ok(Some((index, addr, look))) => {
+                            target = Some(Target::Player { index, addr });
+                            let s = Slot { port: index, profile: None, look };
+                            step(&mut Tracker::default(), Some(&s), &wanted)
+                        }
+                        Ok(None) => Step::default(),
+                        Err(e) => {
+                            logging::info!(target: "appearance", "the local player: {e:?}");
+                            Step::default()
+                        }
+                    }
+                }
+            }
         };
         self.adopting.store(true, Ordering::SeqCst);
         for (f, v) in &st.adopt {
@@ -611,8 +656,7 @@ impl Shared {
             }
         }
         self.adopting.store(false, Ordering::SeqCst);
-        let port = slot?.port;
-        st.write.map(|look| (port, look))
+        target.zip(st.write)
     }
 }
 
@@ -638,11 +682,11 @@ impl hooks::Feature for Appearance {
                     let mem = call.ctx.memory();
                     s.tick(&*mem)
                 };
-                let Some((port, look)) = write else {
+                let Some((target, look)) = write else {
                     return Ok(hooks::TickFlow::Continue);
                 };
                 let s = Arc::clone(&s);
-                call.answer_async(move |cx| -> EntryFuture { Box::pin(publish_and_tick(cx, s, port, look)) })
+                call.answer_async(move |cx| -> EntryFuture { Box::pin(publish_and_tick(cx, s, target, look)) })
             })
             // Inside every other row of this class: their answers run the
             // tick we re-enter, and ours publishes inside it.
@@ -661,10 +705,22 @@ impl hooks::Feature for Appearance {
 
 /// Writes `look` into the port's slot (its flags byte kept), publishes the
 /// configuration as the game's slot setters do (`0x18fe9e`, EDI the port),
-/// then runs the tick.
-async fn publish_and_tick(cx: Cx, s: Arc<Shared>, port: u32, look: Look) -> Result<Ret, EntryError> {
-    cx.write(|m| m.write(slot(port) + SLOT_LOOK, &look[..7]))?;
-    cx.call(GuestCall::new(PUBLISH).edi(port)).await?;
+/// then runs the tick. With no slot, `look` goes into the player's
+/// requested configuration and the game applies that to the player
+/// (`0x14be90`, EAX the configuration, the player's index on the stack);
+/// the game's own check (`0x14bc80`) still runs on it.
+async fn publish_and_tick(cx: Cx, s: Arc<Shared>, target: Target, look: Look) -> Result<Ret, EntryError> {
+    match target {
+        Target::Slot(port) => {
+            cx.write(|m| m.write(slot(port) + SLOT_LOOK, &look[..7]))?;
+            cx.call(GuestCall::new(PUBLISH).edi(port)).await?;
+        }
+        Target::Player { index, addr } => {
+            let config = addr + PLAYER_REQUESTED;
+            cx.write(|m| m.write(config + CONFIG_LOOK, &look[..7]))?;
+            cx.call(GuestCall::new(APPLY).eax(config).args([index])).await?;
+        }
+    }
     s.reentry.store(true, Ordering::SeqCst);
     let r = cx.call(GuestCall::new(guest_layout::points::GAME_TICK.base)).await;
     s.reentry.store(false, Ordering::SeqCst);

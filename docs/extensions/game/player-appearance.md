@@ -1,6 +1,6 @@
 # Player appearance
 
-Status: Partly built. The settings, the menu page, `player.appearance` and the tick that writes and publishes the profile slot are tested offline; the change on a living player is not seen in a run yet ("Not verified").
+Status: Partly built. The settings, the menu page, `player.appearance` and the tick that writes and publishes the profile slot are tested offline; the change on a living player, with a slot or on a level boot with none, is not seen in a run yet ("Not verified").
 Code: `crates/extensions/game-core/src/appearance.rs` (`Shared::tick`, `step`, `install`), `appearance/method.rs` (`player.appearance`), `crates/extensions/debug-menu/src/sources/appearance.rs` (the menu page). Tests: `appearance/tests.rs`, `sources/appearance.rs`.
 Switch: settings `appearance.*` (`settings.toml` `[appearance]`, default 0 each) and feature id `appearance` (`H2_FEATURES=-appearance`), listed in [switches.md](../../runtime/switches.md).
 
@@ -33,6 +33,8 @@ flowchart LR
   tick -->|differs| write[write slot, call 0x18fe9e]
   write --> cfg[player configuration]
   cfg -->|0x14be90, 0x14bfc0| unit[unit colours and emblem]
+  noslot[no slot: living player +0x84] --> tick
+  tick -->|no slot: write +0xd4, call 0x14be90| cfg
   cfg -->|next spawn, 0x14f040| model[model]
   tick -->|profile values for unset keys| store
 ```
@@ -46,13 +48,22 @@ runs `step`:
 | First look at a slot, or another profile signed in | Each set key is written over the slot; each key never set takes the profile's value. |
 | Same profile, the game changed the slot (retail's Appearance screen) | The changed fields go into the settings; nothing is written. |
 | Same profile, a set key differs from the slot | Written. |
-| No slot (nobody on local user 0) | Nothing; the tracker forgets the slot. |
+| No slot (nobody on local user 0, as in a level boot) | The tracker forgets the slot; the living player of local user 0 stands in for it. Its active look (player `+0x84`) is read afresh each tick: each set key that differs is written, each key never set takes the player's value. A look the game's session puts back is written again and never taken into the settings. |
+| No slot and no player | Nothing. |
 
 A key is "set" when it came from the file, a flag or the environment, or
 was changed in this run by a player (the store's `on_change`, ignoring the
-feature's own adoptions). A write goes through `publish_and_tick`: the
-seven bytes into the slot, `0x18fe9e` with EDI the port (as the game's slot
-setters do), then the tick itself.
+feature's own adoptions). A write goes through `publish_and_tick`. With a
+slot: the seven bytes into the slot, `0x18fe9e` with EDI the port (as the
+game's slot setters do), then the tick itself. With no slot: the seven
+bytes into the player's requested configuration (player `+0xd4`, look at
+`+0x40`), then `0x14be90` with EAX that configuration and the player's index
+on the stack, which copies it to the active configuration (`+0x44`), runs
+the game's own check (`0x14bc80`) and recolours the unit; then the tick.
+
+The model is read from `+0x88` at the next spawn (`0x14f040`). Either way
+the look is first checked with `0x153750`'s bounds and is never written when
+it fails.
 
 ## Interfaces
 
@@ -63,7 +74,7 @@ setters do), then the tick itself.
 | `0x153750` | the range check (`live_proto::PlayerLook::valid`); `0x1a0899` zeroes a block that fails, so 0 is every default |
 | `0x18fd94` | builds the configuration; copies slot `+0x130..+0x140` to configuration `+0x40` (`0x18fe17`) |
 | `0x18fe9e` | rebuilds port EDI's configuration and hands it to the session (`0x64840`); called by `0x8c5e2`, `0x8c647`, `0x2b4cbe` |
-| `0x14be90` | applies a new configuration to player `+0x44`; with a unit, `0x14bfc0` copies the emblem to the unit and recolours it (`0x15f330`, `0x7f790`, `0xbacc0`) |
+| `0x14be90` | applies a new configuration (EAX; the player's index on the stack) to player `+0xd4` and `+0x44`; with a unit, `0x14bfc0` copies the emblem to the unit and recolours it (`0x15f330`, `0x7f790`, `0xbacc0`); the feature calls it when there is no slot |
 | `0x14f040` | the spawn: reads the model (player `+0x88`) |
 | globals `+0x160` | the colour block (count, then 12-byte RGB elements, read by `0x1a06a0`); `player.appearance` reads it from the loaded map |
 
@@ -91,7 +102,10 @@ the menu page is Player > Appearance ([debug-menu.md](../debug-menu/debug-menu.m
   `h2-tools strings` on the retail disc.
 - **Test:** `the_feature_keeps_the_store_and_the_slot_together`,
   `a_sign_in_puts_the_set_fields_over_the_loaded_profile`,
-  `the_games_own_change_is_taken_and_a_setting_change_is_written`.
+  `the_games_own_change_is_taken_and_a_setting_change_is_written`,
+  `with_no_slot_the_settings_go_to_the_living_player_through_the_apply`,
+  `with_no_slot_a_look_the_session_puts_back_is_written_again_not_taken`,
+  `with_no_slot_a_look_the_check_refuses_is_never_written`.
 
 ## Not verified
 
@@ -99,6 +113,11 @@ the menu page is Player > Appearance ([debug-menu.md](../debug-menu/debug-menu.m
   campaign or multiplayer game (verify: `player.appearance` then `live.look`).
 - **S:** that the tick runs at the main menu, so a sign-in there is
   written before the next game.
+- **S:** the no-slot path on a level boot (`h2 play --level bloodgulch`):
+  that the session does not put the previous look back, and the
+  live-in row for `0x14be90` (the generated table lists none; regenerate
+  with `H2_UPDATE_LIVE_IN=1`) (verify: `player.appearance {"model":"elite"}`,
+  `live.look.model` is `elite`, then the next spawn is the Elite).
 - The team colour in a team game; the model at the next spawn.
 
 ## Related
