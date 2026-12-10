@@ -193,7 +193,20 @@ pub struct MapReport {
 }
 
 impl MapReport {
-    /// The line the import prints.
+    /// The short line the console prints as the map's tags convert, in the
+    /// Halo 1 import's shape ([`crate::h1_store_console::map_line`]): name,
+    /// time, keys new and reused (bitmaps, sounds and structures), errors so
+    /// far. The lightmap bundles and texture packs come after, and so do the
+    /// errors they add: those are in the log ([`MapReport::line`]).
+    pub fn console_line(&self, time: std::time::Duration) -> String {
+        let (b, s) = (&self.bitmaps, &self.bsps);
+        let snd = [&self.sounds.looping, &self.sounds.sounds, &self.sounds.environments];
+        let new = b.new + s.new + snd.iter().map(|c| c.new).sum::<usize>();
+        let reused = b.reused + s.reused + snd.iter().map(|c| c.reused + c.variant).sum::<usize>();
+        crate::h1_store_console::map_line(&self.stem, time, new, reused, self.errors.len(), "tags converted")
+    }
+
+    /// The full line, for the log.
     pub fn line(&self) -> String {
         if self.skipped {
             return format!("{}: imported already", self.stem);
@@ -431,11 +444,16 @@ pub fn import(r: &Request, say: &mut dyn FnMut(String)) -> Result<Summary> {
     glyphs.finish(say)?;
     // The lightmap bundles and texture packs of every map, in parallel.
     finish_deferred(r, &mut store, &mut run, &mut maps, say)?;
-    // One summary line per map and its new losses; the rest is in the log.
+    // The map's summary line is the log's (the console printed a short one
+    // as the tags converted); here only each map's new losses, under its name.
     for m in maps.iter_mut().filter(|m| !m.skipped && m.failed.is_none()) {
         m.losses = map_losses(m);
-        for line in run.console.digest(m, r.verbose).console {
-            say(line);
+        let digest = run.console.digest(m, r.verbose);
+        if digest.console.len() > 1 {
+            say(format!("{}: left out (repeats of an earlier map are in import.log)", m.stem));
+            for line in digest.console.into_iter().skip(1) {
+                say(line);
+            }
         }
     }
     say_losses(&root, &maps, say);
@@ -765,7 +783,7 @@ fn import_map(r: &Request, shared: &Shared, store: &mut Store, glyphs: &mut Weap
     store
         .add_source(&source, &file, &sha, std::slice::from_ref(&source.stem))
         .map_err(|e| anyhow!("{e}"))?;
-    say(format!("{}: tags converted in {:.1} s", source.stem, map_started.elapsed().as_secs_f64()));
+    say(report.console_line(map_started.elapsed()));
     Ok(report)
 }
 

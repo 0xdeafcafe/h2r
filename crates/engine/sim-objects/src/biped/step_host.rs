@@ -198,6 +198,10 @@ pub fn pill_of(bipd: &Bipd, origin: [f32; 3], crouch: f32) -> Pill {
 const LOOK: f32 = 0.25;
 /// The gap at which a sphere counts as touching what it swept into.
 const TOUCH: f32 = 2e-3;
+/// How far inside a surface a sphere's centre may be for the surface to
+/// stop it ([`sweep_sphere`]): a resting pill is [`pill::SKIN`] off its
+/// faces; past this the sphere is in a body, not against a face.
+const DEEP: f32 = 0.03;
 /// How far under its feet the ground probe looks for a floor ([`prepare`]).
 /// A sweep stops a pill up to [`TOUCH`] short of a surface and the slide
 /// leaves [`pill::SKIN`], so a probe of only [`pill::TOUCH`] misses a pill
@@ -239,11 +243,35 @@ pub async fn sweep_sphere<H: BipedHost>(host: &mut H, start: [f32; 3], delta: [f
         let off = sub(center, point);
         let dist = length(off);
         if dist < 1e-6 {
-            // The centre is on the surface: no side to push to but back.
-            return Some(RayHit { fraction: t / len, normal: scale(dir, -1.0) });
+            // The centre is inside what the query reads (the point it gives
+            // is the centre itself): it has no side to stop the sphere on.
+            // Taking the move's own reverse as the face stopped every move
+            // of a biped whose pill started in a body, whatever the stick
+            // asked; the sphere goes on and stops at the next face it meets.
+            approaching = None;
+            if t >= len {
+                return None;
+            }
+            t = (t + MIN_ADVANCE).min(len);
+            continue;
         }
         let normal = scale(off, 1.0 / dist);
         let gap = dist - radius;
+        if gap < -DEEP && normal[2] < 0.0 {
+            // Deep inside something above it already: the biped's own
+            // attachments (a child past the held weapon the query ignores)
+            // sit in its pill's head. Taken as a ceiling it stopped every
+            // move, the head pinned to it and the feet to the floor. A face
+            // the pill rests on is a skin away, not this deep, and a floor
+            // or a wall it is deep in still holds it (it does not fall
+            // through a slope it spawned into).
+            approaching = None;
+            if t >= len {
+                return None;
+            }
+            t = (t + MIN_ADVANCE).min(len);
+            continue;
+        }
         let into = dot(dir, normal) < 0.0;
         if into && gap <= TOUCH {
             return Some(RayHit { fraction: t / len, normal });
@@ -337,7 +365,9 @@ pub async fn slide<H: BipedHost>(host: &mut H, pill: &Pill, delta: [f32; 3]) -> 
     let mut left = delta;
     let mut hits = Vec::new();
     for _ in 0..pill::SLIDES {
-        if left == [0.0; 3] {
+        // A remainder of float noise (a move all into a face) moves nothing,
+        // and swept it meets the faces the pill rests on from any side.
+        if length(left) < 1e-6 {
             break;
         }
         let Some(hit) = nearest(host, hulls.as_deref().map(Vec::as_slice), &at, left).await else {
@@ -630,6 +660,11 @@ pub async fn finish<H: BipedHost>(host: &mut H, object: u32, prepared: &Prepared
         host.write32(still.wrapping_add(4 * i), 0);
     }
     host.clamp_velocity(object, still).await;
+    // The sync writes its zero to the object's velocity too: the step's goes
+    // back, which `run` hands the post update ([`mark_stepped_at`]). Without
+    // it each tick began at rest, and a walk never passed one tick's
+    // acceleration (a crawl) and a jump never left the ground.
+    set_core(host, object, ObjectCore::VELOCITY, velocity);
 }
 
 /// The step's view of the host for one tick: the object's motion read from
@@ -830,6 +865,55 @@ fn with_placed<R>(f: impl FnOnce(&mut Vec<(u32, [f32; 3])>) -> R) -> R {
     }
 }
 
+/// The velocity each stepped biped's last step left it with.
+#[cfg(not(test))]
+static KEPT: std::sync::Mutex<Vec<(u32, [f32; 3])>> = std::sync::Mutex::new(Vec::new());
+
+fn with_kept<R>(f: impl FnOnce(&mut Vec<(u32, [f32; 3])>) -> R) -> R {
+    #[cfg(not(test))]
+    {
+        f(&mut KEPT.lock().unwrap_or_else(|e| e.into_inner()))
+    }
+    #[cfg(test)]
+    {
+        thread_local!(static LOCAL: std::cell::RefCell<Vec<(u32, [f32; 3])>> = const { std::cell::RefCell::new(Vec::new()) });
+        LOCAL.with(|s| f(&mut s.borrow_mut()))
+    }
+}
+
+/// Remembers the velocity `object`'s step left it with (`Some`) or forgets it.
+fn note_velocity(object: u32, velocity: Option<[f32; 3]>) {
+    with_kept(|s| {
+        s.retain(|(o, _)| *o != object);
+        if let Some(v) = velocity {
+            s.push((object, v));
+        }
+    });
+}
+
+/// The most horizontal speed the world's step leaves a stepped biped with
+/// for the step's own velocity to be taken back ([`keep_velocity`]).
+const AT_REST: f32 = 0.01;
+
+/// Gives a stepped biped back the velocity its last step left when the
+/// world's step since left it at rest or popped it straight up. Halo 2's
+/// character physics component sits still (the step syncs it at zero) and
+/// Havok's world step copies its velocity, zero or a depenetration pop, over
+/// the object's: each tick then began at rest, a walk never passed one
+/// tick's acceleration and a jump never left the ground. A velocity
+/// something else gave the biped (an explosion's push, a vehicle) has a
+/// horizontal part and stands.
+pub(crate) fn keep_velocity<H: BipedHost>(host: &mut H, object: u32) {
+    let Some(kept) = with_kept(|s| s.iter().find(|(o, _)| *o == object).map(|(_, v)| *v)) else { return };
+    let now = core(host, object, ObjectCore::VELOCITY);
+    let up = core(host, object, ObjectCore::UP);
+    let along = dot(now, up);
+    let across = sub(now, scale(up, along));
+    if length(across) <= AT_REST && along >= -AT_REST {
+        set_core(host, object, ObjectCore::VELOCITY, kept);
+    }
+}
+
 /// Remembers where `object`'s step left it (`Some`) or forgets it.
 fn note_placed(object: u32, position: Option<[f32; 3]>) {
     with_placed(|s| {
@@ -871,6 +955,7 @@ pub(crate) async fn run<H: BipedHost>(
     table: Option<crate::steps::MovementTable>,
 ) -> bool {
     undo_lift(host, object).await;
+    keep_velocity(host, object);
     let mut prepared = prepare(host, object).await;
     if let Some(p) = prepared.as_mut() {
         p.numbers = table.zip(p.bipd.as_deref()).map(|(t, b)| Arc::new(t.applied_to(b)));
@@ -902,6 +987,7 @@ pub(crate) async fn run<H: BipedHost>(
         ran.then(|| core(host, object, ObjectCore::POSITION)),
     );
     note_placed(object, ran.then(|| core(host, object, ObjectCore::POSITION)));
+    note_velocity(object, ran.then(|| core(host, object, ObjectCore::VELOCITY)));
     ran
 }
 
@@ -1094,6 +1180,29 @@ mod tests {
         set_unit(&mut f, o, UnitPart::THROTTLE, [1.0, 0.0, 0.0]);
         let p = block_on(prepare(&mut f, o)).expect("the fake runs a move");
         near(motion(&f, o, &p).root_motion[0], 6.0 / 30.0, 1e-6);
+    }
+
+    /// The world's step leaves a stepped biped at rest (the physics
+    /// component's zero copied over it) or popped straight up: the next step
+    /// begins from the velocity the last one left. A push with a horizontal
+    /// part stands.
+    #[test]
+    fn a_stepped_biped_keeps_its_velocity_over_the_worlds_step() {
+        let (mut f, o) = standing(0.0);
+        note_velocity(o, Some([1.0, 0.5, -0.2]));
+        set_core(&mut f, o, ObjectCore::VELOCITY, [0.0, 0.0, 0.0]);
+        keep_velocity(&mut f, o);
+        assert_eq!(core(&f, o, ObjectCore::VELOCITY), [1.0, 0.5, -0.2]);
+        set_core(&mut f, o, ObjectCore::VELOCITY, [0.0, 0.0, 1.4]);
+        keep_velocity(&mut f, o);
+        assert_eq!(core(&f, o, ObjectCore::VELOCITY), [1.0, 0.5, -0.2], "a pop up is the depenetration's");
+        set_core(&mut f, o, ObjectCore::VELOCITY, [3.0, 0.0, 1.0]);
+        keep_velocity(&mut f, o);
+        assert_eq!(core(&f, o, ObjectCore::VELOCITY), [3.0, 0.0, 1.0], "a push stands");
+        note_velocity(o, None);
+        set_core(&mut f, o, ObjectCore::VELOCITY, [0.0; 3]);
+        keep_velocity(&mut f, o);
+        assert_eq!(core(&f, o, ObjectCore::VELOCITY), [0.0; 3], "a biped no step moved is not touched");
     }
 
     #[test]

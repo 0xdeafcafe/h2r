@@ -83,7 +83,7 @@ const SHARED_MAPS: [&str; 2] = ["shared", "single_player_shared"];
 
 /// The share of a paced bake's progress the transport's trace takes
 /// (light_bake::pace): it traces every surfel's and receiver's rays.
-const TRANSPORT_SHARE: f32 = 0.4;
+pub(super) const TRANSPORT_SHARE: f32 = 0.4;
 
 /// The summary's header row (`--summary`).
 pub const SUMMARY_HEADER: &str = "map\tbsp\ttier\tseconds\tbytes\tstatus";

@@ -482,6 +482,24 @@ fn a_mode_tree_entry_into_an_inherited_graph_is_not_written_as_a_slot() {
     assert_eq!(own_ref(3, 4, 5), None);
 }
 
+/// The Spartan's walk carries root movement: `combat:rifle:move_front`
+/// has a frame info type that moves and movement bytes, which the biped
+/// step's speed is read from (docs/games/h3/bipeds.md, root motion).
+#[test]
+#[ignore = "reads the Halo 3 disc ($H3_ISO)"]
+fn disc_spartan_walk_has_root_movement() {
+    let Some(mut set) = guardian_set() else { return };
+    let id = set.main.find_tag(SPARTAN_GRAPH, h3_map::FourCc::new("jmad").unwrap()).unwrap();
+    let g = read(&mut set, id).unwrap();
+    let walk = g.animations.iter().find(|a| a.name == "combat:rifle:move_front").unwrap();
+    assert_eq!((walk.frame_info, walk.clip.frames, walk.clip.movement.len()), (1, 20, 160));
+    // The first frame's forward step, about 2.3 world units a second.
+    let dx = f32::from_le_bytes(walk.clip.movement[0..4].try_into().unwrap());
+    assert!((dx * 30.0 - 2.31).abs() < 0.05, "{dx}");
+    let idle = g.animations.iter().find(|a| a.name == "combat:rifle:idle").unwrap();
+    assert!(idle.clip.movement.is_empty(), "an idle carries no travel");
+}
+
 /// A converted clip's root movement is where the guest reads it. `20aa70`
 /// reads a frame's dx dy (frame info 1, 8 bytes a frame) at the clip's
 /// data, plus the two flag-set sizes (`+0x3c`, `+0x3d`, signed bytes), the

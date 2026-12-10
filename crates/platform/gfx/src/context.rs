@@ -70,11 +70,27 @@ impl GfxContext {
         let max_storage_buffers_per_shader_stage = adapter.limits().max_storage_buffers_per_shader_stage.min(16).max(8);
         // Lamp shadows' depth array (native_render::local_shadows, 512 faces).
         let max_texture_array_layers = adapter.limits().max_texture_array_layers.min(2048).max(256);
+        // The largest buffer and storage binding: the light bake's paths
+        // bind a whole lightmap page's texels, and a Halo 3 page passes
+        // wgpu's default 128 MiB binding (it then ran on the CPU, for an
+        // hour a map). The adapter's own, up to 1 GiB a binding and 2 GiB a
+        // buffer (Apple silicon offers more), never below the defaults.
+        let d = wgpu::Limits::default();
+        let max_storage_buffer_binding_size =
+            adapter.limits().max_storage_buffer_binding_size.min(1 << 30).max(d.max_storage_buffer_binding_size);
+        let max_buffer_size = adapter.limits().max_buffer_size.min(2 << 30).max(d.max_buffer_size);
         let (device, queue) = adapter
             .request_device(&wgpu::DeviceDescriptor {
                 label: Some("gfx device"),
                 required_features: features,
-                required_limits: wgpu::Limits { max_multiview_view_count, max_storage_buffers_per_shader_stage, max_texture_array_layers, ..Default::default() },
+                required_limits: wgpu::Limits {
+                    max_multiview_view_count,
+                    max_storage_buffers_per_shader_stage,
+                    max_texture_array_layers,
+                    max_storage_buffer_binding_size,
+                    max_buffer_size,
+                    ..d
+                },
                 ..Default::default()
             })
             .await?;
