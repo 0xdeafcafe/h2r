@@ -257,7 +257,7 @@ pub fn look_of(shader: &Shader, material: u16) -> Look {
     if shader.reflection.is_some() {
         maps[water_pack::map::ENVIRONMENT] = MapRef { key: key(material, 2), layout: Layout::Cube, layers: 6, clamp: true };
     }
-    let options = Options { global_shape: 0, foam: 0, reflection: u8::from(shader.reflection.is_some()), refraction: 1, bank_alpha: 0, watercolor: 0 };
+    let options = Options { global_shape: 0, foam: 0, reflection: u8::from(shader.reflection.is_some()), refraction: 1, bank_alpha: 0, watercolor: 0, no_dynamic_lights: false };
     Look { name: shader.name.clone(), options, params: p, maps }
 }
 
@@ -669,7 +669,7 @@ mod tests {
         use water_pack::param as q;
         let l = look_of(&pool(true, Some(Reflection::Flat([1, 2, 3]))), 5);
         assert_eq!(l.name, "levels\\test\\shaders\\pool");
-        assert_eq!(l.options, Options { global_shape: 0, foam: 0, reflection: 1, refraction: 1, bank_alpha: 0, watercolor: 0 });
+        assert_eq!(l.options, Options { global_shape: 0, foam: 0, reflection: 1, refraction: 1, bank_alpha: 0, watercolor: 0, no_dynamic_lights: false });
         assert_eq!(&l.params[q::SLOPE_XFORM..q::SLOPE_XFORM + 4], &[4.0, 2.0, 0.0, 0.0]);
         assert_eq!(&l.params[q::SLOPE_RANGE..q::SLOPE_RANGE + 2], &[SLOPE_RANGE, SLOPE_RANGE]);
         assert_eq!((l.params[q::WAVE_HEIGHT], l.params[q::WAVE_HEIGHT_AUX]), (0.0, 1.0));
