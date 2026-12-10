@@ -578,16 +578,19 @@ pub fn alpha_fade(fade: [f32; 2], life: f32, lifespan: f32) -> Option<AlphaFade>
 /// pixel_scale` (`0x0005a27d`, `0x00059090`), so one smaller than the
 /// largest is smaller in proportion; Halo 2 spans every frame at the
 /// size. A converted particle draws its sequence's first sprite (its frame
-/// property is [`first_sprite_frame`]), so the share is that sprite's
-/// longest side times `pixel_scale`, the mean over the `count` sequences
-/// from `first` it picks among (D: Halo 2 picks one per particle and
-/// sizes them alike). 1 with no sprite or no pixel scale.
+/// property is [`first_sprite_frame`]), or one picked at random from the
+/// sequence when `random_frame` (`part` flag `0x4`, see "Particle frame"),
+/// so the share is that sprite's longest side times `pixel_scale`, the mean
+/// over the sprites it picks among and the `count` sequences from `first`
+/// (D: Halo 2 picks one sequence per particle and sizes them alike). 1
+/// with no sprite or no pixel scale.
 pub fn sprite_scale(
     sequences: &[h1_map::bitmap::Sequence],
     widths: &[u16],
     first: u16,
     count: u16,
     pixel_scale: f32,
+    random_frame: bool,
 ) -> f32 {
     if !(pixel_scale > 0.0) {
         return 1.0;
@@ -597,7 +600,7 @@ pub fn sprite_scale(
         .skip(usize::from(first))
         .take(usize::from(count.max(1)))
         .filter(|s| s.first_image != -1)
-        .filter_map(|s| s.sprites.first())
+        .flat_map(|s| s.sprites.iter().take(if random_frame { usize::MAX } else { 1 }))
         .filter_map(|sprite| {
             let w = usize::try_from(sprite.image).ok().and_then(|i| widths.get(i))?;
             let [l, r, t, b] = sprite.bounds;
@@ -682,11 +685,13 @@ pub(crate) fn particle_with_mask(
     set(&mut r, "vertex_shader", Val::Int(orientation.into()))?;
     // H1 0x10e9f9/0x10ea10 randomize each allowed mirror axis. H2
     // performs the corresponding per-particle U/V mirroring at draw time.
-    let flags = if matches!(p.blend, 6 | 7) {
-        0x30 | ((p.flags >> 9) & 6)
-    } else {
-        0x10
-    };
+    // `part` flags 0x400 and 0x800 are the two mirror axes (`0x0010e9f9`,
+    // `0x0010ea10`), whatever the blend; H2's 0x20 stops the blend between
+    // frames, which a random frame needs.
+    let random_frame = p.flags & RANDOM_FIRST_FRAME != 0;
+    let flags = 0x10
+        | ((p.flags >> 9) & 6)
+        | if matches!(p.blend, 6 | 7) || random_frame { 0x20 } else { 0 };
     let flags = i64::from(flags) | if look.dies_at_rest { PRT3_DIES_AT_REST } else { 0 };
     set(&mut r, "flags", Val::Int(flags))?;
     set(&mut r, "flags_2", Val::Int(0))?;
@@ -731,7 +736,16 @@ pub(crate) fn particle_with_mask(
         set(&mut r, "size.function", Val::Data(life_ramp(look.size)))?;
     }
     // Input index zero is used by each constant (0x173ba0 builds this mask).
-    set(&mut r, "input_mask", Val::Int(1))?;
+    let mut input_mask = 1;
+    if random_frame {
+        // A random first frame (`0x0010ec5d`, see "Particle frame"): the
+        // frame property is the particle's own random word, input 2
+        // (`0x00248df0`), 0..1 over the sequence's sprites.
+        set(&mut r, "frame.input", Val::Int(2))?;
+        set(&mut r, "frame.function", Val::Data(life_ramp([0.0, 1.0])))?;
+        input_mask |= 1 << 2;
+    }
+    set(&mut r, "input_mask", Val::Int(input_mask))?;
     set(&mut r, "quad", Val::floats(&[-0.5, -0.5, 0.5, 0.5]))?;
     set(&mut r, "uv_window", Val::floats(&[0.0, 1.0, 0.0, 1.0]))?;
     for (f, e) in [("collision_effect", collision_effect), ("death_effect", death_effect)] {
@@ -898,7 +912,7 @@ pub fn sprite_pixels(
 }
 
 /// `part` flag bit 2: a random first frame (`0x0010ec5d`).
-const RANDOM_FIRST_FRAME: u32 = 1 << 2;
+pub const RANDOM_FIRST_FRAME: u32 = 1 << 2;
 /// `part` flag bit 3: one sprite a tick (`0x0010e6ef`).
 const SPRITE_A_TICK: u32 = 1 << 3;
 
@@ -2237,11 +2251,11 @@ mod look_tests {
     fn a_smaller_sprite_draws_in_proportion() {
         let side = 21.0 / 128.0;
         let kick = [sequence(&[[0.0, side, 0.0, side], [0.0, 0.4375, 0.0, 0.4375]])];
-        assert!(close(sprite_scale(&kick, &[128], 0, 1, 1.0 / 56.0), 0.375));
+        assert!(close(sprite_scale(&kick, &[128], 0, 1, 1.0 / 56.0, false), 0.375));
         let two = [sequence(&[[0.0, 0.25, 0.0, 0.25]]), sequence(&[[0.0, 0.5, 0.0, 0.5]])];
-        assert!(close(sprite_scale(&two, &[64], 0, 2, 1.0 / 32.0), 0.75));
-        assert_eq!(sprite_scale(&two, &[64], 0, 2, 0.0), 1.0);
-        assert_eq!(sprite_scale(&[sequence(&[])], &[64], 0, 1, 1.0 / 32.0), 1.0);
+        assert!(close(sprite_scale(&two, &[64], 0, 2, 1.0 / 32.0, false), 0.75));
+        assert_eq!(sprite_scale(&two, &[64], 0, 2, 0.0, false), 1.0);
+        assert_eq!(sprite_scale(&[sequence(&[])], &[64], 0, 1, 1.0 / 32.0, false), 1.0);
     }
 
     /// `plasma electric bolts` (flags 0xe05, radius animation 1..1.5,
@@ -2287,6 +2301,55 @@ mod look_tests {
         assert_eq!(*flags & PRT3_DIES_AT_REST, 0);
         let Some(Val::Data(b)) = r.at("size.function") else { panic!("size") };
         assert_eq!(Function::parse(b).unwrap().kind, FunctionType::Constant);
+    }
+
+    /// V (Halo 1 a10): `smoke h fp` (the assault rifle's first-person
+    /// muzzle smoke, flags 0x204: random first frame, bit 9; its bitmap's
+    /// one sequence holds 18 smoke sprites) draws a random sprite per
+    /// particle: the frame property reads the particle's random input 2 over
+    /// the sequence, frames do not blend, and the input is in the mask.
+    #[test]
+    fn a_random_first_frame_picks_a_sprite_per_particle() {
+        let d = def(b"prt3").unwrap();
+        let random = h1_part(0x204, [0.8, 1.2]);
+        let built = particle_with_mask(&random, &shader(), None, None, 0, None, None, PartLook::default()).unwrap();
+        let r = defs::from_built(d, &built).unwrap();
+        assert_eq!(r.at("frame.input"), Some(&Val::Int(2)));
+        let Some(Val::Data(b)) = r.at("frame.function") else { panic!("frame") };
+        let f = Function::parse(b).unwrap();
+        assert_eq!((f.kind, f.range), (FunctionType::Identity, [0.0, 1.0]));
+        assert_eq!(r.at("input_mask"), Some(&Val::Int(0b101)));
+        let Some(Val::Int(flags)) = r.at("flags") else { panic!("flags") };
+        assert_eq!(*flags & 0x30, 0x30);
+        // Without the flag the frame stays the first sprite.
+        let still = h1_part(0, [0.8, 1.2]);
+        let built = particle_with_mask(&still, &shader(), None, None, 0, None, None, PartLook::default()).unwrap();
+        let r = defs::from_built(d, &built).unwrap();
+        assert_eq!(r.at("input_mask"), Some(&Val::Int(1)));
+        let Some(Val::Data(b)) = r.at("frame.function") else { panic!("frame") };
+        assert_eq!(Function::parse(b).unwrap().kind, FunctionType::Constant);
+    }
+
+    /// Flags 0x400 and 0x800 mirror at random on any blend
+    /// (`0x0010e9f9`, `0x0010ea10`): H2's 0x2 and 0x4.
+    #[test]
+    fn the_mirror_flags_carry_on_any_blend() {
+        let d = def(b"prt3").unwrap();
+        let p = h1_part(0xc00, [1.0; 2]);
+        assert_eq!(p.blend, 3);
+        let built = particle_with_mask(&p, &shader(), None, None, 0, None, None, PartLook::default()).unwrap();
+        let r = defs::from_built(d, &built).unwrap();
+        let Some(Val::Int(flags)) = r.at("flags") else { panic!("flags") };
+        assert_eq!(*flags & 0x36, 0x16);
+    }
+
+    /// With a random first frame the size share is the mean over all of the
+    /// sequence's sprites, not the first.
+    #[test]
+    fn a_random_frame_sizes_by_the_mean_sprite() {
+        let two = [sequence(&[[0.0, 0.25, 0.0, 0.25], [0.0, 0.5, 0.0, 0.5]])];
+        assert!(close(sprite_scale(&two, &[64], 0, 1, 1.0 / 32.0, false), 0.5));
+        assert!(close(sprite_scale(&two, &[64], 0, 1, 1.0 / 32.0, true), 0.75));
     }
 
     /// V (Halo 1 a10): `smoke impact` (the assault rifle's `impact stone`,
