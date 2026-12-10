@@ -441,6 +441,10 @@ pub struct ViewWork<'a> {
     pub lights: &'a [(u32, frame_scene::Light)],
     /// The view's planar fog ([`volumes::planar_row`]).
     pub planar: Option<[f32; 4]>,
+    /// The painted sky's tint and the 3D sky's bodies were drawn after the
+    /// view's sky, before its fog ([`Volumes::encode_sky`]): the apply pass
+    /// draws neither again.
+    pub early_sky: bool,
 }
 
 impl Volumes {
@@ -580,14 +584,21 @@ impl Volumes {
         }
     }
 
-    /// The 3D sky's bodies alone, over the scene's sky pixels, for a frame
-    /// whose Lighting draws no grid (Retail, or Evolved with `vol.on` off):
-    /// each wearing its painted part's picture, lit by the sky tag's sun at
-    /// the level's own time ([`crate::sky_bodies::noon_now`]), which is
-    /// exactly as the retail sky paints them. No grid, no aerial
-    /// perspective, no moving sun disc. `None` with no body to draw, no
+    /// The 3D sky's bodies over the scene's sky pixels, drawn right after
+    /// the view's sky, where the retail sky drew the parts they wear, so
+    /// the fog and everything else the view lays over its sky lie over
+    /// them too (`frame_graph::volumes::plan`): the painted sky's tint, then
+    /// the bodies, each wearing its painted part's picture. With `live`
+    /// (a Lighting with the live sun) the tint and the sun are the frame's,
+    /// as the apply pass would have drawn them; without (Retail, or no sky
+    /// stage found under a grid-less Lighting) the sky tag's sun at the
+    /// level's own time ([`crate::sky_bodies::noon_now`]), exactly as the
+    /// retail sky paints them. No grid, no aerial perspective, no moving
+    /// sun disc (the apply pass draws it). `None` with no body to draw, no
     /// sun noted yet, or no usable rectangle.
-    pub fn encode_sky(&mut self, device: &wgpu::Device, w: &ViewWork<'_>, stage: &dyn Fn(&[u8]) -> (wgpu::Buffer, u64)) -> Option<Commands> {
+    pub fn encode_sky(
+        &mut self, device: &wgpu::Device, w: &ViewWork<'_>, stage: &dyn Fn(&[u8]) -> (wgpu::Buffer, u64), live: bool,
+    ) -> Option<Commands> {
         let depth_texture = w.depth.texture();
         if !depth_texture.format().has_depth_aspect() || w.size.0 == 0 || w.size.1 == 0 {
             return None;
@@ -599,14 +610,22 @@ impl Volumes {
         if x1 <= x0 || y1 <= y0 {
             return None;
         }
-        // The fog the screen quad laid over this view's sky, which the
-        // bodies take too (`sky_bodies::fog_over_sky`).
-        let fog = crate::sky_bodies::fog_over_sky();
         let bodies = crate::sky_bodies::drawn();
-        let sun = crate::sky_bodies::noon_now().filter(|_| !bodies.is_empty())?;
-        let tint = crate::atmosphere::tint(sun, sun);
+        if bodies.is_empty() {
+            return None;
+        }
+        let noon = crate::sky_bodies::noon_now();
+        let tint = if live {
+            // As the apply pass takes them ([`Self::encode`]).
+            let light = crate::sun_live::noted_light();
+            bodies_tint(crate::atmosphere::noted_tint(), true, light.map(|l| l.to_sun).or(noon))?
+        } else {
+            let sun = noon?;
+            crate::atmosphere::tint(sun, sun)
+        };
+        let then = noon.unwrap_or(tint.to_sun);
         let mut block: ApplyBlock = volumes::apply_block(&w.lens, w.far, w.rect, None, 0, Some(&tint));
-        block.bodies = crate::sky_bodies::rows(&bodies, crate::sky_bodies::SPACE_LIGHT, tint.light, sun, &self.paint.wear, fog);
+        block.bodies = crate::sky_bodies::rows(&bodies, crate::sky_bodies::SPACE_LIGHT, tint.light, then, &self.paint.wear);
         let bytes = bytemuck::bytes_of(&block);
         let (src, src_at) = stage(bytes);
         let (dst, len) = (self.sky_block.clone(), bytes.len() as u64);
@@ -695,18 +714,17 @@ impl Volumes {
         let light = crate::sun_live::noted_light();
         let to_sun = crate::glamour::sun();
         let noted = crate::atmosphere::noted_tint();
-        // The 3D sky's bodies: none under the original sky. They take the
-        // fog the screen quad laid over this view's sky
-        // (`sky_bodies::fog_over_sky`).
+        // The 3D sky's bodies: none under the original sky.
         let bodies = crate::sky_bodies::drawn();
-        let fog = crate::sky_bodies::fog_over_sky();
         // With no live sun (Evolved), the sky tag's own sun at the level's
         // time: the bodies draw as the retail sky paints them.
         let tint = bodies_tint(noted, !bodies.is_empty(), light.map(|l| l.to_sun).or_else(crate::sky_bodies::noon_now));
-        let sky_tint = tint.map(|_| self.sky_tint_pipeline(device, w.format));
+        // Drawn after the sky, before its fog, when the bodies were
+        // (`ViewWork::early_sky`).
+        let sky_tint = tint.filter(|_| !w.early_sky).map(|_| self.sky_tint_pipeline(device, w.format));
         // The moving disc only where the sun moved off the painted one.
         let sun_disc = noted.map(|_| self.sun_disc_pipeline(device, w.format));
-        let body_pipe = tint.filter(|_| !bodies.is_empty()).map(|_| self.sky_bodies_pipeline(device, w.format));
+        let body_pipe = tint.filter(|_| !bodies.is_empty() && !w.early_sky).map(|_| self.sky_bodies_pipeline(device, w.format));
         // A two-eye draw's second walk reads the grid the first built.
         let built = w.draw.is_some() && self.grids[at].1.draw == w.draw && self.grids[at].1.builds > 0;
         // A flat view's grid is its own lens: the tile pass's early out.
@@ -867,7 +885,7 @@ impl Volumes {
             // The sun the paint was painted under; the live one (the paint
             // as painted) before the frame has noted the tag's.
             let noon = crate::sky_bodies::noon_now().unwrap_or(t.to_sun);
-            apply_block.bodies = crate::sky_bodies::rows(&bodies, crate::sky_bodies::SPACE_LIGHT, t.light, noon, &self.paint.wear, fog);
+            apply_block.bodies = crate::sky_bodies::rows(&bodies, crate::sky_bodies::SPACE_LIGHT, t.light, noon, &self.paint.wear);
         }
         let bytes = bytemuck::bytes_of(&apply_block);
         let (src, src_at) = stage(bytes);
@@ -895,7 +913,7 @@ impl Volumes {
         .1;
         let sky_layout = &self.sky_layout;
         let paint = &self.paint;
-        let sky_group = sky_tint.as_ref().map(|_| {
+        let sky_group = tint.as_ref().map(|_| {
             kept(&mut grid.groups.sky, (w.format, depth_texture.clone(), paint.key), || {
                 let depth_only = depth_view(depth_texture);
                 let [p19, p20, p21, p22, p23, p24] = paint.entries();
@@ -950,10 +968,12 @@ impl Volumes {
             });
             pass.set_scissor_rect(x0, y0, x1 - x0, y1 - y0);
             // The painted sky's tint first, so the beams lie over it.
-            if let (Some(pipe), Some(group)) = (&sky_tint, &sky_group) {
-                pass.set_pipeline(pipe);
+            if let Some(group) = &sky_group {
                 pass.set_bind_group(0, group, &[]);
-                pass.draw(0..3, 0..1);
+                if let Some(pipe) = &sky_tint {
+                    pass.set_pipeline(pipe);
+                    pass.draw(0..3, 0..1);
+                }
                 // The 3D sky's bodies over it, then the sun's disc, which
                 // they hide.
                 if let Some(bodies) = &body_pipe {
@@ -1133,17 +1153,15 @@ mod tests {
 
     /// [`sky_frame`] under the 3D sky's `bodies`.
     fn sky_frame_with(elevation: f32, disc: bool, bodies: &[crate::sky_bodies::Placed]) -> Option<Vec<[u8; 3]>> {
-        sky_frame_painted(elevation, disc, bodies, None, [0.0; 4])
+        sky_frame_painted(elevation, disc, bodies, None)
     }
 
-    /// [`sky_frame_with`], the bodies wearing `worn`'s parts under the fog
-    /// over the sky `fog` (`sky_bodies::fog_over_sky`).
+    /// [`sky_frame_with`], the bodies wearing `worn`'s parts.
     fn sky_frame_painted(
         elevation: f32,
         disc: bool,
         bodies: &[crate::sky_bodies::Placed],
         worn: Option<&crate::sky_paint::Worn>,
-        fog: [f32; 4],
     ) -> Option<Vec<[u8; 3]>> {
         let ctx = gfx::GfxContext::headless().ok()?;
         let device = &ctx.device;
@@ -1172,7 +1190,7 @@ mod tests {
             far: 1000.0,
         };
         let mut block = volumes::apply_block(&camera, 1000.0, [0.0, 0.0, EDGE as f32, EDGE as f32], None, 0, Some(&tint));
-        block.bodies = crate::sky_bodies::rows(bodies, crate::sky_bodies::SPACE_LIGHT, tint.light, sun, &painted.wear, fog);
+        block.bodies = crate::sky_bodies::rows(bodies, crate::sky_bodies::SPACE_LIGHT, tint.light, sun, &painted.wear);
         let uniform = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
             label: Some("volumes test block"),
             contents: bytemuck::bytes_of(&block),
@@ -1402,7 +1420,7 @@ mod tests {
         let planet = [part.frame];
         let mut worn = crate::sky_paint::Worn { key: 7, ..Default::default() };
         worn.parts[0] = Some(std::sync::Arc::new(part));
-        let Some(f) = sky_frame_painted(10.0, false, &planet, Some(&worn), [0.0; 4]) else {
+        let Some(f) = sky_frame_painted(10.0, false, &planet, Some(&worn)) else {
             eprintln!("no wgpu adapter; skipping");
             return;
         };
@@ -1415,15 +1433,6 @@ mod tests {
         assert!(near(at_pixel(&f, left, down), [30, 200, 30]), "down left: {:?}", at_pixel(&f, left, down));
         let plain = sky_frame(10.0, false).unwrap();
         assert_eq!(at_pixel(&f, EDGE / 2, row_of(30.0)), at_pixel(&plain, EDGE / 2, row_of(30.0)), "the sky off the planet");
-        // Under the fog the screen quad laid over the sky (premultiplied
-        // colour, alpha): the opaque paint as the quad would have left it,
-        // paint times one less the fog's alpha plus the fog's colour.
-        let fog = [0.2, 0.18, 0.15, 0.45];
-        let fogged = sky_frame_painted(10.0, false, &planet, Some(&worn), fog).unwrap();
-        let under = |c: [u8; 3]| -> [u8; 3] { std::array::from_fn(|k| (f32::from(c[k]) * (1.0 - fog[3]) + fog[k] * 255.0).round() as u8) };
-        assert!(near(at_pixel(&fogged, right, up), under([30, 30, 200])), "fogged up right: {:?}", at_pixel(&fogged, right, up));
-        assert!(near(at_pixel(&fogged, left, down), under([30, 200, 30])), "fogged down left: {:?}", at_pixel(&fogged, left, down));
-        assert_eq!(at_pixel(&fogged, EDGE / 2, row_of(30.0)), at_pixel(&plain, EDGE / 2, row_of(30.0)), "the sky off the planet keeps its own");
     }
 
     /// The 3D sky draws at the sun the map was lit for, where no tint is
