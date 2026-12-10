@@ -356,6 +356,15 @@ pub trait BipedHost {
         None
     }
 
+    /// What the nearest surface along the ray from `start` by `delta` is: the
+    /// level's structure or an object (its handle). A diagnostic of the
+    /// slide's hits ([`step_host::Slide`]); `None` for a miss or a host that
+    /// cannot tell.
+    async fn step_source(&mut self, start: [f32; 3], delta: [f32; 3]) -> Option<step_host::HitSource> {
+        let _ = (start, delta);
+        None
+    }
+
     /// Whether [`Self::step_surface_near`] answers: the host can sweep a
     /// sphere against the level's structure and objects. A host that cannot
     /// leaves the move on [`Self::step_ray`] alone.
