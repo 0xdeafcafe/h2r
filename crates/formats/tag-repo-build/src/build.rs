@@ -1071,3 +1071,6 @@ pub fn onto_retail_adding<R: std::io::Read + std::io::Seek>(
     report.replaced -= report.added.len();
     Ok((set, report))
 }
+
+mod edited;
+pub use edited::{EditedReport, Patched, PinnedEdit, onto_edited, patch_pinned};
