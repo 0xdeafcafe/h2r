@@ -90,6 +90,10 @@ pub enum Change {
     /// chain heads its element held at that moment, before the unlink the
     /// function opens with. A new effect's heads should read -1.
     Start { effect: u32, heads: Vec<u32> },
+    /// `effect` was unlinked (`unlink`, `0x1773a0`) or deleted (`delete`,
+    /// `0x1774f0`) by the guest entry or the effects row; `caller` is the
+    /// guest return address, 0 for the row.
+    Ended { effect: u32, unlink: bool, caller: u32 },
 }
 
 /// Rows of [`changes`] kept.
@@ -175,6 +179,12 @@ pub fn note_chain_freed(m: &dyn guest_layout::memory::GuestMemory, head: u32, ca
             return;
         }
         seen.push(at);
+        // An element reused under another salt is another location's.
+        let salt = m.u16(data.wrapping_add((at & 0xffff).wrapping_mul(0x3c))).unwrap_or(0);
+        if salt == 0 || u32::from(salt) != at >> 16 {
+            record_change(Change::Freed { handle: at, caller: caller | 0x8000_0000 });
+            return;
+        }
         record_change(Change::Freed { handle: at, caller });
         let Ok(next) = m.u32(data.wrapping_add((at & 0xffff).wrapping_mul(0x3c)).wrapping_add(4)) else { return };
         if next == u32::MAX {

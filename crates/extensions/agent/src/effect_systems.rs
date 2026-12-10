@@ -398,6 +398,11 @@ pub fn location_changes(rows: &[engine::sim_anim::markers::seen::Change]) -> Val
                     "handle": hex(handle),
                     "caller": hex(caller),
                 }),
+                Change::Ended { effect, unlink, caller } => json!({
+                    "change": if unlink { "unlink" } else { "delete" },
+                    "effect": hex(effect),
+                    "caller": hex(caller),
+                }),
                 Change::Start { effect, ref heads } => json!({
                     "change": "start",
                     "effect": hex(effect),

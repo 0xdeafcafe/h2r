@@ -176,7 +176,11 @@ four chain `heads` its element held then (before the unlink the function
 opens with; a new effect should read `ffffffff`: a head of `00000000` or a
 foreign handle makes that unlink free another effect's locations, a freed
 chain walks at most 16 handles and stops at a repeat).
-`freed` rows name the handle and who freed it: `caller` `001773a0` is the
+`unlink` and `delete` rows name the `effect` handle and the guest `caller`
+(0 for the effects row), so a repeated unlink of one effect shows who asks.
+A `freed` row whose `caller` has bit 31 set ends a chain walk at a handle
+whose element was reused (its salt differs); the handle is not the freed
+effect's. `freed` rows name the handle and who freed it: `caller` `001773a0` is the
 effect's unlink (the effect ended or was deleted; every chain handle is
 listed), `001776e0` the first-person slot standing down, any other a guest
 `0x16ba40` call. Each location chain also lists `stale_handles`: handles
