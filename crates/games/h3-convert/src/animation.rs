@@ -122,6 +122,14 @@ pub struct Clip {
 }
 
 impl Clip {
+    /// A clip that drives no node: a codec 1 static stream of no channels
+    /// (a header Halo 2's walk reads and finds nothing in), no animated
+    /// stream, no movement. Every node stays at its rest pose.
+    pub fn rest(frames: usize, nodes: usize) -> Clip {
+        let still = Stream { codec: 1, ..Stream::default() };
+        Clip { frames, nodes, static_stream: Some(still), animated_stream: None, movement: Vec::new() }
+    }
+
     /// `node`'s channel at `frame`: the animated stream's value, else the
     /// static stream's (the engine applies the static stream first).
     pub fn value(&self, node: usize, kind: Kind, frame: usize) -> Option<[f32; 4]> {
@@ -607,7 +615,7 @@ fn read_graph<R: Read + Seek>(set: &mut MapSet<R>, id: H3Id, stack: &mut Vec<H3I
                 // still convert.
                 Err(Error::Unsupported(_)) => {
                     lose("clips of uncompressed or pill data (left at the rest pose)", 1);
-                    a.clip.movement.clear();
+                    a.clip = Clip::rest(frames, nodes);
                     a.frame_info = 0;
                 }
                 Err(e) => return Err(e),
@@ -1081,6 +1089,15 @@ pub fn decode_stream(b: &[u8], flags: &[u8], nodes: usize, frames: usize, what: 
 /// One animation's Halo 2 blob: `(blob, static size, animated size)`,
 /// movement last.
 pub fn encode(clip: &Clip, screen: bool, what: &str) -> Result<(Vec<u8>, usize, usize)> {
+    // A header's channel counts are bytes and its flag arrays hold `nodes`
+    // bits: a stream past either would promise data the blob does not hold.
+    for s in [&clip.static_stream, &clip.animated_stream].into_iter().flatten() {
+        for ch in &s.channels {
+            if ch.len() > usize::from(u8::MAX) || ch.iter().any(|&n| n >= clip.nodes) {
+                return Err(invalid(format!("{what}: a stream drives {} channels over {} nodes", ch.len(), clip.nodes)));
+            }
+        }
+    }
     let sample = |s: &Stream, node: usize, kind: Kind, frame: usize| {
         s.value(node, kind, frame).expect("a selected channel has a value")
     };
