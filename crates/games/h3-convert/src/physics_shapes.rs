@@ -15,7 +15,7 @@
 //! | sphere, pill, multi-sphere | a [`SPHERE_POINTS`]-point polyhedron per sphere end, named |
 //! | triangle | a two-sided triangle; an extruded one the prism's hull |
 //! | list, mopp | their children, in order |
-//! | phantom | left out, named: a push or pull volume is not solid |
+//! | phantom | not a solid: its child's pieces are a push volume ([`Shapes::phantoms`], [`crate::phantoms`]) |
 //!
 //! The `coll`'s regions and permutations are the `phmo`'s (`regions`, each
 //! permutation's rigid bodies), its nodes the `phmo`'s (else the render
@@ -93,8 +93,45 @@ pub struct Shapes {
     pub bodies: Vec<(i16, Vec<Piece>)>,
     /// Each region's name, and each permutation's name and rigid bodies.
     pub regions: Vec<(String, Vec<(String, Vec<usize>)>)>,
+    /// Each material's phantom type (-1 none).
+    pub material_phantoms: Vec<i64>,
+    /// The model's phantom types, in its order.
+    pub phantom_types: Vec<PhantomTerms>,
+    /// The push volumes of each rigid body's shape.
+    pub phantoms: Vec<PhantomVolume>,
     /// What the reading leaves out or changes, each named.
     pub losses: Vec<String>,
+}
+
+/// A Halo 3 phantom type (`phantom_types`, `defs/phmo.txt`): what a push
+/// volume does to what enters it.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct PhantomTerms {
+    pub flags: u32,
+    /// The least and greatest object size it moves.
+    pub sizes: [u8; 2],
+    pub marker: String,
+    pub alignment_marker: String,
+    pub hooke: f32,
+    pub linear_dead_radius: f32,
+    /// Acceleration and greatest velocity towards the centre, along the
+    /// axis, along the direction and in orbit.
+    pub center: (f32, f32),
+    pub axis: (f32, f32),
+    pub direction: (f32, f32),
+    pub orbit: (f32, f32),
+    /// The alignment's Hooke term, acceleration and greatest velocity.
+    pub alignment: [f32; 3],
+}
+
+/// One phantom shape: the solid pieces of its child shape, in its rigid
+/// body's node space, and the phantom type they name (-1 for none: the
+/// pieces' header names none).
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct PhantomVolume {
+    pub node: i16,
+    pub pieces: Vec<Piece>,
+    pub type_index: i64,
 }
 
 /// What the shape walk counts for [`Shapes::losses`].
@@ -102,7 +139,8 @@ pub struct Shapes {
 struct Notes {
     rounded: usize,
     shell: f32,
-    phantoms: usize,
+    /// Each phantom shape met: its child's pieces and phantom type.
+    volumes: Vec<(Vec<Piece>, i64)>,
 }
 
 impl Notes {
@@ -125,9 +163,6 @@ impl Notes {
                 "the convex radius of its boxes and polyhedra (up to {:.4}) is left off: the collision lies that far inside Halo 3's shape",
                 self.shell
             ));
-        }
-        if self.phantoms > 0 {
-            out.push(format!("{} phantom shapes (push or pull volumes, not solid) are left out", self.phantoms));
         }
         out
     }
@@ -162,6 +197,18 @@ struct Tables {
     lists: Vec<Vec<(i64, i64)>>,
     /// Each mopp's child.
     mopps: Vec<(i64, i64)>,
+    /// Each phantom's child (shape type, index).
+    phantoms: Vec<(i64, i64)>,
+    /// The phantom type of each solid shape's header, by (shape type,
+    /// index), -1 for none.
+    phantom_of: std::collections::BTreeMap<(i64, usize), i64>,
+}
+
+/// A phantom type index as a header or material holds it: -1 and 0xff are
+/// none.
+fn phantom_index(e: &Struct) -> Result<i64> {
+    let v = int(e, "phantom_type_index")?;
+    Ok(if v < 0 || v == 255 { -1 } else { v })
 }
 
 fn material(s: &Struct) -> Result<i16> {
@@ -171,13 +218,16 @@ fn material(s: &Struct) -> Result<i16> {
 impl Tables {
     fn read(s: &Struct) -> Result<Self> {
         let mut t = Tables::default();
-        for e in block(s, "spheres")? {
+        for (i, e) in block(s, "spheres")?.iter().enumerate() {
+            t.phantom_of.insert((shape_type::SPHERE, i), phantom_index(e)?);
             t.spheres.push((material(e)?, floats(e, "translation")?, float(e, "radius")?));
         }
-        for e in block(s, "pills")? {
+        for (i, e) in block(s, "pills")?.iter().enumerate() {
+            t.phantom_of.insert((shape_type::PILL, i), phantom_index(e)?);
             t.pills.push((material(e)?, floats(e, "bottom")?, floats(e, "top")?, float(e, "radius")?));
         }
-        for e in block(s, "boxes")? {
+        for (i, e) in block(s, "boxes")?.iter().enumerate() {
+            t.phantom_of.insert((shape_type::BOX, i), phantom_index(e)?);
             t.boxes.push((
                 material(e)?,
                 floats(e, "half_extents")?,
@@ -186,7 +236,8 @@ impl Tables {
                 float(e, "radius")?,
             ));
         }
-        for e in block(s, "triangles")? {
+        for (i, e) in block(s, "triangles")?.iter().enumerate() {
+            t.phantom_of.insert((shape_type::TRIANGLE, i), phantom_index(e)?);
             let corners = [floats(e, "point_a")?, floats(e, "point_b")?, floats(e, "point_c")?];
             let extruded = int(e, "is_extruded")? != 0;
             t.triangles.push((material(e)?, corners, if extruded { Some(floats(e, "extrusion")?) } else { None }));
@@ -213,12 +264,14 @@ impl Tables {
                 points.extend((0..4).map(|k| [x[k], y[k], z[k]]));
             }
             points.truncate(n as usize);
+            t.phantom_of.insert((shape_type::POLYHEDRON, i), phantom_index(e)?);
             t.polyhedra.push((material(e)?, points, float(e, "radius")?));
         }
         if at != fours.len() {
             return Err(invalid(format!("the polyhedra name {at} four-vectors of the block's {}", fours.len())));
         }
-        for e in block(s, "multi_spheres")? {
+        for (i, e) in block(s, "multi_spheres")?.iter().enumerate() {
+            t.phantom_of.insert((shape_type::MULTI_SPHERE, i), phantom_index(e)?);
             let n = int(e, "number_of_spheres")?;
             if !(0..=8).contains(&n) {
                 return Err(invalid(format!("a multi-sphere of {n} spheres (8 at most)")));
@@ -252,7 +305,29 @@ impl Tables {
         for e in block(s, "mopps")? {
             t.mopps.push((int(e, "shape_type")?, int(e, "shape_index")?));
         }
+        for e in block(s, "phantoms")? {
+            t.phantoms.push((int(e, "shape_type")?, int(e, "shape_index")?));
+        }
         Ok(t)
+    }
+
+    /// The phantom type shape `index` of type `ty` names: its header's, or
+    /// a list's or mopp's first child that names one; -1 for none.
+    fn phantom_type(&self, ty: i64, index: i64, depth: usize) -> i64 {
+        use shape_type::*;
+        let Ok(i) = usize::try_from(index) else { return -1 };
+        if depth > MAX_DEPTH {
+            return -1;
+        }
+        match ty {
+            LIST => self
+                .lists
+                .get(i)
+                .and_then(|l| l.iter().map(|&(t, k)| self.phantom_type(t, k, depth + 1)).find(|v| *v >= 0))
+                .unwrap_or(-1),
+            MOPP => self.mopps.get(i).map_or(-1, |&(t, k)| self.phantom_type(t, k, depth + 1)),
+            _ => self.phantom_of.get(&(ty, i)).copied().unwrap_or(-1),
+        }
     }
 
     /// The solid pieces of shape `index` of type `ty`, appended to `out`.
@@ -304,7 +379,18 @@ impl Tables {
                     out.push(Piece { points: sphere_points(*c, *r), material: *m, flat: false });
                 }
             }
-            PHANTOM => notes.phantoms += 1,
+            PHANTOM => {
+                let &(t, k) = self.phantoms.get(i).ok_or_else(|| missing("phantom", self.phantoms.len()))?;
+                // Its child's pieces are the volume, not solid: they are
+                // kept apart, and the child's rounding is not the solid
+                // collision's.
+                let (rounded, shell) = (notes.rounded, notes.shell);
+                let mut inner = Vec::new();
+                self.shape(t, k, depth + 1, &mut inner, notes)?;
+                notes.rounded = rounded;
+                notes.shell = shell;
+                notes.volumes.push((inner, self.phantom_type(t, k, depth + 1)));
+            }
             LIST => {
                 let l = self.lists.get(i).ok_or_else(|| missing("list", self.lists.len()))?;
                 for &(t, k) in l {
@@ -358,6 +444,27 @@ pub fn read_shapes(s: &Struct, name: &dyn Fn(u32) -> String) -> Result<Shapes> {
     let mut out = Shapes::default();
     for m in block(s, "materials")? {
         out.materials.push((sid(m, "name")?, sid(m, "global_material_name")?));
+        out.material_phantoms.push(phantom_index(m)?);
+    }
+    for t in block(s, "phantom_types")? {
+        let pair = |a: &str, b: &str| -> Result<(f32, f32)> { Ok((float(t, a)?, float(t, b)?)) };
+        out.phantom_types.push(PhantomTerms {
+            flags: int(t, "flags")? as u32,
+            sizes: [int(t, "minimum_size")? as u8, int(t, "maximum_size")? as u8],
+            marker: sid(t, "marker_name")?,
+            alignment_marker: sid(t, "alignment_marker_name")?,
+            hooke: float(t, "hooke_s_law_e")?,
+            linear_dead_radius: float(t, "linear_dead_radius")?,
+            center: pair("center_acceleration", "center_maximum_velocity")?,
+            axis: pair("axis_acceleration", "axis_maximum_velocity")?,
+            direction: pair("direction_acceleration", "direction_maximum_velocity")?,
+            orbit: pair("orbit_acceleration", "orbit_maximum_velocity")?,
+            alignment: [
+                float(t, "alignment_hooke_s_law_e")?,
+                float(t, "alignment_acceleration")?,
+                float(t, "alignment_maximum_velocity")?,
+            ],
+        });
     }
     for n in block(s, "nodes")? {
         out.nodes.push((
@@ -374,7 +481,11 @@ pub fn read_shapes(s: &Struct, name: &dyn Fn(u32) -> String) -> Result<Shapes> {
         tables
             .shape(int(b, "shape_type")?, int(b, "shape_index")?, 0, &mut pieces, &mut notes)
             .map_err(|e| invalid(format!("rigid body {i}: {e}")))?;
-        out.bodies.push((int(b, "node_index")? as i16, pieces));
+        let node = int(b, "node_index")? as i16;
+        for (pieces, type_index) in std::mem::take(&mut notes.volumes) {
+            out.phantoms.push(PhantomVolume { node, pieces, type_index });
+        }
+        out.bodies.push((node, pieces));
     }
     for g in block(s, "regions")? {
         let mut perms = Vec::new();

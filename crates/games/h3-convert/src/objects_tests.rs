@@ -321,6 +321,66 @@ fn a_crate_stands_on_one_fixed_body_cut_from_its_collision() {
     assert_eq!(n, 1);
 }
 
+/// A phantom of one box above the crate, of one type.
+fn lift_phantoms() -> h1_objects::rebuild::Phantoms {
+    use crate::physics_shapes::{Piece, box_points};
+    use h1_objects::rebuild::{PhantomBody, PhantomType, Phantoms};
+    let id = [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]];
+    let hull = crate::phantoms::hull_of(&Piece { points: box_points([1.0, 1.0, 2.0], &id, [0.0, 0.0, 5.0]), material: 0, flat: false })
+        .expect("a box closes");
+    Phantoms {
+        types: vec![PhantomType { flags: 2, sizes: [1, 4], direction: (8.0, 12.5), ..Default::default() }],
+        bodies: vec![PhantomBody { node: -1, pieces: vec![hull], phantom_type: 0 }],
+    }
+}
+
+#[test]
+fn a_crate_with_a_phantom_pushes_through_one_more_fixed_body() {
+    let h1 = model::to_halo1(&render_model(), false).unwrap();
+    let c = crate_collision(box_bsp([0.0, 0.0, 0.0], [1.0, 2.0, 3.0]));
+    let (root, note) = crate_physics_with(&c, &h1, &lift_phantoms()).unwrap();
+    assert!(note.is_none());
+    // The solid body, then the phantom's: a fixed body of shape type 6.
+    let (n, rbs) = child(&root, 0x38).expect("rigid bodies");
+    assert_eq!((n, rbs.bytes.len()), (2, 0x120));
+    let phantom = &rbs.bytes[0x90..];
+    assert_eq!((u16_at(phantom, 0x38), u16_at(phantom, 0x3a)), (6, 0));
+    assert_eq!(u16_at(phantom, 0x1a), 5, "fixed");
+    assert_eq!(f32_at(phantom, 0x3c), 0.0, "no mass");
+    assert_eq!((u16_at(&rbs.bytes, 0x38), u16_at(&rbs.bytes, 0x3a)), (4, 0), "the solid body is as without phantoms");
+    // Its shape: the second polyhedron, named by the one type 6 shape.
+    let (n, t6) = child(&root, 0x108).expect("type 6 shapes");
+    assert_eq!((n, t6.bytes.len()), (1, 0x20));
+    assert_eq!((u16_at(&t6.bytes, 0xc), u16_at(&t6.bytes, 0xe)), (4, 1));
+    let (n, polys) = child(&root, 0x70).expect("polyhedra");
+    assert_eq!((n, polys.bytes.len()), (2, 0x200));
+    // The solid piece names no phantom type and the first material; the
+    // phantom's names type 0 and the second material.
+    assert_eq!((polys.bytes[0x1e], u16_at(&polys.bytes, 4)), (0xff, 0));
+    assert_eq!((polys.bytes[0x100 + 0x1e], u16_at(&polys.bytes, 0x100 + 4)), (0, 1));
+    // The materials: the solid's with no phantom type, the phantom's with 0.
+    let (n, mats) = child(&root, 0x40).expect("materials");
+    assert_eq!((n, mats.bytes.len()), (2, 24));
+    assert_eq!((u16_at(&mats.bytes, 8) as i16, u16_at(&mats.bytes, 12 + 8) as i16), (-1, 0));
+    // The type's terms at their offsets.
+    let (n, types) = child(&root, 0x28).expect("phantom types");
+    assert_eq!((n, types.bytes.len()), (1, 0x68));
+    assert_eq!(u32_at(&types.bytes, 0), 2);
+    assert_eq!(&types.bytes[4..6], &[1, 4]);
+    assert_eq!((f32_at(&types.bytes, 0x30), f32_at(&types.bytes, 0x34)), (8.0, 12.5));
+}
+
+#[test]
+fn a_model_of_phantoms_alone_builds_with_no_solid_body() {
+    let phantoms = lift_phantoms();
+    let root = h1_objects::rebuild::physics_model_phantoms(&[], &[], h1_objects::rebuild::fixed_body(2.0), &[], None, &phantoms)
+        .unwrap();
+    let (n, _) = child(&root, 0x38).expect("rigid bodies");
+    assert_eq!(n, 1);
+    let (n, _) = child(&root, 0x28).expect("phantom types");
+    assert_eq!(n, 1);
+}
+
 #[test]
 fn a_crate_with_no_collision_model_becomes_scenery() {
     // A crate whose model names a collision model or a physics model
