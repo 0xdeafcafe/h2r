@@ -732,7 +732,6 @@ mod tests {
         let block = at + 0x300;
         m.put_u32(block, 0x1111)
             .put_u32(block + 4, 0x0003_0002)
-            .put_u16(block + 6, 0)
             .put_u8(block + 0x12, 1)
             .put_f32(block + 0x1c, 15.)
             .put_u32(block + 0x20, u32::MAX)
