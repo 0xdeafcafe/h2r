@@ -259,7 +259,7 @@ Halo 2 structure maps its material to one through a table in `h1-contract`
 | Vehicle against structure (ground, walls, ceilings) | the Halo 1 step, stage 3 |
 | Biped against structure | the Halo 1 step, stages 5 and 6 |
 | Vehicle against vehicle, crate, scenery, biped | Havok contacts on the converted `phmo` body |
-| Biped against vehicle, crate, biped | Havok, the character shape Halo 2 bipeds use |
+| Biped against vehicle, crate, biped | the host: Halo 2's character physics does not run for a biped the step placed, so after the step's own move the host slides the biped's pill from where it was to where the step put it over the level's rays and sweeps, and when a hit's surface is an object's (`sim_objects::biped::step_host::object_clip`) the biped is placed where the slide ended and the velocity into the object is lost; a hit on the structure is the step's, which already answered it |
 | Gravity on the body | the Halo 1 step; the body's gravity factor is 0 |
 
 Halo 1 keeps its own pose (the centre of mass, velocities a tick); the host
@@ -278,6 +278,14 @@ next step `h1_sim::reconcile::reconcile` compares the body with that target:
 | within 1/64 of the target's origin on each axis, forward and up within a dot of 0.9998 | the Halo 1 pose, exact (a tick of the host's gravity is inside it) |
 | further | the host's, converted; the rest bit is cleared and the Halo 1 structure collide runs on it |
 | a first tick | the host's, converted |
+
+The `h1` report of the agent API (`sim.object` stores) shows how the reconcile
+fared for a vehicle: `reconcile_kept` and `reconcile_adopted` count the ticks
+the Halo 1 pose stood and the host's was adopted, and `reconcile_gap_x`, `_y`
+and `_z` are the host's origin less the target's at the head of the last tick
+(`h1_sim::reconcile::noted`). A body that follows the step keeps a gap under
+`POSITION` and adopts nothing; one that fights it (a contact of its hull) adopts
+tick after tick.
 
 A vehicle on a parent is the parent's to place: the step zeroes its
 velocities and hands the host nothing.

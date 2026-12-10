@@ -394,9 +394,20 @@ async fn nearest<H: BipedHost>(host: &mut H, hulls: Option<&[Hull]>, pill: &Pill
 /// surfaces.
 pub async fn slide<H: BipedHost>(host: &mut H, pill: &Pill, delta: [f32; 3]) -> pill::Moved {
     let hulls = host.step_hulls();
+    slide_over(host, hulls, pill, delta).await.0
+}
+
+/// [`slide`] over `hulls`, with the pill where each hit stopped it.
+async fn slide_over<H: BipedHost>(
+    host: &mut H,
+    hulls: Option<Arc<Vec<Hull>>>,
+    pill: &Pill,
+    delta: [f32; 3],
+) -> (pill::Moved, Vec<Pill>) {
     let mut at = *pill;
     let mut left = delta;
     let mut hits = Vec::new();
+    let mut stops = Vec::new();
     for _ in 0..pill::SLIDES {
         // A remainder of float noise (a move all into a face) moves nothing,
         // and swept it meets the faces the pill rests on from any side.
@@ -410,12 +421,37 @@ pub async fn slide<H: BipedHost>(host: &mut H, pill: &Pill, delta: [f32; 3]) -> 
         let len = length(left);
         let go = (hit.fraction - pill::SKIN / len).max(0.0);
         at = at.moved(scale(left, go));
+        stops.push(at);
         let rest = 1.0 - hit.fraction;
         let into = dot(left, hit.normal) * rest;
         left = [0, 1, 2].map(|i| left[i] * rest - hit.normal[i] * into);
         hits.push(hit);
     }
-    pill::Moved { pill: at, hits }
+    (pill::Moved { pill: at, hits }, stops)
+}
+
+/// A move a step made through the structure, run again against the objects:
+/// where the pill ends when `delta` from `pill` meets an object, `None`
+/// when it meets none. The step's own move (Halo 1's, over the structure's
+/// own geometry) already answers for the structure; what only the host can
+/// see is the objects, whose bodies Halo 2's character physics would have
+/// met and does not run for a placed biped. The slide is over the
+/// level's rays and sweeps alone, and a hit counts when the surface a ray
+/// from the pill at the hit finds is an object's ([`BipedHost::step_source`]).
+pub async fn object_clip<H: BipedHost>(host: &mut H, pill: &Pill, delta: [f32; 3]) -> Option<pill::Moved> {
+    if length(delta) < 1e-6 {
+        return None;
+    }
+    let (moved, stops) = slide_over(host, None, pill, delta).await;
+    for (hit, stop) in moved.hits.iter().zip(&stops) {
+        let reach = scale(hit.normal, -(pill.radius + 0.05));
+        for centre in if stop.bottom == stop.top { vec![stop.bottom] } else { vec![stop.bottom, stop.top] } {
+            if let Some(HitSource::Object(_)) = host.step_source(centre, reach).await {
+                return Some(moved);
+            }
+        }
+    }
+    None
 }
 
 /// The kept ground normal: the object's contact normal word of the biped
@@ -627,9 +663,26 @@ pub async fn finish<H: BipedHost>(host: &mut H, object: u32, prepared: &Prepared
         forget_slide(object);
         // The step moved the biped through the structure itself: it is
         // placed where the step left it, and no pill slides.
-        set_core(host, object, ObjectCore::POSITION, after.position);
+        //
+        // Halo 2's character physics, which met the objects, does not run
+        // for it: an object the move runs into stops it here (a vehicle, a
+        // crate, another biped).
+        let mut position = after.position;
+        if let Some(pill) = prepared.pill {
+            let delta = sub(after.position, before.position);
+            if let Some(moved) = object_clip(host, &pill, delta).await {
+                position = add(before.position, sub(moved.pill.bottom, pill.bottom));
+                for hit in &moved.hits {
+                    let into = dot(velocity, hit.normal);
+                    if into < 0.0 {
+                        velocity = sub(velocity, scale(hit.normal, into));
+                    }
+                }
+            }
+        }
+        set_core(host, object, ObjectCore::POSITION, position);
         let (forward, up) = (core(host, object, ObjectCore::FORWARD), core(host, object, ObjectCore::UP));
-        host.step_place(object, after.position, forward, up).await;
+        host.step_place(object, position, forward, up).await;
     } else if let Some(pill) = prepared.pill {
         let delta = scale(velocity, TICK);
         let moved = slide(host, &pill, delta).await;
@@ -1782,6 +1835,54 @@ mod tests {
         near(p[2], 7.0, 1e-6);
         assert_eq!(core(&f, o, ObjectCore::VELOCITY), [0.0, 0.0, 60.0]);
         take_stepped(o);
+    }
+
+    /// A step that walks the biped 1 along +y in a tick, placed.
+    struct Walks;
+
+    impl crate::steps::MovementStep for Walks {
+        fn model(&self) -> MovementModel {
+            MovementModel::Halo1
+        }
+        fn serves(&self, kind: Kind) -> bool {
+            kind == Kind::Biped
+        }
+        fn claims(&self, _: sim_tags::formats::TagFormat) -> bool {
+            true
+        }
+        fn step(&self, _: Kind, object: u32, host: &mut dyn StepHost) -> Step {
+            let Some(mut m) = host.motion(object) else { return Step::Unported("no motion") };
+            m.position[1] += 1.0;
+            m.velocity = [0.0, 30.0, 0.0];
+            m.placed = true;
+            host.set_motion(object, &m);
+            Step::Ran
+        }
+    }
+
+    fn walks_into_a_wall(objects: bool) -> ([f32; 3], [f32; 3]) {
+        let (mut f, o) = standing(pill::SKIN);
+        f.boxes = Some(vec![([-50.0, -50.0, -1.0], [50.0, 50.0, 0.0]), ([-5.0, 0.5, 0.0], [5.0, 5.0, 3.0])]);
+        f.objects = objects;
+        let mut steps = MovementSteps::default();
+        steps.register(Arc::new(Walks));
+        assert!(block_on(run(&mut f, &steps, MovementModel::Halo1, o, 0x1234, None)));
+        take_stepped(o);
+        (core(&f, o, ObjectCore::POSITION), core(&f, o, ObjectCore::VELOCITY))
+    }
+
+    #[test]
+    fn a_placed_move_into_an_object_stops_at_it_but_one_into_the_structure_is_the_steps() {
+        // The step placed the biped 1 along +y with an object 0.5 ahead:
+        // Halo 2's character physics does not run, so the host stops it.
+        let (p, v) = walks_into_a_wall(true);
+        assert!(p[1] > 0.0 && p[1] < 0.5, "stopped at the object: {p:?}");
+        assert!(v[1].abs() < 1e-3, "the velocity into it is gone: {v:?}");
+        // The same wall as structure is the step's to have stopped: it
+        // placed the biped where it meant to.
+        let (p, v) = walks_into_a_wall(false);
+        near(p[1], 1.0, 1e-5);
+        assert_eq!(v, [0.0, 30.0, 0.0]);
     }
 
     #[test]

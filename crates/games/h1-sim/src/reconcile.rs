@@ -106,6 +106,60 @@ pub fn holds(target: &Pose, body: &Body, phys: Option<&Phys>) -> bool {
     near && dot(target.forward, body.forward) >= FACING && dot(target.up, body.up) >= FACING
 }
 
+/// What the reconcile found at the head of a vehicle's last ticks: how many
+/// ticks the Halo 1 pose stood and how many the host's was adopted, and the
+/// gap of the last tick (the host's origin less the target's, `None` for a
+/// first tick). A diagnostic read by handle ([`noted`]; the `h1` report of
+/// the agent API) to tell a host body that fights the step from one that
+/// follows it.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Noted {
+    pub kept: u32,
+    pub adopted: u32,
+    pub last: Option<Reconciled>,
+    pub gap: [f32; 3],
+}
+
+/// The map epoch the table holds, and the notes by handle.
+static NOTES: std::sync::Mutex<(u64, std::collections::BTreeMap<u32, Noted>)> =
+    std::sync::Mutex::new((0, std::collections::BTreeMap::new()));
+
+fn with_notes<R>(f: impl FnOnce(&mut std::collections::BTreeMap<u32, Noted>) -> R) -> R {
+    let mut t = NOTES.lock().unwrap_or_else(|e| e.into_inner());
+    let epoch = sim_world::map_epoch();
+    if t.0 != epoch {
+        t.1.clear();
+        t.0 = epoch;
+    }
+    f(&mut t.1)
+}
+
+/// Notes what [`reconcile`] did for `handle`, with the gap it found.
+pub fn note(handle: u32, did: Reconciled, gap: Option<[f32; 3]>) {
+    with_notes(|t| {
+        let n = t.entry(handle).or_default();
+        match did {
+            Reconciled::Kept => n.kept += 1,
+            Reconciled::Adopted => n.adopted += 1,
+            Reconciled::First => {}
+        }
+        n.last = Some(did);
+        n.gap = gap.unwrap_or([0.0; 3]);
+    });
+}
+
+/// `handle`'s notes this map, if it has run a tick.
+pub fn noted(handle: u32) -> Option<Noted> {
+    with_notes(|t| t.get(&handle).copied())
+}
+
+/// The host's origin less the target's origin: how far the host's body is
+/// from where the last step left it.
+pub fn gap(target: &Pose, body: &Body, phys: Option<&Phys>) -> [f32; 3] {
+    let o = origin(target, phys);
+    std::array::from_fn(|i| body.position[i] - o[i])
+}
+
 /// Squares the Halo 1 pose with the host's body at the head of a tick.
 pub fn reconcile(pose: &mut Option<Pose>, flags: &mut u32, body: &Body, phys: Option<&Phys>) -> Reconciled {
     match pose {
@@ -173,6 +227,23 @@ mod tests {
             powered: Vec::new(),
             points: Vec::new(),
         }
+    }
+
+    #[test]
+    fn the_notes_count_what_the_reconcile_did_and_keep_the_last_gap() {
+        let h = 0xe9_0001;
+        assert_eq!(noted(h), None);
+        note(h, Reconciled::First, None);
+        note(h, Reconciled::Kept, Some([0.0, 0.0, -0.004]));
+        note(h, Reconciled::Adopted, Some([0.0, 0.0, 0.2]));
+        assert_eq!(
+            noted(h),
+            Some(Noted { kept: 1, adopted: 1, last: Some(Reconciled::Adopted), gap: [0.0, 0.0, 0.2] })
+        );
+        let b = body([1.0, 2.0, 3.0]);
+        let mut target = pose_of(&b, None);
+        target.position[2] += 0.25;
+        assert_eq!(gap(&target, &b, None), [0.0, 0.0, -0.25]);
     }
 
     #[test]
