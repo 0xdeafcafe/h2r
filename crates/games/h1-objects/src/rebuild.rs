@@ -2957,8 +2957,8 @@ pub const LIGHT_FRUSTUM: u32 = 2;
 /// read: a sphere of Halo 1's radius, or a frustum (Halo 1's cutoff angle
 /// as the field of view, its radius as the range), Halo 1's two colours as
 /// the diffuse and specular colours at the two intensity bounds, no
-/// shadow, Halo 1's duration in seconds (ticks over 30), and unity
-/// intensity and brightness. Everything else takes the
+/// shadow, Halo 1's duration in seconds (ticks over 30), an intensity that
+/// follows the light's weight from 0 to 1, and unity brightness. Everything else takes the
 /// definition's default.
 pub fn light(l: &h1::Light) -> Result<Block> {
     let d = def(b"ligh")?;
@@ -2966,9 +2966,14 @@ pub fn light(l: &h1::Light) -> Result<Block> {
     // 0x000c0dc9 interpolates RGB and a separate brightness multiplier.
     // Halo 1 specifies RGB directly, so its multiplier is unity.
     set(&mut r, "brightness", Val::floats(&[1.0, 1.0]))?;
-    // 0x000c0c80 lights a record only at an intensity above 0, blended
-    // from these; retail's lights hold 1.0, 1.0. Halo 1 has no such pair.
-    set(&mut r, "intensity_bounds", Val::floats(&[1.0, 1.0]))?;
+    // 0x000c0c80 blends the record's intensity from these by its weight
+    // (an attachment's primary scale, a timed light's fade, the base for a
+    // light with neither) and lights the record only above 0. Halo 1
+    // scales an attached light by its primary scale, so a light whose
+    // scale is 0 (a plasma pistol at rest: heat, illumination, charge) is
+    // dark: 0 at weight 0, 1 at weight 1. Retail's 1.0, 1.0 holds the
+    // light on at weight 0, with its flare, on an object nothing fires.
+    set(&mut r, "intensity_bounds", Val::floats(&[0.0, 1.0]))?;
     set(&mut r, "flags", Val::Int(LIGHT_NO_SHADOW.into()))?;
     if l.is_cone() {
         set(&mut r, "kind", Val::Enum(LIGHT_FRUSTUM))?;
