@@ -124,12 +124,25 @@ h2 agent world.breakable '{}'
 
 ## `world.pools`
 
-`h2 agent world.pools` returns `{at, actors, decals, particles}`: the live
-count in each data array's header (`crates/extensions/agent/src/pools.rs`).
+`h2 agent world.pools` returns `{at, actors, decals, particles, capacity}`: the live
+count in each data array's header (`capacity` is `{decals, particles}`, each
+array's maximum, so a pool at its cap reads as full) (`crates/extensions/agent/src/pools.rs`).
 It takes no parameters and reads three headers, so it is cheap to poll. A
 pool that is not allocated, or whose header fails its signature or capacity
 check, is `null`. The watermark's `full` level reads it for its AI, decal and
 particle counts ([app.md](../../apps/app/app.md#watermark)).
+
+## `world.effect_parts`
+
+`h2 agent world.effect_parts` returns `{at, parts: [{effect, group, entered}]}`:
+the effect parts that reached the part switch `0x17a8a0` since the map load,
+per effect definition datum (hex) and part group (`deca`, `snd!`, `ligh`,
+`obje`, `jpt!`), up to 1024 pairs (`sim_effects::dispatch::Parts::tally`,
+`crates/extensions/agent/src/pools.rs`). It takes no parameters. A part the
+event walk `0x17a380` skips (location out of range or unresolved, creation
+medium, null reference) never enters, so an effect whose `snd!` count rises
+and whose `deca` count does not lost its decal before the switch. Name the
+datum with `memory.tags` or the map's tag table.
 
 ## `memory.tags`
 

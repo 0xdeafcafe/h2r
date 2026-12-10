@@ -41,6 +41,7 @@ connection to hold `session.claim`.
 | `world.placement.fill` | act | [Placement fill](agent-api-sim.md#placement-fill) |
 | `world.ai` | read | [`world.ai`](agent-api-world.md#worldai) |
 | `world.pools` | read | [`world.pools`](agent-api-world.md#worldpools) |
+| `world.effect_parts` | read | [`world.effect_parts`](agent-api-world.md#worldeffect_parts) |
 | `memory.tags` | read | [`memory.tags`](agent-api-world.md#memorytags) |
 | `world.breakable` | read | [`world.breakable`](agent-api-world.md#worldbreakable-broken-glass) |
 | `net.replication` | read | [`net.replication`](agent-api-world.md#netreplication) |
