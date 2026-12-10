@@ -241,7 +241,22 @@ revision, starting items, `formats`: each tag in Halo 1's or Halo 3's
 format by datum, and `homes`: each object the role ladder resolved, by
 datum, with the model each of its ladder facets is at home in); a hit needs both.
 
-A retail Halo 2 level under a sandbox other than its own is built from its extracted tags with no retail map under it, and the store holds every `scnr`, most `sbsp` and `ltmp` and a few more with losses ([tag-repo.md](../../formats/tags/tag-repo.md), "Open"): a BSP rebuilt without its collision block gives the game a null structure BSP pointer at the first location. The build refuses such a level by name (`level_sandbox::refuse_lossy`, naming each tag and its losses) and the open returns to the menu. Such a pair builds once those tags are held exactly, or the sandbox's swaps apply onto the level's skeleton.
+A retail Halo 2 level under a sandbox other than its own is laid onto its own map (`tag_repo_build::build::onto_edited`), the way an `onto` project build keeps a retail level's bytes. The store holds every `scnr`, most `sbsp` and `ltmp` and a few more with losses ([tag-repo.md](../../formats/tags/tag-repo.md), "Open"), so those are never rebuilt from the store:
+
+```mermaid
+flowchart TD
+  A[disc map from the skeleton] --> P[TagSet::from_map: every tag pinned]
+  S[SandboxSource closure] --> C{tag vs the plain store}
+  C -- the map lacks it --> N[added: new tag, laid out]
+  C -- differs, can move, held exactly --> R[replaced by its tree]
+  C -- differs, stays pinned: matg, scnr, lossy --> Q[patch_pinned: the changed fields only]
+  C -- same --> K[the disc's bytes]
+  P --> N & R & Q & K
+```
+
+Each tag the swaps changed is found by reading it from the plain store and from `SandboxSource`. An added tag (a swapped-in weapon, vehicle, HUD, and what it reaches) is laid out new; one held with losses stops the build, naming it (`refuse_lossy` applies to a level with no map to lay onto). A changed tag the map keeps in place (the globals in slot 0, the scenario, anything lossy or pointed into) is patched by `patch_pinned`: its root fields are compared before and after; changed plain bytes, tag references and string IDs are written in the tag's own bytes, and a changed block or data field (a palette, the placements, a list, the damage table) gets its new array written past the pinned metadata (`TagSet::append_pinned_blocks`), the root's count and address pointing at it, and the old array left unreferenced (`PinnedImage::grown`). Blocks the edit left alone, lossy ones included, are the disc's bytes. A raw resource or BSP descriptor change, a `bitm` or `jmad` change and a root that changed size are errors naming the tag. The new arrays take tag memory the retail map may lack (the bound check names it).
+
+The per-build parts run on the laid map as on a fresh one; the locale descriptor is written into the pinned globals. A level the store holds no skeleton of, and every imported level, are built from the store's tags alone, and `level_sandbox::refuse_lossy` stops one that reaches a lossy tag.
 
 The build reads the level through `h1_store::View` (Halo 1) or `TagRepo::for_map` (Halo 2), wraps it in `SandboxSource`, and builds with `build::from_source`, which fails naming missing keys and who names them. Halo 2 tags a Halo 1 level reaches come from the `shared` map (multiplayer) or `single_player_shared` (campaign).
 

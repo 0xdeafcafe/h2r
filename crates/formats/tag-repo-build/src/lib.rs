@@ -32,6 +32,8 @@ pub use laid::{Laid, lay};
 #[cfg(test)]
 mod low_detail_tests;
 #[cfg(test)]
+mod onto_edited_tests;
+#[cfg(test)]
 mod schema_tests;
 #[cfg(test)]
 mod tests;

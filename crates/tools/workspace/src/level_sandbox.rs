@@ -6,13 +6,14 @@
 //! skeleton: `h2 tags extract`) or an imported level: a Halo 1 one (its
 //! entry under `<store>/halo1/levels/`, `h2 import halo1`) or a Halo 3 one
 //! (`<store>/halo3/levels/`, `h2 import halo3`; docs/games/h3/scenario.md).
-//! The pair is built from the store's loose tags with no retail map under
-//! it:
+//! A retail Halo 2 level is laid onto its own map; an imported level is built
+//! from the store's loose tags with no retail map under it:
 //!
 //! ```text
 //! TagRepo (or the level's view: Halo 2's shared map's variants, then its own)
 //!   -> SandboxSource (the swaps) -> closure
-//!   -> to_tag_set -> per-build parts (sound gestalt, locale table, sky scale)
+//!   -> imported: to_tag_set; retail: onto_edited on the disc's map
+//!   -> per-build parts (sound gestalt, locale table, sky scale)
 //!   -> TagSet::build -> split -> <images>/<LevelId>.{img,extents,entry}
 //! ```
 //!
@@ -566,12 +567,21 @@ pub fn build_file(
     target: &str,
 ) -> Result<BuiltFile, String> {
     let fail = |e: &dyn std::fmt::Display| format!("level {} under sandbox {target}: {e}", level.stem);
-    let mut repo = if level.halo1.is_some() {
-        TagRepo::open(store)
-    } else {
-        TagRepo::for_map(store, &level.stem)
+    let open = || {
+        if level.halo1.is_some() {
+            TagRepo::open(store)
+        } else {
+            TagRepo::for_map(store, &level.stem)
+        }
+    };
+    let mut repo = open().map_err(|e| fail(&e))?;
+    // A retail Halo 2 level is laid onto its own map when the store holds
+    // it (module docs): its lossy tags stay the disc's bytes.
+    let skeleton = level.halo1.is_none() && repo.has_skeleton(&level.stem);
+    let mut retail = Vec::new();
+    if skeleton {
+        repo.reassemble(&level.stem, &mut retail).map_err(|e| fail(&e))?;
     }
-    .map_err(|e| fail(&e))?;
     let strings = repo.strings().map_err(|e| fail(&e))?;
     let opts = BuildOptions {
         cache_type: level.cache_type,
@@ -608,20 +618,45 @@ pub fn build_file(
         level.globals.clone(),
     )
     .map_err(|e| fail(&e))?;
-    let (mut tagset, report, closure) = from_source(&mut src, &roots, &opts).map_err(|e| fail(&e))?;
-    if level.halo1.is_none() {
-        refuse_lossy(&closure.tags).map_err(|e| fail(&e))?;
-    }
+    let (mut tagset, tags_built, closure_tags) = if skeleton {
+        // The plain tags, to tell which the swaps changed.
+        let mut plain = open().map_err(|e| fail(&e))?;
+        let map = map::Map::from_reader(std::io::Cursor::new(retail)).map_err(|e| fail(&e))?;
+        let (set, done) = tag_repo_build::build::onto_edited(
+            tags::schema::Schema::builtin(),
+            map,
+            &mut plain,
+            &mut src,
+            &roots,
+        )
+        .map_err(|e| fail(&e))?;
+        let tags = done.closure.tags.len();
+        (set, tags, done.closure.tags)
+    } else {
+        let (set, report, closure) = from_source(&mut src, &roots, &opts).map_err(|e| fail(&e))?;
+        if level.halo1.is_none() {
+            refuse_lossy(&closure.tags).map_err(|e| fail(&e))?;
+        }
+        (set, report.tags, closure.tags)
+    };
     tagset.file_size_limit = file_size_limit(level);
-    let parts = settle(&mut tagset, &closure.tags, &mut src).map_err(|e| fail(&e))?;
+    let parts = settle(&mut tagset, &closure_tags, &mut src).map_err(|e| fail(&e))?;
     let (mut bytes, mut layout) = tagset.build().map_err(|e| fail(&e))?;
     if let Some((locales, index, blob)) = &parts.locales {
         let globals = tagset.globals;
-        let Some(TagPayload::Built(block)) = tagset.tag_mut(globals).map(|t| &mut t.payload)
-        else {
-            return Err(fail(&"the globals are not built"));
-        };
-        locales.patch_matg(block, layout.raw[index.0], layout.raw[blob.0]);
+        match tagset.tag_mut(globals).map(|t| &mut t.payload) {
+            Some(TagPayload::Built(block)) => {
+                locales.patch_matg(block, layout.raw[index.0], layout.raw[blob.0]);
+            }
+            // A retail level's globals stay where the disc has them: the
+            // descriptor is written into their bytes.
+            Some(TagPayload::Pinned { bytes, .. }) => {
+                let mut block = Block::new(std::mem::take(bytes));
+                locales.patch_matg(&mut block, layout.raw[index.0], layout.raw[blob.0]);
+                *bytes = block.bytes;
+            }
+            _ => return Err(fail(&"the globals are neither built nor pinned")),
+        }
         let first = layout.raw.clone();
         (bytes, layout) = tagset.build().map_err(|e| fail(&e))?;
         if first != layout.raw {
@@ -642,13 +677,13 @@ pub fn build_file(
         .map(|(&at, r)| (u64::from(at), r.bytes.len() as u64))
         .collect();
     let applied = src.applied().clone();
-    let formats = tag_repo_build::build::format_table(&tagset, &closure.tags);
+    let formats = tag_repo_build::build::format_table(&tagset, &closure_tags);
     let homes = home_table(&tagset, src.steps());
     Ok(BuiltFile {
         bytes,
         raw,
         memory: layout.memory_size,
-        tags: report.tags,
+        tags: tags_built,
         applied,
         sounds: parts.sounds,
         strings: parts.strings,
@@ -658,13 +693,16 @@ pub fn build_file(
     })
 }
 
-/// A retail Halo 2 level is built from its extracted tags with no retail map
-/// under it, so every tag it reaches must be held exactly. The store holds
-/// every `scnr`, most `sbsp` and `ltmp` and a few more with losses (blocks
-/// left empty, bytes no array reaches; docs/formats/tags/tag-repo.md, "Open"),
-/// and a BSP built without its collision block gives the game a null
-/// structure BSP pointer at the first location. Such a level is refused by
-/// name instead; its own game's sandbox serves the disc's bytes.
+/// A level built from the store's tags with no retail map under it (a Halo 1
+/// or Halo 3 level, or a retail Halo 2 level whose store holds no skeleton)
+/// must hold every tag it reaches exactly. The store holds every `scnr`,
+/// most `sbsp` and `ltmp` and a few more with losses (blocks left empty,
+/// bytes no array reaches; docs/formats/tags/tag-repo.md, "Open"), and a BSP
+/// built without its collision block gives the game a null structure BSP
+/// pointer at the first location. Such a level is refused by name instead.
+/// A retail Halo 2 level with a skeleton is laid onto its own map
+/// (`tag_repo_build::build::onto_edited`) and never comes here: its lossy
+/// tags stay the disc's bytes.
 pub(crate) fn refuse_lossy(tags: &[LooseTag]) -> Result<(), String> {
     let lossy: Vec<String> = tags
         .iter()
