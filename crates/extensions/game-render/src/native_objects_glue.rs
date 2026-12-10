@@ -1010,7 +1010,7 @@ impl Glue {
         if !consume(mem) {
             return Err(refused(ReservationCause::Consumed));
         }
-        push_objects(view, ObjectsPass { slot, view: 0, models: Arc::clone(&models), draws, texaccum: texaccum.map(|t| t.size), spheres: HashMap::new(), bodies: Vec::new() });
+        push_objects(view, ObjectsPass { slot, view: 0, models: Arc::clone(&models), draws, texaccum: texaccum.map(|t| t.size), spheres: HashMap::new() });
         Ok(())
     }
 }
@@ -3169,22 +3169,17 @@ struct ObjectsPass {
     ///
     /// [`Stage::set_bounds`]: native_render::stage::Stage::set_bounds
     spheres: HashMap<frame_scene::InstanceKey, ([f32; 3], f32)>,
-    /// The sky's: under the 3D sky the painted parts its bodies were read
-    /// from, by body (`sky_bodies::sources` order), left out of the frame
-    /// and drawn only into that body's paint
-    /// (`native_render::sky_paint::capture_scope`). Empty for any other run.
-    bodies: Vec<(u8, u32, PlannedDraw)>,
 }
 
 impl native_render::stage::Stage for ObjectsPass {
     fn set_model_rows(&mut self, rows: &[frame_scene::Row]) {
-        for draw in self.draws.iter_mut().map(|(_, d)| d).chain(self.bodies.iter_mut().map(|(_, _, d)| d)) {
+        for (_, draw) in &mut self.draws {
             draw.set_model_rows(rows);
         }
     }
 
     fn set_aux_depth(&mut self, swaps: &[(frame_scene::AuxDepth, frame_scene::AuxDepth)]) {
-        for draw in self.draws.iter_mut().map(|(_, d)| d).chain(self.bodies.iter_mut().map(|(_, _, d)| d)) {
+        for (_, draw) in &mut self.draws {
             draw.set_aux_depth(swaps);
         }
     }
@@ -3339,28 +3334,18 @@ impl ObjectsPass {
     /// sphere meets the replay's volume (`mirror::frustum_of` of `request`;
     /// a draw of no scene object, the sky's, is kept), each with its cull
     /// winding turned in a mirror (the mirrored camera reverses it), its
-    /// pipeline made now if it is not resident. Under a 3D sky body's
-    /// capture (`native_render::sky_paint::capturing`) the draws are that
-    /// body's painted parts alone ([`Self::bodies`]).
+    /// pipeline made now if it is not resident.
     fn mirrored_packets(
         &self, t: &gfx::external::ExternalAttachments, request: &native_render::program::ViewInputs,
     ) -> Result<gfx::external::ExternalDraws, &'static str> {
-        let captured: Vec<(u32, PlannedDraw)>;
-        let draws: &[(u32, PlannedDraw)] = match native_render::sky_paint::capturing() {
-            Some(body) => {
-                captured = self.bodies.iter().filter(|(b, _, _)| *b == body).map(|(_, model, draw)| (*model, draw.clone())).collect();
-                &captured
-            }
-            None => &self.draws,
-        };
         let accumulation = texaccum_level(t, self.texaccum)?;
         let picture = camera_level(t, self.wants_camera(), self.camera_index())?;
         let mut lit = self.models.lit.lock().unwrap_or_else(|e| e.into_inner());
         let lit = lit.as_mut().ok_or("planned object geometry unavailable")?;
-        if draws.iter().any(|(model, draw)| !lit.has_draw_assets(*model, draw)) {
+        if self.draws.iter().any(|(model, draw)| !lit.has_draw_assets(*model, draw)) {
             return Err("planned object geometry or material unavailable");
         }
-        if draws.iter().any(|(_, d)| d.indices.is_empty()) {
+        if self.draws.iter().any(|(_, d)| d.indices.is_empty()) {
             return Err("planned object indices empty");
         }
         let volume = native_render::frame_graph::mirror::frustum_of(request);
@@ -3376,7 +3361,7 @@ impl ObjectsPass {
         // "The painted shape"): the sky's painted cloud layers alone (the
         // draws with a fade band), each whole.
         let painting = native_render::clouds::painting();
-        let turned: Vec<(u32, PlannedDraw)> = draws.iter().filter(|(_, draw)| seen(draw) && (!painting || draw.sky_fade.is_some())).map(|(model, draw)| {
+        let turned: Vec<(u32, PlannedDraw)> = self.draws.iter().filter(|(_, draw)| seen(draw) && (!painting || draw.sky_fade.is_some())).map(|(model, draw)| {
             let mut draw = draw.clone();
             if painting {
                 draw.sky_fade = Some(native_render::clouds::PAINT_BAND);
