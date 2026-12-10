@@ -1424,7 +1424,7 @@ pub(crate) struct SphereSpec {
 }
 
 #[derive(Clone, Copy)]
-pub(crate) struct MassProperties {
+pub struct MassProperties {
     pub centre: [f32; 3],
     pub inertia: [[f32; 3]; 3],
 }

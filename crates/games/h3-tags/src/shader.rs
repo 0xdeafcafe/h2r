@@ -855,6 +855,7 @@ mod tests {
                     glow: Glow::Map,
                     colors: [[1.0; 4]; 2],
                     scalars: [0.0; 8],
+                    animation: [[0.0; 3]; 5],
                 }),
                 ..Default::default()
             };
