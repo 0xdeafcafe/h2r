@@ -53,6 +53,14 @@ struct Unit {
     group: String,
 }
 
+/// The Elite a standalone converter build has in element 3: the base map's
+/// own `elite_mp`. A Halo 1 map carries no campaign Elite for the sandbox's
+/// unit (`halo1\characters\elite\elite`, which a store build takes from a
+/// campaign import), so its eye heights and vitality are for this one.
+const STANDALONE_ELITE: &str = r"objects\characters\elite\elite_mp";
+/// World units, using the cyborg's eye-to-head offset for each stance.
+const STANDALONE_CAMERA: &str = "{standing: 0.697611, crouching: 0.419055}";
+
 /// The standalone converter has no sandbox registry. Read its player from
 /// the shipped Halo 1 sandbox, which the store build can override at load.
 pub(crate) fn apply_halo1_elite(set: &mut TagSet) -> Result<()> {
@@ -60,7 +68,17 @@ pub(crate) fn apply_halo1_elite(set: &mut TagSet) -> Result<()> {
         "../../../../content/halo1/sandboxes/halo1.sandbox.yaml"
     ))
     .map_err(|e| Error::Objects(format!("halo1.sandbox.yaml: {e}")))?;
-    apply_elite(set, sandbox.player.elite)
+    let camera = serde_yaml_ng::from_str(STANDALONE_CAMERA)
+        .map_err(|e| Error::Objects(format!("standalone Elite camera: {e}")))?;
+    let elite = sandbox.player.elite.map(|e| Elite {
+        unit: Unit {
+            path: STANDALONE_ELITE.into(),
+            group: "bipd".into(),
+        },
+        camera: Some(camera),
+        ..e
+    });
+    apply_elite(set, elite)
 }
 
 fn apply_elite(set: &mut TagSet, elite: Option<Elite>) -> Result<()> {
@@ -245,5 +263,21 @@ mod tests {
         };
         bytes[0x64..0x68].copy_from_slice(&0x7fffu32.to_le_bytes());
         assert!(apply_to_biped(&mut set, biped, split).is_err());
+    }
+
+    /// The shipped sandbox names the campaign Elite, which a Halo 1 map does
+    /// not carry: the standalone build asks for the base's `elite_mp`.
+    #[test]
+    fn standalone_converter_takes_the_bases_elite_not_the_sandboxs() {
+        let sandbox: Sandbox = serde_yaml_ng::from_str(include_str!(
+            "../../../../content/halo1/sandboxes/halo1.sandbox.yaml"
+        ))
+        .unwrap();
+        let named = sandbox.player.elite.unwrap().unit.path;
+        assert_eq!(named, r"halo1\characters\elite\elite");
+        let mut set = TagSet::new(CacheType::Multiplayer, "sample", "sample");
+        let why = apply_halo1_elite(&mut set).unwrap_err().to_string();
+        assert!(why.contains(STANDALONE_ELITE), "{why}");
+        assert!(!why.contains(&named), "{why}");
     }
 }

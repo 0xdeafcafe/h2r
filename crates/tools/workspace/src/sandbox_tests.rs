@@ -328,7 +328,7 @@ player:
         &format!("{head}    unit: {{ group: bipd, path: 'a\\elite' }}\n    arms: {{ group: mode, path: 'x\\efp' }}\n"),
     )
     .unwrap();
-    assert_eq!(ok.player_elite, Some(Elite { camera: None, vitality: None, unit: k("bipd", r"a\elite"), arms: k("mode", r"x\efp") }));
+    assert_eq!(ok.player_elite, Some(Elite { camera: None, vitality: None, hud_donor: false, unit: k("bipd", r"a\elite"), arms: k("mode", r"x\efp") }));
     for (body, row) in [
         (r"    unit: { group: bipd, path: 'a\elite' }
     arms: { group: mode, path: 'x\efp' }
@@ -357,6 +357,28 @@ player:
     assert!(matches!(half, Err(Error::Parse { .. })), "an Elite with no arms: {half:?}");
 }
 
+/// Halo 1 has no player Elite: its sandbox's is the campaign Elite biped
+/// (the one its `elite` character row names), a body made for AI whose HUD
+/// is the kind donor's, with Halo 1's own camera heights and Elite arms. Out
+/// of the store (a store with no campaign import) the Elite is dropped
+/// whole, named, and element 3 is the cyborg.
+#[test]
+fn sandbox_halo1_elite_is_the_campaign_elite() {
+    let h1 = Sandbox::parse("halo1.sandbox.yaml", H1).unwrap();
+    let unit = k("bipd", r"halo1\characters\elite\elite");
+    let elite = h1.player_elite.clone().unwrap();
+    assert_eq!(elite.unit, unit);
+    assert_eq!(elite.arms, k("mode", r"halo1\characters\elite\fp\fp"));
+    assert!(elite.hud_donor, "the AI biped has no HUD of its own");
+    assert_eq!(elite.camera, None, "the biped's own eye heights");
+    assert!(elite.vitality.is_some());
+    let mut store: BTreeSet<TagKey> = shipped().iter().flat_map(|s| s.named()).map(|(_, k)| k).collect();
+    assert!(store.remove(&unit));
+    let r = resolve(shipped(), &store).unwrap();
+    assert_eq!(r.get("halo1").unwrap().player_elite, None);
+    assert!(r.unavailable.iter().any(|(_, row, key)| row == "player.elite.unit" && *key == unit), "{:?}", r.unavailable);
+}
+
 /// Halo 3's sandbox names its multiplayer Elite, `mp_elite`, and the
 /// Elite's hands, both under its prefix. An Elite the store lacks is
 /// dropped by name, as Halo 1's is, and element 3 takes the Spartan.
@@ -366,6 +388,7 @@ fn sandbox_player_elite_is_halo3s_mp_elite() {
     let elite = Elite {
         camera: None,
         vitality: None,
+        hud_donor: false,
         unit: k("bipd", r"halo3\objects\characters\elite\mp_elite\mp_elite"),
         arms: k("mode", r"halo3\objects\characters\elite\mp_elite\fp\fp"),
     };
