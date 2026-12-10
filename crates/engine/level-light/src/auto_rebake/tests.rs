@@ -191,6 +191,31 @@ fn the_share_follows_the_game_phase() {
     assert_eq!(run.next(Phase::Menu, 50.0), Some((item("ascension", 1), Share::Menu)), "the next BSP takes the menu's share");
 }
 
+/// A `low` bake from a level, back in the menus: started again at `menu`
+/// unless it is nearly done; the time left counts the BSPs after it at the
+/// menu's speed, not the level's.
+#[test]
+fn a_low_bake_back_in_the_menus_starts_again_at_the_menu_share() {
+    let mut run = Run::new(vec![item("04a_gasgiant", 0), item("lockout", 0), item("ascension", 0)]);
+    assert_eq!(run.next(Phase::Playing, 0.0), Some((item("04a_gasgiant", 0), Share::Low)));
+    run.progress(0.1, Some(900));
+    assert!(!run.restart_due(Phase::Playing) && !run.restart_due(Phase::Loading) && !run.restart_due(Phase::Cinematic));
+    assert!(run.restart_due(Phase::Menu));
+    run.progress(MENU_RESTART_BEFORE, Some(60));
+    assert!(!run.restart_due(Phase::Menu), "nearly done: it ends at low");
+    run.ended(Outcome::Baked, 800.0);
+    // Two BSPs left; the one baked took 800 s at low, the menu has none.
+    run.phase = Phase::Menu;
+    assert_eq!(run.next(Phase::Menu, 800.0), Some((item("lockout", 0), Share::Menu)));
+    run.progress(0.5, Some(50));
+    assert_eq!(run.seconds_left(), Some(50 + 100), "the next at this menu bake's 100 s, not the low one's 800 s");
+    run.ended(Outcome::Baked, 900.0);
+    run.phase = Phase::Playing;
+    run.next(Phase::Playing, 900.0);
+    run.progress(0.0, Some(400));
+    assert_eq!(run.seconds_left(), Some(400), "the last: its own estimate");
+}
+
 /// Progress across the BSPs: the ended ones and the current one's part;
 /// the time left is the current one's and the rest at the baked ones'
 /// mean; a map finishes with its last BSP; failures count as ended.

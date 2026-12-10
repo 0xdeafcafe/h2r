@@ -480,7 +480,11 @@ fn drive(env: &BakeEnv, converted: &[Converted]) {
             continue;
         }
         let (p, t) = (phase(), now());
-        let Some((item, share)) = with_run(|r| r.next(p, t)).flatten() else {
+        let Some((item, share)) = with_run(|r| {
+            r.phase = p;
+            r.next(p, t)
+        })
+        .flatten() else {
             std::thread::sleep(POLL);
             continue;
         };
@@ -506,7 +510,11 @@ fn drive(env: &BakeEnv, converted: &[Converted]) {
                 with_run(|r| r.progress(frac, left));
             }
             let p = phase();
-            let restart = with_run(|r| r.restart_due(p)).unwrap_or(false);
+            let restart = with_run(|r| {
+                r.phase = p;
+                r.restart_due(p)
+            })
+            .unwrap_or(false);
             if !stopping && (restart || !going()) {
                 let _ = rebake_job::cancel();
                 stopping = true;
