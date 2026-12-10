@@ -254,6 +254,25 @@ pub fn stamps(
     out
 }
 
+/// What the water's light list took last frame, for the coordinator
+/// (`water::stats`): the view's lights, the lights kept.
+pub mod stats {
+    use std::sync::atomic::{AtomicUsize, Ordering};
+
+    static OFFERED: AtomicUsize = AtomicUsize::new(0);
+    static TAKEN: AtomicUsize = AtomicUsize::new(0);
+
+    pub(super) fn note(offered: usize, taken: usize) {
+        OFFERED.store(offered, Ordering::Relaxed);
+        TAKEN.store(taken, Ordering::Relaxed);
+    }
+
+    /// `(offered, taken)` of the last water draw.
+    pub fn last() -> (usize, usize) {
+        (OFFERED.load(Ordering::Relaxed), TAKEN.load(Ordering::Relaxed))
+    }
+}
+
 /// The commands that draw the level's Halo 3 water for `view` on `t`
 /// (docs/engine/native-render/water.md, "Drawing"): its looks at `time`
 /// seconds, under the Reflections row's `mode`, the surfaces whose bounds
@@ -287,7 +306,12 @@ pub fn draw(
         .collect();
     water.retessellate(&t.device, [eye[0], eye[1], eye[2]]);
     let frame = bytemuck::cast_slice(&native_render::family::frame_bytes(view)).to_vec();
-    let lights = crate::lights::bytes(&crate::lights::current(), [eye[0], eye[1], eye[2]], None, false, crate::day::Day::now(false));
+    // The lights the drawn surfaces can reach, taken once for the frame
+    // (`lights::for_water`); a look with `no_dynamic_lights` has no say.
+    let reach = water.lit_bounds(visible);
+    let taken = crate::lights::for_water(&crate::lights::current(), &reach);
+    stats::note(crate::lights::current().len(), taken.len());
+    let lights = crate::lights::bytes(&taken, [eye[0], eye[1], eye[2]], None, false, crate::day::Day::now(false));
     // The effects the engine made since the last draw that land on the
     // water start ripples.
     let contacts = native_render::water::ripple::take_contacts();

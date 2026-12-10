@@ -62,6 +62,8 @@ struct Surface {
     mesh: Mutex<Mesh>,
     group: wgpu::BindGroup,
     bounds: Aabb,
+    /// The surface's look, an index into `looks`.
+    look: usize,
 }
 
 struct LookState {
@@ -373,7 +375,7 @@ impl Water {
                     bounds.max[a] = bounds.max[a].max(p[a]);
                 }
             }
-            surfaces.push(Surface { mesh: Mutex::new(Mesh::new(device, &v, &i)), group, bounds });
+            surfaces.push(Surface { mesh: Mutex::new(Mesh::new(device, &v, &i)), group, bounds, look: li });
         }
         let source = super::source(light);
         Some(Self {
@@ -450,6 +452,17 @@ impl Water {
             *s.mesh.lock().unwrap_or_else(|e| e.into_inner()) = Mesh::new(device, &v, &i);
         }
         *last = Some(eye);
+    }
+
+    /// The bounds of the surfaces `visible` passes whose look takes the
+    /// dynamic lights (`no_dynamic_lights` 0): where the view's lights can
+    /// matter to this frame's water. Empty when none does.
+    pub fn lit_bounds(&self, visible: &dyn Fn(&Aabb) -> bool) -> Vec<Aabb> {
+        self.surfaces
+            .iter()
+            .filter(|s| !self.looks[s.look].look.options.no_dynamic_lights && visible(&s.bounds))
+            .map(|s| s.bounds)
+            .collect()
     }
 
     /// The looks, in the pack's order ([`super::look_block`]'s input).
