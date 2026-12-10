@@ -244,6 +244,10 @@ pub trait BipedHost {
     async fn move_vectors(&mut self, out: u32, up: u32, state: u32, forward: u32);
     /// `e24f0`, the movement step: stack: the object, `record`, `out`; `al`.
     async fn movement_step(&mut self, object: u32, record: u32, out: u32) -> bool;
+    /// The animation request half of `e24f0` for a biped a registered step
+    /// moved ([`movement_step::animation_request`]): stack: the object,
+    /// `record`, `out`. The body is not moved.
+    async fn animation_request(&mut self, object: u32, record: u32, out: u32);
     /// `e0ef0`, the state 3 step: stack: the object; `al`.
     async fn state3_step(&mut self, object: u32) -> bool;
     /// `e3910`, the state 3 turn: `eax` the object.
@@ -424,14 +428,14 @@ pub trait BipedHost {
         let _ = (object, position, forward, up);
     }
 
-    /// `1cbfd0`, Halo 2's root-motion sample: `ebx` the out vector, stack:
-    /// the animation manager (a guest address), the clip reference, the time
-    /// in seconds, the speed (floats' bits), 1 (`ret 14`). The vector is the
-    /// clip's root displacement between `time - 1/30` and `time`, times
-    /// `speed * 30`, in the clip's frame; `None` for a host that cannot call
+    /// `1c6d00`, Halo 2's channel root motion: the movement data of the clip
+    /// the channel at the guest address `channel` plays, at its current
+    /// frame, as a displacement per animation frame (forward, left, up;
+    /// the floats' bits). The host takes the rate and the 30 the guest
+    /// scales its answer by out again; `None` for a host that cannot call
     /// it.
-    async fn root_sample(&mut self, manager: u32, clip: u32, time: u32, speed: u32) -> Option<[u32; 3]> {
-        let _ = (manager, clip, time, speed);
+    async fn root_sample(&mut self, channel: u32) -> Option<[u32; 3]> {
+        let _ = channel;
         None
     }
 }
@@ -491,12 +495,14 @@ pub(crate) mod fake {
         /// The requests a step asked the fake to carry out, each with the
         /// number of places made before it.
         pub(crate) requested: Vec<(u32, crate::steps::Request, usize)>,
-        /// What the fake's `1cbfd0` answers (the bits), and the calls it took
-        /// as `[manager, clip, time, speed]`.
+        /// What the fake's `1c6d00` answers (the bits), and the calls it took
+        /// as `[channel, clip]`.
         pub(crate) sample: Option<[u32; 3]>,
         /// Answers by clip reference; they win over `sample`.
         pub(crate) samples: HashMap<u32, [u32; 3]>,
-        pub(crate) sampled: Vec<[u32; 4]>,
+        pub(crate) sampled: Vec<[u32; 2]>,
+        /// The bipeds [`Fake::biped`] made.
+        bodies: Vec<u32>,
         /// The stores the fake holds for a registered step.
         pub(crate) stores: crate::steps::HeldStores,
         /// The rays asked of `step_ray`.
@@ -519,7 +525,9 @@ pub(crate) mod fake {
         pub(crate) fn biped(&mut self) -> u32 {
             let mut r = ObjectRecord::with_core(0, 0, 0x500);
             r.body_addr = 0x1000 + 0x1000 * self.table.len();
-            self.table.alloc(r).expect("a free slot").raw()
+            let object = self.table.alloc(r).expect("a free slot").raw();
+            self.bodies.push(object);
+            object
         }
     }
 
@@ -718,6 +726,9 @@ pub(crate) mod fake {
             self.log.push(format!("movement_step({object:#x})"));
             false
         }
+        async fn animation_request(&mut self, object: u32, _: u32, _: u32) {
+            self.log.push(format!("animation_request({object:#x})"));
+        }
         async fn state3_step(&mut self, object: u32) -> bool {
             self.log.push(format!("state3_step({object:#x})"));
             false
@@ -818,8 +829,14 @@ pub(crate) mod fake {
         async fn step_request(&mut self, object: u32, request: crate::steps::Request) {
             self.requested.push((object, request, self.placed.len()));
         }
-        async fn root_sample(&mut self, manager: u32, clip: u32, time: u32, speed: u32) -> Option<[u32; 3]> {
-            self.sampled.push([manager, clip, time, speed]);
+        async fn root_sample(&mut self, channel: u32) -> Option<[u32; 3]> {
+            // The channel is in an object's body, which the record holds.
+            let object = self.bodies.iter().copied().find(|&o| {
+                let at = self.rec(o).body_addr;
+                (at..at + 0x500).contains(&channel)
+            })?;
+            let clip = self.rec(object).body_u32((channel - self.rec(object).body_addr + 4) as usize);
+            self.sampled.push([channel, clip]);
             self.samples.get(&clip).copied().or(self.sample)
         }
     }

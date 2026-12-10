@@ -481,3 +481,67 @@ fn a_mode_tree_entry_into_an_inherited_graph_is_not_written_as_a_slot() {
     assert_eq!(own_ref(0, 4, 2), None, "slot 0 of a list");
     assert_eq!(own_ref(3, 4, 5), None);
 }
+
+/// A converted clip's root movement is where the guest reads it. `20aa70`
+/// reads a frame's dx dy (frame info 1, 8 bytes a frame) at the clip's
+/// data, plus the two flag-set sizes (`+0x3c`, `+0x3d`, signed bytes), the
+/// static size (`+0x42`, a signed word) and the animated size (`+0x48`),
+/// plus the frame times the stride (`1ddb40` copies the record's `+0x11` as
+/// the frame info and `+0x3c` as the header). A clip whose record put the
+/// movement anywhere else sampled as another clip's data or as pose bytes.
+#[test]
+fn a_converted_clips_movement_is_where_the_guests_root_motion_reads_it() {
+    let (header, member) = invented_member();
+    let clip = decode_member(&header, &member, 2, 3, "invented").unwrap();
+    assert_eq!(clip.movement.len(), 24, "three frames of dx dy");
+    let node = |name: &str, parent: i16| GraphNode {
+        name: name.into(),
+        next_sibling: -1,
+        first_child: if parent < 0 { 1 } else { -1 },
+        parent,
+        model_flags: 0,
+        joint_flags: 0,
+        base_vector: [0.0; 3],
+        vector_range: 0.0,
+    };
+    let animation = Animation {
+        name: "invented".into(),
+        weight: 1.0,
+        loop_frame: 0,
+        playback: 0,
+        screen: None,
+        kind: 0,
+        frame_info: 1,
+        node_list_checksum: 0,
+        parent: -1,
+        next: -1,
+        frame_events: Vec::new(),
+        clip: clip.clone(),
+    };
+    let g = Graph {
+        path: "invented".into(),
+        nodes: vec![node("root", -1), node("child", 0)],
+        screens: Vec::new(),
+        animations: vec![animation],
+        modes: Vec::new(),
+        weapons: Vec::new(),
+        left_arm: Vec::new(),
+        suspension: Vec::new(),
+        object_overlays: Vec::new(),
+        losses: Vec::new(),
+    };
+    let (root, raw) = convert(&g).unwrap();
+    let (_, records) = child(&root, 0x2c);
+    let r = &records.bytes[..0x6c];
+    assert_eq!(r[0x11], 1, "the record's frame info, which picks the 8-byte stride");
+    let (index, offset) = (u32_at(r, 0x24) as usize, u32_at(r, 0x28) as usize);
+    let before = r[0x3c] as i8 as usize
+        + r[0x3d] as i8 as usize
+        + i16::from_le_bytes([r[0x42], r[0x43]]) as usize
+        + u32_at(r, 0x48) as usize;
+    let data = &raw[index].0[offset + before..];
+    for frame in 0..3 {
+        assert_eq!(data[frame * 8..frame * 8 + 8], clip.movement[frame * 8..frame * 8 + 8], "frame {frame}");
+    }
+    assert_eq!(u16::from_le_bytes([r[0x3e], r[0x3f]]) as usize, clip.movement.len());
+}

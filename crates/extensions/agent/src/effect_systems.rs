@@ -1,0 +1,231 @@
+//! `world.effect_systems` (docs/extensions/agent/agent-api-world.md): each live
+//! effect with the particle systems its current event asks for, and what the
+//! location walk (`0x178c80`, `sim_effects::particle::walk`) would do with
+//! each: how many of the effect's locations in the system's slot the
+//! entry's filter word (`+0x12`) accepts, and how many it refuses.
+//!
+//! Read from guest memory only: the effects array `[0x4ea93c]`, the
+//! effect locations `[0x4ea938]`, the particle systems `[0x510c74]` and the
+//! definitions through the tag table. Nothing is written.
+
+use guest_layout::datum::DatumArray;
+use guest_layout::memory::{GuestMemory, MemFault};
+use serde_json::{Value, json};
+use sim_effects::event::{self, LOCATION, LOCATIONS, SYSTEM, SYSTEMS};
+use sim_effects::particle::walk::{accepts, flagged};
+use sim_effects::table::{ARRAY, Effect, NONE as NONE_HANDLE};
+
+/// An effect is listed for at most this many locations in one chain, and
+/// systems in its list: a corrupt chain ends the answer, not the game.
+const CHAIN_LIMIT: usize = 64;
+
+/// The locations of the chain at `head`: each location's node word.
+fn chain(m: &dyn GuestMemory, head: u32) -> Result<Vec<u16>, MemFault> {
+    let mut out = Vec::new();
+    let mut at = head;
+    let array = m.u32(LOCATIONS)?;
+    if array == 0 {
+        return Ok(out);
+    }
+    let data = m.u32(array.wrapping_add(0x44))?;
+    while at != NONE_HANDLE && out.len() < CHAIN_LIMIT {
+        let location = data.wrapping_add((at & 0xffff).wrapping_mul(LOCATION));
+        out.push(m.u16(location.wrapping_add(2))?);
+        at = m.u32(location.wrapping_add(4))?;
+    }
+    Ok(out)
+}
+
+/// The effect's running systems: `(handle, owning event, flag byte)`.
+fn systems(m: &dyn GuestMemory, head: u32) -> Result<Vec<(u32, i32, u8)>, MemFault> {
+    let mut out = Vec::new();
+    let mut at = head;
+    let array = m.u32(SYSTEMS)?;
+    if array == 0 {
+        return Ok(out);
+    }
+    let data = m.u32(array.wrapping_add(0x44))?;
+    while at != NONE_HANDLE && out.len() < CHAIN_LIMIT {
+        let system = data.wrapping_add((at & 0xffff).wrapping_mul(SYSTEM));
+        out.push((at, m.u32(system.wrapping_add(0x14))? as i32, m.u8(system.wrapping_add(0xc))?));
+        at = m.u32(system.wrapping_add(0x38))?;
+    }
+    Ok(out)
+}
+
+/// One particle system entry of the event (`0x38` bytes): its fields and
+/// what the walk's filter does with the locations of its slot.
+fn entry(m: &dyn GuestMemory, at: u32, heads: &[u32], name: &dyn Fn(u32) -> Option<String>) -> Result<Value, MemFault> {
+    let particle = m.u32(at.wrapping_add(4))?;
+    let slot = m.u32(at.wrapping_add(8))? as i32;
+    let (environment, not_for, view) = (m.u16(at.wrapping_add(0xe))?, m.u16(at.wrapping_add(0x10))?, m.u16(at.wrapping_add(0x12))? as i16);
+    let nodes = match usize::try_from(slot).ok().and_then(|s| heads.get(s)) {
+        Some(&head) => Some(chain(m, head)?),
+        None => None,
+    };
+    let (taken, refused, flagged_n) = match &nodes {
+        Some(nodes) => {
+            let taken = nodes.iter().filter(|&&n| accepts(view, flagged(n))).count();
+            (taken, nodes.len() - taken, nodes.iter().filter(|&&n| flagged(n)).count())
+        }
+        None => (0, 0, 0),
+    };
+    Ok(json!({
+        "particle": format!("{particle:08x}"),
+        "particle_name": name(particle),
+        "location": slot,
+        "environment": environment,
+        "not_for_view": not_for,
+        "view_filter": view,
+        "locations": nodes.as_ref().map(Vec::len),
+        "flagged_locations": flagged_n,
+        "accepted_locations": taken,
+        "refused_locations": refused,
+        // The walk ticks nothing for this system when it is true.
+        "never_ticks": taken == 0 || environment == 3,
+    }))
+}
+
+/// `world.effect_systems`'s answer.
+pub fn effect_systems(m: &dyn GuestMemory, name: &dyn Fn(u32) -> Option<String>) -> Result<Value, MemFault> {
+    let pool = m.u32(ARRAY)?;
+    if pool == 0 {
+        return Ok(json!({"effects": []}));
+    }
+    let array = DatumArray::at(pool);
+    let mut effects = Vec::new();
+    let mut previous = None;
+    while let Some(handle) = array.next_datum(m, previous)? {
+        previous = Some(handle);
+        let Some(at) = array.try_get(m, handle)? else { continue };
+        let raw = |o: u32| m.u32(at.wrapping_add(o));
+        let (tag, flags) = (raw(4)?, m.u16(at.wrapping_add(2))?);
+        let (event_index, view_model, object) = (m.u16(at.wrapping_add(0x5c))? as i16, raw(0x58)?, raw(0x48)?);
+        let heads: Vec<u32> = (0..Effect::LOCATION_SLOTS as u32).map(|s| raw(Effect::LOCATION_HEADS as u32 + 4 * s)).collect::<Result<_, _>>()?;
+        let locations: Vec<Value> = heads
+            .iter()
+            .enumerate()
+            .filter(|(_, h)| **h != NONE_HANDLE)
+            .map(|(slot, &h)| {
+                chain(m, h).map(|nodes| json!({"slot": slot, "nodes": nodes.iter().map(|n| format!("{n:04x}")).collect::<Vec<_>>()}))
+            })
+            .collect::<Result<_, _>>()?;
+        let live = systems(m, raw(0xfc)?)?;
+        // The current event's entries (`event +0x30`/`+0x34`).
+        let definition = event::definition(m, tag)?;
+        let events = if definition == 0 { 0 } else { m.u32(definition.wrapping_add(0x14))? as i32 };
+        let entries = if (0..events).contains(&i32::from(event_index)) {
+            let ev = m.u32(definition.wrapping_add(0x18))?.wrapping_add((i32::from(event_index) as u32).wrapping_mul(event::EVENT));
+            let count = m.u32(ev.wrapping_add(0x30))?.min(256);
+            let first = m.u32(ev.wrapping_add(0x34))?;
+            (0..count).map(|i| entry(m, first.wrapping_add(i * 0x38), &heads, name)).collect::<Result<Vec<_>, _>>()?
+        } else {
+            Vec::new()
+        };
+        effects.push(json!({
+            "effect": format!("{:08x}", handle.raw()),
+            "tag": format!("{tag:08x}"),
+            "tag_name": name(tag),
+            "flags": flags,
+            "event": event_index,
+            "object": format!("{object:08x}"),
+            "view_model": format!("{view_model:08x}"),
+            "locations": locations,
+            "live_systems": live.iter().map(|&(h, owner, f)| json!({"system": format!("{h:08x}"), "event": owner, "flags": f})).collect::<Vec<_>>(),
+            "entries": entries,
+        }));
+    }
+    Ok(json!({"effects": effects}))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use guest_layout::datum::{SIGNATURE, layout};
+    use guest_layout::testing::FakeGuest;
+
+    const POOL: u32 = 0x10000;
+    const DATA: u32 = 0x11000;
+    const BITMAP: u32 = 0x12000;
+    const LOC_POOL: u32 = 0x20000;
+    const LOC_DATA: u32 = 0x21000;
+    const SYS_POOL: u32 = 0x30000;
+    const SYS_DATA: u32 = 0x31000;
+    const TAG_TABLE: u32 = 0x40000;
+    const DEF: u32 = 0x41000;
+    const EVENTS: u32 = 0x42000;
+    const ENTRIES: u32 = 0x43000;
+    const TAG: u32 = 0xe100_0001;
+
+    /// One effect (slot 0) of tag index 1, event 0, with location chain 0
+    /// holding `nodes`, and one particle system entry at location 0 with
+    /// the filter word `view`.
+    fn world(nodes: &[u16], view: u16, environment: u16) -> FakeGuest {
+        let mut g = FakeGuest::new();
+        g.put_u32(ARRAY, POOL).put_u32(POOL + layout::SIGNATURE, SIGNATURE);
+        g.put_u32(POOL + layout::HIGH_WATER, 1).put_u32(POOL + layout::ELEMENT_SIZE, 0x190);
+        g.put_u32(POOL + layout::DATA, DATA).put_u32(POOL + layout::BITMAP, BITMAP).put_u32(BITMAP, 1);
+        g.put_u16(DATA, 0x8001).put_u16(DATA + 2, 0x20).put_u32(DATA + 4, TAG).put_u32(DATA + 0x48, 0xffff_ffff);
+        g.put_u32(DATA + 0x58, 0xffff_ffff).put_u16(DATA + 0x5c, 0);
+        for s in 0..32 {
+            g.put_u32(DATA + 0x7c + 4 * s, 0xffff_ffff);
+        }
+        g.put_u32(DATA + 0xfc, 0xffff_ffff);
+        g.put_u32(DATA + 0x7c, 0);
+        g.put_u32(LOCATIONS, LOC_POOL).put_u32(LOC_POOL + 0x44, LOC_DATA);
+        for (i, n) in nodes.iter().enumerate() {
+            let at = LOC_DATA + i as u32 * LOCATION;
+            let next = if i + 1 < nodes.len() { i as u32 + 1 } else { 0xffff_ffff };
+            g.put_u16(at + 2, *n).put_u32(at + 4, next);
+        }
+        g.put_u32(SYSTEMS, SYS_POOL).put_u32(SYS_POOL + 0x44, SYS_DATA);
+        g.put_u32(event::TAGS, TAG_TABLE).put_u32(TAG_TABLE + 16 + 8, DEF);
+        g.put_u32(DEF + 0x14, 1).put_u32(DEF + 0x18, EVENTS);
+        g.put_u32(EVENTS + 0x30, 1).put_u32(EVENTS + 0x34, ENTRIES);
+        g.put_u32(ENTRIES + 4, 0xe200_0002).put_u32(ENTRIES + 8, 0);
+        g.put_u16(ENTRIES + 0xe, environment).put_u16(ENTRIES + 0x10, 0).put_u16(ENTRIES + 0x12, view);
+        g
+    }
+
+    fn names(d: u32) -> Option<String> {
+        (d == 0xe200_0002).then(|| "fx\\flash".into())
+    }
+
+    /// The Halo 1 conversion's filter word 0 takes the unflagged locations
+    /// only: with every location flagged (a view-model's), none is taken.
+    #[test]
+    fn a_system_whose_filter_takes_no_location_never_ticks() {
+        let v = effect_systems(&world(&[0x8003, 0x8004], 0, 0), &names).unwrap();
+        let e = &v["effects"][0]["entries"][0];
+        assert_eq!((e["locations"].as_i64(), e["flagged_locations"].as_i64()), (Some(2), Some(2)));
+        assert_eq!((e["accepted_locations"].as_i64(), e["refused_locations"].as_i64()), (Some(0), Some(2)));
+        assert_eq!(e["never_ticks"], true);
+        assert_eq!(e["particle_name"], "fx\\flash");
+    }
+
+    #[test]
+    fn the_flagged_filter_takes_the_flagged_and_mode_three_takes_all() {
+        let nodes = [0x8003, 0x0004, 0xffff];
+        let one = |view| effect_systems(&world(&nodes, view, 0), &names).unwrap()["effects"][0]["entries"][0]["accepted_locations"].as_i64();
+        assert_eq!(one(1), Some(1));
+        assert_eq!(one(3), Some(3));
+        assert_eq!(one(0), Some(2));
+        assert_eq!(one(2), Some(2));
+    }
+
+    #[test]
+    fn environment_three_never_ticks_and_the_effect_is_named() {
+        let v = effect_systems(&world(&[0x0004], 0, 3), &names).unwrap();
+        assert_eq!(v["effects"][0]["entries"][0]["never_ticks"], true);
+        assert_eq!(v["effects"][0]["locations"][0]["nodes"][0], "0004");
+        assert_eq!(v["effects"][0]["event"], 0);
+    }
+
+    #[test]
+    fn no_effects_array_is_an_empty_answer() {
+        let mut g = FakeGuest::new();
+        // The effects array's pointer is XBE static data, always mapped; zero means no array.
+        g.map(0x4ea93c, 4);
+        assert_eq!(effect_systems(&g, &names).unwrap(), json!({"effects": []}));
+    }
+}

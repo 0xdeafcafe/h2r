@@ -60,7 +60,7 @@ fn effect_parts(
     })
 }
 
-/// Registers `world.pools` and `world.effect_parts`.
+/// Registers `world.pools`, `world.effect_parts`, `world.effect_systems` and `object.markers`.
 pub fn install(agent: &Agent) {
     agent.add_game_method("world.pools", Access::Read, |_, ctx| {
         let mut counts = ctx.with_guest(|m| Ok(pools(m)))?;
@@ -70,6 +70,30 @@ pub fn install(agent: &Agent) {
     agent.add_game_method("world.effect_parts", Access::Read, |_, ctx| {
         let rows = sim_bridge::sim_effects_parts::tally();
         Ok(effect_parts(&rows, ctx.at.clone(), sim_bridge::tag_names::path_of))
+    });
+    agent.add_game_method("world.effect_systems", Access::Read, |_, ctx| {
+        let mut v = ctx.with_guest(|m| {
+            crate::effect_systems::effect_systems(m, &sim_bridge::tag_names::path_of)
+                .map_err(|e| agent_proto::RpcError::new(agent_proto::code::UNAVAILABLE, format!("reading effects at {:#x}", e.addr)))
+        })?;
+        v["at"] = json!(ctx.at);
+        Ok(v)
+    });
+    agent.add_game_method("object.markers", Access::Read, |p, ctx| {
+        let bad = |why: &str| agent_proto::RpcError::new(agent_proto::code::INVALID_PARAMS, format!("object.markers: {why}"));
+        let object = match p.get("object") {
+            Some(Value::String(s)) => u32::from_str_radix(s.trim_start_matches("0x"), 16).map_err(|_| bad("object is a hex handle"))?,
+            Some(Value::Number(n)) => n.as_u64().and_then(|v| u32::try_from(v).ok()).ok_or_else(|| bad("object is a handle"))?,
+            _ => return Err(bad("takes {object, name?}")),
+        };
+        let name = p.get("name").and_then(Value::as_str).map(str::to_owned);
+        let mut v = ctx.with_guest(|m| {
+            let named = name.as_deref().map(|text| crate::object_markers::Name { text, id: sim_bridge::step_structure::string_id(m, text) });
+            crate::object_markers::markers(m, object, named, &sim_bridge::tag_names::path_of)
+                .map_err(|e| agent_proto::RpcError::new(agent_proto::code::UNAVAILABLE, format!("reading the object at {:#x}", e.addr)))
+        })?;
+        v["at"] = json!(ctx.at);
+        Ok(v)
     });
 }
 
