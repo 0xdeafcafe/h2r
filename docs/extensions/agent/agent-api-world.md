@@ -143,6 +143,23 @@ event walk `0x17a380` skips (location out of range or unresolved, creation
 medium, null reference) never enters, so an effect whose `snd!` count rises
 and whose `deca` count does not lost its decal before the switch.
 
+## `world.effect_systems`
+
+`h2 agent world.effect_systems` returns `{at, effects: [{effect, tag, tag_name,
+flags, event, object, view_model, locations, live_systems, entries}]}`: each
+live effect (`crates/extensions/agent/src/effect_systems.rs`, read from guest
+memory, no parameters). `locations` lists each location chain (`slot`, the
+node words in hex; a node with bit 15 set is flagged, `ffff` has no node),
+`live_systems` the particle systems the effect holds (`system`, owning
+`event`, flag byte), and `entries` the current event's particle system
+entries: `particle_name`, `location` (the chain slot), `environment`
+(`+0xe`), `not_for_view` (`+0x10`), `view_filter` (`+0x12`) and how the
+location walk `0x178c80` filters that slot's chain (`locations`,
+`flagged_locations`, `accepted_locations`, `refused_locations`).
+`never_ticks` is true when no location is accepted or the environment is 3:
+the system exists but the walk never ticks it. Filter mode 1 takes the
+flagged locations (a view-model's), 3 every one, any other the unflagged.
+
 ## `memory.tags`
 
 `h2 agent memory.tags` returns where the loaded map's tag memory sits in the
