@@ -1753,7 +1753,7 @@ fn build_record(
     // makes only for a flagged shader (`0x0003c650`; docs/engine/native-render/objects/native-objects-fade.md,
     // "The structure's parameter block").
     if h1_contract::shader::is_water_template(layout.stem) {
-        set(&mut root, "shader_flags", Val::Int(i64::from(SHADER_WATER)))?;
+        set(&mut root, "shader_flags", Val::Flags(u32::from(SHADER_WATER)))?;
     }
 
     // The compiled postprocess.
@@ -4182,8 +4182,8 @@ mod tests {
             .collect();
             let lib = Library::new(&[(l.stem, TagId(3))], &fixed);
             let Ok(rec) = lib.record(l, &maps) else { continue };
-            let want = u16::from(l.stem == WATER_POOL.stem);
-            assert_eq!(rec.at("shader_flags"), Some(&Val::Int(i64::from(want))), "{}", l.stem);
+            let want = u32::from(l.stem == WATER_POOL.stem);
+            assert_eq!(rec.at("shader_flags"), Some(&Val::Flags(want)), "{}", l.stem);
         }
     }
 

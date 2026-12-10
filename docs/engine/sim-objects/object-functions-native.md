@@ -121,7 +121,3 @@ Halo 1's body, in order (H1 XBE addresses):
 - [multi-game.md](../../dev/multi-game.md), "Seams".
 - [objects-build.md](../../games/h1/objects/objects-build.md), "Functions and what they scale".
 - [Research note](../../games/h1/objects/notes/2026-12-07-h1-function-evaluator.md).
-
-## An empty object slot
-
-`bab40` reads the body of the handle's slot without a salt check. A slot with no object has a null body (a freed handle, or the null handle's slot past the table); the evaluator answers false for it without reading the body's fields, which retail reads from page 0 (`Eval::value_at`). Test: `an_empty_slot_answers_false_without_reading_page_zero`.
