@@ -152,6 +152,17 @@ pub enum Stage {
     Guest,
 }
 
+/// The unit's eye point `0xcafc0`: the camera origin `0x1557c0` reaches it
+/// through `0x23bc90`, and the simulation's Rust body replaces its guest
+/// one, so the private executor runs that override. Refused, every
+/// phantom's action build fails and no phantom moves.
+const EYE_POSITION: u32 = 0xcafc0;
+
+/// The HLE overrides a phantom's private executor may run.
+fn runs_in_private(addr: u32, _name: &str) -> bool {
+    addr == EYE_POSITION
+}
+
 /// Input-stage pieces that refused and ran their guest entry.
 static REFUSED: AtomicU64 = AtomicU64::new(0);
 
@@ -348,7 +359,7 @@ impl Builder {
     }
 
     fn on(main: &Runtime, workspace: u32, path: Path, stage: Stage) -> Self {
-        let exec = SecondExecutor::new(main, |_, _| false);
+        let exec = SecondExecutor::new(main, runs_in_private);
         exec.runtime().edit_dispatch(|d| {
             d.prefer_generated();
             // Weapon and animation lookups predict resources after choosing an
@@ -1327,6 +1338,13 @@ mod stage_tests {
         g.set_u32(TABLE + 50 * 12 + 8, OBJECT).unwrap();
         g.set_u32(OBJECT + 0x154, 1f32.to_bits()).unwrap();
         g
+    }
+
+    #[test]
+    fn the_private_executor_runs_the_eye_point_override_and_no_other() {
+        assert!(runs_in_private(0xcafc0, "UNIT_EYE_POSITION"));
+        assert!(!runs_in_private(0x1557c0, "camera origin"));
+        assert!(!runs_in_private(0x186ab0, "builder"));
     }
 
     #[test]

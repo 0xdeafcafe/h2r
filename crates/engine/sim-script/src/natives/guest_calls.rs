@@ -37,6 +37,7 @@ pub const SPECS: &[Spec] = &[
     Spec::new(0x002a_2fd0, "scenery_animation_start", scenery_animation_start as Body),
     Spec::new(0x002a_3020, "scenery_animation_start_loop", scenery_animation_start_loop as Body),
     Spec::new(0x002a_3250, "unit_set_active_camo", unit_set_active_camo as Body),
+    Spec::new(0x002a_32a0, "unit_open", unit_open as Body),
     Spec::new(0x002a_32e0, "unit_close", unit_close as Body),
     Spec::new(0x002a_34d0, "unit_stop_custom_animation", unit_stop_custom_animation as Body),
     Spec::new(0x002a_3ad0, "unit_enter_vehicle", unit_enter_vehicle as Body),
@@ -296,6 +297,13 @@ pub const EVALUATORS: &[Evaluator] = &[
         ret: "void",
         start: 0x002a_3275,
         code: &[0x85, 0xc0, 0x74, 0x1b, 0xf3, 0x0f, 0x10, 0x48, 0x08, 0x33, 0xc9, 0x8a, 0x48, 0x04, 0x8b, 0x00, 0x51, 0xe8, 0xa5, 0x75, 0xe7, 0xff],
+    },
+    Evaluator {
+        evaluate: 0x002a_32a0,
+        params: &["unit"],
+        ret: "void",
+        start: 0x002a_32c5,
+        code: &[0x85, 0xc0, 0x74, 0x11, 0x8b, 0x08, 0x51, 0xe8, 0xef, 0x75, 0xe7, 0xff],
     },
     Evaluator {
         evaluate: 0x002a_32e0,
@@ -963,6 +971,14 @@ fn unit_set_active_camo(h: &mut dyn Host, a: &[Cell]) -> HostResult<Cell> {
     c.stack = vec![byte(a[1])];
     c.eax = long(a[0]);
     c.xmm = vec![(1, long(a[2]))];
+    h.sound_call(c)?;
+    Ok(VOID)
+}
+
+/// `0x2a32a0` `unit_open`(unit) -> void: `0x11a8c0(long a0)`.
+fn unit_open(h: &mut dyn Host, a: &[Cell]) -> HostResult<Cell> {
+    let mut c = SoundCall::new(0x0011_a8c0, SoundThen::Void);
+    c.stack = vec![long(a[0])];
     h.sound_call(c)?;
     Ok(VOID)
 }

@@ -67,7 +67,9 @@ h2 agent render toggle <name> off
 ```
 
 Tag names come from the name table of the map the game loaded, read as the VFS
-serves it (`map_override::active_map_bytes`, `hot_glue::map_tags`): a map file's
+serves it (`map_override::active_map_bytes`, `hot_glue::map_tags`; the
+simulation's `sim_bridge::tag_names`, which names `audio.requests` and
+`audio.voices`, reads the same bytes at each start, so the two agree): a map file's
 host region, a rewrite's bytes, or a store level's image
 ([asset-store.md](../../games/h1/asset-store.md), "Build on load"), which has no
 host file and names every tag by its store path

@@ -3,8 +3,8 @@
 //!
 //! The game holds no tag paths: its tag entries carry a group, a datum and
 //! a data address, and the names are only in the map file. So at
-//! `GAME_ACTIVATE` the map's tag index is read through the VFS
-//! ([`activate`], as `crate::map_areas::activate` reads the areas record)
+//! `GAME_ACTIVATE` the map's tag index is read from the bytes the VFS
+//! serves for it ([`activate`], through `game_core::loaded_map::publish_tags`)
 //! into a [`TagIndex`]: each tag's path, group and datum. A script's tag
 //! table names a path; [`TagIndex::find`] gives its group and datum, the
 //! group's typed definition (`tags::defs`) gives a field path its offset
@@ -12,7 +12,7 @@
 //! data in guest memory, through the entry the datum names.
 
 use std::collections::BTreeMap;
-use std::io::{BufReader, Read, Seek};
+use std::io::{Read, Seek};
 use std::sync::{Arc, Mutex};
 
 use guest_layout::tags::{entry_layout, tag_entry_checked};
@@ -20,8 +20,6 @@ use guest_layout::{DatumHandle, GuestMemory};
 use map::FourCC;
 use ::rules::fields::Field;
 use tags::defs::Defs;
-
-use crate::bots_nav_auto::VfsFile;
 
 /// A tag path as the index keys it: lower case, `/` between parts, as a
 /// script spells it (`rules::weapons` compares the same way).
@@ -111,21 +109,24 @@ pub fn set(index: TagIndex) {
     *LOADED.lock().unwrap_or_else(|e| e.into_inner()) = Some(Arc::new(index));
 }
 
-/// Reads the tag index of the map at guest `path` through the VFS and keeps
-/// it for the game that is starting. A map that is not a file the VFS
-/// opens, or does not read, leaves the index empty and says why; a script
-/// that reads a tag field is then blocked at its start.
-pub fn activate(vfs: &Arc<Mutex<vfs::Vfs>>, path: Option<&str>) {
-    let index = path
-        .and_then(|p| VfsFile::open(Arc::clone(vfs), p).ok())
-        .and_then(|f| match map::Map::from_reader(BufReader::with_capacity(64 * 1024, f)) {
-            Ok(m) => Some(TagIndex::of_map(&m)),
-            Err(e) => {
-                logging::warn!(target: "rules", "the map's tag paths could not be read: {e}");
-                None
-            }
-        })
-        .unwrap_or_default();
+/// The tag index of the map `source` serves (a host file, a rewrite's
+/// bytes, a store level's image), or why it has none.
+pub fn index_of(source: Option<vfs::FileSource>) -> Result<TagIndex, String> {
+    let source = source.ok_or("the VFS serves no file for the loaded map")?;
+    let map = game_core::map_override::open_source(source).ok_or("the file is not a map that reads")?;
+    Ok(TagIndex::of_map(&map))
+}
+
+/// Reads the tag index of the map the VFS serves for the game that is
+/// starting and keeps it, for the rules runtime and for
+/// `sim_bridge::tag_names`. A map that does not read leaves the index empty
+/// and says why; a script that reads a tag field is then blocked at its
+/// start.
+pub fn activate(source: Option<vfs::FileSource>) {
+    let index = index_of(source).unwrap_or_else(|e| {
+        logging::warn!(target: "rules", "the map's tag paths could not be read: {e}");
+        TagIndex::default()
+    });
     set(index);
 }
 
@@ -222,6 +223,37 @@ group scen 0x10
         // Two are: the script cannot say which.
         assert!(i.find("objects/dup").unwrap_err().contains("several"));
         assert!(TagIndex::default().is_empty());
+    }
+
+    /// The names a start installs come from the bytes the VFS serves, as a
+    /// store level's image or a rewrite is (no host file), and name every
+    /// tag to the simulation by its salted datum (`sim_bridge::tag_names`).
+    #[test]
+    fn a_served_maps_tag_paths_name_its_datums_for_the_simulation() {
+        use map::build::{Block, TagPayload, TagSet};
+        let mut set = TagSet::new(map::CacheType::Multiplayer, "level", "test");
+        let (globals, scenario, snd) = (FourCC(*b"matg"), FourCC(*b"scnr"), FourCC(*b"snd!"));
+        for g in [globals, scenario, snd] {
+            set.add_group(g, None, None);
+        }
+        set.globals = set.add_tag(globals, "globals", TagPayload::Built(Block::zeroed(4))).unwrap();
+        set.scenario = set.add_tag(scenario, "test", TagPayload::Built(Block::zeroed(0x218))).unwrap();
+        set.add_tag(snd, "sound\\Ambient\\Wind", TagPayload::Built(Block::zeroed(4))).unwrap();
+        let bytes: std::sync::Arc<[u8]> = set.build().unwrap().0.into();
+        let source = || Some(vfs::FileSource::Memory(bytes.clone()));
+        let datum = {
+            let m = map::Map::from_reader(std::io::Cursor::new(bytes.to_vec())).unwrap();
+            m.tags().iter().find(|t| t.group == snd).unwrap().id.0
+        };
+        activate(source());
+        assert_eq!(sim_bridge::tag_names::path_of(datum).as_deref(), Some("sound\\ambient\\wind"));
+        assert_eq!(current().find("sound/ambient/wind").map(|(g, d)| (g, d)), Ok((snd, datum)));
+        // A reload of another map replaces the names; no file leaves none.
+        activate(None);
+        assert_eq!(sim_bridge::tag_names::path_of(datum), None);
+        assert!(current().is_empty());
+        assert!(index_of(None).is_err());
+        assert!(index_of(Some(vfs::FileSource::Memory(vec![0u8; 16].into()))).is_err());
     }
 
     #[test]

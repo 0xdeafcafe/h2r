@@ -147,7 +147,10 @@ fn the_unit_and_vehicle_calls_load_their_registers() {
     // unit_enter_vehicle: `0x11ade0(unit, seat; ebx vehicle)`.
     let c = one(0x002a_3ad0, &[0xe000_0001, 0xe000_0002, 0x0400_0099]);
     assert_eq!((c.entry, c.stack, c.ebx), (0x11ade0, vec![0xe000_0001, 0x0400_0099], 0xe000_0002));
-    // unit_close: `0x11a910(unit)`.
+    // unit_open: `0x11a8c0(unit)`, the open message (type 0x17).
+    let c = one(0x002a_32a0, &[0xe000_0001]);
+    assert_eq!((c.entry, c.stack), (0x11a8c0, vec![0xe000_0001]));
+    // unit_close: `0x11a910(unit)`, the close message (type 0x18).
     let c = one(0x002a_32e0, &[0xe000_0001]);
     assert_eq!((c.entry, c.stack), (0x11a910, vec![0xe000_0001]));
     // vehicle_hover: `0xf0fd0(; ecx byte a1, eax a0)`.

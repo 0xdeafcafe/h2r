@@ -13,6 +13,7 @@ use tags::repo::{Body, LooseTag, Node, Region, TagKey, Tree, Value};
 
 use crate::edit::def_of;
 use crate::level_sandbox::*;
+use crate::level_sandbox::level_of_stem;
 use content::LevelId;
 use crate::level_tests::temp;
 use crate::sandbox::{Resolved, Sandbox, resolve};
@@ -1271,4 +1272,27 @@ fn halo3_guardian_builds_from_the_real_store() {
     if let Err(e) = build_file(&store, &set, &level, &target) {
         panic!("halo3/guardian under {target}: {e}");
     }
+}
+
+fn level_of(cache_type: map::CacheType, game: Option<h1_store::key::Game>) -> LevelRef {
+    let mut level = level_of_stem("b40", cache_type);
+    level.halo1 = game.map(|_| "halo1".into());
+    level.game = game;
+    level
+}
+
+/// b40 is over retail's campaign file size but is served from a native
+/// campaign slot, so the build checks it against that slot's limit; every
+/// other level keeps its cache type's.
+#[test]
+fn a_halo_1_campaign_level_is_built_under_the_native_campaign_limit() {
+    use map::CacheType::{Campaign, Multiplayer};
+    let native = u64::from(map::writer::NATIVE_CAMPAIGN_FILE_LIMIT);
+    let retail = map::writer::cache_size_limit(Campaign).unwrap();
+    assert!(native > retail);
+    let h1 = Some(h1_store::key::Game::Halo1);
+    assert_eq!(file_size_limit(&level_of(Campaign, h1)), Some(native));
+    assert_eq!(file_size_limit(&level_of(Multiplayer, h1)), None);
+    assert_eq!(file_size_limit(&level_of(Campaign, None)), None);
+    assert_eq!(file_size_limit(&level_of(Campaign, Some(h1_store::key::Game::Halo3))), None);
 }
