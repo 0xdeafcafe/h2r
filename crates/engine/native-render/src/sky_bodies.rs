@@ -654,18 +654,6 @@ pub fn names_part(hidden: &[String], shader: &str) -> bool {
     hidden.iter().any(|h| leaf(h) == l)
 }
 
-/// Whether the sky part whose shader is `shader` (a tag path) is a stars
-/// dome to leave out now: under the 3D sky, with the sun above the horizon
-/// (the live one, else the sky tag's). The retail dome shows through the
-/// day's blue the 3D sky's tint paints; the night keeps it.
-pub fn hides_stars_by_day(shader: &str) -> bool {
-    if !crate::day_cycle::sky_3d() || !shader.rsplit(['\\', '/']).next().unwrap_or(shader).to_ascii_lowercase().contains("star") {
-        return false;
-    }
-    let sun = crate::sun_live::noted_light().map(|l| l.to_sun).or_else(crate::sun_live::noted_tag);
-    sun.is_some_and(|s| s[2] > -0.05)
-}
-
 static BODIES: Mutex<Vec<Placed>> = Mutex::new(Vec::new());
 static SOURCES: Mutex<Vec<(BodyKind, Option<String>)>> = Mutex::new(Vec::new());
 
@@ -697,13 +685,6 @@ pub fn drawn() -> Vec<Placed> {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn only_a_stars_part_is_left_out_and_only_under_the_3d_sky() {
-        // The original sky (the default) leaves every part.
-        assert!(!hides_stars_by_day(r"skies\coag\shaders\coag_stars"));
-        assert!(!hides_stars_by_day(r"skies\coag\shaders\coag_ring"));
-    }
 
     fn dir(yaw: f32, pitch: f32) -> [f32; 3] {
         let (y, p) = (yaw.to_radians(), pitch.to_radians());

@@ -14,9 +14,10 @@
 //!
 //! The frame a picture is resampled into is the painted part's own (its
 //! body as the survey reads it, `sky3d::part_body`), so a body moved in
-//! Studio carries its paint with it. A texel the picture leaves empty (a
-//! cut-out edge, a gap between strips) takes its painted neighbours'
-//! colour. Paints are offered by the sky's load (`game-render`
+//! Studio carries its paint with it. The paint keeps the picture's alpha:
+//! the body draws it premultiplied, as the sky draws the part, so a
+//! cut-out strip or a soft limb shows the sky behind as it did; a texel
+//! no triangle reaches is transparent. Paints are offered by the sky's load (`game-render`
 //! `native_objects_glue/sky.rs`) by the part's shader name and found by a
 //! body's `source` ([`chosen`]).
 
@@ -41,7 +42,8 @@ pub const SPHERE_MARGIN: f32 = 1.25;
 pub const RING_MARGIN: f32 = 1.25;
 
 /// One body's picture in its own coordinates: RGBA8 as the bitmap stores
-/// it (the sky draws it into the scene unconverted), level 0 first, each
+/// it, alpha too (the sky draws it into the scene unconverted,
+/// premultiplied by its alpha), level 0 first, each
 /// level half the last.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Paint {
@@ -125,8 +127,9 @@ pub fn bake(shader: &str, picture: &Picture<'_>) -> Result<Paint, String> {
                 }
             }
         }
-        // Nothing on the paint, or across the ring's seam under the eye.
-        if lo[0] > hi[0] || hi[0] - lo[0] > 0.5 {
+        // Nothing on the paint, or (a ring's) across its seam under the
+        // eye. A sphere's card spans its whole paint: no seam.
+        if lo[0] > hi[0] || (body.ring && hi[0] - lo[0] > 0.5) {
             continue;
         }
         let x0 = ((lo[0] * pw as f32).floor() as i64 - 1).clamp(0, i64::from(pw) - 1) as u32;
@@ -136,22 +139,26 @@ pub fn bake(shader: &str, picture: &Picture<'_>) -> Result<Paint, String> {
         for y in y0..=y1 {
             for x in x0..=x1 {
                 let at = (y * pw + x) as usize;
-                if painted[at] {
+                if painted[at] && rgba[at * 4 + 3] == 255 {
                     continue;
                 }
                 let uv = [(x as f32 + 0.5) / pw as f32, (y as f32 + 0.5) / ph as f32];
                 let Some(d) = frame.direction(uv) else { continue };
                 let Some((a, b)) = through(d, t[0].0, t[1].0, t[2].0) else { continue };
                 let src = [0, 1].map(|k| t[0].1[k] * (1.0 - a - b) + t[1].1[k] * a + t[2].1[k] * b);
+                // The texel as the picture holds it, alpha too: the sky draws
+                // a body's part premultiplied by its alpha (the cut-out
+                // strips, a disc's soft limb), and so does the body. Where
+                // cards overlap the more opaque one wins.
                 let p = sample(src);
-                if p[3] > 127 {
-                    rgba[at * 4..at * 4 + 4].copy_from_slice(&[p[0], p[1], p[2], 255]);
+                if !painted[at] || p[3] > rgba[at * 4 + 3] {
+                    rgba[at * 4..at * 4 + 4].copy_from_slice(&p);
                     painted[at] = true;
                 }
             }
         }
     }
-    if !painted.iter().any(|p| *p) {
+    if !painted.iter().enumerate().any(|(i, p)| *p && rgba[i * 4 + 3] > 127) {
         return Err(format!("{shader}: its picture lands on none of the body"));
     }
     fill(&mut rgba, &mut painted, pw, ph, body.ring);
@@ -272,9 +279,10 @@ fn through(d: [f32; 3], a: [f32; 3], b: [f32; 3], c: [f32; 3]) -> Option<(f32, f
     (u >= -eps && v >= -eps && u + v <= 1.0 + eps && t > 0.0).then_some((u, v))
 }
 
-/// Fills the texels no picture texel reached with their painted
-/// neighbours' mean, ring by ring outwards; any left (no painted texel
-/// within reach) take the painted texels' mean.
+/// Fills the colour of the texels no triangle of the picture reached with
+/// their painted neighbours' mean, ring by ring outwards (any left: the
+/// painted texels' mean), at alpha 0: nothing is drawn there, and a
+/// filtered sample at the picture's edge takes no black fringe.
 fn fill(rgba: &mut [u8], painted: &mut [bool], w: u32, h: u32, wraps: bool) {
     let (w, h) = (w as i64, h as i64);
     let mut mean = [0u64; 3];
@@ -319,13 +327,13 @@ fn fill(rgba: &mut [u8], painted: &mut [bool], w: u32, h: u32, wraps: bool) {
             break;
         }
         for (i, c) in next {
-            rgba[i * 4..i * 4 + 4].copy_from_slice(&[c[0], c[1], c[2], 255]);
+            rgba[i * 4..i * 4 + 4].copy_from_slice(&[c[0], c[1], c[2], 0]);
             painted[i] = true;
         }
     }
     for (i, p) in painted.iter().enumerate() {
         if !p {
-            rgba[i * 4..i * 4 + 4].copy_from_slice(&[mean[0], mean[1], mean[2], 255]);
+            rgba[i * 4..i * 4 + 4].copy_from_slice(&[mean[0], mean[1], mean[2], 0]);
         }
     }
 }

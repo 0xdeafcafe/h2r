@@ -921,7 +921,10 @@ fn fs_sky_bodies(@builtin(position) frag: vec4f) -> @location(0) vec4f {
         if ring {
             edge = 1.0 - smoothstep(0.97, 1.0, abs(dot(q, ah.xyz)) / max(ah.w, 1e-6));
         }
-        let cover = edge * smoothstep(-0.002, 0.04, d.z);
+        // Premultiplied by the picture's alpha, as the sky draws the part
+        // (sky_one_alpha_env: rgb x a, over one minus a): its cut-out
+        // strips and soft limb show the sky behind.
+        let cover = paint.a * edge * smoothstep(-0.002, 0.04, d.z);
         return vec4f(paint.rgb * f * cover, cover);
     }
     let light = apply.bodies[0].rgb;
