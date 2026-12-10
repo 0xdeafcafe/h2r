@@ -38,7 +38,10 @@ pub fn survey(app: &App) -> Result<(Vec<Body>, Vec<String>), String> {
         .collect();
     let (bodies, mut said) = sky3d::bodies_from_survey(&parts);
     if bodies.is_empty() {
-        said.push(format!("{}: no part named for a ring, planet or moon", sky.name));
+        // The parts by name, so a refusal can be checked against the model.
+        let mut names: Vec<&str> = parts.iter().map(|p| p.shader.rsplit(['\\', '/']).next().unwrap_or(&p.shader)).collect();
+        names.dedup();
+        said.push(format!("{}: no part painted as a ring, planet or moon (parts: {})", sky.name, names.join(", ")));
     }
     Ok((bodies, said))
 }
