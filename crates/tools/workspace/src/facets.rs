@@ -16,8 +16,9 @@
 //! | gap | nothing: a [`Gap`], an error naming object, facet and axis |
 //!
 //! A donor must itself be at home under the axis's model: an object the
-//! axis's sandbox borrows (Halo 1's Elite is Halo 2's `elite_mp`) is not
-//! its own role's donor, so it climbs to the kind donor. No code here names
+//! axis's sandbox borrows (Halo 3's Elite over Halo 2's `elite_mp`) is not
+//! its own role's donor, so it climbs to the kind donor, as does an Elite
+//! row marked `hud: donor` (Halo 1's, a campaign biped with no HUD). No code here names
 //! a game: a model is a sandbox's `hud` (or `movement`) word, compared as a
 //! word.
 //!
@@ -310,7 +311,12 @@ pub fn climb(set: &Resolved, x: &Sandbox, subject: &Subject, facet: &Facet) -> R
             _ => word(m),
         },
     };
-    if at_home(own) {
+    // An Elite made for AI carries no HUD: its row says the kind donor's is
+    // its own (`player.elite.hud: donor`).
+    let bodiless = facet.name == "unit.hud"
+        && subject.role == "player.elite"
+        && x.player_elite.as_ref().is_some_and(|e| e.hud_donor);
+    if at_home(own) && !bodiless {
         return Ok(step(Rung::Own, None));
     }
     if facet.fit == Fit::Bound {
@@ -321,12 +327,14 @@ pub fn climb(set: &Resolved, x: &Sandbox, subject: &Subject, facet: &Facet) -> R
             && k.group == subject.object.group
             && at_home(owner(set, k, x))
     };
-    match own_row(x, &subject.role) {
-        Own::Tag(k) if usable(k) => return Ok(step(Rung::Role, Some(k))),
-        Own::None => return Ok(step(Rung::Absent, None)),
-        _ => {}
+    if !bodiless {
+        match own_row(x, &subject.role) {
+            Own::Tag(k) if usable(k) => return Ok(step(Rung::Role, Some(k))),
+            Own::None => return Ok(step(Rung::Absent, None)),
+            _ => {}
+        }
     }
-    if let Some(alias) = x.aliases.get(&subject.role) {
+    if let Some(alias) = x.aliases.get(&subject.role).filter(|_| !bodiless) {
         match own_row(x, alias) {
             Own::Tag(k) if usable(k) => return Ok(step(Rung::Alias, Some(k))),
             Own::None => return Ok(step(Rung::Absent, None)),

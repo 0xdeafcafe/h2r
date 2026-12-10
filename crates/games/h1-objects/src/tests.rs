@@ -1732,6 +1732,26 @@ fn rebuilt_biped_uses_source_shapes_tracks_weapons_and_hud() {
         assert!(close(f(&format!("{p}.translation+0x8")), 0.2 * k));
         assert_eq!(f(&format!("{p}.unknown_3c")), 0.0, "the child pointer");
     }
+    // Halo 1's Elite model names its hands `... hand elite`: the unit holds
+    // its weapon there, and a model with the plain name keeps that one.
+    for (markers, right, left) in [
+        (&["head", "left hand elite", "right hand elite"][..], Some("right hand elite"), Some("left hand elite")),
+        (&["head", "right hand", "left hand elite"][..], Some("right hand"), Some("left hand elite")),
+        (&["head", "body"][..], None, None),
+    ] {
+        let parts = BipedParts {
+            markers: markers.iter().map(|m| (*m).into()).collect(),
+            ..Default::default()
+        };
+        let root = crate::rebuild::biped(&unit, Some(hlmt), &[], &parts).unwrap();
+        let r = defs::from_built(d, &root).unwrap();
+        let text = |p: &str| match r.at(p) {
+            Some(Val::String(defs::Str::Text(t))) => Some(t.clone()),
+            _ => None,
+        };
+        assert_eq!(text("unit.right_hand_node").as_deref(), right, "{markers:?}");
+        assert_eq!(text("unit.left_hand_node").as_deref(), left, "{markers:?}");
+    }
 }
 
 #[test]

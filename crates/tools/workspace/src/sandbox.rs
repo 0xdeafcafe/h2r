@@ -153,8 +153,19 @@ struct PlayerDoc {
 struct EliteDoc {
     camera: Option<CameraHeights>,
     vitality: Option<Vitality>,
+    /// `donor`: the unit has no HUD of its own and takes the kind donor's
+    /// (`donors.unit`) instead of being its own.
+    #[serde(default)]
+    hud: Option<EliteHudDoc>,
     unit: PickDoc,
     arms: PickDoc,
+}
+
+#[derive(Deserialize, Clone, Copy, PartialEq, Eq)]
+#[serde(rename_all = "lowercase")]
+enum EliteHudDoc {
+    Own,
+    Donor,
 }
 
 #[derive(Deserialize)]
@@ -277,12 +288,17 @@ impl GlobalSheets {
 }
 
 /// The multiplayer Elite's unit (`bipd`) and first-person arms (`mode`).
-/// The unit may lie outside the sandbox's prefix: a game with no Elite
-/// player of its own (Halo 1) names Halo 2's `elite_mp`.
+/// A game with no Elite player of its own (Halo 1) names its campaign
+/// Elite biped, a body made for AI: its HUD is the kind donor's
+/// ([`Elite::hud_donor`]).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Elite {
     pub camera: Option<CameraHeights>,
     pub vitality: Option<Vitality>,
+    /// Whether the unit's HUD is the kind donor's (`donors.unit`), not its
+    /// own: a body made for AI (Halo 1's campaign Elite) carries no HUD,
+    /// though its sandbox is at home on the HUD axis.
+    pub hud_donor: bool,
     pub unit: TagKey,
     pub arms: TagKey,
 }
@@ -463,6 +479,7 @@ impl Sandbox {
                 Some(Elite {
                     camera: e.camera,
                     vitality: e.vitality,
+                    hud_donor: e.hud == Some(EliteHudDoc::Donor),
                     unit: key(file, "player.elite.unit", &e.unit.group, &e.unit.path)?,
                     arms: plain("player.elite.arms", &e.arms)?.key,
                 })

@@ -2452,6 +2452,16 @@ pub const UNIT_MARKERS: [(&str, &str); 3] = [
     ("unit.left_hand_node", "left hand"),
 ];
 
+/// The hand markers of Halo 1's Elite model, which names them `right hand
+/// elite` and `left hand elite`: written where the model has no
+/// [`UNIT_MARKERS`] hand marker, so an Elite that a player drives holds its
+/// weapon in its hand (V: the converted `characters\elite\elite` model's
+/// markers are `head`, `body`, `left hand elite`, `right hand elite`).
+pub const ELITE_HAND_MARKERS: [(&str, &str); 2] = [
+    ("unit.right_hand_node", "right hand elite"),
+    ("unit.left_hand_node", "left hand elite"),
+];
+
 /// The Halo 2 biped a Halo 1 biped takes its references from, by words in
 /// the Halo 1 path (all must appear), first match the base holds. The
 /// pairs `tests/unit_rebuild_disc.rs` compares, and each role's nearest.
@@ -2563,8 +2573,14 @@ pub fn biped(
         "unit.camera_field_of_view",
         Val::Float(unit.camera_field_of_view),
     )?;
+    let has = |marker: &str| parts.markers.iter().any(|m| m == marker);
     for (path, marker) in UNIT_MARKERS {
-        if parts.markers.iter().any(|m| m == marker) {
+        if has(marker) {
+            set(&mut r, path, Val::text(marker))?;
+        }
+    }
+    for ((path, marker), (_, plain)) in ELITE_HAND_MARKERS.into_iter().zip(&UNIT_MARKERS[1..]) {
+        if !has(plain) && has(marker) {
             set(&mut r, path, Val::text(marker))?;
         }
     }

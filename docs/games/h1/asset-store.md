@@ -208,7 +208,7 @@ A player unit, the multiplayer Elite and each weapon draw the `hud` axis's HUD. 
 | 2 role | the `hud` sandbox has a row for its role (`player.multiplayer`, `player.campaign`, `player.elite`, `weapon.*`; a precision tag is its role's) | that object's |
 | 3 alias | the `hud` sandbox aliases the role | the alias's object's |
 | none-row | the `hud` sandbox says `none` for the role (Halo 3's turrets under Halo 2's HUD) | its own |
-| 4 donor | none of these, or the row's object is borrowed (Halo 1's Elite is Halo 2's `elite_mp`) | the `hud` sandbox's kind donor's (`donors: { unit: player.multiplayer }`) |
+| 4 donor | none of these, the row's object is borrowed, or the Elite row says `hud: donor` (Halo 1's Elite is its campaign biped, which has no HUD) | the `hud` sandbox's kind donor's (`donors: { unit: player.multiplayer }`) |
 | gap | no donor | the build fails, naming the object, the facet and the axis |
 
 A donor must itself be at home under the `hud` sandbox's model. The build gives a unit the donor's HUD interfaces, `unit +0x1a0`, and a weapon the donor's HUD reference, `weap +0x2b0` (`SandboxSource::fill`); the Elite is filled in a multiplayer build only. Each fill is in `Applied::fills` and each resolved object's home in the image entry's `homes`. `h2 sandbox explain <mix>` prints every step.

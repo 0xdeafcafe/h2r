@@ -15,18 +15,20 @@ player:
   # weapon graphs bind the arms' nodes by name, which Halo 2's arms lack.
   arms:        { group: mode, path: 'halo1\characters\cyborg\fp\fp' }
   # A profile that picks the Elite (representation element 3). Halo 1 has
-  # no player Elite, so the unit is Halo 2's own `elite_mp`: its graph
-  # holds every Halo 1 multiplayer weapon's class and type and every seat
-  # of Halo 1's multiplayer vehicles, and it takes the profile's colours
-  # and emblem as in Halo 2 (docs/games/h1/multiplayer/multiplayer-sandbox.md,
-  # "The Elite"). The arms are Elite arms skinned to Halo 1's first-person
-  # node names, so Halo 1's weapon graphs drive them. Without either tag in
-  # the store the Elite is dropped by name and element 3 is the cyborg.
+  # no player Elite, so the unit is its campaign Elite, the AI biped
+  # `characters\elite\elite`: its render model, collision, animation graph
+  # and Halo 1 movement entry (`h1mv`) are Halo 1's, and it takes the
+  # profile's colours where the model has change colours
+  # (docs/games/h1/multiplayer/multiplayer-sandbox.md, "The Elite"). It has
+  # no HUD of its own, so it draws the multiplayer cyborg's (`hud: donor`).
+  # Its camera heights are the biped's own. The arms are Elite arms skinned
+  # to Halo 1's first-person node names, so Halo 1's weapon graphs drive
+  # them. Without either tag in the store (the biped comes from a campaign
+  # import) the Elite is dropped by name and element 3 is the cyborg.
   elite:
-    # World units, using the cyborg’s eye-to-head offset for each stance.
-    camera:    { standing: 0.697611, crouching: 0.419055 }
+    hud: donor
     vitality:  { body: 90, shield: 60 }  # the cyborg's 150 total
-    unit:      { group: bipd, path: 'objects\characters\elite\elite_mp' }
+    unit:      { group: bipd, path: 'halo1\characters\elite\elite' }
     arms:      { group: mode, path: 'halo1\characters\elite\fp\fp' }
   # The shield and health alarms of each player unit's HUD (`unhi +0x3c0`),
   # as the import stores them: one sheet per Halo 1 unit HUD.
@@ -40,8 +42,8 @@ player:
 homes:
   unit.hud: [halo1, halo2]
 # A unit whose facet this sandbox has no role for takes its multiplayer
-# player's: the borrowed Elite (`elite_mp`, Halo 2's Arbiter HUD) draws the
-# multiplayer cyborg's converted Halo 1 unit HUD in every HUD interface.
+# player's: the Elite (an AI biped with no HUD) draws the multiplayer
+# cyborg's converted Halo 1 unit HUD in every HUD interface.
 donors:
   unit: player.multiplayer
 # Halo 1's globals as the import stores them: water sounds, grenade rows,

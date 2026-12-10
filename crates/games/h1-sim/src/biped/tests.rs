@@ -573,6 +573,28 @@ fn player_physics_turns_the_throttle_into_the_run_speed_a_tick() {
     assert!(close(m.desired, [1.0 / 30.0, 0.0, 0.0], 1e-7), "{:?}", m.desired);
 }
 
+/// An AI biped (the campaign Elite, no player bit) moves by the root
+/// motion; with a player in it, it takes the player's run speed.
+#[test]
+fn a_player_in_an_ai_biped_runs_at_the_players_speed() {
+    let def = Definition { flags: 0x200, ..cyborg() };
+    let throttle = |player| {
+        let mut b = standing();
+        b.frame.animation_state = 0;
+        b.frame.throttle = [1.0, 0.0, 0.0];
+        b.frame.desired_facing = [0.0, 1.0, 0.0];
+        b.frame.player = player;
+        let m = block(&mut b, &def, &mut [0, 0]).unwrap().unwrap();
+        (m.desired, m.acceleration)
+    };
+    let (desired, acceleration) = throttle(u32::MAX);
+    assert_eq!(desired, [0.0; 3], "no root motion, no player: no speed");
+    assert_eq!(acceleration, f32::MAX);
+    let (desired, acceleration) = throttle(1);
+    assert!(close(desired, [2.0 / 30.0, 0.0, 0.0], 1e-7), "{desired:?}");
+    assert!((acceleration - 3.0 / 30.0).abs() < 1e-7);
+}
+
 #[test]
 fn the_move_request_follows_the_throttle_and_the_stun() {
     let def = cyborg();
