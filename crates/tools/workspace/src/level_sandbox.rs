@@ -609,6 +609,9 @@ pub fn build_file(
     )
     .map_err(|e| fail(&e))?;
     let (mut tagset, report, closure) = from_source(&mut src, &roots, &opts).map_err(|e| fail(&e))?;
+    if level.halo1.is_none() {
+        refuse_lossy(&closure.tags).map_err(|e| fail(&e))?;
+    }
     tagset.file_size_limit = file_size_limit(level);
     let parts = settle(&mut tagset, &closure.tags, &mut src).map_err(|e| fail(&e))?;
     let (mut bytes, mut layout) = tagset.build().map_err(|e| fail(&e))?;
@@ -653,6 +656,34 @@ pub fn build_file(
         formats,
         homes,
     })
+}
+
+/// A retail Halo 2 level is built from its extracted tags with no retail map
+/// under it, so every tag it reaches must be held exactly. The store holds
+/// every `scnr`, most `sbsp` and `ltmp` and a few more with losses (blocks
+/// left empty, bytes no array reaches; docs/formats/tags/tag-repo.md, "Open"),
+/// and a BSP built without its collision block gives the game a null
+/// structure BSP pointer at the first location. Such a level is refused by
+/// name instead; its own game's sandbox serves the disc's bytes.
+pub(crate) fn refuse_lossy(tags: &[LooseTag]) -> Result<(), String> {
+    let lossy: Vec<String> = tags
+        .iter()
+        .filter_map(|t| {
+            let tr = t.tree().filter(|tr| !tr.losses.is_empty())?;
+            Some(format!("{} ({})", t.key, tr.losses.join("; ")))
+        })
+        .collect();
+    if lossy.is_empty() {
+        return Ok(());
+    }
+    let shown: Vec<&str> = lossy.iter().take(4).map(String::as_str).collect();
+    Err(format!(
+        "{} of its tags are not held exactly in the store, so the map cannot be rebuilt from \
+         them without a retail map under it: {}{}",
+        lossy.len(),
+        shown.join(", "),
+        if lossy.len() > shown.len() { ", ..." } else { "" }
+    ))
 }
 
 /// What [`settle`] made.

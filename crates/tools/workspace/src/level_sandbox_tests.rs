@@ -1296,3 +1296,20 @@ fn a_halo_1_campaign_level_is_built_under_the_native_campaign_limit() {
     assert_eq!(file_size_limit(&level_of(Campaign, None)), None);
     assert_eq!(file_size_limit(&level_of(Campaign, Some(h1_store::key::Game::Halo3))), None);
 }
+
+/// A retail Halo 2 level's `sbsp` lost the block holding its collision BSP
+/// in the store; built from loose tags it would give the game a null
+/// structure BSP pointer. The build refuses it by name.
+#[test]
+fn a_retail_level_with_a_lossy_tag_is_refused_by_name() {
+    let exact = plain(&k("weap", "a\\smg"), &[]);
+    use crate::level_sandbox::refuse_lossy;
+    assert!(refuse_lossy(std::slice::from_ref(&exact)).is_ok());
+    let mut bsp = plain(&k("sbsp", "levels\\lockout\\lockout"), &[]);
+    let Body::Tree(tree) = &mut bsp.body else { unreachable!() };
+    tree.losses.push("block +0x14 (1 elements) left empty".into());
+    let why = refuse_lossy(&[exact, bsp]).unwrap_err();
+    assert!(why.contains("levels\\lockout\\lockout.sbsp"), "{why}");
+    assert!(why.contains("left empty"), "{why}");
+    assert!(why.starts_with("1 of its tags"), "{why}");
+}

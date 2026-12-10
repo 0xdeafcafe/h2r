@@ -241,6 +241,8 @@ revision, starting items, `formats`: each tag in Halo 1's or Halo 3's
 format by datum, and `homes`: each object the role ladder resolved, by
 datum, with the model each of its ladder facets is at home in); a hit needs both.
 
+A retail Halo 2 level under a sandbox other than its own is built from its extracted tags with no retail map under it, and the store holds every `scnr`, most `sbsp` and `ltmp` and a few more with losses ([tag-repo.md](../../formats/tags/tag-repo.md), "Open"): a BSP rebuilt without its collision block gives the game a null structure BSP pointer at the first location. The build refuses such a level by name (`level_sandbox::refuse_lossy`, naming each tag and its losses) and the open returns to the menu. Such a pair builds once those tags are held exactly, or the sandbox's swaps apply onto the level's skeleton.
+
 The build reads the level through `h1_store::View` (Halo 1) or `TagRepo::for_map` (Halo 2), wraps it in `SandboxSource`, and builds with `build::from_source`, which fails naming missing keys and who names them. Halo 2 tags a Halo 1 level reaches come from the `shared` map (multiplayer) or `single_player_shared` (campaign).
 
 The sandbox's swaps apply to each placement kind, the globals' player units and the multiplayer lists; the per-build parts (sound gestalt, locale rows, sky scale, bitmap blocks, low-detail region) are made after the closure. An image's id covers the scenario key, sandbox rows, store revision, extraction identity, package set and builder version. Details and the key table: [reference](notes/2026-12-05-asset-store-reference.md#build-on-load).
