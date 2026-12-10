@@ -33,6 +33,11 @@
 //! the step: forces and inertia scale with it). A source that says a biped
 //! floats (a density under 1) is believed.
 //!
+//! A source may also list [`ObjectKind::Item`] and [`ObjectKind::Scenery`]
+//! ([`FloaterSource::kinds`]); the water phase then asks it for the weapons,
+//! equipment, garbage and scenery of the definitions it claims. No other
+//! format's items are put through the phase.
+//!
 //! No game is named here: a game registers its source
 //! ([`register`]) and the host asks [`resolve`].
 
@@ -49,6 +54,11 @@ pub enum ObjectKind {
     Vehicle,
     Biped,
     Crate,
+    /// A weapon, equipment or garbage object (header types 2, 3, 4).
+    /// Only a source that lists it in [`FloaterSource::kinds`] is asked.
+    Item,
+    /// A scenery object (header type 6). As [`ObjectKind::Item`], opt-in.
+    Scenery,
 }
 
 impl ObjectKind {
@@ -63,11 +73,24 @@ impl ObjectKind {
         }
     }
 
+    /// The kind of an object header's type byte as a source that lists
+    /// the opt-in kinds sees it: [`ObjectKind::of_header`] plus item
+    /// (weapon, equipment, garbage) and scenery.
+    pub const fn of_header_opt_in(kind: u8) -> Option<ObjectKind> {
+        match kind {
+            2..=4 => Some(ObjectKind::Item),
+            6 => Some(ObjectKind::Scenery),
+            _ => Self::of_header(kind),
+        }
+    }
+
     pub const fn word(self) -> &'static str {
         match self {
             ObjectKind::Vehicle => "vehicle",
             ObjectKind::Biped => "biped",
             ObjectKind::Crate => "crate",
+            ObjectKind::Item => "item",
+            ObjectKind::Scenery => "scenery",
         }
     }
 }
@@ -113,6 +136,13 @@ pub trait FloaterSource: Send + Sync {
     /// What the definition floats on, `None` when it gives no water values
     /// for this kind.
     fn floater(&self, kind: ObjectKind, def: &Definition<'_>) -> Option<Floater>;
+    /// The kinds this source answers for. The default is the three of
+    /// [`ObjectKind::of_header`]; a source that lists [`ObjectKind::Item`]
+    /// or [`ObjectKind::Scenery`] has them put through the water phase,
+    /// for a definition of a format it claims.
+    fn kinds(&self) -> &'static [ObjectKind] {
+        &[ObjectKind::Vehicle, ObjectKind::Biped, ObjectKind::Crate]
+    }
 }
 
 /// The registered sources.
@@ -183,6 +213,7 @@ pub fn neutral(kind: ObjectKind, def: &Definition<'_>) -> Floater {
         ObjectKind::Vehicle => (VEHICLE_DENSITY, VEHICLE_DRAG),
         ObjectKind::Crate => (CRATE_DENSITY, CRATE_DRAG),
         ObjectKind::Biped => (BIPED_DENSITY, BIPED_DRAG),
+        ObjectKind::Item | ObjectKind::Scenery => (NO_LIFT_DENSITY, [0.0, 0.0, 1.0]),
     };
     Floater {
         mass: 1.0,
@@ -323,6 +354,13 @@ mod tests {
         for other in [2u8, 3, 4, 5, 6, 7, 8, 9, 10, 12, 200] {
             assert_eq!(ObjectKind::of_header(other), None, "{other}");
         }
+        // A source that opts in also sees items and scenery.
+        for item in [2u8, 3, 4] {
+            assert_eq!(ObjectKind::of_header_opt_in(item), Some(ObjectKind::Item));
+        }
+        assert_eq!(ObjectKind::of_header_opt_in(6), Some(ObjectKind::Scenery));
+        assert_eq!(ObjectKind::of_header_opt_in(1), Some(ObjectKind::Vehicle));
+        assert_eq!(ObjectKind::of_header_opt_in(5), None);
     }
 
     /// The neutral box is the cube in the bounding sphere, valid, and
@@ -335,7 +373,7 @@ mod tests {
             _ => 0,
         };
         let d = Definition { word: &words, ..def(TagFormat::Halo2) };
-        for kind in [ObjectKind::Vehicle, ObjectKind::Biped, ObjectKind::Crate] {
+        for kind in [ObjectKind::Vehicle, ObjectKind::Biped, ObjectKind::Crate, ObjectKind::Item, ObjectKind::Scenery] {
             let f = neutral(kind, &d);
             assert!(f.is_valid(), "{kind:?}");
             assert_eq!(f.center_of_mass, [1.0, 0.0, 0.0]);
