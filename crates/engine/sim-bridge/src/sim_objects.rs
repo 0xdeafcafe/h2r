@@ -337,6 +337,7 @@ fn install_events(b: &mut Builder) {
         .observe_before(&points::DAMAGE_REPORT, "events: damage", |o| {
             if let (Some(report), Some(victim)) = (o.arg_u32("report"), o.arg_u32("victim")) {
                 damage::damage_report(&o.guest(), report, victim);
+                damage::trace_depleting(&o.guest(), o.cpu.esp, report, victim);
             }
         })
         .optional();
