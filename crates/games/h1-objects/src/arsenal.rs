@@ -346,6 +346,28 @@ pub fn reserve_maximum(total: i16, loaded: i16) -> u16 {
 /// (`cannon_turret_mp`; 1.85 s on `cannon_turret`).
 pub const BARREL_NO_MAGAZINE: u16 = 0xffff;
 
+/// Whether Halo 1 trigger `trigger` of `w` is an energy weapon's: it names
+/// a magazine that holds no rounds at all (initial, maximum and loaded
+/// maximum 0) and takes none a shot. V (Blood Gulch, Halo 1 disc): the
+/// plasma pistol's two triggers both name its one magazine, all zero, with
+/// 0 rounds a shot; its heat and battery age carry the limit instead.
+/// Halo 2's barrel start (`1023d0`, `sim_objects::weapon_fire::magazine_start`)
+/// reads such a magazine as out of ammunition: it clears every trigger's
+/// state on each idle tick, so a charging trigger never reaches its barrel
+/// and the weapon never fires. Halo 2's own plasma pistol names no magazine
+/// (-1, [`BARREL_NO_MAGAZINE`], V on Coagulation), which is what the barrel
+/// of such a trigger gets.
+pub fn energy_barrel(w: &h1::Weapon, trigger: usize) -> bool {
+    let Some(t) = w.triggers.get(trigger) else { return false };
+    let Some(m) = usize::try_from(t.magazine).ok().and_then(|i| w.magazines.get(i)) else {
+        return false;
+    };
+    t.rounds_per_shot == 0
+        && m.rounds_total_initial == 0
+        && m.rounds_total_maximum == 0
+        && m.rounds_loaded_maximum == 0
+}
+
 /// The seconds a vehicle weapon's barrel (Halo 1 trigger `trigger` of `w`)
 /// waits between shots for its magazine: when every shot empties the
 /// magazine (loaded maximum no more than the rounds a shot takes), each
@@ -682,6 +704,13 @@ pub fn weapon(w: &h1::Weapon, b: &[u8], parts: &WeaponParts) -> Result<Block> {
         let mut e = defs::default_record(bd);
         for (path, at) in BARREL_WORDS {
             word(&mut e, path, u32_at(&trig[i], *at))?;
+        }
+        if energy_barrel(w, i) {
+            word(
+                &mut e,
+                "magazine_index",
+                u32::from(BARREL_NO_MAGAZINE) | u32::from(t.rounds_per_shot as u16) << 16,
+            )?;
         }
         barrel_rates(&mut e, &trig[i])?;
         let flags = u32_at(&trig[i], 0);
