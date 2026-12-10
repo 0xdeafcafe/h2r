@@ -118,6 +118,7 @@ fn move_state(m: &dyn GuestMemory, body: u32, handle: u32) -> Result<Value, RpcE
         "ground_normal": supported.then_some(normal),
     });
     row["control"] = control_json(m, body)?;
+    row["animation"] = animation_json(m, body)?;
     if let Some(store) = store_json(handle) {
         row["store"] = store;
     }
@@ -136,6 +137,43 @@ fn control_json(m: &dyn GuestMemory, body: u32) -> Result<Value, RpcError> {
         "desired_aim": m.vec3(part + UnitPart::DESIRED_AIM.offset).map_err(fault)?,
         "aim": m.vec3(part + UnitPart::AIM.offset).map_err(fault)?,
         "flags": m.u32(part + UnitPart::CONTROL_FLAGS.offset).map_err(fault)?,
+    }))
+}
+
+/// What the unit's animation block plays, the clips a root motion is
+/// sampled from: `name_a` and `name_b` (the state names the block plays, as
+/// string-id words in hex: compare them with a run under another movement
+/// model) and, per channel, its `name`, `clip` (the word at `+4` the sampler
+/// takes), `frame`, and whether it is `live` and `plays`. `null` for a body
+/// with no animation block.
+fn animation_json(m: &dyn GuestMemory, body: u32) -> Result<Value, RpcError> {
+    use sim_objects::anim_channels::{NONE, block};
+    let manager = m.u16(body + sim_objects::ObjectCore::ANIMATION_MANAGER.offset).map_err(fault)? as i16;
+    if manager < 0 {
+        return Ok(Value::Null);
+    }
+    let at = body + manager as u32;
+    let channels = block::CHANNELS
+        .iter()
+        .map(|c| {
+            let ch = at + *c as u32;
+            let name = m.u32(ch).map_err(fault)?;
+            let word6 = m.u16(ch + 6).map_err(fault)?;
+            let flags_a = m.u8(ch + 0x11).map_err(fault)?;
+            let live = m.u8(ch + 0x12).map_err(fault)? & 1 != 0;
+            Ok(json!({
+                "name": format!("{name:08x}"),
+                "clip": format!("{:08x}", m.u32(ch + 4).map_err(fault)?),
+                "frame": m.f32(ch + 0x1c).map_err(fault)?,
+                "live": live,
+                "plays": name != NONE && word6 != 0xffff && live && flags_a & 9 == 0,
+            }))
+        })
+        .collect::<Result<Vec<_>, RpcError>>()?;
+    Ok(json!({
+        "name_a": format!("{:08x}", m.u32(at + block::NAME_A as u32).map_err(fault)?),
+        "name_b": format!("{:08x}", m.u32(at + block::NAME_B as u32).map_err(fault)?),
+        "channels": channels,
     }))
 }
 
@@ -683,6 +721,30 @@ mod tests {
         assert_eq!(v["control"]["desired_aim"], json!([0.5, 0., 0.]));
         assert_eq!(v["control"]["aim"], json!([0., 0., 0.25]));
         assert_eq!(v["control"]["flags"], json!(0x10));
+    }
+
+    #[test]
+    fn move_state_names_the_clips_the_animation_block_plays() {
+        let mut m = guest_layout::testing::FakeGuest::new();
+        m.map(0x4000, 0x600);
+        let at = 0x4000;
+        m.put_u16(at + sim_objects::ObjectCore::ANIMATION_MANAGER.offset, 0x300);
+        let block = at + 0x300;
+        m.put_u32(block, 0x1111)
+            .put_u32(block + 4, 0x0003_0002)
+            .put_u16(block + 6, 0)
+            .put_u8(block + 0x12, 1)
+            .put_f32(block + 0x1c, 15.)
+            .put_u32(block + 0x20, u32::MAX)
+            .put_u32(block + 0x70, 0xaaaa)
+            .put_u32(block + 0x7c, 0xbbbb);
+        let v = move_state(&m, at, 0xdead_0001).unwrap();
+        let a = &v["animation"];
+        assert_eq!((a["name_a"].as_str(), a["name_b"].as_str()), (Some("0000aaaa"), Some("0000bbbb")));
+        assert_eq!(a["channels"][0]["clip"], json!("00030002"));
+        assert_eq!(a["channels"][0]["frame"], json!(15.));
+        assert_eq!(a["channels"][0]["plays"], json!(true));
+        assert_eq!(a["channels"][1]["plays"], json!(false));
     }
 
     #[test]
