@@ -36,6 +36,22 @@ fn chain(m: &dyn GuestMemory, head: u32) -> Result<Vec<u16>, MemFault> {
     Ok(out)
 }
 
+/// The handles of the chain at `head`, in chain order (newest first).
+fn handles(m: &dyn GuestMemory, head: u32) -> Result<Vec<u32>, MemFault> {
+    let mut out = Vec::new();
+    let mut at = head;
+    let array = m.u32(LOCATIONS)?;
+    if array == 0 {
+        return Ok(out);
+    }
+    let data = m.u32(array.wrapping_add(0x44))?;
+    while at != NONE_HANDLE && out.len() < CHAIN_LIMIT {
+        out.push(at);
+        at = m.u32(data.wrapping_add((at & 0xffff).wrapping_mul(LOCATION)).wrapping_add(4))?;
+    }
+    Ok(out)
+}
+
 /// The effect's running systems: `(handle, owning event, flag byte)`.
 fn systems(m: &dyn GuestMemory, head: u32) -> Result<Vec<(u32, i32, u8)>, MemFault> {
     let mut out = Vec::new();
@@ -98,6 +114,17 @@ fn location_names(m: &dyn GuestMemory, definition: u32) -> Result<Vec<u32>, MemF
 
 /// `world.effect_systems`'s answer.
 pub fn effect_systems(m: &dyn GuestMemory, name: &dyn Fn(u32) -> Option<String>) -> Result<Value, MemFault> {
+    effect_systems_with(m, name, &[])
+}
+
+/// [`effect_systems`] with the lookups [`lookups`] keeps: each effect carries
+/// `creation_lookups`, the object rows made while its element's locations
+/// were built (`0x178360`'s `ebp` is the element's address).
+pub fn effect_systems_with(
+    m: &dyn GuestMemory,
+    name: &dyn Fn(u32) -> Option<String>,
+    seen: &[engine::sim_anim::markers::seen::Seen],
+) -> Result<Value, MemFault> {
     let pool = m.u32(ARRAY)?;
     if pool == 0 {
         return Ok(json!({"effects": []}));
@@ -121,12 +148,14 @@ pub fn effect_systems(m: &dyn GuestMemory, name: &dyn Fn(u32) -> Option<String>)
             .enumerate()
             .filter(|(_, h)| **h != NONE_HANDLE)
             .map(|(slot, &h)| {
-                chain(m, h).map(|nodes| {
-                    json!({
+                chain(m, h).and_then(|nodes| {
+                    let handles = handles(m, h)?;
+                    Ok(json!({
                         "slot": slot,
+                        "handles": handles.iter().map(|&x| format!("{x:08x}")).collect::<Vec<_>>(),
                         "name_id": names.get(slot).map(|n| format!("{n:08x}")),
                         "nodes": nodes.iter().map(|n| format!("{n:04x}")).collect::<Vec<_>>(),
-                    })
+                    }))
                 })
             })
             .collect::<Result<_, _>>()?;
@@ -152,6 +181,7 @@ pub fn effect_systems(m: &dyn GuestMemory, name: &dyn Fn(u32) -> Option<String>)
             "locations": locations,
             "live_systems": live.iter().map(|&(h, owner, f)| json!({"system": format!("{h:08x}"), "event": owner, "flags": f})).collect::<Vec<_>>(),
             "entries": entries,
+            "creation_lookups": lookups(&seen.iter().filter(|r| r.effect == at).cloned().collect::<Vec<_>>()),
         }));
     }
     Ok(json!({"effects": effects}))
@@ -266,6 +296,7 @@ pub fn lookups(rows: &[engine::sim_anim::markers::seen::Seen]) -> Value {
                 let mut row = json!({
                     "kind": match r.kind { Kind::Object => "object", Kind::FirstPerson => "first_person" },
                     "caller": hex(r.caller),
+                    "effect_element": hex(r.effect),
                     "object": hex(r.object),
                     "name_id": hex(r.name),
                     "capacity": r.capacity,
@@ -292,8 +323,8 @@ mod lookup_tests {
     #[test]
     fn a_first_person_row_shows_the_remap_a_node_went_through() {
         let rows = [
-            Seen { kind: Kind::Object, caller: 0x1784c6, object: 0xe28a001b, name: 0x0f00_2720, capacity: 16, count: 0, node: None, raw_node: None, remap: 0, remap_entry: None, remap_head: vec![] },
-            Seen { kind: Kind::FirstPerson, caller: 0x166390, object: 0xe200_0123, name: 0x0f00_2720, capacity: 15, count: 1, node: Some(0xffff), raw_node: Some(0), remap: 0x5000, remap_entry: Some(0xffff_ffff), remap_head: vec![0xffff_ffff, 1] },
+            Seen { kind: Kind::Object, caller: 0x1784c6, effect: 0xe000, object: 0xe28a001b, name: 0x0f00_2720, capacity: 16, count: 0, node: None, raw_node: None, remap: 0, remap_entry: None, remap_head: vec![] },
+            Seen { kind: Kind::FirstPerson, caller: 0x166390, effect: 0, object: 0xe200_0123, name: 0x0f00_2720, capacity: 15, count: 1, node: Some(0xffff), raw_node: Some(0), remap: 0x5000, remap_entry: Some(0xffff_ffff), remap_head: vec![0xffff_ffff, 1] },
         ];
         let v = lookups(&rows);
         assert_eq!(v[0]["kind"], "object");

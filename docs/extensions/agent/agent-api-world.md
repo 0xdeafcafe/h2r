@@ -167,6 +167,10 @@ a `first_person` row is `0x1662c1`'s call of the wrapper `1d90b0`, with
 `first_person` row for an effect means that lookup returned before the
 wrapper (not first person, no first-person data for the weapon). The ring is
 filled by every effect created, so read it right after the burst.
+Each effect also carries `creation_lookups`, the `object` rows whose
+`effect_element` is that effect's element address (the `ebp` of `0x178360`),
+so an effect's own lookups can be read beside its locations; each location
+chain lists its `handles` (newest first, the order `0x1785c0` links them).
 `never_ticks` is true when no location is accepted or the environment is 3:
 the system exists but the walk never ticks it. Filter mode 1 takes the
 flagged locations (a view-model's), 3 every one, any other the unflagged.
