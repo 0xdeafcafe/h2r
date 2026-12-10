@@ -9,6 +9,7 @@ use hs::cinematic::level::CameraPoint;
 use scenario_edit::geometry::{self, Camera, Vec3};
 
 use super::GizmoOp;
+use super::world_marks::{MARK_WIDTH, SELECTED_WIDTH};
 use crate::app::App;
 use crate::app::cinematics::{Placed, path};
 use crate::theme;
@@ -124,7 +125,7 @@ pub(super) fn world(app: &App, marks: &mut super::world_marks::Marks) {
         } else {
             theme::DIM
         };
-        marks.camera(p.position, p.orientation, LOOK, colour, if picked { 2.0 } else { 1.0 });
+        marks.camera(p.position, p.orientation, LOOK, colour, if picked { SELECTED_WIDTH } else { MARK_WIDTH });
         marks.dot(p.position, if picked { 0.06 } else { 0.04 }, colour);
     }
     if let Some(Placed {
@@ -132,7 +133,7 @@ pub(super) fn world(app: &App, marks: &mut super::world_marks::Marks) {
         orientation,
     }) = tool.camera()
     {
-        marks.camera(position, orientation, LOOK * 2.0, theme::OK, 2.0);
+        marks.camera(position, orientation, LOOK * 2.0, theme::OK, SELECTED_WIDTH);
     }
 }
 

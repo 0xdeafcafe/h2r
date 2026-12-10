@@ -879,10 +879,13 @@ The overlay above is the panel's again when:
 
 The game draws the whole level's markers at their full look, so the far
 tiers of the Draft (the counted clusters and dots) are the overlay's only. A
-wire is one pixel wide in the frame graph (the Draft's widths are the
-overlay's), and fades to a third behind the level; faces and glyphs are
-hidden by it. Glyphs and wires meet the depth a little towards the eye
-(`markers::EDITOR_DEPTH_BIAS`). The gizmo stays over everything.
+wire is a screen-space quad at its `width` (pixels at 1080p; crosses,
+frustums, links and wires 2, the selected one 3 in
+`viewport/world_marks.rs`), scaled by the view's height over 1080 (never
+below 1) and anti-aliased over one pixel at its edge. It fades to a quarter
+of its alpha behind the level; faces and glyphs are hidden by it. Glyphs and
+wires meet the depth a little towards the eye (`markers::EDITOR_DEPTH_BIAS`).
+The gizmo stays over everything.
 
 **Depth.** The fallback's: the level's own triangles (the Structure layer, `Session::world`)
 are rasterised on the CPU from the picture's camera into a buffer 320
