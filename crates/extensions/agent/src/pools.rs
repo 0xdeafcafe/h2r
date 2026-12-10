@@ -46,12 +46,16 @@ fn pools(m: &dyn GuestMemory) -> Value {
 
 /// `world.effect_parts`'s answer: the effect parts entered since the map
 /// load, per effect definition datum and part group.
-fn effect_parts(rows: &[(u32, u32, u64)], at: impl serde::Serialize) -> Value {
+fn effect_parts(
+    rows: &[(u32, u32, u64)],
+    at: impl serde::Serialize,
+    name: impl Fn(u32) -> Option<String>,
+) -> Value {
     let group = |g: u32| String::from_utf8_lossy(&g.to_be_bytes()).into_owned();
     json!({
         "at": at,
         "parts": rows.iter().map(|&(effect, g, n)| json!({
-            "effect": format!("{effect:08x}"), "group": group(g), "entered": n,
+            "effect": format!("{effect:08x}"), "tag_name": name(effect), "group": group(g), "entered": n,
         })).collect::<Vec<_>>(),
     })
 }
@@ -65,7 +69,7 @@ pub fn install(agent: &Agent) {
     });
     agent.add_game_method("world.effect_parts", Access::Read, |_, ctx| {
         let rows = sim_bridge::sim_effects_parts::tally();
-        Ok(effect_parts(&rows, ctx.at.clone()))
+        Ok(effect_parts(&rows, ctx.at.clone(), sim_bridge::tag_names::path_of))
     });
 }
 
@@ -107,7 +111,7 @@ mod tests {
 
     #[test]
     fn effect_parts_name_the_group_and_the_effect() {
-        let v = effect_parts(&[(0xe100_0007, u32::from_be_bytes(*b"deca"), 3)], 5);
-        assert_eq!(v["parts"][0], json!({"effect": "e1000007", "group": "deca", "entered": 3}));
+        let v = effect_parts(&[(0xe100_0007, u32::from_be_bytes(*b"deca"), 3)], 5, |d| (d == 0xe100_0007).then(|| "fx\\hit".into()));
+        assert_eq!(v["parts"][0], json!({"effect": "e1000007", "tag_name": "fx\\hit", "group": "deca", "entered": 3}));
     }
 }

@@ -134,15 +134,14 @@ particle counts ([app.md](../../apps/app/app.md#watermark)).
 
 ## `world.effect_parts`
 
-`h2 agent world.effect_parts` returns `{at, parts: [{effect, group, entered}]}`:
+`h2 agent world.effect_parts` returns `{at, parts: [{effect, tag_name, group, entered}]}` (`tag_name` is the map's path, `null` unnamed):
 the effect parts that reached the part switch `0x17a8a0` since the map load,
 per effect definition datum (hex) and part group (`deca`, `snd!`, `ligh`,
 `obje`, `jpt!`), up to 1024 pairs (`sim_effects::dispatch::Parts::tally`,
 `crates/extensions/agent/src/pools.rs`). It takes no parameters. A part the
 event walk `0x17a380` skips (location out of range or unresolved, creation
 medium, null reference) never enters, so an effect whose `snd!` count rises
-and whose `deca` count does not lost its decal before the switch. Name the
-datum with `memory.tags` or the map's tag table.
+and whose `deca` count does not lost its decal before the switch.
 
 ## `memory.tags`
 
