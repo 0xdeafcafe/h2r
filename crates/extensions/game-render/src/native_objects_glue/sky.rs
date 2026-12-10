@@ -55,11 +55,10 @@ pub(super) struct Section {
 
 impl Section {
     /// Whether the part with shader `shader` is one of `hidden`'s
-    /// (`sky_bodies::names_part`), or a stars dome left out by day.
+    /// (`sky_bodies::names_part`). Nothing else is left out: the dome, its
+    /// stars and the painted clouds draw as under the original sky.
     fn hides(&self, shader: u32, hidden: &[String]) -> bool {
-        self.names.iter().any(|(s, n)| {
-            *s == shader && ((!hidden.is_empty() && native_render::sky_bodies::names_part(hidden, n)) || native_render::sky_bodies::hides_stars_by_day(n))
-        })
+        !hidden.is_empty() && self.names.iter().any(|(s, n)| *s == shader && native_render::sky_bodies::names_part(hidden, n))
     }
 
     /// Whether any of this section's parts is named `name` (a body's
