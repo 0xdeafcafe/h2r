@@ -158,9 +158,14 @@ pub enum Stage {
 /// phantom's action build fails and no phantom moves.
 const EYE_POSITION: u32 = 0xcafc0;
 
-/// The HLE overrides a phantom's private executor may run.
-fn runs_in_private(addr: u32, _name: &str) -> bool {
-    addr == EYE_POSITION
+/// The HLE overrides a phantom's private executor may run: the eye point,
+/// and every sim-native body (`plan:<NAME>[sim-native]`), the Rust rewrite
+/// of a retail routine that reads and writes guest memory through the
+/// executor's own view, as the guest body it replaces would. Without them
+/// a seat's action build refuses at the first rewritten routine it reaches
+/// (the eye point, the collision leaf lookup) and no phantom moves.
+fn runs_in_private(addr: u32, name: &str) -> bool {
+    addr == EYE_POSITION || name.ends_with("[sim-native]")
 }
 
 /// Input-stage pieces that refused and ran their guest entry.
@@ -1341,8 +1346,9 @@ mod stage_tests {
     }
 
     #[test]
-    fn the_private_executor_runs_the_eye_point_override_and_no_other() {
+    fn the_private_executor_runs_the_eye_point_and_sim_native_bodies_and_no_other() {
         assert!(runs_in_private(0xcafc0, "UNIT_EYE_POSITION"));
+        assert!(runs_in_private(0x14a280, "plan:COLLISION_POINT_TO_LEAF[sim-native]"));
         assert!(!runs_in_private(0x1557c0, "camera origin"));
         assert!(!runs_in_private(0x186ab0, "builder"));
     }
