@@ -258,7 +258,9 @@ A dropped light is named once by the gap `one_frame: light <handle> <why>`:
 `host constants`, or `meets no lit part in the view` (no structure part in
 its sphere has a lit material pass, and no object part meets it). A light
 still loading (its world, a material variant, the model parts) is neither
-drawn nor dropped.
+drawn nor dropped. On a Halo 3 level a light that a Halo 3 surface took
+(`h3_render::lights::offer`, which lights those surfaces in their own pass)
+is not named for meeting no Halo 2 lit part: that is the Halo 3 path's draw.
 
 A light's colour is the record's two colours (`+0xd4`, `+0xe0`), which the
 sim's record update `c0c80` writes from the `ligh` colours, the colour
@@ -565,7 +567,7 @@ its texture (the pattern of `light_models::DeviceBuffer`). The model set stays
 lazy (`Reader::decode`, `light_image` over `native_map::open`): which
 models ever draw lit is what the game spawns, which the load pass cannot
 predict, so only a bind of an image some light samples pays for its
-pixels, and that bind decodes on the resolver's worker and logs once.
+pixels, and that bind decodes on the resolver's worker and logs nothing (by design). A world-set image decoded at a bind (a bias the load did not warm) logs once as a warning.
 
 Presence checks (`Glue::binds`) read the key set. The holder keeps the
 texture it made, so an idle pool entry's trim frees the pool's count of

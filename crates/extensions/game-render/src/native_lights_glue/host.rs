@@ -107,6 +107,14 @@ pub(super) fn parts<'a>(
     out
 }
 
+/// Whether a light that meets no Halo 2 lit part is a draw not made: not
+/// when a Halo 3 surface took it (`h3_handles`, the lights
+/// `h3_render::lights::offer` was given), which lights those in its own
+/// pass.
+fn no_lit_part_is_a_gap(h3_handles: &std::collections::HashSet<u32>, handle: u32) -> bool {
+    !h3_handles.contains(&handle)
+}
+
 /// A ranked or host light that draws nothing this frame: counted
 /// (`native_lights_scene_dropped`) and named once by its handle and `why`
 /// (docs/engine/native-render/lighting/native-lights.md, "Counters").
@@ -130,10 +138,14 @@ impl Glue {
     ) {
         // A Halo 3 level's surfaces take the view's lights in their own
         // passes under every Lighting value (docs/games/h3/dynamic-lighting.md).
+        let mut h3_handles = std::collections::HashSet::new();
         if h3_render::objects::level().is_some() {
             let view = render_bridge::one_frame::scene_view(mem.u32(engine::render_loop::occlusion::guest::VIEW_INDEX).unwrap_or(0));
             let taken = lights.iter().chain(beyond_guest).chain(host_lights).filter_map(|l| match h3_render::lights::of_scene(l) {
-                Ok(light) => Some(light),
+                Ok(light) => {
+                    h3_handles.insert(l.handle);
+                    Some(light)
+                }
                 // Black: it adds nothing.
                 Err(h3_render::lights::Refusal::Dark) => None,
                 Err(why) => {
@@ -143,6 +155,14 @@ impl Glue {
             });
             h3_render::lights::offer(view as u8, taken.collect());
         }
+        // A light a Halo 3 surface took lights those surfaces in their own
+        // pass; that it meets no Halo 2 lit part is not a gap.
+        let no_part = |handle: u32| {
+            if !no_lit_part_is_a_gap(&h3_handles, handle) {
+                return;
+            }
+            unlit(handle, "meets no lit part in the view");
+        };
         // Every light handed to the host: what the view's ranking drew and
         // the host's own (`native_lights_examined`).
         let handed = lights.len() + host_lights.len() + beyond_guest.len() + glow.len();
@@ -205,12 +225,12 @@ impl Glue {
                 let retail = scene_drawn(self.host_light(mem, &ready, sphere, view, None, cones, Draws::Replaced));
                 let spot = scene_drawn(self.host_light(mem, &ready, sphere.as_spot(), view, None, cones, Draws::Spot));
                 if retail == Some(false) && spot == Some(false) {
-                    unlit(light.handle, "meets no lit part in the view");
+                    no_part(light.handle);
                 }
                 continue;
             }
             if scene_drawn(self.host_light(mem, &ready, sphere, (clusters, placements), None, cones, Draws::Every)) == Some(false) {
-                unlit(light.handle, "meets no lit part in the view");
+                no_part(light.handle);
             }
         }
         for light in host_lights {
@@ -219,7 +239,7 @@ impl Glue {
                 continue;
             };
             if scene_drawn(self.host_light(mem, &ready, Sphere::from(&draw), (clusters, placements), None, None, Draws::Host)) == Some(false) {
-                unlit(light.handle, "meets no lit part in the view");
+                no_part(light.handle);
             }
         }
         // The glow lights (docs/engine/native-render/lighting/glow-lights.md):
@@ -630,6 +650,16 @@ fn open_objects(
 mod tests {
     use super::*;
     use native_render::world::Aabb;
+
+    /// A light a Halo 3 surface took is lit there; only a light nothing
+    /// drew is a draw not made.
+    #[test]
+    fn a_light_a_halo3_surface_took_is_not_a_gap_when_no_halo2_part_meets_it() {
+        let taken = std::collections::HashSet::from([0x10u32]);
+        assert!(!no_lit_part_is_a_gap(&taken, 0x10));
+        assert!(no_lit_part_is_a_gap(&taken, 0x11));
+        assert!(no_lit_part_is_a_gap(&Default::default(), 0x10));
+    }
 
     fn draw(first: u32, material: u16, at: f32) -> WorldDraw {
         WorldDraw {

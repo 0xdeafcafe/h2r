@@ -758,10 +758,9 @@ impl BipedHost for BipedCalls {
     }
 
     fn step_collides(&self) -> bool {
-        logging::gap!(
-            (),
-            "a registered movement step runs on neutral numbers where the host reads none: the full-speed ramp's timing (taken as reached) and a `matg` with no player information (docs/games/h3/bipeds.md, \"The engine host\")"
-        );
+        // The neutral numbers are named where they matter: a `matg` with no
+        // player information (`step_player_info`) and a full-speed
+        // multiplier the ramp's timing would change (`ramp_timing_matters`).
         true
     }
 
@@ -831,9 +830,15 @@ impl BipedHost for BipedCalls {
     fn step_player_info(&self) -> Option<sim_objects::player_traits::PlayerInfo> {
         // The Halo 3 `matg` the converter writes carries the player
         // information in its extension area; a map with none has none.
-        let matg = crate::tag_store::h3_globals(&self.cx)?;
+        let Some(matg) = crate::tag_store::h3_globals(&self.cx) else {
+            logging::gap!(
+                (),
+                "a registered movement step runs on neutral numbers: the map has no Halo 3 `matg` with player information (docs/games/h3/bipeds.md, \"The engine host\")"
+            );
+            return None;
+        };
         let f = |off: u32| f32::from_bits(self.read32(matg + off));
-        Some(sim_objects::player_traits::PlayerInfo {
+        let info = sim_objects::player_traits::PlayerInfo {
             run_forward: f(MATG_RUN_FORWARD),
             airborne_acceleration: f(MATG_AIRBORNE_ACCELERATION),
             stun_movement_penalty: f(MATG_STUN_MOVEMENT_PENALTY),
@@ -845,7 +850,15 @@ impl BipedHost for BipedCalls {
                 let multiplier = (count != 0 && block != 0).then(|| f32::from_bits(self.read32(block + PLAYER_CONTROL_FULL_SPEED)));
                 multiplier.filter(|m| m.is_finite() && *m > 0.0).unwrap_or(1.0)
             },
-        })
+        };
+        if ramp_timing_matters(info.full_speed_multiplier) {
+            logging::gap!(
+                (),
+                "the full-speed ramp's timing is not read: a full-speed multiplier of {} is taken as reached (docs/games/h3/bipeds.md, \"The engine host\")",
+                info.full_speed_multiplier
+            );
+        }
+        Some(info)
     }
 
     fn step_difficulty(&self) -> Option<i16> {
@@ -1172,6 +1185,26 @@ pub(crate) fn install(b: &mut Builder) {
     b.raw().implement_async(&points::BIPED_POST_UPDATE, LABEL, |cx| -> EntryFuture { Box::pin(post_update(cx)) }).replaces_guest();
     b.raw().implement_async(&points::BIPED_UPDATE, LABEL, |cx| -> EntryFuture { Box::pin(update(cx)) }).replaces_guest();
 }
+/// Whether the full-speed ramp's timing changes the speed: the factor is
+/// `(multiplier - 1) * ramp + traits` (`h3_sim::ground::full_speed`), so a
+/// multiplier of 1 (retail's) makes the ramp, taken as reached, exact.
+fn ramp_timing_matters(multiplier: f32) -> bool {
+    multiplier != 1.0
+}
+
+#[cfg(test)]
+mod ramp_gap_tests {
+    use super::ramp_timing_matters;
+
+    /// Retail's multiplier of 1 leaves nothing for the ramp's timing to
+    /// change, so no gap is named; another one does.
+    #[test]
+    fn the_ramp_timing_gap_is_named_only_where_it_changes_the_speed() {
+        assert!(!ramp_timing_matters(1.0));
+        assert!(ramp_timing_matters(1.25));
+    }
+}
+
 #[cfg(test)]
 mod facing_update_tests;
 #[cfg(test)]

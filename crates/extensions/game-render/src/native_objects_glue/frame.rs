@@ -665,6 +665,13 @@ impl H3Draws {
     ) -> bool {
         let Ok(part) = u8::try_from(native.part) else { return false };
         let key = (model, section.section, part);
+        if resident.is_some_and(|r| r.unsupported(key)) {
+            // A Halo 3 part its family cannot draw on an object (the load
+            // named it): not Halo 1's either.
+            made.parts += 1;
+            made.skip(|| format!("section {} part {part}: halo 3 part its family does not draw on an object", section.section));
+            return true;
+        }
         if resident.and_then(|r| r.look(key)).is_none() {
             return false;
         }
