@@ -844,6 +844,35 @@ pub struct ProjectileParts {
     pub halo1: Halo1Refs,
     /// The material responses ([`responses`]).
     pub responses: Vec<(&'static str, i16, Response)>,
+    /// The projectile's material effects (`foot`, [`projectile_foot`]):
+    /// where Halo 2 reads the impact effects it plays.
+    pub foot: Option<TagId>,
+}
+
+/// Halo 2's `foot` kind for a projectile's response word: the impact
+/// effect set `0xfd7d0` asks `0x1883e0` for is `0x0f + response`
+/// (`projectile_hit::impact::arms`), and retail weapons' feet hold their
+/// per-material impact effects at kind 15 (the smg's 59 effects), response 0.
+pub const FOOT_FIRST_RESPONSE_KIND: usize = 15;
+/// Kinds of a retail weapon `foot` (the smg's has 21).
+pub const FOOT_KINDS: usize = 21;
+
+/// The `foot` kinds a projectile's impact effects go in: each material
+/// response's effect under the kind its response word asks for, for that
+/// material. Halo 2 plays a projectile's impact effect only from the `foot`
+/// at `obje +0x54` (`0xfd7d0` answers no effect when the datum at `+0x58`
+/// is none); the response's own `effect` is not read on an impact.
+pub fn projectile_foot_kinds(responses: &[(&'static str, i16, Response)]) -> Vec<rebuild::FootKind> {
+    let mut kinds: Vec<rebuild::FootKind> = Vec::new();
+    kinds.resize_with(FOOT_KINDS, Default::default);
+    for (name, index, r) in responses {
+        let Some(effect) = r.effects[0] else { continue };
+        let kind = FOOT_FIRST_RESPONSE_KIND + usize::from(r.response);
+        if let Some(k) = kinds.get_mut(kind) {
+            k.effects.push(rebuild::FootLine { material: name, index: *index, tag: effect });
+        }
+    }
+    kinds
 }
 
 /// Halo 1 computes air drag from the two velocities over its authored
@@ -911,6 +940,9 @@ pub fn projectile(
         "material_responses",
         Val::Block(response_elements(d, &parts.responses)?),
     )?;
+    if let Some(foot) = parts.foot {
+        set(&mut r, PROJECTILE_FOOT, Val::tag(FourCC(*b"foot"), foot))?;
+    }
     set(&mut r, "collision_radius", Val::Float(p.collision_radius))?;
     set(&mut r, "maximum_range", Val::Float(p.maximum_range))?;
     if p.initial_velocity != p.final_velocity {
@@ -1261,3 +1293,56 @@ pub(crate) fn damage_with_scale(
 /// (Halo 1 dialogue selection at `0x4721b`). The source material
 /// multipliers follow at `+0x200`.
 pub const H1_JPT_MIN: usize = 0x1f8;
+
+#[cfg(test)]
+mod foot_tests {
+    use super::*;
+
+    fn response(word: u16, effect: Option<TagId>) -> Response {
+        Response {
+            effects: [effect, None, None],
+            response: word,
+            potential_response: 0,
+            potential_flags: 0,
+            chance: 0.0,
+            angle_bounds: [0.0; 2],
+            velocity_bounds: [0.0; 2],
+            scale_effects_by: 0,
+            angular_noise: 0.0,
+            velocity_noise: 0.0,
+            initial_friction: 0.0,
+            maximum_distance: 0.0,
+            parallel_friction: 0.0,
+            perpendicular_friction: 0.0,
+        }
+    }
+
+    /// The bullet's converted responses (the store's `bullet.proj`): the
+    /// default material overpenetrates with the elite armour's effect, the
+    /// stone impacts with its own. Each effect goes under kind 15 plus its
+    /// response word, for its material, and an effect-less response adds none.
+    #[test]
+    fn a_projectiles_impact_effects_fill_the_foot_kind_of_their_response() {
+        let list = [
+            ("default_material", 0i16, response(2, Some(TagId(0xe1)))),
+            ("hard_terrain_stone", 102, response(0, Some(TagId(0xe2)))),
+            ("hard_metal_thin", 54, response(0, None)),
+        ];
+        let kinds = projectile_foot_kinds(&list);
+        assert_eq!(kinds.len(), FOOT_KINDS);
+        let fill: Vec<_> = kinds.iter().enumerate().filter(|(_, k)| !k.effects.is_empty()).map(|(i, _)| i).collect();
+        assert_eq!(fill, [15, 17]);
+        assert_eq!(kinds[15].effects.len(), 1);
+        assert_eq!((kinds[15].effects[0].material, kinds[15].effects[0].index), ("hard_terrain_stone", 102));
+        assert_eq!(kinds[17].effects[0].tag, TagId(0xe1));
+    }
+
+    #[test]
+    fn the_projectile_root_names_its_material_effects() {
+        let d = def(b"proj").unwrap();
+        let mut r = defs::default_record(d);
+        set(&mut r, PROJECTILE_FOOT, Val::tag(FourCC(*b"foot"), TagId(0xe3))).unwrap();
+        built(d, &r).unwrap();
+        rebuild::foot(&projectile_foot_kinds(&[("default_material", 0, response(0, Some(TagId(0xe1))))])).unwrap();
+    }
+}

@@ -97,6 +97,19 @@ The lens flare is set by
 `convert_flares::light_with_flare`. All 898 lights on the disc's maps (95
 cones) rebuild and read back.
 
+### Projectile impact effects (`foot`)
+
+Halo 2 plays a projectile's impact effect from the `foot` at `obje +0x54`
+(E `0x000fd7d0` answers no effect while the datum at `+0x58` is none; the
+response's own `effect` is not read on an impact). The effect asked for is
+kind `15 + response word` (`projectile_hit::impact::arms`: ids `0x0f` to
+`0x14`; retail's smg foot holds 59 effects at kind 15), one element per
+global material. `arsenal::projectile_foot_kinds` writes each Halo 1
+material response's effect there, under the response's Halo 2 word, and
+`Converter::projectile` pushes the `foot` as `<projectile>_impact` and names
+it in `object.material_effects`. A projectile with no effect on any
+material gets none.
+
 ### Decals (`deca`)
 
 `crates/formats/tag-defs-data/defs/deca.txt`: all 157 retail decals round-trip. Halo 1's
