@@ -514,7 +514,7 @@ pub fn register_core_film(
         .map_err(|e| anyhow::anyhow!("tweakers: {e}"))?;
     features.add(&hud::Hud).map_err(|e| anyhow::anyhow!("hud: {e}"))?;
     features
-        .add(&crate::loaded_map::LoadedMap)
+        .add(&crate::loaded_map::LoadedMap(i.vfs.clone()))
         .map_err(|e| anyhow::anyhow!("loaded map: {e}"))?;
     // The party privacy as the Live session's visibility (the Live menu's
     // rows are registered with the layouts above;

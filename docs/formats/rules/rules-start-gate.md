@@ -76,7 +76,7 @@ fixture and asserts they are equal.
 **Code.** A script's `tag_int` and `tag_fixed` reads are checked beside
 the labels: `Runtime::start` and `Runtime::swap` run
 `rules::fields::check` against the loaded map's tag index
-(`world::map_tags`, read from the map file at `GAME_ACTIVATE`), and a
+(`world::map_tags`, read from the map's served bytes before `GAME_ACTIVATE`), and a
 tag or field the map or our definitions lack is a problem of the same
 block ([rules-world-api.md](rules-world-api.md#advanced-data)). The lobby's
 and Live's checks do not run it.
