@@ -348,6 +348,7 @@ fn see_first_person(c: &CpuAbi, g: &mut impl Memory, call: &Call, plan: &Plan) {
     seen::record(seen::Seen {
         kind: seen::Kind::FirstPerson,
         caller,
+        effect: 0,
         object: call.handle,
         name: call.name,
         capacity: call.capacity,
