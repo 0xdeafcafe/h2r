@@ -1429,6 +1429,8 @@ pub enum Sun {
 pub enum SunSource {
     Sky,
     Dynamic,
+    /// The world's noted sun under a Lighting value that is not Dynamic.
+    World,
     Item,
 }
 
@@ -1437,6 +1439,7 @@ impl SunSource {
         match self {
             Self::Sky => "sky",
             Self::Dynamic => "dynamic",
+            Self::World => "world",
             Self::Item => "item",
         }
     }

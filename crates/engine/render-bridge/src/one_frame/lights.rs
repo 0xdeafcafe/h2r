@@ -19,6 +19,7 @@
 //! guest bodies run as they are.
 
 use guest_layout::entry::{Cx, EntryError, GuestCall};
+use guest_layout::memory::{GuestMemory, MemFault};
 
 /// A light's flare and light volume submit `0x000c3340`: stack
 /// `(light, 0xffff)`, `ret 8`.
@@ -37,7 +38,101 @@ pub(super) async fn submit(cx: &Cx, lights: &[u32]) -> Result<(), EntryError> {
     for &light in lights {
         cx.call(GuestCall::new(LIGHT_SUBMIT).args([light, ANY]).reserve(RESERVE)).await?;
     }
-    cx.call(GuestCall::new(SKY_SUBMIT).reserve(RESERVE)).await?;
+    // The sky's flares sit where the sky light's yaw and pitch put them.
+    // The live sun (Studio's Environment, `sun.time`, `render.sun`) moves
+    // every other sun in the frame, so the lights that are the tag's sun
+    // hold the live one's angles for the call and then the tag's again.
+    let moved = match live_sun() {
+        Some((tag, live)) => cx.write(|m| move_sky_lights(m, tag, live))?,
+        None => Vec::new(),
+    };
+    let called = cx.call(GuestCall::new(SKY_SUBMIT).reserve(RESERVE)).await;
+    if !moved.is_empty() {
+        cx.write(|m| restore(m, &moved))?;
+    }
+    called?;
+    Ok(())
+}
+
+/// The scenario's pointer (`0x004e0350`), its skies block (`+0x348` count,
+/// `+0x34c` data, 16-byte elements whose `+8` is the sky tag's datum) and
+/// the tag table (`0x004e3b44`, 16-byte entries whose `+8` is the data).
+const SCENARIO: u32 = 0x004e_0350;
+const TAGS: u32 = 0x004e_3b44;
+/// A sky tag's lights block (count `+0x78`, data `+0x7c`, 0x34-byte
+/// elements with the yaw at `+0xc` and the pitch at `+0x10`).
+const LIGHTS: u32 = 0x78;
+const LIGHT_SIZE: u32 = 0x34;
+/// Two directions this close (a unit vector's components) are one sun.
+const SAME: f32 = 1e-3;
+
+/// A sky light's angles as the tag had them: put back after the call.
+#[derive(Debug, PartialEq)]
+struct Moved {
+    light: u32,
+    yaw: u32,
+    pitch: u32,
+}
+
+/// The tag's sun and the sun the frame has, when the live override moved
+/// it (`None`: the tag's own, so the flares are left as retail draws them).
+fn live_sun() -> Option<([f32; 3], [f32; 3])> {
+    let tag = native_render::sun_live::noted_tag()?;
+    let live = native_render::sun_live::noted_light()?.to_sun;
+    differs(tag, live).then_some((tag, live))
+}
+
+fn differs(a: [f32; 3], b: [f32; 3]) -> bool {
+    a.iter().zip(b).any(|(x, y)| (x - y).abs() > SAME)
+}
+
+/// The sky lights that are the sun `tag` (the first light of a sky none
+/// is, as `level_world::sky_sun` takes the first) set to the angles of
+/// `live`; what they were, to put back.
+fn move_sky_lights(m: &mut dyn GuestMemory, tag: [f32; 3], live: [f32; 3]) -> Result<Vec<Moved>, MemFault> {
+    let (yaw, pitch) = native_render::sun_live::yaw_pitch(live);
+    let mut moved = Vec::new();
+    let scenario = m.u32(SCENARIO)?;
+    if scenario == 0 {
+        return Ok(moved);
+    }
+    let (count, skies) = (m.u32(scenario.wrapping_add(0x348))?, m.u32(scenario.wrapping_add(0x34c))?);
+    let tags = m.u32(TAGS)?;
+    for i in 0..count.min(64) {
+        let datum = m.u32(skies.wrapping_add(i * 16 + 8))?;
+        if datum == u32::MAX {
+            continue;
+        }
+        let sky = m.u32(tags.wrapping_add((datum & 0xffff) << 4).wrapping_add(8))?;
+        if sky == 0 {
+            continue;
+        }
+        let (n, lights) = (m.u32(sky.wrapping_add(LIGHTS))?, m.u32(sky.wrapping_add(LIGHTS + 4))?);
+        let mut picked = Vec::new();
+        for k in 0..n.min(16) {
+            let light = lights.wrapping_add(k * LIGHT_SIZE);
+            let at = native_render::sun_live::sun_direction(m.f32(light + 0xc)?, m.f32(light + 0x10)?);
+            if !differs(at, tag) {
+                picked.push(light);
+            }
+        }
+        if picked.is_empty() && n > 0 {
+            picked.push(lights);
+        }
+        for light in picked {
+            moved.push(Moved { light, yaw: m.u32(light + 0xc)?, pitch: m.u32(light + 0x10)? });
+            m.set_f32(light + 0xc, yaw)?;
+            m.set_f32(light + 0x10, pitch)?;
+        }
+    }
+    Ok(moved)
+}
+
+fn restore(m: &mut dyn GuestMemory, moved: &[Moved]) -> Result<(), MemFault> {
+    for l in moved {
+        m.set_u32(l.light + 0xc, l.yaw)?;
+        m.set_u32(l.light + 0x10, l.pitch)?;
+    }
     Ok(())
 }
 
@@ -86,5 +181,43 @@ mod tests {
         };
         let run = entry::testing::run(&body, g, Regs { esp: STACK, ..Default::default() }, |_, _| Regs::default());
         assert_eq!(run.calls.iter().map(|c| c.target).collect::<Vec<_>>(), [SKY_SUBMIT]);
+    }
+
+    /// A scenario with one sky of two lights: the first is the tag's sun,
+    /// the second another way.
+    fn scene() -> (FakeGuest, [f32; 3]) {
+        let (scenario, skies, tags, sky, lights) = (0x0040_0000, 0x0040_1000, 0x0040_2000, 0x0040_3000, 0x0040_4000);
+        let tag = native_render::sun_live::sun_direction(-0.87, 0.61);
+        let mut g = FakeGuest::new();
+        g.put_u32(SCENARIO, scenario).put_u32(TAGS, tags);
+        g.put_u32(scenario + 0x348, 1).put_u32(scenario + 0x34c, skies);
+        g.put_u32(skies + 8, 0xe000_0003);
+        g.put_u32(tags + (3 << 4) + 8, sky);
+        g.put_u32(sky + LIGHTS, 2).put_u32(sky + LIGHTS + 4, lights);
+        g.put_f32(lights + 0xc, -0.87).put_f32(lights + 0x10, 0.61);
+        g.put_f32(lights + LIGHT_SIZE + 0xc, 2.0).put_f32(lights + LIGHT_SIZE + 0x10, 0.2);
+        (g, tag)
+    }
+
+    #[test]
+    fn the_sky_flares_stand_where_the_live_sun_does_and_the_tags_angles_come_back() {
+        let (mut g, tag) = scene();
+        // Dawn: low and to the right of the tag's high sun.
+        let live = native_render::sun_live::sun_direction(0.4, 0.05);
+        let moved = move_sky_lights(&mut g, tag, live).unwrap();
+        assert_eq!(moved.len(), 1, "only the light that is the tag's sun moves");
+        let first = 0x0040_4000;
+        // What 0x3eec0 builds from the record is the live sun's direction.
+        let seen = native_render::sun_live::sun_direction(g.f32(first + 0xc).unwrap(), g.f32(first + 0x10).unwrap());
+        assert!(!differs(seen, live), "{seen:?} against {live:?}");
+        assert_eq!(g.f32(first + LIGHT_SIZE + 0xc).unwrap(), 2.0, "the other light stays");
+        restore(&mut g, &moved).unwrap();
+        assert_eq!((g.f32(first + 0xc).unwrap(), g.f32(first + 0x10).unwrap()), (-0.87, 0.61));
+    }
+
+    #[test]
+    fn a_sun_the_tags_own_moves_nothing() {
+        assert!(!differs([0.5, 0.5, 0.7], [0.5, 0.5002, 0.7]));
+        assert!(differs([0.5, 0.5, 0.7], [0.5, 0.4, 0.7]));
     }
 }
