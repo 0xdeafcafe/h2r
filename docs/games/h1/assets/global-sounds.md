@@ -65,7 +65,7 @@ Every other Halo 2 event plays nothing, as in Halo 1.
 
 ## Not verified
 
-- That the announcer, alarms, water and grenade sounds play in a run on Blood Gulch.
+- That the announcer, alarms, water and grenade sounds play in a run on Blood Gulch. The announcer's start reads as the `Announcer` owner (`audio.requests` outcome `admitted`, owner `announcer`); that it is heard is unchecked.
 - That Halo 2's engine reads `matg +0xe0` for water.
 
 ## What's left

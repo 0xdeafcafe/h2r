@@ -5,7 +5,7 @@
 //! tag, a channel byte, the record, a promotion rule. Field by field the
 //! reads are `0x126000`'s own, in its order. The
 //! callback table at `+0x58` (flag bit 5) is classified into an
-//! [`Owner`]: the unit and script line tables by their finish slot, the
+//! [`Owner`]: the unit, script line and announcer tables by their finish slot, the
 //! start layer's two tables by address. A table that is none of them
 //! refuses the request.
 
@@ -18,6 +18,8 @@ use sim_sound::starts::{STARTED_TABLE, SOUND_TABLE};
 pub const UNIT_FINISH: u32 = 0x0018_c8c0;
 /// Finish slot of the script line table: `0x18c910`.
 pub const SCRIPT_LINE_FINISH: u32 = 0x0018_c910;
+/// Finish slot of the announcer's table `0x444b7c`: `0x23f120`.
+pub const ANNOUNCER_FINISH: u32 = 0x0023_f120;
 const NONE: u32 = u32::MAX;
 
 /// Why a record is not a request the table admits.
@@ -121,6 +123,7 @@ fn owner(m: &dyn GuestMemory, table: u32, record: u32, object: u32) -> Result<Ow
                 inner => match owner(m, inner, record, object)? {
                     Owner::Unit(object) => Own::Unit(object),
                     Owner::ScriptLine(object) => Own::ScriptLine(object),
+                    Owner::Announcer => Own::Announcer,
                     _ => return Err(RequestError::UnknownOwner { table: inner, finish: 0 }),
                 },
             };
@@ -132,6 +135,7 @@ fn owner(m: &dyn GuestMemory, table: u32, record: u32, object: u32) -> Result<Ow
     match finish {
         UNIT_FINISH => Ok(Owner::Unit(object)),
         SCRIPT_LINE_FINISH => Ok(Owner::ScriptLine((object != NONE).then_some(object))),
+        ANNOUNCER_FINISH => Ok(Owner::Announcer),
         _ => Err(RequestError::UnknownOwner { table, finish }),
     }
 }
@@ -222,6 +226,18 @@ mod tests {
         // A start layer table inside another is not a request's owner.
         g.put_u32(RECORD + OWN_TABLE_AT, STARTED_TABLE);
         assert_eq!(read(&g, [1, 0, RECORD, 0]), Err(RequestError::UnknownOwner { table: STARTED_TABLE, finish: 0 }));
+    }
+
+    #[test]
+    fn the_announcer_table_is_an_owner_with_no_object() {
+        // `0x189710`: table `0x444b7c`, finish `0x23f120`, object -1.
+        let g = guest(1 << 5, ANNOUNCER_FINISH);
+        assert_eq!(read(&g, [1, 0, RECORD, 0]).unwrap().owner, Owner::Announcer);
+        // A start's announcer line keeps the table it had.
+        let mut g = guest((1 << 5) | (1 << 3), ANNOUNCER_FINISH);
+        g.put_u32(RECORD + 0x58, SOUND_TABLE).put_u32(RECORD + START_AT, 0xef73_0002).put_u32(RECORD + OWN_TABLE_AT, TABLE);
+        let start = Handle::from_raw(0xef73_0002);
+        assert_eq!(read(&g, [1, 0, RECORD, 0]).unwrap().owner, Owner::Start { start, own: Own::Announcer });
     }
 
     #[test]

@@ -21,6 +21,10 @@ use sim_sound::owners::{Owner, OwnerHost, Reason};
 pub const LINES: u32 = 0x004e_d288;
 pub const LINES_OFFSET: u32 = 0x128;
 pub const LINE_SLOTS: u32 = 16;
+/// The announcer queue's head sound handle and its playing byte
+/// (`0x23f120` reads `[0x502354]` and clears `[0x502358]`).
+pub const ANNOUNCER_SOUND: u32 = 0x0050_2354;
+pub const ANNOUNCER_PLAYING: u32 = 0x0050_2358;
 const NONE: u32 = u32::MAX;
 
 /// A unit call the phase makes after the step.
@@ -59,6 +63,16 @@ impl<'a> GuestUnits<'a> {
         self.m
     }
 
+    /// `0x23f120`: the line that ended is the queue head's sound, so the
+    /// head is no longer playing.
+    fn announcer_ended(&mut self, handle: Handle) {
+        if matches!(self.m.u32(ANNOUNCER_SOUND), Ok(head) if head == handle.raw())
+            && self.m.write(ANNOUNCER_PLAYING, &[0]).is_ok()
+        {
+            self.counters.guest_writes += 1;
+        }
+    }
+
     /// Clear the script line slot that holds `handle`.
     fn clear_line(&mut self, handle: Handle) {
         let Ok(base) = self.m.u32(LINES) else { return };
@@ -83,6 +97,9 @@ impl OwnerHost for GuestUnits<'_> {
     }
 
     fn ended(&mut self, _: &Sounds, owner: &Owner, handle: Handle, tag: TagIndex, _: Reason) {
+        if matches!(owner, Owner::Announcer) {
+            self.announcer_ended(handle);
+        }
         if let Some(object) = owner.unit() {
             self.calls.push(UnitCall::LineEnded { object, tag });
         }
@@ -163,6 +180,28 @@ mod tests {
         assert_eq!(host.counters.guest_writes, 1);
         drop(host);
         assert_eq!(g.u32(LINE_TABLE + LINES_OFFSET + 4 * 5).unwrap(), NONE);
+    }
+
+    #[test]
+    fn an_announcer_line_end_clears_the_queues_playing_byte() {
+        let mut g = guest();
+        g.map(ANNOUNCER_SOUND & !0xfff, 0x1000);
+        let mut s = Sounds::new();
+        let h = admit(&mut s, Owner::Announcer);
+        g.put_u32(ANNOUNCER_SOUND, h.raw()).put_u8(ANNOUNCER_PLAYING, 1);
+        let mut host = GuestUnits::new(&mut g);
+        s.step(3, &mut host);
+        assert!(host.calls.is_empty());
+        assert_eq!(host.counters.guest_writes, 1);
+        drop(host);
+        assert_eq!(g.u8(ANNOUNCER_PLAYING).unwrap(), 0);
+        // Not the head's sound: the byte stays.
+        let h = admit(&mut s, Owner::Announcer);
+        g.put_u32(ANNOUNCER_SOUND, h.raw() ^ 1).put_u8(ANNOUNCER_PLAYING, 1);
+        let mut host = GuestUnits::new(&mut g);
+        s.step(6, &mut host);
+        drop(host);
+        assert_eq!(g.u8(ANNOUNCER_PLAYING).unwrap(), 1);
     }
 
     #[test]
