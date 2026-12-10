@@ -1291,8 +1291,9 @@ fn halo3_entry(root: &std::path::Path, stem: &str, variants: &[(&str, &str)]) {
 
 /// A level of another game reads Halo 3's own tags at the variant a Halo 3
 /// level converted last, not at the main file the first import left: the
-/// level naming the most keys first, then by stem, a key of its own never
-/// replaced, and only keys under Halo 3's prefix taken.
+/// variants of the one level naming the most keys (then the first stem),
+/// whole, a key of its own never replaced, and only keys under Halo 3's
+/// prefix taken.
 #[test]
 fn level_sandbox_a_level_of_another_game_reads_the_sandboxes_tags_at_the_current_variants() {
     let root = temp("foreign-variants");
@@ -1301,9 +1302,10 @@ fn level_sandbox_a_level_of_another_game_reads_the_sandboxes_tags_at_the_current
     let bsp = r"sbsp:halo3\levels\multi\a\a";
     let h2 = r"bipd:objects\characters\masterchief\masterchief_mp";
     // `zeta` names the most keys; `alpha` and `beta` name the jmad too.
-    halo3_entry(&root, "alpha", &[(jmad, "aaaaaaaaaaaa"), (hud, "a1a1a1a1a1a1")]);
+    let shader = r"rmsh:halo3\objects\shaders\sibling@none";
+    halo3_entry(&root, "alpha", &[(jmad, "aaaaaaaaaaaa"), (hud, "a1a1a1a1a1a1"), (shader, "a5a5a5a5a5a5")]);
     halo3_entry(&root, "beta", &[(jmad, "bbbbbbbbbbbb")]);
-    halo3_entry(&root, "zeta", &[(jmad, "zzzzzzzzzzzz"), (bsp, "z2z2z2z2z2z2"), (h2, "z3z3z3z3z3z3"), (hud, "z1z1z1z1z1z1")]);
+    halo3_entry(&root, "zeta", &[(jmad, "zzzzzzzzzzzz"), (bsp, "z2z2z2z2z2z2"), (h2, "z3z3z3z3z3z3"), (hud, "z1z1z1z1z1z1"), (r"bitm:halo3\z", "z6z6z6z6z6z6")]);
     let key = |text: &str| {
         let (g, p) = text.split_once(':').unwrap();
         TagKey::new(g.parse::<FourCC>().unwrap(), p)
@@ -1314,6 +1316,10 @@ fn level_sandbox_a_level_of_another_game_reads_the_sandboxes_tags_at_the_current
     assert_eq!(got.get(&key(hud)).map(String::as_str), Some("z1z1z1z1z1z1"));
     assert_eq!(got.get(&key(bsp)).map(String::as_str), Some("z2z2z2z2z2z2"));
     assert!(!got.contains_key(&key(h2)), "Halo 2's own tag is no Halo 3 tag");
+    // One level's set, whole: a variant another level names (a sibling of
+    // the chosen ones, as a model's shader) is not mixed in; it reads at
+    // the main file, as the chosen level reads it.
+    assert!(!got.contains_key(&key(shader)), "a key only another level names stays at its main file");
     // The level's own variants stay out of the answer.
     let own = [(key(jmad), "own".to_owned())].into_iter().collect();
     let got = foreign_variants(&root, game, &own);
@@ -1321,11 +1327,12 @@ fn level_sandbox_a_level_of_another_game_reads_the_sandboxes_tags_at_the_current
     assert_eq!(got.get(&key(hud)).map(String::as_str), Some("z1z1z1z1z1z1"));
     // Another game's store has none.
     assert!(foreign_variants(&root, h1_store::key::Game::Halo1, &Default::default()).is_empty());
-    // A tie goes to the first stem.
+    // A level naming more keys under the prefix outranks the rest.
     halo3_entry(&root, "eta", &[(jmad, "eeeeeeeeeeee"), (bsp, "e2e2e2e2e2e2"), (hud, "e1e1e1e1e1e1"), (r"bitm:halo3\x", "e4e4e4e4e4e4")]);
     let got = foreign_variants(&root, game, &Default::default());
-    assert_eq!(got.get(&key(jmad)).map(String::as_str), Some("eeeeeeeeeeee"), "eta names four keys under the prefix, zeta three");
+    assert_eq!(got.get(&key(jmad)).map(String::as_str), Some("eeeeeeeeeeee"), "eta ties zeta at four keys under the prefix and has the first stem");
     assert_eq!(got.get(&key(r"bitm:halo3\x")).map(String::as_str), Some("e4e4e4e4e4e4"));
+    assert!(!got.contains_key(&key(shader)));
 }
 
 fn level_of(cache_type: map::CacheType, game: Option<h1_store::key::Game>) -> LevelRef {
