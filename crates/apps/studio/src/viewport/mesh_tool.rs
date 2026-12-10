@@ -36,6 +36,85 @@ fn target_name(app: &App, target: Target) -> String {
         .unwrap_or_else(|| target.id())
 }
 
+/// Edit mode's marks in world space, for the game to draw
+/// (`super::world_marks`): what [`ViewportView::mesh_overlay`] draws over a
+/// picture of its own.
+pub(super) fn world(app: &App, input: &MeshInput, marks: &mut super::world_marks::Marks) {
+    let Some(target) = mesh_target(app) else {
+        return;
+    };
+    let Some(mesh) = app.modeling.session.mesh(target) else {
+        return;
+    };
+    let kind = app.geometry_kind(target);
+    let (outline, face_fill) = (kind.outline(), kind.face());
+    let o = mesh_tool::overlay(mesh, &app.modeling.tool.overlays);
+    for [a, b] in &o.wire {
+        marks.line(*a, *b, WIRE, 1.0);
+    }
+    for p in &o.dots {
+        marks.dot(*p, WORLD_DOT, DOT);
+    }
+    for face in &o.faces {
+        for k in 1..face.len().saturating_sub(1) {
+            marks.tri(face[0], face[k], face[k + 1], face_fill);
+        }
+    }
+    if let Some(second) = kind.second_outline() {
+        for [a, b] in &o.edges {
+            marks.line(*a, *b, second, 5.0);
+        }
+        for p in &o.verts {
+            marks.dot(*p, WORLD_VERT * 1.5, second);
+        }
+    }
+    for [a, b] in &o.edges {
+        marks.line(*a, *b, outline, 2.0);
+    }
+    for p in &o.verts {
+        marks.dot(*p, WORLD_VERT, outline);
+    }
+    for [a, b] in &o.normals {
+        marks.line(*a, *b, NORMAL, 1.0);
+    }
+    if let Some(seal) = app.seal_status() {
+        if app.surgery.show_open_edges {
+            seal.seal.open.iter().for_each(|[a, b]| marks.line(*a, *b, OPEN_EDGE, 2.0));
+            seal.seal.non_manifold.iter().for_each(|[a, b]| marks.line(*a, *b, NON_MANIFOLD, 2.0));
+        }
+        if let Some(r) = &seal.refused {
+            r.open.iter().chain(&r.non_manifold).for_each(|[a, b]| marks.line(*a, *b, REFUSED_EDGE, 3.0));
+        }
+    }
+    for (d, snipped) in app.modeling.session.snipped().iter().enumerate() {
+        let wire: Vec<[[f32; 3]; 2]> = snipped
+            .mesh
+            .edge_ids()
+            .map(|e| snipped.mesh.edge_verts(e).map(|v| snipped.mesh.position(v)))
+            .take(mesh_tool::OVERLAY_LIMIT)
+            .collect();
+        for (p, at) in snipped.placements.iter().enumerate() {
+            let colour = if app.surgery.instance == Some((d, p)) { INSTANCE_PICKED } else { INSTANCE };
+            wire.iter().for_each(|[a, b]| marks.line(at.apply(*a), at.apply(*b), colour, 1.5));
+        }
+    }
+    if let Some((from, to)) = &input.copy_drag
+        && let Some(m) = mesh_tool::gizmo_delta(from, to)
+    {
+        let xf = geometry_edit::mesh_edit::Affine { rows: m };
+        for face in &o.faces {
+            for k in 0..face.len() {
+                marks.line(xf.apply(face[k]), xf.apply(face[(k + 1) % face.len()]), GHOST, 1.5);
+            }
+        }
+    }
+}
+
+/// How big a wire dot and a selected vertex are, in world units (a glyph:
+/// it grows with distance to keep its size on screen).
+const WORLD_DOT: f32 = 0.03;
+const WORLD_VERT: f32 = 0.05;
+
 /// What edit mode keeps between frames.
 #[derive(Debug, Default)]
 pub struct MeshInput {
@@ -257,6 +336,7 @@ impl ViewportView {
         camera: &Camera,
         origin: [f32; 2],
         size: [f32; 2],
+        by_game: bool,
     ) {
         let Some(target) = mesh_target(app) else {
             return;
@@ -268,10 +348,13 @@ impl ViewportView {
         // The selection wears its geometry kind's look (`app::geometry_kind`).
         let kind = app.geometry_kind(target);
         let (outline, face_fill) = (kind.outline(), kind.face());
-        let o = mesh_tool::overlay(mesh, &app.modeling.tool.overlays);
+        // The game draws the wire and the selection in its own frame
+        // (`world`): only the box, the hint and the label stay here.
+        let o = if by_game { Default::default() } else { mesh_tool::overlay(mesh, &app.modeling.tool.overlays) };
         let px = |p: [f32; 3]| {
             camera
                 .project(p, aspect)
+                .filter(|_| !by_game)
                 .map(|s| [origin[0] + s[0] * size[0], origin[1] + s[1] * size[1]])
         };
         let list = ui.get_window_draw_list();
@@ -342,7 +425,7 @@ impl ViewportView {
                 list.add_line(a, b, colour).thickness(width).build();
             }
         };
-        if let Some(seal) = app.seal_status() {
+        if let Some(seal) = app.seal_status().filter(|_| !by_game) {
             if app.surgery.show_open_edges {
                 seal.seal.open.iter().for_each(|[a, b]| line(*a, *b, OPEN_EDGE, 2.0));
                 seal.seal.non_manifold.iter().for_each(|[a, b]| line(*a, *b, NON_MANIFOLD, 2.0));
@@ -351,7 +434,7 @@ impl ViewportView {
                 r.open.iter().chain(&r.non_manifold).for_each(|[a, b]| line(*a, *b, REFUSED_EDGE, 3.0));
             }
         }
-        for (d, snipped) in app.modeling.session.snipped().iter().enumerate() {
+        for (d, snipped) in app.modeling.session.snipped().iter().enumerate().filter(|_| !by_game) {
             let wire: Vec<[[f32; 3]; 2]> = snipped
                 .mesh
                 .edge_ids()

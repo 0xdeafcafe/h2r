@@ -1,0 +1,315 @@
+//! The overlays' marks in world space, for the game to draw
+//! (docs/apps/studio/game-view.md, "The overlays' marks are the game's").
+//!
+//! Every overlay over the game's picture that stands at a place in the level
+//! (the Live layer's crosses and cameras, the cinematic cameras, decals,
+//! readiness findings, Bot spots, encounters, the Firefight and Siege tools,
+//! the place tools, the block-out's wire, the area outlines and edit mode's
+//! mesh) has a world form: lines, triangles and glyphs in world units, with
+//! no camera in them. [`Marks`] collects them in the placements' vertex
+//! format; [`collect`] gathers every overlay's marks, and the panel merges
+//! them into the placements' entry (`play::presence::placements::merge`).
+//! The entry is sent again only when the packed marks differ, never for a
+//! camera move.
+//!
+//! What stays Studio's, over the picture: captions and chips (text), the
+//! pointer-driven handles and their hit areas, and shapes that are only
+//! screen-space (a block-out sketch's picture, the bars over a player).
+
+use agent_proto::editor::PlacementGeometry;
+use scenario_edit::gameplay_view::{Batches, Wire};
+use scenario_edit::geometry::{self, Vec3};
+use scenario_edit::marker_view::Vertex;
+
+use super::mirror::Scene;
+use crate::app::App;
+use crate::play::presence::placements;
+
+/// How many segments a ring is cut into.
+const RING_SEGMENTS: usize = 24;
+
+/// The twelve edges of a box given by its eight corners (bit 0 is x, bit 1
+/// y, bit 2 z).
+const BOX_EDGES: [(usize, usize); 12] =
+    [(0, 1), (1, 3), (3, 2), (2, 0), (4, 5), (5, 7), (7, 6), (6, 4), (0, 4), (1, 5), (2, 6), (3, 7)];
+
+/// Marks in world space, in the gameplay view's three classes: translucent
+/// fills, wires and glyphs.
+#[derive(Default)]
+pub(crate) struct Marks {
+    batches: Batches,
+}
+
+impl Marks {
+    /// Whether nothing is marked.
+    pub(crate) fn is_empty(&self) -> bool {
+        self.batches.fills.is_empty() && self.batches.wires.is_empty() && self.batches.glyphs.is_empty()
+    }
+
+    /// The marks as the wire geometry, wires grouped by look.
+    pub(crate) fn geometry(&self) -> PlacementGeometry {
+        placements::pack(&self.batches)
+    }
+
+    /// A line of `width` pixels (at 1080p) and straight-alpha `color`.
+    pub(crate) fn line(&mut self, a: Vec3, b: Vec3, color: [f32; 4], width: f32) {
+        if a.iter().chain(&b).all(|n| n.is_finite()) {
+            self.batches.wires.push(Wire::new(a, b, [color[0], color[1], color[2]], color[3], width));
+        }
+    }
+
+    /// The segments through `points`, closed back to the first when `closed`.
+    pub(crate) fn polyline(&mut self, points: &[Vec3], closed: bool, color: [f32; 4], width: f32) {
+        for pair in points.windows(2) {
+            self.line(pair[0], pair[1], color, width);
+        }
+        if let (true, Some(first), Some(last)) = (closed && points.len() > 2, points.first(), points.last()) {
+            self.line(*last, *first, color, width);
+        }
+    }
+
+    /// A ring of `radius` world units lying flat about `center`.
+    pub(crate) fn ring(&mut self, center: Vec3, radius: f32, color: [f32; 4], width: f32) {
+        let at = |k: usize| {
+            let t = std::f32::consts::TAU * (k % RING_SEGMENTS) as f32 / RING_SEGMENTS as f32;
+            [center[0] + radius * t.cos(), center[1] + radius * t.sin(), center[2]]
+        };
+        for k in 0..RING_SEGMENTS {
+            self.line(at(k), at(k + 1), color, width);
+        }
+    }
+
+    /// The twelve edges of a box given by its eight corners.
+    pub(crate) fn wire_box(&mut self, corners: [Vec3; 8], color: [f32; 4], width: f32) {
+        for (a, b) in BOX_EDGES {
+            self.line(corners[a], corners[b], color, width);
+        }
+    }
+
+    /// The edges of the box from `lo` to `hi`.
+    pub(crate) fn aabb(&mut self, lo: Vec3, hi: Vec3, color: [f32; 4], width: f32) {
+        let corners = std::array::from_fn(|i| {
+            [
+                if i & 1 == 0 { lo[0] } else { hi[0] },
+                if i & 2 == 0 { lo[1] } else { hi[1] },
+                if i & 4 == 0 { lo[2] } else { hi[2] },
+            ]
+        });
+        self.wire_box(corners, color, width);
+    }
+
+    /// A translucent triangle, keeping its size with distance.
+    pub(crate) fn tri(&mut self, a: Vec3, b: Vec3, c: Vec3, color: [f32; 4]) {
+        if a.iter().chain(&b).chain(&c).any(|n| !n.is_finite()) {
+            return;
+        }
+        let normal = geometry::normalize(geometry::cross(geometry::sub(b, a), geometry::sub(c, a)));
+        for p in [a, b, c] {
+            self.batches.fills.push(vertex(p, p, normal, color));
+        }
+    }
+
+    /// A flat translucent disc of `radius` world units about `center`.
+    pub(crate) fn disc(&mut self, center: Vec3, radius: f32, color: [f32; 4]) {
+        let at = |k: usize| {
+            let t = std::f32::consts::TAU * (k % RING_SEGMENTS) as f32 / RING_SEGMENTS as f32;
+            [center[0] + radius * t.cos(), center[1] + radius * t.sin(), center[2]]
+        };
+        for k in 0..RING_SEGMENTS {
+            self.tri(center, at(k), at(k + 1), color);
+        }
+    }
+
+    /// A dot: an octahedron of `radius` world units, a glyph that grows
+    /// with distance to keep its size on screen
+    /// ([`geometry::glyph_scale`]).
+    pub(crate) fn dot(&mut self, center: Vec3, radius: f32, color: [f32; 4]) {
+        if center.iter().any(|n| !n.is_finite()) || !radius.is_finite() {
+            return;
+        }
+        for sx in [-1.0f32, 1.0] {
+            for sy in [-1.0f32, 1.0] {
+                for sz in [-1.0f32, 1.0] {
+                    let normal = geometry::normalize([sx, sy, sz]);
+                    let tip = |axis: usize, sign: f32| {
+                        let mut p = center;
+                        p[axis] += sign * radius;
+                        p
+                    };
+                    for p in [tip(0, sx), tip(1, sy), tip(2, sz)] {
+                        self.batches.glyphs.push(vertex(p, center, normal, color));
+                    }
+                }
+            }
+        }
+    }
+
+    /// The edges of an octahedron of `radius` world units about `center`: a
+    /// diamond.
+    pub(crate) fn diamond(&mut self, center: Vec3, radius: f32, color: [f32; 4], width: f32) {
+        let tip = |axis: usize, sign: f32| {
+            let mut p = center;
+            p[axis] += sign * radius;
+            p
+        };
+        for (a, b) in [(0, 1), (1, 2), (2, 0)] {
+            for (sa, sb) in [(-1.0, -1.0), (-1.0, 1.0), (1.0, -1.0), (1.0, 1.0)] {
+                self.line(tip(a, sa), tip(b, sb), color, width);
+            }
+        }
+    }
+
+    /// A cross of three axis lines `radius` world units out of `center`.
+    pub(crate) fn cross(&mut self, center: Vec3, radius: f32, color: [f32; 4], width: f32) {
+        for axis in 0..3 {
+            let mut extent = [0.0; 3];
+            extent[axis] = radius;
+            self.line(geometry::sub(center, extent), geometry::add(center, extent), color, width);
+        }
+    }
+
+    /// A pyramid of an apex and four far corners (as `mirror::frustum`
+    /// gives): its eight edges, and a faint fill over the far face.
+    pub(crate) fn pyramid(&mut self, pyramid: [Vec3; 5], color: [f32; 4], width: f32) {
+        let [apex, a, b, c, d] = pyramid;
+        for corner in [a, b, c, d] {
+            self.line(apex, corner, color, width);
+        }
+        for (p, q) in [(a, b), (b, c), (c, d), (d, a)] {
+            self.line(p, q, color, width);
+        }
+        let faint = [color[0], color[1], color[2], color[3] * 0.18];
+        self.tri(a, b, c, faint);
+        self.tri(a, c, d, faint);
+    }
+
+    /// A camera at `position` facing `orientation` (yaw, pitch, roll): a
+    /// frustum `depth` world units long at the cinematic's 16:9 and 60
+    /// degrees, with a small tick over its top edge so a roll reads.
+    pub(crate) fn camera(&mut self, position: Vec3, orientation: Vec3, depth: f32, color: [f32; 4], width: f32) {
+        let [forward, left, up] = geometry::rotation(orientation);
+        let half_h = depth * (CAMERA_FOV * 0.5).tan();
+        let half_w = half_h * CAMERA_ASPECT;
+        let far = geometry::add(position, geometry::scale(forward, depth));
+        let corner = |l: f32, u: f32| {
+            geometry::add(far, geometry::add(geometry::scale(left, l * half_w), geometry::scale(up, u * half_h)))
+        };
+        // Top left, top right, bottom right, bottom left.
+        self.pyramid([position, corner(1.0, 1.0), corner(-1.0, 1.0), corner(-1.0, -1.0), corner(1.0, -1.0)], color, width);
+        let top = geometry::add(far, geometry::scale(up, half_h));
+        let tick = geometry::add(top, geometry::scale(up, half_h * 0.35));
+        self.line(top, tick, color, width);
+    }
+}
+
+/// The vertical field of view a camera's frustum is drawn with.
+const CAMERA_FOV: f32 = std::f32::consts::FRAC_PI_3;
+/// The width over the height of a camera's frustum.
+const CAMERA_ASPECT: f32 = 16.0 / 9.0;
+
+fn vertex(position: Vec3, center: Vec3, normal: Vec3, color: [f32; 4]) -> Vertex {
+    Vertex { position, normal, color: [color[0], color[1], color[2]], alpha: color[3], center }
+}
+
+/// The marks the panel keeps between frames: the live scene's, made again
+/// only when the scene changed.
+#[derive(Default)]
+pub(crate) struct State {
+    live: Option<PlacementGeometry>,
+}
+
+/// Every overlay's marks in world space, packed. `live` is the Live layer's
+/// scene and `live_changed` whether it is a new one.
+pub(crate) fn collect(
+    app: &App,
+    state: &mut State,
+    mesh: &super::mesh_tool::MeshInput,
+    live: &Scene,
+    live_changed: bool,
+    frame: usize,
+) -> PlacementGeometry {
+    if live_changed || state.live.is_none() {
+        let mut marks = Marks::default();
+        live.world(&mut marks);
+        state.live = Some(marks.geometry());
+    }
+    let mut marks = Marks::default();
+    super::cinematics::world(app, &mut marks);
+    super::decals::world(app, &mut marks);
+    super::readiness::world(app, &mut marks);
+    super::spots_overlay::world(app, &mut marks);
+    super::encounters::world(app, &mut marks);
+    super::game_setup::world(app, &mut marks);
+    super::place_tools::world(app, &mut marks);
+    super::blockout::world(app, &mut marks);
+    super::bsp_area::world(app, frame, &mut marks);
+    super::mesh_tool::world(app, mesh, &mut marks);
+    let own = marks.geometry();
+    match state.live.as_ref() {
+        Some(live) if !live.is_empty() => placements::merge(live, &own),
+        _ => own,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const RED: [f32; 4] = [1.0, 0.0, 0.0, 1.0];
+
+    #[test]
+    fn a_dot_is_eight_glyph_triangles_about_its_centre() {
+        let mut marks = Marks::default();
+        marks.dot([1.0, 2.0, 3.0], 0.5, RED);
+        let g = marks.geometry();
+        assert_eq!(g.glyphs.len(), 24);
+        assert!(g.glyphs.iter().all(|v| v[3..6] == [1.0, 2.0, 3.0]), "every vertex keeps its centre");
+        assert!(g.fills.is_empty() && g.wires.is_empty());
+        assert!(g.check().is_ok());
+    }
+
+    #[test]
+    fn a_camera_is_a_frustum_ahead_of_it_with_the_same_look() {
+        let mut marks = Marks::default();
+        marks.camera([0.0; 3], [0.0; 3], 1.0, RED, 1.0);
+        let g = marks.geometry();
+        // Eight pyramid edges and the roll tick, in one look.
+        assert_eq!(g.wires.len(), 1);
+        assert_eq!(g.wires[0].segments.len(), 9);
+        // Yaw 0 faces +x: every far point is a unit ahead, the apex is not.
+        let ahead = g.wires[0].segments.iter().flatten().filter(|p| (p[0] - 1.0).abs() < 1e-4).count();
+        assert!(ahead >= 8, "{ahead}");
+        assert_eq!(g.fills.len(), 6, "a faint far face of two triangles");
+        assert!(g.check().is_ok());
+    }
+
+    #[test]
+    fn a_ring_closes_and_a_polyline_closes_only_when_asked() {
+        let mut marks = Marks::default();
+        marks.ring([0.0; 3], 1.0, RED, 2.0);
+        assert_eq!(marks.geometry().wires[0].segments.len(), RING_SEGMENTS);
+        let square = [[0.0; 3], [1.0, 0.0, 0.0], [1.0, 1.0, 0.0]];
+        let mut open = Marks::default();
+        open.polyline(&square, false, RED, 1.0);
+        let mut closed = Marks::default();
+        closed.polyline(&square, true, RED, 1.0);
+        assert_eq!(open.geometry().wires[0].segments.len(), 2);
+        assert_eq!(closed.geometry().wires[0].segments.len(), 3);
+    }
+
+    #[test]
+    fn a_mark_with_a_number_that_is_not_finite_is_left_out() {
+        let mut marks = Marks::default();
+        marks.line([f32::NAN, 0.0, 0.0], [1.0; 3], RED, 1.0);
+        marks.dot([f32::INFINITY, 0.0, 0.0], 1.0, RED);
+        marks.tri([f32::NAN; 3], [0.0; 3], [1.0; 3], RED);
+        assert!(marks.is_empty());
+    }
+
+    #[test]
+    fn a_box_has_twelve_edges() {
+        let mut marks = Marks::default();
+        marks.aabb([0.0; 3], [1.0; 3], RED, 1.0);
+        assert_eq!(marks.geometry().wires[0].segments.len(), 12);
+    }
+}

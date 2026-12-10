@@ -38,6 +38,8 @@ use scenario_edit::marker_view::game_markers::Palette;
 
 use super::picture_depth::Depth;
 use super::{gameplay, mirror};
+use agent_proto::editor::PlacementGeometry;
+
 use crate::app::App;
 use crate::play::presence::placements::{self, Placed};
 
@@ -70,6 +72,12 @@ pub(crate) struct PictureMarks {
     placed: Option<Arc<Placed>>,
     /// The selection and the selected volume `placed` was packed for.
     placed_for: Option<(Vec<(BlockKind, usize)>, Option<usize>)>,
+    /// The placements' geometry alone, as last packed.
+    base: PlacementGeometry,
+    /// The overlays' marks in world space (`viewport::world_marks`), sent
+    /// in the same entry; `extras_dirty` when they changed since `placed`.
+    extras: PlacementGeometry,
+    extras_dirty: bool,
     next_rev: u64,
 }
 
@@ -209,6 +217,16 @@ impl PictureMarks {
         self.game_draws = on;
     }
 
+    /// The overlays' marks in world space (`viewport::world_marks::collect`)
+    /// the game draws with the placements. Only a change from the last ones
+    /// makes a new revision (at the next [`Self::refresh`]).
+    pub(crate) fn set_extras(&mut self, extras: PlacementGeometry) {
+        if self.extras != extras {
+            self.extras = extras;
+            self.extras_dirty = true;
+        }
+    }
+
     /// The placements' markers in world space, as of the last refresh, for
     /// `play::presence` to send the game. Their revision changes only when
     /// the placements, the layers, the selection or the palette do.
@@ -243,11 +261,19 @@ impl PictureMarks {
         // the placements, the layers, the selection or the palette change,
         // never for a camera move.
         let selection = (session.selection().to_vec(), session.selected_volume());
-        if rebuilt || palette_changed || self.placed_for.as_ref() != Some(&selection) {
+        let base_stale = rebuilt || palette_changed || self.placed_for.as_ref() != Some(&selection);
+        if base_stale {
             let batches = pack_selection(&self.index, &self.palette, None, &selection.0, selection.1, None);
-            self.next_rev += 1;
-            self.placed = Some(Arc::new(Placed { rev: self.next_rev, geometry: placements::pack(&batches) }));
+            self.base = placements::pack(&batches);
             self.placed_for = Some(selection);
+        }
+        // The overlays' marks ride in the same entry: a new revision only
+        // when they or the placements' geometry changed.
+        if base_stale || self.extras_dirty || self.placed.is_none() {
+            self.next_rev += 1;
+            self.placed =
+                Some(Arc::new(Placed { rev: self.next_rev, geometry: placements::merge(&self.base, &self.extras) }));
+            self.extras_dirty = false;
         }
         let structure = app.layers.visible(LayerId::Structure);
         let depth_for = (session.world_rev(), structure);
