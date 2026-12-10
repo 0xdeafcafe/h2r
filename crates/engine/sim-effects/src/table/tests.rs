@@ -614,3 +614,33 @@ fn a_flag_the_guest_set_survives_only_a_read_before_the_next_scatter() {
     stale.scatter(&mut ram).unwrap();
     assert_eq!(byte(&ram, at), 0, "scattered unread, the guest's flags are lost");
 }
+
+/// A delete the guest has not been handed is undone by a read of the guest:
+/// the freed effect comes back with the heads the delete cleared, and the
+/// next delete frees its stale locations again. The world scatters a dirty
+/// table before it reads (`sim_bridge::world::import_effects_scattered`); a
+/// scattered delete stays a delete.
+#[test]
+fn a_delete_not_scattered_is_undone_by_a_read_and_a_scattered_one_sticks() {
+    let mut ram = guest();
+    ram.write_bytes(DATA + 2 * STRIDE + 0x7c, &0xe560_0007u32.to_le_bytes()).unwrap();
+    let mut t = EffectTable::import(&ram).unwrap().unwrap();
+    let h = t.handle_at(2).unwrap();
+    t.get_mut(h).unwrap().set_location_head(0, NONE);
+    t.delete(h).unwrap();
+    // Read without scatter: the effect is back, its head as the guest holds it.
+    let mut back = EffectTable::import(&ram).unwrap().unwrap();
+    let bh = back.handle_at(2).unwrap();
+    back.get_mut(bh).unwrap().set_location_head(0, NONE);
+    back.delete(bh).unwrap();
+    assert!(back.handle_at(2).is_none());
+    assert!(back.resync_in_place(&ram).unwrap());
+    let again = back.handle_at(2).expect("the unscattered delete is lost");
+    assert_eq!(back.get(again).unwrap().location_head(0), 0xe560_0007);
+    // Scatter first: the effect stays deleted.
+    t.scatter(&mut ram).unwrap();
+    t.clear_dirty();
+    assert!(t.resync_in_place(&ram).unwrap());
+    assert!(t.handle_at(2).is_none());
+    assert_eq!(EffectTable::import(&ram).unwrap().unwrap().len(), 1);
+}
