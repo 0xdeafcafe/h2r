@@ -932,6 +932,47 @@ fn a_build_gives_the_globals_the_player_numbers_of_its_sandbox() {
     assert!(err.contains("halo3\\globals\\globals") && err.contains("player globals sheet"), "{err}");
 }
 
+/// A retail level's globals keep their size (Halo 2 finds them first in the
+/// metadata, where they cannot grow): with the numbers apart, the globals
+/// stay Halo 2's and the numbers are in a tag of their own, a copy of the
+/// globals in the sheet's format with the extension.
+#[test]
+fn a_retail_levels_player_numbers_go_in_a_tag_of_their_own() {
+    let scnr = k(b"scnr", r"halo1\levels\test\test");
+    let matg = k(b"matg", r"globals\globals");
+    let sheet_key = k(b"matg", r"halo3\globals\globals");
+    let def = def_of(FourCC(*b"scnr")).unwrap();
+    let mut rec = default_record(def);
+    rec.set("scenario_type", Val::Int(1)).unwrap();
+    let tags = vec![
+        encode(def, scnr.clone(), &rec, Region::Metadata).unwrap(),
+        halo2_globals(&matg),
+        LooseTag { key: sheet_key, body: Body::Tree(player_sheet()) },
+        T::new(4).loose(k(b"bipd", r"halo3\mp")),
+    ];
+    let held: BTreeSet<TagKey> = tags.iter().map(|t| t.key.clone()).collect();
+    let set = resolve(vec![Sandbox::parse("cc.sandbox.yaml", HALO3_SANDBOX).unwrap()], &held).unwrap();
+    let mut src = SandboxSource::new(Mem(tags.clone()), set, "cc", scnr, matg.clone()).unwrap();
+    let apart = src.player_numbers_apart().expect("the sandbox names a sheet");
+    assert_eq!(apart.group, FourCC(*b"matg"));
+    assert!(src.keys().contains(&apart));
+
+    let globals = src.read(&matg).unwrap().unwrap();
+    assert_eq!(globals.format(), tags::repo::TagFormat::Halo2, "the level's globals stay Halo 2's");
+    let original = tags.iter().find(|t| t.key == matg).unwrap();
+    let Body::Tree(g) = &globals.body else { panic!("tree") };
+    let Body::Tree(o) = &original.body else { panic!("tree") };
+    assert_eq!(g.nodes[0].bytes.len(), o.nodes[0].bytes.len(), "and their root its size");
+
+    let numbers = src.read(&apart).unwrap().unwrap();
+    assert_eq!(numbers.key, apart);
+    assert_eq!(numbers.format(), tags::repo::TagFormat::Halo3);
+    let Body::Tree(t) = &numbers.body else { panic!("tree") };
+    assert_eq!(t.nodes[0].bytes.len(), 0x304);
+    assert_eq!(f32_at(&t.nodes[0], 0x2ac), 7.5);
+    assert_eq!(src.applied().player_numbers, 0x304 - EXTENSION);
+}
+
 /// A grenade slot the store cannot build whole (its model names a shader the
 /// import never stored: the claymore and firebomb grenades of a store
 /// imported before their shaders were) is emptied and named, so the level

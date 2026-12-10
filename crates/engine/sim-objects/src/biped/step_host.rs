@@ -209,6 +209,9 @@ const DEEP: f32 = 0.03;
 /// and with none kept answers unported to Halo 2's physics. Havok keeps
 /// contact points within its collision tolerance, which is wider than this.
 pub const GROUND_MARGIN: f32 = 0.02;
+/// The least approach (the cosine of the move's direction against a
+/// surface's normal) a sweep takes as a move into the surface.
+const INTO: f32 = 1e-4;
 /// The least a sweep advances along or away from a surface it touches.
 const MIN_ADVANCE: f32 = 0.05;
 /// The rounds a sweep takes before it stops advancing (a move of a metre
@@ -272,7 +275,10 @@ pub async fn sweep_sphere<H: BipedHost>(host: &mut H, start: [f32; 3], delta: [f
             t = (t + MIN_ADVANCE).min(len);
             continue;
         }
-        let into = dot(dir, normal) < 0.0;
+        // A move along a face is not into it: the slide's clip against a
+        // normal a float off unit (0.99999994) leaves a downward hair, and
+        // read as a move into the floor it stopped every walk at 0.
+        let into = dot(dir, normal) < -INTO;
         if into && gap <= TOUCH {
             return Some(RayHit { fraction: t / len, normal });
         }
@@ -1594,8 +1600,13 @@ mod tests {
         assert!(!swept.hits.is_empty(), "the sphere meets the corner");
         let n = swept.hits[0].normal;
         assert!(n[0] < -0.5 && n[1] < 0.0, "pushed back and off the wall: {n:?}");
-        assert!(swept.pill.bottom[0] < 1.0, "it stopped short of the wall's plane: {}", swept.pill.bottom[0]);
-        assert!(swept.pill.bottom[0] > 0.6, "and not far short: {}", swept.pill.bottom[0]);
+        // It slides round the edge: past the wall's plane only once clear of
+        // its face (the centre a radius off the corner).
+        let b = swept.pill.bottom;
+        assert!(b[0] < 1.0 || b[1] < 0.2 - RADIUS + 1e-3, "it did not pass into the wall: {b:?}");
+        let corner = ((b[0] - 1.0).max(0.0).powi(2) + (0.2 - b[1]).max(0.0).powi(2)).sqrt();
+        assert!(b[0] < 1.0 - RADIUS + 0.01 || corner >= RADIUS - 1e-3, "kept a radius off the corner: {b:?}");
+        assert!(b[0] > 0.6, "and not stopped far short: {b:?}");
     }
 
     #[test]
@@ -1620,6 +1631,20 @@ mod tests {
         let moved = slid_over(floor, true, [0.0, 0.0, 0.0], [1.0, 0.0, 0.0]);
         assert!(moved.hits.is_empty(), "{:?}", moved.hits);
         near(moved.pill.bottom[0], 1.0, 1e-5);
+    }
+
+    #[test]
+    fn a_walk_down_into_a_floor_it_rests_on_goes_on_along_it() {
+        // A walk with gravity's pull: the floor takes the downward part and
+        // the rest goes on. Clipping against a normal a float off unit left a
+        // downward hair the sweep read as a move into the floor, stopping
+        // every slide at fraction 0 (riverworld's spawn under halo3).
+        for z in [0.0, 0.001, 0.0137, 0.31] {
+            let floor = vec![([-5.0, -5.0, -1.0], [5.0, 5.0, z])];
+            let origin = [0.3, -0.7, z + pill::SKIN];
+            let moved = slid_over(floor, true, origin, [0.0004, -0.075, -0.0156]);
+            assert!(moved.pill.bottom[1] - (origin[1] + RADIUS * 0.0) < -0.07, "z {z}: it went on: {:?} {:?}", moved.pill.bottom, moved.hits);
+        }
     }
 
     #[test]
