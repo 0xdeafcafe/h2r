@@ -943,7 +943,7 @@ fn a_grenade_slot_the_store_cannot_build_is_dropped_not_the_level() {
     let def = def_of(FourCC(*b"scnr")).unwrap();
     let mut rec = default_record(def);
     rec.set("scenario_type", Val::Int(1)).unwrap();
-    let mut model = T::new(4);
+    let mut model = T::new(8);
     model.reference(0, 0, &shader);
     let tags = vec![
         encode(def, scnr.clone(), &rec, Region::Metadata).unwrap(),
