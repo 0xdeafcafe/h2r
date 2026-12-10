@@ -44,6 +44,9 @@ pub const RUN_ENV: &[&str] = &[
     // Skippable cutscenes skipped as a press of A skips them
     // (game.skip_cutscenes), for gameplay checks past a level's intro.
     "H2_SKIP_CUTSCENES",
+    // The launch's lighting rebuild in a lab run (`on`; lab jobs never
+    // rebuild without it), to time and check it on the playing Mac.
+    "H2_LIGHTING_BACKGROUND_REBUILD",
     // Sim jobs: the warm Z: template and the bots' think mode, for A/B arms.
     "H2_SIM_CACHE_TEMPLATE",
     "H2_BOT_THREADS",
