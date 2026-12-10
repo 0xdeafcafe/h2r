@@ -17,6 +17,7 @@
 //! | `scoreboard` | (optionally) the scoreboard HUD (`nhdt`) a build names in the multiplayer globals ([`crate::sandbox_source`]) |
 //! | `materials` | (optionally) the global materials sheet (`matg`) whose elements a build appends to its globals' materials, ported ([`crate::sandbox_globals::append_materials`]) |
 //! | `damage` | (optionally) the globals sheet (`matg`) whose damage table a build merges into its globals' damage table ([`crate::sandbox_globals::merge_damage_table`]) |
+//! | `player_globals` | (optionally) the globals sheet (`matg`) whose engine extension a build copies into its globals and marks as that game's ([`crate::sandbox_globals::copy_extension`]); the sandbox is not offered while the store lacks it |
 //! | `homes` | (optionally) per facet of the catalogue, the models this sandbox's objects carry that facet for, when more than the sandbox's own ([`crate::facets`]) |
 //! | `donors` | (optionally) per kind (`unit`, `weapon`), the role whose object fills a facet the ladder finds no role or alias for ([`crate::facets`], rung 4) |
 //!
@@ -116,6 +117,8 @@ struct Doc {
     materials: Option<PickDoc>,
     #[serde(default)]
     damage: Option<PickDoc>,
+    #[serde(default)]
+    player_globals: Option<PickDoc>,
     #[serde(default)]
     homes: BTreeMap<String, Vec<Game>>,
     #[serde(default)]
@@ -336,6 +339,14 @@ pub struct Sandbox {
     /// Halo 2's own damage reads this game's armour modifiers. `None`
     /// leaves the level's own table.
     pub damage: Option<TagKey>,
+    /// The globals sheet (`matg`, `h3_convert::player_globals`) whose engine
+    /// extension (the player information, the falling damage effects, the
+    /// grenade slots past Halo 2's and the biped movement table) a build
+    /// copies into its globals, which then carry that game's format: the
+    /// numbers a registered movement step reads from the match's globals
+    /// (docs/games/h3/bipeds.md, "The engine host"). A sandbox that names
+    /// it is not offered while the store lacks the sheet.
+    pub player_globals: Option<TagKey>,
     pub roles: IndexMap<String, Row>,
     pub characters: IndexMap<String, CharRow>,
     pub aliases: BTreeMap<String, String>,
@@ -487,6 +498,10 @@ impl Sandbox {
             Some(p) => Some(sheet("damage", p, "matg", "the damage table sheet is a globals tag")?),
             None => None,
         };
+        let player_globals = match &doc.player_globals {
+            Some(p) => Some(sheet("player_globals", p, "matg", "the player globals sheet is a globals tag")?),
+            None => None,
+        };
         let mut roles = IndexMap::new();
         for (name, r) in &doc.roles {
             let row = format!("roles.{name}");
@@ -578,6 +593,7 @@ impl Sandbox {
             scoreboard,
             materials,
             damage,
+            player_globals,
             roles,
             characters,
             aliases: doc.aliases,
@@ -597,6 +613,9 @@ impl Sandbox {
         ];
         if let Some(k) = &self.player_arms {
             out.push(("player.arms".into(), k.clone()));
+        }
+        if let Some(k) = &self.player_globals {
+            out.push(("player_globals".into(), k.clone()));
         }
         if let Some(e) = &self.player_elite {
             out.push(("player.elite.unit".into(), e.unit.clone()));
@@ -743,7 +762,8 @@ pub struct Resolved {
 /// prefix has no tag in the store is not offered. A role or character row
 /// whose tag the store lacks is dropped and listed in
 /// [`Resolved::unavailable`] (a precision tag the store lacks drops only
-/// the precision). A sandbox whose player unit or arms the store lacks is
+/// the precision). A sandbox whose player unit, arms or player globals
+/// sheet the store lacks is
 /// not offered either: each such row is in [`Resolved::unavailable`], and
 /// the other sandboxes of the set resolve as before. An Elite (unit and
 /// arms, `player.elite`) the store lacks either half of is dropped whole,
@@ -777,6 +797,7 @@ pub fn resolve(set: Vec<Sandbox>, store: &dyn Store) -> Result<Resolved, Error> 
             ("player.multiplayer", Some(&s.player_multiplayer)),
             ("player.campaign", Some(&s.player_campaign)),
             ("player.arms", s.player_arms.as_ref()),
+            ("player_globals", s.player_globals.as_ref()),
         ]
         .into_iter()
         .filter_map(|(row, k)| Some((row, k?)))
@@ -974,6 +995,9 @@ impl Resolved {
             // Halo 3's damage table: how damage reads armour, as the
             // health model, follows the gameplay axis.
             damage: gameplay.damage.clone(),
+            // The player numbers a registered movement step reads follow
+            // the gameplay axis, as the movement model does.
+            player_globals: gameplay.player_globals.clone(),
             player_multiplayer: bipeds.player_multiplayer.clone(),
             player_campaign: bipeds.player_campaign.clone(),
             player_arms: weapons.player_arms.clone(),

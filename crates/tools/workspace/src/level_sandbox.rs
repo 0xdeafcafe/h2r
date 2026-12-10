@@ -74,7 +74,7 @@ pub use vfs::level_map::NATIVE;
 
 /// The version of this build's own steps (the swaps, the per-build parts):
 /// part of every built image's id.
-pub const SANDBOX_BUILD_VERSION: u32 = 8;
+pub const SANDBOX_BUILD_VERSION: u32 = 9;
 /// Extension of an image's entry.
 pub const ENTRY_EXT: &str = "entry";
 
@@ -557,6 +557,42 @@ pub fn file_size_limit(level: &LevelRef) -> Option<u64> {
         .then_some(u64::from(map::writer::NATIVE_CAMPAIGN_FILE_LIMIT))
 }
 
+/// The variants a level of another game reads of `game`'s own tags (the
+/// keys under its prefix), where its entry names none
+/// (docs/games/h1/asset-store.md, "Build on load").
+///
+/// A key's main file is the first import's copy, and a level that converts
+/// it differently (each Halo 3 level's animation graphs, HUDs and
+/// materials) names its own variant in its entry. A level of another game
+/// (a Halo 1 level under the Halo 3 sandbox, a retail Halo 2 level) names
+/// none of them, and its build would read the first import's copy of every
+/// tag the sandbox places: a copy the importer has long since replaced in
+/// every level of the game (the Spartan's one-resource graph the animation
+/// cache cannot hold, a HUD laid out before the frame's scale). Each key is
+/// read at the variant of the first level of `game` that names it, the
+/// levels in order of how many keys under the prefix they name (the most
+/// complete conversion first), then by stem. `own` (the level's variants)
+/// wins.
+pub fn foreign_variants(
+    store: &Path,
+    game: h1_store::key::Game,
+    own: &BTreeMap<TagKey, String>,
+) -> BTreeMap<TagKey, String> {
+    let prefix = game.prefix();
+    let named = |e: &h1_store::LevelEntry| e.variants.keys().filter(|k| k.path.starts_with(prefix)).count();
+    let mut entries = h1_store::LevelEntry::list_in(game, store);
+    entries.sort_by(|a, b| named(b).cmp(&named(a)).then_with(|| a.stem.cmp(&b.stem)));
+    let mut out = BTreeMap::new();
+    for e in entries {
+        for (k, v) in e.variants {
+            if k.path.starts_with(prefix) && !own.contains_key(&k) {
+                out.entry(k).or_insert(v);
+            }
+        }
+    }
+    out
+}
+
 /// Build `level` under sandbox `target` of `set` from the store's tags.
 /// The map is not kept: [`assemble_sandbox`] keeps it as an image.
 pub fn build_file(
@@ -592,9 +628,17 @@ pub fn build_file(
             roots.push(picture);
         }
     }
-    let variants = level.variants.clone();
+    let mut variants = level.variants.clone();
+    let games = set.games_of(&Mix::parse(target).map_err(|e| fail(&e))?);
+    let mut foreign = 0;
+    for game in games.into_iter().filter(|g| level.game != Some(*g)) {
+        for (k, v) in foreign_variants(store, game, &variants) {
+            variants.insert(k, v);
+            foreign += 1;
+        }
+    }
     let mut view;
-    let inner: &mut dyn TagSource = if level.halo1.is_some() {
+    let inner: &mut dyn TagSource = if level.halo1.is_some() || foreign > 0 {
         view = h1_store::View::new(&mut repo, &variants);
         &mut view
     } else {
