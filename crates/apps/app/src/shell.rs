@@ -24,6 +24,7 @@ use crate::keymap::{self, Shortcut};
 use crate::lifecycle::Lifecycle;
 use crate::menu_overlay::{self, MenuRenderer};
 use crate::overlay::marks::{MarkFrameStatus, MarkRenderer};
+use gfx::world_lines::TrisLayer;
 use crate::overlay::{EditorPlateRenderer, OverlayRenderer};
 use crate::pacing::{PaceStats, Pacer, ShownSpread, WindowedRate};
 use crate::scale::Viewport;
@@ -635,6 +636,10 @@ impl Shell {
                 let mut drawn_generation = None;
                 if let Some(marks) = frame.marks.marks() {
                     g.marks.begin();
+                    // Fills under the lines, glyphs over them.
+                    marks.visit_tris(now, TrisLayer::Fill, &mut |cameras, tris| {
+                        g.marks.push_tris(&tris, cameras, viewport, g.surface.size());
+                    });
                     let shown = marks.visit(now, &mut |cameras, mark| {
                         if probing && anchors.len() < gfx::world_lines::probe::ANCHORS {
                             anchors.push(crate::overlay::marks::anchor_pixels(
@@ -644,6 +649,9 @@ impl Shell {
                             ));
                         }
                         g.marks.push(&mark, cameras, viewport, g.surface.size());
+                    });
+                    marks.visit_tris(now, TrisLayer::Glyph, &mut |cameras, tris| {
+                        g.marks.push_tris(&tris, cameras, viewport, g.surface.size());
                     });
                     marks.visit_hud(now, &mut |mark| {
                         g.marks.push_hud(&mark, viewport, g.surface.size());

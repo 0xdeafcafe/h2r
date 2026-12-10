@@ -460,6 +460,9 @@ pub struct Bridge {
     /// The gizmo the Game panel drew, for the game to draw
     /// (`play::presence::gizmo`).
     pub(crate) gizmo: super::presence::gizmo::Published,
+    /// The placements' markers the Game panel made, for the game to draw
+    /// (`play::presence::placements`).
+    pub(crate) placements: super::presence::placements::Published,
     /// What the own game was told of the View menu's Shading (`play::shading`).
     pub shading: super::shading::Sync,
     /// What the game was told of the sky choice and clouds (`play::env_sync`).
@@ -550,6 +553,7 @@ impl Default for Bridge {
             modes: Default::default(),
             overlays: Default::default(),
             gizmo: Default::default(),
+            placements: Default::default(),
             shading: Default::default(),
             env: Default::default(),
             pane: Default::default(),

@@ -676,3 +676,84 @@ fn a_bad_gizmo_refuses_the_set_and_leaves_the_last_one_held() {
     let unknown = rig.call(method::MARKS, json!({"marks": [gizmo_mark("scale", json!({"hot": "w"}))]}));
     assert_eq!(unknown["error"]["code"], code::INVALID_PARAMS, "{unknown}");
 }
+
+fn placements_mark(rev: u64, with_geometry: bool) -> Value {
+    let mut placements = json!({"rev": rev});
+    if with_geometry {
+        placements["geometry"] = json!({
+            "fills": [],
+            "wires": [{"color": [1.0, 0.0, 0.0], "alpha": 1.0, "width": 2.0,
+                       "segments": [[[0.0, 0.0, 0.0], [1.0, 0.0, 0.0]]]}],
+            "glyphs": [[0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0, 1.0, 1.0, 1.0],
+                       [1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0, 1.0, 1.0, 1.0],
+                       [0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 1.0, 1.0, 1.0]]
+        });
+    }
+    json!({"placements": placements, "color": [1.0, 1.0, 1.0]})
+}
+
+#[test]
+fn placements_are_held_by_revision_and_a_set_with_the_revision_alone_keeps_them() {
+    let mut rig = SceneRig::new(true);
+    // A revision the game does not hold is refused by index, and holds nothing.
+    let reply = rig.call(method::MARKS, json!({"marks": [placements_mark(3, false)]}));
+    assert_eq!(reply["result"]["held"], 0, "{reply}");
+    assert_eq!(reply["result"]["refused"][0]["index"], 0);
+    assert!(reply["result"]["refused"][0]["why"].as_str().unwrap().contains("not held"));
+    assert!(rig.capture().is_none());
+
+    let reply = rig.call(method::MARKS, json!({"marks": [placements_mark(3, true)]}));
+    assert_eq!(reply["result"]["held"], 1, "{reply}");
+    assert_eq!(reply["result"]["refused"], json!([]));
+    assert_eq!(rig.game.reads, 0, "placements read no object");
+    let first = rig.capture().unwrap();
+    let placed = first.placed.as_ref().expect("the frame carries the placements");
+    assert_eq!((placed.rev, placed.geometry.glyphs.len()), (3, 3));
+    assert!(first.shapes.is_empty(), "they are not line shapes");
+    assert!(rig.link.frame_mark_deadline(&first, || rig.now()).is_some(), "a frame of placements alone is live");
+
+    // The renewal names the revision alone: the same geometry, the same lease.
+    let reply = rig.call(method::MARKS, json!({"marks": [placements_mark(3, false)]}));
+    assert_eq!(reply["result"]["held"], 1, "{reply}");
+    let again = rig.capture().unwrap();
+    assert_eq!(again.generation(), first.generation(), "a renewal is not a new set");
+    assert!(Arc::ptr_eq(again.placed.as_ref().unwrap(), first.placed.as_ref().unwrap()));
+
+    // Another revision's geometry replaces it; the old revision is no longer held.
+    rig.call(method::MARKS, json!({"marks": [placements_mark(4, true)]}));
+    assert_ne!(rig.capture().unwrap().generation(), first.generation());
+    let old = rig.call(method::MARKS, json!({"marks": [placements_mark(3, false)]}));
+    assert_eq!(old["result"]["held"], 0, "{old}");
+}
+
+#[test]
+fn placements_ride_with_the_selection_marks_and_clear_with_the_set() {
+    let mut rig = SceneRig::new(true);
+    let reply = rig.call(method::MARKS, json!({
+        "marks": [placements_mark(1, true), {"point": [1, 2, 3], "color": [1, 1, 0]}]
+    }));
+    assert_eq!(reply["result"]["held"], 2, "{reply}");
+    let frame = rig.capture().unwrap();
+    assert_eq!((frame.shapes.len(), frame.placed.is_some()), (1, true));
+    // A set without the entry draws none of them, though the game still holds the geometry.
+    rig.call(method::MARKS, point_set());
+    assert!(rig.capture().unwrap().placed.is_none());
+    let back = rig.call(method::MARKS, json!({"marks": [placements_mark(1, false)]}));
+    assert_eq!(back["result"]["held"], 1, "{back}");
+    assert!(rig.capture().unwrap().placed.is_some());
+    rig.call(method::MARKS, json!({"marks": []}));
+    assert!(rig.capture().is_none());
+}
+
+#[test]
+fn a_bad_or_doubled_placements_mark_refuses_the_set() {
+    let mut rig = SceneRig::new(true);
+    rig.call(method::MARKS, point_set());
+    let mut bad = placements_mark(1, true);
+    bad["placements"]["geometry"]["glyphs"].as_array_mut().unwrap().pop();
+    let reply = rig.call(method::MARKS, json!({"marks": [bad]}));
+    assert_eq!(reply["error"]["code"], code::INVALID_PARAMS, "{reply}");
+    let reply = rig.call(method::MARKS, json!({"marks": [placements_mark(1, true), placements_mark(2, true)]}));
+    assert_eq!(reply["error"]["code"], code::INVALID_PARAMS, "{reply}");
+    assert!(rig.capture().unwrap().placed.is_none(), "the last good set is still held");
+}

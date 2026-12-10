@@ -385,6 +385,35 @@ pub enum HudMark<'a> {
     },
 }
 
+/// One vertex of a [`WorldTris`] triangle: position (3), centre (3),
+/// colour (3) and straight alpha (1). The vertex is pushed out from its
+/// centre as the triangle's glyph grows with the eye's distance
+/// ([`GLYPH_NATIVE_DISTANCE`]); a vertex that keeps its size has its
+/// position as its centre.
+pub type WorldVertex = [f32; 10];
+
+/// Beyond this distance from the eye (world units), a glyph grows with
+/// distance so it keeps its size on screen: the placement glyphs' rule
+/// (`scenario_edit::geometry::GLYPH_NATIVE_DISTANCE`).
+pub const GLYPH_NATIVE_DISTANCE: f32 = 40.0;
+
+/// Which draw order a [`WorldTris`] belongs to: fills go under the world
+/// lines, glyphs over them.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum TrisLayer {
+    Fill,
+    Glyph,
+}
+
+/// A list of world-space triangles (three [`WorldVertex`] each), filled
+/// flat and alpha-blended with each vertex's colour. The editor's
+/// placement markers use them (`ImageMarks::tris`).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct WorldTris<'a> {
+    pub vertices: &'a [WorldVertex],
+    pub layer: TrisLayer,
+}
+
 /// How long a sample can appear when its image is shown again.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ImageValidity {
@@ -416,6 +445,10 @@ pub trait ImageMarks: Debug + Send + Sync {
     /// Marks in the view's HUD space ([`HudMark`]), drawn after the world
     /// lines. Most sources have none.
     fn hud(&self, _now: &dyn Fn() -> Instant, _visitor: &mut dyn FnMut(HudMark<'_>)) {}
+
+    /// World-space triangles ([`WorldTris`]): fills drawn under this
+    /// sample's lines and glyphs over them. Most sources have none.
+    fn tris(&self, _visitor: &mut dyn FnMut(WorldTris<'_>)) {}
 }
 
 #[derive(Debug, Default)]
@@ -463,6 +496,25 @@ impl ImageSamples {
             shown.editor_generation = Some(generation);
         }
         shown
+    }
+
+    /// Every visible producer's world triangles of `layer`
+    /// ([`ImageMarks::tris`]), the editor's too.
+    pub fn visit_tris(
+        &self,
+        now: &dyn Fn() -> Instant,
+        layer: TrisLayer,
+        visitor: &mut dyn FnMut(WorldTris<'_>),
+    ) {
+        for sample in self.sources.iter().chain(self.editor.iter()) {
+            if sample.validity(now).is_some() {
+                sample.tris(&mut |tris| {
+                    if tris.layer == layer {
+                        visitor(tris);
+                    }
+                });
+            }
+        }
     }
 
     /// Draws every visible source's HUD-space marks ([`ImageMarks::hud`]).
@@ -617,6 +669,31 @@ mod tests {
         plain.sources.push(Arc::new(Plain));
         plain.visit_hud(&Instant::now, &mut |_| n += 1);
         assert_eq!(n, 1);
+    }
+
+    #[test]
+    fn world_triangles_come_from_visible_producers_of_the_layer_asked() {
+        #[derive(Debug)]
+        struct Placed(bool);
+        const VERTICES: [WorldVertex; 3] = [[0.0; 10]; 3];
+        impl ImageMarks for Placed {
+            fn validity(&self, _now: &dyn Fn() -> Instant) -> Option<ImageValidity> {
+                self.0.then_some(ImageValidity::Image)
+            }
+            fn lines(&self, _visitor: &mut dyn FnMut(WorldLine<'_>)) {}
+            fn tris(&self, visitor: &mut dyn FnMut(WorldTris<'_>)) {
+                for layer in [TrisLayer::Fill, TrisLayer::Glyph] {
+                    visitor(WorldTris { vertices: &VERTICES, layer });
+                }
+            }
+        }
+        let mut samples = ImageSamples::default();
+        samples.editor = Some(Arc::new(Placed(true)));
+        samples.sources.push(Arc::new(Placed(false)));
+        let (mut fills, mut glyphs) = (0, 0);
+        samples.visit_tris(&Instant::now, TrisLayer::Fill, &mut |_| fills += 1);
+        samples.visit_tris(&Instant::now, TrisLayer::Glyph, &mut |_| glyphs += 1);
+        assert_eq!((fills, glyphs), (1, 1), "the editor's sample counts, a hidden one does not");
     }
 
     #[test]

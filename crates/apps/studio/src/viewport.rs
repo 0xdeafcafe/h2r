@@ -587,8 +587,15 @@ impl ViewportView {
             spots_overlay::overlay(ui, app, &drawn_by, rect);
             encounters::overlay(ui, app, &drawn_by, rect);
             game_setup::overlay(ui, app, &drawn_by, rect);
+            // The game draws the markers and volumes once it holds them
+            // (`play::presence::placements`); until then these are Studio's.
+            self.picture_marks.set_game_draws(app.pairing.placements.drawn_by_game());
             self.picture_marks.draw(ui, app, &drawn_by, rect, labelled)
         };
+        // Say what the markers are, for the game to draw.
+        if let Some(placed) = self.picture_marks.placed() {
+            app.pairing.placements.show(placed, std::time::Instant::now());
+        }
 
         self.gizmo_seen = None;
         let (over_gizmo, using_gizmo) = self.gizmo(ui, app, &drawn_by, origin, size);

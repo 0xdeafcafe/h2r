@@ -230,7 +230,7 @@ fn install_with_clock(
 mod gizmo;
 mod scene;
 pub(crate) use scene::MarkObserver;
-pub use scene::{Emphasis, MarkAvailability, MarkFrame, MarkShape, install_scene};
+pub use scene::{Emphasis, MarkAvailability, MarkFrame, MarkShape, Placed, install_scene};
 
 #[cfg(test)]
 mod tests;
