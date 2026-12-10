@@ -54,10 +54,14 @@ impl MovementStep for Halo3Movement {
         if h3.get(object).is_none() {
             h3.create(object, TagFormat::Halo3);
         }
+        let before = motion;
         let answer = match &contacts {
             Some(c) => h3.step_contacts(object, &mut motion, &bipd, c),
             None => h3.step_with(object, &mut motion, &bipd),
         };
+        let mode = h3.get(object).map(|o| o.mode);
+        let after = if answer == Some(Step::Ran) { motion } else { before };
+        h3.set_trace(object, crate::trace::of(&before, &after, answer, mode, &crate::ground::Numbers::of(&bipd)));
         if answer == Some(Step::Ran) {
             host.set_motion(object, &motion);
         }
