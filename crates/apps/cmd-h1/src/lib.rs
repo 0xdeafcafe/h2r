@@ -28,6 +28,7 @@ pub mod h1_store_import;
 pub mod h3_store_console;
 #[cfg(feature = "desktop")]
 pub mod h3_store_glyphs;
+#[cfg(feature = "desktop")]
 pub mod h3_store_hud;
 #[cfg(feature = "desktop")]
 pub mod h3_store_import;
