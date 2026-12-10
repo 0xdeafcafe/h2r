@@ -624,8 +624,9 @@ impl Volumes {
             crate::atmosphere::tint(sun, sun)
         };
         let then = noon.unwrap_or(tint.to_sun);
+        let cut_sun = crate::sky_bodies::bodies_cut_sun(crate::sun_live::day_hours());
         let mut block: ApplyBlock = volumes::apply_block(&w.lens, w.far, w.rect, None, 0, Some(&tint));
-        block.bodies = crate::sky_bodies::rows(&bodies, crate::sky_bodies::SPACE_LIGHT, tint.light, then, &self.paint.wear);
+        block.bodies = crate::sky_bodies::rows(&bodies, crate::sky_bodies::SPACE_LIGHT, tint.light, then, &self.paint.wear, cut_sun);
         let bytes = bytemuck::bytes_of(&block);
         let (src, src_at) = stage(bytes);
         let (dst, len) = (self.sky_block.clone(), bytes.len() as u64);
@@ -885,7 +886,7 @@ impl Volumes {
             // The sun the paint was painted under; the live one (the paint
             // as painted) before the frame has noted the tag's.
             let noon = crate::sky_bodies::noon_now().unwrap_or(t.to_sun);
-            apply_block.bodies = crate::sky_bodies::rows(&bodies, crate::sky_bodies::SPACE_LIGHT, t.light, noon, &self.paint.wear);
+            apply_block.bodies = crate::sky_bodies::rows(&bodies, crate::sky_bodies::SPACE_LIGHT, t.light, noon, &self.paint.wear, crate::sky_bodies::bodies_cut_sun(crate::sun_live::day_hours()));
         }
         let bytes = bytemuck::bytes_of(&apply_block);
         let (src, src_at) = stage(bytes);
@@ -1190,7 +1191,7 @@ mod tests {
             far: 1000.0,
         };
         let mut block = volumes::apply_block(&camera, 1000.0, [0.0, 0.0, EDGE as f32, EDGE as f32], None, 0, Some(&tint));
-        block.bodies = crate::sky_bodies::rows(bodies, crate::sky_bodies::SPACE_LIGHT, tint.light, sun, &painted.wear);
+        block.bodies = crate::sky_bodies::rows(bodies, crate::sky_bodies::SPACE_LIGHT, tint.light, sun, &painted.wear, true);
         let uniform = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
             label: Some("volumes test block"),
             contents: bytemuck::bytes_of(&block),

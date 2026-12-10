@@ -13,6 +13,7 @@
 //! it lies over the painted sky (docs/engine/native-render/notes/2026-12-07-3d-sky.md).
 
 use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 
 use frame_scene::{FrameScene, Light, ViewKind};
 use frame_types::{Slot, SlotAt};
@@ -135,20 +136,24 @@ pub(crate) fn plan(ops: &[FrameOp], cameras: &Cameras, scene: &Arc<FrameScene>, 
         let sky_at = skies.iter().find(|(_, v)| *v == view).map(|&(i, _)| i);
         // The bodies after the sky, under the fog, in the frame's tint and
         // sun (`live`) when the air draws too.
+        // Whether the early stage drew its bodies this frame: with nothing
+        // noted yet (the first frame of a map, before the world stage has
+        // noted the sun) it draws none, and the view's air then draws them.
+        let drew = Arc::new(AtomicBool::new(false));
         if let Some(at) = sky_at {
-            let early = VolumesStage { view, camera, rect, cut, lights: Vec::new(), planar, sky_only: true, live: !sky_only, early_sky: false };
+            let early = VolumesStage { view, camera, rect, cut, lights: Vec::new(), planar, sky_only: true, live: !sky_only, early_sky: false, early_drew: Some(drew.clone()) };
             out.push((at, SlotAt { slot: Slot::AfterLights, view }, Box::new(early)));
         }
         if sky_only {
             // No sky stage: the bodies go with the air's anchor.
             if sky_at.is_none() {
-                let late = VolumesStage { view, camera, rect, cut, lights, planar, sky_only: true, live: false, early_sky: false };
+                let late = VolumesStage { view, camera, rect, cut, lights, planar, sky_only: true, live: false, early_sky: false, early_drew: None };
                 out.push((index, SlotAt { slot: Slot::AfterLights, view }, Box::new(late)));
             }
             continue;
         }
         crate::volumes::note_planned(view);
-        let main = VolumesStage { view, camera, rect, cut, lights, planar, sky_only: false, live: true, early_sky: sky_at.is_some() };
+        let main = VolumesStage { view, camera, rect, cut, lights, planar, sky_only: false, live: true, early_sky: sky_at.is_some(), early_drew: sky_at.map(|_| drew.clone()) };
         out.push((index, SlotAt { slot: Slot::AfterLights, view }, Box::new(main)));
     }
     out
@@ -171,6 +176,10 @@ struct VolumesStage {
     live: bool,
     /// The bodies and the tint already drew after the sky.
     early_sky: bool,
+    /// The flag the sky-only stage sets when it drew its bodies; the air's
+    /// stage reads it, so a frame whose early stage drew nothing is not left
+    /// without bodies. `None` for a stage with no early partner.
+    early_drew: Option<Arc<AtomicBool>>,
 }
 
 impl Stage for VolumesStage {
@@ -205,7 +214,7 @@ impl Stage for VolumesStage {
             cut: self.cut,
             lights: &self.lights,
             planar: self.planar,
-            early_sky: self.early_sky,
+            early_sky: self.early_sky && self.early_drew.as_ref().is_none_or(|d| d.load(Ordering::Relaxed)),
         };
         // The blocks are staged in the submission's upload ring and copied
         // in by the commands, ahead of the passes.
@@ -214,6 +223,9 @@ impl Stage for VolumesStage {
             let Some(commands) = volumes.encode_sky(&t.device, &work, &stage, self.live) else {
                 return StageWork::Encoded(nothing());
             };
+            if let Some(drew) = &self.early_drew {
+                drew.store(true, Ordering::Relaxed);
+            }
             return StageWork::Encoded(ExternalEncoded { ranges: 0, draws: 2, passes: 1, commands });
         }
         let Some((commands, builds)) = volumes.encode(&t.device, &work, &stage) else {
