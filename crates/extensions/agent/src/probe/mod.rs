@@ -125,7 +125,7 @@ fn move_state(m: &dyn GuestMemory, body: u32, handle: u32) -> Result<Value, RpcE
         row["slide"] = json!({
             "delta": slide.delta,
             "travelled": slide.travelled,
-            "hits": slide.hits.iter().map(|(n, f)| json!({"normal": n, "fraction": f})).collect::<Vec<_>>(),
+            "hits": slide.hits.iter().map(|h| hit_json(m, h)).collect::<Vec<_>>(),
             "velocity_in": slide.velocity_in,
             "velocity_out": slide.velocity_out,
         });
@@ -223,6 +223,28 @@ fn own_clip_name(m: &dyn GuestMemory, manager: u32, graph_word: u16, index: u16)
     }
     let id = m.u32(first + index as u32 * ANIMATION_SIZE).map_err(fault)?;
     Ok(string_id_json(id))
+}
+
+/// A slide hit as JSON: `normal`, `fraction` and, when the move was cut
+/// short, `source`: `"structure"`, or the object's `handle`, `type` and
+/// `definition` (the tag datum), or `null` when it could not be told.
+fn hit_json(m: &dyn GuestMemory, h: &sim_objects::biped::step_host::SlideHit) -> Value {
+    use guest_layout::{DatumHandle, view::objects};
+    use sim_objects::biped::step_host::HitSource;
+    let source = match h.source {
+        None => Value::Null,
+        Some(HitSource::Structure) => json!("structure"),
+        Some(HitSource::Object(handle)) => {
+            let found = objects::get(m, DatumHandle(handle)).ok().flatten();
+            let definition = found.and_then(|(_, b)| m.u32(b.addr + sim_objects::ObjectCore::DEFINITION.offset).ok());
+            json!({
+                "object": format!("{handle:08x}"),
+                "type": found.map(|(k, _)| k),
+                "definition": definition.map(|d| format!("{d:08x}")),
+            })
+        }
+    };
+    json!({"normal": h.normal, "fraction": h.fraction, "source": source})
 }
 
 /// The objects attached to the biped (its children, in the order the object
