@@ -55,6 +55,7 @@ pub fn install() {
     crate::render_pick::install();
     crate::render_lights::install();
     crate::render_flares::install();
+    crate::render_first_person::install();
     crate::render_effects::install();
     crate::render_target::install();
 }

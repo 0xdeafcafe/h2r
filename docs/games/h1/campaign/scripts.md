@@ -200,7 +200,7 @@ reach, each read against its retail evaluator
 |---|---|---|
 | `recording_play`, `_and_delete`, `_and_hover` (138-140) | `0x2a2ce0`, `0x2a2d40`, `0x2a2da0` | guest call: the recording player `0x1fb360` with the flag 0, 8 or `0x10` |
 | `recording_time` (142) | `0x2a2e50` | guest call `0x1fb4c0` |
-| `unit_enter_vehicle` (216), `unit_close` (195), `vehicle_hover` (621) | `0x2a3ad0`, `0x2a32e0`, `0x2aa480` | guest calls `0x11ade0`, `0x11a910`, `0xf0fd0` |
+| `unit_enter_vehicle` (216), `unit_open` (194), `unit_close` (195), `vehicle_hover` (621) | `0x2a3ad0`, `0x2a32a0`, `0x2a32e0`, `0x2aa480` | guest calls `0x11ade0`, `0x11a8c0`, `0x11a910`, `0xf0fd0` |
 | `object_beautify` (93), `scenery_animation_start` (184), `game_all_quiet` (587) | `0x2a2190`, `0x2a2fd0`, `0x2a9c10` | guest calls `0xbc100`, `0x10a660`, `0x225fe0` |
 | `hud_set_help_text`, `hud_set_objective_text` (665, 666) | `0x2aae40`, `0x2aae90` | guest calls `0x24c831`, `0x24c878` |
 | `unit_custom_animation_at_frame` (206) | `0x2a3740` | guest call `0x11b4a0` (`sim_script::natives::hand_calls`) |

@@ -16,6 +16,7 @@
 mod gpu;
 mod render;
 mod render_effects;
+mod render_first_person;
 mod render_flares;
 pub mod compare;
 pub mod frame_graph;
@@ -23,6 +24,7 @@ pub mod frame_graph;
 pub use gpu::*;
 pub use render::*;
 pub use render_effects::*;
+pub use render_first_person::*;
 pub use render_flares::*;
 
 /// The `render.*` method names, `profile.gpu` and `head.testcard`.
@@ -106,6 +108,11 @@ pub mod method {
     /// counts and what the view's last flare pass made of it
     /// ([`crate::RenderFlaresParams`], [`crate::RenderFlares`]).
     pub const RENDER_FLARES: &str = "render.flares";
+    /// What the native first-person draw holds now: each instance's object,
+    /// definition and render model with its load state, its parts and
+    /// sections, and why nothing drew when nothing did
+    /// ([`crate::RenderFirstPerson`]; no params).
+    pub const RENDER_FIRST_PERSON: &str = "render.first_person";
     /// The last sealed frame's contrail ribbons, effect quads, billboards
     /// and weather plates, each with its material and first vertex
     /// ([`crate::RenderEffectsParams`], [`crate::RenderEffects`]).

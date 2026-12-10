@@ -153,24 +153,29 @@ pub fn active_map_file(
     map_file_at(vfs, &name, slot.as_deref())
 }
 
-/// The loaded map's bytes as the VFS serves them, by the same slot and
-/// header name as [`active_map_file`]: a host region, or where the map has
-/// none, the bytes a rewrite holds or a store level's image streams
+/// The loaded map's bytes as the VFS serves them: the cache slot's file
+/// first (the file the game copied the level from, so a reload or a sandbox
+/// names its own copy), else the header's name; a host region, or where the
+/// map has none, the bytes a rewrite holds or a store level's image streams
 /// (docs/games/h1/asset-store.md, "Build on load"). The agent's tag names
-/// are read from these (`hot_glue::map_tags`).
-pub fn active_map_bytes(
-    vfs: &mut vfs::Vfs,
-    guest: &runtime::Guest,
-    binding: Option<&vfs::MapRebind>,
-) -> Option<vfs::FileSource> {
-    let name = crate::telemetry::loaded_map_name(guest).ok()?;
-    if name.is_empty() {
+/// (`hot_glue::map_tags`) and the simulation's (`loaded_map::publish_tags`)
+/// are read from these, so the two agree.
+pub fn active_map_bytes(vfs: &mut vfs::Vfs, guest: &runtime::Guest) -> Option<vfs::FileSource> {
+    let name = crate::telemetry::loaded_map_name(guest).unwrap_or_default();
+    bytes_named(vfs, &name, crate::map_slots::active_file(guest))
+}
+
+/// [`active_map_bytes`] over any view of guest memory.
+pub fn active_map_bytes_of(vfs: &mut vfs::Vfs, m: &dyn guest_layout::GuestMemory) -> Option<vfs::FileSource> {
+    let name = crate::health::loaded_map_name(m).unwrap_or_default();
+    bytes_named(vfs, &name, crate::map_slots::active_file(&crate::layout_glue::ReadGm(m)))
+}
+
+fn bytes_named(vfs: &mut vfs::Vfs, name: &str, slot: Option<String>) -> Option<vfs::FileSource> {
+    if name.is_empty() && slot.is_none() {
         return None;
     }
-    let slot = binding
-        .filter(|b| b.has_ever_bound())
-        .and_then(|_| crate::map_slots::active_file(guest));
-    map_source(vfs, &name, slot.as_deref())
+    map_source(vfs, name, slot.as_deref())
 }
 
 /// A seekable reader of a map's bytes, whatever serves them.
@@ -784,10 +789,36 @@ pub mod tests {
         guest.map_zeroed(name & !0xfff, 0x1000, runtime::guest::Permissions::RW).unwrap();
         guest.write_bytes(name, b"level\0", 1).unwrap();
         assert!(active_map_file(&mut v, &guest, None).is_none());
-        let source = active_map_bytes(&mut v, &guest, None).unwrap();
+        let source = active_map_bytes(&mut v, &guest).unwrap();
         assert!(matches!(source, vfs::FileSource::Memory(_)));
         let names = hot_tags::Names::from_map(&open_source(source).unwrap()).unwrap();
         assert_eq!(names.name(names.scenario), Some("test"));
+    }
+
+    /// The simulation's tag names read the same bytes as the agent's, by
+    /// any view of the guest, with or without an editor binding: the cache
+    /// slot's file first, else the header's name.
+    #[test]
+    fn the_simulations_tag_names_and_the_agents_read_the_same_bytes() {
+        use crate::map_slots::{CURRENT, HEADER, PATH, RECORDS, STRIDE};
+        let t = Temp::new();
+        let cfg = vfs::Config::new(t.0.join("data"), 0x4D530064);
+        let mut v = mount(cfg, &iso(&t), Some(Maps), None).unwrap();
+        let mut guest = runtime::Guest::new();
+        let name = crate::health::CACHE_MAP_NAME;
+        guest.map_zeroed(name & !0xfff, 0x1000, runtime::guest::Permissions::RW).unwrap();
+        guest.write_bytes(name, b"stale\0", 1).unwrap();
+        // A slot naming the level, the header still on the last map's name.
+        guest.map_zeroed(RECORDS & !0xfff, 0x3000, runtime::guest::Permissions::RW).unwrap();
+        guest.map_zeroed(CURRENT & !0xfff, 0x1000, runtime::guest::Permissions::RW).unwrap();
+        guest.write_bytes(CURRENT, &3u32.to_le_bytes(), 1).unwrap();
+        guest.write_bytes(RECORDS + 3 * STRIDE + HEADER + PATH, b"d:\\maps\\level.map\0", 1).unwrap();
+        let by_slot = active_map_bytes_of(&mut v, &guest).unwrap();
+        assert!(matches!(by_slot, vfs::FileSource::Memory(_)));
+        let names = |s| hot_tags::Names::from_map(&open_source(s).unwrap()).unwrap();
+        let (a, b) = (names(by_slot), names(active_map_bytes(&mut v, &guest).unwrap()));
+        assert_eq!(a.name(a.scenario), Some("test"));
+        assert_eq!(b.name(b.scenario), Some("test"));
     }
 
     /// A store level's image is served as a stream over its skeleton and

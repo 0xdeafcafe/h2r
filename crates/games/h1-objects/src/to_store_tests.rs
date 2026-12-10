@@ -389,3 +389,47 @@ fn a_nodeless_graph_is_stored_by_the_object_stage() {
         ["halo1\\vehicles\\warthog\\warthog.mode"]
     );
 }
+
+/// A bitmap the converter derived (a campaign unit HUD's `<name>_alpha_<aa>`
+/// sprites) has no Halo 1 bitmap of its name, so no asset converter stores
+/// it: the object stage stores it with the HUD that names it. One nothing
+/// stored names stays out.
+#[test]
+fn a_derived_bitmap_is_stored_with_the_hud_that_names_it() {
+    let b = base();
+    let h = h1();
+    let name = h.tags().iter().find(|t| !t.name.is_empty()).unwrap().name.clone();
+    assert!(h.find(h1_map::Group::new(b"bitm"), &format!("{name}_alpha_a0")).is_none());
+    let tree = Tree {
+        tags: vec![
+            (name.clone(), converted(b"nhdt", |r| {
+                r.tag_ref(0, local(1));
+            })),
+            (format!("{name}_alpha_a0"), converted(b"bitm", |_| {})),
+            (format!("{name}_meter"), converted(b"bitm", |_| {})),
+        ],
+        ..Tree::default()
+    };
+    let dir = tempfile::tempdir().unwrap();
+    let mut store = Store::open(dir.path()).unwrap();
+    let report = put_tree(
+        &h,
+        &b,
+        &mut Fixed,
+        &mut store,
+        &src(h1_store::SourceKind::Disc, "mapx"),
+        &[],
+        &[],
+        None,
+        tree,
+    )
+    .unwrap();
+    let key = |suffix: &str, g: &[u8; 4]| {
+        key::key(FourCC(*g), &format!("{name}{suffix}").to_ascii_lowercase()).unwrap()
+    };
+    let alpha = key("_alpha_a0", b"bitm");
+    let stored: Vec<&TagKey> = report.tags.iter().map(|(k, _)| k).collect();
+    assert!(stored.contains(&&alpha), "{stored:?}");
+    assert!(!stored.contains(&&key("_meter", b"bitm")), "{stored:?}");
+    assert!(store.keys().any(|k| *k == alpha));
+}

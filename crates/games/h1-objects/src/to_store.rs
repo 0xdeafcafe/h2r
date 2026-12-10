@@ -8,6 +8,7 @@
 //! |---|---|
 //! | a tree tag of an object group (`weap`, `proj`, `eqip`, `bipd`, `vehi`, `hlmt`, `coll`, `phmo`, `effe`, `jpt!`, particles, HUD, ...) | `halo1\<Halo 1 path>.<group>`, one file per key |
 //! | a tree tag of an asset group (`bitm`, `mode`, `jmad`, `snd!`, `lsnd`, the shaders) | not stored here: the tags naming it hold its `halo1\` key and [`Report::assets`] lists it |
+//! | a tree `bitm` no Halo 1 bitmap has the name of (a derived HUD copy: `<bitmap>_alpha_<aa>`, `<bitmap>_meter`, a zoom sprite), when a stored tag names it | `halo1\<name>.bitm`, with the tags that name it (no asset converter has its source), taking the inputs of the Halo 1 bitmap its name starts with |
 //! | a reference to a tree tag | `Ref(halo1\<path>.<group>)` |
 //! | a reference to a Halo 2 tag of the base | `Ref(<retail path>.<group>)`, listed in [`Report::templates`] |
 //! | a `vehi` or `bipd`'s Halo 1 movement data | `halo1\<Halo 1 path>.h1mv`, named by the converted unit's mark (`h1_contract::physics::entry`); a unit the Halo 1 step cannot run has none, and its error is recorded against that key ([`Report::movement_errors`]) |
@@ -43,7 +44,7 @@ use crate::{Error, Result};
 
 /// The converter version, in every inputs hash. Raise it when a conversion
 /// changes what it writes.
-pub const CONVERTER: u32 = 31;
+pub const CONVERTER: u32 = 32;
 
 /// Groups of the tree whose tags are the asset converters' (slice 3): a
 /// stored tag names them by key and does not hold them.
@@ -249,9 +250,23 @@ fn put_tree_in(
     };
     let tables = tables_hash(base);
     let built_on = built_on(base, &tree);
-    for (k, (name, conv)) in tree.tags.iter().enumerate() {
+    // A bitmap the converter derived (a HUD sprite with its colour's alpha,
+    // a meter copy, a zoom sprite) has no Halo 1 bitmap of its name, so no
+    // asset converter stores it: this stage does, once a stored tag names
+    // it, after the tags that name it.
+    let derived_bitmap = |k: usize| {
+        let (name, conv) = &tree.tags[k];
+        &conv.group.0 == b"bitm" && h1.find(h1_map::Group::new(b"bitm"), name).is_none()
+    };
+    let (plain, derived): (Vec<usize>, Vec<usize>) = (0..tree.tags.len()).partition(|&k| !derived_bitmap(k));
+    for k in plain.into_iter().chain(derived) {
+        let (name, conv) = &tree.tags[k];
         let me = &keys[k];
-        if is_asset_group(conv.group) && !object_graph(h1, conv.group, name) {
+        let derived = derived_bitmap(k);
+        if derived && !report.assets.contains(me) {
+            continue;
+        }
+        if !derived && is_asset_group(conv.group) && !object_graph(h1, conv.group, name) {
             report.assets.insert(me.clone());
             continue;
         }

@@ -43,7 +43,9 @@ fn world(ir: &Ir, flags: &[([f32; 3], u16, u16)], at: [[f32; 3]; 2]) -> (FakeGue
             .put_f32(f + 4, p[1])
             .put_f32(f + 8, p[2])
             .put_u16(f + engine::objectives::FLAG_TYPE, *kind)
-            .put_u16(f + engine::objectives::FLAG_TEAM, *team);
+            .put_u16(f + engine::objectives::FLAG_TEAM, *team)
+            // Each flag its own identifier: territories count per identifier.
+            .put_u16(f + engine::objectives::FLAG_IDENTIFIER, i as u16);
     }
     m.put_u32(points::OBJECTS.base, OBJECTS);
     m.map(SCRATCH, loadout::SCRATCH_SIZE);

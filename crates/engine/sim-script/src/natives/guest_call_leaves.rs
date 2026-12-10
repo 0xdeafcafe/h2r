@@ -74,6 +74,7 @@ pub const GUEST_CALLS: &[u32] = &[
     0x000b_c100,
     0x001f_b360,
     0x001f_b4c0,
+    0x0011_a8c0,
     0x0011_a910,
     0x0011_ade0,
     0x0022_5fe0,

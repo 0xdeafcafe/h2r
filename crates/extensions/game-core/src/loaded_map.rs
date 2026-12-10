@@ -88,9 +88,6 @@ impl EditorSources {
             crate::map_areas::activate(&vfs, file.as_deref());
             // Its play forms are read again with the record in hand.
             crate::markers_world::play_stale();
-            // The map's tag paths, for a script's tag reads.
-            #[cfg(feature = "rules")]
-            crate::mode_hooks::rules_map_tags(&vfs, file.as_deref());
         }
         if !self.binding.has_ever_bound() {
             return;
@@ -122,8 +119,25 @@ impl EditorSources {
 /// The feature's name, for features that open the map at game start.
 pub const FEATURE: &str = "loaded_map";
 
-/// The game-start observer that publishes the loaded map's name.
-pub struct LoadedMap;
+/// Reads the loaded map's tag paths, however the VFS serves its bytes (a
+/// host file, a rewrite, a store level's image), and installs them for the
+/// simulation (`sim_bridge::tag_names`) and a script's tag reads. Every
+/// start does it, and a snapshot load, so the paths are the loaded map's on
+/// each load path.
+pub fn publish_tags(vfs: &Mutex<vfs::Vfs>, m: &dyn GuestMemory) {
+    let source = {
+        let mut v = vfs.lock().unwrap_or_else(|e| e.into_inner());
+        crate::map_override::active_map_bytes_of(&mut v, m)
+    };
+    #[cfg(feature = "rules")]
+    crate::mode_hooks::rules_map_tags(source);
+    #[cfg(not(feature = "rules"))]
+    let _ = source;
+}
+
+/// The game-start observer that publishes the loaded map's name, and its
+/// tag paths when it is given the VFS.
+pub struct LoadedMap(pub Option<Arc<Mutex<vfs::Vfs>>>);
 
 impl Feature for LoadedMap {
     fn manifest(&self) -> Manifest {
@@ -143,10 +157,17 @@ impl Feature for LoadedMap {
         // `health`'s; ordered after `hud`'s.
         // The map's file is published before the start too: the HUD kit
         // opens the map ahead of the activation's return.
+        let vfs = self.0.clone();
+        let restored = self.0.clone();
         b.raw()
-            .before(&hooks::points::GAME_ACTIVATE, "publish the loaded map's file", |c| {
+            .before(&hooks::points::GAME_ACTIVATE, "publish the loaded map's file", move |c| {
                 let rt = std::sync::Arc::clone(c.ctx.runtime());
                 publish_file(&*rt.memory());
+                // The rules runtime's start, after this class, reads the
+                // tag paths.
+                if let Some(vfs) = &vfs {
+                    publish_tags(vfs, &*rt.memory());
+                }
                 Ok(hooks::Flow::Continue)
             })
             // Every reader at the start (the HUD kit, Firefight, the H1
@@ -163,8 +184,11 @@ impl Feature for LoadedMap {
             .after_feature("hud");
         // Nothing saved: a load publishes the loaded map's name again, so
         // the panel shows the snapshot's map (docs/runtime/snapshot/snapshots.md).
-        b.snapshot(SnapshotPolicy::section(Vec::new, |_, rt| {
+        b.snapshot(SnapshotPolicy::section(Vec::new, move |_, rt| {
             republish(&*rt.memory());
+            if let Some(vfs) = &restored {
+                publish_tags(vfs, &*rt.memory());
+            }
             Ok(())
         }));
         Ok(())

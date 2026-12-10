@@ -1747,6 +1747,15 @@ fn build_record(
         Val::Bytes(layout.word_14.to_le_bytes().to_vec()),
     )?;
 
+    // A water shader carries the `water` flag (`+0x16` bit 0, as every
+    // retail water instance does): its pass's bump matrices and `c[21..26]`
+    // come from the structure's parameter block upload, which the draw
+    // makes only for a flagged shader (`0x0003c650`; docs/engine/native-render/objects/native-objects-fade.md,
+    // "The structure's parameter block").
+    if h1_contract::shader::is_water_template(layout.stem) {
+        set(&mut root, "shader_flags", Val::Flags(u32::from(SHADER_WATER)))?;
+    }
+
     // The compiled postprocess.
     let ppdef = child(def, "postprocess")?;
     let mut pp = defs::default_record(ppdef);
@@ -1847,6 +1856,9 @@ fn build_record(
     set(&mut root, "int_input_5", Val::Int(i64::from(layout.ints[1])))?;
     Ok(root)
 }
+
+/// `shad +0x16` bit 0, `water`.
+const SHADER_WATER: u16 = 1;
 
 /// Halo 1 shader groups this converts.
 pub const H1_GROUPS: [&str; 9] = [
@@ -4150,6 +4162,31 @@ mod tests {
     /// get a lake mirror at Planar and Full
     /// (docs/engine/native-render/h1-live-reflections.md, slice 1); no
     /// other layout is water, so no other Halo 1 shader is mirrored.
+    /// The water layout's `shad` carries the `water` flag, so its bump
+    /// pass takes the structure's parameter block; no other layout does.
+    #[test]
+    fn only_the_water_layout_sets_the_water_shader_flag() {
+        for l in LAYOUTS {
+            let mut maps = HashMap::new();
+            for b in l.bitmaps {
+                if let Bm::Role(r, _) = b {
+                    maps.insert(*r, Bound { id: TagId(1), scale: [1.0, 1.0], lod_offset: 0.0 });
+                }
+            }
+            let fixed: Vec<(Fixed, Bound)> = [
+                Fixed::DefaultVector, Fixed::DefaultCube, Fixed::Default2d,
+                Fixed::Fresnel, Fixed::ColorWhiteAlphaBlack,
+            ]
+            .into_iter()
+            .map(|f| (f, Bound { id: TagId(2), scale: [1.0, 1.0], lod_offset: 0.0 }))
+            .collect();
+            let lib = Library::new(&[(l.stem, TagId(3))], &fixed);
+            let Ok(rec) = lib.record(l, &maps) else { continue };
+            let want = u32::from(l.stem == WATER_POOL.stem);
+            assert_eq!(rec.at("shader_flags"), Some(&Val::Flags(want)), "{}", l.stem);
+        }
+    }
+
     #[test]
     fn only_the_water_pool_stem_is_a_water_template() {
         use h1_contract::shader::is_water_template;

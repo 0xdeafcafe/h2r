@@ -80,7 +80,7 @@ pub struct Rules {
     /// One tick of the superbounce chain, heard by a running script.
     pub bounces: fn(&dyn GuestMemory, &[crate::bounce_model::Body], &[(u8, crate::bounce_model::Physics)], &[crate::bounce_model::Award]),
     /// The loaded map's tag paths, for a script's tag reads.
-    pub map_tags: fn(&Arc<std::sync::Mutex<vfs::Vfs>>, Option<&str>),
+    pub map_tags: fn(Option<vfs::FileSource>),
     /// A player's score, read as a script's `player_score` reads it.
     pub player_score: fn(&dyn GuestMemory, u8) -> Option<i32>,
     /// A team's score, read as a script's team score reads it.
@@ -262,9 +262,9 @@ pub fn rules_bounces(
 
 /// The loaded map's tag paths, for a script's tag reads.
 #[cfg(feature = "rules")]
-pub fn rules_map_tags(vfs: &Arc<std::sync::Mutex<vfs::Vfs>>, path: Option<&str>) {
+pub fn rules_map_tags(source: Option<vfs::FileSource>) {
     if let Some(h) = rules() {
-        (h.map_tags)(vfs, path);
+        (h.map_tags)(source);
     }
 }
 

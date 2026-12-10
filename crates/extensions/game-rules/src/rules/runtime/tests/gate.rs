@@ -22,7 +22,9 @@ fn mapped(block: [u8; LEN], engine: i32, flags: &[(u16, u16)]) -> FakeGuest {
     for (i, &(kind, team)) in flags.iter().enumerate() {
         let f = FLAGS_AT + i as u32 * engine::objectives::NETGAME_FLAG_STRIDE;
         m.put_u16(f + engine::objectives::FLAG_TYPE, kind)
-            .put_u16(f + engine::objectives::FLAG_TEAM, team);
+            .put_u16(f + engine::objectives::FLAG_TEAM, team)
+            // Each flag its own identifier: territories count per identifier.
+            .put_u16(f + engine::objectives::FLAG_IDENTIFIER, i as u16);
     }
     m
 }

@@ -16,6 +16,7 @@
 //! sources import. Nothing of Halo 2 stands in for a Halo 1 tag that could
 //! not convert.
 
+use std::cell::RefCell;
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::fs::File;
 use std::io::{BufReader, Cursor};
@@ -43,6 +44,8 @@ use tags::repo::TagKey;
 use xiso::Xiso;
 
 use crate::h1_cmd;
+use crate::h1_store_console::{Log, MAX_NOTES, Notes, map_line};
+use crate::h3_store_console::Timings;
 
 mod elite_hands;
 
@@ -164,7 +167,23 @@ impl SourceReport {
         )
     }
 
-    /// The line the import prints.
+    /// The short line the console prints while the import runs: name, wall
+    /// time, keys new and reused, errors, and the level's result. The long
+    /// [`SourceReport::line`] and [`SourceReport::stages_line`] are in the
+    /// log.
+    pub fn console_line(&self) -> String {
+        let result = match &self.result {
+            LevelResult::Skipped(why) => return format!("{}: {why}", self.stem),
+            LevelResult::Entered => "level imported".to_owned(),
+            LevelResult::Refused(why) => format!("level NOT listed ({} error(s))", why.len()),
+        };
+        let s = &self.stages;
+        let time = s.assets.time + s.objects.time + s.level.time;
+        let c = &self.counts;
+        map_line(&self.stem, time, c.new, c.reused + c.variant, self.errors, &result)
+    }
+
+    /// The full line, for the log.
     pub fn line(&self) -> String {
         let kind = self.kind.as_str();
         let level = match self.level {
@@ -522,7 +541,18 @@ pub fn ce_dir(dir: &Path) -> PathBuf {
 
 /// The import. `Err` only when nothing could start (a disc unreadable, Halo 2
 /// not extracted); a level that fails is in the summary and the store.
-pub fn import(r: &Request, say: &mut dyn FnMut(String)) -> Result<Summary> {
+pub fn import(r: &Request, say_out: &mut dyn FnMut(String)) -> Result<Summary> {
+    let started_all = Instant::now();
+    // The console's shape is the Halo 3 import's (`h1_store_console`): a short
+    // line per map, the notes the maps said (a repeat once, with its count)
+    // and the timings at the end; every line is in `<store>/halo1/import.log`.
+    let log = RefCell::new(Log::default());
+    let mut say = |l: String| {
+        log.borrow_mut().push(l.clone());
+        say_out(l);
+    };
+    let mut notes = Notes::default();
+    let mut timings = Timings::default();
     let root = content::store::tags_root(r.data);
     if r.need_halo2 && !halo2_extracted(&root) {
         bail!(
@@ -615,14 +645,22 @@ pub fn import(r: &Request, say: &mut dyn FnMut(String)) -> Result<Summary> {
     let mut scripting: Option<Result<Option<h1_campaign::Scripting>, String>> = None;
     let mut glyphs = WeaponGlyphs::start(r.data, r.force);
     let donors = if wanted.iter().any(|s| s.kind.is_pc_file()) {
-        text_donors(&ce_dirs, disc.as_mut(), say)
+        text_donors(&ce_dirs, disc.as_mut(), &mut say)
     } else {
         Arc::new(Vec::new())
     };
     let mut elite_donor = None;
     let stems: Vec<&str> = wanted.iter().map(|s| s.stem.as_str()).collect();
-    let menu = menu_cards(disc.as_mut(), &stems, say);
+    let menu = menu_cards(disc.as_mut(), &stems, &mut say);
     for s in wanted {
+        log.borrow_mut().section(&s.stem);
+        let stem = s.stem.clone();
+        // What a map says while it converts: kept, and printed after the
+        // maps once however many maps said it.
+        let mut map_say = |l: String| {
+            log.borrow_mut().push(l.clone());
+            notes.add(&stem, &l);
+        };
         let opened = match open_source(disc.as_mut(), s, &ce_dirs, &donors) {
             Ok(o) => o,
             Err(e) => {
@@ -644,18 +682,19 @@ pub fn import(r: &Request, say: &mut dyn FnMut(String)) -> Result<Summary> {
         // unresolved one by name.
         if s.kind.is_pc_file() {
             let report = opened.h1.resource_report();
-            say(format!("{}: {}", s.stem, report.line()));
+            // The counts differ per map: the log's. Each unresolved one is a note.
+            log.borrow_mut().push(format!("{}: {}", s.stem, report.line()));
             for u in &report.unresolved {
-                say(format!("  unresolved: {u}"));
+                map_say(format!("unresolved: {u}"));
             }
         }
         // A protected map's groups and names were put back as it opened;
         // what was, once.
         if let Some(p) = opened.h1.protection() {
-            say(format!("{}: {}", s.stem, p.line()));
+            map_say(format!("{}: {}", s.stem, p.line()));
         }
         // Imported already or not, the map's weapons are drawn if the set lacks them.
-        glyphs.draw(&opened.h1, &s.stem, say);
+        glyphs.draw(&opened.h1, &s.stem, &mut map_say);
         if !r.force
             && !stale
             && store.source_done(s.kind, &opened.sha, &version)
@@ -670,7 +709,7 @@ pub fn import(r: &Request, say: &mut dyn FnMut(String)) -> Result<Summary> {
                 result: LevelResult::Skipped("imported already".into()),
                 stages: Stages::default(),
             };
-            say(line.line());
+            say(line.console_line());
             sum.sources.push(line);
             continue;
         }
@@ -686,31 +725,64 @@ pub fn import(r: &Request, say: &mut dyn FnMut(String)) -> Result<Summary> {
             menu: &menu,
             h2_disc: r.h2_disc,
             scripting: &mut scripting,
-            say,
+            say: &mut map_say,
             verify_memo: r.verify_memo,
             mismatches: &mut sum.memo_mismatches,
             asset_keys: BTreeSet::new(),
         };
         let report = cx.source();
-        say(report.line());
-        say(report.stages_line());
+        // The full lines are the log's; the console gets the short one.
+        log.borrow_mut().push(report.line());
+        log.borrow_mut().push(report.stages_line());
+        say(report.console_line());
+        for (name, d) in [
+            ("assets", report.stages.assets.time),
+            ("objects", report.stages.objects.time),
+            ("level", report.stages.level.time),
+        ] {
+            timings.add(name, d);
+        }
         for e in match &report.result {
             LevelResult::Refused(w) => w.as_slice(),
             _ => &[],
         } {
-            say(format!("  {e}"));
+            map_say(e.clone());
         }
         sum.sources.push(report);
         store
             .add_source(s, &opened.name, &opened.sha, std::slice::from_ref(&s.stem))
             .map_err(|e| anyhow!("{e}"))?;
     }
-    glyphs.finish(say)?;
+    glyphs.finish(&mut say)?;
+    // The log is what the maps said; the notes and timings below are its summary.
+    let full = log.take();
+    // What the maps said, a line several said once with its count.
+    if !notes.is_empty() {
+        say_out_lines(&mut say, "notes (a line said by several maps is printed once; every line is in the log):", notes.lines(MAX_NOTES));
+    }
+    let committing = Instant::now();
     if r.only.is_empty() {
         store.set_converter(&version).map_err(|e| anyhow!("{e}"))?;
     }
     store.commit().map_err(|e| anyhow!("{e}"))?;
+    timings.add("store commit", committing.elapsed());
+    let file = root.join(key::Game::Halo1.dir()).join("import.log");
+    match full.write(&file) {
+        Ok(()) => say(format!("the full detail of every map is in {}", file.display())),
+        Err(e) => say(format!("{}: not written: {e}", file.display())),
+    }
+    for line in timings.lines(started_all.elapsed()) {
+        say(line);
+    }
     Ok(sum)
+}
+
+/// Says `head`, then each of `lines`.
+fn say_out_lines(say: &mut dyn FnMut(String), head: &str, lines: Vec<String>) {
+    say(head.to_owned());
+    for l in lines {
+        say(l);
+    }
 }
 
 /// The Halo 1 weapon glyphs, drawn from the weapons' own models as the
