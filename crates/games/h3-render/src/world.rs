@@ -429,8 +429,101 @@ impl Defaults {
     }
 }
 
-/// The maps made textures, by key: `None` for one the pack lacks.
-pub(crate) type MapCache = HashMap<u64, Option<(wgpu::TextureView, Curve)>>;
+/// Bytes of map uploads queued before the queue is flushed with an empty
+/// submit. wgpu keeps every `write_texture` staging buffer of the queue
+/// until the next submit; a level's several hundred maps made in one
+/// install (no frame submits during a load) would otherwise hold all of
+/// them at once, a Metal allocation each.
+pub(crate) const FLUSH_BYTES: u64 = 64 << 20;
+
+/// What a texture made of `image` on `device` writes to the queue: its BC
+/// blocks where the device takes them, else its RGBA levels.
+pub(crate) fn upload_bytes(image: &Image, bc: bool) -> u64 {
+    match &image.blocks {
+        Some(b) if bc => b.levels.iter().map(|l| l.len() as u64).sum(),
+        _ => (image.rgba.len() + image.mips.iter().map(Vec::len).sum::<usize>()) as u64,
+    }
+}
+
+/// Whether `pending` queued bytes call for a flush.
+pub(crate) fn flush_due(pending: u64) -> bool {
+    pending >= FLUSH_BYTES
+}
+
+/// Whether textures of `device` may be BC blocks ([`pack_image`]).
+pub fn takes_bc(device: &wgpu::Device) -> bool {
+    device.features().contains(wgpu::Features::TEXTURE_COMPRESSION_BC)
+}
+
+/// The maps made textures, by key (`None` for one the pack lacks), for one
+/// level on one device. The world's install and the object parts share
+/// one ([`crate::objects::Level::maps`]), so a map is uploaded once, and
+/// it is never wiped while the level stands.
+#[derive(Default)]
+pub(crate) struct MapCache {
+    entries: HashMap<u64, Option<(wgpu::TextureView, Curve)>>,
+    device: Option<wgpu::Device>,
+    /// Bytes written since the last flush.
+    pending: u64,
+    textures: u64,
+    bytes: u64,
+    textures_gauge: Option<mem_watch::Gauge>,
+    bytes_gauge: Option<mem_watch::Gauge>,
+}
+
+static UPLOADED: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+static TEXTURES: mem_watch::Counter = mem_watch::Counter::new("h3.map_textures");
+static TEXTURE_BYTES: mem_watch::Counter = mem_watch::Counter::new("h3.map_texture_bytes");
+
+/// `h3.upload_bytes`: map bytes written to the queue, ever.
+fn count_upload(n: u64) {
+    static ONCE: std::sync::Once = std::sync::Once::new();
+    ONCE.call_once(|| mem_watch::register_probe("h3.upload_bytes", || UPLOADED.load(std::sync::atomic::Ordering::Relaxed)));
+    UPLOADED.fetch_add(n, std::sync::atomic::Ordering::Relaxed);
+}
+
+impl MapCache {
+    pub(crate) fn new() -> Self {
+        Self::default()
+    }
+
+    /// The textures held (a map the pack lacks is not one).
+    pub(crate) fn textures(&self) -> u64 {
+        self.textures
+    }
+
+    /// Drops the maps of another device: its textures are of no use here.
+    pub(crate) fn for_device(&mut self, device: &wgpu::Device) {
+        if self.device.as_ref() != Some(device) {
+            *self = Self { device: Some(device.clone()), ..Self::default() };
+        }
+    }
+
+    /// Map `key` as a texture, made through `map_image` the first time.
+    /// The queue is flushed every [`FLUSH_BYTES`] of uploads.
+    fn get(&mut self, device: &wgpu::Device, queue: &wgpu::Queue, key: u64, map_image: &mut dyn FnMut(u64) -> Option<(Image, Curve)>) -> Option<(wgpu::TextureView, Curve)> {
+        if let Some(e) = self.entries.get(&key) {
+            return e.clone();
+        }
+        let entry = map_image(key).map(|(image, curve)| {
+            let bytes = upload_bytes(&image, takes_bc(device));
+            let view = texture(device, queue, &image, "h3 map");
+            count_upload(bytes);
+            self.pending += bytes;
+            self.textures += 1;
+            self.bytes += bytes;
+            self.textures_gauge.get_or_insert_with(|| TEXTURES.track(0)).set(self.textures);
+            self.bytes_gauge.get_or_insert_with(|| TEXTURE_BYTES.track(0)).set(self.bytes);
+            (view, curve)
+        });
+        if flush_due(self.pending) {
+            queue.submit(std::iter::empty());
+            self.pending = 0;
+        }
+        self.entries.insert(key, entry.clone());
+        entry
+    }
+}
 
 /// A material's batch group (`standard.wgsl`'s group 1): the uniform
 /// `uniform` makes from the maps' curves and which bump maps are bound
@@ -454,9 +547,7 @@ pub(crate) fn batch_group(
     // linear-to-gamma-2 like the maps it stands for.
     let mut view = |key: Option<u64>, default: &wgpu::TextureView| {
         key.and_then(|key| {
-            maps.entry(key)
-                .or_insert_with(|| map_image(key).map(|(image, curve)| (texture(device, queue, &image, "h3 map"), curve)))
-                .clone()
+            maps.get(device, queue, key, map_image)
         })
         .ok_or_else(|| (default.clone(), Curve::Gamma2))
     };
@@ -914,7 +1005,18 @@ impl H3World {
         let lights = WorldLights::new(device, bundle);
         let frame_groups = lights.frame_groups(device, &layouts, &frame, &camera_buffer, &wraps);
         let defaults = Defaults::new(device, queue);
-        let mut maps = MapCache::new();
+        // The level's maps, which the object parts read too: one upload a
+        // map. A world with no level keeps its own.
+        let level = crate::objects::level();
+        let mut local = MapCache::new();
+        let mut shared = level.as_ref().map(|l| l.maps.lock().unwrap_or_else(|e| e.into_inner()));
+        let maps: &mut MapCache = match shared.as_deref_mut() {
+            Some(m) => {
+                m.for_device(device);
+                m
+            }
+            None => &mut local,
+        };
         // Each bundle's groups: the level's own (Halo 3's converted
         // bundle) and ours, which the Lighting row picks between
         // ([`H3World::bound`]).
@@ -953,7 +1055,7 @@ impl H3World {
                 if reads_change_colours(s) {
                     logging::warn_once!(target: "native_render", "halo 3 structure materials that read change colours draw them white: a structure part has no object");
                 }
-                let group = batch_group(device, queue, &layouts, &defaults, s, &page.layers, &mut maps, map_image, |curves, bumps| {
+                let group = batch_group(device, queue, &layouts, &defaults, s, &page.layers, &mut *maps, map_image, |curves, bumps| {
                     let mut u = batch_uniform(s, lit, curves, bumps);
                     put_atmosphere(&mut u, &surface_atmosphere(s, fog));
                     u
@@ -1355,23 +1457,94 @@ pub fn current_camera() -> Option<Camera> {
     *CURRENT.lock().unwrap_or_else(|e| e.into_inner())
 }
 
-/// Map `key` of `pack` as an image with its mip chain (BC blocks kept for
-/// a device that takes them) and its curve; `None` when the pack lacks it.
-pub fn pack_image(pack: &level_packs::texture_pack::Pack, key: u64) -> Option<(Image, Curve)> {
+/// Map `key` of `pack` as an image and its curve; `None` when the pack
+/// lacks it. With `bc` (the device takes BC textures, [`takes_bc`]) a DXT
+/// map whose size fits blocks is kept as its blocks alone: its RGBA levels
+/// are not decoded (they would be about four times the blocks, held on the
+/// CPU and, were they uploaded, on the GPU).
+pub fn pack_image(pack: &level_packs::texture_pack::Pack, key: u64, bc: bool) -> Option<(Image, Curve)> {
     use level_packs::texture_pack::Format;
     let t = pack.get(key)?;
-    let mut levels = t.rgba_levels();
-    let rgba = levels.remove(0);
-    let image = Image::from_rgba(t.width, t.height, rgba, levels);
-    let bc = match t.format {
+    let format = match t.format {
         Format::Bc1 => Some(wgpu::TextureFormat::Bc1RgbaUnorm),
         Format::Bc2 => Some(wgpu::TextureFormat::Bc2RgbaUnorm),
         Format::Bc3 => Some(wgpu::TextureFormat::Bc3RgbaUnorm),
         Format::Bc5 | Format::Rgba8 => None,
     };
-    let image = match bc {
+    if let Some(f) = format.filter(|_| bc && t.width.is_multiple_of(4) && t.height.is_multiple_of(4)) {
+        let image = Image::from_rgba(t.width, t.height, Vec::new(), vec![Vec::new(); t.levels.len().saturating_sub(1)]).with_blocks(f, t.levels.clone());
+        if image.blocks.is_some() {
+            return Some((image, t.curve));
+        }
+    }
+    let mut levels = t.rgba_levels();
+    let rgba = levels.remove(0);
+    let image = Image::from_rgba(t.width, t.height, rgba, levels);
+    let image = match format {
         Some(f) => image.with_blocks(f, t.levels.clone()),
         None => image,
     };
     Some((image, t.curve))
+}
+
+#[cfg(test)]
+mod map_tests {
+    use super::*;
+    use level_packs::texture_pack::{Format, Pack, Texture};
+
+    fn pack(width: u32, height: u32, format: Format, levels: Vec<Vec<u8>>) -> Pack {
+        Pack { structure_checksum: 0, textures: vec![Texture { key: 7, width, height, format, curve: Curve::Gamma2, levels }] }
+    }
+
+    /// 8 x 8 BC1: 4 + 1 + 1 + 1 blocks of 8 bytes.
+    fn bc1() -> Pack {
+        pack(8, 8, Format::Bc1, vec![vec![0; 32], vec![0; 8], vec![0; 8], vec![0; 8]])
+    }
+
+    /// A BC device keeps a DXT map as its blocks and decodes no RGBA: the
+    /// decoded copy is about four times the blocks and, on a load of
+    /// hundreds of maps, gigabytes.
+    #[test]
+    fn a_bc_device_keeps_blocks_and_decodes_nothing() {
+        let (image, _) = pack_image(&bc1(), 7, true).unwrap();
+        assert!(image.rgba.is_empty() && image.mips.iter().all(Vec::is_empty));
+        assert_eq!(image.blocks.as_ref().unwrap().levels.len(), 4);
+        assert_eq!(upload_bytes(&image, true), 56);
+    }
+
+    /// A device without BC reads the decoded levels, as before.
+    #[test]
+    fn a_device_without_bc_decodes_the_levels() {
+        let (image, _) = pack_image(&bc1(), 7, false).unwrap();
+        assert_eq!(image.rgba.len(), 8 * 8 * 4);
+        assert_eq!(image.mips.len(), 3);
+        assert_eq!(upload_bytes(&image, false), 256 + 64 + 16 + 4);
+    }
+
+    /// A size that is no whole block is decoded even on a BC device.
+    #[test]
+    fn a_map_that_is_no_whole_block_is_decoded() {
+        let p = pack(2, 2, Format::Bc1, vec![vec![0; 8], vec![0; 8]]);
+        let (image, _) = pack_image(&p, 7, true).unwrap();
+        assert_eq!(image.rgba.len(), 2 * 2 * 4);
+    }
+
+    /// A format taken as RGBA8 is decoded; a key the pack lacks is none.
+    #[test]
+    fn a_non_dxt_map_is_decoded() {
+        let p = pack(4, 4, Format::Rgba8, vec![vec![9; 64]]);
+        let (image, _) = pack_image(&p, 7, true).unwrap();
+        assert!(image.blocks.is_none());
+        assert_eq!(image.rgba.len(), 64);
+        assert!(pack_image(&p, 8, true).is_none());
+    }
+
+    /// The queue is flushed once the maps queued reach the mark, never
+    /// before.
+    #[test]
+    fn uploads_flush_at_the_mark() {
+        assert!(!flush_due(0));
+        assert!(!flush_due(FLUSH_BYTES - 1));
+        assert!(flush_due(FLUSH_BYTES));
+    }
 }

@@ -31,6 +31,8 @@ frame-scene = { path = "../../engine/frame-scene" }
 frame-types = { path = "../../platform/frame-types" }
 gfx = { path = "../../platform/gfx" }
 logging.workspace = true
+# The map counters (`h3.map_textures`, `h3.map_texture_bytes`, `h3.upload_bytes`).
+mem-watch.workspace = true
 bytemuck = { version = "1", features = ["derive"] }
 wgpu = "30"
 
