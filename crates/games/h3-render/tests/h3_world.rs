@@ -564,7 +564,7 @@ fn h3_world_the_uniform_block_carries_the_material() {
     let g = batch_uniform(&glow, true, curves, [false; 4]);
     assert_eq!((&g[24..28], &g[28..32]), (&[3.0; 4][..], &[5.0; 4][..]));
     assert_eq!(&g[64..72], &[0.5, 0.25, 0.125, 1.0, 2.0, 4.59479, 1.0, 0.0], "g_alt_exposure.x is the camera block's");
-    assert_eq!(Camera { exposure: 3.0, alt_exposure: 0.25 }.bytes(), [3.0, 0.25, 0.0, 0.0], "g_exposure.x and g_alt_exposure.x");
+    assert_eq!(Camera { exposure: 3.0, alt_exposure: 0.25, time: 7.5 }.bytes(), [3.0, 0.25, 7.5, 0.0], "g_exposure.x, g_alt_exposure.x and the animation clock");
     assert_eq!(&u[64..72], &[0.0; 8], "no glow");
     // plasma, 3-channel and multilayer: z 3, 4, 5; the extra colours and
     // scalars after the atmosphere; the plasma's detail slot is its second
@@ -587,15 +587,24 @@ fn h3_world_the_uniform_block_carries_the_material() {
         assert_eq!(&g[GLOW + 8..GLOW + 16], &[16.0, 4.0, 32.0, 1.0, 2.0, 3.0, 4.0, 5.0]);
         assert_eq!(&g[44..48], &[9.0; 4]);
     }
+    // The animated parameters: five ramps (from, to, period) at ANIM.
+    let moving = Halo3Shader {
+        self_illum: Some(SelfIllum { animation: [[0.0, 1.0, 4.0], [0.0; 3], [0.0; 3], [0.0; 3], [0.5, 2.0, 3.0]], ..Default::default() }),
+        ..s.clone()
+    };
+    let m = batch_uniform(&moving, true, curves, [false; 4]);
+    assert_eq!(&m[ANIM..ANIM + 3], &[0.0, 1.0, 4.0]);
+    assert_eq!(&m[ANIM + 16..ANIM + 19], &[0.5, 2.0, 3.0]);
+    assert_eq!(m[ANIM + 3], 0.0);
     // self_illum_times_diffuse: z 2, its blend in w.
     let times = Halo3Shader { self_illum: Some(SelfIllum { times_diffuse: Some(0.25), ..Default::default() }), ..s.clone() };
     let t = batch_uniform(&times, true, curves, [false; 4]);
     assert_eq!((t[70], t[71]), (2.0, 0.25));
     // The change colours: white, alpha 1, past the block's other fields.
-    use h3_render::world::{ATMOSPHERE, BATCH_FLOATS, CHANGE_COLOURS, DECAL, GLOW};
-    assert_eq!(BATCH_FLOATS, 176);
+    use h3_render::world::{ANIM, ATMOSPHERE, BATCH_FLOATS, CHANGE_COLOURS, DECAL, GLOW};
+    assert_eq!((BATCH_FLOATS, ANIM), (196, GLOW + 16), "the animated parameters follow the glow");
     assert_eq!((ATMOSPHERE + 28, GLOW), (160, 160), "the glow's vectors follow the atmosphere");
-    assert_eq!(&u[GLOW..], &[0.0; 16][..], "no glow");
+    assert_eq!(&u[GLOW..BATCH_FLOATS], &[0.0; 36][..], "no glow, nothing animated");
     assert_eq!(&u[CHANGE_COLOURS..CHANGE_COLOURS + 16], &[1.0; 16][..]);
     assert_eq!((DECAL, ATMOSPHERE), (128, 132), "the decal, then the atmosphere");
     // No atmosphere until a level's is put: c234.w -1, the vertex stage's

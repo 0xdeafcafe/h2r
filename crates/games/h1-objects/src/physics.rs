@@ -216,7 +216,7 @@ fn walk(bsp: &Bsp, c: Child, path: &mut Vec<(V, f64)>, bounds: &[(V, f64)], out:
 
 /// The convex cell `n . p + w <= 0` for every plane, or `None` when it is
 /// empty or a sliver.
-pub(crate) fn hull(planes: &[(V, f64)]) -> Option<Hull> {
+pub fn hull(planes: &[(V, f64)]) -> Option<Hull> {
     // Drop repeated planes.
     let mut ps: Vec<(V, f64)> = Vec::new();
     for &(n, w) in planes {

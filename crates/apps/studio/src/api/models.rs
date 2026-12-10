@@ -817,21 +817,25 @@ impl Open {
                     e.data.as_mut().expect("reason sets data")["path"] = json!("first_person");
                     return Err(e);
                 }
-                let entry = entries.get(character).ok_or_else(|| {
+                let slot = weapon_entry(character);
+                let entry = entries.get(slot).ok_or_else(|| {
                     reason(
                         code::REFUSED,
                         "no_first_person",
-                        format!("weap has {} first_person entries, none for character {character}", entries.len()),
+                        format!(
+                            "weap has {} first_person entries, none for character {character} (entry {slot})",
+                            entries.len()
+                        ),
                     )
                 })?;
                 let Some(mode) = tag_ref(entry, 0) else {
                     let mut e = reason(
                         code::REFUSED,
                         "first_person_no_model",
-                        format!("weap first_person[{character}].model is null"),
+                        format!("weap first_person[{slot}].model is null"),
                     );
                     e.data.as_mut().expect("reason sets data")["path"] =
-                        json!(format!("first_person[{character}].model"));
+                        json!(format!("first_person[{slot}].model"));
                     return Err(e);
                 };
                 let gun = preview::render_model(&mut map, &mut files, mode).map_err(|e| {
@@ -1230,6 +1234,15 @@ fn player(ctx: &Context, character: usize) -> Option<&[u8]> {
     elements(ctx, data, MATG_PLAYERS, PLAYER_SIZE)
         .get(character)
         .copied()
+}
+
+/// The weapon `first_person` entry that player representation `character`
+/// draws. A multiplayer game's Chief and Elite (representations 2 and 3)
+/// take entries 0 and 1, as the engine makes them in game mode 2
+/// (`sim_players::seats::first_person::weapon_model_index`); the campaign's
+/// representations 0 and 1 are their own entries.
+fn weapon_entry(character: usize) -> usize {
+    if matches!(character, 2 | 3) { character - 2 } else { character }
 }
 
 /// The unit player representation `character` spawns as.
@@ -1672,7 +1685,8 @@ mod checks {
             return;
         };
         let entries = elements(ctx, data, WEAP_FIRST_PERSON, FIRST_PERSON_SIZE);
-        let players = player_count(ctx);
+        // The entries the globals' representations draw ([`weapon_entry`]).
+        let players = (0..player_count(ctx)).map(|c| weapon_entry(c) + 1).max().unwrap_or(0);
         if entries.is_empty() {
             out.push(
                 Finding::new(
@@ -1688,7 +1702,7 @@ mod checks {
                     "first_person_missing_character",
                     "warning",
                     format!(
-                        "weap has {} first_person entries for the globals' {players} player characters",
+                        "weap has {} first_person entries; the globals' player characters draw {players}",
                         entries.len()
                     ),
                 )

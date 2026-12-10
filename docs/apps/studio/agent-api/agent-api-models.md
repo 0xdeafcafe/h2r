@@ -110,8 +110,11 @@ several tags is `INVALID_PARAMS` with the candidates.
     (`api/models/hold.rs`), and the weapon at the posed marker. The notes
     name the action used. `check.sweep`'s `held-weapons` draws this over
     every weapon ([agent-api-sweep.md](agent-api-sweep.md)).
-  - `first_person`: the `weap`'s `first_person[character].model` and the
-    globals' first-person hands for that character (`hands: false` leaves
+  - `first_person`: the `weap`'s first-person entry model for `character`
+    (a player representation: a multiplayer game's Chief and Elite, 2 and
+    3, draw entries 0 and 1 as the engine does in game mode 2; the
+    campaign's 0 and 1 their own) and the
+    globals' first-person hands for that representation (`hands: false` leaves
     them out), seen from the first-person camera: the eye at the
     first-person models' origin looking along +x, +z up, at the game's
     default 70 degrees across (`camera.fov`). Omit `animation` for the
@@ -171,7 +174,7 @@ several tags is `INVALID_PARAMS` with the candidates.
   | `first_person_no_model` | error | `first_person[i].model` is null |
   | `first_person_model_fails` | error | the first-person `mode` does not load |
   | `first_person_no_animations` | warning | `first_person[i].animations` is null: the model is not posed |
-  | `first_person_missing_character` | warning | fewer `first_person` entries than the globals have player characters |
+  | `first_person_missing_character` | warning | fewer `first_person` entries than the globals' player characters draw (representations 2 and 3 draw entries 0 and 1) |
   | `unresolved_link` | error, warning | a reference names a tag the map does not have (the object's own references, the `hlmt`'s, `first_person`, `hud`) |
   | `wrong_group` | error | a first-person model that is not a `mode` |
   | `no_model`, `no_render_model` | error | the object names no `hlmt`, or the `hlmt` no `mode` |

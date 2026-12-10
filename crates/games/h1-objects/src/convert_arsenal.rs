@@ -417,6 +417,11 @@ impl Converter<'_> {
             self.effect(effect)
         })?;
         let responses = arsenal::responses_by_h2_material(&all, &base.materials)?;
+        rep.no_home.extend(
+            arsenal::folded_response_losses(&all)
+                .into_iter()
+                .map(|loss| format!("{}: {loss}", tag.name)),
+        );
         let mut parts = arsenal::ProjectileParts {
             hlmt,
             impact_damage,

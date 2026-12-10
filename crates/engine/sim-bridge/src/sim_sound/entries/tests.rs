@@ -659,7 +659,7 @@ fn loop_table() -> Shared {
     t.scales.push(Scale { pitch: [0, 0] });
     let mut segments = [None; Segment::COUNT];
     segments[usize::from(Segment::LOOP.0)] = Some(TAG);
-    let track = TrackTag { flags: 0, segments, fade_in: 0.0, crossfade: 0.0, fade_out: 0.1 };
+    let track = TrackTag { flags: 0, segments, gain: 0.0, fade_in: 0.0, crossfade: 0.0, fade_out: 0.1 };
     t.loops.insert(LOOP_TAG, LoopTag { tracks: vec![track], details: vec![] });
     Arc::new(Mutex::new(Table::new(Arc::new(t), Arc::new(Flat(10.0)))))
 }

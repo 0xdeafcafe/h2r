@@ -252,6 +252,8 @@ A `Looping` (`sim_sound::looping`) holds its tag, owner, source, the alternate a
 | Stop | `loop_stop`: every member fades over the fade out, the out plays; the loop is freed in the first `step_loops` with no members | `OutSegment`, `0x21bd00` |
 | Detail | due when its deadline is before the clock (`clock_ms(tick)`), gated by flag bits 0 and 1; a play draws the next: `(lo + (hi - lo) r) * 1000 + clock`, truncated | `0x21b6d0` to `0x21b7b6` |
 
+A track's gain (tag `+8`, dB) is the gain base of every sound the track admits (`Request::gain_base`, `TrackTag::gain`; retail adds it into the instance's `+0x94` at `0x21b5bc`), so it adds to the sound's own playback gain. A detail sound's gain (`+0x14`) is not applied: no read of it is traced in `0x21b6d0` to `0x21b7b6` or `0x21cc60`.
+
 Sounds the phase admits itself (segments, details) take their `level` from `instances::Levels`, which the bridge implements by reading `0x1251e0`'s inputs (the tag's curves, the class's runtime state) inside the phase. A detail's `Started` event has `detail: true`: where it plays is presentation, which draws from its own seed copy (as `impl.sim.present`'s `PRESENT_SEEDS`) and reads the listener there, never the sim seed. The per-frame track crossfades (`0x21b1c0`) are presentation too, outside the hash.
 
 **Design.** Retail moves a segment on when the device's channel runs out; the table moves it on the segment sound's computed end tick. Retail's draws for loops depend on wall-clock timing, so there is no retail order to keep beyond "once a tick, in slot order".

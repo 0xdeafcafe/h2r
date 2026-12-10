@@ -174,6 +174,7 @@ pub fn loop_tag(m: &dyn GuestMemory, tag: TagIndex) -> Result<Option<LoopTag>, M
         looping.tracks.push(TrackTag {
             flags: m.u32(t.wrapping_add(4))?,
             segments,
+            gain: m.f32(t.wrapping_add(8))?,
             fade_in: m.f32(t.wrapping_add(0xc))?,
             crossfade: m.f32(t.wrapping_add(0x50))?,
             fade_out: m.f32(t.wrapping_add(0x10))?,
@@ -388,7 +389,7 @@ mod tests {
         let looping = TagIndex(0xe200_0005);
         g.put_u32(ENTRIES + 5 * 16 + 8, def).put_u8(def, 0x80);
         g.put_u32(def + 0x1c, 1).put_u32(def + 0x20, tracks).put_u32(def + 0x24, 2).put_u32(def + 0x28, details);
-        g.put_u32(tracks + 4, 5).put_f32(tracks + 0xc, 0.1).put_f32(tracks + 0x10, 0.3).put_f32(tracks + 0x50, 0.2);
+        g.put_u32(tracks + 4, 5).put_f32(tracks + 8, -18.0).put_f32(tracks + 0xc, 0.1).put_f32(tracks + 0x10, 0.3).put_f32(tracks + 0x50, 0.2);
         for at in SEGMENT_REFS {
             g.put_u32(tracks + at + 4, u32::MAX);
         }
@@ -399,7 +400,7 @@ mod tests {
         let l = s.looping(looping).unwrap();
         let mut segments = [None; Segment::COUNT];
         segments[usize::from(Segment::LOOP.0)] = Some(TAG);
-        assert_eq!(l.tracks, [TrackTag { flags: 5, segments, fade_in: 0.1, crossfade: 0.2, fade_out: 0.3 }]);
+        assert_eq!(l.tracks, [TrackTag { flags: 5, segments, gain: -18.0, fade_in: 0.1, crossfade: 0.2, fade_out: 0.3 }]);
         assert_eq!(l.details, [DetailTag { tag: TAG, interval: [1.0, 2.0], flags: 2 }], "the detail with no sound is left out");
         assert!(s.sound(TAG).is_some(), "its sounds are read with it");
         assert!(loop_shared(&g, looping).unwrap());

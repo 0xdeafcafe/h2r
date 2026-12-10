@@ -139,6 +139,7 @@ fn the_collision_takes_the_physics_model_s_regions_nodes_and_materials() {
         bodies: vec![(0, vec![cube_piece(0.0, 0), cube_piece(3.0, -1)]), (1, vec![cube_piece(6.0, 1)])],
         regions: vec![("base".into(), vec![("default".into(), vec![0]), ("broken".into(), vec![1])])],
         losses: vec!["a note".into()],
+        ..Default::default()
     };
     let (c, table, losses) = to_collision(&sh).unwrap();
     assert_eq!(c.materials, ["metal", "glow", crate::materials::DEFAULT]);
@@ -258,8 +259,9 @@ impl<'a> Bytes<'a> {
 const ROOT: u32 = 0x4000_0000;
 
 /// A `phmo` of one rigid body on node 2 whose shape is a list of a square
-/// pyramid (five vertices in two four-vectors), a box and a phantom; one
-/// material, one node, one region of one permutation.
+/// pyramid (five vertices in two four-vectors), a box and a phantom whose
+/// child is a second box; one material, one node, one region of one
+/// permutation, one phantom type.
 fn invented_phmo() -> Struct {
     let g = h3_map::def::group(FourCc::new("phmo").unwrap()).expect("a Halo 3 phmo definition");
     let d = &g.root;
@@ -271,7 +273,9 @@ fn invented_phmo() -> Struct {
         .block("rigid_bodies", 1, at(3))
         .block("polyhedra", 1, at(4))
         .block("polyhedron_four_vectors", 2, at(5))
-        .block("boxes", 1, at(6))
+        .block("boxes", 2, at(6))
+        .block("phantoms", 1, at(12))
+        .block("phantom_types", 1, at(13))
         .block("lists", 1, at(7))
         .block("list_shapes", 3, at(8))
         .block("regions", 1, at(9));
@@ -308,7 +312,31 @@ fn invented_phmo() -> Struct {
         .f32s("rotation_j", &IDENTITY[1])
         .f32s("rotation_k", &IDENTITY[2])
         .f32s("translation", &[10.0, 0.0, 0.0]);
+    let mut y = Bytes::new(h3_child(d, "boxes"));
+    y.int("material_index", 0)
+        .int("phantom_type_index", 0)
+        .f32s("half_extents", &[2.0, 2.0, 2.0])
+        .f32s("rotation_i", &IDENTITY[0])
+        .f32s("rotation_j", &IDENTITY[1])
+        .f32s("rotation_k", &IDENTITY[2])
+        .f32s("translation", &[0.0, 0.0, 5.0]);
+    x.int("phantom_type_index", -1);
+    x.b.extend(y.b);
     mem.0.insert(at(6), x.b);
+    let mut ph = Bytes::new(h3_child(d, "phantoms"));
+    ph.int("shape_type", shape_type::BOX).int("shape_index", 1);
+    mem.0.insert(at(12), ph.b);
+    let mut pt = Bytes::new(h3_child(d, "phantom_types"));
+    pt.int("flags", 0b10 | 1 << 14 | 1 << 9 | 1 << 28)
+        .int("minimum_size", 1)
+        .int("maximum_size", 4)
+        .int("marker_name", 6)
+        .f32s("linear_dead_radius", &[0.5])
+        .f32s("direction_acceleration", &[8.0])
+        .f32s("direction_maximum_velocity", &[12.5])
+        .f32s("orbit_acceleration", &[2.0])
+        .f32s("alignment_acceleration", &[3.0]);
+    mem.0.insert(at(13), pt.b);
     let mut l = Bytes::new(h3_child(d, "lists"));
     l.int("child_shapes_size", 3);
     mem.0.insert(at(7), l.b);
@@ -356,7 +384,20 @@ fn a_phmo_s_list_reads_as_its_solid_children() {
     assert_eq!(pieces[1].points, box_points([1.0, 2.0, 3.0], &IDENTITY, [10.0, 0.0, 0.0]));
     assert_eq!(pieces[1].material, -1);
     assert!(sh.losses.iter().any(|l| l.contains("convex radius") && l.contains("0.0500")), "{:?}", sh.losses);
-    assert!(sh.losses.iter().any(|l| l.contains("1 phantom")), "{:?}", sh.losses);
+    assert!(!sh.losses.iter().any(|l| l.contains("phantom")), "a phantom is a volume, not a loss: {:?}", sh.losses);
+    // The phantom's child is a volume, not a piece: its box is kept apart,
+    // with the type its header names.
+    assert_eq!(sh.phantoms.len(), 1);
+    assert_eq!(sh.phantoms[0].node, 2);
+    assert_eq!(sh.phantoms[0].type_index, 0);
+    assert_eq!(sh.phantoms[0].pieces.len(), 1);
+    assert_eq!(sh.phantoms[0].pieces[0].points, box_points([2.0, 2.0, 2.0], &IDENTITY, [0.0, 0.0, 5.0]));
+    assert_eq!(sh.material_phantoms, [0]);
+    let t = &sh.phantom_types[0];
+    assert_eq!(t.flags, 0b10 | 1 << 14 | 1 << 9 | 1 << 28);
+    assert_eq!((t.sizes, t.marker.as_str()), ([1, 4], "s6"));
+    assert_eq!((t.direction, t.orbit, t.linear_dead_radius), ((8.0, 12.5), (2.0, 0.0), 0.5));
+    assert_eq!(t.alignment, [0.0, 3.0, 0.0]);
     let (c, _, _) = to_collision(&sh).unwrap();
     let bsps = &c.regions[0].permutations[0].1;
     assert_eq!(bsps.len(), 2);

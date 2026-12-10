@@ -96,7 +96,7 @@ The Halo 2 flock element (the retail campaign's 31 flocks, in 03a, 03b, 04b, 05a
 
 | `+` | Field | From |
 |---|---|---|
-| `0x00` | `i16` structure BSP | `bsp_index` |
+| `0x00` | `i16` structure BSP; the flock step runs a flock only when it equals the loaded BSP's index | `bsp_index` when it names a converted BSP, else 0 (`flocks::bsp_index`; a named loss) |
 | `0x04` | `i16` bounding trigger volume | `bounding_trigger_volume_index`, the volume rewritten at its new index; `-1` when it names none |
 | `0x06` | `u16` flags | not written (meaning unproven: the retail values 0, 1, 2 do not line up with Halo 3's six) |
 | `0x08` | `f32` ecology margin | `ecology_margin` |
@@ -119,12 +119,13 @@ Named losses, each under the tag or scenario it comes from (`h2 h1 store errors`
 
 - A flock whose creature did not convert, or whose `flck` did not read, is left out, naming the reason; the creature's own loss names why it did not convert.
 - Flock flags, whose Halo 2 meaning is unproven (none is set); `production_frequency_bounds` when its two ends differ (the mean is written); `enemy_flock_index`, `source_scale_to_0_radius`, `sink_scale_to_0_radius`, a source's `ground_source` flag, `bsp_index` and `cluster_index` (Halo 2's source has none).
+- A flock's `bsp_index` that names no structure BSP of the converted level (negative, or past the last): written 0, because Halo 2's flock step skips a flock whose BSP is not the loaded one, so it would never spawn.
 - A `flck`'s target numbers (`target_scale`, `target_distance`, `target_delay_time`, `target_kill_chance`) when set: Halo 2's flock has no target to chase.
 - A trigger volume attached to an object or node is written in world space at its stored frame; a volume index that names none is written `-1`.
 - A `crea`'s team above Halo 2's sentinel (heretic, prophet, guilty), the suppress-ground-planes physics flag, flying flags, `climb_inflection_angle`, `airborne_reaction_time_scale`, `gravity_scale` (other than 1), impact damage, the metagame bucket, a material name that names no global material, and the shapes of a creature that is not spherical (Halo 3's pills).
 - The `creatures` block's placements: its element layout is in neither our definition nor Assembly's plugin (three raw words) and no disc map has an element in it.
 
-`scenario::read` (`read_creatures`) keeps the palettes with their uses, the flocks and the volumes; `read_flock_params` reads each `flck`; `convert` (`flock_blocks`) writes the flocks. The disc's flock maps: Construct (8 flocks of `fly_to_sink`, sentinels), Cyberdyne (4, cockatoo and other birds), Deadlock (1, elephantnose fish), Guardian (6, quadwing, glowbug, glowfly), Isolation (5, sentinels), Riverworld (6, butterflies, fish), Salvation (3, quadwing) and Zanzibar (5, seagulls); the other multiplayer maps have none. Disc test: `disc_creatures_and_flocks_are_read_and_named` (`h3-convert`, ignored, `$H3_ISO`) reads every `crea` and `flck` and writes it back to its bytes, then converts each map's flocks. Whether the converted flocks fly in a Halo 2 build is not checked here.
+`scenario::read` (`read_creatures`) keeps the palettes with their uses, the flocks and the volumes; `read_flock_params` reads each `flck`; `convert` (`flock_blocks`) writes the flocks. The disc's flock maps: Construct (8 flocks of `fly_to_sink`, sentinels), Cyberdyne (4, cockatoo and other birds), Deadlock (1, elephantnose fish), Guardian (6, quadwing, glowbug, glowfly), Isolation (5, sentinels), Riverworld (6, butterflies, fish), Salvation (3, quadwing) and Zanzibar (5, seagulls); the other multiplayer maps have none. Disc test: `disc_creatures_and_flocks_are_read_and_named` (`h3-convert`, ignored, `$H3_ISO`) reads every `crea` and `flck` and writes it back to its bytes, then converts each map's flocks. Whether the converted flocks fly in a Halo 2 build is not checked here; the flock step (`sim-ai` `flocks::f293b30`) spawns only when the flock's BSP is the loaded one, its definition has a spawn rate and a most-objects count, and a spawn timer and room allow it, and `flock_start`/`flock_stop` (script builtins) toggle the record's running byte. Halo 3's flock flags (not initially created, hard boundaries, initially stopped, perched, one creature per source, scared by AI) stay unmapped, so every flock is created and runs. The jmad `z_position` loss is the skeleton node's Halo 3 pose helper and does not stop a bird from moving.
 
 ### Unmapped entries
 

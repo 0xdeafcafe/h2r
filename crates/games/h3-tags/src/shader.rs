@@ -38,6 +38,7 @@
 //! | `0x2d0` | the albedo's third map (`detail_map3` or `detail_map_overlay`; a plasma's `alpha_mask_map`): its transform (4 `f32`), its key (`u64`), 8 zero bytes |
 //! | `0x2f0` | the self-illumination's [`Glow`] (`u32`), its eight scalars ([`SelfIllum::scalars`], 8 `f32`), its two extra colours ([`SelfIllum::colors`], 2 x 4 `f32`) |
 //! | `0x334` | `alpha_test=multiply_map`: the multiply map's transform (4 `f32`), its key (`u64`) |
+//! | `0x350` | the self-illumination's animated parameters ([`SelfIllum::animation`]): 5 [`Ramp`]s of 3 `f32` (from, to, period), a zero period holds still |
 //!
 //! Everything little-endian.
 
@@ -46,7 +47,7 @@ use map::FourCC;
 /// The group of a stored Halo 3 shader.
 pub const GROUP: FourCC = FourCC(*b"rmsh");
 /// The root's size.
-pub const ROOT: usize = 0x350;
+pub const ROOT: usize = 0x38c;
 /// The most layers a material has: a terrain's four materials.
 pub const LAYERS: usize = 4;
 const LAYER: usize = 0x30;
@@ -75,6 +76,8 @@ const ATMOSPHERE: usize = 0x260;
 const THIRD: usize = 0x2d0;
 /// The self-illumination's [`Glow`], scalars and extra colours.
 const GLOW: usize = 0x2f0;
+/// The self-illumination's animated parameters.
+const ANIMATION: usize = 0x350;
 /// `alpha_test=multiply_map`'s multiply map: transform, then key.
 const MULTIPLY: usize = 0x334;
 
@@ -264,7 +267,16 @@ pub struct SelfIllum {
     /// `thinness_sharp`; a multilayer's `layer_depth`, `layer_contrast`,
     /// `layers_of_4`, `texcoord_aspect_ratio`, `depth_darken`.
     pub scalars: [f32; 8],
+    /// The animated parameters that move ([`Ramp`]s): the map's translation
+    /// x and y, the second map's translation x and y, then
+    /// `self_illum_intensity`. A zero period holds the value still: the
+    /// translation adds nothing, the intensity is [`SelfIllum::intensity`].
+    pub animation: [Ramp; 5],
 }
+
+/// An animated value: from, to and the period in seconds. The value is
+/// `from + (to - from) * fract(t / period)`; a period of 0 is still.
+pub type Ramp = [f32; 3];
 
 impl Default for SelfIllum {
     fn default() -> Self {
@@ -279,6 +291,7 @@ impl Default for SelfIllum {
             glow: Glow::Map,
             colors: [[1.0; 4]; 2],
             scalars: [0.0; 8],
+            animation: [[0.0; 3]; 5],
         }
     }
 }
@@ -581,6 +594,7 @@ impl Halo3Shader {
                 glow,
                 colors: [vec4_at(b, GLOW + 0x24), vec4_at(b, GLOW + 0x34)],
                 scalars: std::array::from_fn(|k| f32_at(b, GLOW + 4 + 4 * k)),
+                animation: std::array::from_fn(|k| std::array::from_fn(|j| f32_at(b, ANIMATION + 12 * k + 4 * j))),
             }),
             albedo: Albedo::from_raw(u32::from_le_bytes(b[ALBEDO_OPTION..ALBEDO_OPTION + 4].try_into().ok()?))?,
             mask_colors: [vec4_at(b, ALBEDO), vec4_at(b, ALBEDO + 0x10), vec4_at(b, ALBEDO + 0x20)],
@@ -681,6 +695,11 @@ impl Halo3Shader {
             }
             put(&mut b, GLOW + 0x24, s.colors[0]);
             put(&mut b, GLOW + 0x34, s.colors[1]);
+            for (k, r) in s.animation.iter().enumerate() {
+                for (j, x) in r.iter().enumerate() {
+                    b[ANIMATION + 12 * k + 4 * j..ANIMATION + 12 * k + 4 + 4 * j].copy_from_slice(&x.to_le_bytes());
+                }
+            }
         }
         b[BLEND..BLEND + 4].copy_from_slice(&u32::from(self.blend_mode.0).to_le_bytes());
         b[ALBEDO_OPTION..ALBEDO_OPTION + 4].copy_from_slice(&(self.albedo as u32).to_le_bytes());
@@ -809,6 +828,19 @@ mod tests {
     }
 
     #[test]
+    fn animated_parameters_read_back() {
+        let ramps = [[0.0, 1.0, 4.0], [0.0; 3], [0.25, -0.25, 2.0], [0.0; 3], [0.5, 3.0, 1.5]];
+        let s = Halo3Shader { self_illum: Some(SelfIllum { animation: ramps, ..Default::default() }), ..Default::default() };
+        let b = s.to_bytes();
+        assert_eq!(b.len(), ROOT);
+        let back = Halo3Shader::parse(&b).unwrap();
+        assert_eq!(back.self_illum.unwrap().animation, ramps);
+        // A still material stores zero periods.
+        let still = Halo3Shader { self_illum: Some(SelfIllum::default()), ..Default::default() };
+        assert_eq!(Halo3Shader::parse(&still.to_bytes()).unwrap().self_illum.unwrap().animation, [[0.0; 3]; 5]);
+    }
+
+    #[test]
     fn a_self_illumination_reads_back() {
         for detail in [false, true] {
             let s = Halo3Shader {
@@ -823,6 +855,7 @@ mod tests {
                     glow: Glow::Map,
                     colors: [[1.0; 4]; 2],
                     scalars: [0.0; 8],
+                    animation: [[0.0; 3]; 5],
                 }),
                 ..Default::default()
             };
