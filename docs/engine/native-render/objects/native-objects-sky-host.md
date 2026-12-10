@@ -27,8 +27,10 @@ sky (`sky_rows::rows_of`) or the tags (`sky_rows::TagPose::rows`).
 | rigid node, node map | `section +0x2c`, the loaded section's map | `ModeSection::rigid_node`, the section's raw block |
 | stream formats | `0x0043f408` in memory | the same table in `default.xbe` |
 
-The planner leaves out the parts the 3D sky's bodies were read from, the load
-bakes their pictures for the bodies to wear, and the planner fades the painted cloud
+The planner keeps the parts the 3D sky's bodies were read from out of the
+frame and for the bodies' paint, which the frame graph draws them into
+through their own shaders, the load reads each part's body, and the planner
+fades the painted cloud
 layers, as in the game. A Halo 3 sky's family parts are a named gap there
 (`HostSky::gaps`). `level_frame::SceneLayer` is the seam: it fills the
 frame's scene before it is sealed and returns the stage, so the frame graph
