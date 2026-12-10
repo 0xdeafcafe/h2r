@@ -120,6 +120,15 @@ fn move_state(m: &dyn GuestMemory, body: u32, handle: u32) -> Result<Value, RpcE
     row["control"] = control_json(m, body)?;
     row["animation"] = animation_json(m, body)?;
     row["weapon"] = weapon_json(m, body).unwrap_or_else(|e| json!({"unreadable": e.message}));
+    if let Some(slide) = sim_objects::biped::step_host::last_slide(handle) {
+        row["slide"] = json!({
+            "delta": slide.delta,
+            "travelled": slide.travelled,
+            "hits": slide.hits.iter().map(|(n, f)| json!({"normal": n, "fraction": f})).collect::<Vec<_>>(),
+            "velocity_in": slide.velocity_in,
+            "velocity_out": slide.velocity_out,
+        });
+    }
     if let Some(store) = store_json(handle) {
         row["store"] = store;
     }
