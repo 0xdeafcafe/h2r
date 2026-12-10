@@ -581,9 +581,10 @@ pub fn spins() -> bool {
 /// bodies look at the authored hour as they always have.
 pub const SPACE_LIGHT: [f32; 3] = [1.0; 3];
 
-/// The bodies block's rows: a header (the sun's light on the bodies, rgb,
-/// and the count, w), the sun's light through the air at the eye (rgb: the
-/// sky's brightness and the dark sides' fill), then [`BODY_ROWS`] a body:
+/// The bodies block's rows: a header of [`HEADER_ROWS`] (the sun's light
+/// on the bodies, rgb, and the count, w; the sun's light through the air at
+/// the eye, rgb: the sky's brightness and the dark sides' fill; the fog
+/// over the sky, [`fog_over_sky`]), then [`BODY_ROWS`] a body:
 ///
 /// | Row | xyz | w |
 /// |---|---|---|
@@ -591,7 +592,7 @@ pub const SPACE_LIGHT: [f32; 3] = [1.0; 3];
 /// | 1 | axis | half-width (0 a sphere) |
 /// | 2 | colour (a body with no paint) | flags: 1 a ring, 2 painted |
 /// | 3 | a sphere's paint right, as it stands now ([`Placed::frame_now`]); the painted ring's centre | a sphere's distance at the authored hour ([`Placed::reach`]); the painted ring's radius |
-/// | 4 | a sphere's paint up, now; the painted ring's axis | 0; the painted ring's half-width |
+/// | 4 | a sphere's paint up, now; the painted ring's axis | a sphere's map's reach (`sky_paint::Part::margin`); the painted ring's half-width |
 /// | 5 | the sun its paint was painted under, turned with it | where its part's map starts among the bodies' maps (`sky_paint::Wear::map`) |
 /// | 6 | its part's combiner tint, rgb (`sky_paint::Look::tint`) | its alpha |
 /// | 7 | a sphere's painted part's right ([`Placed::frame`]); the ring's solid run round its map, from and to, in x and y (`sky_paint::Part::solid`) | the painted part's gnomonic half-extent (`sky_paint::sphere_extent`) |
@@ -601,20 +602,26 @@ pub const SPACE_LIGHT: [f32; 3] = [1.0; 3];
 /// the ring's rows 3 and 4 and a sphere's rows 7 and 8 are its part's,
 /// from which the shader finds the ray the original sky drew each place of
 /// the body along (`sky_paint::ring_direction`, `sky_paint::Frame`).
-pub const ROWS: usize = 2 + BODY_ROWS * MAX_BODIES;
+pub const ROWS: usize = HEADER_ROWS + BODY_ROWS * MAX_BODIES;
+/// The header's rows in [`ROWS`].
+pub const HEADER_ROWS: usize = 3;
 /// The rows of one body in [`ROWS`].
 pub const BODY_ROWS: usize = 9;
 
 /// The rows for `bodies` lit by `space` (the sun's light on them,
 /// [`SPACE_LIGHT`]) under a sky lit by `eye` (the sun's colour through the
 /// air at the eye, `SkyTint::light`), the sun the paint was painted under
-/// `noon` ([`noon_now`]), and each body's painted part `wear` (`None`:
-/// drawn plain); count 0 while the sky is the original.
-pub fn rows(bodies: &[Placed], space: [f32; 3], eye: [f32; 3], noon: [f32; 3], wear: &[Option<crate::sky_paint::Wear>]) -> [[f32; 4]; ROWS] {
+/// `noon` ([`noon_now`]), each body's painted part `wear` (`None`: drawn
+/// plain) and the fog over the sky `fog` ([`fog_over_sky`]; 0 none); count
+/// 0 while the sky is the original.
+pub fn rows(
+    bodies: &[Placed], space: [f32; 3], eye: [f32; 3], noon: [f32; 3], wear: &[Option<crate::sky_paint::Wear>], fog: [f32; 4],
+) -> [[f32; 4]; ROWS] {
     let mut out = [[0.0f32; 4]; ROWS];
     let n = bodies.len().min(MAX_BODIES);
     out[0] = [space[0], space[1], space[2], n as f32];
     out[1] = [eye[0], eye[1], eye[2], 0.0];
+    out[2] = fog;
     for (i, b) in bodies.iter().take(n).enumerate() {
         // A body wears a part of its own kind only.
         let worn = wear.get(i).copied().flatten().filter(|w| w.part.ring == b.ring);
@@ -625,10 +632,10 @@ pub fn rows(bodies: &[Placed], space: [f32; 3], eye: [f32; 3], noon: [f32; 3], w
                 let p = w.part;
                 ([p.centre[0], p.centre[1], p.centre[2], p.radius], [p.axis[0], p.axis[1], p.axis[2], p.half_width])
             }
-            _ => ([u[0], u[1], u[2], b.reach], [v[0], v[1], v[2], 0.0]),
+            _ => ([u[0], u[1], u[2], b.reach], [v[0], v[1], v[2], worn.map_or(0.0, |w| w.margin)]),
         };
         let then = b.turn_now(noon);
-        let at = 2 + BODY_ROWS * i;
+        let at = HEADER_ROWS + BODY_ROWS * i;
         out[at] = [b.centre[0], b.centre[1], b.centre[2], b.radius];
         out[at + 1] = [b.axis[0], b.axis[1], b.axis[2], b.half_width];
         out[at + 2] = [b.colour[0], b.colour[1], b.colour[2], flags];
@@ -641,7 +648,7 @@ pub fn rows(bodies: &[Placed], space: [f32; 3], eye: [f32; 3], noon: [f32; 3], w
                 out[at + 7] = [w.solid[0], w.solid[1], 0.0, 0.0];
             } else {
                 let [pu, pv] = w.part.frame;
-                out[at + 7] = [pu[0], pu[1], pu[2], crate::sky_paint::sphere_extent(&w.part)];
+                out[at + 7] = [pu[0], pu[1], pu[2], crate::sky_paint::sphere_extent(&w.part, w.margin)];
                 out[at + 8] = [pv[0], pv[1], pv[2], w.solid[0]];
             }
         }
@@ -659,6 +666,29 @@ pub fn rows(bodies: &[Placed], space: [f32; 3], eye: [f32; 3], noon: [f32; 3], w
 /// painted ring at the authored hour.
 pub fn noon_now() -> Option<[f32; 3]> {
     crate::sun_live::noted_tag()
+}
+
+/// The fog the frame laid over the sky: the planar fog's screen quad
+/// (`fog_quad::FogQuadDraw::sky_fog`) as its stage recorded, premultiplied
+/// rgb and alpha. Halo 2's quad fogs every pixel at the clear depth, the
+/// sky's painted ring, planet and moon included; the bodies draw after it
+/// (the volumes stage follows the view's last stage before the
+/// transparents), so they take the same fog in their own pass
+/// (`fs_sky_bodies`). Without it they stood unfogged over the fogged sky:
+/// solid and deep where the original is pale.
+static SKY_FOG: Mutex<Option<[f32; 4]>> = Mutex::new(None);
+
+/// Notes the fog the screen quad lays over the sky (its stage, as it
+/// records).
+pub fn note_sky_fog(fog: [f32; 4]) {
+    *SKY_FOG.lock().unwrap_or_else(|e| e.into_inner()) = Some(fog);
+}
+
+/// The fog over the sky the last screen quad laid, taken: the bodies'
+/// pass of the same view reads it once ([`rows`]' header); 0 when no quad
+/// drew since.
+pub fn fog_over_sky() -> [f32; 4] {
+    SKY_FOG.lock().unwrap_or_else(|e| e.into_inner()).take().unwrap_or([0.0; 4])
 }
 
 /// The painted parts the sky draw leaves out under the 3D sky: every
@@ -1028,14 +1058,14 @@ mod tests {
         let n0 = unit([0.3, -0.8, 0.2]);
         let n1 = rotate(n0, axis, swept);
         assert!(apart(is.turn_now(n0), n1) < 1e-5, "the paint frame turns with the moon");
-        let uv0 = crate::sky_paint::sphere_uv(&was, n0);
-        let uv1 = crate::sky_paint::sphere_uv(&is, n1);
+        let uv0 = crate::sky_paint::sphere_uv(&was, n0, crate::sky_paint::SPHERE_MARGIN);
+        let uv1 = crate::sky_paint::sphere_uv(&is, n1, crate::sky_paint::SPHERE_MARGIN);
         assert!((uv0[0] - uv1[0]).abs() < 1e-4 && (uv0[1] - uv1[1]).abs() < 1e-4, "{uv0:?} {uv1:?}");
         let tag = unit([0.2, 0.3, 0.9]);
-        let rows = rows(&now, SPACE_LIGHT, [1.0; 3], tag, &[]);
-        let then: [f32; 3] = rows[2 + BODY_ROWS * 2 + 5][..3].try_into().unwrap();
+        let rows = rows(&now, SPACE_LIGHT, [1.0; 3], tag, &[], [0.0; 4]);
+        let then: [f32; 3] = rows[HEADER_ROWS + BODY_ROWS * 2 + 5][..3].try_into().unwrap();
         assert!(apart(then, rotate(tag, axis, swept)) < 1e-5, "its painter's sun turned with it");
-        assert_eq!(rows[2 + BODY_ROWS + 5][..3], tag[..], "the planet's, as painted");
+        assert_eq!(rows[HEADER_ROWS + BODY_ROWS + 5][..3], tag[..], "the planet's, as painted");
     }
 
     /// Ringshine: nothing from a ring whose inside the sun does not touch
@@ -1260,29 +1290,33 @@ mod tests {
         assert_eq!(first_hit(&[planet, moon], [0.0; 3], dir(0.0, 20.0)).map(|h| h.0), Some(1), "the nearer moon");
         use crate::sky_paint::{Look, Wear};
         let tint = Look { tint: [0.5, 0.25, 1.0, 0.75] };
-        let rows = rows(&[ring(), planet], SPACE_LIGHT, [1.0, 0.5, 0.25], [0.0, 0.6, 0.8], &[None, Some(Wear { part: planet, look: tint, map: 70, solid: [0.3, 0.0] })]);
+        let fog = [0.2, 0.18, 0.15, 0.45];
+        let rows = rows(&[ring(), planet], SPACE_LIGHT, [1.0, 0.5, 0.25], [0.0, 0.6, 0.8], &[None, Some(Wear { part: planet, look: tint, map: 70, solid: [0.3, 0.0], margin: 1.8 })], fog);
         assert_eq!(rows[0], [1.0, 1.0, 1.0, 2.0]);
         assert_eq!(rows[1], [1.0, 0.5, 0.25, 0.0]);
-        assert_eq!(rows[2 + 2][3], 1.0, "a ring, unpainted");
-        let sphere = 2 + BODY_ROWS;
+        assert_eq!(rows[2], fog, "the fog over the sky");
+        assert_eq!(rows[HEADER_ROWS + 2][3], 1.0, "a ring, unpainted");
+        let sphere = HEADER_ROWS + BODY_ROWS;
         assert_eq!(rows[sphere + 2][3], 2.0, "a sphere, painted");
         assert_eq!(rows[sphere + 5][3], 70.0, "where its map starts");
         assert_eq!(rows[sphere + 6], tint.tint, "its combiner's tint");
         let [pu, pv] = planet.frame;
-        assert_eq!(rows[sphere + 7], [pu[0], pu[1], pu[2], crate::sky_paint::sphere_extent(&planet)], "its part's frame");
+        assert_eq!(rows[sphere + 4][3], 1.8, "its map's reach");
+        assert_eq!(rows[sphere + 7], [pu[0], pu[1], pu[2], crate::sky_paint::sphere_extent(&planet, 1.8)], "its part's frame");
         assert_eq!(rows[sphere + 8], [pv[0], pv[1], pv[2], 0.3], "and its solid radius");
         // The ring's paint is read through its painted part's frame.
         let part = Placed::of(&Body { yaw: 10.0, ..Body::of(BodyKind::Ring) });
-        let worn = Some(Wear { part, look: Look::default(), map: 0, solid: [0.4, 0.6] });
-        let painted = super::rows(&[ring(), planet], SPACE_LIGHT, [1.0; 3], [0.0, 0.6, 0.8], &[worn, worn]);
-        assert_eq!(painted[2 + 2][3], 3.0, "a ring, painted");
-        assert_eq!(painted[2 + 3], [part.centre[0], part.centre[1], part.centre[2], part.radius]);
-        assert_eq!(painted[2 + 4], [part.axis[0], part.axis[1], part.axis[2], part.half_width]);
-        assert_eq!(painted[2 + 7], [0.4, 0.6, 0.0, 0.0], "its solid run");
+        let worn = Some(Wear { part, look: Look::default(), map: 0, solid: [0.4, 0.6], margin: crate::sky_paint::RING_MARGIN });
+        let painted = super::rows(&[ring(), planet], SPACE_LIGHT, [1.0; 3], [0.0, 0.6, 0.8], &[worn, worn], [0.0; 4]);
+        let ring_at = HEADER_ROWS;
+        assert_eq!(painted[ring_at + 2][3], 3.0, "a ring, painted");
+        assert_eq!(painted[ring_at + 3], [part.centre[0], part.centre[1], part.centre[2], part.radius]);
+        assert_eq!(painted[ring_at + 4], [part.axis[0], part.axis[1], part.axis[2], part.half_width]);
+        assert_eq!(painted[ring_at + 7], [0.4, 0.6, 0.0, 0.0], "its solid run");
         assert_eq!(painted[sphere + 2][3], 0.0, "a ring's paint is no sphere's");
         assert_eq!(rows[sphere + 5][..3], [0.0, 0.6, 0.8], "the sun it was painted under");
         assert!((rows[sphere + 3][3] - dot(planet.centre, planet.centre).sqrt()).abs() < 1e-3, "its authored distance");
-        assert_eq!(rows[2 + 2 * BODY_ROWS], [0.0; 4]);
+        assert_eq!(rows[HEADER_ROWS + 2 * BODY_ROWS], [0.0; 4]);
     }
 
     #[test]

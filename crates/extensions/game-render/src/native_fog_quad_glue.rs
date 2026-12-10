@@ -49,7 +49,10 @@ impl Stage for FogQuadPass {
 
     fn pass(&self) -> Option<native_render::passes::Pass> { Some(native_render::passes::Pass::Fog) }
 
+    /// Notes what the quad lays over the sky for the 3D sky's bodies, which
+    /// draw after it in the same view (`sky_bodies::note_sky_fog`).
     fn record(&mut self, t: &gfx::external::ExternalAttachments, view: &ViewInputs) -> StageWork {
+        native_render::sky_bodies::note_sky_fog(self.draw.sky_fog());
         let (draw, test, guest, z_scale) = (Arc::clone(&self.draw), w_test(view), view.guest_size, view.z_scale);
         let (device, queue, uploads, color, color_format, depth) =
             (t.device.clone(), t.queue.clone(), t.uploads.clone(), t.color.clone(), t.color_format, t.depth.clone());

@@ -15,7 +15,7 @@
 //! | Body | Map coordinates | Map |
 //! |---|---|---|
 //! | Ring | round the ring (`u`, the far arch at 0.5, the seam under the eye) by across the band (`v`, [`RING_MARGIN`] half-widths either side) | [`RING_MAP`] |
-//! | Planet, moon | the gnomonic plane about the painted disc's centre, [`SPHERE_MARGIN`] angular radii either side | [`SPHERE_MAP`] square |
+//! | Planet, moon | the gnomonic plane about the painted disc's centre, out to its card's farthest corner ([`Part::margin`], at least [`SPHERE_MARGIN`] angular radii) either side | [`SPHERE_MAP`] square |
 //!
 //! The map is laid out in the frame of the painted part's own body
 //! (`sky3d::part_body` of its triangles and picture), and read through the
@@ -46,9 +46,13 @@ use crate::sky_bodies::{self, Placed};
 pub const SPHERE_MAP: u32 = 256;
 /// The ring's map round the ring by across it, texels.
 pub const RING_MAP: (u32, u32) = (2048, 32);
-/// A sphere's map reaches this many angular radii from its centre, so the
-/// painted card's soft edge past the traced limb is drawn too.
+/// A sphere's map reaches at least this many angular radii from its
+/// centre, so the painted card's soft edge past the traced limb is drawn
+/// too; further where its card reaches further ([`Part::margin`]).
 pub const SPHERE_MARGIN: f32 = 1.25;
+/// The most a sphere's map reaches, angular radii: a card larger than this
+/// about its disc is cut there.
+pub const SPHERE_MARGIN_MAX: f32 = 4.0;
 /// The ring's map reaches this many half-widths either side of the band's
 /// middle, so the painted band's soft sides are drawn too.
 pub const RING_MARGIN: f32 = 1.25;
@@ -105,6 +109,13 @@ pub struct Part {
     /// (in [`sphere_uv`]'s units about the centre, 0.5 at the plane's
     /// edge) within which the disc is solid, and 0.
     pub solid: [f32; 2],
+    /// A sphere's reach, angular radii from its centre (the body read from
+    /// the drawn texels, `sky3d::part_body`): its card's farthest corner,
+    /// at least [`SPHERE_MARGIN`], at most [`SPHERE_MARGIN_MAX`]. The
+    /// drawn texels of a half-lit moon are its lit side, so its body sits
+    /// off the painted disc's middle and the faint dark side reaches past
+    /// 1.25 radii; a fixed reach cut it. [`RING_MARGIN`] for a ring.
+    pub margin: f32,
 }
 
 /// The part whose shader is `shader`, from its `picture` and `look`: `Err`
@@ -124,7 +135,8 @@ pub fn part(shader: &str, picture: &Picture<'_>, look: Look) -> Result<Part, Str
     let (colour, coverage) = sky3d::picture_stats(picture.rgba);
     let survey = SurveyPart { shader: shader.to_owned(), directions: directions.iter().map(|c| c.0).collect(), colour, coverage, drawn };
     let body = Placed::of(&sky3d::part_body(&survey, kind));
-    let frame = Frame::of(&body);
+    let margin = if body.ring { RING_MARGIN } else { card_reach(&body, &directions) };
+    let frame = Frame::of(&body, margin);
     let triangles: Vec<([[f32; 3]; 3], [[f32; 2]; 3])> =
         picture.corners.chunks_exact(3).map(|t| ([t[0].0, t[1].0, t[2].0], [t[0].1, t[1].1, t[2].1])).collect();
     let (mw, mh) = if body.ring { RING_MAP } else { (SPHERE_MAP, SPHERE_MAP) };
@@ -172,9 +184,24 @@ pub fn part(shader: &str, picture: &Picture<'_>, look: Look) -> Result<Part, Str
         return Err(format!("{shader}: none of its triangles lands on its body"));
     }
     let (big, bw, bh) = upscale(&picture.rgba[..(w * h * 4) as usize], w, h);
-    let mut part = Part { frame: body, triangles, map, map_size: (mw, mh), levels: chain(big, bw, bh), size: (bw, bh), look, solid: [0.0; 2] };
+    let mut part = Part { frame: body, triangles, map, map_size: (mw, mh), levels: chain(big, bw, bh), size: (bw, bh), look, solid: [0.0; 2], margin };
     part.solid = solid_reach(&part);
     Ok(part)
+}
+
+/// How far sphere `body`'s card reaches ([`Part::margin`]): its farthest
+/// corner on the gnomonic plane about the body's centre, in angular radii,
+/// with a fiftieth to spare.
+fn card_reach(body: &Placed, corners: &[([f32; 3], [f32; 2])]) -> f32 {
+    let plane = Frame::of(body, 1.0);
+    let mut far = 0.0f32;
+    for &(d, _) in corners {
+        // A corner behind the plane: the card is wider than any reach.
+        let Some(uv) = plane.uv(d) else { return SPHERE_MARGIN_MAX };
+        let (x, y) = (uv[0] * 2.0 - 1.0, uv[1] * 2.0 - 1.0);
+        far = far.max((x * x + y * y).sqrt());
+    }
+    (far * 1.02).clamp(SPHERE_MARGIN, SPHERE_MARGIN_MAX)
 }
 
 /// Where `part`'s art is solid ([`Part::solid`]): the longest run of map
@@ -209,8 +236,8 @@ fn solid_reach(part: &Part) -> [f32; 2] {
         }
         return [longest.0 as f32 / mw as f32, longest.1 as f32 / mw as f32];
     }
-    // Rings of the disc out to the limb (0.5 / SPHERE_MARGIN of the plane).
-    let limb = 0.5 / SPHERE_MARGIN;
+    // Rings of the disc out to the limb (0.5 / margin of the plane).
+    let limb = 0.5 / part.margin;
     let (bins, round) = (32, 48);
     let cover: Vec<f32> = (0..bins)
         .map(|b| {
@@ -236,7 +263,7 @@ impl Part {
     /// the ray the authored view saw it by ([`Frame::direction`]). `None`
     /// where nothing was drawn. The shader's `paint_read`.
     pub fn st(&self, uv: [f32; 2]) -> Option<[f32; 2]> {
-        let d = Frame::of(&self.frame).direction(uv)?;
+        let d = Frame::of(&self.frame, self.margin).direction(uv)?;
         let (w, h) = self.map_size;
         let (x, y) = ((uv[0] * w as f32).floor() as i64, (uv[1] * h as f32).floor() as i64);
         for (dx, dy) in [(0, 0), (1, 0), (-1, 0), (0, 1), (0, -1)] {
@@ -287,10 +314,11 @@ pub fn ring_around(u: f32, solid: [f32; 2]) -> f32 {
 }
 
 /// Where a sphere turned off its authored view reads its solid art under
-/// map coordinate `uv` ([`Part::solid`]'s radius): the disc out to the
-/// limb taken onto the solid disc. The shader's `paint_fill`.
-pub fn sphere_fill(uv: [f32; 2], solid: f32) -> [f32; 2] {
-    let k = solid * SPHERE_MARGIN / 0.5;
+/// map coordinate `uv` ([`Part::solid`]'s radius, its map reaching
+/// `margin` radii): the disc out to the limb taken onto the solid disc.
+/// The shader's `paint_fill`.
+pub fn sphere_fill(uv: [f32; 2], solid: f32, margin: f32) -> [f32; 2] {
+    let k = solid * margin / 0.5;
     [0.5 + (uv[0] - 0.5) * k, 0.5 + (uv[1] - 0.5) * k]
 }
 
@@ -318,7 +346,7 @@ pub fn worn_at(part: &Part, uv: [f32; 2], turned: f32, on_body: bool) -> [f32; 4
             part.read([ring_around(uv[0], part.solid), uv[1]]).unwrap_or([0.0; 4])
         }
     } else if on_body && turned > 0.0 {
-        let fill = part.read(sphere_fill(uv, part.solid[0])).unwrap_or([0.0; 4]);
+        let fill = part.read(sphere_fill(uv, part.solid[0], part.margin)).unwrap_or([0.0; 4]);
         [fill[0], fill[1], fill[2], fill[3] * turned]
     } else {
         [0.0; 4]
@@ -333,7 +361,7 @@ pub fn worn_at(part: &Part, uv: [f32; 2], turned: f32, on_body: bool) -> [f32; 4
 pub struct Frame {
     body: Placed,
     /// A sphere's gnomonic plane: right, up, centre (unit); the plane's
-    /// half-extent, [`sphere_extent`].
+    /// half-extent, [`sphere_extent`] of its margin.
     u: [f32; 3],
     v: [f32; 3],
     c: [f32; 3],
@@ -341,12 +369,14 @@ pub struct Frame {
 }
 
 impl Frame {
-    pub fn of(body: &Placed) -> Self {
+    /// `body`'s map, a sphere's reaching `margin` angular radii from its
+    /// centre ([`Part::margin`]; a ring's reach is [`RING_MARGIN`]).
+    pub fn of(body: &Placed, margin: f32) -> Self {
         let c = unit(body.centre);
         let [u, v] = sky_bodies::sphere_frame(c);
         let dist = len(body.centre);
         let tan = body.radius / (dist * dist - body.radius * body.radius).max(1e-12).sqrt();
-        Self { body: *body, u, v, c, extent: tan * SPHERE_MARGIN }
+        Self { body: *body, u, v, c, extent: tan * margin }
     }
 
     /// Where unit `d` from the eye lands on the map, `None` off it (behind
@@ -392,9 +422,9 @@ impl Frame {
 }
 
 /// A sphere's gnomonic half-extent: `tan` of its angular radius at the
-/// authored hour, times [`SPHERE_MARGIN`].
-pub fn sphere_extent(b: &Placed) -> f32 {
-    b.radius / (b.reach * b.reach - b.radius * b.radius).max(1e-12).sqrt() * SPHERE_MARGIN
+/// authored hour, times its map's reach `margin` ([`Part::margin`]).
+pub fn sphere_extent(b: &Placed, margin: f32) -> f32 {
+    b.radius / (b.reach * b.reach - b.radius * b.radius).max(1e-12).sqrt() * margin
 }
 
 /// The ring's in-plane axes: towards its centre from the eye, and round.
@@ -416,14 +446,15 @@ pub fn ring_uv(b: &Placed, q: [f32; 3]) -> [f32; 2] {
 /// body stands now; past the limb, the closest approach's offset from the
 /// centre in radii): the normal taken back to the authored hour
 /// (`Placed::frame`, turned with the body), then the gnomonic point of the
-/// authored view of it. The shader's `paint_place`.
-pub fn sphere_uv(b: &Placed, n: [f32; 3]) -> [f32; 2] {
+/// authored view of it, on a map reaching `margin` radii. The shader's
+/// `paint_place`.
+pub fn sphere_uv(b: &Placed, n: [f32; 3], margin: f32) -> [f32; 2] {
     let [u, v] = b.frame_now();
     let c = cross(u, v);
     let (r, dist) = (b.radius, b.reach);
     let z = dist + r * dot(n, c);
     let (x, y) = (r * dot(n, u) / z, r * dot(n, v) / z);
-    let extent = sphere_extent(b);
+    let extent = sphere_extent(b, margin);
     [0.5 + 0.5 * x / extent, 0.5 + 0.5 * y / extent]
 }
 
@@ -641,6 +672,8 @@ pub struct Wear {
     pub map: u32,
     /// [`Part::solid`].
     pub solid: [f32; 2],
+    /// [`Part::margin`].
+    pub margin: f32,
 }
 
 /// The parts the bodies in force wear, keyed by what they were chosen from.
@@ -766,7 +799,10 @@ mod tests {
         let picture = Picture { corners: &corners, rgba: &rgba, width: w, height: h };
         let part = part(r"scenarios\skies\test\shaders\test_planet", &picture, Look::default()).expect("a planet's part");
         assert!(!part.frame.ring && part.size == (256, 256) && part.levels.len() == 9 && part.triangles.len() == 2);
-        let frame = Frame::of(&part.frame);
+        // The card's corners are 1.25 times the disc's radius off its
+        // middle along each side, so the map reaches past 1.25 radii.
+        assert!((part.margin - 1.25 * 2f32.sqrt() * 1.02).abs() < 0.06, "the card's corner: {}", part.margin);
+        let frame = Frame::of(&part.frame, part.margin);
         let (mut seen, mut off) = (0, 0);
         for i in -50i32..=50 {
             for j in -50i32..=50 {
@@ -789,9 +825,9 @@ mod tests {
                 }
             }
         }
-        // The map reaches just the card here (the disc's 1.25 radii): a ray
-        // off the card lands off the map, which draws nothing, and one on
-        // the map off the card would have failed the coordinate check.
+        // The map reaches the card's corners: a ray on the map off the card
+        // reads nothing, and one that read the wrong place would have
+        // failed the coordinate check.
         assert!(seen > 2000, "{seen} read, {off} on the map read nothing");
     }
 
@@ -801,7 +837,7 @@ mod tests {
     #[test]
     fn past_the_limb_the_map_carries_on_from_the_limb() {
         let b = Placed::of(&Body { yaw: 40.0, pitch: 20.0, ..Body::of(BodyKind::Planet) });
-        let frame = Frame::of(&b);
+        let frame = Frame::of(&b, SPHERE_MARGIN);
         let c = unit(b.centre);
         let [u, _] = sky_bodies::sphere_frame(c);
         for k in [0.5f32, 0.99, 1.1, 1.2] {
@@ -815,7 +851,7 @@ mod tests {
             } else {
                 s
             };
-            let got = sphere_uv(&b, n);
+            let got = sphere_uv(&b, n, SPHERE_MARGIN);
             let want = frame.uv(d).unwrap();
             assert!((got[0] - want[0]).abs() < 1e-3 && (got[1] - want[1]).abs() < 1e-3, "{k}: {got:?} vs {want:?}");
         }
@@ -932,7 +968,7 @@ mod tests {
         }
         let picture = Picture { corners: &corners, rgba: &rgba, width: w, height: h };
         let part = part(r"scenarios\skies\test\shaders\test_planet", &picture, Look::default()).expect("a planet's part");
-        assert!(part.solid[0] > 0.1 && part.solid[0] < 0.5 / SPHERE_MARGIN, "solid within the limb: {:?}", part.solid);
+        assert!(part.solid[0] > 0.1 && part.solid[0] < 0.5 / part.margin, "solid within the limb: {:?}", part.solid);
         let b = part.frame;
         // Turned half round: every point of the sphere, front and back.
         let mut seen = 0;
@@ -940,7 +976,7 @@ mod tests {
             for j in 1..18 {
                 let (yaw, pitch) = ((i * 10) as f32, (j * 10) as f32 - 90.0);
                 let n = dir(yaw, pitch);
-                let got = worn_at(&part, sphere_uv(&b, n), 1.0, true);
+                let got = worn_at(&part, sphere_uv(&b, n, part.margin), 1.0, true);
                 assert!(got[3] > 0.9, "art at {n:?}: {got:?}");
                 seen += 1;
             }
@@ -964,11 +1000,10 @@ mod tests {
     fn the_shader_reads_the_maps_as_laid_out() {
         let wgsl = include_str!("volumes.wgsl");
         for line in [
-            format!("const PAINT_SPHERE_MARGIN: f32 = {SPHERE_MARGIN:?};"),
             format!("const PAINT_RING_MARGIN: f32 = {RING_MARGIN:?};"),
             format!("const PAINT_SPHERE_MAP: u32 = {SPHERE_MAP}u;"),
             format!("const PAINT_RING_MAP: vec2u = vec2u({}u, {}u);", RING_MAP.0, RING_MAP.1),
-            format!("return apply.bodies[2u + {}u * i + k];", sky_bodies::BODY_ROWS),
+            format!("return apply.bodies[{}u + {}u * i + k];", sky_bodies::HEADER_ROWS, sky_bodies::BODY_ROWS),
             format!("bodies: array<vec4f, {}>,", sky_bodies::ROWS),
         ] {
             assert!(wgsl.contains(&line), "volumes.wgsl lacks {line}");
@@ -1017,6 +1052,7 @@ mod tests {
             size: (1, 1),
             look: Look::default(),
             solid: [0.0; 2],
+            margin: SPHERE_MARGIN,
         };
         offer(r"skies\x\shaders\Wear_Test_Planet", planet.clone());
         assert_eq!(part_of("skies/other/wear_test_planet").as_deref(), Some(&planet), "by the name's last segment, case aside");
