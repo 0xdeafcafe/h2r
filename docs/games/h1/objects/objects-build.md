@@ -198,6 +198,17 @@ charged trigger taps barrel 0 and discharges the last barrel, including the
 single-barrel fuel rods; H2 checks its charging action at `0xfe955`, and the
 charging effect comes from H1 trigger `+5c`.
 
+An energy weapon's barrels name no magazine. H1's plasma pistol has one
+magazine holding nothing (initial, maximum and loaded maximum 0), and both
+triggers name it with 0 rounds a shot; heat and battery age limit the
+weapon instead. H2's barrel start (`1023d0`) reads a named magazine with no
+rounds as out of ammunition and clears every trigger's state on each idle
+tick, so a charging trigger never reached its barrel and the pistol never
+fired. A trigger that names such a magazine and takes no rounds
+(`arsenal::energy_barrel`) converts to a barrel with magazine -1, as H2's own
+plasma pistol (V, Coagulation); a magazine with rounds, or a shot that takes
+one, stays H1's.
+
 | Blood Gulch | AR | Shotgun |
 |---|---|---|
 | Input and cadence | held, 15 rounds/s | one press, one shell/s |

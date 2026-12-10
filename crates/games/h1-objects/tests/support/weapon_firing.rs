@@ -163,7 +163,6 @@ pub(super) fn compare(map: &H1Map, tag: &h1_map::Tag, tree: &Tree, rebuilt: &Rec
                 (12, 12),
                 (16, 16),
                 (0x18, 0x14),
-                (0x28, 0x20),
                 (0x2c, 0x24),
                 (0x38, 0x38),
                 (0x3c, 0x3c),
@@ -185,6 +184,17 @@ pub(super) fn compare(map: &H1Map, tag: &h1_map::Tag, tree: &Tree, rebuilt: &Rec
                 (0xa4, 0xb8),
                 (0xa8, 0xbc),
             ],
+        );
+        // The magazine word: Halo 1's, except on an energy weapon's trigger
+        // (a magazine that holds nothing, no rounds a shot), which names none.
+        let index = i16_at(t, 0x20);
+        let empty = usize::try_from(index).ok().and_then(|n| magazines.chunks_exact(0x70).nth(n)).is_some_and(
+            |m| (i16_at(m, 6), i16_at(m, 8), i16_at(m, 0xa)) == (0, 0, 0),
+        ) && i16_at(t, 0x22) == 0;
+        assert_eq!(
+            (i16_at(&h, 0x28), i16_at(&h, 0x2a)),
+            (if empty { -1 } else { index }, i16_at(t, 0x22)),
+            "{label}: magazine"
         );
         for (to, from) in [
             (0x50, 0x38),

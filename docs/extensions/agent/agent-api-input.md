@@ -30,7 +30,8 @@ streams carry. The guest sees bin `0x1f` in their place
 A voice the sound table feeds (a one-shot's buffer, a loop's track stream,
 a codec (WMA) one-shot's stream, or a one-shot a stream plays because its
 clip decoded late) lists `sounds`: each table sound it plays, with its
-`handle`, `tag` datum, the `range` and `permutation` the table drew,
+`handle`, `tag` datum, `name` (the tag's path in the loaded map, null when
+the map does not name it), the `range` and `permutation` the table drew,
 `plays` (`buffer`, `stream`), `silent` and, for a loop's sound, its `loop`
 handle and `track` index (both null for a one-shot). `silent` is null for
 a sound the feed plays at its level, else why its voice sits at -10000 mB:
@@ -66,7 +67,28 @@ start with no trace; these are the `sound.start.*` and `sound.*` counters
 of `sim.ledger`
 ([sound-instances.md](../../engine/sim-sound/sound-instances.md#counters)).
 A script's sound that `hs.calls` lists but no voice plays shows here as
-the step whose count climbs with it.
+the step whose count climbs with it. Each `recent_ends` entry (the last 48
+finishes) has its `tag` datum, `name`, `owner` kind, `object`, `reason`,
+`tick`, `ran` and `length`.
+
+### `audio.requests`
+
+`h2 agent audio.requests` takes `since_tick` (only requests on that sound
+tick or later) and `max` (the newest `max` of them), both optional. It lists
+the sound start requests the start path saw, oldest first, from a ring of
+the last 256 (`kept`, `capacity`). Each has `tick`, `tag` (datum), `name`
+(the tag's path in the loaded map, null when it names none), `owner` kind
+(`none`, `unit`, `script_line`, `loop`, `start`, `started`, or `unknown` and
+`unreadable` for a record the table could not classify), `object` (null
+without one) and `outcome`: `admitted`, or the step that refused it, named
+as `starts.refused` in `audio.voices` (`sound_off`, `gate_off`,
+`gate_skipped`, `gate_no_listener`, `gate_inaudible`, `rule`, `promotion`,
+`unreadable`, `unknown_tag`, `unknown_owner`, `no_level`, `choose`) or by
+the admission (`rejected_silent`, `rejected_full`). Each request is noted
+where the `starts` counter for its outcome rises
+(`sim_bridge::sim_sound::entries::start_layer::gate_and_admit`), so it
+answers which sound a run asked for and what happened to it; `admitted`
+means the table took it, and `audio.voices` shows whether a voice plays it.
 
 `spatial` is null for a 2D voice. For a positioned one it gives the
 DirectSound 3D terms the mixer applies against the listener:
