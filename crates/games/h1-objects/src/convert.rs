@@ -2507,34 +2507,43 @@ impl<'a> Converter<'a> {
     /// `alpha`: the bitmap itself at 255, else a copy with its alpha scaled
     /// (`h1hud::scale_alpha`, or `h1hud::alpha_scaled_argb` for a format
     /// without an alpha byte), `<name>_alpha_<alpha>`, built once.
-    fn hud_bitmap(&mut self, id: h1_map::TagId, alpha: u8) -> Option<TagId> {
+    fn hud_bitmap(&mut self, id: h1_map::TagId, alpha: u8) -> Result<TagId> {
         if alpha == 0xff {
-            return self.bitmap(id);
+            return self.bitmap(id).ok_or_else(|| self.hud_bitmap_error(id, "does not read or convert"));
         }
         let key = (id.0, alpha);
         if let Some(t) = self.hud_bitmaps.get(&key) {
-            return Some(*t);
+            return Ok(*t);
         }
-        let tag = self.h1.tag(id).ok()?.clone();
-        let bm = h1_map::bitmap::Bitmap::read(self.h1, &tag).ok()?;
+        let fail = |this: &Self, why: String| this.hud_bitmap_error(id, &format!("alpha {alpha:02x}: {why}"));
+        let tag = self.h1.tag(id).map_err(|e| fail(self, e.to_string()))?.clone();
+        let bm = h1_map::bitmap::Bitmap::read(self.h1, &tag).map_err(|e| fail(self, e.to_string()))?;
         // Byte-alpha formats scale in place; the rest (DXT, 16-bit, no
         // alpha) are decoded and rewritten as linear A8R8G8B8.
         let mut scaled = bm.clone();
         let mut pixels = Vec::with_capacity(bm.images.len());
         for (i, img) in bm.images.iter().enumerate() {
-            let mut px = bm.pixels(self.h1, i).ok()?.to_vec();
+            let mut px = bm.pixels(self.h1, i).map_err(|e| fail(self, format!("image {i}: {e}")))?.to_vec();
             if crate::h1hud::scale_alpha(img.format, &mut px, alpha).is_none() {
-                let (argb, out) = crate::h1hud::alpha_scaled_argb(img, &px, alpha).ok()?;
+                let (argb, out) = crate::h1hud::alpha_scaled_argb(img, &px, alpha)
+                    .map_err(|e| fail(self, format!("image {i}: {e:?}")))?;
                 scaled.images[i] = argb;
                 px = out;
             }
             pixels.push(px);
         }
-        let (conv, _) =
-            h1_assets::bitmaps::convert::convert_with(&scaled, |i| Ok(std::mem::take(&mut pixels[i]))).ok()?;
+        let (conv, _) = h1_assets::bitmaps::convert::convert_with(&scaled, |i| Ok(std::mem::take(&mut pixels[i])))
+            .map_err(|e| fail(self, e.to_string()))?;
         let out = self.tree.push(&format!("{}_alpha_{alpha:02x}", tag.name), conv);
         self.hud_bitmaps.insert(key, out);
-        Some(out)
+        Ok(out)
+    }
+
+    /// The named error of a HUD bitmap `id` that did not become a tag: the
+    /// map, the bitmap and why, never a quiet `None`.
+    fn hud_bitmap_error(&self, id: h1_map::TagId, why: &str) -> Error {
+        let name = self.h1.tag(id).map_or_else(|_| format!("{:08x}", id.0), |t| t.name.clone());
+        h1_convert::Error::no_rebuild(&self.h1.header().name, name, format!("HUD bitmap: {why}")).into()
     }
 
     /// The Halo 1 bitmap `id` for a HUD meter: a copy with the colour of
@@ -2543,29 +2552,32 @@ impl<'a> Converter<'a> {
     /// first, `h1hud::alpha_scaled_argb` at 255), so Halo 2's legacy meter
     /// shader leaves clear what Halo 1 leaves clear
     /// (`h1hud::legacy_meter_alpha`). `<name>_meter`, built once.
-    fn meter_bitmap(&mut self, id: h1_map::TagId) -> Option<TagId> {
+    fn meter_bitmap(&mut self, id: h1_map::TagId) -> Result<TagId> {
         if let Some(t) = self.meter_bitmaps.get(&id.0) {
-            return Some(*t);
+            return Ok(*t);
         }
-        let tag = self.h1.tag(id).ok()?.clone();
-        let bm = h1_map::bitmap::Bitmap::read(self.h1, &tag).ok()?;
+        let fail = |this: &Self, why: String| this.hud_bitmap_error(id, &format!("meter: {why}"));
+        let tag = self.h1.tag(id).map_err(|e| fail(self, e.to_string()))?.clone();
+        let bm = h1_map::bitmap::Bitmap::read(self.h1, &tag).map_err(|e| fail(self, e.to_string()))?;
         let mut cleared = bm.clone();
         let mut pixels = Vec::with_capacity(bm.images.len());
         for (i, img) in bm.images.iter().enumerate() {
-            let mut px = bm.pixels(self.h1, i).ok()?.to_vec();
+            let mut px = bm.pixels(self.h1, i).map_err(|e| fail(self, format!("image {i}: {e}")))?.to_vec();
             if crate::h1hud::clear_meter_colour(img.format, &mut px).is_none() {
-                let (argb, mut out) = crate::h1hud::alpha_scaled_argb(img, &px, 0xff).ok()?;
-                crate::h1hud::clear_meter_colour(argb.format, &mut out)?;
+                let (argb, mut out) = crate::h1hud::alpha_scaled_argb(img, &px, 0xff)
+                    .map_err(|e| fail(self, format!("image {i}: {e:?}")))?;
+                crate::h1hud::clear_meter_colour(argb.format, &mut out)
+                    .ok_or_else(|| fail(self, format!("image {i}: no clear colour to cut")))?;
                 cleared.images[i] = argb;
                 px = out;
             }
             pixels.push(px);
         }
-        let (conv, _) =
-            h1_assets::bitmaps::convert::convert_with(&cleared, |i| Ok(std::mem::take(&mut pixels[i]))).ok()?;
+        let (conv, _) = h1_assets::bitmaps::convert::convert_with(&cleared, |i| Ok(std::mem::take(&mut pixels[i])))
+            .map_err(|e| fail(self, e.to_string()))?;
         let out = self.tree.push(&format!("{}_meter", tag.name), conv);
         self.meter_bitmaps.insert(id.0, out);
-        Some(out)
+        Ok(out)
     }
 
     /// A copy of bitmap `id` whose sequence `seq` starts at its sprite
@@ -3858,10 +3870,9 @@ impl Converter<'_> {
                 crate::h1hud::Role::Meter(_) => 0xff,
             };
             let bitmap = match e.role {
-                crate::h1hud::Role::Static => self.hud_bitmap(e.bitmap, alpha),
-                crate::h1hud::Role::Meter(_) => self.meter_bitmap(e.bitmap),
-            }
-            .ok_or_else(|| Error::Invalid(format!("bitmap {} unconverted", bt.name)))?;
+                crate::h1hud::Role::Static => self.hud_bitmap(e.bitmap, alpha)?,
+                crate::h1hud::Role::Meter(_) => self.meter_bitmap(e.bitmap)?,
+            };
             let reg = crate::h1hud::registration(e.anchor);
             widgets.push(crate::h1hud::widget_for(e, bitmap, reg, meter, plain));
         }
@@ -3891,7 +3902,7 @@ impl Converter<'_> {
                     let digits = crate::h1hud::digits_bitmap(self.h1)?;
                     let bitmap = self
                         .hud_bitmap(digits, alpha)
-                        .ok_or_else(|| Error::Invalid(format!("{} count: digits bitmap unconverted", gt.name)))?;
+                        .map_err(|e| Error::Invalid(format!("{} count: {e}", gt.name)))?;
                     count = crate::h1hud::grenade_digits(&n, k, w, bitmap, plain)?;
                 }
             }
@@ -3915,9 +3926,7 @@ impl Converter<'_> {
                 let Some(alpha) = crate::h1hud::static_alpha(e.colour) else {
                     continue;
                 };
-                let bitmap = self
-                    .hud_bitmap(e.bitmap, alpha)
-                    .ok_or_else(|| Error::Invalid(format!("bitmap {} unconverted", bt.name)))?;
+                let bitmap = self.hud_bitmap(e.bitmap, alpha)?;
                 let reg = crate::h1hud::registration(e.anchor);
                 let mut w = crate::h1hud::widget_for(&e, bitmap, reg, meter, plain);
                 w.state = crate::h1hud::GRENADE_STATES[k];
@@ -4014,7 +4023,7 @@ impl Converter<'_> {
                 let alpha = h1hud::static_alpha(e.colour).unwrap_or(0xff);
                 let bitmap = self
                     .hud_bitmap(digits, alpha)
-                    .ok_or_else(|| failure("digits bitmap unconverted".into()))?;
+                    .map_err(|e| failure(format!("digits bitmap: {e}")))?;
                 let cells = h1hud::digit_widgets(
                     n,
                     h1hud::digit_width(self.h1)?,
@@ -4088,10 +4097,10 @@ impl Converter<'_> {
                     )));
                 }
                 match e.kind {
-                    Kind::Meter(..) => self.meter_bitmap(id),
+                    Kind::Meter(..) => Some(self.meter_bitmap(id)?),
                     Kind::Static(_) | Kind::Overlay(..) => {
                         match h1hud::static_alpha(e.colour) {
-                            Some(alpha) => self.hud_bitmap(id, alpha),
+                            Some(alpha) => Some(self.hud_bitmap(id, alpha)?),
                             None => self.bitmap(id),
                         }
                     }
