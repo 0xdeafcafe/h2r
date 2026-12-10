@@ -78,6 +78,7 @@ pub fn install(agent: &Agent) {
         })?;
         v["at"] = json!(ctx.at);
         v["marker_lookups"] = crate::effect_systems::lookups(&engine::sim_anim::markers::seen::rows());
+        v["location_changes"] = crate::effect_systems::location_changes(&engine::sim_anim::markers::seen::changes());
         Ok(v)
     });
     agent.add_game_method("object.markers", Access::Read, |p, ctx| {
