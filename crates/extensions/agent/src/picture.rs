@@ -55,6 +55,10 @@ pub trait FrameFeed: Send + Sync {
     fn ready(&self) -> Result<(), String>;
     /// The newest presented frame unless it is `after` ([`Grabbed::seq`]).
     fn grab(&self, after: Option<u64>) -> Result<Option<Grabbed>, String>;
+    /// The source's handoff counters, when it reports them.
+    fn handoff(&self) -> Option<wire::Handoff> {
+        None
+    }
     /// A writer for a new surface picture, or why this game shares no
     /// GPU surfaces.
     fn surface_writer(&self) -> Result<Box<dyn SurfaceWriter>, String> {
@@ -76,6 +80,10 @@ impl FrameFeed for HubFeed {
 
     fn grab(&self, after: Option<u64>) -> Result<Option<Grabbed>, String> {
         wire::hub().grab(after)
+    }
+
+    fn handoff(&self) -> Option<wire::Handoff> {
+        wire::hub().handoff()
     }
 
     fn surface_writer(&self) -> Result<Box<dyn SurfaceWriter>, String> {
@@ -449,7 +457,7 @@ impl Pictures {
                 serde_json::json!({"id": id, "transport": transport.name(), "frames": e.frame, "written": written, "dropped": dropped})
             })
             .collect();
-        serde_json::json!({"pictures": pictures, "readbacks": self.readbacks(), "surface_copies": self.surface_copies(), "error": inner.error})
+        serde_json::json!({"pictures": pictures, "readbacks": self.readbacks(), "surface_copies": self.surface_copies(), "handoff": self.feed.handoff(), "error": inner.error})
     }
 
     fn run(self: Arc<Self>) {

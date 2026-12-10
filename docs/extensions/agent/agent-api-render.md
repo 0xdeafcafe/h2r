@@ -880,6 +880,14 @@ every display slot even while the simulation is unmounted
 "The live camera"), so an editor game's picture follows the camera at
 that rate at rest and in play.
 
+The picture's part of a status (`game.status`' `picture`) carries
+`handoff`: `{published, made, shown, dropped}`, the handoff's counters
+(`app::FrameStats`). `published` is every frame the game gave the
+source, `made` the display frames among them. A picture runs at most at
+the rate `published` rises; compare it with the picture's own `frames`
+to tell frames never published (the render thread, or the GPU behind it)
+from frames the picture did not take (the worker, the copy, the client).
+
 | Method | Access | Params | Result |
 |---|---|---|---|
 | `render.picture.open` | read | `{width?, fps?, transport?}` | `{id, transport, path?, size, format, fps, at}`; then a `picture` event per frame (ring, surface) or binary frames (stream) |
