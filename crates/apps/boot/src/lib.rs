@@ -1653,10 +1653,9 @@ fn run_configured(
     if let Some(a) = &agent {
         let maps = || {
             k.vfs().map(|vfs| -> hot_glue::MapLocator {
-                let binding = map_rebind.clone();
                 Box::new(move |guest| {
                     let mut v = vfs.lock().unwrap_or_else(|e| e.into_inner());
-                    map_override::active_map_file(&mut v, guest, binding.as_ref())
+                    map_override::active_map_file(&mut v, guest)
                 })
             })
         };

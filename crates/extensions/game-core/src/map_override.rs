@@ -138,19 +138,17 @@ pub fn map_file_at(vfs: &mut vfs::Vfs, name: &str, slot: Option<&str>) -> Option
     map_file(vfs, name)
 }
 
-pub fn active_map_file(
-    vfs: &mut vfs::Vfs,
-    guest: &runtime::Guest,
-    binding: Option<&vfs::MapRebind>,
-) -> Option<vfs::HostFile> {
+/// The loaded map's host file: the cache slot's file first, as
+/// [`active_map_bytes`] reads it, else the header's name. By name alone a
+/// package whose map shares a disc map's name (a Firefight package's
+/// `coagulation.map`) would stand for the disc's map; the slot names the
+/// file the game copied.
+pub fn active_map_file(vfs: &mut vfs::Vfs, guest: &runtime::Guest) -> Option<vfs::HostFile> {
     let name = crate::telemetry::loaded_map_name(guest).ok()?;
     if name.is_empty() {
         return None;
     }
-    let slot = binding
-        .filter(|b| b.has_ever_bound())
-        .and_then(|_| crate::map_slots::active_file(guest));
-    map_file_at(vfs, &name, slot.as_deref())
+    map_file_at(vfs, &name, crate::map_slots::active_file(guest).as_deref())
 }
 
 /// The loaded map's bytes as the VFS serves them: the cache slot's file
@@ -697,7 +695,7 @@ pub mod tests {
         let name = crate::health::CACHE_MAP_NAME;
         guest.map_zeroed(name & !0xfff, 0x1000, runtime::guest::Permissions::RW).unwrap();
         guest.write_bytes(name, b"level\0", 1).unwrap();
-        assert_eq!(active_map_file(&mut vfs, &guest, None).unwrap(), from_name);
+        assert_eq!(active_map_file(&mut vfs, &guest).unwrap(), from_name);
     }
 
     /// Replaces every map with a named synthetic one, as the pogo kit does.
@@ -788,7 +786,7 @@ pub mod tests {
         let name = crate::health::CACHE_MAP_NAME;
         guest.map_zeroed(name & !0xfff, 0x1000, runtime::guest::Permissions::RW).unwrap();
         guest.write_bytes(name, b"level\0", 1).unwrap();
-        assert!(active_map_file(&mut v, &guest, None).is_none());
+        assert!(active_map_file(&mut v, &guest).is_none());
         let source = active_map_bytes(&mut v, &guest).unwrap();
         assert!(matches!(source, vfs::FileSource::Memory(_)));
         let names = hot_tags::Names::from_map(&open_source(source).unwrap()).unwrap();
