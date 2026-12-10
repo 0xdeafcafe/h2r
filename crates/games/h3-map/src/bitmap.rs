@@ -818,10 +818,62 @@ pub fn read_levels<R: Read + Seek>(
     index: usize,
 ) -> Result<Vec<Level>> {
     let img = bm.images.get(index).ok_or_else(|| invalid(format!("image {index} of {}", bm.images.len())))?;
-    let loc = bm.locate(zone, play, tag, index)?;
+    let loc = match bm.locate(zone, play, tag, index) {
+        Err(Error::NoData(why)) => return read_levels_shared(set, bm, tag, index, why),
+        loc => loc?,
+    };
     let low_page = loc.low.map(|s| pages.get(set, play, s.page).map(|p| (p, s.offset))).transpose()?;
     let high_page = loc.high.map(|s| pages.get(set, play, s.page).map(|p| (p, s.offset))).transpose()?;
     img.levels(from_page(&low_page)?, from_page(&high_page)?)
+}
+
+/// Whether `a` and `b` are the same picture: what a bitmap of the same name
+/// in another map must match before its pixels stand in for ours.
+fn same_picture(a: &Image, b: &Image) -> bool {
+    (a.width, a.height, a.depth, a.kind, a.format, a.mip_count, a.more_flags, a.high_size > 0, a.interleaved)
+        == (b.width, b.height, b.depth, b.kind, b.format, b.mip_count, b.more_flags, b.high_size > 0, b.interleaved)
+}
+
+/// Image `index` of the bitmap `bm` (a tag of `set.main`) whose own zone row
+/// is blank: a level's zone leaves out a bitmap another map of the set keeps
+/// resident (`mainmenu.map` holds `mortar_blast_large`, which Riverworld's
+/// zone blanks; docs/games/h3/bitmaps.md, "Empty resource rows"). Looks the
+/// tag up by name in each shared map that has a tag index, takes its pixels
+/// when its image is the same picture, and reads them through that map's own
+/// `zone`, `play` and pages. `why` is the error when no shared map has it.
+fn read_levels_shared<R: Read + Seek>(set: &mut MapSet<R>, bm: &Bitmap, tag: TagId, index: usize, why: String) -> Result<Vec<Level>> {
+    let none = || Error::NoData(why.clone());
+    let name = set.main.tag_name(tag).ok_or_else(none)?.to_owned();
+    let group = crate::FourCc::new("bitm").ok_or_else(none)?;
+    let img = &bm.images[index];
+    for k in 0..set.shared.len() {
+        let map = &mut set.shared[k].1;
+        let Some(id) = map.find_tag(&name, group) else { continue };
+        let theirs = Bitmap::read(&map.read_typed(id)?)?;
+        if !theirs.images.get(index).is_some_and(|t| same_picture(img, t)) {
+            continue;
+        }
+        let (zone, play) = (map.zone()?, map.play()?);
+        let loc = match theirs.locate(&zone, &play, id, index) {
+            Err(Error::NoData(_)) => continue,
+            loc => loc?,
+        };
+        return read_levels_of(set, k, &play, loc, img);
+    }
+    Err(none())
+}
+
+/// The levels of `img` at `loc`, a place in the pages of shared map `owner`
+/// (`play` is its `play` tag). The pages are read straight from it, not
+/// through [`Pages`], whose indices are the main map's.
+fn read_levels_of<R: Read + Seek>(set: &mut MapSet<R>, owner: usize, play: &Play, loc: Location, img: &Image) -> Result<Vec<Level>> {
+    let mut read = |s: Span| -> Result<(Arc<Vec<u8>>, usize)> {
+        let page = play.pages.get(s.page).ok_or_else(|| Error::Page(format!("page {} of {}", s.page, play.pages.len())))?;
+        Ok((Arc::new(set.read_page_of(owner, play, page)?), s.offset))
+    };
+    let low = loc.low.map(&mut read).transpose()?;
+    let high = loc.high.map(&mut read).transpose()?;
+    img.levels(from_page(&low)?, from_page(&high)?)
 }
 
 /// The bytes of a page from the span's offset on.

@@ -1181,6 +1181,19 @@ fn intern(name: &str) -> &'static str {
     n
 }
 
+/// The named loss for a Halo 1 projectile whose response block ends before
+/// Halo 1's last material (`count` rows of [`MATERIALS`]): the materials past
+/// the block's end get no element, so Halo 2 takes their parent's response
+/// (the global material's parent, ending at `default_material`). Retail Halo 1
+/// rows for those materials are not in the tag, so no response is invented.
+pub fn short_response_loss(count: usize) -> String {
+    format!(
+        "projectile material responses: the tag has {count} of Halo 1's {} rows; the {} materials past its end get no element and take their parent's response in Halo 2",
+        MATERIALS.len(),
+        MATERIALS.len() - count
+    )
+}
+
 /// One element per Halo 2 global material of `materials` that has a Halo 1
 /// counterpart ([`h1_material_for`]), carrying that material's response:
 /// [`DEFAULT_MATERIAL`] first, then the base's order. A surface's material
@@ -1521,6 +1534,13 @@ mod material_map_tests {
         assert_eq!(got, vec![("default_material", 0), ("hard_terrain_stone", 1)]);
         let long: Vec<Response> = all().into_iter().chain(all().into_iter().take(1)).collect();
         assert!(responses_by_h2_material(&long, &materials).is_err());
+    }
+
+    #[test]
+    fn a_short_response_block_is_a_named_loss() {
+        let m = short_response_loss(31);
+        assert!(m.contains("31 of Halo 1's"), "{m}");
+        assert!(m.contains("take their parent's response"), "{m}");
     }
 
     #[test]

@@ -127,6 +127,9 @@ fn both_surfaces(
     *app.session.camera_mut() = *camera;
     let mut run = |surface: GizmoSurface| {
         let mut viewport = ViewportView::new();
+        if surface == GizmoSurface::Viewport {
+            viewport.project_marks_for_tests(app, app.session.camera(), [1600, 900]);
+        }
         arm(&mut viewport);
         let mut actions = Vec::new();
         for (uv, press) in presses {

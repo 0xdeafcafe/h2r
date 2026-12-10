@@ -389,7 +389,7 @@ pub fn draw(
     }
     // The art bible's cards, beside the tags, where cards or notes exist.
     if map.is_none() && super::reference::ready(app) {
-        let mode = super::controls::segmented(ui, &["Tags", "Art bible"], &format!("library-mode-{id}"), usize::from(st.bible));
+        let mode = super::controls::segmented(ui, &["Tag list", "Art bible"], &format!("library-mode-{id}"), usize::from(st.bible));
         if let Some(i) = mode {
             st.bible = i == 1;
         }

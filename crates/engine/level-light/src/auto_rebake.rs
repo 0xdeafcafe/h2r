@@ -361,6 +361,11 @@ impl Share {
     }
 }
 
+/// How far a `low` bake may be when the game is back in the menus and
+/// still go on at `low`; one less far is started again at `menu`
+/// ([`Run::restart_due`]).
+pub const MENU_RESTART_BEFORE: f32 = 0.8;
+
 /// The share a bake started in `phase` takes: most of the GPU in small
 /// pieces in the menus, all of it while a level loads, the paced low share
 /// while a level is up.
@@ -404,9 +409,13 @@ pub struct Run {
     /// The planned maps, in the order first planned (for "Map n of N").
     pub maps: Vec<String>,
     pub total: usize,
-    /// The BSPs ended (baked, kept or failed), and the seconds the baked took.
+    /// The BSPs ended (baked, kept or failed), and the seconds the baked
+    /// took at the share each ran at.
     pub done: usize,
-    pub baked_seconds: Vec<f64>,
+    pub baked_seconds: Vec<(Share, f64)>,
+    /// The game's phase the rebuild last saw: the share the BSPs after the
+    /// current one take, which the time left counts them at.
+    pub phase: Phase,
     pub failed: Vec<(Item, String)>,
     /// The maps whose every BSP has ended.
     pub maps_finished: u32,
@@ -430,6 +439,7 @@ impl Run {
             maps,
             done: 0,
             baked_seconds: Vec::new(),
+            phase: Phase::Menu,
             failed: Vec::new(),
             maps_finished: 0,
             paused: false,
@@ -487,10 +497,18 @@ impl Run {
         }
     }
 
-    /// Whether the current bake must stop to start again at the low
-    /// share: it takes all of the GPU and a level is up.
+    /// Whether the current bake must stop to start again at the share of
+    /// `phase`: a `menu` or `full` bake when a level is up (it would take
+    /// the level's GPU), and a `low` bake in the menus that is less than
+    /// [`MENU_RESTART_BEFORE`] done (paced to about 12% of the device it
+    /// takes some 8 times the menu share's time, so starting again at
+    /// `menu`, its transport kept, ends sooner).
     pub fn restart_due(&self, phase: Phase) -> bool {
-        phase.in_level() && self.current.as_ref().is_some_and(|c| c.share != Share::Low && !c.item.is_import())
+        let Some(c) = self.current.as_ref().filter(|c| !c.item.is_import()) else { return false };
+        match c.share {
+            Share::Low => phase == Phase::Menu && c.frac < MENU_RESTART_BEFORE,
+            Share::Menu | Share::Full => phase.in_level(),
+        }
     }
 
     /// The current BSP ended as `outcome`. A stopped one is queued first
@@ -505,7 +523,7 @@ impl Run {
             }
             // An import's time is not a bake's: it stays out of the estimate.
             Outcome::Baked if c.item.is_import() => {}
-            Outcome::Baked => self.baked_seconds.push((now - c.started).max(0.0)),
+            Outcome::Baked => self.baked_seconds.push((c.share, (now - c.started).max(0.0))),
             Outcome::Failed(why) => self.failed.push((c.item.clone(), why)),
         }
         self.done += 1;
@@ -533,25 +551,36 @@ impl Run {
     }
 
     /// The seconds left: the current BSP's own estimate, and each BSP after
-    /// it at the mean time the baked ones took (or the current one's whole
-    /// time, from its estimate, before any has ended). `None` until one says.
+    /// it at the time a BSP takes at the share it will get
+    /// ([`share_for`] of [`Run::phase`]): the mean of the baked ones at
+    /// that share, else the current one's whole time (from its estimate)
+    /// when it runs at that share, else the mean of every baked one. A
+    /// slow `low` bake in a level does not set the menu's estimate. `None`
+    /// until one says.
     pub fn seconds_left(&self) -> Option<u64> {
         if self.finished() {
             return Some(0);
         }
         let after = self.queue.len() as f64;
-        let mean = if self.baked_seconds.is_empty() {
-            None
-        } else {
-            Some(self.baked_seconds.iter().sum::<f64>() / self.baked_seconds.len() as f64)
+        let next = share_for(self.phase);
+        let mean = |pick: &dyn Fn(Share) -> bool| {
+            let times: Vec<f64> = self.baked_seconds.iter().filter(|(s, _)| pick(*s)).map(|(_, t)| *t).collect();
+            (!times.is_empty()).then(|| times.iter().sum::<f64>() / times.len() as f64)
         };
+        let whole = self
+            .current
+            .as_ref()
+            .and_then(|c| Some((c.share, c.left_s? as f64 / f64::from(1.0 - c.frac.min(0.98)))).filter(|_| c.frac > 0.02));
+        let each = mean(&|s| s == next).or_else(|| whole.filter(|(s, _)| *s == next).map(|(_, t)| t)).or_else(|| mean(&|_| true)).or(whole.map(|(_, t)| t));
         match &self.current {
             Some(c) => {
                 let left = c.left_s? as f64;
-                let each = mean.or_else(|| (c.frac > 0.02).then(|| left / f64::from(1.0 - c.frac.min(0.98))))?;
-                Some((left + each * after).round() as u64)
+                if after == 0.0 {
+                    return Some(left.round() as u64);
+                }
+                Some((left + each? * after).round() as u64)
             }
-            None => mean.map(|m| (m * after).round() as u64),
+            None => each.map(|m| (m * after).round() as u64),
         }
     }
 

@@ -503,6 +503,25 @@ impl<R: Read + Seek> MapSet<R> {
         }
     }
 
+    /// Reads a page of `play`, the `play` tag of shared map number `owner`
+    /// (an index into [`Self::shared`]): a page that map calls its own is in
+    /// that map, not in [`Self::main`]; one it puts in another shared map is
+    /// read from there.
+    pub fn read_page_of(&mut self, owner: usize, play: &Play, page: &Page) -> Result<Vec<u8>> {
+        match play.source(page)? {
+            PageSource::Local => self.shared.get_mut(owner).ok_or_else(|| Error::Page(format!("no shared map {owner}")))?.1.read_page_here(page),
+            PageSource::External(name) => {
+                let map = self
+                    .shared
+                    .iter_mut()
+                    .find(|(n, _)| *n == name)
+                    .map(|(_, m)| m)
+                    .ok_or_else(|| Error::Page(format!("page is in {name}, which was not supplied")))?;
+                map.read_page_here(page)
+            }
+        }
+    }
+
     /// Page `index` of `play`, inflated once and kept in [`Self::cache`].
     pub fn cached_page(&mut self, play: &Play, index: usize) -> Result<Arc<Vec<u8>>> {
         if let Some(p) = self.cache.get(&index) {

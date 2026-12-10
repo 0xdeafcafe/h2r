@@ -472,11 +472,13 @@ fn the_frame_screens_render_with_one_shape() {
     assert!(rect(&h, "bench").is_some());
 
     // The Jobs drawer, at Here on the level: the edits waiting for the
-    // game beside the generation jobs.
+    // game take it whole; the generation pane stands beside them only
+    // while an image is picked.
     app.frame.chain.restore(None);
     app.frame.drawer = Some(Drawer::Jobs);
+    assert!(app.image_panel.slot.is_none());
     shot(&mut h, &mut app, &dir, "9-jobs-drawer");
-    assert!(rect(&h, "drawer-generate").is_some());
+    assert!(rect(&h, "drawer-generate").is_none());
 
     // The Face lens (inspect.md, "A face"): a pick's face explained from an
     // invented level, its seam finding, the other hit as a rail row, and the

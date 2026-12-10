@@ -491,6 +491,14 @@ impl ViewportView {
         self.hovered
     }
 
+    /// The marks the World would draw over a `size` picture from `camera`,
+    /// projected as a frame's draw projects them: a click picks only what
+    /// is drawn (`tool_input`'s `projected`).
+    #[cfg(test)]
+    pub(crate) fn project_marks_for_tests(&mut self, app: &App, camera: &geometry::Camera, size: [u32; 2]) {
+        self.picture_marks.refresh(app, camera, size);
+    }
+
     /// Whether the camera has the mouse (keyboard shortcuts then fly).
     pub fn looking(&self) -> bool {
         self.flying
@@ -1150,7 +1158,9 @@ impl ViewportView {
             self.drag[at.surface.index()] = None;
             self.slide_drag[at.surface.index()] = None;
         }
-        if !self.holds.any() && app.session.in_gesture() {
+        // A grab, rotate or scale run from the keys (`viewport::modal`) holds
+        // the gesture until it is kept or cancelled: one undo step.
+        if !self.holds.any() && app.session.in_gesture() && !self.modal_active() {
             app.dispatch(Action::EndGesture);
             let what = selection_label(app);
             let verb = match self.op {

@@ -614,7 +614,8 @@ mod tests {
         h.frames(&mut app, 3).unwrap();
         let view = &h.studio.play.game_view;
         assert_eq!(view.uploaded, Some((1, [4, 2])), "the frame reached the texture");
-        assert!(view.line.contains("4x2") && view.line.contains("tick 5"), "{}", view.line);
+        // The picture's size is in the World's foot line (`game_view::line`).
+        assert!(view.line.contains("tick 5"), "{}", view.line);
 
         // A ring that has published nothing for longer than the stall says
         // so; with no frame the canvas keeps the Draft (`show_engine_picture`),
@@ -2305,22 +2306,25 @@ mod tests {
     #[cfg(unix)]
     #[test]
     fn the_add_and_pie_menus_open_over_the_game_picture() {
-        use crate::viewport::menus::Ask;
         use dear_imgui_rs::Key;
         let Some((_turn, mut h)) = headless() else { return };
         let (mut app, _dir, _world) = over_the_world(&mut h, "world-menus", Some((BlockKind::Scenery, 0)));
+        // The ask is taken as the menu opens (`viewport_menus::draw`): the
+        // menu's popup window is what shows.
+        let open = |h: &Headless, id: &str| h.scene.windows.iter().any(|w| w.name.contains(id));
         h.ctx.io_mut().add_key_event(Key::ModShift, true);
         h.step(&mut app, &Step::Key(Key::A, 1)).unwrap();
         h.ctx.io_mut().add_key_event(Key::ModShift, false);
         h.frames(&mut app, 2).unwrap();
-        assert_eq!(h.studio.viewport.menus.ask, Some(Ask::Add), "Shift+A over the game's picture");
+        assert!(open(&h, "##viewport-add"), "Shift+A over the game's picture");
         h.step(&mut app, &Step::Key(Key::Escape, 1)).unwrap();
-        assert_eq!(h.studio.viewport.menus.ask, None);
+        assert!(!open(&h, "##viewport-add"));
         h.step(&mut app, &Step::Move(world_middle(&h))).unwrap();
         h.step(&mut app, &Step::Key(Key::Q, 1)).unwrap();
-        assert_eq!(h.studio.viewport.menus.ask, Some(Ask::Pie), "Q over the game's picture");
+        // The pie's slots are its popup's items.
+        assert!(h.scene.find("###pie-move").is_ok(), "Q over the game's picture");
         h.step(&mut app, &Step::Key(Key::Escape, 1)).unwrap();
-        assert_eq!(h.studio.viewport.menus.ask, None);
+        assert!(h.scene.find("###pie-move").is_err());
     }
 
     /// An armed place tool shows the palette over the game's picture, and
@@ -2351,8 +2355,10 @@ mod tests {
         .unwrap();
         app.blockout.open_in_memory("yard", doc, None);
         app.blockout.tool = "select".into();
+        // Over the brush's middle (it runs 0 to 4 on x and y), not its
+        // corner, so the click is inside it whatever the picture's rounding.
         *app.session.camera_mut() = scenario_edit::geometry::Camera {
-            target: [0.0, 0.0, 1.0],
+            target: [2.0, 2.0, 1.0],
             yaw: 0.0,
             pitch: 1.5,
             distance: 12.0,
@@ -2883,7 +2889,9 @@ mod tests {
         h.frames(&mut app, 2).unwrap();
         assert_eq!(app.tool, crate::ToolKind::Hud);
         h.studio.problems.focus = 4;
-        h.frames(&mut app, 4).unwrap();
+        // Past the double-click time: the rows moved a few points, and a
+        // click this soon after would count as the third.
+        h.frames(&mut app, 30).unwrap();
         h.step(&mut app, &Step::Click("##problem-1".into(), Button::Double))
             .unwrap();
         h.frames(&mut app, 3).unwrap();

@@ -26,6 +26,7 @@ halo3.iso (XGD2) --xiso partition--> maps/<name>.map
 | Tag bytes | `H3Map::read_tag` | No sizes in the index: the extent is the gap to the next tag (upper bound) |
 | Zone, play | `H3Map::zone`, `H3Map::play` | Singleton tags; tables read through pointers into tag memory |
 | A page | `H3Map::read_page_here`, `MapSet::read_page` | Offset in the owning file's resource section; size must equal the record |
+| A page of a shared map's own `play` | `MapSet::read_page_of` | A page that map calls its own is read from it, not from the level (`mainmenu.map` has a tag index, zone and `play` of its own; [bitmaps.md](bitmaps.md), "Empty resource rows") |
 
 | Header field | Used for |
 |---|---|

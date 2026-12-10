@@ -462,6 +462,9 @@ impl Converter<'_> {
             p.material_responses.len(),
             parts.responses.len()
         ));
+        if p.material_responses.len() < arsenal::MATERIALS.len() {
+            rep.no_home.push(arsenal::short_response_loss(p.material_responses.len()));
+        }
         self.tree.reports.push(rep);
         let id = self.tree.push(
             &tag.name,
