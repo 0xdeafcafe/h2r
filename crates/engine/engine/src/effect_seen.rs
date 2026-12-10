@@ -86,6 +86,10 @@ pub enum Change {
     /// `0x16ba40` freed `handle` of the effect locations array, called
     /// from `caller`.
     Freed { handle: u32, caller: u32 },
+    /// `0x178360` began for `effect` (a handle): the first four location
+    /// chain heads its element held at that moment, before the unlink the
+    /// function opens with. A new effect's heads should read -1.
+    Start { effect: u32, heads: Vec<u32> },
 }
 
 /// Rows of [`changes`] kept.
@@ -165,7 +169,12 @@ pub fn note_chain_freed(m: &dyn guest_layout::memory::GuestMemory, head: u32, ca
     let Ok(pool) = m.u32(POOL) else { return };
     let Ok(data) = m.u32(pool.wrapping_add(0x44)) else { return };
     let mut at = head;
-    for _ in 0..64 {
+    let mut seen = Vec::new();
+    for _ in 0..16 {
+        if seen.contains(&at) {
+            return;
+        }
+        seen.push(at);
         record_change(Change::Freed { handle: at, caller });
         let Ok(next) = m.u32(data.wrapping_add((at & 0xffff).wrapping_mul(0x3c)).wrapping_add(4)) else { return };
         if next == u32::MAX {
