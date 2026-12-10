@@ -110,6 +110,7 @@ these names from [RUN_ENV in the protocol](../../../crates/apps/cli/src/lab/prot
 | `H2_RESOLUTION` | `H2_HUD_POSITION` | `H2_LOD_DISTANCE` |
 | `H2_WATERMARK` | `H2_MAPPACK` | `H2_HALO1` |
 | `H2_FEATURES` | `H2_LOCKSTEP_TICKS` | `H2_ICONS` |
+| `H2_SKIP_CUTSCENES` | `H2_LIGHTING_BACKGROUND_REBUILD` | |
 
 The host chooses the paths for the agent socket, frame CSV and profiles.
 Pass supported `h2 play` flags after `--`, for example
