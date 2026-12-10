@@ -310,6 +310,7 @@ in-flight GPU work, and heap pages the allocator keeps for reuse.
 | `native.map_retired_payloads` | Detached native payloads queued for or being destroyed by the retirement worker |
 | `native.decoded_image_bytes` | Capacity of shared native RGBA, mip and BC payloads, counted once per allocation |
 | `h3.map_textures`, `h3.map_texture_bytes`, `h3.upload_bytes` | Halo 3 map textures held by the level's shared cache, the bytes written for them (BC blocks on a BC device, else RGBA), and the map bytes written to the queue ever (`h3_render::world::MapCache`; [materials.md](../../games/h3/materials.md), "The texture pack") |
+| `h3.object_buffers_created`, `h3.object_bind_groups_created`, `h3.object_draws`, `h3.object_staged_bytes` | Buffers and bind groups the Halo 3 object path made, draws it encoded and bytes it staged into the upload ring, ever; a settled scene's deltas show per-view frame buffers only, none per draw (`h3_render::draw_slots`; [materials.md](../../games/h3/materials.md), "Object materials") |
 | `native.light_model_entries` | Models retained for standalone light and shadow passes |
 | `native.light_stage_texture_bytes` | GPU bytes of the light passes' pooled stage textures, one per image (`light_stage_pool`) |
 | `native.world_cpu_geometry_bytes`, `native.object_geometry_buffer_bytes` | Retained world vertex/index vector capacity and live object vertex/index buffer size |
