@@ -186,6 +186,20 @@ impl Sheet {
         Some(Self { sequences })
     }
 
+    /// Moves every sprite onto `stack`'s image (`crate::sprite_stack`).
+    /// `pages` is the image each sprite of each sequence sits on, in
+    /// `sequences`' shape; a sprite whose image is not stacked stays.
+    pub fn restack(&mut self, pages: &[Vec<u16>], stack: &crate::sprite_stack::Stack) {
+        for (sequence, on) in self.sequences.iter_mut().zip(pages) {
+            for (sprite, &page) in sequence.iter_mut().zip(on) {
+                if let Some((window, registration)) = stack.remap(page, sprite.window, sprite.registration) {
+                    sprite.window = window;
+                    sprite.registration = registration;
+                }
+            }
+        }
+    }
+
     /// The table [`crate::particle_compute`] takes: sequence after sequence,
     /// each a stride of the longest sequence's length (`Definition::frames`).
     /// The callback reads each sequence's own sprite count (`+0x34`) and
@@ -783,5 +797,23 @@ mod tests {
         assert_eq!((c.input, c.range, c.modifier_input), (Input::Zero as u32, Input::Zero as u32, NO_INPUT));
         assert!(c.gradient.iter().all(|g| *g == c.gradient[0]));
         assert!((c.gradient[0][0] - 128.0 / 255.0).abs() < 1e-6);
+    }
+
+    /// Sprites on two images land on one stacked image, each keeping its
+    /// texels (`smoke tank cannon`: a 128 px image and a 64 px one).
+    #[test]
+    fn a_sheet_on_two_images_is_restacked() {
+        let mut sheet = Sheet {
+            sequences: vec![vec![
+                Sprite { window: [0.5, 1.0, 0.0, 0.5], registration: [0.1, 0.1], _pad: [0.0; 2] },
+                Sprite { window: [0.0, 0.5, 0.5, 1.0], registration: [0.2, 0.2], _pad: [0.0; 2] },
+            ]],
+        };
+        let stack = crate::sprite_stack::stack(&[(0, [128, 128]), (1, [64, 64])]).unwrap();
+        sheet.restack(&[vec![0, 1]], &stack);
+        assert_eq!(sheet.sequences[0][0].window, [0.25, 0.5, 0.0, 0.25]);
+        assert_eq!(sheet.sequences[0][0].registration, [0.05, 0.05]);
+        assert_eq!(sheet.sequences[0][1].window, [0.5, 0.625, 0.125, 0.25]);
+        assert_eq!(sheet.sequences[0][1].registration, [0.05, 0.05]);
     }
 }
