@@ -1,7 +1,19 @@
-# Scenery: the object header and 8 bytes of its own.
-group scen 0xc4
+# Scenery: the object header and 8 bytes of its own, then (0xc4..0x104) an
+# engine extension: the water values of Halo 3's water_density class, written
+# by h3-convert (h3_convert::object_water) and read by h3_sim's floater source
+# for a scen in Halo 3's format (docs/games/h3/objects.md, "Buoyancy").
+# A Halo 2 scen ends at 0xc4.
+group scen 0x104 retail=0xc4
   0x0 struct object obje -- the object header
   0xbc enum16 pathfinding_policy values=pathfinding_cut_out|pathfinding_static|pathfinding_dynamic|pathfinding_none
   0xbe flags16 flags bits=physically_simulates
   0xc0 enum16 lightmapping_policy values=per_vertex|per_pixel_not_implemented|dynamic
   0xc2 unknown 0x2
+  0xc4 u32 extension_signature -- D engine extension: h2ex (tags::defs::EXTENSION_SIGNATURE) when the area below is present; a retail scen ends at 0xc4
+  0xc8 flags32 h3_water_flags bits=buoyant beside=flags -- D engine extension: bit 0 says the water values below are set (h3_convert::object_water): Halo 3's water_density class (scen +0x1b) gave a floating density
+  0xcc f32 water_density beside=flags -- D engine extension: the body's density against water's (1; under 1 floats): the class's value of the body's material's water drag (matg +0x24 element: super floater .. super sinker at +0x10..+0x20)
+  0xd0 f32[3] water_drag beside=flags -- D engine extension: the same material's water drag k, q, e (matg water_drag_properties +0x0, +0x4, +0x8)
+  0xdc f32[3] water_box_min unit=world_units beside=flags -- D engine extension: the box the body floats on, object space: Halo 3 phmo rigid_bodies +0x38.. of the heaviest body, or the cube inscribed in the bounding sphere when the model has no physics model
+  0xe8 f32[3] water_box_max unit=world_units beside=flags -- D engine extension: the box's far corner (phmo +0x3c.. or the inscribed cube)
+  0xf4 f32[3] water_center_of_mass unit=world_units beside=flags -- D engine extension: phmo rigid_bodies +0x60 of the heaviest body, or the bounding sphere's offset
+  0x100 f32 water_mass beside=flags -- D engine extension: phmo rigid_bodies +0x5c of the heaviest body, or 1 (a mass cancels out of the buoyancy step)

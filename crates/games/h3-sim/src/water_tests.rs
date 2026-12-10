@@ -1,11 +1,13 @@
-//! The water area of a converted biped or crate (docs/games/h3/objects.md,
-//! "Buoyancy").
+//! The water area of a converted biped, crate, scenery, machine, weapon or
+//! equipment (docs/games/h3/objects.md, "Buoyancy").
 
 use std::collections::HashMap;
 
 use sim_objects::object_floats::ObjectKind;
 
-use crate::water::{BUOYANT, area, floater};
+use crate::water::{BUOYANT, EQUIPMENT_TYPE, WEAPON_TYPE, area, floater, item_area};
+
+const FIXED: [ObjectKind; 4] = [ObjectKind::Biped, ObjectKind::Crate, ObjectKind::Scenery, ObjectKind::Machine];
 
 /// The area's words from `at`: flags, density 0.7, drag (0.1, 0.2, 2), the
 /// box -0.5..0.5 by -0.5..0.5 by -0.25..0.75, the centre of mass
@@ -40,12 +42,20 @@ fn the_areas_sit_past_each_groups_retail_root() {
     // the water area is the last, 0x360..0x39c. `bloc` retail 0xc0, flags 0xc4.
     assert_eq!(area(ObjectKind::Biped), Some(0x360));
     assert_eq!(area(ObjectKind::Crate), Some(0xc4));
+    // `scen` retail 0xc4 (signature there), `mach` retail 0x134 and its
+    // device flags 0x138; `weap` retail 0x31c, extension to 0x364; `eqip`
+    // retail 0x13c.
+    assert_eq!(area(ObjectKind::Scenery), Some(0xc8));
+    assert_eq!(area(ObjectKind::Machine), Some(0x13c));
     assert_eq!(area(ObjectKind::Vehicle), None, "a vehicle's is its extension's");
+    assert_eq!(area(ObjectKind::Item), None, "an item's depends on its group");
+    assert_eq!((item_area(WEAPON_TYPE), item_area(EQUIPMENT_TYPE)), (Some(0x364), Some(0x140)));
+    assert_eq!(item_area(4), None, "garbage has no area");
 }
 
 #[test]
 fn a_biped_and_a_crate_float_on_the_values_at_their_area() {
-    for kind in [ObjectKind::Biped, ObjectKind::Crate] {
+    for kind in FIXED {
         let at = area(kind).unwrap();
         let w = words(at, BUOYANT);
         let f = floater(kind, &|a| w.get(&a).copied().unwrap_or(0)).expect("the bit and a box");
@@ -56,9 +66,39 @@ fn a_biped_and_a_crate_float_on_the_values_at_their_area() {
     }
 }
 
+/// A weapon and an equipment read their own area by the object type at
+/// `+0x0`; garbage and a type with no area give none.
+#[test]
+fn a_weapon_and_an_equipment_float_on_their_own_area() {
+    for (ty, at) in [(WEAPON_TYPE, 0x364u32), (EQUIPMENT_TYPE, 0x140)] {
+        let mut w = words(at, BUOYANT);
+        w.insert(0, ty | 0xabcd_0000);
+        let read = |a: u32| w.get(&a).copied().unwrap_or(0);
+        let f = floater(ObjectKind::Item, &read).expect("the bit and a box");
+        assert_eq!((f.density, f.mass), (0.7, 80.0), "type {ty}");
+        // The other group's area holds nothing here.
+        w.insert(0, if ty == WEAPON_TYPE { EQUIPMENT_TYPE } else { WEAPON_TYPE });
+        let other = |a: u32| w.get(&a).copied().unwrap_or(0);
+        assert!(floater(ObjectKind::Item, &other).is_none(), "type {ty}: the other group's area is clear");
+        w.insert(0, 4);
+        let garbage = |a: u32| w.get(&a).copied().unwrap_or(0);
+        assert!(floater(ObjectKind::Item, &garbage).is_none(), "garbage");
+    }
+}
+
+/// The Halo 3 source lists every kind with an area.
+#[test]
+fn the_halo_3_source_lists_item_scenery_and_machine() {
+    use sim_objects::object_floats::FloaterSource;
+    let kinds = crate::seam::Halo3Floats.kinds();
+    for kind in [ObjectKind::Vehicle, ObjectKind::Biped, ObjectKind::Crate, ObjectKind::Item, ObjectKind::Scenery, ObjectKind::Machine] {
+        assert!(kinds.contains(&kind), "{kind:?}");
+    }
+}
+
 #[test]
 fn no_bit_or_no_box_gives_none() {
-    for kind in [ObjectKind::Biped, ObjectKind::Crate] {
+    for kind in FIXED {
         let at = area(kind).unwrap();
         let clear = words(at, 0);
         assert!(floater(kind, &|a| clear.get(&a).copied().unwrap_or(0)).is_none(), "{kind:?}: bit clear");

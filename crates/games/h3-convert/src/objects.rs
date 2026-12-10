@@ -790,11 +790,29 @@ pub fn device_root_with(
     src: &devices::Source,
     slots: &[(devices::Reference, FourCC, TagId)],
 ) -> Result<Block> {
+    device_root_water(group, h, hlmt, mode, src, slots, None)
+}
+
+/// [`device_root_with`] with what the machine floats on
+/// ([`crate::object_water`]), written into the `mach` extension's water area
+/// (a `ctrl` has none: `water` is ignored for it).
+pub fn device_root_water(
+    group: &[u8; 4],
+    h: &Header,
+    hlmt: TagId,
+    mode: TagId,
+    src: &devices::Source,
+    slots: &[(devices::Reference, FourCC, TagId)],
+    water: Option<&crate::vehicles::Water>,
+) -> Result<Block> {
     if src.group() != group {
         return Err(invalid(format!("a {} device cannot be written as {}", FourCC(*src.group()), FourCC(*group))));
     }
     let mut r = object_record(group, h, hlmt, mode)?;
     devices::apply_with(&mut r, src, slots)?;
+    if let (Some(w), b"mach") = (water, group) {
+        crate::object_water::write_area(&mut r, w)?;
+    }
     built(def(group), &r)
 }
 
@@ -1186,11 +1204,11 @@ pub fn convert_object_with<R: Read + Seek>(
         graph_id,
     )?;
 
-    // What the object floats on, from its header's class: written into a
-    // crate's extension. A group with no extension area (a scenery, a
-    // machine, a creature) cannot carry it; a floating class is a named loss.
+    // What the object floats on, from its header's class: written into the
+    // extension of a crate, scenery or machine. A group with no extension
+    // area (a creature) cannot carry it; a floating class is a named loss.
     let class = crate::object_water::class_of(&bytes);
-    let water = if group == b"bloc" {
+    let water = if matches!(group, b"bloc" | b"scen" | b"mach") {
         let (w, why) = crate::object_water::water(set, class, refs3.physics, hlmt_id, h.bounding_radius, h.bounding_offset);
         losses.extend(why.into_iter().map(|w| (source.clone(), format!("{what}: no buoyancy or a fallback: {w}"))));
         if let Some(w) = &w {
@@ -1218,7 +1236,7 @@ pub fn convert_object_with<R: Read + Seek>(
     let root = match &device {
         Some(d @ devices::Source::Machine(_)) => {
             let slots = slots(&mut obj_refs);
-            device_root_with(group, &h, hlmt_ref, mode_ref, d, &slots)?
+            device_root_water(group, &h, hlmt_ref, mode_ref, d, &slots, water.as_ref())?
         }
         _ => match &water {
             Some(w) => {

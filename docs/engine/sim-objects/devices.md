@@ -94,7 +94,7 @@ retail device round-trips byte for byte.
 
 | Group | Retail root | Extension | Fields | Shown beside |
 |---|---|---|---|---|
-| `mach` | `0x134` | `0x134..0x13c` | `extension_signature`, `h3_device_flags` (Halo 3's `+0xf8`, whole) | `machine_flags` |
+| `mach` | `0x134` | `0x134..0x178` | `extension_signature`, `h3_device_flags` (Halo 3's `+0xf8`, whole), the water values from `0x13c` ([objects.md](../../games/h3/objects.md), "Buoyancy") | `machine_flags` |
 | `ctrl` | `0x140` | `0x140..0x148` | `extension_signature`, `h3_device_flags` | `control_trigger` |
 
 Halo 1's per-tick values (decision 6a, slice 8) go in a Halo 1 area on the

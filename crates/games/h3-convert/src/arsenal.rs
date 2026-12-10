@@ -1482,6 +1482,28 @@ impl<R: Read + Seek> Cx<'_, '_, R> {
         Ok(mode_key)
     }
 
+    /// What the item `id` floats on (`crate::object_water`): the class of
+    /// its header, its model's physics body or the cube of its bounding
+    /// sphere, written into the water area of its `weap` or `eqip` record
+    /// `r`. An item with no model has none.
+    fn item_water(&mut self, r: &mut Record, key: &TagKey, id: H3Id, s: &Struct, what: &str) -> Result<()> {
+        let Some(hlmt) = reference(s, "model", "hlmt")? else { return Ok(()) };
+        let hlmt_key = self.key(hlmt)?;
+        let physics = ModelRefs::read(&self.set.main.read_tag(hlmt)?, &hlmt_key.to_string())?.physics;
+        let class = crate::object_water::class_of(&self.set.main.read_tag(id)?);
+        let offset = floats(s, "bounding_offset")?;
+        let offset = [0, 1, 2].map(|i| offset.get(i).copied().unwrap_or(0.0));
+        let (water, why) = crate::object_water::water(self.set, class, physics, hlmt, float(s, "bounding_radius")?, offset);
+        for w in why {
+            self.loss(key, format!("{what}: no buoyancy or a fallback: {w}"));
+        }
+        if let Some(w) = &water {
+            crate::object_water::write_area(r, w)?;
+            self.loss(key, format!("{what}: {}", crate::object_water::written(w)));
+        }
+        Ok(())
+    }
+
     /// The weapon `id`; `unit` when a vehicle holds it, which may have no
     /// model (Halo 2's own vehicle weapons have none: retail
     /// `ghost_gun.weap` names no `hlmt`).
@@ -1665,6 +1687,7 @@ impl<R: Read + Seek> Cx<'_, '_, R> {
         }
         set(&mut r, "barrels", Val::Block(barrels))?;
         set(&mut r, "h3_barrels", Val::Block(h3_barrels))?;
+        self.item_water(&mut r, &key, id, s, &what)?;
         let root = built(d, &r)?;
         self.push(Out { key: key.clone(), root, raw: Vec::new(), refs });
         Ok(key)
@@ -1708,6 +1731,7 @@ impl<R: Read + Seek> Cx<'_, '_, R> {
         put(&mut r, "powerup_time", Num::Float(time))?;
         self.left_out(&key, s, &["pickup_sound", "collision_sound"], "sounds not converted (next step)");
         self.left_out(&key, s, &["activation_effect", "active_effect", "deactivation_effect", "detonating_effect", "detonation_effect"], "effects not converted (next step)");
+        self.item_water(&mut r, &key, id, s, &what)?;
         let root = built(d, &r)?;
         self.push(Out { key: key.clone(), root, raw: Vec::new(), refs });
         Ok(key)

@@ -252,6 +252,13 @@ fn an_object_root_is_its_halo2_type_with_the_model_as_its_predicted_resource() {
     assert_eq!(root.bytes.len(), 0x100);
     assert_eq!(u32_at(&root.bytes, 0xc4), 0, "h3_water_flags");
     assert!(root.bytes[0xc8..].iter().all(|b| *b == 0), "the water values at their defaults");
+    // A scenery's area is 0xc8..0x104, a machine's 0x13c..0x178.
+    for (group, size, flags) in [(b"scen", 0x104, 0xc8), (b"mach", 0x178, 0x13c)] {
+        let root = object_root(group, &h, hlmt, mode).unwrap();
+        assert_eq!(root.bytes.len(), size, "{}", FourCC(*group));
+        assert_eq!(u32_at(&root.bytes, flags), 0, "{}: h3_water_flags", FourCC(*group));
+        assert!(root.bytes[flags + 4..].iter().all(|b| *b == 0), "{}: the water values at their defaults", FourCC(*group));
+    }
 }
 
 /// A box from `lo` to `hi` as a collision BSP, solid inside: six outward
@@ -646,7 +653,7 @@ fn disc_deadlock_and_zanzibar_devices_convert_to_halo_2_layout_with_the_extensio
                 if code == "mach" {
                     machines += 1;
                     let b = &placed.root.bytes;
-                    assert_eq!(b.len(), 0x13c, "{name}");
+                    assert_eq!(b.len(), 0x178, "{name}");
                     assert_eq!(u16_at(b, 0), MACHINE_TYPE as u16);
                     assert_eq!(u32_at(b, 0xbc), flags & 1, "{name}: device flags bit 0");
                     assert_eq!(u32_at(b, 0x138), flags, "{name}: Halo 3's word, whole");

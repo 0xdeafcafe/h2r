@@ -100,8 +100,8 @@ impl VehicleBehaviour for Halo3Vehicle {
 }
 
 /// Halo 3's water values, for a converted vehicle (its `vehi` extension,
-/// [`crate::vehicle::Extension::floater`]), biped or crate (their own
-/// extension area, [`crate::water::floater`]). Any other definition of the
+/// [`crate::vehicle::Extension::floater`]), biped, crate, scenery, machine,
+/// weapon or equipment (their own extension area, [`crate::water::floater`]). Any other definition of the
 /// format, and one whose class gave no values (`none`, no water drag, no
 /// body), has no lift (`sim_objects::object_floats::Source::Unlifted`).
 pub struct Halo3Floats;
@@ -118,10 +118,21 @@ impl FloaterSource for Halo3Floats {
     fn floater(&self, kind: ObjectKind, def: &Definition<'_>) -> Option<Floater> {
         match kind {
             ObjectKind::Vehicle => crate::vehicle::Extension::read(TagFormat::Halo3, def.word).and_then(|e| e.floater()),
-            ObjectKind::Biped | ObjectKind::Crate => crate::water::floater(kind, def.word),
-            // Not in this source's kinds: the water phase never asks.
-            ObjectKind::Item | ObjectKind::Scenery => None,
+            ObjectKind::Biped | ObjectKind::Crate | ObjectKind::Scenery | ObjectKind::Machine | ObjectKind::Item => {
+                crate::water::floater(kind, def.word)
+            }
         }
+    }
+
+    fn kinds(&self) -> &'static [ObjectKind] {
+        &[
+            ObjectKind::Vehicle,
+            ObjectKind::Biped,
+            ObjectKind::Crate,
+            ObjectKind::Item,
+            ObjectKind::Scenery,
+            ObjectKind::Machine,
+        ]
     }
 }
 
