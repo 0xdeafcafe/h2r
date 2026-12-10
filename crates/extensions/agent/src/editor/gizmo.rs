@@ -121,7 +121,8 @@ fn centre(o: Point, e: &[Point; 3], len: f32) -> Vec<Edge> {
 /// directions; the gizmo draws them as unit lengths.
 fn frame(axes: [Point; 3]) -> Option<[Point; 3]> {
     let [x, y, z] = [unit(axes[0])?, unit(axes[1])?, unit(axes[2])?];
-    let dots = [x, y, z].iter().enumerate().map(|(i, a)| {
+    let axes = [x, y, z];
+    let dots = axes.iter().enumerate().map(|(i, a)| {
         let b = [x, y, z][(i + 1) % 3];
         a.iter().zip(b).map(|(p, q)| p * q).sum::<f32>().abs()
     });

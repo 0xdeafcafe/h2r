@@ -464,8 +464,10 @@ impl Play {
                 return;
             }
             self.resume();
-        } else if self.controller {
+        } else if self.controller && !app.pairing.held {
             // The pause can expire while this connection still owns the claim.
+            // A held start keeps it: the game resumes when its claim is
+            // released.
             self.release_control();
         }
         app.pairing.play_state = app.pairing.play_state.next(event);
