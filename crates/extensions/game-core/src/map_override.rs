@@ -809,7 +809,7 @@ pub mod tests {
         guest.map_zeroed(name & !0xfff, 0x1000, runtime::guest::Permissions::RW).unwrap();
         guest.write_bytes(name, b"stale\0", 1).unwrap();
         // A slot naming the level, the header still on the last map's name.
-        guest.map_zeroed(RECORDS & !0xfff, 0x4000, runtime::guest::Permissions::RW).unwrap();
+        guest.map_zeroed(RECORDS & !0xfff, 0x3000, runtime::guest::Permissions::RW).unwrap();
         guest.map_zeroed(CURRENT & !0xfff, 0x1000, runtime::guest::Permissions::RW).unwrap();
         guest.write_bytes(CURRENT, &3u32.to_le_bytes(), 1).unwrap();
         guest.write_bytes(RECORDS + 3 * STRIDE + HEADER + PATH, b"d:\\maps\\level.map\0", 1).unwrap();
