@@ -119,6 +119,7 @@ fn move_state(m: &dyn GuestMemory, body: u32, handle: u32) -> Result<Value, RpcE
     });
     row["control"] = control_json(m, body)?;
     row["animation"] = animation_json(m, body)?;
+    row["weapon"] = weapon_json(m, body).unwrap_or_else(|e| json!({"unreadable": e.message}));
     if let Some(store) = store_json(handle) {
         row["store"] = store;
     }
@@ -161,19 +162,83 @@ fn animation_json(m: &dyn GuestMemory, body: u32) -> Result<Value, RpcError> {
             let word6 = m.u16(ch + 6).map_err(fault)?;
             let flags_a = m.u8(ch + 0x11).map_err(fault)?;
             let live = m.u8(ch + 0x12).map_err(fault)? & 1 != 0;
+            let clip_graph = m.u16(ch + 4).map_err(fault)?;
+            let clip_index = word6;
             Ok(json!({
                 "name": format!("{name:08x}"),
+                "name_id": string_id_json(name),
                 "clip": format!("{:08x}", m.u32(ch + 4).map_err(fault)?),
+                "clip_name": own_clip_name(m, body + manager as u32, clip_graph, clip_index)?,
                 "frame": m.f32(ch + 0x1c).map_err(fault)?,
                 "live": live,
                 "plays": name != NONE && word6 != 0xffff && live && flags_a & 9 == 0,
             }))
         })
         .collect::<Result<Vec<_>, RpcError>>()?;
+    let name_a = m.u32(at + block::NAME_A as u32).map_err(fault)?;
     Ok(json!({
-        "name_a": format!("{:08x}", m.u32(at + block::NAME_A as u32).map_err(fault)?),
+        "mode_id": string_id_json(name_a),
+        "name_a": format!("{name_a:08x}"),
         "name_b": format!("{:08x}", m.u32(at + block::NAME_B as u32).map_err(fault)?),
         "channels": channels,
+    }))
+}
+
+/// A string id as its parts: `length` (the top byte) and `index` (the low
+/// 24 bits) and the raw `word`. The text is the loaded map's string table
+/// at `index` (the agent has no handle on that table; `length` checks it).
+fn string_id_json(id: u32) -> Value {
+    json!({"word": format!("{id:08x}"), "length": id >> 24, "index": id & 0x00ff_ffff})
+}
+
+/// The name (a string id) of the animation `index` in the manager's own
+/// graph, for a channel whose graph word is `0xffff` (the graph's own
+/// clip); `null` for an inherited clip, an empty channel or an index
+/// outside the graph's animation block.
+fn own_clip_name(m: &dyn GuestMemory, manager: u32, graph_word: u16, index: u16) -> Result<Value, RpcError> {
+    use guest_layout::{DatumHandle, tags::GroupTag, view::Tags};
+    const ANIMATIONS: u32 = 0x2c;
+    const ANIMATION_SIZE: u32 = 0x6c;
+    if graph_word != u16::MAX || index == u16::MAX {
+        return Ok(Value::Null);
+    }
+    let graph = m.u32(manager + live_telemetry::layout::MANAGER_GRAPH).map_err(fault)?;
+    let Some(root) = Tags.get(m, DatumHandle(graph), GroupTag::from_chars(*b"jmad")).map_err(fault)? else {
+        return Ok(Value::Null);
+    };
+    let count = m.i32(root + ANIMATIONS).map_err(fault)?;
+    let first = m.u32(root + ANIMATIONS + 4).map_err(fault)?;
+    if index as i32 >= count || first == 0 {
+        return Ok(Value::Null);
+    }
+    let id = m.u32(first + index as u32 * ANIMATION_SIZE).map_err(fault)?;
+    Ok(string_id_json(id))
+}
+
+/// The held weapon's `weapon_class` (`+0x288`) and `weapon_name` (`+0x28c`)
+/// string ids from its definition tag, the class and type the animation
+/// lookup takes; `null` when no weapon is held.
+fn weapon_json(m: &dyn GuestMemory, body: u32) -> Result<Value, RpcError> {
+    use guest_layout::{DatumHandle, view::{Tags, objects}};
+    use sim_objects::{ObjectCore, UnitPart, unit_part::BODY_OFFSET};
+    let part = body + BODY_OFFSET as u32;
+    let slot = m.u8(part + UnitPart::WEAPON_INDEX.offset).map_err(fault)? as i8;
+    if !(0..4).contains(&slot) {
+        return Ok(Value::Null);
+    }
+    let held = m.u32(part + UnitPart::WEAPONS.offset + 4 * slot as u32).map_err(fault)?;
+    let Some((_, weapon)) = objects::get(m, DatumHandle(held)).map_err(fault)? else {
+        return Ok(Value::Null);
+    };
+    let def = m.u32(weapon.addr + ObjectCore::DEFINITION.offset).map_err(fault)?;
+    let Some(entry) = Tags.entry(m, DatumHandle(def)).map_err(fault)? else {
+        return Ok(Value::Null);
+    };
+    let at = entry.address(m).map_err(fault)?;
+    Ok(json!({
+        "definition": format!("{def:08x}"),
+        "class": string_id_json(m.u32(at + 0x288).map_err(fault)?),
+        "type": string_id_json(m.u32(at + 0x28c).map_err(fault)?),
     }))
 }
 
@@ -745,6 +810,12 @@ mod tests {
         assert_eq!(a["channels"][0]["frame"], json!(15.));
         assert_eq!(a["channels"][0]["plays"], json!(true));
         assert_eq!(a["channels"][1]["plays"], json!(false));
+    }
+
+    #[test]
+    fn a_string_id_is_reported_as_its_length_and_index() {
+        let v = string_id_json(0x0a00_0014);
+        assert_eq!((&v["word"], &v["length"], &v["index"]), (&json!("0a000014"), &json!(10), &json!(20)));
     }
 
     #[test]
