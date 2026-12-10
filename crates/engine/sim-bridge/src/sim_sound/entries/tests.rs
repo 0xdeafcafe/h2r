@@ -496,9 +496,13 @@ fn a_refused_start_is_counted_by_its_step() {
     let p = lock(&t).start_path();
     assert_eq!(p.counters, StartCounters { requested: 1, ..StartCounters::default() });
     assert_eq!((p.admitted, p.playing, p.host_connected), (1, 1, false), "the test table has no mixer");
+    let notes: Vec<_> = lock(&t).ledger.requests.iter().map(|n| n.outcome).collect();
+    assert_eq!(notes, ["admitted"], "`audio.requests` keeps the request");
     // The class does not play: the gate's reason 5.
     let (t, _) = start(Arc::new(Flat(10.0)), false);
     assert_eq!(lock(&t).ledger.starts, StartCounters { requested: 1, gate_off: 1, ..StartCounters::default() });
+    let notes: Vec<_> = lock(&t).ledger.requests.iter().map(|n| n.outcome).collect();
+    assert_eq!(notes, ["gate_off"]);
     // The sound system off (globals `+0x7a` clear, as a map's dispose
     // leaves it): refused before the gate.
     let t = table(Arc::new(Flat(10.0)));
@@ -511,6 +515,7 @@ fn a_refused_start_is_counted_by_its_step() {
     let t = lock(&t);
     assert_eq!(t.ledger.starts, StartCounters { requested: 1, sound_off: 1, ..StartCounters::default() });
     assert_eq!(t.counters().get("sound.start.sound_off"), Some(&1));
+    assert_eq!(t.ledger.requests.back().map(|n| n.outcome), Some("sound_off"));
     assert_eq!(t.ledger.draws, 0, "the gate's skip draw is not taken");
 }
 
@@ -1256,4 +1261,16 @@ fn a_stale_hastened_stop_leaves_the_stop_retails() {
     let phase = lock(&t).sounds.get(primary).map(|s| s.phase);
     assert!(!matches!(phase, Some(Phase::Fading { until: 32, .. })), "{phase:?}");
     assert_eq!(lock(&t).counters()["sound.loop_stops_hastened"], 0);
+}
+
+/// The request ring keeps the last [`REQUESTS`] and drops the oldest.
+#[test]
+fn the_request_ring_keeps_the_last_requests() {
+    let mut l = SoundLedger::default();
+    for tick in 0..(REQUESTS as u32 + 5) {
+        l.note_request(RequestNote { tick, tag: 1, owner: "none", object: None, outcome: "admitted" });
+    }
+    assert_eq!(l.requests.len(), REQUESTS);
+    assert_eq!(l.requests.front().map(|n| n.tick), Some(5));
+    assert_eq!(l.requests.back().map(|n| n.tick), Some(REQUESTS as u32 + 4));
 }

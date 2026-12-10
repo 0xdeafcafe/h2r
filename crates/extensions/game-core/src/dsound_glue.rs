@@ -27,6 +27,60 @@ pub fn add_agent_methods(agent: &agent::Agent, mixer: Arc<Mutex<audio::Mixer>>) 
         agent::Access::Read,
         move |params| voice_levels(&mixer, params),
     );
+    agent.add_method(agent_proto::method::AUDIO_REQUESTS, agent::Access::Read, |params| {
+        requests_json(&sim_bridge::sim_sound::entries::recent_requests(), params, &tag_name)
+    });
+}
+
+/// The loaded map's path for a tag datum, `None` when the map does not name it.
+#[cfg(feature = "local-io")]
+fn tag_name(datum: u32) -> Option<String> {
+    sim_bridge::tag_names::path_of(datum)
+}
+
+/// `audio.requests {since_tick?, max?}`: the requests from `since_tick` on,
+/// the last `max` of them, oldest first, each with its tag's path.
+#[cfg(feature = "local-io")]
+fn requests_json(
+    notes: &[sim_bridge::sim_sound::entries::RequestNote],
+    params: serde_json::Value,
+    name: &dyn Fn(u32) -> Option<String>,
+) -> Result<serde_json::Value, agent_proto::RpcError> {
+    use serde_json::json;
+    let bad = |m: String| agent_proto::RpcError::new(agent_proto::code::INVALID_PARAMS, m);
+    let mut since = 0u32;
+    let mut max = notes.len();
+    match &params {
+        serde_json::Value::Null => {}
+        serde_json::Value::Object(o) => {
+            for (k, v) in o {
+                let n = v.as_u64().ok_or_else(|| bad(format!("audio.requests {k}: a non-negative whole number")))?;
+                match k.as_str() {
+                    "since_tick" => since = u32::try_from(n).map_err(|_| bad("since_tick: past the tick range".into()))?,
+                    "max" => max = usize::try_from(n).unwrap_or(usize::MAX),
+                    _ => return Err(bad(format!("audio.requests takes since_tick and max, not {k}"))),
+                }
+            }
+        }
+        _ => return Err(bad("audio.requests takes an object".into())),
+    }
+    let from = notes.iter().filter(|n| n.tick >= since).count();
+    let skip = from.saturating_sub(max);
+    let rows = notes
+        .iter()
+        .filter(|n| n.tick >= since)
+        .skip(skip)
+        .map(|n| {
+            json!({
+                "tick": n.tick, "tag": format!("{:#010x}", n.tag), "name": name(n.tag),
+                "owner": n.owner, "object": n.object.map(|o| format!("{o:#010x}")),
+                "outcome": n.outcome,
+            })
+        })
+        .collect::<Vec<_>>();
+    Ok(json!({
+        "requests": rows, "kept": notes.len(), "capacity": sim_bridge::sim_sound::entries::REQUESTS,
+    }))
 }
 
 #[cfg(feature = "local-io")]
@@ -53,7 +107,7 @@ fn voice_levels(
     let feed = sim_bridge::sim_sound::entries::feed_voices();
     let sound_row = |f: &sim_sound::feed::FeedVoice| {
         json!({
-            "handle": f.handle, "tag": f.tag, "range": f.range, "permutation": f.permutation,
+            "handle": f.handle, "tag": f.tag, "name": tag_name(f.tag), "range": f.range, "permutation": f.permutation,
             "loop": f.looping.map(|(l, _)| l), "track": f.looping.map(|(_, t)| t),
             "silent": f.silent,
             "plays": match f.kind {
@@ -100,7 +154,7 @@ fn voice_levels(
         json!({
             "distance_reverb": distance_reverb, "reverb_active": reverb_active,
             "objects": objects, "voices": voices, "pending_sounds": pending,
-            "starts": starts_json(&sim_bridge::sim_sound::entries::start_path())
+            "starts": starts_json_named(&sim_bridge::sim_sound::entries::start_path(), &tag_name)
         }),
     )
 }
@@ -111,6 +165,12 @@ fn voice_levels(
 /// ([sound-instances.md](../../../docs/engine/sim-sound/sound-instances.md#counters)).
 #[cfg(feature = "local-io")]
 fn starts_json(p: &sim_bridge::sim_sound::entries::StartPath) -> serde_json::Value {
+    starts_json_named(p, &tag_name)
+}
+
+/// [`starts_json`] with `name` resolving each sound's tag path.
+#[cfg(feature = "local-io")]
+fn starts_json_named(p: &sim_bridge::sim_sound::entries::StartPath, name: &dyn Fn(u32) -> Option<String>) -> serde_json::Value {
     let c = &p.counters;
     serde_json::json!({
         "requested": c.requested,
@@ -126,7 +186,7 @@ fn starts_json(p: &sim_bridge::sim_sound::entries::StartPath) -> serde_json::Val
         "no_length": p.refused_no_length, "zero_length": p.zero_length,
         "playing": p.playing, "ended": p.ended,
         "recent_ends": p.recent_ends.iter().map(|(tag, owner, object, reason, tick, ran, length)| serde_json::json!({
-            "tag": format!("{tag:#010x}"), "owner": owner, "object": object.map(|o| format!("{o:#010x}")), "reason": reason, "tick": tick, "ran": ran, "length": length,
+            "tag": format!("{tag:#010x}"), "name": name(*tag), "owner": owner, "object": object.map(|o| format!("{o:#010x}")), "reason": reason, "tick": tick, "ran": ran, "length": length,
         })).collect::<Vec<_>>(),
         "loops": {
             "live": p.loops, "calls": p.loop_calls, "started": p.loop_starts,
@@ -708,6 +768,52 @@ mod tests {
         assert_eq!(v["loops"]["freed_stale"], 2);
         assert_eq!(v["host"]["started"], 9);
         assert_eq!(v["host"]["clip_pending_dropped"], 4);
+    }
+
+    #[cfg(feature = "local-io")]
+    #[test]
+    fn audio_voices_names_each_recent_end_by_its_tag_path() {
+        use sim_bridge::sim_sound::entries::StartPath;
+        let p = StartPath {
+            recent_ends: vec![(0xf1f8_1084, "unit", Some(0xe000_0001), "played_out", 9, 4, Some(4))],
+            ..StartPath::default()
+        };
+        let path = "sound\\sfx\\announcer\\shield_low";
+        let named = |d: u32| (d == 0xf1f8_1084).then(|| path.to_string());
+        let v = super::starts_json_named(&p, &named);
+        assert_eq!(v["recent_ends"][0]["tag"], "0xf1f81084");
+        assert_eq!(v["recent_ends"][0]["name"], path);
+        // A tag the map does not name reads as null, not as a made-up path.
+        let v = super::starts_json_named(&p, &|_| None);
+        assert!(v["recent_ends"][0]["name"].is_null());
+    }
+
+    #[cfg(feature = "local-io")]
+    #[test]
+    fn audio_requests_lists_outcomes_from_a_tick_with_a_cap() {
+        use serde_json::json;
+        use sim_bridge::sim_sound::entries::RequestNote;
+        let note = |tick, tag, outcome| RequestNote { tick, tag, owner: "unit", object: Some(0xe000_0002), outcome };
+        let notes = [note(1, 0xa, "admitted"), note(5, 0xb, "gate_no_listener"), note(9, 0xa, "rejected_full")];
+        let name = |d: u32| (d == 0xa).then(|| "sound\\grenade".to_string());
+        let all = super::requests_json(&notes, serde_json::Value::Null, &name).unwrap();
+        assert_eq!(all["kept"], 3);
+        let rows = all["requests"].as_array().unwrap();
+        assert_eq!(rows.len(), 3);
+        assert_eq!(rows[0]["name"], "sound\\grenade");
+        assert_eq!(rows[0]["tag"], "0x0000000a");
+        assert_eq!(rows[0]["object"], "0xe0000002");
+        assert_eq!(rows[0]["outcome"], "admitted");
+        assert!(rows[1]["name"].is_null());
+        assert_eq!(rows[1]["outcome"], "gate_no_listener");
+        let late = super::requests_json(&notes, json!({ "since_tick": 5 }), &name).unwrap();
+        assert_eq!(late["requests"].as_array().unwrap().len(), 2);
+        // `max` keeps the newest, still oldest first.
+        let last = super::requests_json(&notes, json!({ "max": 1 }), &name).unwrap();
+        assert_eq!(last["requests"][0]["tick"], 9);
+        assert_eq!(last["requests"].as_array().unwrap().len(), 1);
+        assert!(super::requests_json(&notes, json!({ "since": 1 }), &name).is_err());
+        assert!(super::requests_json(&notes, json!({ "max": -1 }), &name).is_err());
     }
 
     #[cfg(feature = "local-io")]

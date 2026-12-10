@@ -18,7 +18,7 @@
 //! `sound.refused_entry.<address>`. The tick's 30th phase is [`phase`],
 //! run by `crate::tick` after the 29.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, VecDeque};
 use std::sync::{Arc, LazyLock, Mutex, MutexGuard};
 use timeline::host_clock::Instant;
 
@@ -280,6 +280,40 @@ pub struct SoundLedger {
     pub phase_ns: u64,
     /// The start path's refusals before the admission (`sound.start.*`).
     pub starts: StartCounters,
+    /// The last [`REQUESTS`] start requests and what became of each,
+    /// oldest first (`audio.requests`).
+    pub requests: VecDeque<RequestNote>,
+}
+
+/// How many requests [`SoundLedger::requests`] keeps.
+pub const REQUESTS: usize = 256;
+
+/// One start request and its outcome, for `audio.requests`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct RequestNote {
+    /// The sound tick the request came on.
+    pub tick: u32,
+    /// The requested tag's datum.
+    pub tag: u32,
+    /// The owner's kind (`Owner::kind_name`), `unknown` for a callback
+    /// table the table does not know, `unreadable` for a record that
+    /// faulted.
+    pub owner: &'static str,
+    /// The owner's object, if it has one.
+    pub object: Option<u32>,
+    /// `admitted`, or the refusal's name: the `refused.*` names of
+    /// `audio.voices`' `starts`, then `rejected_silent` and `rejected_full`.
+    pub outcome: &'static str,
+}
+
+impl SoundLedger {
+    /// Keep one request, dropping the oldest past [`REQUESTS`].
+    pub fn note_request(&mut self, note: RequestNote) {
+        if self.requests.len() == REQUESTS {
+            self.requests.pop_front();
+        }
+        self.requests.push_back(note);
+    }
 }
 
 /// What the start path (`0x21d110`, [`start_layer::gate_and_admit`]) did
@@ -310,15 +344,27 @@ impl StartCounters {
     /// Count the gate's answer when it refused; `true` when it let the
     /// start through.
     pub fn gate(&mut self, gate: &crate::sim_sound::gate::Gate) -> bool {
-        use crate::sim_sound::gate::Refusal;
-        match (gate.refused, gate.listener) {
-            (None, Some(_)) => return true,
-            (Some(Refusal::Off), _) => self.gate_off += 1,
-            (Some(Refusal::Skipped), _) => self.gate_skipped += 1,
-            (Some(Refusal::Inaudible), Some(NONE)) | (None, None) => self.gate_no_listener += 1,
-            (Some(Refusal::Inaudible), _) => self.gate_inaudible += 1,
+        match Self::gate_refusal(gate) {
+            None => return true,
+            Some("gate_off") => self.gate_off += 1,
+            Some("gate_skipped") => self.gate_skipped += 1,
+            Some("gate_no_listener") => self.gate_no_listener += 1,
+            Some(_) => self.gate_inaudible += 1,
         }
         false
+    }
+
+    /// The counter's name for the gate's refusal, `None` when it let the
+    /// start through.
+    pub fn gate_refusal(gate: &crate::sim_sound::gate::Gate) -> Option<&'static str> {
+        use crate::sim_sound::gate::Refusal;
+        match (gate.refused, gate.listener) {
+            (None, Some(_)) => None,
+            (Some(Refusal::Off), _) => Some("gate_off"),
+            (Some(Refusal::Skipped), _) => Some("gate_skipped"),
+            (Some(Refusal::Inaudible), Some(NONE)) | (None, None) => Some("gate_no_listener"),
+            (Some(Refusal::Inaudible), _) => Some("gate_inaudible"),
+        }
     }
 
     /// Every counter by its `sound.start.*` name.
@@ -710,6 +756,11 @@ pub fn counters() -> BTreeMap<String, u64> {
     t.counters()
 }
 
+/// The last [`REQUESTS`] start requests, oldest first (`audio.requests`).
+pub fn recent_requests() -> Vec<RequestNote> {
+    lock(&SHARED).ledger.requests.iter().copied().collect()
+}
+
 /// The sound tick: the game's tick number plus the frame clock's offset,
 /// nonzero only in frames outside running game time
 /// ([`super::frame_clock`]).
@@ -936,17 +987,18 @@ impl Table {
         }
     }
 
-    /// Admit a read request on `tick` with the guest's seed.
-    fn admit(&mut self, m: &mut dyn GuestMemory, request: Result<Request, RequestError>, tick: u32) -> u32 {
+    /// Admit a read request on `tick` with the guest's seed: the sound's handle, or
+    /// the name of the refusal ([`RequestNote::outcome`]).
+    fn admit(&mut self, m: &mut dyn GuestMemory, request: Result<Request, RequestError>, tick: u32) -> Result<u32, &'static str> {
         let mut request = match request {
             Ok(r) => r,
             Err(RequestError::UnknownOwner { .. }) => {
                 self.ledger.refused_unknown_owner += 1;
-                return NONE;
+                return Err("unknown_owner");
             }
             Err(RequestError::Unreadable(_)) => {
                 self.ledger.refused_unreadable += 1;
-                return NONE;
+                return Err("unreadable");
             }
         };
         let snapshot = match &self.tags {
@@ -955,7 +1007,7 @@ impl Table {
                 Ok(s) => Some(s),
                 Err(_) => {
                     self.ledger.refused_unreadable += 1;
-                    return NONE;
+                    return Err("unreadable");
                 }
             },
         };
@@ -967,12 +1019,12 @@ impl Table {
         };
         if tags.sound(request.tag).is_none() {
             self.ledger.refused_unknown_tag += 1;
-            return NONE;
+            return Err("unknown_tag");
         }
         request.level = match &self.levels {
             Some(l) if l.refused().is_some() => {
                 self.ledger.refused_no_level += 1;
-                return NONE;
+                return Err("no_level");
             }
             Some(l) => l.level(request.tag, &request.source),
             None => {
@@ -984,26 +1036,27 @@ impl Table {
         };
         let Ok(at) = seed_at(m) else {
             self.ledger.refused_unreadable += 1;
-            return NONE;
+            return Err("unreadable");
         };
         let Ok(before) = m.u32(at) else {
             self.ledger.refused_unreadable += 1;
-            return NONE;
+            return Err("unreadable");
         };
         let mut rng = Rng::new(before);
         let result = self.sounds.admit(&mut rng, tags, request, tick);
         self.ledger.draws += draws_between(before, rng.state());
         let _ = m.set_u32(at, rng.state());
         match result {
-            Ok(h) => h.raw(),
-            Err(Rejected::Silent | Rejected::Full) => NONE,
+            Ok(h) => Ok(h.raw()),
+            Err(Rejected::Silent) => Err("rejected_silent"),
+            Err(Rejected::Full) => Err("rejected_full"),
             Err(Rejected::UnknownTag(_)) => {
                 self.ledger.refused_unknown_tag += 1;
-                NONE
+                Err("unknown_tag")
             }
             Err(Rejected::NoScale(_) | Rejected::NoPromotion { .. } | Rejected::Choose(_)) => {
                 self.ledger.refused_choose += 1;
-                NONE
+                Err("choose")
             }
         }
     }
