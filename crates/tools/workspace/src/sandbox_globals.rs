@@ -545,6 +545,13 @@ pub fn merge_damage_table(matg: &mut Tree, sheet: &Tree) -> Result<usize, String
     Ok(from.len())
 }
 
+/// The extension's grenade block (`h3_grenades`, slots 2 and 3), its
+/// element size and the offsets of an element's three references (the
+/// throwing effect, the pickup equipment, the projectile).
+pub const H3_GRENADES: u32 = 0x2f4;
+pub const H3_GRENADE_SIZE: usize = 0x1c;
+pub const H3_GRENADE_REFS: [usize; 3] = [0x4, 0xc, 0x14];
+
 /// Where the globals' engine extension starts (`matg.txt`: a retail `matg`
 /// ends here; the signature word is the first word of the extension).
 pub const EXTENSION: usize = 0x284;

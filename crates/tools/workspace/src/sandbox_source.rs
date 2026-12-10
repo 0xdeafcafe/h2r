@@ -1007,7 +1007,49 @@ impl<S: TagSource> SandboxSource<S> {
             Ok(n) => self.applied.player_numbers += n,
             Err(why) => return Err(self.fail(&tag.key, why)),
         }
+        self.drop_unbuilt_grenades(&mut tag)?;
         Ok(tag)
+    }
+
+    /// The extension's grenade slots (`h3_grenades`, slots 2 and 3) whose
+    /// tags the store cannot build whole (a model naming a shader the import
+    /// never stored) are emptied and named, as an equipment row whose tag the
+    /// store lacks is dropped: one grenade the store holds in part must not
+    /// refuse the level.
+    fn drop_unbuilt_grenades(&mut self, tag: &mut LooseTag) -> Result<()> {
+        let Body::Tree(tree) = &mut tag.body else {
+            return Ok(());
+        };
+        let Some(block) = sheets::child(tree, 0, sheets::H3_GRENADES) else {
+            return Ok(());
+        };
+        let mut node = tree.nodes[block].clone();
+        for slot in 0..node.count as usize {
+            let at = slot * sheets::H3_GRENADE_SIZE;
+            let keys: Vec<TagKey> = sheets::H3_GRENADE_REFS.iter().filter_map(|r| sheets::ref_at(&node, at + r)).collect();
+            if keys.is_empty() {
+                continue;
+            }
+            let closure = tags::repo::closure(&mut self.inner, &keys)?;
+            if closure.missing.is_empty() {
+                continue;
+            }
+            let list: Vec<String> = closure.missing.iter().take(3).map(|(k, from)| format!("{k} (named by {from})")).collect();
+            logging::log_once!(
+                warn,
+                target: "h1_sounds",
+                "sandbox {}: grenade slot {} is not buildable from the store ({}); the slot is dropped",
+                self.target,
+                slot + 2,
+                list.join(", ")
+            );
+            for r in sheets::H3_GRENADE_REFS {
+                sheets::set_ref(&mut node, at + r, None);
+            }
+        }
+        tree.nodes[block] = node;
+        sheets::prune(tree);
+        Ok(())
     }
 
     /// The multiplayer globals: the announcer sheet's Halo 1 lines.
