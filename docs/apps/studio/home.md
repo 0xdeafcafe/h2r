@@ -120,8 +120,10 @@ App::content() -> ui::content_home::draw
 - A source's id is its kind's slug and its path (`ce:/disc/ce`); a kind's
   slug alone names it when the folder holds one source of that kind.
 - A Halo 3 level opens from the tag store once installed
-  (`app::store_levels`); the agent API opens it with `doc.open {"level":
-  "halo3:guardian"}`, and a Halo 1 Xbox level with `"halo1:a10"`.
+  (`app::store_levels`). The agent API opens a level of the tag store as
+  the game plays it with `doc.open {"level": "halo3:guardian"}`, and a
+  Halo 1 level with `"halo1:a10"` (the card opens Halo 1 in its own
+  read-only viewer instead).
 - Kinds Studio does not open: retail Halo PC maps (the Halo 1 reader
   reads Xbox and Custom Edition maps), Halo 2 Vista (not supported
   anywhere). Their cards stay, dimmed.

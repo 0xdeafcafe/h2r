@@ -279,6 +279,12 @@ pub enum Action {
         path: PathBuf,
         map: String,
     },
+    /// Open a level of the tag store as the game plays it
+    /// (`doc.open {"level"}`), the Halo 2 disc first when no source is open.
+    OpenStoreLevel {
+        game: h1_store::key::Game,
+        map: String,
+    },
     /// Install a disc folder source by its id, as a console job.
     InstallContent(String),
     /// Save the map to its current destination, or write the edit lines to
@@ -716,7 +722,7 @@ impl Action {
             Action::Quit | Action::RestartStudio => {
                 ToolKind::ALL.into_iter().find(|t| app.tool_dirty(*t))
             }
-            Action::OpenSource(_) | Action::OpenContent { .. } => dirty_map(),
+            Action::OpenSource(_) | Action::OpenContent { .. } | Action::OpenStoreLevel { .. } => dirty_map(),
             // A dropped file that is no source file opens as a source.
             Action::DropFile { file, .. } if assets::DropKind::of(file).is_none() => dirty_map(),
             Action::Drop { payload, .. } => app.drop_discards(payload),
@@ -1623,7 +1629,7 @@ impl App {
     fn run_action(&mut self, action: Action) {
         if matches!(&action,
             Action::SelectMap(_) | Action::SelectHalo1Map(_) | Action::OpenMapPack(_) | Action::OpenContent { .. }
-            | Action::OpenPackageEntry(_) | Action::OpenAsset { .. } | Action::OpenFields { .. }
+            | Action::OpenStoreLevel { .. } | Action::OpenPackageEntry(_) | Action::OpenAsset { .. } | Action::OpenFields { .. }
             | Action::SetTool(_) | Action::Show(_) | Action::OpenDoc(_)
             | Action::OpenText | Action::OpenFonts | Action::OpenFilms | Action::OpenFilm(_) | Action::OpenShot(_) | Action::OpenEngineVr | Action::OpenEngineBench | Action::OpenCinematicDrafts { .. }
         ) {
@@ -1635,6 +1641,7 @@ impl App {
         }
         match action {
             Action::OpenSource(path) => self.open_source(&path),
+            Action::OpenStoreLevel { game, map } => self.open_store_level(game, &map),
             Action::OpenContent { kind, path, map } => {
                 self.remember_level(tags_side::Opened::of(&level_catalog::OpenWith::Content {
                     kind,

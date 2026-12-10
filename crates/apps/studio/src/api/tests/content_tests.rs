@@ -108,14 +108,15 @@ fn a_kind_names_its_source_when_the_folder_holds_one() {
     assert_eq!(app.content_source(&id).unwrap().maps, vec!["gamma".to_owned()]);
 }
 
-/// `doc.open {"level"}` names a level of Halo 1 or Halo 3 by its game: a
-/// folder with neither source refuses both, naming the game, and a game it
-/// has no reader for is no level at all.
+/// `doc.open {"level"}` names a tag store level of Halo 1 or Halo 3 by its
+/// game: a folder with neither game's source refuses both, naming the game,
+/// and any other game is no level at all.
 #[test]
 fn doc_open_level_names_halo1_and_halo3_and_nothing_else() {
     let t = Temp::new("content-open-level");
     let dir = t.path("disc");
-    folder(&dir);
+    std::fs::create_dir_all(dir.join("vista")).unwrap();
+    std::fs::write(dir.join("vista/lockout.map"), head(8, "11081.07.04.30.0934.main")).unwrap();
     let mut app = App::new();
     app.set_data_root(t.path("data"));
     let mut api = Api::new();
