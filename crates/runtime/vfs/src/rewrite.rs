@@ -571,8 +571,12 @@ impl<B: Backend, R: Rewrite> Backend for RewriteBackend<B, R> {
         }
     }
     /// The inner file's host bytes, unless this file may be rewritten.
+    /// The inner file's region, unless the rewrite changes this file: a
+    /// file it wants but declines (a map a sandbox kit leaves as it was) is
+    /// the inner file, read whole as before, so the agent and the rules
+    /// find the loaded map's file.
     fn host_file(&mut self, path: &str) -> Option<HostFile> {
-        if self.rewrite.wants(path) {
+        if self.rewrite.wants(path) && !matches!(self.rewritten(path), Ok(None)) {
             return None;
         }
         self.inner.host_file(path)
@@ -660,6 +664,10 @@ mod tests {
         fn volume_info(&mut self) -> Result<VolumeInfo> {
             Err(Error::InvalidParameter)
         }
+        fn host_file(&mut self, path: &str) -> Option<HostFile> {
+            let f = self.files.iter().find(|f| f.0.eq_ignore_ascii_case(path))?;
+            Some(HostFile { path: std::path::PathBuf::from(f.0), offset: 0, len: f.1.len() as u64, generation: None })
+        }
     }
 
     /// Doubles files under `fonts\` except `.txt`; declines ones starting with `!`.
@@ -727,6 +735,17 @@ mod tests {
         assert_eq!(read_all(&mut b, "fonts\\no"), b"!keep");
         assert_eq!(read_all(&mut b, "fonts\\no"), b"!keep");
         assert_eq!(b.rewrite.0, 1);
+    }
+
+    /// A file the rewrite changes has no host file (its bytes are not the
+    /// inner file's); one it declines, or never wants, is the inner file.
+    #[test]
+    fn a_declined_file_keeps_its_host_file() {
+        let mut b = backend();
+        assert!(b.host_file("fonts\\a").is_none(), "rewritten");
+        assert_eq!(b.host_file("fonts\\no").map(|f| f.len), Some(5), "declined");
+        assert_eq!(b.host_file("other").map(|f| f.len), Some(3), "not wanted");
+        assert_eq!(b.rewrite.0, 2, "each wanted file asked once");
     }
 
     #[test]
