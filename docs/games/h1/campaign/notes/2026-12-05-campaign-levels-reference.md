@@ -238,12 +238,11 @@ branch conditions. Stubs read:
 `ai_living_count`, `ai_strength`, `unit_get_health`, `volume_test_objects` and
 `objects_can_see_object`/`_flag` translate directly.
 
-The lean ladder (`h1_campaign::Lean`) drops cutscene graphs (`CutsceneData`)
-after the music and before the level data: a level over the campaign cache
-file size is converted again with less music, then without background sounds,
-then without graphs (Engine caps, "Music, ambience and the map file"). A fresh
-build drops the base's unreachable tags, which gives b40's level data and
-graphs their room.
+A level's image is built from the store with every sound and cutscene graph;
+nothing is dropped to fit. Its file size is checked against the native campaign
+slot's limit, not retail's ([asset store](../../asset-store.md#build-on-load)).
+A fresh build drops the base's unreachable tags, which gives b40's level data
+and graphs their room.
 
 ## Engine caps and unchecked indices
 

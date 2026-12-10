@@ -158,6 +158,24 @@ pub struct LevelRef {
     index_word_14: u32,
 }
 
+/// A level with no scenario or header of its own, for tests.
+#[cfg(test)]
+pub(crate) fn level_of_stem(stem: &str, cache_type: CacheType) -> LevelRef {
+    LevelRef {
+        stem: stem.into(),
+        scenario: TagKey::new(map::FourCC(*b"scnr"), stem),
+        globals: TagKey::new(map::FourCC(*b"matg"), DEFAULT_GLOBALS),
+        cache_type,
+        name: stem.into(),
+        halo1: None,
+        game: None,
+        variants: BTreeMap::new(),
+        header: None,
+        low_detail: None,
+        index_word_14: 0,
+    }
+}
+
 /// The globals every build starts from when the level names none.
 pub const DEFAULT_GLOBALS: &str = "globals\\globals";
 
@@ -528,6 +546,17 @@ fn home_table(set: &TagSet, steps: &[crate::facets::Step]) -> BTreeMap<u32, BTre
     out
 }
 
+/// The file size a built image of `level` may reach, where it is not the
+/// cache type's (`map::writer::cache_size_limit`): a Halo 1 campaign level is
+/// served from the native campaign slots (slots 4 and 5, grown to
+/// `NATIVE_CAMPAIGN_FILE_LIMIT` by `game_core::campaign_cache`, which the
+/// header validator reads for it), so that is its limit. Retail's campaign
+/// limit (`0x1180_0000`) holds for every other level.
+pub fn file_size_limit(level: &LevelRef) -> Option<u64> {
+    (level.cache_type == CacheType::Campaign && level.game == Some(h1_store::key::Game::Halo1))
+        .then_some(u64::from(map::writer::NATIVE_CAMPAIGN_FILE_LIMIT))
+}
+
 /// Build `level` under sandbox `target` of `set` from the store's tags.
 /// The map is not kept: [`assemble_sandbox`] keeps it as an image.
 pub fn build_file(
@@ -580,6 +609,7 @@ pub fn build_file(
     )
     .map_err(|e| fail(&e))?;
     let (mut tagset, report, closure) = from_source(&mut src, &roots, &opts).map_err(|e| fail(&e))?;
+    tagset.file_size_limit = file_size_limit(level);
     let parts = settle(&mut tagset, &closure.tags, &mut src).map_err(|e| fail(&e))?;
     let (mut bytes, mut layout) = tagset.build().map_err(|e| fail(&e))?;
     if let Some((locales, index, blob)) = &parts.locales {
