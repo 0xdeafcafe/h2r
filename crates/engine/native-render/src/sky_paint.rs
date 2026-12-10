@@ -18,10 +18,11 @@
 //! (`sky3d::part_body` of its triangles and picture, [`part_frame`],
 //! offered by the sky's load), and read through the drawn body's, so a body
 //! moved in Studio or turned by the moon's orbit carries its paint with it.
-//! The capture keeps the draw's alpha: the sky draws the parts
-//! premultiplied (`sky_one_alpha_env`: rgb x a, over one minus a), the
-//! capture's colour is that over transparent black, and the body draws it
-//! the same way, so a cut-out strip or a soft limb shows the sky behind.
+//! The capture measures what the parts add and how much of the sky behind
+//! they leave, whatever their blend (over black and over grey,
+//! `frame_graph::sky_capture`'s `Resolve`): the paint is premultiplied with
+//! that cover in alpha, and the body draws it over the sky, so a see-through
+//! face, a cut-out strip or a soft limb shows the sky as it did.
 
 use std::cell::Cell;
 use std::sync::Mutex;

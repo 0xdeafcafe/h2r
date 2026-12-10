@@ -927,9 +927,9 @@ fn fs_sky_bodies(@builtin(position) frag: vec4f) -> @location(0) vec4f {
         if ring {
             edge = 1.0 - smoothstep(0.97, 1.0, abs(dot(q, ah.xyz)) / max(ah.w, 1e-6));
         }
-        // Premultiplied, as the sky drew the parts into the capture
-        // (sky_one_alpha_env: rgb x a plus its environment term, over one
-        // minus a): their cut-out strips and soft limb show the sky behind.
+        // Premultiplied: what the parts add, and their cover, as the
+        // capture measured them (sky_capture.rs Resolve), so the sky behind
+        // shows through as the original sky's draw leaves it.
         let k = edge * smoothstep(-0.002, 0.04, d.z);
         return vec4f(paint.rgb * f * k, paint.a * k);
     }

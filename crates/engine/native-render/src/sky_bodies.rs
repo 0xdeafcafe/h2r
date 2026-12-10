@@ -440,6 +440,13 @@ pub fn eclipse(to_sun: [f32; 3], visible: f32, hours: Option<f32>, days: f32) ->
     if !crate::day_cycle::sky_3d() {
         return visible;
     }
+    // No clock: the sun is the tag's and the bodies stand as painted, so
+    // the sun shows as the original sky shows it. A painted body is no
+    // solid disc there (Coagulation's planet is see-through over the sun),
+    // and the sky's own draw never hid the sun behind one.
+    if hours.is_none() {
+        return visible;
+    }
     let bodies = placed();
     if bodies.is_empty() {
         return visible;
