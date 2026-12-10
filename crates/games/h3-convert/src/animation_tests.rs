@@ -763,6 +763,103 @@ fn a_node_the_names_miss_goes_where_the_entry_map_puts_it() {
     assert_eq!(clip.animated_stream.as_ref().unwrap().channels[0], [2], "pelvis -> child node 2");
 }
 
+/// Every byte a clip's header promises is in its written blob: the sizes
+/// add up, each stream's channel counts are the bits of its flag arrays and
+/// size the stream's data, and Halo 2's sampler reads every frame.
+fn assert_blob_holds_its_header(clip: &Clip, screen: bool, kind: AnimationType, what: &str) {
+    let (blob, s, n) = encode(clip, screen, what).unwrap_or_else(|e| panic!("{what}: {e}"));
+    let a = flag_array_bytes(clip.nodes);
+    assert_eq!(blob.len(), s + n + 6 * a + clip.movement.len(), "{what}: sizes");
+    let bits = |at: usize, k: usize| blob[at + k * a..at + (k + 1) * a].iter().map(|b| b.count_ones() as usize).sum::<usize>();
+    let u32_at = |at: usize| u32::from_le_bytes(blob[at..at + 4].try_into().unwrap()) as usize;
+    for (stream, len, flags, frames) in [(0, s, s + n, 1), (s, n, s + n + 3 * a, clip.frames)] {
+        if len == 0 {
+            assert_eq!(bits(flags, 0) + bits(flags, 1) + bits(flags, 2), 0, "{what}: flags without a stream");
+            continue;
+        }
+        let counts = [blob[stream + 1] as usize, blob[stream + 2] as usize, blob[stream + 3] as usize];
+        for k in 0..3 {
+            assert_eq!(counts[k], bits(flags, k), "{what}: stream at {stream} channel {k} count vs flags");
+        }
+        let rot = if frames > 1 && screen { 16 } else { 8 };
+        let want = 0x20 + counts[0] * rot * frames + counts[1] * 12 * frames + counts[2] * 4 * frames;
+        assert!(len >= want, "{what}: stream at {stream} is {len} bytes, its header promises {want}");
+        assert!(u32_at(stream + 0xc) <= len && u32_at(stream + 0x10) <= len, "{what}: channel offsets");
+    }
+    let r = h2_record(clip.nodes, clip.frames, kind, s, n);
+    let h2 = AnimationClip::new(&r, blob).unwrap_or_else(|e| panic!("{what}: {e}"));
+    for f in 0..clip.frames {
+        h2.sample_frame(f).unwrap_or_else(|e| panic!("{what} frame {f}: {e}"));
+    }
+}
+
+/// A clip of a codec not carried is left as a rest-pose clip that still
+/// writes a header and data that agree (a static stream of no channels).
+#[test]
+fn a_clip_left_at_the_rest_pose_writes_a_valid_blob() {
+    let (mut header, blob) = invented_member();
+    header[0x14..0x18].copy_from_slice(&16u32.to_be_bytes());
+    assert!(matches!(decode_member(&header, &blob, 2, 3, "pill"), Err(crate::Error::Unsupported(_))));
+    let rest = Clip::rest(3, 2);
+    assert_blob_holds_its_header(&rest, false, AnimationType::Base, "rest");
+    assert_blob_holds_its_header(&rest, true, AnimationType::Base, "rest screen");
+    let (_, s, n) = encode(&rest, false, "rest").unwrap();
+    assert_eq!((s, n), (0x20, 0));
+}
+
+/// A stream past its clip's nodes or the header's byte counts is refused,
+/// not written as flags and counts that disagree.
+#[test]
+fn a_stream_the_header_cannot_describe_is_refused() {
+    let mut clip = turning(&[0, 3], 3);
+    assert!(encode(&clip, false, "node past the count").is_err());
+    clip = turning(&(0..256).collect::<Vec<_>>(), 256);
+    assert!(encode(&clip, false, "256 channels").is_err());
+}
+
+/// A graph with a rest-pose clip and an inherited parent: every clip, own
+/// and appended, writes a blob that holds its header.
+#[test]
+fn an_inherited_graph_with_a_rest_clip_writes_whole_blobs() {
+    let mut parent = parent_graph();
+    let mut still = Stream { codec: 1, ..Stream::default() };
+    still.channels[0] = vec![0, 2];
+    still.values[0] = vec![vec![[0.0, 0.0, 0.0, 1.0]]; 2];
+    parent.animations[2].clip = Clip { frames: 3, nodes: 3, static_stream: Some(still), animated_stream: None, movement: Vec::new() };
+    parent.animations[0].clip = Clip::rest(2, 3);
+    let mut g = child_graph(vec![entry(0, 0), entry(0, 1), entry(0, 2)]);
+    g.animations[0].clip = Clip::rest(3, 3);
+    flatten_with(&mut g, vec![Inherit { id: Some(h3_map::TagId(1)), map: Vec::new() }], &mut |_, _| Ok(parent.clone()));
+    assert_eq!(g.animations.len(), 4);
+    for a in &g.animations {
+        assert_eq!(a.clip.nodes, g.nodes.len(), "{}", a.name);
+        for s in [&a.clip.static_stream, &a.clip.animated_stream].into_iter().flatten() {
+            assert!(s.channels.iter().flatten().all(|&n| n < g.nodes.len()), "{}", a.name);
+        }
+        assert_blob_holds_its_header(&a.clip, a.screen.is_some(), AnimationType::Base, &a.name);
+    }
+    convert(&g).unwrap();
+}
+
+/// The elite's and the Spartan's graphs (the elite inherits weapon clips):
+/// every clip writes a blob that holds its header.
+#[test]
+#[ignore = "reads the Halo 3 disc ($H3_ISO)"]
+fn disc_graph_blobs_hold_their_headers() {
+    let Some(mut set) = guardian_set() else { return };
+    for path in [ELITE_GRAPH, SPARTAN_GRAPH] {
+        let id = set.main.find_tag(path, h3_map::FourCc::new("jmad").unwrap()).unwrap();
+        let g = read(&mut set, id).unwrap();
+        for a in &g.animations {
+            assert_eq!(a.clip.nodes, g.nodes.len(), "{path}: {}", a.name);
+            let kind = [AnimationType::Base, AnimationType::Overlay, AnimationType::Replacement][usize::from(a.kind)];
+            assert_blob_holds_its_header(&a.clip, a.screen.is_some(), kind, &format!("{path}: {}", a.name));
+        }
+        eprintln!("{path}: {} animations, losses: {:?}", g.animations.len(), g.losses);
+        convert(&g).unwrap();
+    }
+}
+
 const ELITE_GRAPH: &str = "objects\\characters\\dervish\\dervish";
 
 /// The player's Elite takes a weapon only if its graph has an `idle` for
