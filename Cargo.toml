@@ -19,6 +19,10 @@ exclude = ["crates/tools/rules-editors"]
 # Terminal Decline's parser adds bulk ASCII and bounded string callbacks to vte 0.15.
 # Cargo reads patches from this root when term-core is a git dependency.
 [patch.crates-io]
+# The event path routes by the window's target without observing its native
+# state: AppKit `isZoomed` per event was half of Studio's main thread
+# (build/third-party/rust/vendor, "h2recomp patch").
+dear-imgui-winit = { path = "build/third-party/rust/vendor/dear-imgui-winit" }
 vte = { git = "https://github.com/0xdeafcafe/terminal-decline", rev = "266927935de5af0205e710078cbb9f81bc571e95" }
 
 [workspace.package]

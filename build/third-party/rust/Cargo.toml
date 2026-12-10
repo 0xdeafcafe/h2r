@@ -123,6 +123,7 @@ zune-core = { version = "=0.5.3", default-features = false, features = ["std"] }
 zune-jpeg = { version = "=0.5.15", default-features = false, features = ["default", "neon", "std", "x86"] }
 
 [patch."crates-io"]
+"dear-imgui-winit" = { path = "vendor/dear-imgui-winit" }
 "vte" = { git = "https://github.com/0xdeafcafe/terminal-decline", rev = "266927935de5af0205e710078cbb9f81bc571e95" }
 
 [target."cfg(all(windows, target_arch = \"x86_64\"))".dependencies]
