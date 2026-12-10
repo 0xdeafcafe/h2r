@@ -22,7 +22,7 @@ group matg 0x18 align 4
   0x8 block 0x8 align 4
     0x0 tagref
   0x10 block 0x4 align 4
-group scnr 0x20 align 4
+group scnr 0x218 align 4
   0x14 datum
 group weap 0x8 align 4
   0x4 datum
@@ -78,7 +78,7 @@ fn retail() -> Vec<u8> {
     thing.put_u32(0, 5);
     thing.block(4, 2, Block::new([0x11u32, 0x22].iter().flat_map(|v| v.to_le_bytes()).collect()));
     let t = set.add_tag(THNG, "things\\lossy", TagPayload::Built(thing)).unwrap();
-    let mut scnr = Block::zeroed(0x20);
+    let mut scnr = Block::zeroed(0x218);
     // An undescribed word: the schema does not know it, the bytes keep it.
     scnr.put_u32(0x18, 0xdead_beef);
     scnr.tag_id(0x14, t);
