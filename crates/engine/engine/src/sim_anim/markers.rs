@@ -112,6 +112,8 @@ fn overlaps(a: (u32, u32), b: (u32, u32)) -> bool {
 
 /// What the scatter writes, decided before anything is written.
 struct Plan {
+    /// The first selected instance's node before the remap table.
+    raw_first: Option<u16>,
     out: u32,
     records: Vec<Marker>,
     /// The guest's MXCSR after the call's SSE operations.
@@ -169,6 +171,7 @@ fn plan(mxcsr: u32, call: &Call, g: &impl Memory) -> Step<Plan> {
     };
 
     // `1d8f00`'s guards and scan.
+    let mut raw_first = None;
     let mut sel = Vec::new();
     let mut instances = Vec::new();
     let mut read_spans: Vec<(u32, u32)> = Vec::new();
@@ -185,6 +188,7 @@ fn plan(mxcsr: u32, call: &Call, g: &impl Memory) -> Step<Plan> {
                 return Err(Decline::Scan);
             }
             return Ok(Plan {
+                raw_first: None,
                 out,
                 records: Vec::new(),
                 mxcsr,
@@ -211,6 +215,7 @@ fn plan(mxcsr: u32, call: &Call, g: &impl Memory) -> Step<Plan> {
             // A zero node array is no filter (`test esi, esi`).
             let filter = (nodes_at != 0).then_some(&window);
             sel = markers::select(&instances, filter, capacity);
+            raw_first = sel.first().map(|s| s.node);
             if remap != 0 {
                 for s in &mut sel {
                     let at = remap.wrapping_add(4 * u32::from(s.node));
@@ -256,7 +261,7 @@ fn plan(mxcsr: u32, call: &Call, g: &impl Memory) -> Step<Plan> {
         markers::model_markers_guest(mxcsr, &k, &instances, &sel, &matrices, mirror)
             .map_err(|_| Decline::Unmasked)?
     };
-    Ok(Plan { out, records, mxcsr })
+    Ok(Plan { raw_first, out, records, mxcsr })
 }
 
 /// The render model's group table, or `None` when `1d8f00` would not
@@ -321,9 +326,38 @@ pub fn fill_call(
     call: &Call,
 ) -> Result<Result<u32, Decline>, GuestFault> {
     match plan(c.mxcsr, call, g) {
-        Ok(plan) => scatter(c, g, &plan).map(Ok),
+        Ok(plan) => {
+            if call.remap != 0 {
+                see_first_person(c, g, call, &plan);
+            }
+            scatter(c, g, &plan).map(Ok)
+        }
         Err(why) => Ok(Err(why)),
     }
+}
+
+/// Keeps the first-person lookup `0x1662c1` makes ([`seen`]): a call with a
+/// remap table, from that function.
+fn see_first_person(c: &CpuAbi, g: &mut impl Memory, call: &Call, plan: &Plan) {
+    let Ok(caller) = g.u32(c.esp) else { return };
+    if !seen::FIRST_PERSON.contains(&caller) {
+        return;
+    }
+    let entry = plan.raw_first.and_then(|n| g.u32(call.remap.wrapping_add(4 * u32::from(n))).ok());
+    let head = (0..8).map_while(|i| g.u32(call.remap.wrapping_add(4 * i)).ok()).collect();
+    seen::record(seen::Seen {
+        kind: seen::Kind::FirstPerson,
+        caller,
+        object: call.handle,
+        name: call.name,
+        capacity: call.capacity,
+        count: plan.records.len() as u32,
+        node: plan.records.first().map(|m| m.node),
+        raw_node: plan.raw_first,
+        remap: call.remap,
+        remap_entry: entry,
+        remap_head: head,
+    });
 }
 
 /// The records [`fill_call`] would write for `call`, without writing them:
@@ -356,6 +390,8 @@ pub fn scan(g: &impl Memory, handle: u32, name: u32) -> Result<u32, GuestFault> 
     }
     Ok(u32::MAX)
 }
+
+pub mod seen;
 
 #[cfg(test)]
 mod tests;

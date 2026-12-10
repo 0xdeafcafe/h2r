@@ -163,6 +163,33 @@ pub fn fill(c: &mut CpuAbi, g: &mut impl Memory) -> Result {
 /// Select the model and its node matrices for a marker lookup. When the
 /// model is absent, produce the object's root marker, including mirroring.
 pub fn transforms(c: &mut CpuAbi, g: &mut impl Memory) -> Result {
+    // The lookups an effect's creation makes (`sim_anim::markers::seen`).
+    use crate::sim_anim::markers::seen;
+    let call = g.u32(c.esp).ok().filter(|r| seen::EFFECT_LOCATIONS.contains(r)).map(|caller| {
+        let word = |n: u32| g.u32(at(c.esp, n)).unwrap_or(0);
+        (caller, word(4), word(8), word(12) as i32, c.ebx)
+    });
+    let transfer = transforms_inner(c, g)?;
+    if let Some((caller, object, name, capacity, out)) = call {
+        let count = u32::from(c.eax as u16);
+        seen::record(seen::Seen {
+            kind: seen::Kind::Object,
+            caller,
+            object,
+            name,
+            capacity,
+            count,
+            node: if count > 0 { g.u16(out).ok() } else { None },
+            raw_node: None,
+            remap: 0,
+            remap_entry: None,
+            remap_head: Vec::new(),
+        });
+    }
+    Ok(transfer)
+}
+
+fn transforms_inner(c: &mut CpuAbi, g: &mut impl Memory) -> Result {
     c.esp = c.esp.wrapping_sub(8);
     for saved in [c.ebp, c.esi] {
         push(c, g, saved)?;
