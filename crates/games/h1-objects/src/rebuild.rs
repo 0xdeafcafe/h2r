@@ -862,6 +862,50 @@ pub fn seat_names(seat: &h1::Seat, markers: &[String]) -> SeatNames {
     }
 }
 
+/// Halo 1 seat flag bit 4, "third person camera": Halo 2 installs its
+/// following (chase) camera for a rider whose seat holds the same bit
+/// (E: `classify_seat`, `0x00155810`, answers bit 4 unless bit 6 is set and
+/// a table test passes), and a camera focus on the vehicle's centre for a
+/// driver seat (bits 2 and 4, `0x00187295`).
+pub const SEAT_THIRD_PERSON: u32 = 1 << 4;
+
+/// What a Halo 1 vehicle's seats leave to Halo 2's defaults or to nothing,
+/// one line each, for the report's "no home" list (a gap logs once, never
+/// silently): a marker the seat names that the converted model lacks (the
+/// seat then reads the object's origin, [`seat_names`]); a third-person
+/// seat holding no camera track of its own (it takes the unit's, else
+/// Halo 1's default unit track); and weapons no seat fires (Halo 1's
+/// weapon fires only from a seat holding the gunner bit,
+/// [`SEAT_GUNNER`]).
+pub fn seat_gaps(vehicle: &str, seats: &[h1::Seat], names: &[SeatNames], weapons: usize) -> Vec<String> {
+    let mut out = Vec::new();
+    for (i, (s, n)) in seats.iter().zip(names).enumerate() {
+        for (what, wanted, got) in [
+            ("seat marker", &s.marker, &n.marker),
+            ("camera marker", &s.camera_marker, &n.camera_marker),
+        ] {
+            if !wanted.is_empty() && got.is_empty() {
+                out.push(format!(
+                    "vehi {vehicle}: seat {i} ({}): the {what} {wanted:?} is not on the model; the seat reads the object's origin",
+                    s.label
+                ));
+            }
+        }
+        if s.flags & SEAT_THIRD_PERSON != 0 && s.camera_tracks.is_empty() {
+            out.push(format!(
+                "vehi {vehicle}: seat {i} ({}): third-person camera with no track of its own; the unit's, else Halo 1's default unit track",
+                s.label
+            ));
+        }
+    }
+    if weapons > 0 && !seats.iter().any(|s| s.flags & SEAT_GUNNER != 0) {
+        out.push(format!(
+            "vehi {vehicle}: {weapons} weapons and no seat with the gunner bit: nobody fires them, as in Halo 1"
+        ));
+    }
+    out
+}
+
 /// `vehi +0x268`, the engine gears. A type 0 or 1 vehicle holds two
 /// coasting records: Halo 2's update, which runs a Halo 1 vehicle whose
 /// type control is a named gap (docs/games/h1/physics.md, "Which
@@ -2452,6 +2496,16 @@ pub const UNIT_MARKERS: [(&str, &str); 3] = [
     ("unit.left_hand_node", "left hand"),
 ];
 
+/// The hand markers of Halo 1's Elite model, which names them `right hand
+/// elite` and `left hand elite`: written where the model has no
+/// [`UNIT_MARKERS`] hand marker, so an Elite that a player drives holds its
+/// weapon in its hand (V: the converted `characters\elite\elite` model's
+/// markers are `head`, `body`, `left hand elite`, `right hand elite`).
+pub const ELITE_HAND_MARKERS: [(&str, &str); 2] = [
+    ("unit.right_hand_node", "right hand elite"),
+    ("unit.left_hand_node", "left hand elite"),
+];
+
 /// The Halo 2 biped a Halo 1 biped takes its references from, by words in
 /// the Halo 1 path (all must appear), first match the base holds. The
 /// pairs `tests/unit_rebuild_disc.rs` compares, and each role's nearest.
@@ -2563,8 +2617,14 @@ pub fn biped(
         "unit.camera_field_of_view",
         Val::Float(unit.camera_field_of_view),
     )?;
+    let has = |marker: &str| parts.markers.iter().any(|m| m == marker);
     for (path, marker) in UNIT_MARKERS {
-        if parts.markers.iter().any(|m| m == marker) {
+        if has(marker) {
+            set(&mut r, path, Val::text(marker))?;
+        }
+    }
+    for ((path, marker), (_, plain)) in ELITE_HAND_MARKERS.into_iter().zip(&UNIT_MARKERS[1..]) {
+        if !has(plain) && has(marker) {
             set(&mut r, path, Val::text(marker))?;
         }
     }
@@ -2957,8 +3017,8 @@ pub const LIGHT_FRUSTUM: u32 = 2;
 /// read: a sphere of Halo 1's radius, or a frustum (Halo 1's cutoff angle
 /// as the field of view, its radius as the range), Halo 1's two colours as
 /// the diffuse and specular colours at the two intensity bounds, no
-/// shadow, Halo 1's duration in seconds (ticks over 30), and unity
-/// intensity and brightness. Everything else takes the
+/// shadow, Halo 1's duration in seconds (ticks over 30), an intensity that
+/// follows the light's weight from 0 to 1, and unity brightness. Everything else takes the
 /// definition's default.
 pub fn light(l: &h1::Light) -> Result<Block> {
     let d = def(b"ligh")?;
@@ -2966,9 +3026,14 @@ pub fn light(l: &h1::Light) -> Result<Block> {
     // 0x000c0dc9 interpolates RGB and a separate brightness multiplier.
     // Halo 1 specifies RGB directly, so its multiplier is unity.
     set(&mut r, "brightness", Val::floats(&[1.0, 1.0]))?;
-    // 0x000c0c80 lights a record only at an intensity above 0, blended
-    // from these; retail's lights hold 1.0, 1.0. Halo 1 has no such pair.
-    set(&mut r, "intensity_bounds", Val::floats(&[1.0, 1.0]))?;
+    // 0x000c0c80 blends the record's intensity from these by its weight
+    // (an attachment's primary scale, a timed light's fade, the base for a
+    // light with neither) and lights the record only above 0. Halo 1
+    // scales an attached light by its primary scale, so a light whose
+    // scale is 0 (a plasma pistol at rest: heat, illumination, charge) is
+    // dark: 0 at weight 0, 1 at weight 1. Retail's 1.0, 1.0 holds the
+    // light on at weight 0, with its flare, on an object nothing fires.
+    set(&mut r, "intensity_bounds", Val::floats(&[0.0, 1.0]))?;
     set(&mut r, "flags", Val::Int(LIGHT_NO_SHADOW.into()))?;
     if l.is_cone() {
         set(&mut r, "kind", Val::Enum(LIGHT_FRUSTUM))?;

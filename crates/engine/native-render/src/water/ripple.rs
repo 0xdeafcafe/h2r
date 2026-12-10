@@ -245,13 +245,13 @@ pub fn stamp_texel(pattern: [f32; 2], uv: [f32; 2], p: &GpuParticle) -> [f32; 2]
 /// The step pass's texel (`fs_step`) at buffer coordinates `uv`: the
 /// stamped `here` (height, weight) and the heights `right` and `down` one
 /// texel over; height, slope along u, slope along v and weight, each biased
-/// 0.5.
+/// 0.5 (the weight, summed past 1 by overlapping stamps, is clamped to 0..1).
 pub fn step_texel(here: [f32; 2], right: f32, down: f32, uv: [f32; 2]) -> [f32; 4] {
     let edge = |c: f32| (BORDER_GAIN * (BORDER_EDGE - (c - 0.5).abs())).clamp(0.0, 1.0);
     let border = edge(uv[0]).min(edge(uv[1]));
     let biased = |v: f32| (v.clamp(0.0, 1.0) - 0.5) * border + 0.5;
     let h = here[0];
-    [biased(0.5 * (1.0 + h)), biased(0.5 * (right - h) + 0.5), biased(0.5 * (down - h) + 0.5), border * here[1]]
+    [biased(0.5 * (1.0 + h)), biased(0.5 * (right - h) + 0.5), biased(0.5 * (down - h) + 0.5), border * here[1].clamp(0.0, 1.0)]
 }
 
 /// What a frame records: the window block and the live particles.

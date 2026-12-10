@@ -461,6 +461,13 @@ mod tests {
         let mut world = crate::world::Plane::ground(0.0);
         let mut state = BipedState::default();
         let mut m = Motion { jump_held: true, ..player() };
+        // A player's jump is the stand's held jump (`0x4b330`): the jump
+        // bit held after five ticks on the ground (the landing counter
+        // above 5), not on the first.
+        for t in 1..=5 {
+            tick(&mut m, &mut state, &mut world);
+            assert!(m.velocity[2] < 0.01, "tick {t}: no launch before the sixth ground tick: {:?}", m.velocity);
+        }
         tick(&mut m, &mut state, &mut world);
         assert!((m.velocity[2] - 0.07 / TICK).abs() < 1e-3, "launched at 0.07 a tick: {:?}", m.velocity);
         assert_eq!(m.ground_normal, None, "airborne after the launch");

@@ -4789,6 +4789,7 @@ dependencies = [
  "level-packs",
  "logging",
  "map",
+ "mem-watch",
  "naga",
  "native-render",
  "shaders",

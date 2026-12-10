@@ -21,8 +21,10 @@
 //! A part whose points have no density, or whose `water_depth` or
 //! `water_density` is not over 0, has no lift in Halo 1 either: it is
 //! given a density that sinks it. A definition with no `h1mv` entry, or an
-//! entry with no `phys`, gives no values, and the engine's neutral default
-//! stands. Halo 1 has no crate entry.
+//! entry with no `phys`, gives no values, and the engine gives it no lift
+//! (`sim_objects::object_floats::Source::Unlifted`): Halo 1's own point
+//! physics has none either. Halo 1 has no crate entry, so a crate of a Halo
+//! 1 definition has none.
 
 use h1_contract::physics::phys::Phys;
 use sim_objects::buoyancy::Floater;

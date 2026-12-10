@@ -546,7 +546,7 @@ pub fn import_stores(stores: StoreSet, world: &mut World, m: &mut dyn guest_layo
         import_object_table_watched(&mut *m, &OBJECT_TABLE);
     }
     if stores.contains(StoreId::Objects) || stores.contains(StoreId::Effects) {
-        crate::effect_writes::import_watched(&mut *m, &EFFECT_TABLE);
+        import_effects_scattered(&mut *m);
     }
     if stores.contains(StoreId::Objects) || stores.contains(StoreId::Lights) {
         let _t = engine::seam_static!("world import lights", "read", "").time();
@@ -601,12 +601,29 @@ pub fn import_tick_close(world: &mut World, m: &mut dyn guest_layout::memory::Gu
     engine::game_seam::import(&*m, &sim_game::GAME)
 }
 
+/// The effects table read back from the arena, after its own writes went
+/// out: a row that leaves the table dirty (the effects walk's last delete,
+/// a cleared chain head) has not yet handed the guest its writes, and a read
+/// that took the guest's element for the truth would put a deleted effect
+/// back, with the heads the delete cleared (the unlink then ran on it every
+/// tick and freed whatever the stale locations' indices held).
+pub(crate) fn import_effects_scattered(m: &mut dyn guest_layout::memory::GuestMemory) {
+    {
+        let shared = effects();
+        let t = sim_effects::table::lock(&shared);
+        if t.is_dirty() && t.scatter(&mut *m).is_ok() {
+            t.clear_dirty();
+        }
+    }
+    crate::effect_writes::import_watched(&mut *m, &EFFECT_TABLE);
+}
+
 /// Refresh the frame's players and the stores the object import carries.
 /// Frame entry can run before the game timers exist, so it refreshes the
 /// player store directly.
 pub(crate) fn import_frame_tables(m: &mut dyn guest_layout::memory::GuestMemory, objects: &Mutex<ObjectTable>) {
     import_object_table_watched(&mut *m, objects);
-    crate::effect_writes::import_watched(&mut *m, &EFFECT_TABLE);
+    import_effects_scattered(&mut *m);
     crate::light_writes::import_watched(&mut *m, &LIGHTS);
     import_players(&mut lock(&WORLD), &*m);
 }
@@ -653,7 +670,7 @@ pub fn import_callout(stores: StoreSet, world: &mut World, m: &mut dyn guest_lay
         import_object_table_watched(&mut *m, &OBJECT_TABLE);
     }
     if stores.contains(StoreId::Effects) {
-        crate::effect_writes::import_watched(&mut *m, &EFFECT_TABLE);
+        import_effects_scattered(&mut *m);
     }
     if stores.contains(StoreId::Ai) {
         import_ai_watched(&mut *m);

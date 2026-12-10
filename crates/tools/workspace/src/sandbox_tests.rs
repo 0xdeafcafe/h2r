@@ -271,16 +271,16 @@ fn sandbox_player_arms_are_halo1s_and_checked() {
 }
 
 /// Halo 1's sandbox names an Elite for a profile that picks it
-/// (representation element 3): Halo 2's own `elite_mp`, outside its prefix
-/// as Halo 1 has no player Elite, with Elite arms under `halo1\`. A store
+/// (representation element 3): its campaign Elite biped, a body made for
+/// AI whose HUD is the kind donor's, with Elite arms, both under `halo1\`. A store
 /// without either half drops the Elite whole, each missing row named, and
 /// the sandbox stays offered (element 3 then takes the cyborg). A unit that
 /// is not a `bipd`, arms that are not a `mode` or lie outside the prefix,
 /// and an Elite with one half are errors.
 #[test]
-fn sandbox_elite_is_halo2s_elite_mp_with_halo1_arms_and_dropped_whole() {
+fn sandbox_elite_is_halo1s_campaign_elite_with_halo1_arms_and_dropped_whole() {
     let set = shipped();
-    let unit = k("bipd", r"objects\characters\elite\elite_mp");
+    let unit = k("bipd", r"halo1\characters\elite\elite");
     let arms = k("mode", r"halo1\characters\elite\fp\fp");
     let elite = set[1].player_elite.clone().unwrap();
     assert_eq!(elite.unit, unit);
@@ -289,12 +289,8 @@ fn sandbox_elite_is_halo2s_elite_mp_with_halo1_arms_and_dropped_whole() {
     // cyborg (`sandbox_shipped_elites_draw_the_hud_axiss_player_hud`).
     assert_eq!(set[1].donors.get("unit").map(String::as_str), Some("player.multiplayer"));
     assert_eq!(elite.vitality, Some(Vitality { body: 90, shield: 60 }));
-    let mut unit_fields = vec![0; 0x220];
-    elite.camera.unwrap().write(&mut unit_fields).unwrap();
-    let eye = |at: usize| f32::from_le_bytes(unit_fields[at..at + 4].try_into().unwrap());
-    // Cyborg eye plus the measured difference between Elite and cyborg head Z.
-    assert!((eye(0x218) - (0.62 + 0.686704 - 0.609093)).abs() < 1e-6);
-    assert!((eye(0x21c) - (0.35 + 0.443671 - 0.374616)).abs() < 1e-6);
+    assert!(elite.hud_donor);
+    assert_eq!(elite.camera, None, "the biped's own eye heights");
     let halo3 = Sandbox::parse("halo3.sandbox.yaml", H3).unwrap();
     assert!(halo3.player_elite.and_then(|e| e.camera).is_none());
     assert_eq!(set[0].player_elite, None, "Halo 2's globals keep their own elite_mp");
@@ -310,7 +306,7 @@ fn sandbox_elite_is_halo2s_elite_mp_with_halo1_arms_and_dropped_whole() {
         let r = resolve(shipped(), &store).unwrap();
         assert!(r.unoffered.is_empty(), "{row}: {:?}", r.unoffered);
         assert_eq!(r.get("halo1").unwrap().player_elite, None, "{row}");
-        assert_eq!(r.unavailable, vec![("halo1.sandbox.yaml".into(), row.into(), (*gone).clone())]);
+        assert!(r.unavailable.contains(&("halo1.sandbox.yaml".into(), row.into(), (*gone).clone())), "{row}: {:?}", r.unavailable);
     }
     let head = r"
 sandbox: x
@@ -328,7 +324,7 @@ player:
         &format!("{head}    unit: {{ group: bipd, path: 'a\\elite' }}\n    arms: {{ group: mode, path: 'x\\efp' }}\n"),
     )
     .unwrap();
-    assert_eq!(ok.player_elite, Some(Elite { camera: None, vitality: None, unit: k("bipd", r"a\elite"), arms: k("mode", r"x\efp") }));
+    assert_eq!(ok.player_elite, Some(Elite { camera: None, vitality: None, hud_donor: false, unit: k("bipd", r"a\elite"), arms: k("mode", r"x\efp") }));
     for (body, row) in [
         (r"    unit: { group: bipd, path: 'a\elite' }
     arms: { group: mode, path: 'x\efp' }
@@ -357,6 +353,28 @@ player:
     assert!(matches!(half, Err(Error::Parse { .. })), "an Elite with no arms: {half:?}");
 }
 
+/// Halo 1 has no player Elite: its sandbox's is the campaign Elite biped
+/// (the one its `elite` character row names), a body made for AI whose HUD
+/// is the kind donor's, with Halo 1's own camera heights and Elite arms. Out
+/// of the store (a store with no campaign import) the Elite is dropped
+/// whole, named, and element 3 is the cyborg.
+#[test]
+fn sandbox_halo1_elite_is_the_campaign_elite() {
+    let h1 = Sandbox::parse("halo1.sandbox.yaml", H1).unwrap();
+    let unit = k("bipd", r"halo1\characters\elite\elite");
+    let elite = h1.player_elite.clone().unwrap();
+    assert_eq!(elite.unit, unit);
+    assert_eq!(elite.arms, k("mode", r"halo1\characters\elite\fp\fp"));
+    assert!(elite.hud_donor, "the AI biped has no HUD of its own");
+    assert_eq!(elite.camera, None, "the biped's own eye heights");
+    assert!(elite.vitality.is_some());
+    let mut store: BTreeSet<TagKey> = shipped().iter().flat_map(|s| s.named()).map(|(_, k)| k).collect();
+    assert!(store.remove(&unit));
+    let r = resolve(shipped(), &store).unwrap();
+    assert_eq!(r.get("halo1").unwrap().player_elite, None);
+    assert!(r.unavailable.iter().any(|(_, row, key)| row == "player.elite.unit" && *key == unit), "{:?}", r.unavailable);
+}
+
 /// Halo 3's sandbox names its multiplayer Elite, `mp_elite`, and the
 /// Elite's hands, both under its prefix. An Elite the store lacks is
 /// dropped by name, as Halo 1's is, and element 3 takes the Spartan.
@@ -366,6 +384,7 @@ fn sandbox_player_elite_is_halo3s_mp_elite() {
     let elite = Elite {
         camera: None,
         vitality: None,
+        hud_donor: false,
         unit: k("bipd", r"halo3\objects\characters\elite\mp_elite\mp_elite"),
         arms: k("mode", r"halo3\objects\characters\elite\mp_elite\fp\fp"),
     };
@@ -866,13 +885,13 @@ fn sandbox_the_ladder_fills_todays_mixes_as_the_patches_did() {
 /// The multiplayer Elite draws the `hud` axis's player HUD: its own when
 /// the hud sandbox's model is its home, the axis's own Elite when it has
 /// one at home, else the axis's kind donor (the multiplayer player). Halo
-/// 1's Elite, Halo 2's `elite_mp`, draws the cyborg's HUD in Halo 1's own
-/// sandbox.
+/// 1's Elite, its campaign Elite biped (`hud: donor`), draws the cyborg's
+/// HUD in Halo 1's own sandbox.
 #[test]
 fn sandbox_shipped_elites_draw_the_hud_axiss_player_hud() {
     use crate::facets::Rung;
     let mut r = shipped3();
-    let elite_mp = k("bipd", r"objects\characters\elite\elite_mp");
+    let elite_mp = k("bipd", r"halo1\characters\elite\elite");
     let mp_elite = k("bipd", r"halo3\objects\characters\elite\mp_elite\mp_elite");
     let cyborg = k("bipd", r"halo1\characters\cyborg_mp\cyborg_mp");
     let chief = k("bipd", r"objects\characters\masterchief\masterchief_mp");

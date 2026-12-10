@@ -225,6 +225,7 @@ impl DeleteHost for Host<'_, '_, '_> {
     /// `177590`, in Rust (`sim_effects::attachment`): the effect's object
     /// forgets it.
     async fn salt_check(&mut self, handle: u32, _salt: u16) {
+        crate::effect_seen::record_change(crate::effect_seen::Change::Ended { effect: handle, unlink: false, caller: 0 });
         let object = effects::read(&*self.a, |t| t.get(Handle::from_raw(handle)).map(|e| e.object()));
         if let Some(object) = object.filter(|&o| o != NONE) {
             effects::with_objects_mut(&mut *self.a, |o| attachment::forget_effect(o, object, handle));

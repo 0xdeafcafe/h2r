@@ -512,6 +512,8 @@ pub(crate) mod fake {
         pub(crate) sampled: Vec<[u32; 2]>,
         /// The source queries the fake answered (as a structure hit).
         pub(crate) sourced: usize,
+        /// Whether the surfaces the fake's rays find are an object's.
+        pub(crate) objects: bool,
         /// The bipeds [`Fake::biped`] made.
         bodies: Vec<u32>,
         /// The stores the fake holds for a registered step.
@@ -818,7 +820,7 @@ pub(crate) mod fake {
         }
         async fn step_source(&mut self, _: [f32; 3], _: [f32; 3]) -> Option<super::step_host::HitSource> {
             self.sourced += 1;
-            Some(super::step_host::HitSource::Structure)
+            Some(if self.objects { super::step_host::HitSource::Object(7) } else { super::step_host::HitSource::Structure })
         }
         async fn step_root_motion(&mut self, _: u32) -> Option<[f32; 3]> {
             self.root

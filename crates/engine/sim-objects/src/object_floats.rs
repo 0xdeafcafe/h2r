@@ -10,7 +10,8 @@
 //! | Order | From | When |
 //! |---|---|---|
 //! | 1 | a game's [`FloaterSource`] that claims the definition's format ([`crate::object_floats::FloaterSources::claiming`]) | the source reads water values out of the definition: an engine extension a converter wrote, or the tag's own water fields |
-//! | 2 | the named neutral default for the kind ([`neutral`]) | the source has none (no source for the format, or the definition carries no water values) |
+//! | 2 | no lift ([`Source::Unlifted`]): the neutral box with [`NO_LIFT_DENSITY`], so the body takes drag and stands on the bottom | a source claims the format and gives none: the definition's own game says it does not float (Halo 3's `none` class, a vehicle with no water drag or no body, Halo 1's part with no `phys`) |
+//! | 3 | the named neutral default for the kind ([`neutral`]) | no source claims the format (Halo 2's own definitions, which carry no water field) |
 //!
 //! A level reads a definition of any game under any sandbox
 //! (docs/games/h3/sandbox-audit.md): the format of the definition, not the
@@ -81,6 +82,9 @@ pub const BIPED_DENSITY: f32 = 1000.0;
 pub const VEHICLE_DRAG: [f32; 3] = [0.5, 0.1, 1.0];
 pub const CRATE_DRAG: [f32; 3] = [0.5, 0.1, 1.0];
 pub const BIPED_DRAG: [f32; 3] = [1.0, 0.1, 1.0];
+/// The density of a body its own game gives no lift in water: so far over
+/// water's that it sinks.
+pub const NO_LIFT_DENSITY: f32 = BIPED_DENSITY;
 /// The bounding radius taken when a definition's is not a length.
 pub const FALLBACK_RADIUS: f32 = 0.5;
 
@@ -151,6 +155,8 @@ pub enum Source {
     Definition,
     /// The named neutral default of the kind ([`neutral`]).
     Neutral,
+    /// A source claimed the definition's format and gave no values: no lift.
+    Unlifted,
 }
 
 /// A resolved floater.
@@ -189,15 +195,33 @@ pub fn neutral(kind: ObjectKind, def: &Definition<'_>) -> Floater {
 }
 
 /// The floater of a `kind` definition: the claiming source's values when
-/// it gives valid ones, else the neutral default, logged once per
+/// it gives valid ones; when a source claims the format and gives none (or
+/// invalid ones) the neutral box with no lift ([`Source::Unlifted`]); with
+/// no source for the format the neutral default, logged once per
 /// definition.
 pub fn resolve(sources: &FloaterSources, kind: ObjectKind, def: &Definition<'_>) -> Resolved {
-    if let Some(floater) = sources
-        .claiming(def.format)
-        .and_then(|s| s.floater(kind, def))
-        .filter(Floater::is_valid)
-    {
+    let claiming = sources.claiming(def.format);
+    if let Some(floater) = claiming.and_then(|s| s.floater(kind, def)).filter(Floater::is_valid) {
         return Resolved { floater, source: Source::Definition };
+    }
+    if let Some(source) = claiming {
+        // The definition's own game was asked and says it does not float:
+        // a vehicle with the `none` class, no water drag or no physics
+        // body must not ride the neutral half-under default.
+        let floater = Floater { density: NO_LIFT_DENSITY, ..neutral(kind, def) };
+        logging::log_once!(
+            warn,
+            target: "buoyancy",
+            key: format_args!("{} {:#x}", kind.word(), def.datum),
+            "{} definition {:#x} ({:?}, source {}) gives no water values: no lift (density {}, drag {:?})",
+            kind.word(),
+            def.datum,
+            def.format,
+            source.id(),
+            floater.density,
+            &floater.drag[..2]
+        );
+        return Resolved { floater, source: Source::Unlifted };
     }
     let floater = neutral(kind, def);
     logging::log_once!(
@@ -391,14 +415,40 @@ mod tests {
         assert!(sunk < neutral_lift, "denser: less lift {sunk} {neutral_lift}");
         // Another format: not claimed.
         assert_eq!(resolve(&sources, ObjectKind::Vehicle, &def(TagFormat::Halo1)).source, Source::Neutral);
-        // Claimed and given nothing.
+    }
+
+    /// A claimed definition that gives no values, or values that cannot
+    /// float, has no lift: it is not the half-under neutral default. Per
+    /// kind, in water, with numbers.
+    #[test]
+    fn a_claimed_definition_with_no_values_has_no_lift() {
+        let b = bodies();
         let mut none = FloaterSources::default();
         none.register(Arc::new(Fake(TagFormat::Halo3, None)));
-        assert_eq!(resolve(&none, ObjectKind::Crate, &def(TagFormat::Halo3)).source, Source::Neutral);
-        // Claimed and given a value that cannot float.
         let mut bad = FloaterSources::default();
         bad.register(Arc::new(Fake(TagFormat::Halo3, Some(Floater::default()))));
-        assert_eq!(resolve(&bad, ObjectKind::Crate, &def(TagFormat::Halo3)).source, Source::Neutral);
+        for sources in [&none, &bad] {
+            for kind in [ObjectKind::Vehicle, ObjectKind::Crate, ObjectKind::Biped] {
+                let r = resolve(sources, kind, &def(TagFormat::Halo3));
+                assert_eq!(r.source, Source::Unlifted, "{kind:?}");
+                assert_eq!(r.floater.density, NO_LIFT_DENSITY);
+                assert!(r.floater.is_valid(), "still a body the step can drag");
+                // At most 4.1712 / 1000 a second of lift (the share under
+                // is at most 1), where the neutral vehicle's is 8.34.
+                let lift = tick(&r, &b, [0.0; 3]).linear[2];
+                assert!(lift >= 0.0 && lift / DT < G / 900.0, "{kind:?}: {}", lift / DT);
+            }
+        }
+        // The neutral vehicle's push at the same depth is 2000 times a
+        // no-lift body's (density 0.5 against 1000).
+        let neutral_vehicle = resolve(&FloaterSources::default(), ObjectKind::Vehicle, &def(TagFormat::Halo3));
+        assert_eq!(neutral_vehicle.source, Source::Neutral);
+        let none_lift = tick(&resolve(&none, ObjectKind::Vehicle, &def(TagFormat::Halo3)), &b, [0.0; 3]).linear[2];
+        let ratio = tick(&neutral_vehicle, &b, [0.0; 3]).linear[2] / none_lift;
+        assert!((ratio - BIPED_DENSITY / VEHICLE_DENSITY).abs() < 1.0, "{ratio}");
+        // Drag still slows it.
+        let r = resolve(&none, ObjectKind::Vehicle, &def(TagFormat::Halo3));
+        assert!(tick(&r, &b, [4.0, 0.0, 0.0]).linear[0] < 4.0);
     }
 
     /// A source that says a biped floats is believed.
