@@ -320,9 +320,21 @@ pub async fn delete_entry(cx: Cx) -> EntryResult {
     Ok(Ret::new(eax, 0))
 }
 
+/// `1773a0 (effect: eax)`: [`bodies::unlink`] over the guest's datum.
+pub async fn unlink_entry(cx: Cx) -> EntryResult {
+    let handle = cx.entry().eax;
+    if handle == bodies::NONE {
+        return Ok(Ret::new(handle, 0));
+    }
+    let header = cx.read(|m| m.u32(ARRAY))?;
+    let mut host = DeleteCalls { cx: cx.clone(), handle, header };
+    bodies::unlink(&mut host, handle);
+    Ok(Ret::new(handle, 0))
+}
+
 /// The points whose register-level bodies these replace.
-pub const REPLACED: [&points::Point; 4] =
-    [&points::EFFECT_CULLED, &points::EFFECT_RETIRE, &points::EFFECT_DELETE, &points::EFFECT_RESTART];
+pub const REPLACED: [&points::Point; 5] =
+    [&points::EFFECT_CULLED, &points::EFFECT_RETIRE, &points::EFFECT_DELETE, &points::EFFECT_RESTART, &points::EFFECT_UNLINK];
 
 /// The guest functions the two entries call out to. Declared so the lift
 /// keeps them (docs/recompiler/emit/lift-pruning.md, "The replaced list").
@@ -333,6 +345,7 @@ pub(crate) fn install(b: &mut Builder) {
     b.raw().implement_async(&points::EFFECT_CULLED, LABEL, |cx| -> EntryFuture { Box::pin(culled_entry(cx)) }).replaces_guest();
     b.raw().implement_async(&points::EFFECT_RETIRE, LABEL, |cx| -> EntryFuture { Box::pin(retire_entry(cx)) }).replaces_guest();
     b.raw().implement_async(&points::EFFECT_DELETE, LABEL, |cx| -> EntryFuture { Box::pin(delete_entry(cx)) }).replaces_guest();
+    b.raw().implement_async(&points::EFFECT_UNLINK, LABEL, |cx| -> EntryFuture { Box::pin(unlink_entry(cx)) }).replaces_guest();
     b.raw().implement_async(&points::EFFECT_RESTART, LABEL, |cx| -> EntryFuture { Box::pin(restart_entry(cx)) }).replaces_guest();
 }
 
