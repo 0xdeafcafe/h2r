@@ -261,7 +261,7 @@ Halo 2 structure maps its material to one through a table in `h1-contract`
 | Vehicle against structure (ground, walls, ceilings) | the Halo 1 step, stage 3 |
 | Biped against structure | the Halo 1 step, stages 5 and 6 |
 | Vehicle against vehicle, crate, scenery, biped | Havok contacts on the converted `phmo` body |
-| Biped against vehicle, crate, biped | the host: Halo 2's character physics does not run for a biped the step placed, so after the step's own move the host slides the biped's pill from where it was to where the step put it over the level's rays and sweeps, and when a hit's surface is an object's (`sim_objects::biped::step_host::object_clip`) the biped is placed where the slide ended and the velocity into the object is lost; a hit on the structure is the step's, which already answered it |
+| Biped against vehicle, crate, biped | the host: Halo 2's character physics does not run for a biped the step placed, so after the step's own move the host slides the biped's pill from where it was to where the step put it over the level's rays and sweeps with the objects made solid (the ground probe's query rejects an object whose body state bit 22 is clear, and a vehicle or a crate has none, as retail's: the host drops that test and names biped, vehicle, crate and creature, `BipedHost::step_solid_objects`), and when a hit's surface is an object's (`sim_objects::biped::step_host::object_clip`) the biped is placed where the slide ended and the velocity into the object is lost; a hit on the structure is the step's, which already answered it |
 | Gravity on the body | the Halo 1 step; the body's gravity factor is 0 |
 
 Halo 1 keeps its own pose (the centre of mass, velocities a tick); the host
