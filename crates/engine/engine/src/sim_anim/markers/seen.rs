@@ -73,6 +73,38 @@ pub fn rows() -> Vec<Seen> {
 /// Forgets every row (a map load).
 pub fn clear() {
     RING.lock().unwrap_or_else(|e| e.into_inner()).clear();
+    CHANGE_RING.lock().unwrap_or_else(|e| e.into_inner()).clear();
+}
+
+/// What happened to an effect location (`0x1785c0` makes one, `0x16ba40` frees a datum).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Change {
+    /// `0x1785c0` made a location from a record: the record's node word,
+    /// the flag argument, the effect element, the slot and the handle
+    /// returned (-1 when none was made).
+    Made { record_node: u16, flag: bool, effect: u32, slot: u32, handle: u32 },
+    /// `0x16ba40` freed `handle` of the effect locations array, called
+    /// from `caller`.
+    Freed { handle: u32, caller: u32 },
+}
+
+/// Rows of [`changes`] kept.
+pub const CHANGES: usize = 128;
+
+static CHANGE_RING: Mutex<VecDeque<Change>> = Mutex::new(VecDeque::new());
+
+/// Keeps `c`, dropping the oldest past [`CHANGES`].
+pub fn record_change(c: Change) {
+    let mut ring = CHANGE_RING.lock().unwrap_or_else(|e| e.into_inner());
+    if ring.len() == CHANGES {
+        ring.pop_front();
+    }
+    ring.push_back(c);
+}
+
+/// The location changes, oldest first.
+pub fn changes() -> Vec<Change> {
+    CHANGE_RING.lock().unwrap_or_else(|e| e.into_inner()).iter().cloned().collect()
 }
 
 #[cfg(test)]

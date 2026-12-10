@@ -337,3 +337,52 @@ mod lookup_tests {
         assert_eq!(v[1]["remap_head"][1], "00000001");
     }
 }
+
+/// `world.effect_systems`' `location_changes`: the effect locations
+/// `0x1785c0` made (the record's node word before it, the flag argument,
+/// the effect element, the slot, the handle returned) and the ones `0x16ba40`
+/// freed (the handle and the caller), oldest first
+/// (`engine::sim_anim::markers::seen::changes`).
+pub fn location_changes(rows: &[engine::sim_anim::markers::seen::Change]) -> Value {
+    use engine::sim_anim::markers::seen::Change;
+    let hex = |v: u32| format!("{v:08x}");
+    Value::Array(
+        rows.iter()
+            .map(|c| match *c {
+                Change::Made { record_node, flag, effect, slot, handle } => json!({
+                    "change": "made",
+                    "record_node": format!("{record_node:04x}"),
+                    "flag": flag,
+                    "effect_element": hex(effect),
+                    "slot": slot,
+                    "handle": hex(handle),
+                }),
+                Change::Freed { handle, caller } => json!({
+                    "change": "freed",
+                    "handle": hex(handle),
+                    "caller": hex(caller),
+                }),
+            })
+            .collect(),
+    )
+}
+
+#[cfg(test)]
+mod change_tests {
+    use super::*;
+    use engine::sim_anim::markers::seen::Change;
+
+    #[test]
+    fn made_and_freed_locations_read_back_as_hex() {
+        let v = location_changes(&[
+            Change::Made { record_node: 7, flag: true, effect: 0xe000, slot: 1, handle: 0xe6ac_0001 },
+            Change::Freed { handle: 0xe6ab_0000, caller: 0x0017_7800 },
+        ]);
+        assert_eq!(v[0]["change"], "made");
+        assert_eq!(v[0]["record_node"], "0007");
+        assert_eq!(v[0]["flag"], true);
+        assert_eq!(v[0]["handle"], "e6ac0001");
+        assert_eq!(v[1]["change"], "freed");
+        assert_eq!(v[1]["caller"], "00177800");
+    }
+}

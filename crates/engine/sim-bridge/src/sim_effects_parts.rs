@@ -40,7 +40,7 @@ use std::sync::{Mutex, MutexGuard};
 
 use guest_layout::entry::{Cx, EntryResult, GuestCall, Ret};
 use guest_layout::memory::{GuestMemory, MemFault};
-use guest_layout::points;
+use guest_layout::points::{self, Point, Sig};
 use hooks::{BuildError, Builder, Feature, Manifest, SnapshotPolicy};
 use runtime::{CpuAbi, ExecCtx, Guest, GuestFault, TransferAbi};
 use sim_effects::damage::{self, Record};
@@ -567,6 +567,18 @@ fn enter(cpu: &mut CpuAbi, ctx: &mut ExecCtx, pc: u32) -> Result<TransferAbi, Gu
     }
 }
 
+/// The location maker `0x1785c0` (`eax` the record; effect, slot and flag on
+/// the stack), watched for the agent (`world.effect_systems`).
+const LOCATION_MAKE: Point = Point::new("EFFECT_LOCATION_MAKE", 0x0017_85c0, Sig::Opaque, "docs/extensions/agent/agent-api-world.md");
+/// The datum free `0x16ba40` (`eax` handle, `edx` the pool), watched for
+/// the effect locations array.
+const DATUM_FREE: Point = Point::new("EFFECT_LOCATION_FREE", 0x0016_ba40, Sig::Opaque, "docs/extensions/agent/agent-api-world.md");
+/// The effect locations array's pointer.
+const LOCATIONS_POOL: u32 = 0x004e_a938;
+
+/// The location `0x1785c0` is about to make, held for its return.
+static MAKING: Mutex<Option<(u16, bool, u32, u32)>> = Mutex::new(None);
+
 pub struct SimEffectsParts;
 
 impl Feature for SimEffectsParts {
@@ -587,6 +599,33 @@ impl Feature for SimEffectsParts {
         crate::sim_effect_bodies::install(b);
         // The event clock's leaves, for the update port and the lifted callers.
         crate::sim_effect_events::install(b);
+        b.raw().observe_before(&LOCATION_MAKE, "effect location make: before", |o| {
+            let mem = o.guest();
+            let word = |a: u32| mem.u32(a).unwrap_or(0);
+            let node = mem.u16(o.cpu.eax).unwrap_or(0xffff);
+            *MAKING.lock().unwrap_or_else(|e| e.into_inner()) =
+                Some((node, word(o.cpu.esp.wrapping_add(12)) as u8 != 0, word(o.cpu.esp.wrapping_add(4)), word(o.cpu.esp.wrapping_add(8))));
+        }).context_only().optional();
+        b.raw().observe_after(&LOCATION_MAKE, "effect location make: after", |o| {
+            if let Some((record_node, flag, effect, slot)) = MAKING.lock().unwrap_or_else(|e| e.into_inner()).take() {
+                engine::sim_anim::markers::seen::record_change(engine::sim_anim::markers::seen::Change::Made {
+                    record_node,
+                    flag,
+                    effect,
+                    slot,
+                    handle: o.cpu.eax,
+                });
+            }
+        }).context_only().optional();
+        b.raw().observe_before(&DATUM_FREE, "effect location free", |o| {
+            let mem = o.guest();
+            if mem.u32(LOCATIONS_POOL).is_ok_and(|pool| pool == o.cpu.edx) {
+                engine::sim_anim::markers::seen::record_change(engine::sim_anim::markers::seen::Change::Freed {
+                    handle: o.cpu.eax,
+                    caller: mem.u32(o.cpu.esp).unwrap_or(0),
+                });
+            }
+        }).context_only().optional();
         b.raw().observe_before(&points::CACHE_TAGS_LOAD, "effect part arm: reset", |_| {
             parts().reset();
             sim_effects::scene::QUEUE.lock().unwrap_or_else(|e| e.into_inner()).clear();
