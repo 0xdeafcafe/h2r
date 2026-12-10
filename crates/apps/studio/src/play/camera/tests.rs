@@ -21,13 +21,33 @@ fn the_viewports_eye_reaches_the_game_each_frame_it_changes_and_not_otherwise() 
     assert_eq!(cam.step(&mut game, at(1.0)), Ok(false));
     assert_eq!(cam.step(&mut game, at(2.0)), Ok(true));
     assert_eq!(cam.step(&mut game, None), Ok(false));
-    assert_eq!(game.names(), ["render.view", "render.view"]);
-    let sent = game.params("render.view");
-    assert_eq!(sent[0]["eye"], json!([1.0, 2.0, 3.0]));
-    assert_eq!(sent[1]["eye"], json!([2.0, 2.0, 3.0]));
-    assert_eq!(sent[1]["yaw"], 0.5);
-    assert_eq!(sent[1]["pitch"], -0.25);
-    assert_eq!(sent[1]["fov"], 70.0);
+    // The first send places the view; the move after it is live: answered
+    // at once and drawn on the display frames.
+    assert_eq!(game.names(), ["render.view", "render.view.live"]);
+    assert_eq!(game.params("render.view")[0]["eye"], json!([1.0, 2.0, 3.0]));
+    let moved = game.params("render.view.live");
+    assert_eq!(moved[0]["eye"], json!([2.0, 2.0, 3.0]));
+    assert_eq!(moved[0]["yaw"], 0.5);
+    assert_eq!(moved[0]["pitch"], -0.25);
+    assert_eq!(moved[0]["fov"], 70.0);
+}
+
+#[test]
+fn every_move_after_the_placement_is_live_until_the_game_is_new() {
+    let t = Temp::new("camera-live");
+    let mut game = StageGame::new(&t.0);
+    let mut cam = Sync::default();
+    for x in [1.0, 2.0, 3.0, 4.0] {
+        assert_eq!(cam.step(&mut game, at(x)), Ok(true));
+    }
+    assert_eq!(game.names(), ["render.view", "render.view.live", "render.view.live", "render.view.live"]);
+    // A refused live move (the game has no view to move) forgets the
+    // placement: the next send places the view again.
+    cam.forget();
+    assert_eq!(cam.step(&mut game, at(5.0)), Ok(true));
+    assert_eq!(game.names().last().copied(), Some("render.view"));
+    assert_eq!(cam.step(&mut game, at(6.0)), Ok(true));
+    assert_eq!(game.names().last().copied(), Some("render.view.live"));
 }
 
 #[test]
@@ -114,7 +134,7 @@ fn outside_play_the_editor_camera_is_the_only_camera() {
     assert_eq!(cam.mode(), Mode::Editor);
     assert_eq!(cam.step(&mut game, at(1.0)), Ok(true));
     assert_eq!(cam.step(&mut game, at(2.0)), Ok(true), "the moved camera reaches the game");
-    assert_eq!(game.params("render.view").last().unwrap()["eye"], json!([2.0, 2.0, 3.0]));
+    assert_eq!(game.params("render.view.live").last().unwrap()["eye"], json!([2.0, 2.0, 3.0]));
 
     cam.choose(Mode::Free, at(9.0));
     cam.editor_at_rest(PlayState::Idle);

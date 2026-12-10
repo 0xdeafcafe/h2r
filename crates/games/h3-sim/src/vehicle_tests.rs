@@ -441,7 +441,7 @@ impl sim_tags::TagBytes for NoTags {
 
 /// The Halo 3 source gives a vehicle its extension's floater, claims no
 /// other format, and gives a biped or a crate none (the converter writes
-/// the water fields for vehicles only, so they take the engine's default).
+/// the water fields for vehicles only, so the engine gives them no lift).
 #[test]
 fn the_halo_3_floater_source_reads_a_vehicles_extension_only() {
     use sim_objects::object_floats::{Definition, FloaterSource, ObjectKind};
@@ -455,6 +455,22 @@ fn the_halo_3_floater_source_reads_a_vehicles_extension_only() {
     assert_eq!(f.density, 0.5);
     assert!(s.floater(ObjectKind::Biped, &def).is_none());
     assert!(s.floater(ObjectKind::Crate, &def).is_none());
+    // Asked through the engine, none of them is given the half-under neutral
+    // default: a claimed definition with no values has no lift.
+    let sources = {
+        let mut all = sim_objects::object_floats::FloaterSources::default();
+        all.register(std::sync::Arc::new(crate::seam::Halo3Floats));
+        all
+    };
+    for kind in [ObjectKind::Biped, ObjectKind::Crate] {
+        let r = sim_objects::object_floats::resolve(&sources, kind, &def);
+        assert_eq!(r.source, sim_objects::object_floats::Source::Unlifted, "{kind:?}");
+    }
+    let blank = |_: u32| 0u32;
+    let none = Definition { word: &blank, ..def };
+    let r = sim_objects::object_floats::resolve(&sources, ObjectKind::Vehicle, &none);
+    assert_eq!(r.source, sim_objects::object_floats::Source::Unlifted, "class none: not neutral");
+    assert_eq!(r.floater.density, sim_objects::object_floats::NO_LIFT_DENSITY);
     // A vehicle of the extension at its defaults has none.
     let blank = |_: u32| 0u32;
     let def = Definition { word: &blank, ..def };

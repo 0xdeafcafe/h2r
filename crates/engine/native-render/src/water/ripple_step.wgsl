@@ -27,5 +27,7 @@ fn fs_step(@builtin(position) frag: vec4<f32>) -> @location(0) vec4<f32> {
     let height = (clamp(0.5 * (1.0 + h), 0.0, 1.0) - 0.5) * border + 0.5;
     let slope_u = (clamp(0.5 * (right - h) + 0.5, 0.0, 1.0) - 0.5) * border + 0.5;
     let slope_v = (clamp(0.5 * (down - h) + 0.5, 0.0, 1.0) - 0.5) * border + 0.5;
-    return vec4<f32>(height, slope_u, slope_v, border * here.y);
+    // The stamps sum additively, so overlapping particles push the weight past 1;
+    // the weight is a 0 to 1 foam amount (retail writes a unorm target).
+    return vec4<f32>(height, slope_u, slope_v, border * clamp(here.y, 0.0, 1.0));
 }

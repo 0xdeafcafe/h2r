@@ -605,6 +605,7 @@ fn main() -> Result<()> {
         listening,
         _chat_listener: chat_listener,
         redraw,
+        redraw_covered_at: std::time::Instant::now(),
         save_session: normal_session,
         keys: Default::default(),
         buttons: Default::default(),
@@ -674,6 +675,9 @@ impl Startup {
     }
 }
 
+/// How often a covered window tries a frame ([`Win::covered`]).
+const COVERED_RETRY: std::time::Duration = std::time::Duration::from_millis(100);
+
 struct Runner {
     /// Opened after the window's first frame ([`Startup`]).
     startup: Option<Startup>,
@@ -691,6 +695,8 @@ struct Runner {
     _chat_listener: Option<studio::api::server::Listener>,
     /// When the window draws: on input, agent requests and motion.
     redraw: studio::perf::Redraw,
+    /// The next frame tried while the window is covered ([`Win::covered`]).
+    redraw_covered_at: std::time::Instant,
     save_session: bool,
     /// Keys and mouse buttons held: the viewport's fly keys and drags
     /// draw at full rate until released.
@@ -721,6 +727,12 @@ struct Win {
     /// When this window last drew a frame: the Game window draws alone
     /// only while it does not (`Win::redraw_game_alone`).
     drew: std::time::Instant,
+    /// The surface gave no frame because the window is covered, minimized
+    /// or on another Space. While it is, frames are tried every
+    /// [`COVERED_RETRY`], not at full rate: a camera move still under way
+    /// keeps Studio busy, and polling a surface that gives nothing spun a
+    /// core.
+    covered: bool,
     // Declared last: dropped after the platform and renderer. `None` only
     // while the Game window's context is current (`with_game_ctx`).
     ctx: Option<Context>,
@@ -800,6 +812,7 @@ impl Win {
             title,
             game: None,
             drew: std::time::Instant::now(),
+            covered: false,
             ctx: Some(ctx),
         })
     }
@@ -890,7 +903,9 @@ impl Win {
     /// timed out).
     fn draw(&mut self, app: &mut App, api: &mut studio::api::Api) -> Result<bool> {
         let acquire = studio::perf::span("gpu.acquire");
-        let (frame, reconfigure) = match self.surface.get_current_texture() {
+        let texture = self.surface.get_current_texture();
+        self.covered = matches!(texture, wgpu::CurrentSurfaceTexture::Occluded);
+        let (frame, reconfigure) = match texture {
             wgpu::CurrentSurfaceTexture::Success(f) => (f, false),
             wgpu::CurrentSurfaceTexture::Suboptimal(f) => (f, true),
             wgpu::CurrentSurfaceTexture::Lost | wgpu::CurrentSurfaceTexture::Outdated => {
@@ -1365,6 +1380,11 @@ impl ApplicationHandler for Runner {
         }
         match &event {
             WindowEvent::RedrawRequested => {}
+            // Shown again: draw at once ([`Win::covered`]).
+            WindowEvent::Occluded(false) => {
+                win.covered = false;
+                self.redraw.wake(std::time::Instant::now(), "shown");
+            }
             WindowEvent::KeyboardInput { event: key, .. } => {
                 match key.state {
                     ElementState::Pressed => self.keys.insert(key.physical_key),
@@ -1508,7 +1528,13 @@ impl ApplicationHandler for Runner {
             .or(self.app.loads.busy().then_some("loading"))
             .or(self.api.sweeping().then_some("sweep"));
         match self.redraw.next(now, busy) {
+            studio::perf::Next::Draw(_) if w.covered && now < self.redraw_covered_at => {
+                event_loop.set_control_flow(ControlFlow::WaitUntil(self.redraw_covered_at));
+            }
             studio::perf::Next::Draw(why) => {
+                if w.covered {
+                    self.redraw_covered_at = now + COVERED_RETRY;
+                }
                 self.redraw.drew(now);
                 studio::perf::with(|r| r.reason = why);
                 event_loop.set_control_flow(ControlFlow::Poll);

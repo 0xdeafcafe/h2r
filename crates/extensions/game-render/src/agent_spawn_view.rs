@@ -234,6 +234,20 @@ fn spawn(m: &dyn GuestMemory, index: u32, yaw_offset: f32) -> Result<View, RpcEr
     })
 }
 
+/// The eye view's pose for the display frames
+/// (`native_render::live_view`); any other camera, or none, gives the view
+/// back to the scene's own. Without the renderer's crate there are no
+/// display frames.
+fn publish_live(view: Option<&View>) {
+    #[cfg(feature = "gpu")]
+    native_render::live_view::set(view.filter(|v| v.origin == Origin::Eye).map(|v| {
+        let (forward, up) = v.pose.axes();
+        native_render::live_view::Eye { position: v.pose.position, forward, up }
+    }));
+    #[cfg(not(feature = "gpu"))]
+    let _ = view;
+}
+
 pub struct SpawnViews {
     active: AtomicBool,
     selected: Mutex<Option<Arc<View>>>,
@@ -281,7 +295,34 @@ impl SpawnViews {
         self.fly.stop();
         let mut selected = self.selected.lock().unwrap_or_else(|e| e.into_inner());
         self.active.store(view.is_some(), Ordering::Release);
+        publish_live(view.as_deref());
         *selected = view;
+    }
+
+    /// `render.view.live`: the placed eye view takes a new pose now. The
+    /// guest's next frame draws it, and the display frames between the
+    /// guest's frames draw it at once (`native_render::live_view`), so an
+    /// editor camera moves at the display rate. Refused unless a
+    /// `render.view` eye is selected.
+    fn move_to(&self, pose: Pose, fov: Option<f32>) -> Result<Value, RpcError> {
+        let current = self.selected.lock().unwrap_or_else(|e| e.into_inner()).clone();
+        let Some(current) = current.filter(|v| v.origin == Origin::Eye) else {
+            return Err(RpcError::new(
+                code::UNAVAILABLE,
+                "no private eye view to move: place one with render.view first",
+            ));
+        };
+        let view = Arc::new(View {
+            origin: Origin::Eye,
+            scenario: current.scenario,
+            pose,
+            fov,
+            placed: AtomicBool::new(false),
+            // The scenario is the one it was drawn in: not waited for again.
+            drawn: AtomicBool::new(current.drawn.load(Ordering::Acquire)),
+        });
+        self.select(Some(view.clone()));
+        Ok(view.reply())
     }
 
     pub fn install_hooks(
@@ -355,6 +396,7 @@ impl SpawnViews {
 
     pub fn install_method(self: &Arc<Self>, agent: &agent::Agent) {
         self.install_current(agent);
+        self.install_live(agent);
         self.install_flycam(agent);
         // Each places or reads a view in the loaded scenario: during a map
         // load they are refused at once (`code::LOADING`), not held.
@@ -407,6 +449,23 @@ impl SpawnViews {
                 Ok(Value::Null)
             },
         );
+    }
+
+    /// `render.view.live`, answered on the connection when it arrives (a
+    /// game method waits for a game boundary, and a camera sent at the
+    /// display rate would queue behind them).
+    fn install_live(self: &Arc<Self>, agent: &agent::Agent) {
+        let views = self.clone();
+        agent.add_connection_read(method::RENDER_VIEW_LIVE, move |params| {
+            let request = serde_json::from_value::<ViewParams>(params)
+                .map_err(|err| invalid(err.to_string()))?
+                .check()
+                .map_err(invalid)?;
+            let ViewRequest::Pose { eye, yaw, pitch, fov } = request else {
+                return Err(invalid("render.view.live moves a pose; release the view with render.view {reset: true}"));
+            };
+            views.move_to(Pose { position: eye, yaw, pitch }, fov)
+        });
     }
 
     /// `render.flycam`: on starts the free camera at the view the game
@@ -533,6 +592,7 @@ impl Drop for Pending {
         if current.as_ref().is_some_and(|v| Arc::ptr_eq(v, &self.view)) {
             *current = None;
             self.views.active.store(false, Ordering::Release);
+            publish_live(None);
         }
     }
 }
@@ -709,6 +769,34 @@ mod tests {
             views.active.load(Ordering::Acquire),
             "an answered view stays"
         );
+    }
+
+    /// `render.view.live` moves a placed eye at once, keeps it drawn (the
+    /// next move does not wait for a frame) and takes nothing else.
+    #[test]
+    fn a_live_move_needs_a_placed_eye_and_keeps_it_drawn() {
+        let views = Arc::new(SpawnViews::default());
+        let to = Pose { position: [1.0, 2.0, 3.0], yaw: 0.5, pitch: -0.1 };
+        assert_eq!(views.move_to(to, None).unwrap_err().code, code::UNAVAILABLE, "nothing placed");
+        let start = views.pending(spawn(&scenario(), 0, 0.0).unwrap());
+        assert_eq!(views.move_to(to, None).unwrap_err().code, code::UNAVAILABLE, "a start is not an eye");
+        drop(start);
+
+        let mut placed = views.pending(eye(&scenario(), pose_request(None)).unwrap());
+        placed.view.drawn.store(true, Ordering::Release);
+        assert!(placed.reply().unwrap().is_ok());
+        let moved = views.move_to(to, Some(80.0)).unwrap();
+        assert_eq!(moved["eye"], json!([1.0, 2.0, 3.0]));
+        assert_eq!(moved["fov"], json!(80.0));
+        let now = views.selected.lock().unwrap().clone().unwrap();
+        assert_eq!((now.pose, now.scenario, now.fov), (to, 0x1000, Some(80.0)));
+        assert!(now.drawn.load(Ordering::Acquire), "a moved view is not waited for again");
+        assert!(views.active.load(Ordering::Acquire));
+        let again = Pose { position: [9.0, 2.0, 3.0], ..to };
+        views.move_to(again, None).unwrap();
+        assert_eq!(views.selected.lock().unwrap().clone().unwrap().pose, again);
+        views.release();
+        assert_eq!(views.move_to(to, None).unwrap_err().code, code::UNAVAILABLE, "released");
     }
 
     #[test]

@@ -310,6 +310,10 @@ pub struct Level {
     /// Whether an object part draws under its material's atmosphere
     /// ([`atmosphere_of`]).
     pub fog: world::LevelFog,
+    /// The level's map textures, shared by the world's install and the
+    /// object parts' material groups: a map is uploaded once, and the cache
+    /// goes with the level.
+    pub(crate) maps: Mutex<MapCache>,
 }
 
 impl Level {
@@ -337,7 +341,7 @@ static GENERATION: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::
 /// ours when baked, and its fog).
 pub fn install_level(pack: Option<Arc<Pack>>, bundle: Option<Arc<Bundle>>, own_probes: Probes, ours: Option<(Arc<Bundle>, Probes)>, fog: world::LevelFog) {
     let generation = GENERATION.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-    *LEVEL.write().unwrap_or_else(|e| e.into_inner()) = Some(Arc::new(Level { generation, pack, bundle, own_probes, ours, fog }));
+    *LEVEL.write().unwrap_or_else(|e| e.into_inner()) = Some(Arc::new(Level { generation, pack, bundle, own_probes, ours, fog, maps: Mutex::default() }));
 }
 
 /// Removes the installed level.
@@ -414,6 +418,7 @@ pub struct H3Objects {
     /// them, the change colours' bits, for the level of `generation`.
     generation: u64,
     groups: HashMap<GroupKey, wgpu::BindGroup>,
+    /// The maps of a draw with no level (none are made: there is no pack).
     maps: MapCache,
     /// The lights' resources while the device has none of its own.
     fallback: super::lights::Fallback,
@@ -591,20 +596,30 @@ impl H3Objects {
     /// lacks it.
     fn material(&mut self, queue: &wgpu::Queue, look: &H3Look, level: Option<&Level>, colours: &ChangeColours, frame: (Option<u32>, Option<u8>)) -> wgpu::BindGroup {
         let generation = level.map_or(0, |l| l.generation);
+        // The groups are made again with the level or past the cap; the
+        // maps are the level's and stay ([`Level::maps`]).
         if generation != self.generation || self.groups.len() >= MAX_GROUPS {
             self.generation = generation;
             self.groups.clear();
-            self.maps.clear();
         }
         let key = (look.tag, world::reads_change_colours(&look.shader).then(|| colour_bits(colours)), frame.0, frame.1);
         if let Some(g) = self.groups.get(&key) {
             return g.clone();
         }
         let pack = level.and_then(|l| l.pack.clone());
-        let mut image = |key: u64| pack.as_deref().and_then(|p| world::pack_image(p, key));
+        let bc = world::takes_bc(&self.device);
+        let mut image = |key: u64| pack.as_deref().and_then(|p| world::pack_image(p, key, bc));
         let shader = framed(&look.shader, frame.0, |k| pack.as_deref().is_some_and(|p| p.get(k).is_some()));
         let shader = metered(&shader, frame.1);
-        let group = world::batch_group(&self.device, queue, &self.layouts, &self.defaults, &shader, &self.unread, &mut self.maps, &mut image, |curves, bumps| {
+        let mut shared = level.map(|l| l.maps.lock().unwrap_or_else(|e| e.into_inner()));
+        let maps = match shared.as_deref_mut() {
+            Some(m) => {
+                m.for_device(&self.device);
+                m
+            }
+            None => &mut self.maps,
+        };
+        let group = world::batch_group(&self.device, queue, &self.layouts, &self.defaults, &shader, &self.unread, maps, &mut image, |curves, bumps| {
             object_uniform(&shader, curves, bumps, colours)
         });
         self.groups.insert(key, group.clone());
@@ -1021,6 +1036,7 @@ mod tests {
                 (Arc::new(Bundle { manifest, pages: Vec::new(), sh_pages: Vec::new(), streams: Vec::new() }), p)
             }),
             fog: world::LevelFog::Halo2,
+            maps: Mutex::default(),
         };
         let at = [0.2, 0.3, 1.0];
         let both = level(Some(crate::probe::lit_floor(3.0)));
