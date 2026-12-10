@@ -110,7 +110,7 @@ connection to hold `session.claim`.
 | `ui.screen`, `ui.campaign`, `ui.audit`, `ui.stack`, `ui.lobby.players`, `ui.lobby.tabs`, `ui.browser.filters`, `ui.attract` | read | [`ui`](agent-api-host.md#ui-what-the-menus-show) |
 | `ui.press` | act | [Menu inspection and navigation](agent-api-host.md#menu-inspection-and-navigation) |
 | `pointer.set`, `pointer.click`, `pointer.scroll`, `pointer.state` | act, act, act, read | [`pointer`](agent-api-input.md#pointer-the-menu-pointer) |
-| `audio.voices`, `audio.listeners`, `audio.loops` | read | [`audio`](agent-api-input.md#audio-voice-routing) |
+| `audio.voices`, `audio.requests`, `audio.listeners`, `audio.loops` | read | [`audio`](agent-api-input.md#audio-voice-routing) |
 | `audio.meter` | read | [`audio.meter`](agent-api-input.md#audiometer) |
 | `audio.play` | act | [`audio.play`](agent-api-input.md#audioplay) |
 | `recording.play` | act | [`recording.play`](agent-api-input.md#recordingplay) |
