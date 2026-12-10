@@ -49,10 +49,27 @@ impl Stage for FogQuadPass {
 
     fn pass(&self) -> Option<native_render::passes::Pass> { Some(native_render::passes::Pass::Fog) }
 
-    /// Notes what the quad lays over the sky for the 3D sky's bodies, which
-    /// draw after it in the same view (`sky_bodies::note_sky_fog`).
     fn record(&mut self, t: &gfx::external::ExternalAttachments, view: &ViewInputs) -> StageWork {
-        native_render::sky_bodies::note_sky_fog(self.draw.sky_fog());
+        // Once: what the quad lays over the sky, the 3D sky's bodies
+        // among it (`frame_graph::volumes`, which logs where they draw).
+        static ONCE: std::sync::Once = std::sync::Once::new();
+        ONCE.call_once(|| {
+            // The final combiner's constant 0 (`PSFinalCombinerConstant0`),
+            // ARGB: the colour, its alpha the share it covers.
+            let c = self.draw.combiner[43];
+            let ch = |shift: u32| (c >> shift) & 0xff;
+            logging::info!(
+                target: "sky_bodies",
+                "fog quad: first draw lays rgb ({}, {}, {}) alpha {} over the sky (constant0 {c:#010x}), rect {:?}, z {} w {}",
+                ch(16),
+                ch(8),
+                ch(0),
+                ch(24),
+                self.draw.rect,
+                self.draw.z,
+                self.draw.w
+            );
+        });
         let (draw, test, guest, z_scale) = (Arc::clone(&self.draw), w_test(view), view.guest_size, view.z_scale);
         let (device, queue, uploads, color, color_format, depth) =
             (t.device.clone(), t.queue.clone(), t.uploads.clone(), t.color.clone(), t.color_format, t.depth.clone());
@@ -93,6 +110,15 @@ impl Stage for FogOtherPass {
     /// The strips test depth only when `[0x0048575d]` is 0
     /// (`FogOtherDraw::depth_test`).
     fn record(&mut self, t: &gfx::external::ExternalAttachments, view: &ViewInputs) -> StageWork {
+        static ONCE: std::sync::Once = std::sync::Once::new();
+        ONCE.call_once(|| {
+            logging::info!(
+                target: "sky_bodies",
+                "fog other: first draw (ramp {}, depth test {}) lies over the sky",
+                self.ramp.is_some(),
+                self.draw.depth_test
+            );
+        });
         let test = self.draw.depth_test.then(|| w_test(view));
         let ramp = self.ramp.as_ref().map(|b| texture_view(&t.device, &t.queue, b));
         let (draw, guest, z_scale) = (Arc::clone(&self.draw), view.guest_size, view.z_scale);

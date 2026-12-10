@@ -5,6 +5,12 @@
 //! under every transparent one. The stage builds the view's grid and
 //! composites it ([`crate::volumes_gpu::Volumes::encode`]); its GPU time is
 //! `render.frame`'s "volumes grid" and "volumes apply".
+//!
+//! The 3D sky's bodies draw earlier, in a sky-only stage right after the
+//! view's sky (its last [`sky_stages`] op), where the retail sky drew the
+//! painted parts they wear: every stage after the sky (the planar fog's
+//! screen quad, the other fog setups, the weather) then lies over them as
+//! it lies over the painted sky (docs/engine/native-render/notes/2026-12-07-3d-sky.md).
 
 use std::sync::Arc;
 
@@ -13,6 +19,7 @@ use frame_types::{Slot, SlotAt};
 use gfx::external::{ExternalAttachments, ExternalEncoded};
 
 use super::{Cameras, guest_rect, last_stages, nothing, texel_viewport};
+use crate::passes::Pass;
 use crate::lighting::Lighting;
 use crate::program::ViewInputs;
 use crate::stage::{FrameOp, Stage, StageWork};
@@ -24,6 +31,59 @@ pub const NAME: &str = "volumes";
 /// The slots before a view's sorted transparents (the particles' anchor).
 pub(super) fn before_transparents(slot: Slot) -> bool {
     matches!(slot, Slot::Opaque | Slot::AfterOpaque | Slot::AfterLights)
+}
+
+/// For each game view, the index of its last sky stage before its
+/// transparents: a stage of the sky pass that mirrors (the sky's model,
+/// as `probe` finds it; not the reflection of the sky).
+pub(super) fn sky_stages(ops: &[FrameOp]) -> Vec<(usize, u8)> {
+    let mut out: Vec<(usize, u8)> = Vec::new();
+    for (i, op) in ops.iter().enumerate() {
+        let FrameOp::Stage { slot, stage } = op else { continue };
+        if !before_transparents(slot.slot) || stage.pass() != Some(Pass::Sky) || !stage.mirrors() {
+            continue;
+        }
+        match out.iter_mut().find(|(_, v)| *v == slot.view) {
+            Some(last) => last.0 = i,
+            None => out.push((i, slot.view)),
+        }
+    }
+    out
+}
+
+/// Logs once, the first frame the 3D sky's bodies draw, where they go in
+/// each view: the stage they follow and the view's stages after it up to
+/// the air, which lie over them (the fog's among them). The fog quad's
+/// colour is logged by its own stage.
+fn note_order(ops: &[FrameOp], skies: &[(usize, u8)], anchors: &[(usize, u8)]) {
+    static ONCE: std::sync::Once = std::sync::Once::new();
+    ONCE.call_once(|| {
+        let name = |i: usize| match &ops[i] {
+            FrameOp::Stage { stage, .. } => format!("{} ({:?})", stage.name(), stage.pass()),
+            _ => String::from("?"),
+        };
+        for &(anchor, view) in anchors {
+            match skies.iter().find(|(_, v)| *v == view) {
+                Some(&(sky, _)) => {
+                    let over: Vec<String> = (sky + 1..=anchor)
+                        .filter(|&i| matches!(&ops[i], FrameOp::Stage { slot, .. } if slot.view == view))
+                        .map(name)
+                        .collect();
+                    logging::info!(
+                        target: "sky_bodies",
+                        "3D sky: view {view}'s bodies draw after op {sky} {}; over them before the air: [{}]",
+                        name(sky),
+                        over.join(", ")
+                    );
+                }
+                None => logging::info!(
+                    target: "sky_bodies",
+                    "3D sky: view {view} has no sky stage this frame; its bodies draw with the air after op {anchor} {}, over every fog",
+                    name(anchor)
+                ),
+            }
+        }
+    });
 }
 
 /// The chosen lights of game view `view` (Vibey lighting's choice,
@@ -59,6 +119,11 @@ pub(crate) fn plan(ops: &[FrameOp], cameras: &Cameras, scene: &Arc<FrameScene>, 
     if anchors.is_empty() {
         return Vec::new();
     }
+    let bodies = !crate::sky_bodies::drawn().is_empty();
+    let skies = if bodies { sky_stages(ops) } else { Vec::new() };
+    if bodies {
+        note_order(ops, &skies, &anchors);
+    }
     let choice = crate::light_choice::choose(scene);
     let cut = scene.cut.0 != 0;
     let mut out: Vec<(usize, SlotAt, Box<dyn Stage>)> = Vec::new();
@@ -67,10 +132,24 @@ pub(crate) fn plan(ops: &[FrameOp], cameras: &Cameras, scene: &Arc<FrameScene>, 
         let Some(rect) = guest_rect(&camera) else { continue };
         let lights = if sky_only { Vec::new() } else { lights_of(scene, &choice, view) };
         let planar = cameras.view_fog(view).as_ref().and_then(crate::volumes::planar_row);
-        if !sky_only {
-            crate::volumes::note_planned(view);
+        let sky_at = skies.iter().find(|(_, v)| *v == view).map(|&(i, _)| i);
+        // The bodies after the sky, under the fog, in the frame's tint and
+        // sun (`live`) when the air draws too.
+        if let Some(at) = sky_at {
+            let early = VolumesStage { view, camera, rect, cut, lights: Vec::new(), planar, sky_only: true, live: !sky_only, early_sky: false };
+            out.push((at, SlotAt { slot: Slot::AfterLights, view }, Box::new(early)));
         }
-        out.push((index, SlotAt { slot: Slot::AfterLights, view }, Box::new(VolumesStage { view, camera, rect, cut, lights, planar, sky_only })));
+        if sky_only {
+            // No sky stage: the bodies go with the air's anchor.
+            if sky_at.is_none() {
+                let late = VolumesStage { view, camera, rect, cut, lights, planar, sky_only: true, live: false, early_sky: false };
+                out.push((index, SlotAt { slot: Slot::AfterLights, view }, Box::new(late)));
+            }
+            continue;
+        }
+        crate::volumes::note_planned(view);
+        let main = VolumesStage { view, camera, rect, cut, lights, planar, sky_only: false, live: true, early_sky: sky_at.is_some() };
+        out.push((index, SlotAt { slot: Slot::AfterLights, view }, Box::new(main)));
     }
     out
 }
@@ -87,6 +166,11 @@ struct VolumesStage {
     planar: Option<[f32; 4]>,
     /// No grid: only the 3D sky's bodies ([`crate::volumes_gpu::Volumes::encode_sky`]).
     sky_only: bool,
+    /// The sky-only stage takes the frame's tint and sun (a Lighting whose
+    /// air draws), not the level's own hour.
+    live: bool,
+    /// The bodies and the tint already drew after the sky.
+    early_sky: bool,
 }
 
 impl Stage for VolumesStage {
@@ -121,12 +205,13 @@ impl Stage for VolumesStage {
             cut: self.cut,
             lights: &self.lights,
             planar: self.planar,
+            early_sky: self.early_sky,
         };
         // The blocks are staged in the submission's upload ring and copied
         // in by the commands, ahead of the passes.
         let stage = |bytes: &[u8]| t.uploads.stage(&t.device, &t.queue, bytes);
         if self.sky_only {
-            let Some(commands) = volumes.encode_sky(&t.device, &work, &stage) else {
+            let Some(commands) = volumes.encode_sky(&t.device, &work, &stage, self.live) else {
                 return StageWork::Encoded(nothing());
             };
             return StageWork::Encoded(ExternalEncoded { ranges: 0, draws: 2, passes: 1, commands });
@@ -154,6 +239,48 @@ mod tests {
 
     fn stage(slot: Slot, view: u8) -> FrameOp {
         FrameOp::Stage { slot: SlotAt { slot, view }, stage: Box::new(Plain) }
+    }
+
+    /// A stage of the sky pass; `mirrors` the sky's model (the objects'
+    /// late run), not its reflection.
+    struct Sky {
+        mirrors: bool,
+    }
+    impl Stage for Sky {
+        fn name(&self) -> &'static str {
+            "sky"
+        }
+        fn pass(&self) -> Option<Pass> {
+            Some(Pass::Sky)
+        }
+        fn mirrors(&self) -> bool {
+            self.mirrors
+        }
+        fn record(&mut self, _: &ExternalAttachments, _: &ViewInputs) -> StageWork {
+            unimplemented!("test: record")
+        }
+    }
+
+    fn sky(slot: Slot, view: u8, mirrors: bool) -> FrameOp {
+        FrameOp::Stage { slot: SlotAt { slot, view }, stage: Box::new(Sky { mirrors }) }
+    }
+
+    /// The bodies follow each view's sky model, so the fog and the rest
+    /// after it lie over them; the sky's reflection and a sky among the
+    /// transparents are not it, and a view with no sky has none.
+    #[test]
+    fn the_bodies_follow_each_views_sky() {
+        let ops = vec![
+            stage(Slot::Opaque, 0),
+            sky(Slot::AfterLights, 0, false),
+            sky(Slot::AfterLights, 0, true),
+            stage(Slot::AfterLights, 0),
+            stage(Slot::Opaque, 1),
+            sky(Slot::Transparents, 1, true),
+            stage(Slot::Opaque, 2),
+            sky(Slot::Opaque, 2, true),
+        ];
+        assert_eq!(sky_stages(&ops), [(2, 0), (7, 2)]);
     }
 
     /// The grid follows each view's last opaque or light stage, never a
