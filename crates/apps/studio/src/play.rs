@@ -1091,7 +1091,7 @@ impl Play {
                 self.launched_copy = l.map_dir.as_ref().filter(|_| document).and_then(|dir| {
                     // The checksum of the saved launch copy includes unsaved
                     // edits to the document. Later edits keep this identity.
-                    let source = scenario_edit::MapSource::file(dir.join(format!("{}.map", l.level)));
+                    let source = scenario_edit::MapSource::file(launch::launch_copy(dir, &l.level));
                     let checksum = source.open().ok()?.header().checksum;
                     Some((endpoint.clone(), app.session.world_rev(), checksum))
                 });
