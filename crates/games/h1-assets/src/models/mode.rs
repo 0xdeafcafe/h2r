@@ -109,6 +109,27 @@ pub fn h2_marker_name(h1: &str) -> String {
     h1.trim().to_ascii_lowercase().replace([' ', '-'], "_")
 }
 
+/// The region and permutation bytes a converted marker instance carries
+/// (`0x1d8f50`'s name filter, `sim_anim::markers::select`): an instance
+/// naming region `r` passes only when the object's permutation byte for
+/// `r` equals its own, and an instance of region `0xff` always passes.
+/// Halo 2's own models write `0xff` and `0xff` for a marker every variant
+/// has (V: retail `smg` markers `primary_trigger`, `flashlight`, `gun`
+/// instances are 255, 255; its per-variant ones, such as the charging
+/// handle's, name a region and permutation). A converted object has no
+/// variant to choose a permutation, so its permutation bytes are not
+/// Halo 1's: the base permutation of the base region (0, 0), where nearly
+/// every Halo 1 marker sits (V: 413 of 460 instances in the Halo 1 store),
+/// is written as `0xff, 0xff`, so the lookup finds it. Any other
+/// instance keeps its region and permutation.
+pub fn marker_filter(region: i8, permutation: i8) -> (u8, u8) {
+    if region == 0 && permutation == 0 {
+        (0xff, 0xff)
+    } else {
+        (region as u8, permutation as u8)
+    }
+}
+
 /// The extra marker groups a converted model carries: each name of
 /// [`ENGINE_MARKERS`] the model lacks but has a Halo 1 marker for (in
 /// Halo 2's form, [`h2_marker_name`]), then each grip of [`GRIP_MARKERS`]
@@ -304,8 +325,9 @@ pub fn convert_model_coloured(
                 .iter()
                 .map(|i| {
                     let mut b = Block::zeroed(MARKER_LEN);
-                    b.put_u8(0, i.region as u8)
-                        .put_u8(1, i.permutation as u8)
+                    let (region, permutation) = marker_filter(i.region, i.permutation);
+                    b.put_u8(0, region)
+                        .put_u8(1, permutation)
                         .put_u8(2, i.node as u8)
                         .put_f32s(4, &i.translation)
                         .put_f32s(0x10, &i.rotation);

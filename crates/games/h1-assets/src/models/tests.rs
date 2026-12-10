@@ -234,8 +234,12 @@ fn compare_model(src: &h1::Model, bytes: Vec<u8>, id: TagId) -> ModelDiff {
         for (j, inst) in mk.instances.iter().enumerate() {
             let e = ma + j * 0x24;
             assert_eq!(
-                [tag[e] as i8, tag[e + 1] as i8, tag[e + 2] as i8],
-                [inst.region, inst.permutation, inst.node]
+                [tag[e], tag[e + 1], tag[e + 2]],
+                [
+                    super::mode::marker_filter(inst.region, inst.permutation).0,
+                    super::mode::marker_filter(inst.region, inst.permutation).1,
+                    inst.node as u8
+                ]
             );
             for c in 0..3 {
                 assert_eq!(f32_at(e + 4 + 4 * c), inst.translation[c]);
@@ -2957,3 +2961,17 @@ fn ce_models_read_and_ce_bitmaps_are_tight_chains() {
 }
 
 mod campaign_bipeds;
+
+/// The assault rifle's markers in the Halo 1 store (`primary trigger`,
+/// `primary ejection`, `secondary ejection`, all region 0, permutation 0,
+/// node 0) are written as any region and permutation, as retail's `smg`
+/// `primary_trigger`; other instances keep theirs.
+#[test]
+fn a_base_marker_instance_passes_every_objects_name_filter() {
+    use crate::models::mode::marker_filter;
+    assert_eq!(marker_filter(0, 0), (0xff, 0xff));
+    assert_eq!(marker_filter(-1, -1), (0xff, 0xff));
+    assert_eq!(marker_filter(0, 1), (0, 1));
+    assert_eq!(marker_filter(2, 0), (2, 0));
+    assert_eq!(marker_filter(1, 2), (1, 2));
+}
