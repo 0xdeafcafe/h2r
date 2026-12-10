@@ -1034,3 +1034,20 @@ fn a_streamed_set_whose_prefix_was_written_in_memory_is_refused() {
     let set = TagSet::from_map_streamed(&mut read(source.clone())).unwrap();
     assert!(set.build_streamed(&mut Cursor::new(&source[..0x900])).is_err());
 }
+
+/// A set builds under the file size limit it names, not the cache type's:
+/// a converted Halo 1 campaign level is served from a native slot, so its
+/// limit is the native one, and a set over the limit it names is refused.
+#[test]
+fn the_file_size_limit_a_set_names_replaces_the_cache_types() {
+    let size = tiny().set.build().unwrap().0.len() as u64;
+    let mut over = tiny().set;
+    over.file_size_limit = Some(size - 1);
+    let e = over.build().err().expect("one byte over the limit it names");
+    assert!(e.to_string().contains("cache size limit"), "{e}");
+    let mut at = tiny().set;
+    at.file_size_limit = Some(size);
+    assert_eq!(at.build().unwrap().0.len() as u64, size);
+    // The cache type's limit is the default.
+    assert_eq!(tiny().set.file_size_limit, None);
+}

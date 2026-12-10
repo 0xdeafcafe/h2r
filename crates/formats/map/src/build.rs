@@ -468,6 +468,11 @@ pub struct TagSet {
     /// true). Off for a caller that checks the built size itself, to say
     /// by how much it is over.
     pub check_file_size: bool,
+    /// The file size limit [`TagSet::check_file_size`] enforces, when not
+    /// the cache type's ([`cache_size_limit`]): a converted Halo 1 campaign
+    /// level, which the engine serves from a native campaign slot, passes
+    /// [`crate::writer::NATIVE_CAMPAIGN_FILE_LIMIT`].
+    pub file_size_limit: Option<u64>,
     /// Refuse BSP regions larger than a pinned map's BSP space (default
     /// true). Pinned metadata keeps its addresses, so its base cannot move
     /// up to make room: a larger region runs into the metadata's virtual
@@ -577,6 +582,7 @@ impl TagSet {
             largest_built_first: false,
             check_tag_memory: true,
             check_file_size: true,
+            file_size_limit: None,
             check_bsp_space: true,
             relocate_groups: false,
         }
@@ -974,6 +980,7 @@ impl TagSet {
             largest_built_first: false,
             check_tag_memory: true,
             check_file_size: true,
+            file_size_limit: None,
             check_bsp_space: true,
             relocate_groups: false,
             header_template: None,
@@ -1973,7 +1980,11 @@ impl<'a> Builder<'a> {
         let metadata_at = file.len();
         file.extend_from_slice(&meta.bytes);
         let file_size = u32::try_from(file.len()).map_err(|_| Error::Limit)?;
-        if set.check_file_size && u64::from(file_size) > cache_size_limit(set.cache_type)? {
+        let limit = match set.file_size_limit {
+            Some(limit) => limit,
+            None => cache_size_limit(set.cache_type)?,
+        };
+        if set.check_file_size && u64::from(file_size) > limit {
             return Err(Error::Invalid("map exceeds the engine's cache size limit"));
         }
         debug_assert_eq!(metadata_at, index_at + index_size as usize);
