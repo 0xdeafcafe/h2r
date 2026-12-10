@@ -223,7 +223,9 @@ mod tests {
 
     #[test]
     fn no_effects_array_is_an_empty_answer() {
-        let g = FakeGuest::new();
+        let mut g = FakeGuest::new();
+        // The effects array's pointer is XBE static data, always mapped; zero means no array.
+        g.map(0x4ea93c, 4);
         assert_eq!(effect_systems(&g, &names).unwrap(), json!({"effects": []}));
     }
 }
