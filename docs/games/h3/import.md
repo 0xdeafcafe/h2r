@@ -208,11 +208,12 @@ h2 import halo3 [iso] [--map NAME]... [--data DIR] [--disc halo2.iso] [--force] 
 
 ### Console and log
 
-The code is `crates/apps/cmd-h1/src/h3_store_console.rs`. Each map prints a `tags converted in <n> s` line while its tags convert; the lightmap bundles and texture packs of every map are built after the last map's tags, so the per-map summaries print then.
+The code is `crates/apps/cmd-h1/src/h3_store_console.rs`. The shape is the Halo 1 import's ([../h1/asset-store.md](../h1/asset-store.md), "Import CLI"): one short line per map while it runs, then the losses, then the timings. Each map prints `<stem>: <n> s, new <n>, reused <n>, <n> error(s); tags converted` while its tags convert; the lightmap bundles and texture packs of every map are built after the last map's tags, so the new losses print then, under `<stem>: left out`.
 
 | Where | What |
 |---|---|
-| console, per map | one summary line (bitmaps new, reused and left out, structure tags, sounds, error count, the level's counts), then only the real losses that are new to this import: an error, a bitmap left out for no pixels, a sound loss or a refusal is printed the first time its tag and reason are met (a texture pack's loss by its reason alone, which names the map) and never again for the next map. The summary line ends `(+<n> repeated or non-loss line(s) in the log)` when lines were held back |
+| console, per map | the short line above, then (after every map's tags) only the real losses that are new to this import: an error, a bitmap left out for no pixels, a sound loss or a refusal is printed the first time its tag and reason are met (a texture pack's loss by its reason alone, which names the map) and never again for the next map. The long summary line (bitmaps new, reused and left out, structure tags, sounds, error count, the level's counts) is in the log |
+| loss summary | one line per kind with its count and up to three example tags. A kind groups entries that differ in numbers and bracketed lists, and prints the text of its first member as it was said (`Halo 3's prt3 is not Halo 2's`); a `; ` in it prints as `, ` so the line stays one line |
 | not printed | an array bitmap (Halo 2 has no texture array; the lightmap bundle reads it), a sound's channel mix-down, the `.lsnd` line saying a sound that did not convert leaves its reference out (the sound's own error is the loss), the sandbox `row` lines, the lightmap and pack lines, the HUD line and the structure and HUD losses |
 | `<data>/tags/halo3/import.log` | everything of the run, map by map under `== <stem> ==`: the summary line, each error, left-out bitmap, sound note, the lightmap and pack lines, the sandbox rows, the HUD and structure losses, the unmapped entries. A run replaces the file |
 | `--verbose` | the console prints every line of the log, repeats included |

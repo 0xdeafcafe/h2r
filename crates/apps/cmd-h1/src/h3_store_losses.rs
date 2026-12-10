@@ -89,19 +89,64 @@ fn noun(tag: &str) -> &'static str {
     }
 }
 
+/// `why` as printed for its kind: the first member's own text (its digits
+/// kept), a bracketed list shortened to `[..]`, a repeat count (` (x12)`)
+/// dropped, and `; ` made `, ` so the console, which splits a line on `; `
+/// into a block of items, leaves a kind on one line.
+pub fn shown_of(why: &str) -> String {
+    let mut out = String::new();
+    let mut depth = 0usize;
+    for c in why.chars() {
+        match c {
+            '[' => {
+                if depth == 0 {
+                    out.push_str("[..]");
+                }
+                depth += 1;
+            }
+            ']' if depth > 0 => depth -= 1,
+            _ if depth > 0 => {}
+            c => out.push(c),
+        }
+    }
+    let mut text = String::new();
+    let mut rest = out.as_str();
+    while let Some(at) = rest.find(" (x") {
+        let tail = &rest[at + 3..];
+        let digits = tail.chars().take_while(char::is_ascii_digit).count();
+        if digits > 0 && tail[digits..].starts_with(')') {
+            text.push_str(&rest[..at]);
+            rest = &tail[digits + 1..];
+        } else {
+            text.push_str(&rest[..at + 3]);
+            rest = tail;
+        }
+    }
+    text.push_str(rest);
+    let text = text.replace("; ", ", ");
+    if text.chars().count() > KIND_MAX {
+        let cut: String = text.chars().take(KIND_MAX).collect();
+        format!("{cut}...")
+    } else {
+        text
+    }
+}
+
 /// One group's lines: its kinds by count (most first), each with examples.
+/// Entries group by [`kind_of`]; a line prints the text of the kind's first
+/// member ([`shown_of`]).
 fn kinds(rows: &[(&str, &str)], out: &mut Vec<String>) {
-    let mut by: BTreeMap<String, BTreeSet<&str>> = BTreeMap::new();
+    let mut by: BTreeMap<String, (&str, BTreeSet<&str>)> = BTreeMap::new();
     for (tag, why) in rows {
-        by.entry(kind_of(why)).or_default().insert(tag);
+        by.entry(kind_of(why)).or_insert_with(|| (*why, BTreeSet::new())).1.insert(tag);
     }
     let mut v: Vec<_> = by.into_iter().collect();
-    v.sort_by(|a, b| b.1.len().cmp(&a.1.len()).then_with(|| a.0.cmp(&b.0)));
+    v.sort_by(|a, b| b.1.1.len().cmp(&a.1.1.len()).then_with(|| a.0.cmp(&b.0)));
     let more = v.len().saturating_sub(MAX_KINDS);
-    for (kind, tags) in v.into_iter().take(MAX_KINDS) {
+    for (_, (first, tags)) in v.into_iter().take(MAX_KINDS) {
         let eg: Vec<&str> = tags.iter().copied().filter(|t| !t.is_empty()).take(EXAMPLES).collect();
         let eg = if eg.is_empty() { String::new() } else { format!(": e.g. {}", eg.join(", ")) };
-        out.push(format!("  {kind} ({}){eg}", tags.len()));
+        out.push(format!("  {} ({}){eg}", shown_of(first), tags.len()));
     }
     if more > 0 {
         out.push(format!("  ... and {more} more kind(s); see the full list"));

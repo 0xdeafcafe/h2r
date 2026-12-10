@@ -126,7 +126,22 @@ V: every multiplayer map on the disc holds these tags (`scripts/h3-sandbox-inven
 
 ## Rules and limits
 
-Named losses (`Graph::losses`, counted): sound and effect references and events, dialogue events, object-space parent nodes, foot tracking, foot markers and mode foot defaults, Halo 3's frame event type 11 (`left_back_foot`), playback bit 7 (`force_weapon_ik_on`), node `z_position`, inherited graphs (a mode tree action, overlay, damage or transition entry that names one is written as no animation, graph and animation -1, counted: `animation::own_ref`; Halo 2 resolves graph k through the inheritance list the converted graph does not carry, and retail faults on a missing parent graph), suspension entries and object overlays that name another graph, additional node data.
+Named losses (`Graph::losses`, counted): sound and effect references and events, dialogue events, object-space parent nodes, foot tracking, foot markers and mode foot defaults, Halo 3's frame event type 11 (`left_back_foot`), playback bit 7 (`force_weapon_ik_on`), node `z_position`, inheritance (a mode tree entry whose inherited clip cannot be carried is written as no animation, graph and animation -1, counted; see "Inherited graphs"), inheritance flags and root z offsets, suspension entries and object overlays that name another graph, additional node data.
+
+### Inherited graphs
+
+A graph's `inheritance_list` names parent graphs, and a mode tree entry's graph index `k >= 0` picks list entry `k` (`animation::own_ref`: graph -1 is this graph, 0 is this graph only when the list is empty). Halo 2 resolves such an entry through a list the converted graph does not carry, and retail faults on a missing parent graph. The Elite's `dervish` graph holds almost no clips of its own (about 1600 mode tree entries into its two parents), so Halo 2's `unit_add_weapon` (`0xcd0c0` -> `0xcd6a0` -> `0x10fcd0`), which asks the unit's graph for `idle` of the weapon's mode, class and type, found none and refused every weapon.
+
+The converter flattens it (`animation::flatten`, called at the end of `read`):
+
+| Step | Rule |
+|---|---|
+| Parent | each entry's graph is read once, itself flattened (`read_in`); a graph already being read is a cycle and is refused (`inheritance cycles`) |
+| Nodes | a parent node goes to the child node of the same name; else to the entry's `node_map[parent node]` when the map has one per parent node; else its channels are dropped (`inherited animation channels on nodes the child lacks`). A child node the parent does not drive keeps its rest pose (`remap_clip`) |
+| Clips | only animations the mode tree names are appended, with the animations they link to (`parent`, `next`) and the blend screens they use; each is encoded once to test the animation cache limit and the `i16` index limit, and one over is a named loss |
+| Entries | each inherited `(graph, animation)` is rewritten to graph -1 and the appended index; one that cannot be carried is -1/-1 and counted |
+
+The entry's `inheritance_flags` and `root_z_offset` are not applied (named loss when set). Tests: `an_inherited_entry_resolves_to_an_appended_clip_with_nodes_remapped_by_name`, `an_entry_into_a_graph_that_cannot_be_read_is_no_animation_and_counted`, `an_inheritance_cycle_is_guarded`, `a_node_the_names_miss_goes_where_the_entry_map_puts_it`, and on the disc `disc_elite_graph_has_its_rifle_idle` (`dervish` has a combat `rifle` `idle` that resolves to an animation).
 
 ### Vehicle overlays
 

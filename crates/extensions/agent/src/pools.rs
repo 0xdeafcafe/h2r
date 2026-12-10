@@ -73,11 +73,12 @@ pub fn install(agent: &Agent) {
     });
     agent.add_game_method("world.effect_systems", Access::Read, |_, ctx| {
         let mut v = ctx.with_guest(|m| {
-            crate::effect_systems::effect_systems(m, &sim_bridge::tag_names::path_of)
+            crate::effect_systems::effect_systems_with(m, &sim_bridge::tag_names::path_of, &engine::sim_anim::markers::seen::rows())
                 .map_err(|e| agent_proto::RpcError::new(agent_proto::code::UNAVAILABLE, format!("reading effects at {:#x}", e.addr)))
         })?;
         v["at"] = json!(ctx.at);
         v["marker_lookups"] = crate::effect_systems::lookups(&engine::sim_anim::markers::seen::rows());
+        v["location_changes"] = crate::effect_systems::location_changes(&engine::sim_anim::markers::seen::changes());
         Ok(v)
     });
     agent.add_game_method("object.markers", Access::Read, |p, ctx| {

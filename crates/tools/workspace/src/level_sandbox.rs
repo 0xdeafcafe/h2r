@@ -662,6 +662,9 @@ pub fn build_file(
     )
     .map_err(|e| fail(&e))?;
     let (mut tagset, tags_built, closure_tags) = if skeleton {
+        // A retail level's globals keep their place and size: the player
+        // numbers go in a tag of their own.
+        roots.extend(src.player_numbers_apart());
         // The plain tags, to tell which the swaps changed.
         let mut plain = open().map_err(|e| fail(&e))?;
         let map = map::Map::from_reader(std::io::Cursor::new(retail)).map_err(|e| fail(&e))?;

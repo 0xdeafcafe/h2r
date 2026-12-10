@@ -356,6 +356,15 @@ pub trait BipedHost {
         None
     }
 
+    /// What the nearest surface along the ray from `start` by `delta` is: the
+    /// level's structure or an object (its handle). A diagnostic of the
+    /// slide's hits ([`step_host::Slide`]); `None` for a miss or a host that
+    /// cannot tell.
+    async fn step_source(&mut self, start: [f32; 3], delta: [f32; 3]) -> Option<step_host::HitSource> {
+        let _ = (start, delta);
+        None
+    }
+
     /// Whether [`Self::step_surface_near`] answers: the host can sweep a
     /// sphere against the level's structure and objects. A host that cannot
     /// leaves the move on [`Self::step_ray`] alone.
@@ -501,6 +510,8 @@ pub(crate) mod fake {
         /// Answers by clip reference; they win over `sample`.
         pub(crate) samples: HashMap<u32, [u32; 3]>,
         pub(crate) sampled: Vec<[u32; 2]>,
+        /// The source queries the fake answered (as a structure hit).
+        pub(crate) sourced: usize,
         /// The bipeds [`Fake::biped`] made.
         bodies: Vec<u32>,
         /// The stores the fake holds for a registered step.
@@ -804,6 +815,10 @@ pub(crate) mod fake {
                 }
             }
             best.map(|(p, _)| p)
+        }
+        async fn step_source(&mut self, _: [f32; 3], _: [f32; 3]) -> Option<super::step_host::HitSource> {
+            self.sourced += 1;
+            Some(super::step_host::HitSource::Structure)
         }
         async fn step_root_motion(&mut self, _: u32) -> Option<[f32; 3]> {
             self.root

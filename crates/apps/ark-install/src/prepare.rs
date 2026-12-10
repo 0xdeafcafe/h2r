@@ -86,14 +86,11 @@ pub fn summary(out: &Converted, offs: bool) -> Vec<String> {
             None => format!("{} item {}: {}", f.package, f.item, f.why),
         });
     }
-    for s in &out.skipped {
-        lines.push(format!(
-            "{} item {}: the {} converter is switched off for this run",
-            s.package, s.item, s.converter
-        ));
-    }
+    // `out.skipped` (an item whose converter is switched off for this run)
+    // is not said: the player chose the switch, and the maps it covers are
+    // not in the counts below.
     if !out.ran.is_empty() || out.held > 0 || out.not_retried > 0 {
-        let mut line = format!("{} converted, {} up to date", out.ran.len(), out.held);
+        let mut line = format!("{} map(s) converted, {} already up to date", out.ran.len(), out.held);
         if out.not_retried > 0 {
             line += &format!(
                 ", {} failed before and not tried again (--force tries)",
@@ -135,7 +132,7 @@ mod tests {
         let with = summary(&out, true);
         assert_eq!(with[0], "map-pack is off: no Map Pack disc");
         assert_eq!(with[1], "halo1 item 0 b30: invented");
-        assert_eq!(with[2], "1 converted, 2 up to date");
+        assert_eq!(with[2], "1 map(s) converted, 2 already up to date");
         assert_eq!(summary(&out, false).len(), 2);
     }
 }

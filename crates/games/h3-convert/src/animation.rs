@@ -340,8 +340,22 @@ fn ik<R: Read + Seek>(m: &H3Map<R>, s: &Struct, name: &str) -> Result<Vec<(Strin
         .collect()
 }
 
-/// Reads the graph `id` of `set`, every animation decoded.
+/// Reads the graph `id` of `set`, every animation decoded and every
+/// inherited animation the mode tree names appended ([`flatten`]).
 pub fn read<R: Read + Seek>(set: &mut MapSet<R>, id: H3Id) -> Result<Graph> {
+    read_in(set, id, &mut Vec::new())
+}
+
+/// [`read`] with the graphs being read above this one (an inheritance
+/// cycle is refused where it closes).
+fn read_in<R: Read + Seek>(set: &mut MapSet<R>, id: H3Id, stack: &mut Vec<H3Id>) -> Result<Graph> {
+    stack.push(id);
+    let g = read_graph(set, id, stack);
+    stack.pop();
+    g
+}
+
+fn read_graph<R: Read + Seek>(set: &mut MapSet<R>, id: H3Id, stack: &mut Vec<H3Id>) -> Result<Graph> {
     let path = set
         .main
         .tag_name(id)
@@ -388,7 +402,16 @@ pub fn read<R: Read + Seek>(set: &mut MapSet<R>, id: H3Id) -> Result<Graph> {
     lose("sound references", block(r, "sound_references")?.len());
     lose("effect references", block(r, "effect_references")?.len());
     lose("foot markers", block(r, "foot_markers")?.len());
-    lose("inherited graphs", block(r, "inheritance_list")?.len());
+    let mut entries = Vec::new();
+    for e in block(r, "inheritance_list")? {
+        let id = e.tag_ref("inherited_graph").map(|t| t.datum).filter(|d| !d.is_none());
+        let map = block(e, "node_map")?.iter().map(|n| int(n, "local_node").map(|v| v as i16)).collect::<Result<Vec<_>>>()?;
+        lose(
+            "inheritance flags and root z offsets (an inherited clip's root is carried as it is)",
+            usize::from(int(e, "inheritance_flags")? != 0 || float(e, "root_z_offset")? != 0.0),
+        );
+        entries.push(Inherit { id, map });
+    }
     lose("additional node data entries", block(r, "additional_node_data")?.len());
 
     let mut members: Vec<(usize, usize)> = Vec::new();
@@ -506,42 +529,6 @@ pub fn read<R: Read + Seek>(set: &mut MapSet<R>, id: H3Id) -> Result<Graph> {
         g.modes.push(Mode { label: sid(m, md, "label")?, classes, ik: ik(m, md, "mode_ik")? });
     }
     let animation_count = g.animations.len();
-    let inherits = block(r, "inheritance_list")?.len();
-    for mode in &mut g.modes {
-        for class in &mut mode.classes {
-            for ty in &mut class.types {
-                for a in ty.actions.iter_mut().chain(ty.overlays.iter_mut()) {
-                    match own_ref(a.graph, a.animation, inherits) {
-                        Some(r) => (a.graph, a.animation) = r,
-                        None => {
-                            (a.graph, a.animation) = (-1, -1);
-                            lose("mode tree entries of an inherited graph (no animation)", 1);
-                        }
-                    }
-                }
-                for d in &mut ty.damage {
-                    for (graph, animation) in d.directions.iter_mut().flatten() {
-                        match own_ref(*graph, *animation, inherits) {
-                            Some(r) => (*graph, *animation) = r,
-                            None => {
-                                (*graph, *animation) = (-1, -1);
-                                lose("mode tree entries of an inherited graph (no animation)", 1);
-                            }
-                        }
-                    }
-                }
-                for d in ty.transitions.iter_mut().flat_map(|t| t.destinations.iter_mut()) {
-                    match own_ref(d.graph, d.animation, inherits) {
-                        Some(r) => (d.graph, d.animation) = r,
-                        None => {
-                            (d.graph, d.animation) = (-1, -1);
-                            lose("mode tree entries of an inherited graph (no animation)", 1);
-                        }
-                    }
-                }
-            }
-        }
-    }
     for e in block(r, "vehicle_suspension")? {
         let x = Suspension {
             label: sid(m, e, "label")?,
@@ -612,11 +599,254 @@ pub fn read<R: Read + Seek>(set: &mut MapSet<R>, id: H3Id) -> Result<Graph> {
                     a.clip.frames
                 )));
             }
-            a.clip = decode_member(&blob.header, &blob.data, nodes, frames, &what)?;
+            match decode_member(&blob.header, &blob.data, nodes, frames, &what) {
+                Ok(clip) => a.clip = clip,
+                // A clip of a codec not carried (uncompressed or pill data:
+                // the morph clips) is named and left at the rest pose; the
+                // graph's other clips (an inherited graph's weapon idles)
+                // still convert.
+                Err(Error::Unsupported(_)) => {
+                    lose("clips of uncompressed or pill data (left at the rest pose)", 1);
+                    a.clip.movement.clear();
+                    a.frame_info = 0;
+                }
+                Err(e) => return Err(e),
+            }
         }
     }
+    flatten(&mut |id: H3Id, stack: &mut Vec<H3Id>| read_in(set, id, stack), &mut g, entries, stack, &mut lose)?;
     g.losses = losses.into_iter().map(|(what, n)| format!("{n} {what}")).collect();
     Ok(g)
+}
+
+/// One inheritance list entry: the inherited graph, if it names one, and
+/// its node map (the child's node for each of the parent's).
+pub struct Inherit {
+    pub id: Option<H3Id>,
+    pub map: Vec<i16>,
+}
+
+/// An inherited graph read, with each of its nodes' place in the child.
+struct Parent {
+    graph: Graph,
+    nodes: Vec<Option<usize>>,
+}
+
+struct Flatten {
+    entries: Vec<Inherit>,
+    /// Per entry: not read yet, read and failed, read.
+    parents: Vec<Option<Option<Parent>>>,
+    /// `(entry, animation)` of a parent -> its index here, if it was kept.
+    added: BTreeMap<(usize, usize), Option<i16>>,
+}
+
+pub type Lose<'a> = &'a mut dyn FnMut(&'static str, usize);
+/// Reads an inherited graph, given the graphs being read above it.
+pub type Load<'a> = &'a mut dyn FnMut(H3Id, &mut Vec<H3Id>) -> Result<Graph>;
+
+/// The graph and animation of every mode tree entry.
+fn visit(modes: &mut [Mode], f: &mut dyn FnMut(&mut i16, &mut i16)) {
+    for ty in modes.iter_mut().flat_map(|m| m.classes.iter_mut()).flat_map(|c| c.types.iter_mut()) {
+        for a in ty.actions.iter_mut().chain(ty.overlays.iter_mut()) {
+            f(&mut a.graph, &mut a.animation);
+        }
+        for (graph, animation) in ty.damage.iter_mut().flat_map(|d| d.directions.iter_mut().flatten()) {
+            f(graph, animation);
+        }
+        for d in ty.transitions.iter_mut().flat_map(|t| t.destinations.iter_mut()) {
+            f(&mut d.graph, &mut d.animation);
+        }
+    }
+}
+
+/// Points every mode tree entry at an animation of this graph. An entry
+/// into an inherited graph names the inherited graph's animation, which is
+/// appended here (nodes mapped onto this skeleton by name, then by the
+/// entry's node map) with the animations it links to; Halo 2 resolves such
+/// a clip through a list the converted graph does not carry. An entry that
+/// cannot be carried is written as no animation and counted.
+pub fn flatten(
+    load: Load<'_>,
+    g: &mut Graph,
+    entries: Vec<Inherit>,
+    stack: &mut Vec<H3Id>,
+    lose: Lose<'_>,
+) -> Result<()> {
+    let inherits = entries.len();
+    let mut modes = std::mem::take(&mut g.modes);
+    let mut wanted: Vec<(i16, i16)> = Vec::new();
+    visit(&mut modes, &mut |graph, animation| {
+        if own_ref(*graph, *animation, inherits).is_none() && *animation >= 0 && !wanted.contains(&(*graph, *animation)) {
+            wanted.push((*graph, *animation));
+        }
+    });
+    let mut f = Flatten { parents: entries.iter().map(|_| None).collect(), entries, added: BTreeMap::new() };
+    let mut resolved: BTreeMap<(i16, i16), Option<i16>> = BTreeMap::new();
+    for (graph, animation) in wanted {
+        let at = usize::try_from(graph).ok().filter(|&k| k < inherits);
+        let now = at.and_then(|k| pull(load, g, &mut f, stack, k, animation as usize, lose));
+        resolved.insert((graph, animation), now);
+    }
+    visit(&mut modes, &mut |graph, animation| match own_ref(*graph, *animation, inherits) {
+        Some(r) => (*graph, *animation) = r,
+        None => {
+            let now = resolved.get(&(*graph, *animation)).copied().flatten();
+            if now.is_none() && *animation >= 0 {
+                lose("mode tree entries of an inherited graph (no animation)", 1);
+            }
+            (*graph, *animation) = (-1, now.unwrap_or(-1));
+        }
+    });
+    g.modes = modes;
+    Ok(())
+}
+
+/// Reads inherited graph `k` once and maps its nodes onto `g`'s by name
+/// (else by the entry's node map); `None` where it cannot be had.
+fn parent<'a>(
+    load: Load<'_>,
+    g: &Graph,
+    f: &'a mut Flatten,
+    stack: &mut Vec<H3Id>,
+    k: usize,
+    lose: Lose<'_>,
+) -> Option<&'a Parent> {
+    if f.parents[k].is_none() {
+        let got = match f.entries[k].id {
+            None => {
+                lose("inherited graphs that name no tag", 1);
+                None
+            }
+            Some(id) if stack.contains(&id) => {
+                lose("inheritance cycles", 1);
+                None
+            }
+            Some(id) => match load(id, stack) {
+                Ok(p) => {
+                    let map = &f.entries[k].map;
+                    let usable = map.len() == p.nodes.len();
+                    let nodes = p
+                        .nodes
+                        .iter()
+                        .enumerate()
+                        .map(|(n, node)| {
+                            g.nodes.iter().position(|c| c.name == node.name).or_else(|| {
+                                usable.then(|| map[n]).and_then(|m| usize::try_from(m).ok()).filter(|&m| m < g.nodes.len())
+                            })
+                        })
+                        .collect();
+                    Some(Parent { graph: p, nodes })
+                }
+                Err(_) => {
+                    lose("inherited graphs that could not be read", 1);
+                    None
+                }
+            },
+        };
+        f.parents[k] = Some(got);
+    }
+    f.parents[k].as_ref().and_then(Option::as_ref)
+}
+
+/// Appends animation `j` of inherited graph `k` to `g` (once) and the
+/// animations it links to; its index in `g`.
+fn pull(
+    load: Load<'_>,
+    g: &mut Graph,
+    f: &mut Flatten,
+    stack: &mut Vec<H3Id>,
+    k: usize,
+    j: usize,
+    lose: Lose<'_>,
+) -> Option<i16> {
+    if let Some(&at) = f.added.get(&(k, j)) {
+        return at;
+    }
+    let (mut anim, screen) = {
+        let p = parent(load, g, f, stack, k, lose)?;
+        let Some(a) = p.graph.animations.get(j) else {
+            lose("mode tree entries past an inherited graph's animations", 1);
+            return None;
+        };
+        let mut anim = a.clone();
+        let (clip, dropped) = remap_clip(&a.clip, &p.nodes, g.nodes.len());
+        lose("inherited animation channels on nodes the child lacks", dropped);
+        anim.clip = clip;
+        (anim, a.screen.map(|s| p.graph.screens[usize::from(s)].clone()))
+    };
+    let screen = match screen {
+        None => None,
+        Some(s) => match g.screens.iter().position(|x| *x == s) {
+            Some(i) => Some(i as u8),
+            None if g.screens.len() < 255 => {
+                g.screens.push(s);
+                Some(g.screens.len() as u8 - 1)
+            }
+            None => {
+                lose("inherited animations over 255 blend screens", 1);
+                f.added.insert((k, j), None);
+                return None;
+            }
+        },
+    };
+    anim.screen = screen;
+    if let Some(own) = g.animations.iter().find(|a| a.node_list_checksum != 0) {
+        anim.node_list_checksum = own.node_list_checksum;
+    }
+    let what = format!("{}: inherited {}", g.path, anim.name);
+    match encode(&anim.clip, anim.screen.is_some(), &what) {
+        Ok((blob, ..)) if blob.len() <= ANIMATION_CACHE_MIN && g.animations.len() < i16::MAX as usize => {}
+        Ok(_) => {
+            lose("inherited animations over the animation cache or the 32767 limit", 1);
+            f.added.insert((k, j), None);
+            return None;
+        }
+        Err(_) => {
+            lose("inherited animations that could not be written", 1);
+            f.added.insert((k, j), None);
+            return None;
+        }
+    }
+    let (link_parent, link_next) = (anim.parent, anim.next);
+    anim.parent = -1;
+    anim.next = -1;
+    let index = g.animations.len();
+    g.animations.push(anim);
+    f.added.insert((k, j), Some(index as i16));
+    let mut link = |l: i16| usize::try_from(l).ok().and_then(|l| pull(load, g, f, stack, k, l, lose)).unwrap_or(-1);
+    let (p, n) = (link(link_parent), link(link_next));
+    g.animations[index].parent = p;
+    g.animations[index].next = n;
+    Some(index as i16)
+}
+
+/// A clip with each channel moved to its node's place (`nodes[n]`) in a
+/// skeleton of `count` nodes, and the number of channels with none. A node
+/// the clip does not drive stays at its rest pose.
+pub fn remap_clip(clip: &Clip, nodes: &[Option<usize>], count: usize) -> (Clip, usize) {
+    let mut dropped = 0;
+    let mut stream = |s: &Option<Stream>| {
+        s.as_ref().map(|s| {
+            let mut out = Stream { codec: s.codec, ..Stream::default() };
+            for k in 0..3 {
+                let mut pairs: Vec<(usize, &Vec<[f32; 4]>)> = Vec::new();
+                for (rank, &n) in s.channels[k].iter().enumerate() {
+                    match nodes.get(n).copied().flatten() {
+                        Some(m) => pairs.push((m, &s.values[k][rank])),
+                        None => dropped += 1,
+                    }
+                }
+                pairs.sort_by_key(|p| p.0);
+                pairs.dedup_by_key(|p| p.0);
+                out.channels[k] = pairs.iter().map(|p| p.0).collect();
+                out.values[k] = pairs.iter().map(|p| p.1.clone()).collect();
+            }
+            out
+        })
+    };
+    let static_stream = stream(&clip.static_stream);
+    let animated_stream = stream(&clip.animated_stream);
+    (Clip { frames: clip.frames, nodes: count, static_stream, animated_stream, movement: clip.movement.clone() }, dropped)
 }
 
 /// A group member's size fields and blob.

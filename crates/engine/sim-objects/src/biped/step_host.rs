@@ -56,6 +56,40 @@ pub const FLOOR: f32 = 0.866_025_4;
 const JUMP_REQUEST: u32 = 1 << 1;
 const CROUCH_REQUEST: u32 = 1 << 23;
 
+/// The captures that want each slide hit's source: [`Classifying`] holds one
+/// for as long as it lives.
+static CLASSIFYING: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+
+/// Held by a `probe.move` capture for its ticks: while any is alive the
+/// step names the source of each surface a slide meets ([`Slide`]); with
+/// none, it makes no ray call for it.
+pub struct Classifying(());
+
+impl Classifying {
+    pub fn start() -> Self {
+        CLASSIFYING.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+        Classifying(())
+    }
+}
+
+impl Drop for Classifying {
+    fn drop(&mut self) {
+        CLASSIFYING.fetch_sub(1, std::sync::atomic::Ordering::SeqCst);
+    }
+}
+
+fn classifying() -> bool {
+    CLASSIFYING.load(std::sync::atomic::Ordering::SeqCst) > 0
+}
+
+/// What a surface belongs to: the level's structure, or an object (its
+/// handle).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum HitSource {
+    Structure,
+    Object(u32),
+}
+
 /// A ray's nearest hit in the collision world.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct RayHit {
@@ -190,6 +224,10 @@ pub fn pill_of(bipd: &Bipd, origin: [f32; 3], crouch: f32) -> Pill {
 const LOOK: f32 = 0.25;
 /// The gap at which a sphere counts as touching what it swept into.
 const TOUCH: f32 = 2e-3;
+/// How far inside a surface a sphere's centre may be for the surface to
+/// stop it ([`sweep_sphere`]): a resting pill is [`pill::SKIN`] off its
+/// faces; past this the sphere is in a body, not against a face.
+const DEEP: f32 = 0.03;
 /// How far under its feet the ground probe looks for a floor ([`prepare`]).
 /// A sweep stops a pill up to [`TOUCH`] short of a surface and the slide
 /// leaves [`pill::SKIN`], so a probe of only [`pill::TOUCH`] misses a pill
@@ -197,6 +235,9 @@ const TOUCH: f32 = 2e-3;
 /// and with none kept answers unported to Halo 2's physics. Havok keeps
 /// contact points within its collision tolerance, which is wider than this.
 pub const GROUND_MARGIN: f32 = 0.02;
+/// The least approach (the cosine of the move's direction against a
+/// surface's normal) a sweep takes as a move into the surface.
+const INTO: f32 = 1e-4;
 /// The least a sweep advances along or away from a surface it touches.
 const MIN_ADVANCE: f32 = 0.05;
 /// The rounds a sweep takes before it stops advancing (a move of a metre
@@ -231,12 +272,39 @@ pub async fn sweep_sphere<H: BipedHost>(host: &mut H, start: [f32; 3], delta: [f
         let off = sub(center, point);
         let dist = length(off);
         if dist < 1e-6 {
-            // The centre is on the surface: no side to push to but back.
-            return Some(RayHit { fraction: t / len, normal: scale(dir, -1.0) });
+            // The centre is inside what the query reads (the point it gives
+            // is the centre itself): it has no side to stop the sphere on.
+            // Taking the move's own reverse as the face stopped every move
+            // of a biped whose pill started in a body, whatever the stick
+            // asked; the sphere goes on and stops at the next face it meets.
+            approaching = None;
+            if t >= len {
+                return None;
+            }
+            t = (t + MIN_ADVANCE).min(len);
+            continue;
         }
         let normal = scale(off, 1.0 / dist);
         let gap = dist - radius;
-        let into = dot(dir, normal) < 0.0;
+        if gap < -DEEP && normal[2] < 0.0 {
+            // Deep inside something above it already: the biped's own
+            // attachments (a child past the held weapon the query ignores)
+            // sit in its pill's head. Taken as a ceiling it stopped every
+            // move, the head pinned to it and the feet to the floor. A face
+            // the pill rests on is a skin away, not this deep, and a floor
+            // or a wall it is deep in still holds it (it does not fall
+            // through a slope it spawned into).
+            approaching = None;
+            if t >= len {
+                return None;
+            }
+            t = (t + MIN_ADVANCE).min(len);
+            continue;
+        }
+        // A move along a face is not into it: the slide's clip against a
+        // normal a float off unit (0.99999994) leaves a downward hair, and
+        // read as a move into the floor it stopped every walk at 0.
+        let into = dot(dir, normal) < -INTO;
         if into && gap <= TOUCH {
             return Some(RayHit { fraction: t / len, normal });
         }
@@ -329,7 +397,9 @@ pub async fn slide<H: BipedHost>(host: &mut H, pill: &Pill, delta: [f32; 3]) -> 
     let mut left = delta;
     let mut hits = Vec::new();
     for _ in 0..pill::SLIDES {
-        if left == [0.0; 3] {
+        // A remainder of float noise (a move all into a face) moves nothing,
+        // and swept it meets the faces the pill rests on from any side.
+        if length(left) < 1e-6 {
             break;
         }
         let Some(hit) = nearest(host, hulls.as_deref().map(Vec::as_slice), &at, left).await else {
@@ -580,15 +650,26 @@ pub async fn finish<H: BipedHost>(host: &mut H, object: u32, prepared: &Prepared
                 velocity = sub(velocity, scale(hit.normal, into));
             }
         }
+        // What each surface is (a diagnostic: a ray from a sphere's centre
+        // toward the surface it met), for every hit: a move that is not cut
+        // short met its ground too. Only while a `probe.move` capture runs
+        // ([`Classifying`]): it costs guest ray calls.
+        let classify = classifying();
+        let mut hits = Vec::with_capacity(moved.hits.len());
+        for hit in &moved.hits {
+            let mut source = None;
+            let reach = scale(hit.normal, -(pill.radius + 0.05));
+            for centre in [pill.bottom, pill.top].into_iter().filter(|_| classify) {
+                source = host.step_source(centre, reach).await;
+                if source.is_some() {
+                    break;
+                }
+            }
+            hits.push(SlideHit { normal: hit.normal, fraction: hit.fraction, source });
+        }
         note_slide(
             object,
-            Slide {
-                delta,
-                travelled,
-                hits: moved.hits.iter().map(|h| (h.normal, h.fraction)).collect(),
-                velocity_in: after.velocity,
-                velocity_out: velocity,
-            },
+            Slide { delta, travelled, hits, velocity_in: after.velocity, velocity_out: velocity },
         );
         let up = after.up;
         let lands = moved.hits.iter().any(|h| dot(h.normal, up) >= FLOOR);
@@ -611,6 +692,11 @@ pub async fn finish<H: BipedHost>(host: &mut H, object: u32, prepared: &Prepared
         host.write32(still.wrapping_add(4 * i), 0);
     }
     host.clamp_velocity(object, still).await;
+    // The sync writes its zero to the object's velocity too: the step's goes
+    // back, which `run` hands the post update ([`mark_stepped_at`]). Without
+    // it each tick began at rest, and a walk never passed one tick's
+    // acceleration (a crawl) and a jump never left the ground.
+    set_core(host, object, ObjectCore::VELOCITY, velocity);
 }
 
 /// The step's view of the host for one tick: the object's motion read from
@@ -745,9 +831,18 @@ pub fn take_stepped_at(object: u32) -> Option<([f32; 3], Option<[f32; 3]>)> {
 pub struct Slide {
     pub delta: [f32; 3],
     pub travelled: [f32; 3],
-    pub hits: Vec<([f32; 3], f32)>,
+    pub hits: Vec<SlideHit>,
     pub velocity_in: [f32; 3],
     pub velocity_out: [f32; 3],
+}
+
+/// A surface a slide met: its normal, the fraction of the move, and what it
+/// belongs to.
+#[derive(Clone, Debug, PartialEq)]
+pub struct SlideHit {
+    pub normal: [f32; 3],
+    pub fraction: f32,
+    pub source: Option<HitSource>,
 }
 
 #[cfg(not(test))]
@@ -802,6 +897,55 @@ fn with_placed<R>(f: impl FnOnce(&mut Vec<(u32, [f32; 3])>) -> R) -> R {
     }
 }
 
+/// The velocity each stepped biped's last step left it with.
+#[cfg(not(test))]
+static KEPT: std::sync::Mutex<Vec<(u32, [f32; 3])>> = std::sync::Mutex::new(Vec::new());
+
+fn with_kept<R>(f: impl FnOnce(&mut Vec<(u32, [f32; 3])>) -> R) -> R {
+    #[cfg(not(test))]
+    {
+        f(&mut KEPT.lock().unwrap_or_else(|e| e.into_inner()))
+    }
+    #[cfg(test)]
+    {
+        thread_local!(static LOCAL: std::cell::RefCell<Vec<(u32, [f32; 3])>> = const { std::cell::RefCell::new(Vec::new()) });
+        LOCAL.with(|s| f(&mut s.borrow_mut()))
+    }
+}
+
+/// Remembers the velocity `object`'s step left it with (`Some`) or forgets it.
+fn note_velocity(object: u32, velocity: Option<[f32; 3]>) {
+    with_kept(|s| {
+        s.retain(|(o, _)| *o != object);
+        if let Some(v) = velocity {
+            s.push((object, v));
+        }
+    });
+}
+
+/// The most horizontal speed the world's step leaves a stepped biped with
+/// for the step's own velocity to be taken back ([`keep_velocity`]).
+const AT_REST: f32 = 0.01;
+
+/// Gives a stepped biped back the velocity its last step left when the
+/// world's step since left it at rest or popped it straight up. Halo 2's
+/// character physics component sits still (the step syncs it at zero) and
+/// Havok's world step copies its velocity, zero or a depenetration pop, over
+/// the object's: each tick then began at rest, a walk never passed one
+/// tick's acceleration and a jump never left the ground. A velocity
+/// something else gave the biped (an explosion's push, a vehicle) has a
+/// horizontal part and stands.
+pub(crate) fn keep_velocity<H: BipedHost>(host: &mut H, object: u32) {
+    let Some(kept) = with_kept(|s| s.iter().find(|(o, _)| *o == object).map(|(_, v)| *v)) else { return };
+    let now = core(host, object, ObjectCore::VELOCITY);
+    let up = core(host, object, ObjectCore::UP);
+    let along = dot(now, up);
+    let across = sub(now, scale(up, along));
+    if length(across) <= AT_REST && along >= -AT_REST {
+        set_core(host, object, ObjectCore::VELOCITY, kept);
+    }
+}
+
 /// Remembers where `object`'s step left it (`Some`) or forgets it.
 fn note_placed(object: u32, position: Option<[f32; 3]>) {
     with_placed(|s| {
@@ -843,6 +987,7 @@ pub(crate) async fn run<H: BipedHost>(
     table: Option<crate::steps::MovementTable>,
 ) -> bool {
     undo_lift(host, object).await;
+    keep_velocity(host, object);
     let mut prepared = prepare(host, object).await;
     if let Some(p) = prepared.as_mut() {
         p.numbers = table.zip(p.bipd.as_deref()).map(|(t, b)| Arc::new(t.applied_to(b)));
@@ -874,6 +1019,7 @@ pub(crate) async fn run<H: BipedHost>(
         ran.then(|| core(host, object, ObjectCore::POSITION)),
     );
     note_placed(object, ran.then(|| core(host, object, ObjectCore::POSITION)));
+    note_velocity(object, ran.then(|| core(host, object, ObjectCore::VELOCITY)));
     ran
 }
 
@@ -1066,6 +1212,29 @@ mod tests {
         set_unit(&mut f, o, UnitPart::THROTTLE, [1.0, 0.0, 0.0]);
         let p = block_on(prepare(&mut f, o)).expect("the fake runs a move");
         near(motion(&f, o, &p).root_motion[0], 6.0 / 30.0, 1e-6);
+    }
+
+    /// The world's step leaves a stepped biped at rest (the physics
+    /// component's zero copied over it) or popped straight up: the next step
+    /// begins from the velocity the last one left. A push with a horizontal
+    /// part stands.
+    #[test]
+    fn a_stepped_biped_keeps_its_velocity_over_the_worlds_step() {
+        let (mut f, o) = standing(0.0);
+        note_velocity(o, Some([1.0, 0.5, -0.2]));
+        set_core(&mut f, o, ObjectCore::VELOCITY, [0.0, 0.0, 0.0]);
+        keep_velocity(&mut f, o);
+        assert_eq!(core(&f, o, ObjectCore::VELOCITY), [1.0, 0.5, -0.2]);
+        set_core(&mut f, o, ObjectCore::VELOCITY, [0.0, 0.0, 1.4]);
+        keep_velocity(&mut f, o);
+        assert_eq!(core(&f, o, ObjectCore::VELOCITY), [1.0, 0.5, -0.2], "a pop up is the depenetration's");
+        set_core(&mut f, o, ObjectCore::VELOCITY, [3.0, 0.0, 1.0]);
+        keep_velocity(&mut f, o);
+        assert_eq!(core(&f, o, ObjectCore::VELOCITY), [3.0, 0.0, 1.0], "a push stands");
+        note_velocity(o, None);
+        set_core(&mut f, o, ObjectCore::VELOCITY, [0.0; 3]);
+        keep_velocity(&mut f, o);
+        assert_eq!(core(&f, o, ObjectCore::VELOCITY), [0.0; 3], "a biped no step moved is not touched");
     }
 
     #[test]
@@ -1321,9 +1490,34 @@ mod tests {
         near(slide.velocity_in[1], 0.30, 1e-3);
         near(slide.velocity_out[1], 0.30, 1e-3);
         near(slide.delta[1], 0.01, 1e-4);
-        assert!(slide.hits.iter().all(|(n, _)| n[2] > 0.9), "only the floor was met: {:?}", slide.hits);
+        assert!(slide.hits.iter().all(|h| h.normal[2] > 0.9), "only the floor was met: {:?}", slide.hits);
         let p = core(&f, o, ObjectCore::POSITION);
         near(p[1], 0.15 / 30.0 + 0.30 / 30.0, 1e-3);
+    }
+
+    #[test]
+    fn a_slide_hits_source_is_read_only_while_a_capture_holds_classifying() {
+        let walk = |f: &mut Fake, o: u32| {
+            let prepared = block_on(prepare(f, o)).unwrap();
+            let before = motion(f, o, &prepared);
+            let after = Motion { velocity: [0.0, 1.0, -0.24], ground_normal: Some([0.0, 0.0, 1.0]), ..before };
+            block_on(finish(f, o, &prepared, &before, &after));
+        };
+        let (mut f, o) = standing(pill::SKIN);
+        f.boxes = Some(vec![([-50.0, -50.0, -1.0], [50.0, 50.0, 0.0])]);
+        walk(&mut f, o);
+        assert_eq!(f.sourced, 0, "no capture: no ray call for a source");
+        assert!(last_slide(o).expect("slid").hits.iter().all(|h| h.source.is_none()));
+        {
+            let _capture = Classifying::start();
+            walk(&mut f, o);
+        }
+        assert!(f.sourced > 0, "a capture: the hits are classified");
+        let slide = last_slide(o).expect("slid");
+        assert!(!slide.hits.is_empty() && slide.hits.iter().all(|h| h.source == Some(HitSource::Structure)));
+        let asked = f.sourced;
+        walk(&mut f, o);
+        assert_eq!(f.sourced, asked, "the capture is over: no more ray calls");
     }
 
     #[test]
@@ -1457,8 +1651,13 @@ mod tests {
         assert!(!swept.hits.is_empty(), "the sphere meets the corner");
         let n = swept.hits[0].normal;
         assert!(n[0] < -0.5 && n[1] < 0.0, "pushed back and off the wall: {n:?}");
-        assert!(swept.pill.bottom[0] < 1.0, "it stopped short of the wall's plane: {}", swept.pill.bottom[0]);
-        assert!(swept.pill.bottom[0] > 0.6, "and not far short: {}", swept.pill.bottom[0]);
+        // It slides round the edge: past the wall's plane only once clear of
+        // its face (the centre a radius off the corner).
+        let b = swept.pill.bottom;
+        assert!(b[0] < 1.0 || b[1] < 0.2 - RADIUS + 1e-3, "it did not pass into the wall: {b:?}");
+        let corner = ((b[0] - 1.0).max(0.0).powi(2) + (0.2 - b[1]).max(0.0).powi(2)).sqrt();
+        assert!(b[0] < 1.0 - RADIUS + 0.01 || corner >= RADIUS - 1e-3, "kept a radius off the corner: {b:?}");
+        assert!(b[0] > 0.6, "and not stopped far short: {b:?}");
     }
 
     #[test]
@@ -1483,6 +1682,20 @@ mod tests {
         let moved = slid_over(floor, true, [0.0, 0.0, 0.0], [1.0, 0.0, 0.0]);
         assert!(moved.hits.is_empty(), "{:?}", moved.hits);
         near(moved.pill.bottom[0], 1.0, 1e-5);
+    }
+
+    #[test]
+    fn a_walk_down_into_a_floor_it_rests_on_goes_on_along_it() {
+        // A walk with gravity's pull: the floor takes the downward part and
+        // the rest goes on. Clipping against a normal a float off unit left a
+        // downward hair the sweep read as a move into the floor, stopping
+        // every slide at fraction 0 (riverworld's spawn under halo3).
+        for z in [0.0, 0.001, 0.0137, 0.31] {
+            let floor = vec![([-5.0, -5.0, -1.0], [5.0, 5.0, z])];
+            let origin = [0.3, -0.7, z + pill::SKIN];
+            let moved = slid_over(floor, true, origin, [0.0004, -0.075, -0.0156]);
+            assert!(moved.pill.bottom[1] - (origin[1] + RADIUS * 0.0) < -0.07, "z {z}: it went on: {:?} {:?}", moved.pill.bottom, moved.hits);
+        }
     }
 
     #[test]
