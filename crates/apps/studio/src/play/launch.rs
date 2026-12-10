@@ -195,6 +195,27 @@ pub(super) fn source_disc(source: &editor_core::MapSource) -> Option<PathBuf> {
         .then(|| root.to_owned())
 }
 
+/// The file stem the game opens a level by: the basename of the scenario
+/// path it is started with (`d:\maps\<basename>.map`, the VFS's key for the
+/// level). It is the level's name for a disc or campaign level; a store
+/// multiplayer level is named `halo3_guardian` and opened as `guardian`
+/// (`sandbox::StoreLevel::open_scenario`), so a copy named for the level
+/// would never be asked for and the game would serve the store's own image.
+fn served_stem(level: &boot::level_boot::Request) -> String {
+    match level.scenario.rsplit('\\').next() {
+        Some(base) if !base.is_empty() && !base.eq_ignore_ascii_case(&level.name) => base.to_owned(),
+        _ => level.name.clone(),
+    }
+}
+
+/// The play copy `write_launch_copy` wrote into `dir` for `level`: the
+/// file its marker names, else the level's own name.
+pub(super) fn launch_copy(dir: &Path, level: &str) -> PathBuf {
+    let marked = std::fs::read_to_string(dir.join("studio-package-map")).ok();
+    let stem = marked.as_deref().map(str::trim).filter(|s| !s.is_empty()).unwrap_or(level);
+    dir.join(format!("{stem}.map"))
+}
+
 /// Write the override under the file name `h2 play --level` will request.
 /// A package's served name is the document name. Its cache may still
 /// identify a launchable level after a rename. The copy is marked as the
@@ -211,8 +232,8 @@ pub(super) fn write_launch_copy(
     let (cache, scenario) = session.source_identity().ok_or("no map source")?;
     let (mut level, stem) = match find_launch_level(disc, data, document, cache, scenario)? {
         Ok(level) => {
-            write_copy(session, &level.name, dir)?;
-            let stem = level.name.clone();
+            let stem = served_stem(&level);
+            write_copy(session, &stem, dir)?;
             (level, stem)
         }
         Err(why) => (tags_launch(session, data, dir, document).ok_or(why)?, document.to_owned()),
