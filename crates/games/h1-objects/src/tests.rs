@@ -1898,9 +1898,10 @@ fn rebuilt_light_is_halo_1s_sphere_or_cone_with_its_colours() {
     assert_eq!(r.at("duration"), Some(&Val::Float(0.5)));
     assert_eq!(r.at("diffuse_colour_lower"), Some(&Val::floats(&[0.1, 0.2, 0.3])));
     assert_eq!(r.at("specular_colour_upper"), Some(&Val::floats(&[0.4, 0.5, 0.6])));
-    // The record's intensity blends these; at zero the light is never lit
+    // The record's intensity blends these by its weight, the attachment's
+    // primary scale: a light scaled to 0 is never lit, as Halo 1's is dark
     // (`sim_objects::lights::record::update`).
-    assert_eq!(r.at("intensity_bounds"), Some(&Val::floats(&[1.0, 1.0])));
+    assert_eq!(r.at("intensity_bounds"), Some(&Val::floats(&[0.0, 1.0])));
     l.cutoff_angle = 1.0;
     let r = defs::from_built(d, &crate::rebuild::light(&l).unwrap()).unwrap();
     assert_eq!(r.at("kind"), Some(&Val::Enum(2)));
