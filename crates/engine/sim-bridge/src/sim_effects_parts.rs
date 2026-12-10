@@ -482,6 +482,7 @@ async fn answer_decal(cx: Cx, i: decal::Inputs) -> EntryResult {
             let (seed, on) = drawn(i.gate(&mut fpu, read_u32(&cx, i.seed_at())?));
             cx.write(|m: &mut dyn GuestMemory| m.set_u32(i.seed_at(), seed))?;
             if !on {
+                parts().decal_gated();
                 return Ok(Ret::new(seed >> 16, POP as u16));
             }
         }
@@ -491,6 +492,7 @@ async fn answer_decal(cx: Cx, i: decal::Inputs) -> EntryResult {
     cx.write(|m: &mut dyn GuestMemory| m.set_u32(i.seed_at(), seed))?;
     let decals = read_u32(&cx, decal::DECALS)?;
     let r = cx.call(leaf(decal::CREATE, &i.create_args(value), i.create_regs(decals))).await?;
+    parts().decal_created(r.eax as u8);
     Ok(Ret::new(r.eax, POP as u16))
 }
 

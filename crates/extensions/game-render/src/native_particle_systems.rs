@@ -568,6 +568,14 @@ mod tests {
             Err("template_particle_alpha_blend_distortion"),
             "the particle folder's template, not a transparent one of that name"
         );
+        // The Halo 1 converter's maximum and premultiplied stems
+        // (`h1_convert::shad::program::glass::ParticleBlend::stem`) have no
+        // draw here: each such `prt3` is refused by name, never drawn as
+        // another blend.
+        for stem in ["particle_maximum", "particle_premultiplied", "particle_maximum_sprite_mask", "particle_premultiplied_screen_mask"] {
+            let name = format!("h1\\transparent\\{stem}");
+            assert_eq!(blend(Some(&name)).unwrap_err(), format!("template_{stem}"), "{stem}");
+        }
         assert_eq!(TEMPLATES.iter().filter(|t| t.bump).count(), 1, "only the distortion pass bump-maps");
         let a = blend(Some(&t("particle_plasma"))).unwrap_err();
         assert!(std::ptr::eq(a, blend(Some(&t("particle_plasma"))).unwrap_err()), "one name a template");
