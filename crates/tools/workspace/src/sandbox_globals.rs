@@ -549,6 +549,8 @@ pub fn merge_damage_table(matg: &mut Tree, sheet: &Tree) -> Result<usize, String
 /// element size and the offsets of an element's three references (the
 /// throwing effect, the pickup equipment, the projectile).
 pub const H3_GRENADES: u32 = 0x2f4;
+/// The extension's biped movement table block (`h3_biped_movement`).
+pub const H3_MOVEMENT: usize = 0x2fc;
 pub const H3_GRENADE_SIZE: usize = 0x1c;
 pub const H3_GRENADE_REFS: [usize; 3] = [0x4, 0xc, 0x14];
 
@@ -580,6 +582,19 @@ fn copy_extension_in(matg: &mut Tree, sheet: &Tree) -> Result<usize, String> {
     let end = from.bytes.len();
     if end <= EXTENSION + 4 || from.bytes[EXTENSION..EXTENSION + 4] != tags::defs::EXTENSION_SIGNATURE.to_le_bytes() {
         return Err(format!("the sheet has no extension area (its root is {end:#x} bytes, no signature at {EXTENSION:#x})"));
+    }
+    // The movement table is the last of the extension (`0x2fc`, 8 bytes): a
+    // sheet whose root ends before it, or holds no element, is of an older
+    // conversion, and the game would read the table past the globals' end.
+    let table = from.fields.iter().find_map(|(at, v)| match v {
+        Value::Block(c) if *at as usize == H3_MOVEMENT => Some(*c as usize),
+        _ => None,
+    });
+    if end < H3_MOVEMENT + 8 || table.is_none_or(|c| sheet.nodes.get(c).is_none_or(|n| n.count == 0)) {
+        return Err(format!(
+            "the sheet has no biped movement table (its root is {end:#x} bytes; the table is a block at {H3_MOVEMENT:#x}): \
+             it is of an older conversion than the engine reads, so import Halo 3 again"
+        ));
     }
     if sheet.format == tags::repo::TagFormat::Halo2 {
         return Err("the sheet is in Halo 2's format: it has no other game's numbers to give".into());
