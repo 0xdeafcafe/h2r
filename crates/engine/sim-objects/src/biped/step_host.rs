@@ -70,6 +70,10 @@ pub struct RayHit {
 /// own speed replaces it when a host reads one.
 pub const WALK_SPEED: f32 = 3.0;
 
+/// The length (world units a frame) under which a sampled root motion counts
+/// as none.
+const NO_ROOT_MOTION: f32 = 1e-6;
+
 /// `[45dc6c]`: a frame's seconds (1/30), the sampler's step and the one
 /// speed that makes its answer a displacement per animation frame.
 const SECONDS_PER_FRAME: u32 = 0x0045_dc6c;
@@ -390,12 +394,22 @@ pub async fn prepare<H: BipedHost>(host: &mut H, object: u32) -> Option<Prepared
     let info = host.step_player_info();
     let walk = info.map_or(WALK_SPEED, |i| i.run_forward).max(0.0);
     let walk = if walk > 0.0 { walk } else { WALK_SPEED };
+    let throttle = unit(host, object, UnitPart::THROTTLE);
+    let by_stick = Some([throttle[0] * walk / 30.0, throttle[1] * walk / 30.0, 0.0]);
     let root_motion = match host.step_root_motion(object).await {
-        some @ Some(_) => some,
-        None => {
-            let t = unit(host, object, UnitPart::THROTTLE);
-            Some([t[0] * walk / 30.0, t[1] * walk / 30.0, 0.0])
+        // A clip that plays but carries no motion (a Halo 3 graph's idle the
+        // Halo 2 state machine keeps, or a clip without root data) under a
+        // held stick would pin the biped: the stick's walk drives it, and
+        // the gap is named once.
+        Some(m) if length(m) <= NO_ROOT_MOTION && (throttle[0] != 0.0 || throttle[1] != 0.0) => {
+            logging::gap!(
+                (),
+                "a biped's playing animation carries no root motion under a held stick; the stick walks it (docs/games/h3/bipeds.md, \"The engine host\")"
+            );
+            by_stick
         }
+        some @ Some(_) => some,
+        None => by_stick,
     };
     let handle = unit(host, object, UnitPart::PLAYER).raw();
     let traits = if handle != NONE { host.step_player_traits(handle) } else { PlayerTraits::default() };
@@ -1020,6 +1034,25 @@ mod tests {
         set_unit(&mut f, o, UnitPart::THROTTLE, [0.0, 0.0, 0.0]);
         let p = block_on(prepare(&mut f, o)).expect("the fake runs a move");
         assert_eq!(motion(&f, o, &p).root_motion, [0.0; 3]);
+    }
+
+    #[test]
+    fn a_playing_clip_without_root_motion_under_a_held_stick_does_not_pin_the_biped() {
+        let (mut f, o) = standing(0.0);
+        f.player_info = Some(INFO);
+        f.root = Some([0.0; 3]);
+        set_unit(&mut f, o, UnitPart::THROTTLE, [1.0, 0.0, 0.0]);
+        let p = block_on(prepare(&mut f, o)).expect("the fake runs a move");
+        near(motion(&f, o, &p).root_motion[0], 6.0 / 30.0, 1e-6);
+        // No stick: the idle clip's nothing stands.
+        set_unit(&mut f, o, UnitPart::THROTTLE, [0.0, 0.0, 0.0]);
+        let p = block_on(prepare(&mut f, o)).expect("the fake runs a move");
+        assert_eq!(motion(&f, o, &p).root_motion, [0.0; 3]);
+        // A clip with motion keeps its own.
+        f.root = Some([0.05, 0.0, 0.0]);
+        set_unit(&mut f, o, UnitPart::THROTTLE, [1.0, 0.0, 0.0]);
+        let p = block_on(prepare(&mut f, o)).expect("the fake runs a move");
+        assert_eq!(motion(&f, o, &p).root_motion, [0.05, 0.0, 0.0]);
     }
 
     /// A biped whose first animation channel plays a clip at a frame.
