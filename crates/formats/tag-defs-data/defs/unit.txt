@@ -66,11 +66,11 @@ struct unit 0x1c8
     0x4 f32 driver_power_fall_time doc="Sets how long driver power takes to fall."
   0x1c0 block weapons 0x8 align 4 doc="Lists the weapons carried as part of the unit." -- V the unit's weapons: every element of every vehicle on 05a_deltaapproach and coagulation that has one names a weap (the turrets' guns, the warthog's horn, the ghost's, banshee's and phantom's guns)
     0x0 tagref weapon groups=weap -- V
-# bipd 0x314..0x360 is an engine extension: the Halo 3 biped numbers Halo 2's
-# bipd has no byte for, written by h3-convert and read by h3_sim for a bipd
+# bipd 0x314..0x39c is an engine extension: the Halo 3 biped numbers and water
+# values Halo 2's bipd has no byte for, written by h3-convert and read by h3_sim for a bipd
 # in Halo 3's format (docs/games/h3/bipeds.md, "The extension bytes").
 # A Halo 2 bipd ends at 0x314.
-group bipd 0x360 retail=0x314
+group bipd 0x39c retail=0x314
   0x0 struct unit unit -- the unit layer
   0x1c8 block block_1c8 0xb4 align 4
     0x0 unknown 0x4
@@ -292,6 +292,13 @@ group bipd 0x360 retail=0x314
   0x354 f32 pivot_stride_length_scale beside=crouch_velocity_modifier -- D engine extension: Halo 3 bipd +0x4d4
   0x358 f32 pivot_throttle_scale beside=crouch_velocity_modifier -- D engine extension: Halo 3 bipd +0x4d8
   0x35c f32 pivot_offset_dampening beside=crouch_velocity_modifier -- D engine extension: Halo 3 bipd +0x4dc
+  0x360 flags32 h3_water_flags bits=buoyant beside=height_standing -- D engine extension: bit 0 says the water values below are set (h3_convert::object_water): Halo 3's water_density class (bipd +0x1b) gave a floating density
+  0x364 f32 water_density beside=height_standing -- D engine extension: the body's density against water's (1; under 1 floats): the class's value of the body's material's water drag (matg +0x24 element: super floater .. super sinker at +0x10..+0x20)
+  0x368 f32[3] water_drag beside=height_standing -- D engine extension: the same material's water drag k, q, e (matg water_drag_properties +0x0, +0x4, +0x8)
+  0x374 f32[3] water_box_min unit=world_units beside=height_standing -- D engine extension: the box the body floats on, object space: Halo 3 phmo rigid_bodies +0x38.. of the heaviest body, or the cube inscribed in the bounding sphere when the model has no physics model
+  0x380 f32[3] water_box_max unit=world_units beside=height_standing -- D engine extension: the box's far corner (phmo +0x3c.. or the inscribed cube)
+  0x38c f32[3] water_center_of_mass unit=world_units beside=height_standing -- D engine extension: phmo rigid_bodies +0x60 of the heaviest body, or the bounding sphere's offset
+  0x398 f32 water_mass beside=height_standing -- D engine extension: phmo rigid_bodies +0x5c of the heaviest body, or 1 (a mass cancels out of the buoyancy step)
 # vehi 0x300..0x3d8 is an engine extension: Halo 3's Hornet and Chopper
 # behaviours and water values that Halo 2's vehicle types have no field for, written by
 # h3-convert and applied by the native vehicle update

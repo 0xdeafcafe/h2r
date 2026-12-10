@@ -9,8 +9,10 @@
 //! [`step_in`] with the level's bodies of water, and the answer is the
 //! motion after the tick. With no body of water registered the motion is
 //! returned as it came, so a level with no waves (every Halo 2 level) is
-//! untouched; a Halo 2 definition never has a floater at all
-//! ([`crate::vehicle_behaviour::VehicleBehaviours::for_vehicle`]).
+//! untouched; a Halo 2 definition has no vehicle behaviour to read
+//! one from ([`crate::vehicle_behaviour::VehicleBehaviours::for_vehicle`]),
+//! its floater is computed from its physics model
+//! ([`crate::phmo_floats`]).
 //!
 //! The body is stood on [`POINTS`] points, the corners of its water box
 //! ([`Floater::min`], [`Floater::max`], object space: x forward, y left,

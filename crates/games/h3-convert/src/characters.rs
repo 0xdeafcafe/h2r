@@ -151,6 +151,9 @@ pub struct BipedSource {
     /// jumps by surface) in place of the template's; `None` keeps the
     /// template's.
     pub foot: Option<TagKey>,
+    /// What the biped floats on ([`crate::object_water`]), written into the
+    /// extension's water area; `None` writes none.
+    pub water: Option<crate::vehicles::Water>,
 }
 
 /// Where one Halo 3 multiplayer player character's tags are, and the Halo
@@ -413,7 +416,13 @@ pub fn convert_player_with<R: Read + Seek>(
         body_material(numbers.living_global_material_name, "living_global_material_name"),
         body_material(numbers.dead_global_material_name, "dead_global_material_name"),
     );
+    // What it floats on: the class of its header, the model's physics body
+    // or the cube of its bounding sphere ([`crate::object_water`]).
+    let class = crate::object_water::class_of(&set.main.read_tag(bipd)?);
+    let (water, why) = crate::object_water::water(set, class, refs3.physics, hlmt, h.bounding_radius, h.bounding_offset);
+    losses.extend(why.into_iter().map(|w| (bipd_key.clone(), format!("no buoyancy or a fallback: {w}"))));
     let source = BipedSource {
+        water,
         key: bipd_key.clone(),
         hlmt: hlmt_key.clone(),
         mode: mode_key.clone(),
@@ -588,6 +597,10 @@ pub fn spartan_biped(template: &LooseTag, src: &BipedSource) -> Result<(LooseTag
     for path in &src.melee_empty {
         put(&mut r, *path, Val::Ref { group: u32::MAX, target: Target::Null })?;
         losses.push(format!("{path}: Halo 3 names none, so it is empty (the template's would melee for Halo 2's damage)"));
+    }
+    if let Some(w) = &src.water {
+        crate::object_water::write_area(&mut r, w)?;
+        losses.push(crate::object_water::written(w));
     }
     if let Some(foot) = &src.foot {
         put(&mut r, "unit.obje.material_effects", Val::Ref { group: FourCC(*b"foot").as_u32(), target: Target::Key(foot.clone()) })?;

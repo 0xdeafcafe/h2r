@@ -11,7 +11,8 @@
 //! (`b77d0`, as a vehicle behaviour's is); the table is then read back.
 //!
 //! Eligible: an object of header type biped, vehicle or crate
-//! ([`ObjectKind::of_header`]) with a physics body and no parent (a rider
+//! ([`ObjectKind::of_header`]), or an item or scenery whose definition's
+//! source lists it ([`FloaterSource::kinds`], Halo 1's), with a physics body and no parent (a rider
 //! or a carried crate moves with what holds it). With no body of water
 //! registered the phase returns before it touches the table, so a level
 //! without waves is bit-identical.
@@ -19,7 +20,7 @@
 use guest_layout::entry::{Cx, EntryError};
 use sim_objects::ObjectCore;
 use sim_objects::defs::GuestTags;
-use sim_objects::object_floats::{self, Definition, ObjectKind};
+use sim_objects::object_floats::{self, Definition, FloaterSources, ObjectKind};
 use sim_objects::vehicle::VehicleHost;
 use sim_objects::vehicle_behaviour::Motion;
 use sim_objects::vehicle_leaves::{self, ImpulseHost, VecRef};
@@ -27,13 +28,17 @@ use sim_objects::vehicle_leaves::{self, ImpulseHost, VecRef};
 use super::{GRAVITY, K_WAKE, NONE, VECTOR, VehicleCalls};
 
 /// The objects the phase works on: handle and kind.
-fn candidates() -> Vec<(u32, ObjectKind)> {
+fn candidates(sources: &FloaterSources) -> Vec<(u32, ObjectKind)> {
     let objects = crate::world::objects();
     let table = sim_objects::store::lock_objects(&objects);
     table
         .iter()
         .filter_map(|(handle, record)| {
-            let kind = ObjectKind::of_header(record.kind)?;
+            let kind = ObjectKind::of_header(record.kind).or_else(|| {
+                let kind = ObjectKind::of_header_opt_in(record.kind)?;
+                let format = sim_tags::formats::of(record.field(ObjectCore::DEFINITION).raw());
+                sources.claiming(format)?.kinds().contains(&kind).then_some(kind)
+            })?;
             if record.body_addr == 0 {
                 return None;
             }
@@ -49,13 +54,13 @@ pub async fn phase(cx: &Cx) -> Result<usize, EntryError> {
     if sim_core::water::bodies().is_empty() {
         return Ok(0);
     }
-    let found = candidates();
+    let sources = object_floats::registered();
+    let found = candidates(&sources);
     if found.is_empty() {
         return Ok(0);
     }
     let objects = crate::world::objects();
     cx.write(|m| crate::world::scatter_object_table(m, &objects))?;
-    let sources = object_floats::registered();
     let mut moved = 0;
     for (handle, kind) in found {
         let (body_addr, mut body) = VehicleCalls::record(cx, handle);

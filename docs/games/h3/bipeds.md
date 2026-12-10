@@ -108,8 +108,9 @@ tag's bytes after its root are another block's and are never read.
 | `0x31c..0x328` | `climb_inflection_angle`, `airborne_reaction_time_scale`, `ground_adhesion_velocity_scale`, `gravity_scale` | `sine_uphill_cutoff_angle` (Halo 3's order) |
 | `0x32c` | `flying_flags` | `crouch_velocity_modifier` |
 | `0x330..0x35c` | `ground_normal_dampening`, `root_offset_maximum_scale`, `root_offset_dampening`, `following_camera_scale`, `root_leaning_scale`, `foot_roll_maximum`, `foot_pitch_maximum`, `pivot_on_foot_scale`, `pivot_minimum_foot_delta`, `pivot_stride_length_scale`, `pivot_throttle_scale`, `pivot_offset_dampening` (`bipd +0x4b0..+0x4dc`, choice 9) | `crouch_velocity_modifier` |
+| `0x360..0x39c` | `h3_water_flags` (bit 0 `buoyant`), `water_density`, `water_drag`, `water_box_min`, `water_box_max`, `water_center_of_mass`, `water_mass`: the biped's buoyancy values ([objects.md](objects.md), "Buoyancy"), read by `h3_sim::water` | `height_standing` |
 
-The root is `0x360` long. Angles are radians, shown as degrees. Halo 3's
+The root is `0x39c` long. Angles are radians, shown as degrees. Halo 3's
 melee damage references have Halo 2 fields of the same names
 (`melee_damage`, `landing_melee_damage`, ...), so they take the retail
 bytes and the extension has none. A melee slot Halo 3 leaves empty (the multiplayer Spartan's `melee_damage`, `landing_melee_damage` and `flurry_melee_damage`) is written empty over the template's, named in the losses: Halo 2's hit test (`0xcf3d0`) falls back to the unit's `melee_damage` when the held weapon names no blow, so a Halo 2 melee would otherwise land from a Mongoose or Ghost seat, where Halo 3 lands none. The same holds for the stunned movement

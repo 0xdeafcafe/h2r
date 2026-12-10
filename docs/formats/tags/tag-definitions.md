@@ -201,7 +201,7 @@ group vehi 0x3a0 retail=0x300
 
 The groups with an extension: `vehi` ([objects.md](objects.md),
 "Engine extension: vehi"), `mach` and `ctrl` ([objects.md](objects.md),
-"Engine extension: mach and ctrl"), and `bipd` (`0x314..0x360`), `hlmt`
+"Engine extension: mach and ctrl"), `bloc` (`0xc0..0x100`: the water values, [objects.md](../../games/h3/objects.md), "Buoyancy"), and `bipd` (`0x314..0x39c`), `hlmt`
 (`0xfc..0x104`), which carry the numbers Halo 3's biped step reads, and
 `matg` (`0x284..0x2fc`: the player information, the falling damage effects
 and the four grenade slots, in the globals sheet)

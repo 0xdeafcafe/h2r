@@ -83,6 +83,7 @@ pub mod hud;
 pub mod lighting;
 pub mod materials;
 pub mod model;
+pub mod object_water;
 pub mod objects;
 pub mod particles;
 pub mod phantoms;
@@ -104,6 +105,8 @@ pub mod water;
 mod animation_tests;
 #[cfg(test)]
 mod characters_tests;
+#[cfg(test)]
+mod object_water_tests;
 #[cfg(test)]
 mod render_geometry_tests;
 #[cfg(test)]

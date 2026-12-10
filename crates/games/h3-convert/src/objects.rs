@@ -1185,6 +1185,26 @@ pub fn convert_object_with<R: Read + Seek>(
         graph_id,
     )?;
 
+    // What the object floats on, from its header's class: written into a
+    // crate's extension. A group with no extension area (a scenery, a
+    // machine, a creature) cannot carry it; a floating class is a named loss.
+    let class = crate::object_water::class_of(&bytes);
+    let water = if group == b"bloc" {
+        let (w, why) = crate::object_water::water(set, class, refs3.physics, hlmt_id, h.bounding_radius, h.bounding_offset);
+        losses.extend(why.into_iter().map(|w| (source.clone(), format!("{what}: no buoyancy or a fallback: {w}"))));
+        if let Some(w) = &w {
+            losses.push((source.clone(), format!("{what}: {}", crate::object_water::written(w))));
+        }
+        w
+    } else {
+        if (1..crate::object_water::CLASS_NONE).contains(&class) {
+            losses.push((
+                source.clone(),
+                format!("{what}: water density class {class} is not carried: a Halo 2 {} has no water area, so it does not float", FourCC(*group)),
+            ));
+        }
+        None
+    };
     let key = TagKey::new(FourCC(*group), source.path.clone());
     let mut obj_refs = Refs::new();
     let hlmt_ref = obj_refs.id(&hlmt_key);
@@ -1199,7 +1219,14 @@ pub fn convert_object_with<R: Read + Seek>(
             let slots = slots(&mut obj_refs);
             device_root_with(group, &h, hlmt_ref, mode_ref, d, &slots)?
         }
-        _ => object_root(group, &h, hlmt_ref, mode_ref)?,
+        _ => match &water {
+            Some(w) => {
+                let mut r = object_record(group, &h, hlmt_ref, mode_ref)?;
+                crate::object_water::write_area(&mut r, w)?;
+                built(def(group), &r)?
+            }
+            None => object_root(group, &h, hlmt_ref, mode_ref)?,
+        },
     };
     let root = match &creature {
         Some(c) => {

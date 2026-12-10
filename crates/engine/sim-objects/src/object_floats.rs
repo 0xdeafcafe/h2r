@@ -11,13 +11,16 @@
 //! |---|---|---|
 //! | 1 | a game's [`FloaterSource`] that claims the definition's format ([`crate::object_floats::FloaterSources::claiming`]) | the source reads water values out of the definition: an engine extension a converter wrote, or the tag's own water fields |
 //! | 2 | no lift ([`Source::Unlifted`]): the neutral box with [`NO_LIFT_DENSITY`], so the body takes drag and stands on the bottom | a source claims the format and gives none: the definition's own game says it does not float (Halo 3's `none` class, a vehicle with no water drag or no body, Halo 1's part with no `phys`) |
-//! | 3 | the named neutral default for the kind ([`neutral`]) | no source claims the format (Halo 2's own definitions, which carry no water field) |
+//! | 3 | the named neutral default for the kind ([`neutral`]) | no source claims the format (a registry with no base source) |
 //!
 //! A level reads a definition of any game under any sandbox
 //! (docs/games/h3/sandbox-audit.md): the format of the definition, not the
 //! match's movement model, picks the source. A Halo 2 definition has no
-//! water field at all (`obje`, `phmo` and `vehc` carry none), so it takes
-//! the neutral default.
+//! water field at all (`obje`, `phmo` and `vehc` carry none), so the base
+//! source ([`FloaterSources::base`], [`crate::phmo_floats::Halo2Floats`])
+//! computes its density and box from the definition's physics model, and
+//! gives the neutral default of the kind for a biped or a definition with
+//! no physics body.
 //!
 //! The neutral default is one per kind, named and logged once per
 //! definition ([`resolve`]):
@@ -32,6 +35,11 @@
 //! (`obje +0x4` radius, `+0x8` offset), the mass 1 (a mass cancels out of
 //! the step: forces and inertia scale with it). A source that says a biped
 //! floats (a density under 1) is believed.
+//!
+//! A source may also list [`ObjectKind::Item`] and [`ObjectKind::Scenery`]
+//! ([`FloaterSource::kinds`]); the water phase then asks it for the weapons,
+//! equipment, garbage and scenery of the definitions it claims. No other
+//! format's items are put through the phase.
 //!
 //! No game is named here: a game registers its source
 //! ([`register`]) and the host asks [`resolve`].
@@ -49,6 +57,11 @@ pub enum ObjectKind {
     Vehicle,
     Biped,
     Crate,
+    /// A weapon, equipment or garbage object (header types 2, 3, 4).
+    /// Only a source that lists it in [`FloaterSource::kinds`] is asked.
+    Item,
+    /// A scenery object (header type 6). As [`ObjectKind::Item`], opt-in.
+    Scenery,
 }
 
 impl ObjectKind {
@@ -63,11 +76,24 @@ impl ObjectKind {
         }
     }
 
+    /// The kind of an object header's type byte as a source that lists
+    /// the opt-in kinds sees it: [`ObjectKind::of_header`] plus item
+    /// (weapon, equipment, garbage) and scenery.
+    pub const fn of_header_opt_in(kind: u8) -> Option<ObjectKind> {
+        match kind {
+            2..=4 => Some(ObjectKind::Item),
+            6 => Some(ObjectKind::Scenery),
+            _ => Self::of_header(kind),
+        }
+    }
+
     pub const fn word(self) -> &'static str {
         match self {
             ObjectKind::Vehicle => "vehicle",
             ObjectKind::Biped => "biped",
             ObjectKind::Crate => "crate",
+            ObjectKind::Item => "item",
+            ObjectKind::Scenery => "scenery",
         }
     }
 }
@@ -113,6 +139,13 @@ pub trait FloaterSource: Send + Sync {
     /// What the definition floats on, `None` when it gives no water values
     /// for this kind.
     fn floater(&self, kind: ObjectKind, def: &Definition<'_>) -> Option<Floater>;
+    /// The kinds this source answers for. The default is the three of
+    /// [`ObjectKind::of_header`]; a source that lists [`ObjectKind::Item`]
+    /// or [`ObjectKind::Scenery`] has them put through the water phase,
+    /// for a definition of a format it claims.
+    fn kinds(&self) -> &'static [ObjectKind] {
+        &[ObjectKind::Vehicle, ObjectKind::Biped, ObjectKind::Crate]
+    }
 }
 
 /// The registered sources.
@@ -120,6 +153,14 @@ pub trait FloaterSource: Send + Sync {
 pub struct FloaterSources(Vec<Arc<dyn FloaterSource>>);
 
 impl FloaterSources {
+    /// The sources every process has: Halo 2's, which reads a definition's
+    /// physics model ([`crate::phmo_floats`]).
+    pub fn base() -> Self {
+        let mut sources = Self::default();
+        sources.register(Arc::new(crate::phmo_floats::Halo2Floats));
+        sources
+    }
+
     /// Registers `source`, replacing an earlier one of the same id.
     pub fn register(&mut self, source: Arc<dyn FloaterSource>) {
         self.0.retain(|s| s.id() != source.id());
@@ -134,16 +175,16 @@ impl FloaterSources {
 
 static REGISTERED: Mutex<Option<Arc<FloaterSources>>> = Mutex::new(None);
 
-/// The process's sources, which the composition root fills at startup
-/// ([`register`]).
+/// The process's sources: [`FloaterSources::base`] and what the
+/// composition root registers at startup ([`register`]).
 pub fn registered() -> Arc<FloaterSources> {
-    REGISTERED.lock().unwrap_or_else(|e| e.into_inner()).clone().unwrap_or_default()
+    REGISTERED.lock().unwrap_or_else(|e| e.into_inner()).clone().unwrap_or_else(|| Arc::new(FloaterSources::base()))
 }
 
 /// Registers `source` in the process's registry.
 pub fn register(source: Arc<dyn FloaterSource>) {
     let mut g = REGISTERED.lock().unwrap_or_else(|e| e.into_inner());
-    let mut all = g.as_deref().cloned().unwrap_or_default();
+    let mut all = g.as_deref().cloned().unwrap_or_else(FloaterSources::base);
     all.register(source);
     *g = Some(Arc::new(all));
 }
@@ -183,6 +224,7 @@ pub fn neutral(kind: ObjectKind, def: &Definition<'_>) -> Floater {
         ObjectKind::Vehicle => (VEHICLE_DENSITY, VEHICLE_DRAG),
         ObjectKind::Crate => (CRATE_DENSITY, CRATE_DRAG),
         ObjectKind::Biped => (BIPED_DENSITY, BIPED_DRAG),
+        ObjectKind::Item | ObjectKind::Scenery => (NO_LIFT_DENSITY, [0.0, 0.0, 1.0]),
     };
     Floater {
         mass: 1.0,
@@ -323,6 +365,13 @@ mod tests {
         for other in [2u8, 3, 4, 5, 6, 7, 8, 9, 10, 12, 200] {
             assert_eq!(ObjectKind::of_header(other), None, "{other}");
         }
+        // A source that opts in also sees items and scenery.
+        for item in [2u8, 3, 4] {
+            assert_eq!(ObjectKind::of_header_opt_in(item), Some(ObjectKind::Item));
+        }
+        assert_eq!(ObjectKind::of_header_opt_in(6), Some(ObjectKind::Scenery));
+        assert_eq!(ObjectKind::of_header_opt_in(1), Some(ObjectKind::Vehicle));
+        assert_eq!(ObjectKind::of_header_opt_in(5), None);
     }
 
     /// The neutral box is the cube in the bounding sphere, valid, and
@@ -335,7 +384,7 @@ mod tests {
             _ => 0,
         };
         let d = Definition { word: &words, ..def(TagFormat::Halo2) };
-        for kind in [ObjectKind::Vehicle, ObjectKind::Biped, ObjectKind::Crate] {
+        for kind in [ObjectKind::Vehicle, ObjectKind::Biped, ObjectKind::Crate, ObjectKind::Item, ObjectKind::Scenery] {
             let f = neutral(kind, &d);
             assert!(f.is_valid(), "{kind:?}");
             assert_eq!(f.center_of_mass, [1.0, 0.0, 0.0]);
