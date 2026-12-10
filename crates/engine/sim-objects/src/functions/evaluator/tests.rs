@@ -2079,3 +2079,13 @@ fn an_every_tick_export_runs_at_each_tick_close() {
     assert_eq!(lib.tick(&ram, ENV), 1);
     assert_eq!(lib.ticking(), 1);
 }
+
+#[test]
+fn an_empty_slot_answers_false_without_reading_page_zero() {
+    let (mut ram, mut lib) = world();
+    // Slot 3 holds no object: its body pointer is null, and nothing below
+    // 0x1000 is mapped.
+    ram.set32(HEADERS + 3 * 12 + 8, 0);
+    let answer = value(&mut lib, &ram, 0xabcd_0003, 20).expect("an empty slot answers");
+    assert_eq!((answer.value, answer.al, answer.active), (0, 0, 0));
+}

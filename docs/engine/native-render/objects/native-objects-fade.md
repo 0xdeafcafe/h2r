@@ -57,6 +57,8 @@ When the active structure (`[0x004e0348]`) has one (`+0x214` above 0), a flagged
 
 An object pass compiles a program reading rows of `c[21..25]` its pass does not set and records them (`ObjectPass::structure_reads`). The draw puts the upload's rows there and its bump matrices into stages 1 to 3 (`object_program_gpu::with_structure_parameters`), and an item without the upload (a shader without flag bit 0, or a structure without a block) takes the rows the program reads from the device: the shadow of `SetVertexShaderConstant1` (`0x003f71d0`, `0x00407738`), read at the layer entry (`MaterialConstant18::with_structure_rows`, `object_program_gpu::with_device_structure_rows`), which is what the last upload left; a draw without that snapshot refuses. The draw takes the fog colour from the device at the call. A world layer's pass (layers other than 16) compiles the same way (`FogProgram::structure_reads`, `program::world_constants_read_structure`): `native_layers_glue::frame` puts the rows in the pass's sample (`fog_gpu::LayerConstants::with_structure_rows`) beside the bump matrices, and gaps, named, a pass reading them whose shader lacks flag bit 0. A placement's rigid program that reads them stays on the D3D path.
 
+A Halo 1 `swat` converts to the `water_pool` stem with `shad +0x16` bit 0 (`water`) set, as every retail water instance has it (`h1_convert::shad::build_record`), so its bump pass takes the upload. No other converted layout sets the bit.
+
 The host takes the part only where the device and the engine already hold every word of the upload (`native_objects_glue::structure_at_rest`), so skipping the draws that would run it leaves what running it would.
 
 ## The item's argument

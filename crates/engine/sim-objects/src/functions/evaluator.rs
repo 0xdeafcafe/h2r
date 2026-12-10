@@ -852,6 +852,13 @@ impl<M: Memory> Eval<'_, M> {
 
     fn value_at(&mut self, handle: u32, name: u32) -> R<Answer> {
         let body = self.body(handle)?;
+        // A slot with no object (a freed handle, or one past the table) has
+        // a null body. Retail does not test it: it reads the body's fields
+        // from page 0, which is not mapped here. The object has no
+        // functions, so every name is false, as for the null handle.
+        if body == 0 {
+            return Ok(Answer { value: 0, al: 0, active: 0, xmm0: None });
+        }
         if self.overridden(body)? {
             if !self.scripts {
                 return Err(Decline::Override);
