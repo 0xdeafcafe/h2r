@@ -719,8 +719,10 @@ fn fs_sun_disc(@builtin(position) frag: vec4f) -> @location(0) vec4f {
     if x2 >= 1.0 {
         return vec4f(0.0);
     }
-    // Behind a body of the 3D sky: the ring, the planet or the moon.
-    if body_first(vec3f(0.0), d, 99u).x >= 0.0 {
+    // Behind a body of the 3D sky: the ring, the planet or the moon, while a
+    // clock turns them (header row 1's w; with none the sun is the sky's
+    // as painted and no body hides it).
+    if apply.bodies[1].w > 0.5 && body_first(vec3f(0.0), d, 99u).x >= 0.0 {
         return vec4f(0.0);
     }
     let limb = 1.0 - 0.6 * (1.0 - sqrt(max(1.0 - x2, 0.0)));

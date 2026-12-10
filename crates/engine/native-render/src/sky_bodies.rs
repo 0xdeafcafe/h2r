@@ -15,7 +15,7 @@
 //! | The painted parts (ring, planet, moon) left out of the sky draw; each body wears its parts as the sky draws them, its pixels read from the parts' own pictures through their own combiner terms ([`crate::sky_paint`]), lit by the sun now against the authored hour | [`hidden_parts`], [`names_part`], [`paint_light`], [`noon_now`], [`sphere_frame`] |
 //! | A ray against a body: sphere, or the ring's band (a cylinder's inside) | [`Placed::hit`], [`first_hit`] |
 //! | A body's sunlight past the others' shadows (the shader's CPU mirror) | [`seen`] |
-//! | The sun's disc behind them (the eclipse: light, shadows, shafts dim) | [`sun_share`], [`eclipse`] |
+//! | The sun's disc behind them (the eclipse: light, shadows, shafts dim), only while a clock turns them | [`sun_share`], [`eclipse`], [`bodies_cut_sun`] |
 //! | The shader's rows (`volumes.wgsl`, `fs_sky_bodies`, `fs_sun_disc`) | [`rows`] |
 //!
 //! Drawn and counted only while the map's sky is the 3D sky
@@ -427,6 +427,18 @@ pub fn sun_share_from(bodies: &[Placed], from: [f32; 3], to_sun: [f32; 3], radiu
     clear as f32 / n.max(1) as f32
 }
 
+/// Whether the bodies hide the sun's disc at all: only while a clock turns
+/// them. With no clock (`hours` `None`: nothing set, or the sun placed by
+/// hand) the sun is the tag's or the one set and the bodies stand as
+/// painted, so the sun shows as the original sky shows it. A painted body is
+/// no solid disc there (Coagulation's planet is see-through over its sun),
+/// and the sky's own draw never hid the sun behind one. The light
+/// ([`eclipse`]), the glare and the drawn disc (`fs_sun_disc`, through
+/// [`rows`]) all take this one answer.
+pub fn bodies_cut_sun(hours: Option<f32>) -> bool {
+    hours.is_some()
+}
+
 /// `visible` (the world's own share of the sun's disc) with the 3D sky's
 /// bodies at clock `hours`, `days` ring days after the authored day (the
 /// live sun's, `sun_live::Live::orbit_days_at`), in front of it: the less
@@ -440,11 +452,7 @@ pub fn eclipse(to_sun: [f32; 3], visible: f32, hours: Option<f32>, days: f32) ->
     if !crate::day_cycle::sky_3d() {
         return visible;
     }
-    // No clock: the sun is the tag's and the bodies stand as painted, so
-    // the sun shows as the original sky shows it. A painted body is no
-    // solid disc there (Coagulation's planet is see-through over the sun),
-    // and the sky's own draw never hid the sun behind one.
-    if hours.is_none() {
+    if !bodies_cut_sun(hours) {
         return visible;
     }
     let bodies = placed();
@@ -612,12 +620,16 @@ pub const BODY_ROWS: usize = 9;
 /// [`SPACE_LIGHT`]) under a sky lit by `eye` (the sun's colour through the
 /// air at the eye, `SkyTint::light`), the sun the paint was painted under
 /// `noon` ([`noon_now`]), and each body's painted part `wear` (`None`:
-/// drawn plain); count 0 while the sky is the original.
-pub fn rows(bodies: &[Placed], space: [f32; 3], eye: [f32; 3], noon: [f32; 3], wear: &[Option<crate::sky_paint::Wear>]) -> [[f32; 4]; ROWS] {
+/// drawn plain), and whether the bodies hide the sun's disc (`cut_sun`,
+/// [`bodies_cut_sun`]: header row 1's w); count 0 while the sky is the
+/// original.
+pub fn rows(
+    bodies: &[Placed], space: [f32; 3], eye: [f32; 3], noon: [f32; 3], wear: &[Option<crate::sky_paint::Wear>], cut_sun: bool,
+) -> [[f32; 4]; ROWS] {
     let mut out = [[0.0f32; 4]; ROWS];
     let n = bodies.len().min(MAX_BODIES);
     out[0] = [space[0], space[1], space[2], n as f32];
-    out[1] = [eye[0], eye[1], eye[2], 0.0];
+    out[1] = [eye[0], eye[1], eye[2], if cut_sun { 1.0 } else { 0.0 }];
     for (i, b) in bodies.iter().take(n).enumerate() {
         // A body wears a part of its own kind only.
         let worn = wear.get(i).copied().flatten().filter(|w| w.part.ring == b.ring);
@@ -1035,7 +1047,7 @@ mod tests {
         let uv1 = crate::sky_paint::sphere_uv(&is, n1, crate::sky_paint::SPHERE_MARGIN);
         assert!((uv0[0] - uv1[0]).abs() < 1e-4 && (uv0[1] - uv1[1]).abs() < 1e-4, "{uv0:?} {uv1:?}");
         let tag = unit([0.2, 0.3, 0.9]);
-        let rows = rows(&now, SPACE_LIGHT, [1.0; 3], tag, &[]);
+        let rows = rows(&now, SPACE_LIGHT, [1.0; 3], tag, &[], true);
         let then: [f32; 3] = rows[HEADER_ROWS + BODY_ROWS * 2 + 5][..3].try_into().unwrap();
         assert!(apart(then, rotate(tag, axis, swept)) < 1e-5, "its painter's sun turned with it");
         assert_eq!(rows[HEADER_ROWS + BODY_ROWS + 5][..3], tag[..], "the planet's, as painted");
@@ -1263,9 +1275,9 @@ mod tests {
         assert_eq!(first_hit(&[planet, moon], [0.0; 3], dir(0.0, 20.0)).map(|h| h.0), Some(1), "the nearer moon");
         use crate::sky_paint::{Look, Wear};
         let tint = Look { tint: [0.5, 0.25, 1.0, 0.75] };
-        let rows = rows(&[ring(), planet], SPACE_LIGHT, [1.0, 0.5, 0.25], [0.0, 0.6, 0.8], &[None, Some(Wear { part: planet, look: tint, map: 70, solid: [0.3, 0.0], margin: 1.8 })]);
+        let rows = rows(&[ring(), planet], SPACE_LIGHT, [1.0, 0.5, 0.25], [0.0, 0.6, 0.8], &[None, Some(Wear { part: planet, look: tint, map: 70, solid: [0.3, 0.0], margin: 1.8 })], true);
         assert_eq!(rows[0], [1.0, 1.0, 1.0, 2.0]);
-        assert_eq!(rows[1], [1.0, 0.5, 0.25, 0.0]);
+        assert_eq!(rows[1], [1.0, 0.5, 0.25, 1.0], "the eye, and a clock set: the bodies cut the sun");
         assert_eq!(rows[HEADER_ROWS + 2][3], 1.0, "a ring, unpainted");
         let sphere = HEADER_ROWS + BODY_ROWS;
         assert_eq!(rows[sphere + 2][3], 2.0, "a sphere, painted");
@@ -1278,7 +1290,7 @@ mod tests {
         // The ring's paint is read through its painted part's frame.
         let part = Placed::of(&Body { yaw: 10.0, ..Body::of(BodyKind::Ring) });
         let worn = Some(Wear { part, look: Look::default(), map: 0, solid: [0.4, 0.6], margin: crate::sky_paint::RING_MARGIN });
-        let painted = super::rows(&[ring(), planet], SPACE_LIGHT, [1.0; 3], [0.0, 0.6, 0.8], &[worn, worn]);
+        let painted = super::rows(&[ring(), planet], SPACE_LIGHT, [1.0; 3], [0.0, 0.6, 0.8], &[worn, worn], true);
         let ring_at = HEADER_ROWS;
         assert_eq!(painted[ring_at + 2][3], 3.0, "a ring, painted");
         assert_eq!(painted[ring_at + 3], [part.centre[0], part.centre[1], part.centre[2], part.radius]);
@@ -1288,6 +1300,24 @@ mod tests {
         assert_eq!(rows[sphere + 5][..3], [0.0, 0.6, 0.8], "the sun it was painted under");
         assert!((rows[sphere + 3][3] - dot(planet.centre, planet.centre).sqrt()).abs() < 1e-3, "its authored distance");
         assert_eq!(rows[HEADER_ROWS + 2 * BODY_ROWS], [0.0; 4]);
+    }
+
+    /// With no clock (nothing set, or the sun placed by hand: the unset
+    /// state `render.sun` reports as `time` null) the bodies hide none of
+    /// the sun: the light's eclipse leaves it whole and the drawn disc's
+    /// rows say not to cut it, so the sun draws wherever the painted sky
+    /// would draw it, even behind a see-through painted planet.
+    #[test]
+    fn with_no_clock_the_bodies_hide_no_sun() {
+        assert!(!bodies_cut_sun(None));
+        assert!(bodies_cut_sun(Some(12.0)));
+        let planet = Placed::of(&Body { yaw: 90.0, pitch: 30.0, ..Body::of(BodyKind::Planet) });
+        let on_planet = dir(90.0, 30.0);
+        assert_eq!(sun_share(&[planet], on_planet, disc_radius()), 0.0, "a solid planet would hide it");
+        let unset = rows(&[planet], SPACE_LIGHT, [1.0; 3], [0.0, 0.6, 0.8], &[], bodies_cut_sun(None));
+        assert_eq!(unset[1][3], 0.0, "the disc is not cut with no clock");
+        let set = rows(&[planet], SPACE_LIGHT, [1.0; 3], [0.0, 0.6, 0.8], &[], bodies_cut_sun(Some(12.0)));
+        assert_eq!(set[1][3], 1.0, "the disc is cut once a clock turns the bodies");
     }
 
     #[test]

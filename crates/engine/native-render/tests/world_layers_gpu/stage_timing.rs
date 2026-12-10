@@ -178,7 +178,11 @@ fn encoded_stages_get_ordered_nonzero_times_from_their_passes() {
         assert_eq!(s.passes.len(), 1);
         assert_eq!(s.passes[0].label, "spin");
     }
-    assert!(first.start_ns.unwrap() <= second.start_ns.unwrap(), "first starts before second");
+    // The walk's order is the list's (above), not the GPU's start times:
+    // the two spins share no buffer, so the GPU may start the second
+    // first. Both run inside the frame's span.
+    let span_start = t.stages.iter().filter_map(|s| s.start_ns).min().unwrap();
+    assert!(first.start_ns.unwrap() >= span_start && second.start_ns.unwrap() >= span_start);
     let why = stage("unstamped").nanos.as_ref().unwrap_err();
     assert!(why.contains("pass_stamps"), "{why}");
     let span = t.span_ns.expect("a span");

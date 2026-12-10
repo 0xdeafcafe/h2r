@@ -904,6 +904,11 @@ impl Stage for SkyStage {
         Some(native_render::passes::Pass::Sky)
     }
 
+    /// The Halo 3 sky's own draw: what a 3D sky's bodies follow.
+    fn draws_sky(&self) -> bool {
+        true
+    }
+
     fn record(&mut self, t: &ExternalAttachments, view: &ViewInputs) -> StageWork {
         let nothing = || StageWork::Encoded(ExternalEncoded { ranges: 0, draws: 0, passes: 0, commands: Box::new(|_| {}) });
         if !native_render::passes::drawn(native_render::passes::Pass::Sky) || self.draws.is_empty() {

@@ -340,15 +340,31 @@ animation part way, as in Halo 1.
 | `plasma electric bolts` | animation 1..1.5, lifespan 1, shown one tick | 1 to 1.0167 |
 
 Not carried (D): the minimum size in pixels `+0x68` (Halo 1 enlarges a
-particle whose projected size is under it, `0x0005a2a1..0x0005a2b6`), the
-cull size `+0x90` (not drawn at or under it, `0x0005a255`) and the fade-in
-and fade-out times `+0x40`, `+0x44` (`0x0005a2ba`). A `prt3` has no
+particle whose projected size is under it, `0x0005a2a1..0x0005a2b6`) and the
+cull size `+0x90` (not drawn at or under it, `0x0005a255`). A `prt3` has no
 projected-size test to write them to. Halo 1's particle code never reads
 `+0x8c`.
 
 Proof: `size_tests` and `look_tests` in `particles.rs`; on the disc,
 `every_effect_particle_becomes_a_particle_system` and
 `every_pctl_part_becomes_particle_systems`.
+
+### Particle fade
+
+Halo 1 draws a `part` at an alpha of its age over the fade-in time `+0x40`
+while the age is under it, times the time left (its lifespan less its
+age) over the fade-out time `+0x44` while that is under it (`0x0005a2ba`;
+a time of 0 does not fade). The converter writes it as the `prt3`'s alpha
+property: input 0, the age over the life, through
+a linear key through the breakpoints (`particles::alpha_fade`,
+`fade_curve`). The emitter's tint alpha multiplies it. A life cut short of
+the lifespan ends part way. An overlapping fade-in and fade-out is joined by
+lines between its breakpoints (D).
+
+V (a10): `smoke impact` (the assault rifle's `impact stone`, 8 to 12 a hit)
+has lifespan 1 to 2, fade-in 0 and fade-out 3.5, so it starts at 0.43 of its
+tint alpha and falls in a line to nothing; with the alpha constant it
+popped in at full strength and was removed at its end.
 
 ### Dies at rest
 
@@ -545,6 +561,6 @@ Proof: `physics_tests` in `particles.rs`;
 | Particle point physics: radius over the life, wind, death at rest; size over the life, sprite share, creation environment, `pctl` scale | built; not yet seen in a game run | [Particle physics](#particle-physics), [Particle size](#particle-size), `h1_particle_physics` |
 | Water current (`0x00057810`, the medium's velocity in liquid) | not carried: drag in liquid pulls toward rest | `h1_particle_physics` |
 | Halo 1 level wind into the converted structure's wind palette | open: converted structures have none, so Halo 1 levels have still air | `h1-convert` structure |
-| Particle minimum and cull sizes in pixels, fade-in and fade-out times, sprite frame animation | not carried (D) | [Particle size](#particle-size) |
+| Particle minimum and cull sizes in pixels, sprite frame animation | not carried (D) | [Particle size](#particle-size) |
 | Maximum-blend (6) and premultiplied (7) particles: glass, goo, ice | converted on stems under `h1\transparent\` that the native particle draw has no template for: each system is refused as `template_particle_maximum` and the like, counted in `render.stats` `effects.particles.refused` and logged once with its `prt3` path | `native_particle_systems::TEMPLATES` |
 | Particle explosions, muzzle flashes and impacts in a game run | built (`EMIT_FADE`, `EMIT_LOD`); not yet seen in a game run. Read `render.stats` `effects` (`systems`, `unseen`, `sorted_draws`, `particles.walks`, `particles.refused`) to see where a system is lost. Fire the scorpion at the ground and watch the shell explode | `particles::particle_system_at_rate` |
