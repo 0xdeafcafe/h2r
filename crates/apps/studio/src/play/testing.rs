@@ -116,7 +116,7 @@ impl crate::play::stage::Link for StageGame {
             "session.wait" => json!({"at": {"tick": 90, "activation": 7, "map_ticks": 90}, "ticks": 90}),
             "session.pause" => json!({"at": {"tick": 91, "activation": 7, "map_ticks": 91, "paused": true}}),
             "session.resume" => json!({"at": {"tick": 91, "paused": false}}),
-            "render.view" => json!({"applied": true}),
+            "render.view" | "render.view.live" => json!({"applied": true}),
             "debug.view" => json!({"views": [], "range": 48, "trace_ticks": 30}),
             "render.mode" => json!({"mode": params["name"]}),
             "render.toggle" => json!({"name": params["name"], "on": params["on"]}),

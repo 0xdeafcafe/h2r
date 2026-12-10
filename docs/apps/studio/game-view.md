@@ -179,6 +179,17 @@ The game publishes its presented frame through a new host method group,
 `FrameSource`), or from the headless GPU target on a game with no
 window.
 
+- **Frame rate.** The picture is the game's display frames, not its
+  scenes: the editor game runs `graphics.fps` 120 and the render thread
+  draws the newest scene at every display slot while the editor camera is
+  live, so the World moves at the display rate with the simulation
+  unmounted and while it plays. The game's tick (30 Hz) and vblank are
+  untouched. The camera reaches the render thread as `render.view.live`
+  (answered on the connection, never waiting for a guest frame); the
+  first pose of a game and a pose after a refusal go by `render.view`
+  (`play::camera::Sync::step`). The frame-scene design is
+  [frame-scene.md](../../engine/frame-scene/frame-scene.md), section 7,
+  "The live camera".
 - **Local on a Mac: shared GPU surfaces.** Studio asks first for
   `render.picture.open {transport: "surface"}`. The game copies each
   presented frame on the GPU into one of two IOSurfaces at the frame's

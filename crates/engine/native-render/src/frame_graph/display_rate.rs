@@ -9,6 +9,12 @@
 //! frame drawn again with each view's camera blended
 //! (`frame_scene::blend`), which the graph hands its stages.
 //!
+//! While the editor's live camera is published (`crate::live_view`) the
+//! loop also draws the newest scene again at every display slot, after a
+//! blend has reached 1 and for scene pairs that never blend (a paused or
+//! unmounted simulation): the camera moves every display frame, and the
+//! scene's cameras are replaced at the draw (`head_present::placed`).
+//!
 //! Each display frame is presented as `gfx::present_camera::Present::Synthetic`
 //! ([`marks_present`]): the window projects the world marks of the game's
 //! image with the cameras the frame drew its views with
@@ -185,6 +191,7 @@ impl Display {
         let started = Instant::now();
         let mut state = self.lock();
         let rate = (state.rate)();
+        state.frames.set_live(crate::live_view::active());
         let scene = Arc::clone(&frame.lock().scene);
         match state.frames.swap(scene, frame.clone(), started, rate) {
             AtSwap::Newest => {
@@ -224,6 +231,9 @@ impl Display {
     pub fn idle(&self, r: &mut Renderer, now: Instant) -> IdleTurn {
         let mut state = self.lock();
         let rate = (state.rate)();
+        // The editor's live camera moves between scenes: the loop keeps
+        // drawing the newest scene at the display rate (`live_view`).
+        state.frames.set_live(crate::live_view::active());
         match state.frames.idle(now, rate) {
             Idle::Stop => IdleTurn::Stop,
             Idle::Wait(at) => IdleTurn::Wait(at),

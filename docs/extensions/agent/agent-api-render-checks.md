@@ -47,6 +47,7 @@ h2 agent render.parity '{"arm": true}'
 | `render.compare` | read | `{a, b, diff?}`: two PNG paths, and where to write a difference image | `{size: [w, h], differing, max_channel, mean, first: [x, y] \| null, within_bar, diff?}` |
 | `render.spawn_view` | act | `{index, yaw_offset?}` or `{reset: true}` | `{index, count, position: [x,y,z], yaw}` or `{reset: true}` |
 | `render.view` | act | `{eye: [x,y,z], yaw, pitch, fov?}` or `{reset: true}` | `{eye, yaw, pitch, fov}` or `{reset: true}` |
+| `render.view.live` | connection | `{eye: [x,y,z], yaw, pitch, fov?}` | `{eye, yaw, pitch, fov}` |
 | `render.flycam` | act | `{on?: bool, speed?}`: `{}` reads | `{on, speed, eye?, yaw?, pitch?, fov?}`: the pose while on |
 | `render.view.current` | read | `{seat?}` | `{eye: [x,y,z], yaw, pitch, fov, private?}` |
 | `render.head` | act | `{player?, yaw, pitch}` or `{reset: true}` | `null` |
@@ -119,6 +120,21 @@ h2 agent render.parity '{"arm": true}'
   with a pose, give `INVALID_PARAMS`; no loaded scenario gives
   `UNAVAILABLE`. Types: `ViewParams` and its `check` in
   `crates/extensions/agent-proto-render/src/render.rs`.
+- **`render.view.live`.** Moves the eye view `render.view` placed to a new
+  pose, at once. It is answered on the connection when it arrives (as
+  `session.methods` lists a connection read: no game boundary, no claim),
+  so a client can send it every display frame. The move selects the new
+  pose as the private view, which the guest's next frame draws, and
+  publishes it to the render thread, which draws the newest scene at it
+  on every display frame, at rest and in play
+  ([frame-scene.md](../../engine/frame-scene/frame-scene.md), section 7,
+  "The live camera"). It takes the params of a pose `render.view` takes,
+  keeps the placed view's scenario and is never waited for a drawn frame.
+  `UNAVAILABLE` when no eye view is placed (none, a start from
+  `render.spawn_view`, or released): place one with `render.view` first;
+  `INVALID_PARAMS` for a reset or a bad pose. `render.view {reset: true}`,
+  a map change and `render.flycam` end it. Studio's editor camera sends
+  `render.view` once and `render.view.live` for every move after.
 - **`render.view.current`.** Reads the pose of the view the game draws for
   local player `seat` (0 to 3, default 0), at the tick boundary, in
   `render.view`'s conventions: `eye` in world units, `yaw` the heading

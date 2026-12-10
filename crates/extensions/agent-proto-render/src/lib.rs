@@ -52,6 +52,10 @@ pub mod method {
     /// Position the world camera at an explicit eye and heading, or release
     /// it ([`crate::ViewParams`]).
     pub const RENDER_VIEW: &str = "render.view";
+    /// Move the placed private view to a new pose at once, on the display
+    /// frames too ([`crate::ViewParams`], a pose; no reset). Answered when
+    /// received, not at a game boundary.
+    pub const RENDER_VIEW_LIVE: &str = "render.view.live";
     /// The pose of the view the game draws for a local player, in
     /// `render.view`'s conventions ([`crate::CurrentViewParams`]).
     pub const RENDER_VIEW_CURRENT: &str = "render.view.current";
