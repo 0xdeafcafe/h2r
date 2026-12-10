@@ -291,6 +291,9 @@ fn at_rest_with_views(tag: &str) -> (super::testing::Temp, Game, App, Play, View
     });
     play.child_endpoint = Some(Endpoint::Unix(game.path.clone()));
     play.own_game = Some(("example".into(), true));
+    // Studio's own game starts in Edit (`edits.rs`, the `own_start` lease);
+    // a player move is refused in View mode.
+    play.live_edits = true;
     app.pairing.held = true;
     app.pairing.live_world = true;
     (t, game, app, play, views)
@@ -343,6 +346,7 @@ fn walk_here_mounts_the_game_at_rest_and_stands_the_spartan_there() {
     let (_t, game, mut app, mut play, _views) = at_rest_with_views("walk-here");
     // Walk here needs the own game: a child process behind the link (Stop ends it).
     play.child = Some(std::process::Command::new("/bin/sleep").arg("30").spawn().unwrap().into());
+    let rest_pid = play.child.as_ref().unwrap().id();
     until(&mut play, &mut app, "the gate offered", |p, _| p.rests());
     play.request(Request::WalkHere(Some([3.0, 4.0, 5.0])));
     until(&mut play, &mut app, "the Spartan moved", |_, _| !game.calls("sim.state.set").is_empty());
@@ -352,7 +356,7 @@ fn walk_here_mounts_the_game_at_rest_and_stands_the_spartan_there() {
     assert!(!app.pairing.held);
     assert_eq!(app.pairing.view.mode(), camera::Mode::Player);
     assert_eq!(app.frame.world.asked, crate::app::world::Source::Game);
-    assert!(play.child.is_none(), "no second boot");
+    assert_eq!(play.child.as_ref().map(|c| c.id()), Some(rest_pid), "no second boot");
     play.request(Request::Stop);
     until(&mut play, &mut app, "unmounted", |_, _| game.calls(SIM_MOUNT).last() == Some(&json!({"mounted": false})));
     assert_eq!(app.pairing.view.mode(), camera::Mode::Editor);
