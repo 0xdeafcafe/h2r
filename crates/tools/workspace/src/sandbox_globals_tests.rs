@@ -846,6 +846,12 @@ fn a_sheet_without_player_numbers_is_a_named_error() {
     halo2.format = tags::repo::TagFormat::Halo2;
     let err = copy_extension(&mut g, &halo2).unwrap_err();
     assert!(err.contains("Halo 2's format"), "{err}");
+    // An older conversion: its root ends at `0x2fc`, with no movement table.
+    let mut old = T::new(0x2fc);
+    old.put(0, EXTENSION, &tags::defs::EXTENSION_SIGNATURE.to_le_bytes());
+    old.0.format = tags::repo::TagFormat::Halo3;
+    let err = copy_extension(&mut g, &old.0).unwrap_err();
+    assert!(err.contains("no biped movement table"), "{err}");
     let mut data = player_sheet();
     data.nodes[0].fields.push((0x2f0, Value::Data(0)));
     assert!(copy_extension(&mut g, &data).is_err());
