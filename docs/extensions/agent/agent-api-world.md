@@ -171,6 +171,11 @@ filled by every effect created, so read it right after the burst.
 to effect locations: `made` rows are `0x1785c0` (the record's `record_node`
 word as the lookup wrote it, the `flag` argument that sets bit 15 of the
 stored node, the `effect_element`, the `slot` and the `handle` returned),
+`start` rows are `0x178360` beginning for an `effect` handle, with the first
+four chain `heads` its element held then (before the unlink the function
+opens with; a new effect should read `ffffffff`: a head of `00000000` or a
+foreign handle makes that unlink free another effect's locations, a freed
+chain walks at most 16 handles and stops at a repeat).
 `freed` rows name the handle and who freed it: `caller` `001773a0` is the
 effect's unlink (the effect ended or was deleted; every chain handle is
 listed), `001776e0` the first-person slot standing down, any other a guest
