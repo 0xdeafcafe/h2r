@@ -1,6 +1,6 @@
 //! The object draws' per-draw constants, packed into the submission's
-//! upload ring and bound at dynamic offsets (docs/games/h3/objects.md,
-//! "Per-draw constants").
+//! upload ring and bound at dynamic offsets (docs/games/h3/materials.md,
+//! "Object materials").
 //!
 //! A draw's palette (storage), light probe and atmosphere (uniforms) used to
 //! be a buffer each and a bind group over them, made every frame: thousands
