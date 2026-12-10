@@ -546,3 +546,35 @@ fn the_shown_result_draws_a_difference_when_asked() {
     shown.set_diff(None).unwrap();
     assert!(shown.diff().is_none() && shown.diff_with().is_none());
 }
+
+/// The bounce practice is a game type of its own: named alone, never a
+/// preset's choice, played in a tick limit with no swapped legs.
+#[test]
+fn superbounce_is_played_alone_with_its_script_and_never_by_default() {
+    let (_t, f, mut r) = setup("sb");
+    let names = ["Slayer", SUPERBOUNCE];
+    let s = go(&mut r, &f, &Spec::default(), &names, 0.0).unwrap();
+    assert!(f.w().batches[0].jobs.iter().all(|j| j.game_type == "slayer"), "{s:?}");
+    let both = Spec {
+        game_types: vec!["slayer".into(), SUPERBOUNCE.into()],
+        ..Spec::default()
+    };
+    assert!(go(&mut r, &f, &both, &names, 1.0).unwrap_err().contains("alone"));
+    let one = Spec {
+        game_types: vec![SUPERBOUNCE.into()],
+        preset: Preset::Soak,
+        seeds: Some(2),
+        ..Spec::default()
+    };
+    assert!(go(&mut r, &f, &one, &["Slayer"], 1.0).unwrap_err().contains("not ready"));
+    let s = go(&mut r, &f, &one, &names, 2.0).unwrap();
+    assert_eq!(s.matches, 2);
+    let b = f.w().batches.last().unwrap().clone();
+    assert!(b.jobs.iter().all(|j| j.game_type == SUPERBOUNCE && !j.swapped));
+    let m = sim_bench::config::parse_match(&std::fs::read_to_string(&b.match_file).unwrap(), true).unwrap();
+    assert!(m.plays_superbounce());
+    assert_eq!(m.max_ticks, Some(10 * 60 * 30));
+    assert!(m.bots.iter().all(|b| b.team.is_some()));
+    let batch = std::fs::read_to_string(&b.batch_file).unwrap();
+    assert!(!batch.contains("arm_swap"), "{batch}");
+}

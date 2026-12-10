@@ -13,7 +13,10 @@ use std::path::PathBuf;
 use std::sync::Arc;
 
 use serde_json::{Value, json};
-use sim_bench::config::{Arm, BatchConfig, BotSpec, BotThreads, GameType, MatchConfig};
+use sim_bench::bounce::BounceReport;
+use sim_bench::config::{
+    Arm, BatchConfig, BotSpec, BotThreads, GameType, MatchConfig, RulesConfig,
+};
 use sim_bench::spatial::compare::{self, Comparison};
 use sim_bench::spatial::{self, Measures, TICK_RATE, Trace};
 
@@ -25,6 +28,17 @@ pub const MAX_SEEDS: u32 = 256;
 pub const MAX_MINUTES: u32 = 120;
 /// The least and most seats.
 pub const BOTS: std::ops::RangeInclusive<u32> = 2..=16;
+/// The bounce practice, played as a game type of its own: the Superbounce
+/// script (`[rules] script = "superbounce"`), every bot practising the
+/// map's spots. Never in a preset's default choice; a call names it, and
+/// it is played alone (its matches have a `bounce` block, a built-in game
+/// type's do not).
+pub const SUPERBOUNCE: &str = "superbounce";
+/// The bots' skill in a superbounce match: they practise, so the best.
+const PRACTICE_SKILL: &str = "legendary";
+/// Game minutes of a superbounce match whose call names none and whose
+/// preset plays to the game's end.
+const BOUNCE_MINUTES: u32 = 10;
 /// Fewer seeds than this give a spread not worth trusting; the result is
 /// marked coarse.
 pub const COARSE_BELOW: u32 = 8;
@@ -191,10 +205,18 @@ pub struct Finished {
     /// Wall seconds the match took.
     pub wall_s: f32,
     pub trace: Result<Trace, String>,
+    /// A superbounce match's `bounce` block of its report.
+    pub bounce: Option<BounceReport>,
 }
 
 /// What a run needs of the world: the build, the mesh and the sim.
 pub trait Source: Send {
+    /// Reads what the open project gives the next run (its map, its
+    /// build), before [`Source::build`]. A source with nothing to read
+    /// keeps this.
+    fn prepare(&mut self, _app: &mut crate::App) -> Result<(), String> {
+        Ok(())
+    }
     /// Where runs write their files (`<cache>/playtest`).
     fn dir(&self) -> PathBuf;
     fn versions(&self) -> Versions;
@@ -258,6 +280,7 @@ pub struct Run {
     /// The static checks' problems when it started, as `kind: text`.
     pub statics: Vec<String>,
     traces: Arc<Vec<(JobId, Trace)>>,
+    bounce: Arc<Vec<(JobId, BounceReport)>>,
     failed: Vec<(JobId, String)>,
     started_s: f64,
     last_s: f64,
@@ -300,6 +323,11 @@ impl Run {
             .map(String::as_str)
             .filter(|g| self.traces.iter().any(|(j, _)| j.game_type == *g))
             .collect()
+    }
+
+    /// The `bounce` blocks of the superbounce matches that ended.
+    pub fn bounce(&self) -> impl Iterator<Item = &(JobId, BounceReport)> {
+        self.bounce.iter()
     }
 
     /// The measures of one game type's traces so far.
@@ -392,7 +420,7 @@ impl Runner {
         self.mark_stale(&built.key);
         let versions = source.versions();
         let seeds: Vec<u64> = (1..=u64::from(spec.seed_count())).collect();
-        let swapped = spec.preset.swapped();
+        let swapped = swaps(spec, &game_types);
         let key = format!(
             "build {}; map {}; image {}; bots {}; {}; seeds {}; swapped {}; minutes {:?}; seats {}",
             built.key,
@@ -477,6 +505,7 @@ impl Runner {
             compare_to: spec.compare_to.clone(),
             statics: Vec::new(),
             traces: Arc::new(Vec::new()),
+            bounce: Arc::new(Vec::new()),
             failed: Vec::new(),
             started_s: now_s,
             last_s: now_s,
@@ -500,7 +529,12 @@ impl Runner {
                 continue;
             }
             match f.trace {
-                Ok(t) => Arc::make_mut(&mut run.traces).push((f.job, t)),
+                Ok(t) => {
+                    if let Some(b) = f.bounce {
+                        Arc::make_mut(&mut run.bounce).push((f.job.clone(), b));
+                    }
+                    Arc::make_mut(&mut run.traces).push((f.job, t));
+                }
                 Err(why) => run.failed.push((f.job, why)),
             }
         }
@@ -638,12 +672,30 @@ pub fn compare_runs(a: &Run, b: &Run, game_type: Option<&str>) -> Result<Compare
     })
 }
 
-/// The sim's names of the game types a run plays.
+/// Whether a run swaps sides: a soak does, but the bounce practice has no
+/// sides.
+fn swaps(spec: &Spec, game_types: &[String]) -> bool {
+    spec.preset.swapped() && !game_types.iter().any(|g| g == SUPERBOUNCE)
+}
+
+/// The sim's names of the game types a run plays. `ready` holds the
+/// built-in game types the static checks call ready, and [`SUPERBOUNCE`]
+/// when the map has spots to practise.
 fn choose(spec: &Spec, ready: &[String]) -> Result<Vec<String>, String> {
+    let bounce_ready = ready.iter().any(|n| n == SUPERBOUNCE);
     let ready: Vec<GameType> = ready
         .iter()
         .filter_map(|n| GameType::parse(n).ok())
         .collect();
+    if spec.game_types.iter().any(|n| n == SUPERBOUNCE) {
+        if spec.game_types.len() > 1 {
+            return Err("superbounce is played alone: name it without another game type".into());
+        }
+        if !bounce_ready {
+            return Err("superbounce is not ready: the map has no spot the bots know (playtest.static says what it lacks)".into());
+        }
+        return Ok(vec![SUPERBOUNCE.to_owned()]);
+    }
     if ready.is_empty() {
         return Err("no game type is ready (playtest.static says what each lacks)".into());
     }
@@ -678,17 +730,42 @@ fn write_files(
     parallel: usize,
     jobs: Vec<JobId>,
 ) -> Result<Batch, String> {
-    let swapped = spec.preset.swapped();
+    let swapped = swaps(spec, game_types);
+    let bounce = game_types.iter().any(|g| g == SUPERBOUNCE);
     let m = MatchConfig {
         map: map.to_owned(),
-        game_type: game_types[0].clone(),
+        game_type: if bounce {
+            "slayer".to_owned()
+        } else {
+            game_types[0].clone()
+        },
+        // The practising bots never fight, but a free-for-all sim match
+        // ends at tick 0: the practice's match files play in teams.
+        team_play: bounce.then_some(true),
+        // The tick limit ends it, not the game's own time or score limit.
+        time_limit_s: bounce
+            .then(|| (spec.game_minutes().unwrap_or(BOUNCE_MINUTES) + 5) * 60),
+        score_limit: bounce.then_some(50),
+        rules: bounce.then(|| RulesConfig {
+            script: SUPERBOUNCE.to_owned(),
+            ..RulesConfig::default()
+        }),
         seed: 1,
+        // Practising bots never end a game: the bounce practice always
+        // has a tick limit.
         max_ticks: spec
             .game_minutes()
+            .or(bounce.then_some(BOUNCE_MINUTES))
             .map(|m| (f64::from(m) * 60.0 * f64::from(TICK_RATE)) as u64),
         detail: Some("spatial".into()),
         bot_threads: Some(BotThreads::Word("off".into())),
-        bots: (0..spec.seats()).map(|_| BotSpec::default()).collect(),
+        bots: (0..spec.seats())
+            .map(|i| BotSpec {
+                team: bounce.then_some((i % 2) as u8),
+                skill: bounce.then(|| PRACTICE_SKILL.to_owned()),
+                ..BotSpec::default()
+            })
+            .collect(),
         ..MatchConfig::default()
     };
     let named = |n: &str| Arm {
@@ -699,7 +776,9 @@ fn write_files(
         out: "results".into(),
         parallel: Some(parallel),
         match_file: "match.json".into(),
-        game_types: game_types.to_vec(),
+        // The bounce practice is the match file's own script: no per-type
+        // override.
+        game_types: if bounce { Vec::new() } else { game_types.to_vec() },
         seeds: seeds.to_vec(),
         mode: swapped.then(|| "arm_swap".to_owned()),
         detail: Some("spatial".into()),

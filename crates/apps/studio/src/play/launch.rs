@@ -168,7 +168,7 @@ pub fn locate_h2_from(given: Option<&Path>, exe: Option<&Path>) -> Option<H2Foun
 }
 
 /// The open disc image, or the extracted disc containing the open maps.
-pub(super) fn source_disc(source: &editor_core::MapSource) -> Option<PathBuf> {
+pub(crate) fn source_disc(source: &editor_core::MapSource) -> Option<PathBuf> {
     use editor_core::MapSource;
     let maps = match source {
         MapSource::Disc(disc) => return Some(disc.path().to_owned()),

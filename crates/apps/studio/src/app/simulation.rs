@@ -472,10 +472,10 @@ impl App {
             .map_err(|e| e.message)
     }
 
-    /// Start a run: the chosen spots tried by `seats` Spartans. A game
-    /// Studio is not paired with is launched in Superbounce with the bots
-    /// seated, and the run starts when it is up; a game already running
-    /// is asked at once.
+    /// Start a run: the chosen spots tried by `seats` Spartans. Unless the
+    /// game Studio is paired with was already launched with bots seated, the
+    /// level is launched in Superbounce with them (replacing the game at
+    /// rest in the World), and the run starts when it is up.
     pub fn sim_run(&mut self) -> Result<(), String> {
         if self.sim.phase.active() {
             return Err("a simulation is running".into());
@@ -522,7 +522,11 @@ impl App {
         sim.started = Some(Instant::now());
         sim.phase = Phase::Waiting;
         let seats = sim.seats.clamp(1, MAX_SEATS);
-        if crate::api::preview::paired(self).is_ok() {
+        // The game at rest, or one launched with no bots, cannot seat
+        // Spartans (`bots` need a hosted game): the run launches the
+        // level in Superbounce with them seated, in the World's one view.
+        // Only a game that was launched with bots is asked at once.
+        if crate::api::preview::paired(self).is_ok() && self.pairing.bots_seated {
             self.sim.deadline = WAIT_RUNNING;
             self.sim.status = "Asking the game...".into();
         } else {

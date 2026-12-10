@@ -81,6 +81,7 @@ pub mod model_edit;
 pub mod model_view;
 pub mod modeling;
 pub mod playtest;
+pub mod playtest_sim;
 pub mod playtest_shown;
 pub mod playtest_static;
 pub mod simulation;

@@ -1081,6 +1081,7 @@ impl Play {
                 self.own_game = Some((l.level.clone(), l.editor));
                 self.own_reached = false;
                 self.own_lobby = l.bots.is_some();
+                app.pairing.bots_seated = l.bots.is_some();
                 self.menu_failure = false;
                 app.pairing.held = l.hold;
                 app.pairing.walkthrough = l.walkthrough;
@@ -1500,6 +1501,7 @@ impl Play {
         self.own_announced = false;
         self.own_reached = false;
         self.own_lobby = false;
+        app.pairing.bots_seated = false;
         self.own_forge = false;
         self.package_preview = None;
         app.forge_variants.live = Default::default();

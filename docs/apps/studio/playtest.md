@@ -1,7 +1,7 @@
 # Playtests and Simulations: headless matches on the map being edited
 
-Status: Design, in part built. `h2 sim`, its match and batch files, its reports, the spatial trace and its measures, and the bots are built ([sim.md](../../live/sim-bench/sim.md), "The spatial trace"; [bots.md](../../live/bots/bots.md)), and so are the static checks and `playtest.static`, and the runner's logic and `playtest.run`, `status`, `result` and `cancel` over a `Source` (the build, the bots' mesh and the sim) that tests fake. The overlays and the panel are built over the result the runner publishes, and so are `playtest.compare` and the difference layers. The real `Source`, the run on save and the pool are not built; with no `Source` connected `playtest.run` is refused.
-Code: `crates/apps/studio/src/app/playtest_static.rs` (the static checks), `crates/apps/studio/src/api/playtest.rs`, `crates/live/sim-bench/src/spatial.rs` (the trace and its measures), `crates/extensions/game-core/src/sim_glue.rs` (the observers), `crates/apps/studio/src/app/playtest.rs` (the runner, its `Source`, the baseline and `compare_runs`), `crates/live/sim-bench/src/spatial/compare.rs` (the comparison), `crates/apps/studio/src/app/playtest_shown.rs` (the result on show), `crates/apps/studio/src/viewport/playtest.rs` (the overlays), `crates/apps/studio/src/ui/playtest.rs` (the panel), `crates/apps/studio/src/ui/simulation.rs` and `crates/apps/studio/src/app/simulation.rs` (the superbounce simulation). Tests: `app::playtest_static::tests`, `api::tests::playtest_tests`, `sim::spatial::tests`, `app::playtest::tests`, `sim::spatial::compare::tests`, `viewport::playtest::tests`, `ui::playtest::tests`, `ui::simulation::tests`, `app::simulation::tests`.
+Status: Design, in part built. `h2 sim`, its match and batch files, its reports, the spatial trace and its measures, and the bots are built ([sim.md](../../live/sim-bench/sim.md), "The spatial trace"; [bots.md](../../live/bots/bots.md)), and so are the static checks and `playtest.static`, and the runner's logic and `playtest.run`, `status`, `result` and `cancel` over a `Source` (the build, the bots' mesh and the sim) that tests fake. The overlays and the panel are built over the result the runner publishes, and so are `playtest.compare` and the difference layers. The real `Source` is built (`SimSource`: a headless `h2 sim batch` child), so `playtest.run` plays a saved map; the run on save and the pool are not built.
+Code: `crates/apps/studio/src/app/playtest_static.rs` (the static checks), `crates/apps/studio/src/api/playtest.rs`, `crates/live/sim-bench/src/spatial.rs` (the trace and its measures), `crates/extensions/game-core/src/sim_glue.rs` (the observers), `crates/apps/studio/src/app/playtest.rs` (the runner, its `Source`, the baseline and `compare_runs`), `crates/apps/studio/src/app/playtest_sim.rs` (the real `Source`), `crates/live/sim-bench/src/spatial/compare.rs` (the comparison), `crates/apps/studio/src/app/playtest_shown.rs` (the result on show), `crates/apps/studio/src/viewport/playtest.rs` (the overlays), `crates/apps/studio/src/ui/playtest.rs` (the panel), `crates/apps/studio/src/ui/simulation.rs` and `crates/apps/studio/src/app/simulation.rs` (the superbounce simulation). Tests: `app::playtest_static::tests`, `api::tests::playtest_tests`, `sim::spatial::tests`, `app::playtest::tests`, `app::playtest_sim::tests`, `sim::spatial::compare::tests`, `viewport::playtest::tests`, `ui::playtest::tests`, `ui::simulation::tests`, `app::simulation::tests`.
 Switch: none.
 
 While a map is being made, Studio plays it: bot matches on the current
@@ -63,6 +63,41 @@ arms for `soak`) under `<cache>/playtest/<run>/`, in the sim's own
 formats. `pump` folds in each ended match, once; a run is done when
 every match ended, and failed when none gave a trace. A result is
 `sim_bench::spatial::measure` over the traces of one game type so far.
+
+### The real source
+
+`app::playtest_sim::SimSource` is the `Source` of a running Studio, opened
+at the first `playtest.run`. A playtest is headless on purpose: the World
+is the game's one picture, and a launched game owns it, so a batch of bot
+matches at many times real speed cannot run in it. They run in `h2 sim
+batch` children with no window, beside the game, which a playtest never
+touches.
+
+| Step | What it does |
+|---|---|
+| open | finds `h2` (`play::launch::find_h2`) and the disc (the open source, else `H2_DISC`); refused when either is missing |
+| `prepare` | reads the open map's name; refused while the document has unsaved edits, because the child plays the saved map by name from the disc and the data root |
+| `build` | the build key is the map's name |
+| `nav` | nothing: the sim makes the bots' mesh for the map when a match starts (`bots_nav::ensure`) |
+| `start` | runs `h2 sim batch <batch.json> --disc --data --parallel N` in a process group of its own, its output in `<run>/batch.log`; the files are under `<cache>/studio/playtest/<editor pid>/<run>/` |
+| `poll` | a match is over when `results/runs/<id>/spatial.bin` and `report.json` both read whole (`<id>` is `<map>-<game type>-s<seed>`, with `-swapped` on a second leg); a batch that exits first fails every match without a result, with the last lines of its log |
+| `cancel` | ends the process group |
+
+Parallel matches are half the cores, at most four. The run's `playtest.status`,
+`result` and `compare` pump `poll` on each call.
+
+### Superbounce as a game type
+
+`game_types: ["superbounce"]` plays the bounce practice on the map: the
+match file has `[rules] script = "superbounce"`, `team_play`, a tick limit
+(the minutes, 10 when a soak names none) and every bot at its best skill, so
+the bots practise the map's spots instead of fighting. It is played alone,
+on the map's spots the bots know (`playtest.static`'s `superbounce.known`),
+never by a preset's default, and a soak does not swap its sides. Its
+`playtest.result` carries the usual measures from the trace and a `bounce`
+block summed over the matches: tries, bounced tries and rate, chain bounces,
+the best chain and launch, and each site tried with its tries and whether a
+bot bounced there (`proven`).
 
 ### What is measured
 
@@ -243,7 +278,7 @@ the engine's verdict as it comes:
 | Part | What it does |
 |---|---|
 | Choices | **Kind** (hover: what to try) is the kind (`drop` onto a strip, or `crouch`), **Try** is the scope (spots not proven, every known spot, the spot selected in the World) and the Spartans (1 to 15: a game seats 15 bots). A run holds at most 26 strips or 66 crouch spots (the game's 400 trials a batch); the rest wait for another run, best score first |
-| Run | does what it needs by itself and shows each step as a plain line: "Starting the game with the Spartans seated...", "Scanning the map for spots...", "Dropping 15 Spartans..." (crouch: "Sending"), then "3 of 7 spots tried". A game that answers `no spot scan of this map` is not a failure: Studio sends `superbounce.set {on: true}` once (the mode Walk here with Superbounce turns on, `app::simulation::mode_params`) and retries the start until the scan is ready or the wait ends. With no game paired, launches Superbounce with that many bots seated (`Pairing::bots_next`, the Game panel's Bots, a System Link lobby on this Mac) and starts when the game says its scan is ready; with a game already paired it asks at once and waits 15 s. It calls `superbounce.verify {kind, near, seats, save: false}`: the spots by where they stand (`near`), so Studio never depends on the game's scan order |
+| Run | does what it needs by itself and shows each step as a plain line: "Starting the game with the Spartans seated...", "Scanning the map for spots...", "Dropping 15 Spartans..." (crouch: "Sending"), then "3 of 7 spots tried". A game that answers `no spot scan of this map` is not a failure: Studio sends `superbounce.set {on: true}` once (the mode Walk here with Superbounce turns on, `app::simulation::mode_params`) and retries the start until the scan is ready or the wait ends. Unless the paired game was launched with bots seated (`Pairing::bots_seated`), it launches the level in Superbounce with that many bots seated (`Pairing::bots_next`, a System Link lobby on this Mac) in the World's one view, replacing the game at rest, and starts when the game says its scan is ready; a game at rest cannot seat bots, which need a hosted game. A game launched with bots is asked at once and waits 15 s. It calls `superbounce.verify {kind, near, seats, save: false}`: the spots by where they stand (`near`), so Studio never depends on the game's scan order |
 | Watching | the game keeps running: the Spartans are teleported over each strip and fall into the cracks, in the Game panel's picture or its free camera. Studio polls `superbounce.verify_status {brief}` four times a second on its own thread |
 | World | each spot's post takes a state as its trials report, on the **Bot superbounce spots** layer: training (amber) while a Spartan is on it or it has tries, proven (green) when one launched, failed (dark red) when all its trials ran and none did; a waiting spot keeps its colour (`Session::set_spot_states`) |
 | Table | spot, tries (done of planned), result and best (a drop's launch speed and the height it fell from; a crouch's distance out); a click frames the spot in the World and selects it |
@@ -425,7 +460,7 @@ child's world stream as it takes a paired game's.
 | PT1 | Static checks and `playtest.static` | `studio/src/app/playtest_static.rs`, `studio/src/api/playtest.rs`, [agent-api.md](agent-api/agent-api.md) | on the invented map with sectors: an off-mesh spawn, an island, two spawns in sight and a missing flag are each found | the checks list the stage's layout as ready for Slayer |
 | PT2 | The spatial trace: `detail = "spatial"`, the observers, the file | `crates/live/sim-bench/src/{spatial.rs, config.rs}`, `crates/extensions/game-core/src/sim_glue.rs`, [sim.md](../../live/sim-bench/sim.md) | the file round-trips; over fake guest memory each event is written once with its places; the tally is unchanged with the trace on | a sim match writes a trace whose kills are the report's |
 | PT3 | The measures | `sim-bench/src/spatial/{heat.rs, spawns.rs, flow.rs, sight.rs, items.rs, stuck.rs}` | each measure on invented traces, with too few events refused | `h2 sim` prints the measures of a trace |
-| PT4 (the runner's logic, its API and its tests are built; its real `Source` and the save hook are not) | The runner: build, nav, the batch, the gather, the cache, `playtest.run`, `status`, `result`, `cancel`, on save | `studio/src/app/playtest.rs`, `studio/src/api/playtest.rs` | a fake batch: the files written, partial results, a cancel, a stale mark on a new build key, a cache hit | `playtest.run` on a retail map gives a result |
+| PT4 (the runner, its API, its tests and its real `Source` are built; the save hook is not) | The runner: build, nav, the batch, the gather, the cache, `playtest.run`, `status`, `result`, `cancel`, on save | `studio/src/app/playtest.rs`, `studio/src/api/playtest.rs` | a fake batch: the files written, partial results, a cancel, a stale mark on a new build key, a cache hit | `playtest.run` on a retail map gives a result |
 | PT5 (built) | The overlays and the panel | `studio/src/viewport/playtest.rs`, `studio/src/ui/playtest.rs`, `view.layers` | each layer counts its marks and changes the snapshot's pixels on an invented result | the layers draw over a map in the window |
 | PT6 (built) | Before and after: `playtest.compare`, difference layers, the baseline, swapped sides | `sim-bench/src/spatial/compare.rs`, `studio/src/app/playtest.rs` | two invented results: a change inside the spread is not called out and one outside it is | moving a spawn shows its fairness change |
 | PT7 | The pool: `match.start`, kept children, the sizing, the measured speeds | `crates/extensions/game-core/src/sim_glue.rs`, `crates/apps/cli/src/sim_cmd.rs`, `studio/src/app/playtest.rs`, `docs/editor/notes/playtest.md` | a second match on a fake sim starts from a clean tally; the pool is sized from cores and memory | the note has matches a minute, cold and warm |
