@@ -1505,6 +1505,13 @@ impl ApplicationHandler for Runner {
         // The game's picture is read every turn while a pane shows it, so
         // the game's copier never idles out on frames nobody took
         // (`play::picture`).
+        // The surface slots Studio drew with go back to the game once the
+        // GPU is done with them (`Picture::releases_pending`).
+        if let Some(w) = &self.win
+            && self.app.pairing.picture.as_ref().is_some_and(|p| p.releases_pending())
+        {
+            let _ = w.device.poll(wgpu::PollType::Poll);
+        }
         if let Some(picture) = self.app.pairing.picture.as_mut()
             && picture.pump(now)
         {

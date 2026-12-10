@@ -20,19 +20,45 @@
 //!
 //! A part whose points have no density, or whose `water_depth` or
 //! `water_density` is not over 0, has no lift in Halo 1 either: it is
-//! given a density that sinks it. A definition with no `h1mv` entry, or an
-//! entry with no `phys`, gives no values, and the engine gives it no lift
-//! (`sim_objects::object_floats::Source::Unlifted`): Halo 1's own point
-//! physics has none either. Halo 1 has no crate entry, so a crate of a Halo
-//! 1 definition has none.
+//! given a density that sinks it.
+//!
+//! What floats in Halo 1 is what has a `phys` (docs/games/h1/physics.md,
+//! "Water"). Water enters Halo 1's data in two places only: the `phys`
+//! water words above, and a projectile's water gravity scale and water
+//! damage range (a grenade's fall in water, not a lift). No `obje`, `item`,
+//! `weap`, `eqip`, `garb`, `scen`, `bipd` or `vehi` field names a density,
+//! a buoyancy or a drag in water.
+//!
+//! | Halo 1 object | Water behaviour | Answer |
+//! |---|---|---|
+//! | vehicle with a `phys` | per mass point lift and drag (`0x83970`) | the `phys` floater ([`of_phys`]) |
+//! | vehicle with no `phys`, or no `h1mv` entry | Halo 1 runs no physics for it | none: the engine's no-lift default (`Source::Unlifted`) |
+//! | biped | the walk step reads no water depth: no lift, no drag, it wades at full speed | [`inert`] |
+//! | weapon, equipment, garbage | Halo 2's update with Halo 1's gravity: no water term | [`inert`] |
+//! | scenery, crate | no motion in water: no water term | [`inert`] |
+//!
+//! An inert floater is a box over a density no lift reaches and no drag,
+//! so the engine's step leaves the object's motion as its own game's rules
+//! give it. This source lists items and scenery
+//! ([`FloaterSource::kinds`]) so that they reach that answer instead of
+//! being passed over for another format's rule; the answer is the
+//! same whether the level holds water or not.
+//!
+//! The rows for a biped, an item and scenery are read from the data
+//! (nothing names water for them) and the biped step's own port, not from
+//! a run of the retail executable: **S** in the physics page's grading.
 
 use h1_contract::physics::phys::Phys;
 use sim_objects::buoyancy::Floater;
-use sim_objects::object_floats::{BIPED_DENSITY, Definition, FloaterSource, ObjectKind};
+use sim_objects::object_floats::{BIPED_DENSITY, Definition, FloaterSource, ObjectKind, neutral};
 use sim_tags::formats::TagFormat;
 
 /// The density of a part Halo 1 gives no lift in water: it sinks.
 pub const NO_LIFT_DENSITY: f32 = BIPED_DENSITY;
+
+/// The density of a body Halo 1 has no water physics for: so far over
+/// water's that the lift is under a billionth of gravity.
+pub const INERT_DENSITY: f32 = 1.0e9;
 
 /// Halo 1's floater source, registered with the movement.
 pub struct Halo1Floats;
@@ -46,14 +72,34 @@ impl FloaterSource for Halo1Floats {
         format == TagFormat::Halo1
     }
 
+    fn kinds(&self) -> &'static [ObjectKind] {
+        &[ObjectKind::Vehicle, ObjectKind::Biped, ObjectKind::Crate, ObjectKind::Item, ObjectKind::Scenery]
+    }
+
     fn floater(&self, kind: ObjectKind, def: &Definition<'_>) -> Option<Floater> {
-        if kind == ObjectKind::Crate {
-            return None;
+        if matches!(kind, ObjectKind::Crate | ObjectKind::Item | ObjectKind::Scenery) {
+            return Some(inert(kind, def));
         }
+        let from_phys = Self::phys_floater(def);
+        match kind {
+            ObjectKind::Biped => Some(from_phys.unwrap_or_else(|| inert(kind, def))),
+            _ => from_phys,
+        }
+    }
+}
+
+impl Halo1Floats {
+    fn phys_floater(def: &Definition<'_>) -> Option<Floater> {
         let datum = crate::lookup::marked(def.tags, def.address).ok()??;
         let (_, read) = crate::lookup::entry(def.tags, datum).ok()?;
         of_phys(read.phys.as_ref()?)
     }
+}
+
+/// The floater of a body Halo 1 has no water physics for: the box in its
+/// bounding sphere, [`INERT_DENSITY`], no drag.
+pub fn inert(kind: ObjectKind, def: &Definition<'_>) -> Floater {
+    Floater { density: INERT_DENSITY, drag: [0.0, 0.0, 1.0], ..neutral(kind, def) }
 }
 
 /// What a `phys` part floats on, `None` for a part with no mass.
@@ -95,6 +141,51 @@ pub fn of_phys(p: &Phys) -> Option<Floater> {
 mod tests {
     use super::*;
     use h1_contract::physics::phys::MassPoint;
+    use sim_core::water::{Bodies, WaveSurfaces};
+    use sim_objects::buoyancy::{Sample, step_in};
+    use sim_objects::object_floats::{FloaterSources, Source, resolve};
+    use sim_objects::vehicle_behaviour::Motion;
+    use sim_tags::{Fault, TagBytes, TagLoc};
+    use std::sync::Arc;
+
+    const DT: f32 = 1.0 / 30.0;
+    const G: f32 = 4.1712;
+
+    struct NoTags;
+
+    impl TagBytes for NoTags {
+        fn tag_count(&self) -> u32 {
+            0
+        }
+        fn locate(&self, _: u16) -> Result<Option<TagLoc>, Fault> {
+            Ok(None)
+        }
+        fn read(&self, at: u32, buf: &mut [u8]) -> Result<(), Fault> {
+            Err(Fault::Read { at, len: buf.len() as u32 })
+        }
+    }
+
+    /// Flat water at z 10.
+    struct Flat;
+
+    impl WaveSurfaces for Flat {
+        fn sample(&self, _: [f32; 3], _: u32) -> Option<Sample> {
+            Some(Sample { height: 10.0, normal: [0.0, 0.0, 1.0] })
+        }
+    }
+
+    /// The motion after one tick of `f` with its origin at z 8, wholly under
+    /// the surface at 10, moving at `velocity`.
+    fn tick(f: &Floater, velocity: [f32; 3]) -> [f32; 3] {
+        let bodies = Bodies::default();
+        bodies.register(Arc::new(Flat));
+        let m = Motion { linear: velocity, angular: [0.0; 3], forward: [1.0, 0.0, 0.0], up: [0.0, 0.0, 1.0] };
+        step_in(&bodies, 1, f, [0.0, 0.0, 8.0], m, DT, G).linear
+    }
+
+    fn halo_1_def(radius: f32) -> impl Fn(u32) -> u32 {
+        move |at| if at == 0x4 { radius.to_bits() } else { 0 }
+    }
 
     fn point(position: [f32; 3], mass: f32, density: f32) -> MassPoint {
         MassPoint {
@@ -171,5 +262,82 @@ mod tests {
         let f = of_phys(&bare).unwrap();
         assert_eq!(f.density, 1.0);
         assert_eq!((f.min[0], f.max[0]), (-1.0, 1.0));
+    }
+
+    /// A stand-in part (invented values shaped like Halo 1's): every mass
+    /// point has `density`, the water is `water_density` thick over
+    /// `depth`.
+    fn part(mass: f32, density: f32, depth: f32) -> Phys {
+        let mut p = phys(vec![point([0.0; 3], mass, density)]);
+        p.mass = mass;
+        p.water_depth = depth;
+        p
+    }
+
+    /// Wholly under, a point's lift is `mass / density * water_density *
+    /// gravity` (`0x83970`), so a body gains `gravity / (density / water
+    /// density)` a second: the engine's step has the same.
+    #[test]
+    fn a_warthog_a_ghost_and_a_banshee_gain_their_phys_lift() {
+        // (stand-in phys, density against water's)
+        for (name, p, density) in [
+            ("warthog", part(1400.0, 0.5, 0.6), 0.5),
+            ("ghost", part(450.0, 0.8, 0.3), 0.8),
+            ("banshee", part(900.0, 1.6, 0.4), 1.6),
+        ] {
+            let f = of_phys(&p).expect(name);
+            assert!((f.density - density).abs() < 1e-6, "{name} {}", f.density);
+            let gain = tick(&f, [0.0; 3])[2];
+            assert!((gain - G / density * DT).abs() < 1e-4, "{name} {gain}");
+            // Net of Halo 1's own gravity over the tick: the light two rise.
+            let net = gain - G * DT;
+            assert_eq!(net > 0.0, density < 1.0, "{name} {net}");
+        }
+        // Halo 1's own water: the warthog at density 0.5 gains 8.3424 a second.
+        assert!((G / 0.5 - 8.3424).abs() < 1e-4);
+    }
+
+    /// The Halo 1 source answers an object Halo 1 gives no water physics:
+    /// the engine's lookup resolves it as the definition's own answer and
+    /// the step leaves its motion alone, wet or not.
+    #[test]
+    fn a_biped_a_weapon_and_a_scenery_barrel_have_no_water_term() {
+        let mut sources = FloaterSources::default();
+        sources.register(Arc::new(Halo1Floats));
+        assert!(Halo1Floats.kinds().contains(&ObjectKind::Item));
+        assert!(Halo1Floats.kinds().contains(&ObjectKind::Scenery));
+        // A biped (radius 0.7), a rifle (0.2) and a barrel (0.6).
+        for (name, kind, radius) in [
+            ("biped", ObjectKind::Biped, 0.7),
+            ("weapon", ObjectKind::Item, 0.2),
+            ("barrel", ObjectKind::Scenery, 0.6),
+            ("crate", ObjectKind::Crate, 0.5),
+        ] {
+            let word = halo_1_def(radius);
+            let def = Definition { datum: 0xe1e1_0001, address: 0x1000, format: TagFormat::Halo1, word: &word, tags: &NoTags };
+            let r = resolve(&sources, kind, &def);
+            assert_eq!(r.source, Source::Definition, "{name}");
+            assert_eq!(r.floater.density, INERT_DENSITY, "{name}");
+            assert_eq!(r.floater.drag[..2], [0.0, 0.0], "{name}");
+            let half = radius / 3.0f32.sqrt();
+            assert!((r.floater.max[0] - r.floater.min[0] - 2.0 * half).abs() < 1e-5, "{name}");
+            // At rest: under a billionth of a tick's gravity. Moving: untouched.
+            let gain = tick(&r.floater, [0.0; 3])[2];
+            assert!(gain >= 0.0 && gain < 1.0e-6, "{name} {gain}");
+            assert_eq!(tick(&r.floater, [4.0, 0.0, -2.0])[0], 4.0, "{name}");
+        }
+    }
+
+    /// A vehicle with no `phys` (or no entry) is one Halo 1 runs no physics
+    /// for: the engine's no-lift default, as before.
+    #[test]
+    fn a_vehicle_with_no_phys_resolves_unlifted() {
+        let mut sources = FloaterSources::default();
+        sources.register(Arc::new(Halo1Floats));
+        let word = halo_1_def(2.0);
+        let def = Definition { datum: 0xe1e1_0002, address: 0x1000, format: TagFormat::Halo1, word: &word, tags: &NoTags };
+        let r = resolve(&sources, ObjectKind::Vehicle, &def);
+        assert_eq!(r.source, Source::Unlifted);
+        assert_eq!(r.floater.density, NO_LIFT_DENSITY);
     }
 }

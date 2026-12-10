@@ -27,8 +27,10 @@
 //! ([`mirror::update_picture_labels`]).
 
 use std::collections::BTreeSet;
+use std::sync::Arc;
 
-use scenario_edit::gameplay_view::{Annotation, Projected};
+use scenario_edit::BlockKind;
+use scenario_edit::gameplay_view::{Annotation, Projected, pack_selection};
 use scenario_edit::gameplay_view::Batches;
 use scenario_edit::geometry::{self, Camera, transform};
 use scenario_edit::layers::{LayerId, Layers};
@@ -36,7 +38,10 @@ use scenario_edit::marker_view::game_markers::Palette;
 
 use super::picture_depth::Depth;
 use super::{gameplay, mirror};
+use agent_proto::editor::PlacementGeometry;
+
 use crate::app::App;
+use crate::play::presence::placements::{self, Placed};
 
 /// What the captions were made for: the placements' revision, the layers,
 /// and the game type and map text they name.
@@ -58,6 +63,22 @@ pub(crate) struct PictureMarks {
     depth: Depth,
     /// The world revision and the structure's visibility `depth` was made for.
     depth_for: Option<(u64, bool)>,
+    /// The game draws the markers and volumes (`play::presence::placements`):
+    /// no prims are made, and no depth is rasterised.
+    game_draws: bool,
+    /// Whether `prims` and `projected` were last made for a game that draws.
+    made_for_game: bool,
+    /// The placements' markers in world space, for the game to draw.
+    placed: Option<Arc<Placed>>,
+    /// The selection and the selected volume `placed` was packed for.
+    placed_for: Option<(Vec<(BlockKind, usize)>, Option<usize>)>,
+    /// The placements' geometry alone, as last packed.
+    base: PlacementGeometry,
+    /// The overlays' marks in world space (`viewport::world_marks`), sent
+    /// in the same entry; `extras_dirty` when they changed since `placed`.
+    extras: PlacementGeometry,
+    extras_dirty: bool,
+    next_rev: u64,
 }
 
 /// One screen-space shape of the markers and volumes, in points from the
@@ -183,8 +204,34 @@ impl PictureMarks {
     pub(crate) fn draw(&mut self, ui: &dear_imgui_rs::Ui, app: &App, camera: &Camera, rect: [f32; 4], labelled: bool) -> Vec<[f32; 4]> {
         let size = [rect[2].max(1.0) as u32, rect[3].max(1.0) as u32];
         self.refresh(app, camera, size);
+        // The game draws them while it holds them: `prims` is then empty.
         draw_prims(ui, rect, &self.prims);
         mirror::draw_labels(ui, camera, rect, &self.labels, labelled)
+    }
+
+    /// Whether the game draws the markers and volumes
+    /// (`Published::drawn_by_game`). While it does, [`Self::refresh`] makes
+    /// no screen shapes and no depth: it still packs the pick targets and
+    /// the captions.
+    pub(crate) fn set_game_draws(&mut self, on: bool) {
+        self.game_draws = on;
+    }
+
+    /// The overlays' marks in world space (`viewport::world_marks::collect`)
+    /// the game draws with the placements. Only a change from the last ones
+    /// makes a new revision (at the next [`Self::refresh`]).
+    pub(crate) fn set_extras(&mut self, extras: PlacementGeometry) {
+        if self.extras != extras {
+            self.extras = extras;
+            self.extras_dirty = true;
+        }
+    }
+
+    /// The placements' markers in world space, as of the last refresh, for
+    /// `play::presence` to send the game. Their revision changes only when
+    /// the placements, the layers, the selection or the palette do.
+    pub(crate) fn placed(&self) -> Option<&Arc<Placed>> {
+        self.placed.as_ref()
     }
 
     /// Makes the captions again when the placements, the layers or the
@@ -198,7 +245,8 @@ impl PictureMarks {
             self.sources = gameplay::Sources::read(session);
             self.source_rev = Some(source_rev);
         }
-        if self.tags_rev != Some(app.tags.rev()) {
+        let palette_changed = self.tags_rev != Some(app.tags.rev());
+        if palette_changed {
             self.palette = gameplay::map_palette(&app.tags);
             self.tags_rev = Some(app.tags.rev());
         }
@@ -209,19 +257,51 @@ impl PictureMarks {
             self.labels = mirror::label_sources(app, &self.index);
             self.built = Some(built);
         }
+        // The markers the game draws, in world space: made again only when
+        // the placements, the layers, the selection or the palette change,
+        // never for a camera move.
+        let selection = (session.selection().to_vec(), session.selected_volume());
+        let base_stale = rebuilt || palette_changed || self.placed_for.as_ref() != Some(&selection);
+        if base_stale {
+            let batches = pack_selection(&self.index, &self.palette, None, &selection.0, selection.1, None);
+            self.base = placements::pack(&batches);
+            self.placed_for = Some(selection);
+        }
+        // The overlays' marks ride in the same entry: a new revision only
+        // when they or the placements' geometry changed.
+        if base_stale || self.extras_dirty || self.placed.is_none() {
+            self.next_rev += 1;
+            self.placed =
+                Some(Arc::new(Placed { rev: self.next_rev, geometry: placements::merge(&self.base, &self.extras) }));
+            self.extras_dirty = false;
+        }
         let structure = app.layers.visible(LayerId::Structure);
         let depth_for = (session.world_rev(), structure);
         let moved = self.view != Some((*camera, size));
-        if moved || self.depth_for != Some(depth_for) {
+        // The level's depth is only for the shapes made here: while the game
+        // draws the markers (with its own depth) none is rasterised.
+        let depth_stale = !self.game_draws && self.depth_for != Some(depth_for);
+        if self.game_draws {
+            if self.depth_for.take().is_some() {
+                self.depth = Depth::default();
+            }
+        } else if moved || depth_stale {
             let wall = if structure { session.world().0 } else { &[] };
             self.depth = Depth::draw(wall, camera, size[0] as f32 / size[1].max(1) as f32);
             self.depth_for = Some(depth_for);
         }
-        if rebuilt || moved || self.depth_for != Some(depth_for) {
+        if rebuilt || moved || depth_stale || self.made_for_game != self.game_draws {
+            // The pick targets, clusters and captions are the camera's, so
+            // they stay Studio's (`projected`, `labels`).
             self.projected.repack(&self.index, &self.palette, camera, size, &session.selection(), session.selected_volume(), None);
-            self.prims = project_batches(&self.projected.batches, camera, size.map(|n| n as f32), Some(&self.depth));
+            self.prims = if self.game_draws {
+                Vec::new()
+            } else {
+                project_batches(&self.projected.batches, camera, size.map(|n| n as f32), Some(&self.depth))
+            };
             mirror::update_picture_labels(&mut self.labels, &self.projected, &self.depth, app.layers.all_labels);
             self.view = Some((*camera, size));
+            self.made_for_game = self.game_draws;
         }
     }
 

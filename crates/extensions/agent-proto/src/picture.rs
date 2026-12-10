@@ -35,7 +35,9 @@ use serde::{Deserialize, Serialize};
 
 pub const OPEN: &str = "render.picture.open";
 pub const CLOSE: &str = "render.picture.close";
-pub const METHODS: &[&str] = &[OPEN, CLOSE];
+/// The open pictures' frames, the copies and the handoff's counters.
+pub const STATUS: &str = "render.picture.status";
+pub const METHODS: &[&str] = &[OPEN, CLOSE, STATUS];
 
 /// Ring defaults: the asked rate and width when none is given.
 pub const RING_FPS: u32 = 60;
@@ -500,6 +502,25 @@ pub struct Grabbed {
     pub rgba: Vec<u8>,
 }
 
+/// The frame handoff's counters (`app::FrameStats`): what the game
+/// published to the picture's source, and how much of it was the display
+/// frames the render thread made between the guest's presents. A picture
+/// can run no faster than `published`, whatever it asks for.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Handoff {
+    /// Frames published: the guest's presents and the made frames.
+    pub published: u64,
+    /// Of those, the display frames between the guest's presents.
+    pub made: u64,
+    /// Frames the window took at a redraw.
+    pub shown: u64,
+    /// Frames replaced before the window took them.
+    pub dropped: u64,
+}
+
+/// The source's handoff counters.
+pub type HandoffStats = Box<dyn Fn() -> Option<Handoff> + Send + Sync>;
+
 /// The shell's readback: the newest presented frame unless it is `after`.
 pub type Grab = Box<dyn Fn(Option<u64>) -> Result<Option<Grabbed>, String> + Send + Sync>;
 
@@ -509,6 +530,7 @@ pub type Grab = Box<dyn Fn(Option<u64>) -> Result<Option<Grabbed>, String> + Sen
 pub struct Hub {
     grab: Mutex<Option<Arc<Grab>>>,
     surfaces: Mutex<Option<Arc<crate::picture_surface::SurfaceMaker>>>,
+    handoff: Mutex<Option<Arc<HandoffStats>>>,
 }
 
 static HUB: Hub = Hub::new();
@@ -527,6 +549,7 @@ impl Hub {
         Hub {
             grab: Mutex::new(None),
             surfaces: Mutex::new(None),
+            handoff: Mutex::new(None),
         }
     }
 
@@ -543,6 +566,18 @@ impl Hub {
     pub fn detach(&self) {
         *self.lock() = None;
         *self.surfaces.lock().unwrap_or_else(|e| e.into_inner()) = None;
+        *self.handoff.lock().unwrap_or_else(|e| e.into_inner()) = None;
+    }
+
+    /// The frame source's handoff counters (`render.picture`'s status).
+    pub fn attach_handoff(&self, stats: HandoffStats) {
+        *self.handoff.lock().unwrap_or_else(|e| e.into_inner()) = Some(Arc::new(stats));
+    }
+
+    /// The handoff counters, when the source reports them.
+    pub fn handoff(&self) -> Option<Handoff> {
+        let stats = self.handoff.lock().unwrap_or_else(|e| e.into_inner()).clone()?;
+        stats()
     }
 
     /// The frame source can also copy its frames into shared GPU surfaces.
@@ -584,6 +619,17 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
         dir
+    }
+
+    #[test]
+    fn the_hub_reports_the_sources_handoff_until_it_detaches() {
+        let hub = Hub::new();
+        assert_eq!(hub.handoff(), None);
+        let counted = Handoff { published: 120, made: 90, shown: 30, dropped: 5 };
+        hub.attach_handoff(Box::new(move || Some(counted)));
+        assert_eq!(hub.handoff(), Some(counted));
+        hub.detach();
+        assert_eq!(hub.handoff(), None);
     }
 
     #[test]

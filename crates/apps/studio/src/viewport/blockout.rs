@@ -48,6 +48,9 @@ struct Screen<'a> {
     aspect: f32,
     origin: [f32; 2],
     size: [f32; 2],
+    /// The game draws the lines in its own frame ([`world`]): this draws
+    /// none of them, only the text and the handles.
+    by_game: bool,
 }
 
 impl Screen<'_> {
@@ -344,6 +347,9 @@ fn plan_input(ui: &Ui, app: &mut App, pointer: &Pointer, press: Press, inside: b
 
 /// A world-space line, if both ends are in front of the camera.
 fn line(list: &DrawListMut<'_>, s: &Screen<'_>, a: Vec3, b: Vec3, colour: [f32; 4], width: f32) {
+    if s.by_game {
+        return;
+    }
     if let (Some(a), Some(b)) = (s.at(a), s.at(b)) {
         list.add_line(a, b, colour).thickness(width).build();
     }
@@ -741,20 +747,174 @@ fn paint_plan_tool(list: &DrawListMut<'_>, s: &Screen<'_>, t: &crate::app::plan_
     }
 }
 
-/// The gauges, the Draft preview and the picked brush over the
-/// picture `camera` drew, in block-out mode.
-pub(crate) fn overlay(ui: &Ui, app: &App, camera: &Camera, origin: [f32; 2], size: [f32; 2], underlay: Option<TextureId>) {
+/// The block-out's lines in world space, for the game to draw
+/// (`super::world_marks`): the construction grid, the built structure's
+/// edges, the gauges' figures and rings, the plan layer (the sketch's
+/// outline and scale bar, each mark's line, the brushes it changes, the
+/// plan tool's gesture), the cuts, the picked brush and its group, and the
+/// brushes a drag would make. The grid keeps its finest spacing (the Draft
+/// thins it as the camera recedes: a camera is no part of the marks). The
+/// handles, the sketch's picture and every caption stay Studio's
+/// ([`overlay`]).
+pub(crate) fn world(app: &App, marks: &mut super::world_marks::Marks) {
     let b = &app.blockout;
     let Some(doc) = b.doc().filter(|_| b.on) else { return };
-    let s = Screen { camera, aspect: size[0] / size[1].max(1.0), origin, size };
+    let vertices = |marks: &mut super::world_marks::Marks, list: &[Vertex], width: f32| {
+        for pair in list.chunks_exact(2) {
+            let c = pair[0].color;
+            marks.line(pair[0].position, pair[1].position, [c[0], c[1], c[2], pair[0].alpha], width);
+        }
+    };
+    vertices(&mut *marks, &grid_lines(doc, 1), 1.0);
+    if let Some(built) = &b.preview.built {
+        vertices(&mut *marks, &crease_lines(&built.brushed.mesh.faces), 1.5);
+    }
+    if b.show_gauges && let Some(g) = &b.gauges {
+        let o = blockout_build::gauges::overlay(g, b.cursor.unwrap_or([0.0; 3]));
+        for f in &o.figures {
+            let lo = [f.at[0] - f.size[0] * 0.5, f.at[1] - f.size[1] * 0.5, f.at[2]];
+            let hi = [f.at[0] + f.size[0] * 0.5, f.at[1] + f.size[1] * 0.5, f.at[2] + f.size[2]];
+            let colour = if f.name == "stand" || f.name == "crouch" { STAND } else { VEHICLE };
+            marks.wire_box(box_corners(lo, hi), colour, 1.5);
+        }
+        for r in &o.rings {
+            marks.ring(r.at, r.radius, RING, 1.0);
+        }
+    }
+    plan_world(app, marks);
+    for br in doc.of_form(blockout_build::Form::Cut) {
+        marks.wire_box(brush_corners(br), CUT, 1.0);
+    }
+    let dragged = match &b.drag {
+        Some(Drag::Face { current, .. }) => Some(current),
+        _ => None,
+    };
+    let picked = dragged.or_else(|| b.selected.as_deref().and_then(|id| doc.brush(id)));
+    if let Some(br) = picked {
+        let corners = brush_corners(br);
+        marks.wire_box(corners, crate::theme::BG, 4.0);
+        marks.wire_box(corners, ACCENT, 2.0);
+    }
+    let group: Vec<_> = b
+        .selected
+        .as_deref()
+        .map(|id| tools::picked(doc, id))
+        .unwrap_or_default()
+        .into_iter()
+        .filter_map(|id| doc.brush(&id))
+        .filter(|g| Some(g.id.as_str()) != picked.map(|p| p.id.as_str()))
+        .collect();
+    let carried = match &b.drag {
+        Some(Drag::Move { by, .. }) => *by,
+        _ => [0.0, 0.0],
+    };
+    for g in group.iter().copied().chain(picked.filter(|_| carried != [0.0, 0.0])) {
+        let mut moved = g.clone();
+        moved.at[0] += carried[0];
+        moved.at[1] += carried[1];
+        let colour = if carried == [0.0, 0.0] { ACCENT } else { GHOST };
+        marks.wire_box(brush_corners(&moved), colour, if carried == [0.0, 0.0] { 1.0 } else { 2.0 });
+    }
+    if let Some(Drag::Box { from, to }) = &b.drag {
+        let (ghosts, _) = tools::preview(b, *from, *to);
+        for g in &ghosts {
+            marks.wire_box(brush_corners(g), if b.new_cut { CUT } else { GHOST }, 2.0);
+        }
+    }
+}
+
+/// The Plan layer's lines in world space ([`world`]); the same marks as
+/// [`paint_plan`] and [`paint_underlay`] draw.
+fn plan_world(app: &App, marks: &mut super::world_marks::Marks) {
+    use crate::app::blockout_plan::drawn;
+    use crate::app::plan_marks::Drag as PlanDrag;
+    use plan_gen::Status;
+    let p = &app.plan;
+    let Some(map) = app.blockout.map().filter(|_| p.show) else {
+        return;
+    };
+    let draft = app.plan_draft_of(map);
+    if let Some(u) = draft.and_then(|d| d.underlay.as_ref()) {
+        let ground = |q: [f64; 2]| [q[0] as f32, q[1] as f32, 0.01];
+        let corners = u.transform.corners();
+        for i in 0..4 {
+            marks.line(ground(corners[i]), ground(corners[(i + 1) % 4]), PLAN_QUIET, 1.0);
+        }
+        let lo = |a: usize| corners.iter().map(|c| c[a]).fold(f64::INFINITY, f64::min);
+        let hi = |a: usize| corners.iter().map(|c| c[a]).fold(f64::NEG_INFINITY, f64::max);
+        let length = round_length((hi(0) - lo(0)) * 0.25);
+        let from = [lo(0) + length * 0.1, lo(1) + length * 0.1];
+        let to = [from[0] + length, from[1]];
+        marks.line(ground(from), ground(to), CHIP_TEXT, 3.0);
+        for end in [from, to] {
+            marks.line(ground([end[0], end[1] - length * 0.04]), ground([end[0], end[1] + length * 0.04]), CHIP_TEXT, 2.0);
+        }
+    }
+    let package = p.plan.as_ref().filter(|_| p.map.as_deref() == Some(map));
+    if p.tool.active() {
+        let ground = |q: [f64; 2]| [q[0] as f32, q[1] as f32, 0.02];
+        let t = &p.tool;
+        match &t.drag {
+            Some(PlanDrag::Rect { from, to }) => {
+                let c = [[from[0], from[1]], [to[0], from[1]], [to[0], to[1]], [from[0], to[1]]];
+                for i in 0..4 {
+                    marks.line(ground(c[i]), ground(c[(i + 1) % 4]), GHOST, 2.0);
+                }
+            }
+            Some(PlanDrag::Handle { from, to, .. }) => marks.line(ground(*from), ground(*to), GHOST, 1.0),
+            _ => {}
+        }
+        for w in t.path.windows(2) {
+            marks.line(ground(w[0]), ground(w[1]), GHOST, 2.0);
+        }
+        if let Some(pick) = &t.scale {
+            for w in pick.points.windows(2) {
+                marks.line(ground(w[0]), ground(w[1]), CHIP_TEXT, 2.0);
+            }
+        }
+    }
+    let Some(plan) = draft.and_then(|d| d.plan.as_ref()).or(package) else {
+        return;
+    };
+    let ready = p.ready(map).and_then(|g| g.outcome.as_ref().ok());
+    let ground = |q: [f32; 2]| [q[0], q[1], 0.02];
+    for m in drawn(plan, ready.map(|r| &r.receipt)) {
+        let colour = match m.status {
+            Some(Status::Unsupported | Status::Unread) => PLAN_QUIET,
+            Some(Status::Conflict) => CUT,
+            _ => PLAN,
+        };
+        let points: Vec<Vec3> = m.points.iter().map(|q| ground(*q)).collect();
+        marks.polyline(&points, m.closed, colour, 2.0);
+        if let [at] = m.points.as_slice() {
+            for d in [[0.3, 0.0], [0.0, 0.3]] {
+                marks.line(ground([at[0] - d[0], at[1] - d[1]]), ground([at[0] + d[0], at[1] + d[1]]), colour, 2.0);
+            }
+        }
+    }
+    if let Some(r) = ready {
+        for b in r.receipt.changed.iter().filter_map(|id| r.document.brush(id)) {
+            marks.wire_box(brush_corners(b), PLAN, 1.5);
+        }
+    }
+}
+
+/// The gauges, the Draft preview and the picked brush over the
+/// picture `camera` drew, in block-out mode.
+pub(crate) fn overlay(ui: &Ui, app: &App, camera: &Camera, origin: [f32; 2], size: [f32; 2], underlay: Option<TextureId>, by_game: bool) {
+    let b = &app.blockout;
+    let Some(doc) = b.doc().filter(|_| b.on) else { return };
+    let s = Screen { camera, aspect: size[0] / size[1].max(1.0), origin, size, by_game };
     let list = ui.get_window_draw_list();
     let _clip = list.push_clip_rect(origin, [origin[0] + size[0], origin[1] + size[1]], true);
 
     // The construction grid, then the built structure's edges: the Draft
     // over the game's picture.
     let stride = grid_stride(doc, camera, size[1].max(1.0) as u32);
-    vertex_lines(&list, &s, &grid_lines(doc, stride), 1.0);
-    if let Some(built) = &b.preview.built {
+    if !by_game {
+        vertex_lines(&list, &s, &grid_lines(doc, stride), 1.0);
+    }
+    if let Some(built) = b.preview.built.as_ref().filter(|_| !by_game) {
         vertex_lines(&list, &s, &crease_lines(&built.brushed.mesh.faces), 1.5);
     }
 

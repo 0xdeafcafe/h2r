@@ -74,7 +74,7 @@ connection to hold `session.claim`.
 | `render.marks` | read | [`render.marks`](agent-api-render.md#rendermarks) |
 | `render.markers` | read | [`render.markers`](agent-api-render.md#rendermarkers) |
 | `render.capture_clip`, `render.capture_clip.status` | act, read | [Headless display clips](agent-api-render.md#rendercapture_clip) |
-| `render.picture.open`, `render.picture.close` | read | [Picture feed](agent-api-render.md#picture-feed-renderpicture) |
+| `render.picture.open`, `render.picture.close`, `render.picture.status` | read | [Picture feed](agent-api-render.md#picture-feed-renderpicture) |
 | `render.coop_look` | read | [`render`](agent-api-render.md#render-the-frame-and-the-pipeline) |
 | `render.compare`, `render.capture`, `render.scene`, `render.object`, `render.particles`, `render.sun_tiles`, `render.pick`, `render.lights.mask`, `render.flares`, `render.first_person`, `render.effects`, `render.target`, `render.view.current`, `render.head.current`, `sim.hashes` | read | [FrameScene checks](agent-api-render-checks.md#framescene-checks-compare-capture-scene-parity-hashes) |
 | `render.spawn_view`, `render.view`, `render.flycam`, `render.head`, `head.testcard` | act | [FrameScene checks](agent-api-render-checks.md#framescene-checks-compare-capture-scene-parity-hashes) |

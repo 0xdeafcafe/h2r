@@ -604,6 +604,16 @@ impl Picture {
     /// Studio's frame that drew the picture is submitted: the surface
     /// slots it no longer shows are released once `queue` has finished
     /// the work submitted so far.
+    /// Whether surface slots wait to go back to the game: their release
+    /// runs in a GPU-done callback, which wgpu runs only when the device is
+    /// polled. Polled every loop turn while this holds (`main.rs`), a slot
+    /// goes back as soon as the frame that drew it is done; left to the next
+    /// submit, the game waited a frame or two for each slot and the picture
+    /// ran near 25 fps with two slots.
+    pub fn releases_pending(&self) -> bool {
+        matches!(self.source, Some(Source::Surface(_)))
+    }
+
     pub fn after_submit(&mut self, queue: &wgpu::Queue) {
         let Some(Source::Surface(surfaces)) = self.source.as_mut() else { return };
         if surfaces.releasing.is_empty() {

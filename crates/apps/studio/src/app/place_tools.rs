@@ -260,6 +260,12 @@ impl App {
         self.place_tools.scatter.preview.as_ref().map(|(_, s)| s)
     }
 
+    /// The preview as last made, without making it ([`Self::scatter_preview`]
+    /// does): what the world marks read.
+    pub fn scatter_preview_made(&self) -> Option<&Scatter> {
+        self.place_tools.scatter.preview.as_ref().map(|(_, s)| s)
+    }
+
     /// Trigger volume `index`'s box as a scatter area.
     pub fn scatter_volume(&self, index: usize) -> Result<Region, String> {
         let volumes = self.session.volumes().ok_or("the map's trigger volumes did not read")?;

@@ -376,6 +376,41 @@ ground speed, the ghost's steering), so neither shows.
 Animation stays converted: the step publishes these values and does not
 sample or blend.
 
+## Water
+
+What floats in Halo 1 is what has a `phys`. Water enters Halo 1's data in
+two places: the `phys` water words (`water_friction`, `water_depth`,
+`water_density`, the mass points' `mass` and `density`) and a projectile's
+water gravity scale and water damage range (a grenade falls slower in
+water; nothing lifts it). No `obje`, `item`, `weap`, `eqip`, `garb`,
+`scen`, `bipd` or `vehi` field names a density, buoyancy or drag in water.
+The `phys` is kept whole in the `h1mv` entry, so no conversion drops
+anything the floater needs; the bounding radius is the converted `obje`'s.
+
+A point under water lifts by `mass / density * water_density * frac *
+gravity` with `frac = min(depth / water_depth, 1)` (`0x83970`, depth
+`0x58020`; `h1_sim::physics::forces`). The engine's step
+(`sim_objects::buoyancy`) has the same rule over one density, so
+`h1_sim::floats` answers each object like this:
+
+| Halo 1 object | In water | Source in `h1_sim::floats` |
+|---|---|---|
+| vehicle with `phys` (warthog, ghost, banshee, scorpion, pelican, ...) | lift and drag per point; floats when its points' mean density is under `water_density` | `of_phys`: density `sum(mass) / sum(mass / density)` over `water_density`, box height `water_depth`, drag `water_friction` |
+| vehicle with no `phys`, or no `h1mv` entry | Halo 1 runs no physics for it | none: `Source::Unlifted` |
+| biped, live or dead | the walk step reads no water depth: no lift, no drag, it wades at full speed | `inert` |
+| weapon, equipment, garbage | Halo 2's update with Halo 1's gravity: it falls through and rests on the bottom | `inert` |
+| scenery, crate | no motion in water | `inert` |
+| projectile (grenade, bolt) | its water gravity scale; not a lift | not a floater |
+
+`inert` is the box in the bounding sphere at density `INERT_DENSITY`
+(1e9) with no drag: the lift is under a billionth of gravity and the step
+adds nothing to the object's own motion. The source lists items and
+scenery (`FloaterSource::kinds`) so that they reach this answer and not
+another game's rule (the Halo 2 default is for formats no source claims).
+The rows for biped, item, scenery and crate are **S**: read from the data
+and the biped step's port, not from a run of the retail executable. Unit
+tests: `h1_sim::floats::tests` (stand-in values, not retail).
+
 ## Gravity
 
 Halo 1's gravity is the cell `0x1fb648` (`h1_sim::physics::GRAVITY`,

@@ -692,7 +692,7 @@ fn convert_and_enter<R: Read + Seek>(
     // name more material keys.
     let mut objects = object_step(store, source, set, inputs, &src, content.sky_fallback, variants, step);
     objects.losses.extend(env_losses);
-    character_step(store, source, set, inputs.globals, &mut objects, variants, step);
+    character_step(store, source, set, inputs.globals, inputs.particles, &mut objects, variants, step);
     sound_scenery_step(store, source, set, inputs, &src, &mut objects, variants, step);
     // The Halo 3 items the halo3 sandbox swaps in, after the objects: they
     // share its written keys, and their render models name material keys.
@@ -980,6 +980,7 @@ fn item_step<R: Read + Seek>(
                 source,
                 set,
                 inputs.globals,
+                inputs.particles,
                 key,
                 id,
                 sounds.as_mut(),
@@ -1093,9 +1094,9 @@ fn material_step<R: Read + Seek>(
     let converted = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| match sounds.as_mut() {
         Some(s) => {
             let mut store_sound = |set: &mut MapSet<R>, id| s.convert(set, id);
-            arsenal::convert_refs(set, prefix, inputs.globals, Some(&mut store_sound), &key, &wanted)
+            arsenal::convert_refs(set, prefix, inputs.globals, Some(&mut store_sound), &key, &wanted, inputs.particles)
         }
-        None => arsenal::convert_refs(set, prefix, inputs.globals, None, &key, &wanted),
+        None => arsenal::convert_refs(set, prefix, inputs.globals, None, &key, &wanted, inputs.particles),
     }))
     .unwrap_or_else(|_| {
         losses.push((key.clone(), "the sweeteners' conversion panicked: every slot left empty".into()));
@@ -1248,6 +1249,7 @@ fn vehicle_item<R: Read + Seek>(
     source: &Source,
     set: &mut MapSet<R>,
     halo2: &[String],
+    particles: Option<&[h1_objects::particles::ParticleShader]>,
     key: &TagKey,
     id: h3_map::TagId,
     mut sounds: Option<&mut ItemSounds>,
@@ -1268,9 +1270,9 @@ fn vehicle_item<R: Read + Seek>(
         std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| match sounds.as_deref_mut() {
             Some(s) => {
                 let mut store_sound = |set: &mut MapSet<R>, id| s.convert(set, id);
-                h3_convert::vehicles::convert_vehicle_with(set, id, prefix, halo2, &mut templates, Some(&mut store_sound))
+                h3_convert::vehicles::convert_vehicle_with(set, id, prefix, halo2, &mut templates, Some(&mut store_sound), particles)
             }
-            None => h3_convert::vehicles::convert_vehicle(set, id, prefix, halo2, &mut templates),
+            None => h3_convert::vehicles::convert_vehicle_with(set, id, prefix, halo2, &mut templates, None, particles),
         }))
         .unwrap_or_else(|_| Err(h3_convert::Error::Invalid("the conversion panicked".into())))
         .map_err(|e| e.to_string())
@@ -1421,9 +1423,9 @@ fn object_step<R: Read + Seek>(
                     match sounds.as_mut() {
                         Some(s) => {
                             let mut store_sound = |set: &mut MapSet<R>, id| s.convert(set, id);
-                            h3_convert::objects::convert_object_with(set, id, prefix, inputs.globals, Some(&mut store_sound))
+                            h3_convert::objects::convert_object_with(set, id, prefix, inputs.globals, Some(&mut store_sound), inputs.particles)
                         }
-                        None => h3_convert::objects::convert_object(set, id, prefix, inputs.globals),
+                        None => h3_convert::objects::convert_object_with(set, id, prefix, inputs.globals, None, inputs.particles),
                     }
                 }
             }))
@@ -1526,11 +1528,13 @@ fn sound_scenery_step<R: Read + Seek>(
 /// into `out`: their keys join [`Objects::written`], so their losses go
 /// under the scenario's `objects` key, and their material keys join the
 /// placeholders. The `halo3` sandbox's player rows name the `bipd`s.
+#[allow(clippy::too_many_arguments)]
 fn character_step<R: Read + Seek>(
     store: &mut Store,
     source: &Source,
     set: &mut MapSet<R>,
     halo2: &[String],
+    particles: Option<&[h1_objects::particles::ParticleShader]>,
     out: &mut Objects,
     variants: &mut BTreeMap<TagKey, String>,
     step: &mut LevelStep,
@@ -1540,9 +1544,9 @@ fn character_step<R: Read + Seek>(
     // map as the items' are.
     let mut sounds = ItemSounds::new(set).ok();
     for (who, p) in [("the Spartan", SPARTAN), ("the Elite", ELITE)] {
-        player_step(store, source, set, halo2, out, variants, step, who, &p, sounds.as_mut());
+        player_step(store, source, set, halo2, out, variants, step, who, &p, sounds.as_mut(), particles);
     }
-    globals_step(store, source, set, halo2, out, variants, step);
+    globals_step(store, source, set, halo2, particles, out, variants, step);
 }
 
 /// The player globals sheet ([`h3_convert::player_globals::convert_globals`]:
@@ -1550,18 +1554,20 @@ fn character_step<R: Read + Seek>(
 /// damage table, with the falling damage's `jpt!`), put like an object's
 /// chain into `out`. Its keys join [`Objects::written`], so its losses go
 /// under the scenario's `objects` key.
+#[allow(clippy::too_many_arguments)]
 fn globals_step<R: Read + Seek>(
     store: &mut Store,
     source: &Source,
     set: &mut MapSet<R>,
     halo2: &[String],
+    particles: Option<&[h1_objects::particles::ParticleShader]>,
     out: &mut Objects,
     variants: &mut BTreeMap<TagKey, String>,
     step: &mut LevelStep,
 ) {
-    use h3_convert::player_globals::convert_globals;
+    use h3_convert::player_globals::convert_globals_with_particles;
     let prefix = Game::Halo3.prefix();
-    let done = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| convert_globals(set, prefix, halo2)))
+    let done = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| convert_globals_with_particles(set, prefix, halo2, particles)))
         .unwrap_or_else(|_| Err(h3_convert::Error::Invalid("the conversion panicked".into())))
         .map_err(|e| e.to_string());
     let result = done.and_then(|o| {
@@ -1607,16 +1613,17 @@ fn player_step<R: Read + Seek>(
     who: &str,
     p: &h3_convert::characters::Player,
     mut sounds: Option<&mut ItemSounds>,
+    particles: Option<&[h1_objects::particles::ParticleShader]>,
 ) {
-    use h3_convert::characters::{convert_player, convert_player_with, spartan_biped};
+    use h3_convert::characters::{convert_player_with, spartan_biped};
     let prefix = Game::Halo3.prefix();
     let bipd = TagKey::new(FourCC(*b"bipd"), format!("{prefix}{}", p.biped));
     let done = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| match sounds.as_deref_mut() {
         Some(s) => {
             let mut store_sound = |set: &mut MapSet<R>, id| s.convert(set, id);
-            convert_player_with(set, prefix, halo2, p, Some(&mut store_sound))
+            convert_player_with(set, prefix, halo2, p, Some(&mut store_sound), particles)
         }
-        None => convert_player(set, prefix, halo2, p),
+        None => convert_player_with(set, prefix, halo2, p, None, particles),
     }))
         .unwrap_or_else(|_| Err(h3_convert::Error::Invalid("the conversion panicked".into())))
         .map_err(|e| e.to_string());

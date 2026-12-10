@@ -29,6 +29,7 @@ pub(crate) mod launch;
 pub(crate) mod placements;
 pub(crate) mod picture_depth;
 pub(crate) mod picture_marks;
+pub(crate) mod world_marks;
 pub(crate) mod playtest;
 pub(crate) mod readiness;
 mod spots_overlay;
@@ -436,6 +437,8 @@ pub struct ViewportView {
     picture_marks: picture_marks::PictureMarks,
     /// The time-of-day bar and the sun's handle.
     daylight: daylight::Daylight,
+    /// What the overlays' world marks keep between frames.
+    world_marks: world_marks::State,
 }
 
 impl Default for ViewportView {
@@ -488,6 +491,7 @@ impl ViewportView {
             selection_chip: None,
             picture_marks: Default::default(),
             daylight: Default::default(),
+            world_marks: Default::default(),
         }
     }
 
@@ -579,16 +583,27 @@ impl ViewportView {
         // hidden behind the level (`picture_marks`, `picture_depth`).
         let captions = {
             let _t = crate::perf::span("viewport.labels");
-            let (live, _) = self.live_scene.shown(app);
-            live.overlay(ui, &drawn_by, rect);
-            cinematics::overlay(ui, app, &drawn_by, rect);
-            decals::overlay(ui, app, &drawn_by, rect);
-            readiness::overlay(ui, app, &drawn_by, rect);
-            spots_overlay::overlay(ui, app, &drawn_by, rect);
-            encounters::overlay(ui, app, &drawn_by, rect);
-            game_setup::overlay(ui, app, &drawn_by, rect);
+            let (live, live_changed) = self.live_scene.shown(app);
+            // The game draws the markers and volumes, and every overlay's
+            // world marks, once it holds them (`play::presence::placements`):
+            // until then these are Studio's, and after it only the captions
+            // and handles stay (`world_marks`).
+            let by_game = app.pairing.placements.drawn_by_game();
+            self.picture_marks.set_game_draws(by_game);
+            self.picture_marks.set_extras(world_marks::collect(app, &mut self.world_marks, &self.mesh, &live, live_changed, ui.frame_count()));
+            live.overlay(ui, &drawn_by, rect, by_game);
+            cinematics::overlay(ui, app, &drawn_by, rect, by_game);
+            decals::overlay(ui, app, &drawn_by, rect, by_game);
+            readiness::overlay(ui, app, &drawn_by, rect, by_game);
+            spots_overlay::overlay(ui, app, &drawn_by, rect, by_game);
+            encounters::overlay(ui, app, &drawn_by, rect, by_game);
+            game_setup::overlay(ui, app, &drawn_by, rect, by_game);
             self.picture_marks.draw(ui, app, &drawn_by, rect, labelled)
         };
+        // Say what the markers are, for the game to draw.
+        if let Some(placed) = self.picture_marks.placed() {
+            app.pairing.placements.show(placed, std::time::Instant::now());
+        }
 
         self.gizmo_seen = None;
         let (over_gizmo, using_gizmo) = self.gizmo(ui, app, &drawn_by, origin, size);
@@ -609,14 +624,15 @@ impl ViewportView {
         let (over_whole, using_whole) = self.whole.run(ui, app, origin, size, &drawn_by, hovered && !over_gizmo && !using_gizmo);
         let (over_brush, using_brush) = (over_brush || over_whole, using_brush || using_whole);
         // Edit mode's wire, selection and normals over the level.
-        self.mesh_overlay(ui, app, GizmoSurface::Viewport, &drawn_by, origin, size);
+        let by_game = app.pairing.placements.drawn_by_game();
+        self.mesh_overlay(ui, app, GizmoSurface::Viewport, &drawn_by, origin, size, by_game);
         // The hovered and the selected BSP area, in the geometry mode.
-        self.area_overlay(ui, app, &drawn_by, origin, size);
+        self.area_overlay(ui, app, &drawn_by, origin, size, by_game);
         // Block-out mode: the grid, the gauges and the Draft preview.
         let underlay = self.blockout_underlay.sync(gpu, app);
-        blockout::overlay(ui, app, &drawn_by, origin, size, underlay);
+        blockout::overlay(ui, app, &drawn_by, origin, size, underlay, by_game);
         // Scatter's area and points, and the selected launcher's arc.
-        place_tools::overlay(ui, app, &drawn_by, origin, size);
+        place_tools::overlay(ui, app, &drawn_by, origin, size, by_game);
         // The time-of-day bar along the foot and the sun's handle in the sky.
         let (over_day, using_day) = self.daylight.run(ui, app, origin, size, &drawn_by);
         // The editing mode's floating palette: its tools, Done and Esc.
@@ -970,7 +986,7 @@ impl ViewportView {
     /// The Bot superbounce spots layer alone over the Spartan's view, where
     /// the World has no camera of its own to draw from.
     pub fn picture_spots(&mut self, ui: &Ui, app: &App, camera: &geometry::Camera, origin: [f32; 2], size: [f32; 2]) {
-        spots_overlay::overlay(ui, app, camera, [origin[0], origin[1], size[0], size[1]]);
+        spots_overlay::overlay(ui, app, camera, [origin[0], origin[1], size[0], size[1]], false);
     }
 
     /// The selection's gizmo (a shown volume's, and the placement's when

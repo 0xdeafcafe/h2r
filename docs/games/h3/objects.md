@@ -68,6 +68,35 @@ A crate whose `hlmt` names no collision model has its shape only in its physics 
 
 A crate whose collision is left out is placed as scenery, seen and not touched (`objects::CRATE_COLLISION_LEFT_OUT`). A crate whose collision has no solid cell (Valhalla's pines: open trunk and branch surfaces) is placed as scenery that keeps its collision, touched but with no physics model (`objects::CRATE_NO_SOLID_CELL`; `disc_a_pine_with_no_solid_cell_is_scenery_with_its_collision`). Retail layout checked by `disc_retail_crates_are_laid_out_as_the_conversion_writes_them`: placement type byte `+0x2e` is 11, palette names the `bloc` at `+0`, `bloc` type 11 with its `hlmt` at `+0x34`, physics at `hlmt +0x20`.
 
+### Buoyancy
+
+A biped, crate, scenery, machine, weapon or equipment floats on Halo 3's waves as a vehicle does ([vehicles.md](vehicles.md), "Buoyancy"; [water.md](../../engine/native-render/water.md), "Waves as simulation state"). The converter reads the object header's `water_density` class (`+0x1b`, the same byte on every object group) and writes the same eight values into an engine extension of the converted tag (`h3_convert::object_water`, tested by `object_water_tests`): 
+
+| Group | Extension | Flags at |
+|---|---|---|
+| `bloc` | `0xc0..0x100` | `0xc4` |
+| `bipd` | `0x314..0x39c` ([bipeds.md](bipeds.md), "The extension bytes") | `0x360` |
+| `scen` | `0xc4..0x104` | `0xc8` |
+| `mach` | `0x134..0x178` (past its device flags, [devices.md](../../engine/sim-objects/devices.md)) | `0x13c` |
+| `weap` | `0x31c..0x3a0` (past the weapon extension, [weapon-sim.md](weapon-sim.md)) | `0x364` |
+| `eqip` | `0x13c..0x17c` | `0x140` |
+
+`h3_sim::water::floater` reads them for the biped, crate, scenery, machine and item kinds, beside the vehicle's, in the one `Halo3Floats` source, which lists item, scenery and machine in `FloaterSource::kinds`. An item's area depends on its group, so the reader takes it from the object type at `+0x0` (`weap` 2, `eqip` 3; garbage 4 has none). A machine is header type 7 (`ObjectKind::Machine`, opt-in as item and scenery are); like any other candidate it floats only with a physics body and no parent, so a door or lift moved by its device position alone is not stepped.
+
+| Class | Name | Density against water's, from the first water drag element of the body's material |
+|---|---|---|
+| 0 | `default` | the `neutral` value (interpretation, not traced) |
+| 1 | `super_floater` | `super floater` |
+| 2 | `floater` | `floater` |
+| 3 | `neutral` | `neutral` |
+| 4 | `sinker` | `sinker` |
+| 5 | `super_sinker` | `super sinker` |
+| 6 | `none` | no values, no bit: the engine gives no lift (`Source::Unlifted`) |
+
+The box, centre of mass and mass are the heaviest rigid body's of the object's `phmo` (`vehicles::physics_water`); the material is that body's first physics material. An object whose `hlmt` names no physics model, or one with no body with a mass, takes the cube inscribed in its bounding sphere about the sphere's offset, a mass of 1 (a mass cancels out of the step) and the model's first global material (`object_water::cube`); each such fallback, a material with no water drag and a class that gives no density is a loss on the tag. Which objects carry it: a converted `bipd` (the Spartan and Elite player bipeds), `bloc`, `scen`, `mach`, `weap` and `eqip` (a weapon or equipment with no model has none). A `crea` has no extension area, so a floating class on one is a named loss (`water density class n is not carried`) and it does not float. The engine's water phase steps the kinds a claiming source lists (`sim_objects::object_floats::ObjectKind`): biped, vehicle and crate always, item, scenery and machine when `FloaterSource::kinds` names them (Halo 1's lists item and scenery, Halo 3's all three).
+
+A crate is a fixed rigid body here ([Crates](#crates)), so the values reach the step but a fixed body is not moved by it: a Halo 3 barrel floats once crates are dynamic bodies.
+
 ### Collision from the physics model
 
 An object (`scen`, `mach`, `bloc`) or an item (`weap`, `eqip`, [weapons.md](weapons.md)) whose `hlmt` names a `phmo` and no `coll` gets a `coll` at the `phmo`'s path, built by `physics_shapes::collision_from_physics`: one convex BSP (`collision_build::build`) per solid shape, in its rigid body's node space. A projectile takes none: Halo 2 flies it as a point.
@@ -222,6 +251,7 @@ Effect scenery placements (`.efsc`: Guardian's `mancannon`, `holy_light_lift`, C
 | Animation graph | `its animation graph is not converted: the object does not animate`, on the `jmad` |
 | An animation graph that does not convert ([animation.md](animation.md), "Rules and limits") | `its animation graph is not converted, the object does not animate: ...`, on the `jmad` |
 | Scenery or device physics model | `its physics model's rigid bodies and motors are not converted: the object is static (its phantoms ... convert apart)`, on the `phmo` |
+| A water density class on an object with no extension area (`scen`, `mach`, `crea`) | `water density class n is not carried: a Halo 2 scen has no water area, so it does not float`, on the object |
 | Crate's Halo 3 rigid bodies | `static: its Halo 3 rigid bodies' motion and motors are not converted` (`objects::CRATE_STATIC`), on the `bloc` |
 | A phantom's flag bits, orbit terms or volumes Halo 2 cannot hold | `phantom type n: ...`, `n phantom shapes name no phantom type ...`, `n phantom pieces are flat ...`, and `phantoms::TERMS_COPIED`, on the `phmo` |
 | Effect scenery placement (`.efsc`) | `an effect scenery placement: ...`, on the placement: Halo 2 has no object that plays an effect from a placement, and `efsc` has no definition here |
@@ -247,6 +277,7 @@ Effect scenery placements (`.efsc`: Guardian's `mancannon`, `holy_light_lift`, C
 Rolled up in [import.md](import.md), "What's left".
 
 - The disc tier: Guardian's object, machine, crate and sky counts; that every object converts.
+- That a biped or crate floats in a running game: the values are tested on plain numbers and in the written tags; no level with waves has been run with them, and a crate's fixed body is not moved by the step.
 - That a biped stands on a converted crate's fixed body, or on scenery and machines (`coll` slots, no physics model).
 - That a `phmo`'s shapes are in world units, the `coll`'s: `disc_guardian_physics_only_objects_build_collision_inside_their_bounds` checks each piece lies within the object's bounding reach; written, not yet run. No converted graph of an object has been seen to play.
 - The sky's look against a Halo 3 capture: the stored parts' colour, blend order and atmosphere in game; whether camera translation 0 suits Guardian.

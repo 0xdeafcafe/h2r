@@ -2,6 +2,7 @@
 //! one outstanding call per feature. Its next replacement uses the latest selection.
 mod camera;
 pub(crate) mod gizmo;
+pub(crate) mod placements;
 pub(crate) use camera::{game_view, CameraMode, PlayerMove, SharedCamera};
 
 use std::time::{Duration, Instant};
@@ -28,11 +29,17 @@ enum Target {
     /// The transform gizmo the Game panel's picture has under the pointer
     /// (`gizmo`): the game draws it.
     Gizmo(gizmo::GizmoMark),
+    /// The placements' markers at this revision (`placements`): the game
+    /// draws them. The geometry is in [`Presence::placed`], and goes only
+    /// while the game does not hold the revision.
+    Placements(u64),
 }
 
 impl Target {
+    /// The entry as it travels without the placements' geometry.
     fn mark(&self) -> Mark {
         let (geometry, style) = match self {
+            Self::Placements(rev) => return placements::mark(*rev, None),
             Self::Object(id, style) => (MarkGeometry::Object(format!("{id:08x}")), *style),
             Self::Box(frame) => (MarkGeometry::Box(frame.clone()), MarkStyle::Selected),
             Self::Gizmo(mark) => {
@@ -62,6 +69,10 @@ impl Target {
 
     fn is_gizmo(&self) -> bool {
         matches!(self, Self::Gizmo(_))
+    }
+
+    fn is_placements(&self) -> bool {
+        matches!(self, Self::Placements(_))
     }
 }
 
@@ -173,6 +184,9 @@ struct MarkInputs {
     shown: bool,
     /// The gizmo the panel drew last frame, while the game takes it.
     gizmo: Option<gizmo::GizmoMark>,
+    /// The revision of the placements' markers the panel made, while the
+    /// game takes them.
+    placements: Option<u64>,
 }
 
 #[derive(Default)]
@@ -201,9 +215,31 @@ pub(super) struct Presence {
     /// The game refused a set with a gizmo in it (an older game, or a host
     /// that cannot draw one): the panel draws its own, and none is sent again.
     gizmo_off: bool,
+    /// The game refused a set with the placements' markers in it (an older
+    /// game): the panel draws its own, and none are sent again.
+    placements_off: bool,
+    /// The revision the game last answered it holds: the set then names the
+    /// revision alone.
+    placements_held: Option<u64>,
+    /// The geometry the placements entry stands for.
+    placed: Option<std::sync::Arc<placements::Placed>>,
 }
 
 impl Presence {
+    /// The set's entries as they go over the wire: the placements' geometry
+    /// with the revision until the game answers it holds it.
+    fn wire_marks(&self) -> Vec<Mark> {
+        self.desired
+            .iter()
+            .map(|target| match (target, &self.placed) {
+                (Target::Placements(rev), Some(placed)) if placed.rev == *rev && self.placements_held != Some(*rev) => {
+                    placements::mark(*rev, Some(placed))
+                }
+                _ => target.mark(),
+            })
+            .collect()
+    }
+
     pub(super) fn reasons(&self) -> impl Iterator<Item = &str> {
         self.link_why
             .iter()
@@ -274,6 +310,7 @@ impl Play {
         // Whether the game draws the gizmo: the panel leaves its handles to it.
         if !self.is_paired() {
             app.pairing.gizmo.set_drawn_by_game(false);
+            app.pairing.placements.set_drawn_by_game(false);
         }
         // Inside a map load the game refuses both (`code::LOADING`): they
         // are sent once it has loaded.
@@ -329,7 +366,13 @@ impl Play {
         {
             self.presence.selection = app.selection();
         }
+        let placed = app
+            .pairing
+            .placements
+            .current(now)
+            .filter(|_| !self.presence.placements_off);
         let inputs = MarkInputs {
+            placements: placed.as_ref().map(|p| p.rev),
             selection,
             previews: app.pairing.previews.revision(),
             placement_geometry: matches!(self.presence.selection, Some(Selection::Placement(..)))
@@ -366,13 +409,24 @@ impl Play {
                 inputs.candidate,
                 &mut self.presence.desired,
             );
-            // The gizmo goes last: a long selection leaves it room.
+            // The placements' markers, then the gizmo last: a long
+            // selection leaves them room.
+            if let Some(placed) = placed.as_ref() {
+                self.presence.desired.truncate(editor::MAX_MARKS - 2);
+                self.presence.desired.push(Target::Placements(placed.rev));
+                self.presence.placed = Some(placed.clone());
+            }
             if let Some(mark) = inputs.gizmo {
                 self.presence.desired.truncate(editor::MAX_MARKS - 1);
                 self.presence.desired.push(Target::Gizmo(mark));
             }
         } else {
             self.presence.desired.clear();
+        }
+        // Markers the game is not sent (the Selection overlay is off, or
+        // the game is not on this level) are ones the panel draws.
+        if inputs.placements.is_some() && !self.presence.desired.iter().any(Target::is_placements) {
+            app.pairing.placements.set_drawn_by_game(false);
         }
         // A gizmo the game is not sent (the Selection overlay is off, or
         // the game is not on this level) is one the panel draws.
@@ -386,7 +440,7 @@ impl Play {
             return;
         }
         let params = json!({
-            "marks": self.presence.desired.iter().map(Target::mark).collect::<Vec<_>>(),
+            "marks": self.presence.wire_marks(),
             "ttl_ms": editor::LINK_TTL_MS,
         });
         self.call(editor::method::MARKS, params, Purpose::Marks);
@@ -455,8 +509,43 @@ impl Play {
                     serde_json::from_value::<editor::MarksResult>(v)
                         .map_err(|e| format!("unreadable marks reply: {e}"))
                 });
+                // The placements' markers: the game answers whether it holds
+                // the revision, and the panel leaves the drawing to it once
+                // it has them (`placements`). A game that does not know the
+                // entry refuses the set: the panel draws its own and sends
+                // none again. The entry's own refusal (a revision the game
+                // does not hold) is not a problem to report: the set goes
+                // again with the geometry.
+                let placed_at = self.presence.sent.iter().position(Target::is_placements);
+                let mut again = false;
+                if let Some(at) = placed_at {
+                    let rev = match self.presence.sent[at] {
+                        Target::Placements(rev) => rev,
+                        _ => unreachable!("position found a placements entry"),
+                    };
+                    match &reply {
+                        Ok(r) if r.refused.iter().any(|m| m.index == at) => {
+                            self.presence.placements_held = None;
+                            app.pairing.placements.set_drawn_by_game(false);
+                            again = true;
+                        }
+                        Ok(r) => {
+                            self.presence.placements_held = Some(rev);
+                            let drawn = r.drawn || r.why.as_deref().is_some_and(waiting_for_frame);
+                            app.pairing.placements.set_drawn_by_game(drawn);
+                        }
+                        Err(_) if timeout => {}
+                        Err(_) => {
+                            app.pairing.placements.set_drawn_by_game(false);
+                            self.presence.placements_held = None;
+                            self.presence.placements_off = true;
+                            again = true;
+                        }
+                    }
+                }
                 // The panel leaves the gizmo's handles to the game once the
                 // game has drawn them, and takes them back when it cannot.
+                // A refusal the placements' entry may have caused is theirs.
                 if self.presence.sent.iter().any(Target::is_gizmo) {
                     match &reply {
                         // A windowed host that has not drawn this set yet is
@@ -468,7 +557,10 @@ impl Play {
                         Err(_) if timeout => {}
                         Err(_) => {
                             app.pairing.gizmo.set_drawn_by_game(false);
-                            self.presence.gizmo_off = true;
+                            // With the placements' markers in the set, they
+                            // are the first suspect: the set goes again
+                            // without them, and the gizmo is judged by it.
+                            self.presence.gizmo_off |= placed_at.is_none();
                             // The next set goes again, without it.
                             self.presence.sent.clear();
                         }
@@ -482,7 +574,7 @@ impl Play {
                         if cleared {
                             self.presence.clear_required = false;
                         }
-                        let refused: Vec<_> = reply.refused.iter().map(|mark| {
+                        let refused: Vec<_> = reply.refused.iter().filter(|mark| Some(mark.index) != placed_at).map(|mark| {
                             format!("{}: mark {}: {}", editor::method::MARKS, mark.index, mark.why)
                         }).collect();
                         for reason in &refused {
@@ -517,6 +609,11 @@ impl Play {
                     self.presence.marks_why = why;
                 }
                 self.presence.marks_timeout = timeout && self.presence.marks_why.is_some();
+                if again {
+                    // The set goes again at once: with the geometry, or
+                    // without the placements' markers.
+                    self.presence.sent.clear();
+                }
             }
             _ => {}
         }
@@ -774,6 +871,118 @@ mod tests {
         play.update_presence(&app, now);
         assert!(!play.presence.sent.is_empty());
         assert!(!play.presence.sent.iter().any(Target::is_gizmo));
+    }
+
+    /// A paired game on the open map with a placement selected, and what the
+    /// panel made of the placements' markers at revision `rev`.
+    fn placements_rig(name: &str) -> (crate::play::testing::Temp, App, Play, Instant) {
+        use crate::app::Action;
+        use crate::play::{Conn, testing::Temp};
+
+        let temp = Temp::new(name);
+        let mut app = App::new();
+        app.set_data_root(temp.0.join("data"));
+        app.dispatch(Action::OpenSource(temp.map("example")));
+        app.pairing.stream_map = json!({
+            "epoch": 1, "name": "example", "checksum": app.session.source_checksum()
+        });
+        app.pairing.shown = Some(live_mirror::Sample {
+            epoch: 1,
+            tick: 1,
+            stale: false,
+            cameras: Vec::new(),
+            players: Vec::new(),
+            objects: Vec::new(),
+        });
+        let now = Instant::now();
+        let mut play = Play::new();
+        play.conn = Conn::Connected;
+        play.methods = Some([editor::method::MARKS.to_owned()].into_iter().collect());
+        app.dispatch(Action::Select(Some((BlockKind::Weapons, 0))));
+        select::update(&mut app, now);
+        (temp, app, play, now)
+    }
+
+    fn made(rev: u64) -> std::sync::Arc<placements::Placed> {
+        std::sync::Arc::new(placements::Placed { rev, geometry: editor::PlacementGeometry::default() })
+    }
+
+    /// The placements entry of the set last sent, as it went over the wire
+    /// (`sent` swapped into `desired` for the look: it is what `wire_marks`
+    /// reads at the call).
+    fn sent_placements(play: &mut Play) -> serde_json::Value {
+        std::mem::swap(&mut play.presence.sent, &mut play.presence.desired);
+        let wire = serde_json::to_value(play.presence.wire_marks()).unwrap();
+        std::mem::swap(&mut play.presence.sent, &mut play.presence.desired);
+        wire.as_array()
+            .unwrap()
+            .iter()
+            .find_map(|m| m.get("placements").cloned())
+            .expect("the set carries the placements entry")
+    }
+
+    #[test]
+    fn the_placements_go_with_their_geometry_once_and_by_revision_after() {
+        let (_temp, mut app, mut play, now) = placements_rig("presence-placements");
+        app.pairing.placements.show(&made(1), now);
+        play.update_presence(&app, now);
+        assert_eq!(play.presence.sent.iter().filter(|t| t.is_placements()).count(), 1);
+        assert_eq!(play.presence.sent.last(), Some(&Target::Placements(1)), "after the selection's own marks");
+        // The first set carries the geometry; the game answers it holds it.
+        assert!(sent_placements(&mut play).get("geometry").is_some());
+        let waiting = json!({"held": 2, "drawn": false, "why": "waiting for a guest frame with this mark set", "refused": []});
+        play.presence_answer(&mut app, Purpose::Marks, Ok(waiting));
+        assert_eq!(play.presence.placements_held, Some(1));
+        assert!(app.pairing.placements.drawn_by_game(), "the panel leaves them to the game");
+
+        // The same revision again (a renewal, or a camera move) is the revision alone.
+        let later = now + Duration::from_secs(2);
+        app.pairing.placements.show(&made(1), later);
+        play.update_presence(&app, later);
+        assert!(sent_placements(&mut play).get("geometry").is_none());
+        assert_eq!(sent_placements(&mut play)["rev"], 1);
+
+        // Changed marks are a new revision, and its geometry goes.
+        play.presence_answer(&mut app, Purpose::Marks, Ok(json!({"held": 2, "drawn": true, "refused": []})));
+        app.pairing.placements.show(&made(2), later);
+        play.update_presence(&app, later);
+        assert_eq!(play.presence.sent.last(), Some(&Target::Placements(2)));
+        assert!(sent_placements(&mut play).get("geometry").is_some());
+    }
+
+    #[test]
+    fn a_game_that_does_not_hold_the_revision_is_sent_it_again_and_an_old_game_gets_the_overlay() {
+        let (_temp, mut app, mut play, now) = placements_rig("presence-placements-refused");
+        app.pairing.placements.show(&made(1), now);
+        play.update_presence(&app, now);
+        let at = play.presence.sent.iter().position(Target::is_placements).unwrap();
+        // The game restarted and holds nothing: it refuses the entry by index.
+        play.presence.placements_held = Some(1);
+        let refusal = json!({
+            "held": 1, "drawn": true,
+            "refused": [{"index": at, "why": "placements revision 1 is not held: send its geometry"}]
+        });
+        play.presence_answer(&mut app, Purpose::Marks, Ok(refusal));
+        assert_eq!(play.presence.placements_held, None);
+        assert!(!app.pairing.placements.drawn_by_game());
+        assert!(play.presence.marks_refused.is_empty(), "not a problem to report");
+        let later = now + Duration::from_secs(2);
+        app.pairing.placements.show(&made(1), later);
+        play.update_presence(&app, later);
+        assert!(sent_placements(&mut play).get("geometry").is_some(), "the set goes again with the geometry");
+
+        // An older game does not know the entry: the set is refused, the panel
+        // draws its own, and no placements are sent again.
+        let unknown = RpcError::new(agent_proto::code::INVALID_PARAMS, "unknown field `placements`");
+        play.presence_answer(&mut app, Purpose::Marks, Err(unknown));
+        assert!(play.presence.placements_off);
+        assert!(!play.presence.gizmo_off, "the placements are the first suspect, not the gizmo");
+        assert!(!app.pairing.placements.drawn_by_game());
+        let last = later + Duration::from_secs(2);
+        app.pairing.placements.show(&made(1), last);
+        play.update_presence(&app, last);
+        assert!(!play.presence.sent.is_empty());
+        assert!(!play.presence.sent.iter().any(Target::is_placements));
     }
 
     #[test]

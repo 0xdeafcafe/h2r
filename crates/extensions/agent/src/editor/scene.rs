@@ -1,5 +1,6 @@
 use agent_proto::editor::{
-    MAX_MARKS, Mark, MarkBox, MarkGeometry, MarkStyle, MarksParams, MarksResult, RefusedMark,
+    MAX_MARKS, Mark, MarkBox, MarkGeometry, MarkPlacements, MarkStyle, MarksParams, MarksResult,
+    PlacementGeometry, RefusedMark,
 };
 use guest_layout::GuestMemory;
 use sim_state::ObjectId;
@@ -35,10 +36,22 @@ pub enum Emphasis {
     Active,
 }
 
+/// The editor's placement markers as the game holds them: the geometry the
+/// editor sent for `rev` (`MarkGeometry::Placements`).
+#[derive(Debug, PartialEq)]
+pub struct Placed {
+    pub rev: u64,
+    pub geometry: PlacementGeometry,
+}
+
 #[derive(Default)]
 pub(super) struct Scene {
     marks: Option<Marks>,
     next_generation: u64,
+    /// The last geometry the editor sent, kept across sets so a set that
+    /// names its `rev` alone can draw it again. Not a lease: a set without
+    /// a placements entry leaves it held and draws none of it.
+    placed: Option<Arc<Placed>>,
 }
 
 pub(crate) struct MarkObserver {
@@ -64,6 +77,8 @@ impl MarkObserver {
 struct Marks {
     objects: Vec<(ObjectId, Appearance)>,
     fixed: Vec<MarkShape>,
+    /// The placements this set draws.
+    placed: Option<Arc<Placed>>,
     generation: u64,
     expires: Instant,
 }
@@ -80,6 +95,9 @@ struct Appearance {
 pub struct MarkFrame {
     generation: u64,
     pub shapes: Vec<MarkShape>,
+    /// The placement markers, in world space: the window draws them with
+    /// the frame's camera in the same present, as it draws `shapes`.
+    pub placed: Option<Arc<Placed>>,
 }
 
 impl MarkFrame {
@@ -265,6 +283,8 @@ enum ValidMark {
     Object(ObjectId, Appearance),
     /// One mark's shapes: a box or point is one, a gizmo one a handle.
     Shapes(Vec<MarkShape>),
+    /// The placement markers: the geometry, or its revision alone.
+    Placements(MarkPlacements),
 }
 
 fn mark(mark: Mark) -> Result<ValidMark, RpcError> {
@@ -289,6 +309,12 @@ fn mark(mark: Mark) -> Result<ValidMark, RpcError> {
         MarkGeometry::Gizmo(handles) => gizmo::shapes(&handles, appearance.color)
             .map(ValidMark::Shapes)
             .map_err(invalid),
+        MarkGeometry::Placements(placements) => {
+            if let Some(geometry) = &placements.geometry {
+                geometry.check().map_err(invalid)?;
+            }
+            Ok(ValidMark::Placements(placements))
+        }
     }
 }
 
@@ -305,9 +331,15 @@ impl EditorLink {
         let mut objects = Vec::new();
         let mut fixed = Vec::new();
         let mut fixed_marks = 0;
+        let mut asked = None;
         let no_tick = self.0.no_tick_observer.load(Ordering::Relaxed);
         for (index, entry) in params.marks.into_iter().enumerate() {
             match mark(entry)? {
+                ValidMark::Placements(placements) => {
+                    if asked.replace((index, placements)).is_some() {
+                        return Err(invalid("at most one placements mark"));
+                    }
+                }
                 ValidMark::Shapes(shapes) => {
                     fixed.extend(shapes);
                     fixed_marks += 1;
@@ -331,11 +363,30 @@ impl EditorLink {
                 }
             }
         }
-        let held = objects.len() + fixed_marks;
+        let placed = asked.and_then(|(index, asked)| {
+            let mut state = self.state();
+            if let Some(geometry) = asked.geometry {
+                let held = Arc::new(Placed { rev: asked.rev, geometry });
+                state.scene.placed = Some(held.clone());
+                return Some(held);
+            }
+            let held = state.scene.placed.clone().filter(|held| held.rev == asked.rev);
+            if held.is_none() {
+                refused.push(RefusedMark {
+                    index,
+                    why: format!("placements revision {} is not held: send its geometry", asked.rev),
+                });
+            }
+            held
+        });
+        let held = objects.len() + fixed_marks + usize::from(placed.is_some());
         let wake = {
             let mut state = self.state();
             let previous = state.scene.marks.as_ref().filter(|marks| {
-                now < marks.expires && marks.objects == objects && marks.fixed == fixed
+                now < marks.expires
+                    && marks.objects == objects
+                    && marks.fixed == fixed
+                    && marks.placed.as_ref().map(|p| p.rev) == placed.as_ref().map(|p| p.rev)
             });
             let generation = if let Some(previous) = previous {
                 previous.generation
@@ -346,6 +397,7 @@ impl EditorLink {
             state.scene.marks = (held > 0).then_some(Marks {
                 objects,
                 fixed,
+                placed,
                 generation,
                 expires,
             });
@@ -393,7 +445,7 @@ impl EditorLink {
             object_shape(guest, *id, appearance).ok()
         }));
         shapes.extend(marks.fixed.iter().cloned());
-        Some(MarkFrame { generation, shapes })
+        Some(MarkFrame { generation, shapes, placed: marks.placed.clone() })
     }
 
     /// Checks the lease of a queued or repeated image without re-resolving it.
@@ -403,7 +455,7 @@ impl EditorLink {
         now: impl FnOnce() -> Instant,
     ) -> Option<Instant> {
         if self.0.marks_generation.load(Ordering::Acquire) != frame.generation
-            || frame.shapes.is_empty()
+            || (frame.shapes.is_empty() && frame.placed.is_none())
         {
             return None;
         }
@@ -448,7 +500,7 @@ impl EditorLink {
                 return;
             }
             scene.next_generation = scene.next_generation.wrapping_add(1).max(1);
-            if marks.objects.is_empty() && marks.fixed.is_empty() {
+            if marks.objects.is_empty() && marks.fixed.is_empty() && marks.placed.is_none() {
                 self.clear_marks(&mut state);
             } else {
                 marks.generation = scene.next_generation;

@@ -17,7 +17,7 @@ use crate::read::{extended, f32_at, i16_at, u16_at, u32_at};
 use crate::{Fault, StringId, TagBytes};
 
 /// Bytes of a `mach` root in Halo 3's format, and of a retail one.
-pub const MACHINE_SIZE: u32 = 0x13c;
+pub const MACHINE_SIZE: u32 = 0x178;
 pub const MACHINE_RETAIL: u32 = 0x134;
 /// Bytes of a `ctrl` root in Halo 3's format, and of a retail one.
 pub const CONTROL_SIZE: u32 = 0x148;

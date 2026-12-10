@@ -603,7 +603,8 @@ already reaches the guest) and while the game is held at rest.
 An empty set clears it. Each of the up to 256 entries contains exactly
 one geometry key: `{object: "<eight hex digits>"}`,
 `{box: {origin, forward, up, size}}`, `{point: [x, y, z]}` or
-`{gizmo: {...}}` ([The gizmo mark](#the-gizmo-mark)). Box size
+`{gizmo: {...}}` ([The gizmo mark](#the-gizmo-mark)) or
+`{placements: {rev, geometry?}}` ([The placements mark](#the-placements-mark)). Box size
 gives the full lengths along forward, left and up from the origin.
 An entry takes `color: [r, g, b]` with components from 0 to 1,
 optional `style` (`selected` or `candidate`), optional `label`, and
@@ -646,6 +647,59 @@ set with a new hot or active handle is a new set, drawn in the next frame;
 the same set sent again keeps its lease. Studio sends one while a drag runs,
 a call at a time
 ([game-view.md](../../apps/studio/game-view.md#the-gizmo-is-the-games)).
+
+#### The placements mark
+
+`{placements: {rev, geometry?}, color}` is the editor's placement markers
+(spawns, netgame flags, objects' glyphs, trigger and kill volumes), drawn by
+the game in world space with the frame's camera. The geometry carries no
+camera: it is what `scenario_edit::gameplay_view::pack_selection` packs, so
+it changes when the placements, the layers, the selection or the palette do,
+and not when the camera moves. `color` is required by the entry and unused.
+The editor also puts its overlays' world marks (cinematic cameras, sound
+scenery, decals, encounters and the rest: [game-view.md](../../apps/studio/game-view.md#the-overlays-marks-are-the-games))
+in this geometry after the placements', so the game draws them with the same
+stage and look; the entry has no field for them.
+
+| Field | Meaning |
+|---|---|
+| `rev` | the editor's name for this geometry |
+| `geometry` | present when the game may not hold `rev`: `{fills, wires, glyphs}` |
+| `fills`, `glyphs` | triangle lists (whole triangles; at most 600000 vertices each); a vertex is ten numbers: position (3), centre (3), colour (3, 0 to 1) and alpha (0 to 1). A vertex is pushed out from its centre as the eye's distance passes 40 units, so a glyph keeps its size on screen; a vertex that keeps its size has its position as its centre. All of a triangle takes its first vertex's colour and alpha |
+| `wires` | up to 4096 groups `{color, alpha, width, segments}` and 300000 segments in all: `width` is the core width in pixels at 1080p, a `segment` two world points |
+
+The game keeps the last geometry it was sent, apart from any lease. A set
+whose entry names `rev` alone draws that geometry; if the game holds another
+revision (or none: it restarted) it refuses the entry by index with `placements
+revision N is not held`, holds nothing of it, and the editor sends the set
+again with the geometry. So a renewal, a gizmo drag and a camera move cost the
+revision, and the geometry crosses the socket when the marks change. A set
+with no placements entry draws none of them. More than one entry, a
+triangle list that is not whole triangles, a number that is not finite or a
+colour out of range refuses the whole set with `INVALID_PARAMS`, as does a
+game that does not know the key
+(`crates/extensions/agent-proto/src/editor.rs`, `PlacementGeometry::check`;
+`crates/extensions/agent/src/editor/scene.rs`, `Placed`).
+
+The frame carries the geometry (`MarkFrame::placed`). The render owner hands
+it to the native renderer's frame graph as `native_render::markers::Editor`
+for the lease (`editor_glue::capture`, converted once a revision), and the
+marker stage draws it in each game view with the camera that view is drawn
+with (a display frame's blended camera too), after the post passes and before
+the HUD, against the scene's W-buffer
+(`crates/engine/native-render/src/frame_graph/markers.rs`,
+`crates/engine/native-render/src/markers.rs`). Faces and glyphs are hidden
+behind the level; a wire behind it draws at a third of its alpha (the marker
+X-ray look); all meet the depth `EDITOR_DEPTH_BIAS` towards the eye, and a
+glyph grows with the eye's distance as above. A wire is one pixel wide there.
+The gizmo and the selection's marks stay over everything.
+
+While the stage draws them (`editor_drawn_recently`) the window's pass leaves
+them out, so none is drawn twice. With the native renderer off, or before the
+stage has drawn, the window draws them instead: the wires are line groups and
+the fills and glyphs `ImageMarks::tris`
+([Drawing world-space lines](#drawing-world-space-lines-over-the-frame)), with
+the view's camera and no depth test, so a marker behind the level shows.
 
 Each genuine guest image captured while a mark lease is active carries
 the bounds sampled from the guest state that renders it, along with
@@ -738,6 +792,16 @@ host's HUD fit already applied. The window scales them with the image,
 as the guest's own HUD is scaled, after the world lines. The superbounce
 bounce view draws its tracker blips and map this way
 (`crates/extensions/game-superbounce/src/superbounce_view.rs`).
+
+A sample may also give world-space triangles (`ImageMarks::tris`,
+`gfx::world_lines::WorldTris`): a list of `WorldVertex` (position, centre,
+colour, alpha), in the `Fill` layer, drawn before the lines, or the `Glyph`
+layer, drawn after them. The window flat-fills each triangle with its first
+vertex's colour and alpha, cut at the near plane, and pushes a vertex out from
+its centre with the eye's distance as the placement glyphs do
+(`GLYPH_NATIVE_DISTANCE`; the eye is read from the view's matrix). Only the
+editor's placement markers use them
+(`crates/apps/app/src/overlay/marks.rs`, `MarkRenderer::push_tris`).
 
 The window draws every edge as an anti-aliased screen-space quad, with the
 core, halo and dashes in the fragment shader, and the ribbons, arrowheads

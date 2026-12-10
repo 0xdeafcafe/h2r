@@ -203,7 +203,7 @@ pub fn convert_with(
         losses.push(particles::LOSSES.into());
     }
     if particles > 0 {
-        losses.push(format!("{particles} particle systems left out: Halo 3's prt3 is not Halo 2's (no smoke, sparks or flash sprites)"));
+        losses.push(format!("{particles} particle systems left out: no Halo 2 particle stems were given to convert Halo 3's prt3 on (no smoke, sparks or flash sprites)"));
     }
     if s.tag_ref("looping_sound").is_some_and(|t| !t.datum.is_none()) {
         losses.push("looping sound left out".into());

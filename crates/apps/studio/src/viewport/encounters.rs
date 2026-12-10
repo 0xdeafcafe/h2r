@@ -195,8 +195,102 @@ pub(crate) fn input(app: &mut App, pointer: &Pointer, press: Press, hovered: boo
     }
 }
 
+/// The encounters in world space, for the game to draw
+/// (`super::world_marks`): each area's hull, each firing position's dot, the
+/// selected squad's order, each spawn as a dot and the line it faces
+/// along, the checks' rings and the paired game's actors. The captions
+/// (the squad's name, each actor's behaviour) stay Studio's.
+pub(super) fn world(app: &App, marks: &mut super::world_marks::Marks) {
+    if !app.encounters_open() || app.encounters.hide {
+        return;
+    }
+    let Some(state) = app.encounters() else { return };
+    if state.error.is_some() {
+        return;
+    }
+    let selected = app.encounter_selected();
+    let squad = squad_of(selected);
+    let area = area_of(state, selected);
+    let e = &state.now;
+    for (z, zone) in e.zones.iter().enumerate() {
+        for a in 0..zone.areas.len() {
+            let points: Vec<Vec3> = zone.area_positions(a).into_iter().map(|p| enc::position_at(&zone.positions[p])).collect();
+            let corners = hull(&points);
+            let mut colour = area_colour(z, a);
+            let on = area == Some((z, a));
+            colour[3] = if on { 0.95 } else { 0.55 };
+            let width = if on { 2.0 } else { 1.0 };
+            if corners.len() >= 3 {
+                marks.polyline(&corners, true, colour, width);
+            } else if let [a, b] = corners[..] {
+                marks.line(a, b, colour, 1.0);
+            }
+        }
+        for (p, raw) in zone.positions.iter().enumerate() {
+            let at = enc::position_at(raw);
+            let a = usize::try_from(enc::position_area(raw)).unwrap_or(usize::MAX);
+            let colour = area_colour(z, a.min(64));
+            marks.dot(at, POSITION_DOT, colour);
+            if selected == Some(Target::Position(z, p)) {
+                marks.ring(at, POSITION_DOT * 2.5, theme::TEXT, 1.5);
+            }
+        }
+    }
+    if let Some(s) = squad {
+        for (from, to, primary) in order_lines(state, s) {
+            let colour = if primary { theme::ACCENT } else { theme::DIM };
+            marks.line(from, to, colour, if primary { 2.0 } else { 1.0 });
+            marks.ring(to, POSITION_DOT * 2.0, colour, 1.5);
+        }
+    }
+    for (s, q) in e.squads.iter().enumerate() {
+        let mine = squad == Some(s);
+        for (i, raw) in q.starts.iter().enumerate() {
+            let p = enc::start_position(raw);
+            let yaw = enc::start_facing(raw)[0];
+            let tip = geometry::add(p, [yaw.cos() * FACING, yaw.sin() * FACING, 0.0]);
+            let picked = selected == Some(Target::Start(s, i));
+            let colour = if picked || mine { theme::TEXT } else { spawn_colour() };
+            marks.line(p, tip, colour, if picked { 2.0 } else { 1.5 });
+            marks.dot(p, SPAWN_DOT, spawn_colour());
+            if picked {
+                marks.ring(p, SPAWN_DOT * 2.0, theme::TEXT, 1.5);
+            }
+        }
+    }
+    if let Some(findings) = app.encounter_findings_current() {
+        for f in findings {
+            let colour = match f.severity {
+                enc::Severity::Error => theme::ERROR,
+                enc::Severity::Warning => theme::WARN,
+                enc::Severity::Info => continue,
+            };
+            if let Some(at) = f.at {
+                marks.ring(at, 0.3, colour, 1.5);
+            }
+        }
+    }
+    if app.encounters.live.is_on() {
+        let snap = app.encounters.live.snapshot();
+        for a in &snap.actors {
+            let Some(p) = a.position else { continue };
+            let mine = squad.is_some() && a.squad == squad;
+            if let Some(b) = a.focus_position {
+                marks.line(p, b, theme::WARN, 1.0);
+            }
+            marks.dot(p, SPAWN_DOT * 0.8, spawn_colour());
+            marks.ring(p, SPAWN_DOT, if mine { theme::TEXT } else { theme::SHADOW }, 1.5);
+        }
+    }
+}
+
+/// The radius of a firing position's and a spawn's dot, world units
+/// (glyphs: they grow with distance to keep their size on screen).
+const POSITION_DOT: f32 = 0.08;
+const SPAWN_DOT: f32 = 0.16;
+
 /// Draw the encounters over the viewport image at `rect` (origin and size).
-pub(super) fn overlay(ui: &Ui, app: &App, cam: &Camera, rect: [f32; 4]) {
+pub(super) fn overlay(ui: &Ui, app: &App, cam: &Camera, rect: [f32; 4], by_game: bool) {
     if !app.encounters_open() || app.encounters.hide {
         return;
     }
@@ -216,7 +310,8 @@ pub(super) fn overlay(ui: &Ui, app: &App, cam: &Camera, rect: [f32; 4]) {
     for (z, zone) in e.zones.iter().enumerate() {
         for a in 0..zone.areas.len() {
             let points: Vec<Vec3> = zone.area_positions(a).into_iter().map(|p| enc::position_at(&zone.positions[p])).collect();
-            let corners: Vec<[f32; 2]> = hull(&points).into_iter().filter_map(screen).collect();
+            let corners: Vec<[f32; 2]> =
+                hull(&points).into_iter().filter(|_| !by_game).filter_map(screen).collect();
             let mut colour = area_colour(z, a);
             let on = area == Some((z, a));
             colour[3] = if on { 0.95 } else { 0.55 };
@@ -229,7 +324,7 @@ pub(super) fn overlay(ui: &Ui, app: &App, cam: &Camera, rect: [f32; 4]) {
             }
         }
         for (p, raw) in zone.positions.iter().enumerate() {
-            let Some(at) = screen(enc::position_at(raw)) else { continue };
+            let Some(at) = screen(enc::position_at(raw)).filter(|_| !by_game) else { continue };
             let a = usize::try_from(enc::position_area(raw)).unwrap_or(usize::MAX);
             let colour = area_colour(z, a.min(64));
             dl.add_circle(at, 3.5, colour).filled(true).build();
@@ -240,7 +335,7 @@ pub(super) fn overlay(ui: &Ui, app: &App, cam: &Camera, rect: [f32; 4]) {
     }
     // The selected squad's order.
     if let Some(s) = squad {
-        for (from, to, primary) in order_lines(state, s) {
+        for (from, to, primary) in order_lines(state, s).into_iter().filter(|_| !by_game) {
             if let (Some(a), Some(b)) = (screen(from), screen(to)) {
                 let colour = if primary { theme::ACCENT } else { theme::DIM };
                 dl.add_line(a, b, colour).thickness(if primary { 2.0 } else { 1.0 }).build();
@@ -259,8 +354,12 @@ pub(super) fn overlay(ui: &Ui, app: &App, cam: &Camera, rect: [f32; 4]) {
             let tip = geometry::add(p, [yaw.cos() * FACING, yaw.sin() * FACING, 0.0]);
             let picked = selected == Some(Target::Start(s, i));
             let colour = if picked || mine { theme::TEXT } else { spawn_colour() };
-            if let Some(b) = screen(tip) {
+            if let Some(b) = screen(tip).filter(|_| !by_game) {
                 dl.add_line(at, b, colour).thickness(if picked { 2.0 } else { 1.5 }).build();
+            }
+            if by_game {
+                // The game draws the glyph and the facing line.
+                continue;
             }
             dl.add_text([at[0] - glyph_w[0] * 0.5, at[1] - glyph_w[1] * 0.5], spawn_colour(), icon::USERS);
             if picked {
@@ -272,7 +371,7 @@ pub(super) fn overlay(ui: &Ui, app: &App, cam: &Camera, rect: [f32; 4]) {
         }
     }
     // The checks' findings that have a place: a ring round each.
-    if let Some(findings) = app.encounter_findings_current() {
+    if let Some(findings) = app.encounter_findings_current().filter(|_| !by_game) {
         for f in findings {
             let colour = match f.severity {
                 enc::Severity::Error => theme::ERROR,
@@ -292,11 +391,13 @@ pub(super) fn overlay(ui: &Ui, app: &App, cam: &Camera, rect: [f32; 4]) {
             let Some(p) = a.position else { continue };
             let Some(at) = screen(p) else { continue };
             let mine = squad.is_some() && a.squad == squad;
-            if let Some(b) = a.focus_position.and_then(screen) {
-                dl.add_line(at, b, theme::WARN).thickness(1.0).build();
+            if !by_game {
+                if let Some(b) = a.focus_position.and_then(screen) {
+                    dl.add_line(at, b, theme::WARN).thickness(1.0).build();
+                }
+                dl.add_circle(at, 5.0, spawn_colour()).filled(true).build();
+                dl.add_circle(at, 5.0, if mine { theme::TEXT } else { theme::SHADOW }).thickness(1.5).build();
             }
-            dl.add_circle(at, 5.0, spawn_colour()).filled(true).build();
-            dl.add_circle(at, 5.0, if mine { theme::TEXT } else { theme::SHADOW }).thickness(1.5).build();
             if let Some(b) = &a.behavior {
                 dl.add_text([at[0] + 8.0, at[1] - 7.0], if mine { theme::TEXT } else { theme::FAINT }, b);
             }

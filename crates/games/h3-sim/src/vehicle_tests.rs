@@ -439,11 +439,12 @@ impl sim_tags::TagBytes for NoTags {
     }
 }
 
-/// The Halo 3 source gives a vehicle its extension's floater, claims no
-/// other format, and gives a biped or a crate none (the converter writes
-/// the water fields for vehicles only, so the engine gives them no lift).
+/// The Halo 3 source gives a vehicle its extension's floater and claims no
+/// other format. A biped or a crate has its own area (`crate::water`): a
+/// definition with no bit set in it (a vehicle's words, which hold nothing
+/// at those offsets) gets none and no lift.
 #[test]
-fn the_halo_3_floater_source_reads_a_vehicles_extension_only() {
+fn the_halo_3_floater_source_reads_each_kinds_own_area() {
     use sim_objects::object_floats::{Definition, FloaterSource, ObjectKind};
     use sim_tags::formats::TagFormat;
     let words = floating_words();
@@ -455,6 +456,18 @@ fn the_halo_3_floater_source_reads_a_vehicles_extension_only() {
     assert_eq!(f.density, 0.5);
     assert!(s.floater(ObjectKind::Biped, &def).is_none());
     assert!(s.floater(ObjectKind::Crate, &def).is_none());
+    // A biped's area at 0x360 and a crate's at 0xc4 give theirs.
+    for (kind, at) in [(ObjectKind::Biped, 0x360u32), (ObjectKind::Crate, 0xc4), (ObjectKind::Scenery, 0xc8), (ObjectKind::Machine, 0x13c)] {
+        let mut own = std::collections::HashMap::new();
+        own.insert(at, 1u32);
+        for (o, v) in [(4u32, 0.7f32), (0x14, -1.0), (0x18, -1.0), (0x1c, -1.0), (0x20, 1.0), (0x24, 1.0), (0x28, 1.0), (0x38, 5.0)] {
+            own.insert(at + o, v.to_bits());
+        }
+        let word = |a: u32| own.get(&a).copied().unwrap_or(0);
+        let def = Definition { word: &word, ..def };
+        assert_eq!(s.floater(kind, &def).map(|f| (f.density, f.mass)), Some((0.7, 5.0)), "{kind:?}");
+        assert!(s.floater(ObjectKind::Vehicle, &def).is_none(), "a vehicle's extension is elsewhere");
+    }
     // Asked through the engine, none of them is given the half-under neutral
     // default: a claimed definition with no values has no lift.
     let sources = {
@@ -462,7 +475,7 @@ fn the_halo_3_floater_source_reads_a_vehicles_extension_only() {
         all.register(std::sync::Arc::new(crate::seam::Halo3Floats));
         all
     };
-    for kind in [ObjectKind::Biped, ObjectKind::Crate] {
+    for kind in [ObjectKind::Biped, ObjectKind::Crate, ObjectKind::Scenery, ObjectKind::Machine, ObjectKind::Item] {
         let r = sim_objects::object_floats::resolve(&sources, kind, &def);
         assert_eq!(r.source, sim_objects::object_floats::Source::Unlifted, "{kind:?}");
     }

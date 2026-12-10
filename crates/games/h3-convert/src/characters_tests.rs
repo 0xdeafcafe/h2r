@@ -46,7 +46,29 @@ fn source() -> BipedSource {
         melee: Vec::new(),
         melee_empty: Vec::new(),
         foot: None,
+        water: None,
     }
+}
+
+/// A biped with water values writes them into its extension with the bit;
+/// one with none leaves the area at its defaults.
+#[test]
+fn the_biped_carries_its_water_values_in_the_extension() {
+    let d = Defs::builtin().group(FourCC(*b"bipd")).unwrap();
+    let mut r = defs::default_record(d);
+    r.set("unit.camera_marker_name", Val::text("head")).unwrap();
+    let template = defs::encode(d, TagKey::new(FourCC(*b"bipd"), HALO2_PLAYER), &r, Region::Metadata).unwrap();
+    let mut src = source();
+    let (tag, _) = spartan_biped(&template, &src).unwrap();
+    assert_eq!(defs::decode(d, &tag).unwrap().at("h3_water_flags"), Some(&Val::Flags(0)));
+    let body = crate::object_water::cube(0.75, [0.0, 0.0, 0.4], "flesh".into());
+    src.water = crate::vehicles::water_of(2, &body, &[0.1, 0.2, 2.0, 0.25, 0.5, 1.0, 2.0, 4.0]);
+    let (tag, losses) = spartan_biped(&template, &src).unwrap();
+    let out = defs::decode(d, &tag).unwrap();
+    assert_eq!(out.at("h3_water_flags"), Some(&Val::Flags(1)));
+    assert_eq!(out.at("water_density"), Some(&Val::Float(0.5)));
+    assert_eq!(out.at("water_mass"), Some(&Val::Float(1.0)));
+    assert!(losses.iter().any(|l| l.contains("buoyancy step")), "{losses:?}");
 }
 
 /// The biped takes the Spartan's model chain, bounds and node indices over

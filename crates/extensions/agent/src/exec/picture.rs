@@ -29,6 +29,7 @@ impl State {
                     .map(|p: CloseParams| json!({"closed": self.pictures.close(p.id)})),
             ),
             wire::OPEN => self.open_picture(conn, request).err().map(Err),
+            wire::STATUS => Some(Ok(self.pictures.status())),
             _ => unreachable!(),
         }
     }

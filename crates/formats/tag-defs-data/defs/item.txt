@@ -25,7 +25,7 @@ struct item 0x12c
   0x114 f32[2] detonation_delay
   0x11c tagref detonating_effect -- S: effe group words on retail items; Halo 1 item +0x2e8
   0x124 tagref detonation_effect -- S: effe group words on retail items; Halo 1 item +0x2f8
-group weap 0x364 retail=0x31c
+group weap 0x3a0 retail=0x31c
   0x0 struct item item -- the item layer
   0x12c u32 weapon_flags -- E: bit 16 suppresses binocular zoom (0xc89c1..0xc89df), bits 22 and 23 permit the off hand (0xcd8a8..0xcd8d7, 0xcdaee..0xcdb0d)
   0x130 unknown 0x4
@@ -265,9 +265,26 @@ group weap 0x364 retail=0x31c
     0xc f32 look_pitch_error_power -- D Halo 3 barrels +0x50
     0x10 enum8 h3_damage_effect_reporting_type values=guardians|falling_damage|generic_collision_damage|generic_melee_damage|generic_explosion|magnum|plasma_pistol|needler|mauler|smg|plasma_rifle|battle_rifle|carbine|shotgun|sniper_rifle|beam_rifle|assault_rifle|spiker|fuel_rod_cannon|missile_pod|rocket_launcher|spartan_laser|brute_shot|flamethrower|sentinel_gun|energy_sword|gravity_hammer|frag_grenade|plasma_grenade|spike_grenade|firebomb_grenade|flag_melee_damage|bomb_melee_damage|bomb_explosion_damage|ball_melee_damage|machinegun_turret|plasma_cannon|plasma_mortar|plasma_turret|banshee|ghost|mongoose|scorpion|scorpion_gunner|spectre|spectre_gunner|warthog|warthog_gunner|warthog_gauss_turret|wraith|wraith_gunner|tank|chopper|hornet|mantis|prowler|sentinel_beam|sentinel_rpg|teleporter|tripmine|elephant_turret -- D Halo 3 barrels +0x94, whose list runs past Halo 2's
     0x11 unknown 0x3
-group eqip 0x13c
+  0x364 flags32 h3_water_flags bits=buoyant beside=weapon_flags -- D engine extension: bit 0 says the water values below are set (h3_convert::object_water): Halo 3's water_density class (weap +0x1b) gave a floating density
+  0x368 f32 water_density beside=weapon_flags -- D engine extension: the body's density against water's (1; under 1 floats): the class's value of the body's material's water drag (matg +0x24 element: super floater .. super sinker at +0x10..+0x20)
+  0x36c f32[3] water_drag beside=weapon_flags -- D engine extension: the same material's water drag k, q, e (matg water_drag_properties +0x0, +0x4, +0x8)
+  0x378 f32[3] water_box_min unit=world_units beside=weapon_flags -- D engine extension: the box the body floats on, object space: Halo 3 phmo rigid_bodies +0x38.. of the heaviest body, or the cube inscribed in the bounding sphere when the model has no physics model
+  0x384 f32[3] water_box_max unit=world_units beside=weapon_flags -- D engine extension: the box's far corner (phmo +0x3c.. or the inscribed cube)
+  0x390 f32[3] water_center_of_mass unit=world_units beside=weapon_flags -- D engine extension: phmo rigid_bodies +0x60 of the heaviest body, or the bounding sphere's offset
+  0x39c f32 water_mass beside=weapon_flags -- D engine extension: phmo rigid_bodies +0x5c of the heaviest body, or 1 (a mass cancels out of the buoyancy step)
+# eqip 0x13c..0x17c is an engine extension: the water values of Halo 3's
+# water_density class (h3_convert::object_water). A Halo 2 eqip ends at 0x13c.
+group eqip 0x17c retail=0x13c
   0x0 struct item item -- the item layer
   0x12c i16 powerup_type -- V: Halo 1's eqip +0x308 values on the retail pairs (over shield 2, active camouflage 3, grenades 6); health 5 (docs/games/h1-runtime/health.md)
   0x12e i16 grenade_type -- V: Halo 1's eqip +0x30a (frag 0, plasma 1) on the grenade pairs
   0x130 f32 powerup_time -- V: seconds; Halo 1's eqip +0x30c on the powerup pairs (over shield 60, active camouflage 45)
   0x134 tagref pickup_sound -- V
+  0x13c u32 extension_signature -- D engine extension: h2ex (tags::defs::EXTENSION_SIGNATURE) when the area below is present; a retail eqip ends at 0x13c
+  0x140 flags32 h3_water_flags bits=buoyant beside=powerup_type -- D engine extension: bit 0 says the water values below are set (h3_convert::object_water): Halo 3's water_density class (eqip +0x1b) gave a floating density
+  0x144 f32 water_density beside=powerup_type -- D engine extension: the body's density against water's (1; under 1 floats): the class's value of the body's material's water drag (matg +0x24 element: super floater .. super sinker at +0x10..+0x20)
+  0x148 f32[3] water_drag beside=powerup_type -- D engine extension: the same material's water drag k, q, e (matg water_drag_properties +0x0, +0x4, +0x8)
+  0x154 f32[3] water_box_min unit=world_units beside=powerup_type -- D engine extension: the box the body floats on, object space: Halo 3 phmo rigid_bodies +0x38.. of the heaviest body, or the cube inscribed in the bounding sphere when the model has no physics model
+  0x160 f32[3] water_box_max unit=world_units beside=powerup_type -- D engine extension: the box's far corner (phmo +0x3c.. or the inscribed cube)
+  0x16c f32[3] water_center_of_mass unit=world_units beside=powerup_type -- D engine extension: phmo rigid_bodies +0x60 of the heaviest body, or the bounding sphere's offset
+  0x178 f32 water_mass beside=powerup_type -- D engine extension: phmo rigid_bodies +0x5c of the heaviest body, or 1 (a mass cancels out of the buoyancy step)

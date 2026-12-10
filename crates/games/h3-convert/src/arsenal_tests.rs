@@ -1099,3 +1099,60 @@ fn a_weapon_with_no_first_person_graph_has_no_slots() {
     assert!(character_slots(vec![None, None]).is_empty());
     assert!(character_slots(Vec::new()).is_empty());
 }
+
+/// Halo 2's compiled particle stems from the Halo 2 disc's `beavercreek.map`
+/// (`$H2_DISC`, else `disc/halo2.iso`), for the disc tier.
+fn disc_particle_shaders() -> Vec<h1_objects::particles::ParticleShader> {
+    use std::io::{BufReader, Cursor};
+    let here = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
+    let disc = std::env::var_os("H2_DISC").map(std::path::PathBuf::from).unwrap_or_else(|| {
+        [here.join("../../../disc/halo2.iso"), here.join("../../../../../../disc/halo2.iso")]
+            .into_iter()
+            .find(|p| p.exists())
+            .expect("the Halo 2 disc: set H2_DISC")
+    });
+    let mut iso = xiso::Xiso::open(BufReader::new(std::fs::File::open(&disc).unwrap())).unwrap();
+    let e = iso
+        .entries()
+        .unwrap()
+        .into_iter()
+        .find(|e| e.path.rsplit(['/', '\\']).next().is_some_and(|f| f.eq_ignore_ascii_case("beavercreek.map")))
+        .expect("beavercreek.map on the Halo 2 disc");
+    let bytes = iso.read(&e).unwrap();
+    let mut map = ::map::Map::from_reader(Cursor::new(bytes)).unwrap();
+    let base = h1_objects::base::Base::read(&mut map).unwrap();
+    h1_objects::particles::particle_shaders(&base).unwrap()
+}
+
+/// `convert_refs` given Halo 2's particle stems plans each effect's particle
+/// systems: an effect that names particle systems is left with none planned
+/// when given no stems ("particle systems left out"), and given the stems
+/// has none left out for want of them.
+#[test]
+#[ignore = "reads the Halo 3 and Halo 2 discs ($H3_ISO, $H2_DISC)"]
+fn disc_convert_refs_with_particles_plans_the_particle_systems() {
+    let Some(mut set) = guardian_set() else { return };
+    let halo2 = crate::tests::disc_halo2_globals();
+    let shaders = disc_particle_shaders();
+    let effe = FourCc::new("effe").unwrap();
+    let ids = set.main.tags_of_group(effe);
+    let owner = TagKey::new(FourCC(*b"matg"), "halo3\\globals\\globals");
+    let mut checked = 0;
+    for id in ids {
+        let without = convert_refs(&mut set, "halo3\\", &halo2, None, &owner, &[(effe, id)], None);
+        if !without.losses.iter().any(|(_, l)| l.contains("particle systems left out")) {
+            continue;
+        }
+        let with = convert_refs(&mut set, "halo3\\", &halo2, None, &owner, &[(effe, id)], Some(&shaders));
+        assert!(
+            !with.losses.iter().any(|(_, l)| l.contains("particle systems left out: no Halo 2 particle stems")),
+            "{id:?}: still left out with the stems: {:?}",
+            with.losses
+        );
+        checked += 1;
+        if checked == 20 {
+            break;
+        }
+    }
+    assert!(checked > 0, "no effect on Guardian names a particle system");
+}
