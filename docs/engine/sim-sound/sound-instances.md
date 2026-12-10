@@ -174,6 +174,7 @@ Retail keeps a pointer to a table of functions per instance. The table is a clos
 | `None` | no table | nothing | nothing |
 | `Unit(object)` | finish `0x18c8c0`, update `0x18c6a0` | tells the unit its line ended, with the tag (`0xd0dc0`), when dialogue is on and the object is a unit | samples the permutation's mouth curve at the tick (`tags::sound::Gestalt::mouth_curve`, one byte per tick) and sets the unit's aperture (`0x18c9b0`) |
 | `ScriptLine(Option<object>)` | finish `0x18c910` | the `Unit` work when it has one, then clears the line slot that holds the handle (16 slots at `[0x4ed288] + 0x128`) | as `Unit` |
+| `Announcer` | `0x444b7c`, named by the announcer start `0x189710` (finish `0x23f120`, no object, no other slot) | clears the queue's playing byte `[0x502358]` when the handle is the head's sound `[0x502354]` (`GuestUnits::announcer_ended`) | nothing |
 | `Loop { looping, track }` | the loop table `0x44a110`: alive `0x21bf00` (the loop is still in the pool), end `0x21adb0` | unlinks the instance from its `Track` | nothing |
 | `Start { start, own }` | `0x44a1c0`, wrapping the request's own table | `own` hears it, then the start stops ([The start layer](#the-start-layer)); the stop-all tells no one | `own`'s |
 | `Started(start)` | `0x44a1e0` (alive `0x21d970` only) | nothing | nothing |

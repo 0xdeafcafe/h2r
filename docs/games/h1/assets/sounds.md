@@ -171,7 +171,7 @@ Both games number classes in one list that Halo 2 extended, so most keep their n
 | Pitch range `+4 = 0` form | 29,978 retail ranges; what `+6` holds is not interpreted | `gestalt` |
 | Chunk size bit 31 | set on 6,904 retail chunks; meaning open | `gestalt` |
 | Playback, scale, parameter fields | S; the dB, cents and half-cone conversions are untested in game | `convert` |
-| Class 45 | holds the multiplayer announcer as well as scripted effects; whether `scripted_cinematic_foley` mixes announcer lines well is unchecked | `class::to_h2` |
+| Class 45 | holds the multiplayer announcer as well as scripted effects; the announcer starts through `0x189710`, whose table is the `Announcer` owner, so a start of class 45 is classified like a retail Halo 2 line; whether `scripted_cinematic_foley` mixes announcer lines well is unchecked | `class::to_h2` |
 | Campaign loops in play | checked against the disc and by read-back; a converted level with every loop has not been played | `looping`, `campaign_cache.rs` |
 | Gestalt index limits | range, permutation and chunk indices are 16 bits; a campaign base holds up to 19,963 chunks, so a whole Halo 1 level on top may not fit (`install_sounds` fails cleanly) | `convert::install_sounds` |
 | Split voiced permutation chains | converted with a report; segment timing has no retail example | `convert` |
