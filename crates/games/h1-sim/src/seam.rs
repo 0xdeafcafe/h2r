@@ -342,6 +342,7 @@ pub fn tick(
         markers: markers.to_vec(),
         jet_markers: jet.to_vec(),
     };
+    reconcile::note_throttle(h1o.handle, input.control.throttle);
     let outcome = run(h1o, read, &input, world);
     if let Outcome::Ran(_) = outcome {
         publish(h1o, read);
@@ -389,6 +390,15 @@ fn report(store: &dyn std::any::Any, handle: u32) -> Option<Vec<(&'static str, s
             ("reconcile_gap_x", Float(f64::from(n.gap[0]))),
             ("reconcile_gap_y", Float(f64::from(n.gap[1]))),
             ("reconcile_gap_z", Float(f64::from(n.gap[2]))),
+            ("rest_points", Int(i64::from(n.rest.points))),
+            ("rest_slow", Int(i64::from(n.rest.slow))),
+            ("rest_ground", Int(i64::from(n.rest.ground))),
+            ("rest_foreign", Int(i64::from(n.rest.foreign))),
+            ("rest_hover", Int(i64::from(n.rest.hover))),
+            ("rest_v2", Float(f64::from(n.rest.v2))),
+            ("rest_w2", Float(f64::from(n.rest.w2))),
+            ("throttle_forward", Float(f64::from(n.throttle[0]))),
+            ("throttle_left", Float(f64::from(n.throttle[1]))),
         ]);
     }
     Some(fields)

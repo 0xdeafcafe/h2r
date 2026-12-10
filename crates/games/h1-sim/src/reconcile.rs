@@ -118,6 +118,39 @@ pub struct Noted {
     pub adopted: u32,
     pub last: Option<Reconciled>,
     pub gap: [f32; 3],
+    /// What the physics entry's rest test (`0x821b6`) saw on the last
+    /// tick the entry ran.
+    pub rest: Rest,
+    /// The driver's throttle (forward, left) the last tick's step read.
+    pub throttle: [f32; 2],
+}
+
+/// The inputs of the rest test of `0x81b90` (`object_flags`): the vehicle
+/// is at rest only when every point is slow, three or more are on the
+/// ground, none is on a foreign surface, and the velocity, angular
+/// velocity and their tick's changes are small. A diagnostic: the squares
+/// are the test's own (`REST_VELOCITY` and `REST_ANGULAR` bound `v2` and
+/// `w2`).
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Rest {
+    pub points: u32,
+    pub slow: u32,
+    pub ground: u32,
+    pub foreign: u32,
+    pub hover: u32,
+    pub v2: f32,
+    pub w2: f32,
+}
+
+/// Notes the throttle the step read for `handle`.
+pub fn note_throttle(handle: u32, throttle: [f32; 2]) {
+    with_notes(|t| t.entry(handle).or_default().throttle = throttle);
+}
+
+/// Notes the rest test's inputs for `handle` (`Pieces`' records and the
+/// pose the entry left).
+pub fn note_rest(handle: u32, rest: Rest) {
+    with_notes(|t| t.entry(handle).or_default().rest = rest);
 }
 
 /// The map epoch the table holds, and the notes by handle.
@@ -238,8 +271,13 @@ mod tests {
         note(h, Reconciled::Adopted, Some([0.0, 0.0, 0.2]));
         assert_eq!(
             noted(h),
-            Some(Noted { kept: 1, adopted: 1, last: Some(Reconciled::Adopted), gap: [0.0, 0.0, 0.2] })
+            Some(Noted { kept: 1, adopted: 1, last: Some(Reconciled::Adopted), gap: [0.0, 0.0, 0.2], rest: Rest::default(), throttle: [0.0; 2] })
         );
+        let rest = Rest { points: 4, slow: 4, ground: 3, foreign: 0, hover: 0, v2: 1e-6, w2: 0.0 };
+        note_rest(h, rest);
+        assert_eq!(noted(h).unwrap().rest, rest);
+        note(h, Reconciled::Kept, None);
+        assert_eq!(noted(h).unwrap().rest, rest, "the reconcile's note keeps the rest test's");
         let b = body([1.0, 2.0, 3.0]);
         let mut target = pose_of(&b, None);
         target.position[2] += 0.25;

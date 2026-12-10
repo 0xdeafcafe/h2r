@@ -204,6 +204,26 @@ pub fn facing_angle(pose: &Pose, facing: [f32; 3]) -> f32 {
     f32::from_bits(x.store32(x.patan(along_left, along_forward)))
 }
 
+/// Notes the rest test's inputs of this tick's records for the agent API's
+/// `h1` report ([`crate::reconcile::note_rest`]).
+fn note_rest(handle: u32, records: &[Record], pose: &Pose) {
+    use crate::physics::record::flag;
+    let count = |bit: u32| records.iter().filter(|r| r.flags & bit != 0).count() as u32;
+    let square = |a: [f32; 3]| a[0] * a[0] + a[1] * a[1] + a[2] * a[2];
+    crate::reconcile::note_rest(
+        handle,
+        crate::reconcile::Rest {
+            points: records.len() as u32,
+            slow: count(flag::SLOW),
+            ground: count(flag::GROUND),
+            foreign: count(flag::FOREIGN),
+            hover: count(flag::HOVER),
+            v2: square(pose.velocity),
+            w2: square(pose.angular),
+        },
+    );
+}
+
 /// The head of `0x39450` (`0x394be..0x39976`, **E**) for a vehicle with no
 /// parent: the control bits, the turn angle, the righting of a flipped
 /// vehicle, the speed, slide and turn toward the driver's input, and the
@@ -489,6 +509,7 @@ pub fn step(
                 tail::crash(pose, saved, &records, tail_words, &mut out.events);
             }
             tail::counters(state, &records);
+            note_rest(*handle, &records, pose);
             // `0x39a49`.
             if *flags & object_flag::REST != 0 {
                 state.rest_ticks = REST_TICKS;
