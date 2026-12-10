@@ -109,6 +109,18 @@ unit test `a_converted_model_carries_the_engine_s_marker_names` checks both.
 Without the alias the cyborg has no `left_hand` and its grenades leave from
 its origin (inferred: the lookup's fallback).
 
+A marker instance names a region and a permutation, and the lookup's name
+filter (`0x1d8f50`, `sim_anim::markers::select`) passes it only when the
+object's permutation byte for that region equals the instance's; region
+`0xff` always passes. Retail's global markers (the `smg`'s `primary_trigger`,
+`flashlight`, `gun`) are `0xff`, `0xff`. A converted object has no variant to
+pick a permutation, so `mode::marker_filter` writes Halo 1's base instances
+(region 0, permutation 0, 413 of the store's 460) as `0xff`, `0xff`; the
+rest keep theirs. Without it the lookup of `primary trigger` on a weapon can
+find nothing, and a creator with an `any` location (the weapon's firing
+effect) places the part at the creator's point with no node (`ffff`): the
+muzzle flash is not at the gun.
+
 A weapon's grip goes the same way. Halo 2's biped graphs pin the left hand
 to a weapon marker by name (`jmad` class `+0xc`): the Elite's rifle classes
 to `left_hand_elite`, crouching to `left_hand`. Halo 1's weapons have one
