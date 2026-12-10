@@ -313,8 +313,11 @@ impl Play {
             }
             app.sync_tags();
             app.tags.live_datums = None;
-            if reconnecting || self.edits.epoch.is_some() {
-                self.edits.own_start = false;
+            // A game Studio started for this document may report a load or
+            // two (and Studio's own world revision) before its journal is
+            // read: its start has not settled, so it keeps its edit lease.
+            // The play copy's checksum (`map_refusal`) still guards the map.
+            if (reconnecting || self.edits.epoch.is_some()) && !self.edits.own_start {
                 self.enter_view();
             }
             self.edits.epoch = epoch;

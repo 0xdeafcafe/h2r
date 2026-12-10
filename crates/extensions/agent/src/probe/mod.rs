@@ -119,6 +119,7 @@ fn move_state(m: &dyn GuestMemory, body: u32, handle: u32) -> Result<Value, RpcE
     });
     row["control"] = control_json(m, body)?;
     row["animation"] = animation_json(m, body)?;
+    row["children"] = children_json(m, body).unwrap_or_else(|e| json!({"unreadable": e.message}));
     row["weapon"] = weapon_json(m, body).unwrap_or_else(|e| json!({"unreadable": e.message}));
     if let Some(slide) = sim_objects::biped::step_host::last_slide(handle) {
         row["slide"] = json!({
@@ -222,6 +223,25 @@ fn own_clip_name(m: &dyn GuestMemory, manager: u32, graph_word: u16, index: u16)
     }
     let id = m.u32(first + index as u32 * ANIMATION_SIZE).map_err(fault)?;
     Ok(string_id_json(id))
+}
+
+/// The objects attached to the biped (its children, in the order the object
+/// tree lists them): `handle`, object `type` and `collides`, the body state's
+/// bit 22, which the step's collision queries (flags `0x84000d`) take an
+/// object by. The queries ignore the biped and its first child only, so a
+/// second child that collides is a surface the pill meets.
+fn children_json(m: &dyn GuestMemory, body: u32) -> Result<Value, RpcError> {
+    use guest_layout::{DatumHandle, view::objects};
+    use sim_objects::ObjectCore;
+    let mut rows = Vec::new();
+    let mut handle = m.u32(body + ObjectCore::FIRST_CHILD.offset).map_err(fault)?;
+    while handle != u32::MAX && rows.len() < 16 {
+        let Some((kind, child)) = objects::get(m, DatumHandle(handle)).map_err(fault)? else { break };
+        let state = m.u32(child.addr + 4).map_err(fault)?;
+        rows.push(json!({"handle": format!("{handle:08x}"), "type": kind, "collides": state & (1 << 22) != 0}));
+        handle = m.u32(child.addr + ObjectCore::NEXT_SIBLING.offset).map_err(fault)?;
+    }
+    Ok(Value::Array(rows))
 }
 
 /// The held weapon's `weapon_class` (`+0x288`) and `weapon_name` (`+0x28c`)
