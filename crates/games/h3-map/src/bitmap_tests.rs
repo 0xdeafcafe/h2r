@@ -860,3 +860,117 @@ fn disc_cyberdyne_arrays_read_slice_by_slice() {
         assert!(levels.windows(2).all(|w| w[0].data != w[1].data), "{path}: two slices the same");
     }
 }
+
+#[test]
+fn a_bitmap_of_the_same_name_stands_in_only_as_the_same_picture() {
+    let a = image(Kind::D2, Format::Dxt1, 128, 64, 5);
+    assert!(same_picture(&a, &a.clone()));
+    // Not the offsets or sizes: they differ between the maps' own copies.
+    let mut b = a.clone();
+    b.low_offset = 0x40;
+    b.low_size = 123;
+    assert!(same_picture(&a, &b));
+    for other in [
+        image(Kind::D2, Format::Dxt1, 64, 64, 5),
+        image(Kind::D2, Format::Dxt1, 128, 64, 4),
+        image(Kind::D2, Format::Dxt5, 128, 64, 5),
+        image(Kind::Cube, Format::Dxt1, 128, 64, 5),
+    ] {
+        assert!(!same_picture(&a, &other));
+    }
+    let mut high = a.clone();
+    high.high_size = 0x2000;
+    assert!(!same_picture(&a, &high));
+    let mut pair = a.clone();
+    pair.interleaved = (0, 1);
+    assert!(!same_picture(&a, &pair));
+}
+
+/// A set whose main map has one page, `wrong`, and two shared maps: a
+/// `mainmenu.map` with a tag index, a page of its own (`own`) and a page it
+/// puts in `shared.map` (`beyond`).
+fn set_with_a_tagged_shared_map(wrong: &[u8], own: &[u8], beyond: &[u8]) -> MapSet<std::io::Cursor<Vec<u8>>> {
+    use crate::testing::{PageSpec, pages_blob, shared_map, tag_map};
+    let spec = |d: &[u8]| PageSpec { data: d.to_vec(), deflate: false };
+    let (blob, recs) = pages_blob(&[spec(wrong)], -1);
+    let main = tag_map(&blob, &recs, &[]);
+    let (blob, mut recs) = pages_blob(&[spec(own)], -1);
+    let (far, far_recs) = pages_blob(&[spec(beyond)], 1);
+    recs.extend(far_recs);
+    let menu = tag_map(&blob, &recs, &["maps\\mainmenu.map", "maps\\shared.map"]);
+    let open = |b: Vec<u8>| crate::H3Map::open(std::io::Cursor::new(b)).unwrap();
+    MapSet::new(open(main)).with("mainmenu.map", open(menu)).with("shared.map", open(shared_map(&far)))
+}
+
+#[test]
+fn a_shared_maps_own_pages_are_read_from_it_not_from_the_main_map() {
+    let img = image(Kind::D2, Format::A8, 8, 8, 0);
+    let (bytes, native) = chain(&img, 0);
+    let wrong = vec![0x55; bytes.len()];
+    let beyond: Vec<u8> = bytes.iter().map(|b| !b).collect();
+    let mut set = set_with_a_tagged_shared_map(&wrong, &bytes, &beyond);
+    let play = set.shared[0].1.play().unwrap();
+    assert_eq!(play.pages.len(), 2);
+
+    // Page 0 is mainmenu's own (`shared` negative): not the main map's page 0.
+    let own = Location { low: Some(Span { page: 0, offset: 0 }), high: None };
+    let levels = read_levels_of(&mut set, 0, &play, own, &img).unwrap();
+    assert_eq!(levels[0].data, native[0]);
+    assert_ne!(levels[0].data, img.levels(Some(&wrong), None).unwrap()[0].data, "the main map's page would give other pixels");
+
+    // Page 1 names an external map by the play tag's list: shared.map.
+    let far = Location { low: Some(Span { page: 1, offset: 0 }), high: None };
+    let levels = read_levels_of(&mut set, 0, &play, far, &img).unwrap();
+    assert_eq!(levels[0].data, img.levels(Some(&beyond), None).unwrap()[0].data);
+
+    // A page that is not in the table is an error, not a panic.
+    let past = Location { low: Some(Span { page: 9, offset: 0 }), high: None };
+    assert!(matches!(read_levels_of(&mut set, 0, &play, past, &img), Err(Error::Page(_))));
+}
+
+#[test]
+fn read_page_of_routes_a_local_page_to_its_own_map() {
+    let mut set = set_with_a_tagged_shared_map(b"main", b"menu", b"far");
+    let play = set.shared[0].1.play().unwrap();
+    assert_eq!(set.read_page_of(0, &play, &play.pages[0]).unwrap(), b"menu");
+    assert_eq!(set.read_page_of(0, &play, &play.pages[1]).unwrap(), b"far");
+    assert!(matches!(set.read_page_of(7, &play, &play.pages[0]), Err(Error::Page(_))));
+    // `read_page` reads a local page from the main map: why `read_page_of` exists.
+    assert_eq!(set.read_page(&play, &play.pages[0]).unwrap(), b"main");
+}
+
+/// Riverworld's `mortar_blast_large` (and its bump) have a blank zone row in
+/// the level and pixels in `mainmenu.map`, which keeps them resident; they
+/// read as the pixels mainmenu's own tag gives. Cyberdyne's
+/// `ustdamage_old_oil` is in no map and stays `NoData` (docs/games/h3/
+/// bitmaps.md, "Empty resource rows").
+#[test]
+#[ignore = "reads the Halo 3 disc ($H3_ISO)"]
+fn disc_a_bitmap_the_level_blanks_reads_from_the_main_menu_map() {
+    let group = crate::FourCc::new("bitm").unwrap();
+    let Some(mut set) = disc_set("riverworld") else { return };
+    let (play, zone) = (set.main.play().unwrap(), set.main.zone().unwrap());
+    let mut pages = Pages::default();
+    for name in [r"levels\shared\decals\human\damage\mortar_blast_large", r"levels\shared\decals\human\damage\mortar_blast_large_bump"] {
+        let id = set.main.find_tag(name, group).unwrap();
+        let bm = Bitmap::read(&set.main.read_typed(id).unwrap()).unwrap();
+        assert!(matches!(bm.locate(&zone, &play, id, 0), Err(Error::NoData(_))), "{name}: the level's own row is blank");
+        let levels = read_levels(&mut set, &play, &zone, &mut pages, &bm, id, 0).unwrap();
+        assert_eq!((levels[0].level, levels[0].width, levels[0].height), (0, bm.images[0].width, bm.images[0].height), "{name}");
+        // The pixels mainmenu's own tag gives.
+        let k = set.shared.iter().position(|(n, _)| n == "mainmenu.map").unwrap();
+        let menu = &mut set.shared[k].1;
+        let (mzone, mplay) = (menu.zone().unwrap(), menu.play().unwrap());
+        let mid = menu.find_tag(name, group).unwrap();
+        let mbm = Bitmap::read(&menu.read_typed(mid).unwrap()).unwrap();
+        let loc = mbm.locate(&mzone, &mplay, mid, 0).unwrap();
+        let again = read_levels_of(&mut set, k, &mplay, loc, &mbm.images[0]).unwrap();
+        assert_eq!(levels.iter().map(|l| &l.data).collect::<Vec<_>>(), again.iter().map(|l| &l.data).collect::<Vec<_>>(), "{name}");
+    }
+
+    let Some(mut set) = disc_set("cyberdyne") else { return };
+    let (play, zone) = (set.main.play().unwrap(), set.main.zone().unwrap());
+    let id = set.main.find_tag(r"levels\shared\decals\stains\bitmaps\ustdamage_old_oil", group).unwrap();
+    let bm = Bitmap::read(&set.main.read_typed(id).unwrap()).unwrap();
+    assert!(matches!(read_levels(&mut set, &play, &zone, &mut Pages::default(), &bm, id, 0), Err(Error::NoData(_))));
+}
