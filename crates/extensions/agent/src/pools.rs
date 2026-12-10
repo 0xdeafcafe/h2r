@@ -77,6 +77,7 @@ pub fn install(agent: &Agent) {
                 .map_err(|e| agent_proto::RpcError::new(agent_proto::code::UNAVAILABLE, format!("reading effects at {:#x}", e.addr)))
         })?;
         v["at"] = json!(ctx.at);
+        v["marker_lookups"] = crate::effect_systems::lookups(&engine::sim_anim::markers::seen::rows());
         Ok(v)
     });
     agent.add_game_method("object.markers", Access::Read, |p, ctx| {

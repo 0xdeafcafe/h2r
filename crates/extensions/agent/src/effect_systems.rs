@@ -250,3 +250,59 @@ mod tests {
         assert_eq!(effect_systems(&g, &names).unwrap(), json!({"effects": []}));
     }
 }
+
+/// `world.effect_systems`' `marker_lookups`: the lookups effect creation made
+/// (`engine::sim_anim::markers::seen`), oldest first. An `object` row is
+/// `b8d30` on `object`; a `first_person` row is the first-person lookup's call
+/// of the wrapper `1d90b0` with its node remap table (`object` is the render
+/// model's tag handle there). `node` is the first record's node word as
+/// written; `raw_node` and `remap_entry` show what the remap turned it into.
+pub fn lookups(rows: &[engine::sim_anim::markers::seen::Seen]) -> Value {
+    use engine::sim_anim::markers::seen::Kind;
+    let hex = |v: u32| format!("{v:08x}");
+    Value::Array(
+        rows.iter()
+            .map(|r| {
+                let mut row = json!({
+                    "kind": match r.kind { Kind::Object => "object", Kind::FirstPerson => "first_person" },
+                    "caller": hex(r.caller),
+                    "object": hex(r.object),
+                    "name_id": hex(r.name),
+                    "capacity": r.capacity,
+                    "count": r.count,
+                    "node": r.node.map(|n| format!("{n:04x}")),
+                });
+                if r.kind == Kind::FirstPerson {
+                    row["raw_node"] = json!(r.raw_node);
+                    row["remap"] = json!(hex(r.remap));
+                    row["remap_entry"] = json!(r.remap_entry.map(hex));
+                    row["remap_head"] = json!(r.remap_head.iter().map(|&w| hex(w)).collect::<Vec<_>>());
+                }
+                row
+            })
+            .collect(),
+    )
+}
+
+#[cfg(test)]
+mod lookup_tests {
+    use super::*;
+    use engine::sim_anim::markers::seen::{Kind, Seen};
+
+    #[test]
+    fn a_first_person_row_shows_the_remap_a_node_went_through() {
+        let rows = [
+            Seen { kind: Kind::Object, caller: 0x1784c6, object: 0xe28a001b, name: 0x0f00_2720, capacity: 16, count: 0, node: None, raw_node: None, remap: 0, remap_entry: None, remap_head: vec![] },
+            Seen { kind: Kind::FirstPerson, caller: 0x166390, object: 0xe200_0123, name: 0x0f00_2720, capacity: 15, count: 1, node: Some(0xffff), raw_node: Some(0), remap: 0x5000, remap_entry: Some(0xffff_ffff), remap_head: vec![0xffff_ffff, 1] },
+        ];
+        let v = lookups(&rows);
+        assert_eq!(v[0]["kind"], "object");
+        assert_eq!(v[0]["count"], 0);
+        assert!(v[0]["node"].is_null());
+        assert!(v[0].get("remap").is_none());
+        assert_eq!(v[1]["node"], "ffff");
+        assert_eq!(v[1]["raw_node"], 0);
+        assert_eq!(v[1]["remap_entry"], "ffffffff");
+        assert_eq!(v[1]["remap_head"][1], "00000001");
+    }
+}
