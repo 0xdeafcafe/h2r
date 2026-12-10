@@ -92,6 +92,11 @@ pub struct Ready {
     /// (docs/engine/native-render/water.md, "Drawing"), drawn by
     /// `native_layers_glue::h3::H3WaterStage`.
     pub(super) h3_water: Option<Vec<native_render::world::WaterPlane>>,
+    /// The structure parts Halo 2's water draws (`native_water_h2`): the
+    /// level's own passes skip them (`native_layers_glue::frame`), and
+    /// `native_layers_glue::h3::H3WaterStage` draws the level's water with
+    /// Halo 2's adapter when this is not empty.
+    pub(super) h2_water_parts: HashSet<(Owner, u8)>,
     /// The structure BSP tag this world was loaded from: what a live
     /// edit's `Section` names.
     bsp_tag: Option<TagId>,
@@ -1809,6 +1814,14 @@ fn load_ready(
     // they have no Halo 2 program, and count as drawn natively below.
     let foreign: HashSet<u16> = h1_looks.keys().chain(h3_looks.keys()).copied().collect();
     let covered = covered + foreign.len();
+    // The BSP's water: the transparent parts of a water template's
+    // materials are Halo 2's water, which the game-neutral water renderer
+    // draws (`native_water_h2`); the layer 6 edge blend does not see
+    // their materials, and the layers' sorted list skips the parts.
+    let h2_shaders = crate::native_water_h2::discover(&mut map, &mut files, &mut decoder, &shaders, &world, &foreign);
+    let h2_water = (!h2_shaders.is_empty()).then(|| crate::native_water_h2::build(&world, &h2_shaders, checksum));
+    let h2_water_parts: HashSet<(Owner, u8)> = h2_water.as_ref().map(|b| b.parts.clone()).unwrap_or_default();
+    let edge_foreign: HashSet<u16> = foreign.iter().chain(h2_shaders.keys()).copied().collect();
     // The level's own Halo 3 bundle and ours: Retail draws the own,
     // Evolved and Dynamic ours when baked (h3_render::bundles).
     let (h3_bundle, h3_ours) = match h3_bundles {
@@ -1958,6 +1971,11 @@ fn load_ready(
                 None => logging::info!(target: "native_world", "{} BSP {}: no texture pack, so the water gives the simulation no waves", key.map, key.index),
             }
             h3_render::water::install(&mut set, &device, &queue, &water, maps.as_deref(), h3_bundle.as_deref(), &water_atmosphere);
+        } else if let Some(built) = &h2_water {
+            if built.dropped > 0 {
+                logging::info!(target: "native_world", "{} BSP {}: {} water triangles name vertices the world lacks and are left out", key.map, key.index, built.dropped);
+            }
+            crate::native_water_h2::install(&mut set, &device, &queue, built, &|k| lightmaps.get(&k).cloned());
         }
         if relight_requested {
             let header = map.header();
@@ -2058,6 +2076,7 @@ fn load_ready(
         part_bounds,
         h3_transparents,
         h3_water,
+        h2_water_parts,
         bsp_tag: Some(bsp_tag),
         gpu: Mutex::new(Some(gpu)),
         section_parts,
@@ -2126,7 +2145,7 @@ fn load_ready(
         let _scope = mem_watch::scope("native.water.load");
         let _setup = Setup::Water.worker();
         let mut water = crate::native_water_glue::load(
-            &mut map, &mut files, &shaders, &stage_world, &lightmaps, &mut stage_images, &mut decoder, &foreign,
+            &mut map, &mut files, &shaders, &stage_world, &lightmaps, &mut stage_images, &mut decoder, &edge_foreign,
         );
         let mut empty = water.part_set.is_empty();
         render_bridge::water_stats::set_found("edge_parts", water.part_set.len() as u64);

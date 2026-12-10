@@ -175,7 +175,7 @@ What a mirror cannot show: an object the guest's visibility left out of the view
 
 #### The lake mirrors
 
-A lake or pool is a structure part, in any layer the layers' load draws (its transparents in layer 15), whose material's template is a water one (`world::is_water_template`: a `water` folder) and whose vertices are one horizontal plane (`world::WaterPlane::of`: flat within `world::WATER_FLAT`, with area). The load finds them (`layers_load::LayerData::water`) and compiles the water materials' passes with `program::lake_scope` in every layer.
+Halo 2's own pools (the structure parts of a `water` template's material) draw in the water renderer, not the passes below: the water mirrors reach them through its planes ([water.md](../water.md), "Halo 2"), and the table's pool rows describe the passes it replaces. A lake or pool is a structure part, in any layer the layers' load draws (its transparents in layer 15), whose material's template is a water one (`world::is_water_template`: a `water` folder) and whose vertices are one horizontal plane (`world::WaterPlane::of`: flat within `world::WATER_FLAT`, with area). The load finds them (`layers_load::LayerData::water`) and compiles the water materials' passes with `program::lake_scope` in every layer.
 
 | Level | Shader | Template | Layer | Reflection stage |
 |---|---|---|---|---|
