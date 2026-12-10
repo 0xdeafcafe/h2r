@@ -437,3 +437,12 @@ fn standalone_mode_is_checkable_and_missing_pose_is_refused() {
     assert_eq!(code, code::REFUSED);
     assert_eq!(data["reason"], "no_animation_graph");
 }
+
+/// A multiplayer game's Chief and Elite (representations 2 and 3) draw a
+/// weapon's first-person entries 0 and 1, as the engine makes them in game
+/// mode 2 (`weapon_model_index`), so the Elite's first person is read from
+/// entry 1; the campaign's representations 0 and 1 are their own entries.
+#[test]
+fn a_multiplayer_representation_draws_the_entry_the_engine_gives_it() {
+    assert_eq!([0, 1, 2, 3].map(super::weapon_entry), [0, 1, 0, 1]);
+}
