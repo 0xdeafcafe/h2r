@@ -53,6 +53,7 @@ A level `rmsh`, `rmtr` or `rmhg` a native family covers is stored under its own 
 | `0x170` | albedo option: `albedo_color2`, `albedo_color3`, `neutral_gray`; second map and alpha test map transforms, their keys | `color_mask_map`, `detail_map2` or `change_color_map`, `alpha_test_map` |
 | `0x1d0` | glass: Fresnel coefficient, curve steepness, curve bias (3 `f32`) | `fresnel_coefficient`, `fresnel_curve_steepness`, `fresnel_curve_bias` |
 | `0x1dc` | the halogram's edge fade: edge tint, centre tint (2 x 3 `f32`), power | `edge_fade_edge_tint`, `edge_fade_center_tint`, `edge_fade_power` |
+| `0x350` | the self-illumination's animated parameters: 5 ramps of (from, to, period) `f32`; period 0 still | `parameters[].animated_parameters` ("Animated parameters") |
 | `0x1f8` | `self_illum_times_diffuse`'s blend (`f32`, flag bit 10) | `primary_change_color_blend` |
 | `0x1fc` | the self-illumination map's frame input (`u16`, `h3_tags::shader::FrameInput`; 0 none) | the `self_illum_map` texture's `frame_index` overlay ("Map frames") |
 | `0x250` | a decal's distance fade, start and end (2 `f32`; second flags at `0x16c`, bit 1) | the `decs` `distance_fade_range` ([decals.md](decals.md)) |
@@ -214,7 +215,19 @@ out  += glow * g_alt_exposure.x                                                 
 | `simple_with_alpha_mask` | `self_illum_map` | `self_illum_color`, `self_illum_intensity` | the `simple` glow times the map's alpha and the colour's alpha (`mul r1, tex, c235`, `mulsc c99.x, r1.w`); the assault rifle's `compass` and `display`, `batch.illum.z` 6 |
 | `meter` | `meter_map` (layer 1's base slot, read raw) | `meter_color_on`, `meter_color_off`, `meter_value` | no lighting: `(tex.r >= 0.5) * (meter_value >= tex.a ? on : off) * g_alt_exposure.x` (`sge`, `sge`, `cndgt` of static_per_pixel); the Covenant weapons' gauges (`plasma_rifle_gauge`, `carbine_display`, `carbine_switch`, `plasma_pistol_display`), `illum.z` 7 |
 
-Drawn at their first values and named in the import's losses (`APPROXIMATED`): the options' animated parameters (noise scrolling, colour and intensity functions; a meter's colour overlays; a meter's value and the compass's image follow the object and the view, "Meters", "Map frames"). A plasma with `albedo=two_detail_overlay` or `three_detail_blend` is refused (`family`): both want the third map's slot. The halogram also draws `edge_fade=none`.
+Their colour functions are drawn at their first values and named in the import's losses (`APPROXIMATED`); a meter's colour overlays, value and the compass's image follow the object and the view ("Meters", "Map frames"). The maps' scrolling and the intensity move ("Animated parameters"). A plasma with `albedo=two_detail_overlay` or `three_detail_blend` is refused (`family`): both want the third map's slot. The halogram also draws `edge_fade=none`.
+
+### Animated parameters
+
+A material's `parameters[].animated_parameters` that move are drawn for the self-illumination: the self-illumination map's translation x and y (the plasma's noise maps in the same two slots, `noise_map_a` then `noise_map_b`) and `self_illum_intensity`. Guardian's and salvation's `rmhg` panels scroll a `multilayer_additive` map this way. The converter reads the function blob (`h3_convert::shader::ramp_of`): kind 8 is a linear map of its input onto the first and second value (the same blob the frame-index overlay's `08 34 00 00`, 0.0, 10.0 is), kind 1 a constant. A function that moves, with a `time_period` above 0, is stored as a ramp (from, to, period; `Halo3Shader::self_illum.animation`, root `0x350`).
+
+```text
+value = from + (to - from) * fract(t / period)        h3::reference::ramp, standard.wgsl h3_ramp
+map k offset += value (translation x, y)              h3_illum_xform: the self-illumination map's transform, slots 3 and 4
+intensity     = value                                 h3_intensity (else self_illum_intensity)
+```
+
+`t` is the camera block's `z` (`h3::world::Camera::time`, wall seconds since the first frame, set each frame by `H3World::camera`, which the object parts share). **S**: the input is taken as the time over `time_period`, looping, as the water's (`h3_convert::water`); a translation adds to the transform's offset, in the map's own uv. Kinds other than 8 and 1 (periodic, splines) and colour functions are not read: those parameters stay at their first values.
 
 ### The custom shader
 
@@ -490,7 +503,7 @@ A cluster part of a blended material is not in the opaque batches: the glue list
 
 `H3World` (`h3_render::world`) is a `native_render::family::ShaderFamily` and shares the engine's view block (`family::frame_bytes`), frame uniform and world-pass hooks (`ProgramSet::family_batch`, `family_described`, `family_pipelines`, [h1-shaders.md](../../engine/native-render/h1-shaders.md)). A batch binds a uniform block (the maps' curves, the drawn layers, each layer's transforms, coefficient and bump flag), twelve maps (three per layer: white, grey 128, flat when absent; bindings 1 to 12), the blend map (white when absent; 13) and the page's four SH layers as one array texture of four layers (`h3::world::sh_texture`, binding 14, as retail's `lightprobe_texture_array`), or a 1 x 1 mean lit texel for a part with no page. That is 14 sampled textures a stage, under the 16 the device grants by default.
 
-One WGSL (`standard.wgsl`) draws the three families: the uniform's terrain flag turns the layer blend on, its halogram flag the halogram's arm, and its blend mode, Fresnel and edge fade slots the blended outputs. The uniform block is 160 floats (`h3::world::BATCH_FLOATS`): the material's fields, the change colours at 112, the decal's fade at 128 and the atmosphere's seven constants at 132 (`ATMOSPHERE`, "The atmosphere"). The frame group's binding 2 is the camera block, binding 3 the eye (`h3::world::eye_of`), which the vertex stage reads for the atmosphere; the sorted pass writes the view and eye blocks (`H3World::view_write`) and reads the camera block the world pass wrote. One pipeline per family, blend mode and target formats.
+One WGSL (`standard.wgsl`) draws the three families: the uniform's terrain flag turns the layer blend on, its halogram flag the halogram's arm, and its blend mode, Fresnel and edge fade slots the blended outputs. The uniform block is 196 floats (`h3::world::BATCH_FLOATS`): the material's fields, the change colours at 112, the decal's fade at 128, the atmosphere's seven constants at 132 (`ATMOSPHERE`, "The atmosphere"), the glow's extra colours and scalars at 160 (`GLOW`) and the animated parameters at 176 (`ANIM`). The frame group's binding 2 is the camera block, binding 3 the eye (`h3::world::eye_of`), which the vertex stage reads for the atmosphere; the sorted pass writes the view and eye blocks (`H3World::view_write`) and reads the camera block the world pass wrote. One pipeline per family, blend mode and target formats.
 
 The maps' sampler (`h3::world::wrap_sampler`) is in the view group, one group per Texture Filtering row: its anisotropy is the row's clamp, 1 at Retail, as Halo 2's plain world fetches are raised.
 

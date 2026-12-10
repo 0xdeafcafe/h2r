@@ -542,6 +542,20 @@ fn the_self_illumination_options_and_the_custom_shader_store_their_values() {
     assert_eq!((s.glow, s.color, s.intensity), (Glow::Multilayer, [0.4, 1.0, 0.9, 1.0], 3.0));
     assert_eq!(&s.scalars[0..5], &[0.03, 2.0, 4.0, 4.0, 1.0]);
     assert_eq!(h.edge_fade, None, "edge_fade=none draws no fade");
+    assert_eq!(s.animation, [[0.0; 3]; 5], "nothing moves unless the tag animates it");
+    // A holo panel's moving parameters: the map's scroll in y and the
+    // intensity pulse; a translation of a map the glow does not read is
+    // left out.
+    let moving = Params {
+        animated: vec![
+            ("self_illum_map".into(), 6, [0.0, 1.0, 8.0]),
+            ("self_illum_intensity".into(), 0, [0.5, 2.0, 3.0]),
+            ("some_other_map".into(), 5, [0.0, 1.0, 1.0]),
+        ],
+        ..layers.clone()
+    };
+    let s = stored(Family::Halogram, &multilayer, &moving, Chart::None).shader.self_illum.expect("self-illuminated");
+    assert_eq!(s.animation, [[0.0; 3], [0.0, 1.0, 8.0], [0.0; 3], [0.0; 3], [0.5, 2.0, 3.0]]);
     // The standard (rmsh) family has no such option.
     assert_eq!(family(&picks(&[("self_illumination", "multilayer_additive")])), Err("self_illumination=multilayer_additive".into()));
 
@@ -599,4 +613,24 @@ fn the_self_illumination_options_and_the_custom_shader_store_their_values() {
     assert_eq!(c.shader.map_keys().count(), 2);
     // The simple test names no multiply map.
     assert_eq!(stored(Family::Standard, &picks(&[("alpha_test", "simple")]), &net, Chart::None).shader.alpha_multiply, None);
+}
+
+/// A mapping function blob read as a ramp: kind 8 from its first to its
+/// second value; a constant, equal values, other kinds and a short blob
+/// are not (docs/games/h3/materials.md, "Animated parameters").
+#[test]
+fn only_a_moving_linear_function_is_a_ramp() {
+    let blob = |kind: u8, a: f32, b: f32| {
+        let mut v = vec![kind, 0x34, 0, 0];
+        v.extend_from_slice(&a.to_be_bytes());
+        v.extend_from_slice(&b.to_be_bytes());
+        v
+    };
+    assert_eq!(ramp_of(&blob(8, 0.0, 10.0)), Some((0.0, 10.0)));
+    assert_eq!(ramp_of(&blob(8, 1.0, -1.0)), Some((1.0, -1.0)));
+    assert_eq!(ramp_of(&blob(8, 2.0, 2.0)), None, "equal values hold still");
+    assert_eq!(ramp_of(&blob(1, 0.0, 1.0)), None, "a constant holds still");
+    assert_eq!(ramp_of(&blob(3, 0.0, 1.0)), None, "a kind not read");
+    assert_eq!(ramp_of(&blob(8, f32::NAN, 1.0)), None);
+    assert_eq!(ramp_of(&[8, 0, 0, 0, 0]), None, "short");
 }
