@@ -1053,13 +1053,13 @@ mod tests {
         }
     }
 
+    /// Structure counts the BSP's triangles, read at open with no scene
+    /// built (the native art loads only when something draws the level).
     #[test]
-    fn view_layers_counts_translucent_structure_even_when_hidden() {
-        let mut scene = Scene::default();
-        scene.world.push(None, None, Blend::Translucent, &tri());
+    fn view_layers_counts_structure_even_when_hidden() {
         let mut app = App::new();
         app.session.open_reference(scenario_edit::Reference {
-            scene: Some(std::sync::Arc::new(scene)),
+            world: vec![scenario_edit::geometry::Tri { p: [[0.0; 3], [1.0, 0.0, 0.0], [0.0, 1.0, 0.0]], n: [0.0, 0.0, 1.0] }],
             ..Default::default()
         });
         app.layers.set(LayerId::Structure, false);

@@ -1064,7 +1064,10 @@ pub fn check(items: &[crate::probe::Item], drawn: &[Drawn]) -> Vec<String> {
             continue;
         }
         match seen.iter().find(|(m, e)| *m == n && e.label != d.label) {
-            Some((_, e)) => out.push(format!("{:?} and {:?} share the name {n:?}", e.shown, d.shown)),
+            Some((_, e)) => out.push(format!(
+                "{:?} and {:?} share the name {n:?} ({:?} {} in {}, {:?} {} in {})",
+                e.shown, d.shown, e.kind, e.label, e.window, d.kind, d.label, d.window
+            )),
             None => seen.push((n, d)),
         }
     }

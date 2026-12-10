@@ -255,7 +255,7 @@ fn live_only_toggle(ui: &Ui, app: &mut App) {
         app.pairing.live_only = on;
         app.pairing.requests.push(crate::play::pair::Request::LiveOnly(on));
     }
-    ui.set_item_tooltip("The game draws live sun and sky light only and never bakes bounce light. Off lets Dynamic bake it.");
+    ui.set_item_tooltip("Live sun and sky light only, never baked bounce light; off lets Dynamic bake it");
 }
 
 /// Dynamic's bounce-light line: quiet while a bake runs, a warning with

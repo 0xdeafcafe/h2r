@@ -1150,7 +1150,9 @@ impl ViewportView {
             self.drag[at.surface.index()] = None;
             self.slide_drag[at.surface.index()] = None;
         }
-        if !self.holds.any() && app.session.in_gesture() {
+        // A grab, rotate or scale run from the keys (`viewport::modal`) holds
+        // the gesture until it is kept or cancelled: one undo step.
+        if !self.holds.any() && app.session.in_gesture() && !self.modal_active() {
             app.dispatch(Action::EndGesture);
             let what = selection_label(app);
             let verb = match self.op {

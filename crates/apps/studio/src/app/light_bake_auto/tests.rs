@@ -147,7 +147,8 @@ fn the_status_json_says_the_state_in_words_with_no_level() {
     let mut app = App::new();
     let v = app.light_bake_auto_json(false, 0);
     assert_eq!(v["phase"], "no_level");
-    assert_eq!(v["enabled"], true);
+    // The background bake never starts by itself: off until asked.
+    assert_eq!(v["enabled"], false);
 }
 
 #[test]
