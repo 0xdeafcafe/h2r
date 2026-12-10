@@ -56,6 +56,32 @@ pub const FLOOR: f32 = 0.866_025_4;
 const JUMP_REQUEST: u32 = 1 << 1;
 const CROUCH_REQUEST: u32 = 1 << 23;
 
+/// The captures that want each slide hit's source: [`Classifying`] holds one
+/// for as long as it lives.
+static CLASSIFYING: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+
+/// Held by a `probe.move` capture for its ticks: while any is alive the
+/// step names the source of each surface a slide meets ([`Slide`]); with
+/// none, it makes no ray call for it.
+pub struct Classifying(());
+
+impl Classifying {
+    pub fn start() -> Self {
+        CLASSIFYING.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+        Classifying(())
+    }
+}
+
+impl Drop for Classifying {
+    fn drop(&mut self) {
+        CLASSIFYING.fetch_sub(1, std::sync::atomic::Ordering::SeqCst);
+    }
+}
+
+fn classifying() -> bool {
+    CLASSIFYING.load(std::sync::atomic::Ordering::SeqCst) > 0
+}
+
 /// What a surface belongs to: the level's structure, or an object (its
 /// handle).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -626,12 +652,14 @@ pub async fn finish<H: BipedHost>(host: &mut H, object: u32, prepared: &Prepared
         }
         // What each surface is (a diagnostic: a ray from a sphere's centre
         // toward the surface it met), for every hit: a move that is not cut
-        // short met its ground too.
+        // short met its ground too. Only while a `probe.move` capture runs
+        // ([`Classifying`]): it costs guest ray calls.
+        let classify = classifying();
         let mut hits = Vec::with_capacity(moved.hits.len());
         for hit in &moved.hits {
             let mut source = None;
             let reach = scale(hit.normal, -(pill.radius + 0.05));
-            for centre in [pill.bottom, pill.top] {
+            for centre in [pill.bottom, pill.top].into_iter().filter(|_| classify) {
                 source = host.step_source(centre, reach).await;
                 if source.is_some() {
                     break;
@@ -1465,6 +1493,31 @@ mod tests {
         assert!(slide.hits.iter().all(|h| h.normal[2] > 0.9), "only the floor was met: {:?}", slide.hits);
         let p = core(&f, o, ObjectCore::POSITION);
         near(p[1], 0.15 / 30.0 + 0.30 / 30.0, 1e-3);
+    }
+
+    #[test]
+    fn a_slide_hits_source_is_read_only_while_a_capture_holds_classifying() {
+        let walk = |f: &mut Fake, o: u32| {
+            let prepared = block_on(prepare(f, o)).unwrap();
+            let before = motion(f, o, &prepared);
+            let after = Motion { velocity: [0.0, 1.0, -0.24], ground_normal: Some([0.0, 0.0, 1.0]), ..before };
+            block_on(finish(f, o, &prepared, &before, &after));
+        };
+        let (mut f, o) = standing(pill::SKIN);
+        f.boxes = Some(vec![([-50.0, -50.0, -1.0], [50.0, 50.0, 0.0])]);
+        walk(&mut f, o);
+        assert_eq!(f.sourced, 0, "no capture: no ray call for a source");
+        assert!(last_slide(o).expect("slid").hits.iter().all(|h| h.source.is_none()));
+        {
+            let _capture = Classifying::start();
+            walk(&mut f, o);
+        }
+        assert!(f.sourced > 0, "a capture: the hits are classified");
+        let slide = last_slide(o).expect("slid");
+        assert!(!slide.hits.is_empty() && slide.hits.iter().all(|h| h.source == Some(HitSource::Structure)));
+        let asked = f.sourced;
+        walk(&mut f, o);
+        assert_eq!(f.sourced, asked, "the capture is over: no more ray calls");
     }
 
     #[test]

@@ -510,6 +510,8 @@ pub(crate) mod fake {
         /// Answers by clip reference; they win over `sample`.
         pub(crate) samples: HashMap<u32, [u32; 3]>,
         pub(crate) sampled: Vec<[u32; 2]>,
+        /// The source queries the fake answered (as a structure hit).
+        pub(crate) sourced: usize,
         /// The bipeds [`Fake::biped`] made.
         bodies: Vec<u32>,
         /// The stores the fake holds for a registered step.
@@ -813,6 +815,10 @@ pub(crate) mod fake {
                 }
             }
             best.map(|(p, _)| p)
+        }
+        async fn step_source(&mut self, _: [f32; 3], _: [f32; 3]) -> Option<super::step_host::HitSource> {
+            self.sourced += 1;
+            Some(super::step_host::HitSource::Structure)
         }
         async fn step_root_motion(&mut self, _: u32) -> Option<[f32; 3]> {
             self.root

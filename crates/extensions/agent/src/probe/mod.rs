@@ -524,6 +524,8 @@ impl Probes {
             let p: Move = params(p)?;
             check_move_steps(&p.steps, p.ticks)?;
             let capture = probes.begin(p.ticks, None)?;
+            // The step names each slide hit's source for these ticks only.
+            let classify = sim_objects::biped::step_host::Classifying::start();
             let (initial, port) = ctx.with_guest(|m| {
                 let player = state::player(m, p.player)?;
                 let port = m.i32(player.addr + l::PLAYER_CONTROLLER).map_err(fault)?;
@@ -548,7 +550,7 @@ impl Probes {
                     if ctx.at.boundary != Boundary::Tick {
                         return None;
                     }
-                    let _hold = &capture;
+                    let _hold = (&capture, &classify);
                     let sample = (|| {
                         let tick = ctx
                             .at
