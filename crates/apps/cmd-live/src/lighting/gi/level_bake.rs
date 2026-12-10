@@ -177,9 +177,15 @@ pub(super) fn bake(
     let dir = path.parent().map(Path::to_path_buf).context("the bundle's directory")?;
     let ckey = cache::Key { map: map_name.clone(), map_checksum, bsp: u32::from(bsp_u16), structure_checksum };
     let cached = load_cache(&dir, &ckey, name, bsp_index).filter(|(t, _)| same_receivers(t, receivers.len(), name, bsp_index));
+    // A paced bake's progress (light_bake::pace), as lightmaps.rs lays it:
+    // the transport traced takes the first part, the pages the rest. With
+    // no span the transport's own reached 100% and the pages said nothing.
+    let mut bake_from = 0.0;
     let (transport, baseline) = match cached {
         Some((t, Some(fit))) => (t, fit),
         prior => {
+            bake_from = if prior.is_some() { 0.05 } else { super::lightmaps::TRANSPORT_SHARE };
+            let _span = light_bake::pace::span(0.0, bake_from);
             let config = fit::Config {
                 flagged: vec![false; receivers.len()],
                 transfers: vec![fit::Transfer::Linear],
@@ -250,8 +256,10 @@ pub(super) fn bake(
         fill: Some(&fill),
         receivers_cache: Some(&dir),
     };
+    let span = light_bake::pace::span(bake_from, 1.0);
     let baked = light_bake::bake_bsp(&bake_input, tier, b.memory, device, queue, Some((&transport, &solved)))
         .with_context(|| format!("{name} BSP {bsp_index}"))?;
+    drop(span);
     // Our pages in the common form, laid out as the level's own lighting.
     let pages = lvl::world_pages(&baked.bundle, &laid.mesh, &laid.pages).map_err(|e| anyhow!("{name} BSP {bsp_index}: {e}"))?;
     let bundle = open
