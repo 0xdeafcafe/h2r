@@ -313,7 +313,7 @@ fn fields_json(fields: &[(&'static str, sim_objects::steps::Field)]) -> Value {
 /// the report's name (`{"h3": {"mode": "ground", ...}}`); `None` when no
 /// store holds state for it (an object under Halo 2's update). Read
 /// through the engine's report seam, so no game is named here.
-fn store_json(handle: u32) -> Option<Value> {
+pub(crate) fn store_json(handle: u32) -> Option<Value> {
     let reports = sim_objects::steps::store_reports(handle);
     if reports.is_empty() {
         return None;
