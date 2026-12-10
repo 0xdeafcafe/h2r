@@ -2,7 +2,7 @@
 //!
 //! | Halo 3 | Halo 2 | How |
 //! |---|---|---|
-//! | `snd!` through `ugh!` ([`h3_map::sound`]) | `snd!` with its gestalt rows as a payload ([`h1_assets::sounds::payload`]) | each permutation's XMA2 decoded ([`xma::decode`]), four channels mixed to two, resampled when its rate is 48 kHz, encoded as Xbox ADPCM ([`audio::adpcm::encode`]), cut into [`CHUNK_LEN`] chunks |
+//! | `snd!` through `ugh!` ([`h3_map::sound`]) | `snd!` with its gestalt rows as a payload ([`h1_assets::sounds::payload`]) | each permutation's XMA2 decoded ([`xma::decode`]), four and six channels mixed to two, resampled when its rate is 48 kHz, encoded as Xbox ADPCM ([`audio::adpcm::encode`]), cut into [`CHUNK_LEN`] chunks |
 //! | `lsnd` | `lsnd` ([`Looping::to_h2`]) | flags, distances, tracks (gain, fades, the five sounds, output effect) and detail sounds; each sound a reference to its `halo3\` key |
 //! | `snde` | `snde` | the same `0x48` layout, big-endian to little-endian |
 //!
@@ -98,18 +98,36 @@ pub struct SoundOut {
 }
 
 /// The Halo 2 class of a Halo 3 one: Halo 3 numbers its classes as Halo 2
-/// does and adds some (the LOD classes, `ambient_flock`, `no_pad`, ...); a
-/// class Halo 2 has no name for is a named error.
+/// does and adds some (the LOD classes, `ambient_stationary` at 35, the
+/// unused slots between the families). A number Halo 2 names is kept; a
+/// number it has no name for takes the nearest class of its family
+/// ([`h2_class_nearest`]); a number past Halo 2's last is a named error.
 pub fn h2_class(h3: u8) -> Result<u8> {
-    match h1_assets::sounds::class::H2_NAMES
-        .get(usize::from(h3))
-        .copied()
-        .flatten()
-    {
-        Some(_) => Ok(h3),
-        None => Err(Error::Unsupported(format!(
+    let names = &h1_assets::sounds::class::H2_NAMES;
+    if names.get(usize::from(h3)).copied().flatten().is_some() {
+        return Ok(h3);
+    }
+    h2_class_nearest(h3).ok_or_else(|| {
+        Error::Unsupported(format!(
             "sound class {h3}: Halo 2 has no class of that number"
-        ))),
+        ))
+    })
+}
+
+/// The Halo 2 class standing in for a Halo 3-only number below Halo 2's
+/// last: the detonation LOD class is a detonation, the 39..=44 slots (Halo
+/// 1's first-person damage and scripted dialog) are game events, and every
+/// other gap is the nearest named class below it (35, `ambient_stationary`,
+/// is `ambient_machinery`).
+pub fn h2_class_nearest(h3: u8) -> Option<u8> {
+    let names = &h1_assets::sounds::class::H2_NAMES;
+    match h3 {
+        3 => Some(1),
+        39..=44 => Some(50),
+        n if usize::from(n) < names.len() => {
+            (0..n).rev().find(|&c| names[usize::from(c)].is_some())
+        }
+        _ => None,
     }
 }
 
@@ -127,7 +145,11 @@ pub fn stored_rate(hz: u32) -> (u8, u32) {
 /// Mixes interleaved `samples` of `channels` channels to what Halo 2
 /// plays: mono and stereo as they are, four channels (front left, front
 /// right, rear left, rear right: two stereo streams) to stereo, each side
-/// the mean of its front and rear. Anything else is a named error.
+/// the mean of its front and rear, and 5.1 (six channels: front left, front
+/// right, centre, LFE, rear left, rear right) to stereo by the standard
+/// downmix, `L + 0.707 C + 0.707 Ls` and `R + 0.707 C + 0.707 Rs` scaled by
+/// 1 / 2.414 so full-scale input cannot clip; the LFE is dropped. Anything
+/// else is a named error.
 pub fn mix_down(samples: &[f32], channels: u16) -> Result<(u16, Vec<f32>)> {
     match channels {
         1 | 2 => Ok((channels, samples.to_vec())),
@@ -138,8 +160,24 @@ pub fn mix_down(samples: &[f32], channels: u16) -> Result<(u16, Vec<f32>)> {
                 .flat_map(|f| [(f[0] + f[2]) * 0.5, (f[1] + f[3]) * 0.5])
                 .collect(),
         )),
+        6 => {
+            const K: f32 = std::f32::consts::FRAC_1_SQRT_2;
+            const NORM: f32 = 1.0 / (1.0 + 2.0 * K);
+            Ok((
+                2,
+                samples
+                    .chunks_exact(6)
+                    .flat_map(|f| {
+                        [
+                            (f[0] + K * f[2] + K * f[4]) * NORM,
+                            (f[1] + K * f[2] + K * f[5]) * NORM,
+                        ]
+                    })
+                    .collect(),
+            ))
+        }
         n => Err(Error::Unsupported(format!(
-            "{n} channels: only mono, stereo and four channels mix to Halo 2"
+            "{n} channels: only mono, stereo, four and six channels mix to Halo 2"
         ))),
     }
 }

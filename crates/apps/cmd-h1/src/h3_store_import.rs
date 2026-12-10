@@ -26,7 +26,9 @@
 //! in the printed report, not recorded: one whose zone row is blank (the
 //! map stores no pixels for it; docs/games/h3/bitmaps.md, "Empty resource
 //! rows") and an array, with the output that reads it or "no reader"
-//! (`h3_convert::textures::array_readers`; bitmaps.md, "Arrays").
+//! (`h3_convert::textures::array_readers`; bitmaps.md, "Arrays"), and so is
+//! an interleaved 2D pair of two sizes (`reference_grids`), whose layout is
+//! not decoded (bitmaps.md, "Interleaved textures").
 //!
 //! A background sound or sound environment that does not store is left out of the palettes, its clusters naming none
 //! (`h3_convert::acoustics::Acoustics::keeping`), so the level still enters;
@@ -59,7 +61,7 @@ use crate::h3_store_losses::{self, Loss};
 
 /// Raised when this import's output changes for the same source. Part of
 /// every inputs hash and of the converter version the store records.
-pub const CONVERTER: u32 = 105;
+pub const CONVERTER: u32 = 106;
 
 /// The maps imported when none is asked for: every `maps/*.map` of the disc
 /// whose header says multiplayer (`h3_map::disc::multiplayer_maps`; the
@@ -702,6 +704,14 @@ fn say_losses(root: &Path, maps: &[MapReport], say: &mut dyn FnMut(String)) {
     say(format!("{} conversion loss(es) in all; every one, tag by tag, is in {} (--verbose prints them)", losses.len(), file.display()));
 }
 
+/// Whether `why` is the interleaved layout the reader names and does not
+/// decode: a 2D pair of two sizes (`reference_grids`,
+/// `truth_skin_detail_bump`; docs/games/h3/bitmaps.md, "Interleaved
+/// textures"). Such a bitmap is left out and named, not a conversion error.
+fn is_unread_interleave(why: &str) -> bool {
+    why.starts_with("interleaved 2D textures of two sizes")
+}
+
 /// Every `bitm` of the map, through `h3_assets::store::to_store`.
 fn bitmaps<R: std::io::Read + std::io::Seek>(
     store: &mut Store,
@@ -726,6 +736,9 @@ fn bitmaps<R: std::io::Read + std::io::Seek>(
         match done {
             Ok(Ok(stored)) => report.bitmaps.add(&stored.outcome),
             Ok(Err(h3_assets::Error::H3(h3_map::Error::NoData(why)))) => report.bitmaps_left.push((bitmap_key(&name), format!("no pixels in the map ({why})"))),
+            Ok(Err(h3_assets::Error::H3(h3_map::Error::Unsupported(why)))) if is_unread_interleave(&why) => {
+                report.bitmaps_left.push((bitmap_key(&name), format!("no Halo 2 form yet: {why}; its layout in the map is not decoded")));
+            }
             Ok(Err(e @ h3_assets::Error::Array(_))) => {
                 let reader = readers.get(&name.to_ascii_lowercase()).copied().unwrap_or("no reader: no output of the import draws it");
                 report.bitmaps_left.push((bitmap_key(&name), format!("{e}; {reader}")));
