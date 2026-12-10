@@ -95,7 +95,7 @@ area.
   (`markers::window_skips_lines`); the first frame, a frame the graph
   does not own and `impl.render.native=off` draw the lines in the window
   alone at their mesh opacity.
-- **Depth.** A marker behind a wall draws its lines at a third of their
+- **Depth.** A marker behind a wall draws its lines at a quarter of their
   alpha (`markers::XRAY_ALPHA`, the X-ray look) and no skin, so an author
   finds a spawn through a wall and still sees which side of it the spawn
   is on. The marker pass tests against the world's depth: the skin and
@@ -302,7 +302,7 @@ them; MK3, MK5 and MK7 follow their needs; MK8 and MK9 are last.
   `a_hills_corners_make_the_area_the_host_makes_of_them`. All in
   `crates/formats/game-markers/src/tests.rs`. The skin on the headless
   target: `a_wall_changes_pixels_in_front_of_a_floor_and_none_behind_a_nearer_wall`
-  and `a_line_behind_the_world_draws_at_a_third_of_its_alpha`
+  and `a_line_behind_the_world_draws_at_a_quarter_of_its_alpha`
   (`crates/engine/native-render/tests/markers_gpu.rs`); the switch:
   `with_the_native_renderer_off_nothing_draws_here`.
 - **C** Halo 3's Forge shows spawn and goal objects as holograms in the

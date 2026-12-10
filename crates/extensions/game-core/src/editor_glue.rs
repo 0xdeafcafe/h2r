@@ -71,6 +71,11 @@ fn editor_of(placed: &Placed) -> native_render::markers::Editor {
         colour: [v[6], v[7], v[8], v[9]],
     };
     let geometry = &placed.geometry;
+    let widths = geometry
+        .wires
+        .iter()
+        .flat_map(|group| std::iter::repeat_n(group.width, group.segments.len()))
+        .collect();
     Editor {
         tris: geometry.fills.iter().chain(&geometry.glyphs).map(vertex).collect(),
         lines: geometry
@@ -85,6 +90,7 @@ fn editor_of(placed: &Placed) -> native_render::markers::Editor {
                     .map(move |&position| Vertex { position, colour })
             })
             .collect(),
+        widths,
     }
 }
 
