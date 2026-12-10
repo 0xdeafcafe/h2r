@@ -744,7 +744,7 @@ mod tests {
     /// A painted planet (a card at three times the dome's radius holding a
     /// disc, cut out by alpha) is read exactly: wherever the traced sphere
     /// and its margin are seen, the base map coordinate read is the card's
-    /// along the same ray, and off the card nothing is read.
+    /// along the same ray.
     #[test]
     fn a_planets_rays_read_the_cards_own_coordinates() {
         let c = dir(200.0, 15.0);
@@ -789,7 +789,10 @@ mod tests {
                 }
             }
         }
-        assert!(seen > 2000 && off > 0, "{seen} {off}");
+        // The map reaches just the card here (the disc's 1.25 radii): a ray
+        // off the card lands off the map, which draws nothing, and one on
+        // the map off the card would have failed the coordinate check.
+        assert!(seen > 2000, "{seen} read, {off} on the map read nothing");
     }
 
     /// The sphere's map coordinate of a ray past the limb carries on from

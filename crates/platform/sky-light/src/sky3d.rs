@@ -616,23 +616,41 @@ fn ring_of(p: &SurveyPart) -> Body {
 }
 
 /// The spin axis of directions `ds` lying near a plane through the eye:
-/// the least eigenvector of their second moment, upward.
+/// the least eigenvector of their second moment, upward. Found by power
+/// iteration on the moment's adjugate, whose largest eigenvector is the
+/// moment's least and whose convergence goes as the least eigenvalue over
+/// the next (a thin arc's: fast). Iterating on `trace I - M` instead goes
+/// as the ratio of the two largest of that, near 1 for an arc of a few
+/// tens of degrees, and left the plane a fraction of a degree off, which
+/// tilts a fitted ring off its painted band away from the zenith.
 fn plane_axis(ds: &[[f32; 3]]) -> [f32; 3] {
-    let mut m = [[0.0f32; 3]; 3];
+    let mut m = [[0.0f64; 3]; 3];
     for d in ds {
         for i in 0..3 {
             for j in 0..3 {
-                m[i][j] += d[i] * d[j];
+                m[i][j] += f64::from(d[i]) * f64::from(d[j]);
             }
         }
     }
-    let trace = m[0][0] + m[1][1] + m[2][2];
-    // The largest eigenvector of trace I - M is M's least.
-    let mut a = [0.3f32, 0.5, 0.1];
+    let n = ds.len().max(1) as f64;
+    let m = m.map(|r| r.map(|v| v / n));
+    // adj(M)[i][j] = cofactor of M[j][i]; M is symmetric.
+    let c = |i: usize, j: usize| {
+        let (r0, r1) = ((i + 1) % 3, (i + 2) % 3);
+        let (c0, c1) = ((j + 1) % 3, (j + 2) % 3);
+        m[r0][c0] * m[r1][c1] - m[r0][c1] * m[r1][c0]
+    };
+    let adj = [[c(0, 0), c(1, 0), c(2, 0)], [c(0, 1), c(1, 1), c(2, 1)], [c(0, 2), c(1, 2), c(2, 2)]];
+    let mut a = [0.3f64, 0.5, 0.1];
     for _ in 0..64 {
-        let v = [0, 1, 2].map(|i| trace * a[i] - (m[i][0] * a[0] + m[i][1] * a[1] + m[i][2] * a[2]));
-        a = unit(v);
+        let v = [0, 1, 2].map(|i| adj[i][0] * a[0] + adj[i][1] * a[1] + adj[i][2] * a[2]);
+        let l = (v[0] * v[0] + v[1] * v[1] + v[2] * v[2]).sqrt();
+        if !(l > 1e-300) {
+            break;
+        }
+        a = v.map(|x| x / l);
     }
+    let a = unit(a.map(|x| x as f32));
     if a[2] < 0.0 { a.map(|c| -c) } else { a }
 }
 

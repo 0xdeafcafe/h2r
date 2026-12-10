@@ -1078,6 +1078,70 @@ fn paint_layer(i: u32, d: vec3f, d_x: vec3f, d_y: vec3f) -> BodyLayer {
     return out;
 }
 
+// How far along unit d from o body i is met; -1 when it is not.
+fn body_hit(i: u32, o: vec3f, d: vec3f) -> f32 {
+    let cr = body_row(i, 0u);
+    let ah = body_row(i, 1u);
+    let q = o - cr.xyz;
+    if !body_ring(i) {
+        let tc = -dot(q, d);
+        let near = q + d * tc;
+        let h2 = cr.w * cr.w - dot(near, near);
+        if h2 < 0.0 {
+            return -1.0;
+        }
+        let t = tc - sqrt(h2);
+        return select(-1.0, t, t > 0.0);
+    }
+    let a = ah.xyz;
+    let dp = d - a * dot(d, a);
+    let qp = q - a * dot(q, a);
+    let aa = dot(dp, dp);
+    if aa < 1e-9 {
+        return -1.0;
+    }
+    let s = sqrt(aa);
+    let u = dp / s;
+    let tc = -dot(qp, u);
+    let near = qp + u * tc;
+    let h2 = cr.w * cr.w - dot(near, near);
+    if h2 < 0.0 {
+        return -1.0;
+    }
+    let h = sqrt(h2);
+    let eps = 1e-4 * cr.w;
+    let t0 = (tc - h) / s;
+    let t1 = (tc + h) / s;
+    let qa = dot(q, a);
+    let da = dot(d, a);
+    if t0 > eps && abs(qa + t0 * da) < ah.w {
+        return t0;
+    }
+    if t1 > eps && abs(qa + t1 * da) < ah.w {
+        return t1;
+    }
+    return -1.0;
+}
+
+// The nearest body along d from o but `skip`: (index, distance), or
+// (-1, -1) for none.
+fn body_first(o: vec3f, d: vec3f, skip: u32) -> vec2f {
+    var best = vec2f(-1.0, 1e30);
+    for (var i = 0u; i < body_count(); i++) {
+        if i == skip {
+            continue;
+        }
+        let t = body_hit(i, o, d);
+        if t > 0.0 && t < best.y {
+            best = vec2f(f32(i), t);
+        }
+    }
+    if best.x < 0.0 {
+        return vec2f(-1.0);
+    }
+    return best;
+}
+
 // A body with no paint (one added in Studio, or whose part had none: a
 // named gap) along d, met at t: lit n.l by the sun above the air, a ring's
 // floor with darker walls at its edges, a sphere with faint bands and a lit
