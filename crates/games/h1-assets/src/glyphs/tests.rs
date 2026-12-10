@@ -6,7 +6,7 @@ use super::*;
 fn a_drawing_refusal_is_the_weapons_error_naming_it() {
     let bare = Weapon {
         label: "assault rifle".into(),
-        tris: vec![Tri { p: [[0.0; 3], [1.0, 0.0, 0.0], [0.0, 0.0, 1.0]], n: [[0.0, 1.0, 0.0]; 3], id: 1 }],
+        tris: vec![],
         markers: vec![],
     };
     let e: Error = glyph(&bare).map(|_| ()).unwrap_err().into();

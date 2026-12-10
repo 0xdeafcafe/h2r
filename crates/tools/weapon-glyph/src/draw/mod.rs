@@ -6,8 +6,11 @@
 //!    runs from the hand markers (or `ground point`) to the muzzle marker
 //!    (`primary trigger`, `fire`, `flare`), less its height, and turns to the
 //!    right; up is the model's up (+z), or, for a barrel standing along z,
-//!    the broader horizontal axis. A weapon with no such markers is
-//!    [`Error::NoBarrel`], not a guess. Marker names are matched with case and
+//!    the broader horizontal axis. A weapon without both markers (a
+//!    melee weapon) is drawn along the longest axis of its bounding box, the
+//!    sign from the marker it has (the muzzle's side of the centre, or away
+//!    from the grip), else positive, the way Halo models point their barrels.
+//!    Only a mesh with no extent is [`Error::NoBarrel`]. Marker names are matched with case and
 //!    `_` against ` ` ignored, so `primary_trigger` is `primary trigger`.
 //! 2. [`raster`]: the model is drawn side-on at eight times the size into
 //!    depth, part and normal buffers; the layers become the fill, the outline
@@ -142,6 +145,28 @@ impl Weapon {
         self.marker("ground point")
     }
 
+    /// The unit axis (x, y or z) the model is longest along, and the centre
+    /// of its bounding box; none for a mesh with no extent.
+    fn longest_axis(&self) -> Option<([f32; 3], [f32; 3])> {
+        let (mut lo, mut hi) = ([f32::MAX; 3], [f32::MIN; 3]);
+        for t in &self.tris {
+            for p in &t.p {
+                for k in 0..3 {
+                    lo[k] = lo[k].min(p[k]);
+                    hi[k] = hi[k].max(p[k]);
+                }
+            }
+        }
+        let ext: [f32; 3] = std::array::from_fn(|k| hi[k] - lo[k]);
+        let k = (0..3).max_by(|&a, &b| ext[a].total_cmp(&ext[b]))?;
+        if !(ext[k] > 1e-6) {
+            return None;
+        }
+        let mut a = [0.0; 3];
+        a[k] = 1.0;
+        Some((a, std::array::from_fn(|i| (lo[i] + hi[i]) * 0.5)))
+    }
+
     fn centre(&self) -> [f32; 3] {
         let (mut sum, mut n) = ([0.0f32; 3], 0.0f32);
         for t in &self.tris {
@@ -163,10 +188,26 @@ impl Weapon {
 /// that axis, the markers deciding its sign; one off every axis by more than
 /// 32 degrees is looked at along that direction itself.
 pub fn orient(wp: &Weapon) -> Result<View> {
-    let (Some(muzzle), Some(grip)) = (wp.muzzle(), wp.grip()) else {
-        return Err(Error::NoBarrel(wp.label.clone()));
+    let (barrel, muzzle) = match (wp.muzzle(), wp.grip()) {
+        (Some(muzzle), Some(grip)) => (
+            norm(sub(muzzle, grip)).ok_or_else(|| Error::NoBarrel(wp.label.clone()))?,
+            muzzle,
+        ),
+        // A weapon without both markers (a sword, a hammer) is drawn along
+        // its longest axis, the markers it has deciding the sign.
+        (m, g) => {
+            let (axis, mid) = wp.longest_axis().ok_or_else(|| Error::NoBarrel(wp.label.clone()))?;
+            let c = wp.centre();
+            let toward = match (m, g) {
+                (Some(m), _) => sub(m, c),
+                (None, Some(g)) => sub(c, g),
+                (None, None) => [0.0; 3],
+            };
+            let sign = if dot(toward, axis) < 0.0 { -1.0 } else { 1.0 };
+            let barrel = axis.map(|a| a * sign);
+            (barrel, m.unwrap_or(mid))
+        }
     };
-    let barrel = norm(sub(muzzle, grip)).ok_or_else(|| Error::NoBarrel(wp.label.clone()))?;
     // Held weapons stand on model z, so the barrel lies in the plane of x
     // and y, and a hand marker sits below the barrel, not on its line: the
     // barrel is the markers' direction less its z. A barrel mostly along z

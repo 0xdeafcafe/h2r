@@ -340,8 +340,10 @@ wide, the barrel to the right. They use the alpha levels 0, 3, 4, 7, 8, 11,
    degrees of x or y is looked at along that axis, and the markers' sign puts
    it to the right. A barrel mostly along z (the flamethrower's) is looked at
    along the markers' own direction, tilt included. Up is model z, or the
-   broader horizontal axis for a standing barrel. A weapon with no such
-   markers is the error `NoBarrel`, not a guess.
+   broader horizontal axis for a standing barrel. A weapon without
+   both markers (a melee weapon) is drawn along the longest axis of its
+   bounding box, the marker it has giving the sign (else positive); only a
+   mesh with no extent is the error `NoBarrel`.
 2. Side-on, at eight times the size, the model goes into depth, part and
    normal buffers. Depth steps (bright), part seams and normal creases (line)
    and the silhouette's inner edge (outline) are averaged to the final size
@@ -399,7 +401,7 @@ every font beside Halo 1's (`KitInputs::weapon_glyphs` is one set per game,
 |---|---|
 | Slots and code units | `h3_tags::weapons`: U+E780 + slot, 26 slots, the weapons and grenades of `halo3.sandbox.yaml` by their Halo 3 tag path (22 weapons: assault rifle, SMG, battle rifle, carbine, magnum, plasma pistol, plasma rifle, needler, sniper rifle, rocket launcher, shotgun, flamethrower, energy sword, brute shot, beam rifle, fuel rod cannon, sentinel beam, mauler, spiker, gravity hammer, Spartan laser, missile pod; 4 grenades: frag, plasma, spike, firebomb) |
 | Reading a weapon | `h3_convert::glyphs::weapon`: the `weap`'s `hlmt`, its render model read and wound as the conversion reads it, laid into the converted model shape (`model::to_halo1`), then `h1_assets::glyphs::from_model` (the first visible permutation of each region and the markers in model space) |
-| Markers | matched with `_` and ` ` alike: `primary_trigger` is the muzzle (`primary trigger`, `fire`, `flare`), a marker with `hand` in its name the grip, else `ground point`; a model with none is `NoBarrel`, named, not guessed |
+| Markers | matched with `_` and ` ` alike: `primary_trigger` is the muzzle (`primary trigger`, `fire`, `flare`), a marker with `hand` in its name the grip, else `ground point`; a model missing either (a melee weapon) is drawn along its bounding box's longest axis; only a mesh with no extent is `NoBarrel` |
 | Grenades | drawn in code (`weapon_glyph::Grenade`); no model |
 | Import | `h3_store_glyphs::WeaponGlyphs`: each map opened has its weapons drawn into the set when the set lacks them; a map imported already is opened again only when the glyphs were never drawn; the grenades are added and the file written when it changed. `--force` draws again |
 | Into the rows | `h3_tags::weapons::prompt_argument(slot)`: the argument a pickup or swap row takes, the weapon's name and its glyph inline ("battle rifle U+E782") |
