@@ -105,8 +105,6 @@ impl Stage for VolumesStage {
         };
         let volumes = crate::volumes_gpu::shared_for(&t.device);
         let mut volumes = volumes.lock().unwrap_or_else(|e| e.into_inner());
-        // The 3D sky's bodies wear their painted parts' pictures.
-        volumes.sync_paint(&t.device, &t.queue);
         let work = crate::volumes_gpu::ViewWork {
             colour: &t.color,
             format: t.color_format,

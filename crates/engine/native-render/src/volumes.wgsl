@@ -142,9 +142,11 @@ struct Apply {
 @group(0) @binding(16) var<storage, read> noise: array<u32>;
 @group(0) @binding(17) var<storage, read> tile_far: array<f32>;
 @group(0) @binding(18) var<storage, read_write> tile_far_out: array<f32>;
-// The 3D sky's bodies' paint (sky_paint.rs): the ring's band (round, across)
-// and the spheres' gnomonic discs, a layer each; the retail sky's own art.
-@group(0) @binding(19) var paint_ring: texture_2d<f32>;
+// The 3D sky's bodies' paint (sky_paint.rs): each body's painted parts as
+// the retail sky draws them, captured from the eye through their own
+// shaders, premultiplied: the ring's into a cube (read with z turned, as the
+// probe's), the spheres' into a gnomonic view about each disc, a layer each.
+@group(0) @binding(19) var paint_ring: texture_cube<f32>;
 @group(0) @binding(20) var paint_smp: sampler;
 @group(0) @binding(21) var paint_spheres: texture_2d_array<f32>;
 
@@ -770,30 +772,35 @@ fn body_lit(i: u32, x: vec3f, n: vec3f, s: vec3f) -> f32 {
     return lambert;
 }
 
-// sky_paint::RING_MARGIN, SPHERE_MARGIN: the paint reaches past the band's
-// edges and the disc's limb by these.
-const PAINT_RING_MARGIN: f32 = 1.25;
+// sky_paint::SPHERE_MARGIN: a sphere's paint reaches past the disc's limb
+// by this.
 const PAINT_SPHERE_MARGIN: f32 = 1.25;
 
-// Body i's paint at x (normal n), seen along d at distance t: the ring's
-// band by (round from the far arch, across; sky_paint::ring_uv), a sphere's
-// disc by the gnomonic point of its authored view (sky_paint::sphere_uv).
-// The level is the pixel's footprint over a texel's.
-fn body_paint(i: u32, x: vec3f, n: vec3f, d: vec3f, t: f32) -> vec4f {
+// Body i's paint at x (normal n), seen along d from the eye: the ring's
+// cube along the direction to the painted ring at x's place round and
+// across it (rows 3 and 4 its painted part's; sky_paint::ring_direction),
+// a sphere's view at the gnomonic point of its authored view
+// (sky_paint::sphere_uv). Premultiplied. The level is the pixel's angle
+// over a texel's: the paint is a view from the eye, as the frame is.
+fn body_paint(i: u32, x: vec3f, n: vec3f, d: vec3f) -> vec4f {
     let cr = body_row(i, 0u);
     let ah = body_row(i, 1u);
     // A pixel's angle (tan units): the view's 2 over its width and scale.
     let pixel = 2.0 / max(apply.proj.x * apply.rect.z, 1.0);
-    let foot = pixel * t / max(abs(dot(n, d)), 0.05);
     if body_ring(i) {
         let q = x - cr.xyz;
         let e1 = normalize(cr.xyz);
         let e2 = cross(ah.xyz, e1);
         let theta = atan2(dot(q, e2), dot(q, e1));
-        let uv = vec2f(theta / (2.0 * PI) + 0.5, 0.5 + 0.5 * dot(q, ah.xyz) / max(ah.w * PAINT_RING_MARGIN, 1e-9));
-        let size = vec2f(textureDimensions(paint_ring, 0));
-        let texel = sqrt((2.0 * PI * cr.w / size.x) * (2.0 * ah.w * PAINT_RING_MARGIN / size.y));
-        return textureSampleLevel(paint_ring, paint_smp, uv, max(log2(foot / texel), 0.0));
+        let across = dot(q, ah.xyz) / max(ah.w, 1e-9);
+        let pc = body_row(i, 3u);
+        let pa = body_row(i, 4u);
+        let p1 = normalize(pc.xyz);
+        let p2 = cross(pa.xyz, p1);
+        let p = pc.xyz + (p1 * cos(theta) + p2 * sin(theta)) * pc.w + pa.xyz * (across * pa.w);
+        let seen = normalize(p);
+        let texel = 2.0 / f32(textureDimensions(paint_ring, 0).x);
+        return textureSampleLevel(paint_ring, paint_smp, vec3f(seen.x, seen.y, -seen.z), max(log2(pixel / texel), 0.0));
     }
     let u = body_row(i, 3u);
     let v = body_row(i, 4u);
@@ -803,9 +810,8 @@ fn body_paint(i: u32, x: vec3f, n: vec3f, d: vec3f, t: f32) -> vec4f {
     let z = dist + r * dot(n, c);
     let extent = r / sqrt(max(dist * dist - r * r, 1e-12)) * PAINT_SPHERE_MARGIN;
     let uv = vec2f(0.5) + 0.5 * vec2f(r * dot(n, u.xyz), r * dot(n, v.xyz)) / (z * extent);
-    let size = f32(textureDimensions(paint_spheres, 0).x);
-    let texel = 2.0 * extent * dist / size;
-    return textureSampleLevel(paint_spheres, paint_smp, uv, i32(v.w + 0.5), max(log2(foot / texel), 0.0));
+    let texel = 2.0 * extent / f32(textureDimensions(paint_spheres, 0).x);
+    return textureSampleLevel(paint_spheres, paint_smp, uv, i32(v.w + 0.5), max(log2(pixel / texel), 0.0));
 }
 
 // How far along unit d from o body i is met; -1 when it is not.
@@ -911,7 +917,7 @@ fn fs_sky_bodies(@builtin(position) frag: vec4f) -> @location(0) vec4f {
     let to_sun = apply.sky_sun.xyz;
     let n = body_normal(i, x, d);
     if (body_flags(i) & 2u) != 0u {
-        let paint = body_paint(i, x, n, d, hit.y);
+        let paint = body_paint(i, x, n, d);
         let now = body_lit(i, x, n, to_sun);
         let then = body_lit(i, x, n, body_row(i, 5u).xyz);
         let f = clamp((now + 0.25) / (then + 0.25), 0.2, 1.5);
@@ -921,11 +927,11 @@ fn fs_sky_bodies(@builtin(position) frag: vec4f) -> @location(0) vec4f {
         if ring {
             edge = 1.0 - smoothstep(0.97, 1.0, abs(dot(q, ah.xyz)) / max(ah.w, 1e-6));
         }
-        // Premultiplied by the picture's alpha, as the sky draws the part
-        // (sky_one_alpha_env: rgb x a, over one minus a): its cut-out
-        // strips and soft limb show the sky behind.
-        let cover = paint.a * edge * smoothstep(-0.002, 0.04, d.z);
-        return vec4f(paint.rgb * f * cover, cover);
+        // Premultiplied, as the sky drew the parts into the capture
+        // (sky_one_alpha_env: rgb x a plus its environment term, over one
+        // minus a): their cut-out strips and soft limb show the sky behind.
+        let k = edge * smoothstep(-0.002, 0.04, d.z);
+        return vec4f(paint.rgb * f * k, paint.a * k);
     }
     let light = apply.bodies[0].rgb;
     let eye_light = apply.bodies[1].rgb;

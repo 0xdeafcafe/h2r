@@ -860,35 +860,10 @@ impl super::Walk<'_, '_> {
         clear: [f32; 4],
         inputs: &dyn Fn(SlotAt, (u32, u32)) -> ViewInputs,
     ) {
-        use crate::passes::Pass;
         let size = into.size;
         for &face in faces {
-            self.clear_lake(into.colour, into.depth, clear);
             let words = face_words_of(&face_camera_of(centre, face, camera, size), size);
-            self.into_target = Some((into.colour.clone(), into.depth.clone()));
-            for sky in [false, true] {
-                if !sky && !into.world {
-                    continue;
-                }
-                for op in ops.iter_mut() {
-                    let FrameOp::Stage { slot, stage } = op else { continue };
-                    if slot.view != view || !slot.slot.in_game_view() || !stage.mirrors() {
-                        continue;
-                    }
-                    let pass = stage.pass();
-                    let is_sky = pass == Some(Pass::Sky);
-                    // The paint cube's replay takes the sky's own layer
-                    // (its objects stage, which draws only the painted
-                    // cloud layers under `crate::clouds::paint_scope`).
-                    let painted = !crate::clouds::painting() || stage.name() == "objects";
-                    let take = if sky { is_sky && painted } else { slot.slot == Slot::Opaque && !is_sky && pass != Some(Pass::Objects) };
-                    if take {
-                        let replay = super::mirror::Replay::Probe { words: &words, guest: (size, size) };
-                        self.stage_with(*slot, &mut **stage, inputs, Some(replay));
-                    }
-                }
-            }
-            self.into_target = None;
+            self.replay_view(ops, view, &words, size, (into.colour, into.depth), clear, into.world, inputs);
             self.encoder.copy_texture_to_texture(
                 into.colour.texture.as_image_copy(),
                 wgpu::TexelCopyTextureInfo {
@@ -900,6 +875,52 @@ impl super::Walk<'_, '_> {
                 wgpu::Extent3d { width: size, height: size, depth_or_array_layers: 1 },
             );
         }
+    }
+
+    /// Draws game view `view`'s stages that mirror under the view `words`
+    /// (a face camera's, [`face_words_of`], `mirror::Replay::Probe`) on
+    /// `into` (a colour and depth of `size` texels a side), cleared first to
+    /// `clear` and the far plane: with `world` its opaque world stages other
+    /// than the objects, then its sky. Under [`crate::clouds::paint_scope`]
+    /// or [`crate::sky_paint::capture_scope`] the sky is its objects stage
+    /// alone, which draws only the painted cloud layers or the captured
+    /// body's parts.
+    #[allow(clippy::too_many_arguments)]
+    pub(super) fn replay_view(
+        &mut self,
+        ops: &mut [FrameOp],
+        view: u8,
+        words: &[u32; 48],
+        size: u32,
+        into: (&super::Target, &super::Target),
+        clear: [f32; 4],
+        world: bool,
+        inputs: &dyn Fn(SlotAt, (u32, u32)) -> ViewInputs,
+    ) {
+        use crate::passes::Pass;
+        self.clear_lake(into.0, into.1, clear);
+        self.into_target = Some((into.0.clone(), into.1.clone()));
+        let only_objects = crate::clouds::painting() || crate::sky_paint::capturing().is_some();
+        for sky in [false, true] {
+            if !sky && !world {
+                continue;
+            }
+            for op in ops.iter_mut() {
+                let FrameOp::Stage { slot, stage } = op else { continue };
+                if slot.view != view || !slot.slot.in_game_view() || !stage.mirrors() {
+                    continue;
+                }
+                let pass = stage.pass();
+                let is_sky = pass == Some(Pass::Sky);
+                let painted = !only_objects || stage.name() == "objects";
+                let take = if sky { is_sky && painted } else { slot.slot == Slot::Opaque && !is_sky && pass != Some(Pass::Objects) };
+                if take {
+                    let replay = super::mirror::Replay::Probe { words, guest: (size, size) };
+                    self.stage_with(*slot, &mut **stage, inputs, Some(replay));
+                }
+            }
+        }
+        self.into_target = None;
     }
 
     /// The clouds' sky cube ([`crate::clouds::SkyCube`]) for game view
