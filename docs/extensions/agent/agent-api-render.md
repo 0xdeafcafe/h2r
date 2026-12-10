@@ -870,7 +870,15 @@ A client shows the game's presented frames live: Studio's Game panel
 ([game-view.md](../../apps/studio/game-view.md)) and `h2 agent picture`. Frames
 come from the same handoff `host.screenshot` reads (the window's newest
 published frame), not a sealed scene; for a still at a tick use
-`render.capture`.
+`render.capture`. The handoff holds the display frames too: the guest's
+own presents and, above 30 fps, the frames the render thread draws
+between them (`FrameStats::made`), so a picture runs at the display rate
+(`graphics.fps`, 120 at most), not the guest's scene rate. With a live
+camera (`render.view.live`) the render thread draws the newest scene at
+every display slot even while the simulation is unmounted
+([frame-scene.md](../../engine/frame-scene/frame-scene.md), section 7,
+"The live camera"), so an editor game's picture follows the camera at
+that rate at rest and in play.
 
 | Method | Access | Params | Result |
 |---|---|---|---|

@@ -28,6 +28,7 @@ use crate::head_seal::{seal, seal_reset, set_live};
 pub use crate::camera::HEAD_MARGIN as MARGIN;
 
 static LAST_TURNED: AtomicU32 = AtomicU32::new(0);
+static LAST_PLACED: AtomicU32 = AtomicU32::new(0);
 
 /// The views of `cameras` the live offset's player owns, turned by the
 /// head's motion since their seal, clamped to [`MARGIN`]. The cameras the
@@ -64,6 +65,27 @@ pub fn turned(cameras: &mut Cameras, headset_pose: bool) -> u32 {
 /// How many views [`turned`] turned at its last call.
 pub fn last_turned() -> u32 {
     LAST_TURNED.load(Ordering::Relaxed)
+}
+
+/// Puts the private view's game view on the editor's live camera
+/// ([`crate::live_view`]): its position and direction, with the scene's own
+/// lens, viewport and clip planes. Every draw does it, so a display frame
+/// shows the newest camera whether it blends or draws the newest scene
+/// again. The headset's eyes carry their own pose: no placement. Returns
+/// 1 when the camera moved, else 0; [`last_placed`] says the same of the
+/// last call.
+pub fn placed(cameras: &mut Cameras, headset_pose: bool) -> u32 {
+    let moved = match crate::live_view::current().filter(|_| !headset_pose) {
+        Some(eye) => u32::from(cameras.place(crate::live_view::VIEW, eye.position, eye.forward, eye.up)),
+        None => 0,
+    };
+    LAST_PLACED.store(moved, Ordering::Relaxed);
+    moved
+}
+
+/// What [`placed`] returned at its last call.
+pub fn last_placed() -> u32 {
+    LAST_PLACED.load(Ordering::Relaxed)
 }
 
 #[cfg(test)]
@@ -162,5 +184,31 @@ mod tests {
         assert_eq!(turned(&mut cameras, false), 0);
         assert_eq!(cameras.drawn()[0], camera(), "the scene's own camera");
         seal_reset();
+    }
+
+    #[test]
+    fn the_live_camera_places_the_view_and_keeps_the_scenes_lens() {
+        use crate::live_view::{self, Eye};
+        let _g = lock_state();
+        live_view::set(None);
+        let mut cameras = table(0, camera());
+        assert_eq!(placed(&mut cameras, false), 0, "nothing live");
+        assert_eq!(cameras.drawn()[0], camera());
+        let eye = Eye { position: [4.0, 5.0, 6.0], forward: [0.0, 1.0, 0.0], up: [0.0, 0.0, 1.0] };
+        live_view::set(Some(eye));
+        // The headset's eyes carry their own pose.
+        let mut headset = table(0, camera());
+        assert_eq!(placed(&mut headset, true), 0);
+        assert_eq!(headset.drawn()[0], camera());
+        assert_eq!(placed(&mut cameras, false), 1);
+        assert_eq!(last_placed(), 1);
+        let drawn = cameras.drawn()[0];
+        assert_eq!((drawn.position, drawn.forward, drawn.up), (eye.position, eye.forward, eye.up));
+        assert_eq!((drawn.fov, drawn.viewport, drawn.near, drawn.far), (1.0, [0, 0, 480, 640], 0.1, 100.0));
+        // The same pose again moves nothing; a view the scene lacks is skipped.
+        assert_eq!(placed(&mut cameras, false), 0);
+        let mut other = table(1, camera());
+        assert_eq!(placed(&mut other, false), 0, "no view 0");
+        live_view::set(None);
     }
 }

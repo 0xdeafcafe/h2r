@@ -325,6 +325,9 @@ impl Renderer {
         // genuine frame and the made frames both draw the freshest pose,
         // within the margin the gather widened by. Zero with no producer.
         crate::head_present::turned(&mut cameras, pose.is_some());
+        // The editor's live camera (`live_view`): the private view is
+        // drawn at the newest pose, a tick's or not.
+        crate::head_present::placed(&mut cameras, pose.is_some());
         // A display frame draws the newer scene with the blended pose
         // (cameras, object nodes, part palette rows, light candidates)
         // substituted, so every stage reads it without knowing; the
