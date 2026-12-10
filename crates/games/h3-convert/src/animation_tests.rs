@@ -563,3 +563,231 @@ fn a_converted_clips_movement_is_where_the_guests_root_motion_reads_it() {
     }
     assert_eq!(u16::from_le_bytes([r[0x3e], r[0x3f]]) as usize, clip.movement.len());
 }
+
+// ---------------------------------------------------------------------------
+// Inheritance, flattened.
+
+fn flat_node(name: &str) -> GraphNode {
+    GraphNode {
+        name: name.into(),
+        next_sibling: -1,
+        first_child: -1,
+        parent: -1,
+        model_flags: 0,
+        joint_flags: 0,
+        base_vector: [0.0; 3],
+        vector_range: 0.0,
+    }
+}
+
+/// A clip of two frames whose animated stream turns every node of `nodes`
+/// about z by an amount that names the node (`node + 1` tenths of a radian).
+fn turning(nodes: &[usize], count: usize) -> Clip {
+    let mut s = Stream { codec: 3, ..Stream::default() };
+    s.channels[0] = nodes.to_vec();
+    s.values[0] = nodes
+        .iter()
+        .map(|&n| {
+            let h = (n as f32 + 1.0) * 0.1;
+            vec![[0.0, 0.0, 0.0, 1.0], [0.0, 0.0, h.sin(), h.cos()]]
+        })
+        .collect();
+    Clip { frames: 2, nodes: count, static_stream: None, animated_stream: Some(s), movement: Vec::new() }
+}
+
+fn flat_animation(name: &str, clip: Clip, next: i16) -> Animation {
+    Animation {
+        name: name.into(),
+        weight: 1.0,
+        loop_frame: 0,
+        playback: 0,
+        screen: None,
+        kind: 0,
+        frame_info: 0,
+        node_list_checksum: 0,
+        parent: -1,
+        next,
+        frame_events: Vec::new(),
+        clip,
+    }
+}
+
+fn entry(graph: i16, animation: i16) -> Action {
+    Action { label: "idle".into(), graph, animation }
+}
+
+fn mode_of(actions: Vec<Action>) -> Mode {
+    Mode {
+        label: "combat".into(),
+        classes: vec![WeaponClass {
+            label: "rifle".into(),
+            types: vec![WeaponType {
+                label: "any".into(),
+                actions,
+                overlays: Vec::new(),
+                damage: Vec::new(),
+                transitions: Vec::new(),
+            }],
+            ik: Vec::new(),
+        }],
+        ik: Vec::new(),
+    }
+}
+
+/// The parent has nodes `root a b`.
+fn parent_graph() -> Graph {
+    Graph {
+        path: "parent".into(),
+        nodes: vec![flat_node("root"), flat_node("a"), flat_node("b")],
+        animations: vec![
+            flat_animation("p0", turning(&[0, 1, 2], 3), -1),
+            flat_animation("p1", turning(&[0, 1, 2], 3), 0),
+            flat_animation("p2", turning(&[0], 3), -1),
+        ],
+        ..Graph::default()
+    }
+}
+
+/// The child has nodes `root b c`.
+fn child_graph(actions: Vec<Action>) -> Graph {
+    Graph {
+        path: "child".into(),
+        nodes: vec![flat_node("root"), flat_node("b"), flat_node("c")],
+        animations: vec![flat_animation("own", turning(&[0], 3), -1)],
+        modes: vec![mode_of(actions)],
+        ..Graph::default()
+    }
+}
+
+type Loader<'a> = &'a mut dyn FnMut(h3_map::TagId, &mut Vec<h3_map::TagId>) -> crate::Result<Graph>;
+
+fn flatten_with(g: &mut Graph, entries: Vec<Inherit>, load: Loader<'_>) -> Vec<String> {
+    let mut lost: Vec<String> = Vec::new();
+    flatten(load, g, entries, &mut vec![h3_map::TagId(0)], &mut |what, n| {
+        if n > 0 {
+            lost.push(format!("{n} {what}"));
+        }
+    })
+    .unwrap();
+    lost
+}
+
+fn idles(g: &Graph) -> Vec<(i16, i16)> {
+    g.modes[0].classes[0].types[0].actions.iter().map(|a| (a.graph, a.animation)).collect()
+}
+
+#[test]
+fn an_inherited_entry_resolves_to_an_appended_clip_with_nodes_remapped_by_name() {
+    let mut g = child_graph(vec![entry(-1, 0), entry(0, 1), entry(0, 1), entry(0, 2)]);
+    let id = h3_map::TagId(1);
+    let mut loads = 0;
+    let lost = flatten_with(&mut g, vec![Inherit { id: Some(id), map: Vec::new() }], &mut |got, _| {
+        assert_eq!(got, id);
+        loads += 1;
+        Ok(parent_graph())
+    });
+    assert_eq!(loads, 1, "the parent is read once");
+    // p1 and the p0 it links to were appended, then p2; p1 once for two entries.
+    let names: Vec<&str> = g.animations.iter().map(|a| a.name.as_str()).collect();
+    assert_eq!(names, ["own", "p1", "p0", "p2"]);
+    assert_eq!(idles(&g), [(-1, 0), (-1, 1), (-1, 1), (-1, 3)], "every entry is this graph's now");
+    assert_eq!(g.animations[1].next, 2, "p1's link to p0 follows the appended copy");
+    // p1 drove root, a, b; the child has root (0) and b (1), and no a.
+    let p1 = &g.animations[1].clip;
+    assert_eq!(p1.nodes, 3);
+    assert_eq!(p1.animated_stream.as_ref().unwrap().channels[0], [0, 1]);
+    let turn = |node: usize| p1.value(node, Kind::Rotation, 1).unwrap();
+    assert!(close(turn(0), [0.0, 0.0, 0.1f32.sin(), 0.1f32.cos()], 1e-6), "root stays root");
+    assert!(close(turn(1), [0.0, 0.0, 0.3f32.sin(), 0.3f32.cos()], 1e-6), "the parent's b is the child's b");
+    assert!(p1.value(2, Kind::Rotation, 1).is_none(), "c is at rest: the parent has none");
+    // `a` is lost from p1 and from p0, named.
+    let dropped = lost.iter().filter(|l| l.contains("channels on nodes the child lacks")).count();
+    assert_eq!(dropped, 2, "{lost:?}");
+    // The appended clips write.
+    convert(&g).unwrap();
+}
+
+#[test]
+fn an_entry_into_a_graph_that_cannot_be_read_is_no_animation_and_counted() {
+    let mut g = child_graph(vec![entry(0, 1), entry(1, 0), entry(0, -1)]);
+    let lost = flatten_with(&mut g, vec![Inherit { id: Some(h3_map::TagId(1)), map: Vec::new() }], &mut |_, _| {
+        Err(crate::invalid("gone"))
+    });
+    assert_eq!(idles(&g), [(-1, -1); 3]);
+    assert_eq!(g.animations.len(), 1);
+    assert!(lost.iter().any(|l| l.contains("could not be read")), "{lost:?}");
+    assert!(lost.iter().any(|l| l.contains("mode tree entries of an inherited graph")), "{lost:?}");
+}
+
+/// A parent that inherits the graph being read is refused where the loop
+/// closes, and the graph still gets the parent's clips.
+#[test]
+fn an_inheritance_cycle_is_guarded() {
+    let mut g = child_graph(vec![entry(0, 0)]);
+    let (me, other) = (h3_map::TagId(0), h3_map::TagId(1));
+    let mut inner_lost: Vec<String> = Vec::new();
+    let mut inner_loads = 0;
+    flatten_with(&mut g, vec![Inherit { id: Some(other), map: Vec::new() }], &mut |got, stack| {
+        assert_eq!(got, other);
+        // The parent is read as `read_in` does: on the stack, then its own list.
+        stack.push(got);
+        let mut p = parent_graph();
+        p.modes = vec![mode_of(vec![entry(0, 0)])];
+        flatten(
+            &mut |_, _| {
+                inner_loads += 1;
+                Ok(Graph::default())
+            },
+            &mut p,
+            vec![Inherit { id: Some(me), map: Vec::new() }],
+            stack,
+            &mut |what, n| inner_lost.push(format!("{n} {what}")),
+        )
+        .unwrap();
+        stack.pop();
+        Ok(p)
+    });
+    assert_eq!(inner_loads, 0, "the graph being read is not read again");
+    assert_eq!(inner_lost.iter().filter(|l| l.contains("inheritance cycles")).count(), 1, "{inner_lost:?}");
+    assert_eq!(idles(&g), [(-1, 1)], "the child still got the parent's clip");
+}
+
+/// The entry's node map names a node the names do not.
+#[test]
+fn a_node_the_names_miss_goes_where_the_entry_map_puts_it() {
+    let mut g = child_graph(vec![entry(0, 2)]);
+    let mut p = parent_graph();
+    p.nodes[0].name = "pelvis".into();
+    flatten_with(&mut g, vec![Inherit { id: Some(h3_map::TagId(1)), map: vec![2, -1, -1] }], &mut |_, _| Ok(p.clone()));
+    let clip = &g.animations[1].clip;
+    assert_eq!(clip.animated_stream.as_ref().unwrap().channels[0], [2], "pelvis -> child node 2");
+}
+
+const ELITE_GRAPH: &str = "objects\\characters\\dervish\\dervish";
+
+/// The player's Elite takes a weapon only if its graph has an `idle` for
+/// the weapon's class: Halo 3's `dervish` inherits those clips, which are
+/// appended at conversion.
+#[test]
+#[ignore = "reads the Halo 3 disc ($H3_ISO)"]
+fn disc_elite_graph_has_its_rifle_idle() {
+    let Some(mut set) = guardian_set() else { return };
+    let id = set.main.find_tag(ELITE_GRAPH, h3_map::FourCc::new("jmad").unwrap()).unwrap();
+    let g = read(&mut set, id).unwrap();
+    eprintln!("{} animations, losses: {:?}", g.animations.len(), g.losses);
+    let mut seen = 0;
+    for class in g.modes.iter().filter(|m| m.label == "combat").flat_map(|m| m.classes.iter()) {
+        for ty in &class.types {
+            for a in ty.actions.iter().filter(|a| a.label == "idle") {
+                assert_eq!(a.graph, -1, "{}:{}", class.label, ty.label);
+                assert!(a.animation >= 0 && (a.animation as usize) < g.animations.len(), "{}:{} idle", class.label, ty.label);
+                seen += 1;
+            }
+        }
+    }
+    assert!(seen > 0, "no combat idle at all");
+    let rifle = g.modes.iter().find(|m| m.label == "combat").and_then(|m| m.classes.iter().find(|c| c.label == "rifle")).unwrap();
+    assert!(rifle.types.iter().flat_map(|t| &t.actions).any(|a| a.label == "idle" && a.animation >= 0));
+    assert!(!g.losses.iter().any(|l| l.contains("mode tree entries of an inherited graph")), "{:?}", g.losses);
+    convert(&g).unwrap();
+}
