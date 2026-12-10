@@ -450,7 +450,7 @@ fn playtest_run_names_what_a_map_lacks() {
     open_map(&mut api, &mut app, &t, "playtest.map", bytes);
     let (mut p, fake) = provider(&t);
     let e = ask(&mut p, &mut app, m::PLAYTEST_RUN, json!({})).unwrap_err();
-    assert_eq!(e.code, code::FAILED);
+    assert_eq!(e.code, code::REFUSED);
     assert!(
         e.message.contains("no game type is ready") && e.message.contains("Slayer lacks"),
         "{}",

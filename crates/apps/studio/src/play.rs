@@ -1443,7 +1443,18 @@ impl Play {
             return;
         }
         app.log_debug(format!("the live view's engine ended: the open document changed to {here}"));
+        // The link to the old level's game goes with it now, not after the
+        // reconnect gives up, so the next frame boots the new level's game.
+        let paired_own = self.is_paired() && self.child_endpoint.is_some() && self.endpoint() == self.child_endpoint.as_ref();
         self.release_game(app, WarmEvent::MapSwitch);
+        if paired_own {
+            self.disconnect(app);
+        }
+        // `stop_game` forgets the game only once its child is reaped; the
+        // old level's game is no longer the one to follow either way.
+        self.own_game = None;
+        self.own_document = None;
+        self.child_endpoint = None;
         self.waiting = Waiting::Idle;
         self.pending_spawn = None;
         self.spawn_deadline = None;

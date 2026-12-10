@@ -1,6 +1,6 @@
 # Studio Home
 
-Status: Built. Halo 3 discs and retail Halo PC maps list and install but do not open in Studio; Halo 2 Vista maps list only.
+Status: Built. Halo 3 levels open once installed, as the tag store builds them; retail Halo PC maps list and install but do not open in Studio; Halo 2 Vista maps list only.
 Code: `crates/apps/studio/src/ui/workspace.rs` (`first_start`, the Maps page), `ui/content_home.rs` (the content sections), `app/content_sources.rs` (the scan worker, `App::open_content`), `app/jobs/install.rs` (the install job), `crates/apps/ark-install` (the installer). Tests: `crates/apps/studio/src/ui/workspace.rs` (`home_shows_the_disc_folder_by_game`), `crates/apps/studio/src/api/tests/content_tests.rs`.
 Switch: `H2_DISC` names the disc folder (its folder when it names a file), else the checkout's `disc/`.
 
@@ -36,8 +36,8 @@ its edits stay open.
 
  Halo 3
  (o) Halo 3 (Xbox 360 disc)   6.8 GB · 25 maps  [Not installed] Install
-    Studio has no Halo 3 map reader; Install converts the disc's maps for the game
- [ guardian ] ...                                    (dimmed)
+    Install converts the disc's levels; an installed one opens as the game builds it
+ [ guardian ] ...
 
  Other files
  [=] notes.map · not a map: no `daeh` or `head` signature
@@ -119,9 +119,12 @@ App::content() -> ui::content_home::draw
   on it is refused.
 - A source's id is its kind's slug and its path (`ce:/disc/ce`); a kind's
   slug alone names it when the folder holds one source of that kind.
-- Kinds Studio does not open: Halo 3 (no Halo 3 map reader), retail Halo
-  PC maps (the Halo 1 reader reads Xbox and Custom Edition maps), Halo 2
-  Vista (not supported anywhere). Their cards stay, dimmed.
+- A Halo 3 level opens from the tag store once installed
+  (`app::store_levels`); the agent API opens it with `doc.open {"level":
+  "halo3:guardian"}`, and a Halo 1 Xbox level with `"halo1:a10"`.
+- Kinds Studio does not open: retail Halo PC maps (the Halo 1 reader
+  reads Xbox and Custom Edition maps), Halo 2 Vista (not supported
+  anywhere). Their cards stay, dimmed.
 - The install state is per converter, as `h2 ark` reads it: the three
   Halo 1 kinds share one state, and the Halo 2 disc and its DLC share the
   store's ([ark.md](../cli/ark.md#installs)).

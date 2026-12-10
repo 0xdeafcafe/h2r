@@ -201,7 +201,13 @@ pub(crate) fn source_disc(source: &editor_core::MapSource) -> Option<PathBuf> {
 /// multiplayer level is named `halo3_guardian` and opened as `guardian`
 /// (`sandbox::StoreLevel::open_scenario`), so a copy named for the level
 /// would never be asked for and the game would serve the store's own image.
-fn served_stem(level: &boot::level_boot::Request) -> String {
+/// A disc level keeps its file's name, which the disc serves it by.
+fn served_stem(level: &boot::level_boot::Request, disc: &Path) -> String {
+    let on_disc = boot::level_boot::disc_levels(disc)
+        .is_ok_and(|levels| levels.iter().any(|l| l.name.eq_ignore_ascii_case(&level.name)));
+    if on_disc {
+        return level.name.clone();
+    }
     match level.scenario.rsplit('\\').next() {
         Some(base) if !base.is_empty() && !base.eq_ignore_ascii_case(&level.name) => base.to_owned(),
         _ => level.name.clone(),
@@ -232,7 +238,7 @@ pub(super) fn write_launch_copy(
     let (cache, scenario) = session.source_identity().ok_or("no map source")?;
     let (mut level, stem) = match find_launch_level(disc, data, document, cache, scenario)? {
         Ok(level) => {
-            let stem = served_stem(&level);
+            let stem = served_stem(&level, disc);
             write_copy(session, &stem, dir)?;
             (level, stem)
         }
