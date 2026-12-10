@@ -171,7 +171,7 @@ impl Playtest {
                 .map(|g| format!("{} lacks {}", g.game_type, g.missing.join(", ")))
                 .collect();
             return Err(err(
-                code::FAILED,
+                code::REFUSED,
                 format!("no game type is ready: {}", lacks.join("; ")),
             ));
         }

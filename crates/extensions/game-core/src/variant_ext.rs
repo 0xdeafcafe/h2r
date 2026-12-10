@@ -309,11 +309,20 @@ pub fn in_game<M: Gm + ?Sized>(m: &M) -> Decision {
     if e.is_default() {
         return Decision::Retail;
     }
-    let s = coop_probe::read_session(m);
+    let s = coop_probe::read_session(m).filter(|_| with_other_consoles(m));
     let class = s
         .as_ref()
         .and_then(|s| m.u32(s.addr.wrapping_add(SESSION_NETWORK_CLASS)));
     decide(e, s.as_ref().zip(class), from_host() == Some(b))
+}
+
+/// Whether a machine of the game is on another console. A session whose
+/// other machines are all this process's phantom bots (a sim batch, a
+/// Superbounce practice, Studio's bots) has the one simulation, so it is a
+/// local game: its variant options and rules script apply, as offline
+/// (`render_rng::other_consoles`, the same gate the lens fit takes).
+fn with_other_consoles<M: Gm + ?Sized>(m: &M) -> bool {
+    crate::render_rng::other_consoles_by(|at, out| m.rd(at, out))
 }
 
 /// What a guest does with what it heard of its host's options, for a
@@ -659,7 +668,7 @@ impl hooks::Feature for Transport {
                     let mem = rt.memory();
                     let mut record = [0u8; 0x130];
                     let ok = Gm::rd(&*mem, options.wrapping_add(OPTIONS_VARIANT), &mut record);
-                    let s = coop_probe::read_session(&*mem);
+                    let s = coop_probe::read_session(&*mem).filter(|_| with_other_consoles(&*mem));
                     let class = s
                         .as_ref()
                         .and_then(|s| Gm::u32(&*mem, s.addr.wrapping_add(SESSION_NETWORK_CLASS)));

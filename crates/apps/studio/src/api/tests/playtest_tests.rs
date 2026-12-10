@@ -271,9 +271,10 @@ fn ready_map(t: &Temp, api: &mut Api, app: &mut App) {
     set(api, app, 1, "team", json!(0));
 }
 
-/// Without a runner the call is refused; the readers say there is nothing.
+/// With nothing ready to play (no runner found, or no game type the static
+/// checks call ready) the call is refused; the readers say there is nothing.
 #[test]
-fn playtest_run_is_refused_with_no_sim_runner() {
+fn playtest_run_is_refused_with_nothing_ready_to_play() {
     let t = Temp::new("playtest-no-runner");
     let mut app = app(&t);
     let mut api = Api::new();
