@@ -1,0 +1,118 @@
+use super::*;
+use h1_store::key::Game;
+use map::FourCC;
+use tags::repo::TagKey;
+
+fn key(path: &str) -> TagKey {
+    TagKey::new(FourCC(*b"bitm"), format!("{}{path}", Game::Halo3.prefix()))
+}
+
+fn report(stem: &str) -> MapReport {
+    let mut r = MapReport { stem: stem.into(), ..MapReport::default() };
+    r.bitmaps_left.push((key("shaders\\default_bitmaps\\bitmaps\\color_red"), "no pixels in the map (resource 9 is empty)".into()));
+    r.bitmaps_left.push((key("levels\\a\\arr"), "array bitmap: Halo 2 has no texture array; read by the lightmap bundle".into()));
+    r.errors.push((key("a"), "texture pack: no pixel data: resource 4 is empty".into()));
+    r.errors.push((key("b"), "did not convert".into()));
+    r.sounds.notes.push("halo3\\s.snd!: mixed 4 channels to 2".into());
+    r.sounds.notes.push("halo3\\x.lsnd: halo3\\s.snd! did not convert; its reference is left out".into());
+    r.level.rows.push("halo3\\objects\\w.weap: weapon.x: halo2 a, halo1 b".into());
+    r
+}
+
+#[test]
+fn a_loss_is_printed_once_per_import() {
+    let mut c = Console::default();
+    let first = c.digest(&report("guardian"), false);
+    let second = c.digest(&report("chill"), false);
+    let text = |d: &Digest| d.console.join("\n");
+    assert!(text(&first).contains("color_red"), "{first:?}");
+    assert!(!text(&second).contains("color_red"), "{second:?}");
+    assert!(text(&first).contains("texture pack: no pixel data"));
+    assert!(!text(&second).contains("texture pack: no pixel data"));
+    // The log keeps what the console dropped.
+    assert!(second.log.iter().any(|l| l.contains("color_red")));
+}
+
+#[test]
+fn a_different_reason_for_the_same_tag_is_new() {
+    let mut c = Console::default();
+    let mut a = report("a");
+    a.errors.clear();
+    a.errors.push((key("t"), "one".into()));
+    let mut b = report("b");
+    b.errors.clear();
+    b.errors.push((key("t"), "two".into()));
+    c.digest(&a, false);
+    assert!(c.digest(&b, false).console.iter().any(|l| l.contains("two")));
+}
+
+#[test]
+fn non_losses_never_reach_the_console_and_always_reach_the_log() {
+    let mut c = Console::default();
+    let d = c.digest(&report("guardian"), false);
+    let text = d.console.join("\n");
+    for quiet in ["texture array", "mixed 4 channels", "its reference is left out", "row halo3", "weapon.x"] {
+        assert!(!text.contains(quiet), "{quiet} on the console: {text}");
+        assert!(d.log.join("\n").contains(quiet), "{quiet} missing from the log");
+    }
+}
+
+#[test]
+fn verbose_prints_every_line_repeats_included() {
+    let mut c = Console::default();
+    c.digest(&report("guardian"), false);
+    let d = c.digest(&report("chill"), true);
+    let text = d.console.join("\n");
+    assert!(text.contains("color_red") && text.contains("row halo3") && text.contains("mixed 4 channels"), "{text}");
+}
+
+#[test]
+fn the_summary_line_leads_and_counts_what_the_log_holds() {
+    let mut c = Console::default();
+    c.digest(&report("guardian"), false);
+    let d = c.digest(&report("chill"), false);
+    assert!(d.console[0].starts_with("chill: "), "{:?}", d.console[0]);
+    assert!(d.console[0].contains("in the log)"), "{:?}", d.console[0]);
+    assert_eq!(d.log[0], "== chill ==");
+}
+
+#[test]
+fn sound_notes_drop_downmixes_and_consequences_only() {
+    assert_eq!(sound_note("k: mixed 4 channels to 2"), None);
+    assert_eq!(sound_note("k: mixed 4 channels to 2; detail flag dropped").as_deref(), Some("k: detail flag dropped"));
+    assert_eq!(sound_note("k.lsnd: s.snd! did not convert; its reference is left out"), None);
+    assert_eq!(sound_note("k: a loss").as_deref(), Some("k: a loss"));
+}
+
+#[test]
+fn arrays_are_no_loss() {
+    assert!(is_array_note("array bitmap: Halo 2 has no texture array; no reader: x"));
+    assert!(!is_array_note("no pixels in the map (resource 9 is empty)"));
+}
+
+#[test]
+fn once_says_a_note_only_the_first_time() {
+    let mut c = Console::default();
+    assert_eq!(c.once("menu data: x".into()).as_deref(), Some("menu data: x"));
+    assert_eq!(c.once("menu data: x".into()), None);
+}
+
+#[test]
+fn timings_sum_a_phase_and_end_with_the_total() {
+    let mut t = Timings::default();
+    t.add("bitmaps", Duration::from_millis(1500));
+    t.add("sounds", Duration::from_secs(1));
+    t.add("bitmaps", Duration::from_millis(1000));
+    assert_eq!(t.lines(Duration::from_secs(10)), vec!["timing:", "  bitmaps: 2.5 s", "  sounds: 1.0 s", "  total: 10.0 s"]);
+}
+
+#[test]
+fn the_log_is_written_whole() {
+    let mut c = Console::default();
+    c.digest(&report("guardian"), false);
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("halo3").join("import.log");
+    c.write_log(&path).unwrap();
+    let text = std::fs::read_to_string(path).unwrap();
+    assert!(text.contains("== guardian ==") && text.contains("row halo3"));
+}
