@@ -110,6 +110,18 @@ material response's effect there, under the response's Halo 2 word, and
 it in `object.material_effects`. A projectile with no effect on any
 material gets none.
 
+The elements are per Halo 2 global material, not per Halo 1 material
+(`arsenal::responses_by_h2_material`): a surface reports a Halo 2 global
+material index (a Halo 2 level's own; a Halo 1 level's from the BSP
+conversion), and `0xfd4c0` finds the element for it or its parent. Each
+global material takes the response of the Halo 1 material of the same Halo 2
+name (`h1_convert::materials::MATERIALS`), else of the closest by name from
+the named table `arsenal::H2_MATERIAL_FALLBACKS` (concrete and rock to stone,
+`hard_metal_solid*` to metal thick, other `hard_metal*` to metal thin, dirt
+and grass to dirt, ...); `default_material` is stone's. A material the table
+does not reach has no element and falls to its parent, then the default. The
+proj row's response word and the foot's effect come from the same element.
+
 ### Decals (`deca`)
 
 `crates/formats/tag-defs-data/defs/deca.txt`: all 157 retail decals round-trip. Halo 1's

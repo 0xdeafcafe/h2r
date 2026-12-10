@@ -412,10 +412,11 @@ impl Converter<'_> {
         let (sup, super_damage) = self.detonation_effect(p.super_detonation)?;
         let source = self.h1;
         let base = self.base;
-        let responses = arsenal::responses(source, b, &base.materials, |id| {
+        let all = arsenal::read_responses(source, b, |id| {
             let effect = self.h1_tag(id)?;
             self.effect(effect)
         })?;
+        let responses = arsenal::responses_by_h2_material(&all, &base.materials)?;
         let mut parts = arsenal::ProjectileParts {
             hlmt,
             impact_damage,
