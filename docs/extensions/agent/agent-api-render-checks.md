@@ -34,6 +34,7 @@ h2 agent render.particles '{"filter": "ripple"}'       # particle systems held, 
 h2 agent render.pick '{"x": 0.5, "y": 0.5}'            # what is under the crosshair
 h2 agent render.pick '{"x": 640, "y": 300, "unit": "pixels"}'
 h2 agent render.flares '{"lens": "needle"}'            # lens flare entries, tests and reflections
+h2 agent render.first_person                          # the arms and weapon: models, loads, parts, why not drawn
 h2 agent render.effects '{"kind": "ribbon"}'           # contrails, light volumes, plates per view
 h2 agent render.target '{"engine_texture": 17}'        # the scene snapshot the hologram samples
 h2 agent render.target '{"target": "scene_colour", "stage": "layers", "nth": 3}'
@@ -60,6 +61,7 @@ h2 agent render.parity '{"arm": true}'
 | `render.pick` | read | `{x, y, unit?, view?, limit?, lights?, transparents?}`: a window point, pixels or `0..1` fractions; `lights: true` also names the dynamic lights that lit it; `transparents: true` also lists the non-opaque structure parts the ray crosses | `{frame, view, window, origin, direction, hits: [{kind, distance, point, cluster?, instance?, bsp?, material?, part?, triangle?, bary?, vertices?, shader?, parts?, id?, handle?, definition?, tested}], lights?: [{n, position, layer, contribution, rgb, source?}], transparents?: [{cluster?, instance?, part, layer, shader?, distance, point, behind_opaque, toggle}], notes?}` |
 | `render.lights.mask` | read | `{n}`: a light's number (`light.skip<N>`) | `{n, position, path, width, height, lit, skipped}`: a PNG, white where light `n` left colour in the next frame that walks |
 | `render.flares` | read | `{view?, lens?}`: a view `0..4`; a substring of the lens tag's name | `{on, frame, array_frame, current_view?, count, query_set, read_set, entries: [{index, view, class, owner, first_person, active, datum, lens?, lens_flags, position, byte, visibility, area, slots: [{set, ended, state, count?}], last_pass?: {frame, stopped?, visibility, own, brightness, reflections: [{index, brightness, radius, colour}], skipped, late_glow}}], passes: [{view, frame, lenses, reflections, late_glows}], dropped?}` |
+| `render.first_person` | read | none | `{seen, frame, outcome, detail?, missing?: {model, model_path?, load?}, instances: [{object, definition, definition_path?, model, model_path?, load?: {asked, tried, sends, loaded, pending, failed?, worker, phase?, tag?}, nodes, sections, parts: [{section, part, layer, shader, drawn, why?}], parts_drawn}], layers: [{layer, items}], submitted}` |
 | `render.effects` | read | `{view?, kind?, limit?}`: a view's index in the sealed frame; `ribbon`, `quad`, `light_volume`, `reflection` or `weather_plate`; at most `limit` items (default 100) | `{frame?, total, items: [{view, index, kind, owner?, bitmap, bitmap_name?, image, blend, blend_name, flags, map_flags, depth_tested, vertices, position, colour?, bitmap_size?, bitmap_mean?, drawn, refused?, plate?: {scroll, drawn_scroll, size, tint, window}}]}` |
 | `render.target` | read | `{target?, engine_texture?, stage?, nth?}`: exactly one of `target` and `engine_texture` | `{path, width, height, format}` |
 | `render.parity` | act | `{arm: true}` | `render.compare`'s fields plus `tick` |
@@ -626,6 +628,40 @@ h2 agent render.parity '{"arm": true}'
 
   ```sh
   h2 agent render.flares '{"view": 0, "lens": "sentinel"}'
+  ```
+
+- **`render.first_person`.** What the native first-person draw holds on its
+  newest frame (`render_bridge::native_first_person::last`), with the
+  loader's state and the tag paths added when asked. Types in
+  `crates/extensions/agent-proto-render/src/render_first_person.rs`; the
+  source is `crates/extensions/game-render/src/render_first_person.rs`
+  (`game_render::render_agent::set_first_person_source`).
+
+  `outcome` is `drawn`, or why nothing did: `no_host`; `no_pose` (the pose
+  gather `0x0003d2c0` left no model, `detail` names the gate, the names of
+  `first_person_gather_<why>` in `render.scene`); `unresident` (a model the
+  view draws is not loaded; `missing` is that model with its `load`, and
+  `detail` the extract's error); `sections`; `stale_set`;
+  `pipelines_warming`; `nothing_drawn` (the view held no part the host
+  kept). Each `instances` entry is one object of the view (the arms, the
+  weapon, the own body): `object` its handle, `definition` and `model` the
+  tag datums with their paths (`sim_bridge::tag_names::path_of`; absent
+  while the map names none), `load` the loader's state for the model (the
+  `load` of [`vr.body`](agent-api-input.md): `asked`, `tried`, `sends`,
+  `loaded`, `pending`, `failed`, `worker`, `phase`, `tag`), `nodes` and
+  `sections`. Each of its `parts` (layer 3) says whether the host kept it
+  (`drawn`) and, when not, `why`. `layers` counts the items of the view's
+  other layers; `submitted` the draws pushed.
+
+  Arms that do not show: an instance whose `model_path` is the arms you
+  expect (the Elite's `halo1\characters\elite\fp\fp`) with `load.failed`
+  or `load.loaded` false (the model never loaded); no instance with that
+  path (the representation the pose gather read names other arms: read
+  `definition_path` of the owner and the arms the globals' element names);
+  `parts` empty or all `drawn` false (a part filter or a pipeline).
+
+  ```sh
+  h2 agent render.first_person
   ```
 
 - **`render.effects`.** The contrail ribbons, effect quads, billboards

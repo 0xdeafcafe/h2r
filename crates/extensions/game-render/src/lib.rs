@@ -135,6 +135,8 @@ pub mod render_lights;
 #[cfg(feature = "gpu")]
 pub mod render_flares;
 #[cfg(feature = "gpu")]
+pub mod render_first_person;
+#[cfg(feature = "gpu")]
 pub mod render_effects;
 #[cfg(feature = "gpu")]
 pub mod render_pick;

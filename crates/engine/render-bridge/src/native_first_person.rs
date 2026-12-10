@@ -139,13 +139,101 @@ impl Skipped {
 pub fn skipped(why: Skipped) {
     let at = Skipped::ALL.iter().position(|c| *c == why).unwrap_or(0);
     SKIPS[at].fetch_add(1, Ordering::Relaxed);
+    record(|last| last.outcome = why.name().to_owned());
     if why == Skipped::PipelinesWarming {
         crate::frame_wait::hold("first_person");
     }
 }
 
+/// One layer-3 part of a [`SeenInstance`].
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct SeenPart {
+    pub section: u16,
+    pub part: u8,
+    pub layer: u8,
+    pub shader: u32,
+}
+
+/// One instance of the first-person view as the scene held it.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct SeenInstance {
+    /// The object's datum handle.
+    pub object: u32,
+    pub definition: u32,
+    pub model: u32,
+    pub nodes: u32,
+    pub parts: Vec<SeenPart>,
+}
+
+/// What the newest first-person frame held and did (`render.first_person`).
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Last {
+    pub frame: u64,
+    /// `drawn`, a [`Skipped`] name, `no_host`, `no_pose`, `unresident`,
+    /// `sections` or `nothing_drawn`.
+    pub outcome: String,
+    pub detail: Option<String>,
+    /// The model an `unresident` view waits on.
+    pub missing: Option<u32>,
+    pub instances: Vec<SeenInstance>,
+    /// Each other layer of the view and its item count.
+    pub layers: Vec<(u8, u32)>,
+    /// The draws the host kept, as (model, section, part, layer)
+    /// ([`note_drawn`]).
+    pub drawn: Vec<(u32, u16, u8, u8)>,
+    pub submitted: u32,
+}
+
+static LAST: Mutex<Option<Last>> = Mutex::new(None);
+
+fn record(f: impl FnOnce(&mut Last)) {
+    if let Some(last) = LAST.lock().unwrap_or_else(|e| e.into_inner()).as_mut() {
+        f(last);
+    }
+}
+
+fn begin_last(outcome: &str) {
+    *LAST.lock().unwrap_or_else(|e| e.into_inner()) =
+        Some(Last { frame: timeline::frames(), outcome: outcome.to_owned(), ..Last::default() });
+}
+
+/// The newest first-person frame's record; `None` before any ran.
+pub fn last() -> Option<Last> {
+    LAST.lock().unwrap_or_else(|e| e.into_inner()).clone()
+}
+
+/// The host kept these draws, as (model, section, part, layer): called by
+/// [`Host::draw_frame`] once its pipelines are admitted.
+pub fn note_drawn(parts: Vec<(u32, u16, u8, u8)>) {
+    record(|last| last.drawn = parts);
+}
+
+/// The host's loader state for `model`; `None` with no host or no load.
+pub fn model_load(model: u32) -> Option<native_render::hand_pose::body::ModelLoad> {
+    let host = HOST.lock().unwrap_or_else(|e| e.into_inner()).clone()?;
+    host.model_load(model)
+}
+
+fn seen_instances(scene: &FrameScene, view: &View) -> Vec<SeenInstance> {
+    scene
+        .instances_of(view)
+        .iter()
+        .map(|instance| SeenInstance {
+            object: instance.key.0,
+            definition: instance.definition,
+            model: instance.model,
+            nodes: instance.nodes.len() as u32,
+            parts: scene
+                .parts_of(instance)
+                .iter()
+                .map(|p| SeenPart { section: p.key.section, part: p.key.part, layer: p.layer, shader: p.key.shader })
+                .collect(),
+        })
+        .collect()
+}
+
 /// Frames skipped, by cause.
-pub fn skips() -> Vec<(&'static str, u64)> {
+pub fn skips()-> Vec<(&'static str, u64)> {
     Skipped::ALL.iter().enumerate().map(|(i, c)| (c.name(), SKIPS[i].load(Ordering::Relaxed))).collect()
 }
 
@@ -584,10 +672,17 @@ fn pose_gate(m: &dyn GuestMemory, user: u32, unit: u32) -> Result<&'static str, 
 
 pub(crate) fn frame_draw(mem: &mut dyn GuestMemory, key: frame_scene::ViewKey, camera: frame_scene::Camera) {
     if mem.u32(0x004c_1bd4).expect("one_frame: unreadable first-person model count") == 0 {
+        begin_last("no_pose");
+        let why = gather_gate(&*mem);
+        record(|last| last.detail = Some(why));
         return;
     }
     // No host when native rendering is off (headless): nothing draws.
-    let Some(host) = HOST.lock().unwrap_or_else(|e| e.into_inner()).clone() else { return };
+    let Some(host) = HOST.lock().unwrap_or_else(|e| e.into_inner()).clone() else {
+        begin_last("no_host");
+        return;
+    };
+    begin_last("posed");
     crate::scene_step::with_builder(|builder| {
         builder.open_view(frame_scene::ViewKey { kind: ViewKind::FirstPerson, ..key }, camera)
             .expect("one_frame: first-person view outside frame");
@@ -632,7 +727,21 @@ pub(crate) fn frame_draw(mem: &mut dyn GuestMemory, key: frame_scene::ViewKey, c
         if let Some(model) = native_render::hand_pose::body::report_model() {
             native_render::hand_pose::body::publish_load(host.model_load(model));
         }
+        if let Some((scene, view)) = builder.open() {
+            let (instances, layers) = (
+                seen_instances(scene, view),
+                scene.layers_of(view).iter().map(|p| (p.layer, scene.items_of(p).len() as u32)).collect(),
+            );
+            record(|last| {
+                last.instances = instances;
+                last.layers = layers;
+            });
+        }
         if let Err(why) = appended {
+            record(|last| {
+                last.missing = missing.get();
+                last.detail = Some(why.clone());
+            });
             let Some(model) = missing.get() else {
                 // A gap: the arms and weapon draw as nothing. A VR own
                 // body drawn in it is not drawn again this load.
@@ -652,6 +761,14 @@ pub(crate) fn frame_draw(mem: &mut dyn GuestMemory, key: frame_scene::ViewKey, c
         // guest-call path's parts do ([`count`]).
         let drawn = host.draw_frame(mem, scene, view);
         DRAWN.fetch_add(drawn as u64, Ordering::Relaxed);
+        record(|last| {
+            last.submitted = drawn as u32;
+            if drawn > 0 {
+                last.outcome = "drawn".to_owned();
+            } else if last.outcome == "posed" {
+                last.outcome = "nothing_drawn".to_owned();
+            }
+        });
         // Vibey's lights over the arms and weapon, after their own draw.
         crate::native_lights::draw_first_person_lights(mem, scene, view, builder.previous_views());
     });
@@ -760,5 +877,19 @@ mod skip_tests {
         assert_eq!(count("pipelines_warming"), b + 1);
         assert!(crate::frame_wait::held().is_some(), "a warming pipeline holds the frame");
         assert!(counters().iter().any(|(n, _)| n == "first_person_skipped_stale_set"));
+    }
+
+    #[test]
+    fn the_newest_frames_record_names_its_outcome_and_the_parts_the_host_kept() {
+        begin_last("posed");
+        record(|l| l.instances = vec![SeenInstance { object: 7, model: 9, ..SeenInstance::default() }]);
+        skipped(Skipped::StaleSet);
+        note_drawn(vec![(9, 1, 0, 3)]);
+        let last = last().expect("a frame began");
+        assert_eq!(last.outcome, "stale_set");
+        assert_eq!(last.instances[0].object, 7);
+        assert_eq!(last.drawn, vec![(9, 1, 0, 3)]);
+        begin_last("no_pose");
+        assert!(self::last().unwrap().instances.is_empty(), "a new frame starts a new record");
     }
 }

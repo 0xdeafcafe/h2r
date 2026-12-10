@@ -473,6 +473,11 @@ impl Host for Glue {
                     }
                 }
             }
+            // The layer-3 draws the host keeps, for `render.first_person`.
+            render_bridge::native_first_person::note_drawn(
+                names.iter().zip(&keep).filter(|(_, kept)| **kept)
+                    .map(|(n, _)| (n.model, n.key.section, n.key.part, n.layer)).collect(),
+            );
             let mut keep = keep.into_iter();
             draws.retain(|_| keep.next().unwrap_or(false));
             for (_, planned) in &mut layered {

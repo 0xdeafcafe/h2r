@@ -446,6 +446,9 @@ pub type EffectsSource = fn(&agent_proto_render::RenderEffectsParams) -> Result<
 pub type FlaresSource =
     fn(&mut dyn guest_layout::GuestMemory, &agent_proto_render::RenderFlaresParams) -> Result<agent_proto_render::RenderFlares, String>;
 
+/// Fills `render.first_person`: the native first-person draw's record.
+pub type FirstPersonSource = fn() -> agent_proto_render::RenderFirstPerson;
+
 mod parity;
 pub use parity::{ParityRequest, ParitySource};
 
@@ -617,6 +620,7 @@ pub struct Hosted {
     object: Mutex<Option<ObjectSource>>,
     pick: Mutex<Option<PickSource>>,
     flares: Mutex<Option<FlaresSource>>,
+    first_person: Mutex<Option<FirstPersonSource>>,
     effects: Mutex<Option<EffectsSource>>,
     particles: Mutex<Option<ParticlesSource>>,
     sun_tiles: Mutex<Option<SunTilesSource>>,
@@ -644,6 +648,7 @@ impl Hosted {
             object: Mutex::new(None),
             pick: Mutex::new(None),
             flares: Mutex::new(None),
+            first_person: Mutex::new(None),
             effects: Mutex::new(None),
             particles: Mutex::new(None),
             sun_tiles: Mutex::new(None),
@@ -727,6 +732,14 @@ impl Hosted {
         *self.flares.lock().unwrap_or_else(|e| e.into_inner()) = Some(f);
     }
 
+    pub fn set_first_person_source(&self, f: FirstPersonSource) {
+        *self.first_person.lock().unwrap_or_else(|e| e.into_inner()) = Some(f);
+    }
+
+    fn first_person_source(&self) -> Option<FirstPersonSource> {
+        *self.first_person.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
     fn flares_source(&self) -> Option<FlaresSource> {
         *self.flares.lock().unwrap_or_else(|e| e.into_inner())
     }
@@ -802,6 +815,11 @@ pub fn set_pick_source(f: PickSource) {
 /// Registers `render.effects`' source (boot's scene glue).
 pub fn set_effects_source(f: EffectsSource) {
     HOSTED.set_effects_source(f);
+}
+
+/// Registers `render.first_person`'s source (boot's scene glue).
+pub fn set_first_person_source(f: FirstPersonSource) {
+    HOSTED.set_first_person_source(f);
 }
 
 /// Registers `render.flares`' source (boot's scene glue).
@@ -1681,6 +1699,15 @@ pub fn add_frame_methods(agent: &Agent, capture: &'static FrameCapture, hosted: 
         let answer = ctx.with_guest(|m| source(m, &p).map_err(|e| RpcError::new(code::UNAVAILABLE, e)))?;
         reply(serde_json::to_value(answer))
     });
+    agent.add_method(method::RENDER_FIRST_PERSON, Access::Read, move |_| {
+        let source = hosted.first_person_source().ok_or_else(|| {
+            RpcError::new(
+                code::UNAVAILABLE,
+                "render.first_person reads the native first-person draw, and nothing registered a source",
+            )
+        })?;
+        reply(serde_json::to_value(source()))
+    });
     agent.add_game_method(method::RENDER_PARITY, Access::Act, move |v, ctx| {
         let p: ParityParams = serde_json::from_value(v).map_err(invalid)?;
         if !p.arm {
@@ -2360,6 +2387,28 @@ mod frame_scene_tests {
         assert_eq!(ask(json!({"kind": "sprite"}))["error"]["code"], code::INVALID_PARAMS);
         assert_eq!(ask(json!({"limit": 0}))["error"]["code"], code::INVALID_PARAMS);
         assert_eq!(ask(json!({"object": 1}))["error"]["code"], code::INVALID_PARAMS);
+    }
+
+    fn nothing_first_person() -> agent_proto_render::RenderFirstPerson {
+        agent_proto_render::RenderFirstPerson { seen: true, outcome: "no_pose".into(), detail: Some("no_user".into()), ..Default::default() }
+    }
+
+    #[test]
+    fn render_first_person_needs_a_source_and_answers_it() {
+        let r = Rig::new();
+        let ask = || {
+            r.send(method::RENDER_FIRST_PERSON, json!(null));
+            r.agent.on_tick(&mut WithGuest(guest_layout::testing::FakeGuest::new()));
+            serde_json::from_str::<Value>(&r.rx.recv_timeout(Duration::from_millis(200)).unwrap()).unwrap()
+        };
+        let e = ask();
+        assert_eq!(e["error"]["code"], code::UNAVAILABLE, "{e}");
+        assert!(e["error"]["message"].as_str().unwrap().contains("nothing registered"));
+        r.hosted.set_first_person_source(nothing_first_person);
+        let a = ask();
+        assert_eq!(a["result"]["outcome"], "no_pose", "{a}");
+        assert_eq!(a["result"]["detail"], "no_user");
+        assert_eq!(a["result"]["instances"], json!([]));
     }
 
     #[test]
