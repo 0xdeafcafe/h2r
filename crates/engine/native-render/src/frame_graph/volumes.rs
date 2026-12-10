@@ -10,7 +10,9 @@
 //! view's sky (its last [`sky_stages`] op), where the retail sky drew the
 //! painted parts they wear: every stage after the sky (the planar fog's
 //! screen quad, the other fog setups, the weather) then lies over them as
-//! it lies over the painted sky (docs/engine/native-render/notes/2026-12-07-3d-sky.md).
+//! it lies over the painted sky. A view with no sky stage puts them before
+//! its first fog stage instead ([`body_stages`])
+//! (docs/engine/native-render/notes/2026-12-07-3d-sky.md).
 
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -35,18 +37,64 @@ pub(super) fn before_transparents(slot: Slot) -> bool {
 }
 
 /// For each game view, the index of its last sky stage before its
-/// transparents: a stage of the sky pass that mirrors (the sky's model,
-/// as `probe` finds it; not the reflection of the sky).
+/// transparents: a stage that draws the view's own sky
+/// ([`Stage::draws_sky`]: the sky's model, as `probe` finds it; not the
+/// reflection of the sky).
 pub(super) fn sky_stages(ops: &[FrameOp]) -> Vec<(usize, u8)> {
     let mut out: Vec<(usize, u8)> = Vec::new();
     for (i, op) in ops.iter().enumerate() {
         let FrameOp::Stage { slot, stage } = op else { continue };
-        if !before_transparents(slot.slot) || stage.pass() != Some(Pass::Sky) || !stage.mirrors() {
+        if !before_transparents(slot.slot) || !stage.draws_sky() {
             continue;
         }
         match out.iter_mut().find(|(_, v)| *v == slot.view) {
             Some(last) => last.0 = i,
             None => out.push((i, slot.view)),
+        }
+    }
+    out
+}
+
+/// For each game view, the index of the op the 3D sky's bodies follow, so
+/// every screen fog the view lays after it (the planar fog's quad, the other
+/// setup's strip, the weather) lies over them as it lies over the painted
+/// sky (docs/graphics/retire-d3d-r5.md, "The sky and the fog"):
+///
+/// - the view's last sky stage ([`sky_stages`]), where the painted parts
+///   they wear drew; a Halo 1 or Halo 3 sky draws after the fog, so its
+///   bodies do too, unfogged as the painted sky is;
+/// - with no sky stage, the view's last stage before its first fog-pass
+///   stage (`Pass::Fog`, ahead of the transparents), so that fog still lies
+///   over them;
+/// - with neither, none: the caller draws them with the air.
+pub(super) fn body_stages(ops: &[FrameOp]) -> Vec<(usize, u8)> {
+    let mut out = sky_stages(ops);
+    let mut views: Vec<u8> = Vec::new();
+    for op in ops {
+        if let FrameOp::Stage { slot, .. } = op
+            && before_transparents(slot.slot)
+            && !views.contains(&slot.view)
+        {
+            views.push(slot.view);
+        }
+    }
+    for view in views {
+        if out.iter().any(|(_, v)| *v == view) {
+            continue;
+        }
+        let mut last: Option<usize> = None;
+        for (i, op) in ops.iter().enumerate() {
+            let FrameOp::Stage { slot, stage } = op else { continue };
+            if slot.view != view || !before_transparents(slot.slot) {
+                continue;
+            }
+            if stage.pass() == Some(Pass::Fog) {
+                if let Some(at) = last {
+                    out.push((at, view));
+                }
+                break;
+            }
+            last = Some(i);
         }
     }
     out
@@ -79,7 +127,7 @@ fn note_order(ops: &[FrameOp], skies: &[(usize, u8)], anchors: &[(usize, u8)]) {
                 }
                 None => logging::info!(
                     target: "sky_bodies",
-                    "3D sky: view {view} has no sky stage this frame; its bodies draw with the air after op {anchor} {}, over every fog",
+                    "3D sky: view {view} has no sky or fog stage this frame; its bodies draw with the air after op {anchor} {}",
                     name(anchor)
                 ),
             }
@@ -121,7 +169,7 @@ pub(crate) fn plan(ops: &[FrameOp], cameras: &Cameras, scene: &Arc<FrameScene>, 
         return Vec::new();
     }
     let bodies = !crate::sky_bodies::drawn().is_empty();
-    let skies = if bodies { sky_stages(ops) } else { Vec::new() };
+    let skies = if bodies { body_stages(ops) } else { Vec::new() };
     if bodies {
         note_order(ops, &skies, &anchors);
     }
@@ -134,8 +182,9 @@ pub(crate) fn plan(ops: &[FrameOp], cameras: &Cameras, scene: &Arc<FrameScene>, 
         let lights = if sky_only { Vec::new() } else { lights_of(scene, &choice, view) };
         let planar = cameras.view_fog(view).as_ref().and_then(crate::volumes::planar_row);
         let sky_at = skies.iter().find(|(_, v)| *v == view).map(|&(i, _)| i);
-        // The bodies after the sky, under the fog, in the frame's tint and
-        // sun (`live`) when the air draws too.
+        // The bodies after the sky (or, with none, before the view's first
+        // fog), under the fog, in the frame's tint and sun (`live`) when
+        // the air draws too.
         // Whether the early stage drew its bodies this frame: with nothing
         // noted yet (the first frame of a map, before the world stage has
         // noted the sun) it draws none, and the view's air then draws them.
@@ -145,7 +194,8 @@ pub(crate) fn plan(ops: &[FrameOp], cameras: &Cameras, scene: &Arc<FrameScene>, 
             out.push((at, SlotAt { slot: Slot::AfterLights, view }, Box::new(early)));
         }
         if sky_only {
-            // No sky stage: the bodies go with the air's anchor.
+            // Neither a sky nor a fog stage: the bodies go with the air's
+            // anchor.
             if sky_at.is_none() {
                 let late = VolumesStage { view, camera, rect, cut, lights, planar, sky_only: true, live: false, early_sky: false, early_drew: None };
                 out.push((index, SlotAt { slot: Slot::AfterLights, view }, Box::new(late)));
@@ -293,6 +343,100 @@ mod tests {
             sky(Slot::Opaque, 2, true),
         ];
         assert_eq!(sky_stages(&ops), [(2, 0), (7, 2)]);
+    }
+
+    /// A fog-pass stage (the planar quad, the strip, a fan).
+    struct Fog;
+    impl Stage for Fog {
+        fn name(&self) -> &'static str {
+            "fog"
+        }
+        fn pass(&self) -> Option<Pass> {
+            Some(Pass::Fog)
+        }
+        fn record(&mut self, _: &ExternalAttachments, _: &ViewInputs) -> StageWork {
+            unimplemented!("test: record")
+        }
+    }
+
+    fn fog(slot: Slot, view: u8) -> FrameOp {
+        FrameOp::Stage { slot: SlotAt { slot, view }, stage: Box::new(Fog) }
+    }
+
+    /// A sky stage that does not mirror but says it draws the sky (a
+    /// Halo 3 sky's parts).
+    struct OwnSky;
+    impl Stage for OwnSky {
+        fn name(&self) -> &'static str {
+            "own sky"
+        }
+        fn pass(&self) -> Option<Pass> {
+            Some(Pass::Sky)
+        }
+        fn draws_sky(&self) -> bool {
+            true
+        }
+        fn record(&mut self, _: &ExternalAttachments, _: &ViewInputs) -> StageWork {
+            unimplemented!("test: record")
+        }
+    }
+
+    /// A stage that draws a game's own sky is the sky though it does not
+    /// mirror; the reflection of a sky still is not.
+    #[test]
+    fn a_games_own_sky_stage_is_the_sky() {
+        let ops = vec![
+            stage(Slot::Opaque, 0),
+            sky(Slot::AfterLights, 0, false),
+            FrameOp::Stage { slot: SlotAt { slot: Slot::AfterLights, view: 0 }, stage: Box::new(OwnSky) },
+            fog(Slot::AfterLights, 0),
+        ];
+        assert_eq!(sky_stages(&ops), [(2, 0)]);
+    }
+
+    /// With a sky stage the bodies follow it, the fog after it over them
+    /// (a Halo 1 or Halo 3 sky drawn after the fog has them after the
+    /// fog too, unfogged as the painted sky is).
+    #[test]
+    fn with_a_sky_the_bodies_follow_it_whichever_side_of_the_fog() {
+        let before_fog = vec![stage(Slot::Opaque, 0), sky(Slot::AfterLights, 0, true), fog(Slot::AfterLights, 0)];
+        assert_eq!(body_stages(&before_fog), [(1, 0)]);
+        let after_fog = vec![stage(Slot::Opaque, 0), fog(Slot::AfterLights, 0), sky(Slot::AfterLights, 0, true)];
+        assert_eq!(body_stages(&after_fog), [(2, 0)]);
+    }
+
+    /// A view with no sky stage puts the bodies before its first fog
+    /// stage, so the fog lies over them; a fan among the transparents
+    /// is not that fog, and a view with neither has none (the air's
+    /// anchor).
+    #[test]
+    fn with_no_sky_the_bodies_go_before_the_views_first_fog() {
+        let ops = vec![
+            stage(Slot::Opaque, 0),
+            stage(Slot::AfterLights, 0),
+            fog(Slot::AfterLights, 0),
+            fog(Slot::AfterLights, 0),
+            stage(Slot::Opaque, 1),
+            fog(Slot::Transparents, 1),
+            stage(Slot::Opaque, 2),
+            stage(Slot::AfterLights, 2),
+            fog(Slot::AfterLights, 3),
+        ];
+        assert_eq!(body_stages(&ops), [(1, 0)]);
+    }
+
+    /// One view's sky does not place another view's bodies.
+    #[test]
+    fn each_view_has_its_own_place() {
+        let ops = vec![
+            stage(Slot::Opaque, 0),
+            sky(Slot::AfterLights, 0, true),
+            fog(Slot::AfterLights, 0),
+            stage(Slot::Opaque, 1),
+            stage(Slot::AfterLights, 1),
+            fog(Slot::AfterLights, 1),
+        ];
+        assert_eq!(body_stages(&ops), [(1, 0), (4, 1)]);
     }
 
     /// The grid follows each view's last opaque or light stage, never a

@@ -1277,7 +1277,7 @@ mod tests {
         let tint = Look { tint: [0.5, 0.25, 1.0, 0.75] };
         let rows = rows(&[ring(), planet], SPACE_LIGHT, [1.0, 0.5, 0.25], [0.0, 0.6, 0.8], &[None, Some(Wear { part: planet, look: tint, map: 70, solid: [0.3, 0.0], margin: 1.8 })], true);
         assert_eq!(rows[0], [1.0, 1.0, 1.0, 2.0]);
-        assert_eq!(rows[1], [1.0, 0.5, 0.25, 0.0]);
+        assert_eq!(rows[1], [1.0, 0.5, 0.25, 1.0], "the eye, and a clock set: the bodies cut the sun");
         assert_eq!(rows[HEADER_ROWS + 2][3], 1.0, "a ring, unpainted");
         let sphere = HEADER_ROWS + BODY_ROWS;
         assert_eq!(rows[sphere + 2][3], 2.0, "a sphere, painted");

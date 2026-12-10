@@ -456,6 +456,16 @@ pub trait Stage: Send {
         false
     }
 
+    /// Whether the stage draws the view's own sky, which the 3D sky's
+    /// bodies follow (`crate::frame_graph::volumes::body_stages`) so the fog
+    /// the view lays after its sky lies over them as it lies over the
+    /// painted sky. A sky-pass stage that mirrors is it (the sky model's
+    /// draw, not the ocean's reflection of it); a game's sky stage that
+    /// does not mirror says so here.
+    fn draws_sky(&self) -> bool {
+        self.pass() == Some(crate::passes::Pass::Sky) && self.mirrors()
+    }
+
     /// The stage's work for the mirror: [`Stage::record`] under the
     /// mirrored view `view`, whose winding is reversed (the camera's basis
     /// is mirrored), so a stage draws with its cull's winding turned.
