@@ -23,6 +23,9 @@ use tags::effects::{Ctx, EffectTag};
 pub(crate) struct Built {
     pub definition: Definition,
     pub sprites: Vec<Sprite>,
+    /// The bitmap's sprites as the guest holds them, for a draw that moves
+    /// them (`native_render::sprite_stack`).
+    pub sheet: Option<Sheet>,
 }
 
 /// The systems built this map, by tag: the definition `[draw]` and the
@@ -117,6 +120,30 @@ pub(crate) fn sheet(m: &dyn GuestMemory, bitmap: u32) -> Result<Option<Sheet>, &
     Ok(Some(Sheet { sequences }))
 }
 
+/// The image (`+0` of each sprite) every sprite of the bitmap at `bitmap`
+/// sits on, in the shape of [`sheet`]'s sequences; empty unless it is a
+/// sprites bitmap.
+pub(crate) fn sprite_pages(m: &dyn GuestMemory, bitmap: u32) -> Result<Vec<Vec<u16>>, &'static str> {
+    let unread = |_| "bitmap_unread";
+    if bitmap == 0 || m.u16(bitmap).map_err(unread)? != pd::SPRITES {
+        return Ok(Vec::new());
+    }
+    let (count, at) = (m.u32(bitmap + 0x3c).map_err(unread)?, m.u32(bitmap + 0x40).map_err(unread)?);
+    if count > SEQUENCES {
+        return Err("bitmap_sequences");
+    }
+    let mut out = Vec::with_capacity(count as usize);
+    for s in 0..count {
+        let sequence = at.wrapping_add(s * 0x3c);
+        let (n, sprites) = (m.u32(sequence + 0x34).map_err(unread)?, m.u32(sequence + 0x38).map_err(unread)?);
+        if n > SPRITES {
+            return Err("bitmap_sprites");
+        }
+        out.push((0..n).map(|k| m.u16(sprites.wrapping_add(k * 0x20)).map_err(unread)).collect::<Result<Vec<_>, _>>()?);
+    }
+    Ok(out)
+}
+
 /// `key`'s system from its tag and bitmap in guest memory, with the
 /// image's rotation scale and spin and the engine's function tables.
 pub(crate) fn build(m: &dyn GuestMemory, key: &Key) -> Result<Built, &'static str> {
@@ -129,7 +156,7 @@ pub(crate) fn build(m: &dyn GuestMemory, key: &Key) -> Result<Built, &'static st
         tables: Tables::engine(),
     };
     let definition = pd::definition(&tag, sheet.as_ref(), &image).map_err(|r| r.name())?;
-    Ok(Built { definition, sprites: sheet.map(|s| s.sprites()).unwrap_or_default() })
+    Ok(Built { definition, sprites: sheet.as_ref().map(|s| s.sprites()).unwrap_or_default(), sheet })
 }
 
 #[cfg(test)]
@@ -190,6 +217,9 @@ mod tests {
         assert_eq!(s.sequences.len(), 1);
         assert_eq!(s.sequences[0][0].window, [0.0, 0.5, 0.25, 0.75]);
         assert_eq!(s.sequences[0][0].registration, [0.5, 0.5]);
+        // The image the sprite sits on is its first word.
+        m.set_u16(0x3000, 1).unwrap();
+        assert_eq!(sprite_pages(&m, BITMAP), Ok(vec![vec![1]]));
         // A count past the bound is a bad read.
         m.set_u32(BITMAP + 0x3c, SEQUENCES + 1).unwrap();
         assert_eq!(sheet(&m, BITMAP).err(), Some("bitmap_sequences"));

@@ -20,6 +20,7 @@ use std::sync::{Arc, Mutex, OnceLock};
 
 use guest_layout::memory::GuestMemory;
 use native_render::particle_compute::Blend;
+use native_render::particle_definition::Sheet;
 use native_render::particle_mirror::{self as nm, Key};
 use native_render::particle_set::{self, Origin, Set, SpriteBitmap, System};
 use native_render::particle_system::{Definition, Look, Sprite, orientation};
@@ -292,6 +293,39 @@ fn map_name(m: &dyn GuestMemory) -> Result<String, &'static str> {
     if name.is_empty() { Err("map_name") } else { Ok(name) }
 }
 
+/// A sprites bitmap whose sprites sit on more than one image, as one image
+/// and its sprites moved onto it (`native_render::sprite_stack`): the draw
+/// binds a single image and the callback never reads a sprite's own, so
+/// each sprite on another image drew a patch of the bound one. `None` when
+/// the sprites share one image (or there is no sheet): the bound image is
+/// theirs.
+fn stacked<R: std::io::Read + std::io::Seek>(
+    o: &mut Opened<R>,
+    id: map::TagId,
+    sheet: Option<Sheet>,
+    pages: &[Vec<u16>],
+) -> Result<Option<(Arc<SpriteBitmap>, Vec<Sprite>)>, &'static str> {
+    let Some(mut sheet) = sheet else { return Ok(None) };
+    let mut used: Vec<u16> = pages.iter().flatten().copied().collect();
+    used.sort_unstable();
+    used.dedup();
+    if used.len() < 2 {
+        return Ok(None);
+    }
+    let mut images = Vec::with_capacity(used.len());
+    for &page in &used {
+        let image = crate::native_world_glue::decode_image(&mut o.map, &mut o.files, id, usize::from(page))
+            .ok_or("bitmap_decode")?;
+        images.push((page, image));
+    }
+    let sizes: Vec<(u16, [u32; 2])> = images.iter().map(|(p, i)| (*p, [i.width, i.height])).collect();
+    let stack = native_render::sprite_stack::stack(&sizes).ok_or("bitmap_stack")?;
+    let refs: Vec<(u16, &native_render::gpu::Image)> = images.iter().map(|(p, i)| (*p, i)).collect();
+    let image = stack.compose(&refs).ok_or("bitmap_stack")?;
+    sheet.restack(pages, &stack);
+    Ok(Some((Arc::new(SpriteBitmap { tag: id.0, image }), sheet.sprites())))
+}
+
 /// `key`'s system from guest memory and the opened map: the one
 /// acceptance of a particle system, the walk's host's and the render
 /// census's (`render_census`).
@@ -332,17 +366,25 @@ pub(crate) fn admit<R: std::io::Read + std::io::Seek>(
         .find(|t| t.group == map::FourCC(*b"bitm") && t.location.is_some_and(|l| l.address == key.bitmap))
         .map(|t| t.id)
         .ok_or("bitmap_tag")?;
-    let bitmap = match o.bitmaps.get(&(id.0, page)) {
-        Some(b) => Arc::clone(b),
-        None => {
-            let image = crate::native_world_glue::decode_image(&mut o.map, &mut o.files, id, page.max(0) as usize)
-                .ok_or("bitmap_decode")?;
-            let b = Arc::new(SpriteBitmap { tag: id.0, image });
-            o.bitmaps.insert((id.0, page), Arc::clone(&b));
-            b
+    let pages = mirror_host::sprite_pages(m, key.bitmap)?;
+    let mut sprites = built.sprites;
+    let bitmap = match stacked(o, id, built.sheet, &pages)? {
+        Some((bitmap, stacked)) => {
+            sprites = stacked;
+            bitmap
         }
+        None => match o.bitmaps.get(&(id.0, page)) {
+            Some(b) => Arc::clone(b),
+            None => {
+                let image = crate::native_world_glue::decode_image(&mut o.map, &mut o.files, id, page.max(0) as usize)
+                    .ok_or("bitmap_decode")?;
+                let b = Arc::new(SpriteBitmap { tag: id.0, image });
+                o.bitmaps.insert((id.0, page), Arc::clone(&b));
+                b
+            }
+        },
     };
-    Ok(Part { definition, sprites: built.sprites, blend: template.blend, bitmap, origin })
+    Ok(Part { definition, sprites, blend: template.blend, bitmap, origin })
 }
 
 impl Systems {

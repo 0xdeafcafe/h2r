@@ -135,6 +135,22 @@ fn accelerate_raises_by_the_acceleration_and_brakes_by_the_deceleration() {
 }
 
 #[test]
+fn a_speed_ramp_with_no_deceleration_never_leaves_zero_as_0x80c10_does() {
+    // From 0 the raise is `deceleration + 0` once `-deceleration` is not
+    // below the value (`-0 < 0` is false): a vehicle whose deceleration
+    // word is 0 keeps its speed word at 0 whatever the throttle.
+    let w = Words { max: 1.0, min: 1.0, acceleration: 0.1, deceleration: 0.0 };
+    let mut v = 0.0;
+    for _ in 0..10 {
+        ramp::toward(&mut v, &w, 1.0, 1.0);
+    }
+    assert_eq!(v, 0.0);
+    let ok = Words { deceleration: 0.2, ..w };
+    ramp::toward(&mut v, &ok, 1.0, 1.0);
+    assert_eq!(v, 0.1);
+}
+
+#[test]
 fn toward_reaches_the_target_and_stops_on_it() {
     let mut v = 0.0;
     assert!(!ramp::toward(&mut v, &RATE, 0.25, 1.0));

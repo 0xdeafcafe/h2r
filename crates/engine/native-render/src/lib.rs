@@ -197,6 +197,7 @@ pub mod particle_material;
 pub mod particle_mirror;
 #[cfg(feature = "gpu")]
 pub mod particle_set;
+pub mod sprite_stack;
 #[cfg(feature = "gpu")]
 pub mod particle_ranges;
 #[cfg(feature = "gpu")]
