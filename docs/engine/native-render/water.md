@@ -149,8 +149,8 @@ flowchart LR
 | `Stamp` | position, radius, strength, pattern slice, ring cycles, life, spread: the neutral input; `Ripples::spawn` |
 | `Particles` | the live stamps, a ring that drops its oldest past `MAX_PARTICLES`; aged by real frame time (`Ripples::frame`, at most `MAX_FRAME_DT`); retail's memexport spawn and update are this CPU copy (**S**) |
 | Stamp pass | each particle a quad in the camera-centred window (`ripple_uv`: `d / sqrt(|d|)`, shared WGSL with the water), `x = (pattern.r - 0.5) * amplitude` times a ring cosine, `y` a window weight, summed additively (`stamp_texel`) |
-| Step pass | `step_texel`: height, slopes by one-texel differences, weight, each 0.5-biased, edge mask 0.497 |
-| Water read | slope added (gain 6, buffer v to the frame's x), the slope divisor's floor becomes `1 + sx + sy` in 0.3 to 2.1, foam `max(foam, weight)`, vertex lift `0.1 h min(10 bank + 0.1, 1)` with the chop divided by `1 + 3 |h|` |
+| Step pass | `step_texel`: height, slopes by one-texel differences, weight (the additive sum of overlapping stamps, clamped to 0 to 1), each 0.5-biased, edge mask 0.497 |
+| Water read | slope added (gain 6, buffer v to the frame's x), the slope divisor's floor becomes `1 + sx + sy` in 0.3 to 2.1, foam `clamp(max(foam, weight), 0, 1)`, vertex lift `0.1 h min(10 bank + 0.1, 1)` with the chop divided by `1 + 3 |h|` |
 | Off | the window block's `w` is 0 with no live particle; every read sits behind it and the neutral values add nothing, so the output is the water without ripples |
 
 Bindings: group 0 from `gpu::RIPPLE_BINDING` (window block, slope buffer, sampler). The pattern is the pack's `water_ripples` array; without it the buffers exist and no ripple starts.
