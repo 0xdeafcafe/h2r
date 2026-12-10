@@ -343,6 +343,12 @@ pub fn tick(
         jet_markers: jet.to_vec(),
     };
     reconcile::note_throttle(h1o.handle, input.control.throttle);
+    if let Some(v) = read.vehicle.as_ref() {
+        reconcile::note_words(
+            h1o.handle,
+            [v.maximum_forward_speed, v.maximum_reverse_speed, v.speed_acceleration, v.speed_deceleration],
+        );
+    }
     let outcome = run(h1o, read, &input, world);
     if let Outcome::Ran(_) = outcome {
         publish(h1o, read);
@@ -397,6 +403,10 @@ fn report(store: &dyn std::any::Any, handle: u32) -> Option<Vec<(&'static str, s
             ("rest_hover", Int(i64::from(n.rest.hover))),
             ("rest_v2", Float(f64::from(n.rest.v2))),
             ("rest_w2", Float(f64::from(n.rest.w2))),
+            ("speed_max_forward", Float(f64::from(n.speed_words[0]))),
+            ("speed_max_reverse", Float(f64::from(n.speed_words[1]))),
+            ("speed_acceleration", Float(f64::from(n.speed_words[2]))),
+            ("speed_deceleration", Float(f64::from(n.speed_words[3]))),
             ("throttle_forward", Float(f64::from(n.throttle[0]))),
             ("throttle_left", Float(f64::from(n.throttle[1]))),
         ]);

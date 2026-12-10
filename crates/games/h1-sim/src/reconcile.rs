@@ -123,6 +123,11 @@ pub struct Noted {
     pub rest: Rest,
     /// The driver's throttle (forward, left) the last tick's step read.
     pub throttle: [f32; 2],
+    /// The vehicle's speed ramp words the step read: `vehi +0x2f8`,
+    /// `+0x2fc`, `+0x300`, `+0x304` (forward and reverse maximum, the
+    /// acceleration, the deceleration). A ramp whose deceleration is 0
+    /// never leaves 0 (`0x80c10`).
+    pub speed_words: [f32; 4],
 }
 
 /// The inputs of the rest test of `0x81b90` (`object_flags`): the vehicle
@@ -140,6 +145,11 @@ pub struct Rest {
     pub hover: u32,
     pub v2: f32,
     pub w2: f32,
+}
+
+/// Notes the speed words the step read for `handle`.
+pub fn note_words(handle: u32, words: [f32; 4]) {
+    with_notes(|t| t.entry(handle).or_default().speed_words = words);
 }
 
 /// Notes the throttle the step read for `handle`.
@@ -271,7 +281,7 @@ mod tests {
         note(h, Reconciled::Adopted, Some([0.0, 0.0, 0.2]));
         assert_eq!(
             noted(h),
-            Some(Noted { kept: 1, adopted: 1, last: Some(Reconciled::Adopted), gap: [0.0, 0.0, 0.2], rest: Rest::default(), throttle: [0.0; 2] })
+            Some(Noted { kept: 1, adopted: 1, last: Some(Reconciled::Adopted), gap: [0.0, 0.0, 0.2], rest: Rest::default(), throttle: [0.0; 2], speed_words: [0.0; 4] })
         );
         let rest = Rest { points: 4, slow: 4, ground: 3, foreign: 0, hover: 0, v2: 1e-6, w2: 0.0 };
         note_rest(h, rest);
