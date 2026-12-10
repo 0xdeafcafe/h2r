@@ -890,8 +890,10 @@ mod tests {
         more.push_line([0.0; 3], [1.0; 3], [1.0; 4]);
         more.append_lines(&batch.lines, &batch.widths);
         assert_eq!(more.lines.len(), 8);
-        assert_eq!(more.line_width(2), DEFAULT_LINE_WIDTH);
-        assert_eq!(more.line_width(2 + 1), 3.0);
+        // More's own line, then the batch's: its wide one is line 1 + 1.
+        assert_eq!(more.line_width(1), DEFAULT_LINE_WIDTH);
+        assert_eq!(more.line_width(1 + 1), 3.0);
+        assert_eq!(more.line_width(3), DEFAULT_LINE_WIDTH);
     }
 
     #[test]
