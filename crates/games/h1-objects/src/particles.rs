@@ -470,11 +470,14 @@ pub const PRT3_DIES_AT_REST: i64 = 0x200;
 pub struct PartLook {
     pub size: [f32; 2],
     pub dies_at_rest: bool,
+    /// The alpha over the particle's life (see "Particle fade"); `None` is
+    /// the constant 1.
+    pub fade: Option<AlphaFade>,
 }
 
 impl Default for PartLook {
     fn default() -> Self {
-        Self { size: [1.0; 2], dies_at_rest: false }
+        Self { size: [1.0; 2], dies_at_rest: false, fade: None }
     }
 }
 
@@ -489,6 +492,9 @@ pub struct H1PartDraw {
     /// `+0xa8`: one over the longest side in pixels of the particle's
     /// largest sprite (`0x0005a27d`).
     pub pixel_scale: f32,
+    /// `+0x40`, `+0x44` fade-in and fade-out times, seconds
+    /// (`0x0005a2ba`).
+    pub fade: [f32; 2],
 }
 
 impl H1PartDraw {
@@ -499,6 +505,7 @@ impl H1PartDraw {
             flags: u32::from_le_bytes(b[0..4].try_into().expect("4")),
             radius_animation: [f(0x74), f(0x78)],
             pixel_scale: f(0xa8),
+            fade: [f(0x40), f(0x44)],
         })
     }
 
@@ -509,8 +516,61 @@ impl H1PartDraw {
         PartLook {
             size: radius_scale(self.radius_animation, life, mid(lifespan)).map(|s| s * sprite),
             dies_at_rest: self.flags & PART_DIES_AT_REST != 0,
+            fade: alpha_fade(self.fade, life, mid(lifespan)),
         }
     }
+}
+
+/// The alpha of a particle over its life as piecewise-linear points: up to
+/// four `(age over life, alpha)` pairs, in order, the last at 1.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct AlphaFade {
+    pub points: [[f32; 2]; 4],
+    /// How many of `points` are used.
+    pub len: usize,
+}
+
+/// A `part`'s fade as the alpha its sprite is drawn at (`0x0005a2ba`): the
+/// age over the fade-in time while the age is under it, times the time left
+/// (the particle's lifespan less its age) over the fade-out time while that
+/// is under it. A time of 0 does not fade. `life` is the seconds the emitter
+/// gives the particle (it may be cut short of `lifespan`), `lifespan` the
+/// particle's own. `None` when neither time fades. The product of an
+/// overlapping fade-in and fade-out is joined by straight lines between its
+/// breakpoints (D).
+pub fn alpha_fade(fade: [f32; 2], life: f32, lifespan: f32) -> Option<AlphaFade> {
+    let [fade_in, fade_out] = fade;
+    if !(fade_in > 0.0 || fade_out > 0.0) {
+        return None;
+    }
+    let life = if life.is_finite() && life > 0.0 { life } else { lifespan };
+    if !(life > 0.0) {
+        return None;
+    }
+    let alpha = |age: f32| {
+        let mut a = 1.0f32;
+        if fade_in > 0.0 && age < fade_in {
+            a = age / fade_in;
+        }
+        let left = lifespan - age;
+        if fade_out > 0.0 && left < fade_out {
+            a *= left / fade_out;
+        }
+        a.clamp(0.0, 1.0)
+    };
+    let mut ages = vec![0.0, life];
+    for knee in [fade_in, lifespan - fade_out] {
+        if knee > 0.0 && knee < life {
+            ages.push(knee);
+        }
+    }
+    ages.sort_by(f32::total_cmp);
+    ages.dedup();
+    let mut points = [[1.0, 0.0]; 4];
+    for (k, age) in ages.iter().enumerate() {
+        points[k] = [age / life, alpha(*age)];
+    }
+    Some(AlphaFade { points, len: ages.len() })
 }
 
 /// The share of the particle's size its drawn sprite spans (see "Particle
@@ -656,6 +716,12 @@ pub(crate) fn particle_with_mask(
         ("size", look.size[0], None), ("rotation", 0.0, None), ("frame", 0.0, None),
     ] {
         constant_property(&mut r, field, scalar, colour)?;
+    }
+    if let Some(fade) = look.fade {
+        // The fade over the particle's life (see "Particle fade"): input 0
+        // is its age over its life, through a linear key function.
+        set(&mut r, "alpha.input", Val::Int(0))?;
+        set(&mut r, "alpha.function", Val::Data(fade_curve(&fade)?))?;
     }
     if look.size[0] != look.size[1] {
         // The radius animation over the particle's life (see "Particle
@@ -988,6 +1054,36 @@ pub fn life_ramp(range: [f32; 2]) -> Vec<u8> {
         payload: Vec::new(),
     }
     .to_bytes()
+}
+
+/// The function blob of a fade (type 5, linear key): its first point's alpha,
+/// then the three ramps to the next points, over input 0 to 1, unmapped
+/// (range 0 to 1).
+pub fn fade_curve(fade: &AlphaFade) -> Result<Vec<u8>> {
+    use tags::effects::function::{Function, FunctionType, Key, Set};
+    let at = |k: usize| fade.points[k.min(fade.len - 1)];
+    let keys = [0, 1, 2].map(|k| {
+        let ([t0, v0], [t1, v1]) = (at(k), at(k + 1));
+        if k + 1 < fade.len && t1 > t0 {
+            Key { value: v1 - v0, position: t0, inverse_span: 1.0 / (t1 - t0) }
+        } else {
+            Key { value: 0.0, position: 1.0, inverse_span: 1.0 }
+        }
+    });
+    let base = Function {
+        kind: FunctionType::Identity,
+        flags: 0,
+        sub_types: [0; 2],
+        range: [0.0, 1.0],
+        unknown_0c: [0; 8],
+        payload: Vec::new(),
+    };
+    let mut f = base.with_kind(FunctionType::LinearKey).map_err(|e| Error::Invalid(e.to_string()))?;
+    for i in 0..2 {
+        f.write_set(i, &Set::LinearKey { base: at(0)[1], keys })
+            .map_err(|e| Error::Invalid(e.to_string()))?;
+    }
+    Ok(f.to_bytes())
 }
 
 /// Halo 1's tint midpoint as a packed colour (alpha 0xff, the alpha is the
@@ -2154,15 +2250,15 @@ mod look_tests {
     /// (1..0.6, the Scorpion cannon's `flash` large) ends at its end value.
     #[test]
     fn the_radius_animation_is_the_size_over_the_life() {
-        let bolts = H1PartDraw { flags: 0xe05, radius_animation: [1.0, 1.5], pixel_scale: 1.0 / 98.0 };
+        let bolts = H1PartDraw { flags: 0xe05, radius_animation: [1.0, 1.5], pixel_scale: 1.0 / 98.0, fade: [0.0; 2] };
         let look = bolts.look(1.0 / 30.0, [1.0; 2], 1.0);
         assert!(close(look.size[0], 1.0) && close(look.size[1], 1.0 + 0.5 / 30.0), "{look:?}");
         assert!(!look.dies_at_rest);
-        let bubbles = H1PartDraw { flags: 0x310, radius_animation: [1.0; 2], pixel_scale: 0.0 };
-        assert_eq!(bubbles.look(4.0, [4.0; 2], 1.0), PartLook { size: [1.0; 2], dies_at_rest: true });
+        let bubbles = H1PartDraw { flags: 0x310, radius_animation: [1.0; 2], pixel_scale: 0.0, fade: [0.0; 2] };
+        assert_eq!(bubbles.look(4.0, [4.0; 2], 1.0), PartLook { size: [1.0; 2], dies_at_rest: true, fade: None });
         assert_eq!(radius_scale([1.0, 0.6], 2.0, 2.0), [1.0, 0.6]);
         assert_eq!(radius_scale([1.0, 0.6], 2.0, 0.0), [1.0, 0.6]);
-        let flash = H1PartDraw { flags: 0, radius_animation: [1.0, 0.6], pixel_scale: 0.0 };
+        let flash = H1PartDraw { flags: 0, radius_animation: [1.0, 0.6], pixel_scale: 0.0, fade: [0.0; 2] };
         let half = flash.look(0.5, [1.0; 2], 0.375);
         assert!(close(half.size[0], 0.375) && close(half.size[1], 0.375 * 0.8), "{half:?}");
     }
@@ -2175,7 +2271,7 @@ mod look_tests {
     fn a_prt3_carries_its_size_over_life_and_death_at_rest() {
         let d = def(b"prt3").unwrap();
         let p = h1_part(0x310, [4.0; 2]);
-        let look = PartLook { size: [0.375, 0.3], dies_at_rest: true };
+        let look = PartLook { size: [0.375, 0.3], dies_at_rest: true, fade: None };
         let built = particle_with_mask(&p, &shader(), None, None, 0, None, None, look).unwrap();
         let r = defs::from_built(d, &built).unwrap();
         let Some(Val::Int(flags)) = r.at("flags") else { panic!("flags") };
@@ -2191,6 +2287,56 @@ mod look_tests {
         assert_eq!(*flags & PRT3_DIES_AT_REST, 0);
         let Some(Val::Data(b)) = r.at("size.function") else { panic!("size") };
         assert_eq!(Function::parse(b).unwrap().kind, FunctionType::Constant);
+    }
+
+    /// V (Halo 1 a10): `smoke impact` (the assault rifle's `impact stone`,
+    /// 8 to 12 a hit) has lifespan 1..2, fade-in 0 and fade-out 3.5: the time
+    /// left is always under the fade-out, so it starts at 1.5 / 3.5 and
+    /// falls in a line to nothing at its end, instead of full alpha for
+    /// its whole life.
+    #[test]
+    fn smoke_impact_fades_out_over_its_whole_life() {
+        let smoke = H1PartDraw { flags: 0xb4, radius_animation: [1.0; 2], pixel_scale: 0.02439, fade: [0.0, 3.5] };
+        let fade = smoke.look(1.5, [1.0, 2.0], 1.0).fade.expect("fades");
+        assert_eq!(fade.len, 2);
+        assert!(close(fade.points[0][0], 0.0) && close(fade.points[0][1], 1.5 / 3.5), "{fade:?}");
+        assert!(close(fade.points[1][0], 1.0) && close(fade.points[1][1], 0.0), "{fade:?}");
+        // Cut short of its lifespan, it ends part way, as in Halo 1.
+        let cut = smoke.look(1.0, [1.0, 2.0], 1.0).fade.expect("fades");
+        assert!(close(cut.points[1][1], 0.5 / 3.5), "{cut:?}");
+        // No fade times, no fade.
+        let still = H1PartDraw { fade: [0.0; 2], ..smoke };
+        assert_eq!(still.look(1.5, [1.0, 2.0], 1.0).fade, None);
+    }
+
+    /// A fade-in then a fade-out is three ramps: 0 up over the fade-in,
+    /// flat, down over the fade-out.
+    #[test]
+    fn a_fade_in_and_out_have_a_flat_between() {
+        let fade = alpha_fade([0.5, 1.0], 4.0, 4.0).expect("fades");
+        assert_eq!(fade.len, 4);
+        let at = |k: usize| fade.points[k];
+        assert!(close(at(0)[1], 0.0) && close(at(1)[0], 0.125) && close(at(1)[1], 1.0));
+        assert!(close(at(2)[0], 0.75) && close(at(2)[1], 1.0) && close(at(3)[1], 0.0));
+    }
+
+    /// The `prt3` carries the fade: alpha reads input 0 through a linear
+    /// key that evaluates to the fade.
+    #[test]
+    fn a_prt3_carries_its_fade() {
+        let d = def(b"prt3").unwrap();
+        let p = h1_part(0xb4, [1.0, 2.0]);
+        let fade = alpha_fade([0.0, 3.5], 1.5, 1.5);
+        let look = PartLook { fade, ..PartLook::default() };
+        let built = particle_with_mask(&p, &shader(), None, None, 0, None, None, look).unwrap();
+        let r = defs::from_built(d, &built).unwrap();
+        assert_eq!(r.at("alpha.input"), Some(&Val::Int(0)));
+        let Some(Val::Data(b)) = r.at("alpha.function") else { panic!("alpha") };
+        let f = Function::parse(b).unwrap();
+        assert_eq!(f.kind, FunctionType::LinearKey);
+        assert!(close(f.evaluate(0.0, 0.0), 1.5 / 3.5));
+        assert!(close(f.evaluate(0.5, 0.0), 0.75 / 3.5));
+        assert!(close(f.evaluate(1.0, 0.0), 0.0));
     }
 
     /// The assault rifle's `fire bullet` makes its `bubbles` only in water

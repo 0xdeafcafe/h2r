@@ -268,7 +268,7 @@ impl Converter<'_> {
         };
         let collision = effect(self, p.collision_effect, &mut rep)?;
         let death = effect(self, p.death_effect, &mut rep)?;
-        rep.no_home.push("Lifespan, fade times, radius, frame animation, physics, contact deterioration, minimum size and fade sizes belong to the emitter; the radius animation is the size over the life".into());
+        rep.no_home.push("Lifespan, radius, frame animation, physics, contact deterioration, minimum size and fade sizes belong to the emitter; the radius animation is the size over the life".into());
         if rebuilt.is_none() {
             rep.no_home
                 .push("Particle secondary map is not carried".into());
@@ -433,7 +433,7 @@ impl Converter<'_> {
             return Ok(root);
         }
         rep.no_home.push(format!(
-            "{made} particles and particle-system states as particle systems (count, lifespan cut to the sprite animation, speed, cone, size and its animation over the life, first-sprite size, tint, alpha, orientation, direction, offset, environment, death at rest and point physics; distribution radius, angular velocity, sprite animation, minimum and fade sizes and state sequences not carried)"
+            "{made} particles and particle-system states as particle systems (count, lifespan cut to the sprite animation, speed, cone, size and its animation over the life, fade-in and fade-out, first-sprite size, tint, alpha, orientation, direction, offset, environment, death at rest and point physics; distribution radius, angular velocity, sprite animation, minimum and fade sizes and state sequences not carried)"
         ));
         r.set("events", tags::defs::Val::Block(evs)).map_err(inv)?;
         tags::defs::to_built(d, &r, &mut |_| None).map_err(inv)
