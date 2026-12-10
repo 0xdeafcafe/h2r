@@ -95,7 +95,8 @@ player:
   campaign:    { group: bipd, path: 'halo1\characters\cyborg\cyborg' }
   arms:        { group: mode, path: 'halo1\characters\cyborg\fp\fp' }   # optional
   elite:                      # optional: representation element 3, a profile that picks the Elite
-    unit: { group: bipd, path: 'objects\characters\elite\elite_mp' }   # may lie outside prefix
+    hud: donor              # optional: the unit has no HUD, the kind donor's is its own
+    unit: { group: bipd, path: 'halo1\characters\elite\elite' }   # may lie outside prefix
     arms: { group: mode, path: 'halo1\characters\elite\fp\fp' }
 roles:
   weapon.rifle.automatic: { group: weap, path: 'halo1\weapons\assault rifle\assault rifle' }

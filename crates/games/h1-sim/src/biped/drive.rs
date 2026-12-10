@@ -371,7 +371,13 @@ pub fn block(
     }
     if flies {
         flying(&mut m, b, tag, k);
-    } else if def.flags & tag_flag::PLAYER_PHYSICS != 0 && b.frame.animation_turn != 0x1c {
+    } else if (def.flags & tag_flag::PLAYER_PHYSICS != 0 || b.frame.player != u32::MAX)
+        && b.frame.animation_turn != 0x1c
+    {
+        // A biped a player drives takes the player's speeds whether or not
+        // its tag has the bit. Halo 1 only lets a player drive the cyborg,
+        // which has it, so retail is unchanged; the sandbox's Elite is an
+        // AI biped with a player in it (docs/games/h1/physics.md).
         player(&mut m, b, globals, k);
     } else if b.state.flags & (flag::AIRBORNE | flag::SECOND) == 0 {
         // `0x4c2ef`: the root motion is the velocity, with no limit.

@@ -231,6 +231,47 @@ fn rung_4_fills_a_borrowed_elite_from_the_kind_donor() {
     assert!(resolve(&r, &t, false).unwrap().iter().all(|s| s.object != elite));
 }
 
+/// `dd`: an Elite of its own, a body made for AI that carries no HUD
+/// (`hud: donor`), in a sandbox at home on the HUD axis.
+const DD: &str = r"
+sandbox: dd
+name: D
+prefix: 'd\'
+health: halo1
+hud: halo1
+player:
+  multiplayer: { group: bipd, path: 'd\mp' }
+  campaign:    { group: bipd, path: 'd\camp' }
+  elite:
+    hud: donor
+    unit: { group: bipd, path: 'd\elite' }
+    arms: { group: mode, path: 'd\efp' }
+donors:
+  unit: player.multiplayer
+";
+
+/// An Elite of the axis's own sandbox that says its HUD is the donor's
+/// takes the kind donor's, not its own; the same row without the word is
+/// its own.
+#[test]
+fn an_elite_with_a_donor_hud_takes_the_kind_donors() {
+    let mut r = set_of(&[("dd.sandbox.yaml", DD)]);
+    let elite = k("bipd", r"d\elite");
+    let st = steps(&mut r, None, "dd");
+    let s = step(&st, "unit.hud", &elite);
+    assert_eq!((s.rung, s.role.as_str(), s.donor.clone()), (Rung::Donor, "player.elite", Some(k("bipd", r"d\mp"))));
+    // The player units are their own.
+    assert_eq!(step(&st, "unit.hud", &k("bipd", r"d\mp")).rung, Rung::Own);
+    // Without the word the Elite is its own, as before.
+    let plain = DD.replace("    hud: donor\n", "");
+    let mut r = set_of(&[("dd.sandbox.yaml", &plain)]);
+    let st = steps(&mut r, None, "dd");
+    assert_eq!(step(&st, "unit.hud", &elite).rung, Rung::Own);
+    // Out of multiplayer the Elite is no subject.
+    let t = r.get("dd").unwrap().clone();
+    assert!(resolve(&r, &t, false).unwrap().iter().all(|s| s.object != elite));
+}
+
 /// Rung 5: a bound facet is never copied.
 #[test]
 fn rung_5_keeps_a_bound_facet() {

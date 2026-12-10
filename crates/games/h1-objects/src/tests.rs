@@ -1732,6 +1732,26 @@ fn rebuilt_biped_uses_source_shapes_tracks_weapons_and_hud() {
         assert!(close(f(&format!("{p}.translation+0x8")), 0.2 * k));
         assert_eq!(f(&format!("{p}.unknown_3c")), 0.0, "the child pointer");
     }
+    // Halo 1's Elite model names its hands `... hand elite`: the unit holds
+    // its weapon there, and a model with the plain name keeps that one.
+    for (markers, right, left) in [
+        (&["head", "left hand elite", "right hand elite"][..], Some("right hand elite"), Some("left hand elite")),
+        (&["head", "right hand", "left hand elite"][..], Some("right hand"), Some("left hand elite")),
+        (&["head", "body"][..], None, None),
+    ] {
+        let parts = BipedParts {
+            markers: markers.iter().map(|m| (*m).into()).collect(),
+            ..Default::default()
+        };
+        let root = crate::rebuild::biped(&unit, Some(hlmt), &[], &parts).unwrap();
+        let r = defs::from_built(d, &root).unwrap();
+        let text = |p: &str| match r.at(p) {
+            Some(Val::String(defs::Str::Text(t))) => Some(t.clone()),
+            _ => None,
+        };
+        assert_eq!(text("unit.right_hand_node").as_deref(), right, "{markers:?}");
+        assert_eq!(text("unit.left_hand_node").as_deref(), left, "{markers:?}");
+    }
 }
 
 #[test]
@@ -4430,4 +4450,91 @@ fn a_vehicles_pose_words_are_halo_1s() {
     for &(field, _, _) in VEHI_POSE_WORDS {
         assert_eq!(short.bytes(field, 4), fresh.bytes(field, 4), "{field}");
     }
+}
+
+/// Halo 1's warthog seats as the PC map holds them (V: `vehicles\warthog\mp_warthog`,
+/// `+0x2e4`): driver `0x14` (driver, third person camera; two tracks, no
+/// camera marker), passenger `0x60` (allows weapons, bit 6; `camera
+/// rider`), gunner `0x198` (gunner, third person camera, first person
+/// camera slaved to the gun, vehicle communication animations; `camera
+/// gunner`).
+fn warthog_seats() -> Vec<crate::h1::Seat> {
+    let seat = |flags, label: &str, marker: &str, camera: &str, tracks: usize| crate::h1::Seat {
+        flags,
+        camera_angles: [0; 5],
+        rates: [0; 2],
+        label: label.into(),
+        marker: marker.into(),
+        camera_marker: camera.into(),
+        camera_tracks: (0..tracks).map(|i| h1_map::TagId(0xe000_0000 + i as u32)).collect(),
+    };
+    vec![
+        seat(0x14, "W-driver", "driver", "", 2),
+        seat(0x60, "W-passenger", "passenger", "camera rider", 1),
+        seat(0x198, "W-gunner", "gunner", "camera gunner", 1),
+    ]
+}
+
+/// Only Halo 1's gunner seat fires the warthog's gun: the converted
+/// seats keep Halo 1's bits whatever role word a counterpart held, and
+/// neither the driver nor the passenger comes out a gunner (bit 3 or the
+/// player gunner bit 18). The driver keeps the third-person camera bit,
+/// which is what makes Halo 2 install its chase camera.
+#[test]
+fn the_warthog_s_seats_keep_halo_1_s_gunner_and_camera_bits() {
+    use crate::rebuild::{SEAT_DRIVER, SEAT_GUNNER, SEAT_PLAYER_GUNNER, SEAT_THIRD_PERSON, seat_flags};
+    // The retail Halo 2 warthog driver's role word carried bit 18.
+    for role in [0, 0x48014] {
+        let f: Vec<u32> = warthog_seats().iter().map(|s| seat_flags(s.flags, role)).collect();
+        let (d, p, g) = (f[0], f[1], f[2]);
+        assert_eq!(d & (SEAT_GUNNER | SEAT_PLAYER_GUNNER), 0, "driver {d:#x}");
+        assert_eq!(p & (SEAT_GUNNER | SEAT_PLAYER_GUNNER | SEAT_DRIVER), 0, "passenger {p:#x}");
+        assert_ne!(d & SEAT_DRIVER, 0);
+        assert_ne!(d & SEAT_THIRD_PERSON, 0, "the driver's chase camera");
+        assert_eq!(p & SEAT_THIRD_PERSON, 0, "the passenger rides in first person");
+        assert_ne!(g & SEAT_GUNNER, 0);
+        assert_eq!(g & SEAT_DRIVER, 0);
+        assert_ne!(g & SEAT_THIRD_PERSON, 0);
+    }
+}
+
+/// The warthog with every marker on its model and a track per seat leaves
+/// nothing to log; the same seats on a model without the markers, or with
+/// no track on the driver, each log a line, and a gun no seat fires logs
+/// once.
+#[test]
+fn seat_gaps_name_what_the_seats_leave_to_defaults() {
+    use crate::rebuild::{seat_gaps, seat_names};
+    let seats = warthog_seats();
+    let all: Vec<String> = ["driver", "passenger", "gunner", "camera rider", "camera gunner"]
+        .map(String::from)
+        .to_vec();
+    let names: Vec<_> = seats.iter().map(|s| seat_names(s, &all)).collect();
+    assert!(seat_gaps("warthog", &seats, &names, 1).is_empty());
+
+    // A model with no gunner markers.
+    let bare: Vec<String> = ["driver", "passenger"].map(String::from).to_vec();
+    let names: Vec<_> = seats.iter().map(|s| seat_names(s, &bare)).collect();
+    let gaps = seat_gaps("warthog", &seats, &names, 1);
+    assert_eq!(gaps.len(), 3, "{gaps:?}");
+    assert!(gaps.iter().any(|g| g.contains("seat 1") && g.contains("camera rider")));
+    assert!(gaps.iter().any(|g| g.contains("seat 2") && g.contains("camera gunner")));
+    assert!(gaps.iter().any(|g| g.contains("seat 2") && g.contains("\"gunner\"")));
+
+    // A third-person driver with no track of its own.
+    let mut trackless = warthog_seats();
+    trackless[0].camera_tracks.clear();
+    let names: Vec<_> = trackless.iter().map(|s| seat_names(s, &all)).collect();
+    let gaps = seat_gaps("warthog", &trackless, &names, 1);
+    assert_eq!(gaps.len(), 1, "{gaps:?}");
+    assert!(gaps[0].contains("seat 0") && gaps[0].contains("third-person"), "{gaps:?}");
+
+    // Weapons and no gunner seat: said once, whatever the seat count.
+    let mut passive = warthog_seats();
+    passive[2].flags &= !crate::rebuild::SEAT_GUNNER;
+    let names: Vec<_> = passive.iter().map(|s| seat_names(s, &all)).collect();
+    let gaps = seat_gaps("warthog", &passive, &names, 1);
+    assert_eq!(gaps.len(), 1, "{gaps:?}");
+    assert!(gaps[0].contains("nobody fires"));
+    assert!(seat_gaps("warthog", &passive, &names, 0).is_empty());
 }

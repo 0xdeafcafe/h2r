@@ -50,6 +50,8 @@ the rest run Halo 2's update quietly; under the level's own game each
 vehicle runs the game of its format. A rules override of the model sets the
 vehicles' game too.
 
+A Halo 1 biped moves at the globals' run and sneak speeds (player physics, `bipd` flag bit 1) when its tag has the bit or a player drives it (`h1_sim::biped::drive`). Halo 1 lets a player drive only the cyborg, which has the bit, so retail is unchanged; the Halo 1 sandbox's multiplayer Elite is the campaign Elite biped, which has not, and a player in it runs at the cyborg's speeds ([multiplayer-sandbox.md](multiplayer/multiplayer-sandbox.md), "The Elite").
+
 A Halo 1 weapon, item, projectile or scenery object runs Halo 2's update
 with Halo 1 gravity under `halo1` (see "Gravity").
 

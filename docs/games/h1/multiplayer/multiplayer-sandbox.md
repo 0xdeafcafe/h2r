@@ -23,17 +23,27 @@ checks the datums came out so.
 
 **The Chief is the cyborg (Built, `h1_convert::globals`).** A profile's species byte picks multiplayer representation element 2 (the Chief) or 3 (the Elite) of `matg +0x138`. The sandbox's `player.multiplayer` row makes element 2 the converted cyborg (`globals::set_player_unit` with `Players::MultiplayerChief` in a converter build); `Players::Campaign` does elements 0 and 1. Engine read and disc survey: [reference](notes/2026-12-05-multiplayer-sandbox-reference.md#the-player-is-the-cyborg).
 
-**The Elite (Built: `workspace::sandbox`, the `player.elite` row).** A profile that picks the Elite spawns as Halo 2's own `elite_mp` (element 3) and draws Elite first-person arms skinned to Halo 1's node names. Halo 1 has no player Elite, and Halo 1's AI elite cannot carry the arsenal; Halo 2's can, because a unit holds a weapon only when its graph finds `idle` for the weapon's class and type, trying `any` for each name:
+**The Elite (Built: `workspace::sandbox`, the `player.elite` row).** A profile that picks the Elite spawns as Halo 1's campaign Elite (element 3), the AI biped `halo1\characters\elite\elite`, and draws Elite first-person arms skinned to Halo 1's node names. Halo 1 has no player Elite; the sandbox's row names the campaign one, with Halo 1's render model, collision, animation graph and movement: its `h1mv` entry (named by the biped, `h1_objects::to_store`) runs under `movement: halo1`, and the weapons it holds play Halo 1's elite animations. The biped comes from a campaign import (it is in the store with any Halo 1 campaign level); a store without it drops the Elite by name and element 3 is the cyborg.
 
-| Graph | Halo 1 multiplayer weapons held (`combat`, `idle` and `throw_grenade`) | Halo 1 multiplayer seats with `enter`, `idle`, `exit` |
+What an AI biped needs to be a player's:
+
+- **HUD.** It carries none, so the row says `hud: donor`: the role ladder gives it the multiplayer cyborg's unit HUD (below).
+- **Movement.** Halo 1 moves a player at the globals' run and sneak speeds only for a biped whose tag has the player-physics bit, which only the cyborg has; the AI Elite moves by its animations' root motion. A biped a player drives takes the player's speeds whether or not it has the bit (`h1_sim::biped::drive`, `block`); the cyborg is the only biped Halo 1 lets a player drive, so retail is unchanged.
+- **Hands.** The Elite's model names its hand markers `right hand elite` and `left hand elite`, not the cyborg's `right hand` and `left hand`; the converter writes them in the unit's marker fields when the plain ones are absent (`h1_objects::rebuild::ELITE_HAND_MARKERS`), so the weapon is held in the hand. This applies to every converted Halo 1 Elite.
+- **Camera.** The biped's own eye heights and `head` marker, as Halo 1 wrote them.
+- **Vitality.** `player.elite.vitality` writes 90 body and 60 shield into the Elite model's damage info in a multiplayer build, so an AI Elite placed in the same level has them too.
+
+Gaps (a unit whose graph lacks a mode holds or enters nothing and the lookup misses; not yet checked in a run, see the checks in the report of the change):
+
+| Gap | Why | Where |
 |---|---|---|
-| Halo 2 `elite_mp` (`objects\characters\elite\elite`) | all: `rifle/ar`, `rifle/sg`, `rifle/sr`, `rifle/pr` by `combat:rifle:any`, `pistol/hp`, `pistol/pp`, `pistol/ne` by `combat:pistol:any`, `missile/rl` by `combat:missile:any`; flag and ball as rifle and pistol | all, with the scorpion's riders named Halo 2's way (below) |
-| Halo 1's AI elite (`halo1\characters\elite\elite`) | no `missile` class: no rocket launcher | no `warthog_p`, `scorpion_d`, scorpion riders or `c_turret_ap_d` |
+| Rocket launcher | Halo 1's Elite graph has the classes `pistol`, `rifle`, `sword` and `unarmed`, no `missile` | the `halo1\characters\elite\elite` graph |
+| Warthog passenger, Scorpion driver and riders, `c_turret_ap_d` | the graph names `warthog_d`, `warthog_g`, `ghost_d`, `banshee_d`, `guntower_d`, `wraith_driver`, `s_driver`, `s_gunner`, `s_rider`, `w_rider` only; no `warthog_p`, `scorpion_d`, `scorpion_p_*` | the same graph, [note](notes/2026-12-06-elite-player.md#seats) |
+| Left-hand grip | Halo 1 graphs do not pin the left hand to the weapon; the `left_hand_elite` copy of each weapon's grip (`h1_assets::models::mode::GRIP_MARKERS`) serves Halo 2's Elite and the Halo 2 sandbox | none |
+| Hit areas | the Elite keeps the damage sections its Halo 2 counterpart gave it, not the cyborg's player sections (`biped_hits`) | `h1_objects::convert` |
+| MP-only stores | an import of only multiplayer maps has no campaign Elite; unlike the arms, which a disc donor supplies, the biped is not donated | `elite_hands` |
 
-`elite_mp` also takes the profile's colours and emblem as in Halo 2, since its model and change colours are Halo 2's. Two converter rules make Halo 1's objects fit it:
-
-- **Grips.** The Elite's rifle classes pin the left hand to the weapon's `left_hand_elite` marker (crouching: `left_hand`). Halo 1 weapons have one grip, `left hand cyborg`, so each converted model carries it under both Halo 2 names too (`h1_assets::models::mode::GRIP_MARKERS`).
-- **Scorpion riders.** Halo 1's `scorpionLF`, `RF`, `LB`, `RB` seats become `scorpion_p_lf`, `_rf`, `_lb`, `_rb` (`h1_assets::models::names::MODES`), the modes of the retail biped graphs, on the cyborg's graph and the rebuilt scorpion alike.
+Halo 2's own `elite_mp` is the Elite of a standalone converter build (below); its graph holds every Halo 1 weapon and seat.
 
 The arms row names `halo1\characters\elite\fp\fp`, built from the
 highest-detail arms of Halo 1's campaign Elite. See the [mesh and rig
@@ -41,11 +51,11 @@ mapping](../objects/models.md#first-person-graphs). A store without the
 arms or the unit drops the Elite by name and element 3 is the cyborg
 ([asset-store reference](../notes/2026-12-05-asset-store-reference.md#the-sandbox-table)).
 
-**The Elite's HUD (Built: the role ladder's `unit.hud`).** `elite_mp` names Halo 2's
-`ui\hud\dervish` in both HUD interfaces (`unit +0x1a0`). It lies outside
-the Halo 1 sandbox's prefix, so it is borrowed: its HUD is not at home under
-Halo 1's model, and the Elite row is its own object, no donor. The ladder
-takes the sandbox's kind donor, `donors: { unit: player.multiplayer }`:
+**The Elite's HUD (Built: the role ladder's `unit.hud`).** The campaign Elite
+biped names no HUD (`unit +0x1a0`), though it is at home under Halo 1's
+model, so the ladder would call its empty HUD its own. The row's
+`hud: donor` (`workspace::sandbox::Elite::hud_donor`) skips that rung: the
+ladder takes the sandbox's kind donor, `donors: { unit: player.multiplayer }`:
 a multiplayer build writes the multiplayer cyborg's HUD interfaces into the
 Elite biped (`workspace::facets`, `SandboxSource::fill`;
 [cross-game-data.md](../../../dev/cross-game-data.md)), so both species draw
@@ -67,7 +77,7 @@ That cyborg is the unit the Halo 1 globals' multiplayer information names (`matg
 
 The Halo 1 sandbox gives its multiplayer Elite **90 body and 60 shield** points in `player.elite.vitality`. This matches the cyborg’s 150 total points at 75/75. The map build follows the Elite biped’s model reference and writes the two maxima in its first damage-info record. Campaign reads the original model.
 
-In Halo 1 multiplayer, `player.elite.camera` sets the Elite’s standing eye to **0.697611** and its crouched eye to **0.419055** world units. The cyborg’s eyes sit at 0.62 and 0.35. Each Elite height preserves the cyborg’s vertical eye-to-head offset for that stance. Other sandboxes keep their biped data. [Pose measurements and camera routine](notes/2026-12-06-elite-player.md#first-person-eye-height).
+The Halo 1 sandbox's Elite keeps its biped's own eye heights. A standalone converter build keeps Halo 2's `elite_mp` in element 3 and sets its standing eye to **0.697611** and its crouched eye to **0.419055** world units (`h1_convert::vitality`, `STANDALONE_CAMERA`; the `player.elite.camera` row sets the same for a sandbox that names it). The cyborg’s eyes sit at 0.62 and 0.35. Each height preserves the cyborg’s vertical eye-to-head offset for that stance. [Pose measurements and camera routine](notes/2026-12-06-elite-player.md#first-person-eye-height).
 
 **First-person arms.** The Halo 1 sandbox and campaign put Halo 1's arms in the player representation (`globals::set_player_hands`); the Halo 2 sandbox keeps Halo 2's, since the engine binds the arms' nodes to the weapon graph by name. A store level takes them from the sandbox's `player.arms` row, and the Elite's from `player.elite.arms`. The first-person body stays Halo 2's. `every_halo1_first_person_graph_binds_on_the_elite_arms` (`crates/tools/workspace/tests/elite_arms_store.rs`, on the store) checks every node of every Halo 1 first-person weapon graph is a node of the weapon's model or of the arms, with the cyborg's arms as the control. Evidence: [reference](notes/2026-12-05-multiplayer-sandbox-reference.md#first-person-arms).
 
@@ -181,7 +191,7 @@ evidence](text.md#multiplayer-pickup-text).
 | First-person body | Stays Halo 2's; binds to no Halo 1 graph node | `globals::set_player_hands` |
 | Elite's first-person arms | Reported broken in play: the Elite's weapon draws with no arms. A store build names `halo1\characters\elite\fp\fp` in element 3, and the stored model matches the cyborg's arms in node names, section layout, raws and shader template. The cause is not found in the code. To see the arms posed without a run, `model.render {view: first_person, character: 3, hands: true}` on a converted weapon draws the Elite's arms with the weapon's entry 1 (Studio maps representations 2 and 3 to entries 0 and 1 as the engine does). `render.first_person` names it in a run: an instance whose `model_path` is the arms with `load.failed` or `load.loaded` false (never loaded), no such instance (the pose gather read other arms: compare `definition_path` and element 3's hands), or its `parts` all `drawn` false with each `why` (a pipeline or a plan). With `outcome` `no_pose`, read `detail` (`first_person_gather_<why>`) | `render.first_person`, `native_first_person`, the pose gather `0x00165f16` |
 | Elite's motion sensor tint | the sensor's wash takes Halo 2's Elite colour (`HUD_COLOUR[1]`, `0x0022acb4`) under Halo 1's widgets | `render_bridge::native_hud::sensor` |
-| Elite's third-person melee and stun | Halo 2's graph has a `melee` action and no `stunned_*` actions; the cyborg's weapon-specific melee overlays and stuns are not drawn on the Elite | the `objects\characters\elite\elite` graph |
+| Elite's third-person melee and stun | Halo 1's Elite graph may lack the cyborg's weapon-specific melee overlays and stuns: not checked in a run | the `halo1\characters\elite\elite` graph |
 | Object reflection in shade | `tex_bump_env` weighs the reflection by the light (`r1.b`), so it fades in shadow where Halo 1's does not | converted `soso` on `tex_bump_env` |
 | Glass background tint and lit diffuse | `one_alpha_env` draws the diffuse map unlit over the cube; Halo 1's background tint (multiply) and `sat(2 × diffuse × detail) × light` pass are not drawn | `h1_convert::shad::read_h1` `sgla` |
 | Powerup plasma colour | the overshield's and active camouflage's `sotr` differ only in colour 0 of their first and last stages (the overshield's first runs blue from 0.35 to 1 by the A output); `plasma_alpha` takes its colour from the picture's hue and the last stage, so both draw alike | `h1_convert::shad::plasma_shader` |

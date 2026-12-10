@@ -167,8 +167,10 @@ flowchart TD
 | gap | a named error (`facets::Gap`: object, role, facet, axis, sandbox); nothing falls back in silence | every ladder facet |
 
 A donor must itself be at home under the axis's model: an object a
-sandbox borrows (Halo 1's Elite is Halo 2's `elite_mp`, outside Halo 1's
-prefix) is not its own role's donor, and climbs to the kind donor. Two
+sandbox borrows (Halo 3's Elite over Halo 2's `elite_mp`, outside its
+prefix) is not its own role's donor, and climbs to the kind donor. An
+Elite row that says `hud: donor` (Halo 1's, the campaign Elite biped with
+no HUD) skips rungs 1 to 3 and takes the kind donor's. Two
 sandbox rows feed the ladder:
 
 | Row | Means | Shipped |
