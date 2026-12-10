@@ -30,7 +30,7 @@
 //! | `10f430` | `eax` 2, stack: object, four names, 0, 0 | |
 //! | `bfa40` | `eax` object, stack: 0 | |
 //! | `ba1d0` | `eax` object, `ecx` `&frame`, stack: 0 | the frame |
-//! | `1cbfd0` | `ebx` `&out`, stack: manager, clip, seconds, speed, 1 | the out vector |
+//! | `1c6d00` | `ecx` channel, `edi` `&out`, stack: `&yaw` | the out vector |
 //! | `e4d90` | `edx` 2 (a registered step's contact point for its contact effect), stack: object, kind, float | |  (a kernel, [`sim_objects::biped::impact`]; its `188180` too)
 //! | the marker transforms | `eax` body, `ebx` `&buffer`, `cl` 0, `esi` matrices, stack: object, name, 1 | `ax`; the buffer |
 //! | `cba50` | `eax` object, stack: `&aim`, 0 | the aim |
@@ -123,7 +123,11 @@ const ENTER_STATE: u32 = 0x001e_54d0;
 const ANIMATION_START: u32 = 0x001c_d070;
 const CHANNELS_RESET: u32 = 0x0011_3740;
 const BLOCK_BUSY: u32 = 0x001c_c0a0;
-const ROOT_SAMPLE: u32 = 0x001c_bfd0;
+const ROOT_MOTION: u32 = 0x001c_6d00;
+/// `[45dcfc]`: the 30 the guest scales a frame's movement by.
+const MOTION_SCALE: u32 = 0x0045_dcfc;
+/// A channel's playback rate, `f32`.
+const CHANNEL_RATE: u32 = 0x18;
 const OBJECT_RATE: u32 = 0x000b_a350;
 const CHANNELS_UPDATE: u32 = 0x0011_3410;
 const ROOT_FRAME: u32 = 0x000b_dc40;
@@ -830,18 +834,25 @@ impl BipedHost for BipedCalls {
     }
 
     async fn step_root_motion(&mut self, object: u32) -> Option<[f32; 3]> {
-        // The first channel's clip, sampled by `1cbfd0` at its frame; `None`
+        // The playing channels' movement data (`1c6d00`); `None`
         // (no animation plays) leaves the step on `WALK_SPEED`.
         biped::step_host::animation_root_motion(self, object).await
     }
 
-    async fn root_sample(&mut self, manager: u32, clip: u32, time: u32, speed: u32) -> Option<[u32; 3]> {
-        // `1cbfd0`: `ebx` the out vector, stack: manager, clip, time, speed, 1.
-        let s = self.scratch(12);
-        self.put(s.at(0), &[0; 12]);
-        let g = s.below(GuestCall::new(ROOT_SAMPLE).ebx(s.at(0)).args([manager, clip, time, speed, 1]));
-        self.go("biped root sample 1cbfd0", g).await;
-        Some([self.read32(s.at(0)), self.read32(s.at(4)), self.read32(s.at(8))])
+    async fn root_sample(&mut self, channel: u32) -> Option<[u32; 3]> {
+        // `1c6d00`: the movement data of the channel's clip at its frame,
+        // times the channel's rate times 30 (a velocity). `1cbfd0`, the
+        // pose's root node difference, does not read it: a converted Halo 3
+        // clip keeps its walk in the movement data and its root node in
+        // place.
+        let s = self.scratch(16);
+        self.put(s.at(0), &[0; 16]);
+        let g = s.below(GuestCall::new(ROOT_MOTION).ecx(channel).edi(s.at(0)).args([s.at(12)]));
+        self.go("biped root motion 1c6d00", g).await;
+        let scale = f32::from_bits(self.read32(MOTION_SCALE)) * f32::from_bits(self.read32(channel + CHANNEL_RATE));
+        let v = [0, 4, 8].map(|o| f32::from_bits(self.read32(s.at(o))));
+        // A paused channel (rate 0) carries no motion.
+        Some(v.map(|x| if scale.abs() > 1e-6 { x / scale } else { 0.0 }.to_bits()))
     }
 
     fn step_gravity(&self) -> Option<f32> {
@@ -1049,7 +1060,7 @@ const CALLS: &[u32] = &[
     ANIMATION_START,
     CHANNELS_RESET,
     BLOCK_BUSY,
-    ROOT_SAMPLE,
+    ROOT_MOTION,
     OBJECT_RATE,
     CHANNELS_UPDATE,
     ROOT_FRAME,
