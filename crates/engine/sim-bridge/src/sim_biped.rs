@@ -851,6 +851,11 @@ impl BipedHost for BipedCalls {
     fn step_player_info(&self) -> Option<sim_objects::player_traits::PlayerInfo> {
         // The Halo 3 `matg` the converter writes carries the player
         // information in its extension area; a map with none has none.
+        // Only the Halo 3 model reads them: another game's registered step
+        // (Halo 1's) has no use for them, and no gap to name.
+        if sim_objects::movement::model() != sim_objects::movement::MovementModel::Halo3 {
+            return None;
+        }
         let Some(matg) = crate::tag_store::h3_globals(&self.cx) else {
             logging::gap!(
                 (),
