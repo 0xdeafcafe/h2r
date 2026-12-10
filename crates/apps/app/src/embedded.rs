@@ -247,6 +247,7 @@ impl Embedded {
             guest,
             frames: self.source.stats(),
             pacing: *self.pace_stats.lock().unwrap_or_else(|e| e.into_inner()),
+            window: Default::default(),
             restart_requested: false,
         }
     }

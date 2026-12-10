@@ -33,6 +33,7 @@ pub mod menu_overlay;
 mod metal_resize;
 pub mod overlay;
 pub mod pacing;
+pub mod redraw_stats;
 pub mod tile;
 pub mod scale;
 mod picture;
@@ -283,6 +284,8 @@ pub struct ExitReport {
     pub guest: GuestExit,
     pub frames: FrameStats,
     pub pacing: PaceStats,
+    /// What the window thread's redraws cost ([`redraw_stats::WindowStats`]).
+    pub window: redraw_stats::WindowStats,
     /// The window closed because F5 accepted the banner's restart offer.
     pub restart_requested: bool,
 }

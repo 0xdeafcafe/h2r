@@ -372,6 +372,9 @@ pub mod method {
     pub const LIGHTING_RELOAD: &str = "lighting.reload";
     /// Active mixer voices, bin gains and distance-dependent path parameters.
     pub const AUDIO_VOICES: &str = "audio.voices";
+    /// The last sound start requests and what became of each: admitted or
+    /// the refusal's name (docs/extensions/agent/agent-api-input.md, "audio").
+    pub const AUDIO_REQUESTS: &str = "audio.requests";
     /// Active guest listeners and their local-user mappings.
     pub const AUDIO_LISTENERS: &str = "audio.listeners";
     /// Active guest looping sounds, their transitions and host output health.

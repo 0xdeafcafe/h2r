@@ -67,6 +67,8 @@ The sun is the one the level's sky names, as default.xex takes its real sun (**X
 | Guardian | 199 dome lights of 4π/199 sr, then one of 5.0e-5 sr, intensity (715, 563, 381) | (0.355, 0.727, 0.588) |
 | Valhalla | the same dome, then one of 4.7e-5 sr, intensity (4.98e4, 4.26e4, 3.37e4) | (0.641, 0.299, 0.707), `haze_skydome`'s pitch 45 heading 25 exactly |
 
+The converted `sky ` tag carries the same sun as its one light (`h3_convert::objects::sky_root_with_sun`: yaw and pitch of the unit direction, parameters flags 15, the colour scaled to a brightest channel of 1, power 1; `sky_light_of`), so the no-bake path (`native_render::level_world::sky_sun`, which reads the Halo 2 `sky ` tag's first light with parameters) names it before and without a bundle. A sky whose render model names no sun converts with no light and a named loss.
+
 A bundle with no sky sun (none stored, or imported before it was) gives the level no live sun, no Sun Glare and no sun on the clouds, logged once; the import report names why. `fit_sun` (the top 10% of texels by dominant luminance, their weighted mean direction refined within cosine 0.95) is a check only: the disc test holds it against the stored sun.
 
 Guardian's atmosphere setting `forest_base` (pitch 56, heading 30) overrides the sun for its own inscatter only ([objects.md](objects.md), "The sky's atmosphere"); the lightmaps and default.xex's real sun are the sky light's.

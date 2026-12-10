@@ -134,6 +134,7 @@ struct Shell {
     closing: bool,
     status: Status,
     frames_at_exit: FrameStats,
+    window_stats: crate::redraw_stats::WindowStats,
     /// The banner generation last drawn.
     banner_drawn: u64,
     editor_redraw: EditorRedraw,
@@ -283,6 +284,7 @@ pub(crate) fn run(config: AppConfig, guest: GuestFn) -> anyhow::Result<ExitRepor
             epoch: now,
         },
         frames_at_exit: FrameStats::default(),
+        window_stats: Default::default(),
         banner_drawn: 0,
         editor_redraw: EditorRedraw::default(),
         mark_frame_status: None,
@@ -372,6 +374,7 @@ pub(crate) fn run(config: AppConfig, guest: GuestFn) -> anyhow::Result<ExitRepor
         guest: shell.exit.take().unwrap_or(GuestExit::NotStarted),
         frames: shell.frames_at_exit,
         pacing: *shell.pace_stats.lock().unwrap_or_else(|e| e.into_inner()),
+        window: shell.window_stats,
         restart_requested: shell.restart_requested,
     })
 }
@@ -589,13 +592,16 @@ impl Shell {
             .metal_resize
             .as_ref()
             .and_then(|metal| metal.transaction(size != g.last_presented_size));
+        let redraw_began = Instant::now();
         let Some(target) = g.surface.acquire(&g.ctx) else {
+            self.window_stats.miss(redraw_began.elapsed());
             self.redraw_gate.set_hidden(g.surface.occluded());
             if g.surface.needs_configure() {
                 g.window.request_redraw();
             }
             return;
         };
+        let acquire_took = redraw_began.elapsed();
         self.redraw_gate.set_hidden(false);
         let frame = g.source.latest();
         let view = target.texture.create_view(&Default::default());
@@ -830,10 +836,13 @@ impl Shell {
         g.window.pre_present_notify();
         // On the device's turn: between the render thread's submits, never
         // while it finishes an encoder (gfx::turn).
+        let present_began = Instant::now();
         {
             let _turn = gfx::turn::hold();
             g.ctx.queue.present(target);
         }
+        self.window_stats
+            .drawn(acquire_took, present_began.elapsed(), redraw_began.elapsed());
         if frame.as_ref().is_some_and(|f| f.new && !f.loading) {
             let at = self.status.epoch.elapsed();
             self.status.spread.shown(at);

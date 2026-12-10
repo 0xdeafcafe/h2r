@@ -22,7 +22,7 @@ flowchart LR
 | Its bytes | `resource_bytes`, `MapSet::segment_bytes` | the `snd!`'s own resource: primary part then secondary, each bounded by the `play` sizes table |
 | A permutation | `Sound::permutation_bytes` | its chunks joined: one XMA2 stream |
 | Decode | `h3_assets::sounds::convert` | compression 7 (XMA2) only; `xma::decode` per permutation |
-| Encode | `from_pcm` | four channels mixed to stereo (front, rear of each side averaged), 48 kHz to 44.1 kHz, Xbox ADPCM, `CHUNK_LEN` chunks |
+| Encode | `from_pcm` | four channels mixed to stereo (front, rear of each side averaged), 5.1 by the standard downmix (L + 0.707 C + 0.707 Ls, LFE dropped), 48 kHz to 44.1 kHz, Xbox ADPCM, `CHUNK_LEN` chunks |
 | Store a sound | `sound_to_store` | `snd!` header and gestalt rows as H1SD payload; the build joins rows to the gestalt (`h1_assets::sounds::store::place`) |
 | Store a loop | `looping_to_store` | each sound once, then the `lsnd` |
 | Store an environment | `environment_to_store` | the `snde`, words swapped |
@@ -33,9 +33,9 @@ flowchart LR
 | Halo 2 `snd!` | From Halo 3 |
 |---|---|
 | flags | bit 0 (fit to ADPCM block size) kept; class distance bits set when playback distance is 0; no-cone when cones are full or no playback |
-| class | same number if Halo 2 has it; else a named error |
+| class | same number if Halo 2 has it; a Halo 3-only number below Halo 2's last takes the nearest class of its family (`h2_class_nearest`: 35 `ambient_stationary` to `ambient_machinery`, 3 to `projectile_detonation`, 39 to 44 to `game_event`, other gaps the named class below); a number past 53 is a named error |
 | sample rate | 22,050 and 32,000 kept; 44,100 and 48,000 stored at 44,100 |
-| encoding | stereo for stereo and four channels, mono for mono; 5.1 a named error |
+| encoding | stereo for stereo and four channels, mono for mono; 5.1 mixed to stereo |
 | compression | 1, Xbox ADPCM |
 | playback (`0x38`) | Halo 3's from `+0xc`, field for field |
 | scale | same layout; skip fraction modifier 0 becomes 1 |
@@ -90,7 +90,7 @@ The engine plays the listener's cluster's background sound and environment (`h1_
 
 ## Rules and limits
 
-- More than 64 palette entries, a cluster naming a missing entry, a codec other than XMA2, 5.1 sound and an unknown class are named errors.
+- More than 64 palette entries, a cluster naming a missing entry, a codec other than XMA2, a channel count other than 1, 2, 4 and 6 and a class past 53 are named errors.
 - A background sound or environment that does not store is left out and its clusters name none, so the level still enters (`Acoustics::keeping`).
 - What a sound loses (mix-down, resample, detail flag bit 4) is printed by the import, not recorded: an error would refuse the level. What a sound scenery or its placement loses is recorded under the scenario's `objects` key.
 - A sound scenery whose looping sound did not store is not converted, and its placements are named, not placed.

@@ -3364,6 +3364,81 @@ fn a_charging_trigger_carries_its_charge() {
     assert_eq!(h2_triggers(&[plain])[0].charged_time(), 0.0);
 }
 
+/// Halo 1's plasma pistol (Blood Gulch): two triggers naming one magazine
+/// that holds nothing, 0 rounds a shot, the first charging for 0.6 s. Halo
+/// 2's barrel start reads a named magazine with no rounds as out of
+/// ammunition and clears the triggers on every idle tick, so the pistol
+/// never fired in play. The converted weapon has the trigger a charging
+/// weapon needs (behaviour 2 on input 0, barrel 0 for the tap, barrel 1 for
+/// the charged shot, the release action 1 that charges, the charging time
+/// and illumination) and barrels that name no magazine, as Halo 2's own
+/// plasma pistol does. A weapon with real rounds keeps its magazine.
+#[test]
+fn a_charging_energy_weapon_has_the_trigger_and_barrels_that_let_it_fire() {
+    use crate::arsenal::{WeaponParts, energy_barrel, weapon};
+    use crate::h1::{Magazine, TRIGGER_SIZE, Trigger, WEAP_SIZE, Weapon};
+    use tags::defs::{self, Defs, Val};
+
+    let mut source = vec![0; WEAP_SIZE + 2 * TRIGGER_SIZE];
+    let first = WEAP_SIZE;
+    let second = WEAP_SIZE + TRIGGER_SIZE;
+    source[first + 0x48..first + 0x4c].copy_from_slice(&0.6f32.to_le_bytes());
+    source[first + 0x54..first + 0x58].copy_from_slice(&1.0f32.to_le_bytes());
+    source[first + 0xb8..first + 0xbc].copy_from_slice(&0.16f32.to_le_bytes());
+    source[second..second + 4].copy_from_slice(&4u32.to_le_bytes());
+    source[second + 0xb8..second + 0xbc].copy_from_slice(&1.0f32.to_le_bytes());
+    let plasma_pistol = |magazine: Magazine, rounds_per_shot: i16| Weapon {
+        magazines: vec![magazine],
+        triggers: vec![
+            Trigger { magazine: 0, rounds_per_shot, ..Default::default() },
+            Trigger { flags: 4, magazine: 0, rounds_per_shot, ..Default::default() },
+        ],
+        ..Default::default()
+    };
+    let w = plasma_pistol(Magazine::default(), 0);
+    assert!(energy_barrel(&w, 0) && energy_barrel(&w, 1));
+    assert!(!energy_barrel(&w, 2), "no such trigger");
+
+    let d = Defs::builtin().group(FourCC(*b"weap")).unwrap();
+    let blocks = |w: &Weapon| {
+        let built = weapon(w, &source, &WeaponParts::default()).unwrap();
+        let r = defs::from_built(d, &built).unwrap();
+        let rows = |path: &str| {
+            let Some(Val::Block(rows)) = r.at(path) else { panic!("{path}") };
+            rows.iter()
+                .map(|e| defs::to_built(d.child(path).unwrap(), e, &mut |_| None).unwrap().bytes)
+                .collect::<Vec<_>>()
+        };
+        (rows("triggers"), rows("barrels"))
+    };
+    let short = |b: &[u8], at: usize| i16::from_le_bytes([b[at], b[at + 1]]);
+    let float = |b: &[u8], at: usize| f32::from_le_bytes(b[at..at + 4].try_into().unwrap());
+
+    let (triggers, barrels) = blocks(&w);
+    // One trigger, behaviour and `+0xc` 2, barrel 0 then barrel 1, the
+    // release action 1 (charge), 0.6 s to charge, illumination 1.
+    assert_eq!(triggers.len(), 1);
+    let t = &triggers[0];
+    assert_eq!((short(t, 4), short(t, 6), short(t, 8), short(t, 10), short(t, 12)), (0, 2, 0, 1, 2));
+    assert_eq!((short(t, 0x18), short(t, 0x1a)), (1, 0));
+    assert_eq!((float(t, 0x1c), float(t, 0x28)), (0.6, 1.0));
+    // Two barrels, neither with a magazine, no rounds a shot, one shot a
+    // fire; Halo 1's heat per round stays.
+    assert_eq!(barrels.len(), 2);
+    for b in &barrels {
+        assert_eq!((short(b, 0x28), short(b, 0x2a)), (-1, 0));
+        assert_eq!((short(b, 0x1c), short(b, 0x1e)), (1, 1));
+    }
+    assert_eq!((float(&barrels[0], 0xa4), float(&barrels[1], 0xa4)), (0.16, 1.0));
+
+    // A magazine with rounds, or a shot that takes one, is Halo 1's.
+    let loaded = Magazine { rounds_total_maximum: 100, rounds_loaded_maximum: 100, ..Default::default() };
+    assert!(!energy_barrel(&plasma_pistol(loaded.clone(), 0), 0));
+    assert!(!energy_barrel(&plasma_pistol(Magazine::default(), 1), 0));
+    let (_, barrels) = blocks(&plasma_pistol(loaded, 0));
+    assert_eq!(short(&barrels[0], 0x28), 0);
+}
+
 #[test]
 fn the_reserve_maximum_is_the_total_less_the_loaded() {
     use crate::arsenal::reserve_maximum;

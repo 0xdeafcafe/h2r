@@ -144,6 +144,8 @@ The runtime places a HUD draw in the 640 x 480 frame at the uniform scale `min(w
 
 Halo 1 tints every element with its colour (ARGB `+0x34`), alpha included (E `0x000e1830`). Halo 2's `widget_gradient_flash` takes its colours from its own constants and keeps the texture's alpha (`a = t0.a * c0.a`). The converter therefore carries the alpha only: a static element whose colour alpha is under 255 draws a copy of its bitmap with every texel's alpha scaled (`h1hud::scale_alpha`, `Converter::hud_bitmap`, `<bitmap>_alpha_<aa>`).
 
+The copy has no Halo 1 bitmap of its name, so the object stage stores it as `halo1\<name>.bitm` with the HUD that names it (`to_store::put_tree`), including a campaign unit HUD, which the level conversion does not build with the same colours. A copy that does not build is a named conversion error with the map and the bitmap, never a missing key.
+
 - Formats with an alpha byte (A8, A8Y8, A8R8G8B8) scale in place.
 - The rest (block-compressed, 16-bit, no alpha), among them the motion sensor's, decode with `h1bitmaps::decode_image` and are written as linear A8R8G8B8, top level only, 64-byte row pitch (`h1hud::alpha_scaled_argb`), as retail Halo 2 HUD bitmaps are (E: `grenade_bkd`).
 - The sensor background is a faint disc at `0x28/255`.

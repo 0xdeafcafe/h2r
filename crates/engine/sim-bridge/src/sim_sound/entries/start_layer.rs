@@ -19,11 +19,12 @@ use guest_layout::entry::{Cx, EntryError};
 use crate::sim_sound::gate::{self, Gate};
 use crate::sim_sound::{playback, promotion};
 use guest_layout::{GuestMemory, MemFault};
-use sim_sound::instances::{Handle, SourceParams, TagIndex};
+use sim_sound::instances::{Handle, Request, SourceParams, TagIndex};
 use sim_sound::owners::Owner;
 use sim_sound::starts::{Action, Component, DialogueRow, Mode, OwnerPoll, STARTED_TABLE, SOUND_TABLE, Start, StartOf, plan};
 
-use super::{NONE, Shared, lock, object_gone, sound_on, tick_of};
+use super::{NONE, RequestNote, Shared, StartCounters, lock, object_gone, sound_on, tick_of};
+use crate::sim_sound::request::RequestError;
 use crate::sim_sound::{guest_tags, request};
 
 /// A request record's bytes (`0x126000` reads to `+0x9f`).
@@ -91,6 +92,7 @@ pub(super) async fn gate_and_admit(cx: &Cx, table: &Shared, record: u32, tag: u3
     lock(table).ledger.starts.requested += 1;
     if !cx.read(sound_on) {
         lock(table).ledger.starts.sound_off += 1;
+        cx.read(|m| refuse(table, m, record, tag, "sound_off"));
         return Ok(NONE);
     }
     Ok(cx.write(|m| {
@@ -98,22 +100,23 @@ pub(super) async fn gate_and_admit(cx: &Cx, table: &Shared, record: u32, tag: u3
             Ok(Gate { refused: None, listener: Some(listener) }) => listener,
             Ok(g) => {
                 lock(table).ledger.starts.gate(&g);
-                return NONE;
+                let name = StartCounters::gate_refusal(&g).unwrap_or("gate_no_listener");
+                return refuse(table, m, record, tag, name);
             }
             Err(_) => {
                 lock(table).ledger.refused_unreadable += 1;
-                return NONE;
+                return refuse(table, m, record, tag, "unreadable");
             }
         };
         let rule = match promotion::select(m, tag) {
             Ok(r) if r.refused => {
                 lock(table).ledger.starts.rule_refused += 1;
-                return NONE;
+                return refuse(table, m, record, tag, "rule");
             }
             Ok(r) => r.rule,
             Err(_) => {
                 lock(table).ledger.refused_unreadable += 1;
-                return NONE;
+                return refuse(table, m, record, tag, "unreadable");
             }
         };
         // The source's promotion (Halo 1, `0x24ea0`): another tag with no
@@ -123,17 +126,39 @@ pub(super) async fn gate_and_admit(cx: &Cx, table: &Shared, record: u32, tag: u3
             Ok(Some(promoted)) => (promoted, NONE),
             Ok(None) => {
                 lock(table).ledger.starts.promotion_refused += 1;
-                return NONE;
+                return refuse(table, m, record, tag, "promotion");
             }
             Err(_) => {
                 lock(table).ledger.refused_unreadable += 1;
-                return NONE;
+                return refuse(table, m, record, tag, "unreadable");
             }
         };
         let request = request::read(&*m, [tag, channel, record, rule]);
         let tick = tick_of(m).unwrap_or(0);
-        lock(table).admit(m, request, tick)
+        let (owner, object) = who(&request);
+        let answer = lock(table).admit(m, request, tick);
+        let outcome = answer.as_ref().err().copied().unwrap_or("admitted");
+        lock(table).ledger.note_request(RequestNote { tick, tag, owner, object, outcome });
+        answer.unwrap_or(NONE)
     }))
+}
+
+/// The owner kind and object a read request names, for a [`RequestNote`].
+fn who(request: &Result<Request, RequestError>) -> (&'static str, Option<u32>) {
+    match request {
+        Ok(r) => (r.owner.kind_name(), r.owner.unit()),
+        Err(RequestError::UnknownOwner { .. }) => ("unknown", None),
+        Err(RequestError::Unreadable(_)) => ("unreadable", None),
+    }
+}
+
+/// Note a start the path refused before the admission as `outcome`, its
+/// owner read from the record the way the admission would; [`NONE`].
+fn refuse(table: &Shared, m: &dyn GuestMemory, record: u32, tag: u32, outcome: &'static str) -> u32 {
+    let (owner, object) = who(&request::read(m, [tag, 0, record, NONE]));
+    let tick = tick_of(m).unwrap_or(0);
+    lock(table).ledger.note_request(RequestNote { tick, tag, owner, object, outcome });
+    NONE
 }
 
 /// `0x21dc60` on the sound's record: the start's table `0x44a1c0` with the

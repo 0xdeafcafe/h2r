@@ -7,7 +7,8 @@
 //! levels: a CPU copy kept after the upload, or for a bind that never
 //! comes, is waste. The world set is warmed at the load, an image a later
 //! bind alone reaches (the model set's, whose objects spawn as the game
-//! runs) decodes then, once, and says so.
+//! runs) decodes then, once, by design and without a warning; an image the
+//! load held and did not warm (another bias) says so.
 
 use std::sync::{Arc, Mutex};
 
@@ -57,6 +58,9 @@ pub struct StageImage {
     /// Names the image in the fallback's log ("stage {n} bitmap {id}
     /// image {i}").
     name: String,
+    /// Held as its decode alone ([`Self::lazy`]): its first bind is its
+    /// design, not a missed warm.
+    lazy: bool,
     held: Mutex<Held>,
 }
 
@@ -75,18 +79,19 @@ struct Held {
 
 impl StageImage {
     pub fn new(image: Image) -> Self {
-        Self { name: "an unnamed light stage image".into(), held: Mutex::new(Held { pixels: Some(image), ..Held::default() }) }
+        Self { name: "an unnamed light stage image".into(), lazy: false, held: Mutex::new(Held { pixels: Some(image), ..Held::default() }) }
     }
 
     /// An image held as its decode alone: no pixels until a bind uploads it.
     pub fn lazy(name: impl Into<String>, source: Decode) -> Self {
-        Self { name: name.into(), held: Mutex::new(Held { source: Some(source), ..Held::default() }) }
+        Self { name: name.into(), lazy: true, held: Mutex::new(Held { source: Some(source), ..Held::default() }) }
     }
 
     /// An image held as its pixels and its decode, for the load to warm.
     pub fn held(name: impl Into<String>, image: Image, source: Decode) -> Self {
         Self {
             name: name.into(),
+            lazy: false,
             held: Mutex::new(Held { pixels: Some(image), source: Some(source), ..Held::default() }),
         }
     }
@@ -146,7 +151,7 @@ impl StageImage {
             return logging::gap!(None, "a light stage image was uploaded with another signed-channel bias ({signed:?}), or does not decode again, and its pixels went with it");
         };
         let view = held.upload(device, queue, signed, image);
-        if from_source && held.source.is_some() {
+        if from_source && held.source.is_some() && !self.lazy {
             logging::log_once!(
                 warn, target: "native_lights",
                 "{name}: a light stage image decoded at its first bind, not at the load; the load pass could not predict it",
@@ -179,6 +184,17 @@ mod tests {
             counted.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
             Some(Image::from_rgba(2, 2, vec![7; 16], Vec::new()))
         })
+    }
+
+    /// Only an image held as its decode alone is lazy by design: its first
+    /// bind decodes without the missed-warm warning; a held image that
+    /// decodes at a bind is the one that warns.
+    #[test]
+    fn only_a_lazy_stage_image_binds_without_the_missed_warm_warning() {
+        let decode: Decode = Arc::new(|| None);
+        assert!(StageImage::lazy("a", Arc::clone(&decode)).lazy);
+        assert!(!StageImage::held("b", Image::from_rgba(1, 1, vec![0; 4], Vec::new()), decode).lazy);
+        assert!(!StageImage::new(Image::from_rgba(1, 1, vec![0; 4], Vec::new())).lazy);
     }
 
     /// The upload takes the pixels: the device's texture is the only copy,

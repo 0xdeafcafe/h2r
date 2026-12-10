@@ -73,9 +73,11 @@ pub fn answer(shared: &Shared, m: &dyn GuestMemory, installed: bool) -> Value {
         })
         .collect();
     let slot = local_slot(m).ok().flatten();
-    let pending = slot
-        .as_ref()
-        .is_some_and(|s| FIELDS.iter().any(|f| s.look[f.byte()] != setting[f.byte()]));
+    let live = live_look(m).ok().flatten();
+    // The look the tick compares the settings with: the slot's, and with no
+    // slot the living player's.
+    let held = slot.as_ref().map(|s| s.look).or_else(|| live.as_ref().map(|(_, l)| *l));
+    let pending = held.is_some_and(|l| FIELDS.iter().any(|f| l[f.byte()] != setting[f.byte()]));
     let rgb = palette(m).unwrap_or_default();
     let colours: Vec<Value> = FIELDS[1]
         .choices()
@@ -97,7 +99,7 @@ pub fn answer(shared: &Shared, m: &dyn GuestMemory, installed: bool) -> Value {
             "name": s.profile,
             "look": look_json(s.look),
         })),
-        "live": live_look(m).ok().flatten().map(|(player, look)| json!({
+        "live": live.map(|(player, look)| json!({
             "player": player,
             "look": look_json(look),
         })),

@@ -51,6 +51,14 @@ pub struct WaterData {
     pub samples_view: bool,
 }
 
+/// The transparent materials the Halo 2 edge path reads: a material of
+/// another game's shaders (`foreign`: the BSP's Halo 1 and Halo 3 looks)
+/// has no Halo 2 template to look up; its water draws in that game's
+/// renderer (`h3_render::water`), so this path never sees it.
+fn edge_candidates(world: &World, foreign: &std::collections::HashSet<u16>) -> Vec<u16> {
+    world.transparents.iter().map(|t| t.material).filter(|m| !foreign.contains(m)).collect::<BTreeSet<_>>().into_iter().collect()
+}
+
 /// Loads the water edge blend's passes over the world's transparent
 /// parts (the water surfaces), called from the world's worker before its
 /// draws are kept. One line says how many translated and why the rest
@@ -63,12 +71,13 @@ pub fn load<R: std::io::Read + std::io::Seek>(
     lightmaps: &HashMap<LightmapKey, native_render::gpu::Image>,
     images: &mut StageImages,
     decoder: &mut StageDecoder,
+    foreign: &std::collections::HashSet<u16>,
 ) -> WaterData {
     let mut passes: HashMap<u16, Vec<native_render::fog_gpu::FogPass>> = HashMap::new();
     let mut programs: HashMap<u16, Vec<FogProgram>> = HashMap::new();
     let mut words: HashMap<u16, FogWords> = HashMap::new();
     let mut parts: Vec<((Owner, u8), (u32, u32, Option<LightmapKey>, u16))> = Vec::new();
-    let materials: Vec<u16> = world.transparents.iter().map(|t| t.material).collect::<BTreeSet<_>>().into_iter().collect();
+    let materials = edge_candidates(world, foreign);
     let mut pools = BTreeSet::new();
     if !materials.is_empty() {
         if let Ok(mut lib) = tags_material::ShaderLibrary::read(map) {
