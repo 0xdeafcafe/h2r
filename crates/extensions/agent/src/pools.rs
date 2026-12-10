@@ -60,7 +60,7 @@ fn effect_parts(
     })
 }
 
-/// Registers `world.pools` and `world.effect_parts`.
+/// Registers `world.pools`, `world.effect_parts` and `world.effect_systems`.
 pub fn install(agent: &Agent) {
     agent.add_game_method("world.pools", Access::Read, |_, ctx| {
         let mut counts = ctx.with_guest(|m| Ok(pools(m)))?;
@@ -70,6 +70,14 @@ pub fn install(agent: &Agent) {
     agent.add_game_method("world.effect_parts", Access::Read, |_, ctx| {
         let rows = sim_bridge::sim_effects_parts::tally();
         Ok(effect_parts(&rows, ctx.at.clone(), sim_bridge::tag_names::path_of))
+    });
+    agent.add_game_method("world.effect_systems", Access::Read, |_, ctx| {
+        let mut v = ctx.with_guest(|m| {
+            crate::effect_systems::effect_systems(m, &sim_bridge::tag_names::path_of)
+                .map_err(|e| agent_proto::RpcError::new(agent_proto::code::UNAVAILABLE, format!("reading effects at {:#x}", e.addr)))
+        })?;
+        v["at"] = json!(ctx.at);
+        Ok(v)
     });
 }
 

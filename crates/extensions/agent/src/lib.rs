@@ -95,6 +95,7 @@ pub mod forensics;
 mod memory;
 pub mod menu;
 pub mod net;
+pub mod effect_systems;
 pub mod pools;
 pub mod tag_memory;
 mod outputs;
