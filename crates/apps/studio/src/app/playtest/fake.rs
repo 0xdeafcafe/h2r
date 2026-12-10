@@ -65,6 +65,7 @@ impl Fake {
             job: job.clone(),
             wall_s: 10.0,
             trace: Ok(trace(job, kills, jitter)),
+            bounce: None,
         });
     }
 
@@ -74,6 +75,7 @@ impl Fake {
             job: job.clone(),
             wall_s: 1.0,
             trace: Err(why.into()),
+            bounce: None,
         });
     }
 

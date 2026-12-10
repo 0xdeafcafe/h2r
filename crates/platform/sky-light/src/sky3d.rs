@@ -398,66 +398,139 @@ pub fn picture_stats(rgba: &[u8]) -> ([f32; 3], f32) {
 
 /// The words a part's shader name (its last path segment) is read by.
 const RING_WORDS: [&str; 2] = ["ring", "halo_arc"];
+/// A ring round the sun or a glow is no Halo: H3 Narrows' (chill), Isolation's,
+/// Valhalla's (riverworld) and Construct's `sun_ring` is the sun's halo.
+const NOT_RING_WORDS: [&str; 5] = ["sun", "glow", "flare", "corona", "lens"];
 const PLANET_WORDS: [&str; 7] = ["planet", "gasgiant", "gas_giant", "substance", "threshold", "earth", "jupiter"];
-const MOON_WORDS: [&str; 2] = ["moon", "basis"];
+const MOON_WORDS: [&str; 3] = ["moon", "luna", "basis"];
 
 fn leaf(shader: &str) -> String {
     shader.rsplit(['\\', '/']).next().unwrap_or(shader).to_ascii_lowercase()
 }
 
+/// What a part's shader name (its last path segment) reads as: a ring
+/// (named for one, and not for the sun or a glow), a planet (planet, earth,
+/// gas giant and the like), a moon (moon, luna), or none. The survey
+/// ([`bodies_from_survey`]) and the renderer's paint of a body
+/// (`native_render::sky_paint`) read a part by the same words; the survey
+/// also asks a ring to be shaped as one ([`ring_shaped`]).
+pub fn part_kind(shader: &str) -> Option<BodyKind> {
+    let l = leaf(shader);
+    let has = |words: &[&str]| words.iter().any(|w| l.contains(w));
+    if has(&RING_WORDS) && !has(&NOT_RING_WORDS) {
+        Some(BodyKind::Ring)
+    } else if has(&PLANET_WORDS) {
+        Some(BodyKind::Planet)
+    } else if has(&MOON_WORDS) {
+        Some(BodyKind::Moon)
+    } else {
+        None
+    }
+}
+
+/// Whether part `p` is shaped as a Halo ring's painted arch: a long thin
+/// band along a great circle through the eye (the ring's centre line and
+/// the eye lie in one plane). Its drawn texels (else its vertices) span
+/// at least [`RING_SPAN_DEGREES`] round that plane and stand off it by at
+/// most [`RING_THIN`] of that span (all but the farthest 5 percent). A
+/// ring round the sun is a small circle: as thick off any plane through
+/// the eye as half its span.
+pub fn ring_shaped(p: &SurveyPart) -> bool {
+    let ds = if p.drawn.len() >= 16 { &p.drawn } else { &p.directions };
+    if ds.len() < 3 {
+        return false;
+    }
+    let a = plane_axis(ds);
+    let e1 = unit(if a[2].abs() < 0.9 { cross([0.0, 0.0, 1.0], a) } else { cross([1.0, 0.0, 0.0], a) });
+    let e2 = cross(a, e1);
+    let mut round: Vec<f32> = ds.iter().map(|d| dot(*d, e2).atan2(dot(*d, e1))).collect();
+    round.sort_by(f32::total_cmp);
+    let widest_gap = round.windows(2).map(|w| w[1] - w[0]).fold(std::f32::consts::TAU - (round[round.len() - 1] - round[0]), f32::max);
+    let span = std::f32::consts::TAU - widest_gap;
+    let mut off: Vec<f32> = ds.iter().map(|d| dot(*d, a).clamp(-1.0, 1.0).asin().abs()).collect();
+    off.sort_by(f32::total_cmp);
+    let thick = off[((off.len() - 1) as f32 * 0.95) as usize];
+    span >= RING_SPAN_DEGREES.to_radians() && thick <= RING_THIN * span
+}
+
+/// The least span of a painted ring's arch round its plane, degrees.
+pub const RING_SPAN_DEGREES: f32 = 40.0;
+/// The most a painted ring's arch stands off its plane, of its span.
+pub const RING_THIN: f32 = 1.0 / 6.0;
+
+fn cross(a: [f32; 3], b: [f32; 3]) -> [f32; 3] {
+    [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]]
+}
+
+/// Part `p` as a body of `kind`, placed where its picture is drawn: a ring
+/// by its painted arch, else a sphere by its painted disc. What
+/// [`bodies_from_survey`] makes of the part.
+pub fn part_body(p: &SurveyPart, kind: BodyKind) -> Body {
+    if kind == BodyKind::Ring {
+        return ring_of(p);
+    }
+    let (c, r) = disc_of(p);
+    let (yaw, pitch) = yaw_pitch(c);
+    let radius_km = if kind == BodyKind::Planet { PLANET_RADIUS_KM } else { MOON_RADIUS_KM };
+    Body {
+        kind,
+        yaw,
+        pitch,
+        size: r.to_degrees().clamp(0.05, 60.0),
+        radius_km,
+        tilt: 0.0,
+        colour: p.colour.map(|c| c.clamp(0.0, 1.0)),
+        source: Some(p.shader.clone()),
+    }
+}
+
 /// The level's own bodies, read from its sky model's parts: the ring (the
-/// part whose shader is named for it), then the spheres (shaders named
-/// planet, moon and the like), the largest the planet and the next the
-/// moon; nothing invented and nothing past one of each. With the parts'
-/// names said in the second list for what was read and what was left.
+/// largest part named for one, [`part_kind`], and shaped as one,
+/// [`ring_shaped`]), then the spheres by their names: the largest part
+/// named for a planet is the planet and the largest named for a moon the
+/// moon. Only where names leave a kind empty does size decide: two parts
+/// named for moons and none for a planet (Coagulation's `coag_moon` is
+/// Substance), the larger is the planet; two named for planets and none
+/// for a moon, the smaller is the moon. A lone moon stays a moon. Nothing
+/// invented and nothing past one of each. With the parts' names said in
+/// the second list for what was read and what was left.
 pub fn bodies_from_survey(parts: &[SurveyPart]) -> (Vec<Body>, Vec<String>) {
     let mut said = Vec::new();
     let mut bodies = Vec::new();
-    let has = |p: &SurveyPart, words: &[&str]| {
-        let l = leaf(&p.shader);
-        words.iter().any(|w| l.contains(w))
-    };
-    let ring = parts.iter().filter(|p| has(p, &RING_WORDS) && p.directions.len() >= 3).max_by_key(|p| p.directions.len());
-    if let Some(p) = ring {
-        bodies.push(ring_of(p));
+    let mut rings: Vec<&SurveyPart> = Vec::new();
+    for p in parts.iter().filter(|p| part_kind(&p.shader) == Some(BodyKind::Ring) && p.directions.len() >= 3) {
+        if ring_shaped(p) {
+            rings.push(p);
+        } else {
+            said.push(format!("left {}: named for a ring but not a long thin band arc across the sky", leaf(&p.shader)));
+        }
+    }
+    if let Some(p) = rings.iter().max_by_key(|p| p.directions.len()) {
+        bodies.push(part_body(p, BodyKind::Ring));
         said.push(format!("ring from {}", leaf(&p.shader)));
     }
-    let mut spheres: Vec<(&SurveyPart, [f32; 3], f32)> = parts
-        .iter()
-        .filter(|p| !p.directions.is_empty() && (has(p, &PLANET_WORDS) || has(p, &MOON_WORDS)) && !has(p, &RING_WORDS))
-        .map(|p| {
-            let (c, r) = disc_of(p);
-            (p, c, r)
-        })
-        .collect();
-    spheres.sort_by(|a, b| b.2.total_cmp(&a.2));
-    // A planet named as such leads; else the largest sphere is the planet.
-    if let Some(i) = spheres.iter().position(|s| has(s.0, &PLANET_WORDS)) {
-        let s = spheres.remove(i);
-        spheres.insert(0, s);
+    // By kind as named, the largest first.
+    let named = |kind: BodyKind| {
+        let mut v: Vec<(&SurveyPart, f32)> =
+            parts.iter().filter(|p| !p.directions.is_empty() && part_kind(&p.shader) == Some(kind)).map(|p| (p, disc_of(p).1)).collect();
+        v.sort_by(|a, b| b.1.total_cmp(&a.1));
+        v
+    };
+    let (mut planets, mut moons) = (named(BodyKind::Planet), named(BodyKind::Moon));
+    if planets.is_empty() && moons.len() >= 2 {
+        planets.push(moons.remove(0));
+    } else if moons.is_empty() && planets.len() >= 2 {
+        moons.push(planets.remove(1));
     }
-    for (i, (p, c, r)) in spheres.iter().enumerate() {
-        let kind = match i {
-            0 => BodyKind::Planet,
-            1 => BodyKind::Moon,
-            _ => {
+    for (kind, list) in [(BodyKind::Planet, &planets), (BodyKind::Moon, &moons)] {
+        for (i, (p, _)) in list.iter().enumerate() {
+            if i > 0 {
                 said.push(format!("left {}: a sky has one planet and one moon", leaf(&p.shader)));
                 continue;
             }
-        };
-        let (yaw, pitch) = yaw_pitch(*c);
-        let radius_km = if kind == BodyKind::Planet { PLANET_RADIUS_KM } else { MOON_RADIUS_KM };
-        bodies.push(Body {
-            kind,
-            yaw,
-            pitch,
-            size: r.to_degrees().clamp(0.05, 60.0),
-            radius_km,
-            tilt: 0.0,
-            colour: p.colour.map(|c| c.clamp(0.0, 1.0)),
-            source: Some(p.shader.clone()),
-        });
-        said.push(format!("{} from {}", kind.name(), leaf(&p.shader)));
+            bodies.push(part_body(p, kind));
+            said.push(format!("{} from {}", kind.name(), leaf(&p.shader)));
+        }
     }
     (bodies, said)
 }
@@ -543,23 +616,41 @@ fn ring_of(p: &SurveyPart) -> Body {
 }
 
 /// The spin axis of directions `ds` lying near a plane through the eye:
-/// the least eigenvector of their second moment, upward.
+/// the least eigenvector of their second moment, upward. Found by power
+/// iteration on the moment's adjugate, whose largest eigenvector is the
+/// moment's least and whose convergence goes as the least eigenvalue over
+/// the next (a thin arc's: fast). Iterating on `trace I - M` instead goes
+/// as the ratio of the two largest of that, near 1 for an arc of a few
+/// tens of degrees, and left the plane a fraction of a degree off, which
+/// tilts a fitted ring off its painted band away from the zenith.
 fn plane_axis(ds: &[[f32; 3]]) -> [f32; 3] {
-    let mut m = [[0.0f32; 3]; 3];
+    let mut m = [[0.0f64; 3]; 3];
     for d in ds {
         for i in 0..3 {
             for j in 0..3 {
-                m[i][j] += d[i] * d[j];
+                m[i][j] += f64::from(d[i]) * f64::from(d[j]);
             }
         }
     }
-    let trace = m[0][0] + m[1][1] + m[2][2];
-    // The largest eigenvector of trace I - M is M's least.
-    let mut a = [0.3f32, 0.5, 0.1];
+    let n = ds.len().max(1) as f64;
+    let m = m.map(|r| r.map(|v| v / n));
+    // adj(M)[i][j] = cofactor of M[j][i]; M is symmetric.
+    let c = |i: usize, j: usize| {
+        let (r0, r1) = ((i + 1) % 3, (i + 2) % 3);
+        let (c0, c1) = ((j + 1) % 3, (j + 2) % 3);
+        m[r0][c0] * m[r1][c1] - m[r0][c1] * m[r1][c0]
+    };
+    let adj = [[c(0, 0), c(1, 0), c(2, 0)], [c(0, 1), c(1, 1), c(2, 1)], [c(0, 2), c(1, 2), c(2, 2)]];
+    let mut a = [0.3f64, 0.5, 0.1];
     for _ in 0..64 {
-        let v = [0, 1, 2].map(|i| trace * a[i] - (m[i][0] * a[0] + m[i][1] * a[1] + m[i][2] * a[2]));
-        a = unit(v);
+        let v = [0, 1, 2].map(|i| adj[i][0] * a[0] + adj[i][1] * a[1] + adj[i][2] * a[2]);
+        let l = (v[0] * v[0] + v[1] * v[1] + v[2] * v[2]).sqrt();
+        if !(l > 1e-300) {
+            break;
+        }
+        a = v.map(|x| x / l);
     }
+    let a = unit(a.map(|x| x as f32));
     if a[2] < 0.0 { a.map(|c| -c) } else { a }
 }
 
@@ -701,6 +792,61 @@ mod tests {
         assert!((ring.size - half).abs() < 0.1 * half, "the band's drawn width overhead {half}, not the card's: {}", ring.size);
         let (from_card, _) = bodies_from_survey(&[SurveyPart { drawn: Vec::new(), ..card }]);
         assert!(from_card[0].size > 1.6 * half, "the card alone reads twice as wide: {}", from_card[0].size);
+    }
+
+    /// A small circle round the sun of the same name (H3's `sun_ring`).
+    fn sun_ring(shader: &str) -> SurveyPart {
+        let s = dir(40.0, 30.0);
+        let (u, v) = (unit(cross([0.0, 0.0, 1.0], s)), unit(cross(s, unit(cross([0.0, 0.0, 1.0], s)))));
+        let rho = 22f32.to_radians();
+        let directions = (0..72)
+            .map(|k| {
+                let a = k as f32 * 5f32.to_radians();
+                unit([0, 1, 2].map(|i| s[i] * rho.cos() + (u[i] * a.cos() + v[i] * a.sin()) * rho.sin()))
+            })
+            .collect();
+        SurveyPart { shader: shader.into(), directions, colour: [1.0; 3], coverage: 0.3, drawn: Vec::new() }
+    }
+
+    /// A ring round the sun is no Halo: not by its name, and not by its
+    /// shape when its name reads as a ring; a painted arch is one.
+    #[test]
+    fn a_ring_round_the_sun_is_no_halo() {
+        for name in [r"halo3\levels\multi\chill\sky\shaders\sun_ring", r"x\shaders\ring_glow", r"x\shaders\ring_flare"] {
+            assert_eq!(part_kind(name), None, "{name}");
+        }
+        assert!(!ring_shaped(&sun_ring(r"x\shaders\halo_ring")), "a small circle is not an arch");
+        let (bodies, said) = bodies_from_survey(&[sun_ring(r"x\shaders\halo_ring")]);
+        assert!(bodies.is_empty(), "{said:?}");
+        assert!(said.iter().any(|s| s.contains("not a long thin band arc")), "{said:?}");
+        assert!(ring_shaped(&arch(30.0, 1.8)), "the painted arch is");
+    }
+
+    /// A sphere is a planet or a moon by its name; size decides only where
+    /// names leave a kind empty.
+    #[test]
+    fn spheres_are_named_planet_or_moon() {
+        assert_eq!(part_kind(r"scenarios\skies\multi\zanzibar\shaders\moon"), Some(BodyKind::Moon));
+        assert_eq!(part_kind(r"x\shaders\luna_far"), Some(BodyKind::Moon));
+        assert_eq!(part_kind(r"x\shaders\earth_matte"), Some(BodyKind::Planet));
+        assert_eq!(part_kind(r"x\shaders\planetoid@none"), Some(BodyKind::Planet));
+        // Zanzibar's: Earth's moon alone, large in the sky, is a moon.
+        let (bodies, said) = bodies_from_survey(&[quad(r"x\shaders\moon", 21.0, 63.0, 12.0, 0.785, [0.8; 3])]);
+        assert_eq!(bodies.iter().map(|b| b.kind).collect::<Vec<_>>(), [BodyKind::Moon], "{said:?}");
+        // The space station's: earth and moon by name, whatever their size.
+        let (bodies, _) = bodies_from_survey(&[
+            quad(r"x\shaders\earth_matte", 300.0, -45.0, 2.0, 0.785, [0.3, 0.4, 0.8]),
+            quad(r"x\shaders\moon_matte", 151.0, 21.0, 6.0, 0.785, [0.8; 3]),
+        ]);
+        let kinds: Vec<_> = bodies.iter().map(|b| (b.kind, b.source.clone().unwrap())).collect();
+        assert_eq!(kinds, [(BodyKind::Planet, r"x\shaders\earth_matte".into()), (BodyKind::Moon, r"x\shaders\moon_matte".into())]);
+        // Snowbound's: two named planets, the smaller the moon.
+        let (bodies, _) = bodies_from_survey(&[
+            quad(r"x\shaders\planet_horizon@none", 44.0, 5.0, 3.0, 0.785, [0.8; 3]),
+            quad(r"x\shaders\planet_huge@none", 103.0, 31.0, 15.0, 0.785, [0.8; 3]),
+        ]);
+        assert_eq!(bodies.iter().map(|b| b.kind).collect::<Vec<_>>(), [BodyKind::Planet, BodyKind::Moon]);
+        assert_eq!(bodies[0].source.as_deref(), Some(r"x\shaders\planet_huge@none"));
     }
 
     #[test]

@@ -124,7 +124,7 @@ shows in the World viewport's clouds the same frame
 
 ### Original sky or 3D sky
 
-The Sky section leads with **Original sky | 3D sky** (`ui::light_sky3d`, `app::sky3d`, agents `env.sky`). The original, the default, is the level's sky untouched. The 3D sky is that same skybox rebuilt as 3D bodies to scale, its ring, one planet and one moon where, as large as and in the colour it paints them at the level's authored hour, lit by the live sun, which passes behind them; the day turns them with the ring ([notes/2026-12-07-3d-sky.md](../../engine/native-render/notes/2026-12-07-3d-sky.md)); nothing is invented.
+The Sky section leads with **Original sky | 3D sky** (`ui::light_sky3d`, `app::sky3d`, agents `env.sky`). The original, the default, is the level's sky untouched. The 3D sky is that same skybox rebuilt as 3D bodies to scale, its ring, one planet and one moon where and as large as it paints them at the level's authored hour, in place of the painted parts (not drawn under the 3D sky) and wearing their pictures, lit by the live sun, which passes behind them; the day turns them with the ring ([notes/2026-12-07-3d-sky.md](../../engine/native-render/notes/2026-12-07-3d-sky.md)); nothing is invented.
 
 | Control | Does | Calls |
 |---|---|---|
@@ -175,8 +175,8 @@ what the game draws on its own. The rule:
   (`render.param` rows' `default`, the tag's sun, the authored hour,
   `Lighting::game_default`), never a number Studio holds. The frame is the
   new pipeline set so that it is the original look: the sun is the tag's
-  at the authored hour (the sky bodies' relight is exactly 1 there, so the
-  painted ring and planet show their retail paint), the level's own
+  at the authored hour (the sky bodies' paint light is exactly 1 there, so
+  the 3D ring, planet and moon show their retail paint), the level's own
   lightmaps, the game's exposure and clouds. There is no separate
   "original" mode beside it.
 - The live (Dynamic) sun relights only once the time or the sun is moved

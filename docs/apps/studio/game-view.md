@@ -292,6 +292,15 @@ main menu (`phase` `menu`) is handled at the status poll that shows it
 | It never reached its level | the start failed: `<level> did not open in the live view: <reason>`, the reason read from the engine's log (`launch::menu_reason`, the level boot's `not the requested level` line, [level-boot.md](../app/level-boot.md#what-a-run-says)), and **Start again**. A level that comes up after all clears it |
 | A `--bots` start (its lobby is on the main menu) | waits: the menu before the level is the lobby |
 
+The live view follows the open **document** too: a game Studio started for
+a document ends, in any state, when another document opens
+(`Play::follow_document`, which also drops a spawn wait left from the old
+level), and the next frame boots the new level's game at rest from a play
+copy written for it (`drive_rest`, `launch::write_launch_copy`). There is
+one game, always on the open level. A game booted at rest (held) waits for
+no spawn: its launch is done when the level is up. A spawn wait that times
+out leaves the game running and its boot over, never `booting`.
+
 No failure starts the live view again on its own; **Start again** is the
 owner's ([design-standards.md](design-standards.md#editor-words)). A start
 that dies before its link says `The live view closed before it showed

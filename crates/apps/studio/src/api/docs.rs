@@ -379,13 +379,15 @@ fn open(app: &mut App, p: &P) -> Reply {
     Ok(out)
 }
 
-/// A `level` param, `<game>:<stem>` (`halo3:guardian`), as the content
-/// source that holds it: the level the tag store builds, opened as the
-/// Open level picker's card opens it (`app::store_levels`).
+/// A `level` param, `<game>:<stem>` (`halo3:guardian`, `halo1:a10`), as
+/// the content source that holds it, opened as the Open level picker's card
+/// opens it: a Halo 3 level as the tag store builds it
+/// (`app::store_levels`), a Halo 1 Xbox level from its disc.
 fn store_level(app: &mut App, level: &str) -> Result<(cmd_import::Kind, PathBuf, String), RpcError> {
     let bad = || err(code::INVALID_PARAMS, format!("level {level:?} is <game>:<map>, such as halo3:guardian"));
     let (game, stem) = level.split_once(':').ok_or_else(bad)?;
     let kind = match game {
+        "halo1" => cmd_import::Kind::Halo1Xbox,
         "halo3" => cmd_import::Kind::Halo3Xbox,
         _ => return Err(bad()),
     };

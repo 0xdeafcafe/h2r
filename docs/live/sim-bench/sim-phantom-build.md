@@ -49,6 +49,13 @@ tick, on the game thread. `Builder::action` does this
 3. **Six guest calls**, the table below.
 4. **Read back** the 0x5c-byte action and the four history blocks.
 
+The executor refuses every HLE override and kernel import except those
+`retail_input::runs_in_private` allows: the unit's eye point `0xcafc0`,
+which the camera origin (call 3) reaches through `0x23bc90` and which has
+only the simulation's Rust body. A refusal fails the seat's build: its
+pad is never answered, the phantom stands still, and the log says
+`missed action ... second executor refused plan:<name>`.
+
 | # | Entry | What it does | Reads | Writes | Shape |
 |---|---|---|---|---|---|
 | 1 | `0x1872d0` bind | Returns at once when the control block already holds this unit. Otherwise clears the block, seeds the facing angles from the unit's forward vector and copies three unit fields | control globals `[0x4ed284]`, the unit object | control block of user 0 | leaf, two `fpatan` |
