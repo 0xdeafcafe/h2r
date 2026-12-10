@@ -10,6 +10,7 @@
 //! name, and no guard is read: the build's own `from` check stays.
 use std::collections::{BTreeMap, HashMap};
 use std::path::PathBuf;
+use std::sync::Arc;
 
 use ::tags::repo::{LooseTag, TagKey, TagRepo, format};
 use ::workspace::SetLine;
@@ -30,6 +31,10 @@ pub const SCRATCH: &str = "scratch";
 pub struct PatchState {
     /// The class of each map of the tree, read once per tree.
     classes: Option<(PathBuf, BTreeMap<String, MapScope>)>,
+    /// The tree as a world, made once per Index and tree: every action
+    /// invalidates the rows (`App::run`), and making it per call was most
+    /// of a frame (each map's tag list, for every map).
+    world: Option<(PathBuf, Arc<super::graph::Index>, Arc<World>)>,
     /// The Patches window's rows, read again when a package was written.
     rows: Option<(u64, PatchView)>,
     /// How many patches the window showed last: the panel is empty at none.
@@ -54,6 +59,7 @@ impl PatchState {
     /// The tree changed: the classes are read again.
     pub fn forget(&mut self) {
         self.classes = None;
+        self.world = None;
         self.rows = None;
     }
 }
@@ -160,8 +166,15 @@ impl App {
 
     /// The tree as a world; `None` when there is no Index (no tree, or it
     /// is not built).
-    fn tree_world(&mut self) -> Option<World> {
+    fn tree_world(&mut self) -> Option<Arc<World>> {
         let ix = self.index().ok()?;
+        let root = self.tags_root();
+        if let Some((r, made_from, world)) = &self.patch_state.world
+            && *r == root
+            && Arc::ptr_eq(made_from, &ix)
+        {
+            return Some(Arc::clone(world));
+        }
         let classes = self.map_classes().ok()?;
         let maps = ix
             .maps
@@ -171,12 +184,14 @@ impl App {
                 (name.clone(), MapInfo { class, tags: ix.map_tags(name).unwrap_or_default() })
             })
             .collect();
-        Some(World { maps })
+        let world = Arc::new(World { maps });
+        self.patch_state.world = Some((root, ix, Arc::clone(&world)));
+        Some(world)
     }
 
     /// The world patches `list` are resolved over, and whether it is the
     /// tree's (with a guard) or the open map's alone.
-    pub fn patch_world(&mut self, list: &[Patch]) -> (World, bool) {
+    pub fn patch_world(&mut self, list: &[Patch]) -> (Arc<World>, bool) {
         if let Some(w) = self.tree_world() {
             return (w, true);
         }
@@ -194,7 +209,7 @@ impl App {
                 (n, MapInfo { class: MapScope::Shared, tags })
             })
             .collect();
-        (World { maps }, false)
+        (Arc::new(World { maps }), false)
     }
 
     /// Resolve `list` over the world with the tree's guard (or none).
