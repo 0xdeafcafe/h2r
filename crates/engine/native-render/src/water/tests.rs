@@ -383,7 +383,7 @@ fn the_water_module_is_valid_and_composes_as_the_reference_does() {
     // fogged: lit * extinction + inscatter * exposure; with_lamps: + lamps * bank * (1 - foam).
     assert!(flat.contains("lit * v.fog_extinction + v.fog_inscatter * exposure + lamps * (bank * (1.0 - amount))"), "the fragment stage's composition");
     // lit_by: the water's colour times its coefficient times the irradiance.
-    assert!(flat.contains("let lamps = colour * look.colour.x * water_dynamic(v.world, n);"));
+    assert!(flat.contains("lamps = colour * look.colour.x * water_dynamic(v.world, n);"));
     for name in ["water_light", "water_dynamic", "water_fog"] {
         let f = module.functions.iter().find(|(_, f)| f.name.as_deref() == Some(name)).unwrap_or_else(|| panic!("{name} is not defined")).1;
         assert_eq!(f.arguments.len(), 2, "{name}");
