@@ -315,6 +315,8 @@ pub async fn delete_entry(cx: Cx) -> EntryResult {
         return Ok(Ret::new(handle, 0));
     }
     let header = cx.read(|m| m.u32(ARRAY))?;
+    let caller = cx.read(|m| m.u32(cx.entry().esp))?;
+    engine::effect_seen::record_change(engine::effect_seen::Change::Ended { effect: handle, unlink: false, caller });
     let mut host = DeleteCalls { cx: cx.clone(), handle, header };
     let eax = bodies::delete(&mut host, handle).await;
     Ok(Ret::new(eax, 0))
@@ -327,6 +329,8 @@ pub async fn unlink_entry(cx: Cx) -> EntryResult {
         return Ok(Ret::new(handle, 0));
     }
     let header = cx.read(|m| m.u32(ARRAY))?;
+    let caller = cx.read(|m| m.u32(cx.entry().esp))?;
+    engine::effect_seen::record_change(engine::effect_seen::Change::Ended { effect: handle, unlink: true, caller });
     let mut host = DeleteCalls { cx: cx.clone(), handle, header };
     bodies::unlink(&mut host, handle);
     Ok(Ret::new(handle, 0))
