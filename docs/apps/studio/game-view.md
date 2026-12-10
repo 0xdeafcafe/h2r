@@ -227,7 +227,10 @@ window.
   ```
 
   The game never writes a slot Studio holds, and Studio never takes a slot
-  being written; with both held the game skips the frame. A slot no GPU
+  being written; with both held the game skips the frame. The release
+  runs in a GPU-done callback, which wgpu runs only when the device is
+  polled, so Studio polls its device every loop turn while a surface
+  picture is open (`Picture::releases_pending`, `main.rs`). A slot no GPU
   submission released (a headless run draws nothing) is released after
   a second (`play::picture`, `RELEASE_AFTER`).
 - **Falling back to the ring.** A game that refuses the surface (an older
