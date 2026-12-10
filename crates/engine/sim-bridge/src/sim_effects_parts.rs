@@ -573,6 +573,10 @@ const LOCATION_MAKE: Point = Point::new("EFFECT_LOCATION_MAKE", 0x0017_85c0, Sig
 /// The datum free `0x16ba40` (`eax` handle, `edx` the pool), watched for
 /// the effect locations array.
 const DATUM_FREE: Point = Point::new("datum_delete", 0x0016_ba40, Sig::Opaque, "docs/extensions/agent/agent-api-world.md");
+/// The effect creation `0x178360` (`eax` the effect's handle).
+const EFFECT_LOCATIONS_START: Point = Point::new("EFFECT_LOCATIONS_START", 0x0017_8360, Sig::Opaque, "docs/extensions/agent/agent-api-world.md");
+/// The effects datum array's pointer.
+const EFFECTS_POOL: u32 = 0x004e_a93c;
 /// The effect locations array's pointer.
 const LOCATIONS_POOL: u32 = 0x004e_a938;
 
@@ -616,6 +620,16 @@ impl Feature for SimEffectsParts {
                     handle: o.cpu.eax,
                 });
             }
+        }).context_only().optional();
+        b.raw().observe_before(&EFFECT_LOCATIONS_START, "effect locations start", |o| {
+            let mem = o.guest();
+            let heads = (|| -> Result<Vec<u32>, GuestFault> {
+                let pool = mem.u32(EFFECTS_POOL)?;
+                let element = mem.u32(pool.wrapping_add(0x44))?.wrapping_add((o.cpu.eax & 0xffff).wrapping_mul(0x190));
+                (0..4u32).map(|i| mem.u32(element.wrapping_add(0x7c + 4 * i))).collect()
+            })()
+            .unwrap_or_default();
+            engine::sim_anim::markers::seen::record_change(engine::sim_anim::markers::seen::Change::Start { effect: o.cpu.eax, heads });
         }).context_only().optional();
         b.raw().observe_before(&DATUM_FREE, "effect location free", |o| {
             let mem = o.guest();
