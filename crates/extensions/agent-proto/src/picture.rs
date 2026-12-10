@@ -35,7 +35,9 @@ use serde::{Deserialize, Serialize};
 
 pub const OPEN: &str = "render.picture.open";
 pub const CLOSE: &str = "render.picture.close";
-pub const METHODS: &[&str] = &[OPEN, CLOSE];
+/// The open pictures' frames, the copies and the handoff's counters.
+pub const STATUS: &str = "render.picture.status";
+pub const METHODS: &[&str] = &[OPEN, CLOSE, STATUS];
 
 /// Ring defaults: the asked rate and width when none is given.
 pub const RING_FPS: u32 = 60;

@@ -880,7 +880,7 @@ every display slot even while the simulation is unmounted
 "The live camera"), so an editor game's picture follows the camera at
 that rate at rest and in play.
 
-The picture's part of a status (`game.status`' `picture`) carries
+`render.picture.status` carries
 `handoff`: `{published, made, shown, dropped}`, the handoff's counters
 (`app::FrameStats`). `published` is every frame the game gave the
 source, `made` the display frames among them. A picture runs at most at
@@ -892,6 +892,7 @@ from frames the picture did not take (the worker, the copy, the client).
 |---|---|---|---|
 | `render.picture.open` | read | `{width?, fps?, transport?}` | `{id, transport, path?, size, format, fps, at}`; then a `picture` event per frame (ring, surface) or binary frames (stream) |
 | `render.picture.close` | read | `{id}` | `{closed}`: whether the picture was open |
+| `render.picture.status` | read | none | `{pictures: [{id, transport, frames, written, dropped}], readbacks, surface_copies, handoff, error}` |
 
 `transport` is `ring` (the default), `stream` or `surface`. `width` is
 the widest frame wanted, 16 to 2560; a frame keeps its aspect, fits a
