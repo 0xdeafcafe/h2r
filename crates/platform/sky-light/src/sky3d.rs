@@ -405,11 +405,50 @@ fn leaf(shader: &str) -> String {
     shader.rsplit(['\\', '/']).next().unwrap_or(shader).to_ascii_lowercase()
 }
 
+/// What a part's shader name (its last path segment) reads as: a ring, a
+/// sphere (named for a planet or a moon: [`BodyKind::Planet`]), or none.
+/// The survey ([`bodies_from_survey`]) and the renderer's paint of a body
+/// (`native_render::sky_paint`) read a part by the same words.
+pub fn part_kind(shader: &str) -> Option<BodyKind> {
+    let l = leaf(shader);
+    let has = |words: &[&str]| words.iter().any(|w| l.contains(w));
+    if has(&RING_WORDS) {
+        Some(BodyKind::Ring)
+    } else if has(&PLANET_WORDS) || has(&MOON_WORDS) {
+        Some(BodyKind::Planet)
+    } else {
+        None
+    }
+}
+
+/// Part `p` as a body of `kind`, placed where its picture is drawn: a ring
+/// by its painted arch, else a sphere by its painted disc. What
+/// [`bodies_from_survey`] makes of the part.
+pub fn part_body(p: &SurveyPart, kind: BodyKind) -> Body {
+    if kind == BodyKind::Ring {
+        return ring_of(p);
+    }
+    let (c, r) = disc_of(p);
+    let (yaw, pitch) = yaw_pitch(c);
+    let radius_km = if kind == BodyKind::Planet { PLANET_RADIUS_KM } else { MOON_RADIUS_KM };
+    Body {
+        kind,
+        yaw,
+        pitch,
+        size: r.to_degrees().clamp(0.05, 60.0),
+        radius_km,
+        tilt: 0.0,
+        colour: p.colour.map(|c| c.clamp(0.0, 1.0)),
+        source: Some(p.shader.clone()),
+    }
+}
+
 /// The level's own bodies, read from its sky model's parts: the ring (the
-/// part whose shader is named for it), then the spheres (shaders named
-/// planet, moon and the like), the largest the planet and the next the
-/// moon; nothing invented and nothing past one of each. With the parts'
-/// names said in the second list for what was read and what was left.
+/// part whose shader is named for it, [`part_kind`]), then the spheres
+/// (shaders named planet, moon and the like), the largest the planet and
+/// the next the moon; nothing invented and nothing past one of each. With
+/// the parts' names said in the second list for what was read and what was
+/// left.
 pub fn bodies_from_survey(parts: &[SurveyPart]) -> (Vec<Body>, Vec<String>) {
     let mut said = Vec::new();
     let mut bodies = Vec::new();
@@ -417,26 +456,26 @@ pub fn bodies_from_survey(parts: &[SurveyPart]) -> (Vec<Body>, Vec<String>) {
         let l = leaf(&p.shader);
         words.iter().any(|w| l.contains(w))
     };
-    let ring = parts.iter().filter(|p| has(p, &RING_WORDS) && p.directions.len() >= 3).max_by_key(|p| p.directions.len());
+    let ring = parts
+        .iter()
+        .filter(|p| part_kind(&p.shader) == Some(BodyKind::Ring) && p.directions.len() >= 3)
+        .max_by_key(|p| p.directions.len());
     if let Some(p) = ring {
-        bodies.push(ring_of(p));
+        bodies.push(part_body(p, BodyKind::Ring));
         said.push(format!("ring from {}", leaf(&p.shader)));
     }
-    let mut spheres: Vec<(&SurveyPart, [f32; 3], f32)> = parts
+    let mut spheres: Vec<(&SurveyPart, f32)> = parts
         .iter()
-        .filter(|p| !p.directions.is_empty() && (has(p, &PLANET_WORDS) || has(p, &MOON_WORDS)) && !has(p, &RING_WORDS))
-        .map(|p| {
-            let (c, r) = disc_of(p);
-            (p, c, r)
-        })
+        .filter(|p| !p.directions.is_empty() && part_kind(&p.shader) == Some(BodyKind::Planet))
+        .map(|p| (p, disc_of(p).1))
         .collect();
-    spheres.sort_by(|a, b| b.2.total_cmp(&a.2));
+    spheres.sort_by(|a, b| b.1.total_cmp(&a.1));
     // A planet named as such leads; else the largest sphere is the planet.
     if let Some(i) = spheres.iter().position(|s| has(s.0, &PLANET_WORDS)) {
         let s = spheres.remove(i);
         spheres.insert(0, s);
     }
-    for (i, (p, c, r)) in spheres.iter().enumerate() {
+    for (i, (p, _)) in spheres.iter().enumerate() {
         let kind = match i {
             0 => BodyKind::Planet,
             1 => BodyKind::Moon,
@@ -445,18 +484,7 @@ pub fn bodies_from_survey(parts: &[SurveyPart]) -> (Vec<Body>, Vec<String>) {
                 continue;
             }
         };
-        let (yaw, pitch) = yaw_pitch(*c);
-        let radius_km = if kind == BodyKind::Planet { PLANET_RADIUS_KM } else { MOON_RADIUS_KM };
-        bodies.push(Body {
-            kind,
-            yaw,
-            pitch,
-            size: r.to_degrees().clamp(0.05, 60.0),
-            radius_km,
-            tilt: 0.0,
-            colour: p.colour.map(|c| c.clamp(0.0, 1.0)),
-            source: Some(p.shader.clone()),
-        });
+        bodies.push(part_body(p, kind));
         said.push(format!("{} from {}", kind.name(), leaf(&p.shader)));
     }
     (bodies, said)

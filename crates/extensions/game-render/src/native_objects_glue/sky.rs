@@ -44,21 +44,70 @@ pub(super) struct Section {
     /// draw through the family's sky stage (`h3_render::objects::
     /// SkyStage`; docs/games/h3/objects.md, "The sky"), not layer 15.
     pub(super) h3: Vec<u8>,
-    /// The parts' shaders' tag names, by datum: under the 3D sky the part
-    /// whose shader is the moon's painted twin is left out, the moon drawn
-    /// as a body on its orbit instead (`sky_bodies::hidden_twins`;
-    /// docs/engine/native-render/notes/2026-12-07-3d-sky.md, "3a. Scale
-    /// and the day").
+    /// The parts' shaders' tag names, by datum: under the 3D sky the parts
+    /// a body was read from (the ring, the planet, the moon) are left out,
+    /// the bodies drawn in their place wearing the same pictures
+    /// (`sky_bodies::hidden_parts`, `native_render::sky_paint`;
+    /// docs/engine/native-render/notes/2026-12-07-3d-sky.md, "3b. The
+    /// painted art on the bodies").
     names: Vec<(u32, String)>,
 }
 
 impl Section {
-    /// Whether the part with shader `shader` is one of `hidden`'s painted
-    /// twins (`sky_bodies::names_twin`).
+    /// Whether the part with shader `shader` is one of `hidden`'s
+    /// (`sky_bodies::names_part`), or a stars dome left out by day.
     fn hides(&self, shader: u32, hidden: &[String]) -> bool {
         self.names.iter().any(|(s, n)| {
-            *s == shader && ((!hidden.is_empty() && native_render::sky_bodies::names_twin(hidden, n)) || native_render::sky_bodies::hides_stars_by_day(n))
+            *s == shader && ((!hidden.is_empty() && native_render::sky_bodies::names_part(hidden, n)) || native_render::sky_bodies::hides_stars_by_day(n))
         })
+    }
+
+    /// Whether any of this section's parts is named `name` (a body's
+    /// source, `sky_bodies::names_part`).
+    fn holds(&self, name: &str) -> bool {
+        let one = [name.to_owned()];
+        self.names.iter().any(|(_, n)| native_render::sky_bodies::names_part(&one, n))
+    }
+}
+
+/// Bakes the paint of each part of `loaded` named for a ring, planet or
+/// moon (`sky3d::part_kind`) from its triangles and base map, and offers it
+/// to the 3D sky's bodies (`native_render::sky_paint`): under the 3D sky
+/// the body read from that part draws in its place wearing the same
+/// picture. A part whose picture does not load or bake is said; its body
+/// draws plain (the gap `volumes_gpu` names).
+fn offer_paints(opened: &mut Opened, geo: &RenderModelGeometry, loaded: &tags::model::Section) {
+    let vertices = &loaded.vertices;
+    for part in loaded.geometry.parts.iter().filter(|p| sky_part(p)) {
+        let Some(material) = geo.materials.get(usize::from(part.material)) else { continue };
+        let shader = material.shader.id;
+        let Some(name) = opened.map.tags().iter().find(|t| t.id == shader).and_then(|t| t.name.clone()) else { continue };
+        if sky_light::sky3d::part_kind(&name).is_none() {
+            continue;
+        }
+        let dir = |i: u16| {
+            let p = vertices.positions.get(usize::from(i))?;
+            let l = (p[0] * p[0] + p[1] * p[1] + p[2] * p[2]).sqrt();
+            (l > 1e-6).then(|| [p[0] / l, p[1] / l, p[2] / l])
+        };
+        let uv = |i: u16| vertices.texcoords.get(usize::from(i)).copied().unwrap_or([0.0; 2]);
+        let mut corners = Vec::new();
+        for t in loaded.geometry.part_triangles(part) {
+            if let [Some(a), Some(b), Some(c)] = t.map(dir) {
+                corners.extend([(a, uv(t[0])), (b, uv(t[1])), (c, uv(t[2]))]);
+            }
+        }
+        let image = native_render::load::base_map(&mut opened.map, shader)
+            .and_then(|bitmap| native_render::load::decode_first(&mut opened.map, &mut opened.raw.0, bitmap));
+        let Some(image) = image else {
+            logging::warn!(target: "native_objects", "3D sky: {name}'s base map does not decode; its body draws plain");
+            continue;
+        };
+        let picture = native_render::sky_paint::Picture { corners: &corners, rgba: &image.rgba, width: image.width, height: image.height };
+        match native_render::sky_paint::bake(&name, &picture) {
+            Ok(paint) => native_render::sky_paint::offer(&name, paint),
+            Err(why) => logging::warn!(target: "native_objects", "3D sky: no paint for its body: {why}"),
+        }
     }
 }
 
@@ -152,6 +201,7 @@ pub(super) fn load(opened: &mut Opened, mode: TagId, device: &wgpu::Device, queu
                 names.push((shader.0, name));
             }
         }
+        offer_paints(opened, &geo, loaded);
         let index = u16::try_from(section).map_err(|_| "sky section index")?;
         let h3_parts: Vec<u8> = cpu.h3.iter().filter(|p| p.section == index).map(|p| p.part).collect();
         drawn_h3.extend(h3_parts.iter().map(|&p| (index, p)));
@@ -346,9 +396,17 @@ pub(super) fn plan(
     // The painted cloud layers that crossfade with the volumetric clouds:
     // drawn with their alpha faded by elevation.
     let mut faded = Vec::new();
-    // The 3D sky's moon draws as a body on its orbit, not where it was
-    // painted.
-    let hidden = native_render::sky_bodies::hidden_twins();
+    // Under the 3D sky the bodies draw in place of the parts they were read
+    // from. A body whose part this sky does not hold is a gap: nothing of
+    // it is left out, so the body stands over whatever this sky paints.
+    let hidden = native_render::sky_bodies::hidden_parts();
+    for name in &hidden {
+        if !sections.iter().any(|s| s.holds(name)) {
+            render_bridge::gap::once(format_args!(
+                "one_frame: 3D sky: no part of sky model {mode:?} is {name}, the body read from it; the body draws over this sky"
+            ));
+        }
+    }
     for section in sections.iter().filter(|s| !s.parts.is_empty()) {
         let rows = rows(section).map_err(|why| format!("sky section {} pose: {why}", section.index))?;
         faded.extend(faded_parts(section, sky_clouds::fade_band_now));
@@ -503,7 +561,8 @@ mod tests {
             h3: Vec::new(),
             names: vec![(0xe000_0004, "scenarios\\skies\\coagulation\\shaders\\moon".into())],
         };
-        // The 3D sky's moon leaves its painted part out; nothing else does.
+        // The 3D sky leaves out the parts its bodies were read from; nothing
+        // else does.
         let hidden = vec!["scenarios/skies/coagulation/shaders/Moon".to_string()];
         assert!(section.hides(0xe000_0004, &hidden));
         assert!(!section.hides(0xe000_0003, &hidden) && !section.hides(0xe000_0004, &[]));

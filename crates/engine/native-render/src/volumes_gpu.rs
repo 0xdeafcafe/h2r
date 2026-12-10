@@ -132,8 +132,127 @@ struct Groups {
     /// By the apply pipeline's format, the depth texture and the aerial
     /// LUT, with the depth view made for them.
     apply: Vec<((wgpu::TextureFormat, wgpu::Texture, Option<wgpu::TextureView>), (wgpu::TextureView, wgpu::BindGroup))>,
-    /// The sky tint's, by its pipeline's format and the depth texture.
-    sky: Vec<((wgpu::TextureFormat, wgpu::Texture), (wgpu::TextureView, wgpu::BindGroup))>,
+    /// The sky tint's, by its pipeline's format, the depth texture and the
+    /// bodies' paint ([`Paint::key`]).
+    sky: Vec<(SkyKey, (wgpu::TextureView, wgpu::BindGroup))>,
+}
+
+/// A sky passes' group's key: the pipeline's format, the depth texture and
+/// the bodies' paint ([`Paint::key`]).
+type SkyKey = (wgpu::TextureFormat, wgpu::Texture, u64);
+
+/// The 3D sky's bodies' paint on the GPU (`sky_paint::chosen`): the ring's
+/// band and the spheres' discs, a layer each, with 1-texel stand-ins where
+/// none is chosen.
+struct Paint {
+    /// `sky_paint::Chosen::key` of what is uploaded (0: nothing yet).
+    key: u64,
+    ring: wgpu::TextureView,
+    spheres: wgpu::TextureView,
+    /// Each body's layer (`sky_paint::Chosen::layers`), for the rows.
+    layers: [i32; sky_light::sky3d::MAX_BODIES],
+    sampler: wgpu::Sampler,
+}
+
+impl Paint {
+    fn new(device: &wgpu::Device) -> Self {
+        let sampler = device.create_sampler(&wgpu::SamplerDescriptor {
+            label: Some("volumes sky paint"),
+            // Round the ring wraps; across it and over a disc, clamped.
+            address_mode_u: wgpu::AddressMode::Repeat,
+            address_mode_v: wgpu::AddressMode::ClampToEdge,
+            address_mode_w: wgpu::AddressMode::ClampToEdge,
+            mag_filter: wgpu::FilterMode::Linear,
+            min_filter: wgpu::FilterMode::Linear,
+            mipmap_filter: wgpu::MipmapFilterMode::Linear,
+            ..Default::default()
+        });
+        let blank = |label, layers| paint_texture(device, label, 1, 1, layers, 1);
+        Self {
+            key: 0,
+            ring: blank("volumes no ring paint", 1).create_view(&Default::default()),
+            spheres: blank("volumes no sphere paint", 1)
+                .create_view(&wgpu::TextureViewDescriptor { dimension: Some(wgpu::TextureViewDimension::D2Array), ..Default::default() }),
+            layers: [-1; sky_light::sky3d::MAX_BODIES],
+            sampler,
+        }
+    }
+
+    /// Uploads the paint the bodies in force wear when it changed. A body
+    /// whose part has no paint is a named gap: it draws as a plain lit
+    /// body, its painted part still left out of the sky draw.
+    fn sync(&mut self, device: &wgpu::Device, queue: &wgpu::Queue) {
+        let chosen = crate::sky_paint::chosen();
+        if chosen.key != self.key {
+            self.upload(device, queue, &chosen);
+        }
+    }
+
+    /// Puts `chosen` on the GPU in place of what was there.
+    fn upload(&mut self, device: &wgpu::Device, queue: &wgpu::Queue, chosen: &crate::sky_paint::Chosen) {
+        for source in &chosen.missing {
+            logging::warn!(
+                target: "native_render",
+                "3D sky: the body from {source} has no paint (its part's picture did not load or bake); it draws as a plain lit body"
+            );
+        }
+        let upload = |texture: &wgpu::Texture, layer: u32, paint: &crate::sky_paint::Paint| {
+            for (level, bytes) in paint.levels.iter().enumerate() {
+                let (w, h) = ((paint.width >> level).max(1), (paint.height >> level).max(1));
+                queue.write_texture(
+                    wgpu::TexelCopyTextureInfo {
+                        texture,
+                        mip_level: level as u32,
+                        origin: wgpu::Origin3d { x: 0, y: 0, z: layer },
+                        aspect: wgpu::TextureAspect::All,
+                    },
+                    bytes,
+                    wgpu::TexelCopyBufferLayout { offset: 0, bytes_per_row: Some(4 * w), rows_per_image: Some(h) },
+                    wgpu::Extent3d { width: w, height: h, depth_or_array_layers: 1 },
+                );
+            }
+        };
+        *self = Self { sampler: self.sampler.clone(), ..Self::new(device) };
+        if let Some(ring) = &chosen.ring {
+            let texture = paint_texture(device, "volumes ring paint", ring.width, ring.height, 1, ring.levels.len() as u32);
+            upload(&texture, 0, ring);
+            self.ring = texture.create_view(&Default::default());
+        }
+        if let Some(first) = chosen.spheres.first() {
+            let layers = chosen.spheres.len() as u32;
+            let texture = paint_texture(device, "volumes sphere paint", first.width, first.height, layers, first.levels.len() as u32);
+            for (layer, paint) in chosen.spheres.iter().enumerate() {
+                upload(&texture, layer as u32, paint);
+            }
+            self.spheres = texture.create_view(&wgpu::TextureViewDescriptor { dimension: Some(wgpu::TextureViewDimension::D2Array), ..Default::default() });
+        }
+        self.layers = chosen.layers;
+        self.key = chosen.key;
+    }
+
+    /// The sky passes' paint entries (19, 20, 21).
+    fn entries(&self) -> [wgpu::BindGroupEntry<'_>; 3] {
+        [
+            entry(19, wgpu::BindingResource::TextureView(&self.ring)),
+            entry(20, wgpu::BindingResource::Sampler(&self.sampler)),
+            entry(21, wgpu::BindingResource::TextureView(&self.spheres)),
+        ]
+    }
+}
+
+/// An RGBA8 paint texture (stored as the bitmap stores it, unconverted, as
+/// the sky draws its parts), `layers` deep with `levels` mips.
+fn paint_texture(device: &wgpu::Device, label: &str, width: u32, height: u32, layers: u32, levels: u32) -> wgpu::Texture {
+    device.create_texture(&wgpu::TextureDescriptor {
+        label: Some(label),
+        size: wgpu::Extent3d { width, height, depth_or_array_layers: layers.max(1) },
+        mip_level_count: levels.max(1),
+        sample_count: 1,
+        dimension: wgpu::TextureDimension::D2,
+        format: wgpu::TextureFormat::Rgba8Unorm,
+        usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
+        view_formats: &[],
+    })
 }
 
 /// Entries a keyed group list keeps (the oldest goes first).
@@ -236,8 +355,11 @@ pub struct Volumes {
     sun_discs: Vec<(wgpu::TextureFormat, wgpu::RenderPipeline)>,
     /// The 3D sky's bodies', by format (`fs_sky_bodies`).
     sky_bodies: Vec<(wgpu::TextureFormat, wgpu::RenderPipeline)>,
-    /// The sky passes' one layout: the apply block and the scene's depth.
+    /// The sky passes' one layout: the apply block, the scene's depth and
+    /// the bodies' paint.
     sky_layout: wgpu::BindGroupLayout,
+    /// The 3D sky's bodies' paint ([`Volumes::sync_paint`]).
+    paint: Paint,
     linear: wgpu::Sampler,
     compare: wgpu::Sampler,
     fallbacks: Fallbacks,
@@ -246,7 +368,7 @@ pub struct Volumes {
     grids: Vec<(u8, Grid)>,
     /// The sky-only draw's apply block and its groups ([`Volumes::encode_sky`]).
     sky_block: wgpu::Buffer,
-    sky_groups: Vec<((wgpu::TextureFormat, wgpu::Texture), (wgpu::TextureView, wgpu::BindGroup))>,
+    sky_groups: Vec<(SkyKey, (wgpu::TextureView, wgpu::BindGroup))>,
 }
 
 /// Each device's [`Volumes`], made at first use.
@@ -347,6 +469,7 @@ impl Volumes {
             sun_discs: Vec::new(),
             sky_bodies: Vec::new(),
             sky_layout: sky_layout(device),
+            paint: Paint::new(device),
             linear,
             compare,
             fallbacks: Fallbacks::new(device),
@@ -426,11 +549,20 @@ impl Volumes {
         pipeline
     }
 
+    /// Uploads the paint the 3D sky's bodies wear when it changed
+    /// (`sky_paint::chosen`): a map's sky loaded, a body edited in Studio.
+    /// Nothing under the original sky.
+    pub fn sync_paint(&mut self, device: &wgpu::Device, queue: &wgpu::Queue) {
+        if crate::day_cycle::sky_3d() {
+            self.paint.sync(device, queue);
+        }
+    }
+
     /// The 3D sky's bodies alone, over the scene's sky pixels, for a frame
     /// whose Lighting draws no grid (Retail, or Evolved with `vol.on` off):
-    /// the painted twins relit and the traced bodies, lit by the sky tag's
-    /// sun at the level's own time ([`crate::sky_bodies::noon_now`]), which
-    /// is exactly as the retail sky paints them. No grid, no aerial
+    /// each wearing its painted part's picture, lit by the sky tag's sun at
+    /// the level's own time ([`crate::sky_bodies::noon_now`]), which is
+    /// exactly as the retail sky paints them. No grid, no aerial
     /// perspective, no moving sun disc. `None` with no body to draw, no
     /// sun noted yet, or no usable rectangle.
     pub fn encode_sky(&mut self, device: &wgpu::Device, w: &ViewWork<'_>, stage: &dyn Fn(&[u8]) -> (wgpu::Buffer, u64)) -> Option<Commands> {
@@ -449,7 +581,7 @@ impl Volumes {
         let sun = crate::sky_bodies::noon_now().filter(|_| !bodies.is_empty())?;
         let tint = crate::atmosphere::tint(sun, sun);
         let mut block: ApplyBlock = volumes::apply_block(&w.lens, w.far, w.rect, None, 0, Some(&tint));
-        block.bodies = crate::sky_bodies::rows(&bodies, crate::sky_bodies::SPACE_LIGHT, tint.light, sun);
+        block.bodies = crate::sky_bodies::rows(&bodies, crate::sky_bodies::SPACE_LIGHT, tint.light, sun, &self.paint.layers);
         let bytes = bytemuck::bytes_of(&block);
         let (src, src_at) = stage(bytes);
         let (dst, len) = (self.sky_block.clone(), bytes.len() as u64);
@@ -457,12 +589,14 @@ impl Volumes {
         let body_pipe = self.sky_bodies_pipeline(device, w.format);
         let layout = &self.sky_layout;
         let block_buffer = &self.sky_block;
-        let (_, group) = kept(&mut self.sky_groups, (w.format, depth_texture.clone()), || {
+        let paint = &self.paint;
+        let (_, group) = kept(&mut self.sky_groups, (w.format, depth_texture.clone(), paint.key), || {
             let depth_only = depth_view(depth_texture);
+            let [p19, p20, p21] = paint.entries();
             let group = gfx::churn::create_bind_group(device, &wgpu::BindGroupDescriptor {
                 label: Some("volumes sky only"),
                 layout,
-                entries: &[entry(11, block_buffer.as_entire_binding()), entry(12, wgpu::BindingResource::TextureView(&depth_only))],
+                entries: &[entry(11, block_buffer.as_entire_binding()), entry(12, wgpu::BindingResource::TextureView(&depth_only)), p19, p20, p21],
             });
             (depth_only, group)
         });
@@ -702,10 +836,10 @@ impl Volumes {
         let frame = grid.builds;
         let mut apply_block: ApplyBlock = volumes::apply_block(&w.lens, w.far, w.rect, aerial.as_ref(), frame, tint.as_ref());
         if let Some(t) = &tint {
-            // The relight's authored-hour sun; the live one (no relight)
-            // before the frame has noted the tag's.
+            // The sun the paint was painted under; the live one (the paint
+            // as painted) before the frame has noted the tag's.
             let noon = crate::sky_bodies::noon_now().unwrap_or(t.to_sun);
-            apply_block.bodies = crate::sky_bodies::rows(&bodies, crate::sky_bodies::SPACE_LIGHT, t.light, noon);
+            apply_block.bodies = crate::sky_bodies::rows(&bodies, crate::sky_bodies::SPACE_LIGHT, t.light, noon, &self.paint.layers);
         }
         let bytes = bytemuck::bytes_of(&apply_block);
         let (src, src_at) = stage(bytes);
@@ -732,13 +866,15 @@ impl Volumes {
         })
         .1;
         let sky_layout = &self.sky_layout;
+        let paint = &self.paint;
         let sky_group = sky_tint.as_ref().map(|_| {
-            kept(&mut grid.groups.sky, (w.format, depth_texture.clone()), || {
+            kept(&mut grid.groups.sky, (w.format, depth_texture.clone(), paint.key), || {
                 let depth_only = depth_view(depth_texture);
+                let [p19, p20, p21] = paint.entries();
                 let group = gfx::churn::create_bind_group(device, &wgpu::BindGroupDescriptor {
                     label: Some("volumes sky tint"),
                     layout: sky_layout,
-                    entries: &[entry(11, apply_buffer.as_entire_binding()), entry(12, wgpu::BindingResource::TextureView(&depth_only))],
+                    entries: &[entry(11, apply_buffer.as_entire_binding()), entry(12, wgpu::BindingResource::TextureView(&depth_only)), p19, p20, p21],
                 });
                 (depth_only, group)
             })
@@ -832,8 +968,16 @@ enum SkyPass {
     Bodies,
 }
 
-/// The sky passes' layout: the apply block (11) and the scene's depth (12).
+/// The sky passes' layout: the apply block (11), the scene's depth (12) and
+/// the 3D sky's bodies' paint (19 the ring's, 20 its sampler, 21 the
+/// spheres').
 fn sky_layout(device: &wgpu::Device) -> wgpu::BindGroupLayout {
+    let paint = |binding, view_dimension| wgpu::BindGroupLayoutEntry {
+        binding,
+        visibility: wgpu::ShaderStages::FRAGMENT,
+        ty: wgpu::BindingType::Texture { sample_type: wgpu::TextureSampleType::Float { filterable: true }, view_dimension, multisampled: false },
+        count: None,
+    };
     device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
         label: Some("volumes sky"),
         entries: &[
@@ -853,6 +997,14 @@ fn sky_layout(device: &wgpu::Device) -> wgpu::BindGroupLayout {
                 },
                 count: None,
             },
+            paint(19, wgpu::TextureViewDimension::D2),
+            wgpu::BindGroupLayoutEntry {
+                binding: 20,
+                visibility: wgpu::ShaderStages::FRAGMENT,
+                ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering),
+                count: None,
+            },
+            paint(21, wgpu::TextureViewDimension::D2Array),
         ],
     })
 }
@@ -940,8 +1092,15 @@ mod tests {
 
     /// [`sky_frame`] under the 3D sky's `bodies`.
     fn sky_frame_with(elevation: f32, disc: bool, bodies: &[crate::sky_bodies::Placed]) -> Option<Vec<[u8; 3]>> {
+        sky_frame_painted(elevation, disc, bodies, &crate::sky_paint::Chosen { layers: [-1; 3], ..Default::default() })
+    }
+
+    /// [`sky_frame_with`], the bodies wearing `paint`.
+    fn sky_frame_painted(elevation: f32, disc: bool, bodies: &[crate::sky_bodies::Placed], paint: &crate::sky_paint::Chosen) -> Option<Vec<[u8; 3]>> {
         let ctx = gfx::GfxContext::headless().ok()?;
         let device = &ctx.device;
+        let mut painted = Paint::new(device);
+        painted.upload(device, &ctx.queue, paint);
         let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
             label: Some("volumes test"),
             source: wgpu::ShaderSource::Wgsl(source().into()),
@@ -963,7 +1122,7 @@ mod tests {
             far: 1000.0,
         };
         let mut block = volumes::apply_block(&camera, 1000.0, [0.0, 0.0, EDGE as f32, EDGE as f32], None, 0, Some(&tint));
-        block.bodies = crate::sky_bodies::rows(bodies, crate::sky_bodies::SPACE_LIGHT, tint.light, sun);
+        block.bodies = crate::sky_bodies::rows(bodies, crate::sky_bodies::SPACE_LIGHT, tint.light, sun, &painted.layers);
         let uniform = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
             label: Some("volumes test block"),
             contents: bytemuck::bytes_of(&block),
@@ -989,7 +1148,10 @@ mod tests {
         let group = device.create_bind_group(&wgpu::BindGroupDescriptor {
             label: Some("volumes test"),
             layout: &layout,
-            entries: &[entry(11, uniform.as_entire_binding()), entry(12, wgpu::BindingResource::TextureView(&depth_only))],
+            entries: &{
+                let [p19, p20, p21] = painted.entries();
+                [entry(11, uniform.as_entire_binding()), entry(12, wgpu::BindingResource::TextureView(&depth_only)), p19, p20, p21]
+            },
         });
         let tint_pipe = sky_pipeline(device, &module, &layout, format, SkyPass::Tint);
         let disc_pipe = sky_pipeline(device, &module, &layout, format, SkyPass::Disc);
@@ -1154,6 +1316,45 @@ mod tests {
         let f = sky_frame_with(80.0, false, &ahead).unwrap();
         let (toward, away) = (at_pixel(&f, EDGE / 2, row_of(14.0)), at_pixel(&f, EDGE / 2, row_of(6.0)));
         assert!(luma(toward) > luma(away) + 0.05, "lit towards the sun: {toward:?} away {away:?}");
+    }
+
+    /// A painted planet draws its paint where the traced sphere is, as the
+    /// paint stores it (its quadrants where the picture put them: right
+    /// across the gnomonic plane is the view's left, up is up) and exactly
+    /// as painted with the sun it was painted under; the sky round it is
+    /// the plain frame's.
+    #[test]
+    fn a_painted_planet_draws_its_paint() {
+        use sky_light::sky3d::{Body, BodyKind};
+        let edge = 16u32;
+        let mut level = vec![0u8; (edge * edge * 4) as usize];
+        for y in 0..edge {
+            for x in 0..edge {
+                let c = match (x < edge / 2, y < edge / 2) {
+                    (true, true) => [200, 30, 30],
+                    (false, true) => [30, 200, 30],
+                    (true, false) => [30, 30, 200],
+                    (false, false) => [220, 220, 220],
+                };
+                level[((y * edge + x) * 4) as usize..][..4].copy_from_slice(&[c[0], c[1], c[2], 255]);
+            }
+        }
+        let paint = crate::sky_paint::Paint { ring: false, width: edge, height: edge, levels: vec![level] };
+        let chosen = crate::sky_paint::Chosen { key: 7, spheres: vec![Arc::new(paint)], layers: [0, -1, -1], ..Default::default() };
+        let planet = [crate::sky_bodies::Placed::of(&Body { yaw: 0.0, pitch: 10.0, size: 6.0, ..Body::of(BodyKind::Planet) })];
+        let Some(f) = sky_frame_painted(10.0, false, &planet, &chosen) else {
+            eprintln!("no wgpu adapter; skipping");
+            return;
+        };
+        let near = |got: [f32; 3], want: [u8; 3]| (0..3).all(|c| (got[c] * 255.0 - f32::from(want[c])).abs() <= 2.0);
+        let (right, left) = (EDGE / 2 + 25, EDGE / 2 - 25);
+        let (up, down) = (row_of(12.0), row_of(8.0));
+        assert!(near(at_pixel(&f, right, up), [30, 30, 200]), "up right: {:?}", at_pixel(&f, right, up));
+        assert!(near(at_pixel(&f, left, up), [220, 220, 220]), "up left: {:?}", at_pixel(&f, left, up));
+        assert!(near(at_pixel(&f, right, down), [200, 30, 30]), "down right: {:?}", at_pixel(&f, right, down));
+        assert!(near(at_pixel(&f, left, down), [30, 200, 30]), "down left: {:?}", at_pixel(&f, left, down));
+        let plain = sky_frame(10.0, false).unwrap();
+        assert_eq!(at_pixel(&f, EDGE / 2, row_of(30.0)), at_pixel(&plain, EDGE / 2, row_of(30.0)), "the sky off the planet");
     }
 
     /// The 3D sky draws at the sun the map was lit for, where no tint is
