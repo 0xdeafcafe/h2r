@@ -21,7 +21,7 @@ flowchart LR
 | Plain image | whole chain at the required page and offset | `Image::levels` |
 | High resolution (`high_size > 0`) | level 0 at the optional page; levels 1+ at the required | `Image::levels` |
 | Cube map, array | base level only, one padded surface per face or slice | `Image::levels` |
-| Empty row | no segment: `Error::NoData`, no pixels in the map; see [Empty resource rows](#empty-resource-rows) | `Bitmap::locate` |
+| Empty row | no segment: `Error::NoData` from `Bitmap::locate`; `read_levels` then looks the tag up by name in the shared maps that have a tag index (`mainmenu.map`) and reads its pixels there, else no pixels in the map; see [Empty resource rows](#empty-resource-rows) | `Bitmap::locate`, `read_levels` |
 | Interleaved (`more_flags & 0x40`) | two images share one resource; see [Interleaved textures](#interleaved-textures) | `Bitmap::locate_interleaved` |
 
 Each image has its own resource: `low_offset` is not added, `high_offset` is 0 on Guardian, and `low_size` is not trusted (some negative, many 0).
@@ -74,7 +74,7 @@ The shifts the disc's pairs decode at, each the rule's:
 
 ## Empty resource rows
 
-A bitmap whose zone row is blank (type `0xff`, no owner, no segment) has no pixels in the map: not in its pages, not in `shared.map` or `campaign.map` (page stores with no tag index and no zone), not in the tag (`processed_pixel_data` empty). The cache builder blanks the row of a bitmap no content of the map loads; the tag stays because another tag names it. The same tags have pixels on maps that use them (`decal_base_arrow_c` on Crow's Nest and Outskirts; `alpha_grey50` on Crow's Nest, Tsavo Highway, The Storm, Snowbound and Last Resort). The import leaves each out by name (`left out`, [import.md](import.md), "Import CLI"); a texture pack that wants one names it as a loss and draws the family default, as retail has nothing to draw either.
+A bitmap whose zone row is blank (type `0xff`, no owner, no segment) has no pixels in the level: not in its pages, not in `shared.map` or `campaign.map` (page stores with no tag index and no zone), not in the tag (`processed_pixel_data` empty). The one other place is `mainmenu.map`, which has a tag index and its own zone: `read_levels_shared` looks the tag up there by name, accepts it when its image is the same picture (size, type, format, mips, interleave), and reads the pixels through that map's `zone` and `play` (`MapSet::read_page_of`, which reads a page the other map calls its own from that map, not the level). A level blanks a row the main menu keeps resident: Riverworld's `mortar_blast_large` and `mortar_blast_large_bump` (rows 1797 and 1798) are in `mainmenu.map`; no other bitmap of the multiplayer maps is ([evidence](notes/2026-12-10-mainmenu-resident-bitmaps-evidence.md)). Every other blank row is a bitmap no content of the map loads, and no map holds it; the tag stays because another tag names it. The same tags have pixels on maps that use them (`decal_base_arrow_c` on Crow's Nest and Outskirts; `alpha_grey50` on Crow's Nest, Tsavo Highway, The Storm, Snowbound and Last Resort). The import leaves each out by name (`left out`, [import.md](import.md), "Import CLI"); a texture pack that wants one names it as a loss and draws the family default, as retail has nothing to draw either.
 
 | Bitmap | Map | What names it, and why nothing loads it |
 |---|---|---|

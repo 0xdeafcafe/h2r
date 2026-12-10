@@ -23,9 +23,9 @@
 //! writer refuses) is a named error recorded under its key and the map's
 //! stem, as for Halo 1 (`h2 h1 store errors` reads them); the other tags
 //! import. A bitmap that is no Halo 2 `bitm` by design is left out and named
-//! in the printed report, not recorded: one whose zone row is blank (the
-//! map stores no pixels for it; docs/games/h3/bitmaps.md, "Empty resource
-//! rows") and an array, with the output that reads it or "no reader"
+//! in the printed report, not recorded: one whose zone row is blank and that
+//! no shared map with a tag index holds (the map stores no pixels for it;
+//! docs/games/h3/bitmaps.md, "Empty resource rows") and an array, with the output that reads it or "no reader"
 //! (`h3_convert::textures::array_readers`; bitmaps.md, "Arrays"), and so is
 //! an interleaved 2D pair of two sizes (`reference_grids`), whose layout is
 //! not decoded (bitmaps.md, "Interleaved textures").
