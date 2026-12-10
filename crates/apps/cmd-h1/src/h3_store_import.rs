@@ -14,10 +14,10 @@
 //! | bitmaps | `h3_assets::store::to_store`, each `bitm` of the map | `halo3\<path>.bitm` |
 //! | sounds | `h3_assets::sounds::looping_to_store` and `environment_to_store`, each background sound, inside cluster sound and sound environment the structure BSPs' acoustics palettes name, and each looping sound the scenario's sound scenery attach | `halo3\<path>.lsnd`, the `.snd!` it names, `halo3\<path>.snde` |
 //! | structure | `h3_convert::structure::convert` and `to_store`, each structure BSP | `halo3\<bsp path>.sbsp` and `.ltmp` |
-//! | lightmaps | [`lightmaps`]: each structure BSP's lighting through `h3_convert::lighting::convert` | `<data>/lightmaps/<stem>-bsp<N>/<state hash>.h2lm` |
+//! | lightmaps | [`lightmaps`]: each structure BSP's lighting through `h3_convert::lighting::convert`; run for every map after the tags, on up to [`MAX_WORKERS`] threads ([`finish_deferred`]) | `<data>/lightmaps/<stem>-bsp<N>/<state hash>.h2lm` |
 //! | level | [`crate::h3_store_level::level`]: the placed objects, the Spartan's models and graphs (`h3_convert::characters::convert_spartan`), the Halo 3 weapons and equipment of the `halo3` sandbox rows (`h3_convert::arsenal`), its vehicles (`h3_convert::vehicles`, each written over Halo 2's of its kind), the native Halo 3 shaders (the structure's and the object models') and the placeholder shaders, `h3_convert::scenario::convert`, the entry | `halo3\<path>.weap`, `.eqip`, `.proj`, `.jpt!`, `.vehi` and their models, `halo3\<rm path>@<chart>.rmsh`, `halo3\<rm path>.shad`, `halo3\<scenario path>.scnr`, `halo3/levels/<stem>.toml` (with the level's names, descriptions and teams per game type, [`crate::h3_store_info`]), `halo3/levels/<stem>/clouds.yaml` (the level content's `[clouds]`), `halo3/levels/<stem>/preview.jpg` (the disc's picture), `halo3\level_pictures\<stem>.bitm` (the same picture, the one the built map carries) |
 //! | water packs | [`water_pack`]: each structure BSP's cluster and instance water surfaces and their looks through `h3_convert::water::pack` | `<data>/materials/<stem>-bsp<N>/water.h2wp` |
-//! | texture packs | [`texture_packs`]: each structure BSP's native materials' maps and the level's object materials' through `h3_convert::textures::pack` | `<data>/materials/<stem>-bsp<N>/textures.h2tp` |
+//! | texture packs | [`texture_packs`], in the same parallel step: each structure BSP's native materials' maps and the level's object materials' through `h3_convert::textures::pack` | `<data>/materials/<stem>-bsp<N>/textures.h2tp` |
 //!
 //! A tag that does not convert (a format Halo 2 has no form for, a BSP the
 //! writer refuses) is a named error recorded under its key and the map's
@@ -41,6 +41,9 @@ use std::fs::File;
 use std::io::BufReader;
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::path::{Path, PathBuf};
+use std::sync::Mutex;
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::time::{Duration, Instant};
 
 use anyhow::{Context, Result, anyhow};
 use cli_help::Help;
@@ -55,13 +58,14 @@ use map::FourCC;
 use sha2::{Digest, Sha256};
 use tags::repo::TagKey;
 
+use crate::h3_store_console::{Console, Timings};
 use crate::h3_store_glyphs::WeaponGlyphs;
 use crate::h3_store_level::{self, LevelInputs, LevelStep};
 use crate::h3_store_losses::{self, Loss};
 
 /// Raised when this import's output changes for the same source. Part of
 /// every inputs hash and of the converter version the store records.
-pub const CONVERTER: u32 = 106;
+pub const CONVERTER: u32 = 107;
 
 /// The maps imported when none is asked for: every `maps/*.map` of the disc
 /// whose header says multiplayer (`h3_map::disc::multiplayer_maps`; the
@@ -86,7 +90,7 @@ static HELP: Help = Help {
         ("--disc <ISO>", "the Halo 2 disc (default: $H2_DISC, else beside the Halo 3 disc, else disc/halo2.iso)"),
         ("--force", "convert maps again, even one already imported"),
         ("--dry-run", "say what would be imported; write nothing"),
-        ("--verbose", "print every conversion loss, tag by tag (default: a summary; the list is in <data>/tags/halo3/losses.txt)"),
+        ("--verbose", "print every conversion loss and every detail line of every map, repeats included (default: one line per map and each loss once; the detail is in <data>/tags/halo3/import.log, the losses in losses.txt)"),
         ("--lightmaps-only", "write only each BSP's lightmap bundles; no tag, store or pack is touched"),
     ],
     sections: &[
@@ -386,6 +390,7 @@ pub fn run(args: &[String]) -> Result<()> {
 /// unreadable); a tag that fails is in the report and the store.
 pub fn import(r: &Request, say: &mut dyn FnMut(String)) -> Result<Summary> {
     crate::safe_out::protect(r.iso);
+    let started = Instant::now();
     let root = content::store::tags_root(r.data);
     if r.dry_run {
         for m in r.maps {
@@ -421,8 +426,18 @@ pub fn import(r: &Request, say: &mut dyn FnMut(String)) -> Result<Summary> {
     }
     let shared = Shared { globals: &globals, particle_shaders: particle_shaders.as_deref(), root: &root, version: &version, stale };
     let mut glyphs = WeaponGlyphs::start(r.data, r.force);
-    let maps = each_map(r.maps, say, |stem, say| import_map(r, &shared, &mut store, &mut glyphs, stem, say));
+    let mut run = Run::default();
+    let mut maps = each_map(r.maps, say, |stem, say| import_map(r, &shared, &mut store, &mut glyphs, &mut run, stem, say));
     glyphs.finish(say)?;
+    // The lightmap bundles and texture packs of every map, in parallel.
+    finish_deferred(r, &mut store, &mut run, &mut maps, say)?;
+    // One summary line per map and its new losses; the rest is in the log.
+    for m in maps.iter_mut().filter(|m| !m.skipped && m.failed.is_none()) {
+        m.losses = map_losses(m);
+        for line in run.console.digest(m, r.verbose).console {
+            say(line);
+        }
+    }
     say_losses(&root, &maps, say);
     for m in &maps {
         if let Some(why) = &m.failed {
@@ -432,9 +447,129 @@ pub fn import(r: &Request, say: &mut dyn FnMut(String)) -> Result<Summary> {
         }
     }
     let sum = Summary { maps };
+    let committing = Instant::now();
     store.set_converter(&version).map_err(|e| anyhow!("{e}"))?;
     store.commit().map_err(|e| anyhow!("{e}"))?;
+    run.timings.add("store commit", committing.elapsed());
+    let log = root.join(Game::Halo3.dir()).join("import.log");
+    match run.console.write_log(&log) {
+        Ok(()) => say(format!("the full detail of every map (each item, the sandbox rows, repeats) is in {}", log.display())),
+        Err(e) => say(format!("{}: not written: {e}", log.display())),
+    }
+    for line in run.timings.lines(started.elapsed()) {
+        say(line);
+    }
     Ok(sum)
+}
+
+/// The most threads that build lightmaps and texture packs at once: each
+/// holds a map set and a structure's worth of lighting in memory.
+const MAX_WORKERS: usize = 4;
+/// A worker's stack: the conversions recurse deeper than a default thread's.
+const WORKER_STACK: usize = 64 << 20;
+/// The shared default bitmaps' folder: the same tags in every map, read
+/// from the shared maps.
+const DEFAULT_BITMAPS: &str = "shaders\\default_bitmaps\\";
+
+/// What one import carries from map to map.
+#[derive(Default)]
+struct Run {
+    /// The console's memory of what it said ([`Console`]).
+    console: Console,
+    /// Time per phase ([`Timings`]).
+    timings: Timings,
+    /// The default bitmaps already met: `None` stored, `Some(why)` left out
+    /// with no pixels. A map meeting one again counts it and skips the decode.
+    memo: BTreeMap<String, Option<String>>,
+    /// Each map's lightmaps and texture packs, built after the tags.
+    jobs: Vec<Job>,
+}
+
+/// A map's lightmap bundles and texture packs, built once its level step is
+/// done: they read the disc, write files of their own and touch no store.
+struct Job {
+    /// The map's stem.
+    stem: String,
+    /// Its structure BSPs.
+    bsps: usize,
+    /// The render methods of the objects the level placed.
+    objects: Vec<String>,
+}
+
+/// What a [`Job`] made.
+struct JobDone {
+    lightmaps: Vec<String>,
+    errors: Vec<(TagKey, String)>,
+    bundles: Duration,
+    packs: Duration,
+}
+
+/// Builds `job`: the map's set opened again, its bundles, then its packs.
+fn deferred(r: &Request, job: &Job) -> std::result::Result<JobDone, String> {
+    let open_image = || File::open(r.iso).map(BufReader::new);
+    let mut set = disc::open_set(open_image, &job.stem).map_err(|e| format!("opening {} for its lightmaps: {e}", job.stem))?;
+    let mut scratch = MapReport { stem: job.stem.clone(), ..MapReport::default() };
+    let t = Instant::now();
+    let checksums = lightmaps(r.data, &job.stem, &mut set, job.bsps, &mut scratch);
+    let bundles = t.elapsed();
+    let t = Instant::now();
+    texture_packs(r.data, &job.stem, &mut set, &checksums, &job.objects, &mut scratch);
+    Ok(JobDone { lightmaps: scratch.lightmaps, errors: scratch.errors, bundles, packs: t.elapsed() })
+}
+
+/// Runs every job on up to [`MAX_WORKERS`] threads; one result per job, in
+/// order. A job that panics is its own error.
+fn run_jobs(r: &Request, jobs: &[Job]) -> Vec<std::result::Result<JobDone, String>> {
+    let workers = std::thread::available_parallelism().map_or(1, |n| n.get()).min(MAX_WORKERS).min(jobs.len()).max(1);
+    let next = AtomicUsize::new(0);
+    let results: Mutex<Vec<Option<std::result::Result<JobDone, String>>>> = Mutex::new((0..jobs.len()).map(|_| None).collect());
+    std::thread::scope(|s| {
+        for _ in 0..workers {
+            std::thread::Builder::new()
+                .stack_size(WORKER_STACK)
+                .spawn_scoped(s, || {
+                    loop {
+                        let i = next.fetch_add(1, Ordering::Relaxed);
+                        let Some(job) = jobs.get(i) else { break };
+                        let out = catch_unwind(AssertUnwindSafe(|| deferred(r, job)))
+                            .unwrap_or_else(|p| Err(format!("panicked: {}", package::panic_text(&p))));
+                        results.lock().expect("results")[i] = Some(out);
+                    }
+                })
+                .expect("spawning an import worker");
+        }
+    });
+    results.into_inner().expect("results").into_iter().map(|o| o.unwrap_or_else(|| Err("not run".into()))).collect()
+}
+
+/// Builds the maps' deferred lightmaps and packs ([`run_jobs`]), puts their
+/// lines and errors in each report and records the errors in the store.
+fn finish_deferred(r: &Request, store: &mut Store, run: &mut Run, maps: &mut [MapReport], say: &mut dyn FnMut(String)) -> Result<()> {
+    let jobs = std::mem::take(&mut run.jobs);
+    if jobs.is_empty() {
+        return Ok(());
+    }
+    say(format!("{} map(s) imported; building their lightmaps and texture packs ({} at a time)", jobs.len(), MAX_WORKERS.min(jobs.len())));
+    let started = Instant::now();
+    let outs = run_jobs(r, &jobs);
+    run.timings.add("lightmap bundles + texture packs (parallel, wall clock)", started.elapsed());
+    for (job, out) in jobs.iter().zip(outs) {
+        let Some(report) = maps.iter_mut().find(|m| m.stem == job.stem) else { continue };
+        let errors = match out {
+            Ok(done) => {
+                run.timings.add("  lightmap bundles (summed over threads)", done.bundles);
+                run.timings.add("  texture packs (summed over threads)", done.packs);
+                report.lightmaps = done.lightmaps;
+                done.errors
+            }
+            Err(why) => vec![(structure::key(Game::Halo3.prefix(), FourCC(*b"scnr"), &job.stem), format!("lightmaps and texture packs: {why}"))],
+        };
+        for (key, why) in &errors {
+            store.record_error(&job.stem, key, why).map_err(|e| anyhow!("{e}"))?;
+        }
+        report.errors.extend(errors);
+    }
+    Ok(())
 }
 
 /// `h2 import halo3 --lightmaps-only`: each map's structure BSPs' lighting
@@ -525,7 +660,7 @@ struct Shared<'a> {
 
 /// One map of the import. `Err` when the map cannot start (the disc lacks
 /// it, it does not open): the caller names it and goes on to the next.
-fn import_map(r: &Request, shared: &Shared, store: &mut Store, glyphs: &mut WeaponGlyphs, stem: &str, say: &mut dyn FnMut(String)) -> Result<MapReport> {
+fn import_map(r: &Request, shared: &Shared, store: &mut Store, glyphs: &mut WeaponGlyphs, run: &mut Run, stem: &str, say: &mut dyn FnMut(String)) -> Result<MapReport> {
     let Shared { globals, particle_shaders, root, version, stale } = *shared;
     let open_image = || File::open(r.iso).map(BufReader::new);
     let source = source_of(stem);
@@ -546,15 +681,22 @@ fn import_map(r: &Request, shared: &Shared, store: &mut Store, glyphs: &mut Weap
         say(line.line());
         return Ok(line);
     }
+    let map_started = Instant::now();
     let mut set = disc::open_set(open_image, &source.stem)
         .with_context(|| format!("opening {} and its shared maps", source.stem))?;
     glyphs.draw(&mut set, &source.stem, Game::Halo3.prefix(), say);
     store.clear_level_errors(&source.stem);
     let mut report = MapReport { stem: source.stem.clone(), ..MapReport::default() };
-    bitmaps(store, &source, &mut set, &mut report)?;
+    let t = Instant::now();
+    bitmaps(store, &source, &mut set, &mut report, &mut run.memo)?;
+    run.timings.add("bitmaps", t.elapsed());
     let mut variants = BTreeMap::new();
+    let t = Instant::now();
     sounds(store, &source, &mut set, &mut report);
+    run.timings.add("sounds", t.elapsed());
+    let t = Instant::now();
     crate::h3_store_hud::hud(store, &source, &mut set, &mut report);
+    run.timings.add("hud", t.elapsed());
     // A level whose content authors no [fog] takes Halo 3's own
     // atmosphere: its clusters name no Halo 2 fog. Content that does not
     // read keeps the fog's element; the level step names the error.
@@ -565,8 +707,9 @@ fn import_map(r: &Request, shared: &Shared, store: &mut Store, glyphs: &mut Weap
     let halo3_materials = h3_convert::materials::read_globals(&mut set.main)
         .map_err(|e| anyhow!("{}: the globals' materials: {e}", source.stem))?;
     let map_globals = h3_convert::materials::globals(&globals, &halo3_materials);
+    let t = Instant::now();
     let (bsps, materials) = structures(store, &source, &mut set, &map_globals, fogged, &mut report, &mut variants, r.data);
-    let checksums = lightmaps(r.data, &source.stem, &mut set, bsps.len(), &mut report);
+    run.timings.add("structure BSPs", t.elapsed());
     for (key, why) in &report.errors {
         store.record_error(&source.stem, key, why).map_err(|e| anyhow!("{e}"))?;
     }
@@ -575,7 +718,9 @@ fn import_map(r: &Request, shared: &Shared, store: &mut Store, glyphs: &mut Weap
     // descriptions and picture (docs/games/h3/level-info.md).
     let menu = crate::h3_store_info::read(&open_image, &source.stem);
     for note in &menu.notes {
-        say(format!("  {note}"));
+        if let Some(line) = run.console.once(format!("  {note}")) {
+            say(line);
+        }
     }
     let inputs = LevelInputs {
         content: r.content,
@@ -589,7 +734,9 @@ fn import_map(r: &Request, shared: &Shared, store: &mut Store, glyphs: &mut Weap
         sounds: &sounds,
         info: &menu.info,
     };
+    let t = Instant::now();
     report.level = h3_store_level::level(store, &source, &mut set, &inputs, &mut variants);
+    run.timings.add("level (objects, shaders, scenario)", t.elapsed());
     if report.level.entered
         && let Some(jpeg) = &menu.preview
         && let Err(e) = store.put_level_preview(&source.stem, jpeg)
@@ -611,51 +758,14 @@ fn import_map(r: &Request, shared: &Shared, store: &mut Store, glyphs: &mut Weap
             say(format!("  menu data: the picture tag not written: {e}"));
         }
     }
-    // The packs after the level: its object models name more native
-    // materials, whose maps join each BSP's pack.
-    let objects: Vec<String> = report.level.object_methods.iter().cloned().collect();
-    let before = report.errors.len();
-    texture_packs(r.data, &source.stem, &mut set, &checksums, &objects, &mut report);
-    for (key, why) in &report.errors[before..] {
-        store.record_error(&source.stem, key, why).map_err(|e| anyhow!("{e}"))?;
-    }
-    say(report.line());
-    for (key, why) in &report.errors {
-        say(format!("  {key}: {why}"));
-    }
-    for (key, why) in &report.bitmaps_left {
-        say(format!("  left out {key}: {why}"));
-    }
-    for note in &report.sounds.notes {
-        say(format!("  {note}"));
-    }
-    say(format!("  {}", report.hud.line()));
-    report.losses = map_losses(&report);
-    if r.verbose {
-        for l in &report.hud.losses {
-            say(format!("  hud {l}"));
-        }
-        for line in &report.structure_losses {
-            say(format!("  {line}"));
-        }
-    }
-    for line in &report.lightmaps {
-        say(format!("  {line}"));
-    }
-    for line in &report.level.rows {
-        say(format!("  row {line}"));
-    }
-    if r.verbose {
-        for (key, why) in &report.level.unmapped {
-            say(format!("  {key}: {why}"));
-        }
-    }
-    for why in &report.level.refused {
-        say(format!("  {why}"));
-    }
+    // The lightmap bundles and texture packs come after every map's tags,
+    // in parallel (`finish_deferred`): the packs read the object models the
+    // level step named.
+    run.jobs.push(Job { stem: source.stem.clone(), bsps: bsps.len(), objects: report.level.object_methods.iter().cloned().collect() });
     store
         .add_source(&source, &file, &sha, std::slice::from_ref(&source.stem))
         .map_err(|e| anyhow!("{e}"))?;
+    say(format!("{}: tags converted in {:.1} s", source.stem, map_started.elapsed().as_secs_f64()));
     Ok(report)
 }
 
@@ -718,6 +828,7 @@ fn bitmaps<R: std::io::Read + std::io::Seek>(
     source: &Source,
     set: &mut h3_map::resource::MapSet<R>,
     report: &mut MapReport,
+    memo: &mut BTreeMap<String, Option<String>>,
 ) -> Result<()> {
     let play = set.main.play().context("the map's play tag")?;
     let zone = set.main.zone().context("the map's zone tag")?;
@@ -731,11 +842,32 @@ fn bitmaps<R: std::io::Read + std::io::Seek>(
     let mut sink = StoreSink { store, source };
     for id in ids {
         let name = set.main.tag_name(id).unwrap_or("?").to_owned();
+        // A shared default bitmap met again in this import is the same
+        // tag in the same shared map: counted as reused, not decoded.
+        let shared_default = name.to_ascii_lowercase().starts_with(DEFAULT_BITMAPS);
+        if shared_default && let Some(met) = memo.get(&name) {
+            match met {
+                None => report.bitmaps.reused += 1,
+                Some(why) => report.bitmaps_left.push((bitmap_key(&name), why.clone())),
+            }
+            continue;
+        }
         let mut ctx = Ctx { sink: &mut sink, set: &mut *set, play: &play, zone: &zone, pages: &mut pages };
         let done = catch_unwind(AssertUnwindSafe(|| h3_assets::store::to_store(&mut ctx, id)));
         match done {
-            Ok(Ok(stored)) => report.bitmaps.add(&stored.outcome),
-            Ok(Err(h3_assets::Error::H3(h3_map::Error::NoData(why)))) => report.bitmaps_left.push((bitmap_key(&name), format!("no pixels in the map ({why})"))),
+            Ok(Ok(stored)) => {
+                if shared_default && matches!(stored.outcome, Outcome::New | Outcome::Reused { variant: None }) {
+                    memo.insert(name.clone(), None);
+                }
+                report.bitmaps.add(&stored.outcome)
+            }
+            Ok(Err(h3_assets::Error::H3(h3_map::Error::NoData(why)))) => {
+                let why = format!("no pixels in the map ({why})");
+                if shared_default {
+                    memo.insert(name.clone(), Some(why.clone()));
+                }
+                report.bitmaps_left.push((bitmap_key(&name), why))
+            }
             Ok(Err(h3_assets::Error::H3(h3_map::Error::Unsupported(why)))) if is_unread_interleave(&why) => {
                 report.bitmaps_left.push((bitmap_key(&name), format!("no Halo 2 form yet: {why}; its layout in the map is not decoded")));
             }
