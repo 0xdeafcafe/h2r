@@ -74,10 +74,6 @@ pub const WALK_SPEED: f32 = 3.0;
 /// as none.
 const NO_ROOT_MOTION: f32 = 1e-6;
 
-/// `[45dc6c]`: a frame's seconds (1/30), the sampler's step and the one
-/// speed that makes its answer a displacement per animation frame.
-const SECONDS_PER_FRAME: u32 = 0x0045_dc6c;
-
 /// The biped part's flag bit the unit's airborne state is (the animation
 /// reads it; [`Motion::unit_airborne`]).
 const UNIT_AIRBORNE: u8 = 1 << 2;
@@ -89,8 +85,8 @@ const SECONDARY_WEIGHT: usize = 0x80;
 
 /// `object`'s root motion for this tick, read from the animation Halo 2's
 /// own update left playing: the primary and secondary channels of the
-/// animation block that play ([`Channel::plays`]), each sampled by `1cbfd0`
-/// at its current frame and blended by the manager's secondary weight (the
+/// animation block that play ([`Channel::plays`]), each sampled by `1c6d00`
+/// (the movement data at its current frame) and blended by the manager's secondary weight (the
 /// primary `1 - w`, the secondary `w`), so a walk-to-run or strafe blend
 /// moves the biped as the pose does. A lone playing channel carries the whole
 /// motion, and so does a pair whose weights are both zero. The third channel
@@ -101,10 +97,6 @@ const SECONDARY_WEIGHT: usize = 0x80;
 pub async fn animation_root_motion<H: BipedHost + ?Sized>(host: &mut H, object: u32) -> Option<[f32; 3]> {
     use crate::anim_channels::{Channel, block};
     let offset = usize::try_from(core(host, object, ObjectCore::ANIMATION_MANAGER)).ok()?;
-    let frame_seconds = host.read32(SECONDS_PER_FRAME);
-    if frame_seconds == 0 {
-        return None;
-    }
     let secondary = {
         let w = f32::from_bits(host.rec(object).body_u32(offset + SECONDARY_WEIGHT));
         if w.is_nan() { 0.0 } else { w.clamp(0.0, 1.0) }
@@ -114,15 +106,11 @@ pub async fn animation_root_motion<H: BipedHost + ?Sized>(host: &mut H, object: 
     let mut sampled = Vec::with_capacity(2);
     for (index, weight) in [(0, 1.0 - secondary), (1, secondary)] {
         let channel = Channel(offset + block::CHANNELS[index]);
-        let (clip, frame) = {
-            let r = host.rec(object);
-            if !channel.plays(r) {
-                continue;
-            }
-            (r.body_u32(channel.0 + 4), f32::from_bits(r.body_u32(channel.0 + 0x1c)))
-        };
-        let time = (frame * f32::from_bits(frame_seconds)).to_bits();
-        let Some(v) = host.root_sample(manager, clip, time, frame_seconds).await else { continue };
+        if !channel.plays(host.rec(object)) {
+            continue;
+        }
+        let address = manager.wrapping_add(block::CHANNELS[index] as u32);
+        let Some(v) = host.root_sample(address).await else { continue };
         sampled.push((v.map(f32::from_bits), weight));
         total += weight;
     }
@@ -1054,7 +1042,6 @@ mod tests {
     fn playing(frame: f32) -> (Fake, u32) {
         let (mut f, o) = standing(0.0);
         set_core(&mut f, o, ObjectCore::ANIMATION_MANAGER, 0x300);
-        f.write32(SECONDS_PER_FRAME, (1.0f32 / 30.0).to_bits());
         let r = f.rec_mut(o);
         r.set_body_u32(0x300, 0x1234_0001);
         r.set_body_u32(0x304, 0x0003_0002);
@@ -1070,10 +1057,7 @@ mod tests {
         let m = block_on(animation_root_motion(&mut f, o)).expect("a clip plays");
         assert_eq!(m, [0.05, 0.0, 0.0]);
         let call = f.sampled[0];
-        assert_eq!(call[0], f.body_addr(o) + 0x300);
-        assert_eq!(call[1], 0x0003_0002);
-        near(f32::from_bits(call[2]), 0.5, 1e-6);
-        assert_eq!(call[3], (1.0f32 / 30.0).to_bits());
+        assert_eq!(call, [f.body_addr(o) + 0x300, 0x0003_0002]);
         // The tick's root motion is the sample, not the stick's walk.
         f.root = None;
         set_unit(&mut f, o, UnitPart::THROTTLE, [1.0, 0.0, 0.0]);
