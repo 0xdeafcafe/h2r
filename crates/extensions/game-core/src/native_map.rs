@@ -22,6 +22,27 @@ impl<R: Read + Seek + Send> MapReader for R {}
 
 pub type NativeMap = Map<Box<dyn MapReader>>;
 
+/// The editor's replacement map is published but the guest has not loaded
+/// it yet ([`open`]): a native job opens only the activated source. It is
+/// a wait, not a failure; the job asks again (the world load,
+/// `native_world_setup`), and the guest's reload of the new file starts a
+/// new map generation.
+#[derive(Debug)]
+pub struct AwaitingActivation;
+
+impl std::fmt::Display for AwaitingActivation {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("the editor map is waiting for guest activation")
+    }
+}
+
+impl std::error::Error for AwaitingActivation {}
+
+/// Whether `e` is [`AwaitingActivation`].
+pub fn awaiting_activation(e: &(dyn std::error::Error + 'static)) -> bool {
+    e.downcast_ref::<AwaitingActivation>().is_some()
+}
+
 /// A queued GPU pass can hold the last reference to an old map after
 /// its replacement has started drawing. Its final release sends the
 /// resources here to be destroyed away from the render thread.
@@ -487,7 +508,7 @@ fn resolve(
     {
         // The DVD can publish the replacement before the old guest world
         // stops drawing. Its native jobs may use only the activated source.
-        return Err("the editor map is waiting for guest activation".into());
+        return Err(Box::new(AwaitingActivation));
     }
     Ok((local, shared))
 }
@@ -724,7 +745,8 @@ mod tests {
         assert!(generation.generation.is_some());
         let vfs = Mutex::new(vfs);
         let mut old = ActiveSource { name: "level".into(), path, generation: None };
-        assert!(open_resolved(&vfs, "level", None, Some(old.clone()), true).is_err());
+        let waiting = open_resolved(&vfs, "level", None, Some(old.clone()), true).err().unwrap();
+        assert!(awaiting_activation(waiting.as_ref()), "{waiting}");
         assert!(open_resolved(&vfs, "level", None, None, true).is_err());
         old.generation = Some(generation);
         let (activated, _) = open_resolved(&vfs, "level", None, Some(old), true).unwrap();

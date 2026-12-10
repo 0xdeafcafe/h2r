@@ -618,3 +618,61 @@ fn pause_menu_asks_the_pad_gate_for_one_start_press() {
     assert_eq!(bad["error"]["code"], code::INVALID_PARAMS, "{bad}");
     assert!(!pause_menu::take(), "a refused call asks for nothing");
 }
+
+fn gizmo_mark(tool: &str, extra: Value) -> Value {
+    let mut gizmo = json!({
+        "origin": [4.0, 5.0, 6.0],
+        "axes": [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]],
+        "tool": tool, "size": 1.5
+    });
+    gizmo.as_object_mut().unwrap().extend(extra.as_object().unwrap().clone());
+    json!({"gizmo": gizmo, "color": [0.9, 0.9, 0.9]})
+}
+
+#[test]
+fn a_gizmo_mark_is_one_held_mark_of_a_shape_a_handle_and_needs_no_guest() {
+    let mut rig = SceneRig::new(true);
+    let reply = rig.call(method::MARKS, json!({
+        "marks": [
+            {"point": [1, 2, 3], "color": [1, 1, 0]},
+            gizmo_mark("translate", json!({"hot": "x"})),
+        ]
+    }));
+    assert_eq!(reply["result"]["held"], 2, "{reply}");
+    assert_eq!(rig.game.reads, 0, "a gizmo reads no object");
+    let (shapes, _) = rig.link.marks(rig.now()).unwrap();
+    assert_eq!(shapes.len(), 1 + 7);
+    assert_eq!(shapes[0].emphasis, Emphasis::Plain);
+    assert_eq!(shapes[1].emphasis, Emphasis::Hot, "the x arrow is hot");
+    assert!(shapes[2..].iter().all(|s| s.emphasis == Emphasis::Gizmo));
+}
+
+#[test]
+fn a_new_hot_handle_is_a_new_set_and_the_same_gizmo_keeps_its_generation() {
+    let mut rig = SceneRig::new(true);
+    let set = |hot: &str| json!({"marks": [gizmo_mark("rotate", json!({"hot": hot}))]});
+    rig.call(method::MARKS, set("x"));
+    let first = rig.capture().unwrap().generation();
+    rig.call(method::MARKS, set("x"));
+    assert_eq!(rig.capture().unwrap().generation(), first, "a renewal keeps the drawn image's lease");
+    rig.call(method::MARKS, set("y"));
+    assert_ne!(rig.capture().unwrap().generation(), first);
+}
+
+#[test]
+fn a_bad_gizmo_refuses_the_set_and_leaves_the_last_one_held() {
+    let mut rig = SceneRig::new(true);
+    rig.call(method::MARKS, point_set());
+    let first = rig.capture().unwrap();
+    for bad in [
+        json!({"size": 0.0}),
+        json!({"size": 1.0e9}),
+        json!({"axes": [[1, 0, 0], [1, 0, 0], [0, 0, 1]]}),
+    ] {
+        let reply = rig.call(method::MARKS, json!({"marks": [gizmo_mark("scale", bad)]}));
+        assert_eq!(reply["error"]["code"], code::INVALID_PARAMS, "{reply}");
+        assert_eq!(rig.capture().unwrap().shapes, first.shapes);
+    }
+    let unknown = rig.call(method::MARKS, json!({"marks": [gizmo_mark("scale", json!({"hot": "w"}))]}));
+    assert_eq!(unknown["error"]["code"], code::INVALID_PARAMS, "{unknown}");
+}

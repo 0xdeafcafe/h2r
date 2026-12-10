@@ -39,7 +39,7 @@ fn tags(flags: u32, tracks: usize, details: Vec<DetailTag>) -> TagTable {
     segments[Segment::OUT.0 as usize] = Some(OUT);
     segments[Segment::ALT_TRANS_IN.0 as usize] = Some(ALT_IN);
     segments[Segment::ALT_LOOP.0 as usize] = Some(ALT_LOOP);
-    let track = TrackTag { flags, segments, fade_in: 0.1, crossfade: 0.2, fade_out: 0.1 };
+    let track = TrackTag { flags, segments, gain: 0.0, fade_in: 0.1, crossfade: 0.2, fade_out: 0.1 };
     t.loops.insert(LOOP_TAG, LoopTag { tracks: vec![track; tracks], details });
     t
 }
@@ -90,6 +90,24 @@ fn a_loop_plays_in_then_loop_then_out() {
     tick(&mut s, &mut rng, &t, 14);
     assert!(s.loops().get(h).is_none());
     assert!(s.instances().is_empty());
+}
+
+/// A track's gain (`+8`, dB) is the gain of every sound it holds, added to
+/// the sound's own: Halo 3's `gaurdian` loops (-18 dB, -6 dB) play 18 and
+/// 6 dB under their samples, not at them.
+#[test]
+fn a_tracks_gain_is_the_gain_of_its_sounds() {
+    let mut t = tags(0, 1, vec![]);
+    t.loops.get_mut(&LOOP_TAG).unwrap().tracks[0].gain = -18.0;
+    let mut s = Sounds::new();
+    let mut rng = Rng::new(6);
+    let h = s.loop_start(&mut rng, &t, &Flat(0.0), LOOP_TAG, 7, SourceParams::default(), false, 0).unwrap();
+    let played = s.loops().get(h).unwrap().tracks[0].primary.unwrap();
+    assert_eq!(s.get(played).unwrap().gain, -18.0, "the in");
+    tick(&mut s, &mut rng, &t, 3);
+    let played = s.loops().get(h).unwrap().tracks[0].primary.unwrap();
+    assert_eq!(s.get(played).unwrap().tag, LOOP);
+    assert_eq!(s.get(played).unwrap().gain, -18.0, "the loop");
 }
 
 #[test]

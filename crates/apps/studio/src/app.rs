@@ -1066,6 +1066,8 @@ pub struct App {
     /// The package set the window reads each frame, read once per change
     /// (`app::package_set`).
     pub(crate) package_sets: package_set::Cache,
+    /// `edit_target` as last read, and when (`edit_target.rs`).
+    pub(crate) edit_target_seen: std::sync::Mutex<Option<(std::time::Instant, PathBuf, Option<String>)>>,
 }
 
 impl Default for App {
@@ -1214,6 +1216,7 @@ impl App {
             bench_share: Default::default(),
             patch_state: Default::default(),
             package_sets: Default::default(),
+            edit_target_seen: Default::default(),
         }
     }
 

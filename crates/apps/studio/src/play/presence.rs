@@ -1,6 +1,7 @@
 //! Presentation leases on the paired game's control connection. A slow host gets
 //! one outstanding call per feature. Its next replacement uses the latest selection.
 mod camera;
+pub(crate) mod gizmo;
 pub(crate) use camera::{game_view, CameraMode, PlayerMove, SharedCamera};
 
 use std::time::{Duration, Instant};
@@ -24,6 +25,9 @@ const TAG_LIMIT: usize = 64;
 enum Target {
     Object(u32, MarkStyle),
     Box(MarkBox),
+    /// The transform gizmo the Game panel's picture has under the pointer
+    /// (`gizmo`): the game draws it.
+    Gizmo(gizmo::GizmoMark),
 }
 
 impl Target {
@@ -31,6 +35,17 @@ impl Target {
         let (geometry, style) = match self {
             Self::Object(id, style) => (MarkGeometry::Object(format!("{id:08x}")), *style),
             Self::Box(frame) => (MarkGeometry::Box(frame.clone()), MarkStyle::Selected),
+            Self::Gizmo(mark) => {
+                // The free-move centre's colour: the handles take their axes'.
+                let [r, g, b, _] = theme::TEXT;
+                return Mark {
+                    geometry: MarkGeometry::Gizmo(mark.wire()),
+                    style: None,
+                    color: [r, g, b],
+                    label: None,
+                    xray: None,
+                };
+            }
         };
         let [r, g, b, _] = match style {
             MarkStyle::Selected => theme::ACCENT,
@@ -43,6 +58,10 @@ impl Target {
             label: None,
             xray: None,
         }
+    }
+
+    fn is_gizmo(&self) -> bool {
+        matches!(self, Self::Gizmo(_))
     }
 }
 
@@ -152,6 +171,8 @@ struct MarkInputs {
     candidate: Option<u32>,
     /// The Game panel's Selection overlay (`play::overlays`).
     shown: bool,
+    /// The gizmo the panel drew last frame, while the game takes it.
+    gizmo: Option<gizmo::GizmoMark>,
 }
 
 #[derive(Default)]
@@ -177,6 +198,9 @@ pub(super) struct Presence {
     inputs: Option<MarkInputs>,
     last_check: Option<Instant>,
     selection: Option<Selection>,
+    /// The game refused a set with a gizmo in it (an older game, or a host
+    /// that cannot draw one): the panel draws its own, and none is sent again.
+    gizmo_off: bool,
 }
 
 impl Presence {
@@ -247,6 +271,10 @@ fn waiting_for_frame(reason: &str) -> bool {
 impl Play {
     pub(super) fn update_presence(&mut self, app: &App, now: Instant) {
         self.closing_links.retain(super::link::ClosingLink::pending);
+        // Whether the game draws the gizmo: the panel leaves its handles to it.
+        if !self.is_paired() {
+            app.pairing.gizmo.set_drawn_by_game(false);
+        }
         // Inside a map load the game refuses both (`code::LOADING`): they
         // are sent once it has loaded.
         if !self.is_paired()
@@ -313,6 +341,7 @@ impl Play {
             live: select::selected_object(app),
             candidate: app.pairing.selection.candidate.map(|h| h.object),
             shown: app.pairing.overlays.selection(),
+            gizmo: app.pairing.gizmo.current(now).filter(|_| !self.presence.gizmo_off),
         };
         let renew = self.presence.clear_required && due(self.presence.marks_sent, now);
         if self.presence.inputs == Some(inputs)
@@ -337,8 +366,18 @@ impl Play {
                 inputs.candidate,
                 &mut self.presence.desired,
             );
+            // The gizmo goes last: a long selection leaves it room.
+            if let Some(mark) = inputs.gizmo {
+                self.presence.desired.truncate(editor::MAX_MARKS - 1);
+                self.presence.desired.push(Target::Gizmo(mark));
+            }
         } else {
             self.presence.desired.clear();
+        }
+        // A gizmo the game is not sent (the Selection overlay is off, or
+        // the game is not on this level) is one the panel draws.
+        if inputs.gizmo.is_some() && !self.presence.desired.iter().any(Target::is_gizmo) {
+            app.pairing.gizmo.set_drawn_by_game(false);
         }
         let epoch = inputs.sample.map(|(epoch, _)| epoch).or(inputs.epoch);
         let changed = self.presence.sent != self.presence.desired
@@ -416,6 +455,25 @@ impl Play {
                     serde_json::from_value::<editor::MarksResult>(v)
                         .map_err(|e| format!("unreadable marks reply: {e}"))
                 });
+                // The panel leaves the gizmo's handles to the game once the
+                // game has drawn them, and takes them back when it cannot.
+                if self.presence.sent.iter().any(Target::is_gizmo) {
+                    match &reply {
+                        // A windowed host that has not drawn this set yet is
+                        // about to: a new set always waits for its frame.
+                        Ok(r) if r.drawn || r.why.as_deref().is_some_and(waiting_for_frame) => {
+                            app.pairing.gizmo.set_drawn_by_game(true);
+                        }
+                        Ok(_) => app.pairing.gizmo.set_drawn_by_game(false),
+                        Err(_) if timeout => {}
+                        Err(_) => {
+                            app.pairing.gizmo.set_drawn_by_game(false);
+                            self.presence.gizmo_off = true;
+                            // The next set goes again, without it.
+                            self.presence.sent.clear();
+                        }
+                    }
+                }
                 let why = match reply {
                     Ok(reply) => {
                         let clear = self.presence.sent.is_empty();
@@ -644,6 +702,78 @@ mod tests {
                 Target::Object(59, MarkStyle::Selected),
             ]
         );
+    }
+
+    #[test]
+    fn the_panels_gizmo_goes_to_the_game_last_and_comes_back_when_the_game_refuses_it() {
+        use crate::app::Action;
+        use crate::play::{Conn, testing::Temp};
+        use editor::{GizmoHandle, GizmoTool};
+        use gizmo::GizmoMark;
+
+        let temp = Temp::new("presence-gizmo");
+        let mut app = App::new();
+        app.set_data_root(temp.0.join("data"));
+        app.dispatch(Action::OpenSource(temp.map("example")));
+        app.pairing.stream_map = json!({
+            "epoch": 1, "name": "example", "checksum": app.session.source_checksum()
+        });
+        app.pairing.shown = Some(live_mirror::Sample {
+            epoch: 1,
+            tick: 1,
+            stale: false,
+            cameras: Vec::new(),
+            players: Vec::new(),
+            objects: Vec::new(),
+        });
+        let now = Instant::now();
+        let mut play = Play::new();
+        play.conn = Conn::Connected;
+        play.methods = Some([editor::method::MARKS.to_owned()].into_iter().collect());
+        app.dispatch(Action::Select(Some((BlockKind::Weapons, 0))));
+        select::update(&mut app, now);
+        let mark = GizmoMark {
+            origin: [1., 2., 3.],
+            axes: [[1., 0., 0.], [0., 1., 0.], [0., 0., 1.]],
+            tool: GizmoTool::Translate,
+            size: 2.0,
+            hot: Some(GizmoHandle::X),
+            active: None,
+            only: None,
+        };
+        app.pairing.gizmo.show(mark, now);
+        play.update_presence(&app, now);
+        assert_eq!(play.presence.sent.last(), Some(&Target::Gizmo(mark)), "after the selection's own marks");
+        let wire = serde_json::to_value(Target::Gizmo(mark).mark()).unwrap();
+        assert_eq!(wire["gizmo"]["tool"], "translate");
+        assert_eq!(wire["gizmo"]["hot"], "x");
+        assert_eq!(wire["gizmo"]["size"], 2.0);
+
+        // A windowed game that has not drawn the set yet will: the panel
+        // stops drawing the handles.
+        assert!(!app.pairing.gizmo.drawn_by_game());
+        let waiting = json!({
+            "held": 2, "drawn": false, "why": "waiting for a guest frame with this mark set",
+            "refused": []
+        });
+        play.presence_answer(&mut app, Purpose::Marks, Ok(waiting));
+        assert!(app.pairing.gizmo.drawn_by_game());
+
+        // A new hot handle is a new set, sent when the last one is answered.
+        let held = GizmoMark { hot: None, active: Some(GizmoHandle::Y), ..mark };
+        app.pairing.gizmo.show(held, now);
+        play.update_presence(&app, now);
+        assert_eq!(play.presence.sent.last(), Some(&Target::Gizmo(held)));
+
+        // A game that cannot draw one (here, an older one) refuses the set:
+        // the panel draws its own again and sends no gizmo after it.
+        let refusal = RpcError::new(agent_proto::code::INVALID_PARAMS, "unknown field `gizmo`");
+        play.presence_answer(&mut app, Purpose::Marks, Err(refusal));
+        assert!(!app.pairing.gizmo.drawn_by_game());
+        assert!(play.presence.gizmo_off);
+        play.update_presence(&app, now);
+        assert!(!play.presence.sent.is_empty());
+        assert!(!play.presence.sent.iter().any(Target::is_gizmo));
     }
 
     #[test]

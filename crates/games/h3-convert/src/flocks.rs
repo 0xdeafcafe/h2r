@@ -369,17 +369,27 @@ pub fn volume_elements(
     (out, map, losses)
 }
 
+/// The Halo 2 structure BSP index a flock is written with, given the
+/// converted level's `bsps` structure BSPs. Halo 2's flock step runs a flock
+/// only when this equals the loaded BSP's index (E `0x293b82`), so an index
+/// that names no converted BSP (a negative "none" or "all", or a past-the-end
+/// one) would leave the flock dead for the whole level: it is written 0.
+pub fn bsp_index(f: &Flock, bsps: usize) -> i16 {
+    if usize::try_from(f.bsp).is_ok_and(|b| b < bsps) { f.bsp } else { 0 }
+}
+
 /// One Halo 2 flock element. `creature` is the `crea`'s datum, `params` the
 /// `flck`'s numbers (zeros with none), `volume` the Halo 2 volume index (-1
-/// for none).
+/// for none), `bsp` the structure BSP index ([`bsp_index`]).
 pub fn element(
     f: &Flock,
     creature: Option<map::TagId>,
     params: Option<&Params>,
     volume: i16,
+    bsp: i16,
 ) -> Block {
     let mut e = Block::zeroed(FLOCK);
-    e.put_u16(at::BSP, f.bsp as u16);
+    e.put_u16(at::BSP, bsp as u16);
     e.put_u16(at::VOLUME, volume as u16);
     e.put_f32(at::ECOLOGY_MARGIN, f.ecology_margin);
     let sources = f
@@ -446,9 +456,16 @@ fn put_block(parent: &mut Block, at: u32, stride: usize, align: u32, elements: V
 }
 
 /// What one Halo 2 flock element does not carry of its Halo 3 flock, each
-/// named. `volume` is whether its bounding volume was written.
-pub fn element_losses(f: &Flock, volume: bool) -> Vec<String> {
+/// named. `volume` is whether its bounding volume was written, `bsp` the
+/// index [`bsp_index`] gave it.
+pub fn element_losses(f: &Flock, volume: bool, bsp: i16) -> Vec<String> {
     let mut out = Vec::new();
+    if f.bsp != bsp {
+        out.push(format!(
+            "bsp_index {}: names no structure bsp of the converted level, {bsp} is written so the flock runs",
+            f.bsp
+        ));
+    }
     if f.flags != 0 {
         out.push(format!(
             "flags {:#x}: Halo 2's flock flags are not mapped, none is set",

@@ -273,6 +273,17 @@ pub fn multilayer(layers: &[[f32; 3]], darken: f32, contrast: f32, color: [f32; 
     })
 }
 
+/// An animated parameter (`SelfIllum::animation`) at `time` seconds:
+/// `from` to `to` over `period`, looping; `still` for a period of 0
+/// (`standard.wgsl`'s `h3_ramp`).
+pub fn ramp(r: [f32; 3], time: f32, still: f32) -> f32 {
+    if r[2] <= 0.0 {
+        return still;
+    }
+    let f = (time / r[2]).fract();
+    r[0] + (r[1] - r[0]) * f
+}
+
 /// The tone curve's white, `W`: the `f32` at default.xex 0x82737658
 /// (1.0), a rasterizer global that also scales the exposure (0x8216bce0)
 /// and the bloom threshold (0x82184298).
@@ -752,6 +763,18 @@ mod atmosphere_tests {
         assert!(close(of([0.0, 0.0, 0.0, 1.0], Curve::Linear), [k * 0.25; 3]), "alpha: the quaternary");
         // Gamma 2 squares red, green and blue, never alpha.
         assert!(close(of([0.5, 0.0, 0.0, 0.5], Curve::Gamma2), [k * (0.25 * 0.5 + 0.75) * 0.625, k * 0.625, k * 0.625]));
+    }
+
+    /// An animated parameter loops from its first value to its second over
+    /// its period and holds still at a period of 0.
+    #[test]
+    fn an_animated_parameter_loops_over_its_period() {
+        let r = [0.0, 1.0, 4.0];
+        assert_eq!(ramp(r, 0.0, 9.0), 0.0);
+        assert_eq!(ramp(r, 1.0, 9.0), 0.25);
+        assert_eq!(ramp(r, 5.0, 9.0), 0.25, "it loops");
+        assert_eq!(ramp([2.0, 0.0, 2.0], 1.0, 9.0), 1.0, "downward");
+        assert_eq!(ramp([0.0, 1.0, 0.0], 3.0, 9.0), 9.0, "period 0: the still value");
     }
 
     /// self_illum_times_diffuse: where the map's green is under 0.9 the

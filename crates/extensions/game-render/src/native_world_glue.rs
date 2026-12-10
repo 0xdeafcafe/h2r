@@ -451,13 +451,16 @@ impl Host for Glue {
             if !key.current() {
                 return false;
             }
-            if state.key.as_ref() == Some(&key) {
+            // The same load again only once it waited for the editor map's
+            // activation ([`MapState::retry_due`]).
+            if state.key.as_ref() == Some(&key) && !state.retry_due() {
                 return true;
             }
             // A swap reload keeps the world drawn now drawing until this
             // load is complete ([`MapState::loading_over`]).
             let old = std::mem::take(&mut *state);
             *state = MapState::loading_over(key.clone(), pending, &old);
+            state.carry_wait(&old);
             old
         };
         retired.retire();
@@ -1617,6 +1620,10 @@ fn report_load(key: &BspKey, finished: &mpsc::Sender<StageReady>, loaded: Result
     if let Err(e) = loaded
         && key.current()
     {
+        if crate::native_map::awaiting_activation(e.as_ref()) {
+            let _ = finished.send(StageReady::Waiting);
+            return;
+        }
         logging::warn!(target: "native_world", "{} BSP {} at {:#010x}: not loaded ({e})", key.map, key.index, key.bsp);
         let _ = finished.send(StageReady::Failed(e.to_string()));
     }

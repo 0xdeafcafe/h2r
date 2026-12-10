@@ -286,6 +286,7 @@ pub async fn sweep_sphere<H: BipedHost>(host: &mut H, start: [f32; 3], delta: [f
         }
         let normal = scale(off, 1.0 / dist);
         let gap = dist - radius;
+        logging::trace!(target: "biped_sweep", "sweep {start:?} by {delta:?}: t {t} centre {center:?} point {point:?} gap {gap} normal {normal:?}");
         if gap < -DEEP && normal[2] < 0.0 {
             // Deep inside something above it already: the biped's own
             // attachments (a child past the held weapon the query ignores)

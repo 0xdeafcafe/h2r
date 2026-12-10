@@ -131,10 +131,10 @@ pub const APPROXIMATED: &[(&str, &str, &str)] = &[
     ("bump_mapping", "detail", "the detail bump map (bump_detail_map): drawn with bump_map alone"),
     ("parallax", "simple", "parallax (height_map offset): drawn flat"),
     ("parallax", "interpolated", "parallax (height_map offset): drawn flat"),
-    ("self_illumination", "plasma", "the plasma's animated parameters (noise map scrolling, colour and intensity functions): drawn at their first values"),
-    ("self_illumination", "3_channel_self_illum", "the channels' animated parameters (colour and intensity functions): drawn at their first values"),
+    ("self_illumination", "plasma", "the plasma's colour functions (animated colours, any function but a linear ramp): drawn at their first values"),
+    ("self_illumination", "3_channel_self_illum", "the channels' colour functions (animated colours): drawn at their first values"),
     ("self_illumination", "meter", "the meter's colour functions (pulses on an object function): drawn at their first values"),
-    ("self_illumination", "multilayer_additive", "the map's scrolling and the colour and intensity functions (animated parameters): drawn at their first values"),
+    ("self_illumination", "multilayer_additive", "the colour functions (animated colours, any function but a linear ramp): drawn at their first values"),
 ];
 
 /// What a family draws of `picks` as a simpler option.
@@ -291,6 +291,26 @@ pub struct Params {
     /// postprocess: a meter's `meter_value` follows the first
     /// (docs/games/h3/materials.md, "Meters").
     pub scalar_overlays: Vec<String>,
+    /// The animated parameters whose function moves ([`ramp_of`]): the
+    /// parameter's name, the animation's type (0 value, 5 translation x,
+    /// 6 translation y), its from and to values and its period
+    /// (docs/games/h3/materials.md, "Animated parameters").
+    pub animated: Vec<(String, i64, h3_tags::shader::Ramp)>,
+}
+
+/// The ramp a mapping function blob gives: kind 8 (a linear map of the
+/// input onto its first and second value, as the frame-index overlay's
+/// `08 34 00 00`, 0.0, 10.0) from its first value to its second. `None`
+/// for a constant (kind 1: it holds still), a function that does not move
+/// (equal values) or a kind not read (periodic, spline, colour graphs:
+/// drawn at their first values, named in [`APPROXIMATED`]).
+pub fn ramp_of(function: &[u8]) -> Option<(f32, f32)> {
+    let at = |o: usize| function.get(o..o + 4).map(|b| f32::from_be_bytes(b.try_into().expect("4")));
+    if function.first() != Some(&8) {
+        return None;
+    }
+    let (from, to) = (at(4)?, at(8)?);
+    (from != to && from.is_finite() && to.is_finite()).then_some((from, to))
 }
 
 impl Params {
@@ -435,6 +455,19 @@ pub fn stored(family: Family, picks: &[(String, String)], params: &Params, chart
                     s.maps[k] = path.as_deref().map(h3_tags::shader::map_key);
                     if let Some(t) = t {
                         s.transforms[k] = t;
+                    }
+                }
+                // The moving parameters: the maps' translations and the
+                // intensity (docs/games/h3/materials.md, "Animated
+                // parameters").
+                for (parameter, kind, ramp) in &params.animated {
+                    let slot = match (parameter.as_str(), kind) {
+                        ("self_illum_intensity", 0) => Some(4),
+                        (p, 5 | 6) => names.iter().position(|n| n == &p).map(|k| 2 * k + (*kind as usize - 5)),
+                        _ => None,
+                    };
+                    if let Some(slot) = slot {
+                        s.animation[slot] = *ramp;
                     }
                 }
                 if let Some(c) = params.float("self_illum_color") {
@@ -719,6 +752,19 @@ pub fn read_method<R: Read + Seek>(m: &mut H3Map<R>, group: FourCc, root: &h3_ma
     for o in overlays {
         if o.int("type") == Some(0) {
             params.scalar_overlays.push(sid(m, o.int("input_name").unwrap_or(0)));
+        }
+    }
+    // The animated parameters that move: a translation of a map's
+    // transform, a value (`self_illum_intensity`). The input is taken as
+    // the time over `time_period`, looping (**S**, as the water's).
+    for p in root.block("parameters").unwrap_or(&[]) {
+        let name = sid(m, p.int("parameter_name").unwrap_or(0));
+        for a in p.block("animated_parameters").unwrap_or(&[]) {
+            let function = a.data("animation_function").map(|d| d.data.clone()).unwrap_or_default();
+            let period = a.float("time_period").unwrap_or(0.0);
+            if let (Some((from, to)), true) = (ramp_of(&function), period > 0.0) {
+                params.animated.push((name.clone(), a.int("type").unwrap_or(-1), [from, to, period]));
+            }
         }
     }
     for (name, v) in texture_names.into_iter().zip(texture_values) {

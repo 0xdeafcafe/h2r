@@ -475,6 +475,14 @@ guest call is interrupted, the host checks the pending options before the
 loader uses them. Matching options publish the copy. Otherwise the host
 restores the retired keys. The result adds the requested `file` and the
 header's numeric `checksum`.
+
+Between the publish and the guest's game start on the copy, native jobs
+open only the source the guest activated (`native_map::open`, which answers
+`AwaitingActivation`). A native world load that meets it waits as one in
+flight and starts again every 250 ms (`StageReady::Waiting`,
+`native_world_setup`). `EditorSources::activated` then resets the native map
+work, so every job loads the copy.
+
 After the activation wait, check that `live.status.map.checksum` or
 `edit.map.checksum` matches the returned checksum. Both reload forms accept `confirm_peers`
 on a System Link host. This total includes the host. Each peer needs its

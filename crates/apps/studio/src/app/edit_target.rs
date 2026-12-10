@@ -113,9 +113,22 @@ impl App {
         self.edits.armed = true;
     }
 
-    /// The edit target: a local package.
+    /// The edit target: a local package. The bar draws it every frame, and
+    /// reading it loads every package's manifest, so it is read at most once
+    /// a second (as the package set is, `package_set::STAMP_EVERY`) and
+    /// again at once after Studio writes packages (`packages_changed`).
     pub fn edit_target(&self) -> Option<String> {
-        package_doc::target(&self.data_root())
+        let root = self.data_root();
+        let mut seen = self.edit_target_seen.lock().unwrap_or_else(|e| e.into_inner());
+        if let Some((at, of, target)) = seen.as_ref()
+            && *of == root
+            && at.elapsed() < super::package_set::STAMP_EVERY
+        {
+            return target.clone();
+        }
+        let target = package_doc::target(&root);
+        *seen = Some((std::time::Instant::now(), root, target.clone()));
+        target
     }
 
     /// Why an edit cannot be made. An edit with no write target goes to the

@@ -157,7 +157,7 @@ mod tests {
         if shared {
             segments[usize::from(Stage::ALT_LOOP.0)] = Some(LOOP);
         }
-        let track = TrackTag { flags: 0, segments, fade_in: 0.1, crossfade: 0.2, fade_out: 0.1 };
+        let track = TrackTag { flags: 0, segments, gain: 0.0, fade_in: 0.1, crossfade: 0.2, fade_out: 0.1 };
         t.loops.insert(LOOP_TAG, LoopTag { tracks: vec![track], details: vec![] });
         t
     }

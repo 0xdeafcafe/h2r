@@ -20,7 +20,15 @@ pub(super) enum StageReady {
     /// The worker's load failed: its reason, sent before its sender drops,
     /// so the publish that finds no world names it ([`MapState::publish`]).
     Failed(String),
+    /// The editor's replacement map is not activated by the guest yet
+    /// (`native_map::AwaitingActivation`): the load is started again after
+    /// [`RETRY`], and a draw waits for it as for one in flight.
+    Waiting,
 }
+
+/// How long a load that waited for the editor map's activation waits
+/// before it is started again.
+const RETRY: std::time::Duration = std::time::Duration::from_millis(250);
 
 #[derive(Default)]
 pub struct MapState {
@@ -30,6 +38,11 @@ pub struct MapState {
     /// The world a swap reload replaces, which keeps drawing until the new
     /// one is complete ([`Self::drawn`]).
     serving: Option<(BspKey, Arc<Ready>)>,
+    /// When a load that waited for the editor map's activation
+    /// ([`StageReady::Waiting`]) is started again.
+    retry_at: Option<std::time::Instant>,
+    /// That this activation's load has waited, so the wait is logged once.
+    waited: bool,
 }
 
 impl MapState {
@@ -39,7 +52,20 @@ impl MapState {
             ready: None,
             pending: Some(pending),
             serving: None,
+            retry_at: None,
+            waited: false,
         }
+    }
+
+    /// Whether this load waited for the editor map's activation and is due
+    /// to start again ([`RETRY`]).
+    pub(super) fn retry_due(&self) -> bool {
+        self.retry_at.is_some_and(|at| std::time::Instant::now() >= at)
+    }
+
+    /// A load started again for the same key keeps that it has waited.
+    pub(super) fn carry_wait(&mut self, old: &Self) {
+        self.waited = old.waited && old.key == self.key;
     }
 
     /// [`Self::loading`] for `key`, which keeps `old`'s drawn world drawing
@@ -81,7 +107,7 @@ impl MapState {
     /// cannot end without the frame stopping by name ([`Self::publish`]).
     pub(super) fn in_flight(&self) -> bool {
         self.ready.is_none()
-            && self.pending.is_some()
+            && (self.pending.is_some() || self.retry_at.is_some())
             && self.key.as_ref().is_some_and(BspKey::current)
     }
 
@@ -117,6 +143,16 @@ impl MapState {
                         native_render::sun_casters::set_world(key.generation, Some(receivers));
                     }
                     self.ready = Some(world);
+                }
+                Ok(StageReady::Waiting) => {
+                    let key = self.key.as_ref().expect("a pending load has a key");
+                    if !self.waited {
+                        logging::info!(target: "native_world", "{} BSP {}: waiting for the guest to load the editor's replacement map", key.map, key.index);
+                    }
+                    self.waited = true;
+                    self.pending = None;
+                    self.retry_at = Some(std::time::Instant::now() + RETRY);
+                    return;
                 }
                 Ok(StageReady::Failed(why)) => {
                     let key = self.key.as_ref().expect("a pending load has a key");
@@ -170,6 +206,7 @@ impl MapState {
                     let _ = ready.decorators.set(view);
                 }
                 Ok(StageReady::World(_)) => unreachable!("a BSP worker emits its world once"),
+                Ok(StageReady::Waiting) => unreachable!("a BSP worker waits only before its world"),
                 Ok(StageReady::Failed(why)) => {
                     // After its world: the stages it never sent stay unset
                     // ([`Ready::stage`]), the disconnect that follows ends it.
@@ -356,6 +393,34 @@ mod tests {
         .expect("the job returns");
         let why = stops_with(&mut state);
         assert!(why.contains("with no error: its worker panicked or never ran"), "{why}");
+    }
+
+    /// A load that finds the editor's replacement map published but not
+    /// yet loaded by the guest waits: the publish does not stop, a draw
+    /// still waits for the world (in flight), and the load is due to start
+    /// again after [`RETRY`].
+    #[test]
+    fn a_load_waiting_for_the_editor_map_is_retried_not_failed() {
+        let (send, receive) = mpsc::channel();
+        let mut state = MapState::loading(key(), receive);
+        let worker = key();
+        background::spawn("native-world load (test)", move || {
+            super::super::report_load(&worker, &send, Err(Box::new(crate::native_map::AwaitingActivation)));
+        })
+        .expect("the job starts")
+        .join()
+        .expect("the job returns");
+        state.publish();
+        assert!(state.in_flight(), "a draw waits for the world");
+        assert!(!state.loaded());
+        assert!(!state.retry_due(), "not at once");
+        state.retry_at = Some(std::time::Instant::now());
+        assert!(state.retry_due());
+
+        let (_send, receive) = mpsc::channel();
+        let mut again = MapState::loading(key(), receive);
+        again.carry_wait(&state);
+        assert!(again.waited && !again.retry_due(), "the restart logs no second wait");
     }
 
     #[test]

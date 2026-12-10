@@ -1422,7 +1422,7 @@ fn a_flock_becomes_a_halo_2_flock_naming_its_creature() {
     assert_eq!(n, 2);
     assert_eq!(e.bytes.len(), 2 * flocks::FLOCK);
     let f = &e.bytes[..flocks::FLOCK];
-    assert_eq!(u16_at(f, flocks::at::BSP), 1);
+    assert_eq!(u16_at(f, flocks::at::BSP), 0, "bsp 1 names no bsp of a one-bsp level: written 0");
     assert_eq!(u16_at(f, flocks::at::VOLUME), 0, "the first volume named is element 0");
     assert_eq!(f32_at(f, flocks::at::ECOLOGY_MARGIN), 2.5);
     assert_eq!(f32_at(f, flocks::at::PRODUCTION), 2.0, "the mean of 1 and 3");
@@ -1454,6 +1454,7 @@ fn a_flock_becomes_a_halo_2_flock_naming_its_creature() {
     assert_eq!(u16_at(g, flocks::at::VOLUME), 0xffff);
     let lines = c.report.lines().join("\n");
     assert!(lines.contains("bounding_trigger_volume_index 7: names no trigger volume"), "{lines}");
+    assert!(lines.contains("bsp_index 1: names no structure bsp of the converted level, 0 is written"), "{lines}");
     assert!(lines.contains("production_frequency_bounds 1..3: Halo 2 has one rate, the mean is written"), "{lines}");
     // The volume: the stored frame in world space, named by its string ID.
     let (n, v) = child(&c.root, flocks::TRIGGER_VOLUMES);
@@ -1726,5 +1727,14 @@ fn disc_creatures_and_flocks_are_read_and_named() {
             assert!(f.object.as_ref().unwrap().path.ends_with("fly_to_sink"));
             assert_eq!((src.creatures[0].flocks, src.creatures[1].flocks), (6, 2));
         }
+    }
+}
+
+#[test]
+fn a_flock_bsp_index_is_kept_in_range_and_zeroed_out_of_it() {
+    let mut f = Flock::default();
+    for (h3, bsps, want) in [(0, 1, 0), (1, 1, 0), (-1, 1, 0), (1, 2, 1), (2, 2, 0)] {
+        f.bsp = h3;
+        assert_eq!(flocks::bsp_index(&f, bsps), want, "bsp {h3} of {bsps}");
     }
 }

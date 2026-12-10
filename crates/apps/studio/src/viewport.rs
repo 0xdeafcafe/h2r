@@ -423,6 +423,13 @@ pub struct ViewportView {
     handle: [MoveType; 2],
     /// The viewport gizmo's screen disc this frame (centre, radius).
     gizmo_disc: Option<([f32; 2], f32)>,
+    /// The placement or volume gizmo being run is the World's: `decorate`
+    /// leaves it in `gizmo_seen` for the game to draw.
+    world_gizmo: bool,
+    /// The game draws the gizmo being run: ImGuizmo's handles are clear.
+    game_draws_gizmo: bool,
+    /// The World's gizmo this frame, as `editor.marks` takes it.
+    gizmo_seen: Option<crate::play::presence::gizmo::GizmoMark>,
     /// The selection's label this frame (x0, y0, x1, y1) and its text.
     selection_chip: Option<([f32; 4], String)>,
     /// The placements' captions over the game's picture.
@@ -475,6 +482,9 @@ impl ViewportView {
             slide_drag: [None, None],
             handle: [MoveType::NONE; 2],
             gizmo_disc: None,
+            world_gizmo: false,
+            game_draws_gizmo: false,
+            gizmo_seen: None,
             selection_chip: None,
             picture_marks: Default::default(),
             daylight: Default::default(),
@@ -580,7 +590,13 @@ impl ViewportView {
             self.picture_marks.draw(ui, app, &drawn_by, rect, labelled)
         };
 
+        self.gizmo_seen = None;
         let (over_gizmo, using_gizmo) = self.gizmo(ui, app, &drawn_by, origin, size);
+        // The game draws the placement's or volume's gizmo: say where it is
+        // and which handle is hot or held (`play::presence`).
+        if let Some(mark) = self.gizmo_seen.take() {
+            app.pairing.gizmo.show(mark, std::time::Instant::now());
+        }
         // The selection's brackets and label, clear of the gizmo and the
         // captions.
         self.selection_widget(ui, app, &drawn_by, rect, labelled, &captions);
@@ -973,6 +989,8 @@ impl ViewportView {
         gizmo_look::begin(&gizmo, at.size, self.handle[at.surface.index()]);
         let mode = if self.local { Mode::Local } else { Mode::World };
         let snap = self.snap_now(ui);
+        self.world_gizmo = false;
+        self.game_draws_gizmo = false;
         // Edit mode: the same gizmo, on the selected vertices' centre. A
         // drag keeps its matrix on its surface, and each frame's change of
         // it is one `MeshOp::Transform` of a merged step, sealed when no
@@ -1099,6 +1117,7 @@ impl ViewportView {
             })
             && let Some(mut model) = before.matrix()
         {
+            self.world_gizmo_begin(app, at, &gizmo);
             let start = model;
             let mut config = gizmo
                 .manipulate_config(&view, &proj, &mut model)
@@ -1116,6 +1135,7 @@ impl ViewportView {
             }
         }
         if shown && let Some(t) = app.session.selected_transform() {
+            self.world_gizmo_begin(app, at, &gizmo);
             let scale = app.session.selected_scale();
             let mut model = t.matrix();
             if self.op == GizmoOp::Scale
@@ -1175,6 +1195,18 @@ impl ViewportView {
             }
         }
         (over, using)
+    }
+
+    /// The placement's or a volume's gizmo is about to run on the World:
+    /// `decorate` leaves it for the game to draw, and while the game does
+    /// (`play::presence::gizmo`) ImGuizmo's handles are clear, so the one
+    /// the game draws is the only one in the picture.
+    fn world_gizmo_begin(&mut self, app: &App, at: &GizmoAt, gizmo: &GizmoUi<'_>) {
+        self.world_gizmo = at.surface == GizmoSurface::Viewport;
+        self.game_draws_gizmo = self.world_gizmo && app.pairing.gizmo.drawn_by_game();
+        if self.game_draws_gizmo {
+            gizmo_look::hide(gizmo);
+        }
     }
 
     /// One frame of a slide drag: the pointer's ray slides the selection
@@ -1313,8 +1345,28 @@ impl ViewportView {
         let disc = gizmo_look::decorate(
             ui,
             &picture,
-            &gizmo_look::Decor { model, operation, local: self.local, hovered, using, readout },
+            &gizmo_look::Decor {
+                model,
+                operation,
+                local: self.local,
+                hovered,
+                using,
+                readout,
+                hidden: self.game_draws_gizmo,
+            },
         );
+        if self.world_gizmo
+            && let Some(points_per_unit) = picture.points_per_unit([model[12], model[13], model[14]])
+        {
+            self.gizmo_seen = crate::play::presence::gizmo::build(&crate::play::presence::gizmo::Frame {
+                model,
+                operation,
+                local: self.local,
+                handle: hovered,
+                using,
+                points_per_unit,
+            });
+        }
         if at.surface == GizmoSurface::Viewport && disc.is_some() {
             self.gizmo_disc = disc;
         }

@@ -484,14 +484,22 @@ fn spawn_waits_for_the_move_reply_and_defers_focus_pause() {
 fn a_held_launch_finishes_without_resuming_the_engine() {
     let (_t, game, mut app, mut play) = paired("held-launch", "example", SessionKind::Local);
     play.pause();
-    until(&mut play, &mut app, "the hold", |p, _| p.status.as_ref().is_some_and(|s| s.at.paused));
+    // Held in the game, not only in the status Studio last read.
+    until(&mut play, &mut app, "the hold", |p, _| {
+        p.status.as_ref().is_some_and(|s| s.at.paused) && game.agent.is_paused()
+    });
     app.pairing.held = true;
     play.waiting = Waiting::Launch;
     play.pending_spawn = None;
     play.continue_playtest(&mut app);
     assert_eq!(play.waiting, Waiting::Idle);
     assert!(game.calls(method::RESUME).is_empty(), "a held launch was resumed");
-    assert!(game.agent.is_paused());
+    // Nor released: the game resumes when its claim is given back.
+    for _ in 0..20 {
+        play.update(&mut app);
+        std::thread::sleep(std::time::Duration::from_millis(5));
+    }
+    assert!(game.agent.is_paused(), "the held game was let go");
 }
 
 #[test]
@@ -549,7 +557,12 @@ fn pause_step_and_resume_hold_control_only_while_needed() {
     until(&mut play, &mut app, "the pause", |p, _| {
         p.status.as_ref().is_some_and(|s| s.at.paused)
     });
-    assert!(game.agent.is_paused());
+    // Nor released: the game resumes when its claim is given back.
+    for _ in 0..20 {
+        play.update(&mut app);
+        std::thread::sleep(std::time::Duration::from_millis(5));
+    }
+    assert!(game.agent.is_paused(), "the held game was let go");
     assert!(play.link_view(&app).paused);
     assert!(play.controller);
     play.step(2);

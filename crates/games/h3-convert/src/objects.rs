@@ -29,8 +29,7 @@
 //! misread.
 //!
 //! Nothing is dropped quietly: a graph that does not convert, a physics
-//! model (the object does not move: a lift's or man cannon's push is its
-//! physics; a crate is static, [`CRATE_STATIC`]), a collision model whose
+//! model's rigid bodies (the object does not move; its phantoms, a lift's or man cannon's push, convert, [`crate::phantoms`]; a crate is static, [`CRATE_STATIC`]), a collision model whose
 //! materials have no Halo 2 global material, and the render model's losses
 //! are each in [`Object::losses`].
 
@@ -38,6 +37,7 @@ use std::collections::BTreeSet;
 use std::io::{Read, Seek};
 
 use h1_store::key::Game;
+use h1_objects::rebuild::Phantoms;
 use h1_store::{Built, Refs};
 use h3_map::resource::MapSet;
 use h3_map::tag::{Struct, Value};
@@ -108,9 +108,10 @@ pub fn halo2_object_type(h3: u16) -> Option<u32> {
 pub const PLATFORM: u32 = 1;
 
 /// The loss every placed crate carries: it stands where it is placed and
-/// does not move, and what its Halo 3 physics model does (its phantoms: a
-/// man cannon's or lift's push) does not happen.
-pub const CRATE_STATIC: &str = "static: its Halo 3 physics (phantoms/push) is not converted";
+/// does not move, whatever its Halo 3 rigid bodies' motion and motors did.
+/// Its phantoms (a man cannon's or lift's push) are converted
+/// ([`crate::phantoms`]), their own losses named on the `phmo`.
+pub const CRATE_STATIC: &str = "static: its Halo 3 rigid bodies' motion and motors are not converted";
 
 /// The loss of a crate whose collision model did not convert, placed as
 /// scenery that is seen but not touched.
@@ -836,6 +837,16 @@ fn object_record(group: &[u8; 4], h: &Header, hlmt: TagId, mode: TagId) -> Resul
 /// cells, each BSP keeps one enclosing piece (and then the body one), named
 /// in the second value. An error when no BSP has a solid cell.
 pub fn crate_physics(c: &Collision, h1: &h1_assets::models::h1::Model) -> Result<(Block, Option<String>)> {
+    crate_physics_with(c, h1, &Phantoms::default())
+}
+
+/// [`crate_physics`] with the push volumes of `phantoms` in the model
+/// ([`crate::phantoms`]).
+pub fn crate_physics_with(
+    c: &Collision,
+    h1: &h1_assets::models::h1::Model,
+    phantoms: &Phantoms,
+) -> Result<(Block, Option<String>)> {
     use h1_objects::physics::{self as cells, MAX_PIECES, Transform};
     let world = h1_assets::models::mode::world_transforms(
         &h1.nodes.iter().map(|n| (n.parent, n.rotation, n.translation)).collect::<Vec<_>>(),
@@ -875,7 +886,8 @@ pub fn crate_physics(c: &Collision, h1: &h1_assets::models::h1::Model) -> Result
     }
     let words = h1_objects::rebuild::fixed_body(cells::bounding_radius(&pieces));
     let body = h1_objects::rebuild::Body { node: -1, pieces, mass: CRATE_MASS };
-    let root = h1_objects::rebuild::physics_model(&[body], &[], words, &[]).map_err(|e| invalid(format!("phmo: {e}")))?;
+    let root = h1_objects::rebuild::physics_model_phantoms(&[body], &[], words, &[], None, phantoms)
+        .map_err(|e| invalid(format!("phmo: {e}")))?;
     Ok((root, note))
 }
 
@@ -1063,7 +1075,7 @@ pub fn convert_object_with<R: Read + Seek>(
         let why = if group == b"crea" {
             "its physics model is not converted: a Halo 2 creature's body is its crea spheres"
         } else {
-            "its physics model is not converted: the object is static, and what its physics does (a lift's or man cannon's push) does not happen"
+            "its physics model's rigid bodies and motors are not converted: the object is static (its phantoms, a lift's or man cannon's push, convert apart)"
         };
         losses.push((k, format!("{what}: {why}")));
     }
@@ -1071,6 +1083,12 @@ pub fn convert_object_with<R: Read + Seek>(
     let (mode_key, m) = render_model(set, render, prefix, &mut losses)?;
     let (h1, extra) = model::to_halo1_skinned(&m, false)?;
     let mode = mode_out(&m, mode_key.clone(), &h1, &extra, false)?;
+    // The push volumes of its physics model, converted whatever the object
+    // is: a crate's join its physics model, any other object's make one.
+    let phantoms = match refs3.physics {
+        Some(p) => crate::phantoms::phantoms_from_physics(set, p, prefix, &h1, &what, &mut losses)?,
+        None => None,
+    };
 
     let mut tags = Vec::new();
     let mut hlmt_refs = Refs::new();
@@ -1115,9 +1133,10 @@ pub fn convert_object_with<R: Read + Seek>(
     // A crate stands on a physics model built from its collision, at the
     // collision's path. A collision with no solid cell (a tree) has none to
     // build: the crate is placed as scenery that keeps its collision.
+    let no_phantoms = Phantoms::default();
     let physics = match (group == b"bloc", coll.as_ref()) {
         (true, Some((coll_key, col, _))) => {
-            match crate_physics(col, &h1) {
+            match crate_physics_with(col, &h1, phantoms.as_ref().unwrap_or(&no_phantoms)) {
                 Ok((root, note)) => {
                     if let Some(note) = note {
                         losses.push((coll_key.clone(), format!("{what}: {note}")));
@@ -1136,6 +1155,25 @@ pub fn convert_object_with<R: Read + Seek>(
         b"scen"
     } else {
         group
+    };
+    // A scenery or machine with push volumes (a lift) stands on a physics
+    // model of its phantoms alone: it is static and has no solid body.
+    let physics = match (physics, phantoms.as_ref(), refs3.physics) {
+        (None, Some(ph), Some(p)) if group != b"crea" && group != b"bloc" => {
+            let phmo_key = h3_key(&set.main, p, prefix)?;
+            let radius = ph.bodies.iter().map(|b| h1_objects::physics::bounding_radius(&b.pieces)).fold(0.0f32, f32::max);
+            let root = h1_objects::rebuild::physics_model_phantoms(
+                &[],
+                &[],
+                h1_objects::rebuild::fixed_body(radius),
+                &[],
+                None,
+                ph,
+            )
+            .map_err(|e| invalid(format!("{what}: phmo: {e}")))?;
+            Some((TagKey::new(FourCC(*b"phmo"), phmo_key.path), root))
+        }
+        (physics, _, _) => physics,
     };
     let coll_id = coll.as_ref().map(|c| hlmt_refs.id(&c.0));
     let physics_id = physics.as_ref().map(|p| hlmt_refs.id(&p.0));
