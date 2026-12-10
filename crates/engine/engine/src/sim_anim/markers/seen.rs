@@ -34,6 +34,9 @@ pub struct Seen {
     pub kind: Kind,
     /// The return address of the call.
     pub caller: u32,
+    /// An object row: the effect element `0x178360` is building locations
+    /// for (its `ebp`, the element's address); 0 for a first-person row.
+    pub effect: u32,
     /// `b8d30`'s object; the render model's tag handle for a first-person row.
     pub object: u32,
     /// The group name (a string ID).
@@ -80,6 +83,7 @@ mod tests {
         Seen {
             kind: Kind::Object,
             caller: 0x0017_84c6,
+            effect: 0,
             object: n,
             name: 0x0f00_2720,
             capacity: 16,

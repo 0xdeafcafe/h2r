@@ -167,14 +167,15 @@ pub fn transforms(c: &mut CpuAbi, g: &mut impl Memory) -> Result {
     use crate::sim_anim::markers::seen;
     let call = g.u32(c.esp).ok().filter(|r| seen::EFFECT_LOCATIONS.contains(r)).map(|caller| {
         let word = |n: u32| g.u32(at(c.esp, n)).unwrap_or(0);
-        (caller, word(4), word(8), word(12) as i32, c.ebx)
+        (caller, word(4), word(8), word(12) as i32, c.ebx, c.ebp)
     });
     let transfer = transforms_inner(c, g)?;
-    if let Some((caller, object, name, capacity, out)) = call {
+    if let Some((caller, object, name, capacity, out, effect)) = call {
         let count = u32::from(c.eax as u16);
         seen::record(seen::Seen {
             kind: seen::Kind::Object,
             caller,
+            effect,
             object,
             name,
             capacity,
