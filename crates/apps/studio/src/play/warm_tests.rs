@@ -114,6 +114,36 @@ fn a_map_switch_ends_the_warm_game() {
     assert_eq!(app.pairing.play_state, PlayState::Idle);
 }
 
+/// Opening another document sends the one game to the new level, from a
+/// playing game at rest with a spawn wait left over, and again for a second
+/// switch: each time the old game ends, nothing of its wait is left, and
+/// the next frame asks for the new level's game.
+#[test]
+fn opening_another_document_switches_the_game_at_rest() {
+    let (t, _game, mut app, mut play) = playing("switch-rest");
+    app.pairing.live_world = true;
+    app.pairing.held = true;
+    play.own_document = Some("example".into());
+    // The state a timed-out spawn leaves must not block the switch.
+    play.waiting = Waiting::Launch;
+    play.pending_spawn = Some(Destination::Position([0.0, 0.0, 0.0]));
+    app.dispatch(Action::OpenSource(t.map("elsewhere")));
+    play.update(&mut app);
+    assert_eq!(app.pairing.play_state, PlayState::Idle, "the old level's game ended");
+    assert!(play.own_game.is_none() && play.own_document.is_none());
+    assert!(play.waiting == Waiting::Idle && play.pending_spawn.is_none());
+    assert_eq!(app.pairing.requests, [Request::StartAtRest], "the new level's game is asked for");
+    // The second switch: a game started for "elsewhere" follows to "example".
+    app.pairing.requests.clear();
+    play.own_game = Some(("elsewhere".into(), true));
+    play.own_document = Some("elsewhere".into());
+    app.pairing.play_state = PlayState::Booting;
+    app.dispatch(Action::OpenSource(t.map("example")));
+    play.update(&mut app);
+    assert_eq!(app.pairing.play_state, PlayState::Idle);
+    assert_eq!(app.pairing.requests, [Request::StartAtRest]);
+}
+
 #[test]
 fn the_game_exiting_ends_every_state() {
     let (_t, _game, mut app, mut play) = warm("warm-crash");

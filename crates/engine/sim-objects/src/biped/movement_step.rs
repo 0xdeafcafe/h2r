@@ -114,6 +114,29 @@ fn objects<H: GuestMem>(h: &H) -> u32 {
     h.read_u32(h.read_u32(at::OBJECTS).wrapping_add(0x44))
 }
 
+/// The animation request half of `e24f0`, for a biped a registered step
+/// moves (docs/games/h3/bipeds.md, "The engine host"): the character
+/// physics `1e55d0` over the out block into a frame block, whose words `+4`
+/// and `+8` (the movement kind and its byte) `e2e90` turns into the record's
+/// animation names, as `e24f0` does. The block's vectors are not handed to
+/// the body: the registered step has moved it, and nothing moves twice.
+/// `out` is the block `dc5c0` filled and `1e5af0` turned.
+pub async fn animation_request<H: Callout>(h: &mut H, entry: u32, object: u32, record: u32, out: u32) {
+    let sp = entry.wrapping_sub(FRAME_BYTES);
+    h.enter(sp);
+    let block = sp.wrapping_add(0x30);
+    let header_off = (object & 0xffff).wrapping_mul(12);
+    let body = h.read_u32(objects(h).wrapping_add(header_off).wrapping_add(8));
+    let state_at = body.wrapping_add(0x3dc);
+    h.call("animation request physics 1e55d0", GuestCall::new(a::PHYSICS).eax(block).args([state_at, out])).await;
+    let (kind, byte) = (h.read_u32(block.wrapping_add(4)), h.read_u32(block.wrapping_add(8)));
+    h.call(
+        "animation request state record e2e90",
+        GuestCall::new(a::STATE_RECORD).eax(object).ebx(record).edi(record.wrapping_add(4)).args([kind, byte, record.wrapping_add(8)]),
+    )
+    .await;
+}
+
 /// `e24f0 (object, record, out)`; the `al` it answers.
 #[allow(clippy::too_many_lines)]
 pub async fn movement_step<H: Callout>(h: &mut H, entry: u32, object: u32, record: u32, out: u32) -> u8 {

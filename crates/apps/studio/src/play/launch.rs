@@ -9,9 +9,11 @@
 //! H2_AGENT=<socket> H2_MAP_DIR=<dir with <map>.map> h2 play <disc> --data <data> --level <map>
 //! ```
 //!
-//! `H2_MAP_DIR` wins over packages as a whole-file override (maps.md §8),
-//! so the game loads exactly the bytes the editor holds, edits included,
-//! without saving a package or touching the data root's `active.toml`.
+//! `H2_MAP_DIR` wins over the disc and the store as a whole-file override
+//! (maps.md §8), and the copy is marked exact, so the package rewrite over
+//! the served maps leaves it alone: the game loads exactly the bytes the
+//! editor holds, edits included, without saving a package or touching the
+//! data root's `active.toml`.
 
 use std::path::{Path, PathBuf};
 
@@ -168,7 +170,7 @@ pub fn locate_h2_from(given: Option<&Path>, exe: Option<&Path>) -> Option<H2Foun
 }
 
 /// The open disc image, or the extracted disc containing the open maps.
-pub(super) fn source_disc(source: &editor_core::MapSource) -> Option<PathBuf> {
+pub(crate) fn source_disc(source: &editor_core::MapSource) -> Option<PathBuf> {
     use editor_core::MapSource;
     let maps = match source {
         MapSource::Disc(disc) => return Some(disc.path().to_owned()),
@@ -193,9 +195,38 @@ pub(super) fn source_disc(source: &editor_core::MapSource) -> Option<PathBuf> {
         .then(|| root.to_owned())
 }
 
+/// The file stem the game opens a level by: the basename of the scenario
+/// path it is started with (`d:\maps\<basename>.map`, the VFS's key for the
+/// level). It is the level's name for a disc or campaign level; a store
+/// multiplayer level is named `halo3_guardian` and opened as `guardian`
+/// (`sandbox::StoreLevel::open_scenario`), so a copy named for the level
+/// would never be asked for and the game would serve the store's own image.
+/// A disc level keeps its file's name, which the disc serves it by.
+fn served_stem(level: &boot::level_boot::Request, disc: &Path) -> String {
+    let on_disc = boot::level_boot::disc_levels(disc)
+        .is_ok_and(|levels| levels.iter().any(|l| l.name.eq_ignore_ascii_case(&level.name)));
+    if on_disc {
+        return level.name.clone();
+    }
+    match level.scenario.rsplit('\\').next() {
+        Some(base) if !base.is_empty() && !base.eq_ignore_ascii_case(&level.name) => base.to_owned(),
+        _ => level.name.clone(),
+    }
+}
+
+/// The play copy `write_launch_copy` wrote into `dir` for `level`: the
+/// file its marker names, else the level's own name.
+pub(super) fn launch_copy(dir: &Path, level: &str) -> PathBuf {
+    let marked = std::fs::read_to_string(dir.join("studio-package-map")).ok();
+    let stem = marked.as_deref().map(str::trim).filter(|s| !s.is_empty()).unwrap_or(level);
+    dir.join(format!("{stem}.map"))
+}
+
 /// Write the override under the file name `h2 play --level` will request.
 /// A package's served name is the document name. Its cache may still
-/// identify a launchable level after a rename.
+/// identify a launchable level after a rename. The copy is marked as the
+/// directory's exact map (`workspace::serve::mark_preview_map`), so the
+/// game serves it without the package set's per-map items.
 pub(super) fn write_launch_copy(
     session: &scenario_edit::Session,
     disc: &Path,
@@ -205,13 +236,20 @@ pub(super) fn write_launch_copy(
 ) -> Result<String, String> {
     let document = session.map_name().ok_or("open a scenario first")?;
     let (cache, scenario) = session.source_identity().ok_or("no map source")?;
-    let mut level = match find_launch_level(disc, data, document, cache, scenario)? {
+    let (mut level, stem) = match find_launch_level(disc, data, document, cache, scenario)? {
         Ok(level) => {
-            write_copy(session, &level.name, dir)?;
-            level
+            let stem = served_stem(&level, disc);
+            write_copy(session, &stem, dir)?;
+            (level, stem)
         }
-        Err(why) => tags_launch(session, data, dir, document).ok_or(why)?,
+        Err(why) => (tags_launch(session, data, dir, document).ok_or(why)?, document.to_owned()),
     };
+    // The game plays this file as written: the package set's rewrite, which
+    // runs over every map the game serves (the override included), leaves it
+    // alone, so the game's header checksum and tag index are the copy's and
+    // the edits Studio sends are for the image that runs.
+    workspace::serve::mark_preview_map(dir, &stem)
+        .map_err(|e| format!("marking the play copy {stem}: {e}"))?;
     if let Some(text) = variant {
         level.set_variant(text).map_err(|e| e.to_string())?;
     }
@@ -743,12 +781,15 @@ mod tests {
         std::fs::copy(&source, maps.join("Fixture.map")).unwrap();
         assert_eq!(prepare().unwrap(), "Fixture");
         assert!(dir.join("Fixture.map").is_file());
+        // The play copy is marked exact: the game's package rewrite leaves it as written.
+        assert_eq!(std::fs::read_to_string(dir.join("studio-package-map")).unwrap(), "Fixture");
         assert!(!dir.join("renamed.map").exists());
 
         // A launchable package identity wins over the name in its cache.
         std::fs::copy(&source, maps.join("renamed.map")).unwrap();
         assert_eq!(prepare().unwrap(), "renamed");
         assert!(dir.join("renamed.map").is_file());
+        assert_eq!(std::fs::read_to_string(dir.join("studio-package-map")).unwrap(), "renamed");
     }
 
     #[test]

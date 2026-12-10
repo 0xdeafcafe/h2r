@@ -969,6 +969,33 @@ fn disc_the_grenade_table_converts_on_guardian_and_riverworld() {
     }
 }
 
+/// Every shader a grenade table's render models name is among the table's
+/// `materials`, the keys the import stores shaders for: the claymore's and
+/// firebomb's models are reached only through the table, and a model stored
+/// naming a shader nothing stores is a hole.
+#[test]
+#[ignore = "reads the Halo 3 disc ($H3_ISO)"]
+fn disc_the_grenade_table_reports_the_shaders_its_models_name() {
+    let Some(path) = crate::tests::iso_path() else {
+        eprintln!("skipped: no disc/halo3.iso (set H3_ISO)");
+        return;
+    };
+    let halo2 = crate::tests::disc_halo2_globals();
+    let mut set = h3_map::disc::open_set(|| std::fs::File::open(&path).map(std::io::BufReader::new), "chill").unwrap();
+    let sheet = crate::player_globals::convert_globals(&mut set, "halo3\\", &halo2).unwrap();
+    let mut named = 0;
+    for t in sheet.tags.iter().filter(|t| t.key.group == FourCC(*b"mode")) {
+        for k in (0xfc00_0000u32..).map_while(|i| t.refs.key(TagId(i)).cloned()) {
+            named += 1;
+            assert!(sheet.materials.contains(&k), "{} names {k}, which the sheet's materials omit", t.key);
+        }
+    }
+    assert!(named > 0, "no grenade model names a shader");
+    for leaf in ["claymore_grenade", "firebomb_grenade"] {
+        assert!(sheet.materials.iter().any(|k| k.path.contains(leaf)), "no {leaf} shader among {:?}", sheet.materials);
+    }
+}
+
 /// Guardian's weapons carry their world model's graph: each `weap` whose
 /// `hlmt` names a `jmad` writes it as a Halo 2 `jmad` the `hlmt` names,
 /// and none names "not converted" for its graph.

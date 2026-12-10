@@ -115,15 +115,25 @@ pub fn networked(mem: &dyn GuestMemory) -> bool {
 /// machine past the identifiers count as another console; none yet (the
 /// menus) does not.
 pub fn other_consoles(mem: &dyn GuestMemory) -> bool {
+    other_consoles_by(|at, out| mem.read(at, out).is_ok())
+}
+
+/// [`other_consoles`] over any reader (`read(at, out)` is true when the
+/// bytes read), for callers holding a [`crate::layout_glue::Gm`].
+pub fn other_consoles_by(read: impl Fn(u32, &mut [u8]) -> bool) -> bool {
     let id_at = |at: u32| {
         let mut id = [0u8; 6];
-        mem.read(at, &mut id).is_ok().then_some(id)
+        read(at, &mut id).then_some(id)
     };
-    let Ok(globals) = mem.u32(PLAYER_GLOBALS) else { return true };
+    let word = |at: u32| {
+        let mut w = [0u8; 4];
+        read(at, &mut w).then(|| u32::from_le_bytes(w))
+    };
+    let Some(globals) = word(PLAYER_GLOBALS) else { return true };
     if globals == 0 {
         return false;
     }
-    let Some(mask) = globals.checked_add(VALID_MACHINES).and_then(|at| mem.u32(at).ok()) else {
+    let Some(mask) = globals.checked_add(VALID_MACHINES).and_then(word) else {
         return true;
     };
     if mask >> MACHINES != 0 {

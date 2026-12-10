@@ -1274,6 +1274,67 @@ fn halo3_guardian_builds_from_the_real_store() {
     }
 }
 
+/// A Halo 3 level entry of `stem`, as `h2 import halo3` writes it, naming
+/// each of `variants` (`group:path` = hash).
+fn halo3_entry(root: &std::path::Path, stem: &str, variants: &[(&str, &str)]) {
+    let dir = root.join("halo3").join("levels");
+    std::fs::create_dir_all(&dir).unwrap();
+    let mut text = format!(
+        "stem = \"{stem}\"\nkind = \"multiplayer\"\nsource = \"disc\"\nsandbox = \"halo2\"\n\
+         scenario = 'scnr:halo3\\levels\\multi\\{stem}\\{stem}'\n\n[variants]\n"
+    );
+    for (k, v) in variants {
+        text.push_str(&format!("'{k}' = \"{v}\"\n"));
+    }
+    std::fs::write(dir.join(format!("{stem}.toml")), text).unwrap();
+}
+
+/// A level of another game reads Halo 3's own tags at the variant a Halo 3
+/// level converted last, not at the main file the first import left: the
+/// variants of the one level naming the most keys (then the first stem),
+/// whole, a key of its own never replaced, and only keys under Halo 3's
+/// prefix taken.
+#[test]
+fn level_sandbox_a_level_of_another_game_reads_the_sandboxes_tags_at_the_current_variants() {
+    let root = temp("foreign-variants");
+    let jmad = r"jmad:halo3\objects\characters\masterchief\masterchief";
+    let hud = r"nhdt:halo3\ui\chud\spartan_h3_hud";
+    let bsp = r"sbsp:halo3\levels\multi\a\a";
+    let h2 = r"bipd:objects\characters\masterchief\masterchief_mp";
+    // `zeta` names the most keys; `alpha` and `beta` name the jmad too.
+    let shader = r"rmsh:halo3\objects\shaders\sibling@none";
+    halo3_entry(&root, "alpha", &[(jmad, "aaaaaaaaaaaa"), (hud, "a1a1a1a1a1a1"), (shader, "a5a5a5a5a5a5")]);
+    halo3_entry(&root, "beta", &[(jmad, "bbbbbbbbbbbb")]);
+    halo3_entry(&root, "zeta", &[(jmad, "zzzzzzzzzzzz"), (bsp, "z2z2z2z2z2z2"), (h2, "z3z3z3z3z3z3"), (hud, "z1z1z1z1z1z1"), (r"bitm:halo3\z", "z6z6z6z6z6z6")]);
+    let key = |text: &str| {
+        let (g, p) = text.split_once(':').unwrap();
+        TagKey::new(g.parse::<FourCC>().unwrap(), p)
+    };
+    let game = h1_store::key::Game::Halo3;
+    let got = foreign_variants(&root, game, &Default::default());
+    assert_eq!(got.get(&key(jmad)).map(String::as_str), Some("zzzzzzzzzzzz"), "the most complete conversion first");
+    assert_eq!(got.get(&key(hud)).map(String::as_str), Some("z1z1z1z1z1z1"));
+    assert_eq!(got.get(&key(bsp)).map(String::as_str), Some("z2z2z2z2z2z2"));
+    assert!(!got.contains_key(&key(h2)), "Halo 2's own tag is no Halo 3 tag");
+    // One level's set, whole: a variant another level names (a sibling of
+    // the chosen ones, as a model's shader) is not mixed in; it reads at
+    // the main file, as the chosen level reads it.
+    assert!(!got.contains_key(&key(shader)), "a key only another level names stays at its main file");
+    // The level's own variants stay out of the answer.
+    let own = [(key(jmad), "own".to_owned())].into_iter().collect();
+    let got = foreign_variants(&root, game, &own);
+    assert!(!got.contains_key(&key(jmad)));
+    assert_eq!(got.get(&key(hud)).map(String::as_str), Some("z1z1z1z1z1z1"));
+    // Another game's store has none.
+    assert!(foreign_variants(&root, h1_store::key::Game::Halo1, &Default::default()).is_empty());
+    // A level naming more keys under the prefix outranks the rest.
+    halo3_entry(&root, "eta", &[(jmad, "eeeeeeeeeeee"), (bsp, "e2e2e2e2e2e2"), (hud, "e1e1e1e1e1e1"), (r"bitm:halo3\x", "e4e4e4e4e4e4")]);
+    let got = foreign_variants(&root, game, &Default::default());
+    assert_eq!(got.get(&key(jmad)).map(String::as_str), Some("eeeeeeeeeeee"), "eta ties zeta at four keys under the prefix and has the first stem");
+    assert_eq!(got.get(&key(r"bitm:halo3\x")).map(String::as_str), Some("e4e4e4e4e4e4"));
+    assert!(!got.contains_key(&key(shader)));
+}
+
 fn level_of(cache_type: map::CacheType, game: Option<h1_store::key::Game>) -> LevelRef {
     let mut level = level_of_stem("b40", cache_type);
     level.halo1 = game.map(|_| "halo1".into());
@@ -1295,4 +1356,21 @@ fn a_halo_1_campaign_level_is_built_under_the_native_campaign_limit() {
     assert_eq!(file_size_limit(&level_of(Multiplayer, h1)), None);
     assert_eq!(file_size_limit(&level_of(Campaign, None)), None);
     assert_eq!(file_size_limit(&level_of(Campaign, Some(h1_store::key::Game::Halo3))), None);
+}
+
+/// A retail Halo 2 level's `sbsp` lost the block holding its collision BSP
+/// in the store; built from loose tags it would give the game a null
+/// structure BSP pointer. The build refuses it by name.
+#[test]
+fn a_retail_level_with_a_lossy_tag_is_refused_by_name() {
+    let exact = plain(&k("weap", "a\\smg"), &[]);
+    use crate::level_sandbox::refuse_lossy;
+    assert!(refuse_lossy(std::slice::from_ref(&exact)).is_ok());
+    let mut bsp = plain(&k("sbsp", "levels\\lockout\\lockout"), &[]);
+    let Body::Tree(tree) = &mut bsp.body else { unreachable!() };
+    tree.losses.push("block +0x14 (1 elements) left empty".into());
+    let why = refuse_lossy(&[exact, bsp]).unwrap_err();
+    assert!(why.contains("levels\\lockout\\lockout.sbsp"), "{why}");
+    assert!(why.contains("left empty"), "{why}");
+    assert!(why.starts_with("1 of its tags"), "{why}");
 }

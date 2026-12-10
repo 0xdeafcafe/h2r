@@ -30,6 +30,13 @@
 //! models hold resolve. A Halo 3 level whose store lacks the sheet is an
 //! error naming it.
 //!
+//! With the target's player globals sheet (`player_globals`), the globals
+//! take its engine extension (the player information, the falling damage
+//! effects, the grenade slots past Halo 2's and the biped movement table)
+//! and its format ([`sheets::copy_extension`]): the numbers a registered
+//! movement step reads from the match's globals (docs/games/h3/bipeds.md,
+//! "The engine host"). A sheet the store lacks is an error naming it.
+//!
 //! With the target's globals sheet (`globals`), the globals also take its
 //! global sounds, grenade rows and falling damage
 //! (docs/games/h1/assets/global-sounds.md). A Halo 1 key a sheet names that
@@ -119,6 +126,9 @@ pub struct Applied {
     /// Damage groups the target's damage table sheet (`damage`) gave the
     /// globals' damage table.
     pub damage_groups: usize,
+    /// Bytes of engine extension the target's player globals sheet
+    /// (`player_globals`) gave the globals.
+    pub player_numbers: usize,
     /// Fields and event responses given the sheets' Halo 1 values
     /// (global sounds, grenade rows, falling damage, announcer lines,
     /// HUD alarms).
@@ -975,6 +985,88 @@ impl<S: TagSource> SandboxSource<S> {
         Ok(tag)
     }
 
+    /// The globals: the target's player globals sheet's extension (the
+    /// player information and the biped movement table a registered movement
+    /// step reads) copied in, the globals taking the sheet's format
+    /// ([`sheets::copy_extension`]). A sheet the store lacks is an error.
+    fn player_numbers(&mut self, mut tag: LooseTag) -> Result<LooseTag> {
+        let Some(key) = self.resolved.get(&self.target).and_then(|s| s.player_globals.clone()) else {
+            return Ok(tag);
+        };
+        let Some(LooseTag { body: Body::Tree(sheet), .. }) = self.inner.read(&key)? else {
+            return Err(self.fail(
+                &key,
+                "the player globals sheet is not in the store, and the match's movement step reads the \
+                 player information from it: run `h2 import halo3 --force` to convert it",
+            ));
+        };
+        let Body::Tree(tree) = &mut tag.body else {
+            return Ok(tag);
+        };
+        // Which sheet the build read, as the store's view gave it (a level's
+        // variant, else the main file): its key, the root's size and the
+        // movement table's presence.
+        logging::log_once!(
+            info,
+            target: "h1_sounds",
+            "sandbox {}: the player globals are read from {key}: root {:#x} bytes, {:?} format, movement table {}",
+            self.target,
+            sheet.nodes.first().map_or(0, |n| n.bytes.len()),
+            sheet.format,
+            if sheets::child(&sheet, 0, sheets::H3_MOVEMENT as u32).is_some() { "present" } else { "absent" },
+        );
+        match sheets::copy_extension(tree, &sheet) {
+            Ok(n) => self.applied.player_numbers += n,
+            Err(why) => return Err(self.fail(&tag.key, why)),
+        }
+        self.drop_unbuilt_grenades(&mut tag)?;
+        Ok(tag)
+    }
+
+    /// The extension's grenade slots (`h3_grenades`, slots 2 and 3) whose
+    /// tags the store cannot build whole (a model naming a shader the import
+    /// never stored) are emptied and named, as an equipment row whose tag the
+    /// store lacks is dropped: one grenade the store holds in part must not
+    /// refuse the level.
+    fn drop_unbuilt_grenades(&mut self, tag: &mut LooseTag) -> Result<()> {
+        let Body::Tree(tree) = &mut tag.body else {
+            return Ok(());
+        };
+        let Some(block) = sheets::child(tree, 0, sheets::H3_GRENADES) else {
+            return Ok(());
+        };
+        let mut node = tree.nodes[block].clone();
+        if node.bytes.len() < node.count as usize * sheets::H3_GRENADE_SIZE {
+            return Err(self.fail(&tag.key, format!("the extension's grenade block is {:#x} bytes for {} slots", node.bytes.len(), node.count)));
+        }
+        for slot in 0..node.count as usize {
+            let at = slot * sheets::H3_GRENADE_SIZE;
+            let keys: Vec<TagKey> = sheets::H3_GRENADE_REFS.iter().filter_map(|r| sheets::ref_at(&node, at + r)).collect();
+            if keys.is_empty() {
+                continue;
+            }
+            let closure = tags::repo::closure(&mut self.inner, &keys)?;
+            if closure.missing.is_empty() {
+                continue;
+            }
+            let list: Vec<String> = closure.missing.iter().take(3).map(|(k, from)| format!("{k} (named by {from})")).collect();
+            logging::log_once!(
+                warn,
+                target: "h1_sounds",
+                "sandbox {}: grenade slot {} is not buildable from the store ({}); the slot is dropped",
+                self.target,
+                slot + 2,
+                list.join(", ")
+            );
+            for r in sheets::H3_GRENADE_REFS {
+                sheets::set_ref(&mut node, at + r, None);
+            }
+        }
+        tree.nodes[block] = node;
+        sheets::prune(tree);
+        Ok(())
+    }
+
     /// The multiplayer globals: the announcer sheet's Halo 1 lines.
     fn announcer(&mut self, tag: LooseTag) -> Result<LooseTag> {
         let Some(k) = self.globals_of().announcer else {
@@ -1283,7 +1375,8 @@ impl<S: TagSource> TagSource for SandboxSource<S> {
             let tag = self.swap_globals(tag)?;
             let tag = self.globals_sheet(tag)?;
             let tag = self.materials(tag)?;
-            self.damage_table(tag)?
+            let tag = self.damage_table(tag)?;
+            self.player_numbers(tag)?
         } else if self.elite_camera.as_ref().is_some_and(|(k, _)| k == key) {
             let tag = self.elite_biped(tag)?;
             self.fill(tag)?

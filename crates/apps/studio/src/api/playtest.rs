@@ -5,8 +5,9 @@
 //!
 //! `playtest.run`, `.status`, `.result` and `.cancel` are the runner's
 //! ([`crate::app::playtest`]; playtest.md, "What a run is"). The runner
-//! plays through a [`Source`] (the build, the bots' mesh and `h2 sim`);
-//! with none connected `playtest.run` is refused. `playtest.compare` is the
+//! plays through a [`Source`] (the build, the bots' mesh and `h2 sim`): the
+//! headless `h2 sim batch` of [`crate::app::playtest_sim::SimSource`], opened
+//! at the first run, or a fake the tests give. `playtest.compare` is the
 //! runner's too, over two runs ([`crate::app::playtest::compare_runs`]).
 
 use std::time::Instant;
@@ -28,7 +29,7 @@ const RUN_RESULT: &str = r#"{"run":"string","build":"string","matches":"number",
 const STATUS_RESULT: &str = r#"{"run":"string|null","state":"none|running|done|failed|cancelled","preset":"string","build":"string","compare_to":"string|null","done":"number","total":"number","speedup":"number|null","stale":"boolean","coarse":"boolean","failed":"[{game_type,seed,swapped,why}]"}"#;
 const RESULT_PARAMS: &str =
     r#"{"run?":"string","game_type?":"string","measure?":"heat|spawns|flow|sight|items|stuck"}"#;
-const RESULT_RESULT: &str = r#"{"run":"string|null","state":"string","stale":"boolean","coarse":"boolean","partial":"boolean","build":"string","map":"string","match_file":"string","seeds":"[number]","game_types":"[string]","game_type":"string","traces":"number","seconds":"number","measures":"{name: {ok, refused?}}","measure":"string?","ok":"boolean?","value":"any?","refused":"{measure,what,have,need}?"}"#;
+const RESULT_RESULT: &str = r#"{"run":"string|null","state":"string","stale":"boolean","coarse":"boolean","partial":"boolean","build":"string","map":"string","match_file":"string","seeds":"[number]","game_types":"[string]","game_type":"string","traces":"number","seconds":"number","bounce?":"{matches,attempts,bounced_tries,bounce_rate,chain_bounces,best_chain,best_launch,sites_tried,sites_proven,sites:[{site,attempts,bounced_tries,proven}]}: a superbounce run's practice","measures":"{name: {ok, refused?}}","measure":"string?","ok":"boolean?","value":"any?","refused":"{measure,what,have,need}?"}"#;
 
 pub struct Playtest {
     runner: Runner,
@@ -85,7 +86,7 @@ impl Provider for Playtest {
             ),
             def(
                 m::PLAYTEST_RUN,
-                "Plays the open map in headless bot matches: builds it, makes the bots' mesh, starts a batch of sim matches over fixed seeds (1 to N) of the game types the static checks call ready, and answers at once. A run with the same build, match, seeds and versions as a finished one answers from it (cached). A newer run cancels one still going. Refused with no sim runner connected",
+                "Plays the open map in headless bot matches: builds it, makes the bots' mesh, starts a batch of sim matches over fixed seeds (1 to N) of the game types the static checks call ready, and answers at once. A run with the same build, match, seeds and versions as a finished one answers from it (cached). A newer run cancels one still going. Plays in headless `h2 sim batch` children, never in the game in the World. Name superbounce alone in game_types to play the bounce practice (the bots practise the map's spots; the result carries a bounce block). The saved map is played: unsaved edits are refused. Refused when no h2 binary or disc is found",
                 RUN_PARAMS,
                 RUN_RESULT,
                 r#"{"preset":"probe"}"#,
@@ -139,21 +140,30 @@ impl Playtest {
     fn start(&mut self, app: &mut App, p: &P) -> Reply {
         let spec = spec_of(p)?;
         if self.source.is_none() {
-            return Err(err(
-                code::REFUSED,
-                "no sim runner is connected: the build, the bots' mesh and the sim are not wired to Studio yet",
-            ));
+            let real = crate::app::playtest_sim::SimSource::open(app)
+                .map_err(|e| err(code::REFUSED, format!("no sim runner: {e}")))?;
+            self.source = Some(Box::new(real));
         }
+        self.source
+            .as_deref_mut()
+            .expect("opened above")
+            .prepare(app)
+            .map_err(|e| err(code::REFUSED, e))?;
         let report = app
             .playtest_static(true)
             .ok_or_else(|| err(code::NO_DOCUMENT, "no map is open"))?
             .map_err(|e| err(code::FAILED, e))?;
-        let ready: Vec<String> = report
+        let mut ready: Vec<String> = report
             .ready
             .iter()
             .filter(|g| g.ok)
             .map(|g| g.game_type.to_owned())
             .collect();
+        // Superbounce is no built-in game type: it plays when named, once
+        // the bots know a spot on the map.
+        if report.superbounce.as_ref().is_some_and(|s| s.known > 0) {
+            ready.push(run::SUPERBOUNCE.to_owned());
+        }
         if ready.is_empty() {
             let lacks: Vec<String> = report
                 .ready
@@ -161,7 +171,7 @@ impl Playtest {
                 .map(|g| format!("{} lacks {}", g.game_type, g.missing.join(", ")))
                 .collect();
             return Err(err(
-                code::FAILED,
+                code::REFUSED,
                 format!("no game type is ready: {}", lacks.join("; ")),
             ));
         }
@@ -378,6 +388,9 @@ pub fn result_json(r: &Run, game_type: Option<&str>, measure: Option<&str>) -> V
         "traces": m.as_ref().map_or(0, |m| m.traces),
         "seconds": m.as_ref().map_or(0.0, |m| m.seconds),
     });
+    if shown == run::SUPERBOUNCE {
+        o["bounce"] = bounce_json(r);
+    }
     let Some(x) = o.as_object_mut() else {
         return o;
     };
@@ -401,6 +414,47 @@ pub fn result_json(r: &Run, game_type: Option<&str>, measure: Option<&str>) -> V
         }
     }
     o
+}
+
+/// A superbounce run's bounce practice, summed over the matches that
+/// ended: the totals, and each site the bots tried with its tries and
+/// bounced tries (`proven`: a bot bounced there in some match).
+pub fn bounce_json(r: &Run) -> Value {
+    use std::collections::BTreeMap;
+    let mut matches = 0u64;
+    let (mut attempts, mut bounced, mut chain, mut best_chain) = (0u64, 0u64, 0u64, 0u32);
+    let mut best_launch = 0f64;
+    // A site by where it stands, in tenths of a unit.
+    let mut sites: BTreeMap<[i64; 3], ([f32; 3], u64, u64)> = BTreeMap::new();
+    for (_, b) in r.bounce() {
+        matches += 1;
+        attempts += b.totals.attempts;
+        bounced += b.totals.bounced_tries;
+        chain += b.totals.chain_bounces;
+        best_chain = best_chain.max(b.totals.best_chain);
+        best_launch = best_launch.max(b.totals.launch.map_or(0.0, |l| l.best));
+        for s in &b.sites {
+            let key = s.site.map(|v| (f64::from(v) * 10.0).round() as i64);
+            let e = sites.entry(key).or_insert((s.site, 0, 0));
+            e.1 += s.stats.attempts;
+            e.2 += s.stats.bounced_tries;
+        }
+    }
+    let proven = sites.values().filter(|s| s.2 > 0).count();
+    json!({
+        "matches": matches,
+        "attempts": attempts,
+        "bounced_tries": bounced,
+        "bounce_rate": if attempts > 0 { bounced as f64 / attempts as f64 } else { 0.0 },
+        "chain_bounces": chain,
+        "best_chain": best_chain,
+        "best_launch": best_launch,
+        "sites_tried": sites.len(),
+        "sites_proven": proven,
+        "sites": sites.values().map(|(at, tries, ok)| json!({
+            "site": at, "attempts": tries, "bounced_tries": ok, "proven": *ok > 0,
+        })).collect::<Vec<_>>(),
+    })
 }
 
 fn run_static(app: &mut App, p: &P) -> Reply {

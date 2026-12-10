@@ -129,6 +129,7 @@ pub fn refusal(action: &Action) -> Option<&'static str> {
         | Action::SelectHalo1Map(_)
         | Action::OpenMapPack(_)
         | Action::OpenContent { .. }
+        | Action::OpenStoreLevel { .. }
         | Action::OpenPackageEntry(_)
         | Action::NewMap { .. } => "Turn Forge mode off before opening another map",
         _ => return None,

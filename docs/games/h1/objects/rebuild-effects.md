@@ -97,6 +97,31 @@ The lens flare is set by
 `convert_flares::light_with_flare`. All 898 lights on the disc's maps (95
 cones) rebuild and read back.
 
+### Projectile impact effects (`foot`)
+
+Halo 2 plays a projectile's impact effect from the `foot` at `obje +0x54`
+(E `0x000fd7d0` answers no effect while the datum at `+0x58` is none; the
+response's own `effect` is not read on an impact). The effect asked for is
+kind `15 + response word` (`projectile_hit::impact::arms`: ids `0x0f` to
+`0x14`; retail's smg foot holds 59 effects at kind 15), one element per
+global material. `arsenal::projectile_foot_kinds` writes each Halo 1
+material response's effect there, under the response's Halo 2 word, and
+`Converter::projectile` pushes the `foot` as `<projectile>_impact` and names
+it in `object.material_effects`. A projectile with no effect on any
+material gets none.
+
+The elements are per Halo 2 global material, not per Halo 1 material
+(`arsenal::responses_by_h2_material`): a surface reports a Halo 2 global
+material index (a Halo 2 level's own; a Halo 1 level's from the BSP
+conversion), and `0xfd4c0` finds the element for it or its parent. Each
+global material takes the response of the Halo 1 material of the same Halo 2
+name (`h1_convert::materials::MATERIALS`), else of the closest by name from
+the named table `arsenal::H2_MATERIAL_FALLBACKS` (concrete and rock to stone,
+`hard_metal_solid*` to metal thick, other `hard_metal*` to metal thin, dirt
+and grass to dirt, ...); `default_material` is stone's. A material the table
+does not reach has no element and falls to its parent, then the default. The
+proj row's response word and the foot's effect come from the same element.
+
 ### Decals (`deca`)
 
 `crates/formats/tag-defs-data/defs/deca.txt`: all 157 retail decals round-trip. Halo 1's
@@ -521,4 +546,5 @@ Proof: `physics_tests` in `particles.rs`;
 | Water current (`0x00057810`, the medium's velocity in liquid) | not carried: drag in liquid pulls toward rest | `h1_particle_physics` |
 | Halo 1 level wind into the converted structure's wind palette | open: converted structures have none, so Halo 1 levels have still air | `h1-convert` structure |
 | Particle minimum and cull sizes in pixels, fade-in and fade-out times, sprite frame animation | not carried (D) | [Particle size](#particle-size) |
-| Particle explosions, muzzle flashes and impacts in a game run | built (`EMIT_FADE`, `EMIT_LOD`); not yet seen in a game run. Fire the scorpion at the ground and watch the shell explode | `particles::particle_system_at_rate` |
+| Maximum-blend (6) and premultiplied (7) particles: glass, goo, ice | converted on stems under `h1\transparent\` that the native particle draw has no template for: each system is refused as `template_particle_maximum` and the like, counted in `render.stats` `effects.particles.refused` and logged once with its `prt3` path | `native_particle_systems::TEMPLATES` |
+| Particle explosions, muzzle flashes and impacts in a game run | built (`EMIT_FADE`, `EMIT_LOD`); not yet seen in a game run. Read `render.stats` `effects` (`systems`, `unseen`, `sorted_draws`, `particles.walks`, `particles.refused`) to see where a system is lost. Fire the scorpion at the ground and watch the shell explode | `particles::particle_system_at_rate` |

@@ -83,7 +83,14 @@ field: physics and collision have no `checked` (it is `matched` plus
 with no switch (its `switch` is empty): its
 `effects.damage`, `effects.object`, `effects.sound`,
 `effects.character`, `effects.coln`, `effects.decal` and `effects.light`
-arms are `sim_effects_parts::status`'s part arms, and `effects.parts` counts
+arms are `sim_effects_parts::status`'s part arms. `effects.decal.gated`,
+`effects.decal.made` and `effects.decal.empty` split the decal arm's parts by
+outcome: stopped by its own gate (`0x172750` far from every viewer and the
+stream's draw above `[0x45dc20]`), `0x17e670` answered with `AL` set, and
+answered with `AL` clear (the builder `0x17ee20` left no quad: no sprite,
+bitmap not resident, overlap gate, or no surface that passed the angle and
+distance tests). A map whose impacts leave `world.pools` `decals` at 0 reads
+which of the three it is here. `effects.parts` counts
 the parts returned from Rust as `answered` and the parts the guest's arm
 ran unchecked as `declined`
 ([effects-parts.md](../../engine/sim-effects/effects-parts.md)). A subsystem with its

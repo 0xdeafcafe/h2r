@@ -25,6 +25,10 @@ pub enum Owner {
     /// A script's line (finish `0x18c910`): the unit work when it has a
     /// unit, then the line slot that holds the handle is cleared.
     ScriptLine(Option<u32>),
+    /// The announcer's line (`0x189710` names the table `0x444b7c`: finish
+    /// `0x23f120`, no object, no other callback). Its end clears the
+    /// queue's playing byte when the line is the head's sound.
+    Announcer,
     /// One track of a looping sound (the track's list, `+0x6C`). Its end
     /// unlinks it from the track; the host hears nothing.
     Loop { looping: Handle, track: u8 },
@@ -47,6 +51,7 @@ impl Owner {
             Owner::None => "none",
             Owner::Unit(_) => "unit",
             Owner::ScriptLine(_) => "script_line",
+            Owner::Announcer => "announcer",
             Owner::Loop { .. } => "loop",
             Owner::Start { .. } => "start",
             Owner::Started(_) => "started",
@@ -55,13 +60,14 @@ impl Owner {
 }
 
 /// The owner a start's sound had before the start took it over: the ones a
-/// request record can name (finish `0x18c8c0`, `0x18c910`, or no table).
+/// request record can name (finish `0x18c8c0`, `0x18c910`, `0x23f120`, or no table).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Own {
     #[default]
     None,
     Unit(u32),
     ScriptLine(Option<u32>),
+    Announcer,
 }
 
 impl Own {
@@ -70,6 +76,7 @@ impl Own {
             Own::None => Owner::None,
             Own::Unit(object) => Owner::Unit(object),
             Own::ScriptLine(object) => Owner::ScriptLine(object),
+            Own::Announcer => Owner::Announcer,
         }
     }
 }
@@ -82,13 +89,13 @@ impl Owner {
             Owner::Unit(object) => Some(object),
             Owner::ScriptLine(object) => object,
             Owner::Start { own, .. } => own.owner().unit(),
-            Owner::None | Owner::Loop { .. } | Owner::Started(_) => None,
+            Owner::None | Owner::Announcer | Owner::Loop { .. } | Owner::Started(_) => None,
         }
     }
 
     /// True for the owners [`OwnerHost`] is called for.
     pub fn has_host(&self) -> bool {
-        matches!(self, Owner::Unit(_) | Owner::ScriptLine(_))
+        matches!(self, Owner::Unit(_) | Owner::ScriptLine(_) | Owner::Announcer)
     }
 
     /// The owner [`OwnerHost`] hears for this one, if any: itself, or the
@@ -127,6 +134,7 @@ impl Owner {
                 w.u8(5);
                 w.u32(start.raw());
             }
+            Owner::Announcer => w.u8(6),
         }
     }
 
@@ -150,11 +158,13 @@ impl Owner {
                     Owner::None => Own::None,
                     Owner::Unit(object) => Own::Unit(object),
                     Owner::ScriptLine(object) => Own::ScriptLine(object),
+                    Owner::Announcer => Own::Announcer,
                     _ => return Err(bad("start owner's own owner")),
                 };
                 Owner::Start { start, own }
             }
             5 => Owner::Started(Handle::from_raw(r.u32()?)),
+            6 => Owner::Announcer,
             _ => return Err(bad("owner kind")),
         })
     }

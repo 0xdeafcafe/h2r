@@ -23,6 +23,13 @@ use crate::damage::guest::{ONE, ZERO};
 use crate::projectile_hit::fpu::Fpu;
 use crate::weapon_fire::{NONE, addr, fan, leaves, shots, spread};
 
+/// A row of `probe.weapon`'s `commands` for the shot of `weapon`: the typed
+/// kernel calls the projectile step directly, so no hook sees a projectile
+/// launched (or refused) and the probe's `projectiles` stay empty.
+fn trace(weapon: u32, what: impl FnOnce() -> String) {
+    crate::steps::trace("weapon", weapon, what);
+}
+
 /// The projectiles of the marker: the count, then each.
 pub async fn run<H: Callout>(h: &mut H, s: u32, r: &mut R, weapon: u32, barrel_arg: u32) {
     let at = |n: u32| s.wrapping_add(n);
@@ -49,6 +56,7 @@ pub async fn run<H: Callout>(h: &mut H, s: u32, r: &mut R, weapon: u32, barrel_a
         h.write_u16(blk.wrapping_add(0x2c), 0);
     }
     if tag == NONE {
+        trace(weapon, || "barrel names no projectile: nothing is launched".into());
         return;
     }
     // A projectile with a conical spread is `yaw * pitch` rays for each of the barrel's.
@@ -60,6 +68,7 @@ pub async fn run<H: Callout>(h: &mut H, s: u32, r: &mut R, weapon: u32, barrel_a
     h.write_u32(at(0xdc), owner);
     h.write_u32(at(0x14), 0);
     if (h.read_u16(at(0x20)) as i16) <= 0 {
+        trace(weapon, || format!("projectile {tag:#x}: the shot's count is {per}, nothing is launched"));
         return;
     }
     loop {
@@ -74,7 +83,7 @@ pub async fn run<H: Callout>(h: &mut H, s: u32, r: &mut R, weapon: u32, barrel_a
 }
 
 /// One projectile, `104cc0..1053ce`.
-async fn shot<H: Callout>(h: &mut H, s: u32, r: &mut R, _weapon: u32) {
+async fn shot<H: Callout>(h: &mut H, s: u32, r: &mut R, weapon: u32) {
     let at = |n: u32| s.wrapping_add(n);
     let rec = h.read_u32(at(0x1c));
     let blk = h.read_u32(at(0x34));
@@ -320,13 +329,16 @@ async fn shot<H: Callout>(h: &mut H, s: u32, r: &mut R, _weapon: u32) {
 
     // `1051e0`: the object.
     if h.read_u8(at(0x25)) == 0 {
+        trace(weapon, || format!("projectile {tag:#x}: the mode makes no object for this barrel"));
         return;
     }
     let handle = h.call("barrel fire create b7b40", GuestCall::new(call::OBJECT_CREATE).args([at(0x104)])).await.eax;
     h.write_u32(at(0x5c), handle);
     if handle == NONE {
+        trace(weapon, || format!("projectile {tag:#x}: object creation (b7b40) refused"));
         return;
     }
+    trace(weapon, || format!("projectile {handle:#x} of {tag:#x} created"));
     let nb = h.body(Datum(handle));
     let shot_word = h.read_u16(at(0x98));
     r.x1 = h.f32_at(rec.wrapping_add(0x64));
@@ -394,4 +406,21 @@ async fn shot<H: Callout>(h: &mut H, s: u32, r: &mut R, _weapon: u32) {
     let high = h.read_u32(at(0x44)) & 0xffff_0000;
     h.write_u32(at(0x9c), high | u32::from(bx));
     h.write_u32(at(0x94), link);
+}
+
+#[cfg(test)]
+mod trace_tests {
+    use super::trace;
+
+    #[test]
+    fn a_launch_row_reaches_the_capture_under_the_weapon() {
+        const WHO: u32 = 0x7e57_0a01;
+        crate::steps::trace_begin();
+        trace(WHO, || "projectile 0x1 of 0x2 created".into());
+        let rows: Vec<_> = crate::steps::trace_take().into_iter().filter(|t| t.object == WHO).collect();
+        crate::steps::trace_end();
+        assert_eq!(rows.len(), 1);
+        assert_eq!(rows[0].source, "weapon");
+        assert!(rows[0].what.contains("created"));
+    }
 }

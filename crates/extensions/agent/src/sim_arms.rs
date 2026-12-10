@@ -137,6 +137,9 @@ fn effects_parts(parts: EffectParts) -> Subsystem {
         wire("effects.character", parts.character),
         wire("effects.coln", parts.coln),
         wire("effects.decal", parts.decal),
+        wire("effects.decal.gated", parts.decal_gated),
+        wire("effects.decal.made", parts.decal_made),
+        wire("effects.decal.empty", parts.decal_empty),
         wire("effects.light", parts.light),
         wire("effects.parts", parts.returned + parts.other),
     ];
@@ -367,7 +370,17 @@ mod tests {
         let w = walk_wire(vec![native_walk::Stats { entry: 0xbd090, segments: 4, refused: [2], ..Default::default() }]);
         assert_eq!(w[0].name, "objects.walk.000bd090");
         assert_eq!((w[0].checked, w[0].mismatched, w[0].answered, w[0].declined), (0, 0, 4, 2));
-        let e = effects_parts(EffectParts { returned: 4, other: 2, damage: 3, object: 9, decal: 5, ..EffectParts::default() });
+        let e = effects_parts(EffectParts {
+            returned: 4,
+            other: 2,
+            damage: 3,
+            object: 9,
+            decal: 5,
+            decal_gated: 1,
+            decal_made: 3,
+            decal_empty: 1,
+            ..EffectParts::default()
+        });
         let names: Vec<&str> = e.arms.iter().map(|a| a.name.as_str()).collect();
         assert_eq!(
             names,
@@ -378,13 +391,17 @@ mod tests {
                 "effects.character",
                 "effects.coln",
                 "effects.decal",
+                "effects.decal.gated",
+                "effects.decal.made",
+                "effects.decal.empty",
                 "effects.light",
                 "effects.parts"
             ]
         );
         assert_eq!(e.arms[5].answered, 5);
+        assert_eq!((e.arms[6].answered, e.arms[7].answered, e.arms[8].answered), (1, 3, 1));
         assert_eq!((e.arms[0].checked, e.arms[0].answered, e.arms[0].declined), (0, 3, 0));
-        assert_eq!((e.arms[1].answered, e.arms[7].answered, e.arms[7].declined), (9, 6, 0));
+        assert_eq!((e.arms[1].answered, e.arms[10].answered, e.arms[10].declined), (9, 6, 0));
         assert!(!e.clean);
     }
 

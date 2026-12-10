@@ -1841,6 +1841,7 @@ impl<R: Read + Seek> Cx<'_, '_, '_, R> {
                     }
                 }
                 self.losses.extend(c.losses);
+                self.materials.extend(c.materials);
                 foot = c.keys.into_iter().next().flatten();
             }
             Ok(None) => {}

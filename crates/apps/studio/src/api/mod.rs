@@ -698,8 +698,8 @@ pub const METHODS: &[MethodDef] = &[
     ),
     def(
         m::DOC_OPEN,
-        "Open a document: a map of the source (or a .map path), a level of the tag store (`level`, `halo3:guardian`: built as the game builds it; the load error is one line), a package, a variant (built-in, saved or new) or a playlist file (a path, default or blank). Refused over unsaved edits unless discard",
-        r#"{"map?":"string","path?":"string","level?":"string (<game>:<map>, halo3:guardian)","package?":"string","variant?":{"builtin?":"integer","saved?":"integer","new?":"string (slayer, ctf, ...)","script?":"string (a starter's name from rules.get, or open)"},"playlists?":"string (a path, default or blank)","discard?":"boolean"}"#,
+        "Open a document: a map of the source (or a .map path), a level of another game (`level`: `halo3:guardian` from the tag store, built as the game builds it, the load error one line; `halo1:a10` the same from the Halo 1 import), a package, a variant (built-in, saved or new) or a playlist file (a path, default or blank). Refused over unsaved edits unless discard",
+        r#"{"map?":"string","path?":"string","level?":"string (<game>:<map>, halo3:guardian, halo1:a10)","package?":"string","variant?":{"builtin?":"integer","saved?":"integer","new?":"string (slayer, ctf, ...)","script?":"string (a starter's name from rules.get, or open)"},"playlists?":"string (a path, default or blank)","discard?":"boolean"}"#,
         r#"{"doc":"string","name":"string|null","log":"[string]"}"#,
         r#"{"map":"example"}"#,
     ),

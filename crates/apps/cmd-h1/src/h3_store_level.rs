@@ -1107,6 +1107,8 @@ fn material_step<R: Read + Seek>(
         losses.push((key.clone(), format!("the sweeteners' sounds: {why}")));
     }
     losses.extend(converted.losses.iter().cloned());
+    // The sweeteners' stored models name shaders the level stores too.
+    objects.materials.extend(converted.materials.iter().cloned());
     for t in &converted.tags {
         let put = t.to_store().map_err(|e| format!("{}: {e}", t.key)).and_then(|built| {
             let bytes = tags::repo::format::encode(&built.tag);
@@ -1577,6 +1579,7 @@ fn globals_step<R: Read + Seek>(
             note_variant(variants, &t.key, &put);
             out.written.insert(t.key.clone(), bytes);
         }
+        out.materials.extend(o.materials.iter().cloned());
         out.losses.extend(o.losses.iter().cloned());
         Ok(())
     });

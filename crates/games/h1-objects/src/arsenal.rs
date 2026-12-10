@@ -844,6 +844,35 @@ pub struct ProjectileParts {
     pub halo1: Halo1Refs,
     /// The material responses ([`responses`]).
     pub responses: Vec<(&'static str, i16, Response)>,
+    /// The projectile's material effects (`foot`, [`projectile_foot`]):
+    /// where Halo 2 reads the impact effects it plays.
+    pub foot: Option<TagId>,
+}
+
+/// Halo 2's `foot` kind for a projectile's response word: the impact
+/// effect set `0xfd7d0` asks `0x1883e0` for is `0x0f + response`
+/// (`projectile_hit::impact::arms`), and retail weapons' feet hold their
+/// per-material impact effects at kind 15 (the smg's 59 effects), response 0.
+pub const FOOT_FIRST_RESPONSE_KIND: usize = 15;
+/// Kinds of a retail weapon `foot` (the smg's has 21).
+pub const FOOT_KINDS: usize = 21;
+
+/// The `foot` kinds a projectile's impact effects go in: each material
+/// response's effect under the kind its response word asks for, for that
+/// material. Halo 2 plays a projectile's impact effect only from the `foot`
+/// at `obje +0x54` (`0xfd7d0` answers no effect when the datum at `+0x58`
+/// is none); the response's own `effect` is not read on an impact.
+pub fn projectile_foot_kinds(responses: &[(&'static str, i16, Response)]) -> Vec<rebuild::FootKind> {
+    let mut kinds: Vec<rebuild::FootKind> = Vec::new();
+    kinds.resize_with(FOOT_KINDS, Default::default);
+    for (name, index, r) in responses {
+        let Some(effect) = r.effects[0] else { continue };
+        let kind = FOOT_FIRST_RESPONSE_KIND + usize::from(r.response);
+        if let Some(k) = kinds.get_mut(kind) {
+            k.effects.push(rebuild::FootLine { material: name, index: *index, tag: effect });
+        }
+    }
+    kinds
 }
 
 /// Halo 1 computes air drag from the two velocities over its authored
@@ -911,6 +940,9 @@ pub fn projectile(
         "material_responses",
         Val::Block(response_elements(d, &parts.responses)?),
     )?;
+    if let Some(foot) = parts.foot {
+        set(&mut r, PROJECTILE_FOOT, Val::tag(FourCC(*b"foot"), foot))?;
+    }
     set(&mut r, "collision_radius", Val::Float(p.collision_radius))?;
     set(&mut r, "maximum_range", Val::Float(p.maximum_range))?;
     if p.initial_velocity != p.final_velocity {
@@ -1029,8 +1061,18 @@ pub fn responses(
     h1: &h1_map::H1Map,
     b: &[u8],
     materials: &[String],
-    mut convert: impl FnMut(h1_map::TagId) -> Result<TagId>,
+    convert: impl FnMut(h1_map::TagId) -> Result<TagId>,
 ) -> Result<Vec<(&'static str, i16, Response)>> {
+    responses_from(&read_responses(h1, b, convert)?, materials)
+}
+
+/// Halo 1's responses (`b` its `proj` bytes), one per Halo 1 material in
+/// [`MATERIALS`] order, their effects converted by `convert`.
+pub fn read_responses(
+    h1: &h1_map::H1Map,
+    b: &[u8],
+    mut convert: impl FnMut(h1_map::TagId) -> Result<TagId>,
+) -> Result<Vec<Response>> {
     let blk =
         h1_map::Block::read(b, H1_RESPONSES).ok_or(Error::Truncated("proj material responses"))?;
     let mut all = Vec::new();
@@ -1048,7 +1090,7 @@ pub fn responses(
         }
         all.push(response);
     }
-    responses_from(&all, materials)
+    Ok(all)
 }
 
 /// [`responses`] from Halo 1's responses already read.
@@ -1078,6 +1120,99 @@ pub fn responses_from(
     for (r, (_, name)) in all.iter().zip(MATERIALS.iter()) {
         if *r != common && !out.iter().any(|o| o.0 == *name) {
             out.push((name, index(name)?, *r));
+        }
+    }
+    Ok(out)
+}
+
+/// Halo 2 global materials with no Halo 1 counterpart, by name prefix, take
+/// the response of the closest Halo 1 material (named by its Halo 2 name in
+/// [`MATERIALS`]); the first prefix that matches wins, so specific ones come
+/// first. A material that matches none has no element and falls to its
+/// parent's, down to [`DEFAULT_MATERIAL`] (`0xfd4c0` walks the parents).
+pub const H2_MATERIAL_FALLBACKS: &[(&str, &str)] = &[
+    (DEFAULT_MATERIAL, "hard_terrain_stone"),
+    ("hard_terrain", "hard_terrain_stone"),
+    ("hard_metal_thick", "hard_metal_thick"),
+    ("hard_metal_solid", "hard_metal_thick"),
+    ("hard_metal", "hard_metal_thin"),
+    ("hard_floodflesh", "tough_floodflesh_combatform"),
+    ("hard", "hard_terrain_stone"),
+    ("tough_terrain", "tough_terrain_dirt"),
+    ("tough_organic", "tough_organic_wood"),
+    ("tough_inorganic_armor", "tough_inorganic_armor_hum"),
+    ("tough_inorganic", "tough_inorganic_plastic"),
+    ("tough_floodflesh", "tough_floodflesh_combatform"),
+    ("tough", "tough_organic_wood"),
+    ("soft_terrain", "tough_terrain_dirt"),
+    ("soft_organic_plant", "soft_organic_plant_leafy"),
+    ("soft_organic", "soft_organic_flesh"),
+    ("soft_inorganic", "tough_inorganic_plastic"),
+    ("soft", "tough_terrain_dirt"),
+    ("brittle", "brittle_glass"),
+    ("energy_shield_thick", "energy_shield_thick_for"),
+    ("energy", "energy_shield_thin"),
+    ("liquid", "liquid_thin_water"),
+];
+
+/// The index in [`MATERIALS`] of the Halo 1 material whose response Halo 2
+/// material `name` takes: the Halo 1 material of that very name, else the
+/// first of [`H2_MATERIAL_FALLBACKS`] whose prefix starts `name`.
+pub fn h1_material_for(name: &str) -> Option<usize> {
+    let by_name = |n: &str| MATERIALS.iter().position(|(_, h2)| *h2 == n);
+    by_name(name).or_else(|| {
+        H2_MATERIAL_FALLBACKS
+            .iter()
+            .find(|(prefix, _)| name.starts_with(prefix))
+            .and_then(|(_, h1)| by_name(h1))
+    })
+}
+
+fn intern(name: &str) -> &'static str {
+    use std::collections::BTreeSet;
+    use std::sync::Mutex;
+    static NAMES: Mutex<BTreeSet<&'static str>> = Mutex::new(BTreeSet::new());
+    let mut names = NAMES.lock().unwrap_or_else(|e| e.into_inner());
+    if let Some(n) = names.get(name) {
+        return n;
+    }
+    let n: &'static str = Box::leak(name.to_owned().into_boxed_str());
+    names.insert(n);
+    n
+}
+
+/// One element per Halo 2 global material of `materials` that has a Halo 1
+/// counterpart ([`h1_material_for`]), carrying that material's response:
+/// [`DEFAULT_MATERIAL`] first, then the base's order. A surface's material
+/// (a Halo 2 level's, or a Halo 1 level's after the BSP conversion) finds
+/// its own element or its parent's, and the response word and the `foot`
+/// effect ([`projectile_foot_kinds`]) come from the same element. No
+/// "most common response" stands in for a material.
+pub fn responses_by_h2_material(
+    all: &[Response],
+    materials: &[String],
+) -> Result<Vec<(&'static str, i16, Response)>> {
+    if all.len() != MATERIALS.len() {
+        return Err(Error::Invalid(format!(
+            "{} material responses, not {}",
+            all.len(),
+            MATERIALS.len()
+        )));
+    }
+    let default = materials
+        .iter()
+        .position(|m| m == DEFAULT_MATERIAL)
+        .ok_or_else(|| Error::Invalid(format!("the base has no global material {DEFAULT_MATERIAL}")))?;
+    let mut out = Vec::new();
+    let mut put = |name: &str, index: usize| {
+        if let Some(h1) = h1_material_for(name) {
+            out.push((intern(name), index as i16, all[h1]));
+        }
+    };
+    put(DEFAULT_MATERIAL, default);
+    for (i, name) in materials.iter().enumerate() {
+        if i != default {
+            put(name, i);
         }
     }
     Ok(out)
@@ -1261,3 +1396,158 @@ pub(crate) fn damage_with_scale(
 /// (Halo 1 dialogue selection at `0x4721b`). The source material
 /// multipliers follow at `+0x200`.
 pub const H1_JPT_MIN: usize = 0x1f8;
+
+#[cfg(test)]
+mod foot_tests {
+    use super::*;
+
+    fn response(word: u16, effect: Option<TagId>) -> Response {
+        Response {
+            effects: [effect, None, None],
+            response: word,
+            potential_response: 0,
+            potential_flags: 0,
+            chance: 0.0,
+            angle_bounds: [0.0; 2],
+            velocity_bounds: [0.0; 2],
+            scale_effects_by: 0,
+            angular_noise: 0.0,
+            velocity_noise: 0.0,
+            initial_friction: 0.0,
+            maximum_distance: 0.0,
+            parallel_friction: 0.0,
+            perpendicular_friction: 0.0,
+        }
+    }
+
+    /// The bullet's converted responses (the store's `bullet.proj`): the
+    /// default material overpenetrates with the elite armour's effect, the
+    /// stone impacts with its own. Each effect goes under kind 15 plus its
+    /// response word, for its material, and an effect-less response adds none.
+    #[test]
+    fn a_projectiles_impact_effects_fill_the_foot_kind_of_their_response() {
+        let list = [
+            ("default_material", 0i16, response(2, Some(TagId(0xe1)))),
+            ("hard_terrain_stone", 102, response(0, Some(TagId(0xe2)))),
+            ("hard_metal_thin", 54, response(0, None)),
+        ];
+        let kinds = projectile_foot_kinds(&list);
+        assert_eq!(kinds.len(), FOOT_KINDS);
+        let fill: Vec<_> = kinds.iter().enumerate().filter(|(_, k)| !k.effects.is_empty()).map(|(i, _)| i).collect();
+        assert_eq!(fill, [15, 17]);
+        assert_eq!(kinds[15].effects.len(), 1);
+        assert_eq!((kinds[15].effects[0].material, kinds[15].effects[0].index), ("hard_terrain_stone", 102));
+        assert_eq!(kinds[17].effects[0].tag, TagId(0xe1));
+    }
+
+    #[test]
+    fn the_projectile_root_names_its_material_effects() {
+        let d = def(b"proj").unwrap();
+        let mut r = defs::default_record(d);
+        set(&mut r, PROJECTILE_FOOT, Val::tag(FourCC(*b"foot"), TagId(0xe3))).unwrap();
+        built(d, &r).unwrap();
+        rebuild::foot(&projectile_foot_kinds(&[("default_material", 0, response(0, Some(TagId(0xe1))))])).unwrap();
+    }
+}
+
+#[cfg(test)]
+mod material_map_tests {
+    use super::*;
+
+    fn all() -> Vec<Response> {
+        MATERIALS
+            .iter()
+            .enumerate()
+            .map(|(i, _)| Response {
+                effects: [Some(TagId(0x100 + i as u32)), None, None],
+                response: (i % 3) as u16,
+                potential_response: 0,
+                potential_flags: 0,
+                chance: 0.0,
+                angle_bounds: [0.0; 2],
+                velocity_bounds: [0.0; 2],
+                scale_effects_by: 0,
+                angular_noise: 0.0,
+                velocity_noise: 0.0,
+                initial_friction: 0.0,
+                maximum_distance: 0.0,
+                parallel_friction: 0.0,
+                perpendicular_friction: 0.0,
+            })
+            .collect()
+    }
+
+    fn h1_of(name: &str) -> &'static str {
+        MATERIALS[h1_material_for(name).unwrap_or_else(|| panic!("{name} has no H1 response"))].0
+    }
+
+    /// Halo 2 levels' surfaces (Lockout's stone, concrete and metal) and a
+    /// Halo 1 level's (Blood Gulch's, after the BSP conversion, are the
+    /// [`MATERIALS`] names): each lands on the closest Halo 1 response by name.
+    #[test]
+    fn halo_2_and_halo_1_level_materials_take_the_closest_halo_1_response() {
+        assert_eq!(h1_of("hard_terrain_concrete"), "stone");
+        assert_eq!(h1_of("hard_terrain_stone"), "stone");
+        assert_eq!(h1_of("hard_terrain_rock"), "stone");
+        assert_eq!(h1_of("hard_metal_thin"), "metal (hollow)");
+        assert_eq!(h1_of("hard_metal_thick"), "metal (thick)");
+        assert_eq!(h1_of("hard_metal_solid"), "metal (thick)");
+        assert_eq!(h1_of("hard_metal_thin_hum_masterchief"), "cyborg armor");
+        assert_eq!(h1_of("tough_terrain_dirt"), "dirt");
+        assert_eq!(h1_of("tough_terrain_grass"), "dirt");
+        assert_eq!(h1_of("tough_terrain_sand"), "sand");
+        assert_eq!(h1_of("soft_terrain_snow"), "snow");
+        assert_eq!(h1_of("tough_organic_wood"), "wood");
+        assert_eq!(h1_of("liquid_thin_water"), "water");
+        assert_eq!(h1_of(DEFAULT_MATERIAL), "stone");
+    }
+
+    #[test]
+    fn a_material_with_no_counterpart_has_no_element() {
+        assert_eq!(h1_material_for("sparkly_unknown"), None);
+        assert_eq!(h1_material_for(""), None);
+    }
+
+    /// The default material is stone's response, not the elite's or the most
+    /// common one, and each element's response word and effect are one H1
+    /// response's.
+    #[test]
+    fn the_elements_cover_the_global_materials_and_default_to_stone() {
+        let names = [
+            "default_material",
+            "hard_terrain_concrete",
+            "hard_metal_solid",
+            "hard_terrain_stone",
+            "sparkly_unknown",
+        ];
+        let materials: Vec<String> = names.iter().map(|s| s.to_string()).collect();
+        let all = all();
+        let list = responses_by_h2_material(&all, &materials).unwrap();
+        let got: Vec<_> = list.iter().map(|(n, i, _)| (*n, *i)).collect();
+        assert_eq!(
+            got,
+            [("default_material", 0), ("hard_terrain_concrete", 1), ("hard_metal_solid", 2), ("hard_terrain_stone", 3)]
+        );
+        let stone = all[2];
+        assert_eq!(list[0].2, stone);
+        assert_eq!(list[1].2, stone);
+        assert_eq!(list[2].2, all[7]);
+        let kinds = projectile_foot_kinds(&list);
+        let lines: usize = kinds.iter().map(|k| k.effects.len()).sum();
+        assert_eq!(lines, 4);
+    }
+
+    #[test]
+    fn a_base_without_the_default_material_is_an_error() {
+        let materials = vec!["hard_terrain_stone".to_string()];
+        assert!(responses_by_h2_material(&all(), &materials).is_err());
+    }
+
+    /// Every H1 material the table names exists in [`MATERIALS`].
+    #[test]
+    fn every_fallback_names_a_halo_1_material() {
+        for (_, h1) in H2_MATERIAL_FALLBACKS {
+            assert!(MATERIALS.iter().any(|(_, h2)| h2 == h1), "{h1}");
+        }
+    }
+}

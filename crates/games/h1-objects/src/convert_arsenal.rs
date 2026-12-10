@@ -412,17 +412,29 @@ impl Converter<'_> {
         let (sup, super_damage) = self.detonation_effect(p.super_detonation)?;
         let source = self.h1;
         let base = self.base;
-        let responses = arsenal::responses(source, b, &base.materials, |id| {
+        let all = arsenal::read_responses(source, b, |id| {
             let effect = self.h1_tag(id)?;
             self.effect(effect)
         })?;
+        let responses = arsenal::responses_by_h2_material(&all, &base.materials)?;
         let mut parts = arsenal::ProjectileParts {
             hlmt,
             impact_damage,
             detonation_damage,
             halo1: Vec::new(),
             responses,
+            foot: None,
         };
+        // Halo 2 plays a projectile's impact effects from its material
+        // effects (`foot`), per material and response word.
+        let kinds = arsenal::projectile_foot_kinds(&parts.responses);
+        if kinds.iter().any(|k| !k.effects.is_empty()) {
+            let root = crate::rebuild::foot(&kinds)?;
+            parts.foot = Some(self.tree.push(
+                &format!("{}_impact", tag.name),
+                Converted { group: FourCC(*b"foot"), root, raw: Vec::new() },
+            ));
+        }
         // Halo 1's in the slots named by pairs (arsenal::PROJECTILE_FLYBY_SOUND).
         let started = self.h1_effect(p.detonation_started, "detonation started", &mut rep)?;
         let flyby = match p.flyby_sound {

@@ -244,6 +244,10 @@ pub trait BipedHost {
     async fn move_vectors(&mut self, out: u32, up: u32, state: u32, forward: u32);
     /// `e24f0`, the movement step: stack: the object, `record`, `out`; `al`.
     async fn movement_step(&mut self, object: u32, record: u32, out: u32) -> bool;
+    /// The animation request half of `e24f0` for a biped a registered step
+    /// moved ([`movement_step::animation_request`]): stack: the object,
+    /// `record`, `out`. The body is not moved.
+    async fn animation_request(&mut self, object: u32, record: u32, out: u32);
     /// `e0ef0`, the state 3 step: stack: the object; `al`.
     async fn state3_step(&mut self, object: u32) -> bool;
     /// `e3910`, the state 3 turn: `eax` the object.
@@ -717,6 +721,9 @@ pub(crate) mod fake {
         async fn movement_step(&mut self, object: u32, _: u32, _: u32) -> bool {
             self.log.push(format!("movement_step({object:#x})"));
             false
+        }
+        async fn animation_request(&mut self, object: u32, _: u32, _: u32) {
+            self.log.push(format!("animation_request({object:#x})"));
         }
         async fn state3_step(&mut self, object: u32) -> bool {
             self.log.push(format!("state3_step({object:#x})"));

@@ -70,6 +70,10 @@ pub struct RayHit {
 /// own speed replaces it when a host reads one.
 pub const WALK_SPEED: f32 = 3.0;
 
+/// The length (world units a frame) under which a sampled root motion counts
+/// as none.
+const NO_ROOT_MOTION: f32 = 1e-6;
+
 /// `[45dc6c]`: a frame's seconds (1/30), the sampler's step and the one
 /// speed that makes its answer a displacement per animation frame.
 const SECONDS_PER_FRAME: u32 = 0x0045_dc6c;
@@ -420,18 +424,22 @@ pub async fn prepare<H: BipedHost>(host: &mut H, object: u32) -> Option<Prepared
     let info = host.step_player_info();
     let walk = info.map_or(WALK_SPEED, |i| i.run_forward).max(0.0);
     let walk = if walk > 0.0 { walk } else { WALK_SPEED };
-    // The stick's walk: what a biped no animation drives moves by, and
-    // what starts a biped whose playing clips carry no travel. Halo 2's
-    // animation picks its move clips from the biped's own speed, so an idle
-    // or a turn (no travel) plays until the biped moves; with the speed read
-    // from those clips alone it never would (docs/games/h3/bipeds.md, "The
-    // engine host").
-    let t = unit(host, object, UnitPart::THROTTLE);
-    let stick = [t[0] * walk / 30.0, t[1] * walk / 30.0, 0.0];
+    let throttle = unit(host, object, UnitPart::THROTTLE);
+    let by_stick = Some([throttle[0] * walk / 30.0, throttle[1] * walk / 30.0, 0.0]);
     let root_motion = match host.step_root_motion(object).await {
-        Some(r) if r[0] == 0.0 && r[1] == 0.0 && (t[0] != 0.0 || t[1] != 0.0) => Some(stick),
+        // A clip that plays but carries no motion under a held stick moves
+        // the biped as retail's would (not at all); the gap is named once.
+        some @ Some(m) if length(m) <= NO_ROOT_MOTION && (throttle[0] != 0.0 || throttle[1] != 0.0) => {
+            // Retail's own outcome, not a port gap: logged, never a panic.
+            logging::log_once!(
+                warn,
+                target: "sim",
+                "a biped's playing animation carries no root motion under a held stick, so it does not move (docs/games/h3/bipeds.md, \"The engine host\")"
+            );
+            some
+        }
         some @ Some(_) => some,
-        None => Some(stick),
+        None => by_stick,
     };
     let handle = unit(host, object, UnitPart::PLAYER).raw();
     let traits = if handle != NONE { host.step_player_traits(handle) } else { PlayerTraits::default() };
@@ -1123,26 +1131,6 @@ mod tests {
         assert_eq!(core(&f, o, ObjectCore::VELOCITY), [0.0; 3], "a biped no step moved is not touched");
     }
 
-    /// An idle or a turn plays (no travel) while the stick asks for a walk:
-    /// the stick starts the biped, as Halo 2's animation picks its move clip
-    /// only once the biped moves. A clip that travels drives it.
-    #[test]
-    fn a_clip_with_no_travel_under_a_pushed_stick_walks_by_the_stick() {
-        let (mut f, o) = standing(0.0);
-        f.root = Some([0.0, 0.0, 0.0]);
-        set_unit(&mut f, o, UnitPart::THROTTLE, [1.0, 0.0, 0.0]);
-        let p = block_on(prepare(&mut f, o)).expect("the fake runs a move");
-        near(motion(&f, o, &p).root_motion[0], WALK_SPEED / 30.0, 1e-6);
-        f.root = Some([0.07, 0.0, 0.0]);
-        let p = block_on(prepare(&mut f, o)).expect("the fake runs a move");
-        near(motion(&f, o, &p).root_motion[0], 0.07, 1e-6);
-        // No stick: the idle's stillness stands.
-        f.root = Some([0.0, 0.0, 0.0]);
-        set_unit(&mut f, o, UnitPart::THROTTLE, [0.0, 0.0, 0.0]);
-        let p = block_on(prepare(&mut f, o)).expect("the fake runs a move");
-        assert_eq!(motion(&f, o, &p).root_motion, [0.0; 3]);
-    }
-
     #[test]
     fn a_host_with_no_root_motion_walks_the_biped_by_the_stick() {
         let (mut f, o) = standing(0.0);
@@ -1155,6 +1143,20 @@ mod tests {
         set_unit(&mut f, o, UnitPart::THROTTLE, [0.0, 0.0, 0.0]);
         let p = block_on(prepare(&mut f, o)).expect("the fake runs a move");
         assert_eq!(motion(&f, o, &p).root_motion, [0.0; 3]);
+    }
+
+    #[test]
+    fn a_playing_clip_without_root_motion_under_a_held_stick_is_named_and_does_not_move_the_biped() {
+        let (mut f, o) = standing(0.0);
+        f.player_info = Some(INFO);
+        f.root = Some([0.0; 3]);
+        set_unit(&mut f, o, UnitPart::THROTTLE, [1.0, 0.0, 0.0]);
+        let p = block_on(prepare(&mut f, o)).expect("the fake runs a move");
+        assert_eq!(motion(&f, o, &p).root_motion, [0.0; 3]);
+        // A clip with motion keeps its own.
+        f.root = Some([0.05, 0.0, 0.0]);
+        let p = block_on(prepare(&mut f, o)).expect("the fake runs a move");
+        assert_eq!(motion(&f, o, &p).root_motion, [0.05, 0.0, 0.0]);
     }
 
     /// A biped whose first animation channel plays a clip at a frame.

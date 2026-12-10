@@ -339,11 +339,8 @@ fn open(app: &mut App, p: &P) -> Reply {
             )
         }
         "level" => {
-            let (kind, path, stem) = store_level(app, p.str("level")?)?;
-            (
-                ToolKind::Scenario,
-                run(app, Action::OpenContent { kind, path, map: stem }, discard)?,
-            )
+            let open = store_level(app, p.str("level")?)?;
+            (ToolKind::Scenario, run(app, open, discard)?)
         }
         "path" => {
             let path = PathBuf::from(p.str("path")?);
@@ -379,22 +376,24 @@ fn open(app: &mut App, p: &P) -> Reply {
     Ok(out)
 }
 
-/// A `level` param, `<game>:<stem>` (`halo3:guardian`), as the content
-/// source that holds it: the level the tag store builds, opened as the
-/// Open level picker's card opens it (`app::store_levels`).
-fn store_level(app: &mut App, level: &str) -> Result<(cmd_import::Kind, PathBuf, String), RpcError> {
-    let bad = || err(code::INVALID_PARAMS, format!("level {level:?} is <game>:<map>, such as halo3:guardian"));
+/// A `level` param, `<game>:<stem>` (`halo3:guardian`, `halo1:a10`), as
+/// the tag store level the game plays, opened as the Open level picker's
+/// Halo 3 cards open theirs (`app::store_levels`). The game's content
+/// source must be in the content folder.
+fn store_level(app: &mut App, level: &str) -> Result<Action, RpcError> {
+    use h1_store::key::Game;
+    let bad = || err(code::INVALID_PARAMS, format!("level {level:?} is <game>:<map>, such as halo3:guardian or halo1:a10"));
     let (game, stem) = level.split_once(':').ok_or_else(bad)?;
-    let kind = match game {
-        "halo3" => cmd_import::Kind::Halo3Xbox,
+    let (store, kinds): (Game, &[cmd_import::Kind]) = match game {
+        "halo1" => (Game::Halo1, &[cmd_import::Kind::Halo1Xbox, cmd_import::Kind::Halo1Ce]),
+        "halo3" => (Game::Halo3, &[cmd_import::Kind::Halo3Xbox]),
         _ => return Err(bad()),
     };
     app.poll_content();
-    let source = app
-        .content()
-        .and_then(|f| f.scan.sources.iter().find(|s| s.kind == kind))
+    app.content()
+        .and_then(|f| f.scan.sources.iter().find(|s| kinds.contains(&s.kind)))
         .ok_or_else(|| err(code::REFUSED, format!("no {game} source in the content folder (content.sources lists them)")))?;
-    Ok((kind, source.path.clone(), stem.to_owned()))
+    Ok(Action::OpenStoreLevel { game: store, map: stem.to_owned() })
 }
 
 /// The Scripts tool writes nothing (docs/apps/studio/rich-editors.md, slice H3).

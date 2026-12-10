@@ -261,6 +261,22 @@ pub async fn update<H: BipedHost>(host: &mut H, object: u32) -> bool {
         };
         if stepped {
             result = true;
+            // Halo 2's animation request is a by-product of its movement
+            // step (`e2e90` inside `e24f0`): a biped the Halo 3 step moved
+            // asks for its move clip the same way, from the same input,
+            // with nothing moved twice.
+            if registered == Some(MovementModel::Halo3) {
+                host.movement_input(object, out).await;
+                let body = host.body_addr(object);
+                host.move_vectors(
+                    out,
+                    at(body, ObjectCore::UP.offset),
+                    at(body, ObjectCore::SIZE as u32 + BipedPart::STATE.offset),
+                    at(body, ObjectCore::FORWARD.offset),
+                )
+                .await;
+                host.animation_request(object, record, out).await;
+            }
         } else {
             if owns_facing {
                 // The step did not run (a named gap): Halo 2's update turns
@@ -409,9 +425,13 @@ mod tests {
         let calls: Vec<&str> = f.log.iter().map(|l| l.split('(').next().unwrap()).collect();
         assert!(calls.contains(&"facing_update"), "Halo 2's facing still runs");
         assert!(calls.contains(&"unit_animation"), "and its animation");
-        for moved in ["movement_input", "move_vectors", "movement_step"] {
-            assert!(!calls.contains(&moved), "Halo 2's {moved} does not run for a biped the step moves");
-        }
+        assert!(!calls.contains(&"movement_step"), "Halo 2's movement step does not run for a biped the step moves");
+        // Its animation request does: the input, the vectors and the
+        // request half of the step, before the unit animation reads it.
+        let at = |name: &str| calls.iter().position(|c| *c == name).unwrap_or_else(|| panic!("{name} runs: {calls:?}"));
+        assert!(at("movement_input") < at("move_vectors"));
+        assert!(at("move_vectors") < at("animation_request"));
+        assert!(at("animation_request") < at("unit_animation"));
         for model in [MovementModel::Halo1, MovementModel::Halo2] {
             let (mut f, o) = biped();
             f.model = model;
@@ -458,7 +478,7 @@ mod tests {
         assert!(block_on(update(&mut f, o)));
         assert_eq!(*f.step_log.lock().unwrap(), [format!("step({o:#x})")]);
         let calls: Vec<&str> = f.log.iter().map(|l| l.split('(').next().unwrap()).collect();
-        assert!(!calls.contains(&"movement_input"), "Halo 2's movement does not run");
+        assert!(!calls.contains(&"movement_step"), "Halo 2's movement step does not run");
         // Under Halo 2's model, or with no table in the globals, it does not.
         for (model, table) in [(MovementModel::Halo2, Some(MovementTable::default())), (MovementModel::Halo3, None)] {
             let (mut f, o) = biped();

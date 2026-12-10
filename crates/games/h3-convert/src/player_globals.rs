@@ -261,7 +261,9 @@ pub fn convert_globals<R: Read + Seek>(set: &mut MapSet<R>, prefix: &str, halo2:
         "a sheet: only the player information, player control, falling damage, damage table, grenade table and the Spartan's movement table are in it; every other field is zero"
             .to_owned(),
     ));
-    Ok(Object { key, tags, materials: Default::default(), losses })
+    let mut materials = converted.materials;
+    materials.extend(dependencies.materials);
+    Ok(Object { key, tags, materials, losses })
 }
 
 #[cfg(test)]

@@ -2030,6 +2030,9 @@ fn every_method_in_methods_has_a_test() {
             // (`api/films.rs`'s tests make one).
             (None, Err(e)) if d.name == m::FILM_OPEN && e.code == code::INVALID_PARAMS => {}
             (None, Err(e)) if d.name == m::FILM_CONTROL && e.code == code::REFUSED => {}
+            // No game type is ready on this test's map (`playtest_tests`
+            // readies one and plays it on a fake runner).
+            (None, Err(e)) if d.name == m::PLAYTEST_RUN && e.code == code::REFUSED => {}
             // A grant binds on the agent listener only (`scope_tests`).
             (None, Err(e)) if d.name == m::SESSION_BIND && e.code == code::REFUSED => {}
             // No bake ran in this session, so its example id names none

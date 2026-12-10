@@ -411,6 +411,10 @@ pub struct Bridge {
     /// The next own-game launch seats this many bots (a simulation's
     /// seats), over the Game panel's picker; taken by the launch.
     pub bots_next: Option<u8>,
+    /// Studio's own game was launched with bots seated, so it hosts the
+    /// game `superbounce.verify {seats}` needs (a simulation's launch, or
+    /// the Game panel's bots). False for a game at rest and one with none.
+    pub bots_seated: bool,
     /// The own game booted held and has not been released.
     pub held: bool,
     /// The Spartan left standing in the game's world by Stop or Pause,
@@ -523,6 +527,7 @@ impl Default for Bridge {
             superbounce: false,
             hold_next: false,
             bots_next: None,
+            bots_seated: false,
             held: false,
             figure: None,
             live_world: !cfg!(test),

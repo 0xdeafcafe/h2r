@@ -70,6 +70,16 @@ pub struct Stats {
     pub character: u64,
     pub coln: u64,
     pub decal: u64,
+    /// Of the decal parts: stopped by the arm's own gate (`0x172750` far
+    /// from every viewer and the stream's draw above `[0x45dc20]`), made
+    /// (`0x17e670` answered with `AL` non-zero), and made with `AL` zero.
+    /// Retail's `add_chain` (`0x17ee20`, under `0x17e670`) answers `AL` 1
+    /// when a link left quads, so `decal_empty` counts the decals the
+    /// builder refused: no sprite, bitmap not resident, overlap gate, a
+    /// surface that failed the angle or distance test.
+    pub decal_gated: u64,
+    pub decal_made: u64,
+    pub decal_empty: u64,
     pub light: u64,
     /// Groups with no arm: the warning byte.
     pub other: u64,
@@ -85,6 +95,9 @@ impl Stats {
         character: 0,
         coln: 0,
         decal: 0,
+        decal_gated: 0,
+        decal_made: 0,
+        decal_empty: 0,
         light: 0,
         other: 0,
     };
@@ -95,11 +108,23 @@ impl Stats {
 #[derive(Clone, Debug, Default)]
 pub struct Parts {
     stats: Stats,
+    /// Parts entered, by the effect's definition tag and the part's group.
+    tally: std::collections::BTreeMap<(u32, u32), u64>,
 }
+
+/// Distinct (effect, group) pairs the tally keeps; a pair past it is not
+/// counted (`Stats::parts` still is).
+pub const TALLY_CAPACITY: usize = 1024;
 
 impl Parts {
     pub const fn new() -> Self {
-        Parts { stats: Stats::ZERO }
+        Parts { stats: Stats::ZERO, tally: std::collections::BTreeMap::new() }
+    }
+
+    /// The parts entered since the map load: (effect definition tag, part
+    /// group word, count), in key order.
+    pub fn tally(&self) -> Vec<(u32, u32, u64)> {
+        self.tally.iter().map(|(&(d, g), &n)| (d, g, n)).collect()
     }
 
     /// A part entered the switch. `inputs` is the arm's decoded input
@@ -107,6 +132,9 @@ impl Parts {
     /// `scene`.
     pub fn enter(&mut self, part: &Part, inputs: Option<&Inputs>, scene: &mut Queue) -> Action {
         self.stats.parts += 1;
+        if self.tally.len() < TALLY_CAPACITY || self.tally.contains_key(&(part.definition, part.group)) {
+            *self.tally.entry((part.definition, part.group)).or_insert(0) += 1;
+        }
         let class = part.class();
         if class.visual() {
             scene.push(*part);
@@ -167,6 +195,20 @@ impl Parts {
 
     pub fn stats(&self) -> Stats {
         self.stats
+    }
+
+    /// A decal part the arm's own gate stopped.
+    pub fn decal_gated(&mut self) {
+        self.stats.decal_gated += 1;
+    }
+
+    /// A decal part's `0x17e670` answered with `al`.
+    pub fn decal_created(&mut self, al: u8) {
+        if al != 0 {
+            self.stats.decal_made += 1;
+        } else {
+            self.stats.decal_empty += 1;
+        }
     }
 
     /// A new map.
@@ -235,6 +277,34 @@ mod tests {
         assert_eq!(plain_q.len(), 0);
         assert_eq!(busy_q.stats().queued, u64::from(n) * 2);
         assert_eq!(busy_parts.stats().returned, u64::from(n) * 2);
+    }
+
+    /// A decal part ends in one of three counts: stopped by the arm's gate,
+    /// or `0x17e670` answered with `AL` set or clear.
+    #[test]
+    fn a_decal_parts_outcome_is_counted_by_the_gate_and_the_creates_al() {
+        let mut parts = Parts::new();
+        parts.decal_gated();
+        parts.decal_created(1);
+        parts.decal_created(0xff);
+        parts.decal_created(0);
+        let s = parts.stats();
+        assert_eq!((s.decal_gated, s.decal_made, s.decal_empty), (1, 2, 1));
+        parts.reset();
+        assert_eq!(parts.stats(), Stats::ZERO);
+    }
+
+    #[test]
+    fn parts_are_tallied_by_effect_and_group_until_a_map_load() {
+        let mut parts = Parts::new();
+        let mut q = Queue::new();
+        let lens = part(0, group::LENS);
+        parts.enter(&lens, None, &mut q);
+        parts.enter(&lens, None, &mut q);
+        parts.enter(&part(1, group::TDTL), None, &mut q);
+        assert_eq!(parts.tally(), vec![(0xe000_0001, group::LENS, 2), (0xe000_0001, group::TDTL, 1)]);
+        parts.reset();
+        assert!(parts.tally().is_empty());
     }
 
     /// Every class is Rust's from its first part: no proof, no guest arm.

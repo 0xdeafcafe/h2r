@@ -221,8 +221,10 @@ at scale 1. The scale comes from the active record's block
 multiplayer game only (globals mode 2).
 
 Who applies it (`variant_ext::decide`): a machine alone (no networked
-session, or one machine in it) and the host of a Live game. Never on System
-Link (the squad session's network class at `+0x18` is 1, the
+session, one machine in it, or every other machine one of this process's
+phantom bots, `render_rng::other_consoles`: a sim batch, a Superbounce
+practice, Studio's bots) and the host of a Live game. Never on System
+Link with another console (the squad session's network class at `+0x18` is 1, the
 field `0x59840` checks before answering a LAN search). A Live guest
 applies the block its host sent (section 3, "How it reaches every player"):
 the wire drops the spare bytes, so its own record has none. Gravity is

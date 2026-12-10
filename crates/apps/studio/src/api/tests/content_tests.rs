@@ -107,3 +107,25 @@ fn a_kind_names_its_source_when_the_folder_holds_one() {
     let id = format!("ce:{}", more.display());
     assert_eq!(app.content_source(&id).unwrap().maps, vec!["gamma".to_owned()]);
 }
+
+/// `doc.open {"level"}` names a tag store level of Halo 1 or Halo 3 by its
+/// game: a folder with neither game's source refuses both, naming the game,
+/// and any other game is no level at all.
+#[test]
+fn doc_open_level_names_halo1_and_halo3_and_nothing_else() {
+    let t = Temp::new("content-open-level");
+    let dir = t.path("disc");
+    std::fs::create_dir_all(dir.join("vista")).unwrap();
+    std::fs::write(dir.join("vista/lockout.map"), head(8, "11081.07.04.30.0934.main")).unwrap();
+    let mut app = App::new();
+    app.set_data_root(t.path("data"));
+    let mut api = Api::new();
+    sources(&mut api, &mut app, &dir);
+    for (level, game) in [("halo1:a10", "halo1"), ("halo3:guardian", "halo3")] {
+        let e = api.call(&mut app, m::DOC_OPEN, json!({"level": level})).unwrap_err();
+        assert_eq!(e.code, code::REFUSED, "{level}: {}", e.message);
+        assert!(e.message.contains(&format!("no {game} source")), "{}", e.message);
+    }
+    let e = api.call(&mut app, m::DOC_OPEN, json!({"level": "halo2:lockout"})).unwrap_err();
+    assert_eq!(e.code, code::INVALID_PARAMS, "{}", e.message);
+}
