@@ -175,7 +175,6 @@ impl Plan for ObjectsPlan {
                         draws,
                         texaccum,
                         spheres: Default::default(),
-                        bodies: Vec::new(),
                     };
                     before.push(objects_op(u32::from(view), pass));
                 }

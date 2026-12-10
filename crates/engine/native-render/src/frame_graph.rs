@@ -23,7 +23,6 @@ pub mod particles;
 pub mod reflections;
 mod ribbons;
 mod shadows;
-mod sky_capture;
 mod stereo_run;
 pub mod targets;
 mod volumes;
@@ -1962,13 +1961,6 @@ impl<'a, 'g> Stepped<'a, 'g> {
             }
         }
         for (slot, mut stage) in self.extra.remove(&i).unwrap_or_default() {
-            // The 3D sky's bodies, which the volumetrics stage draws, wear
-            // their parts as the sky draws them: captured first when due.
-            if stage.name() == volumes::NAME
-                && let Some(camera) = cameras.get(slot.view)
-            {
-                self.walk.body_paint(ops, slot.view, &camera, self.cut, view);
-            }
             self.walk.stage(slot, &mut *stage, view);
         }
         if self.smooth_after == Some(i) {
