@@ -18,7 +18,7 @@ use crate::theme;
 pub const GIZMO_POINTS: f32 = 76.0;
 /// ImGuizmo draws its rotate rings this much wider than its axes
 /// (`rotationDisplayFactor`).
-const RING_FACTOR: f32 = 1.2;
+pub const RING_FACTOR: f32 = 1.2;
 /// Line weights: thin strokes, small heads (theme's Reach Sapien weight).
 const AXIS_WIDTH: f32 = 1.5;
 const RING_WIDTH: f32 = 1.75;
@@ -127,6 +127,34 @@ pub fn begin(gizmo: &GizmoUi<'_>, size: [f32; 2], hovered: MoveType) {
     s.set_color(Color::Text, [0.0; 4]);
     s.set_color(Color::TextShadow, [0.0; 4]);
 }
+
+/// Every colour ImGuizmo draws with, clear: the gizmo still takes the hover
+/// and the drag, but its handles are the game's to draw (`play::presence::gizmo`).
+pub fn hide(gizmo: &GizmoUi<'_>) {
+    let mut s = gizmo.style();
+    for color in HANDLE_COLOURS {
+        s.set_color(color, [0.0; 4]);
+    }
+}
+
+/// The colour slots ImGuizmo's handles, planes and drag marks use.
+const HANDLE_COLOURS: [Color; 15] = [
+    Color::DirectionX,
+    Color::DirectionY,
+    Color::DirectionZ,
+    Color::PlaneX,
+    Color::PlaneY,
+    Color::PlaneZ,
+    Color::Selection,
+    Color::Inactive,
+    Color::TranslationLine,
+    Color::ScaleLine,
+    Color::RotationUsingBorder,
+    Color::RotationUsingFill,
+    Color::HatchedAxisLines,
+    Color::Text,
+    Color::TextShadow,
+];
 
 /// `snap` with grid and angle snapping each turned the other way while
 /// the snap modifier (Ctrl or Cmd) is held.
@@ -302,6 +330,9 @@ pub struct Decor<'a> {
     pub using: bool,
     /// The readout while dragging.
     pub readout: Option<String>,
+    /// The game draws the handles: leave out the back rings and the
+    /// free-move ring, keep the hover name and the readout.
+    pub hidden: bool,
 }
 
 /// Draw what ImGuizmo's style cannot round the gizmo on `picture`: the
@@ -316,6 +347,7 @@ pub fn decorate(ui: &Ui, picture: &Picture, d: &Decor<'_>) -> Option<([f32; 2], 
     let (x, y) = (picture.origin, picture.size);
     let _clip = list.push_clip_rect(x, [x[0] + y[0], x[1] + y[1]], true);
     if !d.using
+        && !d.hidden
         && let Some(per_unit) = picture.points_per_unit(centre)
     {
         let radius = GIZMO_POINTS * RING_FACTOR / per_unit;

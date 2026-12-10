@@ -7,8 +7,8 @@ use sim_state::ObjectId;
 use super::*;
 use crate::Reader;
 
-type Point = [f32; 3];
-type Edge = [Point; 2];
+pub(super) type Point = [f32; 3];
+pub(super) type Edge = [Point; 2];
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct MarkShape {
@@ -17,6 +17,22 @@ pub struct MarkShape {
     pub color: [f32; 3],
     pub style: Option<MarkStyle>,
     pub label: Option<String>,
+    pub emphasis: Emphasis,
+}
+
+/// How heavily a shape is drawn. The gizmo's handles are heavier than the
+/// selection's boxes, and a hot or active one is heavier still.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Emphasis {
+    /// A selection box, point or object bound: a thin line.
+    #[default]
+    Plain,
+    /// A gizmo handle at rest.
+    Gizmo,
+    /// The gizmo handle the pointer is over.
+    Hot,
+    /// The gizmo handle a drag holds.
+    Active,
 }
 
 #[derive(Default)]
@@ -108,23 +124,24 @@ impl Appearance {
             color: self.color,
             style: self.style,
             label: self.label.clone(),
+            emphasis: Emphasis::Plain,
         }
     }
 }
 
-fn add(a: Point, b: Point) -> Point {
+pub(super) fn add(a: Point, b: Point) -> Point {
     std::array::from_fn(|i| a[i] + b[i])
 }
 
-fn scale(v: Point, k: f32) -> Point {
+pub(super) fn scale(v: Point, k: f32) -> Point {
     v.map(|n| n * k)
 }
 
-fn cross([x, y, z]: Point, [a, b, c]: Point) -> Point {
+pub(super) fn cross([x, y, z]: Point, [a, b, c]: Point) -> Point {
     [y * c - z * b, z * a - x * c, x * b - y * a]
 }
 
-fn unit(v: Point) -> Option<Point> {
+pub(super) fn unit(v: Point) -> Option<Point> {
     let length = v[0].hypot(v[1]).hypot(v[2]);
     (length > 1e-6 && length.is_finite()).then(|| v.map(|n| n / length))
 }
@@ -246,7 +263,8 @@ fn ttl(value: Option<u64>, default: u64) -> Result<Duration, RpcError> {
 
 enum ValidMark {
     Object(ObjectId, Appearance),
-    Shape(MarkShape),
+    /// One mark's shapes: a box or point is one, a gizmo one a handle.
+    Shapes(Vec<MarkShape>),
 }
 
 fn mark(mark: Mark) -> Result<ValidMark, RpcError> {
@@ -266,8 +284,11 @@ fn mark(mark: Mark) -> Result<ValidMark, RpcError> {
             let id = u32::from_str_radix(&id, 16).map_err(|e| invalid(e.to_string()))?;
             Ok(ValidMark::Object(ObjectId(id), appearance))
         }
-        MarkGeometry::Box(frame) => Ok(ValidMark::Shape(box_shape(frame, &appearance)?)),
-        MarkGeometry::Point(point) => Ok(ValidMark::Shape(point_shape(point, &appearance)?)),
+        MarkGeometry::Box(frame) => Ok(ValidMark::Shapes(vec![box_shape(frame, &appearance)?])),
+        MarkGeometry::Point(point) => Ok(ValidMark::Shapes(vec![point_shape(point, &appearance)?])),
+        MarkGeometry::Gizmo(handles) => gizmo::shapes(&handles, appearance.color)
+            .map(ValidMark::Shapes)
+            .map_err(invalid),
     }
 }
 
@@ -283,10 +304,14 @@ impl EditorLink {
         let mut refused = Vec::new();
         let mut objects = Vec::new();
         let mut fixed = Vec::new();
+        let mut fixed_marks = 0;
         let no_tick = self.0.no_tick_observer.load(Ordering::Relaxed);
         for (index, entry) in params.marks.into_iter().enumerate() {
             match mark(entry)? {
-                ValidMark::Shape(shape) => fixed.push(shape),
+                ValidMark::Shapes(shapes) => {
+                    fixed.extend(shapes);
+                    fixed_marks += 1;
+                }
                 ValidMark::Object(id, appearance) => {
                     let checked = if no_tick {
                         Err("object marks need the agent tick observer")
@@ -306,7 +331,7 @@ impl EditorLink {
                 }
             }
         }
-        let held = objects.len() + fixed.len();
+        let held = objects.len() + fixed_marks;
         let wake = {
             let mut state = self.state();
             let previous = state.scene.marks.as_ref().filter(|marks| {

@@ -457,6 +457,9 @@ pub struct Bridge {
     pub modes: super::mode::Modes,
     /// The own game's overlays (`play::overlays`).
     pub overlays: super::overlays::Sync,
+    /// The gizmo the Game panel drew, for the game to draw
+    /// (`play::presence::gizmo`).
+    pub(crate) gizmo: super::presence::gizmo::Published,
     /// What the own game was told of the View menu's Shading (`play::shading`).
     pub shading: super::shading::Sync,
     /// What the game was told of the sky choice and clouds (`play::env_sync`).
@@ -546,6 +549,7 @@ impl Default for Bridge {
             view: Default::default(),
             modes: Default::default(),
             overlays: Default::default(),
+            gizmo: Default::default(),
             shading: Default::default(),
             env: Default::default(),
             pane: Default::default(),

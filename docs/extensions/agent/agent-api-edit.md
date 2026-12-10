@@ -602,7 +602,8 @@ already reaches the guest) and while the game is held at rest.
 `editor.marks` replaces the mark set for 500 to 10000 ms (default 3000).
 An empty set clears it. Each of the up to 256 entries contains exactly
 one geometry key: `{object: "<eight hex digits>"}`,
-`{box: {origin, forward, up, size}}` or `{point: [x, y, z]}`. Box size
+`{box: {origin, forward, up, size}}`, `{point: [x, y, z]}` or
+`{gizmo: {...}}` ([The gizmo mark](#the-gizmo-mark)). Box size
 gives the full lengths along forward, left and up from the origin.
 An entry takes `color: [r, g, b]` with components from 0 to 1,
 optional `style` (`selected` or `candidate`), optional `label`, and
@@ -614,6 +615,37 @@ objects go away and invalidates older images' mark samples. A live
 stream epoch change clears the entire set
 (`crates/extensions/agent/src/editor/scene.rs`,
 `crates/extensions/agent/src/exec.rs`).
+
+#### The gizmo mark
+
+`{gizmo: {origin, axes, tool, size, hot?, active?, handles?}, color}` is the
+editor's transform gizmo, drawn by the game in world space. The editor keeps
+the hit-testing and the drag and sends what it found; the game draws.
+
+| Field | Meaning |
+|---|---|
+| `origin` | the gizmo's centre, a finite world position |
+| `axes` | the gizmo's x, y and z: three finite, mutually perpendicular directions (unit length is not required), the world's or, in local mode, the selection's |
+| `tool` | `translate` (axis arrows, the three plane squares, a free-move cross), `rotate` (a ring about each axis) or `scale` (a stalk and cube on each axis, the uniform cube at the centre) |
+| `size` | the length of an axis (the ring's radius) in world units, above 0 and at most 1000: the editor sizes it from its camera so the gizmo keeps its size on screen |
+| `hot` | the handle under the pointer: `x`, `y`, `z`, `xy`, `yz`, `zx` (the plane square across two axes) or `screen` (the free-move cross, the uniform cube; the rotate view ring is not drawn) |
+| `active` | the handle a drag holds, drawn white; while one is set, `hot` is not drawn |
+| `handles` | the handles drawn, when the operation has fewer than the tool (a facing-only placement turns about z alone: `["z"]`); absent draws all of the tool's |
+| `color` | the free-move cross's colour; each axis handle takes its axis's colour (red, green, blue) and a plane the colour of its normal's axis |
+
+A gizmo is one mark in `held` and one line group a handle in the frame: a
+hot handle is lifted toward white and drawn heavier with a halo, an active
+one heavier still (`crates/extensions/agent/src/editor/gizmo.rs`,
+`Emphasis`; `crates/extensions/game-core/src/editor_glue.rs`). It is drawn
+over the level with the rest of the marks: the window's line pass has no
+depth test, so the level never hides a gizmo. A gizmo with a non-finite
+origin, a size out of range or axes that are not perpendicular refuses the
+whole set with `INVALID_PARAMS`, as any invalid entry does, and so does a game
+that does not know the key (`crates/extensions/agent-proto/src/editor.rs`). A
+set with a new hot or active handle is a new set, drawn in the next frame;
+the same set sent again keeps its lease. Studio sends one while a drag runs,
+a call at a time
+([game-view.md](../../apps/studio/game-view.md#the-gizmo-is-the-games)).
 
 Each genuine guest image captured while a mark lease is active carries
 the bounds sampled from the guest state that renders it, along with

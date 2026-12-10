@@ -136,6 +136,8 @@ impl<'de> Deserialize<'de> for Mark {
             bounds: Option<MarkBox>,
             #[serde(default, deserialize_with = "present")]
             point: Option<[f32; 3]>,
+            #[serde(default, deserialize_with = "present")]
+            gizmo: Option<MarkGizmo>,
             color: [f32; 3],
             style: Option<MarkStyle>,
             label: Option<String>,
@@ -150,11 +152,16 @@ impl<'de> Deserialize<'de> for Mark {
         }
 
         let fields = Fields::deserialize(deserializer)?;
-        let geometry = match (fields.object, fields.bounds, fields.point) {
-            (Some(id), None, None) => MarkGeometry::Object(id),
-            (None, Some(bounds), None) => MarkGeometry::Box(bounds),
-            (None, None, Some(point)) => MarkGeometry::Point(point),
-            _ => return Err(serde::de::Error::custom("mark needs exactly one of object, box or point")),
+        let geometry = match (fields.object, fields.bounds, fields.point, fields.gizmo) {
+            (Some(id), None, None, None) => MarkGeometry::Object(id),
+            (None, Some(bounds), None, None) => MarkGeometry::Box(bounds),
+            (None, None, Some(point), None) => MarkGeometry::Point(point),
+            (None, None, None, Some(gizmo)) => MarkGeometry::Gizmo(gizmo),
+            _ => {
+                return Err(serde::de::Error::custom(
+                    "mark needs exactly one of object, box, point or gizmo",
+                ));
+            }
         };
         Ok(Self {
             geometry,
@@ -173,6 +180,61 @@ pub enum MarkGeometry {
     Object(String),
     Box(MarkBox),
     Point([f32; 3]),
+    /// The editor's transform gizmo, drawn by the game in world space.
+    Gizmo(MarkGizmo),
+}
+
+/// The largest world length of a gizmo axis.
+pub const GIZMO_SIZE_MAX: f32 = 1000.0;
+
+/// Which of the gizmo's tools is drawn.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum GizmoTool {
+    /// Axis arrows, plane squares and the free-move ring.
+    Translate,
+    /// One ring about each axis and the view ring.
+    Rotate,
+    /// Axis stalks ending in cubes, and the uniform-scale cube.
+    Scale,
+}
+
+/// One handle of the gizmo, for its hot (hovered) and active (dragged) state.
+/// `x`, `y` and `z` are the axis arrow, ring or stalk by the tool; `xy`, `yz`
+/// and `zx` the plane square across two axes; `screen` the free-move ring
+/// (translate), the view ring (rotate) or the uniform cube (scale).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum GizmoHandle {
+    X,
+    Y,
+    Z,
+    Xy,
+    Yz,
+    Zx,
+    Screen,
+}
+
+/// A gizmo at `origin` on three orthonormal `axes` (the gizmo's x, y and z:
+/// the world's, or the selection's own in local mode), each `size` world
+/// units long. The editor keeps the hit-testing: it sends which handle the
+/// pointer is over (`hot`) and which one a drag holds (`active`), and the game
+/// draws them lit, over the level (the gizmo is not depth-tested).
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct MarkGizmo {
+    pub origin: [f32; 3],
+    pub axes: [[f32; 3]; 3],
+    pub tool: GizmoTool,
+    pub size: f32,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub hot: Option<GizmoHandle>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub active: Option<GizmoHandle>,
+    /// The handles drawn, for an operation that has fewer than the tool's
+    /// (a facing-only placement turns about z alone): absent draws them all.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub handles: Option<Vec<GizmoHandle>>,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -244,6 +306,48 @@ mod tests {
     fn focus_wire_round_trips() {
         round_trip::<FocusResult>(json!({"focused": true}));
         round_trip::<FocusResult>(json!({"focused": false, "why": "this host has no window"}));
+    }
+
+    #[test]
+    fn a_gizmo_mark_round_trips_with_its_hot_and_active_handles() {
+        round_trip::<MarksParams>(json!({
+            "marks": [{
+                "gizmo": {
+                    "origin": [1.0, 2.0, 3.0],
+                    "axes": [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]],
+                    "tool": "rotate", "size": 2.5, "hot": "xy", "active": "screen",
+                    "handles": ["z", "screen"]
+                },
+                "color": [1.0, 1.0, 1.0]
+            }]
+        }));
+        // The handle states are optional and left out when absent.
+        round_trip::<MarksParams>(json!({
+            "marks": [{
+                "gizmo": {
+                    "origin": [0.0, 0.0, 0.0],
+                    "axes": [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]],
+                    "tool": "translate", "size": 1.0
+                },
+                "color": [1.0, 1.0, 1.0]
+            }]
+        }));
+    }
+
+    #[test]
+    fn a_mark_takes_exactly_one_geometry_and_a_gizmo_is_one() {
+        let gizmo = json!({
+            "origin": [0.0, 0.0, 0.0],
+            "axes": [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]],
+            "tool": "scale", "size": 1.0
+        });
+        let both = json!({"gizmo": gizmo, "point": [0, 0, 0], "color": [1, 1, 1]});
+        assert!(serde_json::from_value::<Mark>(both).is_err());
+        assert!(serde_json::from_value::<Mark>(json!({"gizmo": null, "color": [1, 1, 1]})).is_err());
+        let bad_tool = json!({"gizmo": {"tool": "move"}, "color": [1, 1, 1]});
+        assert!(serde_json::from_value::<Mark>(bad_tool).is_err());
+        let mark: Mark = serde_json::from_value(json!({"gizmo": gizmo, "color": [1, 1, 1]})).unwrap();
+        assert!(matches!(mark.geometry, MarkGeometry::Gizmo(MarkGizmo { tool: GizmoTool::Scale, .. })));
     }
 
     #[test]
