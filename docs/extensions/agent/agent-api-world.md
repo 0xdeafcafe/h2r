@@ -171,7 +171,12 @@ filled by every effect created, so read it right after the burst.
 to effect locations: `made` rows are `0x1785c0` (the record's `record_node`
 word as the lookup wrote it, the `flag` argument that sets bit 15 of the
 stored node, the `effect_element`, the `slot` and the `handle` returned),
-`freed` rows are `0x16ba40` on the locations array (`handle`, `caller`).
+`freed` rows name the handle and who freed it: `caller` `001773a0` is the
+effect's unlink (the effect ended or was deleted; every chain handle is
+listed), `001776e0` the first-person slot standing down, any other a guest
+`0x16ba40` call. Each location chain also lists `stale_handles`: handles
+whose element's salt is 0 or differs from the handle's, so the `nodes` read
+there are another location's (or a freed one's), not the effect's.
 A flagged first-person record should be made with its remapped node and
 flag true; a `freed` row names whoever removed a location afterwards.
 Each effect also carries `creation_lookups`, the `object` rows whose

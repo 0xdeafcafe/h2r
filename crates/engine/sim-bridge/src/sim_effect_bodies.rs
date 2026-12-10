@@ -214,7 +214,10 @@ impl DeleteHost for DeleteCalls {
 
     fn free_locations(&mut self, head: u32) {
         self.cx
-            .write(|m| event::free_locations(m, head))
+            .write(|m| {
+                engine::sim_anim::markers::seen::note_chain_freed(&*m, head, engine::sim_anim::markers::seen::UNLINK);
+                event::free_locations(m, head)
+            })
             .unwrap_or_else(|e| panic!("effect delete: freeing the locations: {e:?}"));
     }
 

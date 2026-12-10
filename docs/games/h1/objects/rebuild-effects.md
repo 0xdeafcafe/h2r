@@ -368,6 +368,25 @@ an effect takes the part's `create_in` (D: Halo 1's 1 read as out of
 liquid). V: the assault rifle's `fire bullet` makes `bubbles` with 2, so
 they appear only under water.
 
+### First-person copies of an object effect's systems
+
+`0x178360` makes a location for each name from the object's marker (an
+unflagged location) and, when the effect has a user, one more from the
+first-person model's (a flagged location, node word bit 15). The location
+walk `0x178c80` takes locations by the system's `+0x12`: 1 the flagged ones,
+3 all, any other the unflagged; the view test `0x17b270` reads the same word
+as the view (1 first person, 2 not, with one local player). A system with
+`+0x12` of 0 therefore draws on the weapon's world model only, which the
+player does not see in first person.
+
+An effect whose locations name markers (`rebuild::effect_place` is `Object`:
+a weapon's fire, a misfire) gets each of its particle systems twice
+(`particles::first_person_pairs`): the system with `+0x12` 2 (the unflagged
+location, any view but first person) and a copy with 1 (the flagged
+location, first person). An effect at points (impacts) has no first-person
+location and keeps one system.
+
+
 ### Particle systems' scale
 
 A `pctl` system state's `+0x34` multiplies its particles' size

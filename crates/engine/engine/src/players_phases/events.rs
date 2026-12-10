@@ -353,6 +353,10 @@ pub async fn state_event(cx: &impl Host, below: u32, user: u32, id: u32, on: u8)
                         let flags = cx.read(|m| m.u16(rec.wrapping_add(2)))?;
                         if flags != 0xffff && flags & 0x8000 != 0 {
                             let next = r32(rec.wrapping_add(4))?;
+                            crate::effect_seen::record_change(crate::effect_seen::Change::Freed {
+                                handle: link,
+                                caller: crate::effect_seen::STATE_CLEAR,
+                            });
                             cx.call(GuestCall::new(DATUM_DELETE).reserve(below).eax(link).edx(links).edi(next)).await?;
                             cx.write(|m| m.set_u32(at, next))?;
                         } else {

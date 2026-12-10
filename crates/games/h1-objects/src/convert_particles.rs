@@ -314,7 +314,9 @@ impl Converter<'_> {
         let events = particles::effect_particles(self.h1, tag)?;
         // Halo 1 particle systems (`pctl` parts) per event: tag and location.
         let pctl = h1_map::Group::new(b"pctl");
-        let systems_of: Vec<Vec<(h1_map::TagId, i16, u16)>> = crate::h1::Effect::read(self.h1, tag)?
+        let h1_effect = crate::h1::Effect::read(self.h1, tag)?;
+        let on_markers = crate::rebuild::effect_place(&h1_effect.locations) == crate::rebuild::EffectPlace::Object;
+        let systems_of: Vec<Vec<(h1_map::TagId, i16, u16)>> = h1_effect
             .events
             .iter()
             .map(|ev| {
@@ -417,6 +419,12 @@ impl Converter<'_> {
             }
             if systems.is_empty() {
                 continue;
+            }
+            // An effect placed on the object's markers (a weapon's fire)
+            // gets a first-person copy of each system on the flagged
+            // location of the first-person model.
+            if on_markers {
+                systems = particles::first_person_pairs(systems)?;
             }
             made += systems.len();
             ev.set("particle_systems", tags::defs::Val::Block(systems)).map_err(inv)?;

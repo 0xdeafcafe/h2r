@@ -148,3 +148,29 @@ mod tests {
         assert!(FIRST_PERSON.contains(&0x0016_6390));
     }
 }
+
+/// The effect locations pool and a location's size and link, as
+/// `0x1773a0`'s chain free walks them.
+const POOL: u32 = 0x004e_a938;
+
+/// `0x1773a0` (an effect's unlink) as a [`Change::Freed`] caller.
+pub const UNLINK: u32 = 0x0017_73a0;
+/// `0x1776e0`'s clear (a first-person slot standing down) as a caller.
+pub const STATE_CLEAR: u32 = 0x0017_76e0;
+
+/// Notes each handle of the chain `head` names (`+4` links, as the free of
+/// `event::free_locations` follows them) as freed by `caller`. Call it
+/// before the free; a read that faults ends the note.
+pub fn note_chain_freed(m: &dyn guest_layout::memory::GuestMemory, head: u32, caller: u32) {
+    let Ok(pool) = m.u32(POOL) else { return };
+    let Ok(data) = m.u32(pool.wrapping_add(0x44)) else { return };
+    let mut at = head;
+    for _ in 0..64 {
+        record_change(Change::Freed { handle: at, caller });
+        let Ok(next) = m.u32(data.wrapping_add((at & 0xffff).wrapping_mul(0x3c)).wrapping_add(4)) else { return };
+        if next == u32::MAX {
+            return;
+        }
+        at = next;
+    }
+}

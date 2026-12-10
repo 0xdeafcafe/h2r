@@ -2221,3 +2221,47 @@ mod look_tests {
         assert_ne!(plain.at("emitters[0].property_48.modifier_input"), Some(&Val::Int(9)));
     }
 }
+
+/// Which view a particle system is drawn in (the entry's `+0x12`, which the
+/// location walk `0x178c80` reads as its location filter and the view test
+/// `0x17b270` reads as the view): 1 the flagged first-person locations in
+/// the first-person view, 2 the unflagged ones in any other view.
+pub const VIEW_FIRST_PERSON: i64 = 1;
+pub const VIEW_THIRD_PERSON: i64 = 2;
+
+/// Each system as a pair, as retail's weapon effects hold them: the system
+/// on the object's own marker (third person, the unflagged location) and a
+/// copy on the first-person model's marker (the flagged location `0x178360`
+/// adds for an effect with a user). Without the copy the one system takes
+/// only unflagged locations (filter 0) and so draws on the weapon's world
+/// model, not the gun the player sees.
+pub fn first_person_pairs(systems: Vec<Record>) -> Result<Vec<Record>> {
+    let mut out = Vec::with_capacity(systems.len() * 2);
+    for mut third in systems {
+        let mut first = third.clone();
+        set(&mut third, "unknown_12", Val::Int(VIEW_THIRD_PERSON))?;
+        set(&mut first, "unknown_12", Val::Int(VIEW_FIRST_PERSON))?;
+        out.push(third);
+        out.push(first);
+    }
+    Ok(out)
+}
+
+#[cfg(test)]
+mod first_person_pair_tests {
+    use super::*;
+
+    #[test]
+    fn a_system_becomes_a_third_person_and_a_first_person_system() {
+        let sd = def(b"effe").unwrap().child("events.particle_systems").expect("particle systems");
+        let mut one = defs::default_record(sd);
+        set(&mut one, "location", Val::Int(2)).unwrap();
+        let pair = first_person_pairs(vec![one]).unwrap();
+        assert_eq!(pair.len(), 2);
+        assert_eq!(pair[0].at("unknown_12"), Some(&Val::Int(VIEW_THIRD_PERSON)));
+        assert_eq!(pair[1].at("unknown_12"), Some(&Val::Int(VIEW_FIRST_PERSON)));
+        for s in &pair {
+            assert_eq!(s.at("location"), Some(&Val::Int(2)), "the same location slot");
+        }
+    }
+}

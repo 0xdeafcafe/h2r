@@ -392,7 +392,7 @@ pub fn scan(g: &impl Memory, handle: u32, name: u32) -> Result<u32, GuestFault> 
     Ok(u32::MAX)
 }
 
-pub mod seen;
+pub use crate::effect_seen as seen;
 
 #[cfg(test)]
 mod tests;
