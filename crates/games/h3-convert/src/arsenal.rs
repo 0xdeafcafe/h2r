@@ -1822,6 +1822,7 @@ pub fn convert_grenades<R: Read + Seek>(
     sounds: Option<&mut Sounds<'_, R>>,
     owner: &TagKey,
     slots: &[h3_map::weapon::GrenadeSlot],
+    particles: Option<&[ParticleShader]>,
 ) -> ConvertedGrenades {
     let mut cx = Cx {
         set,
@@ -1833,7 +1834,7 @@ pub fn convert_grenades<R: Read + Seek>(
         projecting: BTreeSet::new(),
         sound_keys: BTreeMap::new(),
         effect_keys: BTreeMap::new(),
-        particles: None,
+        particles,
         particle_keys: BTreeMap::new(),
         materials: BTreeSet::new(),
         losses: Vec::new(),
@@ -1982,6 +1983,7 @@ pub fn convert_refs<R: Read + Seek>(
     sounds: Option<&mut Sounds<'_, R>>,
     owner: &TagKey,
     refs: &[(FourCc, H3Id)],
+    particles: Option<&[ParticleShader]>,
 ) -> Converted {
     let mut cx = Cx {
         set,
@@ -1993,7 +1995,7 @@ pub fn convert_refs<R: Read + Seek>(
         projecting: BTreeSet::new(),
         sound_keys: BTreeMap::new(),
         effect_keys: BTreeMap::new(),
-        particles: None,
+        particles,
         particle_keys: BTreeMap::new(),
         materials: BTreeSet::new(),
         losses: Vec::new(),

@@ -205,6 +205,19 @@ pub fn sheet_record(
 /// last tag. An error when the map has no `matg` or its player blocks do
 /// not read.
 pub fn convert_globals<R: Read + Seek>(set: &mut MapSet<R>, prefix: &str, halo2: &[String]) -> Result<Object> {
+    convert_globals_with_particles(set, prefix, halo2, None)
+}
+
+/// [`convert_globals`], converting the particle systems of the effects it
+/// reaches on Halo 2's compiled particle stems `particles`
+/// (`h1_objects::particles::particle_shaders`): with `None` they are left
+/// out, named.
+pub fn convert_globals_with_particles<R: Read + Seek>(
+    set: &mut MapSet<R>,
+    prefix: &str,
+    halo2: &[String],
+    particles: Option<&[h1_objects::particles::ParticleShader]>,
+) -> Result<Object> {
     let id = set.main.singleton(FourCc::new("matg").expect("fourcc"))?;
     let key = h3_key(&set.main, id, prefix)?;
     let g = h3_map::biped::read_globals(&mut set.main)?;
@@ -215,7 +228,7 @@ pub fn convert_globals<R: Read + Seek>(set: &mut MapSet<R>, prefix: &str, halo2:
     let grenades = h3_map::weapon::read_grenades(&mut set.main)?;
     let jpt = FourCc::new("jpt!").expect("fourcc");
     let wanted: Vec<(FourCc, H3Id)> = named.iter().filter(|id| !id.is_none()).map(|id| (jpt, *id)).collect();
-    let converted = arsenal::convert_refs(set, prefix, halo2, None, &key, &wanted);
+    let converted = arsenal::convert_refs(set, prefix, halo2, None, &key, &wanted, particles);
     let mut keys: [Option<TagKey>; 6] = Default::default();
     let mut next = converted.keys.iter();
     for (slot, id) in keys.iter_mut().zip(&named) {
@@ -224,7 +237,7 @@ pub fn convert_globals<R: Read + Seek>(set: &mut MapSet<R>, prefix: &str, halo2:
         }
     }
 
-    let dependencies = arsenal::convert_grenades(set, prefix, halo2, None, &key, &grenades.slots);
+    let dependencies = arsenal::convert_grenades(set, prefix, halo2, None, &key, &grenades.slots, particles);
     let table: Vec<GrenadeSheet> = grenades
         .slots
         .iter()

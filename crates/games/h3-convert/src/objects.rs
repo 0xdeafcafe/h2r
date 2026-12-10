@@ -992,7 +992,7 @@ pub fn convert_object<R: Read + Seek>(
     prefix: &str,
     halo2: &[String],
 ) -> Result<Object> {
-    convert_object_with(set, id, prefix, halo2, None)
+    convert_object_with(set, id, prefix, halo2, None, None)
 }
 
 /// [`convert_object`], storing the sounds a device plays through `sounds`
@@ -1003,6 +1003,7 @@ pub fn convert_object_with<R: Read + Seek>(
     prefix: &str,
     halo2: &[String],
     sounds: Option<&mut crate::arsenal::Sounds<'_, R>>,
+    particles: Option<&[h1_objects::particles::ParticleShader]>,
 ) -> Result<Object> {
     let source = h3_key(&set.main, id, prefix)?;
     let what = source.to_string();
@@ -1049,7 +1050,7 @@ pub fn convert_object_with<R: Read + Seek>(
         let refs: Vec<devices::Reference> = d.layer().references.iter().copied().filter(|r| r.convertible()).collect();
         if !refs.is_empty() {
             let wanted: Vec<_> = refs.iter().map(|r| (r.group, r.id)).collect();
-            let c = crate::arsenal::convert_refs(set, prefix, halo2, sounds, &source, &wanted);
+            let c = crate::arsenal::convert_refs(set, prefix, halo2, sounds, &source, &wanted, particles);
             losses.extend(c.losses);
             device_tags = c.tags;
             device_materials = c.materials;

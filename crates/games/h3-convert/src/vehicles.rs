@@ -1530,6 +1530,7 @@ struct Cx<'a, 'b, 's, R> {
     halo2: &'a [String],
     templates: &'a mut Templates<'b>,
     sounds: Option<&'a mut arsenal::Sounds<'s, R>>,
+    particles: Option<&'a [h1_objects::particles::ParticleShader]>,
     tags: Vec<Out>,
     vehicles: Vec<LooseTag>,
     materials: BTreeSet<TagKey>,
@@ -1551,7 +1552,7 @@ pub fn convert_vehicle<R: Read + Seek>(
     halo2: &[String],
     templates: &mut Templates<'_>,
 ) -> Result<Converted> {
-    convert_vehicle_with(set, id, prefix, halo2, templates, None)
+    convert_vehicle_with(set, id, prefix, halo2, templates, None, None)
 }
 
 /// [`convert_vehicle`], storing each sound its unit weapons and their
@@ -1563,6 +1564,7 @@ pub fn convert_vehicle_with<R: Read + Seek>(
     halo2: &[String],
     templates: &mut Templates<'_>,
     sounds: Option<&mut arsenal::Sounds<'_, R>>,
+    particles: Option<&[h1_objects::particles::ParticleShader]>,
 ) -> Result<Converted> {
     let mut cx = Cx {
         set,
@@ -1570,6 +1572,7 @@ pub fn convert_vehicle_with<R: Read + Seek>(
         halo2,
         templates,
         sounds,
+        particles,
         tags: Vec::new(),
         vehicles: Vec::new(),
         materials: BTreeSet::new(),
@@ -1796,7 +1799,7 @@ impl<R: Read + Seek> Cx<'_, '_, '_, R> {
                 continue;
             };
             let sounds = self.sounds.as_mut().map(|s| &mut **s);
-            match arsenal::convert_item_with(self.set, *w, prefix, self.halo2, ItemKind::UnitWeapon, sounds) {
+            match arsenal::convert_item_with_particles(self.set, *w, prefix, self.halo2, ItemKind::UnitWeapon, sounds, self.particles) {
                 Ok(o) => {
                     weapons.push(Some(o.key.clone()));
                     for t in o.tags {
@@ -1834,7 +1837,7 @@ impl<R: Read + Seek> Cx<'_, '_, '_, R> {
         match arsenal::reference(s, "material_effects", "foot") {
             Ok(Some(f)) => {
                 let sounds = self.sounds.as_mut().map(|s| &mut **s);
-                let c = arsenal::convert_refs(self.set, prefix, self.halo2, sounds, &key, &[(h3_map::FourCc::new("foot").expect("fourcc"), f)]);
+                let c = arsenal::convert_refs(self.set, prefix, self.halo2, sounds, &key, &[(h3_map::FourCc::new("foot").expect("fourcc"), f)], self.particles);
                 for t in c.tags {
                     if !self.tags.iter().any(|x| x.key == t.key) {
                         self.tags.push(t);
