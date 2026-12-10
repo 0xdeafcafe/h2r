@@ -259,7 +259,10 @@ impl DeleteHost for Host<'_, '_, '_> {
     /// in guest memory ([`event::free_locations`]).
     fn free_locations(&mut self, head: u32) {
         self.c
-            .write(|m| event::free_locations(m, head))
+            .write(|m| {
+                crate::effect_seen::note_chain_freed(&*m, head, crate::effect_seen::UNLINK);
+                event::free_locations(m, head)
+            })
             .unwrap_or_else(|e| panic!("effects row: freeing the locations: {e:?}"));
     }
 

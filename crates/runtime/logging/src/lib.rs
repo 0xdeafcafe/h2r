@@ -13,4 +13,4 @@ pub mod once;
 pub mod ring;
 
 pub use init::{ENV_FILTER, ENV_JSON, init, init_with, ring};
-pub use tracing::{debug, error, info, trace, warn};
+pub use tracing::{Level, debug, enabled, error, info, trace, warn};

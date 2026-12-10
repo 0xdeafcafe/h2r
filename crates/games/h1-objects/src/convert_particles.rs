@@ -268,7 +268,7 @@ impl Converter<'_> {
         };
         let collision = effect(self, p.collision_effect, &mut rep)?;
         let death = effect(self, p.death_effect, &mut rep)?;
-        rep.no_home.push("Lifespan, fade times, radius, frame animation, physics, contact deterioration, minimum size and fade sizes belong to the emitter; the radius animation is the size over the life".into());
+        rep.no_home.push("Lifespan, radius, frame animation, physics, contact deterioration, minimum size and fade sizes belong to the emitter; the radius animation is the size over the life".into());
         if rebuilt.is_none() {
             rep.no_home
                 .push("Particle secondary map is not carried".into());
@@ -314,7 +314,9 @@ impl Converter<'_> {
         let events = particles::effect_particles(self.h1, tag)?;
         // Halo 1 particle systems (`pctl` parts) per event: tag and location.
         let pctl = h1_map::Group::new(b"pctl");
-        let systems_of: Vec<Vec<(h1_map::TagId, i16, u16)>> = crate::h1::Effect::read(self.h1, tag)?
+        let h1_effect = crate::h1::Effect::read(self.h1, tag)?;
+        let on_markers = crate::rebuild::effect_place(&h1_effect.locations) == crate::rebuild::EffectPlace::Object;
+        let systems_of: Vec<Vec<(h1_map::TagId, i16, u16)>> = h1_effect
             .events
             .iter()
             .map(|ev| {
@@ -418,6 +420,12 @@ impl Converter<'_> {
             if systems.is_empty() {
                 continue;
             }
+            // An effect placed on the object's markers (a weapon's fire)
+            // gets a first-person copy of each system on the flagged
+            // location of the first-person model.
+            if on_markers {
+                systems = particles::first_person_pairs(systems)?;
+            }
             made += systems.len();
             ev.set("particle_systems", tags::defs::Val::Block(systems)).map_err(inv)?;
             if duration[1] < particles::TICK {
@@ -433,7 +441,7 @@ impl Converter<'_> {
             return Ok(root);
         }
         rep.no_home.push(format!(
-            "{made} particles and particle-system states as particle systems (count, lifespan cut to the sprite animation, speed, cone, size and its animation over the life, first-sprite size, tint, alpha, orientation, direction, offset, environment, death at rest and point physics; distribution radius, angular velocity, sprite animation, minimum and fade sizes and state sequences not carried)"
+            "{made} particles and particle-system states as particle systems (count, lifespan cut to the sprite animation, speed, cone, size and its animation over the life, fade-in and fade-out, first-sprite size, tint, alpha, orientation, direction, offset, environment, death at rest and point physics; distribution radius, angular velocity, sprite animation, minimum and fade sizes and state sequences not carried)"
         ));
         r.set("events", tags::defs::Val::Block(evs)).map_err(inv)?;
         tags::defs::to_built(d, &r, &mut |_| None).map_err(inv)

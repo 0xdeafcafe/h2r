@@ -959,6 +959,15 @@ fn every_pctl_part_becomes_particle_systems() {
                 let r = defs::from_built(d, &built.root).unwrap_or_else(|e| panic!("{name}: {e}"));
                 for (ev, (dur, first, states)) in blk(&r, "events").iter().zip(&want) {
                     let ps = blk(ev, "particle_systems");
+                    // An effect on the object's markers holds each system
+                    // twice: third person, then first person.
+                    let paired = h1_objects::rebuild::effect_place(&e.locations) == h1_objects::rebuild::EffectPlace::Object;
+                    let ps = if paired && !ps.is_empty() {
+                        assert_eq!(ps.len() % 2, 0, "{name}: pairs");
+                        ps.into_iter().step_by(2).collect()
+                    } else {
+                        ps
+                    };
                     assert_eq!(ps.len(), first + states.len(), "{name}: systems");
                     let dm = mid(*dur).max(TICK);
                     for (s, (prt3, st, n, loc, scale, create_in)) in ps[*first..].iter().zip(states) {
