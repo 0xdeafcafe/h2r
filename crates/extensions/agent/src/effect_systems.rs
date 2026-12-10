@@ -86,6 +86,16 @@ fn entry(m: &dyn GuestMemory, at: u32, heads: &[u32], name: &dyn Fn(u32) -> Opti
     }))
 }
 
+/// The string IDs of the definition's location names.
+fn location_names(m: &dyn GuestMemory, definition: u32) -> Result<Vec<u32>, MemFault> {
+    if definition == 0 {
+        return Ok(Vec::new());
+    }
+    let count = m.u32(definition.wrapping_add(0xc))?.min(64);
+    let at = m.u32(definition.wrapping_add(0x10))?;
+    (0..count).map(|i| m.u32(at.wrapping_add(4 * i))).collect()
+}
+
 /// `world.effect_systems`'s answer.
 pub fn effect_systems(m: &dyn GuestMemory, name: &dyn Fn(u32) -> Option<String>) -> Result<Value, MemFault> {
     let pool = m.u32(ARRAY)?;
@@ -102,17 +112,26 @@ pub fn effect_systems(m: &dyn GuestMemory, name: &dyn Fn(u32) -> Option<String>)
         let (tag, flags) = (raw(4)?, m.u16(at.wrapping_add(2))?);
         let (event_index, view_model, object) = (m.u16(at.wrapping_add(0x5c))? as i16, raw(0x58)?, raw(0x48)?);
         let heads: Vec<u32> = (0..Effect::LOCATION_SLOTS as u32).map(|s| raw(Effect::LOCATION_HEADS as u32 + 4 * s)).collect::<Result<_, _>>()?;
+        let definition = event::definition(m, tag)?;
+        // The definition's location names (`def +0xc` count, `+0x10` the
+        // string IDs): `0x178360` looks each up on the object by this ID.
+        let names = location_names(m, definition)?;
         let locations: Vec<Value> = heads
             .iter()
             .enumerate()
             .filter(|(_, h)| **h != NONE_HANDLE)
             .map(|(slot, &h)| {
-                chain(m, h).map(|nodes| json!({"slot": slot, "nodes": nodes.iter().map(|n| format!("{n:04x}")).collect::<Vec<_>>()}))
+                chain(m, h).map(|nodes| {
+                    json!({
+                        "slot": slot,
+                        "name_id": names.get(slot).map(|n| format!("{n:08x}")),
+                        "nodes": nodes.iter().map(|n| format!("{n:04x}")).collect::<Vec<_>>(),
+                    })
+                })
             })
             .collect::<Result<_, _>>()?;
         let live = systems(m, raw(0xfc)?)?;
         // The current event's entries (`event +0x30`/`+0x34`).
-        let definition = event::definition(m, tag)?;
         let events = if definition == 0 { 0 } else { m.u32(definition.wrapping_add(0x14))? as i32 };
         let entries = if (0..events).contains(&i32::from(event_index)) {
             let ev = m.u32(definition.wrapping_add(0x18))?.wrapping_add((i32::from(event_index) as u32).wrapping_mul(event::EVENT));
@@ -180,6 +199,7 @@ mod tests {
         }
         g.put_u32(SYSTEMS, SYS_POOL).put_u32(SYS_POOL + 0x44, SYS_DATA);
         g.put_u32(event::TAGS, TAG_TABLE).put_u32(TAG_TABLE + 16 + 8, DEF);
+        g.put_u32(DEF + 0xc, 1).put_u32(DEF + 0x10, DEF + 0x800).put_u32(DEF + 0x800, 0x0f00_2720);
         g.put_u32(DEF + 0x14, 1).put_u32(DEF + 0x18, EVENTS);
         g.put_u32(EVENTS + 0x30, 1).put_u32(EVENTS + 0x34, ENTRIES);
         g.put_u32(ENTRIES + 4, 0xe200_0002).put_u32(ENTRIES + 8, 0);
@@ -218,6 +238,7 @@ mod tests {
         let v = effect_systems(&world(&[0x0004], 0, 3), &names).unwrap();
         assert_eq!(v["effects"][0]["entries"][0]["never_ticks"], true);
         assert_eq!(v["effects"][0]["locations"][0]["nodes"][0], "0004");
+        assert_eq!(v["effects"][0]["locations"][0]["name_id"], "0f002720");
         assert_eq!(v["effects"][0]["event"], 0);
     }
 

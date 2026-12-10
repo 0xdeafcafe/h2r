@@ -149,7 +149,8 @@ and whose `deca` count does not lost its decal before the switch.
 flags, event, object, view_model, locations, live_systems, entries}]}`: each
 live effect (`crates/extensions/agent/src/effect_systems.rs`, read from guest
 memory, no parameters). `locations` lists each location chain (`slot`, the
-node words in hex; a node with bit 15 set is flagged, `ffff` has no node),
+node words in hex; a node with bit 15 set is flagged, `ffff` has no node,
+and `name_id`, the string ID of the location's name that `0x178360` looks up on the object),
 `live_systems` the particle systems the effect holds (`system`, owning
 `event`, flag byte), and `entries` the current event's particle system
 entries: `particle_name`, `location` (the chain slot), `environment`
