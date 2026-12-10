@@ -143,6 +143,48 @@ event walk `0x17a380` skips (location out of range or unresolved, creation
 medium, null reference) never enters, so an effect whose `snd!` count rises
 and whose `deca` count does not lost its decal before the switch.
 
+## `world.effect_systems`
+
+`h2 agent world.effect_systems` returns `{at, effects: [{effect, tag, tag_name,
+flags, event, object, view_model, locations, live_systems, entries}]}`: each
+live effect (`crates/extensions/agent/src/effect_systems.rs`, read from guest
+memory, no parameters). `locations` lists each location chain (`slot`, the
+node words in hex; a node with bit 15 set is flagged, `ffff` has no node,
+and `name_id`, the string ID of the location's name that `0x178360` looks up on the object),
+`live_systems` the particle systems the effect holds (`system`, owning
+`event`, flag byte), and `entries` the current event's particle system
+entries: `particle_name`, `location` (the chain slot), `environment`
+(`+0xe`), `not_for_view` (`+0x10`), `view_filter` (`+0x12`) and how the
+location walk `0x178c80` filters that slot's chain (`locations`,
+`flagged_locations`, `accepted_locations`, `refused_locations`).
+`never_ticks` is true when no location is accepted or the environment is 3:
+the system exists but the walk never ticks it. Filter mode 1 takes the
+flagged locations (a view-model's), 3 every one, any other the unflagged.
+
+## `object.markers`
+
+`h2 agent object.markers '{"object":"e28a001b","name":"primary trigger"}'`
+reads what the marker lookup `0xb8d30` reads for an object
+(`crates/extensions/agent/src/object_markers.rs`; guest memory only,
+nothing is called or written). `object` is the full handle in hex, `name`
+optional text looked up in the map's strings. It returns:
+
+- `resolution`: each step of the owner resolver `b8ca0` (the object, its
+  definition and name, kind byte, flags, `parent`, `attached_to`, and `next`:
+  `parent` when the definition inherits, `attached_to` when an attached
+  weapon, equipment or garbage object hands the lookup to the object at
+  `+0x154`, else `self`), and `owner`, the object whose model is searched.
+- `model` and `render_model`: the definition's model tag and its render
+  model, with the map's paths.
+- `node_array`: the address, `readable`, and `region_bytes` (the object's
+  permutation byte for regions 0 to 7, the name filter's window).
+- `groups`: each marker group's `name_id`, `instances` and whether it
+  `matches` `name`; the matching ones carry `list` with each instance's
+  `region`, `permutation`, `node`, the object's permutation for that region
+  and `passes` (region `0xff`, or the permutation equal). No `name` lists
+  the groups with no instances. A model of `ffffffff` or no render model
+  carries a `note`: the lookup answers the object's root frame.
+
 ## `memory.tags`
 
 `h2 agent memory.tags` returns where the loaded map's tag memory sits in the

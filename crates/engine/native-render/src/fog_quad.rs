@@ -18,9 +18,6 @@
 
 /// Words of a combiner block (`D3DPIXELSHADERDEF`).
 pub const WORDS: usize = 60;
-/// The block's word for the final combiner's constant 0
-/// (`PSFinalCombinerConstant0`).
-pub const FINAL_CONSTANT0: usize = 43;
 
 /// One fan to draw.
 #[derive(Clone, Debug, PartialEq)]
@@ -77,18 +74,6 @@ impl FogQuadDraw {
             z: p[0][2],
             w: p[0][3],
         })
-    }
-
-    /// What the quad lays over a pixel it covers, the sky's at the clear
-    /// depth among them: its colour, the final combiner's constant 0
-    /// (`engine::planar_fog::combiner`, `A = c0`, `B = 1`, `G = c0.a`),
-    /// added over the target times one less its alpha ([`blend`]).
-    /// Premultiplied rgb and alpha, 0 to 1 (the 3D sky's bodies take it,
-    /// `sky_bodies::fog_over_sky`).
-    pub fn sky_fog(&self) -> [f32; 4] {
-        let c = self.combiner[FINAL_CONSTANT0];
-        let ch = |shift: u32| ((c >> shift) & 0xff) as f32 / 255.0;
-        [ch(16), ch(8), ch(0), ch(24)]
     }
 
     /// Whether the quad covers no pixel.
@@ -510,20 +495,6 @@ fn fs_main(@builtin(position) at: vec4f) -> @location(0) vec4f {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    /// What the quad lays over the sky is its final combiner's constant 0,
-    /// ARGB, as rgb and alpha; the word is the definition's
-    /// `final_constant0`.
-    #[test]
-    fn the_quad_lays_its_constant_over_the_sky() {
-        let def = shaders::psh::PixelShaderDef { final_constant0: 0x7340_3020, ..Default::default() };
-        let b = def.to_bytes();
-        let combiner: [u32; WORDS] = std::array::from_fn(|i| u32::from_le_bytes([b[4 * i], b[4 * i + 1], b[4 * i + 2], b[4 * i + 3]]));
-        assert_eq!(combiner[FINAL_CONSTANT0], 0x7340_3020);
-        let p = [[0.0, 0.0, 0.5, 9.0], [0.0, 480.0, 0.5, 9.0], [640.0, 480.0, 0.5, 9.0], [640.0, 0.0, 0.5, 9.0]];
-        let quad = FogQuadDraw::from_fan(combiner, p).unwrap();
-        assert_eq!(quad.sky_fog(), [64.0 / 255.0, 48.0 / 255.0, 32.0 / 255.0, 115.0 / 255.0]);
-    }
 
     #[test]
     fn the_other_fan_is_a_strip_with_its_coordinates() {

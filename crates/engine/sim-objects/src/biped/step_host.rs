@@ -74,10 +74,6 @@ pub const WALK_SPEED: f32 = 3.0;
 /// as none.
 const NO_ROOT_MOTION: f32 = 1e-6;
 
-/// `[45dc6c]`: a frame's seconds (1/30), the sampler's step and the one
-/// speed that makes its answer a displacement per animation frame.
-const SECONDS_PER_FRAME: u32 = 0x0045_dc6c;
-
 /// The biped part's flag bit the unit's airborne state is (the animation
 /// reads it; [`Motion::unit_airborne`]).
 const UNIT_AIRBORNE: u8 = 1 << 2;
@@ -89,8 +85,8 @@ const SECONDARY_WEIGHT: usize = 0x80;
 
 /// `object`'s root motion for this tick, read from the animation Halo 2's
 /// own update left playing: the primary and secondary channels of the
-/// animation block that play ([`Channel::plays`]), each sampled by `1cbfd0`
-/// at its current frame and blended by the manager's secondary weight (the
+/// animation block that play ([`Channel::plays`]), each sampled by `1c6d00`
+/// (the movement data at its current frame) and blended by the manager's secondary weight (the
 /// primary `1 - w`, the secondary `w`), so a walk-to-run or strafe blend
 /// moves the biped as the pose does. A lone playing channel carries the whole
 /// motion, and so does a pair whose weights are both zero. The third channel
@@ -101,10 +97,6 @@ const SECONDARY_WEIGHT: usize = 0x80;
 pub async fn animation_root_motion<H: BipedHost + ?Sized>(host: &mut H, object: u32) -> Option<[f32; 3]> {
     use crate::anim_channels::{Channel, block};
     let offset = usize::try_from(core(host, object, ObjectCore::ANIMATION_MANAGER)).ok()?;
-    let frame_seconds = host.read32(SECONDS_PER_FRAME);
-    if frame_seconds == 0 {
-        return None;
-    }
     let secondary = {
         let w = f32::from_bits(host.rec(object).body_u32(offset + SECONDARY_WEIGHT));
         if w.is_nan() { 0.0 } else { w.clamp(0.0, 1.0) }
@@ -114,15 +106,11 @@ pub async fn animation_root_motion<H: BipedHost + ?Sized>(host: &mut H, object: 
     let mut sampled = Vec::with_capacity(2);
     for (index, weight) in [(0, 1.0 - secondary), (1, secondary)] {
         let channel = Channel(offset + block::CHANNELS[index]);
-        let (clip, frame) = {
-            let r = host.rec(object);
-            if !channel.plays(r) {
-                continue;
-            }
-            (r.body_u32(channel.0 + 4), f32::from_bits(r.body_u32(channel.0 + 0x1c)))
-        };
-        let time = (frame * f32::from_bits(frame_seconds)).to_bits();
-        let Some(v) = host.root_sample(manager, clip, time, frame_seconds).await else { continue };
+        if !channel.plays(host.rec(object)) {
+            continue;
+        }
+        let address = manager.wrapping_add(block::CHANNELS[index] as u32);
+        let Some(v) = host.root_sample(address).await else { continue };
         sampled.push((v.map(f32::from_bits), weight));
         total += weight;
     }
@@ -595,6 +583,7 @@ pub async fn finish<H: BipedHost>(host: &mut H, object: u32, prepared: &Prepared
     }
     let mut velocity = after.velocity;
     if after.placed {
+        forget_slide(object);
         // The step moved the biped through the structure itself: it is
         // placed where the step left it, and no pill slides.
         set_core(host, object, ObjectCore::POSITION, after.position);
@@ -621,6 +610,16 @@ pub async fn finish<H: BipedHost>(host: &mut H, object: u32, prepared: &Prepared
                 velocity = sub(velocity, scale(hit.normal, into));
             }
         }
+        note_slide(
+            object,
+            Slide {
+                delta,
+                travelled,
+                hits: moved.hits.iter().map(|h| (h.normal, h.fraction)).collect(),
+                velocity_in: after.velocity,
+                velocity_out: velocity,
+            },
+        );
         let up = after.up;
         let lands = moved.hits.iter().any(|h| dot(h.normal, up) >= FLOOR);
         let fall = -dot(after.velocity, up);
@@ -768,6 +767,53 @@ pub fn take_stepped_at(object: u32) -> Option<([f32; 3], Option<[f32; 3]>)> {
         s.retain(|(o, ..)| *o != object);
         had
     })
+}
+
+/// The move the pill made in a stepped biped's last tick: what the step
+/// asked ([`Slide::delta`], `velocity / 30`), what the pill travelled, each
+/// surface it met (its normal and the fraction of the move at which it met
+/// it), and the velocity the step left and the one the move left of it. A
+/// biped whose `travelled` is short of `delta` with a wall in `hits` was
+/// stopped by that wall; one with no hits and no travel was not moved at
+/// all. Read by `probe.move`.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Slide {
+    pub delta: [f32; 3],
+    pub travelled: [f32; 3],
+    pub hits: Vec<([f32; 3], f32)>,
+    pub velocity_in: [f32; 3],
+    pub velocity_out: [f32; 3],
+}
+
+#[cfg(not(test))]
+static SLIDES: std::sync::Mutex<Vec<(u32, Slide)>> = std::sync::Mutex::new(Vec::new());
+
+fn with_slides<R>(f: impl FnOnce(&mut Vec<(u32, Slide)>) -> R) -> R {
+    #[cfg(not(test))]
+    {
+        f(&mut SLIDES.lock().unwrap_or_else(|e| e.into_inner()))
+    }
+    #[cfg(test)]
+    {
+        thread_local!(static LOCAL: std::cell::RefCell<Vec<(u32, Slide)>> = const { std::cell::RefCell::new(Vec::new()) });
+        LOCAL.with(|s| f(&mut s.borrow_mut()))
+    }
+}
+
+fn note_slide(object: u32, slide: Slide) {
+    with_slides(|s| {
+        s.retain(|(o, _)| *o != object);
+        s.push((object, slide));
+    });
+}
+
+fn forget_slide(object: u32) {
+    with_slides(|s| s.retain(|(o, _)| *o != object));
+}
+
+/// `object`'s last slide, when its registered step moved it by the pill.
+pub fn last_slide(object: u32) -> Option<Slide> {
+    with_slides(|s| s.iter().find(|(o, _)| *o == object).map(|(_, v)| v.clone()))
 }
 
 /// The most the world may lift a stepped biped between its ticks for the
@@ -1163,7 +1209,6 @@ mod tests {
     fn playing(frame: f32) -> (Fake, u32) {
         let (mut f, o) = standing(0.0);
         set_core(&mut f, o, ObjectCore::ANIMATION_MANAGER, 0x300);
-        f.write32(SECONDS_PER_FRAME, (1.0f32 / 30.0).to_bits());
         let r = f.rec_mut(o);
         r.set_body_u32(0x300, 0x1234_0001);
         r.set_body_u32(0x304, 0x0003_0002);
@@ -1179,10 +1224,7 @@ mod tests {
         let m = block_on(animation_root_motion(&mut f, o)).expect("a clip plays");
         assert_eq!(m, [0.05, 0.0, 0.0]);
         let call = f.sampled[0];
-        assert_eq!(call[0], f.body_addr(o) + 0x300);
-        assert_eq!(call[1], 0x0003_0002);
-        near(f32::from_bits(call[2]), 0.5, 1e-6);
-        assert_eq!(call[3], (1.0f32 / 30.0).to_bits());
+        assert_eq!(call, [f.body_addr(o) + 0x300, 0x0003_0002]);
         // The tick's root motion is the sample, not the stick's walk.
         f.root = None;
         set_unit(&mut f, o, UnitPart::THROTTLE, [1.0, 0.0, 0.0]);
@@ -1365,6 +1407,32 @@ mod tests {
             let v = core(&f, o, ObjectCore::VELOCITY);
             assert!(v[2].abs() < 1e-3, "tick {tick}: vertical velocity {}", v[2]);
         }
+    }
+
+    #[test]
+    fn a_walk_over_two_ticks_keeps_its_velocity_moves_the_position_and_is_reported_as_a_slide() {
+        // The step accelerates 0.15 a tick toward a walk, as the Halo 3
+        // ground step does from rest; tick 2 must read what tick 1 left.
+        let (mut f, o) = standing(pill::SKIN);
+        f.boxes = Some(vec![([-50.0, -50.0, -1.0], [50.0, 50.0, 0.0])]);
+        let mut seen = Vec::new();
+        for _ in 0..2 {
+            let prepared = block_on(prepare(&mut f, o)).unwrap();
+            let before = motion(&f, o, &prepared);
+            seen.push(before.velocity);
+            let velocity = [0.0, before.velocity[1] + 0.15, -0.24];
+            let after = Motion { velocity, ground_normal: Some([0.0, 0.0, 1.0]), ..before };
+            block_on(finish(&mut f, o, &prepared, &before, &after));
+        }
+        assert_eq!(seen[0], [0.0; 3]);
+        near(seen[1][1], 0.15, 1e-3);
+        let slide = last_slide(o).expect("the pill moved the biped");
+        near(slide.velocity_in[1], 0.30, 1e-3);
+        near(slide.velocity_out[1], 0.30, 1e-3);
+        near(slide.delta[1], 0.01, 1e-4);
+        assert!(slide.hits.iter().all(|(n, _)| n[2] > 0.9), "only the floor was met: {:?}", slide.hits);
+        let p = core(&f, o, ObjectCore::POSITION);
+        near(p[1], 0.15 / 30.0 + 0.30 / 30.0, 1e-3);
     }
 
     #[test]
