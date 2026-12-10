@@ -1187,14 +1187,15 @@ fn intern(name: &str) -> &'static str {
 /// (a Halo 2 level's, or a Halo 1 level's after the BSP conversion) finds
 /// its own element or its parent's, and the response word and the `foot`
 /// effect ([`projectile_foot_kinds`]) come from the same element. No
-/// "most common response" stands in for a material.
+/// "most common response" stands in for a material. A Halo 1 block may end
+/// before the last of [`MATERIALS`]; a material past its end has no element.
 pub fn responses_by_h2_material(
     all: &[Response],
     materials: &[String],
 ) -> Result<Vec<(&'static str, i16, Response)>> {
-    if all.len() != MATERIALS.len() {
+    if all.len() > MATERIALS.len() {
         return Err(Error::Invalid(format!(
-            "{} material responses, not {}",
+            "{} material responses, more than Halo 1's {}",
             all.len(),
             MATERIALS.len()
         )));
@@ -1205,8 +1206,11 @@ pub fn responses_by_h2_material(
         .ok_or_else(|| Error::Invalid(format!("the base has no global material {DEFAULT_MATERIAL}")))?;
     let mut out = Vec::new();
     let mut put = |name: &str, index: usize| {
-        if let Some(h1) = h1_material_for(name) {
-            out.push((intern(name), index as i16, all[h1]));
+        // A block shorter than Halo 1's material list (the disc's
+        // sentinel beam has 31, teleport ring 32) has no row for the
+        // later materials: those get no element and take their parent's.
+        if let Some(r) = h1_material_for(name).and_then(|h1| all.get(h1)) {
+            out.push((intern(name), index as i16, *r));
         }
     };
     put(DEFAULT_MATERIAL, default);
@@ -1500,6 +1504,23 @@ mod material_map_tests {
         assert_eq!(h1_of("tough_organic_wood"), "wood");
         assert_eq!(h1_of("liquid_thin_water"), "water");
         assert_eq!(h1_of(DEFAULT_MATERIAL), "stone");
+    }
+
+    /// The disc's sentinel beam carries 31 responses and the teleport ring
+    /// 32: a material past the block's end has no element, the rest keep
+    /// theirs, and the build goes on.
+    #[test]
+    fn a_short_response_block_leaves_out_the_materials_past_its_end() {
+        let materials: Vec<String> = ["default_material", "hard_terrain_stone", "hard_metal_solid_cov_hunter", "hard_terrain_ice"]
+            .iter()
+            .map(|s| s.to_string())
+            .collect();
+        let short: Vec<Response> = all().into_iter().take(31).collect();
+        let list = responses_by_h2_material(&short, &materials).unwrap();
+        let got: Vec<_> = list.iter().map(|(n, i, _)| (*n, *i)).collect();
+        assert_eq!(got, vec![("default_material", 0), ("hard_terrain_stone", 1)]);
+        let long: Vec<Response> = all().into_iter().chain(all().into_iter().take(1)).collect();
+        assert!(responses_by_h2_material(&long, &materials).is_err());
     }
 
     #[test]
