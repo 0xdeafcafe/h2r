@@ -770,7 +770,7 @@ the editor camera and its lens, 70 degrees by default, `view.camera
 
 | Mark | Drawn | Depth |
 |---|---|---|
-| Placement markers and volumes (spawns, netgame flags, objects' glyphs, trigger and kill volumes) | the game, as an `editor.marks` entry ([The placements' markers are the game's](#the-placements-markers-are-the-games)). Only where the game does not (no paired game, an older game, a host without a window) the Draft's gameplay batches for the picture's camera (`Projected::batches`), projected to screen triangles and lines on the CPU and drawn through the draw list (`picture_marks::project_batches`): the same marks, clusters and counts as Studio's own frame | the game's: over the level, as the gizmo is. The fallback: a glyph whose centre, a fill's corners and a 12-point piece of wire the level stands in front of are left out (`picture_depth::Depth`) |
+| Placement markers and volumes (spawns, netgame flags, objects' glyphs, trigger and kill volumes) | the game, as an `editor.marks` entry ([The placements' markers are the game's](#the-placements-markers-are-the-games)). Only where the game does not (no paired game, an older game, a host without a window) the Draft's gameplay batches for the picture's camera (`Projected::batches`), projected to screen triangles and lines on the CPU and drawn through the draw list (`picture_marks::project_batches`): the same marks, clusters and counts as Studio's own frame | the game's: depth-tested against the scene, wires faded behind it. The fallback: a glyph whose centre, a fill's corners and a 12-point piece of wire the level stands in front of are left out (`picture_depth::Depth`) |
 | Placement captions | the Draft's (`mirror::label_sources`), made on the CPU (`viewport::picture_marks`): the selection's, map annotations' and the one under the pointer only, unless the View menu asks for all labels (`mirror::update_picture_labels`) | hidden where the level stands in front of the placement (`picture_depth::Depth`) |
 | The layer overlays: the live link's players and paths, cinematics, decals, readiness, spots, encounters, game setup, the place tools | with the picture's camera (`ViewportView::draw`) | none: over the picture |
 | Block-out's grid and the built structure's edges | `blockout::overlay`, line pairs through the draw list | none: over the picture |
@@ -795,8 +795,11 @@ leaves them in `Published` each frame; `play::presence` puts them in the
 ([agent-api-edit.md](../../extensions/agent/agent-api-edit.md#the-placements-mark))
 before the gizmo, with the geometry the first time and the revision alone
 after, until the game answers that it holds it. The game draws them in world
-space with each frame's camera, in the same present as the level: they
-cannot lag or swim against the picture, and a camera move sends nothing.
+space in the native renderer's frame graph, in the marker stage after the
+post passes and before the HUD (`frame_graph/markers.rs`,
+`markers::Editor`), with each drawn view's camera and against the scene's
+W-buffer: they cannot lag or swim against the picture, the level hides them,
+and a camera move sends nothing.
 
 ```
  viewport: pack_selection ─> Placed {rev, geometry} ─> Published
@@ -818,12 +821,15 @@ The overlay above is the panel's again when:
 | no paired game, or the game is not on this level | no `editor.marks` set is sent |
 | the Selection overlay is off | the set is not sent |
 | the host has no window, or draws no marks | the reply is `drawn: false` with a reason other than waiting |
+| the native renderer is off | the frame graph does not run: the game's window draws them over the picture with no depth (the reply is still drawn), so they show through the level |
 | the game refuses the set (an older game that does not know `placements`) | `placements_off`: no markers are sent again to this game, and the set goes again without them |
 
 The game draws the whole level's markers at their full look, so the far
-tiers of the Draft (the counted clusters and dots) are the overlay's only. The
-game's pass has no scene depth: a marker behind the level shows at full
-strength, as the gizmo does.
+tiers of the Draft (the counted clusters and dots) are the overlay's only. A
+wire is one pixel wide in the frame graph (the Draft's widths are the
+overlay's), and fades to a third behind the level; faces and glyphs are
+hidden by it. Glyphs and wires meet the depth a little towards the eye
+(`markers::EDITOR_DEPTH_BIAS`). The gizmo stays over everything.
 
 **Depth.** The fallback's: the level's own triangles (the Structure layer, `Session::world`)
 are rasterised on the CPU from the picture's camera into a buffer 320

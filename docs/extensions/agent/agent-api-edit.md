@@ -677,14 +677,25 @@ game that does not know the key
 (`crates/extensions/agent-proto/src/editor.rs`, `PlacementGeometry::check`;
 `crates/extensions/agent/src/editor/scene.rs`, `Placed`).
 
-The frame carries the geometry (`MarkFrame::placed`); the wires are line groups
-and the fills and glyphs `ImageMarks::tris`
-([Drawing world-space lines](#drawing-world-space-lines-over-the-frame)). The
-window draws the fills, then the lines, then the glyphs, in the same
-pass and present as the rest, with each view's camera, so on in-between frames
-they follow the picture. Like the gizmo, they are not depth-tested: the
-window's pass has no scene depth, so a marker behind the level draws at full
-strength.
+The frame carries the geometry (`MarkFrame::placed`). The render owner hands
+it to the native renderer's frame graph as `native_render::markers::Editor`
+for the lease (`editor_glue::capture`, converted once a revision), and the
+marker stage draws it in each game view with the camera that view is drawn
+with (a display frame's blended camera too), after the post passes and before
+the HUD, against the scene's W-buffer
+(`crates/engine/native-render/src/frame_graph/markers.rs`,
+`crates/engine/native-render/src/markers.rs`). Faces and glyphs are hidden
+behind the level; a wire behind it draws at a third of its alpha (the marker
+X-ray look); all meet the depth `EDITOR_DEPTH_BIAS` towards the eye, and a
+glyph grows with the eye's distance as above. A wire is one pixel wide there.
+The gizmo and the selection's marks stay over everything.
+
+While the stage draws them (`editor_drawn_recently`) the window's pass leaves
+them out, so none is drawn twice. With the native renderer off, or before the
+stage has drawn, the window draws them instead: the wires are line groups and
+the fills and glyphs `ImageMarks::tris`
+([Drawing world-space lines](#drawing-world-space-lines-over-the-frame)), with
+the view's camera and no depth test, so a marker behind the level shows.
 
 Each genuine guest image captured while a mark lease is active carries
 the bounds sampled from the guest state that renders it, along with
