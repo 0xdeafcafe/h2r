@@ -6,13 +6,14 @@
 //! skeleton: `h2 tags extract`) or an imported level: a Halo 1 one (its
 //! entry under `<store>/halo1/levels/`, `h2 import halo1`) or a Halo 3 one
 //! (`<store>/halo3/levels/`, `h2 import halo3`; docs/games/h3/scenario.md).
-//! The pair is built from the store's loose tags with no retail map under
-//! it:
+//! A retail Halo 2 level is laid onto its own map; an imported level is built
+//! from the store's loose tags with no retail map under it:
 //!
 //! ```text
 //! TagRepo (or the level's view: Halo 2's shared map's variants, then its own)
 //!   -> SandboxSource (the swaps) -> closure
-//!   -> to_tag_set -> per-build parts (sound gestalt, locale table, sky scale)
+//!   -> imported: to_tag_set; retail: onto_edited on the disc's map
+//!   -> per-build parts (sound gestalt, locale table, sky scale)
 //!   -> TagSet::build -> split -> <images>/<LevelId>.{img,extents,entry}
 //! ```
 //!
@@ -74,7 +75,7 @@ pub use vfs::level_map::NATIVE;
 
 /// The version of this build's own steps (the swaps, the per-build parts):
 /// part of every built image's id.
-pub const SANDBOX_BUILD_VERSION: u32 = 8;
+pub const SANDBOX_BUILD_VERSION: u32 = 9;
 /// Extension of an image's entry.
 pub const ENTRY_EXT: &str = "entry";
 
@@ -557,6 +558,41 @@ pub fn file_size_limit(level: &LevelRef) -> Option<u64> {
         .then_some(u64::from(map::writer::NATIVE_CAMPAIGN_FILE_LIMIT))
 }
 
+/// The variants a level of another game reads of `game`'s own tags (the
+/// keys under its prefix), where its entry names none
+/// (docs/games/h1/asset-store.md, "Build on load").
+///
+/// A key's main file is the first import's copy, and a level that converts
+/// it differently (each Halo 3 level's animation graphs, HUDs and
+/// materials) names its own variant in its entry. A level of another game
+/// (a Halo 1 level under the Halo 3 sandbox, a retail Halo 2 level) names
+/// none of them, and its build would read the first import's copy of every
+/// tag the sandbox places: a copy the importer has long since replaced in
+/// every level of the game (the Spartan's one-resource graph the animation
+/// cache cannot hold, a HUD laid out before the frame's scale).
+///
+/// The variants are one level's, whole: a variant's tags (a model's
+/// shaders) resolve in the level that converted it, at its variants or the
+/// main files, and not necessarily in another's. The level is the one that
+/// names the most keys under the prefix (the most complete conversion),
+/// then the first stem. A key it does not name is read at its main file, as
+/// that level reads it. `own` (the level's variants) wins.
+pub fn foreign_variants(
+    store: &Path,
+    game: h1_store::key::Game,
+    own: &BTreeMap<TagKey, String>,
+) -> BTreeMap<TagKey, String> {
+    let prefix = game.prefix();
+    let named = |e: &h1_store::LevelEntry| e.variants.keys().filter(|k| k.path.starts_with(prefix)).count();
+    let best = h1_store::LevelEntry::list_in(game, store)
+        .into_iter()
+        .max_by(|a, b| named(a).cmp(&named(b)).then_with(|| b.stem.cmp(&a.stem)));
+    best.into_iter()
+        .flat_map(|e| e.variants)
+        .filter(|(k, _)| k.path.starts_with(prefix) && !own.contains_key(k))
+        .collect()
+}
+
 /// Build `level` under sandbox `target` of `set` from the store's tags.
 /// The map is not kept: [`assemble_sandbox`] keeps it as an image.
 pub fn build_file(
@@ -566,12 +602,21 @@ pub fn build_file(
     target: &str,
 ) -> Result<BuiltFile, String> {
     let fail = |e: &dyn std::fmt::Display| format!("level {} under sandbox {target}: {e}", level.stem);
-    let mut repo = if level.halo1.is_some() {
-        TagRepo::open(store)
-    } else {
-        TagRepo::for_map(store, &level.stem)
+    let open = || {
+        if level.halo1.is_some() {
+            TagRepo::open(store)
+        } else {
+            TagRepo::for_map(store, &level.stem)
+        }
+    };
+    let mut repo = open().map_err(|e| fail(&e))?;
+    // A retail Halo 2 level is laid onto its own map when the store holds
+    // it (module docs): its lossy tags stay the disc's bytes.
+    let skeleton = level.halo1.is_none() && repo.has_skeleton(&level.stem);
+    let mut retail = Vec::new();
+    if skeleton {
+        repo.reassemble(&level.stem, &mut retail).map_err(|e| fail(&e))?;
     }
-    .map_err(|e| fail(&e))?;
     let strings = repo.strings().map_err(|e| fail(&e))?;
     let opts = BuildOptions {
         cache_type: level.cache_type,
@@ -592,9 +637,17 @@ pub fn build_file(
             roots.push(picture);
         }
     }
-    let variants = level.variants.clone();
+    let mut variants = level.variants.clone();
+    let games = set.games_of(&Mix::parse(target).map_err(|e| fail(&e))?);
+    let mut foreign = 0;
+    for game in games.into_iter().filter(|g| level.game != Some(*g)) {
+        for (k, v) in foreign_variants(store, game, &variants) {
+            variants.insert(k, v);
+            foreign += 1;
+        }
+    }
     let mut view;
-    let inner: &mut dyn TagSource = if level.halo1.is_some() {
+    let inner: &mut dyn TagSource = if level.halo1.is_some() || foreign > 0 {
         view = h1_store::View::new(&mut repo, &variants);
         &mut view
     } else {
@@ -608,17 +661,45 @@ pub fn build_file(
         level.globals.clone(),
     )
     .map_err(|e| fail(&e))?;
-    let (mut tagset, report, closure) = from_source(&mut src, &roots, &opts).map_err(|e| fail(&e))?;
+    let (mut tagset, tags_built, closure_tags) = if skeleton {
+        // The plain tags, to tell which the swaps changed.
+        let mut plain = open().map_err(|e| fail(&e))?;
+        let map = map::Map::from_reader(std::io::Cursor::new(retail)).map_err(|e| fail(&e))?;
+        let (set, done) = tag_repo_build::build::onto_edited(
+            tags::schema::Schema::builtin(),
+            map,
+            &mut plain,
+            &mut src,
+            &roots,
+        )
+        .map_err(|e| fail(&e))?;
+        let tags = done.closure.tags.len();
+        (set, tags, done.closure.tags)
+    } else {
+        let (set, report, closure) = from_source(&mut src, &roots, &opts).map_err(|e| fail(&e))?;
+        if level.halo1.is_none() {
+            refuse_lossy(&closure.tags).map_err(|e| fail(&e))?;
+        }
+        (set, report.tags, closure.tags)
+    };
     tagset.file_size_limit = file_size_limit(level);
-    let parts = settle(&mut tagset, &closure.tags, &mut src).map_err(|e| fail(&e))?;
+    let parts = settle(&mut tagset, &closure_tags, &mut src).map_err(|e| fail(&e))?;
     let (mut bytes, mut layout) = tagset.build().map_err(|e| fail(&e))?;
     if let Some((locales, index, blob)) = &parts.locales {
         let globals = tagset.globals;
-        let Some(TagPayload::Built(block)) = tagset.tag_mut(globals).map(|t| &mut t.payload)
-        else {
-            return Err(fail(&"the globals are not built"));
-        };
-        locales.patch_matg(block, layout.raw[index.0], layout.raw[blob.0]);
+        match tagset.tag_mut(globals).map(|t| &mut t.payload) {
+            Some(TagPayload::Built(block)) => {
+                locales.patch_matg(block, layout.raw[index.0], layout.raw[blob.0]);
+            }
+            // A retail level's globals stay where the disc has them: the
+            // descriptor is written into their bytes.
+            Some(TagPayload::Pinned { bytes, .. }) => {
+                let mut block = Block::new(std::mem::take(bytes));
+                locales.patch_matg(&mut block, layout.raw[index.0], layout.raw[blob.0]);
+                *bytes = block.bytes;
+            }
+            _ => return Err(fail(&"the globals are neither built nor pinned")),
+        }
         let first = layout.raw.clone();
         (bytes, layout) = tagset.build().map_err(|e| fail(&e))?;
         if first != layout.raw {
@@ -639,13 +720,13 @@ pub fn build_file(
         .map(|(&at, r)| (u64::from(at), r.bytes.len() as u64))
         .collect();
     let applied = src.applied().clone();
-    let formats = tag_repo_build::build::format_table(&tagset, &closure.tags);
+    let formats = tag_repo_build::build::format_table(&tagset, &closure_tags);
     let homes = home_table(&tagset, src.steps());
     Ok(BuiltFile {
         bytes,
         raw,
         memory: layout.memory_size,
-        tags: report.tags,
+        tags: tags_built,
         applied,
         sounds: parts.sounds,
         strings: parts.strings,
@@ -653,6 +734,37 @@ pub fn build_file(
         formats,
         homes,
     })
+}
+
+/// A level built from the store's tags with no retail map under it (a Halo 1
+/// or Halo 3 level, or a retail Halo 2 level whose store holds no skeleton)
+/// must hold every tag it reaches exactly. The store holds every `scnr`,
+/// most `sbsp` and `ltmp` and a few more with losses (blocks left empty,
+/// bytes no array reaches; docs/formats/tags/tag-repo.md, "Open"), and a BSP
+/// built without its collision block gives the game a null structure BSP
+/// pointer at the first location. Such a level is refused by name instead.
+/// A retail Halo 2 level with a skeleton is laid onto its own map
+/// (`tag_repo_build::build::onto_edited`) and never comes here: its lossy
+/// tags stay the disc's bytes.
+pub(crate) fn refuse_lossy(tags: &[LooseTag]) -> Result<(), String> {
+    let lossy: Vec<String> = tags
+        .iter()
+        .filter_map(|t| {
+            let tr = t.tree().filter(|tr| !tr.losses.is_empty())?;
+            Some(format!("{} ({})", t.key, tr.losses.join("; ")))
+        })
+        .collect();
+    if lossy.is_empty() {
+        return Ok(());
+    }
+    let shown: Vec<&str> = lossy.iter().take(4).map(String::as_str).collect();
+    Err(format!(
+        "{} of its tags are not held exactly in the store, so the map cannot be rebuilt from \
+         them without a retail map under it: {}{}",
+        lossy.len(),
+        shown.join(", "),
+        if lossy.len() > shown.len() { ", ..." } else { "" }
+    ))
 }
 
 /// What [`settle`] made.

@@ -545,6 +545,98 @@ pub fn merge_damage_table(matg: &mut Tree, sheet: &Tree) -> Result<usize, String
     Ok(from.len())
 }
 
+/// The extension's grenade block (`h3_grenades`, slots 2 and 3), its
+/// element size and the offsets of an element's three references (the
+/// throwing effect, the pickup equipment, the projectile).
+pub const H3_GRENADES: u32 = 0x2f4;
+pub const H3_GRENADE_SIZE: usize = 0x1c;
+pub const H3_GRENADE_REFS: [usize; 3] = [0x4, 0xc, 0x14];
+
+/// Where the globals' engine extension starts (`matg.txt`: a retail `matg`
+/// ends here; the signature word is the first word of the extension).
+pub const EXTENSION: usize = 0x284;
+
+/// Copies the extension area of the player globals sheet (`sheet`,
+/// `h3_convert::player_globals`) into the build's globals `matg`, and gives
+/// the globals the sheet's format: the player information, the falling
+/// damage effects, the grenade slots past Halo 2's and the biped movement
+/// table a registered movement step reads from the match's globals
+/// (docs/games/h3/bipeds.md, "The engine host"). The sheet's own blocks
+/// come with it. Returns the bytes of extension copied; an error when the
+/// sheet has no extension, is in Halo 2's format, or holds a field this
+/// copy does not move.
+pub fn copy_extension(matg: &mut Tree, sheet: &Tree) -> Result<usize, String> {
+    let nodes = matg.nodes.len();
+    let done = copy_extension_in(matg, sheet);
+    if done.is_err() {
+        // Nothing of a refused copy stays: its blocks are the last nodes.
+        matg.nodes.truncate(nodes);
+    }
+    done
+}
+
+fn copy_extension_in(matg: &mut Tree, sheet: &Tree) -> Result<usize, String> {
+    let from = sheet.nodes.first().ok_or("the sheet has no root")?;
+    let end = from.bytes.len();
+    if end <= EXTENSION + 4 || from.bytes[EXTENSION..EXTENSION + 4] != tags::defs::EXTENSION_SIGNATURE.to_le_bytes() {
+        return Err(format!("the sheet has no extension area (its root is {end:#x} bytes, no signature at {EXTENSION:#x})"));
+    }
+    if sheet.format == tags::repo::TagFormat::Halo2 {
+        return Err("the sheet is in Halo 2's format: it has no other game's numbers to give".into());
+    }
+    if matg.nodes.is_empty() {
+        return Err("the globals have no root".into());
+    }
+    // The sheet's blocks of the extension, onto the build's nodes.
+    let mut mapped: Vec<(u32, Value)> = Vec::new();
+    let mut seen = std::collections::BTreeMap::new();
+    for (at, v) in from.fields.iter().filter(|(at, _)| *at as usize >= EXTENSION) {
+        let value = match v {
+            Value::Ref(k) => Value::Ref(k.clone()),
+            Value::Block(c) => Value::Block(import(matg, sheet, *c as usize, &mut seen)? as u32),
+            other => return Err(format!("the extension holds {other:?} at {at:#x}, which is not copied")),
+        };
+        mapped.push((*at, value));
+    }
+    let root = &mut matg.nodes[0];
+    if root.bytes.len() < end {
+        root.bytes.resize(end, 0);
+        root.size = end as u32;
+    }
+    root.bytes[EXTENSION..end].copy_from_slice(&from.bytes[EXTENSION..end]);
+    root.fields.retain(|(at, _)| (*at as usize) < EXTENSION);
+    root.fields.extend(mapped);
+    root.fields.sort_by_key(|f| f.0);
+    matg.format = sheet.format;
+    Ok(end - EXTENSION)
+}
+
+/// Node `at` of `sheet` and the blocks below it, appended to `into`; the
+/// new node's index. A raw resource or data a node names is an error: the
+/// copy moves none.
+fn import(
+    into: &mut Tree,
+    sheet: &Tree,
+    at: usize,
+    seen: &mut std::collections::BTreeMap<usize, usize>,
+) -> Result<usize, String> {
+    if let Some(n) = seen.get(&at) {
+        return Ok(*n);
+    }
+    let mut node = sheet.nodes.get(at).ok_or_else(|| format!("the sheet's node {at} is missing"))?.clone();
+    for (off, v) in &mut node.fields {
+        match v {
+            Value::Ref(_) => {}
+            Value::Block(c) => *c = import(into, sheet, *c as usize, seen)? as u32,
+            other => return Err(format!("a node of the extension holds {other:?} at {off:#x}, which is not copied")),
+        }
+    }
+    let n = into.nodes.len();
+    into.nodes.push(node);
+    seen.insert(at, n);
+    Ok(n)
+}
+
 fn tree_count(tree: &Tree, node: usize) -> u32 {
     tree.nodes.get(node).map_or(0, |n| n.count)
 }

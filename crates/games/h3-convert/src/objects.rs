@@ -1031,6 +1031,7 @@ pub fn convert_object_with<R: Read + Seek>(
     // The device's sounds and effects, converted as an item's are; each
     // slot's converted key, in the order of the references.
     let mut device_tags = Vec::new();
+    let mut device_materials = BTreeSet::new();
     let mut device_slots: Vec<(devices::Reference, FourCC, TagKey)> = Vec::new();
     if let Some(d) = &device {
         let refs: Vec<devices::Reference> = d.layer().references.iter().copied().filter(|r| r.convertible()).collect();
@@ -1039,6 +1040,7 @@ pub fn convert_object_with<R: Read + Seek>(
             let c = crate::arsenal::convert_refs(set, prefix, halo2, sounds, &source, &wanted);
             losses.extend(c.losses);
             device_tags = c.tags;
+            device_materials = c.materials;
             for (r, k) in refs.iter().zip(c.keys) {
                 if let Some(k) = k {
                     device_slots.push((*r, k.group, k));
@@ -1199,7 +1201,8 @@ pub fn convert_object_with<R: Read + Seek>(
         tags.push(Out { key, root, raw: Vec::new(), refs: Refs::new() });
     }
     tags.extend(graph);
-    let materials = m.materials.iter().map(|x| x.key.clone()).collect();
+    let mut materials: BTreeSet<TagKey> = m.materials.iter().map(|x| x.key.clone()).collect();
+    materials.extend(device_materials);
     tags.push(mode);
     Ok(Object { key, tags, materials, losses })
 }

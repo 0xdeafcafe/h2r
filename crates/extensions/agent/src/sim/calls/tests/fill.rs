@@ -42,6 +42,9 @@ fn fill(w: World, callee: impl FnMut(&GuestCall, &mut dyn GuestMemory) -> Regs) 
 fn room(w: &mut World) {
     // The scenario root's other blocks are empty.
     w.g.map(0x8100_0000, 0x1000);
+    // The game globals pointer is static data in a real game; zero until the
+    // engine's globals exist, so no netgame state.
+    w.g.map(engine::game_shared::GAME, 4);
 }
 
 #[test]
@@ -102,7 +105,7 @@ fn netgame_world() -> (World, u32) {
         g.put_u32(NETGAME_RECORDS + i * NETGAME_STRIDE + 0x58, u32::from_be_bytes(*b"itmc"))
             .put_u32(NETGAME_RECORDS + i * NETGAME_STRIDE + 0x5c, TAG);
     }
-    g.map(engine::game_shared::GAME, 4).put_u32(engine::game_shared::GAME, GLOBALS);
+    g.put_u32(engine::game_shared::GAME, GLOBALS);
     g.map(GLOBALS, engine::game_shared::netgame::STATE + 2 * engine::game_shared::netgame::STRIDE);
     let pool = objects::array(g).unwrap().unwrap();
     let (h, header) = fake::push(g, &pool);

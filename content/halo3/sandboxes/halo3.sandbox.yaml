@@ -52,6 +52,17 @@ materials: { group: matg, path: 'halo3\globals\materials' }
 # groups and armour modifiers into the globals' damage table, so Halo 2's
 # own damage reads Halo 3's modifiers for Halo 3's weapons and materials.
 damage: { group: matg, path: 'halo3\globals\globals' }
+# Halo 3's player numbers (the same sheet, `h3_convert::player_globals`): a
+# build copies its engine extension into the globals and marks them Halo 3's,
+# so the registered movement step reads the player information (air
+# acceleration, stun and jump penalties, full speed) and the biped movement
+# table from the match's globals, on any map (docs/games/h3/bipeds.md, "The
+# engine host"). The sandbox is not offered while the store lacks the sheet.
+player_globals: { group: matg, path: 'halo3\globals\globals' }
+# What a player spawns holding, as Halo 2's and Halo 1's files name theirs:
+# Halo 3's assault rifle and magnum. Without it a map with no starting
+# profile of its own (Halo 1's) spawns the player unarmed.
+starting: [weapon.rifle.automatic, weapon.pistol]
 # The role ladder (docs/dev/cross-game-data.md, workspace::facets): a unit
 # with no role here (another sandbox's borrowed Elite under this HUD) draws
 # the multiplayer Spartan's HUD.

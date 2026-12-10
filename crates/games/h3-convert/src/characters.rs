@@ -376,6 +376,7 @@ pub fn convert_player_with<R: Read + Seek>(
     let refs: Vec<(FourCc, H3Id)> = named.iter().map(|(_, _, id)| (FourCc::new("jpt!").expect("fourcc"), *id)).collect();
     let damage = crate::arsenal::convert_refs(set, prefix, halo2, None, &bipd_key, &refs);
     losses.extend(damage.losses);
+    materials.extend(damage.materials);
     for ((h2, h3, _), k) in named.iter().zip(&damage.keys) {
         match k {
             Some(k) => melee.push((*h2, k.clone())),
@@ -391,6 +392,7 @@ pub fn convert_player_with<R: Read + Seek>(
         Ok(Some(f)) => {
             let c = crate::arsenal::convert_refs(set, prefix, halo2, sounds, &bipd_key, &[(FourCc::new("foot").expect("fourcc"), f)]);
             losses.extend(c.losses);
+            materials.extend(c.materials);
             tags.extend(c.tags);
             foot = c.keys.into_iter().next().flatten();
         }

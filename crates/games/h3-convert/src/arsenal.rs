@@ -1803,6 +1803,9 @@ pub struct ConvertedGrenades {
     pub slots: Vec<GrenadeKeys>,
     /// The tags written: effects, equipment, projectiles and what they name.
     pub tags: Vec<Out>,
+    /// The shader keys the render models of `tags` name (the claymore's
+    /// and firebomb's models are reached only through this table).
+    pub materials: BTreeSet<TagKey>,
     /// What did not convert, by the Halo 3 tag's key (or `owner`).
     pub losses: Vec<(TagKey, String)>,
 }
@@ -1858,7 +1861,7 @@ pub fn convert_grenades<R: Read + Seek>(
         }
         out.push(keys);
     }
-    ConvertedGrenades { slots: out, tags: cx.tags, losses: cx.losses }
+    ConvertedGrenades { slots: out, tags: cx.tags, materials: cx.materials, losses: cx.losses }
 }
 
 /// What an item converts as.
@@ -1962,6 +1965,10 @@ pub struct Converted {
     /// The tags written (effects, damage effects); stored sounds are the
     /// sink's.
     pub tags: Vec<Out>,
+    /// The shader keys the render models of `tags` name: the converted
+    /// models are stored, so the shaders they name must be (a firebomb's
+    /// projectile reached through an effect has a model of its own).
+    pub materials: BTreeSet<TagKey>,
     /// What did not convert, by the Halo 3 tag's key (or `owner`).
     pub losses: Vec<(TagKey, String)>,
 }
@@ -2030,7 +2037,7 @@ pub fn convert_refs<R: Read + Seek>(
         };
         keys.push(key);
     }
-    Converted { keys, tags: cx.tags, losses: cx.losses }
+    Converted { keys, tags: cx.tags, materials: cx.materials, losses: cx.losses }
 }
 
 /// Halo 2's `first_person` block from Halo 3's elements by their place
