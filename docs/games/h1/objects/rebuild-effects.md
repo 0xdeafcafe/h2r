@@ -328,7 +328,7 @@ The `prt3`'s size property (`+0x3c`) multiplies the emitter's size
 
 | Halo 1 (E) | `prt3` size written |
 |---|---|
-| a sprite's span is its own pixels times `2 x radius x +0xa8` (`0x0005a27d`, `0x00059090`), so one smaller than the largest draws smaller | times the first sprite's longest side x `+0xa8`, the mean over the sequences picked (`particles::sprite_scale`; D: frames stay on the first sprite, `first_sprite_frame`) |
+| a sprite's span is its own pixels times `2 x radius x +0xa8` (`0x0005a27d`, `0x00059090`), so one smaller than the largest draws smaller | times the drawn sprite's longest side x `+0xa8`, the mean over the sequences picked, and over all their sprites with a random first frame (`particles::sprite_scale`; D: other frames stay on the first sprite, `first_sprite_frame`) |
 | the radius times `+0x74 + (+0x78 - +0x74) x age / lifespan`, each tick (`0x0010dc20`) | birth and end scales over the life written (`particles::radius_scale`): input 0, the particle's age over its life (`0x00248df0`), through the identity onto the two (`particles::life_ramp`) |
 
 A life cut short of the lifespan ([Particle life](#particle-life)) ends the
@@ -348,6 +348,18 @@ projected-size test to write them to. Halo 1's particle code never reads
 Proof: `size_tests` and `look_tests` in `particles.rs`; on the disc,
 `every_effect_particle_becomes_a_particle_system` and
 `every_pctl_part_becomes_particle_systems`.
+
+### Particle frame
+
+`part` flag `0x4` starts the particle on a random sprite of its sequence
+(`0x0010ec5d`); with an animation rate of 0 it stays there. The converter
+writes the `prt3` frame property as the particle's own random word (input 2,
+`0x00248df0`) over the sequence, with the no-blend flag `0x20` and input 2 in
+the input mask. Flags `0x400` and `0x800` mirror at random on either axis
+(`0x0010e9f9`, `0x0010ea10`) on any blend: `prt3` flags `0x2` and `0x4`.
+Frame animation past the first frame is not carried (D). V (a10): `smoke h
+fp` (flags `0x204`) and `smoke impact` (`0xb4`) are on bitmaps whose one
+sequence holds 18 sprites of different sizes; every puff drew the first.
 
 ### Particle fade
 

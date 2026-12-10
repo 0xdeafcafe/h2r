@@ -301,6 +301,17 @@ fn an_attached_vehicle_stops_and_wakes() {
 }
 
 #[test]
+fn a_tick_that_ran_the_entry_notes_the_rest_tests_inputs_for_the_report() {
+    let mut o = object(1, 5.0);
+    o.handle = 0xe9_0002;
+    ran(step(&mut o, &words(Type::Turret), &bare(), Some(&phys()), &[], &Input::default(), &mut Plane::ground(0.0)));
+    let rest = crate::reconcile::noted(0xe9_0002).expect("noted").rest;
+    // One point in the air: not on the ground, falling a little.
+    assert_eq!((rest.points, rest.ground, rest.foreign), (1, 0, 0));
+    assert!(rest.v2 > 0.0, "{rest:?}");
+}
+
+#[test]
 fn a_turret_in_the_air_falls_through_the_physics_entry() {
     let mut o = object(1, 5.0);
     o.force = [0.5, 0.0, 0.0];
