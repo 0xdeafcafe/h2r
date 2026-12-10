@@ -321,7 +321,9 @@ pub fn tick(
 ) -> (Outcome, Option<steps::Body>) {
     let phys = read.phys.as_ref();
     if !head.attached {
-        reconcile::reconcile(&mut h1o.pose, &mut h1o.flags, head, phys);
+        let gap = h1o.pose.as_ref().map(|p| reconcile::gap(p, head, phys));
+        let did = reconcile::reconcile(&mut h1o.pose, &mut h1o.flags, head, phys);
+        reconcile::note(h1o.handle, did, gap);
     } else if h1o.pose.is_none() {
         h1o.pose = Some(reconcile::pose_of(head, phys));
     }
@@ -373,6 +375,7 @@ fn report(store: &dyn std::any::Any, handle: u32) -> Option<Vec<(&'static str, s
     let o = store.downcast_ref::<H1Store>()?.get(handle)?;
     let mut fields = vec![("entry", Int(i64::from(o.entry))), ("flags", Int(i64::from(o.flags)))];
     if let Body::Vehicle(v) = &o.body {
+        let n = reconcile::noted(handle).unwrap_or_default();
         fields.extend([
             ("speed", Float(f64::from(v.speed))),
             ("slide", Float(f64::from(v.slide))),
@@ -381,6 +384,11 @@ fn report(store: &dyn std::any::Any, handle: u32) -> Option<Vec<(&'static str, s
             ("rest_ticks", Int(i64::from(v.rest_ticks))),
             ("flip_kind", Int(i64::from(v.flip_kind))),
             ("flip_ticks", Int(i64::from(v.flip_ticks))),
+            ("reconcile_kept", Int(i64::from(n.kept))),
+            ("reconcile_adopted", Int(i64::from(n.adopted))),
+            ("reconcile_gap_x", Float(f64::from(n.gap[0]))),
+            ("reconcile_gap_y", Float(f64::from(n.gap[1]))),
+            ("reconcile_gap_z", Float(f64::from(n.gap[2]))),
         ]);
     }
     Some(fields)
