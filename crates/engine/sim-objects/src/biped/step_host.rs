@@ -553,6 +553,7 @@ pub async fn finish<H: BipedHost>(host: &mut H, object: u32, prepared: &Prepared
     }
     let mut velocity = after.velocity;
     if after.placed {
+        forget_slide(object);
         // The step moved the biped through the structure itself: it is
         // placed where the step left it, and no pill slides.
         set_core(host, object, ObjectCore::POSITION, after.position);
@@ -579,6 +580,16 @@ pub async fn finish<H: BipedHost>(host: &mut H, object: u32, prepared: &Prepared
                 velocity = sub(velocity, scale(hit.normal, into));
             }
         }
+        note_slide(
+            object,
+            Slide {
+                delta,
+                travelled,
+                hits: moved.hits.iter().map(|h| (h.normal, h.fraction)).collect(),
+                velocity_in: after.velocity,
+                velocity_out: velocity,
+            },
+        );
         let up = after.up;
         let lands = moved.hits.iter().any(|h| dot(h.normal, up) >= FLOOR);
         let fall = -dot(after.velocity, up);
@@ -721,6 +732,53 @@ pub fn take_stepped_at(object: u32) -> Option<([f32; 3], Option<[f32; 3]>)> {
         s.retain(|(o, ..)| *o != object);
         had
     })
+}
+
+/// The move the pill made in a stepped biped's last tick: what the step
+/// asked ([`Slide::delta`], `velocity / 30`), what the pill travelled, each
+/// surface it met (its normal and the fraction of the move at which it met
+/// it), and the velocity the step left and the one the move left of it. A
+/// biped whose `travelled` is short of `delta` with a wall in `hits` was
+/// stopped by that wall; one with no hits and no travel was not moved at
+/// all. Read by `probe.move`.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Slide {
+    pub delta: [f32; 3],
+    pub travelled: [f32; 3],
+    pub hits: Vec<([f32; 3], f32)>,
+    pub velocity_in: [f32; 3],
+    pub velocity_out: [f32; 3],
+}
+
+#[cfg(not(test))]
+static SLIDES: std::sync::Mutex<Vec<(u32, Slide)>> = std::sync::Mutex::new(Vec::new());
+
+fn with_slides<R>(f: impl FnOnce(&mut Vec<(u32, Slide)>) -> R) -> R {
+    #[cfg(not(test))]
+    {
+        f(&mut SLIDES.lock().unwrap_or_else(|e| e.into_inner()))
+    }
+    #[cfg(test)]
+    {
+        thread_local!(static LOCAL: std::cell::RefCell<Vec<(u32, Slide)>> = const { std::cell::RefCell::new(Vec::new()) });
+        LOCAL.with(|s| f(&mut s.borrow_mut()))
+    }
+}
+
+fn note_slide(object: u32, slide: Slide) {
+    with_slides(|s| {
+        s.retain(|(o, _)| *o != object);
+        s.push((object, slide));
+    });
+}
+
+fn forget_slide(object: u32) {
+    with_slides(|s| s.retain(|(o, _)| *o != object));
+}
+
+/// `object`'s last slide, when its registered step moved it by the pill.
+pub fn last_slide(object: u32) -> Option<Slide> {
+    with_slides(|s| s.iter().find(|(o, _)| *o == object).map(|(_, v)| v.clone()))
 }
 
 /// The most the world may lift a stepped biped between its ticks for the
@@ -1240,6 +1298,32 @@ mod tests {
             let v = core(&f, o, ObjectCore::VELOCITY);
             assert!(v[2].abs() < 1e-3, "tick {tick}: vertical velocity {}", v[2]);
         }
+    }
+
+    #[test]
+    fn a_walk_over_two_ticks_keeps_its_velocity_moves_the_position_and_is_reported_as_a_slide() {
+        // The step accelerates 0.15 a tick toward a walk, as the Halo 3
+        // ground step does from rest; tick 2 must read what tick 1 left.
+        let (mut f, o) = standing(pill::SKIN);
+        f.boxes = Some(vec![([-50.0, -50.0, -1.0], [50.0, 50.0, 0.0])]);
+        let mut seen = Vec::new();
+        for _ in 0..2 {
+            let prepared = block_on(prepare(&mut f, o)).unwrap();
+            let before = motion(&f, o, &prepared);
+            seen.push(before.velocity);
+            let velocity = [0.0, before.velocity[1] + 0.15, -0.24];
+            let after = Motion { velocity, ground_normal: Some([0.0, 0.0, 1.0]), ..before };
+            block_on(finish(&mut f, o, &prepared, &before, &after));
+        }
+        assert_eq!(seen[0], [0.0; 3]);
+        near(seen[1][1], 0.15, 1e-3);
+        let slide = last_slide(o).expect("the pill moved the biped");
+        near(slide.velocity_in[1], 0.30, 1e-3);
+        near(slide.velocity_out[1], 0.30, 1e-3);
+        near(slide.delta[1], 0.01, 1e-4);
+        assert!(slide.hits.iter().all(|(n, _)| n[2] > 0.9), "only the floor was met: {:?}", slide.hits);
+        let p = core(&f, o, ObjectCore::POSITION);
+        near(p[1], 0.15 / 30.0 + 0.30 / 30.0, 1e-3);
     }
 
     #[test]

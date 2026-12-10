@@ -103,7 +103,7 @@ path = "../../engine/engine/tests/it.rs"
 # stubbed callee; it reads the marker kernel's process-global counter.
 [[test]]
 name = "marker_differential"
-path = "../../engine/engine/tests/marker_differential.rs"
+path = "tests/marker_differential.rs"
 
 [lints]
 workspace = true

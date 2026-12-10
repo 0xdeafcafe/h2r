@@ -149,13 +149,24 @@ and whose `deca` count does not lost its decal before the switch.
 flags, event, object, view_model, locations, live_systems, entries}]}`: each
 live effect (`crates/extensions/agent/src/effect_systems.rs`, read from guest
 memory, no parameters). `locations` lists each location chain (`slot`, the
-node words in hex; a node with bit 15 set is flagged, `ffff` has no node),
+node words in hex; a node with bit 15 set is flagged, `ffff` has no node,
+and `name_id`, the string ID of the location's name that `0x178360` looks up on the object),
 `live_systems` the particle systems the effect holds (`system`, owning
 `event`, flag byte), and `entries` the current event's particle system
 entries: `particle_name`, `location` (the chain slot), `environment`
 (`+0xe`), `not_for_view` (`+0x10`), `view_filter` (`+0x12`) and how the
 location walk `0x178c80` filters that slot's chain (`locations`,
 `flagged_locations`, `accepted_locations`, `refused_locations`).
+`marker_lookups` is a ring (the last 96, oldest first) of the lookups effect
+creation made, from `0x178360` and the first-person lookup `0x1662c1`
+(`engine::sim_anim::markers::seen`): an `object` row is `b8d30` on `object`
+with its `name_id`, `capacity`, record `count` and the first record's `node`;
+a `first_person` row is `0x1662c1`'s call of the wrapper `1d90b0`, with
+`raw_node` (the selected instance's node), the `remap` table's address, its
+`remap_entry` for that node and `remap_head` (its first eight words). No
+`first_person` row for an effect means that lookup returned before the
+wrapper (not first person, no first-person data for the weapon). The ring is
+filled by every effect created, so read it right after the burst.
 `never_ticks` is true when no location is accepted or the environment is 3:
 the system exists but the walk never ticks it. Filter mode 1 takes the
 flagged locations (a view-model's), 3 every one, any other the unflagged.

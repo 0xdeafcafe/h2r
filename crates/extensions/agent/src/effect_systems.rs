@@ -86,6 +86,16 @@ fn entry(m: &dyn GuestMemory, at: u32, heads: &[u32], name: &dyn Fn(u32) -> Opti
     }))
 }
 
+/// The string IDs of the definition's location names.
+fn location_names(m: &dyn GuestMemory, definition: u32) -> Result<Vec<u32>, MemFault> {
+    if definition == 0 {
+        return Ok(Vec::new());
+    }
+    let count = m.u32(definition.wrapping_add(0xc))?.min(64);
+    let at = m.u32(definition.wrapping_add(0x10))?;
+    (0..count).map(|i| m.u32(at.wrapping_add(4 * i))).collect()
+}
+
 /// `world.effect_systems`'s answer.
 pub fn effect_systems(m: &dyn GuestMemory, name: &dyn Fn(u32) -> Option<String>) -> Result<Value, MemFault> {
     let pool = m.u32(ARRAY)?;
@@ -102,17 +112,26 @@ pub fn effect_systems(m: &dyn GuestMemory, name: &dyn Fn(u32) -> Option<String>)
         let (tag, flags) = (raw(4)?, m.u16(at.wrapping_add(2))?);
         let (event_index, view_model, object) = (m.u16(at.wrapping_add(0x5c))? as i16, raw(0x58)?, raw(0x48)?);
         let heads: Vec<u32> = (0..Effect::LOCATION_SLOTS as u32).map(|s| raw(Effect::LOCATION_HEADS as u32 + 4 * s)).collect::<Result<_, _>>()?;
+        let definition = event::definition(m, tag)?;
+        // The definition's location names (`def +0xc` count, `+0x10` the
+        // string IDs): `0x178360` looks each up on the object by this ID.
+        let names = location_names(m, definition)?;
         let locations: Vec<Value> = heads
             .iter()
             .enumerate()
             .filter(|(_, h)| **h != NONE_HANDLE)
             .map(|(slot, &h)| {
-                chain(m, h).map(|nodes| json!({"slot": slot, "nodes": nodes.iter().map(|n| format!("{n:04x}")).collect::<Vec<_>>()}))
+                chain(m, h).map(|nodes| {
+                    json!({
+                        "slot": slot,
+                        "name_id": names.get(slot).map(|n| format!("{n:08x}")),
+                        "nodes": nodes.iter().map(|n| format!("{n:04x}")).collect::<Vec<_>>(),
+                    })
+                })
             })
             .collect::<Result<_, _>>()?;
         let live = systems(m, raw(0xfc)?)?;
         // The current event's entries (`event +0x30`/`+0x34`).
-        let definition = event::definition(m, tag)?;
         let events = if definition == 0 { 0 } else { m.u32(definition.wrapping_add(0x14))? as i32 };
         let entries = if (0..events).contains(&i32::from(event_index)) {
             let ev = m.u32(definition.wrapping_add(0x18))?.wrapping_add((i32::from(event_index) as u32).wrapping_mul(event::EVENT));
@@ -180,6 +199,7 @@ mod tests {
         }
         g.put_u32(SYSTEMS, SYS_POOL).put_u32(SYS_POOL + 0x44, SYS_DATA);
         g.put_u32(event::TAGS, TAG_TABLE).put_u32(TAG_TABLE + 16 + 8, DEF);
+        g.put_u32(DEF + 0xc, 1).put_u32(DEF + 0x10, DEF + 0x800).put_u32(DEF + 0x800, 0x0f00_2720);
         g.put_u32(DEF + 0x14, 1).put_u32(DEF + 0x18, EVENTS);
         g.put_u32(EVENTS + 0x30, 1).put_u32(EVENTS + 0x34, ENTRIES);
         g.put_u32(ENTRIES + 4, 0xe200_0002).put_u32(ENTRIES + 8, 0);
@@ -218,6 +238,7 @@ mod tests {
         let v = effect_systems(&world(&[0x0004], 0, 3), &names).unwrap();
         assert_eq!(v["effects"][0]["entries"][0]["never_ticks"], true);
         assert_eq!(v["effects"][0]["locations"][0]["nodes"][0], "0004");
+        assert_eq!(v["effects"][0]["locations"][0]["name_id"], "0f002720");
         assert_eq!(v["effects"][0]["event"], 0);
     }
 
@@ -227,5 +248,61 @@ mod tests {
         // The effects array's pointer is XBE static data, always mapped; zero means no array.
         g.map(0x4ea93c, 4);
         assert_eq!(effect_systems(&g, &names).unwrap(), json!({"effects": []}));
+    }
+}
+
+/// `world.effect_systems`' `marker_lookups`: the lookups effect creation made
+/// (`engine::sim_anim::markers::seen`), oldest first. An `object` row is
+/// `b8d30` on `object`; a `first_person` row is the first-person lookup's call
+/// of the wrapper `1d90b0` with its node remap table (`object` is the render
+/// model's tag handle there). `node` is the first record's node word as
+/// written; `raw_node` and `remap_entry` show what the remap turned it into.
+pub fn lookups(rows: &[engine::sim_anim::markers::seen::Seen]) -> Value {
+    use engine::sim_anim::markers::seen::Kind;
+    let hex = |v: u32| format!("{v:08x}");
+    Value::Array(
+        rows.iter()
+            .map(|r| {
+                let mut row = json!({
+                    "kind": match r.kind { Kind::Object => "object", Kind::FirstPerson => "first_person" },
+                    "caller": hex(r.caller),
+                    "object": hex(r.object),
+                    "name_id": hex(r.name),
+                    "capacity": r.capacity,
+                    "count": r.count,
+                    "node": r.node.map(|n| format!("{n:04x}")),
+                });
+                if r.kind == Kind::FirstPerson {
+                    row["raw_node"] = json!(r.raw_node);
+                    row["remap"] = json!(hex(r.remap));
+                    row["remap_entry"] = json!(r.remap_entry.map(hex));
+                    row["remap_head"] = json!(r.remap_head.iter().map(|&w| hex(w)).collect::<Vec<_>>());
+                }
+                row
+            })
+            .collect(),
+    )
+}
+
+#[cfg(test)]
+mod lookup_tests {
+    use super::*;
+    use engine::sim_anim::markers::seen::{Kind, Seen};
+
+    #[test]
+    fn a_first_person_row_shows_the_remap_a_node_went_through() {
+        let rows = [
+            Seen { kind: Kind::Object, caller: 0x1784c6, object: 0xe28a001b, name: 0x0f00_2720, capacity: 16, count: 0, node: None, raw_node: None, remap: 0, remap_entry: None, remap_head: vec![] },
+            Seen { kind: Kind::FirstPerson, caller: 0x166390, object: 0xe200_0123, name: 0x0f00_2720, capacity: 15, count: 1, node: Some(0xffff), raw_node: Some(0), remap: 0x5000, remap_entry: Some(0xffff_ffff), remap_head: vec![0xffff_ffff, 1] },
+        ];
+        let v = lookups(&rows);
+        assert_eq!(v[0]["kind"], "object");
+        assert_eq!(v[0]["count"], 0);
+        assert!(v[0]["node"].is_null());
+        assert!(v[0].get("remap").is_none());
+        assert_eq!(v[1]["node"], "ffff");
+        assert_eq!(v[1]["raw_node"], 0);
+        assert_eq!(v[1]["remap_entry"], "ffffffff");
+        assert_eq!(v[1]["remap_head"][1], "00000001");
     }
 }
