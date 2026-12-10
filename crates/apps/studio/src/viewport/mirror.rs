@@ -848,10 +848,14 @@ impl Scene {
             placement_mask(app),
         );
         if frustums_shown(app) {
+            // A game view of no player (player byte 255) is the eye the
+            // editor's picture is seen from, not a player's: drawn in the
+            // game its far face filled the screen and moved with every
+            // camera move. Players' views keep their frustums.
             scene.frustums = sample
                 .cameras
                 .iter()
-                .filter(|v| v.is_game())
+                .filter(|v| v.is_game() && (v.key >> 8) & 0xff != u32::from(u8::MAX))
                 .filter_map(|v| frustum(v, FRUSTUM_DEPTH))
                 .collect();
         }

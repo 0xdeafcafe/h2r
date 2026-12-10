@@ -806,7 +806,7 @@ How each draws in the game's frame:
 
 | Overlay | In the game |
 |---|---|
-| Live layer | an object with no model (sound scenery) a three-axis cross, accent when selected, dim otherwise; a placement's link to its live object a line; a game view's frustum a pyramid with a faint far face; a recording's path a line |
+| Live layer | an object with no model (sound scenery) a three-axis cross, accent when selected, dim otherwise; a placement's link to its live object a line; a game view's frustum a pyramid with a faint far face, a player's only (a game view of no player, player byte 255, is the eye an editor game's picture is seen from and gets none, `mirror::SceneCache`); a recording's path a line |
 | Cinematics | each camera point a small frustum (the look line is its axis, 60 degrees, 16:9, with a tick over the top edge so a roll reads) and a dot, the picked one white, the visited ones accent, the rest dim; the path accent lines; the playhead camera a longer green frustum; set-piece actors diamonds |
 | Decals | the square across the facing and the facing line |
 | Readiness | a dot for each finding in its kind's colour, the picked one larger with a ring |
