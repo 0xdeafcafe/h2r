@@ -462,6 +462,26 @@ it. A one-second window read 0.0 for a game presenting 1.4 times a second.
 The owner passes which it is through `gfx::Presenter::present`'s `made`
 to `FrameSink::submit_presented`.
 
+### Window redraws
+
+`published` counts frames the render thread handed over (guest presents
+and made frames). `shown` counts frames the window took at one of its
+redraws (`FrameSource::latest`), and `dropped` is the rest: a frame
+published over one no redraw had taken. So `shown` is the rate the window
+thread redraws at, not the game's rate: a game at 30 fps with a window
+that redraws 4 times a second reads `published` 30, `shown` 4, and what
+the player sees is 4 fps. A redraw that gets no drawable (hidden window,
+timed out, surface lost) takes nothing.
+
+`redraw_stats::WindowStats` (`ExitReport::window`) times each redraw: the
+wait for the drawable (`acquire`), the present on the device's turn
+(`present`) and the whole redraw, with the worst of each and the count of
+redraws with no drawable. `h2 play` prints its `line()` after the `play:`
+report line. A large acquire mean or max means the display and GPU queue
+hold the window back (another process's GPU work, such as a bake beside the
+game, counts here); a large present means the device's turn; neither means
+the window thread's own work.
+
 ## Tests
 
 `cargo test -p app` (GPU tests skip themselves without an adapter):
@@ -477,6 +497,7 @@ to `FrameSink::submit_presented`.
   the phase-2 `alpha`. `tests/fps_lockstep.rs`: the toy guest's lockstep
   trace is identical at all four settings with a presenter on the fake
   clock (high-framerate.md, section 6).
+- `redraw_stats.rs`: the redraw timings, their worst cases and the line.
 - `mailbox.rs`: handoff order, newest wins, drop counting, and a randomised
   interleaving checking the producer never writes the slot on screen.
 - `lifecycle.rs`: stop interrupts sleeps and pauses; a pause ends a sleep;

@@ -1172,6 +1172,7 @@ pub(crate) fn run_with_theater(
         report.pacing.sleeps,
         report.pacing.rebases
     );
+    println!("{}", report.window.line());
     // The last saves go up while an embedded server still runs.
     drop(cloud);
     drop(session);
