@@ -50,22 +50,32 @@ pub const EXPOSURE_SCALE: f32 = f32::from_bits(0x3f2b_5ff5);
 pub struct Camera {
     pub exposure: f32,
     pub alt_exposure: f32,
+    /// Seconds the animated parameters run on ([`clock_seconds`]): the
+    /// self-illumination's scrolls and intensity ramps.
+    pub time: f32,
+}
+
+/// Seconds since the first call: the clock the animated parameters
+/// (`SelfIllum::animation`) run on, wall time, as the water's.
+pub fn clock_seconds() -> f32 {
+    static START: std::sync::OnceLock<std::time::Instant> = std::sync::OnceLock::new();
+    START.get_or_init(std::time::Instant::now).elapsed().as_secs_f32()
 }
 
 impl Camera {
     /// The exposures a level starts at ([`exposure`], [`alt_exposure`]).
     pub fn of(bundle: Option<&Bundle>) -> Self {
-        Self { exposure: exposure(bundle), alt_exposure: alt_exposure(bundle) }
+        Self { exposure: exposure(bundle), alt_exposure: alt_exposure(bundle), time: 0.0 }
     }
 
-    /// The camera block's bytes: `(g_exposure.x, g_alt_exposure.x, 0, 0)`.
+    /// The camera block's bytes: `(g_exposure.x, g_alt_exposure.x, time, 0)`.
     pub fn bytes(self) -> [f32; 4] {
-        [self.exposure, self.alt_exposure, 0.0, 0.0]
+        [self.exposure, self.alt_exposure, self.time, 0.0]
     }
 
     /// `exposure`, with self-illumination at the same exposure.
     pub const fn at(exposure: f32) -> Self {
-        Self { exposure, alt_exposure: crate::reference::ALT_EXPOSURE }
+        Self { exposure, alt_exposure: crate::reference::ALT_EXPOSURE, time: 0.0 }
     }
 }
 
@@ -219,8 +229,8 @@ pub fn atlas_texels(bundle: &Bundle) -> Option<(u32, u32, ShLevel)> {
     Some((width, height, level))
 }
 
-/// The per-batch uniform block (`standard.wgsl`'s `Batch`): 44 vectors,
-/// the atmosphere none ([`put_atmosphere`] gives a level's).
+/// The per-batch uniform block (`standard.wgsl`'s `Batch`): 49 vectors,
+/// the animated parameters at ANIM, the atmosphere none ([`put_atmosphere`] gives a level's).
 /// `curves[l]` are layer `l`'s base and detail maps' ([`Curve`] as 0, 1,
 /// 2); `bumps[l]` whether its bump map is bound. A standard material's
 /// self-illumination maps take layer 1's base and detail slots (the
@@ -281,6 +291,9 @@ pub fn batch_uniform(shader: &Halo3Shader, lit: bool, curves: [[Curve; 2]; LAYER
         u[GLOW..GLOW + 4].copy_from_slice(&s.colors[0]);
         u[GLOW + 4..GLOW + 8].copy_from_slice(&s.colors[1]);
         u[GLOW + 8..GLOW + 16].copy_from_slice(&s.scalars);
+        for (k, r) in s.animation.iter().enumerate() {
+            u[ANIM + 4 * k..ANIM + 4 * k + 3].copy_from_slice(r);
+        }
     }
     if one_layer {
         u[32..36].copy_from_slice(&shader.third_transform);
@@ -515,12 +528,17 @@ pub(crate) fn batch_group(
 }
 
 /// The floats of the per-batch uniform block.
-pub const BATCH_FLOATS: usize = 176;
+pub const BATCH_FLOATS: usize = 196;
 
 /// Where the block's glow fields start (`standard.wgsl`'s `glow_b`,
 /// `glow_c`, `glow_p`, `glow_q`): the self-illumination's two extra
 /// colours, then its eight scalars.
 pub const GLOW: usize = 160;
+
+/// Where the block's `anim` starts (`standard.wgsl`'s `anim`): five
+/// vectors (from, to, period, 0): the self-illumination's translation x
+/// and y, the second map's, and the intensity.
+pub const ANIM: usize = 176;
 
 /// Where the block's `change_colors` start: four colours, alpha 1.
 pub const CHANGE_COLOURS: usize = 112;
@@ -979,10 +997,11 @@ impl H3World {
     /// The camera the next frame draws with: the driver's, stepped for
     /// the time since the last, else the start camera.
     pub fn camera(&self) -> Camera {
-        match &self.driver {
+        let camera = match &self.driver {
             Some(d) => d.lock().unwrap_or_else(|e| e.into_inner()).frame(),
             None => self.start,
-        }
+        };
+        Camera { time: clock_seconds(), ..camera }
     }
 
     /// The look of `material`.

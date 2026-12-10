@@ -12,6 +12,11 @@ fn item(map: &str, bsp: u16) -> Item {
     Item::bake(map, bsp)
 }
 
+/// The first BSP baking now.
+fn cur(run: &Run) -> Item {
+    run.current.first().expect("a bake runs").item.clone()
+}
+
 fn import(map: &str) -> Import {
     Import { map: map.into(), label: "Invented lighting".into() }
 }
@@ -182,13 +187,13 @@ fn the_share_follows_the_game_phase_and_levels_wait() {
     assert_eq!(run.next(Phase::Menu, 0.0), Some((item("ascension", 0), Share::Menu)));
     assert!(!run.restart_due(Phase::Menu) && !run.restart_due(Phase::Loading));
     assert!(run.restart_due(Phase::Playing) && run.restart_due(Phase::Cinematic));
-    assert!(!run.ended(Outcome::Stopped, 5.0), "stopped: no map finished");
+    assert!(!run.ended(&cur(&run), Outcome::Stopped, 5.0), "stopped: no map finished");
     assert_eq!(run.queue.front(), Some(&item("ascension", 0)), "the stopped BSP is next again");
     assert_eq!(run.next(Phase::Playing, 5.0), None, "nothing bakes in a level");
     assert_eq!(run.next(Phase::Cinematic, 5.0), None);
     assert_eq!(run.next(Phase::Loading, 5.0), Some((item("ascension", 0), Share::Full)));
     assert_eq!(run.next(Phase::Loading, 5.0), None, "one at a time");
-    run.ended(Outcome::Baked, 50.0);
+    run.ended(&cur(&run), Outcome::Baked, 50.0);
     assert_eq!(run.next(Phase::Menu, 50.0), Some((item("ascension", 1), Share::Menu)), "the next BSP takes the menu's share");
 }
 
@@ -199,15 +204,15 @@ fn the_time_left_counts_the_rest_at_the_menu_share() {
     let mut run = Run::new(vec![item("04a_gasgiant", 0), item("lockout", 0), item("ascension", 0)]);
     run.phase = Phase::Loading;
     assert_eq!(run.next(Phase::Loading, 0.0), Some((item("04a_gasgiant", 0), Share::Full)));
-    run.ended(Outcome::Baked, 20.0);
+    run.ended(&cur(&run), Outcome::Baked, 20.0);
     run.phase = Phase::Menu;
     assert_eq!(run.next(Phase::Menu, 20.0), Some((item("lockout", 0), Share::Menu)));
-    run.progress(0.5, Some(50));
-    assert_eq!(run.seconds_left(), Some(50 + 100), "the next at this menu bake's 100 s, not the full one's 20 s");
+    run.progress(&cur(&run), 0.5, Some(50));
+    assert_eq!(run.seconds_left(), Some(50 + 100 / 2), "the next at this menu bake's 100 s shared by the two slots, not the full one's 20 s");
     run.phase = Phase::Playing;
-    assert_eq!(run.seconds_left(), Some(50 + 100), "a level waits for the menus: still the menu's speed");
-    run.ended(Outcome::Baked, 120.0);
-    assert_eq!(run.seconds_left(), Some(100), "none baking: the rest at the menu bakes' mean");
+    assert_eq!(run.seconds_left(), Some(50 + 100 / 2), "a level waits for the menus: still the menu's speed");
+    run.ended(&cur(&run), Outcome::Baked, 120.0);
+    assert_eq!(run.seconds_left(), Some(100 / 2), "none baking: the rest at the menu bakes' mean, over two slots");
 }
 
 /// Progress across the BSPs: the ended ones and the current one's part;
@@ -221,19 +226,19 @@ fn progress_adds_up_across_the_bsps() {
     assert_eq!(run.seconds_left(), None, "nothing said yet");
     run.next(Phase::Menu, 0.0);
     assert_eq!(run.map_at(), Some((1, "lockout")));
-    run.progress(0.5, Some(60));
+    run.progress(&cur(&run), 0.5, Some(60));
     assert_eq!(run.percent(), 12, "half of one of four");
     // Before any has ended, each BSP after is taken as long as this one: 120 s.
-    assert_eq!(run.seconds_left(), Some(60 + 3 * 120));
-    assert!(run.ended(Outcome::Baked, 100.0), "lockout's only BSP: the map finished");
+    assert_eq!(run.seconds_left(), Some(60 + 3 * 120 / 2));
+    assert!(run.ended(&cur(&run), Outcome::Baked, 100.0), "lockout's only BSP: the map finished");
     run.next(Phase::Menu, 100.0);
     assert_eq!(run.map_at(), Some((2, "ascension")));
-    run.progress(0.25, Some(30));
+    run.progress(&cur(&run), 0.25, Some(30));
     // The rest at the mean of the baked: 100 s each, two after this.
-    assert_eq!(run.seconds_left(), Some(30 + 2 * 100));
-    assert!(!run.ended(Outcome::Failed("no GPU".into()), 130.0), "ascension has a BSP left");
+    assert_eq!(run.seconds_left(), Some(30 + 2 * 100 / 2));
+    assert!(!run.ended(&cur(&run), Outcome::Failed("no GPU".into()), 130.0), "ascension has a BSP left");
     run.next(Phase::Menu, 130.0);
-    assert!(run.ended(Outcome::Baked, 230.0));
+    assert!(run.ended(&cur(&run), Outcome::Baked, 230.0));
     assert_eq!((run.done, run.maps_finished, run.failed.len()), (3, 2, 1));
     assert_eq!(run.percent(), 75);
     let v = run.json();
@@ -243,7 +248,7 @@ fn progress_adds_up_across_the_bsps() {
     assert_eq!(v["failed"][0]["map"], "ascension");
     run.next(Phase::Menu, 230.0);
     assert_eq!(run.json()["map_name"], "Zanzibar");
-    run.ended(Outcome::Baked, 300.0);
+    run.ended(&cur(&run), Outcome::Baked, 300.0);
     assert!(run.finished());
     assert_eq!((run.percent(), run.seconds_left()), (100, Some(0)));
     assert_eq!(run.json()["state"], "done");
@@ -281,22 +286,25 @@ fn the_card_says_why_where_and_how_long() {
     let mut run = Run::new(vec![item("03a_oldmombasa", 0), item("zanzibar", 0)]);
     run.names = list();
     run.next(Phase::Menu, 0.0);
-    run.progress(0.5, Some(200));
+    run.next(Phase::Menu, 0.0);
+    assert_eq!(run.current.len(), 2, "both bake at once in the menus");
+    run.progress(&item("03a_oldmombasa", 0), 0.5, Some(200));
+    run.progress(&item("zanzibar", 0), 0.5, Some(150));
     let c = card(&run).unwrap();
     assert_eq!(c.title, "Updating lighting");
     assert_eq!(c.why.join(" "), WHY.split_whitespace().collect::<Vec<_>>().join(" "));
     assert!(c.why.iter().all(|l| l.chars().count() <= CARD_WRAP));
     assert_eq!(c.map_line, "Map 1 of 2: Outskirts");
-    assert_eq!(c.time_line, "About 10 minutes left");
+    assert_eq!(c.time_line, "About 4 minutes left", "the longer of the two");
     assert_eq!(c.prompt, "Pause");
-    assert!((c.bar - 0.25).abs() < 1e-6);
+    assert!((c.bar - 0.5).abs() < 1e-6);
     run.paused = true;
     let c = card(&run).unwrap();
     assert_eq!((c.time_line.as_str(), c.prompt.as_str()), ("Paused", "Resume"));
     run.paused = false;
-    run.ended(Outcome::Baked, 400.0);
+    run.ended(&cur(&run), Outcome::Baked, 400.0);
     run.next(Phase::Menu, 400.0);
-    run.ended(Outcome::Baked, 800.0);
+    run.ended(&cur(&run), Outcome::Baked, 800.0);
     assert!(card(&run).is_none());
     assert_eq!(time_left(Some(30)), "Less than a minute left");
     assert_eq!(time_left(Some(61)), "About 2 minutes left");
@@ -402,15 +410,118 @@ fn the_card_says_importing_and_the_import_adds_its_bakes() {
     let mut run = Run::new(vec![item("zanzibar", 0), Item::import("guardian", "Halo 3 lighting")]);
     run.names = vec![listed("guardian", "Guardian", Kind::Multiplayer)];
     run.next(Phase::Menu, 0.0);
-    run.ended(Outcome::Baked, 1.0);
+    run.ended(&cur(&run), Outcome::Baked, 1.0);
     let (it, _) = run.next(Phase::Menu, 1.0).unwrap();
     assert!(it.is_import());
     assert_eq!(card(&run).unwrap().map_line, "Map 2 of 2: Guardian (importing Halo 3 lighting)");
     assert!(!run.restart_due(Phase::Playing), "an import is not restarted for a level");
     run.extend(vec![item("guardian", 0), item("guardian", 1), item("guardian", 0)]);
     assert_eq!(run.total, 4, "the duplicate is not counted twice");
-    assert!(!run.ended(Outcome::Baked, 5.0), "the map has its bakes still queued");
+    assert!(!run.ended(&cur(&run), Outcome::Baked, 5.0), "the map has its bakes still queued");
     assert_eq!(run.json()["queued"][0]["import"], false);
     run.next(Phase::Menu, 5.0);
     assert_eq!(card(&run).unwrap().map_line, "Map 2 of 2: Guardian");
+}
+
+/// Two BSPs bake at once in the menus, one while a level loads, none in a
+/// level; an import is alone and nothing starts behind it.
+#[test]
+fn two_bake_in_the_menus_one_while_loading_none_in_a_level() {
+    assert_eq!((slots_for(Phase::Menu), slots_for(Phase::Loading)), (MENU_SLOTS, 1));
+    assert_eq!((slots_for(Phase::Playing), slots_for(Phase::Cinematic)), (0, 0));
+    let items = || vec![item("ascension", 0), item("ascension", 1), item("zanzibar", 0), item("zanzibar", 1)];
+    let mut run = Run::new(items());
+    assert_eq!(run.next(Phase::Menu, 0.0), Some((item("ascension", 0), Share::Menu)));
+    assert_eq!(run.next(Phase::Menu, 0.0), Some((item("ascension", 1), Share::Menu)), "two BSPs of one map bake together");
+    assert_eq!(run.next(Phase::Menu, 0.0), None, "the menu's two slots are full");
+    assert_eq!(run.current.len(), 2);
+    // A load adds none while two run, and one starts once they have ended.
+    assert_eq!(run.next(Phase::Loading, 1.0), None);
+    run.ended(&item("ascension", 0), Outcome::Baked, 40.0);
+    assert_eq!(run.next(Phase::Loading, 40.0), None, "one baking fills a load's slot");
+    run.ended(&item("ascension", 1), Outcome::Baked, 41.0);
+    assert_eq!(run.next(Phase::Loading, 41.0), Some((item("zanzibar", 0), Share::Full)));
+    assert_eq!(run.next(Phase::Loading, 41.0), None, "one at a time while loading");
+    assert_eq!(run.next(Phase::Playing, 41.0), None, "none in a level");
+    run.ended(&item("zanzibar", 0), Outcome::Baked, 50.0);
+    assert_eq!(run.next(Phase::Cinematic, 50.0), None);
+    // An import waits for the bakes to end, then runs alone.
+    let mut run = Run::new(vec![item("a", 0), Item::import("guardian", "Halo 3 lighting"), item("b", 0), item("c", 0)]);
+    assert!(run.next(Phase::Menu, 0.0).is_some());
+    assert_eq!(run.next(Phase::Menu, 0.0), None, "the import is next and waits for the bake");
+    run.ended(&item("a", 0), Outcome::Baked, 1.0);
+    assert!(run.next(Phase::Menu, 1.0).is_some_and(|(i, _)| i.is_import()));
+    assert_eq!(run.next(Phase::Menu, 1.0), None, "nothing starts beside an import");
+    run.ended(&Item::import("guardian", "Halo 3 lighting"), Outcome::Baked, 2.0);
+    assert!(run.next(Phase::Menu, 2.0).is_some() && run.next(Phase::Menu, 2.0).is_some(), "two bakes after it");
+    // Paused: nothing starts.
+    let mut run = Run::new(items());
+    run.paused = true;
+    assert_eq!(run.next(Phase::Menu, 0.0), None);
+}
+
+/// A level starting stops both bakes: each is queued first again, in the
+/// order they started, ahead of the BSPs that never started, whichever
+/// ends first.
+#[test]
+fn a_level_stops_both_and_they_are_queued_first_in_order() {
+    for stop_first in [0, 1] {
+        let mut run = Run::new(vec![item("ascension", 0), item("ascension", 1), item("zanzibar", 0)]);
+        run.next(Phase::Menu, 0.0);
+        run.next(Phase::Menu, 0.0);
+        assert!(!run.restart_due(Phase::Menu) && !run.restart_due(Phase::Loading));
+        assert!(run.restart_due(Phase::Playing) && run.restart_due(Phase::Cinematic));
+        let order = if stop_first == 0 { [0, 1] } else { [1, 0] };
+        for b in order {
+            assert!(!run.ended(&item("ascension", b), Outcome::Stopped, 5.0));
+        }
+        assert!(run.current.is_empty() && !run.finished());
+        assert_eq!(run.queue, [item("ascension", 0), item("ascension", 1), item("zanzibar", 0)], "stopped first, in start order");
+        assert_eq!((run.done, run.maps_finished), (0, 0), "a stopped bake has not ended");
+        assert_eq!(run.next(Phase::Playing, 6.0), None, "nothing starts in a level");
+        assert_eq!(run.next(Phase::Menu, 60.0), Some((item("ascension", 0), Share::Menu)), "back in the menus: the first again");
+        assert_eq!(run.next(Phase::Menu, 60.0), Some((item("ascension", 1), Share::Menu)));
+    }
+    // An import carries on in a level.
+    let mut run = Run::new(vec![Item::import("guardian", "Halo 3 lighting")]);
+    run.next(Phase::Menu, 0.0);
+    assert!(!run.restart_due(Phase::Playing));
+}
+
+/// The estimate with two baking: the longer of their times left, and the
+/// queue at the mean time shared by the two; the card names the first and
+/// the bar adds both parts; `lighting.state` lists both.
+#[test]
+fn the_estimate_with_two_baking_shares_the_queue_between_them() {
+    let items: Vec<Item> = (0..6).map(|b| item("ascension", b)).collect();
+    let mut run = Run::new(items);
+    run.next(Phase::Menu, 0.0);
+    run.next(Phase::Menu, 0.0);
+    assert_eq!(run.seconds_left(), None, "nothing said yet");
+    run.progress(&item("ascension", 0), 0.5, Some(30));
+    assert_eq!(run.seconds_left(), None, "one of them has not said");
+    run.progress(&item("ascension", 1), 0.25, Some(90));
+    // Each BSP after (four queued) takes 30 s / 0.5 = 60 s from the first's
+    // estimate, two at a time: the longer left, 90 s, and 4 * 60 / 2.
+    assert_eq!(run.seconds_left(), Some(90 + 4 * 60 / 2));
+    assert!((run.fraction() - (0.5 + 0.25) / 6.0).abs() < 1e-6, "the parts of both");
+    assert_eq!(run.map_at(), Some((1, "ascension")));
+    assert_eq!(card(&run).unwrap().map_line, "Map 1 of 1: ascension");
+    let v = run.json();
+    assert_eq!(v["bsp"], 0);
+    assert_eq!(v["baking"].as_array().map(Vec::len), Some(2));
+    assert_eq!((v["baking"][1]["bsp"].clone(), v["baking"][1]["bsp_percent"].clone()), (1.into(), 25.into()));
+    // Both baked: the rest at their mean, two at a time.
+    run.ended(&item("ascension", 0), Outcome::Baked, 60.0);
+    run.ended(&item("ascension", 1), Outcome::Baked, 80.0);
+    assert_eq!(run.seconds_left(), Some(4 * 70 / 2), "the mean of 60 s and 80 s, over two slots");
+    // A level up: the rest is counted at the menu's two again.
+    run.phase = Phase::Playing;
+    assert_eq!(run.seconds_left(), Some(4 * 70 / 2));
+    // A map finishes with its last BSP, not while another of it bakes.
+    let mut run = Run::new(vec![item("ascension", 0), item("ascension", 1)]);
+    run.next(Phase::Menu, 0.0);
+    run.next(Phase::Menu, 0.0);
+    assert!(!run.ended(&item("ascension", 0), Outcome::Baked, 5.0), "the other BSP of the map still bakes");
+    assert!(run.ended(&item("ascension", 1), Outcome::Baked, 6.0));
 }

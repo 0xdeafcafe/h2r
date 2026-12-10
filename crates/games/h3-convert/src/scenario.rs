@@ -1660,8 +1660,9 @@ fn flock_blocks(
         let tag = f.palette.and_then(|i| src.flock_tags.get(i));
         let params = tag.and_then(|t| t.params.as_ref()).and_then(|p| p.as_ref().ok());
         let volume = volume_map.iter().find(|&&(from, _)| from == f.volume).map_or(-1, |&(_, to)| to);
-        elements.push(flocks::element(f, creature.map(|k| refs.id(k)), params, volume));
-        for why in flocks::element_losses(f, volume >= 0) {
+        let bsp = flocks::bsp_index(f, level.bsps.len());
+        elements.push(flocks::element(f, creature.map(|k| refs.id(k)), params, volume, bsp));
+        for why in flocks::element_losses(f, volume >= 0, bsp) {
             misses.add(none_key("flocks"), why, false);
         }
         if let (Some(t), Some(p)) = (tag, params) {

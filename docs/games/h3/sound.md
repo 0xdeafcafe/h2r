@@ -46,9 +46,9 @@ flowchart LR
 |---|---|
 | flags | bits 0-7, same eight |
 | min and max distance (`+0xc`, `+0x10`) | same |
-| track: flags, gain, fades, in, loop, out, alternate loop, alternate out | same (flags bits 0-4) |
+| track: flags, gain, fades, in, loop, out, alternate loop, alternate out | same (flags bits 0-4); the engine adds the track's gain (dB) to each of its sounds' gain (`sim_sound::looping::TrackTag::gain`), so Guardian's -18 dB outdoor and -6 dB inside loops play under their samples |
 | track output effect (`+0x3c`) | same: front 1, rear 2 |
-| detail: sound, period, gain, flags, yaw, pitch, distance | same (flags bits 0-2) |
+| detail: sound, period, gain, flags, yaw, pitch, distance | same (flags bits 0-2); detail flag bits above 2 (the `0x10` the import names: inherit scale, stop with loop) have no Halo 2 bit and stay a named loss; the detail's gain is written but Halo 2's engine path does not apply it (untraced, so a detail plays at its sound's own gain) |
 
 A track sound that does not convert is left null; a detail whose sound does not convert is left out. Both are named, with the continuous damage effect, the alternate transition sounds and crossfade, and detail flag bits Halo 2 lacks.
 

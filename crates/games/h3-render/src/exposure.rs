@@ -273,7 +273,7 @@ impl Driver {
     /// The camera at the law's stops.
     pub fn camera(&self) -> Camera {
         let alt = self.alt.as_ref().map_or(crate::reference::ALT_EXPOSURE, |a| alt_exposure_of_stops(self.law.stops, a));
-        Camera { exposure: exposure_of_stops(self.law.stops), alt_exposure: alt }
+        Camera { exposure: exposure_of_stops(self.law.stops), alt_exposure: alt, time: 0.0 }
     }
 
     /// Steps the law for the time since the last frame, with the newest

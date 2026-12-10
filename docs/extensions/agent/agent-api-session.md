@@ -186,7 +186,14 @@ rate, with every render method (`render.view`, `render.param`,
 before-hook on `GAME_UPDATE_TICKS`, ordered after Theater's, answers 0.
 AI, physics, scripts and the game clock stand still. The agent serves
 game methods between frames as it does paused, and `session.status`
-reports no load. `h2 play --editor-hold` starts the level unmounted
+reports no load.
+
+Host writes (`state.set`, `world.object.set`, `.delete`,
+`.respawn`, `map.reload`) land between frames too, as nothing runs there;
+queued guest calls get a turn of their own that runs no tick
+(`sim::calls::rest_tick_wanted`).
+
+`h2 play --editor-hold` starts the level unmounted
 (Studio's game at rest, [game-view.md](../../apps/studio/game-view.md#the-game-at-rest)).
 
 ```sh

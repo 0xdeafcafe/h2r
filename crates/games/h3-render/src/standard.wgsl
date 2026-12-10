@@ -91,6 +91,11 @@ struct Batch {
     glow_c: vec4<f32>,
     glow_p: vec4<f32>,
     glow_q: vec4<f32>,
+    // The self-illumination's animated parameters (`SelfIllum::animation`,
+    // floats 176 to 195), each (from, to, period, 0): the first map's
+    // translation x and y, the second map's, and the intensity. A period
+    // of 0 is still. The clock is `h3_camera.z`.
+    anim: array<vec4<f32>, 5>,
 };
 
 // The eye's block after the view block (`h3::world::eye_of`): the camera
@@ -220,6 +225,30 @@ fn h3_xform(uv: vec2<f32>, t: vec4<f32>) -> vec2<f32> {
     return uv * t.xy + t.zw;
 }
 
+// An animated parameter at the camera block's clock: `from` to `to`
+// over its period, looping (`h3::reference::ramp`).
+fn h3_ramp(a: vec4<f32>) -> f32 {
+    return mix(a.x, a.y, fract(h3_camera.z / max(a.z, 1e-6)));
+}
+
+// The self-illumination map `k`'s (0 or 1) transform with its animated
+// translations added to the offset.
+fn h3_illum_xform(t: vec4<f32>, k: u32) -> vec4<f32> {
+    var o = t;
+    if (batch.anim[2u * k].z > 0.0) {
+        o.z = o.z + h3_ramp(batch.anim[2u * k]);
+    }
+    if (batch.anim[2u * k + 1u].z > 0.0) {
+        o.w = o.w + h3_ramp(batch.anim[2u * k + 1u]);
+    }
+    return o;
+}
+
+// self_illum_intensity, its animation when it moves.
+fn h3_intensity() -> f32 {
+    return select(batch.illum.x, h3_ramp(batch.anim[4]), batch.anim[4].z > 0.0);
+}
+
 // The texture fetch's curve: a stored colour to linear
 // (`h3::reference::degamma`).
 fn h3_degamma(c: vec3<f32>, curve: f32) -> vec3<f32> {
@@ -289,7 +318,7 @@ fn h3_plasma(noise_a: f32, noise_b: f32, mask: f32) -> vec3<f32> {
     let c_medium = batch.illum_color.rgb * batch.illum_color.a;
     let c_wide = batch.glow_b.rgb * batch.glow_b.a;
     let c_sharp = batch.glow_c.rgb * batch.glow_c.a;
-    return (c_wide * (wide - medium) + c_sharp * sharp + c_medium * (medium - sharp)) * mask * batch.illum.x;
+    return (c_wide * (wide - medium) + c_sharp * sharp + c_medium * (medium - sharp)) * mask * h3_intensity();
 }
 
 // self_illumination=3_channel_self_illum: the map's red, green and blue
@@ -300,7 +329,7 @@ fn h3_three_channel(map: vec3<f32>) -> vec3<f32> {
     let a = map.x * batch.illum_color.a * batch.illum_color.rgb;
     let b = map.y * batch.glow_b.a * batch.glow_b.rgb;
     let c = map.z * batch.glow_c.a * batch.glow_c.rgb;
-    return (a + b + c) * batch.illum.x;
+    return (a + b + c) * h3_intensity();
 }
 
 // self_illumination=multilayer_additive (the halogram's static_per_pixel):
@@ -312,7 +341,7 @@ fn h3_three_channel(map: vec3<f32>) -> vec3<f32> {
 // transform `(xs, ys)` and the tangent and binormal are the interpolators
 // the shader names r3 and r2.
 fn h3_multilayer(v: V) -> vec3<f32> {
-    let xf = batch.xforms[3];
+    let xf = h3_illum_xform(batch.xforms[3], 0u);
     let depth = batch.glow_p.x;
     let contrast = batch.glow_p.y;
     let groups = batch.glow_p.z;
@@ -334,7 +363,7 @@ fn h3_multilayer(v: V) -> vec3<f32> {
     }
     let mean = sum / total;
     let layered = vec3<f32>(h3_pow(mean.x, contrast), h3_pow(mean.y, contrast), h3_pow(mean.z, contrast));
-    return layered * batch.illum_color.rgb * batch.illum.x;
+    return layered * batch.illum_color.rgb * h3_intensity();
 }
 
 // One layer's albedo (base times detail, linear) and tangent-space
@@ -411,8 +440,8 @@ fn fs_main(v: V) -> Out {
     let l0 = h3_layer(uv, 0u, base0, detail0,
         textureSample(bump_0, wrap, h3_xform(uv, batch.xforms[2])));
     let third = textureSample(bump_1, wrap, h3_xform(uv, batch.xforms[5]));
-    let base1 = textureSample(base_1, wrap, h3_xform(uv, batch.xforms[3]));
-    let detail1 = textureSample(detail_1, wrap, h3_xform(uv, batch.xforms[4]));
+    let base1 = textureSample(base_1, wrap, h3_xform(uv, h3_illum_xform(batch.xforms[3], 0u)));
+    let detail1 = textureSample(detail_1, wrap, h3_xform(uv, h3_illum_xform(batch.xforms[4], 1u)));
     let l1 = h3_layer(uv, 1u, base1, detail1, third);
     let second = textureSample(base_2, wrap, h3_xform(uv, batch.xforms[6]));
     let alpha_test = textureSample(detail_2, wrap, h3_xform(uv, batch.xforms[7]));
@@ -490,14 +519,14 @@ fn fs_main(v: V) -> Out {
     let diffuse = albedo * (e / 3.14159265) * coefficient;
     // static_per_pixel's self-illumination, added before the exposure
     // (`h3::reference::self_illumination`); layer 1's samples are its maps.
-    var emit = l1.albedo * batch.illum.y * batch.illum_color.rgb * batch.illum.x * h3_camera.y * min(batch.illum.z, 1.0);
+    var emit = l1.albedo * batch.illum.y * batch.illum_color.rgb * h3_intensity() * h3_camera.y * min(batch.illum.z, 1.0);
     if (batch.illum.z > 1.5 && batch.illum.z < 2.5) {
         // self_illum_times_diffuse: the map times the albedo where its
         // green is under 0.9, the colour mixed toward the primary.
         let si = h3_degamma(base1.rgb, batch.base_curve[1]);
         let over = max(10.0 * si.g - 9.0, 0.0);
         let glow_tint = mix(batch.illum_color.rgb, cc[0].rgb, batch.illum.w);
-        emit = si * mix(albedo, vec3<f32>(1.0), over) * glow_tint * batch.illum.x * h3_camera.y;
+        emit = si * mix(albedo, vec3<f32>(1.0), over) * glow_tint * h3_intensity() * h3_camera.y;
     }
     if (batch.illum.z > 2.5 && batch.illum.z < 5.5) {
         // The options with maths of their own (h3_plasma, h3_three_channel,

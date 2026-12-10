@@ -2,7 +2,7 @@
 //! "Rebuild at launch"): with `BakeEnv` set and the `lighting.background_rebuild`
 //! setting on, the first frame starts a thread that reads every disc map's
 //! BSPs' state hashes, and when some have no bundle of their state, bakes
-//! them one at a time through the rebake beside the game (`rebake_job`),
+//! them, two at a time in the menus, through the rebake beside the game (`rebake_job`),
 //! the loaded map first. A converted level (`level_light::auto_rebake::ImportSource`,
 //! registered by its game) whose own lightmap import is missing or outdated
 //! is imported again first, by a child `h2 import ... --lightmaps-only`, and
@@ -16,8 +16,8 @@
 //!                       none missing ──> Current: nothing drawn
 //!                       a converted level's import missing or outdated ──> its Import item first
 //!                         (child process; its BSPs are scanned and queued when it ends)
-//!                       per BSP: rebake_job::start_with(--gpu-share by phase, --resume)
-//!                         a full bake when a level starts ──> stopped, again at low
+//!                       per BSP: rebake_job::start_slot(--gpu-share by phase, --resume), 2 in the menus, 1 loading
+//!                         the bakes when a level starts ──> both stopped, queued first in order
 //!                         paused / setting off ──> stopped, queued first again
 //!                       all ended ──> "Lighting updated" once
 //!  views end ──> the card (main menu) or the corner line (a level), on the overlay
@@ -461,83 +461,96 @@ fn do_import(env: &BakeEnv, converted: &[Converted], item: &Item) {
         logging::info!(target: "native_world", "lighting rebuild: {} import failed ({why}); tried again at the next launch", item.map);
     }
     let t = now();
-    with_run(|r| r.ended(outcome, t));
+    with_run(|r| r.ended(item, outcome, t));
 }
 
-/// Each step of the run in turn: an import as a child process, a BSP through `rebake_job`.
+/// One BSP baking: its item in the run and its bake's process.
+struct Live {
+    item: Item,
+    bake: Arc<rebake_job::Bake>,
+    /// The rebuild stopped it (a level started, a pause, the setting off).
+    stopping: bool,
+}
+
+/// Each step of the run: an import as a child process, alone, and the BSPs
+/// as `rebake_job` bakes, as many at once as the phase allows
+/// (`auto_rebake::slots_for`: two in the menus).
 fn drive(env: &BakeEnv, converted: &[Converted]) {
+    let mut live: Vec<Live> = Vec::new();
     loop {
         // The map the player loaded bakes next.
         if let Some(name) = crate::native_map::running_name() {
             with_run(|r| r.prefer(&name));
         }
-        if with_run(|r| r.finished()).unwrap_or(true) {
+        let p = phase();
+        // What the bakes baking say, and whether they must stop.
+        let restart = with_run(|r| {
+            r.phase = p;
+            r.restart_due(p)
+        })
+        .unwrap_or(false);
+        let stop_all = restart || !going();
+        for l in &mut live {
+            if let Some((frac, left)) = l.bake.progress() {
+                with_run(|r| r.progress(&l.item, frac, left));
+            }
+            if !l.stopping && stop_all && l.bake.running() {
+                l.bake.stop();
+                l.stopping = true;
+            }
+        }
+        // The ones that ended.
+        let mut i = 0;
+        while i < live.len() {
+            if live[i].bake.running() {
+                i += 1;
+                continue;
+            }
+            let l = live.remove(i);
+            let (state, error) = l.bake.outcome();
+            let outcome = match state {
+                _ if l.stopping => Outcome::Stopped,
+                // Cancelled by hand (`lighting.rebake.cancel`): the run waits
+                // until it is resumed.
+                State::Cancelled => {
+                    with_run(|r| r.paused = true);
+                    Outcome::Stopped
+                }
+                State::Failed => Outcome::Failed(error.unwrap_or_else(|| "the bake failed".into())),
+                _ => Outcome::Baked,
+            };
+            let t = now();
+            if with_run(|r| r.ended(&l.item, outcome, t)).unwrap_or(false) {
+                logging::info!(target: "native_world", "lighting rebuild: {} has its new lightmaps", l.item.map);
+            }
+        }
+        if live.is_empty() && with_run(|r| r.finished()).unwrap_or(true) {
             break;
         }
         // A bake asked for by hand (`lighting.rebake`, Dynamic's own) goes first.
-        if !going() || rebake_job::running() {
-            std::thread::sleep(POLL);
-            continue;
-        }
-        let (p, t) = (phase(), now());
-        let Some((item, share)) = with_run(|r| {
-            r.phase = p;
-            r.next(p, t)
-        })
-        .flatten() else {
-            std::thread::sleep(POLL);
-            continue;
-        };
-        if item.is_import() {
-            do_import(env, converted, &item);
-            continue;
-        }
-        let plan = Handoff { map: item.map.clone(), bsps: vec![item.bsp], difficulty: None };
-        let hooks = rebake_job::Hooks { active: crate::lightmap_state::active, reload: crate::lightmap_state::reload_active };
-        let opts = Opts { share: share.name(), resume: true };
-        logging::info!(target: "native_world", "lighting rebuild: {} BSP {} at GPU share {}", item.map, item.bsp, share.name());
-        if let Err(e) = rebake_job::start_with(plan, env.clone(), hooks, opts) {
-            // Another bake took the slot first: this one goes again.
-            logging::info!(target: "native_world", "lighting rebuild: {} BSP {} did not start ({e})", item.map, item.bsp);
-            let t = now();
-            with_run(|r| r.ended(Outcome::Stopped, t));
-            std::thread::sleep(POLL);
-            continue;
-        }
-        let mut stopping = false;
-        while rebake_job::running() {
-            if let Some((frac, left)) = rebake_job::progress() {
-                with_run(|r| r.progress(frac, left));
+        if going() && !rebake_job::hand_running() {
+            while let Some((item, share)) = with_run(|r| r.next(p, now())).flatten() {
+                if item.is_import() {
+                    do_import(env, converted, &item);
+                    break;
+                }
+                let plan = Handoff { map: item.map.clone(), bsps: vec![item.bsp], difficulty: None };
+                let hooks = rebake_job::Hooks { active: crate::lightmap_state::active, reload: crate::lightmap_state::reload_active };
+                let opts = Opts { share: share.name(), resume: true };
+                logging::info!(target: "native_world", "lighting rebuild: {} BSP {} at GPU share {} ({} baking)", item.map, item.bsp, share.name(), live.len() + 1);
+                match rebake_job::start_slot(plan, env.clone(), hooks, opts) {
+                    Ok(bake) => live.push(Live { item, bake, stopping: false }),
+                    Err(e) => {
+                        // Another bake took the slot first: this one goes again.
+                        logging::info!(target: "native_world", "lighting rebuild: {} BSP {} did not start ({e})", item.map, item.bsp);
+                        let t = now();
+                        with_run(|r| r.ended(&item, Outcome::Stopped, t));
+                        break;
+                    }
+                }
             }
-            let p = phase();
-            let restart = with_run(|r| {
-                r.phase = p;
-                r.restart_due(p)
-            })
-            .unwrap_or(false);
-            if !stopping && (restart || !going()) {
-                let _ = rebake_job::cancel();
-                stopping = true;
-            }
-            std::thread::sleep(POLL);
         }
-        let (state, _, error) = rebake_job::outcome();
-        let outcome = match state {
-            _ if stopping => Outcome::Stopped,
-            // Cancelled by hand (`lighting.rebake.cancel`): the run waits
-            // until it is resumed.
-            State::Cancelled => {
-                with_run(|r| r.paused = true);
-                Outcome::Stopped
-            }
-            State::Failed => Outcome::Failed(error.unwrap_or_else(|| "the bake failed".into())),
-            _ => Outcome::Baked,
-        };
-        let t = now();
-        let map_done = with_run(|r| r.ended(outcome, t)).unwrap_or(false);
-        if map_done {
-            logging::info!(target: "native_world", "lighting rebuild: {} has its new lightmaps", item.map);
-        }
+        std::thread::sleep(POLL);
     }
     let said = with_run(|r| (r.done, r.failed.len())).unwrap_or_default();
     logging::info!(target: "native_world", "lighting rebuild: done, {} BSPs ended, {} failed (tried again at the next launch)", said.0, said.1);

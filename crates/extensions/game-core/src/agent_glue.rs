@@ -84,6 +84,28 @@ pub fn editor_points() -> impl Iterator<Item = &'static hooks::points::Point> {
         .chain(agent::sim::calls::reload_hook_points())
 }
 
+/// Why the editor's writes cannot wrap the point `name` at `base`, if they
+/// cannot. A point a native port implements whole (`native` with no resume
+/// sites) is called through its chain, so its lifted original may be gone
+/// (the sim-tick driver's GAME_TICK); one with resume sites owns dispatch
+/// state the wrapper would break; a point nothing implements needs its
+/// original.
+fn editor_point_blocks(
+    name: &str,
+    base: u32,
+    native: Option<(&str, bool)>,
+    resolves: impl FnOnce() -> bool,
+) -> Option<String> {
+    match native {
+        Some((feature, true)) => {
+            Some(format!("editor point {name} ({base:#x}) is implemented natively by {feature} with resume sites"))
+        }
+        Some((_, false)) => None,
+        None if !resolves() => Some(format!("editor point {name} ({base:#x}) does not resolve")),
+        None => None,
+    }
+}
+
 impl AgentGlue {
     /// The glue over an agent, its `sim.*` state and the listeners that keep it
     /// reachable (`crate::agent_methods` builds it).
@@ -165,36 +187,42 @@ impl AgentGlue {
     ) {
         let Some(sim) = &self.sim else { return };
         let active = |feature: &str| plan.is_on(feature) && installed.off_reason(feature).is_none();
+        // Each way out names why: Studio lists the edits a game lacks, and
+        // the log says which condition took them away.
+        let skip = |why: &str| logging::info!(target: "agent", "world edit methods not installed: {why}");
         if !active("agent") || !active(agent::sim::calls::FEATURE) {
-            return;
+            return skip("the agent or agent-calls feature is off");
         }
         if let Some(reason) = recording_or_playback {
             sim.install_reload_refusal(&self.agent, reason);
-            return;
+            return skip(reason);
         }
         if !enabled {
-            return;
+            return skip("the edit lifecycle hooks are off");
         }
-        let Some(queue) = sim.calls() else { return };
+        let Some(queue) = sim.calls() else { return skip("no guest call queue") };
         let Some(scratch) = plan.allocs.iter().find(|a| a.feature == agent::sim::calls::FEATURE)
             .map(|a| a.addr)
-        else { return };
+        else { return skip("no scratch allocation for agent-calls") };
         // The late plan's chains take free slots on a boot return shadow
         // page; the tick has none of its own (its hooks are tick rows,
         // `hooks::tick`), so any editor point's will do.
         let Some(shadow) = editor_points()
             .filter_map(|p| plan.chains.get(&p.base).and_then(|c| c.shadow))
             .find(|s| installed.placed.contains(s))
-        else { return };
+        else { return skip("no editor point has a placed shadow page") };
         // A late wrapper can invoke the active handler at entry. A native
         // implementation with separate resume PCs owns additional dispatch
         // state, so leave those chains intact.
-        if editor_points().any(|p| {
-            rt.resolve_original(p.base).is_none() || plan.chains.get(&p.base)
+        let held = editor_points().find_map(|p| {
+            let native = plan.chains.get(&p.base)
                 .and_then(|chain| chain.implement.as_ref())
-                .is_some_and(|hook| active(hook.feature) && !hook.continuation_sites().0.is_empty())
-        }) {
-            return;
+                .filter(|hook| active(hook.feature))
+                .map(|hook| (hook.feature, !hook.continuation_sites().0.is_empty()));
+            editor_point_blocks(p.name, p.base, native, || rt.resolve_original(p.base).is_some())
+        });
+        if let Some(why) = held {
+            return skip(&why);
         }
         if active(crate::map_slots::FEATURE) {
             sim.set_map_rebind(rebind);
@@ -494,5 +522,24 @@ mod tests {
         g.put_u16(s + layout::DIFFICULTY, crate::coop_probe::NO_DIFFICULTY);
         assert_eq!(held(&g).0, Some(false));
         assert_eq!(held(&g).2, serde_json::json!(105), "the map is still held");
+    }
+}
+
+#[cfg(test)]
+mod editor_point_tests {
+    use super::editor_point_blocks;
+
+    #[test]
+    fn a_point_a_native_port_implements_whole_needs_no_original() {
+        assert_eq!(editor_point_blocks("GAME_TICK", 0x137fe0, Some(("sim-tick", false)), || false), None);
+    }
+
+    #[test]
+    fn resume_sites_or_a_missing_original_block_the_edits() {
+        let held = editor_point_blocks("GAME_TICK", 0x137fe0, Some(("sim-tick", true)), || true).unwrap();
+        assert!(held.contains("sim-tick") && held.contains("resume sites"), "{held}");
+        let gone = editor_point_blocks("GAME_ACTIVATE", 0x1, None, || false).unwrap();
+        assert!(gone.contains("does not resolve"), "{gone}");
+        assert_eq!(editor_point_blocks("GAME_ACTIVATE", 0x1, None, || true), None);
     }
 }

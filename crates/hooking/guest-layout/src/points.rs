@@ -1022,6 +1022,10 @@ points! { ALL;
     EFFECT_RETIRE @ 0x0017_7610: [fn(effect: eax) -> al ret 0], Optional; "docs/engine/sim-effects/effects-parts.md";
     /// Restarts an effect: releases its attachment and looping sounds, then marks a looping effect stopped (ending when asked) or asks it to end (`sim_effects::bodies::restart`).
     EFFECT_RESTART @ 0x0017_7260: [fn(effect: edi, ending: stack 0) ret 4], Optional; "docs/engine/sim-effects/effects-parts.md";
+    /// Frees an effect's location chains and marks each head none
+    /// (`sim_effects::bodies::unlink`); `178360` opens with it, on an effect
+    /// whose heads `datum_new` zeroed.
+    EFFECT_UNLINK @ 0x0017_73a0: [fn(effect: eax) ret 0], Optional; "docs/engine/sim-effects/effects-parts.md";
     /// Free an effect's datum and its links.
     EFFECT_DELETE @ 0x0017_74f0: [fn(effect: eax) ret 0], Optional; "docs/engine/sim-effects/effects-parts.md";
     /// One effect's event clock for `dt` seconds; true when it retired.

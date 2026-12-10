@@ -570,7 +570,9 @@ pub fn run(args: Vec<String>) -> Result<()> {
 
 /// The map `map` as the game's native loaders read it
 /// (`game::native_map::write_served`), written to
-/// `<root>/lightmaps/<map>.level.map` and removed when the result drops.
+/// `<root>/lightmaps/<map>.<pid>.level.map` and removed when the result
+/// drops: the process id keeps two bakes of the same map (the rebuild at
+/// launch runs two at once) off each other's file.
 /// `h2 lighting lightmaps` writes its maps through it too
 /// (`crate::lightmap_bake`).
 pub(crate) fn served_map_file(
@@ -584,7 +586,7 @@ pub(crate) fn served_map_file(
         .chars()
         .map(|c| if c.is_ascii_alphanumeric() || c == '_' || c == '-' { c } else { '_' })
         .collect();
-    let file = cmd_live::lighting::ServedMap::new(dir.join(format!("{name}.level.map")));
+    let file = cmd_live::lighting::ServedMap::new(dir.join(format!("{name}.{}.level.map", std::process::id())));
     let path = file.path();
     let mut out = std::io::BufWriter::with_capacity(
         1 << 20,

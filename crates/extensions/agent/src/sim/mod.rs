@@ -628,7 +628,9 @@ impl Sim {
     }
 
     /// A host write may happen now: the session takes writes and the game
-    /// ticks.
+    /// ticks, or its simulation is unmounted (at rest nothing runs between
+    /// frames, as paused, and queued calls get a turn of their own:
+    /// [`calls::rest_tick_wanted`]).
     fn host_write(&mut self, ctx: &mut GameCtx<'_>) -> Result<SessionView, RpcError> {
         let session = self.session(ctx);
         if let Err(why) = session.kind.writes() {
@@ -636,7 +638,7 @@ impl Sim {
             e.data = Some(json!({ "session": session }));
             return Err(e);
         }
-        if ctx.at.boundary != Boundary::Tick {
+        if ctx.at.boundary != Boundary::Tick && !calls::at_rest() {
             return Err(RpcError::new(
                 code::UNAVAILABLE,
                 "host writes happen at a tick boundary, and the game isn't ticking",

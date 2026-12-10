@@ -273,6 +273,13 @@ pub async fn delete<H: DeleteHost>(host: &mut H, handle: u32) -> u32 {
 /// each chain head none. The handle is checked again, as retail checks it:
 /// a handle of -1, an index at or past the count, a free slot or a stale
 /// salt does nothing.
+///
+/// A head whose salt half is 0 names no location: the pool's `datum_new`
+/// (`16b840`) zero-fills a new effect, and `178360` unlinks the effect
+/// before it makes its locations, so a fresh effect's heads read 0, not -1.
+/// Retail's `16ba40` frees by index alone, so retail frees location element
+/// 0 and the chain its `+4` names for each such head, whoever owns them.
+/// Here such a head is cleared and frees nothing.
 pub fn unlink<H: DeleteHost>(host: &mut H, handle: u32) {
     if handle == NONE {
         return;
@@ -289,7 +296,7 @@ pub fn unlink<H: DeleteHost>(host: &mut H, handle: u32) {
     let mut slot = 0;
     while slot < count {
         let head = host.location(index, slot);
-        if head != NONE {
+        if head != NONE && head >> 16 != 0 {
             host.free_locations(head);
         }
         host.clear_location(index, slot);
@@ -521,6 +528,14 @@ mod tests {
             self.calls.push(format!("free {handle:#x}"));
             7
         }
+    }
+
+    #[test]
+    fn a_fresh_effects_zero_heads_free_no_location() {
+        // `datum_new` zero-fills the element: heads of 0, not -1.
+        let mut h = Delete { salts: vec![0, 0xe001], locations: vec![0, 0, 0x30001], ..Delete::default() };
+        unlink(&mut h, 0xe001_0001);
+        assert_eq!(h.calls, ["none 0", "none 1", "free chain 0x30001", "none 2"]);
     }
 
     #[test]

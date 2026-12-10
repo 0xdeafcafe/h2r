@@ -76,6 +76,9 @@ pub struct TrackTag {
     pub flags: u32,
     /// The sound per [`Segment`], `None` where the tag has none.
     pub segments: [Option<TagIndex>; Segment::COUNT],
+    /// Track `+8`: the track's gain, dB. Retail adds it to the gain of
+    /// every sound the track holds (`0x21b5bc`, into the instance's `+0x94`).
+    pub gain: f32,
     /// Track `+0xc`: the fade of a sound replaced at a start, seconds.
     pub fade_in: f32,
     /// Track `+0x50`: the crossfade of an alternate swap, seconds.
@@ -488,10 +491,12 @@ impl Sounds {
     #[allow(clippy::too_many_arguments)]
     fn play(&mut self, rng: &mut Rng, tags: &dyn SoundTags,
         levels: &dyn Levels, handle: Handle, i: usize, sound: TagIndex, follows: Option<Handle>, tick: u32) -> Option<Handle> {
-        let source = self.loops.get(handle)?.source;
+        let looping = self.loops.get(handle)?;
+        let source = looping.source;
+        let gain = tags.looping(looping.tag).and_then(|d| d.tracks.get(i)).map(|t| t.gain);
         let owner = Owner::Loop { looping: handle, track: i as u8 };
         let level = levels.level(sound, &source);
-        let request = Request { owner, track: Some((handle, i as u8)), source, level, follows, ..Request::new(sound) };
+        let request = Request { owner, track: Some((handle, i as u8)), source, level, follows, gain_base: gain, ..Request::new(sound) };
         let played = self.admit(rng, tags, request, tick).ok()?;
         if let Some(t) = self.loops.get_mut(handle).and_then(|l| l.tracks.get_mut(i)) {
             t.members.push(played);

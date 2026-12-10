@@ -1194,6 +1194,62 @@ pub fn short_response_loss(count: usize) -> String {
     )
 }
 
+/// The Halo 1 materials of [`MATERIALS`] that share their Halo 2 name with an
+/// earlier one, each as (its index, the earlier index that wins the name).
+/// Halo 2 has one global material where Halo 1 has two ("metal (hollow)" and
+/// "metal (thin)"), so the later one's effects and sounds have no home.
+pub fn folded_materials() -> Vec<(usize, usize)> {
+    (0..MATERIALS.len())
+        .filter_map(|i| {
+            (0..i)
+                .find(|&j| MATERIALS[j].1 == MATERIALS[i].1)
+                .map(|j| (i, j))
+        })
+        .collect()
+}
+
+/// The named loss for a projectile whose material responses differ between
+/// two Halo 1 materials Halo 2 cannot tell apart ([`folded_materials`]): the
+/// later material's response (its impact effects) is not carried. One entry
+/// per such pair; none when the responses are equal or the block is short.
+pub fn folded_response_losses(all: &[Response]) -> Vec<String> {
+    folded_materials()
+        .into_iter()
+        .filter_map(|(later, winner)| {
+            let (l, w) = (all.get(later)?, all.get(winner)?);
+            (l != w).then(|| {
+                format!(
+                    "projectile material responses: Halo 1's {:?} response differs from {:?} and both are Halo 2's {}; only the second's is written",
+                    MATERIALS[later].0, MATERIALS[winner].0, MATERIALS[later].1
+                )
+            })
+        })
+        .collect()
+}
+
+/// The named losses for one Halo 1 `foot` kind (`kind`, its index; `materials`
+/// in [`MATERIALS`] order) whose sounds or effects differ between two Halo 1
+/// materials Halo 2 cannot tell apart ([`folded_materials`]): where the
+/// earlier material has a sound (or effect), the later one's different one has
+/// no Halo 2 element. A later one with an earlier none is written.
+pub fn folded_foot_losses(kind: usize, materials: &[h1::FootMaterial]) -> Vec<String> {
+    let mut out = Vec::new();
+    for (later, winner) in folded_materials() {
+        let (Some(l), Some(w)) = (materials.get(later), materials.get(winner)) else {
+            continue;
+        };
+        for (what, a, b) in [("sound", l.sound, w.sound), ("effect", l.effect, w.effect)] {
+            if a.is_some() && b.is_some() && a != b {
+                out.push(format!(
+                    "foot kind {kind}: Halo 1's {:?} {what} differs from {:?} and both are Halo 2's {}; only the second's is written",
+                    MATERIALS[later].0, MATERIALS[winner].0, MATERIALS[later].1
+                ));
+            }
+        }
+    }
+    out
+}
+
 /// One element per Halo 2 global material of `materials` that has a Halo 1
 /// counterpart ([`h1_material_for`]), carrying that material's response:
 /// [`DEFAULT_MATERIAL`] first, then the base's order. A surface's material
@@ -1517,6 +1573,40 @@ mod material_map_tests {
         assert_eq!(h1_of("tough_organic_wood"), "wood");
         assert_eq!(h1_of("liquid_thin_water"), "water");
         assert_eq!(h1_of(DEFAULT_MATERIAL), "stone");
+    }
+
+    /// Halo 1's "metal (hollow)" and "metal (thin)" are one Halo 2 material;
+    /// that fold is named, never silent, when their sounds or effects differ.
+    #[test]
+    fn two_halo_1_materials_that_fold_into_one_are_named_when_they_differ() {
+        assert_eq!(folded_materials(), vec![(6, 5)]);
+        let mut same = all();
+        same[6] = same[5];
+        assert!(folded_response_losses(&same).is_empty());
+        let differ = all();
+        let loss = folded_response_losses(&differ);
+        assert_eq!(loss.len(), 1);
+        assert!(loss[0].contains("metal (thin)") && loss[0].contains("hard_metal_thin"), "{loss:?}");
+        // A block ending before the later material has nothing to lose.
+        assert!(folded_response_losses(&differ[..6]).is_empty());
+
+        let mat = |sound: Option<u32>, effect: Option<u32>| h1::FootMaterial {
+            sound: sound.map(h1_map::TagId),
+            effect: effect.map(h1_map::TagId),
+        };
+        let mut kind: Vec<h1::FootMaterial> = (0..MATERIALS.len()).map(|_| mat(None, None)).collect();
+        assert!(folded_foot_losses(0, &kind).is_empty());
+        kind[5] = mat(Some(1), None);
+        kind[6] = mat(Some(2), None);
+        let loss = folded_foot_losses(3, &kind);
+        assert_eq!(loss.len(), 1);
+        assert!(loss[0].starts_with("foot kind 3: ") && loss[0].contains("sound"), "{loss:?}");
+        // The same sound is no loss; a later one beside an earlier none is written.
+        kind[6] = mat(Some(1), None);
+        assert!(folded_foot_losses(3, &kind).is_empty());
+        kind[5] = mat(None, None);
+        kind[6] = mat(Some(2), None);
+        assert!(folded_foot_losses(3, &kind).is_empty());
     }
 
     /// The disc's sentinel beam carries 31 responses and the teleport ring

@@ -400,6 +400,11 @@ pub fn location_changes(rows: &[engine::sim_anim::markers::seen::Change]) -> Val
                     "handle": hex(handle),
                     "caller": hex(caller),
                 }),
+                Change::Start { effect, ref heads } => json!({
+                    "change": "start",
+                    "effect": hex(effect),
+                    "heads": heads.iter().map(|&h| hex(h)).collect::<Vec<_>>(),
+                }),
             })
             .collect(),
     )
@@ -415,7 +420,10 @@ mod change_tests {
         let v = location_changes(&[
             Change::Made { record_node: 7, flag: true, effect: 0xe000, slot: 1, handle: 0xe6ac_0001 },
             Change::Freed { handle: 0xe6ab_0000, caller: 0x0017_7800 },
+            Change::Start { effect: 0xe6a6_0001, heads: vec![0, 0xffff_ffff] },
         ]);
+        assert_eq!(v[2]["change"], "start");
+        assert_eq!(v[2]["heads"][1], "ffffffff");
         assert_eq!(v[0]["change"], "made");
         assert_eq!(v[0]["record_node"], "0007");
         assert_eq!(v[0]["flag"], true);
