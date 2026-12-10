@@ -191,6 +191,8 @@ mod tests {
             nodes: 3,
             unit: None,
             animation: None,
+            body_flags: None,
+            store: None,
         }
     }
 

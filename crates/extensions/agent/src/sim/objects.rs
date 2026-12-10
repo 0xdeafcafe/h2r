@@ -103,6 +103,8 @@ fn object(
         nodes: o.node_count()?,
         unit,
         animation: animation(m, o)?,
+        body_flags: m.u32(o.body().addr.wrapping_add(4)).ok(),
+        store: crate::probe::store_json(o.id().0),
     })
 }
 

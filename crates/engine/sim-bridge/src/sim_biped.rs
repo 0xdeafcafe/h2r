@@ -219,7 +219,18 @@ pub struct BipedCalls {
     /// first time the step asks ([`BipedHost::step_store`]) and given back at
     /// the entry's end.
     stores: Option<sim_objects::steps::HeldStores>,
+    /// Whether the collision queries take the objects a placed biped must
+    /// not pass ([`BipedHost::step_solid_objects`]).
+    solid: bool,
 }
+
+/// The query bit that rejects an object whose body state bit 22 is clear
+/// (`0x16b500`'s mask, `sim_collision` `accepts`): bipeds, machines and the
+/// like carry it, a vehicle or a crate does not.
+const ONLY_IN_WORLD: u32 = 1 << 18;
+/// The object types a placed biped is stopped by, as the query's type bits
+/// (`1 << (4 + type)`): biped 0, vehicle 1, crate 11, creature 12.
+const SOLID_TYPES: u32 = (1 << 4) | (1 << 5) | (1 << 15) | (1 << 16);
 
 /// The table the last biped entry worked on, for the next one
 /// ([`BipedCalls::new`]). An entry takes it and puts its own back at its
@@ -227,6 +238,14 @@ pub struct BipedCalls {
 static HELD: std::sync::Mutex<Option<ObjectTable>> = std::sync::Mutex::new(None);
 
 impl BipedCalls {
+    /// The collision query's flags: the ground probe's (`e30c0`'s second
+    /// `push`, read from the image), or, while [`BipedHost::step_solid_objects`]
+    /// holds, those with the in-world test off and the solid types named.
+    fn ray_flags(&self) -> u32 {
+        let flags = self.read32(RAY_FLAGS);
+        if self.solid { (flags & !ONLY_IN_WORLD) | SOLID_TYPES } else { flags }
+    }
+
     /// The host for one entry on `object`. The table is the one the last
     /// entry left ([`HELD`]) when it still stands for the arena: the
     /// allocation state agrees and `object`'s tree reads again
@@ -237,14 +256,14 @@ impl BipedCalls {
             if cx.read(|m| table.resync_tree(m, object)).unwrap_or(false) {
                 // A read again is not a change to write back.
                 table.clear_dirty();
-                return Self { cx, held: 0, table, object, stores: None };
+                return Self { cx, held: 0, table, object, stores: None, solid: false };
             }
         }
         let table = cx
             .read(|m| ObjectTable::import(m))
             .unwrap_or_else(|e| panic!("biped: the objects array does not import: {e:?}"))
             .unwrap_or_else(|| panic!("biped: the update ran with no objects array"));
-        Self { cx, held: 0, table, object, stores: None }
+        Self { cx, held: 0, table, object, stores: None, solid: false }
     }
 
     /// The entry's end: the changed slots go back to the arena and the
@@ -796,7 +815,7 @@ impl BipedHost for BipedCalls {
         let words: Vec<u8> = start.iter().chain(&[0.0]).chain(&delta).chain(&[0.0]).flat_map(|f| f.to_le_bytes()).collect();
         self.put(s.at(0), &words);
         self.put(s.at(0x20), &[0; 0x60]);
-        let flags = self.read32(RAY_FLAGS);
+        let flags = self.ray_flags();
         let ignore = self.object;
         let held = self.held_child();
         let g = s.below(GuestCall::new(points::SIM_COLLISION_QUERY.base).args([flags, s.at(0), s.at(0x10), ignore, held, s.at(0x20)]));
@@ -815,7 +834,7 @@ impl BipedHost for BipedCalls {
         let words: Vec<u8> = start.iter().chain(&[0.0]).chain(&delta).chain(&[0.0]).flat_map(|f| f.to_le_bytes()).collect();
         self.put(s.at(0), &words);
         self.put(s.at(0x20), &[0; 0x60]);
-        let flags = self.read32(RAY_FLAGS);
+        let flags = self.ray_flags();
         let ignore = self.object;
         let held = self.held_child();
         let g = s.below(GuestCall::new(points::SIM_COLLISION_QUERY.base).args([flags, s.at(0), s.at(0x10), ignore, held, s.at(0x20)]));
@@ -831,6 +850,10 @@ impl BipedHost for BipedCalls {
 
     fn step_sweeps(&self) -> bool {
         true
+    }
+
+    fn step_solid_objects(&mut self, on: bool) {
+        self.solid = on;
     }
 
     async fn step_surface_near(&mut self, center: [f32; 3], radius: f32) -> Option<[f32; 3]> {
@@ -852,7 +875,7 @@ impl BipedHost for BipedCalls {
         let words: Vec<u8> = center.iter().chain(&[0.0]).flat_map(|f| f.to_le_bytes()).collect();
         self.put(s.at(0), &words);
         self.put(s.at(0x10), &[0; 0x10]);
-        let flags = self.read32(RAY_FLAGS);
+        let flags = self.ray_flags();
         let ignore = self.object;
         let held = self.held_child();
         let g = s.below(GuestCall::new(points::COLLISION_SPHERE_CONTACT.base).args([flags, s.at(0), radius.to_bits(), ignore, held, s.at(0x10), s.at(0x1c)]));
