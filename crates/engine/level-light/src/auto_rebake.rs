@@ -27,9 +27,9 @@ use serde_json::{Value, json};
 pub const SHARED_MAPS: [&str; 2] = ["shared", "single_player_shared"];
 
 /// The plain-language reason the main menu's card gives.
-pub const WHY: &str = "This version of the game bakes new lighting for every map. It runs in the \
-                       background; you can play now, and maps show their original lighting until \
-                       theirs is ready.";
+pub const WHY: &str = "This version of the game bakes new lighting for every map. It runs while \
+                       you are in the menus and waits while you play; maps show their original \
+                       lighting until theirs is ready.";
 
 /// The card's title while the rebuild runs, and the notice when it ends.
 pub const TITLE: &str = "Updating lighting";
@@ -361,19 +361,15 @@ impl Share {
     }
 }
 
-/// How far a `low` bake may be when the game is back in the menus and
-/// still go on at `low`; one less far is started again at `menu`
-/// ([`Run::restart_due`]).
-pub const MENU_RESTART_BEFORE: f32 = 0.8;
-
 /// The share a bake started in `phase` takes: most of the GPU in small
-/// pieces in the menus, all of it while a level loads, the paced low share
-/// while a level is up.
-pub fn share_for(phase: Phase) -> Share {
+/// pieces in the menus, all of it while a level loads, and none while a
+/// level is up: the rebuild waits for the menus (a bake at the paced
+/// `low` share took some 8 times the menu's time and cost the level frames).
+pub fn share_for(phase: Phase) -> Option<Share> {
     match phase {
-        Phase::Menu => Share::Menu,
-        Phase::Loading => Share::Full,
-        Phase::Playing | Phase::Cinematic => Share::Low,
+        Phase::Menu => Some(Share::Menu),
+        Phase::Loading => Some(Share::Full),
+        Phase::Playing | Phase::Cinematic => None,
     }
 }
 
@@ -483,8 +479,8 @@ impl Run {
         if self.paused || self.current.is_some() {
             return None;
         }
+        let share = share_for(phase)?;
         let item = self.queue.pop_front()?;
-        let share = share_for(phase);
         self.current = Some(Current { item: item.clone(), share, started: now, frac: 0.0, left_s: None });
         Some((item, share))
     }
@@ -497,18 +493,10 @@ impl Run {
         }
     }
 
-    /// Whether the current bake must stop to start again at the share of
-    /// `phase`: a `menu` or `full` bake when a level is up (it would take
-    /// the level's GPU), and a `low` bake in the menus that is less than
-    /// [`MENU_RESTART_BEFORE`] done (paced to about 12% of the device it
-    /// takes some 8 times the menu share's time, so starting again at
-    /// `menu`, its transport kept, ends sooner).
+    /// Whether the current bake must stop, queued first again for the
+    /// menus: a level is up (an import, CPU only, carries on).
     pub fn restart_due(&self, phase: Phase) -> bool {
-        let Some(c) = self.current.as_ref().filter(|c| !c.item.is_import()) else { return false };
-        match c.share {
-            Share::Low => phase == Phase::Menu && c.frac < MENU_RESTART_BEFORE,
-            Share::Menu | Share::Full => phase.in_level(),
-        }
+        phase.in_level() && self.current.as_ref().is_some_and(|c| !c.item.is_import())
     }
 
     /// The current BSP ended as `outcome`. A stopped one is queued first
@@ -552,17 +540,16 @@ impl Run {
 
     /// The seconds left: the current BSP's own estimate, and each BSP after
     /// it at the time a BSP takes at the share it will get
-    /// ([`share_for`] of [`Run::phase`]): the mean of the baked ones at
-    /// that share, else the current one's whole time (from its estimate)
-    /// when it runs at that share, else the mean of every baked one. A
-    /// slow `low` bake in a level does not set the menu's estimate. `None`
-    /// until one says.
+    /// ([`share_for`] of [`Run::phase`], the menu's while a level is up):
+    /// the mean of the baked ones at that share, else the current one's
+    /// whole time (from its estimate) when it runs at that share, else the
+    /// mean of every baked one. `None` until one says.
     pub fn seconds_left(&self) -> Option<u64> {
         if self.finished() {
             return Some(0);
         }
         let after = self.queue.len() as f64;
-        let next = share_for(self.phase);
+        let next = share_for(self.phase).unwrap_or(Share::Menu);
         let mean = |pick: &dyn Fn(Share) -> bool| {
             let times: Vec<f64> = self.baked_seconds.iter().filter(|(s, _)| pick(*s)).map(|(_, t)| *t).collect();
             (!times.is_empty()).then(|| times.iter().sum::<f64>() / times.len() as f64)
@@ -769,7 +756,7 @@ impl Corner {
             return None;
         }
         let alpha = ((SHOW_SECONDS - age) / FADE_SECONDS).clamp(0.0, 1.0) as f32;
-        let text = if finished { DONE.to_owned() } else { format!("{TITLE} {percent}%") };
+        let text = if finished { DONE.to_owned() } else { format!("{TITLE} {percent}%, waiting for the menus") };
         Some(Line { text, alpha })
     }
 }
