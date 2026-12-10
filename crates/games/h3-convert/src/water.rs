@@ -43,9 +43,6 @@ pub const RIPPLE_MATERIAL_PREFIX: &str = "liquid_";
 /// (small, medium, large).
 const RIPPLE_SLOTS: [usize; 3] = [14, 15, 16];
 
-/// The bytes between one `rwrd` entry's first float and the next's.
-const RIPPLE_STRIDE: usize = 0x4c;
-
 /// The options each category may pick: Valhalla's `riverworld_water_rough`
 /// decode (its vertex and pixel microcode), widened by the render method
 /// definition's option data (`shaders\water`, each option's `rmop`
@@ -388,7 +385,10 @@ pub fn pack<R: Read + Seek>(m: &mut H3Map<R>, checksum: u32, surfaces: &[WaterSu
     let mut looks: BTreeMap<String, Option<u16>> = BTreeMap::new();
     if !surfaces.is_empty() {
         match ripples(m) {
-            Ok(r) => out.ripples = Some(r),
+            Ok((r, lost)) => {
+                out.ripples = Some(r);
+                losses.extend(lost);
+            }
             Err(why) => losses.push(format!("ripples: {why}; the water draws none")),
         }
     }
@@ -446,37 +446,32 @@ pub fn underwater_settings<R: Read + Seek>(m: &mut H3Map<R>) -> Result<Vec<wp::U
     Ok(out)
 }
 
-/// The ripple definition `name` from the bytes of its tag: the big-endian
-/// word at 0 and, from 4, up to three entries of eight floats at a stride
-/// of 0x4c bytes (the rest of each entry is not carried; its fields are
-/// named `unknown_0` to `unknown_7` in the pack). `Err` for a tag too short
-/// to hold the word and one entry.
+/// The ripple definition `name` from the bytes of its tag: the root
+/// struct of a `rwrd` is 0x4c bytes, a big-endian flags word at 0 and eight
+/// floats from 4 (their fields are named `unknown_0` to `unknown_7` in the
+/// pack; the rest of the root and the sound sweetener blocks after it are
+/// not carried). A definition is one entry. The tags sit one after another
+/// in a map (`default_small`, `_medium`, `_large` are neighbours), so
+/// bytes past the tag's own root are another tag's, never more entries.
+/// `Err` for a tag shorter than the word and the eight floats, or a float
+/// that is not finite.
 pub fn ripple_definition(name: &str, bytes: &[u8]) -> std::result::Result<RippleDefinition, String> {
-    let word = bytes.get(0..4).ok_or("a tag shorter than its header word")?;
+    let word = bytes.get(0..4).ok_or_else(|| format!("{name}: a tag shorter than its flags word"))?;
     let header = u32::from_be_bytes(word.try_into().expect("4"));
-    let mut entries = Vec::new();
-    for k in 0..3 {
-        let at = 4 + k * RIPPLE_STRIDE;
-        let Some(f) = bytes.get(at..at + 32) else { break };
-        let e: [f32; 8] = std::array::from_fn(|i| f32::from_be_bytes(f[i * 4..i * 4 + 4].try_into().expect("4")));
-        entries.push(e);
+    let f = bytes.get(4..4 + 32).ok_or_else(|| format!("{name}: no eight floats after the flags word"))?;
+    let e: [f32; 8] = std::array::from_fn(|i| f32::from_be_bytes(f[i * 4..i * 4 + 4].try_into().expect("4")));
+    if e.iter().any(|f| !f.is_finite()) {
+        return Err(format!("{name}: a value is not finite"));
     }
-    if entries.is_empty() {
-        return Err(format!("{name}: no entry of eight floats after the header word"));
-    }
-    // The layout is read from the evidence, not a tag definition: a value
-    // that is not finite says it is wrong for this tag, so the map gives no
-    // ripples (a named loss) rather than a pack that does not write.
-    if entries.iter().flatten().any(|f| !f.is_finite()) {
-        return Err(format!("{name}: an entry value is not finite (the assumed rwrd layout does not fit this tag)"));
-    }
-    Ok(RippleDefinition { name: name.to_owned(), header, entries })
+    Ok(RippleDefinition { name: name.to_owned(), header, entries: vec![e] })
 }
 
-/// The map's ripple data: the pattern array and, for each liquid global
-/// material (inheritance applied) that names a `water_ripple_*` tag, the
-/// definitions of its three sizes. `Err` says why the map gives none.
-pub fn ripples<R: Read + Seek>(m: &mut H3Map<R>) -> std::result::Result<Ripples, String> {
+/// The map's ripple data and what did not carry: the pattern array and,
+/// for each liquid global material (inheritance applied) that names a
+/// `water_ripple_*` tag, the definitions of its three sizes. A definition
+/// that does not read leaves its size out, named; `Err` says why the map
+/// gives no ripples at all.
+pub fn ripples<R: Read + Seek>(m: &mut H3Map<R>) -> std::result::Result<(Ripples, Vec<String>), String> {
     let bitm = FourCc::new("bitm").expect("fourcc");
     if m.find_tag(RIPPLE_PATTERN, bitm).is_none() {
         return Err("the map has no water_ripples bitmap".into());
@@ -484,7 +479,8 @@ pub fn ripples<R: Read + Seek>(m: &mut H3Map<R>) -> std::result::Result<Ripples,
     let mut globals = crate::materials::read_globals(m).map_err(|e| e.to_string())?;
     crate::materials::inherit(&mut globals);
     let mut out = Ripples { pattern: MapRef { key: map_key(RIPPLE_PATTERN), layout: Layout::Array, layers: 0, clamp: true }, ..Default::default() };
-    let mut by_name: BTreeMap<String, u16> = BTreeMap::new();
+    let mut losses = Vec::new();
+    let mut by_name: BTreeMap<String, Option<u16>> = BTreeMap::new();
     for g in globals.iter().filter(|g| g.name.starts_with(RIPPLE_MATERIAL_PREFIX)) {
         let mut sizes = [None; 3];
         for (size, &slot) in sizes.iter_mut().zip(&RIPPLE_SLOTS) {
@@ -493,23 +489,31 @@ pub fn ripples<R: Read + Seek>(m: &mut H3Map<R>) -> std::result::Result<Ripples,
             let at = match by_name.get(&name) {
                 Some(&at) => at,
                 None => {
-                    let bytes = m.read_tag(id).map_err(|e| format!("{name}: {e}"))?;
-                    out.definitions.push(ripple_definition(&name, &bytes)?);
-                    let at = (out.definitions.len() - 1) as u16;
+                    let read = m.read_tag(id).map_err(|e| format!("{name}: {e}")).and_then(|bytes| ripple_definition(&name, &bytes));
+                    let at = match read {
+                        Ok(d) => {
+                            out.definitions.push(d);
+                            Some((out.definitions.len() - 1) as u16)
+                        }
+                        Err(why) => {
+                            losses.push(format!("ripples: {why}; the water draws no ripple of it"));
+                            None
+                        }
+                    };
                     by_name.insert(name, at);
                     at
                 }
             };
-            *size = Some(at);
+            *size = at;
         }
         if sizes.iter().any(Option::is_some) {
             out.materials.push(RippleMaterial { name: g.name.clone(), sizes });
         }
     }
     if out.materials.is_empty() {
-        return Err("no liquid material names a water ripple".into());
+        return Err("no liquid material names a water ripple that reads".into());
     }
-    Ok(out)
+    Ok((out, losses))
 }
 
 /// The levels of a stacked texture from per-slice base levels `slices`

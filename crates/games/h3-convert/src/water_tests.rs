@@ -389,29 +389,58 @@ fn disc_the_underwater_settings_read() {
     }
 }
 
-/// A `rwrd` tag's bytes: a big-endian word, then entries of eight floats at
-/// a stride of 0x4c, read as the disc's `default_small` holds them.
+/// A `rwrd` tag's bytes as `read_tag` returns them: the 0x4c-byte root
+/// (a big-endian flags word, then eight floats), then whatever follows up
+/// to the next tag (sweetener blocks, the next `rwrd`). Only the root's
+/// floats are the definition's.
 #[test]
-fn a_ripple_definition_reads_its_word_and_its_entries() {
-    let small = [[0.05f32, 0.01, 0.3, 1.0, 0.01, 0.2, 0.1, 0.1], [0.15, 0.06, 0.6, 1.0, 0.15, 1.3, 0.4, 0.1], [0.2, 0.06, 1.0, 1.0, 0.1, 2.0, 0.5, 0.1]];
-    let mut bytes = vec![0u8; 4 + 3 * 0x4c + 8];
+fn a_ripple_definition_reads_its_word_and_its_one_entry() {
+    let large = [0.2f32, 0.06, 1.0, 1.0, 0.1, 2.0, 0.5, 0.1];
+    // The tail is the disc's default_large's: a count, a float and sound
+    // references, whose bytes are not finite floats at the old stride.
+    let mut bytes = vec![0xffu8; 0xdc];
     bytes[..4].copy_from_slice(&1u32.to_be_bytes());
-    for (k, e) in small.iter().enumerate() {
-        for (i, f) in e.iter().enumerate() {
-            let at = 4 + k * 0x4c + i * 4;
-            bytes[at..at + 4].copy_from_slice(&f.to_be_bytes());
-        }
+    for (i, f) in large.iter().enumerate() {
+        bytes[4 + i * 4..8 + i * 4].copy_from_slice(&f.to_be_bytes());
     }
-    let d = ripple_definition("fx\\water\\default_small", &bytes).unwrap();
-    assert_eq!((d.header, d.entries.len()), (1, 3));
-    assert_eq!(d.entries, small.to_vec());
-    // A tag with room for one entry keeps one; one with none is refused.
-    assert_eq!(ripple_definition("x", &bytes[..4 + 32]).unwrap().entries.len(), 1);
-    assert!(ripple_definition("x", &bytes[..8]).is_err());
+    let d = ripple_definition("fx\\water\\default_large", &bytes).unwrap();
+    assert_eq!((d.header, d.entries), (1, vec![large]));
+    // A tag short of the word and eight floats is refused; the root alone is enough.
+    assert!(ripple_definition("x", &bytes[..4 + 31]).is_err());
     assert!(ripple_definition("x", &bytes[..2]).is_err());
-    // A value that is not finite refuses the definition (the map then has
-    // no ripples), never the whole water pack.
+    assert_eq!(ripple_definition("x", &bytes[..0x4c]).unwrap().entries.len(), 1);
+    // A value that is not finite refuses that definition, never the pack.
     let mut bad = bytes.clone();
     bad[4..8].copy_from_slice(&f32::NAN.to_be_bytes());
     assert!(ripple_definition("x", &bad).is_err());
+}
+
+/// The ripples of the three maps that hold water, off the disc
+/// (docs/games/h3/notes/2026-12-09-h3-water-ripple-underwater.md): every
+/// liquid material's three sizes read, with no loss, and the default
+/// definitions hold the values their own tags hold (each tag is its own
+/// root; `default_small`, `_medium` and `_large` are neighbours in the map,
+/// which an earlier reader took for one tag of three entries).
+///
+/// ```sh
+/// H3_ISO=disc/halo3.iso cargo xtask test --no-ledger -p h3_convert --disc
+/// ```
+#[test]
+#[ignore = "reads the Halo 3 disc ($H3_ISO)"]
+fn disc_the_ripples_of_the_water_maps_read() {
+    let Some(path) = crate::tests::iso_path() else {
+        eprintln!("skipped: no disc/halo3.iso (set H3_ISO)");
+        return;
+    };
+    for stem in ["riverworld", "deadlock", "zanzibar"] {
+        let mut set = h3_map::disc::open_set(|| std::fs::File::open(&path).map(std::io::BufReader::new), stem).unwrap();
+        let (r, lost) = ripples(&mut set.main).unwrap_or_else(|e| panic!("{stem}: {e}"));
+        assert!(lost.is_empty(), "{stem}: {lost:?}");
+        assert!(!r.materials.is_empty() && r.materials.iter().all(|m| m.sizes.iter().all(Option::is_some)), "{stem}: {:?}", r.materials);
+        let by = |n: &str| r.definitions.iter().find(|d| d.name == n).unwrap_or_else(|| panic!("{stem}: no {n}"));
+        assert_eq!(by("fx\\water\\default_small").entries, vec![[0.05, 0.01, 0.3, 1.0, 0.01, 0.2, 0.1, 0.1]], "{stem}");
+        assert_eq!(by("fx\\water\\default_medium").entries, vec![[0.15, 0.06, 0.6, 1.0, 0.15, 1.3, 0.4, 0.1]], "{stem}");
+        assert_eq!(by("fx\\water\\default_large").entries, vec![[0.2, 0.06, 1.0, 1.0, 0.1, 2.0, 0.5, 0.1]], "{stem}");
+        assert!(r.definitions.iter().all(|d| d.entries.len() == 1 && d.entries[0].iter().all(|f| f.is_finite())), "{stem}");
+    }
 }
