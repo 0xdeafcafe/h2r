@@ -226,6 +226,24 @@ fn the_halo_pc_levels_import_as_pc() {
     assert!(line.contains("pc"), "{line}");
 }
 
+/// The console prints one short line per map; the long ones are the log's.
+#[test]
+fn a_map_prints_one_short_line() {
+    let mut r = SourceReport {
+        stem: "a10".into(),
+        kind: SourceKind::Disc,
+        level: LevelKind::Campaign,
+        counts: Counts { new: 5, reused: 2, variant: 1, disc_wins: 0 },
+        errors: 3,
+        result: LevelResult::Entered,
+        stages: Stages::default(),
+    };
+    r.stages.level.time = std::time::Duration::from_millis(1500);
+    assert_eq!(r.console_line(), "a10: 1.5 s, new 5, reused 3, 3 error(s); level imported");
+    r.result = LevelResult::Skipped("imported already".into());
+    assert_eq!(r.console_line(), "a10: imported already");
+}
+
 fn request<'a>(data: &'a Path, ce: &'a [PathBuf], h2: &'a Path) -> Request<'a> {
     Request {
         iso: None,

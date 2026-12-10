@@ -1,0 +1,111 @@
+//! What `h2 import halo1` prints, and what goes to its full log
+//! (docs/games/h1/asset-store.md, "Import CLI").
+//!
+//! The shape is the Halo 3 import's ([`crate::h3_store_console`]): one short
+//! line per map while it runs ([`map_line`]), then after the last map the
+//! notes the maps said ([`Notes`]: a line said by several maps is printed
+//! once, with `(N maps)`) and the phase timings. Every line of every map,
+//! repeats included, is in `<store>/halo1/import.log` ([`Log`]).
+use std::collections::{BTreeMap, BTreeSet};
+use std::path::Path;
+use std::time::Duration;
+
+use crate::h3_store_console::seconds;
+
+/// Most note lines the console prints; the log has them all.
+pub const MAX_NOTES: usize = 40;
+
+/// The notes of an import: each distinct line with the maps that said it,
+/// in the order first said.
+#[derive(Debug, Default)]
+pub struct Notes {
+    order: Vec<String>,
+    maps: BTreeMap<String, BTreeSet<String>>,
+}
+
+impl Notes {
+    /// Records that map `stem` said `line` (indentation is not part of the
+    /// line's identity).
+    pub fn add(&mut self, stem: &str, line: &str) {
+        let line = line.trim();
+        if line.is_empty() {
+            return;
+        }
+        match self.maps.get_mut(line) {
+            Some(m) => {
+                m.insert(stem.to_owned());
+            }
+            None => {
+                self.order.push(line.to_owned());
+                self.maps.insert(line.to_owned(), BTreeSet::from([stem.to_owned()]));
+            }
+        }
+    }
+
+    /// Whether nothing was said.
+    pub fn is_empty(&self) -> bool {
+        self.order.is_empty()
+    }
+
+    /// Every line said by more than one map, once, with its count
+    /// (`unresolved: ... (8 maps)`), then the lines one map said, in the
+    /// order first said. At most `max` lines; the last then says how many
+    /// more the log holds.
+    pub fn lines(&self, max: usize) -> Vec<String> {
+        let all: Vec<String> = self
+            .order
+            .iter()
+            .map(|l| match self.maps[l].len() {
+                1 => format!("  {l}"),
+                n => format!("  {l} ({n} maps)"),
+            })
+            .collect();
+        if all.len() <= max {
+            return all;
+        }
+        let mut v = all[..max.saturating_sub(1)].to_vec();
+        v.push(format!("  ... and {} more line(s) in import.log", all.len() - v.len()));
+        v
+    }
+}
+
+/// The line one map prints while it runs: its name, wall time, keys new and
+/// reused, and its errors. `result` is the level's.
+pub fn map_line(stem: &str, time: Duration, new: usize, reused: usize, errors: usize, result: &str) -> String {
+    format!("{stem}: {}, new {new}, reused {reused}, {errors} error(s); {result}", seconds(time))
+}
+
+/// Every line of the run, in order: the console's and the detail it left out.
+#[derive(Debug, Default)]
+pub struct Log {
+    lines: Vec<String>,
+}
+
+impl Log {
+    /// Adds `line`.
+    pub fn push(&mut self, line: impl Into<String>) {
+        self.lines.push(line.into());
+    }
+
+    /// Adds a map's heading, then its lines come under it.
+    pub fn section(&mut self, stem: &str) {
+        self.lines.push(format!("== {stem} =="));
+    }
+
+    /// Writes the log (a failure is said by the caller).
+    pub fn write(&self, path: &Path) -> std::io::Result<()> {
+        if let Some(dir) = path.parent() {
+            std::fs::create_dir_all(dir)?;
+        }
+        let mut text = String::from("# Halo 1 import: the full detail of the last run, map by map\n");
+        for l in &self.lines {
+            text.push_str(l);
+            text.push('\n');
+        }
+        std::fs::write(path, text)
+    }
+}
+
+#[cfg(test)]
+#[path = "h1_store_console_tests.rs"]
+mod tests;

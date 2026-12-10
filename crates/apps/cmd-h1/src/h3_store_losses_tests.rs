@@ -87,3 +87,26 @@ fn leaf_systems_and_muffins_are_one_kind_each() {
     assert_ne!(kind_of(&leaf(3, 1.5).loss()), kind_of(&muffin(2).loss()));
     assert!(!is_placement(&leaf(3, 1.5).loss()) && !is_structural(&muffin(2).loss()));
 }
+
+#[test]
+fn a_kind_prints_its_first_members_real_text_not_the_grouping_key() {
+    let losses = vec![
+        loss("a", "halo3\\a.effe", "Halo 3's prt3 is not Halo 2's"),
+        loss("a", "halo3\\b.effe", "Halo 3's prt7 is not Halo 2's"),
+        loss("a", "halo3\\c.scnr", "core/sandboxes/halo3.sandbox.yaml: Halo 3 has no such flag"),
+    ];
+    let s = summary(&losses).join("\n");
+    assert!(s.contains("Halo 3's prt3 is not Halo 2's (2): e.g. halo3\\a.effe, halo3\\b.effe"), "{s}");
+    assert!(s.contains("core/sandboxes/halo3.sandbox.yaml"), "{s}");
+    assert!(!s.contains("Halo N") && !s.contains("prtN") && !s.contains("haloN"), "{s}");
+}
+
+#[test]
+fn a_kind_is_one_line_even_when_its_text_has_a_semicolon_list() {
+    let losses = vec![loss("a", "halo3\\m.mode", "mesh 4: left out x: no uvs; y: no normals (x2)")];
+    let lines = summary(&losses);
+    let kind: Vec<_> = lines.iter().filter(|l| l.contains("mesh 4")).collect();
+    assert_eq!(kind.len(), 1, "{lines:?}");
+    assert!(!kind[0].contains("; ") && !kind[0].contains("(x2)"), "{lines:?}");
+    assert_eq!(shown_of("a [1, 2] (x3) b"), "a [..] b");
+}
