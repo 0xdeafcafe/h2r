@@ -698,6 +698,16 @@ impl BipedHost for BipedCalls {
         self.reload();
         al != 0
     }
+    async fn animation_request(&mut self, object: u32, record: u32, out: u32) {
+        // The request half of `e24f0`
+        // (`sim_objects::biped::movement_step::animation_request`), over
+        // guest memory as the kernels above.
+        self.flush();
+        let entry = self.cx.entry().esp.wrapping_sub(self.held).wrapping_sub(16);
+        let mut rt = Rt::new(&self.cx, entry);
+        sim_objects::biped::movement_step::animation_request(&mut rt, entry, object, record, out).await;
+        self.reload();
+    }
     async fn state3_step(&mut self, object: u32) -> bool {
         // `e0ef0`: the kernel over guest memory
         // (`sim_objects::biped::state3_step`), the table out before and back
