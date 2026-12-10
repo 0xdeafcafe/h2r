@@ -501,6 +501,8 @@ pub(crate) mod fake {
         /// Answers by clip reference; they win over `sample`.
         pub(crate) samples: HashMap<u32, [u32; 3]>,
         pub(crate) sampled: Vec<[u32; 2]>,
+        /// The bipeds [`Fake::biped`] made.
+        bodies: Vec<u32>,
         /// The stores the fake holds for a registered step.
         pub(crate) stores: crate::steps::HeldStores,
         /// The rays asked of `step_ray`.
@@ -523,7 +525,9 @@ pub(crate) mod fake {
         pub(crate) fn biped(&mut self) -> u32 {
             let mut r = ObjectRecord::with_core(0, 0, 0x500);
             r.body_addr = 0x1000 + 0x1000 * self.table.len();
-            self.table.alloc(r).expect("a free slot").raw()
+            let object = self.table.alloc(r).expect("a free slot").raw();
+            self.bodies.push(object);
+            object
         }
     }
 
@@ -826,7 +830,12 @@ pub(crate) mod fake {
             self.requested.push((object, request, self.placed.len()));
         }
         async fn root_sample(&mut self, channel: u32) -> Option<[u32; 3]> {
-            let clip = self.read32(channel + 4);
+            // The channel is in an object's body, which the record holds.
+            let object = self.bodies.iter().copied().find(|&o| {
+                let at = self.rec(o).body_addr;
+                (at..at + 0x500).contains(&channel)
+            })?;
+            let clip = self.rec(object).body_u32((channel - self.rec(object).body_addr + 4) as usize);
             self.sampled.push([channel, clip]);
             self.samples.get(&clip).copied().or(self.sample)
         }
