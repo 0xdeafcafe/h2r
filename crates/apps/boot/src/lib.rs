@@ -1664,10 +1664,9 @@ fn run_configured(
         // store level's image names its tags too.
         let sources = || {
             k.vfs().map(|vfs| -> hot_glue::MapSourceLocator {
-                let binding = map_rebind.clone();
                 Box::new(move |guest| {
                     let mut v = vfs.lock().unwrap_or_else(|e| e.into_inner());
-                    map_override::active_map_bytes(&mut v, guest, binding.as_ref())
+                    map_override::active_map_bytes(&mut v, guest)
                 })
             })
         };

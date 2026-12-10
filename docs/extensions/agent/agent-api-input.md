@@ -77,7 +77,9 @@ finishes) has its `tag` datum, `name`, `owner` kind, `object`, `reason`,
 tick or later) and `max` (the newest `max` of them), both optional. It lists
 the sound start requests the start path saw, oldest first, from a ring of
 the last 256 (`kept`, `capacity`). Each has `tick`, `tag` (datum), `name`
-(the tag's path in the loaded map, null when it names none), `owner` kind
+(the tag's path in the loaded map, from `sim_bridge::tag_names`, which every
+game start and snapshot load fills from the map's served bytes, a store
+level's image included; null when the map names none), `owner` kind
 (`none`, `unit`, `script_line`, `loop`, `start`, `started`, or `unknown` and
 `unreadable` for a record the table could not classify), `object` (null
 without one) and `outcome`: `admitted`, or the step that refused it, named

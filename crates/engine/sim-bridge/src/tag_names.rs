@@ -4,7 +4,8 @@
 //! data address); the names are in the map file. A game's turret detach
 //! (`sim_objects::detach_rules`) names its turrets, and the weapons they
 //! become, by path, so the host that reads the map's tag index
-//! (`game-rules`' `map_tags`, when a game starts) installs the paths here
+//! (`game-rules`' `map_tags`, from the map's served bytes before each game start
+//! and on a snapshot load: `game_core::loaded_map::publish_tags`) installs the paths here
 //! and the unit update's host ([`crate::sim_units`]) asks.
 
 use std::sync::Mutex;
