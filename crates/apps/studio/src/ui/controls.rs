@@ -1063,7 +1063,7 @@ pub fn check(items: &[crate::probe::Item], drawn: &[Drawn]) -> Vec<String> {
         if n.is_empty() {
             continue;
         }
-        match seen.iter().find(|(m, e)| *m == n && e.label != d.label) {
+        match seen.iter().find(|(m, e)| *m == n && e.label != d.label && !same_panel(&e.label, &d.label)) {
             Some((_, e)) => out.push(format!(
                 "{:?} and {:?} share the name {n:?} ({:?} {} in {}, {:?} {} in {})",
                 e.shown, d.shown, e.kind, e.label, e.window, d.kind, d.label, d.window
@@ -1072,6 +1072,15 @@ pub fn check(items: &[crate::probe::Item], drawn: &[Drawn]) -> Vec<String> {
         }
     }
     out
+}
+
+/// A drawer panel's tab in the drawer row (`###drawer-console`) and its tab
+/// in the dock place that holds it (`###dock-tab-console`) are one panel
+/// (docs/apps/studio/frame.md, "Drawer"), not two controls with one name.
+fn same_panel(a: &str, b: &str) -> bool {
+    let id = |l: &str, prefix: &str| l.rsplit_once("###").and_then(|(_, id)| id.strip_prefix(prefix)).map(str::to_owned);
+    let pair = |x: &str, y: &str| id(x, "drawer-").is_some_and(|p| id(y, "dock-tab-").as_ref() == Some(&p));
+    pair(a, b) || pair(b, a)
 }
 
 /// The labels of a drawn frame (the items the probe saw and the controls
@@ -1221,5 +1230,21 @@ mod tests {
         let drawn_mark = Drawn { shown: "Levels \u{25be}".into(), ..d(Kind::Menu, "Levels###levels", "##studio-bar") };
         assert_eq!(check(&[item("Levels###levels", "##studio-bar")], &[drawn_mark]), Vec::<String>::new());
         assert!(!has("##hidden"), "{found:?}");
+    }
+
+    #[test]
+    fn a_drawer_panel_in_the_row_and_in_its_dock_place_is_one_name() {
+        let drawn = [
+            d(Kind::Tab, "Console###drawer-console", "##drawer-row"),
+            d(Kind::Tab, "Console###dock-tab-console", "##dock-strip-1"),
+        ];
+        let items: Vec<_> = drawn.iter().map(|x| item(&x.label, &x.window)).collect();
+        assert_eq!(check(&items, &drawn), Vec::<String>::new());
+        let other = [
+            d(Kind::Tab, "Console###drawer-console", "##drawer-row"),
+            d(Kind::Tab, "Console###dock-tab-problems", "##dock-strip-1"),
+        ];
+        let items: Vec<_> = other.iter().map(|x| item(&x.label, &x.window)).collect();
+        assert_eq!(check(&items, &other).len(), 1, "a different panel by the same name is still found");
     }
 }

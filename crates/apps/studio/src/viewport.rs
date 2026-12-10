@@ -491,6 +491,14 @@ impl ViewportView {
         self.hovered
     }
 
+    /// The marks the World would draw over a `size` picture from `camera`,
+    /// projected as a frame's draw projects them: a click picks only what
+    /// is drawn (`tool_input`'s `projected`).
+    #[cfg(test)]
+    pub(crate) fn project_marks_for_tests(&mut self, app: &App, camera: &geometry::Camera, size: [u32; 2]) {
+        self.picture_marks.refresh(app, camera, size);
+    }
+
     /// Whether the camera has the mouse (keyboard shortcuts then fly).
     pub fn looking(&self) -> bool {
         self.flying

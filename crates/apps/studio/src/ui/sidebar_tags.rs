@@ -408,7 +408,7 @@ fn chips(ui: &Ui, app: &mut App, prefix: &str) {
 /// One group's table: Name, Type and Size, at most eight rows tall before
 /// it scrolls, as the Outliner's instance tables are.
 fn table(ui: &Ui, count: usize) -> Option<impl Drop + '_> {
-    let height = ((count.min(8) + 1) as f32) * (ui.text_line_height() + 2.0 * ui.clone_style().cell_padding()[1]);
+    let height = super::outliner::table_height(ui, count.min(8));
     let table = ui.begin_table_with_sizing("##sidebar-tags-table", 3, TableFlags::SCROLL_Y, [0.0, height], 0.0)?;
     for (heading, width) in [
         ("Name", TableColumnWidth::Stretch(1.6)),

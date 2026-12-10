@@ -2355,8 +2355,10 @@ mod tests {
         .unwrap();
         app.blockout.open_in_memory("yard", doc, None);
         app.blockout.tool = "select".into();
+        // Over the brush's middle (it runs 0 to 4 on x and y), not its
+        // corner, so the click is inside it whatever the picture's rounding.
         *app.session.camera_mut() = scenario_edit::geometry::Camera {
-            target: [0.0, 0.0, 1.0],
+            target: [2.0, 2.0, 1.0],
             yaw: 0.0,
             pitch: 1.5,
             distance: 12.0,
@@ -2887,7 +2889,9 @@ mod tests {
         h.frames(&mut app, 2).unwrap();
         assert_eq!(app.tool, crate::ToolKind::Hud);
         h.studio.problems.focus = 4;
-        h.frames(&mut app, 4).unwrap();
+        // Past the double-click time: the rows moved a few points, and a
+        // click this soon after would count as the third.
+        h.frames(&mut app, 30).unwrap();
         h.step(&mut app, &Step::Click("##problem-1".into(), Button::Double))
             .unwrap();
         h.frames(&mut app, 3).unwrap();

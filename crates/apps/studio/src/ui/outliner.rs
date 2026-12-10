@@ -126,8 +126,18 @@ pub(super) fn bounded_body(ui: &Ui, id: &str, selected: bool, body: impl FnOnce(
     theme::content_height_pane(ui, id, body);
 }
 
+/// The height of a scrolling table showing a `theme::table_head` head and
+/// `rows` text rows. The head is a `theme::row_h` row, taller than a text
+/// row: sized as a text row, the last row was half hidden and its lower
+/// half took no clicks.
+pub(super) fn table_height(ui: &Ui, rows: usize) -> f32 {
+    let pad = ui.clone_style().cell_padding()[1];
+    let row = ui.text_line_height() + 2.0 * pad;
+    theme::row_h().max(row) + rows as f32 * row + 2.0 * pad
+}
+
 pub(super) fn instance_table(ui: &Ui, count: usize) -> Option<impl Drop + '_> {
-    let height = ((count.min(6) + 1) as f32) * (ui.text_line_height() + 2.0 * ui.clone_style().cell_padding()[1]);
+    let height = table_height(ui, count.min(6));
     let table = ui.begin_table_with_sizing("##instances", 3, TableFlags::SCROLL_Y, [0.0, height], 0.0)?;
     for (heading, width) in [
         ("Name", TableColumnWidth::Stretch(1.3)),

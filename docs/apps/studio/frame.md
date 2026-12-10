@@ -415,8 +415,9 @@ While a tag of the open level (not its scenario) is on the Bench, the same
 list stands at the Bench's left, 260 points wide (`ui/sidebar_tags.rs`
 `map_tags_column`, the window `bench-map-tags`): **Scenario tags** and the count,
 the path filter, the type chips and the groups, sharing the Scenario tags tool's
-filters. The tag in front is its selected row. The column shows while the
-Bench keeps 420 points beside it; its close button or Cmd+L hides it, and
+filters. The tag in front is its selected row. The column narrows, down to
+180 points, to keep 420 points for the tag beside it, and shows while the
+Bench has room for both; its close button or Cmd+L hides it, and
 Cmd+L or **Content → Scenario tags** shows it again.
 
 ### Opening tags

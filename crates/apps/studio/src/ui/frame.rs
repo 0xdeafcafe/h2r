@@ -281,7 +281,8 @@ fn tags_column(app: &App, link: &frame::Link, r: Rect) -> bool {
         && app.session.is_open()
         && app.browsing().is_none()
         && !app.frame.tags_column_hidden
-        && r.size[0] >= super::sidebar_tags::COLUMN_W + 420.0
+        // The column narrows to its least before it hides (`tags_column_w`).
+        && r.size[0] >= COLUMN_MIN_W + TAG_MIN_W
 }
 
 fn tag_form(link: &frame::Link) -> bool {
@@ -409,9 +410,13 @@ fn splitter(ui: &Ui, id: &str, x: f32, y: f32, h: f32) -> Option<f32> {
 }
 
 /// The Map tags column's width beside a tag: the user's, within the room.
+/// The Map tags column at its narrowest, and the room it leaves the tag.
+const COLUMN_MIN_W: f32 = 180.0;
+const TAG_MIN_W: f32 = 420.0;
+
 fn tags_column_w(app: &App, room: f32) -> f32 {
     use super::sidebar_tags::COLUMN_W;
-    app.frame.widths.tags_column.unwrap_or(COLUMN_W).clamp(180.0, (room - 420.0).max(180.0))
+    app.frame.widths.tags_column.unwrap_or(COLUMN_W).clamp(COLUMN_MIN_W, (room - TAG_MIN_W).max(COLUMN_MIN_W))
 }
 
 /// The lenses of a link: the bench's own first, the tag's after it.
@@ -688,7 +693,7 @@ impl Studio {
                 });
                 let edge = column.pos[0] + column.size[0] + PANE_GAP * 0.5;
                 if let Some(x) = splitter(ui, "##map-tags-splitter", edge, r.pos[1], r.size[1]) {
-                    app.frame.widths.tags_column = Some((x - r.pos[0]).clamp(180.0, (r.size[0] - 420.0).max(180.0)));
+                    app.frame.widths.tags_column = Some((x - r.pos[0]).clamp(COLUMN_MIN_W, (r.size[0] - TAG_MIN_W).max(COLUMN_MIN_W)));
                 }
                 rest
             }
