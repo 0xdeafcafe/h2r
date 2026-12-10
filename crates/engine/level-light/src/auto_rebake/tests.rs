@@ -170,50 +170,44 @@ fn a_bundle_a_stopped_bake_left_is_baked_again() {
 }
 
 /// Menus take most of the GPU in small pieces and loads all of it; a
-/// level, played or in a cutscene, the low share. A menu or full bake
-/// running when a level starts is due to restart at low; a low one is not.
+/// level, played or in a cutscene, none: a bake running when a level
+/// starts stops, is queued first, and starts again in the menus.
 #[test]
-fn the_share_follows_the_game_phase() {
-    assert_eq!(share_for(Phase::Menu), Share::Menu);
-    assert_eq!(share_for(Phase::Loading), Share::Full);
-    assert_eq!(share_for(Phase::Playing), Share::Low);
-    assert_eq!(share_for(Phase::Cinematic), Share::Low);
+fn the_share_follows_the_game_phase_and_levels_wait() {
+    assert_eq!(share_for(Phase::Menu), Some(Share::Menu));
+    assert_eq!(share_for(Phase::Loading), Some(Share::Full));
+    assert_eq!(share_for(Phase::Playing), None);
+    assert_eq!(share_for(Phase::Cinematic), None);
     let mut run = Run::new(vec![item("ascension", 0), item("ascension", 1)]);
     assert_eq!(run.next(Phase::Menu, 0.0), Some((item("ascension", 0), Share::Menu)));
     assert!(!run.restart_due(Phase::Menu) && !run.restart_due(Phase::Loading));
-    assert!(run.restart_due(Phase::Playing));
+    assert!(run.restart_due(Phase::Playing) && run.restart_due(Phase::Cinematic));
     assert!(!run.ended(Outcome::Stopped, 5.0), "stopped: no map finished");
     assert_eq!(run.queue.front(), Some(&item("ascension", 0)), "the stopped BSP is next again");
-    assert_eq!(run.next(Phase::Playing, 5.0), Some((item("ascension", 0), Share::Low)));
-    assert!(!run.restart_due(Phase::Playing));
-    assert_eq!(run.next(Phase::Playing, 5.0), None, "one at a time");
+    assert_eq!(run.next(Phase::Playing, 5.0), None, "nothing bakes in a level");
+    assert_eq!(run.next(Phase::Cinematic, 5.0), None);
+    assert_eq!(run.next(Phase::Loading, 5.0), Some((item("ascension", 0), Share::Full)));
+    assert_eq!(run.next(Phase::Loading, 5.0), None, "one at a time");
     run.ended(Outcome::Baked, 50.0);
     assert_eq!(run.next(Phase::Menu, 50.0), Some((item("ascension", 1), Share::Menu)), "the next BSP takes the menu's share");
 }
 
-/// A `low` bake from a level, back in the menus: started again at `menu`
-/// unless it is nearly done; the time left counts the BSPs after it at the
-/// menu's speed, not the level's.
+/// The time left counts the BSPs after the current one at the speed of
+/// the share they will get: the menu's while a level waits, not a load's.
 #[test]
-fn a_low_bake_back_in_the_menus_starts_again_at_the_menu_share() {
+fn the_time_left_counts_the_rest_at_the_menu_share() {
     let mut run = Run::new(vec![item("04a_gasgiant", 0), item("lockout", 0), item("ascension", 0)]);
-    assert_eq!(run.next(Phase::Playing, 0.0), Some((item("04a_gasgiant", 0), Share::Low)));
-    run.progress(0.1, Some(900));
-    assert!(!run.restart_due(Phase::Playing) && !run.restart_due(Phase::Loading) && !run.restart_due(Phase::Cinematic));
-    assert!(run.restart_due(Phase::Menu));
-    run.progress(MENU_RESTART_BEFORE, Some(60));
-    assert!(!run.restart_due(Phase::Menu), "nearly done: it ends at low");
-    run.ended(Outcome::Baked, 800.0);
-    // Two BSPs left; the one baked took 800 s at low, the menu has none.
+    run.phase = Phase::Loading;
+    assert_eq!(run.next(Phase::Loading, 0.0), Some((item("04a_gasgiant", 0), Share::Full)));
+    run.ended(Outcome::Baked, 20.0);
     run.phase = Phase::Menu;
-    assert_eq!(run.next(Phase::Menu, 800.0), Some((item("lockout", 0), Share::Menu)));
+    assert_eq!(run.next(Phase::Menu, 20.0), Some((item("lockout", 0), Share::Menu)));
     run.progress(0.5, Some(50));
-    assert_eq!(run.seconds_left(), Some(50 + 100), "the next at this menu bake's 100 s, not the low one's 800 s");
-    run.ended(Outcome::Baked, 900.0);
+    assert_eq!(run.seconds_left(), Some(50 + 100), "the next at this menu bake's 100 s, not the full one's 20 s");
     run.phase = Phase::Playing;
-    run.next(Phase::Playing, 900.0);
-    run.progress(0.0, Some(400));
-    assert_eq!(run.seconds_left(), Some(400), "the last: its own estimate");
+    assert_eq!(run.seconds_left(), Some(50 + 100), "a level waits for the menus: still the menu's speed");
+    run.ended(Outcome::Baked, 120.0);
+    assert_eq!(run.seconds_left(), Some(100), "none baking: the rest at the menu bakes' mean");
 }
 
 /// Progress across the BSPs: the ended ones and the current one's part;
@@ -247,7 +241,7 @@ fn progress_adds_up_across_the_bsps() {
     assert_eq!(v["bsps_total"], 4);
     assert_eq!(v["state"], "running");
     assert_eq!(v["failed"][0]["map"], "ascension");
-    run.next(Phase::Playing, 230.0);
+    run.next(Phase::Menu, 230.0);
     assert_eq!(run.json()["map_name"], "Zanzibar");
     run.ended(Outcome::Baked, 300.0);
     assert!(run.finished());
@@ -321,7 +315,7 @@ fn the_corner_line_comes_and_goes() {
     assert_eq!(c.tick(0.0, Phase::Menu, 10, 0, false), None, "the menus have the card");
     assert_eq!(c.tick(1.0, Phase::Loading, 10, 0, false), None);
     let l = c.tick(2.0, Phase::Playing, 34, 0, false).unwrap();
-    assert_eq!((l.text.as_str(), l.alpha), ("Updating lighting 34%", 1.0));
+    assert_eq!((l.text.as_str(), l.alpha), ("Updating lighting 34%, waiting for the menus", 1.0));
     let fading = c.tick(2.0 + SHOW_SECONDS - FADE_SECONDS / 2.0, Phase::Playing, 34, 0, false).unwrap();
     assert!((fading.alpha - 0.5).abs() < 1e-3, "{}", fading.alpha);
     assert_eq!(c.tick(2.0 + SHOW_SECONDS, Phase::Playing, 35, 0, false), None, "gone");
@@ -330,7 +324,7 @@ fn the_corner_line_comes_and_goes() {
     assert_eq!(c.tick(30.0, Phase::Cinematic, 50, 1, false), None);
     assert_eq!(c.tick(31.0, Phase::Cinematic, 50, 1, false), None);
     let l = c.tick(32.0, Phase::Playing, 50, 1, false).unwrap();
-    assert_eq!(l.text, "Updating lighting 50%");
+    assert_eq!(l.text, "Updating lighting 50%, waiting for the menus");
     assert_eq!(c.tick(33.0, Phase::Cinematic, 50, 1, false), None, "hidden in a cutscene");
     // Back from a cutscene is not a level start.
     assert_eq!(c.tick(40.0, Phase::Playing, 55, 1, false), None);

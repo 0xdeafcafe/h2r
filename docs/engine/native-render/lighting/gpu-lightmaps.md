@@ -730,11 +730,9 @@ runs and nothing is drawn.
                                               rebake_job::start_with: --gpu-share by phase,
                                                 --resume, --memory low, nice 10
                                               menus: menu (--memory balanced); loading: full;
-                                                a level: low
-                                              a menu or full bake when a level starts: stopped,
-                                                queued first, started again at low
-                                              a low bake under 80% in the menus: stopped,
-                                                queued first, started again at menu
+                                                a level: none, the rebuild waits
+                                              a bake when a level starts: stopped,
+                                                queued first, started again in the menus
                                               paused, setting off: stopped, queued first
  views end: the card (main menu) or         all ended -> "Lighting updated" once
    the corner line (a level)
@@ -747,7 +745,7 @@ runs and nothing is drawn.
 | Order | the map loaded at the scan first; then the multiplayer maps and then the campaign, each in the order of the main menu's levels lists the game shows (`tags::ui_levels::read_mp` by its sort order, `read_campaign` in play order), which also name the maps on the card; a disc map the lists don't name goes after all of them by its file's stem, named by it, with a log line (`auto_rebake::order`, `display_name`); the converted levels, which the lists never name, go after the disc maps by name (`auto_rebake::with_converted`). A map the player loads while the rebuild runs has its BSPs baked next (`Run::prefer`) |
 | An import | the child `h2 import <game> --map <stem> --lightmaps-only --data --disc` at nice 10 (`game_render::auto_rebake::import_one`): it writes only the level's lightmap bundles and removes the ones they supersede, and opens no tag store ([`h2 import halo3`](../../../games/h3/lighting.md#the-bundle)). It has no progress of its own: the bar holds while it runs, its time stays out of the bake mean (`Run::ended`), and it is not restarted when a level starts. A failure is listed in `failed` with the child's last lines and tried again at the next launch |
 | One BSP at a time | each BSP is one `rebake_job` bake ([Rebake from the game](#rebake-from-the-game)) of `--bsp N --resume` at nice 10 (`--memory` by share): the BSP draws retail lightmaps until it is baked, and when it is the BSP on screen its world reloads with the new bundle; any other takes its bundle at its next load. A `lighting.rebake` or Dynamic's own bake goes first; the rebuild waits for it |
-| GPU share | taken at each BSP's start from the game's phase (`auto_rebake::share_for`): `menu` on the main menu and in a lobby (about 4 ms pieces at 80% duty, `--memory balanced`, [the menu share](#rebake-from-the-game)); `full` while a level loads; `low` (paced, [Rebake from the game](#rebake-from-the-game)) while a level is played or in a cutscene. A `menu` or `full` bake still running when a level starts is stopped and started again at `low` (`Run::restart_due`); a transport the stopped bake had finished tracing is in its cache beside the bundle and is not traced again. A `low` bake back in the menus is stopped and started again at `menu` while it is under 80% done (`MENU_RESTART_BEFORE`): paced to about 12% of the device it takes some 8 times the menu's time; one past 80% ends at `low`. Test: `a_low_bake_back_in_the_menus_starts_again_at_the_menu_share` |
+| GPU share | taken at each BSP's start from the game's phase (`auto_rebake::share_for`): `menu` on the main menu and in a lobby (about 4 ms pieces at 80% duty, `--memory balanced`, [the menu share](#rebake-from-the-game)); `full` while a level loads; none while a level is played or in a cutscene, where the rebuild waits. A bake still running when a level starts is stopped and queued first, and starts again in the menus (`Run::restart_due`); a transport the stopped bake had finished tracing is in its cache beside the bundle and is not traced again. The paced `low` share took some 8 times the menu's time a BSP and cost the level frames, so the rebuild does not use it. An import already running carries on. Test: `the_share_follows_the_game_phase_and_levels_wait` |
 | Phase | each frame's start (`At::FrameStart`): a load running (`render_bridge::load_progress`), else the active game's mode (`level_boot::active_mode`: campaign or multiplayer is a level), and in a level the cinematic globals' `+5` |
 | Resume | a quit or a crash part way leaves no bundle for the BSP baking (bundles are written beside and renamed) or a progressive bake's Preview, which `keeps` does not take: the next launch's scan plans it again with the rest |
 | Pause | `lighting.rebuild {pause: true}` or the setting turned off stop the bake under way (it is queued first again); `{pause: false}` or the setting on carry on. A `lighting.rebake.cancel` of the rebuild's bake pauses it. The setting off at launch plans nothing; turned on later, the rebuild starts then |
@@ -761,9 +759,10 @@ track and fill, the body font) in the title-safe bottom right:
 +----------------------------------------------+
 | Updating lighting                            |
 | This version of the game bakes new lighting  |
-| for every map. It runs in the background;    |
-| you can play now, and maps show their        |
-| original lighting until theirs is ready.     |
+| for every map. It runs while you are in the  |
+| menus and waits while you play; maps show    |
+| their original lighting until theirs is      |
+| ready.                                       |
 | [##############............................] |
 | Map 3 of 40: Zanzibar                        |
 | About 25 minutes left                        |
@@ -776,14 +775,14 @@ The bar is the BSPs ended and the one baking's part
 BSP after it at the time a BSP takes at the share it will get (the game's
 phase, `Run::phase`): the mean of the baked ones at that share, else the
 baking one's whole time when it runs at that share, else the mean of every
-baked one (`Run::seconds_left`). A slow `low` bake in a level does not set
-the menu's estimate.
+baked one (`Run::seconds_left`); in a level, the menu's share.
 Paused, the time line reads Paused and the prompt Resume. While a
 converted level's import runs the map line adds what is imported: "Map 41
 of 42: Guardian (importing Halo 3 lighting)", the label the source gives
 (`ImportSource::label`).
 
-**In a level.** Bare text in the bottom right, "Updating lighting 34%",
+**In a level.** Bare text in the bottom right, "Updating lighting 34%,
+waiting for the menus",
 shown for 4 s (fading over the last second) when a level starts and again
 when a map finishes; never in a cutscene (a map finished during one shows
 when it ends). When every BSP has ended, "Lighting updated" shows once,
