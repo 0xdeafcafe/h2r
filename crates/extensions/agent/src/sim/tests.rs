@@ -431,6 +431,20 @@ fn writes_wait_for_a_tick_boundary() {
     assert_eq!(h.reply()["result"]["at"]["boundary"], "tick");
 }
 
+/// At rest (the simulation unmounted, Studio's game behind its World)
+/// nothing runs between frames, so a write lands there with no tick.
+#[test]
+fn an_unmounted_game_takes_writes_between_slices() {
+    let (h, mut game) = (Harness::new(), game());
+    h.agent.set_unmounted(true);
+    h.send(method::STATE_SET, json!({"player": "player.0", "health": 0.5}));
+    h.agent.between_slices(&mut game, 0);
+    let r = h.reply();
+    h.agent.set_unmounted(false);
+    assert!(r["error"].is_null(), "{r}");
+    assert_eq!(Body::at(UNIT_BODY).health(&game.g).unwrap(), 0.5);
+}
+
 #[test]
 fn phantoms_take_scripted_pads_and_resolve_by_sim_id() {
     let (h, mut game) = (Harness::new(), game());

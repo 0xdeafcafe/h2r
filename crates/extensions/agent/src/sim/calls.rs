@@ -171,6 +171,11 @@ pub fn set_at_rest(on: bool) {
     AT_REST.store(on, Ordering::SeqCst);
 }
 
+/// Whether the simulation is unmounted ([`set_at_rest`]).
+pub fn at_rest() -> bool {
+    AT_REST.load(Ordering::SeqCst)
+}
+
 /// Whether an unmounted simulation owes the queued calls one tick's turn:
 /// the frame's tick count is then 1 instead of 0 (`game_core::sim_mount`),
 /// the queue's before-hook makes the calls and answers the tick without
