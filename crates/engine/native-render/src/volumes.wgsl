@@ -116,14 +116,16 @@ struct Apply {
     sky_disc: vec4f,               // rgb the sun's disc at its core; w its radius, radians
     // The 3D sky's bodies (sky_bodies::rows): [0] rgb the sun's light on
     // them (above the air), w the count; [1] rgb the sun's light through the
-    // air at the eye; then nine a body: centre+radius, axis+half-width (0 a
-    // sphere), colour+flags (1 a ring, 2 painted), a sphere's paint right
-    // (now)+its authored distance (the ring's: its painted part's
-    // centre+radius), its paint up (now) (the ring's: its painted part's
+    // air at the eye; [2] the fog the screen quad laid over the sky,
+    // premultiplied rgb and alpha (sky_bodies::fog_over_sky); then nine a
+    // body: centre+radius, axis+half-width (0 a sphere), colour+flags (1 a
+    // ring, 2 painted), a sphere's paint right (now)+its authored distance
+    // (the ring's: its painted part's centre+radius), its paint up
+    // (now)+its map's reach (the ring's: its painted part's
     // axis+half-width), the sun its paint was painted under (turned with
     // it)+where its map starts, its part's tint, a sphere's painted part's
     // right+gnomonic half-extent and up. Megametres about the eye, to scale.
-    bodies: array<vec4f, 29>,
+    bodies: array<vec4f, 30>,
 }
 
 @group(0) @binding(0) var<uniform> grid: Grid;
@@ -743,7 +745,7 @@ fn body_count() -> u32 {
 
 // Body i's row k (sky_bodies::rows, BODY_ROWS a body).
 fn body_row(i: u32, k: u32) -> vec4f {
-    return apply.bodies[2u + 9u * i + k];
+    return apply.bodies[3u + 9u * i + k];
 }
 
 // Body i's flags (sky_bodies::rows): 1 a ring, 2 painted.
@@ -779,11 +781,10 @@ fn body_lit(i: u32, x: vec3f, n: vec3f, s: vec3f) -> f32 {
     return lambert;
 }
 
-// sky_paint::SPHERE_MARGIN, RING_MARGIN, SPHERE_MAP and RING_MAP: a
-// sphere's paint reaches this many radii from its centre, the ring's this
-// many half-widths from the band's middle, so the painted soft edges past
-// the traced limb and band draw too; the maps' sizes.
-const PAINT_SPHERE_MARGIN: f32 = 1.25;
+// sky_paint::RING_MARGIN, SPHERE_MAP and RING_MAP: the ring's paint
+// reaches this many half-widths from the band's middle, so the painted
+// soft sides past the band draw too (a sphere's reach is its own, row 4's
+// w: sky_paint::Part::margin); the maps' sizes.
 const PAINT_RING_MARGIN: f32 = 1.25;
 const PAINT_SPHERE_MAP: u32 = 256u;
 const PAINT_RING_MAP: vec2u = vec2u(2048u, 32u);
@@ -805,7 +806,8 @@ struct PaintPlace {
 // Where unit d meets painted body i's paint: the ring at the cylinder's
 // far root (the eye stands on it), its map coordinate its place round and
 // across; a sphere at its near side, or past the limb at the closest
-// approach, its map coordinate the gnomonic point of its authored view
+// approach out to its map's reach (row 4's w, its card's farthest corner),
+// its map coordinate the gnomonic point of its authored view
 // (sky_paint::sphere_uv).
 fn paint_place(i: u32, d: vec3f) -> PaintPlace {
     var p: PaintPlace;
@@ -848,7 +850,8 @@ fn paint_place(i: u32, d: vec3f) -> PaintPlace {
     }
     let s = (d * tc - c) / r;
     let s2 = dot(s, s);
-    if s2 > PAINT_SPHERE_MARGIN * PAINT_SPHERE_MARGIN {
+    let reach = body_row(i, 4u).w;
+    if s2 > reach * reach {
         return p;
     }
     var n = s;
@@ -861,7 +864,7 @@ fn paint_place(i: u32, d: vec3f) -> PaintPlace {
     let v = body_row(i, 4u);
     let dist = u.w;
     let z = dist + r * dot(n, cross(u.xyz, v.xyz));
-    let extent = r / sqrt(max(dist * dist - r * r, 1e-12)) * PAINT_SPHERE_MARGIN;
+    let extent = r / sqrt(max(dist * dist - r * r, 1e-12)) * reach;
     p.map = vec2f(0.5) + 0.5 * vec2f(r * dot(n, u.xyz), r * dot(n, v.xyz)) / (z * extent);
     if any(p.map < vec2f(0.0)) || any(p.map >= vec2f(1.0)) {
         return p;
@@ -1000,10 +1003,10 @@ fn paint_around(u: f32, run: vec2f) -> f32 {
 }
 
 // Where a sphere turned off its authored view reads its solid art under
-// map coordinate `map`, its solid radius `solid` (row 8;
-// sky_paint::sphere_fill).
-fn paint_fill(map: vec2f, solid: f32) -> vec2f {
-    return vec2f(0.5) + (map - 0.5) * (solid * PAINT_SPHERE_MARGIN / 0.5);
+// map coordinate `map`, its solid radius `solid` (row 8) on a map reaching
+// `reach` radii (row 4; sky_paint::sphere_fill).
+fn paint_fill(map: vec2f, solid: f32, reach: f32) -> vec2f {
+    return vec2f(0.5) + (map - 0.5) * (solid * reach / 0.5);
 }
 
 // `top` (straight) over `under` (straight), premultiplied.
@@ -1060,7 +1063,8 @@ fn paint_layer(i: u32, d: vec3f, d_x: vec3f, d_y: vec3f) -> BodyLayer {
         let turned = smoothstep(1e-4, 1e-3, off);
         if turned > 0.0 {
             let solid = body_row(i, 8u).w;
-            under = paint_read(i, paint_fill(p.map, solid), paint_fill(map_x, solid), paint_fill(map_y, solid));
+            let reach = body_row(i, 4u).w;
+            under = paint_read(i, paint_fill(p.map, solid, reach), paint_fill(map_x, solid, reach), paint_fill(map_y, solid, reach));
             under.a *= turned;
         }
     }
@@ -1245,7 +1249,13 @@ fn fs_sky_bodies(@builtin(position) frag: vec4f) -> @location(0) vec4f {
     for (var j = 0u; j < count; j++) {
         out += (1.0 - out.a) * layers[j].colour;
     }
-    return out;
+    // Under the fog the screen quad laid over the sky (row 2: premultiplied
+    // colour, alpha), as the painted parts were: the quad left the sky
+    // behind fogged, so the bodies over it are what the quad would have
+    // made of them, their colour times one less the fog's alpha plus the
+    // fog's colour where they cover.
+    let fog = apply.bodies[2];
+    return vec4f(out.rgb * (1.0 - fog.a) + fog.rgb * out.a, out.a);
 }
 
 @fragment
