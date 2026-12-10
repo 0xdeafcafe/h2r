@@ -732,6 +732,14 @@ mod tests {
         dot(unit(a), unit(b)).clamp(-1.0, 1.0).acos().to_degrees()
     }
 
+    /// How far apart two directions are, radians for small angles: unlike
+    /// [`angle`], exact near zero (acos of a dot a rounding under 1 is
+    /// already 0.02 degrees in f32).
+    fn apart(a: [f32; 3], b: [f32; 3]) -> f32 {
+        let d = sub(unit(a), unit(b));
+        dot(d, d).sqrt()
+    }
+
     #[test]
     fn the_rings_arch_rises_from_the_horizon_and_is_its_width_overhead() {
         let r = ring();
@@ -1019,14 +1027,14 @@ mod tests {
         let axis = [is.turn[0], is.turn[1], is.turn[2]];
         let n0 = unit([0.3, -0.8, 0.2]);
         let n1 = rotate(n0, axis, swept);
-        assert!(angle(is.turn_now(n0), n1) < 1e-3, "the paint frame turns with the moon");
+        assert!(apart(is.turn_now(n0), n1) < 1e-5, "the paint frame turns with the moon");
         let uv0 = crate::sky_paint::sphere_uv(&was, n0);
         let uv1 = crate::sky_paint::sphere_uv(&is, n1);
         assert!((uv0[0] - uv1[0]).abs() < 1e-4 && (uv0[1] - uv1[1]).abs() < 1e-4, "{uv0:?} {uv1:?}");
         let tag = unit([0.2, 0.3, 0.9]);
         let rows = rows(&now, SPACE_LIGHT, [1.0; 3], tag, &[]);
         let then: [f32; 3] = rows[2 + BODY_ROWS * 2 + 5][..3].try_into().unwrap();
-        assert!(angle(then, rotate(tag, axis, swept)) < 1e-3, "its painter's sun turned with it");
+        assert!(apart(then, rotate(tag, axis, swept)) < 1e-5, "its painter's sun turned with it");
         assert_eq!(rows[2 + BODY_ROWS + 5][..3], tag[..], "the planet's, as painted");
     }
 

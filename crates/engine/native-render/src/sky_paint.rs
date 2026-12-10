@@ -834,12 +834,16 @@ mod tests {
                 assert!((0..3).all(|i| (d[i] - want[i]).abs() < 1e-4), "{d:?} vs {want:?}");
             }
         }
+        // Moved: a place 150 degrees round from the far arch, half a
+        // half-width across (the near arch at 180 degrees is the eye).
         let moved = Placed::of(&Body { yaw: 70.0, tilt: 5.0, ..Body::of(BodyKind::Ring) });
-        let q = scale(e1, -b.radius);
-        let (p1, _) = ring_axes(&moved);
-        let want = unit(add(moved.centre, scale(p1, -moved.radius)));
+        let theta = 150f32.to_radians();
+        let q = add(scale(add(scale(e1, theta.cos()), scale(e2, theta.sin())), b.radius), scale(b.axis, 0.5 * b.half_width));
+        let (p1, p2) = ring_axes(&moved);
+        let round = add(scale(p1, theta.cos()), scale(p2, theta.sin()));
+        let want = unit(add(add(moved.centre, scale(round, moved.radius)), scale(moved.axis, 0.5 * moved.half_width)));
         let d = ring_direction(&b, &moved, q);
-        assert!((0..3).all(|i| (d[i] - want[i]).abs() < 1e-4), "the moved ring's near arch: {d:?} vs {want:?}");
+        assert!((0..3).all(|i| (d[i] - want[i]).abs() < 1e-4), "the moved ring's same place: {d:?} vs {want:?}");
     }
 
     /// A ring part painted over a third of the round only (a band opaque
