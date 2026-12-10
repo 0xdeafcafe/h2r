@@ -808,6 +808,27 @@ impl BipedHost for BipedCalls {
         Some(biped::step_host::RayHit { fraction: f(4), normal: [f(0x28), f(0x2c), f(0x30)] })
     }
 
+    async fn step_source(&mut self, start: [f32; 3], delta: [f32; 3]) -> Option<biped::step_host::HitSource> {
+        // `1697c0` as `step_ray`; the record's word `+0` is 1 for a structure
+        // hit and 4 for an object's, whose handle is at `+40`.
+        let s = self.scratch(0x80);
+        let words: Vec<u8> = start.iter().chain(&[0.0]).chain(&delta).chain(&[0.0]).flat_map(|f| f.to_le_bytes()).collect();
+        self.put(s.at(0), &words);
+        self.put(s.at(0x20), &[0; 0x60]);
+        let flags = self.read32(RAY_FLAGS);
+        let ignore = self.object;
+        let held = self.held_child();
+        let g = s.below(GuestCall::new(points::SIM_COLLISION_QUERY.base).args([flags, s.at(0), s.at(0x10), ignore, held, s.at(0x20)]));
+        if self.go("biped step source 1697c0", g).await.eax as u8 == 0 {
+            return None;
+        }
+        let at = s.at(0x20);
+        Some(match self.read32(at) {
+            4 => biped::step_host::HitSource::Object(self.read32(at + 0x40)),
+            _ => biped::step_host::HitSource::Structure,
+        })
+    }
+
     fn step_sweeps(&self) -> bool {
         true
     }

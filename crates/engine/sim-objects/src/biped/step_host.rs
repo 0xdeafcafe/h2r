@@ -56,6 +56,14 @@ pub const FLOOR: f32 = 0.866_025_4;
 const JUMP_REQUEST: u32 = 1 << 1;
 const CROUCH_REQUEST: u32 = 1 << 23;
 
+/// What a surface belongs to: the level's structure, or an object (its
+/// handle).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum HitSource {
+    Structure,
+    Object(u32),
+}
+
 /// A ray's nearest hit in the collision world.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct RayHit {
@@ -616,15 +624,26 @@ pub async fn finish<H: BipedHost>(host: &mut H, object: u32, prepared: &Prepared
                 velocity = sub(velocity, scale(hit.normal, into));
             }
         }
+        // What each surface is, when the move was cut short (a diagnostic:
+        // a ray from a sphere's centre toward the surface it met).
+        let blocked = length(travelled) < 0.5 * length(delta);
+        let mut hits = Vec::with_capacity(moved.hits.len());
+        for hit in &moved.hits {
+            let mut source = None;
+            if blocked {
+                let reach = scale(hit.normal, -(pill.radius + 0.05));
+                for centre in [pill.bottom, pill.top] {
+                    source = host.step_source(centre, reach).await;
+                    if source.is_some() {
+                        break;
+                    }
+                }
+            }
+            hits.push(SlideHit { normal: hit.normal, fraction: hit.fraction, source });
+        }
         note_slide(
             object,
-            Slide {
-                delta,
-                travelled,
-                hits: moved.hits.iter().map(|h| (h.normal, h.fraction)).collect(),
-                velocity_in: after.velocity,
-                velocity_out: velocity,
-            },
+            Slide { delta, travelled, hits, velocity_in: after.velocity, velocity_out: velocity },
         );
         let up = after.up;
         let lands = moved.hits.iter().any(|h| dot(h.normal, up) >= FLOOR);
@@ -786,9 +805,18 @@ pub fn take_stepped_at(object: u32) -> Option<([f32; 3], Option<[f32; 3]>)> {
 pub struct Slide {
     pub delta: [f32; 3],
     pub travelled: [f32; 3],
-    pub hits: Vec<([f32; 3], f32)>,
+    pub hits: Vec<SlideHit>,
     pub velocity_in: [f32; 3],
     pub velocity_out: [f32; 3],
+}
+
+/// A surface a slide met: its normal, the fraction of the move, and what it
+/// belongs to (read only for a move that was cut short).
+#[derive(Clone, Debug, PartialEq)]
+pub struct SlideHit {
+    pub normal: [f32; 3],
+    pub fraction: f32,
+    pub source: Option<HitSource>,
 }
 
 #[cfg(not(test))]
@@ -1436,7 +1464,7 @@ mod tests {
         near(slide.velocity_in[1], 0.30, 1e-3);
         near(slide.velocity_out[1], 0.30, 1e-3);
         near(slide.delta[1], 0.01, 1e-4);
-        assert!(slide.hits.iter().all(|(n, _)| n[2] > 0.9), "only the floor was met: {:?}", slide.hits);
+        assert!(slide.hits.iter().all(|h| h.normal[2] > 0.9), "only the floor was met: {:?}", slide.hits);
         let p = core(&f, o, ObjectCore::POSITION);
         near(p[1], 0.15 / 30.0 + 0.30 / 30.0, 1e-3);
     }
