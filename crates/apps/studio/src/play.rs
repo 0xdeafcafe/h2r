@@ -359,6 +359,9 @@ pub struct Play {
     camera_refused: Option<Instant>,
     /// The launched game's level and whether it runs in editor mode.
     own_game: Option<(String, bool)>,
+    /// The open document's name the own game was started for (a document
+    /// launch only); a different open document ends it (`follow_document`).
+    own_document: Option<String>,
     /// The map whose game at rest was last asked for (`drive_rest`).
     rest_tried: Option<String>,
     /// When the game at rest that exited is started again (`play::exit`).
@@ -488,6 +491,7 @@ impl Play {
             launched_h2: None,
             camera_refused: None,
             own_game: None,
+            own_document: None,
             own_announced: false,
             own_reached: false,
             own_lobby: false,
@@ -1058,7 +1062,10 @@ impl Play {
             .map_err(|why| why.to_string())?;
         // A stage or a film is no document's game: nothing is spawned or sent.
         let document = package.is_none() && !stage::is_stage(&l.level) && l.film.is_none();
-        let spawn = if document { self.play_destination(app) } else { None };
+        // A game booted at rest (held) has no player to place: its launch
+        // is done when the level is up, not when a Spartan reaches a spawn
+        // (which a held or H3 level may never give). Play places him.
+        let spawn = if document && !l.hold { self.play_destination(app) } else { None };
         std::fs::create_dir_all(launch::scratch()).map_err(|e| format!("creating the launch log directory: {e}"))?;
         self.stop_game(app);
         if document && self.spawn_choice(app) != Spawn::Level && spawn.is_none() {
@@ -1079,6 +1086,7 @@ impl Play {
                 self.child_endpoint = Some(endpoint.clone());
                 self.launched_h2 = crate::update::Watch::new(l.h2.clone());
                 self.own_game = Some((l.level.clone(), l.editor));
+                self.own_document = if document { app.session.map_name().map(str::to_owned) } else { None };
                 self.own_reached = false;
                 self.own_lobby = l.bots.is_some();
                 app.pairing.bots_seated = l.bots.is_some();
@@ -1419,6 +1427,31 @@ impl Play {
         self.stop_game(app);
     }
 
+    /// Once a frame: a game Studio started for a document ends when another
+    /// document is open, in any state (at rest, booting, playing), so the
+    /// next `drive_rest` boots the new level's game from a freshly written
+    /// play copy: one game, always on the open level. A spawn still pending
+    /// (or timed out) for the old level goes with it. A warm game is
+    /// `warm_upkeep`'s.
+    fn follow_document(&mut self, app: &mut App) {
+        if self.film.is_some() || self.package_preview.is_some() || app.pairing.play_state == PlayState::Warm {
+            return;
+        }
+        let Some(started_for) = self.own_document.as_deref() else { return };
+        let Some(here) = app.session.map_name() else { return };
+        if here.eq_ignore_ascii_case(started_for) {
+            return;
+        }
+        app.log_debug(format!("the live view's engine ended: the open document changed to {here}"));
+        self.release_game(app, WarmEvent::MapSwitch);
+        self.waiting = Waiting::Idle;
+        self.pending_spawn = None;
+        self.spawn_deadline = None;
+        self.warm_placed = false;
+        self.rest_tried = None;
+        self.rest_due = None;
+    }
+
     /// A warm game's upkeep, once a frame: it goes when the map changes, the
     /// setting is turned off or the machine is short of memory, and its
     /// pause is asked for again before it can expire.
@@ -1498,6 +1531,7 @@ impl Play {
         app.pairing.walkthrough = false;
         app.update.set_game_stale(false);
         self.own_game = None;
+        self.own_document = None;
         self.own_announced = false;
         self.own_reached = false;
         self.own_lobby = false;
@@ -1564,6 +1598,7 @@ impl Play {
             self.child_exited(app, exited, now);
         }
         self.announce_own_game(app);
+        self.follow_document(app);
         self.warm_upkeep(app, now);
         self.reconnect(app, now);
         let events = self.link.as_ref().map(Link::drain).unwrap_or_default();
@@ -2364,10 +2399,17 @@ impl Play {
     }
 
     fn abandon_spawn(&mut self, app: &mut App, why: &str) {
+        let launching = self.waiting == Waiting::Launch;
         self.pending_spawn = None;
         self.spawn_deadline = None;
         self.waiting = Waiting::Idle;
         app.error(format!("Play: {why}"));
+        // The game keeps running: a boot that waited for the spawn is over
+        // (Booting -> Playing), so no state is left waiting on a player who
+        // is not coming and the next map switch is not blocked.
+        if launching {
+            app.pairing.play_state = app.pairing.play_state.next(WarmEvent::Ready);
+        }
     }
 
     fn maybe_spawn(&mut self, app: &mut App) {
