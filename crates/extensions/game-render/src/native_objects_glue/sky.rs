@@ -45,9 +45,10 @@ pub(super) struct Section {
     /// SkyStage`; docs/games/h3/objects.md, "The sky"), not layer 15.
     pub(super) h3: Vec<u8>,
     /// The parts' shaders' tag names, by datum: under the 3D sky the parts
-    /// a body was read from (the ring, the planet, the moon) are left out,
-    /// the bodies drawn in their place wearing the same pictures
-    /// (`sky_bodies::hidden_parts`, `native_render::sky_paint`;
+    /// a body was read from (the ring, the planet, the moon) are left out
+    /// of the frame and drawn only into their body's paint, the bodies
+    /// drawn in their place wearing them (`sky_bodies::hidden_parts`,
+    /// `native_render::sky_paint`;
     /// docs/engine/native-render/notes/2026-12-07-3d-sky.md, "3b. The
     /// painted art on the bodies").
     names: Vec<(u32, String)>,
@@ -67,15 +68,25 @@ impl Section {
         let one = [name.to_owned()];
         self.names.iter().any(|(_, n)| native_render::sky_bodies::names_part(&one, n))
     }
+
+    /// The body (its index in `sources`, `sky_bodies::sources`) whose source
+    /// is the part with shader `shader`.
+    fn body(&self, shader: u32, sources: &[(sky_light::sky3d::BodyKind, Option<String>)]) -> Option<u8> {
+        let (_, name) = self.names.iter().find(|(s, _)| *s == shader)?;
+        sources
+            .iter()
+            .position(|(_, source)| source.as_ref().is_some_and(|s| native_render::sky_bodies::names_part(std::slice::from_ref(s), name)))
+            .map(|i| i as u8)
+    }
 }
 
-/// Bakes the paint of each part of `loaded` named for a ring, planet or
-/// moon (`sky3d::part_kind`) from its triangles and base map, and offers it
-/// to the 3D sky's bodies (`native_render::sky_paint`): under the 3D sky
-/// the body read from that part draws in its place wearing the same
-/// picture. A part whose picture does not load or bake is said; its body
-/// draws plain (the gap `volumes_gpu` names).
-fn offer_paints(opened: &mut Opened, geo: &RenderModelGeometry, loaded: &tags::model::Section) {
+/// Reads the body each part of `loaded` named for a ring, planet or moon
+/// (`sky3d::part_kind`) paints, from its triangles and base map, and offers
+/// it to the 3D sky (`native_render::sky_paint::offer`): the frame the
+/// body's paint is captured in, so a body moved or turned carries its
+/// paint. A part whose picture does not load or read as its body is said;
+/// its body draws plain (the gap `frame_graph::sky_capture` names).
+fn offer_frames(opened: &mut Opened, geo: &RenderModelGeometry, loaded: &tags::model::Section) {
     let vertices = &loaded.vertices;
     for part in loaded.geometry.parts.iter().filter(|p| sky_part(p)) {
         let Some(material) = geo.materials.get(usize::from(part.material)) else { continue };
@@ -103,8 +114,8 @@ fn offer_paints(opened: &mut Opened, geo: &RenderModelGeometry, loaded: &tags::m
             continue;
         };
         let picture = native_render::sky_paint::Picture { corners: &corners, rgba: &image.rgba, width: image.width, height: image.height };
-        match native_render::sky_paint::bake(&name, &picture) {
-            Ok(paint) => native_render::sky_paint::offer(&name, paint),
+        match native_render::sky_paint::part_frame(&name, &picture) {
+            Ok(part) => native_render::sky_paint::offer(&name, part),
             Err(why) => logging::warn!(target: "native_objects", "3D sky: no paint for its body: {why}"),
         }
     }
@@ -200,7 +211,7 @@ pub(super) fn load(opened: &mut Opened, mode: TagId, device: &wgpu::Device, queu
                 names.push((shader.0, name));
             }
         }
-        offer_paints(opened, &geo, loaded);
+        offer_frames(opened, &geo, loaded);
         let index = u16::try_from(section).map_err(|_| "sky section index")?;
         let h3_parts: Vec<u8> = cpu.h3.iter().filter(|p| p.section == index).map(|p| p.part).collect();
         drawn_h3.extend(h3_parts.iter().map(|&p| (index, p)));
@@ -396,9 +407,14 @@ pub(super) fn plan(
     // drawn with their alpha faded by elevation.
     let mut faded = Vec::new();
     // Under the 3D sky the bodies draw in place of the parts they were read
-    // from. A body whose part this sky does not hold is a gap: nothing of
-    // it is left out, so the body stands over whatever this sky paints.
+    // from: the parts are left out of the frame and kept for the bodies'
+    // paint, drawn into it through their own shaders
+    // (`native_render::sky_paint`). A body whose part this sky does not hold
+    // is a gap: nothing of it is left out, so the body stands over whatever
+    // this sky paints.
     let hidden = native_render::sky_bodies::hidden_parts();
+    let sources = native_render::sky_bodies::sources();
+    let mut kept: Vec<((u16, u8), u8)> = Vec::new();
     for name in &hidden {
         if !sections.iter().any(|s| s.holds(name)) {
             render_bridge::gap::once(format_args!(
@@ -411,7 +427,8 @@ pub(super) fn plan(
         faded.extend(faded_parts(section, sky_clouds::fade_band_now));
         for &(part, shader, passes) in &section.parts {
             if section.hides(shader, &hidden) {
-                continue;
+                let Some(body) = section.body(shader, &sources) else { continue };
+                kept.push(((section.index, part), body));
             }
             for pass in 0..passes {
                 builder.push_layer_item(LayerItem {
@@ -448,7 +465,12 @@ pub(super) fn plan(
             return Ok(Planned::Held);
         }
     }
-    Ok(Planned::Pass(ObjectsPass { slot: ViewSlot::Late, view: 0, models: Arc::clone(models), draws, texaccum: None, spheres: Default::default() }))
+    let (kept_draws, draws): (Vec<_>, Vec<_>) = draws.into_iter().partition(|(_, d)| kept.iter().any(|(key, _)| *key == d.key));
+    let bodies = kept_draws
+        .into_iter()
+        .filter_map(|(model, d)| kept.iter().find(|(key, _)| *key == d.key).map(|&(_, body)| (body, model, d)))
+        .collect();
+    Ok(Planned::Pass(ObjectsPass { slot: ViewSlot::Late, view: 0, models: Arc::clone(models), draws, texaccum: None, spheres: Default::default(), bodies }))
 }
 
 

@@ -485,6 +485,7 @@ impl HostObjects {
             let texaccum = frame_accumulation(&draws);
             out.stage = Some(Box::new(ObjectsPass {
                 slot: ViewSlot::OpaqueBase, view: 0, models: Arc::clone(&self.models), draws, texaccum, spheres: Default::default(),
+                bodies: Vec::new(),
             }));
         }
         Ok(out)
