@@ -784,7 +784,9 @@ picture's size or the placements change (`PictureMarks::refresh`), and
 cost no GPU resource: the draw list takes them as points. `WorldView::overlays`
 is true for Render and Edit alike.
 
-**The placements' markers are the game's.** The markers' glyphs, fills and
+### The placements' markers are the game's
+
+The markers' glyphs, fills and
 wires are packed once in world space with no camera in them
 (`gameplay_view::pack_selection`, `picture_marks::PictureMarks::refresh`;
 `play/presence/placements.rs`: wires grouped by look, triangles as ten
