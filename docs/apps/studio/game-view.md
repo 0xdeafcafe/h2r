@@ -690,7 +690,7 @@ tool of the World runs there.
 | Toolbar | The scenario toolbar (`ui/toolbar.rs`) serves both pictures. **Camera** holds framing, fly speed, the lens and, in Play, Spartan or Free cam. **View** holds the view, Shading and layer visibility; lighting and the bake are in the Environment tool. The strip under it holds only **Walk here** and **Launch**; the game's details (start mode, the game's own overlays, session, bots, player, VR bench) are in the Jobs drawer's **Game** fold (`PlayUi::game_details`). **More** holds secondary tools and controls that do not fit on the rail. Captured play disables the row. |
 | Tools | `viewport::tools`: each surface turns its mouse into a `Pointer` (its camera and the ray under the cursor) and a `Press`, and `ViewportView::tool_input` does the armed tool: place an entry where the ray meets the level (`PlaceAt`, on the grid when snapping), place a ground label facing the picture's yaw (`PlaceLabelAt`), draw a trigger volume, or select through `viewport::pick_click` (a live object first, else a placement, volume, nav piece or surface; Ctrl/Cmd adds to or takes from the selection). Escape disarms |
 | Volumes | **Draw trigger volume**: press on the level for one corner, release on the same surface for the other. `tools::drawn_volume` makes the upright box between them (a click without a drag makes a 2 by 2 square), 2 units tall over the lower corner, added and selected with `AddVolume`. The gizmo's Scale resizes it |
-| Gizmo | `ViewportView::gizmo` draws the gizmo over the picture with its operation, axes and snapping; G, R and S run the modal grab, rotate and scale (`viewport/modal.rs`) |
+| Gizmo | `ViewportView::gizmo` runs the gizmo with its operation, axes and snapping, and the game draws its handles ([The gizmo is the game's](#the-gizmo-is-the-games)); G, R and S run the modal grab, rotate and scale (`viewport/modal.rs`) |
 | Modeling | with a Modeling target in edit mode, `tool_input` hands the same `Pointer` and `Press` to `ViewportView::mesh_input` (`viewport/mesh_tool.rs`): click, box and loop selection of its vertices, edges and faces, the component gizmo and the overlay over the picture ([modeling.md](../../tools/mesh-edit/modeling.md), "The tools in the window") |
 | Edits | every tool dispatches the viewport's actions, so it is the same document edit and `play::sync` carries it to the game. There is no game method of its own |
 | Input | captured play keeps priority: while the game holds the input the toolbar is off and no press reaches the tools (`game_view::editable`) |
@@ -698,6 +698,54 @@ tool of the World runs there.
 In Player, and for a connected game, Studio sends no pose, so the
 picture is only shown and its toolbar is off. Only the Free cam flies
 (`World::steer`): the Placed cam stays where it was put.
+
+### The gizmo is the game's
+
+Studio keeps the gizmo's hit-testing and its drag: ImGuizmo runs on the
+picture with the camera the game drew it from, so the pointer, the
+snapping and the actions are Studio's. The handles are the game's. Each
+frame the viewport records the placement's or volume's gizmo
+(`ViewportView::decorate` leaves a `GizmoMark` in `Published`,
+`play/presence/gizmo.rs`): the matrix's origin, the world's axes (or the
+matrix's, in local mode), the tool (translate, rotate or scale), the length of
+an axis in world units (`GIZMO_POINTS` over the points one unit spans at the
+centre, so it keeps its size on screen), the handle under the pointer (`hot`)
+and the one a drag holds (`active`), and the one handle an operation has
+(a facing-only placement turns about z, a uniform scale is one cube).
+`play::presence` puts it last in the `editor.marks` set as a `gizmo` mark
+([agent-api-edit.md](../../extensions/agent/agent-api-edit.md#the-gizmo-mark)),
+so the game draws it in world space, on top of the level, in the same present
+as the frame the picture shows.
+
+```
+ ImGuizmo (hit-test, drag) ─> decorate ─> GizmoMark ─> Published
+ Published ─> play::presence ─> editor.marks {gizmo} ─> game: world lines, same present
+ drag ─> Action::GestureSet ─> play::sync ─> edit.batch + world.object.set (every MOVE_EVERY)
+```
+
+While a drag runs the object and the gizmo both move through the game: the
+drag's pose goes out as `world.object.set` on the live object path
+(`play::objects`, one call per `MOVE_EVERY`), and the gizmo's next
+`editor.marks` follows on the same connection, a call at a time (a set goes
+out only when the last one was answered).
+
+The panel stops drawing the handles once the game has taken the gizmo: the
+first reply to a set with a gizmo that is drawn, or that waits for the frame
+it will be drawn in, makes `Published::drawn_by_game` true, and
+`world_gizmo_begin` then clears ImGuizmo's colours (`gizmo_look::hide`). Studio
+still draws what is not the handles: the hover name, the drag's readout
+and the selection's label. The game's drawing is the panel's again when:
+
+| Case | Why |
+|---|---|
+| no paired game, or the game is not on this level | no `editor.marks` set is sent |
+| the Selection overlay is off | the set is not sent |
+| the host has no window, or draws no marks | the reply is `drawn: false` with a reason other than waiting |
+| the game refuses the set (an older game that does not know `gizmo`) | `gizmo_off`: no gizmo is sent again to this game, and the set goes again without it |
+
+The game draws the free-move handle as a small cross and has no view ring:
+the rotate view ring and the translate free-move ring need the camera, which
+the mark does not carry. They stay Studio's hit areas with no drawing.
 
 ### Studio's marks over the picture
 
@@ -714,7 +762,8 @@ the editor camera and its lens, 70 degrees by default, `view.camera
 | Placement captions | the Draft's (`mirror::label_sources`), made on the CPU (`viewport::picture_marks`): the selection's, map annotations' and the one under the pointer only, unless the View menu asks for all labels (`mirror::update_picture_labels`) | hidden where the level stands in front of the placement (`picture_depth::Depth`) |
 | The layer overlays: the live link's players and paths, cinematics, decals, readiness, spots, encounters, game setup, the place tools | with the picture's camera (`ViewportView::draw`) | none: over the picture |
 | Block-out's grid and the built structure's edges | `blockout::overlay`, line pairs through the draw list | none: over the picture |
-| The gizmo | `ViewportView::gizmo` | over everything |
+| The gizmo of a placement or a trigger volume | the game, as an `editor.marks` entry ([The gizmo is the game's](#the-gizmo-is-the-games)); `ViewportView::gizmo` draws it itself only where the game does not (no paired game, an older game, a host without a window) | over everything |
+| The gizmo of the camera point, an encounter's spawn, the area handles, the whole-BSP and Edit-mode gizmos | `ViewportView::gizmo` and the tools' own overlays | over everything |
 | The selection's bracket and label | `ViewportView::selection_widget` | over everything |
 | Edit mode's wire | `ViewportView::mesh_overlay` | as drawn |
 
