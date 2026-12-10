@@ -181,6 +181,37 @@ pub fn push(v: Vec3, crouching: bool, adhesion_scale: f32) -> f32 {
 /// Why the ground solve is not ported for an input.
 pub const STEEP: &str = "the ground normal is at or past the steep case (climb_inflection_angle); the Halo 3 ground step does not port it";
 
+/// The unit direction the ground solve wants to move in and the speed it
+/// wants along it: the animation motion `a` turned by the forward vector
+/// with its vertical part set so it lies in the ground plane, and `speed`
+/// times the slope scale times the length of `a`. The wanted velocity is
+/// the direction times that speed.
+fn heading(n: &Numbers, m: &Motion, a: Vec3, speed: f32, normal: Vec3) -> (Vec3, f32) {
+    // `0x820e7dd4..`: forward × a.x − left × a.y (fused), the vertical part
+    // chosen so the direction is perpendicular to the normal.
+    let (fx, fy) = (m.forward[0], m.forward[1]);
+    let bx = fx.mul_add(a[0], -(fy * a[1]));
+    let by = a[1].mul_add(fx, fy * a[0]);
+    let bz = a[2] - normal[1].mul_add(by, bx * normal[0]) / normal[2];
+    let mut d = [bx, by, bz];
+    normalise(&mut d);
+    let mag = length_squared(a).sqrt();
+    let scaled = slope_scale(n, d[2]) * mag;
+    (d, speed * scaled)
+}
+
+/// The velocity the ground solve wants on flat or sloped ground with the
+/// unit `normal`: [`heading`]'s direction times its speed, from the
+/// motion's own animation velocity and speed scale. `None` when the ground
+/// is the steep case.
+pub fn desired(n: &Numbers, m: &Motion, normal: Vec3) -> Option<Vec3> {
+    if !(normal[2] > STEEP_NORMAL) {
+        return None;
+    }
+    let (d, k) = heading(n, m, animation_velocity(m), speed_scale(m), normal);
+    Some(d.map(|c| c * k))
+}
+
 /// The ground solve `0x820e7a38` on the flat-ground path (the input's flag
 /// bits 0 set, 2 and 6 clear; the ground normal's vertical part above
 /// [`STEEP_NORMAL`]): the animation's forward and left motion `a`
@@ -193,17 +224,7 @@ pub fn solve(n: &Numbers, m: &Motion, a: Vec3, speed: f32, normal: Vec3) -> Resu
         return Err(STEEP);
     }
     let v = m.velocity;
-    let (fx, fy) = (m.forward[0], m.forward[1]);
-    // `0x820e7dd4..`: forward × a.x − left × a.y (fused), the vertical part
-    // chosen so the direction is perpendicular to the normal.
-    let bx = fx.mul_add(a[0], -(fy * a[1]));
-    let by = a[1].mul_add(fx, fy * a[0]);
-    let bz = a[2] - normal[1].mul_add(by, bx * normal[0]) / normal[2];
-    let mut d = [bx, by, bz];
-    normalise(&mut d);
-    let mag = length_squared(a).sqrt();
-    let scaled = slope_scale(n, d[2]) * mag;
-    let k = speed * scaled;
+    let (d, k) = heading(n, m, a, speed, normal);
     let want = [0, 1, 2].map(|i| d[i] * k - v[i]);
     let Limited { change: mut dv, clipped } = limit(want, v, ACCELERATION, m.brake);
     if !m.jumped {

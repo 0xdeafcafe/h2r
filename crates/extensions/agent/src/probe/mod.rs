@@ -117,10 +117,26 @@ fn move_state(m: &dyn GuestMemory, body: u32, handle: u32) -> Result<Value, RpcE
         "airborne_ticks": m.u8(body + l::BIPED_AIRBORNE_TICKS).map_err(fault)? as i8,
         "ground_normal": supported.then_some(normal),
     });
+    row["control"] = control_json(m, body)?;
     if let Some(store) = store_json(handle) {
         row["store"] = store;
     }
     Ok(row)
+}
+
+/// The unit's control input as the movement step reads it, from the unit
+/// part of the body at `body`: `throttle` (forward, left, up),
+/// `desired_facing`, `desired_aim`, `aim` and the control `flags` word.
+fn control_json(m: &dyn GuestMemory, body: u32) -> Result<Value, RpcError> {
+    use sim_objects::{UnitPart, unit_part::BODY_OFFSET};
+    let part = body + BODY_OFFSET as u32;
+    Ok(json!({
+        "throttle": m.vec3(part + UnitPart::THROTTLE.offset).map_err(fault)?,
+        "desired_facing": m.vec3(part + UnitPart::DESIRED_FACING.offset).map_err(fault)?,
+        "desired_aim": m.vec3(part + UnitPart::DESIRED_AIM.offset).map_err(fault)?,
+        "aim": m.vec3(part + UnitPart::AIM.offset).map_err(fault)?,
+        "flags": m.u32(part + UnitPart::CONTROL_FLAGS.offset).map_err(fault)?,
+    }))
 }
 
 /// A field of a game store's report as JSON.
@@ -646,6 +662,27 @@ mod tests {
         assert_eq!(v["mode"], json!(1));
         assert_eq!(v["airborne"], json!(false));
         assert_eq!(v["ground_normal"], json!([0., 0., 1.]));
+    }
+
+    #[test]
+    fn move_state_carries_the_units_control_input_as_the_step_reads_it() {
+        use sim_objects::{UnitPart, unit_part::BODY_OFFSET};
+        let mut m = guest_layout::testing::FakeGuest::new();
+        m.map(0x4000, 0x600);
+        let at = 0x4000;
+        let part = at + BODY_OFFSET as u32;
+        m.put_f32(part + UnitPart::THROTTLE.offset, 1.)
+            .put_f32(part + UnitPart::THROTTLE.offset + 4, -0.5)
+            .put_f32(part + UnitPart::DESIRED_FACING.offset + 4, 1.)
+            .put_f32(part + UnitPart::DESIRED_AIM.offset, 0.5)
+            .put_f32(part + UnitPart::AIM.offset + 8, 0.25)
+            .put_u32(part + UnitPart::CONTROL_FLAGS.offset, 0x10);
+        let v = move_state(&m, at, 0xdead_0001).unwrap();
+        assert_eq!(v["control"]["throttle"], json!([1., -0.5, 0.]));
+        assert_eq!(v["control"]["desired_facing"], json!([0., 1., 0.]));
+        assert_eq!(v["control"]["desired_aim"], json!([0.5, 0., 0.]));
+        assert_eq!(v["control"]["aim"], json!([0., 0., 0.25]));
+        assert_eq!(v["control"]["flags"], json!(0x10));
     }
 
     #[test]

@@ -14,6 +14,7 @@ use sim_world::{Reader, RestoreError, Store, Writer};
 use crate::grenade::GrenadeState;
 use crate::projectile::state::ProjectileState;
 use crate::state::H3Object;
+use crate::trace::StepTrace;
 use crate::{Step, biped, lookup};
 
 /// The section's kind: the first of `sim-world`'s game kinds
@@ -29,6 +30,9 @@ pub struct H3Store {
     pub(crate) objects: BTreeMap<u32, H3Object>,
     pub(crate) grenades: BTreeMap<u32, GrenadeState>,
     pub(crate) projectiles: BTreeMap<u32, ProjectileState>,
+    /// Each biped's last tick of the step, read out by `probe.move`; not
+    /// saved and not hashed.
+    pub(crate) traces: BTreeMap<u32, StepTrace>,
 }
 
 /// What a saved section holds.
@@ -70,6 +74,7 @@ impl H3Store {
         self.objects.remove(&handle);
         self.grenades.remove(&handle);
         self.projectiles.remove(&handle);
+        self.traces.remove(&handle);
     }
 
     /// The state of the projectile `handle`, if the step has run on it.
@@ -144,6 +149,16 @@ impl H3Store {
         object.hit_stun_ticks = next.ticks;
         object.stun_penalty_bits = penalty.to_bits();
         Some(next)
+    }
+
+    /// `handle`'s last tick of the step, when it has run one.
+    pub fn trace(&self, handle: u32) -> Option<&StepTrace> {
+        self.traces.get(&handle)
+    }
+
+    /// Keeps `handle`'s last tick of the step.
+    pub fn set_trace(&mut self, handle: u32, trace: StepTrace) {
+        self.traces.insert(handle, trace);
     }
 
     /// One tick of `handle`'s step; `None` when `handle` is not a Halo 3

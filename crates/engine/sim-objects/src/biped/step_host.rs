@@ -400,8 +400,10 @@ pub async fn prepare<H: BipedHost>(host: &mut H, object: u32) -> Option<Prepared
         // A clip that plays but carries no motion under a held stick moves
         // the biped as retail's would (not at all); the gap is named once.
         some @ Some(m) if length(m) <= NO_ROOT_MOTION && (throttle[0] != 0.0 || throttle[1] != 0.0) => {
-            logging::gap!(
-                (),
+            // Retail's own outcome, not a port gap: logged, never a panic.
+            logging::log_once!(
+                warn,
+                target: "sim",
                 "a biped's playing animation carries no root motion under a held stick, so it does not move (docs/games/h3/bipeds.md, \"The engine host\")"
             );
             some

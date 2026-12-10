@@ -1003,6 +1003,18 @@ impl<S: TagSource> SandboxSource<S> {
         let Body::Tree(tree) = &mut tag.body else {
             return Ok(tag);
         };
+        // Which sheet the build read, as the store's view gave it (a level's
+        // variant, else the main file): its key, the root's size and the
+        // movement table's presence.
+        logging::log_once!(
+            info,
+            target: "h1_sounds",
+            "sandbox {}: the player globals are read from {key}: root {:#x} bytes, {:?} format, movement table {}",
+            self.target,
+            sheet.nodes.first().map_or(0, |n| n.bytes.len()),
+            sheet.format,
+            if sheets::child(&sheet, 0, sheets::H3_MOVEMENT as u32).is_some() { "present" } else { "absent" },
+        );
         match sheets::copy_extension(tree, &sheet) {
             Ok(n) => self.applied.player_numbers += n,
             Err(why) => return Err(self.fail(&tag.key, why)),
