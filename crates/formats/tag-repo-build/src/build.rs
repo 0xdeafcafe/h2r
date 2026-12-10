@@ -917,9 +917,24 @@ pub fn onto_retail<R: std::io::Read + std::io::Seek>(
 /// replaced tags resolve by key.
 pub fn onto_retail_adding<R: std::io::Read + std::io::Seek>(
     schema: &tags::schema::Schema,
+    retail: map::Map<R>,
+    src: &mut dyn TagSource,
+    add: &[TagKey],
+) -> Result<(TagSet, OntoReport)> {
+    onto_retail_adding_with(schema, retail, src, add, true)
+}
+
+/// [`onto_retail_adding`]; with `exact` false an added tag's losses do not
+/// refuse it (a BSP-region tag still does). The edited build uses it: an
+/// added tag is another game's converted tag, laid out as a fresh build lays
+/// it out, and the losses its tree lists (a sort done at build) are not
+/// bytes of the retail map.
+pub(crate) fn onto_retail_adding_with<R: std::io::Read + std::io::Seek>(
+    schema: &tags::schema::Schema,
     mut retail: map::Map<R>,
     src: &mut dyn TagSource,
     add: &[TagKey],
+    exact: bool,
 ) -> Result<(TagSet, OntoReport)> {
     let rel = tags::schema::Relocator::new(schema, &mut retail)?;
     let movable: std::collections::HashSet<TagId> = rel
@@ -1006,7 +1021,7 @@ pub fn onto_retail_adding<R: std::io::Read + std::io::Seek>(
                     "{k} is an alias: an added tag has bytes of its own"
                 )));
             }
-            Some(tr) if !tr.losses.is_empty() || tr.region == Region::Bsp => {
+            Some(tr) if (exact && !tr.losses.is_empty()) || tr.region == Region::Bsp => {
                 return Err(Error::Invalid(format!(
                     "{k} is not held exactly ({}): an added tag must be",
                     tr.losses.join("; ")

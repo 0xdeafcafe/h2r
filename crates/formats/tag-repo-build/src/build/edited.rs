@@ -368,7 +368,10 @@ impl TagSource for OnlyKeys<'_> {
 ///    compared with `plain`'s: one that differs is changed.
 /// 3. [`onto_retail_adding`] with the changed and added tags: a changed
 ///    tag that can move and is held exactly is laid out from `edited`'s
-///    tree; an added tag held with losses is an error naming it.
+///    tree; an added tag is laid out from its tree whatever losses it
+///    lists (a converted tag's build-time sort is one), but a BSP-region
+///    one is an error naming it. Only a tag the map itself holds lossily
+///    is kept as the disc has it.
 /// 4. A changed tag that stayed pinned (the globals, the scenario, a lossy
 ///    tag, a tag others point into) is patched in place
 ///    ([`patch_pinned`]): only the fields the edit changed are written.
@@ -429,7 +432,7 @@ pub fn onto_edited<R: std::io::Read + std::io::Seek>(
         src: &mut *edited,
         keys: &keys,
     };
-    let (mut set, onto) = onto_retail_adding(schema, retail, &mut only, &add)?;
+    let (mut set, onto) = onto_retail_adding_with(schema, retail, &mut only, &add, false)?;
     let after: HashMap<&TagKey, &LooseTag> = closure.tags.iter().map(|t| (&t.key, t)).collect();
     let mut edits = Vec::new();
     for (k, p) in &before {
