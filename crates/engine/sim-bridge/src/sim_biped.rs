@@ -836,9 +836,18 @@ impl BipedHost for BipedCalls {
     async fn step_surface_near(&mut self, center: [f32; 3], radius: f32) -> Option<[f32; 3]> {
         // The sphere contact query `16a8e0` (a guest callout, as the light
         // link's: `entry/live_in/table.rs` has it): flags, the centre, the
-        // radius, the object it ignores, none, the nearest surface point out
-        // at `+10` and its distance out at `+1c`. The biped is the object it
-        // ignores; the ray's flags are the structure's and the objects'.
+        // radius, the object it ignores, none, a point out at `+10` and a
+        // distance out at `+1c`. The biped is the object it ignores; the
+        // ray's flags are the structure's and the objects'.
+        //
+        // The point out is not the nearest surface point: it is the mean of
+        // the pushed-out centres of the surfaces the volume query found (one
+        // a surface the sphere does not reach adds the centre itself,
+        // `16b2ff`), so it only says which way the surfaces push. Read as
+        // the nearest point, a floor under a sphere read as a ceiling above
+        // it and every biped under the Halo 3 model fell through the floor
+        // until its top sphere met it (riverworld, lockout). The surface is
+        // found by a ray (`1697c0`) from the centre against that push.
         let s = self.scratch(0x20);
         let words: Vec<u8> = center.iter().chain(&[0.0]).flat_map(|f| f.to_le_bytes()).collect();
         self.put(s.at(0), &words);
@@ -851,7 +860,16 @@ impl BipedHost for BipedCalls {
             return None;
         }
         let at = s.at(0x10);
-        Some([0, 4, 8].map(|off| f32::from_bits(self.read32(at + off))))
+        let mean = [0, 4, 8].map(|off| f32::from_bits(self.read32(at + off)));
+        let push = [mean[0] - center[0], mean[1] - center[1], mean[2] - center[2]];
+        let len = (push[0] * push[0] + push[1] * push[1] + push[2] * push[2]).sqrt();
+        if !(len > 1e-6) {
+            // No surface the sphere reaches pushes it.
+            return None;
+        }
+        let back = push.map(|x| -x / len * radius);
+        let hit = self.step_ray(center, back).await?;
+        Some([0, 1, 2].map(|i| center[i] + back[i] * hit.fraction))
     }
 
     async fn step_root_motion(&mut self, object: u32) -> Option<[f32; 3]> {
