@@ -64,7 +64,7 @@ fn machine_bytes(len: usize) -> Vec<u8> {
 
 #[test]
 fn a_halo3_machine_reads_the_retail_fields_and_the_extension() {
-    let r = Mem { bytes: machine_bytes(0x13c), format: TagFormat::Halo3 };
+    let r = Mem { bytes: machine_bytes(MACHINE_SIZE as usize), format: TagFormat::Halo3 };
     let m = Machine::read(&r, BASE).unwrap();
     assert_eq!(m.machine_type, 0);
     assert_eq!(m.door_open_time, 1.5);
@@ -85,7 +85,7 @@ fn a_halo3_machine_reads_the_retail_fields_and_the_extension() {
 #[test]
 fn a_retail_machine_has_no_halo3_bits_and_no_extension() {
     for format in [TagFormat::Halo2, TagFormat::Halo1] {
-        let mut bytes = machine_bytes(0x13c);
+        let mut bytes = machine_bytes(MACHINE_SIZE as usize);
         put(&mut bytes, 0x134, &EXTENSION_SIGNATURE.to_le_bytes());
         let r = Mem { bytes, format };
         let m = Machine::read(&r, BASE).unwrap();

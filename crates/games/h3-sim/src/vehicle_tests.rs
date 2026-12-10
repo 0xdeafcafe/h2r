@@ -457,7 +457,7 @@ fn the_halo_3_floater_source_reads_each_kinds_own_area() {
     assert!(s.floater(ObjectKind::Biped, &def).is_none());
     assert!(s.floater(ObjectKind::Crate, &def).is_none());
     // A biped's area at 0x360 and a crate's at 0xc4 give theirs.
-    for (kind, at) in [(ObjectKind::Biped, 0x360u32), (ObjectKind::Crate, 0xc4)] {
+    for (kind, at) in [(ObjectKind::Biped, 0x360u32), (ObjectKind::Crate, 0xc4), (ObjectKind::Scenery, 0xc8), (ObjectKind::Machine, 0x13c)] {
         let mut own = std::collections::HashMap::new();
         own.insert(at, 1u32);
         for (o, v) in [(4u32, 0.7f32), (0x14, -1.0), (0x18, -1.0), (0x1c, -1.0), (0x20, 1.0), (0x24, 1.0), (0x28, 1.0), (0x38, 5.0)] {
@@ -475,7 +475,7 @@ fn the_halo_3_floater_source_reads_each_kinds_own_area() {
         all.register(std::sync::Arc::new(crate::seam::Halo3Floats));
         all
     };
-    for kind in [ObjectKind::Biped, ObjectKind::Crate] {
+    for kind in [ObjectKind::Biped, ObjectKind::Crate, ObjectKind::Scenery, ObjectKind::Machine, ObjectKind::Item] {
         let r = sim_objects::object_floats::resolve(&sources, kind, &def);
         assert_eq!(r.source, sim_objects::object_floats::Source::Unlifted, "{kind:?}");
     }

@@ -11,8 +11,8 @@
 //! (`b77d0`, as a vehicle behaviour's is); the table is then read back.
 //!
 //! Eligible: an object of header type biped, vehicle or crate
-//! ([`ObjectKind::of_header`]), or an item or scenery whose definition's
-//! source lists it ([`FloaterSource::kinds`], Halo 1's), with a physics body and no parent (a rider
+//! ([`ObjectKind::of_header`]), or an item, scenery or machine whose
+//! definition's source lists it ([`FloaterSource::kinds`], Halo 1's and Halo 3's), with a physics body and no parent (a rider
 //! or a carried crate moves with what holds it). With no body of water
 //! registered the phase returns before it touches the table, so a level
 //! without waves is bit-identical.

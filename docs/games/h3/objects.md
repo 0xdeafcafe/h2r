@@ -70,7 +70,18 @@ A crate whose collision is left out is placed as scenery, seen and not touched (
 
 ### Buoyancy
 
-A biped or crate floats on Halo 3's waves as a vehicle does ([vehicles.md](vehicles.md), "Buoyancy"; [water.md](../../engine/native-render/water.md), "Waves as simulation state"). The converter reads the object header's `water_density` class (`+0x1b`, the same byte on every object group) and writes the same eight values into an engine extension of the converted tag (`h3_convert::object_water`, tested by `object_water_tests`): `bloc` `0xc0..0x100` (flags at `0xc4`) and `bipd` `0x314..0x39c` (flags at `0x360`, [bipeds.md](bipeds.md), "The extension bytes"). `h3_sim::water::floater` reads them for the biped and crate kinds, beside the vehicle's, in the one `Halo3Floats` source.
+A biped, crate, scenery, machine, weapon or equipment floats on Halo 3's waves as a vehicle does ([vehicles.md](vehicles.md), "Buoyancy"; [water.md](../../engine/native-render/water.md), "Waves as simulation state"). The converter reads the object header's `water_density` class (`+0x1b`, the same byte on every object group) and writes the same eight values into an engine extension of the converted tag (`h3_convert::object_water`, tested by `object_water_tests`): 
+
+| Group | Extension | Flags at |
+|---|---|---|
+| `bloc` | `0xc0..0x100` | `0xc4` |
+| `bipd` | `0x314..0x39c` ([bipeds.md](bipeds.md), "The extension bytes") | `0x360` |
+| `scen` | `0xc4..0x104` | `0xc8` |
+| `mach` | `0x134..0x178` (past its device flags, [devices.md](../../engine/sim-objects/devices.md)) | `0x13c` |
+| `weap` | `0x31c..0x3a0` (past the weapon extension, [weapon-sim.md](weapon-sim.md)) | `0x364` |
+| `eqip` | `0x13c..0x17c` | `0x140` |
+
+`h3_sim::water::floater` reads them for the biped, crate, scenery, machine and item kinds, beside the vehicle's, in the one `Halo3Floats` source, which lists item, scenery and machine in `FloaterSource::kinds`. An item's area depends on its group, so the reader takes it from the object type at `+0x0` (`weap` 2, `eqip` 3; garbage 4 has none). A machine is header type 7 (`ObjectKind::Machine`, opt-in as item and scenery are); like any other candidate it floats only with a physics body and no parent, so a door or lift moved by its device position alone is not stepped.
 
 | Class | Name | Density against water's, from the first water drag element of the body's material |
 |---|---|---|
@@ -82,7 +93,7 @@ A biped or crate floats on Halo 3's waves as a vehicle does ([vehicles.md](vehic
 | 5 | `super_sinker` | `super sinker` |
 | 6 | `none` | no values, no bit: the engine gives no lift (`Source::Unlifted`) |
 
-The box, centre of mass and mass are the heaviest rigid body's of the object's `phmo` (`vehicles::physics_water`); the material is that body's first physics material. An object whose `hlmt` names no physics model, or one with no body with a mass, takes the cube inscribed in its bounding sphere about the sphere's offset, a mass of 1 (a mass cancels out of the step) and the model's first global material (`object_water::cube`); each such fallback, a material with no water drag and a class that gives no density is a loss on the tag. Which objects carry it: a converted `bipd` (the Spartan and Elite player bipeds) and a `bloc`. A Halo 2 `scen`, `mach`, `crea`, `eqip` or `weap` has no extension area, so a floating class on one is a named loss (`water density class n is not carried`) and it does not float; the engine's water phase steps only the biped, vehicle and crate kinds (`sim_objects::object_floats::ObjectKind`).
+The box, centre of mass and mass are the heaviest rigid body's of the object's `phmo` (`vehicles::physics_water`); the material is that body's first physics material. An object whose `hlmt` names no physics model, or one with no body with a mass, takes the cube inscribed in its bounding sphere about the sphere's offset, a mass of 1 (a mass cancels out of the step) and the model's first global material (`object_water::cube`); each such fallback, a material with no water drag and a class that gives no density is a loss on the tag. Which objects carry it: a converted `bipd` (the Spartan and Elite player bipeds), `bloc`, `scen`, `mach`, `weap` and `eqip` (a weapon or equipment with no model has none). A `crea` has no extension area, so a floating class on one is a named loss (`water density class n is not carried`) and it does not float. The engine's water phase steps the kinds a claiming source lists (`sim_objects::object_floats::ObjectKind`): biped, vehicle and crate always, item, scenery and machine when `FloaterSource::kinds` names them (Halo 1's lists item and scenery, Halo 3's all three).
 
 A crate is a fixed rigid body here ([Crates](#crates)), so the values reach the step but a fixed body is not moved by it: a Halo 3 barrel floats once crates are dynamic bodies.
 
