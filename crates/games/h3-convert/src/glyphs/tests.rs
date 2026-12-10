@@ -106,10 +106,11 @@ fn a_model_facing_the_other_way_is_turned_by_its_markers() {
 }
 
 #[test]
-fn a_model_with_no_markers_is_named_not_guessed() {
-    let e = weapon_of("needler", &model(&[])).and_then(|wp| weapon_glyph::draw::glyph(&wp).map(|_| ()).map_err(|e| invalid(e.to_string()))).unwrap_err();
-    assert!(e.to_string().contains("no marker says which way the barrel points"), "{e}");
-    assert!(e.to_string().starts_with("needler:"), "{e}");
+fn a_model_with_no_markers_is_drawn_along_its_longest_axis() {
+    // Melee weapons (the energy sword, the gravity hammer) carry no muzzle
+    // marker: they still get a glyph.
+    let wp = weapon_of("energy sword", &model(&[])).unwrap();
+    assert!(weapon_glyph::draw::glyph(&wp).unwrap().0.is_retail_shaped());
 }
 
 #[test]

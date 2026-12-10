@@ -515,6 +515,18 @@ pub fn fogged(lit: [f32; 3], (extinction, inscatter): ([f32; 3], [f32; 3])) -> [
     std::array::from_fn(|k| lit[k] * extinction[k] + inscatter[k])
 }
 
+/// [`fogged`] for a material of blend `mode` (`PixelBlend::mode`): an
+/// additive one (1) and the halogram (`halogram`) take the extinction
+/// alone. The additive blend adds the colour whatever the texel's alpha,
+/// so an added inscatter would light the whole card, its clear texels
+/// too, as a pale rectangle: a sky's additive cloud wisps and sun halves
+/// drew so on Valhalla (**S**: the halogram's own ucode is traced, an
+/// `rmsh` additive's is not; docs/games/h3/materials.md, "The atmosphere").
+pub fn fogged_for(lit: [f32; 3], atmosphere: ([f32; 3], [f32; 3]), mode: u32, halogram: bool) -> [f32; 3] {
+    let inscatter = if halogram || mode == 1 { [0.0; 3] } else { atmosphere.1 };
+    fogged(lit, (atmosphere.0, inscatter))
+}
+
 #[cfg(test)]
 mod probe_tests {
     use super::*;
@@ -602,6 +614,21 @@ mod atmosphere_tests {
         let off = atmosphere(&h3_tags::shader::ATMOSPHERE_OFF, [0.0, 0.0, 10.0], [100.0, 0.0, 10.0]);
         assert_eq!(off, ([1.0; 3], [0.0; 3]));
         assert_eq!(fogged(lit, off), lit);
+    }
+
+    /// An additive card's clear texel (colour 0) stays black under a
+    /// bright inscatter, as an opaque or alpha-blended one is lit by it;
+    /// the halogram takes the extinction alone as well.
+    #[test]
+    fn an_additive_material_takes_no_inscatter() {
+        let air = ([0.5; 3], [0.7, 0.7, 1.1]);
+        assert_eq!(fogged_for([0.0; 3], air, 1, false), [0.0; 3], "an additive clear texel adds nothing");
+        assert_eq!(fogged_for([0.4; 3], air, 1, false), [0.2; 3], "the glow is dimmed by the extinction");
+        for mode in [0, 3, 5] {
+            assert_eq!(fogged_for([0.0; 3], air, mode, false), air.1, "mode {mode} is fogged");
+        }
+        assert_eq!(fogged_for([0.4; 3], air, 0, true), [0.2; 3], "the halogram: extinction alone");
+        assert_eq!(fogged_for([0.4; 3], air, 0, false), fogged([0.4; 3], air));
     }
 
     /// At one height the path's optical depth is the distance times the

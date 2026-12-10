@@ -569,7 +569,13 @@ fn fs_main(v: V) -> Out {
     // The atmosphere: `lit * extinction + inscatter`, before the exposure
     // (`mad r0.xyz, r0, r6, r7`; `h3::reference::fogged`); the halogram's
     // static_per_pixel multiplies by the extinction alone (`r6`).
-    lit = lit * v.extinction + select(v.inscatter, vec3<f32>(0.0), batch.albedo_option.w > 0.5);
+    // An additive material (blend mode 1) takes the extinction alone, as
+    // the halogram does: its blend adds the colour whatever the texel's
+    // alpha, so an added inscatter would light the whole card, its clear
+    // texels too, as a pale rectangle
+    // (`h3::reference::fogged_for`, docs/games/h3/materials.md, "The atmosphere").
+    let additive = mode > 0.5 && mode < 1.5;
+    lit = lit * v.extinction + select(v.inscatter, vec3<f32>(0.0), batch.albedo_option.w > 0.5 || additive);
     // The lights after the atmosphere, as retail's dynamic_light pass adds
     // them; a Halo 2 light's colour is display-referred, so it is taken
     // over the exposure (docs/games/h3/dynamic-lighting.md, "Units").

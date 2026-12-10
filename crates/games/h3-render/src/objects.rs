@@ -395,6 +395,10 @@ type Built = (wgpu::TextureFormat, wgpu::TextureFormat, Option<h3_tags::shader::
 pub struct H3Objects {
     device: wgpu::Device,
     parts: HashMap<PartKey, Resident>,
+    /// The parts [`Self::add_model`] refused: Halo 3 parts the family does
+    /// not draw on an object. The frame leaves them out by name
+    /// ([`Self::unsupported`]) rather than hand them to the Halo 1 family.
+    unsupported: std::collections::HashSet<PartKey>,
     layouts: Layouts,
     /// The draw group (group 2): the palette and the probe.
     draw: wgpu::BindGroupLayout,
@@ -430,6 +434,7 @@ impl H3Objects {
         Self {
             device: device.clone(),
             parts: HashMap::new(),
+            unsupported: std::collections::HashSet::new(),
             layouts: Layouts::new(device),
             draw,
             pipelines: HashMap::new(),
@@ -454,6 +459,7 @@ impl H3Objects {
     pub fn add_model(&mut self, queue: &wgpu::Queue, model: u32, parts: Vec<PartInput>) -> Vec<String> {
         let mut refused = Vec::new();
         for p in parts {
+            self.unsupported.insert((model, p.section, p.part));
             let what = || format!("model {model:#x} section {} part {}: halo 3 {:?}", p.section, p.part, p.look.tag);
             if p.indices.is_empty() || p.vertices.is_empty() {
                 refused.push(format!("{}: no triangles", what()));
@@ -482,6 +488,7 @@ impl H3Objects {
                 indices: make("h3 object indices", wgpu::BufferUsages::INDEX, bytemuck::cast_slice(&p.indices)),
                 index_count: p.indices.len() as u32,
             };
+            self.unsupported.remove(&(model, p.section, p.part));
             self.parts.insert((model, p.section, p.part), Resident { look: p.look, part });
         }
         refused
@@ -490,6 +497,13 @@ impl H3Objects {
     /// Drops model `model`'s parts (a reload or an edit).
     pub fn remove_model(&mut self, model: u32) {
         self.parts.retain(|&(m, _, _), _| m != model);
+        self.unsupported.retain(|&(m, _, _)| m != model);
+    }
+
+    /// Whether part `key` is a Halo 3 part this set refused to hold (its
+    /// family draws the structure only): not drawn, and not Halo 1's.
+    pub fn unsupported(&self, key: PartKey) -> bool {
+        self.unsupported.contains(&key)
     }
 
     /// The look part `key` draws with, when resident.
@@ -916,9 +930,72 @@ impl Stage for SkyStage {
     }
 }
 
+/// The alpha test a stored Halo 3 material's object caster pass draws
+/// with (docs/engine/native-render/lighting/native-shadows.md, "Cutout
+/// casters"): the standard family's `alpha_test=simple`, which discards a
+/// texel whose map alpha is below one half (`standard.wgsl`,
+/// `H3_ALPHA_REFERENCE`), read from `pack`'s map through the option's own
+/// transform and the wrap sampler. `Ok(None)`: the material does not test,
+/// or its map is missing from the pack (it reads white, which passes), so
+/// it casts solid. `alpha_test=multiply_map` tests a product of two maps
+/// and is refused.
+pub fn alpha_cutout(shader: &h3_tags::shader::Halo3Shader, pack: &Pack) -> Result<Option<native_render::sun_casters::Cutout>, String> {
+    use native_render::sun_casters::{AlphaCompare, Cutout, CutoutAddress};
+    let Some(map) = shader.alpha_test else { return Ok(None) };
+    if shader.alpha_multiply.is_some() {
+        return Err("alpha_test=multiply_map tests the product of two maps".into());
+    }
+    let Some(texture) = map.and_then(|key| pack.get(key)) else { return Ok(None) };
+    let rgba = texture.rgba_levels().into_iter().next().ok_or("the alpha test map has no levels")?;
+    Ok(Some(Cutout {
+        width: texture.width,
+        height: texture.height,
+        alpha: rgba.chunks_exact(4).map(|p| p[3]).collect(),
+        transform: shader.alpha_test_transform,
+        address: [CutoutAddress::Repeat; 2],
+        linear: true,
+        // alpha < 0.5 is discarded: a byte passes from 128 (127.5 / 255).
+        compare: AlphaCompare::Greater,
+        reference: 127,
+    }))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The object caster reads `alpha_test=simple`'s map: its alpha bytes,
+    /// the option's transform and the half-alpha reference; no test, a map
+    /// the pack lacks, and a multiply map are the solid, solid and refused
+    /// cases.
+    #[test]
+    fn a_halo3_alpha_test_gives_the_caster_its_cutout() {
+        use level_packs::texture_pack::{Format, Texture};
+        let pack = Pack {
+            structure_checksum: 0,
+            textures: vec![Texture {
+                key: 7,
+                width: 2,
+                height: 1,
+                format: Format::Rgba8,
+                curve: Curve::Linear,
+                levels: vec![vec![9, 9, 9, 255, 9, 9, 9, 10]],
+            }],
+        };
+        let tested = h3_tags::shader::Halo3Shader { alpha_test: Some(Some(7)), alpha_test_transform: [2.0, 3.0, 0.5, 0.25], ..Default::default() };
+        let cut = alpha_cutout(&tested, &pack).unwrap().unwrap();
+        assert_eq!((cut.width, cut.height), (2, 1));
+        assert_eq!(cut.alpha, vec![255, 10]);
+        assert_eq!(cut.transform, [2.0, 3.0, 0.5, 0.25]);
+        assert!(cut.compare.passes(128, cut.reference) && !cut.compare.passes(127, cut.reference));
+        assert_eq!(alpha_cutout(&Default::default(), &pack), Ok(None), "no test casts solid");
+        let lacking = h3_tags::shader::Halo3Shader { alpha_test: Some(Some(8)), ..Default::default() };
+        assert_eq!(alpha_cutout(&lacking, &pack), Ok(None), "a map the pack lacks reads white");
+        let no_map = h3_tags::shader::Halo3Shader { alpha_test: Some(None), ..Default::default() };
+        assert_eq!(alpha_cutout(&no_map, &pack), Ok(None));
+        let multiply = h3_tags::shader::Halo3Shader { alpha_test: Some(Some(7)), alpha_multiply: Some(7), ..Default::default() };
+        assert!(alpha_cutout(&multiply, &pack).is_err());
+    }
 
     /// A Halo 1 or Halo 2 object on a Halo 3 level reads the probe of the
     /// bundle the level shows, through the one seam

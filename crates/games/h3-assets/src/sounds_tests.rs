@@ -77,8 +77,20 @@ fn pcm(channels: u16, rate: u32, frames: usize) -> xma::Pcm {
 fn a_class_halo_2_numbers_the_same_is_kept_and_one_it_lacks_is_named() {
     assert_eq!(h2_class(33).unwrap(), 33, "ambient_nature");
     assert_eq!(h2_class(50).unwrap(), 50, "game_event");
-    let e = h2_class(41).unwrap_err().to_string();
-    assert!(e.contains("class 41"), "{e}");
+    let e = h2_class(60).unwrap_err().to_string();
+    assert!(e.contains("class 60"), "{e}");
+}
+
+#[test]
+fn halo_3_only_classes_take_the_nearest_halo_2_class() {
+    assert_eq!(h2_class(35).unwrap(), 34, "ambient_stationary -> ambient_machinery");
+    assert_eq!(h2_class(3).unwrap(), 1, "detonation lod -> projectile_detonation");
+    assert_eq!(h2_class(15).unwrap(), 14);
+    assert_eq!(h2_class(41).unwrap(), 50, "game_event");
+    for n in 0..54u8 {
+        let c = h2_class(n).unwrap();
+        assert!(h1_assets::sounds::class::H2_NAMES[usize::from(c)].is_some(), "{n} -> {c}");
+    }
 }
 
 #[test]
@@ -95,12 +107,7 @@ fn four_channels_mix_to_stereo_each_side_front_and_rear() {
     assert_eq!(ch, 2);
     assert_eq!(out, [0.5, 0.0, 0.3, 0.3]);
     assert_eq!(mix_down(&[0.1, 0.2], 2).unwrap(), (2, vec![0.1, 0.2]));
-    assert!(
-        mix_down(&[0.0; 6], 6)
-            .unwrap_err()
-            .to_string()
-            .contains("6 channels")
-    );
+    assert!(mix_down(&[0.0; 3], 3).unwrap_err().to_string().contains("3 channels"));
 }
 
 #[test]
@@ -391,4 +398,19 @@ fn disc_guardian_s_background_sounds_convert() {
             "{want} in {paths:?}"
         );
     }
+}
+
+#[test]
+fn six_channels_downmix_to_stereo_without_clipping() {
+    // L R C LFE Ls Rs: the centre and rear join their side at 0.707; the
+    // LFE is dropped; full scale on every channel stays inside [-1, 1].
+    let (ch, out) = mix_down(&[0.0, 0.0, 1.0, 1.0, 0.0, 0.0], 6).unwrap();
+    assert_eq!(ch, 2);
+    assert!((out[0] - out[1]).abs() < 1e-6 && out[0] > 0.29 && out[0] < 0.30, "{out:?}");
+    let (_, left) = mix_down(&[1.0, 0.0, 0.0, 0.0, 0.0, 0.0], 6).unwrap();
+    assert!(left[0] > 0.0 && left[1] == 0.0);
+    let (_, lfe) = mix_down(&[0.0, 0.0, 0.0, 1.0, 0.0, 0.0], 6).unwrap();
+    assert_eq!(lfe, [0.0, 0.0]);
+    let (_, full) = mix_down(&[1.0; 6], 6).unwrap();
+    assert!(full.iter().all(|s| (s - 1.0).abs() < 1e-5), "{full:?}");
 }

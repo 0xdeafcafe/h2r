@@ -354,6 +354,59 @@ fn the_sky_stays_where_it_was_built() {
     assert_eq!([0x34, 0x38, 0x3c].map(|at| f32_at(&root.bytes, at)), [0.25, 0.5, 0.75]);
 }
 
+/// Valhalla's sun (`haze_skydome` pitch 45, heading 25): the unit vector
+/// towards it and its `intensity * solid_angle`.
+const VALHALLA_SUN: ([f32; 3], [f32; 3]) = ([0.641, 0.299, 0.707], [2.35, 2.0, 1.59]);
+
+#[test]
+fn a_skys_sun_is_a_yaw_and_pitch_and_a_hue() {
+    let (yaw, pitch, colour) = sky_light_of(VALHALLA_SUN.0, VALHALLA_SUN.1).unwrap();
+    // `sky_light::sun::to_sun` turns it back into the direction.
+    let back = [pitch.cos() * yaw.cos(), pitch.cos() * yaw.sin(), pitch.sin()];
+    for k in 0..3 {
+        assert!((back[k] - VALHALLA_SUN.0[k]).abs() < 2e-3, "{back:?}");
+    }
+    assert_eq!(colour.iter().copied().fold(0.0f32, f32::max), 1.0, "the brightest channel is 1");
+    assert!((colour[1] / colour[0] - 2.0 / 2.35).abs() < 1e-5, "the hue is kept");
+    // A direction with no length, a colour with no light or a negative one is no sun.
+    assert!(sky_light_of([0.0; 3], [1.0; 3]).is_none());
+    assert!(sky_light_of([0.0, 0.0, 1.0], [0.0; 3]).is_none());
+    assert!(sky_light_of([0.0, 0.0, 1.0], [1.0, -1.0, 1.0]).is_none());
+    assert!(sky_light_of([f32::NAN, 0.0, 1.0], [1.0; 3]).is_none());
+}
+
+#[test]
+fn a_converted_sky_carries_the_sun_its_model_names_as_its_one_light() {
+    let mut refs = Refs::new();
+    let mode = refs.id(&TagKey::new(FourCC(*b"mode"), "halo3\\levels\\test\\sky\\sky_strips"));
+    let root = sky_root_with_sun(mode, [0.25, 0.5, 0.75], Some(VALHALLA_SUN)).unwrap();
+    // `sky +0x78` `lights`, `0x34` each, its yaw and pitch at `+0xc`, `+0x10`.
+    let (count, lights) = child(&root, 0x78).expect("a lights block");
+    assert_eq!(count, 1);
+    let (yaw, pitch) = (f32_at(&lights.bytes, 0xc), f32_at(&lights.bytes, 0x10));
+    let (want_yaw, want_pitch, want_colour) = sky_light_of(VALHALLA_SUN.0, VALHALLA_SUN.1).unwrap();
+    assert_eq!((yaw, pitch), (want_yaw, want_pitch));
+    // Its one parameters element (`+0x2c`, `0x28`): the flags, the colour at `+8`, the power at `+0x14`.
+    let (count, params) = child(lights, 0x2c).expect("a parameters block");
+    assert_eq!(count, 1);
+    assert_eq!(u32_at(&params.bytes, 0), 15);
+    assert_eq!([8, 12, 16].map(|at| f32_at(&params.bytes, at)), want_colour);
+    assert_eq!(f32_at(&params.bytes, 0x14), 1.0);
+    // The rest of the sky is as `sky_root` writes it.
+    assert_eq!(tag_ref_at(&root, 0), Some(mode));
+    assert_eq!(f32_at(&root.bytes, 0x18), 0.0, "camera translation scale");
+}
+
+#[test]
+fn a_sky_with_no_sun_has_no_light() {
+    let mut refs = Refs::new();
+    let mode = refs.id(&TagKey::new(FourCC(*b"mode"), "halo3\\levels\\test\\sky\\sky_strips"));
+    for sun in [None, Some(([0.0; 3], [1.0; 3]))] {
+        let root = sky_root_with_sun(mode, [0.25, 0.5, 0.75], sun).unwrap();
+        assert!(child(&root, 0x78).is_none_or(|(count, _)| count == 0));
+    }
+}
+
 // ---------------------------------------------------------------------------
 // The Halo 2 disc.
 

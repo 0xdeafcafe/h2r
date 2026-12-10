@@ -1798,6 +1798,10 @@ fn load_ready(
     let palettized = out.palettized;
     let h1_looks = out.h1_looks;
     let h3_looks = out.h3_looks;
+    // The materials other games' renderers draw (h1_render, h3_render):
+    // they have no Halo 2 program, and count as drawn natively below.
+    let foreign: HashSet<u16> = h1_looks.keys().chain(h3_looks.keys()).copied().collect();
+    let covered = covered + foreign.len();
     // The level's own Halo 3 bundle and ours: Retail draws the own,
     // Evolved and Dynamic ours when baked (h3_render::bundles).
     let (h3_bundle, h3_ours) = match h3_bundles {
@@ -2012,8 +2016,8 @@ fn load_ready(
         }
         let rejections = top_rejections(&refused);
         let summary = format!(
-            "{} BSP {} at {:#010x}: {} of {} materials native (a material with no layer-3 pass counts: retail draws nothing for it); {} draws in {} batches, {} parts, in {:.1} s; {} BSP material slots, {} geometry sections skipped; top material rejections: {:?}",
-            key.map, key.index, key.bsp, covered, declared, world.draws.len(), world.batches.len(), parts.len(),
+            "{} BSP {} at {:#010x}: {} of {} materials native ({} of them drawn by the Halo 1/3 renderers; a material with no layer-3 pass counts: retail draws nothing for it); {} draws in {} batches, {} parts, in {:.1} s; {} BSP material slots, {} geometry sections skipped; top material rejections: {:?}",
+            key.map, key.index, key.bsp, covered, declared, foreign.len(), world.draws.len(), world.batches.len(), parts.len(),
             started.elapsed().as_secs_f32(), shaders.len(), failed_sections, rejections,
         );
         // Only the load that is still current reports: a superseded load's
@@ -2114,7 +2118,7 @@ fn load_ready(
         let _scope = mem_watch::scope("native.water.load");
         let _setup = Setup::Water.worker();
         let mut water = crate::native_water_glue::load(
-            &mut map, &mut files, &shaders, &stage_world, &lightmaps, &mut stage_images, &mut decoder,
+            &mut map, &mut files, &shaders, &stage_world, &lightmaps, &mut stage_images, &mut decoder, &foreign,
         );
         let mut empty = water.part_set.is_empty();
         render_bridge::water_stats::set_found("edge_parts", water.part_set.len() as u64);

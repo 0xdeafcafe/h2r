@@ -198,13 +198,35 @@ h2 import halo3 [iso] [--map NAME]... [--data DIR] [--disc halo2.iso] [--force] 
 | `[iso]` | default `disc/halo3.iso` |
 | `--disc` | the Halo 2 disc, whose global materials the collision materials index: `$H2_DISC`, else `halo2.iso` beside the Halo 3 disc, else `disc/halo2.iso` |
 | `--lightmaps-only` | writes only each structure BSP's lightmap bundle (`<data>/lightmaps/<stem>-bsp<N>/<state hash>.h2lm`); no tag, store, pack or level entry is opened or written ([lighting.md](lighting.md), "The bundle") |
-| `--verbose` | prints every conversion loss, tag by tag, as the import goes ("Losses"); `H2_IMPORT_VERBOSE=1` does the same for the import before boot and Studio's `halo3` conversion |
+| `--verbose` | prints every conversion loss and every detail line of every map, repeats included ("Console and log"); `H2_IMPORT_VERBOSE=1` does the same for the import before boot and Studio's `halo3` conversion |
 | `--map NAME` | a map of the disc, repeatable; default every multiplayer map of the disc ("The maps"). Opens it and the shared maps its `play` tag names (`h3_map::disc::open_set`) |
 | needs | Halo 2 extracted into the store (`h2 tags extract`): the level is written over its content's `base` map's elements (`beavercreek`, `lockout`, `coagulation` or `zanzibar`), reads its copies of the shared Halo 2 tags and names Halo 2's multiplayer collections; without it the level is refused, named. The level's content (`content/halo3/levels/<map>.toml`) and the sandbox rows are read from the checkout |
 | errors | A tag that does not convert (a format with no Halo 2 form, a BSP the writer refuses) and each placement or field the scenario leaves out is a named error under its key and the map's stem in `<store>/halo3/errors.txt`; the import goes on. A map that cannot be read is named and the other maps go on; the exit is non-zero when the disc cannot be listed or after the last map when any map was not imported |
-| left out | A bitmap that is no Halo 2 `bitm` by design is printed as `left out <key>: <why>`, not recorded: one with no pixels in the map ([bitmaps.md](bitmaps.md), "Empty resource rows") and an array, with what reads it (`h3_convert::textures::array_readers`; bitmaps.md, "Arrays") |
+| left out | A bitmap that is no Halo 2 `bitm` by design is named as `left out <key>: <why>` in the log (the console says an empty one once per import, and never an array, which the lightmap bundle reads), not recorded: one with no pixels in the map ([bitmaps.md](bitmaps.md), "Empty resource rows") and an array, with what reads it (`h3_convert::textures::array_readers`; bitmaps.md, "Arrays") |
 | rerun | A map whose SHA-256 is in `halo3/sources.txt` under the current converter (`halo3/converter`, `h3.<n>`) is skipped; `--force` converts again and every unchanged key is reused |
-| output | Per map: bitmaps new, reused and left out, structure tags new and reused, looping sounds, sounds (ADPCM size, longest permutation) and environments, the error count, lightmap bundles and texture packs written, the level's starts, flags, items, starting equipment, native and placeholder shaders, then each error, what each sound lost and each item's `row` (role, Halo 2 tag, Halo 1 tag); after the maps, the loss summary ("Losses") |
+| output | "Console and log"; after the maps, the loss summary ("Losses") and the phase timings |
+
+### Console and log
+
+The code is `crates/apps/cmd-h1/src/h3_store_console.rs`. Each map prints a `tags converted in <n> s` line while its tags convert; the lightmap bundles and texture packs of every map are built after the last map's tags, so the per-map summaries print then.
+
+| Where | What |
+|---|---|
+| console, per map | one summary line (bitmaps new, reused and left out, structure tags, sounds, error count, the level's counts), then only the real losses that are new to this import: an error, a bitmap left out for no pixels, a sound loss or a refusal is printed the first time its tag and reason are met (a texture pack's loss by its reason alone, which names the map) and never again for the next map. The summary line ends `(+<n> repeated or non-loss line(s) in the log)` when lines were held back |
+| not printed | an array bitmap (Halo 2 has no texture array; the lightmap bundle reads it), a sound's channel mix-down, the `.lsnd` line saying a sound that did not convert leaves its reference out (the sound's own error is the loss), the sandbox `row` lines, the lightmap and pack lines, the HUD line and the structure and HUD losses |
+| `<data>/tags/halo3/import.log` | everything of the run, map by map under `== <stem> ==`: the summary line, each error, left-out bitmap, sound note, the lightmap and pack lines, the sandbox rows, the HUD and structure losses, the unmapped entries. A run replaces the file |
+| `--verbose` | the console prints every line of the log, repeats included |
+| timing | after the maps: seconds per phase (bitmaps, sounds, hud, structure BSPs, level, lightmap bundles and texture packs as wall clock and summed over threads, store commit) and the total |
+
+### Speed
+
+| Step | How |
+|---|---|
+| tags (bitmaps, sounds, HUD, structures, level) | one thread, map after map: they all write one tag store |
+| lightmap bundles and texture packs | after the tags, one job per map on up to 4 threads (`h3_store_import::finish_deferred`): each job opens the map's set again and writes only its own files under `<data>/lightmaps` and `<data>/materials`, so the maps do not share state; their errors are recorded in the store afterwards, in map order |
+| shared default bitmaps | a bitmap under `shaders\default_bitmaps\` met again in the import is the same tag in the same shared map: it is counted as reused, or as left out again, and is not decoded (`Run::memo`) |
+
+A bitmap's reuse is decided from the bytes it converts to, so only a bitmap known to be identical in every map can skip the decode.
 
 ### Losses
 
@@ -215,7 +237,7 @@ A loss is something a conversion leaves out or changes and names (a shader's det
 | console | one block per kind, after the last map: `<n> shaders with a loss:` then each kind with its count of distinct tags and up to 3 example tags (numbers and bracketed lists in a reason are folded, so `starting grenades [2, 0, 0, 0]` and `[1, 1, 0, 0]` are one kind); then one block per level for its placement losses (`placed without`, `not placed`); then the line naming the file |
 | note | the loss every shader has, "its camera atmosphere follows the camera's cluster", is said once as a note and is not counted |
 | file | `<data>/tags/halo3/losses.txt`, every loss as `<tag>: <why>` under a `== <map> ==` section; a run replaces the sections of the maps it imported and keeps the others |
-| `--verbose` | also prints every loss, as before |
+| `--verbose` | also prints every loss, tag by tag |
 
 The store's `errors.txt` is unchanged: it still names each tag's losses merged, per level.
 

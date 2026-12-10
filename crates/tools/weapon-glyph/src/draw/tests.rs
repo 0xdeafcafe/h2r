@@ -132,14 +132,32 @@ fn the_markers_decide_not_the_longer_side() {
     let wp = gun([-1.0, 0.0, 0.0], 0.3, 0.1);
     let view = orient(&wp).unwrap();
     assert_eq!(view.u, [-1.0, 0.0, 0.0]);
-    // A weapon with no muzzle or no grip marker is named, not guessed.
-    let mut bare = gun([1.0, 0.0, 0.0], 0.3, 0.1);
-    bare.markers.clear();
-    assert!(matches!(orient(&bare), Err(Error::NoBarrel(_))));
-    bare.markers.push(("primary trigger".into(), [0.3, 0.0, 0.0]));
-    assert!(matches!(orient(&bare), Err(Error::NoBarrel(_))));
-    bare.markers.push(("ground point".into(), [0.0, 0.0, 0.0]));
-    assert!(orient(&bare).is_ok());
+}
+
+#[test]
+fn a_weapon_without_both_markers_is_drawn_along_its_longest_axis() {
+    // A sword: long along y, no markers at all: the axis, positive.
+    let mut sword = gun([0.0, 1.0, 0.0], 0.9, 0.1);
+    sword.markers.clear();
+    assert_eq!(orient(&sword).unwrap().u, [0.0, 1.0, 0.0]);
+    assert!(glyph(&sword).unwrap().0.is_retail_shaped());
+    // A muzzle alone decides the sign: it sits at -x of the centre.
+    let mut hammer = gun([1.0, 0.0, 0.0], 0.6, 0.15);
+    hammer.markers = vec![("primary trigger".into(), [-0.3, 0.0, 0.0])];
+    assert_eq!(orient(&hammer).unwrap().u, [-1.0, 0.0, 0.0]);
+    // A grip alone: the blade runs away from it.
+    hammer.markers = vec![("ground point".into(), [0.55, 0.0, 0.0])];
+    assert_eq!(orient(&hammer).unwrap().u, [-1.0, 0.0, 0.0]);
+    // A blade standing along z is looked at along z.
+    let mut tall = gun([0.0, 0.0, 1.0], 0.9, 0.1);
+    tall.markers.clear();
+    assert_eq!(orient(&tall).unwrap().u, [0.0, 0.0, 1.0]);
+    assert!(glyph(&tall).unwrap().0.is_retail_shaped());
+    // A mesh with no extent still has no direction to name.
+    let mut none = gun([1.0, 0.0, 0.0], 0.3, 0.1);
+    none.markers.clear();
+    none.tris.clear();
+    assert!(matches!(orient(&none), Err(Error::NoBarrel(_))));
 }
 
 #[test]
