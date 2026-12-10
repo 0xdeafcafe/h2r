@@ -2,7 +2,7 @@
 //! "Rebuild at launch"): which disc maps' BSPs need a bake ([`order`],
 //! [`plan`], [`keeps`]) and which converted levels need their own lightmaps
 //! imported again first ([`ImportSource`], [`converted`]), how much of the GPU each bake takes by the game's
-//! phase ([`share_for`]), the run's queue and progress across every BSP
+//! phase ([`share_for`]) and how many bake at once ([`slots_for`]), the run's queue and progress across every BSP
 //! ([`Run`]), and what the main menu's card and the level's corner line say
 //! ([`card`], [`Corner`]). `game-render`'s `auto_rebake` drives them with the
 //! scan, the bake's child process and the draw.
@@ -11,8 +11,8 @@
 //!  launch, BakeEnv set, setting on ──> scan every disc map's BSPs (state hash)
 //!        none missing ──> nothing runs, nothing is drawn
 //!        some missing ──> Run: the loaded map first, then multiplayer, then campaign
-//!  per BSP: share by phase (menus full, a level low) ──> rebake_job ──> ended
-//!        a full bake when a level starts ──> stopped and queued first again, low
+//!  per BSP: share by phase, two at once in the menus ──> rebake_job ──> ended
+//!        the bakes when a level starts ──> stopped and queued first again, in order
 //!  all ended ──> "Lighting updated" once
 //! ```
 use std::collections::VecDeque;
@@ -373,6 +373,20 @@ pub fn share_for(phase: Phase) -> Option<Share> {
     }
 }
 
+/// How many bakes the rebuild runs at once in the menus: one's CPU steps
+/// (fit, shade, finish) overlap the other's GPU steps.
+pub const MENU_SLOTS: usize = 2;
+
+/// How many BSPs the rebuild bakes at once in `phase`: [`MENU_SLOTS`] in the
+/// menus, one while a level loads, none in a level.
+pub fn slots_for(phase: Phase) -> usize {
+    match phase {
+        Phase::Menu => MENU_SLOTS,
+        Phase::Loading => 1,
+        Phase::Playing | Phase::Cinematic => 0,
+    }
+}
+
 /// How one BSP's bake ended.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Outcome {
@@ -385,7 +399,7 @@ pub enum Outcome {
     Stopped,
 }
 
-/// The BSP baking now.
+/// A BSP baking now.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Current {
     pub item: Item,
@@ -395,14 +409,18 @@ pub struct Current {
     /// How far it is, 0 to 1, and the time it said it has left.
     pub frac: f32,
     pub left_s: Option<u64>,
+    /// The order the run started it in.
+    seq: u64,
 }
 
-/// One rebuild: its queue, the BSP baking and what has ended.
+/// One rebuild: its queue, the BSPs baking and what has ended.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Run {
     pub queue: VecDeque<Item>,
-    pub current: Option<Current>,
-    /// The planned maps, in the order first planned (for "Map n of N").
+    /// The BSPs baking now, in the order they started: up to
+    /// [`slots_for`] of them, or one import alone.
+    pub current: Vec<Current>,
+    /// The maps, in the order first planned (for "Map n of N").
     pub maps: Vec<String>,
     pub total: usize,
     /// The BSPs ended (baked, kept or failed), and the seconds the baked
@@ -410,7 +428,7 @@ pub struct Run {
     pub done: usize,
     pub baked_seconds: Vec<(Share, f64)>,
     /// The game's phase the rebuild last saw: the share the BSPs after the
-    /// current one take, which the time left counts them at.
+    /// current ones take, which the time left counts them at.
     pub phase: Phase,
     pub failed: Vec<(Item, String)>,
     /// The maps whose every BSP has ended.
@@ -418,6 +436,10 @@ pub struct Run {
     pub paused: bool,
     /// The levels list the map line names maps by ([`display_name`]).
     pub names: Vec<Listed>,
+    /// Bakes started so far, and the stopped ones queued again with the order
+    /// they started in (a level starting stops both: they go first in order).
+    started: u64,
+    resume: Vec<(Item, u64)>,
 }
 
 impl Run {
@@ -431,7 +453,7 @@ impl Run {
         Run {
             total: items.len(),
             queue: items.into(),
-            current: None,
+            current: Vec::new(),
             maps,
             done: 0,
             baked_seconds: Vec::new(),
@@ -440,12 +462,14 @@ impl Run {
             maps_finished: 0,
             paused: false,
             names: Vec::new(),
+            started: 0,
+            resume: Vec::new(),
         }
     }
 
     /// Every BSP has ended.
     pub fn finished(&self) -> bool {
-        self.current.is_none() && self.queue.is_empty()
+        self.current.is_empty() && self.queue.is_empty()
     }
 
     /// Adds `items` (a map's BSPs, found after its import) after the map's
@@ -454,7 +478,7 @@ impl Run {
     pub fn extend(&mut self, items: Vec<Item>) {
         for item in items {
             let same = |i: &Item| i.map.eq_ignore_ascii_case(&item.map) && i.bsp == item.bsp && i.step == item.step;
-            if self.queue.iter().any(same) || self.current.as_ref().is_some_and(|c| same(&c.item)) {
+            if self.queue.iter().any(same) || self.current.iter().any(|c| same(&c.item)) {
                 continue;
             }
             if !self.maps.iter().any(|m| m.eq_ignore_ascii_case(&item.map)) {
@@ -473,40 +497,53 @@ impl Run {
         self.queue = mine;
     }
 
-    /// The next BSP to bake and its share, when none bakes and the run is
-    /// not paused: it is the current one from here.
+    /// The next BSP to bake and its share, when the run is not paused and
+    /// fewer bake than [`slots_for`] `phase`: it is a current one from here.
+    /// An import runs alone: it starts when nothing bakes, and nothing starts
+    /// while it runs or while it waits at the queue's front.
     pub fn next(&mut self, phase: Phase, now: f64) -> Option<(Item, Share)> {
-        if self.paused || self.current.is_some() {
+        if self.paused || self.current.iter().any(|c| c.item.is_import()) {
             return None;
         }
         let share = share_for(phase)?;
+        let room = slots_for(phase).saturating_sub(self.current.len());
+        let front_import = self.queue.front()?.is_import();
+        if room == 0 || (front_import && !self.current.is_empty()) {
+            return None;
+        }
         let item = self.queue.pop_front()?;
-        self.current = Some(Current { item: item.clone(), share, started: now, frac: 0.0, left_s: None });
+        self.resume.retain(|(r, _)| *r != item);
+        self.started += 1;
+        self.current.push(Current { item: item.clone(), share, started: now, frac: 0.0, left_s: None, seq: self.started });
         Some((item, share))
     }
 
-    /// The current BSP's progress.
-    pub fn progress(&mut self, frac: f32, left_s: Option<u64>) {
-        if let Some(c) = &mut self.current {
+    /// `item`'s progress.
+    pub fn progress(&mut self, item: &Item, frac: f32, left_s: Option<u64>) {
+        if let Some(c) = self.current.iter_mut().find(|c| c.item == *item) {
             c.frac = frac.clamp(0.0, 1.0);
             c.left_s = left_s;
         }
     }
 
-    /// Whether the current bake must stop, queued first again for the
+    /// Whether the BSPs baking must stop, queued first again for the
     /// menus: a level is up (an import, CPU only, carries on).
     pub fn restart_due(&self, phase: Phase) -> bool {
-        phase.in_level() && self.current.as_ref().is_some_and(|c| !c.item.is_import())
+        phase.in_level() && self.current.iter().any(|c| !c.item.is_import())
     }
 
-    /// The current BSP ended as `outcome`. A stopped one is queued first
-    /// again; any other counts as ended, and its map as finished when it
-    /// was the map's last. True when a map finished.
-    pub fn ended(&mut self, outcome: Outcome, now: f64) -> bool {
-        let Some(c) = self.current.take() else { return false };
+    /// `item`, baking, ended as `outcome`. A stopped one is queued first
+    /// again, after the ones stopped before it that started earlier; any
+    /// other counts as ended, and its map as finished when it was the map's
+    /// last. True when a map finished.
+    pub fn ended(&mut self, item: &Item, outcome: Outcome, now: f64) -> bool {
+        let Some(at) = self.current.iter().position(|c| c.item == *item) else { return false };
+        let c = self.current.remove(at);
         match outcome {
             Outcome::Stopped => {
-                self.queue.push_front(c.item);
+                let before = self.queue.iter().take_while(|i| self.resume.iter().any(|(r, s)| r == *i && *s < c.seq)).count();
+                self.resume.push((c.item.clone(), c.seq));
+                self.queue.insert(before, c.item);
                 return false;
             }
             // An import's time is not a bake's: it stays out of the estimate.
@@ -515,19 +552,19 @@ impl Run {
             Outcome::Failed(why) => self.failed.push((c.item.clone(), why)),
         }
         self.done += 1;
-        let more = self.queue.iter().any(|i| i.map.eq_ignore_ascii_case(&c.item.map));
+        let more = self.queue.iter().chain(self.current.iter().map(|c| &c.item)).any(|i| i.map.eq_ignore_ascii_case(&c.item.map));
         if !more {
             self.maps_finished += 1;
         }
         !more
     }
 
-    /// The whole run's progress, 0 to 1: the ended BSPs and the current one's part.
+    /// The whole run's progress, 0 to 1: the ended BSPs and the current ones' parts.
     pub fn fraction(&self) -> f32 {
         if self.total == 0 {
             return 1.0;
         }
-        let part = self.current.as_ref().map_or(0.0, |c| c.frac);
+        let part: f32 = self.current.iter().map(|c| c.frac).sum();
         ((self.done as f32 + part) / self.total as f32).clamp(0.0, 1.0)
     }
 
@@ -538,48 +575,52 @@ impl Run {
         (self.fraction() * 100.0).floor().clamp(0.0, 99.0) as u8
     }
 
-    /// The seconds left: the current BSP's own estimate, and each BSP after
-    /// it at the time a BSP takes at the share it will get
-    /// ([`share_for`] of [`Run::phase`], the menu's while a level is up):
-    /// the mean of the baked ones at that share, else the current one's
-    /// whole time (from its estimate) when it runs at that share, else the
-    /// mean of every baked one. `None` until one says.
+    /// The seconds left: the longest of the current BSPs' own estimates, and
+    /// each BSP after them at the time a BSP takes at the share it will get
+    /// ([`share_for`] of [`Run::phase`], the menu's while a level is up),
+    /// shared between the [`slots_for`] that share's phase: the mean of the
+    /// baked ones at that share, else a current one's whole time (from its
+    /// estimate) when it runs at that share, else the mean of every baked
+    /// one. `None` until they say.
     pub fn seconds_left(&self) -> Option<u64> {
         if self.finished() {
             return Some(0);
         }
         let after = self.queue.len() as f64;
         let next = share_for(self.phase).unwrap_or(Share::Menu);
+        let slots = slots_for(if self.phase.in_level() { Phase::Menu } else { self.phase }).max(1) as f64;
         let mean = |pick: &dyn Fn(Share) -> bool| {
             let times: Vec<f64> = self.baked_seconds.iter().filter(|(s, _)| pick(*s)).map(|(_, t)| *t).collect();
             (!times.is_empty()).then(|| times.iter().sum::<f64>() / times.len() as f64)
         };
         let whole = self
             .current
-            .as_ref()
-            .and_then(|c| Some((c.share, c.left_s? as f64 / f64::from(1.0 - c.frac.min(0.98)))).filter(|_| c.frac > 0.02));
+            .iter()
+            .find_map(|c| Some((c.share, c.left_s? as f64 / f64::from(1.0 - c.frac.min(0.98)))).filter(|_| c.frac > 0.02));
         let each = mean(&|s| s == next).or_else(|| whole.filter(|(s, _)| *s == next).map(|(_, t)| t)).or_else(|| mean(&|_| true)).or(whole.map(|(_, t)| t));
-        match &self.current {
-            Some(c) => {
-                let left = c.left_s? as f64;
-                if after == 0.0 {
-                    return Some(left.round() as u64);
-                }
-                Some((left + each? * after).round() as u64)
-            }
-            None => each.map(|m| (m * after).round() as u64),
+        if self.current.is_empty() {
+            return each.map(|m| (m * after / slots).round() as u64);
         }
+        let mut left = 0.0_f64;
+        for c in &self.current {
+            left = left.max(c.left_s? as f64);
+        }
+        if after == 0.0 {
+            return Some(left.round() as u64);
+        }
+        Some((left + each? * after / slots).round() as u64)
     }
 
-    /// The map baking (or next up) and its place among the planned maps,
-    /// from 1.
+    /// The map baking (the first of the current ones) or next up, and its
+    /// place among the planned maps, from 1.
     pub fn map_at(&self) -> Option<(usize, &str)> {
-        let map = self.current.as_ref().map(|c| &c.item.map).or_else(|| self.queue.front().map(|i| &i.map))?;
+        let map = self.current.first().map(|c| &c.item.map).or_else(|| self.queue.front().map(|i| &i.map))?;
         let at = self.maps.iter().position(|m| m.eq_ignore_ascii_case(map))?;
         Some((at + 1, self.maps[at].as_str()))
     }
 
-    /// `lighting.state`'s `rebuild` fields for the run.
+    /// `lighting.state`'s `rebuild` fields for the run: the first current
+    /// bake's in `map`, `bsp` and the rest, and `baking` lists every one.
     pub fn json(&self) -> Value {
         let state = if self.finished() {
             "done"
@@ -588,7 +629,7 @@ impl Run {
         } else {
             "running"
         };
-        let c = self.current.as_ref();
+        let c = self.current.first();
         json!({
             "state": state,
             "bsps_done": self.done,
@@ -603,6 +644,13 @@ impl Run {
             "percent": self.percent(),
             "seconds_left": self.seconds_left(),
             "importing": c.map(|c| c.item.is_import()),
+            "baking": self.current.iter().map(|c| json!({
+                "map": c.item.map,
+                "bsp": c.item.bsp,
+                "share": c.share.name(),
+                "bsp_percent": (c.frac * 100.0).floor() as u8,
+                "import": c.item.is_import(),
+            })).collect::<Vec<_>>(),
             "queued": self.queue.iter().map(|i| json!({"map": i.map, "bsp": i.bsp, "import": i.is_import()})).collect::<Vec<_>>(),
             "failed": self.failed.iter().map(|(i, why)| json!({"map": i.map, "bsp": i.bsp, "error": why})).collect::<Vec<_>>(),
         })
@@ -666,7 +714,7 @@ pub fn card(run: &Run) -> Option<Card> {
     }
     let map_line = match run.map_at() {
         Some((n, map)) => {
-            let what = match run.current.as_ref().map(|c| &c.item.step) {
+            let what = match run.current.first().map(|c| &c.item.step) {
                 Some(Step::Import { label }) => format!(" (importing {label})"),
                 _ => String::new(),
             };
