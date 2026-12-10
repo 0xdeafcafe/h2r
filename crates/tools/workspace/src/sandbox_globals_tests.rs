@@ -925,3 +925,41 @@ fn a_build_gives_the_globals_the_player_numbers_of_its_sandbox() {
     let err = src.read(&matg).unwrap_err().to_string();
     assert!(err.contains("halo3\\globals\\globals") && err.contains("player globals sheet"), "{err}");
 }
+
+/// A grenade slot the store cannot build whole (its model names a shader the
+/// import never stored: the claymore and firebomb grenades of a store
+/// imported before their shaders were) is emptied and named, so the level
+/// still builds; a slot it can build stays.
+#[test]
+fn a_grenade_slot_the_store_cannot_build_is_dropped_not_the_level() {
+    let scnr = k(b"scnr", r"halo1\levels\test\test");
+    let matg = k(b"matg", r"globals\globals");
+    let sheet_key = k(b"matg", r"halo3\globals\globals");
+    let (good, bad, shader) = (k(b"eqip", r"halo3\g\good"), k(b"eqip", r"halo3\g\bad"), k(b"rmsh", r"halo3\g\shaders\bad@none"));
+    let mut sheet = T(player_sheet());
+    let g = sheet.block(0, 0x2f4, 2, 0x1c, 0);
+    sheet.reference(g, 0xc, &good);
+    sheet.reference(g, 0x1c + 0xc, &bad);
+    let def = def_of(FourCC(*b"scnr")).unwrap();
+    let mut rec = default_record(def);
+    rec.set("scenario_type", Val::Int(1)).unwrap();
+    let mut model = T::new(4);
+    model.reference(0, 0, &shader);
+    let tags = vec![
+        encode(def, scnr.clone(), &rec, Region::Metadata).unwrap(),
+        halo2_globals(&matg),
+        sheet.loose(sheet_key),
+        T::new(4).loose(k(b"bipd", r"halo3\mp")),
+        T::new(4).loose(good.clone()),
+        model.loose(bad.clone()),
+    ];
+    let held: BTreeSet<TagKey> = tags.iter().map(|t| t.key.clone()).collect();
+    let set = resolve(vec![Sandbox::parse("cc.sandbox.yaml", HALO3_SANDBOX).unwrap()], &held).unwrap();
+    let mut src = SandboxSource::new(Mem(tags), set, "cc", scnr, matg.clone()).unwrap();
+    let out = src.read(&matg).unwrap().unwrap();
+    let Body::Tree(t) = &out.body else { panic!("tree") };
+    let slots = &t.nodes[child(t, 0, H3_GRENADES).unwrap()];
+    assert_eq!(ref_at(slots, 0xc), Some(good), "a slot the store builds stays");
+    assert_eq!(ref_at(slots, 0x1c + 0xc), None, "a slot it cannot build is emptied");
+    assert!(!named(t).contains(&bad));
+}
