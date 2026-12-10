@@ -1261,6 +1261,11 @@ impl<'a> Converter<'a> {
             if kinds.len() <= at {
                 kinds.resize_with(at + 1, Default::default);
             }
+            rep.no_home.extend(
+                crate::arsenal::folded_foot_losses(i, k)
+                    .into_iter()
+                    .map(|loss| format!("{}: {loss}", tag.name)),
+            );
             let out = &mut kinds[at];
             for (m, (_, name)) in k.iter().zip(crate::arsenal::MATERIALS.iter()) {
                 let Some(index) = self.base.materials.iter().position(|x| x == name) else {

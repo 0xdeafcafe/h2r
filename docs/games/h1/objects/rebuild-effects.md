@@ -211,7 +211,7 @@ the Halo 2 name `arsenal::MATERIALS` gives it, the first Halo 1 material
 winning where two share a name, with the base's index of that name. Halo 1
 has no `default_material` or coarse classes (`soft`, `tough`, `hard`), so
 none is written. Every rebuilt biped and vehicle naming a Halo 1 `foot`
-names the converted one (`obje +0x54`, `FOOT_FIELD`). V (`every_foot_converts`):
+names the converted one (`obje +0x54`, `FOOT_FIELD`). Halo 1's "metal (hollow)" and "metal (thin)" are both Halo 2's `hard_metal_thin`; where their sounds or effects differ the second's has no element and the report names it (`arsenal::folded_foot_losses`). V (`every_foot_converts`):
 137 Halo 1 feet, every index naming its string on the base, 183 rebuilt
 units pointing at theirs (its element counts are to be read again with kinds
 8 to 10 kept). The engine picks an
