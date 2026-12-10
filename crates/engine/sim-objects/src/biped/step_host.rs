@@ -624,19 +624,17 @@ pub async fn finish<H: BipedHost>(host: &mut H, object: u32, prepared: &Prepared
                 velocity = sub(velocity, scale(hit.normal, into));
             }
         }
-        // What each surface is, when the move was cut short (a diagnostic:
-        // a ray from a sphere's centre toward the surface it met).
-        let blocked = length(travelled) < 0.5 * length(delta);
+        // What each surface is (a diagnostic: a ray from a sphere's centre
+        // toward the surface it met), for every hit: a move that is not cut
+        // short met its ground too.
         let mut hits = Vec::with_capacity(moved.hits.len());
         for hit in &moved.hits {
             let mut source = None;
-            if blocked {
-                let reach = scale(hit.normal, -(pill.radius + 0.05));
-                for centre in [pill.bottom, pill.top] {
-                    source = host.step_source(centre, reach).await;
-                    if source.is_some() {
-                        break;
-                    }
+            let reach = scale(hit.normal, -(pill.radius + 0.05));
+            for centre in [pill.bottom, pill.top] {
+                source = host.step_source(centre, reach).await;
+                if source.is_some() {
+                    break;
                 }
             }
             hits.push(SlideHit { normal: hit.normal, fraction: hit.fraction, source });
@@ -811,7 +809,7 @@ pub struct Slide {
 }
 
 /// A surface a slide met: its normal, the fraction of the move, and what it
-/// belongs to (read only for a move that was cut short).
+/// belongs to.
 #[derive(Clone, Debug, PartialEq)]
 pub struct SlideHit {
     pub normal: [f32; 3],
