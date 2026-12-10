@@ -404,8 +404,13 @@ pub struct H3Objects {
     /// ([`Self::unsupported`]) rather than hand them to the Halo 1 family.
     unsupported: std::collections::HashSet<PartKey>,
     layouts: Layouts,
-    /// The draw group (group 2): the palette and the probe.
+    /// The draw group (group 2): the palette, the probe and the atmosphere,
+    /// at dynamic offsets ([`super::draw_slots`]).
     draw: wgpu::BindGroupLayout,
+    /// The draw groups made, by ring buffer and palette class.
+    slots: super::draw_slots::Groups,
+    /// A draw's blob, built here and staged.
+    blob: Vec<u8>,
     pipelines: HashMap<Built, wgpu::RenderPipeline>,
     module: Option<wgpu::ShaderModule>,
     defaults: Defaults,
@@ -426,15 +431,7 @@ pub struct H3Objects {
 
 impl H3Objects {
     pub fn new(device: &wgpu::Device, queue: &wgpu::Queue) -> Self {
-        let entry = |binding, ty| wgpu::BindGroupLayoutEntry { binding, visibility: wgpu::ShaderStages::VERTEX, ty, count: None };
-        let draw = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
-            label: Some("h3 object draw"),
-            entries: &[
-                entry(0, wgpu::BindingType::Buffer { ty: wgpu::BufferBindingType::Storage { read_only: true }, has_dynamic_offset: false, min_binding_size: None }),
-                entry(1, wgpu::BindingType::Buffer { ty: wgpu::BufferBindingType::Uniform, has_dynamic_offset: false, min_binding_size: None }),
-                entry(2, wgpu::BindingType::Buffer { ty: wgpu::BufferBindingType::Uniform, has_dynamic_offset: false, min_binding_size: None }),
-            ],
-        });
+        let draw = super::draw_slots::layout(device);
         let zero = [[0u16; 4]];
         Self {
             device: device.clone(),
@@ -442,6 +439,8 @@ impl H3Objects {
             unsupported: std::collections::HashSet::new(),
             layouts: Layouts::new(device),
             draw,
+            slots: Default::default(),
+            blob: Vec::new(),
             pipelines: HashMap::new(),
             module: None,
             defaults: Defaults::new(device, queue),
@@ -638,6 +637,7 @@ impl H3Objects {
     pub fn encode(
         &mut self,
         queue: &wgpu::Queue,
+        uploads: &gfx::ring::SubmissionUploads,
         color: &wgpu::TextureView,
         depth: &wgpu::TextureView,
         formats: (wgpu::TextureFormat, wgpu::TextureFormat),
@@ -648,7 +648,8 @@ impl H3Objects {
         sky: bool,
     ) -> Encoded {
         let buffer = |device: &wgpu::Device, label: &str, usage: wgpu::BufferUsages, bytes: &[u8]| {
-            let b = device.create_buffer(&wgpu::BufferDescriptor {
+            super::draw_slots::buffer_made();
+            let b = gfx::churn::create_buffer(device, &wgpu::BufferDescriptor {
                 label: Some(label),
                 size: (bytes.len() as u64).max(16),
                 usage: usage | wgpu::BufferUsages::COPY_DST,
@@ -681,7 +682,8 @@ impl H3Objects {
             wgpu::BindGroupEntry { binding: 3, resource: eye_buffer.as_entire_binding() },
         ];
         entries.extend(bound.entries(&lights_buffer));
-        let frame = self.device.create_bind_group(&wgpu::BindGroupDescriptor {
+        super::draw_slots::group_made();
+        let frame = gfx::churn::create_bind_group(&self.device, &wgpu::BindGroupDescriptor {
             label: Some("h3 object frame"),
             layout: &self.layouts.frame,
             entries: &entries,
@@ -690,6 +692,8 @@ impl H3Objects {
         let mut order: Vec<&Draw> = draws.iter().collect();
         order.sort_by_key(|d| self.parts.get(&d.key).is_some_and(|r| r.look.shader.blend_mode.blended()));
         let mut recorded = Vec::with_capacity(draws.len());
+        let align = super::draw_slots::alignment(&self.device.limits());
+        let mut staged = 0usize;
         for d in order {
             let Some(resident) = self.parts.get(&d.key) else {
                 logging::warn_once!(target: "native_render", "halo 3 object part {:?} is not resident: it draws nothing", d.key);
@@ -706,27 +710,27 @@ impl H3Objects {
             };
             let picked = map_frame(&look.shader, &d.functions, heading, frames_of);
             let material = self.material(queue, &look, level, &d.change_colours, picked);
-            let palette = buffer(&self.device, "h3 object palette", wgpu::BufferUsages::STORAGE, bytemuck::cast_slice(&d.palette));
-            let probe = buffer(&self.device, "h3 object probe", wgpu::BufferUsages::UNIFORM, bytemuck::cast_slice(&d.probe));
             let atmosphere = atmosphere_of(&look.shader, sky, level.map_or(world::LevelFog::Halo2, |l| l.fog));
-            let atmosphere = buffer(&self.device, "h3 object atmosphere", wgpu::BufferUsages::UNIFORM, bytemuck::cast_slice(&atmosphere));
-            let group = self.device.create_bind_group(&wgpu::BindGroupDescriptor {
-                label: Some("h3 object draw"),
-                layout: &self.draw,
-                entries: &[
-                    wgpu::BindGroupEntry { binding: 0, resource: palette.as_entire_binding() },
-                    wgpu::BindGroupEntry { binding: 1, resource: probe.as_entire_binding() },
-                    wgpu::BindGroupEntry { binding: 2, resource: atmosphere.as_entire_binding() },
-                ],
-            });
+            let packed = super::draw_slots::pack(&d.palette, &d.probe, &atmosphere, align, &mut self.blob);
+            if packed.truncated {
+                logging::warn_once!(target: "native_render", "halo 3 object part {:?}: a palette of {} rows is cut to {}", d.key, d.palette.len(), super::draw_slots::CLASS_ROWS[packed.class]);
+            }
+            let (ring, base) = uploads.stage_aligned(&self.device, queue, &self.blob, align as u64);
+            staged += self.blob.len();
+            let Some(offsets) = super::draw_slots::offsets(base, &packed) else {
+                logging::warn_once!(target: "native_render", "halo 3 object part {:?}: its constants are past the upload ring's 4 GiB: it draws nothing", d.key);
+                continue;
+            };
+            let group = self.slots.get(&self.device, &self.draw, &ring, packed.class);
             // A sky part draws by its blend mode, opaque or not; an object
             // part's blended material too (with no depth write, after the
             // stage's opaque parts), an opaque one as the objects do.
             let mode = look.shader.blend_mode;
             let pipeline = self.pipeline(formats.0, formats.1, (sky || mode.blended()).then_some(mode));
-            recorded.push(Recorded { material, group, part, pipeline });
+            recorded.push(Recorded { material, group, offsets, part, pipeline });
         }
         let count = recorded.len();
+        super::draw_slots::drawn(count, staged);
         let (color, depth) = (color.clone(), depth.clone());
         let stencil = formats.1.has_stencil_aspect();
         Encoded {
@@ -754,7 +758,7 @@ impl H3Objects {
                 for r in &recorded {
                     pass.set_pipeline(&r.pipeline);
                     pass.set_bind_group(1, &r.material, &[]);
-                    pass.set_bind_group(2, &r.group, &[]);
+                    pass.set_bind_group(2, &r.group, &r.offsets);
                     pass.set_vertex_buffer(0, r.part.vertices.slice(..));
                     pass.set_index_buffer(r.part.indices.slice(..), wgpu::IndexFormat::Uint32);
                     pass.draw_indexed(0..r.part.index_count, 0, 0..1);
@@ -811,6 +815,8 @@ pub fn source() -> String {
 struct Recorded {
     material: wgpu::BindGroup,
     group: wgpu::BindGroup,
+    /// The draw group's palette, probe and atmosphere offsets.
+    offsets: [u32; 3],
     part: Part,
     pipeline: wgpu::RenderPipeline,
 }
@@ -890,7 +896,7 @@ impl Stage for ObjectStage {
         };
         let level = level();
         let camera = world::current_camera().unwrap_or_else(|| Camera::of(level.as_ref().and_then(|l| l.bundle.as_deref())));
-        let encoded = objects.encode(&t.queue, &t.color, &t.depth, (t.color_format, t.depth_format), view, camera, level.as_deref(), &self.draws, false);
+        let encoded = objects.encode(&t.queue, &t.uploads, &t.color, &t.depth, (t.color_format, t.depth_format), view, camera, level.as_deref(), &self.draws, false);
         StageWork::Encoded(ExternalEncoded {
             ranges: 0,
             draws: encoded.draws,
@@ -940,7 +946,7 @@ impl Stage for SkyStage {
         };
         let level = level();
         let camera = world::current_camera().unwrap_or_else(|| Camera::of(level.as_ref().and_then(|l| l.bundle.as_deref())));
-        let encoded = objects.encode(&t.queue, &t.color, &t.depth, (t.color_format, t.depth_format), view, camera, level.as_deref(), &self.draws, true);
+        let encoded = objects.encode(&t.queue, &t.uploads, &t.color, &t.depth, (t.color_format, t.depth_format), view, camera, level.as_deref(), &self.draws, true);
         StageWork::Encoded(ExternalEncoded {
             ranges: 0,
             draws: encoded.draws,

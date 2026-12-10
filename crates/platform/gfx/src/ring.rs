@@ -371,6 +371,7 @@ impl SubmissionUploads {
             self.0.pool.0.lock().unwrap_or_else(|e| e.into_inner()).pop().unwrap_or_else(|| SubmissionRing {
                 upload: UploadRing::new(device, "native submission uploads",
                     wgpu::BufferUsages::COPY_SRC | wgpu::BufferUsages::UNIFORM
+                        | wgpu::BufferUsages::STORAGE
                         | wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::INDEX,
                     256 << 10),
                 uniform_groups: Vec::new(),
@@ -393,6 +394,17 @@ impl SubmissionUploads {
     pub fn stage(&self, device: &wgpu::Device, queue: &wgpu::Queue, bytes: &[u8]) -> (wgpu::Buffer, u64) {
         crate::churn::upload_bytes(bytes.len());
         self.with_ring(device, |r| r.upload.push(device, queue, bytes, 4))
+    }
+
+    /// [`Self::stage`] at an offset aligned to `align` (a power of two, at
+    /// least 4): a region bound at a dynamic offset as a uniform or storage
+    /// binding (the device's `min_uniform_buffer_offset_alignment` and
+    /// `min_storage_buffer_offset_alignment`). The ring is the submission's:
+    /// pooled with its buffer across submissions, so a bind group made on the
+    /// returned buffer is reused while the ring is.
+    pub fn stage_aligned(&self, device: &wgpu::Device, queue: &wgpu::Queue, bytes: &[u8], align: u64) -> (wgpu::Buffer, u64) {
+        crate::churn::upload_bytes(bytes.len());
+        self.with_ring(device, |r| r.upload.push(device, queue, bytes, align.max(4).next_power_of_two()))
     }
 
     /// Pack pairs of dynamic vertex and pixel uniforms for successive draws into the
