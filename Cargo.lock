@@ -2557,8 +2557,6 @@ dependencies = [
 [[package]]
 name = "dear-imgui-winit"
 version = "0.23.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "a16bce4a131939cd0a3c9b2dea5ab4a825c145f87adfe998670d2047832ef8dd"
 dependencies = [
  "dear-imgui-rs",
  "thiserror 2.0.21",

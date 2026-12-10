@@ -113,6 +113,10 @@ pub struct DisplayLoop<T> {
     schedule: Schedule,
     headroom: Headroom,
     stats: DisplayStats,
+    /// The caller draws a camera that moves faster than scenes arrive (the
+    /// editor's live camera): the newest scene is drawn again at every
+    /// display slot, even with no blend pending ([`Self::set_live`]).
+    live: bool,
 }
 
 fn hz(rate: Rate) -> u32 {
@@ -134,7 +138,17 @@ impl<T: Clone> DisplayLoop<T> {
             schedule: Schedule::default(),
             headroom: Headroom::default(),
             stats: DisplayStats::default(),
+            live: false,
         }
+    }
+
+    /// Whether the caller's camera moves between scenes. While it does,
+    /// [`Self::idle`] hands out a display frame of the newest scene at each
+    /// slot of the display rate, after the blend (if any) has reached 1:
+    /// a paused or menu scene pair, which never blends, still gets its
+    /// frames. At 30 or below there are no display frames to hand out.
+    pub fn set_live(&mut self, live: bool) {
+        self.live = live;
     }
 
     fn ns(&self, t: Instant) -> u64 {
@@ -165,6 +179,7 @@ impl<T: Clone> DisplayLoop<T> {
             return AtSwap::Newest;
         };
         let (Some(a), Some(b)) = (&self.older, &self.newer) else {
+            self.newest_shown(now, period);
             return AtSwap::Newest;
         };
         match blend::plan(&a.scene, &b.scene, now) {
@@ -180,14 +195,45 @@ impl<T: Clone> DisplayLoop<T> {
                 self.schedule.due(now, period);
                 AtSwap::Blend { a, alpha }
             }
-            Plan::Newest => AtSwap::Newest,
+            Plan::Newest => {
+                self.newest_shown(now, period);
+                AtSwap::Newest
+            }
         }
+    }
+
+    /// A scene was shown as it is at `now`: with a live camera the next
+    /// display slot is one period on.
+    fn newest_shown(&mut self, now: Instant, period: u64) {
+        if self.live {
+            let now = self.ns(now);
+            self.schedule.shown_at(now, period);
+        }
+    }
+
+    /// The newest scene again at the next slot, while the camera is live
+    /// and no blend is pending.
+    fn hold(&mut self, now: Instant, wanted: Rate) -> Idle<T> {
+        let period = match self.period(wanted) {
+            Some(period) if self.live => period,
+            _ => return Idle::Stop,
+        };
+        let Some(b) = self.newer.clone() else {
+            return Idle::Stop;
+        };
+        let t = self.ns(now);
+        if !self.schedule.is_due(t) {
+            let next = self.schedule.deadline().unwrap_or(t);
+            return Idle::Wait(self.at(next));
+        }
+        self.schedule.due(t, period);
+        Idle::Draw { a: b.clone(), b, plan: Plan::Newest }
     }
 
     /// The render thread has nothing queued at `now`.
     pub fn idle(&mut self, now: Instant, wanted: Rate) -> Idle<T> {
         if !self.blending {
-            return Idle::Stop;
+            return self.hold(now, wanted);
         }
         let Some(period) = self.period(wanted) else {
             self.blending = false;
@@ -473,5 +519,79 @@ mod tests {
         assert!(s.capped);
         assert_eq!((s.rate_hz, s.shown_hz), (120, 60));
         assert!(s.avg_cost_us >= 9_000, "{}", s.avg_cost_us);
+    }
+
+    fn paused(frame: u64, time: Instant) -> Arc<FrameScene> {
+        let mut s = scene(frame as u32, time);
+        let scene = Arc::get_mut(&mut s).unwrap();
+        scene.id.frame = frame;
+        scene.stamp.ticks_run = 0;
+        s
+    }
+
+    #[test]
+    fn a_live_camera_draws_the_newest_scene_at_every_slot_of_a_paused_pair() {
+        let t0 = Instant::now();
+        let rate = Rate::Hz(120);
+        let mut d = DisplayLoop::new(t0);
+        d.set_live(true);
+        let _ = d.swap(paused(0, t0), 0, t0, rate);
+        let t1 = t0 + TICK;
+        assert!(blend_alpha(d.swap(paused(1, t1), 1, t1, rate)).is_none(), "a pause never blends");
+        // The next scene is a tick away: the slots in between are drawn
+        // with the newest scene, nothing blended.
+        let drawn = run_idle(&mut d, t1, t1 + TICK - MS, rate);
+        assert!(drawn.len() >= 3, "about four slots of 8.3 ms in 33 ms: {drawn:?}");
+        for &(_, plan, pair) in &drawn {
+            assert_eq!((plan, pair), (Plan::Newest, (1, 1)));
+        }
+        for w in drawn.windows(2) {
+            let gap = w[1].0 - w[0].0;
+            assert!(gap >= Duration::from_millis(8), "one per display slot, never a burst: {gap:?}");
+        }
+        let s = d.stats();
+        assert_eq!((s.between_newest, s.blended), (drawn.len() as u64, 0));
+    }
+
+    #[test]
+    fn without_a_live_camera_a_paused_pair_draws_nothing_between_scenes() {
+        let t0 = Instant::now();
+        let rate = Rate::Hz(120);
+        let mut d = DisplayLoop::new(t0);
+        let _ = d.swap(paused(0, t0), 0, t0, rate);
+        let t1 = t0 + TICK;
+        let _ = d.swap(paused(1, t1), 1, t1, rate);
+        assert!(matches!(d.idle(t1 + MS, rate), Idle::Stop));
+        // Turning it on starts the frames; turning it off stops them.
+        d.set_live(true);
+        assert!(matches!(d.idle(t1 + MS, rate), Idle::Draw { .. }));
+        d.set_live(false);
+        assert!(matches!(d.idle(t1 + 20 * MS, rate), Idle::Stop));
+    }
+
+    #[test]
+    fn a_live_camera_keeps_drawing_after_a_blend_reaches_one() {
+        let t0 = Instant::now();
+        let rate = Rate::Hz(120);
+        let mut d = DisplayLoop::new(t0);
+        d.set_live(true);
+        let _ = d.swap(scene(0, t0), 0, t0, rate);
+        let t1 = t0 + TICK;
+        assert!(blend_alpha(d.swap(scene(1, t1), 1, t1, rate)).is_some());
+        // The next scene is late by three ticks: the blend holds at 1 and the
+        // slots go on with the newest scene.
+        let drawn = run_idle(&mut d, t1, t1 + 4 * TICK, rate);
+        let newest = drawn.iter().filter(|(_, p, _)| *p == Plan::Newest).count();
+        assert!(newest >= 8, "{newest} newest frames in {drawn:?}");
+        assert!(drawn.iter().any(|(_, p, _)| matches!(p, Plan::Blend(_))), "the blend came first");
+    }
+
+    #[test]
+    fn a_live_camera_at_thirty_has_no_display_frames() {
+        let t0 = Instant::now();
+        let mut d = DisplayLoop::new(t0);
+        d.set_live(true);
+        let _ = d.swap(paused(0, t0), 0, t0, Rate::Off);
+        assert!(matches!(d.idle(t0 + MS, Rate::Off), Idle::Stop));
     }
 }

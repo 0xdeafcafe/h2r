@@ -264,6 +264,20 @@ impl Cameras {
         }
     }
 
+    /// Puts `view`'s camera at `position` looking along `forward` with
+    /// `up`, keeping its lens, viewport and clip planes
+    /// (`head_present::placed`, the editor's live camera). `false` when the
+    /// table holds no such view or the camera is already there.
+    pub fn place(&mut self, view: u8, position: [f32; 3], forward: [f32; 3], up: [f32; 3]) -> bool {
+        let Some((_, camera)) = self.views.iter_mut().find(|(v, _)| *v == view) else {
+            return false;
+        };
+        let placed = RenderCamera { position, forward, up, ..*camera };
+        let moved = placed != *camera;
+        *camera = placed;
+        moved
+    }
+
     /// Turns `view`'s camera on the spot by (`yaw`, `pitch`), as
     /// [`RenderCamera::turned`] does (`head_present`'s present-rate
     /// refresh). `false` when the table holds no such view, or the turn

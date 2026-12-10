@@ -270,7 +270,12 @@ impl Sync {
         if self.sent == Some(pose) {
             return Ok(false);
         }
-        game.call(method::RENDER_VIEW, pose.params())?;
+        // The view is placed (`render.view` above, which waits for the
+        // game's frame): the editor camera moving on goes by
+        // `render.view.live`, answered at once and drawn on the game's
+        // display frames, not at the guest's scene rate.
+        let live = self.sent.is_some();
+        game.call(if live { method::RENDER_VIEW_LIVE } else { method::RENDER_VIEW }, pose.params())?;
         self.sent = Some(pose);
         Ok(true)
     }
@@ -281,10 +286,17 @@ impl Sync {
 struct Queued<'a>(&'a Play);
 
 impl Link for Queued<'_> {
-    fn call(&mut self, method: &str, params: Value) -> Result<Value, String> {
-        // The newest pose replaces one the link has not sent yet.
+    fn call(&mut self, name: &str, params: Value) -> Result<Value, String> {
+        // A game that does not offer the live move places the view again.
+        let name = if name == method::RENDER_VIEW_LIVE && !self.0.has_method(method::RENDER_VIEW_LIVE) {
+            method::RENDER_VIEW
+        } else {
+            name
+        };
+        // The newest pose replaces one the link has not sent yet (the
+        // slots are per method: a placement and a live move are two).
         if let Some(l) = &self.0.link {
-            l.call_latest(method, params, Purpose::Control("camera"));
+            l.call_latest(name, params, Purpose::Control("camera"));
         }
         Ok(Value::Null)
     }

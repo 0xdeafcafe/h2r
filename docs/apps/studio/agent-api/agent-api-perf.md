@@ -7,7 +7,10 @@ Switch: `H2_STUDIO_REDRAW` (unset: on demand), listed in [switches.md](../../../
 The window times every frame and the named stages inside it, keeps the
 last 240, and sums them for `studio.perf` and View > Performance. It also
 decides when the window draws at all: at full rate while the user works or
-something moves, otherwise ten frames a second.
+something moves, otherwise ten frames a second. A window whose surface gives
+no frame because it is covered, minimized or on another Space tries one
+every 100 ms (`Win::covered`, `COVERED_RETRY` in `main.rs`) until it is
+shown again. A `studio.perf` read then has no drawn frames to time.
 
 ## Calling it
 
