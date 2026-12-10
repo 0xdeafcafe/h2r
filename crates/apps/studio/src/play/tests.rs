@@ -502,6 +502,7 @@ fn waiting_for_a_missing_local_player_expires() {
     });
     app.pairing.shown = None;
     play.waiting = Waiting::Launch;
+    app.pairing.play_state = super::warm::PlayState::Booting;
     play.pending_spawn = Some(Destination::Position([4.0, 5.0, 6.0]));
     play.maybe_spawn(&mut app);
     assert!(play.spawn_deadline.is_some());
@@ -512,6 +513,7 @@ fn waiting_for_a_missing_local_player_expires() {
     assert_eq!(play.waiting, Waiting::Idle);
     assert!(play.pending_spawn.is_none());
     assert!(app.status().unwrap().text().contains("timed out waiting for the local player"));
+    assert_eq!(app.pairing.play_state, super::warm::PlayState::Playing, "the boot is over, not left Booting");
     assert!(game.calls(agent_proto::sim::method::STATE_SET).is_empty());
     assert!(game.calls(agent_proto::editor::method::FOCUS).is_empty());
 }
