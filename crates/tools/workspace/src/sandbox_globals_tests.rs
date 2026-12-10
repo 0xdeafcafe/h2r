@@ -778,3 +778,150 @@ fn the_damage_table_takes_the_sheets_groups_and_modifiers() {
     assert_eq!(g.nodes, before.nodes);
     assert!(merge_damage_table(&mut T::new(0x284).0, &sheet).is_err());
 }
+
+// ---- the player globals sheet's extension ------------------------------------
+
+/// A player globals sheet as `h3_convert::player_globals` writes it: Halo 2's
+/// root plus the extension, in Halo 3's format, with the player information
+/// at its offsets, a falling damage reference and the movement block.
+fn player_sheet() -> Tree {
+    let mut t = T::new(0x304);
+    t.put(0, EXTENSION, &tags::defs::EXTENSION_SIGNATURE.to_le_bytes());
+    t.put(0, 0x2ac, &7.5f32.to_le_bytes());
+    t.put(0, 0x2b0, &0.25f32.to_le_bytes());
+    t.reference(0, 0x2c4, &k(b"jpt!", r"halo3\globals\falling"));
+    let m = t.block(0, 0x2fc, 1, 0x40, 0);
+    t.put(m, 0, &4.5f32.to_le_bytes());
+    t.0.format = tags::repo::TagFormat::Halo3;
+    t.0
+}
+
+/// A retail globals: Halo 2's `0x284` bytes, in Halo 2's format, with a block
+/// of its own the copy keeps.
+fn retail_globals() -> Tree {
+    let mut t = T::new(EXTENSION);
+    let own = t.block(0, 0x110, 1, 0x98, 3);
+    assert_eq!(own, 1);
+    t.0
+}
+
+/// The extension joins the globals: the root grows to the sheet's size, the
+/// signature, numbers and falling damage reference come over, the movement
+/// block is a node of the globals' own, Halo 2's fields stay, and the globals
+/// are in the sheet's format.
+#[test]
+fn the_player_numbers_extension_joins_the_globals_in_the_sheets_format() {
+    let mut g = retail_globals();
+    let sheet = player_sheet();
+    assert_eq!(copy_extension(&mut g, &sheet), Ok(0x304 - EXTENSION));
+    assert_eq!(g.format, tags::repo::TagFormat::Halo3);
+    let root = &g.nodes[0];
+    assert_eq!((root.bytes.len(), root.size), (0x304, 0x304));
+    assert_eq!(&root.bytes[EXTENSION..EXTENSION + 4], &tags::defs::EXTENSION_SIGNATURE.to_le_bytes());
+    assert_eq!(f32_at(root, 0x2ac), 7.5);
+    assert_eq!(f32_at(root, 0x2b0), 0.25);
+    assert_eq!(ref_at(root, 0x2c4), Some(k(b"jpt!", r"halo3\globals\falling")));
+    let m = &g.nodes[child(&g, 0, 0x2fc).expect("the movement block")];
+    assert_eq!((m.count, f32_at(m, 0)), (1, 4.5));
+    // Halo 2's own block stays, byte for byte.
+    assert_eq!(g.nodes[child(&g, 0, 0x110).unwrap()].bytes, vec![3; 0x98]);
+    // The fields stay sorted, and no node is left that the root does not reach.
+    assert!(root.fields.windows(2).all(|w| w[0].0 < w[1].0));
+    let mut pruned = g.clone();
+    prune(&mut pruned);
+    assert_eq!(pruned.nodes.len(), g.nodes.len());
+    // The sheet itself is untouched.
+    assert_eq!(sheet, player_sheet());
+}
+
+/// A sheet with no extension, or in Halo 2's format, is an error naming it,
+/// and the globals are left as they were.
+#[test]
+fn a_sheet_without_player_numbers_is_a_named_error() {
+    let mut g = retail_globals();
+    let before = g.clone();
+    let err = copy_extension(&mut g, &T::new(EXTENSION).0).unwrap_err();
+    assert!(err.contains("no extension"), "{err}");
+    let mut halo2 = player_sheet();
+    halo2.format = tags::repo::TagFormat::Halo2;
+    let err = copy_extension(&mut g, &halo2).unwrap_err();
+    assert!(err.contains("Halo 2's format"), "{err}");
+    let mut data = player_sheet();
+    data.nodes[0].fields.push((0x2f0, Value::Data(0)));
+    assert!(copy_extension(&mut g, &data).is_err());
+    assert_eq!(g, before, "an error leaves the globals alone");
+}
+
+/// Halo 2's globals, as a record: the four player representations name a
+/// Halo 2 unit each.
+fn halo2_globals(key: &TagKey) -> LooseTag {
+    let def = def_of(key.group).unwrap();
+    let mut rec = default_record(def);
+    let el = def.child("player_representations").expect("player representations");
+    let unit = k(b"bipd", r"objects\characters\masterchief\masterchief_mp");
+    let reps = (0..4)
+        .map(|_| {
+            let mut r = default_record(el);
+            r.set("unit", Val::Ref { group: unit.group.as_u32(), target: tags::defs::Target::Key(unit.clone()) }).unwrap();
+            r
+        })
+        .collect();
+    rec.set("player_representations", Val::Block(reps)).unwrap();
+    encode(def, key.clone(), &rec, Region::Metadata).unwrap()
+}
+
+const HALO3_SANDBOX: &str = r"
+sandbox: cc
+name: C
+prefix: 'halo3\'
+health: halo2
+hud: halo3
+movement: halo3
+player:
+  multiplayer: { group: bipd, path: 'halo3\mp' }
+  campaign:    { group: bipd, path: 'halo3\mp' }
+player_globals: { group: matg, path: 'halo3\globals\globals' }
+";
+
+/// A build for a sandbox that names the player globals sheet reads the
+/// sheet's numbers in the globals the level names, in the sheet's format; a
+/// store with no sheet does not offer the sandbox, and a sheet that goes
+/// missing after is a named error, never the level's own globals.
+#[test]
+fn a_build_gives_the_globals_the_player_numbers_of_its_sandbox() {
+    let scnr = k(b"scnr", r"halo1\levels\test\test");
+    let matg = k(b"matg", r"globals\globals");
+    let sheet_key = k(b"matg", r"halo3\globals\globals");
+    let def = def_of(FourCC(*b"scnr")).unwrap();
+    let mut rec = default_record(def);
+    rec.set("scenario_type", Val::Int(1)).unwrap();
+    let scenario = encode(def, scnr.clone(), &rec, Region::Metadata).unwrap();
+    let mut tags = vec![
+        scenario,
+        halo2_globals(&matg),
+        LooseTag { key: sheet_key.clone(), body: Body::Tree(player_sheet()) },
+        T::new(4).loose(k(b"bipd", r"halo3\mp")),
+    ];
+    let held: BTreeSet<TagKey> = tags.iter().map(|t| t.key.clone()).collect();
+    let set = resolve(vec![Sandbox::parse("cc.sandbox.yaml", HALO3_SANDBOX).unwrap()], &held).unwrap();
+    assert!(set.unoffered.is_empty(), "{:?}", set.unavailable);
+    let mut src = SandboxSource::new(Mem(tags.clone()), set.clone(), "cc", scnr.clone(), matg.clone()).unwrap();
+    let out = src.read(&matg).unwrap().unwrap();
+    assert_eq!(out.format(), tags::repo::TagFormat::Halo3);
+    let Body::Tree(t) = &out.body else { panic!("tree") };
+    assert_eq!(f32_at(&t.nodes[0], 0x2ac), 7.5);
+    assert_eq!(src.applied().player_numbers, 0x304 - EXTENSION);
+
+    // A store with no sheet does not offer the sandbox, naming the sheet.
+    let mut held_without = held.clone();
+    held_without.remove(&sheet_key);
+    let none = resolve(vec![Sandbox::parse("cc.sandbox.yaml", HALO3_SANDBOX).unwrap()], &held_without).unwrap();
+    assert_eq!(none.unoffered, vec!["cc".to_owned()]);
+    assert!(none.unavailable.iter().any(|(_, row, key)| row == "player_globals" && *key == sheet_key));
+
+    // The sheet gone after the sandbox resolved: the build fails naming it.
+    tags.retain(|t| t.key != sheet_key);
+    let mut src = SandboxSource::new(Mem(tags), set, "cc", scnr, matg.clone()).unwrap();
+    let err = src.read(&matg).unwrap_err().to_string();
+    assert!(err.contains("halo3\\globals\\globals") && err.contains("player globals sheet"), "{err}");
+}

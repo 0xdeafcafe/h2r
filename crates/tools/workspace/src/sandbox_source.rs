@@ -30,6 +30,13 @@
 //! models hold resolve. A Halo 3 level whose store lacks the sheet is an
 //! error naming it.
 //!
+//! With the target's player globals sheet (`player_globals`), the globals
+//! take its engine extension (the player information, the falling damage
+//! effects, the grenade slots past Halo 2's and the biped movement table)
+//! and its format ([`sheets::copy_extension`]): the numbers a registered
+//! movement step reads from the match's globals (docs/games/h3/bipeds.md,
+//! "The engine host"). A sheet the store lacks is an error naming it.
+//!
 //! With the target's globals sheet (`globals`), the globals also take its
 //! global sounds, grenade rows and falling damage
 //! (docs/games/h1/assets/global-sounds.md). A Halo 1 key a sheet names that
@@ -119,6 +126,9 @@ pub struct Applied {
     /// Damage groups the target's damage table sheet (`damage`) gave the
     /// globals' damage table.
     pub damage_groups: usize,
+    /// Bytes of engine extension the target's player globals sheet
+    /// (`player_globals`) gave the globals.
+    pub player_numbers: usize,
     /// Fields and event responses given the sheets' Halo 1 values
     /// (global sounds, grenade rows, falling damage, announcer lines,
     /// HUD alarms).
@@ -975,6 +985,31 @@ impl<S: TagSource> SandboxSource<S> {
         Ok(tag)
     }
 
+    /// The globals: the target's player globals sheet's extension (the
+    /// player information and the biped movement table a registered movement
+    /// step reads) copied in, the globals taking the sheet's format
+    /// ([`sheets::copy_extension`]). A sheet the store lacks is an error.
+    fn player_numbers(&mut self, mut tag: LooseTag) -> Result<LooseTag> {
+        let Some(key) = self.resolved.get(&self.target).and_then(|s| s.player_globals.clone()) else {
+            return Ok(tag);
+        };
+        let Some(LooseTag { body: Body::Tree(sheet), .. }) = self.inner.read(&key)? else {
+            return Err(self.fail(
+                &key,
+                "the player globals sheet is not in the store, and the match's movement step reads the \
+                 player information from it: run `h2 import halo3 --force` to convert it",
+            ));
+        };
+        let Body::Tree(tree) = &mut tag.body else {
+            return Ok(tag);
+        };
+        match sheets::copy_extension(tree, &sheet) {
+            Ok(n) => self.applied.player_numbers += n,
+            Err(why) => return Err(self.fail(&tag.key, why)),
+        }
+        Ok(tag)
+    }
+
     /// The multiplayer globals: the announcer sheet's Halo 1 lines.
     fn announcer(&mut self, tag: LooseTag) -> Result<LooseTag> {
         let Some(k) = self.globals_of().announcer else {
@@ -1283,7 +1318,8 @@ impl<S: TagSource> TagSource for SandboxSource<S> {
             let tag = self.swap_globals(tag)?;
             let tag = self.globals_sheet(tag)?;
             let tag = self.materials(tag)?;
-            self.damage_table(tag)?
+            let tag = self.damage_table(tag)?;
+            self.player_numbers(tag)?
         } else if self.elite_camera.as_ref().is_some_and(|(k, _)| k == key) {
             let tag = self.elite_biped(tag)?;
             self.fill(tag)?

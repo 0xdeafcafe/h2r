@@ -1079,3 +1079,24 @@ fn sandbox_the_damage_table_is_halo3s() {
     assert!(h3.named().iter().any(|(r, k)| r == "damage" && k == &sheet));
     assert!(shipped().iter().all(|s| s.damage.is_none()));
 }
+
+/// Halo 3's sandbox names its player globals sheet (the numbers the Halo 3
+/// movement step reads from the match's globals) and the weapons a player
+/// spawns holding, so a map with no starting profile of its own (Halo 1's)
+/// does not spawn the player unarmed; Halo 2's and Halo 1's name no sheet.
+#[test]
+fn sandbox_halo3_names_the_player_globals_and_the_starting_weapons() {
+    let h3 = Sandbox::parse("halo3.sandbox.yaml", H3).unwrap();
+    let sheet = k("matg", "halo3\\globals\\globals");
+    assert_eq!(h3.player_globals, Some(sheet.clone()));
+    assert!(h3.named().iter().any(|(r, k)| r == "player_globals" && k == &sheet));
+    assert_eq!(h3.starting, ["weapon.rifle.automatic", "weapon.pistol"]);
+    assert!(shipped().iter().all(|s| s.player_globals.is_none()));
+    // A store with the sandbox's tags but no sheet does not offer it, and
+    // the sheet is named.
+    let mut have: BTreeSet<TagKey> = h3.named().into_iter().map(|(_, k)| k).collect();
+    have.remove(&sheet);
+    let r = resolve(vec![Sandbox::parse("halo3.sandbox.yaml", H3).unwrap()], &have).unwrap();
+    assert!(r.unavailable.iter().any(|(_, row, key)| row == "player_globals" && key == &sheet), "{:?}", r.unavailable);
+    assert_eq!(r.unoffered, ["halo3"], "the sandbox is not offered");
+}
