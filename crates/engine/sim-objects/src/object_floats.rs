@@ -11,13 +11,16 @@
 //! |---|---|---|
 //! | 1 | a game's [`FloaterSource`] that claims the definition's format ([`crate::object_floats::FloaterSources::claiming`]) | the source reads water values out of the definition: an engine extension a converter wrote, or the tag's own water fields |
 //! | 2 | no lift ([`Source::Unlifted`]): the neutral box with [`NO_LIFT_DENSITY`], so the body takes drag and stands on the bottom | a source claims the format and gives none: the definition's own game says it does not float (Halo 3's `none` class, a vehicle with no water drag or no body, Halo 1's part with no `phys`) |
-//! | 3 | the named neutral default for the kind ([`neutral`]) | no source claims the format (Halo 2's own definitions, which carry no water field) |
+//! | 3 | the named neutral default for the kind ([`neutral`]) | no source claims the format (a registry with no base source) |
 //!
 //! A level reads a definition of any game under any sandbox
 //! (docs/games/h3/sandbox-audit.md): the format of the definition, not the
 //! match's movement model, picks the source. A Halo 2 definition has no
-//! water field at all (`obje`, `phmo` and `vehc` carry none), so it takes
-//! the neutral default.
+//! water field at all (`obje`, `phmo` and `vehc` carry none), so the base
+//! source ([`FloaterSources::base`], [`crate::phmo_floats::Halo2Floats`])
+//! computes its density and box from the definition's physics model, and
+//! gives the neutral default of the kind for a biped or a definition with
+//! no physics body.
 //!
 //! The neutral default is one per kind, named and logged once per
 //! definition ([`resolve`]):
@@ -150,6 +153,14 @@ pub trait FloaterSource: Send + Sync {
 pub struct FloaterSources(Vec<Arc<dyn FloaterSource>>);
 
 impl FloaterSources {
+    /// The sources every process has: Halo 2's, which reads a definition's
+    /// physics model ([`crate::phmo_floats`]).
+    pub fn base() -> Self {
+        let mut sources = Self::default();
+        sources.register(Arc::new(crate::phmo_floats::Halo2Floats));
+        sources
+    }
+
     /// Registers `source`, replacing an earlier one of the same id.
     pub fn register(&mut self, source: Arc<dyn FloaterSource>) {
         self.0.retain(|s| s.id() != source.id());
@@ -164,16 +175,16 @@ impl FloaterSources {
 
 static REGISTERED: Mutex<Option<Arc<FloaterSources>>> = Mutex::new(None);
 
-/// The process's sources, which the composition root fills at startup
-/// ([`register`]).
+/// The process's sources: [`FloaterSources::base`] and what the
+/// composition root registers at startup ([`register`]).
 pub fn registered() -> Arc<FloaterSources> {
-    REGISTERED.lock().unwrap_or_else(|e| e.into_inner()).clone().unwrap_or_default()
+    REGISTERED.lock().unwrap_or_else(|e| e.into_inner()).clone().unwrap_or_else(|| Arc::new(FloaterSources::base()))
 }
 
 /// Registers `source` in the process's registry.
 pub fn register(source: Arc<dyn FloaterSource>) {
     let mut g = REGISTERED.lock().unwrap_or_else(|e| e.into_inner());
-    let mut all = g.as_deref().cloned().unwrap_or_default();
+    let mut all = g.as_deref().cloned().unwrap_or_else(FloaterSources::base);
     all.register(source);
     *g = Some(Arc::new(all));
 }
