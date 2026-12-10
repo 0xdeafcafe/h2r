@@ -23,6 +23,7 @@ pub mod callout;
 pub mod creature;
 pub mod object_core;
 pub mod object_floats;
+pub mod phmo_floats;
 pub mod object_delete;
 pub mod object_walks;
 pub mod damage;
