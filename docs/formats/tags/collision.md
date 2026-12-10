@@ -268,8 +268,16 @@ are scenery whose model's shapes are phantoms.
 | `+0x28`, `+0x2c` | axis acceleration, axis max velocity | D |
 | `+0x30`, `+0x34` | direction acceleration, direction max velocity (wu/s) | D |
 
+The engine reaches a type through a shape's key as a material index:
+`materials[key].phantom_type` (element `+8`) indexes this block, then
+`0x68 * index` into it (E, `0x001eb2a0`'s release, `havok_agent::phantom_release`).
+A phantom volume is a fixed rigid body of shape type 6 whose child
+(`+0xc`, a polyhedron or a list) holds shapes of that material. Halo 3's
+`phantom_types` have the same layout; the Halo 3 import writes them
+([objects.md](../../games/h3/objects.md), "Man cannons and lifts").
+
 The names follow the public Halo 2 phmo layout; no engine routine examined
-here reads them yet. Studio's launcher tool writes `direction_max_velocity`
+here reads the terms yet. Studio's launcher tool writes `direction_max_velocity`
 ([editor-scenario.md](../../apps/studio/editor-scenario.md), "Launchers").
 
 ### Rigid bodies (0x90 bytes)

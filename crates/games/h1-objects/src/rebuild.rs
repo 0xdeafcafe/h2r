@@ -1723,13 +1723,26 @@ pub(crate) fn physics_model_with_mass(
     joints: &[crate::ragdoll::Constraint],
     source: Option<MassProperties>,
 ) -> Result<Block> {
+    physics_model_phantoms(bodies, nodes, words, joints, source, &Phantoms::default())
+}
+
+/// [`physics_model`] with the push volumes of `phantoms` after the solid
+/// bodies (docs/games/h3/objects.md, "Man cannons and lifts"). A model
+/// may hold no solid body when it has a phantom.
+pub fn physics_model_phantoms(
+    bodies: &[Body],
+    nodes: &[PhysNode],
+    words: BodyWords,
+    joints: &[crate::ragdoll::Constraint],
+    source: Option<MassProperties>,
+    phantoms: &Phantoms,
+) -> Result<Block> {
     debug_assert!(source.is_none() || bodies.len() == 1);
     let d = def(b"phmo")?;
     let mut r = defs::default_record(d);
     let f = |v: f32| Val::Bytes(v.to_le_bytes().to_vec());
     let u16_pair = |lo: u16, hi: u16| Val::Bytes([lo.to_le_bytes(), hi.to_le_bytes()].concat());
     let u16_hi = |v: u16| u16_pair(0, v);
-    let u32b = |v: u32| Val::Bytes(v.to_le_bytes().to_vec());
     let child = |p: &str| {
         d.child(p)
             .ok_or_else(|| Error::Invalid(format!("phmo {p}")))
@@ -1743,7 +1756,12 @@ pub(crate) fn physics_model_with_mass(
     let mut m = defs::default_record(child("materials")?);
     set(&mut m, "name", Val::text(mat_name))?;
     set(&mut m, "string_4", Val::text(mat_name))?;
-    set(&mut r, "materials", Val::Block(vec![m]))?;
+    // With phantom types in the model, an index of 0 would make the solid
+    // pieces push: they name none.
+    if !phantoms.types.is_empty() {
+        set(&mut m, "phantom_type", Val::Int(-1))?;
+    }
+    let mut materials = vec![m];
 
     let poly_def = child("polyhedra")?;
     let fv_def = child("four_vectors")?;
@@ -1761,104 +1779,19 @@ pub(crate) fn physics_model_with_mass(
         let density = body.mass / volume;
         let first = polys.len();
         for piece in &body.pieces {
-            let mut p = defs::default_record(poly_def);
-            set(&mut p, "header.name", Val::text("piece"))?;
-            set(&mut p, "header.material", Val::Int(0))?;
-            set(
-                &mut p,
-                "header.unknown_6",
-                Val::Bytes(mat_index.to_le_bytes().to_vec()),
-            )?;
-            set(&mut p, "header.unknown_8", f(1.0))?;
-            set(&mut p, "header.unknown_c", f(0.9))?;
-            set(&mut p, "header.unknown_10", f(0.6))?;
-            set(&mut p, "header.unknown_14", f(piece.volume))?;
-            set(&mut p, "header.unknown_18", f(piece.volume * density))?;
-            set(&mut p, "header.unknown_1c", Val::Bytes(vec![0, 0, 0xff, 0]))?;
-            set(&mut p, "reference_count", Val::Int(0x80))?;
-            let (centre, half) = piece.aabb();
-            set(&mut p, "aabb_half_extents", Val::floats(&half))?;
-            set(&mut p, "aabb_center", Val::floats(&centre))?;
-            let groups: Vec<[[f32; 4]; 3]> = piece
-                .vertices
-                .chunks(4)
-                .map(|g| {
-                    std::array::from_fn(|a| {
-                        std::array::from_fn(|k| g.get(k).unwrap_or(&g[g.len() - 1])[a])
-                    })
-                })
-                .collect();
-            set(&mut p, "four_vector_count", Val::Int(groups.len() as i64))?;
-            if groups.len() <= 3 {
-                set(&mut p, "four_vector_capacity", Val::Int(0x8000_0003))?;
-                for (g, xyz) in groups.iter().enumerate() {
-                    for (a, axis) in ["x", "y", "z"].iter().enumerate() {
-                        set(&mut p, &format!("inline_{axis}_{g}"), Val::floats(&xyz[a]))?;
-                    }
-                }
-            } else {
-                set(
-                    &mut p,
-                    "four_vector_capacity",
-                    Val::Int(0x8000_0000 | groups.len() as i64),
-                )?;
-                for xyz in &groups {
-                    let mut e = defs::default_record(fv_def);
-                    set(&mut e, "x", Val::floats(&xyz[0]))?;
-                    set(&mut e, "y", Val::floats(&xyz[1]))?;
-                    set(&mut e, "z", Val::floats(&xyz[2]))?;
-                    fvs.push(e);
-                }
-            }
-            set(
-                &mut p,
-                "vertex_count",
-                Val::Int(piece.vertices.len() as i64),
-            )?;
-            set(&mut p, "plane_count", Val::Int(piece.planes.len() as i64))?;
-            set(
-                &mut p,
-                "unknown_fc",
-                u32b(0x8000_0000 | piece.planes.len() as u32),
-            )?;
-            for pl in &piece.planes {
-                let mut e = defs::default_record(plane_def);
-                set(&mut e, "normal", Val::floats(&pl[..3]))?;
-                set(&mut e, "w", Val::Float(pl[3]))?;
-                planes.push(e);
-            }
-            polys.push(p);
+            polys.push(polyhedron_record(
+                (poly_def, fv_def, plane_def),
+                piece,
+                (0, mat_index),
+                piece.volume * density,
+                -1,
+                (&mut fvs, &mut planes),
+            )?);
         }
         let (shape_type, shape_index) = if body.pieces.len() == 1 {
             (4, first)
         } else {
-            let n = body.pieces.len();
-            let mut l = defs::default_record(list_def);
-            set(&mut l, "unknown_4", Val::Bytes(vec![0, 0, 0x80, 0]))?;
-            set(&mut l, "child_count", Val::Int(n as i64))?;
-            for k in 0..4 {
-                set(&mut l, &format!("inline_child_type_{k}"), Val::Int(0))?;
-                set(&mut l, &format!("inline_child_index_{k}"), Val::Int(0xffff))?;
-            }
-            if n <= 4 {
-                set(&mut l, "child_capacity", Val::Int(0x8000_0004))?;
-                for k in 0..n {
-                    set(&mut l, &format!("inline_child_type_{k}"), Val::Int(4))?;
-                    set(
-                        &mut l,
-                        &format!("inline_child_index_{k}"),
-                        Val::Int((first + k) as i64),
-                    )?;
-                }
-            } else {
-                set(&mut l, "child_capacity", Val::Int(0x8000_0000 | n as i64))?;
-                for k in 0..n {
-                    let mut c = defs::default_record(lc_def);
-                    set(&mut c, "shape_type", Val::Int(4))?;
-                    set(&mut c, "shape_index", Val::Int((first + k) as i64))?;
-                    lcs.push(c);
-                }
-            }
+            let l = polyhedron_list((list_def, lc_def), first, body.pieces.len(), &mut lcs)?;
             lists.push(l);
             (0xe, lists.len() - 1)
         };
@@ -1896,6 +1829,97 @@ pub(crate) fn physics_model_with_mass(
         set(&mut rb, "inertia_tensor_z", Val::floats(&inertia[2]))?;
         rbs.push(rb);
     }
+    let mut type6 = Vec::new();
+    let mut phantom_materials: Vec<usize> = Vec::new();
+    for pb in &phantoms.bodies {
+        if pb.pieces.is_empty() || pb.phantom_type >= phantoms.types.len() {
+            return Err(Error::Invalid("a phantom with no piece or no type".into()));
+        }
+        let material = match phantom_materials.iter().position(|t| *t == pb.phantom_type) {
+            Some(k) => k + 1,
+            None => {
+                let mut m = defs::default_record(child("materials")?);
+                set(&mut m, "name", Val::text(&format!("phantom_{}", pb.phantom_type)))?;
+                set(&mut m, "string_4", Val::text(mat_name))?;
+                set(&mut m, "phantom_type", Val::Int(pb.phantom_type as i64))?;
+                materials.push(m);
+                phantom_materials.push(pb.phantom_type);
+                phantom_materials.len()
+            }
+        };
+        let first = polys.len();
+        for piece in &pb.pieces {
+            polys.push(polyhedron_record(
+                (poly_def, fv_def, plane_def),
+                piece,
+                (material as i64, mat_index),
+                0.0,
+                pb.phantom_type as i8,
+                (&mut fvs, &mut planes),
+            )?);
+        }
+        let (child_type, child_index) = if pb.pieces.len() == 1 {
+            (4, first)
+        } else {
+            lists.push(polyhedron_list((list_def, lc_def), first, pb.pieces.len(), &mut lcs)?);
+            (0xe, lists.len() - 1)
+        };
+        let mut t = defs::default_record(child("type6_shapes")?);
+        set(&mut t, "child_shape_type", Val::Int(child_type))?;
+        set(&mut t, "child_shape_index", Val::Int(child_index as i64))?;
+        type6.push(t);
+        let all: Vec<[f32; 3]> = pb.pieces.iter().flat_map(|p| p.vertices.iter().copied()).collect();
+        let (centre, _) = crate::physics::aabb(&all);
+        let radius = crate::physics::bounding_radius(&pb.pieces);
+        let fixed = fixed_body(radius);
+        let mut rb = defs::default_record(rb_def);
+        set(&mut rb, "node", Val::Int(pb.node.into()))?;
+        set(&mut rb, "bounding_sphere_offset", Val::floats(&centre))?;
+        set(&mut rb, "bounding_sphere_radius", Val::Float(radius))?;
+        set(&mut rb, "unknown_18", u16_pair(fixed.flags, fixed.motion))?;
+        set(&mut rb, "unknown_1c", u16_hi(fixed.word_1e))?;
+        set(&mut rb, "unknown_20", f(1.0))?;
+        set(&mut rb, "unknown_28", f(0.05))?;
+        set(&mut rb, "shape_type", Val::Int(6))?;
+        set(&mut rb, "shape_index", Val::Int(type6.len() as i64 - 1))?;
+        set(&mut rb, "center_of_mass", Val::floats(&centre))?;
+        rbs.push(rb);
+    }
+    let body_count = rbs.len();
+    if !phantoms.types.is_empty() {
+        let def = child("phantom_types")?;
+        let mut types = Vec::new();
+        for t in &phantoms.types {
+            let mut e = defs::default_record(def);
+            set(&mut e, "flags", Val::Flags(t.flags))?;
+            set(&mut e, "unknown_4", Val::Bytes(vec![t.sizes[0], t.sizes[1], 0, 0]))?;
+            if !t.marker.is_empty() {
+                set(&mut e, "string_8", Val::text(&t.marker))?;
+            }
+            if !t.alignment_marker.is_empty() {
+                set(&mut e, "string_c", Val::text(&t.alignment_marker))?;
+            }
+            for (name, v) in [
+                ("hookes_law_e", t.hookes_law_e),
+                ("linear_dead_radius", t.linear_dead_radius),
+                ("center_acceleration", t.center.0),
+                ("center_max_velocity", t.center.1),
+                ("axis_acceleration", t.axis.0),
+                ("axis_max_velocity", t.axis.1),
+                ("direction_acceleration", t.direction.0),
+                ("direction_max_velocity", t.direction.1),
+            ] {
+                set(&mut e, name, Val::Float(v))?;
+            }
+            for (name, v) in ["unknown_54", "unknown_58", "unknown_5c"].into_iter().zip(t.alignment) {
+                set(&mut e, name, f(v))?;
+            }
+            types.push(e);
+        }
+        set(&mut r, "phantom_types", Val::Block(types))?;
+        set(&mut r, "type6_shapes", Val::Block(type6))?;
+    }
+    set(&mut r, "materials", Val::Block(materials))?;
     set(&mut r, "rigid_bodies", Val::Block(rbs))?;
     set(&mut r, "polyhedra", Val::Block(polys))?;
     set(&mut r, "four_vectors", Val::Block(fvs))?;
@@ -1904,7 +1928,7 @@ pub(crate) fn physics_model_with_mass(
     set(&mut r, "list_children", Val::Block(lcs))?;
 
     let body_def = child("regions.permutations.block_4")?;
-    let members = (0..bodies.len())
+    let members = (0..body_count)
         .map(|i| {
             let mut b = defs::default_record(body_def);
             set(&mut b, "rigid_body", Val::Int(i as i64))?;
@@ -1919,7 +1943,7 @@ pub(crate) fn physics_model_with_mass(
     set(&mut region, "permutations", Val::Block(vec![perm]))?;
     set(&mut r, "regions", Val::Block(vec![region]))?;
 
-    if bodies.iter().any(|b| b.node >= 0) {
+    if bodies.iter().any(|b| b.node >= 0) || phantoms.bodies.iter().any(|b| b.node >= 0) {
         let node_def = child("nodes")?;
         let ns = nodes
             .iter()
@@ -1937,6 +1961,147 @@ pub(crate) fn physics_model_with_mass(
     }
     ragdoll(d, &mut r, joints)?;
     built(d, &r)
+}
+
+/// A phantom type of a built physics model: what a push volume does to
+/// what enters it. The terms are Halo 2's `phantom_types` element
+/// (docs/formats/tags/collision.md, "Phantom types").
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct PhantomType {
+    /// `+0`, Halo 2's flag bits.
+    pub flags: u32,
+    /// `+4`, `+5`: the least and greatest object size it moves.
+    pub sizes: [u8; 2],
+    /// `+8`, `+0xc`: marker names ("" none).
+    pub marker: String,
+    pub alignment_marker: String,
+    /// `+0x18`.
+    pub hookes_law_e: f32,
+    /// `+0x1c`.
+    pub linear_dead_radius: f32,
+    /// Acceleration and greatest velocity: towards the centre (`+0x20`,
+    /// `+0x24`), the axis (`+0x28`, `+0x2c`), along the direction
+    /// (`+0x30`, `+0x34`).
+    pub center: (f32, f32),
+    pub axis: (f32, f32),
+    pub direction: (f32, f32),
+    /// `+0x54`, `+0x58`, `+0x5c`: the alignment's Hooke term, acceleration
+    /// and greatest velocity.
+    pub alignment: [f32; 3],
+}
+
+/// One push volume: convex pieces in `node`'s space, of phantom type
+/// `phantom_type` (an index into [`Phantoms::types`]).
+#[derive(Clone, Debug)]
+pub struct PhantomBody {
+    pub node: i16,
+    pub pieces: Vec<crate::physics::Hull>,
+    pub phantom_type: usize,
+}
+
+/// The push volumes of a physics model ([`physics_model_phantoms`]).
+#[derive(Clone, Debug, Default)]
+pub struct Phantoms {
+    pub types: Vec<PhantomType>,
+    pub bodies: Vec<PhantomBody>,
+}
+
+/// A list of the `n` polyhedra from index `first` (up to four inline, else
+/// in the root `list_children` block, appended to `lcs`).
+fn polyhedron_list(
+    (list_def, lc_def): (&StructDef, &StructDef),
+    first: usize,
+    n: usize,
+    lcs: &mut Vec<Record>,
+) -> Result<Record> {
+    let mut l = defs::default_record(list_def);
+    set(&mut l, "unknown_4", Val::Bytes(vec![0, 0, 0x80, 0]))?;
+    set(&mut l, "child_count", Val::Int(n as i64))?;
+    for k in 0..4 {
+        set(&mut l, &format!("inline_child_type_{k}"), Val::Int(0))?;
+        set(&mut l, &format!("inline_child_index_{k}"), Val::Int(0xffff))?;
+    }
+    if n <= 4 {
+        set(&mut l, "child_capacity", Val::Int(0x8000_0004))?;
+        for k in 0..n {
+            set(&mut l, &format!("inline_child_type_{k}"), Val::Int(4))?;
+            set(&mut l, &format!("inline_child_index_{k}"), Val::Int((first + k) as i64))?;
+        }
+    } else {
+        set(&mut l, "child_capacity", Val::Int(0x8000_0000 | n as i64))?;
+        for k in 0..n {
+            let mut c = defs::default_record(lc_def);
+            set(&mut c, "shape_type", Val::Int(4))?;
+            set(&mut c, "shape_index", Val::Int((first + k) as i64))?;
+            lcs.push(c);
+        }
+    }
+    Ok(l)
+}
+
+/// One polyhedron record of a physics model for `piece`: its corners as
+/// four-vector groups (inline up to three, else appended to `fvs`), its
+/// planes appended to `planes`, the shape header's material (`material`,
+/// header `+4`; `header_6`, `+6`), mass and phantom type (`+0x1e`, -1 for
+/// none, as every retail solid shape holds 0xff there). The layout is
+/// [`physics_model`]'s.
+fn polyhedron_record(
+    (poly_def, fv_def, plane_def): (&StructDef, &StructDef, &StructDef),
+    piece: &crate::physics::Hull,
+    (material, header_6): (i64, u16),
+    mass: f32,
+    phantom: i8,
+    (fvs, planes): (&mut Vec<Record>, &mut Vec<Record>),
+) -> Result<Record> {
+    let f = |v: f32| Val::Bytes(v.to_le_bytes().to_vec());
+    let u32b = |v: u32| Val::Bytes(v.to_le_bytes().to_vec());
+    let mut p = defs::default_record(poly_def);
+    set(&mut p, "header.name", Val::text("piece"))?;
+    set(&mut p, "header.material", Val::Int(material))?;
+    set(&mut p, "header.unknown_6", Val::Bytes(header_6.to_le_bytes().to_vec()))?;
+    set(&mut p, "header.unknown_8", f(1.0))?;
+    set(&mut p, "header.unknown_c", f(0.9))?;
+    set(&mut p, "header.unknown_10", f(0.6))?;
+    set(&mut p, "header.unknown_14", f(piece.volume))?;
+    set(&mut p, "header.unknown_18", f(mass))?;
+    set(&mut p, "header.unknown_1c", Val::Bytes(vec![0, 0, phantom as u8, 0]))?;
+    set(&mut p, "reference_count", Val::Int(0x80))?;
+    let (centre, half) = piece.aabb();
+    set(&mut p, "aabb_half_extents", Val::floats(&half))?;
+    set(&mut p, "aabb_center", Val::floats(&centre))?;
+    let groups: Vec<[[f32; 4]; 3]> = piece
+        .vertices
+        .chunks(4)
+        .map(|g| std::array::from_fn(|a| std::array::from_fn(|k| g.get(k).unwrap_or(&g[g.len() - 1])[a])))
+        .collect();
+    set(&mut p, "four_vector_count", Val::Int(groups.len() as i64))?;
+    if groups.len() <= 3 {
+        set(&mut p, "four_vector_capacity", Val::Int(0x8000_0003))?;
+        for (g, xyz) in groups.iter().enumerate() {
+            for (a, axis) in ["x", "y", "z"].iter().enumerate() {
+                set(&mut p, &format!("inline_{axis}_{g}"), Val::floats(&xyz[a]))?;
+            }
+        }
+    } else {
+        set(&mut p, "four_vector_capacity", Val::Int(0x8000_0000 | groups.len() as i64))?;
+        for xyz in &groups {
+            let mut e = defs::default_record(fv_def);
+            set(&mut e, "x", Val::floats(&xyz[0]))?;
+            set(&mut e, "y", Val::floats(&xyz[1]))?;
+            set(&mut e, "z", Val::floats(&xyz[2]))?;
+            fvs.push(e);
+        }
+    }
+    set(&mut p, "vertex_count", Val::Int(piece.vertices.len() as i64))?;
+    set(&mut p, "plane_count", Val::Int(piece.planes.len() as i64))?;
+    set(&mut p, "unknown_fc", u32b(0x8000_0000 | piece.planes.len() as u32))?;
+    for pl in &piece.planes {
+        let mut e = defs::default_record(plane_def);
+        set(&mut e, "normal", Val::floats(&pl[..3]))?;
+        set(&mut e, "w", Val::Float(pl[3]))?;
+        planes.push(e);
+    }
+    Ok(p)
 }
 
 /// The friction every built ragdoll edge carries (`node_edges` constraint
