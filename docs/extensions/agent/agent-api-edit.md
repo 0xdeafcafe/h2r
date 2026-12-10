@@ -656,6 +656,10 @@ the game in world space with the frame's camera. The geometry carries no
 camera: it is what `scenario_edit::gameplay_view::pack_selection` packs, so
 it changes when the placements, the layers, the selection or the palette do,
 and not when the camera moves. `color` is required by the entry and unused.
+The editor also puts its overlays' world marks (cinematic cameras, sound
+scenery, decals, encounters and the rest: [game-view.md](../../apps/studio/game-view.md#the-overlays-marks-are-the-games))
+in this geometry after the placements', so the game draws them with the same
+stage and look; the entry has no field for them.
 
 | Field | Meaning |
 |---|---|

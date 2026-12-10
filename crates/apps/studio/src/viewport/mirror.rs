@@ -937,6 +937,7 @@ impl Scene {
         &'a self,
         camera: &'a Camera,
         size: [f32; 2],
+        by_game: bool,
     ) -> impl Iterator<Item = Mark<'a>> {
         let project = move |p| {
             camera
@@ -1000,15 +1001,43 @@ impl Scene {
             .path
             .windows(2)
             .filter_map(move |w| Some(Mark::Line(project(w[0])?, project(w[1])?, PATH_COLOR, 2.0)));
-        glyphs.chain(links).chain(players).chain(frustums).chain(path)
+        // The crosses, links, frustums and path are the game's
+        // once it draws them (`Self::world`); the players' aim lines,
+        // names and bars stay: they change with every sample, and the
+        // game's marks are sent again when they change.
+        glyphs
+            .chain(links)
+            .chain(frustums)
+            .chain(path)
+            .filter(move |_| !by_game)
+            .chain(players)
     }
 
-    pub(super) fn overlay(&self, ui: &dear_imgui_rs::Ui, cam: &Camera, rect: [f32; 4]) {
-        draw_marks(ui, rect, self.annotations(cam, [rect[2], rect[3]]));
+    /// The scene's crosses, links, view frustums and recording path in
+    /// world space, for the game to draw
+    /// (`super::world_marks`), in the looks `annotations` gives them.
+    pub(crate) fn world(&self, marks: &mut super::world_marks::Marks) {
+        let rgba = |[r, g, b]: Color| [f32::from(r) / 255.0, f32::from(g) / 255.0, f32::from(b) / 255.0, 1.0];
+        for &(center, radius, selected) in &self.glyphs {
+            marks.cross(center, radius, if selected { theme::ACCENT } else { theme::DIM }, 1.0);
+        }
+        for &(a, b) in &self.links {
+            marks.line(a, b, rgba([190, 176, 140]), 1.0);
+        }
+        for pyramid in &self.frustums {
+            marks.pyramid(*pyramid, rgba([255, 200, 64]), 1.0);
+        }
+        for w in self.path.windows(2) {
+            marks.line(w[0], w[1], rgba(PATH_COLOR), 2.0);
+        }
+    }
+
+    pub(super) fn overlay(&self, ui: &dear_imgui_rs::Ui, cam: &Camera, rect: [f32; 4], by_game: bool) {
+        draw_marks(ui, rect, self.annotations(cam, [rect[2], rect[3]], by_game));
     }
 
     pub(crate) fn snapshot(&self, rgba: &mut [u8], size: [u32; 2], cam: &Camera) {
-        paint_marks(rgba, size, self.annotations(cam, size.map(|n| n as f32)));
+        paint_marks(rgba, size, self.annotations(cam, size.map(|n| n as f32), false));
     }
 }
 
@@ -1164,6 +1193,27 @@ mod tests {
     use agent_proto::live::Player as LivePlayer;
     use scenario_edit::Reference;
     use scenario_edit::geometry::Marker;
+
+    /// The game draws the scene's crosses, view frustums and recording
+    /// path from world marks, in the looks the 2D annotations give them.
+    #[test]
+    fn the_scene_marks_for_the_game_are_crosses_pyramids_and_a_path() {
+        let far = |y: f32, z: f32| [1.0, y, z];
+        let scene = Scene {
+            glyphs: vec![([0.0; 3], 0.25, false)],
+            frustums: vec![[[0.0; 3], far(1.0, 1.0), far(-1.0, 1.0), far(-1.0, -1.0), far(1.0, -1.0)]],
+            path: vec![[0.0; 3], [1.0, 0.0, 0.0], [2.0, 0.0, 0.0]],
+            ..Scene::default()
+        };
+        let mut marks = super::super::world_marks::Marks::default();
+        scene.world(&mut marks);
+        let geometry = marks.geometry();
+        let segments: usize = geometry.wires.iter().map(|g| g.segments.len()).sum();
+        assert_eq!(segments, 3 + 8 + 2, "a cross, a pyramid, two path pieces");
+        assert_eq!(geometry.fills.len(), 6, "the pyramid's faint far face");
+        assert!(geometry.wires.iter().any(|g| g.width == 2.0 && g.color[1] > 0.8), "the path is green and 2 wide");
+        assert!(geometry.check().is_ok());
+    }
 
     #[test]
     fn oversized_streamed_mesh_uses_the_pick_sphere_and_glyph_fallback() {

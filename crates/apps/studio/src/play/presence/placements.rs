@@ -13,7 +13,10 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
-use agent_proto::editor::{Mark, MarkGeometry, MarkPlacements, PlacementGeometry, PlacementWires};
+use agent_proto::editor::{
+    Mark, MarkGeometry, MarkPlacements, PLACEMENT_GROUPS_MAX, PLACEMENT_SEGMENTS_MAX, PLACEMENT_VERTICES_MAX,
+    PlacementGeometry, PlacementWires,
+};
 use scenario_edit::gameplay_view::Batches;
 
 /// Published geometry older than this is not what the panel still draws.
@@ -72,6 +75,33 @@ pub(crate) fn pack(batches: &Batches) -> PlacementGeometry {
             .collect(),
         glyphs: vertices(&batches.glyphs),
     }
+}
+
+/// `base` with `extras` after it (the overlays' marks,
+/// `viewport::world_marks`), within the counts the game accepts: what does
+/// not fit is left off the end of `extras`, whole triangles only.
+pub(crate) fn merge(base: &PlacementGeometry, extras: &PlacementGeometry) -> PlacementGeometry {
+    let mut out = base.clone();
+    for (list, more) in [(&mut out.fills, &extras.fills), (&mut out.glyphs, &extras.glyphs)] {
+        let room = PLACEMENT_VERTICES_MAX.saturating_sub(list.len()) / 3 * 3;
+        list.extend_from_slice(&more[..room.min(more.len() / 3 * 3)]);
+    }
+    let mut segments: usize = out.wires.iter().map(|g| g.segments.len()).sum();
+    for group in &extras.wires {
+        let left = PLACEMENT_SEGMENTS_MAX.saturating_sub(segments);
+        if out.wires.len() >= PLACEMENT_GROUPS_MAX || left == 0 {
+            break;
+        }
+        let take = group.segments.len().min(left);
+        segments += take;
+        out.wires.push(PlacementWires {
+            color: group.color,
+            alpha: group.alpha,
+            width: group.width,
+            segments: group.segments[..take].to_vec(),
+        });
+    }
+    out
 }
 
 /// The `editor.marks` entry for revision `rev`: with `geometry` it carries
@@ -173,6 +203,30 @@ mod tests {
         assert_eq!(geometry.glyphs.len(), 3);
         assert!(geometry.wires.is_empty());
         assert!(geometry.check().is_ok());
+    }
+
+    #[test]
+    fn extras_follow_the_base_and_stop_at_the_counts_the_game_accepts() {
+        let v = [0.0; 10];
+        let group = |n: usize| PlacementWires { color: [1.0; 3], alpha: 1.0, width: 1.0, segments: vec![[[0.0; 3]; 2]; n] };
+        let base = PlacementGeometry { fills: vec![v; 3], wires: vec![group(2)], glyphs: vec![v; 6] };
+        let extras = PlacementGeometry { fills: vec![v; 6], wires: vec![group(3)], glyphs: vec![v; 3] };
+        let merged = merge(&base, &extras);
+        assert_eq!((merged.fills.len(), merged.glyphs.len(), merged.wires.len()), (9, 9, 2));
+        assert!(merged.check().is_ok());
+        assert_eq!(merge(&base, &PlacementGeometry::default()), base);
+
+        // The base holds all but a triangle and a segment: the extras are cut
+        // to what is left.
+        let full = PlacementGeometry {
+            fills: vec![v; PLACEMENT_VERTICES_MAX - 3],
+            wires: vec![group(PLACEMENT_SEGMENTS_MAX - 1)],
+            glyphs: Vec::new(),
+        };
+        let merged = merge(&full, &extras);
+        assert_eq!(merged.fills.len(), PLACEMENT_VERTICES_MAX);
+        assert_eq!(merged.wires.iter().map(|g| g.segments.len()).sum::<usize>(), PLACEMENT_SEGMENTS_MAX);
+        assert!(merged.check().is_ok());
     }
 
     #[test]

@@ -58,10 +58,29 @@ fn marked(app: &App) -> Vec<(fx::Placed, f32)> {
     Vec::new()
 }
 
+/// The marked decals in world space, for the game to draw
+/// (`super::world_marks`): the square and the line along the facing of
+/// [`overlay`].
+pub(super) fn world(app: &App, marks: &mut super::world_marks::Marks) {
+    for (p, r) in marked(app) {
+        let n = p.normal();
+        let side = if n[2].abs() < 0.9 { [0.0, 0.0, 1.0] } else { [1.0, 0.0, 0.0] };
+        let u = normalize(cross(n, side));
+        let v = cross(n, u);
+        let at = |a: f32, b: f32| -> [f32; 3] {
+            std::array::from_fn(|i| p.position[i] + (u[i] * a + v[i] * b) * r)
+        };
+        let square = [at(-1.0, -1.0), at(1.0, -1.0), at(1.0, 1.0), at(-1.0, 1.0)];
+        marks.polyline(&square, true, theme::ACCENT, 2.0);
+        let tip: [f32; 3] = std::array::from_fn(|i| p.position[i] + n[i] * r.max(0.25));
+        marks.line(p.position, tip, theme::WARN, 1.5);
+    }
+}
+
 /// Draw the marked decals over the viewport image at `rect` (origin and
 /// size): a square of the decal's size across its facing, a line along
 /// the facing, and its index.
-pub(super) fn overlay(ui: &Ui, app: &App, cam: &Camera, rect: [f32; 4]) {
+pub(super) fn overlay(ui: &Ui, app: &App, cam: &Camera, rect: [f32; 4], by_game: bool) {
     let marked = marked(app);
     if marked.is_empty() {
         return;
@@ -86,12 +105,16 @@ pub(super) fn overlay(ui: &Ui, app: &App, cam: &Camera, rect: [f32; 4]) {
         let corners = [at(-1.0, -1.0), at(1.0, -1.0), at(1.0, 1.0), at(-1.0, 1.0)];
         for i in 0..4 {
             if let (Some(a), Some(b)) = (corners[i], corners[(i + 1) % 4]) {
-                dl.add_line(a, b, theme::ACCENT).thickness(2.0).build();
+                if !by_game {
+                    dl.add_line(a, b, theme::ACCENT).thickness(2.0).build();
+                }
             }
         }
         let tip: [f32; 3] = std::array::from_fn(|i| p.position[i] + n[i] * r.max(0.25));
         if let (Some(a), Some(b)) = (screen(p.position), screen(tip)) {
-            dl.add_line(a, b, theme::WARN).thickness(1.5).build();
+            if !by_game {
+                dl.add_line(a, b, theme::WARN).thickness(1.5).build();
+            }
             dl.add_text([a[0] + 6.0, a[1] - 16.0], theme::ACCENT, format!("decal {}", p.index));
         }
     }

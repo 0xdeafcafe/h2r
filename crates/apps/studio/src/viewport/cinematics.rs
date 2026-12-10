@@ -87,13 +87,65 @@ pub fn actors_at(app: &App) -> Vec<(String, Vec3, &'static str)> {
         .collect()
 }
 
-/// Draw the points over the viewport image at `rect` (origin and size).
-pub(super) fn overlay(ui: &Ui, app: &App, cam: &Camera, rect: [f32; 4]) {
+/// The cinematic's cameras in world space, for the game to draw
+/// (`super::world_marks`): each camera point a small frustum facing the
+/// way it looks, in the colour [`overlay`] gives its look line (the picked
+/// one white, one the path visits in the accent, the rest dim), the camera
+/// path between them, the playhead's camera as a longer green frustum,
+/// and the set piece's actors as diamonds. The names stay Studio's.
+pub(super) fn world(app: &App, marks: &mut super::world_marks::Marks) {
     let tool = &app.cinematics;
     if tool.hide_points {
         return;
     }
-    actors(ui, app, cam, rect);
+    for (_, position, _) in actors_at(app) {
+        marks.diamond(position, ACTOR_RADIUS, theme::WARN, 2.0);
+    }
+    let Some(level) = tool.level() else {
+        return;
+    };
+    if level.points.is_empty() {
+        return;
+    }
+    let visits = tool
+        .row()
+        .map(|r| path(&r.timeline, &level.points))
+        .unwrap_or_default();
+    let all = lines(&level.points, &visits);
+    for [a, b] in &all.path {
+        marks.line(*a, *b, theme::ACCENT, 2.0);
+    }
+    for (i, p) in level.points.iter().enumerate() {
+        let picked = tool.point == Some(i);
+        let colour = if picked {
+            theme::TEXT
+        } else if visits.contains(&i) {
+            theme::ACCENT
+        } else {
+            theme::DIM
+        };
+        marks.camera(p.position, p.orientation, LOOK, colour, if picked { 2.0 } else { 1.0 });
+        marks.dot(p.position, if picked { 0.06 } else { 0.04 }, colour);
+    }
+    if let Some(Placed {
+        position,
+        orientation,
+    }) = tool.camera()
+    {
+        marks.camera(position, orientation, LOOK * 2.0, theme::OK, 2.0);
+    }
+}
+
+/// How far an actor's diamond reaches, world units.
+const ACTOR_RADIUS: f32 = 0.2;
+
+/// Draw the points over the viewport image at `rect` (origin and size).
+pub(super) fn overlay(ui: &Ui, app: &App, cam: &Camera, rect: [f32; 4], by_game: bool) {
+    let tool = &app.cinematics;
+    if tool.hide_points {
+        return;
+    }
+    actors(ui, app, cam, rect, by_game);
     let Some(level) = tool.level() else {
         return;
     };
@@ -116,7 +168,7 @@ pub(super) fn overlay(ui: &Ui, app: &App, cam: &Camera, rect: [f32; 4]) {
         [rect[0] + rect[2], rect[1] + rect[3]],
         true,
     );
-    for [a, b] in &all.path {
+    for [a, b] in all.path.iter().filter(|_| !by_game) {
         if let (Some(a), Some(b)) = (screen(*a), screen(*b)) {
             dl.add_line(a, b, theme::ACCENT).thickness(2.0).build();
         }
@@ -133,15 +185,17 @@ pub(super) fn overlay(ui: &Ui, app: &App, cam: &Camera, rect: [f32; 4]) {
         } else {
             theme::DIM
         };
-        if let Some(b) = screen(*b) {
+        if let Some(b) = screen(*b).filter(|_| !by_game) {
             dl.add_line(a, b, colour)
                 .thickness(if picked { 2.0 } else { 1.0 })
                 .build();
         }
         let r = if picked { 5.0 } else { 3.5 };
-        dl.add_rect([a[0] - r, a[1] - r], [a[0] + r, a[1] + r], colour)
-            .filled(true)
-            .build();
+        if !by_game {
+            dl.add_rect([a[0] - r, a[1] - r], [a[0] + r, a[1] + r], colour)
+                .filled(true)
+                .build();
+        }
         if picked || visits.contains(&i) {
             dl.add_text([a[0] + 8.0, a[1] - 7.0], colour, &p.name);
         }
@@ -153,7 +207,9 @@ pub(super) fn overlay(ui: &Ui, app: &App, cam: &Camera, rect: [f32; 4]) {
     {
         let forward = geometry::rotation(orientation)[0];
         let tip = geometry::add(position, geometry::scale(forward, LOOK * 2.0));
-        if let (Some(a), Some(b)) = (screen(position), screen(tip)) {
+        if let (Some(a), Some(b)) = (screen(position), screen(tip))
+            && !by_game
+        {
             dl.add_line(a, b, theme::OK).thickness(2.0).build();
             dl.add_rect(
                 [a[0] - 4.0, a[1] - 4.0],
@@ -166,7 +222,7 @@ pub(super) fn overlay(ui: &Ui, app: &App, cam: &Camera, rect: [f32; 4]) {
 }
 
 /// The set piece's actors at the playhead, as diamonds with their names.
-fn actors(ui: &Ui, app: &App, cam: &Camera, rect: [f32; 4]) {
+fn actors(ui: &Ui, app: &App, cam: &Camera, rect: [f32; 4], by_game: bool) {
     let stand = actors_at(app);
     if stand.is_empty() {
         return;
@@ -185,7 +241,7 @@ fn actors(ui: &Ui, app: &App, cam: &Camera, rect: [f32; 4]) {
         let p = [rect[0] + x * rect[2], rect[1] + y * rect[3]];
         let r = 5.0;
         let corners = [[p[0], p[1] - r], [p[0] + r, p[1]], [p[0], p[1] + r], [p[0] - r, p[1]]];
-        for (a, b) in corners.iter().zip(corners.iter().cycle().skip(1)) {
+        for (a, b) in corners.iter().zip(corners.iter().cycle().skip(1)).filter(|_| !by_game) {
             dl.add_line(*a, *b, theme::WARN).thickness(2.0).build();
         }
         dl.add_text([p[0] + 8.0, p[1] - 7.0], theme::WARN, format!("{name} ({at})"));

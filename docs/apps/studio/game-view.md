@@ -775,17 +775,65 @@ the editor camera and its lens, 70 degrees by default, `view.camera
 |---|---|---|
 | Placement markers and volumes (spawns, netgame flags, objects' glyphs, trigger and kill volumes) | the game, as an `editor.marks` entry ([The placements' markers are the game's](#the-placements-markers-are-the-games)). Only where the game does not (no paired game, an older game, a host without a window) the Draft's gameplay batches for the picture's camera (`Projected::batches`), projected to screen triangles and lines on the CPU and drawn through the draw list (`picture_marks::project_batches`): the same marks, clusters and counts as Studio's own frame | the game's: depth-tested against the scene, wires faded behind it. The fallback: a glyph whose centre, a fill's corners and a 12-point piece of wire the level stands in front of are left out (`picture_depth::Depth`) |
 | Placement captions | the Draft's (`mirror::label_sources`), made on the CPU (`viewport::picture_marks`): the selection's, map annotations' and the one under the pointer only, unless the View menu asks for all labels (`mirror::update_picture_labels`) | hidden where the level stands in front of the placement (`picture_depth::Depth`) |
-| The layer overlays: the live link's players and paths, cinematics, decals, readiness, spots, encounters, game setup, the place tools | with the picture's camera (`ViewportView::draw`) | none: over the picture |
-| Block-out's grid and the built structure's edges | `blockout::overlay`, line pairs through the draw list | none: over the picture |
+| The layer overlays' marks that stand at a place: the Live layer's crosses (sound scenery and other objects with no model), links, view frustums and recording path; the cinematic cameras, path and actors; decals; readiness findings; Bot spots; encounters; Firefight and Siege; the place tools' area, points and arc | the game, in the placements' entry ([The overlays' marks are the game's](#the-overlays-marks-are-the-games)). Only where the game does not, each overlay's own draw-list code with the picture's camera (`ViewportView::draw`) | the game's: depth-tested against the scene. The fallback: none, over the picture |
+| The overlays' captions, handles and screen-space shapes: names, chips, bars over a player, the players' aim lines, the plan sketch's picture, the face handles, the landing marker and apex handle, the box a pointer drags | each overlay (`ViewportView::draw`), with the picture's camera | none: over the picture |
+| Block-out's grid, the built structure's edges, gauges, cuts, brushes and plan lines | the game, in the placements' entry; `blockout::overlay` draws them only as the fallback | the game's |
 | The gizmo of a placement or a trigger volume | the game, as an `editor.marks` entry ([The gizmo is the game's](#the-gizmo-is-the-games)); `ViewportView::gizmo` draws it itself only where the game does not (no paired game, an older game, a host without a window) | over everything |
 | The gizmo of the camera point, an encounter's spawn, the area handles, the whole-BSP and Edit-mode gizmos | `ViewportView::gizmo` and the tools' own overlays | over everything |
 | The selection's bracket and label | `ViewportView::selection_widget` | over everything |
-| Edit mode's wire | `ViewportView::mesh_overlay` | as drawn |
+| Edit mode's wire, selection, normals and the area outlines | the game, in the placements' entry; `ViewportView::mesh_overlay` and `area_overlay` draw them only as the fallback (the area's outline is its bounding box in the game, its screen-space hull in the fallback) | the game's |
 
 The fallback's markers and volumes are made again only when the camera, the
 picture's size or the placements change (`PictureMarks::refresh`), and
 cost no GPU resource: the draw list takes them as points. `WorldView::overlays`
 is true for Render and Edit alike.
+
+### The overlays' marks are the game's
+
+Every overlay mark that stands at a place in the level has a world form in
+the placements' vertex format (`viewport/world_marks.rs`: `Marks`, with
+`line`, `ring`, `dot`, `diamond`, `cross`, `pyramid`, `camera`, `wire_box` and
+`aabb`). Each overlay module has a `world` function beside its `overlay`;
+`world_marks::collect` runs them all and packs the result once per frame.
+`PictureMarks::set_extras` keeps the packed marks, and when they differ from
+the last ones the placements' entry gets a new revision and the merged
+geometry (`placements::merge`: the placements' geometry, then the overlays',
+cut to the counts the game accepts). A camera move changes nothing in them.
+The live scene's part is made again only when `SceneCache` says the scene
+changed.
+
+How each draws in the game's frame:
+
+| Overlay | In the game |
+|---|---|
+| Live layer | an object with no model (sound scenery) a three-axis cross, accent when selected, dim otherwise; a placement's link to its live object a line; a game view's frustum a pyramid with a faint far face; a recording's path a line |
+| Cinematics | each camera point a small frustum (the look line is its axis, 60 degrees, 16:9, with a tick over the top edge so a roll reads) and a dot, the picked one white, the visited ones accent, the rest dim; the path accent lines; the playhead camera a longer green frustum; set-piece actors diamonds |
+| Decals | the square across the facing and the facing line |
+| Readiness | a dot for each finding in its kind's colour, the picked one larger with a ring |
+| Bot spots | the posts, strips and lips. The 70-unit reach of the 2D version belongs to the camera and is not in the marks; the game's depth hides what the level covers |
+| Encounters | the hulls and positions, the order's lines and rings, spawns as dots with their facing line, the checks' rings, the live actors |
+| Firefight, Siege | drops and sites rings, defend points and spawns dots in their team's colour, crates boxes, gates posts; a phase that is not shown is faint |
+| Place tools | the scatter's area outline, a dot and facing line for each point, the launcher's arc (red from where it hits the level) and its blocked ring |
+| Block-out | the grid at its finest spacing (the Draft thins it with distance; a camera is not in the marks), creases, gauges, the plan layer's lines, cuts, picked brush and group, the brushes a drag makes |
+| Areas | the selected, hovered and previewed area as the box round it |
+| Edit mode | the wire, dots, selected vertices, edges and faces, normals, seal edges, snipped instances and the copy's ghost |
+
+Studio still draws, over the picture and with the camera, what is text or
+a pointer's handle: the names and behaviours (cinematic points, actors,
+encounters' squads and actors, Firefight and Siege captions), readiness'
+picked-finding line, the block-out's gauge labels, plan labels, face handles
+and sketch picture, the plan tool's handles, the place tools' landing marker
+and apex handle and chips, the players' aim lines, names and bars, Edit
+mode's box drag, hint and label, and the area chips. While the game draws the
+marks (`Published::drawn_by_game`) each overlay's `overlay` takes `by_game` and
+skips only its lines, rings, dots and fills; the Game panel's spots layer
+(`picture_spots`) is a picture of its own and stays 2D.
+
+Everything above rides in the placements' entry, so it is sent only while the
+placements are (a paired game on this level, the Selection overlay on). An
+overlay mark that changes often (a game view's frustum while the Spartan
+moves, the block-out's gauges under the pointer, Edit mode's drag) sends the
+whole geometry again each time it changes.
 
 ### The placements' markers are the game's
 

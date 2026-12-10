@@ -19,10 +19,29 @@ pub fn shown(app: &App) -> bool {
     app.layers.visible(LayerId::BotSpots) && app.session.bot_nav().is_some()
 }
 
+/// The spots' posts, strips and lips in world space, for the game to draw
+/// (`super::world_marks`). They carry no distance limit ([`REACH`]
+/// belongs to the camera): the game's depth test hides what the level
+/// covers.
+pub(super) fn world(app: &App, marks: &mut super::world_marks::Marks) {
+    if !shown(app) {
+        return;
+    }
+    let Some(bots) = app.session.bot_nav() else { return };
+    let selected = match app.session.selected_nav() {
+        Some(NavPick::Spot(i)) => Some(i),
+        _ => None,
+    };
+    for pair in super::nav::spot_lines(bots, selected).chunks_exact(2) {
+        let [r, g, b] = pair[0].color;
+        marks.line(pair[0].position, pair[1].position, [r, g, b, 0.9], 2.0);
+    }
+}
+
 /// Draw the spots over the picture at `rect` (origin and size) seen from
 /// `cam`.
-pub(super) fn overlay(ui: &Ui, app: &App, cam: &Camera, rect: [f32; 4]) {
-    if !shown(app) {
+pub(super) fn overlay(ui: &Ui, app: &App, cam: &Camera, rect: [f32; 4], by_game: bool) {
+    if !shown(app) || by_game {
         return;
     }
     let Some(bots) = app.session.bot_nav() else { return };

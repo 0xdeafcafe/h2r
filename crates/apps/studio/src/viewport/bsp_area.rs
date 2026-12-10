@@ -49,6 +49,37 @@ fn screen_points(g: &AreaGeom, camera: &Camera, aspect: f32, origin: [f32; 2], s
         .collect()
 }
 
+/// The selected and the hovered area, and the collision box the tool would
+/// add, in world space for the game to draw (`super::world_marks`): each
+/// area as the box round it, in its kind's colours and the widths
+/// [`ViewportView::area_overlay`] outlines it with (that one is the
+/// screen-space hull of the area, which has no place in the world).
+pub(super) fn world(app: &App, frame: usize, marks: &mut super::world_marks::Marks) {
+    if app.areas.mode != AreaMode::Geometry && !bsp_tab(app) {
+        return;
+    }
+    let mut outline = |t: Target, colour: [f32; 4], width: f32| {
+        if let Some(g) = app.areas.geom(t) {
+            marks.aabb(g.min, g.max, colour, width);
+        }
+    };
+    if let Some(t) = app.areas.selected {
+        let kind = app.geometry_kind(t);
+        if let Some(second) = kind.second_outline() {
+            outline(t, second, 5.0);
+        }
+        outline(t, kind.outline(), 2.5);
+    }
+    let hover = app.areas.hover.or(app.areas.list_hover_at(frame));
+    if let Some(t) = hover.filter(|t| Some(*t) != app.areas.selected) {
+        let [r, g, b, a] = app.geometry_kind(t).outline();
+        outline(t, [r, g, b, a * HOVER_ALPHA], if app.areas.hover.is_some() { 1.0 } else { 2.0 });
+    }
+    if let Some((lo, hi)) = app.areas.box_preview_at(frame) {
+        marks.aabb(lo, hi, crate::theme::geo::COLLISION, 2.0);
+    }
+}
+
 impl ViewportView {
     /// One frame of the pointer in the geometry mode with nothing open:
     /// the area under it becomes the hover, and a press selects it (and
@@ -77,7 +108,7 @@ impl ViewportView {
     }
 
     /// The hovered and selected areas over the picture drawn by `camera`.
-    pub(crate) fn area_overlay(&self, ui: &Ui, app: &App, camera: &Camera, origin: [f32; 2], size: [f32; 2]) {
+    pub(crate) fn area_overlay(&self, ui: &Ui, app: &App, camera: &Camera, origin: [f32; 2], size: [f32; 2], by_game: bool) {
         if app.areas.mode != AreaMode::Geometry && !bsp_tab(app) {
             return;
         }
@@ -85,6 +116,10 @@ impl ViewportView {
         let list = ui.get_window_draw_list();
         let _clip = list.push_clip_rect(origin, [origin[0] + size[0], origin[1] + size[1]], true);
         let outline = |t: Target, colour: [f32; 4], width: f32| {
+            // The game draws it (`world`).
+            if by_game {
+                return;
+            }
             let Some(g) = app.areas.geom(t) else {
                 return;
             };
@@ -128,7 +163,7 @@ impl ViewportView {
             outline(t, [r, g, b, a * HOVER_ALPHA], if app.areas.hover.is_some() { 1.0 } else { 2.0 });
         }
         // The collision box its tool would add, while the tool is hovered.
-        if let Some((lo, hi)) = app.areas.box_preview_at(now) {
+        if let Some((lo, hi)) = app.areas.box_preview_at(now).filter(|_| !by_game) {
             let corner = |i: usize| -> Option<[f32; 2]> {
                 let p = std::array::from_fn(|k| if (i >> k) & 1 == 1 { hi[k] } else { lo[k] });
                 camera.project(p, aspect).map(|s| [origin[0] + s[0] * size[0], origin[1] + s[1] * size[1]])
