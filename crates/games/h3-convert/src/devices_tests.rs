@@ -120,12 +120,13 @@ fn a_device_is_written_only_as_its_own_group() {
 #[test]
 fn an_object_root_without_device_data_still_has_the_whole_halo_3_root() {
     let (hlmt, mode) = ids();
-    for (group, len, ty) in [(b"mach", 0x178, MACHINE_TYPE), (b"ctrl", 0x148, CONTROL_TYPE)] {
+    // The device extension sits at the retail end; a machine's water area follows it.
+    for (group, len, sig, ty) in [(b"mach", 0x178, 0x134, MACHINE_TYPE), (b"ctrl", 0x148, 0x140, CONTROL_TYPE)] {
         let root = object_root(group, &header(ty as u16), hlmt, mode).unwrap();
         assert_eq!(root.bytes.len(), len, "{}", FourCC(*group));
         assert_eq!(u16_at(&root.bytes, 0), ty as u16);
-        assert_eq!(u32_at(&root.bytes, len - 8), EXTENSION_SIGNATURE);
-        assert_eq!(u32_at(&root.bytes, len - 4), 0, "the extension at its defaults");
+        assert_eq!(u32_at(&root.bytes, sig), EXTENSION_SIGNATURE);
+        assert_eq!(u32_at(&root.bytes, sig + 4), 0, "the extension at its defaults");
     }
 }
 
