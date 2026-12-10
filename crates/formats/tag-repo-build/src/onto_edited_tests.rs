@@ -260,10 +260,10 @@ fn swapped_references_point_at_added_tags_and_lossy_tags_stay_the_disc_bytes() {
     assert_eq!(word(&weapon, 4), out.find(MATG, "globals\\globals").unwrap().0);
 }
 
-/// A tag the edit adds that the store holds with losses is refused by name,
-/// not built from what the store kept.
+/// A tag the edit adds that lists losses (a converted tag's sort at build)
+/// is added as a fresh build adds it; one in a BSP region is refused.
 #[test]
-fn an_added_tag_held_with_losses_is_refused_by_name() {
+fn an_added_tag_with_losses_is_added_and_a_bsp_region_one_is_refused() {
     let disc = retail();
     let mut plain = read_all(&disc);
     let globals = key(MATG, "globals\\globals");
@@ -287,6 +287,16 @@ fn an_added_tag_held_with_losses_is_refused_by_name() {
     }
     let schema = Schema::parse(SCHEMA).unwrap();
     let roots = [globals, key(SCNR, "levels\\t\\t")];
+    let retail_map = Map::from_reader(Cursor::new(disc.clone())).unwrap();
+    let (set, done) =
+        build::onto_edited(&schema, retail_map, &mut plain, &mut edited, &roots).unwrap();
+    assert_eq!(done.onto.added, [extra.clone()]);
+    assert!(set.find(THNG, "things\\new").is_some());
+    set.build().unwrap();
+    // A BSP-region tag is still refused by name.
+    for t in edited.tags.iter_mut().filter(|t| t.key == extra) {
+        tree_mut(t).region = Region::Bsp;
+    }
     let retail_map = Map::from_reader(Cursor::new(disc)).unwrap();
     let err = build::onto_edited(&schema, retail_map, &mut plain, &mut edited, &roots)
         .unwrap_err()
