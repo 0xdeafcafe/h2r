@@ -16,7 +16,7 @@ pub const fn area(kind: ObjectKind) -> Option<u32> {
     match kind {
         ObjectKind::Biped => Some(0x360),
         ObjectKind::Crate => Some(0xc4),
-        ObjectKind::Vehicle => None,
+        ObjectKind::Vehicle | ObjectKind::Item | ObjectKind::Scenery => None,
     }
 }
 

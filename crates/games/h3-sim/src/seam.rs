@@ -119,6 +119,8 @@ impl FloaterSource for Halo3Floats {
         match kind {
             ObjectKind::Vehicle => crate::vehicle::Extension::read(TagFormat::Halo3, def.word).and_then(|e| e.floater()),
             ObjectKind::Biped | ObjectKind::Crate => crate::water::floater(kind, def.word),
+            // Not in this source's kinds: the water phase never asks.
+            ObjectKind::Item | ObjectKind::Scenery => None,
         }
     }
 }
