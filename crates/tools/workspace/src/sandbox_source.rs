@@ -166,6 +166,10 @@ pub struct SandboxSource<S> {
     elite_model: Option<(TagKey, Vitality)>,
     elite_camera: Option<(TagKey, CameraHeights)>,
     /// The role ladder's steps for the target ([`crate::facets::resolve`]).
+    /// The tag the player numbers go in when the level's globals cannot
+    /// grow ([`Self::player_numbers_apart`]); `None` puts them in the
+    /// globals.
+    numbers_apart: Option<TagKey>,
     steps: Vec<Step>,
 }
 
@@ -208,6 +212,7 @@ impl<S: TagSource> SandboxSource<S> {
             elite_model: None,
             elite_camera: None,
             steps: Vec::new(),
+            numbers_apart: None,
         };
         source.resolve_elite()?;
         source.resolve_facets()?;
@@ -228,6 +233,34 @@ impl<S: TagSource> SandboxSource<S> {
     /// The role ladder's steps for the target, every subject's.
     pub fn steps(&self) -> &[Step] {
         &self.steps
+    }
+
+    /// Puts the player numbers (the player globals sheet's extension) in a
+    /// tag of their own instead of the level's globals, and returns its key
+    /// for the build's roots; `None` when the target has no player globals
+    /// sheet. A retail level's globals stay at the first metadata address,
+    /// where Halo 2 finds them, and cannot grow there (their root is
+    /// `0x284` bytes, the extension ends at `0x304`); the game finds the
+    /// numbers by the tag's Halo 3 format (`sim_bridge::tag_store::h3_globals`).
+    /// The tag is the level's globals, swapped as for the level, with the
+    /// extension copied in: every tag it names the globals name already.
+    pub fn player_numbers_apart(&mut self) -> Option<TagKey> {
+        self.resolved.get(&self.target).and_then(|s| s.player_globals.clone())?;
+        let key = TagKey::new(FourCC(*b"matg"), NUMBERS_APART.to_owned());
+        self.numbers_apart = Some(key.clone());
+        Some(key)
+    }
+
+    /// The tag [`Self::player_numbers_apart`] names.
+    fn numbers_apart_tag(&mut self, key: &TagKey) -> Result<Option<LooseTag>> {
+        let globals = self.globals.clone();
+        let Some(mut tag) = self.read(&globals)? else {
+            return Ok(None);
+        };
+        tag.key = key.clone();
+        let tag = self.copy_numbers(tag)?;
+        self.done.insert(key.clone(), tag.clone());
+        Ok(Some(tag))
     }
 
     /// Writes each fill of `tag`'s object, by its facet's writer.
@@ -989,7 +1022,15 @@ impl<S: TagSource> SandboxSource<S> {
     /// player information and the biped movement table a registered movement
     /// step reads) copied in, the globals taking the sheet's format
     /// ([`sheets::copy_extension`]). A sheet the store lacks is an error.
-    fn player_numbers(&mut self, mut tag: LooseTag) -> Result<LooseTag> {
+    fn player_numbers(&mut self, tag: LooseTag) -> Result<LooseTag> {
+        if self.numbers_apart.is_some() {
+            return Ok(tag);
+        }
+        self.copy_numbers(tag)
+    }
+
+    /// `tag` (a globals) with the player globals sheet's extension copied in.
+    fn copy_numbers(&mut self, mut tag: LooseTag) -> Result<LooseTag> {
         let Some(key) = self.resolved.get(&self.target).and_then(|s| s.player_globals.clone()) else {
             return Ok(tag);
         };
@@ -1357,14 +1398,23 @@ fn set_variant(p: &mut Record, variant: &str) -> std::result::Result<(), String>
     }
 }
 
+/// The path of the tag the player numbers go in when the level's globals
+/// cannot grow ([`SandboxSource::player_numbers_apart`]).
+pub const NUMBERS_APART: &str = "globals\\halo3_player_numbers";
+
 impl<S: TagSource> TagSource for SandboxSource<S> {
     fn keys(&self) -> Vec<TagKey> {
-        self.inner.keys()
+        let mut keys = self.inner.keys();
+        keys.extend(self.numbers_apart.clone());
+        keys
     }
 
     fn read(&mut self, key: &TagKey) -> Result<Option<LooseTag>> {
         if let Some(t) = self.done.get(key) {
             return Ok(Some(t.clone()));
+        }
+        if self.numbers_apart.as_ref() == Some(key) {
+            return self.numbers_apart_tag(key);
         }
         let Some(tag) = self.inner.read(key)? else {
             return Ok(None);
