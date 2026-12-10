@@ -76,6 +76,17 @@ and bit 15 (the open and close animation state) is never set, because Halo 1
 has no such state. The engine's enter-seat checks, who fires, bit 15 and the
 tests: [reference](notes/2026-12-05-rebuild-vehicles-reference.md#seats).
 
+Halo 1's warthog seats (V: PC `mp_warthog`): driver `0x14` (driver, third
+person camera), passenger `0x60`, gunner `0x198` (gunner, third person camera,
+first person camera slaved to the gun). Only the gunner seat fires the
+vehicle's gun; the driver's seat holds neither bit 3 nor bit 18. The chase
+camera follows from bit 4: Halo 2 installs its following camera for a rider
+whose seat holds it (E: `classify_seat`, `0x00155810`), and takes the focus
+from the vehicle's centre for a driver seat (bits 2 and 4). A converted seat
+that leaves Halo 1 data to a default says so once in the conversion report
+(`rebuild::seat_gaps`): a marker the model lacks, a third-person seat with no
+camera track of its own, and weapons no gunner seat fires.
+
 #### Look rates (`+0x44..+0x5c`)
 
 A seated player's look turns at the seat's rate, not the player's, when

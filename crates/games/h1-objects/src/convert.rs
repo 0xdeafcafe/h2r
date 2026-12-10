@@ -2938,6 +2938,8 @@ impl<'a> Converter<'a> {
             tracks += 1;
         }
         let weapons = self.unit_weapons(b, &mut rep)?;
+        rep.no_home
+            .extend(crate::rebuild::seat_gaps(&tag.name, &u.seats, &seats, weapons.len()));
         let mut references = Vec::new();
         for (path, at) in [("suspension_sound", 0x3b0), ("crash_sound", 0x3c0),
                            ("foot_ref_294", 0x3d0), ("special_effect", 0x3e0),

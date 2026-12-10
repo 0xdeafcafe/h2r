@@ -862,6 +862,50 @@ pub fn seat_names(seat: &h1::Seat, markers: &[String]) -> SeatNames {
     }
 }
 
+/// Halo 1 seat flag bit 4, "third person camera": Halo 2 installs its
+/// following (chase) camera for a rider whose seat holds the same bit
+/// (E: `classify_seat`, `0x00155810`, answers bit 4 unless bit 6 is set and
+/// a table test passes), and a camera focus on the vehicle's centre for a
+/// driver seat (bits 2 and 4, `0x00187295`).
+pub const SEAT_THIRD_PERSON: u32 = 1 << 4;
+
+/// What a Halo 1 vehicle's seats leave to Halo 2's defaults or to nothing,
+/// one line each, for the report's "no home" list (a gap logs once, never
+/// silently): a marker the seat names that the converted model lacks (the
+/// seat then reads the object's origin, [`seat_names`]); a third-person
+/// seat holding no camera track of its own (it takes the unit's, else
+/// Halo 1's default unit track); and weapons no seat fires (Halo 1's
+/// weapon fires only from a seat holding the gunner bit,
+/// [`SEAT_GUNNER`]).
+pub fn seat_gaps(vehicle: &str, seats: &[h1::Seat], names: &[SeatNames], weapons: usize) -> Vec<String> {
+    let mut out = Vec::new();
+    for (i, (s, n)) in seats.iter().zip(names).enumerate() {
+        for (what, wanted, got) in [
+            ("seat marker", &s.marker, &n.marker),
+            ("camera marker", &s.camera_marker, &n.camera_marker),
+        ] {
+            if !wanted.is_empty() && got.is_empty() {
+                out.push(format!(
+                    "vehi {vehicle}: seat {i} ({}): the {what} {wanted:?} is not on the model; the seat reads the object's origin",
+                    s.label
+                ));
+            }
+        }
+        if s.flags & SEAT_THIRD_PERSON != 0 && s.camera_tracks.is_empty() {
+            out.push(format!(
+                "vehi {vehicle}: seat {i} ({}): third-person camera with no track of its own; the unit's, else Halo 1's default unit track",
+                s.label
+            ));
+        }
+    }
+    if weapons > 0 && !seats.iter().any(|s| s.flags & SEAT_GUNNER != 0) {
+        out.push(format!(
+            "vehi {vehicle}: {weapons} weapons and no seat with the gunner bit: nobody fires them, as in Halo 1"
+        ));
+    }
+    out
+}
+
 /// `vehi +0x268`, the engine gears. A type 0 or 1 vehicle holds two
 /// coasting records: Halo 2's update, which runs a Halo 1 vehicle whose
 /// type control is a named gap (docs/games/h1/physics.md, "Which
