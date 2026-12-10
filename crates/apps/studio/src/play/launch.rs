@@ -15,6 +15,10 @@
 //! editor holds, edits included, without saving a package or touching the
 //! data root's `active.toml`.
 
+
+/// How often the editor game presents (`graphics.fps`): a 120 Hz display's
+/// rate, so the World's picture keeps up with Studio's window.
+pub const EDITOR_FPS: u32 = 120;
 use std::path::{Path, PathBuf};
 
 use agent_proto::discover::is_socket;
@@ -447,6 +451,11 @@ impl Launch {
             // this run has, for this run only: nothing is saved.
             let rebuild = if self.live_only { "off" } else { "on" };
             args.extend(["--set".to_owned(), format!("lighting.background_rebuild={rebuild}")]);
+            // The World is the game's picture: the game presents at the
+            // window's rate, not the player's Frame Rate setting (30 by
+            // default, the game's own), so a camera move in the World is as
+            // smooth as Studio's own drawing. For this run only.
+            args.extend(["--set".to_owned(), format!("graphics.fps={EDITOR_FPS}")]);
             args.push("--editor".to_owned());
             // The light engine (docs/apps/studio/game-view.md, "The one
             // session"): the tool reads the picture and the meters, so no
@@ -977,6 +986,8 @@ mod tests {
         assert_eq!(pinned(&live).as_deref(), Some("lighting.background_rebuild=off"), "the toggle on pins it off");
         assert!(!l.command().1.contains(&"--editor-live-only".to_owned()));
         assert_eq!(pinned(&l).as_deref(), Some("lighting.background_rebuild=on"), "the toggle off pins it on, so Dynamic bakes");
+        let fps = l.command().1.iter().find(|a| a.starts_with("graphics.fps=")).cloned();
+        assert_eq!(fps.as_deref(), Some("graphics.fps=120"), "the editor game presents at the window's rate");
         // The "Game audio" setting leaves `--no-audio` off.
         let loud = Launch { audio: true, ..l.clone() };
         assert!(!loud.command().1.contains(&"--no-audio".to_owned()));

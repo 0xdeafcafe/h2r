@@ -159,6 +159,7 @@ impl App {
     /// set is read again.
     pub fn packages_changed(&self) {
         self.package_sets.changed();
+        *self.edit_target_seen.lock().unwrap_or_else(|e| e.into_inner()) = None;
     }
 }
 
