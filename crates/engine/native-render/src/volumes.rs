@@ -1102,7 +1102,9 @@ mod tests {
         let t = crate::atmosphere::SkyTint { repaint: 0.5, floor: [0.1, 0.2, 0.3], ..crate::atmosphere::SkyTint::NONE };
         let b = apply_block(&g, 1000.0, [0.0, 0.0, 1280.0, 720.0], None, 5, Some(&t));
         assert_eq!((b.sky[8], b.sky[9]), ([0.1, 0.2, 0.3, 1.0], [1.0, 0.0, 0.0, 0.5]));
-        assert_eq!((b.sky[0], b.sky[7]), ([1.0, 1.0, 1.0, 0.0], [1.0, 1.0, 1.0, 0.0]));
+        // Row 0's w is the painted dome's share (`SkyTint::dome`): whole
+        // with the 3D sky off.
+        assert_eq!((b.sky[0], b.sky[7]), ([1.0, 1.0, 1.0, 1.0], [1.0, 1.0, 1.0, 0.0]));
     }
 
     #[test]
