@@ -99,6 +99,10 @@ pub struct Part {
     /// fixed reach cut it. A ring's, half-widths from its middle
     /// ([`ring_reach`]).
     pub margin: f32,
+    /// What the survey reads of the part (`sky3d::bodies_from_survey`):
+    /// kept so a game with no saved environment reads its own bodies
+    /// ([`surveyed`]).
+    pub survey: SurveyPart,
 }
 
 /// The part whose shader is `shader`, from its `picture` and `look`: `Err`
@@ -126,7 +130,7 @@ pub fn part(shader: &str, picture: &Picture<'_>, look: Look) -> Result<Part, Str
         card_reach(&body, &directions)
     };
     let (big, bw, bh) = upscale(&picture.rgba[..(w * h * 4) as usize], w, h);
-    Ok(Part { frame: body, triangles, levels: chain(big, bw, bh), size: (bw, bh), look, margin })
+    Ok(Part { frame: body, triangles, levels: chain(big, bw, bh), size: (bw, bh), look, margin, survey })
 }
 
 /// How far sphere `body`'s card reaches ([`Part::margin`]): its farthest
@@ -458,9 +462,27 @@ fn leaf(shader: &str) -> String {
     shader.rsplit(['\\', '/']).next().unwrap_or(shader).to_ascii_lowercase()
 }
 
+/// The survey of the sky loaded last, part by part ([`begin_survey`],
+/// [`offer`]).
+static SURVEYED: Mutex<Vec<SurveyPart>> = Mutex::new(Vec::new());
+
+/// Starts the survey of a sky being loaded: the parts it offers next are
+/// its survey ([`surveyed`]), the last sky's are dropped.
+pub fn begin_survey() {
+    SURVEYED.lock().unwrap_or_else(|e| e.into_inner()).clear();
+}
+
+/// What the survey reads of the sky loaded last: each part offered since
+/// [`begin_survey`], for `sky3d::bodies_from_survey` (the agent's
+/// `render.environment {bodies: "survey"}`).
+pub fn surveyed() -> Vec<SurveyPart> {
+    SURVEYED.lock().unwrap_or_else(|e| e.into_inner()).clone()
+}
+
 /// Offers the part whose shader is `shader` (the sky's load reads it,
 /// [`part`]); a body whose `source` names it wears it.
 pub fn offer(shader: &str, part: Part) {
+    SURVEYED.lock().unwrap_or_else(|e| e.into_inner()).push(part.survey.clone());
     let key = leaf(shader);
     let mut all = PARTS.lock().unwrap_or_else(|e| e.into_inner());
     all.retain(|(k, _)| *k != key);
@@ -836,8 +858,11 @@ mod tests {
             size: (1, 1),
             look: Look::default(),
             margin: SPHERE_MARGIN,
+            survey: SurveyPart { shader: r"skies\x\shaders\Wear_Test_Planet".into(), ..SurveyPart::default() },
         };
+        begin_survey();
         offer(r"skies\x\shaders\Wear_Test_Planet", planet.clone());
+        assert_eq!(surveyed(), [planet.survey.clone()], "the sky being loaded's survey holds each part offered");
         assert_eq!(part_of("skies/other/wear_test_planet").as_deref(), Some(&planet), "by the name's last segment, case aside");
         let worn = worn_of(&[(BodyKind::Planet, Some("wear_test_planet".into())), (BodyKind::Ring, Some("wear_test_planet".into()))]);
         assert!(worn.parts[0].is_some() && worn.parts[1].is_none(), "a planet's part is no ring's");
