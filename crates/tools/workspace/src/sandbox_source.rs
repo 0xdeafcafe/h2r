@@ -78,6 +78,44 @@ const WEAPON_PROMPTS: [&str; 10] = [
     "switch_to_from_ai_message",
 ];
 
+/// `vehi`'s seats block (`+0x1c8`), a seat's entry prompt (`+0x84`) and
+/// flags (`+0x0`), and the vehicle's flip prompt (`+0x21c`).
+const VEHICLE_SEATS: &str = "seats";
+const SEAT_PROMPT: &str = "enter_seat_string";
+const VEHICLE_FLIP: &str = "flip_message";
+
+/// What a seat is for: its flags' driver bit (2), gunner bit (3), else a
+/// passenger's.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+enum SeatKind {
+    Driver,
+    Gunner,
+    Passenger,
+}
+
+fn seat_kind(seat: &Record) -> SeatKind {
+    let flags = seat
+        .bytes("flags", 4)
+        .and_then(|b| <[u8; 4]>::try_from(b).ok())
+        .map_or(0, u32::from_le_bytes);
+    if flags & (1 << 2) != 0 {
+        SeatKind::Driver
+    } else if flags & (1 << 3) != 0 {
+        SeatKind::Gunner
+    } else {
+        SeatKind::Passenger
+    }
+}
+
+/// The donor's seat that seat `i` of `kinds` takes its prompt from: the
+/// nth donor seat of its kind, n being the seats of its kind before it;
+/// past the last, the last; with none of the kind, the donor's first.
+fn paired_seat<'a>(donor: &'a [Record], kinds: &[SeatKind], i: usize) -> Option<&'a Record> {
+    let n = kinds[..i].iter().filter(|k| **k == kinds[i]).count();
+    let same: Vec<&Record> = donor.iter().filter(|s| seat_kind(s) == kinds[i]).collect();
+    same.get(n).or(same.last()).copied().or(donor.first())
+}
+
 /// A player unit's HUD interfaces (`bipd`, `unit +0x1a0`).
 const UNIT_HUDS: &str = "unit.hud_interfaces";
 
@@ -272,6 +310,7 @@ impl<S: TagSource> SandboxSource<S> {
             let (out, changed) = match step.facet.as_str() {
                 "unit.hud" => self.unit_hud(tag, &donor)?,
                 "weapon.hud" => self.weapon_hud(tag, &donor)?,
+                "vehicle.prompts" => self.vehicle_prompts(tag, &donor)?,
                 other => return Err(self.fail(&step.object, format!("facet {other}: the build has no writer for it"))),
             };
             tag = out;
@@ -1276,6 +1315,52 @@ impl<S: TagSource> SandboxSource<S> {
         for field in WEAPON_PROMPTS {
             let path = format!("item.{field}");
             let Some(value) = theirs.at(&path).cloned() else { continue };
+            if rec.at(&path) != Some(&value) {
+                rec.set(&path, value).map_err(|e| self.fail(&key, format!("{path}: {e}")))?;
+                changed = true;
+            }
+        }
+        if !changed {
+            return Ok((tag, false));
+        }
+        Ok((self.tag_of(&key, &tag, &rec)?, true))
+    }
+
+    /// `vehicle.prompts`' writer: the entry prompt of each seat
+    /// (`vehi seats[].enter_seat_string`) and the flip prompt
+    /// (`vehi +0x21c`) of `from`, the HUD sandbox's vehicle of the role.
+    /// Halo 2's HUD code looks them up in the HUD globals' own `unic` by
+    /// string id, so a vehicle whose strings name another game's rows
+    /// (Halo 3's names) draws no "Hold X to enter". A seat takes the
+    /// donor's seat of its kind (driver, gunner, passenger), the nth of
+    /// that kind as it is the nth of its kind here, else the last of the
+    /// kind, else the donor's first. Whether it changed the tag.
+    fn vehicle_prompts(&self, tag: LooseTag, from: &TagKey) -> Result<(LooseTag, bool)> {
+        let key = tag.key.clone();
+        let Some(source) = self.inner.read(from)? else {
+            return Err(self.fail(&key, format!("its prompts are {from}'s, which the store lacks")));
+        };
+        let theirs = self.rec_of(&source)?;
+        let mut rec = self.rec_of(&tag)?;
+        let mut changed = false;
+        if let Some(value) = theirs.at(VEHICLE_FLIP).cloned()
+            && rec.at(VEHICLE_FLIP) != Some(&value)
+        {
+            rec.set(VEHICLE_FLIP, value).map_err(|e| self.fail(&key, format!("{VEHICLE_FLIP}: {e}")))?;
+            changed = true;
+        }
+        let donor_seats: &[Record] = match theirs.at(VEHICLE_SEATS) {
+            Some(Val::Block(b)) => b,
+            _ => &[],
+        };
+        let mine: Vec<SeatKind> = match rec.at(VEHICLE_SEATS) {
+            Some(Val::Block(b)) => b.iter().map(seat_kind).collect(),
+            _ => Vec::new(),
+        };
+        for i in 0..mine.len() {
+            let Some(from_seat) = paired_seat(donor_seats, &mine, i) else { continue };
+            let Some(value) = from_seat.at(SEAT_PROMPT).cloned() else { continue };
+            let path = format!("{VEHICLE_SEATS}[{i}].{SEAT_PROMPT}");
             if rec.at(&path) != Some(&value) {
                 rec.set(&path, value).map_err(|e| self.fail(&key, format!("{path}: {e}")))?;
                 changed = true;

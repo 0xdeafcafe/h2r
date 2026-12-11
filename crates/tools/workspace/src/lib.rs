@@ -181,6 +181,8 @@ mod sandbox_tests;
 #[cfg(test)]
 mod sandbox_weapon_hud_tests;
 #[cfg(test)]
+mod sandbox_vehicle_prompts_tests;
+#[cfg(test)]
 mod sandbox_unit_hud_tests;
 #[cfg(test)]
 mod card_tests;
