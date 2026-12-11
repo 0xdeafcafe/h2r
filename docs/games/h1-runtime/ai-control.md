@@ -169,13 +169,13 @@ recording with the driver seat empty.
  b30 insertion            tick   Halo 2 rule on        h1-passengers on
  vehicle_load_magic        60    9 seated              9 seated
  Pelicans land            371    all 9 step out        9 seated
- vehicle_unload          1051    (already out)         9 step out
+ vehicle_unload          1051    (already out)         not yet seen in a run
 ```
 
 The `h1-passengers` feature (`crates/games/h1-runtime/src/h1_passengers.rs`,
 point `AI_PASSENGER_DISMOUNT`) answers `0x1bbf40` on a converted Halo 1
 level as its first early-out does (`0x1bbf70` to `0x1bc28f`): AX the word
-at `0x46fbe4`, `ret 8`, nothing else written. The behaviour's other
+at `0x46fbe4`, `ret 8`, nothing else written, for an actor with no exit order (`actor+0x268`). An ordered actor runs the behaviour: `vehicle_unload` (`0x11b2b0`) requests each rider's exit through `0xe6900`, and `0x1bbfc8` and `0x1bc173` count down to the exit only for an ordered actor. That `+0x268` is the unload's order is read from the code, not yet seen in a run. The behaviour's other
 callers and Halo 2 levels are unchanged. Measured on b30 with
 `guest.watch` on `0xe68c0` (the return address names the caller).
 
