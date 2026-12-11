@@ -1010,7 +1010,7 @@ impl Glue {
         if !consume(mem) {
             return Err(refused(ReservationCause::Consumed));
         }
-        push_objects(view, ObjectsPass { slot, view: 0, models: Arc::clone(&models), draws, texaccum: texaccum.map(|t| t.size), spheres: HashMap::new() });
+        push_objects(view, ObjectsPass { slot, view: 0, models: Arc::clone(&models), draws, texaccum: texaccum.map(|t| t.size), spheres: HashMap::new(), after_bodies: false });
         Ok(())
     }
 }
@@ -3225,6 +3225,10 @@ struct ObjectsPass {
     ///
     /// [`Stage::set_bounds`]: native_render::stage::Stage::set_bounds
     spheres: HashMap<frame_scene::InstanceKey, ([f32; 3], f32)>,
+    /// The sky's parts after the 3D sky's bodies' in the sky's own order
+    /// ([`native_render::stage::Stage::after_bodies`]); false for every
+    /// other run.
+    after_bodies: bool,
 }
 
 impl native_render::stage::Stage for ObjectsPass {
@@ -3257,6 +3261,8 @@ impl native_render::stage::Stage for ObjectsPass {
     fn layer(&self) -> Option<u8> { (self.slot == ViewSlot::OpaqueBase).then_some(3) }
 
     fn mirrors(&self) -> bool { true }
+
+    fn after_bodies(&self) -> bool { self.after_bodies }
 
     fn record_mirrored(
         &mut self, t: &gfx::external::ExternalAttachments, request: &native_render::program::ViewInputs,
@@ -3361,6 +3367,12 @@ impl ObjectsPass {
     fn packets(
         &self, t: &gfx::external::ExternalAttachments, request: &native_render::program::ViewInputs,
     ) -> Result<gfx::external::ExternalDraws, &'static str> {
+        // The sky's run before the first body's part holds none when the
+        // body's part is the sky's first: it draws nothing, and stands
+        // where the bodies follow it.
+        if self.draws.is_empty() {
+            return Ok(gfx::external::ExternalDraws { ranges: 0, packets: Vec::new(), discards: false, writes: Vec::new() });
+        }
         let accumulation = texaccum_level(t, self.texaccum)?;
         let picture = camera_level(t, self.wants_camera(), self.camera_index())?;
         let mut lit = self.models.lit.lock().unwrap_or_else(|e| e.into_inner());

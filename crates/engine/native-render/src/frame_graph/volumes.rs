@@ -8,7 +8,10 @@
 //!
 //! The 3D sky's bodies draw earlier, in a sky-only stage right after the
 //! view's sky (its last [`sky_stages`] op), where the retail sky drew the
-//! painted parts they wear: every stage after the sky (the planar fog's
+//! painted parts they wear: the sky's parts before the first body's part
+//! draw first (the sky stage), then the bodies, then the parts after it
+//! (a second sky stage, [`Stage::after_bodies`]), as the retail sky's own
+//! order has them. Every stage after the sky (the planar fog's
 //! screen quad, the other fog setups, the weather) then lies over them as
 //! it lies over the painted sky. A view with no sky stage puts them before
 //! its first fog stage instead ([`body_stages`])
@@ -39,12 +42,14 @@ pub(super) fn before_transparents(slot: Slot) -> bool {
 /// For each game view, the index of its last sky stage before its
 /// transparents: a stage that draws the view's own sky
 /// ([`Stage::draws_sky`]: the sky's model, as `probe` finds it; not the
-/// reflection of the sky).
+/// reflection of the sky), and not the one that draws the parts the sky's
+/// order puts after the bodies' ([`Stage::after_bodies`]): the bodies
+/// follow the sky stage before it, and that one follows them.
 pub(super) fn sky_stages(ops: &[FrameOp]) -> Vec<(usize, u8)> {
     let mut out: Vec<(usize, u8)> = Vec::new();
     for (i, op) in ops.iter().enumerate() {
         let FrameOp::Stage { slot, stage } = op else { continue };
-        if !before_transparents(slot.slot) || !stage.draws_sky() {
+        if !before_transparents(slot.slot) || !stage.draws_sky() || stage.after_bodies() {
             continue;
         }
         match out.iter_mut().find(|(_, v)| *v == slot.view) {
@@ -304,9 +309,10 @@ mod tests {
     }
 
     /// A stage of the sky pass; `mirrors` the sky's model (the objects'
-    /// late run), not its reflection.
+    /// late run), not its reflection; `late` the parts after the bodies'.
     struct Sky {
         mirrors: bool,
+        late: bool,
     }
     impl Stage for Sky {
         fn name(&self) -> &'static str {
@@ -318,13 +324,37 @@ mod tests {
         fn mirrors(&self) -> bool {
             self.mirrors
         }
+        fn after_bodies(&self) -> bool {
+            self.late
+        }
         fn record(&mut self, _: &ExternalAttachments, _: &ViewInputs) -> StageWork {
             unimplemented!("test: record")
         }
     }
 
     fn sky(slot: Slot, view: u8, mirrors: bool) -> FrameOp {
-        FrameOp::Stage { slot: SlotAt { slot, view }, stage: Box::new(Sky { mirrors }) }
+        FrameOp::Stage { slot: SlotAt { slot, view }, stage: Box::new(Sky { mirrors, late: false }) }
+    }
+
+    /// The stage of the sky's parts after the bodies'.
+    fn late_sky(slot: Slot, view: u8) -> FrameOp {
+        FrameOp::Stage { slot: SlotAt { slot, view }, stage: Box::new(Sky { mirrors: true, late: true }) }
+    }
+
+    /// A part after a body's part in the sky's order draws after the
+    /// bodies: the bodies follow the sky stage of the parts before it, so
+    /// the stage after (the cloud cover, the fog band) and the fog after
+    /// that lie over them. With no part before the first body's, the early
+    /// stage is empty but there, so the bodies still go before the late one.
+    #[test]
+    fn a_part_after_a_body_part_draws_after_the_bodies() {
+        let ops = vec![stage(Slot::Opaque, 0), sky(Slot::AfterLights, 0, true), late_sky(Slot::AfterLights, 0), fog(Slot::AfterLights, 0)];
+        assert_eq!(sky_stages(&ops), [(1, 0)], "the bodies follow the early stage, not the late");
+        assert_eq!(body_stages(&ops), [(1, 0)]);
+        // Only a late stage: it is no sky the bodies follow; they fall back
+        // to the stage before the fog, which is after it.
+        let ops = vec![stage(Slot::Opaque, 0), late_sky(Slot::AfterLights, 0), fog(Slot::AfterLights, 0)];
+        assert!(sky_stages(&ops).is_empty());
     }
 
     /// The bodies follow each view's sky model, so the fog and the rest

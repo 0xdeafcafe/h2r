@@ -329,6 +329,8 @@ impl native_render::stage::Stage for MirroredSky {
 
     fn pass(&self) -> Option<native_render::passes::Pass> { Some(native_render::passes::Pass::Sky) }
 
+    fn after_bodies(&self) -> bool { self.pass.after_bodies }
+
     fn samples(&self) -> Vec<frame_types::TargetRef> { native_render::stage::Stage::samples(&self.pass) }
 
     fn record(&mut self, t: &gfx::external::ExternalAttachments, request: &native_render::program::ViewInputs) -> native_render::stage::StageWork {
@@ -387,7 +389,7 @@ pub(super) fn draw(glue: &Glue, mem: &dyn GuestMemory, mode: TagId, inputs: fram
         sky_rows::rows_of(&reader, u32::from(section.index), || Ok(section.node_map.clone())).map_err(str::to_owned)
     };
     let pass = match plan(&models, mode, sections, inputs, builder, crate::native_world_glue::pipeline_target(), rows) {
-        Ok(Planned::Pass(pass)) => pass,
+        Ok(Planned::Pass(passes)) => passes,
         Ok(Planned::Nothing) => {
             render_bridge::native_sky::step("no_layer_15_part");
             return;
@@ -405,20 +407,30 @@ pub(super) fn draw(glue: &Glue, mem: &dyn GuestMemory, mode: TagId, inputs: fram
     // What the frame will issue, for a sky that is in the scene and not on
     // screen (`render.scene`: `sky_pushed`, `sky_draw_<shape>`).
     render_bridge::native_sky::step("pushed");
-    for (_, d) in &pass.draws {
+    for (_, d) in pass.early.draws.iter().chain(pass.late.iter().flat_map(|l| l.draws.iter())) {
         let s = &d.state;
         render_bridge::native_sky::step(render_bridge::native_sky::draw_shape(
             s.depth_compare, s.depth_write, s.blend.is_some(), s.color_writes.bits(), s.w_clamp));
     }
     let (_, view) = builder.open().expect("one_frame: sky view");
     match mirror {
-        None => push_objects(u32::from(view.key.view), pass),
+        None => {
+            push_objects(u32::from(view.key.view), pass.early);
+            if let Some(late) = pass.late {
+                push_objects(u32::from(view.key.view), late);
+            }
+        }
         // Pushed in order with the reflection's bind and clear, so it
-        // draws on the target they bound.
-        Some(words) => native_render::stage::frame_builder().push(native_render::stage::FrameOp::Stage {
-            slot: frame_types::SlotAt { slot: frame_types::Slot::AfterLights, view: view.key.view },
-            stage: Box::new(MirroredSky { pass, words: *words }),
-        }),
+        // draws on the target they bound; the parts after the bodies'
+        // follow the early ones.
+        Some(words) => {
+            for pass in std::iter::once(pass.early).chain(pass.late) {
+                native_render::stage::frame_builder().push(native_render::stage::FrameOp::Stage {
+                    slot: frame_types::SlotAt { slot: frame_types::Slot::AfterLights, view: view.key.view },
+                    stage: Box::new(MirroredSky { pass, words: *words }),
+                });
+            }
+        }
     }
 }
 
@@ -428,8 +440,8 @@ pub(super) enum Planned {
     Nothing,
     /// A draw's pipeline is still compiling: nothing this frame.
     Held,
-    /// The sky's draws, as the objects' late run (`ViewSlot::Late`).
-    Pass(ObjectsPass),
+    /// The sky's draws, as the objects' late runs (`ViewSlot::Late`).
+    Pass(SkyPasses),
 }
 
 /// The sky's layer-15 items in the open view of `builder` and their
@@ -465,6 +477,12 @@ pub(super) fn plan(
     // from. A body whose part this sky does not hold is a gap: nothing of
     // it is left out, so the body stands over whatever this sky paints.
     let hidden = native_render::sky_bodies::hidden_parts();
+    // The sky's own order: the parts before the first hidden body part draw
+    // first, then the bodies, then the rest (`late`, the cloud cover and the
+    // fog band over a ring and moons).
+    let mut late: Vec<(u16, u8)> = Vec::new();
+    let mut past_body = false;
+    let mut order = Vec::new();
     for name in &hidden {
         if !sections.iter().any(|s| s.holds(name)) {
             render_bridge::gap::once(format_args!(
@@ -477,8 +495,13 @@ pub(super) fn plan(
         faded.extend(faded_parts(section, sky_clouds::fade_band_now));
         for &(part, shader, passes) in &section.parts {
             if section.hides(shader, &hidden) {
+                past_body = true;
                 continue;
             }
+            if past_body {
+                late.push((section.index, part));
+            }
+            order.push(part);
             for pass in 0..passes {
                 builder.push_layer_item(LayerItem {
                     slot, owner: LayerOwner::Object(InstanceKey(mode.0)),
@@ -514,7 +537,29 @@ pub(super) fn plan(
             return Ok(Planned::Held);
         }
     }
-    Ok(Planned::Pass(ObjectsPass { slot: ViewSlot::Late, view: 0, models: Arc::clone(models), draws, texaccum: None, spheres: Default::default() }))
+    let (late_draws, early_draws): (Vec<_>, Vec<_>) = draws.into_iter().partition(|(_, d)| late.contains(&d.key));
+    let run = |draws, after_bodies| ObjectsPass { slot: ViewSlot::Late, view: 0, models: Arc::clone(models), draws, texaccum: None, spheres: Default::default(), after_bodies };
+    if !hidden.is_empty() {
+        logging::info!(target: "native_objects", "3D sky: the sky's parts in draw order (the bodies draw after those named for one of them): {order:?}, then after the bodies: {late:?}");
+    }
+    Ok(Planned::Pass(SkyPasses { early: run(early_draws, false), late: (!late_draws.is_empty()).then(|| run(late_draws, true)) }))
+}
+
+/// The sky's draws as the stages that draw them: the parts before the first
+/// body's part (all of them under the original sky), and, under the 3D sky,
+/// the parts after it, which draw after the bodies.
+pub(super) struct SkyPasses {
+    pub(super) early: ObjectsPass,
+    pub(super) late: Option<ObjectsPass>,
+}
+
+impl SkyPasses {
+    /// The stages in draw order.
+    pub(super) fn into_stages(self) -> Vec<Box<dyn native_render::stage::Stage>> {
+        let mut out: Vec<Box<dyn native_render::stage::Stage>> = vec![Box::new(self.early)];
+        out.extend(self.late.map(|late| Box::new(late) as Box<dyn native_render::stage::Stage>));
+        out
+    }
 }
 
 

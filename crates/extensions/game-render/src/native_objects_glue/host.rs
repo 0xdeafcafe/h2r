@@ -120,7 +120,7 @@ impl HostSky {
             pose.rows(node, &section.node_map).map_err(str::to_owned)
         };
         Ok(match sky::plan(&self.models, self.mode, &self.sections, inputs, scene, target, rows)? {
-            sky::Planned::Pass(pass) => HostStage::Draw(Box::new(pass)),
+            sky::Planned::Pass(passes) => HostStage::Draw(passes.into_stages()),
             sky::Planned::Nothing => HostStage::Nothing,
             sky::Planned::Held => HostStage::Warming,
         })
@@ -129,8 +129,10 @@ impl HostSky {
 
 /// What [`HostSky::stage`] gives a frame.
 pub enum HostStage {
-    /// The game's stage that draws the sky.
-    Draw(Box<dyn native_render::stage::Stage>),
+    /// The game's stages that draw the sky, in order: the parts before the
+    /// first body's part, and the parts after it when there are any (the 3D
+    /// sky's bodies draw between them, `native_render::stage::Stage::after_bodies`).
+    Draw(Vec<Box<dyn native_render::stage::Stage>>),
     /// No part has a layer-15 pass: the game draws nothing either.
     Nothing,
     /// A pipeline is still compiling (they publish at a frame's end): a
@@ -484,7 +486,7 @@ impl HostObjects {
         if !draws.is_empty() {
             let texaccum = frame_accumulation(&draws);
             out.stage = Some(Box::new(ObjectsPass {
-                slot: ViewSlot::OpaqueBase, view: 0, models: Arc::clone(&self.models), draws, texaccum, spheres: Default::default(),
+                slot: ViewSlot::OpaqueBase, view: 0, models: Arc::clone(&self.models), draws, texaccum, spheres: Default::default(), after_bodies: false,
             }));
         }
         Ok(out)

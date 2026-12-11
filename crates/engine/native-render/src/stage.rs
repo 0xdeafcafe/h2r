@@ -466,6 +466,15 @@ pub trait Stage: Send {
         self.pass() == Some(crate::passes::Pass::Sky) && self.mirrors()
     }
 
+    /// Whether the stage draws the parts of the view's sky that the sky's
+    /// own order puts after the 3D sky's bodies' parts (the cloud cover and
+    /// the fog band over a ring and moons): it follows the bodies, which
+    /// follow the view's other sky stage, and is not the stage they follow
+    /// ([`crate::frame_graph::volumes::sky_stages`]).
+    fn after_bodies(&self) -> bool {
+        false
+    }
+
     /// The stage's work for the mirror: [`Stage::record`] under the
     /// mirrored view `view`, whose winding is reversed (the camera's basis
     /// is mirrored), so a stage draws with its cull's winding turned.
