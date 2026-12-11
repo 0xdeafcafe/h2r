@@ -2039,6 +2039,14 @@ pub struct SceneViewRecord {
     /// (docs/engine/native-render/world/native-visibility.md).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub visibility_source: Option<String>,
+    /// The cluster the view's portal flood started from; null when the eye
+    /// is outside every BSP leaf or the guest supplied the lists.
+    #[serde(default)]
+    pub visibility_start: Option<u16>,
+    /// The eye is outside every BSP leaf: the view gathers the clusters in
+    /// its frustum and skips the flood.
+    #[serde(default)]
+    pub eye_outside: bool,
     pub instances: u32,
     pub parts: u32,
     pub rows: u32,

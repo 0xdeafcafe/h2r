@@ -218,6 +218,9 @@ impl GraphCache {
         view: &guest::ViewInputs, limits: flood::Limits,
     ) -> Result<GameSections, Decline> {
         let start = view.start;
+        if view.mode == guest::MODE_OUTSIDE {
+            return self.outside_sections(mem, epoch, camera, view);
+        }
         if start == u16::MAX {
             return Ok(GameSections {
                 start, clusters: Vec::new(), placements: Vec::new(), objects: Vec::new(),
@@ -279,6 +282,47 @@ impl GraphCache {
             clusters: reached.clusters.len(),
         };
         Ok(GameSections { start, clusters: reached.clusters, placements, objects, clip, view: view_frustum, rejected, facts })
+    }
+
+    /// The sections of an eye outside every BSP leaf: no cluster to flood
+    /// from, so every cluster whose bounds meet the view's frustum, objects
+    /// and placements unclipped by windows (mode [`guest::MODE_OUTSIDE`]).
+    /// It reads the camera and the structure only, never the previous
+    /// frame's cluster.
+    fn outside_sections(
+        &mut self, mem: &dyn GuestRead, epoch: u64, camera: &RenderCamera,
+        view: &guest::ViewInputs,
+    ) -> Result<GameSections, Decline> {
+        let bsp = view.structure;
+        let graph = self.graph(mem, epoch, bsp)?;
+        let lens = flood::Lens::new(camera).ok_or(Decline::Camera)?;
+        let clusters: Vec<u16> = graph
+            .clusters
+            .iter()
+            .enumerate()
+            .filter(|(_, c)| c.bounds.is_none_or(|b| graph::box_in_view(&lens, b)))
+            .map(|(i, _)| i as u16)
+            .collect();
+        let reached = flood::Reached { clusters, ..flood::Reached::default() };
+        if self.placements.is_none() {
+            self.placements = Some(placements::Index::read(mem, bsp)?);
+        }
+        let index = self.placements.as_ref().ok_or_else(|| Decline::layout())?;
+        let placements = index.in_clusters(&reached.clusters).into_iter().collect();
+        let clip = objects::Clip::All;
+        let world = guest::object_world(mem, view, &reached.clusters)?;
+        let (objects, rejected) = objects::object_set_explained(&world, &reached, &clip)?;
+        let facts = ObjectFacts {
+            start: u16::MAX,
+            view_flags: world.view_flags,
+            capacity: world.capacity,
+            clip_mode: 2,
+            clusters: reached.clusters.len(),
+        };
+        Ok(GameSections {
+            start: u16::MAX, clusters: reached.clusters, placements, objects, clip,
+            view: None, rejected, facts,
+        })
     }
 
     pub fn forget(&mut self) {

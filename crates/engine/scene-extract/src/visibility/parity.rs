@@ -131,6 +131,7 @@ mod tests {
         let guest = frame_scene::scene::ClusterGather {
             visible: vec![3, 1], structure: vec![5], mode: 0, objects: vec![13, 11],
             source: frame_scene::VisibilitySource::Guest,
+            start: None, eye_outside: false,
         };
         let mut wide = VisibilitySets::new(vec![1, 2, 3, 4, 5], vec![11, 12, 13, 14]);
         wide.retain_display_additions(&baseline, &guest);

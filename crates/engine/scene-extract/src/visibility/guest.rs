@@ -63,6 +63,10 @@ pub struct ViewInputs {
     pub capacity: usize,
 }
 
+/// [`ViewInputs::mode`] of an eye outside every BSP leaf: the gather takes
+/// the clusters in the view frustum and ignores `start`.
+pub const MODE_OUTSIDE: u32 = 3;
+
 pub fn view(mem: &dyn GuestRead) -> Result<ViewInputs, Decline> {
     if required!(u32_at, mem, ACTIVE_VIS)? != MAIN_VIS || required!(u32_at, mem, MAIN_VIS + VIS_KIND)? != 0 {
         return Err(Decline::NotMain);

@@ -579,6 +579,8 @@ pub(crate) fn game_record(mem: &dyn GuestMemory, key: ViewKey, camera: Camera,
         step.builder.set_cluster_gather(frame_scene::scene::ClusterGather {
             mode: 0, visible: visible.clusters.clone(), structure: visible.clusters.clone(),
             objects: visible.objects.clone(), source: frame_scene::scene::VisibilitySource::Rust,
+            start: (visible.start != u16::MAX).then_some(visible.start),
+            eye_outside: view.mode == scene_extract::visibility::guest::MODE_OUTSIDE,
         }).expect("one_frame: game visibility");
         crate::native_layers::frame_layer(mem, &mut step.builder, &visible.placements, 1);
         let (scene, view) = step.builder.open().expect("one_frame: missing game view");

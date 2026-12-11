@@ -110,7 +110,7 @@ saved.
 | `pass.first_person` | the first-person models and their layers |
 | `pass.decorators` | decorators |
 | `pass.sky` | the sky's model run and its reflection |
-| `pass.water` | water and the ocean |
+| `pass.water` | water and the ocean, including the BSP water stage (`h3 water`) |
 | `pass.shadows` | object shadows, the shadow filter and the private casters |
 | `pass.post` | the screen effects and the post glow |
 | `pass.particles` | every particle system: the whole particle stage (`frame_graph/particles.rs`) |
