@@ -258,6 +258,7 @@ pub(super) fn menus(app: &App) -> Vec<Menu> {
             title: "File",
             rows: vec![
                 win(W::NewMap),
+                win(W::NewAsset),
                 win(W::OpenSource),
                 win(W::OpenFolder),
                 win(W::OpenPackage),

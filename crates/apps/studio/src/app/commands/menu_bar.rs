@@ -25,6 +25,7 @@ macro_rules! menu_items {
 
 menu_items! {
     NewMap => ("new-map", "File", "New scenario...", ""),
+    NewAsset => ("new-asset", "File", "New asset...", ""),
     OpenSource => ("open-source", "File", "Open disc or scenario...", "Cmd+O"),
     OpenFolder => ("open-folder", "File", "Open maps folder...", ""),
     ExportMap => ("export-map", "File", "Export map...", "Shift+Cmd+S"),
@@ -86,6 +87,8 @@ pub(crate) const BAR_ITEMS: &[BarItem] = {
     &[
         bar("maps", "Content", i::MAP, "Scenarios", "Pick a scenario to open, or close the open one"),
         bar("rules-script", "Content", i::TERMINAL, "Game types", "Write a .rules game type script and check it"),
+        bar("game-variants", "Content", i::SLIDERS, "Game variants", "Make a game variant: pick a type, set its rules, save it"),
+        bar("forge", "Content", i::PENCIL_RULER, "Forge", "Edit the open level as a map variant: place, move, save"),
         bar("playlists", "Content", i::LOG, "Playlists", "Which maps and variants a playlist rotates"),
         bar("skulls", "Content", i::SHIELD, "Skulls", "Skull sets: which skulls are on and our skulls' effects"),
         bar("campaigns", "Content", i::FLAG, "Campaigns", "Ordered missions of Halo 1, 2 and 3 levels"),
@@ -96,7 +99,10 @@ pub(crate) const BAR_ITEMS: &[BarItem] = {
         bar("tags", "Content", i::TREE, "Tags", "Browse every tag in the store, across all maps"),
         bar("map-tags", "Content", i::LAYERS, "Scenario tags", "The open level's tags and what uses each one"),
         bar("lightmaps", "Content", i::SPARKLES, "Generate lightmaps...", "Bake lightmaps for maps, one after another"),
+        bar("imports", "Content", i::PACKAGE, "Imports...", "Halo 1 and 3 conversions: state, failures and gaps"),
         bar("bake-lightmaps", "Content", i::SPARKLES, "Bake lightmaps", "Bake the open level's lightmaps and show them at once"),
+        bar("sky", "Content", i::SPARKLES, "Sky", "Turn the level's own skybox on in 3D and move its bodies"),
+        bar("water", "Content", i::PALETTE, "Water", "Drag out a water surface on the block-out map"),
         bar("fonts", "Content", i::PENCIL_RULER, "Fonts", "Edit the game's fonts, glyph by glyph"),
         bar("engine-vr", "Engine", i::FOCUS, "VR", "Test scenes, hands and weapon grips in a headset"),
         bar("engine-ui", "Engine", i::MAXIMIZE, "UI", "The game's menus and screens, laid out and checked"),
@@ -121,15 +127,90 @@ pub(crate) struct WindowMenus {
     pub queued: Vec<WindowItem>,
 }
 
+/// The Live account menu's id: it holds sign-in fields, so it is the
+/// `live.*` methods, and `shell.menu` answers with the status.
+pub(crate) const ACCOUNT: &str = "account";
+
+/// Every menu item an agent can name: its id, the menu that holds it, its
+/// label and shortcut, how it runs and whether it can now. The window's
+/// items (`shell.menu` queues them for the next frame), the bar's
+/// workspace commands (run at once) and the Live account (its own
+/// methods).
+pub(crate) fn listing(app: &App) -> Vec<serde_json::Value> {
+    let mut out: Vec<serde_json::Value> = WindowItem::ALL
+        .iter()
+        .map(|&item| {
+            let (id, menu, label, _) = item.info();
+            json!({
+                "id": id, "menu": menu, "label": label, "shortcut": item.shortcut(app),
+                "kind": "window", "enabled": app.window_menus.enabled.contains(&item),
+            })
+        })
+        .collect();
+    for row in entries(app) {
+        let id = row.id.strip_prefix("menu:").unwrap_or(&row.id);
+        if WindowItem::ALL.iter().any(|i| i.info().0 == id) {
+            continue;
+        }
+        out.push(json!({
+            "id": id, "menu": row.detail, "label": row.label, "shortcut": row.shortcut,
+            "kind": "bar", "enabled": !matches!(row.target, BarTarget::Disabled),
+        }));
+    }
+    out.push(json!({
+        "id": ACCOUNT, "menu": "Account", "label": "Account", "shortcut": "",
+        "kind": "method", "enabled": true, "methods": ["live.status", "live.sign_in", "live.sign_out"],
+    }));
+    out
+}
+
+/// A menu item's id, from what an agent wrote: the id, or its label in
+/// any case.
+pub(crate) fn resolve(app: &App, item: &str) -> Option<String> {
+    let want = item.trim().to_lowercase();
+    listing(app).into_iter().find_map(|row| {
+        let (id, label) = (row["id"].as_str()?, row["label"].as_str()?);
+        (id.to_lowercase() == want || label.to_lowercase() == want).then(|| id.to_owned())
+    })
+}
+
+/// `unknown menu item "x"`, naming every valid id.
+pub(crate) fn unknown(app: &App, item: &str) -> agent_proto::RpcError {
+    let ids: Vec<String> = listing(app)
+        .iter()
+        .filter_map(|r| r["id"].as_str().map(str::to_owned))
+        .collect();
+    err(
+        code::INVALID_PARAMS,
+        format!("unknown menu item {item:?}: the ids are {} (shell.menus lists them with their menus and labels)", ids.join(", ")),
+    )
+}
+
+/// `shell.menus`: [`listing`], from one menu (`menu`, a word of its name)
+/// and/or whose id or label holds `match`.
+pub(crate) fn list(app: &App, p: &P) -> Reply {
+    let menu = p.opt_str("menu")?.map(str::to_lowercase);
+    let word = p.opt_str("match")?.map(str::to_lowercase);
+    let items: Vec<_> = listing(app)
+        .into_iter()
+        .filter(|r| {
+            let has = |k: &str, w: &str| r[k].as_str().is_some_and(|s| s.to_lowercase().contains(w));
+            menu.as_deref().is_none_or(|m| has("menu", m))
+                && word.as_deref().is_none_or(|w| has("id", w) || has("label", w))
+        })
+        .collect();
+    Ok(json!({"items": items}))
+}
+
 /// The window and socket use the same item id. On a headless editor an
 /// agent can use the underlying document methods with explicit paths.
 pub(crate) fn request(app: &mut App, window: bool, p: &P) -> Reply {
-    let id = p.str("item")?;
-    let item = WindowItem::ALL
-        .iter()
-        .copied()
-        .find(|i| i.info().0 == id)
-        .ok_or_else(|| err(code::INVALID_PARAMS, format!("unknown menu item {id:?}")))?;
+    let asked = p.str("item")?;
+    let id = resolve(app, asked).ok_or_else(|| unknown(app, asked))?;
+    let Some(item) = WindowItem::ALL.iter().copied().find(|i| i.info().0 == id) else {
+        // A bar item or the account: the caller runs it ([`bar_target`]).
+        return Err(err(code::INVALID_PARAMS, format!("{id} is not a window item")));
+    };
     if !window {
         return Err(err(code::REFUSED, "this item needs the Studio window"));
     }
@@ -141,6 +222,19 @@ pub(crate) fn request(app: &mut App, window: bool, p: &P) -> Reply {
     }
     app.window_menus.queued.push(item);
     Ok(json!({"queued": id}))
+}
+
+/// Whether `id` is one of the window's own items ([`WindowItem`]).
+pub(crate) fn is_window_item(id: &str) -> bool {
+    WindowItem::ALL.iter().any(|i| i.info().0 == id)
+}
+
+/// What `shell.menu` runs for a non-window item `id`: the bar's target.
+pub(crate) fn bar_target(app: &App, id: &str) -> Option<BarTarget> {
+    entries(app)
+        .into_iter()
+        .find(|row| row.id.strip_prefix("menu:") == Some(id))
+        .map(|row| row.target)
 }
 
 pub(crate) fn entries(app: &App) -> Vec<BarEntry> {
@@ -170,6 +264,8 @@ pub(crate) fn entries(app: &App) -> Vec<BarEntry> {
     }
     for (id, action) in [
         ("engine-vr", Action::OpenEngineVr),
+        ("game-variants", Action::GameSetup(crate::app::game_setup::SetupAction::Page(crate::app::game_setup::SetupPage::Variants))),
+        ("forge", Action::OpenForge),
         ("skulls", Action::GameSetup(crate::app::game_setup::SetupAction::Page(crate::app::game_setup::SetupPage::Skulls))),
         ("campaigns", Action::GameSetup(crate::app::game_setup::SetupAction::Page(crate::app::game_setup::SetupPage::Campaigns))),
         ("engine-ui", Action::SetTool(crate::app::ToolKind::UiScreens)),
@@ -178,6 +274,8 @@ pub(crate) fn entries(app: &App) -> Vec<BarEntry> {
         ("text", Action::OpenText),
         ("fonts", Action::OpenFonts),
         ("bake-lightmaps", Action::BakeLightmaps),
+        ("sky", Action::OpenSky),
+        ("water", Action::PlaceWater),
         ("films", Action::OpenFilms),
     ] {
         let item = bar_item(id);

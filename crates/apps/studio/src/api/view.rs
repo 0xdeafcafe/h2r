@@ -599,7 +599,7 @@ fn draw_bar(rgba: &mut [u8], width: u32, height: u32, length: u32) {
 /// [`Lighting`]), set when given. Every look is the game renderer's and
 /// applies to whichever picture the World shows (Studio's own frame or the
 /// game's, `play::shading`); `debug_modes` lists the renderer's debug views
-/// (`flat`, `lightmap`, `collision`).
+/// (`flat`, `lightmap`, `lightmap_density`, `collision`).
 pub fn lighting(app: &mut App, p: &P) -> Reply {
     let _ = m::VIEW_LIGHTING;
     if p.has("view") {
@@ -801,6 +801,7 @@ pub fn render_view_stats(app: &mut App, now: std::time::Instant) -> Value {
         "read_fps": s.fps,
         "frames": s.frames,
         "dropped": s.dropped,
+        "dropped_per_s": s.dropped_per_s,
         "input_to_photon_ms": s.input_to_photon_ms,
         "at_rest": picture.at_rest(now),
         "size": s.size,

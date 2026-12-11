@@ -3,10 +3,14 @@
 //! or all, at a tier), its progress and last result, and
 //! the map's lightmap recipe with a "rebake needed" mark. The state is the
 //! app's (`app::light_bake`), shared with the `lighting.*` methods.
+use std::cell::RefCell;
+use std::time::{Duration, Instant};
+
 use dear_imgui_rs::Ui;
 
 use super::controls;
-use crate::app::App;
+use crate::app::lightmap_status::{self, BspDisk};
+use crate::app::{Action, App};
 use crate::app::light_bake::{BakeAsk, BakeStatus, Bsps, Reload, TIERS};
 use crate::app::light_recipe::{RecipeEdit, SHADE_DENSITIES};
 use crate::theme;
@@ -26,8 +30,60 @@ pub fn draw(ui: &Ui, app: &mut App) {
     if let Some(note) = &app.light_bake.note {
         controls::readout(ui, note, Some(theme::WARN));
     }
+    lightmaps(ui, app, &map);
     theme::group_header(ui, "Recipe");
     recipe(ui, app, &map);
+}
+
+/// The map's lightmaps on disk, read again at most every 2 s.
+fn disk_of(app: &App, map: &str) -> Vec<BspDisk> {
+    thread_local! {
+        static DISK: RefCell<Option<(Instant, String, Vec<BspDisk>)>> = const { RefCell::new(None) };
+    }
+    DISK.with(|d| {
+        let mut d = d.borrow_mut();
+        let fresh = d.as_ref().is_some_and(|(at, m, _)| m == map && at.elapsed() < Duration::from_secs(2));
+        if !fresh {
+            *d = Some((Instant::now(), map.to_owned(), lightmap_status::read_disk(&app.data_root(), map)));
+        }
+        d.as_ref().map(|(_, _, v)| v.clone()).unwrap_or_default()
+    })
+}
+
+/// Lightmaps at a glance (docs/apps/studio/light-lens.md, "Lightmaps"): how
+/// the World draws the level (Game, Flat, Lightmap only, Texel density,
+/// Collision: the View menu's Shading, here beside the bake), each BSP's
+/// lightmap on disk with when it was baked, and whether it is out of date.
+/// `lighting.lightmaps` answers the same.
+fn lightmaps(ui: &Ui, app: &mut App, map: &str) {
+    theme::group_header(ui, "Lightmaps");
+    let looks = scenario_edit::native_view::Lighting::ALL;
+    let names: Vec<&str> = looks.iter().map(|l| l.name()).collect();
+    let at = looks.iter().position(|l| *l == app.lighting).unwrap_or(0);
+    if let Some(i) = controls::segmented(ui, &names, "light-shading", at)
+        && app.perform(Action::SetLighting(looks[i]), false).is_err()
+    {
+        app.light_bake.note = Some("The look did not change".to_owned());
+    }
+    ui.set_item_tooltip("How the World draws: game look, flat, lightmap, texel density or collision");
+    let disk = disk_of(app, map);
+    if disk.is_empty() {
+        controls::readout(ui, "No lightmap baked for this map yet", Some(theme::FAINT));
+    }
+    for b in &disk {
+        let when = b.baked_ms.map_or_else(|| "unknown".to_owned(), crate::app::imports::stamp);
+        let live = if b.live_bounce { " \u{b7} live bounce" } else { "" };
+        controls::readout(ui, &format!("BSP {} \u{b7} {} \u{b7} baked {when}{live}", b.bsp, megabytes(b.bytes)), None);
+        ui.set_item_tooltip(format!("{} ({}, {} older)", b.bundle.file_name().map_or_else(|| b.bundle.display().to_string(), |n| n.to_string_lossy().into_owned()), b.state, b.older));
+    }
+    if app.light_bake.rebake_needed {
+        controls::readout(ui, "Out of date: the recipe was saved after the last bake", Some(theme::WARN));
+    }
+}
+
+/// Megabytes as the bake's lines say them (`{:.1} MB`).
+fn megabytes(bytes: u64) -> String {
+    format!("{:.1} MB", bytes as f64 / 1_048_576.0)
 }
 
 /// BSP or all, the tier, and Bake (Cancel while one runs).

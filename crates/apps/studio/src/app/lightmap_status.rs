@@ -1,0 +1,142 @@
+//! Lightmaps at a glance (docs/apps/studio/light-lens.md, "Lightmaps"): each
+//! BSP of the map's lightmap on disk (its bundle, size, when it was baked and
+//! whether a live bounce sits beside it), whether a bake runs, the last one's
+//! outcome, and the World's lighting views. The bundles are read from
+//! `<data>/lightmaps/<map>-bsp<N>/<state hash>.h2lm` as the bake writes them
+//! (`h2 lighting lightmaps`), so a bake the CLI ran or an earlier session ran
+//! shows too. The bake itself is `app::light_bake`'s; this only reads.
+use std::path::{Path, PathBuf};
+use std::time::UNIX_EPOCH;
+
+use scenario_edit::native_view::Lighting as Shading;
+use serde_json::{Value, json};
+
+use super::App;
+
+/// One BSP's lightmap on disk.
+#[derive(Clone, Debug, PartialEq)]
+pub struct BspDisk {
+    pub bsp: u16,
+    /// The newest bundle: the one a world loads.
+    pub bundle: PathBuf,
+    /// The bundle's file stem: the state hash it was baked for.
+    pub state: String,
+    pub bytes: u64,
+    /// When it was written, ms since the epoch.
+    pub baked_ms: Option<u64>,
+    /// Older bundles of other states in the folder.
+    pub older: usize,
+    pub live_bounce: bool,
+}
+
+impl BspDisk {
+    pub fn json(&self) -> Value {
+        json!({
+            "bsp": self.bsp,
+            "baked": true,
+            "bundle": self.bundle,
+            "state": self.state,
+            "bytes": self.bytes,
+            "baked_ms": self.baked_ms,
+            "older_bundles": self.older,
+            "live_bounce": self.live_bounce,
+        })
+    }
+}
+
+/// The BSP index of a folder named `<map>-bsp<N>`.
+fn bsp_of(folder: &str, map: &str) -> Option<u16> {
+    folder.strip_prefix(map)?.strip_prefix("-bsp")?.parse().ok()
+}
+
+/// `map`'s lightmaps under `data`, one per BSP that has a bundle, in BSP
+/// order. Nothing is written; a missing folder reads as no bundle.
+pub fn read_disk(data: &Path, map: &str) -> Vec<BspDisk> {
+    let Ok(rd) = std::fs::read_dir(data.join("lightmaps")) else { return Vec::new() };
+    let mut out: Vec<BspDisk> = rd
+        .flatten()
+        .filter_map(|e| {
+            let bsp = bsp_of(e.file_name().to_str()?, map)?;
+            let mut bundles: Vec<(u64, PathBuf, u64)> = std::fs::read_dir(e.path())
+                .ok()?
+                .flatten()
+                .filter(|f| f.path().extension().is_some_and(|x| x == "h2lm"))
+                .filter_map(|f| {
+                    let meta = f.metadata().ok()?;
+                    let ms = meta.modified().ok()?.duration_since(UNIX_EPOCH).ok()?.as_millis() as u64;
+                    Some((ms, f.path(), meta.len()))
+                })
+                .collect();
+            bundles.sort();
+            let (ms, bundle, bytes) = bundles.pop()?;
+            let state = bundle.file_stem()?.to_string_lossy().into_owned();
+            let live_bounce = level_packs::live_bounce::LiveBounce::path_beside(&bundle).is_file();
+            Some(BspDisk { bsp, bundle, state, bytes, baked_ms: Some(ms), older: bundles.len(), live_bounce })
+        })
+        .collect();
+    out.sort_by_key(|b| b.bsp);
+    out
+}
+
+/// The shadings the World offers, id and label: the game's look, the debug
+/// views and the collision view (`scenario_edit::native_view::Lighting`).
+pub fn shadings() -> Vec<Value> {
+    Shading::ALL.iter().map(|s| json!({"id": s.id(), "label": s.name(), "debug": s.is_debug()})).collect()
+}
+
+impl App {
+    /// The `lighting.lightmaps` answer for `map`: its BSPs' lightmaps on
+    /// disk, the bake and the views.
+    pub fn lightmaps_json(&mut self, map: Option<&str>) -> Value {
+        let map = self.light_bake_map(map);
+        let data = self.data_root();
+        let disk = map.as_deref().map(|m| read_disk(&data, m)).unwrap_or_default();
+        // The BSPs the last bake of this map met but left without a bundle
+        // (`none`: the BSP has no lightmap, `failed`).
+        let last = self.light_bake.last().cloned();
+        let status = last.as_ref().and_then(|r| self.light_bake_status(r.job).ok().map(|s| (r.clone(), s)));
+        let mut bsps: Vec<Value> = disk.iter().map(BspDisk::json).collect();
+        if let (Some(m), Some((run, s))) = (&map, &status)
+            && &run.ask.map == m
+        {
+            for b in s.bsps.iter().filter(|b| matches!(b.state.as_str(), "none" | "failed" | "running")) {
+                if !disk.iter().any(|d| d.bsp == b.bsp) {
+                    bsps.push(json!({"bsp": b.bsp, "baked": false, "state": b.state, "error": b.error}));
+                }
+            }
+            bsps.sort_by_key(|v| v["bsp"].as_u64());
+        }
+        let bake = match &status {
+            Some((run, s)) => json!({
+                "job": run.job, "map": run.ask.map, "tier": run.ask.tier, "state": s.state, "running": !s.done,
+                "percent": s.percent(&run.ask), "progress": if s.done { Value::Null } else { json!(s.progress()) },
+                "seconds": (s.seconds * 10.0).round() / 10.0, "error": s.error, "applied": run.applied_ms.is_some(),
+            }),
+            None => Value::Null,
+        };
+        let queue = self.light_bake.queue.active();
+        let auto = self.light_bake_auto_json(false, super::light_bake_auto::now_ms());
+        let newest = disk.iter().filter_map(|b| b.baked_ms).max();
+        json!({
+            "map": map,
+            "folder": data.join("lightmaps"),
+            "bsps": bsps,
+            "baked": disk.len(),
+            "last_baked_ms": newest,
+            "rebake_needed": self.light_bake.rebake_needed,
+            "auto": {"enabled": auto["enabled"], "phase": auto["phase"], "words": auto["words"]},
+            "bake": bake,
+            "queue_running": queue,
+            "view": {
+                "shading": self.lighting.id(),
+                "shadings": shadings(),
+                "lighting": self.pairing.engine.lighting.map(|l| l.name()),
+                "game_mode": self.pairing.engine.mode.as_deref().unwrap_or("lit"),
+            },
+        })
+    }
+}
+
+#[cfg(test)]
+#[path = "lightmap_status_tests.rs"]
+mod tests;

@@ -493,6 +493,44 @@ fn every_drawn_face_names_its_brush_and_role_and_a_cut_cap_is_the_cutters() {
     assert!(caps >= 4, "a cut's caps take the cutter's brush: {caps}");
 }
 
+#[test]
+fn a_water_brush_is_a_flat_surface_with_no_collision_and_its_own_look() {
+    let s = Starter::builtin().unwrap();
+    let mut y = String::from("brushes:\n");
+    y += &brush("floor", "floor_plate", [1000, 1000, 16], [-5.0, -5.0, -0.16], "");
+    y += &brush("pond", "block", [256, 128, 8], [0.0, 0.0, 0.5], ", form: water");
+    let d = Document::parse(&y).unwrap();
+    assert_eq!(d.brushes[1].form, Form::Water);
+    assert_eq!(Document::parse(&d.to_yaml().unwrap()).unwrap(), d);
+    let dry = {
+        let mut d = d.clone();
+        d.brushes.pop();
+        build(&d, &s).unwrap()
+    };
+    let wet = build(&d, &s).unwrap();
+    assert_eq!(wet.report.water_brushes, 1);
+    // Two faces more (up and down), none in the collision.
+    assert_eq!(wet.brushed.mesh.faces.len(), dry.brushed.mesh.faces.len() + 2);
+    assert_eq!(wet.brushed.collision, dry.brushed.collision);
+    let pond = 1;
+    let mine: Vec<_> = wet.owners.iter().enumerate().filter(|(_, o)| o.brush == pond).collect();
+    assert_eq!(mine.len(), 2);
+    for (i, o) in mine {
+        assert_eq!(o.role, crate::doc::WATER_ROLE);
+        // The surface is the brush's top.
+        let f = &wet.brushed.mesh.faces[i];
+        assert!(f.points.iter().all(|p| (p[2] - 0.58).abs() < 1e-5), "{:?}", f.points);
+    }
+    // Its look is named by the `water` key of the brush or the document.
+    let mut look = d.clone();
+    look.brushes[1].faces.insert("water".into(), "shad:scenarios\\shaders\\lake".into());
+    let lit = build(&look, &s).unwrap();
+    assert!(lit.report.materials.iter().any(|m| m.ends_with("lake")), "{:?}", lit.report.materials);
+    // A document of water alone has nothing to stand on: refused.
+    let only = Document::parse(&brush("pond", "block", [256, 128, 8], [0.0, 0.0, 0.5], ", form: water").replace("  - ", "brushes:\n  - ")).unwrap();
+    assert!(build(&only, &s).is_err());
+}
+
 // ---- the mood ----
 
 const MOOD: &str = "mood:\n  sun: {azimuth: 120, elevation: 35, color: [1.0, 0.8, 0.6], intensity: 1.2}\n  fill: {color: [0.5, 0.6, 1.0], intensity: 0.4}\n  sky: stage\n";

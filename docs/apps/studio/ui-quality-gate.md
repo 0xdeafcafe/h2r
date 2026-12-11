@@ -69,8 +69,13 @@ fails until it is removed.
 
 `shell.capture {size?, scale?, frames?, out?}` draws the open state through
 the same `Headless` the gate uses, writes the PNG and answers the windows
-drawn and the findings ([agent-api.md](agent-api/agent-api.md)). It runs
-under `h2-editor --serve`; the window refuses it. The capture draws with the
+drawn and the findings ([agent-api.md](agent-api/agent-api.md)). Under
+`h2-editor --serve` it draws as the gate does. In the window a second Dear
+ImGui context cannot run, so the call waits for the window's own next frame
+(`app/window_capture.rs`, `Win::draw_frame`): that frame is drawn into a
+texture of its own at the window's size, covered or not, and written as the
+PNG (answer `{path, size, source: "window", scope, tool}`, no findings). The
+serve capture draws with the
 serve loop's game link (`Api::lend`), so the menu and status match the real
 link, and it never starts a game of its own (`PlayUi::auto_start` is off).
 

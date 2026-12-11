@@ -1,15 +1,22 @@
 //! `render.picture`'s shared GPU surface (docs/apps/studio/game-view.md,
 //! "Frames"): the game copies each presented frame on the GPU into one of
-//! a pair of IOSurfaces, and a client on the same Mac opens the same
-//! surfaces as textures and draws them with no copy.
+//! a set of IOSurfaces ([`SURFACES`], three), and a client on the same Mac
+//! opens the same surfaces as textures and draws them with no copy.
 //!
 //! The pixels never pass through this module. It holds the two sides'
 //! agreement, a small memory-mapped file ([`SurfaceBlock`]) beside the
 //! ring files:
 //!
-//! - **The pair.** The surfaces' IOSurface ids, their size and a
-//!   generation, guarded by a sequence word. The game makes a new pair
-//!   (a new generation) when the frame's size changes.
+//! - **The pair** (the set of surfaces, kept under its old name). The
+//!   surfaces' IOSurface ids, their size and a generation, guarded by a
+//!   sequence word. The game makes a new pair (a new generation) when the
+//!   frame's size changes.
+//! - **Why three.** The reader holds the slot it shows, and the slot it
+//!   showed until its GPU is done with it. With two surfaces the game had
+//!   one left, the newest unread frame: each frame overwrote the last
+//!   unread one, and when the reader took the newest the game had nothing
+//!   to write until the GPU released the old slot. A third surface is the
+//!   game's free slot while the reader holds two.
 //! - **A slot per surface.** Its sequence (odd while the game writes it),
 //!   the frame number, the generation it was written in and the frame's
 //!   stamp.
@@ -35,9 +42,9 @@ use std::path::Path;
 use std::sync::atomic::{AtomicU64, Ordering, fence};
 
 /// Surfaces in a pair.
-pub const SURFACES: usize = 2;
+pub const SURFACES: usize = 3;
 const MAGIC: [u8; 8] = *b"H2SURF\0\x01";
-const VERSION: u32 = 1;
+const VERSION: u32 = 2;
 /// `rgba8`: the surfaces are RGBA8 unorm, 4 bytes a pixel.
 pub const FORMAT_RGBA8: u32 = 1;
 
@@ -50,9 +57,11 @@ const AT_PAIR_SEQ: usize = 16;
 const AT_GENERATION: usize = 24;
 /// Surface 0's id in the low half, surface 1's in the high half.
 const AT_IDS: usize = 32;
+/// Surface 2's id in the low half.
+const AT_IDS2: usize = 96;
 /// Width in the low half, height in the high half.
 const AT_SIZE: usize = 40;
-/// `frame << 1 | slot` of the newest frame (0: none yet).
+/// `frame << 2 | slot` of the newest frame (0: none yet).
 const AT_NEWEST: usize = 48;
 /// The newest frame number the reader took: the reader writes it.
 const AT_READ: usize = 56;
@@ -71,10 +80,12 @@ const M_PRESENT: usize = 32;
 const M_TIME_US: usize = 40;
 const M_SIZE: usize = 48;
 /// The block's length.
-pub const BLOCK_LEN: usize = 256;
+pub const BLOCK_LEN: usize = 320;
 const NO_TICK: u64 = u64::MAX;
 
-const _: () = assert!(AT_HELD + SURFACES * 8 <= AT_META);
+const _: () = assert!(AT_HELD + SURFACES * 8 <= AT_IDS2);
+const _: () = assert!(AT_IDS2 + 8 <= AT_META);
+const _: () = assert!(SURFACES <= 3);
 const _: () = assert!(AT_META + SURFACES * META_BYTES <= BLOCK_LEN);
 
 /// A frame in a slot, besides its pixels.
@@ -95,7 +106,7 @@ pub struct SurfaceMeta {
 pub struct Pair {
     /// Counts the pairs the game has made, from 1.
     pub generation: u64,
-    /// The surfaces' IOSurface ids, slot 0 then slot 1.
+    /// The surfaces' IOSurface ids, by slot.
     pub ids: [u32; SURFACES],
     pub size: (u32, u32),
 }
@@ -195,18 +206,21 @@ impl SurfaceBlock {
         self.word(AT_GENERATION).store(pair.generation, Ordering::Relaxed);
         self.word(AT_IDS)
             .store(u64::from(pair.ids[0]) | u64::from(pair.ids[1]) << 32, Ordering::Relaxed);
+        self.word(AT_IDS2).store(u64::from(pair.ids[2]), Ordering::Relaxed);
         self.word(AT_SIZE)
             .store(u64::from(pair.size.0) | u64::from(pair.size.1) << 32, Ordering::Relaxed);
         seq.store(s0.wrapping_add(2), Ordering::Release);
     }
 
-    /// Claims a slot to write the next frame into: the one not holding the
-    /// newest frame, else the other, whichever the reader does not hold.
-    /// `None` when the reader holds both (the frame is skipped).
+    /// Claims a slot to write the next frame into: a slot the reader does
+    /// not hold, one not holding the newest frame first (the newest is
+    /// overwritten, unread, only when nothing else is free). `None` when
+    /// the reader holds every other slot (the frame is skipped).
     pub fn begin_write(&self) -> Option<Writing> {
         let newest = self.word(AT_NEWEST).load(Ordering::Acquire);
-        let first = if newest == 0 { 0 } else { 1 - (newest & 1) as usize };
-        for slot in [first, 1 - first] {
+        let newest_slot = (newest != 0).then_some((newest & 3) as usize);
+        let others = (0..SURFACES).filter(|s| Some(*s) != newest_slot);
+        for slot in others.chain(newest_slot) {
             let seq = self.meta(slot, M_SEQ);
             let s0 = seq.load(Ordering::Relaxed);
             seq.store(s0.wrapping_add(1), Ordering::SeqCst);
@@ -236,7 +250,7 @@ impl SurfaceBlock {
         self.meta(slot, M_SIZE)
             .store(u64::from(meta.width) | u64::from(meta.height) << 32, Ordering::Relaxed);
         self.meta(slot, M_SEQ).store(writing.seq.wrapping_add(2), Ordering::Release);
-        self.word(AT_NEWEST).store(meta.frame << 1 | slot as u64, Ordering::Release);
+        self.word(AT_NEWEST).store(meta.frame << 2 | slot as u64, Ordering::Release);
     }
 
     /// The newest frame number the reader says it took.
@@ -262,6 +276,7 @@ impl SurfaceBlock {
             }
             let generation = self.word(AT_GENERATION).load(Ordering::Relaxed);
             let ids = self.word(AT_IDS).load(Ordering::Relaxed);
+            let ids2 = self.word(AT_IDS2).load(Ordering::Relaxed);
             let size = self.word(AT_SIZE).load(Ordering::Relaxed);
             fence(Ordering::Acquire);
             if seq.load(Ordering::Relaxed) != s1 {
@@ -269,7 +284,7 @@ impl SurfaceBlock {
             }
             return (generation != 0).then_some(Pair {
                 generation,
-                ids: [ids as u32, (ids >> 32) as u32],
+                ids: [ids as u32, (ids >> 32) as u32, ids2 as u32],
                 size: (size as u32, (size >> 32) as u32),
             });
         }
@@ -278,7 +293,7 @@ impl SurfaceBlock {
 
     /// The newest frame number published (0: none yet).
     pub fn newest(&self) -> u64 {
-        self.word(AT_NEWEST).load(Ordering::Acquire) >> 1
+        self.word(AT_NEWEST).load(Ordering::Acquire) >> 2
     }
 
     /// Whether the game closed this picture.
@@ -293,10 +308,10 @@ impl SurfaceBlock {
     /// (the reader keeps its previous frame).
     pub fn take_newest(&self, after: u64) -> Option<Taken> {
         let newest = self.word(AT_NEWEST).load(Ordering::Acquire);
-        if newest >> 1 <= after {
+        if newest >> 2 <= after {
             return None;
         }
-        let slot = (newest & 1) as usize;
+        let slot = (newest & 3) as usize;
         let held = self.held(slot);
         held.fetch_add(1, Ordering::SeqCst);
         fence(Ordering::SeqCst);
@@ -380,7 +395,7 @@ mod tests {
     }
 
     fn pair(generation: u64) -> Pair {
-        Pair { generation, ids: [10 + generation as u32, 20 + generation as u32], size: (4, 2) }
+        Pair { generation, ids: [10 + generation as u32, 20 + generation as u32, 30 + generation as u32], size: (4, 2) }
     }
 
     #[test]
@@ -419,22 +434,62 @@ mod tests {
         game.publish(w, meta(1, 1));
         let first = reader.take_newest(0).unwrap();
         assert_eq!(first.slot, 0);
-        // Frame 2 goes to the free slot.
+        // Frame 2 goes to a free slot, not the newest one.
         let w = game.begin_write().unwrap();
         assert_eq!(w.slot, 1);
         game.publish(w, meta(2, 1));
         let second = reader.take_newest(1).unwrap();
         assert_eq!(second.slot, 1);
-        // Both held (the GPU still samples slot 0): frame 3 is skipped.
+        // The reader holds two (the GPU still samples slot 0): the third
+        // slot is the game's, so frame 3 is not skipped.
+        let w = game.begin_write().unwrap();
+        assert_eq!(w.slot, 2);
+        game.publish(w, meta(3, 1));
+        let third = reader.take_newest(2).unwrap();
+        assert_eq!(third.slot, 2);
+        // All three held: frame 4 is skipped.
         assert_eq!(game.begin_write(), None);
         reader.release(first.slot);
         let w = game.begin_write().unwrap();
         assert_eq!(w.slot, 0, "the slot released");
-        game.publish(w, meta(3, 1));
+        game.publish(w, meta(4, 1));
         assert_eq!(reader.holds(1), 1);
         reader.release(second.slot);
         reader.release(second.slot);
         assert_eq!(reader.holds(1), 0, "a release never goes below zero");
+        drop((game, reader));
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn the_unread_newest_is_overwritten_only_when_nothing_else_is_free() {
+        let dir = scratch("unread");
+        let path = dir.join("p.surf");
+        let game = SurfaceBlock::create(&path).unwrap();
+        let reader = SurfaceBlock::open(&path).unwrap();
+        game.set_pair(pair(1));
+        let w = game.begin_write().unwrap();
+        game.publish(w, meta(1, 1));
+        let shown = reader.take_newest(0).unwrap();
+        assert_eq!(shown.slot, 0);
+        // Slot 0 is shown (held), frame 2 is unread in slot 1: frame 3
+        // goes to slot 2, not over frame 2.
+        let w = game.begin_write().unwrap();
+        game.publish(w, meta(2, 1));
+        let w = game.begin_write().unwrap();
+        assert_eq!(w.slot, 2, "a free slot, not the unread newest");
+        game.publish(w, meta(3, 1));
+        // Frame 4: slot 1 (frame 2, older unread) is free, the newest
+        // (slot 2) is kept.
+        let w = game.begin_write().unwrap();
+        assert_eq!(w.slot, 1);
+        game.abort(w);
+        // With slot 1 held as well, only the unread newest is left.
+        let held = reader.take_newest(1).unwrap();
+        assert_eq!((held.slot, held.meta.frame), (2, 3));
+        let w = game.begin_write().unwrap();
+        assert_eq!(w.slot, 1);
+        game.abort(w);
         drop((game, reader));
         std::fs::remove_dir_all(dir).unwrap();
     }
@@ -450,16 +505,14 @@ mod tests {
         game.publish(w, meta(1, 1));
         let w = game.begin_write().unwrap();
         game.publish(w, meta(2, 1));
-        // The game claims slot 0 (the one not newest) for frame 3...
+        // The game claims a slot that is not the newest for frame 3...
         let w = game.begin_write().unwrap();
-        assert_eq!(w.slot, 0);
+        assert_ne!(w.slot, 1);
         // ...the reader takes frame 2 from slot 1, untouched.
         assert_eq!(reader.take_newest(0).unwrap().meta.frame, 2);
         game.abort(w);
         reader.release(1);
-        // With the newest frame's slot held, the claim goes to the other.
-        let taken = reader.take_newest(2);
-        assert_eq!(taken, None, "no frame newer than 2");
+        assert_eq!(reader.take_newest(2), None, "no frame newer than 2");
         let held = reader.take_newest(0).unwrap();
         let other = game.begin_write().unwrap();
         assert_ne!(other.slot, held.slot);
@@ -475,8 +528,8 @@ mod tests {
         let game = SurfaceBlock::create(&path).unwrap();
         let reader = SurfaceBlock::open(&path).unwrap();
         game.set_pair(pair(1));
-        game.set_pair(Pair { generation: 2, ids: [7, 8], size: (640, 360) });
-        assert_eq!(reader.pair(), Some(Pair { generation: 2, ids: [7, 8], size: (640, 360) }));
+        game.set_pair(Pair { generation: 2, ids: [7, 8, 9], size: (640, 360) });
+        assert_eq!(reader.pair(), Some(Pair { generation: 2, ids: [7, 8, 9], size: (640, 360) }));
         let w = game.begin_write().unwrap();
         game.publish(w, meta(1, 2));
         assert_eq!(reader.take_newest(0).unwrap().meta.generation, 2);
@@ -492,7 +545,7 @@ mod tests {
         let path = dir.join("p.surf");
         let game = SurfaceBlock::create(&path).unwrap();
         // The "surfaces": one cell per slot, written frame-number-wise.
-        let cells = Arc::new([AtomicU64::new(0), AtomicU64::new(0)]);
+        let cells = Arc::new([AtomicU64::new(0), AtomicU64::new(0), AtomicU64::new(0)]);
         game.set_pair(pair(1));
         let stop = Arc::new(AtomicBool::new(false));
         let reader = {
