@@ -1298,14 +1298,11 @@ fn a_deployable_is_picked_up_by_the_grenade_pickup() {
 fn disc_guardian_s_battle_rifle_projectile_attaches_its_contrail() {
     let Some(mut set) = guardian_set() else { return };
     let halo2 = crate::tests::disc_halo2_globals();
-    let proj = FourCc::new("proj").unwrap();
-    let owner = TagKey::new(FourCC(*b"matg"), "halo3\\globals\\globals");
-    let id = find(&set, "proj", "battle_rifle_bullet");
-    let c = convert_refs(&mut set, "halo3\\", &halo2, None, &owner, &[(proj, id)], None);
-    assert!(c.keys[0].is_some(), "{:?}", c.losses);
-    let conts: Vec<&Out> = c.tags.iter().filter(|t| &t.key.group.0 == b"cont").collect();
+    let id = find(&set, "weap", "battle_rifle");
+    let c = convert_item(&mut set, id, "halo3\\", &halo2, ItemKind::Weapon).unwrap();
+    let path = "halo3\\objects\\weapons\\rifle\\battle_rifle\\fx\\projectile";
+    let conts: Vec<&Out> = c.tags.iter().filter(|t| &t.key.group.0 == b"cont" && t.key.path == path).collect();
     assert_eq!(conts.len(), 1, "{:?}", c.losses);
-    assert_eq!(conts[0].key.path, "halo3\\objects\\weapons\\rifle\\battle_rifle\\fx\\projectile");
     let rate = f32::from_le_bytes(conts[0].root.bytes[0x4..0x8].try_into().unwrap());
     assert_eq!(rate, 150.0);
     assert!(c.losses.iter().any(|(_, l)| l.starts_with("contrail drawn as a Halo 2 contrail")), "{:?}", c.losses);

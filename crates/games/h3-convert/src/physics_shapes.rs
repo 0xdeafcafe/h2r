@@ -820,6 +820,9 @@ pub struct BodyMotion {
     /// Its spring motors, position motors and powered chains: what Halo 3
     /// drives a body with, which Halo 2's model has no form for.
     pub motors: usize,
+    /// Its phantom shapes and phantom types: a lift's or man cannon's push
+    /// ([`crate::phantoms`]), which stands where the scenery is placed.
+    pub phantoms: usize,
 }
 
 /// The motion of the rigid bodies of the `phmo` `id`: dynamic when any body
@@ -838,6 +841,7 @@ pub(crate) fn bodies_of<R: Read + Seek>(set: &mut MapSet<R>, id: H3Id) -> Result
     for name in ["damped_spring_motors", "position_motors", "powered_chains"] {
         out.motors += block(s, name)?.len();
     }
+    out.phantoms = block(s, "phantoms")?.len() + block(s, "phantom_types")?.len();
     Ok(out)
 }
 

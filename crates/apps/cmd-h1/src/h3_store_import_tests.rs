@@ -149,9 +149,9 @@ fn disc_guardian_imports_into_a_temp_store() {
     for want in ["gaurdian\\gaurdian\\gaurdian", "gaurdian_half_inside\\gaurdian_half_inside", "jay_hallway"] {
         assert!(sounds.stored.iter().any(|k| k.path.ends_with(want)), "{want}");
     }
-    // The HUD step stores its `nhdt` tags and meter ramps whether or not the
+    // The HUD step stores its `nhdt` tags, meter ramps and tinted sprites whether or not the
     // level is entered.
-    let puts = m.bitmaps.new + m.bsps.new + sounds.looping.new + sounds.sounds.new + sounds.environments.new + m.hud.huds.new + m.hud.ramps.new;
+    let puts = m.bitmaps.new + m.bsps.new + sounds.looping.new + sounds.sounds.new + sounds.environments.new + m.hud.huds.new + m.hud.ramps.new + m.hud.tints.new;
     // No Halo 2 in the store: the level is refused under its scenario's key.
     assert!(!m.level.entered);
     assert!(m.level.refused.iter().any(|w| w.contains("beavercreek") && w.contains("h2 tags extract")), "{:?}", m.level.refused);
@@ -162,7 +162,11 @@ fn disc_guardian_imports_into_a_temp_store() {
     let store = Store::open_game(Game::Halo3, &root).unwrap();
     let keys = store.keys().count();
     // Names that fold to one key are one key: never more keys than puts.
-    assert!(keys > 0 && keys <= puts);
+    let mut groups = std::collections::BTreeMap::<String, usize>::new();
+    for k in store.keys() {
+        *groups.entry(k.group.to_string()).or_default() += 1;
+    }
+    assert!(keys > 0 && keys <= puts, "{keys} keys, {puts} puts: {groups:?}; bitmaps {} bsps {} looping {} sounds {} env {} huds {} ramps {} tints {}", m.bitmaps.new, m.bsps.new, sounds.looping.new, sounds.sounds.new, sounds.environments.new, m.hud.huds.new, m.hud.ramps.new, m.hud.tints.new);
     for k in &m.sounds.stored {
         assert!(store.keys().any(|s| s == k), "{k} in the store");
     }
@@ -346,16 +350,26 @@ fn disc_guardian_enters_and_builds_under_both_sandboxes() {
     let group = |g: &[u8; 4]| store.keys().filter(|k| k.group == map::FourCC(*g)).count();
     eprintln!("{} bloc, {} phmo", group(b"bloc"), group(b"phmo"));
     assert_eq!(group(b"bloc"), r.crate_palette, "one bloc per crate placed");
-    for name in ["man_cannon_guardian_ii", "minilift", "holy_light_guardian", "jittery_holo_01"] {
+    // Guardian places its man cannons as crates (fixed bodies, phantoms that
+    // push): a crate with a shape stays a crate and carries its phantoms.
+    for name in ["man_cannon_guardian_ii", "man_cannon_guardian_iii"] {
+        assert!(store.keys().any(|k| k.group == map::FourCC(*b"bloc") && k.path.ends_with(name)), "{name} is stored as a crate");
+    }
+    for name in ["minilift", "holy_light_guardian", "jittery_holo_01"] {
         assert!(
             store.keys().any(|k| k.group == map::FourCC(*b"scen") && k.path.ends_with(name)),
-            "{name} is stored as scenery"
+            "{name} is stored as scenery: {:?}",
+            store.keys().filter(|k| k.path.ends_with(name)).collect::<Vec<_>>()
         );
     }
-    // A physics model per crate's collision; the Spartan's ragdoll is the
-    // character step's, not a crate's.
-    let crate_phmo = store.keys().filter(|k| k.group == map::FourCC(*b"phmo") && !k.path.contains("\\characters\\")).count();
-    assert!(crate_phmo >= 1 && crate_phmo <= group(b"bloc"), "a physics model per crate's collision");
+    // A physics model per crate's collision (a scenery's phantoms, a lift's
+    // or man cannon's push, have one too).
+    let has = |g: &[u8; 4], path: &str| store.keys().any(|k| k.group == map::FourCC(*g) && k.path == path);
+    let crates: Vec<_> = store.keys().filter(|k| k.group == map::FourCC(*b"bloc")).collect();
+    assert!(crates.iter().any(|k| has(b"phmo", &k.path)), "a crate has a physics model");
+    for k in crates.iter().filter(|k| has(b"coll", &k.path)) {
+        assert!(has(b"phmo", &k.path), "{k}: a physics model per crate's collision");
+    }
     // The native materials are stored, and their maps are in the BSP's
     // texture pack beside the map, which names them by key.
     assert!(group(b"rmsh") > 0, "native Halo 3 shaders are stored");
@@ -399,8 +413,10 @@ fn disc_guardian_enters_and_builds_under_both_sandboxes() {
         assert!(names.iter().any(|n| n == rifle), "{sandbox}: no {rifle}");
         assert!(names.iter().any(|n| n == "halo3\\levels\\multi\\guardian\\guardian"), "{sandbox}: no scenario");
         // The multiplayer globals and HUD of a multiplayer map: the menu's
-        // copies reach no scoreboard.
-        assert!(names.iter().any(|n| n == "ui\\hud\\scoreboard"), "{sandbox}: no scoreboard HUD");
+        // copies reach no scoreboard. The halo3 sandbox names Halo 3's own
+        // (`scoreboard:` in halo3.sandbox.yaml).
+        let scoreboard = if sandbox == "halo3" { "halo3\\ui\\chud\\scoreboard_h3_hud" } else { "ui\\hud\\scoreboard" };
+        assert!(names.iter().any(|n| n == scoreboard), "{sandbox}: no scoreboard HUD {scoreboard}");
         eprintln!("{sandbox}: {} tags, {} swapped, {} dropped", built.tags, built.applied.swapped, built.applied.dropped);
     }
 }

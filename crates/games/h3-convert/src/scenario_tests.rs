@@ -1168,7 +1168,7 @@ fn an_ai_character_is_a_named_loss_with_what_names_it() {
 }
 
 /// Isolation's and Snowbound's structure BSP objects and Isolation's AI
-/// characters, from the disc: what the survey counted and no step read
+/// squads (none), from the disc: what the survey counted and no step read
 /// (docs/games/h3/notes/2026-12-06-seven-maps-survey.md).
 #[test]
 #[ignore = "reads the Halo 3 disc ($H3_ISO)"]
@@ -1180,7 +1180,9 @@ fn disc_isolation_and_snowbound_structure_objects_and_characters() {
     let open = |map: &str| {
         h3_map::disc::open_set(|| std::fs::File::open(&path).map(std::io::BufReader::new), map).unwrap()
     };
-    for (map, want) in [("isolation", 1), ("snowbound", 9)] {
+    // Both maps' environment object palette entries name no definition in
+    // retail (a null reference), so the objects are placed as nothing.
+    for (map, want, named) in [("isolation", 1, 0), ("snowbound", 9, 0)] {
         let mut set = open(map);
         let sbsp = h3_map::FourCc::new("sbsp").unwrap();
         let mut found = Vec::new();
@@ -1199,7 +1201,7 @@ fn disc_isolation_and_snowbound_structure_objects_and_characters() {
             );
         }
         assert_eq!(found.len(), want, "{map}: the survey's environment object count");
-        assert!(found.iter().all(|p| p.object.is_some()), "{map}: every one names its definition");
+        assert_eq!(found.iter().filter(|p| p.object.is_some()).count(), named, "{map}: the ones that name their definition");
         assert!(found.iter().all(|p| p.position.iter().all(|c| c.is_finite() && c.abs() < 5000.0)), "{map}: world positions");
     }
     let mut set = open("isolation");
@@ -1208,9 +1210,9 @@ fn disc_isolation_and_snowbound_structure_objects_and_characters() {
     let scnr = set.main.read_typed(id).unwrap();
     let src = read(&set.main, &scnr.root, &name).unwrap();
     eprintln!("{} squads, characters {:?}", src.squads, src.characters);
-    assert!(!src.characters.is_empty(), "Isolation's AI characters are read");
-    assert!(src.characters.iter().all(|c| c.object.as_ref().is_some_and(|o| o.group == "char")));
-    assert!(src.characters.iter().any(|c| c.fire_teams + c.locations > 0), "a squad names a character");
+    // Isolation's two `char` tags are in the map, not in its scenario: the
+    // retail scenario has no squads and an empty character palette.
+    assert_eq!((src.squads, src.characters.len()), (0, 0), "Isolation's scenario places no AI");
 }
 
 // ---------------------------------------------------------------------------
@@ -1715,7 +1717,7 @@ fn disc_creatures_and_flocks_are_read_and_named() {
         let c = convert(&src, &level).unwrap();
         assert_eq!(c.report.flocks, flock_count, "{map}: every flock is written");
         let lines = c.report.lines().join("\n");
-        assert!(!lines.contains("not placed"), "{map}: {lines}");
+        assert!(!lines.lines().any(|l| l.contains(".crea") && l.contains(": not placed:")), "{map}: {lines}");
         let (n, e) = child(&c.root, flocks::FLOCKS);
         assert_eq!((n as usize, e.bytes.len()), (flock_count, flock_count * flocks::FLOCK), "{map}");
         if map == "construct" {

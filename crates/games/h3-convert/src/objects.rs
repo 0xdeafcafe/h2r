@@ -1109,14 +1109,17 @@ pub fn convert_object_with<R: Read + Seek>(
     // and fixed bodies are a static object, which loses nothing. A scenery
     // with a dynamic body moves in Halo 3 (a sandbag wall, an icicle, a
     // dropped pallet), and a Halo 2 scenery does not, so it is converted as a
-    // crate ([`halo2_group`]) when it has a shape to collide with. A machine
-    // is moved by its device and its animation, as in Halo 2.
+    // crate ([`halo2_group`]) when it has a shape to collide with. One with
+    // phantoms (a man cannon, a lift) stands where it is placed and pushes
+    // through them: it stays a scenery. A machine is moved by its device and
+    // its animation, as in Halo 2.
     let bodies = match refs3.physics {
         Some(p) => Some((p, crate::physics_shapes::bodies_of(set, p)?)),
         None => None,
     };
     let dynamic = bodies.as_ref().is_some_and(|(_, b)| b.motion.is_some());
-    let group = if &source.group.0 == b"scen" && shaped && dynamic {
+    let pushes = bodies.as_ref().is_some_and(|(_, b)| b.phantoms > 0);
+    let group = if &source.group.0 == b"scen" && shaped && dynamic && !pushes {
         b"bloc"
     } else {
         halo2_group(&source.group.0, shaped).expect("checked above")
