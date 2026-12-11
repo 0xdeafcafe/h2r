@@ -1048,7 +1048,23 @@ impl Win {
         }
         drop(render);
         if let (Some(out), Some(shot)) = (capture, &shot) {
-            app.window_capture.finish(self.write_capture(shot, &out));
+            match self.read_capture(shot) {
+                Ok((rgba, [w, h])) => {
+                    // The PNG is encoded off the UI thread: the window keeps drawing.
+                    let (tx, rx) = std::sync::mpsc::channel();
+                    let spawned = std::thread::Builder::new().name("h2-editor-capture".into()).spawn(move || {
+                        let r = studio::headless::write_png(&out, &rgba, w, h)
+                            .map(|()| [w, h])
+                            .map_err(|e| format!("{}: {e:#}", out.display()));
+                        let _ = tx.send(r);
+                    });
+                    match spawned {
+                        Ok(_) => app.window_capture.finish_later(rx),
+                        Err(e) => app.window_capture.finish(Err(format!("starting the capture's writer: {e}"))),
+                    }
+                }
+                Err(why) => app.window_capture.finish(Err(why)),
+            }
         }
         let present = studio::perf::span("gpu.present");
         // A capture frame is not shown: the window draws the next one.
@@ -1067,9 +1083,9 @@ impl Win {
         Ok(had_frame)
     }
 
-    /// The capture's texels as a PNG at `out`: the window's picture as it
-    /// is drawn, with the surface's blue and red put in PNG order.
-    fn write_capture(&self, shot: &wgpu::Texture, out: &std::path::Path) -> Result<[u32; 2], String> {
+    /// The capture's texels, RGBA: the window's picture as it is drawn,
+    /// with the surface's blue and red put in PNG order.
+    fn read_capture(&self, shot: &wgpu::Texture) -> Result<(Vec<u8>, [u32; 2]), String> {
         let mut rgba = studio::headless::read_texture(&self.device, &self.queue, shot)
             .map_err(|e| format!("reading the window's frame: {e:#}"))?;
         if matches!(
@@ -1080,10 +1096,7 @@ impl Win {
                 px.swap(0, 2);
             }
         }
-        let [w, h] = [shot.width(), shot.height()];
-        studio::headless::write_png(out, &rgba, w, h)
-            .map_err(|e| format!("{}: {e:#}", out.display()))?;
-        Ok([w, h])
+        Ok((rgba, [shot.width(), shot.height()]))
     }
 
     /// Save the layout, with the field panel's settings after Dear

@@ -21,13 +21,15 @@ pub struct WindowCapture {
     drawing: bool,
     /// The outcome the call answers: the picture's pixel size, or why not.
     done: Option<Result<[u32; 2], String>>,
+    /// The PNG being written off the UI thread ([`WindowCapture::finish_later`]).
+    writing: Option<std::sync::mpsc::Receiver<Result<[u32; 2], String>>>,
     since: Option<Instant>,
 }
 
 impl WindowCapture {
     /// A capture is asked for, taken or finished and not yet answered.
     pub fn busy(&self) -> bool {
-        self.asked.is_some() || self.drawing || self.done.is_some()
+        self.asked.is_some() || self.drawing || self.done.is_some() || self.writing.is_some()
     }
 
     /// Asks for a picture at `out`. Refused while another is under way.
@@ -68,10 +70,31 @@ impl WindowCapture {
         self.done = Some(r);
     }
 
+    /// The frame was read back; the PNG is written on a thread of its own
+    /// (a big window's encode took over a second on the UI thread), and
+    /// `rx` answers when it is.
+    pub fn finish_later(&mut self, rx: std::sync::mpsc::Receiver<Result<[u32; 2], String>>) {
+        self.drawing = false;
+        self.writing = Some(rx);
+    }
+
     /// The outcome once it is in; none while the frame is awaited. A
     /// request no frame took in [`WAIT`] answers as refused, and is
     /// dropped.
     pub fn poll(&mut self) -> Option<Result<[u32; 2], String>> {
+        if let Some(rx) = &self.writing {
+            match rx.try_recv() {
+                Ok(r) => {
+                    self.writing = None;
+                    self.done = Some(r);
+                }
+                Err(std::sync::mpsc::TryRecvError::Empty) => return None,
+                Err(std::sync::mpsc::TryRecvError::Disconnected) => {
+                    self.writing = None;
+                    self.done = Some(Err("the capture's writer stopped".into()));
+                }
+            }
+        }
         if let Some(r) = self.done.take() {
             self.since = None;
             return Some(r);
@@ -103,6 +126,19 @@ mod tests {
         assert_eq!(c.poll(), Some(Ok([10, 20])));
         assert!(c.poll().is_none() && !c.busy());
         c.ask("c.png".into()).unwrap();
+    }
+
+    #[test]
+    fn a_capture_written_off_the_ui_thread_answers_when_written() {
+        let mut c = WindowCapture::default();
+        c.ask("a.png".into()).unwrap();
+        c.take().unwrap();
+        let (tx, rx) = std::sync::mpsc::channel();
+        c.finish_later(rx);
+        assert!(c.busy() && c.poll().is_none(), "still writing");
+        tx.send(Ok([3, 4])).unwrap();
+        assert_eq!(c.poll(), Some(Ok([3, 4])));
+        assert!(!c.busy());
     }
 
     #[test]

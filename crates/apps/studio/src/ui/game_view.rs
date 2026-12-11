@@ -580,6 +580,7 @@ pub fn line(stats: &Stats, still: bool) -> String {
             if stats.dropped_per_s > 0 { format!(" · {} dropped/s", stats.dropped_per_s) } else { String::new() },
             stats
                 .tick
+                .filter(|t| *t > 0)
                 .map_or_else(String::new, |t| format!(" · tick {t}")),
         ),
     }
