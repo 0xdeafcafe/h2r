@@ -22,6 +22,12 @@ pub const RECHARGE_AT: u32 = 0x1a8;
 pub const SPAWN_RADIUS_AT: u32 = 0x1b4;
 pub const SPAWN_VELOCITY_AT: u32 = 0x1b8;
 pub const FLAGS_AT: u32 = 0x1bc;
+/// The datum of the converted object the cover spawns (`h3_spawned_object`'s
+/// tag reference, the datum word after its group).
+pub const SPAWNED_OBJECT_AT: u32 = 0x1c4;
+
+/// The datum of a tag reference that names nothing.
+pub const NO_OBJECT: u32 = u32::MAX;
 
 /// The kinds of Halo 3 equipment the step knows, by the code the converter
 /// writes (`h3_convert::arsenal::Deployable::code`).
@@ -99,6 +105,9 @@ pub struct Params {
     pub spawn_radius: f32,
     pub spawn_velocity: f32,
     pub flags: u32,
+    /// The datum of the object the instant cover spawns; all ones for none
+    /// (a tag that names none, or an object that did not convert).
+    pub spawned_object: u32,
 }
 
 impl Params {
@@ -121,6 +130,7 @@ impl Params {
             spawn_radius: 0.0,
             spawn_velocity: 0.0,
             flags: 0,
+            spawned_object: NO_OBJECT,
         }
     }
 
@@ -151,6 +161,10 @@ impl Params {
             spawn_radius: f(SPAWN_RADIUS_AT),
             spawn_velocity: f(SPAWN_VELOCITY_AT),
             flags: word(FLAGS_AT),
+            spawned_object: match word(SPAWNED_OBJECT_AT) {
+                0 => NO_OBJECT,
+                datum => datum,
+            },
         })
     }
 }

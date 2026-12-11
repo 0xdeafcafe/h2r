@@ -147,6 +147,68 @@ pub fn drained(shield: f32, fraction: f32) -> f32 {
     (shield - fraction.max(0.0)).max(0.0)
 }
 
+/// The shield, as a fraction of full, a unit recharges in a second at the
+/// recharge rate scale 1: this port's stand-in for the damage information's
+/// rate, which the host does not read (D).
+pub const BASE_RECHARGE_PER_SECOND: f32 = 0.2;
+
+/// A unit's shield (1.0 full) and its recharge stun (ticks left before the
+/// shield recharges) after one tick inside a recharge field of `scales`
+/// (the delay's, the rate's and the ceiling's; a scale of zero or less is
+/// unset, 1): the stun runs out `1 / delay` times as fast (`1 / delay - 1`
+/// extra ticks, rounded), and once it has, the shield gains the rate's
+/// excess over 1 of [`BASE_RECHARGE_PER_SECOND`] on top of its own recharge,
+/// up to the ceiling scale (at most full: an overshield is left alone). A
+/// rate scale under 1 cannot slow the guest's own recharge, so it adds
+/// nothing.
+pub fn recharged(shield: f32, stun: u16, scales: [f32; 3], dt: f32) -> (f32, u16) {
+    let set = |s: f32| if s > 0.0 && s.is_finite() { s } else { 1.0 };
+    let [delay, rate, ceiling] = scales.map(set);
+    let extra = (1.0 / delay - 1.0).max(0.0).round().min(f32::from(u16::MAX)) as u16;
+    let stun = stun.saturating_sub(extra);
+    let cap = ceiling.min(1.0);
+    let add = (rate - 1.0).max(0.0) * BASE_RECHARGE_PER_SECOND * dt;
+    let shield = if stun == 0 && shield < cap { (shield + add).min(cap) } else { shield };
+    (shield, stun)
+}
+
+/// How high above the unit's feet its eye is, where a surface ray starts
+/// (D: Halo 2's standing camera height).
+pub const EYE_HEIGHT: f32 = 0.62;
+/// How far the unit's aim reaches for a surface to stick an item to, world
+/// units (D).
+pub const SURFACE_REACH: f32 = 1.0;
+/// How far an item stuck to a surface stands off it, so it is not embedded.
+pub const SURFACE_LIFT: f32 = 0.01;
+
+/// The ray of the unit's aim for a surface: its start (the eye) and its
+/// displacement (the aim, [`SURFACE_REACH`] long). `None` for an aim that
+/// has no direction.
+pub fn surface_ray(pose: &Pose) -> Option<(Vec3, Vec3)> {
+    let aim = unit_of(pose.aim)?;
+    let start = [pose.position[0], pose.position[1], pose.position[2] + EYE_HEIGHT];
+    Some((start, [aim[0] * SURFACE_REACH, aim[1] * SURFACE_REACH, aim[2] * SURFACE_REACH]))
+}
+
+/// The surface a ray from `start` along `delta` met at `fraction` of its
+/// length, whose plane has `normal`: the point (stood off the surface by
+/// [`SURFACE_LIFT`]) and the normal made unit and turned to face the ray.
+/// `None` for a fraction outside the ray or a normal with no direction.
+pub fn surface_hit(start: Vec3, delta: Vec3, fraction: f32, normal: Vec3) -> Option<Surface> {
+    if !fraction.is_finite() || !(0.0..=1.0).contains(&fraction) {
+        return None;
+    }
+    let n = unit_of(normal)?;
+    let facing = n[0] * delta[0] + n[1] * delta[1] + n[2] * delta[2];
+    let n = if facing > 0.0 { [-n[0], -n[1], -n[2]] } else { n };
+    let position = [
+        start[0] + delta[0] * fraction + n[0] * SURFACE_LIFT,
+        start[1] + delta[1] * fraction + n[1] * SURFACE_LIFT,
+        start[2] + delta[2] * fraction + n[2] * SURFACE_LIFT,
+    ];
+    Some(Surface { position, normal: n })
+}
+
 /// A velocity after an impulse.
 pub fn bumped(velocity: Vec3, add: Vec3) -> Vec3 {
     [velocity[0] + add[0], velocity[1] + add[1], velocity[2] + add[2]]
@@ -305,5 +367,55 @@ mod tests {
         assert_eq!(drained(0.25, 0.5), 0.0);
         assert_eq!(drained(1.0, 0.25), 0.75);
         assert_eq!(bumped([1.0, 2.0, 3.0], [0.0, 0.0, 0.5]), [1.0, 2.0, 3.5]);
+    }
+
+    #[test]
+    fn a_recharge_field_shortens_the_stun_and_adds_to_the_recharge_once_it_runs_out() {
+        let dt = 1.0 / 30.0;
+        // Half the delay: the stun runs out twice as fast (one extra tick a tick).
+        assert_eq!(recharged(0.5, 10, [0.5, 1.0, 1.0], dt), (0.5, 9));
+        // A stun that has run out: the rate's excess over 1 is added.
+        let (shield, stun) = recharged(0.5, 0, [1.0, 3.0, 1.0], dt);
+        assert_eq!(stun, 0);
+        assert!((shield - (0.5 + 2.0 * BASE_RECHARGE_PER_SECOND * dt)).abs() < 1e-6);
+        // Still stunned after the tick: no addition.
+        assert_eq!(recharged(0.5, 5, [1.0, 3.0, 1.0], dt), (0.5, 5));
+        // Unset scales (zeros) change nothing; a rate under 1 adds nothing.
+        assert_eq!(recharged(0.5, 3, [0.0; 3], dt), (0.5, 3));
+        assert_eq!(recharged(0.5, 0, [1.0, 0.5, 1.0], dt), (0.5, 0));
+    }
+
+    #[test]
+    fn a_recharge_stops_at_the_ceiling_and_leaves_an_overshield_alone() {
+        let dt = 1.0;
+        assert_eq!(recharged(0.95, 0, [1.0, 100.0, 1.0], dt).0, 1.0, "never past full");
+        assert_eq!(recharged(0.5, 0, [1.0, 100.0, 0.6], dt).0, 0.6, "a ceiling scale under 1 stops it earlier");
+        assert_eq!(recharged(0.7, 0, [1.0, 100.0, 0.6], dt).0, 0.7, "a shield past the ceiling is not lowered");
+        assert_eq!(recharged(1.5, 0, [1.0, 100.0, 1.0], dt).0, 1.5, "an overshield stays");
+    }
+
+    #[test]
+    fn the_surface_ray_starts_at_the_eye_along_the_aim() {
+        let (start, delta) = surface_ray(&Pose { position: [1.0, 2.0, 3.0], aim: [0.0, 0.0, -2.0] }).unwrap();
+        assert_eq!(start, [1.0, 2.0, 3.0 + EYE_HEIGHT]);
+        assert_eq!(delta, [0.0, 0.0, -SURFACE_REACH]);
+        assert_eq!(surface_ray(&Pose { position: [0.0; 3], aim: [0.0; 3] }), None);
+    }
+
+    #[test]
+    fn a_wall_hit_stands_off_the_wall_and_faces_the_ray() {
+        // A ray along +x met a plane whose normal points along +x (the far side): the normal is
+        // turned to face the ray.
+        let hit = surface_hit([0.0, 0.0, 1.0], [1.0, 0.0, 0.0], 0.5, [2.0, 0.0, 0.0]).unwrap();
+        assert_eq!(hit.normal, [-1.0, 0.0, 0.0]);
+        assert!((hit.position[0] - (0.5 - SURFACE_LIFT)).abs() < 1e-6);
+        assert_eq!(hit.position[2], 1.0);
+        // A floor hit keeps its upward normal.
+        let floor = surface_hit([0.0, 0.0, 1.0], [0.0, 0.0, -1.0], 0.5, [0.0, 0.0, 1.0]).unwrap();
+        assert_eq!(floor.normal, [0.0, 0.0, 1.0]);
+        // A fraction outside the ray, or a normal with no direction, is no surface.
+        assert_eq!(surface_hit([0.0; 3], [1.0, 0.0, 0.0], 1.5, [1.0, 0.0, 0.0]), None);
+        assert_eq!(surface_hit([0.0; 3], [1.0, 0.0, 0.0], f32::NAN, [1.0, 0.0, 0.0]), None);
+        assert_eq!(surface_hit([0.0; 3], [1.0, 0.0, 0.0], 0.5, [0.0; 3]), None);
     }
 }

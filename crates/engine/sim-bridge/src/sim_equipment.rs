@@ -21,6 +21,7 @@
 //! | `b7930` | `esi` the placement block, stack: definition, unit, owner record | none |
 //! | `b7b40` | stack: the placement block | `eax` the object, all ones for none |
 //! | `b8540` | stack: object | none |
+//! | `1697c0` | stack: flags, `&start`, `&delta`, the object to ignore, -1, `&out` | `al`; the record (`+4` fraction, `+28` plane) |
 
 use std::sync::Arc;
 
@@ -38,7 +39,7 @@ use sim_tags::formats::{self, TagFormat};
 use crate::callouts::{Scratch, call};
 
 /// The guest functions the entries call, declared by `sim_grenade` too.
-pub const GUEST_CALLS: &[u32] = &[PLACEMENT_NEW, OBJECT_MAKE, points::OBJECT_DELETE.base];
+pub const GUEST_CALLS: &[u32] = &[PLACEMENT_NEW, OBJECT_MAKE, points::OBJECT_DELETE.base, points::SIM_COLLISION_QUERY.base];
 
 const PLACEMENT_NEW: u32 = 0x000b_7930;
 const OBJECT_MAKE: u32 = 0x000b_7b40;
@@ -70,8 +71,20 @@ const BLOCK_PERPENDICULAR: u32 = 0x34;
 /// update counts down and deletes the item at, leaving its detonation.
 const ITEM_TIMER: u32 = 0x12e;
 
-/// How far in front of the unit a mine's floor surface is.
-const FLOOR_AHEAD: f32 = 0.3;
+/// The image word the biped's ground probe takes the collision query's flags
+/// from (`sim_biped`): the structure and the objects, the unit ignored.
+const RAY_FLAGS: u32 = 0x000e_323e;
+/// The ray's frame: the start and the displacement (`0x10` each) and the
+/// hit record (`0x60`) behind them.
+const RAY_FRAME: u32 = 0x80;
+const RAY_RECORD: u32 = 0x20;
+const RAY_FRACTION: u32 = 0x04;
+const RAY_PLANE: u32 = 0x28;
+/// The unit body's shield stun, in ticks (`sim_objects::damage_update::DamageBody::stun`:
+/// the body's damage fields start at `+e4`).
+const SHIELD_STUN: u32 = 0x104;
+/// No object, as the guest's calls take it.
+const NONE: u32 = u32::MAX;
 /// The game's ticks a second, which the flash's length is told in.
 const TICKS_PER_SECOND: f32 = 30.0;
 
@@ -294,12 +307,28 @@ pub fn forget_unit(cx: &Cx, unit: u32) {
     }
 }
 
-/// The floor ahead of the unit: the surface a mine sticks to. A wall needs
-/// a collision ray from the host, which it does not make yet.
-fn floor(pose: &Pose) -> Option<Surface> {
-    let f = equipment_use::horizontal(pose.aim);
-    let position = [pose.position[0] + f[0] * FLOOR_AHEAD, pose.position[1] + f[1] * FLOOR_AHEAD, pose.position[2]];
-    Some(Surface { position, normal: [0.0, 0.0, 1.0] })
+/// The surface the unit's aim meets within reach: a collision ray from its eye
+/// along the aim over the structure and the objects (the unit ignored), by
+/// the query `1697c0` as the biped's step ray makes it. A wall, a floor or a
+/// ceiling: the hit plane's normal is the item's up. `None` when the aim
+/// meets nothing within [`equipment_use::SURFACE_REACH`].
+async fn aim_surface(cx: &Cx, held: u32, unit: u32, pose: &Pose) -> Option<Surface> {
+    let (start, delta) = equipment_use::surface_ray(pose)?;
+    let m = Mem(cx.clone());
+    let frame = Scratch::new(cx, held + RAY_FRAME);
+    for (i, v) in start.into_iter().chain([0.0]).chain(delta).chain([0.0]).enumerate() {
+        m.set_f32(frame.at(4 * i as u32), v);
+    }
+    m.set(frame.at(RAY_RECORD), &[0u8; 0x60]);
+    let flags = m.u32(RAY_FLAGS);
+    let record = frame.at(RAY_RECORD);
+    let args = [flags, frame.at(0), frame.at(0x10), unit, NONE, record];
+    let hit = call(cx, "unit equipment surface ray 1697c0", frame.below(GuestCall::new(points::SIM_COLLISION_QUERY.base).args(args))).await;
+    if hit.eax as u8 == 0 {
+        return None;
+    }
+    let f = |at: u32| f32::from_bits(m.u32(record + at));
+    equipment_use::surface_hit(start, delta, f(RAY_FRACTION), [f(RAY_PLANE), f(RAY_PLANE + 4), f(RAY_PLANE + 8)])
 }
 
 /// The unit presses the use button: what its slot holds deploys at its
@@ -314,11 +343,13 @@ pub async fn use_held(cx: &Cx, unit: u32, held: u32) {
     let pose = Pose { position: record.field(ObjectCore::POSITION), aim: record.unit_field(UnitPart::AIM) };
     let owner = [m.u32(record.body_addr + OWNER_DWORD), unit, u32::from(m.u16(record.body_addr + OWNER_WORD))];
     drop(table);
+    // A mine needs a surface; the ray is the host's, the step decides what it is used for.
+    let surface = aim_surface(cx, held, unit, &pose).await;
     let format_of = |d: u32| formats::of(d);
     let word_of = |d: u32, at: u32| m.definition_word(d, at);
 
     let mut host = World::new(cx);
-    let outcome = equipment_use::plan(step, model, unit, pose, floor, &format_of, &word_of, &mut host);
+    let outcome = equipment_use::plan(step, model, unit, pose, move |_: &Pose| surface, &format_of, &word_of, &mut host);
     host.release();
     let Outcome::Deploy(plan) = outcome else { return };
     let Some(object) = spawn(cx, held, owner, &plan).await else {
@@ -411,10 +442,22 @@ async fn apply(cx: &Cx, held: u32, step: &dyn EquipmentStep, host: &mut World, i
                     m.set_f32(r.body_addr + ObjectCore::SHIELD.offset as u32, s);
                 });
             }
-            Action::ScaleRecharge { .. } => note_host_gap(
-                "ScaleRecharge",
-                "the shield's recharge delay and rate live in the damage model, which the host does not expose",
-            ),
+            Action::ScaleRecharge { unit, delay, rate, ceiling } => {
+                // The shield and its stun are the unit's damage body (`d5de0`'s step 8 recharges
+                // once the stun runs out): the stun counts down faster and the shield gains the
+                // rate's excess each tick.
+                with_unit(host, unit, |r| {
+                    let stun_at = r.body_addr + SHIELD_STUN;
+                    let (shield, stun) = equipment_use::recharged(
+                        r.field(ObjectCore::SHIELD),
+                        m.u16(stun_at),
+                        [delay, rate, ceiling],
+                        1.0 / TICKS_PER_SECOND,
+                    );
+                    m.set_f32(r.body_addr + ObjectCore::SHIELD.offset as u32, shield);
+                    m.set_u16(stun_at, stun);
+                });
+            }
             Action::Impulse { unit, velocity } => {
                 with_unit(host, unit, |r| {
                     let v = equipment_use::bumped(r.field(ObjectCore::VELOCITY), velocity);
@@ -438,10 +481,7 @@ async fn apply(cx: &Cx, held: u32, step: &dyn EquipmentStep, host: &mut World, i
                     m.set_u16(body + ITEM_TIMER, 1);
                 }
             }
-            Action::SpawnCover { .. } => note_host_gap(
-                "SpawnCover",
-                "the spawner's crate is not converted, and the item's own model would be a pickup",
-            ),
+            Action::SpawnCover { object, velocity, .. } => spawn_cover(cx, held, host, item, object, velocity).await,
             Action::Expire => {
                 if !deleted.contains(&item) {
                     deleted.push(item);
@@ -451,6 +491,41 @@ async fn apply(cx: &Cx, held: u32, step: &dyn EquipmentStep, host: &mut World, i
                     host.release();
                 }
             }
+        }
+    }
+}
+
+/// The cover an instant cover item makes: an object of the definition `object`
+/// (the spawner's converted crate) where the item stands, facing as it does,
+/// moving at `velocity` along its up. A tag that names none is a gap, logged
+/// once. The placement has no unit and no owner (a cover is nobody's).
+async fn spawn_cover(cx: &Cx, held: u32, host: &mut World, item: u32, object: u32, velocity: f32) {
+    if object == NONE || object == 0 {
+        note_host_gap("SpawnCover", "the tag names no cover object (the spawner's object did not convert)");
+        return;
+    }
+    let Some((position, forward, up)) =
+        host.table().and_then(|t| t.by_raw(item)).map(|r| (r.field(ObjectCore::POSITION), r.field(ObjectCore::FORWARD), r.field(ObjectCore::UP)))
+    else {
+        return;
+    };
+    host.release();
+    let plan = Plan {
+        unit: NONE,
+        held: equipment_steps::Held { definition: object, charges: 0 },
+        deploy: equipment_steps::Deploy { position, up, lifetime: 0, charges: 0 },
+        forward,
+    };
+    let made = spawn(cx, held, [NONE; 3], &plan).await;
+    // The objects changed under the cached table.
+    host.table = None;
+    let Some(made) = made else {
+        note_host_gap("deploy", "the cover's object was not made");
+        return;
+    };
+    if velocity != 0.0 {
+        if let Some(body) = body_of(host, made) {
+            Mem(cx.clone()).set_vec(body + ObjectCore::VELOCITY.offset as u32, [up[0] * velocity, up[1] * velocity, up[2] * velocity]);
         }
     }
 }

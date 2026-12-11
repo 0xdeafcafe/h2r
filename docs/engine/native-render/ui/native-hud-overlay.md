@@ -369,6 +369,7 @@ flowchart LR
 | The call is Rust's wherever it comes from; the Halo 1 HUD's hook (`h1-hud-text`) sits outside it and hides the sensor first | a hidden sensor draws nothing |
 | What does not read, or an interface bitmap tag with no bitmap, is a gap: logged once by name (`hud: the motion sensor does not work out (...)`, `hud: the motion sensor's draw has no host`), nothing drawn | no guest draw is left to fall back to |
 | Each blip's SSE runs under the MXCSR the one before it leaves | the body's operations are the guest's, in order |
+| A user whose unit an equipment step has jammed (`sim_objects::equipment_steps::jammed`, read through the user's player at `[[0x004e8c20] + 0xc + 4 * user]` and its record's unit at `+0x2c`, against the game tick `[[0x00510c54] + 8]`) draws the frame and the composite with no blip (`sensor::jammed`) | a jammer blanks the tracker ([Halo 3 equipment](../../../games/h3/equipment.md)); no step jams in Halo 2 |
 
 The host draws the call as one HUD list (`sensor::overlay` builds `native_render::hud_sensor::Sensor`, `hud_sensor::list` makes the items, `place_hud` places them): the guest's target `0x1d` is an offscreen of the list (`OverlayKind::Offscreen`, 64 texels square, cleared to zero at its position in the list), and the final pass samples it (`OverlayTexture::Offscreen`). Every pass is one stage over one bitmap's first image, its PSDEF as `0x00015180` is given translated as every HUD shader's, colour channels written (`0x10101`), the target's alpha never.
 

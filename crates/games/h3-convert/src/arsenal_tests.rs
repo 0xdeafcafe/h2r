@@ -606,6 +606,34 @@ fn a_deployable_eqip_carries_its_kind_and_numbers_in_the_extension() {
     assert_eq!(r.at("h3_equipment_flags"), Some(&Val::Flags(5)));
 }
 
+/// The instant cover's spawner names the object it makes (any group); a
+/// tag with no spawner, or a null reference, names none.
+#[test]
+fn a_spawner_names_the_object_it_spawns() {
+    let eqip = h3_group("eqip");
+    let none = {
+        let mut mem = Mem::default();
+        let root = Bytes::new(&eqip.root);
+        read("eqip", &mut mem, root.b)
+    };
+    assert_eq!(spawned_object(&none).unwrap(), None, "no spawner block");
+
+    let spawner = h3_child(&eqip.root, "spawner");
+    let with = |group: [u8; 4], datum: u32| {
+        let mut mem = Mem::default();
+        let mut root = Bytes::new(&eqip.root);
+        root.block("spawner", 1, 0x100);
+        let mut e = Bytes::new(spawner);
+        let at = e.at("spawned_object");
+        e.b[at..at + 4].copy_from_slice(&group);
+        e.b[at + 12..at + 16].copy_from_slice(&datum.to_be_bytes());
+        mem.0.insert(0x100, e.b);
+        read("eqip", &mut mem, root.b)
+    };
+    assert_eq!(spawned_object(&with(*b"bloc", 0xffff_ffff)).unwrap(), None, "a null reference");
+    assert_eq!(spawned_object(&with(*b"bloc", 0x0001_0002)).unwrap(), Some(H3Id(0x0001_0002)));
+}
+
 #[test]
 fn the_sandbox_roles_name_the_deployables_and_their_collections() {
     let roles = [
