@@ -118,7 +118,7 @@ struct Apply {
     // light on them, above the air); [1] w 1 when the bodies cut the sun (rgb
     // the sun's light through the air at the eye); then nine a body:
     // centre+radius, axis+half-width (0 a sphere), flags (1 a ring, 2
-    // painted), a sphere's paint right now+its scale against its part's, its
+    // painted, 4 the sky's tint comes after the bodies, so they draw divided by it), a sphere's paint right now+its scale against its part's, its
     // paint up now, the sun its paint was painted under (turned with
     // it)+the part's first triangle, its part's tint, the part's right (a
     // ring's: its centre's direction)+its triangle count, the part's up (a
@@ -746,7 +746,8 @@ fn body_row(i: u32, k: u32) -> vec4f {
     return apply.bodies[2u + 9u * i + k];
 }
 
-// Body i's flags (sky_bodies::rows): 1 a ring, 2 painted.
+// Body i's flags (sky_bodies::rows): 1 a ring, 2 painted, 4 the sky's tint
+// is laid after the bodies (a sky cut into runs), so they take its inverse.
 fn body_flags(i: u32) -> u32 {
     return u32(body_row(i, 2u).w + 0.5);
 }
@@ -1108,6 +1109,11 @@ fn fs_sky_bodies(@builtin(position) frag: vec4f) -> @location(0) vec4f {
     var out = vec4f(0.0);
     for (var j = 0u; j < count; j++) {
         out += (1.0 - out.a) * layers[j].colour;
+    }
+    if (body_flags(0u) & 4u) != 0u {
+        // The tint comes after every run and body, as it came after the
+        // unsplit sky; the bodies were never under it.
+        out = vec4f(out.rgb / max(sky_tint(d), vec3f(1e-3)), out.a);
     }
     return out;
 }
