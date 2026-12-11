@@ -72,6 +72,25 @@ pub(super) async fn submit(cx: &Cx, lights: &[u32]) -> Result<(), EntryError> {
 
 /// A flare entry's point: the three floats after the payload's datum.
 const ENTRY_POINT: u32 = 12;
+/// A flare entry's facing: three bytes at the payload's `+0x10`.
+const ENTRY_FACING: u32 = 8 + 0x10;
+
+/// `v` turned by the rotation that takes unit `from` to unit `to`.
+fn turn(v: [f32; 3], from: [f32; 3], to: [f32; 3]) -> [f32; 3] {
+    let dot = |a: [f32; 3], b: [f32; 3]| a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+    let cross = |a: [f32; 3], b: [f32; 3]| [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
+    let c = dot(from, to);
+    if c < -0.9999 {
+        // Opposite: a half turn about any axis across `from`.
+        return [-v[0], -v[1], v[2]];
+    }
+    // Rodrigues with k = from x to (|k| = sin): v c + (k x v) + k (k.v) / (1 + c).
+    let k = cross(from, to);
+    let kv = cross(k, v);
+    let kd = dot(k, v) / (1.0 + c);
+    [0, 1, 2].map(|i| v[i] * c + kv[i] + k[i] * kd)
+}
+
 /// How close an entry's direction from the eye is to the tag's sun to be
 /// the sun's flare (cosine; about 2.5 degrees).
 const ON_SUN: f32 = 0.999;
@@ -97,6 +116,17 @@ fn turn_sky_entries(m: &mut dyn GuestMemory, tag: [f32; 3], live: [f32; 3]) -> R
         }
         for k in 0..3 {
             m.set_f32(p + 4 * k as u32, eye[k] + live[k] * len)?;
+        }
+        // The facing the lens fades by (three bytes, `b k - 1`) turns with
+        // it, or the lens reads as seen from the side and draws nothing.
+        let scale = m.f32(fl::k::DIRECTION)?;
+        let facing = at + ENTRY_FACING;
+        let mut f = [0.0f32; 3];
+        for (k, v) in f.iter_mut().enumerate() {
+            *v = f32::from(m.u8(facing + k as u32)?) * scale - 1.0;
+        }
+        for (k, v) in turn(f, tag, live).into_iter().enumerate() {
+            m.set_u8(facing + k as u32, ((v + 1.0) / scale).round().clamp(0.0, 255.0) as u8)?;
         }
         turned += 1;
     }
@@ -333,7 +363,9 @@ mod tests {
             g.put_f32(sun + ENTRY_POINT + 4 * k, eye[k as usize] + tag[k as usize] * 1000.0);
             g.put_f32(lamp + ENTRY_POINT + 4 * k, eye[k as usize] + 2.0);
         }
+        g.put_f32(fl::k::DIRECTION, 2.0 / 255.0);
         assert_eq!(turn_sky_entries(&mut g, tag, live).unwrap(), 1);
+        assert!(turn(tag, tag, live).iter().zip(live).all(|(a, b)| (a - b).abs() < 1e-5), "the rotation takes the tag's sun to the live one");
         let at = |a: u32, k: u32| g.f32(a + ENTRY_POINT + 4 * k).unwrap();
         for k in 0..3u32 {
             assert!((at(sun, k) - (eye[k as usize] + live[k as usize] * 1000.0)).abs() < 1e-2);
