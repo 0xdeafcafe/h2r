@@ -360,6 +360,14 @@ struct StripDraw {
 fn strip_out(position: vec3<f32>, uv: vec2<f32>, colour: vec4<f32>) -> Out {
     var out: Out;
     out.clip = view.clip_from_world * vec4<f32>(position, 1.0);
+    // Held inside the far plane: a sprite at the sky's distance (a lens
+    // flare's reflection, a few units short of far) is faced at the
+    // sealed scene's camera, not the drawn one, so a corner can lean past
+    // far and the clipper cut a wedge out of it. The W-buffer value
+    // (`w_depth`, from `out.w`) still decides what is drawn.
+    if (out.clip.w > 0.0) {
+        out.clip.z = min(out.clip.z, out.clip.w);
+    }
     out.uv = uv;
     out.next_uv = uv;
     out.colour = colour;
