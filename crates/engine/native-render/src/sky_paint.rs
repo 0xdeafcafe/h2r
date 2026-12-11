@@ -32,7 +32,7 @@ use std::sync::{Arc, Mutex};
 use sky_light::sky3d::{self, BodyKind, MAX_BODIES, SurveyPart};
 
 use crate::sky_bodies::{self, Placed};
-use crate::sky_ring;
+use crate::{sky_phase, sky_ring};
 
 /// A sphere's reach is at least this many angular radii from its centre,
 /// so the painted card's soft edge past the traced limb is drawn too;
@@ -109,6 +109,10 @@ pub struct Part {
     /// a ring whose art holds no solid run to tile (the part draws as its
     /// triangles alone).
     pub band: Option<Arc<sky_ring::RingBand>>,
+    /// A moon painted with a phase, made whole ([`sky_phase::build`]): its
+    /// albedo, lit live like the planet. `None` for a ring, a planet or a
+    /// full moon.
+    pub phase: Option<Arc<sky_phase::Phase>>,
 }
 
 /// The part whose shader is `shader`, from its `picture` and `look`: `Err`
@@ -141,7 +145,11 @@ pub fn part(shader: &str, picture: &Picture<'_>, look: Look) -> Result<Part, Str
     if body.ring && band.is_none() {
         logging::warn!(target: "native_render", "3D sky: the ring part {shader} holds no solid run of art to carry round the arch; it draws its own triangles alone");
     }
-    Ok(Part { frame: body, triangles, levels, size: (bw, bh), look, margin, survey, band })
+    let phase = (kind == BodyKind::Moon).then(|| sky_phase::build(&body, &triangles, &levels[0], (bw, bh))).flatten().map(Arc::new);
+    if phase.is_some() {
+        logging::info!(target: "native_render", "3D sky: the moon {shader} is painted with a phase; its albedo is mirrored across the painted terminator and lit live");
+    }
+    Ok(Part { frame: body, triangles, levels, size: (bw, bh), look, margin, survey, band, phase })
 }
 
 /// The picture's level 0 at base map coordinate `st`, bilinear with the
@@ -542,6 +550,9 @@ pub struct Wear {
     pub margin: f32,
     /// A ring's band ([`sky_ring::RingBand::rows`]).
     pub band: Option<sky_ring::BandRows>,
+    /// A moon painted with a phase, whose albedo is bound (`volumes_gpu`,
+    /// binding 28).
+    pub phase: bool,
 }
 
 /// The parts the bodies in force wear, keyed by what they were chosen from.
@@ -891,6 +902,7 @@ mod tests {
             margin: SPHERE_MARGIN,
             survey: SurveyPart { shader: r"skies\x\shaders\Wear_Test_Planet".into(), ..SurveyPart::default() },
             band: None,
+            phase: None,
         };
         begin_survey();
         offer(r"skies\x\shaders\Wear_Test_Planet", planet.clone());
