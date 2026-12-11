@@ -779,6 +779,7 @@ mod tests {
             structure: vec![3, 4],
             objects: objects.to_vec(),
             source: VisibilitySource::Rust,
+            start: None, eye_outside: false,
         })
         .unwrap();
         let nodes = [NodeMatrix::IDENTITY];
@@ -1052,6 +1053,7 @@ mod tests {
             structure: vec![3],
             objects: vec![owner],
             source: VisibilitySource::Rust,
+            start: None, eye_outside: false,
         })
         .unwrap();
         b.open_view(ViewKey { kind: ViewKind::FirstPerson, ..game }, camera).unwrap();
@@ -1135,6 +1137,7 @@ mod tests {
             structure: vec![9],
             objects: Vec::new(),
             source: VisibilitySource::Rust,
+            start: None, eye_outside: false,
         })
         .unwrap();
         b.open_view(ViewKey { kind: ViewKind::Game, player: 0, view: 0 }, camera).unwrap();
@@ -1145,6 +1148,7 @@ mod tests {
             structure: vec![3, 4],
             objects: objects.to_vec(),
             source: VisibilitySource::Rust,
+            start: None, eye_outside: false,
         })
         .unwrap();
         b.seal(Stamp::default()).unwrap()

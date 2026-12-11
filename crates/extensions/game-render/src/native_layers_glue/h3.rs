@@ -113,7 +113,15 @@ impl Stage for H3WaterStage {
         Some(native_render::layers_load::TRANSPARENT_LAYER)
     }
 
+    /// The `pass.water` toggle gates this stage like the rest of the water.
+    fn pass(&self) -> Option<native_render::passes::Pass> {
+        Some(native_render::passes::Pass::Water)
+    }
+
     fn water_planes(&self) -> Vec<native_render::world::WaterPlane> {
+        if !native_render::passes::drawn(native_render::passes::Pass::Water) {
+            return Vec::new();
+        }
         self.ready.h3_water.clone().unwrap_or_default()
     }
 
@@ -121,6 +129,9 @@ impl Stage for H3WaterStage {
         let nothing = || StageWork::Encoded(ExternalEncoded { ranges: 0, draws: 0, passes: 0, commands: Box::new(|_| {}) });
         if native_render::program::drawing_multiview() {
             logging::warn_once!(target: "native_world", "halo 3 water is not drawn in a multiview pass yet");
+            return nothing();
+        }
+        if !native_render::passes::drawn(native_render::passes::Pass::Water) {
             return nothing();
         }
         let guard = self.ready.gpu();

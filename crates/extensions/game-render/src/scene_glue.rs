@@ -180,6 +180,8 @@ fn summary(scene: &FrameScene, counters: BTreeMap<String, u64>) -> SceneReply {
                     structure_clusters: gather.map(|g| g.structure.len() as u32),
                     visibility_objects: gather.map(|g| g.objects.len() as u32),
                     visibility_source: gather.map(|g| g.source.name().to_owned()),
+                    visibility_start: gather.and_then(|g| g.start),
+                    eye_outside: gather.is_some_and(|g| g.eye_outside),
                     instances: c.instances,
                     parts: c.parts,
                     rows: c.rows,
@@ -514,7 +516,7 @@ mod tests {
         b.set_clusters([1, 2]).unwrap();
         b.set_cluster_gather(frame_scene::scene::ClusterGather {
             mode: 0, visible: vec![1, 2, 3, 4], structure: vec![3, 1, 2],
-            objects: vec![0x0001_0005], source: frame_scene::VisibilitySource::Rust,
+            objects: vec![0x0001_0005], source: frame_scene::VisibilitySource::Rust, start: None, eye_outside: false,
         }).unwrap();
         let nodes = [NodeMatrix::IDENTITY];
         let i = b

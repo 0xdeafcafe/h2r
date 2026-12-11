@@ -176,10 +176,14 @@ fn visibility_inputs(mem: &mut dyn GuestMemory) -> Result<scene_extract::visibil
     use engine::render_loop::occlusion::guest::MAIN_VIS;
     use scene_extract::visibility::guest::{ACTIVE_STRUCTURE, ACTIVE_VIS, ViewInputs};
 
+    // `environment` sets the flag (`0x004b9ee8`) when the eye is outside
+    // every BSP leaf: no cluster to flood from, so the gather takes the
+    // clusters in the frustum, which reads no earlier frame's cluster.
+    let outside = mem.u8(0x004b_9ee8)? != 0;
     let view = ViewInputs {
         structure: mem.u32(ACTIVE_STRUCTURE)?,
         start: mem.u16(0x004b_9ee4)?,
-        mode: 0,
+        mode: if outside { scene_extract::visibility::guest::MODE_OUTSIDE } else { 0 },
         frusta: 1,
         flags: 0,
         capacity: 0x100,

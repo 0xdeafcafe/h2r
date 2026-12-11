@@ -760,7 +760,10 @@ h2 agent render.parity '{"arm": true}'
   `structure_clusters` the subsequent BSP structure list and
   `visibility_objects` the view's object list; `visibility_source` is
   `rust` for every game view
-  ([native-visibility.md](../../engine/native-render/world/native-visibility.md)). All four
+  ([native-visibility.md](../../engine/native-render/world/native-visibility.md)). Per view
+  `visibility_start` is the cluster the portal flood began from (null when the
+  eye is outside every BSP leaf) and `eye_outside` is true then: the view
+  gathers the clusters in its frustum, with no flood ("The outside mode"). All four
   are absent if extraction cannot read the main gather at layer 3.
   A zero is a successfully read empty list. With `{"dump":true}`, the scene
   file has the BSP cluster IDs in `cluster_gathers[i].visible`, the

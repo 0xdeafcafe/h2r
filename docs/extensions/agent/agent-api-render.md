@@ -1243,3 +1243,10 @@ additional display-rate replays reuse the guest frame.
 ### FrameScene checks: compare, capture, scene, parity, hashes
 
 In [agent-api-render-checks.md](agent-api-render-checks.md#framescene-checks-compare-capture-scene-parity-hashes).
+
+## `render.scene` visibility fields per view
+
+| Field | Meaning |
+|---|---|
+| `visibility_start` | the cluster the view's portal flood started from; null when the eye is outside every BSP leaf, or the guest supplied the lists |
+| `eye_outside` | the eye is outside every BSP leaf: the view gathers every cluster in its frustum and skips the flood, so the result does not depend on earlier frames ([native-visibility.md](../../engine/native-render/world/native-visibility.md), "The outside mode") |

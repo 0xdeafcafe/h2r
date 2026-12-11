@@ -105,6 +105,7 @@ pub fn cluster_gather(mem: &dyn GuestRead) -> Option<frame_scene::scene::Cluster
         structure,
         objects,
         source: frame_scene::VisibilitySource::Guest,
+        start: None, eye_outside: false,
     })
 }
 

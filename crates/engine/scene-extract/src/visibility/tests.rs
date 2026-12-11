@@ -164,6 +164,7 @@ fn guest_lists(visible: Vec<u16>, objects: Vec<u32>) -> VisibilitySets {
         structure: Vec::new(),
         objects,
         source: VisibilitySource::Guest,
+        start: None, eye_outside: false,
     })
 }
 
@@ -505,4 +506,53 @@ fn the_guest_window_frusta_read_back_equal_to_the_rust_ones() {
     // Another mode has no window frusta to compare.
     m.w(MAIN_VIS + vis::MODE, 1);
     assert_eq!(guest::window_frusta(&m), Err(Decline::Mode));
+}
+
+/// Rooms 0 and 1 as boxes either side of the portal at x = 4.
+fn with_cluster_bounds(m: &mut Mem) {
+    let clusters = m.read_u32(STRUCTURE + graph::layout::CLUSTERS).unwrap();
+    for (i, b) in [[-4.0, 4.0, -4.0, 4.0, -4.0, 4.0], [4.0, 12.0, -4.0, 4.0, -4.0, 4.0]].into_iter().enumerate() {
+        for (k, v) in b.into_iter().enumerate() {
+            m.f(clusters + i as u32 * graph::layout::CLUSTER_STRIDE + graph::layout::CLUSTER_BOUNDS + 4 * k as u32, v);
+        }
+    }
+}
+
+#[test]
+fn an_eye_outside_the_bsp_gathers_by_frustum_whatever_the_stale_start() {
+    let mut m = scene();
+    with_cluster_bounds(&mut m);
+    let camera = camera_at([-20.0, 0.0, 0.0], [1.0, 0.0, 0.0]);
+    let gather = |start: u16| {
+        let view = guest::ViewInputs {
+            structure: STRUCTURE, mode: guest::MODE_OUTSIDE, start, frusta: 1, flags: 0, capacity: 256,
+        };
+        GraphCache::default().game_sections(&m, 1, &camera, &view).unwrap()
+    };
+    let (a, b, c) = (gather(0), gather(1), gather(u16::MAX));
+    assert_eq!(a.clusters, [0, 1]);
+    assert_eq!((&a.clusters, &a.objects), (&b.clusters, &b.objects));
+    assert_eq!((&a.clusters, &a.objects), (&c.clusters, &c.objects));
+    assert_eq!(a.objects, [0x0001_0001, 0x0001_0002]);
+    // Looking away from both rooms gathers none.
+    let away = camera_at([-20.0, 0.0, 0.0], [-1.0, 0.0, 0.0]);
+    let view = guest::ViewInputs {
+        structure: STRUCTURE, mode: guest::MODE_OUTSIDE, start: 1, frusta: 1, flags: 0, capacity: 256,
+    };
+    assert!(GraphCache::default().game_sections(&m, 1, &away, &view).unwrap().clusters.is_empty());
+}
+
+#[test]
+fn the_nearest_cluster_is_the_box_nearest_the_eye_and_ignores_history() {
+    let boxes = [
+        Some([-4.0, 4.0, -4.0, 4.0, -4.0, 4.0]),
+        None,
+        Some([4.0, 12.0, -4.0, 4.0, -4.0, 4.0]),
+    ];
+    // Above both rooms, nearer the second.
+    assert_eq!(graph::nearest_cluster(boxes, [9.0, 0.0, 30.0]), Some(2));
+    assert_eq!(graph::nearest_cluster(boxes, [-9.0, 0.0, 30.0]), Some(0));
+    // Equal distance: the lower index.
+    assert_eq!(graph::nearest_cluster(boxes, [4.0, 0.0, 30.0]), Some(0));
+    assert_eq!(graph::nearest_cluster([None, None], [0.0; 3]), None);
 }

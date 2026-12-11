@@ -425,6 +425,12 @@ pub struct ClusterGather {
     pub objects: Vec<u32>,
     /// Who computed `visible` and `objects` (docs/engine/native-render/world/native-visibility.md).
     pub source: VisibilitySource,
+    /// The cluster the portal flood started from; `None` when the eye is
+    /// outside every BSP leaf (no flood) or the guest supplied the lists.
+    pub start: Option<u16>,
+    /// The eye is outside every BSP leaf: the clusters are those in the
+    /// view frustum, whatever the previous frame located.
+    pub eye_outside: bool,
 }
 
 /// Which visibility a view's [`ClusterGather`] carries. The Rust sets are
