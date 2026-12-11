@@ -1738,3 +1738,20 @@ fn a_flock_bsp_index_is_kept_in_range_and_zeroed_out_of_it() {
         assert_eq!(flocks::bsp_index(&f, bsps), want, "bsp {h3} of {bsps}");
     }
 }
+
+#[test]
+fn the_boundary_boxes_and_walls_are_named_area_markers_not_missing_flags() {
+    let why = |name: &str| match becomes(&place("crates", obj("crate", &format!("objects\\multi\\{name}\\{name}")), [0.0; 3], Some(mp(8)))) {
+        Becomes::Dropped(w) => w,
+        other => panic!("{name}: {other:?}"),
+    };
+    for name in ["box_m", "box_l", "box_xl", "box_xxl", "box_xxxl", "wall_m", "wall_l", "wall_xl", "wall_xxl", "wall_xxxl"] {
+        let w = why(name);
+        assert!(w.starts_with("an invisible multiplayer area marker ("), "{name}: {w}");
+        assert!(w.contains(name), "{name}: {w}");
+    }
+    assert!(why("wall_l").contains("flat box"));
+    // Anything else under objects\multi\ with no flag keeps the plain reason.
+    assert_eq!(why("box_huge"), "a multiplayer object with no Halo 2 netgame flag");
+    assert_eq!(why("mystery"), "a multiplayer object with no Halo 2 netgame flag");
+}

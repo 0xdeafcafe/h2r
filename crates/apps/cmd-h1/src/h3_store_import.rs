@@ -456,7 +456,7 @@ pub fn import(r: &Request, say: &mut dyn FnMut(String)) -> Result<Summary> {
             }
         }
     }
-    say_losses(&root, &maps, say);
+    say_losses(&root, &maps, r.verbose, say);
     for m in &maps {
         if let Some(why) = &m.failed {
             // Listed by `h2 h1 store errors` under the map's scenario key.
@@ -810,7 +810,7 @@ fn map_losses(report: &MapReport) -> Vec<Loss> {
 
 /// After the maps: the losses summary on the console and the full list in
 /// `<store>/halo3/losses.txt` (a write that fails is said, not an error).
-fn say_losses(root: &Path, maps: &[MapReport], say: &mut dyn FnMut(String)) {
+fn say_losses(root: &Path, maps: &[MapReport], verbose: bool, say: &mut dyn FnMut(String)) {
     let done: Vec<&MapReport> = maps.iter().filter(|m| !m.skipped && m.failed.is_none()).collect();
     if done.is_empty() {
         return;
@@ -826,10 +826,23 @@ fn say_losses(root: &Path, maps: &[MapReport], say: &mut dyn FnMut(String)) {
     if losses.is_empty() {
         return;
     }
-    for line in h3_store_losses::summary(&losses) {
+    // By-design differences (a zone, field or mode Halo 2 has no concept of)
+    // are in the file and with `--verbose`, not in the summary.
+    let (design, shown): (Vec<Loss>, Vec<Loss>) = losses.iter().cloned().partition(|l| h3_store_losses::is_by_design(&l.why));
+    for line in h3_store_losses::summary(if verbose { &losses } else { &shown }) {
         say(line);
     }
-    say(format!("{} conversion loss(es) in all; every one, tag by tag, is in {} (--verbose prints them)", losses.len(), file.display()));
+    if verbose {
+        for line in h3_store_losses::full(&losses) {
+            say(line);
+        }
+    }
+    let by_design = if design.is_empty() || verbose {
+        String::new()
+    } else {
+        format!(", {} of them by-design differences listed only there", design.len())
+    };
+    say(format!("{} conversion loss(es) in all{by_design}; every one, tag by tag, is in {} (--verbose prints them)", losses.len(), file.display()));
 }
 
 /// Whether `why` is the interleaved layout the reader names and does not

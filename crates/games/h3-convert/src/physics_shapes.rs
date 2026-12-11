@@ -730,7 +730,8 @@ pub fn to_collision(sh: &Shapes) -> Result<(Collision, Vec<(String, String)>, Ve
         c.regions.push(CollRegion { name, permutations });
     }
     if c.regions.iter().all(|g| g.permutations.iter().all(|p| p.1.is_empty())) {
-        return Err(invalid("no solid shape is left to collide with"));
+        let why = if losses.is_empty() { String::new() } else { format!(": {}", losses.join("; ")) };
+        return Err(invalid(format!("no solid shape is left to collide with{why}")));
     }
     c.nodes = sh.nodes.iter().map(|(n, p, s, ch)| (n.clone(), -1, *p, *s, *ch)).collect();
     Ok((c, table, losses))
@@ -756,16 +757,33 @@ pub(crate) fn collision_from_physics<R: Read + Seek>(
     let tag = set.main.read_typed(id)?;
     let main = &set.main;
     let name = |v: u32| if v == 0 { String::new() } else { main.string_id(v).unwrap_or("").to_owned() };
-    let built = read_shapes(&tag.root, &name).and_then(|mut sh| {
+    let read = read_shapes(&tag.root, &name).map(|mut sh| {
         if sh.nodes.is_empty() {
             sh.nodes = render_nodes
                 .iter()
                 .map(|n| (n.name.clone(), n.parent, n.next_sibling, n.first_child))
                 .collect();
         }
-        to_collision(&sh)
+        sh
     });
-    let (col, table, notes) = match built {
+    let sh = match read {
+        Ok(sh) => sh,
+        Err(e) => {
+            losses.push((phmo_key, format!("{what}: no collision: its physics model's shapes do not convert: {e}")));
+            return Ok(None);
+        }
+    };
+    // A model whose bodies hold no solid shape at all (a man cannon's, a
+    // lift's or a jump pad's: only phantoms, whose push volumes convert
+    // apart) has no collision to convert, and nothing is lost by it. One
+    // with no shape of any kind is named.
+    if sh.bodies.iter().all(|b| b.1.is_empty()) {
+        if sh.phantoms.is_empty() {
+            losses.push((phmo_key, format!("{what}: no collision: its physics model holds no shape, solid or push volume")));
+        }
+        return Ok(None);
+    }
+    let (col, table, notes) = match to_collision(&sh) {
         Ok(b) => b,
         Err(e) => {
             losses.push((phmo_key, format!("{what}: no collision: its physics model's shapes do not convert: {e}")));
@@ -786,6 +804,41 @@ pub(crate) fn collision_from_physics<R: Read + Seek>(
             Ok(Some((coll_key, col, globals)))
         }
     }
+}
+
+/// How the rigid bodies of a Halo 3 `phmo` move, for a crate's physics model
+/// ([`bodies_of`]).
+#[derive(Debug, Clone, Copy, Default, PartialEq)]
+pub struct BodyMotion {
+    /// The first body that is not keyframed or fixed: its `motion_type`
+    /// (`0` sphere, `1` stabilized sphere, `2` box, `3` stabilized box),
+    /// the same order as Halo 2's rigid body motion (`+0x1a`, 0 to 5), so
+    /// it is written as is.
+    pub motion: Option<u16>,
+    /// The mass of the bodies that move, the sum.
+    pub mass: f32,
+    /// Its spring motors, position motors and powered chains: what Halo 3
+    /// drives a body with, which Halo 2's model has no form for.
+    pub motors: usize,
+}
+
+/// The motion of the rigid bodies of the `phmo` `id`: dynamic when any body
+/// is not keyframed (4) or fixed (5).
+pub(crate) fn bodies_of<R: Read + Seek>(set: &mut MapSet<R>, id: H3Id) -> Result<BodyMotion> {
+    let tag = set.main.read_typed(id)?;
+    let s = &tag.root;
+    let mut out = BodyMotion::default();
+    for b in block(s, "rigid_bodies")? {
+        let m = int(b, "motion_type")?;
+        if (0..4).contains(&m) {
+            out.motion.get_or_insert(m as u16);
+            out.mass += float(b, "mass")?;
+        }
+    }
+    for name in ["damped_spring_motors", "position_motors", "powered_chains"] {
+        out.motors += block(s, name)?.len();
+    }
+    Ok(out)
 }
 
 #[cfg(test)]

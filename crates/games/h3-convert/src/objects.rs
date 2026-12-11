@@ -29,7 +29,7 @@
 //! misread.
 //!
 //! Nothing is dropped quietly: a graph that does not convert, a physics
-//! model's rigid bodies (the object does not move; its phantoms, a lift's or man cannon's push, convert, [`crate::phantoms`]; a crate is static, [`CRATE_STATIC`]), a collision model whose
+//! model's motors and, for a scenery or machine, its dynamic rigid bodies (a crate carries its bodies' motion and mass, [`crate_physics_moving`]; phantoms, a lift's or man cannon's push, convert, [`crate::phantoms`]), a collision model whose
 //! materials have no Halo 2 global material, and the render model's losses
 //! are each in [`Object::losses`].
 
@@ -107,22 +107,12 @@ pub fn halo2_object_type(h3: u16) -> Option<u32> {
 /// `h1_objects::rebuild::FIXTURE_MACHINE_TYPE`).
 pub const PLATFORM: u32 = 1;
 
-/// The loss every placed crate carries: it stands where it is placed and
-/// does not move, whatever its Halo 3 rigid bodies' motion and motors did.
-/// Its phantoms (a man cannon's or lift's push) are converted
-/// ([`crate::phantoms`]), their own losses named on the `phmo`.
-pub const CRATE_STATIC: &str = "static: its Halo 3 rigid bodies' motion and motors are not converted";
-
 /// The loss of a crate whose collision model did not convert, placed as
-/// scenery that is seen but not touched.
+/// scenery that is seen but not touched. (A crate whose physics model holds
+/// only phantoms, a man cannon or a lift, has no solid shape to convert and
+/// is not this loss.)
 pub const CRATE_COLLISION_LEFT_OUT: &str =
     "no collision: its collision model did not convert (named on the collision model), so it is placed as scenery";
-
-/// The loss of a crate whose collision has no solid cell (a tree's open
-/// trunk and branch surfaces), placed as scenery that keeps that collision:
-/// it is touched, but has no physics model to move.
-pub const CRATE_NO_SOLID_CELL: &str =
-    "scenery: its collision has no solid cell to build a crate's physics model from; placed as scenery with its collision";
 
 /// The loss of a crate whose model names neither a collision model nor a
 /// physics model, placed as scenery that is seen and not touched
@@ -865,6 +855,20 @@ pub fn crate_physics_with(
     h1: &h1_assets::models::h1::Model,
     phantoms: &Phantoms,
 ) -> Result<(Block, Option<String>)> {
+    crate_physics_moving(c, h1, phantoms, None)
+}
+
+/// [`crate_physics_with`] for a crate whose Halo 3 rigid bodies move:
+/// `moving` is the first dynamic body's `motion_type` (the same enum as
+/// Halo 2's rigid body motion, 0 to 3) and the dynamic bodies' mass, which
+/// the one body takes instead of the fixed motion and [`CRATE_MASS`]. `None`
+/// (keyframed or fixed bodies, or none) is the static crate.
+pub fn crate_physics_moving(
+    c: &Collision,
+    h1: &h1_assets::models::h1::Model,
+    phantoms: &Phantoms,
+    moving: Option<(u16, f32)>,
+) -> Result<(Block, Option<String>)> {
     use h1_objects::physics::{self as cells, MAX_PIECES, Transform};
     let world = h1_assets::models::mode::world_transforms(
         &h1.nodes.iter().map(|n| (n.parent, n.rotation, n.translation)).collect::<Vec<_>>(),
@@ -902,8 +906,15 @@ pub fn crate_physics_with(
             pieces.len()
         ));
     }
-    let words = h1_objects::rebuild::fixed_body(cells::bounding_radius(&pieces));
-    let body = h1_objects::rebuild::Body { node: -1, pieces, mass: CRATE_MASS };
+    let radius = cells::bounding_radius(&pieces);
+    let (words, mass) = match moving {
+        Some((motion, mass)) => (
+            h1_objects::rebuild::BodyWords { flags: 0, motion, word_1e: h1_objects::rebuild::size_class(radius) },
+            if mass > 0.0 { mass } else { CRATE_MASS },
+        ),
+        None => (h1_objects::rebuild::fixed_body(radius), CRATE_MASS),
+    };
+    let body = h1_objects::rebuild::Body { node: -1, pieces, mass };
     let root = h1_objects::rebuild::physics_model_phantoms(&[body], &[], words, &[], None, phantoms)
         .map_err(|e| invalid(format!("phmo: {e}")))?;
     Ok((root, note))
@@ -1087,16 +1098,37 @@ pub fn convert_object_with<R: Read + Seek>(
     if &source.group.0 == b"bloc" && group == b"scen" {
         losses.push((source.clone(), CRATE_NO_COLLISION.into()));
     }
-    if group == b"bloc" {
-        losses.push((source.clone(), CRATE_STATIC.into()));
-    } else if let Some(p) = refs3.physics.filter(|_| &source.group.0 != b"bloc") {
-        let k = h3_key(&set.main, p, prefix)?;
-        let why = if group == b"crea" {
-            "its physics model is not converted: a Halo 2 creature's body is its crea spheres"
-        } else {
-            "its physics model's rigid bodies and motors are not converted: the object is static (its phantoms, a lift's or man cannon's push, convert apart)"
-        };
-        losses.push((k, format!("{what}: {why}")));
+    // How its physics model's bodies move: a crate carries the motion and
+    // mass of its Halo 3 dynamic bodies ([`crate_physics_moving`]); keyframed
+    // and fixed bodies are a static object, which loses nothing. A scenery
+    // or machine does not move on a body in Halo 2, so a dynamic one is named.
+    let bodies = match refs3.physics {
+        Some(p) => Some((p, crate::physics_shapes::bodies_of(set, p)?)),
+        None => None,
+    };
+    if let Some((p, b)) = &bodies {
+        let k = h3_key(&set.main, *p, prefix)?;
+        if b.motors > 0 {
+            losses.push((
+                k.clone(),
+                format!(
+                    "{what}: its physics model's {} spring or position motors and powered chains are not converted: Halo 2's physics model has none",
+                    b.motors
+                ),
+            ));
+        }
+        if &source.group.0 != b"bloc" {
+            if group == b"crea" {
+                losses.push((k, format!("{what}: its physics model is not converted: a Halo 2 creature's body is its crea spheres")));
+            } else if b.motion.is_some() {
+                losses.push((
+                    k,
+                    format!(
+                        "{what}: its physics model's dynamic rigid bodies are not converted: a Halo 2 scenery or machine does not move on a physics body (its phantoms, a lift's or man cannon's push, convert apart)"
+                    ),
+                ));
+            }
+        }
     }
     let render = refs3.render.ok_or_else(|| invalid(format!("{hlmt_key}: no render model")))?;
     let (mode_key, m) = render_model(set, render, prefix, &mut losses)?;
@@ -1133,6 +1165,7 @@ pub fn convert_object_with<R: Read + Seek>(
     };
     // The collision model; with none, the physics model's solid shapes
     // ([`crate::physics_shapes`]).
+    let before = losses.len();
     let coll = match (refs3.collision, refs3.physics) {
         (None, Some(p)) => {
             crate::physics_shapes::collision_from_physics(set, p, prefix, halo2, &m.nodes, &what, &mut losses)?
@@ -1142,9 +1175,12 @@ pub fn convert_object_with<R: Read + Seek>(
     // A crate whose collision model did not convert (its loss is named on
     // the collision's key) has nothing to stand on: it is placed as
     // scenery, seen but not touched.
+    // One whose physics model holds only phantoms (a man cannon, a lift, a
+    // jump pad) named no loss for its missing collision: there is none.
     let group: &[u8; 4] = if group == b"bloc" && coll.is_none() {
-        losses.retain(|(k, why)| !(*k == source && why == CRATE_STATIC));
-        losses.push((source.clone(), CRATE_COLLISION_LEFT_OUT.into()));
+        if losses.len() > before || phantoms.is_none() {
+            losses.push((source.clone(), CRATE_COLLISION_LEFT_OUT.into()));
+        }
         b"scen"
     } else {
         group
@@ -1153,9 +1189,10 @@ pub fn convert_object_with<R: Read + Seek>(
     // collision's path. A collision with no solid cell (a tree) has none to
     // build: the crate is placed as scenery that keeps its collision.
     let no_phantoms = Phantoms::default();
+    let moving = bodies.as_ref().and_then(|(_, b)| b.motion.map(|m| (m, b.mass)));
     let physics = match (group == b"bloc", coll.as_ref()) {
         (true, Some((coll_key, col, _))) => {
-            match crate_physics_with(col, &h1, phantoms.as_ref().unwrap_or(&no_phantoms)) {
+            match crate_physics_moving(col, &h1, phantoms.as_ref().unwrap_or(&no_phantoms), moving) {
                 Ok((root, note)) => {
                     if let Some(note) = note {
                         losses.push((coll_key.clone(), format!("{what}: {note}")));
@@ -1168,9 +1205,12 @@ pub fn convert_object_with<R: Read + Seek>(
         }
         _ => None,
     };
+    // A collision with no solid cell (a tree's open trunk and branches, an
+    // energy field's surface) has no body to build: the object is placed as
+    // scenery, which keeps its collision and is touched all the same. It is
+    // static in Halo 3 or the body would have a solid to move; nothing is
+    // lost.
     let group: &[u8; 4] = if group == b"bloc" && physics.is_none() {
-        losses.retain(|(k, why)| !(*k == source && why == CRATE_STATIC));
-        losses.push((source.clone(), CRATE_NO_SOLID_CELL.into()));
         b"scen"
     } else {
         group

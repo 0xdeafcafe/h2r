@@ -1139,11 +1139,10 @@ impl<R: Read + Seek> Cx<'_, '_, R> {
         let Some(hlmt_id) = hlmt else { return Ok(None) };
         let hlmt_key = self.key(hlmt_id)?;
         let refs3 = ModelRefs::read(&self.set.main.read_tag(hlmt_id)?, &hlmt_key.to_string())?;
+        // An item's shape is its collision model, which converts; its
+        // Halo 3 physics model is no loss (Halo 2 items have none). A
+        // projectile's is named, by design ([`crate::h3_store_losses`]).
         match (refs3.collision, refs3.physics) {
-            (Some(_), Some(p)) => {
-                let k = self.key(p)?;
-                self.loss(&k, format!("{what}: its physics model is not converted: Halo 2 items have none (the collision model is the item's shape)"));
-            }
             (None, Some(p)) if !solid => {
                 let k = self.key(p)?;
                 self.loss(&k, format!("{what}: its physics model is not converted: a Halo 2 projectile flies as a point and has none"));

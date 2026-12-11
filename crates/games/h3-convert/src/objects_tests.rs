@@ -600,7 +600,8 @@ fn disc_a_pine_with_no_solid_cell_is_scenery_with_its_collision() {
     assert_eq!(&o.key.group.0, b"scen");
     assert!(o.tags.iter().any(|t| &t.key.group.0 == b"coll"), "its collision is kept");
     assert!(!o.tags.iter().any(|t| &t.key.group.0 == b"phmo"), "no physics model");
-    assert!(o.losses.iter().any(|(_, why)| why == CRATE_NO_SOLID_CELL), "{:?}", o.losses);
+    // A static object with an open collision loses nothing by it.
+    assert!(!o.losses.iter().any(|(_, why)| why.contains("no solid cell") || why.contains("static:")), "{:?}", o.losses);
 }
 
 /// Valhalla's pines draw their branches: the leaf materials are foliage
@@ -691,4 +692,21 @@ fn disc_deadlock_and_zanzibar_devices_convert_to_halo_2_layout_with_the_extensio
         }
     }
     assert!(machines >= 5 && controls >= 3, "{machines} machines, {controls} controls");
+}
+
+#[test]
+fn a_crate_whose_halo_3_bodies_move_takes_their_motion_and_mass() {
+    let m = render_model();
+    let h1 = model::to_halo1(&m, false).unwrap();
+    let c = crate_collision(box_bsp([0.0, 0.0, 0.0], [1.0, 2.0, 3.0]));
+    // A box-inertia body (Halo 3's motion 2, Halo 2's 2) of 35 kg.
+    let (root, _) = crate_physics_moving(&c, &h1, &Phantoms::default(), Some((2, 35.0))).unwrap();
+    let rb = first_body(&root);
+    assert_eq!(u16_at(&rb, 0x1a), 2, "box inertia, not fixed");
+    assert_eq!(f32_at(&rb, 0x3c), 35.0);
+    // No mass is the crate's default; none moving is the fixed body.
+    let (root, _) = crate_physics_moving(&c, &h1, &Phantoms::default(), Some((2, 0.0))).unwrap();
+    assert_eq!(f32_at(&first_body(&root), 0x3c), CRATE_MASS);
+    let (root, _) = crate_physics_moving(&c, &h1, &Phantoms::default(), None).unwrap();
+    assert_eq!(u16_at(&first_body(&root), 0x1a), 5);
 }

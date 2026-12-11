@@ -131,6 +131,23 @@ Named losses, each under the tag or scenario it comes from (`h2 h1 store errors`
 
 Each is recorded under its Halo 3 tag's key and the level's stem (`h2 h1 store errors` lists them); the level does not reach those keys, so they refuse nothing. The list: [notes/2026-12-05-scenario-evidence.md](notes/2026-12-05-scenario-evidence.md), "Unmapped entries".
 
+### By-design differences
+
+A zone, field or mode Halo 2's game has no concept of leaves nothing it draws or plays out. These are losses (in `losses.txt`, in `--verbose`) and not errors: not in `errors.txt`, not in the console summary (`h3_store_losses::is_by_design`, applied in `h3_store_level` and `h3_store_import::say_losses`).
+
+| Halo 3 | Why Halo 2 has none |
+|---|---|
+| respawn zone (`*_respawn_zone`, a spawn influence volume) | the spawn chooser weighs starting locations by position |
+| `symmetric_placement`, and the asymmetric-only objectives | one objective set, the symmetric one |
+| Juggernaut destination, VIP destination, Infection haven (`*_destination_static`, `infection_haven_static`) | no netgame flag type is mapped for them |
+| starting grenade counts of the first `player_starting_profile` | starting equipment holds no counts |
+| `production_frequency_bounds` of a flock | one rate; the mean is written |
+| `placement_flags` bits past bit 0 (difficulty, environment locks, `create_at_rest`, `startup`), `spawn_flags` `unique_spawn` | no such fields |
+| `objects\multi\box_*` and `wall_*` (sizes `m` to `xxxl`): `an invisible multiplayer area marker (...)` | invisible boxes and walls Halo 3's game types attach rules to; no object or flag (`scenario::area_marker`) |
+| a projectile's physics model | it flies as a point |
+
+Not by design, so still errors: `game_engine_flags` (the object is placed in modes Halo 3 left it out of), effect scenery, units, a crate or object that did not convert.
+
 ### The base map's copies
 
 The store keeps one main file per key, the first map's copy, with shared caches first: for a key `mainmenu` holds, that is the menu's copy ([tag-repo.md](../../formats/tags/tag-repo.md), "Variants"). The keys a multiplayer level reads (`multiplayer\multiplayer_globals.mulg`, `globals\globals.matg`, `ui\hud\masterchief.nhdt`, the player biped, sounds, `sound\sound_gestalt`) are stubs there ([notes/2026-12-05-guardian-game-start.md](notes/2026-12-05-guardian-game-start.md)). Built from main files the game never starts: no biped or item, `rules: idle`, `hud_kit` finds no text widget or scoreboard.
