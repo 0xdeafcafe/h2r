@@ -1335,7 +1335,7 @@ impl<S: TagSource> SandboxSource<S> {
     /// donor's seat of its kind (driver, gunner, passenger), the nth of
     /// that kind as it is the nth of its kind here, else the last of the
     /// kind, else the donor's first. Whether it changed the tag.
-    fn vehicle_prompts(&self, tag: LooseTag, from: &TagKey) -> Result<(LooseTag, bool)> {
+    fn vehicle_prompts(&mut self, tag: LooseTag, from: &TagKey) -> Result<(LooseTag, bool)> {
         let key = tag.key.clone();
         let Some(source) = self.inner.read(from)? else {
             return Err(self.fail(&key, format!("its prompts are {from}'s, which the store lacks")));
