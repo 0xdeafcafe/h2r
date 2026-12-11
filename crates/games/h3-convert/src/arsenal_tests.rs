@@ -1278,3 +1278,25 @@ fn disc_guardian_s_spartan_laser_beams_become_contrails_on_a_projectile() {
         assert!(c.losses.iter().any(|(_, l)| l.contains("first person only")), "{leaf}: {:?}", c.losses);
     }
 }
+
+/// The battle rifle's projectile attaches its `fx\projectile` effect, whose
+/// `cntl` part is a contrail system of 150 profiles a second living 0.15 s:
+/// the converted projectile attaches one Halo 2 `cont` at the effect's
+/// marker (docs/games/h3/weapons.md, "Contrails").
+#[test]
+#[ignore = "reads the Halo 3 and Halo 2 discs ($H3_ISO, $H2_DISC)"]
+fn disc_guardian_s_battle_rifle_projectile_attaches_its_contrail() {
+    let Some(mut set) = guardian_set() else { return };
+    let halo2 = crate::tests::disc_halo2_globals();
+    let proj = FourCc::new("proj").unwrap();
+    let owner = TagKey::new(FourCC(*b"matg"), "halo3\\globals\\globals");
+    let id = find(&set, "proj", "battle_rifle_bullet");
+    let c = convert_refs(&mut set, "halo3\\", &halo2, None, &owner, &[(proj, id)], None);
+    assert!(c.keys[0].is_some(), "{:?}", c.losses);
+    let conts: Vec<&Out> = c.tags.iter().filter(|t| &t.key.group.0 == b"cont").collect();
+    assert_eq!(conts.len(), 1, "{:?}", c.losses);
+    assert_eq!(conts[0].key.path, "halo3\\objects\\weapons\\rifle\\battle_rifle\\fx\\projectile");
+    let rate = f32::from_le_bytes(conts[0].root.bytes[0x4..0x8].try_into().unwrap());
+    assert_eq!(rate, 150.0);
+    assert!(c.losses.iter().any(|(_, l)| l.starts_with("contrail drawn as a Halo 2 contrail")), "{:?}", c.losses);
+}

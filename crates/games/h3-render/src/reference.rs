@@ -531,6 +531,17 @@ pub fn vertex_colour_lit(albedo: [f32; 3], colour: [f32; 3], emit: [f32; 3]) -> 
     std::array::from_fn(|k| albedo[k] * colour[k] + emit[k])
 }
 
+/// A terrain's environment map (`standard.wgsl`'s `env_add`;
+/// docs/games/h3/materials.md, "The terrain family"): the SH irradiance
+/// `irradiance` along the reflection over pi, times the cube's colour
+/// `cube` (alpha `cube_alpha`) and `tint`, times `contribution` (the layers'
+/// weighted environment_specular_contribution) and Schlick's Fresnel of the
+/// weighted `steepness` from the specular tint `f0` at `n_dot_v`.
+pub fn terrain_environment(irradiance: [f32; 3], cube: [f32; 3], cube_alpha: f32, tint: [f32; 3], contribution: f32, steepness: f32, f0: [f32; 3], n_dot_v: f32) -> [f32; 3] {
+    let t = (1.0 - n_dot_v.clamp(0.0, 1.0)).powf(steepness);
+    std::array::from_fn(|k| irradiance[k].max(0.0) / std::f32::consts::PI * cube[k] * tint[k] * cube_alpha * contribution * (f0[k] + (1.0 - f0[k]) * t))
+}
+
 /// Halo 3's atmosphere at `world` seen from `eye` under the seven
 /// constants `a` (`c233`..`c238`, `c15`; [`h3_tags::shader::Atmosphere`]):
 /// the extinction and the inscatter, the vertex shader's o6 and o7 (glvs
@@ -877,6 +888,19 @@ mod atmosphere_tests {
     #[test]
     fn vertex_colour_lights_the_albedo_and_adds_self_illumination() {
         assert_eq!(vertex_colour_lit([0.5, 1.0, 0.25], [0.5, 0.5, 1.0], [0.1, 0.0, 0.0]), [0.35, 0.5, 0.25]);
+    }
+
+    #[test]
+    fn a_terrains_environment_is_the_cube_times_irradiance_by_fresnel() {
+        let pi = std::f32::consts::PI;
+        // Head on, the Fresnel is the specular tint alone.
+        let head_on = terrain_environment([pi; 3], [0.5; 3], 1.0, [1.0; 3], 0.5, 5.0, [0.2; 3], 1.0);
+        assert!(head_on.iter().all(|c| (c - 0.05).abs() < 1e-6), "{head_on:?}");
+        // At grazing it is 1, whatever the tint.
+        let grazing = terrain_environment([pi; 3], [0.5; 3], 1.0, [1.0; 3], 0.5, 5.0, [0.2; 3], 0.0);
+        assert!(grazing.iter().all(|c| (c - 0.25).abs() < 1e-6), "{grazing:?}");
+        // No contribution, no reflection.
+        assert_eq!(terrain_environment([pi; 3], [1.0; 3], 1.0, [1.0; 3], 0.0, 5.0, [1.0; 3], 0.5), [0.0; 3]);
     }
 }
 
