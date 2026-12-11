@@ -410,6 +410,21 @@ pub fn bytes() -> u64 {
         .sum()
 }
 
+/// Where a sky-only stage lays the sky's tint (`fs_sky_tint`, the painted sky
+/// times its direction's tint).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum SkyTinting {
+    /// Before its bodies, over the sky drawn so far: the sky is one stage.
+    Before,
+    /// Never: the sky is cut into runs and a later stage lays the tint; the
+    /// bodies draw divided by it (rows flag 4), so it leaves them as they
+    /// were.
+    Later,
+    /// After its bodies, the last of the sky's stages: every run before it,
+    /// whatever the hour, takes the tint exactly as the unsplit sky did.
+    After,
+}
+
 /// What one view's stage hands [`Volumes::encode`].
 pub struct ViewWork<'a> {
     pub colour: &'a wgpu::TextureView,
@@ -588,11 +603,11 @@ impl Volumes {
     /// retail sky paints them. No grid, no aerial perspective, no moving
     /// sun disc (the apply pass draws it). `mask` names the bodies it draws
     /// (bit `i` for body `i`: each body draws where its painted part was in
-    /// the sky's order, `frame_graph::volumes::body_runs`) and `tint` whether
-    /// it lays the sky's tint first. `None` with no body to draw, no sun
+    /// the sky's order, `frame_graph::volumes::body_runs`) and `tinting` where
+    /// the sky's tint goes ([`SkyTinting`]). `None` with no body to draw, no sun
     /// noted yet, or no usable rectangle.
     pub fn encode_sky(
-        &mut self, device: &wgpu::Device, w: &ViewWork<'_>, stage: &dyn Fn(&[u8]) -> (wgpu::Buffer, u64), live: bool, mask: u32, tint: bool,
+        &mut self, device: &wgpu::Device, w: &ViewWork<'_>, stage: &dyn Fn(&[u8]) -> (wgpu::Buffer, u64), live: bool, mask: u32, tinting: SkyTinting,
     ) -> Option<Commands> {
         let depth_texture = w.depth.texture();
         if !depth_texture.format().has_depth_aspect() || w.size.0 == 0 || w.size.1 == 0 {
@@ -621,6 +636,7 @@ impl Volumes {
         let then = noon.unwrap_or(sky_tint.to_sun);
         let cut_sun = crate::sky_bodies::bodies_cut_sun(crate::sun_live::day_hours());
         let mut block: ApplyBlock = volumes::apply_block(&w.lens, w.far, w.rect, None, 0, Some(&sky_tint));
+        let split = tinting != SkyTinting::Before;
         // A body outside `mask` wears nothing here, so draws nothing.
         let mut wear = self.paint.wear;
         for (i, w) in wear.iter_mut().enumerate() {
@@ -628,7 +644,7 @@ impl Volumes {
                 *w = None;
             }
         }
-        block.bodies = crate::sky_bodies::rows(&bodies, crate::sky_bodies::SPACE_LIGHT, sky_tint.light, then, &wear, cut_sun);
+        block.bodies = crate::sky_bodies::rows(&bodies, crate::sky_bodies::SPACE_LIGHT, sky_tint.light, then, &wear, cut_sun, split);
         let bytes = bytemuck::bytes_of(&block);
         let (src, src_at) = stage(bytes);
         let (dst, len) = (self.sky_block.clone(), bytes.len() as u64);
@@ -665,12 +681,18 @@ impl Volumes {
             });
             pass.set_scissor_rect(x0, y0, x1 - x0, y1 - y0);
             pass.set_bind_group(0, &group, &[]);
-            if tint {
+            if tinting == SkyTinting::Before {
                 pass.set_pipeline(&tint_pipe);
                 pass.draw(0..3, 0..1);
             }
-            pass.set_pipeline(&body_pipe);
-            pass.draw(0..3, 0..1);
+            if mask != 0 {
+                pass.set_pipeline(&body_pipe);
+                pass.draw(0..3, 0..1);
+            }
+            if tinting == SkyTinting::After {
+                pass.set_pipeline(&tint_pipe);
+                pass.draw(0..3, 0..1);
+            }
         }))
     }
 
@@ -890,7 +912,7 @@ impl Volumes {
             // The sun the paint was painted under; the live one (the paint
             // as painted) before the frame has noted the tag's.
             let noon = crate::sky_bodies::noon_now().unwrap_or(t.to_sun);
-            apply_block.bodies = crate::sky_bodies::rows(&bodies, crate::sky_bodies::SPACE_LIGHT, t.light, noon, &self.paint.wear, crate::sky_bodies::bodies_cut_sun(crate::sun_live::day_hours()));
+            apply_block.bodies = crate::sky_bodies::rows(&bodies, crate::sky_bodies::SPACE_LIGHT, t.light, noon, &self.paint.wear, crate::sky_bodies::bodies_cut_sun(crate::sun_live::day_hours()), false);
         }
         let bytes = bytemuck::bytes_of(&apply_block);
         let (src, src_at) = stage(bytes);
@@ -1206,7 +1228,7 @@ mod tests {
             far: 1000.0,
         };
         let mut block = volumes::apply_block(&camera, 1000.0, [0.0, 0.0, EDGE as f32, EDGE as f32], None, 0, Some(&tint));
-        block.bodies = crate::sky_bodies::rows(bodies, crate::sky_bodies::SPACE_LIGHT, tint.light, noon.unwrap_or(sun), &painted.wear, true);
+        block.bodies = crate::sky_bodies::rows(bodies, crate::sky_bodies::SPACE_LIGHT, tint.light, noon.unwrap_or(sun), &painted.wear, true, false);
         let uniform = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
             label: Some("volumes test block"),
             contents: bytemuck::bytes_of(&block),

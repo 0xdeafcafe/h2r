@@ -661,10 +661,12 @@ pub const BODY_ROWS: usize = 9;
 /// air at the eye, `SkyTint::light`), the sun the paint was painted under
 /// `noon` ([`noon_now`]), and each body's painted part `wear` (`None`:
 /// drawn not at all), and whether the bodies hide the sun's disc (`cut_sun`,
-/// [`bodies_cut_sun`]: header row 1's w); count 0 while the sky is the
-/// original.
+/// [`bodies_cut_sun`]: header row 1's w), and whether the sky's tint is laid
+/// after the bodies (`untinted`: flag 4, the shader divides them by it); count
+/// 0 while the sky is the original.
 pub fn rows(
     bodies: &[Placed], space: [f32; 3], eye: [f32; 3], noon: [f32; 3], wear: &[Option<crate::sky_paint::Wear>], cut_sun: bool,
+    untinted: bool,
 ) -> [[f32; 4]; ROWS] {
     let mut out = [[0.0f32; 4]; ROWS];
     let n = bodies.len().min(MAX_BODIES);
@@ -673,7 +675,7 @@ pub fn rows(
     for (i, b) in bodies.iter().take(n).enumerate() {
         // A body wears a part of its own kind only.
         let worn = wear.get(i).copied().flatten().filter(|w| w.part.ring == b.ring);
-        let flags = if b.ring { 1.0 } else { 0.0 } + if worn.is_some() { 2.0 } else { 0.0 };
+        let flags = if b.ring { 1.0 } else { 0.0 } + if worn.is_some() { 2.0 } else { 0.0 } + if untinted { 4.0 } else { 0.0 };
         let then = b.turn_now(noon);
         let at = HEADER_ROWS + BODY_ROWS * i;
         out[at] = [b.centre[0], b.centre[1], b.centre[2], b.radius];
@@ -1097,7 +1099,7 @@ mod tests {
         let want = unit(add(unit(was.centre), scale(vf0[0], 0.01 / k)));
         assert!(apart(ray, want) < 1e-4, "the card carried round the orbit: {ray:?} {want:?}");
         let tag = unit([0.2, 0.3, 0.9]);
-        let rows = rows(&now, SPACE_LIGHT, [1.0; 3], tag, &[], true);
+        let rows = rows(&now, SPACE_LIGHT, [1.0; 3], tag, &[], true, false);
         let then: [f32; 3] = rows[HEADER_ROWS + BODY_ROWS * 2 + 5][..3].try_into().unwrap();
         assert!(apart(then, rotate(tag, axis, swept)) < 1e-5, "its painter's sun turned with it");
         assert_eq!(rows[HEADER_ROWS + BODY_ROWS + 5][..3], tag[..], "the planet's, as painted");
@@ -1325,7 +1327,7 @@ mod tests {
         assert_eq!(first_hit(&[planet, moon], [0.0; 3], dir(0.0, 20.0)).map(|h| h.0), Some(1), "the nearer moon");
         use crate::sky_paint::{Look, Wear};
         let tint = Look { tint: [0.5, 0.25, 1.0, 0.75] };
-        let rows = rows(&[ring(), planet], SPACE_LIGHT, [1.0, 0.5, 0.25], [0.0, 0.6, 0.8], &[None, Some(Wear { part: planet, look: tint, first: 70, count: 6, margin: 1.8 })], true);
+        let rows = rows(&[ring(), planet], SPACE_LIGHT, [1.0, 0.5, 0.25], [0.0, 0.6, 0.8], &[None, Some(Wear { part: planet, look: tint, first: 70, count: 6, margin: 1.8 })], true, false);
         assert_eq!(rows[0], [1.0, 1.0, 1.0, 2.0]);
         assert_eq!(rows[1], [1.0, 0.5, 0.25, 1.0], "the eye, and a clock set: the bodies cut the sun");
         assert_eq!(rows[HEADER_ROWS + 2][3], 1.0, "a ring, unpainted");
@@ -1371,9 +1373,9 @@ mod tests {
         let planet = Placed::of(&Body { yaw: 90.0, pitch: 30.0, ..Body::of(BodyKind::Planet) });
         let on_planet = dir(90.0, 30.0);
         assert_eq!(sun_share(&[planet], on_planet, disc_radius()), 0.0, "a solid planet would hide it");
-        let unset = rows(&[planet], SPACE_LIGHT, [1.0; 3], [0.0, 0.6, 0.8], &[], bodies_cut_sun(None));
+        let unset = rows(&[planet], SPACE_LIGHT, [1.0; 3], [0.0, 0.6, 0.8], &[], bodies_cut_sun(None), false);
         assert_eq!(unset[1][3], 0.0, "the disc is not cut with no clock");
-        let set = rows(&[planet], SPACE_LIGHT, [1.0; 3], [0.0, 0.6, 0.8], &[], bodies_cut_sun(Some(12.0)));
+        let set = rows(&[planet], SPACE_LIGHT, [1.0; 3], [0.0, 0.6, 0.8], &[], bodies_cut_sun(Some(12.0)), false);
         assert_eq!(set[1][3], 1.0, "the disc is cut once a clock turns the bodies");
     }
 
@@ -1386,7 +1388,7 @@ mod tests {
             assert_eq!(eclipse(dir(0.0, 10.0), 0.7, Some(15.0), 0.0), 0.7);
         }
         // With no bodies in force the block asks the shader to draw none.
-        let none = rows(&[], SPACE_LIGHT, [1.0; 3], [0.0, 0.6, 0.8], &[], false);
+        let none = rows(&[], SPACE_LIGHT, [1.0; 3], [0.0, 0.6, 0.8], &[], false, false);
         assert_eq!(none[0][3], 0.0);
         assert!(none[HEADER_ROWS..].iter().all(|r| *r == [0.0; 4]));
     }

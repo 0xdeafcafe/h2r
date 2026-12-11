@@ -31,6 +31,7 @@ use crate::lighting::Lighting;
 use crate::program::ViewInputs;
 use crate::stage::{FrameOp, Stage, StageWork};
 use crate::volumes::GridCamera;
+use crate::volumes_gpu::SkyTinting;
 
 /// The stage's name.
 pub const NAME: &str = "volumes";
@@ -85,6 +86,43 @@ pub(super) fn body_runs(ops: &[FrameOp]) -> Vec<(usize, u8, u32)> {
         }
     }
     out.sort_by_key(|&(i, v, _)| (i, v));
+    out
+}
+
+/// The views whose sky is cut into runs that name bodies.
+pub(super) fn split_views(ops: &[FrameOp]) -> Vec<u8> {
+    let mut out = Vec::new();
+    for op in ops {
+        if let FrameOp::Stage { slot, stage } = op
+            && before_transparents(slot.slot)
+            && stage.draws_sky()
+            && stage.bodies_after() != 0
+            && !out.contains(&slot.view)
+        {
+            out.push(slot.view);
+        }
+    }
+    out
+}
+
+/// A view's body stages `places` (op index and bodies, in order) with where
+/// each lays the sky's tint. A sky in one stage lays it before its bodies,
+/// over the sky drawn so far. A sky cut into runs (`split`) lays it once,
+/// after the last of its stages (`last_sky`, the op of its last run) and its
+/// bodies, so every run takes the tint exactly as the unsplit sky did, at any
+/// hour; the bodies are divided by it, so it leaves them as they were. A
+/// last run that no body follows has a stage of its own with no bodies.
+pub(super) fn tinted_places(places: &[(usize, u32)], split: bool, last_sky: Option<usize>) -> Vec<(usize, u32, SkyTinting)> {
+    if !split {
+        return places.iter().enumerate().map(|(n, &(at, mask))| (at, mask, if n == 0 { SkyTinting::Before } else { SkyTinting::Later })).collect();
+    }
+    let mut out: Vec<(usize, u32, SkyTinting)> = places.iter().map(|&(at, mask)| (at, mask, SkyTinting::Later)).collect();
+    match (out.last_mut(), last_sky) {
+        (Some(last), Some(sky)) if last.0 >= sky => last.2 = SkyTinting::After,
+        (_, Some(sky)) => out.push((sky, 0, SkyTinting::After)),
+        (Some(last), None) => last.2 = SkyTinting::After,
+        (None, None) => {}
+    }
     out
 }
 
@@ -204,6 +242,7 @@ pub(crate) fn plan(ops: &[FrameOp], cameras: &Cameras, scene: &Arc<FrameScene>, 
     let bodies = !crate::sky_bodies::drawn().is_empty();
     let skies = if bodies { body_stages(ops) } else { Vec::new() };
     let runs = if bodies { body_runs(ops) } else { Vec::new() };
+    let split = if bodies { split_views(ops) } else { Vec::new() };
     if bodies {
         note_order(ops, &skies, &anchors);
     }
@@ -223,22 +262,24 @@ pub(crate) fn plan(ops: &[FrameOp], cameras: &Cameras, scene: &Arc<FrameScene>, 
         // noted yet (the first frame of a map, before the world stage has
         // noted the sun) it draws none, and the view's air then draws them.
         let drew = Arc::new(AtomicBool::new(false));
-        // One stage per place: the first also lays the tint.
-        for (n, &(at, _, mask)) in runs.iter().filter(|(_, v, _)| *v == view).enumerate() {
-            let early = VolumesStage { view, camera, rect, cut, lights: Vec::new(), planar, sky_only: true, live: !sky_only, early_sky: false, early_drew: Some(drew.clone()), mask, tint: n == 0 };
+        // One stage per place; the sky's tint where the unsplit sky had it.
+        let places: Vec<(usize, u32)> = runs.iter().filter(|(_, v, _)| *v == view).map(|&(at, _, mask)| (at, mask)).collect();
+        let last_sky = skies.iter().find(|(_, v)| *v == view).map(|&(i, _)| i);
+        for (at, mask, tinting) in tinted_places(&places, split.contains(&view), last_sky) {
+            let early = VolumesStage { view, camera, rect, cut, lights: Vec::new(), planar, sky_only: true, live: !sky_only, early_sky: false, early_drew: Some(drew.clone()), mask, tinting };
             out.push((at, SlotAt { slot: Slot::AfterLights, view }, Box::new(early)));
         }
         if sky_only {
             // Neither a sky nor a fog stage: the bodies go with the air's
             // anchor.
             if sky_at.is_none() {
-                let late = VolumesStage { view, camera, rect, cut, lights, planar, sky_only: true, live: false, early_sky: false, early_drew: None, mask: ALL_BODIES, tint: true };
+                let late = VolumesStage { view, camera, rect, cut, lights, planar, sky_only: true, live: false, early_sky: false, early_drew: None, mask: ALL_BODIES, tinting: SkyTinting::Before };
                 out.push((index, SlotAt { slot: Slot::AfterLights, view }, Box::new(late)));
             }
             continue;
         }
         crate::volumes::note_planned(view);
-        let main = VolumesStage { view, camera, rect, cut, lights, planar, sky_only: false, live: true, early_sky: sky_at.is_some(), early_drew: sky_at.map(|_| drew.clone()), mask: ALL_BODIES, tint: true };
+        let main = VolumesStage { view, camera, rect, cut, lights, planar, sky_only: false, live: true, early_sky: sky_at.is_some(), early_drew: sky_at.map(|_| drew.clone()), mask: ALL_BODIES, tinting: SkyTinting::Before };
         out.push((index, SlotAt { slot: Slot::AfterLights, view }, Box::new(main)));
     }
     out
@@ -267,8 +308,8 @@ struct VolumesStage {
     early_drew: Option<Arc<AtomicBool>>,
     /// The bodies (bit `i` for body `i`) a sky-only stage draws.
     mask: u32,
-    /// Whether a sky-only stage lays the sky's tint before its bodies.
-    tint: bool,
+    /// Where a sky-only stage lays the sky's tint.
+    tinting: SkyTinting,
 }
 
 impl Stage for VolumesStage {
@@ -309,7 +350,7 @@ impl Stage for VolumesStage {
         // in by the commands, ahead of the passes.
         let stage = |bytes: &[u8]| t.uploads.stage(&t.device, &t.queue, bytes);
         if self.sky_only {
-            let Some(commands) = volumes.encode_sky(&t.device, &work, &stage, self.live, self.mask, self.tint) else {
+            let Some(commands) = volumes.encode_sky(&t.device, &work, &stage, self.live, self.mask, self.tinting) else {
                 return StageWork::Encoded(nothing());
             };
             if let Some(drew) = &self.early_drew {
@@ -400,6 +441,31 @@ mod tests {
         // A sky that names none: all the bodies after its last stage.
         let ops = vec![stage(Slot::Opaque, 0), sky(Slot::AfterLights, 0, true), fog(Slot::AfterLights, 0)];
         assert_eq!(body_runs(&ops), [(1, 0, ALL_BODIES)]);
+    }
+
+    /// The sky's tint is laid once, after the last run and the bodies, so
+    /// every run takes it as the unsplit sky did; the bodies take its
+    /// inverse. With the Coagulation order the last run (the clouds after
+    /// the ring) gets its own tint-only stage.
+    #[test]
+    fn the_tint_reaches_each_run_of_a_split_sky() {
+        use SkyTinting::*;
+        // Runs at ops 1..=4: the bodies after the first three; op 4 is the
+        // last run, with no body after it.
+        let places = [(1, 2), (2, 4), (3, 1)];
+        let out = tinted_places(&places, true, Some(4));
+        assert_eq!(out, [(1, 2, Later), (2, 4, Later), (3, 1, Later), (4, 0, After)]);
+        // Where the last run is a body's, that stage lays it after the body.
+        assert_eq!(tinted_places(&places, true, Some(3)), [(1, 2, Later), (2, 4, Later), (3, 1, After)]);
+        // Exactly one stage tints, and it is the last, after every run.
+        for last in [3, 4] {
+            let out = tinted_places(&places, true, Some(last));
+            assert_eq!(out.iter().filter(|(_, _, t)| *t == After).count(), 1);
+            assert!(out.iter().all(|&(at, _, _)| at <= out.last().unwrap().0));
+            assert_eq!(out.last().unwrap().2, After);
+        }
+        // An unsplit sky lays it before its bodies, as before.
+        assert_eq!(tinted_places(&[(1, ALL_BODIES)], false, Some(1)), [(1, ALL_BODIES, Before)]);
     }
 
     /// The bodies follow each view's sky model, so the fog and the rest
