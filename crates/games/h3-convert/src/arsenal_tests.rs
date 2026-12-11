@@ -1278,3 +1278,13 @@ fn disc_guardian_s_spartan_laser_beams_become_contrails_on_a_projectile() {
         assert!(c.losses.iter().any(|(_, l)| l.contains("first person only")), "{leaf}: {:?}", c.losses);
     }
 }
+
+/// A deployable reaches Halo 2's grenade pickup, where the host's equipment
+/// slot takes it by the extension's kind; the custom powerup keeps its own
+/// powerup type.
+#[test]
+fn a_deployable_is_picked_up_by_the_grenade_pickup() {
+    assert_eq!(DEPLOYABLE_PICKUP, (POWERUP_GRENADE, 0, 0.0));
+    assert_eq!(DEPLOYABLE_PICKUP.0, 6, "retail's grenade powerup type");
+    assert_ne!(CUSTOM_POWERUP.0, POWERUP_GRENADE);
+}

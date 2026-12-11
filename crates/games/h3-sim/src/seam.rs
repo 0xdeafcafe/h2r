@@ -173,6 +173,7 @@ pub fn register() {
     steps::register_store(crate::store::KIND, || Box::new(crate::H3Store::new()));
     steps::register_report(crate::store::KIND, crate::report::NAME, crate::report::read);
     steps::register_report(crate::store::KIND, crate::report_weapon::GRENADE, crate::report_weapon::read_grenade);
+    steps::register_report(crate::store::KIND, crate::report_equipment::NAME, crate::report_equipment::read);
     steps::register(Arc::new(Halo3Movement));
     damage_steps::register(Arc::new(Halo3Hit));
     weapon_steps::register(Arc::new(crate::weapon::Halo3Weapon));

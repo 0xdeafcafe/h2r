@@ -9,6 +9,7 @@
 //! | [`state`] | the per-biped state and its saved layout |
 //! | [`report`] | the biped's state as named values for `probe.move`, registered with the store |
 //! | [`report_weapon`] | a unit's grenade state as named values for `probe.weapon` |
+//! | [`report_equipment`] | a unit's equipment slot and a deployed item's state as named values |
 //! | [`trace`] | what the movement step saw and chose on its last tick, for `probe.move` |
 //! | [`store`] | [`H3Store`], the world's `H3` section |
 //! | [`biped`] | the step the biped update branches to (the ground and airborne modes run, with the stun count and a player's hit stun; the dash is not entered, the lunge is Halo 2's) |
@@ -43,6 +44,7 @@ pub mod lookup;
 pub mod machine;
 pub mod projectile;
 pub mod report;
+pub mod report_equipment;
 pub mod report_weapon;
 pub mod seam;
 pub mod stun;

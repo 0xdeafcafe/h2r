@@ -489,6 +489,13 @@ async fn pickup(cx: Cx, item: u32, unit: u32) -> bool {
     let m = Mem::new(cx);
     let (ibody, ubody) = (m.body(item), m.body(unit));
     let def_datum = m.u32(ibody);
+    // A deployable goes into the unit's equipment slot, not a grenade slot.
+    if let Some(taken) = crate::sim_equipment::pickup(cx, unit, def_datum) {
+        if taken {
+            call(cx, "unit equipment delete b8540", GuestCall::new(OBJECT_DELETE).args([item])).await;
+        }
+        return taken;
+    }
     if !take(cx, unit, ubody, def_datum) {
         return false;
     }
@@ -626,6 +633,7 @@ async fn profile_entry(cx: Cx) -> EntryResult {
 /// does nothing here. `held` is the bytes of the caller's guest frame the
 /// drops' frames must stay below.
 pub async fn destroyed(cx: &Cx, unit: u32, held: u32) {
+    crate::sim_equipment::forget_unit(cx, unit);
     let m = Mem::new(cx);
     let Some((model, steps)) = serving(cx) else { return };
     let Some(step) = steps.for_model(model) else { return };

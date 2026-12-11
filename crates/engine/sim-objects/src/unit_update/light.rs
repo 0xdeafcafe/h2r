@@ -12,7 +12,7 @@ const LIGHT_ON: u32 = 1 << 29;
 /// Unit flags bit 15: the camouflage toggle.
 const CAMO_TOGGLE: u32 = 1 << 15;
 /// The control flags' bit 2: a toggle was requested.
-const TOGGLE: u32 = 4;
+pub(super) const TOGGLE: u32 = 4;
 /// The object damage flags' bit 2: the unit's light is cut.
 const LIGHT_CUT: u16 = 1 << 2;
 

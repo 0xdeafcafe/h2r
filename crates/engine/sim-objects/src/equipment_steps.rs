@@ -20,6 +20,10 @@
 //! | each tick of a deployed item | [`EquipmentStep::tick`]: the actions the host applies |
 //! | what lies within a radius of the item | the host ([`EquipmentStepHost::near`]) |
 //! | the item is deleted | [`EquipmentStep::forget`] |
+//! | the unit's slot: taking an item up, what it holds, a charge spent | [`EquipmentStep::pickup`], [`EquipmentStep::held`], [`EquipmentStep::spent`] |
+//!
+//! [`crate::equipment_use`] is the host's side that needs no guest memory
+//! (the use, the commit, the vitals' arithmetic), tested over a fake host.
 
 use std::sync::{Arc, Mutex};
 
@@ -54,7 +58,15 @@ pub struct Use {
     pub charges: i16,
 }
 
-/// Why an item does not deploy.
+/// What a unit's slot holds: the equipment's definition and its charges.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Held {
+    /// The equipment's definition datum.
+    pub definition: u32,
+    pub charges: i16,
+}
+
+/// Why an item does not deploy or is not taken up.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Refused {
     /// The definition is no deployable kind of the step's.
@@ -63,6 +75,8 @@ pub enum Refused {
     NoCharges,
     /// The kind sticks to a surface and the aim meets none.
     NoSurface,
+    /// The unit's slot already holds equipment.
+    Holding,
 }
 
 /// An item that deploys: the host spawns an object of the equipment's own
@@ -201,8 +215,54 @@ pub trait EquipmentStep: Send + Sync {
         item: &Item,
         host: &mut dyn EquipmentStepHost,
     ) -> Result<Vec<Action>, Unported>;
-    /// The item is deleted: its state is dropped.
+    /// The item is deleted, or the unit is: its state is dropped, and a
+    /// unit's slot with it.
     fn forget(&self, item: u32, host: &mut dyn EquipmentStepHost);
+    /// The unit takes the item of `definition` up into its slot: what the
+    /// slot holds after, or why not. A step with no slot answers unported.
+    fn pickup(
+        &self,
+        _format: TagFormat,
+        _word: &dyn Fn(u32) -> u32,
+        _unit: u32,
+        _definition: u32,
+        _host: &mut dyn EquipmentStepHost,
+    ) -> Result<Result<Held, Refused>, Unported> {
+        Err(NO_SLOT)
+    }
+    /// What the unit's slot holds, `None` when it is empty.
+    fn held(&self, _unit: u32, _host: &mut dyn EquipmentStepHost) -> Result<Option<Held>, Unported> {
+        Err(NO_SLOT)
+    }
+    /// The unit's slot after a use: `charges` left (0 empties it).
+    fn spent(&self, _unit: u32, _charges: i16, _host: &mut dyn EquipmentStepHost) -> Result<(), Unported> {
+        Err(NO_SLOT)
+    }
+}
+
+/// The gap of a step that keeps no equipment slot.
+pub const NO_SLOT: Unported = "the step keeps no equipment slot";
+
+/// A unit whose motion tracker is blanked, by the game tick it is blanked
+/// until (exclusive). Process state, not saved: a jam is a few ticks long.
+static JAMMED: Mutex<Vec<(u32, u32)>> = Mutex::new(Vec::new());
+
+/// Blanks `unit`'s motion tracker until game tick `until`, never earlier
+/// than it already is.
+pub fn jam(unit: u32, until: u32) {
+    let mut g = JAMMED.lock().unwrap_or_else(|e| e.into_inner());
+    match g.iter_mut().find(|(u, _)| *u == unit) {
+        Some((_, t)) => *t = (*t).max(until),
+        None => g.push((unit, until)),
+    }
+}
+
+/// Whether `unit`'s motion tracker is blanked at game tick `now`; the HUD
+/// reads it. Entries that have run out are dropped.
+pub fn jammed(unit: u32, now: u32) -> bool {
+    let mut g = JAMMED.lock().unwrap_or_else(|e| e.into_inner());
+    g.retain(|(_, t)| *t > now);
+    g.iter().any(|(u, _)| *u == unit)
 }
 
 /// The registered steps, one per model key.
@@ -335,6 +395,22 @@ mod tests {
         steps.register(Arc::new(Fake));
         steps.register(Arc::new(Fake));
         assert_eq!(steps.0.len(), 1);
+    }
+
+    #[test]
+    fn a_step_with_no_slot_answers_unported_not_a_panic() {
+        let mut host = NoHost;
+        assert_eq!(Fake.held(1, &mut host), Err(NO_SLOT));
+        assert_eq!(Fake.spent(1, 0, &mut host), Err(NO_SLOT));
+    }
+
+    #[test]
+    fn a_jam_lasts_until_its_tick_and_never_shortens() {
+        jam(0x7001_0001, 40);
+        jam(0x7001_0001, 30);
+        assert!(jammed(0x7001_0001, 39));
+        assert!(!jammed(0x7001_0001, 40));
+        assert!(!jammed(0x7001_0002, 0));
     }
 
     #[test]

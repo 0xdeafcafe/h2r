@@ -181,6 +181,12 @@ pub fn deployable_extension(r: &mut Record, s: &Struct, kind: Deployable) -> Res
 /// `frag_grenade` holds 6 and grenade type 0).
 pub const POWERUP_GRENADE: i16 = 6;
 
+/// A deployable's Halo 2 powerup type, grenade type and time: Halo 2's
+/// grenade pickup (`ccba0`) is what reaches it, and the host's equipment
+/// slot takes it there by the extension's kind (docs/games/h3/equipment.md,
+/// "The host").
+pub const DEPLOYABLE_PICKUP: (i16, i16, f32) = (POWERUP_GRENADE, 0, 0.0);
+
 /// A Halo 3 powerup's Halo 2 powerup type and time, by the flavour of its
 /// `multiplayer_powerup` block (0 red, 1 blue). Halo 3 keeps a powerup's
 /// time in the game variant, not the tag, so the time is retail Halo 2's
@@ -1939,8 +1945,10 @@ impl<R: Read + Seek> Cx<'_, '_, R> {
                 (t, 0, secs)
             }
             EquipmentKind::Deployable(Deployable::CustomPowerup) => (CUSTOM_POWERUP.0, 0, CUSTOM_POWERUP.1),
-            // No Halo 2 pickup: the extension's kind says what it is.
-            EquipmentKind::Deployable(_) => (0, 0, 0.0),
+            // Picked up by Halo 2's grenade pickup, which the host's equipment slot
+            // takes over (docs/games/h3/equipment.md, "The host"); the extension's kind
+            // says what it is.
+            EquipmentKind::Deployable(_) => DEPLOYABLE_PICKUP,
         };
         let d = def(b"eqip");
         let mut r = defs::default_record(d);

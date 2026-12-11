@@ -126,6 +126,7 @@ pub(crate) fn install(b: &mut Builder) {
     crate::sim_device_slots::install(b);
     crate::sim_device_use::install(b);
     crate::sim_grenade::install(b);
+    crate::sim_equipment::install(b);
     crate::sim_ai_entries::install(b);
     crate::sim_mover_record::install(b);
     crate::sim_damage_update::install(b);

@@ -146,6 +146,10 @@ pub trait UnitHost {
     fn grenade_host(&mut self) -> Option<&mut dyn crate::grenade_steps::GrenadeStepHost> {
         None
     }
+    /// The unit pressed the use button (the flashlight's toggle bit): a
+    /// game's equipment step deploys what its slot holds
+    /// (`crate::equipment_steps`). A host with no equipment does nothing.
+    async fn equipment_use(&mut self, _unit: Datum) {}
 
     // Reads.
     /// The game time's tick length in seconds (`[[0x510c54] + 4]`).
@@ -492,6 +496,16 @@ pub(crate) fn weapon_in(r: &ObjectRecord, who: &str, unit: Datum, slot: i8) -> D
     Datum(u32::from_le_bytes(word.try_into().expect("four bytes")))
 }
 
+/// The use button, the flashlight's toggle bit, of a player's unit: the
+/// host's equipment use (docs/games/h3/equipment.md, "The host").
+async fn equipment<H: UnitHost>(h: &mut H, unit: Datum) {
+    let r = rec(h.table(), "equipment", unit.raw());
+    if r.unit_field(crate::UnitPart::PLAYER).is_none() || r.unit_field(crate::UnitPart::CONTROL_FLAGS) & light::TOGGLE == 0 {
+        return;
+    }
+    h.equipment_use(unit).await;
+}
+
 /// `c6b30 (unit) -> al`: the unit's update. Every callee runs, whatever an
 /// earlier one answered; the answer is the OR of the first five (control,
 /// state, movement, powered seats, timers): whether the unit did something
@@ -507,6 +521,7 @@ pub async fn update<H: UnitHost>(h: &mut H, unit: Datum) -> bool {
     team(h, unit);
     camo(h, unit).await;
     light(h, unit).await;
+    equipment(h, unit).await;
     // Last: a detach deletes the unit's parent and takes it out of its seat.
     detach::detach(h, unit).await;
     did
