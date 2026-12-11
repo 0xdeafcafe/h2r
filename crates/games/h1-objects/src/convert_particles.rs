@@ -358,7 +358,7 @@ impl Converter<'_> {
                 )
             })?;
             let d = (duration[0] + duration[1]) * 0.5;
-            let mut systems = Vec::new();
+            let mut systems: Vec<(tags::defs::Record, u16)> = Vec::new();
             for p in list {
                 let Some(source) = p.particle else { continue };
                 let t = self.h1_tag(source)?;
@@ -392,7 +392,7 @@ impl Converter<'_> {
                     )?),
                     None => None,
                 };
-                systems.push(particles::particle_system_with_movement(p, &h, id, d, movement)?);
+                systems.push((particles::particle_system_with_movement(p, &h, id, d, movement)?, p.camera));
             }
             for (id, location, create_in) in systems_of.get(k).into_iter().flatten() {
                 let t = self.h1_tag(*id)?;
@@ -413,14 +413,14 @@ impl Converter<'_> {
                         // Halo 1's 1 as "air only").
                         let mut effect = state.as_effect_particle(ty.initial_count, *location);
                         effect.environment = *create_in;
-                        systems.push(particles::particle_system_scaled(
+                        systems.push((particles::particle_system_scaled(
                             &effect,
                             &state.as_particle(),
                             prt3,
                             d,
                             movement,
                             ty.size_scale(),
-                        )?);
+                        )?, 0));
                     }
                 }
             }
@@ -430,9 +430,11 @@ impl Converter<'_> {
             // An effect placed on the object's markers (a weapon's fire)
             // gets a first-person copy of each system on the flagged
             // location of the first-person model.
-            if on_markers {
-                systems = particles::first_person_pairs(systems)?;
-            }
+            let systems: Vec<tags::defs::Record> = if on_markers {
+                particles::first_person_pairs(systems)?
+            } else {
+                systems.into_iter().map(|(s, _)| s).collect()
+            };
             made += systems.len();
             ev.set("particle_systems", tags::defs::Val::Block(systems)).map_err(inv)?;
             if duration[1] < particles::TICK {

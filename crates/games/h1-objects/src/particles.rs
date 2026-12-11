@@ -967,6 +967,10 @@ pub struct H1EffectParticle {
     /// `+0x0` create in environment: 0 any, 1 air only, 2 water only, 3
     /// space only (never; `0x001128bd`, see "Create in environment").
     pub environment: u16,
+    /// `+0x4` camera mode: 0 any view, 1 first person only, 2 not first
+    /// person, 3 first person where there is one (see "First-person copies
+    /// of an object effect's systems").
+    pub camera: u16,
     /// `+0x8` index into the effect's locations.
     pub location: i16,
     /// `+0xc` relative direction (yaw, pitch; radians) and `+0x14` offset,
@@ -1004,6 +1008,7 @@ pub fn effect_particles(map: &H1Map, tag: &Tag) -> Result<Vec<([f32; 2], Vec<H1E
                 let argb = |o: usize| [f(p, o), f(p, o + 4), f(p, o + 8), f(p, o + 0xc)];
                 list.push(H1EffectParticle {
                     environment: u16::from_le_bytes([p[0], p[1]]),
+                    camera: u16::from_le_bytes([p[4], p[5]]),
                     location: i(p, 0x8),
                     direction: [f(p, 0xc), f(p, 0x10)],
                     offset: [f(p, 0x14), f(p, 0x18), f(p, 0x1c)],
@@ -1578,6 +1583,7 @@ impl H1ParticleState {
     pub fn as_effect_particle(&self, count: u16, location: i16) -> H1EffectParticle {
         let n = count.min(i16::MAX as u16) as i16;
         H1EffectParticle {
+            camera: 0,
             environment: 0,
             location,
             direction: [0.0; 2],
@@ -1933,6 +1939,7 @@ mod size_tests {
     #[test]
     fn an_effect_particle_s_size_is_its_radius() {
         let p = H1EffectParticle {
+            camera: 0,
             environment: 0,
             location: 0,
             direction: [0.0; 2],
@@ -2074,6 +2081,7 @@ mod life_tests {
         let mut bolts = part(0xe05, [0, 1, 0, 0], [1.0, 1.0], [30.0, 30.0], 1);
         bolts.lifespan = [particle_life(&bolts, &[1, 1, 1, 1]); 2];
         let p = H1EffectParticle {
+            camera: 0,
             environment: 0,
             location: 1,
             direction: [0.0; 2],
@@ -2098,6 +2106,7 @@ mod life_tests {
     fn a_still_particle_along_its_direction_moves_at_the_axis_speed() {
         let flash = part(0x288, [0, 6, 0, 0], [0.075; 2], [30.0; 2], 1);
         let p = H1EffectParticle {
+            camera: 0,
             environment: 0,
             location: 0,
             direction: [1.047, 1.571],
@@ -2216,6 +2225,7 @@ mod look_tests {
 
     fn effect_particle(environment: u16, radius: [f32; 2]) -> H1EffectParticle {
         H1EffectParticle {
+            camera: 0,
             environment,
             location: 0,
             direction: [0.0; 2],
@@ -2444,14 +2454,19 @@ pub const VIEW_THIRD_PERSON: i64 = 2;
 /// adds for an effect with a user). Without the copy the one system takes
 /// only unflagged locations (filter 0) and so draws on the weapon's world
 /// model, not the gun the player sees.
-pub fn first_person_pairs(systems: Vec<Record>) -> Result<Vec<Record>> {
+pub fn first_person_pairs(systems: Vec<(Record, u16)>) -> Result<Vec<Record>> {
     let mut out = Vec::with_capacity(systems.len() * 2);
-    for mut third in systems {
+    for (mut third, camera) in systems {
+        // The particle's camera mode (`+0x4`): only the views it names.
         let mut first = third.clone();
         set(&mut third, "unknown_12", Val::Int(VIEW_THIRD_PERSON))?;
         set(&mut first, "unknown_12", Val::Int(VIEW_FIRST_PERSON))?;
-        out.push(third);
-        out.push(first);
+        if camera != 1 {
+            out.push(third);
+        }
+        if camera != 2 {
+            out.push(first);
+        }
     }
     Ok(out)
 }
@@ -2465,12 +2480,32 @@ mod first_person_pair_tests {
         let sd = def(b"effe").unwrap().child("events.particle_systems").expect("particle systems");
         let mut one = defs::default_record(sd);
         set(&mut one, "location", Val::Int(2)).unwrap();
-        let pair = first_person_pairs(vec![one]).unwrap();
+        let pair = first_person_pairs(vec![(one, 0)]).unwrap();
         assert_eq!(pair.len(), 2);
         assert_eq!(pair[0].at("unknown_12"), Some(&Val::Int(VIEW_THIRD_PERSON)));
         assert_eq!(pair[1].at("unknown_12"), Some(&Val::Int(VIEW_FIRST_PERSON)));
         for s in &pair {
             assert_eq!(s.at("location"), Some(&Val::Int(2)), "the same location slot");
         }
+    }
+
+    /// V (a10): the assault rifle's `fire bullet` holds `flash h ar` with
+    /// camera mode 2 (not first person), `flash h ar center` in the first
+    /// person event with 1, and `smoke h fp` with 3: a mode keeps only the
+    /// views it names.
+    #[test]
+    fn a_camera_mode_keeps_only_its_views() {
+        let sd = def(b"effe").unwrap().child("events.particle_systems").expect("particle systems");
+        let views = |mode| -> Vec<Option<Val>> {
+            first_person_pairs(vec![(defs::default_record(sd), mode)])
+                .unwrap()
+                .iter()
+                .map(|s| s.at("unknown_12").cloned())
+                .collect()
+        };
+        assert_eq!(views(1), vec![Some(Val::Int(VIEW_FIRST_PERSON))]);
+        assert_eq!(views(2), vec![Some(Val::Int(VIEW_THIRD_PERSON))]);
+        assert_eq!(views(3).len(), 2);
+        assert_eq!(views(0).len(), 2);
     }
 }
