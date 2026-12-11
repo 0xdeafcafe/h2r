@@ -110,3 +110,28 @@ fn a_kind_is_one_line_even_when_its_text_has_a_semicolon_list() {
     assert!(!kind[0].contains("; ") && !kind[0].contains("(x2)"), "{lines:?}");
     assert_eq!(shown_of("a [1, 2] (x3) b"), "a [..] b");
 }
+
+#[test]
+fn by_design_differences_are_told_from_losses_that_drop_content() {
+    for why in [
+        "not placed (x2): a respawn zone (a spawn influence volume): Halo 2's spawn chooser weighs starting locations by position and has no zones",
+        "placed without: starting grenades [2, 0, 0, 0] (frag, plasma, spike, firebomb): Halo 2's starting equipment holds no counts",
+        "placed without (x3): placement_flags 0x100: only bit 0 (not placed automatically) is written",
+        "placed without: symmetric_placement symmetric: Halo 2 has no such field",
+        "not placed (x5): a Juggernaut destination: Halo 2's Juggernaut has none, and no netgame flag",
+        "not placed (x5): a VIP destination: Halo 2 has no VIP mode",
+        "placed without: spawn_flags unique_spawn: Halo 2 has no such flag",
+        "production_frequency_bounds 1..2: Halo 2 has one rate, the mean is written",
+        "not placed (x2): an invisible multiplayer area marker (box_l: a box volume of size l that Halo 3's game types attach rules to): Halo 2 draws nothing for it",
+    ] {
+        assert!(is_by_design(why), "{why}");
+    }
+    for why in [
+        "not placed (x2): an effect scenery placement: Halo 3's effects are not converted",
+        "game_engine_flags 0x10: placed in every game",
+        "no collision: its collision model did not convert (named on the collision model), so it is placed as scenery",
+        "not placed (x2): a multiplayer object with no Halo 2 netgame flag",
+    ] {
+        assert!(!is_by_design(why), "{why}");
+    }
+}

@@ -811,6 +811,10 @@ fn convert_and_enter<R: Read + Seek>(
     let notes = losses_key(&path);
     let mut note = |k: TagKey, why: String| {
         lost.push((k.clone(), why.clone()));
+        // A by-design difference is a loss in `losses.txt`, not an error.
+        if crate::h3_store_losses::is_by_design(&why) {
+            return;
+        }
         if objects.written.contains_key(&k) {
             merged.entry(notes.clone()).or_default().push(format!("{k}: {why}"));
         } else {
@@ -835,6 +839,9 @@ fn convert_and_enter<R: Read + Seek>(
     let items = items_key(&path);
     for (k, why) in item_losses {
         lost.push((k.clone(), why.clone()));
+        if crate::h3_store_losses::is_by_design(&why) {
+            continue;
+        }
         if objects.written.contains_key(&k) {
             merged.entry(items.clone()).or_default().push(format!("{k}: {why}"));
         } else {

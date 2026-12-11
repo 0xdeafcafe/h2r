@@ -240,7 +240,7 @@ A loss is something a conversion leaves out or changes and names (a shader's det
 | file | `<data>/tags/halo3/losses.txt`, every loss as `<tag>: <why>` under a `== <map> ==` section; a run replaces the sections of the maps it imported and keeps the others |
 | `--verbose` | also prints every loss, tag by tag |
 
-The store's `errors.txt` is unchanged: it still names each tag's losses merged, per level.
+The store's `errors.txt` still names each tag's losses merged, per level, except the by-design differences ([scenario.md](scenario.md), "By-design differences"): those are in `losses.txt` and `--verbose` only, and the console summary counts them in one clause.
 
 ### Prepare
 

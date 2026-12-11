@@ -1212,6 +1212,26 @@ fn start_mode(word: &str) -> Option<u16> {
     })
 }
 
+/// What an `objects\multi\box_*` or `wall_*` crate is: an invisible volume
+/// Halo 3's game types attach their rules to (a boundary, a trigger or a
+/// zone; the crate carries a multiplayer shape and bounds), in five sizes
+/// (`m`, `l`, `xl`, `xxl`, `xxxl`). Halo 2 draws none and has no object or
+/// netgame flag for it: the placement is left out, named by its shape and
+/// size ([`crate::h3_store_losses`]'s by-design list).
+fn area_marker(name: &str) -> Option<String> {
+    let (shape, size) = name.split_once('_')?;
+    let shape = match shape {
+        "box" => "box",
+        "wall" => "wall (a flat box)",
+        _ => return None,
+    };
+    matches!(size, "m" | "l" | "xl" | "xxl" | "xxxl").then(|| {
+        format!(
+            "an invisible multiplayer area marker ({name}: a {shape} volume of size {size} that Halo 3's game types attach rules to): Halo 2 draws nothing for it and has no object or netgame flag for it"
+        )
+    })
+}
+
 fn becomes(p: &Placement) -> Becomes {
     let Some(o) = &p.object else {
         return Becomes::Dropped("the placement names no tag".into());
@@ -1254,7 +1274,10 @@ fn becomes(p: &Placement) -> Becomes {
             "infection_haven_static" => {
                 Becomes::Dropped("an Infection haven: Halo 2 has no Infection mode".into())
             }
-            _ => Becomes::Dropped("a multiplayer object with no Halo 2 netgame flag".into()),
+            other => match area_marker(other) {
+                Some(what) => Becomes::Dropped(what),
+                None => Becomes::Dropped("a multiplayer object with no Halo 2 netgame flag".into()),
+            },
         },
         "scenery" | "machines" | "controls" | "crates" | BSP_SCENERY | BSP_MACHINES | BSP_CONTROLS | BSP_CRATES => {
             Becomes::Object
