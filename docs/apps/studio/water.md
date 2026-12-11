@@ -21,7 +21,12 @@ flowchart LR
 
 | Gesture | Result |
 |---|---|
-| Content > Water, `water.tool {on: true}` | the tool is in hand; a palette named Water shows Look and Delete |
+| Content > Water | the World (the game's picture) comes forward and the tool is in hand; a palette named Water shows Look and Delete, and the water panel lists the level's surfaces |
+| `water.tool {on: true}` | the tool is in hand (the World is not moved; `shell.panel {id: "viewport"}` does that) |
+| a row of the water panel, `water.tool {select}` | picks that surface |
+| Height in the water panel, `water.set {id, height}` | the picked surface's height, written when the entry is left or Enter is pressed |
+| Look... in the water panel | the look dialog, as the palette's Look does |
+| Remove in the water panel, `water.remove` | removes the picked surface |
 | drag on the ground | a rectangle at the height of the ground where the drag began, snapped to a sixteenth of a world unit |
 | drag the ring over the picked surface's centre | its height; the stem under the ring reaches down to the ground |
 | Shift and the wheel over the World | the picked surface's height, an eighth of a world unit a notch |
@@ -34,6 +39,8 @@ flowchart LR
 | Cmd+Z, Cmd+Shift+Z | one edit back or forward while the tool is in hand |
 
 A gesture changes the document only when it lets go, as one undo step. The outline and the handles are Studio's; the water is the game's.
+
+The water panel (`water_tool::panel`) is a card down the World's right edge, above the day bar; the pointer over it starts no gesture. The hint line runs along the top between the palette and the panel, so it covers neither the day bar nor the water. The panel lists the looks the dialog offers: the game's own looks first, then `plain`. `water.tool` and `water.list` answer the same state; `water.list` is the read that needs no tool in hand, and `water.tool` answers the same object so a caller that switched the tool does not need a second call.
 
 The row is off with a reason when no level is open (`Open a level first: water is placed on it`) or the level has no name to keep its water under. Any level that is open can take water.
 

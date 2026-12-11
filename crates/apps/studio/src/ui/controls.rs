@@ -917,6 +917,13 @@ pub fn readout(ui: &Ui, text: &str, colour: Option<[f32; 4]>) {
     record(Kind::Readout, text);
 }
 
+/// [`readout`] that wraps at the panel's edge instead of clipping there: for
+/// a sentence of a side panel.
+pub fn note(ui: &Ui, text: &str, colour: Option<[f32; 4]>) {
+    let _wrap = ui.push_text_wrap_pos(0.0);
+    readout(ui, text, colour);
+}
+
 /// A setting switch that applies its toggle to `on`.
 pub fn toggle(ui: &Ui, text: &str, id: &str, on: &mut bool) -> bool {
     let changed = switch(ui, text, id, *on);

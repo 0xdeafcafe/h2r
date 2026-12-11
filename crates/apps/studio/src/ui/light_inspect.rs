@@ -47,10 +47,10 @@ pub fn draw(ui: &Ui, app: &mut App) {
         app.pairing.light_tools.inspect.choose(i, true);
     }
     if let Some(note) = &note {
-        controls::readout(ui, note, Some(theme::WARN));
+        controls::note(ui, note, Some(theme::WARN));
     }
     let Some(l) = shown else {
-        controls::readout(ui, "No light chosen: pick one in the World or from the list", None);
+        controls::note(ui, "No light chosen: pick one in the World or from the list", None);
         return;
     };
     details(ui, &l);
@@ -66,7 +66,7 @@ fn colour_text(c: Option<[f64; 3]>) -> String {
 
 /// The light's fields, one read-out each, a swatch beside its colour.
 fn details(ui: &Ui, l: &LightInfo) {
-    let line = |text: String| controls::readout(ui, &text, None);
+    let line = |text: String| controls::note(ui, &text, None);
     line(format!("Source: {}", l.source));
     if let Some(h) = &l.handle {
         line(format!("Handle: {h}"));

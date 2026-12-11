@@ -636,6 +636,7 @@ impl ViewportView {
         place_tools::overlay(ui, app, &drawn_by, origin, size, by_game);
         // The Water tool's outlines and handles, and its look dialog.
         water_tool::overlay(ui, app, &drawn_by, origin, size, by_game);
+        water_tool::panel(ui, app, origin, size);
         water_tool::looks_popup(ui, app);
         // The time-of-day bar along the foot and the sun's handle in the sky.
         let (over_day, using_day) = self.daylight.run(ui, app, origin, size, &drawn_by);

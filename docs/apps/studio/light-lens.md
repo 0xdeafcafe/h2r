@@ -145,7 +145,7 @@ control (`look::Control`):
 
 | Control | Drawn as |
 |---|---|
-| Slider | a bar whose fill is the value, its name inside. Drag along it; the number shows on hover or drag; a double-click types one |
+| Slider | a bar whose fill is the value, its name inside. Drag along it; the number shows on hover or drag; a double-click types one. It is the one slider of the tool: the Bake recipe's and the sky inspector's are this bar too. A sentence of the tool wraps at the panel's edge (`controls::note`) |
 | Switch | a switch |
 | Choice of up to four | a row of segments, its name after it |
 | Choice of more | a menu |
@@ -318,7 +318,7 @@ While something of the sky is picked the inspector shows its panel, with
  [ Sky | Clouds | Sun ]
  Time of day                        Clouds                           Sun
   Hour   h  ───●──────── 14:20       Coverage ─────●─── 0.55           Yaw    °  ──●───────
-         [Play]  24 min a day ▾      Altitude ──●────── 1800           Pitch  °  ────●─────
+         [Play]  Day = 24 min ▾      Altitude ──●────── 1800           Pitch  °  ────●─────
   Cycle     [Static|Cycle|Scripted]  Wind x   ─●─────── 7.5            Strength  ───●──────
          [Save time of day]          …every cloud field                       [Reset]
  Sky tag  ascension_sky  Open tag    [Undo] [Save clouds]              + Time of day

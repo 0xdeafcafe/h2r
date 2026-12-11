@@ -28,7 +28,7 @@ pub fn draw(ui: &Ui, app: &mut App) {
         result(ui, app, s);
     }
     if let Some(note) = &app.light_bake.note {
-        controls::readout(ui, note, Some(theme::WARN));
+        controls::note(ui, note, Some(theme::WARN));
     }
     lightmaps(ui, app);
     theme::group_header(ui, "Recipe");
@@ -99,7 +99,7 @@ fn bake_row(ui: &Ui, app: &mut App, map: &str, status: Option<&BakeStatus>) {
         );
     }
     if let Some(s) = status.filter(|s| !s.done) {
-        controls::readout(ui, &s.progress(), Some(theme::DIM));
+        controls::note(ui, &s.progress(), Some(theme::DIM));
         ui.same_line();
         if controls::ghost(ui, "Cancel", "light-bake-cancel") {
             app.light_bake.note = app.light_bake_cancel(s.job).err();
@@ -161,7 +161,7 @@ pub fn success_line(map: &str, seconds: f64, app: &App) -> String {
 fn result(ui: &Ui, app: &App, s: &BakeStatus) {
     if !s.done {
         for b in s.bsps.iter().filter(|b| b.state != "running") {
-            controls::readout(ui, &b.line(), None);
+            controls::note(ui, &b.line(), None);
         }
         return;
     }
@@ -172,13 +172,13 @@ fn result(ui: &Ui, app: &App, s: &BakeStatus) {
         (_, Some(e)) => (format!("Failed: {e}"), theme::ERROR),
         _ => ("Failed (see the console)".to_owned(), theme::ERROR),
     };
-    controls::readout(ui, &head, Some(colour));
+    controls::note(ui, &head, Some(colour));
     if let Reload::Refused(why) = &app.light_bake.reload {
-        controls::readout(ui, &format!("Not live in the game: {why}"), Some(theme::WARN));
+        controls::note(ui, &format!("Not live in the game: {why}"), Some(theme::WARN));
     }
     for b in &s.bsps {
         let colour = (b.state == "failed").then_some(theme::ERROR);
-        controls::readout(ui, &b.line(), colour);
+        controls::note(ui, &b.line(), colour);
         if let Some(phases) = &b.phases {
             ui.set_item_tooltip(format!("memory {}: {phases}", b.memory.as_deref().unwrap_or("?")));
         }
@@ -199,7 +199,7 @@ fn recipe(ui: &Ui, app: &mut App, map: &str) {
     let next = match &mut held {
         Some(Ok(edit)) => recipe_fields(ui, app, edit),
         Some(Err(why)) => {
-            controls::readout(ui, why, Some(theme::ERROR));
+            controls::note(ui, why, Some(theme::ERROR));
             controls::ghost(ui, "Read again", "light-recipe-reread").then(|| app.light_recipe_read(map))
         }
         None => None,
@@ -213,10 +213,10 @@ fn recipe(ui: &Ui, app: &mut App, map: &str) {
 /// The fields; a save's outcome to hold in the editor's place.
 fn recipe_fields(ui: &Ui, app: &mut App, edit: &mut RecipeEdit) -> Option<Result<RecipeEdit, String>> {
     let file = edit.file.path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
-    controls::readout(ui, &format!("{}: {file}", edit.file.package), Some(theme::DIM));
+    controls::note(ui, &format!("{}: {file}", edit.file.package), Some(theme::DIM));
     ui.set_item_tooltip(&edit.file.path.display().to_string());
     if edit.file.shared {
-        controls::readout(ui, "Shared: its item takes other maps, and a save changes their recipe too", Some(theme::WARN));
+        controls::note(ui, "Shared: its item takes other maps, and a save changes their recipe too", Some(theme::WARN));
     }
     let v = &mut edit.values;
     slider(ui, "Sun radius (deg)", "light-recipe-sun", &mut v.sun_radius_deg, 0.05, 10.0);
@@ -234,9 +234,9 @@ fn recipe_fields(ui: &Ui, app: &mut App, edit: &mut RecipeEdit) -> Option<Result
 
     let dirty = edit.dirty();
     if dirty {
-        controls::readout(ui, "Edited, not saved: a rebake is needed once saved", Some(theme::WARN));
+        controls::note(ui, "Edited, not saved: a rebake is needed once saved", Some(theme::WARN));
     } else if app.light_bake.rebake_needed {
-        controls::readout(ui, "Rebake needed: the bundles are of the old recipe", Some(theme::WARN));
+        controls::note(ui, "Rebake needed: the bundles are of the old recipe", Some(theme::WARN));
     }
     let off = (!dirty).then_some("No field changed");
     let mut out = None;
@@ -256,7 +256,10 @@ fn recipe_fields(ui: &Ui, app: &mut App, edit: &mut RecipeEdit) -> Option<Result
     out
 }
 
+/// A recipe value as the tool's one bar, dragged along its fill.
 fn slider(ui: &Ui, label: &str, id: &str, v: &mut f32, min: f32, max: f32) {
-    ui.set_next_item_width(180.0);
-    let _ = ui.slider_f32(&format!("{label}###{id}"), v, min, max.max(*v));
+    let hi = max.max(*v);
+    let width = ui.content_region_avail()[0].clamp(120.0, 220.0);
+    let bar = theme::ValueBar { label, lo: min, hi, decimals: super::light::decimals(f64::from(min), f64::from(hi)), unit: "" };
+    let _ = controls::value_bar(ui, id, v, width, bar);
 }

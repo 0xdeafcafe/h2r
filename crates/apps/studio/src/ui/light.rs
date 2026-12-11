@@ -179,7 +179,7 @@ pub fn draw(
     // The section's title: the strip is icons, so its name and what it holds
     // are written out under it.
     theme::group_header(ui, st.tab.label());
-    controls::readout(ui, st.tab.about(), Some(theme::FAINT));
+    controls::note(ui, st.tab.about(), Some(theme::FAINT));
 
     let dynamic = app.pairing.engine.lighting_shown() == Lighting::Dynamic;
     match st.tab {
@@ -229,7 +229,7 @@ pub fn draw(
                 }
                 any = true;
                 if !dynamic && matches!(group, Group::Volumes | Group::Bounce) {
-                    controls::readout(ui, "Drawn under Lighting \u{b7} Dynamic", None);
+                    controls::note(ui, "Drawn under Lighting \u{b7} Dynamic", None);
                 }
                 rows(ui, app, &list, &dials);
             }
@@ -255,11 +255,11 @@ pub fn draw(
 
     super::light_env::foot(ui, app);
     if let Some(note) = &app.pairing.engine.note {
-        controls::readout(ui, note, Some(theme::WARN));
+        controls::note(ui, note, Some(theme::WARN));
     }
     save_dialog(ui, app, st);
     if let Some(said) = &st.said {
-        controls::readout(ui, said, None);
+        controls::note(ui, said, None);
     }
 }
 
@@ -299,7 +299,7 @@ fn live_only_toggle(ui: &Ui, app: &mut App) {
 /// **Retry** and **Log** when it failed (`Engine::dynamic_line`).
 pub(super) fn dynamic_line(ui: &Ui, app: &mut App) {
     let Some(line) = app.pairing.engine.dynamic_line() else { return };
-    controls::readout(ui, &line.text, line.failed.then_some(theme::WARN));
+    controls::note(ui, &line.text, line.failed.then_some(theme::WARN));
     if !line.failed {
         return;
     }
@@ -325,7 +325,7 @@ pub(super) fn dynamic_line(ui: &Ui, app: &mut App) {
 
 /// A section with no dial to draw: one quiet line.
 fn nothing_listed(ui: &Ui) {
-    controls::readout(ui, "Nothing to tune here", None);
+    controls::note(ui, "Nothing to tune here", None);
 }
 
 fn file_name(path: &str) -> &str {
@@ -537,7 +537,7 @@ fn save_row(ui: &Ui, app: &App, st: &mut LightUi) {
             _ => "no item yet: the save adds one".to_owned(),
         };
         ui.same_line();
-        controls::readout(ui, &format!("{map} \u{b7} {from}"), None);
+        controls::note(ui, &format!("{map} \u{b7} {from}"), None);
     }
 }
 
@@ -565,7 +565,7 @@ fn save_dialog(ui: &Ui, app: &mut App, st: &mut LightUi) {
             ui.text(format!("Map {}", plan.map));
             for f in &plan.files {
                 let what = if f.before.is_none() { "new" } else { "changed" };
-                controls::readout(ui, &format!("{}  ({what})", f.path.display()), None);
+                controls::note(ui, &format!("{}  ({what})", f.path.display()), None);
             }
             if plan.new_item {
                 ui.text_wrapped(format!(
@@ -575,7 +575,7 @@ fn save_dialog(ui: &Ui, app: &mut App, st: &mut LightUi) {
             }
             ui.separator();
             if plan.changes.is_empty() {
-                controls::readout(ui, "The item already has these values", None);
+                controls::note(ui, "The item already has these values", None);
             }
             for line in &plan.changes {
                 ui.text(line);

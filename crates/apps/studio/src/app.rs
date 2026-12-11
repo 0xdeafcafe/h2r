@@ -1775,8 +1775,15 @@ impl App {
                 }
             }
             Action::PlaceWater => {
-                if let Err(why) = self.water_set_tool(true) {
-                    self.error(why);
+                match self.water_set_tool(true) {
+                    // The water is drawn in the game's picture: bring the
+                    // World forward, not only the tool.
+                    Ok(()) => {
+                        if let Some(world) = crate::app::commands::panels::PANELS.iter().find(|p| p.id == "viewport") {
+                            world.open(self);
+                        }
+                    }
+                    Err(why) => self.error(why),
                 }
             }
             // Render is the running game's picture, Edit Studio's own: the
