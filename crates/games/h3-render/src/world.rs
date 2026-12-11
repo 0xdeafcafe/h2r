@@ -358,6 +358,9 @@ pub fn batch_uniform(shader: &Halo3Shader, lit: bool, curves: [[Curve; 2]; LAYER
         let [start, end] = shader.fade.unwrap_or([f32::MAX, f32::MAX]);
         u[DECAL..DECAL + 4].copy_from_slice(&[1.0, start, end, 0.0]);
     }
+    if let Some(amplitude) = shader.sway {
+        u[SWAY..SWAY + 2].copy_from_slice(&[amplitude, 1.0]);
+    }
     put_atmosphere(&mut u, &h3_tags::shader::ATMOSPHERE_OFF);
     u
 }
@@ -682,7 +685,11 @@ pub(crate) fn batch_group(
 }
 
 /// The floats of the per-batch uniform block.
-pub const BATCH_FLOATS: usize = 244;
+pub const BATCH_FLOATS: usize = 248;
+
+/// Where the block's `sway` starts (`standard.wgsl`'s `sway`): x the foliage
+/// wind's amplitude (`animation_amplitude_horizontal`), y 1 when drawn.
+pub const SWAY: usize = 244;
 
 /// Where the block's terrain environment map starts (`standard.wgsl`'s
 /// `env`, `env_k`, `env_s`): the tint (w 1 when drawn); four vectors of

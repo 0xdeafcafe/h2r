@@ -523,6 +523,22 @@ pub fn probe_irradiance(sh: [[f32; 4]; 4], n: [f32; 3]) -> [f32; 3] {
     })
 }
 
+/// Foliage's wind sway (`standard.wgsl`'s `h3_sway`, docs/games/h3/materials.md,
+/// "Foliage"): the offset in world units added to a vertex of uv `uv` at
+/// `clock` (`g_tree_animation_coeff`) with `amplitude`
+/// (`animation_amplitude_horizontal`). The integer parts of the uv are the
+/// tree's per-vertex phase, the fraction of u its weight.
+pub fn sway_offset(uv: [f32; 2], clock: f32, amplitude: f32) -> [f32; 3] {
+    let wave = |x: f32| (std::f32::consts::PI * (0.5 - 2.0 * ((x - x.floor()) - 0.5).abs())).sin();
+    let frac = |x: f32| x - x.floor();
+    let (fx, fy) = (uv[0].floor(), uv[1].floor());
+    let s = 7.0 * fy + fx + 3.0;
+    let wave_z = wave(0.895_015 * s + clock);
+    let wave_xy = wave(1.886_79 * (fx + 3.0) + clock);
+    let weight = frac(uv[0]) * amplitude;
+    [(frac(1.375_52 * s) - 0.5) * wave_xy * weight, (frac(2.695_42 * s) - 0.5) * wave_xy * weight, 0.3 * wave_z * weight]
+}
+
 /// `vertex_color_lighting` (an object part with a colour stream, the
 /// sky's; docs/games/h3/objects.md, "The sky"): the albedo times the
 /// vertex colour plus the self-illumination, no 1/pi and no diffuse
@@ -883,6 +899,26 @@ mod atmosphere_tests {
         // Contrast squares the mean; no darkening is the plain mean.
         let g = multilayer(&[[0.5; 3]; 4], 1.0, 2.0, [1.0; 3], 1.0, 1.0);
         assert!(close(g, [0.25; 3]), "{g:?}");
+    }
+
+    /// The foliage sway of a vertex at u 0.5, the first phase, clock 0
+    /// (worked by hand from the microcode's constants), no weight at the
+    /// trunk (u a whole number), none without amplitude, and bounded.
+    #[test]
+    fn the_foliage_sway_follows_the_vertex_shaders_formula() {
+        let o = sway_offset([0.5, 0.0], 0.0, 1.0);
+        for (got, want) in o.iter().zip([-0.0997, -0.1104, 0.0595]) {
+            assert!((got - want).abs() < 1e-3, "{o:?}");
+        }
+        assert_eq!(sway_offset([2.0, 1.0], 0.7, 1.0), [0.0; 3], "the fraction of u weighs it");
+        assert_eq!(sway_offset([0.5, 0.0], 0.7, 0.0), [0.0; 3]);
+        assert_eq!(sway_offset([0.5, 0.0], 0.0, 0.04), o.map(|v| v * 0.04));
+        for k in 0..64 {
+            let o = sway_offset([k as f32 * 0.37, (k % 5) as f32 + 0.25], k as f32 * 0.13, 1.0);
+            assert!(o[0].abs() <= 0.5 && o[1].abs() <= 0.5 && o[2].abs() <= 0.3, "{o:?}");
+        }
+        // It moves with the clock.
+        assert_ne!(sway_offset([0.5, 0.0], 0.0, 1.0), sway_offset([0.5, 0.0], 0.2, 1.0));
     }
 
     #[test]

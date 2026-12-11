@@ -43,6 +43,7 @@
 //! | `0x390` | the detail bump map ([`DetailBump`], flag bit 0): its transform (4 `f32`), its key (`u64`), 8 zero bytes |
 //! | `0x3b0` | parallax ([`Parallax`], flag bit 1): the height map's transform (4 `f32`), its key (`u64`), `height_scale` (`f32`), `u32` mode (1 `simple`, 2 `interpolated`) |
 //! | `0x550` | a terrain's environment map ([`TerrainEnv`], extras bit 2): the cube's key (`u64`), `env_tint_color` (3 `f32`), then each layer's `environment_specular_contribution`, `fresnel_curve_steepness` and `specular_tint` (5 `f32` each, 4 layers) |
+//! | `0x5b8` | foliage sway (extras bit 3): `animation_amplitude_horizontal` (`f32`), the wind's amplitude in world units |
 //! | `0x3d0` | the self-illumination colours' functions ([`Halo3Shader::colour_fns`]): 3 x `0x80` bytes, each [`ColourFn`]: `u32` flags (bit 0 present, bit 1 periodic, bit 2 transition, bits 8 to 15 the wave, bits 16 to 23 the colour count, bits 24 to 31 the input), `period`, `frequency`, `phase`, `from`, `to` (5 `f32`), 3 colours of 3 `f32`, `u32` piece count, 3 pieces of 3 `f32` (end, slope, intercept) |
 //!
 //! Everything little-endian.
@@ -94,6 +95,8 @@ const COLOUR_FNS: usize = 0x3d0;
 const COLOUR_FN_SIZE: usize = 0x80;
 /// A terrain's environment map.
 const TERRAIN_ENV: usize = 0x550;
+/// A foliage material's `animation_amplitude_horizontal` (extras bit 3).
+const SWAY: usize = 0x5b8;
 
 /// The atmosphere a material draws under, as Halo 3's vertex stage takes
 /// it: `v_atmosphere_constant_0..5` (`c233`..`c238`) then
@@ -709,6 +712,10 @@ pub struct Halo3Shader {
     pub parallax: Option<Parallax>,
     /// A terrain's environment map.
     pub env: Option<TerrainEnv>,
+    /// A foliage material's wind sway: its `animation_amplitude_horizontal`
+    /// (world units); the vertex stage moves each vertex by it
+    /// (docs/games/h3/materials.md, "Foliage").
+    pub sway: Option<f32>,
     /// The self-illumination's colours that move with time: `color`,
     /// `colors[0]` and `colors[1]` of [`SelfIllum`], in that order; `None`
     /// holds the colour still.
@@ -744,6 +751,7 @@ impl Default for Halo3Shader {
             detail_bump: None,
             parallax: None,
             env: None,
+            sway: None,
             colour_fns: [None; 3],
         }
     }
@@ -844,6 +852,7 @@ impl Halo3Shader {
                 tint: std::array::from_fn(|k| f32_at(b, TERRAIN_ENV + 8 + 4 * k)),
                 layers: std::array::from_fn(|l| std::array::from_fn(|k| f32_at(b, TERRAIN_ENV + 0x14 + 0x14 * l + 4 * k))),
             }),
+            sway: (extras & 8 != 0).then(|| f32_at(b, SWAY)),
             colour_fns: std::array::from_fn(|k| ColourFn::get(&b[COLOUR_FNS + COLOUR_FN_SIZE * k..COLOUR_FNS + COLOUR_FN_SIZE * (k + 1)])),
         })
     }
@@ -987,6 +996,10 @@ impl Halo3Shader {
             for (l, row) in e.layers.iter().enumerate() {
                 floats(&mut b, TERRAIN_ENV + 0x14 + 0x14 * l, row);
             }
+        }
+        if let Some(a) = self.sway {
+            extras |= 8;
+            b[SWAY..SWAY + 4].copy_from_slice(&a.to_le_bytes());
         }
         b[EXTRAS..EXTRAS + 4].copy_from_slice(&extras.to_le_bytes());
         for (k, f) in self.colour_fns.iter().enumerate() {
@@ -1161,6 +1174,16 @@ mod tests {
         assert_eq!(Halo3Shader::parse(&bad), None);
         let plain = Halo3Shader::parse(&Halo3Shader::default().to_bytes()).unwrap();
         assert_eq!((plain.alpha_multiply, plain.alpha_multiply_transform), (None, [1.0, 1.0, 0.0, 0.0]));
+    }
+
+    /// A foliage material's sway amplitude (`0x5b8`) reads back; none stays none.
+    #[test]
+    fn a_foliage_sway_reads_back() {
+        let s = Halo3Shader { sway: Some(0.04), ..Default::default() };
+        let b = s.to_bytes();
+        assert_eq!(f32::from_le_bytes(b[0x5b8..0x5bc].try_into().unwrap()), 0.04);
+        assert_eq!(Halo3Shader::parse(&b), Some(s));
+        assert_eq!(Halo3Shader::parse(&Halo3Shader::default().to_bytes()).unwrap().sway, None);
     }
 
     /// The assault rifle's counter digit: the self-illumination map's

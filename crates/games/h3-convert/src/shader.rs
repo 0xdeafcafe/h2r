@@ -47,7 +47,6 @@ pub const FOLIAGE: &[(&str, &[&str])] = &[("albedo", &["default"]), ("alpha_test
 /// What [`Family::Standard`] draws of a foliage material as a simpler
 /// thing.
 pub const FOLIAGE_APPROXIMATED: &[&str] = &[
-    "foliage wind sway (g_tree_animation_coeff, animation_amplitude_horizontal): drawn still",
     "foliage SH irradiance per vertex: lit per pixel",
 ];
 
@@ -690,6 +689,9 @@ pub fn stored(family: Family, picks: &[(String, String)], params: &Params, chart
                 let scale = params.float("height_scale").map_or(0.0, |v| v[0]);
                 shader.parallax = Some(Parallax { map: path.as_deref().map(h3_tags::shader::map_key), transform, scale, interpolated: pick_of("parallax") == "interpolated" });
             }
+            // A foliage material's wind: its amplitude moves the vertices
+            // (docs/games/h3/materials.md, "Foliage").
+            shader.sway = params.float("animation_amplitude_horizontal").map(|v| v[0]);
             if let Some((path, t)) = second.and_then(texture) {
                 if let Some(p) = &path {
                     bitmaps.push(p.clone());
