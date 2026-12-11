@@ -202,6 +202,7 @@ fn note_fallback(m: &dyn GuestMemory) -> Result<(), MemFault> {
         let light = native_render::sun_live::light(tag);
         native_render::sun_live::note_light(Some(light));
         native_render::glamour::note_world_sun(Some(tag), false, |_| light.to_light);
+        native_render::atmosphere::note_live_tint();
     }
     Ok(())
 }

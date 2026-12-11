@@ -884,6 +884,19 @@ pub fn note_tint(tint: Option<SkyTint>) {
     *TINT.lock().unwrap_or_else(|e| e.into_inner()) = tint;
 }
 
+/// Notes the tint of the sun [`crate::sun_live::note_light`] noted over
+/// the tag's ([`crate::sun_live::note_tag`]), as [`gpu::GpuWorld::sky_frame`]
+/// does: for a frame whose sun is noted without the cascades' sun frame
+/// (the editor's held game), so the painted sky, the moved sun disc, the
+/// fog and the clouds follow the live sun there too. `None` while the sun
+/// is the tag's own.
+pub fn note_live_tint() {
+    let tint = crate::sun_live::noted_light()
+        .zip(crate::sun_live::noted_tag())
+        .and_then(|(light, tag)| (light.to_sun != tag).then(|| self::tint(light.to_sun, tag)));
+    note_tint(tint);
+}
+
 /// The tint [`note_tint`] noted.
 pub fn noted_tint() -> Option<SkyTint> {
     *TINT.lock().unwrap_or_else(|e| e.into_inner())
@@ -1565,5 +1578,20 @@ mod tests {
         assert_eq!(std::mem::size_of::<AtmoBlock>(), 160);
         assert_eq!(std::mem::size_of::<AerialBlock>(), 16);
         assert_eq!(AerialBlock::none().depth[2], 0.0, "the seam's default is no haze");
+    }
+
+    #[test]
+    fn a_noted_sun_off_the_tags_notes_a_tint_and_the_tags_own_notes_none() {
+        let tag = crate::sun_live::sun_direction(0.1, 0.5);
+        let dawn = crate::sun_live::sun_direction(3.5, 0.2);
+        crate::sun_live::note_tag(tag);
+        crate::sun_live::note_light(Some(crate::day_cycle::Light::sun(dawn)));
+        note_live_tint();
+        assert!(noted_tint().is_some(), "the sun moved off the tag's: the sky follows it");
+        crate::sun_live::note_light(Some(crate::day_cycle::Light::sun(tag)));
+        note_live_tint();
+        assert!(noted_tint().is_none(), "the tag's own sun leaves the painted sky as it is");
+        crate::sun_live::note_light(None);
+        note_tint(None);
     }
 }
