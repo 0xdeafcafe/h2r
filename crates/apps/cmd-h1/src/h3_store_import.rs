@@ -67,7 +67,7 @@ use crate::h3_store_losses::{self, Loss};
 
 /// Raised when this import's output changes for the same source. Part of
 /// every inputs hash and of the converter version the store records.
-pub const CONVERTER: u32 = 123;
+pub const CONVERTER: u32 = 125;
 
 /// The maps imported when none is asked for: every `maps/*.map` of the disc
 /// whose header says multiplayer (`h3_map::disc::multiplayer_maps`; the
@@ -427,12 +427,14 @@ pub fn import(r: &Request, say: &mut dyn FnMut(String)) -> Result<Summary> {
     let mut store =
         Store::open_game(Game::Halo3, &root).map_err(|e| anyhow!("{}: {e}", root.display()))?;
     let version = converter_version();
-    // Stale under another converter, and also when the store holds the
-    // global materials sheet of no level: every level reads it, so a store
+    // Stale under another converter, and also when the store holds a level
+    // but not the global materials sheet: every level reads it, so a store
     // that lacks it (an import whose sheet did not store, still stamped
     // current) converts again on the next `h2 play`, `serve` or Studio import.
+    // A store with no level entered (no Halo 2 extracted) has no sheet to hold.
     let sheet = h3_convert::materials::sheet_key();
-    let sheet_missing = tags::repo::TagSource::read(store.repo(), &sheet).ok().flatten().is_none();
+    let sheet_missing = !store.level_names().is_empty()
+        && tags::repo::TagSource::read(store.repo(), &sheet).ok().flatten().is_none();
     let stale = store.converter().as_deref() != Some(version.as_str()) || sheet_missing;
     // The store's sources were done under the converter it records; under
     // a new one none is, the maps this run leaves alone included.

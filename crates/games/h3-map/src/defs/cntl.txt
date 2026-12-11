@@ -1,0 +1,219 @@
+# cntl: Halo 3 (Xbox 360) tag layout, big-endian. The root (0xc) is one block of contrail systems, each 0x26c bytes.
+# Names and offsets from Assembly's retail Halo 3 plugin (cntl.xml), checked on Guardian's fifteen cntl tags:
+# the element is 0x26c bytes (the distance from the block to the root of a one-element tag), the three runtime
+# blocks (+0x248, +0x254, +0x260) sit at its end, the render method's `rmdf` reference is at +0x130, and each
+# 0x20-byte property is four enum bytes (input, range, modifier, modifier input), a data reference (0x14), a
+# float constant and a flags byte (the battle rifle's contrail: emission rate constant 150 at +0x3c).
+# A property's function is a 4-byte header and its output range as two floats, as `beam.txt`'s.
+# The render method is the standard one (`shaders\contrail`): its `blend_mode` option and the textures in
+# `postprocess` name the picture.
+group cntl 0xc cntl
+  0x0 block contrail_system 0x26c
+    0x0 stringid name
+    0x4 f32 origin_fade_range
+    0x8 f32 origin_fade_cutoff
+    0xc f32 edge_fade_range
+    0x10 f32 edge_fade_cutoff
+    0x14 f32 lod_in_distance
+    0x18 f32 lod_feather_in_distance
+    0x1c f32 lod_out_distance
+    0x20 f32 lod_feather_out_distance
+    0x24 enum8 emission_rate_input_variable 0=profile_age 1=profile_random 2=profile_correlation_1 3=profile_correlation_2 4=profile_correlation_3 5=profile_correlation_4 6=game_time 7=contrail_age 8=contrail_random 9=contrail_correlation_1 10=contrail_correlation_2 11=contrail_speed 12=contrail_lod 13=effect_a_scale 14=effect_b_scale 15=invalid_state_please_set_again
+    0x25 enum8 emission_rate_range_variable 0=profile_age 1=profile_random 2=profile_correlation_1 3=profile_correlation_2 4=profile_correlation_3 5=profile_correlation_4 6=game_time 7=contrail_age 8=contrail_random 9=contrail_correlation_1 10=contrail_correlation_2 11=contrail_speed 12=contrail_lod 13=effect_a_scale 14=effect_b_scale 15=invalid_state_please_set_again
+    0x26 enum8 emission_rate_output_modifier 0=none 1=plus 2=times
+    0x27 enum8 emission_rate_output_modifier_input 0=profile_age 1=profile_random 2=profile_correlation_1 3=profile_correlation_2 4=profile_correlation_3 5=profile_correlation_4 6=game_time 7=contrail_age 8=contrail_random 9=contrail_correlation_1 10=contrail_correlation_2 11=contrail_speed 12=contrail_lod 13=effect_a_scale 14=effect_b_scale 15=invalid_state_please_set_again
+    0x28 dataref emission_rate_function
+    0x3c f32 emission_rate_runtime_m_constant_value
+    0x40 flags8 emission_rate_runtime_m_flags 0=bit_0 1=bit_1 2=bit_2 3=bit_3 4=bit_4 5=bit_5 6=bit_6 7=bit_7
+    0x44 enum8 profile_lifespan_input_variable 0=profile_age 1=profile_random 2=profile_correlation_1 3=profile_correlation_2 4=profile_correlation_3 5=profile_correlation_4 6=game_time 7=contrail_age 8=contrail_random 9=contrail_correlation_1 10=contrail_correlation_2 11=contrail_speed 12=contrail_lod 13=effect_a_scale 14=effect_b_scale 15=invalid_state_please_set_again
+    0x45 enum8 profile_lifespan_range_variable 0=profile_age 1=profile_random 2=profile_correlation_1 3=profile_correlation_2 4=profile_correlation_3 5=profile_correlation_4 6=game_time 7=contrail_age 8=contrail_random 9=contrail_correlation_1 10=contrail_correlation_2 11=contrail_speed 12=contrail_lod 13=effect_a_scale 14=effect_b_scale 15=invalid_state_please_set_again
+    0x46 enum8 profile_lifespan_output_modifier 0=none 1=plus 2=times
+    0x47 enum8 profile_lifespan_output_modifier_input 0=profile_age 1=profile_random 2=profile_correlation_1 3=profile_correlation_2 4=profile_correlation_3 5=profile_correlation_4 6=game_time 7=contrail_age 8=contrail_random 9=contrail_correlation_1 10=contrail_correlation_2 11=contrail_speed 12=contrail_lod 13=effect_a_scale 14=effect_b_scale 15=invalid_state_please_set_again
+    0x48 dataref profile_lifespan_function
+    0x5c f32 profile_lifespan_runtime_m_constant_value
+    0x60 flags8 profile_lifespan_runtime_m_flags 0=bit_0 1=bit_1 2=bit_2 3=bit_3 4=bit_4 5=bit_5 6=bit_6 7=bit_7
+    0x64 enum8 profile_self_acceleration_input_variable 0=profile_age 1=profile_random 2=profile_correlation_1 3=profile_correlation_2 4=profile_correlation_3 5=profile_correlation_4 6=game_time 7=contrail_age 8=contrail_random 9=contrail_correlation_1 10=contrail_correlation_2 11=contrail_speed 12=contrail_lod 13=effect_a_scale 14=effect_b_scale 15=invalid_state_please_set_again
+    0x65 enum8 profile_self_acceleration_range_variable 0=profile_age 1=profile_random 2=profile_correlation_1 3=profile_correlation_2 4=profile_correlation_3 5=profile_correlation_4 6=game_time 7=contrail_age 8=contrail_random 9=contrail_correlation_1 10=contrail_correlation_2 11=contrail_speed 12=contrail_lod 13=effect_a_scale 14=effect_b_scale 15=invalid_state_please_set_again
+    0x66 enum8 profile_self_acceleration_output_modifier 0=none 1=plus 2=times
+    0x67 enum8 profile_self_acceleration_output_modifier_input 0=profile_age 1=profile_random 2=profile_correlation_1 3=profile_correlation_2 4=profile_correlation_3 5=profile_correlation_4 6=game_time 7=contrail_age 8=contrail_random 9=contrail_correlation_1 10=contrail_correlation_2 11=contrail_speed 12=contrail_lod 13=effect_a_scale 14=effect_b_scale 15=invalid_state_please_set_again
+    0x68 dataref profile_self_acceleration_function
+    0x7c f32 profile_self_acceleration_runtime_m_constant_value
+    0x80 flags8 profile_self_acceleration_runtime_m_flags 0=bit_0 1=bit_1 2=bit_2 3=bit_3 4=bit_4 5=bit_5 6=bit_6 7=bit_7
+    0x84 vector3 profile_self_acceleration_starting_interpolant
+    0x90 vector3 profile_self_acceleration_ending_interpolant
+    0x9c enum8 profile_size_input_variable 0=profile_age 1=profile_random 2=profile_correlation_1 3=profile_correlation_2 4=profile_correlation_3 5=profile_correlation_4 6=game_time 7=contrail_age 8=contrail_random 9=contrail_correlation_1 10=contrail_correlation_2 11=contrail_speed 12=contrail_lod 13=effect_a_scale 14=effect_b_scale 15=invalid_state_please_set_again
+    0x9d enum8 profile_size_range_variable 0=profile_age 1=profile_random 2=profile_correlation_1 3=profile_correlation_2 4=profile_correlation_3 5=profile_correlation_4 6=game_time 7=contrail_age 8=contrail_random 9=contrail_correlation_1 10=contrail_correlation_2 11=contrail_speed 12=contrail_lod 13=effect_a_scale 14=effect_b_scale 15=invalid_state_please_set_again
+    0x9e enum8 profile_size_output_modifier 0=none 1=plus 2=times
+    0x9f enum8 profile_size_output_modifier_input 0=profile_age 1=profile_random 2=profile_correlation_1 3=profile_correlation_2 4=profile_correlation_3 5=profile_correlation_4 6=game_time 7=contrail_age 8=contrail_random 9=contrail_correlation_1 10=contrail_correlation_2 11=contrail_speed 12=contrail_lod 13=effect_a_scale 14=effect_b_scale 15=invalid_state_please_set_again
+    0xa0 dataref profile_size_function
+    0xb4 f32 profile_size_runtime_m_constant_value
+    0xb8 flags8 profile_size_runtime_m_flags 0=bit_0 1=bit_1 2=bit_2 3=bit_3 4=bit_4 5=bit_5 6=bit_6 7=bit_7
+    0xbc enum8 profile_offset_input_variable 0=profile_age 1=profile_random 2=profile_correlation_1 3=profile_correlation_2 4=profile_correlation_3 5=profile_correlation_4 6=game_time 7=contrail_age 8=contrail_random 9=contrail_correlation_1 10=contrail_correlation_2 11=contrail_speed 12=contrail_lod 13=effect_a_scale 14=effect_b_scale 15=invalid_state_please_set_again
+    0xbd enum8 profile_offset_range_variable 0=profile_age 1=profile_random 2=profile_correlation_1 3=profile_correlation_2 4=profile_correlation_3 5=profile_correlation_4 6=game_time 7=contrail_age 8=contrail_random 9=contrail_correlation_1 10=contrail_correlation_2 11=contrail_speed 12=contrail_lod 13=effect_a_scale 14=effect_b_scale 15=invalid_state_please_set_again
+    0xbe enum8 profile_offset_output_modifier 0=none 1=plus 2=times
+    0xbf enum8 profile_offset_output_modifier_input 0=profile_age 1=profile_random 2=profile_correlation_1 3=profile_correlation_2 4=profile_correlation_3 5=profile_correlation_4 6=game_time 7=contrail_age 8=contrail_random 9=contrail_correlation_1 10=contrail_correlation_2 11=contrail_speed 12=contrail_lod 13=effect_a_scale 14=effect_b_scale 15=invalid_state_please_set_again
+    0xc0 dataref profile_offset_function
+    0xd4 f32 profile_offset_runtime_m_constant_value
+    0xd8 flags8 profile_offset_runtime_m_flags 0=bit_0 1=bit_1 2=bit_2 3=bit_3 4=bit_4 5=bit_5 6=bit_6 7=bit_7
+    0xdc point2 profile_offset_starting_interpolant
+    0xe4 point2 profile_offset_ending_interpolant
+    0xec enum8 profile_rotation_input_variable 0=profile_age 1=profile_random 2=profile_correlation_1 3=profile_correlation_2 4=profile_correlation_3 5=profile_correlation_4 6=game_time 7=contrail_age 8=contrail_random 9=contrail_correlation_1 10=contrail_correlation_2 11=contrail_speed 12=contrail_lod 13=effect_a_scale 14=effect_b_scale 15=invalid_state_please_set_again
+    0xed enum8 profile_rotation_range_variable 0=profile_age 1=profile_random 2=profile_correlation_1 3=profile_correlation_2 4=profile_correlation_3 5=profile_correlation_4 6=game_time 7=contrail_age 8=contrail_random 9=contrail_correlation_1 10=contrail_correlation_2 11=contrail_speed 12=contrail_lod 13=effect_a_scale 14=effect_b_scale 15=invalid_state_please_set_again
+    0xee enum8 profile_rotation_output_modifier 0=none 1=plus 2=times
+    0xef enum8 profile_rotation_output_modifier_input 0=profile_age 1=profile_random 2=profile_correlation_1 3=profile_correlation_2 4=profile_correlation_3 5=profile_correlation_4 6=game_time 7=contrail_age 8=contrail_random 9=contrail_correlation_1 10=contrail_correlation_2 11=contrail_speed 12=contrail_lod 13=effect_a_scale 14=effect_b_scale 15=invalid_state_please_set_again
+    0xf0 dataref profile_rotation_function
+    0x104 f32 profile_rotation_runtime_m_constant_value
+    0x108 flags8 profile_rotation_runtime_m_flags 0=bit_0 1=bit_1 2=bit_2 3=bit_3 4=bit_4 5=bit_5 6=bit_6 7=bit_7
+    0x10c enum8 profile_rotation_rate_input_variable 0=profile_age 1=profile_random 2=profile_correlation_1 3=profile_correlation_2 4=profile_correlation_3 5=profile_correlation_4 6=game_time 7=contrail_age 8=contrail_random 9=contrail_correlation_1 10=contrail_correlation_2 11=contrail_speed 12=contrail_lod 13=effect_a_scale 14=effect_b_scale 15=invalid_state_please_set_again
+    0x10d enum8 profile_rotation_rate_range_variable 0=profile_age 1=profile_random 2=profile_correlation_1 3=profile_correlation_2 4=profile_correlation_3 5=profile_correlation_4 6=game_time 7=contrail_age 8=contrail_random 9=contrail_correlation_1 10=contrail_correlation_2 11=contrail_speed 12=contrail_lod 13=effect_a_scale 14=effect_b_scale 15=invalid_state_please_set_again
+    0x10e enum8 profile_rotation_rate_output_modifier 0=none 1=plus 2=times
+    0x10f enum8 profile_rotation_rate_output_modifier_input 0=profile_age 1=profile_random 2=profile_correlation_1 3=profile_correlation_2 4=profile_correlation_3 5=profile_correlation_4 6=game_time 7=contrail_age 8=contrail_random 9=contrail_correlation_1 10=contrail_correlation_2 11=contrail_speed 12=contrail_lod 13=effect_a_scale 14=effect_b_scale 15=invalid_state_please_set_again
+    0x110 dataref profile_rotation_rate_function
+    0x124 f32 profile_rotation_rate_runtime_m_constant_value
+    0x128 flags8 profile_rotation_rate_runtime_m_flags 0=bit_0 1=bit_1 2=bit_2 3=bit_3 4=bit_4 5=bit_5 6=bit_6 7=bit_7
+    0x12c flags16 appearance_flags 0=tint_from_lightmap 1=double_sided 2=profile_opacity_from_scale_a 3=random_u_offset 4=random_v_offset
+    0x12e enum8 profile_shape 0=aligned_ribbon 1=cross 2=n_gon
+    0x12f i8 number_of_n_gon_sides
+    0x130 tagref definition
+    0x140 block options 0x2
+      0x0 i16 short
+    0x14c block parameters 0x3c
+      0x0 stringid parameter_name
+      0x4 enum32 parameter_type 0=bitmap 1=color 2=real 3=int 4=bool 5=argb_color
+      0x8 tagref bitmap
+      0x18 f32 real
+      0x1c i32 int_bool
+      0x20 i16 bitmap_flags
+      0x22 i16 bitmap_filter_mode
+      0x24 i16 bitmap_comparison_function
+      0x26 i16 bitmap_address_mode
+      0x28 i16 bitmap_address_mode_x
+      0x2a i16 bitmap_address_mode_y
+      0x2c i16 bitmap_anisotropy_amount
+      0x2e i16 bitmap_extern_rtt_mode
+      0x30 block animated_parameters 0x24
+        0x0 enum32 type 0=value 1=color 2=scale_uniform 3=scale_x 4=scale_y 5=translation_x 6=translation_y 7=frame_index 8=alpha
+        0x4 stringid input_name
+        0x8 stringid range_name
+        0xc f32 time_period
+        0x10 dataref animation_function
+    0x158 block postprocess 0x84
+      0x0 tagref shader_template
+      0x10 block textures 0x18
+        0x0 tagref bitmap_reference
+        0x10 i16 bitmap_index
+        0x12 u8 address_mode
+        0x13 u8 filter_mode
+        0x14 u8 external_texture_mode
+        0x15 i8 texture_transform_constant_index
+        0x16 u16 block_index_data
+      0x1c block float_constants 0x10
+        0x0 vector3 constant
+        0xc f32 constant_w
+      0x28 block integer_constants 0x4
+        0x0 i32 constant
+      0x34 flags32 boolean_constants 0=constant_0 1=constant_1 2=constant_2 3=constant_3 4=constant_4 5=constant_5 6=constant_6 7=constant_7 8=constant_8 9=constant_9 10=constant_10 11=constant_11 12=constant_12 13=constant_13 14=constant_14 15=constant_15 16=constant_16 17=constant_17 18=constant_18 19=constant_19 20=constant_20 21=constant_21 22=constant_22 23=constant_23 24=constant_24 25=constant_25 26=constant_26 27=constant_27 28=constant_28 29=constant_29 30=constant_30 31=constant_31
+      0x38 block entry_points 0x2
+        0x0 u16 block_index_data
+      0x44 block passes 0x6
+        0x0 u16 bitmaps
+        0x2 u16 vertex_real
+        0x4 u16 pixel_real
+      0x50 block routing_info 0x4
+        0x0 u16 destination_index
+        0x2 u8 source_index
+        0x3 u8 type_specific
+      0x5c block overlays 0x24
+        0x0 enum32 type 0=value 1=color 2=scale_uniform 3=scale_x 4=scale_y 5=translation_x 6=translation_y 7=frame_index 8=alpha
+        0x4 stringid input_name
+        0x8 stringid range_name
+        0xc f32 time_period
+        0x10 dataref animation_function
+      0x68 i32 blend_mode
+      0x6c flags32 flags 0=bit_0 1=bit_1 2=bit_2 3=bit_3 4=bit_4 5=bit_5 6=bit_6 7=bit_7 8=bit_8 9=bit_9 10=bit_10 11=bit_11 12=bit_12 13=bit_13 14=bit_14 15=bit_15 16=bit_16 17=bit_17 18=bit_18 19=bit_19 20=bit_20 21=bit_21 22=bit_22 23=bit_23 24=bit_24 25=bit_25 26=bit_26 27=bit_27 28=bit_28 29=bit_29 30=bit_30 31=bit_31
+      0x74 i16 queryable_properties_index_1
+      0x76 i16 queryable_properties_index_2
+      0x78 i16 queryable_properties_index_3
+      0x7a i16 queryable_properties_index_4
+      0x7c i16 queryable_properties_index_5
+      0x7e i16 queryable_properties_index_6
+      0x80 i16 queryable_properties_index_7
+      0x82 i16 queryable_properties_index_8
+    0x164 flags16 shader_flags 0=don_t_fog_me 1=use_custom_setting 2=calculate_z_camera
+    0x166 enum8 sort_layer 0=invalid 1=pre_pass 2=normal 3=post_pass
+    0x167 flags8 runtime_flags 0=use_vs_with_misc
+    0x168 i32 custom_fog_setting_index
+    0x16c i32 prediction_atom_index
+    0x170 vector2 uv_tiling
+    0x178 vector2 uv_scrolling
+    0x180 enum8 profile_color_input_variable 0=profile_age 1=profile_random 2=profile_correlation_1 3=profile_correlation_2 4=profile_correlation_3 5=profile_correlation_4 6=game_time 7=contrail_age 8=contrail_random 9=contrail_correlation_1 10=contrail_correlation_2 11=contrail_speed 12=contrail_lod 13=effect_a_scale 14=effect_b_scale 15=invalid_state_please_set_again
+    0x181 enum8 profile_color_range_variable 0=profile_age 1=profile_random 2=profile_correlation_1 3=profile_correlation_2 4=profile_correlation_3 5=profile_correlation_4 6=game_time 7=contrail_age 8=contrail_random 9=contrail_correlation_1 10=contrail_correlation_2 11=contrail_speed 12=contrail_lod 13=effect_a_scale 14=effect_b_scale 15=invalid_state_please_set_again
+    0x182 enum8 profile_color_output_modifier 0=none 1=plus 2=times
+    0x183 enum8 profile_color_output_modifier_input 0=profile_age 1=profile_random 2=profile_correlation_1 3=profile_correlation_2 4=profile_correlation_3 5=profile_correlation_4 6=game_time 7=contrail_age 8=contrail_random 9=contrail_correlation_1 10=contrail_correlation_2 11=contrail_speed 12=contrail_lod 13=effect_a_scale 14=effect_b_scale 15=invalid_state_please_set_again
+    0x184 dataref profile_color_function
+    0x198 f32 profile_color_runtime_m_constant_value
+    0x19c flags8 profile_color_runtime_m_flags 0=bit_0 1=bit_1 2=bit_2 3=bit_3 4=bit_4 5=bit_5 6=bit_6 7=bit_7
+    0x1a0 enum8 profile_alpha_input_variable 0=profile_age 1=profile_random 2=profile_correlation_1 3=profile_correlation_2 4=profile_correlation_3 5=profile_correlation_4 6=game_time 7=contrail_age 8=contrail_random 9=contrail_correlation_1 10=contrail_correlation_2 11=contrail_speed 12=contrail_lod 13=effect_a_scale 14=effect_b_scale 15=invalid_state_please_set_again
+    0x1a1 enum8 profile_alpha_range_variable 0=profile_age 1=profile_random 2=profile_correlation_1 3=profile_correlation_2 4=profile_correlation_3 5=profile_correlation_4 6=game_time 7=contrail_age 8=contrail_random 9=contrail_correlation_1 10=contrail_correlation_2 11=contrail_speed 12=contrail_lod 13=effect_a_scale 14=effect_b_scale 15=invalid_state_please_set_again
+    0x1a2 enum8 profile_alpha_output_modifier 0=none 1=plus 2=times
+    0x1a3 enum8 profile_alpha_output_modifier_input 0=profile_age 1=profile_random 2=profile_correlation_1 3=profile_correlation_2 4=profile_correlation_3 5=profile_correlation_4 6=game_time 7=contrail_age 8=contrail_random 9=contrail_correlation_1 10=contrail_correlation_2 11=contrail_speed 12=contrail_lod 13=effect_a_scale 14=effect_b_scale 15=invalid_state_please_set_again
+    0x1a4 dataref profile_alpha_function
+    0x1b8 f32 profile_alpha_runtime_m_constant_value
+    0x1bc flags8 profile_alpha_runtime_m_flags 0=bit_0 1=bit_1 2=bit_2 3=bit_3 4=bit_4 5=bit_5 6=bit_6 7=bit_7
+    0x1c0 enum8 profile_secondary_alpha_input_variable 0=profile_age 1=profile_random 2=profile_correlation_1 3=profile_correlation_2 4=profile_correlation_3 5=profile_correlation_4 6=game_time 7=contrail_age 8=contrail_random 9=contrail_correlation_1 10=contrail_correlation_2 11=contrail_speed 12=contrail_lod 13=effect_a_scale 14=effect_b_scale 15=invalid_state_please_set_again
+    0x1c1 enum8 profile_secondary_alpha_range_variable 0=profile_age 1=profile_random 2=profile_correlation_1 3=profile_correlation_2 4=profile_correlation_3 5=profile_correlation_4 6=game_time 7=contrail_age 8=contrail_random 9=contrail_correlation_1 10=contrail_correlation_2 11=contrail_speed 12=contrail_lod 13=effect_a_scale 14=effect_b_scale 15=invalid_state_please_set_again
+    0x1c2 enum8 profile_secondary_alpha_output_modifier 0=none 1=plus 2=times
+    0x1c3 enum8 profile_secondary_alpha_output_modifier_input 0=profile_age 1=profile_random 2=profile_correlation_1 3=profile_correlation_2 4=profile_correlation_3 5=profile_correlation_4 6=game_time 7=contrail_age 8=contrail_random 9=contrail_correlation_1 10=contrail_correlation_2 11=contrail_speed 12=contrail_lod 13=effect_a_scale 14=effect_b_scale 15=invalid_state_please_set_again
+    0x1c4 dataref profile_secondary_alpha_function
+    0x1d8 f32 profile_secondary_alpha_runtime_m_constant_value
+    0x1dc flags8 profile_secondary_alpha_runtime_m_flags 0=bit_0 1=bit_1 2=bit_2 3=bit_3 4=bit_4 5=bit_5 6=bit_6 7=bit_7
+    0x1e0 enum8 profile_black_point_input_variable 0=profile_age 1=profile_random 2=profile_correlation_1 3=profile_correlation_2 4=profile_correlation_3 5=profile_correlation_4 6=game_time 7=contrail_age 8=contrail_random 9=contrail_correlation_1 10=contrail_correlation_2 11=contrail_speed 12=contrail_lod 13=effect_a_scale 14=effect_b_scale 15=invalid_state_please_set_again
+    0x1e1 enum8 profile_black_point_range_variable 0=profile_age 1=profile_random 2=profile_correlation_1 3=profile_correlation_2 4=profile_correlation_3 5=profile_correlation_4 6=game_time 7=contrail_age 8=contrail_random 9=contrail_correlation_1 10=contrail_correlation_2 11=contrail_speed 12=contrail_lod 13=effect_a_scale 14=effect_b_scale 15=invalid_state_please_set_again
+    0x1e2 enum8 profile_black_point_output_modifier 0=none 1=plus 2=times
+    0x1e3 enum8 profile_black_point_output_modifier_input 0=profile_age 1=profile_random 2=profile_correlation_1 3=profile_correlation_2 4=profile_correlation_3 5=profile_correlation_4 6=game_time 7=contrail_age 8=contrail_random 9=contrail_correlation_1 10=contrail_correlation_2 11=contrail_speed 12=contrail_lod 13=effect_a_scale 14=effect_b_scale 15=invalid_state_please_set_again
+    0x1e4 dataref profile_black_point_function
+    0x1f8 f32 profile_black_point_runtime_m_constant_value
+    0x1fc flags8 profile_black_point_runtime_m_flags 0=bit_0 1=bit_1 2=bit_2 3=bit_3 4=bit_4 5=bit_5 6=bit_6 7=bit_7
+    0x200 enum8 profile_palette_input_variable 0=profile_age 1=profile_random 2=profile_correlation_1 3=profile_correlation_2 4=profile_correlation_3 5=profile_correlation_4 6=game_time 7=contrail_age 8=contrail_random 9=contrail_correlation_1 10=contrail_correlation_2 11=contrail_speed 12=contrail_lod 13=effect_a_scale 14=effect_b_scale 15=invalid_state_please_set_again
+    0x201 enum8 profile_palette_range_variable 0=profile_age 1=profile_random 2=profile_correlation_1 3=profile_correlation_2 4=profile_correlation_3 5=profile_correlation_4 6=game_time 7=contrail_age 8=contrail_random 9=contrail_correlation_1 10=contrail_correlation_2 11=contrail_speed 12=contrail_lod 13=effect_a_scale 14=effect_b_scale 15=invalid_state_please_set_again
+    0x202 enum8 profile_palette_output_modifier 0=none 1=plus 2=times
+    0x203 enum8 profile_palette_output_modifier_input 0=profile_age 1=profile_random 2=profile_correlation_1 3=profile_correlation_2 4=profile_correlation_3 5=profile_correlation_4 6=game_time 7=contrail_age 8=contrail_random 9=contrail_correlation_1 10=contrail_correlation_2 11=contrail_speed 12=contrail_lod 13=effect_a_scale 14=effect_b_scale 15=invalid_state_please_set_again
+    0x204 dataref profile_palette_function
+    0x218 f32 profile_palette_runtime_m_constant_value
+    0x21c flags8 profile_palette_runtime_m_flags 0=bit_0 1=bit_1 2=bit_2 3=bit_3 4=bit_4 5=bit_5 6=bit_6 7=bit_7
+    0x220 enum8 profile_intensity_input_variable 0=profile_age 1=profile_random 2=profile_correlation_1 3=profile_correlation_2 4=profile_correlation_3 5=profile_correlation_4 6=game_time 7=contrail_age 8=contrail_random 9=contrail_correlation_1 10=contrail_correlation_2 11=contrail_speed 12=contrail_lod 13=effect_a_scale 14=effect_b_scale 15=invalid_state_please_set_again
+    0x221 enum8 profile_intensity_range_variable 0=profile_age 1=profile_random 2=profile_correlation_1 3=profile_correlation_2 4=profile_correlation_3 5=profile_correlation_4 6=game_time 7=contrail_age 8=contrail_random 9=contrail_correlation_1 10=contrail_correlation_2 11=contrail_speed 12=contrail_lod 13=effect_a_scale 14=effect_b_scale 15=invalid_state_please_set_again
+    0x222 enum8 profile_intensity_output_modifier 0=none 1=plus 2=times
+    0x223 enum8 profile_intensity_output_modifier_input 0=profile_age 1=profile_random 2=profile_correlation_1 3=profile_correlation_2 4=profile_correlation_3 5=profile_correlation_4 6=game_time 7=contrail_age 8=contrail_random 9=contrail_correlation_1 10=contrail_correlation_2 11=contrail_speed 12=contrail_lod 13=effect_a_scale 14=effect_b_scale 15=invalid_state_please_set_again
+    0x224 dataref profile_intensity_function
+    0x238 f32 profile_intensity_runtime_m_constant_value
+    0x23c flags8 profile_intensity_runtime_m_flags 0=bit_0 1=bit_1 2=bit_2 3=bit_3 4=bit_4 5=bit_5 6=bit_6 7=bit_7
+    0x240 i32 runtime_m_constant_per_profile_properties
+    0x244 i32 runtime_m_used_states
+    0x248 block runtime_gpu_properties 0x10
+      0x0 f32 runtime_gpu_property_real_0
+      0x4 f32 runtime_gpu_property_real_1
+      0x8 f32 runtime_gpu_property_real_2
+      0xc f32 runtime_gpu_property_real_3
+    0x254 block runtime_gpu_functions 0x40
+      0x0 f32 runtime_gpu_function_real_0
+      0x4 f32 runtime_gpu_function_real_1
+      0x8 f32 runtime_gpu_function_real_2
+      0xc f32 runtime_gpu_function_real_3
+      0x10 f32 runtime_gpu_function_real_4
+      0x14 f32 runtime_gpu_function_real_5
+      0x18 f32 runtime_gpu_function_real_6
+      0x1c f32 runtime_gpu_function_real_7
+      0x20 f32 runtime_gpu_function_real_8
+      0x24 f32 runtime_gpu_function_real_9
+      0x28 f32 runtime_gpu_function_real_10
+      0x2c f32 runtime_gpu_function_real_11
+      0x30 f32 runtime_gpu_function_real_12
+      0x34 f32 runtime_gpu_function_real_13
+      0x38 f32 runtime_gpu_function_real_14
+      0x3c f32 runtime_gpu_function_real_15
+    0x260 block runtime_gpu_colors 0x10
+      0x0 f32 runtime_gpu_color_real_0
+      0x4 f32 runtime_gpu_color_real_1
+      0x8 f32 runtime_gpu_color_real_2
+      0xc f32 runtime_gpu_color_real_3

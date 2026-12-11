@@ -2684,6 +2684,9 @@ fn ensure_image(
     let cfg = &sh.cfg;
     let ImagePlan { image, key, dir, features, pgo_hash, cached } = plan;
     let mut w = log.try_clone()?;
+    // What the lab's games leave in its cache and data dirs (captures,
+    // auto films, old bakes), at most every six hours.
+    host_dirs::tidy::run_due(std::slice::from_ref(&cfg.data));
     if cached {
         writeln!(w, "lab: image {key} for {commit} is built in {}", dir.display())?;
         build_cache::touch(&dir);

@@ -98,3 +98,16 @@ fn the_values_land_in_the_extension_of_each_group_with_an_area() {
         assert_eq!(d.field("h3_water_flags").unwrap().offset, flags_at, "{}", FourCC(*group));
     }
 }
+
+/// A body whose material has no water drag element has no lift and no drag;
+/// a body with no mass or no height has no water at all.
+#[test]
+fn a_material_with_no_water_drag_gives_no_lift_and_no_drag() {
+    use crate::object_water::{NO_LIFT_DENSITY, no_drag};
+    let body = cube(3.0f32.sqrt(), [0.0, 0.0, 1.0], "energy".into());
+    let w = no_drag(&body).expect("a box with a height and a mass");
+    assert_eq!((w.density, w.drag, w.mass), (NO_LIFT_DENSITY, [0.0; 3], 1.0));
+    assert_eq!((w.min, w.max), (body.min, body.max));
+    assert!(no_drag(&WaterBody { max: body.min, ..body.clone() }).is_none(), "no height");
+    assert!(no_drag(&WaterBody { mass: 0.0, ..body }).is_none(), "no mass");
+}

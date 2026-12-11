@@ -306,6 +306,9 @@ fn main() -> Result<()> {
     if std::env::args().nth(1).as_deref() == Some("call") {
         return studio_proto::cli::run("h2-editor call", std::env::args().skip(2).collect());
     }
+    // Expired captures, old bakes and dead sockets, in the background at
+    // most every six hours (docs/runtime/vfs/storage.md, "Tidying").
+    host_dirs::tidy::run_due(&[]);
     // The tag definitions, before anything reads one.
     boot::install_tag_definitions();
     // The leaf features' screens, in the UI kit's registry (the Screens page and its checks).

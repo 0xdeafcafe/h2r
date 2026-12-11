@@ -65,6 +65,7 @@ const FILES: &[(&str, &str)] = &[
     ("crea", include_str!("defs/crea.txt")),
     ("flck", include_str!("defs/flck.txt")),
     ("beam", include_str!("defs/beam.txt")),
+    ("cntl", include_str!("defs/cntl.txt")),
     ("efsc", include_str!("defs/efsc.txt")),
 ];
 

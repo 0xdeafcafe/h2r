@@ -97,6 +97,19 @@ keeps Halo 3's own:
 | Charts | the retail charts, by the cluster's lightmap page | `charts`: each cluster or instance names a page (its lightmap coordinates address the whole page) or a vertex stream |
 | Bytes a texel | 16 + 4 a sun | 32 |
 
+### On disk
+
+`Bundle::write` and `LiveBounce::write` put the format's bytes in one zstd
+frame (level 3, `level_packs::frame`). `Bundle::read`,
+`Bundle::read_manifest` and `LiveBounce::read` tell a frame from a bare file
+by its first four bytes and read either, so a file written bare still reads.
+The digests are over the bare layers.
+
+| File (Lockout BSP 0) | Bare | In the frame |
+|---|---:|---:|
+| `.h2lm` | 109 MB | 21 MB |
+| `.h2lb` | 78 MB | 49 MB |
+
 ### Repacked charts
 
 Retail's 1x pages are 8.6 to 24.1% covered ([notes/2026-12-06-lightmap-coverage.md](../notes/2026-12-06-lightmap-coverage.md)).

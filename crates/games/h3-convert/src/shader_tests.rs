@@ -279,12 +279,15 @@ fn the_terrain_family_takes_up_to_four_layers() {
     assert_eq!(family_for(RMTR, &terrain_picks(["off", "off", "off", "off"])), Err("material_0..3=off".into()));
     assert!(family_for("rmhg", &[]).is_err());
     assert_eq!(family_for(RMSH, &picks(&[])), Ok(Family::Standard));
-    // Specular and an environment map are named as drawn simpler.
+    // Specular and a dynamic environment map are named as drawn simpler; a
+    // per_pixel one draws its cube.
     let mut spec = terrain_picks(["diffuse_plus_specular", "off", "off", "off"]);
     assert_eq!(approximations(&spec).len(), 1);
     assert_eq!(approximations(&terrain_picks(["off", "off", "off", FOUR_MATERIAL_SPECULAR])).len(), 1);
     assert!(approximations(&terrain_picks(["off", "off", "off", FOUR_MATERIAL_DIFFUSE])).is_empty());
     spec[1].1 = "per_pixel".into();
+    assert_eq!(approximations(&spec).len(), 1);
+    spec[1].1 = "dynamic".into();
     assert_eq!(approximations(&spec).len(), 2);
 }
 
@@ -662,19 +665,40 @@ fn a_colour_function_is_read_as_the_retail_blobs_are() {
     assert_eq!((f.wave, f.count, f.frequency, f.phase, f.from, f.to), (2, 2, 0.5, 0.0, 0.0, 1.0));
     assert_eq!(f.colours[0], [f32::from(0xcau8) / 255.0, f32::from(0x3fu8) / 255.0, 0.0]);
     assert_eq!(f.colours[1], [1.0, f32::from(0x9eu8) / 255.0, f32::from(7u8) / 255.0]);
-    // A three-colour ramp over its period (type 8, from 1 to 0).
+    // A three-colour multi-spline over its period (type 8, one piece: the
+    // identity, slope 1 and intercept 0, to the end of x).
     let ramp = colour_blob(8, 3, [0x00981111, 0x00080922, 0x0000ffff], [1, 0x0400_0000, 0x7f7f_ffff, 1.0f32.to_bits(), 0]);
     let ColourRead::Moves(r) = colour_fn(&ramp, "", 4.0) else { panic!("moves") };
     assert!(!r.periodic);
-    assert_eq!((r.count, r.period, r.from, r.to), (3, 4.0, 1.0, 0.0));
+    assert_eq!((r.count, r.period, r.input, r.piece_count), (3, 4.0, 0, 1));
+    assert_eq!(r.pieces[0], [f32::from_bits(0x7f7f_ffff), 1.0, 0.0]);
     assert_eq!(r.colours[2], [0.0, 1.0, 1.0]);
+    // ghost_metal's occupied_boost: two pieces, flat to 0.475, then rising,
+    // of an object function the renderer has no value for.
+    let mut boost = vec![0u8; 0x44];
+    boost[..0x34].copy_from_slice(&colour_blob(8, 2, [0, 0x00436fe9, 0], [2, 0x0400_00cd, 0x3ef3_3333, 0, 0]));
+    for (k, w) in [0x0400_0000u32, 0x7f7f_ffff, 0x3ff3_cf3e, 0xbf67_9e7b].into_iter().enumerate() {
+        boost[0x34 + 4 * k..0x38 + 4 * k].copy_from_slice(&w.to_be_bytes());
+    }
+    let ColourRead::Moves(b) = colour_fn(&boost, "occupied_boost", 0.0) else { panic!("moves") };
+    assert_eq!((b.input, b.piece_count), (h3_tags::shader::INPUT_UNSEEN, 2));
+    assert!((b.piece_at(0.25) - 0.0).abs() < 1e-6 && (b.piece_at(1.0) - 1.0).abs() < 1e-2);
+    // A weapon function a draw can give is its input.
+    let ColourRead::Moves(heat) = colour_fn(&ramp, "heat", 0.0) else { panic!("moves") };
+    assert_eq!(heat.input, h3_tags::shader::FrameInput::Heat as u8);
+    // A transition of an object function: its shape, from and to
+    // (plasma_pistol_display's meter_color_on).
+    let transition = colour_blob(2, 2, [0x0022ff2b, 0, 0x00ff1315], [1 << 24, 0, 1.0f32.to_bits(), 0, 0]);
+    let ColourRead::Moves(t) = colour_fn(&transition, "heat", 0.0) else { panic!("moves") };
+    assert!(t.transition);
+    assert_eq!((t.wave, t.from, t.to), (1, 0.0, 1.0));
     // A ramp with no period holds its first colour; a constant and a
     // one-colour graph hold still.
     assert_eq!(colour_fn(&ramp, "", 0.0), ColourRead::Still);
     assert_eq!(colour_fn(&colour_blob(1, 1, [0x00d9d9b0, 0, 0x00d9d9b0], [0; 5]), "", 10.0), ColourRead::Still);
-    // An object function's colour, and a type not read, are lost.
-    assert_eq!(colour_fn(&ramp, "shield_vitality", 0.0), ColourRead::Lost(ColourLost::Input));
+    // A transition over time, and a type not read, are lost.
     assert_eq!(colour_fn(&colour_blob(2, 2, [1, 0, 2], [0; 5]), "", 1.0), ColourRead::Lost(ColourLost::Kind));
+    assert_eq!(colour_fn(&colour_blob(5, 2, [1, 0, 2], [0; 5]), "heat", 1.0), ColourRead::Lost(ColourLost::Kind));
     assert_eq!(colour_fn(&[], "", 1.0), ColourRead::Still);
 }
 
@@ -682,7 +706,7 @@ fn a_colour_function_is_read_as_the_retail_blobs_are() {
 fn a_standard_material_stores_its_detail_bump_parallax_and_animated_colours() {
     use h3_tags::shader::map_key;
     let detailed = picks(&[("bump_mapping", "detail"), ("parallax", "interpolated"), ("self_illumination", "3_channel_self_illum")]);
-    let f = ColourFn { periodic: true, wave: 2, count: 2, period: 0.0, frequency: 0.5, phase: 0.0, from: 0.0, to: 1.0, colours: [[1.0, 0.0, 0.0], [0.0, 0.0, 1.0], [0.0; 3]] };
+    let f = ColourFn { periodic: true, wave: 2, count: 2, period: 0.0, frequency: 0.5, phase: 0.0, from: 0.0, to: 1.0, colours: [[1.0, 0.0, 0.0], [0.0, 0.0, 1.0], [0.0; 3]], ..Default::default() };
     let params = Params {
         floats: vec![
             ("bump_detail_map".into(), [3.0, 4.0, 0.5, 0.25]),

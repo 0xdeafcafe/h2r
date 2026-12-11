@@ -1202,7 +1202,7 @@ pub const METHODS: &[MethodDef] = &[
     def(
         m::CARD_RENDER,
         "Render a Halo 1 level's menu picture: build the level from the tag store under its native sandbox, open it as the source (refused over unsaved edits unless discard) and draw its card camera (the package's, or camera) offscreen at size (default 880x828), the level alone, to out (default studio/cards/ in the cache directory; never into a Git checkout). NO_GPU with no renderer: no other picture stands in",
-        r#"{"level":"string","camera?":{"level":"string","eye":"[x,y,z]","look_at?":"[x,y,z]","yaw?":"number","pitch?":"number","fov?":"number","lighting?":"string"},"out?":"string","size?":"[w,h] (default [880,828])","store?":"string","discard?":"boolean"}"#,
+        r#"{"level":"string","camera?":{"level":"string","eye":"[x,y,z]","look_at?":"[x,y,z]","yaw?":"number","pitch?":"number","fov?":"number","lighting?":"string"},"out?":"string","size?":"[w,h] (default [880,828])","store?":"string","halo2?":"string (the Halo 2 disc: an image, an extracted folder or its default.xbe; the built map reads its scene palette and shared maps from it)","discard?":"boolean"}"#,
         r#"{"path":"string","width":"integer","height":"integer","level":"string","kind":"campaign|multiplayer|null","map":"string","camera":"object","native_errors?":"[{bsp,why}]"}"#,
         r#"{"level":"bloodgulch","out":"$OUT/card.png","size":[88,83]}"#,
     ),

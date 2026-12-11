@@ -198,6 +198,8 @@ A function Halo 3 names that the template already exports keeps the template's, 
 | `vehicle.prowler` | Prowler | alias: Ghost | alias: Ghost |
 | `vehicle.elephant` | Elephant | `none` | `none` |
 | `vehicle.turret.defender` | Snowbound's Covenant defender | alias: Shade | alias: Shade |
+| `vehicle.turret.shrine` | Shrine's Covenant defender | alias: Shade | alias: Shade |
+| `vehicle.camera.security` | Cyberdyne's security camera | `none` | `none` |
 | `vehicle.chopper` | Chopper | alias: Ghost | alias: Ghost |
 | `vehicle.hornet` | Hornet | alias: Banshee | alias: Banshee |
 | `weapon.turret.machinegun`, `weapon.turret.plasma` | the detached turret weapons ([Detaching a turret](#detaching-a-turret)) | `none` | `none` |

@@ -6,7 +6,8 @@
 //! File: the magic [`MAGIC`], the version (u32 LE), the manifest's byte
 //! length (u32 LE), the manifest as TOML, then every layer blob in the order
 //! the manifest lists them. Each blob's SHA-256 is in the manifest and is
-//! checked on [`Bundle::read`].
+//! checked on [`Bundle::read`]. [`Bundle::write`] puts those bytes in a zstd
+//! frame ([`crate::frame`]); the readers take a file in one or bare.
 //!
 //! Layers, per page and mip (`p<page>.m<mip>.<name>`), then per vertex
 //! stream (`v<stream>.<name>`, one texel a vertex, no mips):
@@ -1169,13 +1170,15 @@ impl Bundle {
         })
     }
 
-    /// Writes the bundle, making the directory and replacing the file whole.
+    /// Writes the bundle in a zstd frame ([`crate::frame`]), making the
+    /// directory and replacing the file whole.
     pub fn write(&self, path: &Path) -> Result<(), BundleError> {
         let bytes = self.to_bytes()?;
         let io = |source| BundleError::Io {
             path: path.to_owned(),
             source,
         };
+        let bytes = crate::frame::pack(&bytes).map_err(io)?;
         if let Some(dir) = path.parent() {
             fs::create_dir_all(dir).map_err(io)?;
         }
@@ -1227,7 +1230,7 @@ impl Bundle {
             path: path.to_owned(),
             source,
         };
-        let mut f = fs::File::open(path).map_err(io)?;
+        let mut f = crate::frame::reader(fs::File::open(path).map_err(io)?).map_err(io)?;
         let mut head = [0u8; HEADER];
         f.read_exact(&mut head).map_err(|_| BundleError::BadMagic)?;
         if head[..4] != MAGIC {
@@ -1245,12 +1248,13 @@ impl Bundle {
         toml::from_str(text).map_err(|e| BundleError::BadManifest(e.to_string()))
     }
 
-    /// Reads and verifies a bundle.
+    /// Reads and verifies a bundle, in a zstd frame or bare.
     pub fn read(path: &Path) -> Result<Self, BundleError> {
-        let bytes = fs::read(path).map_err(|source| BundleError::Io {
+        let io = |source| BundleError::Io {
             path: path.to_owned(),
             source,
-        })?;
+        };
+        let bytes = crate::frame::unpack(fs::read(path).map_err(io)?).map_err(io)?;
         Self::from_bytes(&bytes)
     }
 }

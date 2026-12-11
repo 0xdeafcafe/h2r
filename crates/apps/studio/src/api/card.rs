@@ -6,7 +6,8 @@
 //! source, and draws the card's camera offscreen through `view.snapshot`'s
 //! renderer, the level alone (Art layers, no labels) at 880x828. With no
 //! wgpu adapter it answers `NO_GPU`; nothing else stands in for the
-//! picture. `h2 h1 cards` calls it on `h2-editor --serve`.
+//! picture. `h2 h1 cards` calls it on `h2-editor --serve`. `halo2` names the
+//! Halo 2 disc the built map takes its `default.xbe` and shared maps from.
 
 use std::path::PathBuf;
 
@@ -118,6 +119,12 @@ pub fn render(gpu: &Gpu, app: &mut App, p: &P) -> Reply {
     }
     std::fs::write(&map_path, &built.bytes)
         .map_err(|e| err(code::FAILED, format!("{}: {e}", map_path.display())))?;
+    // The built map sits alone in the cache: its scene palette comes from
+    // the Halo 2 disc's `default.xbe`, and the Halo 2 tags it carries read
+    // their pixels from the disc's shared maps.
+    if let Some(disc) = p.opt_str("halo2")? {
+        app.set_halo2_fallback(Some(PathBuf::from(disc)));
+    }
     app.perform(Action::OpenSource(map_path.clone()), p.bool("discard")?)
         .map_err(super::scenario::refused)?;
     super::scenario::open(app)?;

@@ -19,13 +19,10 @@ group hlmt 0x104 align 4 retail=0xfc
   0x28 unknown 0x4 seen=many -- floats
   0x2c unknown 0x4 seen=many -- floats
   0x30 unknown 0x4 seen=zero
-  0x34 unknown 0x4 seen=43 -- floats
-  0x38 unknown 0x4 seen=39 -- floats
-  0x3c unknown 0x4 seen=39 -- floats
-  0x40 unknown 0x4 seen=36 -- floats
-  0x44 unknown 0x4 seen=13 -- floats
+  0x34 f32[5] lod_distances -- E 0x0004baf0: element `4 - lod_count` (1 to 4) is the distance past which the last level of detail is shown, read by index from [+0x34] (element 0 is never read; scene-extract nearby_casters.rs `detail_byte`)
   0x48 unknown 0x4 seen=zero
-  0x4c unknown 0x4 seen=6 -- small integers
+  0x4c u16 lod_count -- E 0x0004baf0: the byte pair at +0x4c and +0x4d, little-endian; the levels of detail the model has below the top four (`4 - count` indexes lod_distances)
+  0x4e unknown 0x2
   0x50 block variants 0x38 align 4 -- E 0x0016d1bb steps 0x38 over +0x50/+0x54 (layouts.rs:898-904; objects.md:162)
     0x0 string name -- E 0x0016d1b6 compares the requested variant name with +0 (layouts.rs:807-812; objects.md:175)
     0x4 i8[16] region_map -- E 0x0016d764 reads the signed byte at +4+region: hlmt region index -> index into this variant's regions, -1 none (layouts.rs:814-819; objects.md:176-178); V: the validator checks it

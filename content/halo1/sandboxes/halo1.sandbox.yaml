@@ -89,6 +89,7 @@ roles:
   equipment.regenerator:     none
   # Halo 3's Elephant, a mobile base: nothing like it here.
   vehicle.elephant:          none
+  vehicle.camera.security:   none
   # Halo 3's detached turrets: nothing like them here.
   weapon.turret.machinegun:  none
   weapon.turret.plasma:      none
@@ -125,6 +126,7 @@ aliases:
   vehicle.turret.machinegun: vehicle.turret.shade
   vehicle.turret.plasma:     vehicle.turret.shade
   vehicle.turret.defender:   vehicle.turret.shade
+  vehicle.turret.shrine:     vehicle.turret.shade
   vehicle.prowler:           vehicle.ghost
   vehicle.chopper:           vehicle.ghost
   vehicle.hornet:            vehicle.banshee

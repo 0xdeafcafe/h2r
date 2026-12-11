@@ -10,8 +10,8 @@ group shad 0x54 align 4
   0xc block parameters 0x50 align 4 -- V count 1 in every tag; not dereferenced by the draw path (shader.rs:284). Mirrored into postprocess +0x5c (bitmaps), +0x64 (colours), +0x6c (scalars)
     0x0 tagref base_map groups=bitm -- V mirrored by postprocess +0x5c[0] (that entry indexes the +0x04 bitmap with this datum in 1,735 of 1,736 set); V names are base/diffuse art (*_dif, gray_50_percent, color_black)
     0x8 tagref self_illum_map groups=bitm -- V mirrored by postprocess +0x5c[1]; V names are *_illum, *_emissive, light_*, default_additive
-    0x10 f32[3] color_10 -- V equals postprocess +0x64[0] in all 2,288 tags; nonzero with self_illum_map set in 239, without in 93; role unproven
-    0x1c f32 scalar_1c doc="Gives the lightmap emission strength." -- V equals postprocess +0x6c[0] when nonzero; nonzero mostly with self_illum_map (198 of 218)
+    0x10 f32[3] self_illum_color -- V equals postprocess +0x64[0] in all 2,288 tags; nonzero with self_illum_map set in 239, without in 93; role unproven
+    0x1c f32 lightmap_emission doc="Gives the lightmap emission strength." -- V equals postprocess +0x6c[0] when nonzero; nonzero mostly with self_illum_map (198 of 218)
     0x20 f32 scalar_20 doc="Scales the requested lightmap resolution." -- V postprocess +0x6c[1] slot; zero in every retail tag
     0x24 f32 scalar_24 doc="Holds the half-life setting for the lightmap." -- V equals postprocess +0x6c[2] (3 nonzero tags)
     0x28 f32 scalar_28 doc="Scales the diffuse contribution to the lightmap." -- V postprocess +0x6c[3] slot; zero in every retail tag

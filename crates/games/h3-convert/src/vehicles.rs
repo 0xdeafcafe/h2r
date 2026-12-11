@@ -102,6 +102,17 @@ pub const VEHICLES: &[(&str, &str)] = &[
         "objects\\levels\\multi\\snowbound\\cov_defender\\cov_defender",
         "objects\\vehicles\\c_turret_ap\\c_turret_ap",
     ),
+    // Shrine's Covenant defender on the same turret, as Snowbound's; the
+    // security camera of Cyberdyne (a turret type block) on it as well, the
+    // camera's own tag is what a `halo3` build places.
+    (
+        "objects\\levels\\multi\\shrine\\shrine_defender\\shrine_defender",
+        "objects\\vehicles\\c_turret_ap\\c_turret_ap",
+    ),
+    (
+        "objects\\levels\\multi\\cyberdyne\\security_camera\\security_camera",
+        "objects\\vehicles\\c_turret_ap\\c_turret_ap",
+    ),
     // The Hornet on Halo 2's Pelican (type 3), the Chopper on the warthog
     // (type 1: Halo 2's jeep runs both its gears and anti-gravity points,
     // docs/games/h3/notes/2026-12-06-hornet-chopper-research.md).

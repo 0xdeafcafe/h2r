@@ -43,6 +43,12 @@ pub trait GuestRead {
     fn with_sim_players(&self, _f: &mut dyn FnMut(&dyn guest_layout::Mem)) -> bool {
         false
     }
+
+    /// Runs `f` over the process's typed tag store and answers true; false,
+    /// without running `f`, decodes each tag afresh ([`crate::tags::record`]).
+    fn with_tag_store(&self, _f: &mut dyn FnMut(&mut sim_tags::TagStore)) -> bool {
+        false
+    }
 }
 
 /// Any byte range of word-readable memory, as the `sim-state` views read

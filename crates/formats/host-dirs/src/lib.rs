@@ -10,6 +10,8 @@
 //! convention whose variable is missing has no directory (`None`); Windows
 //! never falls back to `HOME`. A UWP host has no such directories: it
 //! passes its package's LocalFolder to `vfs::Config::new` instead.
+pub mod tidy;
+
 use std::ffi::OsString;
 use std::path::PathBuf;
 

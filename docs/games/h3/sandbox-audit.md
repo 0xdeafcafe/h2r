@@ -59,7 +59,7 @@ Vehicle guns convert as unit weapons with their vehicle ([vehicles.md](vehicles.
 | Chopper | `brute_chopper` | `vehicle.chopper` | `warthog` (jeep), with the `vehi` engine extension | magic turning and the lean, kept in the extension, not run |
 | Hornet | `hornet` | `vehicle.hornet` | `pelican` (dropship), with the `vehi` engine extension | rise target (kept per tick), up acceleration, self-righting and rotor damping run; the yaw is type 3's own at the converted `turn_rate`; drag is type 3's terminal speeds; lift arms and propellers are model-function only |
 | Covenant defender | `snowbound\cov_defender` | `vehicle.turret.defender` | `c_turret_ap` | the map's turret AI: a manned turret; Halo 2 and Halo 1 alias it to the Shade |
-| Automated turrets | `shrine_defender`, `security_camera` | no | | the map's turret AI |
+| Automated turrets | `shrine_defender`, `security_camera` | `vehicle.turret.shrine`, `vehicle.camera.security` | `c_turret_ap` (the defender), none (the camera) | the map's turret AI: manned turrets; the camera is dropped under Halo 2 and Halo 1 |
 
 ## Rules and limits
 

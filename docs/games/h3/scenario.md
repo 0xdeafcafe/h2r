@@ -74,6 +74,10 @@ Several collections can hold one tag when their entry's variant differs (the war
 | `equipment.custom.powerup` | `powerup_yellow` | overshield (converted with kind 9, [equipment.md](equipment.md)) |
 | `equipment.bubble.shield`, `.trip.mine`, `.power.drain`, `.instant.cover`, `.grav.lift`, `.flare`, `.jammer`, `.regenerator` | `objects\equipment\*_equipment` | `none`: a `halo2` or `halo1` build drops the placement; the level names the one-entry collection the import wrote (`halo3\multiplayer\equipment\<leaf>`, [equipment.md](equipment.md)) and a `halo3` build places it |
 | `vehicle.turret.defender` | Snowbound's `cov_defender` | alias: `vehicle.turret.shade` |
+| `vehicle.turret.shrine` | Shrine's `shrine_defender` | alias: `vehicle.turret.shade` |
+| `vehicle.camera.security` | Cyberdyne's `security_camera` | `none` |
+
+A vehicle whose Halo 2 tag no retail collection holds alone (the Covenant turret `c_turret_ap`, which every turret role resolves to) is placed through a one-entry `vehc` the import writes at `halo3\multiplayer\vehicles\<leaf>` (`arsenal::vehicle_collection`, called from `h3_store_level` before the collections are read).
 
 ### Characters
 
@@ -145,6 +149,12 @@ A zone, field or mode Halo 2's game has no concept of leaves nothing it draws or
 | `placement_flags` bits past bit 0 (difficulty, environment locks, `create_at_rest`, `startup`), `spawn_flags` `unique_spawn` | no such fields |
 | `objects\multi\box_*` and `wall_*` (sizes `m` to `xxxl`): `an invisible multiplayer area marker (...)` | invisible boxes and walls Halo 3's game types attach rules to; no object or flag (`scenario::area_marker`) |
 | a projectile's physics model | it flies as a point |
+| a skeleton node's `z_position` (`jmad`), a mesh's PRT stream (`Halo 2 has no PRT lighting`) | no Halo 2 animation reads a node's z; Halo 2's lightmaps are baked |
+| a flock's target numbers, a flock source's `bsp_index` and `cluster_index` | Halo 2's flock has no target, and a source's position finds its BSP and cluster |
+| a sound scenery `pill` volume | placed as a sphere, Halo 2's nearest |
+| a placement that names no tag | an empty placement |
+| a machine's dynamic rigid bodies, a creature's physics model | a machine moves by its device and its animation, a creature's body is its `crea` spheres |
+| a beam's thickness or alpha along its length, a cross or n-gon profile | a contrail point's width and alpha follow its age; a viewer-facing ribbon shows the same from every side |
 
 Not by design, so still errors: `game_engine_flags` (the object is placed in modes Halo 3 left it out of), effect scenery, units, a crate or object that did not convert.
 

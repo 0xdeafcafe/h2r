@@ -1288,3 +1288,38 @@ fn a_deployable_is_picked_up_by_the_grenade_pickup() {
     assert_eq!(DEPLOYABLE_PICKUP.0, 6, "retail's grenade powerup type");
     assert_ne!(CUSTOM_POWERUP.0, POWERUP_GRENADE);
 }
+
+/// The battle rifle's projectile attaches its `fx\projectile` effect, whose
+/// `cntl` part is a contrail system of 150 profiles a second living 0.15 s:
+/// the converted projectile attaches one Halo 2 `cont` at the effect's
+/// marker (docs/games/h3/weapons.md, "Contrails").
+#[test]
+#[ignore = "reads the Halo 3 and Halo 2 discs ($H3_ISO, $H2_DISC)"]
+fn disc_guardian_s_battle_rifle_projectile_attaches_its_contrail() {
+    let Some(mut set) = guardian_set() else { return };
+    let halo2 = crate::tests::disc_halo2_globals();
+    let id = find(&set, "weap", "battle_rifle");
+    let c = convert_item(&mut set, id, "halo3\\", &halo2, ItemKind::Weapon).unwrap();
+    let path = "halo3\\objects\\weapons\\rifle\\battle_rifle\\fx\\projectile";
+    let conts: Vec<&Out> = c.tags.iter().filter(|t| &t.key.group.0 == b"cont" && t.key.path == path).collect();
+    assert_eq!(conts.len(), 1, "{:?}", c.losses);
+    let rate = f32::from_le_bytes(conts[0].root.bytes[0x4..0x8].try_into().unwrap());
+    assert_eq!(rate, 150.0);
+    assert!(c.losses.iter().any(|(_, l)| l.starts_with("contrail drawn as a Halo 2 contrail")), "{:?}", c.losses);
+}
+
+/// A vehicle collection holds its one vehicle at the weight 1, under the
+/// converter's `multiplayer` folder; the player response's functions are
+/// Halo 2 fields.
+#[test]
+fn a_vehicle_collection_holds_one_vehicle_and_the_response_functions_are_fields() {
+    let item = TagKey::new(FourCC(*b"vehi"), "objects\\vehicles\\c_turret_ap\\c_turret_ap");
+    let out = vehicle_collection("halo3\\", &item).unwrap();
+    assert_eq!(out.key, TagKey::new(FourCC(*b"vehc"), "halo3\\multiplayer\\vehicles\\c_turret_ap"));
+    assert_eq!(out.refs.key(TagId(0xfc00_0000)), Some(&item), "its one entry names the turret (the first stand-in datum)");
+    let jpt = def(b"jpt!");
+    let responses = child(jpt, "player_responses");
+    for name in RESPONSE_FUNCTIONS {
+        assert!(responses.field(name).is_some(), "{name}");
+    }
+}

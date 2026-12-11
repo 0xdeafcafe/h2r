@@ -127,6 +127,24 @@ pub fn collection_key(prefix: &str, item: &TagKey) -> TagKey {
     TagKey::new(FourCC(*b"itmc"), format!("{prefix}multiplayer\\equipment\\{leaf}"))
 }
 
+/// The one-entry collection (`vehc`) that holds the Halo 2 vehicle `item`
+/// alone, where Halo 2's multiplayer collections hold none (the Covenant
+/// turret `c_turret_ap`): `<prefix>multiplayer\vehicles\<leaf>`. A vehicle
+/// placement names a collection, never a bare vehicle.
+pub fn vehicle_collection(prefix: &str, item: &TagKey) -> Result<Out> {
+    let leaf = item.path.rsplit('\\').next().unwrap_or(&item.path);
+    let key = TagKey::new(FourCC(*b"vehc"), format!("{prefix}multiplayer\\vehicles\\{leaf}"));
+    let d = def(b"vehc");
+    let mut r = defs::default_record(d);
+    let mut refs = Refs::new();
+    let mut e = defs::default_record(child(d, "entries"));
+    set(&mut e, "weight", Val::Float(1.0))?;
+    set(&mut e, "object", Val::tag(FourCC(*b"vehi"), refs.id(item)))?;
+    set(&mut r, "entries", Val::Block(vec![e]))?;
+    let root = built(d, &r)?;
+    Ok(Out { key, root, raw: Vec::new(), refs })
+}
+
 /// The first element of block `name` of `s`, `None` for an empty block.
 fn first<'a>(s: &'a Struct, name: &str) -> Result<Option<&'a Struct>> {
     Ok(elements(s, name)?.first())
@@ -518,6 +536,10 @@ pub const RESPONSE_FIELDS: &[(&str, &str)] = &[
     ("low_frequency_vibration_duration", "low_frequency_vibration_duration"),
     ("high_frequency_vibration_duration", "high_frequency_vibration_duration"),
 ];
+
+/// The player response's mapping functions, named alike in both games.
+pub const RESPONSE_FUNCTIONS: [&str; 3] =
+    ["low_frequency_vibration_function", "high_frequency_vibration_function", "effect_scale_function"];
 
 /// The damage flag bits (`jpt! +0x14`) both games share: 0 to 15 but 11
 /// (Halo 2's obsolete multiplayer headshot bit, Halo 3's transfer damage).
@@ -1089,6 +1111,136 @@ impl<R: Read + Seek> Cx<'_, '_, R> {
         }
     }
 
+    /// What the render method of the beam or contrail system element `el`
+    /// (number `n` of `owner`'s) decides of a Halo 2 contrail: its bitmap
+    /// (`base_map`, else `alpha_map`), its colour (the palette gradient's
+    /// tint when the albedo is palettized, else `colour`, else white) and its
+    /// blend mode. What does not read or convert is named under `owner`.
+    fn contrail_picture(&mut self, owner: &TagKey, group: FourCc, n: usize, el: &Struct, colour: Option<[f32; 3]>) -> (Option<TagKey>, [f32; 3], u16) {
+        let mut bitmap = None;
+        let mut palette = None;
+        let mut palettized = false;
+        let mut option = None;
+        match shader::read_method(&mut self.set.main, group, el) {
+            Ok(m) => {
+                let texture = |name: &str| m.params.textures.iter().find(|t| t.0 == name).and_then(|t| t.1.clone());
+                bitmap = texture("base_map").or_else(|| texture("alpha_map"));
+                palette = texture("palette");
+                let pick = |category: &str| m.picks.iter().find(|(c, _)| c == category).map(|(_, o)| o.clone());
+                palettized = pick("albedo").is_some_and(|o| o != "diffuse_only");
+                option = pick("blend_mode");
+            }
+            Err(e) => self.loss(owner, format!("{group} {n}: its render method did not read: {e}")),
+        }
+        let tint = match (palettized, palette) {
+            (true, Some(path)) => particles::palette_tint(&mut *self.set, &path),
+            _ => None,
+        };
+        let colour = tint.or(colour).unwrap_or([1.0; 3]);
+        let (blend, why) = effects::contrail_blend(option.as_deref().unwrap_or("additive"));
+        if let Some(why) = why {
+            self.loss(owner, format!("{group} {n}: {why}"));
+        }
+        let bitmap = bitmap.map(|p| shader::bitmap_key(self.prefix, &p));
+        if bitmap.is_none() {
+            self.loss(owner, format!("{group} {n}: its render method names no bitmap: the contrail draws without a texture"));
+        }
+        (bitmap, colour, blend)
+    }
+
+    /// The `pphy` every contrail point names, written once.
+    fn point_physics(&mut self) -> Result<TagKey> {
+        let physics = crate::structure::key(self.prefix, FourCC(*b"pphy"), effects::POINT_PHYSICS_PATH);
+        if !self.done.contains(&physics) {
+            let root = effects::point_physics()?;
+            self.push(Out { key: physics.clone(), root, raw: Vec::new(), refs: Refs::new() });
+        }
+        Ok(physics)
+    }
+
+    /// The Halo 3 contrail system `id` as one Halo 2 `cont` per element
+    /// ([`effects::contrail`]), written once at the system's path (`_<n>`
+    /// after it from the second element): the keys, in order.
+    fn contrail_system(&mut self, id: H3Id) -> Result<Vec<TagKey>> {
+        let h3 = self.key(id)?;
+        let tag = self.set.main.read_typed(id)?;
+        let systems = tag.root.block("contrail_system").unwrap_or_default();
+        if systems.is_empty() {
+            return Err(invalid(format!("{h3}: no contrail_system element")));
+        }
+        let physics = self.point_physics()?;
+        let group = h3_map::FourCc::new("cntl").expect("fourcc");
+        let mut keys = Vec::new();
+        let mut fresh = false;
+        for (n, el) in systems.iter().enumerate() {
+            let key = TagKey::new(FourCC(*b"cont"), if n == 0 { h3.path.clone() } else { format!("{}_{n}", h3.path) });
+            keys.push(key.clone());
+            if self.done.contains(&key) {
+                continue;
+            }
+            fresh = true;
+            let sys = effects::read_contrail_system(el);
+            let (bitmap, colour, blend) = self.contrail_picture(&h3, group, n, el, sys.look.colour);
+            let c = effects::contrail(
+                &sys.look,
+                &effects::ContrailPicture { bitmap: bitmap.as_ref(), physics: &physics, colour, blend, lifetime: sys.lifespan, rate: sys.rate },
+            )?;
+            for why in c.losses {
+                self.loss(&h3, format!("contrail {n}: {why}"));
+            }
+            self.push(Out { key, root: c.root, raw: Vec::new(), refs: c.refs });
+        }
+        if fresh {
+            self.loss(&h3, effects::CONTRAIL_LOSS);
+        }
+        Ok(keys)
+    }
+
+    /// The contrails the effects a projectile attaches (`s`'s `attachments`
+    /// of group `effe`) play as `cntl` parts: each converted
+    /// ([`Self::contrail_system`]) with the marker its part's location names.
+    /// Halo 2's effect parts play no contrail, so the projectile carries it.
+    fn projectile_contrails(&mut self, owner: &TagKey, s: &Struct) -> Vec<(TagKey, String)> {
+        let mut out: Vec<(TagKey, String)> = Vec::new();
+        for a in s.block("attachments").unwrap_or_default() {
+            let Some(r) = a.tag_ref("type").filter(|r| !r.datum.is_none()).copied() else { continue };
+            if r.group.to_string() != "effe" {
+                continue;
+            }
+            let Ok(tag) = self.set.main.read_typed(r.datum) else { continue };
+            let markers: Vec<String> = tag
+                .root
+                .block("locations")
+                .unwrap_or_default()
+                .iter()
+                .map(|l| {
+                    let sid = l.int("marker_name").unwrap_or(0) as u32;
+                    if sid == 0 { String::new() } else { self.set.main.string_id(sid).unwrap_or("").to_owned() }
+                })
+                .collect();
+            for e in tag.root.block("events").unwrap_or_default() {
+                for p in e.block("parts").unwrap_or_default() {
+                    let Some(t) = p.tag_ref("type").filter(|t| !t.datum.is_none()).copied() else { continue };
+                    if t.group.to_string() != "cntl" {
+                        continue;
+                    }
+                    let marker = usize::try_from(p.int("location_index").unwrap_or(-1)).ok().and_then(|i| markers.get(i)).cloned().unwrap_or_default();
+                    match self.contrail_system(t.datum) {
+                        Ok(keys) => {
+                            for k in keys {
+                                if !out.iter().any(|(o, m)| *o == k && *m == marker) {
+                                    out.push((k, marker.clone()));
+                                }
+                            }
+                        }
+                        Err(e) => self.loss(owner, format!("a contrail of an attached effect did not convert: {e}")),
+                    }
+                }
+            }
+        }
+        out
+    }
+
     /// The Halo 3 beam `id` as one Halo 2 `cont` per beam system
     /// ([`effects::contrail`]) and the `proj` carrying them
     /// ([`effects::beam_projectile`]), written once per lifetime at the
@@ -1108,52 +1260,21 @@ impl<R: Read + Seek> Cx<'_, '_, R> {
         if systems.is_empty() {
             return Err(invalid(format!("{h3}: no beam_system element")));
         }
-        let physics = crate::structure::key(self.prefix, FourCC(*b"pphy"), effects::POINT_PHYSICS_PATH);
-        if !self.done.contains(&physics) {
-            let root = effects::point_physics()?;
-            self.push(Out { key: physics.clone(), root, raw: Vec::new(), refs: Refs::new() });
-        }
+        let physics = self.point_physics()?;
         let group = h3_map::FourCc::new("beam").expect("fourcc");
         let mut conts = Vec::new();
         let mut length = 0f32;
         for (n, el) in systems.iter().enumerate() {
             let beam = effects::read_beam(el);
             length = length.max(beam.length);
-            let mut bitmap = None;
-            let mut palette = None;
-            let mut palettized = false;
-            let mut option = None;
-            match shader::read_method(&mut self.set.main, group, el) {
-                Ok(m) => {
-                    let texture = |name: &str| m.params.textures.iter().find(|t| t.0 == name).and_then(|t| t.1.clone());
-                    bitmap = texture("base_map").or_else(|| texture("alpha_map"));
-                    palette = texture("palette");
-                    let pick = |category: &str| m.picks.iter().find(|(c, _)| c == category).map(|(_, o)| o.clone());
-                    palettized = pick("albedo").is_some_and(|o| o != "diffuse_only");
-                    option = pick("blend_mode");
-                }
-                Err(e) => self.loss(&h3, format!("beam {n}: its render method did not read: {e}")),
-            }
-            let tint = match (palettized, palette) {
-                (true, Some(path)) => particles::palette_tint(&mut *self.set, &path),
-                _ => None,
-            };
-            let colour = tint.or(beam.colour).unwrap_or([1.0; 3]);
-            let (blend, why) = effects::contrail_blend(option.as_deref().unwrap_or("additive"));
-            if let Some(why) = why {
-                self.loss(&h3, format!("beam {n}: {why}"));
-            }
-            let bitmap = bitmap.map(|p| shader::bitmap_key(self.prefix, &p));
-            if bitmap.is_none() {
-                self.loss(&h3, format!("beam {n}: its render method names no bitmap: the contrail draws without a texture"));
-            }
+            let (bitmap, colour, blend) = self.contrail_picture(&h3, group, n, el, beam.colour);
             let key = TagKey::new(
                 FourCC(*b"cont"),
                 if n == 0 { format!("{}_{ms}ms", h3.path) } else { format!("{}_{n}_{ms}ms", h3.path) },
             );
             let c = effects::contrail(
                 &beam,
-                &effects::ContrailPicture { bitmap: bitmap.as_ref(), physics: &physics, colour, blend, lifetime },
+                &effects::ContrailPicture { bitmap: bitmap.as_ref(), physics: &physics, colour, blend, lifetime, rate: effects::BEAM_POINT_RATE },
             )?;
             for why in c.losses {
                 self.loss(&h3, format!("beam {n}: {why}"));
@@ -1482,10 +1603,25 @@ impl<R: Read + Seek> Cx<'_, '_, R> {
         for e in elements(s, "player_responses")? {
             let mut x = defs::default_record(rd);
             copy(&mut x, e, RESPONSE_FIELDS)?;
+            // The vibration and effect-scale functions are mapping function
+            // blobs, Halo 3's big-endian ones as Halo 2's
+            // ([`crate::vehicle_functions::blob`]).
+            for name in RESPONSE_FUNCTIONS {
+                let bytes = e.data(name).map(|d| d.data.clone()).unwrap_or_default();
+                if bytes.is_empty() {
+                    continue;
+                }
+                match crate::vehicle_functions::blob(&bytes) {
+                    Some(blob) => set(&mut x, name, Val::Data(blob))?,
+                    None => self.loss(&key, format!("player responses: {name} is not a mapping function of a known length: left empty")),
+                }
+            }
+            if e.int("effect_name").unwrap_or(0) != 0 {
+                let sid = e.int("effect_name").unwrap_or(0) as u32;
+                let name = self.set.main.string_id(sid).unwrap_or("").to_owned();
+                self.loss(&key, format!("player responses: the effect name {name:?} has no Halo 2 field"));
+            }
             responses.push(x);
-        }
-        if !responses.is_empty() {
-            self.loss(&key, "player responses: vibration and effect-scale functions are not converted");
         }
         set(&mut r, "player_responses", Val::Block(responses))?;
         let mut refs = Refs::new();
@@ -1622,6 +1758,19 @@ impl<R: Read + Seek> Cx<'_, '_, R> {
         }
         set(&mut r, "material_responses", Val::Block(responses))?;
         projectile_extension(&mut r, s)?;
+        let contrails = self.projectile_contrails(&key, s);
+        if !contrails.is_empty() {
+            let ad = child(d, "object.attachments");
+            let mut out = Vec::new();
+            for (cont, marker) in &contrails {
+                let mut x = defs::default_record(ad);
+                set(&mut x, "type", Val::tag(FourCC(*b"cont"), refs.id(cont)))?;
+                set(&mut x, "marker", Val::text(marker))?;
+                set(&mut x, "change_colour", Val::Int(-1))?;
+                out.push(x);
+            }
+            set(&mut r, "object.attachments", Val::Block(out))?;
+        }
         let root = built(d, &r)?;
         self.push(Out { key: key.clone(), root, raw: Vec::new(), refs });
         Ok(key)

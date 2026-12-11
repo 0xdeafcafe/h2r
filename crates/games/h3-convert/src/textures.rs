@@ -149,14 +149,35 @@ pub fn array_readers<R: Read + Seek>(set: &mut MapSet<R>) -> Result<BTreeMap<Str
             }
         }
     }
+    for id in set.main.tags_of_group(FourCc::new(shader::RMTR).expect("fourcc")) {
+        for path in terrain_cubes(set, id) {
+            out.insert(path.to_ascii_lowercase(), "stacked into the texture pack as a terrain's environment cube (h3_convert::shader)");
+        }
+    }
     Ok(out)
 }
 
-/// How the water methods of `bsp` lay out each map they name.
+/// The cube maps the terrain render method `id` reads (its
+/// `environment_map`, [`shader::Stored::cubes`]); none for any other method.
+fn terrain_cubes<R: Read + Seek>(set: &mut MapSet<R>, id: h3_map::TagId) -> Vec<String> {
+    if set.main.tag_group(id).ok() != FourCc::new(shader::RMTR) {
+        return Vec::new();
+    }
+    let Ok(family) = shader::family_of(&mut set.main, id) else { return Vec::new() };
+    let Ok(rm) = shader::read(&mut set.main, id) else { return Vec::new() };
+    shader::stored(family, &rm.picks, &rm.params, Chart::None).cubes
+}
+
+/// How the water methods of `bsp` lay out each map they name, and the
+/// terrain methods their environment cubes.
 fn water_layouts<R: Read + Seek>(set: &mut MapSet<R>, bsp: usize) -> Result<BTreeMap<String, Layout>> {
     let mut out = BTreeMap::new();
     for (_, id) in crate::structure::render_methods(set, bsp)? {
         if set.main.tag_group(id).ok() != FourCc::new(crate::water::RMW) {
+            // A terrain's environment cube is stacked as a water cube is.
+            for path in terrain_cubes(set, id) {
+                out.insert(path, Layout::Cube);
+            }
             continue;
         }
         out.insert(crate::water::RIPPLE_PATTERN.to_owned(), Layout::Array);

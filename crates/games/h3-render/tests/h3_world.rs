@@ -601,11 +601,11 @@ fn h3_world_the_uniform_block_carries_the_material() {
     let t = batch_uniform(&times, true, curves, [false; 4]);
     assert_eq!((t[70], t[71]), (2.0, 0.25));
     // The change colours: white, alpha 1, past the block's other fields.
-    use h3_render::world::{ANIM, ATMOSPHERE, BATCH_FLOATS, CHANGE_COLOURS, DECAL, EXT, EXT_XFORMS, GLOW};
-    assert_eq!((BATCH_FLOATS, ANIM), (208, GLOW + 16), "the animated parameters follow the glow");
+    use h3_render::world::{ANIM, ATMOSPHERE, BATCH_FLOATS, CHANGE_COLOURS, DECAL, ENV, EXT, EXT_XFORMS, GLOW};
+    assert_eq!((BATCH_FLOATS, ANIM), (244, GLOW + 16), "the animated parameters follow the glow");
     assert_eq!((EXT, EXT_XFORMS), (ANIM + 20, ANIM + 24), "detail bump and parallax follow the animated parameters");
     assert_eq!((ATMOSPHERE + 28, GLOW), (160, 160), "the glow's vectors follow the atmosphere");
-    assert_eq!(&u[GLOW..BATCH_FLOATS], &[0.0; 48][..], "no glow, nothing animated, no detail bump or parallax");
+    assert_eq!(&u[GLOW..BATCH_FLOATS], &[0.0; 84][..], "no glow, nothing animated, no detail bump or parallax");
     // Detail bump and parallax: the flags and the two transforms.
     let bumped = Halo3Shader {
         detail_bump: Some(h3_tags::shader::DetailBump { map: Some(5), transform: [3.0, 4.0, 0.5, 0.25] }),
@@ -615,6 +615,16 @@ fn h3_world_the_uniform_block_carries_the_material() {
     let b = batch_uniform(&bumped, true, curves, [false; 4]);
     assert_eq!(&b[EXT..EXT + 3], &[1.0, 2.0, 0.02]);
     assert_eq!((&b[EXT_XFORMS..EXT_XFORMS + 4], &b[EXT_XFORMS + 4..EXT_XFORMS + 8]), (&[3.0, 4.0, 0.5, 0.25][..], &[2.0, 2.0, 0.1, 0.2][..]));
+    // A terrain's environment map: the tint with w 1, each layer's
+    // contribution and steepness, then its specular tint.
+    let mut layers = [[0.0f32; 5]; 4];
+    layers[1] = [0.5, 3.0, 0.1, 0.2, 0.3];
+    let terrain = Halo3Shader { env: Some(h3_tags::shader::TerrainEnv { map: Some(9), tint: [1.0, 0.5, 0.25], layers }), ..s.clone() };
+    let t = batch_uniform(&terrain, true, curves, [false; 4]);
+    assert_eq!(&t[ENV..ENV + 4], &[1.0, 0.5, 0.25, 1.0]);
+    assert_eq!(&t[ENV + 8..ENV + 10], &[0.5, 3.0]);
+    assert_eq!(&t[ENV + 24..ENV + 27], &[0.1, 0.2, 0.3]);
+    assert_eq!(&u[ENV..ENV + 36], &[0.0; 36][..], "a material with no environment map draws none");
     assert_eq!(&u[CHANGE_COLOURS..CHANGE_COLOURS + 16], &[1.0; 16][..]);
     assert_eq!((DECAL, ATMOSPHERE), (128, 132), "the decal, then the atmosphere");
     // No atmosphere until a level's is put: c234.w -1, the vertex stage's

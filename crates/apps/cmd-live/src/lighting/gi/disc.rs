@@ -25,7 +25,7 @@ pub(in crate::lighting) struct ShaderParams {
     pub base_map: Option<TagId>,
     pub self_illum_map: Option<TagId>,
     pub colour: V3,
-    /// `scalar_1c`, "lightmap emission strength".
+    /// `lightmap_emission`, "lightmap emission strength".
     pub power: f32,
 }
 

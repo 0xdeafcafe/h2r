@@ -16,6 +16,13 @@ impl Group for BipdGroup {
     const FOURCC: [u8; 4] = [0x62, 0x69, 0x70, 0x64];
 }
 
+/// The `bitm` group.
+#[derive(Clone, Copy, Debug)]
+pub struct BitmGroup;
+impl Group for BitmGroup {
+    const FOURCC: [u8; 4] = [0x62, 0x69, 0x74, 0x6d];
+}
+
 /// The `bloc` group.
 #[derive(Clone, Copy, Debug)]
 pub struct BlocGroup;
@@ -119,6 +126,13 @@ impl Group for ShadGroup {
 pub struct SndX21Group;
 impl Group for SndX21Group {
     const FOURCC: [u8; 4] = [0x73, 0x6e, 0x64, 0x21];
+}
+
+/// The `stem` group.
+#[derive(Clone, Copy, Debug)]
+pub struct StemGroup;
+impl Group for StemGroup {
+    const FOURCC: [u8; 4] = [0x73, 0x74, 0x65, 0x6d];
 }
 
 /// The `vehi` group.
@@ -713,6 +727,36 @@ impl Decode for BipdSphereShapes {
 }
 
 #[derive(Clone, Debug, PartialEq)]
+pub struct BlockResource {
+    /// `+0x0`
+    pub kind: u8,
+    /// `+0x4`
+    pub field_offset: u16,
+    /// `+0x6`
+    pub element_size: u16,
+    /// `+0x8`
+    pub size: u32,
+    /// `+0xc`
+    pub offset: u32,
+}
+
+impl Decode for BlockResource {
+    const SIZE: u32 = 0x10;
+
+    #[allow(unused_variables)]
+    fn decode(r: &dyn TagBytes, at: u32) -> Result<Self, Fault> {
+        let b = bytes(r, at, Self::SIZE)?;
+        Ok(Self {
+            kind: u8_at(&b, 0x0),
+            field_offset: u16_at(&b, 0x4),
+            element_size: u16_at(&b, 0x6),
+            size: u32_at(&b, 0x8),
+            offset: u32_at(&b, 0xc),
+        })
+    }
+}
+
+#[derive(Clone, Debug, PartialEq)]
 pub struct Eqip {
     /// `+0x0`
     pub item: Item,
@@ -836,6 +880,10 @@ pub struct Hlmt {
     pub animation: TagRef<AnyGroup>,
     /// `+0x20`
     pub physics_model: TagRef<PhmoGroup>,
+    /// `+0x34`
+    pub lod_distances: [f32; 5],
+    /// `+0x4c`
+    pub lod_count: u16,
     /// `+0x50`
     pub variants: Vec<HlmtVariants>,
     /// `+0x60`
@@ -868,6 +916,8 @@ impl Decode for Hlmt {
             animation_group: u32_at(&b, 0x10),
             animation: TagRef::new(u32_at(&b, 0x14)),
             physics_model: TagRef::new(u32_at(&b, 0x24)),
+            lod_distances: std::array::from_fn(|k| f32_at(&b, 0x34 + 4 * k)),
+            lod_count: u16_at(&b, 0x4c),
             variants: block::<HlmtVariants>(r, &b, 0x50)?,
             new_damage_info: block::<HlmtNewDamageInfo>(r, &b, 0x60)?,
             targets: block::<HlmtTargets>(r, &b, 0x68)?,
@@ -1761,6 +1811,364 @@ impl Decode for JptPlayerResponses {
 }
 
 #[derive(Clone, Debug, PartialEq)]
+pub struct Mode {
+    /// `+0x0`
+    pub name: StringId,
+    /// `+0x4`
+    pub flags: u16,
+    /// `+0x14`
+    pub compression: Vec<ModeCompression>,
+    /// `+0x1c`
+    pub regions: Vec<ModeRegions>,
+    /// `+0x24`
+    pub sections: Vec<ModeSections>,
+    /// `+0x34`
+    pub section_groups: Vec<ModeSectionGroups>,
+    /// `+0x3c`
+    pub lod_section_groups: [u8; 6],
+    /// `+0x48`
+    pub nodes: Vec<ModeNodes>,
+    /// `+0x58`
+    pub marker_groups: Vec<ModeMarkerGroups>,
+    /// `+0x60`
+    pub materials: Vec<ModeMaterials>,
+}
+
+impl Decode for Mode {
+    const SIZE: u32 = 0x84;
+
+    #[allow(unused_variables)]
+    fn decode(r: &dyn TagBytes, at: u32) -> Result<Self, Fault> {
+        let b = bytes(r, at, Self::SIZE)?;
+        Ok(Self {
+            name: StringId(u32_at(&b, 0x0)),
+            flags: u16_at(&b, 0x4),
+            compression: block::<ModeCompression>(r, &b, 0x14)?,
+            regions: block::<ModeRegions>(r, &b, 0x1c)?,
+            sections: block::<ModeSections>(r, &b, 0x24)?,
+            section_groups: block::<ModeSectionGroups>(r, &b, 0x34)?,
+            lod_section_groups: std::array::from_fn(|k| u8_at(&b, 0x3c + 1 * k)),
+            nodes: block::<ModeNodes>(r, &b, 0x48)?,
+            marker_groups: block::<ModeMarkerGroups>(r, &b, 0x58)?,
+            materials: block::<ModeMaterials>(r, &b, 0x60)?,
+        })
+    }
+}
+
+impl Record for Mode {
+    type G = ModeGroup;
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct ModeCompression {
+    /// `+0x0`
+    pub position_bounds: [f32; 6],
+    /// `+0x18`
+    pub texcoord_bounds: [f32; 4],
+    /// `+0x28`
+    pub texcoord2_bounds: [f32; 4],
+}
+
+impl Decode for ModeCompression {
+    const SIZE: u32 = 0x38;
+
+    #[allow(unused_variables)]
+    fn decode(r: &dyn TagBytes, at: u32) -> Result<Self, Fault> {
+        let b = bytes(r, at, Self::SIZE)?;
+        Ok(Self {
+            position_bounds: std::array::from_fn(|k| f32_at(&b, 0x0 + 4 * k)),
+            texcoord_bounds: std::array::from_fn(|k| f32_at(&b, 0x18 + 4 * k)),
+            texcoord2_bounds: std::array::from_fn(|k| f32_at(&b, 0x28 + 4 * k)),
+        })
+    }
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct ModeMarkerGroups {
+    /// `+0x0`
+    pub name: StringId,
+    /// `+0x4`
+    pub markers: Vec<ModeMarkerGroupsMarkers>,
+}
+
+impl Decode for ModeMarkerGroups {
+    const SIZE: u32 = 0xc;
+
+    #[allow(unused_variables)]
+    fn decode(r: &dyn TagBytes, at: u32) -> Result<Self, Fault> {
+        let b = bytes(r, at, Self::SIZE)?;
+        Ok(Self {
+            name: StringId(u32_at(&b, 0x0)),
+            markers: block::<ModeMarkerGroupsMarkers>(r, &b, 0x4)?,
+        })
+    }
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct ModeMarkerGroupsMarkers {
+    /// `+0x0`
+    pub region: i8,
+    /// `+0x1`
+    pub permutation: i8,
+    /// `+0x2`
+    pub node: u8,
+    /// `+0x4`
+    pub translation: [f32; 3],
+    /// `+0x10`
+    pub rotation: [f32; 4],
+}
+
+impl Decode for ModeMarkerGroupsMarkers {
+    const SIZE: u32 = 0x24;
+
+    #[allow(unused_variables)]
+    fn decode(r: &dyn TagBytes, at: u32) -> Result<Self, Fault> {
+        let b = bytes(r, at, Self::SIZE)?;
+        Ok(Self {
+            region: i8_at(&b, 0x0),
+            permutation: i8_at(&b, 0x1),
+            node: u8_at(&b, 0x2),
+            translation: std::array::from_fn(|k| f32_at(&b, 0x4 + 4 * k)),
+            rotation: std::array::from_fn(|k| f32_at(&b, 0x10 + 4 * k)),
+        })
+    }
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct ModeMaterials {
+    /// `+0x8`
+    pub shader: TagRef<ShadGroup>,
+}
+
+impl Decode for ModeMaterials {
+    const SIZE: u32 = 0x20;
+
+    #[allow(unused_variables)]
+    fn decode(r: &dyn TagBytes, at: u32) -> Result<Self, Fault> {
+        let b = bytes(r, at, Self::SIZE)?;
+        Ok(Self {
+            shader: TagRef::new(u32_at(&b, 0xc)),
+        })
+    }
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct ModeNodes {
+    /// `+0x0`
+    pub name: StringId,
+    /// `+0x4`
+    pub parent_index: i16,
+    /// `+0x6`
+    pub first_child_index: i16,
+    /// `+0x8`
+    pub next_sibling_index: i16,
+    /// `+0xa`
+    pub import_node_index: i16,
+    /// `+0xc`
+    pub translation: [f32; 3],
+    /// `+0x18`
+    pub orientation: [f32; 4],
+    /// `+0x28`
+    pub default_scale: f32,
+    /// `+0x2c`
+    pub inverse_forward: [f32; 3],
+    /// `+0x38`
+    pub inverse_left: [f32; 3],
+    /// `+0x44`
+    pub inverse_up: [f32; 3],
+    /// `+0x50`
+    pub inverse_position: [f32; 3],
+}
+
+impl Decode for ModeNodes {
+    const SIZE: u32 = 0x60;
+
+    #[allow(unused_variables)]
+    fn decode(r: &dyn TagBytes, at: u32) -> Result<Self, Fault> {
+        let b = bytes(r, at, Self::SIZE)?;
+        Ok(Self {
+            name: StringId(u32_at(&b, 0x0)),
+            parent_index: i16_at(&b, 0x4),
+            first_child_index: i16_at(&b, 0x6),
+            next_sibling_index: i16_at(&b, 0x8),
+            import_node_index: i16_at(&b, 0xa),
+            translation: std::array::from_fn(|k| f32_at(&b, 0xc + 4 * k)),
+            orientation: std::array::from_fn(|k| f32_at(&b, 0x18 + 4 * k)),
+            default_scale: f32_at(&b, 0x28),
+            inverse_forward: std::array::from_fn(|k| f32_at(&b, 0x2c + 4 * k)),
+            inverse_left: std::array::from_fn(|k| f32_at(&b, 0x38 + 4 * k)),
+            inverse_up: std::array::from_fn(|k| f32_at(&b, 0x44 + 4 * k)),
+            inverse_position: std::array::from_fn(|k| f32_at(&b, 0x50 + 4 * k)),
+        })
+    }
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct ModeRegions {
+    /// `+0x0`
+    pub name: StringId,
+    /// `+0x8`
+    pub permutations: Vec<ModeRegionsPermutations>,
+}
+
+impl Decode for ModeRegions {
+    const SIZE: u32 = 0x10;
+
+    #[allow(unused_variables)]
+    fn decode(r: &dyn TagBytes, at: u32) -> Result<Self, Fault> {
+        let b = bytes(r, at, Self::SIZE)?;
+        Ok(Self {
+            name: StringId(u32_at(&b, 0x0)),
+            permutations: block::<ModeRegionsPermutations>(r, &b, 0x8)?,
+        })
+    }
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct ModeRegionsPermutations {
+    /// `+0x0`
+    pub name: StringId,
+    /// `+0x4`
+    pub lod0_section: i16,
+    /// `+0x6`
+    pub lod1_section: i16,
+    /// `+0x8`
+    pub lod2_section: i16,
+    /// `+0xa`
+    pub lod3_section: i16,
+    /// `+0xc`
+    pub lod4_section: i16,
+    /// `+0xe`
+    pub lod5_section: i16,
+}
+
+impl Decode for ModeRegionsPermutations {
+    const SIZE: u32 = 0x10;
+
+    #[allow(unused_variables)]
+    fn decode(r: &dyn TagBytes, at: u32) -> Result<Self, Fault> {
+        let b = bytes(r, at, Self::SIZE)?;
+        Ok(Self {
+            name: StringId(u32_at(&b, 0x0)),
+            lod0_section: i16_at(&b, 0x4),
+            lod1_section: i16_at(&b, 0x6),
+            lod2_section: i16_at(&b, 0x8),
+            lod3_section: i16_at(&b, 0xa),
+            lod4_section: i16_at(&b, 0xc),
+            lod5_section: i16_at(&b, 0xe),
+        })
+    }
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct ModeSectionGroups {
+    /// `+0x4`
+    pub compound_nodes: Vec<ModeSectionGroupsCompoundNodes>,
+}
+
+impl Decode for ModeSectionGroups {
+    const SIZE: u32 = 0xc;
+
+    #[allow(unused_variables)]
+    fn decode(r: &dyn TagBytes, at: u32) -> Result<Self, Fault> {
+        let b = bytes(r, at, Self::SIZE)?;
+        Ok(Self {
+            compound_nodes: block::<ModeSectionGroupsCompoundNodes>(r, &b, 0x4)?,
+        })
+    }
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct ModeSectionGroupsCompoundNodes {
+}
+
+impl Decode for ModeSectionGroupsCompoundNodes {
+    const SIZE: u32 = 0x10;
+
+    #[allow(unused_variables)]
+    fn decode(r: &dyn TagBytes, at: u32) -> Result<Self, Fault> {
+        let b = bytes(r, at, Self::SIZE)?;
+        Ok(Self {
+        })
+    }
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct ModeSections {
+    /// `+0x4`
+    pub vertex_count: u16,
+    /// `+0x6`
+    pub triangle_count: u16,
+    /// `+0x8`
+    pub part_count: u16,
+    /// `+0x18`
+    pub geometry_classification: u16,
+    /// `+0x1a`
+    pub compression_flags: u16,
+    /// `+0x30`
+    pub runtime_section_count: u32,
+    /// `+0x34`
+    pub runtime_section_data: u32,
+    /// `+0x40`
+    pub section_struct_size: u32,
+    /// `+0x44`
+    pub resource_area_size: u32,
+    /// `+0x48`
+    pub resources: Vec<ModeSectionsResources>,
+    /// `+0x50`
+    pub owner: TagRef<AnyGroup>,
+    /// `+0x54`
+    pub runtime_block_offset: i16,
+    /// `+0x56`
+    pub runtime_loaded: u8,
+    /// `+0x58`
+    pub runtime_cache_handle: u32,
+}
+
+impl Decode for ModeSections {
+    const SIZE: u32 = 0x5c;
+
+    #[allow(unused_variables)]
+    fn decode(r: &dyn TagBytes, at: u32) -> Result<Self, Fault> {
+        let b = bytes(r, at, Self::SIZE)?;
+        Ok(Self {
+            vertex_count: u16_at(&b, 0x4),
+            triangle_count: u16_at(&b, 0x6),
+            part_count: u16_at(&b, 0x8),
+            geometry_classification: u16_at(&b, 0x18),
+            compression_flags: u16_at(&b, 0x1a),
+            runtime_section_count: u32_at(&b, 0x30),
+            runtime_section_data: u32_at(&b, 0x34),
+            section_struct_size: u32_at(&b, 0x40),
+            resource_area_size: u32_at(&b, 0x44),
+            resources: block::<ModeSectionsResources>(r, &b, 0x48)?,
+            owner: TagRef::new(u32_at(&b, 0x50)),
+            runtime_block_offset: i16_at(&b, 0x54),
+            runtime_loaded: u8_at(&b, 0x56),
+            runtime_cache_handle: u32_at(&b, 0x58),
+        })
+    }
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct ModeSectionsResources {
+    /// `+0x0`
+    pub resource: BlockResource,
+}
+
+impl Decode for ModeSectionsResources {
+    const SIZE: u32 = 0x10;
+
+    #[allow(unused_variables)]
+    fn decode(r: &dyn TagBytes, at: u32) -> Result<Self, Fault> {
+        let b = bytes(r, at, Self::SIZE)?;
+        Ok(Self {
+            resource: BlockResource::decode(r, at + 0x0)?,
+        })
+    }
+}
+
+#[derive(Clone, Debug, PartialEq)]
 pub struct Obje {
     /// `+0x0`: Selects the object class dispatched by the engine.
     pub object_type: u16,
@@ -2349,6 +2757,460 @@ impl Decode for ProjMaterialResponses {
             maximum_distance: f32_at(&b, 0x4c),
             parallel_friction: f32_at(&b, 0x50),
             perpendicular_friction: f32_at(&b, 0x54),
+        })
+    }
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct Shad {
+    /// `+0x0`: Identifies the template that supplies the draw layout.
+    pub template: TagRef<StemGroup>,
+    /// `+0x8`: Names the physical material associated with this shader.
+    pub material_name: StringId,
+    /// `+0xc`
+    pub parameters: Vec<ShadParameters>,
+    /// `+0x16`: Stores the options set on this shader instance.
+    pub shader_flags: u16,
+    /// `+0x20`
+    pub postprocess: Vec<ShadPostprocess>,
+    /// `+0x2c`
+    pub bitmap_images: Vec<ShadBitmapImages>,
+    /// `+0x3c`: Selects the level-of-detail bias for this shader.
+    pub lod_bias_select: u16,
+    /// `+0x3e`
+    pub int_input_4: u16,
+    /// `+0x40`
+    pub int_input_5: u16,
+    /// `+0x44`
+    pub scalar_input: f32,
+    /// `+0x48`
+    pub vector_input: f32,
+}
+
+impl Decode for Shad {
+    const SIZE: u32 = 0x54;
+
+    #[allow(unused_variables)]
+    fn decode(r: &dyn TagBytes, at: u32) -> Result<Self, Fault> {
+        let b = bytes(r, at, Self::SIZE)?;
+        Ok(Self {
+            template: TagRef::new(u32_at(&b, 0x4)),
+            material_name: StringId(u32_at(&b, 0x8)),
+            parameters: block::<ShadParameters>(r, &b, 0xc)?,
+            shader_flags: u16_at(&b, 0x16),
+            postprocess: block::<ShadPostprocess>(r, &b, 0x20)?,
+            bitmap_images: block::<ShadBitmapImages>(r, &b, 0x2c)?,
+            lod_bias_select: u16_at(&b, 0x3c),
+            int_input_4: u16_at(&b, 0x3e),
+            int_input_5: u16_at(&b, 0x40),
+            scalar_input: f32_at(&b, 0x44),
+            vector_input: f32_at(&b, 0x48),
+        })
+    }
+}
+
+impl Record for Shad {
+    type G = ShadGroup;
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct ShadBitmapImages {
+    /// `+0x0`: Identifies the kind of resource in this prediction entry.
+    pub resource_kind: u16,
+    /// `+0x2`
+    pub image: u16,
+    /// `+0x4`
+    pub bitmap: TagRef<BitmGroup>,
+}
+
+impl Decode for ShadBitmapImages {
+    const SIZE: u32 = 0x8;
+
+    #[allow(unused_variables)]
+    fn decode(r: &dyn TagBytes, at: u32) -> Result<Self, Fault> {
+        let b = bytes(r, at, Self::SIZE)?;
+        Ok(Self {
+            resource_kind: u16_at(&b, 0x0),
+            image: u16_at(&b, 0x2),
+            bitmap: TagRef::new(u32_at(&b, 0x4)),
+        })
+    }
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct ShadParameters {
+    /// `+0x0`
+    pub base_map: TagRef<BitmGroup>,
+    /// `+0x8`
+    pub self_illum_map: TagRef<BitmGroup>,
+    /// `+0x10`
+    pub self_illum_color: [f32; 3],
+    /// `+0x1c`: Gives the lightmap emission strength.
+    pub lightmap_emission: f32,
+    /// `+0x34`
+    pub specular_map: TagRef<BitmGroup>,
+    /// `+0x3c`
+    pub specular_color: [f32; 3],
+}
+
+impl Decode for ShadParameters {
+    const SIZE: u32 = 0x50;
+
+    #[allow(unused_variables)]
+    fn decode(r: &dyn TagBytes, at: u32) -> Result<Self, Fault> {
+        let b = bytes(r, at, Self::SIZE)?;
+        Ok(Self {
+            base_map: TagRef::new(u32_at(&b, 0x4)),
+            self_illum_map: TagRef::new(u32_at(&b, 0xc)),
+            self_illum_color: std::array::from_fn(|k| f32_at(&b, 0x10 + 4 * k)),
+            lightmap_emission: f32_at(&b, 0x1c),
+            specular_map: TagRef::new(u32_at(&b, 0x38)),
+            specular_color: std::array::from_fn(|k| f32_at(&b, 0x3c + 4 * k)),
+        })
+    }
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct ShadPostprocess {
+    /// `+0x0`
+    pub template: TagRef<StemGroup>,
+    /// `+0x4`
+    pub bitmaps: Vec<ShadPostprocessBitmaps>,
+    /// `+0xc`
+    pub colors: Vec<ShadPostprocessColors>,
+    /// `+0x14`
+    pub vectors: Vec<ShadPostprocessVectors>,
+    /// `+0x1c`
+    pub lods: Vec<ShadPostprocessLods>,
+    /// `+0x24`
+    pub layers: Vec<ShadPostprocessLayers>,
+    /// `+0x2c`
+    pub passes: Vec<ShadPostprocessPasses>,
+    /// `+0x34`
+    pub implementations: Vec<ShadPostprocessImplementations>,
+    /// `+0x3c`
+    pub properties: Vec<ShadPostprocessProperties>,
+    /// `+0x44`
+    pub property_refs: Vec<ShadPostprocessPropertyRefs>,
+    /// `+0x4c`
+    pub property_ranges: Vec<ShadPostprocessPropertyRanges>,
+    /// `+0x54`
+    pub animations: Vec<ShadPostprocessAnimations>,
+    /// `+0x5c`
+    pub parameter_bitmaps: Vec<ShadPostprocessParameterBitmaps>,
+    /// `+0x64`
+    pub parameter_colors: Vec<ShadPostprocessParameterColors>,
+    /// `+0x6c`
+    pub parameter_scalars: Vec<ShadPostprocessParameterScalars>,
+}
+
+impl Decode for ShadPostprocess {
+    const SIZE: u32 = 0x7c;
+
+    #[allow(unused_variables)]
+    fn decode(r: &dyn TagBytes, at: u32) -> Result<Self, Fault> {
+        let b = bytes(r, at, Self::SIZE)?;
+        Ok(Self {
+            template: TagRef::new(u32_at(&b, 0x0)),
+            bitmaps: block::<ShadPostprocessBitmaps>(r, &b, 0x4)?,
+            colors: block::<ShadPostprocessColors>(r, &b, 0xc)?,
+            vectors: block::<ShadPostprocessVectors>(r, &b, 0x14)?,
+            lods: block::<ShadPostprocessLods>(r, &b, 0x1c)?,
+            layers: block::<ShadPostprocessLayers>(r, &b, 0x24)?,
+            passes: block::<ShadPostprocessPasses>(r, &b, 0x2c)?,
+            implementations: block::<ShadPostprocessImplementations>(r, &b, 0x34)?,
+            properties: block::<ShadPostprocessProperties>(r, &b, 0x3c)?,
+            property_refs: block::<ShadPostprocessPropertyRefs>(r, &b, 0x44)?,
+            property_ranges: block::<ShadPostprocessPropertyRanges>(r, &b, 0x4c)?,
+            animations: block::<ShadPostprocessAnimations>(r, &b, 0x54)?,
+            parameter_bitmaps: block::<ShadPostprocessParameterBitmaps>(r, &b, 0x5c)?,
+            parameter_colors: block::<ShadPostprocessParameterColors>(r, &b, 0x64)?,
+            parameter_scalars: block::<ShadPostprocessParameterScalars>(r, &b, 0x6c)?,
+        })
+    }
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct ShadPostprocessAnimations {
+    /// `+0x0`
+    pub target: u8,
+    /// `+0x3`
+    pub property_range: u8,
+}
+
+impl Decode for ShadPostprocessAnimations {
+    const SIZE: u32 = 0x4;
+
+    #[allow(unused_variables)]
+    fn decode(r: &dyn TagBytes, at: u32) -> Result<Self, Fault> {
+        let b = bytes(r, at, Self::SIZE)?;
+        Ok(Self {
+            target: u8_at(&b, 0x0),
+            property_range: u8_at(&b, 0x3),
+        })
+    }
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct ShadPostprocessBitmaps {
+    /// `+0x0`: Selects the texture bound to this bitmap slot.
+    pub bitmap: TagRef<BitmGroup>,
+    /// `+0x4`
+    pub image: i32,
+    /// `+0x8`: Adds a bias to the draw's mip selection.
+    pub lod_offset: f32,
+}
+
+impl Decode for ShadPostprocessBitmaps {
+    const SIZE: u32 = 0xc;
+
+    #[allow(unused_variables)]
+    fn decode(r: &dyn TagBytes, at: u32) -> Result<Self, Fault> {
+        let b = bytes(r, at, Self::SIZE)?;
+        Ok(Self {
+            bitmap: TagRef::new(u32_at(&b, 0x0)),
+            image: i32_at(&b, 0x4),
+            lod_offset: f32_at(&b, 0x8),
+        })
+    }
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct ShadPostprocessColors {
+    /// `+0x0`
+    pub color: u32,
+}
+
+impl Decode for ShadPostprocessColors {
+    const SIZE: u32 = 0x4;
+
+    #[allow(unused_variables)]
+    fn decode(r: &dyn TagBytes, at: u32) -> Result<Self, Fault> {
+        let b = bytes(r, at, Self::SIZE)?;
+        Ok(Self {
+            color: u32_at(&b, 0x0),
+        })
+    }
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct ShadPostprocessImplementations {
+    /// `+0x0`
+    pub bitmap_animations: u16,
+    /// `+0x2`
+    pub render_state_animations: u16,
+    /// `+0x4`
+    pub stage_state_animations: u16,
+    /// `+0x6`
+    pub pixel_constant_animations: u16,
+    /// `+0x8`
+    pub vertex_constant_animations: u16,
+}
+
+impl Decode for ShadPostprocessImplementations {
+    const SIZE: u32 = 0xa;
+
+    #[allow(unused_variables)]
+    fn decode(r: &dyn TagBytes, at: u32) -> Result<Self, Fault> {
+        let b = bytes(r, at, Self::SIZE)?;
+        Ok(Self {
+            bitmap_animations: u16_at(&b, 0x0),
+            render_state_animations: u16_at(&b, 0x2),
+            stage_state_animations: u16_at(&b, 0x4),
+            pixel_constant_animations: u16_at(&b, 0x6),
+            vertex_constant_animations: u16_at(&b, 0x8),
+        })
+    }
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct ShadPostprocessLayers {
+    /// `+0x0`
+    pub passes: u16,
+}
+
+impl Decode for ShadPostprocessLayers {
+    const SIZE: u32 = 0x2;
+
+    #[allow(unused_variables)]
+    fn decode(r: &dyn TagBytes, at: u32) -> Result<Self, Fault> {
+        let b = bytes(r, at, Self::SIZE)?;
+        Ok(Self {
+            passes: u16_at(&b, 0x0),
+        })
+    }
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct ShadPostprocessLods {
+    /// `+0x0`
+    pub layer_mask: u32,
+    /// `+0x4`
+    pub layers: u16,
+}
+
+impl Decode for ShadPostprocessLods {
+    const SIZE: u32 = 0x6;
+
+    #[allow(unused_variables)]
+    fn decode(r: &dyn TagBytes, at: u32) -> Result<Self, Fault> {
+        let b = bytes(r, at, Self::SIZE)?;
+        Ok(Self {
+            layer_mask: u32_at(&b, 0x0),
+            layers: u16_at(&b, 0x4),
+        })
+    }
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct ShadPostprocessParameterBitmaps {
+    /// `+0x0`
+    pub bitmap_index: i16,
+}
+
+impl Decode for ShadPostprocessParameterBitmaps {
+    const SIZE: u32 = 0x4;
+
+    #[allow(unused_variables)]
+    fn decode(r: &dyn TagBytes, at: u32) -> Result<Self, Fault> {
+        let b = bytes(r, at, Self::SIZE)?;
+        Ok(Self {
+            bitmap_index: i16_at(&b, 0x0),
+        })
+    }
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct ShadPostprocessParameterColors {
+    /// `+0x0`
+    pub color: [f32; 3],
+}
+
+impl Decode for ShadPostprocessParameterColors {
+    const SIZE: u32 = 0xc;
+
+    #[allow(unused_variables)]
+    fn decode(r: &dyn TagBytes, at: u32) -> Result<Self, Fault> {
+        let b = bytes(r, at, Self::SIZE)?;
+        Ok(Self {
+            color: std::array::from_fn(|k| f32_at(&b, 0x0 + 4 * k)),
+        })
+    }
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct ShadPostprocessParameterScalars {
+    /// `+0x0`
+    pub value: f32,
+}
+
+impl Decode for ShadPostprocessParameterScalars {
+    const SIZE: u32 = 0x4;
+
+    #[allow(unused_variables)]
+    fn decode(r: &dyn TagBytes, at: u32) -> Result<Self, Fault> {
+        let b = bytes(r, at, Self::SIZE)?;
+        Ok(Self {
+            value: f32_at(&b, 0x0),
+        })
+    }
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct ShadPostprocessPasses {
+    /// `+0x0`
+    pub implementations: u16,
+}
+
+impl Decode for ShadPostprocessPasses {
+    const SIZE: u32 = 0x2;
+
+    #[allow(unused_variables)]
+    fn decode(r: &dyn TagBytes, at: u32) -> Result<Self, Fault> {
+        let b = bytes(r, at, Self::SIZE)?;
+        Ok(Self {
+            implementations: u16_at(&b, 0x0),
+        })
+    }
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct ShadPostprocessProperties {
+    /// `+0x0`
+    pub input: StringId,
+    /// `+0x4`
+    pub input_a: StringId,
+    /// `+0x8`
+    pub input_b: f32,
+}
+
+impl Decode for ShadPostprocessProperties {
+    const SIZE: u32 = 0x14;
+
+    #[allow(unused_variables)]
+    fn decode(r: &dyn TagBytes, at: u32) -> Result<Self, Fault> {
+        let b = bytes(r, at, Self::SIZE)?;
+        Ok(Self {
+            input: StringId(u32_at(&b, 0x0)),
+            input_a: StringId(u32_at(&b, 0x4)),
+            input_b: f32_at(&b, 0x8),
+        })
+    }
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct ShadPostprocessPropertyRanges {
+    /// `+0x0`
+    pub property_refs: u16,
+}
+
+impl Decode for ShadPostprocessPropertyRanges {
+    const SIZE: u32 = 0x2;
+
+    #[allow(unused_variables)]
+    fn decode(r: &dyn TagBytes, at: u32) -> Result<Self, Fault> {
+        let b = bytes(r, at, Self::SIZE)?;
+        Ok(Self {
+            property_refs: u16_at(&b, 0x0),
+        })
+    }
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct ShadPostprocessPropertyRefs {
+    /// `+0x0`
+    pub property: i16,
+    /// `+0x2`
+    pub component: i16,
+}
+
+impl Decode for ShadPostprocessPropertyRefs {
+    const SIZE: u32 = 0x4;
+
+    #[allow(unused_variables)]
+    fn decode(r: &dyn TagBytes, at: u32) -> Result<Self, Fault> {
+        let b = bytes(r, at, Self::SIZE)?;
+        Ok(Self {
+            property: i16_at(&b, 0x0),
+            component: i16_at(&b, 0x2),
+        })
+    }
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct ShadPostprocessVectors {
+    /// `+0x0`
+    pub vector: [f32; 4],
+}
+
+impl Decode for ShadPostprocessVectors {
+    const SIZE: u32 = 0x10;
+
+    #[allow(unused_variables)]
+    fn decode(r: &dyn TagBytes, at: u32) -> Result<Self, Fault> {
+        let b = bytes(r, at, Self::SIZE)?;
+        Ok(Self {
+            vector: std::array::from_fn(|k| f32_at(&b, 0x0 + 4 * k)),
         })
     }
 }
@@ -4266,6 +5128,12 @@ pub fn decode_any(
     }
     if group == <<Jpt as Record>::G as Group>::FOURCC {
         return Some(Jpt::decode(r, at).map(|x| (TypeId::of::<Jpt>(), Arc::new(x) as Arc<dyn Any + Send + Sync>)));
+    }
+    if group == <<Mode as Record>::G as Group>::FOURCC {
+        return Some(Mode::decode(r, at).map(|x| (TypeId::of::<Mode>(), Arc::new(x) as Arc<dyn Any + Send + Sync>)));
+    }
+    if group == <<Shad as Record>::G as Group>::FOURCC {
+        return Some(Shad::decode(r, at).map(|x| (TypeId::of::<Shad>(), Arc::new(x) as Arc<dyn Any + Send + Sync>)));
     }
     None
 }

@@ -14,7 +14,7 @@
 //!   lie within [`JOIN`] of each other ([`regions`]): a region is where
 //!   the glow is, its area the triangles'.
 //! - **Colour.** Per region: its material's colour times the map's mean
-//!   times `scalar_1c` when set, times the `glow.lights.scale` param, held
+//!   times `lightmap_emission` when set, times the `glow.lights.scale` param, held
 //!   at a brightest channel of [`MAX_COLOUR`] with its hue.
 //! - **Where and how far.** At the region's centre on its node's pose.
 //!   Strength is the colour's luminance times the region's area, and the
@@ -35,17 +35,12 @@ use std::collections::{HashMap, HashSet};
 use std::sync::Mutex;
 
 use frame_scene::{FrameScene, Light, NodeMatrix, View};
+use guest_layout::Datum;
 use guest_layout::datum::DatumArray;
 use guest_layout::memory::GuestMemory;
+use sim_tags::generated::{Mode, Shad, ShadParameters};
 
-/// The render model's materials block (`mode +0x60`): count, then address.
-pub const MODEL_MATERIALS: u32 = 0x60;
-/// One material's bytes, and its shader datum (the `shad` tagref's datum).
-pub const MATERIAL_BYTES: u32 = 0x20;
-pub const MATERIAL_SHADER: u32 = 0x0c;
-/// The shader's parameter block (`shad +0x0c`): count, then address.
-pub const SHADER_PARAMETERS: u32 = 0x0c;
-/// The parameter element's bytes the glow reads: through `scalar_1c`.
+/// The parameter element's bytes the glow reads: through `lightmap_emission`.
 pub const PARAMETER_BYTES: usize = 0x20;
 /// A model with more materials than this is not read.
 pub const MAX_MATERIALS: u32 = 512;
@@ -83,11 +78,24 @@ pub struct GlowMaterial {
     /// The self-illumination map's bitmap datum.
     pub self_illum_map: u32,
     pub colour: [f32; 3],
-    /// `scalar_1c`, the lightmap emission strength; 0 when unset.
+    /// `lightmap_emission`, the lightmap emission strength; 0 when unset.
     pub power: f32,
 }
 
 impl GlowMaterial {
+    /// The material of shader `shader` from its first parameter, when it
+    /// glows (the self-illumination map and colour above zero, as
+    /// [`Self::decode`] reads them from the bytes).
+    pub fn from_parameter(shader: u32, p: &ShadParameters) -> Option<Self> {
+        let finite = |x: f32| if x.is_finite() { x } else { 0.0 };
+        let map = Some(p.self_illum_map.datum).filter(|&d| d != u32::MAX && d != 0)?;
+        let colour = p.self_illum_color.map(finite);
+        if !colour.iter().any(|&c| c > 0.0) {
+            return None;
+        }
+        Some(Self { shader, self_illum_map: map, colour: colour.map(|c| c.max(0.0)), power: finite(p.lightmap_emission).max(0.0) })
+    }
+
     /// The material of shader `shader` from its parameter element, when it
     /// glows: a self-illumination map and a colour above zero.
     pub fn decode(shader: u32, element: &[u8]) -> Option<Self> {
@@ -458,40 +466,23 @@ pub fn lit_owners(mem: &dyn GuestMemory) -> HashSet<u32> {
     out
 }
 
-/// A tag block's elements' addresses: count at `field`, address after it.
-fn block(mem: &dyn GuestMemory, tag: u32, field: u32, stride: u32, max: u32) -> Option<Vec<u32>> {
-    let count = mem.u32(tag.checked_add(field)?).ok()?;
-    if count > max {
-        return None;
-    }
-    let at = mem.u32(tag.checked_add(field + 4)?).ok()?;
-    if count > 0 && at == 0 {
-        return None;
-    }
-    (0..count).map(|i| at.checked_add(i * stride)).collect()
-}
-
-/// Render model `model`'s materials, read from the tags in guest memory;
-/// `None` when the tag does not read.
+/// Render model `model`'s materials, read through the typed store
+/// (`sim_tags::generated::Mode`, `Shad`); `None` when the tag does not read.
 pub fn read_model(mem: &dyn GuestMemory, model: u32) -> Option<ModelMaterials> {
-    let tag = scene_extract::hud::tag_data(mem, model)?;
-    let materials = block(mem, tag, MODEL_MATERIALS, MATERIAL_BYTES, MAX_MATERIALS)?;
-    let mut out = ModelMaterials { count: materials.len() as u32, glowing: Vec::new() };
+    let mode = sim_bridge::tag_store::record_in::<Mode>(mem, Datum(model))?;
+    if mode.materials.len() as u32 > MAX_MATERIALS {
+        return None;
+    }
+    let mut out = ModelMaterials { count: mode.materials.len() as u32, glowing: Vec::new() };
     let mut seen = HashSet::new();
-    for at in materials {
-        let shader = mem.u32(at + MATERIAL_SHADER).ok()?;
+    for material in &mode.materials {
+        let shader = material.shader.datum;
         if shader == u32::MAX || !seen.insert(shader) {
             continue;
         }
-        let Some(shad) = scene_extract::hud::tag_data(mem, shader) else { continue };
-        let Some(first) = block(mem, shad, SHADER_PARAMETERS, 0x50, 64).and_then(|e| e.first().copied()) else {
-            continue;
-        };
-        let mut element = [0u8; PARAMETER_BYTES];
-        if mem.read(first, &mut element).is_err() {
-            continue;
-        }
-        if let Some(g) = GlowMaterial::decode(shader, &element) {
+        let Some(shad) = sim_bridge::tag_store::record_in::<Shad>(mem, Datum(shader)) else { continue };
+        let Some(first) = shad.parameters.first() else { continue };
+        if let Some(g) = GlowMaterial::from_parameter(shader, first) {
             out.glowing.push(g);
         }
     }

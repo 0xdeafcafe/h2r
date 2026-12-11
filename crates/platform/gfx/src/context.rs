@@ -68,6 +68,14 @@ impl GfxContext {
         // Apple silicon offers 31 and current Vulkan GPUs, Quest's included,
         // 24 or more; 16 is asked for where the adapter has it.
         let max_storage_buffers_per_shader_stage = adapter.limits().max_storage_buffers_per_shader_stage.min(16).max(8);
+        // Textures a stage may sample: a Halo 3 terrain's fragment stage
+        // samples 17 (four layers' base, detail and bump, the blend map, the
+        // probe array, the environment cube and the two shadow maps:
+        // `h3_render::world`), past wgpu's default 16. Apple silicon offers
+        // 128 and Quest's Vulkan driver more than 32; 32 is asked for where
+        // the adapter has it.
+        let max_sampled_textures_per_shader_stage =
+            adapter.limits().max_sampled_textures_per_shader_stage.min(32).max(16);
         // Lamp shadows' depth array (native_render::local_shadows, 512 faces).
         let max_texture_array_layers = adapter.limits().max_texture_array_layers.min(2048).max(256);
         // The largest buffer and storage binding: the light bake's paths
@@ -86,6 +94,7 @@ impl GfxContext {
                 required_limits: wgpu::Limits {
                     max_multiview_view_count,
                     max_storage_buffers_per_shader_stage,
+                    max_sampled_textures_per_shader_stage,
                     max_texture_array_layers,
                     max_storage_buffer_binding_size,
                     max_buffer_size,

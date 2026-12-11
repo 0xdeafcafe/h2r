@@ -268,6 +268,20 @@ pub fn map_frame(
     }
 }
 
+/// The object function values a material's colour functions follow
+/// ([`h3_tags::shader::ColourFn::input`]), each in [`METER_STEPS`], from the
+/// object's weapon `functions`: none for a colour that follows the clock, an
+/// object function the renderer has no value for, or an object that gives
+/// none (the function then reads 0).
+pub fn colour_inputs(shader: &h3_tags::shader::Halo3Shader, functions: &frame_scene::FunctionValues) -> [Option<u8>; 3] {
+    std::array::from_fn(|k| {
+        let f = shader.colour_fns[k]?;
+        let name = function_of(h3_tags::shader::FrameInput::from_code(f.input)?)?;
+        let value = functions.get(name)?;
+        Some((value.clamp(0.0, 1.0) * f32::from(METER_STEPS)).round() as u8)
+    })
+}
+
 /// The viewer's heading in turns from the world's +x axis, from the view
 /// block's clip-w row (`c[3]`, whose xyz is the view's forward times a
 /// scale; `program::game_view_block`); `None` for a view with none.
@@ -382,7 +396,7 @@ struct Resident {
 /// made with when its material reads them ([`world::reads_change_colours`]),
 /// and its self-illumination map's frame when the draw picks it
 /// ([`map_frame`]).
-type GroupKey = (map::TagId, Option<[u32; 12]>, Option<u32>, Option<u8>);
+type GroupKey = (map::TagId, Option<[u32; 12]>, Option<u32>, Option<u8>, [Option<u8>; 3]);
 
 /// The most material groups kept before they are made again: each
 /// object's change colours make their own group of a material that reads
@@ -596,8 +610,9 @@ impl H3Objects {
     /// group whatever the object's. A self-illumination map whose frame
     /// the draw picks (`frame`, [`map_frame`]) reads that image of its
     /// bitmap ([`h3_tags::shader::frame_key`]), or image 0 when the pack
-    /// lacks it.
-    fn material(&mut self, queue: &wgpu::Queue, look: &H3Look, level: Option<&Level>, colours: &ChangeColours, frame: (Option<u32>, Option<u8>)) -> wgpu::BindGroup {
+    /// lacks it. A colour function of an object function reads the draw's
+    /// value of it (`inputs`, [`colour_inputs`]): one group each value.
+    fn material(&mut self, queue: &wgpu::Queue, look: &H3Look, level: Option<&Level>, colours: &ChangeColours, frame: (Option<u32>, Option<u8>), inputs: [Option<u8>; 3]) -> wgpu::BindGroup {
         let generation = level.map_or(0, |l| l.generation);
         // The groups are made again with the level or past the cap; the
         // maps are the level's and stay ([`Level::maps`]).
@@ -606,7 +621,7 @@ impl H3Objects {
             self.groups.clear();
             self.lives.clear();
         }
-        let key = (look.tag, world::reads_change_colours(&look.shader).then(|| colour_bits(colours)), frame.0, frame.1);
+        let key = (look.tag, world::reads_change_colours(&look.shader).then(|| colour_bits(colours)), frame.0, frame.1, inputs);
         if let Some(g) = self.groups.get(&key) {
             return g.clone();
         }
@@ -626,7 +641,7 @@ impl H3Objects {
         let (group, live) = world::batch_group(&self.device, queue, &self.layouts, &self.defaults, &shader, &self.unread, maps, &mut image, |curves, bumps| {
             object_uniform(&shader, curves, bumps, colours)
         });
-        self.lives.extend(live);
+        self.lives.extend(live.map(|l| l.with_inputs(inputs, METER_STEPS)));
         self.groups.insert(key, group.clone());
         group
     }
@@ -718,7 +733,7 @@ impl H3Objects {
                 n
             };
             let picked = map_frame(&look.shader, &d.functions, heading, frames_of);
-            let material = self.material(queue, &look, level, &d.change_colours, picked);
+            let material = self.material(queue, &look, level, &d.change_colours, picked, colour_inputs(&look.shader, &d.functions));
             let atmosphere = atmosphere_of(&look.shader, sky, level.map_or(world::LevelFog::Halo2, |l| l.fog));
             let packed = super::draw_slots::pack(&d.palette, &d.probe, &atmosphere, align, &mut self.blob);
             if packed.truncated {

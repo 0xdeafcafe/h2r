@@ -370,7 +370,7 @@ fn f32_le(b: &[u8], at: usize) -> f32 {
 fn a_beam_becomes_a_contrail_of_two_points() {
     let bitmap = TagKey::new(FourCC(*b"bitm"), "halo3\\fx\\contrails\\_bitmaps\\beam");
     let physics = TagKey::new(FourCC(*b"pphy"), "halo3\\fx\\beam_point_physics");
-    let pic = ContrailPicture { bitmap: Some(&bitmap), physics: &physics, colour: [1.0, 0.2, 0.0], blend: 7, lifetime: 0.45 };
+    let pic = ContrailPicture { bitmap: Some(&bitmap), physics: &physics, colour: [1.0, 0.2, 0.0], blend: 7, lifetime: 0.45, rate: BEAM_POINT_RATE };
     let c = contrail(&beam(), &pic).unwrap();
     let b = &c.root.bytes;
     assert_eq!(b.len(), 0xf0);
@@ -439,4 +439,65 @@ fn beam_blends_map_to_halo_2_s_and_the_approximate_are_named() {
     let (code, why) = contrail_blend("inv_alpha_blend");
     assert_eq!(code, 0);
     assert!(why.is_some());
+}
+
+/// A contrail system of one element whose functions are `(name, bytes)`.
+fn invented_contrail(fns: &[(&str, &[u8])]) -> Struct {
+    let g = h3_map::def::group(FourCc::new("cntl").unwrap()).expect("a Halo 3 cntl definition");
+    let ed = child(&g.root, "contrail_system");
+    let mut mem = Mem::default();
+    let mut root = vec![0u8; g.root.size as usize];
+    block(&mut root, &g.root, "contrail_system", 1, 0x4000_1000);
+    let mut el = vec![0u8; ed.size as usize];
+    for (i, (name, bytes)) in fns.iter().enumerate() {
+        let o = at(ed, &format!("{name}_function"));
+        let addr = 0x4000_8000 + 0x100 * i as u32;
+        put32(&mut el, o, bytes.len() as u32);
+        put32(&mut el, o + 0xc, addr);
+        mem.0.insert(addr, bytes.to_vec());
+    }
+    mem.0.insert(0x4000_1000, el);
+    mem.0.insert(ROOT, root);
+    read_root(&mut mem, H3Id::new(0, 0), ROOT, g).unwrap().root
+}
+
+fn function_bytes(head: [u8; 4], a: f32, b: f32) -> Vec<u8> {
+    let mut v = head.to_vec();
+    v.extend_from_slice(&a.to_be_bytes());
+    v.extend_from_slice(&b.to_be_bytes());
+    v.resize(0x20, 0);
+    v
+}
+
+/// A contrail system's functions read as the battle rifle's contrail does
+/// (150 profiles a second, 0.15 s lifespan, a size from 0.01 to 0.005, the
+/// colour's first word orange): the greater outputs, the first colour.
+#[test]
+fn a_contrail_system_reads_its_rate_lifespan_size_and_colour() {
+    let mut colour = vec![0x01, 0x34, 0x01, 0x00, 0x00, 0xea, 0x96, 0x32];
+    colour.resize(0x20, 0);
+    let s = invented_contrail(&[
+        ("emission_rate", &function_bytes([1, 0x34, 0, 0], 150.0, 150.0)),
+        ("profile_lifespan", &function_bytes([1, 0x34, 0, 0], 0.15, 0.15)),
+        ("profile_size", &function_bytes([1, 0x35, 0, 0], 0.01, 0.005)),
+        ("profile_color", &colour),
+    ]);
+    let c = read_contrail_system(&s.block("contrail_system").unwrap()[0]);
+    assert_eq!(c.rate, 150.0);
+    assert_eq!(c.lifespan, 0.15);
+    assert_eq!(c.look.thickness, [0.005, 0.01]);
+    assert_eq!(c.look.colour, Some([f32::from(0xea_u8) / 255.0, f32::from(0x96_u8) / 255.0, f32::from(0x32_u8) / 255.0]));
+    // No emission rate reads as the default; a lifespan under a tick is one tick.
+    let bare = read_contrail_system(&invented_contrail(&[]).block("contrail_system").unwrap()[0]);
+    assert_eq!(bare.rate, CONTRAIL_RATE);
+    assert_eq!(bare.lifespan, h1_objects::particles::TICK);
+}
+
+/// A contrail system's rate is the contrail's own point rate.
+#[test]
+fn a_contrail_systems_rate_is_the_contrails_point_rate() {
+    let physics = TagKey::new(FourCC(*b"pphy"), "halo3\\fx\\beam_point_physics");
+    let pic = ContrailPicture { bitmap: None, physics: &physics, colour: [1.0; 3], blend: 3, lifetime: 0.15, rate: 150.0 };
+    let c = contrail(&beam(), &pic).unwrap();
+    assert_eq!(f32_le(&c.root.bytes, 0x4), 150.0);
 }
