@@ -2568,7 +2568,11 @@ impl<'a> Converter<'a> {
         let mut pixels = Vec::with_capacity(bm.images.len());
         for (i, img) in bm.images.iter().enumerate() {
             let mut px = bm.pixels(self.h1, i).map_err(|e| fail(self, format!("image {i}: {e}")))?.to_vec();
-            if crate::h1hud::clear_meter_colour(img.format, &mut px).is_none() {
+            // A8Y8 goes through linear A8R8G8B8 too: its partly covered
+            // texels need their green cut (`h1hud::soften_meter_edges`).
+            let direct = !matches!(img.format, h1_map::bitmap::PixelFormat::A8Y8)
+                && crate::h1hud::clear_meter_colour(img.format, &mut px).is_some();
+            if !direct {
                 let (argb, mut out) = crate::h1hud::alpha_scaled_argb(img, &px, 0xff)
                     .map_err(|e| fail(self, format!("image {i}: {e:?}")))?;
                 crate::h1hud::clear_meter_colour(argb.format, &mut out)
@@ -2576,6 +2580,8 @@ impl<'a> Converter<'a> {
                 cleared.images[i] = argb;
                 px = out;
             }
+            crate::h1hud::soften_meter_edges(cleared.images[i].format, &mut px)
+                .ok_or_else(|| fail(self, format!("image {i}: no edge to soften")))?;
             pixels.push(px);
         }
         let (conv, _) = h1_assets::bitmaps::convert::convert_with(&cleared, |i| Ok(std::mem::take(&mut pixels[i])))

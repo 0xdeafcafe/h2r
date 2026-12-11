@@ -170,7 +170,7 @@ The disc test checks the two rectangles equal for every element of every unit HU
 
 The cyborg's shield meter sprite (122 x 31) and health meter (88 x 14) overlap as rectangles in Halo 1 too, but no texel shows in both (V). Halo 2's legacy meter shader shows more: its alpha is the texel's alpha plus, on the filled side, its green (`h1hud::legacy_meter_alpha`; V: `ammo_meter`'s combiners). Halo 1's A8Y8 meter sprites carry a luminance ramp under the clear parts, so with both meters full 849 texels would show both (297 on `cyborg_mp`).
 
-Each meter gets its own copy, `<bitmap>_meter`, with every clear texel's colour made black (`h1hud::clear_meter_colour`; other formats decode to linear A8R8G8B8 first). Visible texels are unchanged, so the copy shows exactly Halo 1's. Weapon meters get the same copy.
+Each meter gets its own copy, `<bitmap>_meter`, with every clear texel's colour made black (`h1hud::clear_meter_colour`; other formats decode to linear A8R8G8B8 first). A8Y8 sprites are rewritten as linear A8R8G8B8, and the green of every partly covered texel (alpha 1 to 254) is cut to 0 (`h1hud::soften_meter_edges`): the shader adds green to alpha and saturates, which made an anti-aliased edge opaque (the ammo bullets drew stair-stepped). Opaque texels are unchanged, and the alpha Halo 1 shows is the sprite's own. Weapon meters get the same copy.
 
 ## The HUD globals (`hudg`): not converted
 
