@@ -64,6 +64,7 @@ mod fonts;
 mod films;
 mod docs;
 mod content;
+mod imports;
 mod disc;
 mod forge_variants;
 mod live_account;
@@ -1162,8 +1163,8 @@ pub const METHODS: &[MethodDef] = &[
     ),
     def(
         m::VIEW_LIGHTING,
-        "Read the World's Lighting mode, or set it, for the window and snapshots. mode: game (the game's picture), or a debug look of the game's renderer: flat (no lightmap), lightmap (the lightmap on white), collision (flat at a third). It applies to whichever picture shows (Studio's own drawing outside Play, the game's in Play). A view param is INVALID_PARAMS. Neither the drawing nor the picture runs the simulation: Play does",
-        r#"{"mode?":"game|flat|lightmap|collision"}"#,
+        "Read the World's Lighting mode, or set it, for the window and snapshots. mode: game (the game's picture), or a debug look of the game's renderer: flat (no lightmap), lightmap (the lightmap on white), lightmap_density (texel density: lightmap texels a world unit as a colour ramp), collision (flat at a third). It applies to whichever picture shows (Studio's own drawing outside Play, the game's in Play). A view param is INVALID_PARAMS. Neither the drawing nor the picture runs the simulation: Play does",
+        r#"{"mode?":"game|flat|lightmap|lightmap_density|collision"}"#,
         r#"{"mode":"string","modes":"[string]","debug_modes":"[string]"}"#,
         r#"{"mode":"flat"}"#,
     ),

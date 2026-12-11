@@ -663,6 +663,7 @@ Reading and converting Halo 1 data:
 - [editor-guide-troubleshooting.md](apps/studio/guide/editor-guide-troubleshooting.md): editor guide, section 12: troubleshooting
 - [editor.md](apps/studio/editor.md): the editor for developers (`crates/apps/studio`, Dear ImGui + wgpu): window, the tools, Halo 1 maps and converting, the playlist format rules, code layout, scripted headless screenshots (`--do`, `--crop`, `--callout`), viewport gaps
 - [editor-scenario.md](apps/studio/editor-scenario.md): the editor for developers, Scenario: the Maps list, packages, Halo 1 maps, the Map Pack, what the viewport shows
+- [imports.md](apps/studio/imports.md): Content > Imports: Halo 1 and Halo 3 maps by conversion state (converted, converting, failed, stale), their gaps, errors and log, Convert, Convert again and Open; `imports.*`
 - [home.md](apps/studio/home.md): Studio Home: the Maps page's disc folder sections by game (`h2 ark`'s scan), Install and Update as a console job, opening a source's map
 - [loading.md](apps/studio/loading.md): the editor for developers, loading levels on a worker thread: progress, supersede and cancel, agent calls held until the level lands, the deferred start
 - [editor-play.md](apps/studio/editor-play.md): the editor for developers, play and pair, start mode and playlists

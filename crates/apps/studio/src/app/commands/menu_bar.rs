@@ -98,6 +98,7 @@ pub(crate) const BAR_ITEMS: &[BarItem] = {
         bar("tags", "Content", i::TREE, "Tags", "Browse every tag in the store, across all maps"),
         bar("map-tags", "Content", i::LAYERS, "Scenario tags", "The open level's tags and what uses each one"),
         bar("lightmaps", "Content", i::SPARKLES, "Generate lightmaps...", "Bake lightmaps for maps, one after another"),
+        bar("imports", "Content", i::PACKAGE, "Imports...", "Halo 1 and 3 conversions: state, failures and gaps"),
         bar("bake-lightmaps", "Content", i::SPARKLES, "Bake lightmaps", "Bake the open level's lightmaps and show them at once"),
         bar("sky", "Content", i::SPARKLES, "Sky", "Turn the level's own skybox on in 3D and move its bodies"),
         bar("water", "Content", i::PALETTE, "Water", "Drag out a water surface on the block-out map"),

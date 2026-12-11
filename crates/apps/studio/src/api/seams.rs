@@ -134,6 +134,8 @@ pub fn register(api: &mut Api) {
     api.register(Box::new(super::jobs::JobApi));
     // Home's content: the disc folder's sources and their installs.
     api.register(Box::new(super::content::ContentApi));
+    // The Imports view: Halo 1 and Halo 3 conversions, gaps and logs.
+    api.register(Box::new(super::imports::ImportsApi));
     // The Links column, the Library, the Live lens and the Timeline (read-only).
     api.register(Box::new(super::bench::Bench));
     // What fills the Tags home beside the tree: Continue, a folder's gallery.

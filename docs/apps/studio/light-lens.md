@@ -497,6 +497,22 @@ paired game `lighting.reload` as **Bake** does. The background bake
 starts no piece while the queue has work, and a queue waits for a
 background piece that is running.
 
+## Lightmaps
+
+The **Lightmaps** group of the Bake section is where the level's lightmaps
+are read at a glance (`ui/light_bake.rs`, `app/lightmap_status.rs`):
+
+| Row | Shows |
+|---|---|
+| Shading | the World's look, one segmented row: Game, Flat, Lightmap only, Texel density, Collision (the View menu's Shading; `view.lighting`). Texel density is the renderer's `lightmap_density` ramp, 1/4 to 16 lightmap texels a world unit, with the texel grid near the camera |
+| BSP rows | each BSP with a bundle on disk: its size, when it was baked (the bundle file's time, so an earlier session's or the CLI's bake shows) and `live bounce` when the `.h2lb` sits beside it; the tooltip names the bundle, its state hash and the older bundles of other states in the folder |
+| Out of date | a recipe save since the last bake: `rebake_needed` |
+
+**Bake** above it is the rebake: it bakes again whatever is on disk, and a
+BSP whose bundle is up to date is kept (`kept` in the result). The bake's
+progress, the background bake's phase and the last result show above this
+group; `lighting.lightmaps` answers all of them and the shadings in one call.
+
 ## Bake in the background
 
 The level's lighting bakes as edits settle, and the foot line says where it
