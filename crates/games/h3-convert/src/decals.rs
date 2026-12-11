@@ -62,7 +62,6 @@ pub const DECAL: &[(&str, &[&str])] = &[
 
 /// What [`Family::Decal`] does not draw of the decals it covers.
 pub const DECAL_LOSSES: &[&str] = &[
-    "specular=modulate (the decal's alpha on the surface's specular): no specular is drawn",
     "render_pass: pre_lighting decals are lit by the surface's light and blended after it, not blended into the albedo before it",
 ];
 
@@ -190,6 +189,7 @@ pub fn stored<R: Read + Seek>(m: &mut H3Map<R>, id: TagId, chart: Chart) -> std:
         .iter()
         .copied()
         .chain(approximations(&s.method.picks))
+        .chain(shader::value_approximations(&s.method.params))
         .map(str::to_owned)
         .chain(s.lost)
         .collect();

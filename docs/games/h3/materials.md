@@ -130,7 +130,7 @@ A water look's maps join the pack too: its two arrays and its cube with their sq
 
 ## The standard family
 
-Picks drawn (`h3_convert::shader::STANDARD`): `albedo=default`, `constant_color`, `two_detail`, `color_mask`, `two_change_color`, `four_change_color`, `detail_blend`, `two_detail_overlay`, `two_detail_black_point` or `three_detail_blend`, `bump_mapping=standard`, `off` or `detail`, `alpha_test=none`, `simple` or `multiply_map`, `self_illumination=off`, `simple`, `illum_detail`, `self_illum_times_diffuse`, `plasma` or `3_channel_self_illum`, `blend_mode=opaque`, `additive`, `multiply`, `alpha_blend`, `double_multiply` or `pre_multiplied_alpha` ("Blend modes"), `parallax=off`, `simple` or `interpolated`; any `specular_mask`, `material_model`, `environment_mapping`. `bump_mapping=detail` draws its `bump_map` alone and parallax draws flat (`APPROXIMATED`, named in the import's losses). It covers the commonest set (27 level materials), the other level sets with these picks, and every Spartan and Elite material on Riverworld. An object material no family covers is named in the import's errors with the pick that refuses it (`h3_convert::model::read`).
+Picks drawn (`h3_convert::shader::STANDARD`): `albedo=default`, `constant_color`, `two_detail`, `color_mask`, `two_change_color`, `four_change_color`, `detail_blend`, `two_detail_overlay`, `two_detail_black_point` or `three_detail_blend`, `bump_mapping=standard`, `off` or `detail`, `alpha_test=none`, `simple` or `multiply_map`, `self_illumination=off`, `simple`, `illum_detail`, `self_illum_times_diffuse`, `plasma` or `3_channel_self_illum`, `blend_mode=opaque`, `additive`, `multiply`, `alpha_blend`, `double_multiply` or `pre_multiplied_alpha` ("Blend modes"), `parallax=off`, `simple` or `interpolated`; any `specular_mask`, `material_model`, `environment_mapping`. `bump_mapping=detail` and `parallax` are drawn ("Detail bump and parallax"). It covers the commonest set (27 level materials), the other level sets with these picks, and every Spartan and Elite material on Riverworld. An object material no family covers is named in the import's errors with the pick that refuses it (`h3_convert::model::read`).
 
 One forward pass a material (`h3_render::STANDARD`, CPU reference `h3::reference::shade`):
 
@@ -219,7 +219,7 @@ out  += glow * g_alt_exposure.x                                                 
 | `simple_with_alpha_mask` | `self_illum_map` | `self_illum_color`, `self_illum_intensity` | the `simple` glow times the map's alpha and the colour's alpha (`mul r1, tex, c235`, `mulsc c99.x, r1.w`); the assault rifle's `compass` and `display`, `batch.illum.z` 6 |
 | `meter` | `meter_map` (layer 1's base slot, read raw) | `meter_color_on`, `meter_color_off`, `meter_value` | no lighting: `(tex.r >= 0.5) * (meter_value >= tex.a ? on : off) * g_alt_exposure.x` (`sge`, `sge`, `cndgt` of static_per_pixel); the Covenant weapons' gauges (`plasma_rifle_gauge`, `carbine_display`, `carbine_switch`, `plasma_pistol_display`), `illum.z` 7 |
 
-Their colour functions are drawn at their first values and named in the import's losses (`APPROXIMATED`); a meter's colour overlays, value and the compass's image follow the object and the view ("Meters", "Map frames"). The maps' scrolling and the intensity move ("Animated parameters"). A plasma with `albedo=two_detail_overlay` or `three_detail_blend` is refused (`family`): both want the third map's slot. The halogram also draws `edge_fade=none`.
+Their colours move by their functions ("Colour functions"); a meter's colour overlays, value and the compass's image follow the object and the view ("Meters", "Map frames"). The maps' scrolling and the intensity move ("Animated parameters"). A plasma with `albedo=two_detail_overlay` or `three_detail_blend` is refused (`family`): both want the third map's slot. The halogram also draws `edge_fade=none`.
 
 ### Animated parameters
 
@@ -231,7 +231,53 @@ map k offset += value (translation x, y)              h3_illum_xform: the self-i
 intensity     = value                                 h3_intensity (else self_illum_intensity)
 ```
 
-`t` is the camera block's `z` (`h3::world::Camera::time`, wall seconds since the first frame, set each frame by `H3World::camera`, which the object parts share). **S**: the input is taken as the time over `time_period`, looping, as the water's (`h3_convert::water`); a translation adds to the transform's offset, in the map's own uv. Kinds other than 8 and 1 (periodic, splines) and colour functions are not read: those parameters stay at their first values.
+`t` is the camera block's `z` (`h3::world::Camera::time`, wall seconds since the first frame, set each frame by `H3World::camera`, which the object parts share). **S**: the input is taken as the time over `time_period`, looping, as the water's (`h3_convert::water`); a translation adds to the transform's offset, in the map's own uv. Kinds other than 8 and 1 (periodic, splines) are not read for scalars: those parameters stay at their first values. Colours are "Colour functions".
+
+### Colour functions
+
+The colour parameters of a self-illumination (`self_illum_color`; a plasma's `color_medium`, `color_wide`, `color_sharp`; a 3-channel's `channel_a`, `channel_b`, `channel_c`; a meter's `meter_color_on`, `meter_color_off`) move by their `animated_parameters` of type 1 (colour). The converter reads each function blob (`h3_convert::shader::colour_fn`, big-endian, `0x34` bytes, `0x20` for a constant) as chill's retail blobs have it (`scripts/h3-render-method-dump.py` prints each animated parameter's `func=` bytes: `metal_blown_open`'s channels and its plasmas):
+
+```text
++0x00  type: 1 constant, 3 periodic, 8 a one-segment spline (a ramp)        +0x01 flags (0x30, 0x34, 0x14)
++0x02  colour graph: 0 scalar, 1 one colour, 2 two, 3 three
++0x04  colour 0, +0x08 colour 1, +0x10 the last colour   as 0x00RRGGBB, byte / 255 (the postprocess constants are the same bytes / 255)
++0x20  periodic: wave (byte), +0x24 frequency, +0x28 phase, +0x2c minimum, +0x30 maximum
+       ramp:                          +0x2c  a, +0x30  b   (the segment's ends; FLT_MAX at +0x28)
+```
+
+A constant, or a graph of one colour, holds the postprocess constant: nothing is stored. A ramp over a `time_period` above 0 and a periodic function with no `input_name` are stored as `h3_tags::shader::ColourFn` (`Halo3Shader::colour_fns`, root `0x3d0`, slots `color`, `colors[0]`, `colors[1]`):
+
+```text
+y      = ramp:     clamp(from + (to - from) * fract(t / period), 0, 1)             ColourFn::ramp_at
+         periodic: the engine's curve 3: wave(frequency * t + phase) from minimum to maximum, clamped to 0..1    colour_fns::position
+colour = the graph at y: two colours mix; three mix the first two over y 0..0.5, the last two over 0.5..1       ColourFn::graph
+```
+
+`t` is the camera block's clock, as the scalar animated parameters'. Each frame the world (`H3World::frame_write`) and the object stage (`H3Objects::encode`) write the three colours' rgb into the material's batch block (`colour_fns::Live`: `illum_color`, `glow_b`, `glow_c`, alpha kept), so the WGSL reads them as it reads a still colour. A periodic function goes through the same evaluator Halo 2's shader animations use (`tags::effects::function::Function::evaluate_with`) over `Tables::engine()`: the cosine, triangle and sawtooth waves are exact, and the baked noise waves (3, 5, 7 to 11: `wander`, `jitter`, ...) have their values wherever a game has installed the engine's tables, else they read 0 (the graph's first colour). Chill's retail colour functions are periodic waves 3, 9 and 10 and ramps.
+
+**S** (not traced in the XEX): that the periodic function's input is the clock in seconds, not the clock over `time_period` (chill's `channel_a` has `time_period` 2 and frequency 0.5, which reads as a 2 s cycle with the input in seconds); that a three-colour graph's colours are the words at `+4`, `+8` and `+0x10`; the payload offsets above, from the blobs alone. A colour function of an object function (`input_name` set: `shield_vitality`, `random_glow`) or of another type (transition, linear key, spline) is not read: it draws at its first value and is named in the import's losses (`COLOUR_LOSS_INPUT`, `COLOUR_LOSS_KIND`).
+
+### Detail bump and parallax
+
+Both are in the albedo entry point of the sets that pick them, read from chill's `metal_blown_open` (`bump_mapping=detail`, `parallax=simple`) and snowbound's `icicles` (`parallax=interpolated`) on the disc (`H3_EP=1 scripts/h3-render-method-dump.py ... --ucode`). Registers: `r1` the normal, `r2` the binormal, `r3` the tangent and `r4` the vector to the eye, as the halogram's.
+
+```text
+bump_mapping=detail                                   standard.wgsl h3_detail_normal, h3::reference::detail_bump_normal
+  b, d   = bump.xy, bump_detail.xy as fetched (signed; the family maps the stored bytes * 2 - 1)
+  sb, sd = rsq(1 + |b|^2 - min(|b|^2, 1))             the xy of a tap longer than the unit disc, scaled back
+  n      = normalize((b sb + d sd, sqrt(1 - min(|b|^2, 1)) sb))                      no coefficient: the template has none
+
+parallax=simple                                       h3_parallax_uv, h3::reference::parallax_uv
+  p0 = uv * S + O (the height_map transform)   h = the height map's green (tfetch2D r0._y__)
+  s0 = height_scale * (h - 0.5)                uv' = uv + s0 (V.T, V.B) / S
+parallax=interpolated
+  p1 = p0 + s0 (V.T, V.B)    s1 = height_scale * (h(p1) - 0.5)    A = s0 - s0 V.N    B = s1 - s0 V.N
+  A, B the same sign:   p = p1 + B (V.T, V.B)
+  else:                 p = p0 + s0 / (s0 + s0 V.N - s1) * s0 (V.T, V.B)
+  uv' = (p - O) / S
+```
+
+`uv'` is the coordinate the base, detail, bump, detail bump and the albedo option's other maps are read at; the self-illumination maps, read in static_per_pixel, keep the surface's (**S**: that entry point was not read for parallax). A one-layer material has no layer 3, so the height map takes layer 3's base slot and the detail bump map its bump slot (`batch_group`; grey, the neutral height, and flat where the material has none); their transforms, the parallax mode (1 `simple`, 2 `interpolated`), `height_scale` and a flag for the detail bump are the block's `ext` and `xforms_ext` (floats 196 to 207). The converter stores them from `bump_detail_map`, `height_map` and `height_scale` (`Halo3Shader::detail_bump`, root `0x390`; `parallax`, `0x3b0`). The terrain's `detail_bump_m_<i>` is a different path and still left out.
 
 ### The custom shader
 
@@ -507,7 +553,7 @@ A cluster part of a blended material is not in the opaque batches: the glue list
 
 `H3World` (`h3_render::world`) is a `native_render::family::ShaderFamily` and shares the engine's view block (`family::frame_bytes`), frame uniform and world-pass hooks (`ProgramSet::family_batch`, `family_described`, `family_pipelines`, [h1-shaders.md](../../engine/native-render/h1-shaders.md)). A batch binds a uniform block (the maps' curves, the drawn layers, each layer's transforms, coefficient and bump flag), twelve maps (three per layer: white, grey 128, flat when absent; bindings 1 to 12), the blend map (white when absent; 13) and the page's four SH layers as one array texture of four layers (`h3::world::sh_texture`, binding 14, as retail's `lightprobe_texture_array`), or a 1 x 1 mean lit texel for a part with no page. That is 14 sampled textures a stage, under the 16 the device grants by default.
 
-One WGSL (`standard.wgsl`) draws the three families: the uniform's terrain flag turns the layer blend on, its halogram flag the halogram's arm, and its blend mode, Fresnel and edge fade slots the blended outputs. The uniform block is 196 floats (`h3::world::BATCH_FLOATS`): the material's fields, the change colours at 112, the decal's fade at 128, the atmosphere's seven constants at 132 (`ATMOSPHERE`, "The atmosphere"), the glow's extra colours and scalars at 160 (`GLOW`) and the animated parameters at 176 (`ANIM`). The frame group's binding 2 is the camera block, binding 3 the eye (`h3::world::eye_of`), which the vertex stage reads for the atmosphere; the sorted pass writes the view and eye blocks (`H3World::view_write`) and reads the camera block the world pass wrote. One pipeline per family, blend mode and target formats.
+One WGSL (`standard.wgsl`) draws the three families: the uniform's terrain flag turns the layer blend on, its halogram flag the halogram's arm, and its blend mode, Fresnel and edge fade slots the blended outputs. The uniform block is 208 floats (`h3::world::BATCH_FLOATS`): the material's fields, the change colours at 112, the decal's fade at 128, the atmosphere's seven constants at 132 (`ATMOSPHERE`, "The atmosphere"), the glow's extra colours and scalars at 160 (`GLOW`) the animated parameters at 176 (`ANIM`) and detail bump and parallax at 196 (`EXT`). The frame group's binding 2 is the camera block, binding 3 the eye (`h3::world::eye_of`), which the vertex stage reads for the atmosphere; the sorted pass writes the view and eye blocks (`H3World::view_write`) and reads the camera block the world pass wrote. One pipeline per family, blend mode and target formats.
 
 The maps' sampler (`h3::world::wrap_sampler`) is in the view group, one group per Texture Filtering row: its anisotropy is the row's clamp, 1 at Retail, as Halo 2's plain world fetches are raised.
 
@@ -521,7 +567,6 @@ The maps' sampler (`h3::world::wrap_sampler`) is in the view group, one group pe
 | Two-lobe Phong, Fresnel, area specular | `rmsh` (56 level), `rmtr` diffuse_plus_specular | static_per_pixel |
 | Dynamic cube maps, blend, roughness LOD | `rmsh` dynamic (53) | static_per_pixel |
 | Simple lights loop | every lit family | dynamic_light (diffuse drawn, [dynamic-lighting.md](dynamic-lighting.md); gel and specular not) |
-| Parallax | `rmsh` | matching option sets |
 | Glass's specular and dynamic cube map | `rmsh` glass (3) | static_per_pixel |
 | Morph blend of up to three materials | `rmtr` | albedo, static_per_pixel |
 | Decal palettized, tinted, emblem albedos | `rmd ` | `default` |

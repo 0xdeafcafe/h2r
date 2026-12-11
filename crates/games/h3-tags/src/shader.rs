@@ -39,6 +39,10 @@
 //! | `0x2f0` | the self-illumination's [`Glow`] (`u32`), its eight scalars ([`SelfIllum::scalars`], 8 `f32`), its two extra colours ([`SelfIllum::colors`], 2 x 4 `f32`) |
 //! | `0x334` | `alpha_test=multiply_map`: the multiply map's transform (4 `f32`), its key (`u64`) |
 //! | `0x350` | the self-illumination's animated parameters ([`SelfIllum::animation`]): 5 [`Ramp`]s of 3 `f32` (from, to, period), a zero period holds still |
+//! | `0x38c` | `u32` extras flags: bit 0 the detail bump map (`bump_mapping=detail`), bit 1 parallax |
+//! | `0x390` | the detail bump map ([`DetailBump`], flag bit 0): its transform (4 `f32`), its key (`u64`), 8 zero bytes |
+//! | `0x3b0` | parallax ([`Parallax`], flag bit 1): the height map's transform (4 `f32`), its key (`u64`), `height_scale` (`f32`), `u32` mode (1 `simple`, 2 `interpolated`) |
+//! | `0x3d0` | the self-illumination colours' functions ([`Halo3Shader::colour_fns`]): 3 x `0x40` bytes, each [`ColourFn`]: `u32` flags (bit 0 present, bit 1 periodic, bits 8 to 15 the wave, bits 16 to 23 the colour count), `period`, `frequency`, `phase`, `from`, `to` (5 `f32`), 3 colours of 3 `f32`, 4 zero bytes |
 //!
 //! Everything little-endian.
 
@@ -47,7 +51,7 @@ use map::FourCC;
 /// The group of a stored Halo 3 shader.
 pub const GROUP: FourCC = FourCC(*b"rmsh");
 /// The root's size.
-pub const ROOT: usize = 0x38c;
+pub const ROOT: usize = 0x490;
 /// The most layers a material has: a terrain's four materials.
 pub const LAYERS: usize = 4;
 const LAYER: usize = 0x30;
@@ -80,6 +84,13 @@ const GLOW: usize = 0x2f0;
 const ANIMATION: usize = 0x350;
 /// `alpha_test=multiply_map`'s multiply map: transform, then key.
 const MULTIPLY: usize = 0x334;
+/// The extras flags, the detail bump map, parallax and the colour
+/// functions.
+const EXTRAS: usize = 0x38c;
+const DETAIL_BUMP: usize = 0x390;
+const PARALLAX: usize = 0x3b0;
+const COLOUR_FNS: usize = 0x3d0;
+const COLOUR_FN_SIZE: usize = 0x40;
 
 /// The atmosphere a material draws under, as Halo 3's vertex stage takes
 /// it: `v_atmosphere_constant_0..5` (`c233`..`c238`) then
@@ -442,6 +453,112 @@ impl BlendMode {
     }
 }
 
+/// `bump_mapping=detail`: a second bump map (`bump_detail_map`) whose
+/// tangent-space xy adds to the first's (docs/games/h3/materials.md,
+/// "Detail bump and parallax").
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct DetailBump {
+    /// The map's key ([`map_key`]); `None` for a material that names none.
+    pub map: Option<u64>,
+    /// Scale x, y, offset x, y.
+    pub transform: [f32; 4],
+}
+
+/// `parallax=simple` or `interpolated`: the height map offsets the texture
+/// coordinates along the view (docs/games/h3/materials.md, "Detail bump
+/// and parallax").
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Parallax {
+    /// The height map's key ([`map_key`]); `None` for a material that
+    /// names none.
+    pub map: Option<u64>,
+    /// Scale x, y, offset x, y.
+    pub transform: [f32; 4],
+    /// `height_scale`.
+    pub scale: f32,
+    /// `interpolated` (two samples and their crossing) rather than
+    /// `simple` (one).
+    pub interpolated: bool,
+}
+
+/// An animated colour of the self-illumination: the function its
+/// `parameters[].animated_parameters` (type colour) holds, read as time
+/// goes (docs/games/h3/materials.md, "Colour functions"). The function's
+/// scalar `y` in 0 to 1 picks a point on its colour graph.
+///
+/// A ramp (function type 8) is `from + (to - from) * fract(t / period)`; a
+/// periodic function (type 3) is the engine's periodic curve of
+/// `frequency * t + phase` between `from` and `to` (`wave` the engine's
+/// wave: 0 one, 1 zero, 2 cosine, 4 triangle, 6 sawtooth and the baked
+/// noise waves); `t` is the camera block's clock. `y` is clamped to 0 to 1.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct ColourFn {
+    pub periodic: bool,
+    pub wave: u8,
+    /// How many of `colours` the graph has, 2 or 3: `y` 0 to 1 runs the
+    /// first to the last, through the middle one at 0.5.
+    pub count: u8,
+    /// A ramp's `time_period`.
+    pub period: f32,
+    pub frequency: f32,
+    pub phase: f32,
+    pub from: f32,
+    pub to: f32,
+    /// The graph's colours, red, green, blue (the stored bytes / 255).
+    pub colours: [[f32; 3]; 3],
+}
+
+impl ColourFn {
+    /// The colour at graph position `y` (0 to 1): a two-colour graph
+    /// mixes its colours; a three-colour graph mixes the first two over
+    /// `y` 0 to 0.5 and the last two over 0.5 to 1.
+    pub fn graph(&self, y: f32) -> [f32; 3] {
+        let y = y.clamp(0.0, 1.0);
+        let mix = |a: [f32; 3], b: [f32; 3], t: f32| -> [f32; 3] { std::array::from_fn(|k| a[k] + (b[k] - a[k]) * t) };
+        match self.count {
+            0 | 1 => self.colours[0],
+            2 => mix(self.colours[0], self.colours[1], y),
+            _ if y < 0.5 => mix(self.colours[0], self.colours[1], 2.0 * y),
+            _ => mix(self.colours[1], self.colours[2], 2.0 * y - 1.0),
+        }
+    }
+
+    /// A ramp's graph position at time `t`: `from` for no period.
+    pub fn ramp_at(&self, t: f32) -> f32 {
+        if self.period <= 0.0 {
+            return self.from.clamp(0.0, 1.0);
+        }
+        let u = (t / self.period).rem_euclid(1.0);
+        (self.from + (self.to - self.from) * u).clamp(0.0, 1.0)
+    }
+
+    fn put(&self, b: &mut [u8]) {
+        let flags = 1u32 | u32::from(self.periodic) << 1 | u32::from(self.wave) << 8 | u32::from(self.count) << 16;
+        b[0..4].copy_from_slice(&flags.to_le_bytes());
+        for (k, x) in [self.period, self.frequency, self.phase, self.from, self.to].into_iter().enumerate() {
+            b[4 + 4 * k..8 + 4 * k].copy_from_slice(&x.to_le_bytes());
+        }
+        for (k, x) in self.colours.iter().flatten().enumerate() {
+            b[0x18 + 4 * k..0x1c + 4 * k].copy_from_slice(&x.to_le_bytes());
+        }
+    }
+
+    fn get(b: &[u8]) -> Option<Self> {
+        let flags = u32::from_le_bytes(b[0..4].try_into().ok()?);
+        (flags & 1 != 0).then(|| Self {
+            periodic: flags & 2 != 0,
+            wave: (flags >> 8) as u8,
+            count: (flags >> 16) as u8,
+            period: f32_at(b, 4),
+            frequency: f32_at(b, 8),
+            phase: f32_at(b, 12),
+            from: f32_at(b, 16),
+            to: f32_at(b, 20),
+            colours: std::array::from_fn(|c| std::array::from_fn(|k| f32_at(b, 0x18 + 12 * c + 4 * k))),
+        })
+    }
+}
+
 /// A stored Halo 3 shader's fields.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Halo3Shader {
@@ -503,6 +620,14 @@ pub struct Halo3Shader {
     /// A decal's distance fade, the `decs` `distance_fade_range`: fully
     /// drawn nearer than the start, gone past the end (world units).
     pub fade: Option<[f32; 2]>,
+    /// `bump_mapping=detail`'s second bump map.
+    pub detail_bump: Option<DetailBump>,
+    /// `parallax=simple` or `interpolated`.
+    pub parallax: Option<Parallax>,
+    /// The self-illumination's colours that move with time: `color`,
+    /// `colors[0]` and `colors[1]` of [`SelfIllum`], in that order; `None`
+    /// holds the colour still.
+    pub colour_fns: [Option<ColourFn>; 3],
 }
 
 impl Default for Halo3Shader {
@@ -531,6 +656,9 @@ impl Default for Halo3Shader {
             edge_fade: None,
             atmosphere: None,
             fade: None,
+            detail_bump: None,
+            parallax: None,
+            colour_fns: [None; 3],
         }
     }
 }
@@ -575,6 +703,7 @@ impl Halo3Shader {
             return None;
         }
         let glow = Glow::from_raw(u32::from_le_bytes(b[GLOW..GLOW + 4].try_into().ok()?))?;
+        let extras = u32::from_le_bytes(b[EXTRAS..EXTRAS + 4].try_into().ok()?);
         Some(Self {
             family,
             page: u32::try_from(page).ok(),
@@ -617,6 +746,14 @@ impl Halo3Shader {
                 .then(|| std::array::from_fn(|k| vec4_at(b, ATMOSPHERE + 16 * k))),
             fade: (u32::from_le_bytes(b[FLAGS2..FLAGS2 + 4].try_into().ok()?) & 2 != 0)
                 .then(|| [f32_at(b, DECAL_FADE), f32_at(b, DECAL_FADE + 4)]),
+            detail_bump: (extras & 1 != 0).then(|| DetailBump { transform: vec4_at(b, DETAIL_BUMP), map: key_at(b, DETAIL_BUMP + 0x10) }),
+            parallax: (extras & 2 != 0).then(|| Parallax {
+                transform: vec4_at(b, PARALLAX),
+                map: key_at(b, PARALLAX + 0x10),
+                scale: f32_at(b, PARALLAX + 0x18),
+                interpolated: b[PARALLAX + 0x1c] == 2,
+            }),
+            colour_fns: std::array::from_fn(|k| ColourFn::get(&b[COLOUR_FNS + COLOUR_FN_SIZE * k..COLOUR_FNS + COLOUR_FN_SIZE * (k + 1)])),
         })
     }
 
@@ -739,6 +876,25 @@ impl Halo3Shader {
             floats(&mut b, DECAL_FADE, f);
         }
         b[FLAGS2..FLAGS2 + 4].copy_from_slice(&flags2.to_le_bytes());
+        let mut extras = 0u32;
+        if let Some(d) = &self.detail_bump {
+            extras |= 1;
+            put(&mut b, DETAIL_BUMP, d.transform);
+            b[DETAIL_BUMP + 0x10..DETAIL_BUMP + 0x18].copy_from_slice(&d.map.unwrap_or(0).to_le_bytes());
+        }
+        if let Some(p) = &self.parallax {
+            extras |= 2;
+            put(&mut b, PARALLAX, p.transform);
+            b[PARALLAX + 0x10..PARALLAX + 0x18].copy_from_slice(&p.map.unwrap_or(0).to_le_bytes());
+            b[PARALLAX + 0x18..PARALLAX + 0x1c].copy_from_slice(&p.scale.to_le_bytes());
+            b[PARALLAX + 0x1c..PARALLAX + 0x20].copy_from_slice(&(if p.interpolated { 2u32 } else { 1 }).to_le_bytes());
+        }
+        b[EXTRAS..EXTRAS + 4].copy_from_slice(&extras.to_le_bytes());
+        for (k, f) in self.colour_fns.iter().enumerate() {
+            if let Some(f) = f {
+                f.put(&mut b[COLOUR_FNS + COLOUR_FN_SIZE * k..COLOUR_FNS + COLOUR_FN_SIZE * (k + 1)]);
+            }
+        }
         b
     }
 
@@ -754,6 +910,8 @@ impl Halo3Shader {
             .chain(self.third)
             .chain(self.alpha_test.flatten())
             .chain(self.alpha_multiply)
+            .chain(self.detail_bump.and_then(|d| d.map))
+            .chain(self.parallax.and_then(|p| p.map))
     }
 }
 
@@ -1058,5 +1216,64 @@ mod tests {
         assert!(back.map_keys().any(|k| k == 77));
         assert_eq!(Albedo::from_raw(9), Some(Albedo::FourChangeColor));
         assert_eq!(Albedo::from_raw(10), None);
+    }
+
+    #[test]
+    fn detail_bump_parallax_and_colour_functions_read_back() {
+        let f = ColourFn {
+            periodic: true,
+            wave: 2,
+            count: 3,
+            period: 0.0,
+            frequency: 0.5,
+            phase: 0.25,
+            from: 0.0,
+            to: 1.0,
+            colours: [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]],
+        };
+        let ramp = ColourFn { periodic: false, wave: 0, count: 2, period: 4.0, ..f };
+        let s = Halo3Shader {
+            detail_bump: Some(DetailBump { map: Some(11), transform: [2.0, 3.0, 0.5, 0.25] }),
+            parallax: Some(Parallax { map: Some(12), transform: [1.5, 1.5, 0.0, 0.0], scale: 0.02, interpolated: true }),
+            colour_fns: [Some(f), None, Some(ramp)],
+            self_illum: Some(SelfIllum::default()),
+            ..Default::default()
+        };
+        let b = s.to_bytes();
+        assert_eq!(b.len(), ROOT);
+        let back = Halo3Shader::parse(&b).unwrap();
+        assert_eq!(back, s);
+        assert_eq!(back.map_keys().collect::<Vec<_>>(), [11, 12]);
+        let simple = Halo3Shader { parallax: Some(Parallax { interpolated: false, ..s.parallax.unwrap() }), ..s.clone() };
+        assert!(!Halo3Shader::parse(&simple.to_bytes()).unwrap().parallax.unwrap().interpolated);
+        // A material with none of them stores none.
+        let plain = Halo3Shader::parse(&Halo3Shader::default().to_bytes()).unwrap();
+        assert_eq!((plain.detail_bump, plain.parallax, plain.colour_fns), (None, None, [None; 3]));
+    }
+
+    #[test]
+    fn a_colour_graph_mixes_its_colours() {
+        let f = ColourFn {
+            periodic: false,
+            wave: 0,
+            count: 3,
+            period: 4.0,
+            frequency: 0.0,
+            phase: 0.0,
+            from: 0.0,
+            to: 1.0,
+            colours: [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]],
+        };
+        assert_eq!(f.graph(0.0), [1.0, 0.0, 0.0]);
+        assert_eq!(f.graph(0.5), [0.0, 1.0, 0.0]);
+        assert_eq!(f.graph(1.0), [0.0, 0.0, 1.0]);
+        assert_eq!(f.graph(0.25), [0.5, 0.5, 0.0]);
+        let two = ColourFn { count: 2, ..f };
+        assert_eq!(two.graph(0.5), [0.5, 0.5, 0.0]);
+        // A ramp runs from to to over its period and loops.
+        assert_eq!(f.ramp_at(0.0), 0.0);
+        assert_eq!(f.ramp_at(2.0), 0.5);
+        assert_eq!(f.ramp_at(5.0), 0.25);
+        assert_eq!(ColourFn { period: 0.0, from: 0.75, ..f }.ramp_at(9.0), 0.75);
     }
 }

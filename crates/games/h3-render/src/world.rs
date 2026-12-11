@@ -295,6 +295,19 @@ pub fn batch_uniform(shader: &Halo3Shader, lit: bool, curves: [[Curve; 2]; LAYER
             u[ANIM + 4 * k..ANIM + 4 * k + 3].copy_from_slice(r);
         }
     }
+    // bump_mapping=detail and parallax (standard.wgsl's `ext` and
+    // `xforms_ext`): their maps take layer 3's bump and base slots.
+    if one_layer {
+        if let Some(d) = &shader.detail_bump {
+            u[EXT] = 1.0;
+            u[EXT_XFORMS..EXT_XFORMS + 4].copy_from_slice(&d.transform);
+        }
+        if let Some(p) = &shader.parallax {
+            u[EXT + 1] = if p.interpolated { 2.0 } else { 1.0 };
+            u[EXT + 2] = p.scale;
+            u[EXT_XFORMS + 4..EXT_XFORMS + 8].copy_from_slice(&p.transform);
+        }
+    }
     if one_layer {
         u[32..36].copy_from_slice(&shader.third_transform);
         u[36..40].copy_from_slice(&shader.second_transform);
@@ -529,7 +542,9 @@ impl MapCache {
 /// `uniform` makes from the maps' curves and which bump maps are bound
 /// ([`batch_uniform`]), the nine layer maps and the blend map (each from
 /// `map_image` through `maps`, else its default in `d`), the four SH
-/// layers `sh` and the SH sampler.
+/// layers `sh` and the SH sampler; with the material's moving colours
+/// ([`crate::colour_fns::Live`]) when it has any, for the caller to write
+/// each frame.
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn batch_group(
     device: &wgpu::Device,
@@ -541,7 +556,7 @@ pub(crate) fn batch_group(
     maps: &mut MapCache,
     map_image: &mut dyn FnMut(u64) -> Option<(Image, Curve)>,
     uniform: impl FnOnce([[Curve; 2]; LAYERS], [bool; LAYERS]) -> [f32; BATCH_FLOATS],
-) -> wgpu::BindGroup {
+) -> (wgpu::BindGroup, Option<crate::colour_fns::Live>) {
     let (white, grey, flat) = (&d.white, &d.grey, &d.flat);
     // A map the pack lacks reads the default, which is stored
     // linear-to-gamma-2 like the maps it stands for.
@@ -588,9 +603,16 @@ pub(crate) fn batch_group(
         // The multiply map of alpha_test=multiply_map takes layer 2's bump
         // slot (white where missing: its alpha 1).
         let multiply = (one_layer && l == 2).then(|| view(s.alpha_multiply, white).unwrap_or_else(|d| d));
+        // A one-layer material's parallax height map and detail bump map
+        // take layer 3's base and bump slots (grey, the neutral height,
+        // and flat where the material has none).
+        let height = (one_layer && l == 3).then(|| s.parallax.and_then(|p| p.map)).flatten();
+        let detail_bump = (one_layer && l == 3).then(|| s.detail_bump.and_then(|d| d.map)).flatten();
+        let base = if height.is_some() { view(height, grey).unwrap_or_else(|d| d) } else { base };
         let bump = match (third, multiply) {
             (Some(t), _) => Err(t),
             (None, Some(m)) => Err(m),
+            (None, None) if detail_bump.is_some() => view(detail_bump, flat),
             (None, None) => view(key(Map::Bump), flat),
         };
         bumps[l] = bump.is_ok();
@@ -615,11 +637,21 @@ pub(crate) fn batch_group(
     let mut entries = vec![wgpu::BindGroupEntry { binding: 0, resource: buffer.as_entire_binding() }];
     entries.extend(views.iter().enumerate().map(|(i, v)| wgpu::BindGroupEntry { binding: 1 + i as u32, resource: tv(v) }));
     entries.push(wgpu::BindGroupEntry { binding: 16, resource: wgpu::BindingResource::Sampler(&d.clamped) });
-    device.create_bind_group(&wgpu::BindGroupDescriptor { label: Some("h3 batch"), layout: &layouts.batch, entries: &entries })
+    let group = device.create_bind_group(&wgpu::BindGroupDescriptor { label: Some("h3 batch"), layout: &layouts.batch, entries: &entries });
+    (group, crate::colour_fns::Live::of(s, &buffer))
 }
 
 /// The floats of the per-batch uniform block.
-pub const BATCH_FLOATS: usize = 196;
+pub const BATCH_FLOATS: usize = 208;
+
+/// Where the block's `ext` starts (`standard.wgsl`'s `ext`): x 1 when the
+/// detail bump map is drawn, y the parallax mode (0 off, 1 simple, 2
+/// interpolated), z `height_scale`.
+pub const EXT: usize = 196;
+
+/// Where the block's `xforms_ext` start: the detail bump map's transform,
+/// then the height map's.
+pub const EXT_XFORMS: usize = 200;
 
 /// Where the block's glow fields start (`standard.wgsl`'s `glow_b`,
 /// `glow_c`, `glow_p`, `glow_q`): the self-illumination's two extra
@@ -885,6 +917,9 @@ pub struct H3World {
     /// batches' and its transparent parts'. Index 0 reads the level's own
     /// bundle, index 1 ours (empty when ours is not baked).
     material_groups: [HashMap<u16, wgpu::BindGroup>; 2],
+    /// The materials whose self-illumination colours move with time: their
+    /// batch blocks, written each frame ([`H3World::frame_write`]).
+    lives: Vec<crate::colour_fns::Live>,
     /// Per world batch, its material when the material is a look here.
     batch_materials: Vec<Option<u16>>,
     pipelines: HashMap<Built, wgpu::RenderPipeline>,
@@ -1022,6 +1057,7 @@ impl H3World {
         // ([`H3World::bound`]).
         let mut groups_of = |bundle: Option<&Bundle>| {
             let mut material_groups = HashMap::with_capacity(drawn.len());
+            let mut lives: Vec<crate::colour_fns::Live> = Vec::new();
             let mean = {
                 let levels: Vec<&ShLevel> = bundle.iter().flat_map(|b| b.sh_pages.iter().filter_map(|p| p.mips.first())).collect();
                 let m = mean_texel(&levels).map(|k| [k.map(f16_pack)]);
@@ -1055,23 +1091,28 @@ impl H3World {
                 if reads_change_colours(s) {
                     logging::warn_once!(target: "native_render", "halo 3 structure materials that read change colours draw them white: a structure part has no object");
                 }
-                let group = batch_group(device, queue, &layouts, &defaults, s, &page.layers, &mut *maps, map_image, |curves, bumps| {
+                let (group, live) = batch_group(device, queue, &layouts, &defaults, s, &page.layers, &mut *maps, map_image, |curves, bumps| {
                     let mut u = batch_uniform(s, lit, curves, bumps);
                     put_atmosphere(&mut u, &surface_atmosphere(s, fog));
                     u
                 });
+                lives.extend(live);
                 material_groups.insert(m, group);
             }
-            material_groups
+            (material_groups, lives)
         };
-        let own = groups_of(bundle);
+        let (own, mut lives) = groups_of(bundle);
         let ours = match ours {
-            Some(o) => groups_of(Some(o)),
+            Some(o) => {
+                let (groups, more) = groups_of(Some(o));
+                lives.extend(more);
+                groups
+            }
             None => HashMap::new(),
         };
         let material_groups = [own, ours];
         let batch_materials = world.batches.iter().map(|b| looks.contains_key(&b.material).then_some(b.material)).collect();
-        Some(Self { looks, layouts, frame, frame_groups, material_groups, batch_materials, pipelines: HashMap::new(), camera: camera_buffer, start: camera, driver: None, wraps, lights })
+        Some(Self { looks, layouts, frame, frame_groups, material_groups, lives, batch_materials, pipelines: HashMap::new(), camera: camera_buffer, start: camera, driver: None, wraps, lights })
     }
 
     /// Binds the view group again when the device's sun or the latest
@@ -1278,11 +1319,13 @@ impl ShaderFamily for H3World {
         *CURRENT.lock().unwrap_or_else(|e| e.into_inner()) = Some(camera);
         let eye = eye_of(view);
         let lights = crate::lights::bytes(&crate::lights::current(), [eye[0], eye[1], eye[2]], None, false, None);
-        vec![
+        let mut writes = vec![
             self.view_write(view),
             (self.camera.clone(), 0, bytemuck::cast_slice(&camera.bytes()).to_vec()),
             (self.lights.list.clone(), 0, lights),
-        ]
+        ];
+        writes.extend(self.lives.iter().flat_map(|l| l.writes(camera.time)));
+        writes
     }
 
     fn as_any(&self) -> &dyn std::any::Any {

@@ -405,7 +405,7 @@ def main():
             anim = be32(p, 0x30)
             print("  param %-30s %-6s bitmap=%s real=%g int=%d anim=%d" % (sid(be32(p, 0)), TYPES[ptype] if ptype < 6 else ptype, m.names[ref(p, 8)] if ref(p, 8) is not None else None, bef(p, 0x18), struct.unpack_from(">i", p, 0x1C)[0], anim))
             for a in m.block(p, 0x30, 0x24):
-                print("      anim type=%d input=%s range=%s period=%g func=%s" % (be32(a, 0), sid(be32(a, 4)), sid(be32(a, 8)), bef(a, 0xC), m.tag_raw(a, 0x10) if hasattr(m, "tag_raw") else ""))
+                print("      anim type=%d input=%s range=%s period=%g func=%s" % (be32(a, 0), sid(be32(a, 4)), sid(be32(a, 8)), bef(a, 0xC), m.tag(be32(a, 0x1C), be32(a, 0x10)).hex() if be32(a, 0x10) else ""))
         pp = m.block(r, 0x28, 0x84)
         if not pp:
             continue

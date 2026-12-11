@@ -16,6 +16,7 @@
 //! registers ([`register`]).
 
 pub mod bundles;
+pub mod colour_fns;
 pub mod day;
 pub mod draw_slots;
 pub mod exposure;

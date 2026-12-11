@@ -423,6 +423,9 @@ pub struct H3Objects {
     /// them, the change colours' bits, for the level of `generation`.
     generation: u64,
     groups: HashMap<GroupKey, wgpu::BindGroup>,
+    /// The groups' moving self-illumination colours, written each frame
+    /// ([`H3Objects::encode`]).
+    lives: Vec<crate::colour_fns::Live>,
     /// The maps of a draw with no level (none are made: there is no pack).
     maps: MapCache,
     /// The lights' resources while the device has none of its own.
@@ -448,6 +451,7 @@ impl H3Objects {
             wraps: world::WRAP_CLAMPS.iter().map(|&c| device.create_sampler(&world::wrap_sampler(c))).collect(),
             generation: 0,
             groups: HashMap::new(),
+            lives: Vec::new(),
             maps: MapCache::new(),
             fallback: super::lights::Fallback::new(device),
         }
@@ -600,6 +604,7 @@ impl H3Objects {
         if generation != self.generation || self.groups.len() >= MAX_GROUPS {
             self.generation = generation;
             self.groups.clear();
+            self.lives.clear();
         }
         let key = (look.tag, world::reads_change_colours(&look.shader).then(|| colour_bits(colours)), frame.0, frame.1);
         if let Some(g) = self.groups.get(&key) {
@@ -618,9 +623,10 @@ impl H3Objects {
             }
             None => &mut self.maps,
         };
-        let group = world::batch_group(&self.device, queue, &self.layouts, &self.defaults, &shader, &self.unread, maps, &mut image, |curves, bumps| {
+        let (group, live) = world::batch_group(&self.device, queue, &self.layouts, &self.defaults, &shader, &self.unread, maps, &mut image, |curves, bumps| {
             object_uniform(&shader, curves, bumps, colours)
         });
+        self.lives.extend(live);
         self.groups.insert(key, group.clone());
         group
     }
@@ -662,6 +668,9 @@ impl H3Objects {
         let view = &view;
         let frame_buffer = buffer(&self.device, "h3 object frame", wgpu::BufferUsages::UNIFORM, bytemuck::cast_slice(&native_render::family::frame_bytes(view)));
         let camera_buffer = buffer(&self.device, "h3 object camera", wgpu::BufferUsages::UNIFORM, bytemuck::cast_slice(&camera.bytes()));
+        for live in &self.lives {
+            live.write(queue, camera.time);
+        }
         let heading = heading_of(view);
         let eye = world::eye_of(view);
         let eye_buffer = buffer(&self.device, "h3 object eye", wgpu::BufferUsages::UNIFORM, bytemuck::cast_slice(&eye));
