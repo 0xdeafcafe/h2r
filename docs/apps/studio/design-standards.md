@@ -104,7 +104,7 @@ chips whose menu inserts, copies, pastes, moves and deletes
 |---|---|---|
 | A command | Icon in a grouped toolbar; its name and key are its tooltip: `Extrude (E)` | `icon_toolbar`, `icon_tool`, `ToolItem` |
 | A mode (vertex, edge, face) | Icons in one well, the current one raised | `icon_modes`, `icon_segmented` |
-| A page's sections | Icon tabs; the current one shows its name and the accent underline | `icon_tabs` |
+| A page's sections | Icon tabs; each shows its name when the row has room for all of them, else the current one only (the others carry theirs as a tooltip), with the accent underline | `icon_tabs` |
 | A boolean | Icon toggle, or a switch where it needs its words | `icon_toggle`, `switch` |
 | A small enum | Text segments, or tiles where the choice has a look | `theme::segmented`, `thumbnail_grid` |
 | A length, strength or ratio | A bar: the fill is the value, the short label sits inside | `value_bar`, `count_bar` |
@@ -194,7 +194,7 @@ view**, never a game, a test or a launch it was not asked for. Code:
 
 | The word | Say | Keep **map** for |
 |---|---|---|
-| What is open in the editor | **Scenario**: the **Scenario** \| **Tags** switch and the Scenario tab, the Scenario home, **Scenario tags**, **Open editor: Scenario**, **Frame scenario**, **Open disc or scenario...**, **New scenario...**, **Return to scenario**, **New scenario tag…**, **Save to scenario…**, the scope chips **This scenario** and **All scenarios**, `no scenario is open`, `Open a scenario to get started` | the `.map` cache file and what it stores (**Export map...**, the HUD tool's **Save map as...**, `no data in this map`), the disc's map list (the Maps page, **Open maps folder...**, **Filter by map**, a playlist's **Map** column, a package's **Map** picker), **Map Pack**, **Custom Maps**, a map source (`Open a map source first`) |
+| What is open in the editor | **Scenario**: the **Scenario** \| **Tags** switch and the Scenario tab, the Scenario home, **Scenario tags**, **Open editor: Scenario**, **Frame scenario**, **Open disc or scenario...**, **Return to scenario**, **New scenario tag…**, **Save to scenario…**, the scope chips **This scenario** and **All scenarios**, `no scenario is open`, `Open a scenario to get started` | the `.map` cache file and what it stores (**New map...**, **Export map...**, the HUD tool's **Save map as...**, `no data in this map`), the disc's map list (the Maps page, **Open maps folder...**, **Filter by map**, a playlist's **Map** column, a package's **Map** picker), **Map Pack**, **Custom Maps**, a map source (`Open a map source first`) |
 
 The agent API keeps its method and param names (`map.*`, `map`, `maps`).
 

@@ -6,9 +6,13 @@
 //! widgets, actions out of reach. The UI quality gate runs the same calls
 //! over its fixtures.
 //!
-//! Refused in the window: a second Dear ImGui context cannot run beside the
-//! window's own, so the call is for `h2-editor --serve`, where no window
-//! owns one.
+//! In the window a second Dear ImGui context cannot run beside the window's
+//! own, so the call asks the window instead ([`ask_window`]): its next
+//! frame draws the window's own UI, at the window's size, into a texture
+//! that is written as the PNG, covered or not. The call is parked until
+//! that frame is in ([`Api::settle_waits`](super::Api::settle_waits),
+//! [`window_answer`]). `size`, `scale`, `frames` and `chat` are for
+//! `h2-editor --serve`.
 
 use std::path::PathBuf;
 
@@ -50,10 +54,7 @@ pub(super) fn call(
     p: &P,
 ) -> Reply {
     if window {
-        return Err(err(
-            code::REFUSED,
-            "shell.capture draws a second Dear ImGui context, which the window's own forbids: run h2-editor --serve",
-        ));
+        return ask_window(app, p);
     }
     let size = size(p)?;
     let scale = p.opt_f32("scale")?.unwrap_or(1.0);
@@ -125,4 +126,39 @@ pub(super) fn call(
         "widgets": h.scene.items.len(),
         "findings": findings.iter().map(layout_check::Finding::json).collect::<Vec<_>>(),
     }))
+}
+
+/// `shell.capture` in the window: where the picture goes, then the ask.
+fn ask_window(app: &mut App, p: &P) -> Reply {
+    let out = match p.opt_str("out")? {
+        Some(o) => PathBuf::from(o),
+        None => studio_proto::output_dir()
+            .join("shell")
+            .join(format!("window_{}.png", super::tool_name(app.tool))),
+    };
+    super::docs::outside_git(&out)?;
+    if let Some(dir) = out.parent().filter(|d| !d.as_os_str().is_empty()) {
+        std::fs::create_dir_all(dir)
+            .map_err(|e| err(code::FAILED, format!("{}: {e}", dir.display())))?;
+    }
+    app.window_capture
+        .ask(out.clone())
+        .map_err(|why| err(code::REFUSED, why))?;
+    Ok(json!({"pending": true, "path": out.display().to_string()}))
+}
+
+/// The parked window capture's answer, once its frame is in: `None` while
+/// the window has not drawn it.
+pub(super) fn window_answer(app: &mut App, path: &str) -> Option<Reply> {
+    let done = app.window_capture.poll()?;
+    Some(match done {
+        Ok(size) => Ok(json!({
+            "path": path,
+            "size": size,
+            "source": "window",
+            "scope": app.scope().id(),
+            "tool": super::tool_name(app.tool),
+        })),
+        Err(why) => Err(err(code::FAILED, why)),
+    })
 }

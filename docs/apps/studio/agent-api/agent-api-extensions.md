@@ -610,7 +610,7 @@ side is `REFUSED`, no map `NO_DOCUMENT`. Tests: `api/tests/siege_tests.rs`.
 
 ## Game setup
 
-`api/game_setup.rs` covers the Skulls and Campaigns pages and the
+`api/game_setup.rs` covers the Skulls, Campaigns and Game variants pages and the
 Firefight and Siege tools ([game-setup.md](../game-setup.md)). A save
 goes to `package`, or else to the edit target. It answers `{package,
 path}`, and with neither `package` nor a target it is `NO_TARGET`. A
@@ -622,6 +622,13 @@ refused edit changes nothing, even when the call made several.
 | `skulls.set` | `skull?` (key or index), `on?`, `dials?` `{key: number}`, `name?` | edits the open set and answers the skull's card |
 | `skulls.open` | `package` and `path`, or `new` | opens a saved set or starts a new one |
 | `skulls.save` | `package?` | writes `skulls/<slug>.skulls.toml` |
+| `variants.list` | | the Game variants page: `types`, the disc's `builtins`, the saved `files` (`name`, `file`, `type`), and the `open` variant (`name`, `type`, `script` `{label, starter}` for a rules script, `dirty` (edits since it was opened or saved; a new variant is clean), `issues`, and its settings by page with each `id`, `title`, `value` and `choices`) |
+| `variants.open` | one of `new` (a game type's key), `builtin` (index or name; opens a copy), `file`, `close`; `brief?` | opens it on the page and answers `{open, file}`, the opened variant and not the page's lists. With `brief: true` each setting keeps its id, title, value and text and drops its help and choices (`variants.list` has them): a few KB, not tens |
+| `variants.set` | `name?`, `settings?` `{id or title: number, bool or choice label}` | edits the open variant, every change or none, and answers `{open, file}` |
+| `variants.save` | | writes `<data>/game-variants/<name>.h2variant`; `REFUSED` with none open, no name or a setting the game rejects; answers `{path, name}` |
+| `variants.use` | `playlist` and `entry` (from 0), or `launch`; none of the three uses the entry `variants.target` picked | gives a playlist entry the record, or saves and starts it in Launch |
+| `variants.target` | `playlist` and `entry` (from 0), or `clear` | the playlist entry the page gives the variant to, as the entry dialog picks it; answers `target` and the `entries` of the open playlist file; `REFUSED` for an entry it lacks |
+| `variants.picker` | `which` (`builtin` or `entry`), `open` | shows or closes the Start from a built-in variant dialog or the entry dialog; with no `open` the state `{builtin, entry}`; the entry dialog is `REFUSED` with no playlist file open |
 | `campaign.status` | | the open campaign, its `missions`, `dirty`, `refusal`, and the saved `campaigns` |
 | `campaign.levels` | | the levels a mission may be: `{game, map, name}` |
 | `campaign.edit` | `new?`, `info?`, `add?` `{game, map, name?, at?}`, `remove?`, `move?` `{from, to}`, `mission?` with `set?` | edits, applied in that order; `set` merges mission fields and `null` clears one |
@@ -662,6 +669,12 @@ an opened package saved again) it calls `maps.rescan` on the paired game,
 so the map is listed at once; a game without a pairing finds it with its
 watcher.
 
+`map.templates {}` lists the starters with what a map made from each holds
+(`spawns`, `modes`, flags, equipment; the campaign start, squad and firing
+positions). Every starter holds its spawns, so a new map is playable as
+built. `map.new`'s answer adds `template`, `holds` (the same) and `next`, the
+steps from there to a block-out and a play-test.
+
 `map.new {name, kind?, template?, replace?}` (`api/new_map.rs`) is File > New map
 ([editor.md](../editor.md), "New maps"). It builds a starter map over the open
 Halo 2 source and writes it as a derived package, waits for the build, then
@@ -693,6 +706,12 @@ h2 agent maps.load '{"map_id":"<map_id>"}'    # a Slayer game on it
 
 The block-out document is saved as `sources/<map>/blockout.yaml`.
 
+The dialog behind File > New map opens with `shell.dialog {id: "new-map",
+fields: {name?, kind?, starter?}}` and closes with `open: false`
+([agent-api.md](agent-api.md#dialogs)); `map.new` is its **Build map**. A map
+built from the dialog opens in block-out with the Plan tool on and the status
+line names the next step ([editor-scenario.md](../editor-scenario.md#new-maps)).
+
 ### Block-out
 
 Provider `api/blockout_doc.rs` (feature `blockout-build`). Tests: `api/tests/blockout_doc_tests.rs`.
@@ -704,13 +723,28 @@ Provider `api/blockout_doc.rs` (feature `blockout-build`). Tests: `api/tests/blo
 | `blockout.get` | the open map's block-out document |
 | `blockout.build {doc?}` | builds the document to a brushed structure and collision and answers the report (faces, buried faces, problems) |
 | `blockout.mode {on?, map?, select?}` | turns block-out mode on or off, picks a brush, and answers the mode, the package, the brush count, the grid, whether the gauges are read and the Draft preview of the last build; while it is on the window's Undo and Redo take the document's steps |
-| `blockout.add {kind \| shape, size?, at, yaw?, form?, faces?, group?, param?, id?}` | adds a brush at the end of the document (`kind`: box, floor, wall, ramp, stairs, platform, cover, pillar, arch, rock); answers `{id, name, brush, verdicts, preview, waits}` |
+| `blockout.add {kind \| shape, size?, at, yaw?, form?, faces?, group?, param?, id?}` | adds a brush at the end of the document (`kind`: box, floor, wall, ramp, stairs, platform, cover, pillar, arch, rock, water; the `water` kind is `form: water` unless a form is given; `form` structure, piece, clip, cut or water; `faces` roles floor, wall, ceiling, trim and water); answers `{id, name, brush, verdicts, preview, waits}` |
 | `blockout.set {id, ...}`, `blockout.remove {id \| group}` | changes a brush, or removes one or a group; answers the brush or the ids removed, with `preview` and `waits` |
 | `blockout.place {tool, from, to?}`, `blockout.group {ids, group?}`, `blockout.move {id \| group, by, whole?}` | a brush tool's gesture (what the pointer makes; snaps apply), brushes put in or out of a group, a brush or group moved; each one undo step, answered with `preview` and `waits` |
 
 Each of `add`, `set` and `remove` is one undo step, writes `blockout.yaml` before it counts, and rebuilds the Draft preview (`blockout_build::build`); the map is rebuilt by `blockout.build`. Provider `api/blockout_edit.rs`; tests `api/tests/blockout_edit_tests.rs`.
 
 A bad document is `INVALID_PARAMS`, an unpicked `starter/<name>` material or no source is `REFUSED`, no map `NO_DOCUMENT`, a failed build `FAILED`.
+
+### Water
+
+The World's Water tool on any open level ([water.md](../water.md)): the pointer and these calls are the same functions (`app::water`).
+
+| Method | Does |
+|---|---|
+| `water.tool {on?, picker?, look?, select?}` | the tool in hand (`on`) or away, the look dialog open or closed (`picker`), the look new water takes (`look`, and the picked surface's), the picked surface (`select`, `""` for none); answers the state |
+| `water.list {}` | `surfaces` (`{id, rect [x0, y0, x1, y1], height, look}`, world units), `selected`, `looks`, `look`, `package`, `file`, `reload`, `off` (why water cannot be placed now), `can_undo`, `can_redo` |
+| `water.add {rect, height, look?, id?}` | a surface, one undo step; the package's `water` item is written first and the game asked to load the level's world again |
+| `water.set {id, rect?, height?, look?}`, `water.remove {id}` | change or delete a surface, one undo step each |
+| `water.looks {}` | the level's own water looks, then `plain`; `current` is the look new water takes |
+| `water.apply {}` | asks the game to load the world again now |
+
+No level open is `NO_DOCUMENT` with the Water row's words; a rectangle under 0.05 world units a side, a number out of range, a repeated id, or a look or surface the level lacks is `INVALID_PARAMS`; a package that cannot be written is `REFUSED`. The game's side is `water.state` and `water.reload` ([agent-api.md](../../../extensions/agent/agent-api.md), "water").
 
 ### Plan
 

@@ -614,8 +614,11 @@ mod tests {
         h.frames(&mut app, 3).unwrap();
         let view = &h.studio.play.game_view;
         assert_eq!(view.uploaded, Some((1, [4, 2])), "the frame reached the texture");
-        // The picture's size is in the World's foot line (`game_view::line`).
-        assert!(view.line.contains("tick 5"), "{}", view.line);
+        // The World's foot line (`game_view::line`) waits for a whole
+        // second of frames before it gives a rate.
+        assert_eq!(view.line, "", "no part-second rate");
+        let stats = app.pairing.picture.as_ref().unwrap().stats(Instant::now());
+        assert_eq!((stats.tick, stats.measuring), (Some(5), true));
 
         // A ring that has published nothing for longer than the stall says
         // so; with no frame the canvas keeps the Draft (`show_engine_picture`),

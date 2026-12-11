@@ -9,14 +9,15 @@ Packages**, **Game Types** and **Maps**. The Maps page shows everything
 the disc folder holds, as `h2 ark` finds it, one section per game, and
 opens any map Studio can read from there. A source that is not installed
 or out of date has **Install** or **Update**, which runs the installer
-`h2 ark` runs. **Workspace → Home** brings the page back while the map and
+`h2 ark` runs; **Content > Imports...** lists the Halo 1 and Halo 3 maps
+with their state, errors and gaps ([imports.md](imports.md)). **Workspace → Home** brings the page back while the map and
 its edits stay open.
 
 ## The Maps page
 
 ```text
  Maps   < Home
- New scenario   Open file   Open folder
+ New map        Open file   Open folder
  [ Path to a map, disc image, or maps folder        ] Open path
  [ Search maps                                             ]
  Disc folder · ~/disc

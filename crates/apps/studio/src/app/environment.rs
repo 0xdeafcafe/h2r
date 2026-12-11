@@ -40,7 +40,7 @@ pub const PRESETS: [(&str, f32); 4] = [("Dawn", 6.5), ("Noon", 12.0), ("Dusk", 1
 
 /// The time bar's cycle speeds: a name and the game minutes a day takes.
 pub const SPEEDS: [(&str, f32); 5] =
-    [("1 min a day", 1.0), ("6 min a day", 6.0), ("24 min a day", 24.0), ("2 h a day", 120.0), ("Real time", PERIOD_MAX)];
+    [("Day = 1 min", 1.0), ("Day = 6 min", 6.0), ("Day = 24 min", 24.0), ("Day = 2 h", 120.0), ("Real time", PERIOD_MAX)];
 
 /// How close (degrees) a dragged sun must come to the day's path for the
 /// time bar to take the hour there; further off, the sun is custom.

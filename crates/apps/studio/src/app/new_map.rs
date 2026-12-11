@@ -181,6 +181,18 @@ impl App {
         }
     }
 
+    /// A map built from the New map dialog opens in block-out with the Plan
+    /// tool on, so the sketch tools are in front, and the status line gives
+    /// the next step. A map with no block-out sketch opens as built.
+    pub(crate) fn land_new_map(&mut self, name: &str) {
+        if self.blockout_set_mode(true, None).is_ok() {
+            self.plan_tool(Some(plan_gen::Section::Regions));
+            self.info(format!("{name} is built: draw its plan with the Plan tool, then build the block-out"));
+        } else {
+            self.info(format!("{name} is built: press Play (F5) to try it"));
+        }
+    }
+
     fn finish_new_map(&mut self, result: Result<Written, String>) {
         let Some(r) = self.new_map.take() else {
             return;
@@ -201,10 +213,14 @@ impl App {
                     .map(|d| d.to_string_lossy().into_owned())
                     .unwrap_or_else(|| w.name.clone());
                 self.dispatch(Action::OpenPackageEntry(key));
+                if std::mem::take(&mut self.dialogs.land) {
+                    self.land_new_map(&w.name);
+                }
                 self.new_map_written = Some(w);
                 self.game_maps_stale = true;
             }
             Err(msg) => {
+                self.dialogs.land = false;
                 self.error(format!("{}: {msg}", r.title));
                 self.new_map_error = Some(msg);
             }

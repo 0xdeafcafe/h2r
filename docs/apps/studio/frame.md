@@ -1,6 +1,6 @@
 # The frame: Content, Chain, Bench
 
-Studio opens at Home on the first launch. Choose **Tags**, **Content Packages**, or **Maps**. Maps shows the disc folder's sources by game, installs them and opens their maps ([home.md](home.md)), or starts a scenario from a template. **Workspace → Home** brings the page forward while the map and its edits remain open.
+Studio opens at Home on the first launch. Choose **Tags**, **Content Packages**, or **Maps**. Maps shows the disc folder's sources by game, installs them and opens their maps ([home.md](home.md)), or starts a new map from a starter. **Workspace → Home** brings the page forward while the map and its edits remain open.
 
 An open workspace has a global bar, a viewport or tag browser, the **Chain**
 of links, the **Bench** for the selected item, and the **Drawer** for
@@ -23,7 +23,7 @@ The words, one each across the window and the guide:
 | Chain | your path | breadcrumbs for followed links at the right end of the document row (`ui/chain_row.rs`, drawn by `ui/document_tabs.rs`). The level tab represents the root scenario |
 | Here | the Scenario home, or the Tags home | the scenario viewport, or the tag tree of every map and package |
 | Bench | one asset | the active editor. A tag of the open level stands beside the [Scenario tags column](#map-tags-column); tag forms include the edit line with its scope chip, a preview, Links and the fields |
-| Drawer | work waiting or running | Jobs (the edits not yet in the game, and generation), Problems, Console |
+| Drawer | work waiting or running | Jobs (the edits not yet in the game, and generation), Problems, Console, Imports (Halo 1 and 3 conversions, [imports.md](imports.md)) |
 
 ## The window
 
@@ -75,7 +75,7 @@ Every panel is a tab of a place in the window's dock (`app::dock`, drawn by
 `ui/frame/docking.rs`): World, Tags (the tag tree), Inspector (the Bench),
 the Map home's tools (Outliner, Scenario tags, Environment, Geometry,
 Encounters, Firefight, Siege, Playtests and Simulations, Scripts, Cinematics) and the drawer's
-Console, Problems and Jobs. A place is a strip of tabs over the front panel;
+Console, Problems, Jobs and Imports. A place is a strip of tabs over the front panel;
 places are split side by side or one over the other.
 
 | Do | Result |
@@ -120,7 +120,7 @@ closes it, a tool's row also picks the tool.
 | Two homes | The viewport and the tag tree share a place by default: the **Scenario** \| **Tags** switch picks the front tab. In separate places both show |
 | The front tab | The tool or document in front (`chain.open`, a click in the viewport, a lens that names a tool) brings its tab forward |
 | Width | The main divider follows the window until a drag pins it: a quarter of the room between 340 and 420 points for the tools in front, the share the Bench asks for (` and `chain.layout {here}` let go of a pinned share) |
-| Drawer | The row's tabs open and close Console, Problems and Jobs; the row stays at the window's foot with its note. A page with no dock (Home, a full-width editor) keeps the drawer under it |
+| Drawer | The row's tabs open and close Console, Problems, Jobs and Imports; the row stays at the window's foot with its note. A page with no dock (Home, a full-width editor) keeps the drawer under it |
 | Kept | One dock for the repository and one for the map, with the floats and the closed panels, in the session (`Frame::docks`, `app/restore.rs`); a panel a session did not know sits beside the Inspector |
 | Lock | **Lock layout** stops the drags, the menu rows and `layout.set` |
 
@@ -173,7 +173,7 @@ placement picked in Here is a hop to `place:` from Here; clearing the pick
 takes a placement's bench back to Here; a tag link shows the open level's
 copy, else the first map in reach, read only.
 
-`chain.layout {here?: 75|50|20, home?: "map"|"tags", level_tab?: "outliner"|"tags"|"environment"|"geometry"|"playtest"|"scripts"|"cinematics", drawer?: "console"|"problems"|"jobs"|"", tags?: {types?, text?, uses?}}`
+`chain.layout {here?: 75|50|20, home?: "map"|"tags", level_tab?: "outliner"|"tags"|"environment"|"geometry"|"playtest"|"scripts"|"cinematics", drawer?: "console"|"problems"|"jobs"|"imports"|"", tags?: {types?, text?, uses?}}`
 sets the divider, the home, the Scenario home's tool, the drawer and the [Scenario tags](#map-tags) filters; `chain.get`
 answers them as `layout`, with `here_by: "user" | "kind"` saying who set the
 share.
@@ -207,7 +207,7 @@ text as its tooltip; the gate reads it as cut, not as a picker.
 | Row menus | a row with many commands has one **Filter v** or ellipsis menu, not a run of inline words: the field panel's filters are one **Filter** menu beside its search, and a list's commands one ellipsis menu on its hovered line ([tag-editing.md](tag-editing.md#lists-blocks)) |
 | Names | fixed controls have distinct names. Breadcrumb labels come from the project and their position gives them context |
 | Actions | keep commands out of navigation groups. The **Documents** overflow menu follows the document tabs; the Maps picker is in the bar's **Content** menu |
-| Global bar | left to right: **Search** (⌘K); **Workspace ▾** (**Home**, then below a rule the layout items); **Content ▾** (**Scenarios**, **Game types** (rules scripts), **Playlists**, **Strings**, **Games**, **Films & Screenshots**, then below a rule **All** (the Tags browser with its search, type, origin and map filters cleared), **Tags**, **Scenario tags**, **Fonts**, **Generate lightmaps...**, which opens the [bake queue dialog](light-lens.md#generate-lightmaps)); **Engine ▾** (**VR**, **UI**, **HUD**, **Session**, **Rendering**, **Objects**, **Simulations**, **Benchmarking**; UI and HUD leave Home, the repository and the open link for their own pages, and Session, Rendering and Objects open the running game's Session, Render and Objects lenses). Playlists brings the playlist document forward even while a script tab is in front; **Package ▾**, named for where edits go; and at the right the active game ▾. The game's menu holds **End** and **Pause** or **Resume** at the top, then below a rule the Engine bench, patches, step and aim selection. The session menu holds the engine's controls, aim selection and sending edits, and under them at most one quiet line per problem in the editor's words (a build that lacks live-edit calls, an engine that didn't answer with **Retry**; rows the build can't offer are hidden, [Editor words](design-standards.md#editor-words)); the Engine bench and patches are in the **Engine** menu |
+| Global bar | left to right: **Search** (⌘K); **Workspace ▾** (**Home**, then below a rule the layout items); **Content ▾** in four groups, each under a heading and each row with an id `shell.menus` lists and `shell.menu` runs: **Scenario** (**Scenarios**, **New map...**, **Scenario tags**, **Sky** and **Water** (the open level's [3D sky](light-lens.md#original-sky-or-3d-sky) and the [Water tool](water.md)), **Lightmaps**, which opens the [Lightmaps window](light-lens.md#lightmaps): each BSP's lightmap, the shading views and Bake behind a confirm); **Game setup** (**Game types** (rules scripts), **Game variants** (a game type's settings as a form), **Forge** (the open level as a map variant), **Playlists**, **Skulls**, **Campaigns**); **Library** (**Tags**, **All** (the Tags browser with its search, type, origin and map filters cleared), **Strings**, **Fonts**, **Films & Screenshots**, **Games**); and **Imports** (**Imports**, the [Imports](imports.md) tab of the bottom drawer); **Engine ▾** (**VR**, **UI**, **HUD**, **Session**, **Rendering**, **Objects**, **Simulations**, **Benchmarking**, **Patches**; UI and HUD leave Home, the repository and the open link for their own pages, and Session, Rendering and Objects open the running game's Session, Render and Objects lenses). Playlists brings the playlist document forward even while a script tab is in front (the rows that need no scenario open, **Scenario tags**, **Simulations** and **Patches** among them, say so in their tooltip when none is); **Package ▾**, named for where edits go; and at the right the active game ▾. The game's menu holds **End** and **Pause** or **Resume** at the top, then below a rule the Engine bench, patches, step and aim selection. The session menu holds the engine's controls, aim selection and sending edits, and under them at most one quiet line per problem in the editor's words (a build that lacks live-edit calls, an engine that didn't answer with **Retry**; rows the build can't offer are hidden, [Editor words](design-standards.md#editor-words)); the Engine bench and patches are in the **Engine** menu |
 | Chain row | shares the global bar's row. A hairline precedes the breadcrumbs when any are shown. The current breadcrumb is underlined |
 | Document strip | the **Scenario** \| **Tags** switch, a divider, then the tag and tool tabs, with **Documents** if they overflow. **Scenario** is on the switch while a map is open; a click on it is the way back to the level from any tag |
 | Bench header | view tabs, with a picker at narrow widths. Tag actions (**New from this**, **Bring into**) sit at the right of the name row and open popovers. A tag's name row leads with Back and Forward and the link Back returns to, then the name with its type chip; at its right **Back to <map>** (or **Open <map>** for a browsed one) returns to the level. Its path and size are the sheet's path row, and where edits go is the sheet's edit line |
@@ -227,7 +227,7 @@ item's ID (`Headless::id_conflicts`, `controls::check_id_conflicts`). Players
 run with `io.ConfigDebugHighlightIdConflicts` off, so the gate is the check.
 A map's ID is its source and name (`here-h1-beavercreek`, `here-ce-3fa2-mymap`), as two games share names.
 
-**Content → Maps** (`chain_row::maps_popup`, opened by `ui/bar.rs` under the
+**Content → Scenarios** (`chain_row::maps_popup`, opened by `ui/bar.rs` under the
 Content button) opens the level picker (`ui/chain_row.rs`), built from
 `App::level_catalog` (`app/level_catalog.rs`). The VR workspace's scene
 control opens the same picker (`chain_row::scene_popup`, `Use::Scene`): the
@@ -605,7 +605,7 @@ data under `studio/map-text` (`app/map_text.rs`).
 **Engine** is one flat menu in two groups: **Parts** (VR, UI screens, HUD) and
 **Running engine** (the Engine bench, `Action::OpenEngineBench`, and Patches), the
 latter off with no level open. Go to includes the parts' destinations,
-the Text workspace, and New scenario and New cinematic.
+the Text workspace, and New map and New cinematic.
 
 A tag that maps hold in different contents is one tag with variants; a variant
 is one asset of the store's catalogue, so files that differ only in what ties
@@ -893,7 +893,7 @@ move it: after Stop the World is where the camera was before Play.
 | Control | Its one home |
 |---|---|
 | Shading (Game, Flat, Lightmap, Collision), Presets, layers | **View** |
-| Bake lightmaps, Lighting (Retail, Evolved, Dynamic), Dynamic's bake line and the sun | the **Environment** tool (`ui::light`, `ui::light_bake`, `ui::light_env`) |
+| Bake, Lightmaps..., Lighting (Retail, Evolved, Dynamic), Dynamic's bake line and the sun | the **Environment** tool (`ui::light`, `ui::light_bake`, `ui::light_env`) |
 | Framing, fly speed, lens; in Play, Spartan or Free cam | **Camera** (`ui::toolbar::camera_body`) |
 | Start mode, the game's own overlays, session, bots, player, VR bench | the Jobs drawer's **Game** fold (`PlayUi::game_details`) |
 | Taking control of the Spartan | a click on his picture; Escape gives it back |
@@ -907,11 +907,12 @@ for the frame by `level_frame::Look::debug`):
 | **Game** | the world's programs, layers 1, 5, 7, 8, 15, 20 | `lit` |
 | **Flat** | the same world, base colour unlit (`world.wgsl`, `level_world::encode_debug`) | `flat` |
 | **Lightmap only** | the same world, lightmap alone | `lightmap` |
+| **Texel density** | the same world as a colour ramp of lightmap texels a world unit | `lightmap_density` |
 | **Collision** | the collision BSP (`level_frame::collision::CollisionStage`, the game's model pass) in place of the world | `lit` |
 
 The choice also reaches the running game (`play::shading`), each time it
 changes and again to each game Studio pairs: Game is `render.mode lit`, Flat
-`flat`, Lightmap only `lightmap`. A new game starts lit and is sent nothing
+`flat`, Lightmap only `lightmap`, Texel density `lightmap_density`. A new game starts lit and is sent nothing
 for Game. The game has no mode that draws the collision BSP's surfaces, so
 Collision there is `lit` with every structure layer hidden
 (`render.toggle structure.layer<N>`) and the Collision geometry overlay on

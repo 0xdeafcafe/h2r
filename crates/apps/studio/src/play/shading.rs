@@ -1,5 +1,5 @@
 //! The View menu's Shading on the running game (docs/apps/studio/frame.md,
-//! "One World", "Lighting looks"): Game, Flat, Lightmap only and Collision
+//! "One World", "Lighting looks"): Game, Flat, Lightmap only, Texel density and Collision
 //! reach the game's picture as they reach the Draft, each time the choice
 //! changes and again to each game Studio pairs.
 //!
@@ -8,6 +8,7 @@
 //! | Game | `render.mode {name: "lit"}` |
 //! | Flat | `render.mode {name: "flat"}` |
 //! | Lightmap only | `render.mode {name: "lightmap"}` |
+//! | Texel density | `render.mode {name: "lightmap_density"}` |
 //! | Collision | `render.mode {name: "lit"}`, every structure layer off (`render.toggle structure.layer<N>`) and the Collision geometry overlay on (`debug.view`) |
 //!
 //! The game has no mode that draws the collision BSP's surfaces; it draws the
@@ -39,6 +40,22 @@ pub fn mode_name(shading: Shading) -> &'static str {
         Shading::Game | Shading::Collision => "lit",
         Shading::Flat => "flat",
         Shading::LightmapOnly => "lightmap",
+        Shading::LightmapDensity => "lightmap_density",
+    }
+}
+
+/// Why the paired game keeps its own picture for `shading` though it is
+/// told the mode (`render.mode` then reads it): the game's world is
+/// uploaded without the fixed pass's base maps and lightmap pages
+/// (`native_world_glue.rs`, `GpuWorld::with_programs`), and the debug views
+/// of those three draw from them (`GpuWorld::has_debug_maps`). `None` for
+/// a look the game draws.
+pub fn not_drawn_by_game(shading: Shading) -> Option<&'static str> {
+    match shading {
+        Shading::Flat | Shading::LightmapOnly | Shading::LightmapDensity => {
+            Some("The game does not draw this look yet: its picture stays as it is")
+        }
+        Shading::Game | Shading::Collision => None,
     }
 }
 

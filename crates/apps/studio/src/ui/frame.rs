@@ -1403,11 +1403,16 @@ impl Studio {
                 super::voices::window(ui, app, &mut self.voices, self.dialogs);
             }
             (Some(Doc::Forge), _) => {
-                let (variant, tools) = r.split_x(r.size[0] - side.size[0] - PANE_GAP);
-                next(variant);
-                super::forge_variant::window(ui, app, &mut self.forge_variant, actions);
-                next(tools);
-                self.forge_palette.draw(ui, app, gpu, &mut self.map_list);
+                next(r);
+                super::forge_variant::window(
+                    ui,
+                    app,
+                    &mut self.forge_variant,
+                    actions,
+                    &mut self.forge_palette,
+                    gpu,
+                    &mut self.map_list,
+                );
             }
             (Some(doc @ Doc::SourceAsset(_)), _) => {
                 let window = pinned(ui.window("Source###bench-source"), r, WindowFlags::empty());
@@ -1467,6 +1472,7 @@ impl Studio {
                     // The edits waiting for the game are jobs: work not done yet.
                     Drawer::Jobs => counted("Jobs", app.patch_view().rows.len()),
                     Drawer::Problems => counted("Problems", app.problems.rows.len()),
+                    Drawer::Imports => app.imports_tab_label(),
                     Drawer::Console => d.label().to_owned(),
                 };
                 let on = app.frame.drawer == Some(d);
@@ -1544,6 +1550,11 @@ impl Studio {
                 let dialogs = self.dialogs;
                 let window = pinned(ui.window("Generate###drawer-generate"), generate, WindowFlags::empty());
                 window.build(|| super::image_gen::body(ui, app, dialogs, actions, &mut self.image_editor, gpu));
+            }
+            Drawer::Imports => {
+                let (list, detail) = r.split_x(r.size[0] * 0.58);
+                super::imports_panel::list_pane(ui, app, list);
+                super::imports_panel::detail_pane(ui, app, detail);
             }
             Drawer::Console => {
                 let (log, console) = r.split_x(r.size[0] * 0.5);

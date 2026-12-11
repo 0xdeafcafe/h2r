@@ -1,5 +1,5 @@
 //! Dock destinations shared by shell.panel and the command bar.
-use crate::app::{Action, App, Doc, Surface, shell::Scope};
+use crate::app::{Action, App, Doc, Surface, level_tab::LevelTab, shell::Scope};
 
 pub(crate) struct Panel {
     pub id: &'static str,
@@ -49,7 +49,16 @@ impl Panel {
             })
     }
 
+    /// The Map home's tab this panel is: the outliner, the scripts, the
+    /// playtests and the cinematics are tabs of the open level, not windows.
+    pub fn level_tab(&self) -> Option<LevelTab> {
+        LevelTab::ALL.iter().copied().find(|tab| tab.id() == self.id)
+    }
+
     pub fn available(&self, app: &App) -> bool {
+        if self.level_tab().is_some() {
+            return app.level_tab().is_some();
+        }
         match self.at {
             Location::Document(_) | Location::Tag(_) => {
                 self.browsed_tag(app) || self.document(app).is_some()
@@ -60,6 +69,10 @@ impl Panel {
 
     pub fn open(&self, app: &mut App) {
         app.sync_tabs();
+        if let Some(tab) = self.level_tab() {
+            app.choose_level_tab(tab);
+            return;
+        }
         let scope = app.scope();
         let window = match self.at {
             Location::Scope(scope) => {
@@ -127,7 +140,6 @@ pub(crate) const PANELS: &[Panel] = &[
     Panel::new("sound", "Sound", Location::Tag(*b"snd!")),
     Panel::new("animation", "Animation", Location::Tag(*b"jmad")),
     Panel::new("voice", "Voice", Location::Document(Doc::Voice)),
-    Panel::new("forge-tools", "Forge tools", Location::Document(Doc::Forge)),
     Panel::new(
         "forge-variant",
         "Forge variant",

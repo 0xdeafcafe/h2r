@@ -11,7 +11,7 @@ use serde_json::json;
 use sky_light::environment::SkyChoice;
 use sky_light::sky3d::BodyKind;
 
-use super::controls::{self, Dial, Mark, ToolItem};
+use super::controls::{self, Dial};
 use crate::app::App;
 use crate::app::sky3d;
 use crate::theme::{self, ValueBar};
@@ -41,7 +41,8 @@ pub(super) fn draw(ui: &Ui, app: &mut App) -> Option<String> {
     let bodies = app.pairing.environment.draft.bodies.clone();
     for (i, b) in bodies.iter().enumerate() {
         let source = b.source.as_deref().map(|s| s.rsplit(['\\', '/']).next().unwrap_or(s)).unwrap_or("placed by hand");
-        theme::group_header(ui, &format!("{} \u{b7} {source}", b.kind.label()));
+        theme::group_header(ui, b.kind.label());
+        ui.set_item_tooltip(format!("Read from the level's sky part {source}"));
         let id = |what: &str| format!("env-sky-{i}-{what}");
         let (size, dist, tilt) = b.ranges();
         let mut edit = serde_json::Map::new();
@@ -78,8 +79,8 @@ pub(super) fn draw(ui: &Ui, app: &mut App) -> Option<String> {
             }
             ui.set_item_tooltip(if b.kind == BodyKind::Ring { "The band's width overhead" } else { "How large it looks: its angular radius" });
             let (lo, hi) = (dist.0.log10(), dist.1.log10());
-            let dist_bar = ValueBar { label: if b.kind == BodyKind::Ring { "Radius" } else { "Distance" }, lo, hi, decimals: 1, unit: " log km" };
-            if controls::value_bar(ui, &id("distance"), &mut log_km, BAR, dist_bar) {
+            let dist_bar = ValueBar { label: if b.kind == BodyKind::Ring { "Radius" } else { "Distance" }, lo, hi, decimals: 1, unit: "" };
+            if controls::value_bar_shown(ui, &id("distance"), &mut log_km, BAR, dist_bar, &sky3d::km_text(b.distance_km())) {
                 edit.insert("distance_km".into(), json!(10f32.powf(log_km.clamp(lo, hi))));
             }
             ui.set_item_tooltip(if b.kind == BodyKind::Ring { format!("{:.0} km: the ring's radius", b.distance_km()) } else { format!("{:.0} km off, {:.0} km in radius: farther keeps its size on screen and makes it larger", b.distance_km(), b.radius_km) });
@@ -90,9 +91,9 @@ pub(super) fn draw(ui: &Ui, app: &mut App) -> Option<String> {
             said = Some(why);
         }
     }
-    let again = ToolItem::new(Mark::Font(theme::icon::UNDO), "env-sky-resurvey", "Read the bodies from the level's sky again");
-    if controls::icon_tool(ui, &again) {
+    if controls::ghost(ui, "Read again", "env-sky-resurvey") {
         said = Some(sky3d::resurvey(app).unwrap_or_else(|why| why));
     }
+    ui.set_item_tooltip("Read the ring, planet and moon from the level's sky again");
     said
 }

@@ -134,6 +134,8 @@ pub fn register(api: &mut Api) {
     api.register(Box::new(super::jobs::JobApi));
     // Home's content: the disc folder's sources and their installs.
     api.register(Box::new(super::content::ContentApi));
+    // The Imports view: Halo 1 and Halo 3 conversions, gaps and logs.
+    api.register(Box::new(super::imports::ImportsApi));
     // The Links column, the Library, the Live lens and the Timeline (read-only).
     api.register(Box::new(super::bench::Bench));
     // What fills the Tags home beside the tree: Continue, a folder's gallery.
@@ -146,6 +148,8 @@ pub fn register(api: &mut Api) {
     api.register(Box::new(super::environment::EnvApi));
     // Scatter and launchers: the Scenario lens's placement power tools.
     api.register(Box::new(super::place::PlaceApi));
+    // The Water tool: surfaces placed on any open level (app::water).
+    api.register(Box::new(super::water::WaterApi));
     // view.aim: where the owner looks, the Chat's context every turn.
     api.register(Box::new(super::aim::AimApi));
     // tag.search: tags by plain words, name, type and game, across every
@@ -214,6 +218,9 @@ pub fn register(api: &mut Api) {
     api.register(Box::new(super::image_gen::ImageGenApi));
     // Asset makers: make one like this, make with code.
     api.register(Box::new(super::asset_maker::AssetMaker));
+    // The link to the user's Codex account, and New asset made with it.
+    api.register(Box::new(super::codex::CodexApi));
+    api.register(Box::new(super::new_asset::NewAssetApi));
     // review.*: work left for the owner's verdict in the Review panel
     // (app::review).
     api.register(Box::new(super::review::ReviewApi));

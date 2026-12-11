@@ -54,7 +54,7 @@ foot of the level viewport, shown whenever a level is open:
  ┌ viewport ─────────────────────────────────────────────────────────────────────┐
  │                         ☀  <- the sun's handle: drag it over the dome           │
  │                                                                                 │
- │ [▶] |▓▓▓▒▒░░░░░░░░☀░░░░░▒▒▓▓▓| 14:20  Dawn Noon Dusk Night  24 min a day ▾  Static ▾  ☁ ──●── 40% │
+ │ [▶] |▓▓▓▒▒░░░░░░░░☀░░░░░▒▒▓▓▓| 14:20  Dawn Noon Dusk Night  Day = 24 min ▾  Static ▾  ☁ ──●── 40% │
  └─────────────────────────────────────────────────────────────────────────────────┘
 ```
 

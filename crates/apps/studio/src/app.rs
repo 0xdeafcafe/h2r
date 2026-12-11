@@ -25,6 +25,7 @@ pub mod disc_search;
 pub mod disc_values;
 pub mod byte_map;
 pub mod game_window;
+pub mod window_capture;
 mod favourites;
 pub(crate) mod new_map;
 pub mod history;
@@ -35,6 +36,10 @@ pub mod live;
 pub mod live_account;
 pub mod image_gen;
 pub mod asset_maker;
+pub mod dialogs;
+pub mod new_asset;
+pub mod env_tab;
+pub mod lightmaps_view;
 pub mod slot_art;
 pub mod field_clip;
 pub mod interact;
@@ -77,6 +82,7 @@ pub mod environment_undo;
 pub mod sky3d;
 pub mod sky_pick;
 pub mod place_tools;
+pub mod water;
 pub mod mesh_tool;
 pub mod model_edit;
 pub mod model_view;
@@ -136,7 +142,10 @@ pub mod review;
 pub mod chat_session;
 pub mod rush_bin;
 pub mod jobs;
+pub mod imports;
+pub mod imports_titles;
 pub mod light_bake;
+pub mod lightmap_status;
 pub mod light_bake_auto;
 pub mod light_queue;
 pub mod light_recipe;
@@ -325,10 +334,16 @@ pub enum Action {
     /// The viewport's Lighting look (docs/apps/studio/editor.md): the
     /// game's picture or one of its renderer's debug views.
     SetLighting(scenario_edit::native_view::Lighting),
-    /// "Bake lightmaps": every BSP of the open level, as a console job whose
-    /// result Edit and the paired game take when it ends
-    /// (`App::light_bake_open_level`).
-    BakeLightmaps,
+    /// Content > Lightmaps: the glance at the open level's lightmaps
+    /// (`ui::lightmaps_window`, `lighting.view`).
+    OpenLightmaps,
+    /// Content > Sky: the open level's Environment tool, where its 3D sky
+    /// is chosen (`env.sky`; docs/apps/studio/light-lens.md, "Original sky
+    /// or 3D sky").
+    OpenSky,
+    /// Content > Water: the Water tool in hand on the open level
+    /// (`water.tool {on: true}`; docs/apps/studio/water.md).
+    PlaceWater,
     /// File > New map: build a starter map of the kind, called `title`,
     /// in the background, and open it (docs/apps/studio/editor.md, "New maps").
     NewMap {
@@ -514,8 +529,16 @@ pub enum Action {
     OpenText,
     /// The Font editor's bench (docs/apps/studio/fonts.md).
     OpenFonts,
+    /// Content > Forge: Forge mode on for the open level, with its variant
+    /// document in front (docs/apps/studio/studio-flow.md, "Forge mode").
+    OpenForge,
+    /// Forge mode off; the variant stays open as a document only while it has edits.
+    LeaveForge,
     /// Content > Films & Screenshots: the browser (docs/apps/studio/films.md).
     OpenFilms,
+    /// A Content or Engine menu row with no command of its own
+    /// (`ui::content_rows`).
+    Row(crate::ui::content_rows::Row),
     /// A film in the player, its session started.
     OpenFilm(PathBuf),
     /// A screenshot in the viewer.
@@ -794,6 +817,8 @@ pub struct LogLine {
 /// The whole studio state.
 pub struct App {
     pub(crate) window_menus: commands::menu_bar::WindowMenus,
+    /// `shell.capture` asked of the window ([`window_capture`]).
+    pub window_capture: window_capture::WindowCapture,
     source: Option<MapSource>,
     maps: Vec<String>,
     h2_map_groups: HashMap<String, MapGroup>,
@@ -897,6 +922,8 @@ pub struct App {
     /// Scatter and the launcher (docs/apps/studio/editor-scenario.md,
     /// "Scatter" and "Launchers").
     pub place_tools: place_tools::PlaceTools,
+    /// The Water tool: surfaces placed on the open level (`app::water`).
+    pub water: water::Water,
     /// What the viewport's level shows: the Lighting menu's look, drawn
     /// by the game's renderer, in the Draft and in the game's picture.
     pub lighting: scenario_edit::native_view::Lighting,
@@ -954,6 +981,8 @@ pub struct App {
     content: content_sources::ContentSources,
     /// The Environment tool's bakes, the game's reload and the recipe editor (`light_bake`).
     pub light_bake: light_bake::LightBake,
+    /// The Imports view: Halo 1 and Halo 3 conversions (`imports`).
+    pub imports: imports::Imports,
     /// The playtest result the layers draw and the Playtest panel lists
     /// (`app::playtest_shown`).
     pub playtest: playtest_shown::Shown,
@@ -998,6 +1027,18 @@ pub struct App {
     pub bitmap_preview: bitmap_preview::BitmapPreview,
     /// Image generation's jobs and source (`crate::imagegen`).
     pub imagegen: crate::imagegen::ImageGen,
+    /// The link to the user's Codex CLI and its account: install, sign-in
+    /// and model (`crate::codex_link`). Shared with the image source and
+    /// the `codex` AI provider.
+    pub codex: std::sync::Arc<crate::codex_link::CodexLink>,
+    /// The New asset window and the asset it is making (`app::new_asset`).
+    pub new_asset: new_asset::NewAsset,
+    /// The Lightmaps window (`ui::lightmaps_window`).
+    pub lightmaps_view: lightmaps_view::LightmapsView,
+    /// The Environment tool's section (`env.tab`, Content > Sky).
+    pub env_tab: env_tab::EnvTab,
+    /// The New map dialog and the popups agents open (`app::dialogs`).
+    pub dialogs: dialogs::Dialogs,
     /// The shared AI layer: providers, jobs, cache and budget (`crate::ai`).
     pub ai: crate::ai::Hub,
     /// The Generate window (`app::image_gen`).
@@ -1082,8 +1123,19 @@ impl Default for App {
 
 impl App {
     pub fn new() -> Self {
+        let codex: std::sync::Arc<crate::codex_link::CodexLink> = Default::default();
+        let imagegen = crate::imagegen::ImageGen::with_source(crate::imagegen::source_with(|| {
+            std::sync::Arc::new(crate::codex_link::Linked(std::sync::Arc::clone(&codex)))
+        }));
         Self {
+            codex,
+            imagegen,
+            new_asset: Default::default(),
+            lightmaps_view: Default::default(),
+            env_tab: Default::default(),
+            dialogs: Default::default(),
             window_menus: Default::default(),
+            window_capture: Default::default(),
             source: None,
             maps: Vec::new(),
             h2_map_groups: HashMap::new(),
@@ -1094,6 +1146,7 @@ impl App {
             jobs: Default::default(),
             content: Default::default(),
             light_bake: Default::default(),
+            imports: Default::default(),
             playtest: Default::default(),
             readiness: Default::default(),
             sim: Default::default(),
@@ -1146,6 +1199,7 @@ impl App {
             layers: Layers::default(),
             tool_options: Default::default(),
             place_tools: Default::default(),
+            water: Default::default(),
             lighting: Default::default(),
             level_gaps: Vec::new(),
             highlighted: BTreeSet::new(),
@@ -1186,7 +1240,6 @@ impl App {
             textures: Default::default(),
             pixels: Default::default(),
             bitmap_preview: Default::default(),
-            imagegen: Default::default(),
             ai: Default::default(),
             image_panel: Default::default(),
             reviews: Default::default(),
@@ -1334,6 +1387,9 @@ impl App {
         if let Some(doc) = self.undo_target() {
             return self.doc_can(doc).0;
         }
+        if self.water.takes_undo() {
+            return self.water.can_undo();
+        }
         if self.environment_takes_undo() && self.environment_can_undo(true) {
             return true;
         }
@@ -1358,6 +1414,9 @@ impl App {
     pub fn can_redo(&self) -> bool {
         if let Some(doc) = self.undo_target() {
             return self.doc_can(doc).1;
+        }
+        if self.water.takes_undo() {
+            return self.water.can_redo();
         }
         if self.tool == ToolKind::Scenario && self.blockout.takes_undo() {
             return self.blockout.can_redo();
@@ -1639,7 +1698,7 @@ impl App {
             Action::SelectMap(_) | Action::SelectHalo1Map(_) | Action::OpenMapPack(_) | Action::OpenContent { .. }
             | Action::OpenStoreLevel { .. } | Action::OpenPackageEntry(_) | Action::OpenAsset { .. } | Action::OpenFields { .. }
             | Action::SetTool(_) | Action::Show(_) | Action::OpenDoc(_)
-            | Action::OpenText | Action::OpenFonts | Action::OpenFilms | Action::OpenFilm(_) | Action::OpenShot(_) | Action::OpenEngineVr | Action::OpenEngineBench | Action::OpenCinematicDrafts { .. }
+            | Action::OpenText | Action::OpenFonts | Action::OpenForge | Action::OpenFilms | Action::OpenFilm(_) | Action::OpenShot(_) | Action::OpenEngineVr | Action::OpenEngineBench | Action::OpenCinematicDrafts { .. }
         ) {
             self.frame.home = false;
             if self.frame.repository && matches!(&action, Action::SelectMap(_)) {
@@ -1708,14 +1767,34 @@ impl App {
             Action::SetLayers(layers) => self.layers = layers,
             Action::BlockoutGrid(grid) => self.blockout_set_grid(grid),
             Action::SetLighting(lighting) => self.lighting = lighting,
-            Action::BakeLightmaps => {
-                if let Err(why) = self.light_bake_open_level() {
-                    self.error(why);
+            Action::OpenLightmaps => {
+                // The window shades the World: show the World with it.
+                self.bring_world_forward();
+                self.lightmaps_view.open = true;
+            }
+            Action::OpenSky => {
+                if self.choose_level_tab(level_tab::LevelTab::Environment) {
+                    let _ = self.env_tab_show("sky");
+                } else {
+                    self.error("Open a level first: its 3D sky is the level's own skybox".to_owned());
+                }
+            }
+            Action::PlaceWater => {
+                match self.water_set_tool(true) {
+                    // The water is drawn in the game's picture: bring the
+                    // World forward, not only the tool.
+                    Ok(()) => {
+                        if let Some(world) = crate::app::commands::panels::PANELS.iter().find(|p| p.id == "viewport") {
+                            world.open(self);
+                        }
+                    }
+                    Err(why) => self.error(why),
                 }
             }
             // Render is the running game's picture, Edit Studio's own: the
             // switch is instant, the game stays booted.
             Action::NewMap { title, kind, template } => {
+                self.dialogs.land = true;
                 let built = if template == "courtyard" {
                     self.start_new_map(&title, kind, false)
                 } else {
@@ -1723,7 +1802,8 @@ impl App {
                         .and_then(|selected| self.start_new_map_with(&title, kind, false, selected))
                 };
                 if let Err(e) = built {
-                    self.error(format!("new map: {e}"));
+                    self.dialogs.land = false;
+                    self.error(format!("New map: {e}"));
                     self.new_map_error = Some(e);
                 }
             }
@@ -1736,11 +1816,13 @@ impl App {
             }
             Action::Undo => match self.undo_target() {
                 Some(doc) => self.undo_redo_doc(doc, true),
+                None if self.water.takes_undo() && self.water_undo_redo(true) => {}
                 None if self.environment_takes_undo() && self.environment_undo_redo(true) => {}
                 None => self.undo_redo(self.tool, true),
             },
             Action::Redo => match self.undo_target() {
                 Some(doc) => self.undo_redo_doc(doc, false),
+                None if self.water.takes_undo() && self.water_undo_redo(false) => {}
                 None if self.environment_takes_undo() && self.environment_undo_redo(false) => {}
                 None => self.undo_redo(self.tool, false),
             },
@@ -2006,7 +2088,14 @@ impl App {
                     scope: frame::Scope::Everywhere,
                 });
             }
+            Action::OpenForge => self.open_forge(),
+            Action::LeaveForge => {
+                if let Err(e) = self.forge_mode_set(false) {
+                    self.error(format!("Forge: {e}"));
+                }
+            }
             Action::OpenFilms => self.open_films(),
+            Action::Row(row) => crate::ui::content_rows::run(self, row),
             Action::OpenFilm(path) => self.open_film(&path),
             Action::OpenShot(path) => self.open_shot(&path),
             Action::PlaceMapTextAt(at) => self.place_map_text(at),

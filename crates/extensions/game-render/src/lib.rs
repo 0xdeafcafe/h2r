@@ -107,6 +107,8 @@ pub mod native_water_glue;
 #[cfg(feature = "gpu")]
 pub mod native_water_h2;
 #[cfg(feature = "gpu")]
+pub mod native_water_authored;
+#[cfg(feature = "gpu")]
 pub mod native_world_glue;
 #[cfg(feature = "gpu")]
 pub mod render_census;

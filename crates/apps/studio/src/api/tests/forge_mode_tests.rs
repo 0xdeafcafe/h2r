@@ -15,8 +15,12 @@ fn the_mode_edits_the_variant_never_the_scenario_and_save_and_export_read_back()
 
     let on = call(&mut api, &mut app, m::FORGE_MODE, json!({ "on": true }));
     assert_eq!(on["on"], true);
-    assert_eq!(on["budget"]["ops"], 0);
-    assert!(on["hidden"].as_array().unwrap().len() >= 5);
+    assert_eq!(on["things"], 0);
+    assert!(on["variant"].is_string());
+    assert!(on.get("budget").is_none(), "forge.mode answers short; forge.budget has the limits");
+    let limits = call(&mut api, &mut app, m::FORGE_BUDGET, json!({}));
+    assert_eq!(limits["budget"]["ops"], 0);
+    assert!(limits["hidden"].as_array().unwrap().len() >= 5);
 
     // A call that edits the scenario is refused with its reason.
     for (method, params) in [
@@ -36,7 +40,7 @@ fn the_mode_edits_the_variant_never_the_scenario_and_save_and_export_read_back()
         json!({ "block": "weapons", "item": "weap:objects\\weapons\\rifle", "at": [1, 2, 3] }),
     );
     assert_eq!(placed["things"].as_array().unwrap().len(), 1);
-    let state = call(&mut api, &mut app, m::FORGE_MODE, json!({}));
+    let state = call(&mut api, &mut app, m::FORGE_BUDGET, json!({}));
     assert_eq!(state["budget"]["adds"], 1);
 
     // Save writes the item the package checks clean, and it validates.
@@ -122,7 +126,7 @@ fn spawns_and_goals_are_entries_of_the_variant_and_a_property_is_checked_by_its_
     for (marker, at) in [("spawn", [1, 2, 3]), ("oddball-spawn", [4, 5, 6]), ("territory", [7, 8, 9])] {
         call(&mut api, &mut app, m::FORGE_VARIANT_PLACE, json!({ "marker": marker, "at": at }));
     }
-    let state = call(&mut api, &mut app, m::FORGE_MODE, json!({}));
+    let state = call(&mut api, &mut app, m::FORGE_BUDGET, json!({}));
     assert_eq!((state["budget"]["spawns"].as_u64(), state["budget"]["goals"].as_u64()), (Some(1), Some(2)));
     let read = call(&mut api, &mut app, m::FORGE_VARIANT_READ, json!({}));
     assert_eq!(read["things"][1]["block"], "netgame_flags");
@@ -151,7 +155,8 @@ fn the_budget_is_the_games_per_block_count_over_the_maps_own_blocks() {
     let t = Temp::new("forge-mode-budget");
     let mut app = app(&t);
     let mut api = Api::new();
-    let on = call(&mut api, &mut app, m::FORGE_MODE, json!({ "on": true }));
+    call(&mut api, &mut app, m::FORGE_MODE, json!({ "on": true }));
+    let on = call(&mut api, &mut app, m::FORGE_BUDGET, json!({}));
     let before = on["blocks"].as_array().unwrap().iter().find(|b| b["block"] == "netgame_equipment").cloned().unwrap();
     assert_eq!(before["limit"], 255, "the engine's count, as Session::budget_for has it");
     let base = app.session.scenario().unwrap().block(BlockKind::NetgameEquipment).len() as u64;
@@ -309,4 +314,34 @@ fn a_reset_puts_a_displayed_move_and_a_displayed_delete_back_and_is_undone_with_
     assert_eq!(list(&app), spawns);
     app.session.select(Some((BlockKind::StartingLocations, spawns - 1)));
     assert_eq!(app.session.selected_transform().unwrap().position, start.position);
+}
+
+#[test]
+fn turning_the_mode_off_closes_a_clean_forge_tab_and_keeps_one_with_edits() {
+    let t = Temp::new("forge-mode-tab");
+    let mut app = app(&t);
+    let mut api = Api::new();
+    call(&mut api, &mut app, m::FORGE_MODE, json!({ "on": true }));
+    assert_eq!(app.front_doc(), Some(crate::app::Doc::Forge));
+    let off = call(&mut api, &mut app, m::FORGE_MODE, json!({ "on": false }));
+    assert_eq!(off["on"], false);
+    assert_ne!(app.front_doc(), Some(crate::app::Doc::Forge), "a variant with no edits closes with the mode");
+    // With an edit the tab stays, for the edits.
+    call(&mut api, &mut app, m::FORGE_MODE, json!({ "on": true }));
+    call(&mut api, &mut app, m::FORGE_VARIANT_PLACE, json!({ "block": "weapons", "item": "weap:objects\\weapons\\rifle", "at": [1, 2, 3] }));
+    call(&mut api, &mut app, m::FORGE_MODE, json!({ "on": false }));
+    assert!(app.tabs().iter().any(|tab| tab.doc == crate::app::Doc::Forge), "the edited variant keeps its tab");
+    assert_ne!(app.front_doc(), Some(crate::app::Doc::Forge), "the map comes back to the front");
+}
+
+#[test]
+fn the_open_variant_dialog_is_a_method_and_needs_a_variant() {
+    let t = Temp::new("forge-mode-picker");
+    let mut app = app(&t);
+    let mut api = Api::new();
+    assert_eq!(api.call(&mut app, m::FORGE_VARIANT_PICKER, json!({ "open": true })).unwrap_err().code, code::REFUSED);
+    call(&mut api, &mut app, m::FORGE_MODE, json!({ "on": true }));
+    assert_eq!(call(&mut api, &mut app, m::FORGE_VARIANT_PICKER, json!({ "open": true }))["open"], true);
+    assert_eq!(call(&mut api, &mut app, m::FORGE_VARIANT_PICKER, json!({}))["open"], true);
+    assert_eq!(call(&mut api, &mut app, m::FORGE_VARIANT_PICKER, json!({ "open": false }))["open"], false);
 }

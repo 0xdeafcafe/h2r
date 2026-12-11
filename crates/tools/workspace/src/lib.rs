@@ -120,6 +120,7 @@ pub mod vr_tuning;
 pub mod sky_light;
 pub mod material_look;
 pub mod lightmap;
+pub mod water;
 pub mod project;
 pub mod project_build;
 mod recipe;

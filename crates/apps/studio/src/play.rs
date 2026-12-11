@@ -69,6 +69,7 @@ pub mod stage_act;
 mod subject;
 mod sim_pause;
 mod light_reload;
+mod water;
 pub use edits::Apply;
 #[cfg(test)]
 pub(crate) mod testing;
@@ -1649,6 +1650,7 @@ impl Play {
         self.send_rules_reload(app);
         app.light_bake_auto_tick(crate::app::light_bake_auto::now_ms());
         self.send_lighting_reload(app);
+        self.send_water(app);
         self.send_maps_rescan(app);
         self.send_script_preview(app, now);
         self.send_shader_overrides(app);
@@ -2193,6 +2195,8 @@ impl Play {
             (Purpose::Figure(then), result) => self.figure_answer(app, then, result),
             (Purpose::Rules, result) => self.rules_answer(app, result),
             (Purpose::LightingReload, result) => self.lighting_reload_answer(app, result),
+            (Purpose::WaterReload, result) => self.water_reload_answer(app, result),
+            (Purpose::WaterState, result) => self.water_state_answer(app, result),
             (Purpose::ShaderOverride(program), result) => {
                 let result = result.map_err(|e| e.message);
                 let line = match &result {

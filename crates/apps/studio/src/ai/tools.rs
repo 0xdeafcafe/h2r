@@ -143,7 +143,7 @@ pub const FLOWS: &[&str] = &[
 /// owner accepts, keys, settles, resolves or approves in the window.
 pub const OWNER_ONLY: &[&str] = &[
     "plan.accept", "look.accept", "concept.settle", "review.resolve", "image.accept", "image.apply",
-    "package.enable", "package.export",
+    "package.enable", "package.export", "asset.new.keep", "codex.sign_in", "codex.sign_out",
 ];
 
 /// Methods every chat has first, whatever the scope.
@@ -155,7 +155,7 @@ const CORE: &[&str] = &[
 /// The namespaces a scope's work is in, most likely first.
 fn scope_first(scope: &str) -> &'static [&'static str] {
     match scope {
-        "project" => &["project", "map", "package", "workspace", "asset", "disc", "ai"],
+        "project" => &["project", "map", "package", "workspace", "asset", "disc", "ai", "codex"],
         // The skills' block-out, art bible, concepts and look first
         // (`ai::guide`), then the level's own editing.
         "level" => &[
@@ -169,7 +169,7 @@ fn scope_first(scope: &str) -> &'static [&'static str] {
             "image", "script", "forge", "ai",
         ],
         "disc" => &["disc", "tag", "ui", "hud", "model", "bitmap", "image", "sound", "anim", "shader", "voice"],
-        "package" => &["package", "asset", "ai", "image", "sound", "voice", "model", "bitmap"],
+        "package" => &["package", "asset", "ai", "codex", "image", "sound", "voice", "model", "bitmap"],
         _ => &[],
     }
 }

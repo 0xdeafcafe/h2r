@@ -28,7 +28,7 @@ use serde::Serialize;
 use tags::collision::Bsp;
 use tags::repo::TagKey;
 
-use crate::doc::{Brush, Document, Form, role_name};
+use crate::doc::{Brush, Document, Form, WATER_ROLE, role_name};
 use crate::materials::{Resolved, Starter};
 use crate::solid::{Convex, Placement, newell, scale, dot};
 use crate::{Error, Result};
@@ -53,6 +53,8 @@ pub struct Report {
     pub clip_brushes: usize,
     pub cut_brushes: usize,
     pub piece_brushes: usize,
+    /// Water surfaces: one flat face a water brush, no collision.
+    pub water_brushes: usize,
     /// Convex solids after the cuts, drawn or not.
     pub solids: usize,
     /// Faces of the structure solids, and how many are not drawn for
@@ -155,7 +157,7 @@ impl Palette {
 fn solids(doc: &Document) -> Result<Vec<Solid>> {
     let mut out: Vec<Solid> = Vec::new();
     for (i, b) in doc.brushes.iter().enumerate() {
-        if b.form == Form::Piece {
+        if matches!(b.form, Form::Piece | Form::Water) {
             continue;
         }
         let def = b.def();
@@ -187,6 +189,20 @@ fn solids(doc: &Document) -> Result<Vec<Solid>> {
         }
     }
     Ok(out)
+}
+
+/// The corners of a water brush's surface, counter-clockwise seen from
+/// above: its bounds' plan turned by its yaw about the plan's middle, at the
+/// height of the bounds' top.
+pub fn water_ring(b: &Brush) -> [[f32; 3]; 4] {
+    let [x, y, z] = b.bounds();
+    let mid = [(x[0] + x[1]) / 2.0, (y[0] + y[1]) / 2.0];
+    let (s, c) = b.yaw.to_radians().sin_cos();
+    let corner = |px: f32, py: f32| {
+        let (dx, dy) = (px - mid[0], py - mid[1]);
+        [mid[0] + c * dx - s * dy, mid[1] + s * dx + c * dy, z[1]]
+    };
+    [corner(x[0], y[0]), corner(x[1], y[0]), corner(x[1], y[1]), corner(x[0], y[1])]
 }
 
 /// Whether a face lies inside one of the other structure solids.
@@ -337,6 +353,22 @@ pub fn build(doc: &Document, starter: &Starter) -> Result<Built> {
         ));
     }
 
+    // The water brushes: each a flat face drawn from above and from below,
+    // with the look its brush names. No collision, so nothing here is a
+    // solid and nothing above counts it among the drawn faces' burials.
+    for (i, b) in doc.brushes.iter().enumerate().filter(|(_, b)| b.form == Form::Water) {
+        let m = palette.index(starter, &material_name(doc, b, WATER_ROLE))?;
+        let top = water_ring(b);
+        let up: Vec<[f32; 3]> = top.to_vec();
+        let down: Vec<[f32; 3]> = top.iter().rev().copied().collect();
+        for (ring, normal) in [(up, [0.0, 0.0, 1.0]), (down, [0.0, 0.0, -1.0])] {
+            let uvs = ring.iter().map(|p| texture_coordinates(*p, normal)).collect();
+            faces.push(Face { points: ring, uvs, normal, surface: Surface::Ruler, bay: 0 });
+            material.push(m);
+            owners.push(FaceOwner { brush: i, role: WATER_ROLE });
+        }
+    }
+
     // The level: the first solid compiled, the others merged into it.
     let count = palette.materials.len();
     let mut level: Option<Bsp> = None;
@@ -370,6 +402,7 @@ pub fn build(doc: &Document, starter: &Starter) -> Result<Built> {
         clip_brushes: doc.of_form(Form::Clip).count(),
         cut_brushes: doc.of_form(Form::Cut).count(),
         piece_brushes: doc.of_form(Form::Piece).count(),
+        water_brushes: doc.of_form(Form::Water).count(),
         solids: all.len(),
         faces: total,
         buried: hidden,

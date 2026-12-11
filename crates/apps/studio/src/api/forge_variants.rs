@@ -92,10 +92,26 @@ const ROTATE: MethodDef = def(
 
 const MODE: MethodDef = def(
     m::FORGE_MODE,
-    "Forge mode: the open scenario edited as a map variant. With `on` true, the edits go into a map variant of the open map (the open variant of that map, else a new one) and the scenario, its BSP, geometry, lighting, tag fields, scripts, AI and raw placements are refused with `Forge mode: <reason>`; the window shows the variant. With `on` false the mode ends and the scenario is as it was. With no `on`, the state. `budget` counts the variant's ops, adds, spawns and goals against the limits; `hidden` lists what the mode does not offer, each with its reason. Save with forge.variant.save, write the file with forge.export",
+    "Forge mode: the open scenario edited as a map variant. With `on` true, the edits go into a map variant of the open map (the open variant of that map, else a new one) and the scenario, its BSP, geometry, lighting, tag fields, scripts, AI and raw placements are refused with `Forge mode: <reason>`; the window shows the variant. With `on` false the mode ends and the scenario is as it was, and the Forge tab closes unless the variant has unsaved edits. With no `on`, the state: whether it is on, the open variant's name and how many things it holds. The limits are forge.budget. Save with forge.variant.save, write the file with forge.export",
     r#"{"on?":"boolean"}"#,
-    r#"{"on":"boolean","map":"string|null","asset":"string|null","dirty":"boolean","budget":"{ops,max_ops,adds,max_adds,spawns,goals,removed}|null","hidden":"[{area,reason}]"}"#,
+    r#"{"on":"boolean","variant":"string|null","things":"integer"}"#,
     r#"{"on":true}"#,
+);
+
+const BUDGET: MethodDef = def(
+    m::FORGE_BUDGET,
+    "The open Forge variant against the limits: `budget` counts its ops, adds, spawns and goals; `blocks` is each limited block's `left` and `limit`, as the game's budget gives them; `pool` is `{known: true, used, limit}` from the paired game's `forge.capacity`, else `{known: false}` and only the blocks bind; `hidden` lists what Forge mode does not offer, each with its reason",
+    "{}",
+    r#"{"on":"boolean","map":"string|null","asset":"string|null","dirty":"boolean","budget":"{ops,max_ops,adds,max_adds,spawns,goals,removed}|null","pool":"{known,used?,limit?}","blocks":"[{block,left,limit,binds}]","hidden":"[{area,reason}]"}"#,
+    "{}",
+);
+
+const PICKER: MethodDef = def(
+    m::FORGE_VARIANT_PICKER,
+    "The Open variant dialog of the Forge document: with `open` true it opens (searchable, grouped by map; forge.variant.list has the same rows and shell.open {asset} picks one), with `open` false it closes. With no `open`, the state",
+    r#"{"open?":"boolean"}"#,
+    r#"{"open":"boolean"}"#,
+    r#"{"open":true}"#,
 );
 
 const EXPORT: MethodDef = def(
@@ -108,7 +124,7 @@ const EXPORT: MethodDef = def(
 
 const PALETTE: MethodDef = def(
     m::FORGE_PALETTE,
-    "Browse the Studio Forge palette of placeable tags, blockout pieces and saved prefabs.",
+    "Browse the Studio Forge palette of placeable tags, blockout pieces and saved prefabs. Debris and gib tags are left out. The window's palette opens on weapons; this call with no `category` answers every category",
     r#"{"category?":"weapons|vehicles|scenery|blockout|prefabs","query?":"string"}"#,
     r#"{"rows":"[{name,category,source,group?,path?,asset,parts?,preview?}]","total":"integer","problems":"[string]"}"#,
     r#"{"category":"weapons","query":"rifle"}"#,
@@ -297,6 +313,17 @@ fn mode(app: &mut App, p: &P) -> Reply {
     Ok(app.forge_mode_json())
 }
 
+fn picker(app: &mut App, p: &P) -> Reply {
+    if let Some(open) = p.0.get("open") {
+        let open = open.as_bool().ok_or_else(|| err(code::INVALID_PARAMS, "open is true or false"))?;
+        if open && app.forge_variants.open.is_none() {
+            return Err(err(code::REFUSED, "No Forge variant is open"));
+        }
+        app.forge_variants.picker = open;
+    }
+    Ok(json!({ "open": app.forge_variants.picker }))
+}
+
 fn export(app: &mut App, p: &P) -> Reply {
     open_asset(app)?;
     let path = app
@@ -341,7 +368,7 @@ fn items(app: &mut App, p: &P) -> Reply {
 
 impl Provider for ForgeVariants {
     fn methods(&self) -> Vec<MethodDef> {
-        vec![LIST, READ, SET, SAVE, PLACE, MOVE, ROTATE, DELETE, MODE, EXPORT, ITEMS, PALETTE, PREFAB_PLACE, PREFAB_SAVE]
+        vec![LIST, READ, SET, SAVE, PLACE, MOVE, ROTATE, DELETE, MODE, BUDGET, PICKER, EXPORT, ITEMS, PALETTE, PREFAB_PLACE, PREFAB_SAVE]
     }
 
     fn call(&mut self, app: &mut App, method: &str, params: &Value) -> Option<Reply> {
@@ -356,6 +383,8 @@ impl Provider for ForgeVariants {
             m::FORGE_VARIANT_DELETE => Some(delete(app, &p)),
             m::FORGE_VARIANT_ROTATE => Some(rotate(app, &p)),
             m::FORGE_MODE => Some(mode(app, &p)),
+            m::FORGE_BUDGET => Some(Ok(app.forge_budget_json())),
+            m::FORGE_VARIANT_PICKER => Some(picker(app, &p)),
             m::FORGE_EXPORT => Some(export(app, &p)),
             m::FORGE_PALETTE => Some(palette(app, &p)),
             m::FORGE_PREFAB_PLACE => Some(prefab_place(app, &p)),

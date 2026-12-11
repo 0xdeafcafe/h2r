@@ -24,9 +24,9 @@ const JOB_SHAPE: &str = r#"{"id":"integer","kind":"string","provider":"string","
 const METHODS: &[MethodDef] = &[
     def(
         "ai.providers",
-        "Every generator: its kinds, whether it runs here or in the cloud, and whether its Keychain key is there (a boolean, never the key)",
+        "Every generator: its kinds, whether it runs here or in the cloud, and whether its Keychain key is there (a boolean, never the key). `codex` is always listed, with `state` (codex.status: installed, signed in, the account kind, the model, the fix when it cannot make a picture)",
         "{}",
-        r#"{"providers":"[{id,kinds,privacy,key_service,key_present,model}]"}"#,
+        r#"{"providers":"[{id,kinds,privacy,key_service,key_present,model,state?}]"}"#,
         "null",
     ),
     def(
@@ -109,8 +109,14 @@ impl Provider for AiApi {
         let p = P(params);
         Some(match method {
             "ai.providers" => Ok(providers(app)),
-            "ai.generate" => generate(app, &p),
-            "ai.estimate" => estimate(app, &p),
+            "ai.generate" => {
+                register_codex(app, &p);
+                generate(app, &p)
+            }
+            "ai.estimate" => {
+                register_codex(app, &p);
+                estimate(app, &p)
+            }
             "ai.jobs" => Ok(json!({"jobs": app.ai.jobs().iter().map(|j| j.to_json()).collect::<Vec<_>>()})),
             "ai.job" => id(&p).and_then(|id| app.ai.job(id).map(|j| j.to_json()).map_err(fail)),
             "ai.cancel" => cancel(app, &p),
@@ -154,9 +160,38 @@ fn flag(p: &P, k: &str) -> bool {
     p.get(k).and_then(Value::as_bool).unwrap_or(false)
 }
 
-fn providers(app: &App) -> Value {
+/// The Codex provider joins the hub the first time a request names it, so
+/// a Studio that never uses Codex has no `codex` in its budget rows.
+fn register_codex(app: &mut App, p: &P) {
+    if p.opt_str("provider").ok().flatten() == Some("codex") && app.ai.provider("codex").is_err() {
+        app.codex_settings();
+        app.ai.add_provider(std::sync::Arc::new(crate::codex_link::CodexProvider {
+            link: std::sync::Arc::clone(&app.codex),
+        }));
+    }
+}
+
+/// The `codex` row: Codex is listed whether or not it has been used, with
+/// the link's state (never the credentials).
+fn codex_row(app: &mut App) -> Value {
+    app.codex_settings();
+    let st = app.codex.status(Some(crate::codex_link::STALE));
+    let state = app.codex_json(&st);
+    let model = state["model"]["chosen"].as_str().unwrap_or("codex default").to_owned();
+    json!({
+        "id": "codex",
+        "kinds": ["image"],
+        "privacy": "cloud",
+        "key_service": null,
+        "key_present": false,
+        "model": model,
+        "state": state,
+    })
+}
+
+fn providers(app: &mut App) -> Value {
     let keys = app.ai.keys();
-    let gens: Vec<Value> = app
+    let mut gens: Vec<Value> = app
         .ai
         .providers()
         .iter()
@@ -171,6 +206,13 @@ fn providers(app: &App) -> Value {
             })
         })
         .collect();
+    // The hub holds Codex once it was asked for; its row is the link's
+    // either way.
+    let row = codex_row(app);
+    match gens.iter_mut().find(|g| g["id"] == "codex") {
+        Some(g) => *g = row,
+        None => gens.push(row),
+    }
     json!({"providers": gens})
 }
 

@@ -99,7 +99,7 @@ pub(super) fn day(ui: &Ui, app: &mut App) {
         };
     }
     if scripted {
-        controls::readout(ui, "The map's script moves the sun", None);
+        controls::note(ui, "The map's script moves the sun", None);
     }
     say(app, said);
 }
@@ -205,7 +205,7 @@ pub(super) fn sun(ui: &Ui, app: &mut App) {
         set_playing = controls::icon_toggle(ui, Mark::Drawn(ToolGlyph::Sweep), "env-sweep", "Run the day round and round", &mut playing);
         ui.same_line();
         set_speed = theme::segmented(ui, "env-speed", &SPEED_NAMES, &mut speed);
-        ui.set_item_tooltip("How long a day takes when it runs");
+        ui.set_item_tooltip("Real minutes one whole day lasts while the sweep runs");
     });
     if moved {
         said = env::set_sun(app, yaw, pitch).err();
@@ -284,7 +284,7 @@ pub(super) fn foot(ui: &Ui, app: &mut App) {
     ui.set_item_tooltip(&line);
     // The level's lighting, kept current in the background (`app::light_bake_auto`).
     if let Some(words) = app.light_bake_words(crate::app::light_bake_auto::now_ms()) {
-        controls::readout(ui, &words, Some(theme::DIM));
+        controls::note(ui, &words, Some(theme::DIM));
     }
 }
 

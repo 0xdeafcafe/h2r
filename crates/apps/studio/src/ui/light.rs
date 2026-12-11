@@ -73,6 +73,34 @@ impl Tab {
         }
     }
 
+    /// The id `env.tab` takes (`app::env_tab::IDS`).
+    pub const fn id(self) -> &'static str {
+        match self {
+            Tab::Sun => "sun",
+            Tab::Sky => "sky",
+            Tab::Clouds => "clouds",
+            Tab::World => "world",
+            Tab::Fog => "fog",
+            Tab::Bounce => "bounce",
+            Tab::Bake => "bake",
+            Tab::More => "more",
+        }
+    }
+
+    /// What the section holds, as its title line says it.
+    pub const fn about(self) -> &'static str {
+        match self {
+            Tab::Sun => "Where the sun stands and the light it gives",
+            Tab::Sky => "The level's sky: original or 3D, and its atmosphere",
+            Tab::Clouds => "The cloud layer: styles, cover and wind",
+            Tab::World => "The world's moon, stars and horizon",
+            Tab::Fog => "Fog and light volumes",
+            Tab::Bounce => "Lightmap and bounce light",
+            Tab::Bake => "Bake the level's lightmaps and edit their recipe",
+            Tab::More => "Every other value, and A/B compare",
+        }
+    }
+
     const fn mark(self) -> Mark {
         match self {
             Tab::Sun => Mark::Drawn(ToolGlyph::Sun),
@@ -137,12 +165,21 @@ pub fn draw(
     // The subject: the day's sky, and the times of day as tiles.
     super::light_env::day(ui, app);
 
+    if let Some(want) = app.env_tab.want.take()
+        && let Some(tab) = Tab::ALL.iter().find(|t| t.id() == want)
+    {
+        st.tab = *tab;
+    }
     let marks: Vec<(Mark, &str)> = Tab::ALL.iter().map(|t| (t.mark(), t.label())).collect();
     let at = Tab::ALL.iter().position(|t| *t == st.tab).unwrap_or(0);
     if let Some(i) = controls::icon_tabs(ui, "light-tab", &marks, at) {
         st.tab = Tab::ALL[i];
     }
-    ui.spacing();
+    app.env_tab.now = st.tab.id();
+    // The section's title: the strip is icons, so its name and what it holds
+    // are written out under it.
+    theme::group_header(ui, st.tab.label());
+    controls::note(ui, st.tab.about(), Some(theme::FAINT));
 
     let dynamic = app.pairing.engine.lighting_shown() == Lighting::Dynamic;
     match st.tab {
@@ -192,7 +229,7 @@ pub fn draw(
                 }
                 any = true;
                 if !dynamic && matches!(group, Group::Volumes | Group::Bounce) {
-                    controls::readout(ui, "Drawn under Lighting \u{b7} Dynamic", None);
+                    controls::note(ui, "Drawn under Lighting \u{b7} Dynamic", None);
                 }
                 rows(ui, app, &list, &dials);
             }
@@ -218,11 +255,11 @@ pub fn draw(
 
     super::light_env::foot(ui, app);
     if let Some(note) = &app.pairing.engine.note {
-        controls::readout(ui, note, Some(theme::WARN));
+        controls::note(ui, note, Some(theme::WARN));
     }
     save_dialog(ui, app, st);
     if let Some(said) = &st.said {
-        controls::readout(ui, said, None);
+        controls::note(ui, said, None);
     }
 }
 
@@ -262,7 +299,7 @@ fn live_only_toggle(ui: &Ui, app: &mut App) {
 /// **Retry** and **Log** when it failed (`Engine::dynamic_line`).
 pub(super) fn dynamic_line(ui: &Ui, app: &mut App) {
     let Some(line) = app.pairing.engine.dynamic_line() else { return };
-    controls::readout(ui, &line.text, line.failed.then_some(theme::WARN));
+    controls::note(ui, &line.text, line.failed.then_some(theme::WARN));
     if !line.failed {
         return;
     }
@@ -288,7 +325,7 @@ pub(super) fn dynamic_line(ui: &Ui, app: &mut App) {
 
 /// A section with no dial to draw: one quiet line.
 fn nothing_listed(ui: &Ui) {
-    controls::readout(ui, "Nothing to tune here", None);
+    controls::note(ui, "Nothing to tune here", None);
 }
 
 fn file_name(path: &str) -> &str {
@@ -500,7 +537,7 @@ fn save_row(ui: &Ui, app: &App, st: &mut LightUi) {
             _ => "no item yet: the save adds one".to_owned(),
         };
         ui.same_line();
-        controls::readout(ui, &format!("{map} \u{b7} {from}"), None);
+        controls::note(ui, &format!("{map} \u{b7} {from}"), None);
     }
 }
 
@@ -528,7 +565,7 @@ fn save_dialog(ui: &Ui, app: &mut App, st: &mut LightUi) {
             ui.text(format!("Map {}", plan.map));
             for f in &plan.files {
                 let what = if f.before.is_none() { "new" } else { "changed" };
-                controls::readout(ui, &format!("{}  ({what})", f.path.display()), None);
+                controls::note(ui, &format!("{}  ({what})", f.path.display()), None);
             }
             if plan.new_item {
                 ui.text_wrapped(format!(
@@ -538,7 +575,7 @@ fn save_dialog(ui: &Ui, app: &mut App, st: &mut LightUi) {
             }
             ui.separator();
             if plan.changes.is_empty() {
-                controls::readout(ui, "The item already has these values", None);
+                controls::note(ui, "The item already has these values", None);
             }
             for line in &plan.changes {
                 ui.text(line);
@@ -614,6 +651,17 @@ mod tests {
         for group in Group::ALL.into_iter().filter(|g| !matches!(g, Group::Sun | Group::Clouds)) {
             let n = Tab::ALL.iter().filter(|t| t.groups().contains(&group)).count();
             assert_eq!(n, 1, "{group:?}");
+        }
+    }
+
+    /// The ids `env.tab` takes are the strip's, in its order, and each
+    /// section says what it holds.
+    #[test]
+    fn the_strips_ids_are_env_tabs_ids() {
+        let ids: Vec<&str> = Tab::ALL.iter().map(|t| t.id()).collect();
+        assert_eq!(ids, crate::app::env_tab::IDS);
+        for t in Tab::ALL {
+            assert!(!t.about().is_empty() && t.about().len() <= 90, "{}", t.label());
         }
     }
 }

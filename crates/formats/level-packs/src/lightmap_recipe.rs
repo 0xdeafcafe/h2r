@@ -327,6 +327,15 @@ pub fn stack(checkout: &Path, data_root: &Path) -> Vec<PathBuf> {
     if built_in.join(MANIFEST_FILE).is_file() {
         out.push(built_in);
     }
+    out.extend(packages_under(data_root));
+    out
+}
+
+/// The package folders under `<data>/packages/` that hold a manifest, in
+/// `set.toml`'s order and then by name, less those it switches off: the
+/// part of [`stack`] every package-carried item resolves over (the water
+/// items too, `crate::water_authored`).
+pub fn packages_under(data_root: &Path) -> Vec<PathBuf> {
     let root = data_root.join("packages");
     let set = std::fs::read_to_string(root.join(SET_FILE))
         .ok()
@@ -348,8 +357,7 @@ pub fn stack(checkout: &Path, data_root: &Path) -> Vec<PathBuf> {
         (set.order.iter().position(|o| *o == name).unwrap_or(usize::MAX), name)
     };
     dirs.sort_by_key(position);
-    out.extend(dirs);
-    out
+    dirs
 }
 
 /// Everything the state hash is taken over.

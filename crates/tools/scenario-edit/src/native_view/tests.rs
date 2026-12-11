@@ -58,9 +58,9 @@ fn the_lighting_modes_have_ids_and_names() {
 #[test]
 fn each_look_is_a_game_renderer_view() {
     use native_render::debug_mode::DebugMode;
-    assert_eq!(Lighting::ALL.map(Lighting::debug_mode), [DebugMode::Lit, DebugMode::Flat, DebugMode::Lightmap, DebugMode::Lit]);
-    assert_eq!(Lighting::ALL.map(Lighting::draws_world), [true, true, true, false]);
-    for l in [Lighting::Flat, Lighting::LightmapOnly] {
+    assert_eq!(Lighting::ALL.map(Lighting::debug_mode), [DebugMode::Lit, DebugMode::Flat, DebugMode::Lightmap, DebugMode::LightmapDensity, DebugMode::Lit]);
+    assert_eq!(Lighting::ALL.map(Lighting::draws_world), [true, true, true, true, false]);
+    for l in [Lighting::Flat, Lighting::LightmapOnly, Lighting::LightmapDensity] {
         assert!(l.debug_mode().replaces_programs(), "{l:?} draws the debug pass");
     }
 }

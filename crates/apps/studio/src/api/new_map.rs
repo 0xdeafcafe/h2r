@@ -23,10 +23,17 @@ impl Provider for NewMap {
                 r#"{}"#,
             ),
             def(
+                m::MAP_TEMPLATES,
+                "The starters `map.new {template}` and File > New map take: each one's name, title, what it is, and what a map made from it holds for each kind: multiplayer (`spawns`, the `modes` it claims to start, flags and equipment spawners) and campaign (the start, the squad and its firing positions). Every starter already holds its spawns, so a new map is playable at once: Play (F5, `game.play`). `map.new` answers `next`, the steps from there to a block-out",
+                r#"{}"#,
+                r#"{"templates":"[{name,title,description,multiplayer:{spawns,modes,flags,items},campaign:{start,squad,firing_positions}}]"}"#,
+                r#"{}"#,
+            ),
+            def(
                 m::MAP_NEW,
-                "File > New map: builds a starter map called `name` (`kind` multiplayer, the default, or campaign) over the open Halo 2 source's tags and writes it as a derived package in the data directory (maps/<map name>/): the `template`'s level, brushes built as the structure BSP with its lightmap and sky (`courtyard`: floor, walls, a ramp, a platform and pillars, with cover as block-out crates; `empty`: a floor plate; `range`: a lit lane with a bench of every weapon, targets and cover, for `h2 vr --range`), its block-out document saved as sources/<map>/blockout.yaml, and the kind's spawns (multiplayer: 16 respawns over two teams, CTF, assault, oddball, hill and territory points, a weapon and a vehicle; campaign: a start and one squad with its firing positions). Waits for the build, then opens the new map. REFUSED when no source is open, the source lacks the base map, the name is not a map name, a build is running, or the package exists (`replace` overwrites it); FAILED when the build fails, naming why",
+                "File > New map: builds a starter map called `name` (`kind` multiplayer, the default, or campaign) over the open Halo 2 source's tags and writes it as a derived package in the data directory (maps/<map name>/): the `template`'s level, brushes built as the structure BSP with its lightmap and sky (`courtyard`: floor, walls, a ramp, a platform and pillars, with cover as block-out crates; `empty`: a floor plate; `range`: a lit lane with a bench of every weapon, targets and cover, for `h2 vr --range`), its block-out document saved as sources/<map>/blockout.yaml, and the kind's spawns (multiplayer: 16 respawns over two teams, CTF, assault, oddball, hill and territory points, a weapon and a vehicle; campaign: a start and one squad with its firing positions), so the map is playable as built (`map.templates` lists the starters and what each holds). Waits for the build, then opens the new map; `holds` says what it has and `next` the steps to a block-out and a play-test. REFUSED when no source is open, the source lacks the base map, the name is not a map name, a build is running, or the package exists (`replace` overwrites it); FAILED when the build fails, naming why",
                 r#"{"name":"string (the map's title; its map name is lowercase letters, digits and '_')","kind?":"multiplayer|campaign","template?":"courtyard|empty|range (default courtyard)","replace?":"boolean"}"#,
-                r#"{"name":"string (the map name)","kind":"multiplayer|campaign","custom":"boolean (listed under the game's Custom Maps)","dir":"string (the package directory)","map_id":"string (maps.load's map_id)","scenario":"string","opened":"boolean"}"#,
+                r#"{"name":"string (the map name)","kind":"multiplayer|campaign","custom":"boolean (listed under the game's Custom Maps)","dir":"string (the package directory)","map_id":"string (maps.load's map_id)","scenario":"string","opened":"boolean","template":"string","holds":"{spawns,modes,flags,items}|{start,squad,firing_positions}","next":"[string]"}"#,
                 r#"{"name":"Courtyard","kind":"multiplayer"}"#,
             ),
         ]
@@ -36,9 +43,75 @@ impl Provider for NewMap {
         match method {
             m::MAP_NEW => Some(new_map(app, &P(params))),
             m::MAPS_CUSTOM => Some(Ok(custom_maps(&app.data_root()))),
+            m::MAP_TEMPLATES => Some(templates()),
             _ => None,
         }
     }
+}
+
+/// What a map made from `t` holds of `kind`: the spawns and modes of a
+/// multiplayer map, the start and squad of a campaign map.
+pub(crate) fn holds(t: &starter_map::Template, kind: starter_map::Kind) -> Value {
+    match kind {
+        starter_map::Kind::Multiplayer => json!({
+            "spawns": t.multiplayer.spawns.len(),
+            "modes": t.multiplayer.modes.iter().map(|m| m.name()).collect::<Vec<_>>(),
+            "flags": t.multiplayer.flags.len(),
+            "items": t.multiplayer.items.len(),
+        }),
+        starter_map::Kind::Campaign => json!({
+            "start": 1,
+            "squad": t.campaign.ai.squad.count,
+            "firing_positions": t.campaign.ai.zone.firing_positions.len(),
+        }),
+    }
+}
+
+/// What a map of `kind` from `t` holds, in one line, for the New map
+/// dialog.
+pub(crate) fn holds_line(t: &starter_map::Template, kind: starter_map::Kind) -> String {
+    match kind {
+        starter_map::Kind::Multiplayer => format!(
+            "Holds {} spawns, {} flags, {} equipment spawners; starts {}",
+            t.multiplayer.spawns.len(),
+            t.multiplayer.flags.len(),
+            t.multiplayer.items.len(),
+            t.multiplayer.modes.iter().map(|m| m.name()).collect::<Vec<_>>().join(", ")
+        ),
+        starter_map::Kind::Campaign => format!(
+            "Holds the player's start and a squad of {} with {} firing positions",
+            t.campaign.ai.squad.count,
+            t.campaign.ai.zone.firing_positions.len()
+        ),
+    }
+}
+
+/// `map.templates`: the starters, each with what its maps hold.
+fn templates() -> Reply {
+    let mut out = Vec::new();
+    for (name, _) in starter_map::TEMPLATES {
+        let t = starter_map::Template::named(name).map_err(|e| err(code::FAILED, e.to_string()))?;
+        out.push(json!({
+            "name": name,
+            "title": t.title,
+            "description": t.description,
+            "multiplayer": holds(&t, starter_map::Kind::Multiplayer),
+            "campaign": holds(&t, starter_map::Kind::Campaign),
+        }));
+    }
+    Ok(json!({"templates": out}))
+}
+
+/// The steps from a new map to a play-tested block-out
+/// (.claude/skills/h2-blockout/SKILL.md).
+fn next_steps(name: &str) -> Vec<String> {
+    vec![
+        format!("game.play: play {name} as built (F5); it has its spawns"),
+        "blockout.add / blockout.set: shape the level, then blockout.build".into(),
+        "plan.underlay + plan.sketch + plan.draft: start from a committed sketch instead".into(),
+        "playtest.static {\"wait\":true}: every game type's readiness, and the problems to fix".into(),
+        "view.snapshot / shell.capture: see it".into(),
+    ]
 }
 
 /// The map packages under `<data_root>/maps` Studio made, by directory.
@@ -96,7 +169,14 @@ fn new_map(app: &mut App, p: &P) -> Reply {
         .ok()
         .and_then(|t| content::Manifest::from_toml(&t).ok())
         .is_some_and(|m| m.package.studio_made());
+    let template_name = p.opt_str("template")?.unwrap_or("courtyard");
+    let holds = starter_map::Template::named(template_name)
+        .map(|t| holds(&t, w.kind))
+        .unwrap_or(Value::Null);
     Ok(json!({
+        "template": template_name,
+        "holds": holds,
+        "next": next_steps(&w.name),
         "custom": custom,
         "name": w.name,
         "kind": w.kind.name(),
