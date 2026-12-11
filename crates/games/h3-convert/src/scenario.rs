@@ -1218,7 +1218,7 @@ fn start_mode(word: &str) -> Option<u16> {
 /// (`m`, `l`, `xl`, `xxl`, `xxxl`). Halo 2 draws none and has no object or
 /// netgame flag for it: the placement is left out, named by its shape and
 /// size ([`crate::h3_store_losses`]'s by-design list).
-fn area_marker(name: &str) -> Option<String> {
+pub(crate) fn area_marker(name: &str) -> Option<String> {
     let (shape, size) = name.split_once('_')?;
     let shape = match shape {
         "box" => "box",
