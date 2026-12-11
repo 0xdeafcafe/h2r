@@ -115,7 +115,11 @@ pub fn run(args: &[String]) -> Result<()> {
     }
     let data = a.data.clone().unwrap_or_else(content::store::default_data_root);
     let s = render(&data, &a.only, a.socket.as_deref(), &mut |l| println!("{l}"))?;
-    println!("{} rendered, {} skipped (not in the store)", s.rendered, s.skipped.len());
+    println!("{} rendered, {} skipped (not in the store), {} failed", s.rendered, s.skipped.len(), s.failed.len());
+    if !s.failed.is_empty() {
+        let names: Vec<&str> = s.failed.iter().map(|(l, _)| l.as_str()).collect();
+        bail!("{} card(s) did not render: {} (each is said above; `h2 h1 cards --only <level>` retries one)", s.failed.len(), names.join(", "));
+    }
     Ok(())
 }
 
@@ -124,11 +128,29 @@ pub fn run(args: &[String]) -> Result<()> {
 pub struct Summary {
     pub rendered: usize,
     pub skipped: Vec<String>,
+    /// Levels whose card did not render, each with why. The run goes on to
+    /// the next level; the caller says these and decides the exit.
+    pub failed: Vec<(String, String)>,
 }
 
-/// Renders the cards of `only` (every card with none) into `data`. Any
-/// level that fails stops the run with its name; a level the store lacks
-/// is skipped unless `only` names it.
+/// An error that ends the whole run, not one level's card: no GPU, or the
+/// editor gone.
+#[derive(Debug)]
+struct Fatal(String);
+
+impl std::fmt::Display for Fatal {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(&self.0)
+    }
+}
+
+impl std::error::Error for Fatal {}
+
+/// Renders the cards of `only` (every card with none) into `data`. A level
+/// whose card does not render (it does not build, its BSPs do not load, its
+/// entry does not read) is named in [`Summary::failed`] and the run goes on;
+/// no GPU or a lost editor ends it. A level the store lacks is skipped
+/// unless `only` names it.
 pub fn render(data: &Path, only: &[String], socket: Option<&Path>, say: &mut dyn FnMut(String)) -> Result<Summary> {
     let mut ed = Editor::start(data, socket)?;
     let list = ed.call(m::CARD_LIST, json!({}))?;
@@ -150,7 +172,10 @@ pub fn render(data: &Path, only: &[String], socket: Option<&Path>, say: &mut dyn
         // In the store, but its entry does not read here (a Studio older
         // than the import, say): named, never "not in the store".
         if let Some(e) = c["store_error"].as_str() {
-            bail!("{level}: Studio cannot read the store's entry: {e} (an h2-editor built before this h2 may not know its format)");
+            let why = format!("Studio cannot read the store's entry: {e} (an h2-editor built before this h2 may not know its format)");
+            say(format!("{level}: card not rendered: {why}"));
+            s.failed.push((level, why));
+            continue;
         }
         if c["in_store"] != json!(true) {
             if !only.is_empty() {
@@ -160,27 +185,41 @@ pub fn render(data: &Path, only: &[String], socket: Option<&Path>, say: &mut dyn
             s.skipped.push(level);
             continue;
         }
-        let started = Instant::now();
-        let r = ed
-            .call(m::CARD_RENDER, json!({ "level": level, "discard": ed.own }))
-            .with_context(|| format!("{level}: card.render"))?;
-        if let Some(e) = r.get("native_errors") {
-            bail!("{level}: BSPs did not load for the native renderer: {e}");
+        match card_of(&mut ed, &level, c, say) {
+            Ok(()) => s.rendered += 1,
+            Err(e) if e.downcast_ref::<Fatal>().is_some() => return Err(e),
+            Err(e) => {
+                let mut why = format!("{e:#}");
+                if why.contains("cache size limit") {
+                    // The limit a Halo 1 campaign level builds under is the
+                    // native campaign slot's (`level_sandbox::file_size_limit`);
+                    // an editor older than this h2 has retail's.
+                    why.push_str(&format!(" (rendered by {}: an h2-editor older than this h2 builds with older file size limits)", ed.describe()));
+                }
+                say(format!("{level}: card not rendered: {why}"));
+                s.failed.push((level, why));
+            }
         }
-        let png = PathBuf::from(r["path"].as_str().unwrap_or_default());
-        let dests: Vec<PathBuf> = c["destinations"]
-            .as_array()
-            .into_iter()
-            .flatten()
-            .filter_map(|d| d.as_str().map(PathBuf::from))
-            .collect();
-        place(&png, &dests).with_context(|| level.clone())?;
-        for d in &dests {
-            say(format!("{level}: {} ({:.1?})", d.display(), started.elapsed()));
-        }
-        s.rendered += 1;
     }
     Ok(s)
+}
+
+/// One level's card: rendered by the editor and placed where the UI reads it.
+fn card_of(ed: &mut Editor, level: &str, c: &Value, say: &mut dyn FnMut(String)) -> Result<()> {
+    let started = Instant::now();
+    let r = ed
+        .call(m::CARD_RENDER, json!({ "level": level, "discard": ed.own }))
+        .with_context(|| format!("{level}: card.render"))?;
+    if let Some(e) = r.get("native_errors") {
+        bail!("{level}: BSPs did not load for the native renderer: {e}");
+    }
+    let png = PathBuf::from(r["path"].as_str().unwrap_or_default());
+    let dests: Vec<PathBuf> = c["destinations"].as_array().into_iter().flatten().filter_map(|d| d.as_str().map(PathBuf::from)).collect();
+    place(&png, &dests).with_context(|| level.to_owned())?;
+    for d in &dests {
+        say(format!("{level}: {} ({:.1?})", d.display(), started.elapsed()));
+    }
+    Ok(())
 }
 
 /// Copies the rendered `png` to each destination; a destination with a
@@ -213,6 +252,8 @@ struct Editor {
     client: Client,
     /// Whether this run started it (so its open map may be discarded).
     own: bool,
+    /// The binary this run started; `None` for a running editor at `--socket`.
+    bin: Option<PathBuf>,
 }
 
 /// `h2-editor` beside this `h2`, else on PATH.
@@ -230,7 +271,7 @@ impl Editor {
         if let Some(s) = socket {
             let client = studio_proto::cli::connect(s)?;
             client.set_timeout(Some(Duration::from_secs(600)))?;
-            return Ok(Self { child: None, client, own: false });
+            return Ok(Self { child: None, client, own: false, bin: None });
         }
         let sock = agent_proto::cache_dir().join(format!("cards-{}.sock", std::process::id()));
         let _ = std::fs::remove_file(&sock);
@@ -253,7 +294,7 @@ impl Editor {
                 && let Ok(client) = studio_proto::cli::connect(&sock)
             {
                 client.set_timeout(Some(Duration::from_secs(600)))?;
-                return Ok(Self { child: Some(child), client, own: true });
+                return Ok(Self { child: Some(child), client, own: true, bin: Some(bin) });
             }
             if Instant::now() > until {
                 let _ = child.kill();
@@ -263,14 +304,19 @@ impl Editor {
         }
     }
 
+    /// Which editor renders: the binary started, or the socket's.
+    fn describe(&self) -> String {
+        self.bin.as_ref().map_or_else(|| "the running Studio".to_owned(), |b| b.display().to_string())
+    }
+
     fn call(&mut self, method: &str, params: Value) -> Result<Value> {
         match self.client.call(method, params) {
             Ok(v) => Ok(v),
             Err(CallError::Rpc(e)) if e.code == studio_proto::code::NO_GPU => {
-                bail!("no GPU adapter: {} (Halo 1 level cards render on the GPU only)", e.message)
+                Err(Fatal(format!("no GPU adapter: {} (Halo 1 level cards render on the GPU only)", e.message)).into())
             }
             Err(CallError::Rpc(e)) => bail!("{method}: {}", e.message),
-            Err(e) => bail!("{method}: {e}"),
+            Err(e) => Err(Fatal(format!("{method}: {e}")).into()),
         }
     }
 }

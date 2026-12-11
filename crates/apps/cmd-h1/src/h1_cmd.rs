@@ -633,6 +633,12 @@ fn import_store(a: &ImportArgs, data: &Path) -> Result<()> {
         let only: Vec<String> = a.only.iter().map(|l| l.to_ascii_lowercase()).collect();
         let cards = crate::h1_cards::render(data, &only, None, &mut |s| println!("  card {s}"))?;
         println!("{} card(s) rendered", cards.rendered);
+        // A card that did not render is said where it failed; the import's
+        // levels are in place, so it does not fail the import.
+        if !cards.failed.is_empty() {
+            let names: Vec<&str> = cards.failed.iter().map(|(l, _)| l.as_str()).collect();
+            println!("{} card(s) did not render: {} (`h2 h1 cards --only <level>` retries one)", cards.failed.len(), names.join(", "));
+        }
     }
     if a.verify_memo {
         let checked: usize = sum

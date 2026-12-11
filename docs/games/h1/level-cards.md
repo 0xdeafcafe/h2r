@@ -108,7 +108,8 @@ draws a 4x substitute kept from the 880x828 source in its place
 
 ## Rules and limits
 
-- No GPU adapter: `card.render` answers `NO_GPU` and `h2 h1 cards` fails naming it.
+- No GPU adapter: `card.render` answers `NO_GPU` and `h2 h1 cards` fails naming it, as it does when the editor is lost.
+- A level whose card does not render (its build fails, its BSPs do not load, its entry does not read) is said by name with why, and the run goes on to the next card. `h2 h1 cards` then exits non-zero naming the levels; `h2 import halo1` prints them and finishes (the levels are in place). A card build over a file size limit names the `h2-editor` binary that built it: a Halo 1 campaign level builds under the native campaign slot's limit (`0x2080_0000`, [asset-store.md](asset-store.md), "Build on load"), and an editor older than that rule refuses `a10` (312 MiB) at retail's `0x1180_0000`.
 - A level the store lacks is skipped and said, or an error when `--only` names it.
 - `card.render` replaces Studio's open source; over unsaved edits it is refused unless `discard` (`h2 h1 cards` passes it only to the editor it started).
 

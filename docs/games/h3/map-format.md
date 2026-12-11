@@ -43,7 +43,7 @@ halo3.iso (XGD2) --xiso partition--> maps/<name>.map
 | `mainmenu.map` | its own | pages for itself and others |
 | `shared.map`, `campaign.map` | none: no index, no names | pages only |
 
-A level's `play` names the shared maps its pages use; `disc::open_set` opens them beside the level. A page names its file by index into that list, or a negative index for the level.
+A level's `play` names the shared maps its pages use; `disc::open_set` opens them beside the level, and `disc::open_set_with_donors` adds the disc's other maps, which a blank bitmap row reads its pixels from ([bitmaps.md](bitmaps.md), "Empty resource rows"). A page names its file by index into that list, or a negative index for the level.
 
 | Page codec | Check |
 |---|---|
@@ -65,7 +65,7 @@ A level's `play` names the shared maps its pages use; `disc::open_set` opens the
 |---|---|
 | Typed definitions | `H3Map::read_tag`, `tag_group`, `tag_name` |
 | Bitmaps, geometry, sound | `Zone`, `Play`, `MapSet::read_page`, `MapSet::read_resource` |
-| The importer | `disc::list_maps`, `disc::open_set`, `disc::read_file` |
+| The importer | `disc::list_maps`, `disc::open_set_with_donors`, `disc::read_file` |
 
 ## Rules and limits
 

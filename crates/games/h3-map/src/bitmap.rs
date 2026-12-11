@@ -492,9 +492,9 @@ impl Bitmap {
     /// The other texture is at [`interleave_shift`] past the lead's levels in
     /// the same allocation when the two are the same size; a smaller one is
     /// wholly in the required data, at [`interleave_shift`] past the start of
-    /// the lead's level 1, against the lead's levels 1 on (cube pairs only,
-    /// as Guardian's and Construct's reflection cube maps; a 2D pair of two
-    /// sizes is refused).
+    /// the lead's level 1, against the lead's levels 1 on (a cube pair, as
+    /// Guardian's and Construct's reflection cube maps, or a 2D pair, as
+    /// `reference_grids`).
     fn locate_interleaved(&self, index: usize, segment: &crate::resource::Segment) -> Result<Location> {
         let img = &self.images[index];
         if !matches!(img.kind, Kind::D2 | Kind::Cube) {
@@ -518,9 +518,6 @@ impl Bitmap {
         }
         let (first, second) = if slot == 0 { (img, other) } else { (other, img) };
         let same = (first.width, first.height) == (second.width, second.height);
-        if !same && img.kind != Kind::Cube {
-            return Err(Error::Unsupported("interleaved 2D textures of two sizes".into()));
-        }
         let lead = if second.width > first.width { second } else { first };
         let leads = std::ptr::eq(img, lead);
         let shape = img.format.shape();
@@ -538,7 +535,9 @@ impl Bitmap {
         } else {
             // A smaller texture: its whole chain beside the lead's levels 1
             // on, which start the required data when the lead's base is in
-            // the optional data, else follow the base's six faces.
+            // the optional data, else follow the base's surface (a cube's six
+            // faces; a 2D base's own tile rows, none when the lead's levels
+            // are all in the mip tail).
             if lead.mip_count == 0 {
                 return Err(Error::Unsupported("interleaved texture smaller than a lead with no mips".into()));
             }
@@ -547,11 +546,19 @@ impl Bitmap {
             } else {
                 allocation_plans(lead, lead.mip_count, 0)?.iter().find(|p| p.level == 1).map_or(0, |p| p.offset)
             };
-            let shift = interleave_shift(shape, &allocation_plans(lead, lead.mip_count, 1)?, &allocation_plans(img, img.mip_count, 0)?)?;
+            // A smaller 2D texture with high resolution data of its own
+            // (`truth_skin_detail_bump`, 128 with 512) has its base in the
+            // optional data after the lead's, and levels 1 on beside the
+            // lead's levels 1 on; one with none (a cube map, or
+            // `reference_grids`) has its whole chain in the required data.
+            let high_own = img.kind == Kind::D2 && optional.is_some() && img.high_size > 0;
+            let lead_rest = allocation_plans(lead, lead.mip_count, 1)?;
+            let shift = interleave_shift(shape, &lead_rest, &allocation_plans(img, img.mip_count, u32::from(high_own))?)?;
+            let high_shift = if high_own { Some(interleave_shift(shape, &allocation_plans(lead, 0, 0)?, &allocation_plans(img, 0, 0)?)?) } else { None };
             if required.is_none() {
                 return Err(invalid("interleaved texture smaller than its lead, and no required data"));
             }
-            (at(required, start + shift), None)
+            (at(required, start + shift), high_shift.and_then(|by| at(optional, by)))
         };
         if low.is_none() && high.is_none() {
             return Err(invalid("segment has no pixel data"));
@@ -835,32 +842,61 @@ fn same_picture(a: &Image, b: &Image) -> bool {
 }
 
 /// Image `index` of the bitmap `bm` (a tag of `set.main`) whose own zone row
-/// is blank: a level's zone leaves out a bitmap another map of the set keeps
-/// resident (`mainmenu.map` holds `mortar_blast_large`, which Riverworld's
-/// zone blanks; docs/games/h3/bitmaps.md, "Empty resource rows"). Looks the
-/// tag up by name in each shared map that has a tag index, takes its pixels
-/// when its image is the same picture, and reads them through that map's own
-/// `zone`, `play` and pages. `why` is the error when no shared map has it.
+/// is blank: a level's zone leaves out a bitmap it does not load, though the
+/// tag stays and the same tag has pixels in other maps of the set
+/// (`mainmenu.map` holds `mortar_blast_large`, which Riverworld's zone
+/// blanks; the other maps of the disc, added to the set by
+/// `disc::open_set_with_donors`, hold `masterchief_new_bump`, the Shade's
+/// maps, `decal_damage_cracker_2`; docs/games/h3/bitmaps.md, "Empty resource
+/// rows"). Looks the tag up by name in each shared map that has a tag index,
+/// in set order, takes its pixels when its image is the same picture and its
+/// own row is filled, and reads them through that map's own `zone`, `play`
+/// and pages. A map that cannot give them (its pages are in a map the set
+/// does not hold: `campaign.map` in a multiplayer set) is passed over, and
+/// its error is the answer only when no other map has them. `why` is the
+/// error when no shared map has the tag with pixels.
 fn read_levels_shared<R: Read + Seek>(set: &mut MapSet<R>, bm: &Bitmap, tag: TagId, index: usize, why: String) -> Result<Vec<Level>> {
     let none = || Error::NoData(why.clone());
     let name = set.main.tag_name(tag).ok_or_else(none)?.to_owned();
     let group = crate::FourCc::new("bitm").ok_or_else(none)?;
     let img = &bm.images[index];
+    let mut refused = None;
     for k in 0..set.shared.len() {
         let map = &mut set.shared[k].1;
         let Some(id) = map.find_tag(&name, group) else { continue };
-        let theirs = Bitmap::read(&map.read_typed(id)?)?;
+        let theirs = match map.read_typed(id).and_then(|t| Bitmap::read(&t)) {
+            Ok(b) => b,
+            Err(e) => {
+                refused.get_or_insert(e);
+                continue;
+            }
+        };
         if !theirs.images.get(index).is_some_and(|t| same_picture(img, t)) {
             continue;
         }
-        let (zone, play) = (map.zone()?, map.play()?);
-        let loc = match theirs.locate(&zone, &play, id, index) {
-            Err(Error::NoData(_)) => continue,
-            loc => loc?,
+        let (zone, play) = match (map.zone(), map.play()) {
+            (Ok(z), Ok(p)) => (z, p),
+            (Err(e), _) | (_, Err(e)) => {
+                refused.get_or_insert(e);
+                continue;
+            }
         };
-        return read_levels_of(set, k, &play, loc, img);
+        let loc = match theirs.locate(&zone, &play, id, index) {
+            Ok(loc) => loc,
+            Err(Error::NoData(_)) => continue,
+            Err(e) => {
+                refused.get_or_insert(e);
+                continue;
+            }
+        };
+        match read_levels_of(set, k, &play, loc, img) {
+            Ok(levels) => return Ok(levels),
+            Err(e) => {
+                refused.get_or_insert(e);
+            }
+        }
     }
-    Err(none())
+    Err(refused.unwrap_or_else(none))
 }
 
 /// The levels of `img` at `loc`, a place in the pages of shared map `owner`

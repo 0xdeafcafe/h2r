@@ -7,7 +7,7 @@
 //! `<store>/halo3/`, its keys carry the `halo3\` prefix. Per map of the
 //! request (default every multiplayer map of the disc, [`disc_maps`]), the
 //! import opens the map and the shared maps
-//! its `play` tag names ([`h3_map::disc::open_set`]) and runs four steps:
+//! its `play` tag names, and the disc's other maps as donors for blank bitmap rows ([`h3_map::disc::open_set_with_donors`]) and runs four steps:
 //!
 //! | Step | Entry | Puts |
 //! |---|---|---|
@@ -24,11 +24,13 @@
 //! stem, as for Halo 1 (`h2 h1 store errors` reads them); the other tags
 //! import. A bitmap that is no Halo 2 `bitm` by design is left out and named
 //! in the printed report, not recorded: one whose zone row is blank and that
-//! no shared map with a tag index holds (the map stores no pixels for it;
-//! docs/games/h3/bitmaps.md, "Empty resource rows") and an array, with the output that reads it or "no reader"
-//! (`h3_convert::textures::array_readers`; bitmaps.md, "Arrays"), and so is
-//! an interleaved 2D pair of two sizes (`reference_grids`), whose layout is
-//! not decoded (bitmaps.md, "Interleaved textures").
+//! no map of the disc holds with pixels (every map of the disc is a donor,
+//! [`h3_map::disc::open_set_with_donors`]; docs/games/h3/bitmaps.md, "Empty
+//! resource rows"), and an array, with the output that reads it or "no
+//! reader" (`h3_convert::textures::array_readers`; bitmaps.md, "Arrays"). A
+//! debug or default bitmap with no pixels anywhere (`rasterizer\invalid`,
+//! `shaders\default_bitmaps`) is in `import.log` and on the console with
+//! `--verbose` only ([`crate::h3_store_console::is_unused_debug_bitmap`]).
 //!
 //! A background sound or sound environment that does not store is left out of the palettes, its clusters naming none
 //! (`h3_convert::acoustics::Acoustics::keeping`), so the level still enters;
@@ -525,7 +527,7 @@ struct JobDone {
 /// Builds `job`: the map's set opened again, its bundles, then its packs.
 fn deferred(r: &Request, job: &Job) -> std::result::Result<JobDone, String> {
     let open_image = || File::open(r.iso).map(BufReader::new);
-    let mut set = disc::open_set(open_image, &job.stem).map_err(|e| format!("opening {} for its lightmaps: {e}", job.stem))?;
+    let mut set = disc::open_set_with_donors(open_image, &job.stem).map_err(|e| format!("opening {} for its lightmaps: {e}", job.stem))?;
     let mut scratch = MapReport { stem: job.stem.clone(), ..MapReport::default() };
     let t = Instant::now();
     let checksums = lightmaps(r.data, &job.stem, &mut set, job.bsps, &mut scratch);
@@ -601,7 +603,7 @@ pub fn import_lightmaps(r: &Request, say: &mut dyn FnMut(String)) -> Result<Summ
     crate::safe_out::protect(r.iso);
     let open = |stem: &str| {
         let open_image = || File::open(r.iso).map(BufReader::new);
-        disc::open_set(open_image, stem).with_context(|| format!("opening {stem} and its shared maps from {}", r.iso.display()))
+        disc::open_set_with_donors(open_image, stem).with_context(|| format!("opening {stem} and its shared maps from {}", r.iso.display()))
     };
     Ok(lightmaps_only(r.maps, r.data, r.dry_run, open, say))
 }
@@ -691,7 +693,7 @@ fn import_map(r: &Request, shared: &Shared, store: &mut Store, glyphs: &mut Weap
         // Imported already, the map's weapons are still drawn when the
         // glyphs never were (`WeaponGlyphs::wants_imported_maps`).
         if glyphs.wants_imported_maps()
-            && let Ok(mut set) = disc::open_set(open_image, &source.stem)
+            && let Ok(mut set) = disc::open_set_with_donors(open_image, &source.stem)
         {
             glyphs.draw(&mut set, &source.stem, Game::Halo3.prefix(), say);
         }
@@ -700,7 +702,7 @@ fn import_map(r: &Request, shared: &Shared, store: &mut Store, glyphs: &mut Weap
         return Ok(line);
     }
     let map_started = Instant::now();
-    let mut set = disc::open_set(open_image, &source.stem)
+    let mut set = disc::open_set_with_donors(open_image, &source.stem)
         .with_context(|| format!("opening {} and its shared maps", source.stem))?;
     glyphs.draw(&mut set, &source.stem, Game::Halo3.prefix(), say);
     store.clear_level_errors(&source.stem);
@@ -845,14 +847,6 @@ fn say_losses(root: &Path, maps: &[MapReport], verbose: bool, say: &mut dyn FnMu
     say(format!("{} conversion loss(es) in all{by_design}; every one, tag by tag, is in {} (--verbose prints them)", losses.len(), file.display()));
 }
 
-/// Whether `why` is the interleaved layout the reader names and does not
-/// decode: a 2D pair of two sizes (`reference_grids`,
-/// `truth_skin_detail_bump`; docs/games/h3/bitmaps.md, "Interleaved
-/// textures"). Such a bitmap is left out and named, not a conversion error.
-fn is_unread_interleave(why: &str) -> bool {
-    why.starts_with("interleaved 2D textures of two sizes")
-}
-
 /// Every `bitm` of the map, through `h3_assets::store::to_store`.
 fn bitmaps<R: std::io::Read + std::io::Seek>(
     store: &mut Store,
@@ -898,9 +892,6 @@ fn bitmaps<R: std::io::Read + std::io::Seek>(
                     memo.insert(name.clone(), Some(why.clone()));
                 }
                 report.bitmaps_left.push((bitmap_key(&name), why))
-            }
-            Ok(Err(h3_assets::Error::H3(h3_map::Error::Unsupported(why)))) if is_unread_interleave(&why) => {
-                report.bitmaps_left.push((bitmap_key(&name), format!("no Halo 2 form yet: {why}; its layout in the map is not decoded")));
             }
             Ok(Err(e @ h3_assets::Error::Array(_))) => {
                 let reader = readers.get(&name.to_ascii_lowercase()).copied().unwrap_or("no reader: no output of the import draws it");
