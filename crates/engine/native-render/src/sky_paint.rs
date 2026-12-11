@@ -890,6 +890,7 @@ mod tests {
             look: Look::default(),
             margin: SPHERE_MARGIN,
             survey: SurveyPart { shader: r"skies\x\shaders\Wear_Test_Planet".into(), ..SurveyPart::default() },
+            band: None,
         };
         begin_survey();
         offer(r"skies\x\shaders\Wear_Test_Planet", planet.clone());
