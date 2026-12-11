@@ -747,6 +747,10 @@ impl Win {
                     .with_inner_size(LogicalSize::new(1600.0, 1000.0)),
             )?,
         );
+        // The game copies its picture no faster than this display shows it.
+        if let Some(mhz) = window.current_monitor().and_then(|m| m.refresh_rate_millihertz()) {
+            studio::play::picture::set_display_hz(mhz.div_ceil(1000));
+        }
         // The editor runs unbundled: give its Dock tile the app icon.
         app_icon::set_dock_icon();
         let instance = gfx::instance();
@@ -1182,6 +1186,10 @@ impl GameWin {
             attributes = attributes.with_position(LogicalPosition::new(x, y));
         }
         let window = Arc::new(event_loop.create_window(attributes)?);
+        // The game copies its picture no faster than this display shows it.
+        if let Some(mhz) = window.current_monitor().and_then(|m| m.refresh_rate_millihertz()) {
+            studio::play::picture::set_display_hz(mhz.div_ceil(1000));
+        }
         let surface = win.instance.create_surface(window.clone())?;
         let size = window.inner_size();
         let mut config = win.config.clone();
