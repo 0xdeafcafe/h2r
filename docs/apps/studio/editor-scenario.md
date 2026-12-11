@@ -344,6 +344,8 @@ running game lists it without a restart: Studio calls `maps.rescan` on the
 paired game after the write, and any game sees it with its watcher
 ([map-select.md](../../extensions/game/map-select.md#custom-maps)).
 
+The dialog shows the chosen starter's description and what its map holds (spawns, the modes it starts, flags and equipment), so the map's playable state is known before Build; `map.templates` lists the same.
+
 The template is data, not code: `content/new-map/courtyard.yaml` (and `empty.yaml`, a floor plate alone, and `range.yaml`, below). Its `structure` is a block-out document ([blockout.md](blockout.md)); its `pieces` are crates.
 
 | Template | Is |

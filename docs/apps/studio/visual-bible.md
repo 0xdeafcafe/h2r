@@ -505,7 +505,7 @@ slice 6.
 |---|---|
 | The starter sets, their maps and that every pick resolves on the disc | **Code**: `content/blockout/materials.yaml`, the `--disc` test of `crates/apps/studio/src/viewport/blockout.rs` |
 | `model.render` draws through the native object renderer to a PNG outside the checkout | **Code**: [agent-api-models.md](agent-api/agent-api-models.md) |
-| `shell.capture` is refused in the window and allowed under `--serve` | **Code**: `crates/apps/studio/src/api/shell_capture.rs` |
+| `shell.capture` draws the window's own frame in the window and the shell offscreen under `--serve` | **Code**: `crates/apps/studio/src/api/shell_capture.rs` |
 | `view.camera` has no orthographic projection | **Code**: [agent-api-methods.md](agent-api/agent-api-methods.md), the `view` row |
 | Review kinds and verdicts | **Code**: [agent-api-media.md](agent-api/agent-api-media.md#reviews) |
 | The method: measure, values and rules, pieces, application, compare | [extract-taste](https://github.com/ibelick/skills/blob/main/skills/extract-taste/SKILL.md), adapted (**Design**) |

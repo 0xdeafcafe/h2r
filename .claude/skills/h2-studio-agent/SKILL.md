@@ -16,7 +16,10 @@ For the running game, use the [agent API skill](../h2-agent-api/SKILL.md).
 
 ```sh
 h2 studio status            # session.status: map, documents, game link
-h2 studio session.methods   # every method, its params, its readiness
+h2 studio session.methods '{"match":"new map","brief":true}'   # find a method: one line each
+h2 studio session.methods '{"prefix":"blockout.","brief":true}'
+h2 studio shell.menus '{"menu":"file"}'    # the menu items shell.menu takes
+h2 studio shell.capture '{"out":"/tmp/studio.png"}'   # the window's own frame, covered or not
 h2 studio session.log 20
 ```
 
