@@ -453,8 +453,23 @@ The native family has one target, Halo 2's frame, so it applies the per-pixel pa
 | albedo | byte for byte the standard `albedo=default` with the alpha test: `base * detail * 4.59479 * albedo_color`, `alpha_test_map` against 0.5 | the standard albedo and alpha test |
 | static_sh, static_per_pixel, static_per_vertex, static_prt_* | one 252-byte shader: `albedo * v_diffuse * extinction + inscatter`, times `g_exposure`, no specular, no self-illumination, no bump; no `diffuse_coefficient` (lit at 1) | the standard lighting, layer coefficient 1 (the template has none) |
 | dynamic_light | none | none |
-| vertex (`shaders\foliage_shared_vertex_shaders`, skinned static_sh shader 18) | L2 SH irradiance per vertex from `c240`..`c249` (0.886227, -1.023328, 0.429043, -0.858086, times 1/π), no back-face normal flip; tree sway from `g_tree_animation_coeff` (`c250`) and `animation_amplitude_horizontal` (`c251`) | irradiance per pixel from the same SH (named loss); no sway (named loss: the vertex microcode's sway terms are not recorded, so none is drawn rather than an invented one; `python3 -I scripts/h3-render-method-dump.py <iso> riverworld riverworld_tree_leafa --ucode` prints the template's shaders, and the vertex shader `shaders\foliage_shared_vertex_shaders` shader 18 is read from the map's `vtsh` the same way) |
+| vertex (`shaders\foliage_shared_vertex_shaders`, skinned static_sh shader 18) | L2 SH irradiance per vertex from `c240`..`c249` (0.886227, -1.023328, 0.429043, -0.858086, times 1/π), no back-face normal flip; tree sway from `g_tree_animation_coeff` (`c250`) and `animation_amplitude_horizontal` (`c251`) | irradiance per pixel from the same SH (named loss); the sway below |
 | Faces | two-sided | the native pipelines draw two-sided (`cull_mode: None`), no flip |
+
+The sway is drawn in the vertex stage (`standard.wgsl` `h3_sway`, both `vs_main` and `vs_object`; the CPU form is `h3::reference::sway_offset`). The converter stores `animation_amplitude_horizontal` as `Halo3Shader::sway` (root `0x5b8`, extras bit 3), the batch block carries it in `sway` (`h3::world::SWAY`, floats 244 to 247), and the clip position of each vertex moves, the lighting and atmosphere reading it where it stood, as retail's:
+
+```text
+fx, fy = floor(u), floor(v)            the tree's per-vertex phase, in the uv's integer parts
+s      = 7 fy + fx + 3
+wave(x)= sin(pi (0.5 - 2 |fract(x) - 0.5|))
+T      = the clock (h3_camera.z)       g_tree_animation_coeff
+offset = ( (fract(1.37552 s) - 0.5) wave(1.88679 (fx + 3) + T),
+           (fract(2.69542 s) - 0.5) wave(1.88679 (fx + 3) + T),
+           0.3 wave(0.895015 s + T) )
+position += offset * fract(u) * animation_amplitude_horizontal       world units, after the node transform
+```
+
+Evidence: [notes/2026-12-11-foliage-sway-evidence.md](notes/2026-12-11-foliage-sway-evidence.md) (`H3_VTSH_INDEX=10 python3 -I scripts/h3-render-method-dump.py <iso> riverworld --vtsh`). **S**: that `g_tree_animation_coeff` is the clock in seconds (the engine's `tree_animation_timer` rate is not recorded; `H3_SWAY_TIME`), that the vertex shader's uv is the converted uv with its integer parts (`h3_convert::geometry` expands the 16-bit uv across the section's bounds), and that the amplitude is the template's float in world units; the sway is not compared with a frame of the retail game.
 
 Alpha tested, not blended, a foliage part draws in the opaque pass (`structure::part_kind`, `model::transparent`). The `rmfl` root is `rmsh`'s layout (`h3-map/src/defs/rmfl.txt`).
 

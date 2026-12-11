@@ -111,6 +111,9 @@ struct Batch {
     env: vec4<f32>,
     env_k: array<vec4<f32>, 4>,
     env_s: array<vec4<f32>, 4>,
+    // A foliage material's wind (`h3::world::SWAY`, floats 244 to 247): x
+    // `animation_amplitude_horizontal`, y 1 when drawn.
+    sway: vec4<f32>,
 };
 
 // The eye's block after the view block (`h3::world::eye_of`): the camera
@@ -195,6 +198,39 @@ struct Out {
     @builtin(frag_depth) depth: f32,
 };
 
+// Foliage's wind sway: `shaders\foliage_shared_vertex_shaders` (the world,
+// rigid and skinned static_sh shaders 2, 10 and 18, microcode in
+// docs/games/h3/notes/2026-12-11-foliage-sway-evidence.md) adds, to each
+// vertex after its node transform and before the view projection, an offset
+// from the integer parts of the vertex's uv (the tree's per-vertex phase) and
+// the fraction of u (its weight, the branch tip's), by the clock (`c250`,
+// `g_tree_animation_coeff`) and `animation_amplitude_horizontal` (`c251`).
+// The lighting and the atmosphere read the vertex where it stood.
+const H3_SWAY_TIME: f32 = 1.0; // c250 per second (S: the engine's tree_animation_timer)
+
+// sin of the triangle wave `pi * (0.5 - 2 |fract(x) - 0.5|)`.
+fn h3_sway_wave(x: f32) -> f32 {
+    return sin(3.14159274 * (0.5 - 2.0 * abs(fract(x) - 0.5)));
+}
+
+fn h3_sway(world: vec3<f32>, uv: vec2<f32>) -> vec3<f32> {
+    if (batch.sway.y < 0.5) {
+        return world;
+    }
+    let fx = floor(uv.x);
+    let fy = floor(uv.y);
+    let s = 7.0 * fy + fx + 3.0;
+    let t = h3_camera.z * H3_SWAY_TIME;
+    let wave_z = h3_sway_wave(0.895015 * s + t);
+    let wave_xy = h3_sway_wave(1.88679 * (fx + 3.0) + t);
+    let offset = vec3<f32>(
+        (fract(1.37552 * s) - 0.5) * wave_xy,
+        (fract(2.69542 * s) - 0.5) * wave_xy,
+        0.3 * wave_z,
+    );
+    return world + offset * fract(uv.x) * batch.sway.x;
+}
+
 @vertex
 fn vs_main(
     @location(0) position: vec3<f32>,
@@ -205,7 +241,7 @@ fn vs_main(
     @location(5) tangent: vec3<f32>,
 ) -> V {
     var out: V;
-    out.position = h1_position(position);
+    out.position = h1_position(h3_sway(position, uv));
     out.uv = uv;
     out.world = position;
     out.lightmap_uv = lightmap_uv;

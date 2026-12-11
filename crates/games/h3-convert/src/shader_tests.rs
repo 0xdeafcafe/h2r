@@ -428,7 +428,7 @@ fn foliage_draws_as_the_standard_family_alpha_tested_unbumped() {
     assert_eq!(family_for(RMFL, &foliage_picks(&[("alpha_test", "none")])), Ok(Family::Standard));
     assert_eq!(family_for(RMFL, &foliage_picks(&[("material_model", "flat")])), Err("material_model=flat".into()));
     assert_eq!(family_for(RMFL, &foliage_picks(&[("albedo", "simple")])), Err("albedo=simple".into()));
-    // The wind sway and the per-vertex lighting are named.
+    // The per-vertex lighting is named; the wind sway is drawn.
     let group = h3_map::FourCc::new(RMFL).unwrap();
     assert_eq!(approximations_of(group, &foliage_picks(&[])), FOLIAGE_APPROXIMATED.to_vec());
     assert!(approximations_of(h3_map::FourCc::new(RMSH).unwrap(), &picks(&[])).is_empty());
@@ -456,6 +456,8 @@ fn foliage_draws_as_the_standard_family_alpha_tested_unbumped() {
     assert!(!sh.layers[0].bump);
     assert_eq!(sh.layers[0].diffuse_coefficient, 1.0);
     assert_eq!(sh.albedo_color, [0.592, 0.592, 0.592, 1.0]);
+    assert_eq!(sh.sway, Some(0.04), "animation_amplitude_horizontal is the sway");
+    assert_eq!(stored(Family::Standard, &picks(&[]), &Params::default(), Chart::None).shader.sway, None);
     assert_eq!(sh.alpha_test, Some(Some(h3_tags::shader::map_key("l\\leafa"))));
     assert_eq!(sh.blend_mode, BlendMode::OPAQUE);
     assert!(sh.self_illum.is_none());
