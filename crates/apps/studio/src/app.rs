@@ -8,6 +8,7 @@ use std::collections::{BTreeSet, HashMap};
 use std::path::{Path, PathBuf};
 
 pub mod announcer;
+mod halo2_disc;
 pub mod anim;
 pub mod audition;
 pub mod sound_mouth;
@@ -873,6 +874,9 @@ pub struct App {
     /// on its own thread (`map_cards`).
     h2_cards: map_cards::CardSet,
     h1_cards: map_cards::CardSet,
+    /// Where a source with no `default.xbe` or shared maps of its own finds
+    /// Halo 2's (`set_halo2_fallback`; a Halo 1 level card's built map).
+    halo2_fallback: Option<PathBuf>,
     pkg_cards: map_cards::CardSet,
     /// The open Halo 1 source and its maps.
     h1: Option<h1_view::view::H1Source>,
@@ -1130,6 +1134,7 @@ impl App {
             pack_notes: Vec::new(),
             h2_cards: Default::default(),
             h1_cards: Default::default(),
+            halo2_fallback: None,
             pkg_cards: Default::default(),
             h1: None,
             h1_maps: Vec::new(),
@@ -2495,6 +2500,36 @@ impl App {
         }
     }
 
+    /// The retail tables a map's passes read, from the game's executable
+    /// (`exe`: where it was read and its bytes): the scene palette, which
+    /// is returned, the wave tables, the sky and object defaults and the
+    /// stream formats. A failure is said once on stderr and leaves none.
+    fn install_retail_tables(&mut self, exe: Result<(String, Vec<u8>), String>) -> Option<scenario_edit::native_view::ScenePalette> {
+        exe.and_then(|(_, bytes)| {
+            let xbe = xbe::Xbe::parse(&bytes).map_err(|e| e.to_string())?;
+            if let Err(why) = scenario_edit::native_view::install_wave_tables(&xbe) {
+                eprintln!("studio: {why}");
+            }
+            // What the sky model's lit programs and its rows read
+            // (docs/engine/native-render/objects/native-objects-sky-host.md).
+            self.session.stream_formats = scenario_edit::native_view::stream_formats(&xbe);
+            self.session.sky_constants = scenario_edit::native_view::sky_constants(&xbe);
+            // What the placed objects' lit programs fall back on
+            // (docs/engine/native-render/objects/native-objects-host.md).
+            self.session.object_defaults = scenario_edit::native_view::object_defaults(&xbe);
+            scenario_edit::native_view::ScenePalette::read(&xbe)
+        })
+        .map_err(|why| eprintln!("studio: no scene palette: {why}"))
+        .ok()
+    }
+
+    /// The Halo 2 disc (an image, an extracted disc folder or its
+    /// `default.xbe`) a source with no executable or shared maps of its
+    /// own reads them from, until another is given or it is `None`.
+    pub(crate) fn set_halo2_fallback(&mut self, disc: Option<PathBuf>) {
+        self.halo2_fallback = disc;
+    }
+
     fn open_source(&mut self, path: &Path) {
         let _scope = mem_watch::scope("studio.map");
         // The Map Pack is told by its contents. It joins the open source
@@ -2515,24 +2550,16 @@ impl App {
                     self.maps.len()
                 ));
                 // Supply the retail data before opening a map compiles its passes.
-                self.session.scene_palette = source.executable()
-                    .map_err(|e| format!("{e:#}"))
-                    .and_then(|(_, bytes)| {
-                        let xbe = xbe::Xbe::parse(&bytes).map_err(|e| e.to_string())?;
-                        if let Err(why) = scenario_edit::native_view::install_wave_tables(&xbe) {
-                            eprintln!("studio: {why}");
-                        }
-                        // What the sky model's lit programs and its rows read
-                        // (docs/engine/native-render/objects/native-objects-sky-host.md).
-                        self.session.stream_formats = scenario_edit::native_view::stream_formats(&xbe);
-                        self.session.sky_constants = scenario_edit::native_view::sky_constants(&xbe);
-                        // What the placed objects' lit programs fall back on
-                        // (docs/engine/native-render/objects/native-objects-host.md).
-                        self.session.object_defaults = scenario_edit::native_view::object_defaults(&xbe);
-                        scenario_edit::native_view::ScenePalette::read(&xbe)
-                    })
-                    .map_err(|why| eprintln!("studio: no scene palette: {why}"))
-                    .ok();
+                let exe = match source.executable() {
+                    Ok(found) => Ok(found),
+                    // A source with no `default.xbe` of its own (a Halo 1
+                    // level card's built map) reads the Halo 2 disc's.
+                    Err(own) => match &self.halo2_fallback {
+                        Some(disc) => halo2_disc::executable(disc),
+                        None => Err(format!("{own:#}")),
+                    },
+                };
+                self.session.scene_palette = self.install_retail_tables(exe);
                 // A level still loading from the source before is dropped.
                 self.loads.supersede("another source was opened");
                 self.source = Some(source);
@@ -2602,7 +2629,17 @@ impl App {
             self.source.as_ref().map(|source| {
                 source
                     .location(name)
-                    .map(|(path, region)| EditSource::region(path, region))
+                    .map(|(path, region)| {
+                        let own = EditSource::region(path, region);
+                        match (&self.halo2_fallback, source) {
+                            // A loose map with no shared maps beside it
+                            // takes the fallback disc's.
+                            (Some(disc), MapSource::Loose(file)) if !halo2_disc::has_shared_beside(file) => {
+                                own.with_shared(halo2_disc::shared(disc))
+                            }
+                            _ => own,
+                        }
+                    })
                     .map_err(|e| e.to_string())
             })
         }

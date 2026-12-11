@@ -631,7 +631,7 @@ fn import_store(a: &ImportArgs, data: &Path) -> Result<()> {
     // (docs/games/h1/level-cards.md).
     if !a.dry_run && !a.no_cards && sum.entered() > 0 {
         let only: Vec<String> = a.only.iter().map(|l| l.to_ascii_lowercase()).collect();
-        let cards = crate::h1_cards::render(data, &only, None, &mut |s| println!("  card {s}"))?;
+        let cards = crate::h1_cards::render(data, &only, None, Some(&h2), &mut |s| println!("  card {s}"))?;
         println!("{} card(s) rendered", cards.rendered);
         // A card that did not render is said where it failed; the import's
         // levels are in place, so it does not fail the import.
