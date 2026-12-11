@@ -21,6 +21,7 @@ pub mod native_fog_fans;
 #[cfg(feature = "native-render")]
 pub mod native_fog_quad;
 pub mod gap;
+pub mod sky_flare_sun;
 /// Not gated: `hud.inputs.set` writes it without the native renderer.
 pub mod hud_held;
 #[cfg(test)]

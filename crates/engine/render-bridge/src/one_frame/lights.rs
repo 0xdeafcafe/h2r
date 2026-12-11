@@ -42,10 +42,13 @@ pub(super) async fn submit(cx: &Cx, lights: &[u32]) -> Result<(), EntryError> {
     // The live sun (Studio's Environment, `sun.time`, `render.sun`) moves
     // every other sun in the frame, so the lights that are the tag's sun
     // hold the live one's angles for the call and then the tag's again.
-    let moved = match live_sun() {
+    let live = live_sun();
+    let moved = match live {
         Some((tag, live)) => cx.write(|m| move_sky_lights(m, tag, live))?,
         None => Vec::new(),
     };
+    // `render.flares`' `sky_sun`: which sun placed them.
+    crate::sky_flare_sun::note(live.filter(|_| !moved.is_empty()).map(|(_, l)| l), moved.len() as u32);
     let called = cx.call(GuestCall::new(SKY_SUBMIT).reserve(RESERVE)).await;
     if !moved.is_empty() {
         cx.write(|m| restore(m, &moved))?;
@@ -76,10 +79,10 @@ struct Moved {
 
 /// The tag's sun and the sun the frame has, when the live override moved
 /// it (`None`: the tag's own, so the flares are left as retail draws them).
-fn live_sun() -> Option<([f32; 3], [f32; 3])> {
-    let tag = native_render::sun_live::noted_tag()?;
+fn live_sun() -> Option<(Option<[f32; 3]>, [f32; 3])> {
     let live = native_render::sun_live::noted_light()?.to_sun;
-    differs(tag, live).then_some((tag, live))
+    let tag = native_render::sun_live::noted_tag();
+    tag.is_none_or(|t| differs(t, live)).then_some((tag, live))
 }
 
 fn differs(a: [f32; 3], b: [f32; 3]) -> bool {
@@ -89,7 +92,7 @@ fn differs(a: [f32; 3], b: [f32; 3]) -> bool {
 /// The sky lights that are the sun `tag` (the first light of a sky none
 /// is, as `level_world::sky_sun` takes the first) set to the angles of
 /// `live`; what they were, to put back.
-fn move_sky_lights(m: &mut dyn GuestMemory, tag: [f32; 3], live: [f32; 3]) -> Result<Vec<Moved>, MemFault> {
+fn move_sky_lights(m: &mut dyn GuestMemory, tag: Option<[f32; 3]>, live: [f32; 3]) -> Result<Vec<Moved>, MemFault> {
     let (yaw, pitch) = native_render::sun_live::yaw_pitch(live);
     let mut moved = Vec::new();
     let scenario = m.u32(SCENARIO)?;
@@ -112,7 +115,7 @@ fn move_sky_lights(m: &mut dyn GuestMemory, tag: [f32; 3], live: [f32; 3]) -> Re
         for k in 0..n.min(16) {
             let light = lights.wrapping_add(k * LIGHT_SIZE);
             let at = native_render::sun_live::sun_direction(m.f32(light + 0xc)?, m.f32(light + 0x10)?);
-            if !differs(at, tag) {
+            if tag.is_some_and(|t| !differs(at, t)) {
                 picked.push(light);
             }
         }
@@ -204,7 +207,7 @@ mod tests {
         let (mut g, tag) = scene();
         // Dawn: low and to the right of the tag's high sun.
         let live = native_render::sun_live::sun_direction(0.4, 0.05);
-        let moved = move_sky_lights(&mut g, tag, live).unwrap();
+        let moved = move_sky_lights(&mut g, Some(tag), live).unwrap();
         assert_eq!(moved.len(), 1, "only the light that is the tag's sun moves");
         let first = 0x0040_4000;
         // What 0x3eec0 builds from the record is the live sun's direction.
