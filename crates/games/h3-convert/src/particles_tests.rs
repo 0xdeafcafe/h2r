@@ -228,7 +228,8 @@ fn the_curves_are_written_to_the_size_and_alpha_properties() {
     assert_eq!(f.kind, FunctionType::LinearKey);
     for (i, want) in alpha.iter().enumerate() {
         let got = f.evaluate(i as f32 / 3.0, 0.0);
-        assert!((got - want).abs() < 1e-4, "key {i}: {got} for {want}");
+        // The samples are stored in 255ths (one key, one content).
+        assert!((got - want).abs() <= 0.5 / 255.0 + 1e-6, "key {i}: {got} for {want}");
     }
     let base = TagKey::new(FourCC(*b"prt3"), "halo3\\fx\\smoke");
     let a = curve_key(&base, None, Some(alpha));

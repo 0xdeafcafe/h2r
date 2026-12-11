@@ -326,7 +326,15 @@ fn disc_guardian_enters_and_builds_under_both_sandboxes() {
             .iter()
             .any(|loss| (k.path.ends_with(name) && w.contains(loss)) || (w.contains(name) && w.contains(loss)))
         });
-        assert!(named, "{name}: its collision from the physics model, or its loss, is named: {:?}", l.unmapped);
+        // A collision built whole from the physics model's shapes loses
+        // nothing, nor does a push-only physics model (`<name>_push`,
+        // h3_convert::objects::PUSH_ONLY_SUFFIX) on scenery.
+        let stored = Store::open_game(Game::Halo3, &root)
+            .unwrap()
+            .keys()
+            .any(|k| (k.group == map::FourCC(*b"coll") || k.group == map::FourCC(*b"phmo")) && k.path.contains(name));
+        let keys: Vec<String> = Store::open_game(Game::Halo3, &root).unwrap().keys().filter(|k| k.path.contains(name)).map(|k| k.to_string()).collect();
+        assert!(named || stored, "{name}: {keys:?}: its collision from the physics model, or its loss, is named: {:?}", l.unmapped);
     }
     // A tag the level reaches carries no error: its losses are under the
     // scenario's objects key.
