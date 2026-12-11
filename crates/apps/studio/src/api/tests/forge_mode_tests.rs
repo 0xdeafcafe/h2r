@@ -330,7 +330,8 @@ fn turning_the_mode_off_closes_a_clean_forge_tab_and_keeps_one_with_edits() {
     call(&mut api, &mut app, m::FORGE_MODE, json!({ "on": true }));
     call(&mut api, &mut app, m::FORGE_VARIANT_PLACE, json!({ "block": "weapons", "item": "weap:objects\\weapons\\rifle", "at": [1, 2, 3] }));
     call(&mut api, &mut app, m::FORGE_MODE, json!({ "on": false }));
-    assert_eq!(app.front_doc(), Some(crate::app::Doc::Forge));
+    assert!(app.tabs().iter().any(|tab| tab.doc == crate::app::Doc::Forge), "the edited variant keeps its tab");
+    assert_ne!(app.front_doc(), Some(crate::app::Doc::Forge), "the map comes back to the front");
 }
 
 #[test]
