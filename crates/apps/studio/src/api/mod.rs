@@ -64,6 +64,7 @@ mod fonts;
 mod films;
 mod docs;
 mod content;
+mod imports;
 mod disc;
 mod forge_variants;
 mod live_account;
@@ -75,6 +76,8 @@ mod hud;
 mod hud_kit;
 mod image_gen;
 mod asset_maker;
+mod codex;
+mod new_asset;
 
 /// The game a tag path is from (`halo1`, `halo2`, `halo3`).
 pub(crate) fn tag_search_game_of(path: &str) -> &'static str {
@@ -100,6 +103,7 @@ mod mirror;
 pub(crate) mod models;
 mod nav;
 mod new_map;
+pub(crate) use new_map::holds_line as new_map_holds_line;
 mod game;
 mod ground;
 mod jobs;
@@ -292,10 +296,10 @@ pub const METHODS: &[MethodDef] = &[
     ),
     def(
         m::METHODS,
-        "Every method with its params, result, an example and whether it is built",
-        "{}",
+        "Every method with its params, result, an example and whether it is built. `prefix` keeps the methods whose name starts with it (`shell.`, `blockout`), `match` those whose name or summary holds every word of it (case-blind: `new map`), and `brief` answers each as {name, help, status} with `help` the summary's first sentence, to scan 700 methods in a screenful",
+        r#"{"prefix?":"string","match?":"string","brief?":"boolean"}"#,
         r#"[{"name":"string","summary":"string","params":"shape","result":"shape","example":"any","status":"ready|planned","lane?":"string"}]"#,
-        "null",
+        r#"{"prefix":"shell.","brief":true}"#,
     ),
     def(
         m::LOG,
@@ -775,7 +779,7 @@ pub const METHODS: &[MethodDef] = &[
     ),
     def(
         m::SHELL_CAPTURE,
-        "Draw the shell as it is for the open state, at `size` points (default 1440 x 900) and `scale` (1, 1.5 or 2), over `frames` settling frames, write the picture (a PNG, by default under studio/shell in the cache directory; refused inside a Git checkout) and check its geometry: `findings` lists each widget that overlaps another, is cut by its window's or the screen's edge, or lies where nothing scrolls it into view. `windows` are the panels drawn. `chat` (milliseconds) opens the Chat in the Console first and draws for that long in real time, so its `rush open` view has painted. The same state the UI quality gate renders its fixtures in. REFUSED in the window (a second Dear ImGui context cannot run beside its own): use h2-editor --serve; NO_GPU with no renderer",
+        "Draw the shell as it is for the open state, at `size` points (default 1440 x 900) and `scale` (1, 1.5 or 2), over `frames` settling frames, write the picture (a PNG, by default under studio/shell in the cache directory; refused inside a Git checkout) and check its geometry: `findings` lists each widget that overlaps another, is cut by its window's or the screen's edge, or lies where nothing scrolls it into view. `windows` are the panels drawn. `chat` (milliseconds) opens the Chat in the Console first and draws for that long in real time, so its `rush open` view has painted. The same state the UI quality gate renders its fixtures in. In the window the picture is the window's own next frame (covered or not), at the window's size: `size`, `scale`, `frames` and `chat` are not used there, and the answer is `{path, size, source: \"window\", scope, tool}` with no findings; the call waits for the frame (15 s at most). NO_GPU with no renderer",
         r#"{"size?":"[w, h]","scale?":"1|1.5|2","frames?":"integer","out?":"string (a path outside Git)","chat?":"integer (ms, 100..20000)"}"#,
         r#"{"path":"string","size":"[w, h]","scale":"number","scope":"string","tool":"string","windows":"[{name,rect,docked,transient}]","widgets":"integer","findings":"[{kind,window,item,other,rect}]"}"#,
         r#"{"size":[1024,700],"scale":2,"out":"$OUT/shell.png"}"#,
@@ -1062,10 +1066,17 @@ pub const METHODS: &[MethodDef] = &[
     ),
     def(
         m::SHELL_MENU,
-        "Ask the Studio window to perform a menu item.",
+        "Perform a menu item by `item`: its id or its label in any case (shell.menus lists them). A window item (a file picker, a gizmo, Play) is queued for the window's next frame (`queued`); REFUSED without a window or while unavailable. A bar item (Scenarios, Strings, Bake lightmaps...) runs at once (`result`). `account` answers live.status: sign in and out with live.sign_in and live.sign_out. An unknown item is refused naming every valid id",
         r#"{"item":"string"}"#,
-        r#"{"queued":"string"}"#,
+        r#"{"queued?":"string","result?":"any"}"#,
         r#"{"item":"snap-grid"}"#,
+    ),
+    def(
+        m::SHELL_MENUS,
+        "List the menu items shell.menu takes: id, menu, label, shortcut, kind (window: needs the window and is queued; bar: runs at once; method: its own methods) and whether it is enabled now. `menu` keeps one menu (a word of its name: File, View / Game, Content, Engine, Account), `match` the items whose id or label holds a word",
+        r#"{"menu?":"string","match?":"string"}"#,
+        r#"{"items":"[{id,menu,label,shortcut,kind,enabled,methods?}]"}"#,
+        r#"{"menu":"file"}"#,
     ),
     planned(m::AI_ASK, "Ask a model about pictures or text, for a bench's read", r#"{"prompt":"string"}"#, "bench reads"),
     def(
@@ -1154,8 +1165,8 @@ pub const METHODS: &[MethodDef] = &[
     ),
     def(
         m::VIEW_LIGHTING,
-        "Read the World's Lighting mode, or set it, for the window and snapshots. mode: game (the game's picture), or a debug look of the game's renderer: flat (no lightmap), lightmap (the lightmap on white), collision (flat at a third). It applies to whichever picture shows (Studio's own drawing outside Play, the game's in Play). A view param is INVALID_PARAMS. Neither the drawing nor the picture runs the simulation: Play does",
-        r#"{"mode?":"game|flat|lightmap|collision"}"#,
+        "Read the World's Lighting mode, or set it, for the window and snapshots. mode: game (the game's picture), or a debug look of the game's renderer: flat (no lightmap), lightmap (the lightmap on white), lightmap_density (texel density: lightmap texels a world unit as a colour ramp), collision (flat at a third). It applies to whichever picture shows (Studio's own drawing outside Play, the game's in Play). A view param is INVALID_PARAMS. Neither the drawing nor the picture runs the simulation: Play does",
+        r#"{"mode?":"game|flat|lightmap|lightmap_density|collision"}"#,
         r#"{"mode":"string","modes":"[string]","debug_modes":"[string]"}"#,
         r#"{"mode":"flat"}"#,
     ),
@@ -1283,6 +1294,9 @@ pub struct Api {
     /// The socket's `review.wait` calls with no verdict yet, answered
     /// between frames ([`Self::settle_waits`]).
     waits: Vec<review::Parked>,
+    /// `shell.capture` calls the window has yet to draw: the connection and
+    /// the file it will write ([`shell_capture::window_answer`]).
+    captures: Vec<(server::Incoming, String)>,
     /// The serve loop's game link, lent to `shell.capture` for one turn so
     /// the capture draws the real link and starts no game of its own.
     lent: Option<crate::play::Play>,
@@ -1314,6 +1328,7 @@ impl Api {
             gpu: None,
             window: false,
             waits: Vec::new(),
+            captures: Vec::new(),
             held: Default::default(),
             lent: None,
             grants: std::sync::Arc::new(scope::Grants::new()),
@@ -1430,9 +1445,8 @@ impl Api {
             "rules" if method == m::RULES_VIEW => Ok(app.rules_view.report(self.window)),
             "source" | "doc" => docs::call(app, method, &p),
             "command" => self.command(app, method, &p, &methods),
-            "shell" if method == m::SHELL_MENU => {
-                crate::app::commands::menu_bar::request(app, self.window, &p)
-            }
+            "shell" if method == m::SHELL_MENU => self.shell_menu(app, &p),
+            "shell" if method == m::SHELL_MENUS => crate::app::commands::menu_bar::list(app, &p),
             "shell" if method == m::SHELL_CAPTURE => shell_capture::call(app, self.window, self.lent.as_mut(), &p),
             "shell" => shell::call(app, method, &p),
             "asset" | "assets" => assets::call(app, method, &p),
@@ -1461,6 +1475,29 @@ impl Api {
         }
     }
 
+    /// `shell.menu`: a window item is queued for the window; the Live
+    /// account answers its status; any other bar item runs as the command
+    /// bar runs it.
+    fn shell_menu(&mut self, app: &mut App, p: &P) -> Reply {
+        use crate::app::commands::{BarTarget, menu_bar};
+        let asked = p.str("item")?;
+        let id = menu_bar::resolve(app, asked).ok_or_else(|| menu_bar::unknown(app, asked))?;
+        if id == menu_bar::ACCOUNT {
+            return Ok(json!({"result": self.call(app, m::LIVE_STATUS, Value::Null)?}));
+        }
+        if menu_bar::is_window_item(&id) {
+            return menu_bar::request(app, self.window, p);
+        }
+        match menu_bar::bar_target(app, &id) {
+            None | Some(BarTarget::Registered(_)) => Err(err(code::REFUSED, format!("{id} is unavailable"))),
+            Some(BarTarget::Method { name, params }) => Ok(json!({"result": self.call(app, name, params)?})),
+            Some(BarTarget::Action(action)) => {
+                Ok(json!({"result": {"log": app.perform(action, false).map_err(scenario::refused)?}}))
+            }
+            Some(BarTarget::Disabled) => Err(err(code::REFUSED, format!("{id} is unavailable"))),
+        }
+    }
+
     fn session(&mut self, app: &mut App, method: &str, p: &P) -> Reply {
         match method {
             m::STATUS => Ok(json!({
@@ -1470,7 +1507,7 @@ impl Api {
                 "source": app.source().map(|s| s.path().display().to_string()),
                 "docs": docs::list(app),
             })),
-            m::METHODS => Ok(Value::Array(self.methods().iter().map(describe).collect())),
+            m::METHODS => methods_list(&self.methods(), p),
             // A grant is checked on the agent listener (`scope::gate`).
             // Here it binds nothing: a client that meant to bind has the
             // wrong socket, and must not run its call with the owner's
@@ -1697,6 +1734,9 @@ impl Api {
             let Some(inc) = self.hold_for_load(app, generation, inc) else {
                 return;
             };
+            let Some(inc) = self.park_capture(inc, r.as_ref().ok()) else {
+                return;
+            };
             return inc.answer(id.map(|id| match r {
                 Ok(v) => Response::ok(id, v),
                 Err(e) => Response::err(id, e),
@@ -1711,6 +1751,9 @@ impl Api {
         if inc.request.method != m::REVIEW_WAIT || inc.request.id.is_none() {
             let r = self.handle(app, inc.request.clone());
             let Some(inc) = self.hold_for_load(app, generation, inc) else {
+                return;
+            };
+            let Some(inc) = self.park_capture(inc, r.as_ref().and_then(|x| x.result.as_ref())) else {
                 return;
             };
             return inc.answer(r);
@@ -1730,11 +1773,36 @@ impl Api {
         }));
     }
 
+    /// Parks a `shell.capture` the window has been asked to draw, until
+    /// its frame is in ([`Self::settle_waits`]); any other call comes back
+    /// to be answered.
+    fn park_capture(&mut self, inc: server::Incoming, reply: Option<&Value>) -> Option<server::Incoming> {
+        let pending = inc.request.method == m::SHELL_CAPTURE
+            && reply.is_some_and(|v| v["pending"] == true);
+        if !pending || inc.request.id.is_none() {
+            return Some(inc);
+        }
+        let path = reply.and_then(|v| v["path"].as_str()).unwrap_or_default().to_owned();
+        self.captures.push((inc, path));
+        None
+    }
+
     /// Answers the parked `review.wait` calls whose verdict is in or whose
     /// time is up, then steps the sweeps. The window runs this between frames and
     /// `h2-editor --serve` each turn ([`Self::pump`], [`Self::serve_once`]).
     pub fn settle_waits(&mut self, app: &mut App) {
         self.waits.retain(|parked| !parked.settle(app));
+        if let Some((_, path)) = self.captures.first()
+            && let Some(reply) = shell_capture::window_answer(app, path)
+        {
+            let (inc, _) = self.captures.remove(0);
+            if let Some(id) = inc.request.id.clone() {
+                inc.answer(Some(match reply {
+                    Ok(v) => Response::ok(id, v),
+                    Err(e) => Response::err(id, e),
+                }));
+            }
+        }
         self.step_sweeps(app);
     }
 
@@ -1742,6 +1810,46 @@ impl Api {
     pub fn waiting(&self) -> usize {
         self.waits.len()
     }
+}
+
+/// `session.methods`: the methods named by `prefix` and `match`, whole or
+/// as one line each (`brief`).
+fn methods_list(all: &[MethodDef], p: &P) -> Reply {
+    let prefix = p.opt_str("prefix")?.map(str::to_lowercase);
+    let words: Vec<String> = p
+        .opt_str("match")?
+        .map(|w| w.to_lowercase().split_whitespace().map(str::to_owned).collect())
+        .unwrap_or_default();
+    let brief = p.bool("brief")?;
+    let kept = all.iter().filter(|d| {
+        let name = d.name.to_lowercase();
+        let text = format!("{name} {}", d.summary.to_lowercase());
+        prefix.as_deref().is_none_or(|x| name.starts_with(x)) && words.iter().all(|w| text.contains(w))
+    });
+    Ok(Value::Array(
+        kept.map(|d| {
+            if brief {
+                json!({
+                    "name": d.name,
+                    "help": one_line(d.summary),
+                    "status": if d.planned.is_some() { "planned" } else { "ready" },
+                })
+            } else {
+                describe(d)
+            }
+        })
+        .collect(),
+    ))
+}
+
+/// A summary's first sentence, cut at 140 characters.
+fn one_line(summary: &str) -> String {
+    let first = summary.split(". ").next().unwrap_or(summary).trim_end_matches('.');
+    if first.chars().count() <= 140 {
+        return first.to_owned();
+    }
+    let cut: String = first.chars().take(139).collect();
+    format!("{}…", cut.trim_end())
 }
 
 /// A method's `session.methods` entry.

@@ -28,7 +28,7 @@ pub mod mood;
 pub mod solid;
 
 pub use build::{Built, FaceOwner, Instance, InstanceFace, InstanceHull, Report, build, instance, material_name};
-pub use doc::{Brush, Document, Form};
+pub use doc::{Brush, Document, Form, WATER_ROLE};
 pub use gauges::{Gauges, Measured};
 pub use materials::Starter;
 pub use mood::Mood;

@@ -25,7 +25,7 @@ pub(super) struct InstallJob {
 }
 
 impl InstallJob {
-    pub fn spawn(kind: Kind, folder: PathBuf, data: PathBuf, progress: Arc<Mutex<Progress>>) -> Result<Self, String> {
+    pub fn spawn(kind: Kind, folder: PathBuf, data: PathBuf, progress: Arc<Mutex<Progress>>, force: bool) -> Result<Self, String> {
         let (tx, rx) = mpsc::channel();
         std::thread::Builder::new()
             .name("studio-install".into())
@@ -33,6 +33,7 @@ impl InstallJob {
                 let events = tx.clone();
                 let r = catch_unwind(AssertUnwindSafe(|| {
                     let mut ark = ark_install::Ark::at(&folder, data);
+                    ark.force = force;
                     ark.install(&[kind], &mut |e| {
                         let _ = events.send(Message::Event(e));
                     })

@@ -101,13 +101,17 @@ pub enum Lighting {
     /// The renderer's lightmap view (`debug_mode` `lightmap`): the
     /// lightmap alone.
     LightmapOnly,
+    /// The renderer's texel-density view (`debug_mode` `lightmap_density`):
+    /// lightmap texels a world unit as a colour ramp, with the texel grid
+    /// near the camera.
+    LightmapDensity,
     /// The level's collision BSP, drawn by the collision stage in place of
     /// the world (`level_frame::collision`).
     Collision,
 }
 
 impl Lighting {
-    pub const ALL: [Self; 4] = [Self::Game, Self::Flat, Self::LightmapOnly, Self::Collision];
+    pub const ALL: [Self; 5] = [Self::Game, Self::Flat, Self::LightmapOnly, Self::LightmapDensity, Self::Collision];
 
     /// The menu's name.
     pub const fn name(self) -> &'static str {
@@ -115,6 +119,7 @@ impl Lighting {
             Self::Game => "Game",
             Self::Flat => "Flat",
             Self::LightmapOnly => "Lightmap only",
+            Self::LightmapDensity => "Texel density",
             Self::Collision => "Collision",
         }
     }
@@ -125,6 +130,7 @@ impl Lighting {
             Self::Game => "game",
             Self::Flat => "flat",
             Self::LightmapOnly => "lightmap",
+            Self::LightmapDensity => "lightmap_density",
             Self::Collision => "collision",
         }
     }
@@ -148,6 +154,7 @@ impl Lighting {
             Self::Game | Self::Collision => DebugMode::Lit,
             Self::Flat => DebugMode::Flat,
             Self::LightmapOnly => DebugMode::Lightmap,
+            Self::LightmapDensity => DebugMode::LightmapDensity,
         }
     }
 
@@ -1161,7 +1168,7 @@ impl NativeWorld {
             Lighting::Collision => None,
             Lighting::Game => (self.game_parts.is_none() && !self.layers.iter().any(|l| l.layer == LAYER_3))
                 .then(|| no_game_world(self.bsp)),
-            Lighting::Flat | Lighting::LightmapOnly => (!self.gpu.has_debug_maps()).then(|| {
+            Lighting::Flat | Lighting::LightmapOnly | Lighting::LightmapDensity => (!self.gpu.has_debug_maps()).then(|| {
                 format!(
                     "BSP {:#x}: the world was uploaded without the base maps the {} view draws",
                     self.bsp.0,
@@ -1586,7 +1593,7 @@ impl NativeWorld {
             match world.lighting {
                 // The collision stage draws the level in this look.
                 Lighting::Collision => {}
-                Lighting::Flat | Lighting::LightmapOnly => {
+                Lighting::Flat | Lighting::LightmapOnly | Lighting::LightmapDensity => {
                     // The game renderer's debug pass over the same world,
                     // in the frame's debug mode (`level_world::encode_debug`).
                     let mut uploads = gfx::ring::EncoderUploads { device, queue, encoder: &mut *encoder, arena };

@@ -25,8 +25,8 @@ use super::App;
 use super::blockout::{self as bo, Spec};
 
 /// The brush tools, in the order the toolbar's list shows them.
-pub const TOOLS: [&str; 12] = [
-    "box", "floor", "wall", "ramp", "wedge", "stairs", "platform", "cover", "pillar", "arch", "rock", "bridge",
+pub const TOOLS: [&str; 13] = [
+    "box", "floor", "wall", "ramp", "wedge", "stairs", "platform", "cover", "pillar", "arch", "rock", "bridge", "water",
 ];
 
 /// The angle snap of a line tool's turn, degrees.
@@ -46,7 +46,7 @@ pub enum Gesture {
 /// The gesture of `tool`, or `None` for a name that is no tool.
 pub fn gesture(tool: &str) -> Option<Gesture> {
     match tool {
-        "box" | "floor" | "platform" => Some(Gesture::Rect),
+        "box" | "floor" | "platform" | "water" => Some(Gesture::Rect),
         "wall" | "ramp" | "wedge" | "stairs" | "bridge" => Some(Gesture::Line),
         "cover" | "pillar" | "arch" | "rock" => Some(Gesture::Click),
         _ => None,
@@ -327,6 +327,14 @@ pub fn tool_specs(doc: &Document, tool: &str, a: [f32; 2], b: [f32; 2], c: &Ctx<
             let (at, mut size) = bo::box_from_drag(a, b, c.grid, c.height);
             size[2] = c.size(2, size[2], &mut notes);
             specs.push(spec(tool, Shape::Block, size, 0, at, 0.0, form));
+        }
+        "water" => {
+            // A flat surface at the ground: the bounds are thin and their
+            // top is the water's level (`blockout.set {at}` moves it).
+            let (mut at, mut size) = bo::box_from_drag(a, b, c.grid, 8);
+            size[2] = 8;
+            at[2] = -0.08;
+            specs.push(spec(tool, Shape::Block, size, 0, at, 0.0, Form::Water));
         }
         "floor" => {
             let (mut at, size) = bo::box_from_drag(a, b, c.grid, 16);

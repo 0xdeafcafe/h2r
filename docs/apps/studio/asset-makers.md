@@ -2,7 +2,7 @@
 
 Status: Built (pictures and WAV sounds; a windowed run is not verified). Code: `crates/apps/studio/src/asset_maker/`, `src/app/asset_maker.rs`, `src/api/asset_maker.rs`, `src/ui/asset_maker.rs`. Tests: in-source and `src/api/tests/asset_maker_tests.rs`. Switch: `H2_MAKE_PYTHON`.
 
-New in-game assets in the style of existing ones, by two routes. Both run for Halo 1, Halo 2 and Halo 3 assets of the open map.
+New in-game assets in the style of existing ones, by two routes. A picture from words alone, with no existing asset to match, is [New asset](new-asset.md). Both run for Halo 1, Halo 2 and Halo 3 assets of the open map.
 
 ```mermaid
 flowchart LR

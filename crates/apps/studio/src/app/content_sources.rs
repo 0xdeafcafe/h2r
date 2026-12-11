@@ -366,12 +366,21 @@ impl App {
     /// Install `id` as a console job; its id. Refused while another install
     /// runs, for a source not supported or already up to date.
     pub fn content_install(&mut self, id: &str) -> Result<u64, String> {
-        self.content_check(id)?;
-        self.start_job(super::jobs::INSTALL_CONTENT, &json!({"source": id}))
+        self.content_install_with(id, false)
     }
 
-    /// Why `id` cannot install now, if it cannot; else the source.
-    fn content_check(&self, id: &str) -> Result<Source, String> {
+    /// [`Self::content_install`], converting every unit again when `force`
+    /// (the Imports view's Convert again); a source up to date is then
+    /// accepted.
+    pub fn content_install_with(&mut self, id: &str, force: bool) -> Result<u64, String> {
+        self.content_check(id, force)?;
+        let params = if force { json!({"source": id, "force": "true"}) } else { json!({"source": id}) };
+        self.start_job(super::jobs::INSTALL_CONTENT, &params)
+    }
+
+    /// Why `id` cannot install now, if it cannot; else the source. `force`
+    /// accepts a source that is up to date.
+    fn content_check(&self, id: &str, force: bool) -> Result<Source, String> {
         if let Some(p) = self.content_progress() {
             return Err(format!("{} is installing (job {})", p.source, p.job));
         }
@@ -379,7 +388,7 @@ impl App {
         if s.kind.status() == Status::Unsupported {
             return Err(format!("{}: not supported yet", s.kind.label()));
         }
-        if self.content_state(&s) == "installed" {
+        if !force && self.content_state(&s) == "installed" {
             return Err(format!("{} is installed and up to date", s.kind.label()));
         }
         Ok(s)
@@ -391,8 +400,9 @@ impl App {
         &mut self,
         id: &str,
         job: u64,
+        force: bool,
     ) -> Result<(Kind, PathBuf, PathBuf, Arc<Mutex<Progress>>), String> {
-        let s = self.content_check(id)?;
+        let s = self.content_check(id, force)?;
         let folder = self.content().map(|f| f.folder.clone()).ok_or("the disc folder has not been read yet")?;
         let progress = Arc::new(Mutex::new(Progress {
             source: source_id(&s),
