@@ -12,7 +12,7 @@
 //! | The day: the level turns with the ring about its axis; in its frame the sun goes round, the ring and the planet stand still | [`Spin`], [`at_hour`], [`sun_on_spin`], [`sun_at`], [`moon_at`] |
 //! | The sun's orbit: 3 degrees off the ring's plane, behind the arch's legs each morning and evening; the drawn disc Coelest's at 2.4 AU | [`noon_sun`], [`disc_radius`] |
 //! | The moon's orbit round the planet, in the ring's plane, by Kepler, tidally locked | [`at_time`], [`moon_orbit_days`], [`moon_angle`] |
-//! | The painted parts (ring, planet, moon) left out of the sky draw; each body wears its parts as the sky draws them, its pixels read from the parts' own pictures through their own combiner terms ([`crate::sky_paint`]), lit by the sun now against the authored hour | [`hidden_parts`], [`names_part`], [`paint_light`], [`noon_now`], [`sphere_frame`] |
+//! | The painted parts (ring, planet, moon) left out of the sky draw; each body draws its part's own triangles as the sky drew them, with their own coordinates, pictures, combiner terms and blend ([`crate::sky_paint`]), lit by the sun now against the authored hour | [`hidden_parts`], [`names_part`], [`paint_light`], [`noon_now`], [`sphere_frame`], [`Placed::view_frame`] |
 //! | A ray against a body: sphere, or the ring's band (a cylinder's inside) | [`Placed::hit`], [`first_hit`] |
 //! | A body's sunlight past the others' shadows (the shader's CPU mirror) | [`seen`] |
 //! | The sun's disc behind them (the eclipse: light, shadows, shafts dim), only while a clock turns them | [`sun_share`], [`eclipse`], [`bodies_cut_sun`] |
@@ -41,12 +41,13 @@ pub struct Placed {
     pub axis: [f32; 3],
     /// The ring's half-width along its axis (0 for a sphere).
     pub half_width: f32,
-    /// Linear albedo: the painted part's mean colour, what a body with no
-    /// paint ([`crate::sky_paint::worn`]) draws in.
+    /// Linear albedo: the painted part's mean colour, what the ringshine
+    /// ([`ringshine_of`]) takes the ring's light in. Nothing is drawn in it:
+    /// a body with no paint ([`crate::sky_paint::worn`]) draws nothing.
     pub colour: [f32; 3],
     /// A sphere's paint frame at the authored hour ([`sphere_frame`] of its
     /// centre's direction): right and up across the gnomonic plane its
-    /// picture is resampled on. Zero for a ring.
+    /// card is laid on. Zero for a ring.
     pub frame: [[f32; 3]; 2],
     /// A sphere's distance at the authored hour (its centre's), megametres:
     /// with the radius, the authored view the paint is laid out for.
@@ -196,6 +197,19 @@ impl Placed {
     /// The paint frame ([`Placed::frame`]) as the body stands now.
     pub fn frame_now(&self) -> [[f32; 3]; 2] {
         self.frame.map(|v| self.turn_now(v))
+    }
+
+    /// The paint frame the card is drawn on, facing the eye: the frame as
+    /// the body stands now ([`Placed::frame_now`]) taken square to the
+    /// direction of its centre (right, up), `right x up` that direction. As
+    /// authored it is [`Placed::frame`]; the moon's orbit rolls the card
+    /// with it.
+    pub fn view_frame(&self) -> [[f32; 3]; 2] {
+        let c = unit(self.centre);
+        let [u, _] = self.frame_now();
+        let flat = sub(u, scale(c, dot(u, c)));
+        let u = if dot(flat, flat) > 1e-8 { unit(flat) } else { sphere_frame(c)[0] };
+        [u, cross(c, u)]
     }
 }
 
@@ -591,25 +605,27 @@ pub const SPACE_LIGHT: [f32; 3] = [1.0; 3];
 
 /// The bodies block's rows: a header of [`HEADER_ROWS`] (the sun's light
 /// on the bodies, rgb, and the count, w; the sun's light through the air at
-/// the eye, rgb: the sky's brightness and the dark sides' fill), then
+/// the eye, rgb, and whether the bodies cut the sun's disc, w), then
 /// [`BODY_ROWS`] a body:
 ///
 /// | Row | xyz | w |
 /// |---|---|---|
 /// | 0 | centre | radius |
 /// | 1 | axis | half-width (0 a sphere) |
-/// | 2 | colour (a body with no paint) | flags: 1 a ring, 2 painted |
-/// | 3 | a sphere's paint right, as it stands now ([`Placed::frame_now`]); the painted ring's centre | a sphere's distance at the authored hour ([`Placed::reach`]); the painted ring's radius |
-/// | 4 | a sphere's paint up, now; the painted ring's axis | a sphere's map's reach (`sky_paint::Part::margin`); the painted ring's half-width |
-/// | 5 | the sun its paint was painted under, turned with it | where its part's map starts among the bodies' maps (`sky_paint::Wear::map`) |
+/// | 2 | 0 | flags: 1 a ring, 2 painted |
+/// | 3 | a sphere's view frame right now ([`Placed::view_frame`]) | a sphere's scale against its part's ([`crate::sky_paint::view_scale`]) |
+/// | 4 | a sphere's view frame up now | 0 |
+/// | 5 | the sun its paint was painted under, turned with it | the part's first triangle among the bodies' (`sky_paint::Wear::first`) |
 /// | 6 | its part's combiner tint, rgb (`sky_paint::Look::tint`) | its alpha |
-/// | 7 | a sphere's painted part's right ([`Placed::frame`]); the ring's solid run round its map, from and to, in x and y (`sky_paint::Part::solid`) | the painted part's gnomonic half-extent (`sky_paint::sphere_extent`) |
-/// | 8 | a sphere's painted part's up | a sphere's solid radius (`sky_paint::Part::solid`) |
+/// | 7 | the part's own right ([`Placed::frame`]); a ring's: its centre's direction | the part's triangle count (`sky_paint::Wear::count`) |
+/// | 8 | the part's own up; a ring's: its axis | a sphere's reach, the gnomonic half-extent of its card (`sky_paint::sphere_extent`); a ring's: the half-width times its reach over its radius (`sky_paint::Part::margin`) |
 ///
-/// A painted body is read through its painted part (`sky_paint::Wear`):
-/// the ring's rows 3 and 4 and a sphere's rows 7 and 8 are its part's,
-/// from which the shader finds the ray the original sky drew each place of
-/// the body along (`sky_paint::ring_direction`, `sky_paint::Frame`).
+/// A painted body draws its part's triangles (`sky_paint::Wear`), found by
+/// taking each ray back to the view the part was painted from
+/// (`sky_paint::authored_ray`, the shader's `paint_ray`); the closed form
+/// (rows 0 and 1) gives its distance, normal and light. The header's two
+/// light colours are carried for the light slices; the triangles read
+/// neither.
 pub const ROWS: usize = HEADER_ROWS + BODY_ROWS * MAX_BODIES;
 /// The header's rows in [`ROWS`].
 pub const HEADER_ROWS: usize = 2;
@@ -620,7 +636,7 @@ pub const BODY_ROWS: usize = 9;
 /// [`SPACE_LIGHT`]) under a sky lit by `eye` (the sun's colour through the
 /// air at the eye, `SkyTint::light`), the sun the paint was painted under
 /// `noon` ([`noon_now`]), and each body's painted part `wear` (`None`:
-/// drawn plain), and whether the bodies hide the sun's disc (`cut_sun`,
+/// drawn not at all), and whether the bodies hide the sun's disc (`cut_sun`,
 /// [`bodies_cut_sun`]: header row 1's w); count 0 while the sky is the
 /// original.
 pub fn rows(
@@ -634,31 +650,26 @@ pub fn rows(
         // A body wears a part of its own kind only.
         let worn = wear.get(i).copied().flatten().filter(|w| w.part.ring == b.ring);
         let flags = if b.ring { 1.0 } else { 0.0 } + if worn.is_some() { 2.0 } else { 0.0 };
-        let [u, v] = b.frame_now();
-        let (row3, row4) = match worn {
-            Some(w) if b.ring => {
-                let p = w.part;
-                ([p.centre[0], p.centre[1], p.centre[2], p.radius], [p.axis[0], p.axis[1], p.axis[2], p.half_width])
-            }
-            _ => ([u[0], u[1], u[2], b.reach], [v[0], v[1], v[2], worn.map_or(0.0, |w| w.margin)]),
-        };
         let then = b.turn_now(noon);
         let at = HEADER_ROWS + BODY_ROWS * i;
         out[at] = [b.centre[0], b.centre[1], b.centre[2], b.radius];
         out[at + 1] = [b.axis[0], b.axis[1], b.axis[2], b.half_width];
-        out[at + 2] = [b.colour[0], b.colour[1], b.colour[2], flags];
-        out[at + 3] = row3;
-        out[at + 4] = row4;
-        out[at + 5] = [then[0], then[1], then[2], worn.map_or(0.0, |w| w.map as f32)];
-        if let Some(w) = worn {
-            out[at + 6] = w.look.tint;
-            if b.ring {
-                out[at + 7] = [w.solid[0], w.solid[1], 0.0, 0.0];
-            } else {
-                let [pu, pv] = w.part.frame;
-                out[at + 7] = [pu[0], pu[1], pu[2], crate::sky_paint::sphere_extent(&w.part, w.margin)];
-                out[at + 8] = [pv[0], pv[1], pv[2], w.solid[0]];
-            }
+        out[at + 2] = [0.0, 0.0, 0.0, flags];
+        out[at + 5] = [then[0], then[1], then[2], worn.map_or(0.0, |w| w.first as f32)];
+        let Some(w) = worn else { continue };
+        out[at + 6] = w.look.tint;
+        let p = w.part;
+        if b.ring {
+            let e = unit(p.centre);
+            out[at + 7] = [e[0], e[1], e[2], w.count as f32];
+            out[at + 8] = [p.axis[0], p.axis[1], p.axis[2], w.margin * p.half_width / p.radius.max(1e-9)];
+        } else {
+            let [u, v] = b.view_frame();
+            out[at + 3] = [u[0], u[1], u[2], crate::sky_paint::view_scale(b, &p)];
+            out[at + 4] = [v[0], v[1], v[2], 0.0];
+            let [pu, pv] = p.frame;
+            out[at + 7] = [pu[0], pu[1], pu[2], w.count as f32];
+            out[at + 8] = [pv[0], pv[1], pv[2], crate::sky_paint::sphere_extent(&p, w.margin)];
         }
     }
     out
@@ -1043,9 +1054,17 @@ mod tests {
         let n0 = unit([0.3, -0.8, 0.2]);
         let n1 = rotate(n0, axis, swept);
         assert!(apart(is.turn_now(n0), n1) < 1e-5, "the paint frame turns with the moon");
-        let uv0 = crate::sky_paint::sphere_uv(&was, n0, crate::sky_paint::SPHERE_MARGIN);
-        let uv1 = crate::sky_paint::sphere_uv(&is, n1, crate::sky_paint::SPHERE_MARGIN);
-        assert!((uv0[0] - uv1[0]).abs() < 1e-4 && (uv0[1] - uv1[1]).abs() < 1e-4, "{uv0:?} {uv1:?}");
+        // Its card faces the eye and rolls with the orbit: the ray to its
+        // middle reads the card's middle, and one off the middle along the
+        // card's turned right reads where the authored card's right is.
+        let (vf0, vf1) = (was.view_frame(), is.view_frame());
+        assert!(apart(cross(vf0[0], vf0[1]), was.centre) < 1e-4 && apart(cross(vf1[0], vf1[1]), is.centre) < 1e-4, "the view frame is square to its centre");
+        assert!(apart(vf0[0], was.frame[0]) < 1e-4, "as authored, the paint frame");
+        let k = crate::sky_paint::view_scale(&is, &was);
+        let aim = unit(add(unit(is.centre), scale(vf1[0], 0.01)));
+        let ray = crate::sky_paint::authored_ray(&is, &was, aim).expect("ahead of the plane");
+        let want = unit(add(unit(was.centre), scale(vf0[0], 0.01 / k)));
+        assert!(apart(ray, want) < 1e-4, "the card carried round the orbit: {ray:?} {want:?}");
         let tag = unit([0.2, 0.3, 0.9]);
         let rows = rows(&now, SPACE_LIGHT, [1.0; 3], tag, &[], true);
         let then: [f32; 3] = rows[HEADER_ROWS + BODY_ROWS * 2 + 5][..3].try_into().unwrap();
@@ -1275,30 +1294,37 @@ mod tests {
         assert_eq!(first_hit(&[planet, moon], [0.0; 3], dir(0.0, 20.0)).map(|h| h.0), Some(1), "the nearer moon");
         use crate::sky_paint::{Look, Wear};
         let tint = Look { tint: [0.5, 0.25, 1.0, 0.75] };
-        let rows = rows(&[ring(), planet], SPACE_LIGHT, [1.0, 0.5, 0.25], [0.0, 0.6, 0.8], &[None, Some(Wear { part: planet, look: tint, map: 70, solid: [0.3, 0.0], margin: 1.8 })], true);
+        let rows = rows(&[ring(), planet], SPACE_LIGHT, [1.0, 0.5, 0.25], [0.0, 0.6, 0.8], &[None, Some(Wear { part: planet, look: tint, first: 70, count: 6, margin: 1.8 })], true);
         assert_eq!(rows[0], [1.0, 1.0, 1.0, 2.0]);
         assert_eq!(rows[1], [1.0, 0.5, 0.25, 1.0], "the eye, and a clock set: the bodies cut the sun");
         assert_eq!(rows[HEADER_ROWS + 2][3], 1.0, "a ring, unpainted");
         let sphere = HEADER_ROWS + BODY_ROWS;
         assert_eq!(rows[sphere + 2][3], 2.0, "a sphere, painted");
-        assert_eq!(rows[sphere + 5][3], 70.0, "where its map starts");
+        assert_eq!(rows[sphere + 5][3], 70.0, "where its triangles start");
+        assert_eq!(rows[sphere + 7][3], 6.0, "and how many");
         assert_eq!(rows[sphere + 6], tint.tint, "its combiner's tint");
         let [pu, pv] = planet.frame;
-        assert_eq!(rows[sphere + 4][3], 1.8, "its map's reach");
-        assert_eq!(rows[sphere + 7], [pu[0], pu[1], pu[2], crate::sky_paint::sphere_extent(&planet, 1.8)], "its part's frame");
-        assert_eq!(rows[sphere + 8], [pv[0], pv[1], pv[2], 0.3], "and its solid radius");
-        // The ring's paint is read through its painted part's frame.
+        let [vu, vv] = planet.view_frame();
+        assert_eq!(rows[sphere + 3][..3], vu[..], "its card's right now");
+        assert!((rows[sphere + 3][3] - 1.0).abs() < 1e-4, "at the scale it was painted at: {}", rows[sphere + 3][3]);
+        assert_eq!(rows[sphere + 4], [vv[0], vv[1], vv[2], 0.0], "and up");
+        assert_eq!(rows[sphere + 7][..3], pu[..], "its part's frame");
+        assert_eq!(rows[sphere + 8], [pv[0], pv[1], pv[2], crate::sky_paint::sphere_extent(&planet, 1.8)], "and its card's reach");
+        // The ring's part: its centre's direction and axis, its reach in
+        // the shader's units.
         let part = Placed::of(&Body { yaw: 10.0, ..Body::of(BodyKind::Ring) });
-        let worn = Some(Wear { part, look: Look::default(), map: 0, solid: [0.4, 0.6], margin: crate::sky_paint::RING_MARGIN });
+        let worn = Some(Wear { part, look: Look::default(), first: 3, count: 40, margin: 1.5 });
         let painted = super::rows(&[ring(), planet], SPACE_LIGHT, [1.0; 3], [0.0, 0.6, 0.8], &[worn, worn], true);
         let ring_at = HEADER_ROWS;
+        let e = unit(part.centre);
         assert_eq!(painted[ring_at + 2][3], 3.0, "a ring, painted");
-        assert_eq!(painted[ring_at + 3], [part.centre[0], part.centre[1], part.centre[2], part.radius]);
-        assert_eq!(painted[ring_at + 4], [part.axis[0], part.axis[1], part.axis[2], part.half_width]);
-        assert_eq!(painted[ring_at + 7], [0.4, 0.6, 0.0, 0.0], "its solid run");
+        assert_eq!(painted[ring_at + 3], [0.0; 4], "a ring has no card frame");
+        assert_eq!(painted[ring_at + 5][3], 3.0);
+        assert_eq!(painted[ring_at + 7], [e[0], e[1], e[2], 40.0]);
+        assert_eq!(painted[ring_at + 8], [part.axis[0], part.axis[1], part.axis[2], 1.5 * part.half_width / part.radius]);
         assert_eq!(painted[sphere + 2][3], 0.0, "a ring's paint is no sphere's");
+        assert_eq!(painted[sphere + 7], [0.0; 4]);
         assert_eq!(rows[sphere + 5][..3], [0.0, 0.6, 0.8], "the sun it was painted under");
-        assert!((rows[sphere + 3][3] - dot(planet.centre, planet.centre).sqrt()).abs() < 1e-3, "its authored distance");
         assert_eq!(rows[HEADER_ROWS + 2 * BODY_ROWS], [0.0; 4]);
     }
 
@@ -1325,7 +1351,12 @@ mod tests {
         // The global choice is off by default: the bodies are kept but not drawn.
         if !crate::day_cycle::sky_3d() {
             assert!(drawn().is_empty());
+            assert!(hidden_parts().is_empty(), "the sky draw keeps every painted part");
             assert_eq!(eclipse(dir(0.0, 10.0), 0.7, Some(15.0), 0.0), 0.7);
         }
+        // With no bodies in force the block asks the shader to draw none.
+        let none = rows(&[], SPACE_LIGHT, [1.0; 3], [0.0, 0.6, 0.8], &[], false);
+        assert_eq!(none[0][3], 0.0);
+        assert!(none[HEADER_ROWS..].iter().all(|r| *r == [0.0; 4]));
     }
 }
