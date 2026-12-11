@@ -129,10 +129,10 @@ pub const HALOGRAM: &[(&str, &[&str])] = &[
 pub const APPROXIMATED: &[(&str, &str, &str)] = &[];
 
 /// What a material's animated colours lose: a colour function of an object
-/// function the renderer has no value for (a shield pulse; the weapon
-/// functions it has) reads the function at 0, and one of a kind not read is
+/// function the renderer has no value for (a glow's random_glow; the weapon
+/// functions and the vitalities it has) reads the function at 0, and one of a kind not read is
 /// drawn at its first value ([`colour_fn`]).
-pub const COLOUR_LOSS_INPUT: &str = "colour functions of an object function the renderer has no value for (shield_vitality, random_glow, ...): drawn at the function's value 0";
+pub const COLOUR_LOSS_INPUT: &str = "colour functions of an object function the renderer has no value for (random_glow, talking, driver_seat_power, occupied_boost, ...): drawn at the function's value 0";
 pub const COLOUR_LOSS_KIND: &str = "colour functions that are not a transition, a periodic wave or a multi-spline (linear keys, splines, exponents), or a transition over time: drawn at their first values";
 
 /// What a material's own values draw as a simpler thing, on top of its
@@ -367,7 +367,7 @@ pub fn colour_fn(function: &[u8], input: &str, period: f32) -> ColourRead {
     let input = if input.is_empty() {
         0
     } else {
-        h3_tags::shader::FrameInput::of_name(input).map_or(INPUT_UNSEEN, |i| i as u8)
+        h3_tags::shader::FrameInput::of_colour_name(input).map_or(INPUT_UNSEEN, |i| i as u8)
     };
     let colours = match (count, colour(4), colour(8), colour(0x10)) {
         (2, Some(a), _, Some(c)) => [a, c, [0.0; 3]],

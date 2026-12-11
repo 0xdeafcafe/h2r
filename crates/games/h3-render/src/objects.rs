@@ -221,9 +221,11 @@ pub const METER_STEPS: u8 = 32;
 /// shaders of the same name read; `None` for the compass, which Halo 2
 /// has no function for (the viewer's heading is the view's).
 fn function_of(input: h3_tags::shader::FrameInput) -> Option<u32> {
-    use frame_scene::object::{HEAT, PRIMARY_AMMUNITION, PRIMARY_AMMUNITION_ONES, PRIMARY_AMMUNITION_TENS};
+    use frame_scene::object::{BODY_VITALITY, HEAT, PRIMARY_AMMUNITION, PRIMARY_AMMUNITION_ONES, PRIMARY_AMMUNITION_TENS, SHIELD_VITALITY};
     use h3_tags::shader::FrameInput;
     match input {
+        FrameInput::BodyVitality => Some(BODY_VITALITY),
+        FrameInput::ShieldVitality => Some(SHIELD_VITALITY),
         FrameInput::AmmunitionOnes => Some(PRIMARY_AMMUNITION_ONES),
         FrameInput::AmmunitionTens => Some(PRIMARY_AMMUNITION_TENS),
         FrameInput::Heat => Some(HEAT),
@@ -263,16 +265,16 @@ pub fn map_frame(
             let n = frames_of(base);
             ((n > 1).then(|| ((turns.rem_euclid(1.0) * n as f32) as u32).min(n - 1)), None)
         }
-        FrameInput::Heat | FrameInput::Ammo => (None, None),
+        FrameInput::Heat | FrameInput::Ammo | FrameInput::BodyVitality | FrameInput::ShieldVitality => (None, None),
         FrameInput::AmmunitionOnes | FrameInput::AmmunitionTens => (value.map(|v| (v.clamp(0.0, 1.0) * 10.0).round() as u32), None),
     }
 }
 
 /// The object function values a material's colour functions follow
 /// ([`h3_tags::shader::ColourFn::input`]), each in [`METER_STEPS`], from the
-/// object's weapon `functions`: none for a colour that follows the clock, an
-/// object function the renderer has no value for, or an object that gives
-/// none (the function then reads 0).
+/// object's `functions` (a weapon's, and every object's vitalities): none for
+/// a colour that follows the clock, an object function the renderer has no
+/// value for, or an object that gives none (the function then reads 0).
 pub fn colour_inputs(shader: &h3_tags::shader::Halo3Shader, functions: &frame_scene::FunctionValues) -> [Option<u8>; 3] {
     std::array::from_fn(|k| {
         let f = shader.colour_fns[k]?;
@@ -1229,6 +1231,29 @@ mod tests {
         assert_eq!(read(&ones, Some(0), &all), Some(77));
         assert_eq!(read(&ones, None, &all), Some(77));
         assert_eq!(read(&ones, Some(2), &|_: u64| false), Some(77), "an image the pack lacks reads image 0");
+    }
+
+    /// A colour function of the object's vitality reads the draw's body or
+    /// shield value in steps; one with no value, or of the clock, reads none.
+    #[test]
+    fn a_colour_follows_the_objects_vitality() {
+        use frame_scene::{FunctionValues, object::{BODY_VITALITY, HEAT, SHIELD_VITALITY}};
+        use h3_tags::shader::{ColourFn, FrameInput, Halo3Shader, SelfIllum};
+        let follows = |input: FrameInput| Some(ColourFn { count: 2, input: input as u8, to: 1.0, piece_count: 1, pieces: [[f32::MAX, 1.0, 0.0], [0.0; 3], [0.0; 3]], ..Default::default() });
+        let shader = Halo3Shader {
+            self_illum: Some(SelfIllum::default()),
+            colour_fns: [follows(FrameInput::ShieldVitality), follows(FrameInput::BodyVitality), Some(ColourFn { count: 2, ..Default::default() })],
+            ..Default::default()
+        };
+        let mut f = FunctionValues::default();
+        f.insert(SHIELD_VITALITY, 0.5);
+        f.insert(BODY_VITALITY, 1.0);
+        f.insert(HEAT, 0.25);
+        assert_eq!(colour_inputs(&shader, &f), [Some(16), Some(32), None], "shield, body, the clock");
+        assert_eq!(colour_inputs(&shader, &FunctionValues::default()), [None, None, None], "an object with none reads 0");
+        // A vitality is no frame input: a map frame follows none.
+        let framed = Halo3Shader { self_illum: Some(SelfIllum { frame: Some(FrameInput::ShieldVitality), ..Default::default() }), ..Default::default() };
+        assert_eq!(map_frame(&framed, &f, None, |_| 4), (None, None));
     }
 
     /// The family's fragment stage with the object vertex stage parses and

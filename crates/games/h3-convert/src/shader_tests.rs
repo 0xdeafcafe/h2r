@@ -686,6 +686,11 @@ fn a_colour_function_is_read_as_the_retail_blobs_are() {
     // A weapon function a draw can give is its input.
     let ColourRead::Moves(heat) = colour_fn(&ramp, "heat", 0.0) else { panic!("moves") };
     assert_eq!(heat.input, h3_tags::shader::FrameInput::Heat as u8);
+    // The object's vitalities are inputs a draw can give.
+    let ColourRead::Moves(v) = colour_fn(&ramp, "shield_vitality", 0.0) else { panic!("moves") };
+    assert_eq!(v.input, h3_tags::shader::FrameInput::ShieldVitality as u8);
+    let ColourRead::Moves(v) = colour_fn(&ramp, "body_vitality", 0.0) else { panic!("moves") };
+    assert_eq!(v.input, h3_tags::shader::FrameInput::BodyVitality as u8);
     // A transition of an object function: its shape, from and to
     // (plasma_pistol_display's meter_color_on).
     let transition = colour_blob(2, 2, [0x0022ff2b, 0, 0x00ff1315], [1 << 24, 0, 1.0f32.to_bits(), 0, 0]);

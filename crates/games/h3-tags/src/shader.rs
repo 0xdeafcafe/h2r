@@ -151,6 +151,12 @@ pub enum FrameInput {
     /// `ammo`: magazine 0's rounds over its loaded maximum (a meter's
     /// value).
     Ammo = 5,
+    /// `body_vitality`: the object's body vitality, 0 to 1. A colour
+    /// function's input only ([`FrameInput::of_colour_name`]).
+    BodyVitality = 6,
+    /// `shield_vitality`: the object's shield vitality, 0 to 1. A colour
+    /// function's input only.
+    ShieldVitality = 7,
 }
 
 impl FrameInput {
@@ -163,6 +169,16 @@ impl FrameInput {
             "heat" => Some(Self::Heat),
             "ammo" => Some(Self::Ammo),
             _ => None,
+        }
+    }
+
+    /// The input of a colour function's `input_name`: a frame input, or
+    /// one of the object's vitalities (which no map frame follows).
+    pub fn of_colour_name(name: &str) -> Option<Self> {
+        match name {
+            "body_vitality" => Some(Self::BodyVitality),
+            "shield_vitality" => Some(Self::ShieldVitality),
+            _ => Self::of_name(name),
         }
     }
 
@@ -179,6 +195,8 @@ impl FrameInput {
             3 => Some(Self::Compass),
             4 => Some(Self::Heat),
             5 => Some(Self::Ammo),
+            6 => Some(Self::BodyVitality),
+            7 => Some(Self::ShieldVitality),
             _ => None,
         }
     }
@@ -1164,7 +1182,13 @@ mod tests {
         assert_eq!(FrameInput::of_name("ammo"), Some(FrameInput::Ammo));
         assert_eq!(FrameInput::of_name("compass"), Some(FrameInput::Compass));
         assert_eq!(FrameInput::of_name("shield"), None);
-        for raw in 1..=5u16 {
+        // The vitalities are colour function inputs, not frame inputs.
+        assert_eq!(FrameInput::of_name("shield_vitality"), None);
+        assert_eq!(FrameInput::of_colour_name("shield_vitality"), Some(FrameInput::ShieldVitality));
+        assert_eq!(FrameInput::of_colour_name("body_vitality"), Some(FrameInput::BodyVitality));
+        assert_eq!(FrameInput::of_colour_name("heat"), Some(FrameInput::Heat));
+        assert_eq!(FrameInput::of_colour_name("random_glow"), None);
+        for raw in 1..=7u16 {
             assert_eq!(FrameInput::from_raw(raw).map(|i| i as u16), Some(raw));
         }
         // Image 0 keeps the map's key; the others are their own.
