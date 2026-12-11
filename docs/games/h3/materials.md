@@ -238,24 +238,32 @@ intensity     = value                                 h3_intensity (else self_il
 The colour parameters of a self-illumination (`self_illum_color`; a plasma's `color_medium`, `color_wide`, `color_sharp`; a 3-channel's `channel_a`, `channel_b`, `channel_c`; a meter's `meter_color_on`, `meter_color_off`) move by their `animated_parameters` of type 1 (colour). The converter reads each function blob (`h3_convert::shader::colour_fn`, big-endian, `0x34` bytes, `0x20` for a constant) as chill's retail blobs have it (`scripts/h3-render-method-dump.py` prints each animated parameter's `func=` bytes: `metal_blown_open`'s channels and its plasmas):
 
 ```text
-+0x00  type: 1 constant, 3 periodic, 8 a one-segment spline (a ramp)        +0x01 flags (0x30, 0x34, 0x14)
++0x00  type: 1 constant, 2 transition, 3 periodic, 8 multi-spline         +0x01 flags (0x30, 0x34, 0x14)
 +0x02  colour graph: 0 scalar, 1 one colour, 2 two, 3 three
 +0x04  colour 0, +0x08 colour 1, +0x10 the last colour   as 0x00RRGGBB, byte / 255 (the postprocess constants are the same bytes / 255)
-+0x20  periodic: wave (byte), +0x24 frequency, +0x28 phase, +0x2c minimum, +0x30 maximum
-       ramp:                          +0x2c  a, +0x30  b   (the segment's ends; FLT_MAX at +0x28)
++0x1c  the bytes that follow (0x0c, 0x14, 0x24, 0x34)
++0x20  periodic:     wave (byte), +0x24 frequency, +0x28 phase, +0x2c minimum, +0x30 maximum
+       transition:   shape (byte), +0x24 from, +0x28 to
+       multi-spline: piece count (u32), then each piece's 16 bytes from +0x24: a byte 4 and 3 bytes of padding,
+                     +4 the end of the piece's range of x (FLT_MAX for the last), +8 slope, +0xc intercept
 ```
 
-A constant, or a graph of one colour, holds the postprocess constant: nothing is stored. A ramp over a `time_period` above 0 and a periodic function with no `input_name` are stored as `h3_tags::shader::ColourFn` (`Halo3Shader::colour_fns`, root `0x3d0`, slots `color`, `colors[0]`, `colors[1]`):
+A constant, or a graph of one colour, holds the postprocess constant: nothing is stored. A multi-spline over a `time_period` of 0 holds its x at 0 and also holds still. A multi-spline, a transition over an object function and a periodic function are stored as `h3_tags::shader::ColourFn` (`Halo3Shader::colour_fns`, root `0x3d0`, slots `color`, `colors[0]`, `colors[1]`):
 
 ```text
-y      = ramp:     clamp(from + (to - from) * fract(t / period), 0, 1)             ColourFn::ramp_at
-         periodic: the engine's curve 3: wave(frequency * t + phase) from minimum to maximum, clamped to 0..1    colour_fns::position
+x      = the clock t (no input_name), or the object function's value (input_name set)
+y      = multi-spline: the first piece whose end is above x (else the last): clamp(slope * x + intercept, 0, 1)
+                       over the clock x = fract(t / period)                         ColourFn::piece_at, ramp_at
+         transition:   the engine's curve 2: from + (to - from) * shape(x)          colour_fns::position
+         periodic:     the engine's curve 3: wave(frequency * x + phase) from minimum to maximum, clamped to 0..1    colour_fns::position
 colour = the graph at y: two colours mix; three mix the first two over y 0..0.5, the last two over 0.5..1       ColourFn::graph
 ```
 
-`t` is the camera block's clock, as the scalar animated parameters'. Each frame the world (`H3World::frame_write`) and the object stage (`H3Objects::encode`) write the three colours' rgb into the material's batch block (`colour_fns::Live`: `illum_color`, `glow_b`, `glow_c`, alpha kept), so the WGSL reads them as it reads a still colour. A periodic function goes through the same evaluator Halo 2's shader animations use (`tags::effects::function::Function::evaluate_with`) over `Tables::engine()`: the cosine, triangle and sawtooth waves are exact, and the baked noise waves (3, 5, 7 to 11: `wander`, `jitter`, ...) have their values wherever a game has installed the engine's tables, else they read 0 (the graph's first colour). Chill's retail colour functions are periodic waves 3, 9 and 10 and ramps.
+`t` is the camera block's clock, as the scalar animated parameters'. Each frame the world (`H3World::frame_write`) and the object stage (`H3Objects::encode`) write the three colours' rgb into the material's batch block (`colour_fns::Live`: `illum_color`, `glow_b`, `glow_c`, alpha kept), so the WGSL reads them as it reads a still colour. A periodic function and a transition go through the same evaluator Halo 2's shader animations use (`tags::effects::function::Function::evaluate_with`) over `Tables::engine()`: the cosine, triangle and sawtooth waves are exact, and the baked noise waves (3, 5, 7 to 11: `wander`, `jitter`, ...) have their values wherever a game has installed the engine's tables, else they read 0 (the graph's first colour). Chill's, Guardian's and Zanzibar's retail colour functions are periodic waves 3, 9 and 10, multi-splines of one to three pieces, and transitions of an object function.
 
-**S** (not traced in the XEX): that the periodic function's input is the clock in seconds, not the clock over `time_period` (chill's `channel_a` has `time_period` 2 and frequency 0.5, which reads as a 2 s cycle with the input in seconds); that a three-colour graph's colours are the words at `+4`, `+8` and `+0x10`; the payload offsets above, from the blobs alone. A colour function of an object function (`input_name` set: `shield_vitality`, `random_glow`) or of another type (transition, linear key, spline) is not read: it draws at its first value and is named in the import's losses (`COLOUR_LOSS_INPUT`, `COLOUR_LOSS_KIND`).
+An object function's value comes from the object a part belongs to: a `ColourFn::input` is `0` for the clock, a `FrameInput`'s number for a weapon function the object stage has a value for (`heat`, `ammo`, `primary_ammunition_ones`, `primary_ammunition_tens`: the Halo 2 object functions of the same names, "Map frames" and "Meters"), or `INPUT_UNSEEN` for any other (`shield_vitality`, `body_vitality`, `random_glow`, `talking`, `driver_seat_power`, `occupied_boost`, `blade_activate`, ...), read at 0. `h3_render::objects::colour_inputs` takes the draw's values in `METER_STEPS` steps into the material group's key, so an object gets a group per distinct value and `Live::with_inputs` writes that value's colour each frame; a structure part has no object, so its function-driven colours read 0. The names with no value are named in the import's losses (`COLOUR_LOSS_INPUT`); giving them values takes Halo 2 object function names and their sources for those objects, which the setup does not evaluate for a non-weapon.
+
+**S** (not traced in the XEX): that the periodic function's input is the clock in seconds, not the clock over `time_period` (chill's `channel_a` has `time_period` 2 and frequency 0.5, which reads as a 2 s cycle with the input in seconds); that a multi-spline over the clock runs x over `fract(t / period)`; that an object function's value is 0 to 1; that a transition's shape is the engine's transition shape of the same number; that a three-colour graph's colours are the words at `+4`, `+8` and `+0x10`; the payload offsets above, from the blobs alone. The piece layout is **V** by continuity: `ghost_metal`'s `occupied_boost` pieces end at 0.475 with slope 0 and intercept 0, then slope 1.9047 and intercept -0.9063 (0 at 0.475, 0.998 at 1), and `mongoose_speedo`'s `engine_power` three pieces join at 0.8 and 0.801 at 0 and 1 with slope 1000 and intercept -800 ([note](notes/2026-12-11-terrain-env-contrail-colourfn-evidence.md)). A colour function of a type not read (linear key, spline, exponent), or a transition over the clock, draws at its first value and is named in the import's losses (`COLOUR_LOSS_KIND`).
 
 ### Detail bump and parallax
 
@@ -521,10 +529,25 @@ out      = sqrt(max(albedo * E / pi * diffuse * exposure, 0))
 
 Where every weight is 0 the family draws black and lights the interpolated normal (retail's normal is NaN there).
 
+A terrain's `environment_map` (`per_pixel` or `dynamic`) reflects a cube map the shading normal reflects the eye vector in, lit by the SH irradiance along the reflection (`h3::reference::terrain_environment`, `standard.wgsl`'s `env_add`):
+
+```text
+R      = reflect(-V, N)                                            world space
+cube   = environment_map sampled along R                           rgb, and its alpha as a strength
+E_R    = SH irradiance of the light probe along R                  the lightmap's, as the diffuse term's
+k      = sum(w_i * environment_specular_contribution_m_i)          the layers' weights as above
+s      = sum(w_i * fresnel_curve_steepness_m_i)
+F0     = sum(w_i * specular_tint_m_i)
+F      = F0 + (1 - F0) * (1 - N.V)^s                               Schlick
+env    = E_R / pi * cube.rgb * env_tint_color * cube.a * k * F     added to the diffuse and the glow, before the atmosphere
+```
+
+The converter stores the cube, the tint and each layer's three values (`h3_tags::shader::TerrainEnv`, root `0x550`); a cube is a six-face bitmap the pack stacks down one texture as a water cube is (`h3_convert::textures::terrain_cubes`), and the render makes a cube texture of it (`h3::world::cube_texture`, binding 15 of the batch group; a material with none binds a black cube). The formula is read from retail's static_per_pixel microcode for `rmtr` with `environment_map=per_pixel` (the `$H3_RMTR_UCODE_OUT` dump): the SH irradiance of the reflection over pi times the cube times `env_tint_color` and the cube's alpha, weighted by the layers' contribution and a Schlick Fresnel. **S**: the specular tint as Schlick's F0; the cube read at its top level (retail picks a level by roughness); a cube's face orientation taken as the world's (+x, -x, +y, -y, +z, -z); the sun's live share not added to `E_R`.
+
 | What the family leaves out | Drawn instead |
 |---|---|
 | A `diffuse_plus_specular` layer's specular | nothing |
-| `environment_map` (any but none) | nothing |
+| a `dynamic` `environment_map`'s cube made at run time | the cube bitmap the material names (the converter names it as an approximation, `shader::approximations`) |
 | `detail_bump_m_<i>` (three-material sets; the four-material sets sample none) | the layer's `bump_map_m_<i>` alone |
 
 `disc_the_level_rmtr_pixel_shaders_disassemble` (`h3-map`) writes each level `rmtr` option set's albedo and static_per_pixel shaders to `$H3_RMTR_UCODE_OUT`. `disc_the_level_rmsh_variants_and_rmhg_pixel_shaders_disassemble` writes every other level `rmsh` option set's and the `rmhg` sets' to `$H3_VARIANTS_UCODE_OUT`: the spec for the variants still drawn as placeholders. `disc_the_character_materials_list_their_refusals_and_disassemble` (`h3-convert`) lists every `objects\characters\` render method of `$H3_UCODE_MAP` (default `riverworld`) with its family or refusal, and writes the refused and `four_change_color` sets' albedo, static_per_pixel and static_sh shaders to `$H3_CHARACTER_UCODE_OUT`.

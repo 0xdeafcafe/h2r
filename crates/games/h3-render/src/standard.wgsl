@@ -104,6 +104,13 @@ struct Batch {
     // map's.
     ext: vec4<f32>,
     xforms_ext: array<vec4<f32>, 2>,
+    // A terrain's environment map (`h3::world::batch_uniform`, floats 208
+    // to 243): `env` the tint, w 1 when the cube is drawn; `env_k` per
+    // layer (environment_specular_contribution, fresnel_curve_steepness);
+    // `env_s` per layer the specular tint.
+    env: vec4<f32>,
+    env_k: array<vec4<f32>, 4>,
+    env_s: array<vec4<f32>, 4>,
 };
 
 // The eye's block after the view block (`h3::world::eye_of`): the camera
@@ -133,6 +140,8 @@ const H3_ALPHA_REFERENCE: f32 = 0.5;
 // The four SH layers (L00, L1-1, L10, L11) as array layers 0 to 3
 // (`h3::world::sh_texture`), as retail's `lightprobe_texture_array`.
 @group(1) @binding(14) var sh: texture_2d_array<f32>;
+// A terrain's environment cube (`h3::world::cube_texture`).
+@group(1) @binding(15) var env_cube: texture_cube<f32>;
 // The maps' sampler, in the view group: its anisotropy follows the
 // Texture Filtering row (`h3::world::wrap_sampler`).
 @group(0) @binding(1) var wrap: sampler;
@@ -592,6 +601,27 @@ fn fs_main(v: V) -> Out {
     // dynamic_light, albedo times the light times the diffuse coefficient.
     var light_add = albedo * coefficient * h3_dynamic_lights(v.world, n, geo);
     let diffuse = albedo * (e / 3.14159265) * coefficient;
+    // A terrain's environment map: the SH irradiance along the reflection
+    // times the cube (rgb tinted, its alpha a strength), weighted by the
+    // layers' environment_specular_contribution and Schlick's Fresnel of
+    // the weighted steepness and specular tint
+    // (`h3::reference::terrain_environment`). The cube is sampled in
+    // uniform control flow.
+    let to_eye_env = normalize(h3_eye.eye.xyz - v.world);
+    let refl = reflect(-to_eye_env, n);
+    let cube = textureSample(env_cube, wrap, refl);
+    let env_irr = select(
+        xps_lightmap_halo3(s0, s1, s2, s3, refl),
+        h3_probe_irradiance(v.sh0, v.sh1, v.sh2, v.sh3, refl),
+        batch.params.y > 2.5);
+    var env_add = vec3<f32>(0.0);
+    if (batch.env.w > 0.5) {
+        let contribution = dot(w, vec4<f32>(batch.env_k[0].x, batch.env_k[1].x, batch.env_k[2].x, batch.env_k[3].x));
+        let steepness = dot(w, vec4<f32>(batch.env_k[0].y, batch.env_k[1].y, batch.env_k[2].y, batch.env_k[3].y));
+        let f0 = batch.env_s[0].rgb * w.x + batch.env_s[1].rgb * w.y + batch.env_s[2].rgb * w.z + batch.env_s[3].rgb * w.w;
+        let schlick = f0 + (vec3<f32>(1.0) - f0) * h3_pow(1.0 - max(dot(n, to_eye_env), 0.0), steepness);
+        env_add = max(env_irr, vec3<f32>(0.0)) / 3.14159265 * cube.rgb * batch.env.rgb * cube.a * contribution * schlick;
+    }
     // static_per_pixel's self-illumination, added before the exposure
     // (`h3::reference::self_illumination`); layer 1's samples are its maps.
     var emit = l1.albedo * batch.illum.y * batch.illum_color.rgb * h3_intensity() * h3_camera.y * min(batch.illum.z, 1.0);
@@ -638,7 +668,7 @@ fn fs_main(v: V) -> Out {
     let mode = batch.albedo_option.z;
     let albedo_alpha = select(base0.a * detail0.a * batch.albedo_color.a, detailed.a, option > 4.5 && option < 8.5);
     let to_eye = normalize(h3_eye.eye.xyz - v.world);
-    var lit = diffuse + emit;
+    var lit = diffuse + emit + env_add;
     if (batch.illum.z > 6.5) {
         // The meter is unlit (material_model=none): its glow alone.
         lit = emit;

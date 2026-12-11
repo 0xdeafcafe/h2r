@@ -82,7 +82,7 @@ pub fn lost_kind(group: &str) -> String {
     let what = match group {
         "ligh" => "a light",
         "decs" => "a decal system",
-        "cntl" => "a contrail system: Halo 3's is not Halo 2's cont",
+        "cntl" => "a contrail system: drawn only as the contrail of a projectile that attaches the effect",
         "ltvl" => "a light volume system",
         "beam" => "a beam system",
         "sefc" => "an area screen effect",
@@ -457,6 +457,46 @@ pub fn read_beam(s: &Struct) -> Beam {
     }
 }
 
+/// A Halo 3 contrail system (one element of a `cntl` tag), read
+/// (`h3_map` `defs/cntl.txt`): the look a Halo 2 contrail carries, in a
+/// [`Beam`] (thickness is the profile size; the length and density are 0),
+/// with the emission rate and the profile lifespan.
+#[derive(Clone, Debug, PartialEq)]
+pub struct ContrailSystem {
+    pub look: Beam,
+    /// Profiles a second: the emission rate function's greater output.
+    pub rate: f32,
+    /// Seconds a profile lives: the lifespan function's greater output.
+    pub lifespan: f32,
+}
+
+/// What a Halo 2 contrail leaves out of a Halo 3 contrail system: named once
+/// on the contrail system's tag.
+pub const CONTRAIL_LOSS: &str = "contrail drawn as a Halo 2 contrail attached to the projectile: the profiles' self acceleration, offset, rotation, secondary alpha, black point, palette gradient over age, intensity, the origin and edge fades, the level of detail and every function of a profile's age, speed or the effect's scales, are not followed";
+
+/// Points a second a contrail system with no readable emission rate makes.
+pub const CONTRAIL_RATE: f32 = 30.0;
+
+/// Reads the contrail system `s`.
+pub fn read_contrail_system(s: &Struct) -> ContrailSystem {
+    let rate = beam_range(s, "emission_rate")[1];
+    let lifespan = beam_range(s, "profile_lifespan")[1];
+    ContrailSystem {
+        look: Beam {
+            length: 0.0,
+            density: 0.0,
+            thickness: beam_range(s, "profile_size"),
+            alpha: beam_range(s, "profile_alpha"),
+            colour: s.data("profile_color_function").and_then(|f| function_colour(&f.data)),
+            shape: s.int("profile_shape").unwrap_or(0),
+            tiling: floats2(s, "uv_tiling"),
+            scrolling: floats2(s, "uv_scrolling"),
+        },
+        rate: if rate > 0.0 { rate } else { CONTRAIL_RATE },
+        lifespan: lifespan.max(h1_objects::particles::TICK),
+    }
+}
+
 /// Halo 2's `framebuffer_blend_function` for the `blend_mode` option
 /// `option` of Halo 3's `shaders\beam`, and what it loses.
 pub fn contrail_blend(option: &str) -> (u16, Option<String>) {
@@ -493,8 +533,12 @@ pub struct ContrailPicture<'a> {
     pub colour: [f32; 3],
     /// Halo 2's `framebuffer_blend_function` ([`contrail_blend`]).
     pub blend: u16,
-    /// Seconds the beam lives: how long its points hold and fade.
+    /// Seconds the beam lives (a contrail system's profile lifespan): how
+    /// long its points hold and fade.
     pub lifetime: f32,
+    /// Points a second ([`BEAM_POINT_RATE`] for a beam, the emission rate of
+    /// a contrail system).
+    pub rate: f32,
 }
 
 /// A converted contrail.
@@ -511,7 +555,7 @@ pub struct Contrail {
 ///
 /// | `cont` | From |
 /// |---|---|
-/// | `+0x4` point generation rate | [`BEAM_POINT_RATE`] |
+/// | `+0x4` point generation rate | `pic.rate`: [`BEAM_POINT_RATE`], or a contrail system's emission rate |
 /// | `+0x8` to `+0x14` point velocity, cone angle, inherited velocity | 0: the points stay where the projectile left them |
 /// | `+0x18` render type | viewer facing |
 /// | `+0x1c`, `+0x20` texture repeats | the beam's `uv_tiling` |
@@ -527,7 +571,7 @@ pub fn contrail(b: &Beam, pic: &ContrailPicture<'_>) -> Result<Contrail> {
     let mut losses = Vec::new();
 
     let mut head = vec![0u8; 0x2c];
-    span_f32(&mut head, 0x4, 0x4, BEAM_POINT_RATE);
+    span_f32(&mut head, 0x4, 0x4, pic.rate);
     span_u16(&mut head, 0x4, 0x18, VIEWER_FACING);
     let one = |v: f32| if v > 0.0 { v } else { 1.0 };
     span_f32(&mut head, 0x4, 0x1c, one(b.tiling[0]));
@@ -572,10 +616,10 @@ pub fn contrail(b: &Beam, pic: &ContrailPicture<'_>) -> Result<Contrail> {
     set(&mut r, "points", Val::Block(points))?;
 
     if b.thickness[0] != b.thickness[1] {
-        losses.push(format!("thickness {} to {} along the beam: drawn at {} everywhere", b.thickness[0], b.thickness[1], b.thickness[1]));
+        losses.push(format!("thickness {} to {} along the contrail: drawn at {} everywhere", b.thickness[0], b.thickness[1], b.thickness[1]));
     }
     if b.alpha[0] != b.alpha[1] {
-        losses.push(format!("alpha {} to {} along the beam: drawn at {} until it fades", b.alpha[0], b.alpha[1], b.alpha[1]));
+        losses.push(format!("alpha {} to {} along the contrail: drawn at {} until it fades", b.alpha[0], b.alpha[1], b.alpha[1]));
     }
     if b.shape != 0 {
         let name = if b.shape == 1 { "cross" } else { "n-gon" };

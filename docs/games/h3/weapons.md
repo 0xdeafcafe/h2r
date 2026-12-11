@@ -67,7 +67,8 @@ Every slot that names an effect or a sound takes Halo 3's own: an `effe` is conv
 | a part naming a `snd!` or `jpt!` | a part of that type naming the stored sound or converted damage effect, with its environment, location, velocity, cone, angular velocity, radius modifier and scale bits |
 | a part naming a `decs` | a part of type `deca` naming the converted decal (`effects::decal`, `Cx::decal`): the first `decal_system` element's radius, lifespan and decay ranges as the radius, lifetime and decay bounds (30 s when no lifespan), `maximum_overlapping` as the overlap (4 when 0), white tint, and the render method's `base_map` (else `alpha_map`) as the `halo3\<path>.bitm` the bitmap step stored, as a `prt3`'s; the render method's blend and parameters, the clamp and cull angles, the distance fade and further elements are named losses |
 | a part naming a `beam` (the Spartan laser's tracer and beam, the sentinel beam) | a part of type `obje` naming a projectile that carries the beam's contrails ([Beams](#beams)); a beam for the first person alone is left out, its third-person twin drawing it |
-| parts of other kinds (contrail systems, light volumes, screen effects, shield impacts, ripples, lens flares), accelerations, looping sound, conical distribution | not written, named |
+| a part naming a `cntl` (a projectile's trail) | none in the effect: the projectile that attaches the effect carries the contrail ([Contrails](#contrails)) |
+| parts of other kinds (light volumes, screen effects, shield impacts, ripples, lens flares), accelerations, looping sound, conical distribution | not written, named |
 | `particle_systems` (one emitter each) | a Halo 2 particle system with one emitter, its `prt3` converted ([Particles](#particles)); one that does not convert is named |
 
 ### Beams
@@ -95,6 +96,19 @@ effe part (type obje, location = the weapon's marker)
 
 Named losses (`effects::BEAM_LOSS`, under the beam's key): the beam's offset, rotation, profile density and offset, intensity, black point and every function of its age or position; a curve of thickness or alpha is drawn at its maximum; the beam ends where its projectile hits (or at its length), not at the effect's second location (`secondary_location_beams_index`); a projectile that hits the shooter or a wall at the muzzle ends the beam there.
 The beam is drawn a tick later than Halo 3's and trails behind a flying object, where Halo 3's is a ribbon between two locations. Evidence for the layout: [the note](notes/2026-12-11-beam-effect-scenery-evidence.md). Not run in the game.
+
+### Contrails
+
+A contrail system (`cntl`, `defs/cntl.txt`) is a trail a projectile leaves, and Halo 2's effect parts play none, so it converts the way a beam does: the converted `proj` that attaches an effect with a `cntl` part (the battle rifle's bullet, the plasma bolts) gets an `object` attachment of type `cont` at the part's marker, one per system (`arsenal::projectile_contrails`; the system's `contrail_system` elements are read by `effects::read_contrail_system`). The look is a beam's (`arsenal::contrail_picture`, the same `effects::contrail` writer), with the differences below. The effect names the `cntl` part left out, as the beam's does.
+
+| Halo 3 `contrail_system` | Halo 2 `cont` |
+|---|---|
+| `emission_rate` function's greater output (profiles a second; 30 when unreadable) | the contrail's point generation rate |
+| `profile_lifespan` function's greater output | the points' hold and fade, as a beam's duration |
+| `profile_size` function's greater output | the point width |
+| `profile_alpha`, `profile_color`, the render method's bitmap and blend mode, `uv_tiling`, `uv_scrolling`, `profile_shape` | as a beam's ("Beams") |
+
+Named losses (`effects::CONTRAIL_LOSS`, under the contrail system's key): the profiles' self acceleration, offset, rotation and rotation rate, the secondary alpha, the black point, the palette gradient over a profile's age, the intensity, the origin and edge fades, the level of detail and every function of a profile's age, speed or the effect's scales. The contrail follows the projectile, as a Halo 2 one does, rather than a ribbon between emitter locations. Evidence for the layout: [the note](notes/2026-12-11-terrain-env-contrail-colourfn-evidence.md). Not run in the game.
 
 ### Particles
 

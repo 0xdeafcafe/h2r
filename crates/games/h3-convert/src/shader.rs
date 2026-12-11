@@ -20,7 +20,7 @@ use std::io::{Read, Seek};
 
 use h3_map::{FourCc, H3Map, TagId};
 use map::FourCC;
-use h3_tags::shader::{BlendMode, ColourFn, DetailBump, Family, Halo3Shader, Layer, Map, Parallax};
+use h3_tags::shader::{BlendMode, ColourFn, DetailBump, Family, Halo3Shader, INPUT_UNSEEN, Layer, Map, PIECES, Parallax};
 use tags::repo::TagKey;
 
 use crate::structure::key;
@@ -78,7 +78,6 @@ fn terrain_specular(option: &str) -> bool {
 /// What [`Family::Terrain`] does not draw of the materials it covers.
 pub const TERRAIN_LOSSES: &[&str] = &[
     "a diffuse_plus_specular layer's specular",
-    "environment_map (any but none)",
     "detail_bump_m_<i> (each layer's detail bump)",
     "simple (dynamic) lights",
 ];
@@ -130,10 +129,11 @@ pub const HALOGRAM: &[(&str, &[&str])] = &[
 pub const APPROXIMATED: &[(&str, &str, &str)] = &[];
 
 /// What a material's animated colours lose: a colour function of an object
-/// function (a meter's, a shield pulse) and one of a kind not read are drawn
-/// at their first values ([`colour_fn`]).
-pub const COLOUR_LOSS_INPUT: &str = "colour functions of an object function (a pulse on shield_vitality, random_glow or the like): drawn at their first values";
-pub const COLOUR_LOSS_KIND: &str = "colour functions that are not a ramp or a periodic wave (transitions, splines, keys): drawn at their first values";
+/// function the renderer has no value for (a shield pulse; the weapon
+/// functions it has) reads the function at 0, and one of a kind not read is
+/// drawn at its first value ([`colour_fn`]).
+pub const COLOUR_LOSS_INPUT: &str = "colour functions of an object function the renderer has no value for (shield_vitality, random_glow, ...): drawn at the function's value 0";
+pub const COLOUR_LOSS_KIND: &str = "colour functions that are not a transition, a periodic wave or a multi-spline (linear keys, splines, exponents), or a transition over time: drawn at their first values";
 
 /// What a material's own values draw as a simpler thing, on top of its
 /// picks' [`approximations`]: the colour functions [`colour_fn`] could not
@@ -159,8 +159,8 @@ pub fn approximations(picks: &[(String, String)]) -> Vec<&'static str> {
     if picks.iter().any(|(c, o)| c.starts_with("material_") && terrain_specular(o)) {
         out.push("a diffuse_plus_specular terrain layer: drawn diffuse only");
     }
-    if picks.iter().any(|(c, o)| c == "environment_map" && o != "none") {
-        out.push("the terrain's environment map: not drawn");
+    if picks.iter().any(|(c, o)| c == "environment_map" && o == "dynamic") {
+        out.push("a terrain's dynamic environment_map: drawn from its authored cube bitmap, not a cube made at run time");
     }
     out
 }
@@ -316,12 +316,13 @@ pub struct Params {
     pub colour_lost: Vec<(String, ColourLost)>,
 }
 
-/// Why a colour function is drawn at its first value.
+/// Why a colour function is drawn at a first value.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ColourLost {
-    /// It follows an object function (`input_name`).
+    /// It follows an object function (`input_name`) the renderer has no
+    /// value for ([`INPUT_UNSEEN`]): it is read at 0.
     Input,
-    /// Its type is not a ramp or a periodic wave.
+    /// Its type is not read.
     Kind,
 }
 
@@ -337,14 +338,18 @@ pub enum ColourRead {
 }
 
 /// A colour parameter's animated function as Halo 3 stores it (big-endian,
-/// `0x34` bytes; `0x20` for a constant): byte 0 the type (1 constant, 3
-/// periodic, 8 a one-segment spline, a ramp), byte 2 the colour graph's
-/// colour count, the colours as `0x00RRGGBB` words at `+4`, `+8`, `+0xc` and
-/// `+0x10` (a two-colour graph's second colour is the last, at `+0x10`).
-/// A periodic function holds its wave at `+0x20` and `frequency`, `phase`,
-/// `minimum`, `maximum` at `+0x24`; a ramp its two ends at `+0x2c` and
-/// `+0x30` (docs/games/h3/materials.md, "Colour functions"). `input` is
-/// the parameter's `input_name` (empty: time), `period` its `time_period`.
+/// `0x34` bytes or more; `0x20` for a constant): byte 0 the type (1
+/// constant, 2 transition, 3 periodic, 8 multi-spline), byte 2 the colour
+/// graph's colour count, the colours as `0x00RRGGBB` words at `+4`, `+8`,
+/// `+0xc` and `+0x10` (a two-colour graph's second colour is the last, at
+/// `+0x10`), `+0x1c` the bytes that follow. A periodic function holds its
+/// wave at `+0x20` and `frequency`, `phase`, `minimum`, `maximum` at `+0x24`;
+/// a transition its shape at `+0x20` and `from`, `to` at `+0x24`; a
+/// multi-spline its piece count at `+0x20` and each piece's 16 bytes from
+/// `+0x24` (a byte 4, 3 bytes of padding, the end of the piece's range of
+/// x, its slope, its intercept) (docs/games/h3/materials.md, "Colour
+/// functions"). `input` is the parameter's `input_name` (empty: time),
+/// `period` its `time_period`.
 pub fn colour_fn(function: &[u8], input: &str, period: f32) -> ColourRead {
     let be = |o: usize| function.get(o..o + 4).map(|b| u32::from_be_bytes(b.try_into().expect("4")));
     let f = |o: usize| be(o).map(f32::from_bits);
@@ -357,15 +362,19 @@ pub fn colour_fn(function: &[u8], input: &str, period: f32) -> ColourRead {
     if kind == 1 || count < 2 {
         return ColourRead::Still;
     }
-    if !input.is_empty() {
-        return ColourRead::Lost(ColourLost::Input);
-    }
+    // An object function a draw can give ([`FrameInput`]), or one it has
+    // no value for.
+    let input = if input.is_empty() {
+        0
+    } else {
+        h3_tags::shader::FrameInput::of_name(input).map_or(INPUT_UNSEEN, |i| i as u8)
+    };
     let colours = match (count, colour(4), colour(8), colour(0x10)) {
         (2, Some(a), _, Some(c)) => [a, c, [0.0; 3]],
         (3, Some(a), Some(b), Some(c)) => [a, b, c],
         _ => return ColourRead::Lost(ColourLost::Kind),
     };
-    let base = ColourFn { periodic: false, wave: 0, count: count.min(3), period, frequency: 0.0, phase: 0.0, from: 0.0, to: 1.0, colours };
+    let base = ColourFn { count: count.min(3), period, input, to: 1.0, colours, ..Default::default() };
     match kind {
         3 => match (f(0x24), f(0x28), f(0x2c), f(0x30)) {
             (Some(frequency), Some(phase), Some(from), Some(to)) if function.len() >= 0x34 => {
@@ -373,11 +382,30 @@ pub fn colour_fn(function: &[u8], input: &str, period: f32) -> ColourRead {
             }
             _ => ColourRead::Lost(ColourLost::Kind),
         },
-        8 => match (f(0x2c), f(0x30)) {
-            (Some(from), Some(to)) if function.len() >= 0x34 && period > 0.0 && from != to => ColourRead::Moves(ColourFn { from, to, ..base }),
-            (Some(_), Some(_)) if function.len() >= 0x34 => ColourRead::Still,
+        // A transition of an object function; over time it has no period to
+        // run by.
+        2 => match (f(0x24), f(0x28)) {
+            (Some(from), Some(to)) if function.len() >= 0x2c && input != 0 => {
+                ColourRead::Moves(ColourFn { transition: true, wave: function[0x20], from, to, ..base })
+            }
             _ => ColourRead::Lost(ColourLost::Kind),
         },
+        8 => {
+            let n = be(0x20).map_or(0, |n| n as usize);
+            if n == 0 || n > PIECES || function.len() < 0x24 + 16 * n {
+                return ColourRead::Lost(ColourLost::Kind);
+            }
+            let mut pieces = [[0.0f32; 3]; PIECES];
+            for (k, p) in pieces.iter_mut().enumerate().take(n) {
+                let at = 0x28 + 16 * k;
+                *p = [f(at).unwrap_or(0.0), f(at + 4).unwrap_or(0.0), f(at + 8).unwrap_or(0.0)];
+            }
+            // Over time with no period the function holds its x at 0.
+            if input == 0 && period <= 0.0 {
+                return ColourRead::Still;
+            }
+            ColourRead::Moves(ColourFn { pieces, piece_count: n as u8, ..base })
+        }
         _ => ColourRead::Lost(ColourLost::Kind),
     }
 }
@@ -414,6 +442,10 @@ pub struct Stored {
     /// ([`h3_tags::shader::FrameInput`]): the pack holds every image of
     /// them, each under its [`h3_tags::shader::frame_key`].
     pub framed: Vec<String>,
+    /// The bitmaps (of `bitmaps`) that are cube maps the family reads
+    /// whole (a terrain's `environment_map`): the pack stacks their faces
+    /// ([`crate::water::texture`]).
+    pub cubes: Vec<String>,
 }
 
 /// The stored material of `family` for `picks` and `params`, lit through
@@ -432,6 +464,7 @@ pub fn stored(family: Family, picks: &[(String, String)], params: &Params, chart
     };
     let mut bitmaps = Vec::new();
     let mut framed = Vec::new();
+    let mut cubes = Vec::new();
     // A texture's path and transform by its parameter name.
     let texture = |name: &str| -> Option<(Option<String>, Option<[f32; 4]>)> {
         let (_, path, transform) = params.textures.iter().find(|(n, ..)| n == name)?;
@@ -755,6 +788,30 @@ pub fn stored(family: Family, picks: &[(String, String)], params: &Params, chart
             while shader.layers.len() > 1 && shader.layers.last().is_some_and(|l| !l.drawn) {
                 shader.layers.pop();
             }
+            // `environment_map` per_pixel or dynamic: the cube, its tint
+            // and each layer's contribution, Fresnel steepness and
+            // specular tint (docs/games/h3/materials.md, "The terrain
+            // family"). A dynamic one whose bitmap is missing draws none.
+            if picks.iter().any(|(c, o)| c == "environment_map" && o != "none") {
+                let path = texture("environment_map").and_then(|(p, _)| p);
+                if let Some(p) = &path {
+                    bitmaps.push(p.clone());
+                    cubes.push(p.clone());
+                }
+                let at = |name: &str, default: f32| params.float(name).map_or(default, |v| v[0]);
+                let tint = params.float("env_tint_color").map_or([1.0; 3], |v| [v[0], v[1], v[2]]);
+                let layers = std::array::from_fn(|i| {
+                    let t = params.float(&format!("specular_tint_m_{i}")).unwrap_or([1.0; 4]);
+                    [
+                        at(&format!("environment_specular_contribution_m_{i}"), 0.0),
+                        at(&format!("fresnel_curve_steepness_m_{i}"), 5.0),
+                        t[0],
+                        t[1],
+                        t[2],
+                    ]
+                });
+                shader.env = Some(h3_tags::shader::TerrainEnv { map: path.as_deref().map(h3_tags::shader::map_key), tint, layers });
+            }
         }
         // A decal (`rmd `, `shaders\decal`): `diffuse_only`'s base map,
         // `bump_mapping=standard`'s bump map, no detail map
@@ -766,7 +823,7 @@ pub fn stored(family: Family, picks: &[(String, String)], params: &Params, chart
             shader.layers.push(l);
         }
     }
-    Stored { shader, bitmaps, framed }
+    Stored { shader, bitmaps, framed, cubes }
 }
 
 /// A render method of the map: its group, picks and postprocess values.
@@ -882,7 +939,12 @@ pub fn read_method<R: Read + Seek>(m: &mut H3Map<R>, group: FourCc, root: &h3_ma
             if a.int("type") == Some(1) {
                 let input = sid(m, a.int("input_name").unwrap_or(0));
                 match colour_fn(&function, &input, period) {
-                    ColourRead::Moves(f) => params.colour_fns.push((name.clone(), f)),
+                    ColourRead::Moves(f) => {
+                        if f.input == INPUT_UNSEEN {
+                            params.colour_lost.push((name.clone(), ColourLost::Input));
+                        }
+                        params.colour_fns.push((name.clone(), f));
+                    }
                     ColourRead::Lost(why) => params.colour_lost.push((name.clone(), why)),
                     ColourRead::Still => {}
                 }

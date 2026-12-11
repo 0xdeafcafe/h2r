@@ -337,6 +337,18 @@ pub fn batch_uniform(shader: &Halo3Shader, lit: bool, curves: [[Curve; 2]; LAYER
         u[96..99].copy_from_slice(&e.center_tint);
         u[99] = 1.0;
     }
+    // A terrain's environment map (`standard.wgsl`'s `env`, `env_k`,
+    // `env_s`): the tint with w 1 when the cube is drawn, then each
+    // layer's contribution and Fresnel steepness, and its specular tint.
+    if let Some(e) = shader.env.as_ref().filter(|e| e.map.is_some()) {
+        u[ENV..ENV + 3].copy_from_slice(&e.tint);
+        u[ENV + 3] = 1.0;
+        for (l, row) in e.layers.iter().enumerate() {
+            u[ENV + 4 + 4 * l] = row[0];
+            u[ENV + 5 + 4 * l] = row[1];
+            u[ENV + 20 + 4 * l..ENV + 23 + 4 * l].copy_from_slice(&row[2..5]);
+        }
+    }
     // The change colours: white, a part with no object's
     // ([`put_change_colours`] gives an object's).
     put_change_colours(&mut u, &crate::reference::WHITE_CHANGE_COLOURS);
@@ -422,6 +434,8 @@ pub(crate) struct Defaults {
     pub grey: wgpu::TextureView,
     /// A bump map: flat.
     pub flat: wgpu::TextureView,
+    /// A cube map the material does not name: black (no reflection).
+    pub cube: wgpu::TextureView,
     /// The SH layers' sampler.
     pub clamped: wgpu::Sampler,
 }
@@ -432,6 +446,7 @@ impl Defaults {
             white: texture(device, queue, &Image::solid([255; 4]), "h3 white"),
             grey: texture(device, queue, &Image::solid([128, 128, 128, 255]), "h3 detail grey"),
             flat: texture(device, queue, &Image::solid([128, 128, 255, 255]), "h3 flat bump"),
+            cube: cube_texture(device, queue, &Image::from_rgba(1, 6, [0, 0, 0, 0].repeat(6), Vec::new()), "h3 black cube"),
             clamped: device.create_sampler(&wgpu::SamplerDescriptor {
                 label: Some("h3 lightmap"),
                 mag_filter: wgpu::FilterMode::Linear,
@@ -475,6 +490,8 @@ pub fn takes_bc(device: &wgpu::Device) -> bool {
 #[derive(Default)]
 pub(crate) struct MapCache {
     entries: HashMap<u64, Option<(wgpu::TextureView, Curve)>>,
+    /// The cube maps ([`cube_texture`]), by key.
+    cubes: HashMap<u64, Option<wgpu::TextureView>>,
     device: Option<wgpu::Device>,
     /// Bytes written since the last flush.
     pending: u64,
@@ -510,6 +527,25 @@ impl MapCache {
         if self.device.as_ref() != Some(device) {
             *self = Self { device: Some(device.clone()), ..Self::default() };
         }
+    }
+
+    /// Map `key` as a cube texture (the pack stacks a cube's six faces down
+    /// one texture), made through `map_image` the first time.
+    fn cube(&mut self, device: &wgpu::Device, queue: &wgpu::Queue, key: u64, map_image: &mut dyn FnMut(u64) -> Option<(Image, Curve)>) -> Option<wgpu::TextureView> {
+        if let Some(e) = self.cubes.get(&key) {
+            return e.clone();
+        }
+        let entry = map_image(key).filter(|(i, _)| i.blocks.is_none() && i.height == 6 * i.width).map(|(image, _)| {
+            let bytes = upload_bytes(&image, false);
+            let view = cube_texture(device, queue, &image, "h3 cube map");
+            count_upload(bytes);
+            self.pending += bytes;
+            self.textures += 1;
+            self.bytes += bytes;
+            view
+        });
+        self.cubes.insert(key, entry.clone());
+        entry
     }
 
     /// Map `key` as a texture, made through `map_image` the first time.
@@ -622,6 +658,9 @@ pub(crate) fn batch_group(
     }
     views.push(view(s.blend, white).unwrap_or_else(|d| d).0);
     views.push(sh.clone());
+    // A terrain's environment cube (binding [`ENV_BINDING`]); black where
+    // the material names none.
+    let cube = s.env.and_then(|e| e.map).and_then(|key| maps.cube(device, queue, key, map_image)).unwrap_or_else(|| d.cube.clone());
     let buffer = device.create_buffer(&wgpu::BufferDescriptor {
         label: Some("h3 batch"),
         size: (BATCH_FLOATS * 4) as u64,
@@ -636,13 +675,20 @@ pub(crate) fn batch_group(
     let tv = wgpu::BindingResource::TextureView;
     let mut entries = vec![wgpu::BindGroupEntry { binding: 0, resource: buffer.as_entire_binding() }];
     entries.extend(views.iter().enumerate().map(|(i, v)| wgpu::BindGroupEntry { binding: 1 + i as u32, resource: tv(v) }));
+    entries.push(wgpu::BindGroupEntry { binding: ENV_BINDING, resource: tv(&cube) });
     entries.push(wgpu::BindGroupEntry { binding: 16, resource: wgpu::BindingResource::Sampler(&d.clamped) });
     let group = device.create_bind_group(&wgpu::BindGroupDescriptor { label: Some("h3 batch"), layout: &layouts.batch, entries: &entries });
     (group, crate::colour_fns::Live::of(s, &buffer))
 }
 
 /// The floats of the per-batch uniform block.
-pub const BATCH_FLOATS: usize = 208;
+pub const BATCH_FLOATS: usize = 244;
+
+/// Where the block's terrain environment map starts (`standard.wgsl`'s
+/// `env`, `env_k`, `env_s`): the tint (w 1 when drawn); four vectors of
+/// (contribution, steepness, 0, 0), one a layer; four of the specular
+/// tints.
+pub const ENV: usize = 208;
 
 /// Where the block's `ext` starts (`standard.wgsl`'s `ext`): x 1 when the
 /// detail bump map is drawn, y the parallax mode (0 off, 1 simple, 2
@@ -675,6 +721,10 @@ pub const ATMOSPHERE: usize = 132;
 /// The batch group's binding of the SH layers' array texture
 /// ([`sh_texture`]), after the four layers' maps and the blend map.
 pub const SH_BINDING: u32 = 3 * LAYERS as u32 + 2;
+
+/// The batch group's binding of a terrain's environment cube, after the
+/// SH layers.
+pub const ENV_BINDING: u32 = SH_BINDING + 1;
 
 /// The view block's bytes in the family's frame buffer (Halo 1's,
 /// [`native_render::family::FRAME_FLOATS`]), and where the eye's block sits
@@ -741,6 +791,12 @@ impl Layouts {
         });
         let mut entries = vec![uniform(0, wgpu::ShaderStages::VERTEX_FRAGMENT)];
         entries.extend((1..=SH_BINDING).map(texture));
+        entries.push(wgpu::BindGroupLayoutEntry {
+            binding: ENV_BINDING,
+            visibility: wgpu::ShaderStages::FRAGMENT,
+            ty: wgpu::BindingType::Texture { sample_type: wgpu::TextureSampleType::Float { filterable: true }, view_dimension: wgpu::TextureViewDimension::Cube, multisampled: false },
+            count: None,
+        });
         entries.push(sampler(16));
         let batch = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor { label: Some("h3 batch"), entries: &entries });
         Self { frame, batch }
@@ -1499,6 +1555,38 @@ static CURRENT: std::sync::Mutex<Option<Camera>> = std::sync::Mutex::new(None);
 /// the first.
 pub fn current_camera() -> Option<Camera> {
     *CURRENT.lock().unwrap_or_else(|e| e.into_inner())
+}
+
+/// A cube texture from `image`, a cube's six faces stacked down one RGBA
+/// texture (`h3_convert::water::texture`, each level stacked the same way):
+/// face `k` of level `m` is the `k`th sixth of its rows.
+pub(crate) fn cube_texture(device: &wgpu::Device, queue: &wgpu::Queue, image: &Image, label: &str) -> wgpu::TextureView {
+    let side = image.width.max(1);
+    let levels: Vec<&Vec<u8>> = std::iter::once(&image.rgba).chain(image.mips.iter()).collect();
+    let tex = device.create_texture(&wgpu::TextureDescriptor {
+        label: Some(label),
+        size: wgpu::Extent3d { width: side, height: side, depth_or_array_layers: 6 },
+        mip_level_count: levels.len() as u32,
+        sample_count: 1,
+        dimension: wgpu::TextureDimension::D2,
+        format: wgpu::TextureFormat::Rgba8Unorm,
+        usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
+        view_formats: &[],
+    });
+    for (m, data) in levels.iter().enumerate() {
+        let w = (side >> m).max(1);
+        let face = (w * w * 4) as usize;
+        for k in 0..6u32 {
+            let Some(bytes) = data.get(k as usize * face..(k as usize + 1) * face) else { break };
+            queue.write_texture(
+                wgpu::TexelCopyTextureInfo { texture: &tex, mip_level: m as u32, origin: wgpu::Origin3d { x: 0, y: 0, z: k }, aspect: wgpu::TextureAspect::All },
+                bytes,
+                wgpu::TexelCopyBufferLayout { offset: 0, bytes_per_row: Some(4 * w), rows_per_image: Some(w) },
+                wgpu::Extent3d { width: w, height: w, depth_or_array_layers: 1 },
+            );
+        }
+    }
+    tex.create_view(&wgpu::TextureViewDescriptor { dimension: Some(wgpu::TextureViewDimension::Cube), ..Default::default() })
 }
 
 /// Map `key` of `pack` as an image and its curve; `None` when the pack
