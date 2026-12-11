@@ -73,9 +73,10 @@ pub fn water<R: Read + Seek>(
         Some(Ok(Some(b))) => b,
         other => {
             match other {
-                Some(Ok(None)) => why.push(
-                    "the physics model has no rigid body with a mass: the water box is the cube of the bounding sphere".into(),
-                ),
+                // A model with no body with a mass (a kinematic lift, a pad)
+                // has no mass for the step to read; the cube is the box and a
+                // mass cancels out, so nothing is lost and nothing is said.
+                Some(Ok(None)) => {}
                 Some(Err(e)) => {
                     why.push(format!("the physics model's water fields: {e}: the water box is the cube of the bounding sphere"))
                 }
@@ -99,14 +100,34 @@ pub fn water<R: Read + Seek>(
         }
     };
     let Some(drag) = materials.iter().find(|m| m.name == body.material).and_then(|m| m.water_drag) else {
-        why.push(format!("global material {:?} has no water drag", body.material));
-        return (None, why);
+        // A material with no water drag element (an energy field, a hologram,
+        // a model with no material) has no water properties: the body takes
+        // no drag and has no lift, so it stands on the bottom.
+        return (no_drag(&body), why);
     };
     let water = water_of(class, &body, &drag);
     if water.is_none() {
         why.push(format!("water density class {class} gives no floating density, or the water box has no height"));
     }
     (water, why)
+}
+
+/// The water density of a body with no water properties: so far over
+/// water's that it has no lift (`sim_objects::object_floats::NO_LIFT_DENSITY`).
+pub const NO_LIFT_DENSITY: f32 = 1000.0;
+
+/// What a body whose material has no water drag element floats on: no lift
+/// (the density of [`NO_LIFT_DENSITY`]) and no drag. `None` when the box has
+/// no height or the body no mass.
+pub fn no_drag(body: &WaterBody) -> Option<Water> {
+    (body.max[2] > body.min[2] && body.mass > 0.0).then(|| Water {
+        density: NO_LIFT_DENSITY,
+        drag: [0.0; 3],
+        min: body.min,
+        max: body.max,
+        center_of_mass: body.center_of_mass,
+        mass: body.mass,
+    })
 }
 
 /// Writes the extension area's water fields and the `buoyant` bit into a

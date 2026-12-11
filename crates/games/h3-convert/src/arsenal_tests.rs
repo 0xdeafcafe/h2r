@@ -1310,3 +1310,19 @@ fn disc_guardian_s_battle_rifle_projectile_attaches_its_contrail() {
     assert_eq!(rate, 150.0);
     assert!(c.losses.iter().any(|(_, l)| l.starts_with("contrail drawn as a Halo 2 contrail")), "{:?}", c.losses);
 }
+
+/// A vehicle collection holds its one vehicle at the weight 1, under the
+/// converter's `multiplayer` folder; the player response's functions are
+/// Halo 2 fields.
+#[test]
+fn a_vehicle_collection_holds_one_vehicle_and_the_response_functions_are_fields() {
+    let item = TagKey::new(FourCC(*b"vehi"), "objects\\vehicles\\c_turret_ap\\c_turret_ap");
+    let out = vehicle_collection("halo3\\", &item).unwrap();
+    assert_eq!(out.key, TagKey::new(FourCC(*b"vehc"), "halo3\\multiplayer\\vehicles\\c_turret_ap"));
+    assert_eq!(out.refs.key(TagId(0xfc00_0000)), Some(&item), "its one entry names the turret (the first stand-in datum)");
+    let jpt = def(b"jpt!");
+    let responses = child(jpt, "player_responses");
+    for name in RESPONSE_FUNCTIONS {
+        assert!(responses.field(name).is_some(), "{name}");
+    }
+}

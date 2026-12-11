@@ -406,6 +406,16 @@ const VIEWER_FACING: u16 = 4;
 /// the beam's tag.
 pub const BEAM_LOSS: &str = "beam drawn as contrails behind a projectile that flies its length in two ticks and holds for the event's duration (Halo 2's effect parts play no contrail): the beam's offset, rotation, profile density and offset, intensity and black point, and every function of its age or position, are not followed; it ends where its projectile hits (or at its length), not at the effect's second location";
 
+/// Why a thickness or alpha that changes along a beam is drawn at one value
+/// and loses nothing Halo 2 can show (`cont` points are states of a point's
+/// age, which the beam's two-tick flight makes equal along its length).
+pub const ALONG_BY_DESIGN: &str =
+    "by design: a Halo 2 contrail point's width and alpha follow its age, not its place along the beam";
+
+/// Why a cross or n-gon profile is drawn as a ribbon and loses nothing:
+/// a ribbon that faces the viewer shows the same from every side.
+pub const RIBBON_BY_DESIGN: &str = "by design: a viewer-facing ribbon shows the same from every side";
+
 /// A Halo 3 beam system (one element of a `beam` tag), read: what a Halo 2
 /// contrail can carry (`h3_map` `defs/beam.txt`).
 #[derive(Clone, Debug, PartialEq)]
@@ -616,17 +626,20 @@ pub fn contrail(b: &Beam, pic: &ContrailPicture<'_>) -> Result<Contrail> {
     set(&mut r, "points", Val::Block(points))?;
 
     if b.thickness[0] != b.thickness[1] {
-        losses.push(format!("thickness {} to {} along the contrail: drawn at {} everywhere", b.thickness[0], b.thickness[1], b.thickness[1]));
+        losses.push(format!(
+            "thickness {} to {} along the contrail: drawn at {} everywhere ({ALONG_BY_DESIGN})",
+            b.thickness[0], b.thickness[1], b.thickness[1]
+        ));
     }
     if b.alpha[0] != b.alpha[1] {
-        losses.push(format!("alpha {} to {} along the contrail: drawn at {} until it fades", b.alpha[0], b.alpha[1], b.alpha[1]));
+        losses.push(format!(
+            "alpha {} to {} along the contrail: drawn at {} until it fades ({ALONG_BY_DESIGN})",
+            b.alpha[0], b.alpha[1], b.alpha[1]
+        ));
     }
     if b.shape != 0 {
         let name = if b.shape == 1 { "cross" } else { "n-gon" };
-        losses.push(format!("profile shape {name}: drawn as a viewer-facing ribbon"));
-    }
-    if b.scrolling != [0.0; 2] {
-        losses.push("uv scrolling written as the contrail's texture animation; its rate against Halo 3's is not checked".into());
+        losses.push(format!("profile shape {name}: drawn as a viewer-facing ribbon ({RIBBON_BY_DESIGN})"));
     }
     let root = defs::to_built(d, &r, &mut |_| None).map_err(|e| invalid(e.to_string()))?;
     Ok(Contrail { root, refs, losses })
