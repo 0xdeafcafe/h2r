@@ -404,6 +404,7 @@ fn a_section_with_equipment_out_of_order_or_a_bad_item_is_refused() {
         for i in items {
             i.write(&mut w);
         }
+        w.u32(0);
         w.finish()
     };
     assert!(s.decode(crate::store::VERSION, &body(&[tripped(4), tripped(5)])).is_ok());
@@ -414,7 +415,7 @@ fn a_section_with_equipment_out_of_order_or_a_bad_item_is_refused() {
     bad[kind_at] = 0;
     assert!(s.decode(crate::store::VERSION, &bad).is_err(), "kind 0");
     let mut flag = body(&[tripped(4)]);
-    let last = flag.len() - 1;
+    let last = flag.len() - 5;
     flag[last] = 2;
     assert!(s.decode(crate::store::VERSION, &flag).is_err(), "a flag past 1");
 }
@@ -426,4 +427,96 @@ fn deleting_an_object_drops_its_equipment_state() {
     s.remove(6);
     assert_eq!(s.equipment(6), None);
     assert_eq!(s.equipment_items().count(), 0);
+}
+
+const POWERUP_DEF: u32 = 0x4455;
+
+fn held(charges: i16) -> sim_objects::equipment_steps::Held {
+    sim_objects::equipment_steps::Held { definition: POWERUP_DEF, charges }
+}
+
+#[test]
+fn a_unit_takes_a_deployable_up_into_its_slot_and_holds_one_at_a_time() {
+    let r = Root::new(Kind::Regenerator);
+    let mut host = Host::new(Vec::new());
+    let step = Halo3Equipment;
+    assert_eq!(step.held(OWNER, &mut host), Ok(None));
+    assert_eq!(step.pickup(TagFormat::Halo3, &r.word(), OWNER, POWERUP_DEF, &mut host), Ok(Ok(held(1))));
+    assert_eq!(step.held(OWNER, &mut host), Ok(Some(held(1))));
+    // A second pickup while holding is refused and changes nothing.
+    assert_eq!(step.pickup(TagFormat::Halo3, &r.word(), OWNER, 0x9999, &mut host), Ok(Err(Refused::Holding)));
+    assert_eq!(step.held(OWNER, &mut host), Ok(Some(held(1))));
+    // Another unit has its own slot.
+    assert_eq!(step.pickup(TagFormat::Halo3, &r.word(), FRIEND, POWERUP_DEF, &mut host), Ok(Ok(held(1))));
+}
+
+#[test]
+fn a_pickup_takes_the_tags_charges_and_a_use_spends_them_until_the_slot_empties() {
+    let mut r = Root::new(Kind::BubbleShield);
+    r.0[(params::KIND_AT / 4) as usize] = Kind::BubbleShield as u32 | 3 << 16;
+    let mut host = Host::new(Vec::new());
+    let step = Halo3Equipment;
+    assert_eq!(step.pickup(TagFormat::Halo3, &r.word(), OWNER, POWERUP_DEF, &mut host), Ok(Ok(held(3))));
+    let request = Use { unit: OWNER, position: [0.0; 3], forward: [1.0, 0.0, 0.0], surface: None, charges: 3 };
+    let deploy = step.deploy(TagFormat::Halo3, &r.word(), &request, &mut host).unwrap().unwrap();
+    assert_eq!(deploy.charges, 2);
+    step.spent(OWNER, deploy.charges, &mut host).unwrap();
+    assert_eq!(step.held(OWNER, &mut host), Ok(Some(held(2))));
+    step.spent(OWNER, 0, &mut host).unwrap();
+    assert_eq!(step.held(OWNER, &mut host), Ok(None), "no charge left empties the slot");
+}
+
+#[test]
+fn only_a_halo_3_deployable_is_taken_up_and_a_missing_store_is_a_gap() {
+    let step = Halo3Equipment;
+    let mut host = Host::new(Vec::new());
+    let power = Root::new(Kind::CustomPowerup);
+    assert_eq!(step.pickup(TagFormat::Halo3, &power.word(), OWNER, POWERUP_DEF, &mut host), Ok(Err(Refused::NotDeployable)));
+    let bubble = Root::new(Kind::BubbleShield);
+    assert_eq!(step.pickup(TagFormat::Halo2, &bubble.word(), OWNER, POWERUP_DEF, &mut host), Ok(Err(Refused::NotDeployable)));
+    assert_eq!(step.pickup(TagFormat::Halo3, &bubble.word(), OWNER, POWERUP_DEF, &mut NoHost), Err(NO_STORE));
+    assert_eq!(step.held(OWNER, &mut NoHost), Err(NO_STORE));
+}
+
+#[test]
+fn the_slots_are_saved_and_a_deleted_unit_or_a_forgotten_one_drops_its_slot() {
+    let mut s = H3Store::new();
+    s.set_slot(OWNER, held(2));
+    s.set_slot(FRIEND, held(1));
+    let mut world = sim_world::World::new(7);
+    world.attach(Box::new(s)).unwrap();
+    let saved = world.save();
+    let mut back = sim_world::World::new(7);
+    back.attach(Box::new(H3Store::new())).unwrap();
+    back.restore_into(&saved).unwrap();
+    assert_eq!(back.save(), saved);
+    assert_eq!(back.get::<H3Store>().slot(OWNER).map(|s| s.charges), Some(2));
+    let mut s = H3Store::new();
+    s.set_slot(OWNER, held(2));
+    s.remove(OWNER);
+    assert!(s.slot(OWNER).is_none());
+    let mut host = Host::new(Vec::new());
+    host.h3.set_slot(OWNER, held(2));
+    Halo3Equipment.forget(OWNER, &mut host);
+    assert!(host.h3.slot(OWNER).is_none());
+}
+
+#[test]
+fn a_section_with_slots_out_of_order_or_empty_is_refused() {
+    let s = H3Store::new();
+    let body = |slots: &[(u32, i16)]| {
+        let mut w = sim_world::Writer::new();
+        for _ in 0..4 {
+            w.u32(0);
+        }
+        w.u32(slots.len() as u32);
+        for (unit, charges) in slots {
+            super::Slot { unit: *unit, definition: POWERUP_DEF, charges: *charges }.write(&mut w);
+        }
+        w.finish()
+    };
+    assert!(s.decode(crate::store::VERSION, &body(&[(4, 1), (5, 2)])).is_ok());
+    assert!(s.decode(crate::store::VERSION, &body(&[(5, 1), (4, 2)])).is_err());
+    assert!(s.decode(crate::store::VERSION, &body(&[(4, 1), (4, 2)])).is_err());
+    assert!(s.decode(crate::store::VERSION, &body(&[(4, 0)])).is_err(), "no charge");
 }

@@ -94,6 +94,7 @@ fn a_section_with_a_bad_body_or_order_is_refused() {
         w.u32(0);
         w.u32(0);
         w.u32(0);
+        w.u32(0);
         w.finish()
     };
     assert!(s.decode(crate::store::VERSION, &two(5, 4)).is_err());

@@ -215,7 +215,7 @@ The keys are named, not checked: a build for `halo3` that reaches one the store 
 | a red powerup (`multiplayer_powerup` flavour 0) | over shield: type 2, 60 seconds |
 | a blue powerup (flavour 1) | active camouflage: type 3, 45 seconds |
 
-| the deployables (bubble shield, power drain, regenerator, trip mine, grav lift, flare, jammer, instant cover) | powerup type 0 and the Halo 3 extension: the kind and the tag's numbers ([equipment.md](equipment.md)) |
+| the deployables (bubble shield, power drain, regenerator, trip mine, grav lift, flare, jammer, instant cover) | powerup type 6, grenade type 0 and the Halo 3 extension: the kind and the tag's numbers ([equipment.md](equipment.md)) |
 | `equipment.custom.powerup` | over shield (type 2, 60 seconds) with kind 9; the variant's traits are not read |
 
 A Halo 3 `eqip` has no grenade field (Halo 3's globals list its grenades), so the role decides the grenade type; the globals' table converts its four pickups by their slot (0 to 3). Halo 3 keeps a powerup's time in the game variant, so the time is retail Halo 2's. A deployable's rules run in `h3_sim::equipment` ([equipment.md](equipment.md)).

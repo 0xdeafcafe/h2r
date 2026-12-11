@@ -43,6 +43,7 @@ pub mod melee_hook;
 pub mod weapon_steps;
 pub mod grenade_steps;
 pub mod equipment_steps;
+pub mod equipment_use;
 pub mod gravity;
 pub mod hud_aux;
 pub mod projectile_steps;
