@@ -65,7 +65,7 @@ fn lightmaps(ui: &Ui, app: &mut App, map: &str) {
     {
         app.light_bake.note = Some("The look did not change".to_owned());
     }
-    ui.set_item_tooltip("How the World draws the level: the game's look, flat, the lightmap alone, its texel density (a colour ramp), or collision");
+    ui.set_item_tooltip("How the World draws: game look, flat, lightmap, texel density or collision");
     let disk = disk_of(app, map);
     if disk.is_empty() {
         controls::readout(ui, "No lightmap baked for this map yet", Some(theme::FAINT));
