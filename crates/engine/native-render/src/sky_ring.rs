@@ -9,7 +9,7 @@
 //! | Coordinates | A point of the band is `(phi, z)`: `phi` the angle about the ring's axis from the eye (0 at the eye, pi overhead, 2 pi back at the eye; the arch is `0 < phi < 2 pi`, `u = phi R` its arc length), `z` across, along the axis. A ray at in-plane elevation `e` meets the band at `phi = 2 e` | [`point`], [`coords`] |
 //! | Unroll | The part's triangles, in draw order, are rasterised once at load into a strip: uniform `u` and `z` (the same km a texel everywhere), as the retail sky draws them, so the strip is the art with no stretch | [`unroll`] |
 //! | Solid run | The longest run of columns whose band is at least [`SOLID`] covered | [`solid_run`] |
-//! | Tile | The solid run, detrended in luminance, cut to a period with a [`OVERLAP`] cross-faded overlap whose two ends are luminance matched, so it wraps with no seam | [`tile_of`] |
+//! | Tile | The solid run cut to a period with a [`OVERLAP`] cross-faded overlap whose tail is luminance matched column by column to the head, and the step left at the wrap taken out by a gain along the tile, so it wraps with no seam | [`tile_of`] |
 //! | Two offsets | The shader lays the tile at two offsets and mixes them by a large slow mask, so its period does not read (`volumes.wgsl` `ring_art`) | [`slow_mask`] |
 //! | Join | Under the painted span the band is the strip itself, handed over to the tile across [`HANDOFF`] of the solid run's length at each end, so a fading painted end is over identical art and the luminance has no step | [`table_of`] |
 //! | Width | The band's half-width across is the law `atan(w / 4 sin e)` seen from the eye (a constant `w` over the radius) everywhere, blended over [`BLEND_ARC_DEGREES`] of arc into the width the art measures inside its solid run, held past it so no taper pinches it | [`ratio_at`], [`half_angle`] |
@@ -296,12 +296,14 @@ fn luma(c: [f32; 3]) -> f32 {
 }
 
 /// The tile cut from columns `run` of `u`: columns `0..period`, wrapping
-/// with no seam. The run's low luminance trend along `u` is taken out (a
-/// gain by a half-run moving average), then the run is cut to a period of
-/// `run / (1 + OVERLAP)` columns and its last [`OVERLAP`] of a period is
-/// cross-faded into the first, the tail first scaled row by row to the
-/// head's mean luminance so the fade does not dip. `None` when the run is
-/// too short to cut.
+/// with no seam. The run is cut to a period of `run / (1 + OVERLAP)`
+/// columns and its last [`OVERLAP`] of a period is cross-faded into the
+/// first, each tail column first scaled to the mean luminance of the head
+/// column it fades into, so the fade runs between equals and does not dip.
+/// What step is left between the tile's last column and its first (the run's
+/// own trend over a period) is taken out, row by row, by a gain that grows
+/// exponentially along the tile to meet it, so the wrap is continuous in
+/// luminance. `None` when the run is too short to cut.
 pub fn tile_of(u: &Unrolled, run: (usize, usize)) -> Option<Vec<[f32; 3]>> {
     let len = run.1 - run.0;
     let period = (len as f32 / (1.0 + OVERLAP)).floor() as usize;
@@ -310,29 +312,10 @@ pub fn tile_of(u: &Unrolled, run: (usize, usize)) -> Option<Vec<[f32; 3]>> {
         return None;
     }
     let rows = u.rows;
-    let col = |c: usize, r: usize| u.colour[u.at(run.0 + c, r)];
-    // The trend: the column's mean luminance over a moving average of half
-    // the run, as a gain to the run's mean.
-    let level: Vec<f32> = (0..len).map(|c| (0..rows).map(|r| luma(col(c, r))).sum::<f32>() / rows as f32).collect();
-    let mean = level.iter().sum::<f32>() / len as f32;
-    let half = (len / 4).max(1);
-    let gain: Vec<f32> = (0..len)
-        .map(|c| {
-            // Centred on the column, narrowing at the run's ends.
-            let reach = half.min(c).min(len - 1 - c);
-            let local = level[c - reach..=c + reach].iter().sum::<f32>() / (2 * reach + 1) as f32;
-            (mean / local.max(1e-4)).clamp(0.5, 2.0)
-        })
-        .collect();
-    let at = |c: usize, r: usize| col(c, r).map(|v| v * gain[c]);
-    // Row by row gain of the tail overlap to the head's.
-    let row_gain: Vec<f32> = (0..rows)
-        .map(|r| {
-            let head: f32 = (0..overlap).map(|c| luma(at(c, r))).sum();
-            let tail: f32 = (0..overlap).map(|c| luma(at(period + c, r))).sum();
-            (head / tail.max(1e-4)).clamp(0.8, 1.25)
-        })
-        .collect();
+    let at = |c: usize, r: usize| u.colour[u.at(run.0 + c, r)];
+    let mean = |c: usize| (0..rows).map(|r| luma(at(c, r))).sum::<f32>() / rows as f32;
+    // Each tail column to its head column's level.
+    let gain: Vec<f32> = (0..overlap).map(|i| (mean(i) / mean(period + i).max(1e-4)).clamp(0.5, 2.0)).collect();
     let mut out = vec![[0.0f32; 3]; rows * period];
     for r in 0..rows {
         for c in 0..period {
@@ -340,9 +323,19 @@ pub fn tile_of(u: &Unrolled, run: (usize, usize)) -> Option<Vec<[f32; 3]>> {
                 at(c, r)
             } else {
                 let t = c as f32 / overlap as f32;
-                let (head, tail) = (at(c, r), at(period + c, r).map(|v| v * row_gain[r]));
+                let (head, tail) = (at(c, r), at(period + c, r).map(|v| v * gain[c]));
                 [0, 1, 2].map(|k| tail[k] * (1.0 - t) + head[k] * t)
             };
+        }
+    }
+    // The wrap: the step from the last columns to the first, per row.
+    let edge = (period / 16).clamp(1, 8);
+    for r in 0..rows {
+        let level = |a: usize, b: usize| (a..b).map(|c| luma(out[r * period + c])).sum::<f32>() / (b - a) as f32;
+        let k = (level(0, edge) / level(period - edge, period).max(1e-4)).clamp(0.5, 2.0);
+        for c in 0..period {
+            let g = k.powf((c as f32 + 0.5) / period as f32);
+            out[r * period + c] = out[r * period + c].map(|v| v * g);
         }
     }
     Some(out)
@@ -579,21 +572,25 @@ mod tests {
     fn the_tile_wraps_with_no_luminance_step() {
         let len = 500;
         // A ramp in luminance along the run, with a texture across.
-        let u = strip_of(|c, r| {
-            let ramp = 0.35 + 0.3 * c as f32 / len as f32;
-            let grain = 0.03 * (((c * 7 + r * 13) % 11) as f32 / 11.0 - 0.5);
-            [ramp + grain; 3]
-        }, len);
+        let u = strip_of(
+            |c, r| {
+                let ramp = 0.35 + 0.3 * c as f32 / len as f32;
+                let grain = 0.03 * (((c * 7 + r * 13) % 11) as f32 / 11.0 - 0.5);
+                [ramp + grain; 3]
+            },
+            len,
+        );
         let tile = tile_of(&u, (0, len)).expect("a tile");
         let period = tile.len() / u.rows;
         assert_eq!(period, (len as f32 / 1.25).floor() as usize);
-        // The mean luminance of the first and last eighth of the tile, and
-        // the step between the last and first column.
+        // The step between the last and first eight columns (a seam is a
+        // region's step, not one column's grain), and the tile's head and tail
+        // eighths.
+        let step = (mean_luma(&tile, u.rows, 0, 8) - mean_luma(&tile, u.rows, period - 8, period)).abs();
+        assert!(step <= 2.0 / 255.0, "the wrap steps by {step}");
         let eighth = period / 8;
         let (head, tail) = (mean_luma(&tile, u.rows, 0, eighth), mean_luma(&tile, u.rows, period - eighth, period));
         assert!(near(head, tail, 2.0 / 255.0), "{head} {tail}");
-        let step = (mean_luma(&tile, u.rows, 0, 1) - mean_luma(&tile, u.rows, period - 1, period)).abs();
-        assert!(step <= 2.0 / 255.0, "the wrap steps by {step}");
         // The same run with no ramp keeps its own mean (the tile adds no
         // luminance of its own).
         let flat = strip_of(|_, _| [0.5; 3], len);
@@ -603,9 +600,10 @@ mod tests {
         assert!(tile_of(&flat, (0, 12)).is_none());
     }
 
-    /// The tile's cross-fade has no dip: a run of one colour keeps it
-    /// through the overlap, and a run whose tail is brighter than its head
-    /// has the tail matched to the head, so the fade runs between equals.
+    /// The tile's cross-fade has no dip or step: a run whose tail is brighter
+    /// than its head has each tail column matched to the head column it
+    /// fades into, so the overlap holds the head's level throughout and the
+    /// wrap is continuous.
     #[test]
     fn the_tile_overlap_is_luminance_matched() {
         let len = 400;
@@ -615,8 +613,10 @@ mod tests {
         let overlap = len - period;
         for c in 0..overlap {
             let l = luma(tile[c]);
-            assert!(l > 0.45 && l < 0.55, "column {c}: {l}");
+            assert!(near(l, 0.5, 0.01), "column {c}: {l}");
         }
+        let step = (luma(tile[0]) - luma(tile[period - 1])).abs();
+        assert!(step <= 2.0 / 255.0, "the wrap steps by {step}");
     }
 
     /// The law is what a band of constant width shows from the eye, and
