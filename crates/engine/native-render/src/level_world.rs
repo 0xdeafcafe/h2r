@@ -326,6 +326,7 @@ pub fn sun_frame(
             // world's is the sky's alone): the frame still notes it, so the
             // flares, the shafts and `render.sun` follow the live one.
             gpu.note_sun();
+            crate::atmosphere::note_live_tint();
         }
     }
     frame
