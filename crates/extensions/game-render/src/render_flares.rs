@@ -82,6 +82,16 @@ fn collect(
         count,
         query_set: fl::query_set(frame),
         read_set: fl::read_set(frame),
+        sky_sun: Some({
+            let r = render_bridge::sky_flare_sun::report();
+            agent_proto_render::SkyFlareSun {
+                source: r.source.into(),
+                live_submits: r.live_submits,
+                tag_submits: r.tag_submits,
+                moved_lights: r.moved,
+                direction: r.direction,
+            }
+        }),
         ..RenderFlares::default()
     };
     for walk in walks.iter().flatten() {
