@@ -325,3 +325,23 @@ fn a_failed_picture_carries_why_and_the_fix() {
     let k = api.call(&mut app, "asset.new.keep", json!({"package": "mine"}));
     assert_eq!(refusal(k).0, code::REFUSED);
 }
+
+/// `asset.new.open` fills the New picture window and shows it,
+/// `asset.new.close` hides it and the fields stay; a wrong kind or size is
+/// refused.
+#[test]
+fn the_new_picture_window_opens_and_closes_by_method() {
+    let t = Temp::new("new-picture-window");
+    let (mut api, mut app, _) = start(&t);
+    assert!(!app.new_asset.form.open);
+    let v = call(&mut api, &mut app, "asset.new.open", json!({"kind": "icon", "prompt": "a round blue badge", "scale": "large"}));
+    assert_eq!((v["open"].clone(), v["kind"].clone(), v["scale"].clone()), (json!(true), json!("icon"), json!("large")));
+    assert!(app.new_asset.form.open);
+    assert_eq!(app.new_asset.form.scale, 1);
+    let v = call(&mut api, &mut app, "asset.new.close", json!({}));
+    assert_eq!((v["open"].clone(), v["prompt"].clone()), (json!(false), json!("a round blue badge")));
+    assert!(!app.new_asset.form.open);
+    assert_eq!(refusal(api.call(&mut app, "asset.new.open", json!({"kind": "model"}))).0, code::INVALID_PARAMS);
+    assert_eq!(refusal(api.call(&mut app, "asset.new.open", json!({"scale": "huge"}))).0, code::INVALID_PARAMS);
+    assert_eq!(refusal(api.call(&mut app, "asset.new.open", json!({"brief": "nothere"}))).0, code::INVALID_PARAMS);
+}

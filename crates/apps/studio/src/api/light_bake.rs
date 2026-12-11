@@ -36,6 +36,13 @@ const METHODS: &[MethodDef] = &[
         "{}",
     ),
     def(
+        m::LIGHTING_VIEW,
+        "The Lightmaps window (Content > Lightmaps; docs/apps/studio/light-lens.md, \"Lightmaps\"): `open` shows or closes it, `confirm` asks or drops its Bake confirm (the bake itself is lighting.bake), `shading` sets how the World shades (an id of view.lighting). Answers the window's state and what the paired game was told: `game.told` is the shading sent to it (render.mode) and `game.mode` the mode it draws, both null while no game takes one. Closing is `open: false`",
+        r#"{"open?":"boolean","confirm?":"boolean","shading?":"game|flat|lightmap|lightmap_density|collision"}"#,
+        r#"{"open":"boolean","confirm":"boolean","shading":"string","shadings":"[string]","game":"{told:string|null,mode:string|null}"}"#,
+        r#"{"open":true,"shading":"lightmap"}"#,
+    ),
+    def(
         m::LIGHTING_BAKE_STATUS,
         "The level's lighting bake kept current in the background (docs/apps/studio/light-bake-background.md): what edits left dirty (whole BSPs, areas, why), the queue of pieces to bake, the piece running with its percent, the mode (`background`: bakes as edits settle, niced, a low share of the GPU; `on_save`: a level whose whole bake is over `large_seconds` waits for a save) and `words`, the foot line. `rescan` reads the open map's bake inputs now instead of when the session, the packages or the recipe change. `page_seam` is whether the area to lightmap page table is read: while false a local edit bakes its BSP. Never starts a bake by itself unless the level has edits to bake",
         r#"{"rescan?":"boolean"}"#,
@@ -122,6 +129,7 @@ impl Provider for LightBakeApi {
             m::LIGHTING_BAKE_RELOAD => reload(app),
             m::LIGHTING_BAKE_STATUS => status(app, &p),
             m::LIGHTING_LIGHTMAPS => lightmaps(app, &p),
+            m::LIGHTING_VIEW => view(app, &p),
             m::LIGHTING_BAKE_AUTO => auto(app, &p),
             m::LIGHTING_RECIPE => recipe(app, &p),
             m::LIGHTING_RECIPE_SET => recipe_set(app, &p),
@@ -132,6 +140,39 @@ impl Provider for LightBakeApi {
 
 fn lightmaps(app: &mut App, p: &P) -> Reply {
     Ok(app.lightmaps_json(p.opt_str("map")?))
+}
+
+fn view(app: &mut App, p: &P) -> Reply {
+    use scenario_edit::native_view::Lighting;
+    if let Some(id) = p.opt_str("shading")? {
+        let look = Lighting::from_id(id).ok_or_else(|| {
+            let ids: Vec<_> = Lighting::ALL.iter().map(|l| l.id()).collect();
+            err(code::INVALID_PARAMS, format!("shading: one of {}, not {id}", ids.join(", ")))
+        })?;
+        app.perform(crate::app::Action::SetLighting(look), false).map_err(super::scenario::refused)?;
+    }
+    if p.has("confirm") {
+        let ask = p.bool("confirm")?;
+        if ask && !app.lightmaps_view.open {
+            return Err(err(code::REFUSED, "open the Lightmaps window first (open: true)"));
+        }
+        app.lightmaps_view.confirm = ask;
+    }
+    if p.has("open") {
+        app.lightmaps_view.open = p.bool("open")?;
+        if !app.lightmaps_view.open {
+            app.lightmaps_view.confirm = false;
+        }
+    }
+    let mode = app.pairing.engine.mode.as_deref().unwrap_or("lit");
+    let paired = app.pairing.shading.sent();
+    Ok(json!({
+        "open": app.lightmaps_view.open,
+        "confirm": app.lightmaps_view.confirm,
+        "shading": app.lighting.id(),
+        "shadings": Lighting::ALL.map(Lighting::id),
+        "game": {"told": paired.map(Lighting::id), "mode": paired.map(|_| mode)},
+    }))
 }
 
 fn status(app: &mut App, p: &P) -> Reply {

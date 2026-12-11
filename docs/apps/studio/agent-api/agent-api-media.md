@@ -204,9 +204,9 @@ h2 studio image.apply '{"id":3}'
 h2 studio doc.save '{"doc":"bitmaps"}'
 ```
 
-## Codex and New asset
+## Codex and New picture
 
-`codex.*` ([codex-link.md](../codex-link.md); `src/api/codex.rs`) is Studio's link to the user's Codex account, the default image source. `asset.*` ([new-asset.md](../new-asset.md); `src/api/new_asset.rs`) makes a picture asset with it: pick a kind, say what it shows, preview, keep. Studio asks the CLI who is signed in and never reads Codex's credentials.
+`codex.*` ([codex-link.md](../codex-link.md); `src/api/codex.rs`) is Studio's link to the user's Codex account, the default image source. `asset.*` ([new-asset.md](../new-asset.md); `src/api/new_asset.rs`) makes a picture with it: pick a kind, say what it shows, preview, keep. Studio asks the CLI who is signed in and never reads Codex's credentials.
 
 | Method | Does |
 |---|---|
@@ -218,6 +218,8 @@ h2 studio doc.save '{"doc":"bitmaps"}'
 | `asset.kinds {}` | The kinds (`texture`, `icon`, `decal`, `sprite`) with size, background and tag folder; `not_made` (a model); the image source; whether Codex can draw (`codex`); the local `packages` and the edit `target` |
 | `asset.new {kind, prompt, name?, package?, size?, brief?}` | Starts the picture. Answers the asset: `{id, state, kind, name, tag, package, source, ...}`. Refused with the Codex fix when Codex is missing or signed out |
 | `asset.new.result {id?}` | State; once made `path` and `size`; a failure's `error`, `why` and `fix`; `kept` |
+| `asset.new.open {kind?, prompt?, name?, package?, scale?, brief?}` | Shows the New picture window with those fields set (`scale` small, normal or large: half, as is or double the kind's size; `brief` a `reference.brief` sha256 or null). Answers the fields |
+| `asset.new.close {}` | Closes the window; a picture being made goes on |
 | `asset.new.keep {id?, package?, tag?}` | Owner's. `import.bitmap` of the picture into the package (default the edit target) as `<folder>\<name>`, with `<name>.provenance.json` beside it |
 
 `ai.providers` always lists `codex` (kinds `image`, cloud) with a `state` row equal to `codex.status`; `ai.generate {provider:"codex"}` makes a picture through it, at no dollar cost.

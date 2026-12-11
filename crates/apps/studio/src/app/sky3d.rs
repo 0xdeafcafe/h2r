@@ -19,6 +19,26 @@ use sky_light::sky3d::{self, Body, SurveyPart};
 use super::App;
 use super::environment as env;
 
+/// A distance in km as the sky's bars say it: `384,000 km` up to a million,
+/// then `2.5 million km`.
+pub fn km_text(km: f32) -> String {
+    if !km.is_finite() || km < 0.0 {
+        return "? km".to_owned();
+    }
+    if km >= 1_000_000.0 {
+        return format!("{:.1} million km", km / 1_000_000.0);
+    }
+    let whole = (km.round() as u64).to_string();
+    let mut out = String::new();
+    for (i, c) in whole.chars().enumerate() {
+        if i > 0 && (whole.len() - i) % 3 == 0 {
+            out.push(',');
+        }
+        out.push(c);
+    }
+    format!("{out} km")
+}
+
 /// The open level's sky model read as bodies: what its parts say and why
 /// any were left. `Err` with no level open or no sky model drawn.
 pub fn survey(app: &App) -> Result<(Vec<Body>, Vec<String>), String> {
@@ -195,6 +215,13 @@ pub fn json(app: &App) -> Value {
 mod tests {
     use super::*;
     use sky_light::sky3d::BodyKind;
+
+    #[test]
+    fn distances_read_in_km() {
+        assert_eq!(km_text(384_400.0), "384,400 km");
+        assert_eq!(km_text(950.0), "950 km");
+        assert_eq!(km_text(2_500_000.0), "2.5 million km");
+    }
 
     fn ring(size: f32, source: Option<&str>) -> Body {
         Body { size, source: source.map(str::to_owned), ..Body::of(BodyKind::Ring) }

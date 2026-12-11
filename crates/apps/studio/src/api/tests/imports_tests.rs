@@ -131,3 +131,28 @@ fn lighting_lightmaps_reads_the_disk_and_the_shadings() {
     let r = call(&mut api, &mut app, m::LIGHTING_LIGHTMAPS, json!({}));
     assert_eq!(r["view"]["shading"], "lightmap_density");
 }
+
+/// `lighting.view` opens and closes the Lightmaps window, asks and drops
+/// its Bake confirm, sets the shading, and says what the game was told
+/// (nothing with no game).
+#[test]
+fn lighting_view_drives_the_lightmaps_window() {
+    let t = Temp::new("lightmaps-window");
+    let mut app = app(&t);
+    let mut api = Api::new();
+    let v = call(&mut api, &mut app, m::LIGHTING_VIEW, json!({}));
+    assert_eq!((v["open"].clone(), v["confirm"].clone(), v["shading"].clone()), (json!(false), json!(false), json!("game")));
+    assert_eq!(v["game"], json!({"told": null, "mode": null}));
+    assert_eq!(code_of(api.call(&mut app, m::LIGHTING_VIEW, json!({"confirm": true}))), code::REFUSED);
+    let v = call(&mut api, &mut app, m::LIGHTING_VIEW, json!({"open": true, "shading": "lightmap"}));
+    assert_eq!((v["open"].clone(), v["shading"].clone()), (json!(true), json!("lightmap")));
+    assert_eq!(app.lighting.id(), "lightmap");
+    let v = call(&mut api, &mut app, m::LIGHTING_VIEW, json!({"confirm": true}));
+    assert_eq!(v["confirm"], true);
+    let v = call(&mut api, &mut app, m::LIGHTING_VIEW, json!({"open": false}));
+    assert_eq!((v["open"].clone(), v["confirm"].clone()), (json!(false), json!(false)));
+    assert_eq!(code_of(api.call(&mut app, m::LIGHTING_VIEW, json!({"shading": "nope"}))), code::INVALID_PARAMS);
+    // Content > Lightmaps is the same open.
+    app.dispatch(crate::app::Action::OpenLightmaps);
+    assert!(app.lightmaps_view.open);
+}

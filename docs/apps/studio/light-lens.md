@@ -29,7 +29,7 @@ page's subject; every value is dragged, none is typed into a box
  │ night ░▒▓ dawn ▓▓ day ───☀─── day ▓▓ dusk ▓▒░ night │  the day's sky: drag the sun for the hour
  └──────────────────────────────────────────────────┘
  [Dawn] [Noon] [Dusk] [Night] [Sky's own]               tiles, each a picture of that sky
- (☀ Sun) (◠) (☁) (◎) (≋) (↘↗) (⚡) (≡)                       section tabs: Sun Sky Clouds World Fog Bounce Bake More
+ (☀ Sun) (◠) (☁) (◎) (≋) (↘↗) (⚡) (≡)                       section tabs: Sun Sky Clouds World Fog Bounce Bake More (the one shown has its name beside its icon)
  ┌ Sun ───────────────────────────────────────────────┐
  │  ◉ ball   (Yaw) (Pitch)  ↺                         │
  │           [Strength ▓▓▓░░]                         │
@@ -124,15 +124,17 @@ shows in the World viewport's clouds the same frame
 
 ### Original sky or 3D sky
 
-**Content > Sky** (also the command bar; `Action::OpenSky`) brings the open level's Environment tool forward, where the Sky section is. The Sky section leads with **Original sky | 3D sky** (`ui::light_sky3d`, `app::sky3d`, agents `env.sky`). The original, the default, is the level's sky untouched. The 3D sky is that same skybox rebuilt as 3D bodies to scale, its ring, one planet and one moon where and as large as it paints them at the level's authored hour, in place of the painted parts (not drawn under the 3D sky) and wearing their pictures, lit by the live sun, which passes behind them; the day turns them with the ring ([notes/2026-12-07-3d-sky.md](../../engine/native-render/notes/2026-12-07-3d-sky.md)); nothing is invented.
+The bodies are named **Ring**, **Planet** and **Moon**; the level's sky part each was read from (`coag_ring`) is in the heading's tooltip.
+
+**Content > Sky** (also the command bar; `Action::OpenSky`) brings the open level's Environment tool forward on its Sky section (`env.tab {tab:"sky"}` does the same). The Sky section leads with **Original sky | 3D sky** (`ui::light_sky3d`, `app::sky3d`, agents `env.sky`). The original, the default, is the level's sky untouched. The 3D sky is that same skybox rebuilt as 3D bodies to scale, its ring, one planet and one moon where and as large as it paints them at the level's authored hour, in place of the painted parts (not drawn under the 3D sky) and wearing their pictures, lit by the live sun, which passes behind them; the day turns them with the ring ([notes/2026-12-07-3d-sky.md](../../engine/native-render/notes/2026-12-07-3d-sky.md)); nothing is invented.
 
 | Control | Does | Calls |
 |---|---|---|
 | Original sky \| 3D sky | the map's choice, in Studio's renderer at once (`day_cycle::set_sky_3d`, `sky_bodies::set_bodies`). The first 3D choice reads the bodies from the level's sky model; a sky with no ring, planet or moon refuses it and says why. Back to the original keeps the bodies | `sky3d::choose` |
 | The ball (planet, moon); Axis (ring) | where a sphere's centre stands (round: the orbit angle; out and in: its height); a compass for the ring's spin axis | `sky3d::set_body` (`yaw`, `pitch`) |
 | Lean, Bands; the swatch | a knob: the ring's axis off the level, a sphere's bands' lean; its colour (from the painted part's picture) | `tilt`, `colour` |
-| Size, Width; Distance, Radius | bars: a sphere's angular radius or the ring band's width overhead (degrees); how far a sphere is or the ring's radius, over powers of ten of km. A sphere's distance follows from its true radius and its size: moving it out keeps its size on screen and makes it larger (`radius_km`). Its shadows, its eclipses and how far it swings over the day read it | `size`, `distance_km`, `radius_km` |
-| Read again | the bodies from the level's sky over the edited ones | `sky3d::resurvey` |
+| Size, Width; Distance, Radius | bars: a sphere's angular radius or the ring band's width overhead (degrees); how far a sphere is or the ring's radius, dragged over powers of ten and written in km (`384,400 km`, `2.5 million km`). A sphere's distance follows from its true radius and its size: moving it out keeps its size on screen and makes it larger (`radius_km`). Its shadows, its eclipses and how far it swings over the day read it | `size`, `distance_km`, `radius_km` |
+| Read again (a button, not an undo icon) | the bodies from the level's sky over the edited ones | `sky3d::resurvey` |
 
 The choice and the bodies are the environment draft's (`EnvDoc::sky`, `EnvDoc::bodies`): **Save environment** keeps them in the map's environment file, which the game reads at each map load; Cmd+Z takes back an edit, a drag one step.
 
@@ -435,9 +437,10 @@ The Bake group shows with a level open (or a game paired), game or no game.
 |---|---|
 | All BSPs, BSP | every BSP of the map, or the one named (default 0) |
 | Draft, Standard, Final | the tier (`--tier`); Standard by default, about 6 s a BSP, about 30 s the first time after a trace change |
-| **Bake lightmaps** (also Content and the command bar) | one click bakes every BSP of the open level at Draft, Standard (the default) or Final, as a console job; a failure is one line and opens the console on its log; when it ends Edit's views and a paired game take the new bake at once, with no button: the status line reads `Baked in N s · live in the game` once the game has it. Below it, **Bake** `<map>` | starts the bake; off while one runs. Its progress (the BSP baking, the BSPs done, the seconds) and **Cancel** show under it |
+| **Bake** `<map>` | starts the bake (when it ends Edit's views and a paired game take the new bake at once, with no button: the status line reads `Baked in N s · live in the game` once the game has it; a failure is one line and opens the console on its log); off while one runs. Its progress (the BSP baking, the BSPs done, the seconds) and **Cancel** show under it |
 | Last result | `Baked <map> in N s`, `Failed: <why>` or `Cancelled`, then a line per BSP (`BSP 0 standard: baked in 6.3 s, 52.4 MB`); a BSP's tooltip is its steps |
 | **Generate lightmaps...** | opens the [Generate lightmaps](#generate-lightmaps) dialog; **Bake** is off while its queue runs |
+| **Lightmaps...** | opens the [Lightmaps](#lightmaps) window |
 
 ```text
 Bake ──> console job bake-lightmaps: h2 lighting lightmaps <map> [--bsp N | --all] --tier T --data <data root>
@@ -462,8 +465,8 @@ start reads the bundle. `lighting.reload` also takes `pages` for a page-at-a-tim
 ## Generate lightmaps
 
 A modal that bakes several maps one after another. It opens from the
-Bake group's **Generate lightmaps...** and the Content menu's
-**Generate lightmaps...**; its state is the app's (`light_queue::Dialog`,
+Bake section's **Generate lightmaps...** and the Lightmaps window's
+**Several maps...**; its state is the app's (`light_queue::Dialog`,
 `light_queue::Queue`), shared with `lighting.bake {maps}` and
 `lighting.bake.queue`.
 
@@ -499,19 +502,44 @@ background piece that is running.
 
 ## Lightmaps
 
-The **Lightmaps** group of the Bake section is where the level's lightmaps
-are read at a glance (`ui/light_bake.rs`, `app/lightmap_status.rs`):
+**Content > Lightmaps** (also the Bake section's **Lightmaps...**, and
+`lighting.view {open: true}`) opens the window where the level's lightmaps
+are read at a glance (`ui/lightmaps_window.rs`, `app/lightmaps_view.rs`,
+`app/lightmap_status.rs`). There is no one-click bake in the menu: Bake is
+behind a confirm in this window.
+
+```text
++-- Lightmaps of ascension --------------------------------+
+| Shading  [Game|Flat|Lightmap only|Texel density|Collision]|
+| Texel density: a colour ramp from 1/4 to 16 lightmap ...  |
+| BSPs                                                      |
+| [atlas]  BSP 0 . 12.3 MB                                  |
+| [thumb]  Baked 2026-12-11 14:03 . 5 min ago               |
+|          Out of date: the recipe changed since            |
+| -------------------------------------------------------- |
+| [Bake]  [Several maps...]  [Close]                        |
++-----------------------------------------------------------+
+```
 
 | Row | Shows |
 |---|---|
-| Shading | the World's look, one segmented row: Game, Flat, Lightmap only, Texel density, Collision (the View menu's Shading; `view.lighting`). Texel density is the renderer's `lightmap_density` ramp, 1/4 to 16 lightmap texels a world unit, with the texel grid near the camera |
-| BSP rows | each BSP with a bundle on disk: its size, when it was baked (the bundle file's time, so an earlier session's or the CLI's bake shows) and `live bounce` when the `.h2lb` sits beside it; the tooltip names the bundle, its state hash and the older bundles of other states in the folder |
-| Out of date | a recipe save since the last bake: `rebake_needed` |
+| Shading | the World's look, one segmented row: Game, Flat, Lightmap only, Texel density, Collision (the View menu's Shading; `view.lighting`). While Texel density is chosen a legend line says what the ramp is: the renderer's `lightmap_density` ramp, 1/4 to 16 lightmap texels a world unit |
+| BSP rows | each BSP with a bundle on disk: its atlas as a thumbnail (the first page's ambient light, tone-mapped, read on a thread so the window never waits; Halo 3 bundles show none), its size, when it was baked in the machine's local time (the bundle file's time, so an earlier session's or the CLI's bake shows) with its age, and `Live bounce beside it` when the `.h2lb` sits there; the tooltip of a thumbnail says whether it is still being read |
+| Out of date | a recipe save since the last bake (`rebake_needed`), marked on each BSP row |
+| **Bake** | asks first: `Bake every BSP of <map>? About 6 seconds a BSP at Standard.`, a Draft, Standard or Final choice, **Bake** and **Not now**. Off while a bake or the queue runs. It is `lighting.bake` for every BSP (`App::lightmaps_bake`) |
+| **Several maps...** | the [Generate lightmaps](#generate-lightmaps) dialog |
 
-**Bake** above it is the rebake: it bakes again whatever is on disk, and a
-BSP whose bundle is up to date is kept (`kept` in the result). The bake's
-progress, the background bake's phase and the last result show above this
-group; `lighting.lightmaps` answers all of them and the shadings in one call.
+The bake's progress, the background bake's phase and the last result show in
+the Bake section of the Environment tool; `lighting.lightmaps` answers all of
+them and the shadings in one call, `lighting.view` drives the window.
+
+The shading reaches the game's picture through `play::shading`: once a frame,
+while a game is paired and offers `render.mode`, the choice is sent as
+`render.mode {name}` (`lightmap`, `lightmap_density`, `flat`, `lit`). With no
+game paired the World draws Studio's own frame in that look. `lighting.view`
+answers `game.told` (the shading sent to the game) and `game.mode` (the mode
+it draws) so an agent can see that the game took it; both are null while no
+game takes a mode.
 
 ## Bake in the background
 

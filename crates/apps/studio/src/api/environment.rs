@@ -49,11 +49,19 @@ const SKY: MethodDef = def(
     r#"{"choice":"3d","body":{"index":1,"pitch":4.0}}"#,
 );
 
+const TAB: MethodDef = def(
+    m::ENV_TAB,
+    "The Environment tool's section (docs/apps/studio/light-lens.md, \"Sections\"): `tab` shows sun, sky, clouds, world, fog, bounce, bake or more; without it only reads. Content > Sky is `tab: sky`. The tool draws it at its next frame. Answers the section shown and every id",
+    r#"{"tab?":"sun|sky|clouds|world|fog|bounce|bake|more"}"#,
+    r#"{"tab":"string","tabs":"[string]"}"#,
+    r#"{"tab":"sky"}"#,
+);
+
 pub struct EnvApi;
 
 impl Provider for EnvApi {
     fn methods(&self) -> Vec<MethodDef> {
-        vec![GET, SET, SUN, SKY]
+        vec![GET, SET, SUN, SKY, TAB]
     }
 
     fn call(&mut self, app: &mut App, method: &str, params: &Value) -> Option<Reply> {
@@ -62,6 +70,7 @@ impl Provider for EnvApi {
             m::ENV_SET => Some(set(app, &P(params))),
             m::ENV_SUN => Some(sun(app, &P(params))),
             m::ENV_SKY => Some(sky(app, &P(params))),
+            m::ENV_TAB => Some(tab(app, &P(params))),
             _ => None,
         }
     }
@@ -222,6 +231,13 @@ fn sun(app: &mut App, p: &P) -> Reply {
     v["path_hour"] = json!(dragged.hour);
     v["sent"] = dragged.sent.map_or(Value::Null, |s| s.json());
     Ok(v)
+}
+
+fn tab(app: &mut App, p: &P) -> Reply {
+    if let Some(t) = p.opt_str("tab")? {
+        app.env_tab_show(t).map_err(|why| err(code::INVALID_PARAMS, why))?;
+    }
+    Ok(json!({"tab": app.env_tab.now, "tabs": crate::app::env_tab::IDS}))
 }
 
 fn sky(app: &mut App, p: &P) -> Reply {

@@ -146,10 +146,11 @@ open the Account menu, find **Codex**, and press **Sign in** (it runs
 is installed, who is signed in, the model it uses and a **Test** button that
 makes one tiny picture ([Codex link](../codex-link.md)).
 
-To make a new picture asset, choose **File > New asset...** (or **New asset**
+To make a new picture asset, choose **File > New picture...** (or **New picture**
 in the command bar). Pick Texture, Icon, Decal or Sprite, say what it shows,
-press **Make it**, look at the preview and press **Keep** to put it in a
-package ([New asset](../new-asset.md)). See [Generating images](../agent-api/agent-api-media.md#generating-images)
+choose a size, press **Make picture**, look at the preview, press **Try again**
+with other words or **Keep** to put it in a
+package ([New picture](../new-asset.md)). See [Generating images](../agent-api/agent-api-media.md#generating-images)
 for the corresponding agent methods.
 
 ### Reviewing agent work

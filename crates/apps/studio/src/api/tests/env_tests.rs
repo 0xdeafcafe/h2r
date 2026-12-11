@@ -586,3 +586,21 @@ fn env_sky_rebuilds_the_levels_own_sky_and_switches_back() {
     day_cycle::set_sky_3d(false);
     sky_bodies::set_bodies(&[]);
 }
+
+/// `env.tab` shows a section of the Environment tool by id, reads it back
+/// and refuses a name it has not; Content > Sky asks for Sky.
+#[test]
+fn env_tab_picks_the_section() {
+    let t = Temp::new("env-tab");
+    let (mut app, mut api) = ready(&t);
+    let v = call(&mut api, &mut app, m::ENV_TAB, json!({}));
+    assert_eq!(v["tab"], "sun");
+    assert_eq!(v["tabs"].as_array().unwrap().len(), 8);
+    let v = call(&mut api, &mut app, m::ENV_TAB, json!({"tab": "Sky"}));
+    assert_eq!(v["tab"], "sky");
+    assert_eq!(app.env_tab.want, Some("sky"));
+    assert_eq!(code_of(api.call(&mut app, m::ENV_TAB, json!({"tab": "nope"}))), code::INVALID_PARAMS);
+    app.env_tab.now = "fog";
+    app.dispatch(crate::app::Action::OpenSky);
+    assert_eq!(app.env_tab.want, Some("sky"), "Content > Sky lands on the Sky section");
+}

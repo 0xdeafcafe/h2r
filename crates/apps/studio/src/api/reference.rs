@@ -42,7 +42,7 @@ mod measure;
 pub(crate) mod page;
 
 use briefs::{cut_brief, sources};
-pub(crate) use briefs::{find_brief, is_reference_data};
+pub(crate) use briefs::{find_brief, is_reference_data, picture_briefs};
 
 /// An image brief for an asset: the cards named, or the approved ones for
 /// an image. `None` when no card went in.

@@ -114,6 +114,9 @@ pub mod method {
     /// Each BSP's lightmap on disk, the bake's state and the World's
     /// lighting views in one answer (docs/apps/studio/light-lens.md, "Lightmaps").
     pub const LIGHTING_LIGHTMAPS: &str = "lighting.lightmaps";
+    /// The Lightmaps window (Content > Lightmaps): open, close, its Bake
+    /// confirm and the World's shading.
+    pub const LIGHTING_VIEW: &str = "lighting.view";
 
     pub const DOC_LIST: &str = "doc.list";
     pub const DOC_OPEN: &str = "doc.open";
@@ -280,6 +283,7 @@ pub mod method {
     pub const ENV_SET: &str = "env.set";
     pub const ENV_SUN: &str = "env.sun";
     pub const ENV_SKY: &str = "env.sky";
+    pub const ENV_TAB: &str = "env.tab";
     // The World's projection of the game's picture (api/world.rs;
     // docs/apps/studio/inspect.md, "Views"): `render.mode` on the paired game.
     pub const INSPECT_MODE: &str = "inspect.mode";

@@ -1066,7 +1066,7 @@ pub const METHODS: &[MethodDef] = &[
     ),
     def(
         m::SHELL_MENU,
-        "Perform a menu item by `item`: its id or its label in any case (shell.menus lists them). A window item (a file picker, a gizmo, Play) is queued for the window's next frame (`queued`); REFUSED without a window or while unavailable. A bar item (Scenarios, Strings, Bake lightmaps...) runs at once (`result`). `account` answers live.status: sign in and out with live.sign_in and live.sign_out. An unknown item is refused naming every valid id",
+        "Perform a menu item by `item`: its id or its label in any case (shell.menus lists them). A window item (a file picker, a gizmo, Play) is queued for the window's next frame (`queued`); REFUSED without a window or while unavailable. A bar item (Scenarios, Strings, Bake lightmaps...) runs at once (`result`). `account` answers live.status: sign in and out with live.sign_in and live.sign_out. `codex` answers codex.status: its other methods are codex.model, codex.sign_in, codex.sign_out and codex.test. An unknown item is refused naming every valid id",
         r#"{"item":"string"}"#,
         r#"{"queued?":"string","result?":"any"}"#,
         r#"{"item":"snap-grid"}"#,
@@ -1484,6 +1484,9 @@ impl Api {
         let id = menu_bar::resolve(app, asked).ok_or_else(|| menu_bar::unknown(app, asked))?;
         if id == menu_bar::ACCOUNT {
             return Ok(json!({"result": self.call(app, m::LIVE_STATUS, Value::Null)?}));
+        }
+        if id == menu_bar::CODEX {
+            return Ok(json!({"result": self.call(app, "codex.status", json!({}))?}));
         }
         if menu_bar::is_window_item(&id) {
             return menu_bar::request(app, self.window, p);

@@ -1,12 +1,13 @@
-//! New asset (docs/apps/studio/new-asset.md): one entry for making a
-//! picture asset. Pick what it is (texture, icon, decal, sprite), say what
+//! New picture (docs/apps/studio/new-asset.md): one entry for making a
+//! picture. Pick what it is (texture, icon, decal, sprite), say what
 //! it shows, and the image source in use (Codex by default) makes it at the
 //! kind's size; the picture is previewed, then **Keep** puts it into a
 //! local package as a `bitmap` item (`import.bitmap`'s rules) with the
 //! prompt, the generator and the cards cited beside it.
 //!
 //! The window (`ui::new_asset`), `asset.kinds`, `asset.new`,
-//! `asset.new.result` and `asset.new.keep` (`api::new_asset`) all call
+//! `asset.new.result`, `asset.new.keep`, `asset.new.open` and
+//! `asset.new.close` (`api::new_asset`) all call
 //! what is here. The picture is an ordinary image job
 //! (`app::image_gen`), made to a size with no slot; nothing of the disc is
 //! sent (no references), and a brief steers it as it does `image.generate`.
@@ -147,6 +148,8 @@ pub struct Pending {
     pub cite: Option<String>,
     /// Where it was kept, once it was.
     pub kept: Option<Value>,
+    /// When it was asked, ms since the epoch.
+    pub started_ms: u64,
 }
 
 /// The window's fields.
@@ -158,6 +161,32 @@ pub struct Form {
     pub name: String,
     pub package: String,
     pub line: String,
+    /// The size against the kind's own: -1 small (half), 0 normal, 1 large (double).
+    pub scale: i8,
+    /// The art brief the picture is steered by (a `reference.brief` sha256).
+    pub brief: Option<String>,
+}
+
+/// The size choices the window offers, by [`Form::scale`] + 1.
+pub const SCALES: [&str; 3] = ["Small", "Normal", "Large"];
+
+/// `kind`'s size made smaller (-1), as is (0) or larger (1): half or double,
+/// each side kept between 64 and 2048 pixels.
+pub fn scaled(size: (u32, u32), scale: i8) -> (u32, u32) {
+    let by = |n: u32| match scale {
+        s if s < 0 => n / 2,
+        s if s > 0 => n * 2,
+        _ => n,
+    };
+    (by(size.0).clamp(64, 2048), by(size.1).clamp(64, 2048))
+}
+
+/// A refusal of Keep in words.
+pub fn keep_words(e: &CopyRefusal) -> String {
+    match e {
+        CopyRefusal::Params(m) | CopyRefusal::Refused(m) => m.clone(),
+        CopyRefusal::Failed(m) => format!("A file did not write: {m}"),
+    }
 }
 
 /// The New asset window and the assets it made.
@@ -286,6 +315,7 @@ impl App {
             prompt: req.prompt.trim().to_owned(),
             cite,
             kept: None,
+            started_ms: super::films::now_ms(),
         });
         while self.new_asset.made.len() > 16 {
             self.new_asset.made.remove(0);
@@ -326,12 +356,35 @@ impl App {
             v["size"] = json!([o.fitted_size.0, o.fitted_size.1]);
             v["generator"] = json!(o.generator);
         }
+        if job.outcome().is_none() && job.error().is_none() {
+            v["seconds"] = json!(super::films::now_ms().saturating_sub(made.started_ms) / 1000);
+        }
         if let Some(e) = job.error() {
             v["error"] = json!(e.kind());
             v["why"] = json!(e.message());
             v["fix"] = json!(fix_for(e.kind()));
         }
         Ok(v)
+    }
+
+    /// The art briefs a picture can be steered by: sha256 and one line each
+    /// (the cards in it and the start of its digest), newest first.
+    pub fn new_asset_briefs(&self) -> Vec<(String, String)> {
+        crate::api::reference::picture_briefs(self)
+            .into_iter()
+            .map(|b| {
+                let cards = if b.cards.is_empty() { "no cards".to_owned() } else { b.cards.join(", ") };
+                let label = format!("{} \u{b7} {}", cards, &b.sha256[..b.sha256.len().min(8)]);
+                (b.sha256, label)
+            })
+            .collect()
+    }
+
+    /// The brief `sha256` names, as the picture takes it: its words and its stamp.
+    pub fn new_asset_brief(&self, sha256: &str) -> Result<(String, reference_kit::brief::Stamp), String> {
+        crate::api::reference::find_brief(self, sha256)
+            .map(|b| (b.text.clone(), b.stamp()))
+            .map_err(|e| format!("The art brief is gone: {}", e.message))
     }
 
     /// The local packages a picture can be kept in, by id.
@@ -475,6 +528,21 @@ mod tests {
         assert_eq!(name_from("A rusty Metal floor, with bolts!"), "a_rusty_metal_floor");
         assert_eq!(name_from("!!!"), "asset");
         assert_eq!(name_from(""), "asset");
+    }
+
+    #[test]
+    fn sizes_halve_and_double_inside_their_bounds() {
+        assert_eq!(scaled((512, 512), -1), (256, 256));
+        assert_eq!(scaled((512, 512), 0), (512, 512));
+        assert_eq!(scaled((512, 512), 1), (1024, 1024));
+        assert_eq!(scaled((100, 100), -1), (64, 64));
+        assert_eq!(scaled((2000, 2000), 1), (2048, 2048));
+    }
+
+    #[test]
+    fn a_keep_refusal_is_said_in_words() {
+        assert_eq!(keep_words(&CopyRefusal::Refused("no package".into())), "no package");
+        assert!(keep_words(&CopyRefusal::Failed("disk full".into())).starts_with("A file did not write"));
     }
 
     #[test]

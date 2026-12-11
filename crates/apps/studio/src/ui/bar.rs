@@ -181,13 +181,7 @@ fn content_menu(ui: &Ui, app: &mut App, actions: &mut Vec<Action>) {
     let picked = controls::rich_menu(ui, "Content", "bar-content", "Scenarios, game types, strings, games, films and tags: content for every scenario", || {
         let no_level = (!app.session.is_open()).then_some("Open a level first: it lists that level's tags");
         let no_sky = (!app.session.is_open()).then_some("Open a level first: the sky and the water belong to it");
-        let no_bake = if !app.session.is_open() {
-            Some("Open a level to bake its lightmaps")
-        } else if app.light_bake.queue.active() || app.light_bake.running_job().is_some() {
-            Some("A bake is running")
-        } else {
-            None
-        };
+        let no_lightmaps = (!app.session.is_open()).then_some("Open a level first: its lightmaps belong to it");
         let no_forge = (!app.session.is_open()).then_some("Open a level first: Forge edits it as a map variant");
         let shown = |surface: Surface| !app.frame.home && app.surface() == surface;
         vec![
@@ -206,8 +200,7 @@ fn content_menu(ui: &Ui, app: &mut App, actions: &mut Vec<Action>) {
             bar_row("sky").off(no_sky).row(),
             bar_row("water").off(no_sky).row(),
             bar_row("fonts").row(),
-            bar_row("bake-lightmaps").off(no_bake).row(),
-            bar_row("lightmaps").row(),
+            bar_row("lightmaps").off(no_lightmaps).row(),
             bar_row("imports").row(),
         ]
     });
@@ -226,9 +219,8 @@ fn content_menu(ui: &Ui, app: &mut App, actions: &mut Vec<Action>) {
         Some("sky") => actions.push(Action::OpenSky),
         Some("water") => actions.push(Action::PlaceWater),
         Some("fonts") => actions.push(Action::OpenFonts),
-        Some("lightmaps") => app.light_bake.dialog.open = true,
+        Some("lightmaps") => actions.push(Action::OpenLightmaps),
         Some("imports") => app.imports_show(true, None),
-        Some("bake-lightmaps") => actions.push(Action::BakeLightmaps),
         Some("films") => actions.push(Action::OpenFilms),
         Some("rules-script") => {
             // The script's tab is registered before the editor opens a

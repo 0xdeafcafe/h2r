@@ -407,7 +407,7 @@ fn shell_menus_lists_the_items_and_an_unknown_item_names_them() {
     let mut api = Api::new();
     let all = call(&mut api, &mut app, m::SHELL_MENUS, json!({}));
     let ids: Vec<&str> = all["items"].as_array().unwrap().iter().map(|r| r["id"].as_str().unwrap()).collect();
-    for id in ["new-map", "open-source", "snap-grid", "skulls", "account"] {
+    for id in ["new-map", "open-source", "snap-grid", "skulls", "account", "codex", "lightmaps"] {
         assert!(ids.contains(&id), "{id} in {ids:?}");
     }
     let file = call(&mut api, &mut app, m::SHELL_MENUS, json!({"menu": "file"}));
