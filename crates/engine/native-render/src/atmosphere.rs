@@ -642,6 +642,19 @@ impl SkyTint {
         hue: [1.0; 3],
     };
 
+    /// The sky's screen fog (the quad and the strip the sky tag's fog draws
+    /// over the sky and the far scene) as the dome gives way: `rgb` and `alpha`
+    /// as the map has them by day; at night its share goes (`alpha` times
+    /// [`Self::dome`]) and what is left takes the model's low-sky hue at
+    /// the map's colour's brightness under the night's haze, so the sky
+    /// stays the air's blue-black under it. Whole at `dome` 1.
+    pub fn screen_fog(&self, rgb: [f32; 3], alpha: f32) -> ([f32; 3], f32) {
+        let dome = self.dome.clamp(0.0, 1.0);
+        let l = lum(rgb) * lum(self.haze).min(1.0);
+        let out = std::array::from_fn(|c| rgb[c] + (self.hue[c] * l - rgb[c]) * (1.0 - dome));
+        (out, alpha * dome)
+    }
+
     /// The fog's colour from the map's own (`day`): its colour times the
     /// low sky's tint by day, taking the model's low-sky hue at its
     /// brightness as the dome gives way (`1 - dome`): at dusk the
@@ -958,6 +971,15 @@ pub fn note_live_tint() {
 /// The tint [`note_tint`] noted.
 pub fn noted_tint() -> Option<SkyTint> {
     *TINT.lock().unwrap_or_else(|e| e.into_inner())
+}
+
+/// The sky's screen fog under the live sun ([`SkyTint::screen_fog`]); as
+/// the map has it outside the 3D sky and the live light.
+pub fn screen_fog(rgb: [f32; 3], alpha: f32) -> ([f32; 3], f32) {
+    match noted_tint() {
+        Some(t) if crate::day_cycle::sky_3d() => t.screen_fog(rgb, alpha),
+        _ => (rgb, alpha),
+    }
 }
 
 /// The fog's colour from the map's own `day` colour: the low sky's tint by
@@ -1757,5 +1779,21 @@ mod tests {
         let block = AtmoBlock::for_sky(&Look::default(), authored, k);
         assert_eq!(block.sun[3], 1.0);
         assert!((block.light[0] - k).abs() < 1e-4 * k.max(1.0), "the block carries it (times pi over pi)");
+    }
+
+    /// The screen fog is the map's by day and gone at night (its colour the
+    /// air's), so it cannot veil the sky and its bodies.
+    #[test]
+    fn the_screen_fog_goes_with_the_dome() {
+        let t = model::Tables::new(model::Air::of(&Look::default()));
+        let authored = at(50.0);
+        let floor = [0.02, 0.025, 0.035];
+        let brown = [0.25, 0.23, 0.19];
+        let day = sky_tint(&t, authored, authored, 1.0, floor);
+        assert_eq!(day.screen_fog(brown, 0.46), (brown, 0.46));
+        let night = sky_tint(&t, at(-30.0), authored, 1.0, floor);
+        let (rgb, alpha) = night.screen_fog(brown, 0.46);
+        assert_eq!(alpha, 0.0, "no veil at night");
+        assert!(lum(rgb) < 0.05 * lum(brown) && rgb[2] > rgb[0], "and what is left is dark and blue: {rgb:?}");
     }
 }

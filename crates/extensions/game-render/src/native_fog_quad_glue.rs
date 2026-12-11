@@ -38,6 +38,19 @@ fn programs(device: &wgpu::Device) -> std::sync::MutexGuard<'static, Option<(wgp
     gpu
 }
 
+/// The fog's final combiner constant 0 (ARGB: the colour, its alpha the
+/// share it covers) under the live sun: under the 3D sky the fog goes with
+/// the dome and takes the air's hue at night ([`native_render::atmosphere::screen_fog`]),
+/// so it does not veil the sky and its bodies.
+fn live_fog(mut combiner: [u32; native_render::fog_quad::WORDS]) -> [u32; native_render::fog_quad::WORDS] {
+    let c = combiner[43];
+    let ch = |shift: u32| ((c >> shift) & 0xff) as f32 / 255.0;
+    let (rgb, alpha) = native_render::atmosphere::screen_fog([ch(16), ch(8), ch(0)], ch(24));
+    let byte = |v: f32| (v.clamp(0.0, 1.0) * 255.0).round() as u32;
+    combiner[43] = byte(alpha) << 24 | byte(rgb[0]) << 16 | byte(rgb[1]) << 8 | byte(rgb[2]);
+    combiner
+}
+
 struct FogQuadPass {
     draw: Arc<FogQuadDraw>,
 }
@@ -70,7 +83,9 @@ impl Stage for FogQuadPass {
                 self.draw.w
             );
         });
-        let (draw, test, guest, z_scale) = (Arc::clone(&self.draw), w_test(view), view.guest_size, view.z_scale);
+        let mut live = (*self.draw).clone();
+        live.combiner = live_fog(live.combiner);
+        let (draw, test, guest, z_scale) = (Arc::new(live), w_test(view), view.guest_size, view.z_scale);
         let (device, queue, uploads, color, color_format, depth) =
             (t.device.clone(), t.queue.clone(), t.uploads.clone(), t.color.clone(), t.color_format, t.depth.clone());
         encoded(move |encoder| {
@@ -121,7 +136,9 @@ impl Stage for FogOtherPass {
         });
         let test = self.draw.depth_test.then(|| w_test(view));
         let ramp = self.ramp.as_ref().map(|b| texture_view(&t.device, &t.queue, b));
-        let (draw, guest, z_scale) = (Arc::clone(&self.draw), view.guest_size, view.z_scale);
+        let mut live = (*self.draw).clone();
+        live.combiner = live_fog(live.combiner);
+        let (draw, guest, z_scale) = (Arc::new(live), view.guest_size, view.z_scale);
         let (device, queue, uploads, color, color_format, depth) =
             (t.device.clone(), t.queue.clone(), t.uploads.clone(), t.color.clone(), t.color_format, t.depth.clone());
         encoded(move |encoder| {
