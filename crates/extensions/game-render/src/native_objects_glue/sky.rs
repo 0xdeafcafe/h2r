@@ -46,7 +46,7 @@ pub(super) struct Section {
     pub(super) h3: Vec<u8>,
     /// The parts' shaders' tag names, by datum: under the 3D sky the parts
     /// a body was read from (the ring, the planet, the moon) are left out,
-    /// the bodies drawn in their place wearing the same pictures
+    /// the bodies drawn in their place from the same triangles and pictures
     /// (`sky_bodies::hidden_parts`, `native_render::sky_paint`;
     /// docs/engine/native-render/notes/2026-12-07-3d-sky.md, "3b. The
     /// painted art on the bodies").
@@ -78,8 +78,8 @@ const SKY_TEMPLATE: &str = "sky_one_alpha_env";
 /// (`sky3d::part_kind`) to the 3D sky's bodies (`native_render::sky_paint`):
 /// its triangles, its picture stage's bitmap and its combiner's tint, read
 /// from its resolved material. Under the 3D sky the body read from that
-/// part draws in its place wearing the same picture. A part whose picture
-/// does not load or read as its body is said; its body draws plain (the gap
+/// part draws in its place from the same triangles and picture. A part whose picture
+/// does not load or read as its body is said; its body draws nothing (the gap
 /// `volumes_gpu` names). A part of another template, or whose environment
 /// term would add (stages 0 and 2 not the additive defaults), is a named
 /// gap: its body wears its base map without the other terms.
@@ -105,7 +105,7 @@ fn offer_paints(opened: &mut Opened, geo: &RenderModelGeometry, loaded: &tags::m
             .or_else(|| native_render::load::base_map(&mut opened.map, shader))
             .and_then(|bitmap| native_render::load::decode_first(&mut opened.map, &mut opened.raw.0, bitmap));
         let Some(image) = image else {
-            logging::warn!(target: "native_objects", "3D sky: {name}'s picture does not decode; its body draws plain");
+            logging::warn!(target: "native_objects", "3D sky: {name}'s picture does not decode; its body draws nothing");
             continue;
         };
         let picture = native_render::sky_paint::Picture { corners: &corners, rgba: &image.rgba, width: image.width, height: image.height };
