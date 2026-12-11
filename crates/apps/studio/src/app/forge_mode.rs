@@ -702,6 +702,17 @@ impl App {
         forge_build::base_print(&map, scenario, block, index).map_err(|e| e.to_string())
     }
 
+    /// Content > Forge: the mode on for the open scenario (its variant
+    /// document in front), or just the document when the mode is on.
+    pub fn open_forge(&mut self) {
+        if self.forge_mode_on() {
+            return self.open_doc(Doc::Forge);
+        }
+        if let Err(e) = self.forge_mode_set(true) {
+            self.error(format!("Forge: {e}"));
+        }
+    }
+
     /// Turn the mode on or off for the open scenario. On makes (or keeps)
     /// the map variant the edits go into; off takes back what the gizmo
     /// showed and leaves the scenario and the variant document as they are.

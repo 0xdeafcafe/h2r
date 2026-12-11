@@ -1,5 +1,5 @@
 //! The View menu's Shading on the running game (docs/apps/studio/frame.md,
-//! "One World", "Lighting looks"): Game, Flat, Lightmap only and Collision
+//! "One World", "Lighting looks"): Game, Flat, Lightmap only, Texel density and Collision
 //! reach the game's picture as they reach the Draft, each time the choice
 //! changes and again to each game Studio pairs.
 //!
@@ -8,6 +8,7 @@
 //! | Game | `render.mode {name: "lit"}` |
 //! | Flat | `render.mode {name: "flat"}` |
 //! | Lightmap only | `render.mode {name: "lightmap"}` |
+//! | Texel density | `render.mode {name: "lightmap_density"}` |
 //! | Collision | `render.mode {name: "lit"}`, every structure layer off (`render.toggle structure.layer<N>`) and the Collision geometry overlay on (`debug.view`) |
 //!
 //! The game has no mode that draws the collision BSP's surfaces; it draws the
@@ -39,6 +40,7 @@ pub fn mode_name(shading: Shading) -> &'static str {
         Shading::Game | Shading::Collision => "lit",
         Shading::Flat => "flat",
         Shading::LightmapOnly => "lightmap",
+        Shading::LightmapDensity => "lightmap_density",
     }
 }
 

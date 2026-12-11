@@ -29,6 +29,13 @@ const STATUS_SHAPE: &str = r#"{"phase":"up_to_date|settling|waiting_for_save|bak
 
 const METHODS: &[MethodDef] = &[
     def(
+        m::LIGHTING_LIGHTMAPS,
+        "Lightmaps at a glance (docs/apps/studio/light-lens.md, \"Lightmaps\"): the map's `bsps`, each baked (its newest bundle `<data>/lightmaps/<map>-bsp<N>/<state hash>.h2lm` with `bytes`, `baked_ms` (when it was written, so a bake of an earlier session or of the CLI shows), `older_bundles` of other states and whether a `live_bounce` sits beside it) or not (`baked` false, with the last bake's `state` `none`, `failed` or `running` for it); `baked` BSPs, `last_baked_ms`, `rebake_needed` (a recipe save since the last bake), the background bake's `auto` phase (`up_to_date`, `settling`, `baking`, `failed`, `asking`, ...), the `bake` job (running with `percent` and `progress`, or the last one's outcome) and `queue_running`; and the World's `view`: the `shading` now and every `shadings` it offers (`game`, `flat`, `lightmap`, `lightmap_density` (texel density), `collision`; set one with view.lighting), the game's lighting and its view mode (inspect.mode). `map` defaults as lighting.bake's. Reads only: bake with lighting.bake",
+        r#"{"map?":"string"}"#,
+        r#"{"map":"string|null","folder":"string","bsps":"[{bsp,baked,bundle?,state,bytes?,baked_ms?,older_bundles?,live_bounce?,error?}]","baked":"integer","last_baked_ms":"integer|null","rebake_needed":"boolean","auto":"{enabled,phase,words}","bake":"{job,map,tier,state,running,percent,progress,seconds,error,applied}|null","queue_running":"boolean","view":"{shading,shadings:[{id,label,debug}],lighting,game_mode}"}"#,
+        "{}",
+    ),
+    def(
         m::LIGHTING_BAKE_STATUS,
         "The level's lighting bake kept current in the background (docs/apps/studio/light-bake-background.md): what edits left dirty (whole BSPs, areas, why), the queue of pieces to bake, the piece running with its percent, the mode (`background`: bakes as edits settle, niced, a low share of the GPU; `on_save`: a level whose whole bake is over `large_seconds` waits for a save) and `words`, the foot line. `rescan` reads the open map's bake inputs now instead of when the session, the packages or the recipe change. `page_seam` is whether the area to lightmap page table is read: while false a local edit bakes its BSP. Never starts a bake by itself unless the level has edits to bake",
         r#"{"rescan?":"boolean"}"#,
@@ -114,12 +121,17 @@ impl Provider for LightBakeApi {
             m::LIGHTING_BAKE_QUEUE => queue(app, &p),
             m::LIGHTING_BAKE_RELOAD => reload(app),
             m::LIGHTING_BAKE_STATUS => status(app, &p),
+            m::LIGHTING_LIGHTMAPS => lightmaps(app, &p),
             m::LIGHTING_BAKE_AUTO => auto(app, &p),
             m::LIGHTING_RECIPE => recipe(app, &p),
             m::LIGHTING_RECIPE_SET => recipe_set(app, &p),
             _ => return None,
         })
     }
+}
+
+fn lightmaps(app: &mut App, p: &P) -> Reply {
+    Ok(app.lightmaps_json(p.opt_str("map")?))
 }
 
 fn status(app: &mut App, p: &P) -> Reply {

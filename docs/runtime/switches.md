@@ -164,7 +164,8 @@ the final result through that directory.
 | `H2_IMAGEGEN` | Studio image source. `openai` uses the Images API with the macOS Keychain generic password under service `openai`. Studio selects it when the key exists and otherwise selects `codex` (Codex CLI with ChatGPT sign-in). `fake` draws an offline test image. See [Generating images](../apps/studio/agent-api/agent-api-media.md#generating-images). Concept paintings (`concept.*`) always run on `codex`, key or not; only `fake` changes them. |
 | `H2_MAKE_PYTHON` | The interpreter Studio's generator scripts run under (`make.code.*`, [asset makers](../apps/studio/asset-makers.md)). Defaults to `python3`. |
 | `H2_IMAGEGEN_MODEL` | OpenAI Images model. Defaults to `gpt-image-1`. |
-| `H2_IMAGEGEN_CODEX_MODEL` | Codex model for the `codex` image source, passed as `--model` (for example `gpt-6.2-astra`). Unset uses Codex's default. |
+| `H2_IMAGEGEN_CODEX_MODEL` | Codex model for the `codex` image source, passed as `--model` (for example `gpt-6.2-astra`). The model chosen in Account > Codex (`codex.model`, saved in `<data>/studio/codex.json`) wins over it. Unset uses Codex's default. See [codex-link.md](../apps/studio/codex-link.md). |
+| `H2_CODEX` | The Codex program Studio runs (`codex.*`, the `codex` image source). Defaults to `codex` on `PATH`. |
 | `H2_IMAGEGEN_QUALITY` | OpenAI Images quality. Use `low`, `medium`, `high` or the default `auto`. |
 | `H2_FFMPEG` | Selects the local ffmpeg executable for movie conversion (`crates/formats/movies/src/install.rs`). |
 | `H2_LAB_JOB_ID`, `H2_LAB_JOB_NAME` | The lab passes its run ID (for example, `0007`) and job label to the game for its window title and memory reports. |

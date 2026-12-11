@@ -911,24 +911,25 @@ window: `h2 serve`, the Xbox app) answers `UNAVAILABLE`.
 | `stream` | over `tcp://` | a readback, a scale and a JPEG | `h2 agent picture` on a remote game |
 
 **Surface.** For a client on the same Mac. The game copies each
-presented frame on the GPU into one of a pair of RGBA8 IOSurfaces and
-answers with `path`, a 256-byte block under the cache directory's
+presented frame on the GPU into one of three RGBA8 IOSurfaces and
+answers with `path`, a 320-byte block under the cache directory's
 `pictures/` (mode 0600, `.surf`), that the two sides agree through
 (`agent_proto::picture_surface::SurfaceBlock`):
 
 | Field | Written by | What |
 |---|---|---|
-| the pair | game | the two surfaces' IOSurface ids, their size and a generation, under a sequence word; a new pair (generation + 1) when the frame's size changes |
+| the pair | game | the three surfaces' IOSurface ids, their size and a generation, under a sequence word; a new pair (generation + 1) when the frame's size changes |
 | a slot per surface | game | its sequence (odd while written), frame number, generation, tick, present, time, size |
 | newest | game | the newest frame and its slot in one word |
 | holds | client | a count per slot: the client holds the slot it shows until its GPU has finished sampling it |
 | acknowledgement, closed | client, game | as the ring's |
 
-The game claims the slot not holding the newest frame (else the other),
-marks it odd, then reads its hold; the client adds its hold, then reads
+The game claims a slot the client does not hold, one not holding the
+newest frame first (the unread newest is overwritten only when no other
+slot is free), marks it odd, then reads its hold; the client adds its hold, then reads
 the slot's sequence. One sees the other: the game never writes a slot
 the client holds, the client never takes a slot being written, and with
-both slots held the frame is skipped. A frame is published only after
+all three slots held the frame is skipped. A frame is published only after
 the GPU copy has completed, so a held, even slot is a whole frame.
 The surfaces are global IOSurfaces opened by id
 (`gfx::surface::SharedSurface::lookup`): Apple has deprecated global

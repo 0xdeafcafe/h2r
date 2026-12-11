@@ -288,9 +288,13 @@ properties, and the game's saved files in the command bar.
 ### Forge mode
 
 A mode of the World for the open scenario: the scenario is edited as a Forge
-map variant, with only what a variant can hold. A switch in the viewport
-strip's More list and in the strip while the mode is on, and `forge.mode
-{on}`. Code: `app/forge_mode.rs`, `ui/forge_variant.rs`, `ui/toolbar.rs`,
+map variant, with only what a variant can hold. **Content > Forge** turns it on for the open level and brings the variant forward
+(`Action::OpenForge`; the command bar's `menu:forge`), as does the switch in the
+viewport strip's More list (and in the strip while the mode is on), the switch
+in the variant's header, and `forge.mode {on}`. The variant's header also holds
+**Save** and **Open variant...**, a searchable picker over the variants of every
+map (`forge.variant.list`). The palette is **Browse Forge palette**, a searchable
+list: pick a row, then a surface. Code: `app/forge_mode.rs`, `ui/forge_variant.rs`, `ui/toolbar.rs`,
 `api/forge_variants.rs`.
 
 | | In Forge mode |

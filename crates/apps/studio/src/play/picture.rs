@@ -76,7 +76,7 @@ pub struct SurfacePair {
     pub generation: u64,
     pub size: (u32, u32),
     #[cfg(target_os = "macos")]
-    pub surfaces: [gfx::surface::SharedSurface; 2],
+    pub surfaces: [gfx::surface::SharedSurface; agent_proto::picture_surface::SURFACES],
 }
 
 /// A surface frame: slot `slot` of `pair`, held while it is shown.
@@ -150,6 +150,9 @@ pub struct Stats {
     /// Frames the game published that were never taken (the panel polled
     /// less often than the game published).
     pub dropped: u64,
+    /// Of [`Stats::dropped`], those in the last second: the World's line
+    /// shows this rate, not the count since the picture opened.
+    pub dropped_per_s: u64,
     /// Frames taken a second, over the last second.
     pub fps: f64,
     /// Time since the newest frame was taken (since the picture opened,
@@ -193,13 +196,16 @@ struct Surfaces {
     block: Arc<SurfaceBlock>,
     pair: Option<Arc<SurfacePair>>,
     held: Option<usize>,
+    /// Whether a GPU submission came while `held` was shown: only then
+    /// does Studio's GPU sample it, and only then must the slot wait for it.
+    drawn: bool,
     releasing: Vec<usize>,
     releasing_since: Option<Instant>,
 }
 
 impl Surfaces {
     fn new(block: SurfaceBlock) -> Surfaces {
-        Surfaces { block: Arc::new(block), pair: None, held: None, releasing: Vec::new(), releasing_since: None }
+        Surfaces { block: Arc::new(block), pair: None, held: None, drawn: false, releasing: Vec::new(), releasing_since: None }
     }
 
     /// The pair of `generation`, opened (once per generation).
@@ -216,11 +222,19 @@ impl Surfaces {
         Ok(Some(pair))
     }
 
-    /// The previously shown slot waits for the GPU; `slot` is shown.
+    /// The previously shown slot goes back to the game (at once when no
+    /// frame drew it, else once the GPU is done with it); `slot` is shown.
+    /// Studio holds at most two slots (the shown one, the one the GPU
+    /// finishes with) however many frames the game publishes between draws.
     fn show(&mut self, slot: usize, now: Instant) {
+        let was_drawn = std::mem::take(&mut self.drawn);
         if let Some(old) = self.held.replace(slot) {
-            self.releasing.push(old);
-            self.releasing_since.get_or_insert(now);
+            if was_drawn {
+                self.releasing.push(old);
+                self.releasing_since.get_or_insert(now);
+            } else {
+                self.block.release(old);
+            }
         }
     }
 
@@ -246,7 +260,7 @@ impl Drop for Surfaces {
 #[cfg(target_os = "macos")]
 fn open_pair(wire: agent_proto::picture_surface::Pair) -> Result<SurfacePair, String> {
     use gfx::surface::SharedSurface;
-    let surfaces = [SharedSurface::lookup(wire.ids[0])?, SharedSurface::lookup(wire.ids[1])?];
+    let surfaces = [SharedSurface::lookup(wire.ids[0])?, SharedSurface::lookup(wire.ids[1])?, SharedSurface::lookup(wire.ids[2])?];
     for s in &surfaces {
         if s.size() != wire.size {
             return Err(format!("shared surface {} is {:?}, the game said {:?}", s.id(), s.size(), wire.size));
@@ -283,6 +297,8 @@ pub struct Picture {
     dropped: u64,
     last_number: u64,
     arrivals: VecDeque<Instant>,
+    /// When frames were dropped, and how many: [`Stats::dropped_per_s`].
+    drops: VecDeque<(Instant, u64)>,
     /// When the picture opened, then when the newest frame was taken.
     since: Option<Instant>,
     /// Which picture this is: unique in the process, so a texture made from
@@ -327,6 +343,7 @@ impl Picture {
             dropped: 0,
             last_number: 0,
             arrivals: VecDeque::new(),
+            drops: VecDeque::new(),
             since: None,
             serial: NEXT_SERIAL.fetch_add(1, std::sync::atomic::Ordering::Relaxed),
             shown: None,
@@ -561,8 +578,13 @@ impl Picture {
         if number <= self.last_number {
             return false;
         }
-        if self.last_number > 0 {
-            self.dropped += number - self.last_number - 1;
+        if self.last_number > 0 && number > self.last_number + 1 {
+            let gap = number - self.last_number - 1;
+            self.dropped += gap;
+            self.drops.push_back((now, gap));
+        }
+        while self.drops.front().is_some_and(|(t, _)| now.saturating_duration_since(*t) > RATE_WINDOW) {
+            self.drops.pop_front();
         }
         self.last_number = number;
         self.taken += 1;
@@ -601,9 +623,6 @@ impl Picture {
         true
     }
 
-    /// Studio's frame that drew the picture is submitted: the surface
-    /// slots it no longer shows are released once `queue` has finished
-    /// the work submitted so far.
     /// Whether surface slots wait to go back to the game: their release
     /// runs in a GPU-done callback, which wgpu runs only when the device is
     /// polled. Polled every loop turn while this holds (`main.rs`), a slot
@@ -614,19 +633,29 @@ impl Picture {
         matches!(self.source, Some(Source::Surface(_)))
     }
 
+    /// Studio's frame that drew the picture is submitted: the surface
+    /// slots it no longer shows are released once `queue` has finished
+    /// the work submitted so far.
     pub fn after_submit(&mut self, queue: &wgpu::Queue) {
-        let Some(Source::Surface(surfaces)) = self.source.as_mut() else { return };
-        if surfaces.releasing.is_empty() {
-            return;
-        }
-        let slots = std::mem::take(&mut surfaces.releasing);
-        surfaces.releasing_since = None;
-        let block = Arc::clone(&surfaces.block);
+        let Some((block, slots)) = self.submitted() else { return };
         queue.on_submitted_work_done(move || {
             for slot in slots {
                 block.release(slot);
             }
         });
+    }
+
+    /// A GPU submission came: the shown slot is sampled by it from now on,
+    /// and the slots waiting for the GPU (with the block to release them
+    /// in) are handed over, if any.
+    fn submitted(&mut self) -> Option<(Arc<SurfaceBlock>, Vec<usize>)> {
+        let Some(Source::Surface(surfaces)) = self.source.as_mut() else { return None };
+        surfaces.drawn = surfaces.held.is_some();
+        if surfaces.releasing.is_empty() {
+            return None;
+        }
+        surfaces.releasing_since = None;
+        Some((Arc::clone(&surfaces.block), std::mem::take(&mut surfaces.releasing)))
     }
 
     /// Maps the ring or the surface block once the game has answered.
@@ -723,6 +752,12 @@ impl Picture {
             asked_fps,
             frames: self.taken,
             dropped: self.dropped,
+            dropped_per_s: self
+                .drops
+                .iter()
+                .filter(|(t, _)| now.saturating_duration_since(*t) <= RATE_WINDOW)
+                .map(|(_, n)| n)
+                .sum(),
             fps: recent as f64 / RATE_WINDOW.as_secs_f64(),
             age: self.since.map(|t| now.saturating_duration_since(t)),
             tick: self.frame.as_ref().and_then(|f| f.tick),
@@ -794,6 +829,21 @@ pub(crate) fn after_refusal(asked: Transport) -> Option<Transport> {
     (asked == Transport::Surface).then_some(Transport::Ring)
 }
 
+/// The refresh rate of the display Studio's window is on, in Hz (0:
+/// unknown).
+static DISPLAY_HZ: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+
+/// Studio's window is on a display of `hz`: a surface picture opened
+/// after this asks the game for no more frames a second.
+pub fn set_display_hz(hz: u32) {
+    DISPLAY_HZ.store(hz, std::sync::atomic::Ordering::Relaxed);
+}
+
+fn display_hz() -> Option<u32> {
+    let hz = DISPLAY_HZ.load(std::sync::atomic::Ordering::Relaxed);
+    (1..=wire::SURFACE_FPS).contains(&hz).then_some(hz)
+}
+
 /// The connection's thread: open the picture, then drain its events.
 fn run(endpoint: &Endpoint, shared: &Mutex<Shared>, first: Transport) -> Result<(), String> {
     let mut client = Client::connect_with_timeout(endpoint, Some(OPEN_TIMEOUT))
@@ -810,8 +860,12 @@ fn run(endpoint: &Endpoint, shared: &Mutex<Shared>, first: Transport) -> Result<
     }
     let mut asked = first;
     let opened = loop {
+        // A surface is copied no faster than the window's display shows
+        // it: frames beyond that are drawn for nobody and counted dropped.
+        let fps = (asked == Transport::Surface).then(display_hz).flatten();
         let params = OpenParams {
             transport: Some(asked),
+            fps,
             ..OpenParams::default()
         };
         let reply = client.call(

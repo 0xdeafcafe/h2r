@@ -47,7 +47,7 @@ impl Studio {
             // The level's Environment tool: time of day, sun, sky, atmosphere,
             // clouds, bake (docs/apps/studio/light-lens.md).
             LightLens => app.surface().is_map(),
-            NewMap | CommandBar | QuickOpen | Move | Rotate | Scale | Local | SnapGrid
+            NewMap | NewAsset | CommandBar | QuickOpen | Move | Rotate | Scale | Local | SnapGrid
             | SnapAngles | SlideGround | PauseEditing | GameAudio => true,
         }
     }
@@ -79,6 +79,7 @@ impl Studio {
         let (_, _, label, _) = item.info();
         let icon = match item {
             NewMap => Some(icon::PLUS),
+            NewAsset => Some(icon::IMAGE),
             OpenFolder => Some(icon::FOLDER),
             OpenSource | OpenPlaylist | ImportPng => Some(icon::FOLDER_OPEN),
             OpenPackage => Some(icon::PACKAGE_OPEN),
@@ -105,6 +106,7 @@ impl Studio {
                 self.new_map = Some((String::new(), starter_map::Kind::Multiplayer, "courtyard"));
                 self.new_map_built = false;
             }
+            NewAsset => app.new_asset.form.open = true,
             OpenSource => self.open_source_dialog(actions),
             OpenFolder => self.open_folder_dialog(actions),
             ExportMap => self.save_map_dialog(app, actions),

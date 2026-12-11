@@ -664,6 +664,7 @@ Reading and converting Halo 1 data:
 - [editor-guide-troubleshooting.md](apps/studio/guide/editor-guide-troubleshooting.md): editor guide, section 12: troubleshooting
 - [editor.md](apps/studio/editor.md): the editor for developers (`crates/apps/studio`, Dear ImGui + wgpu): window, the tools, Halo 1 maps and converting, the playlist format rules, code layout, scripted headless screenshots (`--do`, `--crop`, `--callout`), viewport gaps
 - [editor-scenario.md](apps/studio/editor-scenario.md): the editor for developers, Scenario: the Maps list, packages, Halo 1 maps, the Map Pack, what the viewport shows
+- [imports.md](apps/studio/imports.md): Content > Imports: Halo 1 and Halo 3 maps by conversion state (converted, converting, failed, stale), their gaps, errors and log, Convert, Convert again and Open; `imports.*`
 - [home.md](apps/studio/home.md): Studio Home: the Maps page's disc folder sections by game (`h2 ark`'s scan), Install and Update as a console job, opening a source's map
 - [loading.md](apps/studio/loading.md): the editor for developers, loading levels on a worker thread: progress, supersede and cancel, agent calls held until the level lands, the deferred start
 - [editor-play.md](apps/studio/editor-play.md): the editor for developers, play and pair, start mode and playlists
@@ -715,6 +716,8 @@ Reading and converting Halo 1 data:
 - [fonts.md](apps/studio/fonts.md): the Font editor: Halo 2's packed fonts (not tags), the glyph grid, brush, metrics, kerning, the sample as the game lays it out, TTF/OTF import, the italic slant for Halo 1's HUD, Save, `font.*`
 - [pixels.md](apps/studio/pixels.md): the Pixels bench of a bitmap tag: paint layers, strokes into the paired game, import, mips, resize and format, UV wires, Save as a `raw` patch
 - [asset-makers.md](apps/studio/asset-makers.md): Make one like this (a brief from an asset's measured traits, candidates beside the original, Keep) and Make with code (a generator script run in a sandbox, sliders from its params), `make.*`, Halo 1, 2 and 3 assets
+- [codex-link.md](apps/studio/codex-link.md): Account > Codex: installed, signed in and the account kind, the model saved in Studio's settings, Sign in and Sign out through the CLI, a test picture, Codex in `ai.providers`, `codex.*`
+- [new-asset.md](apps/studio/new-asset.md): New asset: pick a kind (texture, icon, decal, sprite), say what it shows, Codex makes it, preview, owner's Keep into a package, `asset.kinds`, `asset.new*`
 - [texture-editor.md](apps/studio/texture-editor.md): a bitmap tag's editor: zoom, pan, pixel grid, channel and mip views, the 3 x 3 tiled preview with its seams, the tools, the selection's move, copy and paste, adjustments with a live preview, the save cost, PNG drop, `bitmap.move`, `bitmap.adjust.preview`, `bitmap.save`
 - [Studio design standards](apps/studio/design-standards.md) for colours, control states, spacing and icons
 - [frame.md](apps/studio/frame.md): the Studio frame: Here, Chain, Bench; the node types and destinations, the chip, the chain's hops and back, the peek and the edit strip's level or every-map scope

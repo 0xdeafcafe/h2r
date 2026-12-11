@@ -140,8 +140,16 @@ Pick a result from the slot's history and compare it with the original
 before accepting. Accept uses the same undo step as a texture import.
 
 Studio uses OpenAI API credit when the macOS Keychain contains a generic
-password for service `openai`. Without that entry, sign in to the Codex
-CLI with `codex login`. See [Generating images](../agent-api/agent-api-media.md#generating-images)
+password for service `openai`. Without that entry, Codex makes the pictures:
+open the Account menu, find **Codex**, and press **Sign in** (it runs
+`codex login` and opens your browser). The same section shows whether Codex
+is installed, who is signed in, the model it uses and a **Test** button that
+makes one tiny picture ([Codex link](../codex-link.md)).
+
+To make a new picture asset, choose **File > New asset...** (or **New asset**
+in the command bar). Pick Texture, Icon, Decal or Sprite, say what it shows,
+press **Make it**, look at the preview and press **Keep** to put it in a
+package ([New asset](../new-asset.md)). See [Generating images](../agent-api/agent-api-media.md#generating-images)
 for the corresponding agent methods.
 
 ### Reviewing agent work

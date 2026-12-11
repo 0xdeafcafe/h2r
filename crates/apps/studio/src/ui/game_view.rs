@@ -43,8 +43,8 @@ struct Texture {
 struct SurfaceTextures {
     serial: u64,
     pair: std::sync::Arc<SurfacePair>,
-    ids: [ExternalTextureId; 2],
-    _textures: [wgpu::Texture; 2],
+    ids: [ExternalTextureId; 3],
+    _textures: [wgpu::Texture; 3],
 }
 
 /// The picture's UI-only state.
@@ -300,7 +300,7 @@ impl GameViewUi {
             };
             let views = textures.each_ref().map(|t| t.create_view(&Default::default()));
             let old = self.surface.take().map(|s| s.ids);
-            let mut ids = Vec::with_capacity(2);
+            let mut ids = Vec::with_capacity(3);
             for (i, view) in views.iter().enumerate() {
                 let id = match old {
                     Some(old) => gpu.renderer.update_external_texture(old[i], view).map(|()| old[i]),
@@ -317,7 +317,7 @@ impl GameViewUi {
             self.surface = Some(SurfaceTextures {
                 serial: picture.serial(),
                 pair: std::sync::Arc::clone(&surface.pair),
-                ids: [ids[0], ids[1]],
+                ids: [ids[0], ids[1], ids[2]],
                 _textures: textures,
             });
         }
@@ -329,16 +329,17 @@ impl GameViewUi {
 
 /// The pair's surfaces as textures Studio samples.
 #[cfg(target_os = "macos")]
-fn surface_textures(pair: &SurfacePair, device: &wgpu::Device) -> Result<[wgpu::Texture; 2], String> {
+fn surface_textures(pair: &SurfacePair, device: &wgpu::Device) -> Result<[wgpu::Texture; 3], String> {
     let usage = wgpu::TextureUsages::TEXTURE_BINDING;
     Ok([
         pair.surfaces[0].texture(device, "game picture surface 0", usage)?,
         pair.surfaces[1].texture(device, "game picture surface 1", usage)?,
+        pair.surfaces[2].texture(device, "game picture surface 2", usage)?,
     ])
 }
 
 #[cfg(not(target_os = "macos"))]
-fn surface_textures(_: &SurfacePair, _: &wgpu::Device) -> Result<[wgpu::Texture; 2], String> {
+fn surface_textures(_: &SurfacePair, _: &wgpu::Device) -> Result<[wgpu::Texture; 3], String> {
     Err("shared surfaces are macOS only".into())
 }
 
@@ -571,10 +572,12 @@ pub fn line(stats: &Stats, still: bool) -> String {
         State::Closed => "the game closed its picture".to_owned(),
         State::Failed(why) => why.clone(),
         State::Connecting => "opening the picture".to_owned(),
+        // Dropped in the last second, and only when some were: the count
+        // since the picture opened only ever grows.
         State::Open => format!(
-            "{size}{:.0} fps · {} dropped{}",
+            "{size}{:.0} fps{}{}",
             stats.fps,
-            stats.dropped,
+            if stats.dropped_per_s > 0 { format!(" · {} dropped/s", stats.dropped_per_s) } else { String::new() },
             stats
                 .tick
                 .map_or_else(String::new, |t| format!(" · tick {t}")),

@@ -103,6 +103,18 @@ pub mod method {
     /// Install one of them as a console job (`install-content`).
     pub const CONTENT_INSTALL: &str = "content.install";
 
+    /// The Imports view: Halo 1 and Halo 3 maps, their conversion state,
+    /// gaps and log (docs/apps/studio/imports.md).
+    pub const IMPORTS_LIST: &str = "imports.list";
+    pub const IMPORTS_LOG: &str = "imports.log";
+    pub const IMPORTS_CONVERT: &str = "imports.convert";
+    pub const IMPORTS_OPEN: &str = "imports.open";
+    pub const IMPORTS_VIEW: &str = "imports.view";
+
+    /// Each BSP's lightmap on disk, the bake's state and the World's
+    /// lighting views in one answer (docs/apps/studio/light-lens.md, "Lightmaps").
+    pub const LIGHTING_LIGHTMAPS: &str = "lighting.lightmaps";
+
     pub const DOC_LIST: &str = "doc.list";
     pub const DOC_OPEN: &str = "doc.open";
     pub const DOC_SAVE: &str = "doc.save";
@@ -517,12 +529,18 @@ pub mod method {
     pub const SIEGE_PLAN: &str = "siege.plan";
     pub const SIEGE_SET: &str = "siege.set";
     pub const SIEGE_SAVE: &str = "siege.save";
+    pub const VARIANTS_LIST: &str = "variants.list";
+    pub const VARIANTS_OPEN: &str = "variants.open";
+    pub const VARIANTS_SET: &str = "variants.set";
+    pub const VARIANTS_SAVE: &str = "variants.save";
+    pub const VARIANTS_USE: &str = "variants.use";
     pub const MAP_NEW: &str = "map.new";
     /// The data directory's Custom Maps packages: the map packages Studio
     /// made (`[package] tool = "studio"`). The game's `maps.list` lists
     /// them under Custom Maps with the tag store's community Halo 1
     /// levels, which are store levels, not packages, and not listed here.
     pub const MAPS_CUSTOM: &str = "maps.custom";
+    pub const MAP_TEMPLATES: &str = "map.templates";
     pub const HISTORY_NEW: &str = "history.new";
     pub const HISTORY_START: &str = "history.start";
     pub const HISTORY_OPEN: &str = "history.open";
@@ -551,6 +569,7 @@ pub mod method {
     pub const COMMAND_RUN: &str = "command.run";
     pub const SHELL_PANEL: &str = "shell.panel";
     pub const SHELL_MENU: &str = "shell.menu";
+    pub const SHELL_MENUS: &str = "shell.menus";
     pub const AI_ASK: &str = "ai.ask";
     pub const UI_PALETTE: &str = "ui.palette";
     pub const UI_SCREENS: &str = "ui.screens";
