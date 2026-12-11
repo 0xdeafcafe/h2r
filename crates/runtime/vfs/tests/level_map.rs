@@ -301,3 +301,36 @@ fn level_map_a_failed_build_refuses_the_open() {
     assert!(r.backend.map_changed(PATH));
     assert_eq!(r.read(LEN), r.disc);
 }
+
+/// A scan over every level (the lighting rebuild's) keeps no image it has
+/// closed past the newest two used; an open one stays, and a dropped one
+/// serves its bytes again at its next open.
+#[test]
+fn level_map_drops_closed_images_past_the_newest_two() {
+    let mut r = rig();
+    r.active.set("halo1");
+    let levels = ["l0", "l1", "l2", "l3"];
+    let mut data = Vec::new();
+    for (i, l) in levels.iter().enumerate() {
+        let built = bytes(10 + i as u8, LEN);
+        let img = image(&r.dir.0, &r.dir.0, &format!("id{i}"), &built);
+        r.give(l, "halo1", Ok(Some(img)));
+        data.push(built);
+    }
+    let path = |l: &str| format!("maps\\{l}.map");
+    // l0 stays open through the scan.
+    r.backend.opened(&path("l0"));
+    for l in &levels[1..] {
+        r.backend.opened(&path(l));
+        assert_eq!(r.backend.stat(&path(l)).unwrap().end_of_file, LEN as u64);
+        r.backend.closed(&path(l));
+    }
+    assert_eq!(r.backend.level_of("l0"), Some("id0"), "an open image is kept");
+    assert_eq!(r.backend.level_of("l1"), None, "the oldest closed image is dropped");
+    assert_eq!(r.backend.level_of("l2"), Some("id2"));
+    assert_eq!(r.backend.level_of("l3"), Some("id3"));
+    r.backend.opened(&path("l1"));
+    let mut buf = vec![0u8; LEN];
+    assert_eq!(r.backend.read_at(&path("l1"), 0, &mut buf).unwrap(), LEN);
+    assert_eq!(buf, data[1], "a dropped level loads again");
+}

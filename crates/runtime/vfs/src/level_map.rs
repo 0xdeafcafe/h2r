@@ -346,7 +346,15 @@ pub struct LevelMapBackend<B> {
     paths: Option<LevelPaths>,
     /// By lower-case level name (no extension).
     held: HashMap<String, Held>,
+    /// Levels by last use, newest last: an image no handle holds is dropped
+    /// past the newest [`IDLE_IMAGES`] ([`Self::trim`]).
+    used: Vec<String>,
 }
+
+/// Images kept with no handle open: a scan over every level (the lighting
+/// rebuild's) opens each in turn, and a held image keeps its whole skeleton
+/// in memory (about 200 MB for a Halo 2 campaign level rebuilt for a mix).
+const IDLE_IMAGES: usize = 2;
 
 impl<B: Backend> LevelMapBackend<B> {
     /// Serve the levels of the store at `root` over `inner`, each under the
@@ -364,6 +372,7 @@ impl<B: Backend> LevelMapBackend<B> {
             active,
             paths: None,
             held: HashMap::new(),
+            used: Vec::new(),
         }
     }
 
@@ -442,7 +451,33 @@ impl<B: Backend> LevelMapBackend<B> {
             let held = self.load(&key);
             self.held.insert(key.clone(), held);
         }
+        if self.used.last() != Some(&key) {
+            self.used.retain(|k| *k != key);
+            self.used.push(key.clone());
+            self.trim();
+        }
         Some(key)
+    }
+
+    /// Drops the images no handle holds, past the newest [`IDLE_IMAGES`]
+    /// used; a dropped level is loaded again at its next use.
+    fn trim(&mut self) {
+        let mut idle = 0;
+        let mut drop = Vec::new();
+        for key in self.used.iter().rev() {
+            let Some(h) = self.held.get(key) else { continue };
+            if h.opens > 0 || !matches!(h.loaded, Loaded::Image(_)) {
+                continue;
+            }
+            idle += 1;
+            if idle > IDLE_IMAGES {
+                drop.push(key.clone());
+            }
+        }
+        for key in drop {
+            self.held.remove(&key);
+            self.used.retain(|k| *k != key);
+        }
     }
 
     /// The pair the level would be served under now.
