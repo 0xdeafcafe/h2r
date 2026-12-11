@@ -43,6 +43,7 @@
 //! | `0x390` | the detail bump map ([`DetailBump`], flag bit 0): its transform (4 `f32`), its key (`u64`), 8 zero bytes |
 //! | `0x3b0` | parallax ([`Parallax`], flag bit 1): the height map's transform (4 `f32`), its key (`u64`), `height_scale` (`f32`), `u32` mode (1 `simple`, 2 `interpolated`) |
 //! | `0x550` | a terrain's environment map ([`TerrainEnv`], extras bit 2): the cube's key (`u64`), `env_tint_color` (3 `f32`), then each layer's `environment_specular_contribution`, `fresnel_curve_steepness` and `specular_tint` (5 `f32` each, 4 layers) |
+//! | `0x5b8` | foliage sway (extras bit 3): `animation_amplitude_horizontal` (`f32`), the wind's amplitude in world units |
 //! | `0x3d0` | the self-illumination colours' functions ([`Halo3Shader::colour_fns`]): 3 x `0x80` bytes, each [`ColourFn`]: `u32` flags (bit 0 present, bit 1 periodic, bit 2 transition, bits 8 to 15 the wave, bits 16 to 23 the colour count, bits 24 to 31 the input), `period`, `frequency`, `phase`, `from`, `to` (5 `f32`), 3 colours of 3 `f32`, `u32` piece count, 3 pieces of 3 `f32` (end, slope, intercept) |
 //!
 //! Everything little-endian.
@@ -94,6 +95,8 @@ const COLOUR_FNS: usize = 0x3d0;
 const COLOUR_FN_SIZE: usize = 0x80;
 /// A terrain's environment map.
 const TERRAIN_ENV: usize = 0x550;
+/// A foliage material's `animation_amplitude_horizontal` (extras bit 3).
+const SWAY: usize = 0x5b8;
 
 /// The atmosphere a material draws under, as Halo 3's vertex stage takes
 /// it: `v_atmosphere_constant_0..5` (`c233`..`c238`) then
@@ -151,6 +154,12 @@ pub enum FrameInput {
     /// `ammo`: magazine 0's rounds over its loaded maximum (a meter's
     /// value).
     Ammo = 5,
+    /// `body_vitality`: the object's body vitality, 0 to 1. A colour
+    /// function's input only ([`FrameInput::of_colour_name`]).
+    BodyVitality = 6,
+    /// `shield_vitality`: the object's shield vitality, 0 to 1. A colour
+    /// function's input only.
+    ShieldVitality = 7,
 }
 
 impl FrameInput {
@@ -163,6 +172,16 @@ impl FrameInput {
             "heat" => Some(Self::Heat),
             "ammo" => Some(Self::Ammo),
             _ => None,
+        }
+    }
+
+    /// The input of a colour function's `input_name`: a frame input, or
+    /// one of the object's vitalities (which no map frame follows).
+    pub fn of_colour_name(name: &str) -> Option<Self> {
+        match name {
+            "body_vitality" => Some(Self::BodyVitality),
+            "shield_vitality" => Some(Self::ShieldVitality),
+            _ => Self::of_name(name),
         }
     }
 
@@ -179,6 +198,8 @@ impl FrameInput {
             3 => Some(Self::Compass),
             4 => Some(Self::Heat),
             5 => Some(Self::Ammo),
+            6 => Some(Self::BodyVitality),
+            7 => Some(Self::ShieldVitality),
             _ => None,
         }
     }
@@ -343,6 +364,10 @@ pub enum Glow {
     /// (`meter_value`) reaches the alpha, `colors[0]` `meter_color_off`
     /// elsewhere. The Covenant weapons' holographic panels.
     Meter = 5,
+    /// `self_illumination=from_diffuse`: the albedo entry point's colour
+    /// (base times detail times `albedo_color`) times `self_illum_color`
+    /// and `self_illum_intensity`; it reads no map of its own.
+    FromDiffuse = 6,
 }
 
 impl Glow {
@@ -354,6 +379,7 @@ impl Glow {
             3 => Some(Glow::Multilayer),
             4 => Some(Glow::MapAlpha),
             5 => Some(Glow::Meter),
+            6 => Some(Glow::FromDiffuse),
             _ => None,
         }
     }
@@ -691,6 +717,10 @@ pub struct Halo3Shader {
     pub parallax: Option<Parallax>,
     /// A terrain's environment map.
     pub env: Option<TerrainEnv>,
+    /// A foliage material's wind sway: its `animation_amplitude_horizontal`
+    /// (world units); the vertex stage moves each vertex by it
+    /// (docs/games/h3/materials.md, "Foliage").
+    pub sway: Option<f32>,
     /// The self-illumination's colours that move with time: `color`,
     /// `colors[0]` and `colors[1]` of [`SelfIllum`], in that order; `None`
     /// holds the colour still.
@@ -726,6 +756,7 @@ impl Default for Halo3Shader {
             detail_bump: None,
             parallax: None,
             env: None,
+            sway: None,
             colour_fns: [None; 3],
         }
     }
@@ -826,6 +857,7 @@ impl Halo3Shader {
                 tint: std::array::from_fn(|k| f32_at(b, TERRAIN_ENV + 8 + 4 * k)),
                 layers: std::array::from_fn(|l| std::array::from_fn(|k| f32_at(b, TERRAIN_ENV + 0x14 + 0x14 * l + 4 * k))),
             }),
+            sway: (extras & 8 != 0).then(|| f32_at(b, SWAY)),
             colour_fns: std::array::from_fn(|k| ColourFn::get(&b[COLOUR_FNS + COLOUR_FN_SIZE * k..COLOUR_FNS + COLOUR_FN_SIZE * (k + 1)])),
         })
     }
@@ -969,6 +1001,10 @@ impl Halo3Shader {
             for (l, row) in e.layers.iter().enumerate() {
                 floats(&mut b, TERRAIN_ENV + 0x14 + 0x14 * l, row);
             }
+        }
+        if let Some(a) = self.sway {
+            extras |= 8;
+            b[SWAY..SWAY + 4].copy_from_slice(&a.to_le_bytes());
         }
         b[EXTRAS..EXTRAS + 4].copy_from_slice(&extras.to_le_bytes());
         for (k, f) in self.colour_fns.iter().enumerate() {
@@ -1131,18 +1167,28 @@ mod tests {
         let back = Halo3Shader::parse(&plasma.to_bytes()).unwrap();
         assert_eq!(back, plasma);
         assert_eq!(back.map_keys().collect::<Vec<_>>(), [40, 41, 42, 51, 52]);
-        for (glow, raw) in [(Glow::Map, 0), (Glow::Plasma, 1), (Glow::ThreeChannel, 2), (Glow::Multilayer, 3), (Glow::MapAlpha, 4), (Glow::Meter, 5)] {
+        for (glow, raw) in [(Glow::Map, 0), (Glow::Plasma, 1), (Glow::ThreeChannel, 2), (Glow::Multilayer, 3), (Glow::MapAlpha, 4), (Glow::Meter, 5), (Glow::FromDiffuse, 6)] {
             assert_eq!(Glow::from_raw(raw), Some(glow));
             let s = Halo3Shader { self_illum: Some(SelfIllum { glow, ..Default::default() }), ..Default::default() };
             assert_eq!(Halo3Shader::parse(&s.to_bytes()).unwrap().self_illum.unwrap().glow, glow);
         }
-        assert_eq!(Glow::from_raw(6), None);
-        // A glow outside the six is refused.
+        assert_eq!(Glow::from_raw(7), None);
+        // A glow outside the seven is refused.
         let mut bad = plasma.to_bytes();
         bad[GLOW] = 9;
         assert_eq!(Halo3Shader::parse(&bad), None);
         let plain = Halo3Shader::parse(&Halo3Shader::default().to_bytes()).unwrap();
         assert_eq!((plain.alpha_multiply, plain.alpha_multiply_transform), (None, [1.0, 1.0, 0.0, 0.0]));
+    }
+
+    /// A foliage material's sway amplitude (`0x5b8`) reads back; none stays none.
+    #[test]
+    fn a_foliage_sway_reads_back() {
+        let s = Halo3Shader { sway: Some(0.04), ..Default::default() };
+        let b = s.to_bytes();
+        assert_eq!(f32::from_le_bytes(b[0x5b8..0x5bc].try_into().unwrap()), 0.04);
+        assert_eq!(Halo3Shader::parse(&b), Some(s));
+        assert_eq!(Halo3Shader::parse(&Halo3Shader::default().to_bytes()).unwrap().sway, None);
     }
 
     /// The assault rifle's counter digit: the self-illumination map's
@@ -1164,7 +1210,13 @@ mod tests {
         assert_eq!(FrameInput::of_name("ammo"), Some(FrameInput::Ammo));
         assert_eq!(FrameInput::of_name("compass"), Some(FrameInput::Compass));
         assert_eq!(FrameInput::of_name("shield"), None);
-        for raw in 1..=5u16 {
+        // The vitalities are colour function inputs, not frame inputs.
+        assert_eq!(FrameInput::of_name("shield_vitality"), None);
+        assert_eq!(FrameInput::of_colour_name("shield_vitality"), Some(FrameInput::ShieldVitality));
+        assert_eq!(FrameInput::of_colour_name("body_vitality"), Some(FrameInput::BodyVitality));
+        assert_eq!(FrameInput::of_colour_name("heat"), Some(FrameInput::Heat));
+        assert_eq!(FrameInput::of_colour_name("random_glow"), None);
+        for raw in 1..=7u16 {
             assert_eq!(FrameInput::from_raw(raw).map(|i| i as u16), Some(raw));
         }
         // Image 0 keeps the map's key; the others are their own.

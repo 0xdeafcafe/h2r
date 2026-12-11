@@ -204,6 +204,34 @@ h2 studio image.apply '{"id":3}'
 h2 studio doc.save '{"doc":"bitmaps"}'
 ```
 
+## Codex and New picture
+
+`codex.*` ([codex-link.md](../codex-link.md); `src/api/codex.rs`) is Studio's link to the user's Codex account, the default image source. `asset.*` ([new-asset.md](../new-asset.md); `src/api/new_asset.rs`) makes a picture with it: pick a kind, say what it shows, preview, keep. Studio asks the CLI who is signed in and never reads Codex's credentials.
+
+| Method | Does |
+|---|---|
+| `codex.status {refresh?}` | `{installed, version, signed_in, ready, account:{kind,label}, model:{chosen,from,suggested}, signing_in, fix, image_source, test}`. `fix` says what to do when Codex cannot draw. A read under a minute old is reused unless `refresh` |
+| `codex.model {model?}` | Saves the model in `<data>/studio/codex.json` (over `H2_IMAGEGEN_CODEX_MODEL`); `""` is Codex's default; without `model` it reads. Answers `codex.status` |
+| `codex.sign_in {cancel?}` | Owner's. Runs `codex login` (the CLI opens the browser). `codex.missing` when not installed, `codex.busy` when one is open |
+| `codex.sign_out {}` | Owner's. Runs `codex logout`. Answers `codex.status` |
+| `codex.test {}` | One 64 x 64 picture through the image source in use. Answers `{id}`; `codex.status.test` and `image.result` have the outcome. Refused with `codex.missing` or `codex.signed_out` and the fix before a job |
+| `asset.kinds {}` | The kinds (`texture`, `icon`, `decal`, `sprite`) with size, background and tag folder; `not_made` (a model); the image source; whether Codex can draw (`codex`); the local `packages` and the edit `target` |
+| `asset.new {kind, prompt, name?, package?, size?, brief?}` | Starts the picture. Answers the asset: `{id, state, kind, name, tag, package, source, ...}`. Refused with the Codex fix when Codex is missing or signed out |
+| `asset.new.result {id?}` | State; once made `path` and `size`; a failure's `error`, `why` and `fix`; `kept` |
+| `asset.new.open {kind?, prompt?, name?, package?, scale?, brief?}` | Shows the New picture window with those fields set (`scale` small, normal or large: half, as is or double the kind's size; `brief` a `reference.brief` sha256 or null). Answers the fields |
+| `asset.new.close {}` | Closes the window; a picture being made goes on |
+| `asset.new.keep {id?, package?, tag?}` | Owner's. `import.bitmap` of the picture into the package (default the edit target) as `<folder>\<name>`, with `<name>.provenance.json` beside it |
+
+`ai.providers` always lists `codex` (kinds `image`, cloud) with a `state` row equal to `codex.status`; `ai.generate {provider:"codex"}` makes a picture through it, at no dollar cost.
+
+```sh
+h2 studio codex.status '{"refresh":true}'
+h2 studio codex.model '{"model":"gpt-6.2-astra"}'
+h2 studio asset.new '{"kind":"icon","prompt":"a round blue badge"}'
+h2 studio asset.new.result
+h2 studio asset.new.keep '{"package":"mine"}'
+```
+
 ## Asset makers
 
 `make.*` ([asset-makers.md](../asset-makers.md); `src/api/asset_maker.rs`) makes new assets like existing ones. Halo 1, Halo 2 and Halo 3 bitmaps of the open map work; the style source is stated in each answer's `source` (`cards` for Halo 2's approved image cards, `traits` for the measured traits alone).

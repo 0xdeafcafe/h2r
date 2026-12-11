@@ -220,6 +220,15 @@ pub fn self_illumination(s: &PixelSelfIllum, albedo: [f32; 3], alt_exposure: f32
     std::array::from_fn(|c| map[c] * detail[c] * s.color[c] * s.intensity * alt_exposure)
 }
 
+/// `self_illumination=from_diffuse`'s colour, linear, before the exposure:
+/// the albedo entry point's colour times `self_illum_color` times
+/// `self_illum_intensity` times `g_alt_exposure.x` (static_per_pixel of the
+/// Chill sun ring: `mul r0.xyz, r0, c100`, `c235.x`, `c12.x` after the
+/// albedo's `mul c98`). It reads no map of its own.
+pub fn from_diffuse(albedo: [f32; 3], color: [f32; 3], intensity: f32, alt_exposure: f32) -> [f32; 3] {
+    std::array::from_fn(|c| albedo[c] * color[c] * intensity * alt_exposure)
+}
+
 /// `x^y` as the microcode takes it, `exp2(y log2 |x|)` (`log`, `mul`,
 /// `exp`): 0 at 0.
 fn pow_abs(x: f32, y: f32) -> f32 {
@@ -521,6 +530,22 @@ pub fn probe_irradiance(sh: [[f32; 4]; 4], n: [f32; 3]) -> [f32; 3] {
         let band1 = -n[0] * sh[3][k] - n[1] * sh[1][k] + n[2] * sh[2][k];
         0.886_227 * sh[0][k] + 1.023_328 * band1 + 0.3125 * p2 * dom[k]
     })
+}
+
+/// Foliage's wind sway (`standard.wgsl`'s `h3_sway`, docs/games/h3/materials.md,
+/// "Foliage"): the offset in world units added to a vertex of uv `uv` at
+/// `clock` (`g_tree_animation_coeff`) with `amplitude`
+/// (`animation_amplitude_horizontal`). The integer parts of the uv are the
+/// tree's per-vertex phase, the fraction of u its weight.
+pub fn sway_offset(uv: [f32; 2], clock: f32, amplitude: f32) -> [f32; 3] {
+    let wave = |x: f32| (std::f32::consts::PI * (0.5 - 2.0 * ((x - x.floor()) - 0.5).abs())).sin();
+    let frac = |x: f32| x - x.floor();
+    let (fx, fy) = (uv[0].floor(), uv[1].floor());
+    let s = 7.0 * fy + fx + 3.0;
+    let wave_z = wave(0.895_015 * s + clock);
+    let wave_xy = wave(1.886_79 * (fx + 3.0) + clock);
+    let weight = frac(uv[0]) * amplitude;
+    [(frac(1.375_52 * s) - 0.5) * wave_xy * weight, (frac(2.695_42 * s) - 0.5) * wave_xy * weight, 0.3 * wave_z * weight]
 }
 
 /// `vertex_color_lighting` (an object part with a colour stream, the
@@ -853,6 +878,13 @@ mod atmosphere_tests {
         assert_eq!(self_illumination(&plain, albedo, 1.0), [1.0, 1.0, 1.0], "simple ignores the albedo");
     }
 
+    /// from_diffuse: the albedo times the colour, the intensity and the
+    /// alt exposure, whatever the maps hold.
+    #[test]
+    fn from_diffuse_glows_the_albedo() {
+        assert_eq!(from_diffuse([0.25, 0.5, 1.0], [1.0, 0.5, 0.0], 2.0, 0.5), [0.25, 0.25, 0.0]);
+    }
+
     /// The three self-illumination options with maths of their own, at
     /// hand-worked points (docs/tools/h3/notes/2026-12-06-self-illumination-
     /// families-evidence.md).
@@ -883,6 +915,26 @@ mod atmosphere_tests {
         // Contrast squares the mean; no darkening is the plain mean.
         let g = multilayer(&[[0.5; 3]; 4], 1.0, 2.0, [1.0; 3], 1.0, 1.0);
         assert!(close(g, [0.25; 3]), "{g:?}");
+    }
+
+    /// The foliage sway of a vertex at u 0.5, the first phase, clock 0
+    /// (worked by hand from the microcode's constants), no weight at the
+    /// trunk (u a whole number), none without amplitude, and bounded.
+    #[test]
+    fn the_foliage_sway_follows_the_vertex_shaders_formula() {
+        let o = sway_offset([0.5, 0.0], 0.0, 1.0);
+        for (got, want) in o.iter().zip([-0.0997, -0.1104, 0.0595]) {
+            assert!((got - want).abs() < 1e-3, "{o:?}");
+        }
+        assert_eq!(sway_offset([2.0, 1.0], 0.7, 1.0), [0.0; 3], "the fraction of u weighs it");
+        assert_eq!(sway_offset([0.5, 0.0], 0.7, 0.0), [0.0; 3]);
+        assert_eq!(sway_offset([0.5, 0.0], 0.0, 0.04), o.map(|v| v * 0.04));
+        for k in 0..64 {
+            let o = sway_offset([k as f32 * 0.37, (k % 5) as f32 + 0.25], k as f32 * 0.13, 1.0);
+            assert!(o[0].abs() <= 0.5 && o[1].abs() <= 0.5 && o[2].abs() <= 0.3, "{o:?}");
+        }
+        // It moves with the clock.
+        assert_ne!(sway_offset([0.5, 0.0], 0.0, 1.0), sway_offset([0.5, 0.0], 0.2, 1.0));
     }
 
     #[test]

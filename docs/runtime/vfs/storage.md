@@ -58,6 +58,32 @@ What lives where:
 A UWP host has none of these: it passes its package's LocalFolder to
 `Config::new`.
 
+### Tidying
+
+The game, Studio and the lab host keep what they leave in these
+directories to a bound (`host_dirs::tidy`,
+`crates/formats/host-dirs/src/tidy.rs`). `h2` (every command but `agent`
+and `complete`) and `h2-editor` call `tidy::run_due` at start; the lab host
+calls it before each job, with its `--data` root. It sweeps on a
+background thread, at most every six hours (the stamp `.tidy-stamp` in the
+cache dir), and skips anything it cannot remove. **Code**
+
+| Where | Goes when |
+| --- | --- |
+| Cache: `frames/`, `captures/`, `scenes/`, `pictures/`, `traces/`, `follow/`, `sim-parity/`, `snapshots/`, `inputs/`, `bots/`, `coverage/`, `vr-recordings/`, `a247/`, `studio/cards/`, loose files | not written for 3 days |
+| Cache: every other dir (`collision/`, `film-map-digests/`, `studio/imagegen/`, ...) | not written for 14 days |
+| Cache: `bin/`, `cargo-slots/`, `graph/`, `jobpool/`, `lab/`, `linux-sysroot/`, `test-ledger/` | never |
+| Cache: a `*.sock` nobody listens on | 10 minutes old |
+| Each data root (`data/`, `data-vr/`, `H2_DATA`): `films/auto-*` | beyond the newest 20 |
+| `lightmaps/<bsp>/<state hash>.*` | beyond the newest 2 states and 7 days old |
+| `packages/cache/` | not used for 14 days (a hit refreshes the entry) |
+| `logs/` | 14 days old |
+| `*.tmp` outside `tags/` | 1 day old |
+
+Saves, settings, screenshots, named films, the asset store and converted
+maps are never swept. Each rule has a test (`host_dirs` tests,
+`tidy::tests`). **Test**
+
 ## Namespace and default drives
 
 An Xbox file name is an object-manager name. `\??\D:` is a symbolic link,

@@ -194,13 +194,14 @@ impl Rung {
 pub struct Subject {
     pub object: TagKey,
     pub role: String,
-    /// Its kind in the catalogue (`unit`, `weapon`).
+    /// Its kind in the catalogue (`unit`, `weapon`, `vehicle`).
     pub kind: &'static str,
 }
 
 /// The objects of `target` the ladder runs for: the player units (the
 /// Elite in a multiplayer build only, as it is only placed there) and
-/// each weapon role's tag and precision tag. An object in two roles is
+/// each weapon role's tag and precision tag, and each vehicle role's tag,
+/// precision tag and `also` tags. An object in two roles is
 /// listed once, by its first.
 pub fn subjects(target: &Sandbox, multiplayer: bool) -> Vec<Subject> {
     let mut out: Vec<Subject> = Vec::new();
@@ -228,6 +229,19 @@ pub fn subjects(target: &Sandbox, multiplayer: bool) -> Vec<Subject> {
         {
             for k in std::iter::once(&p.key).chain(&p.precision) {
                 add(k, name, "weapon");
+            }
+        }
+    }
+    let vehi = map::FourCC(*b"vehi");
+    for (name, row) in &target.roles {
+        if !name.starts_with("vehicle.") {
+            continue;
+        }
+        if let Row::Tag(p) = row
+            && p.key.group == vehi
+        {
+            for k in std::iter::once(&p.key).chain(&p.precision).chain(&p.also) {
+                add(k, name, "vehicle");
             }
         }
     }
@@ -346,6 +360,12 @@ pub fn climb(set: &Resolved, x: &Sandbox, subject: &Subject, facet: &Facet) -> R
         && usable(k)
     {
         return Ok(step(Rung::Donor, Some(k)));
+    }
+    // A vehicle with no counterpart under the axis's sandbox (a Halo 3
+    // vehicle Halo 2 has no role for) keeps its own prompts: a gap there is
+    // a missing prompt, not a build that cannot be made.
+    if subject.kind == "vehicle" {
+        return Ok(step(Rung::Absent, None));
     }
     Err(Gap {
         object: subject.object.clone(),

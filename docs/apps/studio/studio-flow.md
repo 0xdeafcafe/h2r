@@ -288,19 +288,29 @@ properties, and the game's saved files in the command bar.
 ### Forge mode
 
 A mode of the World for the open scenario: the scenario is edited as a Forge
-map variant, with only what a variant can hold. A switch in the viewport
-strip's More list and in the strip while the mode is on, and `forge.mode
-{on}`. Code: `app/forge_mode.rs`, `ui/forge_variant.rs`, `ui/toolbar.rs`,
+map variant, with only what a variant can hold. **Content > Forge** turns it on for the open level and brings the variant forward
+(`Action::OpenForge`; the command bar's `menu:forge`), as does the switch in the
+viewport strip's More list (and in the strip while the mode is on), the switch
+in the variant's header, and `forge.mode {on}`. The Forge document is one column
+that fits the Inspector: the header (the variant's name, **Save**, **Open
+variant...**, **Export...** and the mode switch), a folded **Budget** with a bar
+for each category in use, the palette inline (a search, the categories as chips,
+and a short list of rows: pick a row, then a surface), and the variant's things as rows.
+**Open variant...** is a searchable dialog of the variants of every map,
+grouped by map (`forge.variant.list`, `forge.variant.picker`). The selected
+thing's fields are typed controls: a switch, a number, a row of numbers, a
+text box for a text. Turning the mode off closes the tab when the variant has
+no edits. Code: `app/forge_mode.rs`, `ui/forge_variant.rs`, `ui/toolbar.rs`,
 `api/forge_variants.rs`.
 
 | | In Forge mode |
 |---|---|
 | Offered | the palette's items, spawns and goals placed; the map's own placements moved and turned with the gizmo; the fields and properties the variant writes; the budget readout |
-| Not offered | BSP and geometry, block-out, lighting, tag fields, scripts, AI and encounters, trigger volumes, scale, and adding or deleting the map's own placements. Each tool is disabled with a one-line reason (its hover and the Forge panel's list), each action and API call is refused with `Forge mode: <reason>` |
+| Not offered | BSP and geometry, block-out, lighting, tag fields, scripts, AI and encounters, trigger volumes, scale, and adding or deleting the map's own placements. Each tool is disabled with a one-line reason (its hover; `forge.budget` lists them), each action and API call is refused with `Forge mode: <reason>` |
 | Edits go to | the map variant document (`Doc::Forge`, "Forge variants and items"): the open variant of this map, else a new one named `Forge <map>` over the map file's hash |
 | Undo, Redo, Save | act on the variant: `Action::Undo` and `Redo` run `UndoDoc(Doc::Forge)` and `RedoDoc(Doc::Forge)`, `Action::Save` runs `Forge(ForgeAction::Save)` (the `map-variant` item of the edit target, FL18) |
-| Export | `ForgeAction::Export(path)`, the Forge panel's **Export...**, `forge.export {path}`: the variant file, written after `check_variant` and read back with `forge_doc` |
-| Off | the scenario is as it was; the variant stays open as a document, with its unsaved edits |
+| Export | `ForgeAction::Export(path)`, the header's **Export...**, `forge.export {path}`: the variant file, written after `check_variant` and read back with `forge_doc` |
+| Off | the scenario is as it was; the variant's tab closes, unless it has unsaved edits, which keep it open as a document |
 
 The mode refuses to start with Block-out on, with no scenario open, or
 while another map's variant has unsaved edits.

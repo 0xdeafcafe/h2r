@@ -132,11 +132,18 @@ pub trait ImageSource: Send + Sync {
 
 /// An explicit source takes precedence over Keychain discovery.
 pub fn source_from_env() -> Arc<dyn ImageSource> {
+    source_with(|| Arc::new(codex::CodexCli::default()))
+}
+
+/// [`source_from_env`] with `codex` as the Codex source: Studio passes the
+/// one that follows the account link's saved model
+/// ([`crate::codex_link::Linked`]).
+pub fn source_with(codex: impl FnOnce() -> Arc<dyn ImageSource>) -> Arc<dyn ImageSource> {
     match std::env::var(SOURCE_ENV).as_deref() {
         Ok("fake") => Arc::new(fake::FakeSource::new()),
         Ok("openai") => Arc::new(openai::OpenAi::default()),
         Err(_) if openai::key_present() => Arc::new(openai::OpenAi::default()),
-        _ => Arc::new(codex::CodexCli::default()),
+        _ => codex(),
     }
 }
 
@@ -451,14 +458,19 @@ pub struct ImageGen {
 
 impl Default for ImageGen {
     fn default() -> Self {
-        ImageGen::new(
-            source_from_env(),
-            agent_proto::cache_dir().join("studio").join("imagegen"),
-        )
+        ImageGen::with_source(source_from_env())
     }
 }
 
 impl ImageGen {
+    /// `source`, with the jobs' directories in the cache.
+    pub fn with_source(source: Arc<dyn ImageSource>) -> Self {
+        ImageGen::new(
+            source,
+            agent_proto::cache_dir().join("studio").join("imagegen"),
+        )
+    }
+
     pub fn new(source: Arc<dyn ImageSource>, root: PathBuf) -> Self {
         ImageGen {
             source,

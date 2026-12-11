@@ -306,6 +306,9 @@ fn main() -> Result<()> {
     if std::env::args().nth(1).as_deref() == Some("call") {
         return studio_proto::cli::run("h2-editor call", std::env::args().skip(2).collect());
     }
+    // Expired captures, old bakes and dead sockets, in the background at
+    // most every six hours (docs/runtime/vfs/storage.md, "Tidying").
+    host_dirs::tidy::run_due(&[]);
     // The tag definitions, before anything reads one.
     boot::install_tag_definitions();
     // The leaf features' screens, in the UI kit's registry (the Screens page and its checks).
@@ -747,6 +750,10 @@ impl Win {
                     .with_inner_size(LogicalSize::new(1600.0, 1000.0)),
             )?,
         );
+        // The game copies its picture no faster than this display shows it.
+        if let Some(mhz) = window.current_monitor().and_then(|m| m.refresh_rate_millihertz()) {
+            studio::play::picture::set_display_hz(mhz.div_ceil(1000));
+        }
         // The editor runs unbundled: give its Dock tile the app icon.
         app_icon::set_dock_icon();
         let instance = gfx::instance();
@@ -902,24 +909,53 @@ impl Win {
     /// Draws a frame; false when the surface gave none (lost, covered,
     /// timed out).
     fn draw(&mut self, app: &mut App, api: &mut studio::api::Api) -> Result<bool> {
+        let capture = app.window_capture.take();
+        let r = self.draw_frame(app, api, capture);
+        // A frame that failed answers the capture it took.
+        if let Err(e) = &r
+            && app.window_capture.drawing()
+        {
+            app.window_capture.finish(Err(format!("{e:#}")));
+        }
+        r
+    }
+
+    fn draw_frame(
+        &mut self,
+        app: &mut App,
+        api: &mut studio::api::Api,
+        capture: Option<PathBuf>,
+    ) -> Result<bool> {
         let acquire = studio::perf::span("gpu.acquire");
         let texture = self.surface.get_current_texture();
         self.covered = matches!(texture, wgpu::CurrentSurfaceTexture::Occluded);
+        // A `shell.capture` waits for this frame: it is drawn into a
+        // texture of its own and read back, whether or not the surface
+        // gave a frame (a covered window gives none).
         let (frame, reconfigure) = match texture {
-            wgpu::CurrentSurfaceTexture::Success(f) => (f, false),
-            wgpu::CurrentSurfaceTexture::Suboptimal(f) => (f, true),
+            wgpu::CurrentSurfaceTexture::Success(f) => (Some(f), false),
+            wgpu::CurrentSurfaceTexture::Suboptimal(f) => (Some(f), true),
             wgpu::CurrentSurfaceTexture::Lost | wgpu::CurrentSurfaceTexture::Outdated => {
                 self.surface.configure(&self.device, &self.config);
-                return Ok(false);
+                if capture.is_none() {
+                    return Ok(false);
+                }
+                (None, false)
             }
-            wgpu::CurrentSurfaceTexture::Timeout | wgpu::CurrentSurfaceTexture::Occluded => {
-                return Ok(false);
-            }
+            wgpu::CurrentSurfaceTexture::Timeout | wgpu::CurrentSurfaceTexture::Occluded => (None, false),
             wgpu::CurrentSurfaceTexture::Validation => {
                 bail!("surface acquisition failed with a wgpu validation error")
             }
         };
         drop(acquire);
+        let had_frame = frame.is_some();
+        if frame.is_none() && capture.is_none() {
+            // Covered: the window draws nothing, but the game link and
+            // the document tabs keep their turn, so an agent's calls
+            // reach the game with the window behind another.
+            self.studio.service_hidden(app);
+            return Ok(false);
+        }
         self.platform
             .prepare_frame(main_ctx(&mut self.ctx)?, &self.window)
             .map_err(imgui_err)?;
@@ -941,7 +977,31 @@ impl Win {
             .map_err(imgui_err)?;
         let render = studio::perf::span("gpu.render");
 
-        let view = frame.texture.create_view(&Default::default());
+        // The frame's own texture, or the capture's: a capture frame is
+        // drawn once, into the texture the picture is read back from, and
+        // is not shown (the next frame is).
+        let shot = capture.as_ref().map(|_| {
+            self.device.create_texture(&wgpu::TextureDescriptor {
+                label: Some("h2-editor window capture"),
+                size: wgpu::Extent3d {
+                    width: self.config.width,
+                    height: self.config.height,
+                    depth_or_array_layers: 1,
+                },
+                mip_level_count: 1,
+                sample_count: 1,
+                dimension: wgpu::TextureDimension::D2,
+                format: self.config.format,
+                usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC,
+                view_formats: &[],
+            })
+        });
+        let target = match (&shot, &frame) {
+            (Some(t), _) => t,
+            (None, Some(f)) => &f.texture,
+            (None, None) => unreachable!("a frame, or a capture, is drawn"),
+        };
+        let view = target.create_view(&Default::default());
         let mut enc = self.device.create_command_encoder(&Default::default());
         {
             let mut pass = enc.begin_render_pass(&wgpu::RenderPassDescriptor {
@@ -969,7 +1029,7 @@ impl Win {
                 .render(
                     pending,
                     &mut pass,
-                    FramebufferExtent::from_texture(&frame.texture),
+                    FramebufferExtent::from_texture(target),
                 )
                 .map_err(imgui_err)?;
         }
@@ -990,8 +1050,30 @@ impl Win {
             picture.after_submit(&self.queue);
         }
         drop(render);
+        if let (Some(out), Some(shot)) = (capture, &shot) {
+            match self.read_capture(shot) {
+                Ok((rgba, [w, h])) => {
+                    // The PNG is encoded off the UI thread: the window keeps drawing.
+                    let (tx, rx) = std::sync::mpsc::channel();
+                    let spawned = std::thread::Builder::new().name("h2-editor-capture".into()).spawn(move || {
+                        let r = studio::headless::write_png(&out, &rgba, w, h)
+                            .map(|()| [w, h])
+                            .map_err(|e| format!("{}: {e:#}", out.display()));
+                        let _ = tx.send(r);
+                    });
+                    match spawned {
+                        Ok(_) => app.window_capture.finish_later(rx),
+                        Err(e) => app.window_capture.finish(Err(format!("starting the capture's writer: {e}"))),
+                    }
+                }
+                Err(why) => app.window_capture.finish(Err(why)),
+            }
+        }
         let present = studio::perf::span("gpu.present");
-        self.queue.present(frame);
+        // A capture frame is not shown: the window draws the next one.
+        if shot.is_none() && let Some(frame) = frame {
+            self.queue.present(frame);
+        }
         drop(present);
         if reconfigure {
             self.surface.configure(&self.device, &self.config);
@@ -1001,7 +1083,23 @@ impl Win {
             self.window.set_title(&title);
             self.title = title;
         }
-        Ok(true)
+        Ok(had_frame)
+    }
+
+    /// The capture's texels, RGBA: the window's picture as it is drawn,
+    /// with the surface's blue and red put in PNG order.
+    fn read_capture(&self, shot: &wgpu::Texture) -> Result<(Vec<u8>, [u32; 2]), String> {
+        let mut rgba = studio::headless::read_texture(&self.device, &self.queue, shot)
+            .map_err(|e| format!("reading the window's frame: {e:#}"))?;
+        if matches!(
+            self.config.format,
+            wgpu::TextureFormat::Bgra8Unorm | wgpu::TextureFormat::Bgra8UnormSrgb
+        ) {
+            for px in rgba.chunks_exact_mut(4) {
+                px.swap(0, 2);
+            }
+        }
+        Ok((rgba, [shot.width(), shot.height()]))
     }
 
     /// Save the layout, with the field panel's settings after Dear
@@ -1104,6 +1202,10 @@ impl GameWin {
             attributes = attributes.with_position(LogicalPosition::new(x, y));
         }
         let window = Arc::new(event_loop.create_window(attributes)?);
+        // The game copies its picture no faster than this display shows it.
+        if let Some(mhz) = window.current_monitor().and_then(|m| m.refresh_rate_millihertz()) {
+            studio::play::picture::set_display_hz(mhz.div_ceil(1000));
+        }
         let surface = win.instance.create_surface(window.clone())?;
         let size = window.inner_size();
         let mut config = win.config.clone();
@@ -1523,6 +1625,17 @@ impl ApplicationHandler for Runner {
         {
             self.redraw.wake(now, "game window");
         }
+        // A `shell.capture` waits for a frame: drawn now, covered or not,
+        // then the next normal frame shows the window again.
+        if self.app.window_capture.wanted()
+            && let Some(w) = self.win.as_mut()
+        {
+            if let Err(e) = w.redraw(&mut self.app, &mut self.api) {
+                eprintln!("h2-editor: capture frame: {e:#}");
+            }
+            self.redraw.wake(now, "capture");
+            event_loop.set_control_flow(ControlFlow::Poll);
+        }
         let Some(w) = &self.win else {
             return;
         };
@@ -1536,7 +1649,16 @@ impl ApplicationHandler for Runner {
             .or(self.api.sweeping().then_some("sweep"));
         match self.redraw.next(now, busy) {
             studio::perf::Next::Draw(_) if w.covered && now < self.redraw_covered_at => {
-                event_loop.set_control_flow(ControlFlow::WaitUntil(self.redraw_covered_at));
+                // A covered window still takes the game's frames every few
+                // ms (an atomic read, no draw), and gives each back: the
+                // game's copier never waits on slots nobody looks at.
+                let shown = self.app.pairing.picture.as_ref().is_some_and(|p| p.is_shown(now));
+                let until = if shown {
+                    self.redraw_covered_at.min(now + std::time::Duration::from_millis(4))
+                } else {
+                    self.redraw_covered_at
+                };
+                event_loop.set_control_flow(ControlFlow::WaitUntil(until));
             }
             studio::perf::Next::Draw(why) => {
                 if w.covered {

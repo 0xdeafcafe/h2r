@@ -220,7 +220,13 @@ impl ViewportView {
             gizmo(GizmoOp::Scale, "scale", "Scale", crate::theme::icon::MAXIMIZE, "Shift+S", op),
         ];
         let select = |active| Tool { id: "select", label: "Select", icon: crate::theme::icon::POINTER, key: "", active };
-        let mode = if bsp_tab(app) {
+        let mode = if app.water.on {
+            let tools = vec![
+                Tool { id: "water-look", label: "Look", icon: crate::theme::icon::PALETTE, key: "", active: app.water.picker },
+                Tool { id: "water-delete", label: "Delete", icon: crate::theme::icon::TRASH, key: "Del", active: false },
+            ];
+            Mode { name: "Water", tools }
+        } else if bsp_tab(app) {
             let mut tools = vec![select(app.areas.mode == AreaMode::Objects)];
             tools.extend(gizmos);
             Mode { name: "BSP", tools }
@@ -244,10 +250,14 @@ impl ViewportView {
             Some("rotate") => self.op = GizmoOp::Rotate,
             Some("scale") => self.op = GizmoOp::Scale,
             Some("cut") => app.blockout.new_cut = !app.blockout.new_cut,
+            Some("water-look") => app.water.picker = true,
+            Some("water-delete") => app.water_remove_selected(),
             _ => {}
         }
         if answer.exit {
-            if bsp_tab(app) {
+            if app.water.on {
+                let _ = app.water_set_tool(false);
+            } else if bsp_tab(app) {
                 actions.push(Action::LeaveGeometry);
             } else if app.blockout.on {
                 let _ = app.blockout_set_mode(false, None);

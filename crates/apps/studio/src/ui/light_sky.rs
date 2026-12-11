@@ -79,7 +79,7 @@ pub(super) fn clouds_head(ui: &Ui, app: &mut App, said: &mut Option<String>) -> 
     let t = match clouds::find(app) {
         Ok(t) => t,
         Err(why) => {
-            controls::readout(ui, &why, None);
+            controls::note(ui, &why, None);
             return false;
         }
     };
@@ -90,12 +90,12 @@ pub(super) fn clouds_head(ui: &Ui, app: &mut App, said: &mut Option<String>) -> 
         (None, Some(item)) => format!("saved to {}", item.source),
         (None, None) => format!("{} has no clds tag: it draws no clouds", t.map),
     };
-    controls::readout(ui, &line, None);
+    controls::note(ui, &line, None);
     if let Some(others) = t.item.as_ref().and_then(|i| i.shared(&t.map)) {
-        controls::readout(ui, &format!("Shared with {others}: a save changes theirs too"), None);
+        controls::note(ui, &format!("Shared with {others}: a save changes theirs too"), None);
     }
     if let Some(p) = &t.problem {
-        controls::readout(ui, p, Some(crate::theme::WARN));
+        controls::note(ui, p, Some(crate::theme::WARN));
     }
     if t.item.is_none() {
         if controls::action(ui, CLDS.add, "sky-clouds-add") {
@@ -116,7 +116,7 @@ pub(super) fn clouds_head(ui: &Ui, app: &mut App, said: &mut Option<String>) -> 
     let overrides = clouds::overrides(app);
     if !overrides.is_empty() {
         let over = if t.found() { "set over the tag" } else { "set, over no layer: none draws" };
-        controls::readout(ui, &format!("{} render override(s) {over}", overrides.len()), Some(crate::theme::WARN));
+        controls::note(ui, &format!("{} render override(s) {over}", overrides.len()), Some(crate::theme::WARN));
         ui.same_line();
         if controls::ghost(ui, "Clear", "sky-clouds-overrides") {
             clouds::clear_overrides(app);
@@ -204,7 +204,7 @@ pub(super) fn world_head(ui: &Ui, app: &mut App, said: &mut Option<String>) -> b
     let t = match world_tag::find(app) {
         Ok(t) => t,
         Err(why) => {
-            controls::readout(ui, &why, None);
+            controls::note(ui, &why, None);
             return false;
         }
     };
@@ -215,12 +215,12 @@ pub(super) fn world_head(ui: &Ui, app: &mut App, said: &mut Option<String>) -> b
         (None, Some(item)) => format!("{} \u{b7} not in the open scenario until its next build", item.source),
         (None, None) => format!("{} has no wrld tag: a planet whose noon sun is the sky tag's", t.map),
     };
-    controls::readout(ui, &line, None);
+    controls::note(ui, &line, None);
     if let Some(others) = t.item.as_ref().and_then(|i| i.shared(&t.map)) {
-        controls::readout(ui, &format!("Shared with {others}: a save changes theirs too"), None);
+        controls::note(ui, &format!("Shared with {others}: a save changes theirs too"), None);
     }
     if let Some(p) = &t.problem {
-        controls::readout(ui, p, Some(crate::theme::WARN));
+        controls::note(ui, p, Some(crate::theme::WARN));
     }
     if t.item.is_none() {
         if controls::action(ui, WRLD.add, "sky-world-add") {

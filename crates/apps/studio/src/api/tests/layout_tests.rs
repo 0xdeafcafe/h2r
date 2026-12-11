@@ -29,7 +29,7 @@ fn the_default_layout_lists_every_panel_of_the_workspace_in_front() {
         assert_eq!(p["state"], "docked", "{p}");
     }
     // The drawer's panels start closed.
-    assert_eq!(g["closed"], json!(["console", "problems", "jobs"]));
+    assert_eq!(g["closed"], json!(["console", "problems", "jobs", "imports"]));
     // The Outliner and the scenario's tags share a place at first.
     assert!(with(&g, "outliner").contains(&"tags".to_owned()));
     assert!(g["tree"]["split"].is_string());

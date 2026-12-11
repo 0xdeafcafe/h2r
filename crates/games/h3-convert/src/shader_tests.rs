@@ -428,7 +428,7 @@ fn foliage_draws_as_the_standard_family_alpha_tested_unbumped() {
     assert_eq!(family_for(RMFL, &foliage_picks(&[("alpha_test", "none")])), Ok(Family::Standard));
     assert_eq!(family_for(RMFL, &foliage_picks(&[("material_model", "flat")])), Err("material_model=flat".into()));
     assert_eq!(family_for(RMFL, &foliage_picks(&[("albedo", "simple")])), Err("albedo=simple".into()));
-    // The wind sway and the per-vertex lighting are named.
+    // The per-vertex lighting is named; the wind sway is drawn.
     let group = h3_map::FourCc::new(RMFL).unwrap();
     assert_eq!(approximations_of(group, &foliage_picks(&[])), FOLIAGE_APPROXIMATED.to_vec());
     assert!(approximations_of(h3_map::FourCc::new(RMSH).unwrap(), &picks(&[])).is_empty());
@@ -456,6 +456,8 @@ fn foliage_draws_as_the_standard_family_alpha_tested_unbumped() {
     assert!(!sh.layers[0].bump);
     assert_eq!(sh.layers[0].diffuse_coefficient, 1.0);
     assert_eq!(sh.albedo_color, [0.592, 0.592, 0.592, 1.0]);
+    assert_eq!(sh.sway, Some(0.04), "animation_amplitude_horizontal is the sway");
+    assert_eq!(stored(Family::Standard, &picks(&[]), &Params::default(), Chart::None).shader.sway, None);
     assert_eq!(sh.alpha_test, Some(Some(h3_tags::shader::map_key("l\\leafa"))));
     assert_eq!(sh.blend_mode, BlendMode::OPAQUE);
     assert!(sh.self_illum.is_none());
@@ -596,6 +598,28 @@ fn the_self_illumination_options_and_the_custom_shader_store_their_values() {
     assert_eq!(s.frame, Some(h3_tags::shader::FrameInput::Ammo));
     assert_eq!((s.glow, s.color, s.colors[0], s.scalars[0], s.maps[0]), (Glow::Meter, [0.0, 1.0, 0.0, 1.0], [1.0, 0.0, 0.0, 1.0], 0.5, Some(map_key("p\\gauge"))));
 
+    // A decal render method (`rmd `) on an object model (the drum's
+    // `military_decals`) takes the decal family; a pick it does not draw
+    // names its category.
+    let picks_of = |v: &[(&str, &str)]| -> Picks { v.iter().map(|(c, o)| ((*c).to_owned(), (*o).to_owned())).collect() };
+    let decal = picks_of(&[("albedo", "diffuse_only"), ("blend_mode", "alpha_blend"), ("bump_mapping", "leave"), ("tinting", "none")]);
+    assert_eq!(family_for(RMD, &decal), Ok(Family::Decal));
+    let tinted = picks_of(&[("albedo", "diffuse_only"), ("blend_mode", "alpha_blend"), ("bump_mapping", "leave"), ("tinting", "fixed")]);
+    assert_eq!(family_for(RMD, &tinted), Err("tinting=fixed".to_owned()));
+    // from_diffuse (the Chill sun ring): the albedo is the glow, so it keeps
+    // no map and its colour and intensity are the shader's.
+    let sun = Params {
+        floats: vec![("self_illum_color".into(), [1.0, 0.5, 0.25, 1.0]), ("self_illum_intensity".into(), [2.0; 4])],
+        textures: vec![("base_map".into(), Some("p\\ring".into()), None)],
+        ..Default::default()
+    };
+    let from_diffuse = picks(&[("albedo", "default"), ("self_illumination", "from_diffuse"), ("blend_mode", "additive")]);
+    assert_eq!(family_for(RMSH, &from_diffuse), Ok(Family::Standard));
+    let made = stored(Family::Standard, &from_diffuse, &sun, Chart::None);
+    let s = made.shader.self_illum.clone().expect("self-illuminated");
+    assert_eq!((s.glow, s.color, s.intensity, s.maps), (Glow::FromDiffuse, [1.0, 0.5, 0.25, 1.0], 2.0, [None, None]));
+    assert_eq!(h3_tags::shader::Halo3Shader::parse(&made.shader.to_bytes()), Some(made.shader));
+
     // alpha_test=multiply_map (a custom shader): the alpha test map and the
     // multiply map, each with its transform.
     let net = Params {
@@ -686,6 +710,11 @@ fn a_colour_function_is_read_as_the_retail_blobs_are() {
     // A weapon function a draw can give is its input.
     let ColourRead::Moves(heat) = colour_fn(&ramp, "heat", 0.0) else { panic!("moves") };
     assert_eq!(heat.input, h3_tags::shader::FrameInput::Heat as u8);
+    // The object's vitalities are inputs a draw can give.
+    let ColourRead::Moves(v) = colour_fn(&ramp, "shield_vitality", 0.0) else { panic!("moves") };
+    assert_eq!(v.input, h3_tags::shader::FrameInput::ShieldVitality as u8);
+    let ColourRead::Moves(v) = colour_fn(&ramp, "body_vitality", 0.0) else { panic!("moves") };
+    assert_eq!(v.input, h3_tags::shader::FrameInput::BodyVitality as u8);
     // A transition of an object function: its shape, from and to
     // (plasma_pistol_display's meter_color_on).
     let transition = colour_blob(2, 2, [0x0022ff2b, 0, 0x00ff1315], [1 << 24, 0, 1.0f32.to_bits(), 0, 0]);

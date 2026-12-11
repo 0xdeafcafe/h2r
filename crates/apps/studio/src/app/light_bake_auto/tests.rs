@@ -227,7 +227,7 @@ fn play_holds_the_scheduler_and_hides_the_chip_until_stop() {
     }
     let v = app.light_bake_auto_json(false, 30_000);
     assert_eq!((v["phase"].clone(), v["playing"].clone(), v["ask"].clone()), (json!("waiting_for_stop"), json!(true), json!(false)));
-    assert_eq!(app.light_bake_words(0).as_deref(), Some("Lighting out of date \u{b7} waits for Stop"));
+    assert_eq!(app.light_bake_words(0).as_deref(), Some("Lighting out of date \u{b7} updates after you stop the game"));
     nothing_started(&mut app, 31_000);
     // Stop: the chip is back, and still nothing starts unasked.
     app.pairing.play_state = PlayState::Warm;

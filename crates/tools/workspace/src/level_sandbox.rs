@@ -75,7 +75,7 @@ pub use vfs::level_map::NATIVE;
 
 /// The version of this build's own steps (the swaps, the per-build parts):
 /// part of every built image's id.
-pub const SANDBOX_BUILD_VERSION: u32 = 9;
+pub const SANDBOX_BUILD_VERSION: u32 = 10;
 /// Extension of an image's entry.
 pub const ENTRY_EXT: &str = "entry";
 

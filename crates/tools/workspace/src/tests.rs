@@ -501,6 +501,7 @@ fn every_kind_has_a_builder_in_manifest_order() {
             Kind::Card,
             Kind::Strings,
             Kind::Lightmap,
+            Kind::Water,
         ]
     );
 }

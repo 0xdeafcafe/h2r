@@ -70,7 +70,7 @@ another game's units.
 The catalogue is data: `crates/tools/workspace/src/facets.yaml`, read by
 `workspace::facets::catalogue`. A row there is a facet; `ladder: true`
 marks the facets the build resolves by the ladder (`unit.hud`,
-`weapon.hud`). The rest are listed by `h2 sandbox explain` with the axis
+`weapon.hud`, `vehicle.prompts`). The rest are listed by `h2 sandbox explain` with the axis
 whose sandbox gives them through its own tables.
 
 | Kind | Facet | Holds | Axis | Fit |
@@ -186,6 +186,7 @@ Worked rows, all from the one ladder:
 | `hud=halo2,bipeds=halo1` | Halo 1's cyborg, `unit.hud` | 1 | its own (Halo 1's `homes` hold `halo2`) |
 | `hud=halo2,weapons=halo1` | Halo 1's assault rifle, `weapon.hud` | 2 | the SMG's panel |
 | `hud=halo1,weapons=halo2` | Halo 2's carbine, `weapon.hud` | 3 | Halo 1's pistol's (Halo 1 aliases the carbine to it) |
+| `hud=halo2,vehicles=halo3` | Halo 3's Warthog, `vehicle.prompts` | 2 | Halo 2's Warthog's seat entry prompts and flip prompt, seat by seat of a kind (a vehicle Halo 2 has no role for keeps its own: none-row) |
 | `hud=halo2,weapons=halo3` | Halo 3's turrets, `weapon.hud` | none-row | their own (Halo 2 says `none`) |
 | `hud=halo2,weapons=halo3` | Halo 3's Elite, `unit.hud` | 4 | Halo 2's multiplayer Chief's (Halo 2 has no Elite row) |
 | `bipeds=halo2,gameplay=halo3` | Halo 2's Spartan, `unit.movement` | 2 | Halo 3's Spartan's numbers, Halo 3's step |
@@ -203,7 +204,7 @@ asks for. No code tests which game either side is.
 `SandboxSource` resolves the ladder when it opens (a gap fails the build
 there) and writes each fill into the image's copy of the tag as it reads
 it, by the facet's writer (`SandboxSource::fill`: `unit.hud` copies the
-donor's HUD interfaces, `unit +0x1a0`; `weapon.hud` its HUD reference and its item prompt strings (`item +0xcc..+0xf0`, `sandbox_source::WEAPON_PROMPTS`),
+donor's HUD interfaces, `unit +0x1a0`; `weapon.hud` its HUD reference and its item prompt strings (`item +0xcc..+0xf0`, `sandbox_source::WEAPON_PROMPTS`); `vehicle.prompts` each seat's entry prompt (`seats[].enter_seat_string`, `vehi +0x1c8`, `+0x84`) and the flip prompt (`vehi +0x21c`),
 `weap +0x2b0`). It records:
 
 | Record | Where | Read by |

@@ -1757,3 +1757,95 @@ fn the_boundary_boxes_and_walls_are_named_area_markers_not_missing_flags() {
     assert_eq!(why("box_huge"), "a multiplayer object with no Halo 2 netgame flag");
     assert_eq!(why("mystery"), "a multiplayer object with no Halo 2 netgame flag");
 }
+
+#[test]
+fn flock_flags_map_to_halo_2_s_two_and_name_the_rest() {
+    let mut src = flock_source();
+    // hard boundaries (bit 1), initially stopped (bit 2), perched (bit 3), scared by AI (bit 5).
+    src.flocks[0].flags = 0x2 | 0x4 | 0x8 | 0x20;
+    let c = convert_bsp(&src);
+    let (_, e) = child(&c.root, flocks::FLOCKS);
+    assert_eq!(u16_at(&e.bytes, flocks::at::FLAGS), 0x3, "Halo 2's bit 0 (hard boundaries) and bit 1 (initially stopped)");
+    let lines = c.report.lines().join("\n");
+    assert!(lines.contains("flags flock_initially_perched, scared_by_ai: Halo 2's flock has no such flag"), "{lines}");
+    assert!(!lines.contains("hard_boundaries"), "{lines}");
+
+    // Only the two Halo 2 has: nothing is lost.
+    let mut src = flock_source();
+    src.flocks[0].flags = 0x2;
+    let c = convert_bsp(&src);
+    let (_, e) = child(&c.root, flocks::FLOCKS);
+    assert_eq!(u16_at(&e.bytes, flocks::at::FLAGS), 0x1);
+    assert!(!c.report.lines().join("\n").contains("Halo 2's flock has no such flag"), "no flock flag is named");
+}
+
+fn attached(object: i16, node: i16) -> flocks::Volume {
+    flocks::Volume {
+        name: "ring".into(),
+        object_name: object,
+        node,
+        node_name: if node >= 0 { "hinge".into() } else { String::new() },
+        forward: [1.0, 0.0, 0.0],
+        up: [0.0, 0.0, 1.0],
+        position: [1.0, 0.0, 0.5],
+        extents: [2.0, 3.0, 4.0],
+    }
+}
+
+#[test]
+fn a_volume_attached_to_an_object_is_written_in_the_world_at_the_objects_placement() {
+    let flock = flocks::Flock { volume: 0, ..Default::default() };
+    // A scenery at (10, 20, 1) turned a quarter turn left: its forward is the world's +y.
+    let frame = |n: i16| {
+        (n == 0).then_some(flocks::ObjectFrame {
+            position: [10.0, 20.0, 1.0],
+            rotation: [std::f32::consts::FRAC_PI_2, 0.0, 0.0],
+            moves: false,
+        })
+    };
+    let (out, map, lost) = flocks::volume_elements(&[flock.clone()], &[attached(0, -1)], &frame);
+    assert_eq!(map, vec![(0, 0)]);
+    assert!(lost.is_empty(), "{lost:?}");
+    let v = &out[0].bytes;
+    let near = |a: f32, b: f32| (a - b).abs() < 1e-5;
+    assert!(near(f32_at(v, 0xc), 0.0) && near(f32_at(v, 0x10), 1.0) && near(f32_at(v, 0x14), 0.0), "forward is +y");
+    assert!(near(f32_at(v, 0x18), 0.0) && near(f32_at(v, 0x1c), 0.0) && near(f32_at(v, 0x20), 1.0), "up is up");
+    assert!(
+        near(f32_at(v, 0x24), 10.0) && near(f32_at(v, 0x28), 21.0) && near(f32_at(v, 0x2c), 1.5),
+        "(1, 0, 0.5) in the object's frame is (10, 21, 1.5)"
+    );
+    assert_eq!([f32_at(v, 0x30), f32_at(v, 0x34), f32_at(v, 0x38)], [2.0, 3.0, 4.0], "extents stay");
+    assert_eq!((u16_at(v, 4), u16_at(v, 6)), (0xffff, 0xffff), "world space");
+
+    // On a node of a machine, and a name no placement stands for: both named.
+    let moving = |_: i16| Some(flocks::ObjectFrame { moves: true, ..Default::default() });
+    let (_, _, lost) = flocks::volume_elements(&[flock.clone()], &[attached(0, 2)], &moving);
+    let lost = lost.join("\n");
+    assert!(lost.contains("object that can move"), "{lost}");
+    assert!(lost.contains("node \"hinge\" of its object"), "{lost}");
+    let (out, _, lost) = flocks::volume_elements(&[flock], &[attached(5, -1)], &frame);
+    assert!(lost.join("\n").contains("object name (5) that names no placed object"), "{lost:?}");
+    assert_eq!(f32_at(&out[0].bytes, 0x24), 1.0, "the stored frame");
+}
+
+#[test]
+fn an_object_name_finds_its_placement() {
+    let mut src = Source::default();
+    src.placements = vec![
+        Placement { block: "scenery", index: 0, position: [1.0, 2.0, 3.0], ..Default::default() },
+        Placement { block: "machines", index: 0, position: [4.0, 5.0, 6.0], rotation: [0.5, 0.1, 0.0], ..Default::default() },
+    ];
+    src.object_names = vec![
+        ObjectName { kind: 7, placement: 0 },
+        ObjectName { kind: 6, placement: 0 },
+        ObjectName { kind: 11, placement: 0 },
+        ObjectName { kind: 6, placement: 9 },
+    ];
+    let m = src.object_frame(0).unwrap();
+    assert_eq!((m.position, m.moves, m.tilted()), ([4.0, 5.0, 6.0], true, true), "a machine moves");
+    let s = src.object_frame(1).unwrap();
+    assert_eq!((s.position, s.moves), ([1.0, 2.0, 3.0], false));
+    assert!(src.object_frame(2).is_none(), "a creature has no placement block");
+    assert!(src.object_frame(3).is_none(), "no such placement");
+    assert!(src.object_frame(-1).is_none() && src.object_frame(9).is_none());
+}

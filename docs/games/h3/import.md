@@ -239,7 +239,7 @@ A loss is something a conversion leaves out or changes and names (a shader's det
 | file | `<data>/tags/halo3/losses.txt`, every loss as `<tag>: <why>` under a `== <map> ==` section; a run replaces the sections of the maps it imported and keeps the others |
 | `--verbose` | also prints every loss, tag by tag |
 
-The store's `errors.txt` still names each tag's losses merged, per level, except the by-design differences ([scenario.md](scenario.md), "By-design differences"): those are in `losses.txt` and `--verbose` only, and the console summary counts them in one clause.
+The store's `errors.txt` still names each tag's losses merged, per level, except the by-design differences ([scenario.md](scenario.md), "By-design differences"): those are in `losses.txt` and `--verbose` only, and the console summary counts them in one clause. A loss that names its own reason as `(by design: ...)` counts as one; the texture pack's images no map holds pixels for are routed the same way (`h3_store_import::texture_packs`).
 
 ### Prepare
 

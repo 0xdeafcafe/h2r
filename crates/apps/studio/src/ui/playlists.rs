@@ -679,13 +679,11 @@ pub fn inspector(
             if let Some(u) = p.uncertain {
                 ui.text_disabled(format!("From memory: {u}."));
             }
-            for g in &r.games {
-                match &g.missing {
-                    None => ui.bullet_text(&g.label),
-                    Some(why) => {
-                        ui.text_colored(theme::DIM, format!("  {} - unavailable: {why}", g.label))
-                    }
-                }
+            for g in r.games.iter().filter(|g| g.missing.is_none()) {
+                ui.bullet_text(&g.label);
+            }
+            if let Some(line) = unavailable_line(&r.games) {
+                ui.text_colored(theme::DIM, line);
             }
             let fill_item = ToolItem::new(
                 Mark::Font(icon::CHECK),
@@ -714,6 +712,23 @@ pub fn inspector(
     {
         app.hoppers.seal();
     }
+}
+
+/// The preset games that cannot be used, as one row: how many and why
+/// (the reason once when they share it, else each game with its own).
+fn unavailable_line(games: &[presets::ResolvedGame]) -> Option<String> {
+    let gone: Vec<(&str, &str)> = games
+        .iter()
+        .filter_map(|g| g.missing.as_deref().map(|why| (g.label.as_str(), why)))
+        .collect();
+    let (_, first) = *gone.first()?;
+    let n = gone.len();
+    let count = format!("{n} game{} unavailable", if n == 1 { "" } else { "s" });
+    if gone.iter().all(|(_, why)| *why == first) {
+        return Some(format!("{count}: {first}"));
+    }
+    let each: Vec<String> = gone.iter().map(|(label, why)| format!("{label} ({why})")).collect();
+    Some(format!("{count}: {}", each.join(", ")))
 }
 
 /// Pick a `.h2variant` file to load into the picker.
@@ -889,6 +904,22 @@ mod tests {
         assert_eq!(fill(MAX_RECORDS), 1.0);
         assert_eq!(fill(MAX_RECORDS * 3), 1.0);
         assert!((fill(MAX_RECORDS / 4) - 0.25).abs() < 1e-6);
+    }
+
+    #[test]
+    fn unavailable_games_are_one_line_with_the_reason() {
+        let game = |label: &str, why: Option<&str>| presets::ResolvedGame {
+            label: label.into(),
+            record: None,
+            missing: why.map(Into::into),
+        };
+        assert_eq!(unavailable_line(&[game("A", None)]), None);
+        let same = [game("A", Some("not on the disc")), game("B", Some("not on the disc")), game("C", None)];
+        assert_eq!(unavailable_line(&same).as_deref(), Some("2 games unavailable: not on the disc"));
+        let one = [game("A", Some("no map"))];
+        assert_eq!(unavailable_line(&one).as_deref(), Some("1 game unavailable: no map"));
+        let mixed = [game("A", Some("x")), game("B", Some("y"))];
+        assert_eq!(unavailable_line(&mixed).as_deref(), Some("2 games unavailable: A (x), B (y)"));
     }
 
     #[test]

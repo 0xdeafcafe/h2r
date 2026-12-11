@@ -274,7 +274,7 @@ group weap 0x3a0 retail=0x31c
   0x39c f32 water_mass beside=weapon_flags -- D engine extension: phmo rigid_bodies +0x5c of the heaviest body, or 1 (a mass cancels out of the buoyancy step)
 # eqip 0x13c..0x17c is an engine extension: the water values of Halo 3's
 # water_density class (h3_convert::object_water). A Halo 2 eqip ends at 0x13c.
-group eqip 0x1c0 retail=0x13c
+group eqip 0x1c8 retail=0x13c
   0x0 struct item item -- the item layer
   0x12c i16 powerup_type -- V: Halo 1's eqip +0x308 values on the retail pairs (over shield 2, active camouflage 3, grenades 6); health 5 (docs/games/h1-runtime/health.md)
   0x12e i16 grenade_type -- V: Halo 1's eqip +0x30a (frag 0, plasma 1) on the grenade pairs
@@ -306,3 +306,4 @@ group eqip 0x1c0 retail=0x13c
   0x1b4 f32 h3_spawn_radius beside=powerup_type -- D engine extension: instant cover: Halo 3 spawner +0x20
   0x1b8 f32 h3_spawn_velocity beside=powerup_type -- D engine extension: instant cover: Halo 3 spawner +0x2c
   0x1bc flags32 h3_equipment_flags beside=powerup_type -- D engine extension: Halo 3 eqip +0x1b6 equipment_flags: pathfinding_obstacle, gravity_lift_collision_group, dangerous_to_ai, protects_parent_from_aoe
+  0x1c0 tagref h3_spawned_object beside=powerup_type -- D engine extension: instant cover: Halo 3 spawner +0x0 spawned_object, the cover's converted object (a crate, or scenery when it has no collision); the item's `SpawnCover` makes one of it

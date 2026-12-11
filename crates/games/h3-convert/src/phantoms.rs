@@ -33,10 +33,6 @@ use crate::Result;
 use crate::objects::h3_key;
 use crate::physics_shapes::{Piece, Shapes, convex_faces, read_shapes};
 
-/// The loss every converted phantom carries: its terms are copied as
-/// Halo 3 states them.
-pub const TERMS_COPIED: &str = "phantom terms are copied as Halo 3 states them: Halo 2's lift reads the same fields, but their units and what use_acceleration_as_force does were not compared with a retail Halo 2 lift";
-
 /// Halo 3's phantom flag bits (`defs/phmo.txt`) that Halo 2 lists at the
 /// bit: the generic ones, the object kinds that share a bit and the
 /// physics modes. A bit Halo 3 lists elsewhere moves ([`h2_flags`]).
@@ -121,11 +117,11 @@ pub fn to_phantoms(sh: &Shapes, world: &dyn Fn(i16) -> Transform) -> (Option<Pha
     for (i, t) in sh.phantom_types.iter().enumerate() {
         let (flags, lost) = h2_flags(t.flags);
         if !lost.is_empty() {
-            losses.push(format!("phantom type {i}: Halo 3's {} have no Halo 2 flag and are left off", lost.join(", ")));
+            losses.push(format!("phantom type {i}: Halo 3's {} have no Halo 2 flag and are left off (by design: Halo 2's phantom type has no such flag)", lost.join(", ")));
         }
         if t.orbit != (0.0, 0.0) {
             losses.push(format!(
-                "phantom type {i}: its orbit terms (acceleration {}, greatest velocity {}) are left out: Halo 2 has none",
+                "phantom type {i}: its orbit terms (acceleration {}, greatest velocity {}) are left out: Halo 2 has none (by design: Halo 2's phantom type has no orbit terms)",
                 t.orbit.0, t.orbit.1
             ));
         }
@@ -186,7 +182,6 @@ pub fn to_phantoms(sh: &Shapes, world: &dyn Fn(i16) -> Transform) -> (Option<Pha
         losses.push("no phantom volume is left to push with".into());
         return (None, losses);
     }
-    losses.push(TERMS_COPIED.into());
     (Some(out), losses)
 }
 

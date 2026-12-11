@@ -31,7 +31,7 @@ pub fn now_ms() -> u64 {
 }
 
 /// The foot line while a game is played with edits waiting.
-const WAITING_WORDS: &str = "Lighting out of date \u{b7} waits for Stop";
+const WAITING_WORDS: &str = "Lighting out of date \u{b7} updates after you stop the game";
 /// The foot line, and the chip's words, after Stop with edits waiting.
 pub const ASK_WORDS: &str = "Lighting out of date";
 

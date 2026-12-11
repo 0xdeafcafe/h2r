@@ -275,7 +275,7 @@ pub fn batch_uniform(shader: &Halo3Shader, lit: bool, curves: [[Curve; 2]; LAYER
         u[69] = if s.detail { crate::reference::DETAIL_MULTIPLIER } else { 1.0 };
         // 2: self_illum_times_diffuse, its primary_change_color_blend in w;
         // 3 plasma, 4 3_channel_self_illum, 5 multilayer_additive, 6
-        // simple_with_alpha_mask, 7 meter.
+        // simple_with_alpha_mask, 7 meter, 8 from_diffuse.
         u[70] = match s.glow {
             Glow::Map if s.times_diffuse.is_some() => 2.0,
             Glow::Map => 1.0,
@@ -284,6 +284,7 @@ pub fn batch_uniform(shader: &Halo3Shader, lit: bool, curves: [[Curve; 2]; LAYER
             Glow::Multilayer => 5.0,
             Glow::MapAlpha => 6.0,
             Glow::Meter => 7.0,
+            Glow::FromDiffuse => 8.0,
         };
         u[71] = s.times_diffuse.unwrap_or(0.0);
         // The glow's extra colours and scalars (`glow_b`, `glow_c`,
@@ -357,6 +358,9 @@ pub fn batch_uniform(shader: &Halo3Shader, lit: bool, curves: [[Curve; 2]; LAYER
     if shader.family == Family::Decal {
         let [start, end] = shader.fade.unwrap_or([f32::MAX, f32::MAX]);
         u[DECAL..DECAL + 4].copy_from_slice(&[1.0, start, end, 0.0]);
+    }
+    if let Some(amplitude) = shader.sway {
+        u[SWAY..SWAY + 2].copy_from_slice(&[amplitude, 1.0]);
     }
     put_atmosphere(&mut u, &h3_tags::shader::ATMOSPHERE_OFF);
     u
@@ -682,7 +686,11 @@ pub(crate) fn batch_group(
 }
 
 /// The floats of the per-batch uniform block.
-pub const BATCH_FLOATS: usize = 244;
+pub const BATCH_FLOATS: usize = 248;
+
+/// Where the block's `sway` starts (`standard.wgsl`'s `sway`): x the foliage
+/// wind's amplitude (`animation_amplitude_horizontal`), y 1 when drawn.
+pub const SWAY: usize = 244;
 
 /// Where the block's terrain environment map starts (`standard.wgsl`'s
 /// `env`, `env_k`, `env_s`): the tint (w 1 when drawn); four vectors of
@@ -782,7 +790,7 @@ impl Layouts {
         let frame = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
             label: Some("h3 frame"),
             entries: &[
-                [uniform(0, wgpu::ShaderStages::VERTEX_FRAGMENT), sampler(1), uniform(2, wgpu::ShaderStages::FRAGMENT), uniform(3, wgpu::ShaderStages::VERTEX_FRAGMENT)].as_slice(),
+                [uniform(0, wgpu::ShaderStages::VERTEX_FRAGMENT), sampler(1), uniform(2, wgpu::ShaderStages::VERTEX_FRAGMENT), uniform(3, wgpu::ShaderStages::VERTEX_FRAGMENT)].as_slice(),
                 // Bindings 4 to 11: the lights and the live sun
                 // (`crate::lights::BINDINGS`).
                 crate::lights::layout_entries().as_slice(),

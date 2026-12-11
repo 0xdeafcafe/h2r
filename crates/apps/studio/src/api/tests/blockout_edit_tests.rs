@@ -224,6 +224,7 @@ fn every_brush_tool_makes_its_brush_through_the_socket_as_one_undo_step() {
         ("pillar", json!([12.0, 4.0]), json!([12.0, 4.0]), "cylinder", json!([128, 128, 256]), 12),
         ("arch", json!([12.0, 8.0]), json!([12.0, 8.0]), "arch", json!([256, 64, 256]), 8),
         ("rock", json!([12.0, 12.0]), json!([12.0, 12.0]), "boulder", json!([200, 200, 150]), 11),
+        ("water", json!([0.0, 40.0]), json!([5.12, 45.12]), "block", json!([512, 512, 8]), 0),
     ];
     let mut count = 0;
     for (tool, from, to, shape, size, param) in cases {
@@ -277,6 +278,35 @@ fn every_brush_tool_makes_its_brush_through_the_socket_as_one_undo_step() {
     assert_eq!(code_of(api.call(&mut app, m::BLOCKOUT_MODE, json!({"tool": "palace"}))), code::INVALID_PARAMS);
     assert_eq!(code_of(api.call(&mut app, m::BLOCKOUT_MODE, json!({"snap": {"face": "yes"}}))), code::INVALID_PARAMS);
     assert_eq!(on_disk(&file).brushes.len(), n);
+}
+
+#[test]
+fn water_is_a_kind_a_tool_and_a_form_and_its_surface_is_the_top_of_its_bounds() {
+    let t = Temp::new("blockout-edit-water");
+    let mut app = app(&t);
+    let mut api = Api::new();
+    let (_, file) = courtyard(&t);
+    api.call(&mut app, m::BLOCKOUT_MODE, json!({"on": true, "map": "yard", "tool": "water"})).unwrap();
+    assert_eq!(app.blockout.tool, "water");
+    // The tool's gesture: a rectangle on the ground, a water brush.
+    let r = api.call(&mut app, m::BLOCKOUT_PLACE, json!({"tool": "water", "from": [0.0, 0.0], "to": [5.12, 2.56]})).unwrap();
+    assert_eq!(r["ids"], json!(["water-1"]));
+    assert_eq!(r["brushes"][0]["form"], json!("water"));
+    assert_eq!(r["brushes"][0]["size"], json!([512, 256, 8]));
+    // `blockout.add {kind: water}` is water too, and a look rides on `faces.water`.
+    let look = "shad:scenarios\\shaders\\lake";
+    let r = api
+        .call(&mut app, m::BLOCKOUT_ADD, json!({"kind": "water", "at": [8.0, 0.0, 0.5], "faces": {"water": look}}))
+        .unwrap();
+    assert_eq!(r["brush"]["form"], json!("water"));
+    assert_eq!(on_disk(&file).brushes[1].faces["water"], look);
+    // Raising the level is one `blockout.set` and one undo step.
+    api.call(&mut app, m::BLOCKOUT_SET, json!({"id": "water-1", "at": [0.0, 0.0, 1.0]})).unwrap();
+    assert_eq!(on_disk(&file).brushes[0].at[2], 1.0);
+    app.dispatch(Action::Undo);
+    assert_eq!(on_disk(&file).brushes[0].at[2], -0.08);
+    // The menu's Water row is no longer this tool: it places water on any
+    // level (`water.tool`, api/tests/water_tests.rs).
 }
 
 #[test]

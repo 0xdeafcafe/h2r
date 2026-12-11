@@ -58,6 +58,10 @@ pub enum Purpose {
     Rules,
     /// The Environment tool's `lighting.reload` after a bake (`play::light_reload`).
     LightingReload,
+    /// The Water tool's `water.reload` after an edit (`play::water`).
+    WaterReload,
+    /// The Water tool's `water.state`: the looks the level's water has.
+    WaterState,
     /// The Shader tab's `render.reload` for one program's override.
     ShaderOverride(u64),
     /// A Forge document edit's `forge.propose` (`play::forge`).

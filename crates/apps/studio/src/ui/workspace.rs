@@ -149,7 +149,7 @@ fn destinations(
         ui,
         fonts,
         "Maps###home-maps",
-        "Browse maps or start a new scenario.",
+        "Browse maps or start a new map.",
     ) {
         st.page = Page::Maps;
     }
@@ -276,7 +276,7 @@ fn maps(
         st.opening_map = None;
         return Some(HomeExit::Editor);
     }
-    if controls::picker(ui, "New scenario", "workspace-new-scenario") {
+    if controls::picker(ui, "New map", "workspace-new-map") {
         return Some(HomeExit::NewScenario);
     }
     if dialogs {
@@ -475,7 +475,7 @@ mod tests {
         h.step(&mut app, &click("Maps###home-maps")).unwrap();
         assert!(
             h.scene
-                .find("New scenario…###workspace-new-scenario")
+                .find("New map…###workspace-new-map")
                 .is_ok()
         );
         let source = t.0.join("source");

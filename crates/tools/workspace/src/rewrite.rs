@@ -460,7 +460,16 @@ impl PackageRewrite {
             overlay.write(offset, &bytes[at..at + len as usize]);
             at += len as usize;
         }
-        (overlay.len() == receipt.len).then_some((overlay, receipt, splice))
+        if overlay.len() != receipt.len {
+            return None;
+        }
+        // A hit: the tidy sweep expires entries by their last use.
+        for p in [&splice, &self.files(base, key)?.1] {
+            if let Ok(f) = std::fs::File::options().write(true).open(p) {
+                let _ = f.set_modified(std::time::SystemTime::now());
+            }
+        }
+        Some((overlay, receipt, splice))
     }
 
     fn store(

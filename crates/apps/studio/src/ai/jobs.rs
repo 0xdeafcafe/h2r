@@ -382,6 +382,11 @@ impl Hub {
             Ok(out) => {
                 let seconds = started.elapsed().as_secs_f64();
                 let usd = out.usd.unwrap_or_else(|| lock(&job.info).estimate.usd);
+                // The model the provider says it ran (Codex's chosen one,
+                // not its "default") is the job's.
+                if !out.model.is_empty() {
+                    lock(&job.info).model = out.model.clone();
+                }
                 let prov = Provenance {
                     kind: req.kind.name().to_owned(),
                     provider: req.provider.clone(),

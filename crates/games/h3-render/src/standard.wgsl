@@ -36,7 +36,7 @@ struct Batch {
     // intensity, y the detail multiplier (1 for `simple`), z 1 when it
     // draws (2 for self_illum_times_diffuse, 3 plasma, 4
     // 3_channel_self_illum, 5 multilayer_additive, 6 simple_with_alpha_mask, 7
-    // meter), w
+    // meter, 8 from_diffuse), w
     // self_illum_times_diffuse's primary_change_color_blend. A plasma's
     // noise maps are layer 1's base and detail maps and its alpha mask map
     // the third map; a multilayer's and a 3-channel's map is layer 1's base
@@ -111,6 +111,9 @@ struct Batch {
     env: vec4<f32>,
     env_k: array<vec4<f32>, 4>,
     env_s: array<vec4<f32>, 4>,
+    // A foliage material's wind (`h3::world::SWAY`, floats 244 to 247): x
+    // `animation_amplitude_horizontal`, y 1 when drawn.
+    sway: vec4<f32>,
 };
 
 // The eye's block after the view block (`h3::world::eye_of`): the camera
@@ -195,6 +198,39 @@ struct Out {
     @builtin(frag_depth) depth: f32,
 };
 
+// Foliage's wind sway: `shaders\foliage_shared_vertex_shaders` (the world,
+// rigid and skinned static_sh shaders 2, 10 and 18, microcode in
+// docs/games/h3/notes/2026-12-11-foliage-sway-evidence.md) adds, to each
+// vertex after its node transform and before the view projection, an offset
+// from the integer parts of the vertex's uv (the tree's per-vertex phase) and
+// the fraction of u (its weight, the branch tip's), by the clock (`c250`,
+// `g_tree_animation_coeff`) and `animation_amplitude_horizontal` (`c251`).
+// The lighting and the atmosphere read the vertex where it stood.
+const H3_SWAY_TIME: f32 = 1.0; // c250 per second (S: the engine's tree_animation_timer)
+
+// sin of the triangle wave `pi * (0.5 - 2 |fract(x) - 0.5|)`.
+fn h3_sway_wave(x: f32) -> f32 {
+    return sin(3.14159274 * (0.5 - 2.0 * abs(fract(x) - 0.5)));
+}
+
+fn h3_sway(world: vec3<f32>, uv: vec2<f32>) -> vec3<f32> {
+    if (batch.sway.y < 0.5) {
+        return world;
+    }
+    let fx = floor(uv.x);
+    let fy = floor(uv.y);
+    let s = 7.0 * fy + fx + 3.0;
+    let t = h3_camera.z * H3_SWAY_TIME;
+    let wave_z = h3_sway_wave(0.895015 * s + t);
+    let wave_xy = h3_sway_wave(1.88679 * (fx + 3.0) + t);
+    let offset = vec3<f32>(
+        (fract(1.37552 * s) - 0.5) * wave_xy,
+        (fract(2.69542 * s) - 0.5) * wave_xy,
+        0.3 * wave_z,
+    );
+    return world + offset * fract(uv.x) * batch.sway.x;
+}
+
 @vertex
 fn vs_main(
     @location(0) position: vec3<f32>,
@@ -205,7 +241,7 @@ fn vs_main(
     @location(5) tangent: vec3<f32>,
 ) -> V {
     var out: V;
-    out.position = h1_position(position);
+    out.position = h1_position(h3_sway(position, uv));
     out.uv = uv;
     out.world = position;
     out.lightmap_uv = lightmap_uv;
@@ -653,7 +689,7 @@ fn fs_main(v: V) -> Out {
         // colour's alpha (`mul r1, tex, c235`, `mulsc c99.x, r1.w`).
         emit = emit * base1.a * batch.illum_color.a;
     }
-    if (batch.illum.z > 6.5) {
+    if (batch.illum.z > 6.5 && batch.illum.z < 7.5) {
         // meter: the map's red at 0.5 or more draws the colour on where
         // meter_value reaches the alpha, the colour off elsewhere
         // (`sge r0.w, tex.x, 0.5`, `sge r0.x, meter_value, tex.w`, `cndgt`).
@@ -662,6 +698,12 @@ fn fs_main(v: V) -> Out {
         let tint = select(batch.glow_b.rgb, batch.illum_color.rgb, on);
         emit = tint * shape * h3_camera.y;
     }
+    if (batch.illum.z > 7.5) {
+        // self_illumination=from_diffuse: the albedo entry point's colour
+        // times self_illum_color and self_illum_intensity
+        // (`h3::reference::from_diffuse`).
+        emit = albedo * batch.illum_color.rgb * h3_intensity() * h3_camera.y;
+    }
     // The blended arms (`h3::reference::blended`): the albedo entry
     // point's alpha (base.a * detail.a * albedo_color.a), glass's alpha
     // and the halogram's edge fade.
@@ -669,7 +711,7 @@ fn fs_main(v: V) -> Out {
     let albedo_alpha = select(base0.a * detail0.a * batch.albedo_color.a, detailed.a, option > 4.5 && option < 8.5);
     let to_eye = normalize(h3_eye.eye.xyz - v.world);
     var lit = diffuse + emit + env_add;
-    if (batch.illum.z > 6.5) {
+    if (batch.illum.z > 6.5 && batch.illum.z < 7.5) {
         // The meter is unlit (material_model=none): its glow alone.
         lit = emit;
         light_add = vec3<f32>(0.0);

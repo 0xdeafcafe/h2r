@@ -27,13 +27,18 @@ struct Root(Vec<u32>);
 
 impl Root {
     fn new(kind: Kind) -> Root {
-        let mut r = Root(vec![0; 0x1c0 / 4]);
+        let mut r = Root(vec![0; 0x1c8 / 4]);
         r.0[(params::KIND_AT / 4) as usize] = kind as u32 | 1 << 16;
         r
     }
 
     fn float(mut self, at: u32, v: f32) -> Root {
         self.0[(at / 4) as usize] = v.to_bits();
+        self
+    }
+
+    fn word_at(mut self, at: u32, v: u32) -> Root {
+        self.0[(at / 4) as usize] = v;
         self
     }
 
@@ -285,11 +290,15 @@ fn a_jammer_blanks_the_trackers_of_enemies_in_its_noise_each_tick() {
 
 #[test]
 fn instant_cover_spawns_its_cover_once_and_goes_at_its_duration() {
-    let r = Root::new(Kind::InstantCover).float(params::SPAWN_RADIUS_AT, 1.5).float(params::SPAWN_VELOCITY_AT, 2.0).float(params::DURATION_AT, 1.0);
+    let r = Root::new(Kind::InstantCover)
+        .float(params::SPAWN_RADIUS_AT, 1.5)
+        .float(params::SPAWN_VELOCITY_AT, 2.0)
+        .float(params::DURATION_AT, 1.0)
+        .word_at(params::SPAWNED_OBJECT_AT, 0x6001_0042);
     let p = params(&r);
     let mut s = state(Kind::InstantCover);
     let outs = run(&p, &mut s, &[], 30);
-    assert_eq!(outs[0], [Action::SpawnCover { radius: 1.5, velocity: 2.0 }]);
+    assert_eq!(outs[0], [Action::SpawnCover { object: 0x6001_0042, radius: 1.5, velocity: 2.0 }]);
     assert!(outs[1..29].iter().all(Vec::is_empty));
     assert_eq!(outs[29], [Action::Expire]);
 }
@@ -519,4 +528,45 @@ fn a_section_with_slots_out_of_order_or_empty_is_refused() {
     assert!(s.decode(crate::store::VERSION, &body(&[(5, 1), (4, 2)])).is_err());
     assert!(s.decode(crate::store::VERSION, &body(&[(4, 1), (4, 2)])).is_err());
     assert!(s.decode(crate::store::VERSION, &body(&[(4, 0)])).is_err(), "no charge");
+}
+
+#[test]
+fn a_cover_with_no_converted_object_asks_for_none() {
+    // A tag reference that names nothing (all ones, or an unset word) is no object: the
+    // host names the gap once and spawns nothing.
+    for word in [u32::MAX, 0] {
+        let p = params(&Root::new(Kind::InstantCover).word_at(params::SPAWNED_OBJECT_AT, word));
+        assert_eq!(p.spawned_object, params::NO_OBJECT);
+        let out = rules::tick(&p, &mut state(Kind::InstantCover), &item([0.0; 3]), &[]);
+        assert!(matches!(out[..], [Action::SpawnCover { object: params::NO_OBJECT, .. }]));
+    }
+}
+
+#[test]
+fn a_regenerator_with_recharge_scales_speeds_the_shield_and_heals_the_body_itself() {
+    let mut hurt = unit(FRIEND, [0.2, 0.0, 0.0], true);
+    hurt.shield = 0.5;
+    hurt.health = 0.5;
+    let near = [hurt, unit(ENEMY, [0.2, 0.0, 0.0], false)];
+    let r = Root::new(Kind::Regenerator)
+        .float(params::RECHARGE_AT, 0.25)
+        .float(params::RECHARGE_AT + 4, 3.0)
+        .float(params::RECHARGE_AT + 8, 1.0);
+    let out = rules::tick(&params(&r), &mut state(Kind::Regenerator), &item([0.0; 3]), &near);
+    let dt = 1.0 / TICKS_PER_SECOND;
+    let body = rules::REGEN_HEALTH_PER_SECOND * dt;
+    assert_eq!(
+        out,
+        [
+            Action::ScaleRecharge { unit: FRIEND, delay: 0.25, rate: 3.0, ceiling: 1.0 },
+            Action::Heal { unit: FRIEND, shield: 0.0, health: body },
+        ]
+    );
+    // A unit with a full shield is scaled no more; with no scales the regenerator's own rate stands.
+    let mut full = unit(FRIEND, [0.2, 0.0, 0.0], true);
+    full.health = 0.5;
+    let out = rules::tick(&params(&r), &mut state(Kind::Regenerator), &item([0.0; 3]), &[full]);
+    assert_eq!(out, [Action::Heal { unit: FRIEND, shield: 0.0, health: body }]);
+    let plain = rules::tick(&params(&Root::new(Kind::Regenerator)), &mut state(Kind::Regenerator), &item([0.0; 3]), &[hurt]);
+    assert_eq!(plain, [Action::Heal { unit: FRIEND, shield: rules::REGEN_SHIELD_PER_SECOND * dt, health: body }]);
 }

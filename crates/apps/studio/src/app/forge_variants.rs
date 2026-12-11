@@ -989,6 +989,8 @@ pub struct ForgeVariants {
     /// The palette choice awaiting a surface click, scoped to its document.
     pub armed: Option<(String, Value)>,
     pub open: Option<Open>,
+    /// The Open variant dialog is up (`forge.variant.picker`).
+    pub picker: bool,
     /// The own game's Forge session as its last `forge.things` answered.
     pub live: LiveThings,
 }

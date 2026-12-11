@@ -27,21 +27,21 @@ impl Provider for BlockoutEdit {
             def(
                 m::BLOCKOUT_MODE,
                 "Block-out mode of the World, and what it holds. With `on`, turns the mode on (it follows the package's blockout.yaml and reads the gauges from the base when it can) or off. Answers the mode, the package, the brush count, the picked brush, the grid, whether the gauges are read (and why not) and the Draft preview of the document as last built: `ok` (the merged level passes its check), faces, triangles, buried faces and problems, or `error` when it does not build. While the mode is on the window's Undo and Redo take this document's steps. NO_DOCUMENT when `on` is true and the package has no document",
-                r#"{"on?":"boolean","map?":"string (a package; default the open one)","select?":"string (a brush id; \"\" clears)","tool?":"box|floor|wall|ramp|wedge|stairs|platform|cover|pillar|arch|rock|bridge","cut?":"boolean (new brushes cut)","snap?":"{face?: boolean, gauge?: boolean}"}"#,
+                r#"{"on?":"boolean","map?":"string (a package; default the open one)","select?":"string (a brush id; \"\" clears)","tool?":"box|floor|wall|ramp|wedge|stairs|platform|cover|pillar|arch|rock|bridge|water","cut?":"boolean (new brushes cut)","snap?":"{face?: boolean, gauge?: boolean}"}"#,
                 r#"{"on":"boolean","map":"string|null","brushes":"integer","selected":"string|null","grid":"integer|null","gauges":"boolean","gauges_error":"string|null","can_undo":"boolean","can_redo":"boolean","tool":"string","cut":"boolean","snap":"{face,gauge}","groups":"[{group,members}]","preview":"{ok,faces,triangles,buried,problems}|{ok,error}|null"}"#,
                 "{}",
             ),
             def(
                 m::BLOCKOUT_ADD,
-                "Adds a brush to the package's block-out document, at the end of its list (a cut takes from the brushes before it), as one undo step. Give a `kind` (a tool: box, floor, wall, ramp, stairs, platform, cover, pillar, arch, rock; it supplies the shape, size and param not given) or a `shape` and `size` (units, a hundredth of a world unit); `at` is the brush's lowest corner in world units, not snapped; `id` defaults to <kind>-<n>; `form` is structure (default), piece, clip or cut; `faces` the brush's own materials by role; `group` ties brushes together for one remove. The document is written and the Draft preview rebuilt; the map is not (`waits`). INVALID_PARAMS when the document would not take the brush, naming it; NO_DOCUMENT when the package has none",
-                r#"{"kind?":"string","shape?":"string","size?":"[x,y,z] units","param?":"integer","at":"[x,y,z] world units","yaw?":"degrees","form?":"structure|piece|clip|cut","faces?":"{floor?,wall?,ceiling?,trim?}","group?":"string","id?":"string","map?":"string (a package; default the open one)"}"#,
+                "Adds a brush to the package's block-out document, at the end of its list (a cut takes from the brushes before it), as one undo step. Give a `kind` (a tool: box, floor, wall, ramp, stairs, platform, cover, pillar, arch, rock, water; it supplies the shape, size and param not given) or a `shape` and `size` (units, a hundredth of a world unit); `at` is the brush's lowest corner in world units, not snapped; `id` defaults to <kind>-<n>; `form` is structure (default), piece, clip or cut; `faces` the brush's own materials by role; `group` ties brushes together for one remove. The document is written and the Draft preview rebuilt; the map is not (`waits`). INVALID_PARAMS when the document would not take the brush, naming it; NO_DOCUMENT when the package has none",
+                r#"{"kind?":"string","shape?":"string","size?":"[x,y,z] units","param?":"integer","at":"[x,y,z] world units","yaw?":"degrees","form?":"structure|piece|clip|cut|water","faces?":"{floor?,wall?,ceiling?,trim?,water?}","group?":"string","id?":"string","map?":"string (a package; default the open one)"}"#,
                 r#"{"id":"string","name":"string (the piece's canonical name)","brush":"{id,shape,size,at,...}","verdicts":"[{row,ok}] ([] while the gauges are unread)","preview":"object","waits":"[string]"}"#,
                 r#"{"kind":"cover","at":[1,1,0]}"#,
             ),
             def(
                 m::BLOCKOUT_SET,
                 "Changes a brush of the document by `id`: any of kind, shape, size, param, at, yaw, form, faces (replaces the brush's own materials; {} clears) and group (null clears), as one undo step. The document is written and the Draft preview rebuilt; the map is not (`waits`). INVALID_PARAMS for an unknown brush or a change the document would not take; NO_DOCUMENT when the package has none",
-                r#"{"id":"string","kind?":"string|null","shape?":"string","size?":"[x,y,z] units","param?":"integer","at?":"[x,y,z] world units","yaw?":"degrees","form?":"structure|piece|clip|cut","faces?":"{floor?,wall?,ceiling?,trim?}","group?":"string|null","map?":"string (a package; default the open one)"}"#,
+                r#"{"id":"string","kind?":"string|null","shape?":"string","size?":"[x,y,z] units","param?":"integer","at?":"[x,y,z] world units","yaw?":"degrees","form?":"structure|piece|clip|cut|water","faces?":"{floor?,wall?,ceiling?,trim?,water?}","group?":"string|null","map?":"string (a package; default the open one)"}"#,
                 r#"{"brush":"{id,shape,size,at,...}","name":"string","verdicts":"[{row,ok}]","preview":"object","waits":"[string]"}"#,
                 r#"{"id":"ramp","size":[512,256,64]}"#,
             ),
@@ -54,7 +54,7 @@ impl Provider for BlockoutEdit {
             ),
             def(
                 m::BLOCKOUT_PLACE,
-                "Makes what a brush tool of the World makes from a gesture, as one undo step: the same function the pointer calls. `tool` is box, floor, platform (a rectangle from `from` to `to`, on the ground, world units), wall, ramp, wedge, stairs or bridge (a line from `from` to `to`: a wall's length, a ramp's foot to its top, a bridge's two ends; the turn snaps to 15 degrees, the length to the grid) or cover, pillar, arch or rock (a click at `from`). With the gauge snap on (`blockout.mode`) a height or length stops on a gauge within a grid step (stand, crouch, the step and its multiples, the jump, a vehicle's width) and `notes` names which; stairs take their riser from the step gauge; a ramp is as wide as the widest vehicle; a bridge is a deck and two rails in one group. A cut when `blockout.mode` has `cut`. The first brush made is picked. INVALID_PARAMS for an unknown tool or a brush the document would not take; NO_DOCUMENT when the package has none",
+                "Makes what a brush tool of the World makes from a gesture, as one undo step: the same function the pointer calls. `tool` is box, floor, platform, water (a rectangle from `from` to `to`, on the ground, world units), wall, ramp, wedge, stairs or bridge (a line from `from` to `to`: a wall's length, a ramp's foot to its top, a bridge's two ends; the turn snaps to 15 degrees, the length to the grid) or cover, pillar, arch or rock (a click at `from`). With the gauge snap on (`blockout.mode`) a height or length stops on a gauge within a grid step (stand, crouch, the step and its multiples, the jump, a vehicle's width) and `notes` names which; stairs take their riser from the step gauge; a ramp is as wide as the widest vehicle; a bridge is a deck and two rails in one group. A cut when `blockout.mode` has `cut`. The first brush made is picked. INVALID_PARAMS for an unknown tool or a brush the document would not take; NO_DOCUMENT when the package has none",
                 r#"{"tool":"string","from":"[x,y] world units","to?":"[x,y] world units (default from)","map?":"string (a package; default the open one)"}"#,
                 r#"{"ids":"[string]","brushes":"[{id,shape,size,at,...}]","notes":"[string]","preview":"object","waits":"[string]"}"#,
                 r#"{"tool":"ramp","from":[0,0],"to":[5.12,0]}"#,
@@ -199,7 +199,7 @@ fn form_of(p: &P) -> Result<Option<Form>, RpcError> {
         None => Ok(None),
         Some(name) => serde_json::from_value::<Form>(json!(name))
             .map(Some)
-            .map_err(|_| invalid(format!("form: structure, piece, clip or cut, not {name:?}"))),
+            .map_err(|_| invalid(format!("form: structure, piece, clip, cut or water, not {name:?}"))),
     }
 }
 

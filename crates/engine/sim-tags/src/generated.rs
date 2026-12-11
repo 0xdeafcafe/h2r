@@ -820,10 +820,12 @@ pub struct Eqip {
     pub h3_spawn_velocity: f32,
     /// `+0x1bc`
     pub h3_equipment_flags: u32,
+    /// `+0x1c0`
+    pub h3_spawned_object: TagRef<AnyGroup>,
 }
 
 impl Decode for Eqip {
-    const SIZE: u32 = 0x1c0;
+    const SIZE: u32 = 0x1c8;
 
     #[allow(unused_variables)]
     fn decode(r: &dyn TagBytes, at: u32) -> Result<Self, Fault> {
@@ -860,6 +862,7 @@ impl Decode for Eqip {
             h3_spawn_radius: f32_at(&b, 0x1b4),
             h3_spawn_velocity: f32_at(&b, 0x1b8),
             h3_equipment_flags: u32_at(&b, 0x1bc),
+            h3_spawned_object: TagRef::new(u32_at(&b, 0x1c4)),
         })
     }
 }

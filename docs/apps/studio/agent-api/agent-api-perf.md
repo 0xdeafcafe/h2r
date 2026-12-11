@@ -10,7 +10,7 @@ decides when the window draws at all: at full rate while the user works or
 something moves, otherwise ten frames a second. A window whose surface gives
 no frame because it is covered, minimized or on another Space tries one
 every 100 ms (`Win::covered`, `COVERED_RETRY` in `main.rs`) until it is
-shown again. A `studio.perf` read then has no drawn frames to time.
+shown again; a shown game picture is still taken every 4 ms meanwhile. A `studio.perf` read then has no drawn frames to time.
 
 ## Calling it
 

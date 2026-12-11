@@ -3,7 +3,7 @@
 //! level, and the sun's (and at night the moon's) handle in the sky.
 //!
 //! ```text
-//!  [▶] |▒▒▒░░░░░░◐░░░░░▒▒▒▒▒▒▒☀▒▒▒▒▒▒▒░░░░| 17:30  Dawn Noon Dusk Night  24 min a day ▾  Static ▾  ☁ ──●── 40%
+//!  [▶] |▒▒▒░░░░░░◐░░░░░▒▒▒▒▒▒▒☀▒▒▒▒▒▒▒░░░░| 17:30  Dawn Noon Dusk Night  Day = 24 min ▾  Static ▾  ☁ ──●── 40%
 //! ```
 //!
 //! The track is the 24-hour day, night dark and day light, the sun's and
@@ -264,7 +264,7 @@ impl Daylight {
         let speed_label = speeds
             .iter()
             .find(|(_, m)| (m - period).abs() < 1e-3)
-            .map_or_else(|| format!("{period:.0} min a day"), |(n, _)| (*n).to_owned());
+            .map_or_else(|| format!("Day = {period:.0} min"), |(n, _)| (*n).to_owned());
         let width = |t: &str| ui.calc_text_size(t)[0] + 12.0;
         let presets_w: f32 = PRESETS.iter().map(|(n, _)| width(n) + 2.0).sum();
         let right_fixed = width(&clock) + 6.0 + width(&format!("{speed_label} {CHEVRON}")) + 6.0
@@ -361,6 +361,9 @@ impl Daylight {
         let (clicked, b) = command(ui, &dl, [x, y], &format!("{speed_label} {CHEVRON}"), false, mouse, !scripted);
         if clicked {
             ui.open_popup("##daylight-speed");
+        }
+        if inside(mouse, [x, y], b) {
+            ui.tooltip_text("How many real minutes one whole day lasts while it plays");
         }
         x = b[0] + 6.0;
         let (clicked, b) = command(ui, &dl, [x, y], &format!("{} {CHEVRON}", kind.label()), false, mouse, true);

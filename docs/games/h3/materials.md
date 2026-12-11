@@ -130,7 +130,7 @@ A water look's maps join the pack too: its two arrays and its cube with their sq
 
 ## The standard family
 
-Picks drawn (`h3_convert::shader::STANDARD`): `albedo=default`, `constant_color`, `two_detail`, `color_mask`, `two_change_color`, `four_change_color`, `detail_blend`, `two_detail_overlay`, `two_detail_black_point` or `three_detail_blend`, `bump_mapping=standard`, `off` or `detail`, `alpha_test=none`, `simple` or `multiply_map`, `self_illumination=off`, `simple`, `illum_detail`, `self_illum_times_diffuse`, `plasma` or `3_channel_self_illum`, `blend_mode=opaque`, `additive`, `multiply`, `alpha_blend`, `double_multiply` or `pre_multiplied_alpha` ("Blend modes"), `parallax=off`, `simple` or `interpolated`; any `specular_mask`, `material_model`, `environment_mapping`. `bump_mapping=detail` and `parallax` are drawn ("Detail bump and parallax"). It covers the commonest set (27 level materials), the other level sets with these picks, and every Spartan and Elite material on Riverworld. An object material no family covers is named in the import's errors with the pick that refuses it (`h3_convert::model::read`).
+Picks drawn (`h3_convert::shader::STANDARD`): `albedo=default`, `constant_color`, `two_detail`, `color_mask`, `two_change_color`, `four_change_color`, `detail_blend`, `two_detail_overlay`, `two_detail_black_point` or `three_detail_blend`, `bump_mapping=standard`, `off` or `detail`, `alpha_test=none`, `simple` or `multiply_map`, `self_illumination=off`, `simple`, `illum_detail`, `self_illum_times_diffuse`, `plasma`, `3_channel_self_illum`, `meter`, `simple_with_alpha_mask` or `from_diffuse`, `blend_mode=opaque`, `additive`, `multiply`, `alpha_blend`, `double_multiply` or `pre_multiplied_alpha` ("Blend modes"), `parallax=off`, `simple` or `interpolated`; any `specular_mask`, `material_model`, `environment_mapping`. `bump_mapping=detail` and `parallax` are drawn ("Detail bump and parallax"). It covers the commonest set (27 level materials), the other level sets with these picks, and every Spartan and Elite material on Riverworld. An object material no family covers is named in the import's errors with the pick that refuses it (`h3_convert::model::read`).
 
 One forward pass a material (`h3_render::STANDARD`, CPU reference `h3::reference::shade`):
 
@@ -217,6 +217,7 @@ out  += glow * g_alt_exposure.x                                                 
 | `3_channel_self_illum` | `self_illum_map` | `channel_a`, `channel_b`, `channel_c` | the map's r, g, b weigh the three colours (rgb times alpha), times the intensity and exposure |
 | `multilayer_additive` | `self_illum_map` | `layer_depth`, `layer_contrast`, `layers_of_4`, `texcoord_aspect_ratio`, `depth_darken` | `4 * layers_of_4` map reads stepped along the view vector's tangent and binormal parts (`multilayer_step`), weight `depth_darken^k`, averaged, to the power `layer_contrast`, times colour, intensity and exposure |
 | `simple_with_alpha_mask` | `self_illum_map` | `self_illum_color`, `self_illum_intensity` | the `simple` glow times the map's alpha and the colour's alpha (`mul r1, tex, c235`, `mulsc c99.x, r1.w`); the assault rifle's `compass` and `display`, `batch.illum.z` 6 |
+| `from_diffuse` | none | `self_illum_color`, `self_illum_intensity` | the albedo entry point's colour (base times detail times `albedo_color`) times the colour and the intensity, times `g_alt_exposure.x` (static_per_pixel of Chill's `sun_ring`: `mul c100`, `c235.x`, `c12.x` after the albedo's `mul c98`; `h3::reference::from_diffuse`); `illum.z` 8 |
 | `meter` | `meter_map` (layer 1's base slot, read raw) | `meter_color_on`, `meter_color_off`, `meter_value` | no lighting: `(tex.r >= 0.5) * (meter_value >= tex.a ? on : off) * g_alt_exposure.x` (`sge`, `sge`, `cndgt` of static_per_pixel); the Covenant weapons' gauges (`plasma_rifle_gauge`, `carbine_display`, `carbine_switch`, `plasma_pistol_display`), `illum.z` 7 |
 
 Their colours move by their functions ("Colour functions"); a meter's colour overlays, value and the compass's image follow the object and the view ("Meters", "Map frames"). The maps' scrolling and the intensity move ("Animated parameters"). A plasma with `albedo=two_detail_overlay` or `three_detail_blend` is refused (`family`): both want the third map's slot. The halogram also draws `edge_fade=none`.
@@ -261,7 +262,15 @@ colour = the graph at y: two colours mix; three mix the first two over y 0..0.5,
 
 `t` is the camera block's clock, as the scalar animated parameters'. Each frame the world (`H3World::frame_write`) and the object stage (`H3Objects::encode`) write the three colours' rgb into the material's batch block (`colour_fns::Live`: `illum_color`, `glow_b`, `glow_c`, alpha kept), so the WGSL reads them as it reads a still colour. A periodic function and a transition go through the same evaluator Halo 2's shader animations use (`tags::effects::function::Function::evaluate_with`) over `Tables::engine()`: the cosine, triangle and sawtooth waves are exact, and the baked noise waves (3, 5, 7 to 11: `wander`, `jitter`, ...) have their values wherever a game has installed the engine's tables, else they read 0 (the graph's first colour). Chill's, Guardian's and Zanzibar's retail colour functions are periodic waves 3, 9 and 10, multi-splines of one to three pieces, and transitions of an object function.
 
-An object function's value comes from the object a part belongs to: a `ColourFn::input` is `0` for the clock, a `FrameInput`'s number for a weapon function the object stage has a value for (`heat`, `ammo`, `primary_ammunition_ones`, `primary_ammunition_tens`: the Halo 2 object functions of the same names, "Map frames" and "Meters"), or `INPUT_UNSEEN` for any other (`shield_vitality`, `body_vitality`, `random_glow`, `talking`, `driver_seat_power`, `occupied_boost`, `blade_activate`, ...), read at 0. `h3_render::objects::colour_inputs` takes the draw's values in `METER_STEPS` steps into the material group's key, so an object gets a group per distinct value and `Live::with_inputs` writes that value's colour each frame; a structure part has no object, so its function-driven colours read 0. The names with no value are named in the import's losses (`COLOUR_LOSS_INPUT`); giving them values takes Halo 2 object function names and their sources for those objects, which the setup does not evaluate for a non-weapon.
+An object function's value comes from the object a part belongs to: a `ColourFn::input` is `0` for the clock, a `FrameInput`'s number for a function the object stage has a value for, or `INPUT_UNSEEN` for any other, read at 0. The values are the object's `frame_scene::FunctionValues` (`render_bridge::native_scene_lists::setup::view::object_functions`, read on the game thread into the object's record):
+
+| Input (`input_name`) | Value | Key |
+|---|---|---|
+| `heat`, `ammo`, `primary_ammunition_ones`, `primary_ammunition_tens` | a weapon's Halo 2 object functions of the same names ("Map frames", "Meters") | Halo 2 string ids |
+| `body_vitality`, `shield_vitality` | the object body's `+0xec` and `+0xf0`, clamped to 0 to 1 (**S**: that `+0xec` is the body's and `+0xf0` the shield's, from the base import's names and `sim-rewrite-objects.md`, not traced against the retail function) | `BODY_VITALITY`, `SHIELD_VITALITY` (private keys, not string ids) |
+| `random_glow`, `talking`, `driver_seat_power`, `occupied_boost`, `blade_activate`, `engine_power`, `health`, `dash_meter`, `primary_charged`, `stowed`, `variant`, `teleporter_active`, `audio_move` | none | `INPUT_UNSEEN`, read at 0 |
+
+`h3_render::objects::colour_inputs` takes the draw's values in `METER_STEPS` steps into the material group's key, so an object gets a group per distinct value and `Live::with_inputs` writes that value's colour each frame; a structure part has no object, so its function-driven colours read 0. The names with no value are named in the import's losses (`COLOUR_LOSS_INPUT`); giving them values takes each one's source in the Halo 2 object (a random per object, the unit's talking and seat state, a vehicle's engine, a device's state), which the setup does not read.
 
 **S** (not traced in the XEX): that the periodic function's input is the clock in seconds, not the clock over `time_period` (chill's `channel_a` has `time_period` 2 and frequency 0.5, which reads as a 2 s cycle with the input in seconds); that a multi-spline over the clock runs x over `fract(t / period)`; that an object function's value is 0 to 1; that a transition's shape is the engine's transition shape of the same number; that a three-colour graph's colours are the words at `+4`, `+8` and `+0x10`; the payload offsets above, from the blobs alone. The piece layout is **V** by continuity: `ghost_metal`'s `occupied_boost` pieces end at 0.475 with slope 0 and intercept 0, then slope 1.9047 and intercept -0.9063 (0 at 0.475, 0.998 at 1), and `mongoose_speedo`'s `engine_power` three pieces join at 0.8 and 0.801 at 0 and 1 with slope 1000 and intercept -800 ([note](notes/2026-12-11-terrain-env-contrail-colourfn-evidence.md)). A colour function of a type not read (linear key, spline, exponent), or a transition over the clock, draws at its first value and is named in the import's losses (`COLOUR_LOSS_KIND`).
 
@@ -445,8 +454,23 @@ The native family has one target, Halo 2's frame, so it applies the per-pixel pa
 | albedo | byte for byte the standard `albedo=default` with the alpha test: `base * detail * 4.59479 * albedo_color`, `alpha_test_map` against 0.5 | the standard albedo and alpha test |
 | static_sh, static_per_pixel, static_per_vertex, static_prt_* | one 252-byte shader: `albedo * v_diffuse * extinction + inscatter`, times `g_exposure`, no specular, no self-illumination, no bump; no `diffuse_coefficient` (lit at 1) | the standard lighting, layer coefficient 1 (the template has none) |
 | dynamic_light | none | none |
-| vertex (`shaders\foliage_shared_vertex_shaders`, skinned static_sh shader 18) | L2 SH irradiance per vertex from `c240`..`c249` (0.886227, -1.023328, 0.429043, -0.858086, times 1/π), no back-face normal flip; tree sway from `g_tree_animation_coeff` (`c250`) and `animation_amplitude_horizontal` (`c251`) | irradiance per pixel from the same SH (named loss); no sway (named loss) |
+| vertex (`shaders\foliage_shared_vertex_shaders`, skinned static_sh shader 18) | L2 SH irradiance per vertex from `c240`..`c249` (0.886227, -1.023328, 0.429043, -0.858086, times 1/π), no back-face normal flip; tree sway from `g_tree_animation_coeff` (`c250`) and `animation_amplitude_horizontal` (`c251`) | irradiance per pixel from the same SH (named loss); the sway below |
 | Faces | two-sided | the native pipelines draw two-sided (`cull_mode: None`), no flip |
+
+The sway is drawn in the vertex stage (`standard.wgsl` `h3_sway`, both `vs_main` and `vs_object`; the CPU form is `h3::reference::sway_offset`). The converter stores `animation_amplitude_horizontal` as `Halo3Shader::sway` (root `0x5b8`, extras bit 3), the batch block carries it in `sway` (`h3::world::SWAY`, floats 244 to 247), and the clip position of each vertex moves, the lighting and atmosphere reading it where it stood, as retail's:
+
+```text
+fx, fy = floor(u), floor(v)            the tree's per-vertex phase, in the uv's integer parts
+s      = 7 fy + fx + 3
+wave(x)= sin(pi (0.5 - 2 |fract(x) - 0.5|))
+T      = the clock (h3_camera.z)       g_tree_animation_coeff
+offset = ( (fract(1.37552 s) - 0.5) wave(1.88679 (fx + 3) + T),
+           (fract(2.69542 s) - 0.5) wave(1.88679 (fx + 3) + T),
+           0.3 wave(0.895015 s + T) )
+position += offset * fract(u) * animation_amplitude_horizontal       world units, after the node transform
+```
+
+Evidence: [notes/2026-12-11-foliage-sway-evidence.md](notes/2026-12-11-foliage-sway-evidence.md) (`H3_VTSH_INDEX=10 python3 -I scripts/h3-render-method-dump.py <iso> riverworld --vtsh`). **S**: that `g_tree_animation_coeff` is the clock in seconds (the engine's `tree_animation_timer` rate is not recorded; `H3_SWAY_TIME`), that the vertex shader's uv is the converted uv with its integer parts (`h3_convert::geometry` expands the 16-bit uv across the section's bounds), and that the amplitude is the template's float in world units; the sway is not compared with a frame of the retail game.
 
 Alpha tested, not blended, a foliage part draws in the opaque pass (`structure::part_kind`, `model::transparent`). The `rmfl` root is `rmsh`'s layout (`h3-map/src/defs/rmfl.txt`).
 
@@ -554,7 +578,7 @@ The converter stores the cube, the tint and each layer's three values (`h3_tags:
 
 ## The decal family
 
-A `decs` decal system holds an `rmd ` render method inline; its scenario decals are geometry projected onto the structure at conversion and drawn by the decal family (4) through the same WGSL ([decals.md](decals.md)).
+A `decs` decal system holds an `rmd ` render method inline; its scenario decals are geometry projected onto the structure at conversion and drawn by the decal family (4) through the same WGSL ([decals.md](decals.md)). A standalone `rmd ` tag an object model's material names (a barrel's `military_decals`) takes the same family (`shader::family_for`, `shader::native_of`, `shader::find`), its geometry the model's own with no fade.
 
 | Category | Drawn |
 |---|---|

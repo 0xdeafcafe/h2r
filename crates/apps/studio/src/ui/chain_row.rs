@@ -128,7 +128,16 @@ pub(super) fn maps_popup(
     gpu: &mut Gpu<'_>,
     at: [f32; 2],
 ) {
-    let picked = popup_at(ui, MAPS_POPUP, at, || picker_body(ui, app, state, pictures, gpu, Use::Open));
+    // `shell.dialog {id: "scenarios"}`: closed from here, opened by the bar.
+    let close = app.dialogs.take_want_if("scenarios", false);
+    app.dialogs.show("scenarios", ui.is_popup_open(MAPS_POPUP) && !close);
+    let picked = popup_at(ui, MAPS_POPUP, at, || {
+        if close {
+            ui.close_current_popup();
+            return None;
+        }
+        picker_body(ui, app, state, pictures, gpu, Use::Open)
+    });
     match picked {
         Some(Pick::Content) => {
             app.dispatch(crate::app::Action::CloseDoc(crate::app::Doc::Map));

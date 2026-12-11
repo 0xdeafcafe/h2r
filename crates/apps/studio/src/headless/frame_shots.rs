@@ -434,8 +434,8 @@ fn the_frame_screens_render_with_one_shape() {
         .map(|d| crate::ui::controls::visible(&d.label).to_owned())
         .collect();
     assert!(
-        footer.iter().all(|label| ["Console", "Problems", "Jobs"].iter().any(|tab| label.starts_with(tab))),
-        "the footer is the console, problems and jobs: {footer:?}"
+        footer.iter().all(|label| ["Console", "Problems", "Jobs", "Imports"].iter().any(|tab| label.starts_with(tab))),
+        "the footer is the console, problems, jobs and imports: {footer:?}"
     );
     app.frame.repository = false;
     app.frame.chain.restore(kept);

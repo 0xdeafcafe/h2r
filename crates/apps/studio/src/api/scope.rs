@@ -114,6 +114,9 @@ pub const OWNER_ONLY: &[&str] = &[
     m::IMAGE_APPLY,
     m::MAKE_LIKE_KEEP,
     m::MAKE_CODE_KEEP,
+    "asset.new.keep",
+    "codex.sign_in",
+    "codex.sign_out",
     m::PACKAGE_ENABLE,
     m::PACKAGE_EXPORT,
 ];

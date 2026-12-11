@@ -328,13 +328,28 @@ and saves one edit.
 
 ### New maps
 
-**File > New scenario…** asks for the name, scenario kind and a starter
-template. Studio builds Halo 2 scenarios as a derived package that opens
-ready to play (`[base] derived = true`) in
-`<data>/maps/<name>/`.
+**File > New map…** (also **Content > Scenario > New map...**, Home's **New
+map** and `shell.dialog {id: "new-map"}`) opens one dialog, built from
+the shared controls (`ui/new_map_dialog.rs`):
+
+| Part | What it is |
+|---|---|
+| **Name** | the map's title; the line under the starters says where it is made (`maps/<name>/`) |
+| **Kind** | **Multiplayer** or **Campaign**, with a line of what it makes |
+| **Starter** | one tile for each starter `map.templates` lists, under the same names (**Courtyard**, **Empty**, **Weapon range**); the one picked says what it is and what a map made from it holds for the kind picked |
+| **Cancel** and **Build map** | **Build map** is off until the name is a map name and the base map is there, and its tooltip says which |
+
+Studio builds Halo 2 maps as a derived package that opens ready to play
+(`[base] derived = true`) in `<data>/maps/<name>/`. When the build ends the
+dialog closes and the new map opens in block-out with the Plan tool on
+(`App::land_new_map`), and the status line gives the next step: draw the
+plan, then build the block-out. If the map has no block-out sketch, it
+opens as built and the line says to play it.
 
 The agent API's `map.new` runs the same build
-([agent-api.md](agent-api/agent-api.md), "New maps"). The build is the
+([agent-api.md](agent-api/agent-api.md), "New maps"), and
+`shell.dialog {id: "new-map", fields: {name, kind, starter}}` opens the
+dialog with its fields set ([Dialogs](agent-api/agent-api.md#dialogs)). The build is the
 `starter_map` crate. The window runs it on a thread
 (`app/new_map.rs`) and opens the map when it is done.
 
@@ -343,6 +358,8 @@ lists it under **Custom Maps** in Select Map, apart from the Mods. A
 running game lists it without a restart: Studio calls `maps.rescan` on the
 paired game after the write, and any game sees it with its watcher
 ([map-select.md](../../extensions/game/map-select.md#custom-maps)).
+
+The dialog shows the chosen starter's description and what its map holds (spawns, the modes it starts, flags and equipment), so the map's playable state is known before Build; `map.templates` lists the same.
 
 The template is data, not code: `content/new-map/courtyard.yaml` (and `empty.yaml`, a floor plate alone, and `range.yaml`, below). Its `structure` is a block-out document ([blockout.md](blockout.md)); its `pieces` are crates.
 

@@ -1,7 +1,7 @@
 # Halo 3 equipment
 
-Status: Written and unit-tested, not yet run in a game. The deployables (bubble shield, power drain, regenerator, trip mine, grav lift, flare, jammer, instant cover) and the custom powerup convert and place under the `halo3` sandbox; a unit takes a deployable into an equipment slot, uses it with the flashlight button, and the host ticks the deployed item and applies what it asks ([The host](#the-host)). What is still missing is under [Gaps](#gaps).
-Code: `crates/games/h3-convert/src/arsenal.rs` (`Deployable`, `deployable_extension`, `collection_key`), `crates/games/h3-sim/src/equipment/` (the step and the slot), `crates/engine/sim-objects/src/equipment_steps.rs` (the seam), `crates/engine/sim-objects/src/equipment_use.rs` (the use as a plan, the commit, the actions' arithmetic), `crates/engine/sim-bridge/src/sim_equipment.rs` (the host on the guest's objects), `crates/games/h3-sim/src/report_equipment.rs` (the agent API's reading), `crates/formats/tag-defs-data/defs/item.txt` (the `eqip` extension), `crates/apps/cmd-h1/src/h3_store_level.rs` (`item_kind`, the placement's collection). Tests: `h3-convert/src/arsenal_tests.rs`, `h3-sim/src/equipment/tests.rs`, `h3-sim/src/report_equipment.rs`, `sim-objects` `equipment_steps` and `equipment_use` tests, `cmd-h1/src/h3_store_level_tests.rs`.
+Status: Written and unit-tested, not yet run in a game. The deployables (bubble shield, power drain, regenerator, trip mine, grav lift, flare, jammer, instant cover) and the custom powerup convert and place under the `halo3` sandbox (the instant cover's crate converts with it); a unit takes a deployable into an equipment slot, uses it with the flashlight button, and the host ticks the deployed item and applies what it asks ([The host](#the-host)). What is still missing is under [Gaps](#gaps).
+Code: `crates/games/h3-convert/src/arsenal.rs` (`Deployable`, `deployable_extension`, `collection_key`), `crates/games/h3-sim/src/equipment/` (the step and the slot), `crates/engine/sim-objects/src/equipment_steps.rs` (the seam), `crates/engine/sim-objects/src/equipment_use.rs` (the use as a plan, the commit, the actions' arithmetic), `crates/engine/sim-bridge/src/sim_equipment.rs` (the host on the guest's objects), `crates/games/h3-sim/src/report_equipment.rs` (the agent API's reading), `crates/formats/tag-defs-data/defs/item.txt` (the `eqip` extension), `crates/apps/cmd-h1/src/h3_store_level.rs` (`item_kind`, the placement's collection), `crates/engine/render-bridge/src/native_hud/sensor.rs` (the jammed tracker). Tests: `h3-convert/src/arsenal_tests.rs`, `h3-sim/src/equipment/tests.rs`, `h3-sim/src/report_equipment.rs`, `sim-objects` `equipment_steps` and `equipment_use` tests, `render-bridge` `native_hud::sensor` tests, `cmd-h1/src/h3_store_level_tests.rs`.
 Switch: none. An `eqip` carries a Halo 3 kind or it does not ([Which objects](#which-objects)).
 
 Halo 2 has no equipment a unit carries and uses: its `eqip` is a powerup or a grenade pickup. A Halo 3 deployable is converted as a Halo 2 `eqip` (model, collision, ground scales, detonation damage) with an engine extension that names its kind and holds the tag's numbers; the step in `h3-sim` runs the kind.
@@ -35,7 +35,7 @@ The role decides the kind, as it decides a grenade's type ([weapons.md](weapons.
 
 ## The converted tag
 
-`h3_convert::arsenal::equipment` writes the item as for a grenade (type 3, the model chain, the item layer, the water values), with powerup type 6 and grenade type 0 for a deployable (`DEPLOYABLE_PICKUP`: Halo 2's grenade pickup is what reaches it, [Pickup](#the-host)), and `deployable_extension` writes these fields of the Halo 3 extension (`eqip +0x17c..0x1c0`, each beside `powerup_type`):
+`h3_convert::arsenal::equipment` writes the item as for a grenade (type 3, the model chain, the item layer, the water values), with powerup type 6 and grenade type 0 for a deployable (`DEPLOYABLE_PICKUP`: Halo 2's grenade pickup is what reaches it, [Pickup](#the-host)), and `deployable_extension` writes these fields of the Halo 3 extension (`eqip +0x17c..0x1c8`, each beside `powerup_type`):
 
 | Field | Halo 3 source | Read by |
 |---|---|---|
@@ -45,8 +45,9 @@ The role decides the kind, as it decides a grenade's type ([weapons.md](weapons.
 | `h3_noise_radius`, `h3_flash_radius` | `motion_tracker_noise` | jammer, flare |
 | `h3_shield_recharge_delay_scale`, `h3_shield_recharge_rate_scale`, `h3_shield_ceiling_scale` | `super_shield` | bubble shield |
 | `h3_spawn_radius`, `h3_spawn_velocity` | `spawner` | instant cover |
+| `h3_spawned_object` (a tag reference) | `spawner` `spawned_object`, converted as a level's object of its group is ([`objects::convert_object_with`](objects.md): a crate, or scenery when it has no collision) and stored with the item | instant cover |
 
-`item.detonation_damage_effect` is the tag's `detonation_damage_effect`, or the mine's `explosion_damage_effect` when the tag names none; the damage effect converts with the item ([weapons.md](weapons.md#effects-and-sounds)). A block the tag leaves empty writes zeros, and the step takes its own default for a zero ([What each kind does](#what-each-kind-does)).
+`item.detonation_damage_effect` is the tag's `detonation_damage_effect`, or the mine's `explosion_damage_effect` when the tag names none; the damage effect converts with the item ([weapons.md](weapons.md#effects-and-sounds)). A block the tag leaves empty writes zeros, and the step takes its own default for a zero ([What each kind does](#what-each-kind-does)). A spawned object that does not convert is a named loss on the tag and leaves the reference null.
 
 The custom powerup converts as a Halo 2 over shield (powerup type 2, 60 seconds) with kind 9: Halo 3 keeps its traits in the game variant, which the converter does not read (named loss on the tag).
 
@@ -60,14 +61,14 @@ A Halo 3 level places items through a Halo 2 collection (`itmc`) of one entry ([
 
 | Kind | Use | Each tick | Default constants (D) |
 |---|---|---|---|
-| Bubble shield | lands in front of the unit, lasts `duration` | an enemy projectile within the radius is stopped (`Stop`); an ally in it has its shield recharge scaled by the tag's three scales when any is set (`ScaleRecharge`) | 15 s, radius 0.9 |
+| Bubble shield | lands in front of the unit, lasts `duration` | an enemy projectile within the radius is stopped (`Stop`); an ally in it has its shield recharge scaled by the tag's three scales when any is set (`ScaleRecharge`, the same action the regenerator asks for) | 15 s, radius 0.9 |
 | Power drain | as above | each enemy unit in the radius with a shield loses a fraction of it (`DrainShield`) | 10 s, radius 1.5, 0.5 of a shield a second |
-| Regenerator | as above | each ally in the radius below full shield or body gains (`Heal`) | 10 s, radius 1.5, shield 1.0 and body 0.2 of full a second |
-| Trip mine | needs a surface within reach; sticks to it, up is the surface normal; lasts until it blasts | armed after `arm_time`; an enemy unit in the radius moving at least `trigger_velocity` starts a countdown of `trigger_time`, then the item's detonation (`Detonate`); `self_destruct_time` blasts it regardless | radius 0.4 |
+| Regenerator | as above | each ally in the radius below full body gains (`Heal`); with the tag's recharge scales set, each ally below a full shield has its shield recharge scaled by them (`ScaleRecharge`), otherwise the shield also gains by `Heal` | 10 s, radius 1.5, shield 1.0 and body 0.2 of full a second (without scales) |
+| Trip mine | needs a surface within the aim's reach (a wall, a floor or a ceiling, [The host](#the-host)); sticks to it, up is the surface normal; lasts until it blasts | armed after `arm_time`; an enemy unit in the radius moving at least `trigger_velocity` starts a countdown of `trigger_time`, then the item's detonation (`Detonate`); `self_destruct_time` blasts it regardless | radius 0.4 |
 | Grav lift | as the bubble | every unit in the column (radius across, 2.5 along its up) gains up to 12 a second a second along up, to 4 a second (`Impulse`) | 15 s, radius 0.5 |
 | Flare | as the bubble | one second after landing it flashes once: each unit within `flash_radius` whose aim is within about 100 degrees of the flare is whitened for up to 4 s, by its nearness (`Blind`); the item goes after its duration (3 s afterglow) | radius 5 |
-| Jammer | as the bubble | each enemy unit in `noise_radius` has its motion tracker blanked for 15 ticks, renewed each tick (`Jam`) | 15 s, radius 4 |
-| Instant cover | as the bubble | the first tick asks the host to spawn the cover (`SpawnCover`); the item goes after its duration | 20 s |
+| Jammer | as the bubble | each enemy unit in `noise_radius` has its motion tracker blanked for 15 ticks, renewed each tick (`Jam`); the HUD draws no blip for a jammed user ([The host](#the-host)) | 15 s, radius 4 |
+| Instant cover | as the bubble | the first tick asks the host to spawn the cover (`SpawnCover`: the tag's converted object, its spawn velocity); the item goes after its duration | 20 s |
 | Custom powerup | not deployed (`Refused::NotDeployable`) | nothing | |
 
 `allied` is the host's: the owner, or a unit on the owner's team in a team match. A use with no charge left is refused (`NoCharges`); a charge is spent per use (`Deploy::charges`).
@@ -112,13 +113,15 @@ A unit holds at most one piece of equipment: the equipment's definition and the 
 | Piece | Does |
 |---|---|
 | Pickup | A deployable item (the step's `deployable`) goes into the unit's slot when the unit touches it, as a grenade does, through `ccba0`; the item is deleted. A unit already holding one leaves it on the ground. A grenade or a Halo 2 pickup never reaches the step. Halo 3's own press-to-take is not modelled |
-| Use | The use button is the flashlight's toggle bit in the unit's control flags (`unit_update::light::TOGGLE`, the left bumper's slot on the default layout), on a player's unit. The step answers the deploy ([What each kind does](#what-each-kind-does)); the host makes an object of the equipment's own definition at the unit's feet (`b7930` placement with the owner record of a thrown grenade, then `b7b40`), facing the unit's aim along the item's up, and starts the step's state. The trip mine's surface is the floor a step ahead: a wall needs a collision ray the host does not make |
+| Use | The use button is the flashlight's toggle bit in the unit's control flags (`unit_update::light::TOGGLE`, the left bumper's slot on the default layout), on a player's unit. The step answers the deploy ([What each kind does](#what-each-kind-does)); the host makes an object of the equipment's own definition at the unit's feet (`b7930` placement with the owner record of a thrown grenade, then `b7b40`), facing the unit's aim along the item's up, and starts the step's state. Before it asks the step, the host casts the aim as a collision ray from the eye (`equipment_use::surface_ray`: 0.62 up, 1.0 long) through the query `1697c0` over the structure and the objects, the unit ignored (`sim_equipment::aim_surface`); the hit is the use's `surface` (the point stood 0.01 off it, the plane's normal turned to face the ray, `equipment_use::surface_hit`), so a trip mine sticks to a wall, a floor or a ceiling by the normal it meets, and a use that meets nothing in reach is refused for a mine (`NoSurface`) |
 | `near` | Every live biped and vehicle (not dead) and every projectile within the radius, read from the arena's table. `allied` is the owner, or the same team in a team-play variant; a projectile is its shooter's side |
 | Heal, drain | Write the body's shield and health vitality (`+0xf0`, `+0xec`), capped at full; an overshield is left alone |
+| Recharge scale | The unit's shield (`+0xf0`) and shield stun (`+0x104`, the damage body's, which the guest's `d5de0` counts down and recharges after): the stun runs out `1 / delay` times as fast, and once it has the shield gains the rate scale's excess over 1 of 0.2 of full a second (D, the damage information's rate is not read) on top of the guest's own recharge, up to the ceiling scale and never past full (`equipment_use::recharged`). A scale of zero is unset, and a rate under 1 cannot slow the guest's recharge |
 | Impulse | Adds to the object's velocity (`+0x88`) |
 | Stop | Deletes the projectile (`b8540`) |
 | Blind | The player's local screen record's flash (`engine::players_seam::fade::flash`), as the death fade's whiteout, for the ticks asked; a unit with no local player has no screen |
-| Jam | `equipment_steps::jam(unit, until)`, a flag the HUD reads with `equipment_steps::jammed(unit, tick)`; process state, not saved |
+| Jam | `equipment_steps::jam(unit, until)`, a flag the HUD reads with `equipment_steps::jammed(unit, tick)`; process state, not saved. The motion sensor's plan (`native_hud::sensor::plan`) asks it for the HUD's local user's unit (`sensor::jammed`, through the user's player record) and draws the tracker's frame and composite with no blips while it holds |
+| SpawnCover | Makes an object of the tag's spawned definition at the item's position and facing (`b7930` and `b7b40` as a use, with no unit and no owner), moving at the spawn velocity along the item's up (`+0x88`). A tag that names none is logged once (`note_host_gap`) and nothing spawns |
 | Detonate | Sets the item's own timer (`+0x12e`) to 1: its update deletes it next tick and plays its detonation damage effect |
 | Expire | Deletes the item and its state |
 
@@ -132,14 +135,14 @@ Each is named; the converter, the step and the host's calls are done.
 
 | Gap | What is missing | Where |
 |---|---|---|
-| Shield recharge scale | `ScaleRecharge`: the bubble's recharge delay, rate and ceiling live in the damage model, which the host does not expose; the action is logged once and the shield recharges as Halo 2's | `sim-bridge` `sim_equipment::apply` |
-| The HUD's tracker | `Jam` sets the flag (`equipment_steps::jammed`); no HUD reads it, so a jammed unit's tracker still draws | the HUD |
-| Walls for a mine | the surface of a use is the floor ahead; wall placement needs a collision ray | `sim_equipment::floor` |
+| Recharge rate | the guest's own recharge rate is the damage information's (`d5b60`), which the host does not read; the rate scale adds to it by a constant | `equipment_use::BASE_RECHARGE_PER_SECOND` |
+| The jammed tracker's look | a jammed tracker shows no blips; Halo 3 draws noise on it | `native_hud::sensor::plan` |
+| Mine placement reach | the ray's reach (1.0) and eye height (0.62) are this port's; Halo 3 keeps the placement's reach in the equipment's own use | `equipment_use::SURFACE_REACH` |
 | Picking up | walking over a deployable takes it; Halo 3's press-to-take and swap are not modelled | `sim_equipment::pickup` |
 | The deployed object's volumes | the bubble's dome, the lift's column and the regenerator's field are phantom volumes and effects in the Halo 3 tag; the converter reads none, so the radii above stand in | `h3_convert::arsenal` (left out, named on each tag) |
-| The cover's object | the spawner's crate is not converted; `SpawnCover` is logged once and nothing spawns (the item's own model would be a pickup) | `arsenal`, `sim_equipment::apply` |
+| The cover's spread | the spawner's area radius, z offset and type are not read: one cover object spawns at the item, not over an area along the aim | `h3_convert::arsenal::deployable_extension`, `sim_equipment::spawn_cover` |
 | Custom powerup traits | the variant's traits are not read | `arsenal::CUSTOM_POWERUP` |
 | A dying unit's equipment | the slot is cleared, not dropped | `sim_grenade::destroyed` |
 | Campaign | the use button is also the flashlight's toggle; a Halo 3 campaign unit toggles its light as well | `unit_update::equipment` |
 
-Written against the guest's layouts and the unit tests; not run in a game. The first run checks the pickup (the grenade pickup reaching a deployable), the use's placement and the flash's slot index.
+Written against the guest's layouts and the unit tests; not run in a game. The first run checks the pickup (the grenade pickup reaching a deployable), the use's placement and the surface ray's hit record (`+4` fraction, `+0x28` plane), the cover's placement call with no unit, the shield stun's offset and the flash's slot index.
