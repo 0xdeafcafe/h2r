@@ -190,6 +190,12 @@ pub enum Kind {
     /// "Install"). Changes no map; the bake and the game's loader read it.
     /// The recipe travels; the bundles it bakes never do.
     Lightmap,
+    /// A level's placed water: a `water` YAML of surfaces (a rectangle, a
+    /// height and a look), scoped to the maps it names
+    /// (`level_packs::water_authored`, docs/engine/native-render/water.md,
+    /// "Placed water"). Changes no map; the game's loader adds the
+    /// surfaces to the level's water.
+    Water,
 }
 
 /// Who needs an item: the builder's choice, not the author's.
@@ -211,7 +217,7 @@ impl Kind {
         match self {
             Tag | Edits | Model | Animation | Rules | Variant | MapVariant | Map | MapPatch
             | Convert | TagDelta | Sandbox => ItemScope::Sim,
-            Bitmap | BitmapImages | Sound | Screens | ScreenEdits | Skin | Settings | Hud | Strings | Primitives | VrGrip | VrTuning | SkyLight | MaterialLook | Card | Lightmap => ItemScope::Client,
+            Bitmap | BitmapImages | Sound | Screens | ScreenEdits | Skin | Settings | Hud | Strings | Primitives | VrGrip | VrTuning | SkyLight | MaterialLook | Card | Lightmap | Water => ItemScope::Client,
             Playlist => ItemScope::Live,
             Data | Kit => ItemScope::PerFeature,
         }

@@ -1775,6 +1775,15 @@ impl App {
     /// then the selection (placements, a volume), then the picked BSP
     /// area. With nothing to leave, nothing happens.
     pub(super) fn step_out(&mut self) {
+        // The Water tool: the picked surface first, then the tool.
+        if self.water.on {
+            if self.water.drag.take().is_some() || self.water.picker {
+                self.water.picker = false;
+            } else if self.water.selected.take().is_none() {
+                let _ = self.water_set_tool(false);
+            }
+            return;
+        }
         if let Some(target) = self.modeling.session.active {
             return self.run(Action::Model(super::modeling::ModelAction::Close(target)));
         }

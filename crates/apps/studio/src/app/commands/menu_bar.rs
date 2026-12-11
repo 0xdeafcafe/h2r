@@ -102,7 +102,7 @@ pub(crate) const BAR_ITEMS: &[BarItem] = {
         bar("imports", "Content", i::PACKAGE, "Imports...", "Halo 1 and 3 conversions: state, failures and gaps"),
         bar("bake-lightmaps", "Content", i::SPARKLES, "Bake lightmaps", "Bake the open level's lightmaps and show them at once"),
         bar("sky", "Content", i::SPARKLES, "Sky", "Turn the level's own skybox on in 3D and move its bodies"),
-        bar("water", "Content", i::PALETTE, "Water", "Drag out a water surface on the block-out map"),
+        bar("water", "Content", i::PALETTE, "Water", "Place water on the open level: drag a rectangle, then pull its height"),
         bar("fonts", "Content", i::PENCIL_RULER, "Fonts", "Edit the game's fonts, glyph by glyph"),
         bar("engine-vr", "Engine", i::FOCUS, "VR", "Test scenes, hands and weapon grips in a headset"),
         bar("engine-ui", "Engine", i::MAXIMIZE, "UI", "The game's menus and screens, laid out and checked"),

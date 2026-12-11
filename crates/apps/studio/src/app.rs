@@ -78,6 +78,7 @@ pub mod environment_undo;
 pub mod sky3d;
 pub mod sky_pick;
 pub mod place_tools;
+pub mod water;
 pub mod mesh_tool;
 pub mod model_edit;
 pub mod model_view;
@@ -336,8 +337,8 @@ pub enum Action {
     /// is chosen (`env.sky`; docs/apps/studio/light-lens.md, "Original sky
     /// or 3D sky").
     OpenSky,
-    /// Content > Water: block-out mode with the Water tool in hand
-    /// (`blockout.mode {on, tool: "water"}`).
+    /// Content > Water: the Water tool in hand on the open level
+    /// (`water.tool {on: true}`; docs/apps/studio/water.md).
     PlaceWater,
     /// File > New map: build a starter map of the kind, called `title`,
     /// in the background, and open it (docs/apps/studio/editor.md, "New maps").
@@ -911,6 +912,8 @@ pub struct App {
     /// Scatter and the launcher (docs/apps/studio/editor-scenario.md,
     /// "Scatter" and "Launchers").
     pub place_tools: place_tools::PlaceTools,
+    /// The Water tool: surfaces placed on the open level (`app::water`).
+    pub water: water::Water,
     /// What the viewport's level shows: the Lighting menu's look, drawn
     /// by the game's renderer, in the Draft and in the game's picture.
     pub lighting: scenario_edit::native_view::Lighting,
@@ -1176,6 +1179,7 @@ impl App {
             layers: Layers::default(),
             tool_options: Default::default(),
             place_tools: Default::default(),
+            water: Default::default(),
             lighting: Default::default(),
             level_gaps: Vec::new(),
             highlighted: BTreeSet::new(),
@@ -1363,6 +1367,9 @@ impl App {
         if let Some(doc) = self.undo_target() {
             return self.doc_can(doc).0;
         }
+        if self.water.takes_undo() {
+            return self.water.can_undo();
+        }
         if self.environment_takes_undo() && self.environment_can_undo(true) {
             return true;
         }
@@ -1387,6 +1394,9 @@ impl App {
     pub fn can_redo(&self) -> bool {
         if let Some(doc) = self.undo_target() {
             return self.doc_can(doc).1;
+        }
+        if self.water.takes_undo() {
+            return self.water.can_redo();
         }
         if self.tool == ToolKind::Scenario && self.blockout.takes_undo() {
             return self.blockout.can_redo();
@@ -1747,10 +1757,11 @@ impl App {
                     self.error("Open a level first: its 3D sky is the level's own skybox".to_owned());
                 }
             }
-            Action::PlaceWater => match self.blockout_set_mode(true, None) {
-                Ok(()) => self.blockout.tool = "water".to_owned(),
-                Err(why) => self.error(format!("Water is placed on a block-out map: {}", why.message)),
-            },
+            Action::PlaceWater => {
+                if let Err(why) = self.water_set_tool(true) {
+                    self.error(why);
+                }
+            }
             // Render is the running game's picture, Edit Studio's own: the
             // switch is instant, the game stays booted.
             Action::NewMap { title, kind, template } => {
@@ -1774,11 +1785,13 @@ impl App {
             }
             Action::Undo => match self.undo_target() {
                 Some(doc) => self.undo_redo_doc(doc, true),
+                None if self.water.takes_undo() && self.water_undo_redo(true) => {}
                 None if self.environment_takes_undo() && self.environment_undo_redo(true) => {}
                 None => self.undo_redo(self.tool, true),
             },
             Action::Redo => match self.undo_target() {
                 Some(doc) => self.undo_redo_doc(doc, false),
+                None if self.water.takes_undo() && self.water_undo_redo(false) => {}
                 None if self.environment_takes_undo() && self.environment_undo_redo(false) => {}
                 None => self.undo_redo(self.tool, false),
             },

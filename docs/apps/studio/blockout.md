@@ -144,9 +144,9 @@ Grouping, moving and removing a group are one undo step each.
 
 ### Water
 
-Content > Water (also the command bar and `blockout.mode {on: true, tool: "water"}`) turns block-out mode on with the Water tool in hand. A drag on the grid makes a `Block` brush of `form: water`, 8 u thick, its top at the ground: the top of the bounds is the water's level, and `blockout.set {id, at}` raises or lowers it (one undo step). `blockout.add {kind: "water"}` makes the same brush; `blockout.place {tool: "water", from, to}` is the drag.
+Content > Water is the World's [Water tool](water.md), which places water on any open level, a block-out map included, as a package item the game's loader lays into the level's water. The block-out Water brush below stays the way a brush-built structure carries water in its own build. `blockout.mode {on: true, tool: "water"}` puts the brush tool in hand. A drag on the grid makes a `Block` brush of `form: water`, 8 u thick, its top at the ground: the top of the bounds is the water's level, and `blockout.set {id, at}` raises or lowers it (one undo step). `blockout.add {kind: "water"}` makes the same brush; `blockout.place {tool: "water", from, to}` is the drag.
 
-The build lays no solid and no collision for it. It draws two faces, one up and one down, with the look its brush names: `faces.water`, else the document's `materials.water`, else `dev` (a tool-made brush has no look until one is named; give a `shad:<tag path>` of a water-template shader of the base, which the Halo 2 water path then draws as water). Water on a map that is not a block-out map is not placed here: Content > Water says so.
+The build lays no solid and no collision for it. It draws two faces, one up and one down, with the look its brush names: `faces.water`, else the document's `materials.water`, else `dev` (a tool-made brush has no look until one is named; give a `shad:<tag path>` of a water-template shader of the base, which the Halo 2 water path then draws as water). Water on a map that is not a block-out map is placed with the [Water tool](water.md), not with brushes.
 
 ### Gauges
 
