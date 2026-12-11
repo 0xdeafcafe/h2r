@@ -194,6 +194,12 @@ fn main() -> Result<()> {
     }
     // Before anything logs: H2_LOG, the ring `log.read` reads, H2_LOG_JSON.
     logging::init();
+    // Expired captures, old bakes and dead sockets, in the background at
+    // most every six hours (docs/runtime/vfs/storage.md, "Tidying").
+    if !matches!(command.as_deref(), Some("agent" | "complete")) {
+        let extra: Vec<_> = std::env::var_os("H2_DATA").filter(|d| !d.is_empty()).map(Into::into).into_iter().collect();
+        host_dirs::tidy::run_due(&extra);
+    }
     #[cfg(feature = "dhat-heap")]
     let _heap = dhat::Profiler::new_heap();
     // Before any command builds, stamps or analyses the image.

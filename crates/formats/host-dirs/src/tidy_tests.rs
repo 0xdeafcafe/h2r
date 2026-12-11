@@ -1,0 +1,132 @@
+use std::fs;
+use std::path::{Path, PathBuf};
+use std::time::{Duration, SystemTime};
+
+use super::*;
+
+struct Scratch(PathBuf);
+
+impl Scratch {
+    fn new(name: &str) -> Self {
+        let p = std::env::temp_dir().join(format!("h2-tidy-{name}-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&p);
+        fs::create_dir_all(&p).unwrap();
+        Self(p)
+    }
+}
+
+impl Drop for Scratch {
+    fn drop(&mut self) {
+        let _ = fs::remove_dir_all(&self.0);
+    }
+}
+
+/// Writes `path` with `len` bytes, last written `ago` before `now`.
+fn file(path: &Path, len: usize, now: SystemTime, ago: Duration) {
+    fs::create_dir_all(path.parent().unwrap()).unwrap();
+    fs::write(path, vec![0u8; len]).unwrap();
+    let f = fs::File::options().write(true).open(path).unwrap();
+    f.set_modified(now - ago).unwrap();
+}
+
+const H: Duration = Duration::from_secs(3600);
+
+#[test]
+fn cache_output_expires_after_three_days_and_kept_dirs_stay() {
+    let s = Scratch::new("cache");
+    let now = SystemTime::now();
+    let c = &s.0;
+    file(&c.join("frames/run-a/shot.png"), 10, now, 4 * 24 * H);
+    file(&c.join("frames/run-b/shot.png"), 10, now, H);
+    file(&c.join("collision/old.bsp"), 10, now, 4 * 24 * H);
+    file(&c.join("collision/older.bsp"), 10, now, 15 * 24 * H);
+    file(&c.join("jobpool/daemon.log"), 10, now, 90 * 24 * H);
+    file(&c.join("capture-1-tick-2.png"), 10, now, 4 * 24 * H);
+    file(&c.join("studio/cards/a10.map"), 10, now, 4 * 24 * H);
+    file(&c.join("studio/imagegen/1-1/a.png"), 10, now, 4 * 24 * H);
+    let r = sweep(Some(c), &[], now);
+    assert!(!c.join("frames/run-a").exists(), "old output and its empty dir go");
+    assert!(c.join("frames/run-b/shot.png").exists());
+    assert!(c.join("collision/old.bsp").exists(), "keyed caches keep 14 days");
+    assert!(!c.join("collision/older.bsp").exists());
+    assert!(c.join("jobpool/daemon.log").exists(), "state is never swept");
+    assert!(!c.join("capture-1-tick-2.png").exists());
+    assert!(!c.join("studio/cards/a10.map").exists(), "a card's built map is output");
+    assert!(c.join("studio/imagegen/1-1/a.png").exists(), "generated pictures keep 14 days");
+    assert_eq!(r, Report { files: 4, bytes: 40 });
+}
+
+#[cfg(unix)]
+#[test]
+fn dead_sockets_go_and_live_ones_stay() {
+    let s = Scratch::new("sock");
+    let dead = s.0.join("cards-1.sock");
+    let live = s.0.join("cards-2.sock");
+    drop(std::os::unix::net::UnixListener::bind(&dead).unwrap());
+    let _l = std::os::unix::net::UnixListener::bind(&live).unwrap();
+    let later = SystemTime::now() + 2 * SOCKET_AGE;
+    sweep(Some(&s.0), &[], later);
+    assert!(!dead.exists());
+    assert!(live.exists());
+}
+
+#[test]
+fn auto_films_keep_the_newest_and_named_films_stay() {
+    let s = Scratch::new("films");
+    let now = SystemTime::now();
+    for i in 0..AUTO_FILMS + 5 {
+        file(&s.0.join(format!("films/auto-{i:03}.h2film")), 1, now, H * (i as u32 + 1));
+    }
+    file(&s.0.join("films/my-best-game.h2film"), 1, now, 1000 * H);
+    let r = sweep(None, std::slice::from_ref(&s.0), now);
+    assert_eq!(r.files, 5);
+    assert!(s.0.join("films/auto-000.h2film").exists(), "the newest stays");
+    assert!(!s.0.join(format!("films/auto-{:03}.h2film", AUTO_FILMS + 4)).exists());
+    assert!(s.0.join("films/my-best-game.h2film").exists());
+}
+
+#[test]
+fn old_lightmap_states_go_beyond_the_newest_two() {
+    let s = Scratch::new("lm");
+    let now = SystemTime::now();
+    let bsp = s.0.join("lightmaps/coag-bsp0");
+    let h = |c: char| c.to_string().repeat(64);
+    for (c, days) in [('a', 1), ('b', 10), ('c', 20), ('d', 3)] {
+        file(&bsp.join(format!("{}.h2lm", h(c))), 1, now, 24 * H * days);
+        file(&bsp.join(format!("{}.h2lb", h(c))), 1, now, 24 * H * days);
+    }
+    file(&bsp.join("transport.h2gi"), 1, now, 100 * 24 * H);
+    file(&bsp.join("receivers-2x.h2gi.tmp"), 1, now, 2 * 24 * H);
+    sweep(None, std::slice::from_ref(&s.0), now);
+    for c in ['a', 'd'] {
+        assert!(bsp.join(format!("{}.h2lm", h(c))).exists(), "the newest two states stay");
+    }
+    for c in ['b', 'c'] {
+        assert!(!bsp.join(format!("{}.h2lb", h(c))).exists(), "older states go");
+    }
+    assert!(bsp.join("transport.h2gi").exists(), "non-state files stay");
+    assert!(!bsp.join("receivers-2x.h2gi.tmp").exists(), "abandoned partial writes go");
+}
+
+#[test]
+fn package_cache_expires_from_its_last_use() {
+    let s = Scratch::new("pkg");
+    let now = SystemTime::now();
+    let old = s.0.join("packages/cache/a-b.splice");
+    let used = s.0.join("packages/cache/c-d.splice");
+    file(&old, 1, now, 15 * 24 * H);
+    file(&used, 1, now, 15 * 24 * H);
+    touch(&used);
+    sweep(None, std::slice::from_ref(&s.0), now + H);
+    assert!(!old.exists());
+    assert!(used.exists());
+}
+
+#[test]
+fn data_roots_are_the_children_with_game_output() {
+    let s = Scratch::new("roots");
+    fs::create_dir_all(s.0.join("data/films")).unwrap();
+    fs::create_dir_all(s.0.join("data-vr/lightmaps")).unwrap();
+    fs::create_dir_all(s.0.join("live/db")).unwrap();
+    assert_eq!(data_roots(&s.0), vec![s.0.join("data"), s.0.join("data-vr")]);
+}

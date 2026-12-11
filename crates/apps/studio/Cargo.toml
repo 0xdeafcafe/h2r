@@ -166,6 +166,7 @@ xbe = { workspace = true, optional = true }
 # The UI Screens tool: our game screens' pages, preview and checks
 # (boot::ui_kit; docs/extensions/game/ui-builder.md).
 boot = { workspace = true, optional = true }
+host-dirs.workspace = true
 # Films & Screenshots reads the film header (docs/apps/studio/films.md).
 film = { path = "../../live/film", optional = true }
 # Home's content sections (src/app/content_sources.rs): the disc folder's

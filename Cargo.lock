@@ -10509,6 +10509,7 @@ dependencies = [
  "h2-web",
  "h3-map",
  "hopper-edit",
+ "host-dirs",
  "hot-render",
  "hs",
  "hud-edit",
