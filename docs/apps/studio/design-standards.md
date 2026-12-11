@@ -194,7 +194,7 @@ view**, never a game, a test or a launch it was not asked for. Code:
 
 | The word | Say | Keep **map** for |
 |---|---|---|
-| What is open in the editor | **Scenario**: the **Scenario** \| **Tags** switch and the Scenario tab, the Scenario home, **Scenario tags**, **Open editor: Scenario**, **Frame scenario**, **Open disc or scenario...**, **New scenario...**, **Return to scenario**, **New scenario tag…**, **Save to scenario…**, the scope chips **This scenario** and **All scenarios**, `no scenario is open`, `Open a scenario to get started` | the `.map` cache file and what it stores (**Export map...**, the HUD tool's **Save map as...**, `no data in this map`), the disc's map list (the Maps page, **Open maps folder...**, **Filter by map**, a playlist's **Map** column, a package's **Map** picker), **Map Pack**, **Custom Maps**, a map source (`Open a map source first`) |
+| What is open in the editor | **Scenario**: the **Scenario** \| **Tags** switch and the Scenario tab, the Scenario home, **Scenario tags**, **Open editor: Scenario**, **Frame scenario**, **Open disc or scenario...**, **Return to scenario**, **New scenario tag…**, **Save to scenario…**, the scope chips **This scenario** and **All scenarios**, `no scenario is open`, `Open a scenario to get started` | the `.map` cache file and what it stores (**New map...**, **Export map...**, the HUD tool's **Save map as...**, `no data in this map`), the disc's map list (the Maps page, **Open maps folder...**, **Filter by map**, a playlist's **Map** column, a package's **Map** picker), **Map Pack**, **Custom Maps**, a map source (`Open a map source first`) |
 
 The agent API keeps its method and param names (`map.*`, `map`, `maps`).
 

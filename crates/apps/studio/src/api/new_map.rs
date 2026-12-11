@@ -24,7 +24,7 @@ impl Provider for NewMap {
             ),
             def(
                 m::MAP_TEMPLATES,
-                "The starters `map.new {template}` and File > New scenario take: each one's name, title, what it is, and what a map made from it holds for each kind: multiplayer (`spawns`, the `modes` it claims to start, flags and equipment spawners) and campaign (the start, the squad and its firing positions). Every starter already holds its spawns, so a new map is playable at once: Play (F5, `game.play`). `map.new` answers `next`, the steps from there to a block-out",
+                "The starters `map.new {template}` and File > New map take: each one's name, title, what it is, and what a map made from it holds for each kind: multiplayer (`spawns`, the `modes` it claims to start, flags and equipment spawners) and campaign (the start, the squad and its firing positions). Every starter already holds its spawns, so a new map is playable at once: Play (F5, `game.play`). `map.new` answers `next`, the steps from there to a block-out",
                 r#"{}"#,
                 r#"{"templates":"[{name,title,description,multiplayer:{spawns,modes,flags,items},campaign:{start,squad,firing_positions}}]"}"#,
                 r#"{}"#,
@@ -67,7 +67,7 @@ pub(crate) fn holds(t: &starter_map::Template, kind: starter_map::Kind) -> Value
     }
 }
 
-/// What a map of `kind` from `t` holds, in one line, for the New scenario
+/// What a map of `kind` from `t` holds, in one line, for the New map
 /// dialog.
 pub(crate) fn holds_line(t: &starter_map::Template, kind: starter_map::Kind) -> String {
     match kind {

@@ -390,6 +390,9 @@ fn shell_capture_in_the_window_waits_for_the_windows_own_frame() {
     let path = out.display().to_string();
     assert!(super::super::shell_capture::window_answer(&mut app, &path).is_none());
     // The window's frame takes the request and writes the picture.
+    for _ in 0..crate::app::window_capture::SETTLE {
+        assert_eq!(app.window_capture.take(), None);
+    }
     assert_eq!(app.window_capture.take(), Some(out.clone()));
     app.window_capture.finish(Ok([1600, 1000]));
     let got = super::super::shell_capture::window_answer(&mut app, &path).unwrap().unwrap();
@@ -422,7 +425,7 @@ fn shell_menus_lists_the_items_and_an_unknown_item_names_them() {
     let acct = call(&mut api, &mut app, m::SHELL_MENU, json!({"item": "Account"}));
     assert!(acct["result"].is_object(), "{acct}");
     // A window item needs the window.
-    let e = api.call(&mut app, m::SHELL_MENU, json!({"item": "New scenario..."})).unwrap_err();
+    let e = api.call(&mut app, m::SHELL_MENU, json!({"item": "New map..."})).unwrap_err();
     assert_eq!(e.code, code::REFUSED);
 }
 
@@ -504,4 +507,97 @@ fn shell_front_reads_the_front_tab_and_brings_another_forward() {
         code::INVALID_PARAMS
     );
     assert_eq!(front(&mut api, &mut app, Value::Null)["front"], "map");
+}
+
+/// `shell.dialogs` lists each dialog and `shell.dialog` opens and closes
+/// it, as its menu item and its Cancel do.
+#[test]
+fn shell_dialogs_open_and_close_each_dialog() {
+    let t = Temp::new("shell-dialogs");
+    let mut app = app(&t);
+    let mut api = Api::new();
+    let listed = call(&mut api, &mut app, m::SHELL_DIALOGS, json!({}));
+    let ids: Vec<&str> = listed["dialogs"].as_array().unwrap().iter().map(|d| d["id"].as_str().unwrap()).collect();
+    for id in ["new-map", "new-asset", "lightmaps", "imports", "new-tag", "scenarios", "open-package"] {
+        assert!(ids.contains(&id), "{id} in {ids:?}");
+    }
+    for id in ["new-map", "new-asset", "lightmaps", "imports", "new-tag"] {
+        let opened = call(&mut api, &mut app, m::SHELL_DIALOG, json!({"id": id}));
+        assert_eq!(opened["open"], true, "{id}");
+        assert!(app.dialog_open(id), "{id}");
+        let closed = call(&mut api, &mut app, m::SHELL_DIALOG, json!({"id": id, "open": false}));
+        assert_eq!(closed["open"], false, "{id}");
+        assert!(!app.dialog_open(id), "{id}");
+    }
+    // New map opens with its fields set.
+    call(&mut api, &mut app, m::SHELL_DIALOG, json!({"id": "new-map", "fields": {"name": "Hill", "starter": "empty"}}));
+    let form = app.dialogs.new_map.clone().unwrap();
+    assert_eq!((form.title.as_str(), form.template), ("Hill", "empty"));
+    // The window's popups need the window.
+    let refused = api.call(&mut app, m::SHELL_DIALOG, json!({"id": "scenarios"})).unwrap_err();
+    assert_eq!(refused.code, code::REFUSED);
+    let mut windowed = Api::new();
+    windowed.window = true;
+    assert_eq!(call(&mut windowed, &mut app, m::SHELL_DIALOG, json!({"id": "open-package"}))["open"], true);
+    // An unknown id names the dialogs.
+    let unknown = api.call(&mut app, m::SHELL_DIALOG, json!({"id": "nope"})).unwrap_err();
+    assert_eq!(unknown.code, code::INVALID_PARAMS);
+    assert!(unknown.message.contains("new-map"), "{}", unknown.message);
+}
+
+/// A Game setup tab has one id form and its title; `shell.focus` takes
+/// the tab as `doc` or as `tab`.
+#[test]
+fn game_setup_tabs_have_one_id_and_calls_take_doc_or_tab() {
+    use crate::app::game_setup::SetupPage;
+    let t = Temp::new("shell-setup-tab");
+    let mut app = app(&t);
+    app.game_setup.page = SetupPage::Variants;
+    assert_eq!(app.doc_id(Doc::GameSetup), "game-setup:game-variants");
+    assert_eq!(app.doc_title(Doc::GameSetup), "Game variants");
+    let mut api = Api::new();
+    let none = api.call(&mut app, m::SHELL_FOCUS, json!({})).unwrap_err();
+    assert_eq!(none.code, code::INVALID_PARAMS);
+    let by_tab = call(&mut api, &mut app, m::SHELL_FOCUS, json!({"tab": "map"}));
+    let by_doc = call(&mut api, &mut app, m::SHELL_FOCUS, json!({"doc": "map"}));
+    assert_eq!(by_tab["front"], by_doc["front"]);
+}
+
+/// `shell.panel {panel: "outliner"}` chooses the open scenario's Outliner
+/// tab, and is refused in editor words with none open.
+#[test]
+fn shell_panel_outliner_chooses_the_scenarios_outliner_tab() {
+    use crate::app::level_tab::LevelTab;
+    let t = Temp::new("shell-panel-outliner");
+    let mut app = app(&t);
+    let mut api = Api::new();
+    app.choose_level_tab(LevelTab::Tags);
+    call(&mut api, &mut app, m::SHELL_PANEL, json!({"panel": "outliner"}));
+    assert_eq!(app.level_tab(), Some(LevelTab::Outliner));
+    let mut blank = App::new();
+    let why = api.call(&mut blank, m::SHELL_PANEL, json!({"panel": "outliner"})).unwrap_err();
+    assert_eq!(why.code, code::REFUSED);
+    assert!(why.message.starts_with("Open a scenario first"), "{}", why.message);
+}
+
+/// Every Content row runs from `shell.menu`: the rows of the open
+/// scenario are refused in editor words with none open, and a row that
+/// opens a dialog opens it.
+#[test]
+fn shell_menu_runs_the_content_rows_that_had_no_id() {
+    let t = Temp::new("shell-menu-content");
+    let mut app = app(&t);
+    let mut api = Api::new();
+    for id in ["lightmaps", "imports"] {
+        call(&mut api, &mut app, m::SHELL_MENU, json!({"item": id}));
+        assert!(app.dialog_open(id), "{id}");
+    }
+    call(&mut api, &mut app, m::SHELL_MENU, json!({"item": "games"}));
+    assert!(app.frame.home);
+    let mut blank = App::new();
+    let why = api.call(&mut blank, m::SHELL_MENU, json!({"item": "map-tags"})).unwrap_err();
+    assert_eq!(why.code, code::REFUSED);
+    assert!(why.message.starts_with("Open a scenario first"), "{}", why.message);
+    let maps = api.call(&mut app, m::SHELL_MENU, json!({"item": "maps"})).unwrap_err();
+    assert_eq!(maps.code, code::REFUSED);
 }

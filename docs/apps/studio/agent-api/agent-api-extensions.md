@@ -706,6 +706,12 @@ h2 agent maps.load '{"map_id":"<map_id>"}'    # a Slayer game on it
 
 The block-out document is saved as `sources/<map>/blockout.yaml`.
 
+The dialog behind File > New map opens with `shell.dialog {id: "new-map",
+fields: {name?, kind?, starter?}}` and closes with `open: false`
+([agent-api.md](agent-api.md#dialogs)); `map.new` is its **Build map**. A map
+built from the dialog opens in block-out with the Plan tool on and the status
+line names the next step ([editor-scenario.md](../editor-scenario.md#new-maps)).
+
 ### Block-out
 
 Provider `api/blockout_doc.rs` (feature `blockout-build`). Tests: `api/tests/blockout_doc_tests.rs`.

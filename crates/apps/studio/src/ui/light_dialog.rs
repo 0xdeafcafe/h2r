@@ -11,7 +11,7 @@ use crate::app::App;
 use crate::app::light_queue::{Dialog, Item, ItemState, Scope, Section};
 use crate::theme;
 
-const POPUP: &str = "Generate lightmaps###light-dialog";
+pub(super) const POPUP: &str = "Generate lightmaps###light-dialog";
 /// The dialog's inner width, points.
 const WIDTH: f32 = 540.0;
 const SCOPE_LABELS: [&str; 3] = ["Current map", "Maps...", "All maps"];

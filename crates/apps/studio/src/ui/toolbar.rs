@@ -667,9 +667,7 @@ fn run_tool(app: &mut App, viewport: &mut ViewportView, actions: &mut Vec<Action
         Tool::Objects => actions.push(Action::Area(AreaAction::Mode(AreaMode::Objects))),
         Tool::Geometry => actions.push(Action::Area(AreaAction::Mode(AreaMode::Geometry))),
         Tool::Blockout => {
-            if let Err(e) = app.blockout_set_mode(!app.blockout.on, None) {
-                app.info(format!("block-out: {}", e.message));
-            }
+            app.blockout_toggle(!app.blockout.on);
         }
         Tool::BlockoutCut => app.blockout.new_cut = !app.blockout.new_cut,
         Tool::Forge => {
@@ -768,9 +766,7 @@ fn draw_tool_base(
             let on = app.blockout.on;
             let tip = "Block-out: drag on the grid to place a box, click a brush to pick it";
             if controls::named_tool(ui, "Blockout", "blockout-mode", on) {
-                if let Err(e) = app.blockout_set_mode(!on, None) {
-                    app.info(format!("block-out: {}", e.message));
-                }
+                app.blockout_toggle(!on);
             }
             describe(ui, hint, tip);
         }

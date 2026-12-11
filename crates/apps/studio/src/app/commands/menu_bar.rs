@@ -24,7 +24,7 @@ macro_rules! menu_items {
 }
 
 menu_items! {
-    NewMap => ("new-map", "File", "New scenario...", ""),
+    NewMap => ("new-map", "File", "New map...", ""),
     NewAsset => ("new-asset", "File", "New picture...", ""),
     OpenSource => ("open-source", "File", "Open disc or scenario...", "Cmd+O"),
     OpenFolder => ("open-folder", "File", "Open maps folder...", ""),
@@ -115,6 +115,35 @@ pub(crate) const BAR_ITEMS: &[BarItem] = {
     ]
 };
 
+/// The Content menu's groups, in order: each heading and the ids of its
+/// rows (a [`BAR_ITEMS`] id, or the File menu's `new-map`). The bar draws
+/// them with a heading each and `shell.menus` lists each row's `group`.
+pub(crate) const CONTENT_GROUPS: &[(&str, &[&str])] = &[
+    ("Scenario", &["maps", "new-map", "map-tags", "sky", "water", "lightmaps"]),
+    ("Game setup", &["rules-script", "game-variants", "forge", "playlists", "skulls", "campaigns"]),
+    ("Library", &["tags", "all", "text", "fonts", "films", "games"]),
+    ("Imports", &["imports"]),
+];
+
+/// The Content group holding menu row `id`.
+pub(crate) fn content_group(id: &str) -> Option<&'static str> {
+    CONTENT_GROUPS.iter().find(|(_, ids)| ids.contains(&id)).map(|(group, _)| *group)
+}
+
+/// The Account menu's Codex rows: each runs the `codex.*` method of the
+/// same name. `(id, label, method)`.
+pub(crate) const ACCOUNT_METHODS: &[(&str, &str, &str)] = &[
+    ("codex-status", "Codex status", "codex.status"),
+    ("codex-sign-in", "Codex: Sign in", "codex.sign_in"),
+    ("codex-sign-out", "Codex: Sign out", "codex.sign_out"),
+    ("codex-test", "Codex: Test", "codex.test"),
+];
+
+/// The method Account row `id` runs.
+pub(crate) fn account_method(id: &str) -> Option<&'static str> {
+    ACCOUNT_METHODS.iter().find(|row| row.0 == id).map(|row| row.2)
+}
+
 /// The bar command `id` ([`BAR_ITEMS`]).
 pub(crate) fn bar_item(id: &str) -> &'static BarItem {
     BAR_ITEMS.iter().find(|item| item.id == id).unwrap_or_else(|| panic!("no bar item {id:?}"))
@@ -155,8 +184,19 @@ pub(crate) fn listing(app: &App) -> Vec<serde_json::Value> {
             continue;
         }
         out.push(json!({
-            "id": id, "menu": row.detail, "label": row.label, "shortcut": row.shortcut,
+            "id": id, "menu": row.detail, "group": content_group(id), "label": row.label, "shortcut": row.shortcut,
             "kind": "bar", "enabled": !matches!(row.target, BarTarget::Disabled),
+        }));
+    }
+    for item in &mut out {
+        if item["id"] == "new-map" {
+            item["group"] = json!(content_group("new-map"));
+        }
+    }
+    for (id, label, method) in ACCOUNT_METHODS {
+        out.push(json!({
+            "id": id, "menu": "Account", "label": label, "shortcut": "",
+            "kind": "method", "enabled": true, "methods": [method],
         }));
     }
     out.push(json!({
@@ -236,6 +276,19 @@ pub(crate) fn is_window_item(id: &str) -> bool {
     WindowItem::ALL.iter().any(|i| i.info().0 == id)
 }
 
+/// Why bar row `id` cannot run now, in the editor's words: the rows of the
+/// open scenario with none open.
+pub(crate) fn off_reason(app: &App, id: &str) -> Option<&'static str> {
+    use crate::ui::content_rows::Row;
+    let row = match id {
+        "map-tags" => Row::MapTags,
+        "engine-simulations" => Row::EngineSimulations,
+        "engine-patches" => Row::EnginePatches,
+        _ => return None,
+    };
+    row.needs_scenario().filter(|_| !app.session.is_open())
+}
+
 /// What `shell.menu` runs for a non-window item `id`: the bar's target.
 pub(crate) fn bar_target(app: &App, id: &str) -> Option<BarTarget> {
     entries(app)
@@ -269,7 +322,22 @@ pub(crate) fn entries(app: &App) -> Vec<BarEntry> {
         };
         add(id, label, menu, item.shortcut(app), target);
     }
+    use crate::ui::content_rows::Row;
     for (id, action) in [
+        ("maps", Action::Row(Row::Maps)),
+        ("games", Action::Row(Row::Games)),
+        ("all", Action::Row(Row::All)),
+        ("tags", Action::Row(Row::Tags)),
+        ("map-tags", Action::Row(Row::MapTags)),
+        ("lightmaps", Action::Row(Row::Lightmaps)),
+        ("imports", Action::Row(Row::Imports)),
+        ("playlists", Action::Row(Row::Playlists)),
+        ("rules-script", Action::Row(Row::RulesScript)),
+        ("engine-session", Action::Row(Row::EngineSession)),
+        ("engine-rendering", Action::Row(Row::EngineRendering)),
+        ("engine-objects", Action::Row(Row::EngineObjects)),
+        ("engine-simulations", Action::Row(Row::EngineSimulations)),
+        ("engine-patches", Action::Row(Row::EnginePatches)),
         ("engine-vr", Action::OpenEngineVr),
         ("game-variants", Action::GameSetup(crate::app::game_setup::SetupAction::Page(crate::app::game_setup::SetupPage::Variants))),
         ("forge", Action::OpenForge),
@@ -286,7 +354,8 @@ pub(crate) fn entries(app: &App) -> Vec<BarEntry> {
         ("films", Action::OpenFilms),
     ] {
         let item = bar_item(id);
-        add(id, item.title, item.menu, "", BarTarget::Action(action));
+        let off = matches!(&action, Action::Row(row) if row.needs_scenario().is_some()) && !app.session.is_open();
+        add(id, item.title, item.menu, "", if off { BarTarget::Disabled } else { BarTarget::Action(action) });
     }
     add("new-cinematic", "New cinematic", "Cinematics", "", BarTarget::Action(Action::OpenCinematicDrafts { create: true }));
     add("cinematic-drafts", "Cinematic drafts", "Cinematics", "", BarTarget::Action(Action::OpenCinematicDrafts { create: false }));
@@ -329,6 +398,43 @@ mod tests {
         assert!(!rows.iter().any(|row| row.id == "menu:bake-lightmaps"));
         let fonts = rows.iter().find(|row| row.id == "menu:fonts").unwrap();
         assert_eq!((fonts.label.as_str(), fonts.detail.as_str()), ("Fonts", "Content"));
+    }
+
+    /// Every bar row, every Content group row and every Codex row has an id
+    /// `shell.menus` lists, and every Content row sits in one group.
+    #[test]
+    fn every_menu_row_has_an_id_and_the_content_rows_a_group() {
+        let app = App::new();
+        let listed: HashSet<String> = listing(&app).iter().map(|r| r["id"].as_str().unwrap().to_owned()).collect();
+        for item in BAR_ITEMS {
+            assert!(listed.contains(item.id), "{} has no shell.menus id", item.id);
+            let groups = CONTENT_GROUPS.iter().filter(|(_, ids)| ids.contains(&item.id)).count();
+            assert_eq!(groups, usize::from(item.menu == "Content"), "{}: one group for each Content row", item.id);
+        }
+        for (_, ids) in CONTENT_GROUPS {
+            for id in *ids {
+                assert!(listed.contains(*id), "{id}");
+            }
+        }
+        for (id, _, method) in ACCOUNT_METHODS {
+            assert!(listed.contains(*id) && account_method(id) == Some(*method), "{id}");
+        }
+        let heads: Vec<&str> = CONTENT_GROUPS.iter().map(|g| g.0).collect();
+        assert_eq!(heads, ["Scenario", "Game setup", "Library", "Imports"]);
+    }
+
+    /// The rows of the open scenario are off with none open, and say why in
+    /// the editor's words.
+    #[test]
+    fn the_rows_of_the_open_scenario_are_off_without_one() {
+        let app = App::new();
+        let rows = entries(&app);
+        let row = rows.iter().find(|r| r.id == "menu:map-tags").unwrap();
+        assert!(matches!(row.target, BarTarget::Disabled));
+        assert_eq!(off_reason(&app, "map-tags"), Some("Open a scenario first: it lists that scenario's tags"));
+        let games = rows.iter().find(|r| r.id == "menu:games").unwrap();
+        assert!(matches!(games.target, BarTarget::Action(_)));
+        assert_eq!(off_reason(&app, "games"), None);
     }
 
     #[test]

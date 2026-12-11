@@ -18,6 +18,7 @@ mod forge_thumbnails;
 mod game_view;
 pub mod game_window;
 pub(crate) mod frame;
+pub(crate) mod content_rows;
 mod level_assets;
 mod level_editors;
 mod inspect;
@@ -39,6 +40,8 @@ pub mod tag_tree;
 mod tags_side;
 mod source_view;
 mod new_tag;
+mod new_map_dialog;
+mod dialog_sync;
 mod text;
 mod font_edit;
 mod films;
@@ -142,7 +145,6 @@ use layout::Keys;
 const UNSAVED: &str = "Unsaved changes###unsaved";
 const EDIT_TARGET: &str = "Edit target###edit-target";
 const OPEN_PACKAGE: &str = "Open package###open-package";
-const NEW_MAP: &str = "New scenario###new-map";
 /// The viewport pane width under which its strip is one row.
 const NARROW_STRIP: f32 = 420.0;
 
@@ -201,10 +203,6 @@ pub struct Studio {
     fonts: Fonts,
     pub viewport: ViewportView,
     show_open_package: bool,
-    /// File > New map's dialog: the name typed and the kind picked.
-    new_map: Option<(String, starter_map::Kind, &'static str)>,
-    /// Build was pressed in the dialog: it closes when that build is done.
-    new_map_built: bool,
     palette: palette::PaletteUi,
     /// A shell.panel destination: the window to focus, with the frames
     /// left to ask.
@@ -415,8 +413,6 @@ impl Studio {
             fonts,
             viewport: ViewportView::new(),
             show_open_package: false,
-            new_map: None,
-            new_map_built: false,
             palette: Default::default(),
             want_panel: None,
             show_drawer: None,
@@ -2086,17 +2082,24 @@ impl Studio {
 
         new_tag::modal(ui, app, actions);
         light_dialog::modal(ui, app);
-        self.new_map_modal(ui, app, actions);
+        new_map_dialog::modal(ui, app, actions);
+        dialog_sync::close_stale(ui, app);
 
         // Open package.
-        if std::mem::take(&mut self.show_open_package) {
+        let asked = app.dialogs.take_want("open-package");
+        if std::mem::take(&mut self.show_open_package) || asked == Some(true) {
             ui.open_popup(OPEN_PACKAGE);
         }
+        let open_now = ui.is_popup_open(OPEN_PACKAGE);
+        app.dialogs.show("open-package", open_now && asked != Some(false));
         if let Some(_m) = ui
             .begin_modal_popup_config(OPEN_PACKAGE)
             .flags(WindowFlags::ALWAYS_AUTO_RESIZE)
             .begin()
         {
+            if asked == Some(false) {
+                ui.close_current_popup();
+            }
             let list = app.session.packages();
             if list.is_empty() {
                 states::empty(
@@ -2122,103 +2125,6 @@ impl Studio {
             if ui.button("Close") || ui.is_key_pressed(Key::Escape) {
                 ui.close_current_popup();
             }
-        }
-    }
-    /// File > New map: a name, a kind, and Build. The build runs in the
-    /// background (`App::start_new_map`); the dialog shows its progress
-    /// and closes on the new map opening, or shows why it failed.
-    fn new_map_modal(&mut self, ui: &Ui, app: &mut App, actions: &mut Vec<Action>) {
-        use starter_map::Kind;
-        if self.new_map.is_some() && !ui.is_popup_open(NEW_MAP) {
-            ui.open_popup(NEW_MAP);
-        }
-        let Some(_m) = ui
-            .begin_modal_popup_config(NEW_MAP)
-            .flags(WindowFlags::ALWAYS_AUTO_RESIZE)
-            .begin()
-        else {
-            return;
-        };
-        let Some((mut title, mut kind, mut template)) = self.new_map.take() else {
-            ui.close_current_popup();
-            return;
-        };
-        let running = app.new_map_running().map(|r| r.started.elapsed().as_secs());
-        ui.text("Game   Halo 2");
-        ui.spacing();
-        ui.set_next_item_width(240.0);
-        ui.input_text("##new-map-name", &mut title)
-            .hint("Scenario name")
-            .build();
-        for k in Kind::ALL {
-            let label = match k {
-                Kind::Multiplayer => "Multiplayer: 16 spawns, every mode, a weapon and a vehicle",
-                Kind::Campaign => "Campaign: a start, one squad and its firing positions",
-            };
-            if ui.radio_button_bool(label, kind == k) {
-                kind = k;
-            }
-        }
-        let templates = [("courtyard", "Courtyard"), ("empty", "Empty floor"), ("range", "VR range")];
-        let current = templates.iter().find(|row| row.0 == template).map_or("Courtyard", |row| row.1);
-        if let Some(_menu) = crate::theme::combo(ui, "##template", current, 240.0) {
-            for (id, label) in templates {
-                if ui.selectable_config(label).selected(id == template).build() {
-                    template = id;
-                }
-            }
-        }
-        let name = starter_map::template::map_name(&title);
-        let chosen = starter_map::Template::named(template);
-        let refusal = match &chosen {
-            Ok(selected) => app.new_map_refusal_for(selected, kind),
-            Err(error) => Some(error.to_string()),
-        };
-        // What the starter is and what the map holds, so the map is known
-        // to be playable before Build (`map.templates` answers the same).
-        if let Ok(selected) = &chosen {
-            let _wrap = ui.push_text_wrap_pos(ui.cursor_pos()[0] + 360.0);
-            ui.text_disabled(&selected.description);
-            ui.text_disabled(crate::api::new_map_holds_line(selected, kind));
-        }
-        ui.spacing();
-        match (&name, &refusal) {
-            (_, Some(why)) => ui.text_disabled(why),
-            (Err(e), None) if !title.trim().is_empty() => ui.text_disabled(e.to_string()),
-            (Ok(n), None) => ui.text_disabled(format!("maps/{n}/")),
-            _ => {}
-        }
-        if let Some(secs) = running {
-            states::loading_step(ui, &format!("Building the map, {secs} s so far"));
-        } else if let Some(e) = app.new_map_error() {
-            states::failed(ui, "The map was not built", e);
-        }
-        ui.spacing();
-        // Cancel, then Build: the primary on the right. The build cannot
-        // stop once it runs, so Cancel is off until it ends.
-        let d = ui.begin_disabled_with_cond(running.is_some());
-        let cancel = (ui.button("Cancel") || ui.is_key_pressed(Key::Escape)) && running.is_none();
-        d.end();
-        ui.same_line();
-        let d = ui.begin_disabled_with_cond(running.is_some() || name.is_err() || refusal.is_some());
-        let build = ui.button(format!("{} Build", icon::PLUS));
-        d.end();
-        if build {
-            actions.push(Action::NewMap {
-                title: title.clone(),
-                kind,
-                template,
-            });
-        }
-        // Built: the build asked for has finished without an error (the
-        // new map is open behind the dialog).
-        let built = self.new_map_built && running.is_none() && app.new_map_error().is_none();
-        if cancel || built {
-            self.new_map_built = false;
-            ui.close_current_popup();
-        } else {
-            self.new_map_built |= build;
-            self.new_map = Some((title, kind, template));
         }
     }
 }

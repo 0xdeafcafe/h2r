@@ -12,6 +12,12 @@ use std::time::{Duration, Instant};
 /// How long a capture waits for a frame before the call is refused.
 pub const WAIT: Duration = Duration::from_secs(15);
 
+/// Frames the window draws after a capture is asked and before the one it
+/// writes: a change queued for the window (a dialog or window opened, a menu
+/// item run) is drawn by then, and a window that sizes itself to its content
+/// has shown its first frame.
+pub const SETTLE: u8 = 3;
+
 /// One capture: asked, taken by the window's frame, finished.
 #[derive(Default)]
 pub struct WindowCapture {
@@ -24,6 +30,8 @@ pub struct WindowCapture {
     /// The PNG being written off the UI thread ([`WindowCapture::finish_later`]).
     writing: Option<std::sync::mpsc::Receiver<Result<[u32; 2], String>>>,
     since: Option<Instant>,
+    /// Frames still to pass before a frame takes the request.
+    settle: u8,
 }
 
 impl WindowCapture {
@@ -43,6 +51,7 @@ impl WindowCapture {
             return Err("another shell.capture is under way in the window");
         }
         self.asked = Some(out);
+        self.settle = SETTLE;
         self.since = Some(Instant::now());
         Ok(())
     }
@@ -52,8 +61,14 @@ impl WindowCapture {
         self.asked.is_some()
     }
 
-    /// The window's frame takes the request: the file to write.
+    /// The window's frame takes the request: the file to write. The first
+    /// [`SETTLE`] frames after the ask do not: they draw what the agent
+    /// queued, and the next one is the picture.
     pub fn take(&mut self) -> Option<PathBuf> {
+        if self.asked.is_some() && self.settle > 0 {
+            self.settle -= 1;
+            return None;
+        }
         let out = self.asked.take()?;
         self.drawing = true;
         Some(out)
@@ -119,6 +134,10 @@ mod tests {
         c.ask("a.png".into()).unwrap();
         assert!(c.wanted());
         assert!(c.ask("b.png".into()).is_err());
+        for _ in 0..SETTLE {
+            assert_eq!(c.take(), None, "a settling frame writes nothing");
+            assert!(c.wanted());
+        }
         assert_eq!(c.take(), Some(PathBuf::from("a.png")));
         assert!(!c.wanted() && c.take().is_none());
         assert!(c.ask("b.png".into()).is_err(), "still drawing");

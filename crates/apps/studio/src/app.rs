@@ -35,6 +35,7 @@ pub mod live;
 pub mod live_account;
 pub mod image_gen;
 pub mod asset_maker;
+pub mod dialogs;
 pub mod new_asset;
 pub mod env_tab;
 pub mod lightmaps_view;
@@ -533,6 +534,9 @@ pub enum Action {
     LeaveForge,
     /// Content > Films & Screenshots: the browser (docs/apps/studio/films.md).
     OpenFilms,
+    /// A Content or Engine menu row with no command of its own
+    /// (`ui::content_rows`).
+    Row(crate::ui::content_rows::Row),
     /// A film in the player, its session started.
     OpenFilm(PathBuf),
     /// A screenshot in the viewer.
@@ -1026,6 +1030,8 @@ pub struct App {
     pub lightmaps_view: lightmaps_view::LightmapsView,
     /// The Environment tool's section (`env.tab`, Content > Sky).
     pub env_tab: env_tab::EnvTab,
+    /// The New map dialog and the popups agents open (`app::dialogs`).
+    pub dialogs: dialogs::Dialogs,
     /// The shared AI layer: providers, jobs, cache and budget (`crate::ai`).
     pub ai: crate::ai::Hub,
     /// The Generate window (`app::image_gen`).
@@ -1120,6 +1126,7 @@ impl App {
             new_asset: Default::default(),
             lightmaps_view: Default::default(),
             env_tab: Default::default(),
+            dialogs: Default::default(),
             window_menus: Default::default(),
             window_capture: Default::default(),
             source: None,
@@ -1753,13 +1760,16 @@ impl App {
                     self.error("Open a level first: its 3D sky is the level's own skybox".to_owned());
                 }
             }
-            Action::PlaceWater => match self.blockout_set_mode(true, None) {
-                Ok(()) => self.blockout.tool = "water".to_owned(),
-                Err(why) => self.error(format!("Water is placed on a block-out map: {}", why.message)),
-            },
+            Action::PlaceWater => {
+                match self.blockout_set_mode(true, None) {
+                    Ok(()) => self.blockout.tool = "water".to_owned(),
+                    Err(_) => self.error(blockout::BLOCKOUT_NEEDS_MAP),
+                }
+            }
             // Render is the running game's picture, Edit Studio's own: the
             // switch is instant, the game stays booted.
             Action::NewMap { title, kind, template } => {
+                self.dialogs.land = true;
                 let built = if template == "courtyard" {
                     self.start_new_map(&title, kind, false)
                 } else {
@@ -1767,7 +1777,8 @@ impl App {
                         .and_then(|selected| self.start_new_map_with(&title, kind, false, selected))
                 };
                 if let Err(e) = built {
-                    self.error(format!("new map: {e}"));
+                    self.dialogs.land = false;
+                    self.error(format!("New map: {e}"));
                     self.new_map_error = Some(e);
                 }
             }
@@ -2057,6 +2068,7 @@ impl App {
                 }
             }
             Action::OpenFilms => self.open_films(),
+            Action::Row(row) => crate::ui::content_rows::run(self, row),
             Action::OpenFilm(path) => self.open_film(&path),
             Action::OpenShot(path) => self.open_shot(&path),
             Action::PlaceMapTextAt(at) => self.place_map_text(at),

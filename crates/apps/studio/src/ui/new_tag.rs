@@ -7,7 +7,7 @@ use crate::app::{Action, App, kinds};
 
 use super::controls;
 
-const POPUP: &str = "New tag###create-tag";
+pub(super) const POPUP: &str = "New tag###create-tag";
 
 pub(super) fn open(app: &mut App, scope: NewTagScope) {
     let (group, prefix) = match &scope {

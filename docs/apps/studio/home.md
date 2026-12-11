@@ -17,7 +17,7 @@ its edits stay open.
 
 ```text
  Maps   < Home
- New scenario   Open file   Open folder
+ New map        Open file   Open folder
  [ Path to a map, disc image, or maps folder        ] Open path
  [ Search maps                                             ]
  Disc folder · ~/disc
