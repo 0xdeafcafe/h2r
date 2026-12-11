@@ -1536,7 +1536,16 @@ impl ApplicationHandler for Runner {
             .or(self.api.sweeping().then_some("sweep"));
         match self.redraw.next(now, busy) {
             studio::perf::Next::Draw(_) if w.covered && now < self.redraw_covered_at => {
-                event_loop.set_control_flow(ControlFlow::WaitUntil(self.redraw_covered_at));
+                // A covered window still takes the game's frames every few
+                // ms (an atomic read, no draw), and gives each back: the
+                // game's copier never waits on slots nobody looks at.
+                let shown = self.app.pairing.picture.as_ref().is_some_and(|p| p.is_shown(now));
+                let until = if shown {
+                    self.redraw_covered_at.min(now + std::time::Duration::from_millis(4))
+                } else {
+                    self.redraw_covered_at
+                };
+                event_loop.set_control_flow(ControlFlow::WaitUntil(until));
             }
             studio::perf::Next::Draw(why) => {
                 if w.covered {

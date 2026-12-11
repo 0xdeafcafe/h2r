@@ -192,7 +192,7 @@ window.
   "The live camera".
 - **Local on a Mac: shared GPU surfaces.** Studio asks first for
   `render.picture.open {transport: "surface"}`. The game copies each
-  presented frame on the GPU into one of two IOSurfaces at the frame's
+  presented frame on the GPU into one of three IOSurfaces at the frame's
   own size and answers with the path of a small block they agree through
   (the pair's ids and generation, a sequence per surface, the newest
   frame, Studio's holds). Studio opens the same surfaces by id and draws
@@ -227,12 +227,28 @@ window.
   ```
 
   The game never writes a slot Studio holds, and Studio never takes a slot
-  being written; with both held the game skips the frame. The release
-  runs in a GPU-done callback, which wgpu runs only when the device is
-  polled, so Studio polls its device every loop turn while a surface
-  picture is open (`Picture::releases_pending`, `main.rs`). A slot no GPU
-  submission released (a headless run draws nothing) is released after
-  a second (`play::picture`, `RELEASE_AFTER`).
+  being written. Studio holds at most two slots: the one it shows, and the
+  one its GPU is finishing with (released in a GPU-done callback, which wgpu
+  runs only when the device is polled, so Studio polls its device every loop
+  turn while a surface picture is open: `Picture::releases_pending`,
+  `main.rs`). The third surface is the game's, so it writes a frame at
+  every present and never over a frame Studio has not taken (it overwrites
+  the unread newest only when the other two are held). A frame taken but
+  replaced before any GPU submission drew it (a covered window, a hidden
+  pane) is released at once (`Surfaces::show`); a drawn slot no GPU
+  submission released (a headless run) after 100 ms (`play::picture`,
+  `RELEASE_AFTER`). A covered window takes frames every 4 ms while its pane
+  was shown in the last half second, then the game's copier idles; the
+  camera is pushed from a drawn frame, so a covered Studio sends none.
+- **Dropped.** `dropped` (`game.status`' `picture`, `view.stats`'
+  `render_view`) counts the frame numbers the game published that Studio
+  never took: Studio took a newer one first (the game presents faster than
+  Studio takes) or the game overwrote an unread frame. It is not a count of
+  frames the game failed to draw. Frames the game skipped because Studio
+  held every surface are not published, so they are not counted (the game's
+  `render.picture.status` `frames` and `surface_copies` say how many it
+  wrote). With three surfaces and Studio looping at its display rate it
+  stays near zero.
 - **Falling back to the ring.** A game that refuses the surface (an older
   game, a device that is not Metal with unified memory) is asked for the
   ring on the same connection. Surfaces Studio cannot open

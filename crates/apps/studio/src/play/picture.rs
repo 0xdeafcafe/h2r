@@ -76,7 +76,7 @@ pub struct SurfacePair {
     pub generation: u64,
     pub size: (u32, u32),
     #[cfg(target_os = "macos")]
-    pub surfaces: [gfx::surface::SharedSurface; 2],
+    pub surfaces: [gfx::surface::SharedSurface; agent_proto::picture_surface::SURFACES],
 }
 
 /// A surface frame: slot `slot` of `pair`, held while it is shown.
@@ -193,13 +193,16 @@ struct Surfaces {
     block: Arc<SurfaceBlock>,
     pair: Option<Arc<SurfacePair>>,
     held: Option<usize>,
+    /// Whether a GPU submission came while `held` was shown: only then
+    /// does Studio's GPU sample it, and only then must the slot wait for it.
+    drawn: bool,
     releasing: Vec<usize>,
     releasing_since: Option<Instant>,
 }
 
 impl Surfaces {
     fn new(block: SurfaceBlock) -> Surfaces {
-        Surfaces { block: Arc::new(block), pair: None, held: None, releasing: Vec::new(), releasing_since: None }
+        Surfaces { block: Arc::new(block), pair: None, held: None, drawn: false, releasing: Vec::new(), releasing_since: None }
     }
 
     /// The pair of `generation`, opened (once per generation).
@@ -216,11 +219,19 @@ impl Surfaces {
         Ok(Some(pair))
     }
 
-    /// The previously shown slot waits for the GPU; `slot` is shown.
+    /// The previously shown slot goes back to the game (at once when no
+    /// frame drew it, else once the GPU is done with it); `slot` is shown.
+    /// Studio holds at most two slots (the shown one, the one the GPU
+    /// finishes with) however many frames the game publishes between draws.
     fn show(&mut self, slot: usize, now: Instant) {
+        let was_drawn = std::mem::take(&mut self.drawn);
         if let Some(old) = self.held.replace(slot) {
-            self.releasing.push(old);
-            self.releasing_since.get_or_insert(now);
+            if was_drawn {
+                self.releasing.push(old);
+                self.releasing_since.get_or_insert(now);
+            } else {
+                self.block.release(old);
+            }
         }
     }
 
@@ -246,7 +257,7 @@ impl Drop for Surfaces {
 #[cfg(target_os = "macos")]
 fn open_pair(wire: agent_proto::picture_surface::Pair) -> Result<SurfacePair, String> {
     use gfx::surface::SharedSurface;
-    let surfaces = [SharedSurface::lookup(wire.ids[0])?, SharedSurface::lookup(wire.ids[1])?];
+    let surfaces = [SharedSurface::lookup(wire.ids[0])?, SharedSurface::lookup(wire.ids[1])?, SharedSurface::lookup(wire.ids[2])?];
     for s in &surfaces {
         if s.size() != wire.size {
             return Err(format!("shared surface {} is {:?}, the game said {:?}", s.id(), s.size(), wire.size));
@@ -601,9 +612,6 @@ impl Picture {
         true
     }
 
-    /// Studio's frame that drew the picture is submitted: the surface
-    /// slots it no longer shows are released once `queue` has finished
-    /// the work submitted so far.
     /// Whether surface slots wait to go back to the game: their release
     /// runs in a GPU-done callback, which wgpu runs only when the device is
     /// polled. Polled every loop turn while this holds (`main.rs`), a slot
@@ -614,19 +622,29 @@ impl Picture {
         matches!(self.source, Some(Source::Surface(_)))
     }
 
+    /// Studio's frame that drew the picture is submitted: the surface
+    /// slots it no longer shows are released once `queue` has finished
+    /// the work submitted so far.
     pub fn after_submit(&mut self, queue: &wgpu::Queue) {
-        let Some(Source::Surface(surfaces)) = self.source.as_mut() else { return };
-        if surfaces.releasing.is_empty() {
-            return;
-        }
-        let slots = std::mem::take(&mut surfaces.releasing);
-        surfaces.releasing_since = None;
-        let block = Arc::clone(&surfaces.block);
+        let Some((block, slots)) = self.submitted() else { return };
         queue.on_submitted_work_done(move || {
             for slot in slots {
                 block.release(slot);
             }
         });
+    }
+
+    /// A GPU submission came: the shown slot is sampled by it from now on,
+    /// and the slots waiting for the GPU (with the block to release them
+    /// in) are handed over, if any.
+    fn submitted(&mut self) -> Option<(Arc<SurfaceBlock>, Vec<usize>)> {
+        let Some(Source::Surface(surfaces)) = self.source.as_mut() else { return None };
+        surfaces.drawn = surfaces.held.is_some();
+        if surfaces.releasing.is_empty() {
+            return None;
+        }
+        surfaces.releasing_since = None;
+        Some((Arc::clone(&surfaces.block), std::mem::take(&mut surfaces.releasing)))
     }
 
     /// Maps the ring or the surface block once the game has answered.
