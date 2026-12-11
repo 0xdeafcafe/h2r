@@ -65,7 +65,8 @@ fn an_import_is_current_only_when_each_bsp_holds_a_readable_import() {
     // A bundle of an older layout beside a readable one: re-imported (the
     // import's own cleanup removes it).
     let old = put(&root, "guardian", &bundle("guardian", 0, lm::IMPORT_TIER, b"old"));
-    let mut bytes = std::fs::read(&old).unwrap();
+    // The version is inside the zstd frame: patch the bare bytes (a bare file reads too).
+    let mut bytes = level_packs::frame::unpack(std::fs::read(&old).unwrap()).unwrap();
     bytes[4..8].copy_from_slice(&3u32.to_le_bytes());
     std::fs::write(&old, bytes).unwrap();
     assert!(matches!(Bundle::read_manifest(&old), Err(BundleError::Outdated { found: 3 })));
