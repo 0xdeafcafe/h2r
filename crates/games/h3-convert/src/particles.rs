@@ -337,6 +337,7 @@ pub fn spec(emitter: &Emitter, prt3: &TagKey, blend: u16, duration: f32, locatio
         prt3: prt3.clone(),
         effect: H1EffectParticle {
             environment: 0,
+            camera: 0,
             location,
             particle: None,
             count: [count; 2],
