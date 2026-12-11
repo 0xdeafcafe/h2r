@@ -66,6 +66,25 @@ pub const CACHE_DATA: u32 = 0x0074_0000;
 /// The objects array's occupancy bitmap.
 pub const BITMAP: u32 = 0x0075_0000;
 
+/// The tag index header the tag-entry helper writes.
+pub const TAG_HEADER: u32 = 0x0076_0000;
+
+/// Tag slot `datum & 0xffff` of a one-entry tag index: its entry in the
+/// array at `entries` (slot 0 only; the datum is `datum`, its data at
+/// `data`) and `0x200` zero bytes of data, so a record that reads the
+/// whole of a tag decodes. Words already set are kept.
+pub fn tag_entry(m: &mut Mem, entries: u32, datum: u32, data: u32) {
+    m.w(crate::layout::object_nodes::TAG_INSTANCES, entries);
+    m.w(0x0054_7f00, TAG_HEADER);
+    m.w(TAG_HEADER + 0x18, 64);
+    for (at, word) in [(entries, 0), (entries + 4, datum), (entries + 8, data), (entries + 0xc, 0)] {
+        m.0.insert(at, word);
+    }
+    for at in (data..data + 0x200).step_by(4) {
+        m.0.entry(at).or_insert(0);
+    }
+}
+
 /// The lighting pointer of render-state cache record `index`.
 pub fn lighting(index: u32) -> u32 {
     CACHE_DATA + CACHE_RECORD_SIZE * index + CACHE_LIGHTING

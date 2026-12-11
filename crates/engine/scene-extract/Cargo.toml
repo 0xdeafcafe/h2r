@@ -13,6 +13,11 @@ engine = { path = "../engine" }
 logging.workspace = true
 guest-layout = { path = "../../hooking/guest-layout" }
 sim-state = { path = "../sim-state" }
+# The typed tag records the casters' shadow policy and level-of-detail reads
+# go through (docs/engine/sim-tags/tag-store.md).
+sim-core.workspace = true
+sim-objects.workspace = true
+sim-tags.workspace = true
 # The HUD walk the guest readers in `hud` feed.
 hud-kit-core = { path = "../hud-kit-core" }
 # The retail image's constants the screen fog pass reads (fog_screen.rs).

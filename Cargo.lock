@@ -8660,6 +8660,7 @@ dependencies = [
  "sim-effects",
  "sim-objects",
  "sim-players",
+ "sim-tags",
  "tags",
  "tags-material",
  "timeline",
@@ -9215,8 +9216,10 @@ dependencies = [
  "lifted",
  "logging",
  "map",
+ "sim-core",
  "sim-objects",
  "sim-state",
+ "sim-tags",
  "xbe",
  "xiso",
 ]

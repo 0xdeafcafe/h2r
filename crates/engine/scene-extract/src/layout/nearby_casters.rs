@@ -21,7 +21,9 @@
 //! The root, sphere and lighting sample reads follow the mask draw
 //! (0x32350) and 0x3dc90. The frame graph's object-shadow stage draws them
 //! (`native_render::frame_graph`, docs/engine/native-render/native-renderer.md).
-use super::{object_nodes::TAG_INSTANCES, objects};
+use sim_tags::generated::{Hlmt, Obje};
+
+use super::objects;
 use crate::GuestRead;
 use engine::render::light_gather::history::{self, History};
 use engine::render::light_gather::VisibleLight;
@@ -216,14 +218,6 @@ fn byte(m: &dyn GuestRead, addr: u32) -> Option<u8> {
     Some(b[0])
 }
 
-fn tag_data(m: &dyn GuestRead, datum: u32) -> Option<u32> {
-    let tag = m
-        .read_u32(TAG_INSTANCES)
-        .filter(|&p| p != 0)?
-        .checked_add((datum & 0xffff) * 16)?;
-    m.read_u32(tag.checked_add(8)?).filter(|&p| p != 0)
-}
-
 /// The view globals, read once a view.
 struct Globals {
     camera: [f32; 3],
@@ -262,14 +256,15 @@ fn detail_byte(m: &dyn GuestRead, g: &Globals, body_flags: u32, definition: u32,
     if g.force_full_lod || body_flags & (1 << 19) != 0 {
         return Some(u8::MAX);
     }
-    let model = m.read_u32(tag_data(m, definition)?.checked_add(0x38)?)?;
+    let model = crate::tags::record::<Obje>(m, definition)?.model.datum;
     if model == u32::MAX {
         return Some(0);
     }
-    let distances = tag_data(m, model)?.checked_add(0x28)?;
-    let count = byte(m, distances.checked_add(0x24)?)? as i32 | (byte(m, distances.checked_add(0x25)?)? as i32) << 8;
-    let range = 4 - count;
-    let last_lod = if range <= 0 { f32::MAX } else { m.read_f32(distances.checked_add(0xc + range.min(4) as u32 * 4)?)? };
+    // The distance past which the last level of detail shows: element
+    // `4 - lod_count` of the model's distances, none when it has all four.
+    let hlmt = crate::tags::record::<Hlmt>(m, model)?;
+    let range = 4 - i32::from(hlmt.lod_count);
+    let last_lod = if range <= 0 { f32::MAX } else { hlmt.lod_distances[range.min(4) as usize] };
     fade_byte(detail_fade(distance, radius, last_lod))
 }
 
@@ -548,7 +543,7 @@ fn candidate<'a>(
         return None;
     }
     let definition = view.definition().ok()?.raw();
-    let policy = m.read_u32(tag_data(m, definition)?.checked_add(0x18)?)? as u16 as i16;
+    let policy = crate::tags::record::<Obje>(m, definition)?.baked_shadow_mode as i16;
     let body_kind = view.body_kind().ok()? as i8;
     let mut facts = Facts {
         hidden: flags & (1 << 16) != 0,
@@ -631,8 +626,7 @@ mod tests {
         let cam = camera::read(&m, 0x1000).unwrap();
         let h = object(&mut m, 0, 0, 1);
         shadow_body(&mut m, BODIES);
-        m.w(TAG_INSTANCES, 0x2000);
-        m.w(0x2008, 0x3000);
+        crate::testing::tag_entry(&mut m, 0x2000, 0, 0x3000);
         m.w(0x3018, 2);
         m.w(BODIES + 4, 1 << 24);
         m.w(BODIES + 0x14, u32::MAX);
@@ -700,8 +694,7 @@ mod tests {
         let retail = camera::read(&m, 0x1000).unwrap();
         let h = object(&mut m, 0, 0, 1);
         shadow_body(&mut m, BODIES);
-        m.w(TAG_INSTANCES, 0x2000);
-        m.w(0x2008, 0x3000);
+        crate::testing::tag_entry(&mut m, 0x2000, 0, 0x3000);
         m.w(0x3018, 2);
         m.w(BODIES + 4, 1 << 24);
         m.w(BODIES + 0x14, u32::MAX);
@@ -858,8 +851,7 @@ mod tests {
         camera_record(&mut m, 0x1000);
         shadow_globals(&mut m);
         let cam = camera::read(&m, 0x1000).unwrap();
-        m.w(TAG_INSTANCES, 0x2000);
-        m.w(0x2008, 0x3000);
+        crate::testing::tag_entry(&mut m, 0x2000, 0, 0x3000);
         m.w(0x3018, 2);
         m.w(DEFAULT_LIGHTING, 0x4000);
         for (k, v) in [(0xc, 0.0), (0x10, 0.0), (0x14, -1.0), (0x1c, 0.75)] {

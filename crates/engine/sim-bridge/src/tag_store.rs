@@ -34,6 +34,13 @@ fn with_store<R>(f: impl FnOnce(&mut TagStore) -> R) -> R {
     }
 }
 
+/// Runs `f` over the process store: the one the render side's readers share
+/// (`scene_extract::GuestRead::with_tag_store`), so a tag write or an epoch
+/// drops what they decoded too.
+pub fn with_shared(f: &mut dyn FnMut(&mut TagStore)) {
+    with_store(|store| f(store));
+}
+
 /// Drop every decoded tag: a test has written a new image over guest memory.
 #[cfg(test)]
 pub fn reset() {

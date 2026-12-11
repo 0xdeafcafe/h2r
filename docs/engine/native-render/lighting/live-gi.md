@@ -250,7 +250,7 @@ does not do yet:
 | Rays | 256 a point, Hammersley, turned by a hash of the point's index: no random number, the same on every host. Cosine-weighted for surfels and receivers, uniform for probes. A surfel's and a receiver's rays leave the smooth surface over their facet; a texel receiver's spread over 16 footprint points; a direction below the facet is dropped and the next candidate drawn ("Normals") | |
 | Links | merged by sender, the strongest 48 kept (`MAX_LINKS`); each dropped sender's rays go to the kept sender of its kind (surfel or sky) nearest it in direction (`Gathered::links`), so a point's weights still sum to the rays that found a sender and a far wall's light stays on it | |
 | Bounce colour | each material's base map mean, from its smallest 2D level, luminance held in 0.05 to 0.85 | the mean over each surfel's footprint, and the tint of a pass that multiplies one |
-| Emission | `shad +0x0c`: colour times the self-illumination map's mean, times `scalar_1c` when set | |
+| Emission | `shad +0x0c`: colour times the self-illumination map's mean, times `lightmap_emission` when set | |
 | Sky senders | 32 per sky at unit radiance; the fit gives each sky one colour | the sky model's map |
 | Sun at points | a shadow ray per surfel and receiver, standing in for the level sun map | |
 | Probes | 1 unit grid of cell centres in each cluster's bounds, kept where the collision BSP names that cluster and under half the rays meet a back face; the grid widens until under 8,000 | |

@@ -31,9 +31,11 @@ pub const SIM_GROUPS: &[&str] = &["bipd", "eqip", "proj", "vehi", "weap"];
 
 /// The groups the store decodes when a reader asks (`TagStore::get`), not at
 /// map load: `hlmt` and `jpt!`, whose Halo 3 extensions the Halo 3 biped
-/// step reads (docs/games/h3/bipeds.md). Not in `SIM_GROUPS`, so
-/// `load_all` never decodes them.
-pub const LAZY_GROUPS: &[&str] = &["hlmt", "jpt!"];
+/// step reads (docs/games/h3/bipeds.md), and `mode` and `shad`, which the
+/// render side reads for a model's glowing materials and `hlmt` for its
+/// level-of-detail distances (docs/engine/sim-tags/tag-store.md,
+/// "Interfaces"). Not in `SIM_GROUPS`, so `load_all` never decodes them.
+pub const LAZY_GROUPS: &[&str] = &["hlmt", "jpt!", "mode", "shad"];
 
 /// The shared layers every tag of those groups starts with. Each is a
 /// record of its own that any tag of a group built on it can be read as.

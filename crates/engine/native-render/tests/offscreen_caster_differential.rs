@@ -4,7 +4,7 @@
 
 use ir::interp::{Cpu, SparseMemory};
 use lifted::{code::run_until, image::Image};
-use scene_extract::layout::{camera, nearby_casters, object_nodes::TAG_INSTANCES, objects};
+use scene_extract::layout::{camera, nearby_casters, objects};
 use scene_extract::testing::{self, BODIES, CACHE_DATA, Mem};
 
 #[test]
@@ -24,8 +24,7 @@ fn offscreen_root_reads_the_sample_returned_by_the_guest() {
         testing::shadow_body(&mut words, body);
         let cam = camera::read(&words, 0x1000).unwrap();
         words.f(body + objects::BODY_SPHERE, -1.0);
-        words.w(TAG_INSTANCES, 0x2000);
-        words.w(0x2008, 0x3000);
+        testing::tag_entry(&mut words, 0x2000, 0, 0x3000);
         words.w(0x3018, 2);
         words.w(body + 0x14, u32::MAX);
         words.w(body + 0xa8, 0);
