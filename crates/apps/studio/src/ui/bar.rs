@@ -202,6 +202,7 @@ fn content_menu(ui: &Ui, app: &mut App, actions: &mut Vec<Action>) {
             bar_row("fonts").row(),
             bar_row("bake-lightmaps").off(no_bake).row(),
             bar_row("lightmaps").row(),
+            bar_row("imports").row(),
         ]
     });
     match picked {
@@ -218,6 +219,7 @@ fn content_menu(ui: &Ui, app: &mut App, actions: &mut Vec<Action>) {
         Some("text") => actions.push(Action::OpenText),
         Some("fonts") => actions.push(Action::OpenFonts),
         Some("lightmaps") => app.light_bake.dialog.open = true,
+        Some("imports") => app.imports_show(true, None),
         Some("bake-lightmaps") => actions.push(Action::BakeLightmaps),
         Some("films") => actions.push(Action::OpenFilms),
         Some("rules-script") => {

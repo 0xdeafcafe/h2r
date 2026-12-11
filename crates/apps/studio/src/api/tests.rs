@@ -65,6 +65,7 @@ mod doc_save_tests;
 mod problems_tests;
 mod jobs_tests;
 mod content_tests;
+mod imports_tests;
 mod import_tests;
 mod sound_edit_tests;
 mod pixels_tests;
@@ -1898,6 +1899,10 @@ fn every_method_in_methods_has_a_test() {
                         // the real converters (api/tests/content_tests.rs
                         // checks the refusals).
                         | m::CONTENT_INSTALL
+                        // Nor a source to convert, nor a converted map to open
+                        // (api/tests/imports_tests.rs checks the refusals).
+                        | m::IMPORTS_CONVERT
+                        | m::IMPORTS_OPEN
                         // No candidate to keep without an owner; a script run needs
                         // the macOS sandbox (api/tests/asset_maker_tests.rs runs them).
                         | m::MAKE_LIKE_KEEP
@@ -2492,12 +2497,13 @@ fn view_lighting_sets_the_mode_and_stats_report_it() {
     let read = call(&mut api, &mut app, m::VIEW_LIGHTING, Value::Null);
     assert_eq!(read["mode"], "game");
     assert!(read.get("view").is_none(), "the World has one view");
-    assert_eq!(read["modes"], json!(["game", "flat", "lightmap", "collision"]));
-    assert_eq!(read["debug_modes"], json!(["flat", "lightmap", "collision"]));
+    assert_eq!(read["modes"], json!(["game", "flat", "lightmap", "lightmap_density", "collision"]));
+    assert_eq!(read["debug_modes"], json!(["flat", "lightmap", "lightmap_density", "collision"]));
     // Every look is the game renderer's.
     for (look, want) in [
         ("flat", scenario_edit::native_view::Lighting::Flat),
         ("lightmap", scenario_edit::native_view::Lighting::LightmapOnly),
+        ("lightmap_density", scenario_edit::native_view::Lighting::LightmapDensity),
         ("collision", scenario_edit::native_view::Lighting::Collision),
     ] {
         let set = call(&mut api, &mut app, m::VIEW_LIGHTING, json!({"mode": look}));

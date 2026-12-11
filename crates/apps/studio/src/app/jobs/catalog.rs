@@ -240,7 +240,10 @@ pub const CATALOG: &[JobSpec] = &[
         INSTALL_CONTENT,
         "Install content",
         Install,
-        &[arg("source", "Source id or kind (content.sources)")],
+        &[
+            arg("source", "Source id or kind (content.sources)"),
+            optional("force", "true: convert every unit again, though up to date"),
+        ],
     ),
     job("h2-help", "h2 command help", Child(&["--help"]), &[]),
 ];

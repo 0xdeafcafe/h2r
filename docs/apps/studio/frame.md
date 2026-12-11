@@ -907,11 +907,12 @@ for the frame by `level_frame::Look::debug`):
 | **Game** | the world's programs, layers 1, 5, 7, 8, 15, 20 | `lit` |
 | **Flat** | the same world, base colour unlit (`world.wgsl`, `level_world::encode_debug`) | `flat` |
 | **Lightmap only** | the same world, lightmap alone | `lightmap` |
+| **Texel density** | the same world as a colour ramp of lightmap texels a world unit | `lightmap_density` |
 | **Collision** | the collision BSP (`level_frame::collision::CollisionStage`, the game's model pass) in place of the world | `lit` |
 
 The choice also reaches the running game (`play::shading`), each time it
 changes and again to each game Studio pairs: Game is `render.mode lit`, Flat
-`flat`, Lightmap only `lightmap`. A new game starts lit and is sent nothing
+`flat`, Lightmap only `lightmap`, Texel density `lightmap_density`. A new game starts lit and is sent nothing
 for Game. The game has no mode that draws the collision BSP's surfaces, so
 Collision there is `lit` with every structure layer hidden
 (`render.toggle structure.layer<N>`) and the Collision geometry overlay on

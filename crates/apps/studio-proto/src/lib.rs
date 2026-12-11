@@ -103,6 +103,18 @@ pub mod method {
     /// Install one of them as a console job (`install-content`).
     pub const CONTENT_INSTALL: &str = "content.install";
 
+    /// The Imports view: Halo 1 and Halo 3 maps, their conversion state,
+    /// gaps and log (docs/apps/studio/imports.md).
+    pub const IMPORTS_LIST: &str = "imports.list";
+    pub const IMPORTS_LOG: &str = "imports.log";
+    pub const IMPORTS_CONVERT: &str = "imports.convert";
+    pub const IMPORTS_OPEN: &str = "imports.open";
+    pub const IMPORTS_VIEW: &str = "imports.view";
+
+    /// Each BSP's lightmap on disk, the bake's state and the World's
+    /// lighting views in one answer (docs/apps/studio/light-lens.md, "Lightmaps").
+    pub const LIGHTING_LIGHTMAPS: &str = "lighting.lightmaps";
+
     pub const DOC_LIST: &str = "doc.list";
     pub const DOC_OPEN: &str = "doc.open";
     pub const DOC_SAVE: &str = "doc.save";

@@ -135,7 +135,9 @@ pub mod review;
 pub mod chat_session;
 pub mod rush_bin;
 pub mod jobs;
+pub mod imports;
 pub mod light_bake;
+pub mod lightmap_status;
 pub mod light_bake_auto;
 pub mod light_queue;
 pub mod light_recipe;
@@ -950,6 +952,8 @@ pub struct App {
     content: content_sources::ContentSources,
     /// The Environment tool's bakes, the game's reload and the recipe editor (`light_bake`).
     pub light_bake: light_bake::LightBake,
+    /// The Imports view: Halo 1 and Halo 3 conversions (`imports`).
+    pub imports: imports::Imports,
     /// The playtest result the layers draw and the Playtest panel lists
     /// (`app::playtest_shown`).
     pub playtest: playtest_shown::Shown,
@@ -1090,6 +1094,7 @@ impl App {
             jobs: Default::default(),
             content: Default::default(),
             light_bake: Default::default(),
+            imports: Default::default(),
             playtest: Default::default(),
             readiness: Default::default(),
             sim: Default::default(),
