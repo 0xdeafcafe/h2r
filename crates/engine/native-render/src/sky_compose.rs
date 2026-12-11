@@ -127,6 +127,10 @@ pub struct Seen {
     pub fog_out: Option<[f32; 4]>,
     /// The last `fog_of` colour (a material's fog).
     pub fog_of: Option<[f32; 4]>,
+    /// The other setup's fog ramp's strongest texel (rgba 0 to 1) as the map
+    /// has it and as drawn ([`crate::atmosphere::SkyTint::screen_fog_texels`]).
+    pub fog_other_in: Option<[f32; 4]>,
+    pub fog_other_drawn: Option<[f32; 4]>,
     /// The sky passes' apply block's row 0 w (`sky_zenith.w`) as last made.
     pub block_w: Option<f32>,
 }
@@ -138,6 +142,8 @@ static SEEN: std::sync::Mutex<Seen> = std::sync::Mutex::new(Seen {
     fog_in: None,
     fog_out: None,
     fog_of: None,
+    fog_other_in: None,
+    fog_other_drawn: None,
     block_w: None,
 });
 
@@ -191,6 +197,8 @@ pub fn report() -> serde_json::Value {
             "screen_fog_in": seen.fog_in,
             "screen_fog_drawn": seen.fog_out,
             "fog_of": seen.fog_of,
+            "fog_other_in": seen.fog_other_in,
+            "fog_other_drawn": seen.fog_other_drawn,
         },
     })
 }
@@ -342,7 +350,7 @@ mod tests {
         for k in ["by", "dynamic_frames", "sky_frames", "sky_left_to_dynamic"] {
             assert!(r["luts"].get(k).is_some(), "luts.{k}");
         }
-        for k in ["sky_3d", "tint", "dome", "block_w", "screen_fog_in", "screen_fog_drawn", "fog_of"] {
+        for k in ["sky_3d", "tint", "dome", "block_w", "screen_fog_in", "screen_fog_drawn", "fog_of", "fog_other_in", "fog_other_drawn"] {
             assert!(r["seen"].get(k).is_some(), "seen.{k}");
         }
         crate::atmosphere::note_tint(Some(crate::atmosphere::SkyTint { dome: 0.25, zenith_lum: [0.1, 0.8], ..crate::atmosphere::SkyTint::NONE }));

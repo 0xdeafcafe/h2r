@@ -60,6 +60,27 @@ fn live_fog(mut combiner: [u32; native_render::fog_quad::WORDS]) -> [u32; native
     combiner
 }
 
+/// The other setup's fog ramp (the rasterizer's bitmap `[[0x00485a80] + 0x14]`
+/// at stage 2 of the block `0x00025e50` applies; its sample is the final
+/// combiner's colour (`REG_T2` as the A, B, C, D inputs) and its alpha the
+/// fog's coverage, so no constant of the block carries the fog) under the
+/// live sun: under the 3D sky, as the dome gives way, the same law as
+/// [`live_fog`] ([`native_render::atmosphere::SkyTint::screen_fog_texels`]).
+/// The map's own ramp under the original sky and by day.
+fn live_ramp(ramp: &Arc<DecalBitmap>) -> Arc<DecalBitmap> {
+    let seen = ramp.strongest();
+    let Some(tint) = native_render::atmosphere::screen_fog_tint().filter(|t| t.dome < 1.0) else {
+        native_render::sky_compose::note(|s| (s.fog_other_in, s.fog_other_drawn) = (Some(seen), Some(seen)));
+        return Arc::clone(ramp);
+    };
+    // The dome's share in 64ths, so a dusk's views are few.
+    let step = (tint.dome.clamp(0.0, 1.0) * 64.0).round();
+    let tint = native_render::atmosphere::SkyTint { dome: step / 64.0, ..tint };
+    let live = ramp.changed(step as u64, |texels| tint.screen_fog_texels(texels));
+    native_render::sky_compose::note(|s| (s.fog_other_in, s.fog_other_drawn) = (Some(seen), Some(live.strongest())));
+    Arc::new(live)
+}
+
 struct FogQuadPass {
     draw: Arc<FogQuadDraw>,
 }
@@ -144,7 +165,7 @@ impl Stage for FogOtherPass {
             );
         });
         let test = self.draw.depth_test.then(|| w_test(view));
-        let ramp = self.ramp.as_ref().map(|b| texture_view(&t.device, &t.queue, b));
+        let ramp = self.ramp.as_ref().map(|b| live_ramp(b)).map(|b| texture_view(&t.device, &t.queue, &b));
         let mut live = (*self.draw).clone();
         live.combiner = live_fog(live.combiner);
         let (draw, guest, z_scale) = (Arc::new(live), view.guest_size, view.z_scale);

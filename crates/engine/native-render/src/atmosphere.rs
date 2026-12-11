@@ -660,6 +660,23 @@ impl SkyTint {
         (out, alpha * dome)
     }
 
+    /// The other setup's fog ramp (the rasterizer's bitmap at stage 2 of
+    /// `0x00025e50`'s block, which the final combiner takes as the fog's
+    /// colour and, in its alpha, its coverage) under the same law as
+    /// [`Self::screen_fog`]: each RGBA8 texel's colour and alpha as the dome
+    /// gives way, the colour times the dome's share too (the ramp's colour
+    /// is added whole by the blend, so a covered-nothing texel adds
+    /// nothing). Whole at `dome` 1.
+    pub fn screen_fog_texels(&self, rgba: &mut [u8]) {
+        let dome = self.dome.clamp(0.0, 1.0);
+        for px in rgba.chunks_exact_mut(4) {
+            let c = |v: u8| f32::from(v) / 255.0;
+            let (rgb, alpha) = self.screen_fog([c(px[0]), c(px[1]), c(px[2])], c(px[3]));
+            let byte = |v: f32| (v.clamp(0.0, 1.0) * 255.0).round() as u8;
+            px.copy_from_slice(&[byte(rgb[0] * dome), byte(rgb[1] * dome), byte(rgb[2] * dome), byte(alpha)]);
+        }
+    }
+
     /// The fog's colour from the map's own (`day`): its colour times the
     /// low sky's tint by day, taking the model's low-sky hue at its
     /// brightness as the dome gives way (`1 - dome`): at dusk the
@@ -1002,6 +1019,12 @@ pub fn built() -> Built {
 
 fn note_built(f: impl FnOnce(&mut Built)) {
     f(&mut BUILT.lock().unwrap_or_else(|e| e.into_inner()));
+}
+
+/// The tint the screen fog follows: the live one under the 3D sky, `None`
+/// elsewhere (the fog is the map's).
+pub fn screen_fog_tint() -> Option<SkyTint> {
+    noted_tint().filter(|_| crate::day_cycle::sky_3d())
 }
 
 /// The sky's screen fog under the live sun ([`SkyTint::screen_fog`]); as
@@ -1835,5 +1858,30 @@ mod tests {
         let (rgb, alpha) = night.screen_fog(brown, 0.46);
         assert_eq!(alpha, 0.0, "no veil at night");
         assert!(lum(rgb) < 0.05 * lum(brown) && rgb[2] > rgb[0], "and what is left is dark and blue: {rgb:?}");
+    }
+
+    /// A fog ramp at the dome's share 0 is nothing: every texel's colour and
+    /// alpha are 0, so the strip draws nothing over black (the blend adds the
+    /// source times 1 and keeps the target times one less its alpha); at
+    /// share 1 the ramp is as the map has it.
+    #[test]
+    fn a_fog_ramp_at_night_draws_nothing_over_black() {
+        let t = model::Tables::new(model::Air::of(&Look::default()));
+        let authored = at(50.0);
+        let floor = [0.02, 0.025, 0.035];
+        let ramp: Vec<u8> = (0..=255u8).flat_map(|i| [i, i / 2, i / 4, i]).collect();
+        let night = sky_tint(&t, at(-30.0), authored, 1.0, floor);
+        assert_eq!(night.dome, 0.0);
+        let mut dark = ramp.clone();
+        night.screen_fog_texels(&mut dark);
+        assert!(dark.iter().all(|&v| v == 0), "nothing at night");
+        for px in dark.chunks_exact(4) {
+            let over_black = [0.0f32; 3].map(|d| f32::from(px[0]) / 255.0 + d * (1.0 - f32::from(px[3]) / 255.0));
+            assert_eq!(over_black, [0.0; 3]);
+        }
+        let day = sky_tint(&t, authored, authored, 1.0, floor);
+        let mut same = ramp.clone();
+        day.screen_fog_texels(&mut same);
+        assert_eq!(same, ramp, "whole by day");
     }
 }
