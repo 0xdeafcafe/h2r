@@ -161,6 +161,7 @@ impl App {
                     scope: NewTagScope::Repository,
                     group: map::FourCC(*b"ligh"),
                     path: String::new(),
+                    query: String::new(),
                 });
             }
             ("new-tag", false) => self.edits.new_tag = None,

@@ -367,7 +367,7 @@ Code: `api/forge_variants.rs`.
 | `forge.budget` | read | the open variant against the limits: `{on, map, asset, dirty, budget, pool, blocks, hidden}` (`blocks` is each limited block's `left` and `limit`, as the game's budget gives them; `pool` is `{known: true, used, limit}` from the paired game's `forge.capacity`, else `{known: false}` and only the blocks bind; `hidden` lists each area Forge mode does not offer, with its reason). The panel's folded Budget draws the blocks in use from the same counts |
 | `forge.variant.picker {open?}` | act | shows or closes the Open variant dialog of the Forge document (searchable, grouped by map; `forge.variant.list` has its rows and `shell.open {asset}` picks one); `REFUSED` with no variant open; answers `{open}` |
 | `forge.export {path}` | act | the open variant as a variant file at `path` (`.h2mapvariant` added to a path with no extension), after the variant checks and a read back |
-| `forge.palette {category?, query?}`, `forge.items {query?, map?, custom?, limit?}` | read | the placeable items |
+| `forge.palette {category?, query?}`, `forge.items {query?, map?, custom?, limit?}` | read | the placeable items; `forge.palette` leaves out debris and gib tags (`forge_palette::is_debris`), and the window's palette opens on weapons |
 | `forge.prefab.place {name, at}`, `forge.prefab.save {name}` | act | a saved group of items |
 
 `session.methods` gives each method's params and result.

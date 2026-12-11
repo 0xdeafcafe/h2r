@@ -9,7 +9,6 @@ use crate::app::{Action, App, Doc, forge_palette::CATEGORIES, forge_variants::Fo
 use crate::theme;
 use crate::viewport::Gpu;
 
-#[derive(Default)]
 pub(super) struct Palette {
     category: String,
     query: String,
@@ -17,6 +16,19 @@ pub(super) struct Palette {
     prefab_name: String,
     error: Option<String>,
     thumbnails: Thumbnails,
+}
+
+impl Default for Palette {
+    fn default() -> Self {
+        Self {
+            category: crate::app::forge_palette::DEFAULT_CATEGORY.into(),
+            query: String::new(),
+            library: None,
+            prefab_name: String::new(),
+            error: None,
+            thumbnails: Thumbnails::default(),
+        }
+    }
 }
 
 pub(crate) fn armed(app: &App) -> bool {
@@ -152,8 +164,9 @@ impl Palette {
         if rows.is_empty() {
             crate::ui::states::empty(ui, "Nothing in the palette matches");
         }
-        let row_height = 40.0;
-        crate::theme::bounded_list(ui, "##forge-choices", width, row_height, rows.len(), 6, || {
+        // Dense rows: the 24 px picture and one line of the name.
+        let row_height = 28.0;
+        crate::theme::bounded_list(ui, "##forge-choices", width, row_height, rows.len(), 9, || {
             let clip = ListClipper::new(rows.len()).items_height(row_height).begin(ui);
             for i in clip.iter() {
                 let row = &rows[i];

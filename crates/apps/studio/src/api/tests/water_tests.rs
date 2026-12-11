@@ -19,6 +19,19 @@ fn on_disk(path: &Path) -> Doc {
 }
 
 #[test]
+fn every_water_method_has_a_short_one_line_help() {
+    let mut app = App::new();
+    let mut api = Api::new();
+    let brief = call(&mut api, &mut app, m::METHODS, json!({"prefix": "water.", "brief": true}));
+    let brief = brief.as_array().unwrap();
+    assert!(brief.len() >= 7, "{brief:?}");
+    for d in brief {
+        let help = d["help"].as_str().unwrap();
+        assert!(!help.is_empty() && !help.ends_with('\u{2026}') && help.chars().count() <= 100, "{d}");
+    }
+}
+
+#[test]
 fn with_no_level_open_water_says_so_in_the_editors_words() {
     let mut app = App::new();
     let mut api = Api::new();

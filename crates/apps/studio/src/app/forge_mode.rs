@@ -718,6 +718,7 @@ impl App {
     /// showed and leaves the scenario and the variant document as they are.
     pub fn forge_mode_set(&mut self, on: bool) -> Result<(), String> {
         if !on {
+            let was_front = self.tabs.front() == Some(Doc::Forge);
             self.forge_mode.on = false;
             self.forge_mode.gesture = None;
             self.forge_mode.unshown.clear();
@@ -738,6 +739,12 @@ impl App {
             self.log_only("Forge mode off");
             if !self.doc_dirty(Doc::Forge) {
                 self.close_doc(Doc::Forge);
+            }
+            // The mode's toolbar is the World's: off, the World comes back,
+            // also when the variant stays open as a tab.
+            self.sync_tabs();
+            if was_front && self.tabs.has(Doc::Map) {
+                self.focus_doc(Doc::Map);
             }
             return Ok(());
         }
@@ -903,6 +910,17 @@ mod tests {
         app.forge_mode_set(false).unwrap();
         assert!(!app.forge_mode_on() && app.forge_variants.open.is_some());
         assert!(!app.session.is_dirty());
+    }
+
+    #[test]
+    fn turning_the_mode_off_returns_to_the_world() {
+        let t = Temp::new("forge-mode-world");
+        let mut app = on(&t);
+        // An edit keeps the variant open as a tab when the mode ends.
+        app.perform(crate_at([1.0, 2.0, 3.0]), true).unwrap();
+        app.forge_mode_set(false).unwrap();
+        assert_ne!(app.front_doc(), Some(Doc::Forge));
+        assert_eq!(app.tool, crate::ToolKind::Scenario);
     }
 
     #[test]

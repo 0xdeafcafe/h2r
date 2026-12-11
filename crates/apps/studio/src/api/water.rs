@@ -11,7 +11,7 @@ use crate::App;
 
 const TOOL: MethodDef = def(
     m::WATER_TOOL,
-    "Put the Water tool of the World in hand or away, open or close its look dialog, pick the look new water takes or pick a surface (docs/apps/studio/water.md): what Content > Water, the tool's Done and the look picker do. `on` true follows the open level's water (the `water` item of the package edits go to) and asks the game which looks the level has; false puts the tool away and lets go of a gesture in hand. `picker` opens or closes the look dialog. `look` is the look new water takes, and the picked surface's too when one is picked (one undo step); `select` picks a surface by id (\"\" picks none). Answers the tool's state as water.list does. NO_DOCUMENT with no level open (`why` says so in the editor's words); INVALID_PARAMS for a look or a surface the level lacks",
+    "Put the Water tool in hand or away, and pick its look or a surface. It also opens or closes the look dialog and picks the look new water takes (docs/apps/studio/water.md): what Content > Water, the tool's Done and the look picker do. `on` true follows the open level's water (the `water` item of the package edits go to) and asks the game which looks the level has; false puts the tool away and lets go of a gesture in hand. `picker` opens or closes the look dialog. `look` is the look new water takes, and the picked surface's too when one is picked (one undo step); `select` picks a surface by id (\"\" picks none). Answers the tool's state as water.list does. NO_DOCUMENT with no level open (`why` says so in the editor's words); INVALID_PARAMS for a look or a surface the level lacks",
     r#"{"on?":"boolean","picker?":"boolean","look?":"string","select?":"string (a surface id; \"\" picks none)"}"#,
     r#"{"on":"boolean","picker":"boolean","selected":"string|null","look":"string","looks":"[string]","map":"string|null","package":"string|null","file":"string|null","surfaces":"[{id,rect,height,look}]","reload":"idle|sending|done|refused","reload_why":"string|null","off":"string|null (why water cannot be placed now)","can_undo":"boolean","can_redo":"boolean"}"#,
     r#"{"on":true}"#,
@@ -19,7 +19,7 @@ const TOOL: MethodDef = def(
 
 const LIST: MethodDef = def(
     m::WATER_LIST,
-    "The water placed on the open level (docs/apps/studio/water.md): each surface with its id, rectangle (`rect` [x0, y0, x1, y1], world units), height (world units) and look, the picked one, the looks the level offers, the package and file the surfaces are written to and where the game stands on loading them (`reload`). Reads the open level's `water` item without putting the tool in hand. NO_DOCUMENT with no level open",
+    "List the water placed on the open level. Each surface (docs/apps/studio/water.md) with its id, rectangle (`rect` [x0, y0, x1, y1], world units), height (world units) and look, the picked one, the looks the level offers, the package and file the surfaces are written to and where the game stands on loading them (`reload`). Reads the open level's `water` item without putting the tool in hand. NO_DOCUMENT with no level open",
     r#"{}"#,
     r#"{"on":"boolean","picker":"boolean","selected":"string|null","look":"string","looks":"[string]","map":"string","package":"string","file":"string","surfaces":"[{id,rect,height,look}]","reload":"idle|sending|done|refused","reload_why":"string|null","off":"string|null","can_undo":"boolean","can_redo":"boolean"}"#,
     r#"{}"#,
@@ -27,7 +27,7 @@ const LIST: MethodDef = def(
 
 const ADD: MethodDef = def(
     m::WATER_ADD,
-    "Place a water surface on the open level (docs/apps/studio/water.md): a rectangle on the ground (`rect` [x0, y0, x1, y1], world units, any two opposite corners), its `height` (world units) and its `look` (one of water.looks; default the one new water takes). What the drag of the Water tool makes, as one undo step: the package's `water` item is written first, then the game is asked to load the level's world again, so the surface shows in the game's picture. `id` names it (default water-<n>). The new surface is picked. NO_DOCUMENT with no level open; INVALID_PARAMS for a rectangle under 0.05 world units a side, a number out of range, a repeated id or a look the level lacks; REFUSED when the package cannot be written",
+    "Place a water surface on the open level. A rectangle (docs/apps/studio/water.md) on the ground (`rect` [x0, y0, x1, y1], world units, any two opposite corners), its `height` (world units) and its `look` (one of water.looks; default the one new water takes). What the drag of the Water tool makes, as one undo step: the package's `water` item is written first, then the game is asked to load the level's world again, so the surface shows in the game's picture. `id` names it (default water-<n>). The new surface is picked. NO_DOCUMENT with no level open; INVALID_PARAMS for a rectangle under 0.05 world units a side, a number out of range, a repeated id or a look the level lacks; REFUSED when the package cannot be written",
     r#"{"rect":"[x0,y0,x1,y1]","height":"number","look?":"string","id?":"string"}"#,
     r#"{"id":"string","surface":"{id,rect,height,look}","surfaces":"integer"}"#,
     r#"{"rect":[0,0,8,6],"height":1.5,"look":"plain"}"#,
@@ -35,7 +35,7 @@ const ADD: MethodDef = def(
 
 const SET: MethodDef = def(
     m::WATER_SET,
-    "Change a placed surface (docs/apps/studio/water.md): its `rect`, `height` or `look`, as one undo step; what moving, resizing, raising its handle and picking another look do. A field not given stays. INVALID_PARAMS for a surface or a look the level lacks, or a rectangle under 0.05 world units a side",
+    "Change a placed surface. Its `rect` (docs/apps/studio/water.md), `height` or `look`, as one undo step; what moving, resizing, raising its handle and picking another look do. A field not given stays. INVALID_PARAMS for a surface or a look the level lacks, or a rectangle under 0.05 world units a side",
     r#"{"id":"string","rect?":"[x0,y0,x1,y1]","height?":"number","look?":"string"}"#,
     r#"{"surface":"{id,rect,height,look}"}"#,
     r#"{"id":"water-1","height":2.0}"#,
@@ -43,7 +43,7 @@ const SET: MethodDef = def(
 
 const REMOVE: MethodDef = def(
     m::WATER_REMOVE,
-    "Delete a placed surface (docs/apps/studio/water.md), as one undo step. INVALID_PARAMS for a surface the level lacks",
+    "Delete a placed surface, as one undo step (docs/apps/studio/water.md). INVALID_PARAMS for a surface the level lacks",
     r#"{"id":"string"}"#,
     r#"{"removed":"string","surfaces":"integer"}"#,
     r#"{"id":"water-1"}"#,
@@ -51,7 +51,7 @@ const REMOVE: MethodDef = def(
 
 const LOOKS: MethodDef = def(
     m::WATER_LOOKS,
-    "The looks water can take on the open level (docs/apps/studio/water.md): the level's own water shaders first (a Halo 3 level's, once the game has said them), then `plain`, which every level offers. `current` is the look new water takes. NO_DOCUMENT with no level open",
+    "List the looks water can take on the open level. The level's own water shaders first (a Halo 3 level's, once the game has said them), then `plain`, which every level offers. `current` is the look new water takes. NO_DOCUMENT with no level open",
     r#"{}"#,
     r#"{"looks":"[string]","current":"string","plain":"string"}"#,
     r#"{}"#,
@@ -59,7 +59,7 @@ const LOOKS: MethodDef = def(
 
 const APPLY: MethodDef = def(
     m::WATER_APPLY,
-    "Ask the game to load the open level's world again now, so it takes the package's water as it is on disk (what each edit already does): the tool's `reload` says how it went (idle with no game to tell, sending, done, or refused with why). Answers the tool's state as water.list does. NO_DOCUMENT with no level open",
+    "Ask the game to load the open level's world again now. It takes the package's water as it is on disk (what each edit already does): the tool's `reload` says how it went (idle with no game to tell, sending, done, or refused with why). Answers the tool's state as water.list does. NO_DOCUMENT with no level open",
     r#"{}"#,
     r#"{"reload":"idle|sending|done|refused","reload_why":"string|null"}"#,
     r#"{}"#,

@@ -300,3 +300,18 @@ fn the_content_menu_lists_forge_and_game_variants() {
         assert_eq!((row.label.as_str(), row.detail.as_str()), (label, "Content"));
     }
 }
+
+#[test]
+fn variants_open_brief_leaves_out_help_and_choices() {
+    let t = Temp::new("variants-brief");
+    let mut app = app(&t);
+    let mut api = Api::new();
+    let brief = call(&mut api, &mut app, m::VARIANTS_OPEN, json!({"new": "slayer", "brief": true}));
+    assert_eq!(brief["open"]["type"], "script");
+    let setting = &brief["open"]["pages"][0]["settings"][0];
+    assert!(setting["id"].is_number() && setting["title"].is_string(), "{setting}");
+    assert!(setting.get("help").is_none() && setting.get("choices").is_none(), "{setting}");
+    let full = call(&mut api, &mut app, m::VARIANTS_OPEN, json!({"new": "slayer"}));
+    assert!(full["open"]["pages"][0]["settings"][0].get("choices").is_some());
+    assert!(brief.to_string().len() < full.to_string().len());
+}
