@@ -1249,4 +1249,6 @@ In [agent-api-render-checks.md](agent-api-render-checks.md#framescene-checks-com
 | Field | Meaning |
 |---|---|
 | `visibility_start` | the cluster the view's portal flood started from; null when the eye is outside every BSP leaf, or the guest supplied the lists |
-| `eye_outside` | the eye is outside every BSP leaf: the view gathers every cluster in its frustum and skips the flood, so the result does not depend on earlier frames ([native-visibility.md](../../engine/native-render/world/native-visibility.md), "The outside mode") |
+| `eye_outside` | the eye is outside every BSP leaf: the view gathers every cluster and skips the flood (the world draw culls parts by frustum), so the result does not depend on earlier frames ([native-visibility.md](../../engine/native-render/world/native-visibility.md), "The outside mode") |
+| `visibility_clusters_list` | the gathered cluster indices (absent when the guest supplied the lists) |
+| `structure_cluster_total` | the BSP's cluster count, to see which clusters the gather left out |

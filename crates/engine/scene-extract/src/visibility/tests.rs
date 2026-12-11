@@ -164,7 +164,7 @@ fn guest_lists(visible: Vec<u16>, objects: Vec<u32>) -> VisibilitySets {
         structure: Vec::new(),
         objects,
         source: VisibilitySource::Guest,
-        start: None, eye_outside: false,
+        start: None, eye_outside: false, total_clusters: 0,
     })
 }
 
@@ -520,7 +520,7 @@ fn with_cluster_bounds(m: &mut Mem) {
 }
 
 #[test]
-fn an_eye_outside_the_bsp_gathers_by_frustum_whatever_the_stale_start() {
+fn an_eye_outside_the_bsp_gathers_every_cluster_whatever_the_stale_start() {
     let mut m = scene();
     with_cluster_bounds(&mut m);
     let camera = camera_at([-20.0, 0.0, 0.0], [1.0, 0.0, 0.0]);
@@ -537,12 +537,12 @@ fn an_eye_outside_the_bsp_gathers_by_frustum_whatever_the_stale_start() {
     // Every object of a gathered cluster, the chained third one too: no
     // portal window clips them.
     assert_eq!(a.objects, [0x0001_0001, 0x0001_0002, 0x0001_0003]);
-    // Looking away from both rooms gathers none.
+    // Looking away makes no difference: the world draw culls its parts.
     let away = camera_at([-20.0, 0.0, 0.0], [-1.0, 0.0, 0.0]);
     let view = guest::ViewInputs {
         structure: STRUCTURE, mode: guest::MODE_OUTSIDE, start: 1, frusta: 1, flags: 0, capacity: 256,
     };
-    assert!(GraphCache::default().game_sections(&m, 1, &away, &view).unwrap().clusters.is_empty());
+    assert_eq!(GraphCache::default().game_sections(&m, 1, &away, &view).unwrap().clusters, [0, 1]);
 }
 
 #[test]
@@ -558,25 +558,4 @@ fn the_nearest_cluster_is_the_box_nearest_the_eye_and_ignores_history() {
     // Equal distance: the lower index.
     assert_eq!(graph::nearest_cluster(boxes, [4.0, 0.0, 30.0]), Some(0));
     assert_eq!(graph::nearest_cluster([None, None], [0.0; 3]), None);
-}
-
-/// A camera at height 10 pitched by `pitch` radians (positive up), its `up`
-/// the world's, as the flood's cameras carry it.
-fn pitched(pitch: f32) -> RenderCamera {
-    camera_at([0.0, 0.0, 10.0], [pitch.cos(), 0.0, pitch.sin()])
-}
-
-#[test]
-fn a_camera_pitched_down_gathers_the_ground_below_it_and_pitched_up_does_not() {
-    let lens = |pitch: f32| flood::Lens::new(&pitched(pitch)).unwrap();
-    // Ground 20 to 60 ahead, a unit below the floor of the eye's height.
-    let ground = [20.0, 60.0, -5.0, 5.0, -1.0, 0.0];
-    assert!(graph::box_in_view(&lens(-25f32.to_radians()), ground));
-    // Pitched up steeply the ground lies under the frustum's lower edge
-    // (at 25 degrees up a wide lens still reaches its far end).
-    assert!(!graph::box_in_view(&lens(60f32.to_radians()), ground));
-    // Ground under the camera, seen from a steep look down.
-    assert!(graph::box_in_view(&lens(-60f32.to_radians()), [-2.0, 6.0, -4.0, 4.0, -1.0, 0.0]));
-    // Behind the eye is out, level.
-    assert!(!graph::box_in_view(&lens(0.0), [-60.0, -20.0, -5.0, 5.0, 0.0, 20.0]));
 }

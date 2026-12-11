@@ -219,7 +219,7 @@ impl GraphCache {
     ) -> Result<GameSections, Decline> {
         let start = view.start;
         if view.mode == guest::MODE_OUTSIDE {
-            return self.outside_sections(mem, epoch, camera, view);
+            return self.outside_sections(mem, epoch, view);
         }
         if start == u16::MAX {
             return Ok(GameSections {
@@ -285,24 +285,18 @@ impl GraphCache {
     }
 
     /// The sections of an eye outside every BSP leaf: no cluster to flood
-    /// from, so every cluster whose bounds meet the view's frustum, objects
-    /// and placements unclipped by windows (mode [`guest::MODE_OUTSIDE`]).
-    /// It reads the camera and the structure only, never the previous
-    /// frame's cluster.
+    /// from, so every cluster of the structure, objects and placements
+    /// unclipped by windows (mode [`guest::MODE_OUTSIDE`]). The world draw
+    /// culls its parts by the view frustum itself
+    /// (`native_world_glue::display_section_parts`). It reads the structure
+    /// only, never the camera or the previous frame's cluster.
     fn outside_sections(
-        &mut self, mem: &dyn GuestRead, epoch: u64, camera: &RenderCamera,
+        &mut self, mem: &dyn GuestRead, epoch: u64,
         view: &guest::ViewInputs,
     ) -> Result<GameSections, Decline> {
         let bsp = view.structure;
         let graph = self.graph(mem, epoch, bsp)?;
-        let lens = flood::Lens::new(camera).ok_or(Decline::Camera)?;
-        let clusters: Vec<u16> = graph
-            .clusters
-            .iter()
-            .enumerate()
-            .filter(|(_, c)| c.bounds.is_none_or(|b| graph::box_in_view(&lens, b)))
-            .map(|(i, _)| i as u16)
-            .collect();
+        let clusters: Vec<u16> = (0..graph.clusters.len() as u16).collect();
         let reached = flood::Reached { clusters, ..flood::Reached::default() };
         if self.placements.is_none() {
             self.placements = Some(placements::Index::read(mem, bsp)?);
@@ -323,6 +317,14 @@ impl GraphCache {
             start: u16::MAX, clusters: reached.clusters, placements, objects, clip,
             view: None, rejected, facts,
         })
+    }
+
+    /// The cluster count of the structure last walked (0 before any).
+    pub fn cluster_total(&self) -> u32 {
+        match &self.graph {
+            Some(Ok(g)) => g.clusters.len() as u32,
+            _ => 0,
+        }
     }
 
     pub fn forget(&mut self) {

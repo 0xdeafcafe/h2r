@@ -182,7 +182,7 @@ Every field after the rows is reached by a fixed displacement, and the region in
 
 The location (`engine::visibility_setup::locate`) returns no leaf when the eye is outside every BSP leaf (above the structure's vertical bound, or in solid). `one_frame::game::environment` then sets the outside flag (`[0x004b9ee8]`) and picks the cluster nearest the eye by cluster bounds (`visibility::graph::nearest_cluster`, `+0x54` of each cluster record, distance to the box, lowest index on a tie) for the sky and the fog and for `[0x004b9ee4]`; it never reuses the cluster of an earlier frame, so the same eye draws the same sky whatever the camera did before.
 
-`one_frame::game::visibility_inputs` reads the flag and sets mode 3 (`guest::MODE_OUTSIDE`). `GraphCache::game_sections` then skips the portal flood and takes every cluster whose bounds meet the view frustum (`graph::box_in_view`, conservative: a box is out only when its eight corners lie outside one plane), with its objects and placements unclipped by windows (`Clip::All`). The result depends on the camera and the structure alone. `render.scene` reports `visibility_start` (null here) and `eye_outside` per view.
+`one_frame::game::visibility_inputs` reads the flag and sets mode 3 (`guest::MODE_OUTSIDE`). `GraphCache::game_sections` then skips the portal flood and takes every cluster of the structure, with its objects and placements unclipped by windows (`Clip::All`); the world draw culls its parts by the view frustum itself (`display_section_parts`). The result depends on the structure alone. `render.scene` reports per view `visibility_start` (null here), `eye_outside`, `visibility_clusters_list` and `structure_cluster_total`.
 
 ### The sphere mode
 

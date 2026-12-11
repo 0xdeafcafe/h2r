@@ -2047,6 +2047,12 @@ pub struct SceneViewRecord {
     /// its frustum and skips the flood.
     #[serde(default)]
     pub eye_outside: bool,
+    /// The gathered cluster indices, ascending as the Rust gather lists them.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub visibility_clusters_list: Vec<u16>,
+    /// The BSP's total cluster count (absent when the guest supplied the lists).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub structure_cluster_total: Option<u32>,
     pub instances: u32,
     pub parts: u32,
     pub rows: u32,

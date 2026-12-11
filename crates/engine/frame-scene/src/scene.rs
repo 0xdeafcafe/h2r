@@ -431,6 +431,8 @@ pub struct ClusterGather {
     /// The eye is outside every BSP leaf: the clusters are those in the
     /// view frustum, whatever the previous frame located.
     pub eye_outside: bool,
+    /// The structure's cluster count, for what `visible` leaves out.
+    pub total_clusters: u32,
 }
 
 /// Which visibility a view's [`ClusterGather`] carries. The Rust sets are
