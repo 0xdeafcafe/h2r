@@ -53,6 +53,20 @@ const BY_DESIGN: &[&str] = &[
     "spawn_flags unique_spawn",
     "an invisible multiplayer area marker",
     "a Halo 2 projectile flies as a point and has none",
+    // A loss that says why it is Halo 2's design in its own text.
+    "(by design:",
+    // Halo 2 has no per-vertex PRT lighting (its lightmaps are baked).
+    "Halo 2 has no PRT lighting",
+    // The skeleton node's Halo 3 pose helper: no animation reads it in Halo 2.
+    "node z positions",
+    // Halo 2's flock has no target, and its source names no BSP or cluster
+    // (the position finds them).
+    "Halo 2's flock has no target to chase",
+    "Halo 2's source names neither",
+    // Halo 2's sound scenery volume is a sphere or a cylinder.
+    "Halo 2 has no pill",
+    // A placement of nothing.
+    "the placement names no tag",
 ];
 
 /// Whether `why` is a by-design difference ([`BY_DESIGN`]).

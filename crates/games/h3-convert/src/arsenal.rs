@@ -127,6 +127,24 @@ pub fn collection_key(prefix: &str, item: &TagKey) -> TagKey {
     TagKey::new(FourCC(*b"itmc"), format!("{prefix}multiplayer\\equipment\\{leaf}"))
 }
 
+/// The one-entry collection (`vehc`) that holds the Halo 2 vehicle `item`
+/// alone, where Halo 2's multiplayer collections hold none (the Covenant
+/// turret `c_turret_ap`): `<prefix>multiplayer\vehicles\<leaf>`. A vehicle
+/// placement names a collection, never a bare vehicle.
+pub fn vehicle_collection(prefix: &str, item: &TagKey) -> Result<Out> {
+    let leaf = item.path.rsplit('\\').next().unwrap_or(&item.path);
+    let key = TagKey::new(FourCC(*b"vehc"), format!("{prefix}multiplayer\\vehicles\\{leaf}"));
+    let d = def(b"vehc");
+    let mut r = defs::default_record(d);
+    let mut refs = Refs::new();
+    let mut e = defs::default_record(child(d, "entries"));
+    set(&mut e, "weight", Val::Float(1.0))?;
+    set(&mut e, "object", Val::tag(FourCC(*b"vehi"), refs.id(item)))?;
+    set(&mut r, "entries", Val::Block(vec![e]))?;
+    let root = built(d, &r)?;
+    Ok(Out { key, root, raw: Vec::new(), refs })
+}
+
 /// The first element of block `name` of `s`, `None` for an empty block.
 fn first<'a>(s: &'a Struct, name: &str) -> Result<Option<&'a Struct>> {
     Ok(elements(s, name)?.first())
@@ -518,6 +536,10 @@ pub const RESPONSE_FIELDS: &[(&str, &str)] = &[
     ("low_frequency_vibration_duration", "low_frequency_vibration_duration"),
     ("high_frequency_vibration_duration", "high_frequency_vibration_duration"),
 ];
+
+/// The player response's mapping functions, named alike in both games.
+pub const RESPONSE_FUNCTIONS: [&str; 3] =
+    ["low_frequency_vibration_function", "high_frequency_vibration_function", "effect_scale_function"];
 
 /// The damage flag bits (`jpt! +0x14`) both games share: 0 to 15 but 11
 /// (Halo 2's obsolete multiplayer headshot bit, Halo 3's transfer damage).
@@ -1482,10 +1504,25 @@ impl<R: Read + Seek> Cx<'_, '_, R> {
         for e in elements(s, "player_responses")? {
             let mut x = defs::default_record(rd);
             copy(&mut x, e, RESPONSE_FIELDS)?;
+            // The vibration and effect-scale functions are mapping function
+            // blobs, Halo 3's big-endian ones as Halo 2's
+            // ([`crate::vehicle_functions::blob`]).
+            for name in RESPONSE_FUNCTIONS {
+                let bytes = e.data(name).map(|d| d.data.clone()).unwrap_or_default();
+                if bytes.is_empty() {
+                    continue;
+                }
+                match crate::vehicle_functions::blob(&bytes) {
+                    Some(blob) => set(&mut x, name, Val::Data(blob))?,
+                    None => self.loss(&key, format!("player responses: {name} is not a mapping function of a known length: left empty")),
+                }
+            }
+            if e.int("effect_name").unwrap_or(0) != 0 {
+                let sid = e.int("effect_name").unwrap_or(0) as u32;
+                let name = self.set.main.string_id(sid).unwrap_or("").to_owned();
+                self.loss(&key, format!("player responses: the effect name {name:?} has no Halo 2 field"));
+            }
             responses.push(x);
-        }
-        if !responses.is_empty() {
-            self.loss(&key, "player responses: vibration and effect-scale functions are not converted");
         }
         set(&mut r, "player_responses", Val::Block(responses))?;
         let mut refs = Refs::new();

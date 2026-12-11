@@ -317,6 +317,11 @@ pub fn item_rows(rows: &Rows, src: &scenario::Source) -> (Vec<String>, Vec<(TagK
     (lines, misses)
 }
 
+/// The vehicle objects a scenario places.
+fn vehicle_rows(src: &scenario::Source) -> BTreeSet<Object> {
+    src.placements.iter().filter(|p| p.block == "vehicles").filter_map(|p| p.object.clone()).collect()
+}
+
 /// The folder of the retail Halo 2 multiplayer collections
 /// (`multiplayer\single_weapons\smg`, `multiplayer\powerups\...`).
 pub const COLLECTIONS: &str = "multiplayer\\";
@@ -786,7 +791,25 @@ fn convert_and_enter<R: Read + Seek>(
         note_variant(variants, k, &out);
     }
 
-    let collections = Collections::read(store.repo())?;
+    let mut collections = Collections::read(store.repo())?;
+    // A vehicle Halo 2's multiplayer collections do not hold alone (the
+    // Covenant turret, the Shade's and every turret's Halo 2 stand-in) is
+    // placed through a one-entry collection the import writes for it.
+    let mut wrote = false;
+    for o in vehicle_rows(&src) {
+        let Ok(h2) = rows.halo2(&o) else { continue };
+        if &h2.group.0 != b"vehi" || rows.halo2_variant(&o).is_some() || collections.of(&h2, None).is_ok() {
+            continue;
+        }
+        let out = arsenal::vehicle_collection(Game::Halo3.prefix(), &h2).map_err(|e| format!("{h2}: {e}"))?;
+        let built = out.to_store().map_err(|e| format!("{}: {e}", out.key))?;
+        let put = store.put_built(source, CONVERTER, &built).map_err(|e| format!("{}: {e}", out.key))?;
+        step.items.add(&put);
+        wrote = true;
+    }
+    if wrote {
+        collections = Collections::read(store.repo())?;
+    }
     // A deployable has no Halo 2 tag to name: its placement names the collection the item step wrote
     // for it, which a `halo2` build drops and a `halo3` build places.
     let items = |o: &Object| match rows.halo2(o) {

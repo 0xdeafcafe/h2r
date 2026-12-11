@@ -29,7 +29,7 @@
 //! misread.
 //!
 //! Nothing is dropped quietly: a graph that does not convert, a physics
-//! model's motors and, for a scenery or machine, its dynamic rigid bodies (a crate carries its bodies' motion and mass, [`crate_physics_moving`]; phantoms, a lift's or man cannon's push, convert, [`crate::phantoms`]), a collision model whose
+//! model's motors and, for a machine, its dynamic rigid bodies (a crate carries its bodies' motion and mass, [`crate_physics_moving`], and a scenery with a dynamic body is converted as a crate; phantoms, a lift's or man cannon's push, convert, [`crate::phantoms`]), a collision model whose
 //! materials have no Halo 2 global material, and the render model's losses
 //! are each in [`Object::losses`].
 
@@ -135,6 +135,16 @@ pub fn halo2_group(source: &[u8; 4], collision: bool) -> Option<&'static [u8; 4]
         _ => None,
     }
 }
+
+/// Why a creature's physics model is not converted, and why that loses
+/// nothing: a Halo 2 creature's body is its `crea` spheres, which the
+/// conversion writes from the Halo 3 creature's own fields.
+pub const CREATURE_BODY: &str = "a Halo 2 creature's body is its crea spheres (by design: the same body)";
+
+/// Why a machine's dynamic rigid bodies are not converted, and why that
+/// loses nothing: a machine's parts move by its device position and its
+/// animation graph, in Halo 3 as in Halo 2, not by their bodies.
+pub const MACHINE_BODY: &str = "a machine's parts move by its device and its animation, as in Halo 2 (by design: the same motion)";
 
 /// A static crate's body mass (kilograms): a fixed body does not move, so
 /// the mass only has to be positive (the block-out pieces' figure,
@@ -1094,18 +1104,26 @@ pub fn convert_object_with<R: Read + Seek>(
     let hlmt_key = h3_key(&set.main, hlmt_id, prefix)?;
     let refs3 = ModelRefs::read(&set.main.read_tag(hlmt_id)?, &hlmt_key.to_string())?;
     let shaped = refs3.collision.is_some() || refs3.physics.is_some();
-    let group = halo2_group(&source.group.0, shaped).expect("checked above");
-    if &source.group.0 == b"bloc" && group == b"scen" {
-        losses.push((source.clone(), CRATE_NO_COLLISION.into()));
-    }
     // How its physics model's bodies move: a crate carries the motion and
     // mass of its Halo 3 dynamic bodies ([`crate_physics_moving`]); keyframed
     // and fixed bodies are a static object, which loses nothing. A scenery
-    // or machine does not move on a body in Halo 2, so a dynamic one is named.
+    // with a dynamic body moves in Halo 3 (a sandbag wall, an icicle, a
+    // dropped pallet), and a Halo 2 scenery does not, so it is converted as a
+    // crate ([`halo2_group`]) when it has a shape to collide with. A machine
+    // is moved by its device and its animation, as in Halo 2.
     let bodies = match refs3.physics {
         Some(p) => Some((p, crate::physics_shapes::bodies_of(set, p)?)),
         None => None,
     };
+    let dynamic = bodies.as_ref().is_some_and(|(_, b)| b.motion.is_some());
+    let group = if &source.group.0 == b"scen" && shaped && dynamic {
+        b"bloc"
+    } else {
+        halo2_group(&source.group.0, shaped).expect("checked above")
+    };
+    if &source.group.0 == b"bloc" && group == b"scen" {
+        losses.push((source.clone(), CRATE_NO_COLLISION.into()));
+    }
     if let Some((p, b)) = &bodies {
         let k = h3_key(&set.main, *p, prefix)?;
         if b.motors > 0 {
@@ -1117,17 +1135,10 @@ pub fn convert_object_with<R: Read + Seek>(
                 ),
             ));
         }
-        if &source.group.0 != b"bloc" {
-            if group == b"crea" {
-                losses.push((k, format!("{what}: its physics model is not converted: a Halo 2 creature's body is its crea spheres")));
-            } else if b.motion.is_some() {
-                losses.push((
-                    k,
-                    format!(
-                        "{what}: its physics model's dynamic rigid bodies are not converted: a Halo 2 scenery or machine does not move on a physics body (its phantoms, a lift's or man cannon's push, convert apart)"
-                    ),
-                ));
-            }
+        if group == b"crea" {
+            losses.push((k, format!("{what}: its physics model is not converted: {CREATURE_BODY}")));
+        } else if group == b"mach" && dynamic {
+            losses.push((k, format!("{what}: its physics model's dynamic rigid bodies are not converted: {MACHINE_BODY}")));
         }
     }
     let render = refs3.render.ok_or_else(|| invalid(format!("{hlmt_key}: no render model")))?;

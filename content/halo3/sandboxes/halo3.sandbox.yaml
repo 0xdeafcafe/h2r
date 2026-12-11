@@ -160,6 +160,12 @@ roles:
   # fire is the map's turret AI, which is not converted, so it is a manned
   # turret. Halo 2 and Halo 1 send it to the Shade.
   vehicle.turret.defender:   { group: vehi, path: 'halo3\objects\levels\multi\snowbound\cov_defender\cov_defender' }
+  # Shrine's Covenant defender, the same turret as Snowbound's, and
+  # Cyberdyne's security camera (a turret type block): a camera Halo 2 has
+  # no vehicle like, so Halo 2 and Halo 1 drop it and a `halo3` build places
+  # it. Halo 2 and Halo 1 send the defender to the Shade.
+  vehicle.turret.shrine:     { group: vehi, path: 'halo3\objects\levels\multi\shrine\shrine_defender\shrine_defender' }
+  vehicle.camera.security:   { group: vehi, path: 'halo3\objects\levels\multi\cyberdyne\security_camera\security_camera' }
   # The Chopper over the warthog (Halo 2's jeep) and the Hornet over the
   # Pelican (the dropship type), each with the vehi engine extension for
   # what Halo 2's type has no field for (docs/games/h3/vehicles.md).

@@ -135,3 +135,28 @@ fn by_design_differences_are_told_from_losses_that_drop_content() {
         assert!(!is_by_design(why), "{why}");
     }
 }
+
+/// The differences the second import pass named as Halo 2's design are not
+/// errors; their neighbours still are.
+#[test]
+fn the_second_pass_by_design_differences_are_not_errors() {
+    for why in [
+        "mesh 0: quadratic PRT coefficients (declaration 11): Halo 2 has no PRT lighting; not carried",
+        "x.jmad: 4 node z positions",
+        "target_distance 30: Halo 2's flock has no target to chase",
+        "source bsp_index, cluster_index: Halo 2's source names neither",
+        "volume type pill (height 2): placed as a sphere; Halo 2 has no pill",
+        "not placed (x9): the placement names no tag",
+        "x.mach: its physics model's dynamic rigid bodies are not converted: a machine's parts move by its device and its animation, as in Halo 2 (by design: the same motion)",
+        "beam 0: thickness 0.2 to 0.5 along the beam: drawn at 0.5 everywhere (by design: a Halo 2 contrail point's width and alpha follow its age, not its place along the beam)",
+    ] {
+        assert!(is_by_design(why), "{why}");
+    }
+    for why in [
+        "flags 0x2: Halo 2's flock flags are not mapped, none is set",
+        "x.crea: its physics model's 9 spring or position motors and powered chains are not converted: Halo 2's physics model has none",
+        "Halo 3 damage response (drdf) has no Halo 2 home: damage_response",
+    ] {
+        assert!(!is_by_design(why), "{why}");
+    }
+}
