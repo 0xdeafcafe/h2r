@@ -40,6 +40,12 @@ const HUD_SHOWN: u32 = 0x1d2;
 /// The HUD flags block pointer (the help text's shown byte at `+1`).
 const HUD_FLAGS: u32 = 0x0051_0c98;
 const HELP_SHOWN: u32 = 1;
+/// The HUD help flash block pointer (`+0x1380` the start tick, `+0x1384` the
+/// on byte), and the breakable surface block pointer: `0x1080` words and one
+/// byte are set to -1 by its reset.
+const HELP_FLASH: u32 = 0x0050_23f4;
+const BREAKABLE_SURFACES: u32 = 0x004e_d280;
+const BREAKABLE_RESET: usize = 0x1080 * 4 + 1;
 /// The scenario pointer (`+0x210`: the structure BSP count), and the pending
 /// structure BSP switch: the request word and the pending byte.
 const SCENARIO: u32 = 0x004e_0350;
@@ -644,6 +650,9 @@ impl CameraHost for GuestHost<'_> {
     fn set_far_clip(&mut self, bits: u32) -> HostResult<()> {
         self.at(|m| m.set_u32(record(m, CAMERA_SETTINGS, 0x194)?, bits))
     }
+    fn set_near_clip(&mut self, bits: u32) -> HostResult<()> {
+        self.at(|m| m.set_u32(record(m, CAMERA_SETTINGS, 0x190)?, bits))
+    }
     fn set_bloom_override(&mut self, enabled: u8) -> HostResult<()> {
         self.at(|m| m.set_u8(m.u32(BLOOM_OVERRIDE)?, enabled))
     }
@@ -831,6 +840,30 @@ impl WorldHost for GuestHost<'_> {
     }
     fn set_ambience_details(&mut self, on: u8) -> HostResult<()> {
         self.at(|m| m.set_u8(record(m, SOUND_GLOBALS, 0x240)?, on))
+    }
+    fn help_flash_on(&mut self) -> HostResult<u8> {
+        self.at(|m| m.u8(record(m, HELP_FLASH, 0x1384)?))
+    }
+    fn set_help_flash_on(&mut self, on: u8) -> HostResult<()> {
+        self.at(|m| m.set_u8(record(m, HELP_FLASH, 0x1384)?, on))
+    }
+    fn set_help_flash_start(&mut self, tick: i32) -> HostResult<()> {
+        self.at(|m| m.set_u32(record(m, HELP_FLASH, 0x1380)?, tick as u32))
+    }
+    fn set_bsp_object_suppression(&mut self, on: u8) -> HostResult<()> {
+        self.at(|m| m.set_u8(record(m, CINEMATIC, 7)?, on))
+    }
+    fn set_breakable_surfaces_enabled(&mut self, on: u8) -> HostResult<()> {
+        self.at(|m| m.set_u8(m.u32(BREAKABLE_SURFACES)?, on))
+    }
+    fn reset_breakable_surfaces(&mut self) -> HostResult<()> {
+        self.at(|m| {
+            let block = m.u32(BREAKABLE_SURFACES)?;
+            m.write(block, &[0xff; BREAKABLE_RESET])
+        })
+    }
+    fn player_control_byte_5(&mut self) -> HostResult<u8> {
+        self.at(|m| m.u8(record(m, PLAYER_CONTROL, 5)?))
     }
     fn set_bloom_threshold(&mut self, bits: u32) -> HostResult<()> {
         self.at(|m| m.set_u32(record(m, BLOOM_OVERRIDE, 8)?, bits))
