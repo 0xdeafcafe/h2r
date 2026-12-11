@@ -180,6 +180,7 @@ fn content_menu(ui: &Ui, app: &mut App, actions: &mut Vec<Action>) {
     use crate::app::Surface;
     let picked = controls::rich_menu(ui, "Content", "bar-content", "Scenarios, game types, strings, games, films and tags: content for every scenario", || {
         let no_level = (!app.session.is_open()).then_some("Open a level first: it lists that level's tags");
+        let no_sky = (!app.session.is_open()).then_some("Open a level first: the sky and the water belong to it");
         let no_bake = if !app.session.is_open() {
             Some("Open a level to bake its lightmaps")
         } else if app.light_bake.queue.active() || app.light_bake.running_job().is_some() {
@@ -199,6 +200,8 @@ fn content_menu(ui: &Ui, app: &mut App, actions: &mut Vec<Action>) {
             bar_row("all").row(),
             bar_row("tags").current(app.frame.repository && !app.frame.home).row(),
             bar_row("map-tags").off(no_level).row(),
+            bar_row("sky").off(no_sky).row(),
+            bar_row("water").off(no_sky).row(),
             bar_row("fonts").row(),
             bar_row("bake-lightmaps").off(no_bake).row(),
             bar_row("lightmaps").row(),
@@ -216,6 +219,8 @@ fn content_menu(ui: &Ui, app: &mut App, actions: &mut Vec<Action>) {
         Some("tags") => super::frame::show_repository(app),
         Some("map-tags") => super::frame::show_map_tags(app, false),
         Some("text") => actions.push(Action::OpenText),
+        Some("sky") => actions.push(Action::OpenSky),
+        Some("water") => actions.push(Action::PlaceWater),
         Some("fonts") => actions.push(Action::OpenFonts),
         Some("lightmaps") => app.light_bake.dialog.open = true,
         Some("bake-lightmaps") => actions.push(Action::BakeLightmaps),

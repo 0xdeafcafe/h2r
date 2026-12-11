@@ -328,6 +328,13 @@ pub enum Action {
     /// result Edit and the paired game take when it ends
     /// (`App::light_bake_open_level`).
     BakeLightmaps,
+    /// Content > Sky: the open level's Environment tool, where its 3D sky
+    /// is chosen (`env.sky`; docs/apps/studio/light-lens.md, "Original sky
+    /// or 3D sky").
+    OpenSky,
+    /// Content > Water: block-out mode with the Water tool in hand
+    /// (`blockout.mode {on, tool: "water"}`).
+    PlaceWater,
     /// File > New map: build a starter map of the kind, called `title`,
     /// in the background, and open it (docs/apps/studio/editor.md, "New maps").
     NewMap {
@@ -1708,6 +1715,15 @@ impl App {
                     self.error(why);
                 }
             }
+            Action::OpenSky => {
+                if !self.choose_level_tab(level_tab::LevelTab::Environment) {
+                    self.error("Open a level first: its 3D sky is the level's own skybox".to_owned());
+                }
+            }
+            Action::PlaceWater => match self.blockout_set_mode(true, None) {
+                Ok(()) => self.blockout.tool = "water".to_owned(),
+                Err(why) => self.error(format!("Water is placed on a block-out map: {}", why.message)),
+            },
             // Render is the running game's picture, Edit Studio's own: the
             // switch is instant, the game stays booted.
             Action::NewMap { title, kind, template } => {

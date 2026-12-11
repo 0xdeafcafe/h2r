@@ -89,6 +89,7 @@ rows. Open **Face overrides** or **Checks** for per-face edits or measurements.
 | Bridge | click two edges | a deck `Block` and two low rails, saved as one group | Warthog width x 1.5 |
 | Pillar, Arch | click, then drag the size | `Cylinder`, `Arch` | a doorway the widest picked vehicle clears |
 | Rock | click; the wheel rerolls the seed | the natural set | by shape |
+| Water | drag a rectangle on the grid ([Water](#water)) | a `Block` of `form: water`, 8 u thick | the dragged plan, its top at the ground |
 | Terrain | brush strokes: raise, lower, flatten, smooth, ramp between two points | height samples | radius 4 cells |
 | Zone | drag a box; a Door is an Arch or a gap marked as a portal | a cluster and its portals | |
 | Plan | paint regions, draw paths, drop points and tips | `plan.yaml` | |
@@ -113,7 +114,7 @@ instead of drawing.
 
 | Gesture | Tools |
 |---|---|
-| a rectangle on the grid | Box, Floor, Platform |
+| a rectangle on the grid | Box, Floor, Platform, Water |
 | a line, end to end or foot to top; the turn snaps to 15 degrees, the length to the grid | Wall, Ramp, Wedge, Stairs, Bridge |
 | a click | Cover, Pillar, Arch, Rock |
 
@@ -140,6 +141,12 @@ its own, whose header picks it. The bench's **GROUP** menu puts the
 brush in a group, starts a new one or leaves it; `blockout.group` does
 the same for several brushes at once. A Bridge is made as one group.
 Grouping, moving and removing a group are one undo step each.
+
+### Water
+
+Content > Water (also the command bar and `blockout.mode {on: true, tool: "water"}`) turns block-out mode on with the Water tool in hand. A drag on the grid makes a `Block` brush of `form: water`, 8 u thick, its top at the ground: the top of the bounds is the water's level, and `blockout.set {id, at}` raises or lowers it (one undo step). `blockout.add {kind: "water"}` makes the same brush; `blockout.place {tool: "water", from, to}` is the drag.
+
+The build lays no solid and no collision for it. It draws two faces, one up and one down, with the look its brush names: `faces.water`, else the document's `materials.water`, else `dev` (a tool-made brush has no look until one is named; give a `shad:<tag path>` of a water-template shader of the base, which the Halo 2 water path then draws as water). Water on a map that is not a block-out map is not placed here: Content > Water says so.
 
 ### Gauges
 
@@ -735,7 +742,7 @@ The owner's picks, 2026-12-04.
 | 2 | Where the starter textures come from | the disc's own shaders, picked into three sets: Human, Covenant and Forerunner. `blockout-materials` holds the picks by tag path, no pixels |
 | 3 | Who reads an image sketch | the skill's agent, which sends the picture to the model provider; drawing the plan in Studio sends nothing |
 | 4 | Carving | subtracting brushes: a brush with `form: cut` removes its volume from the structure and the terrain before collision is built. Cuts apply in brush order |
-| 5 | Water | a flat tinted plane with no collision; real water is the base's shader by key, later |
+| 5 | Water | a flat plane with no collision, drawn with a water shader of the base by key (`faces.water` or `materials.water`; the stage's grid until one is named) |
 | 6 | Terrain blending | one material a triangle. Blended ground through a blend-map template is a later texture pass |
 | 7 | Which vehicles are gauges | Warthog, Ghost and Scorpion by default; the others on a menu |
 | 8 | The largest map | 164 world units square of terrain, one structure BSP |

@@ -704,7 +704,7 @@ Provider `api/blockout_doc.rs` (feature `blockout-build`). Tests: `api/tests/blo
 | `blockout.get` | the open map's block-out document |
 | `blockout.build {doc?}` | builds the document to a brushed structure and collision and answers the report (faces, buried faces, problems) |
 | `blockout.mode {on?, map?, select?}` | turns block-out mode on or off, picks a brush, and answers the mode, the package, the brush count, the grid, whether the gauges are read and the Draft preview of the last build; while it is on the window's Undo and Redo take the document's steps |
-| `blockout.add {kind \| shape, size?, at, yaw?, form?, faces?, group?, param?, id?}` | adds a brush at the end of the document (`kind`: box, floor, wall, ramp, stairs, platform, cover, pillar, arch, rock); answers `{id, name, brush, verdicts, preview, waits}` |
+| `blockout.add {kind \| shape, size?, at, yaw?, form?, faces?, group?, param?, id?}` | adds a brush at the end of the document (`kind`: box, floor, wall, ramp, stairs, platform, cover, pillar, arch, rock, water; the `water` kind is `form: water` unless a form is given; `form` structure, piece, clip, cut or water; `faces` roles floor, wall, ceiling, trim and water); answers `{id, name, brush, verdicts, preview, waits}` |
 | `blockout.set {id, ...}`, `blockout.remove {id \| group}` | changes a brush, or removes one or a group; answers the brush or the ids removed, with `preview` and `waits` |
 | `blockout.place {tool, from, to?}`, `blockout.group {ids, group?}`, `blockout.move {id \| group, by, whole?}` | a brush tool's gesture (what the pointer makes; snaps apply), brushes put in or out of a group, a brush or group moved; each one undo step, answered with `preview` and `waits` |
 

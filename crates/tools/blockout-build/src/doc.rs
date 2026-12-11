@@ -27,7 +27,14 @@ pub enum Form {
     /// Subtracts: its volume is removed from the structure and the clip
     /// brushes before it in the list.
     Cut,
+    /// Water: a flat surface at the top of the brush's bounds, drawn with
+    /// the water look (`faces.water`, else `materials.water`, else dev) and
+    /// no collision. Nothing is cut from it and nothing is laid under it.
+    Water,
 }
+
+/// The material key a water brush's look is named by, beside the roles.
+pub const WATER_ROLE: &str = "water";
 
 impl Form {
     pub fn name(self) -> &'static str {
@@ -36,6 +43,7 @@ impl Form {
             Form::Piece => "piece",
             Form::Clip => "clip",
             Form::Cut => "cut",
+            Form::Water => "water",
         }
     }
 }
@@ -132,9 +140,9 @@ fn finite(what: &str, v: &[f32]) -> Result<()> {
 
 fn check_roles(what: &str, m: &BTreeMap<String, String>) -> Result<()> {
     for (role, name) in m {
-        if !ROLES.contains(&role.as_str()) {
+        if !ROLES.contains(&role.as_str()) && role != WATER_ROLE {
             return Err(Error::Document(format!(
-                "{what}: {role:?} is not a face role ({})",
+                "{what}: {role:?} is not a face role ({}, {WATER_ROLE})",
                 ROLES.join(", ")
             )));
         }
