@@ -348,7 +348,6 @@ pub(crate) fn entries(app: &App) -> Vec<BarEntry> {
         ("engine-benchmarking", Action::OpenEngineBench),
         ("text", Action::OpenText),
         ("fonts", Action::OpenFonts),
-        ("lightmaps", Action::OpenLightmaps),
         ("sky", Action::OpenSky),
         ("water", Action::PlaceWater),
         ("films", Action::OpenFilms),

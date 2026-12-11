@@ -929,6 +929,6 @@ mod tests {
         let mut app = on(&t);
         app.forge_variants.live.pool = Some((2008, 2048));
         assert_eq!(app.forge_pool(), None, "no game in Forge is paired");
-        assert_eq!(app.forge_mode_json()["pool"]["known"], false);
+        assert_eq!(app.forge_budget_json()["pool"]["known"], false);
     }
 }

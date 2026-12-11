@@ -151,6 +151,9 @@ mod tests {
     fn a_capture_written_off_the_ui_thread_answers_when_written() {
         let mut c = WindowCapture::default();
         c.ask("a.png".into()).unwrap();
+        for _ in 0..SETTLE {
+            assert_eq!(c.take(), None);
+        }
         c.take().unwrap();
         let (tx, rx) = std::sync::mpsc::channel();
         c.finish_later(rx);

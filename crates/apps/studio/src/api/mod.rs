@@ -767,7 +767,7 @@ pub const METHODS: &[MethodDef] = &[
     def(
         m::SHELL_FRONT,
         "The tab in front, `home` or a document tab's id, and the open documents in strip order preceded by `home`. With tab, bring that one forward as a click on it does: `home` shows the levels and the packages and leaves every document open; a document id shows it in its editor, as shell.focus does. The front tab picks the window's layout (`scope`, read only: no call sets it)",
-        r#"{"tab?":"string (home, or a document tab's id; doc names the same)"}"#,
+        r#"{"tab?":"string (home, or a document tab's id)","doc?":"string (the same as tab)"}"#,
         r#"{"front":"string","home":"boolean","scope":"string","tool":"string","tabs":"[string]"}"#,
         "null",
     ),
@@ -795,14 +795,14 @@ pub const METHODS: &[MethodDef] = &[
     def(
         m::SHELL_FOCUS,
         "Bring a tab to the front: its document shows in its editor, and Undo takes its own stack",
-        r#"{"doc":"string (a tab id from shell.tabs; tab names the same)"}"#,
+        r#"{"doc?":"string (a tab id from shell.tabs)","tab?":"string (the same as doc)"}"#,
         r#"{"tab":"{doc,...}","front":"string|null","log":"[string]"}"#,
         r#"{"doc":"map"}"#,
     ),
     def(
         m::SHELL_CLOSE,
         "Close a tab. A tool's document closes (refused over unsaved edits unless discard); a tag's tab closes and its edits stay the map's. The tab to its left comes to the front",
-        r#"{"doc":"string (a tab id from shell.tabs; tab names the same)","discard?":"boolean"}"#,
+        r#"{"doc?":"string (a tab id from shell.tabs)","tab?":"string (the same as doc)","discard?":"boolean"}"#,
         r#"{"closed":"boolean","front":"string|null","log":"[string]"}"#,
         r#"{"doc":"map"}"#,
     ),
