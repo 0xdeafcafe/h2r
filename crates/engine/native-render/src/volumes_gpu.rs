@@ -39,10 +39,11 @@ const TILE: u32 = 8;
 /// and the sky tint's constants ([`crate::atmosphere::tint_wgsl`]).
 pub fn source() -> String {
     format!(
-        "{WGSL}\n{}\n{}\n{}",
+        "{WGSL}\n{}\n{}\n{}\n{}",
         shaders::psh::local_shadow_wgsl_at(LOCAL_GROUP, [0, 1, 2, 3]),
         crate::live_bounce::attached::WINDOW_WGSL,
-        crate::atmosphere::tint_wgsl()
+        crate::atmosphere::tint_wgsl(),
+        crate::sky_compose::wgsl()
     )
 }
 
@@ -164,6 +165,10 @@ struct Paint {
     /// The albedo of a moon painted with a phase ([`crate::sky_phase`],
     /// binding 28), the picture's size.
     albedo: wgpu::TextureView,
+    /// The atmosphere's sky-view (binding 29) and transmittance (30) LUTs,
+    /// the device's own ([`crate::atmosphere::registered`]).
+    sky_view: wgpu::TextureView,
+    transmittance: wgpu::TextureView,
     sampler: wgpu::Sampler,
 }
 
@@ -182,6 +187,7 @@ impl Paint {
             ..Default::default()
         });
         let blank = || picture_texture(device, "volumes no sky picture", 1, 1, 1).create_view(&Default::default());
+        let atmosphere = crate::atmosphere::registered(device);
         Self {
             key: 1,
             worn: 0,
@@ -192,6 +198,8 @@ impl Paint {
             tile: blank(),
             table: paint_buffer(device, "volumes no ring table", &[0u8; 16]),
             albedo: blank(),
+            sky_view: atmosphere.sky_view().clone(),
+            transmittance: atmosphere.transmittance_view().clone(),
             sampler,
         }
     }
@@ -295,8 +303,8 @@ impl Paint {
         *self = fresh;
     }
 
-    /// The sky passes' paint entries (19, 20 and 22 to 27).
-    fn entries(&self) -> [wgpu::BindGroupEntry<'_>; 9] {
+    /// The sky passes' paint entries (19, 20 and 22 to 30).
+    fn entries(&self) -> [wgpu::BindGroupEntry<'_>; 11] {
         let [p0, p1, p2] = &self.pictures;
         [
             entry(19, self.triangles.as_entire_binding()),
@@ -308,6 +316,8 @@ impl Paint {
             entry(26, wgpu::BindingResource::TextureView(&self.tile)),
             entry(27, self.table.as_entire_binding()),
             entry(28, wgpu::BindingResource::TextureView(&self.albedo)),
+            entry(29, wgpu::BindingResource::TextureView(&self.sky_view)),
+            entry(30, wgpu::BindingResource::TextureView(&self.transmittance)),
         ]
     }
 }
@@ -432,6 +442,8 @@ pub struct Volumes {
     sun_discs: Vec<(wgpu::TextureFormat, wgpu::RenderPipeline)>,
     /// The 3D sky's bodies', by format (`fs_sky_bodies`).
     sky_bodies: Vec<(wgpu::TextureFormat, wgpu::RenderPipeline)>,
+    /// The air laid over the 3D sky's, by format (`fs_sky_air`).
+    sky_airs: Vec<(wgpu::TextureFormat, wgpu::RenderPipeline)>,
     /// The sky passes' one layout: the apply block, the scene's depth and
     /// the bodies' paint.
     sky_layout: wgpu::BindGroupLayout,
@@ -564,6 +576,7 @@ impl Volumes {
             sky_tints: Vec::new(),
             sun_discs: Vec::new(),
             sky_bodies: Vec::new(),
+            sky_airs: Vec::new(),
             sky_layout: sky_layout(device),
             paint: Paint::new(device),
             linear,
@@ -632,6 +645,16 @@ impl Volumes {
         }
         let pipeline = sky_pipeline(device, &self.module, &self.sky_layout, format, SkyPass::Bodies);
         self.sky_bodies.push((format, pipeline.clone()));
+        pipeline
+    }
+
+    /// The air over the 3D sky (`fs_sky_air`): added to the scene's colour.
+    fn sky_air_pipeline(&mut self, device: &wgpu::Device, format: wgpu::TextureFormat) -> wgpu::RenderPipeline {
+        if let Some((_, p)) = self.sky_airs.iter().find(|(f, _)| *f == format) {
+            return p.clone();
+        }
+        let pipeline = sky_pipeline(device, &self.module, &self.sky_layout, format, SkyPass::Air);
+        self.sky_airs.push((format, pipeline.clone()));
         pipeline
     }
 
@@ -713,22 +736,39 @@ impl Volumes {
         let (dst, len) = (self.sky_block.clone(), bytes.len() as u64);
         let tint_pipe = self.sky_tint_pipeline(device, w.format);
         let body_pipe = self.sky_bodies_pipeline(device, w.format);
+        let air_pipe = self.sky_air_pipeline(device, w.format);
+        // The air's LUTs under any Lighting but Dynamic (whose frames draw
+        // them): the sky-view for the live sun at the painted sky's scale.
+        let luts = {
+            let (look, tables) = crate::atmosphere::tables();
+            let atmosphere = crate::atmosphere::registered(device);
+            let block = crate::atmosphere::AtmoBlock::for_sky(&look, sky_tint.to_sun, crate::atmosphere::lut_light(&tables, then));
+            let (planned, writes) = atmosphere.plan_sky(block);
+            let staged: Vec<_> = writes.iter().map(|(buffer, offset, bytes)| (stage(bytes), buffer.clone(), *offset, bytes.len() as u64)).collect();
+            planned.map(|planned| (atmosphere, planned, staged))
+        };
         let layout = &self.sky_layout;
         let block_buffer = &self.sky_block;
         let paint = &self.paint;
         let (_, group) = kept(&mut self.sky_groups, (w.format, depth_texture.clone(), paint.key), || {
             let depth_only = depth_view(depth_texture);
-            let [p19, p20, p22, p23, p24, p25, p26, p27, p28] = paint.entries();
+            let [p19, p20, p22, p23, p24, p25, p26, p27, p28, p29, p30] = paint.entries();
             let group = gfx::churn::create_bind_group(device, &wgpu::BindGroupDescriptor {
                 label: Some("volumes sky only"),
                 layout,
-                entries: &[entry(11, block_buffer.as_entire_binding()), entry(12, wgpu::BindingResource::TextureView(&depth_only)), p19, p20, p22, p23, p24, p25, p26, p27, p28],
+                entries: &[entry(11, block_buffer.as_entire_binding()), entry(12, wgpu::BindingResource::TextureView(&depth_only)), p19, p20, p22, p23, p24, p25, p26, p27, p28, p29, p30],
             });
             (depth_only, group)
         });
         let colour = w.colour.clone();
         Some(Box::new(move |encoder: &mut wgpu::CommandEncoder| {
             encoder.copy_buffer_to_buffer(&src, src_at, &dst, 0, len);
+            if let Some((atmosphere, planned, staged)) = &luts {
+                for ((source, at), buffer, offset, length) in staged {
+                    encoder.copy_buffer_to_buffer(source, *at, buffer, *offset, *length);
+                }
+                atmosphere.record(encoder, planned);
+            }
             let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
                 label: Some("volumes sky only"),
                 color_attachments: &[Some(wgpu::RenderPassColorAttachment {
@@ -754,6 +794,12 @@ impl Volumes {
             }
             if tinting == SkyTinting::After {
                 pass.set_pipeline(&tint_pipe);
+                pass.draw(0..3, 0..1);
+            }
+            // The air over the sky and its bodies, once (the stage that lays
+            // the tint).
+            if tinting != SkyTinting::Later {
+                pass.set_pipeline(&air_pipe);
                 pass.draw(0..3, 0..1);
             }
         }))
@@ -815,6 +861,7 @@ impl Volumes {
         // The moving disc only where the sun moved off the painted one.
         let sun_disc = noted.map(|_| self.sun_disc_pipeline(device, w.format));
         let body_pipe = tint.filter(|_| !bodies.is_empty() && !w.early_sky).map(|_| self.sky_bodies_pipeline(device, w.format));
+        let air_pipe = body_pipe.as_ref().map(|_| self.sky_air_pipeline(device, w.format));
         // A two-eye draw's second walk reads the grid the first built.
         let built = w.draw.is_some() && self.grids[at].1.draw == w.draw && self.grids[at].1.builds > 0;
         // A flat view's grid is its own lens: the tile pass's early out.
@@ -1006,11 +1053,11 @@ impl Volumes {
         let sky_group = tint.as_ref().map(|_| {
             kept(&mut grid.groups.sky, (w.format, depth_texture.clone(), paint.key), || {
                 let depth_only = depth_view(depth_texture);
-                let [p19, p20, p22, p23, p24, p25, p26, p27, p28] = paint.entries();
+                let [p19, p20, p22, p23, p24, p25, p26, p27, p28, p29, p30] = paint.entries();
                 let group = gfx::churn::create_bind_group(device, &wgpu::BindGroupDescriptor {
                     label: Some("volumes sky tint"),
                     layout: sky_layout,
-                    entries: &[entry(11, apply_buffer.as_entire_binding()), entry(12, wgpu::BindingResource::TextureView(&depth_only)), p19, p20, p22, p23, p24, p25, p26, p27, p28],
+                    entries: &[entry(11, apply_buffer.as_entire_binding()), entry(12, wgpu::BindingResource::TextureView(&depth_only)), p19, p20, p22, p23, p24, p25, p26, p27, p28, p29, p30],
                 });
                 (depth_only, group)
             })
@@ -1070,6 +1117,10 @@ impl Volumes {
                     pass.set_pipeline(bodies);
                     pass.draw(0..3, 0..1);
                 }
+                if let Some(air) = &air_pipe {
+                    pass.set_pipeline(air);
+                    pass.draw(0..3, 0..1);
+                }
                 if let Some(disc) = &sun_disc {
                     pass.set_pipeline(disc);
                     pass.draw(0..3, 0..1);
@@ -1104,6 +1155,8 @@ enum SkyPass {
     Disc,
     /// `fs_sky_bodies`: premultiplied over the scene.
     Bodies,
+    /// `fs_sky_air`: the air's in-scatter added.
+    Air,
 }
 
 /// The sky passes' layout: the apply block (11), the scene's depth (12) and
@@ -1159,6 +1212,8 @@ fn sky_layout(device: &wgpu::Device) -> wgpu::BindGroupLayout {
             picture(26),
             storage(27),
             picture(28),
+            picture(29),
+            picture(30),
         ],
     })
 }
@@ -1171,6 +1226,7 @@ fn sky_pipeline(
         SkyPass::Tint => ("fs_sky_tint", F::Zero, F::Src, "volumes sky tint"),
         SkyPass::Disc => ("fs_sun_disc", F::One, F::One, "volumes sun disc"),
         SkyPass::Bodies => ("fs_sky_bodies", F::One, F::OneMinusSrcAlpha, "volumes sky bodies"),
+        SkyPass::Air => ("fs_sky_air", F::One, F::One, "volumes sky air"),
     };
     let colour = wgpu::BlendComponent { src_factor: src, dst_factor: dst, operation: wgpu::BlendOperation::Add };
     let alpha = wgpu::BlendComponent { src_factor: F::Zero, dst_factor: F::One, operation: wgpu::BlendOperation::Add };
@@ -1227,7 +1283,7 @@ mod tests {
     fn the_passes_are_in_the_module() {
         let (module, _) = shaders::validate(&source()).expect("volumes WGSL");
         let entries: Vec<&str> = module.entry_points.iter().map(|e| e.name.as_str()).collect();
-        for name in ["cs_tiles", "cs_froxels", "vs", "fs_apply", "fs_sky_tint", "fs_sun_disc", "fs_sky_bodies"] {
+        for name in ["cs_tiles", "cs_froxels", "vs", "fs_apply", "fs_sky_tint", "fs_sun_disc", "fs_sky_bodies", "fs_sky_air"] {
             assert!(entries.contains(&name), "{name} in {entries:?}");
         }
         assert!(!entries.contains(&"cs_inject") && !entries.contains(&"cs_integrate"), "no separate inject: the lit result is never kept");
@@ -1322,8 +1378,8 @@ mod tests {
             label: Some("volumes test"),
             layout: &layout,
             entries: &{
-                let [p19, p20, p22, p23, p24, p25, p26, p27, p28] = painted.entries();
-                [entry(11, uniform.as_entire_binding()), entry(12, wgpu::BindingResource::TextureView(&depth_only)), p19, p20, p22, p23, p24, p25, p26, p27, p28]
+                let [p19, p20, p22, p23, p24, p25, p26, p27, p28, p29, p30] = painted.entries();
+                [entry(11, uniform.as_entire_binding()), entry(12, wgpu::BindingResource::TextureView(&depth_only)), p19, p20, p22, p23, p24, p25, p26, p27, p28, p29, p30]
             },
         });
         let tint_pipe = sky_pipeline(device, &module, &layout, format, SkyPass::Tint);

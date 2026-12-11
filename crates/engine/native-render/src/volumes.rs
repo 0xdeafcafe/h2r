@@ -471,7 +471,8 @@ pub struct ApplyBlock {
     /// z 1 with an aerial LUT bound, w its share (`fog.aerial`); xy 0.
     pub aerial: [f32; 4],
     /// The painted sky's tint for the live sun (`atmosphere::SkyTint`,
-    /// read by `fs_sky_tint`), rgb each: the zenith's, the horizon's three
+    /// read by `fs_sky_tint`), rgb each: the zenith's (w the dome's share,
+    /// `SkyTint::dome`), the horizon's three
     /// rows towards the sun and three away from it, the glow round it, the
     /// night's floor (w 1 when the tint is drawn), and towards the sun
     /// (xyz) with the repaint's share (w), then the sun's disc: its
@@ -494,7 +495,7 @@ pub fn apply_block(
     let rgb = |c: [f32; 3], w: f32| [c[0], c[1], c[2], w];
     let sky = tint.map_or([[0.0; 4]; 11], |t| {
         [
-            rgb(t.zenith, 0.0),
+            rgb(t.zenith, if crate::day_cycle::sky_3d() { t.dome } else { 1.0 }),
             rgb(t.toward[0], 0.0),
             rgb(t.toward[1], 0.0),
             rgb(t.toward[2], 0.0),

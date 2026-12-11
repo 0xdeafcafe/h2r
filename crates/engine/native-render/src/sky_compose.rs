@@ -1,0 +1,256 @@
+//! The 3D sky's compose: the air over the bodies and the dome
+//! (docs/engine/native-render/notes/2026-12-07-3d-sky.md, "4. The air").
+//!
+//! ```text
+//!  pixel = ( stars + body_in_space ) x T_view  +  inscatter(view, live sun)
+//! ```
+//!
+//! `T_view` is the transmittance LUT along the view ray from the eye
+//! ([`crate::atmosphere`]'s `cs_transmittance`), the in-scatter the sky-view
+//! LUT's radiance ([`crate::atmosphere::Atmosphere::sky_view`]), both read
+//! by `volumes.wgsl` (`trans_view`, `inscatter`). The painted sky has the
+//! day's air painted into it, so by day the dome is the painted dome times
+//! the model's change (the sky tint) and the bodies are as lit; the air
+//! takes over as the day's share `w` ([`dome_weight`]) falls to nothing, so
+//! at the authored hour nothing here changes a pixel.
+//!
+//! | Term | By day (`w` 1) | At night (`w` 0) |
+//! |---|---|---|
+//! | Dome | painted dome x tint ([`dome_k`]) | the dome's own texels x [`STAR_GAIN`] x `T_view` |
+//! | Air added | none ([`air_add`]) | the LUT's in-scatter plus [`NIGHT_AIR`] of the night's floor |
+//! | A body | as lit ([`body_through`]) | x `T_view` (the ring's x `T_view` squared) |
+//! | The ring's foot | gone under [`FOOT_DEGREES`] at every hour ([`foot`]) | the same |
+//!
+//! This file is the CPU mirror of that arithmetic (the tests), and the
+//! constants `volumes.wgsl` shares ([`wgsl`]).
+
+use crate::atmosphere::model;
+
+/// The dome's share by the sun's brightness over the authored one at the
+/// zenith: whole above [`DAY_HIGH`], none under [`DAY_LOW`].
+pub const DAY_LOW: f32 = 0.01;
+pub const DAY_HIGH: f32 = 0.06;
+/// The share of the dome's own texels that stays at night (`T_view` times
+/// it): its stars read, its day gradient is far under the air's floor.
+/// **Stand-in**: the stars proper (the texels over their local mean)
+/// need the dome's part on the paint path.
+pub const STAR_GAIN: f32 = 0.1;
+/// The night's floor (a share of the authored sky, `day_cycle::Night`) as
+/// displayed air: the blue-black the in-scatter lacks once the sun is
+/// well down.
+pub const NIGHT_AIR: f32 = 0.5;
+/// The least the dome's multiplier is, so a body drawn divided by it
+/// (`volumes.wgsl`'s `sky_k`) stays in range.
+pub const K_MIN: f32 = 0.03;
+/// The ring's foot: under this elevation its band never leaves the air.
+pub const FOOT_DEGREES: f32 = 5.0;
+
+fn smooth(lo: f32, hi: f32, x: f32) -> f32 {
+    let t = ((x - lo) / (hi - lo)).clamp(0.0, 1.0);
+    t * t * (3.0 - 2.0 * t)
+}
+
+/// The dome's share `w` for the sky's brightness at the zenith under the
+/// live sun over that under the authored one (`day`, 0 to 1): 1 by day,
+/// 0 once it is a hundredth of it.
+pub fn dome_weight(day: f32) -> f32 {
+    smooth(DAY_LOW, DAY_HIGH, day)
+}
+
+/// The dome's multiplier at a direction: the painted dome's tint by day,
+/// its own texels at the star gain through the air at night, never under
+/// [`K_MIN`].
+pub fn dome_k(tint: [f32; 3], t_view: [f32; 3], w: f32) -> [f32; 3] {
+    std::array::from_fn(|c| (w * tint[c] + (1.0 - w) * STAR_GAIN * t_view[c]).max(K_MIN))
+}
+
+/// The air laid over everything, bodies included: the in-scatter and the
+/// night's floor, by the share the dome gave up.
+pub fn air_add(inscatter: [f32; 3], floor: [f32; 3], w: f32) -> [f32; 3] {
+    std::array::from_fn(|c| (1.0 - w) * (inscatter[c] + NIGHT_AIR * floor[c]))
+}
+
+/// The ring's through-air factor at an elevation sine `z`: `T_view` squared
+/// (a ray to the far floor leaves the air and comes back down into it) and
+/// none under [`FOOT_DEGREES`], where it never leaves the air.
+pub fn ring_through(t_view: [f32; 3], z: f32) -> [f32; 3] {
+    let f = foot(z);
+    t_view.map(|t| t * t * f)
+}
+
+/// The ring's foot factor at elevation sine `z`: 0 on the horizon, 1 from
+/// [`FOOT_DEGREES`] up, smooth between.
+pub fn foot(z: f32) -> f32 {
+    smooth(0.0, FOOT_DEGREES.to_radians().sin(), z)
+}
+
+/// A body's through-air factor: whole by day (its paint has the day's air),
+/// `T_view` as the dome gives way; the ring's is `T_view` squared and its
+/// foot is gone at every hour ([`foot`]).
+pub fn body_through(t_view: [f32; 3], z: f32, ring: bool, w: f32) -> [f32; 3] {
+    if ring {
+        let f = foot(z);
+        return std::array::from_fn(|c| f * (w + (1.0 - w) * (t_view[c] * t_view[c])));
+    }
+    std::array::from_fn(|c| w + (1.0 - w) * t_view[c])
+}
+
+/// The sky pixel the passes make, in their order: the dome `paint` with a
+/// body over it (`body` premultiplied rgb and its cover, taken through the
+/// air), the tint's multiplier (the dome's, whole where a body covers) and
+/// the air laid over all.
+pub fn pixel(paint: [f32; 3], body: ([f32; 3], f32), k: [f32; 3], air: [f32; 3]) -> [f32; 3] {
+    let (colour, cover) = body;
+    std::array::from_fn(|c| (colour[c] + (1.0 - cover) * paint[c] * k[c]) + air[c])
+}
+
+/// The transmittance from the eye along elevation sine `z` to the top of
+/// the air (`volumes.wgsl`'s `trans_view`), from the CPU tables.
+pub fn t_view(tables: &model::Tables, z: f32) -> [f32; 3] {
+    tables.trans(model::EYE_ALTITUDE, z)
+}
+
+/// The constants `volumes.wgsl` shares, as WGSL.
+pub fn wgsl() -> String {
+    format!(
+        "const AIR_BOTTOM: f32 = {:?};\nconst AIR_SPAN: f32 = {:?};\nconst AIR_EYE: f32 = {:?};\n\
+         const STAR_GAIN: f32 = {:?};\nconst NIGHT_AIR: f32 = {:?};\nconst K_MIN: f32 = {:?};\nconst FOOT_Z: f32 = {:?};\n",
+        model::BOTTOM,
+        model::TOP - model::BOTTOM,
+        model::EYE_ALTITUDE,
+        STAR_GAIN,
+        NIGHT_AIR,
+        K_MIN,
+        FOOT_DEGREES.to_radians().sin(),
+    )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::atmosphere::Look;
+
+    fn lum(c: [f32; 3]) -> f32 {
+        0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2]
+    }
+
+    fn tables() -> model::Tables {
+        model::Tables::new(model::Air::of(&Look::default()))
+    }
+
+    /// By day nothing changes: the dome is the tint's, the bodies are as lit
+    /// and no air is added, so the pixel is what the passes made before.
+    #[test]
+    fn by_day_the_compose_changes_nothing() {
+        let t = tables();
+        let tv = t_view(&t, 0.5);
+        let w = dome_weight(1.0);
+        assert_eq!(w, 1.0);
+        let tint = [0.8, 0.9, 1.1];
+        assert_eq!(dome_k(tint, tv, w), tint);
+        assert_eq!(body_through(tv, 0.5, true, w), [1.0; 3]);
+        assert_eq!(body_through(tv, 0.5, false, w), [1.0; 3]);
+        assert_eq!(air_add([0.3; 3], [0.02; 3], w), [0.0; 3]);
+        let p = pixel([0.4, 0.5, 0.6], ([0.0; 3], 0.0), dome_k(tint, tv, w), air_add([0.3; 3], [0.0; 3], w));
+        assert_eq!(p, [0.4 * 0.8, 0.5 * 0.9, 0.6 * 1.1]);
+    }
+
+    /// At night the in-scatter is near nothing and the bodies are opaque:
+    /// a body hides the dome's stars, and the sky is the air's floor with
+    /// the stars at their gain.
+    #[test]
+    fn at_night_the_bodies_are_opaque_over_the_stars_and_the_sky_is_dark() {
+        let t = tables();
+        let night = t.radiance([0.0, 0.0, 1.0], [0.0, 0.0, -1.0]);
+        let day = t.radiance([0.0, 0.0, 1.0], [0.0, 0.0, 1.0]);
+        assert!(lum(night) < 1e-3 * lum(day), "the sun straight down gives the sky no in-scatter: {night:?} against {day:?}");
+        let w = dome_weight(0.0);
+        assert_eq!(w, 0.0);
+        let tv = t_view(&t, 0.8);
+        let floor = [0.02, 0.025, 0.035];
+        let air = air_add(night, floor, w);
+        let k = dome_k([1.0; 3], tv, w);
+        let star = [1.0, 1.0, 1.0];
+        let sky = pixel(star, ([0.0; 3], 0.0), k, air);
+        assert!(lum(sky) < 0.2, "a star over a dark sky: {sky:?}");
+        // A lit body (0.6) in front: opaque, the star behind it gone.
+        let lit = [0.6, 0.6, 0.6];
+        let through = body_through(tv, 0.8, false, w);
+        let body = [lit[0] * through[0], lit[1] * through[1], lit[2] * through[2]];
+        let with_star = pixel(star, (body, 1.0), k, air);
+        let without = pixel([0.0; 3], (body, 1.0), k, air);
+        assert_eq!(with_star, without, "a star behind a body does not show");
+        let empty = pixel([0.0; 3], ([0.0; 3], 0.0), k, air);
+        assert!(lum(with_star) / lum(empty) >= 20.0, "lit body to sky: {} over {}", lum(with_star), lum(empty));
+    }
+
+    /// The day's share goes from whole to none as the zenith's brightness
+    /// falls from a sixteenth to a hundredth of the authored one.
+    #[test]
+    fn the_domes_share_follows_the_zeniths_brightness() {
+        assert_eq!(dome_weight(1.0), 1.0);
+        assert_eq!(dome_weight(DAY_HIGH), 1.0);
+        assert_eq!(dome_weight(DAY_LOW), 0.0);
+        assert_eq!(dome_weight(0.0), 0.0);
+        let mid = dome_weight(0.5 * (DAY_LOW + DAY_HIGH));
+        assert!((mid - 0.5).abs() < 1e-5, "{mid}");
+        let mut last = 0.0;
+        for i in 0..=100 {
+            let w = dome_weight(i as f32 / 100.0);
+            assert!(w >= last, "monotone");
+            last = w;
+        }
+    }
+
+    /// The ring's through-air factor is `T_view` squared, and under five
+    /// degrees nothing of it is left: its foot is the haze, with no line
+    /// and no fan, whatever the air.
+    #[test]
+    fn the_rings_light_goes_through_the_air_twice_and_is_gone_at_its_foot() {
+        let t = tables();
+        let z = 15f32.to_radians().sin();
+        let tv = t_view(&t, z);
+        let ring = ring_through(tv, z);
+        for c in 0..3 {
+            assert!((ring[c] - tv[c] * tv[c]).abs() < 1e-7, "squared at 15 degrees");
+            assert!(ring[c] <= tv[c] + 1e-7);
+        }
+        assert_eq!(body_through(tv, z, true, 0.0), ring);
+        // Under the foot: the thinnest air still leaves it nothing.
+        let clear = model::Tables::new(model::Air::of(&Look { rayleigh: 0.01, mie: 0.01, ..Look::default() }));
+        for deg in [0.0, 1.0, 2.5, 4.9] {
+            let z = f32::to_radians(deg).sin();
+            let r = ring_through(t_view(&clear, z), z);
+            let full = t_view(&clear, z);
+            assert!(r.iter().zip(full).all(|(r, f)| *r < f * f + 1e-7), "at {deg} degrees: {r:?}");
+        }
+        assert_eq!(ring_through([1.0; 3], 0.0), [0.0; 3], "on the horizon: gone");
+        let s5 = FOOT_DEGREES.to_radians().sin();
+        assert_eq!(ring_through([1.0; 3], s5), [1.0; 3], "from five degrees: the squared T alone");
+        // Smooth: no step across the foot.
+        let mut last = 0.0;
+        for i in 0..=50 {
+            let z = s5 * i as f32 / 50.0;
+            let v = ring_through([1.0; 3], z)[0];
+            assert!(v >= last && v - last < 0.1, "no line at {i}: {v} after {last}");
+            last = v;
+        }
+    }
+
+    /// The dome's multiplier never falls under the least a body can be
+    /// divided by.
+    #[test]
+    fn the_domes_multiplier_has_a_floor() {
+        let k = dome_k([0.0; 3], [0.0; 3], 0.0);
+        assert_eq!(k, [K_MIN; 3]);
+    }
+
+    /// The shared constants are the model's, in WGSL.
+    #[test]
+    fn the_wgsl_constants_are_the_models() {
+        let s = wgsl();
+        assert!(s.contains(&format!("const AIR_BOTTOM: f32 = {:?};", model::BOTTOM)));
+        assert!(s.contains(&format!("const AIR_EYE: f32 = {:?};", model::EYE_ALTITUDE)));
+        assert!(s.contains("const AIR_SPAN: f32 = 100.0;"));
+    }
+}

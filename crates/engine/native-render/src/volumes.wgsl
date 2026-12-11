@@ -166,6 +166,13 @@ struct Apply {
 // The albedo of a moon painted with a phase (sky_phase.rs), in the picture's
 // own coordinates.
 @group(0) @binding(28) var paint_alb: texture_2d<f32>;
+// The atmosphere's LUTs, the ones the lighting has (atmosphere.wgsl): the
+// sky-view's radiance by world direction (192 x 108, u azimuth over 2 pi, v
+// (1 - cos zenith) / 2) and the transmittance to the top of the air (256 x 64,
+// u (mu + 1) / 2, v sqrt(h / H)). AIR_*, STAR_GAIN, NIGHT_AIR, K_MIN and
+// FOOT_Z come from sky_compose::wgsl.
+@group(0) @binding(29) var sky_view_lut: texture_2d<f32>;
+@group(0) @binding(30) var trans_lut: texture_2d<f32>;
 
 // The local lights' shadows (shaders::psh::LOCAL_SHADOW_WGSL) and the
 // lamps' window (live_bounce::attached::WINDOW_WGSL) are appended by
@@ -633,6 +640,45 @@ fn sky_lum(c: vec3f) -> f32 {
     return dot(c, vec3f(0.2126, 0.7152, 0.0722));
 }
 
+// atmosphere.wgsl's unit_to_uv: texel i at x = i / (n - 1).
+fn unit_to_uv(x: vec2f, n: vec2u) -> vec2f {
+    let size = vec2f(n);
+    return 0.5 / size + x * (1.0 - 1.0 / size);
+}
+
+// The transmittance from the eye along elevation sine `z` to the top of the
+// air (sky_compose::t_view).
+fn trans_view(z: f32) -> vec3f {
+    let x = vec2f((clamp(z, -1.0, 1.0) + 1.0) * 0.5, sqrt(clamp(AIR_EYE / AIR_SPAN, 0.0, 1.0)));
+    return textureSampleLevel(trans_lut, paint_smp, unit_to_uv(x, textureDimensions(trans_lut)), 0.0).rgb;
+}
+
+// The light the air scatters in along the view ray d, from the live sun.
+fn inscatter(d: vec3f) -> vec3f {
+    let size = vec2f(textureDimensions(sky_view_lut));
+    let u = fract(atan2(d.y, d.x) / TAU);
+    let v = clamp((1.0 - clamp(d.z, -1.0, 1.0)) * 0.5, 0.5 / size.y, 1.0 - 0.5 / size.y);
+    return textureSampleLevel(sky_view_lut, paint_smp, vec2f(u, v), 0.0).rgb;
+}
+
+// The ring's foot (sky_compose::foot): none on the horizon, whole from five
+// degrees.
+fn ring_foot(z: f32) -> f32 {
+    return smoothstep(0.0, FOOT_Z, z);
+}
+
+// A body's through-air factor (sky_compose::body_through): its paint has the
+// day's air by day, T_view as the dome gives way (apply.sky_zenith.w its
+// share); the ring's is T_view squared and has no foot at any hour.
+fn body_through(i: u32, z: f32) -> vec3f {
+    let w = apply.sky_zenith.w;
+    let t = trans_view(z);
+    if body_ring(i) {
+        return ring_foot(z) * (vec3f(w) + (1.0 - w) * t * t);
+    }
+    return vec3f(w) + (1.0 - w) * t;
+}
+
 // atmosphere::tint_row: a horizon row at elevation sine `z` (TINT_Z and
 // GLOW_G come from atmosphere::tint_wgsl).
 fn tint_row(r0: vec3f, r1: vec3f, r2: vec3f, z: f32) -> vec3f {
@@ -687,6 +733,19 @@ fn sky_tint(d: vec3f) -> vec3f {
     return max(mix(vec3f(1.0), colour, k) * l, apply.sky_floor.rgb);
 }
 
+// The painted dome's multiplier (sky_compose::dome_k): the tint by day and
+// under the original sky (the dome's share 1), the dome's own texels at the
+// star gain through the air as the 3D sky's night comes, never under K_MIN
+// (a body drawn divided by it stays in range).
+fn sky_k(d: vec3f) -> vec3f {
+    let w = apply.sky_zenith.w;
+    if w >= 1.0 {
+        return sky_tint(d);
+    }
+    let night = vec3f(STAR_GAIN) * trans_view(d.z);
+    return max(mix(night, sky_tint(d), w), vec3f(K_MIN));
+}
+
 // The painted sky follows the live sun (dynamic-live-gi.md, "Day and
 // night"): a sky pixel's colour times its direction's tint (blend: dst *
 // src), every other pixel times 1. Drawn ahead of fs_apply.
@@ -703,7 +762,21 @@ fn fs_sky_tint(@builtin(position) frag: vec4f) -> @location(0) vec4f {
     let ray = apply.forward.xyz
         + apply.right.xyz * ((ndc.x + apply.proj.z) / apply.proj.x)
         + apply.up.xyz * ((ndc.y + apply.proj.w) / apply.proj.y);
-    return vec4f(sky_tint(normalize(ray)), 1.0);
+    return vec4f(sky_k(normalize(ray)), 1.0);
+}
+
+// The air laid over the whole sky, bodies included (sky_compose::air_add):
+// the in-scatter of the live sun and the night's floor, by the share the
+// dome gave up. Added to the colour; none by day.
+@fragment
+fn fs_sky_air(@builtin(position) frag: vec4f) -> @location(0) vec4f {
+    let stored = textureLoad(scene_depth, vec2i(frag.xy), 0);
+    let w = apply.sky_zenith.w;
+    if stored < apply.depth.y || apply.sky_floor.w < 0.5 || w >= 1.0 {
+        return vec4f(0.0);
+    }
+    let d = sky_ray(frag.xy);
+    return vec4f((1.0 - w) * (inscatter(d) + NIGHT_AIR * apply.sky_floor.rgb), 0.0);
 }
 
 // The sun's disc over the sky (atmosphere::sun_disc): the sun's light
@@ -1171,9 +1244,10 @@ fn paint_layer(i: u32, d: vec3f, d_x: vec3f, d_y: vec3f) -> BodyLayer {
         let denom = max(l_then, vec3f(L_MIN));
         rgb = art.rgb * (l_now / denom + w * (vec3f(1.0) - l_then / denom));
     }
-    let haze = smoothstep(-0.002, 0.04, d.z);
+    // Through the air to the eye, the ring's foot gone into the haze.
+    let through = body_through(i, d.z);
     out.t = s.t;
-    out.colour = vec4f(max(rgb, vec3f(0.0)) * haze, alpha * haze);
+    out.colour = vec4f(max(rgb, vec3f(0.0)) * through, alpha * select(1.0, ring_foot(d.z), body_ring(i)));
     return out;
 }
 
@@ -1296,7 +1370,7 @@ fn fs_sky_bodies(@builtin(position) frag: vec4f) -> @location(0) vec4f {
     if (body_flags(0u) & 4u) != 0u {
         // The tint comes after every run and body, as it came after the
         // unsplit sky; the bodies were never under it.
-        out = vec4f(out.rgb / max(sky_tint(d), vec3f(1e-3)), out.a);
+        out = vec4f(out.rgb / sky_k(d), out.a);
     }
     return out;
 }

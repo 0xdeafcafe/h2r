@@ -10,7 +10,7 @@
 //! | The sky SH, `k' / k` and the cloud dimming the solve reads | [`shape`] (`level_packs::live_bounce::SkyShape`) |
 //! | The LUTs on the GPU: transmittance, multiple scattering, sky-view, aerial perspective | [`Atmosphere`], `atmosphere.wgsl` |
 //! | The aerial perspective's seam for the fog and the froxels | [`AerialLut`], [`aerial_wgsl`]; the froxels through [`offer_to_volumes`] |
-//! | The painted sky's, the fog's and the clouds' tint for the live sun (sunrise and sunset: glow, twilight band, Earth's shadow), the sun through the air at a height, and the night's floor | [`SkyTint`], [`tint`], [`note_tint`], [`noted_tint`], [`fog_tint`], [`sun_ratio`], [`cloud_sun`] |
+//! | The painted sky's, the fog's and the clouds' tint for the live sun (sunrise and sunset: glow, twilight band, Earth's shadow), the sun through the air at a height, and the night's floor | [`SkyTint`], [`tint`], [`note_tint`], [`noted_tint`], [`fog_colour`], [`sun_ratio`], [`cloud_sun`] |
 //!
 //! The model gives the change with the sun; the map gives the colour. The
 //! sky the solve reads is `(1 - a) M + a M_ref * mean(M) / mean(M_ref)`
@@ -21,10 +21,12 @@
 //! exactly and the painted dome's palette stays. The painted share reads
 //! the model at the authored sun in place of the sky cube's picture.
 //!
-//! Nothing here runs under Retail or Evolved: [`shape`] answers `None`,
-//! the LUTs are not drawn and the aerial seam reads no haze.
+//! Nothing here runs under Retail or Evolved but the 3D sky's: [`shape`]
+//! answers `None` and the aerial seam reads no haze, while the sky-view and
+//! transmittance LUTs are drawn for the 3D sky alone ([`Atmosphere::plan_sky`],
+//! `sky_compose`).
 
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 
 use level_packs::live_bounce::{SkyShape, cone_mean};
@@ -614,6 +616,13 @@ pub struct SkyTint {
     /// `sky.repaint`: how far the painted sky's colour follows the model;
     /// its brightness follows it whole.
     pub repaint: f32,
+    /// The painted dome's share of the sky ([`crate::sky_compose::dome_weight`]
+    /// of the zenith's brightness now over the authored one): 1 by day, 0
+    /// at night, where the air and the dome's stars are the sky.
+    pub dome: f32,
+    /// The hue (unit luminance) of the model's low sky under the live sun
+    /// with the night's floor: what the fog takes as the dome gives way.
+    pub hue: [f32; 3],
 }
 
 impl SkyTint {
@@ -629,7 +638,20 @@ impl SkyTint {
         haze: [1.0; 3],
         floor: [0.0; 3],
         repaint: 1.0,
+        dome: 1.0,
+        hue: [1.0; 3],
     };
+
+    /// The fog's colour from the map's own (`day`): its colour times the
+    /// low sky's tint by day, taking the model's low-sky hue at its
+    /// brightness as the dome gives way (`1 - dome`): at dusk the
+    /// horizon's orange, at night the air's blue-black, never the day's
+    /// brown.
+    pub fn fog(&self, day: [f32; 3]) -> [f32; 3] {
+        let lit: [f32; 3] = std::array::from_fn(|c| day[c] * self.haze[c]);
+        let (l, share) = (lum(lit), 1.0 - self.dome.clamp(0.0, 1.0));
+        std::array::from_fn(|c| lit[c] + (self.hue[c] * l - lit[c]) * share)
+    }
 
     /// The tint towards unit direction `d` (`volumes.wgsl`'s `sky_tint`):
     /// each side's horizon row by the elevation's sine, from away to
@@ -839,7 +861,17 @@ pub fn sky_tint(tables: &model::Tables, to_sun: [f32; 3], authored: [f32; 3], re
     let row = |s: f32| TINT_ELEVATIONS.map(|e| ratio(toward_at(s, e), TINT_MAX));
     let elevation = crate::day_cycle::angles(to_sun).1.to_degrees();
     let glow = ratio(toward_at(1.0, elevation.max(0.0) + GLOW_OFFSET_DEGREES), GLOW_MAX);
+    // The zenith's brightness now over the authored one gives the dome's
+    // share; the low sky's hue is the model's, over the night's air.
+    let (zenith_now, zenith_ref) = (tables.radiance([0.0, 0.0, 1.0], to_sun), tables.radiance([0.0, 0.0, 1.0], authored));
+    let day = if lum(zenith_ref) > 1e-9 { (lum(zenith_now) / lum(zenith_ref)).clamp(0.0, 1.0) } else { 1.0 };
+    let scale = lut_light(tables, authored);
+    let low = low_sky(tables, to_sun);
+    let air: [f32; 3] = std::array::from_fn(|c| low[c] * scale + crate::sky_compose::NIGHT_AIR * floor[c]);
+    let hue = if lum(air) > 1e-9 { air.map(|v| v / lum(air)) } else { [1.0; 3] };
     let mut t = SkyTint {
+        dome: crate::sky_compose::dome_weight(day),
+        hue,
         zenith: ratio([0.0, 0.0, 1.0], TINT_MAX),
         toward: row(1.0),
         away: row(-1.0),
@@ -853,6 +885,32 @@ pub fn sky_tint(tables: &model::Tables, to_sun: [f32; 3], authored: [f32; 3], re
     };
     t.haze = t.haze_of();
     t
+}
+
+/// The model's radiance over the low sky (16 headings at the bottom two
+/// rows' elevations, as [`SkyTint::haze_of`]) under `to_sun`.
+fn low_sky(tables: &model::Tables, to_sun: [f32; 3]) -> [f32; 3] {
+    let mut sum = [0.0f32; 3];
+    let mut n = 0.0;
+    for e in &TINT_ELEVATIONS[..2] {
+        let (s, c) = e.to_radians().sin_cos();
+        for i in 0..16 {
+            let a = std::f32::consts::TAU * (i as f32 + 0.5) / 16.0;
+            let v = tables.radiance([c * a.cos(), c * a.sin(), s], to_sun);
+            (0..3).for_each(|k| sum[k] += v[k]);
+            n += 1.0;
+        }
+    }
+    sum.map(|v| v / n)
+}
+
+/// The light the sky-view LUT is scaled by when no Dynamic sun lights it
+/// ([`Atmosphere::plan_sky`]): the radiance at the zenith under the
+/// authored sun displays as a middle grey (0.5), so the model's sky has the
+/// painted one's scale. **Stand-in**: the painted dome's mean is not read.
+pub fn lut_light(tables: &model::Tables, authored: [f32; 3]) -> f32 {
+    let r = lum(tables.radiance([0.0, 0.0, 1.0], authored));
+    if r > 1e-9 { 0.5 / r } else { 1.0 }
 }
 
 /// [`sky_tint`] for the live sun under the look and the night in force,
@@ -902,10 +960,15 @@ pub fn noted_tint() -> Option<SkyTint> {
     *TINT.lock().unwrap_or_else(|e| e.into_inner())
 }
 
-/// The fog's colour's multiplier: the low sky's tint ([`SkyTint::haze`]),
-/// 1 outside the live light (`game_render::native_fog_glue::fog_of`).
-pub fn fog_tint() -> [f32; 3] {
-    noted_tint().map_or([1.0; 3], |t| t.haze)
+/// The fog's colour from the map's own `day` colour: the low sky's tint by
+/// day, and under the 3D sky the model's low-sky hue as the dome gives way
+/// ([`SkyTint::fog`]); `day` outside the live light.
+pub fn fog_colour(day: [f32; 3]) -> [f32; 3] {
+    match noted_tint() {
+        None => day,
+        Some(t) if crate::day_cycle::sky_3d() => t.fog(day),
+        Some(t) => std::array::from_fn(|c| day[c] * t.haze[c]),
+    }
 }
 
 /// The sky's mean tint ([`SkyTint::mean`]), 1 outside the live light (a
@@ -944,6 +1007,13 @@ pub struct AtmoBlock {
 }
 
 impl AtmoBlock {
+    /// The block for the sky-view LUT alone, under `look` with the sun
+    /// towards `to_sun`, its light `scale` ([`lut_light`]) a channel: the
+    /// view's aerial perspective is not drawn.
+    pub fn for_sky(look: &Look, to_sun: [f32; 3], scale: f32) -> Self {
+        Self::new(look, to_sun, [scale / std::f32::consts::PI; 3], [0.0; 3], 0.0, [[0.0; 3]; 3], true)
+    }
+
     /// The block for `look`, the sun towards `to_sun` of light `light`
     /// (page units), the view's eye at `eye` over ground at `ground_z`
     /// with its `rays` ([`crate::clouds::rays`]); `on` when Dynamic draws.
@@ -1111,6 +1181,9 @@ pub struct Atmosphere {
     /// they are made once (docs/engine/native-render/lighting/dynamic-gpu-memory.md).
     groups: [wgpu::BindGroup; 4],
     state: Mutex<GpuState>,
+    /// Dynamic's frames draw the LUTs ([`Self::plan`] with `on`): the sky
+    /// alone ([`Self::plan_sky`]) leaves them to it.
+    live: AtomicBool,
 }
 
 fn lut(device: &wgpu::Device, label: &str, (w, h): (u32, u32), depth: u32) -> (wgpu::Texture, wgpu::TextureView) {
@@ -1193,6 +1266,7 @@ impl Atmosphere {
             pipes,
             groups,
             state: Mutex::new(GpuState { drawn: None, sky_view: None }),
+            live: AtomicBool::new(false),
         }
     }
 
@@ -1208,10 +1282,37 @@ impl Atmosphere {
         &self.sky_view.1
     }
 
+    /// The transmittance LUT (256 x 64: `u = (mu + 1) / 2`, `v = sqrt(h /
+    /// H)`, read through `unit_to_uv`): the 3D sky's `T_view`.
+    pub fn transmittance_view(&self) -> &wgpu::TextureView {
+        &self.transmittance.1
+    }
+
+    /// The frame's work for the 3D sky alone, under any Lighting but
+    /// Dynamic (whose frames draw the LUTs themselves: `None`, no writes):
+    /// the transmittance and multiple-scattering LUTs when the look
+    /// changed, the sky-view when the sun did, no aerial perspective and
+    /// no aerial block touched.
+    pub fn plan_sky(&self, block: AtmoBlock) -> (Option<Planned>, Vec<(wgpu::Buffer, u64, Vec<u8>)>) {
+        if self.live.load(Ordering::Relaxed) {
+            return (None, Vec::new());
+        }
+        let writes = vec![(self.block.clone(), 0, bytemuck::bytes_of(&block).to_vec())];
+        let g = generation();
+        let mut state = self.state.lock().unwrap_or_else(|e| e.into_inner());
+        let luts = state.drawn != Some(g);
+        state.drawn = Some(g);
+        let sun = [block.sun[0], block.sun[1], block.sun[2]];
+        let sky_view = luts || state.sky_view != Some((sun, g));
+        state.sky_view = Some((sun, g));
+        (Some(Planned { luts, sky_view, aerial: false }), writes)
+    }
+
     /// This frame's work and its block writes for the view: `block` the
     /// frame's [`AtmoBlock`]; `None` when nothing is drawn (not Dynamic:
     /// the aerial block is written back to no haze once).
     pub fn plan(&self, block: AtmoBlock, on: bool) -> (Option<Planned>, Vec<(wgpu::Buffer, u64, Vec<u8>)>) {
+        self.live.store(on, Ordering::Relaxed);
         let mut writes = Vec::new();
         let aerial = if on { AerialBlock::live() } else { AerialBlock::none() };
         writes.push((self.aerial.block.clone(), 0, bytemuck::bytes_of(&aerial).to_vec()));
@@ -1593,5 +1694,68 @@ mod tests {
         assert!(noted_tint().is_none(), "the tag's own sun leaves the painted sky as it is");
         crate::sun_live::note_light(None);
         note_tint(None);
+    }
+
+    /// The dome is the sky's at the authored sun and gone at night; the
+    /// fog's hue is the model's low sky, a unit-luminance colour.
+    #[test]
+    fn the_dome_gives_way_to_the_air_as_the_sun_goes_down() {
+        let look = Look::default();
+        let t = model::Tables::new(model::Air::of(&look));
+        let authored = at(50.0);
+        let floor = [0.02, 0.025, 0.035];
+        let day = sky_tint(&t, authored, authored, 1.0, floor);
+        assert_eq!(day.dome, 1.0, "the authored sun: the painted sky whole");
+        let dusk = sky_tint(&t, at(2.0), authored, 1.0, floor);
+        assert!((0.0..=1.0).contains(&dusk.dome), "dusk: {}", dusk.dome);
+        assert!(sky_tint(&t, at(10.0), authored, 1.0, floor).dome > 0.0, "a sun at ten degrees still lights the sky");
+        let night = sky_tint(&t, at(-30.0), authored, 1.0, floor);
+        assert_eq!(night.dome, 0.0, "night: the air and the stars");
+        for tint in [day, dusk, night] {
+            assert!((lum(tint.hue) - 1.0).abs() < 1e-4, "a unit-luminance hue: {:?}", tint.hue);
+        }
+        assert!(night.hue[2] > night.hue[0], "the night's air is blue: {:?}", night.hue);
+        let lo = |d: f32| sky_tint(&t, at(d), authored, 1.0, floor).dome;
+        let mut last = 1.0;
+        for d in (-30..=50).rev().step_by(4) {
+            let w = lo(d as f32);
+            assert!(w <= last + 1e-6, "the dome only gives way as the sun sinks");
+            last = w;
+        }
+    }
+
+    /// The fog is the map's colour times the low sky's tint by day (as
+    /// before) and the model's low-sky hue, at that colour's brightness, at
+    /// night: not the day's brown.
+    #[test]
+    fn the_fog_takes_the_models_low_sky_hue_at_night() {
+        let look = Look::default();
+        let t = model::Tables::new(model::Air::of(&look));
+        let authored = at(50.0);
+        let floor = [0.02, 0.025, 0.035];
+        let brown = [0.25, 0.23, 0.19];
+        let day = sky_tint(&t, authored, authored, 1.0, floor);
+        let by_day = day.fog(brown);
+        for c in 0..3 {
+            assert!((by_day[c] - brown[c] * day.haze[c]).abs() < 1e-7, "unchanged by day");
+        }
+        let night = sky_tint(&t, at(-30.0), authored, 1.0, floor);
+        let fog = night.fog(brown);
+        let lit: [f32; 3] = std::array::from_fn(|c| brown[c] * night.haze[c]);
+        assert!((lum(fog) - lum(lit)).abs() < 1e-6, "its brightness is the lit one's");
+        assert!(fog[2] > fog[0], "blue-black, not brown: {fog:?}");
+    }
+
+    /// The sky-view LUT's light puts the authored sun's zenith at a middle
+    /// grey.
+    #[test]
+    fn the_luts_light_puts_the_authored_zenith_at_a_middle_grey() {
+        let t = model::Tables::new(model::Air::of(&Look::default()));
+        let authored = at(50.0);
+        let k = lut_light(&t, authored);
+        assert!((lum(t.radiance([0.0, 0.0, 1.0], authored)) * k - 0.5).abs() < 1e-4);
+        let block = AtmoBlock::for_sky(&Look::default(), authored, k);
+        assert_eq!(block.sun[3], 1.0);
+        assert!((block.light[0] - k).abs() < 1e-4 * k.max(1.0), "the block carries it (times pi over pi)");
     }
 }

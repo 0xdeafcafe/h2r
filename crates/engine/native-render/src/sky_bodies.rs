@@ -794,6 +794,23 @@ pub fn hidden_parts() -> Vec<String> {
     sources().into_iter().filter_map(|(_, s)| s).collect()
 }
 
+/// Whether a sky part's shader named `shader` (a tag path) is the painted
+/// sun's glow or volume (a leaf with `glow` or `sun` in it): the painted
+/// light round the tag's sun, drawn at its heading whatever the hour.
+pub fn names_painted_sun(shader: &str) -> bool {
+    let leaf = shader.rsplit(['\\', '/']).next().unwrap_or(shader).to_ascii_lowercase();
+    leaf.contains("glow") || leaf.contains("sun")
+}
+
+/// The painted sun's parts are left out of the sky draw under the 3D sky
+/// once the dome has given way to the air (`SkyTint::dome` 0, the sun well
+/// under the horizon): the air's own in-scatter is the glow round the sun,
+/// and the painted one would stay a faint halo at the tag sun's heading
+/// all night.
+pub fn painted_sun_off() -> bool {
+    crate::day_cycle::sky_3d() && crate::atmosphere::noted_tint().is_some_and(|t| t.dome <= 0.0)
+}
+
 /// Each body in force's kind and source part (its shader's tag name), in
 /// body order.
 pub fn sources() -> Vec<(BodyKind, Option<String>)> {
@@ -1175,6 +1192,17 @@ mod tests {
     /// The terminator is soft and the sun reddens as it comes: no light at
     /// and below its floor, full by a quarter of a cosine, monotone between,
     /// and the sun's blue falls faster than its red towards the terminator.
+    /// The painted sun's parts are the glow and the volume by their shaders'
+    /// leaf, whatever the path's slashes and case.
+    #[test]
+    fn the_painted_suns_parts_are_named_by_their_leaf() {
+        assert!(names_painted_sun(r"scenarios\skies\coagulation\shaders\glow"));
+        assert!(names_painted_sun("scenarios/skies/coagulation/shaders/Sun_Volume"));
+        for other in ["ring", "fogband", "stars", "cloudcover", "moon", "moon2"] {
+            assert!(!names_painted_sun(&format!(r"scenarios\skies\coagulation\shaders\{other}")), "{other}");
+        }
+    }
+
     #[test]
     fn the_terminator_is_soft_and_reddens_the_sun() {
         assert_eq!(soft_lit(-0.5), 0.0);
