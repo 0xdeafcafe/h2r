@@ -36,7 +36,7 @@ struct Batch {
     // intensity, y the detail multiplier (1 for `simple`), z 1 when it
     // draws (2 for self_illum_times_diffuse, 3 plasma, 4
     // 3_channel_self_illum, 5 multilayer_additive, 6 simple_with_alpha_mask, 7
-    // meter, 8 from_diffuse), w
+    // meter, 8 from_diffuse, 9 scope_blur), w
     // self_illum_times_diffuse's primary_change_color_blend. A plasma's
     // noise maps are layer 1's base and detail maps and its alpha mask map
     // the third map; a multilayer's and a 3-channel's map is layer 1's base
@@ -114,6 +114,19 @@ struct Batch {
     // A foliage material's wind (`h3::world::SWAY`, floats 244 to 247): x
     // `animation_amplitude_horizontal`, y 1 when drawn.
     sway: vec4<f32>,
+    // A halogram's overlay (`h3::world::OVERLAY`, floats 248 to 255): x the
+    // kind (0 none, 1 additive_detail, 2 multiply_and_additive_detail, 3
+    // multiply), y
+    // overlay_intensity, w the multiply map's curve; overlay_tint. Its maps
+    // are the second map (overlay_map), the alpha test map slot
+    // (overlay_detail_map) and the multiply map slot (overlay_multiply_map),
+    // their transforms those slots'.
+    overlay: vec4<f32>,
+    overlay_tint: vec4<f32>,
+    // A halogram's warp (`h3::world::WARP`, floats 256 to 259): x 1 when
+    // drawn, y warp_amount_x, z warp_amount_y; the warp map is layer 3's
+    // base map and `xforms_3[0]` its transform.
+    warp: vec4<f32>,
 };
 
 // The eye's block after the view block (`h3::world::eye_of`): the camera
@@ -374,6 +387,26 @@ fn h3_plasma(noise_a: f32, noise_b: f32, mask: f32) -> vec3<f32> {
     return (c_wide * (wide - medium) + c_sharp * sharp + c_medium * (medium - sharp)) * mask * h3_intensity();
 }
 
+// self_illumination=scope_blur (the halogram's static_per_pixel,
+// docs/games/h3/notes/2026-12-11-halogram-options-evidence.md): the map's
+// red and green taken at four taps half a texel off the coordinate (`tfetch
+// offset_x/y = +-0.5`), their means `r` and `g`; the glow is `r * color + g *
+// (1 - r) * heat_color` times self_illum_intensity. `illum_color` is
+// self_illum_color, `glow_b` self_illum_heat_color.
+fn h3_scope_blur(uv: vec2<f32>) -> vec3<f32> {
+    let half_texel = 0.5 / vec2<f32>(textureDimensions(base_1));
+    let curve = batch.base_curve.y;
+    var sum = vec2<f32>(0.0);
+    for (var k = 0; k < 4; k = k + 1) {
+        let sx = select(-1.0, 1.0, (k & 1) != 0);
+        let sy = select(-1.0, 1.0, (k & 2) != 0);
+        let t = h3_degamma(textureSample(base_1, wrap, uv + half_texel * vec2<f32>(sx, sy)).rgb, curve);
+        sum = sum + t.xy;
+    }
+    let mean = 0.25 * sum;
+    return (mean.x * batch.illum_color.rgb + mean.y * (1.0 - mean.x) * batch.glow_b.rgb) * h3_intensity();
+}
+
 // self_illumination=3_channel_self_illum: the map's red, green and blue
 // each weigh a colour (its rgb times its alpha), times
 // self_illum_intensity. `illum_color` is channel_a, `glow_b` channel_b,
@@ -395,6 +428,14 @@ fn h3_three_channel(map: vec3<f32>) -> vec3<f32> {
 // the shader names r3 and r2.
 fn h3_multilayer(v: V) -> vec3<f32> {
     let xf = h3_illum_xform(batch.xforms[3], 0u);
+    // warp=from_texture: the coordinates move by the warp map's red and
+    // green times the amounts, before the map's transform
+    // (`mad r0.zw, uv, c98` for the warp map, then `uv + amount * warp`).
+    var warped = v.uv;
+    if (batch.warp.x > 0.5) {
+        let w = textureSample(base_3, wrap, h3_xform(v.uv, batch.xforms_3[0])).xy;
+        warped = v.uv + vec2<f32>(batch.warp.y * w.x, batch.warp.z * w.y);
+    }
     let depth = batch.glow_p.x;
     let contrast = batch.glow_p.y;
     let groups = batch.glow_p.z;
@@ -403,7 +444,7 @@ fn h3_multilayer(v: V) -> vec3<f32> {
     let total = max(4.0 * groups, 1.0);
     let to_eye = normalize(h3_eye.eye.xyz - v.world);
     let shift = vec2<f32>(aspect * xf.x * dot(to_eye, v.tangent), xf.y * dot(to_eye, v.binormal)) * depth / total;
-    var uv = h3_xform(v.uv, xf);
+    var uv = h3_xform(warped, xf);
     var weight = 1.0;
     var sum = vec3<f32>(0.0);
     for (var i = 0; i < i32(groups + 0.5); i = i + 1) {
@@ -698,11 +739,35 @@ fn fs_main(v: V) -> Out {
         let tint = select(batch.glow_b.rgb, batch.illum_color.rgb, on);
         emit = tint * shape * h3_camera.y;
     }
-    if (batch.illum.z > 7.5) {
+    if (batch.illum.z > 8.5) {
+        // self_illumination=scope_blur, times g_alt_exposure.
+        emit = h3_scope_blur(h3_xform(v.uv, h3_illum_xform(batch.xforms[3], 0u))) * h3_camera.y;
+    }
+    if (batch.illum.z > 7.5 && batch.illum.z < 8.5) {
         // self_illumination=from_diffuse: the albedo entry point's colour
         // times self_illum_color and self_illum_intensity
         // (`h3::reference::from_diffuse`).
         emit = albedo * batch.illum_color.rgb * h3_intensity() * h3_camera.y;
+    }
+    if (batch.overlay.x > 0.5) {
+        // The halogram's overlay (multiply_and_additive_detail's glow times
+        // the multiply map, then both's additive term): the overlay map
+        // times its detail map times the detail multiplier, tinted, times
+        // overlay_intensity, added after the glow's exposure.
+        let ov = h3_degamma(second.rgb, batch.base_curve[2]) * h3_degamma(alpha_test.rgb, batch.detail_curve[2])
+            * H3_DETAIL_MULTIPLIER * batch.overlay_tint.rgb * batch.overlay.y;
+        var glow = emit;
+        if (batch.overlay.x > 1.5) {
+            glow = glow * h3_degamma(multiply.rgb, batch.overlay.w);
+        }
+        if (batch.overlay.x > 2.5) {
+            // overlay=multiply: the glow times overlay_map, tinted
+            // (`mul r1.xyz, r1, c107; mul r1.xyz, r1, c236.x`, then
+            // `mul r0.xyz, r1, r0`).
+            emit = emit * h3_degamma(second.rgb, batch.base_curve[2]) * batch.overlay_tint.rgb * batch.overlay.y;
+        } else {
+            emit = glow + ov;
+        }
     }
     // The blended arms (`h3::reference::blended`): the albedo entry
     // point's alpha (base.a * detail.a * albedo_color.a), glass's alpha
@@ -751,7 +816,8 @@ fn fs_main(v: V) -> Out {
     // texels too, as a pale rectangle
     // (`h3::reference::fogged_for`, docs/games/h3/materials.md, "The atmosphere").
     let additive = mode > 0.5 && mode < 1.5;
-    lit = lit * v.extinction + select(v.inscatter, vec3<f32>(0.0), batch.albedo_option.w > 0.5 || additive);
+    let halogram_blended = batch.albedo_option.w > 0.5 && mode > 0.5;
+    lit = lit * v.extinction + select(v.inscatter, vec3<f32>(0.0), halogram_blended || additive);
     // The lights after the atmosphere, as retail's dynamic_light pass adds
     // them; a Halo 2 light's colour is display-referred, so it is taken
     // over the exposure (docs/games/h3/dynamic-lighting.md, "Units").

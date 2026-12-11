@@ -236,3 +236,21 @@ fn the_curves_are_written_to_the_size_and_alpha_properties() {
     assert_ne!(a, curve_key(&base, Some(alpha), None));
     assert_eq!(a, curve_key(&base, None, Some(alpha)));
 }
+
+/// Two curves of one key (the same 255ths) make one tag, and two physics of
+/// one name make one tag: a key never names two contents.
+#[test]
+fn one_key_is_one_content() {
+    let d = Defs::builtin().group(FourCC(*b"prt3")).unwrap();
+    let root = defs::to_built(d, &defs::default_record(d), &mut |_| None).unwrap();
+    let (a, b) = ([1.0, 0.6001, 0.31, 0.0], [1.0, 0.5999, 0.3101, 0.0]);
+    let base = TagKey::new(FourCC(*b"prt3"), "halo3\\fx\\smoke");
+    assert_eq!(curve_key(&base, None, Some(a)), curve_key(&base, None, Some(b)));
+    assert_eq!(with_curves(&root, None, Some(a)).unwrap(), with_curves(&root, None, Some(b)).unwrap());
+
+    let (k1, t1) = movement_tag("halo3\\", [1.0, 0.5, 1.5]).unwrap();
+    let (k2, _) = movement_tag("halo3\\", [1.0, 0.5, 1.5001]).unwrap();
+    assert_ne!(k1, k2, "a value off the hundredths has its own name");
+    assert!(k2.path.ends_with(&format!("_tx{:08x}", 1.5001f32.to_bits())), "{}", k2.path);
+    assert_eq!(movement_tag("halo3\\", [1.0, 0.5, 1.5]).unwrap().1, t1);
+}

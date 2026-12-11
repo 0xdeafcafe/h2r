@@ -116,7 +116,7 @@ An object (`scen`, `mach`, `bloc`) or an item (`weap`, `eqip`, [weapons.md](weap
 | nodes | the `phmo`'s `nodes`, else the render model's |
 | materials | the `phmo`'s `materials`, each with its `global_material_name` (a shape naming none takes `default_material`) |
 
-Hull faces wind counter-clockwise seen from outside. The convex radius (Havok's shell round a box or polyhedron) is left off, named with the largest.
+Hull faces wind counter-clockwise seen from outside. A polyhedron's convex radius (Havok's shell round its vertices) is laid on its hull, each face's corners moved out along the face's normal (`physics_shapes::inflate`); a box's half extents already include its radius, so a box is taken as it is. A polyhedron whose hull cannot be built keeps its core, named with the radius.
 
 | Refused | Scope |
 |---|---|
@@ -237,7 +237,7 @@ A man cannon, lift or grav pad pushes through its physics model's phantoms. Halo
 | A rigid body of shape type 6, its `phantoms` element's child shape; the child's header (`+0x1e`) or material names the type | a fixed rigid body (mass 0) of shape type 6, its `type6_shapes` element's child (a polyhedron, or a list of them), whose header `+0x1e` and material (`phantom_type`) name the type | `h1_objects::rebuild::physics_model_phantoms` |
 | The child's shapes | their convex hulls, in the object's space (`physics_shapes::convex_faces`, `h1_objects::physics::hull`) | `phantoms::hull_of` |
 
-A crate's phantoms join its solid physics model (`objects::crate_physics_with`: the solid body first, each phantom's after it, all in the region's permutation). A scenery or machine with phantoms, and a crate left with no solid cell or no solid shape, gets a physics model of the phantoms alone, at its `phmo`'s path, named by its `hlmt`. The solid material names no phantom type (`-1`) once the model has types.
+A crate's phantoms join its solid physics model (`objects::crate_physics_with`: the solid body first, each phantom's after it, all in the region's permutation). A scenery or machine with phantoms, and a crate left with no solid cell or no solid shape, gets a physics model of the phantoms alone, at its `phmo`'s path with `_push` appended (`objects::PUSH_ONLY_SUFFIX`: a crate on the same Halo 3 model has the solid cells too, and one tag has one content), named by its `hlmt`. The solid material names no phantom type (`-1`) once the model has types.
 
 Left out, each named on the `phmo`: the words of a `type6_shapes` element past its child (`+0x10..+0x20`) are written zero (their meaning is not established, [collision.md](../../formats/tags/collision.md), "Shapes"); a shape naming no type, a type the model lacks, a flat piece, or flag bits and orbit terms Halo 2 lacks (by design). The terms are copied as Halo 3 states them; neither their units nor `use_acceleration_as_force` were compared with a retail Halo 2 lift (not verified: stepping into Guardian's man cannon should launch the player, and the disc and engine checks are the coordinator's).
 
@@ -270,7 +270,7 @@ An effect with no part Halo 2 plays (Guardian's two are light volumes alone) lea
 | A phantom's flag bits, orbit terms or volumes Halo 2 cannot hold | `phantom type n: ...`, `n phantom shapes name no phantom type ...`, `n phantom pieces are flat ...`, on the `phmo`; the flag bits and orbit terms are by design |
 | Effect scenery placement (`.efsc`) whose effect has no part Halo 2 plays | `<efsc key>: no effect Halo 2 plays; it would play nothing`, on the placement; the effect's own parts are named under the effect ("Effect scenery") |
 | Crate with neither a collision nor a physics model | `no collision: ...` (`objects::CRATE_NO_COLLISION`), on the `bloc`; placed as scenery |
-| Collision built from the physics model | `physics_shapes::FROM_PHYSICS`, on the `phmo`; with each shape left out, rounded sphere ends and the convex radius |
+| Collision built from the physics model | `physics_shapes::FROM_PHYSICS`, on the `phmo`; with each shape left out, rounded sphere ends and the convex radius of a polyhedron whose hull does not build |
 | A physics model whose solid shapes do not convert, or that holds no shape at all | `no collision: its physics model's shapes do not convert: ...` (each shape left out named) or `holds no shape, solid or push volume`, on the `phmo`; a crate is placed as scenery. A model of phantoms alone names nothing |
 | A control's use | `placed as a machine: ... it does not operate`, on the `ctrl` |
 | Collision that does not read, or whose materials have no global material (Halo 3's own, ported, else a `TABLE` alias; [geometry.md](geometry.md#global-materials)) | `collision left out: ...`, on the `coll`; placed without it |

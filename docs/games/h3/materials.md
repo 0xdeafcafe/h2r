@@ -69,7 +69,7 @@ An object model's material (`h3_convert::model::read`: placed scenery, weapons a
 | Piece | Rule |
 |---|---|
 | Part | a part whose material is a stored Halo 3 shader leaves the item walk (`first_person_items::Native`, `ModelPart.native` by `native_objects_glue::is_family`) |
-| Parts the pass does not draw | only the standard family draws on an object; a halogram part is named once at its model's load (`halo 3 part not drawn`) and the frame leaves it out as Halo 3's (`H3Objects::unsupported`), never handing it to the Halo 1 family |
+| Parts the pass does not draw | the standard and halogram families draw on an object; a part of another family is named once at its model's load (`halo 3 part not drawn`) and the frame leaves it out as Halo 3's (`H3Objects::unsupported`), never handing it to the Halo 1 family |
 | Vertices | the game's stream formats read to `h3::objects::ObjectVertex` (position, tangent frame, texture coordinate, up to four nodes and weights; `h3::objects::vertices`) |
 | Skinning | each vertex blends its nodes' palette rows by weight (`object.wgsl`, `vs_object`); a rigid part has one node at weight 1 |
 | Maps | the level's texture pack, installed with the bundle (`h3::objects::install_level`); a material's group is made at its first draw in a level |
@@ -217,6 +217,7 @@ out  += glow * g_alt_exposure.x                                                 
 | `3_channel_self_illum` | `self_illum_map` | `channel_a`, `channel_b`, `channel_c` | the map's r, g, b weigh the three colours (rgb times alpha), times the intensity and exposure |
 | `multilayer_additive` | `self_illum_map` | `layer_depth`, `layer_contrast`, `layers_of_4`, `texcoord_aspect_ratio`, `depth_darken` | `4 * layers_of_4` map reads stepped along the view vector's tangent and binormal parts (`multilayer_step`), weight `depth_darken^k`, averaged, to the power `layer_contrast`, times colour, intensity and exposure |
 | `simple_with_alpha_mask` | `self_illum_map` | `self_illum_color`, `self_illum_intensity` | the `simple` glow times the map's alpha and the colour's alpha (`mul r1, tex, c235`, `mulsc c99.x, r1.w`); the assault rifle's `compass` and `display`, `batch.illum.z` 6 |
+| `scope_blur` | `self_illum_map` (a halogram's) | `self_illum_color`, `self_illum_heat_color`, `self_illum_intensity` | four taps of the map half a texel off its coordinate, their mean red `r` and mean green `g`; `(r * color + g (1 - r) * heat_color) * intensity * g_alt_exposure.x` (`standard.wgsl` `h3_scope_blur`); `illum.z` 9; the rifle and turret scopes, the Mauler's and the Ghost's viewers |
 | `from_diffuse` | none | `self_illum_color`, `self_illum_intensity` | the albedo entry point's colour (base times detail times `albedo_color`) times the colour and the intensity, times `g_alt_exposure.x` (static_per_pixel of Chill's `sun_ring`: `mul c100`, `c235.x`, `c12.x` after the albedo's `mul c98`; `h3::reference::from_diffuse`); `illum.z` 8 |
 | `meter` | `meter_map` (layer 1's base slot, read raw) | `meter_color_on`, `meter_color_off`, `meter_value` | no lighting: `(tex.r >= 0.5) * (meter_value >= tex.a ? on : off) * g_alt_exposure.x` (`sge`, `sge`, `cndgt` of static_per_pixel); the Covenant weapons' gauges (`plasma_rifle_gauge`, `carbine_display`, `carbine_switch`, `plasma_pistol_display`), `illum.z` 7 |
 
@@ -522,7 +523,7 @@ colour = mode 5 ? colour * alpha : colour                                       
 
 ## The halogram family
 
-Picks drawn (`h3_convert::shader::HALOGRAM`): `albedo=default`, `self_illumination=simple`, any of the six blend modes, `warp=none`, `overlay=none`, `edge_fade=simple`; `misc` any. Guardian's one is `guardian_light_volume_a`, additive. The same WGSL draws it (the batch's halogram flag): no lighting, its self-illumination faded from edge to centre (static_per_pixel, slots 13 to 23):
+Picks drawn (`h3_convert::shader::HALOGRAM`): `albedo` `default` or `constant_color` (the glow reads no albedo but `from_diffuse`'s), `self_illumination` `simple`, `multilayer_additive`, `plasma`, `from_diffuse` or `scope_blur`, any of the six blend modes, `warp` `none` or `from_texture`, `overlay` `none`, `additive_detail`, `multiply_and_additive_detail` or `multiply`, `edge_fade` `simple` or `none`; `misc` any. The same WGSL draws it (the batch's halogram flag) on the structure, the sky and objects (`h3::objects`): no lighting, its self-illumination faded from edge to centre (static_per_pixel, slots 13 to 23):
 
 ```text
 t     = |N.V|^edge_fade_power                                                        16, 17 to 19 (log, mulsc, exp)
@@ -532,6 +533,22 @@ out   = sqrt(tone(clamp(glow * fade * exposure, 0, 1))), alpha 0                
 ```
 
 `h3::reference::edge_fade`. Then `mul r0.xyz, r0, r6` (slot 22): the glow times the atmosphere's extinction, with no inscatter ("The atmosphere").
+
+### The halogram's options
+
+The options past `simple`, each traced from a retail halogram's static_per_pixel ([notes/2026-12-11-halogram-options-evidence.md](notes/2026-12-11-halogram-options-evidence.md)):
+
+| Option | Maps | Draws |
+|---|---|---|
+| `self_illumination=plasma` | as the standard family's | the same glow, then the edge fade (`powerup_plasma`, `sentinel_aggressor_shield`) |
+| `self_illumination=from_diffuse` | `base_map`, `detail_map` | the albedo entry point's colour times the colour, intensity and the edge fade (`island_water_edges`, a sky) |
+| `self_illumination=scope_blur` | `self_illum_map` | "Self-illumination options" |
+| `overlay=additive_detail` | `overlay_map`, `overlay_detail_map` | `glow * g_alt_exposure.x + overlay_map * overlay_detail_map * 4.59479 * overlay_tint * overlay_intensity`, the overlay not scaled by the exposure term |
+| `overlay=multiply_and_additive_detail` | the same and `overlay_multiply_map` | the glow times the multiply map's rgb, then as `additive_detail`; the fade multiplies the sum (`guardian_halogram`) |
+| `overlay=multiply` | `overlay_map` | the glow times `overlay_map * overlay_tint * overlay_intensity` (`waterfall_mist`) |
+| `warp=from_texture` | `warp_map` | the self-illumination's coordinates `uv + (warp_amount_x * warp.r, warp_amount_y * warp.g)` before the map's transform, every layer of a multilayer glow reading from them (`jitter_dataplate`); the amounts are functions of the object's `phantom_power`, which the renderer has no value of, so they stay at their constants |
+
+The overlay's maps take the second map's, the alpha test map's and the multiply map's texture slots, the warp map layer 3's base slot; a halogram has none of those otherwise, so the pipeline's sampled textures stay at fifteen. An opaque halogram keeps the atmosphere's inscatter (`mad r0.xyz, r0, r6, r7`, the scope halograms), a blended one takes the extinction alone.
 
 ## The terrain family
 

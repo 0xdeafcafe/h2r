@@ -605,14 +605,16 @@ pub fn fogged(lit: [f32; 3], (extinction, inscatter): ([f32; 3], [f32; 3])) -> [
 }
 
 /// [`fogged`] for a material of blend `mode` (`PixelBlend::mode`): an
-/// additive one (1) and the halogram (`halogram`) take the extinction
-/// alone. The additive blend adds the colour whatever the texel's alpha,
+/// additive one (1) and a blended halogram (`halogram`) take the extinction
+/// alone; an opaque halogram keeps its inscatter. The additive blend adds the colour whatever the texel's alpha,
 /// so an added inscatter would light the whole card, its clear texels
 /// too, as a pale rectangle: a sky's additive cloud wisps and sun halves
 /// drew so on Valhalla (**S**: the halogram's own ucode is traced, an
 /// `rmsh` additive's is not; docs/games/h3/materials.md, "The atmosphere").
 pub fn fogged_for(lit: [f32; 3], atmosphere: ([f32; 3], [f32; 3]), mode: u32, halogram: bool) -> [f32; 3] {
-    let inscatter = if halogram || mode == 1 { [0.0; 3] } else { atmosphere.1 };
+    // A halogram of the opaque mode keeps its inscatter (the scope halograms'
+    // static_per_pixel ends `mad r0.xyz, r0, r6, r7`).
+    let inscatter = if (halogram && mode != 0) || mode == 1 { [0.0; 3] } else { atmosphere.1 };
     fogged(lit, (atmosphere.0, inscatter))
 }
 
@@ -716,7 +718,8 @@ mod atmosphere_tests {
         for mode in [0, 3, 5] {
             assert_eq!(fogged_for([0.0; 3], air, mode, false), air.1, "mode {mode} is fogged");
         }
-        assert_eq!(fogged_for([0.4; 3], air, 0, true), [0.2; 3], "the halogram: extinction alone");
+        assert_eq!(fogged_for([0.4; 3], air, 1, true), [0.2; 3], "the additive halogram: extinction alone");
+        assert_eq!(fogged_for([0.4; 3], air, 0, true), fogged([0.4; 3], air), "the opaque halogram keeps its inscatter");
         assert_eq!(fogged_for([0.4; 3], air, 0, false), fogged([0.4; 3], air));
     }
 

@@ -629,13 +629,13 @@ pub fn damage_response_classes(
             Ok(false)
         };
         if nonzero(&["motion_blur_duration", "motion_blur_effect_scale", "motion_blur_cap_scale", "motion_blur_center_falloff_scale"])? {
-            note(&mut lost, "damage response: motion blur: Halo 2 has none".into());
+            note(&mut lost, "damage response: motion blur: Halo 2 has none (by design: Halo 2's damage has no screen blur to set)".into());
         }
         if nonzero(&["directional_flash_duration", "size", "inner_scale", "outer_scale"])? {
-            note(&mut lost, "damage response: directional flash: Halo 2's damage indicator is the HUD's".into());
+            note(&mut lost, "damage response: directional flash: Halo 2's damage indicator is the HUD's (by design: the HUD's own indicator shows the hit's direction)".into());
         }
         if int(e, "flags")? & 1 != 0 {
-            note(&mut lost, "damage response: ignore_on_no_damage: Halo 2's player response has no such flag".into());
+            note(&mut lost, "damage response: ignore_on_no_damage: Halo 2's player response has no such flag (by design: Halo 2's response has no per-class flags)".into());
         }
         let mut has = nonzero(&[
             "duration",
@@ -693,9 +693,9 @@ pub fn damage_response_classes(
                 put(r, h2, num(e, h3)?)?;
             }
         } else if k == 0 {
-            note(&mut lost, "damage response: camera impulse and shake: the damage effect's own are kept".into());
+            note(&mut lost, "damage response: camera impulse and shake: the damage effect's own are kept (by design: Halo 2 holds the camera impulse and shake on the damage effect)".into());
         } else {
-            note(&mut lost, format!("damage response: camera impulse and shake of the {} class: Halo 2 has one set", names[*ty as usize]));
+            note(&mut lost, format!("damage response: camera impulse and shake of the {} class: Halo 2 has one set (by design: Halo 2's damage effect has one camera impulse and shake)", names[*ty as usize]));
         }
     }
     Ok((out, lost))

@@ -493,7 +493,7 @@ impl H3Objects {
                 refused.push(format!("{}: index {bad} past its {} vertices", what(), p.vertices.len()));
                 continue;
             }
-            if p.look.shader.family != Family::Standard {
+            if !matches!(p.look.shader.family, Family::Standard | Family::Halogram) {
                 refused.push(format!("{}: the {} family draws the structure only", what(), p.look.shader.family.name()));
                 continue;
             }

@@ -372,9 +372,17 @@ pub fn spec(emitter: &Emitter, prt3: &TagKey, blend: u16, duration: f32, locatio
 /// Halo 3's physics stage has the same ids and words), each parameter a
 /// constant. Named by its values, so equal physics share one tag.
 pub fn movement_tag(prefix: &str, p: [f32; 3]) -> Result<(TagKey, Block), String> {
+    // A value that is not a whole number of hundredths is named by its bits,
+    // so two values of one name are one value.
     let q = |v: f32| {
         let n = (v * 100.0).round() as i32;
-        if n < 0 { format!("n{}", -n) } else { n.to_string() }
+        if n as f32 / 100.0 != v {
+            format!("x{:08x}", v.to_bits())
+        } else if n < 0 {
+            format!("n{}", -n)
+        } else {
+            n.to_string()
+        }
     };
     let name = format!("particle_physics\\g{}_d{}_t{}", q(p[0]), q(p[1]), q(p[2]));
     let key = crate::structure::key(prefix, FourCC(*b"pmov"), &name);
@@ -456,6 +464,8 @@ fn curve_function(samples: [f32; CURVE_KEYS]) -> Result<Function, String> {
 /// size and alpha are the curves' maximum). `None` leaves a property as it
 /// is.
 pub fn with_curves(root: &Block, size: Option<[f32; CURVE_KEYS]>, alpha: Option<[f32; CURVE_KEYS]>) -> Result<Block, String> {
+    // The samples in 255ths, as [`curve_key`] names them: one key, one tag.
+    let (size, alpha) = (size.map(quantize), alpha.map(quantize));
     let d = Defs::builtin().group(FourCC(*b"prt3")).ok_or("no Halo 2 prt3 definition")?;
     let mut r = defs::from_built(d, root).map_err(|e| e.to_string())?;
     for (name, samples) in [("size", size), ("alpha", alpha)] {
@@ -464,6 +474,11 @@ pub fn with_curves(root: &Block, size: Option<[f32; CURVE_KEYS]>, alpha: Option<
         r.set(&format!("{name}.function"), Val::Data(curve_function(samples)?.to_bytes())).map_err(|e| e.to_string())?;
     }
     defs::to_built(d, &r, &mut |_| None).map_err(|e| e.to_string())
+}
+
+/// `samples` rounded to 255ths (the curve key's resolution).
+fn quantize(samples: [f32; CURVE_KEYS]) -> [f32; CURVE_KEYS] {
+    samples.map(|x| (x * 255.0).round().clamp(0.0, 255.0) / 255.0)
 }
 
 /// The key of the `prt3` `base` with the age curves `size` and `alpha`: the
