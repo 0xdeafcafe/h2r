@@ -39,7 +39,7 @@ Delta Approach's light, yaw -50 and pitch 35 degrees, is
 | Studio's sun handle and time bar, the Sun section's angles, `env.sun` | a direction | `environment::dir_of` and `angles_of` over `sun_live::sun_direction` and `day_cycle::angles` |
 | The time of day | the world's sun at an hour | `World::sun_at(tag, hours)` |
 | Studio's daylight shading | `to_light` | `scenario_edit::render::day_ratio` (a facing term, no shadows) |
-| The sky's lens flares (`one_frame/lights.rs`: the sky lights that are the tag's sun hold the live sun's angles for `0x0003eec0`), the cloud shafts and light (every Lighting value) | `Light::to_sun` | `sun_live::noted_light`, `glamour::sun` |
+| The sky's lens flares (`one_frame/lights.rs`: the sky lights that are the tag's sun hold the live sun's angles for `0x0003eec0`; where the world stage has noted no sun, that step notes the sky tag's through `sun_live::light`), the cloud shafts and light (every Lighting value) | `Light::to_sun` | `sun_live::noted_light`, `glamour::sun` |
 | The live sun, cascades, sun block, atmosphere, clouds, volumes | `Light::to_light` and `to_sun` | `sun_live::light`; the cascades' depth axis is the negative (`sun_world::light_axes`) |
 | The block-out kit's sun (`azimuth`, `elevation` degrees) | degrees | `scenario_edit::scene::to_sun` |
 

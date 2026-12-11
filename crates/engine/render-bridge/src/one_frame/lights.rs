@@ -42,6 +42,7 @@ pub(super) async fn submit(cx: &Cx, lights: &[u32]) -> Result<(), EntryError> {
     // The live sun (Studio's Environment, `sun.time`, `render.sun`) moves
     // every other sun in the frame, so the lights that are the tag's sun
     // hold the live one's angles for the call and then the tag's again.
+    cx.read(|m| note_fallback(m))?;
     let live = live_sun();
     let moved = match live {
         Some((tag, live)) => cx.write(|m| move_sky_lights(m, tag, live))?,
@@ -75,6 +76,57 @@ struct Moved {
     light: u32,
     yaw: u32,
     pitch: u32,
+}
+
+/// Whether the sun last noted is [`note_fallback`]'s.
+static OURS: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// The sky tag's sun as the guest has it: the first light of the first
+/// sky that has one, turned above the horizon as
+/// `native_render::level_world::sky_sun` takes it.
+fn sky_tag_sun(m: &dyn GuestMemory) -> Result<Option<[f32; 3]>, MemFault> {
+    let scenario = m.u32(SCENARIO)?;
+    if scenario == 0 {
+        return Ok(None);
+    }
+    let (count, skies) = (m.u32(scenario.wrapping_add(0x348))?, m.u32(scenario.wrapping_add(0x34c))?);
+    let tags = m.u32(TAGS)?;
+    for i in 0..count.min(64) {
+        let datum = m.u32(skies.wrapping_add(i * 16 + 8))?;
+        if datum == u32::MAX {
+            continue;
+        }
+        let sky = m.u32(tags.wrapping_add((datum & 0xffff) << 4).wrapping_add(8))?;
+        if sky == 0 || m.u32(sky.wrapping_add(LIGHTS))? == 0 {
+            continue;
+        }
+        let light = m.u32(sky.wrapping_add(LIGHTS + 4))?;
+        let d = native_render::sun_live::sun_direction(m.f32(light + 0xc)?, m.f32(light + 0x10)?);
+        return Ok(Some(if d[2] < 0.0 { d.map(|c| -c) } else { d }));
+    }
+    Ok(None)
+}
+
+/// Notes the world's sun from the sky tag and the live sun
+/// (`sun_live::light`) when the world stage has noted none this run (it
+/// notes through the cascades' or the Lighting row's sun frame, which the
+/// editor's held game need not reach): the flares, the Sun Glare, the
+/// shafts and `render.sun` read the noted sun, and the world stage's own
+/// note replaces this one.
+fn note_fallback(m: &dyn GuestMemory) -> Result<(), MemFault> {
+    // A sun noted by the world stage stands; one this noted is made again
+    // each frame, so the live sun moves it.
+    if native_render::sun_live::noted_light().is_some() && !OURS.load(std::sync::atomic::Ordering::Relaxed) {
+        return Ok(());
+    }
+    if let Some(tag) = sky_tag_sun(m)? {
+        OURS.store(true, std::sync::atomic::Ordering::Relaxed);
+        native_render::sun_live::note_tag(tag);
+        let light = native_render::sun_live::light(tag);
+        native_render::sun_live::note_light(Some(light));
+        native_render::glamour::note_world_sun(Some(tag), false, |_| light.to_light);
+    }
+    Ok(())
 }
 
 /// The tag's sun and the sun the frame has, when the live override moved
@@ -216,6 +268,18 @@ mod tests {
         assert_eq!(g.f32(first + LIGHT_SIZE + 0xc).unwrap(), 2.0, "the other light stays");
         restore(&mut g, &moved).unwrap();
         assert_eq!((g.f32(first + 0xc).unwrap(), g.f32(first + 0x10).unwrap()), (-0.87, 0.61));
+    }
+
+    #[test]
+    fn with_no_sun_noted_the_sky_tag_and_the_live_sun_are() {
+        let (g, tag) = scene();
+        native_render::sun_live::note_light(None);
+        note_fallback(&g).unwrap();
+        let noted = native_render::sun_live::noted_light().expect("noted from the sky tag");
+        assert!(!differs(noted.to_sun, tag), "no override: the tag's own sun");
+        assert!(!differs(native_render::sun_live::noted_tag().unwrap(), tag));
+        assert!(native_render::glamour::sun().is_some());
+        native_render::sun_live::note_light(None);
     }
 
     #[test]
