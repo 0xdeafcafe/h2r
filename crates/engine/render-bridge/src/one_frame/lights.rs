@@ -42,7 +42,11 @@ pub(super) async fn submit(cx: &Cx, lights: &[u32]) -> Result<(), EntryError> {
     // The live sun (Studio's Environment, `sun.time`, `render.sun`) moves
     // every other sun in the frame, so the lights that are the tag's sun
     // hold the live one's angles for the call and then the tag's again.
-    cx.read(|m| note_fallback(m))?;
+    // A sky that does not read leaves the sun un-noted; the flares are
+    // still submitted.
+    if let Err(fault) = cx.read(|m| note_fallback(m)) {
+        crate::gap::once(format_args!("one_frame lights: the sky tag's sun does not read ({fault:?}); no fallback sun noted"));
+    }
     let live = live_sun();
     let moved = match live {
         Some((tag, live)) => cx.write(|m| move_sky_lights(m, tag, live))?,

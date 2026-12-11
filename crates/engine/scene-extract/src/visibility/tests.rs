@@ -571,9 +571,10 @@ fn a_camera_pitched_down_gathers_the_ground_below_it_and_pitched_up_does_not() {
     let lens = |pitch: f32| flood::Lens::new(&pitched(pitch)).unwrap();
     // Ground 20 to 60 ahead, a unit below the floor of the eye's height.
     let ground = [20.0, 60.0, -5.0, 5.0, -1.0, 0.0];
-    let down = 25f32.to_radians();
-    assert!(graph::box_in_view(&lens(-down), ground));
-    assert!(!graph::box_in_view(&lens(down), ground));
+    assert!(graph::box_in_view(&lens(-25f32.to_radians()), ground));
+    // Pitched up steeply the ground lies under the frustum's lower edge
+    // (at 25 degrees up a wide lens still reaches its far end).
+    assert!(!graph::box_in_view(&lens(60f32.to_radians()), ground));
     // Ground under the camera, seen from a steep look down.
     assert!(graph::box_in_view(&lens(-60f32.to_radians()), [-2.0, 6.0, -4.0, 4.0, -1.0, 0.0]));
     // Behind the eye is out, level.
