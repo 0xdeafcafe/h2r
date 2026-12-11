@@ -274,7 +274,7 @@ group weap 0x3a0 retail=0x31c
   0x39c f32 water_mass beside=weapon_flags -- D engine extension: phmo rigid_bodies +0x5c of the heaviest body, or 1 (a mass cancels out of the buoyancy step)
 # eqip 0x13c..0x17c is an engine extension: the water values of Halo 3's
 # water_density class (h3_convert::object_water). A Halo 2 eqip ends at 0x13c.
-group eqip 0x17c retail=0x13c
+group eqip 0x1c0 retail=0x13c
   0x0 struct item item -- the item layer
   0x12c i16 powerup_type -- V: Halo 1's eqip +0x308 values on the retail pairs (over shield 2, active camouflage 3, grenades 6); health 5 (docs/games/h1-runtime/health.md)
   0x12e i16 grenade_type -- V: Halo 1's eqip +0x30a (frag 0, plasma 1) on the grenade pairs
@@ -288,3 +288,21 @@ group eqip 0x17c retail=0x13c
   0x160 f32[3] water_box_max unit=world_units beside=powerup_type -- D engine extension: the box's far corner (phmo +0x3c.. or the inscribed cube)
   0x16c f32[3] water_center_of_mass unit=world_units beside=powerup_type -- D engine extension: phmo rigid_bodies +0x60 of the heaviest body, or the bounding sphere's offset
   0x178 f32 water_mass beside=powerup_type -- D engine extension: phmo rigid_bodies +0x5c of the heaviest body, or 1 (a mass cancels out of the buoyancy step)
+  0x17c i16 h3_equipment_kind beside=powerup_type -- D engine extension: the deployable's kind, set by the converter from the sandbox role (0 none, 1 bubble_shield, 2 power_drain, 3 regenerator, 4 trip_mine, 5 grav_lift, 6 flare, 7 jammer, 8 instant_cover, 9 custom_powerup; h3_sim::equipment::Kind)
+  0x17e i16 h3_charges beside=powerup_type -- D engine extension: Halo 3 eqip +0x1b4
+  0x180 f32 h3_duration beside=powerup_type -- D engine extension: seconds a deployed item lasts: Halo 3 eqip +0x1ac
+  0x184 f32 h3_danger_radius beside=powerup_type -- D engine extension: Halo 3 eqip +0x1b8, the deployable's reach; 0 takes the kind's own
+  0x188 f32 h3_minimum_deployment_distance beside=powerup_type -- D engine extension: Halo 3 eqip +0x1bc
+  0x18c f32 h3_awareness_time beside=powerup_type -- D engine extension: Halo 3 eqip +0x1c0
+  0x190 f32 h3_arm_time beside=powerup_type -- D engine extension: trip mine: Halo 3 proximity_mine +0x20
+  0x194 f32 h3_self_destruct_time beside=powerup_type -- D engine extension: trip mine: Halo 3 proximity_mine +0x24
+  0x198 f32 h3_trigger_time beside=powerup_type -- D engine extension: trip mine: Halo 3 proximity_mine +0x28
+  0x19c f32 h3_trigger_velocity beside=powerup_type -- D engine extension: trip mine: Halo 3 proximity_mine +0x2c
+  0x1a0 f32 h3_noise_radius beside=powerup_type -- D engine extension: jammer: Halo 3 motion_tracker_noise +0x4
+  0x1a4 f32 h3_flash_radius beside=powerup_type -- D engine extension: flare: Halo 3 motion_tracker_noise +0xc
+  0x1a8 f32 h3_shield_recharge_delay_scale beside=powerup_type -- D engine extension: bubble shield: Halo 3 super_shield +0x0
+  0x1ac f32 h3_shield_recharge_rate_scale beside=powerup_type -- D engine extension: bubble shield: Halo 3 super_shield +0x4
+  0x1b0 f32 h3_shield_ceiling_scale beside=powerup_type -- D engine extension: bubble shield: Halo 3 super_shield +0x8
+  0x1b4 f32 h3_spawn_radius beside=powerup_type -- D engine extension: instant cover: Halo 3 spawner +0x20
+  0x1b8 f32 h3_spawn_velocity beside=powerup_type -- D engine extension: instant cover: Halo 3 spawner +0x2c
+  0x1bc flags32 h3_equipment_flags beside=powerup_type -- D engine extension: Halo 3 eqip +0x1b6 equipment_flags: pathfinding_obstacle, gravity_lift_collision_group, dangerous_to_ai, protects_parent_from_aoe

@@ -67,7 +67,7 @@ The converter reads Halo 3's tags through `h3-map`'s definitions (`weap.txt`, `p
 | `bipd +0x280..+0x286` | grenade velocity, type, count | retail `unit +0x1b0..+0x1b6`; type values 2 and 3 are Halo 3's spike and firebomb |
 | `chgd +0x9c..+0xcc`, `chdt` | four grenade switch tags, widget kinds 6 to 9, pickup flags, inputs `0xc`, `0xd` | the HUD step, see [HUD](#hud) |
 
-Not read: `deployed_vehicle`, `tossed_weapon`, power-on and power-off effects, secondary and crate projectiles (no multiplayer weapon sets them), `material_effects` (an effects concern, [h3-particles.md](../../engine/native-render/h3-particles.md)), `magazine_equipment` (the ammunition equipment is never placed), the custom powerup and the deployable equipment.
+Not read: `deployed_vehicle`, `tossed_weapon`, power-on and power-off effects, secondary and crate projectiles (no multiplayer weapon sets them), `material_effects` (an effects concern, [h3-particles.md](../../engine/native-render/h3-particles.md)), `magazine_equipment` (the ammunition equipment is never placed), the custom powerup and the deployable equipment (converted and run by [equipment.md](equipment.md)).
 
 ## The extension bytes
 

@@ -456,6 +456,61 @@ fn a_variant_picks_among_collections_holding_the_same_tag() {
     }
 }
 
+/// The deployables and the custom powerup convert by their roles
+/// (`h3_sim::equipment` runs them); the spike and firebomb grenades, which
+/// the globals' table converts, and a role with no row do not.
+#[test]
+fn the_equipment_roles_convert_as_halo_3_s_own_kinds() {
+    use h3_convert::arsenal::{Deployable, EquipmentKind, ItemKind};
+    let eqip = FourCC(*b"eqip");
+    for (role, kind) in [
+        ("equipment.bubble.shield", Deployable::BubbleShield),
+        ("equipment.power.drain", Deployable::PowerDrain),
+        ("equipment.regenerator", Deployable::Regenerator),
+        ("equipment.trip.mine", Deployable::TripMine),
+        ("equipment.grav.lift", Deployable::GravLift),
+        ("equipment.flare", Deployable::Flare),
+        ("equipment.jammer", Deployable::Jammer),
+        ("equipment.instant.cover", Deployable::InstantCover),
+        ("equipment.custom.powerup", Deployable::CustomPowerup),
+    ] {
+        assert_eq!(item_kind(eqip, role), Some(ItemKind::Equipment(EquipmentKind::Deployable(kind))), "{role}");
+    }
+    assert_eq!(item_kind(eqip, "equipment.grenade.spike"), None);
+    assert_eq!(item_kind(eqip, "equipment.ammo.smg"), None);
+    // Every deployable role of Halo 3's file has a row that names an `eqip`.
+    let rows = Rows::read(&content()).unwrap();
+    for (role, row) in &rows.halo3.roles {
+        if Deployable::of_role(role).is_some() {
+            assert!(matches!(row, Row::Tag(p) if p.key.group == eqip), "{role}: a Halo 3 eqip row");
+        }
+    }
+}
+
+/// A placed deployable has no Halo 2 tag (the halo2 and halo1 rows are
+/// `none`), so its placement names the collection the item step wrote,
+/// `halo3\multiplayer\equipment\<leaf>`, holding the converted `eqip`;
+/// `Collections` reads it beside the retail ones.
+#[test]
+fn a_deployable_is_placed_through_its_own_collection() {
+    let rows = Rows::read(&content()).unwrap();
+    let mine = Object { group: "eqip".into(), path: "objects\\equipment\\tripmine_equipment\\tripmine_equipment".into() };
+    assert!(rows.halo2(&mine).unwrap_err().contains("has none for it"), "Halo 2 has no mine");
+    assert_eq!(rows.deployable(&mine), Some(arsenal::Deployable::TripMine));
+    let own = mine.key("halo3\\");
+    let at = arsenal::collection_key("halo3\\", &own);
+    assert_eq!(at, key(b"itmc", "halo3\\multiplayer\\equipment\\tripmine_equipment"));
+    let dir = tempfile::tempdir().unwrap();
+    let mut repo = TagRepo::create(dir.path()).unwrap();
+    repo.put(&collection(&at, &[&own])).unwrap();
+    let c = Collections::read(&mut repo).unwrap();
+    assert_eq!(c.of(&own, None).unwrap(), at);
+    // The custom powerup is picked up as Halo 2's over shield: it has a Halo 2 row and no collection of its own.
+    let custom = Object { group: "eqip".into(), path: "objects\\multi\\powerups\\powerup_yellow\\powerup_yellow".into() };
+    assert!(rows.halo2(&custom).is_ok());
+    assert_eq!(rows.deployable(&custom), None);
+}
+
 /// The rocket warthog's row names the gauss variant; the plain one none.
 #[test]
 fn the_rocket_warthog_row_carries_its_variant() {
