@@ -136,7 +136,7 @@ pub fn convert(src: &Source, converted: &[Option<TagKey>]) -> Result<Converted> 
         };
         if !a.marker.is_empty() {
             losses.push(format!(
-                "effect {}: marker {:?}: Halo 2's scenery has no model to hold it; the effect plays at the object's origin",
+                "effect {}: marker {:?}: Halo 2's scenery has no model to hold it; the effect plays at the object's origin (by design: Halo 3's effect scenery is a null object with no marker of that name either, so its effect plays at the origin there too)",
                 a.path, a.marker
             ));
         }

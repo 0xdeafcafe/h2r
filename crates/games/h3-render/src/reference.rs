@@ -220,6 +220,15 @@ pub fn self_illumination(s: &PixelSelfIllum, albedo: [f32; 3], alt_exposure: f32
     std::array::from_fn(|c| map[c] * detail[c] * s.color[c] * s.intensity * alt_exposure)
 }
 
+/// `self_illumination=from_diffuse`'s colour, linear, before the exposure:
+/// the albedo entry point's colour times `self_illum_color` times
+/// `self_illum_intensity` times `g_alt_exposure.x` (static_per_pixel of the
+/// Chill sun ring: `mul r0.xyz, r0, c100`, `c235.x`, `c12.x` after the
+/// albedo's `mul c98`). It reads no map of its own.
+pub fn from_diffuse(albedo: [f32; 3], color: [f32; 3], intensity: f32, alt_exposure: f32) -> [f32; 3] {
+    std::array::from_fn(|c| albedo[c] * color[c] * intensity * alt_exposure)
+}
+
 /// `x^y` as the microcode takes it, `exp2(y log2 |x|)` (`log`, `mul`,
 /// `exp`): 0 at 0.
 fn pow_abs(x: f32, y: f32) -> f32 {
@@ -851,6 +860,13 @@ mod atmosphere_tests {
         assert_eq!(self_illumination(&s([1.0, 1.0, 1.0], 1.0), albedo, 0.5), [0.0, 0.5, 1.0], "blend 1: the primary, at the alt exposure");
         let plain = PixelSelfIllum { times_diffuse: None, ..s([0.5, 0.5, 0.5], 0.0) };
         assert_eq!(self_illumination(&plain, albedo, 1.0), [1.0, 1.0, 1.0], "simple ignores the albedo");
+    }
+
+    /// from_diffuse: the albedo times the colour, the intensity and the
+    /// alt exposure, whatever the maps hold.
+    #[test]
+    fn from_diffuse_glows_the_albedo() {
+        assert_eq!(from_diffuse([0.25, 0.5, 1.0], [1.0, 0.5, 0.0], 2.0, 0.5), [0.25, 0.25, 0.0]);
     }
 
     /// The three self-illumination options with maths of their own, at

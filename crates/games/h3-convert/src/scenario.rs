@@ -1596,13 +1596,13 @@ fn lost_fields(mp: &Mp, flag: bool) -> Vec<String> {
         out.push("spawn_flags not_initially_placed: Halo 2 has no checked flag for it".into());
     }
     if mp.remap != 0 {
-        out.push(format!("remapping_policy {}: Halo 2 has no such field", mp.remap));
+        out.push(format!("remapping_policy {}: Halo 2 has no such field (by design: Halo 2 has no remapping policy for a placed object)", mp.remap));
     }
     if mp.teleporter != 0 {
         out.push(format!("teleporter_channel {}: not a teleporter here", mp.teleporter));
     }
     if flag && mp.modes != 0 && mp.modes & 0x7f != 0x7f {
-        out.push(format!("game_engine_flags {:#x}: a netgame flag is in every mode its type serves", mp.modes));
+        out.push(format!("game_engine_flags {:#x}: a netgame flag is in every mode its type serves (by design: Halo 2's netgame flag has no per-mode flags; its type decides the modes that use it)", mp.modes));
     }
     out
 }

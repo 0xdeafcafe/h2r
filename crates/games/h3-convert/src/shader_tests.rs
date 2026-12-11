@@ -596,6 +596,28 @@ fn the_self_illumination_options_and_the_custom_shader_store_their_values() {
     assert_eq!(s.frame, Some(h3_tags::shader::FrameInput::Ammo));
     assert_eq!((s.glow, s.color, s.colors[0], s.scalars[0], s.maps[0]), (Glow::Meter, [0.0, 1.0, 0.0, 1.0], [1.0, 0.0, 0.0, 1.0], 0.5, Some(map_key("p\\gauge"))));
 
+    // A decal render method (`rmd `) on an object model (the drum's
+    // `military_decals`) takes the decal family; a pick it does not draw
+    // names its category.
+    let picks_of = |v: &[(&str, &str)]| -> Picks { v.iter().map(|(c, o)| ((*c).to_owned(), (*o).to_owned())).collect() };
+    let decal = picks_of(&[("albedo", "diffuse_only"), ("blend_mode", "alpha_blend"), ("bump_mapping", "leave"), ("tinting", "none")]);
+    assert_eq!(family_for(RMD, &decal), Ok(Family::Decal));
+    let tinted = picks_of(&[("albedo", "diffuse_only"), ("blend_mode", "alpha_blend"), ("bump_mapping", "leave"), ("tinting", "fixed")]);
+    assert_eq!(family_for(RMD, &tinted), Err("tinting=fixed".to_owned()));
+    // from_diffuse (the Chill sun ring): the albedo is the glow, so it keeps
+    // no map and its colour and intensity are the shader's.
+    let sun = Params {
+        floats: vec![("self_illum_color".into(), [1.0, 0.5, 0.25, 1.0]), ("self_illum_intensity".into(), [2.0; 4])],
+        textures: vec![("base_map".into(), Some("p\\ring".into()), None)],
+        ..Default::default()
+    };
+    let from_diffuse = picks(&[("albedo", "default"), ("self_illumination", "from_diffuse"), ("blend_mode", "additive")]);
+    assert_eq!(family_for(RMSH, &from_diffuse), Ok(Family::Standard));
+    let made = stored(Family::Standard, &from_diffuse, &sun, Chart::None);
+    let s = made.shader.self_illum.clone().expect("self-illuminated");
+    assert_eq!((s.glow, s.color, s.intensity, s.maps), (Glow::FromDiffuse, [1.0, 0.5, 0.25, 1.0], 2.0, [None, None]));
+    assert_eq!(h3_tags::shader::Halo3Shader::parse(&made.shader.to_bytes()), Some(made.shader));
+
     // alpha_test=multiply_map (a custom shader): the alpha test map and the
     // multiply map, each with its transform.
     let net = Params {

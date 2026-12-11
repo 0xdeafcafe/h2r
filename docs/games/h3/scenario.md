@@ -155,8 +155,19 @@ A zone, field or mode Halo 2's game has no concept of leaves nothing it draws or
 | a placement that names no tag | an empty placement |
 | a machine's dynamic rigid bodies, a creature's physics model | a machine moves by its device and its animation, a creature's body is its `crea` spheres |
 | a beam's thickness or alpha along its length, a cross or n-gon profile | a contrail point's width and alpha follow its age; a viewer-facing ribbon shows the same from every side |
+| a contrail's or beam's profile fields (self acceleration, offset, rotation, secondary alpha, black point, palette gradient, intensity, fades, level of detail, functions of age), the beam's second location, a blend with no Halo 2 form (`add_src_times_dstalpha`, `inv_alpha_blend`, `pre_multiplied_alpha`) | Halo 2's `cont` has no such fields and its effect part names one location and a projectile to trail; its framebuffer blends are the eight of `cont.txt` |
+| a biped's physics model | the biped ragdolls and dies on Halo 2's physics model, built from its collision model |
+| a physics model's spring or position motors and powered chains (a plant's sway) | Halo 2's physics model has no motor |
+| a phantom's flag bits and orbit terms | Halo 2's phantom type has none |
+| `remapping_policy`, and a netgame flag's `game_engine_flags` | no such field; a netgame flag's type decides the modes that use it |
+| a sandbox role the sandbox file lists as `none` (`vehicle.elephant`, `vehicle.camera.security`, the deployable equipment, the detached turrets) | the file says why beside each row |
+| a muffin, a leaf system | Halo 2 has no model attachment that grows from a marker and no leaf system |
+| an effect scenery's marker | Halo 3's effect scenery is a null object with no marker of that name, so its effect plays at the origin there too |
+| an effect authored with no part and no particle system | it plays nothing in Halo 3 either |
+| the water values a vehicle or object keeps in the engine extension | kept, nothing lost: Halo 2's tag has no water fields |
+| a texture-pack image no map of the disc holds pixels for | the retail game finds the pixels in no map either ([bitmaps.md](bitmaps.md), "Empty resource rows") |
 
-Not by design, so still errors: `game_engine_flags` (the object is placed in modes Halo 3 left it out of), effect scenery, units, a crate or object that did not convert.
+Not by design, so still errors: `game_engine_flags` of an object (it is placed in modes Halo 3 left it out of), effect scenery whose effect has no part Halo 2 plays, units, a crate or object that did not convert.
 
 ### The base map's copies
 

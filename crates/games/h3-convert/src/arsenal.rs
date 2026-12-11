@@ -537,6 +537,14 @@ pub const RESPONSE_FIELDS: &[(&str, &str)] = &[
     ("high_frequency_vibration_duration", "high_frequency_vibration_duration"),
 ];
 
+/// What an effect none of whose parts Halo 2 plays is told as: not written,
+/// the slots that name it stay empty.
+pub const NO_PART: &str = "no part Halo 2 plays: not written; the slots that name it stay empty";
+
+/// Why an effect authored with no part and no particle system loses
+/// nothing.
+pub const EMPTY_BY_DESIGN: &str = "(by design: the Halo 3 effect is authored empty, with no part and no particle system, so it plays nothing there either)";
+
 /// The player response's mapping functions, named alike in both games.
 pub const RESPONSE_FUNCTIONS: [&str; 3] =
     ["low_frequency_vibration_function", "high_frequency_vibration_function", "effect_scale_function"];
@@ -1054,7 +1062,19 @@ impl<R: Read + Seek> Cx<'_, '_, R> {
             self.loss(&key, l);
         }
         let out = if e.parts == 0 {
-            self.loss(&key, "no part Halo 2 plays: not written; the slots that name it stay empty");
+            // An effect authored with no part and no particle system (the
+            // submerged impacts of the material effects, the shotgun's
+            // misfire) plays nothing in Halo 3 either.
+            let authored_empty = s
+                .block("events")
+                .unwrap_or_default()
+                .iter()
+                .all(|ev| ev.block("parts").unwrap_or_default().is_empty() && ev.block("particle_systems").unwrap_or_default().is_empty());
+            if authored_empty {
+                self.loss(&key, format!("{NO_PART}: {EMPTY_BY_DESIGN}"));
+            } else {
+                self.loss(&key, NO_PART);
+            }
             None
         } else {
             self.push(Out { key: key.clone(), root: e.root, raw: Vec::new(), refs: e.refs });
@@ -1613,7 +1633,7 @@ impl<R: Read + Seek> Cx<'_, '_, R> {
                 }
                 match crate::vehicle_functions::blob(&bytes) {
                     Some(blob) => set(&mut x, name, Val::Data(blob))?,
-                    None => self.loss(&key, format!("player responses: {name} is not a mapping function of a known length: left empty")),
+                    None => self.loss(&key, format!("player responses: {name} is a Halo 3 mapping function of a kind or length this does not convert (identity, constant, transition, periodic or one linear piece are): left empty")),
                 }
             }
             if e.int("effect_name").unwrap_or(0) != 0 {
