@@ -52,14 +52,55 @@ pub(super) async fn submit(cx: &Cx, lights: &[u32]) -> Result<(), EntryError> {
         Some((tag, live)) => cx.write(|m| move_sky_lights(m, tag, live))?,
         None => Vec::new(),
     };
-    // `render.flares`' `sky_sun`: which sun placed them.
-    crate::sky_flare_sun::note(live.filter(|_| !moved.is_empty()).map(|(_, l)| l), moved.len() as u32);
     let called = cx.call(GuestCall::new(SKY_SUBMIT).reserve(RESERVE)).await;
     if !moved.is_empty() {
         cx.write(|m| restore(m, &moved))?;
     }
     called?;
+    // Where the sky's records did not give the sun's lights, the entries
+    // the call made toward the tag's sun are turned to the live one about
+    // the eye, at the same distance.
+    let turned = match live {
+        Some((Some(tag), live)) if moved.is_empty() => cx.write(|m| turn_sky_entries(m, tag, live))?,
+        _ => 0,
+    };
+    // `render.flares`' `sky_sun`: which sun placed them.
+    let placed = !moved.is_empty() || turned > 0;
+    crate::sky_flare_sun::note(live.filter(|_| placed).map(|(_, l)| l), moved.len() as u32 + turned);
     Ok(())
+}
+
+/// A flare entry's point: the three floats after the payload's datum.
+const ENTRY_POINT: u32 = 12;
+/// How close an entry's direction from the eye is to the tag's sun to be
+/// the sun's flare (cosine; about 2.5 degrees).
+const ON_SUN: f32 = 0.999;
+
+/// The in-use flare entries whose point lies toward the tag's sun from the
+/// eye, moved to the same distance toward `live`. Answers how many.
+fn turn_sky_entries(m: &mut dyn GuestMemory, tag: [f32; 3], live: [f32; 3]) -> Result<u32, MemFault> {
+    use scene_extract::flares as fl;
+    let eye = [m.f32(fl::CAMERA_POSITION)?, m.f32(fl::CAMERA_POSITION + 4)?, m.f32(fl::CAMERA_POSITION + 8)?];
+    let count = (m.u32(fl::COUNT)? as i32).clamp(0, fl::MAX_ENTRIES as i32) as u32;
+    let mut turned = 0;
+    for index in 0..count {
+        let at = fl::entry_addr(index);
+        if m.u32(at + 4)? & 1 == 0 {
+            continue;
+        }
+        let p = at + ENTRY_POINT;
+        let point = [m.f32(p)?, m.f32(p + 4)?, m.f32(p + 8)?];
+        let d = [point[0] - eye[0], point[1] - eye[1], point[2] - eye[2]];
+        let len = (d[0] * d[0] + d[1] * d[1] + d[2] * d[2]).sqrt();
+        if !(len > 0.0) || (d[0] * tag[0] + d[1] * tag[1] + d[2] * tag[2]) / len < ON_SUN {
+            continue;
+        }
+        for k in 0..3 {
+            m.set_f32(p + 4 * k as u32, eye[k] + live[k] * len)?;
+        }
+        turned += 1;
+    }
+    Ok(turned)
 }
 
 /// The scenario's pointer (`0x004e0350`), its skies block (`+0x348` count,
@@ -123,7 +164,9 @@ fn note_fallback(m: &dyn GuestMemory) -> Result<(), MemFault> {
     if native_render::sun_live::noted_light().is_some() && !OURS.load(std::sync::atomic::Ordering::Relaxed) {
         return Ok(());
     }
-    if let Some(tag) = sky_tag_sun(m)? {
+    // The sky tag's first light, or the tag's sun a world stage noted
+    // before (`render.sun`'s `tag`) when the sky's records do not give one.
+    if let Some(tag) = sky_tag_sun(m)?.or_else(native_render::sun_live::noted_tag) {
         OURS.store(true, std::sync::atomic::Ordering::Relaxed);
         native_render::sun_live::note_tag(tag);
         let light = native_render::sun_live::light(tag);
@@ -272,6 +315,30 @@ mod tests {
         assert_eq!(g.f32(first + LIGHT_SIZE + 0xc).unwrap(), 2.0, "the other light stays");
         restore(&mut g, &moved).unwrap();
         assert_eq!((g.f32(first + 0xc).unwrap(), g.f32(first + 0x10).unwrap()), (-0.87, 0.61));
+    }
+
+    #[test]
+    fn a_flare_entry_toward_the_tags_sun_turns_to_the_live_one_about_the_eye() {
+        use scene_extract::flares as fl;
+        let tag = native_render::sun_live::sun_direction(0.1, 0.5);
+        let live = native_render::sun_live::sun_direction(3.5, 0.2);
+        let eye = [100.0, -112.0, 30.0];
+        let mut g = FakeGuest::new();
+        g.put_f32(fl::CAMERA_POSITION, eye[0]).put_f32(fl::CAMERA_POSITION + 4, eye[1]).put_f32(fl::CAMERA_POSITION + 8, eye[2]);
+        g.put_u32(fl::COUNT, 2);
+        // Entry 0 the sun's, 1000 out; entry 1 a lamp beside the eye.
+        let (sun, lamp) = (fl::entry_addr(0), fl::entry_addr(1));
+        g.put_u32(sun + 4, 3).put_u32(lamp + 4, 3);
+        for k in 0..3u32 {
+            g.put_f32(sun + ENTRY_POINT + 4 * k, eye[k as usize] + tag[k as usize] * 1000.0);
+            g.put_f32(lamp + ENTRY_POINT + 4 * k, eye[k as usize] + 2.0);
+        }
+        assert_eq!(turn_sky_entries(&mut g, tag, live).unwrap(), 1);
+        let at = |a: u32, k: u32| g.f32(a + ENTRY_POINT + 4 * k).unwrap();
+        for k in 0..3u32 {
+            assert!((at(sun, k) - (eye[k as usize] + live[k as usize] * 1000.0)).abs() < 1e-2);
+            assert_eq!(at(lamp, k), eye[k as usize] + 2.0, "the lamp stays");
+        }
     }
 
     #[test]
