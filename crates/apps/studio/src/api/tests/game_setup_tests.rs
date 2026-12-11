@@ -42,6 +42,13 @@ pub(super) fn setup(api: &mut Api, app: &mut App, t: &Temp, name: &str) {
             call(api, app, m::SIEGE_PLAN, json!({"per_side": 1}));
             package(api, app, "siege-example");
         }
+        // A variant to edit, and for the playlist route a playlist file.
+        m::VARIANTS_SET | m::VARIANTS_SAVE | m::VARIANTS_USE => {
+            call(api, app, m::VARIANTS_OPEN, json!({"new": "slayer"}));
+            if name == m::VARIANTS_USE {
+                call(api, app, m::DOC_OPEN, json!({"playlists": t.path("multiplayer_hopper.dat").display().to_string()}));
+            }
+        }
         _ => {}
     }
 }
@@ -157,4 +164,103 @@ fn siege_plans_edits_the_timeline_and_saves_a_variant() {
     let bytes = std::fs::read(t.path("data/packages/s").join(path)).unwrap();
     let doc = ::workspace::read_map_variant(&bytes).unwrap();
     assert!(!doc.ops.is_empty());
+}
+
+/// The first setting of the open variant's pages: its id, title and value.
+fn first_setting(open: &Value) -> (u64, String, i64) {
+    let s = open["open"]["pages"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .flat_map(|p| p["settings"].as_array().unwrap().iter())
+        .next()
+        .expect("a page with a setting");
+    (s["id"].as_u64().unwrap(), s["title"].as_str().unwrap().to_owned(), s["value"].as_i64().unwrap())
+}
+
+#[test]
+fn a_game_variant_is_made_edited_saved_opened_again_and_given_to_a_playlist_entry() {
+    let t = Temp::new("variants");
+    let mut app = app(&t);
+    let mut api = Api::new();
+    let list = call(&mut api, &mut app, m::VARIANTS_LIST, json!({}));
+    assert!(list["open"].is_null());
+    assert!(list["types"].as_array().unwrap().iter().any(|t| t["key"] == "slayer"), "{list}");
+    // With nothing open, an edit and a save are refused, and a bad type is invalid.
+    assert_eq!(code_of(api.call(&mut app, m::VARIANTS_SET, json!({"name": "x"}))), code::REFUSED);
+    assert_eq!(code_of(api.call(&mut app, m::VARIANTS_SAVE, json!({}))), code::REFUSED);
+    assert_eq!(code_of(api.call(&mut app, m::VARIANTS_OPEN, json!({"new": "golf"}))), code::INVALID_PARAMS);
+    assert_eq!(code_of(api.call(&mut app, m::VARIANTS_OPEN, json!({}))), code::INVALID_PARAMS);
+
+    let open = call(&mut api, &mut app, m::VARIANTS_OPEN, json!({"new": "slayer"}));
+    assert_eq!(open["open"]["type"], "slayer");
+    assert_eq!(open["open"]["dirty"], false);
+    let (id, title, value) = first_setting(&open);
+
+    // Every change or none: a setting that is not there changes nothing.
+    let bad = api.call(&mut app, m::VARIANTS_SET, json!({"name": "Half", "settings": {id.to_string(): value, "no such setting": 1}}));
+    assert_eq!(code_of(bad), code::INVALID_PARAMS);
+    let now = call(&mut api, &mut app, m::VARIANTS_LIST, json!({}));
+    assert_eq!(now["open"]["name"], open["open"]["name"]);
+
+    // The first value the setting takes is set, by its title.
+    let mut set = None;
+    for candidate in [value + 1, value - 1, 0, 1, 2, 5] {
+        if candidate == value {
+            continue;
+        }
+        let r = api.call(&mut app, m::VARIANTS_SET, json!({"name": "My slayer", "settings": {title.clone(): candidate}}));
+        if let Ok(v) = r {
+            set = Some((candidate, v));
+            break;
+        }
+    }
+    let (candidate, after) = set.expect("one value is taken");
+    assert_eq!(after["open"]["name"], "My slayer");
+    assert_eq!(after["open"]["dirty"], true);
+    assert_eq!(first_setting(&after).2, candidate);
+
+    let saved = call(&mut api, &mut app, m::VARIANTS_SAVE, json!({}));
+    let path = std::path::PathBuf::from(saved["path"].as_str().unwrap());
+    assert_eq!(path, t.path("data").join("game-variants").join("My slayer.h2variant"));
+    assert!(path.is_file());
+    let listed = call(&mut api, &mut app, m::VARIANTS_LIST, json!({}));
+    assert_eq!(listed["open"]["dirty"], false);
+    assert_eq!(listed["files"][0]["name"], "My slayer");
+
+    // Closed, and opened again from the file: the same record.
+    call(&mut api, &mut app, m::VARIANTS_OPEN, json!({"close": true}));
+    let back = call(&mut api, &mut app, m::VARIANTS_OPEN, json!({"file": path.display().to_string()}));
+    assert_eq!(back["open"]["name"], "My slayer");
+    assert_eq!(first_setting(&back).2, candidate);
+
+    // A playlist entry takes the record; nothing says which when none is named.
+    call(&mut api, &mut app, m::DOC_OPEN, json!({"playlists": t.path("multiplayer_hopper.dat").display().to_string()}));
+    let used = call(&mut api, &mut app, m::VARIANTS_USE, json!({"playlist": 0, "entry": 0}));
+    assert_eq!(used["used"], "playlist 0 entry 0");
+    assert_eq!(code_of(api.call(&mut app, m::VARIANTS_USE, json!({}))), code::INVALID_PARAMS);
+}
+
+#[test]
+fn content_forge_turns_the_mode_on_with_the_variant_in_front() {
+    let t = Temp::new("open-forge");
+    let mut app = app(&t);
+    assert!(!app.forge_mode_on());
+    app.dispatch(Action::OpenForge);
+    assert!(app.forge_mode_on());
+    assert_eq!(app.front_doc(), Some(crate::app::Doc::Forge));
+    // Again, it only brings the document forward; Leave turns the mode off.
+    app.dispatch(Action::OpenForge);
+    assert!(app.forge_mode_on());
+    app.dispatch(Action::LeaveForge);
+    assert!(!app.forge_mode_on());
+}
+
+#[test]
+fn the_content_menu_lists_forge_and_game_variants() {
+    let rows = crate::app::commands::menu_bar::entries(&App::new());
+    for (id, label) in [("menu:forge", "Forge"), ("menu:game-variants", "Game variants")] {
+        let row = rows.iter().find(|r| r.id == id).unwrap_or_else(|| panic!("{id} is in the command bar"));
+        assert_eq!((row.label.as_str(), row.detail.as_str()), (label, "Content"));
+    }
 }

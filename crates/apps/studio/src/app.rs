@@ -521,6 +521,11 @@ pub enum Action {
     OpenText,
     /// The Font editor's bench (docs/apps/studio/fonts.md).
     OpenFonts,
+    /// Content > Forge: Forge mode on for the open level, with its variant
+    /// document in front (docs/apps/studio/studio-flow.md, "Forge mode").
+    OpenForge,
+    /// Forge mode off; the variant stays open as a document.
+    LeaveForge,
     /// Content > Films & Screenshots: the browser (docs/apps/studio/films.md).
     OpenFilms,
     /// A film in the player, its session started.
@@ -1645,7 +1650,7 @@ impl App {
             Action::SelectMap(_) | Action::SelectHalo1Map(_) | Action::OpenMapPack(_) | Action::OpenContent { .. }
             | Action::OpenStoreLevel { .. } | Action::OpenPackageEntry(_) | Action::OpenAsset { .. } | Action::OpenFields { .. }
             | Action::SetTool(_) | Action::Show(_) | Action::OpenDoc(_)
-            | Action::OpenText | Action::OpenFonts | Action::OpenFilms | Action::OpenFilm(_) | Action::OpenShot(_) | Action::OpenEngineVr | Action::OpenEngineBench | Action::OpenCinematicDrafts { .. }
+            | Action::OpenText | Action::OpenFonts | Action::OpenForge | Action::OpenFilms | Action::OpenFilm(_) | Action::OpenShot(_) | Action::OpenEngineVr | Action::OpenEngineBench | Action::OpenCinematicDrafts { .. }
         ) {
             self.frame.home = false;
             if self.frame.repository && matches!(&action, Action::SelectMap(_)) {
@@ -2020,6 +2025,12 @@ impl App {
                     selection: None,
                     scope: frame::Scope::Everywhere,
                 });
+            }
+            Action::OpenForge => self.open_forge(),
+            Action::LeaveForge => {
+                if let Err(e) = self.forge_mode_set(false) {
+                    self.error(format!("Forge: {e}"));
+                }
             }
             Action::OpenFilms => self.open_films(),
             Action::OpenFilm(path) => self.open_film(&path),

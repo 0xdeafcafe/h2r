@@ -610,7 +610,7 @@ side is `REFUSED`, no map `NO_DOCUMENT`. Tests: `api/tests/siege_tests.rs`.
 
 ## Game setup
 
-`api/game_setup.rs` covers the Skulls and Campaigns pages and the
+`api/game_setup.rs` covers the Skulls, Campaigns and Game variants pages and the
 Firefight and Siege tools ([game-setup.md](../game-setup.md)). A save
 goes to `package`, or else to the edit target. It answers `{package,
 path}`, and with neither `package` nor a target it is `NO_TARGET`. A
@@ -622,6 +622,11 @@ refused edit changes nothing, even when the call made several.
 | `skulls.set` | `skull?` (key or index), `on?`, `dials?` `{key: number}`, `name?` | edits the open set and answers the skull's card |
 | `skulls.open` | `package` and `path`, or `new` | opens a saved set or starts a new one |
 | `skulls.save` | `package?` | writes `skulls/<slug>.skulls.toml` |
+| `variants.list` | | the Game variants page: `types`, the disc's `builtins`, the saved `files`, and the `open` variant (`name`, `type`, `dirty`, `issues`, and its settings by page with each `id`, `title`, `value` and `choices`) |
+| `variants.open` | one of `new` (a game type's key), `builtin` (index or name; opens a copy), `file`, `close` | opens it on the page and answers `variants.list` |
+| `variants.set` | `name?`, `settings?` `{id or title: number, bool or choice label}` | edits the open variant, every change or none, and answers `variants.list` |
+| `variants.save` | | writes `<data>/game-variants/<name>.h2variant`; `REFUSED` with none open, no name or a setting the game rejects; answers `{path, name}` |
+| `variants.use` | `playlist` and `entry` (from 0), or `launch` | gives a playlist entry the record, or saves and starts it in Launch |
 | `campaign.status` | | the open campaign, its `missions`, `dirty`, `refusal`, and the saved `campaigns` |
 | `campaign.levels` | | the levels a mission may be: `{game, map, name}` |
 | `campaign.edit` | `new?`, `info?`, `add?` `{game, map, name?, at?}`, `remove?`, `move?` `{from, to}`, `mission?` with `set?` | edits, applied in that order; `set` merges mission fields and `null` clears one |

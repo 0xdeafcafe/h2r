@@ -1316,7 +1316,7 @@ impl Studio {
         }
     }
 
-    /// Game setup's Skulls and Campaigns pages (docs/apps/studio/game-setup.md):
+    /// Game setup's Skulls, Campaigns and Game variants pages (docs/apps/studio/game-setup.md):
     /// the page switch and the page's list, its cards or missions, and its
     /// inspector.
     fn game_setup_windows(&mut self, ui: &Ui, app: &mut App, r: [frame::Rect; 3], actions: &mut Vec<Action>) {
@@ -1328,15 +1328,18 @@ impl Studio {
             match page {
                 SetupPage::Skulls => game_setup::skulls_list(ui, app, gs, actions),
                 SetupPage::Campaigns => game_setup::campaign_list(ui, app, gs, actions),
+                SetupPage::Variants => game_setup::variants_list(ui, app, gs, actions),
             }
         });
         frame::pinned(ui.window("###game-setup-centre"), r[1], WindowFlags::empty()).build(|| match page {
             SetupPage::Skulls => game_setup::skulls_cards(ui, app, actions),
             SetupPage::Campaigns => game_setup::campaign_missions(ui, app, gs, actions),
+            SetupPage::Variants => game_setup::variants_form(ui, app, actions),
         });
         frame::pinned(ui.window("###game-setup-inspector"), r[2], WindowFlags::empty()).build(|| match page {
             SetupPage::Skulls => game_setup::skulls_inspector(ui, app, actions),
             SetupPage::Campaigns => game_setup::campaign_inspector(ui, app, actions),
+            SetupPage::Variants => game_setup::variants_inspector(ui, app, gs, actions),
         });
     }
 
