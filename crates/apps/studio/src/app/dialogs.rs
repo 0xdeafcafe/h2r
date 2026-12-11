@@ -117,7 +117,7 @@ impl App {
             "new-map" => self.dialogs.new_map.is_some(),
             "new-asset" => self.new_asset.form.open,
             "lightmaps" => self.light_bake.dialog.open,
-            "imports" => self.imports.open,
+            "imports" => self.imports_visible(),
             "new-tag" => self.edits.new_tag.is_some(),
             _ => self.dialogs.wanted(id).unwrap_or_else(|| self.dialogs.shown.contains(&id)),
         }
