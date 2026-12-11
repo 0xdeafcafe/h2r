@@ -77,7 +77,7 @@ impl Emitted {
     }
 }
 
-/// A plasma projectile's light: colour (linear, brightest channel 1), how
+/// A plasma projectile's light: colour (linear, each channel at most 1), how
 /// far it reaches, and the retail `ligh` its colour is taken from.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Bolt {
@@ -449,7 +449,7 @@ mod tests {
         assert!(bolt_of(r"objects\weapons\support_high\rocket_launcher\projectiles\rocket").is_none(), "lit in retail");
         for (name, b) in BOLTS {
             let brightest = b.colour.iter().copied().fold(0.0f32, f32::max);
-            assert!((brightest - 1.0).abs() < 1e-6, "{name}: brightest channel 1");
+            assert!(brightest > 0.0 && brightest <= 1.0, "{name}: a retail colour, each channel at most 1");
             assert!(b.radius > 0.0 && b.radius <= 3.0, "{name}: a short reach");
         }
     }

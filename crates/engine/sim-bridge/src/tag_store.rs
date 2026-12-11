@@ -51,8 +51,8 @@ pub fn reset() {
 /// `None` when the tag does not resolve or is not of `T`'s group; the
 /// caller names which tag it expected.
 ///
-/// A fault while decoding is a bug in a definition or in the map, so it
-/// panics with the tag and the fault rather than answering a default.
+/// A fault while decoding is a bug in a definition or in the map: it logs
+/// once per tag with the fault and answers `None`, as an unresolved tag does.
 pub fn record<T: Record>(cx: &Cx, tag: Datum) -> Option<Arc<T>> {
     cx.read(|m| record_in::<T>(m, tag))
 }
@@ -62,7 +62,10 @@ pub fn record_in<T: Record>(m: &dyn GuestMemory, tag: Datum) -> Option<Arc<T>> {
     with_store(|store| {
         store
             .get::<T>(&GuestTags(m), &sim_core::epoch::SIM, tag.raw())
-            .unwrap_or_else(|e| panic!("tags: {:#010x} did not decode: {e:?}", tag.raw()))
+            .unwrap_or_else(|e| {
+                logging::error_once!(target: "tags", key: tag.raw(), "tag {:#010x} did not decode: {e:?}", tag.raw());
+                None
+            })
     })
 }
 

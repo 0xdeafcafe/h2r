@@ -199,7 +199,8 @@ fn the_mauler_spiker_hammer_and_laser_have_a_row_in_every_sandbox() {
 /// Halo 3's vehicles have halo3 rows; a vehicle Halo 2 or Halo 1 has no
 /// counterpart for swaps to its nearest there (the Mongoose to the Ghost,
 /// the machine-gun turret to the Shade, the Prowler to the Ghost), never
-/// to none, but for the Elephant, which both drop. Every row has a Halo 2
+/// to none, but for the Elephant and Cyberdyne's security camera, which
+/// both drop. Every row has a Halo 2
 /// template (the Chopper the warthog, the Hornet the Pelican); a placed
 /// `warthog_gauss` is the rocket warthog.
 #[test]
@@ -233,7 +234,7 @@ fn the_rows_send_each_halo3_vehicle_to_a_vehicle_of_every_sandbox() {
         let path = p.key.path.strip_prefix("halo3\\").unwrap();
         assert!(h3_convert::vehicles::template_of(path).is_some(), "{role}: {path}");
         for s in [&rows.halo2, &rows.halo1] {
-            if role == "vehicle.elephant" {
+            if role == "vehicle.elephant" || role == "vehicle.camera.security" {
                 assert!(matches!(s.role_row(role), Some(Row::None)), "{role}: {}", s.file);
             } else {
                 assert!(matches!(s.role_row(role), Some(Row::Tag(_))), "{role}: {} has no vehicle for it", s.file);

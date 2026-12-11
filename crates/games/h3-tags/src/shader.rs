@@ -605,6 +605,7 @@ impl ColourFn {
 
     fn get(b: &[u8]) -> Option<Self> {
         let flags = u32::from_le_bytes(b[0..4].try_into().ok()?);
+        let piece_count = u32::from_le_bytes(b.get(0x3c..0x40)?.try_into().ok()?).min(PIECES as u32) as u8;
         (flags & 1 != 0).then(|| Self {
             periodic: flags & 2 != 0,
             transition: flags & 4 != 0,
@@ -617,7 +618,7 @@ impl ColourFn {
             from: f32_at(b, 16),
             to: f32_at(b, 20),
             colours: std::array::from_fn(|c| std::array::from_fn(|k| f32_at(b, 0x18 + 12 * c + 4 * k))),
-            piece_count: u32::from_le_bytes(b[0x3c..0x40].try_into().ok()?).min(PIECES as u32) as u8,
+            piece_count,
             pieces: std::array::from_fn(|c| std::array::from_fn(|k| f32_at(b, 0x40 + 12 * c + 4 * k))),
         })
     }

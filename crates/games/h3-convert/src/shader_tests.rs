@@ -279,12 +279,15 @@ fn the_terrain_family_takes_up_to_four_layers() {
     assert_eq!(family_for(RMTR, &terrain_picks(["off", "off", "off", "off"])), Err("material_0..3=off".into()));
     assert!(family_for("rmhg", &[]).is_err());
     assert_eq!(family_for(RMSH, &picks(&[])), Ok(Family::Standard));
-    // Specular and an environment map are named as drawn simpler.
+    // Specular and a dynamic environment map are named as drawn simpler; a
+    // per_pixel one draws its cube.
     let mut spec = terrain_picks(["diffuse_plus_specular", "off", "off", "off"]);
     assert_eq!(approximations(&spec).len(), 1);
     assert_eq!(approximations(&terrain_picks(["off", "off", "off", FOUR_MATERIAL_SPECULAR])).len(), 1);
     assert!(approximations(&terrain_picks(["off", "off", "off", FOUR_MATERIAL_DIFFUSE])).is_empty());
     spec[1].1 = "per_pixel".into();
+    assert_eq!(approximations(&spec).len(), 1);
+    spec[1].1 = "dynamic".into();
     assert_eq!(approximations(&spec).len(), 2);
 }
 
