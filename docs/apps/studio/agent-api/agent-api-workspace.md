@@ -81,6 +81,21 @@ when the folder's fingerprint changes (checked every 5 s), so a new disc
 image shows without a call. An install cannot be stopped part way:
 `job.stop` on it is refused.
 
+## Imports
+
+What Content > Imports shows ([imports.md](../imports.md)): the Halo 1 and
+Halo 3 maps of the disc folder and the tag store, each with its conversion
+state and gaps, read from the store's files. The code is `api/imports.rs`
+over `app/imports.rs`; the tests are `api/tests/imports_tests.rs`.
+
+| Method | Params | Answers |
+|---|---|---|
+| `imports.list` | `{game?, state?, query?, all?, refresh?}` | `open`, `folder`, `converting` (`{source, job, done, total, line}` while an install runs), `last_install` and `games`: each `{game: halo1\|halo3, label, converter, last_import_ms, log, counts: {converted, converting, failed, stale, not_converted, with_gaps}, sources: [{id, kind, label, state, maps, job, progress}], maps: [{game, map, state, source, kind, gaps, errors, error_count, losses, loss_count, refused, error}]}`. `state` is `converted`, `converting`, `failed`, `stale` or `not_converted`; as a filter it also takes `problem` (anything not converted, or with gaps). `errors` and `losses` list the first 8, all with `all`. `refresh` reads the files again at once (otherwise a read within 2 s stands) |
+| `imports.log` | `{game, map?, lines?}` | `{game, path, exists, map, lines, total}`: the last `lines` (default 200) of `<data>/tags/<game>/import.log`, or the lines under the map's `== <stem> ==`; `exists: false` when no conversion has run |
+| `imports.convert` | `{game, map?, source?, force?}` | `{job, source, game, force}`: the console job `install-content` over the source that holds `map`, or `source` (an id or a kind), else the game's first source not up to date; `force` converts every unit again. `REFUSED` while another install runs, for a source up to date without `force`, for a game the folder holds no source of |
+| `imports.open` | `{game, map}` | `{opened, game}`: opens a converted map as Home's card does. `REFUSED` for a map not converted, failed or unknown |
+| `imports.view` | `{open?, game?, problems?, query?, map?, log?}` | the dialog's state `{open, game, problems, query, map}`; `log: true` opens the Console on the last install's log |
+
 ## The graph
 
 Everything that can be clicked is a node with one address
@@ -308,6 +323,7 @@ One World and the Engine bench ([frame.md](../frame.md), "One World"):
 | `lighting.status {id?, wait_ms?}` | where the last (or `id`'s) bake stands: `progress` (the line the window shows), `percent`, `done`, `failed`, `error`, then the same result as `lighting.bake.result` (`bsps`, `outputs`, `reload`, `applied`, `applied_at_ms`). When a bake succeeds the World and a paired game take its lightmaps at once |
 | `lighting.bake.cancel {id?}` | stops the bake's process (`job.stop`); it reads `stopped`, and a BSP already written stays written. With no `id` while a queue runs it stops the queue instead: the running map's job, and the maps waiting are dropped (`{queue: "cancelled", dropped, state}`). Any cancel holds the background bake and, of a queue's bake, cancels the whole queue: nothing starts again until `lighting.bake` or `lighting.bake.auto {enabled: true}` |
 | `lighting.bake.reload {}` | `lighting.reload` on the paired game at the next frame (the active BSP's world reloads, the map stays); the answer is the reload's state. REFUSED with no game paired |
+| `lighting.lightmaps {map?}` | lightmaps at a glance ([light-lens.md](../light-lens.md#lightmaps)): `bsps` (each baked with its newest bundle `bundle`, `state` (the hash), `bytes`, `baked_ms`, `older_bundles` and `live_bounce`, or `baked: false` with the last bake's `state` and `error`), `baked`, `last_baked_ms`, `rebake_needed`, `auto` (`enabled`, `phase`, `words`), `bake` (the running or last job: `state`, `running`, `percent`, `progress`, `seconds`, `error`, `applied`) or null, `queue_running`, and `view` (`shading`, every `shadings` `{id, label, debug}`, the game's `lighting` and `game_mode`). Reads only |
 | `lighting.bake.status {rescan?}` | the level's lighting bake kept current in the background ([light-bake-background.md](../light-bake-background.md)): `phase` (`up_to_date`, `settling`, `waiting_for_save`, `baking`, `failed`, `no_level`), `words` (the foot line), `mode` (`background` or `on_save`), `areas_left`, `dirty` (`bsps`, `areas`, `causes`), the `queue` of pieces (`bsp`, or `pages` with their areas and pages), the piece `running` with its percent, `estimate_seconds`, `page_seam` (false while no area to page table is read, so a local edit bakes its BSP), `scan_error`. `rescan` reads the open map's bake inputs now |
 | `lighting.bake.auto {enabled?, mode?, save?, ask?}` | steers it: `enabled` (default false: baking by itself is an opt-in; off, dirty work raises the World's "Lighting out of date" chip and nothing starts until `ask: "bake"`; `ask: "dismiss"` closes the chip), `mode` (`background`, `on_save`, `auto`: by the level's size), `save` (a level that bakes on save was saved). Answers `lighting.bake.status` |
 | `lighting.recipe {map?}` | the map's lightmap recipe as the bake resolves it: `values` (`sun_radius_deg`, `shade_density`, `sky_gain`, `fill`), every field in `recipe`, the `file` a save writes and its `package` (the last `lightmap` item that takes the map; `shared` when that item takes other maps too), `from`, and `rebake_needed` |

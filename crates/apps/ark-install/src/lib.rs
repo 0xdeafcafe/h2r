@@ -58,6 +58,9 @@ pub struct Ark {
     halo1: Install,
     map_pack: Install,
     halo3: Install,
+    /// Convert every unit again, though up to date (the Imports view's
+    /// Convert again). The Halo 2 extract stays as it is.
+    pub force: bool,
 }
 
 /// Where `prepare` stands for one converter, by a dry run.
@@ -111,6 +114,7 @@ impl Ark {
             halo1,
             map_pack,
             halo3,
+            force: false,
         }
     }
 }
@@ -145,7 +149,7 @@ impl Installer for Ark {
                 progress(Event::Done(*k));
             }
         }
-        let o = opts_for(picks, false);
+        let o = opts_for(picks, self.force);
         let mut lines = Vec::new();
         if o.halo1 || o.map_pack || o.halo3 {
             let out = prepare::prepare(&self.disc, &self.data, o, &mut |s| progress(Event::Log(s)));

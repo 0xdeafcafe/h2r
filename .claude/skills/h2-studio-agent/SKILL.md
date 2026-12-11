@@ -16,7 +16,10 @@ For the running game, use the [agent API skill](../h2-agent-api/SKILL.md).
 
 ```sh
 h2 studio status            # session.status: map, documents, game link
-h2 studio session.methods   # every method, its params, its readiness
+h2 studio session.methods '{"match":"new map","brief":true}'   # find a method: one line each
+h2 studio session.methods '{"prefix":"blockout.","brief":true}'
+h2 studio shell.menus '{"menu":"file"}'    # the menu items shell.menu takes
+h2 studio shell.capture '{"out":"/tmp/studio.png"}'   # the window's own frame, covered or not
 h2 studio session.log 20
 ```
 
@@ -77,7 +80,7 @@ to keep: **stop at `review.add`** and hand the item to the owner.
 `review.resolve` refuses `plan_read`, `concept_set`, `look_proposal` and
 an accepted `reference`. `look.accept` and `concept.settle` always refuse
 the socket. Do not call `plan.accept` on a read you staged, or
-`image.accept` / `image.apply` / `make.like.keep` / `make.code.keep`, to finish a review-gated flow; leave them
+`image.accept` / `image.apply` / `make.like.keep` / `make.code.keep` / `asset.new.keep` / `codex.sign_in` / `codex.sign_out`, to finish a review-gated flow; leave them
 for the owner's Accept in the window.
 
 ```sh
