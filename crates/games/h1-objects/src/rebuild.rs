@@ -3349,6 +3349,35 @@ pub fn dialogue(
     built(d, &r)
 }
 
+/// The body vitality a rebuilt vehicle's model carries: far above any
+/// damage Halo 1 deals, so the health fraction (`+0xec`) stays at 1.0.
+pub const UNDAMAGED_VITALITY: f32 = 1.0e9;
+
+/// `hlmt +0x60` element flag 7: damage cannot kill the object.
+pub const CANNOT_DIE_FROM_DAMAGE: u32 = 1 << 7;
+
+/// A rebuilt vehicle's model damage info: a body that damage does not
+/// touch, so Halo 2 reads the vehicle as whole.
+///
+/// `object_new` (`0xb81e1` to `0xb8227`) sets an object's health fraction
+/// (`+0xec`) to 1.0 when the model's damage info (`hlmt +0x60`, `+0x28`)
+/// has a maximum body vitality above zero, else 0.0, and a model with no
+/// damage info gives 0.0. A vehicle's health fraction under 0.1 makes
+/// Halo 2's AI behaviour `0x1bc2a0` (`0x1bc3c9`) take every rider with no
+/// boarding seat out of it (unit action `0x1d`) whenever the vehicle has
+/// no driver and no actor: a Pelican that a recording flies and a script
+/// loads with marines (`b30`'s `cutscene_insertion`) dropped them at once.
+/// Halo 1's vehicles are never abandoned by their riders so. The vehicle's
+/// own Halo 1 vitality is not ported (docs/games/h1/objects/objects.md,
+/// "What's left"), so damage does not kill it.
+pub(crate) fn model_undamaged(r: &mut Record) -> Result<()> {
+    let d = def(b"hlmt")?.child("new_damage_info").expect("model damage");
+    let mut damage = defs::default_record(d);
+    set(&mut damage, "flags", Val::Flags(CANNOT_DIE_FROM_DAMAGE))?;
+    set(&mut damage, "maximum_vitality", Val::Float(UNDAMAGED_VITALITY))?;
+    set(r, "new_damage_info", Val::Block(vec![damage]))
+}
+
 /// H2 speech setup (0x114ec0) honors variant dialogue at +0x34. Voice
 /// variants are selected only by the speech hook, using the marked
 /// Halo 1 selector. The default visual variant keeps its own index.
