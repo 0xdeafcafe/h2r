@@ -347,7 +347,7 @@ fn shell_state_lists_each_panel_of_the_scope_with_its_state() {
 
 /// `shell.capture` draws the open state at a size and scale, writes the
 /// picture, names the panels and answers the geometry findings; the
-/// window refuses it. Skipped (NO_GPU) on a machine with no renderer.
+/// window asks its own next frame instead. Skipped (NO_GPU) on a machine with no renderer.
 #[test]
 fn shell_capture_draws_the_state_and_answers_its_geometry() {
     let t = Temp::new("shell-capture");
@@ -366,13 +366,84 @@ fn shell_capture_draws_the_state_and_answers_its_geometry() {
     let windows = got["windows"].as_array().unwrap();
     assert!(windows.iter().any(|w| w["name"].as_str().is_some_and(|n| n.ends_with("###viewport"))), "{got}");
     assert!(got["findings"].is_array());
-    // A size or scale off the table is refused, and the window refuses it.
+    // A size or scale off the table is refused.
     let bad = api.call(&mut app, m::SHELL_CAPTURE, json!({"scale": 3})).unwrap_err();
     assert_eq!(bad.code, code::INVALID_PARAMS);
+}
+
+/// In the window `shell.capture` asks the window's next frame, which
+/// writes the picture and answers; one capture runs at a time.
+#[test]
+fn shell_capture_in_the_window_waits_for_the_windows_own_frame() {
+    let t = Temp::new("shell-capture-window");
+    let mut app = app(&t);
+    let out = t.path("window.png");
     let mut windowed = Api::new();
     windowed.window = true;
-    let refused = windowed.call(&mut app, m::SHELL_CAPTURE, params).unwrap_err();
-    assert_eq!(refused.code, code::REFUSED);
+    let asked = call(&mut windowed, &mut app, m::SHELL_CAPTURE, json!({"out": out.display().to_string()}));
+    assert_eq!(asked["pending"], true);
+    assert!(app.window_capture.wanted());
+    // No other capture starts until the frame answers.
+    let again = windowed.call(&mut app, m::SHELL_CAPTURE, json!({"out": out.display().to_string()})).unwrap_err();
+    assert_eq!(again.code, code::REFUSED);
+    // The frame has not been drawn: no answer yet.
+    let path = out.display().to_string();
+    assert!(super::super::shell_capture::window_answer(&mut app, &path).is_none());
+    // The window's frame takes the request and writes the picture.
+    assert_eq!(app.window_capture.take(), Some(out.clone()));
+    app.window_capture.finish(Ok([1600, 1000]));
+    let got = super::super::shell_capture::window_answer(&mut app, &path).unwrap().unwrap();
+    assert_eq!((got["size"].clone(), got["source"].clone()), (json!([1600, 1000]), json!("window")));
+    assert_eq!(got["path"], path.as_str());
+    assert!(!app.window_capture.busy());
+}
+
+/// `shell.menus` lists every id `shell.menu` takes, and an unknown item
+/// is refused naming them.
+#[test]
+fn shell_menus_lists_the_items_and_an_unknown_item_names_them() {
+    let t = Temp::new("shell-menus");
+    let mut app = app(&t);
+    let mut api = Api::new();
+    let all = call(&mut api, &mut app, m::SHELL_MENUS, json!({}));
+    let ids: Vec<&str> = all["items"].as_array().unwrap().iter().map(|r| r["id"].as_str().unwrap()).collect();
+    for id in ["new-map", "open-source", "snap-grid", "skulls", "account"] {
+        assert!(ids.contains(&id), "{id} in {ids:?}");
+    }
+    let file = call(&mut api, &mut app, m::SHELL_MENUS, json!({"menu": "file"}));
+    let file = file["items"].as_array().unwrap();
+    assert!(file.iter().all(|r| r["menu"] == "File") && file.iter().any(|r| r["id"] == "new-map"));
+    let found = call(&mut api, &mut app, m::SHELL_MENUS, json!({"match": "grid"}));
+    assert!(found["items"].as_array().unwrap().iter().any(|r| r["id"] == "snap-grid"));
+    let e = api.call(&mut app, m::SHELL_MENU, json!({"item": "Nonsense"})).unwrap_err();
+    assert_eq!(e.code, code::INVALID_PARAMS);
+    assert!(e.message.contains("open-source") && e.message.contains("account"), "{}", e.message);
+    // The label in any case names the item; Account answers the Live status.
+    let acct = call(&mut api, &mut app, m::SHELL_MENU, json!({"item": "Account"}));
+    assert!(acct["result"].is_object(), "{acct}");
+    // A window item needs the window.
+    let e = api.call(&mut app, m::SHELL_MENU, json!({"item": "New scenario..."})).unwrap_err();
+    assert_eq!(e.code, code::REFUSED);
+}
+
+/// `session.methods` narrows by prefix and words, and `brief` is one line
+/// a method.
+#[test]
+fn session_methods_filters_by_prefix_and_word_with_one_line_help() {
+    let t = Temp::new("methods-filter");
+    let mut app = app(&t);
+    let mut api = Api::new();
+    let shell = call(&mut api, &mut app, m::METHODS, json!({"prefix": "shell."}));
+    let shell = shell.as_array().unwrap();
+    assert!(!shell.is_empty() && shell.iter().all(|d| d["name"].as_str().unwrap().starts_with("shell.")));
+    let brief = call(&mut api, &mut app, m::METHODS, json!({"match": "NEW map", "brief": true}));
+    let brief = brief.as_array().unwrap();
+    assert!(brief.iter().any(|d| d["name"] == "map.new"), "{brief:?}");
+    for d in brief {
+        assert!(d["params"].is_null() && d["help"].as_str().unwrap().chars().count() <= 140);
+    }
+    let all = call(&mut api, &mut app, m::METHODS, json!({}));
+    assert!(all.as_array().unwrap().len() > brief.len());
 }
 
 /// `shell.front` reads the tab in front, `home` or a document, and brings

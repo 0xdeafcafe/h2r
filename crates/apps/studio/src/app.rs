@@ -24,6 +24,7 @@ pub mod disc_search;
 pub mod disc_values;
 pub mod byte_map;
 pub mod game_window;
+pub mod window_capture;
 mod favourites;
 pub(crate) mod new_map;
 pub mod history;
@@ -800,6 +801,8 @@ pub struct LogLine {
 /// The whole studio state.
 pub struct App {
     pub(crate) window_menus: commands::menu_bar::WindowMenus,
+    /// `shell.capture` asked of the window ([`window_capture`]).
+    pub window_capture: window_capture::WindowCapture,
     source: Option<MapSource>,
     maps: Vec<String>,
     h2_map_groups: HashMap<String, MapGroup>,
@@ -1087,6 +1090,7 @@ impl App {
     pub fn new() -> Self {
         Self {
             window_menus: Default::default(),
+            window_capture: Default::default(),
             source: None,
             maps: Vec::new(),
             h2_map_groups: HashMap::new(),

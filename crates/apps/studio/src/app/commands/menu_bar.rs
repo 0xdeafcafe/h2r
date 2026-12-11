@@ -123,15 +123,90 @@ pub(crate) struct WindowMenus {
     pub queued: Vec<WindowItem>,
 }
 
+/// The Live account menu's id: it holds sign-in fields, so it is the
+/// `live.*` methods, and `shell.menu` answers with the status.
+pub(crate) const ACCOUNT: &str = "account";
+
+/// Every menu item an agent can name: its id, the menu that holds it, its
+/// label and shortcut, how it runs and whether it can now. The window's
+/// items (`shell.menu` queues them for the next frame), the bar's
+/// workspace commands (run at once) and the Live account (its own
+/// methods).
+pub(crate) fn listing(app: &App) -> Vec<serde_json::Value> {
+    let mut out: Vec<serde_json::Value> = WindowItem::ALL
+        .iter()
+        .map(|&item| {
+            let (id, menu, label, _) = item.info();
+            json!({
+                "id": id, "menu": menu, "label": label, "shortcut": item.shortcut(app),
+                "kind": "window", "enabled": app.window_menus.enabled.contains(&item),
+            })
+        })
+        .collect();
+    for row in entries(app) {
+        let id = row.id.strip_prefix("menu:").unwrap_or(&row.id);
+        if WindowItem::ALL.iter().any(|i| i.info().0 == id) {
+            continue;
+        }
+        out.push(json!({
+            "id": id, "menu": row.detail, "label": row.label, "shortcut": row.shortcut,
+            "kind": "bar", "enabled": !matches!(row.target, BarTarget::Disabled),
+        }));
+    }
+    out.push(json!({
+        "id": ACCOUNT, "menu": "Account", "label": "Account", "shortcut": "",
+        "kind": "method", "enabled": true, "methods": ["live.status", "live.sign_in", "live.sign_out"],
+    }));
+    out
+}
+
+/// A menu item's id, from what an agent wrote: the id, or its label in
+/// any case.
+pub(crate) fn resolve(app: &App, item: &str) -> Option<String> {
+    let want = item.trim().to_lowercase();
+    listing(app).into_iter().find_map(|row| {
+        let (id, label) = (row["id"].as_str()?, row["label"].as_str()?);
+        (id.to_lowercase() == want || label.to_lowercase() == want).then(|| id.to_owned())
+    })
+}
+
+/// `unknown menu item "x"`, naming every valid id.
+pub(crate) fn unknown(app: &App, item: &str) -> crate::api::RpcError {
+    let ids: Vec<String> = listing(app)
+        .iter()
+        .filter_map(|r| r["id"].as_str().map(str::to_owned))
+        .collect();
+    err(
+        code::INVALID_PARAMS,
+        format!("unknown menu item {item:?}: the ids are {} (shell.menus lists them with their menus and labels)", ids.join(", ")),
+    )
+}
+
+/// `shell.menus`: [`listing`], from one menu (`menu`, a word of its name)
+/// and/or whose id or label holds `match`.
+pub(crate) fn list(app: &App, p: &P) -> Reply {
+    let menu = p.opt_str("menu")?.map(str::to_lowercase);
+    let word = p.opt_str("match")?.map(str::to_lowercase);
+    let items: Vec<_> = listing(app)
+        .into_iter()
+        .filter(|r| {
+            let has = |k: &str, w: &str| r[k].as_str().is_some_and(|s| s.to_lowercase().contains(w));
+            menu.as_deref().is_none_or(|m| has("menu", m))
+                && word.as_deref().is_none_or(|w| has("id", w) || has("label", w))
+        })
+        .collect();
+    Ok(json!({"items": items}))
+}
+
 /// The window and socket use the same item id. On a headless editor an
 /// agent can use the underlying document methods with explicit paths.
 pub(crate) fn request(app: &mut App, window: bool, p: &P) -> Reply {
-    let id = p.str("item")?;
-    let item = WindowItem::ALL
-        .iter()
-        .copied()
-        .find(|i| i.info().0 == id)
-        .ok_or_else(|| err(code::INVALID_PARAMS, format!("unknown menu item {id:?}")))?;
+    let asked = p.str("item")?;
+    let id = resolve(app, asked).ok_or_else(|| unknown(app, asked))?;
+    let Some(item) = WindowItem::ALL.iter().copied().find(|i| i.info().0 == id) else {
+        // A bar item or the account: the caller runs it ([`bar_target`]).
+        return Err(err(code::INVALID_PARAMS, format!("{id} is not a window item")));
+    };
     if !window {
         return Err(err(code::REFUSED, "this item needs the Studio window"));
     }
@@ -143,6 +218,19 @@ pub(crate) fn request(app: &mut App, window: bool, p: &P) -> Reply {
     }
     app.window_menus.queued.push(item);
     Ok(json!({"queued": id}))
+}
+
+/// Whether `id` is one of the window's own items ([`WindowItem`]).
+pub(crate) fn is_window_item(id: &str) -> bool {
+    WindowItem::ALL.iter().any(|i| i.info().0 == id)
+}
+
+/// What `shell.menu` runs for a non-window item `id`: the bar's target.
+pub(crate) fn bar_target(app: &App, id: &str) -> Option<BarTarget> {
+    entries(app)
+        .into_iter()
+        .find(|row| row.id.strip_prefix("menu:") == Some(id))
+        .map(|row| row.target)
 }
 
 pub(crate) fn entries(app: &App) -> Vec<BarEntry> {

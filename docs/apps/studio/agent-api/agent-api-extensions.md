@@ -662,6 +662,12 @@ an opened package saved again) it calls `maps.rescan` on the paired game,
 so the map is listed at once; a game without a pairing finds it with its
 watcher.
 
+`map.templates {}` lists the starters with what a map made from each holds
+(`spawns`, `modes`, flags, equipment; the campaign start, squad and firing
+positions). Every starter holds its spawns, so a new map is playable as
+built. `map.new`'s answer adds `template`, `holds` (the same) and `next`, the
+steps from there to a block-out and a play-test.
+
 `map.new {name, kind?, template?, replace?}` (`api/new_map.rs`) is File > New map
 ([editor.md](../editor.md), "New maps"). It builds a starter map over the open
 Halo 2 source and writes it as a derived package, waits for the build, then

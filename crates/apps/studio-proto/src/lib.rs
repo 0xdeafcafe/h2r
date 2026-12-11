@@ -523,6 +523,7 @@ pub mod method {
     /// them under Custom Maps with the tag store's community Halo 1
     /// levels, which are store levels, not packages, and not listed here.
     pub const MAPS_CUSTOM: &str = "maps.custom";
+    pub const MAP_TEMPLATES: &str = "map.templates";
     pub const HISTORY_NEW: &str = "history.new";
     pub const HISTORY_START: &str = "history.start";
     pub const HISTORY_OPEN: &str = "history.open";
@@ -551,6 +552,7 @@ pub mod method {
     pub const COMMAND_RUN: &str = "command.run";
     pub const SHELL_PANEL: &str = "shell.panel";
     pub const SHELL_MENU: &str = "shell.menu";
+    pub const SHELL_MENUS: &str = "shell.menus";
     pub const AI_ASK: &str = "ai.ask";
     pub const UI_PALETTE: &str = "ui.palette";
     pub const UI_SCREENS: &str = "ui.screens";

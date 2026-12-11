@@ -501,6 +501,31 @@ impl Studio {
         None
     }
 
+    /// The turn of a frame that is not drawn (the window is covered,
+    /// minimised or on another Space): what runs before the UI is built,
+    /// so the game link, the loads and the document tabs go on and an
+    /// agent's call (`view.camera`, a level open) takes effect with the
+    /// window behind another. Nothing here needs a Dear ImGui frame.
+    pub fn service_hidden(&mut self, app: &mut App) {
+        app.poll_loads();
+        app.poll_new_map();
+        app.poll_cards();
+        app.poll_live();
+        app.poll_voice_batch();
+        app.poll_new_lines();
+        app.poll_bot_nav();
+        app.poll_ground();
+        app.poll_disc_values();
+        app.poll_workspace();
+        app.poll_jobs();
+        app.light_queue_tick();
+        app.films_tick();
+        app.poll_content();
+        game_script::poll(app);
+        self.play.update(app);
+        app.sync_tabs();
+    }
+
     /// Build one frame of UI and run the actions it produced.
     pub fn frame(&mut self, ui: &Ui, app: &mut App, api: &mut crate::api::Api, gpu: &mut Gpu<'_>) {
         use crate::perf::span;
@@ -2131,10 +2156,18 @@ impl Studio {
             }
         }
         let name = starter_map::template::map_name(&title);
-        let refusal = match starter_map::Template::named(template) {
-            Ok(selected) => app.new_map_refusal_for(&selected, kind),
+        let chosen = starter_map::Template::named(template);
+        let refusal = match &chosen {
+            Ok(selected) => app.new_map_refusal_for(selected, kind),
             Err(error) => Some(error.to_string()),
         };
+        // What the starter is and what the map holds, so the map is known
+        // to be playable before Build (`map.templates` answers the same).
+        if let Ok(selected) = &chosen {
+            let _wrap = ui.push_text_wrap_pos(ui.cursor_pos()[0] + 360.0);
+            ui.text_disabled(&selected.description);
+            ui.text_disabled(crate::api::new_map_holds_line(selected, kind));
+        }
         ui.spacing();
         match (&name, &refusal) {
             (_, Some(why)) => ui.text_disabled(why),

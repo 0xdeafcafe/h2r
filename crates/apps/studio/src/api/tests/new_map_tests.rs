@@ -58,3 +58,21 @@ fn maps_custom_lists_the_packages_studio_made() {
     assert_eq!(listed[0]["derived"], true);
     assert_eq!(listed[0]["map_id"].as_str().unwrap().len(), 64);
 }
+
+/// `map.templates` lists every starter `map.new` takes, with the spawns
+/// each holds, so a new map is known to be playable before it is built.
+#[test]
+fn map_templates_lists_each_starter_and_what_it_holds() {
+    let t = Temp::new("map-templates");
+    let mut app = app(&t);
+    let mut api = Api::new();
+    let got = call(&mut api, &mut app, m::MAP_TEMPLATES, json!({}));
+    let names: Vec<&str> = got["templates"].as_array().unwrap().iter().map(|t| t["name"].as_str().unwrap()).collect();
+    assert_eq!(names, ["courtyard", "empty", "range"]);
+    for t in got["templates"].as_array().unwrap() {
+        assert!(!t["title"].as_str().unwrap().is_empty() && !t["description"].as_str().unwrap().is_empty());
+        assert!(t["multiplayer"]["spawns"].as_u64().unwrap() >= 16, "{t}");
+        assert!(t["multiplayer"]["modes"].as_array().unwrap().len() >= 2, "{t}");
+        assert_eq!(t["campaign"]["start"], 1);
+    }
+}

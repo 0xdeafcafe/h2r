@@ -38,6 +38,8 @@ drawing.
 h2 studio map.new '{"name":"Boarding Lock","kind":"multiplayer","template":"empty"}'
 ```
 
+`map.templates` lists the starters and what each holds (every one has its
+spawns, so the map plays as built); `map.new` answers `holds` and `next`.
 `map.new` is `REFUSED` for a name in use (pass `replace` only if the
 owner asked), no source, a running build or a data directory inside a
 Git checkout. It opens the map and answers `map_id`. For an existing

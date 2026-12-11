@@ -8,7 +8,7 @@ their tags, scenario placements, playlists and UI screens,
 through JSON methods on a local socket. The style is the game's agent API
 ([agent-api.md](../../../extensions/agent/agent-api.md), `h2 agent`): JSON-RPC 2.0, one
 object per line, short forms on the command line, scripts on stdin, and a
-`session.methods` call that lists every method with its params and result.
+`session.methods` call that lists every method with its params and result. It narrows: `prefix` (`shell.`), `match` (words of the name or summary, any case: `new map`) and `brief` (one line of help a method, to scan the list in a screenful).
 
 Status: first slice built (`crates/apps/studio/src/api`, `crates/apps/studio-proto`).
 The Tags tool (`tag.*`), the HUD tool (`hud.*`) and the models provider
@@ -269,7 +269,8 @@ Cmd/Ctrl+K opens the command bar. Cmd/Ctrl+P opens the same bar in destination m
 | `command.list` | Pass `query`, optional `mode` (`all` or `open`) and `limit` (default 80, max 500). Each row in `entries` has an `id`, `kind`, `label`, preview `detail`, `shortcut`, `enabled` and argument `fields` with name, shape, required flag and example. With a tag open (the Tags tool or a tag document in front) and a query, the tag's fields come first, at most `limit`, best match first (`tag.find`'s `ranked`): `kind` `field` and a `field` object `{tag, crumbs, value, type, path, on, matched}`. Running one calls `tag.view {tag, field}`; a browsed map's tag opens through the Disc browser. `=` lists only fields, by value. |
 | `command.run` | Pass the selected `id`, original `query` and `mode`, and the form's typed values in `params`. The reply wraps the target's answer in `result`; validation and unsaved-edit errors propagate. |
 | `shell.panel` | Pass a `panel` id to show its layout and focus its dock tab (`review` floats: this shows it; `chat` opens the Console's Chat). Returns `{panel, scope}`. |
-| `shell.menu` | Pass an `item` id to queue a window menu item for the next frame. Returns `{queued}` or `REFUSED` without a window. |
+| `shell.menus` | Lists the menu items `shell.menu` takes (`app/commands/menu_bar.rs`): `{items: [{id, menu, label, shortcut, kind, enabled, methods?}]}`, `kind` `window` (needs the window, queued), `bar` (runs at once) or `method` (the Account menu is `live.status`, `live.sign_in`, `live.sign_out`). `menu` keeps one menu (a word of its name), `match` the items whose id or label holds a word. |
+| `shell.menu` | Pass an `item`, its id or its label in any case. A window item is queued for the next frame (`{queued}`; `REFUSED` without a window or while unavailable); a bar item runs at once (`{result}`); `account` answers `live.status`. An unknown item is refused naming every valid id. |
 | `ai.ask` | Receives `{prompt}` and returns `NOT_YET`: the benches' model reads are planned ([benches.md](../benches.md)). Studio's conversation is the [Chat](../studio-chat.md). |
 
 For example, `command.list {"query":">shell.front"}` includes `method:shell.front`. Call `command.run {"query":">shell.front","id":"method:shell.front","params":{"tab":"home"}}` to show Home.
