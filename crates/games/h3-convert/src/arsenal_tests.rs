@@ -1156,3 +1156,27 @@ fn disc_convert_refs_with_particles_plans_the_particle_systems() {
     }
     assert!(checked > 0, "no effect on Guardian names a particle system");
 }
+
+/// With a sound store, the player globals sheet's grenade throwing effects
+/// (a sound and nothing else) are written: the sounds go through the store
+/// and no effect is left with "no sound store given".
+#[test]
+#[ignore = "reads the Halo 3 disc ($H3_ISO)"]
+fn disc_the_player_globals_store_the_grenade_throwing_sounds() {
+    let Some(mut set) = guardian_set() else { return };
+    let halo2 = crate::tests::disc_halo2_globals();
+    let mut stored: Vec<TagKey> = Vec::new();
+    let mut store = |set: &mut MapSet<_>, sid: H3Id| -> std::result::Result<TagKey, String> {
+        let k = h3_key(&set.main, sid, "halo3\\").map_err(|e| e.to_string())?;
+        stored.push(k.clone());
+        Ok(k)
+    };
+    let sheet = crate::player_globals::convert_globals_with(&mut set, "halo3\\", &halo2, Some(&mut store), None).unwrap();
+    assert!(!stored.is_empty(), "no throwing sound reached the store");
+    assert!(
+        sheet.losses.iter().all(|(_, l)| !l.contains("no sound store given")),
+        "a sound was left unstored: {:?}",
+        sheet.losses
+    );
+    assert!(sheet.tags.iter().any(|t| t.key.group == FourCC(*b"effe")), "no throwing effect written");
+}

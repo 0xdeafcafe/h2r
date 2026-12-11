@@ -1546,7 +1546,7 @@ fn character_step<R: Read + Seek>(
     for (who, p) in [("the Spartan", SPARTAN), ("the Elite", ELITE)] {
         player_step(store, source, set, halo2, out, variants, step, who, &p, sounds.as_mut(), particles);
     }
-    globals_step(store, source, set, halo2, particles, out, variants, step);
+    globals_step(store, source, set, halo2, particles, sounds.as_mut(), out, variants, step);
 }
 
 /// The player globals sheet ([`h3_convert::player_globals::convert_globals`]:
@@ -1561,13 +1561,20 @@ fn globals_step<R: Read + Seek>(
     set: &mut MapSet<R>,
     halo2: &[String],
     particles: Option<&[h1_objects::particles::ParticleShader]>,
+    mut sounds: Option<&mut ItemSounds>,
     out: &mut Objects,
     variants: &mut BTreeMap<TagKey, String>,
     step: &mut LevelStep,
 ) {
-    use h3_convert::player_globals::convert_globals_with_particles;
+    use h3_convert::player_globals::convert_globals_with;
     let prefix = Game::Halo3.prefix();
-    let done = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| convert_globals_with_particles(set, prefix, halo2, particles)))
+    let done = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| match sounds.as_deref_mut() {
+        Some(s) => {
+            let mut store_sound = |set: &mut MapSet<R>, id| s.convert(set, id);
+            convert_globals_with(set, prefix, halo2, Some(&mut store_sound), particles)
+        }
+        None => convert_globals_with(set, prefix, halo2, None, particles),
+    }))
         .unwrap_or_else(|_| Err(h3_convert::Error::Invalid("the conversion panicked".into())))
         .map_err(|e| e.to_string());
     let result = done.and_then(|o| {
@@ -1584,6 +1591,9 @@ fn globals_step<R: Read + Seek>(
             step.objects.add(&put);
             note_variant(variants, &t.key, &put);
             out.written.insert(t.key.clone(), bytes);
+        }
+        if let Some(s) = sounds.as_deref_mut() {
+            s.flush(store, source, out, step).map_err(|why| format!("its sounds: {why}"))?;
         }
         out.materials.extend(o.materials.iter().cloned());
         out.losses.extend(o.losses.iter().cloned());
