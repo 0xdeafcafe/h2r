@@ -111,6 +111,15 @@ fn built_labels(set: &TagSet, b: &Block) -> Option<Vec<String>> {
     )
 }
 
+/// Whether `label` is the Halo 2 mode a Halo 1 seat label containing `text`
+/// (lower case) was renamed to (`h1_assets::models::names::MODES`:
+/// `P-riderLF` became `pelican_p_l01`).
+fn h1_label_contains(label: &str, text: &str) -> bool {
+    h1_assets::models::names::MODES
+        .iter()
+        .any(|(h1, h2)| h2.eq_ignore_ascii_case(label) && h1.to_ascii_lowercase().contains(text))
+}
+
 /// Whether Halo 2's seat label `label` answers Halo 1's seat text `token`.
 /// Halo 1's roles map to Halo 2's label suffixes; boarding seats (`_b_`)
 /// never match a role. Text no role covers matches as retail Halo 2 does:
@@ -152,7 +161,18 @@ pub fn h2_label_matches(token: &str, label: &str) -> bool {
     } else if t.contains("gunner") {
         !boarding && (l.ends_with("_g") || l.contains("_g_") || l == "guntower_d")
     } else if t.contains("rider") || t.contains("passenger") {
-        if boarding || !(l.ends_with("_p") || l.contains("_p_")) {
+        if boarding {
+            return false;
+        }
+        // Halo 1 matches the text anywhere in a seat's label: `rider`
+        // names every `p-rider..` seat of a Pelican (cutscene_insertion's
+        // `vehicle_load_magic` and `vehicle_unload`). A rebuilt seat that
+        // kept its Halo 1 label (`p_riderlm`) carries it; one renamed to
+        // Halo 2's (`pelican_p_l01`) is found through the role table.
+        if l.contains(&t.replace('-', "_")) || h1_label_contains(label, &t) {
+            return true;
+        }
+        if !(l.ends_with("_p") || l.contains("_p_")) {
             return false;
         }
         match side("rider").or_else(|| side("passenger")) {
