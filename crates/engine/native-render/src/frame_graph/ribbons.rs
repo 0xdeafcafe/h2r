@@ -185,7 +185,7 @@ fn drawn<'a>(item: &'a EffectItem, camera: &RenderCamera) -> Option<Drawn<'a>> {
                 bytes: Cow::Owned(ribbon_draw::billboard_vertices(b, axis(v.right), axis(v.up))),
                 stride: RIBBON_STRIDE,
                 material: &b.material,
-                depth_tested: b.depth_tested,
+                depth_tested: b.depth_tested && (!matches!(b.pass, BillboardPass::Reflection { .. }) || crate::flare_debug::tested()),
                 flare: match b.pass {
                     BillboardPass::Reflection { secondary } => Some(secondary),
                     BillboardPass::LightVolume => None,

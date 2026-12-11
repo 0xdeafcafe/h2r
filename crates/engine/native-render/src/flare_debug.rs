@@ -9,6 +9,7 @@ use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 static SKIP: AtomicU32 = AtomicU32::new(0);
 static GLOW: AtomicBool = AtomicBool::new(true);
 static SKY: AtomicBool = AtomicBool::new(true);
+static TESTED: AtomicBool = AtomicBool::new(true);
 
 /// `flare.skip`: bit `i` set leaves reflection `i` of every lens out.
 pub fn set_skip(v: f32) {
@@ -23,6 +24,17 @@ pub fn set_glow(v: f32) {
 /// `flare.sky`: 0 leaves the sky's flares out of the submit.
 pub fn set_sky(v: f32) {
     SKY.store(v >= 0.5, Ordering::Relaxed);
+}
+
+/// `flare.depth`: 0 draws the reflections with no depth test, to tell a
+/// depth-test cut from a geometry one.
+pub fn set_depth(v: f32) {
+    TESTED.store(v >= 0.5, Ordering::Relaxed);
+}
+
+/// Whether a reflection that asks for the depth test gets it.
+pub fn tested() -> bool {
+    TESTED.load(Ordering::Relaxed)
 }
 
 /// Whether reflection `index` is left out.
