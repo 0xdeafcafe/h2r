@@ -187,11 +187,14 @@ fn content_menu(ui: &Ui, app: &mut App, actions: &mut Vec<Action>) {
         } else {
             None
         };
+        let no_forge = (!app.session.is_open()).then_some("Open a level first: Forge edits it as a map variant");
         let shown = |surface: Surface| !app.frame.home && app.surface() == surface;
         vec![
             bar_row("maps").current(app.session.is_open() && !app.frame.home && !app.frame.repository).row(),
             bar_row("rules-script").row(),
             bar_row("playlists").current(shown(Surface::Playlists)).row(),
+            bar_row("game-variants").row(),
+            bar_row("forge").off(no_forge).row(),
             bar_row("text").row(),
             bar_row("games").current(app.frame.home).row(),
             bar_row("films").current(!app.frame.home && films_shown(app)).row(),
@@ -229,6 +232,10 @@ fn content_menu(ui: &Ui, app: &mut App, actions: &mut Vec<Action>) {
             }
             open_game_types(app, actions, Action::OpenDoc(crate::app::Doc::Rules));
         }
+        Some("forge") => actions.push(Action::OpenForge),
+        Some("game-variants") => actions.push(Action::GameSetup(crate::app::game_setup::SetupAction::Page(
+            crate::app::game_setup::SetupPage::Variants,
+        ))),
         Some("playlists") => open_game_types(app, actions, Action::SetTool(crate::app::ToolKind::Playlists)),
         _ => {}
     }

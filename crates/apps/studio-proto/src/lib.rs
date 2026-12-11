@@ -517,6 +517,11 @@ pub mod method {
     pub const SIEGE_PLAN: &str = "siege.plan";
     pub const SIEGE_SET: &str = "siege.set";
     pub const SIEGE_SAVE: &str = "siege.save";
+    pub const VARIANTS_LIST: &str = "variants.list";
+    pub const VARIANTS_OPEN: &str = "variants.open";
+    pub const VARIANTS_SET: &str = "variants.set";
+    pub const VARIANTS_SAVE: &str = "variants.save";
+    pub const VARIANTS_USE: &str = "variants.use";
     pub const MAP_NEW: &str = "map.new";
     /// The data directory's Custom Maps packages: the map packages Studio
     /// made (`[package] tool = "studio"`). The game's `maps.list` lists

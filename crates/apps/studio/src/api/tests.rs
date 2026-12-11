@@ -219,7 +219,10 @@ fn setup(api: &mut Api, app: &mut App, t: &Temp, name: &str) {
         | m::FIREFIGHT_PLACE
         | m::SIEGE_PLAN
         | m::SIEGE_SET
-        | m::SIEGE_SAVE => game_setup_tests::setup(api, app, t, name),
+        | m::SIEGE_SAVE
+        | m::VARIANTS_SET
+        | m::VARIANTS_SAVE
+        | m::VARIANTS_USE => game_setup_tests::setup(api, app, t, name),
         // A level to nudge over and drop onto, a spawn point selected and
         // room to place another.
         m::TOOL_NUDGE | m::TOOL_DROP | m::TOOL_PLACE | m::TOOL_FACE | m::PLACE_SLIDE => {
