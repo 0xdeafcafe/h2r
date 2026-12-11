@@ -32,6 +32,7 @@ use std::sync::{Arc, Mutex};
 use sky_light::sky3d::{self, BodyKind, MAX_BODIES, SurveyPart};
 
 use crate::sky_bodies::{self, Placed};
+use crate::sky_ring;
 
 /// A sphere's reach is at least this many angular radii from its centre,
 /// so the painted card's soft edge past the traced limb is drawn too;
@@ -103,6 +104,11 @@ pub struct Part {
     /// kept so a game with no saved environment reads its own bodies
     /// ([`surveyed`]).
     pub survey: SurveyPart,
+    /// A ring's art carried all round the arch ([`sky_ring::build`]): the
+    /// unrolled strip, its tile and the width table. `None` for a sphere, or
+    /// a ring whose art holds no solid run to tile (the part draws as its
+    /// triangles alone).
+    pub band: Option<Arc<sky_ring::RingBand>>,
 }
 
 /// The part whose shader is `shader`, from its `picture` and `look`: `Err`
@@ -130,7 +136,30 @@ pub fn part(shader: &str, picture: &Picture<'_>, look: Look) -> Result<Part, Str
         card_reach(&body, &directions)
     };
     let (big, bw, bh) = upscale(&picture.rgba[..(w * h * 4) as usize], w, h);
-    Ok(Part { frame: body, triangles, levels: chain(big, bw, bh), size: (bw, bh), look, margin, survey })
+    let levels = chain(big, bw, bh);
+    let band = body.ring.then(|| sky_ring::build(&body, &triangles, &|st| bilinear(&levels[0], (bw, bh), look.tint, st))).flatten().map(Arc::new);
+    if body.ring && band.is_none() {
+        logging::warn!(target: "native_render", "3D sky: the ring part {shader} holds no solid run of art to carry round the arch; it draws its own triangles alone");
+    }
+    Ok(Part { frame: body, triangles, levels, size: (bw, bh), look, margin, survey, band })
+}
+
+/// The picture's level 0 at base map coordinate `st`, bilinear with the
+/// coordinates wrapping, through the combiner tint: straight rgba, 0 to 1.
+fn bilinear(level0: &[u8], (w, h): (u32, u32), tint: [f32; 4], st: [f32; 2]) -> [f32; 4] {
+    let (x, y) = (st[0] * w as f32 - 0.5, st[1] * h as f32 - 0.5);
+    let (x0, y0) = (x.floor(), y.floor());
+    let (fx, fy) = (x - x0, y - y0);
+    let texel = |ix: f32, iy: f32| -> [f32; 4] {
+        let (ix, iy) = ((ix as i64).rem_euclid(i64::from(w)) as usize, (iy as i64).rem_euclid(i64::from(h)) as usize);
+        let t = &level0[(iy * w as usize + ix) * 4..][..4];
+        std::array::from_fn(|c| f32::from(t[c]) / 255.0)
+    };
+    let (a, b, c, d) = (texel(x0, y0), texel(x0 + 1.0, y0), texel(x0, y0 + 1.0), texel(x0 + 1.0, y0 + 1.0));
+    std::array::from_fn(|k| {
+        let v = (a[k] * (1.0 - fx) + b[k] * fx) * (1.0 - fy) + (c[k] * (1.0 - fx) + d[k] * fx) * fy;
+        (v * tint[k]).clamp(0.0, 1.0)
+    })
 }
 
 /// How far sphere `body`'s card reaches ([`Part::margin`]): its farthest
@@ -422,7 +451,7 @@ pub fn upscale(rgba: &[u8], w: u32, h: u32) -> (Vec<u8>, u32, u32) {
 }
 
 /// Level 0 and its box-filtered levels down to 1 texel each way.
-fn chain(level0: Vec<u8>, w: u32, h: u32) -> Vec<Vec<u8>> {
+pub(crate) fn chain(level0: Vec<u8>, w: u32, h: u32) -> Vec<Vec<u8>> {
     let mut levels = vec![level0];
     let (mut w, mut h) = (w, h);
     while w > 1 || h > 1 {
@@ -511,6 +540,8 @@ pub struct Wear {
     pub count: u32,
     /// [`Part::margin`].
     pub margin: f32,
+    /// A ring's band ([`sky_ring::RingBand::rows`]).
+    pub band: Option<sky_ring::BandRows>,
 }
 
 /// The parts the bodies in force wear, keyed by what they were chosen from.
@@ -859,6 +890,7 @@ mod tests {
             look: Look::default(),
             margin: SPHERE_MARGIN,
             survey: SurveyPart { shader: r"skies\x\shaders\Wear_Test_Planet".into(), ..SurveyPart::default() },
+            band: None,
         };
         begin_survey();
         offer(r"skies\x\shaders\Wear_Test_Planet", planet.clone());

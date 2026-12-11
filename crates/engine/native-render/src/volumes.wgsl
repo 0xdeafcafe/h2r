@@ -154,6 +154,13 @@ struct Apply {
 @group(0) @binding(22) var paint_pic0: texture_2d<f32>;
 @group(0) @binding(23) var paint_pic1: texture_2d<f32>;
 @group(0) @binding(24) var paint_pic2: texture_2d<f32>;
+// The ring's band (sky_ring.rs): its part's art unrolled into a strip
+// (u = arc, v = across), the tile cut from the strip's solid run, and per
+// half degree round the arch (phi 0..2 pi) the band's width in half-widths
+// and the strip's weight over the tile.
+@group(0) @binding(25) var ring_strip: texture_2d<f32>;
+@group(0) @binding(26) var ring_tile: texture_2d<f32>;
+@group(0) @binding(27) var<storage, read> ring_table: array<vec4f>;
 
 // The local lights' shadows (shaders::psh::LOCAL_SHADOW_WGSL) and the
 // lamps' window (live_bounce::attached::WINDOW_WGSL) are appended by
@@ -937,20 +944,17 @@ struct BodyLayer {
     colour: vec4f,
 }
 
-// Painted body i along d (d_x and d_y the next pixels' rays across and
-// down): the part's own triangles, in the order the sky drew them, each
-// with its own texture coordinates, picture, combiner tint (sky_paint::Look:
-// t3 = picture * tint; colour t3.rgb * t3.a, cover t3.a) and blend (one,
-// one minus source alpha), so the part draws exactly as the retail sky
-// drew it and ends where its triangles end. Lit by the live sun against the
-// sun it was painted under: (lit now + K) / (lit then + K), held to
-// 0.2..1.5, so at the authored hour it is exactly as painted. Into the
-// horizon's haze.
-fn paint_layer(i: u32, d: vec3f, d_x: vec3f, d_y: vec3f) -> BodyLayer {
-    var out = BodyLayer(-1.0, vec4f(0.0));
+// The retail triangles of body i's part along d (d_x and d_y the next
+// pixels' rays across and down): its own triangles, in the order the sky
+// drew them, each with its own texture coordinates, picture, combiner tint
+// (sky_paint::Look: t3 = picture * tint; colour t3.rgb * t3.a, cover t3.a)
+// and blend (one, one minus source alpha), so the part draws exactly as the
+// retail sky drew it and ends where its triangles end. Premultiplied; 0
+// outside the part's reach.
+fn paint_art(i: u32, d: vec3f, d_x: vec3f, d_y: vec3f) -> vec4f {
     let ray = paint_ray(i, d);
     if ray.w < 0.0 || !paint_reach(i, ray.xyz) {
-        return out;
+        return vec4f(0.0);
     }
     let ray_x = paint_ray(i, d_x);
     let ray_y = paint_ray(i, d_y);
@@ -976,11 +980,110 @@ fn paint_layer(i: u32, d: vec3f, d_x: vec3f, d_y: vec3f) -> BodyLayer {
         let t3 = clamp(paint_sample(i, st, st_x - st, st_y - st) * tint, vec4f(0.0), vec4f(1.0));
         art = vec4f(t3.rgb * t3.a, t3.a) + (1.0 - t3.a) * art;
     }
-    if art.a <= 0.0 {
-        return out;
+    return art;
+}
+
+const TAU: f32 = 6.28318531;
+
+// Ring i's band coordinates of point x from the eye (sky_ring::coords): phi,
+// the angle about the axis from the eye, 0..2 pi (pi overhead), and z, the
+// distance across along the axis.
+fn ring_coords(i: u32, x: vec3f) -> vec2f {
+    let cr = body_row(i, 0u);
+    let a = body_row(i, 1u).xyz;
+    let p0 = -normalize(cr.xyz);
+    let p1 = cross(a, p0);
+    let q = x - cr.xyz;
+    var phi = atan2(dot(q, p1), dot(q, p0));
+    if phi < 0.0 {
+        phi += TAU;
     }
+    return vec2f(phi, dot(q, a));
+}
+
+// The band's width ratio (x) and strip weight (y) at phi, between bins.
+fn ring_row(phi: f32) -> vec2f {
+    let f = phi / TAU * 720.0 - 0.5;
+    let b = floor(f);
+    let i0 = u32(i32(b) + 720) % 720u;
+    let i1 = u32(i32(b) + 721) % 720u;
+    return mix(ring_table[i0].xy, ring_table[i1].xy, f - b);
+}
+
+// The large slow mask that mixes the tile's two offsets (sky_ring::slow_mask).
+fn ring_mask(phi: f32, period: f32) -> f32 {
+    let x = phi / max(period, 1e-6);
+    let m = 0.5 + 0.25 * sin(TAU * x / 7.3 + 0.7) + 0.25 * sin(TAU * x / 12.1 + 2.1);
+    let t = clamp((m - 0.1) / 0.8, 0.0, 1.0);
+    return t * t * (3.0 - 2.0 * t);
+}
+
+// The band's own colour at (phi, v), v the distance across in half-widths of
+// the body: under the painted span the strip, handed over to the tile at its
+// ends (the strip's weight q), and everywhere else the tile laid at two
+// offsets mixed by the slow mask. The neighbouring pixels' (phi, v) give the
+// footprint.
+fn ring_art(i: u32, c: vec2f, c_x: vec2f, c_y: vec2f, hw: f32) -> vec3f {
+    let strip = body_row(i, 3u);
+    let rows = body_row(i, 4u).x;
+    let q = ring_row(c.x).y;
+    let y = c.y / hw / (2.0 * rows) + 0.5;
+    let y_x = c_x.y / hw / (2.0 * rows) + 0.5 - y;
+    let y_y = c_y.y / hw / (2.0 * rows) + 0.5 - y;
+    // The tile, at two offsets.
+    let tx = (c.x - strip.w) / strip.z;
+    let dx = (c_x.x - c.x) / strip.z;
+    let dy = (c_y.x - c.x) / strip.z;
+    let a = textureSampleGrad(ring_tile, paint_smp, vec2f(tx, y), vec2f(dx, y_x), vec2f(dy, y_y)).rgb;
+    let b = textureSampleGrad(ring_tile, paint_smp, vec2f(tx + 0.6618, y), vec2f(dx, y_x), vec2f(dy, y_y)).rgb;
+    var colour = mix(a, b, ring_mask(c.x, strip.z));
+    if q > 0.0 {
+        let sx = (c.x - strip.x) / strip.y;
+        let s = textureSampleGrad(ring_strip, paint_smp, vec2f(sx, y), vec2f((c_x.x - c.x) / strip.y, y_x), vec2f((c_y.x - c.x) / strip.y, y_y)).rgb;
+        colour = mix(colour, s, q);
+    }
+    return colour;
+}
+
+// Painted body i along d (d_x and d_y the next pixels' rays across and
+// down), premultiplied, at the part's own pixels as the retail sky drew
+// them (paint_art). A ring is a band all round the arch beneath them,
+// opaque, holding the same art unrolled (ring_art), so a painted end that
+// fades hands over to identical art; its edges are the law's width blended
+// into the art's (sky_ring::ratio_at), smooth to a pixel. Lit by the live
+// sun against the sun it was painted under: (lit now + K) / (lit then + K),
+// held to 0.2..1.5, so at the authored hour it is exactly as painted. Into
+// the horizon's haze.
+fn paint_layer(i: u32, d: vec3f, d_x: vec3f, d_y: vec3f) -> BodyLayer {
+    var out = BodyLayer(-1.0, vec4f(0.0));
+    var art = paint_art(i, d, d_x, d_y);
     let s = body_surface(i, d);
     if !s.ok {
+        return out;
+    }
+    if body_ring(i) && (body_flags(i) & 8u) != 0u {
+        let hw = body_row(i, 1u).w;
+        let x = d * s.t;
+        let c = ring_coords(i, x);
+        let sx = body_surface(i, d_x);
+        let sy = body_surface(i, d_y);
+        var c_x = c;
+        var c_y = c;
+        if sx.ok {
+            c_x = ring_coords(i, d_x * sx.t);
+        }
+        if sy.ok {
+            c_y = ring_coords(i, d_y * sy.t);
+        }
+        let half = ring_row(c.x).x * hw;
+        let foot = max(abs(c_x.y - c.y), abs(c_y.y - c.y));
+        let cover = clamp((half - abs(c.y)) / max(foot, 1e-6) * 0.5 + 0.5, 0.0, 1.0);
+        if cover > 0.0 {
+            let band = ring_art(i, c, c_x, c_y, hw);
+            art = vec4f(art.rgb + (1.0 - art.a) * cover * band, art.a + (1.0 - art.a) * cover);
+        }
+    }
+    if art.a <= 0.0 {
         return out;
     }
     let x = d * s.t;
