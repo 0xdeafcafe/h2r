@@ -253,7 +253,7 @@ fn the_layout_selects_the_same_level_tab_as_the_window() {
     let v = call(&mut api, &mut app, m::CHAIN_LAYOUT, json!({"home": "map"}));
     assert_eq!((v["home"].clone(), v["level_tab"].clone()), (json!("map"), json!("tags")));
     assert_eq!(code_of(api.call(&mut app, m::CHAIN_LAYOUT, json!({"home": "library"}))), code::INVALID_PARAMS);
-    for drawer in ["console", "problems", "jobs"] {
+    for drawer in ["console", "problems", "jobs", "imports"] {
         assert_eq!(call(&mut api, &mut app, m::CHAIN_LAYOUT, json!({"drawer": drawer}))["drawer"], drawer);
     }
     for gone in ["library", "map-tags", "patches", "generate"] {

@@ -138,6 +138,7 @@ pub mod chat_session;
 pub mod rush_bin;
 pub mod jobs;
 pub mod imports;
+pub mod imports_titles;
 pub mod light_bake;
 pub mod lightmap_status;
 pub mod light_bake_auto;

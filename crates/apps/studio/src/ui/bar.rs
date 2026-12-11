@@ -382,6 +382,7 @@ fn panel_icon(panel: Panel) -> &'static str {
         Panel::Console => icon::TERMINAL,
         Panel::Problems => icon::ALERT,
         Panel::Jobs => icon::LOG,
+        Panel::Imports => icon::PACKAGE,
         _ => icon::LAYERS,
     }
 }

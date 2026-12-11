@@ -39,10 +39,12 @@ pub enum Panel {
     Console,
     Problems,
     Jobs,
+    /// The Halo 1 and Halo 3 conversions.
+    Imports,
 }
 
 impl Panel {
-    pub const ALL: [Panel; 16] = [
+    pub const ALL: [Panel; 17] = [
         Panel::World,
         Panel::Library,
         Panel::Bench,
@@ -59,6 +61,7 @@ impl Panel {
         Panel::Console,
         Panel::Problems,
         Panel::Jobs,
+        Panel::Imports,
     ];
 
     /// The id `layout.get` and `layout.set` use.
@@ -70,6 +73,7 @@ impl Panel {
             Panel::Console => "console",
             Panel::Problems => "problems",
             Panel::Jobs => "jobs",
+            Panel::Imports => "imports",
             other => other.tool().map_or("", LevelTab::id),
         }
     }
@@ -82,6 +86,7 @@ impl Panel {
             Panel::Console => "Console",
             Panel::Problems => "Problems",
             Panel::Jobs => "Jobs",
+            Panel::Imports => "Imports",
             other => other.tool().map_or("", LevelTab::label),
         }
     }
@@ -124,6 +129,7 @@ impl Panel {
             Panel::Console => Some(Drawer::Console),
             Panel::Problems => Some(Drawer::Problems),
             Panel::Jobs => Some(Drawer::Jobs),
+            Panel::Imports => Some(Drawer::Imports),
             _ => None,
         }
     }
@@ -133,6 +139,7 @@ impl Panel {
             Drawer::Console => Panel::Console,
             Drawer::Problems => Panel::Problems,
             Drawer::Jobs => Panel::Jobs,
+            Drawer::Imports => Panel::Imports,
         }
     }
 }
@@ -365,7 +372,7 @@ const TOOLS: [Panel; 10] = [
     Panel::Scripts,
     Panel::Cinematics,
 ];
-const DRAWERS: [Panel; 3] = [Panel::Console, Panel::Problems, Panel::Jobs];
+const DRAWERS: [Panel; 4] = [Panel::Console, Panel::Problems, Panel::Jobs, Panel::Imports];
 
 fn with_tools(first: &[Panel]) -> Vec<Panel> {
     first.iter().copied().chain(TOOLS).collect()
