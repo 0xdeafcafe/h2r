@@ -153,7 +153,7 @@ fn the_second_pass_by_design_differences_are_not_errors() {
         assert!(is_by_design(why), "{why}");
     }
     for why in [
-        "flags 0x2: Halo 2's flock flags are not mapped, none is set",
+        "flags scared_by_ai: Halo 2's flock has no such flag",
         "x.crea: its physics model's 9 spring or position motors and powered chains are not converted: Halo 2's physics model has none",
         "Halo 3 damage response (drdf) has no Halo 2 home: damage_response",
     ] {

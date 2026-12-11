@@ -541,6 +541,151 @@ pub const RESPONSE_FIELDS: &[(&str, &str)] = &[
 pub const RESPONSE_FUNCTIONS: [&str; 3] =
     ["low_frequency_vibration_function", "high_frequency_vibration_function", "effect_scale_function"];
 
+/// A damage response's screen flash blend modes (`drdf` `screen_flash_type`)
+/// by Halo 3's value.
+pub const FLASH_TYPES: [&str; 7] =
+    ["add", "multiply", "alpha_blend", "double_multiply", "max", "multiply_add", "inv_alpha_blend"];
+
+/// Halo 2's screen flash type (none, lighten, darken, max, min, invert,
+/// tint) for the blend mode `h3` of a damage response, and whether it is
+/// the same blend: add lightens, multiply darkens, alpha blend tints, max
+/// is max; double multiply, multiply add and inverse alpha blend have no
+/// Halo 2 twin and take the nearest (darken, lighten, invert).
+pub fn flash_type(h3: i64) -> (i64, bool) {
+    match h3 {
+        0 => (1, true),
+        1 => (2, true),
+        2 => (6, true),
+        3 => (2, false),
+        4 => (3, true),
+        5 => (1, false),
+        6 => (5, false),
+        _ => (0, false),
+    }
+}
+
+/// The camera impulse and shake pairs of a damage response class (Halo 2's
+/// `jpt!` field, the `drdf` class field).
+pub const RESPONSE_CAMERA: &[(&str, &str)] = &[
+    ("duration", "camera_impulse_duration"),
+    ("fade_function", "camera_impulse_fade_function"),
+    ("rotation", "rotation"),
+    ("pushback", "pushback"),
+    ("jitter", "jitter"),
+    ("shake_duration", "shake_duration"),
+    ("falloff_function", "falloff_function"),
+    ("random_translation", "random_translation"),
+    ("random_rotation", "random_rotation"),
+    ("wobble_function", "wobble_function"),
+    ("wobble_function_period", "wobble_function_period"),
+    ("wobble_weight", "wobble_weight"),
+];
+
+/// A damage response's (`drdf`) classes as the damage effect's: each class
+/// with a screen flash or a rumble becomes a Halo 2 player response (the
+/// class's shielded, unshielded or all type, flash blend mode, priority,
+/// duration, fade, intensity and colour, and the two vibration durations
+/// and functions); the camera impulse and shake of one class land in the
+/// effect's own fields when the effect has none (`own_camera`: it has),
+/// the `All` class before `Unshielded` before `Shielded`. What Halo 2 has
+/// no field for is returned named: the motion blur and directional flash,
+/// the `ignore_on_no_damage` flag, a flash blend mode taken at its nearest
+/// and the camera numbers of a second class.
+pub fn damage_response_classes(
+    r: &mut Record,
+    rd: &StructDef,
+    classes: &[Struct],
+    own_camera: bool,
+) -> Result<(Vec<Record>, Vec<String>)> {
+    let mut out = Vec::new();
+    let mut lost: Vec<String> = Vec::new();
+    let note = |lost: &mut Vec<String>, why: String| {
+        if !lost.contains(&why) {
+            lost.push(why);
+        }
+    };
+    for e in classes {
+        let nonzero = |names: &[&str]| -> Result<bool> {
+            for n in names {
+                if float(e, n)? != 0.0 {
+                    return Ok(true);
+                }
+            }
+            Ok(false)
+        };
+        if nonzero(&["motion_blur_duration", "motion_blur_effect_scale", "motion_blur_cap_scale", "motion_blur_center_falloff_scale"])? {
+            note(&mut lost, "damage response: motion blur: Halo 2 has none".into());
+        }
+        if nonzero(&["directional_flash_duration", "size", "inner_scale", "outer_scale"])? {
+            note(&mut lost, "damage response: directional flash: Halo 2's damage indicator is the HUD's".into());
+        }
+        if int(e, "flags")? & 1 != 0 {
+            note(&mut lost, "damage response: ignore_on_no_damage: Halo 2's player response has no such flag".into());
+        }
+        let mut has = nonzero(&[
+            "duration",
+            "maximum_intensity",
+            "low_frequency_vibration_duration",
+            "high_frequency_vibration_duration",
+        ])?;
+        let mut x = defs::default_record(rd);
+        let (flash, same) = flash_type(int(e, "screen_flash_type")?);
+        if !same {
+            let n = FLASH_TYPES.get(int(e, "screen_flash_type")? as usize).copied().unwrap_or("unknown");
+            note(&mut lost, format!("damage response: screen flash {n}: written as Halo 2's nearest blend"));
+        }
+        put(&mut x, "response_type", Num::Int(int(e, "type")?))?;
+        put(&mut x, "type", Num::Int(flash))?;
+        for (h2, h3) in [
+            ("priority", "priority"),
+            ("duration", "duration"),
+            ("fade_function", "fade_function"),
+            ("maximum_intensity", "maximum_intensity"),
+            ("color", "flash_color"),
+            ("low_frequency_vibration_duration", "low_frequency_vibration_duration"),
+            ("high_frequency_vibration_duration", "high_frequency_vibration_duration"),
+        ] {
+            put(&mut x, h2, num(e, h3)?)?;
+        }
+        for name in ["low_frequency_vibration_function", "high_frequency_vibration_function"] {
+            let bytes = e.data(name).map(|d| d.data.clone()).unwrap_or_default();
+            if bytes.is_empty() {
+                continue;
+            }
+            has = true;
+            match crate::vehicle_functions::blob(&bytes) {
+                Some(blob) => set(&mut x, name, Val::Data(blob))?,
+                None => note(&mut lost, format!("damage response: {name} is not a mapping function of a known length: left empty")),
+            }
+        }
+        if has {
+            out.push(x);
+        }
+    }
+    // The camera: one class's numbers, the All class first.
+    let mut camera = Vec::new();
+    for ty in [2, 1, 0] {
+        for e in classes.iter().filter(|e| e.int("type") == Some(ty)) {
+            if float(e, "camera_impulse_duration")? != 0.0 || float(e, "shake_duration")? != 0.0 {
+                camera.push((ty, e));
+            }
+        }
+    }
+    let names = ["shielded", "unshielded", "all"];
+    for (k, (ty, e)) in camera.iter().enumerate() {
+        if k == 0 && !own_camera {
+            for (h2, h3) in RESPONSE_CAMERA {
+                put(r, h2, num(e, h3)?)?;
+            }
+        } else if k == 0 {
+            note(&mut lost, "damage response: camera impulse and shake: the damage effect's own are kept".into());
+        } else {
+            note(&mut lost, format!("damage response: camera impulse and shake of the {} class: Halo 2 has one set", names[*ty as usize]));
+        }
+    }
+    Ok((out, lost))
+}
+
 /// The damage flag bits (`jpt! +0x14`) both games share: 0 to 15 but 11
 /// (Halo 2's obsolete multiplayer headshot bit, Halo 3's transfer damage).
 pub const DAMAGE_FLAGS_KEPT: u32 = 0xffff & !(1 << 11);
@@ -1623,6 +1768,24 @@ impl<R: Read + Seek> Cx<'_, '_, R> {
             }
             responses.push(x);
         }
+        // The damage response (`drdf`) the effect names: its classes are more player responses
+        // and, when the effect has no camera impulse or shake of its own, its camera.
+        match reference(s, "damage_response", "drdf") {
+            Ok(None) => {}
+            Ok(Some(id)) => match self.set.main.read_typed(id) {
+                Ok(t) => {
+                    let own = float(s, "impulse_duration")? != 0.0 || float(s, "shake_duration")? != 0.0;
+                    let classes = t.root.block("classes").unwrap_or_default();
+                    let (more, lines) = damage_response_classes(&mut r, rd, classes, own)?;
+                    responses.extend(more);
+                    for why in lines {
+                        self.loss(&key, why);
+                    }
+                }
+                Err(e) => self.loss(&key, format!("damage_response: did not read, left out: {e}")),
+            },
+            Err(e) => self.loss(&key, format!("damage_response: not a damage response, left out: {e}")),
+        }
         set(&mut r, "player_responses", Val::Block(responses))?;
         let mut refs = Refs::new();
         if let Some(r3) = s.tag_ref("sound").filter(|t| !t.datum.is_none()).copied() {
@@ -1632,7 +1795,6 @@ impl<R: Read + Seek> Cx<'_, '_, R> {
                 (g, _) => self.loss(&key, format!("sound: names a {g}, left empty")),
             }
         }
-        self.left_out(&key, s, &["damage_response"], "Halo 3 damage response (drdf) has no Halo 2 home");
         // In Halo 3's format: the tag carries the extension and its marker.
         let root = defs::to_built_as(d, &r, tags::repo::TagFormat::Halo3, &mut |_| None).map_err(|e| invalid(e.to_string()))?;
         self.push(Out { key: key.clone(), root, raw: Vec::new(), refs });

@@ -17,7 +17,7 @@
 //! |---|---|---|
 //! | `0x00` | `i16` structure BSP (E `0x293b82`) | `bsp_index` |
 //! | `0x04` | `i16` bounding trigger volume | `bounding_trigger_volume_index`, remapped ([`volume_elements`]) |
-//! | `0x06` | `u16` flags | none written ([`element_losses`]) |
+//! | `0x06` | `u16` flags | `hard_boundaries_on_volume` and `flock_initially_stopped` ([`halo2_flags`]); the rest named ([`element_losses`]) |
 //! | `0x08` | `f32` ecology margin | `ecology_margin` |
 //! | `0x0c` | block of sources, `0x1c` each: position, yaw, pitch, radius, weight | `sources` |
 //! | `0x14` | block of sinks, `0x10` each: position, radius | `sinks` |
@@ -327,14 +327,71 @@ fn put3(b: &mut Block, at: usize, v: [f32; 3]) {
     }
 }
 
+/// A placed scenario object a trigger volume is attached to: where its
+/// placement puts it (`Placement::position`, `rotation`), and whether it is
+/// of a kind that moves after it is placed.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct ObjectFrame {
+    pub position: [f32; 3],
+    /// Yaw, pitch, roll, radians.
+    pub rotation: [f32; 3],
+    /// A biped, vehicle, weapon, equipment, machine or control: it can leave
+    /// its placement.
+    pub moves: bool,
+}
+
+impl ObjectFrame {
+    /// The object's forward, left and up axes in the world: Halo's yaw about
+    /// the up axis, then pitch (positive looks up), then roll about the
+    /// forward axis.
+    pub fn axes(&self) -> [[f32; 3]; 3] {
+        let [yaw, pitch, roll] = self.rotation;
+        let (sy, cy) = yaw.sin_cos();
+        let (sp, cp) = pitch.sin_cos();
+        let (sr, cr) = roll.sin_cos();
+        let forward = [cy * cp, sy * cp, sp];
+        let up = [-cr * sp * cy + sr * sy, -cr * sp * sy - sr * cy, cr * cp];
+        // left = up x forward
+        let left = [
+            up[1] * forward[2] - up[2] * forward[1],
+            up[2] * forward[0] - up[0] * forward[2],
+            up[0] * forward[1] - up[1] * forward[0],
+        ];
+        [forward, left, up]
+    }
+
+    /// `v`, a vector in the object's frame, in the world.
+    pub fn vector(&self, v: [f32; 3]) -> [f32; 3] {
+        let [f, l, u] = self.axes();
+        std::array::from_fn(|k| v[0] * f[k] + v[1] * l[k] + v[2] * u[k])
+    }
+
+    /// `v`, a point in the object's frame, in the world.
+    pub fn point(&self, v: [f32; 3]) -> [f32; 3] {
+        let w = self.vector(v);
+        std::array::from_fn(|k| w[k] + self.position[k])
+    }
+
+    /// Whether the placement is tilted (pitch or roll not zero).
+    pub fn tilted(&self) -> bool {
+        self.rotation[1] != 0.0 || self.rotation[2] != 0.0
+    }
+}
+
 /// The Halo 2 trigger volumes the flocks name, in the order of first use,
 /// and for each Halo 3 volume index its Halo 2 index. A volume attached to
-/// an object (`object_name_index` not -1) or to a node is written in world
-/// space at its stored frame, which is where it is only when the object has
-/// not moved: named in the returned losses.
+/// an object is written in world space: its frame composed with the
+/// object's placement (`frame` gives the placement of an object name
+/// index), exact while the object stays where it was placed. What that does
+/// not carry is named in the returned losses: an object that can move, a
+/// volume on one of its nodes (the node's offset in the model is not
+/// applied), a tilted object (the yaw-pitch-roll order is not proved on a
+/// tilted placement) and an object name that names no placement (the
+/// stored frame is written as it is).
 pub fn volume_elements(
     flocks: &[Flock],
     volumes: &[Volume],
+    frame: &dyn Fn(i16) -> Option<ObjectFrame>,
 ) -> (Vec<Block>, Vec<(i16, i16)>, Vec<String>) {
     let mut out = Vec::new();
     let mut map: Vec<(i16, i16)> = Vec::new();
@@ -350,24 +407,69 @@ pub fn volume_elements(
         if !v.name.is_empty() {
             e.string_id(0, &v.name);
         }
-        // Object name and node: the world (-1), the frame stored as is.
+        // Object name and node: the world (-1), the frame in world space.
         e.put_u16(0x4, 0xffff).put_u16(0x6, 0xffff);
-        put3(&mut e, 0xc, v.forward);
-        put3(&mut e, 0x18, v.up);
-        put3(&mut e, 0x24, v.position);
+        let (mut forward, mut up, mut position) = (v.forward, v.up, v.position);
+        if v.object_name >= 0 || v.node >= 0 {
+            match frame(v.object_name) {
+                Some(o) => {
+                    forward = o.vector(v.forward);
+                    up = o.vector(v.up);
+                    position = o.point(v.position);
+                    if o.moves {
+                        losses.push(format!(
+                            "trigger volume {:?} is attached to an object that can move: written where the object is placed",
+                            v.name
+                        ));
+                    }
+                    if v.node >= 0 || !v.node_name.is_empty() {
+                        losses.push(format!(
+                            "trigger volume {:?} is attached to node {:?} of its object: written at the object's placement, the node's offset in the model is not applied",
+                            v.name, v.node_name
+                        ));
+                    }
+                    if o.tilted() {
+                        losses.push(format!(
+                            "trigger volume {:?} is attached to a tilted object: composed in yaw, pitch, roll order, not proved on a tilted placement",
+                            v.name
+                        ));
+                    }
+                }
+                None => losses.push(format!(
+                    "trigger volume {:?} is attached to an object name ({}) that names no placed object: written in world space at its stored frame",
+                    v.name, v.object_name
+                )),
+            }
+        }
+        put3(&mut e, 0xc, forward);
+        put3(&mut e, 0x18, up);
+        put3(&mut e, 0x24, position);
         put3(&mut e, 0x30, v.extents);
         e.put_u16(0x40, 0xffff);
-        if v.object_name >= 0 || v.node >= 0 {
-            losses.push(format!(
-                "trigger volume {:?} is attached to an object or node: written in world space at its stored frame",
-                v.name
-            ));
-        }
         map.push((f.volume, out.len() as i16));
         out.push(e);
     }
     (out, map, losses)
 }
+
+/// Halo 3's flock flag bits that Halo 2 has: `hard_boundaries_on_volume`
+/// (bit 1) and `flock_initially_stopped` (bit 2), which are Halo 2's bits 0
+/// and 1 under the same names.
+pub const FLAGS_KEPT: u16 = 0x6;
+
+/// A Halo 2 flock's flags from a Halo 3 flock's: bit 1 to bit 0, bit 2 to
+/// bit 1.
+pub fn halo2_flags(h3: u16) -> u16 {
+    (h3 & FLAGS_KEPT) >> 1
+}
+
+/// The Halo 3 flock flags Halo 2 has no bit for, named.
+pub const FLAG_NAMES: [(u16, &str); 4] = [
+    (0x1, "not_initially_created"),
+    (0x8, "flock_initially_perched"),
+    (0x10, "one_creature_per_source"),
+    (0x20, "scared_by_ai"),
+];
 
 /// The Halo 2 structure BSP index a flock is written with, given the
 /// converted level's `bsps` structure BSPs. Halo 2's flock step runs a flock
@@ -391,6 +493,7 @@ pub fn element(
     let mut e = Block::zeroed(FLOCK);
     e.put_u16(at::BSP, bsp as u16);
     e.put_u16(at::VOLUME, volume as u16);
+    e.put_u16(at::FLAGS, halo2_flags(f.flags));
     e.put_f32(at::ECOLOGY_MARGIN, f.ecology_margin);
     let sources = f
         .sources
@@ -466,11 +569,15 @@ pub fn element_losses(f: &Flock, volume: bool, bsp: i16) -> Vec<String> {
             f.bsp
         ));
     }
-    if f.flags != 0 {
-        out.push(format!(
-            "flags {:#x}: Halo 2's flock flags are not mapped, none is set",
-            f.flags
-        ));
+    let rest = f.flags & !FLAGS_KEPT;
+    if rest != 0 {
+        let known = FLAG_NAMES.iter().fold(0, |a, (b, _)| a | b);
+        let mut names: Vec<String> =
+            FLAG_NAMES.iter().filter(|(bit, _)| rest & bit != 0).map(|&(_, n)| n.to_owned()).collect();
+        if rest & !known != 0 {
+            names.push(format!("{:#x}", rest & !known));
+        }
+        out.push(format!("flags {}: Halo 2's flock has no such flag", names.join(", ")));
     }
     if f.production[0] != f.production[1] {
         out.push(format!(
