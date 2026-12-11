@@ -1190,8 +1190,11 @@ mod tests {
     #[test]
     fn the_sun_passes_behind_the_arch_at_known_hours() {
         let r = disc_radius();
-        let tag = [0.0, 0.0, 1.0];
         let ring_only = vec![ring()];
+        // The tag's sun as the ring's day stands it at noon, 3 degrees off
+        // the plane: at the authored hour the sun is the tag's own
+        // ([`TAG_PULL`]), so an overhead tag sun would stand in the plane.
+        let tag = noon_sun(&spin_of(&ring_only).unwrap(), [0.0, 0.0, 1.0]);
         let share = |bodies: &[Placed], h: f32| sun_share(&at_hour(bodies, Some(h)), sun_on_spin(bodies, tag, h).unwrap(), r);
         assert_eq!(share(&ring_only, 12.0), 1.0, "noon: over the arch");
         assert_eq!(share(&ring_only, 15.0), 1.0, "45 degrees up: clear");
