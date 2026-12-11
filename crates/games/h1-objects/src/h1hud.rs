@@ -1364,6 +1364,34 @@ pub fn clear_meter_colour(format: h1_map::bitmap::PixelFormat, px: &mut [u8]) ->
     Some(())
 }
 
+/// A linear `A8R8G8B8` meter sprite's pixels with the green of every
+/// partly covered texel (alpha 1 to 254) cut to 0, so Halo 2's legacy
+/// meter shader shows such a texel at its own alpha. The shader's alpha is
+/// the texel's plus, on the filled side, its green ([`legacy_meter_alpha`]),
+/// which saturates at 1: an anti-aliased edge texel carrying a luminance
+/// (Halo 1's A8Y8 sprites: Y in every channel) came out fully opaque, so a
+/// small sprite such as the ammo bullets drew stair-stepped, not smooth.
+/// Opaque texels keep their colour (their alpha is 1 either way), and
+/// blue, the fill ramp, is untouched. `None` for any other format; a
+/// format without colour bytes of its own has nothing to cut and is
+/// `Some`.
+pub fn soften_meter_edges(format: h1_map::bitmap::PixelFormat, px: &mut [u8]) -> Option<()> {
+    use h1_map::bitmap::PixelFormat as F;
+    match format {
+        F::A8 | F::Ay8 => Some(()),
+        // B, G, R, A.
+        F::A8R8G8B8 => {
+            for t in px.chunks_exact_mut(4) {
+                if t[3] != 0 && t[3] != 0xff {
+                    t[1] = 0;
+                }
+            }
+            Some(())
+        }
+        _ => None,
+    }
+}
+
 /// A Halo 1 HUD image whose format has no alpha byte of its own (the
 /// motion sensor's sheets are DXT, `hud_weapon_backgrounds` and
 /// `hud_unit_backgrounds`), decoded with Halo 2's decoder and rewritten
@@ -2915,6 +2943,20 @@ mod tests {
         assert_eq!(px, [0, 0, 0, 0, 4, 5, 6, 7]);
         assert!(clear_meter_colour(F::Dxt5, &mut [0; 16]).is_none());
         assert!(clear_meter_colour(F::Ay8, &mut [0; 4]).is_some());
+    }
+
+    #[test]
+    fn partly_covered_meter_texels_show_at_their_own_alpha() {
+        use h1_map::bitmap::PixelFormat as F;
+        // B, G, R, A: an edge texel (alpha 0x60, luminance 0xc0) would show
+        // at 0x60 + 0xc0 saturated; with its green cut it shows at 0x60.
+        let mut px = vec![0xc0, 0xc0, 0xc0, 0x60, 0xc0, 0xc0, 0xc0, 0xff, 0, 0, 0, 0];
+        soften_meter_edges(F::A8R8G8B8, &mut px).unwrap();
+        assert_eq!(px, [0xc0, 0, 0xc0, 0x60, 0xc0, 0xc0, 0xc0, 0xff, 0, 0, 0, 0]);
+        assert_eq!(legacy_meter_alpha([0xc0, 0, 0xc0, 0x60], true), 0x60);
+        assert_eq!(legacy_meter_alpha([0xc0, 0xc0, 0xc0, 0xff], true), 0xff);
+        assert!(soften_meter_edges(F::A8, &mut [1]).is_some());
+        assert!(soften_meter_edges(F::A8Y8, &mut [0; 2]).is_none());
     }
 
     #[test]

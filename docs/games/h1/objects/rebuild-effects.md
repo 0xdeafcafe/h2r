@@ -411,8 +411,11 @@ An effect whose locations name markers (`rebuild::effect_place` is `Object`:
 a weapon's fire, a misfire) gets each of its particle systems twice
 (`particles::first_person_pairs`): the system with `+0x12` 2 (the unflagged
 location, any view but first person) and a copy with 1 (the flagged
-location, first person). An effect at points (impacts) has no first-person
-location and keeps one system.
+location, first person). The effect particle's camera mode (`+0x4`) picks
+the views: 1 keeps the first-person system only, 2 the other only, 0 and 3
+both. V (a10): the assault rifle's `fire bullet` has `flash h ar` with 2,
+its first-person `flash h ar center` with 1 and `smoke h fp` with 3. An effect
+at points (impacts) has no first-person location and keeps one system.
 
 
 ### Particle systems' scale
