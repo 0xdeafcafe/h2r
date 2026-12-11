@@ -379,7 +379,12 @@ restores that count. Before adoption, `activation` is zero and
   `gameplay` (campaign or multiplayer), `cinematic` (between HaloScript's
   `cinematic_start` and `cinematic_stop`, which run in the Rust VM, so the
   game glue watches the in-cinematic byte's writer with
-  `engine::hs_runtime::on_cinematic`; cleared when the map changes). A level's first tick comes before its
+  `engine::hs_runtime::on_cinematic`; cleared when the map changes). A
+  checkpoint revert restores the byte without either builtin running (a
+  skipped Halo 1 intro that started after its save is passed over, so its
+  `cinematic_stop` never runs), so the agent's `GAME_STATE_REVERT` observer
+  re-reads the byte (`engine::hs_runtime::resync_cinematic`) and the phase
+  follows it. A level's first tick comes before its
   scripts start the opening cutscene, so ask for
   `{"phase":"gameplay","map_ticks":30}` to mean "playing". A fade leaves the phase unchanged.
   `ui.audit` reports menu transition state. During a load the mode reads as none.

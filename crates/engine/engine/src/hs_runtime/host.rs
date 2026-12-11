@@ -229,6 +229,25 @@ fn record(m: &dyn GuestMemory, global: u32, field: u32) -> Result<u32, MemFault>
     Ok(m.u32(global)?.wrapping_add(field))
 }
 
+/// The in-cinematic byte (`[0x00510c50] + 5`) as the guest holds it, `None`
+/// before the cinematic block exists.
+pub fn in_cinematic(m: &dyn GuestMemory) -> Option<bool> {
+    let block = m.u32(CINEMATIC).ok().filter(|b| *b != 0)?;
+    Some(m.u8(block.wrapping_add(5)).ok()? != 0)
+}
+
+/// Tell the [`on_cinematic`](super::on_cinematic) watchers what the guest's
+/// in-cinematic byte now holds. A checkpoint revert puts the byte back as
+/// the save had it without `cinematic_start` or `cinematic_stop` running (a
+/// skipped cutscene that began after its save is passed over by the restored
+/// script, so its own `cinematic_stop` never runs), so the watchers' last
+/// word is stale until this runs. Returns what the byte holds.
+pub fn resync_cinematic(m: &dyn GuestMemory) -> Option<bool> {
+    let on = in_cinematic(m)?;
+    super::cinematic_changed(on);
+    Some(on)
+}
+
 impl GameHost for GuestHost<'_> {
     /// Game globals `+8`.
     fn game_mode(&mut self) -> HostResult<u32> {
@@ -980,5 +999,23 @@ mod cinematic_watch_tests {
         GuestHost::new(&mut g).set_in_cinematic(false).unwrap();
         assert_eq!(state.load(Ordering::SeqCst), SEEN);
         assert_eq!(g.u8(0x0061_0005).unwrap(), 0);
+    }
+
+    /// A revert restores the byte without the builtins running: the
+    /// watchers are told what it holds, and nothing before the block exists.
+    #[test]
+    fn a_resync_tells_watchers_what_the_byte_holds_after_a_revert() {
+        let mut g = FakeGuest::new();
+        assert_eq!(resync_cinematic(&g), None);
+        g.map(CINEMATIC, 4).map(0x0061_0000, 0x40).put_u32(CINEMATIC, 0x0061_0000);
+        let state = Arc::new(AtomicU8::new(0));
+        let seen = state.clone();
+        super::super::on_cinematic("test-resync", Arc::new(move |on| seen.store(0b10 | u8::from(on), Ordering::SeqCst)));
+        GuestHost::new(&mut g).set_in_cinematic(true).unwrap();
+        assert_eq!(state.load(Ordering::SeqCst), 0b11);
+        // The revert: the byte goes back to 0 with no `cinematic_stop`.
+        g.set_u8(0x0061_0005, 0).unwrap();
+        assert_eq!(resync_cinematic(&g), Some(false));
+        assert_eq!(state.load(Ordering::SeqCst), 0b10);
     }
 }

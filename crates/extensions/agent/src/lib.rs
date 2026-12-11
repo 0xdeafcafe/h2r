@@ -157,7 +157,9 @@ impl hooks::Feature for AgentFeature {
             })
             .last();
         let revert = self.0.clone();
-        b.raw().observe_after(&guest_layout::points::GAME_STATE_REVERT, "mirror-cut", move |_| {
+        b.raw().observe_after(&guest_layout::points::GAME_STATE_REVERT, "mirror-cut", move |o| {
+            // A revert restores the cutscene byte without `cinematic_stop`.
+            engine::hs_runtime::resync_cinematic(&*o.guest());
             revert.live_cut();
         }).optional();
         let (save, load) = (self.0.clone(), self.0.clone());
