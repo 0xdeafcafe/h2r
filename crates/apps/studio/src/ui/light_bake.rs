@@ -23,6 +23,7 @@ pub fn draw(ui: &Ui, app: &mut App) {
     let Some(map) = app.light_bake_map(None) else { return };
     let status = app.light_bake.last().map(|r| r.job).and_then(|job| app.light_bake_status(job).ok());
     bake_row(ui, app, &map, status.as_ref());
+    confirm_dialog(ui, app);
     if let Some(s) = &status {
         result(ui, app, s);
     }
@@ -89,7 +90,8 @@ fn bake_row(ui: &Ui, app: &mut App, map: &str, status: Option<&BakeStatus>) {
             memory: None,
             resume: false,
         };
-        app.light_bake.note = app.light_bake_start(ask).err();
+        // A long bake: ask first (the dialog below; `lighting.bake {confirm}`).
+        app.light_bake.confirm = Some(ask);
     }
     if off.is_none() {
         ui.set_item_tooltip(
@@ -107,6 +109,41 @@ fn bake_row(ui: &Ui, app: &mut App, map: &str, status: Option<&BakeStatus>) {
         app.light_bake.dialog.open = true;
     }
     ui.set_item_tooltip("Bake several maps, one after another, with a tier and a memory profile");
+}
+
+const CONFIRM_POPUP: &str = "Bake lightmaps###light-bake-confirm";
+
+/// The Bake confirm: what will bake, Bake and Not now. It is up while
+/// `light_bake.confirm` holds an ask, so `lighting.bake {ask, confirm}`
+/// open, settle and close the same dialog.
+fn confirm_dialog(ui: &Ui, app: &mut App) {
+    let Some(ask) = app.light_bake.confirm.clone() else {
+        if ui.is_popup_open(CONFIRM_POPUP) {
+            // Settled by the agent method: the dialog ends with its ask.
+            let mut want = false;
+            controls::dialog(ui, CONFIRM_POPUP, &mut want, [380.0, 110.0], [520.0, 260.0], || true);
+        }
+        return;
+    };
+    let mut want = true;
+    controls::next_popup_centred(ui);
+    controls::dialog(ui, CONFIRM_POPUP, &mut want, [380.0, 110.0], [520.0, 260.0], || {
+        ui.text_wrapped(ask.question());
+        ui.spacing();
+        let mut done = false;
+        if controls::primary_action_off(ui, "Bake", "light-bake-confirm-go", None) {
+            let _ = app.light_bake_confirm(true);
+            done = true;
+        }
+        ui.same_line();
+        if controls::ghost(ui, "Not now", "light-bake-confirm-no") {
+            done = true;
+        }
+        done
+    });
+    if !want {
+        app.light_bake.confirm = None;
+    }
 }
 
 /// The status line of a bake that worked: `Baked in N s · live in the game`

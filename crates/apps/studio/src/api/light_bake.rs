@@ -30,16 +30,16 @@ const STATUS_SHAPE: &str = r#"{"phase":"up_to_date|settling|waiting_for_save|bak
 const METHODS: &[MethodDef] = &[
     def(
         m::LIGHTING_LIGHTMAPS,
-        "Lightmaps at a glance (docs/apps/studio/light-lens.md, \"Lightmaps\"): the map's `bsps`, each baked (its newest bundle `<data>/lightmaps/<map>-bsp<N>/<state hash>.h2lm` with `bytes`, `baked_ms` (when it was written, so a bake of an earlier session or of the CLI shows), `older_bundles` of other states and whether a `live_bounce` sits beside it) or not (`baked` false, with the last bake's `state` `none`, `failed` or `running` for it); `baked` BSPs, `last_baked_ms`, `rebake_needed` (a recipe save since the last bake), the background bake's `auto` phase (`up_to_date`, `settling`, `baking`, `failed`, `asking`, ...), the `bake` job (running with `percent` and `progress`, or the last one's outcome) and `queue_running`; and the World's `view`: the `shading` now and every `shadings` it offers (`game`, `flat`, `lightmap`, `lightmap_density` (texel density), `collision`; set one with view.lighting), the game's lighting and its view mode (inspect.mode). `map` defaults as lighting.bake's. Reads only: bake with lighting.bake",
+        "Lightmaps at a glance (docs/apps/studio/light-lens.md, \"Lightmaps\"): the map's `bsps`, each baked (its newest bundle `<data>/lightmaps/<map>-bsp<N>/<state hash>.h2lm` with `bytes`, `baked_ms` (when it was written, so a bake of an earlier session or of the CLI shows), `older_bundles` of other states and whether a `live_bounce` sits beside it) or not (`baked` false, with the last bake's `state` `none`, `failed` or `running` for it); `baked` BSPs, `last_baked_ms`, `rebake_needed` (a recipe save since the last bake), `stale` (the window's out-of-date line: the recipe, or edits to the level's geometry or lights not baked yet; null when current), the background bake's `auto` phase (`up_to_date`, `settling`, `baking`, `failed`, `asking`, ...), the `bake` job (running with `percent` and `progress`, or the last one's outcome) and `queue_running`; and the World's `view`: the `shading` now and every `shadings` it offers (`game`, `flat`, `lightmap`, `lightmap_density` (texel density), `collision`; set one with view.lighting), the game's lighting and its view mode (inspect.mode). `map` defaults as lighting.bake's. Reads only: bake with lighting.bake",
         r#"{"map?":"string"}"#,
-        r#"{"map":"string|null","folder":"string","bsps":"[{bsp,baked,bundle?,state,bytes?,baked_ms?,older_bundles?,live_bounce?,error?}]","baked":"integer","last_baked_ms":"integer|null","rebake_needed":"boolean","auto":"{enabled,phase,words}","bake":"{job,map,tier,state,running,percent,progress,seconds,error,applied}|null","queue_running":"boolean","view":"{shading,shadings:[{id,label,debug}],lighting,game_mode}"}"#,
+        r#"{"map":"string|null","folder":"string","bsps":"[{bsp,baked,bundle?,state,bytes?,baked_ms?,older_bundles?,live_bounce?,error?}]","baked":"integer","last_baked_ms":"integer|null","rebake_needed":"boolean","confirm":"string|null (the Bake confirm waiting, as it asks)","stale":"string|null (why the bakes are out of date: the recipe, or the level's geometry or lights)","auto":"{enabled,phase,words}","bake":"{job,map,tier,state,running,percent,progress,seconds,error,applied}|null","queue_running":"boolean","view":"{shading,shadings:[{id,label,debug}],lighting,game_mode}"}"#,
         "{}",
     ),
     def(
         m::LIGHTING_VIEW,
-        "The Lightmaps window (Content > Lightmaps; docs/apps/studio/light-lens.md, \"Lightmaps\"): `open` shows or closes it, `confirm` asks or drops its Bake confirm (the bake itself is lighting.bake), `shading` sets how the World shades (an id of view.lighting). Answers the window's state and what the paired game was told: `game.told` is the shading sent to it (render.mode) and `game.mode` the mode it draws, both null while no game takes one. Closing is `open: false`",
+        "The Lightmaps window (Content > Lightmaps; docs/apps/studio/light-lens.md, \"Lightmaps\"): `open` shows or closes it, `confirm` asks or drops its Bake confirm (the bake itself is lighting.bake), `shading` sets how the World shades (an id of view.lighting). Answers the window's state and what the paired game was told: `game.told` is the shading sent to it (render.mode) and `game.mode` the mode it draws, both null while no game takes one, and `game.note` the window's line when the game was told a look it does not draw yet (Flat, Lightmap only, Texel density), else null. Closing is `open: false`",
         r#"{"open?":"boolean","confirm?":"boolean","shading?":"game|flat|lightmap|lightmap_density|collision"}"#,
-        r#"{"open":"boolean","confirm":"boolean","shading":"string","shadings":"[string]","game":"{told:string|null,mode:string|null}"}"#,
+        r#"{"open":"boolean","confirm":"boolean","shading":"string","shadings":"[string]","game":"{told:string|null,mode:string|null,note:string|null}"}"#,
         r#"{"open":true,"shading":"lightmap"}"#,
     ),
     def(
@@ -58,9 +58,9 @@ const METHODS: &[MethodDef] = &[
     ),
     def(
         m::LIGHTING_BAKE,
-        "Bake the map's lightmaps beside Studio: `h2 lighting lightmaps <map> [--bsp N | --all] --tier T --data <data root>` as a console job (job.list has it as bake-lightmaps), answered at once with its id; lighting.bake.result has its phases. `map` defaults to the open level's, else the paired game's; `bsp` (default 0) or `all`; `tier` draft, standard (the default) or final. About 6 s a BSP at standard, about 30 s the first time after a trace change. When it succeeds Studio asks the paired game, if one is paired, to reread its lightmaps (lighting.reload). REFUSED while another bake runs, with no map, or when the h2 executable is not found",
-        r#"{"map?":"string","maps?":"[string] | all","bsp?":"integer","all?":"boolean","tier?":"draft|standard|final","quality?":"draft|standard|final (tier, by its other name)","memory?":"low|balanced|high","skip_up_to_date?":"boolean"}"#,
-        r#"{"id?":"integer (one map)","map?":"string (one map)","queued?":"integer (with maps)","maps?":"[string] (with maps)","queue?":"lighting.bake.queue (with maps)","bsp":"integer|null","all":"boolean","tier":"string"}"#,
+        "Bake the map's lightmaps beside Studio: `h2 lighting lightmaps <map> [--bsp N | --all] --tier T --data <data root>` as a console job (job.list has it as bake-lightmaps), answered at once with its id; lighting.bake.result has its phases. `map` defaults to the open level's, else the paired game's; `bsp` (default 0) or `all`; `tier` draft, standard (the default) or final. About 6 s a BSP at standard, about 30 s the first time after a trace change. When it succeeds Studio asks the paired game, if one is paired, to reread its lightmaps (lighting.reload). REFUSED while another bake runs, with no map, or when the h2 executable is not found. The Environment tool's Bake button asks first: `ask: true` does what the click does (the same map, bsp and tier params, nothing starts: `asked` true with the `question` the dialog shows), then `confirm: true` starts that bake (answering as above) and `confirm: false` drops it; REFUSED when none waits. Without `ask` or `confirm` a call bakes at once",
+        r#"{"map?":"string","maps?":"[string] | all","bsp?":"integer","all?":"boolean","tier?":"draft|standard|final","quality?":"draft|standard|final (tier, by its other name)","memory?":"low|balanced|high","skip_up_to_date?":"boolean","ask?":"boolean (arm the Bake confirm, start nothing)","confirm?":"boolean (settle the waiting confirm: true starts it, false drops it)"}"#,
+        r#"{"asked?":"boolean (with ask)","question?":"string (with ask)","dropped?":"boolean (confirm false)","id?":"integer (one map)","map?":"string (one map)","queued?":"integer (with maps)","maps?":"[string] (with maps)","queue?":"lighting.bake.queue (with maps)","bsp":"integer|null","all":"boolean","tier":"string"}"#,
         r#"{"bsp":0,"tier":"standard"}"#,
     ),
     def(
@@ -159,7 +159,11 @@ fn view(app: &mut App, p: &P) -> Reply {
         app.lightmaps_view.confirm = ask;
     }
     if p.has("open") {
-        app.lightmaps_view.open = p.bool("open")?;
+        let open = p.bool("open")?;
+        if open && !app.lightmaps_view.open {
+            app.bring_world_forward();
+        }
+        app.lightmaps_view.open = open;
         if !app.lightmaps_view.open {
             app.lightmaps_view.confirm = false;
         }
@@ -171,7 +175,11 @@ fn view(app: &mut App, p: &P) -> Reply {
         "confirm": app.lightmaps_view.confirm,
         "shading": app.lighting.id(),
         "shadings": Lighting::ALL.map(Lighting::id),
-        "game": {"told": paired.map(Lighting::id), "mode": paired.map(|_| mode)},
+        "game": {
+            "told": paired.map(Lighting::id),
+            "mode": paired.map(|_| mode),
+            "note": paired.and_then(crate::play::shading::not_drawn_by_game),
+        },
     }))
 }
 
@@ -221,6 +229,14 @@ fn map_of(app: &App, p: &P) -> Result<String, RpcError> {
 }
 
 fn bake(app: &mut App, p: &P) -> Reply {
+    if p.has("confirm") {
+        let go = p.bool("confirm")?;
+        let ask = app.light_bake.confirm.clone();
+        return match app.light_bake_confirm(go).map_err(refused)? {
+            Some(id) => Ok(ask.map_or(Value::Null, |a| bake_answer(id, &a))),
+            None => Ok(json!({"dropped": true})),
+        };
+    }
     if let Some(maps) = p.get("maps") {
         return bake_maps(app, p, maps);
     }
@@ -243,18 +259,28 @@ fn bake(app: &mut App, p: &P) -> Reply {
     }
     let tier = p.opt_str("quality")?.or(p.opt_str("tier")?).unwrap_or(DEFAULT_TIER).to_owned();
     let ask = BakeAsk { map: map.clone(), bsps, tier: tier.clone(), pages: Vec::new(), background: false, memory: None, resume: false };
-    let id = app.light_bake_start(ask).map_err(refused)?;
-    let bsp = match bsps {
+    if p.bool("ask")? {
+        let question = ask.question();
+        app.light_bake.confirm = Some(ask);
+        return Ok(json!({"asked": true, "question": question, "map": map, "all": bsps == Bsps::All, "tier": tier}));
+    }
+    let id = app.light_bake_start(ask.clone()).map_err(refused)?;
+    Ok(bake_answer(id, &ask))
+}
+
+/// The answer of a bake that started.
+fn bake_answer(id: u64, ask: &BakeAsk) -> Value {
+    let bsp = match ask.bsps {
         Bsps::One(n) => json!(n),
         Bsps::All => Value::Null,
     };
-    Ok(json!({
+    json!({
         "id": id,
-        "map": map,
+        "map": ask.map,
         "bsp": bsp,
-        "all": bsps == Bsps::All,
-        "tier": tier,
-    }))
+        "all": ask.bsps == Bsps::All,
+        "tier": ask.tier,
+    })
 }
 
 /// `lighting.bake {maps}`: the maps as a queue, one bake after another.

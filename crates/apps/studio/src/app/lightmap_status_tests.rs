@@ -31,6 +31,15 @@ fn a_bsps_newest_bundle_is_its_lightmap() {
 }
 
 #[test]
+fn a_recipe_save_marks_the_bakes_out_of_date() {
+    let mut app = App::new();
+    assert_eq!(app.lightmaps_stale(), None);
+    app.light_bake.rebake_needed = true;
+    assert_eq!(app.lightmaps_stale(), Some("Out of date: the recipe changed since"));
+    assert_eq!(app.lightmaps_json(None)["stale"], "Out of date: the recipe changed since");
+}
+
+#[test]
 fn the_world_offers_texel_density_among_its_shadings() {
     let ids: Vec<String> = shadings().iter().map(|s| s["id"].as_str().unwrap().to_owned()).collect();
     assert_eq!(ids, ["game", "flat", "lightmap", "lightmap_density", "collision"]);

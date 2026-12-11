@@ -437,7 +437,7 @@ The Bake group shows with a level open (or a game paired), game or no game.
 |---|---|
 | All BSPs, BSP | every BSP of the map, or the one named (default 0) |
 | Draft, Standard, Final | the tier (`--tier`); Standard by default, about 6 s a BSP, about 30 s the first time after a trace change |
-| **Bake** `<map>` | starts the bake (when it ends Edit's views and a paired game take the new bake at once, with no button: the status line reads `Baked in N s · live in the game` once the game has it; a failure is one line and opens the console on its log); off while one runs. Its progress (the BSP baking, the BSPs done, the seconds) and **Cancel** show under it |
+| **Bake** `<map>` | asks first in a dialog (what bakes, **Bake**, **Not now**; `lighting.bake {ask, confirm}`), then starts the bake (when it ends Edit's views and a paired game take the new bake at once, with no button: the status line reads `Baked in N s · live in the game` once the game has it; a failure is one line and opens the console on its log); off while one runs. Its progress (the BSP baking, the BSPs done, the seconds) and **Cancel** show under it |
 | Last result | `Baked <map> in N s`, `Failed: <why>` or `Cancelled`, then a line per BSP (`BSP 0 standard: baked in 6.3 s, 52.4 MB`); a BSP's tooltip is its steps |
 | **Generate lightmaps...** | opens the [Generate lightmaps](#generate-lightmaps) dialog; **Bake** is off while its queue runs |
 | **Lightmaps...** | opens the [Lightmaps](#lightmaps) window |
@@ -525,7 +525,7 @@ behind a confirm in this window.
 |---|---|
 | Shading | the World's look, one segmented row: Game, Flat, Lightmap only, Texel density, Collision (the View menu's Shading; `view.lighting`). While Texel density is chosen a legend line says what the ramp is: the renderer's `lightmap_density` ramp, 1/4 to 16 lightmap texels a world unit |
 | BSP rows | each BSP with a bundle on disk: its atlas as a thumbnail (the first page's ambient light, tone-mapped, read on a thread so the window never waits; Halo 3 bundles show none), its size, when it was baked in the machine's local time (the bundle file's time, so an earlier session's or the CLI's bake shows) with its age, and `Live bounce beside it` when the `.h2lb` sits there; the tooltip of a thumbnail says whether it is still being read |
-| Out of date | a recipe save since the last bake (`rebake_needed`), marked on each BSP row |
+| Out of date | marked on each BSP row (`App::lightmaps_stale`, `lighting.lightmaps`' `stale`): a recipe save since the last bake (`rebake_needed`), or edits to the level's geometry or lights the background bake has not baked (`bake_dirty`) |
 | **Bake** | asks first: `Bake every BSP of <map>? About 6 seconds a BSP at Standard.`, a Draft, Standard or Final choice, **Bake** and **Not now**. Off while a bake or the queue runs. It is `lighting.bake` for every BSP (`App::lightmaps_bake`) |
 | **Several maps...** | the [Generate lightmaps](#generate-lightmaps) dialog |
 
@@ -536,10 +536,19 @@ them and the shadings in one call, `lighting.view` drives the window.
 The shading reaches the game's picture through `play::shading`: once a frame,
 while a game is paired and offers `render.mode`, the choice is sent as
 `render.mode {name}` (`lightmap`, `lightmap_density`, `flat`, `lit`). With no
-game paired the World draws Studio's own frame in that look. `lighting.view`
+game paired there is nothing to send. `lighting.view`
 answers `game.told` (the shading sent to the game) and `game.mode` (the mode
 it draws) so an agent can see that the game took it; both are null while no
 game takes a mode.
+
+The game does not draw Flat, Lightmap only or Texel density yet: it reads
+`render.mode` as `flat`, `lightmap` or `lightmap_density` but keeps its own
+picture, because its world is uploaded without the fixed pass's base maps and
+lightmap pages (`GpuWorld::with_programs` in `native_world_glue.rs`; the
+debug views draw only a world that `has_debug_maps`). The window says so under
+the shading row (`play::shading::not_drawn_by_game`; `lighting.view`'s
+`game.note`). Content > Lightmaps (and `lighting.view {open: true}`) brings
+the World forward with the window, which opens centred.
 
 ## Bake in the background
 

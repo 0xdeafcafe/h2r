@@ -59,6 +59,17 @@ pub struct BakeAsk {
     pub resume: bool,
 }
 
+impl BakeAsk {
+    /// What the Bake confirm asks, in the editor's words.
+    pub fn question(&self) -> String {
+        let which = match self.bsps {
+            Bsps::All => "every BSP of".to_owned(),
+            Bsps::One(n) => format!("BSP {n} of"),
+        };
+        format!("Bake {which} {} at {}? About 6 seconds a BSP.", self.map, self.tier)
+    }
+}
+
 /// One bake Studio started: its console job and what it was asked.
 #[derive(Clone, Debug)]
 pub struct BakeRun {
@@ -137,6 +148,9 @@ pub struct LightBake {
     pub pick_tier: usize,
     /// The lens's last refusal or save, under its rows.
     pub note: Option<String>,
+    /// A Bake the Environment tool's button asked and the confirm dialog is
+    /// waiting on; `lighting.bake {confirm}` settles it.
+    pub confirm: Option<BakeAsk>,
     /// A bake failed: the window opens the console on its log (`ui`
     /// takes this once).
     pub show_log: bool,
@@ -167,6 +181,7 @@ impl Default for LightBake {
             pick_all: false,
             pick_tier: TIERS.iter().position(|t| *t == DEFAULT_TIER).unwrap_or(1),
             note: None,
+            confirm: None,
             show_log: false,
             recipe: None,
             recipe_saves: 0,
@@ -439,6 +454,20 @@ impl BakeStatus {
 }
 
 impl App {
+    /// Settles the Bake confirm: `go` starts the bake it holds (its job id),
+    /// else it is dropped. Refused when none waits.
+    pub fn light_bake_confirm(&mut self, go: bool) -> Result<Option<u64>, String> {
+        let Some(ask) = self.light_bake.confirm.take() else {
+            return Err("no bake waits for its confirm: ask with lighting.bake {ask: true}".into());
+        };
+        if !go {
+            return Ok(None);
+        }
+        let started = self.light_bake_start(ask);
+        self.light_bake.note = started.as_ref().err().cloned();
+        started.map(Some)
+    }
+
     /// Starts `ask` as the console job [`BAKE_LIGHTMAPS`]; its id. Refused
     /// while another bake runs: one GPU bake at a time.
     pub fn light_bake_start(&mut self, ask: BakeAsk) -> Result<u64, String> {

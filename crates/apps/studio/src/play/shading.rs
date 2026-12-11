@@ -44,6 +44,21 @@ pub fn mode_name(shading: Shading) -> &'static str {
     }
 }
 
+/// Why the paired game keeps its own picture for `shading` though it is
+/// told the mode (`render.mode` then reads it): the game's world is
+/// uploaded without the fixed pass's base maps and lightmap pages
+/// (`native_world_glue.rs`, `GpuWorld::with_programs`), and the debug views
+/// of those three draw from them (`GpuWorld::has_debug_maps`). `None` for
+/// a look the game draws.
+pub fn not_drawn_by_game(shading: Shading) -> Option<&'static str> {
+    match shading {
+        Shading::Flat | Shading::LightmapOnly | Shading::LightmapDensity => {
+            Some("The game does not draw this look yet: its picture stays as it is")
+        }
+        Shading::Game | Shading::Collision => None,
+    }
+}
+
 /// The `render.toggle` params that hide or show structure layer `layer`.
 fn layer(layer: u8, on: bool) -> Value {
     json!({"name": format!("structure.layer{layer}"), "on": on})

@@ -31,6 +31,7 @@ pub(super) fn window(ui: &Ui, app: &mut App, pics: &mut MapListUi, gpu: &mut Gpu
     if open && !ui.is_popup_open(POPUP) {
         ui.open_popup(POPUP);
     }
+    controls::next_popup_centred(ui);
     let Some(_modal) = ui
         .begin_modal_popup_config(POPUP)
         .flags(WindowFlags::ALWAYS_AUTO_RESIZE | WindowFlags::NO_SAVED_SETTINGS)
@@ -85,6 +86,12 @@ fn shading(ui: &Ui, app: &mut App) {
     if app.lighting == scenario_edit::native_view::Lighting::LightmapDensity {
         controls::readout(ui, DENSITY_LEGEND, None);
     }
+    // A game that was told the look but keeps its own picture: say so.
+    if app.pairing.shading.sent() == Some(app.lighting)
+        && let Some(why) = crate::play::shading::not_drawn_by_game(app.lighting)
+    {
+        controls::readout(ui, why, Some(theme::WARN));
+    }
 }
 
 /// One row a BSP: its atlas, size, bake time and age, and whether it is old.
@@ -95,13 +102,14 @@ fn rows(ui: &Ui, app: &mut App, map: &str, pics: &mut MapListUi, gpu: &mut Gpu<'
         controls::readout(ui, "No lightmap baked for this map yet", Some(theme::FAINT));
     }
     let now = crate::app::films::now_ms();
+    let stale = app.lightmaps_stale();
     for b in &disk {
         let thumb = app.lightmaps_view.thumb(&b.bundle);
         let tex = thumb.as_ref().and_then(|p| pics.picture(gpu, &format!("lightmaps/{}", b.bundle.display()), p));
         match (tex, &thumb) {
             (Some(tex), Some(p)) => {
-                let w = THUMB * p.width as f32 / p.height.max(1) as f32;
-                ui.image(tex, [w, THUMB]);
+                // Fit the atlas in the square, keeping its aspect.
+                ui.image(tex, thumb_size(p.width as f32, p.height as f32));
             }
             _ => {
                 let loading = !app.lightmaps_view.thumb_done(&b.bundle);
@@ -116,13 +124,20 @@ fn rows(ui: &Ui, app: &mut App, map: &str, pics: &mut MapListUi, gpu: &mut Gpu<'
                 Some(ms) => controls::readout(ui, &format!("Baked {} \u{b7} {}", local_stamp(ms), age(ms, now)), None),
                 None => controls::readout(ui, "Baked at an unknown time", Some(theme::FAINT)),
             }
-            if app.light_bake.rebake_needed {
-                controls::readout(ui, "Out of date: the recipe changed since", Some(theme::WARN));
+            if let Some(why) = stale {
+                controls::readout(ui, why, Some(theme::WARN));
             } else if b.live_bounce {
                 controls::readout(ui, "Live bounce beside it", Some(theme::FAINT));
             }
         });
     }
+}
+
+/// The drawn size of an atlas `w` by `h` pixels: its longer side is
+/// [`THUMB`] points and the aspect is kept.
+pub fn thumb_size(w: f32, h: f32) -> [f32; 2] {
+    let longest = w.max(h).max(1.0);
+    [THUMB * w / longest, THUMB * h / longest]
 }
 
 /// Megabytes as the bake's lines say them.
@@ -165,5 +180,17 @@ fn foot(ui: &Ui, app: &mut App, map: &str) {
     ui.same_line();
     if controls::ghost(ui, "Close", "lightmaps-close") {
         close(ui, app);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_thumbnail_keeps_its_aspect_in_the_square() {
+        assert_eq!(thumb_size(128.0, 64.0), [THUMB, THUMB / 2.0]);
+        assert_eq!(thumb_size(64.0, 128.0), [THUMB / 2.0, THUMB]);
+        assert_eq!(thumb_size(32.0, 32.0), [THUMB, THUMB]);
     }
 }

@@ -153,7 +153,7 @@ fn lighting_view_drives_the_lightmaps_window() {
     let mut api = Api::new();
     let v = call(&mut api, &mut app, m::LIGHTING_VIEW, json!({}));
     assert_eq!((v["open"].clone(), v["confirm"].clone(), v["shading"].clone()), (json!(false), json!(false), json!("game")));
-    assert_eq!(v["game"], json!({"told": null, "mode": null}));
+    assert_eq!(v["game"], json!({"told": null, "mode": null, "note": null}));
     assert_eq!(code_of(api.call(&mut app, m::LIGHTING_VIEW, json!({"confirm": true}))), code::REFUSED);
     let v = call(&mut api, &mut app, m::LIGHTING_VIEW, json!({"open": true, "shading": "lightmap"}));
     assert_eq!((v["open"].clone(), v["shading"].clone()), (json!(true), json!("lightmap")));
@@ -163,7 +163,32 @@ fn lighting_view_drives_the_lightmaps_window() {
     let v = call(&mut api, &mut app, m::LIGHTING_VIEW, json!({"open": false}));
     assert_eq!((v["open"].clone(), v["confirm"].clone()), (json!(false), json!(false)));
     assert_eq!(code_of(api.call(&mut app, m::LIGHTING_VIEW, json!({"shading": "nope"}))), code::INVALID_PARAMS);
-    // Content > Lightmaps is the same open.
+    // Content > Lightmaps is the same open, and brings the World forward.
+    app.frame.home = true;
     app.dispatch(crate::app::Action::OpenLightmaps);
     assert!(app.lightmaps_view.open);
+    assert!(!app.frame.home, "the World is in front of Home");
+    call(&mut api, &mut app, m::LIGHTING_VIEW, json!({"open": false}));
+    app.frame.home = true;
+    call(&mut api, &mut app, m::LIGHTING_VIEW, json!({"open": true}));
+    assert!(!app.frame.home, "lighting.view opens it the same way");
+}
+
+/// The Bake button asks first: `ask` does what the click does and starts
+/// nothing, `confirm` settles it.
+#[test]
+fn lighting_bake_asks_before_it_starts() {
+    let t = Temp::new("lightmaps-bake-confirm");
+    let mut app = app(&t);
+    let mut api = Api::new();
+    assert_eq!(code_of(api.call(&mut app, m::LIGHTING_BAKE, json!({"confirm": true}))), code::REFUSED, "nothing waits");
+    let v = call(&mut api, &mut app, m::LIGHTING_BAKE, json!({"map": "ascension", "all": true, "tier": "draft", "ask": true}));
+    assert_eq!(v["asked"], true);
+    assert_eq!(v["question"], "Bake every BSP of ascension at draft? About 6 seconds a BSP.");
+    assert!(app.light_bake.last().is_none(), "no bake started");
+    assert!(app.light_bake.confirm.is_some());
+    let v = call(&mut api, &mut app, m::LIGHTING_BAKE, json!({"confirm": false}));
+    assert_eq!(v["dropped"], true);
+    assert!(app.light_bake.confirm.is_none());
+    assert!(app.light_bake.last().is_none());
 }

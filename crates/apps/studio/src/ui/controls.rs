@@ -554,6 +554,20 @@ pub fn next_popup_size(min: [f32; 2], max: [f32; 2]) {
     }
 }
 
+/// Put the next window in the middle of the screen (every frame, so its own size is known), so a
+/// popup that sizes itself opens centred, not against an edge.
+pub fn next_popup_centred(ui: &Ui) {
+    let size = ui.io().display_size();
+    // SAFETY: sets the next window's position on the UI thread's context.
+    unsafe {
+        dear_imgui_rs::sys::igSetNextWindowPos(
+            dear_imgui_rs::sys::ImVec2_c { x: size[0] * 0.5, y: size[1] * 0.5 },
+            dear_imgui_rs::sys::ImGuiCond_Always as i32,
+            dear_imgui_rs::sys::ImVec2_c { x: 0.5, y: 0.5 },
+        );
+    }
+}
+
 /// What a [`MenuItem`] marks (an icon control's glyph is a [`Mark`]).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum MenuMark {

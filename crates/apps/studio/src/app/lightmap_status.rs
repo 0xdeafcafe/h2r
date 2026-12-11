@@ -85,6 +85,20 @@ pub fn shadings() -> Vec<Value> {
 }
 
 impl App {
+    /// Why the bakes on disk are out of date, in the window's words: a
+    /// recipe save since the last bake, or edits to the level's geometry or
+    /// lights the background bake has not baked yet (`bake_dirty`). `None`
+    /// while they are current or Studio does not know.
+    pub fn lightmaps_stale(&self) -> Option<&'static str> {
+        if self.light_bake.rebake_needed {
+            Some("Out of date: the recipe changed since")
+        } else if self.light_bake.auto.dirty() {
+            Some("Out of date: the level's geometry or lights changed since")
+        } else {
+            None
+        }
+    }
+
     /// The `lighting.lightmaps` answer for `map`: its BSPs' lightmaps on
     /// disk, the bake and the views.
     pub fn lightmaps_json(&mut self, map: Option<&str>) -> Value {
@@ -124,6 +138,8 @@ impl App {
             "baked": disk.len(),
             "last_baked_ms": newest,
             "rebake_needed": self.light_bake.rebake_needed,
+            "stale": self.lightmaps_stale(),
+            "confirm": self.light_bake.confirm.as_ref().map(|a| a.question()),
             "auto": {"enabled": auto["enabled"], "phase": auto["phase"], "words": auto["words"]},
             "bake": bake,
             "queue_running": queue,

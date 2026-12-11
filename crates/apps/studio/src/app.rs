@@ -1762,7 +1762,11 @@ impl App {
             Action::SetLayers(layers) => self.layers = layers,
             Action::BlockoutGrid(grid) => self.blockout_set_grid(grid),
             Action::SetLighting(lighting) => self.lighting = lighting,
-            Action::OpenLightmaps => self.lightmaps_view.open = true,
+            Action::OpenLightmaps => {
+                // The window shades the World: show the World with it.
+                self.bring_world_forward();
+                self.lightmaps_view.open = true;
+            }
             Action::OpenSky => {
                 if self.choose_level_tab(level_tab::LevelTab::Environment) {
                     let _ = self.env_tab_show("sky");
