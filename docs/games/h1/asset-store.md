@@ -271,7 +271,7 @@ A changed input is a new id, so a stale image is never served.
 `level_sandbox::sweep` (run by `h2 import halo1` and `h2 tags extract`)
 deletes images whose recorded store revision is not current.
 
-The build checks the image against its file size limit. A Halo 1 campaign level is served from a native campaign slot (slots 4 and 5, which `game_core::campaign_cache` grows to `map::writer::NATIVE_CAMPAIGN_FILE_LIMIT`, `0x2080_0000`), so that is its limit (`level_sandbox::file_size_limit`, set on `TagSet::file_size_limit`). Every other level keeps its cache type's (`map::writer::cache_size_limit`; campaign `0x1180_0000`). Nothing is dropped to fit: a level over its limit fails with `map exceeds the engine's cache size limit`.
+The build checks the image against its file size limit. A Halo 1 campaign level is served from a native campaign slot (slots 4 and 5, which `game_core::campaign_cache` grows to `map::writer::NATIVE_CAMPAIGN_FILE_LIMIT`, `0x2080_0000`), so that is its limit (`level_sandbox::file_size_limit`, set on `TagSet::file_size_limit`). Every other level keeps its cache type's (`map::writer::cache_size_limit`; campaign `0x1180_0000`). A package build over such a level (`workspace::onto::served_limit`) takes the same native limit, since a campaign base already past retail's limit is only served from those slots. Nothing is dropped to fit: a level over its limit fails with `map exceeds the engine's cache size limit`.
 
 The build runs on the opening thread, behind the loading screen; the lobby
 starts it when the map or sandbox is chosen (`level_sandbox::warm`), so the

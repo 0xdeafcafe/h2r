@@ -247,6 +247,17 @@ enum Broke {
 
 /// Decompose `base` once and apply `packages`. With `off`, refusals leave
 /// packages off ([`build_map_settled`]); without, they stop the build.
+/// The file size a package build over a `base_len`-byte base of
+/// `cache_type` may reach, where it is not the cache type's: a campaign
+/// base already past retail's campaign limit is one the game serves from
+/// the native campaign slots (`NATIVE_CAMPAIGN_FILE_LIMIT`, as
+/// `level_sandbox::file_size_limit` builds it), so that is its limit too.
+pub(crate) fn served_limit(cache_type: CacheType, base_len: u64) -> Option<u64> {
+    let retail = map::writer::cache_size_limit(cache_type).ok()?;
+    (cache_type == CacheType::Campaign && base_len > retail)
+        .then_some(u64::from(map::writer::NATIVE_CAMPAIGN_FILE_LIMIT))
+}
+
 fn attempt(
     base: Base<'_>,
     packages: &[Loaded],
@@ -269,6 +280,7 @@ fn attempt(
     // lift `ui_kit::retail_edits` makes, and the build's size check still
     // runs.
     set.check_tag_memory = false;
+    set.file_size_limit = served_limit(set.cache_type, base.len());
     if let Some(p) = set.pinned.as_mut() {
         // Room in the index for the tags the packages add.
         p.clear_index_tail();
@@ -303,4 +315,20 @@ fn attempt(
             .map_err(stopped)?,
     };
     Ok((set, report, snapshot))
+}
+
+#[cfg(test)]
+mod limit_tests {
+    use super::*;
+
+    #[test]
+    fn a_campaign_base_past_retail_builds_to_the_native_slot() {
+        let retail = map::writer::cache_size_limit(CacheType::Campaign).unwrap();
+        assert_eq!(served_limit(CacheType::Campaign, retail), None);
+        assert_eq!(
+            served_limit(CacheType::Campaign, retail + 1),
+            Some(u64::from(map::writer::NATIVE_CAMPAIGN_FILE_LIMIT))
+        );
+        assert_eq!(served_limit(CacheType::Multiplayer, u64::MAX), None);
+    }
 }
