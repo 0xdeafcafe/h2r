@@ -229,8 +229,17 @@ pub struct BipedCalls {
 /// like carry it, a vehicle or a crate does not.
 const ONLY_IN_WORLD: u32 = 1 << 18;
 /// The object types a placed biped is stopped by, as the query's type bits
-/// (`1 << (4 + type)`): biped 0, vehicle 1, crate 11, creature 12.
-const SOLID_TYPES: u32 = (1 << 4) | (1 << 5) | (1 << 15) | (1 << 16);
+/// (`1 << (4 + type)`): biped 0, vehicle 1, scenery 6, crate 11, creature
+/// 12. Scenery has no Havok body and the step's move is over the structure
+/// alone, so a tree or a rock the level's collision does not hold is met
+/// here, by its own collision model (as Halo 1's biped is stopped by it).
+const SOLID_TYPES: u32 = (1 << 4) | (1 << 5) | (1 << 10) | (1 << 15) | (1 << 16);
+
+/// `flags` for the objects a placed biped must not pass: the in-world test
+/// off and [`SOLID_TYPES`] named.
+fn solid_flags(flags: u32) -> u32 {
+    (flags & !ONLY_IN_WORLD) | SOLID_TYPES
+}
 
 /// The table the last biped entry worked on, for the next one
 /// ([`BipedCalls::new`]). An entry takes it and puts its own back at its
@@ -243,7 +252,7 @@ impl BipedCalls {
     /// holds, those with the in-world test off and the solid types named.
     fn ray_flags(&self) -> u32 {
         let flags = self.read32(RAY_FLAGS);
-        if self.solid { (flags & !ONLY_IN_WORLD) | SOLID_TYPES } else { flags }
+        if self.solid { solid_flags(flags) } else { flags }
     }
 
     /// The host for one entry on `object`. The table is the one the last
@@ -1301,6 +1310,37 @@ mod ramp_gap_tests {
     fn the_ramp_timing_gap_is_named_only_where_it_changes_the_speed() {
         assert!(!ramp_timing_matters(1.0));
         assert!(ramp_timing_matters(1.25));
+    }
+}
+
+#[cfg(test)]
+mod solid_type_tests {
+    use super::{ONLY_IN_WORLD, SOLID_TYPES, solid_flags};
+
+    /// A query's type bit for an object type (`1 << (4 + type)`).
+    const fn bit(object_type: u32) -> u32 {
+        1 << (4 + object_type)
+    }
+
+    #[test]
+    fn a_placed_biped_is_stopped_by_bipeds_vehicles_scenery_crates_and_creatures() {
+        for (name, ty) in [("biped", 0), ("vehicle", 1), ("scenery", 6), ("crate", 11), ("creature", 12)] {
+            assert_ne!(SOLID_TYPES & bit(ty), 0, "{name} is solid");
+            assert_ne!(solid_flags(0) & bit(ty), 0, "{name} is named whatever the probe asked");
+        }
+        // Weapons, equipment, projectiles and garbage are walked over.
+        for ty in [2, 3, 4, 5] {
+            assert_eq!(solid_flags(0) & bit(ty), 0, "type {ty} stays out");
+        }
+    }
+
+    #[test]
+    fn the_solid_query_drops_the_in_world_test_and_keeps_the_probes_other_bits() {
+        let probe = ONLY_IN_WORLD | (1 << 19) | bit(9);
+        let solid = solid_flags(probe);
+        assert_eq!(solid & ONLY_IN_WORLD, 0);
+        assert_ne!(solid & (1 << 19), 0);
+        assert_ne!(solid & bit(9), 0);
     }
 }
 
