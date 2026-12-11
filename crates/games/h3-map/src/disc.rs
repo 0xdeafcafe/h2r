@@ -135,3 +135,29 @@ pub fn open_set<R: Read + Seek>(
     }
     Ok(MapSet { main, shared: set_shared, cache: Default::default() })
 }
+
+/// [`open_set`], and every other map of the disc appended to the set's
+/// shared maps, after the ones `play` names: the donors a blank zone row
+/// reads its pixels from. A level's zone blanks a bitmap the level does not
+/// load; the same tag has pixels in other maps of the disc, and
+/// `bitmap::read_levels` takes them from the first one whose picture is the
+/// same (docs/games/h3/bitmaps.md, "Empty resource rows"). A map that does
+/// not open is not a donor.
+pub fn open_set_with_donors<R: Read + Seek>(
+    mut open_image: impl FnMut() -> std::io::Result<R>,
+    name: &str,
+) -> Result<MapSet<FileSlice<R>>> {
+    let stem = name.strip_suffix(".map").unwrap_or(name).to_ascii_lowercase();
+    let mut set = open_set(&mut open_image, &stem)?;
+    for (file, _) in list_maps(open_image()?)? {
+        let lower = file.to_ascii_lowercase();
+        let Some(donor) = lower.strip_suffix(".map") else { continue };
+        if donor == stem || set.shared.iter().any(|(n, _)| *n == lower) {
+            continue;
+        }
+        if let Ok(map) = open_map(open_image()?, &format!("{MAPS_DIR}{file}")) {
+            set.shared.push((lower, map));
+        }
+    }
+    Ok(set)
+}

@@ -42,6 +42,16 @@ pub fn is_array_note(why: &str) -> bool {
     why.starts_with("array bitmap") || why.contains("has no texture array")
 }
 
+/// Whether `why` for the bitmap `key` is a debug or default bitmap with no
+/// pixels in any map of the disc (`rasterizer\invalid`, `fx\particles\debug`,
+/// `shaders\default_bitmaps`): nothing draws it, so it is no loss. The log
+/// keeps the line; the console prints it only with `--verbose`.
+pub fn is_unused_debug_bitmap(key: &str, why: &str) -> bool {
+    let key = key.to_ascii_lowercase();
+    why.starts_with("no pixels in the map")
+        && ["\\rasterizer\\invalid.", "\\fx\\particles\\debug\\", "\\shaders\\default_bitmaps\\"].iter().any(|p| key.contains(p))
+}
+
 /// A sound's note as the console shows it: the parts that are losses, or
 /// `None` when nothing is (a channel mix-down alone, or the reference a
 /// sound that did not convert leaves out, which is the consequence of that
@@ -90,7 +100,7 @@ impl Console {
             detail(&mut log, &mut shown, format!("  {key}: {why}"), new);
         }
         for (key, why) in &report.bitmaps_left {
-            let new = !is_array_note(why) && self.first(format!("left\t{key}\t{}", why.split(" (").next().unwrap_or(why)));
+            let new = !is_array_note(why) && !is_unused_debug_bitmap(&key.to_string(), why) && self.first(format!("left\t{key}\t{}", why.split(" (").next().unwrap_or(why)));
             detail(&mut log, &mut shown, format!("  left out {key}: {why}"), new);
         }
         for note in &report.sounds.notes {

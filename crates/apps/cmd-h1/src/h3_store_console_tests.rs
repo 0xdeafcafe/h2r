@@ -9,7 +9,9 @@ fn key(path: &str) -> TagKey {
 
 fn report(stem: &str) -> MapReport {
     let mut r = MapReport { stem: stem.into(), ..MapReport::default() };
-    r.bitmaps_left.push((key("shaders\\default_bitmaps\\bitmaps\\color_red"), "no pixels in the map (resource 9 is empty)".into()));
+    r.bitmaps_left.push((key("levels\\a\\decal_red"), "no pixels in the map (resource 9 is empty)".into()));
+    r.bitmaps_left.push((key("shaders\\default_bitmaps\\bitmaps\\color_green"), "no pixels in the map (resource 10 is empty)".into()));
+    r.bitmaps_left.push((key("rasterizer\\invalid"), "no pixels in the map (resource 11 is empty)".into()));
     r.bitmaps_left.push((key("levels\\a\\arr"), "array bitmap: Halo 2 has no texture array; read by the lightmap bundle".into()));
     r.errors.push((key("a"), "texture pack: no pixel data: resource 4 is empty".into()));
     r.errors.push((key("b"), "did not convert".into()));
@@ -25,12 +27,12 @@ fn a_loss_is_printed_once_per_import() {
     let first = c.digest(&report("guardian"), false);
     let second = c.digest(&report("chill"), false);
     let text = |d: &Digest| d.console.join("\n");
-    assert!(text(&first).contains("color_red"), "{first:?}");
-    assert!(!text(&second).contains("color_red"), "{second:?}");
+    assert!(text(&first).contains("decal_red"), "{first:?}");
+    assert!(!text(&second).contains("decal_red"), "{second:?}");
     assert!(text(&first).contains("texture pack: no pixel data"));
     assert!(!text(&second).contains("texture pack: no pixel data"));
     // The log keeps what the console dropped.
-    assert!(second.log.iter().any(|l| l.contains("color_red")));
+    assert!(second.log.iter().any(|l| l.contains("decal_red")));
 }
 
 #[test]
@@ -51,7 +53,7 @@ fn non_losses_never_reach_the_console_and_always_reach_the_log() {
     let mut c = Console::default();
     let d = c.digest(&report("guardian"), false);
     let text = d.console.join("\n");
-    for quiet in ["texture array", "mixed 4 channels", "its reference is left out", "row halo3", "weapon.x"] {
+    for quiet in ["color_green", "rasterizer\\invalid", "texture array", "mixed 4 channels", "its reference is left out", "row halo3", "weapon.x"] {
         assert!(!text.contains(quiet), "{quiet} on the console: {text}");
         assert!(d.log.join("\n").contains(quiet), "{quiet} missing from the log");
     }
@@ -63,7 +65,7 @@ fn verbose_prints_every_line_repeats_included() {
     c.digest(&report("guardian"), false);
     let d = c.digest(&report("chill"), true);
     let text = d.console.join("\n");
-    assert!(text.contains("color_red") && text.contains("row halo3") && text.contains("mixed 4 channels"), "{text}");
+    assert!(text.contains("decal_red") && text.contains("row halo3") && text.contains("mixed 4 channels"), "{text}");
 }
 
 #[test]

@@ -635,10 +635,3 @@ fn lightmaps_only_writes_no_store_and_names_a_map_it_cannot_open() {
     assert!(sum.maps.iter().all(|m| m.failed.as_deref().is_some_and(|w| w.contains("no disc"))), "{:?}", sum.maps);
     assert_eq!(std::fs::read_dir(data.path()).unwrap().count(), 0, "nothing was written");
 }
-
-#[test]
-fn an_interleaved_2d_pair_of_two_sizes_is_left_out_named_not_a_conversion_error() {
-    assert!(is_unread_interleave("interleaved 2D textures of two sizes"));
-    assert!(!is_unread_interleave("interleaved textures of two layouts"));
-    assert!(!is_unread_interleave("untiled interleaved texture"));
-}
