@@ -434,6 +434,9 @@ pub struct Run {
     /// The maps whose every BSP has ended.
     pub maps_finished: u32,
     pub paused: bool,
+    /// Paused because a bake found the disk full ([`disk_full`]): cleared
+    /// on resume.
+    pub disk_full: bool,
     /// The levels list the map line names maps by ([`display_name`]).
     pub names: Vec<Listed>,
     /// Bakes started so far, and the stopped ones queued again with the order
@@ -461,6 +464,7 @@ impl Run {
             failed: Vec::new(),
             maps_finished: 0,
             paused: false,
+            disk_full: false,
             names: Vec::new(),
             started: 0,
             resume: Vec::new(),
@@ -536,7 +540,17 @@ impl Run {
     /// again, after the ones stopped before it that started earlier; any
     /// other counts as ended, and its map as finished when it was the map's
     /// last. True when a map finished.
+    /// A failure for a full disk ([`disk_full`]) is a stop that pauses the
+    /// run: every bake after it would fail the same way.
     pub fn ended(&mut self, item: &Item, outcome: Outcome, now: f64) -> bool {
+        let outcome = match outcome {
+            Outcome::Failed(why) if disk_full(&why) => {
+                self.paused = true;
+                self.disk_full = true;
+                Outcome::Stopped
+            }
+            o => o,
+        };
         let Some(at) = self.current.iter().position(|c| c.item == *item) else { return false };
         let c = self.current.remove(at);
         match outcome {
@@ -632,6 +646,7 @@ impl Run {
         let c = self.current.first();
         json!({
             "state": state,
+            "disk_full": self.disk_full,
             "bsps_done": self.done,
             "bsps_total": self.total,
             "maps_done": self.maps_finished,
@@ -655,6 +670,15 @@ impl Run {
             "failed": self.failed.iter().map(|(i, why)| json!({"map": i.map, "bsp": i.bsp, "error": why})).collect::<Vec<_>>(),
         })
     }
+}
+
+/// The card's time line while the rebuild waits for disk space.
+pub const DISK_FULL: &str = "Paused: the disk is full";
+
+/// Whether a bake's error is a full disk (`ENOSPC`, "No space left on
+/// device"): the rebuild pauses rather than fail every BSP after it.
+pub fn disk_full(error: &str) -> bool {
+    error.contains("No space left on device") || error.contains("os error 28")
 }
 
 /// The time left in words.
@@ -722,7 +746,13 @@ pub fn card(run: &Run) -> Option<Card> {
         }
         None => String::new(),
     };
-    let time_line = if run.paused { "Paused".to_owned() } else { time_left(run.seconds_left()) };
+    let time_line = if run.disk_full {
+        DISK_FULL.to_owned()
+    } else if run.paused {
+        "Paused".to_owned()
+    } else {
+        time_left(run.seconds_left())
+    };
     let prompt = if run.paused { "Resume" } else { "Pause" };
     Some(Card {
         title: TITLE.to_owned(),

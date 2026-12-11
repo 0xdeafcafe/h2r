@@ -40,6 +40,7 @@ static HELP: Help = Help {
         ("--gpu-share <full|low|menu>", "how much of the GPU the bake takes (default full)"),
         ("--pages <N,N,...>", "with --bsp, not preview: bake only these pages; the rest carry from the newest bundle of another state when it matches, else the whole BSP bakes"),
         ("--resume", "also keep a bundle of the same tier, so a stopped run carries on"),
+        ("--drop-caches", "after a BSP bakes, remove its transport and receivers caches (the game reads only the bundle; the next bake of it traces again)"),
         ("--summary <FILE>", "write a TSV row per BSP: map, bsp, tier, seconds, bytes, status"),
         ("--data <DIR>", "the data root (default: the game's)"),
         ("--out <DIR>", "the game image the bake boots to read the maps (default: $H2_IMAGE, then the temp folder)"),
@@ -107,6 +108,8 @@ pub struct LightmapArgs {
     pub census: bool,
     /// Keep a bundle of the same tier of the state too.
     pub resume: bool,
+    /// Remove each baked BSP's transport and receivers caches (`--drop-caches`).
+    pub drop_caches: bool,
     /// Bake only these pages of the BSP (`--pages`).
     pub pages: Option<Vec<u32>>,
     /// The TSV written a row a BSP.
@@ -135,6 +138,7 @@ impl LightmapArgs {
                 "--all" if !o.all => o.all = true,
                 "--census" if !o.census => o.census = true,
                 "--resume" if !o.resume => o.resume = true,
+                "--drop-caches" if !o.drop_caches => o.drop_caches = true,
                 "--bsp" if o.bsp.is_none() => {
                     o.bsp = Some(value("N")?.parse::<usize>().context("--bsp needs N")?)
                 }
@@ -445,6 +449,7 @@ impl MapBake<'_> {
                 root: self.root,
                 checkout: self.checkout,
                 resume: a.resume,
+                drop_caches: a.drop_caches,
                 pages: a.pages.as_deref(),
                 palette: palette.as_ref(),
             };
@@ -495,10 +500,57 @@ pub(super) struct Bake<'a> {
     pub(super) checkout: &'a Path,
     /// Keep a bundle of the same tier of this state too (`--resume`).
     pub(super) resume: bool,
+    /// Remove the BSP's transport and receivers caches once it is baked (`--drop-caches`).
+    pub(super) drop_caches: bool,
     /// Bake only these pages (`--pages`).
     pub(super) pages: Option<&'a [u32]>,
     /// The disc executable's scene palette, for palettised cutouts.
     palette: Option<&'a [u32; 256]>,
+}
+
+/// What [`tidy`] removed.
+#[derive(Debug, Default, PartialEq, Eq)]
+pub(super) struct Freed {
+    pub(super) files: u64,
+    pub(super) bytes: u64,
+}
+
+/// A staged file (`*.tmp`) untouched this long is a stopped bake's: a live
+/// write touches its file all the time.
+const STALE_TMP: std::time::Duration = std::time::Duration::from_secs(10 * 60);
+
+/// After `kept` (a bundle just written) is in place, removes from its
+/// directory the bundles it replaces (`Bundle::superseded`: our older
+/// states of the BSP), staged `*.tmp` files a stopped bake left (untouched
+/// for [`STALE_TMP`]) and, with `drop_caches`, the transport and receivers
+/// caches. A BSP's directory otherwise grows by a bundle a state and keeps
+/// caches of up to a GB the game never reads. Failures to remove are
+/// skipped: the bake has its bundle.
+pub(super) fn tidy(kept: &Path, drop_caches: bool) -> Freed {
+    let mut freed = Freed::default();
+    let Some(dir) = kept.parent() else { return freed };
+    let mut gone = |p: &Path| {
+        let bytes = std::fs::metadata(p).map(|m| m.len()).unwrap_or(0);
+        if std::fs::remove_file(p).is_ok() {
+            freed.files += 1;
+            freed.bytes += bytes;
+        }
+    };
+    for p in level_packs::lightmap_bundle::Bundle::superseded(kept).unwrap_or_default() {
+        gone(&p);
+    }
+    let Ok(entries) = std::fs::read_dir(dir) else { return freed };
+    let now = std::time::SystemTime::now();
+    for p in entries.flatten().map(|e| e.path()) {
+        let Some(file) = p.file_name().and_then(|f| f.to_str()) else { continue };
+        let stale_tmp = file.ends_with(".tmp")
+            && std::fs::metadata(&p).and_then(|m| m.modified()).is_ok_and(|m| now.duration_since(m).is_ok_and(|age| age >= STALE_TMP));
+        let cache = drop_caches && (file == light_bake::cache::FILE || (file.starts_with("receivers-") && file.ends_with("x.h2gi")));
+        if stale_tmp || cache {
+            gone(&p);
+        }
+    }
+    freed
 }
 
 /// The seconds each step of a bake's read took, printed as `, name X s`.
@@ -902,6 +954,10 @@ fn bake_one(
         bsp_index,
     );
     println!("{name} BSP {bsp_index}: live bounce {:.1} s, made beside the bake", live_seconds.as_secs_f64());
+    let freed = tidy(&path, b.drop_caches);
+    if freed.files > 0 {
+        println!("{name} BSP {bsp_index}: removed {} files, {} bytes (bundles it replaces, stopped bakes' parts{})", freed.files, freed.bytes, if b.drop_caches { ", caches" } else { "" });
+    }
     let bytes = std::fs::metadata(&path)?.len();
     let mut line = format!(
         "{name} BSP {bsp_index}: {} {:.1} s ({:.1} s with the read), {} pages, {} texels, {} samples, {bytes} bytes, paths {} ({} of {} pages on the GPU), sky {}, state {state_hash}\n  {}",
@@ -1444,6 +1500,31 @@ mod tests {
             "05a_deltaapproach\t0\tstandard\t232.0\t118000000\tbaked"
         );
         assert_eq!(summary_row("m", None, "-", 1.0, 0, Status::Failed), "m\t-\t-\t1.0\t0\tfailed");
+    }
+
+    /// After a bake: a stopped bake's staged file goes once it is stale, a
+    /// fresh one (a bake writing it now) stays; the caches go only with
+    /// `--drop-caches`; the bundle stays.
+    #[test]
+    fn tidy_removes_stale_parts_and_with_drop_caches_the_caches() {
+        let dir = std::env::temp_dir().join(format!("lightmaps-tidy-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let file = |n: &str| {
+            std::fs::write(dir.join(n), b"1234").unwrap();
+            dir.join(n)
+        };
+        let kept = file("state.h2lm");
+        let old_tmp = file("receivers-2x.h2gi.tmp");
+        let old = std::time::SystemTime::now() - STALE_TMP - std::time::Duration::from_secs(1);
+        std::fs::File::options().write(true).open(&old_tmp).unwrap().set_modified(old).unwrap();
+        let fresh_tmp = file("other.h2lm.tmp");
+        let (transport, receivers) = (file(cache::FILE), file("receivers-1x.h2gi"));
+        assert_eq!(tidy(&kept, false), Freed { files: 1, bytes: 4 });
+        assert!(!old_tmp.exists() && fresh_tmp.exists() && transport.exists() && receivers.exists());
+        assert_eq!(tidy(&kept, true), Freed { files: 2, bytes: 8 });
+        assert!(!transport.exists() && !receivers.exists() && kept.exists() && fresh_tmp.exists());
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]

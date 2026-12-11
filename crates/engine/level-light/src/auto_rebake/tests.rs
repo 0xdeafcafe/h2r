@@ -525,3 +525,22 @@ fn the_estimate_with_two_baking_shares_the_queue_between_them() {
     assert!(!run.ended(&item("ascension", 0), Outcome::Baked, 5.0), "the other BSP of the map still bakes");
     assert!(run.ended(&item("ascension", 1), Outcome::Baked, 6.0));
 }
+
+/// A bake that finds the disk full pauses the run with it queued first
+/// again, rather than failing every BSP after it; resuming clears it.
+#[test]
+fn a_full_disk_pauses_the_run() {
+    assert!(disk_full("write x/transport.h2gi.tmp: No space left on device (os error 28)"));
+    assert!(!disk_full("the map's file is not found"));
+    let mut run = Run::new(vec![item("colossus", 0), item("zanzibar", 0), item("coagulation", 0)]);
+    run.names = list();
+    run.next(Phase::Menu, 0.0);
+    run.next(Phase::Menu, 0.0);
+    assert!(!run.ended(&item("colossus", 0), Outcome::Failed("No space left on device (os error 28)".into()), 5.0));
+    assert!(run.paused && run.disk_full);
+    assert_eq!(run.queue.front(), Some(&item("colossus", 0)), "queued first again");
+    assert!(run.failed.is_empty() && run.done == 0, "not a failure");
+    assert_eq!(run.next(Phase::Menu, 6.0), None, "nothing starts while paused");
+    assert_eq!(card(&run).unwrap().time_line, DISK_FULL);
+    assert_eq!(run.json()["disk_full"], true);
+}

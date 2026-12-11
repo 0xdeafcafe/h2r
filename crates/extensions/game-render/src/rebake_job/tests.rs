@@ -18,16 +18,18 @@ fn the_bake_runs_niced_with_this_starts_paths() {
     let c = command(&env, "ascension", 1, false, None);
     assert_eq!(c.get_program(), "/b/h2");
     assert!(!c.get_args().any(|a| a == "--resume"), "lighting.rebake bakes again what it is asked");
+    assert!(!c.get_args().any(|a| a == "--drop-caches"), "lighting.rebake keeps its caches for the next");
     // The rebuild at launch in the menus: the whole GPU, and a bundle of
     // the state another bake wrote meanwhile is kept.
-    let c = command_with(&env, "ascension", 1, true, None, Opts { share: "full", resume: true });
+    let c = command_with(&env, "ascension", 1, true, None, Opts { share: "full", resume: true, drop_caches: false });
     let args: Vec<_> = c.get_args().map(|a| a.to_string_lossy().into_owned()).collect();
     assert!(args.windows(2).any(|w| w == ["--gpu-share", "full"]));
     assert!(args.iter().any(|a| a == "--resume"));
     assert!(args.windows(2).any(|w| w == ["--memory", "low"]));
     // Behind a menu: pieces of a few ms on the balanced profile.
-    let c = command_with(&env, "ascension", 1, true, None, Opts { share: "menu", resume: true });
+    let c = command_with(&env, "ascension", 1, true, None, Opts { share: "menu", resume: true, drop_caches: true });
     let args: Vec<_> = c.get_args().map(|a| a.to_string_lossy().into_owned()).collect();
     assert!(args.windows(2).any(|w| w == ["--gpu-share", "menu"]));
+    assert!(args.iter().any(|a| a == "--drop-caches"), "the rebuild keeps no caches");
     assert!(args.windows(2).any(|w| w == ["--memory", "balanced"]));
 }
