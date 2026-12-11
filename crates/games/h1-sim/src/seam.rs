@@ -409,7 +409,21 @@ fn report(store: &dyn std::any::Any, handle: u32) -> Option<Vec<(&'static str, s
             ("speed_deceleration", Float(f64::from(n.speed_words[3]))),
             ("throttle_forward", Float(f64::from(n.throttle[0]))),
             ("throttle_left", Float(f64::from(n.throttle[1]))),
+            ("hover_word", Float(f64::from(v.hover))),
+            ("air_ticks", Int(i64::from(v.air_ticks))),
+            ("ground_ticks", Int(i64::from(v.ground_ticks))),
         ]);
+        // The step's own pose (the centre of mass, velocities a tick): the
+        // fall speed a landing meets and the height it settles at.
+        if let Some(p) = &o.pose {
+            fields.extend([
+                ("pose_z", Float(f64::from(p.position[2]))),
+                ("pose_vx", Float(f64::from(p.velocity[0]))),
+                ("pose_vy", Float(f64::from(p.velocity[1]))),
+                ("pose_vz", Float(f64::from(p.velocity[2]))),
+                ("pose_up_z", Float(f64::from(p.up[2]))),
+            ]);
+        }
     }
     Some(fields)
 }
