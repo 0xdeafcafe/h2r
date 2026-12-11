@@ -77,9 +77,11 @@ values the game offers).
 
 | Area | Holds |
 |---|---|
-| List | a **New game variant** row per game type; **Start from a built-in variant...**, a searchable picker over the disc's own variants, which opens a copy to edit; the **Saved game variants** of the `game-variants` folder |
-| Form | the name, then the settings of the game type by page (`Schema::pages_for`), each a menu of the values the game offers |
-| Inspector | **Save**, Undo, Redo, Revert, Close; what the game would reject; **Use it**: **Save and launch in the open level**, and **Give to entry** for an entry of the open playlist file |
+| List | three groups of rows, each with its game type's glyph: **New**, a row per game type; **Built-in**, **Start from a built-in variant...**, a searchable dialog over the disc's own variants, which opens a copy to edit; **Saved**, the `game-variants` folder |
+| Form | the name and what the variant is (`Slayer · rules script`, with **Open script** to show a built-in script in the Game types editor), then the settings of the game type by page (`Schema::pages_for`): a switch for a setting whose two values are Off and On (No and Yes, Disabled and Enabled), a menu of the values the game offers for the rest |
+| Inspector | **Save**, Undo, Redo, Revert, Close; what the game would reject; **Use it**: **Save and launch in the open level**, and **Give to entry** for the entry picked in a dialog of the open playlist file's entries (**Pick an entry...**, disabled with its reason while no playlist file is open) |
+
+A new variant nobody has changed is clean: the tab, **Unsaved changes** and **Revert** show an edit only after one (`VariantEditor::has_changes`). The two dialogs are `variants.picker` (`which` builtin or entry), the entry pick is `variants.target`.
 
 **Save** writes `<data root>/game-variants/<name>.h2variant`, which Custom
 Games lists, Launch takes as `variant`, and a playlist entry takes as its

@@ -187,14 +187,14 @@ const METHODS: &[(&str, &str, &str, &str, &str)] = &[
         m::VARIANTS_OPEN,
         "Open a game variant on the Game variants page: `new` a game type's key (slayer, oddball, king, juggernaut, ctf, assault, territories) for a variant with its engine's built-in script; `builtin` a built-in variant's index or name, as a copy to edit; `file` a .h2variant path; or `close`. Exactly one. Answers variants.list",
         r#"{"new?":"string","builtin?":"integer|string","file?":"string","close?":"boolean"}"#,
-        r#"{"open":"object|null","files":"[object]"}"#,
+        r#"{"open":"object|null","file":"string|null"}"#,
         r#"{"new":"slayer"}"#,
     ),
     (
         m::VARIANTS_SET,
         "Edit the open game variant: `name`, and `settings` {setting: value} where a setting is its id or its title (any case) and a value a number, true or false, or the label of one of its choices. Every change or none: a setting the variant's game type does not have or a value out of range changes nothing. One undo step per setting. Answers variants.list",
         r#"{"name?":"string","settings?":"object of setting id or title to value"}"#,
-        r#"{"open":"object","files":"[object]"}"#,
+        r#"{"open":"object","file":"string|null"}"#,
         r#"{"name":"Quick slayer"}"#,
     ),
     (
@@ -210,6 +210,20 @@ const METHODS: &[(&str, &str, &str, &str, &str)] = &[
         r#"{"playlist?":"integer","entry?":"integer","launch?":"boolean"}"#,
         r#"{"used":"string","path?":"string"}"#,
         r#"{"playlist":0,"entry":0}"#,
+    ),
+    (
+        m::VARIANTS_TARGET,
+        "The playlist entry the open game variant is given to (variants.use with no playlist and entry gives it there): `playlist` and `entry` (from 0) pick one of `entries`, the entries of the open playlist file's playlists in use; `clear` drops the pick. Answers `target` {playlist, entry, label} or null and `entries` [{playlist, title, entry, label, what}]. REFUSED for an entry the file does not have",
+        r#"{"playlist?":"integer","entry?":"integer","clear?":"boolean"}"#,
+        r#"{"target":"{playlist,entry,label}|null","entries":"[{playlist,title,entry,label,what}]"}"#,
+        "{}",
+    ),
+    (
+        m::VARIANTS_PICKER,
+        "A dialog of the Game variants page: `which` builtin (Start from a built-in variant; variants.open {builtin} picks one) or entry (the playlist entry to give the variant to; variants.target picks one), `open` true shows it, false closes it. With no `open` the state. Opening the entry dialog is REFUSED with no playlist file open. Answers {builtin, entry}, each whether its dialog is up",
+        r#"{"which?":"builtin|entry","open?":"boolean"}"#,
+        r#"{"builtin":"boolean","entry":"boolean"}"#,
+        r#"{"which":"builtin","open":true}"#,
     ),
 ];
 
@@ -251,6 +265,8 @@ impl Provider for GameSetup {
             m::VARIANTS_SET => variants_set(app, p),
             m::VARIANTS_SAVE => variants_save(app),
             m::VARIANTS_USE => variants_use(app, p),
+            m::VARIANTS_TARGET => variants_target(app, p),
+            m::VARIANTS_PICKER => variants_picker(app, p),
             _ => return None,
         })
     }
@@ -350,10 +366,11 @@ fn skulls_open(app: &mut App, p: &P) -> Reply {
 
 // ---- game variants ----
 
-/// Brings the page to the front, as the window's menu does, and answers it.
+/// Brings the page to the front, as the window's menu does, and answers the
+/// open variant (not the page's lists: variants.list has those).
 fn variants_shown(app: &mut App) -> Reply {
     app.dispatch(Action::GameSetup(crate::app::game_setup::SetupAction::Page(crate::app::game_setup::SetupPage::Variants)));
-    Ok(app.variants_json())
+    Ok(app.variants_opened_json())
 }
 
 fn variants_open(app: &mut App, p: &P) -> Reply {
@@ -443,6 +460,33 @@ fn variants_save(app: &mut App) -> Reply {
     Ok(json!({"path": path.display().to_string(), "name": name}))
 }
 
+fn variants_target(app: &mut App, p: &P) -> Reply {
+    use crate::app::game_setup::game_variants::VariantsEdit;
+    if p.has("clear") && p.bool("clear")? {
+        if p.has("playlist") || p.has("entry") {
+            return Err(invalid("clear and playlist/entry are alternatives"));
+        }
+        app.variants_apply(VariantsEdit::Target(None)).map_err(refused)?;
+    } else if p.has("playlist") || p.has("entry") {
+        let at = (p.usize("playlist")?, p.usize("entry")?);
+        app.variants_apply(VariantsEdit::Target(Some(at))).map_err(refused)?;
+    }
+    Ok(app.variants_target_json())
+}
+
+fn variants_picker(app: &mut App, p: &P) -> Reply {
+    use crate::app::game_setup::game_variants::{Picker, VariantsEdit};
+    if p.has("open") {
+        let which = match p.str("which")? {
+            "builtin" => Picker::Builtin,
+            "entry" => Picker::Entry,
+            other => return Err(invalid(format!("which is builtin or entry, not {other:?}"))),
+        };
+        app.variants_apply(VariantsEdit::Picker(which, p.bool("open")?)).map_err(refused)?;
+    }
+    Ok(app.variants_picker_json())
+}
+
 fn variants_use(app: &mut App, p: &P) -> Reply {
     if p.bool("launch")? {
         if p.has("playlist") || p.has("entry") {
@@ -451,7 +495,11 @@ fn variants_use(app: &mut App, p: &P) -> Reply {
         let path = app.variants_launch().map_err(refused)?;
         return Ok(json!({"used": "launch", "path": path.display().to_string()}));
     }
-    let (playlist, entry) = (p.usize("playlist")?, p.usize("entry")?);
+    let (playlist, entry) = if p.has("playlist") || p.has("entry") {
+        (p.usize("playlist")?, p.usize("entry")?)
+    } else {
+        app.game_setup.variants.target.ok_or_else(|| invalid("give playlist and entry, launch, or pick an entry with variants.target"))?
+    };
     app.variants_use(playlist, entry).map_err(refused)?;
     Ok(json!({"used": format!("playlist {playlist} entry {entry}")}))
 }

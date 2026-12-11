@@ -196,7 +196,9 @@ fn a_game_variant_is_made_edited_saved_opened_again_and_given_to_a_playlist_entr
     // A new Slayer runs the built-in slayer rules script: its record is a
     // script variant (`variants::panel::VariantEditor::new_variant`).
     assert_eq!(open["open"]["type"], "script");
-    assert_eq!(open["open"]["dirty"], true, "a new variant is unsaved");
+    assert_eq!(open["open"]["dirty"], false, "a new variant nobody has changed has no edits");
+    assert!(open["open"]["script"]["label"].as_str().unwrap().ends_with("rules script"), "{open}");
+    assert!(open.get("builtins").is_none() && open.get("types").is_none(), "variants.open answers the variant, not the page's lists");
     let (id, title, value) = first_setting(&open);
 
     // Every change or none: a setting that is not there changes nothing.
@@ -240,6 +242,38 @@ fn a_game_variant_is_made_edited_saved_opened_again_and_given_to_a_playlist_entr
     call(&mut api, &mut app, m::DOC_OPEN, json!({"playlists": t.path("multiplayer_hopper.dat").display().to_string()}));
     let used = call(&mut api, &mut app, m::VARIANTS_USE, json!({"playlist": 0, "entry": 0}));
     assert_eq!(used["used"], "playlist 0 entry 0");
+    assert_eq!(code_of(api.call(&mut app, m::VARIANTS_USE, json!({}))), code::INVALID_PARAMS);
+}
+
+#[test]
+fn the_game_variants_dialogs_and_the_entry_pick_are_methods_too() {
+    let t = Temp::new("variants-pickers");
+    let mut app = app(&t);
+    let mut api = Api::new();
+    // The built-in dialog opens and closes.
+    let up = call(&mut api, &mut app, m::VARIANTS_PICKER, json!({"which": "builtin", "open": true}));
+    assert_eq!((up["builtin"].as_bool(), up["entry"].as_bool()), (Some(true), Some(false)));
+    let down = call(&mut api, &mut app, m::VARIANTS_PICKER, json!({"which": "builtin", "open": false}));
+    assert_eq!(down["builtin"], false);
+    // The entry dialog needs a playlist file; with none the dialog is refused and nothing is picked.
+    assert_eq!(code_of(api.call(&mut app, m::VARIANTS_PICKER, json!({"which": "entry", "open": true}))), code::REFUSED);
+    assert_eq!(code_of(api.call(&mut app, m::VARIANTS_TARGET, json!({"playlist": 0, "entry": 0}))), code::REFUSED);
+    assert!(call(&mut api, &mut app, m::VARIANTS_TARGET, json!({}))["entries"].as_array().unwrap().is_empty());
+
+    call(&mut api, &mut app, m::DOC_OPEN, json!({"playlists": t.path("multiplayer_hopper.dat").display().to_string()}));
+    let entries = call(&mut api, &mut app, m::VARIANTS_TARGET, json!({}));
+    let first = entries["entries"][0].clone();
+    let (playlist, entry) = (first["playlist"].as_u64().unwrap(), first["entry"].as_u64().unwrap());
+    let up = call(&mut api, &mut app, m::VARIANTS_PICKER, json!({"which": "entry", "open": true}));
+    assert_eq!(up["entry"], true);
+    // The pick is the page's, and variants.use with no numbers gives the variant there.
+    let picked = call(&mut api, &mut app, m::VARIANTS_TARGET, json!({"playlist": playlist, "entry": entry}));
+    assert_eq!(picked["target"]["playlist"], playlist);
+    call(&mut api, &mut app, m::VARIANTS_OPEN, json!({"new": "slayer"}));
+    let used = call(&mut api, &mut app, m::VARIANTS_USE, json!({}));
+    assert_eq!(used["used"], format!("playlist {playlist} entry {entry}"));
+    let cleared = call(&mut api, &mut app, m::VARIANTS_TARGET, json!({"clear": true}));
+    assert!(cleared["target"].is_null());
     assert_eq!(code_of(api.call(&mut app, m::VARIANTS_USE, json!({}))), code::INVALID_PARAMS);
 }
 

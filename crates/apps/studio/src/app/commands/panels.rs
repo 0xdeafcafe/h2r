@@ -127,7 +127,6 @@ pub(crate) const PANELS: &[Panel] = &[
     Panel::new("sound", "Sound", Location::Tag(*b"snd!")),
     Panel::new("animation", "Animation", Location::Tag(*b"jmad")),
     Panel::new("voice", "Voice", Location::Document(Doc::Voice)),
-    Panel::new("forge-tools", "Forge tools", Location::Document(Doc::Forge)),
     Panel::new(
         "forge-variant",
         "Forge variant",

@@ -157,6 +157,8 @@ pub mod method {
     pub const FORGE_VARIANT_DELETE: &str = "forge.variant.delete";
     pub const FORGE_VARIANT_ROTATE: &str = "forge.variant.rotate";
     pub const FORGE_MODE: &str = "forge.mode";
+    pub const FORGE_BUDGET: &str = "forge.budget";
+    pub const FORGE_VARIANT_PICKER: &str = "forge.variant.picker";
     pub const FORGE_EXPORT: &str = "forge.export";
     pub const FORGE_PALETTE: &str = "forge.palette";
     pub const FORGE_PREFAB_PLACE: &str = "forge.prefab.place";
@@ -534,6 +536,8 @@ pub mod method {
     pub const VARIANTS_SET: &str = "variants.set";
     pub const VARIANTS_SAVE: &str = "variants.save";
     pub const VARIANTS_USE: &str = "variants.use";
+    pub const VARIANTS_TARGET: &str = "variants.target";
+    pub const VARIANTS_PICKER: &str = "variants.picker";
     pub const MAP_NEW: &str = "map.new";
     /// The data directory's Custom Maps packages: the map packages Studio
     /// made (`[package] tool = "studio"`). The game's `maps.list` lists

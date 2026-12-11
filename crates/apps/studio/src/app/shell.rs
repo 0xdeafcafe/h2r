@@ -1143,7 +1143,10 @@ impl App {
             Doc::Voice => self.voices.doc = None,
             // The sets and the campaign stay for the next open.
             Doc::GameSetup => self.game_setup.opened = false,
-            Doc::Forge => self.forge_variants.open = None,
+            Doc::Forge => {
+                self.forge_variants.open = None;
+                self.forge_variants.picker = false;
+            }
             Doc::Package => {
                 self.package_document.read = None;
                 self.package_document.result = None;

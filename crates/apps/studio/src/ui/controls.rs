@@ -1104,6 +1104,34 @@ pub fn check_glyphs(items: &[crate::probe::Item], drawn: &[Drawn]) -> Vec<String
     out
 }
 
+/// A picker's dialog, up while `want` is: `body` draws its content and
+/// answers whether to close it (a pick, its Close). Escape closes it too.
+/// `want` is the state an agent method sets (`<picker>` calls), so the
+/// window and the method open and close the same dialog. `min` and `max`
+/// bound its size.
+pub fn dialog(ui: &Ui, id: &str, want: &mut bool, min: [f32; 2], max: [f32; 2], body: impl FnOnce() -> bool) {
+    let up = ui.is_popup_open(id);
+    if *want && !up {
+        ui.open_popup(id);
+    } else if !*want && !up {
+        return;
+    }
+    next_popup_size(min, max);
+    let Some(_modal) = ui.begin_modal_popup_config(id).begin() else {
+        *want = false;
+        return;
+    };
+    if !*want || ui.is_key_pressed(dear_imgui_rs::Key::Escape) {
+        *want = false;
+        ui.close_current_popup();
+        return;
+    }
+    if body() {
+        *want = false;
+        ui.close_current_popup();
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
