@@ -395,7 +395,8 @@ fn the_sphere_mode_floods_through_the_portal_and_lists_the_objects_its_sphere_re
 #[test]
 fn views_it_does_not_cover_decline_by_name() {
     let mut m = scene();
-    m.w(MAIN_VIS + vis::MODE, 3);
+    // Modes 0 to 3 are ported (3 the eye outside the BSP); 4 is not.
+    m.w(MAIN_VIS + vis::MODE, 4);
     assert_eq!(run(&m), Err(Decline::Mode));
     let mut m = scene();
     m.w(ACTIVE_VIS, MAIN_VIS + 8);
@@ -533,7 +534,9 @@ fn an_eye_outside_the_bsp_gathers_by_frustum_whatever_the_stale_start() {
     assert_eq!(a.clusters, [0, 1]);
     assert_eq!((&a.clusters, &a.objects), (&b.clusters, &b.objects));
     assert_eq!((&a.clusters, &a.objects), (&c.clusters, &c.objects));
-    assert_eq!(a.objects, [0x0001_0001, 0x0001_0002]);
+    // Every object of a gathered cluster, the chained third one too: no
+    // portal window clips them.
+    assert_eq!(a.objects, [0x0001_0001, 0x0001_0002, 0x0001_0003]);
     // Looking away from both rooms gathers none.
     let away = camera_at([-20.0, 0.0, 0.0], [-1.0, 0.0, 0.0]);
     let view = guest::ViewInputs {
