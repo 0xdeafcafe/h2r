@@ -124,7 +124,7 @@ shows in the World viewport's clouds the same frame
 
 ### Original sky or 3D sky
 
-The Sky section leads with **Original sky | 3D sky** (`ui::light_sky3d`, `app::sky3d`, agents `env.sky`). The original, the default, is the level's sky untouched. The 3D sky is that same skybox rebuilt as 3D bodies to scale, its ring, one planet and one moon where and as large as it paints them at the level's authored hour, in place of the painted parts (not drawn under the 3D sky) and wearing their pictures, lit by the live sun, which passes behind them; the day turns them with the ring ([notes/2026-12-07-3d-sky.md](../../engine/native-render/notes/2026-12-07-3d-sky.md)); nothing is invented.
+**Content > Sky** (also the command bar; `Action::OpenSky`) brings the open level's Environment tool forward, where the Sky section is. The Sky section leads with **Original sky | 3D sky** (`ui::light_sky3d`, `app::sky3d`, agents `env.sky`). The original, the default, is the level's sky untouched. The 3D sky is that same skybox rebuilt as 3D bodies to scale, its ring, one planet and one moon where and as large as it paints them at the level's authored hour, in place of the painted parts (not drawn under the 3D sky) and wearing their pictures, lit by the live sun, which passes behind them; the day turns them with the ring ([notes/2026-12-07-3d-sky.md](../../engine/native-render/notes/2026-12-07-3d-sky.md)); nothing is invented.
 
 | Control | Does | Calls |
 |---|---|---|
