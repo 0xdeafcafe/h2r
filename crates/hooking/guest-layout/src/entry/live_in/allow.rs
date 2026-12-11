@@ -160,8 +160,8 @@ pub(super) const NOT_NEEDED: &[NotNeeded] = &[
     ),
     n(
         0x000bc820,
-        EAX | ECX | EDX | EBX | ESI | EDI,
-        "eax, ecx, edx: mov ecx,[4E0300h] at 0xbc820, mov edx,[ecx+44h] at 0xbc826 and mov eax,edi at 0xbc833 write them before any read or call; esi: push esi at 0xbc82d saves it and lea/mov esi at 0xbc83d writes it; edi: push edi at 0xbc82e saves it and mov edi,[esp+30h] at 0xbc82f writes it; ebx: the entry value is never read: push ebx at 0xbc890 saves it and lea ebx at 0xbc891 writes it, and on the paths that skip that, every callee (0xbc5e0, 0xbd090, 0x108cd0, 0xbdef0, 0xbef30, the recursion at 0xbc937) takes the handle on the stack or in edi/esi and saves ebx before writing it. The argument is the handle, one stack word (ret 4)",
+        EAX | EDX | EBX | ESI | EDI,
+        "eax, edx: mov edx,[ecx+44h] at 0xbc826 and mov eax,edi at 0xbc833 write them before any read or call; esi: push esi at 0xbc82d saves it and lea/mov esi at 0xbc83d writes it; edi: push edi at 0xbc82e saves it and mov edi,[esp+30h] at 0xbc82f writes it; ebx: the entry value is never read: push ebx at 0xbc890 saves it and lea ebx at 0xbc891 writes it, and on the paths that skip that, every callee (0xbc5e0, 0xbd090, 0x108cd0, 0xbdef0, 0xbef30, the recursion at 0xbc937) takes the handle on the stack or in edi/esi and saves ebx before writing it. The argument is the handle, one stack word (ret 4)",
     ),
     n(
         0x000bd090,
