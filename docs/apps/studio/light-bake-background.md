@@ -69,7 +69,7 @@ playing (Play, Walk here or Launch), where it made the game lag.
 
 ```text
 Play  ──> scheduler held; a piece under way is stopped, stays dirty; the chip is hidden
-          lighting.bake.status phase: waiting_for_stop, foot line "Lighting out of date · waits for Stop"
+          lighting.bake.status phase: waiting_for_stop, foot line "Lighting out of date · updates after you stop the game"
 Stop  ──> dirty work: the chip is back (ask: true, phase: asking); with
           `enabled: true` the scheduler is let go and bakes
 ```

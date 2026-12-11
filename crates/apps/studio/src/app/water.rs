@@ -79,6 +79,12 @@ pub struct Water {
     /// rather than the plain one.
     pub looks_asked: bool,
     pub reload: Reload,
+    /// The water panel's corners on screen while it is drawn (the pointer
+    /// over it starts no gesture).
+    pub panel: Option<([f32; 2], [f32; 2])>,
+    /// A height typed in the panel and not yet entered: the surface and the
+    /// value.
+    pub height_draft: Option<(String, f32)>,
     doc: Doc,
     /// The package and map the document was read for.
     key: Option<(String, String)>,

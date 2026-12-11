@@ -92,8 +92,10 @@ pub(super) fn draw(ui: &Ui, app: &mut App, st: &mut SkyUi, pick: SkyPick) {
 /// A slider across the value column; the new value while it changes.
 fn slider(ui: &Ui, id: &str, value: f32, min: f32, max: f32) -> Option<f32> {
     let mut v = value;
-    ui.set_next_item_width(ui.content_region_avail()[0].max(60.0));
-    ui.slider_f32(format!("##{id}"), &mut v, min, max).then_some(v)
+    let width = ui.content_region_avail()[0].clamp(80.0, 220.0);
+    let decimals = crate::ui::light::decimals(f64::from(min), f64::from(max));
+    let bar = crate::theme::ValueBar { label: "", lo: min, hi: max, decimals, unit: "" };
+    controls::value_bar(ui, id, &mut v, width, bar).then_some(v)
 }
 
 /// The hour, Play or Pause, the speed and the cycle type: the viewport
@@ -129,8 +131,8 @@ fn time_of_day(ui: &Ui, app: &mut App) -> Option<String> {
     let speed = speeds
         .iter()
         .find(|(_, m)| (m - period).abs() < 1e-3)
-        .map_or_else(|| format!("{period:.0} min a day"), |(n, _)| (*n).to_owned());
-    if let Some(_list) = controls::menu(ui, &speed, "sky-speed", "How long a day takes in game time") {
+        .map_or_else(|| format!("Day = {period:.0} min"), |(n, _)| (*n).to_owned());
+    if let Some(_list) = controls::menu(ui, &speed, "sky-speed", "Real minutes one whole day lasts while it plays") {
         for (name, minutes) in speeds {
             if ui.selectable_config(name).selected((minutes - period).abs() < 1e-3).build() {
                 said = env::set_speed(app, minutes).err().or(said);

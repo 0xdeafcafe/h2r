@@ -14,6 +14,7 @@ use super::{Pointer, Press};
 use crate::app::App;
 use crate::app::blockout::{axis_param, ground_hit};
 use crate::app::water::{self as w, Drag, snap};
+use crate::theme;
 use crate::ui::controls;
 
 const ACCENT: [f32; 4] = crate::theme::ACCENT;
@@ -21,6 +22,10 @@ const OUTLINE: [f32; 4] = [0.45, 0.80, 1.0, 0.95];
 const GHOST: [f32; 4] = [0.45, 0.80, 1.0, 0.55];
 const CHIP_TEXT: [f32; 4] = [1.0, 1.0, 1.0, 1.0];
 const CHIP_FILL: [f32; 4] = [0.05, 0.06, 0.08, 0.82];
+/// The water panel's width, pixels.
+const PANEL_WIDTH: f32 = 236.0;
+/// How far the water panel stays above the picture's foot (the day bar).
+const PANEL_FOOT: f32 = 56.0;
 /// How near a handle the pointer is to take it, pixels.
 const HANDLE_REACH: f32 = 10.0;
 /// How far one notch of Shift and the wheel moves the height, world units.
@@ -69,6 +74,11 @@ pub(crate) fn input(ui: &Ui, app: &mut App, pointer: &Pointer, press: Press, hov
             }
         }
         crate::perf::keep_drawing("water gesture");
+        return true;
+    }
+    // The water panel is the tool's: a click on it starts no gesture.
+    let mouse = ui.io().mouse_pos();
+    if app.water.panel.is_some_and(|(a, b)| mouse[0] >= a[0] && mouse[0] <= b[0] && mouse[1] >= a[1] && mouse[1] <= b[1]) {
         return true;
     }
     if press.cancel {
@@ -238,12 +248,97 @@ pub(crate) fn overlay(ui: &Ui, app: &mut App, camera: &Camera, origin: [f32; 2],
         (Some(sel), _) => format!("{}: {} at height {:.2} wu. Drag the ring for height, Delete removes it", sel.id, sel.look, sel.height),
         (None, _) => "Water: drag a rectangle on the ground (Esc puts the tool away)".to_owned(),
     };
-    let shown_text = controls::fit_text(ui, &text, (size[0] - 30.0).max(40.0));
+    // Along the top between the tool strip (left) and the water panel
+    // (right): the day bar sits along the bottom, so the hint covers nothing.
+    let left = 10.0 + super::palette::WIDTH + 10.0;
+    let right = if app.water.panel.is_some() { PANEL_WIDTH + 20.0 } else { 10.0 };
+    let shown_text = controls::fit_text(ui, &text, (size[0] - left - right).max(40.0));
     let [tw, th] = ui.calc_text_size(&shown_text);
-    let at = [origin[0] + 10.0, origin[1] + size[1] - 26.0];
+    let at = [origin[0] + left, origin[1] + 10.0];
     list.add_rect([at[0] - 5.0, at[1] - 3.0], [at[0] + tw + 5.0, at[1] + th + 3.0], CHIP_FILL).filled(true).rounding(4.0).build();
     list.add_text(at, CHIP_TEXT, &shown_text);
     controls::record_overlay(&shown_text, at, [tw, th]);
+}
+
+/// The water panel, down the picture's right edge while the tool is in hand:
+/// the level's surfaces as a list (pick one), the picked one's look (the
+/// look dialog), its height and Remove. Each is what `water.tool`
+/// `{select, picker}`, `water.set` and `water.remove` do (`app::water`).
+pub(crate) fn panel(ui: &Ui, app: &mut App, origin: [f32; 2], size: [f32; 2]) {
+    use dear_imgui_rs::{Condition, StyleColor, StyleVar, WindowFlags};
+    if !app.water.on || size[0] < PANEL_WIDTH + 200.0 || size[1] < 200.0 {
+        app.water.panel = None;
+        return;
+    }
+    let a = [origin[0] + size[0] - PANEL_WIDTH - 10.0, origin[1] + 10.0];
+    let h = (size[1] - 10.0 - PANEL_FOOT).clamp(120.0, 360.0);
+    app.water.panel = Some((a, [a[0] + PANEL_WIDTH, a[1] + h]));
+    let flags = WindowFlags::NO_TITLE_BAR
+        | WindowFlags::NO_MOVE
+        | WindowFlags::NO_RESIZE
+        | WindowFlags::NO_COLLAPSE
+        | WindowFlags::NO_DOCKING
+        | WindowFlags::NO_SAVED_SETTINGS
+        | WindowFlags::NO_FOCUS_ON_APPEARING;
+    let _bg = ui.push_style_color(StyleColor::WindowBg, theme::faded(theme::PANEL, 0.94));
+    let _rounding = ui.push_style_var(StyleVar::WindowRounding(8.0));
+    ui.window("##water-panel")
+        .flags(flags)
+        .position(a, Condition::Always)
+        .size([PANEL_WIDTH, h], Condition::Always)
+        .build(|| panel_body(ui, app));
+}
+
+fn panel_body(ui: &Ui, app: &mut App) {
+    theme::group_header(ui, "Water");
+    let rows: Vec<(String, String, f32)> =
+        app.water.doc().surfaces.iter().map(|s| (s.id.clone(), s.look.clone(), s.height)).collect();
+    if rows.is_empty() {
+        controls::note(ui, "No water on this level yet: drag a rectangle on the ground", Some(theme::DIM));
+        return;
+    }
+    for (id, look, height) in &rows {
+        let on = app.water.selected.as_deref() == Some(id.as_str());
+        let row = controls::fit_text(ui, &format!("{id}  {look}  {height:.2}"), (ui.content_region_avail()[0] - 8.0).max(40.0));
+        if ui.selectable_config(format!("{row}###water-surface-{id}")).selected(on).build() {
+            app.water.selected = Some(id.clone());
+        }
+        ui.set_item_tooltip(format!("{id}: {look} at height {height:.2} wu"));
+    }
+    let Some((id, look, height)) = rows.into_iter().find(|(id, _, _)| app.water.selected.as_deref() == Some(id.as_str())) else {
+        controls::note(ui, "Pick a surface to change its look or height", Some(theme::DIM));
+        return;
+    };
+    theme::group_header(ui, &id);
+    let fit = controls::fit_text(ui, &format!("Look: {look}"), (ui.content_region_avail()[0] - 30.0).max(40.0));
+    if controls::picker(ui, &fit, "water-panel-look") {
+        app.water.picker = true;
+    }
+    ui.set_item_tooltip("Pick what this water looks like; the level's own looks come first");
+    // The height is a field: written when the entry is left or Enter is
+    // pressed, so typing makes one edit and one undo step.
+    let mut value = match &app.water.height_draft {
+        Some((d, v)) if *d == id => *v,
+        _ => height,
+    };
+    ui.text_colored(theme::DIM, "Height");
+    ui.same_line();
+    ui.set_next_item_width(90.0);
+    if ui.input_float("##water-panel-height", &mut value) && value.is_finite() {
+        app.water.height_draft = Some((id.clone(), value));
+    }
+    ui.set_item_tooltip("The water's height, in world units");
+    if ui.is_item_deactivated_after_edit()
+        && let Some((_, v)) = app.water.height_draft.take()
+        && (v - height).abs() > f32::EPSILON
+        && let Err(e) = app.water_set(&id, None, Some(v), None)
+    {
+        app.error(e);
+    }
+    if controls::ghost(ui, "Remove", "water-panel-remove") {
+        app.water_remove_selected();
+    }
+    ui.set_item_tooltip("Delete this water surface");
 }
 
 /// The look dialog: the looks the level offers, the picked one marked. It

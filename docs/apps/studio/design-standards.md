@@ -104,7 +104,7 @@ chips whose menu inserts, copies, pastes, moves and deletes
 |---|---|---|
 | A command | Icon in a grouped toolbar; its name and key are its tooltip: `Extrude (E)` | `icon_toolbar`, `icon_tool`, `ToolItem` |
 | A mode (vertex, edge, face) | Icons in one well, the current one raised | `icon_modes`, `icon_segmented` |
-| A page's sections | Icon tabs; the current one shows its name and the accent underline | `icon_tabs` |
+| A page's sections | Icon tabs; each shows its name when the row has room for all of them, else the current one only (the others carry theirs as a tooltip), with the accent underline | `icon_tabs` |
 | A boolean | Icon toggle, or a switch where it needs its words | `icon_toggle`, `switch` |
 | A small enum | Text segments, or tiles where the choice has a look | `theme::segmented`, `thumbnail_grid` |
 | A length, strength or ratio | A bar: the fill is the value, the short label sits inside | `value_bar`, `count_bar` |

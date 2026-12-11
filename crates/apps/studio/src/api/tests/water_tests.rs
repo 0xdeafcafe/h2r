@@ -145,3 +145,15 @@ fn the_game_says_the_looks_the_level_has_and_they_come_before_plain() {
     call(&mut api, &mut app, m::WATER_TOOL, json!({"look": "plain"}));
     assert_eq!(call(&mut api, &mut app, m::WATER_LIST, json!({}))["surfaces"][0]["look"], json!("plain"));
 }
+
+/// Content > Water puts the tool in hand and brings the World (the game's
+/// picture) forward with it.
+#[test]
+fn content_water_brings_the_world_forward() {
+    let t = Temp::new("water-world");
+    let mut app = app(&t);
+    app.command_panel = None;
+    app.dispatch(Action::PlaceWater);
+    assert!(app.water.on);
+    assert_eq!(app.command_panel.as_deref(), Some("viewport"));
+}

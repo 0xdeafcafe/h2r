@@ -35,7 +35,7 @@ pub fn draw(ui: &Ui, app: &mut App, st: &mut AbUi) {
     ab_row(ui, app, st);
     term_row(ui, app, st);
     if let Some(said) = &st.said {
-        controls::readout(ui, said, None);
+        controls::note(ui, said, None);
     }
 }
 

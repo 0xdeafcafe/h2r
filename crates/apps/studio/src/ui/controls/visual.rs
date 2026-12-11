@@ -256,9 +256,13 @@ pub fn icon_tabs(ui: &Ui, id: &str, tabs: &[(Mark, &str)], selected: usize) -> O
     let h = theme::control_h();
     let right = ui.cursor_screen_pos()[0] + ui.content_region_avail()[0];
     let mut picked = None;
+    // Every tab is named when the row has room for the names; else only the
+    // chosen one is, and the others carry theirs as a tooltip.
+    let named_w: f32 = tabs.iter().map(|(_, n)| h + ui.calc_text_size(n)[0] + 8.0 + theme::SEGMENT_GAP).sum();
+    let all_named = named_w <= ui.content_region_avail()[0];
     for (i, (mark, name)) in tabs.iter().enumerate() {
         let on = i == selected;
-        let w = if on { h + ui.calc_text_size(name)[0] + 8.0 } else { h };
+        let w = if on || all_named { h + ui.calc_text_size(name)[0] + 8.0 } else { h };
         if i > 0 && ui.item_rect_max()[0] + theme::SEGMENT_GAP + w <= right {
             ui.same_line_with_spacing(0.0, theme::SEGMENT_GAP);
         }
@@ -269,9 +273,11 @@ pub fn icon_tabs(ui: &Ui, id: &str, tabs: &[(Mark, &str)], selected: usize) -> O
         theme::paint_face(&dl, [x, y], [x + w, y + h], Face::Bare, Press { selected: on, hovered, held });
         let colour = if on || hovered || held { theme::TEXT } else { theme::DIM };
         paint_mark(ui, &dl, *mark, [x + h * 0.5, y + h * 0.5], ink(ui, colour));
-        if on {
+        if on || all_named {
             let ty = y + ((h - ui.text_line_height()) * 0.5).round();
-            dl.add_text([x + h, ty], ink(ui, theme::TEXT), name);
+            dl.add_text([x + h, ty], ink(ui, colour), name);
+        }
+        if on {
             dl.add_rect([x + 4.0, y + h - 2.0], [x + w - 4.0, y + h], ink(ui, theme::ACCENT)).filled(true).build();
         }
         drop(dl);
