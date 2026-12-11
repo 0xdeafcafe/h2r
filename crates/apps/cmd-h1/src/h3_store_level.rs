@@ -248,6 +248,12 @@ impl Rows {
         self.role_of(o).ok().and_then(arsenal::Deployable::of_role).filter(|d| d.deployed())
     }
 
+    /// Whether the item is a Halo 3 spike or firebomb grenade pickup, which a level
+    /// places through the collection the item step wrote for it.
+    pub fn own_grenade(&self, o: &Object) -> bool {
+        matches!(self.role_of(o), Ok("equipment.grenade.spike" | "equipment.grenade.firebomb"))
+    }
+
     /// The Halo 2 tag an item placement places: what the conversion names.
     pub fn halo2(&self, o: &Object) -> Result<TagKey, String> {
         Self::row(&self.halo2, self.role_of(o)?)
@@ -784,6 +790,9 @@ fn convert_and_enter<R: Read + Seek>(
     // A deployable has no Halo 2 tag to name: its placement names the collection the item step wrote
     // for it, which a `halo2` build drops and a `halo3` build places.
     let items = |o: &Object| match rows.halo2(o) {
+        // The spike and firebomb pickups: the Halo 2 row is the plasma grenade, which a `halo2`
+        // build swaps the pickup's collection back to.
+        _ if rows.own_grenade(o) => collections.of(&o.key(Game::Halo3.prefix()), None),
         Ok(h2) => collections.of(&h2, rows.halo2_variant(o)),
         Err(why) => match rows.deployable(o) {
             Some(_) => collections.of(&o.key(Game::Halo3.prefix()), None),
@@ -960,6 +969,8 @@ pub fn item_kind(group: FourCC, role: &str) -> Option<arsenal::ItemKind> {
         (b"weap", _) => Some(ItemKind::Weapon),
         (b"eqip", "equipment.grenade.frag") => Some(ItemKind::Equipment(EquipmentKind::Grenade(0))),
         (b"eqip", "equipment.grenade.plasma") => Some(ItemKind::Equipment(EquipmentKind::Grenade(1))),
+        (b"eqip", "equipment.grenade.spike") => Some(ItemKind::Equipment(EquipmentKind::Grenade(2))),
+        (b"eqip", "equipment.grenade.firebomb") => Some(ItemKind::Equipment(EquipmentKind::Grenade(3))),
         (b"eqip", "equipment.over.shield" | "equipment.camouflage") => Some(ItemKind::Equipment(EquipmentKind::Powerup)),
         // The deployables and the custom powerup: Halo 3's own equipment, run by `h3_sim::equipment`.
         (b"eqip", role) => arsenal::Deployable::of_role(role).map(|d| ItemKind::Equipment(EquipmentKind::Deployable(d))),

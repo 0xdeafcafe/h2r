@@ -687,6 +687,10 @@ pub fn import(r: &Request, say_out: &mut dyn FnMut(String)) -> Result<Summary> {
             for u in &report.unresolved {
                 map_say(format!("unresolved: {u}"));
             }
+            // Halo PC's shell menu text no source has: no Halo 2 screen reads it, so the log only.
+            for u in &report.menu_text {
+                log.borrow_mut().push(format!("{}: PC menu text, not converted: {u}", s.stem));
+            }
         }
         // A protected map's groups and names were put back as it opened;
         // what was, once.
@@ -975,6 +979,10 @@ impl<'a> Cx<'a> {
             // map: no level names it, and one that did would be named for
             // reaching a tag nothing put.
             if let Some(why) = h1.missing_text(tag) {
+                // Halo PC's shell menu text is in the log already (`resource_report`).
+                if h1.is_pc_menu_text(tag) {
+                    continue;
+                }
                 (self.say)(format!("  {} {}: no text in any source, not converted: {why}", tag.group, tag.name));
                 continue;
             }

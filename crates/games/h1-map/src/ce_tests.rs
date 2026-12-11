@@ -364,6 +364,25 @@ fn a_text_tag_without_loc_map_comes_from_a_donors_inline_copy() {
     assert!(e.contains(TEXT) && e.contains("no inline copy has it"), "{e}");
     let r = alone.resource_report();
     assert_eq!(r.unresolved.len(), 1, "{r:?}");
+    assert!(r.menu_text.is_empty(), "{r:?}");
+}
+
+/// Halo PC's shell menu text is the `ui\shell\` folder; a level's own text is not.
+#[test]
+fn pc_menu_text_is_the_shell_folder() {
+    use crate::reader::is_pc_menu_name;
+    for n in [
+        "ui\\shell\\solo_game\\pause_game\\pause_game_options",
+        "UI\\Shell\\multiplayer_game\\pause_game\\pause_game_options",
+        "ui\\shell\\multiplayer_game\\slayer_edit\\var_kill_penalty",
+    ] {
+        assert!(is_pc_menu_name(n), "{n}");
+    }
+    for n in [TEXT, "ui\\hud\\hud messages", "ui\\shellfish"] {
+        assert!(!is_pc_menu_name(n), "{n}");
+    }
+    let m = H1Map::from_bytes(&ce_map().file).unwrap();
+    assert!(!m.is_pc_menu_text(m.tags().iter().find(|t| t.name == TEXT).unwrap()));
 }
 
 #[test]

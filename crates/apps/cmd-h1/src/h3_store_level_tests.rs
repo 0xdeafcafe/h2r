@@ -457,8 +457,8 @@ fn a_variant_picks_among_collections_holding_the_same_tag() {
 }
 
 /// The deployables and the custom powerup convert by their roles
-/// (`h3_sim::equipment` runs them); the spike and firebomb grenades, which
-/// the globals' table converts, and a role with no row do not.
+/// (`h3_sim::equipment` runs them), the spike and firebomb grenades as slots 2
+/// and 3; a role with no row does not.
 #[test]
 fn the_equipment_roles_convert_as_halo_3_s_own_kinds() {
     use h3_convert::arsenal::{Deployable, EquipmentKind, ItemKind};
@@ -476,7 +476,8 @@ fn the_equipment_roles_convert_as_halo_3_s_own_kinds() {
     ] {
         assert_eq!(item_kind(eqip, role), Some(ItemKind::Equipment(EquipmentKind::Deployable(kind))), "{role}");
     }
-    assert_eq!(item_kind(eqip, "equipment.grenade.spike"), None);
+    assert_eq!(item_kind(eqip, "equipment.grenade.spike"), Some(ItemKind::Equipment(EquipmentKind::Grenade(2))));
+    assert_eq!(item_kind(eqip, "equipment.grenade.firebomb"), Some(ItemKind::Equipment(EquipmentKind::Grenade(3))));
     assert_eq!(item_kind(eqip, "equipment.ammo.smg"), None);
     // Every deployable role of Halo 3's file has a row that names an `eqip`.
     let rows = Rows::read(&content()).unwrap();

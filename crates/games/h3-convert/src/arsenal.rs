@@ -10,7 +10,7 @@
 //! | Halo 3 | Halo 2 | Written |
 //! |---|---|---|
 //! | `weap` | `weap` | object type 2, bounding sphere, `hlmt`; the item layer; the weapon's tuning ([`WEAPON_FIELDS`]), class and name, flags Halo 2 shares, melee damage; magazines, triggers, barrels ([`BARREL_FIELDS`]) with their projectile and damage |
-//! | `eqip` | `eqip` | object type 3, the same header and item layer; a grenade (powerup type 6 and its grenade type) or a red or blue powerup (over shield 2, active camouflage 3) |
+//! | `eqip` | `eqip` | object type 3, the same header and item layer; a grenade (powerup type 6 and its grenade type, 0 to 3; the spike and firebomb pickups also get a one-entry collection) or a red or blue powerup (over shield 2, active camouflage 3) |
 //! | `proj` | `proj` | object type 5, its model when it has one; flight ([`PROJECTILE_FIELDS`]), every damage slot, material responses |
 //! | `jpt!` | `jpt!` | radius, damage bounds, category, flags Halo 2 shares, stun, camera impulse and shake, player responses' scalars ([`DAMAGE_FIELDS`]); in Halo 3's format with the `jpt!` extension: flag bits 11 and 16 to 22, custom response label, area spike ([`h3_damage_flags`]) |
 //! | `hlmt`, `mode`, `coll`, `jmad` | the same | the world model ([`crate::objects`], [`crate::model`]); the collision with a BSP physics slot per BSP, as an object with no `phmo`, built from the `phmo`'s solid shapes when the model has no `coll` ([`crate::physics_shapes`]); the world model's graph ([`crate::animation`]) |
@@ -1958,6 +1958,11 @@ impl<R: Read + Seek> Cx<'_, '_, R> {
         self.left_out(&key, s, &["activation_effect", "active_effect", "deactivation_effect", "detonating_effect", "detonation_effect"], "effects not converted (next step)");
         self.item_water(&mut r, &key, id, s, &what)?;
         let mut collection = None;
+        // The spike and firebomb pickups have a Halo 2 stand-in (the plasma grenade) under a
+        // `halo2` build, so a level places them through their own collection as a deployable is.
+        if matches!(kind, EquipmentKind::Grenade(2 | 3)) {
+            collection = Some(collection_key(self.prefix, &key));
+        }
         if let EquipmentKind::Deployable(kind) = kind {
             deployable_extension(&mut r, s, kind)?;
             if kind.deployed() {

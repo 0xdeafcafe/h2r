@@ -70,7 +70,7 @@ Several collections can hold one tag when their entry's variant differs (the war
 | Halo 3 role Halo 2 lacks | Halo 3 tag | Under `halo2` and `halo1` |
 |---|---|---|
 | `weapon.mauler`, `.spiker`, `.gravity.hammer`, `.spartan.laser` | `excavator`, `spike_rifle`, `gravity_hammer`, `spartan_laser` | shotgun, plasma rifle, energy sword, rocket launcher |
-| `equipment.grenade.spike`, `.firebomb` | `claymore_grenade`, `firebomb_grenade` | plasma grenade |
+| `equipment.grenade.spike`, `.firebomb` | `claymore_grenade`, `firebomb_grenade` | plasma grenade; the item step converts each as a grenade pickup of slot 2 or 3 (powerup type 6, grenade type 2 or 3, [weapon-sim.md](weapon-sim.md) choice 4) with a one-entry collection (`halo3\multiplayer\equipment\<leaf>`) the level names, which a `halo2` or `halo1` build swaps back to the plasma grenade and a `halo3` build places |
 | `equipment.custom.powerup` | `powerup_yellow` | overshield (converted with kind 9, [equipment.md](equipment.md)) |
 | `equipment.bubble.shield`, `.trip.mine`, `.power.drain`, `.instant.cover`, `.grav.lift`, `.flare`, `.jammer`, `.regenerator` | `objects\equipment\*_equipment` | `none`: a `halo2` or `halo1` build drops the placement; the level names the one-entry collection the import wrote (`halo3\multiplayer\equipment\<leaf>`, [equipment.md](equipment.md)) and a `halo3` build places it |
 | `vehicle.turret.defender` | Snowbound's `cov_defender` | alias: `vehicle.turret.shade` |

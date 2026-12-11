@@ -88,8 +88,13 @@ A text tag is found in `loc.map` by its path. With no `loc.map` (the owner's
 donor: the import's `--ce` folders' `ui.map`, then the Xbox disc's `ui.map`
 (`h1_map::TextDonor`, `H1Map::resolve`). In `h1pc`, `ui.map` holds 101 of each
 PC level's 104 text paths, the HUD messages and pickup text among them; the
-three it lacks (both `pause_game_options` and `var_kill_penalty`), which the
-Xbox disc's `ui.map` lacks too, are said once per map (`H1Map::missing_text`) and not converted: no level names them, and one that did is named for reaching a tag nothing put.
+three it lacks (both `pause_game_options` and `var_kill_penalty`, under
+`ui\shell\`) are Halo PC's own shell menu text, which the Xbox disc's `ui.map`
+lacks too and no Halo 2 screen reads. They are not converted and not said: only
+`import.log` names them (`H1Map::is_pc_menu_text`, `ResourceReport::menu_text`,
+counted as `PC menu text` in the map's resource line). Any other text no source
+has (a `ui\hud\` message) is said once per map (`H1Map::missing_text`) and not
+converted; a level that reached one is named for reaching a tag nothing put.
 
 ```
 H1_CE_DIR=/path/to/h1pc cargo xtask test -p h1-assets --disc -E 'test(custom_edition_text)'
