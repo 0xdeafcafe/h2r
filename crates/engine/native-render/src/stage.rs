@@ -466,13 +466,13 @@ pub trait Stage: Send {
         self.pass() == Some(crate::passes::Pass::Sky) && self.mirrors()
     }
 
-    /// Whether the stage draws the parts of the view's sky that the sky's
-    /// own order puts after the 3D sky's bodies' parts (the cloud cover and
-    /// the fog band over a ring and moons): it follows the bodies, which
-    /// follow the view's other sky stage, and is not the stage they follow
-    /// ([`crate::frame_graph::volumes::sky_stages`]).
-    fn after_bodies(&self) -> bool {
-        false
+    /// The 3D sky's bodies (bit `i` for body `i`) that draw right after
+    /// this stage, because their painted parts came next in the sky's own
+    /// order: a sky stage is a run of the sky's parts between two body
+    /// parts, and the bodies' own stage (`crate::frame_graph::volumes`)
+    /// follows it with the bodies of its mask alone. 0 for any other stage.
+    fn bodies_after(&self) -> u32 {
+        0
     }
 
     /// The stage's work for the mirror: [`Stage::record`] under the

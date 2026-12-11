@@ -129,9 +129,9 @@ impl HostSky {
 
 /// What [`HostSky::stage`] gives a frame.
 pub enum HostStage {
-    /// The game's stages that draw the sky, in order: the parts before the
-    /// first body's part, and the parts after it when there are any (the 3D
-    /// sky's bodies draw between them, `native_render::stage::Stage::after_bodies`).
+    /// The game's stages that draw the sky, in order: its runs of parts
+    /// between the 3D sky's body parts (the bodies draw after the run
+    /// before their part, `native_render::stage::Stage::bodies_after`).
     Draw(Vec<Box<dyn native_render::stage::Stage>>),
     /// No part has a layer-15 pass: the game draws nothing either.
     Nothing,
@@ -486,7 +486,7 @@ impl HostObjects {
         if !draws.is_empty() {
             let texaccum = frame_accumulation(&draws);
             out.stage = Some(Box::new(ObjectsPass {
-                slot: ViewSlot::OpaqueBase, view: 0, models: Arc::clone(&self.models), draws, texaccum, spheres: Default::default(), after_bodies: false,
+                slot: ViewSlot::OpaqueBase, view: 0, models: Arc::clone(&self.models), draws, texaccum, spheres: Default::default(), bodies_after: 0,
             }));
         }
         Ok(out)

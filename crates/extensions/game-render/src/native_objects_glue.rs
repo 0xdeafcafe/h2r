@@ -1010,7 +1010,7 @@ impl Glue {
         if !consume(mem) {
             return Err(refused(ReservationCause::Consumed));
         }
-        push_objects(view, ObjectsPass { slot, view: 0, models: Arc::clone(&models), draws, texaccum: texaccum.map(|t| t.size), spheres: HashMap::new(), after_bodies: false });
+        push_objects(view, ObjectsPass { slot, view: 0, models: Arc::clone(&models), draws, texaccum: texaccum.map(|t| t.size), spheres: HashMap::new(), bodies_after: 0 });
         Ok(())
     }
 }
@@ -3225,10 +3225,10 @@ struct ObjectsPass {
     ///
     /// [`Stage::set_bounds`]: native_render::stage::Stage::set_bounds
     spheres: HashMap<frame_scene::InstanceKey, ([f32; 3], f32)>,
-    /// The sky's parts after the 3D sky's bodies' in the sky's own order
-    /// ([`native_render::stage::Stage::after_bodies`]); false for every
+    /// The 3D sky's bodies that draw right after this run of the sky's
+    /// parts ([`native_render::stage::Stage::bodies_after`]); 0 for every
     /// other run.
-    after_bodies: bool,
+    bodies_after: u32,
 }
 
 impl native_render::stage::Stage for ObjectsPass {
@@ -3262,7 +3262,7 @@ impl native_render::stage::Stage for ObjectsPass {
 
     fn mirrors(&self) -> bool { true }
 
-    fn after_bodies(&self) -> bool { self.after_bodies }
+    fn bodies_after(&self) -> u32 { self.bodies_after }
 
     fn record_mirrored(
         &mut self, t: &gfx::external::ExternalAttachments, request: &native_render::program::ViewInputs,

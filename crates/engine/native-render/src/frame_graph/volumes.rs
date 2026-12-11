@@ -8,10 +8,11 @@
 //!
 //! The 3D sky's bodies draw earlier, in a sky-only stage right after the
 //! view's sky (its last [`sky_stages`] op), where the retail sky drew the
-//! painted parts they wear: the sky's parts before the first body's part
-//! draw first (the sky stage), then the bodies, then the parts after it
-//! (a second sky stage, [`Stage::after_bodies`]), as the retail sky's own
-//! order has them. Every stage after the sky (the planar fog's
+//! painted parts they wear, each at its own part's place in the sky's own
+//! order: the sky's parts are cut into runs at each body's part (one sky
+//! stage per run, [`Stage::bodies_after`] naming the bodies whose part came
+//! next), and each body draws, alone, after the run before its part
+//! ([`body_runs`]). Every stage after the sky (the planar fog's
 //! screen quad, the other fog setups, the weather) then lies over them as
 //! it lies over the painted sky. A view with no sky stage puts them before
 //! its first fog stage instead ([`body_stages`])
@@ -42,14 +43,12 @@ pub(super) fn before_transparents(slot: Slot) -> bool {
 /// For each game view, the index of its last sky stage before its
 /// transparents: a stage that draws the view's own sky
 /// ([`Stage::draws_sky`]: the sky's model, as `probe` finds it; not the
-/// reflection of the sky), and not the one that draws the parts the sky's
-/// order puts after the bodies' ([`Stage::after_bodies`]): the bodies
-/// follow the sky stage before it, and that one follows them.
+/// reflection of the sky).
 pub(super) fn sky_stages(ops: &[FrameOp]) -> Vec<(usize, u8)> {
     let mut out: Vec<(usize, u8)> = Vec::new();
     for (i, op) in ops.iter().enumerate() {
         let FrameOp::Stage { slot, stage } = op else { continue };
-        if !before_transparents(slot.slot) || !stage.draws_sky() || stage.after_bodies() {
+        if !before_transparents(slot.slot) || !stage.draws_sky() {
             continue;
         }
         match out.iter_mut().find(|(_, v)| *v == slot.view) {
@@ -57,6 +56,35 @@ pub(super) fn sky_stages(ops: &[FrameOp]) -> Vec<(usize, u8)> {
             None => out.push((i, slot.view)),
         }
     }
+    out
+}
+
+/// Every body (`MAX_BODIES` bits).
+const ALL_BODIES: u32 = (1 << sky_light::sky3d::MAX_BODIES) - 1;
+
+/// Where the 3D sky's bodies draw: for each game view, each op after which
+/// some bodies draw, with their mask, in op order. A sky run that names
+/// bodies ([`Stage::bodies_after`]) is followed by those bodies, each at the
+/// place of its own part in the sky's order. A body no run names (its part
+/// is not in the sky) draws with the rest where [`body_stages`] puts them,
+/// as does a view whose sky stages name none.
+pub(super) fn body_runs(ops: &[FrameOp]) -> Vec<(usize, u8, u32)> {
+    let mut out: Vec<(usize, u8, u32)> = Vec::new();
+    for (i, op) in ops.iter().enumerate() {
+        let FrameOp::Stage { slot, stage } = op else { continue };
+        let mask = stage.bodies_after();
+        if mask != 0 && before_transparents(slot.slot) && stage.draws_sky() {
+            out.push((i, slot.view, mask));
+        }
+    }
+    for (at, view) in body_stages(ops) {
+        let named = out.iter().filter(|(_, v, _)| *v == view).fold(0, |m, (_, _, b)| m | b);
+        let left = ALL_BODIES & !named;
+        if left != 0 {
+            out.push((at, view, left));
+        }
+    }
+    out.sort_by_key(|&(i, v, _)| (i, v));
     out
 }
 
@@ -175,6 +203,7 @@ pub(crate) fn plan(ops: &[FrameOp], cameras: &Cameras, scene: &Arc<FrameScene>, 
     }
     let bodies = !crate::sky_bodies::drawn().is_empty();
     let skies = if bodies { body_stages(ops) } else { Vec::new() };
+    let runs = if bodies { body_runs(ops) } else { Vec::new() };
     if bodies {
         note_order(ops, &skies, &anchors);
     }
@@ -186,7 +215,7 @@ pub(crate) fn plan(ops: &[FrameOp], cameras: &Cameras, scene: &Arc<FrameScene>, 
         let Some(rect) = guest_rect(&camera) else { continue };
         let lights = if sky_only { Vec::new() } else { lights_of(scene, &choice, view) };
         let planar = cameras.view_fog(view).as_ref().and_then(crate::volumes::planar_row);
-        let sky_at = skies.iter().find(|(_, v)| *v == view).map(|&(i, _)| i);
+        let sky_at = runs.iter().find(|(_, v, _)| *v == view).map(|&(i, _, _)| i);
         // The bodies after the sky (or, with none, before the view's first
         // fog), under the fog, in the frame's tint and sun (`live`) when
         // the air draws too.
@@ -194,21 +223,22 @@ pub(crate) fn plan(ops: &[FrameOp], cameras: &Cameras, scene: &Arc<FrameScene>, 
         // noted yet (the first frame of a map, before the world stage has
         // noted the sun) it draws none, and the view's air then draws them.
         let drew = Arc::new(AtomicBool::new(false));
-        if let Some(at) = sky_at {
-            let early = VolumesStage { view, camera, rect, cut, lights: Vec::new(), planar, sky_only: true, live: !sky_only, early_sky: false, early_drew: Some(drew.clone()) };
+        // One stage per place: the first also lays the tint.
+        for (n, &(at, _, mask)) in runs.iter().filter(|(_, v, _)| *v == view).enumerate() {
+            let early = VolumesStage { view, camera, rect, cut, lights: Vec::new(), planar, sky_only: true, live: !sky_only, early_sky: false, early_drew: Some(drew.clone()), mask, tint: n == 0 };
             out.push((at, SlotAt { slot: Slot::AfterLights, view }, Box::new(early)));
         }
         if sky_only {
             // Neither a sky nor a fog stage: the bodies go with the air's
             // anchor.
             if sky_at.is_none() {
-                let late = VolumesStage { view, camera, rect, cut, lights, planar, sky_only: true, live: false, early_sky: false, early_drew: None };
+                let late = VolumesStage { view, camera, rect, cut, lights, planar, sky_only: true, live: false, early_sky: false, early_drew: None, mask: ALL_BODIES, tint: true };
                 out.push((index, SlotAt { slot: Slot::AfterLights, view }, Box::new(late)));
             }
             continue;
         }
         crate::volumes::note_planned(view);
-        let main = VolumesStage { view, camera, rect, cut, lights, planar, sky_only: false, live: true, early_sky: sky_at.is_some(), early_drew: sky_at.map(|_| drew.clone()) };
+        let main = VolumesStage { view, camera, rect, cut, lights, planar, sky_only: false, live: true, early_sky: sky_at.is_some(), early_drew: sky_at.map(|_| drew.clone()), mask: ALL_BODIES, tint: true };
         out.push((index, SlotAt { slot: Slot::AfterLights, view }, Box::new(main)));
     }
     out
@@ -235,6 +265,10 @@ struct VolumesStage {
     /// stage reads it, so a frame whose early stage drew nothing is not left
     /// without bodies. `None` for a stage with no early partner.
     early_drew: Option<Arc<AtomicBool>>,
+    /// The bodies (bit `i` for body `i`) a sky-only stage draws.
+    mask: u32,
+    /// Whether a sky-only stage lays the sky's tint before its bodies.
+    tint: bool,
 }
 
 impl Stage for VolumesStage {
@@ -275,7 +309,7 @@ impl Stage for VolumesStage {
         // in by the commands, ahead of the passes.
         let stage = |bytes: &[u8]| t.uploads.stage(&t.device, &t.queue, bytes);
         if self.sky_only {
-            let Some(commands) = volumes.encode_sky(&t.device, &work, &stage, self.live) else {
+            let Some(commands) = volumes.encode_sky(&t.device, &work, &stage, self.live, self.mask, self.tint) else {
                 return StageWork::Encoded(nothing());
             };
             if let Some(drew) = &self.early_drew {
@@ -309,10 +343,10 @@ mod tests {
     }
 
     /// A stage of the sky pass; `mirrors` the sky's model (the objects'
-    /// late run), not its reflection; `late` the parts after the bodies'.
+    /// late run), not its reflection; `after` the bodies that follow it.
     struct Sky {
         mirrors: bool,
-        late: bool,
+        after: u32,
     }
     impl Stage for Sky {
         fn name(&self) -> &'static str {
@@ -324,8 +358,8 @@ mod tests {
         fn mirrors(&self) -> bool {
             self.mirrors
         }
-        fn after_bodies(&self) -> bool {
-            self.late
+        fn bodies_after(&self) -> u32 {
+            self.after
         }
         fn record(&mut self, _: &ExternalAttachments, _: &ViewInputs) -> StageWork {
             unimplemented!("test: record")
@@ -333,28 +367,39 @@ mod tests {
     }
 
     fn sky(slot: Slot, view: u8, mirrors: bool) -> FrameOp {
-        FrameOp::Stage { slot: SlotAt { slot, view }, stage: Box::new(Sky { mirrors, late: false }) }
+        FrameOp::Stage { slot: SlotAt { slot, view }, stage: Box::new(Sky { mirrors, after: 0 }) }
     }
 
-    /// The stage of the sky's parts after the bodies'.
-    fn late_sky(slot: Slot, view: u8) -> FrameOp {
-        FrameOp::Stage { slot: SlotAt { slot, view }, stage: Box::new(Sky { mirrors: true, late: true }) }
+    /// A run of the sky's parts followed by the bodies in `mask`.
+    fn run(slot: Slot, view: u8, mask: u32) -> FrameOp {
+        FrameOp::Stage { slot: SlotAt { slot, view }, stage: Box::new(Sky { mirrors: true, after: mask }) }
     }
 
-    /// A part after a body's part in the sky's order draws after the
-    /// bodies: the bodies follow the sky stage of the parts before it, so
-    /// the stage after (the cloud cover, the fog band) and the fog after
-    /// that lie over them. With no part before the first body's, the early
-    /// stage is empty but there, so the bodies still go before the late one.
+    /// Each body draws at its own part's place in the sky's order. The
+    /// Coagulation order ring, fogband, stars, cloudcover, glow, sun_volume,
+    /// moon, moon2 is cut into runs at the body parts: [] ring, [fogband..
+    /// sun_volume] moon, [] moon2, so the stages come out as the ring body,
+    /// the run, the moon body, the moon2 body (the trailing run holds no
+    /// part and makes no stage).
     #[test]
-    fn a_part_after_a_body_part_draws_after_the_bodies() {
-        let ops = vec![stage(Slot::Opaque, 0), sky(Slot::AfterLights, 0, true), late_sky(Slot::AfterLights, 0), fog(Slot::AfterLights, 0)];
-        assert_eq!(sky_stages(&ops), [(1, 0)], "the bodies follow the early stage, not the late");
-        assert_eq!(body_stages(&ops), [(1, 0)]);
-        // Only a late stage: it is no sky the bodies follow; they fall back
-        // to the stage before the fog, which is after it.
-        let ops = vec![stage(Slot::Opaque, 0), late_sky(Slot::AfterLights, 0), fog(Slot::AfterLights, 0)];
-        assert!(sky_stages(&ops).is_empty());
+    fn each_body_draws_at_its_own_parts_place_in_the_skys_order() {
+        let (ring, moon, moon2) = (1, 2, 4);
+        let ops = vec![
+            stage(Slot::Opaque, 0),
+            run(Slot::AfterLights, 0, ring),
+            run(Slot::AfterLights, 0, moon),
+            run(Slot::AfterLights, 0, moon2),
+            fog(Slot::AfterLights, 0),
+        ];
+        assert_eq!(body_runs(&ops), [(1, 0, ring), (2, 0, moon), (3, 0, moon2)]);
+        // A body no run names draws with the rest, after the last sky stage.
+        let ops = vec![stage(Slot::Opaque, 0), run(Slot::AfterLights, 0, ring), run(Slot::AfterLights, 0, 0), fog(Slot::AfterLights, 0)];
+        let runs = body_runs(&ops);
+        assert_eq!(runs[0], (1, 0, ring));
+        assert_eq!(runs[1], (2, 0, ALL_BODIES & !ring));
+        // A sky that names none: all the bodies after its last stage.
+        let ops = vec![stage(Slot::Opaque, 0), sky(Slot::AfterLights, 0, true), fog(Slot::AfterLights, 0)];
+        assert_eq!(body_runs(&ops), [(1, 0, ALL_BODIES)]);
     }
 
     /// The bodies follow each view's sky model, so the fog and the rest

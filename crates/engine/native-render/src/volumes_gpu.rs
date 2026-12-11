@@ -586,10 +586,13 @@ impl Volumes {
     /// stage found under a grid-less Lighting) the sky tag's sun at the
     /// level's own time ([`crate::sky_bodies::noon_now`]), exactly as the
     /// retail sky paints them. No grid, no aerial perspective, no moving
-    /// sun disc (the apply pass draws it). `None` with no body to draw, no
-    /// sun noted yet, or no usable rectangle.
+    /// sun disc (the apply pass draws it). `mask` names the bodies it draws
+    /// (bit `i` for body `i`: each body draws where its painted part was in
+    /// the sky's order, `frame_graph::volumes::body_runs`) and `tint` whether
+    /// it lays the sky's tint first. `None` with no body to draw, no sun
+    /// noted yet, or no usable rectangle.
     pub fn encode_sky(
-        &mut self, device: &wgpu::Device, w: &ViewWork<'_>, stage: &dyn Fn(&[u8]) -> (wgpu::Buffer, u64), live: bool,
+        &mut self, device: &wgpu::Device, w: &ViewWork<'_>, stage: &dyn Fn(&[u8]) -> (wgpu::Buffer, u64), live: bool, mask: u32, tint: bool,
     ) -> Option<Commands> {
         let depth_texture = w.depth.texture();
         if !depth_texture.format().has_depth_aspect() || w.size.0 == 0 || w.size.1 == 0 {
@@ -607,7 +610,7 @@ impl Volumes {
             return None;
         }
         let noon = crate::sky_bodies::noon_now();
-        let tint = if live {
+        let sky_tint = if live {
             // As the apply pass takes them ([`Self::encode`]).
             let light = crate::sun_live::noted_light();
             bodies_tint(crate::atmosphere::noted_tint(), true, light.map(|l| l.to_sun).or(noon))?
@@ -615,10 +618,17 @@ impl Volumes {
             let sun = noon?;
             crate::atmosphere::tint(sun, sun)
         };
-        let then = noon.unwrap_or(tint.to_sun);
+        let then = noon.unwrap_or(sky_tint.to_sun);
         let cut_sun = crate::sky_bodies::bodies_cut_sun(crate::sun_live::day_hours());
-        let mut block: ApplyBlock = volumes::apply_block(&w.lens, w.far, w.rect, None, 0, Some(&tint));
-        block.bodies = crate::sky_bodies::rows(&bodies, crate::sky_bodies::SPACE_LIGHT, tint.light, then, &self.paint.wear, cut_sun);
+        let mut block: ApplyBlock = volumes::apply_block(&w.lens, w.far, w.rect, None, 0, Some(&sky_tint));
+        // A body outside `mask` wears nothing here, so draws nothing.
+        let mut wear = self.paint.wear;
+        for (i, w) in wear.iter_mut().enumerate() {
+            if mask >> i & 1 == 0 {
+                *w = None;
+            }
+        }
+        block.bodies = crate::sky_bodies::rows(&bodies, crate::sky_bodies::SPACE_LIGHT, sky_tint.light, then, &wear, cut_sun);
         let bytes = bytemuck::bytes_of(&block);
         let (src, src_at) = stage(bytes);
         let (dst, len) = (self.sky_block.clone(), bytes.len() as u64);
@@ -655,8 +665,10 @@ impl Volumes {
             });
             pass.set_scissor_rect(x0, y0, x1 - x0, y1 - y0);
             pass.set_bind_group(0, &group, &[]);
-            pass.set_pipeline(&tint_pipe);
-            pass.draw(0..3, 0..1);
+            if tint {
+                pass.set_pipeline(&tint_pipe);
+                pass.draw(0..3, 0..1);
+            }
             pass.set_pipeline(&body_pipe);
             pass.draw(0..3, 0..1);
         }))
