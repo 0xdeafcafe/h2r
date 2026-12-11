@@ -305,10 +305,8 @@ fn water_is_a_kind_a_tool_and_a_form_and_its_surface_is_the_top_of_its_bounds() 
     assert_eq!(on_disk(&file).brushes[0].at[2], 1.0);
     app.dispatch(Action::Undo);
     assert_eq!(on_disk(&file).brushes[0].at[2], -0.08);
-    // The menu's Water row is the same as `blockout.mode {on, tool}`.
-    app.blockout.tool = "box".into();
-    app.dispatch(Action::PlaceWater);
-    assert!(app.blockout.on && app.blockout.tool == "water");
+    // The menu's Water row is no longer this tool: it places water on any
+    // level (`water.tool`, api/tests/water_tests.rs).
 }
 
 #[test]

@@ -24,6 +24,7 @@ pub(crate) mod modal;
 pub(crate) mod nav;
 pub(crate) mod placing;
 pub(crate) mod place_tools;
+pub(crate) mod water_tool;
 pub(crate) mod scatter;
 pub(crate) mod launch;
 pub(crate) mod placements;
@@ -633,6 +634,9 @@ impl ViewportView {
         blockout::overlay(ui, app, &drawn_by, origin, size, underlay, by_game);
         // Scatter's area and points, and the selected launcher's arc.
         place_tools::overlay(ui, app, &drawn_by, origin, size, by_game);
+        // The Water tool's outlines and handles, and its look dialog.
+        water_tool::overlay(ui, app, &drawn_by, origin, size, by_game);
+        water_tool::looks_popup(ui, app);
         // The time-of-day bar along the foot and the sun's handle in the sky.
         let (over_day, using_day) = self.daylight.run(ui, app, origin, size, &drawn_by);
         // The editing mode's floating palette: its tools, Done and Esc.
@@ -744,6 +748,11 @@ impl ViewportView {
         if alt_click {
             press.pressed = true;
             self.cycle_next = true;
+        }
+        // The Water tool takes the pointer while it is in hand
+        // (viewport/water_tool.rs).
+        if self.placing_text.is_none() && water_tool::input(ui, app, &pointer, press, hovered && !over_gizmo, size) {
+            return;
         }
         // Block-out mode takes the pointer: its tools place, pick and resize
         // brushes (viewport/blockout.rs).

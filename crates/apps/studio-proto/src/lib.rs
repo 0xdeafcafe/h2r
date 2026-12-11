@@ -702,6 +702,14 @@ pub mod method {
     pub const PLACE_SCATTER: &str = "place.scatter";
     pub const PLACE_LAUNCHER: &str = "place.launcher";
     pub const PLACE_SLIDE: &str = "place.slide";
+    // The Water tool (api/water.rs; docs/apps/studio/water.md).
+    pub const WATER_TOOL: &str = "water.tool";
+    pub const WATER_LIST: &str = "water.list";
+    pub const WATER_ADD: &str = "water.add";
+    pub const WATER_SET: &str = "water.set";
+    pub const WATER_REMOVE: &str = "water.remove";
+    pub const WATER_LOOKS: &str = "water.looks";
+    pub const WATER_APPLY: &str = "water.apply";
 
     pub const MARKERS_LIST: &str = "markers.list";
     pub const MARKERS_RENDER: &str = "markers.render";

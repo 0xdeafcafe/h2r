@@ -185,7 +185,8 @@ fn content_menu(ui: &Ui, app: &mut App, actions: &mut Vec<Action>) {
     use crate::ui::content_rows::Row;
     let picked = controls::rich_menu(ui, "Content", "bar-content", "Scenarios, game setup, the library and imports: content for every scenario", || {
         let no_level = (!app.session.is_open()).then_some("Open a level first: it lists that level's tags");
-        let no_sky = (!app.session.is_open()).then_some("Open a level first: the sky and the water belong to it");
+        let no_sky = (!app.session.is_open()).then_some("Open a level first: its sky belongs to it");
+        let no_water = app.water_off();
         let no_lightmaps = (!app.session.is_open()).then_some("Open a level first: its lightmaps belong to it");
         let no_forge = (!app.session.is_open()).then_some("Open a level first: Forge edits it as a map variant");
         let shown = |surface: Surface| !app.frame.home && app.surface() == surface;
@@ -196,7 +197,7 @@ fn content_menu(ui: &Ui, app: &mut App, actions: &mut Vec<Action>) {
             new_map.row(),
             bar_row("map-tags").off(no_level).row(),
             bar_row("sky").off(no_sky).row(),
-            bar_row("water").off(no_sky).row(),
+            bar_row("water").off(no_water.as_deref()).row(),
             bar_row("lightmaps").off(no_lightmaps).row(),
             MenuRow::group("Game setup"),
             bar_row("rules-script").row(),

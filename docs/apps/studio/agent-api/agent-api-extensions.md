@@ -731,6 +731,21 @@ Each of `add`, `set` and `remove` is one undo step, writes `blockout.yaml` befor
 
 A bad document is `INVALID_PARAMS`, an unpicked `starter/<name>` material or no source is `REFUSED`, no map `NO_DOCUMENT`, a failed build `FAILED`.
 
+### Water
+
+The World's Water tool on any open level ([water.md](../water.md)): the pointer and these calls are the same functions (`app::water`).
+
+| Method | Does |
+|---|---|
+| `water.tool {on?, picker?, look?, select?}` | the tool in hand (`on`) or away, the look dialog open or closed (`picker`), the look new water takes (`look`, and the picked surface's), the picked surface (`select`, `""` for none); answers the state |
+| `water.list {}` | `surfaces` (`{id, rect [x0, y0, x1, y1], height, look}`, world units), `selected`, `looks`, `look`, `package`, `file`, `reload`, `off` (why water cannot be placed now), `can_undo`, `can_redo` |
+| `water.add {rect, height, look?, id?}` | a surface, one undo step; the package's `water` item is written first and the game asked to load the level's world again |
+| `water.set {id, rect?, height?, look?}`, `water.remove {id}` | change or delete a surface, one undo step each |
+| `water.looks {}` | the level's own water looks, then `plain`; `current` is the look new water takes |
+| `water.apply {}` | asks the game to load the world again now |
+
+No level open is `NO_DOCUMENT` with the Water row's words; a rectangle under 0.05 world units a side, a number out of range, a repeated id, or a look or surface the level lacks is `INVALID_PARAMS`; a package that cannot be written is `REFUSED`. The game's side is `water.state` and `water.reload` ([agent-api.md](../../../extensions/agent/agent-api.md), "water").
+
 ### Plan
 
 A block-out's plan, `sources/<map>/plan.yaml`, the Plan bench's draft (a calibrated sketch and marks staged over it, [concepts.md](../concepts.md#flow-1-sketch-to-block-out)), and the proposals the generator makes of either ([blockout.md](../blockout.md#the-first-cut)). Provider `api/plan.rs` (state `app/blockout_plan.rs` and `app/plan_draft.rs`, generator and calibration `plan_gen`); tests `api/tests/plan_tests.rs` and `api/tests/plan_draft_tests.rs`.
