@@ -233,6 +233,8 @@ flowchart TD
   G --> S
 ```
 
+The level backend (`vfs::level_map::LevelMapBackend`) holds an image's skeleton in memory while a handle is open on it, shared by every reader the level gives out (`StoreFile::reader`, the native renderer's stream among them). Past the two images it used last, an image no handle holds is dropped and read again at its next use (`IDLE_IMAGES`), so a scan over every level, the lighting rebuild's, holds no more than that (a Halo 2 campaign level rebuilt for a mix is about 200 MB of skeleton). Test: `level_map_drops_closed_images_past_the_newest_two`.
+
 `workspace::level_sandbox::assemble_sandbox` is `assemble` with the
 sandbox. With the native sandbox (or one with an empty prefix) over a retail
 level that has a skeleton and no Halo 1 entry, it delegates to

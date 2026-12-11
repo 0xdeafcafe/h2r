@@ -520,8 +520,19 @@ fn drive(env: &BakeEnv, converted: &[Converted]) {
                 _ => Outcome::Baked,
             };
             let t = now();
-            if with_run(|r| r.ended(&l.item, outcome, t)).unwrap_or(false) {
+            let failed = matches!(outcome, Outcome::Failed(_));
+            let (map_done, disk_full, clean) = with_run(|r| {
+                let map_done = r.ended(&l.item, outcome, t);
+                let clean = !r.failed.iter().any(|(i, _)| i.map.eq_ignore_ascii_case(&l.item.map));
+                (map_done, r.disk_full, clean)
+            })
+            .unwrap_or_default();
+            if disk_full && failed {
+                logging::warn!(target: "native_world", "lighting rebuild: paused, the disk is full ({} BSP {} goes first again once there is room)", l.item.map, l.item.bsp);
+            } else if map_done && clean {
                 logging::info!(target: "native_world", "lighting rebuild: {} has its new lightmaps", l.item.map);
+            } else if map_done {
+                logging::info!(target: "native_world", "lighting rebuild: {} ended with failed BSPs (tried again at the next launch)", l.item.map);
             }
         }
         if live.is_empty() && with_run(|r| r.finished()).unwrap_or(true) {
@@ -536,7 +547,7 @@ fn drive(env: &BakeEnv, converted: &[Converted]) {
                 }
                 let plan = Handoff { map: item.map.clone(), bsps: vec![item.bsp], difficulty: None };
                 let hooks = rebake_job::Hooks { active: crate::lightmap_state::active, reload: crate::lightmap_state::reload_active };
-                let opts = Opts { share: share.name(), resume: true };
+                let opts = Opts { share: share.name(), resume: true, drop_caches: true };
                 logging::info!(target: "native_world", "lighting rebuild: {} BSP {} at GPU share {} ({} baking)", item.map, item.bsp, share.name(), live.len() + 1);
                 match rebake_job::start_slot(plan, env.clone(), hooks, opts) {
                     Ok(bake) => live.push(Live { item, bake, stopping: false }),
@@ -559,7 +570,13 @@ fn drive(env: &BakeEnv, converted: &[Converted]) {
 /// `lighting.rebuild`'s pause: `true` stops the bake under way (it goes
 /// first again on resume), `false` carries on. Errs with no run.
 pub(crate) fn set_paused(paused: bool) -> Result<(), String> {
-    with_run(|r| r.paused = paused).ok_or_else(|| "no rebuild is running".to_owned())
+    with_run(|r| {
+        r.paused = paused;
+        if !paused {
+            r.disk_full = false;
+        }
+    })
+    .ok_or_else(|| "no rebuild is running".to_owned())
 }
 
 /// `lighting.state`'s `rebuild`: the setting, where the rebuild stands,

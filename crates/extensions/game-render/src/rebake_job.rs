@@ -64,19 +64,22 @@ pub(crate) fn command(env: &BakeEnv, map: &str, bsp: u16, nice: bool, pressure: 
     command_with(env, map, bsp, nice, pressure, Opts::default())
 }
 
-/// How a bake runs: its GPU share and whether it keeps a bundle of the
-/// BSP's state of the same tier (`--resume`). `lighting.rebake` and the
-/// debug menu run at `low` with no resume; the rebuild at launch
-/// (`auto_rebake`) picks the share by the game's phase and resumes.
+/// How a bake runs: its GPU share, whether it keeps a bundle of the BSP's
+/// state of the same tier (`--resume`) and whether it removes the BSP's
+/// transport and receivers caches once baked (`--drop-caches`).
+/// `lighting.rebake` and the debug menu run at `low` with neither; the
+/// rebuild at launch (`auto_rebake`) picks the share by the game's phase,
+/// resumes and drops the caches (a whole disc's are tens of GB).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) struct Opts {
     pub share: &'static str,
     pub resume: bool,
+    pub drop_caches: bool,
 }
 
 impl Default for Opts {
     fn default() -> Self {
-        Opts { share: "low", resume: false }
+        Opts { share: "low", resume: false, drop_caches: false }
     }
 }
 
@@ -89,7 +92,11 @@ pub(crate) fn command_with(env: &BakeEnv, map: &str, bsp: u16, nice: bool, press
     } else {
         Command::new(&env.exe)
     };
-    c.args(env.bake_args_with(map, bsp, opts.share, opts.resume)).stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped());
+    c.args(env.bake_args_with(map, bsp, opts.share, opts.resume));
+    if opts.drop_caches {
+        c.arg("--drop-caches");
+    }
+    c.stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped());
     if let Some(tier) = &env.tier {
         c.env("H2_TIER", tier);
     }

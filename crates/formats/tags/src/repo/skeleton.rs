@@ -469,7 +469,9 @@ pub struct StoreFile {
     map: String,
     len: u64,
     file: String,
-    skeleton: Vec<u8>,
+    /// Shared by every [`StoreFile::reader`]: a level's skeleton is read once
+    /// (a Halo 2 campaign level rebuilt for a mix is about 200 MB of it).
+    skeleton: std::sync::Arc<[u8]>,
     pieces: Vec<Piece>,
     raw_root: PathBuf,
     /// The raw file read last: (piece index, file).
@@ -577,7 +579,7 @@ impl StoreFile {
             map: map.to_owned(),
             len: skel.len,
             file: ext.file,
-            skeleton: skel.bytes,
+            skeleton: skel.bytes.into(),
             pieces,
             raw_root,
             open: None,
