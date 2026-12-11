@@ -376,14 +376,18 @@ fn a_phmo_s_list_reads_as_its_solid_children() {
     assert_eq!(pieces.len(), 2, "the phantom is not a piece");
     // The four-vectors hold x, y, z of four vertices each; the padding past
     // the fifth vertex is dropped.
-    assert_eq!(
-        pieces[0].points,
-        [[0.0, 0.0, 0.0], [1.0, 0.0, 0.0], [1.0, 1.0, 0.0], [0.0, 1.0, 0.0], [0.5, 0.5, 1.0]]
-    );
+    // Its convex radius (0.02) is laid on the hull: the base face's corners
+    // are 0.02 below the vertices' plane, the hull reaches 0.02 past each side.
+    let low = pieces[0].points.iter().map(|p| p[2]).fold(f32::INFINITY, f32::min);
+    assert!((low + 0.02).abs() < 1e-5, "{low}");
+    let left = pieces[0].points.iter().map(|p| p[0]).fold(f32::INFINITY, f32::min);
+    assert!(left < -0.01, "{left}");
+    assert_eq!(super::inflate(&[[0.0; 3]; 3], 0.5), None, "no hull, no inflation");
+    assert_eq!(super::inflate(&[[1.0, 2.0, 3.0]], 0.0), Some(vec![[1.0, 2.0, 3.0]]));
     assert_eq!(pieces[0].material, 0);
     assert_eq!(pieces[1].points, box_points([1.0, 2.0, 3.0], &IDENTITY, [10.0, 0.0, 0.0]));
     assert_eq!(pieces[1].material, -1);
-    assert!(sh.losses.iter().any(|l| l.contains("convex radius") && l.contains("0.0500")), "{:?}", sh.losses);
+    assert!(!sh.losses.iter().any(|l| l.contains("convex radius")), "a box's radius is inside its extents: {:?}", sh.losses);
     assert!(!sh.losses.iter().any(|l| l.contains("phantom")), "a phantom is a volume, not a loss: {:?}", sh.losses);
     // The phantom's child is a volume, not a piece: its box is kept apart,
     // with the type its header names.
@@ -402,8 +406,9 @@ fn a_phmo_s_list_reads_as_its_solid_children() {
     let bsps = &c.regions[0].permutations[0].1;
     assert_eq!(bsps.len(), 2);
     assert!(bsps.iter().all(|(n, _)| *n == 2));
-    // The pyramid: a square base and four sides.
-    assert_eq!(bsps[0].1.surfaces.len(), 5);
+    // The pyramid: a square base and four sides, with bevels where its
+    // convex radius rounds the edges (`physics_shapes::inflate`).
+    assert!(bsps[0].1.surfaces.len() >= 5, "{}", bsps[0].1.surfaces.len());
 }
 
 #[test]

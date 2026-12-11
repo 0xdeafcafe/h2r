@@ -410,7 +410,9 @@ pub fn volume_elements(
         // Object name and node: the world (-1), the frame in world space.
         e.put_u16(0x4, 0xffff).put_u16(0x6, 0xffff);
         let (mut forward, mut up, mut position) = (v.forward, v.up, v.position);
-        if v.object_name >= 0 || v.node >= 0 {
+        // An object name of -1 is no attachment: the volume is in the world
+        // as stored, whatever node it names.
+        if v.object_name >= 0 {
             match frame(v.object_name) {
                 Some(o) => {
                     forward = o.vector(v.forward);

@@ -845,6 +845,11 @@ fn object_record(group: &[u8; 4], h: &Header, hlmt: TagId, mode: TagId) -> Resul
     Ok(r)
 }
 
+/// The end of the path of the physics model of an object with push volumes
+/// and no solid body (a scenery or machine), which a crate on the same
+/// Halo 3 physics model does not share: that one has the solid cells too.
+pub const PUSH_ONLY_SUFFIX: &str = "_push";
+
 /// A static crate's Halo 2 physics model from its converted collision `c`,
 /// the way the Halo 1 import builds a crate's: each region's first
 /// permutation's BSPs cut into solid convex cells
@@ -1244,7 +1249,9 @@ pub fn convert_object_with<R: Read + Seek>(
                 ph,
             )
             .map_err(|e| invalid(format!("{what}: phmo: {e}")))?;
-            Some((TagKey::new(FourCC(*b"phmo"), phmo_key.path), root))
+            // Its own key: a crate built on the same Halo 3 model has the
+            // solid cells too, and one tag has one content.
+            Some((TagKey::new(FourCC(*b"phmo"), format!("{}{PUSH_ONLY_SUFFIX}", phmo_key.path)), root))
         }
         (physics, _, _) => physics,
     };

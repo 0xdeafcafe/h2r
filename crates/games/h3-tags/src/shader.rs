@@ -44,6 +44,8 @@
 //! | `0x3b0` | parallax ([`Parallax`], flag bit 1): the height map's transform (4 `f32`), its key (`u64`), `height_scale` (`f32`), `u32` mode (1 `simple`, 2 `interpolated`) |
 //! | `0x550` | a terrain's environment map ([`TerrainEnv`], extras bit 2): the cube's key (`u64`), `env_tint_color` (3 `f32`), then each layer's `environment_specular_contribution`, `fresnel_curve_steepness` and `specular_tint` (5 `f32` each, 4 layers) |
 //! | `0x5b8` | foliage sway (extras bit 3): `animation_amplitude_horizontal` (`f32`), the wind's amplitude in world units |
+//! | `0x5c0` | the halogram's overlay (extras bit 4, [`Overlay`]): `u32` kind, `overlay_tint` (4 `f32`), `overlay_intensity` (`f32`), then the multiply, overlay and detail maps' keys (3 x `u64`) and transforms (3 x 4 `f32`) |
+//! | `0x620` | the halogram's warp (extras bit 5, [`Warp`]): the map's transform (4 `f32`), its key (`u64`), `warp_amount_x`, `warp_amount_y` (2 `f32`), 8 zero bytes |
 //! | `0x3d0` | the self-illumination colours' functions ([`Halo3Shader::colour_fns`]): 3 x `0x80` bytes, each [`ColourFn`]: `u32` flags (bit 0 present, bit 1 periodic, bit 2 transition, bits 8 to 15 the wave, bits 16 to 23 the colour count, bits 24 to 31 the input), `period`, `frequency`, `phase`, `from`, `to` (5 `f32`), 3 colours of 3 `f32`, `u32` piece count, 3 pieces of 3 `f32` (end, slope, intercept) |
 //!
 //! Everything little-endian.
@@ -53,7 +55,7 @@ use map::FourCC;
 /// The group of a stored Halo 3 shader.
 pub const GROUP: FourCC = FourCC(*b"rmsh");
 /// The root's size.
-pub const ROOT: usize = 0x5c0;
+pub const ROOT: usize = 0x640;
 /// The most layers a material has: a terrain's four materials.
 pub const LAYERS: usize = 4;
 const LAYER: usize = 0x30;
@@ -97,6 +99,10 @@ const COLOUR_FN_SIZE: usize = 0x80;
 const TERRAIN_ENV: usize = 0x550;
 /// A foliage material's `animation_amplitude_horizontal` (extras bit 3).
 const SWAY: usize = 0x5b8;
+/// A halogram's overlay (extras bit 4).
+const OVERLAY: usize = 0x5c0;
+/// A halogram's warp (extras bit 5).
+const WARP: usize = 0x620;
 
 /// The atmosphere a material draws under, as Halo 3's vertex stage takes
 /// it: `v_atmosphere_constant_0..5` (`c233`..`c238`) then
@@ -368,6 +374,11 @@ pub enum Glow {
     /// (base times detail times `albedo_color`) times `self_illum_color`
     /// and `self_illum_intensity`; it reads no map of its own.
     FromDiffuse = 6,
+    /// `self_illumination=scope_blur`: `maps[0]` is read by four taps half
+    /// a texel off its centre, their mean red weighs `color` and their
+    /// mean green times one minus that red weighs `colors[0]`
+    /// (`self_illum_heat_color`): a scope's heat-haze readout.
+    ScopeBlur = 7,
 }
 
 impl Glow {
@@ -380,6 +391,7 @@ impl Glow {
             4 => Some(Glow::MapAlpha),
             5 => Some(Glow::Meter),
             6 => Some(Glow::FromDiffuse),
+            7 => Some(Glow::ScopeBlur),
             _ => None,
         }
     }
@@ -454,6 +466,71 @@ pub struct EdgeFade {
 impl Default for EdgeFade {
     fn default() -> Self {
         Self { edge_tint: [0.0; 3], center_tint: [1.0; 3], power: 1.0 }
+    }
+}
+
+/// A halogram's `overlay` option: a colour added to the glow
+/// (docs/games/h3/materials.md, "The halogram's options").
+#[derive(Clone, Debug, PartialEq)]
+pub struct Overlay {
+    /// `additive_detail` adds `overlay_map` times `overlay_detail_map`
+    /// times the detail multiplier, tinted; `multiply_and_additive_detail`
+    /// also multiplies the glow by `overlay_multiply_map`.
+    pub kind: OverlayKind,
+    /// `overlay_tint` and `overlay_intensity`.
+    pub tint: [f32; 4],
+    pub intensity: f32,
+    /// The keys of `overlay_multiply_map`, `overlay_map` and
+    /// `overlay_detail_map` ([`map_key`]).
+    pub maps: [Option<u64>; 3],
+    /// Their transforms: scale x, y, offset x, y.
+    pub transforms: [[f32; 4]; 3],
+}
+
+impl Default for Overlay {
+    fn default() -> Self {
+        Self { kind: OverlayKind::AdditiveDetail, tint: [1.0; 4], intensity: 1.0, maps: [None; 3], transforms: [[1.0, 1.0, 0.0, 0.0]; 3] }
+    }
+}
+
+/// A halogram's `warp=from_texture`: the self-illumination's texture
+/// coordinates move by the warp map's red and green times the two amounts
+/// before the map's transform (docs/games/h3/materials.md, "The halogram's
+/// options").
+#[derive(Clone, Debug, PartialEq)]
+pub struct Warp {
+    /// The `warp_map`'s key ([`map_key`]) and transform.
+    pub map: Option<u64>,
+    pub transform: [f32; 4],
+    /// `warp_amount_x` and `warp_amount_y`.
+    pub amount: [f32; 2],
+}
+
+impl Default for Warp {
+    fn default() -> Self {
+        Self { map: None, transform: [1.0, 1.0, 0.0, 0.0], amount: [0.0; 2] }
+    }
+}
+
+/// A halogram's `overlay` option.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+pub enum OverlayKind {
+    #[default]
+    AdditiveDetail = 1,
+    MultiplyAndAdditiveDetail = 2,
+    /// `overlay=multiply`: the glow times `overlay_map` (the second of
+    /// [`Overlay::maps`]) times the tint and intensity.
+    Multiply = 3,
+}
+
+impl OverlayKind {
+    pub fn from_raw(v: u32) -> Option<Self> {
+        match v {
+            1 => Some(Self::AdditiveDetail),
+            2 => Some(Self::MultiplyAndAdditiveDetail),
+            3 => Some(Self::Multiply),
+            _ => None,
+        }
     }
 }
 
@@ -725,6 +802,10 @@ pub struct Halo3Shader {
     /// `colors[0]` and `colors[1]` of [`SelfIllum`], in that order; `None`
     /// holds the colour still.
     pub colour_fns: [Option<ColourFn>; 3],
+    /// The halogram's `overlay`.
+    pub overlay: Option<Overlay>,
+    /// The halogram's `warp=from_texture`.
+    pub warp: Option<Warp>,
 }
 
 impl Default for Halo3Shader {
@@ -758,6 +839,8 @@ impl Default for Halo3Shader {
             env: None,
             sway: None,
             colour_fns: [None; 3],
+            overlay: None,
+            warp: None,
         }
     }
 }
@@ -859,6 +942,22 @@ impl Halo3Shader {
             }),
             sway: (extras & 8 != 0).then(|| f32_at(b, SWAY)),
             colour_fns: std::array::from_fn(|k| ColourFn::get(&b[COLOUR_FNS + COLOUR_FN_SIZE * k..COLOUR_FNS + COLOUR_FN_SIZE * (k + 1)])),
+            overlay: if extras & 16 != 0 {
+                Some(Overlay {
+                    kind: OverlayKind::from_raw(u32::from_le_bytes(b[OVERLAY..OVERLAY + 4].try_into().ok()?))?,
+                    tint: vec4_at(b, OVERLAY + 4),
+                    intensity: f32_at(b, OVERLAY + 0x14),
+                    maps: std::array::from_fn(|k| key_at(b, OVERLAY + 0x18 + 8 * k)),
+                    transforms: std::array::from_fn(|k| vec4_at(b, OVERLAY + 0x30 + 16 * k)),
+                })
+            } else {
+                None
+            },
+            warp: (extras & 32 != 0).then(|| Warp {
+                transform: vec4_at(b, WARP),
+                map: key_at(b, WARP + 0x10),
+                amount: [f32_at(b, WARP + 0x18), f32_at(b, WARP + 0x1c)],
+            }),
         })
     }
 
@@ -1006,6 +1105,25 @@ impl Halo3Shader {
             extras |= 8;
             b[SWAY..SWAY + 4].copy_from_slice(&a.to_le_bytes());
         }
+        if let Some(o) = &self.overlay {
+            extras |= 16;
+            b[OVERLAY..OVERLAY + 4].copy_from_slice(&(o.kind as u32).to_le_bytes());
+            put(&mut b, OVERLAY + 4, o.tint);
+            b[OVERLAY + 0x14..OVERLAY + 0x18].copy_from_slice(&o.intensity.to_le_bytes());
+            for (k, m) in o.maps.iter().enumerate() {
+                b[OVERLAY + 0x18 + 8 * k..OVERLAY + 0x20 + 8 * k].copy_from_slice(&m.unwrap_or(0).to_le_bytes());
+            }
+            for (k, t) in o.transforms.iter().enumerate() {
+                put(&mut b, OVERLAY + 0x30 + 16 * k, *t);
+            }
+        }
+        if let Some(w) = &self.warp {
+            extras |= 32;
+            put(&mut b, WARP, w.transform);
+            b[WARP + 0x10..WARP + 0x18].copy_from_slice(&w.map.unwrap_or(0).to_le_bytes());
+            b[WARP + 0x18..WARP + 0x1c].copy_from_slice(&w.amount[0].to_le_bytes());
+            b[WARP + 0x1c..WARP + 0x20].copy_from_slice(&w.amount[1].to_le_bytes());
+        }
         b[EXTRAS..EXTRAS + 4].copy_from_slice(&extras.to_le_bytes());
         for (k, f) in self.colour_fns.iter().enumerate() {
             if let Some(f) = f {
@@ -1030,6 +1148,8 @@ impl Halo3Shader {
             .chain(self.detail_bump.and_then(|d| d.map))
             .chain(self.parallax.and_then(|p| p.map))
             .chain(self.env.and_then(|e| e.map))
+            .chain(self.overlay.iter().flat_map(|o| o.maps.into_iter().flatten()))
+            .chain(self.warp.as_ref().and_then(|w| w.map))
     }
 }
 
@@ -1167,13 +1287,13 @@ mod tests {
         let back = Halo3Shader::parse(&plasma.to_bytes()).unwrap();
         assert_eq!(back, plasma);
         assert_eq!(back.map_keys().collect::<Vec<_>>(), [40, 41, 42, 51, 52]);
-        for (glow, raw) in [(Glow::Map, 0), (Glow::Plasma, 1), (Glow::ThreeChannel, 2), (Glow::Multilayer, 3), (Glow::MapAlpha, 4), (Glow::Meter, 5), (Glow::FromDiffuse, 6)] {
+        for (glow, raw) in [(Glow::Map, 0), (Glow::Plasma, 1), (Glow::ThreeChannel, 2), (Glow::Multilayer, 3), (Glow::MapAlpha, 4), (Glow::Meter, 5), (Glow::FromDiffuse, 6), (Glow::ScopeBlur, 7)] {
             assert_eq!(Glow::from_raw(raw), Some(glow));
             let s = Halo3Shader { self_illum: Some(SelfIllum { glow, ..Default::default() }), ..Default::default() };
             assert_eq!(Halo3Shader::parse(&s.to_bytes()).unwrap().self_illum.unwrap().glow, glow);
         }
-        assert_eq!(Glow::from_raw(7), None);
-        // A glow outside the seven is refused.
+        assert_eq!(Glow::from_raw(8), None);
+        // A glow outside the eight is refused.
         let mut bad = plasma.to_bytes();
         bad[GLOW] = 9;
         assert_eq!(Halo3Shader::parse(&bad), None);
@@ -1441,5 +1561,35 @@ mod tests {
         // Two pieces: flat to 0.5, then rising (ghost_metal's occupied_boost).
         let two = ColourFn { pieces: [[0.5, 0.0, 0.0], [f32::MAX, 2.0, -1.0], [0.0; 3]], piece_count: 2, ..f };
         assert_eq!((two.piece_at(0.25), two.piece_at(0.75), two.piece_at(1.0)), (0.0, 0.5, 1.0));
+    }
+
+    #[test]
+    fn a_halograms_overlay_reads_back() {
+        let s = Halo3Shader {
+            family: Family::Halogram,
+            self_illum: Some(SelfIllum { glow: Glow::ScopeBlur, maps: [Some(5), None], colors: [[0.1, 1.0, 0.1, 1.0]; 2], ..Default::default() }),
+            overlay: Some(Overlay {
+                kind: OverlayKind::MultiplyAndAdditiveDetail,
+                tint: [0.5, 0.25, 1.0, 1.0],
+                intensity: 2.0,
+                maps: [Some(61), Some(62), None],
+                transforms: [[1.0, 2.0, 3.0, 4.0], [5.0, 6.0, 7.0, 8.0], [1.0, 1.0, 0.0, 0.0]],
+            }),
+            ..Default::default()
+        };
+        let b = s.to_bytes();
+        assert_eq!(b.len(), ROOT);
+        let back = Halo3Shader::parse(&b).unwrap();
+        assert_eq!(back, s);
+        assert_eq!(back.map_keys().collect::<Vec<_>>(), [5, 61, 62]);
+        assert_eq!(Halo3Shader::parse(&Halo3Shader::default().to_bytes()).unwrap().overlay, None);
+        let warped = Halo3Shader { warp: Some(Warp { map: Some(70), transform: [5.0, 8.0, 0.0, 0.0], amount: [0.25, -0.5] }), ..s.clone() };
+        let back = Halo3Shader::parse(&warped.to_bytes()).unwrap();
+        assert_eq!(back, warped);
+        assert_eq!(back.map_keys().collect::<Vec<_>>(), [5, 61, 62, 70]);
+        let mut bad = b;
+        bad[OVERLAY..OVERLAY + 4].copy_from_slice(&9u32.to_le_bytes());
+        assert_eq!(Halo3Shader::parse(&bad), None, "an unknown overlay kind");
+        assert_eq!(OverlayKind::from_raw(3), Some(OverlayKind::Multiply));
     }
 }

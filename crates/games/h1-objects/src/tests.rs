@@ -3712,6 +3712,39 @@ fn projectile_gravity_scales_are_halo1s() {
     }
 }
 
+/// `object_new` (`0xb81e1` to `0xb8227`) gives an object a health fraction
+/// of 1.0 only when its model's damage info holds a maximum body vitality
+/// above zero, and Halo 2's AI behaviour `0x1bc2a0` (`0x1bc3c9`) takes the
+/// riders out of a driverless, actorless vehicle whose fraction is under
+/// 0.1. A rebuilt vehicle's model (b30's Pelicans, loaded with marines by
+/// `vehicle_load_magic`) carries one damage info with such a vitality that
+/// damage cannot kill, and it survives the tag's build.
+#[test]
+fn a_rebuilt_vehicle_model_reads_whole_to_halo_2() {
+    use tags::defs::{self, Defs, Val};
+    let hd = Defs::builtin().group(map::FourCC(*b"hlmt")).unwrap();
+    let mut r = defs::default_record(hd);
+    assert!(
+        !matches!(r.at("new_damage_info"), Some(Val::Block(rows)) if !rows.is_empty()),
+        "a default model holds no damage info, which Halo 2 reads as a body of 0.0"
+    );
+    crate::rebuild::model_undamaged(&mut r).unwrap();
+    let block = defs::to_built(hd, &r, &mut |_| None).unwrap();
+    let back = defs::from_built(hd, &block).unwrap();
+    assert!(matches!(
+        back.at("new_damage_info[0].maximum_vitality"),
+        Some(Val::Float(v)) if *v == crate::rebuild::UNDAMAGED_VITALITY && *v > 0.1
+    ));
+    assert!(matches!(
+        back.at("new_damage_info[0].flags"),
+        Some(Val::Flags(f)) if f & crate::rebuild::CANNOT_DIE_FROM_DAMAGE != 0
+    ));
+    assert!(matches!(
+        back.at("new_damage_info[0].maximum_shield_vitality"),
+        Some(Val::Float(v)) if *v == 0.0
+    ));
+}
+
 /// A Halo 1 vehicle moves by Halo 1's physics (its `h1mv` entry), so a
 /// counterpart gives its seats and nothing of its drive: every drive field
 /// stays the definition's default, it holds no friction or hover points
