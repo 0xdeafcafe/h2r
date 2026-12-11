@@ -71,8 +71,8 @@ Several collections can hold one tag when their entry's variant differs (the war
 |---|---|---|
 | `weapon.mauler`, `.spiker`, `.gravity.hammer`, `.spartan.laser` | `excavator`, `spike_rifle`, `gravity_hammer`, `spartan_laser` | shotgun, plasma rifle, energy sword, rocket launcher |
 | `equipment.grenade.spike`, `.firebomb` | `claymore_grenade`, `firebomb_grenade` | plasma grenade |
-| `equipment.custom.powerup` | `powerup_yellow` | overshield |
-| `equipment.bubble.shield`, `.trip.mine`, `.power.drain`, `.instant.cover`, `.grav.lift`, `.flare`, `.jammer`, `.regenerator` | `objects\equipment\*_equipment` | `none`: not placed |
+| `equipment.custom.powerup` | `powerup_yellow` | overshield (converted with kind 9, [equipment.md](equipment.md)) |
+| `equipment.bubble.shield`, `.trip.mine`, `.power.drain`, `.instant.cover`, `.grav.lift`, `.flare`, `.jammer`, `.regenerator` | `objects\equipment\*_equipment` | `none`: a `halo2` or `halo1` build drops the placement; the level names the one-entry collection the import wrote (`halo3\multiplayer\equipment\<leaf>`, [equipment.md](equipment.md)) and a `halo3` build places it |
 | `vehicle.turret.defender` | Snowbound's `cov_defender` | alias: `vehicle.turret.shade` |
 
 ### Characters

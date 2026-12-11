@@ -525,6 +525,7 @@ fn a_section_with_grenade_states_out_of_order_or_a_bad_state_is_refused() {
             g.write(&mut w);
         }
         w.u32(0);
+        w.u32(0);
         w.finish()
     };
     assert!(s.decode(crate::store::VERSION, &body(&[held_two(4), held_two(5)])).is_ok());

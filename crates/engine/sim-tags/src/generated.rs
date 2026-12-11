@@ -740,10 +740,46 @@ pub struct Eqip {
     pub water_center_of_mass: [f32; 3],
     /// `+0x178`
     pub water_mass: f32,
+    /// `+0x17c`
+    pub h3_equipment_kind: i16,
+    /// `+0x17e`
+    pub h3_charges: i16,
+    /// `+0x180`
+    pub h3_duration: f32,
+    /// `+0x184`
+    pub h3_danger_radius: f32,
+    /// `+0x188`
+    pub h3_minimum_deployment_distance: f32,
+    /// `+0x18c`
+    pub h3_awareness_time: f32,
+    /// `+0x190`
+    pub h3_arm_time: f32,
+    /// `+0x194`
+    pub h3_self_destruct_time: f32,
+    /// `+0x198`
+    pub h3_trigger_time: f32,
+    /// `+0x19c`
+    pub h3_trigger_velocity: f32,
+    /// `+0x1a0`
+    pub h3_noise_radius: f32,
+    /// `+0x1a4`
+    pub h3_flash_radius: f32,
+    /// `+0x1a8`
+    pub h3_shield_recharge_delay_scale: f32,
+    /// `+0x1ac`
+    pub h3_shield_recharge_rate_scale: f32,
+    /// `+0x1b0`
+    pub h3_shield_ceiling_scale: f32,
+    /// `+0x1b4`
+    pub h3_spawn_radius: f32,
+    /// `+0x1b8`
+    pub h3_spawn_velocity: f32,
+    /// `+0x1bc`
+    pub h3_equipment_flags: u32,
 }
 
 impl Decode for Eqip {
-    const SIZE: u32 = 0x17c;
+    const SIZE: u32 = 0x1c0;
 
     #[allow(unused_variables)]
     fn decode(r: &dyn TagBytes, at: u32) -> Result<Self, Fault> {
@@ -762,6 +798,24 @@ impl Decode for Eqip {
             water_box_max: std::array::from_fn(|k| f32_at(&b, 0x160 + 4 * k)),
             water_center_of_mass: std::array::from_fn(|k| f32_at(&b, 0x16c + 4 * k)),
             water_mass: f32_at(&b, 0x178),
+            h3_equipment_kind: i16_at(&b, 0x17c),
+            h3_charges: i16_at(&b, 0x17e),
+            h3_duration: f32_at(&b, 0x180),
+            h3_danger_radius: f32_at(&b, 0x184),
+            h3_minimum_deployment_distance: f32_at(&b, 0x188),
+            h3_awareness_time: f32_at(&b, 0x18c),
+            h3_arm_time: f32_at(&b, 0x190),
+            h3_self_destruct_time: f32_at(&b, 0x194),
+            h3_trigger_time: f32_at(&b, 0x198),
+            h3_trigger_velocity: f32_at(&b, 0x19c),
+            h3_noise_radius: f32_at(&b, 0x1a0),
+            h3_flash_radius: f32_at(&b, 0x1a4),
+            h3_shield_recharge_delay_scale: f32_at(&b, 0x1a8),
+            h3_shield_recharge_rate_scale: f32_at(&b, 0x1ac),
+            h3_shield_ceiling_scale: f32_at(&b, 0x1b0),
+            h3_spawn_radius: f32_at(&b, 0x1b4),
+            h3_spawn_velocity: f32_at(&b, 0x1b8),
+            h3_equipment_flags: u32_at(&b, 0x1bc),
         })
     }
 }

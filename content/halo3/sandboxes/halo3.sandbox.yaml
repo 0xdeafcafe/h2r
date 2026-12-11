@@ -116,8 +116,10 @@ roles:
   equipment.grav.lift:       { group: eqip, path: 'halo3\objects\equipment\gravlift_equipment\gravlift_equipment' }
   equipment.flare:           { group: eqip, path: 'halo3\objects\equipment\superflare_equipment\superflare_equipment' }
   # The radar jammer (Narrows, Last Resort) and the regenerator (Cyberdyne,
-  # Sandtrap, Valhalla, Isolation): deployable equipment like the rest, no
-  # Halo 2 kind to convert over, so not converted and `none` under halo2 and halo1.
+  # Sandtrap, Valhalla, Isolation): deployable equipment like the rest. The
+  # deployables convert as Halo 3's own kind (`h3_sim::equipment`,
+  # docs/games/h3/equipment.md); Halo 2 and Halo 1 have no equipment a unit
+  # uses, so their rows are `none` and a halo2 or halo1 build drops the placement.
   equipment.jammer:          { group: eqip, path: 'halo3\objects\equipment\jammer_equipment\jammer_equipment' }
   equipment.regenerator:     { group: eqip, path: 'halo3\objects\equipment\regenerator_equipment\regenerator_equipment' }
   # Roles Halo 2 and Halo 1 have and Halo 3 has no item for: dropped.

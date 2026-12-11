@@ -242,6 +242,12 @@ impl Rows {
             .ok_or_else(|| format!("no row of {} names this tag", self.halo3.file))
     }
 
+    /// The deployable kind of the item's role ([`arsenal::Deployable`]), for
+    /// the equipment a unit deploys; `None` for any other item.
+    pub fn deployable(&self, o: &Object) -> Option<arsenal::Deployable> {
+        self.role_of(o).ok().and_then(arsenal::Deployable::of_role).filter(|d| d.deployed())
+    }
+
     /// The Halo 2 tag an item placement places: what the conversion names.
     pub fn halo2(&self, o: &Object) -> Result<TagKey, String> {
         Self::row(&self.halo2, self.role_of(o)?)
@@ -324,7 +330,10 @@ impl Collections {
         let mut keys: Vec<TagKey> = src
             .keys()
             .into_iter()
-            .filter(|k| matches!(&k.group.0, b"itmc" | b"vehc") && k.path.starts_with(COLLECTIONS))
+            .filter(|k| {
+                matches!(&k.group.0, b"itmc" | b"vehc")
+                    && (k.path.starts_with(COLLECTIONS) || k.path.starts_with(&format!("{}{COLLECTIONS}", Game::Halo3.prefix())))
+            })
             .collect();
         keys.sort();
         for key in keys {
@@ -771,7 +780,15 @@ fn convert_and_enter<R: Read + Seek>(
     }
 
     let collections = Collections::read(store.repo())?;
-    let items = |o: &Object| collections.of(&rows.halo2(o)?, rows.halo2_variant(o));
+    // A deployable has no Halo 2 tag to name: its placement names the collection the item step wrote
+    // for it, which a `halo2` build drops and a `halo3` build places.
+    let items = |o: &Object| match rows.halo2(o) {
+        Ok(h2) => collections.of(&h2, rows.halo2_variant(o)),
+        Err(why) => match rows.deployable(o) {
+            Some(_) => collections.of(&o.key(Game::Halo3.prefix()), None),
+            None => Err(why),
+        },
+    };
     let placed = |o: &Object| {
         objects.placed.get(o).cloned().unwrap_or_else(|| Err("the object step did not reach it".into()))
     };
@@ -932,9 +949,10 @@ pub fn items_key(scenario: &str) -> TagKey {
 }
 
 /// What a Halo 3 sandbox row converts as: a weapon, a grenade of Halo 2's
-/// type by its role, or a red or blue powerup; `None` for equipment Halo 2
-/// has no kind for (Halo 3's spike and firebomb grenades, the custom
-/// powerup, the deployable equipment).
+/// type by its role, a red or blue powerup, or Halo 3's own equipment (the
+/// deployables, the custom powerup; [`arsenal::Deployable`]); `None` for
+/// equipment with no conversion (Halo 3's spike and firebomb grenades, which
+/// the globals' table converts).
 pub fn item_kind(group: FourCC, role: &str) -> Option<arsenal::ItemKind> {
     use arsenal::{EquipmentKind, ItemKind};
     match (&group.0, role) {
@@ -942,6 +960,8 @@ pub fn item_kind(group: FourCC, role: &str) -> Option<arsenal::ItemKind> {
         (b"eqip", "equipment.grenade.frag") => Some(ItemKind::Equipment(EquipmentKind::Grenade(0))),
         (b"eqip", "equipment.grenade.plasma") => Some(ItemKind::Equipment(EquipmentKind::Grenade(1))),
         (b"eqip", "equipment.over.shield" | "equipment.camouflage") => Some(ItemKind::Equipment(EquipmentKind::Powerup)),
+        // The deployables and the custom powerup: Halo 3's own equipment, run by `h3_sim::equipment`.
+        (b"eqip", role) => arsenal::Deployable::of_role(role).map(|d| ItemKind::Equipment(EquipmentKind::Deployable(d))),
         _ => None,
     }
 }

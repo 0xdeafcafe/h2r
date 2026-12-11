@@ -55,6 +55,126 @@ pub enum EquipmentKind {
     Grenade(i16),
     /// A red or blue powerup, read from the tag.
     Powerup,
+    /// Halo 3 equipment Halo 2 has no type for, by the sandbox role: the
+    /// deployables and the custom powerup ([`Deployable`]).
+    Deployable(Deployable),
+}
+
+/// The Halo 3 equipment kinds with no Halo 2 type, which `h3_sim::equipment`
+/// runs (docs/games/h3/equipment.md). The code is the `h3_equipment_kind`
+/// the converter writes into the `eqip`'s extension.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Deployable {
+    BubbleShield,
+    PowerDrain,
+    Regenerator,
+    TripMine,
+    GravLift,
+    Flare,
+    Jammer,
+    InstantCover,
+    /// The variant's custom powerup: picked up, not deployed.
+    CustomPowerup,
+}
+
+impl Deployable {
+    /// The kind of sandbox role `role` (`equipment.trip.mine`), if it is one.
+    pub fn of_role(role: &str) -> Option<Deployable> {
+        Some(match role {
+            "equipment.bubble.shield" => Deployable::BubbleShield,
+            "equipment.power.drain" => Deployable::PowerDrain,
+            "equipment.regenerator" => Deployable::Regenerator,
+            "equipment.trip.mine" => Deployable::TripMine,
+            "equipment.grav.lift" => Deployable::GravLift,
+            "equipment.flare" => Deployable::Flare,
+            "equipment.jammer" => Deployable::Jammer,
+            "equipment.instant.cover" => Deployable::InstantCover,
+            "equipment.custom.powerup" => Deployable::CustomPowerup,
+            _ => return None,
+        })
+    }
+
+    /// The code in `h3_equipment_kind` (`h3_sim::equipment::Kind`).
+    pub fn code(self) -> i64 {
+        match self {
+            Deployable::BubbleShield => 1,
+            Deployable::PowerDrain => 2,
+            Deployable::Regenerator => 3,
+            Deployable::TripMine => 4,
+            Deployable::GravLift => 5,
+            Deployable::Flare => 6,
+            Deployable::Jammer => 7,
+            Deployable::InstantCover => 8,
+            Deployable::CustomPowerup => 9,
+        }
+    }
+
+    /// Whether a unit deploys it (the custom powerup is picked up).
+    pub fn deployed(self) -> bool {
+        self != Deployable::CustomPowerup
+    }
+}
+
+/// What the custom powerup grants in Halo 2: the over shield (type 2,
+/// [`powerup`]'s red) for the red powerup's time. Halo 3 keeps the powerup's
+/// traits in the game variant, which the converter does not read.
+pub const CUSTOM_POWERUP: (i16, f32) = (2, 60.0);
+
+/// The one-entry collection (`itmc`) a deployable's placements name, where
+/// Halo 2 has no collection to name: `<prefix>multiplayer\equipment\<leaf>`.
+pub fn collection_key(prefix: &str, item: &TagKey) -> TagKey {
+    let leaf = item.path.rsplit('\\').next().unwrap_or(&item.path);
+    TagKey::new(FourCC(*b"itmc"), format!("{prefix}multiplayer\\equipment\\{leaf}"))
+}
+
+/// The first element of block `name` of `s`, `None` for an empty block.
+fn first<'a>(s: &'a Struct, name: &str) -> Result<Option<&'a Struct>> {
+    Ok(elements(s, name)?.first())
+}
+
+/// Halo 3 float `name` of the element `e`, 0 for no element.
+fn element_float(e: Option<&Struct>, name: &str) -> Result<f32> {
+    e.map_or(Ok(0.0), |e| float(e, name))
+}
+
+/// Writes the equipment extension of a deployable's `eqip` (the `h3_*`
+/// fields past the retail root): the kind, and the tag's numbers the step
+/// reads (`h3_sim::equipment::params`).
+pub fn deployable_extension(r: &mut Record, s: &Struct, kind: Deployable) -> Result<()> {
+    put(r, "h3_equipment_kind", Num::Int(kind.code()))?;
+    put(r, "h3_charges", num(s, "charges")?)?;
+    for (h2, h3) in [
+        ("h3_duration", "duration"),
+        ("h3_danger_radius", "danger_radius"),
+        ("h3_minimum_deployment_distance", "minimum_deployment_distance"),
+        ("h3_awareness_time", "awareness_time"),
+    ] {
+        put(r, h2, num(s, h3)?)?;
+    }
+    put(r, "h3_equipment_flags", num(s, "equipment_flags")?)?;
+    let mine = first(s, "proximity_mine")?;
+    for (h2, h3) in [
+        ("h3_arm_time", "arm_time"),
+        ("h3_self_destruct_time", "self_destruct_time"),
+        ("h3_trigger_time", "trigger_time"),
+        ("h3_trigger_velocity", "trigger_velocity"),
+    ] {
+        put(r, h2, Num::Float(element_float(mine, h3)?))?;
+    }
+    let noise = first(s, "motion_tracker_noise")?;
+    put(r, "h3_noise_radius", Num::Float(element_float(noise, "noise_radius")?))?;
+    put(r, "h3_flash_radius", Num::Float(element_float(noise, "flash_radius")?))?;
+    let shield = first(s, "super_shield")?;
+    for (h2, h3) in [
+        ("h3_shield_recharge_delay_scale", "shield_recharge_delay_scale"),
+        ("h3_shield_recharge_rate_scale", "shield_recharge_rate_scale"),
+        ("h3_shield_ceiling_scale", "shield_ceiling_scale"),
+    ] {
+        put(r, h2, Num::Float(element_float(shield, h3)?))?;
+    }
+    let spawner = first(s, "spawner")?;
+    put(r, "h3_spawn_radius", Num::Float(element_float(spawner, "spawn_radius")?))?;
+    put(r, "h3_spawn_velocity", Num::Float(element_float(spawner, "spawn_velocity")?))
 }
 
 /// Halo 2 `eqip +0x12c` powerup type of a grenade (V: retail Halo 2's
@@ -1692,6 +1812,21 @@ impl<R: Read + Seek> Cx<'_, '_, R> {
         Ok(key)
     }
 
+    /// The one-entry collection `at` that holds the equipment `item`: what a
+    /// level's placement of a deployable names (docs/games/h3/scenario.md).
+    fn collection(&mut self, at: &TagKey, item: &TagKey) -> Result<()> {
+        let d = def(b"itmc");
+        let mut r = defs::default_record(d);
+        let mut refs = Refs::new();
+        let mut e = defs::default_record(child(d, "entries"));
+        set(&mut e, "weight", Val::Float(1.0))?;
+        set(&mut e, "object", Val::tag(FourCC(*b"eqip"), refs.id(item)))?;
+        set(&mut r, "entries", Val::Block(vec![e]))?;
+        let root = built(d, &r)?;
+        self.push(Out { key: at.clone(), root, raw: Vec::new(), refs });
+        Ok(())
+    }
+
     /// The equipment `id` as `kind`.
     fn equipment(&mut self, id: H3Id, kind: EquipmentKind) -> Result<TagKey> {
         let key = self.key(id)?;
@@ -1715,6 +1850,9 @@ impl<R: Read + Seek> Cx<'_, '_, R> {
                     .ok_or_else(|| Error::Unsupported(format!("{what}: powerup flavour {flavor} has no Halo 2 powerup type")))?;
                 (t, 0, secs)
             }
+            EquipmentKind::Deployable(Deployable::CustomPowerup) => (CUSTOM_POWERUP.0, 0, CUSTOM_POWERUP.1),
+            // No Halo 2 pickup: the extension's kind says what it is.
+            EquipmentKind::Deployable(_) => (0, 0, 0.0),
         };
         let d = def(b"eqip");
         let mut r = defs::default_record(d);
@@ -1731,8 +1869,36 @@ impl<R: Read + Seek> Cx<'_, '_, R> {
         self.left_out(&key, s, &["pickup_sound", "collision_sound"], "sounds not converted (next step)");
         self.left_out(&key, s, &["activation_effect", "active_effect", "deactivation_effect", "detonating_effect", "detonation_effect"], "effects not converted (next step)");
         self.item_water(&mut r, &key, id, s, &what)?;
+        let mut collection = None;
+        if let EquipmentKind::Deployable(kind) = kind {
+            deployable_extension(&mut r, s, kind)?;
+            if kind.deployed() {
+                // Its blast is the tag's detonation damage, a mine's own explosion when the tag
+                // names none.
+                let mine = first(s, "proximity_mine")?;
+                let own = reference(s, "detonation_damage_effect", "jpt!").ok().flatten().is_some();
+                let v = match mine {
+                    Some(m) if !own => self.damage_slot(&mut refs, &key, m, "explosion_damage_effect")?,
+                    _ => self.damage_slot(&mut refs, &key, s, "detonation_damage_effect")?,
+                };
+                set(&mut r, "item.detonation_damage_effect", v)?;
+                self.loss(
+                    &key,
+                    format!(
+                        "{what}: the deployed item's phantom volumes, spawned object and effects are not converted; the equipment step's reach and rates stand in ({})",
+                        "docs/games/h3/equipment.md"
+                    ),
+                );
+                collection = Some(collection_key(self.prefix, &key));
+            } else {
+                self.loss(&key, format!("{what}: the variant's custom powerup traits are not read: it grants Halo 2's over shield for {} seconds", CUSTOM_POWERUP.1));
+            }
+        }
         let root = built(d, &r)?;
         self.push(Out { key: key.clone(), root, raw: Vec::new(), refs });
+        if let Some(at) = collection {
+            self.collection(&at, &key)?;
+        }
         Ok(key)
     }
 }

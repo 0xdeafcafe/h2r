@@ -568,6 +568,70 @@ fn disc_guardian_s_rifles_and_magnum_convert_with_halo_3_tuning() {
     }
 }
 
+/// A deployable `eqip` keeps its kind and the tag's numbers in the
+/// extension past the retail root: the duration, charges and radius, the
+/// mine's times, and the flags; a block the tag leaves empty reads as zeros.
+#[test]
+fn a_deployable_eqip_carries_its_kind_and_numbers_in_the_extension() {
+    let eqip = h3_group("eqip");
+    let mut mem = Mem::default();
+    let mut root = Bytes::new(&eqip.root);
+    root.u32("charges", 2)
+        .f32s("duration", &[12.0])
+        .f32s("danger_radius", &[1.5])
+        .u32("equipment_flags", 5)
+        .block("proximity_mine", 1, 0x100);
+    let mut mine = Bytes::new(h3_child(&eqip.root, "proximity_mine"));
+    mine.f32s("arm_time", &[2.0]).f32s("self_destruct_time", &[30.0]).f32s("trigger_time", &[0.5]).f32s("trigger_velocity", &[1.0]);
+    mem.0.insert(0x100, mine.b);
+    let s = read("eqip", &mut mem, root.b);
+    let mut r = defs::default_record(h2(b"eqip"));
+    deployable_extension(&mut r, &s, Deployable::TripMine).unwrap();
+    assert_eq!(r.at("h3_equipment_kind"), Some(&Val::Int(4)));
+    assert_eq!(r.at("h3_charges"), Some(&Val::Int(2)));
+    for (name, want) in [
+        ("h3_duration", 12.0),
+        ("h3_danger_radius", 1.5),
+        ("h3_arm_time", 2.0),
+        ("h3_self_destruct_time", 30.0),
+        ("h3_trigger_time", 0.5),
+        ("h3_trigger_velocity", 1.0),
+        ("h3_noise_radius", 0.0),
+        ("h3_flash_radius", 0.0),
+        ("h3_spawn_radius", 0.0),
+        ("h3_shield_ceiling_scale", 0.0),
+    ] {
+        assert_eq!(h2_float(&r, name), want, "{name}");
+    }
+    assert_eq!(r.at("h3_equipment_flags"), Some(&Val::Flags(5)));
+}
+
+#[test]
+fn the_sandbox_roles_name_the_deployables_and_their_collections() {
+    let roles = [
+        ("equipment.bubble.shield", 1),
+        ("equipment.power.drain", 2),
+        ("equipment.regenerator", 3),
+        ("equipment.trip.mine", 4),
+        ("equipment.grav.lift", 5),
+        ("equipment.flare", 6),
+        ("equipment.jammer", 7),
+        ("equipment.instant.cover", 8),
+        ("equipment.custom.powerup", 9),
+    ];
+    for (role, code) in roles {
+        assert_eq!(Deployable::of_role(role).map(Deployable::code), Some(code), "{role}");
+    }
+    assert_eq!(Deployable::of_role("equipment.grenade.frag"), None);
+    assert_eq!(Deployable::of_role("equipment.over.shield"), None);
+    assert!(Deployable::TripMine.deployed() && !Deployable::CustomPowerup.deployed());
+    let item = TagKey::new(FourCC(*b"eqip"), "halo3\\objects\\equipment\\jammer_equipment\\jammer_equipment");
+    assert_eq!(
+        collection_key("halo3\\", &item),
+        TagKey::new(FourCC(*b"itmc"), "halo3\\multiplayer\\equipment\\jammer_equipment")
+    );
+}
+
 /// Guardian's fragmentation grenade converts as Halo 2's grenade pickup
 /// (powerup type 6, grenade type 0) with its world model.
 #[test]
