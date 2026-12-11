@@ -55,6 +55,21 @@ pub(super) fn target_dir(cfg: &HostConfig) -> PathBuf {
     cfg.dir("target")
 }
 
+/// The shared object cache may be a symlink to a directory: a Mac with a
+/// builds volume links `~/Library/Caches/h2recomp/obj` there. Unlike a
+/// lab-root child, the lab only prunes files inside it, so following the
+/// link is safe.
+pub(super) fn ensure_obj_cache(path: &Path) -> Result<()> {
+    match fs::create_dir(path) {
+        Ok(()) => Ok(()),
+        Err(err) if err.kind() == io::ErrorKind::AlreadyExists => {
+            ensure!(fs::metadata(path)?.is_dir(), "{} isn't a directory", path.display());
+            Ok(())
+        }
+        Err(err) => Err(err).with_context(|| format!("creating {}", path.display())),
+    }
+}
+
 /// `H2_OBJ_CACHE` for every image build: `obj` beside the lab root. With
 /// the default root (`~/Library/Caches/h2recomp/lab`) that is
 /// `~/Library/Caches/h2recomp/obj`, the object cache the Mac's own
@@ -437,7 +452,7 @@ fn size(dir: &Path) -> Result<u64> {
 
 pub(super) fn prune(cfg: &HostConfig, log: &mut impl Write) -> Result<()> {
     let objects = obj_cache_dir(cfg);
-    ensure_dir(&objects)?;
+    ensure_obj_cache(&objects)?;
     let pruned = emit::compile::prune_obj_cache(&objects, cfg.obj_cache_limit, &Default::default())
         .map_err(anyhow::Error::msg)?;
     if pruned.removed != 0 {
@@ -770,6 +785,21 @@ mod tests {
         let _ = fs::remove_dir_all(&dir);
         fs::create_dir_all(&dir).unwrap();
         dir
+    }
+
+    #[test]
+    fn an_object_cache_linked_to_a_directory_is_used_and_a_linked_lab_child_is_refused() {
+        let dir = scratch("obj-link");
+        let real = dir.join("real-obj");
+        fs::create_dir(&real).unwrap();
+        let link = dir.join("obj");
+        std::os::unix::fs::symlink(&real, &link).unwrap();
+        ensure_obj_cache(&link).unwrap();
+        assert!(ensure_dir(&link).is_err());
+        let file = dir.join("file");
+        fs::write(&file, b"").unwrap();
+        assert!(ensure_obj_cache(&file).is_err());
+        fs::remove_dir_all(&dir).unwrap();
     }
 
     fn config(root: &Path) -> HostConfig {

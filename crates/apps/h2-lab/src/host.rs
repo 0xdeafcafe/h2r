@@ -2699,7 +2699,7 @@ fn ensure_image(
     });
     let src = cfg.dir("src/current");
     build_cache::ensure_dir(&build_cache::target_dir(cfg))?;
-    build_cache::ensure_dir(&build_cache::obj_cache_dir(cfg))?;
+    build_cache::ensure_obj_cache(&build_cache::obj_cache_dir(cfg))?;
     build_cache::ensure_free(
         cfg,
         Some(&dir),
