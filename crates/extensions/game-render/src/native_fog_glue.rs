@@ -260,6 +260,7 @@ pub fn fog_words_with(states: &dyn Fn(u32) -> Option<u32>) -> [Option<u32>; 7] {
 pub fn fog_of(words: &[u32; 7]) -> (shaders::psh::fog::Fog, [f32; 4]) {
     let [r, g, b, a] = shaders::psh::argb(words[6]);
     let [r, g, b] = native_render::atmosphere::fog_colour([r, g, b]);
+    native_render::sky_compose::note(|s| s.fog_of = Some([r, g, b, a]));
     (
         native_render::guest_shader::d3d_fog(words[0] != 0, words[1], words[2], words[3], words[4], words[5] != 0).fog,
         [r, g, b, a],

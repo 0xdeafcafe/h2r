@@ -508,6 +508,7 @@ pub fn apply_block(
             rgb(t.light.map(|k| k * crate::atmosphere::DISC_PEAK), crate::atmosphere::disc_radius()),
         ]
     });
+    crate::sky_compose::note(|s| s.block_w = tint.map(|t| if crate::day_cycle::sky_3d() { t.dome } else { 1.0 }));
     ApplyBlock {
         camera: camera.rows(),
         rect,

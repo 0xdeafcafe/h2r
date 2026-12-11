@@ -110,6 +110,91 @@ pub fn t_view(tables: &model::Tables, z: f32) -> [f32; 3] {
     tables.trans(model::EYE_ALTITUDE, z)
 }
 
+/// What the draw threads saw this frame (`render.environment`'s
+/// `compose.seen`): the values the fog and the sky passes read as they ran,
+/// not as the call thread reads them.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Seen {
+    /// [`crate::day_cycle::sky_3d`] where the screen fog was drawn.
+    pub sky_3d: Option<bool>,
+    /// Whether a tint was noted ([`crate::atmosphere::noted_tint`]) there.
+    pub tint: Option<bool>,
+    /// The tint's dome share there.
+    pub dome: Option<f32>,
+    /// The screen fog's constant 0 as the guest made it, then as drawn:
+    /// rgb and alpha, 0 to 1.
+    pub fog_in: Option<[f32; 4]>,
+    pub fog_out: Option<[f32; 4]>,
+    /// The last `fog_of` colour (a material's fog).
+    pub fog_of: Option<[f32; 4]>,
+    /// The sky passes' apply block's row 0 w (`sky_zenith.w`) as last made.
+    pub block_w: Option<f32>,
+}
+
+static SEEN: std::sync::Mutex<Seen> = std::sync::Mutex::new(Seen {
+    sky_3d: None,
+    tint: None,
+    dome: None,
+    fog_in: None,
+    fog_out: None,
+    fog_of: None,
+    block_w: None,
+});
+
+/// Notes what a draw thread saw.
+pub fn note(f: impl FnOnce(&mut Seen)) {
+    f(&mut SEEN.lock().unwrap_or_else(|e| e.into_inner()));
+}
+
+/// What the draw threads last noted.
+pub fn seen() -> Seen {
+    *SEEN.lock().unwrap_or_else(|e| e.into_inner())
+}
+
+/// `render.environment`'s `compose` object: the values in force now (read
+/// on the calling thread), the LUTs' builders and what the draws saw.
+/// `null` outside the live light, where no tint is noted.
+pub fn report() -> serde_json::Value {
+    use serde_json::json;
+    let seen = seen();
+    let built = crate::atmosphere::built();
+    let tint = crate::atmosphere::noted_tint();
+    let sky_3d = crate::day_cycle::sky_3d();
+    let tint_json = tint.map(|t| {
+        let ratio = if t.zenith_lum[1] > 1e-9 { t.zenith_lum[0] / t.zenith_lum[1] } else { 1.0 };
+        json!({
+            "dome": t.dome,
+            "w": if sky_3d { t.dome } else { 1.0 },
+            "zenith_now": t.zenith_lum[0],
+            "zenith_authored": t.zenith_lum[1],
+            "zenith_ratio": ratio,
+            "to_sun": t.to_sun,
+            "authored_sun": t.authored,
+            "haze": t.haze,
+            "hue": t.hue,
+        })
+    });
+    json!({
+        "sky_3d": sky_3d,
+        "tint": tint_json,
+        "luts": {
+            "by": built.by,
+            "dynamic_frames": built.dynamic,
+            "sky_frames": built.sky,
+            "sky_left_to_dynamic": built.sky_left_to_dynamic,
+        },
+        "seen": {
+            "sky_3d": seen.sky_3d,
+            "tint": seen.tint,
+            "dome": seen.dome,
+            "block_w": seen.block_w,
+            "screen_fog_in": seen.fog_in,
+            "screen_fog_drawn": seen.fog_out,
+            "fog_of": seen.fog_of,
+        },
+    })
+}
+
 /// The constants `volumes.wgsl` shares, as WGSL.
 pub fn wgsl() -> String {
     format!(
@@ -243,6 +328,30 @@ mod tests {
     fn the_domes_multiplier_has_a_floor() {
         let k = dome_k([0.0; 3], [0.0; 3], 0.0);
         assert_eq!(k, [K_MIN; 3]);
+    }
+
+    /// The report names every value the owner reads, null where nothing is
+    /// noted, and carries the dome and the zenith's brightness when a tint
+    /// is.
+    #[test]
+    fn the_report_names_what_is_in_force() {
+        let r = report();
+        for k in ["sky_3d", "tint", "luts", "seen"] {
+            assert!(r.get(k).is_some(), "{k} in {r}");
+        }
+        for k in ["by", "dynamic_frames", "sky_frames", "sky_left_to_dynamic"] {
+            assert!(r["luts"].get(k).is_some(), "luts.{k}");
+        }
+        for k in ["sky_3d", "tint", "dome", "block_w", "screen_fog_in", "screen_fog_drawn", "fog_of"] {
+            assert!(r["seen"].get(k).is_some(), "seen.{k}");
+        }
+        crate::atmosphere::note_tint(Some(crate::atmosphere::SkyTint { dome: 0.25, zenith_lum: [0.1, 0.8], ..crate::atmosphere::SkyTint::NONE }));
+        let r = report();
+        assert_eq!(r["tint"]["dome"], 0.25);
+        assert_eq!(r["tint"]["zenith_now"].as_f64().unwrap() as f32, 0.1);
+        assert!((r["tint"]["zenith_ratio"].as_f64().unwrap() - 0.125).abs() < 1e-6);
+        crate::atmosphere::note_tint(None);
+        assert!(report()["tint"].is_null());
     }
 
     /// The shared constants are the model's, in WGSL.

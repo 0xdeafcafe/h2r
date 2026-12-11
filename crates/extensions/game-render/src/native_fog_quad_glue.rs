@@ -45,7 +45,16 @@ fn programs(device: &wgpu::Device) -> std::sync::MutexGuard<'static, Option<(wgp
 fn live_fog(mut combiner: [u32; native_render::fog_quad::WORDS]) -> [u32; native_render::fog_quad::WORDS] {
     let c = combiner[43];
     let ch = |shift: u32| ((c >> shift) & 0xff) as f32 / 255.0;
-    let (rgb, alpha) = native_render::atmosphere::screen_fog([ch(16), ch(8), ch(0)], ch(24));
+    let given = [ch(16), ch(8), ch(0)];
+    let (rgb, alpha) = native_render::atmosphere::screen_fog(given, ch(24));
+    native_render::sky_compose::note(|s| {
+        s.sky_3d = Some(native_render::day_cycle::sky_3d());
+        let tint = native_render::atmosphere::noted_tint();
+        s.tint = Some(tint.is_some());
+        s.dome = tint.map(|t| t.dome);
+        s.fog_in = Some([given[0], given[1], given[2], ch(24)]);
+        s.fog_out = Some([rgb[0], rgb[1], rgb[2], alpha]);
+    });
     let byte = |v: f32| (v.clamp(0.0, 1.0) * 255.0).round() as u32;
     combiner[43] = byte(alpha) << 24 | byte(rgb[0]) << 16 | byte(rgb[1]) << 8 | byte(rgb[2]);
     combiner

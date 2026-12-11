@@ -623,6 +623,10 @@ pub struct SkyTint {
     /// The hue (unit luminance) of the model's low sky under the live sun
     /// with the night's floor: what the fog takes as the dome gives way.
     pub hue: [f32; 3],
+    /// The luminance of the model's zenith under the live sun and under
+    /// the authored one (the dome's share is [`crate::sky_compose::dome_weight`]
+    /// of their ratio): what `render.environment` reports as `compose`.
+    pub zenith_lum: [f32; 2],
 }
 
 impl SkyTint {
@@ -640,6 +644,7 @@ impl SkyTint {
         repaint: 1.0,
         dome: 1.0,
         hue: [1.0; 3],
+        zenith_lum: [1.0; 2],
     };
 
     /// The sky's screen fog (the quad and the strip the sky tag's fog draws
@@ -885,6 +890,7 @@ pub fn sky_tint(tables: &model::Tables, to_sun: [f32; 3], authored: [f32; 3], re
     let mut t = SkyTint {
         dome: crate::sky_compose::dome_weight(day),
         hue,
+        zenith_lum: [lum(zenith_now), lum(zenith_ref)],
         zenith: ratio([0.0, 0.0, 1.0], TINT_MAX),
         toward: row(1.0),
         away: row(-1.0),
@@ -971,6 +977,31 @@ pub fn note_live_tint() {
 /// The tint [`note_tint`] noted.
 pub fn noted_tint() -> Option<SkyTint> {
     *TINT.lock().unwrap_or_else(|e| e.into_inner())
+}
+
+/// Who built the sky LUTs and how often, since the process began
+/// (`render.environment`'s `compose.luts`).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Built {
+    /// The last to plan them: `""`, `"dynamic"` (Dynamic's frame) or `"plan_sky"`.
+    pub by: &'static str,
+    /// Frames Dynamic planned the LUTs for (`Atmosphere::plan` with `on`).
+    pub dynamic: u64,
+    /// Frames the sky alone planned work (`Atmosphere::plan_sky`).
+    pub sky: u64,
+    /// Frames the sky alone found Dynamic's LUTs in force and left them.
+    pub sky_left_to_dynamic: u64,
+}
+
+static BUILT: Mutex<Built> = Mutex::new(Built { by: "", dynamic: 0, sky: 0, sky_left_to_dynamic: 0 });
+
+/// [`Built`] so far.
+pub fn built() -> Built {
+    *BUILT.lock().unwrap_or_else(|e| e.into_inner())
+}
+
+fn note_built(f: impl FnOnce(&mut Built)) {
+    f(&mut BUILT.lock().unwrap_or_else(|e| e.into_inner()));
 }
 
 /// The sky's screen fog under the live sun ([`SkyTint::screen_fog`]); as
@@ -1317,6 +1348,7 @@ impl Atmosphere {
     /// no aerial block touched.
     pub fn plan_sky(&self, block: AtmoBlock) -> (Option<Planned>, Vec<(wgpu::Buffer, u64, Vec<u8>)>) {
         if self.live.load(Ordering::Relaxed) {
+            note_built(|b| b.sky_left_to_dynamic += 1);
             return (None, Vec::new());
         }
         let writes = vec![(self.block.clone(), 0, bytemuck::bytes_of(&block).to_vec())];
@@ -1327,6 +1359,10 @@ impl Atmosphere {
         let sun = [block.sun[0], block.sun[1], block.sun[2]];
         let sky_view = luts || state.sky_view != Some((sun, g));
         state.sky_view = Some((sun, g));
+        note_built(|b| {
+            b.sky += 1;
+            b.by = "plan_sky";
+        });
         (Some(Planned { luts, sky_view, aerial: false }), writes)
     }
 
@@ -1349,6 +1385,10 @@ impl Atmosphere {
         let sun = [block.sun[0], block.sun[1], block.sun[2]];
         let sky_view = luts || state.sky_view != Some((sun, g));
         state.sky_view = Some((sun, g));
+        note_built(|b| {
+            b.dynamic += 1;
+            b.by = "dynamic";
+        });
         (Some(Planned { luts, sky_view, aerial: true }), writes)
     }
 
