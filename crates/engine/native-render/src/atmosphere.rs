@@ -1021,6 +1021,12 @@ fn note_built(f: impl FnOnce(&mut Built)) {
     f(&mut BUILT.lock().unwrap_or_else(|e| e.into_inner()));
 }
 
+/// The share of the sky's screen fog in force: the dome's under the 3D sky
+/// and the live light, 1 elsewhere ([`SkyTint::screen_fog`]).
+pub fn screen_fog_share() -> f32 {
+    screen_fog_tint().map_or(1.0, |t| t.dome.clamp(0.0, 1.0))
+}
+
 /// The tint the screen fog follows: the live one under the 3D sky, `None`
 /// elsewhere (the fog is the map's).
 pub fn screen_fog_tint() -> Option<SkyTint> {

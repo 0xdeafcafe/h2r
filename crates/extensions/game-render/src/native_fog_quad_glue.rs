@@ -165,6 +165,21 @@ impl Stage for FogOtherPass {
             );
         });
         let test = self.draw.depth_test.then(|| w_test(view));
+        if self.draw.plate {
+            // The weather plate (`0x0003a5c0`): no ramp; its colour is the
+            // block's constants'. Noted as the ramp's strongest texel is.
+            let share = native_render::atmosphere::screen_fog_share();
+            let c = self.draw.combiner[43];
+            let ch = |shift: u32| ((c >> shift) & 0xff) as f32 / 255.0;
+            let given = [ch(16), ch(8), ch(0), ch(24)];
+            native_render::sky_compose::note(|s| {
+                s.plate = Some(true);
+                s.fog_other_in = Some(given);
+                s.fog_other_drawn = Some([given[0] * share, given[1] * share, given[2] * share, given[3] * share]);
+            });
+        } else {
+            native_render::sky_compose::note(|s| s.plate = Some(false));
+        }
         let ramp = self.ramp.as_ref().map(|b| live_ramp(b)).map(|b| texture_view(&t.device, &t.queue, &b));
         let mut live = (*self.draw).clone();
         live.combiner = live_fog(live.combiner);
