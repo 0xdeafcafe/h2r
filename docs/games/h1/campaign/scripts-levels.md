@@ -46,6 +46,7 @@ of its seats; retail matches a seat when its label starts with the script text
 | gunner | `_g` |
 | passenger | `_p` |
 | rider/passenger with a side | `_p_l...` / `_p_r...` |
+| rider/passenger text anywhere in Halo 1's label (`rider` names every `p-rider..` seat of a Pelican, as `cutscene_insertion` loads and unloads it) | a rebuilt seat that kept Halo 1's label (`p_riderlm`), or one renamed to Halo 2's mode (`pelican_p_l01`, via `names::MODES`) |
 | cargo | `_lc` |
 | boarding (`_b_`) | never |
 | other text | retail's prefix rule |

@@ -870,6 +870,39 @@ mod level_and_seats {
         assert!(!h2_label_matches("CT-driver", "pchair-driver"));
     }
 
+    /// `cutscene_insertion` loads and unloads each Pelican with the text
+    /// `rider`, which Halo 1 matches anywhere in a seat label: every
+    /// `p-rider..` seat, whether the rebuilt label kept Halo 1's text
+    /// (`p_riderlm`) or took Halo 2's mode (`pelican_p_l01`).
+    #[test]
+    fn rider_names_every_pelican_passenger_seat() {
+        let labels = [
+            "pelican_d",
+            "pelican_p_l01",
+            "p_riderlm",
+            "p_riderlb",
+            "p_riderlb01",
+            "pelican_p_r01",
+            "p_riderrm",
+            "p_riderrb",
+            "p_riderrb02",
+        ];
+        let pelican = TagId(0xe001_0002);
+        let units = [Unit {
+            id: pelican,
+            labels: labels.map(String::from).to_vec(),
+        }];
+        let t = Table::build(["rider", "p-riderlf"], &units);
+        // Every label but the pilot's, bits 1 to 8.
+        assert_eq!(t.entries[0], (pelican, 0b1_1111_1110));
+        assert_eq!(t.values["rider"], 1 << 16);
+        assert!(!h2_label_matches("rider", "pelican_d"));
+        assert!(!h2_label_matches("rider", "pelican_b_p_l01"));
+        // A seat's own text still names one seat.
+        assert!(h2_label_matches("riderLM", "p_riderlm"));
+        assert!(!h2_label_matches("riderLM", "p_riderlb"));
+    }
+
     #[test]
     fn seat_table_is_runs_of_unit_and_mask() {
         let hog = TagId(0xe000_0001);
