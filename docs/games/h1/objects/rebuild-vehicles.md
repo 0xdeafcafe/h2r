@@ -19,6 +19,7 @@ Evidence labels: **E** engine code, **V** checked on the disc, **D** a choice.
 | Header, physics | object header (type, bounds, model chain, predicted resources); physics model from Halo 1's collision ([rebuild.md](rebuild.md#physics-models-from-halo-1-h1_objectsphysics-rebuildphysics_model)); camera field of view |
 | Type, flags | vehicle type (Halo 1 `vehi +0x2f4`, `u16`); flags' low half (Halo 1 `+0x2f0`) |
 | Movement | none in the `vehi`: Halo 1's step moves it from its `h1mv` entry ([physics.md](../physics.md)); see "Movement" below |
+| Model damage info | one element: maximum body vitality 1e9, flag "cannot die from damage" (`rebuild::model_undamaged`, **E** `0xb81e1`..`0xb8227`: no damage info or a vitality of 0 gives the object a health fraction of 0.0, and **E** AI behaviour `0x1bc2a0` at `0x1bc3c9` makes the riders of a vehicle with no driver and no actor, under 0.1, leave it by unit action `0x1d`). Halo 1's own vitality is not ported |
 | Seats, weapons | seats (prompts from the counterpart's, `rebuild::vehicle_with_counterpart`), unit weapons |
 | References | unit weapons are the converted Halo 1 weapons, whose barrels spend no rounds ([objects-build-weapons.md](objects-build-weapons.md#vehicle-weapons-built)); attachments and creation effect are Halo 1's ([objects.md](objects.md#object-attachments)); HUD (`unhi`) and damage stay null (no converted Halo 1 tag) |
 

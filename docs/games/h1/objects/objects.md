@@ -180,7 +180,7 @@ Tests: [objects-tests.md](objects-tests.md#tests).
 | Item | State | Where |
 |---|---|---|
 | Weapons lie detached in the world while their unit is seated | open (2026-12-05 play test) | seated unit's weapon attach; [rebuild-vehicles.md](rebuild-vehicles.md) |
-| Vitality and damage modifiers | no Halo 2 home: `coll` body and shield vitality stay out; the template's damage info stays (`hlmt` damage layout not reviewed) | `coll +08`, `+cc` |
+| Vitality and damage modifiers | no Halo 2 home: `coll` body and shield vitality stay out of vehicles (a rebuilt vehicle's model holds one damage info, body vitality 1e9 and "cannot die from damage", so `object_new` sets its health fraction to 1.0: with none Halo 2's AI behaviour `0x1bc2a0` takes riders out of a driverless vehicle, `rebuild::model_undamaged`); a biped's are written; the template's damage info stays (`hlmt` damage layout not reviewed) | `coll +08`, `+cc` |
 | Unit and vehicle tuning | vehicles move by Halo 1's step from the `h1mv` entry ([physics.md](../physics.md)); seat prompts and roles are the counterpart's ([role-audit.md](role-audit.md#native-engine-fields)) | `rebuild::SEAT_COUNTERPARTS` |
 | Weapon ready time, chamber time; scope masks (charging, the plasma pistol's, is converted: [firing](objects-build.md#firing-a-rebuilt-weapon)) | not converted; the weapon panel and crosshairs are in [hud.md](../../h1-runtime/hud.md#weapon-huds) | `weap +338` |
 | Projectile material responses, non-health powerup and grenade type values | the template's | `proj +240`, `eqip +308` |
