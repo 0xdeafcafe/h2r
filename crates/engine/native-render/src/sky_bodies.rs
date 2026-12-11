@@ -10,7 +10,7 @@
 //! |---|---|
 //! | Bodies in force (the map load's, Studio's edits) | [`set_bodies`], [`placed`] |
 //! | The day: the level turns with the ring about its axis; in its frame the sun goes round, the ring and the planet stand still | [`Spin`], [`at_hour`], [`sun_on_spin`], [`sun_at`], [`moon_at`] |
-//! | The sun's orbit: 3 degrees off the ring's plane, behind the arch's legs each morning and evening; the drawn disc Coelest's at 2.4 AU | [`noon_sun`], [`disc_radius`] |
+//! | The sun's orbit: 3 degrees off the ring's plane, behind the arch's legs each morning and evening, drawn to the tag's own sun at the authored hour; the drawn disc Coelest's at 2.4 AU | [`noon_sun`], [`disc_radius`] |
 //! | The moon's orbit round the planet, in the ring's plane, by Kepler, tidally locked | [`at_time`], [`moon_orbit_days`], [`moon_angle`] |
 //! | The painted parts (ring, planet, moon) left out of the sky draw; each body draws its part's own triangles as the sky drew them, with their own coordinates, pictures, combiner terms and blend ([`crate::sky_paint`]), lit by the sun now against the authored hour | [`hidden_parts`], [`names_part`], [`paint_light`], [`noon_now`], [`sphere_frame`], [`Placed::view_frame`] |
 //! | A ray against a body: sphere, or the ring's band (a cylinder's inside) | [`Placed::hit`], [`first_hit`] |
@@ -320,11 +320,35 @@ pub fn noon_sun(spin: &Spin, tag: [f32; 3]) -> [f32; 3] {
     unit(add(scale(flat, b.cos()), scale(a, side * b.sin())))
 }
 
+/// How far either side of the authored hour the sun is drawn towards the
+/// tag's own, radians: two clock hours.
+pub const TAG_PULL: f32 = std::f32::consts::FRAC_PI_6;
+
 /// The sun at clock `hours` when a ring is among `bodies`: the noon sun
-/// ([`noon_sun`]) turned with the day about the ring's axis. `None` with
-/// no ring.
+/// ([`noon_sun`]) turned with the day about the ring's axis, and, within
+/// [`TAG_PULL`] of the authored hour, turned on by the part of the way that
+/// takes the noon sun to the tag's (a smoothstep of the hours' distance, 1 at
+/// the authored hour), so at 12:00 the sun stands where the Original sky and
+/// the level's light put it (a tag sun near the ring's axis is no sun in the
+/// ring's plane) and the path joins the ring's own by two hours either side.
+/// `None` with no ring.
 pub fn sun_on_spin(bodies: &[Placed], tag: [f32; 3], hours: f32) -> Option<[f32; 3]> {
-    spin_of(bodies).map(|s| unit(rotate(noon_sun(&s, tag), s.axis, spin_angle(Some(hours)))))
+    spin_of(bodies).map(|s| {
+        let angle = spin_angle(Some(hours));
+        let noon = noon_sun(&s, tag);
+        let turned = unit(rotate(noon, s.axis, angle));
+        let tag = unit(tag);
+        let k = cross(noon, tag);
+        let sin = dot(k, k).sqrt();
+        let away = angle.abs() % std::f32::consts::TAU;
+        let x = (1.0 - away.min(std::f32::consts::TAU - away) / TAG_PULL).clamp(0.0, 1.0);
+        if sin < 1e-6 || x <= 0.0 {
+            return turned;
+        }
+        let pull = x * x * (3.0 - 2.0 * x);
+        let delta = sin.atan2(dot(noon, tag));
+        unit(rotate(turned, scale(k, 1.0 / sin), delta * pull))
+    })
 }
 
 /// The drawn sun's angular radius under the 3D sky with a ring, radians:
@@ -882,9 +906,16 @@ mod tests {
             assert!(angle(sun, want) < 0.05, "{h}: {sun:?} the world's {want:?}");
             assert_eq!(at_time(&bodies, Some(h), 3.0), bodies, "{h}: the ring and the planet stay put");
         }
-        // Noon: the tag's bearing round the axis, 3 degrees off the plane.
-        assert!((noon[0].asin().to_degrees() - off).abs() < 1e-3, "{noon:?}");
-        assert!(noon[1].abs() < 1e-6 && noon[2] > 0.99);
+        // Noon: the tag's own sun, as the Original sky puts it; the ring's
+        // noon sun (the tag's bearing round the axis, 3 degrees off the
+        // plane) is where the path would start without the pull.
+        assert!(angle(noon, tag) < 0.01, "{noon:?} against {tag:?}");
+        let flat = noon_sun(&spin_of(&bodies).unwrap(), tag);
+        assert!((flat[0].asin().to_degrees() - off).abs() < 1e-3 && flat[1].abs() < 1e-6 && flat[2] > 0.99, "{flat:?}");
+        // Two hours off the authored hour the path is the ring's own again.
+        let (eight, ten) = (sun_on_spin(&bodies, tag, 10.0).unwrap(), sun_on_spin(&bodies, tag, 10.5).unwrap());
+        assert!(angle(eight, rotate(flat, bodies[0].axis, spin_angle(Some(10.0)))) < 1e-3);
+        assert!(angle(ten, rotate(flat, bodies[0].axis, spin_angle(Some(10.5)))) > 0.05, "pulled between");
         // Midnight: the sun under the floor, straight through the ring's centre.
         assert!(sun_on_spin(&bodies, tag, 0.0).unwrap()[2] < -0.9);
     }
