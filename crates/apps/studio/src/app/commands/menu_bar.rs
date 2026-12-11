@@ -25,6 +25,7 @@ macro_rules! menu_items {
 
 menu_items! {
     NewMap => ("new-map", "File", "New scenario...", ""),
+    NewAsset => ("new-asset", "File", "New asset...", ""),
     OpenSource => ("open-source", "File", "Open disc or scenario...", "Cmd+O"),
     OpenFolder => ("open-folder", "File", "Open maps folder...", ""),
     ExportMap => ("export-map", "File", "Export map...", "Shift+Cmd+S"),
