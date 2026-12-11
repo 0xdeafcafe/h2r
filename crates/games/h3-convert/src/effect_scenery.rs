@@ -160,7 +160,8 @@ pub fn convert(src: &Source, converted: &[Option<TagKey>]) -> Result<Converted> 
     set(&mut r, "object.bounding_offset", Val::floats(&src.bounding_offset))?;
     set(&mut r, "object.model", Val::tag(FourCC(*b"hlmt"), TagId::NULL))?;
     object_effects(b"scen", &mut r, "object", &specs, None).map_err(|e| invalid(format!("{what}: {e}")))?;
-    let root = defs::to_built(d, &r, &mut |_| None).map_err(|e| invalid(format!("{what}: {e}")))?;
+    // The store's format: the scenery root runs to its water extension's end.
+    let root = defs::to_built_as(d, &r, tags::repo::TagFormat::Halo3, &mut |_| None).map_err(|e| invalid(format!("{what}: {e}")))?;
     let key = TagKey::new(FourCC(*b"scen"), src.key.path.clone());
     Ok(Converted { out: Out { key, root, raw: Vec::new(), refs }, losses })
 }
