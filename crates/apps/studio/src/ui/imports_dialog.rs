@@ -61,7 +61,7 @@ pub(super) fn modal(ui: &Ui, app: &mut App) {
     if controls::ghost(ui, "Open the log", "imports-log") {
         app.imports.show_console = true;
     }
-    ui.set_item_tooltip("Opens the Console on the last conversion Studio ran; the store's own import.log is in imports.log");
+    ui.set_item_tooltip("The Console's log of the last conversion Studio ran");
     ui.same_line();
     if controls::ghost(ui, "Read again", "imports-reread") {
         app.imports_forget();
@@ -122,7 +122,7 @@ fn sources(ui: &Ui, app: &mut App, game: Game) {
         if controls::action_off(ui, verb, &format!("imports-convert-{id}"), busy.as_deref()) {
             ask = Some((id.clone(), state == "installed"));
         }
-        ui.set_item_tooltip("Converts every map of this source that is new or out of date; Convert again converts them all");
+        ui.set_item_tooltip("Converts this source's new or out-of-date maps; Convert again redoes them all");
         if let Some(p) = app.content_progress().filter(|p| p.source == id) {
             let mut loading = Loading::step(if p.line.is_empty() { "Converting".to_owned() } else { p.line.clone() });
             if p.total > 0 {

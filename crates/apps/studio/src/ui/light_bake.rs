@@ -74,7 +74,7 @@ fn lightmaps(ui: &Ui, app: &mut App, map: &str) {
         let when = b.baked_ms.map_or_else(|| "unknown".to_owned(), crate::app::imports::stamp);
         let live = if b.live_bounce { " \u{b7} live bounce" } else { "" };
         controls::readout(ui, &format!("BSP {} \u{b7} {} \u{b7} baked {when}{live}", b.bsp, megabytes(b.bytes)), None);
-        ui.set_item_tooltip(format!("{}\nstate {}; {} older bundle(s) in the folder", b.bundle.display(), b.state, b.older));
+        ui.set_item_tooltip(format!("{} ({}, {} older)", b.bundle.file_name().map_or_else(|| b.bundle.display().to_string(), |n| n.to_string_lossy().into_owned()), b.state, b.older));
     }
     if app.light_bake.rebake_needed {
         controls::readout(ui, "Out of date: the recipe was saved after the last bake", Some(theme::WARN));
