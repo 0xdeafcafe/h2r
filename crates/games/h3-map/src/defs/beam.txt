@@ -1,0 +1,205 @@
+# beam: Halo 3 (Xbox 360) tag layout, big-endian. The root (0xc) is one block of beam systems, each 0x208 bytes.
+# Names and layout from Assembly's retail Halo 3 plugin, made by scripts/h3-plugin-to-def.py. The first
+# function group (+0x68..+0x84) is the plugin's unnamed one and is named `length` here: proved on Guardian's
+# six beam tags (the Spartan laser's tracer and beam, the sentinel beam's): its constant is 120.0 on all of them,
+# the laser's range (docs/games/h3/weapon-sim.md, "The beam"), and `runtime_m_max_profile_count` (+0x1e0) is
+# length times `profile_density` on every element (120 x 1 on the laser's, 120 x 5 = 600 on the sentinel's).
+# Each function is a 4-byte header (type, flags, two bytes), then its output range as two floats: a constant
+# repeats its value (thickness 0.0075 twice, alpha 0.5 twice), a curve gives its minimum then maximum (the laser
+# beam's thickness 0.05 to 0.2, its alpha 0 to 1). The colour function's first colour word (+4: alpha, red,
+# green, blue) is the colour (the tracer's 0xff0000 red; the sentinel's 0xff7823 orange).
+# The render method at +0x4 is the standard one (`shaders\beam`): its `blend_mode` option and the textures in
+# `postprocess` (the beam's bitmap, its palette gradient) name the picture. Tag names and locations: Guardian's
+# `objects\weapons\support_high\spartan_laser\fx\firing_1p` (and `_3p`, `firing_tracer_1p`, `_3p`) and
+# `objects\weapons\support_low\sentinel_gun\fx\projectile_1p`, `_3p`.
+group beam 0xc beam
+  0x0 block beam_system 0x208
+    0x0 stringid name
+    0x4 tagref definition
+    0x14 block options 0x2
+      0x0 i16 short
+    0x20 block parameters 0x3c
+      0x0 stringid parameter_name
+      0x4 enum32 parameter_type 0=bitmap 1=color 2=real 3=int 4=bool 5=argb_color
+      0x8 tagref bitmap
+      0x18 f32 real
+      0x1c i32 int_bool
+      0x20 i16 bitmap_flags
+      0x22 i16 bitmap_filter_mode
+      0x24 i16 bitmap_comparison_function
+      0x26 i16 bitmap_address_mode
+      0x28 i16 bitmap_address_mode_x
+      0x2a i16 bitmap_address_mode_y
+      0x2c i16 bitmap_anisotropy_amount
+      0x2e i16 bitmap_extern_rtt_mode
+      0x30 block animated_parameters 0x24
+        0x0 enum32 type 0=value 1=color 2=scale_uniform 3=scale_x 4=scale_y 5=translation_x 6=translation_y 7=frame_index 8=alpha
+        0x4 stringid input_name
+        0x8 stringid range_name
+        0xc f32 time_period
+        0x10 dataref animation_function
+    0x2c block postprocess 0x84
+      0x0 tagref shader_template
+      0x10 block textures 0x18
+        0x0 tagref bitmap_reference
+        0x10 i16 bitmap_index
+        0x12 u8 address_mode
+        0x13 u8 filter_mode
+        0x14 u8 external_texture_mode
+        0x15 i8 texture_transform_constant_index
+        0x16 u16 block_index_data
+      0x1c block float_constants 0x10
+        0x0 vector3 constant
+        0xc f32 constant_w
+      0x28 block integer_constants 0x4
+        0x0 i32 constant
+      0x34 flags32 boolean_constants 0=constant_0 1=constant_1 2=constant_2 3=constant_3 4=constant_4 5=constant_5 6=constant_6 7=constant_7 8=constant_8 9=constant_9 10=constant_10 11=constant_11 12=constant_12 13=constant_13 14=constant_14 15=constant_15 16=constant_16 17=constant_17 18=constant_18 19=constant_19 20=constant_20 21=constant_21 22=constant_22 23=constant_23 24=constant_24 25=constant_25 26=constant_26 27=constant_27 28=constant_28 29=constant_29 30=constant_30 31=constant_31
+      0x38 block entry_points 0x2
+        0x0 u16 block_index_data
+      0x44 block passes 0x6
+        0x0 u16 bitmaps
+        0x2 u16 vertex_real
+        0x4 u16 pixel_real
+      0x50 block routing_info 0x4
+        0x0 u16 destination_index
+        0x2 u8 source_index
+        0x3 u8 type_specific
+      0x5c block overlays 0x24
+        0x0 enum32 type 0=value 1=color 2=scale_uniform 3=scale_x 4=scale_y 5=translation_x 6=translation_y 7=frame_index 8=alpha
+        0x4 stringid input_name
+        0x8 stringid range_name
+        0xc f32 time_period
+        0x10 dataref animation_function
+      0x68 i32 blend_mode
+      0x6c flags32 flags 0=bit_0 1=bit_1 2=bit_2 3=bit_3 4=bit_4 5=bit_5 6=bit_6 7=bit_7 8=bit_8 9=bit_9 10=bit_10 11=bit_11 12=bit_12 13=bit_13 14=bit_14 15=bit_15 16=bit_16 17=bit_17 18=bit_18 19=bit_19 20=bit_20 21=bit_21 22=bit_22 23=bit_23 24=bit_24 25=bit_25 26=bit_26 27=bit_27 28=bit_28 29=bit_29 30=bit_30 31=bit_31
+      0x74 i16 queryable_properties_index_1
+      0x76 i16 queryable_properties_index_2
+      0x78 i16 queryable_properties_index_3
+      0x7a i16 queryable_properties_index_4
+      0x7c i16 queryable_properties_index_5
+      0x7e i16 queryable_properties_index_6
+      0x80 i16 queryable_properties_index_7
+      0x82 i16 queryable_properties_index_8
+    0x38 flags16 shader_flags 0=don_t_fog_me 1=use_custom_setting 2=calculate_z_camera
+    0x3a enum8 sort_layer 0=invalid 1=pre_pass 2=normal 3=post_pass
+    0x3b flags8 runtime_flags 0=use_vs_with_misc
+    0x3c i32 custom_fog_setting_index
+    0x40 i32 prediction_atom_index
+    0x44 flags16 appearance_flags 0=double_sided
+    0x46 enum8 profile_shape 0=aligned_ribbon 1=cross 2=n_gon
+    0x47 i8 number_of_n_gon_sides
+    0x48 vector2 uv_tiling
+    0x50 vector2 uv_scrolling
+    0x58 f32 origin_fade_range
+    0x5c f32 origin_fade_cutoff
+    0x60 f32 edge_fade_range
+    0x64 f32 edge_fade_cutoff
+    0x68 enum8 length_input_variable 0=profile_position 1=profile_uncapped_position 2=game_time 3=beam_age 4=beam_random 5=beam_correlation_1 6=beam_correlation_2 7=beam_length 8=beam_lod 9=effect_a_scale 10=effect_b_scale 11=invalid_state_please_set_again
+    0x69 enum8 length_range_variable 0=profile_position 1=profile_uncapped_position 2=game_time 3=beam_age 4=beam_random 5=beam_correlation_1 6=beam_correlation_2 7=beam_length 8=beam_lod 9=effect_a_scale 10=effect_b_scale 11=invalid_state_please_set_again
+    0x6a enum8 length_output_modifier 0=none 1=plus 2=times
+    0x6b enum8 length_output_modifier_input 0=profile_position 1=profile_uncapped_position 2=game_time 3=beam_age 4=beam_random 5=beam_correlation_1 6=beam_correlation_2 7=beam_length 8=beam_lod 9=effect_a_scale 10=effect_b_scale 11=invalid_state_please_set_again
+    0x6c dataref length_function
+    0x80 f32 length_runtime_m_constant_value
+    0x84 flags8 length_runtime_m_flags 0=bit_0 1=bit_1 2=bit_2 3=bit_3 4=bit_4 5=bit_5 6=bit_6 7=bit_7
+    0x88 enum8 offset_input_variable 0=profile_position 1=profile_uncapped_position 2=game_time 3=beam_age 4=beam_random 5=beam_correlation_1 6=beam_correlation_2 7=beam_length 8=beam_lod 9=effect_a_scale 10=effect_b_scale 11=invalid_state_please_set_again
+    0x89 enum8 offset_range_variable 0=profile_position 1=profile_uncapped_position 2=game_time 3=beam_age 4=beam_random 5=beam_correlation_1 6=beam_correlation_2 7=beam_length 8=beam_lod 9=effect_a_scale 10=effect_b_scale 11=invalid_state_please_set_again
+    0x8a enum8 offset_output_modifier 0=none 1=plus 2=times
+    0x8b enum8 offset_output_modifier_input 0=profile_position 1=profile_uncapped_position 2=game_time 3=beam_age 4=beam_random 5=beam_correlation_1 6=beam_correlation_2 7=beam_length 8=beam_lod 9=effect_a_scale 10=effect_b_scale 11=invalid_state_please_set_again
+    0x8c dataref offset_function
+    0xa0 f32 offset_runtime_m_constant_value
+    0xa4 flags8 offset_runtime_m_flags 0=bit_0 1=bit_1 2=bit_2 3=bit_3 4=bit_4 5=bit_5 6=bit_6 7=bit_7
+    0xa8 enum8 profile_density_input_variable 0=profile_position 1=profile_uncapped_position 2=game_time 3=beam_age 4=beam_random 5=beam_correlation_1 6=beam_correlation_2 7=beam_length 8=beam_lod 9=effect_a_scale 10=effect_b_scale 11=invalid_state_please_set_again
+    0xa9 enum8 profile_density_range_variable 0=profile_position 1=profile_uncapped_position 2=game_time 3=beam_age 4=beam_random 5=beam_correlation_1 6=beam_correlation_2 7=beam_length 8=beam_lod 9=effect_a_scale 10=effect_b_scale 11=invalid_state_please_set_again
+    0xaa enum8 profile_density_output_modifier 0=none 1=plus 2=times
+    0xab enum8 profile_density_output_modifier_input 0=profile_position 1=profile_uncapped_position 2=game_time 3=beam_age 4=beam_random 5=beam_correlation_1 6=beam_correlation_2 7=beam_length 8=beam_lod 9=effect_a_scale 10=effect_b_scale 11=invalid_state_please_set_again
+    0xac dataref profile_density_function
+    0xc0 f32 profile_density_runtime_m_constant_value
+    0xc4 flags8 profile_density_runtime_m_flags 0=bit_0 1=bit_1 2=bit_2 3=bit_3 4=bit_4 5=bit_5 6=bit_6 7=bit_7
+    0xc8 enum8 profile_offset_input_variable 0=profile_position 1=profile_uncapped_position 2=game_time 3=beam_age 4=beam_random 5=beam_correlation_1 6=beam_correlation_2 7=beam_length 8=beam_lod 9=effect_a_scale 10=effect_b_scale 11=invalid_state_please_set_again
+    0xc9 enum8 profile_offset_range_variable 0=profile_position 1=profile_uncapped_position 2=game_time 3=beam_age 4=beam_random 5=beam_correlation_1 6=beam_correlation_2 7=beam_length 8=beam_lod 9=effect_a_scale 10=effect_b_scale 11=invalid_state_please_set_again
+    0xca enum8 profile_offset_output_modifier 0=none 1=plus 2=times
+    0xcb enum8 profile_offset_output_modifier_input 0=profile_position 1=profile_uncapped_position 2=game_time 3=beam_age 4=beam_random 5=beam_correlation_1 6=beam_correlation_2 7=beam_length 8=beam_lod 9=effect_a_scale 10=effect_b_scale 11=invalid_state_please_set_again
+    0xcc dataref profile_offset_function
+    0xe0 f32 profile_offset_runtime_m_constant_value
+    0xe4 flags8 profile_offset_runtime_m_flags 0=bit_0 1=bit_1 2=bit_2 3=bit_3 4=bit_4 5=bit_5 6=bit_6 7=bit_7
+    0xe8 point2 starting_interpolant
+    0xf0 point2 ending_interpolant
+    0xf8 enum8 profile_rotation_input_variable 0=profile_position 1=profile_uncapped_position 2=game_time 3=beam_age 4=beam_random 5=beam_correlation_1 6=beam_correlation_2 7=beam_length 8=beam_lod 9=effect_a_scale 10=effect_b_scale 11=invalid_state_please_set_again
+    0xf9 enum8 profile_rotation_range_variable 0=profile_position 1=profile_uncapped_position 2=game_time 3=beam_age 4=beam_random 5=beam_correlation_1 6=beam_correlation_2 7=beam_length 8=beam_lod 9=effect_a_scale 10=effect_b_scale 11=invalid_state_please_set_again
+    0xfa enum8 profile_rotation_output_modifier 0=none 1=plus 2=times
+    0xfb enum8 profile_rotation_output_modifier_input 0=profile_position 1=profile_uncapped_position 2=game_time 3=beam_age 4=beam_random 5=beam_correlation_1 6=beam_correlation_2 7=beam_length 8=beam_lod 9=effect_a_scale 10=effect_b_scale 11=invalid_state_please_set_again
+    0xfc dataref profile_rotation_function
+    0x110 f32 profile_rotation_runtime_m_constant_value
+    0x114 flags8 profile_rotation_runtime_m_flags 0=bit_0 1=bit_1 2=bit_2 3=bit_3 4=bit_4 5=bit_5 6=bit_6 7=bit_7
+    0x118 enum8 profile_thickness_input_variable 0=profile_position 1=profile_uncapped_position 2=game_time 3=beam_age 4=beam_random 5=beam_correlation_1 6=beam_correlation_2 7=beam_length 8=beam_lod 9=effect_a_scale 10=effect_b_scale 11=invalid_state_please_set_again
+    0x119 enum8 profile_thickness_range_variable 0=profile_position 1=profile_uncapped_position 2=game_time 3=beam_age 4=beam_random 5=beam_correlation_1 6=beam_correlation_2 7=beam_length 8=beam_lod 9=effect_a_scale 10=effect_b_scale 11=invalid_state_please_set_again
+    0x11a enum8 profile_thickness_output_modifier 0=none 1=plus 2=times
+    0x11b enum8 profile_thickness_output_modifier_input 0=profile_position 1=profile_uncapped_position 2=game_time 3=beam_age 4=beam_random 5=beam_correlation_1 6=beam_correlation_2 7=beam_length 8=beam_lod 9=effect_a_scale 10=effect_b_scale 11=invalid_state_please_set_again
+    0x11c dataref profile_thickness_function
+    0x130 f32 profile_thickness_runtime_m_constant_value
+    0x134 flags8 profile_thickness_runtime_m_flags 0=bit_0 1=bit_1 2=bit_2 3=bit_3 4=bit_4 5=bit_5 6=bit_6 7=bit_7
+    0x138 enum8 profile_color_input_variable 0=profile_position 1=profile_uncapped_position 2=game_time 3=beam_age 4=beam_random 5=beam_correlation_1 6=beam_correlation_2 7=beam_length 8=beam_lod 9=effect_a_scale 10=effect_b_scale 11=invalid_state_please_set_again
+    0x139 enum8 profile_color_range_variable 0=profile_position 1=profile_uncapped_position 2=game_time 3=beam_age 4=beam_random 5=beam_correlation_1 6=beam_correlation_2 7=beam_length 8=beam_lod 9=effect_a_scale 10=effect_b_scale 11=invalid_state_please_set_again
+    0x13a enum8 profile_color_output_modifier 0=none 1=plus 2=times
+    0x13b enum8 profile_color_output_modifier_input 0=profile_position 1=profile_uncapped_position 2=game_time 3=beam_age 4=beam_random 5=beam_correlation_1 6=beam_correlation_2 7=beam_length 8=beam_lod 9=effect_a_scale 10=effect_b_scale 11=invalid_state_please_set_again
+    0x13c dataref profile_color_function
+    0x150 f32 profile_color_runtime_m_constant_value
+    0x154 flags8 profile_color_runtime_m_flags 0=bit_0 1=bit_1 2=bit_2 3=bit_3 4=bit_4 5=bit_5 6=bit_6 7=bit_7
+    0x158 enum8 profile_alpha_input_variable 0=profile_position 1=profile_uncapped_position 2=game_time 3=beam_age 4=beam_random 5=beam_correlation_1 6=beam_correlation_2 7=beam_length 8=beam_lod 9=effect_a_scale 10=effect_b_scale 11=invalid_state_please_set_again
+    0x159 enum8 profile_alpha_range_variable 0=profile_position 1=profile_uncapped_position 2=game_time 3=beam_age 4=beam_random 5=beam_correlation_1 6=beam_correlation_2 7=beam_length 8=beam_lod 9=effect_a_scale 10=effect_b_scale 11=invalid_state_please_set_again
+    0x15a enum8 profile_alpha_output_modifier 0=none 1=plus 2=times
+    0x15b enum8 profile_alpha_output_modifier_input 0=profile_position 1=profile_uncapped_position 2=game_time 3=beam_age 4=beam_random 5=beam_correlation_1 6=beam_correlation_2 7=beam_length 8=beam_lod 9=effect_a_scale 10=effect_b_scale 11=invalid_state_please_set_again
+    0x15c dataref profile_alpha_function
+    0x170 f32 profile_alpha_runtime_m_constant_value
+    0x174 flags8 profile_alpha_runtime_m_flags 0=bit_0 1=bit_1 2=bit_2 3=bit_3 4=bit_4 5=bit_5 6=bit_6 7=bit_7
+    0x178 enum8 profile_black_point_input_variable 0=profile_position 1=profile_uncapped_position 2=game_time 3=beam_age 4=beam_random 5=beam_correlation_1 6=beam_correlation_2 7=beam_length 8=beam_lod 9=effect_a_scale 10=effect_b_scale 11=invalid_state_please_set_again
+    0x179 enum8 profile_black_point_range_variable 0=profile_position 1=profile_uncapped_position 2=game_time 3=beam_age 4=beam_random 5=beam_correlation_1 6=beam_correlation_2 7=beam_length 8=beam_lod 9=effect_a_scale 10=effect_b_scale 11=invalid_state_please_set_again
+    0x17a enum8 profile_black_point_output_modifier 0=none 1=plus 2=times
+    0x17b enum8 profile_black_point_output_modifier_input 0=profile_position 1=profile_uncapped_position 2=game_time 3=beam_age 4=beam_random 5=beam_correlation_1 6=beam_correlation_2 7=beam_length 8=beam_lod 9=effect_a_scale 10=effect_b_scale 11=invalid_state_please_set_again
+    0x17c dataref profile_black_point_function
+    0x190 f32 profile_black_point_runtime_m_constant_value
+    0x194 flags8 profile_black_point_runtime_m_flags 0=bit_0 1=bit_1 2=bit_2 3=bit_3 4=bit_4 5=bit_5 6=bit_6 7=bit_7
+    0x198 enum8 profile_palette_input_variable 0=profile_position 1=profile_uncapped_position 2=game_time 3=beam_age 4=beam_random 5=beam_correlation_1 6=beam_correlation_2 7=beam_length 8=beam_lod 9=effect_a_scale 10=effect_b_scale 11=invalid_state_please_set_again
+    0x199 enum8 profile_palette_range_variable 0=profile_position 1=profile_uncapped_position 2=game_time 3=beam_age 4=beam_random 5=beam_correlation_1 6=beam_correlation_2 7=beam_length 8=beam_lod 9=effect_a_scale 10=effect_b_scale 11=invalid_state_please_set_again
+    0x19a enum8 profile_palette_output_modifier 0=none 1=plus 2=times
+    0x19b enum8 profile_palette_output_modifier_input 0=profile_position 1=profile_uncapped_position 2=game_time 3=beam_age 4=beam_random 5=beam_correlation_1 6=beam_correlation_2 7=beam_length 8=beam_lod 9=effect_a_scale 10=effect_b_scale 11=invalid_state_please_set_again
+    0x19c dataref profile_palette_function
+    0x1b0 f32 profile_palette_runtime_m_constant_value
+    0x1b4 flags8 profile_palette_runtime_m_flags 0=bit_0 1=bit_1 2=bit_2 3=bit_3 4=bit_4 5=bit_5 6=bit_6 7=bit_7
+    0x1b8 enum8 profile_intensity_input_variable 0=profile_position 1=profile_uncapped_position 2=game_time 3=beam_age 4=beam_random 5=beam_correlation_1 6=beam_correlation_2 7=beam_length 8=beam_lod 9=effect_a_scale 10=effect_b_scale 11=invalid_state_please_set_again
+    0x1b9 enum8 profile_intensity_range_variable 0=profile_position 1=profile_uncapped_position 2=game_time 3=beam_age 4=beam_random 5=beam_correlation_1 6=beam_correlation_2 7=beam_length 8=beam_lod 9=effect_a_scale 10=effect_b_scale 11=invalid_state_please_set_again
+    0x1ba enum8 profile_intensity_output_modifier 0=none 1=plus 2=times
+    0x1bb enum8 profile_intensity_output_modifier_input 0=profile_position 1=profile_uncapped_position 2=game_time 3=beam_age 4=beam_random 5=beam_correlation_1 6=beam_correlation_2 7=beam_length 8=beam_lod 9=effect_a_scale 10=effect_b_scale 11=invalid_state_please_set_again
+    0x1bc dataref profile_intensity_function
+    0x1d0 f32 profile_intensity_runtime_m_constant_value
+    0x1d4 flags8 profile_intensity_runtime_m_flags 0=bit_0 1=bit_1 2=bit_2 3=bit_3 4=bit_4 5=bit_5 6=bit_6 7=bit_7
+    0x1d8 i32 runtime_m_constant_per_profile_properties
+    0x1dc i32 runtime_m_used_states
+    0x1e0 i32 runtime_m_max_profile_count
+    0x1e4 block runtime_gpu_properties 0x10
+      0x0 f32 runtime_gpu_property_real_0
+      0x4 f32 runtime_gpu_property_real_1
+      0x8 f32 runtime_gpu_property_real_2
+      0xc f32 runtime_gpu_property_real_3
+    0x1f0 block runtime_gpu_functions 0x40
+      0x0 f32 runtime_gpu_function_real_0
+      0x4 f32 runtime_gpu_function_real_1
+      0x8 f32 runtime_gpu_function_real_2
+      0xc f32 runtime_gpu_function_real_3
+      0x10 f32 runtime_gpu_function_real_4
+      0x14 f32 runtime_gpu_function_real_5
+      0x18 f32 runtime_gpu_function_real_6
+      0x1c f32 runtime_gpu_function_real_7
+      0x20 f32 runtime_gpu_function_real_8
+      0x24 f32 runtime_gpu_function_real_9
+      0x28 f32 runtime_gpu_function_real_10
+      0x2c f32 runtime_gpu_function_real_11
+      0x30 f32 runtime_gpu_function_real_12
+      0x34 f32 runtime_gpu_function_real_13
+      0x38 f32 runtime_gpu_function_real_14
+      0x3c f32 runtime_gpu_function_real_15
+    0x1fc block runtime_gpu_colors 0x10
+      0x0 f32 runtime_gpu_color_real_0
+      0x4 f32 runtime_gpu_color_real_1
+      0x8 f32 runtime_gpu_color_real_2
+      0xc f32 runtime_gpu_color_real_3

@@ -4,16 +4,19 @@
 # halves dropped: V, word for word on the pairs both games ship (the sniper
 # rifle's, the needler's, the plasma rifle's; h1-objects tests/particles_disc.rs
 # contrail_survey), each span below noting the Halo 1 offset it holds.
+# A marks the fields Assembly's Halo 2 cont plugin names inside a span; the
+# spans stay unknown here (h1-objects writes them whole), and h3-convert writes
+# them by those offsets (docs/games/h3/weapons.md, "Beams").
 group cont 0xf0 align 4
   0x0 u32 flags -- V 0, 1, 3, 0x40; Halo 1 +0
-  0x4 unknown 0x2c seen=21 -- V Halo 1 +0x4..+0x30 (the same values on the shared pairs: 250 or 300, 0x4, 8, 1 on the sniper's)
+  0x4 unknown 0x2c seen=21 -- V Halo 1 +0x4..+0x30 (the same values on the shared pairs: 250 or 300, 0x4, 8, 1 on the sniper's). A Assembly's Halo 2 plugin names it: +0x4 f32 point_generation_rate (a second's points; 250 or 300 here), +0x8 f32[2] point_velocity, +0x10 f32 point_velocity_cone_angle, +0x14 f32 inherited_velocity_fraction, +0x18 u16 render_type (0 vertical, 1 horizontal, 2 media mapped, 3 ground mapped, 4 viewer facing, 5 double marker linked), +0x1c f32 texture_repeats_u, +0x20 texture_repeats_v, +0x24 texture_animation_u, +0x28 texture_animation_v, +0x2c texture_animation_rate (h3-convert writes them, `effects::contrail`)
   0x30 tagref bitmap groups=bitm -- V class on every record; Halo 1 +0x30
-  0x38 unknown 0x4 seen=2 -- V Halo 1 +0x40 (0 or 0x10000 in both)
+  0x38 unknown 0x4 seen=2 -- V Halo 1 +0x40 (0 or 0x10000 in both). A i16 first_sequence_index, i16 sequence_count (0x10000 is first 0, count 1)
   0x3c unknown 0x24 seen=zero
-  0x60 unknown 0x28 seen=many -- V Halo 1 +0xa8..+0xd0 (1, 0x30000 or 0x30003, 0 or 1, ...)
+  0x60 unknown 0x28 seen=many -- V Halo 1 +0xa8..+0xd0 (1, 0x30000 or 0x30003, 0 or 1, ...). A +0x64 u16 shader_flags (bit 0 sort bias, 1 nonlinear tint, 2 not over the first-person weapon), +0x66 u16 framebuffer_blend_function (0 alpha blend, 1 multiply, 2 double multiply, 3 add, 4 subtract, 5 component min, 6 component max, 7 alpha-multiply add, 10 none; the 3 of 0x30003 and 0x30000 is add), +0x68 u16 framebuffer_fade_mode, +0x6a u16 map_flags
   0x88 tagref bitmap_2 groups=bitm -- V null on every record; Halo 1 +0xd0 (null too)
-  0x90 unknown 0x58 seen=2 -- V Halo 1 +0xe0..+0x138
+  0x90 unknown 0x58 seen=2 -- V Halo 1 +0xe0..+0x138. A the secondary map's anchor, flags and u, v and rotation animation functions (zero draws none)
   0xe8 block points 0x40 align 4 -- V 2 to 4 per tag; Halo 1 +0x138 (elements of 0x68)
-    0x0 unknown 0x10 seen=32 -- V Halo 1 point +0..+0x10 (two pairs of floats)
+    0x0 unknown 0x10 seen=32 -- V Halo 1 point +0..+0x10 (two pairs of floats). A f32[2] duration, f32[2] transition_duration, seconds a point spends in this state and in changing to the next
     0x10 tagref physics groups=pphy -- V class; Halo 1 point +0x10
-    0x18 unknown 0x28 seen=many -- V Halo 1 point +0x40..+0x68 (a float, then two colours of four floats)
+    0x18 unknown 0x28 seen=many -- V Halo 1 point +0x40..+0x68 (a float, then two colours of four floats). A +0x18 f32 width, +0x1c f32[4] colour_lower and +0x2c f32[4] colour_upper (alpha, red, green, blue), +0x3c u32 scale_flags

@@ -998,7 +998,7 @@ impl<R: Read + Seek> Cx<'_, '_, R> {
             })
             .collect();
         let planned = self.plan_particles(s);
-        let e = effects::convert_with(s, &markers, &mut |group, datum| match group.to_string().as_str() {
+        let e = effects::convert_in(s, &markers, &mut |group, datum, cx| match group.to_string().as_str() {
             "snd!" => match self.sound(datum) {
                 Ok(k) => effects::Part::Kept(FourCC(*b"snd!"), k),
                 Err(why) => effects::Part::Lost(format!("its sound is not stored: {why}")),
@@ -1019,8 +1019,9 @@ impl<R: Read + Seek> Cx<'_, '_, R> {
                 Ok(k) => effects::Part::Kept(FourCC(*b"proj"), k),
                 Err(e) => effects::Part::Lost(format!("its projectile did not convert: {e}")),
             },
+            "beam" => self.beam(datum, cx.lifetime),
             other => effects::Part::Lost(effects::lost_kind(other)),
-        }, planned.as_ref())?;
+        }, planned.as_ref(), true)?;
         for l in e.losses {
             self.loss(&key, l);
         }
@@ -1071,6 +1072,93 @@ impl<R: Read + Seek> Cx<'_, '_, R> {
         }
         self.push(Out { key: key.clone(), root: d.root, raw: Vec::new(), refs: d.refs });
         Ok(key)
+    }
+
+    /// The beam `id` of an event that lives `lifetime` seconds, as the
+    /// projectile that carries its contrails ([`Self::beam_tag`]).
+    fn beam(&mut self, id: H3Id, lifetime: f32) -> effects::Part {
+        match self.beam_tag(id, lifetime) {
+            Ok(k) => effects::Part::Kept(FourCC(*b"proj"), k),
+            Err(e) => effects::Part::Lost(format!("its beam did not convert: {e}")),
+        }
+    }
+
+    /// The Halo 3 beam `id` as one Halo 2 `cont` per beam system
+    /// ([`effects::contrail`]) and the `proj` carrying them
+    /// ([`effects::beam_projectile`]), written once per lifetime at the
+    /// beam's path: the carrier's key. Each system's picture is its render
+    /// method's: the bitmap (`base_map`, else `alpha_map`), the colour (the
+    /// palette gradient's tint when the albedo is palettized, else the colour
+    /// function's first colour, else white) and the blend mode.
+    fn beam_tag(&mut self, id: H3Id, lifetime: f32) -> Result<TagKey> {
+        let h3 = self.key(id)?;
+        let ms = (lifetime * 1000.0).round() as i64;
+        let carrier = TagKey::new(FourCC(*b"proj"), format!("{}_carrier_{ms}ms", h3.path));
+        if self.done.contains(&carrier) {
+            return Ok(carrier);
+        }
+        let tag = self.set.main.read_typed(id)?;
+        let systems = tag.root.block("beam_system").unwrap_or_default();
+        if systems.is_empty() {
+            return Err(invalid(format!("{h3}: no beam_system element")));
+        }
+        let physics = crate::structure::key(self.prefix, FourCC(*b"pphy"), effects::POINT_PHYSICS_PATH);
+        if !self.done.contains(&physics) {
+            let root = effects::point_physics()?;
+            self.push(Out { key: physics.clone(), root, raw: Vec::new(), refs: Refs::new() });
+        }
+        let group = h3_map::FourCc::new("beam").expect("fourcc");
+        let mut conts = Vec::new();
+        let mut length = 0f32;
+        for (n, el) in systems.iter().enumerate() {
+            let beam = effects::read_beam(el);
+            length = length.max(beam.length);
+            let mut bitmap = None;
+            let mut palette = None;
+            let mut palettized = false;
+            let mut option = None;
+            match shader::read_method(&mut self.set.main, group, el) {
+                Ok(m) => {
+                    let texture = |name: &str| m.params.textures.iter().find(|t| t.0 == name).and_then(|t| t.1.clone());
+                    bitmap = texture("base_map").or_else(|| texture("alpha_map"));
+                    palette = texture("palette");
+                    let pick = |category: &str| m.picks.iter().find(|(c, _)| c == category).map(|(_, o)| o.clone());
+                    palettized = pick("albedo").is_some_and(|o| o != "diffuse_only");
+                    option = pick("blend_mode");
+                }
+                Err(e) => self.loss(&h3, format!("beam {n}: its render method did not read: {e}")),
+            }
+            let tint = match (palettized, palette) {
+                (true, Some(path)) => particles::palette_tint(&mut *self.set, &path),
+                _ => None,
+            };
+            let colour = tint.or(beam.colour).unwrap_or([1.0; 3]);
+            let (blend, why) = effects::contrail_blend(option.as_deref().unwrap_or("additive"));
+            if let Some(why) = why {
+                self.loss(&h3, format!("beam {n}: {why}"));
+            }
+            let bitmap = bitmap.map(|p| shader::bitmap_key(self.prefix, &p));
+            if bitmap.is_none() {
+                self.loss(&h3, format!("beam {n}: its render method names no bitmap: the contrail draws without a texture"));
+            }
+            let key = TagKey::new(
+                FourCC(*b"cont"),
+                if n == 0 { format!("{}_{ms}ms", h3.path) } else { format!("{}_{n}_{ms}ms", h3.path) },
+            );
+            let c = effects::contrail(
+                &beam,
+                &effects::ContrailPicture { bitmap: bitmap.as_ref(), physics: &physics, colour, blend, lifetime },
+            )?;
+            for why in c.losses {
+                self.loss(&h3, format!("beam {n}: {why}"));
+            }
+            self.push(Out { key: key.clone(), root: c.root, raw: Vec::new(), refs: c.refs });
+            conts.push(key);
+        }
+        let (root, refs) = effects::beam_projectile(&conts, length)?;
+        self.push(Out { key: carrier.clone(), root, raw: Vec::new(), refs });
+        self.loss(&h3, effects::BEAM_LOSS);
+        Ok(carrier)
     }
 
     /// The effects of Halo 3's `foot` a projectile names, by Halo 2 global

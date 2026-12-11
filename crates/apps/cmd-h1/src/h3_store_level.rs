@@ -703,6 +703,7 @@ fn convert_and_enter<R: Read + Seek>(
     objects.losses.extend(env_losses);
     character_step(store, source, set, inputs.globals, inputs.particles, &mut objects, variants, step);
     sound_scenery_step(store, source, set, inputs, &src, &mut objects, variants, step);
+    effect_scenery_step(store, source, set, inputs, &src, &mut objects, variants, step);
     // The Halo 3 items the halo3 sandbox swaps in, after the objects: they
     // share its written keys, and their render models name material keys.
     let mut item_losses = item_step(store, source, set, inputs, &rows, &mut objects, variants, step);
@@ -1425,7 +1426,7 @@ fn object_step<R: Read + Seek>(
     let prefix = Game::Halo3.prefix();
     let mut out = Objects::default();
     let mut wanted: BTreeSet<Object> =
-        src.placements.iter().filter(|p| scenario::is_object(p)).filter_map(|p| p.object.clone()).collect();
+        src.placements.iter().filter(|p| scenario::is_object(p) && !scenario::is_effect_scenery(p)).filter_map(|p| p.object.clone()).collect();
     // The creatures the scenario's flocks release (`h3_convert::flocks`).
     wanted.extend(
         src.flocks
@@ -1544,6 +1545,87 @@ fn sound_scenery_step<R: Read + Seek>(
             step.objects_failed += 1;
         }
         out.sounds.insert(o, result);
+    }
+}
+
+/// Converts every effect scenery a placement names
+/// ([`h3_convert::effect_scenery`]): the effect each attaches, converted as
+/// an item's effects are (its sounds stored, its particles planned, its
+/// beams carried by projectiles), then the Halo 2 `scen` that attaches them,
+/// put like an object (its key joins [`Objects::written`], so its losses go
+/// under the scenario's `objects` key) and placed as scenery. An effect with
+/// no part Halo 2 plays leaves nothing to attach: the placement is dropped
+/// with that reason.
+#[allow(clippy::too_many_arguments)]
+fn effect_scenery_step<R: Read + Seek>(
+    store: &mut Store,
+    source: &Source,
+    set: &mut MapSet<R>,
+    inputs: &LevelInputs<'_>,
+    src: &scenario::Source,
+    out: &mut Objects,
+    variants: &mut BTreeMap<TagKey, String>,
+    step: &mut LevelStep,
+) {
+    let prefix = Game::Halo3.prefix();
+    let wanted: BTreeSet<Object> =
+        src.placements.iter().filter(|p| scenario::is_effect_scenery(p)).filter_map(|p| p.object.clone()).collect();
+    if wanted.is_empty() {
+        return;
+    }
+    let effe = h3_map::FourCc::new("effe").expect("fourcc");
+    let mut sounds = ItemSounds::new(set).ok();
+    for o in wanted {
+        let read = h3_map::FourCc::new(&o.group)
+            .and_then(|g| set.main.find_tag(&o.path, g))
+            .ok_or_else(|| format!("{}: not in the map", o.key(prefix)))
+            .and_then(|id| h3_convert::effect_scenery::read(&mut set.main, id, prefix).map_err(|e| e.to_string()));
+        let result = read.and_then(|s| {
+            let refs: Vec<(h3_map::FourCc, h3_map::TagId)> = s.effects.iter().map(|(_, id)| (effe, *id)).collect();
+            let converted = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| match sounds.as_mut() {
+                Some(snd) => {
+                    let mut store_sound = |set: &mut MapSet<R>, id| snd.convert(set, id);
+                    arsenal::convert_refs(set, prefix, inputs.globals, Some(&mut store_sound), &s.key, &refs, inputs.particles)
+                }
+                None => arsenal::convert_refs(set, prefix, inputs.globals, None, &s.key, &refs, inputs.particles),
+            }))
+            .map_err(|_| format!("{}: the effect's conversion panicked", s.key))?;
+            if let Some(snd) = sounds.as_mut()
+                && let Err(why) = snd.flush(store, source, out, step)
+            {
+                out.losses.push((s.key.clone(), format!("the effect's sounds: {why}")));
+            }
+            out.materials.extend(converted.materials.iter().cloned());
+            out.losses.extend(converted.losses.iter().cloned());
+            for t in &converted.tags {
+                let built = t.to_store().map_err(|e| format!("{}: {e}", t.key))?;
+                if out.written.contains_key(&t.key) {
+                    continue;
+                }
+                let bytes = tags::repo::format::encode(&built.tag);
+                let put = store.put_built(source, CONVERTER, &built).map_err(|e| format!("{}: {e}", t.key))?;
+                step.objects.add(&put);
+                note_variant(variants, &t.key, &put);
+                out.written.insert(t.key.clone(), bytes);
+            }
+            let c = h3_convert::effect_scenery::convert(&s, &converted.keys).map_err(|e| e.to_string())?;
+            let built = c.out.to_store().map_err(|e| format!("{}: {e}", c.out.key))?;
+            let bytes = tags::repo::format::encode(&built.tag);
+            if !out.written.contains_key(&c.out.key) {
+                let put = store.put_built(source, CONVERTER, &built).map_err(|e| format!("{}: {e}", c.out.key))?;
+                step.objects.add(&put);
+                note_variant(variants, &c.out.key, &put);
+                out.written.insert(c.out.key.clone(), bytes);
+            }
+            out.losses.extend(c.losses.into_iter().map(|why| (s.key.clone(), why)));
+            Ok(c.out.key)
+        });
+        if result.is_ok() {
+            step.objects_converted += 1;
+        } else {
+            step.objects_failed += 1;
+        }
+        out.placed.insert(o, result);
     }
 }
 
