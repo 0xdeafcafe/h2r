@@ -1,0 +1,133 @@
+//! `imports.*` over an invented disc folder (two Custom Edition maps) and
+//! invented store files: no converter runs.
+use super::content_tests::folder;
+use super::*;
+
+/// A Halo 1 store where `alpha` converted (with a loss) and `beta` failed.
+fn store(data: &Path) {
+    let dir = ::content::store::tags_root(data).join("halo1");
+    std::fs::create_dir_all(dir.join("levels")).unwrap();
+    std::fs::write(
+        dir.join("levels/alpha.toml"),
+        "stem = \"alpha\"\nkind = \"multiplayer\"\nsource = \"ce\"\nsandbox = \"halo1\"\nscenario = \"scnr:halo1\\\\levels\\\\alpha\"\n",
+    )
+    .unwrap();
+    std::fs::write(
+        dir.join("errors.txt"),
+        "error\tbeta\tscnr\thalo1\\levels\\beta\tthe map has no BSP\th1.9\nerror\talpha\tbitm\thalo1\\a\tno Halo 2 form\n",
+    )
+    .unwrap();
+    std::fs::write(dir.join("converter"), "h1.9\n").unwrap();
+}
+
+fn ready(t: &Temp) -> (App, Api) {
+    let dir = t.path("disc");
+    folder(&dir);
+    let mut app = App::new();
+    app.set_data_root(t.path("data"));
+    store(&t.path("data"));
+    let mut api = Api::new();
+    call(&mut api, &mut app, m::CONTENT_SOURCES, json!({"folder": dir.display().to_string(), "wait": true}));
+    (app, api)
+}
+
+#[test]
+fn imports_list_states_each_map_and_its_gaps() {
+    let t = Temp::new("imports-list");
+    let (mut app, mut api) = ready(&t);
+    let r = call(&mut api, &mut app, m::IMPORTS_LIST, json!({"game": "halo1"}));
+    let g = &r["games"][0];
+    assert_eq!(g["game"], "halo1");
+    assert_eq!(g["converter"], "h1.9");
+    assert_eq!(g["sources"].as_array().unwrap().len(), 1, "{r}");
+    assert_eq!(g["sources"][0]["kind"], "ce");
+    let maps = g["maps"].as_array().unwrap();
+    let alpha = maps.iter().find(|m| m["map"] == "alpha").unwrap();
+    assert_eq!((alpha["state"].clone(), alpha["kind"].clone()), (json!("converted"), json!("multiplayer")));
+    assert_eq!(alpha["gaps"], 1, "its one named error is a gap");
+    let beta = maps.iter().find(|m| m["map"] == "beta").unwrap();
+    assert_eq!(beta["state"], "failed");
+    assert!(beta["error"].as_str().unwrap().contains("no BSP"), "{beta}");
+    assert_eq!((g["counts"]["converted"].clone(), g["counts"]["failed"].clone()), (json!(1), json!(1)));
+    // Both games answer by default; Halo 3's store is empty.
+    let both = call(&mut api, &mut app, m::IMPORTS_LIST, json!({}));
+    assert_eq!(both["games"].as_array().unwrap().len(), 2);
+    assert_eq!(both["games"][1]["maps"], json!([]));
+    // A state and a search narrow the list.
+    let failed = call(&mut api, &mut app, m::IMPORTS_LIST, json!({"game": "halo1", "state": "failed"}));
+    assert_eq!(failed["games"][0]["maps"].as_array().unwrap().len(), 1);
+    let found = call(&mut api, &mut app, m::IMPORTS_LIST, json!({"game": "halo1", "query": "alp"}));
+    assert_eq!(found["games"][0]["maps"][0]["map"], "alpha");
+    assert_eq!(code_of(api.call(&mut app, m::IMPORTS_LIST, json!({"state": "lost"}))), code::INVALID_PARAMS);
+    assert_eq!(code_of(api.call(&mut app, m::IMPORTS_LIST, json!({"game": "halo2"}))), code::INVALID_PARAMS);
+}
+
+#[test]
+fn imports_log_reads_a_maps_lines() {
+    let t = Temp::new("imports-log");
+    let (mut app, mut api) = ready(&t);
+    let none = call(&mut api, &mut app, m::IMPORTS_LOG, json!({"game": "halo3"}));
+    assert_eq!((none["exists"].clone(), none["lines"].clone()), (json!(false), json!([])));
+    let log = ::content::store::tags_root(&t.path("data")).join("halo1/import.log");
+    std::fs::write(&log, "== alpha ==\nok\n== beta ==\nthe map has no BSP\n").unwrap();
+    let r = call(&mut api, &mut app, m::IMPORTS_LOG, json!({"game": "halo1", "map": "beta"}));
+    assert_eq!((r["exists"].clone(), r["lines"].clone(), r["total"].clone()), (json!(true), json!(["the map has no BSP"]), json!(4)));
+    let all = call(&mut api, &mut app, m::IMPORTS_LOG, json!({"game": "halo1", "lines": 1}));
+    assert_eq!(all["lines"], json!(["the map has no BSP"]));
+}
+
+#[test]
+fn imports_actions_refuse_what_they_cannot_do() {
+    let t = Temp::new("imports-actions");
+    let (mut app, mut api) = ready(&t);
+    // Halo 3 has no source in the folder; an unknown map has no source.
+    for params in [json!({"game": "halo3"}), json!({"game": "halo1", "map": "zzz"}), json!({"game": "halo1", "source": "halo3"})] {
+        assert_eq!(code_of(api.call(&mut app, m::IMPORTS_CONVERT, params.clone())), code::REFUSED, "{params}");
+    }
+    // A failed map does not open.
+    let e = api.call(&mut app, m::IMPORTS_OPEN, json!({"game": "halo1", "map": "beta"})).unwrap_err();
+    assert_eq!(e.code, code::REFUSED);
+    assert!(e.message.contains("failed"), "{}", e.message);
+    assert_eq!(code_of(api.call(&mut app, m::IMPORTS_OPEN, json!({"game": "halo1", "map": "zzz"}))), code::REFUSED);
+}
+
+#[test]
+fn imports_view_opens_the_dialog_on_a_tab() {
+    let t = Temp::new("imports-view");
+    let (mut app, mut api) = ready(&t);
+    let v = call(&mut api, &mut app, m::IMPORTS_VIEW, json!({"open": true, "game": "halo3", "problems": true, "query": "ri"}));
+    assert_eq!(v, json!({"open": true, "game": "halo3", "problems": true, "query": "ri", "map": null}));
+    assert!(app.imports.open);
+    let v = call(&mut api, &mut app, m::IMPORTS_VIEW, json!({"map": "alpha", "open": false}));
+    assert_eq!((v["open"].clone(), v["map"].clone()), (json!(false), json!("alpha")));
+    let v = call(&mut api, &mut app, m::IMPORTS_VIEW, json!({"map": null, "log": true}));
+    assert_eq!(v["map"], Value::Null);
+    assert!(std::mem::take(&mut app.imports.show_console));
+    assert_eq!(code_of(api.call(&mut app, m::IMPORTS_VIEW, json!({"game": "nope"}))), code::INVALID_PARAMS);
+}
+
+/// `lighting.lightmaps` reads each BSP's bundle off the disk and the
+/// World's shadings, with no bake and no game.
+#[test]
+fn lighting_lightmaps_reads_the_disk_and_the_shadings() {
+    let t = Temp::new("lightmaps-status");
+    let mut app = app(&t);
+    let mut api = Api::new();
+    let r = call(&mut api, &mut app, m::LIGHTING_LIGHTMAPS, json!({"map": "ascension"}));
+    assert_eq!((r["map"].clone(), r["baked"].clone()), (json!("ascension"), json!(0)));
+    assert_eq!(r["bsps"], json!([]));
+    assert_eq!(r["view"]["shading"], "game");
+    let ids: Vec<&str> = r["view"]["shadings"].as_array().unwrap().iter().map(|s| s["id"].as_str().unwrap()).collect();
+    assert!(ids.contains(&"lightmap_density"), "{ids:?}");
+    let dir = t.path("data").join("lightmaps/ascension-bsp0");
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::write(dir.join("abc.h2lm"), vec![0u8; 64]).unwrap();
+    let r = call(&mut api, &mut app, m::LIGHTING_LIGHTMAPS, json!({"map": "ascension"}));
+    assert_eq!((r["baked"].clone(), r["bsps"][0]["state"].clone(), r["bsps"][0]["bytes"].clone()), (json!(1), json!("abc"), json!(64)));
+    assert!(r["last_baked_ms"].as_u64().is_some());
+    // The density view is set as any shading is.
+    let set = call(&mut api, &mut app, m::VIEW_LIGHTING, json!({"mode": "lightmap_density"}));
+    assert_eq!(set["mode"], "lightmap_density");
+    let r = call(&mut api, &mut app, m::LIGHTING_LIGHTMAPS, json!({}));
+    assert_eq!(r["view"]["shading"], "lightmap_density");
+}

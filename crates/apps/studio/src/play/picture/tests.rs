@@ -197,7 +197,7 @@ fn a_refused_surface_asks_for_the_ring_and_a_refused_ring_ends() {
 struct FakeSurfaces {
     path: PathBuf,
     block: agent_proto::picture_surface::SurfaceBlock,
-    surfaces: [gfx::surface::SharedSurface; 2],
+    surfaces: [gfx::surface::SharedSurface; 3],
 }
 
 #[cfg(target_os = "macos")]
@@ -207,8 +207,8 @@ impl FakeSurfaces {
         let path = std::env::temp_dir().join(format!("h2s-surface-{tag}-{}.surf", std::process::id()));
         let _ = std::fs::remove_file(&path);
         let block = SurfaceBlock::create(&path).unwrap();
-        let surfaces = [gfx::surface::SharedSurface::create((4, 2)).unwrap(), gfx::surface::SharedSurface::create((4, 2)).unwrap()];
-        block.set_pair(Pair { generation: 1, ids: [surfaces[0].id(), surfaces[1].id()], size: (4, 2) });
+        let surfaces = [(); 3].map(|_| gfx::surface::SharedSurface::create((4, 2)).unwrap());
+        block.set_pair(Pair { generation: 1, ids: [surfaces[0].id(), surfaces[1].id(), surfaces[2].id()], size: (4, 2) });
         FakeSurfaces { path, block, surfaces }
     }
 
@@ -217,7 +217,7 @@ impl FakeSurfaces {
         Picture::with_surfaces(agent_proto::picture_surface::SurfaceBlock::open(&self.path).unwrap(), opened, now)
     }
 
-    /// Frame `n` into the free slot; `false` when the reader holds both.
+    /// Frame `n` into the free slot; `false` when the reader holds all.
     fn publish(&self, n: u64) -> bool {
         let Some(w) = self.block.begin_write() else { return false };
         self.surfaces[w.slot].write_rgba(&[n as u8; 4 * 2 * 4]).unwrap();
@@ -252,22 +252,51 @@ fn a_surface_frame_is_drawn_from_its_held_slot() {
     assert_eq!(fake.block.holds(first.slot), 1, "the shown slot is held");
     // The still reads the held surface.
     assert_eq!(picture.snapshot(t0).unwrap().rgba, vec![1u8; 32]);
+    // The shown frame was never drawn (no GPU submission): a newer frame
+    // gives its slot back at once, the game is never held up by it.
     assert!(fake.publish(2));
     assert!(picture.poll(t0));
     let second = picture.frame().unwrap().surface.clone().unwrap();
     assert_ne!(second.slot, first.slot);
     assert!(std::sync::Arc::ptr_eq(&first.pair, &second.pair), "one pair, opened once");
-    // The old slot waits for Studio's GPU: the game skips the frame.
-    assert_eq!(fake.block.holds(first.slot), 1);
-    assert!(!fake.publish(3), "both slots held");
-    // No submission released it (no frame drawn): it goes after a second.
+    assert_eq!(fake.block.holds(first.slot), 0, "an undrawn slot goes back at once");
+    for n in 3..20 {
+        assert!(fake.publish(n), "frame {n}: the game always has a free slot");
+        assert!(picture.poll(t0));
+    }
+    let held: u64 = (0..3).map(|s| fake.block.holds(s)).sum();
+    assert_eq!(held, 1, "only the shown slot is held");
+    // A drawn slot waits for the GPU; the third surface keeps the game
+    // writing meanwhile, and nothing else is held.
+    assert!(picture.submitted().is_none(), "nothing waits yet");
+    assert!(fake.publish(20));
+    assert!(picture.poll(t0));
+    let held: u64 = (0..3).map(|s| fake.block.holds(s)).sum();
+    assert_eq!(held, 2, "the shown slot and the one the GPU finishes with");
+    assert!(fake.publish(21), "a third slot is free");
+    // The GPU is done with the drawn slot: its release frees it.
+    assert!(picture.poll(t0));
+    let (block, slots) = picture.submitted().expect("the drawn slot waits for the GPU");
+    assert_eq!(slots.len(), 1);
+    for slot in slots {
+        block.release(slot);
+    }
+    let held: u64 = (0..3).map(|s| fake.block.holds(s)).sum();
+    assert_eq!(held, 1, "only the shown slot");
+    // A slot no submission released (headless) goes after a while.
+    // (The submission above drew the shown slot, so the next frame sends
+    // it to wait for the GPU.)
+    assert!(fake.publish(22));
+    assert!(picture.poll(t0));
+    let held: u64 = (0..3).map(|s| fake.block.holds(s)).sum();
+    assert_eq!(held, 2, "the drawn slot waits for a GPU that never reports");
     assert!(!picture.poll(t0 + Duration::from_secs(2)));
-    assert_eq!(fake.block.holds(first.slot), 0);
-    assert!(fake.publish(3));
+    let held: u64 = (0..3).map(|s| fake.block.holds(s)).sum();
+    assert_eq!(held, 1);
     let stats = picture.stats(t0);
     assert_eq!((stats.transport, stats.fell_back), (Some(Transport::Surface), None));
     drop(picture);
-    assert_eq!(fake.block.holds(0) + fake.block.holds(1), 0, "a dropped picture lets go");
+    assert_eq!(fake.block.holds(0) + fake.block.holds(1) + fake.block.holds(2), 0, "a dropped picture lets go");
 }
 
 #[cfg(target_os = "macos")]
@@ -276,7 +305,7 @@ fn surfaces_studio_cannot_open_fall_back_once_with_the_reason() {
     use agent_proto::picture_surface::Pair;
     let fake = FakeSurfaces::new("bogus");
     // The game names surfaces nobody can look up.
-    fake.block.set_pair(Pair { generation: 2, ids: [u32::MAX, u32::MAX - 1], size: (4, 2) });
+    fake.block.set_pair(Pair { generation: 2, ids: [u32::MAX, u32::MAX - 1, u32::MAX - 2], size: (4, 2) });
     let w = fake.block.begin_write().unwrap();
     fake.block.publish(
         w,
@@ -287,7 +316,7 @@ fn surfaces_studio_cannot_open_fall_back_once_with_the_reason() {
     assert!(!picture.poll(t0));
     let stats = picture.stats(t0);
     assert!(stats.fell_back.as_deref().is_some_and(|why| why.contains("IOSurfaceLookup")), "{stats:?}");
-    assert_eq!(fake.block.holds(0) + fake.block.holds(1), 0, "the taken slot is given back");
+    assert_eq!(fake.block.holds(0) + fake.block.holds(1) + fake.block.holds(2), 0, "the taken slot is given back");
     // A panel that could not make the texture falls back the same way.
     let fake = FakeSurfaces::new("import");
     let mut picture = fake.picture(t0);

@@ -401,7 +401,7 @@ the scenario: the default **Lit** view is the finished game picture, the
 geometry and lighting groups inspection views, each private to the
 editor view and leaving the simulation unchanged. In the World
 the View menu's **Shading** picks the views it offers (Game, Flat,
-Lightmap only, Collision: [frame.md](frame.md#one-world)); the rest are
+Lightmap only, Texel density, Collision: [frame.md](frame.md#one-world)); the rest are
 reached through the API.
 
 | View group | Modes | API projection |

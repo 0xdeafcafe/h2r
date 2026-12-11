@@ -27,6 +27,9 @@ pub struct ForgeVariantUi {
     drafts: HashMap<String, (String, String)>,
     /// Why the last text was not a value.
     error: Option<String>,
+    /// The Open variant picker's search and the rows it last read.
+    query: String,
+    listed: Option<Vec<(String, String)>>,
 }
 
 /// A thing's row: what it places, its block and where it comes from.
@@ -44,6 +47,62 @@ pub(crate) fn row_label(thing: &Thing) -> String {
         (false, false) => "the map's own, edited",
     };
     format!("{item}  [{origin}]  {} fields", thing.fields.len())
+}
+
+const OPEN_POPUP: &str = "Open a Forge variant###forge-open-dialog";
+
+/// The variant's own controls: Save, the mode's switch, and a searchable
+/// picker for the variants of every map (the packages' and the game's).
+fn header_row(ui: &Ui, app: &App, st: &mut ForgeVariantUi, open: &crate::app::forge_variants::Open, actions: &mut Vec<Action>) {
+    use crate::app::forge_variants::Origin;
+    let can_save = open.dirty() || open.origin == Origin::Store;
+    if controls::action_off(ui, "Save", "forge-save", (!can_save).then_some("No edits since it was opened or saved")) {
+        actions.push(Action::Forge(ForgeAction::Save));
+    }
+    ui.set_item_tooltip("Write the variant as a map-variant item of the edit target (Cmd+S)");
+    ui.same_line();
+    if controls::picker(ui, "Open variant", "forge-open") {
+        st.query.clear();
+        st.listed = None;
+        ui.open_popup(OPEN_POPUP);
+    }
+    ui.set_item_tooltip("Another Forge variant, of this map or any other");
+    ui.same_line();
+    let on = app.forge_mode_on();
+    if controls::switch(ui, "Forge mode", "forge-mode-switch", on) {
+        actions.push(if on { Action::LeaveForge } else { Action::OpenForge });
+    }
+    ui.set_item_tooltip("On: the World edits this variant over the level, never the level itself");
+    let Some(_modal) = ui.begin_modal_popup_config(OPEN_POPUP).begin() else { return };
+    if ui.input_text("Search##forge-open-search", &mut st.query).build() {
+        st.listed = None;
+    }
+    let rows = st.listed.get_or_insert_with(|| {
+        app.forge_variant_list(&st.query, 100)
+            .ok()
+            .and_then(|v| v["rows"].as_array().cloned())
+            .unwrap_or_default()
+            .iter()
+            .filter(|r| r["editable"].as_bool().unwrap_or(false))
+            .filter_map(|r| {
+                let asset = r["asset"].as_str()?.to_owned();
+                let label = format!("{}  ({}, {})", r["name"].as_str().unwrap_or(""), r["map"].as_str().unwrap_or(""), r["source"].as_str().unwrap_or(""));
+                Some((asset, label))
+            })
+            .collect()
+    });
+    if rows.is_empty() {
+        crate::ui::states::empty(ui, "No Forge variant matches");
+    }
+    for (asset, label) in rows.iter() {
+        if ui.selectable(format!("{label}##{asset}")) {
+            actions.push(Action::OpenAsset { asset: asset.clone(), map: None });
+            ui.close_current_popup();
+        }
+    }
+    if controls::ghost(ui, "Close", "forge-open-close") || ui.is_key_pressed(dear_imgui_rs::Key::Escape) {
+        ui.close_current_popup();
+    }
 }
 
 /// The own game in Forge, under the header: what its `forge.things` last
@@ -294,6 +353,7 @@ pub fn window(ui: &Ui, app: &App, st: &mut ForgeVariantUi, actions: &mut Vec<Act
             if let Some(e) = &st.error {
                 crate::ui::states::failed(ui, "The variant was not changed", e);
             }
+            header_row(ui, app, st, open, actions);
             live(ui, app, actions);
             live_account(ui, app, actions);
             if app.forge_mode_on() {

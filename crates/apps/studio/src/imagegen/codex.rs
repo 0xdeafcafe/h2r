@@ -45,7 +45,7 @@ pub const TIMEOUT: Duration = Duration::from_secs(600);
 /// The file the prompt asks Codex to copy its picture to.
 pub const OUT_FILE: &str = "out.png";
 
-const INSTALL: &str = "install the Codex CLI (`npm install -g @openai/codex` or `brew install codex`), then run `codex login` and sign in with ChatGPT";
+pub(crate) const INSTALL: &str = "install the Codex CLI (`npm install -g @openai/codex` or `brew install codex`), then run `codex login` and sign in with ChatGPT";
 
 /// The Codex CLI, run as a child process.
 #[derive(Clone, Debug)]
@@ -246,7 +246,7 @@ pub fn exec_args(req: &GenRequest, model: Option<&str>) -> Vec<String> {
 
 /// Runs `program args`, feeding `stdin`, for at most `timeout`: exit
 /// success, stdout and stderr.
-fn run(
+pub(crate) fn run(
     program: &Path,
     args: &[String],
     cwd: Option<&Path>,

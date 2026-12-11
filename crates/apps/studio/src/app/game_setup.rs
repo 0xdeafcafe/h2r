@@ -2,12 +2,14 @@
 //! and campaigns of the Game setup document (`Doc::GameSetup`), and the Firefight and Siege
 //! tools of the Map home. Each saves as content of the edit target: a
 //! skull set and a campaign as a `data` item, a Firefight or Siege setup as
-//! the open map's map variant (`map-variant` item).
+//! the open map's map variant (`map-variant` item). The Game variants page
+//! makes `.h2variant` files of the game's `game-variants` folder.
 pub mod campaign;
 pub mod firefight;
 pub mod siege;
 pub mod skulls;
 pub mod variant_doc;
+pub mod game_variants;
 
 /// Game setup's pages, one document (`Doc::GameSetup`) on the Engine
 /// bench: the skull sets and the campaigns.
@@ -16,15 +18,17 @@ pub enum SetupPage {
     #[default]
     Skulls,
     Campaigns,
+    Variants,
 }
 
 impl SetupPage {
-    pub const ALL: [Self; 2] = [Self::Skulls, Self::Campaigns];
+    pub const ALL: [Self; 3] = [Self::Skulls, Self::Campaigns, Self::Variants];
 
     pub fn label(self) -> &'static str {
         match self {
             Self::Skulls => "Skulls",
             Self::Campaigns => "Campaigns",
+            Self::Variants => "Game variants",
         }
     }
 }
@@ -38,6 +42,7 @@ pub struct GameSetup {
     pub opened: bool,
     pub skulls: skulls::SkullsPage,
     pub campaign: campaign::CampaignEditor,
+    pub variants: game_variants::VariantsPage,
     pub firefight: firefight::FirefightTool,
     pub siege: siege::SiegeTool,
 }
@@ -52,6 +57,12 @@ pub enum SetupAction {
     Campaign(campaign::CampaignEdit),
     Firefight(firefight::FirefightEdit),
     Siege(siege::SiegeEdit),
+    /// An edit of the Game variants page.
+    Variants(game_variants::VariantsEdit),
+    /// Give the open game variant to a playlist entry.
+    UseVariant { playlist: usize, entry: usize },
+    /// Save the open game variant and start it in Launch.
+    LaunchVariant,
     /// Open a skull set or a campaign saved in a package.
     OpenSkulls { package: String, path: String },
     OpenCampaign { package: String, path: String },
@@ -70,6 +81,8 @@ pub enum Saved {
     Campaign,
     Firefight,
     Siege,
+    /// The open game variant, as a file of the `game-variants` folder.
+    Variants,
 }
 
 impl super::App {
@@ -86,6 +99,9 @@ impl super::App {
             SetupAction::Campaign(edit) => self.game_setup.campaign.apply(edit),
             SetupAction::Firefight(edit) => self.firefight_edit(edit),
             SetupAction::Siege(edit) => self.game_setup.siege.apply(edit),
+            SetupAction::Variants(edit) => self.variants_apply(edit),
+            SetupAction::UseVariant { playlist, entry } => self.variants_use(playlist, entry),
+            SetupAction::LaunchVariant => self.variants_launch().map(|path| self.info(format!("started {}", path.display()))),
             SetupAction::OpenSkulls { package, path } => self.skulls_open(&package, &path).map_err(|e| e.to_string()),
             SetupAction::OpenCampaign { package, path } => {
                 self.campaign_open(&package, &path).map_err(|e| e.to_string())
@@ -101,12 +117,18 @@ impl super::App {
 
     /// Save `what` to the edit target.
     fn save_setup(&mut self, what: Saved) -> Result<(), String> {
+        if what == Saved::Variants {
+            let path = self.variants_save()?;
+            self.info(format!("saved {}", path.display()));
+            return Ok(());
+        }
         let package = self.edit_target().ok_or_else(|| super::edit_target::NO_TARGET.to_owned())?;
         let path = match what {
             Saved::Skulls => self.skulls_save(&package),
             Saved::Campaign => self.campaign_save(&package),
             Saved::Firefight => self.firefight_save(&package),
             Saved::Siege => self.siege_save(&package),
+            Saved::Variants => unreachable!("saved to the game-variants folder above"),
         }
         .map_err(|e| e.to_string())?;
         self.info(format!("saved {path} in {package}"));

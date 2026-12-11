@@ -1,14 +1,15 @@
-# Game setup in Studio: skulls, campaigns, Firefight and Siege
+# Game setup in Studio: skulls, campaigns, game variants, Firefight and Siege
 
 Status: Partly built. Studio edits and saves all four; the game does not yet read a skull set, honour a campaign's per-mission settings or list a campaign saved in a package.
-Code: `crates/apps/studio/src/app/game_setup.rs` and `app/game_setup/` (state and edits), `ui/game_setup.rs` (pages and panels), `viewport/game_setup.rs` (overlays), `api/game_setup.rs` (methods). Tests: `app/game_setup/*.rs`, `api/tests/game_setup_tests.rs`, `crates/formats/content/src/skull_set.rs`, `content/src/campaign_list/tests.rs`.
+Code: `crates/apps/studio/src/app/game_setup.rs` and `app/game_setup/` (state and edits; `game_variants.rs` is the Game variants page), `ui/game_setup.rs` (pages and panels), `viewport/game_setup.rs` (overlays), `api/game_setup.rs` (methods). Tests: `app/game_setup/*.rs`, `api/tests/game_setup_tests.rs`, `crates/formats/content/src/skull_set.rs`, `content/src/campaign_list/tests.rs`.
 Switch: none.
 
-Game setup is four editors. Two are pages of the Game setup document
+Game setup is five editors. Three are pages of the Game setup document
 (`Doc::GameSetup`), which draws over the Engine bench as the game type
-script does: **Skulls** (skull sets) and **Campaigns** (ordered missions
-of any game). Content > Skulls and Content > Campaigns open it on that
-page. Two are tools of the Map home, next to Encounters:
+script does: **Skulls** (skull sets), **Campaigns** (ordered missions
+of any game) and **Game variants** (a game type's settings as a form).
+Content > Skulls, Content > Campaigns and Content > Game variants open it
+on that page. Two are tools of the Map home, next to Encounters:
 **Firefight** and **Siege**. Each one saves to the edit target as content.
 A skull set and a campaign are `data` items. A Firefight or Siege setup is
 a map variant of the open map. Every control sends one
@@ -64,6 +65,27 @@ gravity_scale = 0.3
 | `fall_damage` | `fall_safe` | 1 to 10 | 3 |
 | `fall_damage` | `fall_damage_per_speed` | 0.05 to 2 | 0.3 |
 | `unlimited_grenades` | `grenade_cap` | 1 to 8, whole | 4 |
+
+### Game variants
+
+A game variant is a `.h2variant` file: a game type's settings (score to
+win, time limit, respawn, weapons, teams and the rest) over the engine's
+built-in script. The page is the library's `variants::VariantEditor` over the
+setting definitions of the open disc's `mainmenu` map (the built-in model
+without a disc, where each setting is a number rather than a menu of the
+values the game offers).
+
+| Area | Holds |
+|---|---|
+| List | a **New game variant** row per game type; **Start from a built-in variant...**, a searchable picker over the disc's own variants, which opens a copy to edit; the **Saved game variants** of the `game-variants` folder |
+| Form | the name, then the settings of the game type by page (`Schema::pages_for`), each a menu of the values the game offers |
+| Inspector | **Save**, Undo, Redo, Revert, Close; what the game would reject; **Use it**: **Save and launch in the open level**, and **Give to entry** for an entry of the open playlist file |
+
+**Save** writes `<data root>/game-variants/<name>.h2variant`, which Custom
+Games lists, Launch takes as `variant`, and a playlist entry takes as its
+record. It refuses a name that is empty and a setting the game's clean-up
+rejects. A new variant of a type carries that engine's built-in script; a
+script's options are edited in the Game type script editor, not here.
 
 ### Campaigns
 
@@ -147,7 +169,7 @@ While the Firefight or Siege tool is open and its Overlay is on,
 
 ## Interfaces
 
-The `skulls.*`, `campaign.*`, `firefight.*` and `siege.*` methods
+The `skulls.*`, `campaign.*`, `variants.*`, `firefight.*` and `siege.*` methods
 ([agent-api-extensions.md](agent-api/agent-api-extensions.md#game-setup)).
 A save goes to `package`, or else to the edit target (`NO_TARGET` when
 there is neither). Map variants are built by `variant_doc::compose`. It
@@ -166,6 +188,8 @@ the ground build read a Studio variant the same way as one made in Forge.
   lacks is refused.
 
 ## Not verified
+
+- A saved game variant has been checked by `variants.*` tests and the library's own, not played through Custom Games from a Studio-made file.
 
 - The game does not read a skull set: neither its `on` list nor its
   dials.

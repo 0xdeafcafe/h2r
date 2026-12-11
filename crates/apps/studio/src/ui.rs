@@ -24,6 +24,7 @@ mod inspect;
 mod layout;
 mod light;
 mod light_bake;
+mod imports_dialog;
 mod light_dialog;
 mod light_ab;
 mod light_inspect;
@@ -103,6 +104,8 @@ mod ui_screens;
 mod hud;
 mod image_gen;
 mod asset_maker;
+mod codex_menu;
+mod new_asset;
 mod textures;
 mod game_setup;
 mod vr_grip;
@@ -271,6 +274,8 @@ pub struct Studio {
     /// The Open level picker's search and group.
     level_picker: chain_row::LevelPicker,
     image_editor: image_gen::Editor,
+    /// The New asset window's picture on the GPU (`ui::new_asset`).
+    new_asset_ui: new_asset::Pictures,
     /// The Sound window over the Tags tool's selected `snd!`.
     sound: sound::SoundUi,
     music: music::MusicUi,
@@ -454,6 +459,7 @@ impl Studio {
             map_list: map_list::MapListUi::default(),
             level_picker: Default::default(),
             image_editor: Default::default(),
+            new_asset_ui: Default::default(),
             sound: sound::SoundUi::new(),
             music: music::MusicUi::default(),
             pixels: pixels::PixelsUi::default(),
@@ -499,6 +505,31 @@ impl Studio {
             return Some("loading");
         }
         None
+    }
+
+    /// The turn of a frame that is not drawn (the window is covered,
+    /// minimised or on another Space): what runs before the UI is built,
+    /// so the game link, the loads and the document tabs go on and an
+    /// agent's call (`view.camera`, a level open) takes effect with the
+    /// window behind another. Nothing here needs a Dear ImGui frame.
+    pub fn service_hidden(&mut self, app: &mut App) {
+        app.poll_loads();
+        app.poll_new_map();
+        app.poll_cards();
+        app.poll_live();
+        app.poll_voice_batch();
+        app.poll_new_lines();
+        app.poll_bot_nav();
+        app.poll_ground();
+        app.poll_disc_values();
+        app.poll_workspace();
+        app.poll_jobs();
+        app.light_queue_tick();
+        app.films_tick();
+        app.poll_content();
+        game_script::poll(app);
+        self.play.update(app);
+        app.sync_tabs();
     }
 
     /// Build one frame of UI and run the actions it produced.
@@ -588,7 +619,7 @@ impl Studio {
         self.hint = None;
         let link = self.play.play.displayed_link(app);
         let own = link.own.is_some();
-        if std::mem::take(&mut app.light_bake.show_log) {
+        if std::mem::take(&mut app.light_bake.show_log) | std::mem::take(&mut app.imports.show_console) {
             self.show_drawer = Some(crate::app::frame::Drawer::Console);
         }
         if let Some(d) = self.show_drawer.take() {
@@ -610,6 +641,7 @@ impl Studio {
             // (app::image_gen), and the project's history.
             image_gen::window(ui, app, self.dialogs, &mut actions, &mut self.image_editor, gpu);
             asset_maker::window(ui, app);
+            new_asset::window(ui, app, &mut self.new_asset_ui, gpu);
             history::window(ui, app, &mut self.history, &mut actions);
         }
         {
@@ -1142,7 +1174,7 @@ impl Studio {
             return;
         };
         if let Some(_m) = ui.begin_menu("File") {
-            for item in [NewMap, OpenSource, OpenFolder] {
+            for item in [NewMap, NewAsset, OpenSource, OpenFolder] {
                 self.window_menu_item(ui, app, item, actions);
             }
             ui.separator();
@@ -1291,7 +1323,7 @@ impl Studio {
         }
     }
 
-    /// Game setup's Skulls and Campaigns pages (docs/apps/studio/game-setup.md):
+    /// Game setup's Skulls, Campaigns and Game variants pages (docs/apps/studio/game-setup.md):
     /// the page switch and the page's list, its cards or missions, and its
     /// inspector.
     fn game_setup_windows(&mut self, ui: &Ui, app: &mut App, r: [frame::Rect; 3], actions: &mut Vec<Action>) {
@@ -1303,15 +1335,18 @@ impl Studio {
             match page {
                 SetupPage::Skulls => game_setup::skulls_list(ui, app, gs, actions),
                 SetupPage::Campaigns => game_setup::campaign_list(ui, app, gs, actions),
+                SetupPage::Variants => game_setup::variants_list(ui, app, gs, actions),
             }
         });
         frame::pinned(ui.window("###game-setup-centre"), r[1], WindowFlags::empty()).build(|| match page {
             SetupPage::Skulls => game_setup::skulls_cards(ui, app, actions),
             SetupPage::Campaigns => game_setup::campaign_missions(ui, app, gs, actions),
+            SetupPage::Variants => game_setup::variants_form(ui, app, actions),
         });
         frame::pinned(ui.window("###game-setup-inspector"), r[2], WindowFlags::empty()).build(|| match page {
             SetupPage::Skulls => game_setup::skulls_inspector(ui, app, actions),
             SetupPage::Campaigns => game_setup::campaign_inspector(ui, app, actions),
+            SetupPage::Variants => game_setup::variants_inspector(ui, app, gs, actions),
         });
     }
 
@@ -2048,6 +2083,7 @@ impl Studio {
 
         new_tag::modal(ui, app, actions);
         light_dialog::modal(ui, app);
+        imports_dialog::modal(ui, app);
         self.new_map_modal(ui, app, actions);
 
         // Open package.
@@ -2131,10 +2167,18 @@ impl Studio {
             }
         }
         let name = starter_map::template::map_name(&title);
-        let refusal = match starter_map::Template::named(template) {
-            Ok(selected) => app.new_map_refusal_for(&selected, kind),
+        let chosen = starter_map::Template::named(template);
+        let refusal = match &chosen {
+            Ok(selected) => app.new_map_refusal_for(selected, kind),
             Err(error) => Some(error.to_string()),
         };
+        // What the starter is and what the map holds, so the map is known
+        // to be playable before Build (`map.templates` answers the same).
+        if let Ok(selected) = &chosen {
+            let _wrap = ui.push_text_wrap_pos(ui.cursor_pos()[0] + 360.0);
+            ui.text_disabled(&selected.description);
+            ui.text_disabled(crate::api::new_map_holds_line(selected, kind));
+        }
         ui.spacing();
         match (&name, &refusal) {
             (_, Some(why)) => ui.text_disabled(why),

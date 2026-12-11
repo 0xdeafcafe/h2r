@@ -180,6 +180,7 @@ fn content_menu(ui: &Ui, app: &mut App, actions: &mut Vec<Action>) {
     use crate::app::Surface;
     let picked = controls::rich_menu(ui, "Content", "bar-content", "Scenarios, game types, strings, games, films and tags: content for every scenario", || {
         let no_level = (!app.session.is_open()).then_some("Open a level first: it lists that level's tags");
+        let no_sky = (!app.session.is_open()).then_some("Open a level first: the sky and the water belong to it");
         let no_bake = if !app.session.is_open() {
             Some("Open a level to bake its lightmaps")
         } else if app.light_bake.queue.active() || app.light_bake.running_job().is_some() {
@@ -187,11 +188,14 @@ fn content_menu(ui: &Ui, app: &mut App, actions: &mut Vec<Action>) {
         } else {
             None
         };
+        let no_forge = (!app.session.is_open()).then_some("Open a level first: Forge edits it as a map variant");
         let shown = |surface: Surface| !app.frame.home && app.surface() == surface;
         vec![
             bar_row("maps").current(app.session.is_open() && !app.frame.home && !app.frame.repository).row(),
             bar_row("rules-script").row(),
             bar_row("playlists").current(shown(Surface::Playlists)).row(),
+            bar_row("game-variants").row(),
+            bar_row("forge").off(no_forge).row(),
             bar_row("text").row(),
             bar_row("games").current(app.frame.home).row(),
             bar_row("films").current(!app.frame.home && films_shown(app)).row(),
@@ -199,9 +203,12 @@ fn content_menu(ui: &Ui, app: &mut App, actions: &mut Vec<Action>) {
             bar_row("all").row(),
             bar_row("tags").current(app.frame.repository && !app.frame.home).row(),
             bar_row("map-tags").off(no_level).row(),
+            bar_row("sky").off(no_sky).row(),
+            bar_row("water").off(no_sky).row(),
             bar_row("fonts").row(),
             bar_row("bake-lightmaps").off(no_bake).row(),
             bar_row("lightmaps").row(),
+            bar_row("imports").row(),
         ]
     });
     match picked {
@@ -216,8 +223,11 @@ fn content_menu(ui: &Ui, app: &mut App, actions: &mut Vec<Action>) {
         Some("tags") => super::frame::show_repository(app),
         Some("map-tags") => super::frame::show_map_tags(app, false),
         Some("text") => actions.push(Action::OpenText),
+        Some("sky") => actions.push(Action::OpenSky),
+        Some("water") => actions.push(Action::PlaceWater),
         Some("fonts") => actions.push(Action::OpenFonts),
         Some("lightmaps") => app.light_bake.dialog.open = true,
+        Some("imports") => app.imports_show(true, None),
         Some("bake-lightmaps") => actions.push(Action::BakeLightmaps),
         Some("films") => actions.push(Action::OpenFilms),
         Some("rules-script") => {
@@ -229,6 +239,10 @@ fn content_menu(ui: &Ui, app: &mut App, actions: &mut Vec<Action>) {
             }
             open_game_types(app, actions, Action::OpenDoc(crate::app::Doc::Rules));
         }
+        Some("forge") => actions.push(Action::OpenForge),
+        Some("game-variants") => actions.push(Action::GameSetup(crate::app::game_setup::SetupAction::Page(
+            crate::app::game_setup::SetupPage::Variants,
+        ))),
         Some("playlists") => open_game_types(app, actions, Action::SetTool(crate::app::ToolKind::Playlists)),
         _ => {}
     }
@@ -333,6 +347,8 @@ fn live_menu(ui: &Ui, app: &mut App, actions: &mut Vec<Action>) {
         Some(Err(line)) => crate::ui::states::failed(ui, "Live did not take that", line),
         None => {}
     }
+    // Codex, which makes the pictures: installed, signed in, the model.
+    super::codex_menu::section(ui, app);
 }
 
 /// Leave Home, the repository and the level's link for a game type editor.

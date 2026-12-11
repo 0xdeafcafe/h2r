@@ -610,7 +610,7 @@ side is `REFUSED`, no map `NO_DOCUMENT`. Tests: `api/tests/siege_tests.rs`.
 
 ## Game setup
 
-`api/game_setup.rs` covers the Skulls and Campaigns pages and the
+`api/game_setup.rs` covers the Skulls, Campaigns and Game variants pages and the
 Firefight and Siege tools ([game-setup.md](../game-setup.md)). A save
 goes to `package`, or else to the edit target. It answers `{package,
 path}`, and with neither `package` nor a target it is `NO_TARGET`. A
@@ -622,6 +622,11 @@ refused edit changes nothing, even when the call made several.
 | `skulls.set` | `skull?` (key or index), `on?`, `dials?` `{key: number}`, `name?` | edits the open set and answers the skull's card |
 | `skulls.open` | `package` and `path`, or `new` | opens a saved set or starts a new one |
 | `skulls.save` | `package?` | writes `skulls/<slug>.skulls.toml` |
+| `variants.list` | | the Game variants page: `types`, the disc's `builtins`, the saved `files`, and the `open` variant (`name`, `type`, `dirty`, `issues`, and its settings by page with each `id`, `title`, `value` and `choices`) |
+| `variants.open` | one of `new` (a game type's key), `builtin` (index or name; opens a copy), `file`, `close` | opens it on the page and answers `variants.list` |
+| `variants.set` | `name?`, `settings?` `{id or title: number, bool or choice label}` | edits the open variant, every change or none, and answers `variants.list` |
+| `variants.save` | | writes `<data>/game-variants/<name>.h2variant`; `REFUSED` with none open, no name or a setting the game rejects; answers `{path, name}` |
+| `variants.use` | `playlist` and `entry` (from 0), or `launch` | gives a playlist entry the record, or saves and starts it in Launch |
 | `campaign.status` | | the open campaign, its `missions`, `dirty`, `refusal`, and the saved `campaigns` |
 | `campaign.levels` | | the levels a mission may be: `{game, map, name}` |
 | `campaign.edit` | `new?`, `info?`, `add?` `{game, map, name?, at?}`, `remove?`, `move?` `{from, to}`, `mission?` with `set?` | edits, applied in that order; `set` merges mission fields and `null` clears one |
@@ -661,6 +666,12 @@ After each map package Studio writes (File > New map, `blockout.build`,
 an opened package saved again) it calls `maps.rescan` on the paired game,
 so the map is listed at once; a game without a pairing finds it with its
 watcher.
+
+`map.templates {}` lists the starters with what a map made from each holds
+(`spawns`, `modes`, flags, equipment; the campaign start, squad and firing
+positions). Every starter holds its spawns, so a new map is playable as
+built. `map.new`'s answer adds `template`, `holds` (the same) and `next`, the
+steps from there to a block-out and a play-test.
 
 `map.new {name, kind?, template?, replace?}` (`api/new_map.rs`) is File > New map
 ([editor.md](../editor.md), "New maps"). It builds a starter map over the open
@@ -704,7 +715,7 @@ Provider `api/blockout_doc.rs` (feature `blockout-build`). Tests: `api/tests/blo
 | `blockout.get` | the open map's block-out document |
 | `blockout.build {doc?}` | builds the document to a brushed structure and collision and answers the report (faces, buried faces, problems) |
 | `blockout.mode {on?, map?, select?}` | turns block-out mode on or off, picks a brush, and answers the mode, the package, the brush count, the grid, whether the gauges are read and the Draft preview of the last build; while it is on the window's Undo and Redo take the document's steps |
-| `blockout.add {kind \| shape, size?, at, yaw?, form?, faces?, group?, param?, id?}` | adds a brush at the end of the document (`kind`: box, floor, wall, ramp, stairs, platform, cover, pillar, arch, rock); answers `{id, name, brush, verdicts, preview, waits}` |
+| `blockout.add {kind \| shape, size?, at, yaw?, form?, faces?, group?, param?, id?}` | adds a brush at the end of the document (`kind`: box, floor, wall, ramp, stairs, platform, cover, pillar, arch, rock, water; the `water` kind is `form: water` unless a form is given; `form` structure, piece, clip, cut or water; `faces` roles floor, wall, ceiling, trim and water); answers `{id, name, brush, verdicts, preview, waits}` |
 | `blockout.set {id, ...}`, `blockout.remove {id \| group}` | changes a brush, or removes one or a group; answers the brush or the ids removed, with `preview` and `waits` |
 | `blockout.place {tool, from, to?}`, `blockout.group {ids, group?}`, `blockout.move {id \| group, by, whole?}` | a brush tool's gesture (what the pointer makes; snaps apply), brushes put in or out of a group, a brush or group moved; each one undo step, answered with `preview` and `waits` |
 
