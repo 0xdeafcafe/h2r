@@ -188,3 +188,42 @@ fn the_crossfade_hands_the_real_to_the_screen_effect() {
     assert_eq!(m.log, [format!("crossfade {:#x}", 2.5f32.to_bits())]);
     assert!(calls(&m).is_empty());
 }
+
+#[test]
+fn set_facing_is_the_teleport_leaf_with_the_facing_words() {
+    // `push 1; push 0; push cx; push edx; call 0x29ffb0`.
+    let c = one(0x002a_2530, &[0x1234_5678, 0xffff_0003]);
+    assert_eq!((c.entry, c.stack, c.then), (0x29ffb0, vec![0x1234_5678, 3, 0, 1], SoundThen::Void));
+}
+
+#[test]
+fn unit_suspended_hands_the_unit_in_eax_and_the_byte_on_the_stack() {
+    let c = one(0x002a_4570, &[0xe000_0007, 0x0101]);
+    assert_eq!((c.entry, c.eax, c.stack, c.then), (0x11a770, 0xe000_0007, vec![1], SoundThen::Void));
+    let c = one(0x002a_4570, &[0xe000_0007, 0x0100]);
+    assert_eq!(c.stack, [0], "the byte, not the word");
+}
+
+#[test]
+fn unit_set_emotion_skips_a_none_unit_and_pushes_one_point_oh() {
+    none_made(0x002a_3b70, &[NONE, 2]);
+    let c = one(0x002a_3b70, &[0xe000_0001, 0xabcd_0002]);
+    assert_eq!(
+        (c.entry, c.eax, c.esi, c.stack, c.xmm),
+        (0x10e9f0, 0xe000_0001, 2, vec![0x3f80_0000], vec![(0, 0x3f80_0000)])
+    );
+}
+
+#[test]
+fn vehicle_riders_answers_the_leafs_list_from_ecx() {
+    let c = one(0x002a_4230, &[0xe000_0009]);
+    assert_eq!((c.entry, c.ecx, c.then), (0x11b040, Some(0xe000_0009), SoundThen::Eax));
+}
+
+#[test]
+fn the_pvs_camera_is_the_word_in_ax_and_the_hud_clear_takes_nothing() {
+    let c = one(0x002a_8e30, &[0xabcd_ffff]);
+    assert_eq!((c.entry, c.eax), (0x138a40, 0xffff));
+    let c = one(0x002a_ae20, &[]);
+    assert_eq!((c.entry, c.stack.len(), c.then), (0x24cdaf, 0, SoundThen::Void));
+}
