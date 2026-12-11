@@ -313,3 +313,130 @@ fn a_projectile_part_is_an_object_part() {
     assert_eq!(e.refs.key(map::TagId(0xfc00_0000)), Some(&key));
     assert_eq!(type_group(FourCC(*b"snd!")), FourCC(*b"snd!"));
 }
+
+/// A beam part is left out and named as before unless the caller offers
+/// beams; offered, the closure is asked once with the event's lifetime (one
+/// tick for an event with no duration) and its projectile becomes a part of
+/// type `obje`.
+#[test]
+fn a_beam_part_is_an_object_part_when_beams_are_offered() {
+    let s = invented(&[(b"beam", 9)]);
+    let e = convert(&s, &[String::new()], &mut |_, _| panic!("a beam is not offered to the plain closure")).unwrap();
+    assert_eq!(e.parts, 0);
+    assert!(e.losses.iter().any(|l| l.contains("part beam left out: a beam system")), "{:?}", e.losses);
+
+    let carrier = TagKey::new(FourCC(*b"proj"), "halo3\\fx\\firing_3p_carrier_33ms");
+    let mut asked = Vec::new();
+    let e = convert_in(
+        &s,
+        &[String::new()],
+        &mut |group, datum, cx| {
+            asked.push((group.to_string(), datum.index(), cx.lifetime));
+            Part::Kept(FourCC(*b"proj"), carrier.clone())
+        },
+        None,
+        true,
+    )
+    .unwrap();
+    assert_eq!(asked, vec![("beam".to_owned(), 9, h1_objects::particles::TICK)]);
+    assert_eq!(e.parts, 1);
+    let r = h2_record(&e);
+    let Some(Val::Block(events)) = r.at("events") else { panic!("events") };
+    let Some(Val::Block(parts)) = events[0].at("parts") else { panic!("parts") };
+    assert_eq!(parts[0].at("type_group"), Some(&Val::Int(u32::from_be_bytes(*b"obje").into())));
+    assert_eq!(e.refs.key(map::TagId(0xfc00_0000)), Some(&carrier));
+}
+
+fn beam() -> Beam {
+    Beam {
+        length: 120.0,
+        density: 1.0,
+        thickness: [0.05, 0.2],
+        alpha: [0.0, 1.0],
+        colour: Some([1.0, 0.0, 0.0]),
+        shape: 0,
+        tiling: [1.0, 1.0],
+        scrolling: [0.0, 0.0],
+    }
+}
+
+fn f32_le(b: &[u8], at: usize) -> f32 {
+    f32::from_le_bytes(b[at..at + 4].try_into().unwrap())
+}
+
+/// A beam's contrail carries its bitmap, blend, rate and the two states of
+/// its points; what it cannot follow is named.
+#[test]
+fn a_beam_becomes_a_contrail_of_two_points() {
+    let bitmap = TagKey::new(FourCC(*b"bitm"), "halo3\\fx\\contrails\\_bitmaps\\beam");
+    let physics = TagKey::new(FourCC(*b"pphy"), "halo3\\fx\\beam_point_physics");
+    let pic = ContrailPicture { bitmap: Some(&bitmap), physics: &physics, colour: [1.0, 0.2, 0.0], blend: 7, lifetime: 0.45 };
+    let c = contrail(&beam(), &pic).unwrap();
+    let b = &c.root.bytes;
+    assert_eq!(b.len(), 0xf0);
+    assert_eq!(f32_le(b, 0x4), BEAM_POINT_RATE);
+    assert_eq!(u16::from_le_bytes([b[0x18], b[0x19]]), 4, "viewer facing");
+    assert_eq!(u16::from_le_bytes([b[0x66], b[0x67]]), 7, "blend");
+    assert_eq!(u32::from_le_bytes([b[0x60], b[0x61], b[0x62], b[0x63]]), 1);
+    let named: Vec<&TagKey> = (0xfc00_0000u32..).map_while(|i| c.refs.key(map::TagId(i))).collect();
+    assert_eq!(named, vec![&bitmap, &physics], "the bitmap, then the points' one physics");
+    let (count, child) = c
+        .root
+        .fixups
+        .iter()
+        .find_map(|f| match &f.kind {
+            map::build::FixupKind::Block { count, child } if f.offset == 0xe8 => Some((*count, child)),
+            _ => None,
+        })
+        .expect("a points block");
+    assert_eq!(count, 2);
+    // State 0 holds half the lifetime then fades over the other half; its
+    // width is the thickness maximum, its alpha the alpha maximum.
+    assert_eq!([f32_le(&child.bytes, 0x0), f32_le(&child.bytes, 0x4)], [0.225; 2]);
+    assert_eq!([f32_le(&child.bytes, 0x8), f32_le(&child.bytes, 0xc)], [0.225; 2]);
+    assert_eq!(f32_le(&child.bytes, 0x18), 0.2);
+    assert_eq!(f32_le(&child.bytes, 0x1c), 1.0);
+    assert_eq!([f32_le(&child.bytes, 0x20), f32_le(&child.bytes, 0x24), f32_le(&child.bytes, 0x28)], [1.0, 0.2, 0.0]);
+    // State 1 is gone at once: alpha 0.
+    assert_eq!(f32_le(&child.bytes, 0x40 + 0x1c), 0.0);
+    assert_eq!(f32_le(&child.bytes, 0x40), 0.0);
+    let lines = c.losses.join("\n");
+    assert!(lines.contains("thickness 0.05 to 0.2"), "{lines}");
+    assert!(lines.contains("alpha 0 to 1"), "{lines}");
+}
+
+/// The projectile that carries a beam's contrails has no model, flies the
+/// length in two ticks and attaches each contrail.
+#[test]
+fn a_beam_projectile_carries_its_contrails_and_flies_their_length() {
+    let a = TagKey::new(FourCC(*b"cont"), "halo3\\fx\\firing_1p_450ms");
+    let b = TagKey::new(FourCC(*b"cont"), "halo3\\fx\\firing_1p_1_450ms");
+    let (root, refs) = beam_projectile(&[a.clone(), b.clone()], 120.0).unwrap();
+    assert_eq!(u16::from_le_bytes([root.bytes[0], root.bytes[1]]), 5, "object type: projectile");
+    let (count, _) = root
+        .fixups
+        .iter()
+        .find_map(|f| match &f.kind {
+            map::build::FixupKind::Block { count, child } if f.offset == 0x94 => Some((*count, child)),
+            _ => None,
+        })
+        .expect("an attachments block");
+    assert_eq!(count, 2);
+    assert_eq!(refs.key(map::TagId(0xfc00_0000)), Some(&a));
+    assert_eq!(refs.key(map::TagId(0xfc00_0001)), Some(&b));
+    assert_eq!(f32_le(&root.bytes, 0x17c), 120.0 / BEAM_FLIGHT, "initial velocity");
+    assert_eq!(f32_le(&root.bytes, 0x180), 120.0 / BEAM_FLIGHT, "final velocity");
+    assert_eq!(f32_le(&root.bytes, 0xe0), 120.0, "maximum range");
+}
+
+/// The blend of `shaders\beam`'s options as Halo 2's, and the ones it
+/// approximates are named.
+#[test]
+fn beam_blends_map_to_halo_2_s_and_the_approximate_are_named() {
+    assert_eq!(contrail_blend("additive"), (3, None));
+    assert_eq!(contrail_blend("add_src_times_srcalpha"), (7, None));
+    assert_eq!(contrail_blend("alpha_blend"), (0, None));
+    let (code, why) = contrail_blend("inv_alpha_blend");
+    assert_eq!(code, 0);
+    assert!(why.is_some());
+}

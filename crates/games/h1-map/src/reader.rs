@@ -67,6 +67,10 @@ pub struct ResourceReport {
     pub resolved: Vec<(String, usize)>,
     /// Each reference that resolves nowhere: its named error.
     pub unresolved: Vec<String>,
+    /// Each `loc.map` text tag of Halo PC's shell menus (`ui\shell\...`)
+    /// that resolves nowhere: its named error. No Halo 2 screen reads one, so
+    /// it is not an unresolved reference ([`H1Map::is_pc_menu_text`]).
+    pub menu_text: Vec<String>,
 }
 
 impl ResourceReport {
@@ -75,8 +79,16 @@ impl ResourceReport {
         let mut parts: Vec<String> =
             self.resolved.iter().map(|(s, n)| format!("{n} from {s}")).collect();
         parts.push(format!("{} unresolved", self.unresolved.len()));
+        if !self.menu_text.is_empty() {
+            parts.push(format!("{} PC menu text", self.menu_text.len()));
+        }
         format!("resource references: {}", parts.join(", "))
     }
+}
+
+/// Whether a text tag's name is under Halo PC's shell menus (`ui\shell\`).
+pub fn is_pc_menu_name(name: &str) -> bool {
+    name.to_ascii_lowercase().starts_with("ui\\shell\\")
 }
 
 /// Bytes of a `snd!` header: the part of a Custom Edition sound resource
@@ -602,6 +614,17 @@ impl H1Map {
         self.resolve(tag).err().map(|e| e.to_string())
     }
 
+    /// Whether `tag` is a text tag of Halo PC's own shell menus: a `font`,
+    /// `ustr` or `hmt ` a resource map holds, named `ui\shell\...`
+    /// (`ui\shell\solo_game\pause_game\pause_game_options`). The Halo 2
+    /// menus never show one, so one no source has the text of is left out
+    /// without a note; a level's own text (`ui\hud\...`) is never one.
+    pub fn is_pc_menu_text(&self, tag: &Tag) -> bool {
+        tag.resource.is_some()
+            && ResourceKind::of_group(tag.group) == Some(ResourceKind::Loc)
+            && is_pc_menu_name(&tag.name)
+    }
+
     /// Where each of this map's references into resource maps resolves
     /// ([`H1Map::resolve`] for the tags a resource map holds, `sounds.map`
     /// by path for an external `snd!`), counted by source, and those that
@@ -625,6 +648,7 @@ impl H1Map {
                 match self.resolve(t) {
                     Ok(Resolved::Resource { kind, .. }) => count(self.resources.place(kind)),
                     Ok(Resolved::Donor { label, .. }) => count(format!("{label} (inline)")),
+                    Err(e) if self.is_pc_menu_text(t) => out.menu_text.push(e.to_string()),
                     Err(e) => unresolved.push(e.to_string()),
                 }
             } else if t.group == Group::SOUND && t.external {

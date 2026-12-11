@@ -20,9 +20,9 @@ impl Provider for ImportsApi {
         vec![
             def(
                 m::IMPORTS_LIST,
-                "The Imports view (docs/apps/studio/imports.md): per game (`halo1`, `halo3`) the maps of the disc folder's sources and of the tag store, each with its `state` (`converted`, `converting`: its source's install runs, `failed`: errors and no level entry, `stale`: converted but its source is out of date, `not_converted`), the source that holds it, its `gaps` (named errors, losses and refused closures; `errors` and `losses` list the first 8, or all with `all`), then the game's `converter` version, when the last import ended, its log file, state counts and sources with the running install's job and progress. Read from the store's files (`errors.txt`, `losses.txt`, `levels/`, `converter`, `import.log`), so a conversion `h2 import` ran shows too. `game` one game; `state` one of converted, converting, failed, stale, not_converted or `problem` (anything not converted, or with gaps); `query` words in the map's stem; `refresh` reads the files again at once",
+                "The Imports tab (docs/apps/studio/imports.md): per game (`halo1`, `halo3`) the maps of the disc folder's sources and of the tag store, each with its `title` (the game's name), `group` (campaign, multiplayer or other), `state` (`converted`, `converting`: its source's install runs, `failed`: errors and no level entry, `stale`: converted but its source is out of date, `not_converted`), the source that holds it, its `gaps` (named errors, losses and refused closures; `errors` and `losses` list the first 8, or all with `all`) and `gap_groups` (`{kind, severity: error|left_out, count}` by tag kind), then the game's `converter` version, when the last import ended (`last_import_ms`, Unix ms), its log file, `counts` (states, `with_gaps` and `gaps: {errors, refused, left_out}` summed over the maps) and one source per kind with its true `state` (`converted`, `partial`, `stale`, `converting`, `not_converted`: from what the store holds of its `maps`, `converted` of them), the installer's own `install` state and the running install's job and progress. Read from the store's files (`errors.txt`, `losses.txt`, `levels/`, `converter`, `import.log`), so a conversion `h2 import` ran shows too. `game` one game; `state` one of converted, converting, failed, stale, not_converted or `problem` (anything not converted, or with errors or refused tags: not a map that only left things out); `query` words in the map's stem; `refresh` reads the files again at once",
                 r#"{"game?":"halo1|halo3","state?":"string","query?":"string","all?":"boolean","refresh?":"boolean"}"#,
-                r#"{"open":"boolean","folder":"string|null","scanning":"boolean","converting":"{source,job,done,total,line}|null","last_install":"{source,ok,error}|null","games":"[{game,label,converter,last_import_ms,log,counts,sources,maps:[{game,map,state,source,kind,gaps,errors,error_count,losses,loss_count,refused,error}]}]"}"#,
+                r#"{"open":"boolean","folder":"string|null","scanning":"boolean","converting":"{source,job,done,total,line}|null","last_install":"{source,ok,error}|null","games":"[{game,label,converter,last_import_ms,log,counts,sources:[{id,kind,label,state,install,maps,converted,job,progress}],maps:[{game,map,title,group,state,source,kind,gaps,errors,error_count,losses,loss_count,refused,error,gap_groups}]}]"}"#,
                 r#"{"state":"problem"}"#,
             ),
             def(
@@ -48,7 +48,7 @@ impl Provider for ImportsApi {
             ),
             def(
                 m::IMPORTS_VIEW,
-                "The Imports dialog (Content > Imports): `open` shows or closes it, `game` picks its tab, `problems` limits its list to what is not converted or has gaps, `query` fills its search, `map` picks the map whose gaps and log it shows, and `log` opens the console on the last install's log. Answers the dialog's state",
+                "The Imports tab of the bottom drawer (Content > Imports): `open` brings it to the front or puts the drawer away, `game` picks its tab, `problems` limits its list to maps that need a look (not converted, or with errors), `query` fills its search, `map` picks the map whose gaps and log it shows, and `log` opens the console on the last install's log. Answers the tab's state",
                 r#"{"open?":"boolean","game?":"halo1|halo3","problems?":"boolean","query?":"string","map?":"string|null","log?":"boolean"}"#,
                 r#"{"open":"boolean","game":"string","problems":"boolean","query":"string","map":"string|null"}"#,
                 r#"{"open":true,"game":"halo3"}"#,
@@ -149,7 +149,7 @@ fn view(app: &mut App, p: &P) -> Reply {
     }
     let game = h1_store::key::Game::ALL.get(app.imports.tab).map_or("halo1", |g| g.dir());
     Ok(json!({
-        "open": app.imports.open, "game": game, "problems": app.imports.only_problems,
+        "open": app.imports_visible(), "game": game, "problems": app.imports.only_problems,
         "query": app.imports.query, "map": app.imports.picked,
     }))
 }

@@ -30,6 +30,7 @@ use serde_json::{Value, json};
 
 use super::App;
 use super::content_sources::source_id;
+use super::imports_titles::{self, Group};
 
 /// How long a read of the store stands before the window reads it again.
 const FRESH: Duration = Duration::from_secs(2);
@@ -60,8 +61,6 @@ pub fn game_named(id: &str) -> Option<StoreGame> {
 /// The Imports view's state (`App::imports`).
 #[derive(Default)]
 pub struct Imports {
-    /// The dialog is open.
-    pub open: bool,
     /// The tab: an index of [`StoreGame::ALL`].
     pub tab: usize,
     /// The search over the maps.
@@ -106,6 +105,12 @@ pub struct Level {
 pub struct MapRow {
     pub game: StoreGame,
     pub stem: String,
+    /// The game's name of the map (`imports_titles`).
+    pub title: String,
+    pub group: Group,
+    /// The source the store's level entry says it was converted from
+    /// (`disc`, `pc`, `custom_edition`).
+    pub from: Option<&'static str>,
     /// `converting`, `failed`, `stale`, `converted` or `not_converted`.
     pub state: &'static str,
     /// The source (an id of `content.sources`) that holds it, when the disc folder does.
@@ -123,6 +128,18 @@ impl MapRow {
         self.errors.len() + self.losses.len() + self.refused
     }
 
+    /// A map that needs a look: not converted, failed, out of date, or
+    /// converted with errors or refused tags. What a conversion only left
+    /// out or changed (`losses`) is expected and does not make it one.
+    pub fn is_problem(&self) -> bool {
+        self.state != "converted" || !self.errors.is_empty() || self.refused > 0
+    }
+
+    /// The map's gaps by tag kind.
+    pub fn gap_groups(&self) -> Vec<GapGroup> {
+        gap_groups(&self.errors, &self.losses)
+    }
+
     /// The row as the agent API gives it.
     pub fn json(&self, all: bool) -> Value {
         let cut = |v: &[String]| -> Vec<String> {
@@ -131,6 +148,8 @@ impl MapRow {
         json!({
             "game": game_id(self.game),
             "map": self.stem,
+            "title": self.title,
+            "group": self.group.id(),
             "state": self.state,
             "source": self.source,
             "kind": self.kind,
@@ -141,7 +160,159 @@ impl MapRow {
             "loss_count": self.losses.len(),
             "refused": self.refused,
             "error": self.errors.first(),
+            "gap_groups": self
+                .gap_groups()
+                .iter()
+                .map(|g| json!({"kind": g.kind, "severity": g.severity, "count": g.items.len()}))
+                .collect::<Vec<_>>(),
         })
+    }
+}
+
+/// One tag kind's gaps of a map: the errors or the losses of its tags.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct GapGroup {
+    /// The tag's group code (`bitm`, `shdr`), else `other`.
+    pub kind: String,
+    /// `error` (a tag the conversion could not write) or `left_out` (what
+    /// it dropped or changed).
+    pub severity: &'static str,
+    /// Each gap without its kind: the tag's path and why.
+    pub items: Vec<String>,
+}
+
+/// A tag group code in words, for the gap lists; an unknown code as it is.
+pub fn kind_name(code: &str) -> &str {
+    match code {
+        "bitm" => "Bitmaps",
+        "shdr" => "Shaders",
+        "snd!" => "Sounds",
+        "scnr" => "Scenarios",
+        "effe" => "Effects",
+        "efsc" => "Effect scenery",
+        "beam" => "Beams",
+        "bloc" => "Crates",
+        "weap" => "Weapons",
+        "vehi" => "Vehicles",
+        "mode" => "Models",
+        "coll" => "Collision models",
+        "phmo" => "Physics models",
+        "proj" => "Projectiles",
+        "other" => "Other",
+        other => other,
+    }
+}
+
+/// `<kind> <path>: <why>` as `(kind, "<path>: <why>")`; a line with no kind
+/// is `("other", the line)`.
+fn split_kind(line: &str) -> (String, String) {
+    let head = line.split(": ").next().unwrap_or(line);
+    match line.split_once(' ') {
+        Some((kind, rest)) if head.contains(' ') => (kind.to_owned(), rest.to_owned()),
+        _ => ("other".to_owned(), line.to_owned()),
+    }
+}
+
+/// `errors` then `losses`, grouped by tag kind: the errors first, the
+/// biggest group of a severity first.
+pub fn gap_groups(errors: &[String], losses: &[String]) -> Vec<GapGroup> {
+    let mut out: Vec<GapGroup> = Vec::new();
+    for (severity, lines) in [("error", errors), ("left_out", losses)] {
+        let mut by: BTreeMap<String, Vec<String>> = BTreeMap::new();
+        for line in lines {
+            let (kind, rest) = split_kind(line);
+            by.entry(kind).or_default().push(rest);
+        }
+        let mut groups: Vec<GapGroup> = by.into_iter().map(|(kind, items)| GapGroup { kind, severity, items }).collect();
+        groups.sort_by(|a, b| b.items.len().cmp(&a.items.len()).then_with(|| a.kind.cmp(&b.kind)));
+        out.extend(groups);
+    }
+    out
+}
+
+/// What a game's maps add up to: the states and the gaps by severity.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Summary {
+    pub converted: usize,
+    pub converting: usize,
+    pub failed: usize,
+    pub stale: usize,
+    pub not_converted: usize,
+    /// Maps with any gap.
+    pub with_gaps: usize,
+    pub errors: usize,
+    pub refused: usize,
+    pub left_out: usize,
+}
+
+impl Summary {
+    pub fn of(rows: &[MapRow]) -> Summary {
+        let mut s = Summary::default();
+        for r in rows {
+            match r.state {
+                "converted" => s.converted += 1,
+                "converting" => s.converting += 1,
+                "failed" => s.failed += 1,
+                "stale" => s.stale += 1,
+                _ => s.not_converted += 1,
+            }
+            s.with_gaps += usize::from(r.gaps() > 0);
+            s.errors += r.errors.len();
+            s.refused += r.refused;
+            s.left_out += r.losses.len();
+        }
+        s
+    }
+
+    pub fn json(&self) -> Value {
+        json!({
+            "converted": self.converted, "converting": self.converting, "failed": self.failed,
+            "stale": self.stale, "not_converted": self.not_converted, "with_gaps": self.with_gaps,
+            "gaps": {"errors": self.errors, "refused": self.refused, "left_out": self.left_out},
+        })
+    }
+}
+
+/// One source of the disc folder with its true state: what the store holds
+/// of it, not only what the installer's dry run says.
+#[derive(Clone, Debug)]
+pub struct SourceRow {
+    /// A `content.sources` id.
+    pub id: String,
+    pub kind: Kind,
+    /// The installer's own state (`content.sources`): `new`, `stale`,
+    /// `installed`, `installing`.
+    pub install: &'static str,
+    /// `converting`, `converted`, `stale`, `partial` or `not_converted`.
+    pub state: &'static str,
+    pub maps: usize,
+    /// Its maps the store holds.
+    pub converted: usize,
+}
+
+/// The store's level `source` word of a source kind.
+fn level_source(kind: Kind) -> Option<&'static str> {
+    match kind {
+        Kind::Halo1Xbox | Kind::Halo3Xbox => Some("disc"),
+        Kind::Halo1Pc => Some("pc"),
+        Kind::Halo1Ce => Some("custom_edition"),
+        _ => None,
+    }
+}
+
+/// A source's true state from the installer's `install` state and how many
+/// of its `maps` the store holds.
+pub fn source_state(install: &str, maps: usize, converted: usize) -> &'static str {
+    if install == "installing" {
+        "converting"
+    } else if install == "stale" && converted > 0 {
+        "stale"
+    } else if maps > 0 && converted >= maps {
+        "converted"
+    } else if converted > 0 {
+        "partial"
+    } else {
+        "not_converted"
     }
 }
 
@@ -279,10 +450,48 @@ impl App {
             .map_or((None, None), |r| (r.converter.clone(), r.last_import_ms))
     }
 
-    /// The sources of the disc folder that convert into `game`'s store.
+    /// The sources of the disc folder that convert into `game`'s store, one
+    /// per kind: the installer's states are by kind, so two folders of one
+    /// kind are one source with their maps together.
     pub fn imports_sources(&self, game: StoreGame) -> Vec<Source> {
         let Some(found) = self.content() else { return Vec::new() };
-        found.scan.sources.iter().filter(|s| source_game(s) == Some(game) && s.kind.status() != Status::Unsupported).cloned().collect()
+        let mut out: Vec<Source> = Vec::new();
+        for s in found.scan.sources.iter().filter(|s| source_game(s) == Some(game) && s.kind.status() != Status::Unsupported) {
+            match out.iter_mut().find(|o| o.kind == s.kind) {
+                Some(have) => {
+                    for m in &s.maps {
+                        if !have.maps.contains(m) {
+                            have.maps.push(m.clone());
+                        }
+                    }
+                    have.maps.sort();
+                }
+                None => out.push(s.clone()),
+            }
+        }
+        out
+    }
+
+    /// `game`'s sources with the state the store shows for each: how many of
+    /// its maps `rows` (from [`Self::imports_rows`]) hold converted.
+    pub fn imports_source_rows(&self, game: StoreGame, rows: &[MapRow]) -> Vec<SourceRow> {
+        self.imports_sources(game)
+            .iter()
+            .map(|s| {
+                let install = self.content_state(s);
+                let from = level_source(s.kind);
+                let converted = s
+                    .maps
+                    .iter()
+                    .filter(|m| {
+                        rows.iter().any(|r| {
+                            r.stem.eq_ignore_ascii_case(m) && matches!(r.state, "converted" | "stale") && (from.is_none() || r.from.is_none() || r.from == from)
+                        })
+                    })
+                    .count();
+                SourceRow { id: source_id(s), kind: s.kind, install, state: source_state(install, s.maps.len(), converted), maps: s.maps.len(), converted }
+            })
+            .collect()
     }
 
     /// The Imports view's maps of `game`: every map of the disc folder's
@@ -290,21 +499,25 @@ impl App {
     pub fn imports_rows(&mut self, game: StoreGame, force: bool) -> Vec<MapRow> {
         let read = self.imports_read(force).into_iter().find(|r| r.game == Some(game)).unwrap_or_default();
         let sources = self.imports_sources(game);
+        let blank = |stem: &str, state: &'static str| MapRow {
+            game,
+            stem: stem.to_owned(),
+            title: imports_titles::title_of(game, stem),
+            group: imports_titles::group_of(game, stem, None),
+            from: None,
+            state,
+            source: None,
+            kind: None,
+            errors: Vec::new(),
+            losses: Vec::new(),
+            refused: 0,
+        };
         let mut rows: BTreeMap<String, MapRow> = BTreeMap::new();
         for s in &sources {
             let id = source_id(s);
             let state = self.content_state(s);
             for map in &s.maps {
-                let row = rows.entry(map.to_lowercase()).or_insert_with(|| MapRow {
-                    game,
-                    stem: map.to_lowercase(),
-                    state: "not_converted",
-                    source: None,
-                    kind: None,
-                    errors: Vec::new(),
-                    losses: Vec::new(),
-                    refused: 0,
-                });
+                let row = rows.entry(map.to_lowercase()).or_insert_with(|| blank(&map.to_lowercase(), "not_converted"));
                 // The source nearest to done is the one named.
                 if row.source.is_none() || state == "installing" {
                     row.source = Some(id.clone());
@@ -315,17 +528,14 @@ impl App {
             }
         }
         for (stem, level) in &read.levels {
-            let row = rows.entry(stem.clone()).or_insert_with(|| MapRow {
-                game,
-                stem: stem.clone(),
-                state: "converted",
-                source: None,
-                kind: None,
-                errors: Vec::new(),
-                losses: Vec::new(),
-                refused: 0,
-            });
+            let row = rows.entry(stem.clone()).or_insert_with(|| blank(stem, "converted"));
             row.kind = Some(level.kind);
+            row.from = Some(level.source);
+            row.group = imports_titles::group_of(game, stem, Some(level.kind));
+            // The source the level was converted from holds it, when the folder has that source.
+            if let Some(s) = sources.iter().find(|s| level_source(s.kind) == Some(level.source) && s.maps.contains(stem)) {
+                row.source = Some(source_id(s));
+            }
             if row.state != "converting" {
                 let stale = row.source.as_deref().is_some_and(|id| {
                     sources.iter().any(|s| source_id(s) == id && self.content_state(s) == "stale")
@@ -356,16 +566,14 @@ impl App {
                 continue;
             }
             let rows = self.imports_rows(game, false);
-            let counts = |name: &str| rows.iter().filter(|r| r.state == name).count();
             let sources: Vec<Value> = self
-                .imports_sources(game)
+                .imports_source_rows(game, &rows)
                 .iter()
                 .map(|s| {
-                    let id = source_id(s);
-                    let p = progress.as_ref().filter(|p| p.source == id);
+                    let p = progress.as_ref().filter(|p| p.source == s.id);
                     json!({
-                        "id": id, "kind": s.kind.slug(), "label": s.kind.label(), "state": self.content_state(s),
-                        "maps": s.maps.len(),
+                        "id": s.id, "kind": s.kind.slug(), "label": s.kind.label(), "state": s.state, "install": s.install,
+                        "maps": s.maps, "converted": s.converted,
                         "job": p.map(|p| p.job),
                         "progress": p.map(|p| json!({"done": p.done, "total": p.total, "line": p.line})),
                     })
@@ -374,7 +582,7 @@ impl App {
             let read = read.iter().find(|r| r.game == Some(game)).cloned().unwrap_or_default();
             let maps: Vec<Value> = rows
                 .iter()
-                .filter(|r| state.is_none_or(|s| r.state == s || (s == "problem" && (r.state != "converted" || r.gaps() > 0))))
+                .filter(|r| state.is_none_or(|s| r.state == s || (s == "problem" && r.is_problem())))
                 .filter(|r| query.is_empty() || r.stem.contains(&query))
                 .map(|r| r.json(all))
                 .collect();
@@ -384,17 +592,13 @@ impl App {
                 "converter": read.converter,
                 "last_import_ms": read.last_import_ms,
                 "log": read.log,
-                "counts": {
-                    "converted": counts("converted"), "converting": counts("converting"), "failed": counts("failed"),
-                    "stale": counts("stale"), "not_converted": counts("not_converted"),
-                    "with_gaps": rows.iter().filter(|r| r.gaps() > 0).count(),
-                },
+                "counts": Summary::of(&rows).json(),
                 "sources": sources,
                 "maps": maps,
             }));
         }
         json!({
-            "open": self.imports.open,
+            "open": self.imports_visible(),
             "folder": self.content().map(|f| f.folder.clone()),
             "scanning": self.content().is_none(),
             "converting": progress.as_ref().map(|p| json!({"source": p.source, "job": p.job, "done": p.done, "total": p.total, "line": p.line})),
@@ -460,14 +664,33 @@ impl App {
         Ok(())
     }
 
-    /// Open the Imports view on `game`'s tab.
+    /// The drawer tab's label: **Imports**, with the share done while a
+    /// conversion runs, so it can be watched from any other tab.
+    pub fn imports_tab_label(&self) -> String {
+        match self.content_progress().filter(|p| p.finished.is_none()) {
+            Some(p) if p.total > 0 => format!("Imports ({} %)", (p.done * 100 / p.total).min(100)),
+            Some(_) => "Imports (converting)".to_owned(),
+            None => "Imports".to_owned(),
+        }
+    }
+
+    /// The Imports tab of the bottom drawer is in front.
+    pub fn imports_visible(&self) -> bool {
+        self.frame.drawer == Some(super::frame::Drawer::Imports)
+    }
+
+    /// Open the Imports tab of the bottom drawer (on `game`'s tab), or put
+    /// the drawer away when it is the one in front.
     pub fn imports_show(&mut self, open: bool, game: Option<StoreGame>) {
-        self.imports.open = open;
         if let Some(g) = game {
             self.imports.tab = StoreGame::ALL.iter().position(|x| *x == g).unwrap_or(0);
         }
         if open {
+            self.frame.home = false;
+            self.frame.drawer = Some(super::frame::Drawer::Imports);
             self.imports_forget();
+        } else if self.imports_visible() {
+            self.frame.drawer = None;
         }
     }
 
@@ -477,22 +700,10 @@ impl App {
     }
 }
 
-/// `ms` as `2026-12-11 14:03` in UTC, for the list.
+/// `ms` as `2026-12-11 14:03` in the local time zone.
 pub fn stamp(ms: u64) -> String {
-    let secs = (ms / 1000) as i64;
-    let (days, rem) = (secs.div_euclid(86_400), secs.rem_euclid(86_400));
-    // Civil date from days since 1970-01-01 (Howard Hinnant's algorithm).
-    let z = days + 719_468;
-    let era = z.div_euclid(146_097);
-    let doe = z.rem_euclid(146_097);
-    let yoe = (doe - doe / 1460 + doe / 36_524 - doe / 146_096) / 365;
-    let y = yoe + era * 400;
-    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
-    let mp = (5 * doy + 2) / 153;
-    let d = doy - (153 * mp + 2) / 5 + 1;
-    let m = if mp < 10 { mp + 3 } else { mp - 9 };
-    let y = if m <= 2 { y + 1 } else { y };
-    format!("{y:04}-{m:02}-{d:02} {:02}:{:02} UTC", rem / 3600, rem % 3600 / 60)
+    let (y, m, d, h, min) = super::films::local_time(ms);
+    format!("{y:04}-{m:02}-{d:02} {h:02}:{min:02}")
 }
 
 #[cfg(test)]

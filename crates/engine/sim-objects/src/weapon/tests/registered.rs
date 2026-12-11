@@ -135,7 +135,10 @@ fn a_held_charge_marks_the_first_barrel_every_tick_with_the_spew_rule() {
     run(&mut host, &mut body);
     assert_eq!(body.b8(STATE), 1, "still charging");
     assert_eq!(body.b16(COUNTDOWN), 4);
-    assert_eq!(body.b8(BARREL_0) & 1, 1, "the tracer is requested: {:?}", host.calls);
+    // The barrel loop runs after the triggers in the same update, and with
+    // `can_fire` it starts the marked barrel and clears its request bit
+    // (`ff1b8`), so the mark is seen as the barrel firing.
+    assert!(host.calls.contains(&"102fb0 0".to_string()), "the tracer is requested: {:?}", host.calls);
 }
 
 #[test]
@@ -147,6 +150,7 @@ fn a_held_charge_marks_nothing_on_halo_2_s_arm() {
     body.put8(BITS, FORCE_DOWN);
     run(&mut host, &mut body);
     assert_eq!(body.b8(BARREL_0) & 1, 0);
+    assert!(!host.calls.contains(&"102fb0 0".to_string()), "{:?}", host.calls);
 }
 
 #[test]
@@ -157,7 +161,8 @@ fn a_charge_let_go_early_fires_the_first_barrel_resets_and_owes_a_fresh_press() 
     body.put16(COUNTDOWN, 5);
     run(&mut host, &mut body);
     assert_eq!((body.b8(STATE), body.b16(COUNTDOWN)), (0, 0), "reset");
-    assert_eq!(body.b8(BARREL_0) & 1, 1, "Halo 2's early release fires the first barrel: {:?}", host.calls);
+    // The barrel loop consumes the request in the same update (see above).
+    assert!(host.calls.contains(&"102fb0 0".to_string()), "Halo 2's early release fires the first barrel: {:?}", host.calls);
     assert_eq!(body.b8(BITS) & 1, 1);
 }
 

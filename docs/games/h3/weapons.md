@@ -66,8 +66,35 @@ Every slot that names an effect or a sound takes Halo 3's own: an `effe` is conv
 | a part naming a `ligh` | a part of type `ligh` naming the converted light (`effects::light`, `Cx::light`): `type` sphere or frustum (Halo 2's projected cone), `maximum_distance` as radius, specular radius and a frustum's cutoff, the colour function's first colour word as the diffuse and specular colours (a warm white when unreadable), `destroy_light_after` as the duration, brightness 1; the gel, the lens flare and the intensity function are named losses |
 | a part naming a `snd!` or `jpt!` | a part of that type naming the stored sound or converted damage effect, with its environment, location, velocity, cone, angular velocity, radius modifier and scale bits |
 | a part naming a `decs` | a part of type `deca` naming the converted decal (`effects::decal`, `Cx::decal`): the first `decal_system` element's radius, lifespan and decay ranges as the radius, lifetime and decay bounds (30 s when no lifespan), `maximum_overlapping` as the overlap (4 when 0), white tint, and the render method's `base_map` (else `alpha_map`) as the `halo3\<path>.bitm` the bitmap step stored, as a `prt3`'s; the render method's blend and parameters, the clamp and cull angles, the distance fade and further elements are named losses |
-| parts of other kinds (contrails, light volumes, beams, screen effects, shield impacts, ripples, lens flares), accelerations, looping sound, conical distribution | not written, named |
+| a part naming a `beam` (the Spartan laser's tracer and beam, the sentinel beam) | a part of type `obje` naming a projectile that carries the beam's contrails ([Beams](#beams)); a beam for the first person alone is left out, its third-person twin drawing it |
+| parts of other kinds (contrail systems, light volumes, screen effects, shield impacts, ripples, lens flares), accelerations, looping sound, conical distribution | not written, named |
 | `particle_systems` (one emitter each) | a Halo 2 particle system with one emitter, its `prt3` converted ([Particles](#particles)); one that does not convert is named |
+
+### Beams
+
+Halo 2's effect parts play no contrail: the part switch handles damage, object, sound, decal, light, lens flare and character parts, and any other group only sets a warning byte ([effects.md](../../formats/tags/effects.md), "Part"; `sim_effects_parts.rs`). Retail contrails are attached to objects, so a `beam` part becomes an `obje` part naming a projectile with no model that attaches the beam's contrails (`effects::beam_projectile`, `Cx::beam_tag`), keyed `<beam path>_carrier_<event milliseconds>ms`; each beam system is a `cont` (`effects::contrail`) at `<beam path>_<milliseconds>ms` (`_<n>_` before it for the second system on), and one `pphy` (`halo3\fx\beam_point_physics`, mass and density 1) is every point's physics.
+
+```
+effe part (type obje, location = the weapon's marker)
+  `-- proj `..._carrier_450ms`   no model, no damage; flies length / (1/15 s), range = length, timer 2/15 s
+        `-- attachment cont `..._450ms`   marker none (the origin); one per beam system
+              points: state 0 (width, colour, alpha) holds half the event's duration, state 1 (alpha 0) fades over the rest
+```
+
+| Halo 3 `beam` system (`h3_map` `defs/beam.txt`) | Halo 2 |
+|---|---|
+| `length` function (its greater output; 120 on all six on Guardian) | the carrier's range, and its speed (length over `BEAM_FLIGHT`, two ticks) |
+| the event's duration bounds (their middle, at least one tick) | the points' hold and fade (`PartCx::lifetime`) |
+| `profile_thickness` function's greater output | the contrail's point width |
+| `profile_alpha` function's greater output; the colour | the point colour's alpha; red, green, blue |
+| colour: the palette gradient's tint (`particles::palette_tint`) when the render method's albedo is palettized, else the colour function's first colour word, else white | the point colours |
+| render method `base_map` (else `alpha_map`) | the contrail's bitmap, the stored `halo3\<path>.bitm`; no sequence |
+| `blend_mode` option: additive, add_src_times_srcalpha (alpha-multiply add), alpha_blend, multiply, double_multiply, maximum, opaque | `framebuffer_blend_function` 3, 7, 0, 1, 2, 6, 10; the others are named as approximations (`effects::contrail_blend`) |
+| `uv_tiling`, `uv_scrolling` | the contrail's texture repeats and animation (the rate against Halo 3's is not checked) |
+| `profile_shape` cross and n-gon | a viewer-facing ribbon, named |
+
+Named losses (`effects::BEAM_LOSS`, under the beam's key): the beam's offset, rotation, profile density and offset, intensity, black point and every function of its age or position; a curve of thickness or alpha is drawn at its maximum; the beam ends where its projectile hits (or at its length), not at the effect's second location (`secondary_location_beams_index`); a projectile that hits the shooter or a wall at the muzzle ends the beam there.
+The beam is drawn a tick later than Halo 3's and trails behind a flying object, where Halo 3's is a ribbon between two locations. Evidence for the layout: [the note](notes/2026-12-11-beam-effect-scenery-evidence.md). Not run in the game.
 
 ### Particles
 
@@ -90,7 +117,7 @@ A Halo 3 particle system (`effe` `particle_systems`, `prt3`) is converted by `pa
 
 Each function's output range is the two big-endian floats at `+4` and `+8` of its bytes (the emission rate's, when those are zero, at `+0x10` and `+0x14`); a range is taken at its middle, a scale or alpha curve at its maximum. Physics parameter 0 reads as the gravity scale (1 on sparks and casings, 0 on a plain particle, -0.1 to -0.4 on smoke and fire, which rise), 1 as the drag (1 to 10, most 3 and 4) and 2 as a third value (0 to 5, most 0) (Halo 3 weapon effects, [note](notes/2026-12-07-h3-particles-emitter-mapping.md#second-reading)); the values are written as they are, on the reading that Halo 2's kind 0 stage has the same ids and stage words (**S**, until a game run shows sparks fall and smoke rise). Left out, named (`particles::LOSSES`): the palette's colour over a particle's age (one colour for its life), the emission shape (every system is Halo 2's point emitter), the collider, wind and swarm movements, rotation, curves of another input or with an output modifier, curves with a `0xa` piece, curve shapes finer than four keys, the `prt3` attachments and its collision and death effects. A `prt3` or a system that does not convert (no stem, no bitmap in the map, no particles, no size) is named under its key and leaves that system out; the rest of the effect converts. A caller with no Halo 2 stems (`arsenal::convert_item_with`) leaves every system out, counted.
 
-Every path that converts an effect takes the Halo 2 particle stems (`h1_objects::particles::particle_shaders`, from the Halo 2 disc's `beavercreek.map`) and converts its particle systems on them: the placed items (`convert_item_with_particles`), the sweeteners and the other material effects (`convert_refs`), the grenade table (`convert_grenades`), the player globals (`convert_globals_with_particles`), the Spartan's and the Elite's bipeds (`convert_player_with`), the placed objects' devices (`convert_object_with`) and a vehicle and its unit weapons (`convert_vehicle_with`), all given the level's `LevelInputs::particles`. The un-suffixed entry points pass none, so their effects name the systems as "particle systems left out: no Halo 2 particle stems were given"; the import never uses them.
+Every path that converts an effect takes the Halo 2 particle stems (`h1_objects::particles::particle_shaders`, from the Halo 2 disc's `beavercreek.map`) and converts its particle systems on them: the placed items (`convert_item_with_particles`), the sweeteners and the other material effects (`convert_refs`), the grenade table (`convert_grenades`), the player globals (`convert_globals_with`, given the item sound store too: the grenade throwing effects play their sounds), the Spartan's and the Elite's bipeds (`convert_player_with`), the placed objects' devices (`convert_object_with`) and a vehicle and its unit weapons (`convert_vehicle_with`), all given the level's `LevelInputs::particles`. The un-suffixed entry points pass none, so their effects name the systems as "particle systems left out: no Halo 2 particle stems were given"; the import never uses them.
 
 A unit weapon (`ItemKind::UnitWeapon`, one a vehicle holds) converts the same way and may have no model, as retail Halo 2's `ghost_gun` names none ([vehicles.md](vehicles.md)).
 
@@ -188,7 +215,10 @@ The keys are named, not checked: a build for `halo3` that reaches one the store 
 | a red powerup (`multiplayer_powerup` flavour 0) | over shield: type 2, 60 seconds |
 | a blue powerup (flavour 1) | active camouflage: type 3, 45 seconds |
 
-A Halo 3 `eqip` has no grenade field (Halo 3's globals list its grenades), so the role decides the grenade type; the globals' table converts its four pickups by their slot (0 to 3). Halo 3 keeps a powerup's time in the game variant, so the time is retail Halo 2's.
+| the deployables (bubble shield, power drain, regenerator, trip mine, grav lift, flare, jammer, instant cover) | powerup type 6, grenade type 0 and the Halo 3 extension: the kind and the tag's numbers ([equipment.md](equipment.md)) |
+| `equipment.custom.powerup` | over shield (type 2, 60 seconds) with kind 9; the variant's traits are not read |
+
+A Halo 3 `eqip` has no grenade field (Halo 3's globals list its grenades), so the role decides the grenade type; the globals' table converts its four pickups by their slot (0 to 3). Halo 3 keeps a powerup's time in the game variant, so the time is retail Halo 2's. A deployable's rules run in `h3_sim::equipment` ([equipment.md](equipment.md)).
 
 ## Pickup glyphs and the other pictures
 
@@ -204,7 +234,7 @@ Which pictures Halo 3's data gives a Halo 2 screen:
 | Grenade glyph | none (a grenade has no good model for a side view) | drawn in code |
 | HUD weapon icon, ammo icon and tick meter, crosshair, stowed-weapon icon | the `chdt` weapon collections' bitmaps | converted as Halo 3 bitmaps and ramps ([hud.md](hud.md)); the panels are "planned" there |
 | Level picture for the Open level card and the map list | `maps/images/m_<map>.blf` | stored as `halo3\level_pictures\<stem>` ([level-info.md](level-info.md)) |
-| Red and blue powerup, deployable equipment | none | not drawn: a powerup is picked up with no prompt and the deployables are not converted |
+| Red and blue powerup, deployable equipment | none | not drawn: a powerup is picked up with no prompt and a deployable has no use prompt |
 
 ## Interfaces
 
@@ -219,9 +249,9 @@ Which pictures Halo 3's data gives a Halo 2 screen:
 - Named losses, each under the tag's key: an effect's decals and other parts Halo 2 does not play, and what a converted particle does not carry ([Particles](#particles)) ([Effects and sounds](#effects-and-sounds)); the projectile's material effects beyond the first `foot` element and for materials Halo 2 has no name for, and flyby damage response; a magazine's reloading and chambering damage effects (no Halo 2 slot); a barrel's optional secondary firing effect; the power-on, power-off and age effects, the deployed vehicle, the tossed and aged weapons and the weapon's material effects (a weapon has none in the multiplayer set); a first-person weapon model that does not read as rigid (the hands animate with no weapon drawn); a first-person element of a character other than the Spartan and the Elite; a world model graph that does not convert ([animation.md](animation.md), "Rules and limits"), the physics model of an item that has a collision model (Halo 2 items have none), a projectile's physics model; damage flag bits and enum values Halo 2 has none for (turn-physical responses); the secondary and crate projectiles; player responses' functions; damage responses (`drdf`); a magazine's ammunition equipment. Halo 3's weapon and barrel flag bits, weapon types, trigger behaviours, melee kinds, lock-on times and projectile blocks are not losses: they ride in the extension ([Halo 3 fields](#halo-3-fields)); Halo 2's update fires the weapon from its Halo 2 fields and reads the extension only for the rules in [What Halo 2's update does not do](#what-halo-2s-update-does-not-do). Halo 3's sword charge (trigger behaviour 7) is named: its strike at the discharge has no Halo 2 counterpart.
 - Thrown grenades are Halo 3's table: the globals sheet names each slot's projectile, pickup and throwing effect; a build that reads the sheet throws them, and a converted frag grenade picks up as slot 0.
 - Weapon class and name are Halo 3's: a unit holds a weapon only when its graph has the pair, so Halo 2's bipeds hold them only once the biped slice gives a graph with Halo 3's classes.
-- Equipment with no Halo 2 kind is not converted by its role, named: the custom powerup, and the deployable equipment (bubble shield, trip mine, power drain, regenerator, radar jammer, instant cover, grav lift, flare, each with a role row; halo2 and halo1 rows are `none`).
+- The custom powerup and the deployable equipment (bubble shield, trip mine, power drain, regenerator, radar jammer, instant cover, grav lift, flare) convert by their role ([equipment.md](equipment.md)); each deployable's phantom volumes, spawned object and effects are named on its tag, and the custom powerup's variant traits. Their halo2 and halo1 rows are `none`: a `halo2` or `halo1` build drops the placement.
 - Halo 3 has its own beam rifle, fuel rod (`flak_cannon`) and sentinel beam (`sentinel_gun`), each a row. Roles Halo 2 or Halo 1 have and Halo 3 lacks are aliases or `none` in `halo3.sandbox.yaml`: Halo 1's plasma cannon is the fuel rod, the brute plasma rifle the plasma rifle; the SMG is `weapon.smg`, its own weapon (Halo 2 and Halo 1 alias it to their automatic rifle), and the detached machine-gun turret and plasma cannon are `weapon.turret.machinegun` and `.plasma` (heavy weapons by Halo 3's own flags and movement penalty; `none` under Halo 2 and Halo 1; [vehicles.md](vehicles.md), "Detaching a turret"); ammunition, health, speed and vision are dropped. Vehicles have rows of their own ([vehicles.md](vehicles.md)). Its characters are all `none`: Halo 3's are not converted, so a level's AI spawns are dropped under `halo3`.
-- Halo 3's own roles are aliases in `halo2.sandbox.yaml` and `halo1.sandbox.yaml`, the nearest of their own: the mauler the shotgun, the spiker the plasma rifle, the gravity hammer the energy sword, the Spartan laser the rocket launcher, the spike and firebomb grenades the plasma grenade (the converter's own table, in the extension, has four slots), the custom powerup the overshield, the missile pod the rocket launcher; the deployable equipment is `none` ([scenario.md](scenario.md)).
+- Halo 3's own roles are aliases in `halo2.sandbox.yaml` and `halo1.sandbox.yaml`, the nearest of their own: the mauler the shotgun, the spiker the plasma rifle, the gravity hammer the energy sword, the Spartan laser the rocket launcher, the spike and firebomb grenades the plasma grenade (the converter's own table, in the extension, has four slots), the custom powerup the overshield, the missile pod the rocket launcher; the deployable equipment is `none`, placed under `halo3` through its own collection ([equipment.md](equipment.md), [scenario.md](scenario.md)).
 
 ## Evidence
 

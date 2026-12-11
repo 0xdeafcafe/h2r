@@ -398,12 +398,15 @@ fn a_side_stream_of_the_wrong_shape_is_refused() {
         prt(DECL_PRT_LINEAR, 4, 4),
         prt(DECL_PRT_QUADRATIC, 5, 4),
         colours(&[0.5; 12]),
-        colours(&[0.5, 0.5, 1.5, 0.5, 0.5, 0.5, 0.5, 0.5, 0.5, 0.5, 0.5, 0.5, 0.5, 0.5, 0.5]),
     ] {
         let d = side.declaration;
         let (b, mesh) = side_streams(vec![side]);
         assert!(decode_mesh(&b, &mesh, None, None).is_err(), "declaration {d}");
     }
+    // An over-bright colour is not refused: the stream is not carried
+    // (Cyberdyne's and Shrine's skies hold 1.106 and 1.016).
+    let (b, mesh) = side_streams(vec![colours(&[0.5, 0.5, 1.5, 0.5, 0.5, 0.5, 0.5, 0.5, 0.5, 0.5, 0.5, 0.5, 0.5, 0.5, 0.5])]);
+    assert!(decode_mesh(&b, &mesh, None, None).is_ok());
     // Another declaration is still unsupported, named.
     let (b, mesh) = side_streams(vec![prt(3, 5, 4)]);
     let e = decode_mesh(&b, &mesh, None, None).unwrap_err().to_string();

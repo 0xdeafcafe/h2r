@@ -73,7 +73,6 @@ One table; each row's owner page holds the detail. Size: S under a day, M a few 
 |---|---|---|---|---|
 | Surfaces against a retail capture | 11 | [materials.md](materials.md) | M | A matched-exposure capture to compare |
 | `rmsh` specular (two-lobe Phong, masks), environment maps, simple lights' gel and specular | 11 | [materials.md](materials.md), [dynamic-lighting.md](dynamic-lighting.md) | L | Standard family first matched to retail |
-| Parallax and `bump_mapping=detail`'s detail bump (drawn flat and with `bump_map` alone) | 11 | [materials.md](materials.md) | M | Same |
 | Glass and halogram against retail: glass's specular and cube map, `g_exposure.w`, Halo 3's own transparent sort, blended parts in a multiview pass | 11 | [materials.md](materials.md), "Blend modes" | M | A matched capture; the specular port (row above) |
 | Decals: palettized, tinted and animated `rmd ` options, random rotation and mirror, collision-surface projection, a capture to compare | 8, 11 | [decals.md](decals.md) | M | A matched capture |
 | Halo 3's atmosphere on decals, water and Halo 2 objects of a level without `[fog]`; the camera cluster's setting on a map with an atmosphere palette | 8, 11 | [materials.md](materials.md), "The atmosphere" | S | A level drawn without `[fog]` against a capture |
@@ -89,7 +88,7 @@ One table; each row's owner page holds the detail. Size: S under a day, M a few 
 | Device power and position groups, a device's graph played, control operation | 8, 13 | [objects.md](objects.md) | M | Devices are static; an object's `jmad` converts and its `hlmt` names it, unplayed |
 | Instanced meshes and PRT streams not carried; a structure's vertex colour | 8, 10 | [objects.md](objects.md) | M | None |
 | The sky's stored parts and atmosphere in game | 8 | [objects.md](objects.md), "The sky" | S | An in-game look against a Halo 3 capture |
-| Giants and bipeds, effect scenery | 8, 13 | [scenario.md](scenario.md) | M | Named losses |
+| Giants and bipeds | 8, 13 | [scenario.md](scenario.md) | M | Named losses |
 | Creatures (`crea`) and flocks (`flck`) of Construct, Cyberdyne, Deadlock, Guardian, Isolation, Riverworld, Salvation and Zanzibar | 8, 13 | [scenario.md](scenario.md), "Creatures and flocks" | M | Converted (converter 98): each flock becomes a Halo 2 flock element naming a converted `crea`; not seen flying in a Halo 2 build; the flock flags and the roles of its 19 steering numbers are unproven, a `flck`'s target numbers and a flock's enemy flock are named losses, and the `creatures` block's element layout is unread (no disc map has one) |
 | Ambient sound heard in game: loop seam, indoor change, Valhalla's sound scenery | 9 | [sound.md](sound.md) | S | A listening run |
 | XMA start position, 5.1, other sample rates, shared and campaign sounds, quad mix-down | 9 | [xma.md](../../formats/xma/xma.md), [sound.md](sound.md) | M | Sounds and a game run to settle them |
@@ -199,10 +198,10 @@ h2 import halo3 [iso] [--map NAME]... [--data DIR] [--disc halo2.iso] [--force] 
 | `--disc` | the Halo 2 disc, whose global materials the collision materials index: `$H2_DISC`, else `halo2.iso` beside the Halo 3 disc, else `disc/halo2.iso` |
 | `--lightmaps-only` | writes only each structure BSP's lightmap bundle (`<data>/lightmaps/<stem>-bsp<N>/<state hash>.h2lm`); no tag, store, pack or level entry is opened or written ([lighting.md](lighting.md), "The bundle") |
 | `--verbose` | prints every conversion loss and every detail line of every map, repeats included ("Console and log"); `H2_IMPORT_VERBOSE=1` does the same for the import before boot and Studio's `halo3` conversion |
-| `--map NAME` | a map of the disc, repeatable; default every multiplayer map of the disc ("The maps"). Opens it and the shared maps its `play` tag names (`h3_map::disc::open_set`) |
+| `--map NAME` | a map of the disc, repeatable; default every multiplayer map of the disc ("The maps"). Opens it, the shared maps its `play` tag names, and the disc's other maps as donors for a blank bitmap row (`h3_map::disc::open_set_with_donors`) |
 | needs | Halo 2 extracted into the store (`h2 tags extract`): the level is written over its content's `base` map's elements (`beavercreek`, `lockout`, `coagulation` or `zanzibar`), reads its copies of the shared Halo 2 tags and names Halo 2's multiplayer collections; without it the level is refused, named. The level's content (`content/halo3/levels/<map>.toml`) and the sandbox rows are read from the checkout |
 | errors | A tag that does not convert (a format with no Halo 2 form, a BSP the writer refuses) and each placement or field the scenario leaves out is a named error under its key and the map's stem in `<store>/halo3/errors.txt`; the import goes on. A map that cannot be read is named and the other maps go on; the exit is non-zero when the disc cannot be listed or after the last map when any map was not imported |
-| left out | A bitmap that is no Halo 2 `bitm` by design is named as `left out <key>: <why>` in the log (the console says an empty one once per import, and never an array, which the lightmap bundle reads), not recorded: one with no pixels in the map ([bitmaps.md](bitmaps.md), "Empty resource rows") and an array, with what reads it (`h3_convert::textures::array_readers`; bitmaps.md, "Arrays") |
+| left out | A bitmap that is no Halo 2 `bitm` by design is named as `left out <key>: <why>` in the log (the console says an empty one once per import, and never an array, which the lightmap bundle reads or a debug or default bitmap with no pixels anywhere, which `--verbose` shows), not recorded: one with no pixels in any map of the disc ([bitmaps.md](bitmaps.md), "Empty resource rows") and an array, with what reads it (`h3_convert::textures::array_readers`; bitmaps.md, "Arrays") |
 | rerun | A map whose SHA-256 is in `halo3/sources.txt` under the current converter (`halo3/converter`, `h3.<n>`) is skipped; `--force` converts again and every unchanged key is reused |
 | output | "Console and log"; after the maps, the loss summary ("Losses") and the phase timings |
 
@@ -240,7 +239,7 @@ A loss is something a conversion leaves out or changes and names (a shader's det
 | file | `<data>/tags/halo3/losses.txt`, every loss as `<tag>: <why>` under a `== <map> ==` section; a run replaces the sections of the maps it imported and keeps the others |
 | `--verbose` | also prints every loss, tag by tag |
 
-The store's `errors.txt` is unchanged: it still names each tag's losses merged, per level.
+The store's `errors.txt` still names each tag's losses merged, per level, except the by-design differences ([scenario.md](scenario.md), "By-design differences"): those are in `losses.txt` and `--verbose` only, and the console summary counts them in one clause.
 
 ### Prepare
 

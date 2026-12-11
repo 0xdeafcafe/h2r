@@ -53,7 +53,8 @@ roles:
   vehicle.banshee:         { group: vehi, path: 'objects\vehicles\banshee\banshee' }
   vehicle.wraith:          { group: vehi, path: 'objects\vehicles\wraith\wraith', variant: multiplayer }
   vehicle.turret.shade:    { group: vehi, path: 'objects\vehicles\c_turret_ap\c_turret_ap' }
-  # Halo 3 equipment with nothing like it here (halo3.sandbox.yaml): dropped.
+  # Halo 3's deployable equipment (halo3.sandbox.yaml): nothing here uses it, so a build
+  # for this sandbox drops the placement; a halo3 build places it (docs/games/h3/equipment.md).
   equipment.bubble.shield:   none
   equipment.trip.mine:       none
   equipment.power.drain:     none

@@ -592,16 +592,19 @@ pub enum Drawer {
     Problems,
     /// The edits waiting for the game and the generation jobs.
     Jobs,
+    /// The Halo 1 and Halo 3 conversions (docs/apps/studio/imports.md).
+    Imports,
 }
 
 impl Drawer {
-    pub const ALL: [Drawer; 3] = [Drawer::Console, Drawer::Problems, Drawer::Jobs];
+    pub const ALL: [Drawer; 4] = [Drawer::Console, Drawer::Problems, Drawer::Jobs, Drawer::Imports];
 
     pub fn id(self) -> &'static str {
         match self {
             Drawer::Console => "console",
             Drawer::Problems => "problems",
             Drawer::Jobs => "jobs",
+            Drawer::Imports => "imports",
         }
     }
 
@@ -610,6 +613,7 @@ impl Drawer {
             Drawer::Console => "Console",
             Drawer::Problems => "Problems",
             Drawer::Jobs => "Jobs",
+            Drawer::Imports => "Imports",
         }
     }
 

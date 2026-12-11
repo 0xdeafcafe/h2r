@@ -6,11 +6,13 @@
 use std::any::Any;
 use std::collections::BTreeMap;
 
+use sim_objects::equipment_steps::Held;
 use sim_objects::steps::{Contacts, Motion};
 use sim_tags::formats::TagFormat;
 use sim_tags::generated::Bipd;
 use sim_world::{Reader, RestoreError, Store, Writer};
 
+use crate::equipment::{ItemState, Slot};
 use crate::grenade::GrenadeState;
 use crate::projectile::state::ProjectileState;
 use crate::state::H3Object;
@@ -22,14 +24,17 @@ use crate::{Step, biped, lookup};
 pub const KIND: u16 = sim_world::kind::GAME_FIRST;
 
 /// The section's layout version.
-pub const VERSION: u16 = 7;
+pub const VERSION: u16 = 9;
 
-/// The Halo 3 bipeds', units' grenades' and projectiles' state.
+/// The Halo 3 bipeds', units' grenades', projectiles' and deployed equipment's state.
 #[derive(Debug, Default)]
 pub struct H3Store {
     pub(crate) objects: BTreeMap<u32, H3Object>,
     pub(crate) grenades: BTreeMap<u32, GrenadeState>,
     pub(crate) projectiles: BTreeMap<u32, ProjectileState>,
+    pub(crate) equipment: BTreeMap<u32, ItemState>,
+    /// Each unit's equipment slot, by the unit's handle.
+    pub(crate) slots: BTreeMap<u32, Slot>,
     /// Each biped's last tick of the step, read out by `probe.move`; not
     /// saved and not hashed.
     pub(crate) traces: BTreeMap<u32, StepTrace>,
@@ -40,6 +45,8 @@ struct Saved {
     objects: BTreeMap<u32, H3Object>,
     grenades: BTreeMap<u32, GrenadeState>,
     projectiles: BTreeMap<u32, ProjectileState>,
+    equipment: BTreeMap<u32, ItemState>,
+    slots: BTreeMap<u32, Slot>,
 }
 
 impl H3Store {
@@ -74,6 +81,8 @@ impl H3Store {
         self.objects.remove(&handle);
         self.grenades.remove(&handle);
         self.projectiles.remove(&handle);
+        self.equipment.remove(&handle);
+        self.slots.remove(&handle);
         self.traces.remove(&handle);
     }
 
@@ -91,6 +100,55 @@ impl H3Store {
     /// flying with `spin`.
     pub fn projectile_mut(&mut self, handle: u32, spin: impl FnOnce() -> f32) -> &mut ProjectileState {
         self.projectiles.entry(handle).or_insert_with(|| ProjectileState::new(handle, spin()))
+    }
+
+    /// The state of the deployed equipment item `handle`, if it deployed.
+    pub fn equipment(&self, handle: u32) -> Option<&ItemState> {
+        self.equipment.get(&handle)
+    }
+
+    /// Every deployed equipment item's state, by handle.
+    pub fn equipment_items(&self) -> impl Iterator<Item = &ItemState> {
+        self.equipment.values()
+    }
+
+    /// An item deploys: its state starts (replacing any of the same handle).
+    pub fn start_equipment(&mut self, state: ItemState) {
+        self.equipment.insert(state.handle, state);
+    }
+
+    /// The item's state after a tick.
+    pub fn set_equipment(&mut self, state: ItemState) {
+        self.equipment.insert(state.handle, state);
+    }
+
+    /// The item `handle` is deleted: its state goes.
+    pub fn remove_equipment(&mut self, handle: u32) {
+        self.equipment.remove(&handle);
+    }
+
+    /// The equipment slot of the unit `unit`, if it holds any.
+    pub fn slot(&self, unit: u32) -> Option<&Slot> {
+        self.slots.get(&unit)
+    }
+
+    /// Every unit's equipment slot, by handle.
+    pub fn slots(&self) -> impl Iterator<Item = &Slot> {
+        self.slots.values()
+    }
+
+    /// The unit's slot holds `held`, or is emptied when it has no charge.
+    pub fn set_slot(&mut self, unit: u32, held: Held) {
+        if held.charges > 0 {
+            self.slots.insert(unit, Slot { unit, definition: held.definition, charges: held.charges });
+        } else {
+            self.slots.remove(&unit);
+        }
+    }
+
+    /// The unit's slot is emptied.
+    pub fn clear_slot(&mut self, unit: u32) {
+        self.slots.remove(&unit);
     }
 
     /// The grenade state of the unit `handle`, if it has taken any.
@@ -201,6 +259,14 @@ impl Store for H3Store {
         for p in self.projectiles.values() {
             p.write(&mut w);
         }
+        w.u32(self.equipment.len() as u32);
+        for e in self.equipment.values() {
+            e.write(&mut w);
+        }
+        w.u32(self.slots.len() as u32);
+        for s in self.slots.values() {
+            s.write(&mut w);
+        }
         w.finish()
     }
     fn decode(&self, version: u16, body: &[u8]) -> Result<Box<dyn Any + Send>, RestoreError> {
@@ -235,14 +301,34 @@ impl Store for H3Store {
             }
             projectiles.insert(p.handle, p);
         }
+        let n = r.u32()?;
+        let mut equipment = BTreeMap::new();
+        for _ in 0..n {
+            let e = ItemState::read(&mut r)?;
+            if equipment.last_key_value().is_some_and(|(k, _)| *k >= e.handle) {
+                return Err(RestoreError::Corrupt { kind: KIND, what: "equipment items out of handle order" });
+            }
+            equipment.insert(e.handle, e);
+        }
+        let n = r.u32()?;
+        let mut slots = BTreeMap::new();
+        for _ in 0..n {
+            let s = Slot::read(&mut r)?;
+            if slots.last_key_value().is_some_and(|(k, _)| *k >= s.unit) {
+                return Err(RestoreError::Corrupt { kind: KIND, what: "equipment slots out of handle order" });
+            }
+            slots.insert(s.unit, s);
+        }
         r.end(KIND)?;
-        Ok(Box::new(Saved { objects, grenades, projectiles }))
+        Ok(Box::new(Saved { objects, grenades, projectiles, equipment, slots }))
     }
     fn install(&mut self, state: Box<dyn Any + Send>) {
         if let Ok(saved) = state.downcast::<Saved>() {
             self.objects = saved.objects;
             self.grenades = saved.grenades;
             self.projectiles = saved.projectiles;
+            self.equipment = saved.equipment;
+            self.slots = saved.slots;
         }
     }
     fn as_any(&self) -> Option<&dyn Any> {

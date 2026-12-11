@@ -36,6 +36,30 @@ pub fn is_placement(why: &str) -> bool {
     why.starts_with("placed without") || why.starts_with("not placed")
 }
 
+/// Differences that are Halo 2's design, not conversion errors: a field,
+/// zone or mode Halo 2's game has no concept of, so nothing it shows or
+/// plays is left out. They are kept in `losses.txt` and printed with
+/// `--verbose`, and are not recorded as errors in `errors.txt` nor counted in
+/// the console summary (docs/games/h3/scenario.md, "By-design differences").
+const BY_DESIGN: &[&str] = &[
+    "a respawn zone (a spawn influence volume)",
+    "symmetric_placement",
+    "a Juggernaut destination",
+    "a VIP destination",
+    "an Infection haven",
+    "starting grenades",
+    "production_frequency_bounds",
+    "placement_flags",
+    "spawn_flags unique_spawn",
+    "an invisible multiplayer area marker",
+    "a Halo 2 projectile flies as a point and has none",
+];
+
+/// Whether `why` is a by-design difference ([`BY_DESIGN`]).
+pub fn is_by_design(why: &str) -> bool {
+    BY_DESIGN.iter().any(|p| why.contains(p))
+}
+
 /// Whether `why` is the loss every shader has: its camera atmosphere
 /// follows the camera's cluster.
 pub fn is_structural(why: &str) -> bool {

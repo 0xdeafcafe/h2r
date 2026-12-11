@@ -568,6 +568,70 @@ fn disc_guardian_s_rifles_and_magnum_convert_with_halo_3_tuning() {
     }
 }
 
+/// A deployable `eqip` keeps its kind and the tag's numbers in the
+/// extension past the retail root: the duration, charges and radius, the
+/// mine's times, and the flags; a block the tag leaves empty reads as zeros.
+#[test]
+fn a_deployable_eqip_carries_its_kind_and_numbers_in_the_extension() {
+    let eqip = h3_group("eqip");
+    let mut mem = Mem::default();
+    let mut root = Bytes::new(&eqip.root);
+    root.u32("charges", 2)
+        .f32s("duration", &[12.0])
+        .f32s("danger_radius", &[1.5])
+        .u32("equipment_flags", 5)
+        .block("proximity_mine", 1, 0x100);
+    let mut mine = Bytes::new(h3_child(&eqip.root, "proximity_mine"));
+    mine.f32s("arm_time", &[2.0]).f32s("self_destruct_time", &[30.0]).f32s("trigger_time", &[0.5]).f32s("trigger_velocity", &[1.0]);
+    mem.0.insert(0x100, mine.b);
+    let s = read("eqip", &mut mem, root.b);
+    let mut r = defs::default_record(h2(b"eqip"));
+    deployable_extension(&mut r, &s, Deployable::TripMine).unwrap();
+    assert_eq!(r.at("h3_equipment_kind"), Some(&Val::Int(4)));
+    assert_eq!(r.at("h3_charges"), Some(&Val::Int(2)));
+    for (name, want) in [
+        ("h3_duration", 12.0),
+        ("h3_danger_radius", 1.5),
+        ("h3_arm_time", 2.0),
+        ("h3_self_destruct_time", 30.0),
+        ("h3_trigger_time", 0.5),
+        ("h3_trigger_velocity", 1.0),
+        ("h3_noise_radius", 0.0),
+        ("h3_flash_radius", 0.0),
+        ("h3_spawn_radius", 0.0),
+        ("h3_shield_ceiling_scale", 0.0),
+    ] {
+        assert_eq!(h2_float(&r, name), want, "{name}");
+    }
+    assert_eq!(r.at("h3_equipment_flags"), Some(&Val::Flags(5)));
+}
+
+#[test]
+fn the_sandbox_roles_name_the_deployables_and_their_collections() {
+    let roles = [
+        ("equipment.bubble.shield", 1),
+        ("equipment.power.drain", 2),
+        ("equipment.regenerator", 3),
+        ("equipment.trip.mine", 4),
+        ("equipment.grav.lift", 5),
+        ("equipment.flare", 6),
+        ("equipment.jammer", 7),
+        ("equipment.instant.cover", 8),
+        ("equipment.custom.powerup", 9),
+    ];
+    for (role, code) in roles {
+        assert_eq!(Deployable::of_role(role).map(Deployable::code), Some(code), "{role}");
+    }
+    assert_eq!(Deployable::of_role("equipment.grenade.frag"), None);
+    assert_eq!(Deployable::of_role("equipment.over.shield"), None);
+    assert!(Deployable::TripMine.deployed() && !Deployable::CustomPowerup.deployed());
+    let item = TagKey::new(FourCC(*b"eqip"), "halo3\\objects\\equipment\\jammer_equipment\\jammer_equipment");
+    assert_eq!(
+        collection_key("halo3\\", &item),
+        TagKey::new(FourCC(*b"itmc"), "halo3\\multiplayer\\equipment\\jammer_equipment")
+    );
+}
+
 /// Guardian's fragmentation grenade converts as Halo 2's grenade pickup
 /// (powerup type 6, grenade type 0) with its world model.
 #[test]
@@ -1155,4 +1219,72 @@ fn disc_convert_refs_with_particles_plans_the_particle_systems() {
         }
     }
     assert!(checked > 0, "no effect on Guardian names a particle system");
+}
+
+/// With a sound store, the player globals sheet's grenade throwing effects
+/// (a sound and nothing else) are written: the sounds go through the store
+/// and no effect is left with "no sound store given".
+#[test]
+#[ignore = "reads the Halo 3 disc ($H3_ISO)"]
+fn disc_the_player_globals_store_the_grenade_throwing_sounds() {
+    let Some(mut set) = guardian_set() else { return };
+    let halo2 = crate::tests::disc_halo2_globals();
+    let mut stored: Vec<TagKey> = Vec::new();
+    let mut store = |set: &mut MapSet<_>, sid: H3Id| -> std::result::Result<TagKey, String> {
+        let k = h3_key(&set.main, sid, "halo3\\").map_err(|e| e.to_string())?;
+        stored.push(k.clone());
+        Ok(k)
+    };
+    let sheet = crate::player_globals::convert_globals_with(&mut set, "halo3\\", &halo2, Some(&mut store), None).unwrap();
+    assert!(!stored.is_empty(), "no throwing sound reached the store");
+    assert!(
+        sheet.losses.iter().all(|(_, l)| !l.contains("no sound store given")),
+        "a sound was left unstored: {:?}",
+        sheet.losses
+    );
+    assert!(sheet.tags.iter().any(|t| t.key.group == FourCC(*b"effe")), "no throwing effect written");
+}
+
+/// Guardian's Spartan laser: its tracer (0.04 s) and firing (0.45 s)
+/// effects each play a projectile that carries the beam's contrail, the
+/// first-person twin of each beam left out, the beam's length 120, its
+/// bitmap the stored `fx\contrails\_bitmaps\beam`, and the laser's colour the
+/// palette gradient's red (docs/games/h3/notes/2026-12-11-beam-effect-scenery-evidence.md).
+#[test]
+#[ignore = "reads the Halo 3 and Halo 2 discs ($H3_ISO, $H2_DISC)"]
+fn disc_guardian_s_spartan_laser_beams_become_contrails_on_a_projectile() {
+    let Some(mut set) = guardian_set() else { return };
+    let halo2 = crate::tests::disc_halo2_globals();
+    let effe = FourCc::new("effe").unwrap();
+    let owner = TagKey::new(FourCC(*b"matg"), "halo3\\globals\\globals");
+    for (leaf, ms) in [("firing_tracer", 40), ("firing", 450)] {
+        let path = format!("objects\\weapons\\support_high\\spartan_laser\\fx\\{leaf}");
+        let id = set.main.find_tag(&path, effe).unwrap();
+        let c = convert_refs(&mut set, "halo3\\", &halo2, None, &owner, &[(effe, id)], None);
+        assert!(c.keys[0].is_some(), "{leaf}: {:?}", c.losses);
+        let carriers: Vec<&Out> = c.tags.iter().filter(|t| &t.key.group.0 == b"proj").collect();
+        assert_eq!(carriers.len(), 1, "{leaf}: the third-person beam only");
+        assert!(carriers[0].key.path.ends_with(&format!("_carrier_{ms}ms")), "{}", carriers[0].key);
+        let conts: Vec<&Out> = c.tags.iter().filter(|t| &t.key.group.0 == b"cont").collect();
+        assert_eq!(conts.len(), 1, "{leaf}");
+        assert_eq!(conts[0].root.bytes.len(), 0xf0);
+        let speed = f32::from_le_bytes(carriers[0].root.bytes[0x17c..0x180].try_into().unwrap());
+        assert_eq!(speed, 120.0 / crate::effects::BEAM_FLIGHT, "{leaf}: a beam of length 120");
+        assert!(
+            conts[0].refs.key(map::TagId(0xfc00_0000)).is_some_and(|k| k.path == "halo3\\fx\\contrails\\_bitmaps\\beam"),
+            "{leaf}: {:?}",
+            conts[0].refs.key(map::TagId(0xfc00_0000))
+        );
+        assert!(c.losses.iter().any(|(_, l)| l.contains("first person only")), "{leaf}: {:?}", c.losses);
+    }
+}
+
+/// A deployable reaches Halo 2's grenade pickup, where the host's equipment
+/// slot takes it by the extension's kind; the custom powerup keeps its own
+/// powerup type.
+#[test]
+fn a_deployable_is_picked_up_by_the_grenade_pickup() {
+    assert_eq!(DEPLOYABLE_PICKUP, (POWERUP_GRENADE, 0, 0.0));
+    assert_eq!(DEPLOYABLE_PICKUP.0, 6, "retail's grenade powerup type");
+    assert_ne!(CUSTOM_POWERUP.0, POWERUP_GRENADE);
 }

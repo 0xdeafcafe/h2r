@@ -567,11 +567,106 @@ fn a_smaller_interleaved_cube_sits_beside_the_lead_s_level_1() {
             }
         }
     }
-    // Two 2D textures of two sizes: none seen on the maps read, refused by name.
-    let (mut bm, zone, play, tag) = located();
-    bm.images[2].width = 64;
-    bm.images[2].height = 64;
-    assert!(matches!(bm.locate(&zone, &play, tag, 2), Err(Error::Unsupported(w)) if w.contains("two sizes")));
+}
+
+/// Tiles `img`'s 2D levels `first..` into `alloc`, `shift` bytes on, as
+/// [`allocation_plans`] lays them; returns the base level's blocks in the
+/// usual order.
+fn tile_2d(alloc: &mut [u8], img: &Image, first: u32, shift: usize, seed: usize) -> Vec<u8> {
+    let shape = img.format.shape();
+    let mut base = Vec::new();
+    for (k, p) in allocation_plans(img, img.mip_count, first).unwrap().iter().enumerate() {
+        let (bw, bh) = (p.blocks_wide(shape), p.blocks_high(shape));
+        let rows = blocks(bw as usize * bh as usize * shape.bytes, seed + k);
+        let mut stored = rows.clone();
+        native_order(img.format, &mut stored);
+        xenos::tile(alloc, p.offset + shift, p.at, bw, p.pitch, shape.bytes, &stored);
+        if p.level == 0 {
+            base = rows;
+        }
+    }
+    base
+}
+
+#[test]
+fn a_smaller_interleaved_2d_texture_sits_beside_the_lead_s_level_1() {
+    // `reference_grids` on Chill: 8 x 8 (3 mips) with 4 x 4 (2 mips), whose
+    // levels are all in the mip tail, and 32 x 32 (5 mips) with 16 x 16 (4
+    // mips), whose base is a surface of its own. The lead is texture 1, the
+    // smaller texture 0, no optional data. The smaller one is half a tile
+    // (8 KiB of 16-byte blocks) past the start of the lead's level 1: at 0
+    // when the lead's levels are all in the tail, after the lead's base
+    // surface (16 KiB) otherwise.
+    for (lead_size, lead_mips, small_size, small_mips, want) in [(8, 3, 4, 2, 0x2000usize), (32, 5, 16, 4, 0x6000)] {
+        let lead = interleaved(Format::DxnMonoAlpha, lead_size, lead_mips, 0, 1);
+        let small = interleaved(Format::DxnMonoAlpha, small_size, small_mips, 0, 0);
+        let mut alloc = vec![0xcd; 0x10000];
+        let lead_base = tile_2d(&mut alloc, &lead, 0, 0, 20);
+        let small_base = tile_2d(&mut alloc, &small, 0, want, 40);
+        let tag = TagId::new(7, 0xe100);
+        let bm = Bitmap { usage: 0, flags: 0, sequences: Vec::new(), images: vec![small.clone(), lead.clone()], hardware: vec![0xe1630000, 0xe1630000], interleaved: vec![0xe1630000] };
+        let entry = ResourceEntry { parent: tag, type_index: 0, flags: 2, words: [0; 3], bits: 0, segment: 0, root: 0, fixups: (0, 0), definition_fixups: (0, 0) };
+        let zone = Zone { types: Vec::new(), resources: vec![entry], definitions: None };
+        let mut raw = [0xffu8; 16];
+        raw[0..2].copy_from_slice(&3i16.to_be_bytes());
+        raw[4..8].copy_from_slice(&0i32.to_be_bytes());
+        let play = Play { externals: Vec::new(), pages: Vec::<Page>::new(), segments: vec![Segment::parse(raw)], sizes: Vec::new() };
+        let what = format!("{lead_size} with {small_size}");
+        assert_eq!(bm.locate(&zone, &play, tag, 1).unwrap(), Location { low: Some(Span { page: 3, offset: 0 }), high: None }, "{what}");
+        assert_eq!(bm.locate(&zone, &play, tag, 0).unwrap(), Location { low: Some(Span { page: 3, offset: want }), high: None }, "{what}");
+        let lead_levels = lead.levels(Some(&alloc[..]), None).unwrap();
+        let small_levels = small.levels(Some(&alloc[want..]), None).unwrap();
+        assert_eq!((lead_levels[0].width, lead_levels[0].data.as_slice()), (lead_size, lead_base.as_slice()), "{what}: lead");
+        assert_eq!((small_levels[0].width, small_levels[0].data.as_slice()), (small_size, small_base.as_slice()), "{what}: smaller");
+    }
+}
+
+#[test]
+fn a_smaller_interleaved_2d_texture_with_high_resolution_data_has_its_base_after_the_lead_s() {
+    // `truth_skin_detail_bump`: 512 (9 mips) with 128 (7 mips), CTX1, the
+    // lead's base and the smaller's base in the optional data, the levels 1 on
+    // overlaid in the required data (on the disc, 11 half tiles on). Invented
+    // here at 128 (3 mips) with 64 (2 mips), DXT1: both bases are read back
+    // from where `locate` puts them, so a place that overlaid another
+    // texture's blocks would fail the decode.
+    let lead = interleaved(Format::Dxt1, 128, 3, 0, 1);
+    let mut small = interleaved(Format::Dxt1, 64, 2, 0, 0);
+    small.high_size = 0x800;
+    let tag = TagId::new(7, 0xe100);
+    let bm = Bitmap { usage: 0, flags: 0, sequences: Vec::new(), images: vec![small.clone(), lead.clone()], hardware: vec![0xe1630000, 0xe1630000], interleaved: vec![0xe1630000] };
+    let entry = ResourceEntry { parent: tag, type_index: 0, flags: 2, words: [0; 3], bits: 0, segment: 0, root: 0, fixups: (0, 0), definition_fixups: (0, 0) };
+    let zone = Zone { types: Vec::new(), resources: vec![entry], definitions: None };
+    let mut raw = [0xffu8; 16];
+    raw[0..2].copy_from_slice(&3i16.to_be_bytes());
+    raw[2..4].copy_from_slice(&4i16.to_be_bytes());
+    raw[4..8].copy_from_slice(&0i32.to_be_bytes());
+    raw[8..12].copy_from_slice(&0i32.to_be_bytes());
+    let play = Play { externals: Vec::new(), pages: Vec::<Page>::new(), segments: vec![Segment::parse(raw)], sizes: Vec::new() };
+    let at_lead = bm.locate(&zone, &play, tag, 1).unwrap();
+    assert_eq!(at_lead, Location { low: Some(Span { page: 3, offset: 0 }), high: Some(Span { page: 4, offset: 0 }) });
+    let at_small = bm.locate(&zone, &play, tag, 0).unwrap();
+    let (low, high) = (at_small.low.unwrap(), at_small.high.unwrap());
+    assert_eq!((low.page, high.page), (3, 4));
+    assert!(high.offset > 0, "the smaller base is past the lead's");
+    let mut req = vec![0xcd; 0x20000];
+    let mut opt = vec![0xcd; 0x20000];
+    let mut lead_base = lead.clone();
+    lead_base.mip_count = 0;
+    let lead_rows = tile_2d(&mut opt, &lead_base, 0, 0, 20);
+    tile_2d(&mut req, &lead, 1, 0, 30);
+    let mut small_base = small.clone();
+    small_base.mip_count = 0;
+    let small_rows = tile_2d(&mut opt, &small_base, 0, high.offset, 40);
+    tile_2d(&mut req, &small, 1, low.offset, 50);
+    let lead_levels = lead.levels(Some(&req[..]), Some(&opt[..])).unwrap();
+    let small_levels = small.levels(Some(&req[low.offset..]), Some(&opt[high.offset..])).unwrap();
+    assert_eq!((lead_levels[0].level, lead_levels[0].data.as_slice()), (0, lead_rows.as_slice()));
+    assert_eq!((small_levels[0].level, small_levels[0].data.as_slice()), (0, small_rows.as_slice()));
+    // The levels 1 on survive the other texture's: re-tile the lead's alone.
+    let mut alone = vec![0xcd; 0x20000];
+    tile_2d(&mut alone, &lead, 1, 0, 30);
+    let want = lead.levels(Some(&alone[..]), Some(&opt[..])).unwrap();
+    assert_eq!(lead_levels, want);
 }
 
 #[test]
@@ -941,9 +1036,10 @@ fn read_page_of_routes_a_local_page_to_its_own_map() {
 
 /// Riverworld's `mortar_blast_large` (and its bump) have a blank zone row in
 /// the level and pixels in `mainmenu.map`, which keeps them resident; they
-/// read as the pixels mainmenu's own tag gives. Cyberdyne's
-/// `ustdamage_old_oil` is in no map and stays `NoData` (docs/games/h3/
-/// bitmaps.md, "Empty resource rows").
+/// read as the pixels mainmenu's own tag gives. A set without donors (the
+/// shared maps `play` names) leaves Cyberdyne's `ustdamage_old_oil`, which
+/// only the campaign maps hold, `NoData` (docs/games/h3/bitmaps.md, "Empty
+/// resource rows").
 #[test]
 #[ignore = "reads the Halo 3 disc ($H3_ISO)"]
 fn disc_a_bitmap_the_level_blanks_reads_from_the_main_menu_map() {
@@ -973,4 +1069,69 @@ fn disc_a_bitmap_the_level_blanks_reads_from_the_main_menu_map() {
     let id = set.main.find_tag(r"levels\shared\decals\stains\bitmaps\ustdamage_old_oil", group).unwrap();
     let bm = Bitmap::read(&set.main.read_typed(id).unwrap()).unwrap();
     assert!(matches!(read_levels(&mut set, &play, &zone, &mut Pages::default(), &bm, id, 0), Err(Error::NoData(_))));
+}
+
+/// [`disc_set`] with every other map of the disc as a donor.
+fn disc_donor_set(stem: &str) -> Option<crate::resource::MapSet<xiso::FileSlice<std::io::BufReader<std::fs::File>>>> {
+    let path = iso_path()?;
+    Some(crate::disc::open_set_with_donors(|| std::fs::File::open(&path).map(std::io::BufReader::new), stem).unwrap())
+}
+
+/// A bitmap a level's zone blanks reads from another map of the disc that
+/// holds the same tag: Zanzibar's `decal_damage_cracker_2` and the Master
+/// Chief's `masterchief_new_bump` from the campaign maps, Cyberdyne's
+/// `ustdamage_old_oil` from `010_jungle`. The ones blank on every map stay
+/// `NoData`: Sandtrap's `sand_mound_decal_dif`, `rasterizer\invalid`.
+#[test]
+#[ignore = "reads the Halo 3 disc ($H3_ISO)"]
+fn disc_donor_maps_give_a_blank_row_its_pixels() {
+    let group = crate::FourCc::new("bitm").unwrap();
+    for (stem, name, found) in [
+        ("zanzibar", r"levels\shared\decals\human\damage\decal_damage_cracker_2", true),
+        ("zanzibar", r"objects\characters\masterchief\bitmaps\masterchief_new_bump", true),
+        ("cyberdyne", r"levels\shared\decals\stains\bitmaps\ustdamage_old_oil", true),
+        ("shrine", r"levels\multi\shrine\bitmaps\sand_mound_decal_dif", false),
+        ("shrine", r"rasterizer\invalid", false),
+    ] {
+        let Some(mut set) = disc_donor_set(stem) else { return };
+        let (play, zone) = (set.main.play().unwrap(), set.main.zone().unwrap());
+        let id = set.main.find_tag(name, group).unwrap();
+        let bm = Bitmap::read(&set.main.read_typed(id).unwrap()).unwrap();
+        assert!(matches!(bm.locate(&zone, &play, id, 0), Err(Error::NoData(_))), "{stem} {name}: the level's own row is blank");
+        let read = read_levels(&mut set, &play, &zone, &mut Pages::default(), &bm, id, 0);
+        if found {
+            let levels = read.unwrap_or_else(|e| panic!("{stem} {name}: {e}"));
+            assert_eq!((levels[0].level, levels[0].width, levels[0].height), (0, bm.images[0].width, bm.images[0].height), "{stem} {name}");
+            assert!(levels[0].data.windows(2).any(|w| w[0] != w[1]), "{stem} {name}: a flat picture");
+        } else {
+            assert!(matches!(read, Err(Error::NoData(_))), "{stem} {name}: {read:?}");
+        }
+    }
+}
+
+/// `reference_grids` (two interleaved 2D pairs of two sizes, 4 with 8 and 16
+/// with 32, `dxn_mono_alpha`) reads on Chill, where its rows are filled, and
+/// on Zanzibar from Chill. `truth_skin_detail_bump` (128 with 512, a base in
+/// the optional data each) reads on `020_base`.
+#[test]
+#[ignore = "reads the Halo 3 disc ($H3_ISO)"]
+fn disc_2d_pairs_of_two_sizes_read() {
+    let group = crate::FourCc::new("bitm").unwrap();
+    for (stem, name, widths) in [
+        ("chill", r"shaders\default_bitmaps\bitmaps\reference_grids", [4u32, 8, 16, 32].as_slice()),
+        ("zanzibar", r"shaders\default_bitmaps\bitmaps\reference_grids", [4, 8, 16, 32].as_slice()),
+        ("020_base", r"objects\characters\truth\bitmaps\truth_skin_detail_bump", [128, 512].as_slice()),
+    ] {
+        let Some(mut set) = disc_donor_set(stem) else { return };
+        let (play, zone) = (set.main.play().unwrap(), set.main.zone().unwrap());
+        let id = set.main.find_tag(name, group).unwrap();
+        let bm = Bitmap::read(&set.main.read_typed(id).unwrap()).unwrap();
+        let mut pages = Pages::default();
+        assert_eq!(bm.images.len(), widths.len(), "{stem} {name}");
+        for (i, &w) in widths.iter().enumerate() {
+            let levels = read_levels(&mut set, &play, &zone, &mut pages, &bm, id, i).unwrap_or_else(|e| panic!("{stem} {name} image {i}: {e}"));
+            assert_eq!((levels[0].level, levels[0].width), (0, w), "{stem} {name} image {i}");
+            assert!(levels[0].data.windows(2).any(|p| p[0] != p[1]), "{stem} {name} image {i}: a flat picture");
+        }
+    }
 }

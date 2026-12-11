@@ -13,12 +13,19 @@
 //! | a part naming a `ligh` | a part of type `ligh` naming the converted light ([`light`]) |
 //! | a part naming a `decs` | a part of type `deca` naming the converted decal ([`decal`]) |
 //! | a part naming a `proj` | a part of type `obje` naming the converted projectile (a firebomb's sibling projectiles) |
+//! | a part naming a `beam` ([`convert_in`] with `beams`) | a part of type `obje` naming a projectile that carries the beam's contrails ([`beam_projectile`], [`contrail`]) |
 //!
 //! A planned particle system ([`convert_with`], [`crate::particles`]) is
 //! written as a Halo 2 particle system of the event.
 //!
+//! A beam is drawn as Halo 2's contrail because Halo 2's effect parts play
+//! none (the part switch handles damage, object, sound, decal, light, lens
+//! flare and character parts): the part makes a projectile with no model, and
+//! the projectile trails the contrail ([`BEAM_LOSS`] names what it loses).
+//!
 //! Left out, named: parts of other kinds (contrails,
-//! particles' objects, light volumes, beams, screen effects, shield
+//! particles' objects, light volumes, beams when the caller does not offer
+//! them, screen effects, shield
 //! impacts, water ripples, lens flares), particle systems when none are
 //! planned (Halo 3's `prt3` is not Halo 2's), accelerations (they move particles only), the
 //! looping sound, conical distribution and Halo 3's part flags. An effect
@@ -27,12 +34,14 @@
 
 use h3_map::tag::Struct;
 use h3_map::{FourCc, TagId as H3Id};
+use h1_objects::rebuild::{AttachmentSpec, object_effects};
 use h1_store::Refs;
-use map::FourCC;
 use map::build::Block;
+use map::{FourCC, TagId};
 use tags::defs::{self, Defs, Record, StructDef, Val};
 use tags::repo::TagKey;
 
+use crate::arsenal::{self, Num};
 use crate::{Result, invalid, particles};
 
 /// What became of one part's tag.
@@ -116,6 +125,33 @@ pub fn convert_with(
     part: &mut dyn FnMut(FourCc, H3Id) -> Part,
     planned: Option<&particles::Planned>,
 ) -> Result<Effect> {
+    convert_in(s, markers, &mut |group, datum, _| part(group, datum), planned, false)
+}
+
+/// What a part's closure may need to know of the event it is in.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct PartCx {
+    /// The event's duration, seconds (the middle of its bounds, at least
+    /// one tick): how long a beam of that event lives.
+    pub lifetime: f32,
+}
+
+/// A part's `camera_mode` for the first person alone (`effe.txt`).
+const FIRST_PERSON_ONLY: i64 = 1;
+
+/// [`convert_with`], giving `part` the event's [`PartCx`]. With `beams` the
+/// closure is also offered each `beam` part (Halo 3's beam systems,
+/// [`contrail`]), which it answers with the Halo 2 projectile that carries
+/// the contrails ([`beam_projectile`]), by the group `proj`; a beam part
+/// for the first person alone is left out, its third-person twin drawing
+/// the same beam from the world marker.
+pub fn convert_in(
+    s: &Struct,
+    markers: &[String],
+    part: &mut dyn FnMut(FourCc, H3Id, PartCx) -> Part,
+    planned: Option<&particles::Planned>,
+    beams: bool,
+) -> Result<Effect> {
     let d = h2_def();
     let mut r = defs::default_record(d);
     let mut losses = Vec::new();
@@ -144,11 +180,19 @@ pub fn convert_with(
         for p in e.block("parts").unwrap_or_default() {
             let Some(t) = p.tag_ref("type").filter(|t| !t.datum.is_none()) else { continue };
             let group = t.group.to_string();
-            if !KEPT_GROUPS.contains(&group.as_str()) {
+            let is_beam = beams && group == "beam";
+            if !is_beam && !KEPT_GROUPS.contains(&group.as_str()) {
                 losses.push(format!("event {i}: {}", lost_kind(&group)));
                 continue;
             }
-            let (g, key) = match part(t.group, t.datum) {
+            if is_beam && p.int("camera_mode") == Some(FIRST_PERSON_ONLY) {
+                losses.push(format!(
+                    "event {i}: part beam left out: first person only; its third-person twin draws the beam from the world marker"
+                ));
+                continue;
+            }
+            let lifetime = middle(floats2(e, "duration_bounds")).max(h1_objects::particles::TICK);
+            let (g, key) = match part(t.group, t.datum, PartCx { lifetime }) {
                 Part::Kept(g, k) => (g, k),
                 Part::Lost(why) => {
                     losses.push(format!("event {i}: part {group}: {why}"));
@@ -338,6 +382,258 @@ pub fn light(s: &Struct) -> Result<Light> {
     }
     let root = defs::to_built(d, &r, &mut |_| None).map_err(|e| invalid(e.to_string()))?;
     Ok(Light { root, losses })
+}
+
+// ---- beams ----------------------------------------------------------------
+
+/// Seconds a beam's projectile takes to fly its length: Halo 3's beam is
+/// there at once, and Halo 2's contrail is drawn behind a flying object, so
+/// the carrier flies the length in two ticks and its contrail points hold
+/// the beam's shape for the event's duration.
+pub const BEAM_FLIGHT: f32 = 1.0 / 15.0;
+/// Contrail points a second (two a tick).
+pub const BEAM_POINT_RATE: f32 = 60.0;
+/// The length of a beam system whose length function is not readable, world
+/// units: the Spartan laser's range, which every Guardian beam has.
+pub const BEAM_LENGTH: f32 = 120.0;
+/// The path of the one point physics every beam contrail names, under the
+/// converter's prefix.
+pub const POINT_PHYSICS_PATH: &str = "fx\\beam_point_physics";
+/// Halo 2 `cont` render type 4, viewer facing.
+const VIEWER_FACING: u16 = 4;
+
+/// What a Halo 2 contrail leaves out of a Halo 3 beam system: named once on
+/// the beam's tag.
+pub const BEAM_LOSS: &str = "beam drawn as contrails behind a projectile that flies its length in two ticks and holds for the event's duration (Halo 2's effect parts play no contrail): the beam's offset, rotation, profile density and offset, intensity and black point, and every function of its age or position, are not followed; it ends where its projectile hits (or at its length), not at the effect's second location";
+
+/// A Halo 3 beam system (one element of a `beam` tag), read: what a Halo 2
+/// contrail can carry (`h3_map` `defs/beam.txt`).
+#[derive(Clone, Debug, PartialEq)]
+pub struct Beam {
+    /// World units: the length function's greater output.
+    pub length: f32,
+    /// Profiles a world unit.
+    pub density: f32,
+    /// World units: the thickness function's output range.
+    pub thickness: [f32; 2],
+    /// The alpha function's output range.
+    pub alpha: [f32; 2],
+    /// The colour function's first colour, when it has one.
+    pub colour: Option<[f32; 3]>,
+    /// 0 aligned ribbon, 1 cross, 2 n-gon.
+    pub shape: i64,
+    pub tiling: [f32; 2],
+    pub scrolling: [f32; 2],
+}
+
+/// The output range of function `name` of the beam system `s`: the two
+/// floats at `+4` and `+8` of its bytes (a constant repeats its value, a
+/// curve gives its minimum and maximum), else its runtime constant.
+fn beam_range(s: &Struct, name: &str) -> [f32; 2] {
+    let bytes = s.data(&format!("{name}_function")).map_or(&[][..], |d| d.data.as_slice());
+    if bytes.len() >= 12 {
+        let f = |at: usize| f32::from_be_bytes([bytes[at], bytes[at + 1], bytes[at + 2], bytes[at + 3]]);
+        let (lo, hi) = (f(4), f(8));
+        if lo.is_finite() && hi.is_finite() {
+            return [lo.min(hi), lo.max(hi)];
+        }
+    }
+    let c = s.float(&format!("{name}_runtime_m_constant_value")).unwrap_or(0.0);
+    [c, c]
+}
+
+/// Reads the beam system `s`.
+pub fn read_beam(s: &Struct) -> Beam {
+    let length = beam_range(s, "length")[1];
+    Beam {
+        length: if length > 0.0 { length } else { BEAM_LENGTH },
+        density: beam_range(s, "profile_density")[1],
+        thickness: beam_range(s, "profile_thickness"),
+        alpha: beam_range(s, "profile_alpha"),
+        colour: s.data("profile_color_function").and_then(|f| function_colour(&f.data)),
+        shape: s.int("profile_shape").unwrap_or(0),
+        tiling: floats2(s, "uv_tiling"),
+        scrolling: floats2(s, "uv_scrolling"),
+    }
+}
+
+/// Halo 2's `framebuffer_blend_function` for the `blend_mode` option
+/// `option` of Halo 3's `shaders\beam`, and what it loses.
+pub fn contrail_blend(option: &str) -> (u16, Option<String>) {
+    match option {
+        "additive" => (3, None),
+        "add_src_times_srcalpha" | "multiply_add" => (7, None),
+        "alpha_blend" => (0, None),
+        "multiply" => (1, None),
+        "double_multiply" => (2, None),
+        "maximum" => (6, None),
+        "opaque" => (10, None),
+        "add_src_times_dstalpha" => (3, Some("blend add_src_times_dstalpha: added".into())),
+        "inv_alpha_blend" | "pre_multiplied_alpha" => (0, Some(format!("blend {option}: alpha blended"))),
+        other => (3, Some(format!("blend {other:?}: Halo 2 has no such blend; added"))),
+    }
+}
+
+fn span_f32(buf: &mut [u8], base: usize, at: usize, v: f32) {
+    buf[at - base..at - base + 4].copy_from_slice(&v.to_le_bytes());
+}
+
+fn span_u16(buf: &mut [u8], base: usize, at: usize, v: u16) {
+    buf[at - base..at - base + 2].copy_from_slice(&v.to_le_bytes());
+}
+
+/// How a beam is drawn: what the render method and the bitmaps decide.
+#[derive(Clone, Copy, Debug)]
+pub struct ContrailPicture<'a> {
+    /// The stored `halo3\<path>.bitm`, when the render method names one.
+    pub bitmap: Option<&'a TagKey>,
+    /// The point physics every point names ([`point_physics`]).
+    pub physics: &'a TagKey,
+    /// Red, green, blue, 0 to 1.
+    pub colour: [f32; 3],
+    /// Halo 2's `framebuffer_blend_function` ([`contrail_blend`]).
+    pub blend: u16,
+    /// Seconds the beam lives: how long its points hold and fade.
+    pub lifetime: f32,
+}
+
+/// A converted contrail.
+#[derive(Debug, Clone)]
+pub struct Contrail {
+    pub root: Block,
+    pub refs: Refs,
+    pub losses: Vec<String>,
+}
+
+/// The Halo 2 `cont` of beam `b` drawn as `pic` says. The contrail's spans
+/// are written by their offsets in `cont.txt` (the spans stay unknown there:
+/// the Halo 1 conversion writes them whole):
+///
+/// | `cont` | From |
+/// |---|---|
+/// | `+0x4` point generation rate | [`BEAM_POINT_RATE`] |
+/// | `+0x8` to `+0x14` point velocity, cone angle, inherited velocity | 0: the points stay where the projectile left them |
+/// | `+0x18` render type | viewer facing |
+/// | `+0x1c`, `+0x20` texture repeats | the beam's `uv_tiling` |
+/// | `+0x24`, `+0x28` texture animation | the beam's `uv_scrolling` |
+/// | `+0x30` bitmap | `pic.bitmap` |
+/// | `+0x38`, `+0x3a` first sequence index and count | 0, 0: the whole bitmap |
+/// | `+0x66` framebuffer blend function | `pic.blend` |
+/// | points | two states: the thickness function's greater output as the width, `pic.colour` with the alpha function's greater output, held half of `pic.lifetime` and faded to alpha 0 over the other half |
+pub fn contrail(b: &Beam, pic: &ContrailPicture<'_>) -> Result<Contrail> {
+    let d = Defs::builtin().group(FourCC(*b"cont")).expect("a Halo 2 cont definition");
+    let mut r = defs::default_record(d);
+    let mut refs = Refs::new();
+    let mut losses = Vec::new();
+
+    let mut head = vec![0u8; 0x2c];
+    span_f32(&mut head, 0x4, 0x4, BEAM_POINT_RATE);
+    span_u16(&mut head, 0x4, 0x18, VIEWER_FACING);
+    let one = |v: f32| if v > 0.0 { v } else { 1.0 };
+    span_f32(&mut head, 0x4, 0x1c, one(b.tiling[0]));
+    span_f32(&mut head, 0x4, 0x20, one(b.tiling[1]));
+    span_f32(&mut head, 0x4, 0x24, b.scrolling[0]);
+    span_f32(&mut head, 0x4, 0x28, b.scrolling[1]);
+    set(&mut r, "unknown_4", Val::Bytes(head))?;
+    set(&mut r, "unknown_38", Val::Bytes(vec![0; 4]))?;
+    let mut shader = vec![0u8; 0x28];
+    // +0x60 is 1 on the retail contrails the survey read (`cont.txt`).
+    shader[..4].copy_from_slice(&1u32.to_le_bytes());
+    span_u16(&mut shader, 0x60, 0x66, pic.blend);
+    set(&mut r, "unknown_60", Val::Bytes(shader))?;
+    if let Some(k) = pic.bitmap {
+        set(&mut r, "bitmap", Val::tag(FourCC(*b"bitm"), refs.id(k)))?;
+    }
+
+    let width = b.thickness[1];
+    let hold = pic.lifetime * 0.5;
+    let pd = d.child("points").expect("cont points");
+    let mut points = Vec::new();
+    for (live, seconds) in [(true, hold), (false, 0.0)] {
+        let mut x = defs::default_record(pd);
+        set(&mut x, "physics", Val::tag(FourCC(*b"pphy"), refs.id(pic.physics)))?;
+        let mut timing = vec![0u8; 0x10];
+        for at in [0x0, 0x4, 0x8, 0xc] {
+            span_f32(&mut timing, 0, at, seconds);
+        }
+        set(&mut x, "unknown_0", Val::Bytes(timing))?;
+        let mut state = vec![0u8; 0x28];
+        span_f32(&mut state, 0x18, 0x18, width);
+        let alpha = if live { b.alpha[1] } else { 0.0 };
+        for lane in [0x1c, 0x2c] {
+            span_f32(&mut state, 0x18, lane, alpha);
+            for (k, c) in pic.colour.iter().enumerate() {
+                span_f32(&mut state, 0x18, lane + 4 + 4 * k, *c);
+            }
+        }
+        set(&mut x, "unknown_18", Val::Bytes(state))?;
+        points.push(x);
+    }
+    set(&mut r, "points", Val::Block(points))?;
+
+    if b.thickness[0] != b.thickness[1] {
+        losses.push(format!("thickness {} to {} along the beam: drawn at {} everywhere", b.thickness[0], b.thickness[1], b.thickness[1]));
+    }
+    if b.alpha[0] != b.alpha[1] {
+        losses.push(format!("alpha {} to {} along the beam: drawn at {} until it fades", b.alpha[0], b.alpha[1], b.alpha[1]));
+    }
+    if b.shape != 0 {
+        let name = if b.shape == 1 { "cross" } else { "n-gon" };
+        losses.push(format!("profile shape {name}: drawn as a viewer-facing ribbon"));
+    }
+    if b.scrolling != [0.0; 2] {
+        losses.push("uv scrolling written as the contrail's texture animation; its rate against Halo 3's is not checked".into());
+    }
+    let root = defs::to_built(d, &r, &mut |_| None).map_err(|e| invalid(e.to_string()))?;
+    Ok(Contrail { root, refs, losses })
+}
+
+/// The point physics every beam contrail names (`pphy`): mass and density
+/// 1, no buoyancy, drag, friction or restitution, so a point stays where it
+/// is made.
+pub fn point_physics() -> Result<Block> {
+    let d = Defs::builtin().group(FourCC(*b"pphy")).expect("a Halo 2 pphy definition");
+    let mut r = defs::default_record(d);
+    set(&mut r, "mass", Val::Float(1.0))?;
+    set(&mut r, "density", Val::Float(1.0))?;
+    defs::to_built(d, &r, &mut |_| None).map_err(|e| invalid(e.to_string()))
+}
+
+/// The Halo 2 projectile that carries the contrails `conts` of a beam of
+/// `length`: no model, no damage, the contrails attached at its origin,
+/// flying `length` in [`BEAM_FLIGHT`] and detonating there. Halo 2's effect
+/// parts play no contrail, but they create an object, and the object trails
+/// one.
+pub fn beam_projectile(conts: &[TagKey], length: f32) -> Result<(Block, Refs)> {
+    let d = Defs::builtin().group(FourCC(*b"proj")).expect("a Halo 2 proj definition");
+    let mut r = defs::default_record(d);
+    let mut refs = Refs::new();
+    set(&mut r, "object.object_type", Val::Enum(arsenal::PROJECTILE_TYPE))?;
+    set(&mut r, "object.model", Val::tag(FourCC(*b"hlmt"), TagId::NULL))?;
+    let specs: Vec<AttachmentSpec> = conts
+        .iter()
+        .map(|k| AttachmentSpec {
+            group: *b"cont",
+            tag: refs.id(k),
+            marker: String::new(),
+            primary_scale: String::new(),
+            secondary_scale: String::new(),
+            change_colour: -1,
+        })
+        .collect();
+    object_effects(b"proj", &mut r, "object", &specs, None).map_err(|e| invalid(e.to_string()))?;
+    let speed = length / BEAM_FLIGHT;
+    let (distance, inverse) = arsenal::velocity_change(speed, speed, [0.0, 0.0]);
+    arsenal::put(&mut r, "flags", Num::Int(1))?;
+    arsenal::put(&mut r, "collision_radius", Num::Float(0.01))?;
+    arsenal::put(&mut r, "timer", Num::Floats(vec![2.0 * BEAM_FLIGHT; 2]))?;
+    arsenal::put(&mut r, "maximum_range", Num::Float(length))?;
+    arsenal::put(&mut r, "initial_velocity", Num::Float(speed))?;
+    arsenal::put(&mut r, "final_velocity", Num::Float(speed))?;
+    arsenal::put(&mut r, "velocity_change_distance", Num::Floats(distance.to_vec()))?;
+    arsenal::put(&mut r, "inverse_velocity_change_distance", Num::Float(inverse))?;
+    let root = defs::to_built_as(d, &r, tags::repo::TagFormat::Halo3, &mut |_| None).map_err(|e| invalid(e.to_string()))?;
+    Ok((root, refs))
 }
 
 #[cfg(test)]

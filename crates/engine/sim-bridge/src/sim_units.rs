@@ -512,6 +512,18 @@ impl UnitHost for UnitCalls {
     fn grenade_host(&mut self) -> Option<&mut dyn sim_objects::grenade_steps::GrenadeStepHost> {
         Some(self)
     }
+    async fn equipment_use(&mut self, unit: Datum) {
+        if sim_objects::equipment_steps::registered().is_empty() {
+            return;
+        }
+        // The arena and the stores go back before the guest makes the item.
+        self.flush();
+        if let Some(stores) = self.stores.take() {
+            sim_objects::steps::put_stores(stores);
+        }
+        crate::sim_equipment::use_held(&self.cx, unit.raw(), 0).await;
+        self.reload();
+    }
 
     fn tick_seconds(&self) -> f32 {
         self.f32_at(self.u32_at(TIME).wrapping_add(4))

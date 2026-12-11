@@ -24,7 +24,7 @@ mod inspect;
 mod layout;
 mod light;
 mod light_bake;
-mod imports_dialog;
+mod imports_panel;
 mod light_dialog;
 mod light_ab;
 mod light_inspect;
@@ -702,6 +702,7 @@ impl Studio {
         let drawer = match bare.as_str() {
             "patches" | "jobs" | "generate" => Some(Drawer::Jobs),
             "problems" => Some(Drawer::Problems),
+            "imports" => Some(Drawer::Imports),
             "log" | "console" => Some(Drawer::Console),
             _ => None,
         };
@@ -2083,7 +2084,6 @@ impl Studio {
 
         new_tag::modal(ui, app, actions);
         light_dialog::modal(ui, app);
-        imports_dialog::modal(ui, app);
         self.new_map_modal(ui, app, actions);
 
         // Open package.

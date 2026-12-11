@@ -328,14 +328,17 @@ fn disc_guardian_enters_and_builds_under_both_sandboxes() {
     // scenario's objects key.
     let losses = h3_store_level::losses_key("levels\\multi\\guardian\\guardian");
     assert!(l.unmapped.iter().any(|(k, _)| *k == losses), "the objects' losses are named");
+    // A crate's static bodies and a weapon's physics model are no loss.
     assert!(
-        l.unmapped.iter().any(|(k, w)| *k == losses && w.contains(h3_convert::objects::CRATE_STATIC)),
-        "each crate's static loss is named: {:?}",
-        l.unmapped
+        !l.losses.iter().any(|(_, w)| w.contains("static: its Halo 3 rigid bodies") || w.contains("Halo 2 items have none")),
+        "{:?}",
+        l.losses
     );
-    let named = |part: &str| l.unmapped.iter().any(|(k, w)| k.path.contains(part) || w.contains(part));
-    for part in ["respawn_zone", "juggernaut", "gravity_hammer", "excavator"] {
-        assert!(named(part), "{part} is not named: {:?}", l.unmapped);
+    // The by-design differences are losses (in losses.txt), not errors.
+    let by_design = |part: &str| l.losses.iter().any(|(k, w)| (k.path.contains(part) || w.contains(part)) && crate::h3_store_losses::is_by_design(w));
+    for part in ["respawn zone", "Juggernaut"] {
+        assert!(by_design(part), "{part} is not a named by-design loss: {:?}", l.losses);
+        assert!(!l.unmapped.iter().any(|(_, w)| w.contains(part)), "{part} is an error: {:?}", l.unmapped);
     }
     let store = Store::open_game(Game::Halo3, &root).unwrap();
     let sky = store.keys().filter(|k| k.group == map::FourCC(*b"sky ")).count();
@@ -634,11 +637,4 @@ fn lightmaps_only_writes_no_store_and_names_a_map_it_cannot_open() {
     assert_eq!(asked, s(&["guardian", "riverworld"]));
     assert!(sum.maps.iter().all(|m| m.failed.as_deref().is_some_and(|w| w.contains("no disc"))), "{:?}", sum.maps);
     assert_eq!(std::fs::read_dir(data.path()).unwrap().count(), 0, "nothing was written");
-}
-
-#[test]
-fn an_interleaved_2d_pair_of_two_sizes_is_left_out_named_not_a_conversion_error() {
-    assert!(is_unread_interleave("interleaved 2D textures of two sizes"));
-    assert!(!is_unread_interleave("interleaved textures of two layouts"));
-    assert!(!is_unread_interleave("untiled interleaved texture"));
 }

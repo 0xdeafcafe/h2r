@@ -49,6 +49,15 @@ fn imports_list_states_each_map_and_its_gaps() {
     assert_eq!(beta["state"], "failed");
     assert!(beta["error"].as_str().unwrap().contains("no BSP"), "{beta}");
     assert_eq!((g["counts"]["converted"].clone(), g["counts"]["failed"].clone()), (json!(1), json!(1)));
+    // A map is listed by its title and group, and its gaps by tag kind.
+    assert_eq!((alpha["title"].clone(), alpha["group"].clone()), (json!("Alpha"), json!("multiplayer")));
+    assert_eq!(alpha["gap_groups"][0], json!({"kind": "bitm", "severity": "error", "count": 1}));
+    // The summary counts gaps by severity.
+    assert_eq!(g["counts"]["gaps"], json!({"errors": 2, "refused": 0, "left_out": 0}));
+    // One of the source's two maps is in the store: the source is partly converted,
+    // whatever the installer's own dry run says.
+    assert_eq!((g["sources"][0]["state"].clone(), g["sources"][0]["converted"].clone(), g["sources"][0]["maps"].clone()), (json!("partial"), json!(1), json!(2)));
+    assert_eq!(g["sources"][0]["install"], "new");
     // Both games answer by default; Halo 3's store is empty.
     let both = call(&mut api, &mut app, m::IMPORTS_LIST, json!({}));
     assert_eq!(both["games"].as_array().unwrap().len(), 2);
@@ -92,14 +101,16 @@ fn imports_actions_refuse_what_they_cannot_do() {
 }
 
 #[test]
-fn imports_view_opens_the_dialog_on_a_tab() {
+fn imports_view_opens_the_drawer_tab() {
     let t = Temp::new("imports-view");
     let (mut app, mut api) = ready(&t);
     let v = call(&mut api, &mut app, m::IMPORTS_VIEW, json!({"open": true, "game": "halo3", "problems": true, "query": "ri"}));
     assert_eq!(v, json!({"open": true, "game": "halo3", "problems": true, "query": "ri", "map": null}));
-    assert!(app.imports.open);
+    assert!(app.imports_visible());
+    assert_eq!(app.frame.drawer, Some(crate::app::frame::Drawer::Imports));
     let v = call(&mut api, &mut app, m::IMPORTS_VIEW, json!({"map": "alpha", "open": false}));
     assert_eq!((v["open"].clone(), v["map"].clone()), (json!(false), json!("alpha")));
+    assert_eq!(app.frame.drawer, None, "closing puts the drawer away");
     let v = call(&mut api, &mut app, m::IMPORTS_VIEW, json!({"map": null, "log": true}));
     assert_eq!(v["map"], Value::Null);
     assert!(std::mem::take(&mut app.imports.show_console));

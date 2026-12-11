@@ -218,6 +218,19 @@ pub fn convert_globals_with_particles<R: Read + Seek>(
     halo2: &[String],
     particles: Option<&[h1_objects::particles::ParticleShader]>,
 ) -> Result<Object> {
+    convert_globals_with(set, prefix, halo2, None, particles)
+}
+
+/// [`convert_globals_with_particles`], storing the sounds the throwing
+/// effects and damage effects name through `sounds`
+/// ([`arsenal::Sounds`]): with `None` those parts are left out, named.
+pub fn convert_globals_with<R: Read + Seek>(
+    set: &mut MapSet<R>,
+    prefix: &str,
+    halo2: &[String],
+    mut sounds: Option<&mut arsenal::Sounds<'_, R>>,
+    particles: Option<&[h1_objects::particles::ParticleShader]>,
+) -> Result<Object> {
     let id = set.main.singleton(FourCc::new("matg").expect("fourcc"))?;
     let key = h3_key(&set.main, id, prefix)?;
     let g = h3_map::biped::read_globals(&mut set.main)?;
@@ -228,7 +241,7 @@ pub fn convert_globals_with_particles<R: Read + Seek>(
     let grenades = h3_map::weapon::read_grenades(&mut set.main)?;
     let jpt = FourCc::new("jpt!").expect("fourcc");
     let wanted: Vec<(FourCc, H3Id)> = named.iter().filter(|id| !id.is_none()).map(|id| (jpt, *id)).collect();
-    let converted = arsenal::convert_refs(set, prefix, halo2, None, &key, &wanted, particles);
+    let converted = arsenal::convert_refs(set, prefix, halo2, sounds.as_deref_mut(), &key, &wanted, particles);
     let mut keys: [Option<TagKey>; 6] = Default::default();
     let mut next = converted.keys.iter();
     for (slot, id) in keys.iter_mut().zip(&named) {
@@ -237,7 +250,7 @@ pub fn convert_globals_with_particles<R: Read + Seek>(
         }
     }
 
-    let dependencies = arsenal::convert_grenades(set, prefix, halo2, None, &key, &grenades.slots, particles);
+    let dependencies = arsenal::convert_grenades(set, prefix, halo2, sounds.as_deref_mut(), &key, &grenades.slots, particles);
     let table: Vec<GrenadeSheet> = grenades
         .slots
         .iter()

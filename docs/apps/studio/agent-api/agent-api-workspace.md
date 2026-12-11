@@ -90,11 +90,11 @@ over `app/imports.rs`; the tests are `api/tests/imports_tests.rs`.
 
 | Method | Params | Answers |
 |---|---|---|
-| `imports.list` | `{game?, state?, query?, all?, refresh?}` | `open`, `folder`, `converting` (`{source, job, done, total, line}` while an install runs), `last_install` and `games`: each `{game: halo1\|halo3, label, converter, last_import_ms, log, counts: {converted, converting, failed, stale, not_converted, with_gaps}, sources: [{id, kind, label, state, maps, job, progress}], maps: [{game, map, state, source, kind, gaps, errors, error_count, losses, loss_count, refused, error}]}`. `state` is `converted`, `converting`, `failed`, `stale` or `not_converted`; as a filter it also takes `problem` (anything not converted, or with gaps). `errors` and `losses` list the first 8, all with `all`. `refresh` reads the files again at once (otherwise a read within 2 s stands) |
+| `imports.list` | `{game?, state?, query?, all?, refresh?}` | `open`, `folder`, `converting` (`{source, job, done, total, line}` while an install runs), `last_install` and `games`: each `{game: halo1\|halo3, label, converter, last_import_ms, log, counts: {converted, converting, failed, stale, not_converted, with_gaps, gaps: {errors, refused, left_out}}, sources: [{id, kind, label, state, install, maps, converted, job, progress}], maps: [{game, map, title, group, state, source, kind, gaps, errors, error_count, losses, loss_count, refused, error, gap_groups: [{kind, severity, count}]}]}`. A map's `state` is `converted`, `converting`, `failed`, `stale` or `not_converted`; as a filter it also takes `problem` (not converted, failed, out of date, or with errors or refused tags: a map that only left things out is not one). `title` is the game's name of the map, `group` is `campaign`, `multiplayer` or `other`. One source per kind: its `state` is from what the store holds (`converted` all of its `maps`, `partial`, `stale`, `converting`, `not_converted`; `converted` counts them), `install` is the installer's own state (`new`, `stale`, `installed`, `installing`). `open` is whether the Imports drawer tab is in front. `errors` and `losses` list the first 8, all with `all`; `gap_groups` counts them by tag kind (`severity`: `error` or `left_out`). `refresh` reads the files again at once (otherwise a read within 2 s stands) |
 | `imports.log` | `{game, map?, lines?}` | `{game, path, exists, map, lines, total}`: the last `lines` (default 200) of `<data>/tags/<game>/import.log`, or the lines under the map's `== <stem> ==`; `exists: false` when no conversion has run |
 | `imports.convert` | `{game, map?, source?, force?}` | `{job, source, game, force}`: the console job `install-content` over the source that holds `map`, or `source` (an id or a kind), else the game's first source not up to date; `force` converts every unit again. `REFUSED` while another install runs, for a source up to date without `force`, for a game the folder holds no source of |
 | `imports.open` | `{game, map}` | `{opened, game}`: opens a converted map as Home's card does. `REFUSED` for a map not converted, failed or unknown |
-| `imports.view` | `{open?, game?, problems?, query?, map?, log?}` | the dialog's state `{open, game, problems, query, map}`; `log: true` opens the Console on the last install's log |
+| `imports.view` | `{open?, game?, problems?, query?, map?, log?}` | the Imports drawer tab's state `{open, game, problems, query, map}`: `open: true` brings the tab to the front (the workspace, not Home), `open: false` puts the drawer away when it is the one in front; `log: true` opens the Console on the last install's log |
 
 ## The graph
 
@@ -192,7 +192,7 @@ shows a home, opens or closes the drawer, or picks the Scenario home's tool
 |---|---|
 | `home` | `map` (the open level; `REFUSED` with none open) or `tags` (the global repository) |
 | `level_tab` | The tool's id or its label: `outliner`, `tags` (Scenario tags), `environment`, `geometry`, `playtest`, `scripts`, `cinematics`. It requires an open level and shows the Scenario home. A tag type is not a tool: a bitmap, model, animation or HUD tag opens with `chain.open` or `shell.open` |
-| `drawer` | `console`, `problems` or `jobs`; an empty string closes the drawer |
+| `drawer` | `console`, `problems`, `jobs` or `imports`; an empty string closes the drawer |
 
 Game types are not a tool: their editors open from the bar's **Game
 types** menu. `chain.open` of the scenario with the lens `light`,
@@ -257,7 +257,7 @@ Both are `api/layout.rs`.
 
 The panel ids are `world`, `library` (the Tags home), `inspector`, `outliner`,
 `tags` (the scenario's), `environment`, `geometry`, `encounters`, `firefight`,
-`siege`, `playtest`, `scripts`, `cinematics`, `console`, `problems` and `jobs`.
+`siege`, `playtest`, `scripts`, `cinematics`, `console`, `problems`, `jobs` and `imports`.
 
 `layout.set {preset?, move?, open?, close?}` changes the layout and answers
 `layout.get`. `preset` puts both workspaces back to a preset first. `move` is

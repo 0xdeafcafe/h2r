@@ -331,6 +331,48 @@ pub fn tangent_normal(bump: Option<[f32; 2]>) -> [f32; 3] {
     [x, y, (1.0 - x * x - y * y).clamp(0.0, 1.0).sqrt()]
 }
 
+/// `bump_mapping=detail`'s tangent-space normal (`standard.wgsl`'s
+/// `h3_detail_normal`; the albedo entry point of `rmsh` with
+/// `bump_mapping=detail`, `dp2add`/`min`/`rsq`/`sqrt`/`mad`): the bump and
+/// detail bump taps (stored 0 to 1) as signed xy; each xy is scaled by
+/// `rsq(max(|xy|^2, 1))`, the bump's z is `sqrt(1 - min(|xy|^2, 1))` times
+/// its scale, the two xys add, and the three renormalise.
+pub fn detail_bump_normal(bump: [f32; 2], detail: [f32; 2]) -> [f32; 3] {
+    let signed = |t: [f32; 2]| [2.0 * t[0] - 1.0, 2.0 * t[1] - 1.0];
+    let (b, d) = (signed(bump), signed(detail));
+    let (bb, dd) = (b[0] * b[0] + b[1] * b[1], d[0] * d[0] + d[1] * d[1]);
+    let (sb, sd) = (1.0 / bb.max(1.0).sqrt(), 1.0 / dd.max(1.0).sqrt());
+    let z = (1.0 - bb.min(1.0)).sqrt() * sb;
+    normalize([b[0] * sb + d[0] * sd, b[1] * sb + d[1] * sd, z])
+}
+
+/// `parallax=simple` or `interpolated`: the texture coordinates the albedo
+/// entry point reads its maps at (`standard.wgsl`'s `h3_parallax_uv`).
+/// `xf` is the height map's transform (scale x, y, offset x, y), `scale`
+/// `height_scale`, `to_eye` the unit vector to the eye along the tangent,
+/// binormal and normal, `height` the height map's green at a point of its
+/// own space.
+pub fn parallax_uv(interpolated: bool, uv: [f32; 2], xf: [f32; 4], scale: f32, to_eye: [f32; 3], height: impl Fn([f32; 2]) -> f32) -> [f32; 2] {
+    let [vt, vb, vn] = to_eye;
+    let p0 = [uv[0] * xf[0] + xf[2], uv[1] * xf[1] + xf[3]];
+    let s0 = scale * (height(p0) - 0.5);
+    let offs = [s0 * vt, s0 * vb];
+    if !interpolated {
+        return [uv[0] + offs[0] / xf[0], uv[1] + offs[1] / xf[1]];
+    }
+    let p1 = [p0[0] + offs[0], p0[1] + offs[1]];
+    let s1 = scale * (height(p1) - 0.5);
+    let (a, b) = (s0 - s0 * vn, s1 - s0 * vn);
+    let sign = |x: f32| i32::from(x > 0.0) - i32::from(x < 0.0);
+    let p = if sign(a) == sign(b) {
+        [p1[0] + b * vt, p1[1] + b * vb]
+    } else {
+        let t = s0 / (s0 * vn - s1 + s0);
+        [p0[0] + t * offs[0], p0[1] + t * offs[1]]
+    };
+    [(p[0] - xf[2]) / xf[0], (p[1] - xf[3]) / xf[1]]
+}
+
 /// The layers' weights: the standard family's one layer whole; the
 /// terrain's blend texel's red, green, blue and alpha (layer 0, 1, 2, 3)
 /// over their sum across the drawn layers (`rmtr` albedo: `dp4` of the
@@ -835,5 +877,65 @@ mod atmosphere_tests {
     #[test]
     fn vertex_colour_lights_the_albedo_and_adds_self_illumination() {
         assert_eq!(vertex_colour_lit([0.5, 1.0, 0.25], [0.5, 0.5, 1.0], [0.1, 0.0, 0.0]), [0.35, 0.5, 0.25]);
+    }
+}
+
+#[cfg(test)]
+mod bump_parallax_tests {
+    use super::*;
+
+    /// A flat detail leaves the bump's normal; a tilted one tilts it; a
+    /// bump longer than the unit disc is scaled back to it.
+    #[test]
+    fn a_detail_bump_adds_to_the_bump() {
+        let flat = detail_bump_normal([0.5, 0.5], [0.5, 0.5]);
+        assert!((flat[2] - 1.0).abs() < 1e-6 && flat[0].abs() < 1e-6, "{flat:?}");
+        // The bump alone, as `tangent_normal` has it, when the detail is flat.
+        let bump = [0.75, 0.5];
+        let n = detail_bump_normal(bump, [0.5, 0.5]);
+        let t = tangent_normal(Some(bump));
+        assert!((0..3).all(|k| (n[k] - t[k]).abs() < 1e-6), "{n:?} {t:?}");
+        // A detail tilting +x adds to the bump's tilt.
+        let tilted = detail_bump_normal(bump, [0.75, 0.5]);
+        assert!(tilted[0] > n[0] + 0.1, "{tilted:?} {n:?}");
+        let unit = tilted.iter().map(|c| c * c).sum::<f32>().sqrt();
+        assert!((unit - 1.0).abs() < 1e-5);
+        // Bump xy of length 1.2: scaled to the disc, z 0 (sqrt of 0).
+        let steep = detail_bump_normal([0.5 + 0.6, 0.5], [0.5, 0.5]);
+        assert!((steep[0] - 1.0).abs() < 1e-6 && steep[2].abs() < 1e-6, "{steep:?}");
+    }
+
+    /// A flat height (0.5) moves nothing; a higher one shifts the
+    /// coordinates along the view; `interpolated` agrees with `simple`
+    /// where the two samples are the same height and the eye is overhead.
+    #[test]
+    fn parallax_shifts_the_coordinates_along_the_view() {
+        let xf = [2.0, 2.0, 0.25, 0.0];
+        let uv = [0.3, 0.6];
+        let oblique = [0.6, 0.0, 0.8];
+        for mode in [false, true] {
+            let at = parallax_uv(mode, uv, xf, 0.1, oblique, |_| 0.5);
+            assert!((at[0] - uv[0]).abs() < 1e-6 && (at[1] - uv[1]).abs() < 1e-6, "interpolated {mode}: {at:?}");
+        }
+        let h = |_: [f32; 2]| 1.0;
+        let simple = parallax_uv(false, uv, xf, 0.1, oblique, h);
+        // s0 = 0.1 * 0.5, offset s0 * (VT, VB) over the scale.
+        assert!((simple[0] - (0.3 + 0.05 * 0.6 / 2.0)).abs() < 1e-6 && (simple[1] - 0.6).abs() < 1e-6, "{simple:?}");
+        // Looking straight down: no tangent shift, whatever the height.
+        let down = parallax_uv(true, uv, xf, 0.1, [0.0, 0.0, 1.0], h);
+        assert!((down[0] - uv[0]).abs() < 1e-6 && (down[1] - uv[1]).abs() < 1e-6, "{down:?}");
+        // The two samples on the same side of the plane: past the second
+        // sample by B along the view, in the uv space.
+        let tall = parallax_uv(true, uv, xf, 0.1, oblique, h);
+        let (s0, vn) = (0.05f32, 0.8f32);
+        let b = s0 - s0 * vn;
+        let p1 = [0.3 * 2.0 + 0.25 + s0 * 0.6, 0.6 * 2.0];
+        assert!((tall[0] - (p1[0] + b * 0.6 - 0.25) / 2.0).abs() < 1e-5, "{tall:?}");
+        // Samples either side of the plane cross at s0 / (s0 + s0 VN - s1).
+        let step_at = |p: [f32; 2]| if p[0] < 0.31 { 1.0 } else { 0.0 };
+        let c = parallax_uv(true, [0.3, 0.6], [1.0, 1.0, 0.0, 0.0], 0.1, [0.6, 0.0, 0.8], step_at);
+        // s0 = 0.05, VT 0.6 -> p1.x = 0.33 (h 0, s1 = -0.05); A = 0.01, B = -0.05 - 0.04 = -0.09.
+        let t = 0.05 / (0.05 * 0.8 + 0.05 + 0.05);
+        assert!((c[0] - (0.3 + t * 0.05 * 0.6)).abs() < 1e-5, "{c:?}");
     }
 }

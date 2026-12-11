@@ -434,6 +434,11 @@ fn disc_guardian_physics_only_objects_build_collision_inside_their_bounds() {
     for group in ["bloc", "mach", "scen"] {
         for id in set.main.tags_of_group(FourCc::new(group).unwrap()) {
             let what = set.main.tag_name(id).unwrap_or("").to_owned();
+            // An invisible area marker (`multi\box_*`) is a rule volume far
+            // larger than its bounding sphere, and is never placed.
+            if crate::scenario::area_marker(what.rsplit('\\').next().unwrap_or("")).is_some() {
+                continue;
+            }
             let bytes = set.main.read_tag(id).unwrap();
             let Ok(h) = crate::objects::Header::read(&bytes, &what) else { continue };
             let Some(hlmt) = h.model else { continue };

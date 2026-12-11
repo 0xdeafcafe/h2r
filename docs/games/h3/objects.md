@@ -54,19 +54,19 @@ Skinned meshes keep up to four nodes a vertex ([animation.md](animation.md), "Sk
 
 ### Crates
 
-A crate is placed static and solid. Its physics model is built from the converted `coll` (its own, or the one built from its `phmo`'s shapes) as the Halo 1 import builds a crate's (`h1_objects::convert`, `built_physics`); Halo 3's rigid bodies' motion and motors are not carried; its phantoms are ([Man cannons and lifts](#man-cannons-and-lifts)).
+A crate is placed solid. Its physics model is built from the converted `coll` (its own, or the one built from its `phmo`'s shapes) as the Halo 1 import builds a crate's (`h1_objects::convert`, `built_physics`). It moves as its Halo 3 bodies do: a `phmo` with a rigid body whose `motion_type` is sphere, stabilized sphere, box or stabilized box (0 to 3, the order of Halo 2's body motion at `+0x1a`) gives the one body that motion and the dynamic bodies' summed mass (`objects::crate_physics_moving`, `physics_shapes::bodies_of`); one with only keyframed or fixed bodies, or none, gives the fixed body of mass 1000, and loses nothing. Its phantoms are carried ([Man cannons and lifts](#man-cannons-and-lifts)).
 
 | Step | Code |
 |---|---|
 | Each region's first permutation's BSPs cut into solid convex cells | `h1_objects::physics::solid_cells` |
 | Each cell carried by the default pose of the node named as its BSP's collision node (else its index, else node 0) | `h1_assets::models::mode::world_transforms` |
 | Over 64 cells (`MAX_PIECES`) each BSP keeps one enclosing piece, and the body one if still over; named on the `coll` | `h1_objects::physics::enclosing` |
-| One rigid body (node -1), mass 1000 (`CRATE_MASS`), flags 0, motion 5 (Havok fixed), size class by bounding radius | `h1_objects::rebuild::fixed_body`, `physics_model` |
+| One rigid body (node -1), flags 0, size class by bounding radius; motion 5 (Havok fixed) and mass 1000 (`CRATE_MASS`), or the Halo 3 dynamic bodies' motion and mass | `h1_objects::rebuild::fixed_body`, `physics_model` |
 | The `phmo` goes at the `coll`'s path; the crate's `coll` has no BSP physics slots, as no retail tag with a `phmo` has | `objects::crate_physics` |
 
 A crate whose `hlmt` names no collision model has its shape only in its physics model; its `coll` is built from that ([Collision from the physics model](#collision-from-the-physics-model)) and it is a crate on it. Guardian's man cannons, lift, holy light and holograms are these. A crate whose `hlmt` names neither is a `scen` (seen, not touched; `objects::halo2_group`, `objects::CRATE_NO_COLLISION`).
 
-A crate whose collision is left out is placed as scenery, seen and not touched (`objects::CRATE_COLLISION_LEFT_OUT`). A crate whose collision has no solid cell (Valhalla's pines: open trunk and branch surfaces) is placed as scenery that keeps its collision, touched but with no physics model (`objects::CRATE_NO_SOLID_CELL`; `disc_a_pine_with_no_solid_cell_is_scenery_with_its_collision`). Retail layout checked by `disc_retail_crates_are_laid_out_as_the_conversion_writes_them`: placement type byte `+0x2e` is 11, palette names the `bloc` at `+0`, `bloc` type 11 with its `hlmt` at `+0x34`, physics at `hlmt +0x20`.
+A crate whose collision model did not convert is placed as scenery, seen and not touched (`objects::CRATE_COLLISION_LEFT_OUT`). A crate whose physics model holds only phantoms (a man cannon, a lift, a jump pad, a hologram's volume) has no solid shape and no collision to convert: it is scenery with the phantoms' physics model and no loss. A crate whose collision has no solid cell (Valhalla's pines: open trunk and branch surfaces; an energy field's surface) is placed as scenery that keeps its collision, touched but with no physics model, and loses nothing: it is static, and Halo 2 scenery collides as a crate does (`disc_a_pine_with_no_solid_cell_is_scenery_with_its_collision`). Retail layout checked by `disc_retail_crates_are_laid_out_as_the_conversion_writes_them`: placement type byte `+0x2e` is 11, palette names the `bloc` at `+0`, `bloc` type 11 with its `hlmt` at `+0x34`, physics at `hlmt +0x20`.
 
 ### Buoyancy
 
@@ -79,7 +79,7 @@ A biped, crate, scenery, machine, weapon or equipment floats on Halo 3's waves a
 | `scen` | `0xc4..0x104` | `0xc8` |
 | `mach` | `0x134..0x178` (past its device flags, [devices.md](../../engine/sim-objects/devices.md)) | `0x13c` |
 | `weap` | `0x31c..0x3a0` (past the weapon extension, [weapon-sim.md](weapon-sim.md)) | `0x364` |
-| `eqip` | `0x13c..0x17c` | `0x140` |
+| `eqip` | `0x13c..0x1c0` (the water values to `0x17c`, then the equipment fields, [equipment.md](equipment.md)) | `0x140` |
 
 `h3_sim::water::floater` reads them for the biped, crate, scenery, machine and item kinds, beside the vehicle's, in the one `Halo3Floats` source, which lists item, scenery and machine in `FloaterSource::kinds`. An item's area depends on its group, so the reader takes it from the object type at `+0x0` (`weap` 2, `eqip` 3; garbage 4 has none). A machine is header type 7 (`ObjectKind::Machine`, opt-in as item and scenery are); like any other candidate it floats only with a physics body and no parent, so a door or lift moved by its device position alone is not stepped.
 
@@ -95,7 +95,7 @@ A biped, crate, scenery, machine, weapon or equipment floats on Halo 3's waves a
 
 The box, centre of mass and mass are the heaviest rigid body's of the object's `phmo` (`vehicles::physics_water`); the material is that body's first physics material. An object whose `hlmt` names no physics model, or one with no body with a mass, takes the cube inscribed in its bounding sphere about the sphere's offset, a mass of 1 (a mass cancels out of the step) and the model's first global material (`object_water::cube`); each such fallback, a material with no water drag and a class that gives no density is a loss on the tag. Which objects carry it: a converted `bipd` (the Spartan and Elite player bipeds), `bloc`, `scen`, `mach`, `weap` and `eqip` (a weapon or equipment with no model has none). A `crea` has no extension area, so a floating class on one is a named loss (`water density class n is not carried`) and it does not float. The engine's water phase steps the kinds a claiming source lists (`sim_objects::object_floats::ObjectKind`): biped, vehicle and crate always, item, scenery and machine when `FloaterSource::kinds` names them (Halo 1's lists item and scenery, Halo 3's all three).
 
-A crate is a fixed rigid body here ([Crates](#crates)), so the values reach the step but a fixed body is not moved by it: a Halo 3 barrel floats once crates are dynamic bodies.
+A crate whose Halo 3 bodies are fixed or keyframed is a fixed rigid body ([Crates](#crates)), so the values reach the step but a fixed body is not moved by it; a crate with dynamic bodies floats.
 
 ### Collision from the physics model
 
@@ -237,11 +237,23 @@ A man cannon, lift or grav pad pushes through its physics model's phantoms. Halo
 | A rigid body of shape type 6, its `phantoms` element's child shape; the child's header (`+0x1e`) or material names the type | a fixed rigid body (mass 0) of shape type 6, its `type6_shapes` element's child (a polyhedron, or a list of them), whose header `+0x1e` and material (`phantom_type`) name the type | `h1_objects::rebuild::physics_model_phantoms` |
 | The child's shapes | their convex hulls, in the object's space (`physics_shapes::convex_faces`, `h1_objects::physics::hull`) | `phantoms::hull_of` |
 
-A crate's phantoms join its solid physics model (`objects::crate_physics_with`: the solid body first, each phantom's after it, all in the region's permutation). A scenery or machine with phantoms, and a crate left with no solid cell or collision, gets a physics model of the phantoms alone, at its `phmo`'s path, named by its `hlmt`. The solid material names no phantom type (`-1`) once the model has types.
+A crate's phantoms join its solid physics model (`objects::crate_physics_with`: the solid body first, each phantom's after it, all in the region's permutation). A scenery or machine with phantoms, and a crate left with no solid cell or no solid shape, gets a physics model of the phantoms alone, at its `phmo`'s path, named by its `hlmt`. The solid material names no phantom type (`-1`) once the model has types.
 
 Left out, each named on the `phmo` (`phantoms::TERMS_COPIED` among them): the terms are copied as Halo 3 states them, and neither their units nor `use_acceleration_as_force` were compared with a retail Halo 2 lift; the words of a `type6_shapes` element past its child (`+0x10..+0x20`) are written zero (their meaning is not established, [collision.md](../../formats/tags/collision.md), "Shapes"); a shape naming no type, a type the model lacks, a flat piece, or flag bits and orbit terms Halo 2 lacks. The disc and engine checks are the coordinator's: stepping into Guardian's man cannon should launch the player.
 
-Effect scenery placements (`.efsc`: Guardian's `mancannon`, `holy_light_lift`, Construct's `gravlift`, the shrine's `jump_pad`) stay named losses: Halo 2 has no object that plays an effect from a scenario placement, and the `efsc` tag has no definition in `h3_map` to read its effect from. The push does not need them.
+### Effect scenery
+
+An effect scenery (`.efsc`: Guardian's `mancannon` and `holy_light_lift`, Construct's `gravlift`, the shrine's `jump_pad`, and the campaign levels' smoke, steam, bug swarms and waterfalls) is an object header over a null object model with one `effe` attachment at the marker `marker` (`h3_map` `defs/efsc.txt`, read by `effect_scenery::read`; [the note](notes/2026-12-11-beam-effect-scenery-evidence.md)). Halo 2 has no object that plays an effect from a placement, but any object attaches effects, so the placement is a Halo 2 scenery with no model that attaches the converted effect (`effect_scenery::convert`, run by `h3_store_level::effect_scenery_step` after the object step):
+
+| Halo 2 `scen` | From |
+|---|---|
+| object type | 6, scenery; the placement is an ordinary scenery placement (`scenario::becomes`, `Becomes::Object`) |
+| bounding radius and offset | the same |
+| model | null: Halo 3's null object draws nothing |
+| attachments | one `effe` per Halo 3 `effe` attachment: the effect converted as an item's are (`arsenal::convert_refs`: its sounds stored, its particles planned, its beams carried by projectiles, [weapons.md](weapons.md#effects-and-sounds)), marker none (the object's origin), no scale functions |
+
+The effect loops as its own `loop_start_event` says, converted as it stands (Guardian's two start their `looping` event at index 0): the attachment is made with the object and lives as long as it does.
+An effect with no part Halo 2 plays (Guardian's two are light volumes alone) leaves nothing to attach, and the placement is dropped, naming the effect's parts under its own key. Named, on the `efsc`: another kind of attachment (a light, a sound), functions, widgets and change colours, and a marker the null model held (the effect plays at the origin). Whether Halo 2 plays an attached effect again when its events end, as Halo 3 does, is not checked in the game.
 
 ## Rules and limits
 
@@ -250,20 +262,20 @@ Effect scenery placements (`.efsc`: Guardian's `mancannon`, `holy_light_lift`, C
 | A device group index the scenario does not hold, a device or machine flag bit Halo 2 lacks | named on the placement; the index is none |
 | Animation graph | `its animation graph is not converted: the object does not animate`, on the `jmad` |
 | An animation graph that does not convert ([animation.md](animation.md), "Rules and limits") | `its animation graph is not converted, the object does not animate: ...`, on the `jmad` |
-| Scenery or device physics model | `its physics model's rigid bodies and motors are not converted: the object is static (its phantoms ... convert apart)`, on the `phmo` |
+| Scenery or device physics model with a dynamic rigid body | `its physics model's dynamic rigid bodies are not converted: a Halo 2 scenery or machine does not move on a physics body (its phantoms ... convert apart)`, on the `phmo`; a model with only keyframed or fixed bodies is static and names nothing |
+| Spring or position motors, powered chains | `its physics model's n spring or position motors and powered chains are not converted`, on the `phmo` |
+| A weapon's or equipment's physics model | none: the collision model is the item's shape; a projectile's is a by-design loss (it flies as a point) |
 | A water density class on an object with no extension area (`scen`, `mach`, `crea`) | `water density class n is not carried: a Halo 2 scen has no water area, so it does not float`, on the object |
-| Crate's Halo 3 rigid bodies | `static: its Halo 3 rigid bodies' motion and motors are not converted` (`objects::CRATE_STATIC`), on the `bloc` |
 | A phantom's flag bits, orbit terms or volumes Halo 2 cannot hold | `phantom type n: ...`, `n phantom shapes name no phantom type ...`, `n phantom pieces are flat ...`, and `phantoms::TERMS_COPIED`, on the `phmo` |
-| Effect scenery placement (`.efsc`) | `an effect scenery placement: ...`, on the placement: Halo 2 has no object that plays an effect from a placement, and `efsc` has no definition here |
+| Effect scenery placement (`.efsc`) whose effect has no part Halo 2 plays | `<efsc key>: no effect Halo 2 plays; it would play nothing`, on the placement; the effect's own parts are named under the effect ("Effect scenery") |
 | Crate with neither a collision nor a physics model | `no collision: ...` (`objects::CRATE_NO_COLLISION`), on the `bloc`; placed as scenery |
 | Collision built from the physics model | `physics_shapes::FROM_PHYSICS`, on the `phmo`; with each shape left out, rounded sphere ends and the convex radius |
-| A physics model with no solid shape that converts | `no collision: its physics model's shapes do not convert: ...`, on the `phmo`; a crate is placed as scenery |
-| Crate whose collision has no solid cell | `scenery: ...` (`objects::CRATE_NO_SOLID_CELL`), on the `bloc`; placed as scenery with its collision |
+| A physics model whose solid shapes do not convert, or that holds no shape at all | `no collision: its physics model's shapes do not convert: ...` (each shape left out named) or `holds no shape, solid or push volume`, on the `phmo`; a crate is placed as scenery. A model of phantoms alone names nothing |
 | A control's use | `placed as a machine: ... it does not operate`, on the `ctrl` |
 | Collision that does not read, or whose materials have no global material (Halo 3's own, ported, else a `TABLE` alias; [geometry.md](geometry.md#global-materials)) | `collision left out: ...`, on the `coll`; placed without it |
 | Placement flags past bit 0, `game_engine_flags`, `symmetric_placement` | on the placement; placed in every game |
 | Decals | not objects: projected onto the structure and drawn by the decal family ([decals.md](decals.md)) |
-| Sound scenery, giants and bipeds, effect scenery | each with its reason ([scenario.md](scenario.md)) |
+| Sound scenery, giants and bipeds | each with its reason ([scenario.md](scenario.md)) |
 | Leaf systems (`lswd`), muffins (`mffn`) | `leaf system not converted: ...`, `muffins not converted: ...`, each on its own tag ("Leaf systems and muffins") |
 
 `h3_store_level::losses_key` records the losses of a tag the level reaches under `halo3\<scenario path>\objects.scnr` (they would refuse the level on their own key), each naming its tag. An object that fails to convert is not placed; its error is under its Halo 3 key.
@@ -278,6 +290,7 @@ Rolled up in [import.md](import.md), "What's left".
 
 - The disc tier: Guardian's object, machine, crate and sky counts; that every object converts.
 - That a biped or crate floats in a running game: the values are tested on plain numbers and in the written tags; no level with waves has been run with them, and a crate's fixed body is not moved by the step.
+- That a converted crate with a dynamic body (a barrel, a box) rests where it is placed and moves under the engine's physics: written and tested in the tag, not run on a disc map.
 - That a biped stands on a converted crate's fixed body, or on scenery and machines (`coll` slots, no physics model).
 - That a `phmo`'s shapes are in world units, the `coll`'s: `disc_guardian_physics_only_objects_build_collision_inside_their_bounds` checks each piece lies within the object's bounding reach; written, not yet run. No converted graph of an object has been seen to play.
 - The sky's look against a Halo 3 capture: the stored parts' colour, blend order and atmosphere in game; whether camera translation 0 suits Guardian.

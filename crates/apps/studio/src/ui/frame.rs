@@ -1467,6 +1467,7 @@ impl Studio {
                     // The edits waiting for the game are jobs: work not done yet.
                     Drawer::Jobs => counted("Jobs", app.patch_view().rows.len()),
                     Drawer::Problems => counted("Problems", app.problems.rows.len()),
+                    Drawer::Imports => app.imports_tab_label(),
                     Drawer::Console => d.label().to_owned(),
                 };
                 let on = app.frame.drawer == Some(d);
@@ -1544,6 +1545,11 @@ impl Studio {
                 let dialogs = self.dialogs;
                 let window = pinned(ui.window("Generate###drawer-generate"), generate, WindowFlags::empty());
                 window.build(|| super::image_gen::body(ui, app, dialogs, actions, &mut self.image_editor, gpu));
+            }
+            Drawer::Imports => {
+                let (list, detail) = r.split_x(r.size[0] * 0.58);
+                super::imports_panel::list_pane(ui, app, list);
+                super::imports_panel::detail_pane(ui, app, detail);
             }
             Drawer::Console => {
                 let (log, console) = r.split_x(r.size[0] * 0.5);

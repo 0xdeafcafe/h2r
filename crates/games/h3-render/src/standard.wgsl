@@ -96,6 +96,14 @@ struct Batch {
     // translation x and y, the second map's, and the intensity. A period
     // of 0 is still. The clock is `h3_camera.z`.
     anim: array<vec4<f32>, 5>,
+    // bump_mapping=detail and parallax (`h3::world::batch_uniform`, floats
+    // 196 to 207): x 1 when the detail bump map is drawn (a one-layer
+    // material's layer 3 bump slot), y the parallax mode (0 off, 1 simple,
+    // 2 interpolated; the height map is layer 3's base slot), z
+    // `height_scale`; then the detail bump map's transform and the height
+    // map's.
+    ext: vec4<f32>,
+    xforms_ext: array<vec4<f32>, 2>,
 };
 
 // The eye's block after the view block (`h3::world::eye_of`): the camera
@@ -366,6 +374,69 @@ fn h3_multilayer(v: V) -> vec3<f32> {
     return layered * batch.illum_color.rgb * h3_intensity();
 }
 
+// The height map's sample at `p` (already in the height map's space): its
+// green channel, `tfetch2D r0._y__, r0.xy, tf4` of the albedo entry point
+// (docs/games/h3/materials.md, "Detail bump and parallax").
+fn h3_height(p: vec2<f32>) -> f32 {
+    return textureSample(base_3, wrap, p).g;
+}
+
+// parallax=simple and interpolated: the texture coordinates the albedo
+// entry point reads its maps at (`h3::reference::parallax_uv`). With
+// `S`, `O` the height map's transform, `k` height_scale and `V` the unit
+// vector to the eye, `VT`, `VB`, `VN` its parts along the tangent, binormal
+// and normal:
+//   p0 = uv * S + O,  s0 = k (h(p0) - 0.5),  offs = s0 (VT, VB)
+//   simple:       uv + offs / S
+//   interpolated: p1 = p0 + offs,  s1 = k (h(p1) - 0.5)
+//                 A = s0 (1 - VN),  B = s1 - s0 VN
+//                 same sign: p = p1 + B (VT, VB)
+//                 else:      p = p0 + s0 / (s0 + s0 VN - s1) offs
+//                 (p - O) / S
+fn h3_parallax_uv(v: V) -> vec2<f32> {
+    let mode = batch.ext.y;
+    if (mode < 0.5) {
+        return v.uv;
+    }
+    let xf = batch.xforms_ext[1];
+    let to_eye = normalize(h3_eye.eye.xyz - v.world);
+    let vt = dot(to_eye, v.tangent);
+    let vb = dot(to_eye, v.binormal);
+    let p0 = h3_xform(v.uv, xf);
+    let s0 = batch.ext.z * (h3_height(p0) - 0.5);
+    let offs = s0 * vec2<f32>(vt, vb);
+    if (mode < 1.5) {
+        return v.uv + offs / xf.xy;
+    }
+    let p1 = p0 + offs;
+    let s1 = batch.ext.z * (h3_height(p1) - 0.5);
+    let vn = dot(to_eye, normalize(v.normal));
+    let a = s0 - s0 * vn;
+    let b = s1 - s0 * vn;
+    var p = p1 + b * vec2<f32>(vt, vb);
+    if (sign(a) != sign(b)) {
+        let den = s0 * vn - s1 + s0;
+        p = p0 + (s0 / den) * offs;
+    }
+    return (p - xf.zw) / xf.xy;
+}
+
+// bump_mapping=detail's tangent-space normal (`h3::reference::
+// detail_bump_normal`): the bump and detail bump taps as signed xy, each
+// scaled by `rsq(max(|xy|^2, 1))`, the bump's z `sqrt(1 - min(|xy|^2, 1))`
+// times its scale, the xys added and the three normalised (the albedo
+// entry point's `dp2add`, `min`, `rsq`, `sqrt`, `mad`).
+fn h3_detail_normal(bump: vec4<f32>, detail: vec4<f32>) -> vec3<f32> {
+    let b = bump.xy * 2.0 - vec2<f32>(1.0);
+    let d = detail.xy * 2.0 - vec2<f32>(1.0);
+    let bb = dot(b, b);
+    let dd = dot(d, d);
+    let sb = inverseSqrt(max(bb, 1.0));
+    let sd = inverseSqrt(max(dd, 1.0));
+    let z = sqrt(1.0 - min(bb, 1.0)) * sb;
+    return normalize(vec3<f32>(b * sb + d * sd, z));
+}
+
 // One layer's albedo (base times detail, linear) and tangent-space
 // normal. Every layer is sampled whatever its weight: a sample in
 // non-uniform control flow has no derivatives.
@@ -434,14 +505,18 @@ fn fs_main(v: V) -> Out {
     let decal_zw = floor(clamp(zw - H3_DECAL_OFFSET - H3_DECAL_SLOPE * slope, frame.depth.y, frame.depth.z));
     let decal_depth = clamp(decal_zw / frame.depth.x, 0.0, 1.0);
     let decal = batch.decal.x > 0.5;
-    let uv = v.uv;
+    // The albedo maps' coordinates: the surface's, or parallax's offset.
+    let uv = h3_parallax_uv(v);
     let base0 = textureSample(base_0, wrap, h3_xform(uv, batch.xforms[0]));
     let detail0 = textureSample(detail_0, wrap, h3_xform(uv, batch.xforms[1]));
-    let l0 = h3_layer(uv, 0u, base0, detail0,
-        textureSample(bump_0, wrap, h3_xform(uv, batch.xforms[2])));
+    let bump0 = textureSample(bump_0, wrap, h3_xform(uv, batch.xforms[2]));
+    var l0 = h3_layer(uv, 0u, base0, detail0, bump0);
+    if (batch.ext.x > 0.5 && batch.bump[0] > 0.5) {
+        l0.normal = h3_detail_normal(bump0, textureSample(bump_3, wrap, h3_xform(uv, batch.xforms_ext[0])));
+    }
     let third = textureSample(bump_1, wrap, h3_xform(uv, batch.xforms[5]));
-    let base1 = textureSample(base_1, wrap, h3_xform(uv, h3_illum_xform(batch.xforms[3], 0u)));
-    let detail1 = textureSample(detail_1, wrap, h3_xform(uv, h3_illum_xform(batch.xforms[4], 1u)));
+    let base1 = textureSample(base_1, wrap, h3_xform(v.uv, h3_illum_xform(batch.xforms[3], 0u)));
+    let detail1 = textureSample(detail_1, wrap, h3_xform(v.uv, h3_illum_xform(batch.xforms[4], 1u)));
     let l1 = h3_layer(uv, 1u, base1, detail1, third);
     let second = textureSample(base_2, wrap, h3_xform(uv, batch.xforms[6]));
     let alpha_test = textureSample(detail_2, wrap, h3_xform(uv, batch.xforms[7]));

@@ -70,9 +70,9 @@ Several collections can hold one tag when their entry's variant differs (the war
 | Halo 3 role Halo 2 lacks | Halo 3 tag | Under `halo2` and `halo1` |
 |---|---|---|
 | `weapon.mauler`, `.spiker`, `.gravity.hammer`, `.spartan.laser` | `excavator`, `spike_rifle`, `gravity_hammer`, `spartan_laser` | shotgun, plasma rifle, energy sword, rocket launcher |
-| `equipment.grenade.spike`, `.firebomb` | `claymore_grenade`, `firebomb_grenade` | plasma grenade |
-| `equipment.custom.powerup` | `powerup_yellow` | overshield |
-| `equipment.bubble.shield`, `.trip.mine`, `.power.drain`, `.instant.cover`, `.grav.lift`, `.flare`, `.jammer`, `.regenerator` | `objects\equipment\*_equipment` | `none`: not placed |
+| `equipment.grenade.spike`, `.firebomb` | `claymore_grenade`, `firebomb_grenade` | plasma grenade; the item step converts each as a grenade pickup of slot 2 or 3 (powerup type 6, grenade type 2 or 3, [weapon-sim.md](weapon-sim.md) choice 4) with a one-entry collection (`halo3\multiplayer\equipment\<leaf>`) the level names, which a `halo2` or `halo1` build swaps back to the plasma grenade and a `halo3` build places |
+| `equipment.custom.powerup` | `powerup_yellow` | overshield (converted with kind 9, [equipment.md](equipment.md)) |
+| `equipment.bubble.shield`, `.trip.mine`, `.power.drain`, `.instant.cover`, `.grav.lift`, `.flare`, `.jammer`, `.regenerator` | `objects\equipment\*_equipment` | `none`: a `halo2` or `halo1` build drops the placement; the level names the one-entry collection the import wrote (`halo3\multiplayer\equipment\<leaf>`, [equipment.md](equipment.md)) and a `halo3` build places it |
 | `vehicle.turret.defender` | Snowbound's `cov_defender` | alias: `vehicle.turret.shade` |
 
 ### Characters
@@ -130,6 +130,23 @@ Named losses, each under the tag or scenario it comes from (`h2 h1 store errors`
 ### Unmapped entries
 
 Each is recorded under its Halo 3 tag's key and the level's stem (`h2 h1 store errors` lists them); the level does not reach those keys, so they refuse nothing. The list: [notes/2026-12-05-scenario-evidence.md](notes/2026-12-05-scenario-evidence.md), "Unmapped entries".
+
+### By-design differences
+
+A zone, field or mode Halo 2's game has no concept of leaves nothing it draws or plays out. These are losses (in `losses.txt`, in `--verbose`) and not errors: not in `errors.txt`, not in the console summary (`h3_store_losses::is_by_design`, applied in `h3_store_level` and `h3_store_import::say_losses`).
+
+| Halo 3 | Why Halo 2 has none |
+|---|---|
+| respawn zone (`*_respawn_zone`, a spawn influence volume) | the spawn chooser weighs starting locations by position |
+| `symmetric_placement`, and the asymmetric-only objectives | one objective set, the symmetric one |
+| Juggernaut destination, VIP destination, Infection haven (`*_destination_static`, `infection_haven_static`) | no netgame flag type is mapped for them |
+| starting grenade counts of the first `player_starting_profile` | starting equipment holds no counts |
+| `production_frequency_bounds` of a flock | one rate; the mean is written |
+| `placement_flags` bits past bit 0 (difficulty, environment locks, `create_at_rest`, `startup`), `spawn_flags` `unique_spawn` | no such fields |
+| `objects\multi\box_*` and `wall_*` (sizes `m` to `xxxl`): `an invisible multiplayer area marker (...)` | invisible boxes and walls Halo 3's game types attach rules to; no object or flag (`scenario::area_marker`) |
+| a projectile's physics model | it flies as a point |
+
+Not by design, so still errors: `game_engine_flags` (the object is placed in modes Halo 3 left it out of), effect scenery, units, a crate or object that did not convert.
 
 ### The base map's copies
 

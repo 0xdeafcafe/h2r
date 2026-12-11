@@ -10,7 +10,7 @@
 //! | Halo 3 | Halo 2 | Written |
 //! |---|---|---|
 //! | `weap` | `weap` | object type 2, bounding sphere, `hlmt`; the item layer; the weapon's tuning ([`WEAPON_FIELDS`]), class and name, flags Halo 2 shares, melee damage; magazines, triggers, barrels ([`BARREL_FIELDS`]) with their projectile and damage |
-//! | `eqip` | `eqip` | object type 3, the same header and item layer; a grenade (powerup type 6 and its grenade type) or a red or blue powerup (over shield 2, active camouflage 3) |
+//! | `eqip` | `eqip` | object type 3, the same header and item layer; a grenade (powerup type 6 and its grenade type, 0 to 3; the spike and firebomb pickups also get a one-entry collection) or a red or blue powerup (over shield 2, active camouflage 3) |
 //! | `proj` | `proj` | object type 5, its model when it has one; flight ([`PROJECTILE_FIELDS`]), every damage slot, material responses |
 //! | `jpt!` | `jpt!` | radius, damage bounds, category, flags Halo 2 shares, stun, camera impulse and shake, player responses' scalars ([`DAMAGE_FIELDS`]); in Halo 3's format with the `jpt!` extension: flag bits 11 and 16 to 22, custom response label, area spike ([`h3_damage_flags`]) |
 //! | `hlmt`, `mode`, `coll`, `jmad` | the same | the world model ([`crate::objects`], [`crate::model`]); the collision with a BSP physics slot per BSP, as an object with no `phmo`, built from the `phmo`'s solid shapes when the model has no `coll` ([`crate::physics_shapes`]); the world model's graph ([`crate::animation`]) |
@@ -55,11 +55,137 @@ pub enum EquipmentKind {
     Grenade(i16),
     /// A red or blue powerup, read from the tag.
     Powerup,
+    /// Halo 3 equipment Halo 2 has no type for, by the sandbox role: the
+    /// deployables and the custom powerup ([`Deployable`]).
+    Deployable(Deployable),
+}
+
+/// The Halo 3 equipment kinds with no Halo 2 type, which `h3_sim::equipment`
+/// runs (docs/games/h3/equipment.md). The code is the `h3_equipment_kind`
+/// the converter writes into the `eqip`'s extension.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Deployable {
+    BubbleShield,
+    PowerDrain,
+    Regenerator,
+    TripMine,
+    GravLift,
+    Flare,
+    Jammer,
+    InstantCover,
+    /// The variant's custom powerup: picked up, not deployed.
+    CustomPowerup,
+}
+
+impl Deployable {
+    /// The kind of sandbox role `role` (`equipment.trip.mine`), if it is one.
+    pub fn of_role(role: &str) -> Option<Deployable> {
+        Some(match role {
+            "equipment.bubble.shield" => Deployable::BubbleShield,
+            "equipment.power.drain" => Deployable::PowerDrain,
+            "equipment.regenerator" => Deployable::Regenerator,
+            "equipment.trip.mine" => Deployable::TripMine,
+            "equipment.grav.lift" => Deployable::GravLift,
+            "equipment.flare" => Deployable::Flare,
+            "equipment.jammer" => Deployable::Jammer,
+            "equipment.instant.cover" => Deployable::InstantCover,
+            "equipment.custom.powerup" => Deployable::CustomPowerup,
+            _ => return None,
+        })
+    }
+
+    /// The code in `h3_equipment_kind` (`h3_sim::equipment::Kind`).
+    pub fn code(self) -> i64 {
+        match self {
+            Deployable::BubbleShield => 1,
+            Deployable::PowerDrain => 2,
+            Deployable::Regenerator => 3,
+            Deployable::TripMine => 4,
+            Deployable::GravLift => 5,
+            Deployable::Flare => 6,
+            Deployable::Jammer => 7,
+            Deployable::InstantCover => 8,
+            Deployable::CustomPowerup => 9,
+        }
+    }
+
+    /// Whether a unit deploys it (the custom powerup is picked up).
+    pub fn deployed(self) -> bool {
+        self != Deployable::CustomPowerup
+    }
+}
+
+/// What the custom powerup grants in Halo 2: the over shield (type 2,
+/// [`powerup`]'s red) for the red powerup's time. Halo 3 keeps the powerup's
+/// traits in the game variant, which the converter does not read.
+pub const CUSTOM_POWERUP: (i16, f32) = (2, 60.0);
+
+/// The one-entry collection (`itmc`) a deployable's placements name, where
+/// Halo 2 has no collection to name: `<prefix>multiplayer\equipment\<leaf>`.
+pub fn collection_key(prefix: &str, item: &TagKey) -> TagKey {
+    let leaf = item.path.rsplit('\\').next().unwrap_or(&item.path);
+    TagKey::new(FourCC(*b"itmc"), format!("{prefix}multiplayer\\equipment\\{leaf}"))
+}
+
+/// The first element of block `name` of `s`, `None` for an empty block.
+fn first<'a>(s: &'a Struct, name: &str) -> Result<Option<&'a Struct>> {
+    Ok(elements(s, name)?.first())
+}
+
+/// Halo 3 float `name` of the element `e`, 0 for no element.
+fn element_float(e: Option<&Struct>, name: &str) -> Result<f32> {
+    e.map_or(Ok(0.0), |e| float(e, name))
+}
+
+/// Writes the equipment extension of a deployable's `eqip` (the `h3_*`
+/// fields past the retail root): the kind, and the tag's numbers the step
+/// reads (`h3_sim::equipment::params`).
+pub fn deployable_extension(r: &mut Record, s: &Struct, kind: Deployable) -> Result<()> {
+    put(r, "h3_equipment_kind", Num::Int(kind.code()))?;
+    put(r, "h3_charges", num(s, "charges")?)?;
+    for (h2, h3) in [
+        ("h3_duration", "duration"),
+        ("h3_danger_radius", "danger_radius"),
+        ("h3_minimum_deployment_distance", "minimum_deployment_distance"),
+        ("h3_awareness_time", "awareness_time"),
+    ] {
+        put(r, h2, num(s, h3)?)?;
+    }
+    put(r, "h3_equipment_flags", num(s, "equipment_flags")?)?;
+    let mine = first(s, "proximity_mine")?;
+    for (h2, h3) in [
+        ("h3_arm_time", "arm_time"),
+        ("h3_self_destruct_time", "self_destruct_time"),
+        ("h3_trigger_time", "trigger_time"),
+        ("h3_trigger_velocity", "trigger_velocity"),
+    ] {
+        put(r, h2, Num::Float(element_float(mine, h3)?))?;
+    }
+    let noise = first(s, "motion_tracker_noise")?;
+    put(r, "h3_noise_radius", Num::Float(element_float(noise, "noise_radius")?))?;
+    put(r, "h3_flash_radius", Num::Float(element_float(noise, "flash_radius")?))?;
+    let shield = first(s, "super_shield")?;
+    for (h2, h3) in [
+        ("h3_shield_recharge_delay_scale", "shield_recharge_delay_scale"),
+        ("h3_shield_recharge_rate_scale", "shield_recharge_rate_scale"),
+        ("h3_shield_ceiling_scale", "shield_ceiling_scale"),
+    ] {
+        put(r, h2, Num::Float(element_float(shield, h3)?))?;
+    }
+    let spawner = first(s, "spawner")?;
+    put(r, "h3_spawn_radius", Num::Float(element_float(spawner, "spawn_radius")?))?;
+    put(r, "h3_spawn_velocity", Num::Float(element_float(spawner, "spawn_velocity")?))
 }
 
 /// Halo 2 `eqip +0x12c` powerup type of a grenade (V: retail Halo 2's
 /// `frag_grenade` holds 6 and grenade type 0).
 pub const POWERUP_GRENADE: i16 = 6;
+
+/// A deployable's Halo 2 powerup type, grenade type and time: Halo 2's
+/// grenade pickup (`ccba0`) is what reaches it, and the host's equipment
+/// slot takes it there by the extension's kind (docs/games/h3/equipment.md,
+/// "The host").
+pub const DEPLOYABLE_PICKUP: (i16, i16, f32) = (POWERUP_GRENADE, 0, 0.0);
 
 /// A Halo 3 powerup's Halo 2 powerup type and time, by the flavour of its
 /// `multiplayer_powerup` block (0 red, 1 blue). Halo 3 keeps a powerup's
@@ -878,7 +1004,7 @@ impl<R: Read + Seek> Cx<'_, '_, R> {
             })
             .collect();
         let planned = self.plan_particles(s);
-        let e = effects::convert_with(s, &markers, &mut |group, datum| match group.to_string().as_str() {
+        let e = effects::convert_in(s, &markers, &mut |group, datum, cx| match group.to_string().as_str() {
             "snd!" => match self.sound(datum) {
                 Ok(k) => effects::Part::Kept(FourCC(*b"snd!"), k),
                 Err(why) => effects::Part::Lost(format!("its sound is not stored: {why}")),
@@ -899,8 +1025,9 @@ impl<R: Read + Seek> Cx<'_, '_, R> {
                 Ok(k) => effects::Part::Kept(FourCC(*b"proj"), k),
                 Err(e) => effects::Part::Lost(format!("its projectile did not convert: {e}")),
             },
+            "beam" => self.beam(datum, cx.lifetime),
             other => effects::Part::Lost(effects::lost_kind(other)),
-        }, planned.as_ref())?;
+        }, planned.as_ref(), true)?;
         for l in e.losses {
             self.loss(&key, l);
         }
@@ -951,6 +1078,93 @@ impl<R: Read + Seek> Cx<'_, '_, R> {
         }
         self.push(Out { key: key.clone(), root: d.root, raw: Vec::new(), refs: d.refs });
         Ok(key)
+    }
+
+    /// The beam `id` of an event that lives `lifetime` seconds, as the
+    /// projectile that carries its contrails ([`Self::beam_tag`]).
+    fn beam(&mut self, id: H3Id, lifetime: f32) -> effects::Part {
+        match self.beam_tag(id, lifetime) {
+            Ok(k) => effects::Part::Kept(FourCC(*b"proj"), k),
+            Err(e) => effects::Part::Lost(format!("its beam did not convert: {e}")),
+        }
+    }
+
+    /// The Halo 3 beam `id` as one Halo 2 `cont` per beam system
+    /// ([`effects::contrail`]) and the `proj` carrying them
+    /// ([`effects::beam_projectile`]), written once per lifetime at the
+    /// beam's path: the carrier's key. Each system's picture is its render
+    /// method's: the bitmap (`base_map`, else `alpha_map`), the colour (the
+    /// palette gradient's tint when the albedo is palettized, else the colour
+    /// function's first colour, else white) and the blend mode.
+    fn beam_tag(&mut self, id: H3Id, lifetime: f32) -> Result<TagKey> {
+        let h3 = self.key(id)?;
+        let ms = (lifetime * 1000.0).round() as i64;
+        let carrier = TagKey::new(FourCC(*b"proj"), format!("{}_carrier_{ms}ms", h3.path));
+        if self.done.contains(&carrier) {
+            return Ok(carrier);
+        }
+        let tag = self.set.main.read_typed(id)?;
+        let systems = tag.root.block("beam_system").unwrap_or_default();
+        if systems.is_empty() {
+            return Err(invalid(format!("{h3}: no beam_system element")));
+        }
+        let physics = crate::structure::key(self.prefix, FourCC(*b"pphy"), effects::POINT_PHYSICS_PATH);
+        if !self.done.contains(&physics) {
+            let root = effects::point_physics()?;
+            self.push(Out { key: physics.clone(), root, raw: Vec::new(), refs: Refs::new() });
+        }
+        let group = h3_map::FourCc::new("beam").expect("fourcc");
+        let mut conts = Vec::new();
+        let mut length = 0f32;
+        for (n, el) in systems.iter().enumerate() {
+            let beam = effects::read_beam(el);
+            length = length.max(beam.length);
+            let mut bitmap = None;
+            let mut palette = None;
+            let mut palettized = false;
+            let mut option = None;
+            match shader::read_method(&mut self.set.main, group, el) {
+                Ok(m) => {
+                    let texture = |name: &str| m.params.textures.iter().find(|t| t.0 == name).and_then(|t| t.1.clone());
+                    bitmap = texture("base_map").or_else(|| texture("alpha_map"));
+                    palette = texture("palette");
+                    let pick = |category: &str| m.picks.iter().find(|(c, _)| c == category).map(|(_, o)| o.clone());
+                    palettized = pick("albedo").is_some_and(|o| o != "diffuse_only");
+                    option = pick("blend_mode");
+                }
+                Err(e) => self.loss(&h3, format!("beam {n}: its render method did not read: {e}")),
+            }
+            let tint = match (palettized, palette) {
+                (true, Some(path)) => particles::palette_tint(&mut *self.set, &path),
+                _ => None,
+            };
+            let colour = tint.or(beam.colour).unwrap_or([1.0; 3]);
+            let (blend, why) = effects::contrail_blend(option.as_deref().unwrap_or("additive"));
+            if let Some(why) = why {
+                self.loss(&h3, format!("beam {n}: {why}"));
+            }
+            let bitmap = bitmap.map(|p| shader::bitmap_key(self.prefix, &p));
+            if bitmap.is_none() {
+                self.loss(&h3, format!("beam {n}: its render method names no bitmap: the contrail draws without a texture"));
+            }
+            let key = TagKey::new(
+                FourCC(*b"cont"),
+                if n == 0 { format!("{}_{ms}ms", h3.path) } else { format!("{}_{n}_{ms}ms", h3.path) },
+            );
+            let c = effects::contrail(
+                &beam,
+                &effects::ContrailPicture { bitmap: bitmap.as_ref(), physics: &physics, colour, blend, lifetime },
+            )?;
+            for why in c.losses {
+                self.loss(&h3, format!("beam {n}: {why}"));
+            }
+            self.push(Out { key: key.clone(), root: c.root, raw: Vec::new(), refs: c.refs });
+            conts.push(key);
+        }
+        let (root, refs) = effects::beam_projectile(&conts, length)?;
+        self.push(Out { key: carrier.clone(), root, raw: Vec::new(), refs });
+        self.loss(&h3, effects::BEAM_LOSS);
+        Ok(carrier)
     }
 
     /// The effects of Halo 3's `foot` a projectile names, by Halo 2 global
@@ -1139,11 +1353,10 @@ impl<R: Read + Seek> Cx<'_, '_, R> {
         let Some(hlmt_id) = hlmt else { return Ok(None) };
         let hlmt_key = self.key(hlmt_id)?;
         let refs3 = ModelRefs::read(&self.set.main.read_tag(hlmt_id)?, &hlmt_key.to_string())?;
+        // An item's shape is its collision model, which converts; its
+        // Halo 3 physics model is no loss (Halo 2 items have none). A
+        // projectile's is named, by design ([`crate::h3_store_losses`]).
         match (refs3.collision, refs3.physics) {
-            (Some(_), Some(p)) => {
-                let k = self.key(p)?;
-                self.loss(&k, format!("{what}: its physics model is not converted: Halo 2 items have none (the collision model is the item's shape)"));
-            }
             (None, Some(p)) if !solid => {
                 let k = self.key(p)?;
                 self.loss(&k, format!("{what}: its physics model is not converted: a Halo 2 projectile flies as a point and has none"));
@@ -1693,6 +1906,21 @@ impl<R: Read + Seek> Cx<'_, '_, R> {
         Ok(key)
     }
 
+    /// The one-entry collection `at` that holds the equipment `item`: what a
+    /// level's placement of a deployable names (docs/games/h3/scenario.md).
+    fn collection(&mut self, at: &TagKey, item: &TagKey) -> Result<()> {
+        let d = def(b"itmc");
+        let mut r = defs::default_record(d);
+        let mut refs = Refs::new();
+        let mut e = defs::default_record(child(d, "entries"));
+        set(&mut e, "weight", Val::Float(1.0))?;
+        set(&mut e, "object", Val::tag(FourCC(*b"eqip"), refs.id(item)))?;
+        set(&mut r, "entries", Val::Block(vec![e]))?;
+        let root = built(d, &r)?;
+        self.push(Out { key: at.clone(), root, raw: Vec::new(), refs });
+        Ok(())
+    }
+
     /// The equipment `id` as `kind`.
     fn equipment(&mut self, id: H3Id, kind: EquipmentKind) -> Result<TagKey> {
         let key = self.key(id)?;
@@ -1716,6 +1944,11 @@ impl<R: Read + Seek> Cx<'_, '_, R> {
                     .ok_or_else(|| Error::Unsupported(format!("{what}: powerup flavour {flavor} has no Halo 2 powerup type")))?;
                 (t, 0, secs)
             }
+            EquipmentKind::Deployable(Deployable::CustomPowerup) => (CUSTOM_POWERUP.0, 0, CUSTOM_POWERUP.1),
+            // Picked up by Halo 2's grenade pickup, which the host's equipment slot
+            // takes over (docs/games/h3/equipment.md, "The host"); the extension's kind
+            // says what it is.
+            EquipmentKind::Deployable(_) => DEPLOYABLE_PICKUP,
         };
         let d = def(b"eqip");
         let mut r = defs::default_record(d);
@@ -1732,8 +1965,41 @@ impl<R: Read + Seek> Cx<'_, '_, R> {
         self.left_out(&key, s, &["pickup_sound", "collision_sound"], "sounds not converted (next step)");
         self.left_out(&key, s, &["activation_effect", "active_effect", "deactivation_effect", "detonating_effect", "detonation_effect"], "effects not converted (next step)");
         self.item_water(&mut r, &key, id, s, &what)?;
+        let mut collection = None;
+        // The spike and firebomb pickups have a Halo 2 stand-in (the plasma grenade) under a
+        // `halo2` build, so a level places them through their own collection as a deployable is.
+        if matches!(kind, EquipmentKind::Grenade(2 | 3)) {
+            collection = Some(collection_key(self.prefix, &key));
+        }
+        if let EquipmentKind::Deployable(kind) = kind {
+            deployable_extension(&mut r, s, kind)?;
+            if kind.deployed() {
+                // Its blast is the tag's detonation damage, a mine's own explosion when the tag
+                // names none.
+                let mine = first(s, "proximity_mine")?;
+                let own = reference(s, "detonation_damage_effect", "jpt!").ok().flatten().is_some();
+                let v = match mine {
+                    Some(m) if !own => self.damage_slot(&mut refs, &key, m, "explosion_damage_effect")?,
+                    _ => self.damage_slot(&mut refs, &key, s, "detonation_damage_effect")?,
+                };
+                set(&mut r, "item.detonation_damage_effect", v)?;
+                self.loss(
+                    &key,
+                    format!(
+                        "{what}: the deployed item's phantom volumes, spawned object and effects are not converted; the equipment step's reach and rates stand in ({})",
+                        "docs/games/h3/equipment.md"
+                    ),
+                );
+                collection = Some(collection_key(self.prefix, &key));
+            } else {
+                self.loss(&key, format!("{what}: the variant's custom powerup traits are not read: it grants Halo 2's over shield for {} seconds", CUSTOM_POWERUP.1));
+            }
+        }
         let root = built(d, &r)?;
         self.push(Out { key: key.clone(), root, raw: Vec::new(), refs });
+        if let Some(at) = collection {
+            self.collection(&at, &key)?;
+        }
         Ok(key)
     }
 }

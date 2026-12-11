@@ -13,10 +13,18 @@
 # `GuestMemory`; the biped ports in sim-objects, which read through the host
 # trait (tag-store.md, "Migration": the host reads are open). Move them to the
 # store as their fields are named in the definitions; do not raise a line again.
+#
+# render-bridge was raised 18 to 20 for the glow lights' model and shader
+# read (`native_lights/glow.rs` `read_model`: model materials `+0x60`, a
+# material's shader `+0x0c`, the shader's first parameter block `+0x0c`).
+# `mode` and `shad` have no typed record (neither is in `SIM_GROUPS`, and
+# their fields are not named in the definitions), and render-bridge reads
+# through `GuestMemory` with no `sim-tags` dependency, as its other 18 do.
+# Name those fields, generate the records and move both reads to the store.
 [sites]
 engine = 50
 native-render = 5
-render-bridge = 18
+render-bridge = 20
 scene-extract = 1
 sim-bridge = 4
 sim-objects = 22

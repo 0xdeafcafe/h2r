@@ -1,31 +1,38 @@
 # Imports
 
-Status: Built. Halo 1 and Halo 3 conversions listed per map, with the running conversion, the last error and the gaps; Convert, Convert again and Open run the installer and Home's card open.
-Code: `crates/apps/studio/src/app/imports.rs` (the reads and the actions), `ui/imports_dialog.rs` (the dialog), `api/imports.rs` (`imports.*`), `app/content_sources.rs` (`content_install_with`), `app/jobs/install.rs`, `crates/apps/ark-install/src/lib.rs` (`Ark::force`). Tests: `app/imports_tests.rs`, `api/tests/imports_tests.rs`.
+Status: Built. Halo 1 and Halo 3 conversions listed per game and group, with the running conversion's bar, gap counts by severity and the picked map's gaps by tag kind; Convert, Convert again and Open run the installer and Home's card open.
+Code: `crates/apps/studio/src/app/imports.rs` (the reads and the actions), `app/imports_titles.rs` (titles and groups), `ui/imports_panel.rs` (the drawer tab), `api/imports.rs` (`imports.*`), `app/content_sources.rs` (`content_install_with`), `app/jobs/install.rs`, `crates/apps/ark-install/src/lib.rs` (`Ark::force`). Tests: `app/imports_tests.rs`, `app/imports_titles.rs`, `api/tests/imports_tests.rs`.
 Switch: none.
 
-**Content > Imports...** answers one question: which Halo 1 and Halo 3 maps
-are in the tag store, which are not, which failed and why. It reads what the
+**Content > Imports...** brings the **Imports** tab of the bottom drawer
+(beside Console, Problems and Jobs) to the front. It answers one question:
+which Halo 1 and Halo 3 maps are in the tag store, which are not, which
+failed and why, and what each conversion left out. It reads what the
 converters leave under `<data>/tags/<game>/` (see
-[Halo 3 import](../../games/h3/import.md), "Console and log"), so a conversion
-`h2 import`, `h2 play` or Studio ran all show alike. It has no state of its
-own besides which tab is open.
+[Halo 3 import](../../games/h3/import.md), "Console and log"), so a
+conversion `h2 import`, `h2 play` or Studio ran all show alike.
+
+It is a tab, not a dialog: work goes on above it, and while a conversion runs the
+tab's label carries the share done (`Imports (37 %)`) and the list opens
+with the conversion's bar and its last line. It has no state of its own
+besides the open tab, the search, the switch and the picked map.
 
 ```text
-Imports                                       [ Halo 1 | Halo 3 ]
-Converter h3.12 · last import 2026-12-11 14:03 UTC
-11 converted · 0 stale · 1 failed · 4 not converted
-Halo 3 (Xbox 360 disc)   [Out of date]  [Update]
-  ▓▓▓▓▓░░░░ riverworld: structure BSP        (while it runs)
-[search]  [ ] Problems only
-  riverworld        Converted   3 gaps       <- click: gaps and actions
-  guardian          Failed
-  ...
-  guardian   multiplayer       [Open] [Convert]
-  Last error: scnr halo3\levels\guardian: not imported: the disc lacks it
-  error: ...   left out: ...
-[Open the log] [Read again] [Close]
+[ Halo 1 | Halo 3 ]  [search]  [ ] Problems only        | The Silent Cartographer
+Converter h3.119 · last import 2026-12-11 15:46          | b30 · campaign · from disc
+11 converted · 3 not converted                           | [Open] [Convert again] [Open the log]
+2,506 errors · 3 refused · 41,200 left out across 11 maps| Errors (12)
+Halo 3 (Xbox 360 disc)  11 maps          [Convert again] |   > Effects (7)
+v Campaign (10)                                          |   > Beams (5)
+  Sierra 117          010_jungle        1,933 left out   | Left out (2,494)
+  The Storm           040_voi   Not converted            |   > Shaders (2,100)
+> Multiplayer (10)                                       |
+> Other (2)                                              |
 ```
+
+Every line is fitted or wrapped to its pane and the panes keep the drawer's
+size, so selecting a map never grows the window. Times are the local time
+zone's.
 
 ## State of a map
 
@@ -40,10 +47,47 @@ A row is one stem of the disc folder's sources and the store's levels. Its
 | `converted` | the store has `levels/<stem>.toml` |
 | `not_converted` | the folder holds the map and the store neither has it nor names an error |
 
-**Gaps** are what the conversion named for the map: each error under its
-level in `errors.txt`, each tag the level's closure refused, and each loss in
-`losses.txt` (Halo 3: what a conversion leaves out or changes). A converted
-map with gaps is playable; the count is what is missing from it.
+A converted map says nothing beside its title; only a state that needs a look
+(`converting`, `failed`, out of date, not converted) shows a chip.
+
+## State of a source
+
+The list has one row per kind of source, not per folder: the installer's
+states are by kind, so two folders of Custom Edition maps are one source with
+their maps together. The row's state is what the store holds of the source's
+maps, not only the installer's dry run (which reads `new` when no map is
+stamped under the current converter):
+
+| State | When |
+|---|---|
+| `converting` | its install runs |
+| `stale` | the installer says `stale` and the store holds some of its maps |
+| `converted` | the store holds every map of it (a level whose `source` is the source's kind) |
+| `partial` | the store holds some: `N of M converted` |
+| `not_converted` | the store holds none |
+
+`imports.list` gives both: `state` is the store's, `install` the installer's.
+
+## Gaps
+
+**Gaps** are what the conversion named for the map, in three severities:
+
+| Severity | Is | Source |
+|---|---|---|
+| errors | a tag the conversion could not write | each `error` under the level in `errors.txt` |
+| refused | a tag whose closure reaches an errored tag, so it was not written | each `refused` line |
+| left out | what the conversion dropped or changed; the map plays | each line of the level's section in `losses.txt` (Halo 3) |
+
+A converted map with gaps is playable; the counts are what is missing from it.
+Each row of the list and the summary under the tabs count them by severity
+(`2,506 errors · 3 refused · 41,200 left out across 11 maps`). **Problems
+only** keeps the maps that are not converted, or have errors or refused tags;
+a map that only left things out is expected and not a problem.
+
+The picked map's gaps list under **Errors** and **Left out**, grouped by tag
+kind (the first word of the line: `bitm`, `shdr`, `effe`, shown as Bitmaps,
+Shaders, Effects) and folded closed; each group lists up to 200 gaps, wrapped,
+and counts the rest.
 
 | Store file (`<data>/tags/<game>/`) | Read as |
 |---|---|
@@ -53,16 +97,32 @@ map with gaps is playable; the count is what is missing from it.
 | `converter` | the converter version the store was imported under |
 | `import.log` | the last run, map by map under `== <stem> ==`; its modification time is "last import" |
 
+## Titles and groups
+
+The list shows the game's name of a map, with the file stem beside it, under
+**Campaign**, **Multiplayer** and **Other** (closed at first): `b30` is
+The Silent Cartographer, `010_jungle` is Sierra 117, `bloodgulch` is Blood
+Gulch. `app/imports_titles.rs` holds a static table of the shipped maps; a
+stem it does not know reads as its prettified stem, in the group the store's
+level entry says (`kind`), else by its shape (`a10`, `010_x` are missions),
+else Other. The menus and shared resources (`ui`, `mainmenu`, `campaign`,
+`shared`) are Other, whatever the store's entry says. `imports.list` gives
+each map's `title` and `group`.
+
 ## Actions
 
 | Control | Does | Method |
 |---|---|---|
 | **Convert** / **Update** (a source) | runs the installer over the source, the console job `install-content`: every map of it that is new or stale | `imports.convert {game, source}` |
-| **Convert again** (a source up to date, or a converted map) | the same with `force`: every unit converts again (`Ark::force`, the `force` job parameter) | `imports.convert {…, force: true}` |
+| **Convert again** (a source all converted, or a converted map) | the same with `force`: every unit converts again (`Ark::force`, the `force` job parameter) | `imports.convert {…, force: true}` |
 | **Convert** (a map) | converts the source that holds the map; one conversion converts every map of its source that needs it | `imports.convert {game, map}` |
-| **Open** | opens a converted map as Home's card does (`App::open_content`) | `imports.open {game, map}` |
+| **Open** | opens a converted map as Home's card does (`App::open_content`); the tab stays | `imports.open {game, map}` |
 | **Open the log** | the Console on the last install's log | `imports.view {log: true}` |
-| the list and the dialog | the tab, search, Problems only, the picked map | `imports.list`, `imports.log`, `imports.view` |
+| the tab | opening it, the game tab, search, Problems only, the picked map | `imports.view {open, game, query, problems, map}`, `imports.list`, `imports.log` |
+
+`imports.view {open: false}` puts the drawer away when Imports is the tab in
+front. `chain.layout {drawer: "imports"}` and the Workspace menu's Imports
+panel reach the same tab.
 
 Convert is refused while another install runs, for a source up to date
 without `force`, and for a game the disc folder holds no source of. An
@@ -78,5 +138,7 @@ Documented with their params and answers in
 ## Not built
 
 A conversion of one map alone, a per-map stale state from the converter's own
-stamp (a source's state stands for its maps), and the loss list for Halo 1
-(its converter records errors only) are not built.
+stamp (a source's state stands for its maps), the loss list for Halo 1
+(its converter records errors only), and a title for a map the table does
+not know beyond its prettified stem (the scenario's own name is not read)
+are not built.

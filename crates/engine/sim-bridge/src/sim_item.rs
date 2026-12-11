@@ -243,9 +243,14 @@ pub async fn update_entry(cx: Cx) -> EntryResult {
     let object = cx.arg(0)?;
     let (body_addr, mut body) = VehicleCalls::record(&cx, object);
     let scratch = Scratch::new(&cx, FRAME);
+    let equipment = cx.clone();
+    let kind = body.kind;
     let mut host = ItemCalls(VehicleCalls { cx, scratch, body_addr, synced: body.body.clone(), record: 0 });
     let eax = item::update(&mut host, &mut body, object).await;
     host.0.flush(&body);
+    // A deployed equipment item asks its step for the tick's actions
+    // (docs/games/h3/equipment.md); the registry is empty for Halo 2.
+    crate::sim_equipment::tick(&equipment, object, kind, FRAME).await;
     Ok(Ret::new(eax, 4))
 }
 

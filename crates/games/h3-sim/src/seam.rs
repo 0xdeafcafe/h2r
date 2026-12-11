@@ -10,6 +10,7 @@ use crate::hit::Halo3Hit;
 use sim_objects::damage_steps::{self, DamageSteps};
 use sim_objects::detach_rules::{self, Ammo, Detach, DetachRule};
 use sim_objects::buoyancy::Floater;
+use sim_objects::equipment_steps::{self, EquipmentSteps};
 use sim_objects::grenade_steps::{self, GrenadeSteps};
 use sim_objects::object_floats::{self, Definition, FloaterSource, ObjectKind};
 use sim_objects::vehicle_behaviour::{self, Motion, Tick, VehicleBehaviour, VehicleBehaviours};
@@ -163,6 +164,7 @@ impl DetachRule for Halo3Detach {
 /// [`sim_objects::damage_steps::register`],
 /// [`sim_objects::weapon_steps::register`],
 /// [`sim_objects::grenade_steps::register`],
+/// [`sim_objects::equipment_steps::register`],
 /// [`sim_objects::machine_rules::register`],
 /// [`sim_objects::vehicle_behaviour::register`]).
 pub fn register() {
@@ -171,10 +173,12 @@ pub fn register() {
     steps::register_store(crate::store::KIND, || Box::new(crate::H3Store::new()));
     steps::register_report(crate::store::KIND, crate::report::NAME, crate::report::read);
     steps::register_report(crate::store::KIND, crate::report_weapon::GRENADE, crate::report_weapon::read_grenade);
+    steps::register_report(crate::store::KIND, crate::report_equipment::NAME, crate::report_equipment::read);
     steps::register(Arc::new(Halo3Movement));
     damage_steps::register(Arc::new(Halo3Hit));
     weapon_steps::register(Arc::new(crate::weapon::Halo3Weapon));
     grenade_steps::register(Arc::new(crate::grenade::Halo3Grenade));
+    equipment_steps::register(Arc::new(crate::equipment::Halo3Equipment));
     sim_objects::projectile_steps::register(Arc::new(crate::projectile::Halo3Projectile));
     sim_objects::machine_rules::register(crate::machine::rules());
     vehicle_behaviour::register(Arc::new(Halo3Vehicle));
@@ -210,6 +214,11 @@ pub fn register_weapons_in(steps: &mut WeaponSteps) {
 /// Registers Halo 3's grenades in a registry the host holds.
 pub fn register_grenades_in(steps: &mut GrenadeSteps) {
     steps.register(Arc::new(crate::grenade::Halo3Grenade));
+}
+
+/// Registers Halo 3's equipment in a registry the host holds.
+pub fn register_equipment_in(steps: &mut EquipmentSteps) {
+    steps.register(Arc::new(crate::equipment::Halo3Equipment));
 }
 
 /// Registers Halo 3's machine rules in a registry the host holds.
