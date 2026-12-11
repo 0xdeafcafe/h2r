@@ -224,7 +224,7 @@ pub fn look_block(look: &Look, time: f32, exposure: f32, mode: Mode, eye: [f32; 
         [exposure, mode as u8 as f32, f32::from(o.refraction), f32::from(o.reflection)],
         [p[param::WATER_COLOR_PURE], p[param::WATER_COLOR_PURE + 1], p[param::WATER_COLOR_PURE + 2], f32::from(o.watercolor)],
         [eye[0], eye[1], eye[2], 1.0],
-        [curves[0], curves[1], 0.0, 0.0],
+        [curves[0], curves[1], 0.0, f32::from(o.no_dynamic_lights)],
         [0.0; 4],
     ];
     let mut out = [0.0; LOOK_FLOATS];

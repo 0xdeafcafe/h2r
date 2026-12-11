@@ -43,6 +43,12 @@ use native_render::sun_world::{SunBlock, SunShared};
 /// left out, named once.
 pub const MAX_LIGHTS: usize = 64;
 
+/// The lights the water takes per frame, nearest its surfaces first (**S**:
+/// retail's `simple_light_count_int` bounds a shader's simple lights; the
+/// value is the engine's). The water shades every pixel of a large
+/// surface, so its loop is held far under [`MAX_LIGHTS`].
+pub const WATER_MAX_LIGHTS: usize = 8;
+
 /// The group 0 bindings: the light list, the sun's block, cascades and
 /// comparison sampler, the local lights' records, faces, depth array and
 /// comparison sampler.
@@ -123,6 +129,17 @@ impl Falloff {
     pub fn cone(radius: f32, edge: f32) -> Self {
         let span = (1.0 - edge).max(1e-4);
         Self { cone_scale: 1.0 / span, cone_bias: -edge / span, cone_exponent: CONE_EXPONENT, ..Self::sphere(radius) }
+    }
+
+    /// The squared distance past which [`Self::attenuation`] is 0 whatever
+    /// the cone: where `scale / (d2 + offset) + bias` reaches 0. `None`
+    /// when it never does (a non-negative bias, or a non-positive scale).
+    pub fn reach_squared(&self) -> Option<f32> {
+        if !(self.bias < 0.0 && self.scale > 0.0) {
+            return None;
+        }
+        let r2 = self.scale / -self.bias - self.offset;
+        r2.is_finite().then_some(r2.max(0.0))
     }
 
     /// `A`, the light's strength at squared distance `d2` and cosine `cos`
@@ -249,6 +266,36 @@ pub fn of_scene(light: &frame_scene::Light) -> Result<Light, Refusal> {
         LightVolume::Projected { .. } => return Err(Refusal::Shape),
     };
     Ok(Light { handle: light.handle, position, forward, colour, falloff })
+}
+
+/// The squared distance from `p` to `b` (0 inside).
+fn distance_squared_to(b: &native_render::world::Aabb, p: [f32; 3]) -> f32 {
+    (0..3)
+        .map(|a| {
+            let d = (b.min[a] - p[a]).max(p[a] - b.max[a]).max(0.0);
+            d * d
+        })
+        .sum()
+}
+
+/// The lights the water takes this frame: of `lights`, those that reach
+/// at least one of `bounds` (the drawn surfaces' boxes: a light whose
+/// falloff ends before the nearest box adds nothing there, so it is left
+/// out), the [`WATER_MAX_LIGHTS`] nearest a box first. Taken once a frame
+/// for the whole water, not per surface or pixel. Nothing when `bounds`
+/// is empty.
+pub fn for_water(lights: &[Light], bounds: &[native_render::world::Aabb]) -> Vec<Light> {
+    let mut near: Vec<(f32, &Light)> = lights
+        .iter()
+        .filter_map(|l| {
+            let d2 = bounds.iter().map(|b| distance_squared_to(b, l.position)).fold(f32::INFINITY, f32::min);
+            let reaches = d2.is_finite() && l.falloff.reach_squared().is_none_or(|r2| d2 < r2);
+            reaches.then_some((d2, l))
+        })
+        .collect();
+    near.sort_by(|a, b| a.0.total_cmp(&b.0).then(a.1.handle.cmp(&b.1.handle)));
+    near.truncate(WATER_MAX_LIGHTS);
+    near.into_iter().map(|(_, l)| *l).collect()
 }
 
 /// The light list's bytes: the header (`count`, `live`: 1 when the

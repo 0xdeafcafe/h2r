@@ -909,7 +909,11 @@ impl GpuWorld {
         // The sky's tint is the live light's alone: `sun_frame` notes it
         // again after this, under Dynamic.
         crate::atmosphere::note_tint(None);
-        let programs = self.sun.as_ref().and(self.programs.as_ref());
+        // Not gated on the cascade resources (`self.sun`): a world whose
+        // sun is the sky's alone (no bake) has a sun to note before, or
+        // without, them, and the flares, the shafts and `render.sun` read
+        // the noted one.
+        let programs = self.programs.as_ref();
         let tag = programs.and_then(ProgramSet::sun_direction);
         if let Some(tag) = tag {
             crate::sun_live::note_tag(tag);

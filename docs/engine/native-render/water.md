@@ -1,10 +1,10 @@
 # Water surfaces
 
-Status: Partly built. Halo 3's water (`rmw `) draws: tessellated, displaced, refracting, reflecting, foamed, lit by the view's dynamic lights and under the level's atmosphere. Its ripples draw (stamp and step passes before the water), and the underwater view draws (the eye under a surface). Not checked in a running game yet.
-Code: `crates/engine/native-render/src/water/` (`mod.rs` tessellation and the look block, `edges.rs` per-edge tessellation, `under.rs` the underwater stage, `ripple.rs` with its two passes, `water.wgsl`, `gpu.rs`, `reference.rs`, `sim.rs` the waves for the simulation), `crates/engine/sim-core/src/water.rs` (the clock, the wave maths and the query), `h3/water.rs` (the Halo 3 adapter), `crates/formats/level-packs/src/water_pack.rs`, `crates/games/h3-convert/src/water.rs`. Tests: `water/tests.rs`, `water/under_tests.rs`, `water/ripple_tests.rs`, `h3-convert/src/water_tests.rs`, `water_pack.rs`.
+Status: Partly built. Halo 3's water (`rmw `) and Halo 2's water (a structure part of a `water` shader template) draw through it. Halo 3's draws: tessellated, displaced, refracting, reflecting, foamed, lit by the view's dynamic lights and under the level's atmosphere. Its ripples draw (stamp and step passes before the water), and the underwater view draws (the eye under a surface). Not checked in a running game yet.
+Code: `crates/engine/native-render/src/water/` (`mod.rs` tessellation and the look block, `edges.rs` per-edge tessellation, `under.rs` the underwater stage, `ripple.rs` with its two passes, `water.wgsl`, `gpu.rs`, `reference.rs`, `sim.rs` the waves for the simulation), `crates/engine/sim-core/src/water.rs` (the clock, the wave maths and the query), `h3/water.rs` (the Halo 3 adapter), `crates/extensions/game-render/src/native_water_h2.rs` (the Halo 2 adapter), `crates/formats/level-packs/src/water_pack.rs`, `crates/games/h3-convert/src/water.rs`. Tests: `water/tests.rs`, `water/under_tests.rs`, `water/ripple_tests.rs`, `h3-convert/src/water_tests.rs`, `water_pack.rs`, `native_water_h2.rs` (its `tests`).
 Switch: the Reflections row (`H2_REFLECTIONS`), listed in [switches.md](../../runtime/switches.md).
 
-A game-neutral water renderer: a BSP's water surfaces and their looks come from a water pack beside the map, are tessellated at load, displaced by the look's wave arrays in the vertex stage, and shaded in one pass that reads a copy of the scene behind. The maths is Halo 3's water shader ported from its retail microcode; nothing in `water/` names a game, so Halo 1 and Halo 2 water can feed it a pack and a light. The surface reflects the look's cube, or under Reflections Planar and Full the frame's own mirrors and probe.
+A game-neutral water renderer: a BSP's water surfaces and their looks come from a water pack beside the map, are tessellated at load, displaced by the look's wave arrays in the vertex stage, and shaded in one pass that reads a copy of the scene behind. The maths is Halo 3's water shader ported from its retail microcode; nothing in `water/` names a game: each game feeds it a pack and a light (Halo 3's from the converter, Halo 2's from the loaded BSP). The surface reflects the look's cube, or under Reflections Planar and Full the frame's own mirrors and probe.
 
 ## How it works
 
@@ -39,6 +39,30 @@ A look's arrays and cube are pack textures with their square slices stacked down
 
 `water::ACCEPTED` lists the picks the decode covers; another refuses the look by name and its surfaces are left out, named. `watercolor` `pure` draws the flat `water_color_pure` in place of the colour map and `bankalpha` `paint` takes the bank from the colour map's alpha ([notes/2026-12-06-water-shader-evidence.md](../../games/h3/notes/2026-12-06-water-shader-evidence.md), "Options of the other maps").
 
+### Halo 2
+
+Halo 2 has no water pack file: the load lifts the water out of the BSP it has read (`native_world_glue`, beside the Halo 3 pack's install). A transparent part whose material's shader names a template in a `water` folder (`world::is_water_template`: `water_pool`, `water_pool_static`, the lakes') is a water surface. `native_water_h2::discover` reads each such shader's compiled postprocess and decodes its maps through the world's stage decoder; `build` makes the `Pack` and an in-memory texture pack from them. A converted Halo 1 `swat` lands on `water_pool` (`h1_contract::shader::is_water_template`), so a Halo 1 level's water takes the same path.
+
+| Halo 2 | Water look |
+|---|---|
+| part's vertices (position, uv, lightmap uv) | surface vertices; the frame is made square to the normal, the binormal chosen so `cross(binormal, tangent)` is the normal the shader rebuilds (`frame_of`); wave amplitude 0, so nothing displaces |
+| part's lightmap key | the surface's page (`page_code`: the page below 16 bits, the palette plus one above) |
+| one look per material | the shader's tag name; `Options` flat (no global shape, foam, bank or colour map), refraction 2 (the fixed bump offset below), reflection on when the shader has one |
+| bitmap 0, the bump | the slope array: red and green as signed slopes biased 128 re-biased so the shader's decode gives `d * SLOPE_RANGE / 2` (`slope_texels`), the aux wave at full weight |
+| vector 0 | the slope transform's scale (the bump's tile) |
+| bitmap 1, a cube | the environment cube, faces square, alpha forced opaque so none of it is sun |
+| bitmap 1, a flat image | a cube of its mean colour |
+
+Halo 2's pass is `r0 = t3.a * t1` (the Fresnel weighing the reflection), then the refraction `t2`, with no waves, foam, colour or lightmap, so the look is a clear still body: the scene behind, bent by the bump, and the reflection by Fresnel. The adapter's light is the lightmap page at the surface's lightmap coordinates (`water_light`; the look's weights for it are zero, as retail's pass reads no lightmap); `water_dynamic` is zero and `water_fog` leaves the colour as it is, since Halo 2's authored fog is the frame's fog pass, which draws over the water's depth.
+
+The parts leave the old path where the water has them: the sorted layer 15 skips them (`native_layers_glue::frame::draw`, `Ready::h2_water_parts`), the layer 6 edge blend never takes their materials (`native_water_glue::load`'s `foreign` set), and the same first stage of the sorted list (`H3WaterStage`) draws them with `native_water_h2::draw`. A water shader with no bump map draws a flat body, and one whose shader library does not read keeps its parts on the old path; each logs its cause once.
+
+Halo 2's refraction is `Options::refraction` 2, not Halo 3's 1. Retail's pass is a bump-environment fetch (`texbem` on stages 1 and 2): the screen position moved by the bump's texel through the matrix the structure's parameter block sets (`structure_parameters`: the view-turned rotation times the block's `+0x68`, `-(+0x6c)`, `+0x70`), with no term for the water's thickness or the distance. Option 2 in `water.wgsl` takes `refraction_texcoord_shift * slope` as the offset with no `saturate(3 thickness)` or `saturate(2 / distance)` (Halo 3's two terms, which stretch the ground along depth contours over a shallow pool: the shift ramps from none to full across the first 0.3 units of depth) and no extinction (the pass shows the scene whole); the fallback to the unmoved pixel where the moved one is in front stays.
+
+The Fresnel weight is retail's ramp alpha, 0 looking straight down and 0.72 at grazing (the pool stage's figures, [graphics-options.md](post/graphics-options.md)), `0.72 (1 - n.v)`, and `n` is the surface's own normal: retail indexes the ramp by the view vector's horizontal part alone (`oT3.xy`), so the bump never moves it. Under Halo 3's rule the bumped normal and a head-on weight of 0.05 let the bump's tilt push the weight to 1 along its contours, which drew the pale rims at the shoreline; Reflections Full's art-directed Fresnel also reads the surface's normal here. Halo 3's look (`refraction` 1) is unchanged.
+
+Approximated (**S**): the bump's strength (`SLOPE_RANGE`), its scroll (`SLOPE_SCROLL`), the slope's damping, the offset's size (`REFRACTION_SHIFT`: retail's is the block's `+0x68` word, a value the adapter does not read, and its matrix turns with the view's heading, which the offset does not), the Fresnel ramp's shape between its 0 and 0.72 ends (linear; the ramp bitmap is not read), and a `P8` bump's palette read as biased `V8U8`. Not read (**G**): the shader's animated ripple functions, the Fresnel ramp bitmap, dynamic lights, a flat reflection image as a picture (only its mean colour; under Reflections Planar and Full the frame's mirrors replace the cube anyway).
+
 ### Tessellation
 
 Retail's `water_tessellation` pass gives each edge a factor by distance; `water::edges` is that on the CPU.
@@ -68,9 +92,9 @@ Pixel:
 
 1. Three slopes from the slope array: main, aux, detail (the main's coordinates and slice scaled by `detail_slope_scale`). `slope = aux * sqrt(shape h_aux) + detail * steepness + main * sqrt(shape h)`, over the level of detail `max(distance / wave_visual_damping_distance, 1)`; the refraction's uses `max(sqrt(shape h), minimal_wave_disturbance)`.
 2. The bent normal `normalize(nz N + sy B' + sx T)`.
-3. Refraction: the scene copy at the pixel moved by `refraction_texcoord_shift * slope * saturate(3 thickness) * saturate(2 / distance)`, back to the unmoved pixel where the moved one is in front of the water. `T = exp(-murkiness * lerp(ray, drop, refraction_depth_dominant_ratio)) * saturate(1 - distance / refraction_extinct_distance)`; the refraction is the colour map times `watercolor_coefficient` and the light, mixed to the scene by `T`.
+3. Refraction (option 1; Halo 2's option 2 drops the thickness and distance factors and the extinction, see Halo 2): the scene copy at the pixel moved by `refraction_texcoord_shift * slope * saturate(3 thickness) * saturate(2 / distance)`, back to the unmoved pixel where the moved one is in front of the water. `T = exp(-murkiness * lerp(ray, drop, refraction_depth_dominant_ratio)) * saturate(1 - distance / refraction_extinct_distance)`; the refraction is the colour map times `watercolor_coefficient` and the light, mixed to the scene by `T`.
 4. Reflection: the cube along `reflect(-V, N)` times `reflection_coefficient`, weighed by `min(a, sunspot_cut) + saturate(a - cut) * saturate(light - shadow_intensity_mark)^2`.
-5. Fresnel `F0 + (1 - F0)(1 - N.V)^2.5`, `F0` the look's `fresnel_coefficient`.
+5. Fresnel `F0 + (1 - F0)(1 - N.V)^2.5`, `F0` the look's `fresnel_coefficient` (Halo 2's option 2: `0.72 (1 - Ng.V)`, `Ng` the surface's own normal).
 6. Diffuse `saturate(N.z) * water_diffuse * light`; bank `saturate(depth / bankalpha_infuence_depth)`, or with painted bank alpha (option 2) the colour map's alpha at the colour uv.
 7. Foam: by height `saturate((rise - foam_height) / (top - foam_height))^foam_pow`, painted the shape map's blue, or the larger; times the foam maps' alphas.
 8. `lit = lerp(lerp(scene, lerp(refraction, reflection, F) + diffuse, bank), foam, foam amount)`.
@@ -80,7 +104,7 @@ The scene copy is the frame's display colour; `water_from_screen` inverts `h3_to
 
 ### Drawing
 
-`H3WaterStage` (`game-render::native_layers_glue::h3`) is the sorted list's first stage when the BSP has water (`Ready::h3_water`): over the opaque world, under every transparent the list sorts. Its record (`h3_render::water::draw` over `GpuWorld::level_water` → `Water::encode`) copies the view's colour and depth into the water's own copies (made again when the attachments' size or formats change), writes the view block and each look's block (`look_block`: the animation stepped to the clock, the exposure, the Reflections mode, the eye), then draws every surface with depth tested and written, no blend: the pass composes the scene itself.
+`H3WaterStage` (`game-render::native_layers_glue::h3`) is the sorted list's first stage when the BSP has water (`Ready::h3_water`): over the opaque world, under every transparent the list sorts. Its record (the level's game's draw, `h3_render::water::draw` or, with `Ready::h2_water_parts`, `native_water_h2::draw`, over `GpuWorld::level_water` → `Water::encode`) copies the view's colour and depth into the water's own copies (made again when the attachments' size or formats change), writes the view block and each look's block (`look_block`: the animation stepped to the clock, the exposure, the Reflections mode, the eye), then draws every surface with depth tested and written, no blend: the pass composes the scene itself.
 
 ### Reflections
 
@@ -105,15 +129,16 @@ Groups: 0 the view block and the adapter's view block (`VIEW_BINDING`, a read-on
 
 A game's adapter gives a `water::Light` (`water/mod.rs`): WGSL defining `water_light(lightmap, n)` (irradiance over pi), `water_dynamic(world, n)` (the dynamic lights' irradiance before the albedo) and `water_fog(world, eye)` (a `WaterFog`: extinction and inscatter, `1` and `0` for none), its group 1 bindings, and the size of the view block it fills each draw.
 
-Halo 3's (`h3_render::water`): `water_light` reads the surface's SH lightmap page through `xps_lightmap_halo3`; `water_dynamic` is the family's light list (`lights_core.wgsl`: `H3Light`, `h3_light`, `h3_lights_plain`) at the water's view block, each light through `h3_light` as the family's loop runs it, none shadowed; `water_fog` is the family's `h3_scatter` (`atmosphere.wgsl`) over an atmosphere uniform in group 1 (`level_atmosphere`: the level's materials' atmosphere, off under Halo 2's authored fog). The light list is `lights::bytes` for the view's lights, nearest the eye first, with the day's words (the atmosphere's sun turns with the true sun as the family's does).
+Halo 3's (`h3_render::water`): `water_light` reads the surface's SH lightmap page through `xps_lightmap_halo3`; `water_dynamic` is the family's light list (`lights_core.wgsl`: `H3Light`, `h3_light`, `h3_lights_plain`) at the water's view block, each light through `h3_light` as the family's loop runs it, none shadowed; `water_fog` is the family's `h3_scatter` (`atmosphere.wgsl`) over an atmosphere uniform in group 1 (`level_atmosphere`: the level's materials' atmosphere, off under Halo 2's authored fog). The light list is `lights::bytes` over `lights::for_water`'s lights (the view's, culled and capped as under Rules and limits), nearest the eye first, with the day's words (the atmosphere's sun turns with the true sun as the family's does).
 
 ## Rules and limits
 
 - The water draws first in the sorted list: over the opaque world, under every sorted transparent; it writes depth. A transparent under the surface is hidden by it.
 - Multiview passes draw no water (logged once).
 - A map the texture pack lacks draws a neutral stand-in (no displacement, no slope, white, a black cube), logged once.
-- The dynamic lights draw unshadowed (no sun cascades, no local shadow lookups on the water) and always: the `no_dynamic_lights` pick is not read from the look.
-- Every surface draws each frame; no cull by bounds.
+- The dynamic lights draw unshadowed (no sun cascades, no local shadow lookups on the water). A look whose `Options::no_dynamic_lights` is set (pack options byte 6; the look block's `curves.w`) skips the lights loop in the shader and its surfaces' bounds do not count towards the light list. **G**: the converter does not decode the tag's `no_dynamic_lights` (a bit of the postprocess `boolean_constants` by the template's register) yet, so every converted look takes the lights.
+- The light list is bounded: `h3_render::lights::for_water` keeps the lights whose falloff reaches the nearest drawn (visible, lit) surface box (`Falloff::reach_squared`) and at most `WATER_MAX_LIGHTS` (8, **S**) of them, nearest a box first, once per frame in `h3_render::water::draw`. The water shades every pixel of a large surface, so the loop is a per-pixel cost: a cave with dozens of lights draws the same eight at most. `h3_light` returns at once when its distance term is 0, before the cone's `exp2`/`log2`. `h3_render::water::stats::last()` gives (lights offered, lights kept) of the last draw.
+- Surfaces draw when their bounds pass the view's `visible` test (`Water::encode`).
 - The animation runs on game time: the tick the frame noted (`sun_live::noted_tick`), as seconds (`water::sim::time_at`), stepped at the tick rate (30 a second), so a pause holds the waves and a replay reads the same ones. A frame between two ticks draws the last tick's waves.
 
 ## Underwater

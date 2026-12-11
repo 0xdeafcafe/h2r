@@ -117,6 +117,10 @@ fn glow_call(cpu: &mut runtime::CpuAbi, ctx: &mut runtime::ExecCtx, addr: u32) -
 /// plan drawn by the host, or a panic naming the cause. The guest's
 /// late loop calls it through [`glow_call`].
 pub fn late_glow(mem: &mut dyn GuestMemory, datum: u32, at: u32) {
+    // `flare.glow` 0: no late glow, to isolate it live.
+    if !native_render::flare_debug::glow_on() {
+        return;
+    }
     let drawn = host().ok_or("host").and_then(|host| match plan(&*mem, datum, at)? {
         Some(draw) if !host.draw(mem, draw) => Err("placed"),
         _ => Ok(()),

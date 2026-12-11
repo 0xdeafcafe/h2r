@@ -279,3 +279,66 @@ fn the_family_with_its_lights_is_valid_wgsl() {
             .unwrap_or_else(|e| panic!("{}", e.emit_to_string(&source)));
     }
 }
+
+fn box_at(min: [f32; 3], max: [f32; 3]) -> native_render::world::Aabb {
+    native_render::world::Aabb { min, max }
+}
+
+fn lamp(handle: u32, at: [f32; 3], radius: f32) -> Light {
+    Light { handle, position: at, forward: [0.0, 0.0, 1.0], colour: [1.0; 3], falloff: Falloff::sphere(radius) }
+}
+
+/// A sphere's attenuation ends at its radius; a falloff that never ends
+/// has no reach.
+#[test]
+fn a_falloff_names_the_distance_it_ends_at() {
+    assert!(close(Falloff::sphere(2.0).reach_squared().unwrap(), 4.0));
+    assert!(close(Falloff::cone(10.0, 0.5).reach_squared().unwrap(), 100.0));
+    let open = Falloff { bias: 0.0, ..Falloff::sphere(2.0) };
+    assert_eq!(open.reach_squared(), None);
+}
+
+/// The water takes only the lights that reach a drawn surface.
+#[test]
+fn the_water_leaves_out_lights_that_do_not_reach_it() {
+    let pool = box_at([0.0, 0.0, 0.0], [10.0, 10.0, 0.0]);
+    let lights = [lamp(1, [5.0, 5.0, 1.0], 3.0), lamp(2, [5.0, 5.0, 20.0], 3.0), lamp(3, [14.0, 5.0, 0.0], 3.0), lamp(4, [14.0, 5.0, 0.0], 5.0)];
+    let kept: Vec<u32> = for_water(&lights, &[pool]).iter().map(|l| l.handle).collect();
+    // 2 is above the reach; 3 ends at 11, a box edge at 10 is 4 away; 4 reaches.
+    assert_eq!(kept, vec![1, 4]);
+    assert!(for_water(&lights, &[]).is_empty());
+}
+
+/// A light's reach is judged against the nearest of the boxes.
+#[test]
+fn the_water_judges_a_light_by_its_nearest_surface() {
+    let a = box_at([0.0, 0.0, 0.0], [1.0, 1.0, 0.0]);
+    let b = box_at([100.0, 0.0, 0.0], [101.0, 1.0, 0.0]);
+    let l = lamp(1, [102.0, 0.0, 0.0], 3.0);
+    assert_eq!(for_water(&[l], &[a, b]).len(), 1);
+    assert!(for_water(&[l], &[a]).is_empty());
+}
+
+/// Past the cap the nearest lights stay, ties by handle; the order is the
+/// same whatever order the lights come in.
+#[test]
+fn the_water_keeps_the_nearest_lights_up_to_the_cap() {
+    let pool = box_at([0.0; 3], [1.0, 1.0, 0.0]);
+    let mut lights: Vec<Light> = (0..40u32).map(|i| lamp(i, [1.0 + i as f32 * 0.1, 0.5, 0.0], 50.0)).collect();
+    let kept: Vec<u32> = for_water(&lights, &[pool]).iter().map(|l| l.handle).collect();
+    assert_eq!(kept.len(), WATER_MAX_LIGHTS);
+    assert_eq!(kept, (0..WATER_MAX_LIGHTS as u32).collect::<Vec<_>>());
+    lights.reverse();
+    let again: Vec<u32> = for_water(&lights, &[pool]).iter().map(|l| l.handle).collect();
+    assert_eq!(again, kept);
+    assert!(WATER_MAX_LIGHTS < MAX_LIGHTS);
+}
+
+/// The water's list is a prefix of the family's bytes: the same records.
+#[test]
+fn the_waters_list_is_written_with_the_familys_records() {
+    let pool = box_at([0.0; 3], [1.0, 1.0, 0.0]);
+    let taken = for_water(&[lamp(1, [0.5, 0.5, 1.0], 3.0), lamp(2, [0.5, 0.5, 90.0], 3.0)], &[pool]);
+    let bytes = bytes(&taken, [0.0; 3], None, false, None);
+    assert_eq!(u32::from_le_bytes(bytes[0..4].try_into().unwrap()), 1);
+}

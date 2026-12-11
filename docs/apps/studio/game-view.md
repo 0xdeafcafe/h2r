@@ -806,7 +806,7 @@ How each draws in the game's frame:
 
 | Overlay | In the game |
 |---|---|
-| Live layer | an object with no model (sound scenery) a three-axis cross, accent when selected, dim otherwise; a placement's link to its live object a line; a game view's frustum a pyramid with a faint far face; a recording's path a line |
+| Live layer | an object with no model (sound scenery) a three-axis cross, accent when selected, dim otherwise; a placement's link to its live object a line; a game view's frustum a pyramid with a faint far face, a player's only (a game view of no player, player byte 255, is the eye an editor game's picture is seen from and gets none, `mirror::SceneCache`); a recording's path a line |
 | Cinematics | each camera point a small frustum (the look line is its axis, 60 degrees, 16:9, with a tick over the top edge so a roll reads) and a dot, the picked one white, the visited ones accent, the rest dim; the path accent lines; the playhead camera a longer green frustum; set-piece actors diamonds |
 | Decals | the square across the facing and the facing line |
 | Readiness | a dot for each finding in its kind's colour, the picked one larger with a ring |
@@ -879,10 +879,13 @@ The overlay above is the panel's again when:
 
 The game draws the whole level's markers at their full look, so the far
 tiers of the Draft (the counted clusters and dots) are the overlay's only. A
-wire is one pixel wide in the frame graph (the Draft's widths are the
-overlay's), and fades to a third behind the level; faces and glyphs are
-hidden by it. Glyphs and wires meet the depth a little towards the eye
-(`markers::EDITOR_DEPTH_BIAS`). The gizmo stays over everything.
+wire is a screen-space quad at its `width` (pixels at 1080p; crosses,
+frustums, links and wires 2, the selected one 3 in
+`viewport/world_marks.rs`), scaled by the view's height over 1080 (never
+below 1) and anti-aliased over one pixel at its edge. It fades to a quarter
+of its alpha behind the level; faces and glyphs are hidden by it. Glyphs and
+wires meet the depth a little towards the eye (`markers::EDITOR_DEPTH_BIAS`).
+The gizmo stays over everything.
 
 **Depth.** The fallback's: the level's own triangles (the Structure layer, `Session::world`)
 are rasterised on the CPU from the picture's camera into a buffer 320

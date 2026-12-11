@@ -132,7 +132,7 @@ pub(crate) fn view_batch(
     let mut batch = Batch::clone(published);
     let editor = editor.batch_for(eye);
     batch.tris.extend(editor.tris);
-    batch.lines.extend(editor.lines);
+    batch.append_lines(&editor.lines, &editor.widths);
     (Arc::new(batch), markers::EDITOR_DEPTH_BIAS.max(RECEIVER_DEPTH_BIAS))
 }
 
@@ -161,7 +161,7 @@ impl MarkerStage {
         let viewport = texel_viewport(self.rect, target.size);
         let pass = pass_for(&target.device, target.color_format, target.depth_format);
         let prepared = pass
-            .prepare(&target.device, self.matrix, &self.batch, Some(self.depth))
+            .prepare(&target.device, self.matrix, &self.batch, Some(self.depth), [viewport[2], viewport[3]])
             .ok_or("marker stage has no markers")?;
         // The hills' retail strips, under the skin and the lines.
         let hill = markers::published_hill().and_then(|look| {
@@ -242,7 +242,7 @@ mod tests {
 
     fn editor() -> Editor {
         let v = EditorVertex { position: [1.0, 0.0, -80.0], center: [0.0, 0.0, -80.0], colour: [1.0; 4] };
-        Editor { tris: vec![v; 3], lines: vec![Vertex { position: [0.0; 3], colour: [1.0; 4] }; 2] }
+        Editor { tris: vec![v; 3], lines: vec![Vertex { position: [0.0; 3], colour: [1.0; 4] }; 2], widths: vec![3.0] }
     }
 
     #[test]
@@ -268,5 +268,7 @@ mod tests {
         let (both, bias) = view_batch(Some(&Arc::new(game)), Some(&editor()), [0.0; 3]);
         assert_eq!((both.tris.len(), both.lines.len()), (6, 4), "the game's and the editor's");
         assert!(bias >= RECEIVER_DEPTH_BIAS);
+        assert_eq!(both.line_width(0), markers::DEFAULT_LINE_WIDTH, "the game's line keeps no width of its own");
+        assert_eq!(both.line_width(1), 3.0, "the editor's line keeps its width after the game's");
     }
 }

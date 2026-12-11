@@ -5,7 +5,10 @@
 //! The faces are alpha blended and depth tested, never depth written, so a
 //! marker behind a nearer wall shows no skin. A line in front of the depth
 //! draws at its alpha; a line behind it draws at [`XRAY_ALPHA`] of that, so
-//! an author finds a spawn through a wall. With the native renderer off
+//! an author finds a spawn through a wall. A line is a screen-space quad,
+//! expanded in the vertex stage from its two endpoints, the view's size in
+//! pixels and its width ([`Batch::widths`], pixels at 1080p, scaled by
+//! [`pixel_scale`]); its edge falls off over one pixel ([`coverage`]). With the native renderer off
 //! ([`plan`]) this pass does not run and the window's world-line pass draws
 //! the lines alone.
 //!
@@ -26,7 +29,80 @@ use std::time::Duration;
 use timeline::host_clock::Instant;
 
 /// What a line behind the world's depth keeps of its alpha.
-pub const XRAY_ALPHA: f32 = 1.0 / 3.0;
+pub const XRAY_ALPHA: f32 = 0.25;
+
+/// The width of a line that has none, in pixels at 1080p.
+pub const DEFAULT_LINE_WIDTH: f32 = 1.5;
+
+/// How far past a line's half-width its quad reaches on every side, in
+/// pixels: the room the edge's alpha falls off in.
+pub const LINE_FRINGE: f32 = 1.0;
+
+/// The view depth (clip `w`) a line is cut at where it passes behind the eye.
+pub const LINE_NEAR_W: f32 = 1e-3;
+
+/// What a width given at 1080p is in pixels on a view `height` pixels high:
+/// 1 on a 1080p view or smaller, and growing with a larger (high-DPI) one.
+pub fn pixel_scale(height: f32) -> f32 {
+    (height / 1080.0).max(1.0)
+}
+
+/// How much of a pixel a line covers whose centre is `distance` pixels from
+/// the line's axis and whose half-width is `half`: 1 inside, 0 beyond, and
+/// a ramp one pixel wide across the edge.
+pub fn coverage(distance: f32, half: f32) -> f32 {
+    (half - distance + 0.5).clamp(0.0, 1.0)
+}
+
+/// A line's segment cut to the front of the eye (`w` above [`LINE_NEAR_W`]),
+/// in clip space; none when both ends are behind it.
+pub fn clip_near(a: [f32; 4], b: [f32; 4]) -> Option<([f32; 4], [f32; 4])> {
+    let lerp = |p: [f32; 4], q: [f32; 4], t: f32| std::array::from_fn(|i| p[i] + (q[i] - p[i]) * t);
+    match (a[3] > LINE_NEAR_W, b[3] > LINE_NEAR_W) {
+        (false, false) => None,
+        (true, true) => Some((a, b)),
+        (false, true) => Some((lerp(a, b, (LINE_NEAR_W - a[3]) / (b[3] - a[3])), b)),
+        (true, false) => Some((a, lerp(b, a, (LINE_NEAR_W - b[3]) / (a[3] - b[3])))),
+    }
+}
+
+/// One corner of a line's quad.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct QuadCorner {
+    /// Clip position: `w` is the line's view depth at the corner's foot.
+    pub clip: [f32; 4],
+    /// Pixels along the line from its first end, and across it.
+    pub local: [f32; 2],
+}
+
+/// The corners of the quad a line is drawn as, in the order the vertex
+/// stage's six indices (0 1 2, 2 1 3) take them. `a` and `b` are the ends in
+/// clip space, `view` the view's size in pixels and `half` the line's
+/// half-width in pixels. The quad reaches `half + LINE_FRINGE` past the
+/// axis and past each end (the ends are round, [`coverage`] of the distance
+/// to the segment); its depth is the line's own along its length. None when
+/// the line is wholly behind the eye. The vertex stage does the same sums.
+pub fn expand_line(a: [f32; 4], b: [f32; 4], view: [f32; 2], half: f32) -> Option<[QuadCorner; 4]> {
+    let (a, b) = clip_near(a, b)?;
+    let screen = |p: [f32; 4]| [p[0] / p[3] * 0.5 * view[0], p[1] / p[3] * 0.5 * view[1]];
+    let (sa, sb) = (screen(a), screen(b));
+    let d = [sb[0] - sa[0], sb[1] - sa[1]];
+    let len = d[0].hypot(d[1]);
+    let dir = if len > 1e-4 { [d[0] / len, d[1] / len] } else { [1.0, 0.0] };
+    let normal = [-dir[1], dir[0]];
+    let reach = half + LINE_FRINGE;
+    let corner = |k: usize| {
+        let u = if k & 1 == 1 { len + reach } else { -reach };
+        let v = if k & 2 == 2 { reach } else { -reach };
+        let s = if len > 1e-4 { (u / len).clamp(0.0, 1.0) } else { 0.0 };
+        let w = 1.0 / ((1.0 - s) / a[3] + s / b[3]);
+        let z = (a[2] / a[3]) + (b[2] / b[3] - a[2] / a[3]) * s;
+        let x = sa[0] + dir[0] * u + normal[0] * v;
+        let y = sa[1] + dir[1] * u + normal[1] * v;
+        QuadCorner { clip: [x * 2.0 / view[0] * w, y * 2.0 / view[1] * w, z * w, w], local: [u, v] }
+    };
+    Some([corner(0), corner(1), corner(2), corner(3)])
+}
 
 /// One vertex of a face or a line: a world point and a straight RGBA colour.
 #[derive(Clone, Copy, Debug, Default, PartialEq, bytemuck::Pod, bytemuck::Zeroable)]
@@ -55,6 +131,10 @@ pub struct Batch {
     pub tris: Vec<Vertex>,
     /// Two vertices a line.
     pub lines: Vec<Vertex>,
+    /// The width of each line in `lines`, in pixels at 1080p; a line past
+    /// the end of this list (or all of them, when it is empty) has
+    /// [`DEFAULT_LINE_WIDTH`].
+    pub widths: Vec<f32>,
     /// Three vertices a face of the hills' retail strips, drawn with the
     /// published hill look (`publish_hill`); none without one.
     pub hill: Vec<HillVertex>,
@@ -69,6 +149,26 @@ impl Batch {
 
     pub fn push_line(&mut self, a: [f32; 3], b: [f32; 3], colour: [f32; 4]) {
         self.lines.extend([a, b].map(|position| Vertex { position, colour }));
+    }
+
+    /// A line `width` pixels wide (at 1080p).
+    pub fn push_wide_line(&mut self, a: [f32; 3], b: [f32; 3], colour: [f32; 4], width: f32) {
+        self.widths.resize(self.lines.len() / 2, DEFAULT_LINE_WIDTH);
+        self.push_line(a, b, colour);
+        self.widths.push(width);
+    }
+
+    /// The width of line `i`, in pixels at 1080p.
+    pub fn line_width(&self, i: usize) -> f32 {
+        self.widths.get(i).copied().unwrap_or(DEFAULT_LINE_WIDTH)
+    }
+
+    /// `lines` (two vertices a line) with their `widths` after this batch's
+    /// own, each keeping its width.
+    pub fn append_lines(&mut self, lines: &[Vertex], widths: &[f32]) {
+        self.widths.resize(self.lines.len() / 2, DEFAULT_LINE_WIDTH);
+        self.lines.extend_from_slice(lines);
+        self.widths.extend((0..lines.len() / 2).map(|i| widths.get(i).copied().unwrap_or(DEFAULT_LINE_WIDTH)));
     }
 
     pub fn is_empty(&self) -> bool {
@@ -179,8 +279,10 @@ pub struct EditorVertex {
 pub struct Editor {
     /// Three vertices a face: the fills, then the glyphs.
     pub tris: Vec<EditorVertex>,
-    /// Two vertices a line: the volumes' wires. A line is one pixel wide.
+    /// Two vertices a line: the volumes' wires.
     pub lines: Vec<Vertex>,
+    /// The width of each line, in pixels at 1080p ([`Batch::widths`]).
+    pub widths: Vec<f32>,
 }
 
 impl Editor {
@@ -205,6 +307,7 @@ impl Editor {
                 .map(|v| Vertex { position: Self::grown(v, eye), colour: v.colour })
                 .collect(),
             lines: self.lines.clone(),
+            widths: self.widths.clone(),
             ..Batch::default()
         }
     }
@@ -279,10 +382,11 @@ pub use gpu::{Pass, Prepared, Targets};
 
 #[cfg(feature = "gpu")]
 mod gpu {
-    use super::{Batch, Vertex, WDepth, XRAY_ALPHA};
+    use super::{Batch, LINE_FRINGE, LINE_NEAR_W, Vertex, WDepth, XRAY_ALPHA, pixel_scale};
 
+    /// The shader; [`shader`] puts the lines' constants before it.
     const SHADER: &str = "
-struct U { m: mat4x4<f32>, scale: vec4<f32>, depth: vec4<f32> };
+struct U { m: mat4x4<f32>, scale: vec4<f32>, depth: vec4<f32>, view: vec4<f32> };
 @group(0) @binding(0) var<uniform> u: U;
 struct VO { @builtin(position) p: vec4<f32>, @location(0) c: vec4<f32>, @location(1) w: f32 };
 struct FO { @location(0) c: vec4<f32>, @builtin(frag_depth) d: f32 };
@@ -303,7 +407,113 @@ struct FO { @location(0) c: vec4<f32>, @builtin(frag_depth) d: f32 };
     }
     return o;
 }
+
+// A line: one instance, six vertices, a quad on the screen.
+struct LO {
+    @builtin(position) p: vec4<f32>,
+    @location(0) c: vec4<f32>,
+    @location(1) w: f32,
+    @location(2) @interpolate(linear) l: vec2<f32>,
+    @location(3) @interpolate(flat) e: vec2<f32>,
+};
+@vertex fn vs_line(
+    @builtin(vertex_index) vi: u32,
+    @location(0) pa: vec3<f32>,
+    @location(1) pb: vec3<f32>,
+    @location(2) col: vec4<f32>,
+    @location(3) width: f32,
+) -> LO {
+    var o: LO;
+    o.c = vec4<f32>(col.rgb, col.a * u.scale.x);
+    o.p = vec4<f32>(0.0, 0.0, 2.0, 1.0);
+    o.w = 1.0;
+    o.l = vec2<f32>(0.0);
+    o.e = vec2<f32>(0.0);
+    var a = u.m * vec4<f32>(pa, 1.0);
+    var b = u.m * vec4<f32>(pb, 1.0);
+    if (a.w <= NEAR && b.w <= NEAR) {
+        return o;
+    }
+    if (a.w <= NEAR) {
+        a = mix(a, b, (NEAR - a.w) / (b.w - a.w));
+    } else if (b.w <= NEAR) {
+        b = mix(b, a, (NEAR - b.w) / (a.w - b.w));
+    }
+    let hw = width * 0.5;
+    let reach = hw + FRINGE;
+    let sa = a.xy / a.w * 0.5 * u.view.xy;
+    let sb = b.xy / b.w * 0.5 * u.view.xy;
+    let d = sb - sa;
+    let len = length(d);
+    var dir = vec2<f32>(1.0, 0.0);
+    if (len > 0.0001) {
+        dir = d / len;
+    }
+    let nrm = vec2<f32>(-dir.y, dir.x);
+    var order = array<u32, 6>(0u, 1u, 2u, 2u, 1u, 3u);
+    let k = order[vi];
+    let uu = select(-reach, len + reach, (k & 1u) == 1u);
+    let vv = select(-reach, reach, (k & 2u) == 2u);
+    var s = 0.0;
+    if (len > 0.0001) {
+        s = clamp(uu / len, 0.0, 1.0);
+    }
+    let w = 1.0 / ((1.0 - s) / a.w + s / b.w);
+    let z = mix(a.z / a.w, b.z / b.w, s);
+    let sp = sa + dir * uu + nrm * vv;
+    o.p = vec4<f32>(sp * 2.0 / u.view.xy * w, z * w, w);
+    o.w = w;
+    o.l = vec2<f32>(uu, vv);
+    o.e = vec2<f32>(len, hw);
+    return o;
+}
+@fragment fn fs_line(i: LO) -> FO {
+    var o: FO;
+    let along = i.l.x - clamp(i.l.x, 0.0, i.e.x);
+    let dist = length(vec2<f32>(along, i.l.y));
+    let cover = clamp(i.e.y - dist + 0.5, 0.0, 1.0);
+    o.c = vec4<f32>(i.c.rgb, i.c.a * cover);
+    if (u.depth.x > 0.0) {
+        o.d = floor(max(i.w - u.depth.z, 0.0) * u.depth.x) / u.depth.y;
+    } else {
+        o.d = i.p.z;
+    }
+    return o;
+}
 ";
+
+    /// [`SHADER`] with the line constants set.
+    fn shader() -> String {
+        format!("const NEAR: f32 = {LINE_NEAR_W:?};
+const FRINGE: f32 = {LINE_FRINGE:?};
+{SHADER}")
+    }
+
+    /// One line as the vertex stage takes it: its two ends, colour and the
+    /// width in pixels (already scaled).
+    #[derive(Clone, Copy, Debug, PartialEq, bytemuck::Pod, bytemuck::Zeroable)]
+    #[repr(C)]
+    pub(super) struct LineInstance {
+        pub a: [f32; 3],
+        pub b: [f32; 3],
+        pub colour: [f32; 4],
+        pub width: f32,
+    }
+
+    /// The instances of `batch`'s lines, their widths times `scale`.
+    pub(super) fn instances(batch: &Batch, scale: f32) -> Vec<LineInstance> {
+        batch
+            .lines
+            .chunks_exact(2)
+            .enumerate()
+            .map(|(i, l)| LineInstance {
+                a: l[0].position,
+                b: l[1].position,
+                colour: l[0].colour,
+                width: batch.line_width(i) * scale,
+            })
+            .collect()
+    }
 
     #[derive(Clone, Copy, bytemuck::Pod, bytemuck::Zeroable)]
     #[repr(C)]
@@ -311,6 +521,7 @@ struct FO { @location(0) c: vec4<f32>, @builtin(frag_depth) d: f32 };
         matrix: [f32; 16],
         scale: [f32; 4],
         depth: [f32; 4],
+        view: [f32; 4],
     }
 
     /// The attachments the pass draws over. It loads both and writes only
@@ -366,7 +577,7 @@ struct FO { @location(0) c: vec4<f32>, @builtin(frag_depth) d: f32 };
             });
             let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
                 label: Some("markers"),
-                source: wgpu::ShaderSource::Wgsl(SHADER.into()),
+                source: wgpu::ShaderSource::Wgsl(shader().into()),
             });
             let pipeline_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
                 label: Some("markers"),
@@ -379,22 +590,32 @@ struct FO { @location(0) c: vec4<f32>, @builtin(frag_depth) d: f32 };
                 (wgpu::CompareFunction::LessEqual, wgpu::CompareFunction::Greater)
             };
             let attributes = wgpu::vertex_attr_array![0 => Float32x3, 1 => Float32x4];
-            let make = |label, topology, compare| {
+            let line_attributes =
+                wgpu::vertex_attr_array![0 => Float32x3, 1 => Float32x3, 2 => Float32x4, 3 => Float32];
+            let make = |label, line: bool, compare| {
                 device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
                     label: Some(label),
                     layout: Some(&pipeline_layout),
                     vertex: wgpu::VertexState {
                         module: &module,
-                        entry_point: Some("vs_main"),
+                        entry_point: Some(if line { "vs_line" } else { "vs_main" }),
                         compilation_options: Default::default(),
-                        buffers: &[Some(wgpu::VertexBufferLayout {
-                            array_stride: std::mem::size_of::<Vertex>() as u64,
-                            step_mode: wgpu::VertexStepMode::Vertex,
-                            attributes: &attributes,
+                        buffers: &[Some(if line {
+                            wgpu::VertexBufferLayout {
+                                array_stride: std::mem::size_of::<LineInstance>() as u64,
+                                step_mode: wgpu::VertexStepMode::Instance,
+                                attributes: &line_attributes,
+                            }
+                        } else {
+                            wgpu::VertexBufferLayout {
+                                array_stride: std::mem::size_of::<Vertex>() as u64,
+                                step_mode: wgpu::VertexStepMode::Vertex,
+                                attributes: &attributes,
+                            }
                         })],
                     },
                     primitive: wgpu::PrimitiveState {
-                        topology,
+                        topology: wgpu::PrimitiveTopology::TriangleList,
                         // A face is seen from both sides.
                         cull_mode: None,
                         ..Default::default()
@@ -409,7 +630,7 @@ struct FO { @location(0) c: vec4<f32>, @builtin(frag_depth) d: f32 };
                     multisample: wgpu::MultisampleState::default(),
                     fragment: Some(wgpu::FragmentState {
                         module: &module,
-                        entry_point: Some("fs_main"),
+                        entry_point: Some(if line { "fs_line" } else { "fs_main" }),
                         compilation_options: Default::default(),
                         targets: &[Some(wgpu::ColorTargetState {
                             format: color_format,
@@ -422,9 +643,9 @@ struct FO { @location(0) c: vec4<f32>, @builtin(frag_depth) d: f32 };
                 })
             };
             Self {
-                skin: make("marker skin", wgpu::PrimitiveTopology::TriangleList, near),
-                front: make("marker lines", wgpu::PrimitiveTopology::LineList, near),
-                behind: make("marker x-ray", wgpu::PrimitiveTopology::LineList, far),
+                skin: make("marker skin", false, near),
+                front: make("marker lines", true, near),
+                behind: make("marker x-ray", true, far),
                 layout,
                 stencil: depth_format.has_stencil_aspect(),
             }
@@ -432,13 +653,16 @@ struct FO { @location(0) c: vec4<f32>, @builtin(frag_depth) d: f32 };
 
         /// Uploads `batch` for a view whose world to clip is `matrix`
         /// (column-major). `w` is the guest's W-buffer, or none for a depth
-        /// buffer holding the clip depth. None for an empty batch.
+        /// buffer holding the clip depth. `view_px` is the viewport's size in
+        /// pixels, which the lines' widths are drawn in. None for an empty
+        /// batch.
         pub fn prepare(
             &self,
             device: &wgpu::Device,
             matrix: [[f32; 4]; 4],
             batch: &Batch,
             w: Option<WDepth>,
+            view_px: [f32; 2],
         ) -> Option<Prepared> {
             if batch.is_empty() {
                 return None;
@@ -460,6 +684,7 @@ struct FO { @location(0) c: vec4<f32>, @builtin(frag_depth) d: f32 };
                     matrix: std::array::from_fn(|i| matrix[i / 4][i % 4]),
                     scale: [scale, 0., 0., 0.],
                     depth,
+                    view: [view_px[0].max(1.0), view_px[1].max(1.0), 0.0, 0.0],
                 };
                 let buffer = buffer("marker uniform", wgpu::BufferUsages::UNIFORM, bytemuck::bytes_of(&uniform));
                 device.create_bind_group(&wgpu::BindGroupDescriptor {
@@ -473,6 +698,10 @@ struct FO { @location(0) c: vec4<f32>, @builtin(frag_depth) d: f32 };
                     (buffer(label, wgpu::BufferUsages::VERTEX, bytemuck::cast_slice(v)), v.len() as u32)
                 })
             };
+            let lines = instances(batch, pixel_scale(view_px[1]));
+            let lines = (!lines.is_empty()).then(|| {
+                (buffer("marker lines", wgpu::BufferUsages::VERTEX, bytemuck::cast_slice(&lines)), lines.len() as u32)
+            });
             Some(Prepared {
                 skin: self.skin.clone(),
                 front: self.front.clone(),
@@ -480,7 +709,7 @@ struct FO { @location(0) c: vec4<f32>, @builtin(frag_depth) d: f32 };
                 full: group(1.0),
                 xray: group(XRAY_ALPHA),
                 tris: vertices("marker skin", &batch.tris),
-                lines: vertices("marker lines", &batch.lines),
+                lines,
                 stencil: self.stencil,
             })
         }
@@ -495,8 +724,9 @@ struct FO { @location(0) c: vec4<f32>, @builtin(frag_depth) d: f32 };
             targets: &Targets,
             matrix: [[f32; 4]; 4],
             batch: &Batch,
+            view_px: [f32; 2],
         ) {
-            if let Some(prepared) = self.prepare(device, matrix, batch, None) {
+            if let Some(prepared) = self.prepare(device, matrix, batch, None, view_px) {
                 prepared.record(encoder, targets, None);
             }
         }
@@ -544,10 +774,10 @@ struct FO { @location(0) c: vec4<f32>, @builtin(frag_depth) d: f32 };
                 pass.set_vertex_buffer(0, lines.slice(..));
                 pass.set_pipeline(&self.front);
                 pass.set_bind_group(0, &self.full, &[]);
-                pass.draw(0..*count, 0..1);
+                pass.draw(0..6, 0..*count);
                 pass.set_pipeline(&self.behind);
                 pass.set_bind_group(0, &self.xray, &[]);
-                pass.draw(0..*count, 0..1);
+                pass.draw(0..6, 0..*count);
             }
         }
     }
@@ -617,17 +847,19 @@ mod tests {
         let editor = Editor {
             tris: vec![corner([1.0, 0.0, -80.0], [0.0, 0.0, -80.0]); 3],
             lines: vec![Vertex { position: [0.0; 3], colour: [1.0; 4] }, Vertex { position: [1.0; 3], colour: [1.0; 4] }],
+            widths: vec![3.0],
         };
         let batch = editor.batch_for([0.0; 3]);
         assert_eq!((batch.tris.len(), batch.lines.len()), (3, 2));
         assert_eq!(batch.tris[0].position, [2.0, 0.0, -80.0], "grown for this eye");
         assert_eq!(batch.tris[0].colour, [1.0, 0.5, 0.0, 0.25]);
+        assert_eq!(batch.line_width(0), 3.0, "the width travels with the line");
         assert_eq!(editor.batch_for([0.0, 0.0, -80.0]).tris[0].position, [1.0, 0.0, -80.0], "at the glyph: its own size");
     }
 
     #[test]
     fn the_editor_markers_are_read_back_until_their_lease_ends() {
-        let editor = Arc::new(Editor { tris: vec![corner([0.0; 3], [0.0; 3]); 3], lines: Vec::new() });
+        let editor = Arc::new(Editor { tris: vec![corner([0.0; 3], [0.0; 3]); 3], lines: Vec::new(), widths: Vec::new() });
         let now = Instant::now();
         publish_editor(Some((Arc::clone(&editor), now + Duration::from_secs(1))));
         assert_eq!(published_editor(now).as_deref(), Some(&*editor));
@@ -637,5 +869,125 @@ mod tests {
         publish_editor(Some((editor, now + Duration::from_secs(1))));
         publish_editor(None);
         assert!(published_editor(now).is_none());
+    }
+
+    fn near(x: f32, y: f32) -> bool {
+        (x - y).abs() < 1e-3
+    }
+
+    #[test]
+    fn a_line_without_a_width_has_the_default_and_a_wide_one_keeps_its_own() {
+        let mut batch = Batch::default();
+        batch.push_line([0.0; 3], [1.0; 3], [1.0; 4]);
+        batch.push_wide_line([0.0; 3], [2.0; 3], [1.0; 4], 3.0);
+        batch.push_line([0.0; 3], [3.0; 3], [1.0; 4]);
+        assert_eq!(batch.lines.len(), 6);
+        assert_eq!(
+            (batch.line_width(0), batch.line_width(1), batch.line_width(2), batch.line_width(9)),
+            (DEFAULT_LINE_WIDTH, 3.0, DEFAULT_LINE_WIDTH, DEFAULT_LINE_WIDTH)
+        );
+        let mut more = Batch::default();
+        more.push_line([0.0; 3], [1.0; 3], [1.0; 4]);
+        more.append_lines(&batch.lines, &batch.widths);
+        assert_eq!(more.lines.len(), 8);
+        // More's own line, then the batch's: its wide one is line 1 + 1.
+        assert_eq!(more.line_width(1), DEFAULT_LINE_WIDTH);
+        assert_eq!(more.line_width(1 + 1), 3.0);
+        assert_eq!(more.line_width(3), DEFAULT_LINE_WIDTH);
+    }
+
+    #[test]
+    fn a_width_is_given_at_1080p_and_grows_on_a_larger_view() {
+        assert_eq!(pixel_scale(720.0), 1.0);
+        assert_eq!(pixel_scale(1080.0), 1.0);
+        assert_eq!(pixel_scale(2160.0), 2.0);
+    }
+
+    #[test]
+    fn an_edge_falls_off_over_one_pixel() {
+        // A 2 px line (half-width 1): full to a pixel centre 0.5 from the
+        // axis, half at its edge and nothing 0.5 beyond.
+        assert_eq!(coverage(0.0, 1.0), 1.0);
+        assert_eq!(coverage(0.5, 1.0), 1.0);
+        assert!(near(coverage(1.0, 1.0), 0.5));
+        assert_eq!(coverage(1.5, 1.0), 0.0);
+        assert_eq!(coverage(9.0, 1.0), 0.0);
+    }
+
+    #[test]
+    fn a_line_is_cut_where_it_passes_behind_the_eye() {
+        let front = [0.0, 0.0, 1.0, 2.0];
+        let behind = [4.0, 0.0, 1.0, -2.0];
+        assert!(clip_near(behind, behind).is_none());
+        assert_eq!(clip_near(front, front), Some((front, front)));
+        let (a, b) = clip_near(front, behind).unwrap();
+        assert_eq!(a, front);
+        assert!(near(b[3], LINE_NEAR_W), "cut at the near depth: {b:?}");
+        assert!(b[0] > 0.0 && b[0] < 4.0, "on the segment");
+        let (a, b) = clip_near(behind, front).unwrap();
+        assert_eq!(b, front);
+        assert!(near(a[3], LINE_NEAR_W));
+    }
+
+    #[test]
+    fn a_line_expands_to_a_quad_of_its_width_across_and_reach_beyond_its_ends() {
+        // From the left to the right of a 100 by 50 view, 3 px wide.
+        let quad = expand_line([-1.0, 0.0, 0.5, 1.0], [1.0, 0.0, 0.5, 1.0], [100.0, 50.0], 1.5).unwrap();
+        let reach = 1.5 + LINE_FRINGE;
+        for (corner, (u, v)) in quad.iter().zip([(-reach, -reach), (100.0 + reach, -reach), (-reach, reach), (100.0 + reach, reach)]) {
+            assert!(near(corner.local[0], u) && near(corner.local[1], v), "{corner:?}");
+            // Pixels back to clip: x spans the view's 100, y its 50.
+            assert!(near(corner.clip[0], (u - 50.0) / 50.0), "{corner:?}");
+            assert!(near(corner.clip[1], v / 25.0), "{corner:?}");
+            assert!(near(corner.clip[3], 1.0) && near(corner.clip[2], 0.5));
+        }
+    }
+
+    #[test]
+    fn a_line_across_a_sloped_view_is_widened_square_to_itself() {
+        // A diagonal of a square view: the quad's sides stay square to it.
+        let quad = expand_line([-1.0, -1.0, 0.0, 1.0], [1.0, 1.0, 0.0, 1.0], [200.0, 200.0], 2.0).unwrap();
+        let px = |c: &QuadCorner| [c.clip[0] * 100.0, c.clip[1] * 100.0];
+        let (p0, p1, p2) = (px(&quad[0]), px(&quad[1]), px(&quad[2]));
+        let along = [p1[0] - p0[0], p1[1] - p0[1]];
+        let across = [p2[0] - p0[0], p2[1] - p0[1]];
+        assert!((along[0] * across[0] + along[1] * across[1]).abs() < 1e-2, "square to the line");
+        assert!(near(across[0].hypot(across[1]), 2.0 * (2.0 + LINE_FRINGE)), "the width and fringe both sides");
+    }
+
+    #[test]
+    fn a_quads_depth_follows_the_line_through_perspective() {
+        // View depth 1 at one end and 3 at the other: a corner past an end
+        // keeps that end's depth.
+        let quad = expand_line([-1.0, 0.0, 0.0, 1.0], [1.0, 0.0, 0.0, 3.0], [100.0, 100.0], 0.5).unwrap();
+        assert!(near(quad[0].clip[3], 1.0) && near(quad[1].clip[3], 3.0));
+    }
+
+    #[test]
+    fn a_line_wholly_behind_the_eye_expands_to_nothing() {
+        assert!(expand_line([0.0, 0.0, 0.0, -1.0], [1.0, 0.0, 0.0, -2.0], [100.0, 100.0], 1.0).is_none());
+    }
+
+    #[test]
+    fn a_point_of_a_line_is_a_quad_and_not_a_nan() {
+        let quad = expand_line([0.0, 0.0, 0.0, 1.0], [0.0, 0.0, 0.0, 1.0], [100.0, 100.0], 1.0).unwrap();
+        assert!(quad.iter().all(|c| c.clip.iter().all(|n| n.is_finite())));
+    }
+}
+
+#[cfg(all(test, feature = "gpu"))]
+mod gpu_tests {
+    use super::gpu::instances;
+    use super::*;
+
+    #[test]
+    fn the_wire_format_carries_each_lines_width_times_the_display_scale() {
+        let mut batch = Batch::default();
+        batch.push_wide_line([0.0; 3], [1.0; 3], [1.0, 0.5, 0.25, 1.0], 3.0);
+        batch.push_line([1.0; 3], [2.0; 3], [1.0; 4]);
+        let lines = instances(&batch, 2.0);
+        assert_eq!(lines.len(), 2);
+        assert_eq!((lines[0].width, lines[1].width), (6.0, DEFAULT_LINE_WIDTH * 2.0));
+        assert_eq!((lines[0].a, lines[0].b, lines[0].colour), ([0.0; 3], [1.0; 3], [1.0, 0.5, 0.25, 1.0]));
     }
 }

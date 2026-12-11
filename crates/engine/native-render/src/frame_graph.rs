@@ -736,6 +736,11 @@ impl<'a, 'g> Walk<'a, 'g> {
         let (to_sun, source) = match (crate::glamour::sky_sun(), twilight.or(noted)) {
             (Some(d), _) => (Sun::Fixed(d), SunSource::Sky),
             (None, Some(d)) if self.options.lighting == crate::lighting::Lighting::Dynamic => (Sun::Fixed(d), SunSource::Dynamic),
+            // The world's one sun under every other Lighting value too: the
+            // shafts and the cloud light stand where the Sun Glare, the
+            // flares and the Environment's sun mark do, not on the item's
+            // own angles.
+            (None, Some(d)) => (Sun::Fixed(d), SunSource::World),
             _ => (Sun::Fallback(look.fallback_sun()), SunSource::Item),
         };
         let (Sun::Fixed(d) | Sun::Fallback(d)) = to_sun;

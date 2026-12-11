@@ -72,6 +72,13 @@ fn game_camera_takes_the_sealed_scene_view_exactly() {
             [0.0, 2.0, -0.5],
             [0.2, 0.0, 1.0],
         ),
+        // No player's: the eye an editor game's picture is drawn from.
+        view(
+            view_key(0, u8::MAX, 0),
+            [0.0, 0.0, 5.0],
+            [1.0, 0.0, 0.0],
+            [0.0, 0.0, 1.0],
+        ),
         view(
             view_key(3, 0, 0),
             [10.0, -4.0, 2.6],
@@ -97,7 +104,8 @@ fn game_camera_takes_the_sealed_scene_view_exactly() {
     );
     assert_eq!(status["stream"]["refused"], json!({}));
 
-    // Free draws the game view's frustum, not the first-person one.
+    // Free draws the player's game view frustum, not the first-person one
+    // or the no-player eye.
     app.layers.set(LayerId::Live, true);
     let fov = app.session.camera().fov_y;
     assert_eq!(Scene::shown(&app).frustums.len(), 1);
@@ -132,7 +140,7 @@ fn game_camera_takes_the_sealed_scene_view_exactly() {
         )
         .unwrap();
     assert_eq!(first_person["view"], "first_person:0:0");
-    assert_takes(app.session.camera(), &views[1]);
+    assert_takes(app.session.camera(), &views[2]);
     let missing = api
         .call(
             &mut app,

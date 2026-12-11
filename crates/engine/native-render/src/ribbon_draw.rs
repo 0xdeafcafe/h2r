@@ -408,6 +408,51 @@ mod tests {
         }
     }
 
+    /// A large sprite at any turn is one flat quad in the camera's plane:
+    /// finite corners, one depth across it (the view's forward component),
+    /// and both strip triangles with the same non-zero winding.
+    #[test]
+    fn a_large_rotated_sprite_is_whole_at_every_turn() {
+        use frame_scene::effect::BillboardPass;
+        let material = EffectMaterial { bitmap: 1, image: 0, blend: 3, flags: 0, map_flags: 0 };
+        // A camera looking along (0.8, -0.6, 0) tilted to a low sun: right and up
+        // orthonormal to it.
+        let forward = [0.8f32, -0.6, 0.0];
+        let right = [-0.6f32, -0.8, 0.0];
+        let up = [0.0f32, 0.0, 1.0];
+        for step in 0..48 {
+            let a = step as f32 * std::f32::consts::TAU / 48.0;
+            let b = Billboard {
+                position: [991.3, -36.6, 509.3],
+                extent: [1021.0, 1021.0 * 0.7],
+                turn: [a.cos(), a.sin()],
+                colour: 0x8040_2010,
+                depth_tested: true,
+                pass: BillboardPass::Reflection { secondary: 0.5 },
+                material,
+            };
+            let v = billboard_vertices(&b, right, up);
+            let f = |i: usize, k: usize| f32::from_le_bytes(v[i * 24 + k * 4..][..4].try_into().unwrap());
+            let corner = |i: usize| [f(i, 0), f(i, 1), f(i, 2)];
+            let depth = |p: [f32; 3]| p[0] * forward[0] + p[1] * forward[1] + p[2] * forward[2];
+            let screen = |p: [f32; 3]| {
+                let at = [p[0] - b.position[0], p[1] - b.position[1], p[2] - b.position[2]];
+                let dot = |a: [f32; 3], b: [f32; 3]| a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+                [dot(at, right), dot(at, up)]
+            };
+            let c: Vec<_> = (0..4).map(corner).collect();
+            assert!(c.iter().flatten().all(|x| x.is_finite()));
+            for p in &c {
+                assert!((depth(*p) - depth(c[0])).abs() < 0.05, "turn {step}: one depth across the quad");
+            }
+            let area = |a: [f32; 2], b: [f32; 2], c: [f32; 2]| (b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0]);
+            let s: Vec<_> = c.iter().map(|p| screen(*p)).collect();
+            let (t0, t1) = (area(s[0], s[1], s[2]), area(s[1], s[2], s[3]));
+            assert!(t0 != 0.0 && t1 != 0.0, "turn {step}: neither triangle degenerate");
+            assert_eq!(t0 > 0.0, t1 < 0.0, "turn {step}: the strip's two triangles wind opposite ways, as a strip's do");
+        }
+    }
+
     #[test]
     fn the_three_stage_combiner_has_a_pipeline() {
         let m = EffectMaterial { bitmap: 1, image: 0, blend: 0, flags: 0, map_flags: 0 };

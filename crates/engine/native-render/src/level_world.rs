@@ -321,6 +321,12 @@ pub fn sun_frame(
         // exists").
         if !gpu.has_sun() {
             gpu.sky_frame(device, queue);
+        } else {
+            // A sun the cascades do not cast (none built yet, or the
+            // world's is the sky's alone): the frame still notes it, so the
+            // flares, the shafts and `render.sun` follow the live one.
+            gpu.note_sun();
+            crate::atmosphere::note_live_tint();
         }
     }
     frame

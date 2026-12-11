@@ -269,6 +269,7 @@ pub mod bundle_world;
 #[cfg(feature = "gpu")]
 pub mod live_bounce;
 #[cfg(feature = "gpu")]
+pub mod flare_debug;
 pub mod volumes;
 #[cfg(feature = "gpu")]
 pub mod volumes_gpu;

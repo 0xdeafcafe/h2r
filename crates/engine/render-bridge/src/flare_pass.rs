@@ -458,6 +458,10 @@ fn made_by(m: &Rd, env: &Env, entry: &Entry, made: &mut EntryWalk, out: &mut Wal
 
         let list = m.u32(tag.wrapping_add(0x44))?;
         for i in 0..count as u32 {
+            // `flare.skip`: a reflection left out to isolate it live.
+            if native_render::flare_debug::skips(i) {
+                continue;
+            }
             let at = list.wrapping_add(48 * i);
             let g = |o: u32| m.f32(at.wrapping_add(o));
             let shade = clamp01((g(0x1c)? - g(0x18)?) * scale + g(0x18)?);

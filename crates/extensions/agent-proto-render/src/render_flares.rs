@@ -109,6 +109,22 @@ pub struct FlarePass {
     pub late_glows: u32,
 }
 
+/// Which sun placed the sky's lens flares.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct SkyFlareSun {
+    /// `tag` (the sky tag's own light angles) or `live` (the noted live
+    /// sun: Studio's Environment, `sun.time`, `render.sun`): the latest
+    /// submit's.
+    pub source: String,
+    /// Submits placed by the live sun, and by the tag's.
+    pub live_submits: u64,
+    pub tag_submits: u64,
+    /// The sky lights the last live submit turned to the live sun.
+    pub moved_lights: u32,
+    /// The direction (towards the sun) the last live submit placed them at.
+    pub direction: [f32; 3],
+}
+
 /// `render.flares`' answer.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 pub struct RenderFlares {
@@ -130,6 +146,9 @@ pub struct RenderFlares {
     /// The native query's dropped calls and passes by cause.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub dropped: BTreeMap<String, u64>,
+    /// Which sun placed the sky's flares (`tag` or `live`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sky_sun: Option<SkyFlareSun>,
 }
 
 #[cfg(test)]

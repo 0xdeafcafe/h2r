@@ -49,7 +49,8 @@ struct Look {
     // The camera's world position.
     eye: vec4<f32>,
     // x the colour map's curve, y the foam maps' (0 linear, 1 gamma 2,
-    // 2 sRGB); z 1 when the eye is under water (`water::under`).
+    // 2 sRGB); z 1 when the eye is under water (`water::under`); w 1 when
+    // the look takes no dynamic lights (`no_dynamic_lights`).
     curves: vec4<f32>,
     // The underwater fog colour (linear, unexposed); w its murkiness.
     under: vec4<f32>,
@@ -100,6 +101,11 @@ const WATER_MIRROR_REACH: f32 = 0.5;
 // (`shaders::psh::water_fresnel::{WATER_F0, WATER_K}`).
 const WATER_FULL_F0: f32 = 0.04;
 const WATER_FULL_K: f32 = 2.0;
+// Halo 2's pass (`refraction` option 2): the Fresnel ramp's alpha weighs
+// the reflection, 0 looking straight down and 0.72 at grazing
+// (docs/engine/native-render/post/graphics-options.md, pool stages); the
+// ramp's shape between is linear in `1 - n.v` (**S**).
+const WATER_H2_FRESNEL_MAX: f32 = 0.72;
 
 // The atmosphere between the eye and a point, as the adapter's `water_fog`
 // returns it: the colour is multiplied by the extinction, then the
@@ -324,7 +330,15 @@ fn fs_main(v: V) -> Out {
     let ratio0 = water_depth_ratio(v.position.xy, frag_w);
     let thick0 = distance * max(ratio0 - 1.0, 0.0);
     let size = vec2<f32>(textureDimensions(scene_colour, 0));
-    let shift = look.refraction.x * bent * clamp(thick0 * 3.0, 0.0, 1.0) * clamp(2.0 / max(distance, 1e-6), 0.0, 1.0) * look.modes.z;
+    // Option 2 is Halo 2's `texbem`: the bump's offset as it is, with no
+    // thickness or distance term. Option 1 scales it as Halo 3's does.
+    let refr_on = look.modes.z > 0.5;
+    let refr_fixed = look.modes.z > 1.5;
+    var shift_scale = clamp(thick0 * 3.0, 0.0, 1.0) * clamp(2.0 / max(distance, 1e-6), 0.0, 1.0);
+    if (refr_fixed) {
+        shift_scale = 1.0;
+    }
+    let shift = look.refraction.x * bent * shift_scale * select(0.0, 1.0, refr_on);
     var at = v.position.xy + vec2<f32>(shift.x, -shift.y) * size;
     var ratio = water_depth_ratio(at, frag_w);
     if (ratio < 1.0) {
@@ -338,13 +352,17 @@ fn fs_main(v: V) -> Out {
     let behind = water_from_screen(scene_here);
     let ray = distance * max(ratio - 1.0, 0.0);
     let dz = abs(to_eye.z) * max(ratio - 1.0, 0.0);
-    let clear = exp(-look.refraction.y * mix(ray, dz, look.refraction.w)) * clamp(1.0 - distance / max(look.refraction.z, 1e-6), 0.0, 1.0);
+    var clear = exp(-look.refraction.y * mix(ray, dz, look.refraction.w)) * clamp(1.0 - distance / max(look.refraction.z, 1e-6), 0.0, 1.0);
+    if (refr_fixed) {
+        // Halo 2's pass shows the scene behind whole: no extinction.
+        clear = 1.0;
+    }
     var colour = look.pure.rgb;
     if (look.pure.w > 0.5) {
         colour = water_degamma(textureSample(watercolor_map, clamped_map, v.foam.xy).rgb, look.curves.x);
     }
     let water_body = colour * look.colour.x * light * exposure;
-    let refraction = mix(water_body, scene, clear * look.modes.z);
+    let refraction = mix(water_body, scene, clear * select(0.0, 1.0, refr_on));
 
     // The reflection: the cube, its alpha's sun spot where the surface is
     // lit; under Planar and Full the frame's own reflection in place of
@@ -376,8 +394,16 @@ fn fs_main(v: V) -> Out {
 
     let nv = clamp(dot(n, view), 0.0, 1.0);
     var fresnel = look.bank.y + (1.0 - look.bank.y) * pow(1.0 - nv, look.bank.z);
+    // Halo 2 weighs by the view vector against the surface's own normal
+    // (its pass indexes the ramp by the view alone; the bump does not move
+    // it), so the bump's tilt never lights a contour.
+    var nv_fresnel = nv;
+    if (refr_fixed) {
+        nv_fresnel = clamp(dot(normalize(v.normal), view), 0.0, 1.0);
+        fresnel = WATER_H2_FRESNEL_MAX * (1.0 - nv_fresnel);
+    }
     if (look.modes.y > 1.5) {
-        fresnel = WATER_FULL_F0 + (1.0 - WATER_FULL_F0) * pow(1.0 - nv, WATER_FULL_K);
+        fresnel = WATER_FULL_F0 + (1.0 - WATER_FULL_F0) * pow(1.0 - nv_fresnel, WATER_FULL_K);
     }
     let diffuse = clamp(n.z, 0.0, 1.0) * look.diffuse.rgb * light * exposure;
     var bank = 1.0;
@@ -411,7 +437,10 @@ fn fs_main(v: V) -> Out {
     // The atmosphere last (`reference::fogged`), then the dynamic lights on
     // the water's own colour where it is the surface drawn
     // (`reference::lit_by`, `reference::with_lamps`).
-    let lamps = colour * look.colour.x * water_dynamic(v.world, n);
+    var lamps = vec3<f32>(0.0);
+    if (look.curves.w < 0.5) {
+        lamps = colour * look.colour.x * water_dynamic(v.world, n);
+    }
     var fogged = lit * v.fog_extinction + v.fog_inscatter * exposure + lamps * (bank * (1.0 - amount));
     // The surface seen from below (`b103`, `water::under::fogged`): the
     // underwater fog, half the colour left at no distance.

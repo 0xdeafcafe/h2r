@@ -217,7 +217,7 @@ fn look() -> Look {
     params[param::TIME_WARP_PERIOD] = 0.8;
     params[param::TIME_WARP_AUX_PERIOD] = 1.2;
     params[param::FRESNEL_COEFFICIENT] = 0.1;
-    Look { name: "w".into(), options: Options { global_shape: 1, foam: 3, reflection: 1, refraction: 1, bank_alpha: 1, watercolor: 1 }, params, maps: [MapRef::default(); MAPS] }
+    Look { name: "w".into(), options: Options { global_shape: 1, foam: 3, reflection: 1, refraction: 1, bank_alpha: 1, watercolor: 1, no_dynamic_lights: false }, params, maps: [MapRef::default(); MAPS] }
 }
 
 /// The block steps the animation: the slices' positions are the time over
@@ -383,10 +383,23 @@ fn the_water_module_is_valid_and_composes_as_the_reference_does() {
     // fogged: lit * extinction + inscatter * exposure; with_lamps: + lamps * bank * (1 - foam).
     assert!(flat.contains("lit * v.fog_extinction + v.fog_inscatter * exposure + lamps * (bank * (1.0 - amount))"), "the fragment stage's composition");
     // lit_by: the water's colour times its coefficient times the irradiance.
-    assert!(flat.contains("let lamps = colour * look.colour.x * water_dynamic(v.world, n);"));
+    assert!(flat.contains("lamps = colour * look.colour.x * water_dynamic(v.world, n);"));
     for name in ["water_light", "water_dynamic", "water_fog"] {
         let f = module.functions.iter().find(|(_, f)| f.name.as_deref() == Some(name)).unwrap_or_else(|| panic!("{name} is not defined")).1;
         assert_eq!(f.arguments.len(), 2, "{name}");
         assert!(f.result.is_some(), "{name} returns");
     }
+}
+
+/// The look block carries `no_dynamic_lights` where the shader reads it
+/// (`curves.w`, row 17), and the underwater flag beside it is not moved.
+#[test]
+fn the_look_block_carries_no_dynamic_lights() {
+    let mut l = look();
+    let on = look_block(&l, 0.0, 1.0, Mode::Retail, [0.0; 3], [0.0; 2]);
+    assert_eq!(on[4 * 17 + 3], 0.0);
+    l.options.no_dynamic_lights = true;
+    let off = look_block(&l, 0.0, 1.0, Mode::Retail, [0.0; 3], [0.0; 2]);
+    assert_eq!(off[4 * 17 + 3], 1.0);
+    assert_eq!(off[4 * 17 + 2], 0.0);
 }

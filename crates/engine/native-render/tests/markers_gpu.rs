@@ -52,7 +52,7 @@ fn draw_with(ctx: &gfx::GfxContext, world: f32, batch: &Batch, matrix: [[f32; 4]
     }));
     let targets = Targets { color: &cv, depth: &dv };
     let pass = Pass::new(&ctx.device, COLOR, DEPTH, false);
-    if let Some(prepared) = pass.prepare(&ctx.device, matrix, batch, w) {
+    if let Some(prepared) = pass.prepare(&ctx.device, matrix, batch, w, [SIZE as f32; 2]) {
         prepared.record(&mut encoder, &targets, None);
     }
     ctx.queue.submit([encoder.finish()]);
@@ -91,7 +91,7 @@ fn a_wall_changes_pixels_in_front_of_a_floor_and_none_behind_a_nearer_wall() {
 }
 
 #[test]
-fn a_line_behind_the_world_draws_at_a_third_of_its_alpha() {
+fn a_line_behind_the_world_draws_at_a_quarter_of_its_alpha() {
     let Ok(ctx) = gfx::GfxContext::headless() else {
         eprintln!("no GPU adapter; skipped");
         return;
@@ -102,7 +102,7 @@ fn a_line_behind_the_world_draws_at_a_third_of_its_alpha() {
     let in_front = lit(&draw(&ctx, 0.5, &line));
     let hidden = lit(&draw(&ctx, 0.1, &line));
     assert_eq!(in_front, 255, "a line in front is full");
-    assert!((80..=90).contains(&hidden), "a line behind keeps a third: {hidden}");
+    assert!((60..=68).contains(&hidden), "a line behind keeps a quarter: {hidden}");
 }
 
 /// World to clip with the view depth in `w` (`w = z`) and clip depth 0, as

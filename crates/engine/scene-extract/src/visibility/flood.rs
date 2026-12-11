@@ -921,6 +921,7 @@ pub(crate) mod tests {
                     .map(|p| p as u16)
                     .collect(),
                 computed_pvs: false,
+                bounds: None,
             })
             .collect();
         PortalGraph {
@@ -1048,10 +1049,12 @@ pub(crate) mod tests {
                 Cluster {
                     portals: vec![0, 1],
                     computed_pvs: false,
+                    bounds: None,
                 },
                 Cluster {
                     portals: vec![0, 1],
                     computed_pvs: false,
+                    bounds: None,
                 },
             ],
             portals,

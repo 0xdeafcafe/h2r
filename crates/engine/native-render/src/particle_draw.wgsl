@@ -360,6 +360,14 @@ struct StripDraw {
 fn strip_out(position: vec3<f32>, uv: vec2<f32>, colour: vec4<f32>) -> Out {
     var out: Out;
     out.clip = view.clip_from_world * vec4<f32>(position, 1.0);
+    // Held inside the far plane: a sprite at the sky's distance (a lens
+    // flare's reflection, a few units short of far) is faced at the
+    // sealed scene's camera, not the drawn one, so a corner can lean past
+    // far and the clipper cut a wedge out of it. The W-buffer value
+    // (`w_depth`, from `out.w`) still decides what is drawn.
+    if (out.clip.w > 0.0) {
+        out.clip.z = min(out.clip.z, out.clip.w);
+    }
     out.uv = uv;
     out.next_uv = uv;
     out.colour = colour;
@@ -431,7 +439,20 @@ fn strip_combined(in: Out) -> vec4<f32> {
 
 @fragment
 fn fs_strip_w(in: Out) -> Stored {
-    return w_stored(in, strip_combined(in));
+    let colour = strip_combined(in);
+    if (strip.mode.z != 0u) {
+        // A lens flare's reflection stands at the sky's distance, a few
+        // units inside the far plane, in the view's plane: a fragment of a
+        // large sprite a hair past it must not be dropped (a quarter of
+        // the sprite went missing), so its W is held inside the clip range,
+        // under the stored depth of the sky (`sky_depth`, 0.999).
+        var out: Stored;
+        out.colour = colour;
+        let held = clamp(in.w, view.depth.y, view.depth.z * 0.9985);
+        out.depth = clamp(select(held, floor(held), (u32(view.depth.w) & 1u) != 0u) / view.depth.x, 0.0, 1.0);
+        return out;
+    }
+    return w_stored(in, colour);
 }
 
 // The weather plate (ribbon_draw.rs `PLATE_STRIDE`; docs/engine/

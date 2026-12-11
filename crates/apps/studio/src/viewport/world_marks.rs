@@ -25,6 +25,12 @@ use super::mirror::Scene;
 use crate::app::App;
 use crate::play::presence::placements;
 
+/// The width of a cross, a frustum, a link or a wire, in pixels at 1080p; the
+/// game scales it to the display and draws it anti-aliased.
+pub(crate) const MARK_WIDTH: f32 = 2.0;
+/// The width of the selected one.
+pub(crate) const SELECTED_WIDTH: f32 = 3.0;
+
 /// How many segments a ring is cut into.
 const RING_SEGMENTS: usize = 24;
 
@@ -304,6 +310,22 @@ mod tests {
         marks.dot([f32::INFINITY, 0.0, 0.0], 1.0, RED);
         marks.tri([f32::NAN; 3], [0.0; 3], [1.0; 3], RED);
         assert!(marks.is_empty());
+    }
+
+    #[test]
+    fn a_marks_width_reaches_the_wire_format_and_looks_group_by_it() {
+        let mut marks = Marks::default();
+        marks.cross([0.0; 3], 1.0, RED, MARK_WIDTH);
+        marks.cross([5.0, 0.0, 0.0], 1.0, RED, SELECTED_WIDTH);
+        marks.pyramid([[0.0; 3]; 5], RED, MARK_WIDTH);
+        let g = marks.geometry();
+        let mut widths: Vec<f32> = g.wires.iter().map(|w| w.width).collect();
+        widths.sort_by(f32::total_cmp);
+        assert_eq!(widths, [MARK_WIDTH, SELECTED_WIDTH], "one group a width");
+        assert_eq!((MARK_WIDTH, SELECTED_WIDTH), (2.0, 3.0));
+        assert!(g.check().is_ok());
+        let json = serde_json::to_value(&g).unwrap();
+        assert_eq!(json["wires"][0]["width"], 2.0);
     }
 
     #[test]

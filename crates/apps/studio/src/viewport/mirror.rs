@@ -14,6 +14,7 @@ use scenario_edit::render::{Instance, object_light};
 use scenario_edit::{BlockKind, Session};
 
 use crate::{App, theme};
+use super::world_marks::{MARK_WIDTH, SELECTED_WIDTH};
 
 #[derive(Clone, Copy)]
 struct Pose {
@@ -848,10 +849,14 @@ impl Scene {
             placement_mask(app),
         );
         if frustums_shown(app) {
+            // A game view of no player (player byte 255) is the eye the
+            // editor's picture is seen from, not a player's: drawn in the
+            // game its far face filled the screen and moved with every
+            // camera move. Players' views keep their frustums.
             scene.frustums = sample
                 .cameras
                 .iter()
-                .filter(|v| v.is_game())
+                .filter(|v| v.is_game() && (v.key >> 8) & 0xff != u32::from(u8::MAX))
                 .filter_map(|v| frustum(v, FRUSTUM_DEPTH))
                 .collect();
         }
@@ -1019,16 +1024,16 @@ impl Scene {
     pub(crate) fn world(&self, marks: &mut super::world_marks::Marks) {
         let rgba = |[r, g, b]: Color| [f32::from(r) / 255.0, f32::from(g) / 255.0, f32::from(b) / 255.0, 1.0];
         for &(center, radius, selected) in &self.glyphs {
-            marks.cross(center, radius, if selected { theme::ACCENT } else { theme::DIM }, 1.0);
+            marks.cross(center, radius, if selected { theme::ACCENT } else { theme::DIM }, if selected { SELECTED_WIDTH } else { MARK_WIDTH });
         }
         for &(a, b) in &self.links {
-            marks.line(a, b, rgba([190, 176, 140]), 1.0);
+            marks.line(a, b, rgba([190, 176, 140]), MARK_WIDTH);
         }
         for pyramid in &self.frustums {
-            marks.pyramid(*pyramid, rgba([255, 200, 64]), 1.0);
+            marks.pyramid(*pyramid, rgba([255, 200, 64]), MARK_WIDTH);
         }
         for w in self.path.windows(2) {
-            marks.line(w[0], w[1], rgba(PATH_COLOR), 2.0);
+            marks.line(w[0], w[1], rgba(PATH_COLOR), MARK_WIDTH);
         }
     }
 

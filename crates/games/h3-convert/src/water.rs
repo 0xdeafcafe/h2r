@@ -261,6 +261,10 @@ pub fn build(
             "pure" => 0,
             _ => 1,
         },
+        // The tag's `no_dynamic_lights` is a bit of the postprocess's
+        // `boolean_constants` by the template's register (**G**: not
+        // decoded yet), so a look takes the lights.
+        no_dynamic_lights: false,
     };
     let float = |n: &str| floats.iter().find(|(f, _)| f == n).map(|(_, v)| *v);
     let need = |n: &str| float(n).ok_or_else(|| format!("the template gives no {n}"));

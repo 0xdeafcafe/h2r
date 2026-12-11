@@ -46,6 +46,9 @@ fn h3_light(l: H3Light, world: vec3<f32>, n: vec3<f32>) -> vec3<f32> {
     }
     let dir = to * inverseSqrt(d2);
     let reach = max(l.falloff.x / (d2 + l.position.w) + l.falloff.z, 0.0);
+    if (reach <= 0.0) {
+        return vec3<f32>(0.0);
+    }
     let c = max(dot(dir, l.forward.xyz) * l.falloff.y + l.falloff.w, 0.0);
     var cone = l.forward.w;
     if (c > 0.0) {

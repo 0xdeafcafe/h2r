@@ -110,7 +110,7 @@ saved.
 | `pass.first_person` | the first-person models and their layers |
 | `pass.decorators` | decorators |
 | `pass.sky` | the sky's model run and its reflection |
-| `pass.water` | water and the ocean |
+| `pass.water` | water and the ocean, including the BSP water stage (`h3 water`) |
 | `pass.shadows` | object shadows, the shadow filter and the private casters |
 | `pass.post` | the screen effects and the post glow |
 | `pass.particles` | every particle system: the whole particle stage (`frame_graph/particles.rs`) |
@@ -689,9 +689,14 @@ with (a display frame's blended camera too), after the post passes and before
 the HUD, against the scene's W-buffer
 (`crates/engine/native-render/src/frame_graph/markers.rs`,
 `crates/engine/native-render/src/markers.rs`). Faces and glyphs are hidden
-behind the level; a wire behind it draws at a third of its alpha (the marker
-X-ray look); all meet the depth `EDITOR_DEPTH_BIAS` towards the eye, and a
-glyph grows with the eye's distance as above. A wire is one pixel wide there.
+behind the level; a wire behind it draws at a quarter of its alpha
+(`markers::XRAY_ALPHA`, the marker X-ray look); all meet the depth
+`EDITOR_DEPTH_BIAS` towards the eye, and a glyph grows with the eye's distance
+as above. A wire group's `width` (pixels at 1080p) is each of its segments'
+width: the vertex stage expands a segment into a screen-space quad from its
+two ends and the viewport's size, at `width` times the view's height over 1080
+(not below 1), with its edge and round ends falling off over one pixel
+(`markers::expand_line`, `markers::coverage`).
 The gizmo and the selection's marks stay over everything.
 
 While the stage draws them (`editor_drawn_recently`) the window's pass leaves

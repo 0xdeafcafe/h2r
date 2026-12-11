@@ -40,6 +40,8 @@ pub mod layout {
     /// A cluster's flags byte; bit 1 makes `0x0016de20` compute the row
     /// instead of copying it.
     pub const CLUSTER_FLAGS: u32 = 0x80;
+    /// A cluster's bounds: min x, max x, min y, max y, min z, max z.
+    pub const CLUSTER_BOUNDS: u32 = 0x54;
     pub const CLUSTER_PORTAL_COUNT: u32 = 0x8c;
     pub const CLUSTER_PORTALS: u32 = 0x90;
     /// A portal: `+0` and `+2` its two clusters, `+4` its plane index,
@@ -97,6 +99,42 @@ pub struct Cluster {
     /// Its flags byte's bit 1: the potentially visible set is computed at
     /// run time, which is not ported.
     pub computed_pvs: bool,
+    /// Its bounds as min x, max x, min y, max y, min z, max z; `None` when
+    /// the tag's bounds do not read.
+    pub bounds: Option<[f32; 6]>,
+}
+
+/// The cluster whose bounds are nearest `eye` (distance to the box, zero
+/// inside it), the lowest index among equals; `None` when no cluster has
+/// bounds. It reads nothing but its arguments, so the same eye gives the
+/// same cluster whatever the camera was before.
+pub fn nearest_cluster(
+    bounds: impl IntoIterator<Item = Option<[f32; 6]>>,
+    eye: [f32; 3],
+) -> Option<u16> {
+    let mut best: Option<(f32, u16)> = None;
+    for (i, b) in bounds.into_iter().enumerate() {
+        let (Some(b), Ok(i)) = (b, u16::try_from(i)) else { continue };
+        let d: f32 = (0..3)
+            .map(|k| {
+                let gap = (b[2 * k] - eye[k]).max(eye[k] - b[2 * k + 1]).max(0.0);
+                gap * gap
+            })
+            .sum();
+        if d.is_finite() && best.is_none_or(|(bd, _)| d < bd) {
+            best = Some((d, i));
+        }
+    }
+    best.map(|(_, i)| i)
+}
+
+/// A cluster's bounds from its tag record at `cluster`.
+pub fn read_bounds(mem: &dyn GuestRead, cluster: u32) -> Option<[f32; 6]> {
+    let mut b = [0.0; 6];
+    for (k, v) in b.iter_mut().enumerate() {
+        *v = f32_at(mem, at(cluster, layout::CLUSTER_BOUNDS + 4 * k as u32)?)?;
+    }
+    b.iter().all(|v| v.is_finite()).then_some(b)
 }
 
 /// A structure's clusters, portals and potentially visible set.
@@ -235,6 +273,7 @@ pub fn read(mem: &dyn GuestRead, structure: u32) -> Result<PortalGraph, Decline>
             clusters.push(Cluster {
                 portals: list,
                 computed_pvs: flags & 2 != 0,
+                bounds: read_bounds(mem, c),
             });
         }
     }

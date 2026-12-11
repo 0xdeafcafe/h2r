@@ -15,6 +15,33 @@ const CONTROLLER: u32 = 0x0015_4310;
 pub(crate) const SKY_REST_POSE: u32 = 0x0003_ea60;
 pub(crate) const GUEST_CALLS: &[u32] = &[SELECT_FLARES, SELECT_SKY, FOG, CONTROLLER, SKY_REST_POSE];
 
+/// The active structure's cluster nearest `eye` by its bounds
+/// ([`scene_extract::visibility::graph::nearest_cluster`]); `None` when the
+/// structure is not loaded or has no readable bounds.
+pub(crate) fn nearest_cluster(m: &dyn guest_layout::memory::GuestMemory, eye: [f32; 3])
+    -> Result<Option<u32>, MemFault> {
+    use scene_extract::visibility::graph::{layout, nearest_cluster};
+
+    let structure = m.u32(engine::visibility_setup::guest::STRUCTURE)?;
+    if structure == 0 {
+        return Ok(None);
+    }
+    let (count, base) = (m.u32(structure + layout::CLUSTER_COUNT)?, m.u32(structure + layout::CLUSTERS)?);
+    if count > scene_extract::visibility::graph::MAX_CLUSTERS as u32 {
+        return Ok(None);
+    }
+    let mut bounds = Vec::with_capacity(count as usize);
+    for i in 0..count {
+        let at = base + i * layout::CLUSTER_STRIDE + layout::CLUSTER_BOUNDS;
+        let mut b = [0.0f32; 6];
+        for (k, v) in b.iter_mut().enumerate() {
+            *v = m.f32(at + 4 * k as u32)?;
+        }
+        bounds.push(Some(b));
+    }
+    Ok(nearest_cluster(bounds, eye).map(u32::from))
+}
+
 pub(crate) async fn environment(cx: &Cx, addr: u32) -> Result<(), EntryError> {
     let index = cx.read(|m| m.u32(addr + 4))?;
     assert!(index < 4, "one_frame: invalid view index {index}");
@@ -37,13 +64,10 @@ pub(crate) async fn environment(cx: &Cx, addr: u32) -> Result<(), EntryError> {
             m.set_u32(leaf_at, loc.0)?;
             (loc.0, cluster)
         } else {
-            let bsp = m.u32(crate::native_world::ACTIVE_BSP)?;
-            let (leaf, cluster) = (m.u32(leaf_at)?, m.u32(cluster_at)?);
-            if bsp != 0 && leaf < m.u32(bsp + 0x2c)? && cluster < m.u32(bsp + 0x9c)? {
-                (leaf, cluster)
-            } else {
-                (u32::MAX, u32::MAX)
-            }
+            // Outside every leaf: the cluster nearest the eye by bounds,
+            // never the last one located, so the same eye reads the same
+            // sky and fog whatever the camera did before.
+            (u32::MAX, nearest_cluster(m, m.vec3(camera)?)?.unwrap_or(u32::MAX))
         };
         m.set_u32(0x004b_9ee0, leaf)?;
         m.set_u32(0x004b_9ee4, cluster)?;

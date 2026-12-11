@@ -89,7 +89,7 @@ fn valhalla_s_river_reads_into_a_water_look() {
     let (picks, floats, textures, animated) = riverworld();
     let (l, paths, losses) = build("levels\\multi\\riverworld\\shaders\\riverworld_water_rough", &picks, &floats, &textures, &animated).unwrap();
     assert!(losses.is_empty(), "{losses:?}");
-    assert_eq!(l.options, Options { global_shape: 1, foam: 3, reflection: 1, refraction: 1, bank_alpha: 1, watercolor: 1 });
+    assert_eq!(l.options, Options { global_shape: 1, foam: 3, reflection: 1, refraction: 1, bank_alpha: 1, watercolor: 1, no_dynamic_lights: false });
     let p = &l.params;
     assert_eq!(p[param::SLOPE_RANGE..param::SLOPE_RANGE + 2], [0.5, 0.4]);
     assert_eq!(p[param::DISPLACEMENT_XFORM..param::DISPLACEMENT_XFORM + 4], [1.0, 3.0, 0.0, 0.0]);
@@ -258,7 +258,7 @@ fn pure_water_colour_and_a_painted_bank_read_their_own_values() {
     floats.push(("water_color_pure".into(), [0.1, 0.4, 0.5, 1.0]));
     floats.push(("globalshape_infuence_depth".into(), [2.0; 4]));
     let (l, paths, _) = build("zanzibar_water_awesome", &zan, &floats, &textures, &animated).unwrap();
-    assert_eq!(l.options, Options { global_shape: 2, foam: 3, reflection: 1, refraction: 1, bank_alpha: 2, watercolor: 0 });
+    assert_eq!(l.options, Options { global_shape: 2, foam: 3, reflection: 1, refraction: 1, bank_alpha: 2, watercolor: 0, no_dynamic_lights: false });
     assert_eq!(l.params[param::WATER_COLOR_PURE..param::WATER_COLOR_PURE + 3], [0.1, 0.4, 0.5]);
     assert_eq!(l.params[param::WATERCOLOR_COEFFICIENT], 1.0);
     assert_eq!(l.params[param::BANKALPHA_INFLUENCE_DEPTH], 0.0);

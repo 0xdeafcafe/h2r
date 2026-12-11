@@ -136,24 +136,30 @@ pub struct Options {
     pub foam: u8,
     /// 0 none, 1 the static cube.
     pub reflection: u8,
-    /// 0 none, 1 the scene behind, bent by the slope.
+    /// 0 none, 1 the scene behind, bent by the slope (Halo 3's: the shift
+    /// scaled by the water's thickness and distance), 2 the scene behind
+    /// moved by a fixed bump-environment offset (Halo 2's `texbem`: no
+    /// depth or distance term) with the Fresnel taken from the surface's
+    /// own normal, as Halo 2's pass takes it from the view vector alone.
     pub refraction: u8,
     /// 0 none, 1 faded by depth at the bank, 2 painted (the colour map's
     /// alpha).
     pub bank_alpha: u8,
     /// 0 the flat colour, 1 the colour map.
     pub watercolor: u8,
+    /// 1 when the look takes no dynamic lights (`no_dynamic_lights`).
+    pub no_dynamic_lights: bool,
 }
 
 impl Options {
     fn bytes(self) -> [u8; 8] {
-        [self.global_shape, self.foam, self.reflection, self.refraction, self.bank_alpha, self.watercolor, 0, 0]
+        [self.global_shape, self.foam, self.reflection, self.refraction, self.bank_alpha, self.watercolor, u8::from(self.no_dynamic_lights), 0]
     }
 
     fn from_bytes(b: &[u8]) -> Result<Self, PackError> {
-        let o = Self { global_shape: b[0], foam: b[1], reflection: b[2], refraction: b[3], bank_alpha: b[4], watercolor: b[5] };
-        let limits = [(o.global_shape, 2), (o.foam, 3), (o.reflection, 1), (o.refraction, 1), (o.bank_alpha, 2), (o.watercolor, 1)];
-        if limits.iter().any(|&(v, max)| v > max) || b[6..8] != [0, 0] {
+        let o = Self { global_shape: b[0], foam: b[1], reflection: b[2], refraction: b[3], bank_alpha: b[4], watercolor: b[5], no_dynamic_lights: b[6] == 1 };
+        let limits = [(o.global_shape, 2), (o.foam, 3), (o.reflection, 1), (o.refraction, 2), (o.bank_alpha, 2), (o.watercolor, 1)];
+        if limits.iter().any(|&(v, max)| v > max) || b[6] > 1 || b[7] != 0 {
             return Err(invalid(format!("options {:?}", &b[..8])));
         }
         Ok(o)
@@ -608,7 +614,7 @@ mod tests {
         let v = |x: f32| Vertex { position: [x, 1.0, 2.0], water: [3.178, 0.4, 0.0, 0.0, 0.0, 0.0, 0.25, 0.75, 0.0], ..Default::default() };
         Pack {
             structure_checksum: 0xdead_beef,
-            looks: vec![Look { name: "levels\\water".into(), options: Options { global_shape: 1, foam: 3, reflection: 1, refraction: 1, bank_alpha: 1, watercolor: 1 }, params, maps }],
+            looks: vec![Look { name: "levels\\water".into(), options: Options { global_shape: 1, foam: 3, reflection: 1, refraction: 1, bank_alpha: 1, watercolor: 1, no_dynamic_lights: false }, params, maps }],
             surfaces: vec![Surface { look: 0, page: 3, cluster: 12, vertices: vec![v(0.0), v(1.0), v(2.0)], triangles: vec![[0, 1, 2]] }],
             underwater: vec![Underwater { name: "water_physics00".into(), murkiness: 1.0, fog_color: [0.318, 0.459, 0.659] }, Underwater { name: "water_physics01".into(), murkiness: 0.5, fog_color: [0.345, 0.58, 0.596] }],
             ripples: None,
@@ -646,6 +652,29 @@ mod tests {
         let b = p.to_bytes().unwrap();
         assert_eq!(&b[..4], b"H2WP");
         assert_eq!(Pack::parse(&b).unwrap(), p);
+    }
+
+    /// A look's `no_dynamic_lights` pick is stored and read back; a byte
+    /// past 1 is refused.
+    #[test]
+    fn a_look_s_no_dynamic_lights_round_trips() {
+        let mut p = sample();
+        p.looks[0].options.no_dynamic_lights = true;
+        let b = p.to_bytes().unwrap();
+        assert!(Pack::parse(&b).unwrap().looks[0].options.no_dynamic_lights);
+        assert!(!Pack::parse(&sample().to_bytes().unwrap()).unwrap().looks[0].options.no_dynamic_lights);
+        assert!(Options::from_bytes(&[0, 0, 0, 0, 0, 0, 2, 0]).is_err());
+    }
+
+    /// Refraction 2 (Halo 2's fixed bump offset) is stored and read back;
+    /// 3 is refused.
+    #[test]
+    fn a_fixed_offset_refraction_round_trips() {
+        let mut p = sample();
+        p.looks[0].options.refraction = 2;
+        assert_eq!(Pack::parse(&p.to_bytes().unwrap()).unwrap().looks[0].options.refraction, 2);
+        assert!(Options::from_bytes(&[0, 0, 0, 2, 0, 0, 0, 0]).is_ok());
+        assert!(Options::from_bytes(&[0, 0, 0, 3, 0, 0, 0, 0]).is_err());
     }
 
     /// A surface's bounds span its vertices.

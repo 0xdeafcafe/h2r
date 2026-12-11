@@ -85,7 +85,7 @@ impl Stage for H3TransparentStage {
     }
 }
 
-/// The BSP's Halo 3 water (docs/engine/native-render/water.md,
+/// The BSP's water, Halo 3's or Halo 2's (docs/engine/native-render/water.md,
 /// "Drawing"): the sorted list's first stage, so the water is over the
 /// opaque world and under every transparent the list sorts. It reports
 /// its mirror planes, so under Planar and Full the frame graph draws the
@@ -113,7 +113,15 @@ impl Stage for H3WaterStage {
         Some(native_render::layers_load::TRANSPARENT_LAYER)
     }
 
+    /// The `pass.water` toggle gates this stage like the rest of the water.
+    fn pass(&self) -> Option<native_render::passes::Pass> {
+        Some(native_render::passes::Pass::Water)
+    }
+
     fn water_planes(&self) -> Vec<native_render::world::WaterPlane> {
+        if !native_render::passes::drawn(native_render::passes::Pass::Water) {
+            return Vec::new();
+        }
         self.ready.h3_water.clone().unwrap_or_default()
     }
 
@@ -123,10 +131,20 @@ impl Stage for H3WaterStage {
             logging::warn_once!(target: "native_world", "halo 3 water is not drawn in a multiview pass yet");
             return nothing();
         }
+        if !native_render::passes::drawn(native_render::passes::Pass::Water) {
+            return nothing();
+        }
         let guard = self.ready.gpu();
         let Some(gpu) = guard.as_ref() else { return nothing() };
         let mode = native_render::water::Mode::of(native_render::options::reflections());
-        let Some((draws, commands)) = h3_render::water::draw(gpu, t, view, water_time(), mode, &|_| true) else {
+        // The level's water is one game's: Halo 2's adapter where the load
+        // lifted its water parts, else Halo 3's.
+        let drawn = if self.ready.h2_water_parts.is_empty() {
+            h3_render::water::draw(gpu, t, view, water_time(), mode, &|_| true)
+        } else {
+            crate::native_water_h2::draw(gpu, t, view, water_time(), mode, &|_| true)
+        };
+        let Some((draws, commands)) = drawn else {
             return nothing();
         };
         drop(guard);
