@@ -132,20 +132,36 @@ pub fn nearest_cluster(
 /// lens's frustum: conservative, it fails only when all eight corners lie
 /// outside one plane (behind the eye, past the far distance, or off a side).
 pub fn box_in_view(lens: &super::flood::Lens, b: [f32; 6]) -> bool {
+    // An orthonormal frame from the eye, built here: the lens's own `up`
+    // is the camera's as given, which need not be perpendicular to the
+    // aim (a pitched camera with a world-up vector), and the tangent
+    // window assumes a true frame. Only `right` and `forward` are used as
+    // they come: `right` is `up x behind`, so perpendicular to both.
+    let [right, _, forward] = lens.axes();
+    let behind = forward.map(|c| 0.0 - c);
+    let up = [
+        behind[1] * right[2] - behind[2] * right[1],
+        behind[2] * right[0] - behind[0] * right[2],
+        behind[0] * right[1] - behind[1] * right[0],
+    ];
+    let dot = |a: [f32; 3], v: [f32; 3]| a[0] * v[0] + a[1] * v[1] + a[2] * v[2];
     let corners: Vec<[f32; 3]> = (0..8)
-        .map(|i| lens.to_view([b[i & 1], b[2 + (i >> 1 & 1)], b[4 + (i >> 2 & 1)]]))
+        .map(|i| {
+            let p = [b[i & 1], b[2 + (i >> 1 & 1)], b[4 + (i >> 2 & 1)]];
+            let d = [p[0] - lens.position[0], p[1] - lens.position[1], p[2] - lens.position[2]];
+            // View x, y and depth (along the aim).
+            [dot(d, right), dot(d, up), dot(d, forward)]
+        })
         .collect();
-    // View space looks down -z: a corner's depth is -z, and a side plane
-    // is `x = tangent * depth`.
     let [min_x, max_x, min_y, max_y] = lens.window;
     let far = lens.far;
     let planes: [&dyn Fn(&[f32; 3]) -> f32; 6] = [
-        &|c| c[2],
-        &|c| -c[2] - far,
-        &|c| c[0] + max_x * c[2],
-        &|c| -c[0] - min_x * c[2],
-        &|c| c[1] + max_y * c[2],
-        &|c| -c[1] - min_y * c[2],
+        &|c| -c[2],
+        &|c| c[2] - far,
+        &|c| c[0] - max_x * c[2],
+        &|c| min_x * c[2] - c[0],
+        &|c| c[1] - max_y * c[2],
+        &|c| min_y * c[2] - c[1],
     ];
     !planes.iter().any(|f| corners.iter().all(|c| f(c) > 0.0))
 }

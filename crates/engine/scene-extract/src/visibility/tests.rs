@@ -556,3 +556,23 @@ fn the_nearest_cluster_is_the_box_nearest_the_eye_and_ignores_history() {
     assert_eq!(graph::nearest_cluster(boxes, [4.0, 0.0, 30.0]), Some(0));
     assert_eq!(graph::nearest_cluster([None, None], [0.0; 3]), None);
 }
+
+/// A camera at height 10 pitched by `pitch` radians (positive up), its `up`
+/// the world's, as the flood's cameras carry it.
+fn pitched(pitch: f32) -> RenderCamera {
+    camera_at([0.0, 0.0, 10.0], [pitch.cos(), 0.0, pitch.sin()])
+}
+
+#[test]
+fn a_camera_pitched_down_gathers_the_ground_below_it_and_pitched_up_does_not() {
+    let lens = |pitch: f32| flood::Lens::new(&pitched(pitch)).unwrap();
+    // Ground 20 to 60 ahead, a unit below the floor of the eye's height.
+    let ground = [20.0, 60.0, -5.0, 5.0, -1.0, 0.0];
+    let down = 25f32.to_radians();
+    assert!(graph::box_in_view(&lens(-down), ground));
+    assert!(!graph::box_in_view(&lens(down), ground));
+    // Ground under the camera, seen from a steep look down.
+    assert!(graph::box_in_view(&lens(-60f32.to_radians()), [-2.0, 6.0, -4.0, 4.0, -1.0, 0.0]));
+    // Behind the eye is out, level.
+    assert!(!graph::box_in_view(&lens(0.0), [-60.0, -20.0, -5.0, 5.0, 0.0, 20.0]));
+}
