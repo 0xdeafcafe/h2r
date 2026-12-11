@@ -185,8 +185,8 @@ const METHODS: &[(&str, &str, &str, &str, &str)] = &[
     ),
     (
         m::VARIANTS_OPEN,
-        "Open a game variant on the Game variants page: `new` a game type's key (slayer, oddball, king, juggernaut, ctf, assault, territories) for a variant with its engine's built-in script; `builtin` a built-in variant's index or name, as a copy to edit; `file` a .h2variant path; or `close`. Exactly one. Answers variants.list",
-        r#"{"new?":"string","builtin?":"integer|string","file?":"string","close?":"boolean"}"#,
+        "Open a game variant on the Game variants page: `new` a game type's key (slayer, oddball, king, juggernaut, ctf, assault, territories) for a variant with its engine's built-in script; `builtin` a built-in variant's index or name, as a copy to edit; `file` a .h2variant path; or `close`. Exactly one. With `brief` true the answer keeps each setting's id, title, value and text and leaves out the help and choices (variants.list has them). Answers the open variant and its file",
+        r#"{"new?":"string","builtin?":"integer|string","file?":"string","close?":"boolean","brief?":"boolean"}"#,
         r#"{"open":"object|null","file":"string|null"}"#,
         r#"{"new":"slayer"}"#,
     ),
@@ -399,7 +399,37 @@ fn variants_open(app: &mut App, p: &P) -> Reply {
         VariantsEdit::Close
     };
     app.variants_apply(edit).map_err(refused)?;
-    variants_shown(app)
+    let mut shown = variants_shown(app)?;
+    if p.bool("brief")? {
+        shown["open"] = brief_variant(&shown["open"]);
+    }
+    Ok(shown)
+}
+
+/// An open variant as `variants.open {brief: true}` answers it: the page
+/// titles and each setting's id, title, value and text, without the help
+/// and choices that make the full answer tens of kilobytes.
+pub(crate) fn brief_variant(open: &Value) -> Value {
+    if open.is_null() {
+        return Value::Null;
+    }
+    let pages: Vec<Value> = open["pages"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .map(|page| {
+            let settings: Vec<Value> = page["settings"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .map(|s| json!({"id": s["id"], "title": s["title"], "value": s["value"], "text": s["text"]}))
+                .collect();
+            json!({"title": page["title"], "settings": settings})
+        })
+        .collect();
+    let mut brief = open.clone();
+    brief["pages"] = Value::Array(pages);
+    brief
 }
 
 /// The setting a key names: its id as text, or its title in any case.

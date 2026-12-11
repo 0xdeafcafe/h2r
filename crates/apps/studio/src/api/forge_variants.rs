@@ -124,7 +124,7 @@ const EXPORT: MethodDef = def(
 
 const PALETTE: MethodDef = def(
     m::FORGE_PALETTE,
-    "Browse the Studio Forge palette of placeable tags, blockout pieces and saved prefabs.",
+    "Browse the Studio Forge palette of placeable tags, blockout pieces and saved prefabs. Debris and gib tags are left out. The window's palette opens on weapons; this call with no `category` answers every category",
     r#"{"category?":"weapons|vehicles|scenery|blockout|prefabs","query?":"string"}"#,
     r#"{"rows":"[{name,category,source,group?,path?,asset,parts?,preview?}]","total":"integer","problems":"[string]"}"#,
     r#"{"category":"weapons","query":"rifle"}"#,

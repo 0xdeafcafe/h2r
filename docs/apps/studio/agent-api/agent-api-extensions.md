@@ -623,7 +623,7 @@ refused edit changes nothing, even when the call made several.
 | `skulls.open` | `package` and `path`, or `new` | opens a saved set or starts a new one |
 | `skulls.save` | `package?` | writes `skulls/<slug>.skulls.toml` |
 | `variants.list` | | the Game variants page: `types`, the disc's `builtins`, the saved `files` (`name`, `file`, `type`), and the `open` variant (`name`, `type`, `script` `{label, starter}` for a rules script, `dirty` (edits since it was opened or saved; a new variant is clean), `issues`, and its settings by page with each `id`, `title`, `value` and `choices`) |
-| `variants.open` | one of `new` (a game type's key), `builtin` (index or name; opens a copy), `file`, `close` | opens it on the page and answers `{open, file}`, the opened variant and not the page's lists |
+| `variants.open` | one of `new` (a game type's key), `builtin` (index or name; opens a copy), `file`, `close`; `brief?` | opens it on the page and answers `{open, file}`, the opened variant and not the page's lists. With `brief: true` each setting keeps its id, title, value and text and drops its help and choices (`variants.list` has them): a few KB, not tens |
 | `variants.set` | `name?`, `settings?` `{id or title: number, bool or choice label}` | edits the open variant, every change or none, and answers `{open, file}` |
 | `variants.save` | | writes `<data>/game-variants/<name>.h2variant`; `REFUSED` with none open, no name or a setting the game rejects; answers `{path, name}` |
 | `variants.use` | `playlist` and `entry` (from 0), or `launch`; none of the three uses the entry `variants.target` picked | gives a playlist entry the record, or saves and starts it in Launch |

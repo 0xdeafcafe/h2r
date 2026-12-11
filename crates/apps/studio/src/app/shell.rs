@@ -612,9 +612,12 @@ impl App {
             // Lines that are said and not kept are the batch's, not a
             // document's edits: nothing to ask about on close.
             Doc::Voice => false,
-            Doc::GameSetup => {
-                self.game_setup.skulls.dirty() || self.game_setup.campaign.dirty() || self.game_setup.variants.dirty()
-            }
+            // The tab shows one page, and its mark is that page's.
+            Doc::GameSetup => match self.game_setup.page {
+                super::game_setup::SetupPage::Skulls => self.game_setup.skulls.dirty(),
+                super::game_setup::SetupPage::Campaigns => self.game_setup.campaign.dirty(),
+                super::game_setup::SetupPage::Variants => self.game_setup.variants.dirty(),
+            },
             Doc::Forge => self.forge_variants.open.as_ref().is_some_and(|open| open.dirty()),
             Doc::Map => self.tool_dirty(ToolKind::Scenario) || self.tool_dirty(ToolKind::Textures),
             other => self.tool_dirty(other.holder().expect("a tool document")),

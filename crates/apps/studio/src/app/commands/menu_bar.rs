@@ -208,7 +208,20 @@ pub(crate) fn listing(app: &App) -> Vec<serde_json::Value> {
         "id": ACCOUNT, "menu": "Account", "label": "Account", "shortcut": "",
         "kind": "method", "enabled": true, "methods": ["live.status", "live.sign_in", "live.sign_out"],
     }));
+    // The menus in the order the bar draws them; the items of a menu keep theirs.
+    out.sort_by_key(|row| menu_rank(row["menu"].as_str().unwrap_or("")));
     out
+}
+
+/// The menus as the bar orders them: the window's own, then Content, Engine
+/// and Account. A menu named for two (`View / Game`) sits with the first.
+pub(crate) const MENU_ORDER: &[&str] =
+    &["Studio", "File", "Edit", "View", "Game", "Window", "Help", "Content", "Engine", "Account"];
+
+/// Where a menu sits in [`MENU_ORDER`]; one the bar does not name goes last.
+pub(crate) fn menu_rank(menu: &str) -> usize {
+    let first = menu.split(" / ").next().unwrap_or(menu);
+    MENU_ORDER.iter().position(|m| *m == first).unwrap_or(MENU_ORDER.len())
 }
 
 /// A menu item's id, from what an agent wrote: the id, or its label in
@@ -434,6 +447,17 @@ mod tests {
         let games = rows.iter().find(|r| r.id == "menu:games").unwrap();
         assert!(matches!(games.target, BarTarget::Action(_)));
         assert_eq!(off_reason(&app, "games"), None);
+    }
+
+    /// `shell.menus` lists the menus in the bar's order.
+    #[test]
+    fn the_listing_follows_the_bars_menu_order() {
+        let rows = listing(&App::new());
+        let ranks: Vec<usize> = rows.iter().map(|r| menu_rank(r["menu"].as_str().unwrap_or(""))).collect();
+        assert!(ranks.windows(2).all(|w| w[0] <= w[1]), "{ranks:?}");
+        assert_eq!(menu_rank("File"), 1);
+        assert_eq!(menu_rank("View / Game"), menu_rank("View"));
+        assert!(menu_rank("Account") > menu_rank("Help"));
     }
 
     #[test]

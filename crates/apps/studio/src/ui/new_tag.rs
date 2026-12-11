@@ -8,6 +8,7 @@ use crate::app::{Action, App, kinds};
 use super::controls;
 
 pub(super) const POPUP: &str = "New tag###create-tag";
+const GROUP_POPUP: &str = "Tag type###create-tag-type";
 
 pub(super) fn open(app: &mut App, scope: NewTagScope) {
     let (group, prefix) = match &scope {
@@ -19,6 +20,7 @@ pub(super) fn open(app: &mut App, scope: NewTagScope) {
         scope,
         group: map::FourCC(*group),
         path: prefix.to_owned(),
+        query: String::new(),
     });
 }
 
@@ -50,13 +52,36 @@ pub(super) fn modal(ui: &Ui, app: &mut App, actions: &mut Vec<Action>) {
         ui.text_disabled("Choose a package after Create");
     }
     let width = (ui.main_viewport().work_size()[0] * 0.8).min(360.0);
-    if let Some(_groups) = theme::combo(ui, "##create-tag-group", &group_label(draft.group), width) {
+    // The tag types are many: a button that opens a searchable list.
+    if controls::picker(ui, &group_label(draft.group), "create-tag-group") {
+        draft.query.clear();
+        ui.open_popup(GROUP_POPUP);
+    }
+    ui.set_item_tooltip("The kind of tag to create");
+    if let Some(_list) = ui.begin_modal_popup_config(GROUP_POPUP).flags(WindowFlags::ALWAYS_AUTO_RESIZE).begin() {
+        theme::search(ui, "create-tag-group-search", "Search the tag types", &mut draft.query, width);
+        let words: Vec<String> = draft.query.split_whitespace().map(str::to_lowercase).collect();
         let mut groups: Vec<_> = draft.scope.groups().map(|g| (group_label(g), g)).collect();
         groups.sort_by(|a, b| a.0.cmp(&b.0));
-        for (label, group) in groups {
-            if ui.selectable_config(label).selected(group == draft.group).build() {
-                draft.group = group;
+        groups.retain(|(label, _)| words.iter().all(|w| label.to_lowercase().contains(w.as_str())));
+        let mut picked = false;
+        let row_height = ui.text_line_height_with_spacing();
+        theme::bounded_list(ui, "##create-tag-groups", width, row_height, groups.len(), 12, || {
+            for (label, group) in &groups {
+                if ui.selectable_config(format!("{label}##g-{}", kinds::group_id(*group))).selected(*group == draft.group).build() {
+                    draft.group = *group;
+                    picked = true;
+                }
             }
+        });
+        if groups.is_empty() {
+            ui.text_disabled("Nothing matches");
+        }
+        if picked {
+            ui.close_current_popup();
+        }
+        if controls::action(ui, "Cancel", "create-tag-group-cancel") || ui.is_key_pressed(Key::Escape) {
+            ui.close_current_popup();
         }
     }
     if opening {
@@ -68,9 +93,10 @@ pub(super) fn modal(ui: &Ui, app: &mut App, actions: &mut Vec<Action>) {
         .enter_returns_true(true)
         .build();
     let path = new_tag_path(&draft.path);
-    let create = controls::action_off(ui, "Create", "create-tag-submit", path.as_ref().err().map(String::as_str));
-    ui.same_line();
+    // Cancel on the left, the primary on the right.
     let cancel = controls::action(ui, "Cancel", "create-tag-cancel") || ui.is_key_pressed(Key::Escape);
+    ui.same_line();
+    let create = controls::primary_action_off(ui, "Create", "create-tag-submit", path.as_ref().err().map(String::as_str));
     if cancel {
         ui.close_current_popup();
         app.edits.new_tag = None;

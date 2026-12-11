@@ -329,6 +329,7 @@ fn shell_state_lists_each_panel_of_the_scope_with_its_state() {
     let mut app = app(&t);
     let got = call(&mut api, &mut app, m::SHELL_STATE, Value::Null);
     assert_eq!(got["scope"], "level");
+    assert_eq!(got["tool"], crate::api::tool_name(app.tool), "the tool the window shows");
     assert_eq!(panel(&got, "outliner")["state"], "ready");
     assert_eq!(panel(&got, "viewport")["state"], "ready");
     let game = panel(&got, "game");
@@ -561,6 +562,19 @@ fn game_setup_tabs_have_one_id_and_calls_take_doc_or_tab() {
     let by_tab = call(&mut api, &mut app, m::SHELL_FOCUS, json!({"tab": "map"}));
     let by_doc = call(&mut api, &mut app, m::SHELL_FOCUS, json!({"doc": "map"}));
     assert_eq!(by_tab["front"], by_doc["front"]);
+}
+
+/// The Game setup tab's unsaved mark is the page shown's, not any page's.
+#[test]
+fn game_setup_tab_mark_follows_the_page_shown() {
+    use crate::app::game_setup::{SetupPage, skulls::SkullsEdit};
+    let t = Temp::new("shell-setup-mark");
+    let mut app = app(&t);
+    app.game_setup.page = SetupPage::Skulls;
+    app.game_setup.skulls.apply(SkullsEdit::Name("Changed".into())).unwrap();
+    assert!(app.doc_dirty(Doc::GameSetup));
+    app.game_setup.page = SetupPage::Variants;
+    assert!(!app.doc_dirty(Doc::GameSetup), "the variants page has no edits");
 }
 
 /// `shell.panel {panel: "outliner"}` chooses the open scenario's Outliner

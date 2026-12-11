@@ -122,8 +122,7 @@ pub fn window(ui: &Ui, app: &mut App, st: &mut Pictures, gpu: &mut Gpu<'_>) {
     }
     app.imagegen.poll();
     body(ui, app, st, gpu);
-    ui.separator();
-    if controls::ghost(ui, "Close", "new-asset-close") || ui.is_key_pressed(Key::Escape) {
+    if ui.is_key_pressed(Key::Escape) {
         ui.close_current_popup();
         app.new_asset.form.open = false;
     }
@@ -174,6 +173,12 @@ fn body(ui: &Ui, app: &mut App, st: &mut Pictures, gpu: &mut Gpu<'_>) {
     let off = off.or_else(|| {
         app.new_asset.form.prompt.trim().is_empty().then_some("Say what the picture shows")
     });
+    // Cancel on the left, the primary on the right.
+    if controls::action(ui, "Cancel", "new-asset-close") {
+        ui.close_current_popup();
+        app.new_asset.form.open = false;
+    }
+    ui.same_line();
     if controls::primary_action_off(ui, "Make picture", "new-asset-go", off) {
         make(app);
     }

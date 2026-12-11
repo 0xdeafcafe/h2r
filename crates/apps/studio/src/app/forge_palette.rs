@@ -8,6 +8,18 @@ use super::forge_variants::ITEMS_KIND;
 pub const CATEGORIES: [&str; 7] =
     ["weapons", "vehicles", "scenery", "blockout", "prefabs", "spawns", "goals"];
 
+/// The category the palette opens on: weapons are what a map variant
+/// places most, and the category is short enough to read at a glance.
+pub const DEFAULT_CATEGORY: &str = "weapons";
+
+/// A debris or gib tag: the pieces a model breaks into, never placed by
+/// hand, so the palette leaves them out.
+pub fn is_debris(path: &str) -> bool {
+    path.to_ascii_lowercase()
+        .split('\\')
+        .any(|part| matches!(part, "debris" | "gib" | "gibs") || part.starts_with("debris_") || part.contains("_gib"))
+}
+
 pub fn piece_def(name: &str) -> Result<forge_shapes::PieceDef, String> {
     let parsed = forge_shapes::ParsedName::parse(name).map_err(|e| e.to_string())?;
     let def = forge_shapes::PieceDef::dev(parsed.shape, parsed.size, parsed.param);
@@ -46,6 +58,9 @@ impl App {
         )?;
         let mut rows = Vec::new();
         for item in items["rows"].as_array().into_iter().flatten() {
+            if item["path"].as_str().is_some_and(is_debris) {
+                continue;
+            }
             let source = &item["forge"]["source"];
             let category = match (source.as_str(), item["group"].as_str()) {
                 (Some("blockout"), _) => "blockout",
@@ -102,5 +117,23 @@ impl App {
             query.split_whitespace().all(|word| hay.contains(word))
         });
         Ok(json!({"total": rows.len(), "rows": rows, "problems": problems}))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn debris_and_gib_tags_are_not_in_the_palette() {
+        assert!(is_debris("objects\\weapons\\rifle\\debris\\barrel"));
+        assert!(is_debris("scenery\\crate\\gibs\\chunk"));
+        assert!(is_debris("objects\\characters\\grunt\\grunt_gib"));
+        assert!(!is_debris("objects\\weapons\\rifle\\battle_rifle"));
+    }
+
+    #[test]
+    fn the_palette_opens_on_a_category_it_has() {
+        assert!(CATEGORIES.contains(&DEFAULT_CATEGORY));
     }
 }
