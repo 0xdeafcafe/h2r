@@ -220,6 +220,7 @@ fn get(app: &mut App, p: &P) -> Reply {
             "piece": count(Form::Piece),
             "clip": count(Form::Clip),
             "cut": count(Form::Cut),
+            "water": count(Form::Water),
         },
     }))
 }

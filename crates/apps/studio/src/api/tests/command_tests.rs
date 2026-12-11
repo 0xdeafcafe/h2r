@@ -61,7 +61,7 @@ fn listed_navigation_is_bound_to_its_destination_and_mode() {
     request.as_object_mut().unwrap().remove("params");
     let result = call(&mut api, &mut app, m::COMMAND_RUN, request.clone());
     assert_eq!(result["result"]["panel"], "outliner");
-    assert_eq!(app.command_panel.as_deref(), Some("outliner"));
+    assert_eq!(app.level_tab(), Some(crate::app::level_tab::LevelTab::Outliner));
     request["query"] = json!(">scene outliner");
     assert_eq!(
         code_of(api.call(&mut app, m::COMMAND_RUN, request)),

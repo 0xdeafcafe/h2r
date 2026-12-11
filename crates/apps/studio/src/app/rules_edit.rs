@@ -278,6 +278,7 @@ pub fn find_starter(name: &str) -> Option<(String, &'static str)> {
 
 /// A script the editor can name by its hash: a starter, compiled once.
 struct Known {
+    label: String,
     ir: rules::Ir,
 }
 
@@ -286,9 +287,16 @@ fn known() -> &'static [Known] {
     KNOWN.get_or_init(|| {
         starters()
             .into_iter()
-            .filter_map(|(_, src)| rules::compile(src).ok().map(|ir| Known { ir }))
+            .filter_map(|(label, src)| rules::compile(src).ok().map(|ir| Known { label, ir }))
             .collect()
     })
+}
+
+/// The label of the starter a script reference names (`Slayer (built in)`),
+/// when this editor has that script: the label [`find_starter`] and
+/// `rules.open {starter}` take.
+pub fn starter_of(prefix: [u8; 8]) -> Option<String> {
+    known().iter().find(|k| k.ir.id().0[..8] == prefix).map(|k| k.label.clone())
 }
 
 /// The first 8 bytes of a script's hash as lowercase hex.

@@ -926,40 +926,105 @@ fn function(export: &str, import: &str, scale_by: &str, data: Vec<u8>) -> Functi
     }
 }
 
-/// A Halo 2 linear function and the same bytes as Halo 3 stores them: the
-/// range and every word of the sets big-endian.
+/// A Halo 3 mapping function as the retail disc stores it (a one-piece
+/// multi-spline: slope 1.25, intercept 2.25 over any input; the header's
+/// range 2 to 5, flags `0x34`) and the Halo 2 linear function it converts to.
 fn linear_pair() -> (Vec<u8>, Vec<u8>) {
     use tags::effects::function::{Function, FunctionType, HEADER_LEN};
+    let be = |x: u32| x.to_be_bytes();
+    let mut h3 = vec![8, 0x34, 0, 0];
+    h3.extend(be(2.0f32.to_bits()));
+    h3.extend(be(5.0f32.to_bits()));
+    h3.extend([0u8; 0x10]);
+    h3.extend(be(20));
+    h3.extend(be(1));
+    h3.extend([4, 0, 0, 0xcd]);
+    h3.extend(be(0x7f7f_ffff));
+    h3.extend(be(1.25f32.to_bits()));
+    h3.extend(be(2.25f32.to_bits()));
     let len = FunctionType::Linear.blob_len().unwrap();
     let mut payload = vec![0u8; len - HEADER_LEN];
-    for (i, w) in payload.chunks_mut(4).enumerate() {
-        w.copy_from_slice(&(i as f32 + 0.25).to_le_bytes());
+    for set in 0..2 {
+        payload[4 * (6 * set + 4)..][..4].copy_from_slice(&1.25f32.to_le_bytes());
+        payload[4 * (6 * set + 5)..][..4].copy_from_slice(&2.25f32.to_le_bytes());
     }
-    let h2 = Function {
-        kind: FunctionType::Linear,
-        flags: 0,
-        sub_types: [0, 0],
-        range: [2.0, 5.0],
-        unknown_0c: [0; 8],
-        payload,
-    }
-    .to_bytes();
-    let mut h3 = h2.clone();
-    for w in (4..0xc).step_by(4).chain((HEADER_LEN..h3.len()).step_by(4)) {
-        h3[w..w + 4].reverse();
-    }
+    let h2 = Function { kind: FunctionType::Linear, flags: 0x34, sub_types: [0, 0], range: [2.0, 5.0], unknown_0c: [0; 8], payload }.to_bytes();
     (h2, h3)
 }
 
+/// Halo 3's mapping function layout (a `0x20` header, the bytes that follow
+/// at `+0x1c`, then a set of per-type data) as Halo 2's blob: the retail
+/// player responses' transition, constant and one-piece multi-spline.
 #[test]
-fn halo_3_mapping_bytes_swap_to_a_halo_2_blob() {
+fn halo_3_mapping_bytes_convert_to_a_halo_2_blob() {
+    use tags::effects::function::{Function, FunctionType, Set};
     let (h2, h3) = linear_pair();
-    assert_ne!(h2, h3);
     assert_eq!(vehicle_functions::blob(&h3), Some(h2));
     assert_eq!(vehicle_functions::blob(&[1, 2, 3]), None, "shorter than a header");
-    assert_eq!(vehicle_functions::blob(&h3[..h3.len() - 4]), None, "a length its type does not have");
+    assert_eq!(vehicle_functions::blob(&h3[..h3.len() - 4]), None, "a length its header does not state");
+    let be = |x: f32| x.to_bits().to_be_bytes();
+    let head = |kind: u8, flags: u8, rest: u32| {
+        let mut v = vec![kind, flags, 0, 0];
+        v.extend(be(0.8));
+        v.extend(be(0.8));
+        v.extend([0u8; 8]);
+        v.extend(be(0.49));
+        v.extend(be(0.5));
+        v.extend(rest.to_be_bytes());
+        v
+    };
+    // strike_melee's vibration: a transition from 0.8 to 0.4 by shape 1.
+    let mut transition = head(2, 0x34, 12);
+    transition.extend([1, 0xcd, 0xcd, 0xcd]);
+    transition.extend(be(0.8));
+    transition.extend(be(0.4));
+    let f = Function::parse(&vehicle_functions::blob(&transition).unwrap()).unwrap();
+    assert_eq!((f.kind, f.flags, f.sub_types[0], f.range), (FunctionType::Transition, 0x34, 1, [0.8, 0.8]));
+    assert_eq!(f.set_values(0), Some(Set::Transition { from: 0.8, to: 0.4 }));
+    // A periodic wave: the wave byte, then frequency, phase, minimum, maximum.
+    let mut periodic = head(3, 0x34, 20);
+    periodic.extend([2, 0xcd, 0xcd, 0xcd]);
+    for x in [2.0, 0.25, 0.1, 0.9] {
+        periodic.extend(be(x));
+    }
+    let f = Function::parse(&vehicle_functions::blob(&periodic).unwrap()).unwrap();
+    assert_eq!((f.kind, f.sub_types[0]), (FunctionType::Periodic, 2));
+    assert_eq!(f.set_values(0), Some(Set::Periodic { frequency: 2.0, phase: 0.25, minimum: 0.1, maximum: 0.9 }));
+    // A constant holds its value in the header's range, mapped onto it: the
+    // raw-output nibble would read the function's own 0.
+    let f = Function::parse(&vehicle_functions::blob(&head(1, 0x34, 0)).unwrap()).unwrap();
+    assert_eq!((f.kind, f.flags, f.range), (FunctionType::Constant, 0x04, [0.8, 0.8]));
+    // A ranged transition has its second set after the first.
+    let mut ranged = head(2, 0x35, 24);
+    for (shape, from, to) in [(1u8, 0.0, 1.0), (3, 0.5, 0.75)] {
+        ranged.extend([shape, 0xcd, 0xcd, 0xcd]);
+        ranged.extend(be(from));
+        ranged.extend(be(to));
+    }
+    let f = Function::parse(&vehicle_functions::blob(&ranged).unwrap()).unwrap();
+    assert_eq!(f.sub_types, [1, 3]);
+    assert_eq!((f.set_values(0), f.set_values(1)), (Some(Set::Transition { from: 0.0, to: 1.0 }), Some(Set::Transition { from: 0.5, to: 0.75 })));
+    // A shape Halo 2's table lacks, a kind this does not read and a
+    // multi-spline of several pieces are not converted.
+    let mut shape = head(2, 0x34, 12);
+    shape.extend([9, 0xcd, 0xcd, 0xcd]);
+    shape.extend(be(0.0));
+    shape.extend(be(1.0));
+    assert_eq!(vehicle_functions::blob(&shape), None);
+    assert_eq!(vehicle_functions::blob(&head(7, 0x34, 0)), None);
+    let mut pieces = head(8, 0x34, 36);
+    pieces.extend(2u32.to_be_bytes());
+    pieces.extend([4, 0, 0, 0xcd]);
+    pieces.extend(be(0.5));
+    pieces.extend(be(1.0));
+    pieces.extend(be(0.0));
+    pieces.extend([4, 0, 0, 0xcd]);
+    pieces.extend(0x7f7f_ffffu32.to_be_bytes());
+    pieces.extend(be(0.0));
+    pieces.extend(be(0.5));
+    assert_eq!(vehicle_functions::blob(&pieces), None);
     let identity = vehicle_functions::identity();
-    assert!(tags::effects::function::Function::parse(&identity).is_ok());
+    assert!(Function::parse(&identity).is_ok());
 }
 
 #[test]

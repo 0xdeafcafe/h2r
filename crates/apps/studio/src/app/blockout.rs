@@ -28,7 +28,7 @@ use serde_json::{Value, json};
 use super::App;
 
 /// What a tool of the strip makes: its name, shape, size in units and param.
-const KINDS: [(&str, Shape, [u16; 3], u16); 11] = [
+const KINDS: [(&str, Shape, [u16; 3], u16); 12] = [
     ("box", Shape::Block, [128, 128, 128], 0),
     ("floor", Shape::FloorPlate, [512, 512, 16], 0),
     ("wall", Shape::Wall, [512, 32, 256], 0),
@@ -40,6 +40,8 @@ const KINDS: [(&str, Shape, [u16; 3], u16); 11] = [
     ("pillar", Shape::Cylinder, [128, 128, 256], 12),
     ("arch", Shape::Arch, [256, 64, 256], 8),
     ("rock", Shape::Boulder, [200, 200, 150], 1),
+    // Water: the surface is the top of the bounds (`Form::Water`).
+    ("water", Shape::Block, [512, 512, 8], 0),
 ];
 
 /// A new box's height until another is used, units.
@@ -567,15 +569,16 @@ pub fn add(doc: &Document, s: Spec) -> Result<(Document, String), String> {
         Some(id) => id,
         None => new_id(doc, s.kind.as_deref().unwrap_or(shape.name())),
     };
+    let kind = s.kind;
     let brush = Brush {
         id: id.clone(),
-        kind: s.kind,
+        kind: kind.clone(),
         shape,
         size,
         param,
         at: s.at,
         yaw: s.yaw,
-        form: s.form,
+        form: water_form(kind.as_deref(), s.form),
         faces: s.faces,
         group: s.group,
     };
@@ -583,6 +586,12 @@ pub fn add(doc: &Document, s: Spec) -> Result<(Document, String), String> {
     next.brushes.push(brush);
     next.check().map_err(|e| e.to_string())?;
     Ok((next, id))
+}
+
+/// The form a new brush of `kind` takes: the `water` kind is water unless a
+/// form was asked for.
+pub fn water_form(kind: Option<&str>, asked: Form) -> Form {
+    if kind == Some("water") && asked == Form::Structure { Form::Water } else { asked }
 }
 
 /// `doc` with brush `id` changed, and the brush as it is now.
@@ -868,6 +877,18 @@ impl App {
         Ok(())
     }
 
+    /// [`Self::blockout_set_mode`] for the window: a map that cannot be
+    /// blocked out says so in the status line, in editor words.
+    pub fn blockout_toggle(&mut self, on: bool) -> bool {
+        match self.blockout_set_mode(on, None) {
+            Ok(()) => true,
+            Err(_) => {
+                self.info(BLOCKOUT_NEEDS_MAP);
+                false
+            }
+        }
+    }
+
     /// One edit of the open document, one undo step: `f` makes the next
     /// document, the step's name and what the caller wants back.
     pub fn blockout_edit<T>(
@@ -1090,3 +1111,6 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
     }
 }
+
+/// The status line when Block-out has no sketch to work on.
+pub const BLOCKOUT_NEEDS_MAP: &str = "Block-out works on a map made with New map: open or make one first";

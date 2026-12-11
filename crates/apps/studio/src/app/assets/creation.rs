@@ -56,6 +56,8 @@ pub(crate) struct NewTagDraft {
     pub scope: NewTagScope,
     pub group: map::FourCC,
     pub path: String,
+    /// The search of the tag type picker.
+    pub query: String,
 }
 
 /// Data tags that can start as a schema-backed draft. Structural tags and

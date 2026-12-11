@@ -87,7 +87,7 @@ impl LeafSystem {
     /// The loss: why the system is not written, and what it held.
     pub fn loss(&self) -> String {
         format!(
-            "leaf system not converted: Halo 2's nearest, a weat weather system, is a view-sized plate sheet set per cluster by a weather palette the import leaves empty, with no per-leaf wind, flutter or collision; the leaves are not drawn [{} leaf types, sprites {}, marker {}, {:.2} to {:.2} leaves/s, lifetime {:.1}s, wind {:.2} to {:.2} x {:.2}, emission radius {:.1}, movement radius {:.1}, flags {}]",
+            "leaf system not converted: Halo 2's nearest, a weat weather system, is a view-sized plate sheet set per cluster by a weather palette the import leaves empty, with no per-leaf wind, flutter or collision; the leaves are not drawn (by design: Halo 2 has no leaf system) [{} leaf types, sprites {}, marker {}, {:.2} to {:.2} leaves/s, lifetime {:.1}s, wind {:.2} to {:.2} x {:.2}, emission radius {:.1}, movement radius {:.1}, flags {}]",
             self.leaf_types,
             shown(&self.bitmap),
             shown(&self.marker),
@@ -120,7 +120,7 @@ impl Muffin {
     /// The loss: why the muffins are not written, and what the tag held.
     pub fn loss(&self) -> String {
         format!(
-            "muffins not converted: Halo 2 has no model attachment that grows from a marker, springs or dies on a timer, so the model draws without them [{} muffin types on {} markers, {} jiggle, {} with a death effect, model {}]",
+            "muffins not converted: Halo 2 has no model attachment that grows from a marker, springs or dies on a timer, so the model draws without them (by design: Halo 2 has no muffin) [{} muffin types on {} markers, {} jiggle, {} with a death effect, model {}]",
             self.types,
             self.markers,
             self.jiggling,

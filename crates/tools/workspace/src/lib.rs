@@ -120,6 +120,7 @@ pub mod vr_tuning;
 pub mod sky_light;
 pub mod material_look;
 pub mod lightmap;
+pub mod water;
 pub mod project;
 pub mod project_build;
 mod recipe;
@@ -180,6 +181,8 @@ mod sandbox_health_tests;
 mod sandbox_tests;
 #[cfg(test)]
 mod sandbox_weapon_hud_tests;
+#[cfg(test)]
+mod sandbox_vehicle_prompts_tests;
 #[cfg(test)]
 mod sandbox_unit_hud_tests;
 #[cfg(test)]

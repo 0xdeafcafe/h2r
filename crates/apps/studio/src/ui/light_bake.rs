@@ -3,10 +3,14 @@
 //! or all, at a tier), its progress and last result, and
 //! the map's lightmap recipe with a "rebake needed" mark. The state is the
 //! app's (`app::light_bake`), shared with the `lighting.*` methods.
+use std::cell::RefCell;
+use std::time::{Duration, Instant};
+
 use dear_imgui_rs::Ui;
 
 use super::controls;
-use crate::app::App;
+use crate::app::lightmap_status::{self, BspDisk};
+use crate::app::{Action, App};
 use crate::app::light_bake::{BakeAsk, BakeStatus, Bsps, Reload, TIERS};
 use crate::app::light_recipe::{RecipeEdit, SHADE_DENSITIES};
 use crate::theme;
@@ -17,17 +21,42 @@ const TIER_LABELS: [&str; 3] = ["Draft", "Standard", "Final"];
 /// with no map.
 pub fn draw(ui: &Ui, app: &mut App) {
     let Some(map) = app.light_bake_map(None) else { return };
-    theme::group_header(ui, "Bake");
     let status = app.light_bake.last().map(|r| r.job).and_then(|job| app.light_bake_status(job).ok());
     bake_row(ui, app, &map, status.as_ref());
+    confirm_dialog(ui, app);
     if let Some(s) = &status {
         result(ui, app, s);
     }
     if let Some(note) = &app.light_bake.note {
-        controls::readout(ui, note, Some(theme::WARN));
+        controls::note(ui, note, Some(theme::WARN));
     }
+    lightmaps(ui, app);
     theme::group_header(ui, "Recipe");
     recipe(ui, app, &map);
+}
+
+/// The map's lightmaps on disk, read again at most every 2 s.
+pub(super) fn disk_of(app: &App, map: &str) -> Vec<BspDisk> {
+    thread_local! {
+        static DISK: RefCell<Option<(Instant, String, Vec<BspDisk>)>> = const { RefCell::new(None) };
+    }
+    DISK.with(|d| {
+        let mut d = d.borrow_mut();
+        let fresh = d.as_ref().is_some_and(|(at, m, _)| m == map && at.elapsed() < Duration::from_secs(2));
+        if !fresh {
+            *d = Some((Instant::now(), map.to_owned(), lightmap_status::read_disk(&app.data_root(), map)));
+        }
+        d.as_ref().map(|(_, _, v)| v.clone()).unwrap_or_default()
+    })
+}
+
+/// The way to the Lightmaps window, which holds the shading views and each
+/// BSP's lightmap (docs/apps/studio/light-lens.md, "Lightmaps").
+fn lightmaps(ui: &Ui, app: &mut App) {
+    if controls::picker(ui, "Lightmaps", "light-bake-lightmaps") {
+        app.perform(Action::OpenLightmaps, false).ok();
+    }
+    ui.set_item_tooltip("Each BSP's lightmap, how the World shades, and Bake");
 }
 
 /// BSP or all, the tier, and Bake (Cancel while one runs).
@@ -61,7 +90,8 @@ fn bake_row(ui: &Ui, app: &mut App, map: &str, status: Option<&BakeStatus>) {
             memory: None,
             resume: false,
         };
-        app.light_bake.note = app.light_bake_start(ask).err();
+        // A long bake: ask first (the dialog below; `lighting.bake {confirm}`).
+        app.light_bake.confirm = Some(ask);
     }
     if off.is_none() {
         ui.set_item_tooltip(
@@ -69,7 +99,7 @@ fn bake_row(ui: &Ui, app: &mut App, map: &str, status: Option<&BakeStatus>) {
         );
     }
     if let Some(s) = status.filter(|s| !s.done) {
-        controls::readout(ui, &s.progress(), Some(theme::DIM));
+        controls::note(ui, &s.progress(), Some(theme::DIM));
         ui.same_line();
         if controls::ghost(ui, "Cancel", "light-bake-cancel") {
             app.light_bake.note = app.light_bake_cancel(s.job).err();
@@ -79,6 +109,41 @@ fn bake_row(ui: &Ui, app: &mut App, map: &str, status: Option<&BakeStatus>) {
         app.light_bake.dialog.open = true;
     }
     ui.set_item_tooltip("Bake several maps, one after another, with a tier and a memory profile");
+}
+
+const CONFIRM_POPUP: &str = "Bake lightmaps###light-bake-confirm";
+
+/// The Bake confirm: what will bake, Bake and Not now. It is up while
+/// `light_bake.confirm` holds an ask, so `lighting.bake {ask, confirm}`
+/// open, settle and close the same dialog.
+fn confirm_dialog(ui: &Ui, app: &mut App) {
+    let Some(ask) = app.light_bake.confirm.clone() else {
+        if ui.is_popup_open(CONFIRM_POPUP) {
+            // Settled by the agent method: the dialog ends with its ask.
+            let mut want = false;
+            controls::dialog(ui, CONFIRM_POPUP, &mut want, [380.0, 110.0], [520.0, 260.0], || true);
+        }
+        return;
+    };
+    let mut want = true;
+    controls::next_popup_centred(ui);
+    controls::dialog(ui, CONFIRM_POPUP, &mut want, [380.0, 110.0], [520.0, 260.0], || {
+        ui.text_wrapped(ask.question());
+        ui.spacing();
+        let mut done = false;
+        if controls::primary_action_off(ui, "Bake", "light-bake-confirm-go", None) {
+            let _ = app.light_bake_confirm(true);
+            done = true;
+        }
+        ui.same_line();
+        if controls::ghost(ui, "Not now", "light-bake-confirm-no") {
+            done = true;
+        }
+        done
+    });
+    if !want {
+        app.light_bake.confirm = None;
+    }
 }
 
 /// The status line of a bake that worked: `Baked in N s · live in the game`
@@ -96,7 +161,7 @@ pub fn success_line(map: &str, seconds: f64, app: &App) -> String {
 fn result(ui: &Ui, app: &App, s: &BakeStatus) {
     if !s.done {
         for b in s.bsps.iter().filter(|b| b.state != "running") {
-            controls::readout(ui, &b.line(), None);
+            controls::note(ui, &b.line(), None);
         }
         return;
     }
@@ -107,13 +172,13 @@ fn result(ui: &Ui, app: &App, s: &BakeStatus) {
         (_, Some(e)) => (format!("Failed: {e}"), theme::ERROR),
         _ => ("Failed (see the console)".to_owned(), theme::ERROR),
     };
-    controls::readout(ui, &head, Some(colour));
+    controls::note(ui, &head, Some(colour));
     if let Reload::Refused(why) = &app.light_bake.reload {
-        controls::readout(ui, &format!("Not live in the game: {why}"), Some(theme::WARN));
+        controls::note(ui, &format!("Not live in the game: {why}"), Some(theme::WARN));
     }
     for b in &s.bsps {
         let colour = (b.state == "failed").then_some(theme::ERROR);
-        controls::readout(ui, &b.line(), colour);
+        controls::note(ui, &b.line(), colour);
         if let Some(phases) = &b.phases {
             ui.set_item_tooltip(format!("memory {}: {phases}", b.memory.as_deref().unwrap_or("?")));
         }
@@ -134,7 +199,7 @@ fn recipe(ui: &Ui, app: &mut App, map: &str) {
     let next = match &mut held {
         Some(Ok(edit)) => recipe_fields(ui, app, edit),
         Some(Err(why)) => {
-            controls::readout(ui, why, Some(theme::ERROR));
+            controls::note(ui, why, Some(theme::ERROR));
             controls::ghost(ui, "Read again", "light-recipe-reread").then(|| app.light_recipe_read(map))
         }
         None => None,
@@ -148,10 +213,10 @@ fn recipe(ui: &Ui, app: &mut App, map: &str) {
 /// The fields; a save's outcome to hold in the editor's place.
 fn recipe_fields(ui: &Ui, app: &mut App, edit: &mut RecipeEdit) -> Option<Result<RecipeEdit, String>> {
     let file = edit.file.path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
-    controls::readout(ui, &format!("{}: {file}", edit.file.package), Some(theme::DIM));
+    controls::note(ui, &format!("{}: {file}", edit.file.package), Some(theme::DIM));
     ui.set_item_tooltip(&edit.file.path.display().to_string());
     if edit.file.shared {
-        controls::readout(ui, "Shared: its item takes other maps, and a save changes their recipe too", Some(theme::WARN));
+        controls::note(ui, "Shared: its item takes other maps, and a save changes their recipe too", Some(theme::WARN));
     }
     let v = &mut edit.values;
     slider(ui, "Sun radius (deg)", "light-recipe-sun", &mut v.sun_radius_deg, 0.05, 10.0);
@@ -169,9 +234,9 @@ fn recipe_fields(ui: &Ui, app: &mut App, edit: &mut RecipeEdit) -> Option<Result
 
     let dirty = edit.dirty();
     if dirty {
-        controls::readout(ui, "Edited, not saved: a rebake is needed once saved", Some(theme::WARN));
+        controls::note(ui, "Edited, not saved: a rebake is needed once saved", Some(theme::WARN));
     } else if app.light_bake.rebake_needed {
-        controls::readout(ui, "Rebake needed: the bundles are of the old recipe", Some(theme::WARN));
+        controls::note(ui, "Rebake needed: the bundles are of the old recipe", Some(theme::WARN));
     }
     let off = (!dirty).then_some("No field changed");
     let mut out = None;
@@ -191,7 +256,10 @@ fn recipe_fields(ui: &Ui, app: &mut App, edit: &mut RecipeEdit) -> Option<Result
     out
 }
 
+/// A recipe value as the tool's one bar, dragged along its fill.
 fn slider(ui: &Ui, label: &str, id: &str, v: &mut f32, min: f32, max: f32) {
-    ui.set_next_item_width(180.0);
-    let _ = ui.slider_f32(&format!("{label}###{id}"), v, min, max.max(*v));
+    let hi = max.max(*v);
+    let width = ui.content_region_avail()[0].clamp(120.0, 220.0);
+    let bar = theme::ValueBar { label, lo: min, hi, decimals: super::light::decimals(f64::from(min), f64::from(hi)), unit: "" };
+    let _ = controls::value_bar(ui, id, v, width, bar);
 }

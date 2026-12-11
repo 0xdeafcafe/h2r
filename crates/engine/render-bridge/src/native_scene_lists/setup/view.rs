@@ -291,7 +291,7 @@ fn object_record(m: &dyn GuestMemory, objects: Pool, handle: u32, pass: &PassOf<
         extra_resident: extra_resident(m, body),
         pass,
         light: source_light(m, class),
-        functions: weapon_functions(m, handle),
+        functions: object_functions(m, handle),
     })
 }
 
@@ -803,6 +803,21 @@ mod tests {
         // The block map does not read here: the row's residency is unknown.
         assert_eq!((row.identity, row.resident), (Some(0xabcd), None));
     }
+
+    /// Every object gives its body's and shield's vitality for Halo 3
+    /// materials, clamped to 0 to 1 (a NaN is 0), and no weapon values.
+    #[test]
+    fn an_objects_vitalities_are_its_body_values_clamped() {
+        use frame_scene::object::{BODY_VITALITY, HEAT, SHIELD_VITALITY};
+        let mut m = guest();
+        m.put_f32(0x12000 + 0xec, 0.25).put_f32(0x12000 + 0xf0, 3.0);
+        let f = object_functions(&m, ROOT);
+        assert_eq!((f.get(BODY_VITALITY), f.get(SHIELD_VITALITY)), (Some(0.25), Some(1.0)));
+        assert_eq!(f.get(HEAT), None, "not a weapon");
+        m.put_f32(0x12000 + 0xec, f32::NAN).put_f32(0x12000 + 0xf0, -1.0);
+        let f = object_functions(&m, ROOT);
+        assert_eq!((f.get(BODY_VITALITY), f.get(SHIELD_VITALITY)), (Some(0.0), Some(0.0)));
+    }
 }
 
 // Published on the game thread with the record (frame_world_ratchet: the
@@ -810,12 +825,14 @@ mod tests {
 /// The tag group a tag instance names (`+0`, the group code as a `u32`).
 const WEAP: u32 = u32::from_be_bytes(*b"weap");
 
-/// A weapon object's function values for Halo 3 materials, by Halo 2's
-/// names ([`frame_scene::object::WEAPON_INPUTS`]), as its own shaders would read them; empty
-/// for an object that is no weapon (docs/games/h3/materials.md, "Map
-/// frames" and "Meters"). Read on the game thread, into the object's
-/// record ([`frame_scene::ObjectRecord::functions`]).
-pub(super) fn weapon_functions(m: &dyn GuestMemory, handle: u32) -> frame_scene::FunctionValues {
+/// An object's function values for Halo 3 materials: a weapon's, by Halo 2's
+/// names ([`frame_scene::object::WEAPON_INPUTS`]), as its own shaders would
+/// read them, and every object's body and shield vitality
+/// ([`frame_scene::object::BODY_VITALITY`], [`frame_scene::object::SHIELD_VITALITY`]);
+/// docs/games/h3/materials.md, "Map frames", "Meters" and "Colour
+/// functions". Read on the game thread, into the object's record
+/// ([`frame_scene::ObjectRecord::functions`]).
+pub(super) fn object_functions(m: &dyn GuestMemory, handle: u32) -> frame_scene::FunctionValues {
     let mut values = frame_scene::FunctionValues::default();
     let is_weapon = || -> Option<bool> {
         let objects = Pool::read(m, ptr(m, OBJECTS).ok()?, 12).ok()?;
@@ -826,5 +843,24 @@ pub(super) fn weapon_functions(m: &dyn GuestMemory, handle: u32) -> frame_scene:
     if is_weapon() == Some(true) {
         values = super::functions::evaluate(m, handle, &frame_scene::object::WEAPON_INPUTS);
     }
+    for (key, value) in vitalities(m, handle) {
+        values.insert(key, value);
+    }
     values
+}
+
+/// The body vitality (`+0xec`) and shield vitality (`+0xf0`) of an object's
+/// body, clamped to 0 to 1 as the base import clamps them; nothing for a
+/// body that does not read, and a NaN reads 0.
+fn vitalities(m: &dyn GuestMemory, handle: u32) -> Vec<(u32, f32)> {
+    let read = || -> Option<Vec<(u32, f32)>> {
+        let objects = Pool::read(m, ptr(m, OBJECTS).ok()?, 12).ok()?;
+        let body = objects.body(m, handle).ok()?;
+        let value = |offset: u32| -> Option<f32> {
+            let v = f32::from_bits(m.u32(at(body, offset).ok()?).ok()?);
+            Some(if v.is_nan() { 0.0 } else { v.clamp(0.0, 1.0) })
+        };
+        Some(vec![(frame_scene::object::BODY_VITALITY, value(0xec)?), (frame_scene::object::SHIELD_VITALITY, value(0xf0)?)])
+    };
+    read().unwrap_or_default()
 }

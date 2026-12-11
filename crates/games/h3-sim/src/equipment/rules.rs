@@ -155,6 +155,11 @@ pub fn deploy(p: &Params, request: &Use) -> Result<Deploy, Refused> {
     Ok(Deploy { position, up, lifetime: lifetime(p), charges: request.charges - 1 })
 }
 
+/// Whether the tag sets any of the shield recharge scales (a zero is unset).
+fn recharge_set(p: &Params) -> bool {
+    p.recharge.iter().any(|s| *s > 0.0)
+}
+
 fn near_enough(item: Vec3, n: &Near, radius: f32) -> bool {
     length(sub(n.position, item)) <= radius
 }
@@ -183,7 +188,7 @@ pub fn tick(p: &Params, state: &mut ItemState, item: &Item, near: &[Near]) -> Ve
             for n in near.iter().filter(|n| near_enough(item.position, n, r)) {
                 match n.body {
                     Body::Projectile if !n.allied => out.push(Action::Stop { projectile: n.handle, detonate: false }),
-                    Body::Unit if n.allied && p.recharge.iter().any(|s| *s > 0.0) => out.push(Action::ScaleRecharge {
+                    Body::Unit if n.allied && recharge_set(p) => out.push(Action::ScaleRecharge {
                         unit: n.handle,
                         delay: p.recharge[0],
                         rate: p.recharge[1],
@@ -199,9 +204,15 @@ pub fn tick(p: &Params, state: &mut ItemState, item: &Item, near: &[Near]) -> Ve
             }
         }
         Kind::Regenerator => {
+            // The tag's recharge scales speed the shield's own recharge; with none the
+            // regenerator restores the shield itself at this port's rate.
+            let scaled = recharge_set(p);
             for n in near.iter().filter(|n| n.body == Body::Unit && n.allied && near_enough(item.position, n, r)) {
-                let shield = if n.shield < 1.0 { REGEN_SHIELD_PER_SECOND * dt } else { 0.0 };
+                let shield = if !scaled && n.shield < 1.0 { REGEN_SHIELD_PER_SECOND * dt } else { 0.0 };
                 let health = if n.health < 1.0 { REGEN_HEALTH_PER_SECOND * dt } else { 0.0 };
+                if scaled && n.shield < 1.0 {
+                    out.push(Action::ScaleRecharge { unit: n.handle, delay: p.recharge[0], rate: p.recharge[1], ceiling: p.recharge[2] });
+                }
                 if shield > 0.0 || health > 0.0 {
                     out.push(Action::Heal { unit: n.handle, shield, health });
                 }
@@ -230,7 +241,7 @@ pub fn tick(p: &Params, state: &mut ItemState, item: &Item, near: &[Near]) -> Ve
         Kind::InstantCover => {
             if !state.fired {
                 state.fired = true;
-                out.push(Action::SpawnCover { radius: p.spawn_radius, velocity: p.spawn_velocity });
+                out.push(Action::SpawnCover { object: p.spawned_object, radius: p.spawn_radius, velocity: p.spawn_velocity });
             }
         }
         Kind::TripMine | Kind::Flare | Kind::CustomPowerup => {}

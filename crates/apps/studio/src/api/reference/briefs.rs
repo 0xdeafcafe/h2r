@@ -142,6 +142,33 @@ pub(crate) fn find_brief(app: &App, sha256: &str) -> Result<Brief, RpcError> {
         .ok_or_else(|| invalid(format!("brief: no brief {sha256} here; reference.brief cuts one")))
 }
 
+/// The briefs a picture is steered by (`image` and `material`), cut on this
+/// machine or frozen in the checkout, newest cut first, each once.
+pub(crate) fn picture_briefs(app: &App) -> Vec<Brief> {
+    let read = |dir: PathBuf| -> Vec<(std::time::SystemTime, Brief)> {
+        std::fs::read_dir(dir)
+            .into_iter()
+            .flatten()
+            .flatten()
+            .filter(|e| e.file_name().to_str().is_some_and(|n| n.ends_with(".brief.json")))
+            .filter_map(|e| {
+                let at = e.metadata().ok()?.modified().ok()?;
+                Some((at, Brief::parse(&std::fs::read_to_string(e.path()).ok()?).ok()?))
+            })
+            .collect()
+    };
+    let mut all = read(briefs_dir(app));
+    all.extend(read(default_dir().join("briefs")));
+    all.sort_by_key(|(at, _)| std::cmp::Reverse(*at));
+    let mut out: Vec<Brief> = Vec::new();
+    for (_, b) in all {
+        if matches!(b.for_, For::Image | For::Material) && !out.iter().any(|o| o.sha256 == b.sha256) {
+            out.push(b);
+        }
+    }
+    out
+}
+
 /// Whether `path` lies under this machine's reference data, where the
 /// retail captures are.
 pub(crate) fn is_reference_data(app: &App, path: &Path) -> bool {

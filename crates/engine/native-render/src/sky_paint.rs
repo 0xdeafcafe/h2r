@@ -1,38 +1,30 @@
 //! The 3D sky's bodies wear the painted parts as the retail sky draws them
 //! (docs/engine/native-render/notes/2026-12-07-3d-sky.md, "3b. The painted
 //! art on the bodies"). Under the 3D sky the sky draw leaves the painted
-//! ring, planet and moon parts out (`sky_bodies::hidden_parts`), and each
-//! traced body shades its pixels from its part: once, at the sky's load, a
-//! map from a place on the body to the part's triangle there ([`part`]);
-//! every frame, the ray the authored view saw that place along, met with
-//! that triangle for the part's own texture coordinate (exact,
-//! perspective-correct, with the neighbouring pixels' for the gradients),
-//! the part's own picture sampled there at full resolution, through the
-//! part's own combiner terms ([`Look`]) and blend. Nothing is resampled:
-//! the body is as sharp as the original, and its soft painted edges are
-//! the picture's.
+//! ring, planet and moon parts out (`sky_bodies::hidden_parts`), and the
+//! bodies draw them in place: the part's own triangles, in the order the
+//! retail sky drew them, each with its own texture coordinates, its part's
+//! picture, combiner tint ([`Look`]) and blend. Nothing is resampled or
+//! filled in: a body is as sharp as the original, its soft painted edges
+//! are the picture's, and it ends where its triangles end.
 //!
-//! | Body | Map coordinates | Map |
+//! The triangles are the sky model's, about the eye, so a body's card
+//! always faces the eye. A body moved in Studio or turned by the moon's
+//! orbit is drawn by taking each ray back to the view the part was
+//! painted from ([`authored_ray`]) and meeting the part's triangles there:
+//!
+//! | Body | Ray taken back by | Reach (a cheap test before the triangles, [`in_reach`]) |
 //! |---|---|---|
-//! | Ring | round the ring (`u`, the far arch at 0.5, the seam under the eye) by across the band (`v`, [`RING_MARGIN`] half-widths either side) | [`RING_MAP`] |
-//! | Planet, moon | the gnomonic plane about the painted disc's centre, out to its card's farthest corner ([`Part::margin`], at least [`SPHERE_MARGIN`] angular radii) either side | [`SPHERE_MAP`] square |
+//! | Ring | the rotation from the body's frame (centre direction, axis) to the painted ring's | within [`Part::margin`] half-widths of the painted ring's middle, measured over the part's triangles ([`ring_reach`]) |
+//! | Planet, moon | the gnomonic plane of the body's view frame ([`Placed::view_frame`]), scaled by the body's angular size over the part's ([`view_scale`]), laid on the part's own frame | within [`Part::margin`] angular radii of the painted disc's centre, out to the card's farthest corner |
 //!
-//! The map is laid out in the frame of the painted part's own body
-//! (`sky3d::part_body` of its triangles and picture), and read through the
-//! drawn body's, so a body moved in Studio or turned by the moon's orbit
-//! carries its paint.
-//!
-//! Every body wears art all over, so a body moved or turned shows no bare
-//! side ([`Part::solid`], [`worn_at`]):
-//!
-//! | Body | Where the original painted it | Elsewhere |
-//! |---|---|---|
-//! | Ring | exactly as painted, across the solid run round the ring | the solid run repeated round the whole ring, mirrored at each end so the seams are continuous, across-profile kept; the painted band's own art (its faded ends too) over it |
-//! | Planet, moon | the painted disc on the hemisphere facing the authored eye, exactly as painted | the back: the same disc mirrored through the limb (the authored view's gnomonic point of each point); turned off the authored view, the face also wears the solid disc stretched to the limb under the painted one, so the painted soft rim crossing the face leaves no gap |
+//! At the authored pose the map is the identity, so the part draws as the
+//! retail sky drew it. The closed forms of the body ([`Placed::hit`]) give
+//! the distance, the normal and the light, not the picture.
 //!
 //! Parts are offered by the sky's load (`game-render`
 //! `native_objects_glue/sky.rs`) by the part's shader name and found by a
-//! body's `source` ([`worn`]).
+//! body's `source` ([`worn`]). A body whose part has none draws nothing.
 
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
@@ -40,22 +32,21 @@ use std::sync::{Arc, Mutex};
 use sky_light::sky3d::{self, BodyKind, MAX_BODIES, SurveyPart};
 
 use crate::sky_bodies::{self, Placed};
+use crate::sky_ring;
 
-/// A sphere's map: square, texels. It only names triangles: the picture is
-/// read at its own resolution.
-pub const SPHERE_MAP: u32 = 256;
-/// The ring's map round the ring by across it, texels.
-pub const RING_MAP: (u32, u32) = (2048, 32);
-/// A sphere's map reaches at least this many angular radii from its
-/// centre, so the painted card's soft edge past the traced limb is drawn
-/// too; further where its card reaches further ([`Part::margin`]).
+/// A sphere's reach is at least this many angular radii from its centre,
+/// so the painted card's soft edge past the traced limb is drawn too;
+/// further where its card reaches further ([`Part::margin`]).
 pub const SPHERE_MARGIN: f32 = 1.25;
-/// The most a sphere's map reaches, angular radii: a card larger than this
+/// The most a sphere's reach is, angular radii: a card larger than this
 /// about its disc is cut there.
 pub const SPHERE_MARGIN_MAX: f32 = 4.0;
-/// The ring's map reaches this many half-widths either side of the band's
-/// middle, so the painted band's soft sides are drawn too.
-pub const RING_MARGIN: f32 = 1.25;
+/// The ring's reach is at least this many half-widths either side of the
+/// band's middle ([`Part::margin`]).
+pub const RING_MARGIN: f32 = 1.0;
+/// The most a ring's reach is, half-widths: a part reaching further from
+/// the band's middle is cut there.
+pub const RING_MARGIN_MAX: f32 = 8.0;
 
 /// A sky part's picture as the sky draws it: its triangles' corners, three
 /// a triangle (position in the sky model, about the eye; base map
@@ -87,35 +78,37 @@ impl Default for Look {
 }
 
 /// One painted part, ready for its body: the frame of its own body, its
-/// triangles, the map from a place on the body to the triangle there, its
-/// picture with its levels, and its combiner terms.
+/// triangles in draw order, its picture with its levels, and its combiner
+/// terms.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Part {
     pub frame: Placed,
     /// Each triangle's corners (sky model positions) and base map
-    /// coordinates.
+    /// coordinates, in the order the sky drew them.
     pub triangles: Vec<([[f32; 3]; 3], [[f32; 2]; 3])>,
-    /// By map texel, rows down: the triangle there plus one, 0 none.
-    pub map: Vec<u32>,
-    pub map_size: (u32, u32),
     /// The picture, RGBA8 as the bitmap stores it, level 0 first, each
     /// level half the last.
     pub levels: Vec<Vec<u8>>,
     pub size: (u32, u32),
     pub look: Look,
-    /// Where the art is solid, for the body's sides the original never
-    /// painted ([`worn_at`]): a ring's run round the map (`u` from, to) the
-    /// band is drawn solid over; a sphere's radius on the gnomonic plane
-    /// (in [`sphere_uv`]'s units about the centre, 0.5 at the plane's
-    /// edge) within which the disc is solid, and 0.
-    pub solid: [f32; 2],
-    /// A sphere's reach, angular radii from its centre (the body read from
-    /// the drawn texels, `sky3d::part_body`): its card's farthest corner,
-    /// at least [`SPHERE_MARGIN`], at most [`SPHERE_MARGIN_MAX`]. The
-    /// drawn texels of a half-lit moon are its lit side, so its body sits
-    /// off the painted disc's middle and the faint dark side reaches past
-    /// 1.25 radii; a fixed reach cut it. [`RING_MARGIN`] for a ring.
+    /// How far the part reaches from its body's middle, for [`in_reach`]: a
+    /// sphere's, angular radii from its centre (the body read from the drawn
+    /// texels, `sky3d::part_body`): its card's farthest corner, at least
+    /// [`SPHERE_MARGIN`], at most [`SPHERE_MARGIN_MAX`]. The drawn texels of
+    /// a half-lit moon are its lit side, so its body sits off the painted
+    /// disc's middle and the faint dark side reaches past 1.25 radii; a
+    /// fixed reach cut it. A ring's, half-widths from its middle
+    /// ([`ring_reach`]).
     pub margin: f32,
+    /// What the survey reads of the part (`sky3d::bodies_from_survey`):
+    /// kept so a game with no saved environment reads its own bodies
+    /// ([`surveyed`]).
+    pub survey: SurveyPart,
+    /// A ring's art carried all round the arch ([`sky_ring::build`]): the
+    /// unrolled strip, its tile and the width table. `None` for a sphere, or
+    /// a ring whose art holds no solid run to tile (the part draws as its
+    /// triangles alone).
+    pub band: Option<Arc<sky_ring::RingBand>>,
 }
 
 /// The part whose shader is `shader`, from its `picture` and `look`: `Err`
@@ -135,344 +128,198 @@ pub fn part(shader: &str, picture: &Picture<'_>, look: Look) -> Result<Part, Str
     let (colour, coverage) = sky3d::picture_stats(picture.rgba);
     let survey = SurveyPart { shader: shader.to_owned(), directions: directions.iter().map(|c| c.0).collect(), colour, coverage, drawn };
     let body = Placed::of(&sky3d::part_body(&survey, kind));
-    let margin = if body.ring { RING_MARGIN } else { card_reach(&body, &directions) };
-    let frame = Frame::of(&body, margin);
     let triangles: Vec<([[f32; 3]; 3], [[f32; 2]; 3])> =
         picture.corners.chunks_exact(3).map(|t| ([t[0].0, t[1].0, t[2].0], [t[0].1, t[1].1, t[2].1])).collect();
-    let (mw, mh) = if body.ring { RING_MAP } else { (SPHERE_MAP, SPHERE_MAP) };
-    let mut map = vec![0u32; (mw * mh) as usize];
-    for (index, (p, _)) in triangles.iter().enumerate() {
-        // The triangle's reach in map coordinates, from a grid over it (the
-        // mapping curves, so the corners alone can miss a bulge).
-        let (mut lo, mut hi) = ([f32::MAX; 2], [f32::MIN; 2]);
-        const N: usize = 6;
-        for i in 0..=N {
-            for j in 0..=N - i {
-                let (a, b) = (i as f32 / N as f32, j as f32 / N as f32);
-                let d = unit([0, 1, 2].map(|k| p[0][k] * (1.0 - a - b) + p[1][k] * a + p[2][k] * b));
-                let Some(uv) = frame.uv(d) else { continue };
-                for k in 0..2 {
-                    lo[k] = lo[k].min(uv[k]);
-                    hi[k] = hi[k].max(uv[k]);
-                }
-            }
-        }
-        // Nothing on the map, or (a ring's) across its seam under the eye.
-        if lo[0] > hi[0] || (body.ring && hi[0] - lo[0] > 0.5) {
-            continue;
-        }
-        let span = |lo: f32, hi: f32, n: u32| {
-            let a = ((lo * n as f32).floor() as i64 - 1).clamp(0, i64::from(n) - 1) as u32;
-            let b = ((hi * n as f32).ceil() as i64 + 1).clamp(0, i64::from(n) - 1) as u32;
-            a..=b
-        };
-        for y in span(lo[1], hi[1], mh) {
-            for x in span(lo[0], hi[0], mw) {
-                let at = (y * mw + x) as usize;
-                if map[at] != 0 {
-                    continue;
-                }
-                let uv = [(x as f32 + 0.5) / mw as f32, (y as f32 + 0.5) / mh as f32];
-                let Some(d) = frame.direction(uv) else { continue };
-                if through(d, p[0], p[1], p[2]).is_some() {
-                    map[at] = index as u32 + 1;
-                }
-            }
-        }
-    }
-    if map.iter().all(|&t| t == 0) {
-        return Err(format!("{shader}: none of its triangles lands on its body"));
-    }
+    let margin = if body.ring {
+        ring_reach(&body, &triangles).ok_or_else(|| format!("{shader}: none of its triangles lands on its body"))?
+    } else {
+        card_reach(&body, &directions)
+    };
     let (big, bw, bh) = upscale(&picture.rgba[..(w * h * 4) as usize], w, h);
-    let mut part = Part { frame: body, triangles, map, map_size: (mw, mh), levels: chain(big, bw, bh), size: (bw, bh), look, solid: [0.0; 2], margin };
-    part.solid = solid_reach(&part);
-    Ok(part)
+    let levels = chain(big, bw, bh);
+    let band = body.ring.then(|| sky_ring::build(&body, &triangles, &|st| bilinear(&levels[0], (bw, bh), look.tint, st))).flatten().map(Arc::new);
+    if body.ring && band.is_none() {
+        logging::warn!(target: "native_render", "3D sky: the ring part {shader} holds no solid run of art to carry round the arch; it draws its own triangles alone");
+    }
+    Ok(Part { frame: body, triangles, levels, size: (bw, bh), look, margin, survey, band })
+}
+
+/// The picture's level 0 at base map coordinate `st`, bilinear with the
+/// coordinates wrapping, through the combiner tint: straight rgba, 0 to 1.
+fn bilinear(level0: &[u8], (w, h): (u32, u32), tint: [f32; 4], st: [f32; 2]) -> [f32; 4] {
+    let (x, y) = (st[0] * w as f32 - 0.5, st[1] * h as f32 - 0.5);
+    let (x0, y0) = (x.floor(), y.floor());
+    let (fx, fy) = (x - x0, y - y0);
+    let texel = |ix: f32, iy: f32| -> [f32; 4] {
+        let (ix, iy) = ((ix as i64).rem_euclid(i64::from(w)) as usize, (iy as i64).rem_euclid(i64::from(h)) as usize);
+        let t = &level0[(iy * w as usize + ix) * 4..][..4];
+        std::array::from_fn(|c| f32::from(t[c]) / 255.0)
+    };
+    let (a, b, c, d) = (texel(x0, y0), texel(x0 + 1.0, y0), texel(x0, y0 + 1.0), texel(x0 + 1.0, y0 + 1.0));
+    std::array::from_fn(|k| {
+        let v = (a[k] * (1.0 - fx) + b[k] * fx) * (1.0 - fy) + (c[k] * (1.0 - fx) + d[k] * fx) * fy;
+        (v * tint[k]).clamp(0.0, 1.0)
+    })
 }
 
 /// How far sphere `body`'s card reaches ([`Part::margin`]): its farthest
 /// corner on the gnomonic plane about the body's centre, in angular radii,
 /// with a fiftieth to spare.
 fn card_reach(body: &Placed, corners: &[([f32; 3], [f32; 2])]) -> f32 {
-    let plane = Frame::of(body, 1.0);
+    let c = unit(body.centre);
+    let [u, v] = sky_bodies::sphere_frame(c);
+    let extent = sphere_extent(body, 1.0);
     let mut far = 0.0f32;
     for &(d, _) in corners {
         // A corner behind the plane: the card is wider than any reach.
-        let Some(uv) = plane.uv(d) else { return SPHERE_MARGIN_MAX };
-        let (x, y) = (uv[0] * 2.0 - 1.0, uv[1] * 2.0 - 1.0);
+        let z = dot(d, c);
+        if z <= 1e-4 {
+            return SPHERE_MARGIN_MAX;
+        }
+        let (x, y) = (dot(d, u) / z / extent, dot(d, v) / z / extent);
         far = far.max((x * x + y * y).sqrt());
     }
     (far * 1.02).clamp(SPHERE_MARGIN, SPHERE_MARGIN_MAX)
 }
 
-/// Where `part`'s art is solid ([`Part::solid`]): the longest run of map
-/// columns whose band (a ring's middle, within its half-width) is at least
-/// within a twentieth of as covered as the best; or the radius out to which every ring of
-/// the disc is.
-fn solid_reach(part: &Part) -> [f32; 2] {
-    let alpha = |uv: [f32; 2]| part.read(uv).map_or(0.0, |p| p[3]);
-    if part.frame.ring {
-        let (mw, _) = part.map_size;
-        let rows = 8;
-        let band = 0.5 / RING_MARGIN;
-        let cover: Vec<f32> = (0..mw)
-            .map(|x| {
-                let u = (x as f32 + 0.5) / mw as f32;
-                (0..rows).map(|j| alpha([u, 0.5 + band * ((j as f32 + 0.5) / rows as f32 * 2.0 - 1.0)])).sum::<f32>() / rows as f32
-            })
-            .collect();
-        let best = cover.iter().copied().fold(0.0, f32::max);
-        let (mut run, mut longest) = (None::<usize>, (0usize, 0usize));
-        for (x, &c) in cover.iter().chain([&0.0]).enumerate() {
-            match (c >= 0.95 * best && best > 0.0, run) {
-                (true, None) => run = Some(x),
-                (false, Some(from)) => {
-                    if x - from > longest.1 - longest.0 {
-                        longest = (from, x);
-                    }
-                    run = None;
+/// How far ring `body`'s triangles reach from its middle ([`Part::margin`]),
+/// half-widths: the farthest of a grid over each triangle (the mapping
+/// curves, so the corners alone can miss a bulge), with a fiftieth to spare,
+/// within [`RING_MARGIN`]..[`RING_MARGIN_MAX`]. `None` when no point of any
+/// triangle meets the ring's cylinder.
+pub fn ring_reach(body: &Placed, triangles: &[([[f32; 3]; 3], [[f32; 2]; 3])]) -> Option<f32> {
+    const N: usize = 6;
+    let mut far: Option<f32> = None;
+    for (p, _) in triangles {
+        for i in 0..=N {
+            for j in 0..=N - i {
+                let (a, b) = (i as f32 / N as f32, j as f32 / N as f32);
+                let d = unit([0, 1, 2].map(|k| p[0][k] * (1.0 - a - b) + p[1][k] * a + p[2][k] * b));
+                if let Some(across) = ring_across(body, d) {
+                    far = Some(far.unwrap_or(0.0).max(across.abs()));
                 }
-                _ => {}
             }
         }
-        return [longest.0 as f32 / mw as f32, longest.1 as f32 / mw as f32];
     }
-    // Rings of the disc out to the limb (0.5 / margin of the plane).
-    let limb = 0.5 / part.margin;
-    let (bins, round) = (32, 48);
-    let cover: Vec<f32> = (0..bins)
-        .map(|b| {
-            let r = (b as f32 + 0.5) / bins as f32 * limb;
-            (0..round)
-                .map(|k| {
-                    let a = k as f32 / round as f32 * std::f32::consts::TAU;
-                    alpha([0.5 + r * a.cos(), 0.5 + r * a.sin()])
-                })
-                .sum::<f32>()
-                / round as f32
-        })
-        .collect();
-    let best = cover.iter().copied().fold(0.0, f32::max);
-    // Out to the last ring's middle that is solid all round.
-    let first_thin = cover.iter().position(|&c| c < 0.95 * best).unwrap_or(bins);
-    [((first_thin as f32 - 0.5).max(0.5) / bins as f32 * limb), 0.0]
+    far.map(|f| (f * 1.02).clamp(RING_MARGIN, RING_MARGIN_MAX))
 }
 
-impl Part {
-    /// The base map coordinate where the original sky drew map coordinate
-    /// `uv`: the triangle the map names there (or a neighbour's) met along
-    /// the ray the authored view saw it by ([`Frame::direction`]). `None`
-    /// where nothing was drawn. The shader's `paint_read`.
-    pub fn st(&self, uv: [f32; 2]) -> Option<[f32; 2]> {
-        let d = Frame::of(&self.frame, self.margin).direction(uv)?;
-        let (w, h) = self.map_size;
-        let (x, y) = ((uv[0] * w as f32).floor() as i64, (uv[1] * h as f32).floor() as i64);
-        for (dx, dy) in [(0, 0), (1, 0), (-1, 0), (0, 1), (0, -1)] {
-            let (mut x, y) = (x + dx, y + dy);
-            if self.frame.ring {
-                x = x.rem_euclid(i64::from(w));
-            }
-            if x < 0 || y < 0 || x >= i64::from(w) || y >= i64::from(h) {
-                continue;
-            }
-            let t = self.map[(y * i64::from(w) + x) as usize];
-            if t == 0 {
-                continue;
-            }
-            let (p, st) = self.triangles[t as usize - 1];
-            if let Some((a, b)) = through(d, p[0], p[1], p[2]) {
-                return Some([0, 1].map(|k| st[0][k] * (1.0 - a - b) + st[1][k] * a + st[2][k] * b));
-            }
-        }
-        None
+/// How many half-widths off ring `b`'s middle the unit ray `d` from the
+/// eye meets its cylinder's far side (the eye is on the cylinder: the far
+/// root of `|(t d - C)_perp| = R`); `None` where it meets none.
+pub fn ring_across(b: &Placed, d: [f32; 3]) -> Option<f32> {
+    let dp = sub(d, scale(b.axis, dot(d, b.axis)));
+    let dd = dot(dp, dp);
+    if dd < 1e-9 {
+        return None;
     }
-
-    /// The picture (level 0, nearest, wrapping) through the part's
-    /// combiner tint where the original sky drew map coordinate `uv`:
-    /// straight rgba, 0 to 1. `None` where nothing was drawn.
-    pub fn read(&self, uv: [f32; 2]) -> Option<[f32; 4]> {
-        let st = self.st(uv)?;
-        let (w, h) = self.size;
-        let x = ((st[0] * w as f32).floor() as i64).rem_euclid(i64::from(w)) as usize;
-        let y = ((st[1] * h as f32).floor() as i64).rem_euclid(i64::from(h)) as usize;
-        let texel = &self.levels[0][(y * w as usize + x) * 4..][..4];
-        Some(std::array::from_fn(|c| f32::from(texel[c]) / 255.0 * self.look.tint[c]))
+    let t = 2.0 * dot(dp, b.centre) / dd;
+    if t <= 0.0 {
+        return None;
     }
-}
-
-/// Where a ring reads its art round the map at `u` ([`Part::solid`] the
-/// solid run): `u` itself within the run; elsewhere the run repeated round
-/// the whole ring, mirrored at each end, so every place reads solid band
-/// and every seam is continuous. The shader's `paint_around`.
-pub fn ring_around(u: f32, solid: [f32; 2]) -> f32 {
-    if (solid[0]..=solid[1]).contains(&u) {
-        return u;
-    }
-    let l = (solid[1] - solid[0]).max(1e-6);
-    let w = (u - solid[0]) / l;
-    let m = 1.0 - (2.0 * (w * 0.5).rem_euclid(1.0) - 1.0).abs();
-    solid[0] + l * m
-}
-
-/// Where a sphere turned off its authored view reads its solid art under
-/// map coordinate `uv` ([`Part::solid`]'s radius, its map reaching
-/// `margin` radii): the disc out to the limb taken onto the solid disc.
-/// The shader's `paint_fill`.
-pub fn sphere_fill(uv: [f32; 2], solid: f32, margin: f32) -> [f32; 2] {
-    let k = solid * margin / 0.5;
-    [0.5 + (uv[0] - 0.5) * k, 0.5 + (uv[1] - 0.5) * k]
-}
-
-/// `top` (straight rgba) over `under`, premultiplied.
-fn over(top: [f32; 4], under: [f32; 4]) -> [f32; 4] {
-    let a = top[3] + (1.0 - top[3]) * under[3];
-    let mut out = [0.0, 0.0, 0.0, a];
-    for c in 0..3 {
-        out[c] = top[c] * top[3] + (1.0 - top[3]) * under[c] * under[3];
-    }
-    out
-}
-
-/// What `part` puts at map coordinate `uv` of its body, premultiplied
-/// (the shader's `paint_layer` before the light): a ring's painted band
-/// over the solid run round it ([`ring_around`]) away from the run; a
-/// sphere's painted disc over, by `turned` (0 at the authored view, 1
-/// turned off it), its solid disc ([`sphere_fill`]) where `on_body`.
-pub fn worn_at(part: &Part, uv: [f32; 2], turned: f32, on_body: bool) -> [f32; 4] {
-    let exact = part.read(uv).unwrap_or([0.0; 4]);
-    let under = if part.frame.ring {
-        if (part.solid[0]..=part.solid[1]).contains(&uv[0]) {
-            [0.0; 4]
-        } else {
-            part.read([ring_around(uv[0], part.solid), uv[1]]).unwrap_or([0.0; 4])
-        }
-    } else if on_body && turned > 0.0 {
-        let fill = part.read(sphere_fill(uv, part.solid[0], part.margin)).unwrap_or([0.0; 4]);
-        [fill[0], fill[1], fill[2], fill[3] * turned]
-    } else {
-        [0.0; 4]
-    };
-    over(exact, under)
-}
-
-/// The map coordinates of a body: where a direction from the eye lands on
-/// it ([`Frame::uv`]) and back ([`Frame::direction`]); the shader's
-/// `paint_place` is the same for a point on the traced body.
-#[derive(Clone, Copy, Debug)]
-pub struct Frame {
-    body: Placed,
-    /// A sphere's gnomonic plane: right, up, centre (unit); the plane's
-    /// half-extent, [`sphere_extent`] of its margin.
-    u: [f32; 3],
-    v: [f32; 3],
-    c: [f32; 3],
-    extent: f32,
-}
-
-impl Frame {
-    /// `body`'s map, a sphere's reaching `margin` angular radii from its
-    /// centre ([`Part::margin`]; a ring's reach is [`RING_MARGIN`]).
-    pub fn of(body: &Placed, margin: f32) -> Self {
-        let c = unit(body.centre);
-        let [u, v] = sky_bodies::sphere_frame(c);
-        let dist = len(body.centre);
-        let tan = body.radius / (dist * dist - body.radius * body.radius).max(1e-12).sqrt();
-        Self { body: *body, u, v, c, extent: tan * margin }
-    }
-
-    /// Where unit `d` from the eye lands on the map, `None` off it (behind
-    /// the sphere's plane; a ray that meets no point of the ring's
-    /// cylinder).
-    pub fn uv(&self, d: [f32; 3]) -> Option<[f32; 2]> {
-        if !self.body.ring {
-            let z = dot(d, self.c);
-            if z <= 1e-4 {
-                return None;
-            }
-            let (x, y) = (dot(d, self.u) / z, dot(d, self.v) / z);
-            return Some([0.5 + 0.5 * x / self.extent, 0.5 + 0.5 * y / self.extent]);
-        }
-        // The eye is on the cylinder: the far root of |(t d - C)_perp| = R.
-        let (cn, a) = (self.body.centre, self.body.axis);
-        let dp = sub(d, scale(a, dot(d, a)));
-        let dd = dot(dp, dp);
-        if dd < 1e-9 {
-            return None;
-        }
-        let t = 2.0 * dot(dp, cn) / dd;
-        if t <= 0.0 {
-            return None;
-        }
-        Some(ring_uv(&self.body, sub(scale(d, t), cn)))
-    }
-
-    /// The unit direction from the eye to map coordinate `uv`; `None` at the
-    /// ring's seam under the eye.
-    pub fn direction(&self, uv: [f32; 2]) -> Option<[f32; 3]> {
-        if !self.body.ring {
-            let (x, y) = ((uv[0] * 2.0 - 1.0) * self.extent, (uv[1] * 2.0 - 1.0) * self.extent);
-            return Some(unit(add(self.c, add(scale(self.u, x), scale(self.v, y)))));
-        }
-        let b = &self.body;
-        let (e1, e2) = ring_axes(b);
-        let theta = (uv[0] - 0.5) * std::f32::consts::TAU;
-        let across = (uv[1] * 2.0 - 1.0) * RING_MARGIN * b.half_width;
-        let p = add(add(b.centre, scale(add(scale(e1, theta.cos()), scale(e2, theta.sin())), b.radius)), scale(b.axis, across));
-        (dot(p, p) > 1e-6 * b.radius * b.radius).then(|| unit(p))
-    }
+    let q = sub(scale(d, t), b.centre);
+    Some(dot(q, b.axis) / b.half_width.max(1e-9))
 }
 
 /// A sphere's gnomonic half-extent: `tan` of its angular radius at the
-/// authored hour, times its map's reach `margin` ([`Part::margin`]).
+/// authored hour, times a reach of `margin` radii ([`Part::margin`]).
 pub fn sphere_extent(b: &Placed, margin: f32) -> f32 {
     b.radius / (b.reach * b.reach - b.radius * b.radius).max(1e-12).sqrt() * margin
 }
 
-/// The ring's in-plane axes: towards its centre from the eye, and round.
-fn ring_axes(b: &Placed) -> ([f32; 3], [f32; 3]) {
-    let e1 = unit(b.centre);
-    (e1, cross(b.axis, e1))
+/// How much larger sphere `b` looks now than its `part`'s body did when it
+/// was painted (the ratio of their gnomonic extents): 1 for a body as
+/// authored, so the card is drawn as painted; the card follows the body as
+/// the moon's orbit changes its distance or Studio resizes it.
+pub fn view_scale(b: &Placed, part: &Placed) -> f32 {
+    let now = b.radius / (dot(b.centre, b.centre) - b.radius * b.radius).max(1e-12).sqrt();
+    now / sphere_extent(part, 1.0).max(1e-9)
 }
 
-/// The map coordinate of `q`, a point on ring `b` less its centre: round
-/// the ring from the far arch (0.5), and across the band.
-pub fn ring_uv(b: &Placed, q: [f32; 3]) -> [f32; 2] {
-    let (e1, e2) = ring_axes(b);
-    let theta = dot(q, e2).atan2(dot(q, e1));
-    let across = dot(q, b.axis) / (b.half_width * RING_MARGIN).max(1e-9);
-    [theta / std::f32::consts::TAU + 0.5, 0.5 + 0.5 * across]
+/// The ray the part was painted along that shows where unit `d` meets body
+/// `b` now, `part` the body the part was painted for ([`Part::frame`]): the
+/// ring turned from `b`'s frame to the part's; a sphere's point on the
+/// gnomonic plane of its view frame ([`Placed::view_frame`]) scaled by
+/// [`view_scale`] and laid on the part's own frame. `None` behind a sphere's
+/// plane. The shader's `paint_ray`.
+pub fn authored_ray(b: &Placed, part: &Placed, d: [f32; 3]) -> Option<[f32; 3]> {
+    if b.ring {
+        let e1 = unit(b.centre);
+        let e2 = cross(b.axis, e1);
+        let p1 = unit(part.centre);
+        let p2 = cross(part.axis, p1);
+        let at = |k: usize| p1[k] * dot(d, e1) + part.axis[k] * dot(d, b.axis) + p2[k] * dot(d, e2);
+        return Some(unit([at(0), at(1), at(2)]));
+    }
+    let [u, v] = b.view_frame();
+    let z = dot(d, cross(u, v));
+    if z <= 1e-4 {
+        return None;
+    }
+    let k = view_scale(b, part);
+    let (x, y) = (dot(d, u) / z / k, dot(d, v) / z / k);
+    let [pu, pv] = part.frame;
+    Some(unit(add(cross(pu, pv), add(scale(pu, x), scale(pv, y)))))
 }
 
-/// The map coordinate of the point on sphere `b` with normal `n` (as the
-/// body stands now; past the limb, the closest approach's offset from the
-/// centre in radii): the normal taken back to the authored hour
-/// (`Placed::frame`, turned with the body), then the gnomonic point of the
-/// authored view of it, on a map reaching `margin` radii. The shader's
-/// `paint_place`.
-pub fn sphere_uv(b: &Placed, n: [f32; 3], margin: f32) -> [f32; 2] {
-    let [u, v] = b.frame_now();
-    let c = cross(u, v);
-    let (r, dist) = (b.radius, b.reach);
-    let z = dist + r * dot(n, c);
-    let (x, y) = (r * dot(n, u) / z, r * dot(n, v) / z);
-    let extent = sphere_extent(b, margin);
-    [0.5 + 0.5 * x / extent, 0.5 + 0.5 * y / extent]
+/// Whether painted ray `d` (a direction in the part's own sky model, as
+/// [`authored_ray`] gives) is within `part`'s reach ([`Part::margin`]), so
+/// the sky outside it skips the part's triangles. The shader's
+/// `paint_reach`.
+pub fn in_reach(part: &Part, d: [f32; 3]) -> bool {
+    let b = &part.frame;
+    if b.ring {
+        return ring_across(b, d).is_some_and(|a| a.abs() <= part.margin);
+    }
+    let [pu, pv] = b.frame;
+    let z = dot(d, cross(pu, pv));
+    if z <= 1e-4 {
+        return false;
+    }
+    let (x, y) = (dot(d, pu) / z, dot(d, pv) / z);
+    (x * x + y * y).sqrt() <= sphere_extent(b, part.margin)
 }
 
-/// The direction from the eye the part's picture of `q` (a point on ring
-/// `b` less its centre) was drawn along: the point at the same place round
-/// and across the painted ring `part`. The shader's `paint_seen`.
-pub fn ring_direction(b: &Placed, part: &Placed, q: [f32; 3]) -> [f32; 3] {
-    let (e1, e2) = ring_axes(b);
-    let theta = dot(q, e2).atan2(dot(q, e1));
-    let across = dot(q, b.axis) / b.half_width.max(1e-9);
-    let (p1, p2) = ring_axes(part);
-    let round = add(scale(p1, theta.cos()), scale(p2, theta.sin()));
-    unit(add(add(part.centre, scale(round, part.radius)), scale(part.axis, across * part.half_width)))
+/// One of a part's triangles met by a ray, and the base map coordinate
+/// there.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Hit {
+    /// The triangle's index in [`Part::triangles`].
+    pub triangle: usize,
+    pub st: [f32; 2],
+}
+
+impl Part {
+    /// The part's triangles that unit `d` from the eye passes through on
+    /// body `b` (the body the part is drawn on), in draw order, each with
+    /// the part's own base map coordinate there (perspective-correct). The
+    /// shader's `paint_layer`, before the picture.
+    pub fn hits(&self, b: &Placed, d: [f32; 3]) -> Vec<Hit> {
+        let Some(ray) = authored_ray(b, &self.frame, d).filter(|r| in_reach(self, *r)) else { return Vec::new() };
+        self.triangles
+            .iter()
+            .enumerate()
+            .filter_map(|(triangle, (p, st))| {
+                let (a, c) = through(ray, p[0], p[1], p[2])?;
+                Some(Hit { triangle, st: [0, 1].map(|k| st[0][k] * (1.0 - a - c) + st[1][k] * a + st[2][k] * c) })
+            })
+            .collect()
+    }
+
+    /// The picture (level 0, nearest, wrapping) through the part's
+    /// combiner tint at base map coordinate `st`: straight rgba, 0 to 1.
+    pub fn texel(&self, st: [f32; 2]) -> [f32; 4] {
+        let (w, h) = self.size;
+        let x = ((st[0] * w as f32).floor() as i64).rem_euclid(i64::from(w)) as usize;
+        let y = ((st[1] * h as f32).floor() as i64).rem_euclid(i64::from(h)) as usize;
+        let texel = &self.levels[0][(y * w as usize + x) * 4..][..4];
+        std::array::from_fn(|c| (f32::from(texel[c]) / 255.0 * self.look.tint[c]).clamp(0.0, 1.0))
+    }
 }
 
 /// Whether unit `d` from the origin passes through triangle `a b c`, and
 /// where: the barycentric weights of `b` and `c` (Moller-Trumbore, front
-/// and back faces both). The shader's `tri_bary`.
+/// and back faces both). The shader's `paint_weights`.
 pub fn through(d: [f32; 3], a: [f32; 3], b: [f32; 3], c: [f32; 3]) -> Option<(f32, f32)> {
     let (e1, e2) = (sub(b, a), sub(c, a));
     let p = cross(d, e2);
@@ -604,7 +451,7 @@ pub fn upscale(rgba: &[u8], w: u32, h: u32) -> (Vec<u8>, u32, u32) {
 }
 
 /// Level 0 and its box-filtered levels down to 1 texel each way.
-fn chain(level0: Vec<u8>, w: u32, h: u32) -> Vec<Vec<u8>> {
+pub(crate) fn chain(level0: Vec<u8>, w: u32, h: u32) -> Vec<Vec<u8>> {
     let mut levels = vec![level0];
     let (mut w, mut h) = (w, h);
     while w > 1 || h > 1 {
@@ -644,9 +491,27 @@ fn leaf(shader: &str) -> String {
     shader.rsplit(['\\', '/']).next().unwrap_or(shader).to_ascii_lowercase()
 }
 
+/// The survey of the sky loaded last, part by part ([`begin_survey`],
+/// [`offer`]).
+static SURVEYED: Mutex<Vec<SurveyPart>> = Mutex::new(Vec::new());
+
+/// Starts the survey of a sky being loaded: the parts it offers next are
+/// its survey ([`surveyed`]), the last sky's are dropped.
+pub fn begin_survey() {
+    SURVEYED.lock().unwrap_or_else(|e| e.into_inner()).clear();
+}
+
+/// What the survey reads of the sky loaded last: each part offered since
+/// [`begin_survey`], for `sky3d::bodies_from_survey` (the agent's
+/// `render.environment {bodies: "survey"}`).
+pub fn surveyed() -> Vec<SurveyPart> {
+    SURVEYED.lock().unwrap_or_else(|e| e.into_inner()).clone()
+}
+
 /// Offers the part whose shader is `shader` (the sky's load reads it,
 /// [`part`]); a body whose `source` names it wears it.
 pub fn offer(shader: &str, part: Part) {
+    SURVEYED.lock().unwrap_or_else(|e| e.into_inner()).push(part.survey.clone());
     let key = leaf(shader);
     let mut all = PARTS.lock().unwrap_or_else(|e| e.into_inner());
     all.retain(|(k, _)| *k != key);
@@ -663,17 +528,20 @@ pub fn part_of(shader: &str) -> Option<Arc<Part>> {
 }
 
 /// What one body's rows carry of its part (`sky_bodies::rows`): the part's
-/// own body, its combiner terms and where its map starts among the bodies'
-/// maps on the GPU (`volumes_gpu`).
+/// own body, its combiner terms and where its triangles start, and how
+/// many, among the bodies' triangles on the GPU (`volumes_gpu`).
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Wear {
     pub part: Placed,
     pub look: Look,
-    pub map: u32,
-    /// [`Part::solid`].
-    pub solid: [f32; 2],
+    /// The part's first triangle among the uploaded ones.
+    pub first: u32,
+    /// How many triangles the part has.
+    pub count: u32,
     /// [`Part::margin`].
     pub margin: f32,
+    /// A ring's band ([`sky_ring::RingBand::rows`]).
+    pub band: Option<sky_ring::BandRows>,
 }
 
 /// The parts the bodies in force wear, keyed by what they were chosen from.
@@ -681,10 +549,10 @@ pub struct Wear {
 pub struct Worn {
     /// Changes whenever a part is offered or the bodies' sources change.
     pub key: u64,
-    /// By body (`sky_bodies::sources` order): `None` drawn plain.
+    /// By body (`sky_bodies::sources` order): `None` drawn not at all.
     pub parts: [Option<Arc<Part>>; MAX_BODIES],
     /// The bodies whose source part has none, by source: each is a named
-    /// gap, drawn as a plain lit body.
+    /// gap, drawn not at all.
     pub missing: Vec<String>,
 }
 
@@ -752,261 +620,232 @@ mod tests {
         [p.cos() * y.cos(), p.cos() * y.sin(), p.sin()]
     }
 
-    /// The base map coordinate the shader reads for a ray: the map's
-    /// triangle (or a neighbour's, as `paint_triangle` looks) met along `d`.
-    fn read(part: &Part, uv: [f32; 2], d: [f32; 3]) -> Option<[f32; 2]> {
-        let (w, h) = part.map_size;
-        let (x, y) = ((uv[0] * w as f32).floor() as i64, (uv[1] * h as f32).floor() as i64);
-        for (dx, dy) in [(0, 0), (1, 0), (-1, 0), (0, 1), (0, -1)] {
-            let (x, y) = (x + dx, y + dy);
-            if x < 0 || y < 0 || x >= i64::from(w) || y >= i64::from(h) {
-                continue;
-            }
-            let t = part.map[(y * i64::from(w) + x) as usize];
-            if t == 0 {
-                continue;
-            }
-            let (p, st) = part.triangles[t as usize - 1];
-            if let Some((a, b)) = through(d, p[0], p[1], p[2]) {
-                return Some([0, 1].map(|k| st[0][k] * (1.0 - a - b) + st[1][k] * a + st[2][k] * b));
-            }
-        }
-        None
+    fn near(a: [f32; 3], b: [f32; 3], eps: f32) -> bool {
+        (0..3).all(|i| (a[i] - b[i]).abs() < eps)
     }
 
-    /// A painted planet (a card at three times the dome's radius holding a
-    /// disc, cut out by alpha) is read exactly: wherever the traced sphere
-    /// and its margin are seen, the base map coordinate read is the card's
-    /// along the same ray.
-    #[test]
-    fn a_planets_rays_read_the_cards_own_coordinates() {
-        let c = dir(200.0, 15.0);
+    /// A card ahead of `c` at three times the dome's radius, `half` the
+    /// tangent of its half-extent, picture `u` along the gnomonic frame's
+    /// right, as two triangles.
+    fn card(c: [f32; 3], half: f32) -> Vec<([f32; 3], [f32; 2])> {
         let [u, v] = sky_bodies::sphere_frame(c);
-        let half = 10f32.to_radians().tan();
         let at = |s: f32, t: f32| scale(add(c, add(scale(u, s * half), scale(v, t * half))), 3.0);
         let quad = [(at(-1.0, -1.0), [0.0, 0.0]), (at(1.0, -1.0), [1.0, 0.0]), (at(1.0, 1.0), [1.0, 1.0]), (at(-1.0, 1.0), [0.0, 1.0])];
-        let corners = vec![quad[0], quad[1], quad[2], quad[0], quad[2], quad[3]];
-        let (w, h) = (64u32, 64u32);
+        vec![quad[0], quad[1], quad[2], quad[0], quad[2], quad[3]]
+    }
+
+    /// A disc of radius `r` (card fractions), solid, on a clear card.
+    fn disc(w: u32, h: u32, r: f32) -> Vec<u8> {
         let mut rgba = vec![0u8; (w * h * 4) as usize];
         for y in 0..h {
             for x in 0..w {
                 let (s, t) = ((x as f32 + 0.5) / w as f32 - 0.5, (y as f32 + 0.5) / h as f32 - 0.5);
-                if s * s + t * t <= 0.4 * 0.4 {
+                if s * s + t * t <= r * r {
                     rgba[((y * w + x) * 4) as usize..][..4].copy_from_slice(&[200, 200, 200, 255]);
                 }
             }
         }
-        let picture = Picture { corners: &corners, rgba: &rgba, width: w, height: h };
+        rgba
+    }
+
+    /// A painted planet (a card at three times the dome's radius holding a
+    /// disc, cut out by alpha) draws its card's own triangles: wherever a
+    /// ray meets the card, the part's hit carries the card's base map
+    /// coordinate along that ray, and off the card nothing is drawn.
+    #[test]
+    fn a_planet_draws_its_parts_triangles_with_their_own_coordinates() {
+        let c = dir(200.0, 15.0);
+        let [u, v] = sky_bodies::sphere_frame(c);
+        let half = 10f32.to_radians().tan();
+        let corners = card(c, half);
+        let rgba = disc(64, 64, 0.4);
+        let picture = Picture { corners: &corners, rgba: &rgba, width: 64, height: 64 };
         let part = part(r"scenarios\skies\test\shaders\test_planet", &picture, Look::default()).expect("a planet's part");
         assert!(!part.frame.ring && part.size == (256, 256) && part.levels.len() == 9 && part.triangles.len() == 2);
         // The card's corners are 1.25 times the disc's radius off its
-        // middle along each side, so the map reaches past 1.25 radii.
+        // middle along each side, so the reach is past 1.25 radii.
         assert!((part.margin - 1.25 * 2f32.sqrt() * 1.02).abs() < 0.06, "the card's corner: {}", part.margin);
-        let frame = Frame::of(&part.frame, part.margin);
         let (mut seen, mut off) = (0, 0);
         for i in -50i32..=50 {
             for j in -50i32..=50 {
                 let d = unit(add(c, add(scale(u, i as f32 / 40.0 * half), scale(v, j as f32 / 40.0 * half))));
-                let Some(uv) = frame.uv(d) else { continue };
-                if !(0.0..1.0).contains(&uv[0]) || !(0.0..1.0).contains(&uv[1]) {
-                    continue;
-                }
-                let on_card = i.abs() < 40 && j.abs() < 40;
-                match read(&part, uv, d) {
-                    Some(st) => {
-                        let want = [0.5 + 0.5 * i as f32 / 40.0, 0.5 + 0.5 * j as f32 / 40.0];
-                        assert!((st[0] - want[0]).abs() < 1e-3 && (st[1] - want[1]).abs() < 1e-3, "{st:?} vs {want:?}");
-                        seen += 1;
+                // As authored the body is its own part's: the ray is its own.
+                assert!(near(authored_ray(&part.frame, &part.frame, d).unwrap(), d, 1e-4), "the authored pose is the identity");
+                let hits = part.hits(&part.frame, d);
+                if i.abs() < 40 && j.abs() < 40 {
+                    // One triangle, or both where it is on their shared edge.
+                    assert!(!hits.is_empty() && hits.len() <= 2, "a ray on the card meets a triangle: {i} {j}: {hits:?}");
+                    let want = [0.5 + 0.5 * i as f32 / 40.0, 0.5 + 0.5 * j as f32 / 40.0];
+                    for hit in &hits {
+                        assert!((hit.st[0] - want[0]).abs() < 1e-3 && (hit.st[1] - want[1]).abs() < 1e-3, "{:?} vs {want:?}", hit.st);
                     }
-                    None => {
-                        assert!(!on_card || i.abs() == 40 || j.abs() == 40, "a ray on the card reads nothing: {i} {j}");
-                        off += 1;
-                    }
+                    seen += 1;
+                } else if i.abs() > 40 || j.abs() > 40 {
+                    assert!(hits.is_empty(), "off the card nothing is drawn: {i} {j}");
+                    off += 1;
                 }
             }
         }
-        // The map reaches the card's corners: a ray on the map off the card
-        // reads nothing, and one that read the wrong place would have
-        // failed the coordinate check.
-        assert!(seen > 2000, "{seen} read, {off} on the map read nothing");
+        assert!(seen > 2000 && off > 1000, "{seen} on the card, {off} off it");
+        // Its picture, through the part's own tint: the disc's grey.
+        let on = part.hits(&part.frame, c)[0];
+        let grey = part.texel(on.st);
+        assert!((0..4).all(|k| (grey[k] - [200.0 / 255.0, 200.0 / 255.0, 200.0 / 255.0, 1.0][k]).abs() < 2e-3), "{grey:?}");
     }
 
-    /// The sphere's map coordinate of a ray past the limb carries on from
-    /// the limb's: the painted card's soft edge past the traced disc is read
-    /// where it was drawn.
+    /// The triangles are drawn in the order the sky drew them: a ray
+    /// through two stacked cards meets both, first card first.
     #[test]
-    fn past_the_limb_the_map_carries_on_from_the_limb() {
-        let b = Placed::of(&Body { yaw: 40.0, pitch: 20.0, ..Body::of(BodyKind::Planet) });
-        let frame = Frame::of(&b, SPHERE_MARGIN);
-        let c = unit(b.centre);
-        let [u, _] = sky_bodies::sphere_frame(c);
-        for k in [0.5f32, 0.99, 1.1, 1.2] {
-            // The closest approach `k` radii off the centre, towards `u`.
-            let off = scale(u, k * b.radius);
-            let d = unit(add(b.centre, off));
-            let s = scale(sub(scale(d, dot(d, b.centre)), b.centre), 1.0 / b.radius);
-            let n = if k < 1.0 {
-                let t = b.hit([0.0; 3], d).expect("on the disc");
-                scale(sub(scale(d, t), b.centre), 1.0 / b.radius)
-            } else {
-                s
-            };
-            let got = sphere_uv(&b, n, SPHERE_MARGIN);
-            let want = frame.uv(d).unwrap();
-            assert!((got[0] - want[0]).abs() < 1e-3 && (got[1] - want[1]).abs() < 1e-3, "{k}: {got:?} vs {want:?}");
-        }
+    fn overlapping_triangles_are_met_in_draw_order() {
+        let c = dir(200.0, 15.0);
+        let [u, v] = sky_bodies::sphere_frame(c);
+        let half = 10f32.to_radians().tan();
+        let mut corners = card(c, half);
+        corners.extend(card(c, half));
+        let rgba = disc(64, 64, 0.4);
+        let picture = Picture { corners: &corners, rgba: &rgba, width: 64, height: 64 };
+        let part = part(r"scenarios\skies\test\shaders\test_planet", &picture, Look::default()).expect("a planet's part");
+        let d = unit(add(c, add(scale(u, 0.3 * half), scale(v, -0.2 * half))));
+        let order: Vec<usize> = part.hits(&part.frame, d).iter().map(|h| h.triangle).collect();
+        assert_eq!(order.len(), 2, "{order:?}");
+        assert!(order[1] == order[0] + 2 && order[0] < 2, "the first card's triangle, then the second's: {order:?}");
     }
 
-    /// An unmoved ring reads its part along the ray it is seen by; a ring
-    /// moved in Studio reads the painted ring at the same place round and
-    /// across it.
+    /// A planet moved, and made twice as large, carries its card: the ray
+    /// to its new middle reads the card's middle, and one 0.1 off the
+    /// middle on its plane reads the card where it is half as far off its
+    /// middle, the picture's rows and columns kept.
     #[test]
-    fn a_ring_reads_the_painted_ring_at_the_same_place_round_and_across() {
-        let b = Placed::of(&Body { yaw: 30.0, tilt: 5.0, ..Body::of(BodyKind::Ring) });
-        let (e1, e2) = ring_axes(&b);
-        for k in -10..=10 {
-            for across in [-1.2f32, 0.0, 0.6] {
-                let theta = (k as f32 * 12.0).to_radians();
-                let q = add(scale(add(scale(e1, theta.cos()), scale(e2, theta.sin())), b.radius), scale(b.axis, across * b.half_width));
-                let d = ring_direction(&b, &b, q);
-                let want = unit(add(b.centre, q));
-                assert!((0..3).all(|i| (d[i] - want[i]).abs() < 1e-4), "{d:?} vs {want:?}");
-            }
+    fn a_moved_planet_carries_its_card() {
+        let c = dir(200.0, 15.0);
+        let half = 10f32.to_radians().tan();
+        let corners = card(c, half);
+        let rgba = disc(64, 64, 0.4);
+        let picture = Picture { corners: &corners, rgba: &rgba, width: 64, height: 64 };
+        let part = part(r"scenarios\skies\test\shaders\test_planet", &picture, Look::default()).expect("a planet's part");
+        let mut b = part.frame;
+        let moved = dir(120.0, 40.0);
+        b.centre = scale(moved, len(b.centre) * 0.5);
+        b.frame = sky_bodies::sphere_frame(moved);
+        let k = view_scale(&b, &part.frame);
+        assert!(k > 1.9 && k < 2.4, "nearer, so larger: {k}");
+        let middle = part.hits(&b, moved);
+        let hit = *middle.first().expect("its middle meets the card");
+        assert!((hit.st[0] - 0.5).abs() < 0.05 && (hit.st[1] - 0.5).abs() < 0.05, "{:?}", hit.st);
+        let middle = hit.st;
+        let [u, v] = b.view_frame();
+        for (s, t) in [(0.1f32, 0.0f32), (0.0, -0.1), (-0.07, 0.07)] {
+            let d = unit(add(moved, add(scale(u, s), scale(v, t))));
+            let hits = part.hits(&b, d);
+            let hit = *hits.first().unwrap_or_else(|| panic!("on the card at {s} {t}"));
+            let want = [middle[0] + 0.5 * s / k / half, middle[1] + 0.5 * t / k / half];
+            assert!((hit.st[0] - want[0]).abs() < 0.01 && (hit.st[1] - want[1]).abs() < 0.01, "{:?} vs {want:?}", hit.st);
         }
-        // Moved: a place 150 degrees round from the far arch, half a
-        // half-width across (the near arch at 180 degrees is the eye).
-        let moved = Placed::of(&Body { yaw: 70.0, tilt: 5.0, ..Body::of(BodyKind::Ring) });
-        let theta = 150f32.to_radians();
-        let q = add(scale(add(scale(e1, theta.cos()), scale(e2, theta.sin())), b.radius), scale(b.axis, 0.5 * b.half_width));
-        let (p1, p2) = ring_axes(&moved);
-        let round = add(scale(p1, theta.cos()), scale(p2, theta.sin()));
-        let want = unit(add(add(moved.centre, scale(round, moved.radius)), scale(moved.axis, 0.5 * moved.half_width)));
-        let d = ring_direction(&b, &moved, q);
-        assert!((0..3).all(|i| (d[i] - want[i]).abs() < 1e-4), "the moved ring's same place: {d:?} vs {want:?}");
+        // Behind the body's plane nothing is drawn.
+        assert!(part.hits(&b, scale(moved, -1.0)).is_empty());
+    }
+
+    /// The ring's axes: towards its centre from the eye, and round.
+    fn axes(b: &Placed) -> ([f32; 3], [f32; 3]) {
+        let e1 = unit(b.centre);
+        (e1, cross(b.axis, e1))
+    }
+
+    /// The direction from the eye to the point `theta` round ring `b` from
+    /// its far arch and `across` half-widths off its middle.
+    fn ring_point(b: &Placed, theta: f32, across: f32) -> [f32; 3] {
+        let (e1, e2) = axes(b);
+        unit(add(add(b.centre, scale(add(scale(e1, theta.cos()), scale(e2, theta.sin())), b.radius)), scale(b.axis, across * b.half_width)))
     }
 
     /// A ring part painted over a third of the round only (a band opaque
-    /// in its middle, fading at its ends): at the authored pose it reads
-    /// exactly as painted across its solid run, and everywhere round the
-    /// whole ring and across the band it reads solid art, the seams
-    /// continuous.
+    /// in its middle, fading at its ends), as quads of its retail
+    /// triangles: it draws exactly those triangles with their coordinates,
+    /// ends where they end (nothing past), is carried by a ring turned in
+    /// Studio, and its whole strip is within its reach.
     #[test]
-    fn a_ring_wears_art_all_round() {
+    fn a_ring_draws_its_painted_triangles_and_ends_where_they_end() {
         let b = Placed::of(&Body { yaw: 30.0, tilt: 5.0, ..Body::of(BodyKind::Ring) });
-        let (e1, e2) = ring_axes(&b);
+        let (e1, e2) = axes(&b);
         // A strip of quads round 120 degrees of the ring, either side of
         // the far arch, half-width across; picture u round, v across.
-        let point = |theta: f32, across: f32| add(add(b.centre, scale(add(scale(e1, theta.cos()), scale(e2, theta.sin())), b.radius)), scale(b.axis, across * b.half_width));
+        let corner = |theta: f32, across: f32| add(add(b.centre, scale(add(scale(e1, theta.cos()), scale(e2, theta.sin())), b.radius)), scale(b.axis, across * b.half_width));
         let mut corners = Vec::new();
         let n = 24;
         for k in 0..n {
             let (t0, t1) = ((-60.0 + 120.0 * k as f32 / n as f32).to_radians(), (-60.0 + 120.0 * (k + 1) as f32 / n as f32).to_radians());
             let (s0, s1) = (k as f32 / n as f32, (k + 1) as f32 / n as f32);
-            let q = [(point(t0, -1.0), [s0, 0.0]), (point(t1, -1.0), [s1, 0.0]), (point(t1, 1.0), [s1, 1.0]), (point(t0, 1.0), [s0, 1.0])];
+            let q = [(corner(t0, -1.0), [s0, 0.0]), (corner(t1, -1.0), [s1, 0.0]), (corner(t1, 1.0), [s1, 1.0]), (corner(t0, 1.0), [s0, 1.0])];
             corners.extend([q[0], q[1], q[2], q[0], q[2], q[3]]);
         }
         let (w, h) = (64u32, 16u32);
         let mut rgba = vec![0u8; (w * h * 4) as usize];
         for y in 0..h {
             for x in 0..w {
-                // Fading over the last eighth at either end; a stripe a
-                // quarter of the way round, so a mirror shows.
                 let u = (x as f32 + 0.5) / w as f32;
                 let a = (u.min(1.0 - u) * 8.0).min(1.0);
-                let red = if (0.2..0.3).contains(&u) { 250 } else { 120 };
-                rgba[((y * w + x) * 4) as usize..][..4].copy_from_slice(&[red, 140, 160, (a * 255.0) as u8]);
+                rgba[((y * w + x) * 4) as usize..][..4].copy_from_slice(&[120, 140, 160, (a * 255.0) as u8]);
             }
         }
         let picture = Picture { corners: &corners, rgba: &rgba, width: w, height: h };
         let part = part(r"scenarios\skies\test\shaders\test_ring", &picture, Look::default()).expect("a ring's part");
-        assert!(part.frame.ring);
-        let [u0, u1] = part.solid;
-        assert!(u0 > 0.3 && u1 < 0.7 && u1 - u0 > 0.2, "the solid run within the painted third: {:?}", part.solid);
-        let band = 0.5 / RING_MARGIN;
-        for i in 0..400 {
-            let u = (i as f32 + 0.5) / 400.0;
-            for j in [-0.7f32, 0.0, 0.7] {
-                let uv = [u, 0.5 + band * j];
-                let got = worn_at(&part, uv, 0.0, true);
-                assert!(got[3] > 0.9, "art at {uv:?}: {got:?}");
-                if (u0..=u1).contains(&u) {
-                    let want = part.read(uv).expect("painted");
-                    let want = [want[0] * want[3], want[1] * want[3], want[2] * want[3], want[3]];
-                    assert_eq!(got, want, "as painted in the run at {uv:?}");
+        assert!(part.frame.ring && part.triangles.len() == 2 * n);
+        assert!((RING_MARGIN..=RING_MARGIN_MAX).contains(&part.margin), "{}", part.margin);
+        // Where each triangle is passed through, as authored and on the
+        // ring turned 40 degrees about the zenith (the part's strip turned
+        // with it): that triangle, its own coordinates.
+        let mut turned = part.frame;
+        turned.centre = sky_bodies::rotate(turned.centre, [0.0, 0.0, 1.0], 40f32.to_radians());
+        turned.axis = sky_bodies::rotate(turned.axis, [0.0, 0.0, 1.0], 40f32.to_radians());
+        for (index, (p, st)) in part.triangles.iter().enumerate() {
+            for (a, c) in [(0.3f32, 0.3f32), (0.1, 0.7), (0.6, 0.1)] {
+                let at = |k: usize| p[0][k] * (1.0 - a - c) + p[1][k] * a + p[2][k] * c;
+                let want = [0, 1].map(|k| st[0][k] * (1.0 - a - c) + st[1][k] * a + st[2][k] * c);
+                let d = unit([at(0), at(1), at(2)]);
+                for (body, d) in [(&part.frame, d), (&turned, sky_bodies::rotate(d, [0.0, 0.0, 1.0], 40f32.to_radians()))] {
+                    let hits = part.hits(body, d);
+                    assert!(
+                        hits.iter().any(|h| h.triangle == index && (h.st[0] - want[0]).abs() < 1e-3 && (h.st[1] - want[1]).abs() < 1e-3),
+                        "triangle {index}: {hits:?} vs {want:?}"
+                    );
                 }
             }
         }
-        // The seams: either side of each end of the run reads alike.
-        for end in [u0, u1] {
-            let (a, c) = (ring_around(end - 1e-4, part.solid), ring_around(end + 1e-4, part.solid));
-            assert!((a - c).abs() < 1e-3, "continuous at {end}: {a} {c}");
-        }
-    }
-
-    /// A sphere turned off its authored view wears art over all of it:
-    /// every point of the body, front and back, reads solid art (the back
-    /// the disc mirrored through the limb); at the authored view the face
-    /// reads exactly as painted, soft rim and all.
-    #[test]
-    fn a_turned_sphere_wears_art_all_over() {
-        let c = dir(200.0, 15.0);
-        let [u, v] = sky_bodies::sphere_frame(c);
-        let half = 6f32.to_radians().tan();
-        let at = |s: f32, t: f32| scale(add(c, add(scale(u, s * half), scale(v, t * half))), 3.0);
-        let quad = [(at(-1.0, -1.0), [0.0, 0.0]), (at(1.0, -1.0), [1.0, 0.0]), (at(1.0, 1.0), [1.0, 1.0]), (at(-1.0, 1.0), [0.0, 1.0])];
-        let corners = vec![quad[0], quad[1], quad[2], quad[0], quad[2], quad[3]];
-        // A disc, solid to 0.3 of the card, its rim fading to 0.4.
-        let (w, h) = (64u32, 64u32);
-        let mut rgba = vec![0u8; (w * h * 4) as usize];
-        for y in 0..h {
-            for x in 0..w {
-                let (s, t) = ((x as f32 + 0.5) / w as f32 - 0.5, (y as f32 + 0.5) / h as f32 - 0.5);
-                let r = (s * s + t * t).sqrt();
-                let a = ((0.4 - r) / 0.1).clamp(0.0, 1.0);
-                rgba[((y * w + x) * 4) as usize..][..4].copy_from_slice(&[180, (100.0 + 300.0 * s.abs()) as u8, 90, (a * 255.0) as u8]);
+        // Past the painted ends, all the way to just short of the eye (the
+        // seam under it at 180 degrees): nothing, as authored and turned.
+        let drawn = part.frame;
+        for i in 0..=100 {
+            let theta = 75.0 + 95.0 * i as f32 / 100.0;
+            for sign in [1.0f32, -1.0] {
+                for across in [-0.9f32, 0.0, 0.9] {
+                    let d = ring_point(&drawn, sign * theta.to_radians(), across);
+                    assert!(part.hits(&drawn, d).is_empty(), "past the painted end at {} {across}", sign * theta);
+                    let d = sky_bodies::rotate(d, [0.0, 0.0, 1.0], 40f32.to_radians());
+                    assert!(part.hits(&turned, d).is_empty(), "turned, past the painted end at {} {across}", sign * theta);
+                }
             }
         }
-        let picture = Picture { corners: &corners, rgba: &rgba, width: w, height: h };
-        let part = part(r"scenarios\skies\test\shaders\test_planet", &picture, Look::default()).expect("a planet's part");
-        assert!(part.solid[0] > 0.1 && part.solid[0] < 0.5 / part.margin, "solid within the limb: {:?}", part.solid);
-        let b = part.frame;
-        // Turned half round: every point of the sphere, front and back.
-        let mut seen = 0;
-        for i in 0..36 {
-            for j in 1..18 {
-                let (yaw, pitch) = ((i * 10) as f32, (j * 10) as f32 - 90.0);
-                let n = dir(yaw, pitch);
-                let got = worn_at(&part, sphere_uv(&b, n, part.margin), 1.0, true);
-                assert!(got[3] > 0.9, "art at {n:?}: {got:?}");
-                seen += 1;
-            }
-        }
-        assert!(seen > 500);
-        // The authored view: the face as painted, its soft rim soft.
-        let mut soft = 0;
-        for i in 0..50 {
-            let uv = [0.5 + 0.4 * i as f32 / 50.0, 0.5];
-            let exact = part.read(uv).unwrap_or([0.0; 4]);
-            let got = worn_at(&part, uv, 0.0, true);
-            assert_eq!(got, [exact[0] * exact[3], exact[1] * exact[3], exact[2] * exact[3], exact[3]]);
-            soft += usize::from(got[3] > 0.05 && got[3] < 0.95);
-        }
-        assert!(soft > 0, "the painted rim is soft at the authored view");
+        // Off the band's sides, and straight up its axis: nothing.
+        assert!(part.hits(&drawn, ring_point(&drawn, 0.0, part.margin + 0.5)).is_empty());
+        assert!(part.hits(&drawn, drawn.axis).is_empty());
     }
 
-    /// The shader's copies of the maps' sizes and margins and the rows'
-    /// stride are these.
+    /// The shader's copies of the rows' stride and the bindings are these,
+    /// and the shader holds none of the fill the triangles replaced.
     #[test]
-    fn the_shader_reads_the_maps_as_laid_out() {
+    fn the_shader_reads_the_rows_as_laid_out_and_holds_no_fill() {
         let wgsl = include_str!("volumes.wgsl");
         for line in [
-            format!("const PAINT_RING_MARGIN: f32 = {RING_MARGIN:?};"),
-            format!("const PAINT_SPHERE_MAP: u32 = {SPHERE_MAP}u;"),
-            format!("const PAINT_RING_MAP: vec2u = vec2u({}u, {}u);", RING_MAP.0, RING_MAP.1),
             format!("return apply.bodies[{}u + {}u * i + k];", sky_bodies::HEADER_ROWS, sky_bodies::BODY_ROWS),
             format!("bodies: array<vec4f, {}>,", sky_bodies::ROWS),
         ] {
             assert!(wgsl.contains(&line), "volumes.wgsl lacks {line}");
+        }
+        for gone in [
+            "paint_place", "paint_seen", "paint_bary", "paint_triangle", "paint_read", "paint_around", "paint_fill", "paint_over", "plain_layer", "paint_maps",
+            "PAINT_RING_MARGIN", "PAINT_SPHERE_MAP", "PAINT_RING_MAP", "binding(21)",
+        ] {
+            assert!(!wgsl.contains(gone), "volumes.wgsl still holds {gone}");
         }
     }
 
@@ -1046,15 +885,16 @@ mod tests {
         let planet = Part {
             frame: Placed::of(&Body::of(BodyKind::Planet)),
             triangles: Vec::new(),
-            map: vec![1],
-            map_size: (1, 1),
             levels: vec![vec![1, 2, 3, 255]],
             size: (1, 1),
             look: Look::default(),
-            solid: [0.0; 2],
             margin: SPHERE_MARGIN,
+            survey: SurveyPart { shader: r"skies\x\shaders\Wear_Test_Planet".into(), ..SurveyPart::default() },
+            band: None,
         };
+        begin_survey();
         offer(r"skies\x\shaders\Wear_Test_Planet", planet.clone());
+        assert_eq!(surveyed(), [planet.survey.clone()], "the sky being loaded's survey holds each part offered");
         assert_eq!(part_of("skies/other/wear_test_planet").as_deref(), Some(&planet), "by the name's last segment, case aside");
         let worn = worn_of(&[(BodyKind::Planet, Some("wear_test_planet".into())), (BodyKind::Ring, Some("wear_test_planet".into()))]);
         assert!(worn.parts[0].is_some() && worn.parts[1].is_none(), "a planet's part is no ring's");

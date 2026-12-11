@@ -146,7 +146,7 @@ pub fn write_area(r: &mut Record, w: &Water) -> Result<()> {
 /// The loss line for the water values written.
 pub fn written(w: &Water) -> String {
     format!(
-        "water values kept in the engine extension for the buoyancy step: density {} against water's, mass {}, box {:?} to {:?}",
+        "water values kept in the engine extension for the buoyancy step: density {} against water's, mass {}, box {:?} to {:?} (by design: nothing is lost, Halo 2's tag has no water fields so the engine extension holds them)",
         w.density, w.mass, w.min, w.max
     )
 }

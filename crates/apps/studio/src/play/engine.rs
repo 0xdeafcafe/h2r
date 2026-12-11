@@ -338,9 +338,11 @@ pub struct Engine {
 
 /// Whether the game at rest is asked to fill its level now: Studio's own
 /// game, held with its simulation unmounted, loaded, offering the method,
-/// and not asked since it launched.
-fn fill_wanted(own: bool, held: bool, loaded: bool, offered: bool, not_yet: bool) -> bool {
-    own && held && loaded && offered && not_yet
+/// its session read and open to writes, and not asked since it launched.
+/// A game asked before its session was read refused with "the session kind
+/// is unknown", and the refusal sat in the status bar.
+fn fill_wanted(own: bool, held: bool, loaded: bool, offered: bool, writable: bool, not_yet: bool) -> bool {
+    own && held && loaded && offered && writable && not_yet
 }
 
 /// What a new game takes of the renderer's state held here: each
@@ -695,6 +697,7 @@ impl Play {
             app.pairing.held,
             self.game_load().is_none(),
             self.has_method(agent_proto::sim::method::PLACEMENT_FILL),
+            self.session.is_some_and(|k| k.writes().is_ok()),
             app.pairing.engine.filled_for != self.launches,
         );
         if wanted {
@@ -798,12 +801,13 @@ mod tests {
 
     #[test]
     fn a_game_at_rest_is_asked_to_fill_once_its_level_is_loaded() {
-        assert!(super::fill_wanted(true, true, true, true, true));
-        // Not Studio's own, still playing, still loading, an old game, or asked already.
-        for off in 0..5 {
-            let mut f = [true; 5];
+        assert!(super::fill_wanted(true, true, true, true, true, true));
+        // Not Studio's own, still playing, still loading, an old game, its
+        // session not read yet (or closed to writes), or asked already.
+        for off in 0..6 {
+            let mut f = [true; 6];
             f[off] = false;
-            assert!(!super::fill_wanted(f[0], f[1], f[2], f[3], f[4]), "{off}");
+            assert!(!super::fill_wanted(f[0], f[1], f[2], f[3], f[4], f[5]), "{off}");
         }
     }
 

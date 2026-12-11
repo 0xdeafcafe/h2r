@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Dump Halo 3 render methods of a retail map: picks, option parameters, template, postprocess values.
 
-    python3 -I scripts/h3-render-method-dump.py disc/halo3.iso <map> [name-substring] [--level] [--ucode]
+    python3 -I scripts/h3-render-method-dump.py disc/halo3.iso <map> [name-substring] [--level] [--ucode] [--vtsh]
 
 Read only; same disc reader as scripts/h3-map-census.py (docs/tools/h3/notes/
 2026-12-06-self-illum-families-evidence.md). For each rmsh/rmhg/rmcs whose picks
@@ -369,6 +369,37 @@ def main():
         words = list(struct.unpack(">%dI" % (code_b // 4), data[lit_b : lit_b + code_b]))
         out.append(disassemble(words, pix))
         return "\n".join(out)
+
+    if "--vtsh" in flags:
+        # A global vertex shader tag (`glvs`, e.g. `shaders\foliage_shared_vertex_shaders`,
+        # name contains $H3_VTSH): for each vertex type the shader index of each
+        # entry point, then each shader's constant map, literal constants and
+        # microcode ($H3_VTSH_INDEX picks one shader). Layout: a block of 22
+        # vertex types (12 bytes: an entry point count, an address, 4 bytes),
+        # each a block of 16-byte entry points whose last word is the shader
+        # index (-1 none), then a block of 0x50-byte compiled shaders (as `vtsh`).
+        want = os.environ.get("H3_VTSH", "foliage_shared_vertex_shaders").lower()
+        only = os.environ.get("H3_VTSH_INDEX")
+        EPN = "default albedo static_default static_per_pixel static_per_vertex static_sh static_prt_ambient static_prt_linear static_prt_quadratic dynamic_light shadow_generate shadow_apply active_camo lightmap_debug_mode vertex_color_lighting water_tessellation water_shading dynamic_light_cinematic".split()
+        VT = "world rigid skinned particle_model flat_world flat_rigid flat_skinned screen debug transparent particle contrail light_volume chud_simple chud_fancy decorator tiny_position patchy_fog water ripple implicit_geometry beam".split()
+        for i in range(len(m.tags)):
+            if m.group(i) != "glvs" or want not in m.names[i].lower():
+                continue
+            gr = m.tag(m.tags[i][2], 0x18)
+            print("=== glvs %s" % m.names[i])
+            for t, e in enumerate(m.block(gr, 0x0, 12)):
+                n, at = struct.unpack_from(">II", e, 0)
+                if n > 64:
+                    continue
+                ix = [struct.unpack_from(">i", m.tag(at + 16 * k, 16), 12)[0] for k in range(n)]
+                if any(v >= 0 for v in ix):
+                    print("  vertex type %s: %s" % (VT[t] if t < len(VT) else t, " ".join("%s=%d" % (EPN[k], v) for k, v in enumerate(ix) if v >= 0)))
+            for k, e in enumerate(m.block(gr, 0x10, 0x50)):
+                if only is not None and k != int(only):
+                    continue
+                print("  --- vertex shader [%d] gprs=%d" % (k, be32(e, 0x48)))
+                print(compiled_text(e, False))
+        return
 
     INTEREST = ("plasma", "3_channel_self_illum", "multilayer_additive")
     for i in range(len(m.tags)):

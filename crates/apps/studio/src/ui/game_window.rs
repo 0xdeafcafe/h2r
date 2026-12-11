@@ -75,7 +75,9 @@ impl GameWindowUi {
         }
         let texture = self.picture.upload(picture, gpu);
         let frame = picture.frame().map(|f| (f.width, f.height));
-        let still = app.pairing.play_state == crate::play::warm::PlayState::Warm;
+        // Warm, or at rest (no input, no tick): no frames are meant to
+        // come, so no rate and no drops are shown.
+        let still = app.pairing.play_state == crate::play::warm::PlayState::Warm || picture.at_rest(now);
         let line = game_view::line(&stats, still);
         let (Some(texture), Some((w, h))) = (texture, frame) else {
             ui.text_disabled("Waiting for the game's first frame...");

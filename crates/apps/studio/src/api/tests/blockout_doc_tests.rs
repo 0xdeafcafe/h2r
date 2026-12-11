@@ -60,7 +60,7 @@ fn a_packages_document_is_read_and_counted_by_form() {
     std::fs::write(dir.join("blockout.yaml"), DOC).unwrap();
     let r = api.call(&mut app, m::BLOCKOUT_GET, json!({"map": "yard"})).expect("read");
     assert_eq!(r["map"], "yard");
-    assert_eq!(r["counts"], json!({"structure": 2, "piece": 1, "clip": 0, "cut": 0}));
+    assert_eq!(r["counts"], json!({"structure": 2, "piece": 1, "clip": 0, "cut": 0, "water": 0}));
     assert_eq!(r["document"]["brushes"].as_array().map(Vec::len), Some(3));
     assert_eq!(r["document"]["brushes"][2]["form"], "piece");
     assert_eq!(r["document"]["grid"], 16);

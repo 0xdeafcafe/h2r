@@ -554,6 +554,20 @@ pub fn next_popup_size(min: [f32; 2], max: [f32; 2]) {
     }
 }
 
+/// Put the next window in the middle of the screen (every frame, so its own size is known), so a
+/// popup that sizes itself opens centred, not against an edge.
+pub fn next_popup_centred(ui: &Ui) {
+    let size = ui.io().display_size();
+    // SAFETY: sets the next window's position on the UI thread's context.
+    unsafe {
+        dear_imgui_rs::sys::igSetNextWindowPos(
+            dear_imgui_rs::sys::ImVec2_c { x: size[0] * 0.5, y: size[1] * 0.5 },
+            dear_imgui_rs::sys::ImGuiCond_Always as i32,
+            dear_imgui_rs::sys::ImVec2_c { x: 0.5, y: 0.5 },
+        );
+    }
+}
+
 /// What a [`MenuItem`] marks (an icon control's glyph is a [`Mark`]).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum MenuMark {
@@ -903,6 +917,13 @@ pub fn readout(ui: &Ui, text: &str, colour: Option<[f32; 4]>) {
     record(Kind::Readout, text);
 }
 
+/// [`readout`] that wraps at the panel's edge instead of clipping there: for
+/// a sentence of a side panel.
+pub fn note(ui: &Ui, text: &str, colour: Option<[f32; 4]>) {
+    let _wrap = ui.push_text_wrap_pos(0.0);
+    readout(ui, text, colour);
+}
+
 /// A setting switch that applies its toggle to `on`.
 pub fn toggle(ui: &Ui, text: &str, id: &str, on: &mut bool) -> bool {
     let changed = switch(ui, text, id, *on);
@@ -1102,6 +1123,34 @@ pub fn check_glyphs(items: &[crate::probe::Item], drawn: &[Drawn]) -> Vec<String
         }
     }
     out
+}
+
+/// A picker's dialog, up while `want` is: `body` draws its content and
+/// answers whether to close it (a pick, its Close). Escape closes it too.
+/// `want` is the state an agent method sets (`<picker>` calls), so the
+/// window and the method open and close the same dialog. `min` and `max`
+/// bound its size.
+pub fn dialog(ui: &Ui, id: &str, want: &mut bool, min: [f32; 2], max: [f32; 2], body: impl FnOnce() -> bool) {
+    let up = ui.is_popup_open(id);
+    if *want && !up {
+        ui.open_popup(id);
+    } else if !*want && !up {
+        return;
+    }
+    next_popup_size(min, max);
+    let Some(_modal) = ui.begin_modal_popup_config(id).begin() else {
+        *want = false;
+        return;
+    };
+    if !*want || ui.is_key_pressed(dear_imgui_rs::Key::Escape) {
+        *want = false;
+        ui.close_current_popup();
+        return;
+    }
+    if body() {
+        *want = false;
+        ui.close_current_popup();
+    }
 }
 
 #[cfg(test)]

@@ -78,7 +78,7 @@ fn grab(parts: &Parts, after: Option<u64>) -> Result<Option<Grabbed>, String> {
     }))
 }
 
-/// A surface picture's GPU side: the frame copied into one of two shared
+/// A surface picture's GPU side: the frame copied into one of three shared
 /// surfaces, made again at the frame's size when it changes.
 #[cfg(target_os = "macos")]
 pub(crate) struct SurfacePair {
@@ -91,9 +91,12 @@ pub(crate) struct SurfacePair {
 struct Made {
     generation: u64,
     size: (u32, u32),
-    surfaces: [gfx::surface::SharedSurface; 2],
-    textures: [wgpu::Texture; 2],
+    surfaces: [gfx::surface::SharedSurface; SURFACES],
+    textures: [wgpu::Texture; SURFACES],
 }
+
+#[cfg(target_os = "macos")]
+use agent_proto::picture_surface::SURFACES;
 
 /// How long the copy may take on the GPU before the frame is given up.
 #[cfg(target_os = "macos")]
@@ -107,11 +110,12 @@ impl SurfacePair {
 
     fn make(&mut self, ctx: &GfxContext, size: (u32, u32)) -> Result<(), String> {
         use gfx::surface::SharedSurface;
-        let surfaces = [SharedSurface::create(size)?, SharedSurface::create(size)?];
+        let surfaces = [SharedSurface::create(size)?, SharedSurface::create(size)?, SharedSurface::create(size)?];
         let usage = wgpu::TextureUsages::COPY_DST;
         let textures = [
             surfaces[0].texture(&ctx.device, "picture surface 0", usage)?,
             surfaces[1].texture(&ctx.device, "picture surface 1", usage)?,
+            surfaces[2].texture(&ctx.device, "picture surface 2", usage)?,
         ];
         self.generation += 1;
         self.pair = Some(Made { generation: self.generation, size, surfaces, textures });
@@ -159,7 +163,7 @@ impl agent_proto::picture_surface::SurfaceWriter for SurfacePair {
             seq: frame.seq,
             pair: Pair {
                 generation: made.generation,
-                ids: [made.surfaces[0].id(), made.surfaces[1].id()],
+                ids: [made.surfaces[0].id(), made.surfaces[1].id(), made.surfaces[2].id()],
                 size: made.size,
             },
         }))

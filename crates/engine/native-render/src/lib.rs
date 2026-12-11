@@ -254,6 +254,7 @@ pub mod stage_images;
 pub mod sun_casters;
 pub mod sky_bodies;
 pub mod sky_paint;
+pub mod sky_ring;
 pub mod sun_live;
 pub mod sun_cycle;
 pub mod sun_tap;

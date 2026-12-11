@@ -578,7 +578,7 @@ pub fn page_title(id: u32) -> String {
         12 => "Weapon options".into(),
         13..=21 => format!("{} options", GameType::from_engine(id as i32 - 12)),
         22..=30 => "Summary".into(),
-        32..=40 => "Team options".into(),
+        31..=40 => "Team options".into(),
         n => format!("Page {n}"),
     }
 }

@@ -269,6 +269,14 @@ pub fn look_of(shader: &Shader, material: u16) -> Look {
     Look { name: shader.name.clone(), options, params: p, maps }
 }
 
+/// The look every level offers placed water
+/// (`level_packs::water_authored::PLAIN`): a flat, clear water with no
+/// bump and no reflection map, so no pack texture names it.
+pub fn plain_look() -> Look {
+    let shader = Shader { name: level_packs::water_authored::PLAIN.to_owned(), tile: [1.0, 1.0], bump: None, reflection: None };
+    look_of(&shader, u16::MAX)
+}
+
 /// The pack textures of `shader`'s maps, for material `material`.
 pub fn textures_of(shader: &Shader, material: u16) -> Vec<Texture> {
     let mut out = Vec::new();

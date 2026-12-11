@@ -176,6 +176,55 @@ const METHODS: &[(&str, &str, &str, &str, &str)] = &[
         r#"{"package":"string","path":"string"}"#,
         r#"{"package":"siege-example"}"#,
     ),
+    (
+        m::VARIANTS_LIST,
+        "The Game variants page: the game types a new variant can be of, the disc's built-in variants (`builtins`), the `.h2variant` files saved in the data root's game-variants folder (`files`), and the open variant: its name, game type, `dirty`, undo and redo, the `issues` the game would reject, and its settings by page, each with its `id`, title, help, `value` and the `choices` the game offers (empty without the disc: any whole number)",
+        "{}",
+        r#"{"open":"{name,type,dirty,can_undo,can_redo,issues,pages:[{title,settings:[{id,title,help,value,text,choices}]}]}|null","file":"string|null","note":"string|null","types":"[{key,name}]","builtins":"[{index,name,type}]","files":"[{name,file}]"}"#,
+        "{}",
+    ),
+    (
+        m::VARIANTS_OPEN,
+        "Open a game variant on the Game variants page: `new` a game type's key (slayer, oddball, king, juggernaut, ctf, assault, territories) for a variant with its engine's built-in script; `builtin` a built-in variant's index or name, as a copy to edit; `file` a .h2variant path; or `close`. Exactly one. With `brief` true the answer keeps each setting's id, title, value and text and leaves out the help and choices (variants.list has them). Answers the open variant and its file",
+        r#"{"new?":"string","builtin?":"integer|string","file?":"string","close?":"boolean","brief?":"boolean"}"#,
+        r#"{"open":"object|null","file":"string|null"}"#,
+        r#"{"new":"slayer"}"#,
+    ),
+    (
+        m::VARIANTS_SET,
+        "Edit the open game variant: `name`, and `settings` {setting: value} where a setting is its id or its title (any case) and a value a number, true or false, or the label of one of its choices. Every change or none: a setting the variant's game type does not have or a value out of range changes nothing. One undo step per setting. Answers variants.list",
+        r#"{"name?":"string","settings?":"object of setting id or title to value"}"#,
+        r#"{"open":"object","file":"string|null"}"#,
+        r#"{"name":"Quick slayer"}"#,
+    ),
+    (
+        m::VARIANTS_SAVE,
+        "Save the open game variant as <name>.h2variant in the data root's game-variants folder, where Custom Games, Launch and a playlist entry read it. REFUSED with no variant, no name, or a setting the game would reject (the reason names it). Answers {path, name}",
+        "{}",
+        r#"{"path":"string","name":"string"}"#,
+        "{}",
+    ),
+    (
+        m::VARIANTS_USE,
+        "Use the open game variant: `playlist` and `entry` (from 0) give that entry of the open playlist file its record, as playlist.entry_variant gives a script's; or `launch` saves it and starts it in Launch on the open level (as game.play {mode: launch, variant} does). Exactly one",
+        r#"{"playlist?":"integer","entry?":"integer","launch?":"boolean"}"#,
+        r#"{"used":"string","path?":"string"}"#,
+        r#"{"playlist":0,"entry":0}"#,
+    ),
+    (
+        m::VARIANTS_TARGET,
+        "The playlist entry the open game variant is given to (variants.use with no playlist and entry gives it there): `playlist` and `entry` (from 0) pick one of `entries`, the entries of the open playlist file's playlists in use; `clear` drops the pick. Answers `target` {playlist, entry, label} or null and `entries` [{playlist, title, entry, label, what}]. REFUSED for an entry the file does not have",
+        r#"{"playlist?":"integer","entry?":"integer","clear?":"boolean"}"#,
+        r#"{"target":"{playlist,entry,label}|null","entries":"[{playlist,title,entry,label,what}]"}"#,
+        "{}",
+    ),
+    (
+        m::VARIANTS_PICKER,
+        "A dialog of the Game variants page: `which` builtin (Start from a built-in variant; variants.open {builtin} picks one) or entry (the playlist entry to give the variant to; variants.target picks one), `open` true shows it, false closes it. With no `open` the state. Opening the entry dialog is REFUSED with no playlist file open. Answers {builtin, entry}, each whether its dialog is up",
+        r#"{"which?":"builtin|entry","open?":"boolean"}"#,
+        r#"{"builtin":"boolean","entry":"boolean"}"#,
+        r#"{"which":"builtin","open":true}"#,
+    ),
 ];
 
 impl Provider for GameSetup {
@@ -211,6 +260,13 @@ impl Provider for GameSetup {
             m::SIEGE_PLAN => siege_plan(app, p),
             m::SIEGE_SET => siege_set(app, p),
             m::SIEGE_SAVE => save(app, p, |app, target| app.siege_save(target)),
+            m::VARIANTS_LIST => Ok(app.variants_json()),
+            m::VARIANTS_OPEN => variants_open(app, p),
+            m::VARIANTS_SET => variants_set(app, p),
+            m::VARIANTS_SAVE => variants_save(app),
+            m::VARIANTS_USE => variants_use(app, p),
+            m::VARIANTS_TARGET => variants_target(app, p),
+            m::VARIANTS_PICKER => variants_picker(app, p),
             _ => return None,
         })
     }
@@ -306,6 +362,176 @@ fn skulls_open(app: &mut App, p: &P) -> Reply {
     }
     app.dispatch(Action::GameSetup(crate::app::game_setup::SetupAction::Page(crate::app::game_setup::SetupPage::Skulls)));
     Ok(skulls_list(app))
+}
+
+// ---- game variants ----
+
+/// Brings the page to the front, as the window's menu does, and answers the
+/// open variant (not the page's lists: variants.list has those).
+fn variants_shown(app: &mut App) -> Reply {
+    app.dispatch(Action::GameSetup(crate::app::game_setup::SetupAction::Page(crate::app::game_setup::SetupPage::Variants)));
+    Ok(app.variants_opened_json())
+}
+
+fn variants_open(app: &mut App, p: &P) -> Reply {
+    use crate::app::game_setup::game_variants::{VariantsEdit, type_of};
+    let asked = ["new", "builtin", "file", "close"].iter().filter(|k| p.has(k)).count();
+    if asked != 1 {
+        return Err(invalid("give one of new, builtin, file or close"));
+    }
+    let edit = if let Some(key) = p.opt_str("new")? {
+        VariantsEdit::New(type_of(key).ok_or_else(|| invalid(format!("no game type {key:?}: slayer, oddball, king, juggernaut, ctf, assault or territories")))?)
+    } else if let Some(v) = p.get("builtin") {
+        let at = match v {
+            Value::String(name) => {
+                app.variants_editor()
+                    .builtins()
+                    .iter()
+                    .position(|b| variants::panel::strip_icon(&b.name()).eq_ignore_ascii_case(name.trim()))
+                    .ok_or_else(|| invalid(format!("the disc lists no built-in variant {name:?}: variants.list's builtins")))?
+            }
+            v => int(v, "builtin")?,
+        };
+        VariantsEdit::Builtin(at)
+    } else if let Some(file) = p.opt_str("file")? {
+        VariantsEdit::File(file.into())
+    } else {
+        VariantsEdit::Close
+    };
+    app.variants_apply(edit).map_err(refused)?;
+    let mut shown = variants_shown(app)?;
+    if p.bool("brief")? {
+        shown["open"] = brief_variant(&shown["open"]);
+    }
+    Ok(shown)
+}
+
+/// An open variant as `variants.open {brief: true}` answers it: the page
+/// titles and each setting's id, title, value and text, without the help
+/// and choices that make the full answer tens of kilobytes.
+pub(crate) fn brief_variant(open: &Value) -> Value {
+    if open.is_null() {
+        return Value::Null;
+    }
+    let pages: Vec<Value> = open["pages"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .map(|page| {
+            let settings: Vec<Value> = page["settings"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .map(|s| json!({"id": s["id"], "title": s["title"], "value": s["value"], "text": s["text"]}))
+                .collect();
+            json!({"title": page["title"], "settings": settings})
+        })
+        .collect();
+    let mut brief = open.clone();
+    brief["pages"] = Value::Array(pages);
+    brief
+}
+
+/// The setting a key names: its id as text, or its title in any case.
+fn setting_of(schema: &variants::Schema, key: &str) -> Option<variants::SettingId> {
+    if let Ok(n) = key.trim().parse::<u32>() {
+        return schema.settings.keys().copied().find(|id| id.0 == n);
+    }
+    schema.settings.values().find(|d| d.title.eq_ignore_ascii_case(key.trim())).map(|d| d.id)
+}
+
+fn variants_set(app: &mut App, p: &P) -> Reply {
+    use crate::app::game_setup::game_variants::VariantsEdit;
+    let editor = app.variants_editor();
+    let current = editor.current().ok_or_else(|| refused("no game variant is open: variants.open"))?;
+    let ty = current.game_type();
+    // Every change or none: resolve and try each on a copy first.
+    let mut trial = current.clone();
+    let mut sets = Vec::new();
+    if let Some(settings) = p.get("settings") {
+        let settings = settings.as_object().ok_or_else(|| invalid("settings is an object of setting to value"))?;
+        for (key, v) in settings {
+            let id = setting_of(editor.schema(), key).ok_or_else(|| invalid(format!("no setting {key:?}: variants.list's pages")))?;
+            if !editor.schema().pages_for(ty).iter().any(|page| page.settings.contains(&id)) {
+                return Err(refused(format!("{key} is not a setting of {}", ty.label())));
+            }
+            let value = match v {
+                Value::Bool(b) => i32::from(*b),
+                Value::Number(n) => n.as_i64().and_then(|n| i32::try_from(n).ok()).ok_or_else(|| invalid(format!("{key} is a whole number")))?,
+                Value::String(label) => editor
+                    .schema()
+                    .settings
+                    .get(&id)
+                    .and_then(|d| d.choices.iter().find(|c| c.label.eq_ignore_ascii_case(label.trim())))
+                    .map(|c| c.value)
+                    .ok_or_else(|| invalid(format!("{label:?} is not one of the choices of {key}")))?,
+                _ => return Err(invalid(format!("{key} is a number, true or false, or a choice's label"))),
+            };
+            trial.set(id, value).map_err(|e| refused(format!("{key}: {e}")))?;
+            sets.push((id, value));
+        }
+    }
+    let name = p.opt_str("name")?;
+    if let Some(name) = name {
+        trial.set_name(name).map_err(|e| refused(e.to_string()))?;
+    }
+    if let Some(name) = name {
+        app.variants_apply(VariantsEdit::Name(name.to_owned())).map_err(refused)?;
+    }
+    for (id, value) in sets {
+        app.variants_apply(VariantsEdit::Set { id, value }).map_err(refused)?;
+    }
+    variants_shown(app)
+}
+
+fn variants_save(app: &mut App) -> Reply {
+    let path = app.variants_save().map_err(refused)?;
+    let name = app.variants_editor().current().map(|v| v.name()).unwrap_or_default();
+    Ok(json!({"path": path.display().to_string(), "name": name}))
+}
+
+fn variants_target(app: &mut App, p: &P) -> Reply {
+    use crate::app::game_setup::game_variants::VariantsEdit;
+    if p.has("clear") && p.bool("clear")? {
+        if p.has("playlist") || p.has("entry") {
+            return Err(invalid("clear and playlist/entry are alternatives"));
+        }
+        app.variants_apply(VariantsEdit::Target(None)).map_err(refused)?;
+    } else if p.has("playlist") || p.has("entry") {
+        let at = (p.usize("playlist")?, p.usize("entry")?);
+        app.variants_apply(VariantsEdit::Target(Some(at))).map_err(refused)?;
+    }
+    Ok(app.variants_target_json())
+}
+
+fn variants_picker(app: &mut App, p: &P) -> Reply {
+    use crate::app::game_setup::game_variants::{Picker, VariantsEdit};
+    if p.has("open") {
+        let which = match p.str("which")? {
+            "builtin" => Picker::Builtin,
+            "entry" => Picker::Entry,
+            other => return Err(invalid(format!("which is builtin or entry, not {other:?}"))),
+        };
+        app.variants_apply(VariantsEdit::Picker(which, p.bool("open")?)).map_err(refused)?;
+    }
+    Ok(app.variants_picker_json())
+}
+
+fn variants_use(app: &mut App, p: &P) -> Reply {
+    if p.bool("launch")? {
+        if p.has("playlist") || p.has("entry") {
+            return Err(invalid("launch and playlist/entry are alternatives"));
+        }
+        let path = app.variants_launch().map_err(refused)?;
+        return Ok(json!({"used": "launch", "path": path.display().to_string()}));
+    }
+    let (playlist, entry) = if p.has("playlist") || p.has("entry") {
+        (p.usize("playlist")?, p.usize("entry")?)
+    } else {
+        app.game_setup.variants.target.ok_or_else(|| invalid("give playlist and entry, launch, or pick an entry with variants.target"))?
+    };
+    app.variants_use(playlist, entry).map_err(refused)?;
+    Ok(json!({"used": format!("playlist {playlist} entry {entry}")}))
 }
 
 // ---- campaigns ----

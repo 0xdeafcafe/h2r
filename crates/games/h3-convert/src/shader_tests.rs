@@ -362,6 +362,62 @@ fn halogram_picks(over: &[(&str, &str)]) -> Picks {
         .collect()
 }
 
+/// The halogram draws plasma, from_diffuse and scope_blur glows, a
+/// constant_color albedo and the two additive overlays; the scope's
+/// heat colour and the overlay's maps and tint are stored.
+#[test]
+fn the_halogram_stores_scope_blur_plasma_and_its_overlay() {
+    use h3_tags::shader::{Glow, OverlayKind};
+    for illum in ["plasma", "from_diffuse", "scope_blur"] {
+        assert_eq!(family_for(RMHG, &halogram_picks(&[("self_illumination", illum)])), Ok(Family::Halogram), "{illum}");
+    }
+    assert_eq!(family_for(RMHG, &halogram_picks(&[("albedo", "constant_color")])), Ok(Family::Halogram));
+    for overlay in ["additive_detail", "multiply_and_additive_detail", "multiply"] {
+        assert_eq!(family_for(RMHG, &halogram_picks(&[("overlay", overlay)])), Ok(Family::Halogram), "{overlay}");
+    }
+    assert_eq!(family_for(RMHG, &halogram_picks(&[("overlay", "other")])), Err("overlay=other".into()));
+    let scope = Params {
+        floats: vec![
+            ("self_illum_color".into(), [0.0, 0.7, 0.0, 1.0]),
+            ("self_illum_heat_color".into(), [0.1, 1.0, 0.1, 1.0]),
+            ("self_illum_intensity".into(), [1.5; 4]),
+            ("overlay_tint".into(), [0.5, 0.25, 1.0, 1.0]),
+            ("overlay_intensity".into(), [2.0; 4]),
+        ],
+        textures: vec![
+            ("self_illum_map".into(), Some("p\\readout".into()), None),
+            ("overlay_map".into(), Some("p\\dither".into()), None),
+            ("overlay_detail_map".into(), Some("p\\grain".into()), None),
+            ("overlay_multiply_map".into(), Some("p\\grid".into()), None),
+        ],
+        ..Default::default()
+    };
+    let picks = halogram_picks(&[("self_illumination", "scope_blur"), ("overlay", "additive_detail"), ("edge_fade", "none")]);
+    let h = stored(Family::Halogram, &picks, &scope, Chart::None);
+    let s = h.shader.self_illum.clone().expect("self-illuminated");
+    assert_eq!((s.glow, s.color, s.colors[0], s.intensity), (Glow::ScopeBlur, [0.0, 0.7, 0.0, 1.0], [0.1, 1.0, 0.1, 1.0], 1.5));
+    assert_eq!(s.maps[0], Some(h3_tags::shader::map_key("p\\readout")));
+    let o = h.shader.overlay.clone().expect("an overlay");
+    assert_eq!((o.kind, o.tint, o.intensity), (OverlayKind::AdditiveDetail, [0.5, 0.25, 1.0, 1.0], 2.0));
+    assert_eq!(o.maps, [None, Some(h3_tags::shader::map_key("p\\dither")), Some(h3_tags::shader::map_key("p\\grain"))], "no multiply map for additive_detail");
+    let both = halogram_picks(&[("self_illumination", "multilayer_additive"), ("overlay", "multiply_and_additive_detail")]);
+    let o = stored(Family::Halogram, &both, &scope, Chart::None).shader.overlay.expect("an overlay");
+    assert_eq!((o.kind, o.maps[0]), (OverlayKind::MultiplyAndAdditiveDetail, Some(h3_tags::shader::map_key("p\\grid"))));
+    let multiply = halogram_picks(&[("self_illumination", "plasma"), ("overlay", "multiply")]);
+    let o = stored(Family::Halogram, &multiply, &scope, Chart::None).shader.overlay.expect("an overlay");
+    assert_eq!((o.kind, o.maps), (OverlayKind::Multiply, [None, Some(h3_tags::shader::map_key("p\\dither")), None]));
+    assert!(stored(Family::Halogram, &halogram_picks(&[]), &scope, Chart::None).shader.overlay.is_none());
+    // warp=from_texture: the map and its amounts.
+    let warp = Params {
+        floats: vec![("warp_amount_x".into(), [0.25; 4]), ("warp_amount_y".into(), [-0.5; 4]), ("warp_map".into(), [5.0, 8.0, 0.0, 0.0])],
+        textures: vec![("warp_map".into(), Some("p\\static".into()), None)],
+        ..Default::default()
+    };
+    let w = stored(Family::Halogram, &halogram_picks(&[("warp", "from_texture")]), &warp, Chart::None).shader.warp.expect("a warp");
+    assert_eq!((w.map, w.transform, w.amount), (Some(h3_tags::shader::map_key("p\\static")), [5.0, 8.0, 0.0, 0.0], [0.25, -0.5]));
+    assert!(stored(Family::Halogram, &halogram_picks(&[]), &warp, Chart::None).shader.warp.is_none());
+}
+
 /// Glass and the halogram (Guardian's picks): the blended options are
 /// covered, the halogram is its own family, and each stores its blend
 /// mode and its own values.
@@ -375,6 +431,7 @@ fn glass_and_the_halogram_store_their_blend_mode_and_values() {
     // edge_fade=none draws the glow whole, with no fade.
     assert_eq!(family_for(RMHG, &halogram_picks(&[("edge_fade", "none")])), Ok(Family::Halogram));
     assert_eq!(family_for(RMHG, &halogram_picks(&[("warp", "distort")])), Err("warp=distort".into()));
+    assert_eq!(family_for(RMHG, &halogram_picks(&[("warp", "from_texture")])), Ok(Family::Halogram));
     assert_eq!(family_for(RMHG, &halogram_picks(&[("albedo", "detail")])), Err("albedo=detail".into()));
 
     let glass = Params {
@@ -428,7 +485,7 @@ fn foliage_draws_as_the_standard_family_alpha_tested_unbumped() {
     assert_eq!(family_for(RMFL, &foliage_picks(&[("alpha_test", "none")])), Ok(Family::Standard));
     assert_eq!(family_for(RMFL, &foliage_picks(&[("material_model", "flat")])), Err("material_model=flat".into()));
     assert_eq!(family_for(RMFL, &foliage_picks(&[("albedo", "simple")])), Err("albedo=simple".into()));
-    // The wind sway and the per-vertex lighting are named.
+    // The per-vertex lighting is named; the wind sway is drawn.
     let group = h3_map::FourCc::new(RMFL).unwrap();
     assert_eq!(approximations_of(group, &foliage_picks(&[])), FOLIAGE_APPROXIMATED.to_vec());
     assert!(approximations_of(h3_map::FourCc::new(RMSH).unwrap(), &picks(&[])).is_empty());
@@ -456,6 +513,8 @@ fn foliage_draws_as_the_standard_family_alpha_tested_unbumped() {
     assert!(!sh.layers[0].bump);
     assert_eq!(sh.layers[0].diffuse_coefficient, 1.0);
     assert_eq!(sh.albedo_color, [0.592, 0.592, 0.592, 1.0]);
+    assert_eq!(sh.sway, Some(0.04), "animation_amplitude_horizontal is the sway");
+    assert_eq!(stored(Family::Standard, &picks(&[]), &Params::default(), Chart::None).shader.sway, None);
     assert_eq!(sh.alpha_test, Some(Some(h3_tags::shader::map_key("l\\leafa"))));
     assert_eq!(sh.blend_mode, BlendMode::OPAQUE);
     assert!(sh.self_illum.is_none());
@@ -596,6 +655,28 @@ fn the_self_illumination_options_and_the_custom_shader_store_their_values() {
     assert_eq!(s.frame, Some(h3_tags::shader::FrameInput::Ammo));
     assert_eq!((s.glow, s.color, s.colors[0], s.scalars[0], s.maps[0]), (Glow::Meter, [0.0, 1.0, 0.0, 1.0], [1.0, 0.0, 0.0, 1.0], 0.5, Some(map_key("p\\gauge"))));
 
+    // A decal render method (`rmd `) on an object model (the drum's
+    // `military_decals`) takes the decal family; a pick it does not draw
+    // names its category.
+    let picks_of = |v: &[(&str, &str)]| -> Picks { v.iter().map(|(c, o)| ((*c).to_owned(), (*o).to_owned())).collect() };
+    let decal = picks_of(&[("albedo", "diffuse_only"), ("blend_mode", "alpha_blend"), ("bump_mapping", "leave"), ("tinting", "none")]);
+    assert_eq!(family_for(RMD, &decal), Ok(Family::Decal));
+    let tinted = picks_of(&[("albedo", "diffuse_only"), ("blend_mode", "alpha_blend"), ("bump_mapping", "leave"), ("tinting", "fixed")]);
+    assert_eq!(family_for(RMD, &tinted), Err("tinting=fixed".to_owned()));
+    // from_diffuse (the Chill sun ring): the albedo is the glow, so it keeps
+    // no map and its colour and intensity are the shader's.
+    let sun = Params {
+        floats: vec![("self_illum_color".into(), [1.0, 0.5, 0.25, 1.0]), ("self_illum_intensity".into(), [2.0; 4])],
+        textures: vec![("base_map".into(), Some("p\\ring".into()), None)],
+        ..Default::default()
+    };
+    let from_diffuse = picks(&[("albedo", "default"), ("self_illumination", "from_diffuse"), ("blend_mode", "additive")]);
+    assert_eq!(family_for(RMSH, &from_diffuse), Ok(Family::Standard));
+    let made = stored(Family::Standard, &from_diffuse, &sun, Chart::None);
+    let s = made.shader.self_illum.clone().expect("self-illuminated");
+    assert_eq!((s.glow, s.color, s.intensity, s.maps), (Glow::FromDiffuse, [1.0, 0.5, 0.25, 1.0], 2.0, [None, None]));
+    assert_eq!(h3_tags::shader::Halo3Shader::parse(&made.shader.to_bytes()), Some(made.shader));
+
     // alpha_test=multiply_map (a custom shader): the alpha test map and the
     // multiply map, each with its transform.
     let net = Params {
@@ -686,6 +767,11 @@ fn a_colour_function_is_read_as_the_retail_blobs_are() {
     // A weapon function a draw can give is its input.
     let ColourRead::Moves(heat) = colour_fn(&ramp, "heat", 0.0) else { panic!("moves") };
     assert_eq!(heat.input, h3_tags::shader::FrameInput::Heat as u8);
+    // The object's vitalities are inputs a draw can give.
+    let ColourRead::Moves(v) = colour_fn(&ramp, "shield_vitality", 0.0) else { panic!("moves") };
+    assert_eq!(v.input, h3_tags::shader::FrameInput::ShieldVitality as u8);
+    let ColourRead::Moves(v) = colour_fn(&ramp, "body_vitality", 0.0) else { panic!("moves") };
+    assert_eq!(v.input, h3_tags::shader::FrameInput::BodyVitality as u8);
     // A transition of an object function: its shape, from and to
     // (plasma_pistol_display's meter_color_on).
     let transition = colour_blob(2, 2, [0x0022ff2b, 0, 0x00ff1315], [1 << 24, 0, 1.0f32.to_bits(), 0, 0]);

@@ -468,12 +468,12 @@ one tab at a time: Tool, Adjust, Image, Sequences, File.
 
 ### Start a new map
 
-**File > New scenario…** makes a map you can play straight away: a small
+**File > New map…** makes a map you can play straight away: a small
 lit courtyard with walls, a ramp and cover.
 
 1. Open your Halo 2 disc. The new map takes its tags from it.
-2. Choose **File > New scenario…**, type a name and pick a scenario kind and template.
-3. Click **Build**. The map opens when it is built, and it is listed
+2. Choose **File > New map…**, type a name, pick **Multiplayer** or **Campaign**, and pick a starter tile (**Courtyard**, **Empty** or **Weapon range**).
+3. Click **Build map**. The map opens when it is built, in block-out with the Plan tool on, and it is listed
    under **Packages**.
 
 | Kind | You get |

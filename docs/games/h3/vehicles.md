@@ -177,7 +177,7 @@ Halo 3 and Halo 2 move a wheel, tread, rotor, flap or barrel the same way: an ob
 | mode-tree overlays | type `+0xc` | already carried |
 | `vehi` `functions` (`0x2c`) | `obje +0x64` (`0x20`) | the ones the overlays name, and what they scale by or turn off with, after the template's (`vehicle_functions::records`) |
 
-A function Halo 3 names that the template already exports keeps the template's, named. A function's mapping bytes are Halo 2's blob (a `0x14` header and two sets of per-type data) with the range and every word big-endian (`vehicle_functions::blob`); bytes that do not then read as a blob of their type's length become an identity over 0 to 1, named. Flag bits past the first four have no Halo 2 bit and are named. Tests: `halo_3_mapping_bytes_swap_to_a_halo_2_blob`, `a_vehicle_carries_the_functions_its_overlays_name_after_the_templates`, `a_vehicle_tag_writes_the_overlay_functions`.
+A function Halo 3 names that the template already exports keeps the template's, named. A function's mapping bytes are Halo 3's (big-endian: a `0x20` header whose `+0x1c` states the length of the one or two sets after it) converted to Halo 2's blob (a `0x14` header and two sets of per-type data) by `vehicle_functions::blob`, which reads identity, constant, transition, periodic and a one-piece linear multi-spline; bytes of another kind or length become an identity over 0 to 1, named. Flag bits past the first four have no Halo 2 bit and are named. Tests: `halo_3_mapping_bytes_convert_to_a_halo_2_blob`, `a_vehicle_carries_the_functions_its_overlays_name_after_the_templates`, `a_vehicle_tag_writes_the_overlay_functions`.
 
 ### Physics
 
@@ -261,7 +261,7 @@ A vehicle's `material_effects` (`foot`: impact, scrape and tire sounds and effec
 
 ## Not verified
 
-- The moving parts are not played yet: the Halo 3 mapping function layout (the big-endian swap of the Halo 2 blob), that the Halo 2 handlers' values for a name sit in the range a Halo 3 function maps, and that each template vehicle's handlers answer the names its Halo 3 vehicle uses (a Hornet propeller, a Banshee flap, the Warthog chaingun's `barrel_spin`, a Scorpion tread). Run each vehicle and watch the overlays; a name no handler answers reads 0 and the part stays still.
+- The moving parts are not played yet: that the Halo 2 handlers' values for a name sit in the range a Halo 3 function maps, and that each template vehicle's handlers answer the names its Halo 3 vehicle uses (a Hornet propeller, a Banshee flap, the Warthog chaingun's `barrel_spin`, a Scorpion tread). Run each vehicle and watch the overlays; a name no handler answers reads 0 and the part stays still.
 
 - Every test of this page: `cargo xtask test -p h3-convert` (unit), `H3_ISO=disc/halo3.iso H2_DISC=disc/halo2.iso cargo xtask test -p h3-convert --disc` (`disc_riverworld_vehicles_convert_over_their_halo_2_kinds`, `disc_elephant_prowler_and_plasma_cannon_convert`, `disc_riverworld_hornet_and_chopper_convert_with_the_extension`), `cargo xtask test -p h3-map --disc`, `cargo xtask test -p cmd-h1`.
 - Buoyancy in a running game: the step and the water phase are tested on plain values and on the converter's output, not yet run on a level with waves or on a biped or crate (writing a biped's drag through `b77d0` is unwatched) (the interpretations under [Buoyancy](#buoyancy) stand until read from Halo 3's code and watched on Riverworld's river).

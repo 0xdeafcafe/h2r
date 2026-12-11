@@ -103,6 +103,21 @@ pub mod method {
     /// Install one of them as a console job (`install-content`).
     pub const CONTENT_INSTALL: &str = "content.install";
 
+    /// The Imports view: Halo 1 and Halo 3 maps, their conversion state,
+    /// gaps and log (docs/apps/studio/imports.md).
+    pub const IMPORTS_LIST: &str = "imports.list";
+    pub const IMPORTS_LOG: &str = "imports.log";
+    pub const IMPORTS_CONVERT: &str = "imports.convert";
+    pub const IMPORTS_OPEN: &str = "imports.open";
+    pub const IMPORTS_VIEW: &str = "imports.view";
+
+    /// Each BSP's lightmap on disk, the bake's state and the World's
+    /// lighting views in one answer (docs/apps/studio/light-lens.md, "Lightmaps").
+    pub const LIGHTING_LIGHTMAPS: &str = "lighting.lightmaps";
+    /// The Lightmaps window (Content > Lightmaps): open, close, its Bake
+    /// confirm and the World's shading.
+    pub const LIGHTING_VIEW: &str = "lighting.view";
+
     pub const DOC_LIST: &str = "doc.list";
     pub const DOC_OPEN: &str = "doc.open";
     pub const DOC_SAVE: &str = "doc.save";
@@ -145,6 +160,8 @@ pub mod method {
     pub const FORGE_VARIANT_DELETE: &str = "forge.variant.delete";
     pub const FORGE_VARIANT_ROTATE: &str = "forge.variant.rotate";
     pub const FORGE_MODE: &str = "forge.mode";
+    pub const FORGE_BUDGET: &str = "forge.budget";
+    pub const FORGE_VARIANT_PICKER: &str = "forge.variant.picker";
     pub const FORGE_EXPORT: &str = "forge.export";
     pub const FORGE_PALETTE: &str = "forge.palette";
     pub const FORGE_PREFAB_PLACE: &str = "forge.prefab.place";
@@ -268,6 +285,7 @@ pub mod method {
     pub const ENV_SET: &str = "env.set";
     pub const ENV_SUN: &str = "env.sun";
     pub const ENV_SKY: &str = "env.sky";
+    pub const ENV_TAB: &str = "env.tab";
     // The World's projection of the game's picture (api/world.rs;
     // docs/apps/studio/inspect.md, "Views"): `render.mode` on the paired game.
     pub const INSPECT_MODE: &str = "inspect.mode";
@@ -517,12 +535,20 @@ pub mod method {
     pub const SIEGE_PLAN: &str = "siege.plan";
     pub const SIEGE_SET: &str = "siege.set";
     pub const SIEGE_SAVE: &str = "siege.save";
+    pub const VARIANTS_LIST: &str = "variants.list";
+    pub const VARIANTS_OPEN: &str = "variants.open";
+    pub const VARIANTS_SET: &str = "variants.set";
+    pub const VARIANTS_SAVE: &str = "variants.save";
+    pub const VARIANTS_USE: &str = "variants.use";
+    pub const VARIANTS_TARGET: &str = "variants.target";
+    pub const VARIANTS_PICKER: &str = "variants.picker";
     pub const MAP_NEW: &str = "map.new";
     /// The data directory's Custom Maps packages: the map packages Studio
     /// made (`[package] tool = "studio"`). The game's `maps.list` lists
     /// them under Custom Maps with the tag store's community Halo 1
     /// levels, which are store levels, not packages, and not listed here.
     pub const MAPS_CUSTOM: &str = "maps.custom";
+    pub const MAP_TEMPLATES: &str = "map.templates";
     pub const HISTORY_NEW: &str = "history.new";
     pub const HISTORY_START: &str = "history.start";
     pub const HISTORY_OPEN: &str = "history.open";
@@ -551,6 +577,9 @@ pub mod method {
     pub const COMMAND_RUN: &str = "command.run";
     pub const SHELL_PANEL: &str = "shell.panel";
     pub const SHELL_MENU: &str = "shell.menu";
+    pub const SHELL_MENUS: &str = "shell.menus";
+    pub const SHELL_DIALOGS: &str = "shell.dialogs";
+    pub const SHELL_DIALOG: &str = "shell.dialog";
     pub const AI_ASK: &str = "ai.ask";
     pub const UI_PALETTE: &str = "ui.palette";
     pub const UI_SCREENS: &str = "ui.screens";
@@ -673,6 +702,14 @@ pub mod method {
     pub const PLACE_SCATTER: &str = "place.scatter";
     pub const PLACE_LAUNCHER: &str = "place.launcher";
     pub const PLACE_SLIDE: &str = "place.slide";
+    // The Water tool (api/water.rs; docs/apps/studio/water.md).
+    pub const WATER_TOOL: &str = "water.tool";
+    pub const WATER_LIST: &str = "water.list";
+    pub const WATER_ADD: &str = "water.add";
+    pub const WATER_SET: &str = "water.set";
+    pub const WATER_REMOVE: &str = "water.remove";
+    pub const WATER_LOOKS: &str = "water.looks";
+    pub const WATER_APPLY: &str = "water.apply";
 
     pub const MARKERS_LIST: &str = "markers.list";
     pub const MARKERS_RENDER: &str = "markers.render";

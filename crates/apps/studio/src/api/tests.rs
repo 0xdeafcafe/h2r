@@ -27,6 +27,7 @@ mod game_tests;
 mod stage_tests;
 mod playtest_tests;
 mod image_gen_tests;
+mod new_asset_tests;
 mod review_tests;
 mod scope_tests;
 mod chat_scope_tests;
@@ -65,6 +66,7 @@ mod doc_save_tests;
 mod problems_tests;
 mod jobs_tests;
 mod content_tests;
+mod imports_tests;
 mod import_tests;
 mod sound_edit_tests;
 mod pixels_tests;
@@ -85,6 +87,7 @@ mod history_tests;
 mod project_levels_tests;
 mod perf_tests;
 mod place_tests;
+mod water_tests;
 mod update_tests;
 
 struct Temp(PathBuf);
@@ -219,7 +222,12 @@ fn setup(api: &mut Api, app: &mut App, t: &Temp, name: &str) {
         | m::FIREFIGHT_PLACE
         | m::SIEGE_PLAN
         | m::SIEGE_SET
-        | m::SIEGE_SAVE => game_setup_tests::setup(api, app, t, name),
+        | m::SIEGE_SAVE
+        | m::VARIANTS_SET
+        | m::VARIANTS_SAVE
+        | m::VARIANTS_USE => game_setup_tests::setup(api, app, t, name),
+        // A surface of water to change and to delete (api/tests/water_tests.rs).
+        m::WATER_SET | m::WATER_REMOVE => c(m::WATER_ADD, json!({"rect": [0, 0, 8, 6], "height": 1.5, "look": "plain"})),
         // A level to nudge over and drop onto, a spawn point selected and
         // room to place another.
         m::TOOL_NUDGE | m::TOOL_DROP | m::TOOL_PLACE | m::TOOL_FACE | m::PLACE_SLIDE => {
@@ -302,12 +310,13 @@ fn setup(api: &mut Api, app: &mut App, t: &Temp, name: &str) {
         | m::FORGE_VARIANT_MOVE
         | m::FORGE_VARIANT_ROTATE
         | m::FORGE_VARIANT_DELETE
+        | m::FORGE_VARIANT_PICKER
         | m::FORGE_UPLOAD => {
             // The invented map variant `Castle` of the map `fixture`, open.
             forge_tests::open_castle(api, app);
         }
         // The mode on over the invented map: its variant is open to export.
-        m::FORGE_EXPORT => c(m::FORGE_MODE, json!({"on": true})),
+        m::FORGE_EXPORT | m::FORGE_BUDGET => c(m::FORGE_MODE, json!({"on": true})),
         m::FORGE_PREFAB_SAVE | m::FORGE_PREFAB_PLACE => {
             forge_tests::open_castle(api, app);
             app.forge_variants.open.as_mut().unwrap().selected = Some("added:1".into());
@@ -756,6 +765,7 @@ fn setup(api: &mut Api, app: &mut App, t: &Temp, name: &str) {
             );
         }
         n if n.starts_with("make.") => asset_maker_tests::setup(api, app, t, n),
+        n if n.starts_with("codex.") || n.starts_with("asset.new") => new_asset_tests::setup(api, app, t, n),
         n if n.starts_with("ai.") => ai_tests::setup(app, t),
         m::DOC_CLOSE | m::PLAYLIST_LIST | m::PLAYLIST_GET | m::PLAYLIST_SET | m::PLAYLIST_ENTRY => {
             c(
@@ -1898,6 +1908,10 @@ fn every_method_in_methods_has_a_test() {
                         // the real converters (api/tests/content_tests.rs
                         // checks the refusals).
                         | m::CONTENT_INSTALL
+                        // Nor a source to convert, nor a converted map to open
+                        // (api/tests/imports_tests.rs checks the refusals).
+                        | m::IMPORTS_CONVERT
+                        | m::IMPORTS_OPEN
                         // No candidate to keep without an owner; a script run needs
                         // the macOS sandbox (api/tests/asset_maker_tests.rs runs them).
                         | m::MAKE_LIKE_KEEP
@@ -2048,7 +2062,7 @@ fn every_method_in_methods_has_a_test() {
                 // Keep the fixture alive until the AI jobs have written their files.
                 assert!(app.ai.wait_idle(std::time::Duration::from_secs(20)));
                 // Keep the fixture alive until all example workers have written their PNGs.
-                if matches!(d.name, m::IMAGE_GENERATE | m::IMAGE_EDIT | m::IMAGE_VARIATIONS) {
+                if matches!(d.name, m::IMAGE_GENERATE | m::IMAGE_EDIT | m::IMAGE_VARIATIONS | "codex.test" | "asset.new") {
                     let ids = v["ids"].as_array().cloned().unwrap_or_else(|| vec![v["id"].clone()]);
                     for id in ids {
                         let id = id.as_u64().unwrap();
@@ -2492,12 +2506,13 @@ fn view_lighting_sets_the_mode_and_stats_report_it() {
     let read = call(&mut api, &mut app, m::VIEW_LIGHTING, Value::Null);
     assert_eq!(read["mode"], "game");
     assert!(read.get("view").is_none(), "the World has one view");
-    assert_eq!(read["modes"], json!(["game", "flat", "lightmap", "collision"]));
-    assert_eq!(read["debug_modes"], json!(["flat", "lightmap", "collision"]));
+    assert_eq!(read["modes"], json!(["game", "flat", "lightmap", "lightmap_density", "collision"]));
+    assert_eq!(read["debug_modes"], json!(["flat", "lightmap", "lightmap_density", "collision"]));
     // Every look is the game renderer's.
     for (look, want) in [
         ("flat", scenario_edit::native_view::Lighting::Flat),
         ("lightmap", scenario_edit::native_view::Lighting::LightmapOnly),
+        ("lightmap_density", scenario_edit::native_view::Lighting::LightmapDensity),
         ("collision", scenario_edit::native_view::Lighting::Collision),
     ] {
         let set = call(&mut api, &mut app, m::VIEW_LIGHTING, json!({"mode": look}));

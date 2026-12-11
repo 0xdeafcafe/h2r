@@ -90,6 +90,8 @@ connection to hold `session.claim`.
 | `lighting.live_only` | act | `{on?}` | holds Lighting Dynamic on its live, no-bake path (`true`) or lets it bake (`false`, when the game bakes on its own: `lighting.background_rebuild`, off by default); answers `{live_only}`, also `lighting.state`'s `dynamic.live_only`; `h2 play --editor-live-only` starts a game with it on |
 | `lighting.rebake`, `lighting.rebake.cancel`, `lighting.rebuild` | act | [`lighting`](#lighting-where-each-bsps-lightmaps-come-from) |
 | `lighting.reload` | act | [`lighting`](#lighting-where-each-bsps-lightmaps-come-from) |
+| `water.state` | read | [`water`](#water-the-packages-placed-water) |
+| `water.reload` | act | [`water`](#water-the-packages-placed-water) |
 | `edit.map`, `edit.tags`, `edit.get`, `edit.changes` | read | [`edit` and hot `render`](agent-api-edit.md#edit-and-hot-render-live-tag-and-shader-changes) |
 | `edit.set`, `edit.batch`, `edit.revert` | act | [`edit` and hot `render`](agent-api-edit.md#edit-and-hot-render-live-tag-and-shader-changes) |
 | `edit.arena` | read | [Block moves](agent-api-edit.md#block-moves) |
@@ -888,6 +890,12 @@ when the world reloads); the BSP's new record (`hash`, `bundle_hash`,
 `source`) replaces it once its world publishes, so read `lighting.state`
 again to see the new bundle. It refuses (`UNAVAILABLE`) with no BSP
 loaded. The game's process bakes nothing.
+
+## water: the packages' placed water
+
+`water.state` (read, no params) answers what the last BSP load did with the `water` items of the package stack: `loaded`, `map` (bare), `looks` (the water looks the level's own pack has, by name: what a placed surface may name beside `plain`), `plain`, `placed` (surfaces the packages gave), `added` (laid into the level's water), `skipped` (each with why: a look the level lacks), `from` (`<package>:<source>` of each item read) and `problems` (a package or item that did not read).
+
+`water.reload` (act, no params) loads the active BSP's world again so the water the packages hold now is the level's, as `lighting.reload` does: the old world keeps drawing until the new one is ready (`native_map_work::reload_bsp_swap`). It answers `water.state` as it was when asked with `reloading: true`, and refuses (`UNAVAILABLE`) with no BSP loaded. Studio sends it after each edit of the Water tool ([water.md](../../apps/studio/water.md)). The load itself reads the files ([water.md](../../engine/native-render/water.md), "Placed water"); `game_render::native_water_authored` is the game's side.
 
 ## Rules and limits
 

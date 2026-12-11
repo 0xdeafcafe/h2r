@@ -88,9 +88,13 @@ fn put_blip(mem: &mut dyn GuestMemory, at: u32, blip: &Blip) -> Result<(), MemFa
 pub fn plan(mem: &mut dyn GuestMemory, scratch: u32, mxcsr: u32, control: u16, user: u32, at: u32) -> Result<Option<Draw>, Why> {
     let unread = |_: MemFault| Why::Read("its point does not read".into());
     let point = [mem.u16(at).map_err(unread)? as i16, mem.u16(at.wrapping_add(2)).map_err(unread)? as i16];
-    let Some(sensor) = hud_sensor::draw(&*mem, mxcsr, control, user, point).map_err(|e| Why::Read(format!("{e:?}")))? else {
+    let Some(mut sensor) = hud_sensor::draw(&*mem, mxcsr, control, user, point).map_err(|e| Why::Read(format!("{e:?}")))? else {
         return Ok(None);
     };
+    // A jammer's noise blanks the tracker: the frame and the composite draw, no blip does.
+    if jammed(&*mem, user) {
+        sensor.blips.clear();
+    }
     // Each blip's body starts with the MXCSR the one before it left.
     let mut mxcsr = mxcsr;
     let mut blips = Vec::with_capacity(sensor.blips.len());
@@ -104,6 +108,40 @@ pub fn plan(mem: &mut dyn GuestMemory, scratch: u32, mxcsr: u32, control: u16, u
         blips.push(draw);
     }
     Ok(Some(Draw { user, point, centre: sensor.centre, value: sensor.value, blips, mxcsr }))
+}
+
+/// The players' globals (`+0xc` the four local users' players) and the
+/// players' table (`+0x44` its data, a record `0x21c` bytes, the player's
+/// unit at `+0x2c`).
+const PLAYER_GLOBALS: u32 = 0x004e_8c20;
+const PLAYERS: u32 = 0x004e_8c24;
+const PLAYER_ROW: u32 = 0x21c;
+const PLAYER_UNIT: u32 = 0x2c;
+
+/// The unit of local user `user`'s player; `None` for no player or no unit
+/// (or a memory that does not read).
+pub fn user_unit(mem: &dyn GuestMemory, user: u32) -> Option<u32> {
+    if user >= 4 {
+        return None;
+    }
+    let globals = mem.u32(PLAYER_GLOBALS).ok()?;
+    let player = mem.u32(globals.wrapping_add(0xc + 4 * user)).ok()?;
+    if player == u32::MAX {
+        return None;
+    }
+    let data = mem.u32(mem.u32(PLAYERS).ok()?.wrapping_add(0x44)).ok()?;
+    let unit = mem.u32(data.wrapping_add((player & 0xffff).wrapping_mul(PLAYER_ROW)).wrapping_add(PLAYER_UNIT)).ok()?;
+    (unit != u32::MAX).then_some(unit)
+}
+
+/// Whether a jammer's noise has blanked local user `user`'s tracker at the
+/// game's tick now (`sim_objects::equipment_steps::jammed`, set by a
+/// registered game's equipment step; nothing else sets it, so Halo 2's is
+/// never jammed).
+pub fn jammed(mem: &dyn GuestMemory, user: u32) -> bool {
+    let Some(unit) = user_unit(mem, user) else { return false };
+    let Some(now) = mem.u32(hud_sensor::TIME).ok().and_then(|time| mem.u32(time.wrapping_add(8)).ok()) else { return false };
+    sim_objects::equipment_steps::jammed(unit, now)
 }
 
 /// The user the HUD draws for: what `0x0013927e` and `0x001392a9` take.
@@ -251,6 +289,39 @@ mod tests {
         let mut m = FakeGuest::new();
         m.put_u16(0x0060_0000, 73).put_u16(0x0060_0002, 414);
         assert!(matches!(plan(&mut m, FRAME, 0x1f80, 0x027f, 0, 0x0060_0000), Err(Why::Read(_))));
+    }
+
+    /// Local user 1's player is player 5, whose unit is `unit`; the game's tick is `tick`.
+    fn game(unit: u32, tick: u32) -> FakeGuest {
+        let mut m = FakeGuest::new();
+        m.put_u32(PLAYER_GLOBALS, 0x1000)
+            .put_u32(0x1000 + 0xc + 4, 0x0004_0005)
+            .put_u32(PLAYERS, 0x2000)
+            .put_u32(0x2000 + 0x44, 0x3000)
+            .put_u32(0x3000 + 5 * PLAYER_ROW + PLAYER_UNIT, unit)
+            .put_u32(hud_sensor::TIME, 0x4000)
+            .put_u32(0x4000 + 8, tick);
+        m
+    }
+
+    #[test]
+    fn a_jammed_users_tracker_is_blank_until_the_jam_runs_out() {
+        let unit = 0x7a0b_0003;
+        let m = game(unit, 100);
+        assert_eq!(user_unit(&m, 1), Some(unit));
+        assert!(!jammed(&m, 1), "nothing jams it yet");
+        sim_objects::equipment_steps::jam(unit, 115);
+        assert!(jammed(&m, 1));
+        // The jam has run out by tick 115.
+        assert!(!jammed(&game(unit, 115), 1));
+    }
+
+    #[test]
+    fn a_user_with_no_player_or_no_unit_is_never_jammed() {
+        let m = game(u32::MAX, 0);
+        assert_eq!(user_unit(&m, 1), None, "the player has no unit");
+        assert_eq!(user_unit(&m, 9), None, "not a local user");
+        assert!(!jammed(&FakeGuest::new(), 0), "no game memory at all");
     }
 
     #[test]

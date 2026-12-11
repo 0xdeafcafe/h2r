@@ -531,7 +531,7 @@ impl App {
             },
             Doc::SourceAsset(_) => self.source_asset(doc).map(|s| s.id.clone()).unwrap_or_default(),
             Doc::Voice => format!("voice:{}", self.voices.doc.as_deref().unwrap_or_default()),
-            Doc::GameSetup => format!("game-setup:{}", self.game_setup.page.label().to_lowercase()),
+            Doc::GameSetup => format!("game-setup:{}", self.game_setup.page.slug()),
             Doc::Forge => self
                 .forge_variants
                 .open
@@ -547,8 +547,12 @@ impl App {
     /// The open tab `id` names: [`Self::doc_id`], the tool document's own
     /// name when its tab was opened from an item, or a tag's `0x...` id.
     pub fn find_doc(&self, id: &str) -> Option<Doc> {
+        // A page's id as its title spells it (`game-setup:game variants`)
+        // names it too.
+        let page = |text: &str| text.to_lowercase().replace([' ', '_', '-'], "");
         self.tabs.list().iter().map(|t| t.doc).find(|&d| {
             self.doc_id(d) == id
+                || d == Doc::GameSetup && page(id) == page(&format!("game-setup:{}", self.game_setup.page.label()))
                 || matches!(d, Doc::Tag(t) if format!("{:#010x}", t.0).eq_ignore_ascii_case(id))
                 || d.tool_id().is_some_and(|t| t == id)
         })
@@ -608,7 +612,12 @@ impl App {
             // Lines that are said and not kept are the batch's, not a
             // document's edits: nothing to ask about on close.
             Doc::Voice => false,
-            Doc::GameSetup => self.game_setup.skulls.dirty() || self.game_setup.campaign.dirty(),
+            // The tab shows one page, and its mark is that page's.
+            Doc::GameSetup => match self.game_setup.page {
+                super::game_setup::SetupPage::Skulls => self.game_setup.skulls.dirty(),
+                super::game_setup::SetupPage::Campaigns => self.game_setup.campaign.dirty(),
+                super::game_setup::SetupPage::Variants => self.game_setup.variants.dirty(),
+            },
             Doc::Forge => self.forge_variants.open.as_ref().is_some_and(|open| open.dirty()),
             Doc::Map => self.tool_dirty(ToolKind::Scenario) || self.tool_dirty(ToolKind::Textures),
             other => self.tool_dirty(other.holder().expect("a tool document")),
@@ -1141,7 +1150,10 @@ impl App {
             Doc::Voice => self.voices.doc = None,
             // The sets and the campaign stay for the next open.
             Doc::GameSetup => self.game_setup.opened = false,
-            Doc::Forge => self.forge_variants.open = None,
+            Doc::Forge => {
+                self.forge_variants.open = None;
+                self.forge_variants.picker = false;
+            }
             Doc::Package => {
                 self.package_document.read = None;
                 self.package_document.result = None;

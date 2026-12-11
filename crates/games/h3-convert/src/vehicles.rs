@@ -1166,7 +1166,7 @@ pub fn vehicle_tag(template: &LooseTag, src: &VehicleSource, halo2: &[String]) -
     if let Some(w) = &src.water {
         write_water(&mut r, w)?;
         losses.push(format!(
-            "water values kept in the engine extension for the buoyancy step: density {} against water's, mass {}, box {:?} to {:?}",
+            "water values kept in the engine extension for the buoyancy step: density {} against water's, mass {}, box {:?} to {:?} (by design: nothing is lost, Halo 2's tag has no water fields so the engine extension holds them)",
             w.density, w.mass, w.min, w.max
         ));
     }

@@ -1,0 +1,490 @@
+//! Water, a World placement tool on any open level (docs/apps/studio/water.md):
+//! pick Water, drag a rectangle on the ground, drag its height by the
+//! handle, pick a look, and the water is in the game's picture.
+//!
+//! The water is a package item (`content::package::Kind::Water`, the file
+//! `water/<map>.water.yaml` of the package edits go to: the write target,
+//! else `scratch`), one document of surfaces (`level_packs::water_authored`).
+//! Every edit writes the file first (an edit that cannot be written is not
+//! made), is one step of the window's Undo and Redo while the tool is in
+//! hand, and asks the game to load the level's world again
+//! (`water.reload`, `play::water`): the game's loader lays the surfaces
+//! into the level's own water (`game_render::water_authored`).
+//!
+//! The pointer is `viewport::water_tool`; `water.*` (`api::water`) calls the
+//! functions here.
+
+use content::package::{Kind, Maps};
+use level_packs::water_authored::{self as wa, Doc, Placed};
+use scenario_edit::geometry::{Ray, Vec3};
+
+use super::App;
+
+/// A gesture in progress. The shown water is the document with it
+/// applied ([`Water::shown`]); the document changes when it lets go.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Drag {
+    /// A new rectangle dragged out from `from` to `to` on the ground.
+    Rect { from: Vec3, to: Vec3 },
+    /// The picked surface's height, dragged by its handle.
+    Height { id: String, height: f32 },
+    /// One corner of the picked surface dragged on its own plane: `corner`
+    /// 0 to 3 (x0 y0, x1 y0, x1 y1, x0 y1) now at `at`.
+    Corner { id: String, corner: usize, at: [f32; 2] },
+    /// The picked surface carried over its plane: grabbed at `grab`, now
+    /// at `at`.
+    Move { id: String, grab: [f32; 2], at: [f32; 2] },
+}
+
+/// Where the game stands on the last `water.reload`.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub enum Reload {
+    /// Nothing asked, or no game to tell: its next load reads the files.
+    #[default]
+    Idle,
+    Sending,
+    Done,
+    Refused(String),
+}
+
+/// One undo step: the document before, and what the step was.
+#[derive(Clone, Debug)]
+struct Step {
+    before: Doc,
+    what: String,
+}
+
+/// The tool's state.
+#[derive(Debug, Default)]
+pub struct Water {
+    /// The Water tool is in hand.
+    pub on: bool,
+    /// The look dialog is open.
+    pub picker: bool,
+    /// The picked surface's id.
+    pub selected: Option<String>,
+    /// The look new water takes; none is the level's first look.
+    pub look: Option<String>,
+    pub drag: Option<Drag>,
+    /// Where the pointer meets the ground, while it is over the World.
+    pub cursor: Option<Vec3>,
+    /// The looks the game said the level's own water has (`water.state`).
+    pub game_looks: Vec<String>,
+    /// Ask the game to load the world again (`play::water`).
+    pub reload_outbox: bool,
+    /// Ask the game which looks the level has.
+    pub state_outbox: bool,
+    /// The game was asked which looks this level has: a paired game is
+    /// asked once per level, so new water takes the level's own look
+    /// rather than the plain one.
+    pub looks_asked: bool,
+    pub reload: Reload,
+    /// The water panel's corners on screen while it is drawn (the pointer
+    /// over it starts no gesture).
+    pub panel: Option<([f32; 2], [f32; 2])>,
+    /// A height typed in the panel and not yet entered: the surface and the
+    /// value.
+    pub height_draft: Option<(String, f32)>,
+    doc: Doc,
+    /// The package and map the document was read for.
+    key: Option<(String, String)>,
+    undo: Vec<Step>,
+    redo: Vec<Step>,
+}
+
+impl Water {
+    /// The document being edited.
+    pub fn doc(&self) -> &Doc {
+        &self.doc
+    }
+
+    /// The surfaces as they show: the document with the gesture applied.
+    pub fn shown(&self) -> Vec<Placed> {
+        let mut out = self.doc.surfaces.clone();
+        match &self.drag {
+            Some(Drag::Rect { from, to }) => out.push(
+                Placed { id: "new".into(), rect: [from[0], from[1], to[0], to[1]], height: from[2], look: self.look.clone().unwrap_or_else(|| wa::PLAIN.into()) }
+                    .normalised(),
+            ),
+            Some(Drag::Height { id, height }) => {
+                if let Some(s) = out.iter_mut().find(|s| s.id == *id) {
+                    s.height = *height;
+                }
+            }
+            Some(Drag::Corner { id, corner, at }) => {
+                if let Some(s) = out.iter_mut().find(|s| s.id == *id) {
+                    s.rect = corner_moved(s.rect, *corner, *at);
+                }
+            }
+            Some(Drag::Move { id, grab, at }) => {
+                if let Some(s) = out.iter_mut().find(|s| s.id == *id) {
+                    let d = [at[0] - grab[0], at[1] - grab[1]];
+                    s.rect = [s.rect[0] + d[0], s.rect[1] + d[1], s.rect[2] + d[0], s.rect[3] + d[1]];
+                }
+            }
+            None => {}
+        }
+        out
+    }
+
+    /// Whether Undo and Redo are this tool's.
+    pub fn takes_undo(&self) -> bool {
+        self.on
+    }
+
+    pub fn can_undo(&self) -> bool {
+        !self.undo.is_empty()
+    }
+
+    pub fn can_redo(&self) -> bool {
+        !self.redo.is_empty()
+    }
+
+    /// The surface the ray meets first, nearest the eye: each surface is a
+    /// plane at its height, and the one hit nearest wins.
+    pub fn pick(&self, ray: &Ray) -> Option<String> {
+        self.doc
+            .surfaces
+            .iter()
+            .filter_map(|s| {
+                let at = super::blockout::ground_hit(ray, s.height)?;
+                s.covers([at[0], at[1]]).then(|| {
+                    let d = [at[0] - ray.origin[0], at[1] - ray.origin[1], at[2] - ray.origin[2]];
+                    (d[0] * d[0] + d[1] * d[1] + d[2] * d[2], s.id.clone())
+                })
+            })
+            .min_by(|a, b| a.0.total_cmp(&b.0))
+            .map(|(_, id)| id)
+    }
+}
+
+/// `rect` with corner `corner` (0 x0 y0, 1 x1 y0, 2 x1 y1, 3 x0 y1) at
+/// `at`, the opposite corner kept.
+pub fn corner_moved(rect: [f32; 4], corner: usize, at: [f32; 2]) -> [f32; 4] {
+    let [x0, y0, x1, y1] = rect;
+    match corner {
+        0 => [at[0], at[1], x1, y1],
+        1 => [x0, at[1], at[0], y1],
+        2 => [x0, y0, at[0], at[1]],
+        _ => [at[0], y0, x1, at[1]],
+    }
+}
+
+/// Where the screen-facing handles of `s` are: the four corners and the
+/// height handle over the centre.
+pub fn corners(s: &Placed) -> [Vec3; 4] {
+    s.ring()
+}
+
+/// The height handle's point: the surface's centre.
+pub fn height_handle(s: &Placed) -> Vec3 {
+    s.centre()
+}
+
+/// The grid a gesture snaps to, world units: a sixteenth of a world unit.
+pub const SNAP: f32 = 0.0625;
+
+/// `v` on the snap grid.
+pub fn snap(v: f32) -> f32 {
+    (v / SNAP).round() * SNAP
+}
+
+impl App {
+    /// The package edits go to and the map the water is for, or why water
+    /// cannot be placed now, in the editor's words.
+    pub fn water_target(&self) -> Result<(String, String), String> {
+        if !self.session.is_open() {
+            return Err("Open a level first: water is placed on it".to_owned());
+        }
+        let map = self
+            .loaded_map()
+            .or_else(|| self.session.map_name())
+            .map(bare)
+            .filter(|m| !m.is_empty())
+            .ok_or_else(|| "This level has no name to keep its water under: save it first".to_owned())?;
+        Ok((self.patch_package(None), map))
+    }
+
+    /// Why the Water row is off, in the editor's words; none when water
+    /// can be placed.
+    pub fn water_off(&self) -> Option<String> {
+        self.water_target().err()
+    }
+
+    /// The document of the package and map the tool is for, read from the
+    /// package when it is a different one than was read last.
+    pub fn water_follow(&mut self) -> Result<(), String> {
+        let key = self.water_target()?;
+        if self.water.key.as_ref() == Some(&key) {
+            return Ok(());
+        }
+        // Another level than the one followed: its looks are asked for
+        // again (the first follow keeps what the game already said).
+        if self.water.key.is_some() {
+            self.water.looks_asked = false;
+            self.water.game_looks.clear();
+        }
+        let file = wa::file_for(&key.1);
+        let read = super::package_doc::item_file(&self.data_root(), &key.0, Kind::Water, &file);
+        let doc = match read {
+            Ok(Some(text)) => Doc::parse(&text).map_err(|e| format!("{file} in {} does not read: {e}", key.0))?,
+            Ok(None) => Doc::default(),
+            // The scratch package is made by the first edit.
+            Err(_) if key.0 == super::patch_store::SCRATCH => Doc::default(),
+            Err(e) => return Err(e.to_string()),
+        };
+        self.water.doc = doc;
+        self.water.key = Some(key);
+        self.water.undo.clear();
+        self.water.redo.clear();
+        self.water.selected = None;
+        self.water.drag = None;
+        Ok(())
+    }
+
+    /// Puts the Water tool in hand or away. In hand it follows the open
+    /// level's water and asks the game which looks the level has.
+    pub fn water_set_tool(&mut self, on: bool) -> Result<(), String> {
+        if on {
+            self.water_follow()?;
+            self.water.state_outbox = true;
+        } else {
+            self.water.drag = None;
+            self.water.picker = false;
+        }
+        self.water.on = on;
+        Ok(())
+    }
+
+    /// The looks water can take on the open level: the water shaders of
+    /// the level's own materials, the looks the game said it has, then the
+    /// plain look every level offers.
+    pub fn water_looks(&self) -> Vec<String> {
+        let mut out: Vec<String> = Vec::new();
+        if let Some(scene) = self.session.scene() {
+            for m in &scene.materials {
+                if scenario_edit::scene::is_water_template(&m.template) && !out.contains(&m.shader) {
+                    out.push(m.shader.clone());
+                }
+            }
+        }
+        for l in &self.water.game_looks {
+            if !out.contains(l) {
+                out.push(l.clone());
+            }
+        }
+        out.retain(|l| l != wa::PLAIN);
+        out.push(wa::PLAIN.to_owned());
+        out
+    }
+
+    /// The look new water takes: the one picked, if the level still has
+    /// it, else the level's first.
+    pub fn water_look(&self) -> String {
+        let looks = self.water_looks();
+        match &self.water.look {
+            Some(l) if looks.contains(l) => l.clone(),
+            _ => looks.first().cloned().unwrap_or_else(|| wa::PLAIN.to_owned()),
+        }
+    }
+
+    /// Takes the looks the game said the level's own water has
+    /// (`water.state`'s `looks`).
+    pub fn water_take_state(&mut self, state: &serde_json::Value) {
+        if let Some(looks) = state.get("looks").and_then(|l| l.as_array()) {
+            self.water.game_looks = looks.iter().filter_map(|l| l.as_str().map(str::to_owned)).collect();
+        }
+    }
+
+    /// Picks the look new water takes, and the picked surface's too when
+    /// one is picked (one undo step).
+    pub fn water_pick_look(&mut self, look: &str) -> Result<(), String> {
+        if !self.water_looks().iter().any(|l| l == look) {
+            return Err(format!("This level has no water look {look:?}: pick one of {}", self.water_looks().join(", ")));
+        }
+        self.water.look = Some(look.to_owned());
+        if let Some(id) = self.water.selected.clone() {
+            self.water_set(&id, None, None, Some(look))?;
+        }
+        Ok(())
+    }
+
+    /// The document is `next`: written to the package first, then one undo
+    /// step called `what`, and the game asked to load the world again.
+    fn water_commit(&mut self, next: Doc, what: String) -> Result<(), String> {
+        let (_, map) = self.water_target()?;
+        let text = next.to_yaml()?;
+        let (pkg, _) = self.package_dir_for(None)?;
+        let file = wa::file_for(&map);
+        super::package_doc::put_item_file(&self.data_root(), &pkg, Kind::Water, &file, Maps::Names(vec![map.clone()]), &text)
+            .map_err(|e| e.to_string())?;
+        let before = std::mem::replace(&mut self.water.doc, next);
+        self.water.undo.push(Step { before, what });
+        self.water.redo.clear();
+        self.water.key = Some((pkg, map));
+        self.water.reload_outbox = true;
+        Ok(())
+    }
+
+    /// Lays a surface: `rect` (x0, y0, x1, y1), `height`, `look` (the one
+    /// picked when none). Answers its id.
+    pub fn water_add(&mut self, id: Option<&str>, rect: [f32; 4], height: f32, look: Option<&str>) -> Result<String, String> {
+        self.water_follow()?;
+        let look = look.map_or_else(|| self.water_look(), str::to_owned);
+        if !self.water_looks().contains(&look) {
+            return Err(format!("This level has no water look {look:?}: pick one of {}", self.water_looks().join(", ")));
+        }
+        let (next, id) = self.water.doc.add(id, rect, height, &look)?;
+        self.water_commit(next, format!("add {id}"))?;
+        self.water.selected = Some(id.clone());
+        Ok(id)
+    }
+
+    /// Changes surface `id`: its rectangle, height or look.
+    pub fn water_set(&mut self, id: &str, rect: Option<[f32; 4]>, height: Option<f32>, look: Option<&str>) -> Result<(), String> {
+        self.water_follow()?;
+        if let Some(l) = look
+            && !self.water_looks().iter().any(|k| k == l)
+        {
+            return Err(format!("This level has no water look {l:?}: pick one of {}", self.water_looks().join(", ")));
+        }
+        let next = self.water.doc.set(id, rect, height, look)?;
+        self.water_commit(next, format!("change {id}"))
+    }
+
+    /// Removes surface `id`.
+    pub fn water_remove(&mut self, id: &str) -> Result<(), String> {
+        self.water_follow()?;
+        let next = self.water.doc.remove(id)?;
+        self.water_commit(next, format!("remove {id}"))?;
+        if self.water.selected.as_deref() == Some(id) {
+            self.water.selected = None;
+        }
+        Ok(())
+    }
+
+    /// The picked surface is deleted.
+    pub fn water_remove_selected(&mut self) {
+        let Some(id) = self.water.selected.clone() else { return };
+        if let Err(e) = self.water_remove(&id) {
+            self.error(e);
+        }
+    }
+
+    /// A gesture let go: the document takes what it made, as one step.
+    pub fn water_finish(&mut self, drag: Drag) {
+        let made = match drag {
+            Drag::Rect { from, to } => {
+                let rect = [from[0], from[1], to[0], to[1]];
+                self.water_add(None, rect, from[2], None).map(drop)
+            }
+            Drag::Height { id, height } => self.water_set(&id, None, Some(height), None),
+            Drag::Corner { id, corner, at } => {
+                let Some(rect) = self.water.doc.get(&id).map(|s| corner_moved(s.rect, corner, at)) else { return };
+                self.water_set(&id, Some(rect), None, None)
+            }
+            Drag::Move { id, grab, at } => {
+                let Some(s) = self.water.doc.get(&id) else { return };
+                let d = [at[0] - grab[0], at[1] - grab[1]];
+                let rect = [s.rect[0] + d[0], s.rect[1] + d[1], s.rect[2] + d[0], s.rect[3] + d[1]];
+                self.water_set(&id, Some(rect), None, None)
+            }
+        };
+        if let Err(e) = made {
+            self.error(e);
+        }
+    }
+
+    /// Undo or redo one step of the water. Answers whether there was one.
+    pub fn water_undo_redo(&mut self, undo: bool) -> bool {
+        let step = if undo { self.water.undo.pop() } else { self.water.redo.pop() };
+        let Some(step) = step else {
+            self.info(if undo { "nothing to undo" } else { "nothing to redo" });
+            return true;
+        };
+        let Ok((_, map)) = self.water_target() else { return true };
+        let text = match step.before.to_yaml() {
+            Ok(t) => t,
+            Err(e) => {
+                self.error(e);
+                return true;
+            }
+        };
+        let written = self.package_dir_for(None).and_then(|(pkg, _)| {
+            super::package_doc::put_item_file(&self.data_root(), &pkg, Kind::Water, &wa::file_for(&map), Maps::Names(vec![map.clone()]), &text)
+                .map(drop)
+                .map_err(|e| e.to_string())
+        });
+        if let Err(e) = written {
+            // The step stays where it was.
+            if undo { self.water.undo.push(step) } else { self.water.redo.push(step) }
+            self.error(e);
+            return true;
+        }
+        let after = std::mem::replace(&mut self.water.doc, step.before);
+        let back = Step { before: after, what: step.what.clone() };
+        if undo { self.water.redo.push(back) } else { self.water.undo.push(back) }
+        if self.water.selected.as_deref().is_some_and(|id| self.water.doc.get(id).is_none()) {
+            self.water.selected = None;
+        }
+        self.water.reload_outbox = true;
+        self.info(format!("{} {} in the water", if undo { "undid" } else { "redid" }, step.what));
+        true
+    }
+}
+
+/// The map's bare name.
+pub fn bare(map: &str) -> String {
+    content::package::bare_map(map)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn ray(origin: Vec3, dir: Vec3) -> Ray {
+        Ray { origin, dir }
+    }
+
+    #[test]
+    fn a_corner_moves_and_keeps_the_opposite_one() {
+        let r = [0.0, 0.0, 4.0, 2.0];
+        assert_eq!(corner_moved(r, 0, [1.0, 1.0]), [1.0, 1.0, 4.0, 2.0]);
+        assert_eq!(corner_moved(r, 2, [5.0, 6.0]), [0.0, 0.0, 5.0, 6.0]);
+        assert_eq!(corner_moved(r, 1, [3.0, -1.0]), [0.0, -1.0, 3.0, 2.0]);
+        assert_eq!(corner_moved(r, 3, [-2.0, 3.0]), [-2.0, 0.0, 4.0, 3.0]);
+    }
+
+    #[test]
+    fn the_snap_is_a_sixteenth_of_a_world_unit() {
+        assert_eq!(snap(0.03), 0.0);
+        assert_eq!(snap(0.04), 0.0625);
+        assert_eq!(snap(-1.0), -1.0);
+    }
+
+    #[test]
+    fn a_gesture_shows_the_document_with_it_applied() {
+        let doc = Doc::default().add(None, [0.0, 0.0, 4.0, 2.0], 1.0, "plain").unwrap().0;
+        let mut w = Water { doc, ..Water::default() };
+        w.drag = Some(Drag::Height { id: "water-1".into(), height: 3.0 });
+        assert_eq!(w.shown()[0].height, 3.0);
+        w.drag = Some(Drag::Move { id: "water-1".into(), grab: [1.0, 1.0], at: [2.0, 0.0] });
+        assert_eq!(w.shown()[0].rect, [1.0, -1.0, 5.0, 1.0]);
+        w.drag = Some(Drag::Rect { from: [5.0, 5.0, 2.0], to: [3.0, 4.0, 2.0] });
+        let shown = w.shown();
+        assert_eq!((shown.len(), shown[1].rect, shown[1].height), (2, [3.0, 4.0, 5.0, 5.0], 2.0));
+        assert_eq!(w.doc().surfaces.len(), 1, "the document is not changed by a gesture");
+    }
+
+    #[test]
+    fn a_ray_picks_the_surface_it_meets_first() {
+        let (doc, _) = Doc::default().add(None, [0.0, 0.0, 4.0, 4.0], 1.0, "plain").unwrap();
+        let (doc, _) = doc.add(None, [0.0, 0.0, 4.0, 4.0], 2.0, "plain").unwrap();
+        let w = Water { doc, ..Water::default() };
+        // From above, looking straight down: the higher surface is nearer.
+        assert_eq!(w.pick(&ray([2.0, 2.0, 10.0], [0.0, 0.0, -1.0])).as_deref(), Some("water-2"));
+        // From below, looking up: the lower one.
+        assert_eq!(w.pick(&ray([2.0, 2.0, -10.0], [0.0, 0.0, 1.0])).as_deref(), Some("water-1"));
+        assert_eq!(w.pick(&ray([9.0, 9.0, 10.0], [0.0, 0.0, -1.0])), None);
+    }
+}

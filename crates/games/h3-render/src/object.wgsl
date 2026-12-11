@@ -58,7 +58,7 @@ fn vs_object(
         t[k] = dot(m.xyz, tangent);
     }
     var out: V;
-    out.position = h1_position(world);
+    out.position = h1_position(h3_sway(world, uv));
     out.uv = uv;
     out.lightmap_uv = vec2<f32>(0.0);
     out.normal = n;

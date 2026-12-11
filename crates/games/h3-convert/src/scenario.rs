@@ -305,6 +305,54 @@ pub struct Source {
     /// The scenario's `trigger_volumes`, which the flocks' bounding volumes
     /// index.
     pub volumes: Vec<Volume>,
+    /// The scenario's `object_names`, which an attached trigger volume
+    /// indexes.
+    pub object_names: Vec<ObjectName>,
+}
+
+/// One `object_names` element: the placement block its type names and the
+/// placement's index in it.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct ObjectName {
+    /// The element's `type` (`0` biped ... `13` effect scenery; `-1` null).
+    pub kind: i16,
+    pub placement: i16,
+}
+
+impl ObjectName {
+    /// The placement block of this name's object type; `None` for a type
+    /// with no placement block read (a creature, a terminal, a projectile).
+    pub fn block(&self) -> Option<&'static str> {
+        Some(match self.kind {
+            0 => "bipeds",
+            1 => "vehicles",
+            2 => "weapons",
+            3 => "equipment",
+            6 => "scenery",
+            7 => "machines",
+            8 => "controls",
+            9 => "sound_scenery",
+            10 => "crates",
+            12 => "giants",
+            13 => "effect_scenery",
+            _ => return None,
+        })
+    }
+}
+
+impl Source {
+    /// Where the placement the object name `name` stands for puts its
+    /// object; `None` for an index that names no placement.
+    pub fn object_frame(&self, name: i16) -> Option<flocks::ObjectFrame> {
+        let n = self.object_names.get(usize::try_from(name).ok()?)?;
+        let (block, index) = (n.block()?, usize::try_from(n.placement).ok()?);
+        let p = self.placements.iter().find(|p| p.block == block && p.index == index)?;
+        Some(flocks::ObjectFrame {
+            position: p.position,
+            rotation: p.rotation,
+            moves: !matches!(block, "scenery" | "crates" | "sound_scenery" | "effect_scenery"),
+        })
+    }
 }
 
 /// One `creatures_palette` entry (a `crea` tag: an AI-free creature, a
@@ -492,6 +540,15 @@ fn read_creatures(
     out.creature_placements = index(scnr, "creatures_block").unwrap_or(0);
     out.flocks = scnr.block("flocks").unwrap_or_default().iter().map(|f| Flock::read(f, name)).collect();
     out.volumes = scnr.block("trigger_volumes").unwrap_or_default().iter().map(|v| Volume::read(v, name)).collect();
+    out.object_names = scnr
+        .block("object_names")
+        .unwrap_or_default()
+        .iter()
+        .map(|e| ObjectName {
+            kind: e.int("type").unwrap_or(-1) as i16,
+            placement: e.int("placement_index").unwrap_or(-1) as i16,
+        })
+        .collect();
 }
 
 /// Reads each `flck` of the flock palette into [`FlockUse::params`]; one
@@ -1596,13 +1653,13 @@ fn lost_fields(mp: &Mp, flag: bool) -> Vec<String> {
         out.push("spawn_flags not_initially_placed: Halo 2 has no checked flag for it".into());
     }
     if mp.remap != 0 {
-        out.push(format!("remapping_policy {}: Halo 2 has no such field", mp.remap));
+        out.push(format!("remapping_policy {}: Halo 2 has no such field (by design: Halo 2 has no remapping policy for a placed object)", mp.remap));
     }
     if mp.teleporter != 0 {
         out.push(format!("teleporter_channel {}: not a teleporter here", mp.teleporter));
     }
     if flag && mp.modes != 0 && mp.modes & 0x7f != 0x7f {
-        out.push(format!("game_engine_flags {:#x}: a netgame flag is in every mode its type serves", mp.modes));
+        out.push(format!("game_engine_flags {:#x}: a netgame flag is in every mode its type serves (by design: Halo 2's netgame flag has no per-mode flags; its type decides the modes that use it)", mp.modes));
     }
     out
 }
@@ -1678,7 +1735,7 @@ fn flock_blocks(
         })
         .collect();
     let owned: Vec<Flock> = usable.iter().map(|f| (*f).clone()).collect();
-    let (volumes, volume_map, volume_losses) = flocks::volume_elements(&owned, &src.volumes);
+    let (volumes, volume_map, volume_losses) = flocks::volume_elements(&owned, &src.volumes, &|n| src.object_frame(n));
     for why in volume_losses {
         misses.add(none_key("flocks"), why, false);
     }

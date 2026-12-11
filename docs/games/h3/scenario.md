@@ -102,7 +102,7 @@ The Halo 2 flock element (the retail campaign's 31 flocks, in 03a, 03b, 04b, 05a
 |---|---|---|
 | `0x00` | `i16` structure BSP; the flock step runs a flock only when it equals the loaded BSP's index | `bsp_index` when it names a converted BSP, else 0 (`flocks::bsp_index`; a named loss) |
 | `0x04` | `i16` bounding trigger volume | `bounding_trigger_volume_index`, the volume rewritten at its new index; `-1` when it names none |
-| `0x06` | `u16` flags | not written (meaning unproven: the retail values 0, 1, 2 do not line up with Halo 3's six) |
+| `0x06` | `u16` flags | Halo 3's `hard_boundaries_on_volume` (bit 1) as bit 0 and `flock_initially_stopped` (bit 2) as bit 1 (`flocks::halo2_flags`): Halo 2's two flags carry these names, and the retail values 0, 1 and 2 are the two bits; not proved by a read of the flock step |
 | `0x08` | `f32` ecology margin | `ecology_margin` |
 | `0x0c` | sources, `0x1c` each: position, yaw, pitch, radius, weight | `sources` |
 | `0x14` | sinks, `0x10` each: position, radius | `sinks` |
@@ -122,14 +122,14 @@ The runtime runs flocks: `sim-ai` steps each flock of the scenario (`flocks::f29
 Named losses, each under the tag or scenario it comes from (`h2 h1 store errors`):
 
 - A flock whose creature did not convert, or whose `flck` did not read, is left out, naming the reason; the creature's own loss names why it did not convert.
-- Flock flags, whose Halo 2 meaning is unproven (none is set); `production_frequency_bounds` when its two ends differ (the mean is written); `enemy_flock_index`, `source_scale_to_0_radius`, `sink_scale_to_0_radius`, a source's `ground_source` flag, `bsp_index` and `cluster_index` (Halo 2's source has none).
+- Flock flags `not_initially_created`, `flock_initially_perched`, `one_creature_per_source` and `scared_by_ai` (Halo 2's two flags are the ones above); `production_frequency_bounds` when its two ends differ (the mean is written); `enemy_flock_index`, `source_scale_to_0_radius`, `sink_scale_to_0_radius`, a source's `ground_source` flag, `bsp_index` and `cluster_index` (Halo 2's source has none).
 - A flock's `bsp_index` that names no structure BSP of the converted level (negative, or past the last): written 0, because Halo 2's flock step skips a flock whose BSP is not the loaded one, so it would never spawn.
 - A `flck`'s target numbers (`target_scale`, `target_distance`, `target_delay_time`, `target_kill_chance`) when set: Halo 2's flock has no target to chase.
-- A trigger volume attached to an object or node is written in world space at its stored frame; a volume index that names none is written `-1`.
+- A trigger volume attached to an object (`object_name_index`, an `object_names` element whose type and placement index find the placement) is written in world space: its forward, up and position composed with the placement's position and yaw, pitch and roll (`flocks::ObjectFrame`, `Source::object_frame`), which is where it is while the object stays put. Named: an object of a kind that moves (biped, vehicle, weapon, equipment, machine, control); a volume on a node (the node's offset in the model is not applied); a tilted object (the yaw, pitch, roll order is not proved on a tilted placement); an object name that names no placement (the stored frame is written as it is). An object name of -1 is no attachment: the volume is in the world as stored, whatever node it names, and nothing is named. A volume index that names none is written `-1`.
 - A `crea`'s team above Halo 2's sentinel (heretic, prophet, guilty), the suppress-ground-planes physics flag, flying flags, `climb_inflection_angle`, `airborne_reaction_time_scale`, `gravity_scale` (other than 1), impact damage, the metagame bucket, a material name that names no global material, and the shapes of a creature that is not spherical (Halo 3's pills).
 - The `creatures` block's placements: its element layout is in neither our definition nor Assembly's plugin (three raw words) and no disc map has an element in it.
 
-`scenario::read` (`read_creatures`) keeps the palettes with their uses, the flocks and the volumes; `read_flock_params` reads each `flck`; `convert` (`flock_blocks`) writes the flocks. The disc's flock maps: Construct (8 flocks of `fly_to_sink`, sentinels), Cyberdyne (4, cockatoo and other birds), Deadlock (1, elephantnose fish), Guardian (6, quadwing, glowbug, glowfly), Isolation (5, sentinels), Riverworld (6, butterflies, fish), Salvation (3, quadwing) and Zanzibar (5, seagulls); the other multiplayer maps have none. Disc test: `disc_creatures_and_flocks_are_read_and_named` (`h3-convert`, ignored, `$H3_ISO`) reads every `crea` and `flck` and writes it back to its bytes, then converts each map's flocks. Whether the converted flocks fly in a Halo 2 build is not checked here; the flock step (`sim-ai` `flocks::f293b30`) spawns only when the flock's BSP is the loaded one, its definition has a spawn rate and a most-objects count, and a spawn timer and room allow it, and `flock_start`/`flock_stop` (script builtins) toggle the record's running byte. Halo 3's flock flags (not initially created, hard boundaries, initially stopped, perched, one creature per source, scared by AI) stay unmapped, so every flock is created and runs. The jmad `z_position` loss is the skeleton node's Halo 3 pose helper and does not stop a bird from moving.
+`scenario::read` (`read_creatures`) keeps the palettes with their uses, the flocks and the volumes; `read_flock_params` reads each `flck`; `convert` (`flock_blocks`) writes the flocks. The disc's flock maps: Construct (8 flocks of `fly_to_sink`, sentinels), Cyberdyne (4, cockatoo and other birds), Deadlock (1, elephantnose fish), Guardian (6, quadwing, glowbug, glowfly), Isolation (5, sentinels), Riverworld (6, butterflies, fish), Salvation (3, quadwing) and Zanzibar (5, seagulls); the other multiplayer maps have none. Disc test: `disc_creatures_and_flocks_are_read_and_named` (`h3-convert`, ignored, `$H3_ISO`) reads every `crea` and `flck` and writes it back to its bytes, then converts each map's flocks. Whether the converted flocks fly in a Halo 2 build is not checked here; the flock step (`sim-ai` `flocks::f293b30`) spawns only when the flock's BSP is the loaded one, its definition has a spawn rate and a most-objects count, and a spawn timer and room allow it, and `flock_start`/`flock_stop` (script builtins) toggle the record's running byte. Halo 3's flags for a flock not initially created, perched, one creature per source and scared by AI are not mapped, so every flock is created. The jmad `z_position` loss is the skeleton node's Halo 3 pose helper and does not stop a bird from moving.
 
 ### Unmapped entries
 
@@ -155,8 +155,19 @@ A zone, field or mode Halo 2's game has no concept of leaves nothing it draws or
 | a placement that names no tag | an empty placement |
 | a machine's dynamic rigid bodies, a creature's physics model | a machine moves by its device and its animation, a creature's body is its `crea` spheres |
 | a beam's thickness or alpha along its length, a cross or n-gon profile | a contrail point's width and alpha follow its age; a viewer-facing ribbon shows the same from every side |
+| a contrail's or beam's profile fields (self acceleration, offset, rotation, secondary alpha, black point, palette gradient, intensity, fades, level of detail, functions of age), the beam's second location, a blend with no Halo 2 form (`add_src_times_dstalpha`, `inv_alpha_blend`, `pre_multiplied_alpha`) | Halo 2's `cont` has no such fields and its effect part names one location and a projectile to trail; its framebuffer blends are the eight of `cont.txt` |
+| a biped's physics model | the biped ragdolls and dies on Halo 2's physics model, built from its collision model |
+| a physics model's spring or position motors and powered chains (a plant's sway) | Halo 2's physics model has no motor |
+| a phantom's flag bits and orbit terms | Halo 2's phantom type has none |
+| `remapping_policy`, and a netgame flag's `game_engine_flags` | no such field; a netgame flag's type decides the modes that use it |
+| a sandbox role the sandbox file lists as `none` (`vehicle.elephant`, `vehicle.camera.security`, the deployable equipment, the detached turrets) | the file says why beside each row |
+| a muffin, a leaf system | Halo 2 has no model attachment that grows from a marker and no leaf system |
+| an effect scenery's marker | Halo 3's effect scenery is a null object with no marker of that name, so its effect plays at the origin there too |
+| an effect authored with no part and no particle system | it plays nothing in Halo 3 either |
+| the water values a vehicle or object keeps in the engine extension | kept, nothing lost: Halo 2's tag has no water fields |
+| a texture-pack image no map of the disc holds pixels for | the retail game finds the pixels in no map either ([bitmaps.md](bitmaps.md), "Empty resource rows") |
 
-Not by design, so still errors: `game_engine_flags` (the object is placed in modes Halo 3 left it out of), effect scenery, units, a crate or object that did not convert.
+Not by design, so still errors: `game_engine_flags` of an object (it is placed in modes Halo 3 left it out of), effect scenery whose effect has no part Halo 2 plays, units, a crate or object that did not convert.
 
 ### The base map's copies
 

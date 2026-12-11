@@ -370,6 +370,14 @@ pub mod method {
     /// world reloads (no map reload) and takes the newest bundle of its
     /// state (docs/extensions/agent/agent-api.md, "lighting").
     pub const LIGHTING_RELOAD: &str = "lighting.reload";
+    /// The placed water the last BSP load laid into the level's water, and
+    /// the looks the level's own water has (docs/extensions/agent/agent-api.md,
+    /// "water").
+    pub const WATER_STATE: &str = "water.state";
+    /// Loads the active BSP's world again so the packages' placed water is
+    /// the level's; the old world draws until the new one is ready
+    /// (docs/extensions/agent/agent-api.md, "water").
+    pub const WATER_RELOAD: &str = "water.reload";
     /// Active mixer voices, bin gains and distance-dependent path parameters.
     pub const AUDIO_VOICES: &str = "audio.voices";
     /// The last sound start requests and what became of each: admitted or

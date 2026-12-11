@@ -275,7 +275,7 @@ pub fn batch_uniform(shader: &Halo3Shader, lit: bool, curves: [[Curve; 2]; LAYER
         u[69] = if s.detail { crate::reference::DETAIL_MULTIPLIER } else { 1.0 };
         // 2: self_illum_times_diffuse, its primary_change_color_blend in w;
         // 3 plasma, 4 3_channel_self_illum, 5 multilayer_additive, 6
-        // simple_with_alpha_mask, 7 meter.
+        // simple_with_alpha_mask, 7 meter, 8 from_diffuse, 9 scope_blur.
         u[70] = match s.glow {
             Glow::Map if s.times_diffuse.is_some() => 2.0,
             Glow::Map => 1.0,
@@ -284,6 +284,8 @@ pub fn batch_uniform(shader: &Halo3Shader, lit: bool, curves: [[Curve; 2]; LAYER
             Glow::Multilayer => 5.0,
             Glow::MapAlpha => 6.0,
             Glow::Meter => 7.0,
+            Glow::FromDiffuse => 8.0,
+            Glow::ScopeBlur => 9.0,
         };
         u[71] = s.times_diffuse.unwrap_or(0.0);
         // The glow's extra colours and scalars (`glow_b`, `glow_c`,
@@ -322,6 +324,22 @@ pub fn batch_uniform(shader: &Halo3Shader, lit: bool, curves: [[Curve; 2]; LAYER
         u[84] = f32::from(shader.albedo as u8);
         u[85] = f32::from(u8::from(shader.alpha_test.is_some()));
     }
+    // A halogram's warp: layer 3's base slot and transform, and the amounts.
+    if let Some(w) = shader.warp.as_ref().filter(|_| one_layer) {
+        u[100..104].copy_from_slice(&w.transform);
+        u[WARP..WARP + 4].copy_from_slice(&[1.0, w.amount[0], w.amount[1], 0.0]);
+    }
+    // A halogram's overlay: its maps take the second map's, the alpha test
+    // map's and the multiply map's slots, so their transforms are those
+    // slots' (`batch_group` binds them).
+    if let Some(o) = shader.overlay.as_ref().filter(|_| one_layer) {
+        u[36..40].copy_from_slice(&o.transforms[1]);
+        u[40..44].copy_from_slice(&o.transforms[2]);
+        u[44..48].copy_from_slice(&o.transforms[0]);
+        u[OVERLAY] = f32::from(o.kind as u8);
+        u[OVERLAY + 1] = o.intensity;
+        u[OVERLAY + 4..OVERLAY + 8].copy_from_slice(&o.tint);
+    }
     // The blend mode (`standard.wgsl`: a blended material writes its
     // alpha, pre-multiplied alpha scales its colour by it) and the
     // halogram's arm.
@@ -357,6 +375,9 @@ pub fn batch_uniform(shader: &Halo3Shader, lit: bool, curves: [[Curve; 2]; LAYER
     if shader.family == Family::Decal {
         let [start, end] = shader.fade.unwrap_or([f32::MAX, f32::MAX]);
         u[DECAL..DECAL + 4].copy_from_slice(&[1.0, start, end, 0.0]);
+    }
+    if let Some(amplitude) = shader.sway {
+        u[SWAY..SWAY + 2].copy_from_slice(&[amplitude, 1.0]);
     }
     put_atmosphere(&mut u, &h3_tags::shader::ATMOSPHERE_OFF);
     u
@@ -606,6 +627,7 @@ pub(crate) fn batch_group(
     let mut curves = [[Curve::Gamma2; 2]; LAYERS];
     let mut bumps = [false; LAYERS];
     let mut third_curve = Curve::Gamma2;
+    let mut multiply_curve = Curve::Gamma2;
     // A one-layer material's (standard or halogram) self-illumination
     // reads layer 1's base and detail slots (`batch_uniform`): white where
     // it names no map, and no detail for `simple`.
@@ -623,6 +645,12 @@ pub(crate) fn batch_group(
             // The second albedo map (grey where missing, as a
             // detail map reads) and the alpha test map (white:
             // drawn where missing).
+            // A halogram's overlay map and overlay detail map take these
+            // slots, grey where missing.
+            None if l == 2 && one_layer && s.overlay.is_some() => {
+                let maps = s.overlay.as_ref().map_or([None; 3], |o| o.maps);
+                (view(maps[1], grey).unwrap_or_else(|d| d), view(maps[2], grey).unwrap_or_else(|d| d))
+            }
             None if l == 2 && one_layer => (
                 view(s.second, grey).unwrap_or_else(|d| d),
                 view(s.alpha_test.flatten(), white).unwrap_or_else(|d| d),
@@ -638,13 +666,25 @@ pub(crate) fn batch_group(
         }
         // The multiply map of alpha_test=multiply_map takes layer 2's bump
         // slot (white where missing: its alpha 1).
-        let multiply = (one_layer && l == 2).then(|| view(s.alpha_multiply, white).unwrap_or_else(|d| d));
+        // A halogram's overlay_multiply_map takes it too.
+        let multiply_key = s.overlay.as_ref().map_or(s.alpha_multiply, |o| o.maps[0]);
+        let multiply = (one_layer && l == 2).then(|| view(multiply_key, white).unwrap_or_else(|d| d));
+        if let Some((_, curve)) = &multiply {
+            multiply_curve = *curve;
+        }
         // A one-layer material's parallax height map and detail bump map
         // take layer 3's base and bump slots (grey, the neutral height,
         // and flat where the material has none).
         let height = (one_layer && l == 3).then(|| s.parallax.and_then(|p| p.map)).flatten();
         let detail_bump = (one_layer && l == 3).then(|| s.detail_bump.and_then(|d| d.map)).flatten();
-        let base = if height.is_some() { view(height, grey).unwrap_or_else(|d| d) } else { base };
+        let warp = (one_layer && l == 3).then(|| s.warp.as_ref().and_then(|w| w.map)).flatten();
+        let base = if height.is_some() {
+            view(height, grey).unwrap_or_else(|d| d)
+        } else if warp.is_some() {
+            view(warp, grey).unwrap_or_else(|d| d)
+        } else {
+            base
+        };
         let bump = match (third, multiply) {
             (Some(t), _) => Err(t),
             (None, Some(m)) => Err(m),
@@ -670,6 +710,9 @@ pub(crate) fn batch_group(
     let mut u = uniform(curves, bumps);
     if one_layer {
         u[59] = f32::from(third_curve as u8);
+        if s.overlay.is_some() {
+            u[OVERLAY + 3] = f32::from(multiply_curve as u8);
+        }
     }
     queue.write_buffer(&buffer, 0, bytemuck::cast_slice(&u));
     let tv = wgpu::BindingResource::TextureView;
@@ -682,7 +725,21 @@ pub(crate) fn batch_group(
 }
 
 /// The floats of the per-batch uniform block.
-pub const BATCH_FLOATS: usize = 244;
+pub const BATCH_FLOATS: usize = 260;
+
+/// Where the block's `warp` starts (`standard.wgsl`): x 1 when a halogram's
+/// warp is drawn, y and z `warp_amount_x` and `warp_amount_y`. The warp map
+/// is layer 3's base map, its transform layer 3's.
+pub const WARP: usize = 256;
+
+/// Where the block's `overlay` and `overlay_tint` start (`standard.wgsl`):
+/// a halogram's overlay kind (x), intensity (y) and multiply map curve (w),
+/// then its tint.
+pub const OVERLAY: usize = 248;
+
+/// Where the block's `sway` starts (`standard.wgsl`'s `sway`): x the foliage
+/// wind's amplitude (`animation_amplitude_horizontal`), y 1 when drawn.
+pub const SWAY: usize = 244;
 
 /// Where the block's terrain environment map starts (`standard.wgsl`'s
 /// `env`, `env_k`, `env_s`): the tint (w 1 when drawn); four vectors of
@@ -782,7 +839,7 @@ impl Layouts {
         let frame = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
             label: Some("h3 frame"),
             entries: &[
-                [uniform(0, wgpu::ShaderStages::VERTEX_FRAGMENT), sampler(1), uniform(2, wgpu::ShaderStages::FRAGMENT), uniform(3, wgpu::ShaderStages::VERTEX_FRAGMENT)].as_slice(),
+                [uniform(0, wgpu::ShaderStages::VERTEX_FRAGMENT), sampler(1), uniform(2, wgpu::ShaderStages::VERTEX_FRAGMENT), uniform(3, wgpu::ShaderStages::VERTEX_FRAGMENT)].as_slice(),
                 // Bindings 4 to 11: the lights and the live sun
                 // (`crate::lights::BINDINGS`).
                 crate::lights::layout_entries().as_slice(),

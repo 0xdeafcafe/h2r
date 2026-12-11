@@ -18,13 +18,16 @@ mod forge_thumbnails;
 mod game_view;
 pub mod game_window;
 pub(crate) mod frame;
+pub(crate) mod content_rows;
 mod level_assets;
 mod level_editors;
 mod inspect;
 mod layout;
 mod light;
 mod light_bake;
+mod imports_panel;
 mod light_dialog;
+mod lightmaps_window;
 mod light_ab;
 mod light_inspect;
 mod light_env;
@@ -37,6 +40,8 @@ pub mod tag_tree;
 mod tags_side;
 mod source_view;
 mod new_tag;
+mod new_map_dialog;
+mod dialog_sync;
 mod text;
 mod font_edit;
 mod films;
@@ -103,6 +108,8 @@ mod ui_screens;
 mod hud;
 mod image_gen;
 mod asset_maker;
+mod codex_menu;
+mod new_asset;
 mod textures;
 mod game_setup;
 mod vr_grip;
@@ -138,7 +145,6 @@ use layout::Keys;
 const UNSAVED: &str = "Unsaved changes###unsaved";
 const EDIT_TARGET: &str = "Edit target###edit-target";
 const OPEN_PACKAGE: &str = "Open package###open-package";
-const NEW_MAP: &str = "New scenario###new-map";
 /// The viewport pane width under which its strip is one row.
 const NARROW_STRIP: f32 = 420.0;
 
@@ -197,10 +203,6 @@ pub struct Studio {
     fonts: Fonts,
     pub viewport: ViewportView,
     show_open_package: bool,
-    /// File > New map's dialog: the name typed and the kind picked.
-    new_map: Option<(String, starter_map::Kind, &'static str)>,
-    /// Build was pressed in the dialog: it closes when that build is done.
-    new_map_built: bool,
     palette: palette::PaletteUi,
     /// A shell.panel destination: the window to focus, with the frames
     /// left to ask.
@@ -271,6 +273,8 @@ pub struct Studio {
     /// The Open level picker's search and group.
     level_picker: chain_row::LevelPicker,
     image_editor: image_gen::Editor,
+    /// The New asset window's picture on the GPU (`ui::new_asset`).
+    new_asset_ui: new_asset::Pictures,
     /// The Sound window over the Tags tool's selected `snd!`.
     sound: sound::SoundUi,
     music: music::MusicUi,
@@ -409,8 +413,6 @@ impl Studio {
             fonts,
             viewport: ViewportView::new(),
             show_open_package: false,
-            new_map: None,
-            new_map_built: false,
             palette: Default::default(),
             want_panel: None,
             show_drawer: None,
@@ -454,6 +456,7 @@ impl Studio {
             map_list: map_list::MapListUi::default(),
             level_picker: Default::default(),
             image_editor: Default::default(),
+            new_asset_ui: Default::default(),
             sound: sound::SoundUi::new(),
             music: music::MusicUi::default(),
             pixels: pixels::PixelsUi::default(),
@@ -499,6 +502,31 @@ impl Studio {
             return Some("loading");
         }
         None
+    }
+
+    /// The turn of a frame that is not drawn (the window is covered,
+    /// minimised or on another Space): what runs before the UI is built,
+    /// so the game link, the loads and the document tabs go on and an
+    /// agent's call (`view.camera`, a level open) takes effect with the
+    /// window behind another. Nothing here needs a Dear ImGui frame.
+    pub fn service_hidden(&mut self, app: &mut App) {
+        app.poll_loads();
+        app.poll_new_map();
+        app.poll_cards();
+        app.poll_live();
+        app.poll_voice_batch();
+        app.poll_new_lines();
+        app.poll_bot_nav();
+        app.poll_ground();
+        app.poll_disc_values();
+        app.poll_workspace();
+        app.poll_jobs();
+        app.light_queue_tick();
+        app.films_tick();
+        app.poll_content();
+        game_script::poll(app);
+        self.play.update(app);
+        app.sync_tabs();
     }
 
     /// Build one frame of UI and run the actions it produced.
@@ -588,7 +616,7 @@ impl Studio {
         self.hint = None;
         let link = self.play.play.displayed_link(app);
         let own = link.own.is_some();
-        if std::mem::take(&mut app.light_bake.show_log) {
+        if std::mem::take(&mut app.light_bake.show_log) | std::mem::take(&mut app.imports.show_console) {
             self.show_drawer = Some(crate::app::frame::Drawer::Console);
         }
         if let Some(d) = self.show_drawer.take() {
@@ -610,6 +638,8 @@ impl Studio {
             // (app::image_gen), and the project's history.
             image_gen::window(ui, app, self.dialogs, &mut actions, &mut self.image_editor, gpu);
             asset_maker::window(ui, app);
+            new_asset::window(ui, app, &mut self.new_asset_ui, gpu);
+            lightmaps_window::window(ui, app, &mut self.map_list, gpu);
             history::window(ui, app, &mut self.history, &mut actions);
         }
         {
@@ -670,6 +700,7 @@ impl Studio {
         let drawer = match bare.as_str() {
             "patches" | "jobs" | "generate" => Some(Drawer::Jobs),
             "problems" => Some(Drawer::Problems),
+            "imports" => Some(Drawer::Imports),
             "log" | "console" => Some(Drawer::Console),
             _ => None,
         };
@@ -1142,7 +1173,7 @@ impl Studio {
             return;
         };
         if let Some(_m) = ui.begin_menu("File") {
-            for item in [NewMap, OpenSource, OpenFolder] {
+            for item in [NewMap, NewAsset, OpenSource, OpenFolder] {
                 self.window_menu_item(ui, app, item, actions);
             }
             ui.separator();
@@ -1291,7 +1322,7 @@ impl Studio {
         }
     }
 
-    /// Game setup's Skulls and Campaigns pages (docs/apps/studio/game-setup.md):
+    /// Game setup's Skulls, Campaigns and Game variants pages (docs/apps/studio/game-setup.md):
     /// the page switch and the page's list, its cards or missions, and its
     /// inspector.
     fn game_setup_windows(&mut self, ui: &Ui, app: &mut App, r: [frame::Rect; 3], actions: &mut Vec<Action>) {
@@ -1303,15 +1334,18 @@ impl Studio {
             match page {
                 SetupPage::Skulls => game_setup::skulls_list(ui, app, gs, actions),
                 SetupPage::Campaigns => game_setup::campaign_list(ui, app, gs, actions),
+                SetupPage::Variants => game_setup::variants_list(ui, app, gs, actions),
             }
         });
         frame::pinned(ui.window("###game-setup-centre"), r[1], WindowFlags::empty()).build(|| match page {
             SetupPage::Skulls => game_setup::skulls_cards(ui, app, actions),
             SetupPage::Campaigns => game_setup::campaign_missions(ui, app, gs, actions),
+            SetupPage::Variants => game_setup::variants_form(ui, app, actions),
         });
         frame::pinned(ui.window("###game-setup-inspector"), r[2], WindowFlags::empty()).build(|| match page {
             SetupPage::Skulls => game_setup::skulls_inspector(ui, app, actions),
             SetupPage::Campaigns => game_setup::campaign_inspector(ui, app, actions),
+            SetupPage::Variants => game_setup::variants_inspector(ui, app, gs, actions),
         });
     }
 
@@ -2048,17 +2082,24 @@ impl Studio {
 
         new_tag::modal(ui, app, actions);
         light_dialog::modal(ui, app);
-        self.new_map_modal(ui, app, actions);
+        new_map_dialog::modal(ui, app, actions);
+        dialog_sync::close_stale(ui, app);
 
         // Open package.
-        if std::mem::take(&mut self.show_open_package) {
+        let asked = app.dialogs.take_want("open-package");
+        if std::mem::take(&mut self.show_open_package) || asked == Some(true) {
             ui.open_popup(OPEN_PACKAGE);
         }
+        let open_now = ui.is_popup_open(OPEN_PACKAGE);
+        app.dialogs.show("open-package", open_now && asked != Some(false));
         if let Some(_m) = ui
             .begin_modal_popup_config(OPEN_PACKAGE)
             .flags(WindowFlags::ALWAYS_AUTO_RESIZE)
             .begin()
         {
+            if asked == Some(false) {
+                ui.close_current_popup();
+            }
             let list = app.session.packages();
             if list.is_empty() {
                 states::empty(
@@ -2084,95 +2125,6 @@ impl Studio {
             if ui.button("Close") || ui.is_key_pressed(Key::Escape) {
                 ui.close_current_popup();
             }
-        }
-    }
-    /// File > New map: a name, a kind, and Build. The build runs in the
-    /// background (`App::start_new_map`); the dialog shows its progress
-    /// and closes on the new map opening, or shows why it failed.
-    fn new_map_modal(&mut self, ui: &Ui, app: &mut App, actions: &mut Vec<Action>) {
-        use starter_map::Kind;
-        if self.new_map.is_some() && !ui.is_popup_open(NEW_MAP) {
-            ui.open_popup(NEW_MAP);
-        }
-        let Some(_m) = ui
-            .begin_modal_popup_config(NEW_MAP)
-            .flags(WindowFlags::ALWAYS_AUTO_RESIZE)
-            .begin()
-        else {
-            return;
-        };
-        let Some((mut title, mut kind, mut template)) = self.new_map.take() else {
-            ui.close_current_popup();
-            return;
-        };
-        let running = app.new_map_running().map(|r| r.started.elapsed().as_secs());
-        ui.text("Game   Halo 2");
-        ui.spacing();
-        ui.set_next_item_width(240.0);
-        ui.input_text("##new-map-name", &mut title)
-            .hint("Scenario name")
-            .build();
-        for k in Kind::ALL {
-            let label = match k {
-                Kind::Multiplayer => "Multiplayer: 16 spawns, every mode, a weapon and a vehicle",
-                Kind::Campaign => "Campaign: a start, one squad and its firing positions",
-            };
-            if ui.radio_button_bool(label, kind == k) {
-                kind = k;
-            }
-        }
-        let templates = [("courtyard", "Courtyard"), ("empty", "Empty floor"), ("range", "VR range")];
-        let current = templates.iter().find(|row| row.0 == template).map_or("Courtyard", |row| row.1);
-        if let Some(_menu) = crate::theme::combo(ui, "##template", current, 240.0) {
-            for (id, label) in templates {
-                if ui.selectable_config(label).selected(id == template).build() {
-                    template = id;
-                }
-            }
-        }
-        let name = starter_map::template::map_name(&title);
-        let refusal = match starter_map::Template::named(template) {
-            Ok(selected) => app.new_map_refusal_for(&selected, kind),
-            Err(error) => Some(error.to_string()),
-        };
-        ui.spacing();
-        match (&name, &refusal) {
-            (_, Some(why)) => ui.text_disabled(why),
-            (Err(e), None) if !title.trim().is_empty() => ui.text_disabled(e.to_string()),
-            (Ok(n), None) => ui.text_disabled(format!("maps/{n}/")),
-            _ => {}
-        }
-        if let Some(secs) = running {
-            states::loading_step(ui, &format!("Building the map, {secs} s so far"));
-        } else if let Some(e) = app.new_map_error() {
-            states::failed(ui, "The map was not built", e);
-        }
-        ui.spacing();
-        // Cancel, then Build: the primary on the right. The build cannot
-        // stop once it runs, so Cancel is off until it ends.
-        let d = ui.begin_disabled_with_cond(running.is_some());
-        let cancel = (ui.button("Cancel") || ui.is_key_pressed(Key::Escape)) && running.is_none();
-        d.end();
-        ui.same_line();
-        let d = ui.begin_disabled_with_cond(running.is_some() || name.is_err() || refusal.is_some());
-        let build = ui.button(format!("{} Build", icon::PLUS));
-        d.end();
-        if build {
-            actions.push(Action::NewMap {
-                title: title.clone(),
-                kind,
-                template,
-            });
-        }
-        // Built: the build asked for has finished without an error (the
-        // new map is open behind the dialog).
-        let built = self.new_map_built && running.is_none() && app.new_map_error().is_none();
-        if cancel || built {
-            self.new_map_built = false;
-            ui.close_current_popup();
-        } else {
-            self.new_map_built |= build;
-            self.new_map = Some((title, kind, template));
         }
     }
 }

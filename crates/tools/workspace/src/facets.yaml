@@ -23,6 +23,7 @@ facets:
   - { name: vehicle.drive,     kind: vehicle, axis: vehicles, fit: bound,    holds: 'physics type, engine, suspension, boost' }
   - { name: vehicle.behaviour, kind: vehicle, axis: vehicles, fit: bound,    holds: 'flight, hover, turret and detach rules' }
   - { name: vehicle.seats,     kind: vehicle, axis: vehicles, fit: bound,    holds: seats and their weapons }
+  - { name: vehicle.prompts,   kind: vehicle, axis: hud,      fit: portable, ladder: true,  holds: 'the entry prompt of each seat and the flip prompt it shows' }
   - { name: hud.parts,         kind: hud,     axis: hud,      fit: portable, holds: 'named parts: shield meter, health meter, grenades, sensor frame, scoreboard' }
   - { name: hud.sensor,        kind: hud,     axis: hud,      fit: portable, holds: the motion sensor's centre per screen mode }
   - { name: hud.alarms,        kind: hud,     axis: hud,      fit: portable, holds: warning sounds }

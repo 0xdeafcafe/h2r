@@ -138,8 +138,9 @@ pub enum Action {
     Heal { unit: u32, shield: f32, health: f32 },
     /// Lower a unit's shield by a fraction of the maximum.
     DrainShield { unit: u32, fraction: f32 },
-    /// Scale the recharge of the shield of a unit inside a bubble this tick
-    /// (the delay's and the rate's factors, the ceiling's).
+    /// Scale the recharge of the shield of a unit inside a bubble or a
+    /// regenerator this tick: the delay's, the rate's and the ceiling's
+    /// factors, a factor of zero or less meaning the tag set none (1).
     ScaleRecharge { unit: u32, delay: f32, rate: f32, ceiling: f32 },
     /// Add to a unit's velocity (world units a second).
     Impulse { unit: u32, velocity: Vec3 },
@@ -153,9 +154,11 @@ pub enum Action {
     /// The item's own detonation: its detonation damage effect where it
     /// stands, then it is deleted.
     Detonate,
-    /// The item spawns its cover: the host makes the spawner's object
-    /// (`radius` about the item, `velocity` along its up).
-    SpawnCover { radius: f32, velocity: f32 },
+    /// The item spawns its cover: the host makes an object of the
+    /// definition `object` (all ones for none: a gap) where the item is,
+    /// moving at `velocity` along its up. `radius` is the spawner's reach,
+    /// which the host does not spread the object over.
+    SpawnCover { object: u32, radius: f32, velocity: f32 },
     /// The item has run its course: the host deletes it.
     Expire,
 }

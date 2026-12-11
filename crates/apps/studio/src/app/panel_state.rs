@@ -763,7 +763,7 @@ impl App {
                 o
             })
             .collect();
-        json!({ "scope": scope.id(), "panels": panels })
+        json!({ "scope": scope.id(), "tool": crate::api::tool_name(self.tool), "panels": panels })
     }
 }
 

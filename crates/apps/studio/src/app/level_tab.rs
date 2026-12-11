@@ -111,6 +111,16 @@ impl App {
         })
     }
 
+    /// Brings the World (the paired game's picture, in the Map home) in
+    /// front of a tag editor, Home or the repository.
+    pub fn bring_world_forward(&mut self) {
+        if self.front_doc() != Some(Doc::Map) && self.tabs().iter().any(|t| t.doc == Doc::Map) {
+            self.dispatch(Action::FocusDoc(Doc::Map));
+        }
+        self.frame.home = false;
+        self.frame.repository = false;
+    }
+
     pub fn level_tab(&self) -> Option<LevelTab> {
         let key = self.level_tab_key()?;
         Some(self.frame.level_tabs.get(&key).copied().unwrap_or_default())
@@ -120,11 +130,7 @@ impl App {
         let Some(key) = self.level_tab_key() else {
             return false;
         };
-        if self.front_doc() != Some(Doc::Map) && self.tabs().iter().any(|t| t.doc == Doc::Map) {
-            self.dispatch(Action::FocusDoc(Doc::Map));
-        }
-        self.frame.home = false;
-        self.frame.repository = false;
+        self.bring_world_forward();
         let placement = self.frame.chain.current().is_some_and(|link|
             matches!(&link.address, super::graph::Address::Other { kind, .. } if kind == "place"));
         if !placement {
