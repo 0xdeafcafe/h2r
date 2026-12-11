@@ -35,6 +35,7 @@ pub mod live;
 pub mod live_account;
 pub mod image_gen;
 pub mod asset_maker;
+pub mod new_asset;
 pub mod slot_art;
 pub mod field_clip;
 pub mod interact;
@@ -1013,6 +1014,12 @@ pub struct App {
     pub bitmap_preview: bitmap_preview::BitmapPreview,
     /// Image generation's jobs and source (`crate::imagegen`).
     pub imagegen: crate::imagegen::ImageGen,
+    /// The link to the user's Codex CLI and its account: install, sign-in
+    /// and model (`crate::codex_link`). Shared with the image source and
+    /// the `codex` AI provider.
+    pub codex: std::sync::Arc<crate::codex_link::CodexLink>,
+    /// The New asset window and the asset it is making (`app::new_asset`).
+    pub new_asset: new_asset::NewAsset,
     /// The shared AI layer: providers, jobs, cache and budget (`crate::ai`).
     pub ai: crate::ai::Hub,
     /// The Generate window (`app::image_gen`).
@@ -1097,7 +1104,14 @@ impl Default for App {
 
 impl App {
     pub fn new() -> Self {
+        let codex: std::sync::Arc<crate::codex_link::CodexLink> = Default::default();
+        let imagegen = crate::imagegen::ImageGen::with_source(crate::imagegen::source_with(|| {
+            std::sync::Arc::new(crate::codex_link::Linked(std::sync::Arc::clone(&codex)))
+        }));
         Self {
+            codex,
+            imagegen,
+            new_asset: Default::default(),
             window_menus: Default::default(),
             window_capture: Default::default(),
             source: None,
@@ -1202,7 +1216,6 @@ impl App {
             textures: Default::default(),
             pixels: Default::default(),
             bitmap_preview: Default::default(),
-            imagegen: Default::default(),
             ai: Default::default(),
             image_panel: Default::default(),
             reviews: Default::default(),

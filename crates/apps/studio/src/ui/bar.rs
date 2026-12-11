@@ -347,6 +347,8 @@ fn live_menu(ui: &Ui, app: &mut App, actions: &mut Vec<Action>) {
         Some(Err(line)) => crate::ui::states::failed(ui, "Live did not take that", line),
         None => {}
     }
+    // Codex, which makes the pictures: installed, signed in, the model.
+    super::codex_menu::section(ui, app);
 }
 
 /// Leave Home, the repository and the level's link for a game type editor.

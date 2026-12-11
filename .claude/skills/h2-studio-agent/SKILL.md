@@ -80,7 +80,7 @@ to keep: **stop at `review.add`** and hand the item to the owner.
 `review.resolve` refuses `plan_read`, `concept_set`, `look_proposal` and
 an accepted `reference`. `look.accept` and `concept.settle` always refuse
 the socket. Do not call `plan.accept` on a read you staged, or
-`image.accept` / `image.apply` / `make.like.keep` / `make.code.keep`, to finish a review-gated flow; leave them
+`image.accept` / `image.apply` / `make.like.keep` / `make.code.keep` / `asset.new.keep` / `codex.sign_in` / `codex.sign_out`, to finish a review-gated flow; leave them
 for the owner's Accept in the window.
 
 ```sh

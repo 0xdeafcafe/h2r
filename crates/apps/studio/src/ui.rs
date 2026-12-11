@@ -104,6 +104,8 @@ mod ui_screens;
 mod hud;
 mod image_gen;
 mod asset_maker;
+mod codex_menu;
+mod new_asset;
 mod textures;
 mod game_setup;
 mod vr_grip;
@@ -272,6 +274,8 @@ pub struct Studio {
     /// The Open level picker's search and group.
     level_picker: chain_row::LevelPicker,
     image_editor: image_gen::Editor,
+    /// The New asset window's picture on the GPU (`ui::new_asset`).
+    new_asset_ui: new_asset::Pictures,
     /// The Sound window over the Tags tool's selected `snd!`.
     sound: sound::SoundUi,
     music: music::MusicUi,
@@ -455,6 +459,7 @@ impl Studio {
             map_list: map_list::MapListUi::default(),
             level_picker: Default::default(),
             image_editor: Default::default(),
+            new_asset_ui: Default::default(),
             sound: sound::SoundUi::new(),
             music: music::MusicUi::default(),
             pixels: pixels::PixelsUi::default(),
@@ -636,6 +641,7 @@ impl Studio {
             // (app::image_gen), and the project's history.
             image_gen::window(ui, app, self.dialogs, &mut actions, &mut self.image_editor, gpu);
             asset_maker::window(ui, app);
+            new_asset::window(ui, app, &mut self.new_asset_ui, gpu);
             history::window(ui, app, &mut self.history, &mut actions);
         }
         {
@@ -1168,7 +1174,7 @@ impl Studio {
             return;
         };
         if let Some(_m) = ui.begin_menu("File") {
-            for item in [NewMap, OpenSource, OpenFolder] {
+            for item in [NewMap, NewAsset, OpenSource, OpenFolder] {
                 self.window_menu_item(ui, app, item, actions);
             }
             ui.separator();
