@@ -34,11 +34,11 @@ fn the_standard_family_covers_the_commonest_level_set_and_names_what_it_refuses(
         family(&picks(&[("material_model", "diffuse_only"), ("environment_mapping", "none"), ("bump_mapping", "off")])),
         Ok(Family::Standard)
     );
-    // Detail bump and parallax draw as plain bump and flat, named.
+    // Detail bump and parallax are drawn whole: nothing named.
     assert!(approximations(&picks(&[])).is_empty());
     for (c, o) in [("bump_mapping", "detail"), ("parallax", "simple"), ("parallax", "interpolated")] {
         assert_eq!(family(&picks(&[(c, o)])), Ok(Family::Standard), "{c}={o}");
-        assert_eq!(approximations(&picks(&[(c, o)])).len(), 1, "{c}={o}");
+        assert!(approximations(&picks(&[(c, o)])).is_empty(), "{c}={o}");
     }
     // The change colours are the object's, read at its draw: drawn whole.
     for (c, o) in [("albedo", "two_change_color"), ("albedo", "four_change_color"), ("self_illumination", "self_illum_times_diffuse")] {
@@ -474,7 +474,7 @@ fn the_self_illumination_options_and_the_custom_shader_store_their_values() {
         assert_eq!(family(&picks(&[("albedo", o), ("self_illumination", "plasma")])), Err(format!("self_illumination=plasma with albedo={o}")));
     }
     assert_eq!(family(&picks(&[("albedo", "two_detail_overlay"), ("self_illumination", "simple")])), Ok(Family::Standard));
-    assert_eq!(approximations(&plasma_picks).len(), 1);
+    assert!(approximations(&plasma_picks).is_empty(), "a plasma's colour functions are drawn");
 
     let params = Params {
         floats: vec![
@@ -586,7 +586,7 @@ fn the_self_illumination_options_and_the_custom_shader_store_their_values() {
     };
     let meter = picks(&[("albedo", "constant_color"), ("self_illumination", "meter"), ("blend_mode", "additive")]);
     assert_eq!(family_for(RMSH, &meter), Ok(Family::Standard));
-    assert_eq!(approximations(&meter).len(), 1);
+    assert!(approximations(&meter).is_empty());
     let made = stored(Family::Standard, &meter, &gauge, Chart::None);
     assert!(made.framed.is_empty(), "a meter's input is a value, not an image");
     let s = made.shader.self_illum.expect("self-illuminated");
@@ -633,4 +633,83 @@ fn only_a_moving_linear_function_is_a_ramp() {
     assert_eq!(ramp_of(&blob(3, 0.0, 1.0)), None, "a kind not read");
     assert_eq!(ramp_of(&blob(8, f32::NAN, 1.0)), None);
     assert_eq!(ramp_of(&[8, 0, 0, 0, 0]), None, "short");
+}
+
+/// A Halo 3 colour function blob (big-endian, 0x34 bytes): `kind`, `count`
+/// colours (words at +4, +8, +0x10) and the payload words from +0x20.
+fn colour_blob(kind: u8, count: u8, colours: [u32; 3], payload: [u32; 5]) -> Vec<u8> {
+    let mut b = vec![0u8; 0x34];
+    b[0] = kind;
+    b[1] = 0x34;
+    b[2] = count;
+    for (o, w) in [(4, colours[0]), (8, if count == 3 { colours[1] } else { 0 }), (0x10, colours[if count == 3 { 2 } else { 1 }])] {
+        b[o..o + 4].copy_from_slice(&w.to_be_bytes());
+    }
+    b[0x1c..0x20].copy_from_slice(&0x14u32.to_be_bytes());
+    for (k, w) in payload.iter().enumerate() {
+        b[0x20 + 4 * k..0x24 + 4 * k].copy_from_slice(&w.to_be_bytes());
+    }
+    b
+}
+
+#[test]
+fn a_colour_function_is_read_as_the_retail_blobs_are() {
+    // chill's `channel_a` periodic blob: two colours 0xca3f00 and 0xff9e07,
+    // wave 2 here, frequency 0.5, phase 0, minimum 0, maximum 1.
+    let periodic = colour_blob(3, 2, [0x00ca3f00, 0x00ff9e07, 0], [2 << 24, 0.5f32.to_bits(), 0, 0, 1.0f32.to_bits()]);
+    let ColourRead::Moves(f) = colour_fn(&periodic, "", 2.0) else { panic!("moves") };
+    assert!(f.periodic);
+    assert_eq!((f.wave, f.count, f.frequency, f.phase, f.from, f.to), (2, 2, 0.5, 0.0, 0.0, 1.0));
+    assert_eq!(f.colours[0], [f32::from(0xcau8) / 255.0, f32::from(0x3fu8) / 255.0, 0.0]);
+    assert_eq!(f.colours[1], [1.0, f32::from(0x9eu8) / 255.0, f32::from(7u8) / 255.0]);
+    // A three-colour ramp over its period (type 8, from 1 to 0).
+    let ramp = colour_blob(8, 3, [0x00981111, 0x00080922, 0x0000ffff], [1, 0x0400_0000, 0x7f7f_ffff, 1.0f32.to_bits(), 0]);
+    let ColourRead::Moves(r) = colour_fn(&ramp, "", 4.0) else { panic!("moves") };
+    assert!(!r.periodic);
+    assert_eq!((r.count, r.period, r.from, r.to), (3, 4.0, 1.0, 0.0));
+    assert_eq!(r.colours[2], [0.0, 1.0, 1.0]);
+    // A ramp with no period holds its first colour; a constant and a
+    // one-colour graph hold still.
+    assert_eq!(colour_fn(&ramp, "", 0.0), ColourRead::Still);
+    assert_eq!(colour_fn(&colour_blob(1, 1, [0x00d9d9b0, 0, 0x00d9d9b0], [0; 5]), "", 10.0), ColourRead::Still);
+    // An object function's colour, and a type not read, are lost.
+    assert_eq!(colour_fn(&ramp, "shield_vitality", 0.0), ColourRead::Lost(ColourLost::Input));
+    assert_eq!(colour_fn(&colour_blob(2, 2, [1, 0, 2], [0; 5]), "", 1.0), ColourRead::Lost(ColourLost::Kind));
+    assert_eq!(colour_fn(&[], "", 1.0), ColourRead::Still);
+}
+
+#[test]
+fn a_standard_material_stores_its_detail_bump_parallax_and_animated_colours() {
+    use h3_tags::shader::map_key;
+    let detailed = picks(&[("bump_mapping", "detail"), ("parallax", "interpolated"), ("self_illumination", "3_channel_self_illum")]);
+    let f = ColourFn { periodic: true, wave: 2, count: 2, period: 0.0, frequency: 0.5, phase: 0.0, from: 0.0, to: 1.0, colours: [[1.0, 0.0, 0.0], [0.0, 0.0, 1.0], [0.0; 3]] };
+    let params = Params {
+        floats: vec![
+            ("bump_detail_map".into(), [3.0, 4.0, 0.5, 0.25]),
+            ("height_map".into(), [2.0, 2.0, 0.0, 0.0]),
+            ("height_scale".into(), [0.02; 4]),
+        ],
+        textures: vec![
+            ("bump_map".into(), Some("p\\bump".into()), None),
+            ("bump_detail_map".into(), Some("p\\dbump".into()), Some(0)),
+            ("height_map".into(), Some("p\\height".into()), Some(1)),
+            ("self_illum_map".into(), Some("p\\illum".into()), None),
+        ],
+        colour_fns: vec![("channel_b".into(), f)],
+        ..Default::default()
+    };
+    let made = stored(Family::Standard, &detailed, &params, Chart::None);
+    let s = &made.shader;
+    assert_eq!(s.detail_bump.map(|d| (d.map, d.transform)), Some((Some(map_key("p\\dbump")), [3.0, 4.0, 0.5, 0.25])));
+    let p = s.parallax.expect("parallax");
+    assert_eq!((p.map, p.transform, p.scale, p.interpolated), (Some(map_key("p\\height")), [2.0, 2.0, 0.0, 0.0], 0.02, true));
+    assert_eq!(s.colour_fns, [None, Some(f), None], "channel_b is the second colour slot");
+    assert!(made.bitmaps.contains(&"p\\dbump".to_owned()) && made.bitmaps.contains(&"p\\height".to_owned()));
+    // Without the picks none is stored.
+    let plain = stored(Family::Standard, &picks(&[]), &params, Chart::None);
+    assert_eq!((plain.shader.detail_bump, plain.shader.parallax), (None, None));
+    // The functions it could not read are the loss lines.
+    let lost = Params { colour_lost: vec![("meter_color_on".into(), ColourLost::Input), ("x".into(), ColourLost::Kind)], ..Default::default() };
+    assert_eq!(value_approximations(&lost), vec![COLOUR_LOSS_INPUT, COLOUR_LOSS_KIND]);
+    assert!(value_approximations(&Params::default()).is_empty());
 }

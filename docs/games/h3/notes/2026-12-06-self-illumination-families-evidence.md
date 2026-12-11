@@ -34,6 +34,6 @@ Reproduce (read only): `python3 -I scripts/h3-render-method-dump.py disc/halo3.i
 ## Not settled by retail data
 
 - The halogram's tangent and binormal interpolators (`r2` binormal, `r3` tangent, `r1` normal; the view vector is to the eye) are inferred from how the albedo shader composes its bump normal. The halogram vertex shader was not read.
-- Animated parameters (noise scrolling, the colour and intensity functions) are not drawn: values at the first frame (`APPROXIMATED`).
+- Animated parameters: the noise scrolling, the intensity and the time-driven colour functions are drawn (materials.md, "Animated parameters", "Colour functions"); a colour function of an object function, or of a type not read, is drawn at its first value (`COLOUR_LOSS_INPUT`, `COLOUR_LOSS_KIND`).
 - A plasma with `albedo=two_detail_overlay` or `three_detail_blend` is refused, since the alpha mask map and the third map share a slot; none of the six maps has one.
 - Nothing here was compiled or run: the unit tests (`h3_convert::shader_tests`, `native-render` `h3::reference`, `tests/h3_world.rs`) and the disc test `disc_the_self_illumination_families_and_the_custom_shaders_draw_natively` are written and unrun; no map was imported.

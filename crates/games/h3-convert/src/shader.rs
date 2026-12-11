@@ -20,7 +20,7 @@ use std::io::{Read, Seek};
 
 use h3_map::{FourCc, H3Map, TagId};
 use map::FourCC;
-use h3_tags::shader::{BlendMode, Family, Halo3Shader, Layer, Map};
+use h3_tags::shader::{BlendMode, ColourFn, DetailBump, Family, Halo3Shader, Layer, Map, Parallax};
 use tags::repo::TagKey;
 
 use crate::structure::key;
@@ -127,15 +127,27 @@ pub const HALOGRAM: &[(&str, &[&str])] = &[
 
 /// The covered options [`Family::Standard`] draws as a simpler one:
 /// category, option, and what is lost.
-pub const APPROXIMATED: &[(&str, &str, &str)] = &[
-    ("bump_mapping", "detail", "the detail bump map (bump_detail_map): drawn with bump_map alone"),
-    ("parallax", "simple", "parallax (height_map offset): drawn flat"),
-    ("parallax", "interpolated", "parallax (height_map offset): drawn flat"),
-    ("self_illumination", "plasma", "the plasma's colour functions (animated colours, any function but a linear ramp): drawn at their first values"),
-    ("self_illumination", "3_channel_self_illum", "the channels' colour functions (animated colours): drawn at their first values"),
-    ("self_illumination", "meter", "the meter's colour functions (pulses on an object function): drawn at their first values"),
-    ("self_illumination", "multilayer_additive", "the colour functions (animated colours, any function but a linear ramp): drawn at their first values"),
-];
+pub const APPROXIMATED: &[(&str, &str, &str)] = &[];
+
+/// What a material's animated colours lose: a colour function of an object
+/// function (a meter's, a shield pulse) and one of a kind not read are drawn
+/// at their first values ([`colour_fn`]).
+pub const COLOUR_LOSS_INPUT: &str = "colour functions of an object function (a pulse on shield_vitality, random_glow or the like): drawn at their first values";
+pub const COLOUR_LOSS_KIND: &str = "colour functions that are not a ramp or a periodic wave (transitions, splines, keys): drawn at their first values";
+
+/// What a material's own values draw as a simpler thing, on top of its
+/// picks' [`approximations`]: the colour functions [`colour_fn`] could not
+/// read.
+pub fn value_approximations(params: &Params) -> Vec<&'static str> {
+    let mut out = Vec::new();
+    if params.colour_lost.iter().any(|(_, l)| *l == ColourLost::Input) {
+        out.push(COLOUR_LOSS_INPUT);
+    }
+    if params.colour_lost.iter().any(|(_, l)| *l == ColourLost::Kind) {
+        out.push(COLOUR_LOSS_KIND);
+    }
+    out
+}
 
 /// What a family draws of `picks` as a simpler option.
 pub fn approximations(picks: &[(String, String)]) -> Vec<&'static str> {
@@ -296,6 +308,78 @@ pub struct Params {
     /// 6 translation y), its from and to values and its period
     /// (docs/games/h3/materials.md, "Animated parameters").
     pub animated: Vec<(String, i64, h3_tags::shader::Ramp)>,
+    /// The colour parameters (animated type 1) that move with time
+    /// ([`colour_fn`]): the parameter's name and its function.
+    pub colour_fns: Vec<(String, ColourFn)>,
+    /// The colour parameters whose function [`colour_fn`] could not read:
+    /// the name and why. Each is drawn at its first value.
+    pub colour_lost: Vec<(String, ColourLost)>,
+}
+
+/// Why a colour function is drawn at its first value.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ColourLost {
+    /// It follows an object function (`input_name`).
+    Input,
+    /// Its type is not a ramp or a periodic wave.
+    Kind,
+}
+
+/// What [`colour_fn`] makes of a colour parameter's function.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum ColourRead {
+    /// It holds one colour: the postprocess constant is its value.
+    Still,
+    /// It moves with time.
+    Moves(ColourFn),
+    /// It is not read ([`ColourLost`]).
+    Lost(ColourLost),
+}
+
+/// A colour parameter's animated function as Halo 3 stores it (big-endian,
+/// `0x34` bytes; `0x20` for a constant): byte 0 the type (1 constant, 3
+/// periodic, 8 a one-segment spline, a ramp), byte 2 the colour graph's
+/// colour count, the colours as `0x00RRGGBB` words at `+4`, `+8`, `+0xc` and
+/// `+0x10` (a two-colour graph's second colour is the last, at `+0x10`).
+/// A periodic function holds its wave at `+0x20` and `frequency`, `phase`,
+/// `minimum`, `maximum` at `+0x24`; a ramp its two ends at `+0x2c` and
+/// `+0x30` (docs/games/h3/materials.md, "Colour functions"). `input` is
+/// the parameter's `input_name` (empty: time), `period` its `time_period`.
+pub fn colour_fn(function: &[u8], input: &str, period: f32) -> ColourRead {
+    let be = |o: usize| function.get(o..o + 4).map(|b| u32::from_be_bytes(b.try_into().expect("4")));
+    let f = |o: usize| be(o).map(f32::from_bits);
+    let colour = |o: usize| -> Option<[f32; 3]> {
+        let w = be(o)?;
+        Some([(w >> 16) as u8, (w >> 8) as u8, w as u8].map(|c| f32::from(c) / 255.0))
+    };
+    let Some(&kind) = function.first() else { return ColourRead::Still };
+    let count = function.get(2).copied().unwrap_or(0);
+    if kind == 1 || count < 2 {
+        return ColourRead::Still;
+    }
+    if !input.is_empty() {
+        return ColourRead::Lost(ColourLost::Input);
+    }
+    let colours = match (count, colour(4), colour(8), colour(0x10)) {
+        (2, Some(a), _, Some(c)) => [a, c, [0.0; 3]],
+        (3, Some(a), Some(b), Some(c)) => [a, b, c],
+        _ => return ColourRead::Lost(ColourLost::Kind),
+    };
+    let base = ColourFn { periodic: false, wave: 0, count: count.min(3), period, frequency: 0.0, phase: 0.0, from: 0.0, to: 1.0, colours };
+    match kind {
+        3 => match (f(0x24), f(0x28), f(0x2c), f(0x30)) {
+            (Some(frequency), Some(phase), Some(from), Some(to)) if function.len() >= 0x34 => {
+                ColourRead::Moves(ColourFn { periodic: true, wave: function[0x20], frequency, phase, from, to, ..base })
+            }
+            _ => ColourRead::Lost(ColourLost::Kind),
+        },
+        8 => match (f(0x2c), f(0x30)) {
+            (Some(from), Some(to)) if function.len() >= 0x34 && period > 0.0 && from != to => ColourRead::Moves(ColourFn { from, to, ..base }),
+            (Some(_), Some(_)) if function.len() >= 0x34 => ColourRead::Still,
+            _ => ColourRead::Lost(ColourLost::Kind),
+        },
+        _ => ColourRead::Lost(ColourLost::Kind),
+    }
 }
 
 /// The ramp a mapping function blob gives: kind 8 (a linear map of the
@@ -539,6 +623,39 @@ pub fn stored(family: Family, picks: &[(String, String)], params: &Params, chart
                     framed.push(path);
                 }
                 shader.self_illum = Some(s);
+                // The animated colours: the glow's colour slots in order
+                // (`color`, `colors[0]`, `colors[1]`).
+                let names: [&str; 3] = match pick {
+                    "plasma" => ["color_medium", "color_wide", "color_sharp"],
+                    "3_channel_self_illum" => ["channel_a", "channel_b", "channel_c"],
+                    "meter" => ["meter_color_on", "meter_color_off", ""],
+                    _ => ["self_illum_color", "", ""],
+                };
+                for (k, name) in names.iter().enumerate() {
+                    shader.colour_fns[k] = params.colour_fns.iter().find(|(n, _)| n == *name).map(|(_, f)| *f);
+                }
+            }
+            // bump_mapping=detail: the second bump map; parallax: the
+            // height map and its scale (docs/games/h3/materials.md,
+            // "Detail bump and parallax").
+            if pick_of("bump_mapping") == "detail" {
+                let found = texture("bump_detail_map");
+                let path = found.as_ref().and_then(|(p, _)| p.clone());
+                if let Some(p) = &path {
+                    bitmaps.push(p.clone());
+                }
+                let transform = found.and_then(|(_, t)| t).unwrap_or([1.0, 1.0, 0.0, 0.0]);
+                shader.detail_bump = Some(DetailBump { map: path.as_deref().map(h3_tags::shader::map_key), transform });
+            }
+            if matches!(pick_of("parallax"), "simple" | "interpolated") {
+                let found = texture("height_map");
+                let path = found.as_ref().and_then(|(p, _)| p.clone());
+                if let Some(p) = &path {
+                    bitmaps.push(p.clone());
+                }
+                let transform = found.and_then(|(_, t)| t).unwrap_or([1.0, 1.0, 0.0, 0.0]);
+                let scale = params.float("height_scale").map_or(0.0, |v| v[0]);
+                shader.parallax = Some(Parallax { map: path.as_deref().map(h3_tags::shader::map_key), transform, scale, interpolated: pick_of("parallax") == "interpolated" });
             }
             if let Some((path, t)) = second.and_then(texture) {
                 if let Some(p) = &path {
@@ -762,6 +879,15 @@ pub fn read_method<R: Read + Seek>(m: &mut H3Map<R>, group: FourCc, root: &h3_ma
         for a in p.block("animated_parameters").unwrap_or(&[]) {
             let function = a.data("animation_function").map(|d| d.data.clone()).unwrap_or_default();
             let period = a.float("time_period").unwrap_or(0.0);
+            if a.int("type") == Some(1) {
+                let input = sid(m, a.int("input_name").unwrap_or(0));
+                match colour_fn(&function, &input, period) {
+                    ColourRead::Moves(f) => params.colour_fns.push((name.clone(), f)),
+                    ColourRead::Lost(why) => params.colour_lost.push((name.clone(), why)),
+                    ColourRead::Still => {}
+                }
+                continue;
+            }
             if let (Some((from, to)), true) = (ramp_of(&function), period > 0.0) {
                 params.animated.push((name.clone(), a.int("type").unwrap_or(-1), [from, to, period]));
             }
