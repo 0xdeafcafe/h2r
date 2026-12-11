@@ -35,6 +35,7 @@ pub mod layer_sort;
 pub mod layout;
 pub mod light_groups;
 pub mod lights;
+pub mod tags;
 pub mod testing;
 pub mod transparent;
 pub mod ui;

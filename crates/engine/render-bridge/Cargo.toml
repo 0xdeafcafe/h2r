@@ -41,6 +41,9 @@ sim-effects.workspace = true
 # The object and player tables scene extraction reads one way (docs/engine/sim-world/sim-world-design.md).
 sim-bridge = { path = "../../engine/sim-bridge", optional = true }
 sim-objects.workspace = true
+# The records the glow lights read a model's materials through
+# (`native_lights/glow.rs`; docs/engine/sim-tags/tag-store.md).
+sim-tags.workspace = true
 sim-players.workspace = true
 # The speaking-unit overlay samples with the animation kernel (setup/overlay.rs).
 sim-anim.workspace = true

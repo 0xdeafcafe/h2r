@@ -189,7 +189,7 @@ pub enum Vector {
 pub enum Root {
     /// `base_map` (opaque stems).
     BaseMap,
-    /// `self_illum_map` with colour `color_10` white and `scalar_1c` 1
+    /// `self_illum_map` with colour `self_illum_color` white and `lightmap_emission` 1
     /// (the additive and self-illuminated stems; V `one_add_illum`).
     SelfIllum,
     /// Every root parameter null (the sky stems).
@@ -1732,8 +1732,8 @@ fn build_record(
             Root::BaseMap => set(&mut params, "base_map", Val::tag(FourCC(*b"bitm"), id))?,
             Root::SelfIllum => {
                 set(&mut params, "self_illum_map", Val::tag(FourCC(*b"bitm"), id))?;
-                set(&mut params, "color_10", Val::floats(&[1.0; 3]))?;
-                set(&mut params, "scalar_1c", Val::Float(1.0))?;
+                set(&mut params, "self_illum_color", Val::floats(&[1.0; 3]))?;
+                set(&mut params, "lightmap_emission", Val::Float(1.0))?;
                 colors[0] = [1.0; 3];
                 scalars[0] = 1.0;
             }

@@ -46,6 +46,11 @@ impl GuestRead for Ro<'_> {
     fn with_sim_players(&self, f: &mut dyn FnMut(&dyn guest_layout::Mem)) -> bool {
         crate::sim_view::with_players_of(self.0, f)
     }
+
+    fn with_tag_store(&self, f: &mut dyn FnMut(&mut sim_tags::TagStore)) -> bool {
+        sim_bridge::tag_store::with_shared(f);
+        true
+    }
 }
 
 pub type PresentPayload = Arc<dyn std::any::Any + Send + Sync>;
