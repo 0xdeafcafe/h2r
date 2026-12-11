@@ -16,6 +16,11 @@ impl Play {
     /// With no game paired nothing is asked: the game's next load of the
     /// map reads the package.
     pub(super) fn send_water(&mut self, app: &mut App) {
+        // A paired game is asked once per level which looks its water has.
+        if !app.water.looks_asked && app.water.game_looks.is_empty() && self.is_paired() && self.methods.is_some() {
+            app.water.looks_asked = true;
+            app.water.state_outbox = true;
+        }
         if !app.water.reload_outbox && !app.water.state_outbox {
             return;
         }

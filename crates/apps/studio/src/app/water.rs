@@ -74,6 +74,10 @@ pub struct Water {
     pub reload_outbox: bool,
     /// Ask the game which looks the level has.
     pub state_outbox: bool,
+    /// The game was asked which looks this level has: a paired game is
+    /// asked once per level, so new water takes the level's own look
+    /// rather than the plain one.
+    pub looks_asked: bool,
     pub reload: Reload,
     doc: Doc,
     /// The package and map the document was read for.
@@ -207,6 +211,12 @@ impl App {
         let key = self.water_target()?;
         if self.water.key.as_ref() == Some(&key) {
             return Ok(());
+        }
+        // Another level than the one followed: its looks are asked for
+        // again (the first follow keeps what the game already said).
+        if self.water.key.is_some() {
+            self.water.looks_asked = false;
+            self.water.game_looks.clear();
         }
         let file = wa::file_for(&key.1);
         let read = super::package_doc::item_file(&self.data_root(), &key.0, Kind::Water, &file);
