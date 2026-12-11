@@ -24,7 +24,8 @@ frame  sun_live --> sun map --> relight --> bounce (every surfel) --> gathers --
 ## How it works
 
 **The file.** `h2 lighting lightmaps` writes
-`<bundle>.h2lb` (`level_packs::live_bounce`, version 5) beside each bundle:
+`<bundle>.h2lb` (`level_packs::live_bounce`, version 5, in a zstd frame:
+[gpu-lightmaps.md](gpu-lightmaps.md#on-disk)) beside each bundle:
 the transport's surfels (position, normal, reflectance from the fitted
 gain, and whether the first sun's sky lights the cluster), their links
 without the sky senders, the sun's direction and `k` as baked, each

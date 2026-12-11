@@ -20,7 +20,8 @@
 //! | Receive | every page (a burst, and the frame that settles) or a slice ([`RECEIVE_SLICES`]) | each covered texel's light |
 //!
 //! File: [`MAGIC`], the version (u32 LE), then the fields of [`LiveBounce`]
-//! in order, little-endian.
+//! in order, little-endian; [`LiveBounce::write`] puts those bytes in a zstd
+//! frame ([`crate::frame`]) and [`LiveBounce::read`] takes one or bare.
 use std::path::Path;
 
 use content_hash::Sha256;
@@ -728,17 +729,19 @@ impl LiveBounce {
         self.clusters.get(c as usize).copied().unwrap_or(ClusterLight { sky: [0.0; 3], key: 1.0 })
     }
 
-    /// Reads the file at `path`.
+    /// Reads the file at `path`, in a zstd frame or bare.
     pub fn read(path: &Path) -> Result<Self, LiveBounceError> {
-        let bytes = std::fs::read(path).map_err(|source| LiveBounceError::Io { path: path.to_owned(), source })?;
+        let io = |source| LiveBounceError::Io { path: path.to_owned(), source };
+        let bytes = crate::frame::unpack(std::fs::read(path).map_err(io)?).map_err(io)?;
         Self::from_bytes(&bytes)
     }
 
-    /// Writes the file at `path`, staged beside it and renamed.
+    /// Writes the file at `path` in a zstd frame ([`crate::frame`]), staged
+    /// beside it and renamed.
     pub fn write(&self, path: &Path) -> Result<(), LiveBounceError> {
         let io = |source| LiveBounceError::Io { path: path.to_owned(), source };
         let tmp = path.with_extension("h2lb.tmp");
-        std::fs::write(&tmp, self.to_bytes()).map_err(io)?;
+        std::fs::write(&tmp, crate::frame::pack(&self.to_bytes()).map_err(io)?).map_err(io)?;
         std::fs::rename(&tmp, path).map_err(io)
     }
 
