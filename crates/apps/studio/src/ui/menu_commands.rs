@@ -103,8 +103,7 @@ impl Studio {
     pub(super) fn run_window_item(&mut self, item: WindowItem, app: &mut App, actions: &mut Vec<Action>) {
         match item {
             NewMap => {
-                self.new_map = Some((String::new(), starter_map::Kind::Multiplayer, "courtyard"));
-                self.new_map_built = false;
+                app.dialogs.new_map = Some(Default::default());
             }
             NewAsset => app.new_asset.form.open = true,
             OpenSource => self.open_source_dialog(actions),

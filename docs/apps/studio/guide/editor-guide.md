@@ -220,7 +220,7 @@ disc. If the map pack is not next to that disc, the game will not install
 it and the Log says so; your edited map still plays.
 
 **Home** opens on first launch. Choose **Maps** to browse the available
-maps, open a disc or folder, or choose **New scenario**. Choose
+maps, open a disc or folder, or choose **New map**. Choose
 **Content Packages** to manage packages, their load order, and patches.
 
 **Tags** opens the tag browser when a repository is ready.

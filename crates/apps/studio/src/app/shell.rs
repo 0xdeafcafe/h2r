@@ -531,7 +531,7 @@ impl App {
             },
             Doc::SourceAsset(_) => self.source_asset(doc).map(|s| s.id.clone()).unwrap_or_default(),
             Doc::Voice => format!("voice:{}", self.voices.doc.as_deref().unwrap_or_default()),
-            Doc::GameSetup => format!("game-setup:{}", self.game_setup.page.label().to_lowercase()),
+            Doc::GameSetup => format!("game-setup:{}", self.game_setup.page.slug()),
             Doc::Forge => self
                 .forge_variants
                 .open
@@ -547,8 +547,12 @@ impl App {
     /// The open tab `id` names: [`Self::doc_id`], the tool document's own
     /// name when its tab was opened from an item, or a tag's `0x...` id.
     pub fn find_doc(&self, id: &str) -> Option<Doc> {
+        // A page's id as its title spells it (`game-setup:game variants`)
+        // names it too.
+        let page = |text: &str| text.to_lowercase().replace([' ', '_', '-'], "");
         self.tabs.list().iter().map(|t| t.doc).find(|&d| {
             self.doc_id(d) == id
+                || d == Doc::GameSetup && page(id) == page(&format!("game-setup:{}", self.game_setup.page.label()))
                 || matches!(d, Doc::Tag(t) if format!("{:#010x}", t.0).eq_ignore_ascii_case(id))
                 || d.tool_id().is_some_and(|t| t == id)
         })

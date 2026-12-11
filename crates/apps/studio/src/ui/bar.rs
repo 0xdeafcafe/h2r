@@ -113,6 +113,9 @@ pub(super) fn draw(
             // The Maps row opens its picker under the Content button.
             let content_at = [ui.cursor_screen_pos()[0], pos[1] + bar_height + 2.0];
             content_menu(ui, app, actions);
+            if app.dialogs.take_want_if("scenarios", true) {
+                ui.open_popup(super::chain_row::MAPS_POPUP);
+            }
             super::chain_row::maps_popup(ui, app, level.picker, level.pictures, level.gpu, content_at);
             ui.same_line();
             engine_menu(ui, app, actions);
@@ -172,13 +175,15 @@ fn bar_row(id: &'static str) -> MenuItem<&'static str> {
     MenuItem::new(id, format!("bar-{id}"), item.icon, item.title, item.explain)
 }
 
-/// What the Content menu holds: the maps, the game types (a variant, its
-/// rules script, a playlist of them) which work on any map so their editors
-/// open on their own, the strings, the games installed and the films and
-/// screenshots, then the tag views and the fonts below a rule.
+/// What the Content menu holds, in the groups of
+/// `menu_bar::CONTENT_GROUPS`: the scenario and what belongs to it, the
+/// game setup (the game types, which work on any map so their editors open
+/// on their own), the library of strings, fonts, films and tags, and the
+/// imports. Each row runs the command `shell.menu` runs for its id.
 fn content_menu(ui: &Ui, app: &mut App, actions: &mut Vec<Action>) {
     use crate::app::Surface;
-    let picked = controls::rich_menu(ui, "Content", "bar-content", "Scenarios, game types, strings, games, films and tags: content for every scenario", || {
+    use crate::ui::content_rows::Row;
+    let picked = controls::rich_menu(ui, "Content", "bar-content", "Scenarios, game setup, the library and imports: content for every scenario", || {
         let no_level = (!app.session.is_open()).then_some("Open a level first: it lists that level's tags");
         let no_sky = (!app.session.is_open()).then_some("Open a level first: the sky and the water belong to it");
         let no_bake = if !app.session.is_open() {
@@ -190,24 +195,31 @@ fn content_menu(ui: &Ui, app: &mut App, actions: &mut Vec<Action>) {
         };
         let no_forge = (!app.session.is_open()).then_some("Open a level first: Forge edits it as a map variant");
         let shown = |surface: Surface| !app.frame.home && app.surface() == surface;
+        let new_map = MenuItem::new("new-map", "bar-new-map", icon::PLUS, "New map...", "Name a map, pick a starter and build it");
         vec![
+            MenuRow::group("Scenario"),
             bar_row("maps").current(app.session.is_open() && !app.frame.home && !app.frame.repository).row(),
-            bar_row("rules-script").row(),
-            bar_row("playlists").current(shown(Surface::Playlists)).row(),
-            bar_row("game-variants").row(),
-            bar_row("forge").off(no_forge).row(),
-            bar_row("text").row(),
-            bar_row("games").current(app.frame.home).row(),
-            bar_row("films").current(!app.frame.home && films_shown(app)).row(),
-            MenuRow::Rule,
-            bar_row("all").row(),
-            bar_row("tags").current(app.frame.repository && !app.frame.home).row(),
+            new_map.row(),
             bar_row("map-tags").off(no_level).row(),
             bar_row("sky").off(no_sky).row(),
             bar_row("water").off(no_sky).row(),
-            bar_row("fonts").row(),
             bar_row("bake-lightmaps").off(no_bake).row(),
             bar_row("lightmaps").row(),
+            MenuRow::group("Game setup"),
+            bar_row("rules-script").row(),
+            bar_row("game-variants").row(),
+            bar_row("forge").off(no_forge).row(),
+            bar_row("playlists").current(shown(Surface::Playlists)).row(),
+            bar_row("skulls").row(),
+            bar_row("campaigns").row(),
+            MenuRow::group("Library"),
+            bar_row("tags").current(app.frame.repository && !app.frame.home).row(),
+            bar_row("all").row(),
+            bar_row("text").row(),
+            bar_row("fonts").row(),
+            bar_row("films").current(!app.frame.home && films_shown(app)).row(),
+            bar_row("games").current(app.frame.home).row(),
+            MenuRow::group("Imports"),
             bar_row("imports").row(),
         ]
     });
@@ -215,35 +227,31 @@ fn content_menu(ui: &Ui, app: &mut App, actions: &mut Vec<Action>) {
         Some("maps") => {
             ui.open_popup(super::chain_row::MAPS_POPUP);
         }
-        Some("games") => app.frame.home = true,
-        Some("all") => {
-            super::frame::show_repository(app);
-            app.frame.tags_show_all = true;
-        }
-        Some("tags") => super::frame::show_repository(app),
-        Some("map-tags") => super::frame::show_map_tags(app, false),
+        Some("new-map") => app.dialogs.new_map = Some(Default::default()),
+        Some("games") => actions.push(Action::Row(Row::Games)),
+        Some("all") => actions.push(Action::Row(Row::All)),
+        Some("tags") => actions.push(Action::Row(Row::Tags)),
+        Some("map-tags") => actions.push(Action::Row(Row::MapTags)),
         Some("text") => actions.push(Action::OpenText),
         Some("sky") => actions.push(Action::OpenSky),
         Some("water") => actions.push(Action::PlaceWater),
         Some("fonts") => actions.push(Action::OpenFonts),
-        Some("lightmaps") => app.light_bake.dialog.open = true,
-        Some("imports") => app.imports_show(true, None),
+        Some("lightmaps") => actions.push(Action::Row(Row::Lightmaps)),
+        Some("imports") => actions.push(Action::Row(Row::Imports)),
         Some("bake-lightmaps") => actions.push(Action::BakeLightmaps),
         Some("films") => actions.push(Action::OpenFilms),
-        Some("rules-script") => {
-            // The script's tab is registered before the editor opens a
-            // starter or a file.
-            if !app.rules.opened {
-                app.rules.opened = true;
-                app.sync_tool_tabs(false);
-            }
-            open_game_types(app, actions, Action::OpenDoc(crate::app::Doc::Rules));
-        }
+        Some("rules-script") => actions.push(Action::Row(Row::RulesScript)),
         Some("forge") => actions.push(Action::OpenForge),
         Some("game-variants") => actions.push(Action::GameSetup(crate::app::game_setup::SetupAction::Page(
             crate::app::game_setup::SetupPage::Variants,
         ))),
-        Some("playlists") => open_game_types(app, actions, Action::SetTool(crate::app::ToolKind::Playlists)),
+        Some("skulls") => actions.push(Action::GameSetup(crate::app::game_setup::SetupAction::Page(
+            crate::app::game_setup::SetupPage::Skulls,
+        ))),
+        Some("campaigns") => actions.push(Action::GameSetup(crate::app::game_setup::SetupAction::Page(
+            crate::app::game_setup::SetupPage::Campaigns,
+        ))),
+        Some("playlists") => actions.push(Action::Row(Row::Playlists)),
         _ => {}
     }
 }
@@ -274,24 +282,19 @@ fn engine_menu(ui: &Ui, app: &mut App, actions: &mut Vec<Action>) {
             bar_row("engine-patches").off(no_level).row(),
         ]
     });
-    let game = |rest: &str| crate::app::graph::Address::Other { kind: "game".into(), rest: rest.into() };
+    use crate::ui::content_rows::Row;
     match picked {
         Some("engine-vr") => actions.push(Action::OpenEngineVr),
         // A page of its own: leave Home, the repository and the open link,
         // which would otherwise stay in front of it.
         Some("engine-ui") => open_game_types(app, actions, Action::SetTool(crate::app::ToolKind::UiScreens)),
         Some("engine-hud") => open_game_types(app, actions, Action::SetTool(crate::app::ToolKind::Hud)),
-        Some("engine-session") => super::frame::hop_lens(app, game("session"), "primary"),
-        Some("engine-rendering") => super::frame::hop_lens(app, game("session"), "passes"),
-        Some("engine-objects") => super::frame::hop_lens(app, game("session"), "live"),
-        Some("engine-simulations") => {
-            app.choose_level_tab(crate::app::level_tab::LevelTab::Playtest);
-        }
+        Some("engine-session") => actions.push(Action::Row(Row::EngineSession)),
+        Some("engine-rendering") => actions.push(Action::Row(Row::EngineRendering)),
+        Some("engine-objects") => actions.push(Action::Row(Row::EngineObjects)),
+        Some("engine-simulations") => actions.push(Action::Row(Row::EngineSimulations)),
         Some("engine-benchmarking") => actions.push(Action::OpenEngineBench),
-        Some("engine-patches") => {
-            app.pairing.open_pending = true;
-            super::open_panel(app, "patches");
-        }
+        Some("engine-patches") => actions.push(Action::Row(Row::EnginePatches)),
         _ => {}
     }
 }

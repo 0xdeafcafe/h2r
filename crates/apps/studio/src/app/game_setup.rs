@@ -24,6 +24,15 @@ pub enum SetupPage {
 impl SetupPage {
     pub const ALL: [Self; 3] = [Self::Skulls, Self::Campaigns, Self::Variants];
 
+    /// The page's tab id after `game-setup:` (`shell.tabs`).
+    pub fn slug(self) -> &'static str {
+        match self {
+            Self::Skulls => "skulls",
+            Self::Campaigns => "campaigns",
+            Self::Variants => "game-variants",
+        }
+    }
+
     pub fn label(self) -> &'static str {
         match self {
             Self::Skulls => "Skulls",

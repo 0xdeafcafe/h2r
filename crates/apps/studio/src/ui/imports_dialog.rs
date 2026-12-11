@@ -14,7 +14,7 @@ use crate::app::panel_state::Loading;
 use crate::play::LinkTone;
 use crate::theme;
 
-const POPUP: &str = "Imports###imports-dialog";
+pub(super) const POPUP: &str = "Imports###imports-dialog";
 /// The dialog's inner width, points.
 const WIDTH: f32 = 640.0;
 /// Rows of the map list shown before it scrolls.

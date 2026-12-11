@@ -42,7 +42,7 @@ pub fn tabs(app: &mut App) -> Value {
 /// ([`Action::ShowHome`], [`Action::FocusDoc`]: the strip's own commands).
 fn front(app: &mut App, p: &P) -> Reply {
     app.sync_tabs();
-    if let Some(id) = p.opt_str("tab")? {
+    if let Some(id) = tab_param(p)? {
         if id == HOME {
             run(app, Action::ShowHome, false)?;
         } else {
@@ -87,8 +87,17 @@ fn tab_named(app: &mut App, id: &str) -> Result<Doc, RpcError> {
 }
 
 /// The open tab a `doc` param names.
+/// `doc` or `tab`: the calls that name a tab take either.
 pub fn doc_param(app: &mut App, p: &P) -> Result<Doc, RpcError> {
-    tab_named(app, p.str("doc")?)
+    let id = tab_param(p)?.ok_or_else(|| {
+        err(code::INVALID_PARAMS, "doc is required: a tab id from shell.tabs (tab names the same)")
+    })?;
+    tab_named(app, id)
+}
+
+/// The tab id a call names, as `doc` or `tab`.
+fn tab_param<'a>(p: &'a P) -> Result<Option<&'a str>, RpcError> {
+    Ok(p.opt_str("doc")?.or(p.opt_str("tab")?))
 }
 
 /// Runs a tab command; a failure is refused with the log's reason.
@@ -175,6 +184,25 @@ fn open(app: &mut App, p: &P) -> Reply {
     answer(app, shown, log)
 }
 
+/// `shell.dialogs`: every dialog and whether it is open.
+pub fn dialogs(app: &App) -> Reply {
+    Ok(json!({"dialogs": app.dialog_list()}))
+}
+
+/// `shell.dialog`: opens (`open` true, the default) or closes a dialog, as
+/// its menu item and its Cancel do. `fields` presets the New map dialog.
+pub fn dialog(app: &mut App, window: bool, p: &P) -> Reply {
+    use crate::app::dialogs::DialogError;
+    let id = p.str("id")?;
+    let open = if p.has("open") { p.bool("open")? } else { true };
+    let fields = p.get("fields").cloned().unwrap_or(Value::Null);
+    let id = app.dialog_set(id, open, &fields, window).map_err(|e| match e {
+        DialogError::Unknown(why) | DialogError::Invalid(why) => err(code::INVALID_PARAMS, why),
+        DialogError::Refused(why) => err(code::REFUSED, why),
+    })?;
+    Ok(json!({"id": id, "open": app.dialog_open(id), "queued": id}))
+}
+
 pub fn call(app: &mut App, method: &str, p: &P) -> Reply {
     match method {
         m::SHELL_PANEL => {
@@ -183,7 +211,12 @@ pub fn call(app: &mut App, method: &str, p: &P) -> Reply {
                 .ok_or_else(|| err(code::INVALID_PARAMS, format!("unknown Studio panel {id:?}")))?;
             app.sync_tabs();
             if !panel.available(app) {
-                return Err(err(code::REFUSED, format!("{} needs an open document of its kind", panel.label)));
+                let why = if panel.level_tab().is_some() {
+                    format!("Open a scenario first: the {} belongs to it", panel.label.to_lowercase())
+                } else {
+                    format!("The {} shows an open document of its kind: open one first", panel.label.to_lowercase())
+                };
+                return Err(err(code::REFUSED, why));
             }
             panel.open(app);
             Ok(json!({"panel": id, "scope": app.scope().id()}))

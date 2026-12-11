@@ -766,7 +766,7 @@ pub const METHODS: &[MethodDef] = &[
     def(
         m::SHELL_FRONT,
         "The tab in front, `home` or a document tab's id, and the open documents in strip order preceded by `home`. With tab, bring that one forward as a click on it does: `home` shows the levels and the packages and leaves every document open; a document id shows it in its editor, as shell.focus does. The front tab picks the window's layout (`scope`, read only: no call sets it)",
-        r#"{"tab?":"string (home, or a document tab's id)"}"#,
+        r#"{"tab?":"string (home, or a document tab's id; doc names the same)"}"#,
         r#"{"front":"string","home":"boolean","scope":"string","tool":"string","tabs":"[string]"}"#,
         "null",
     ),
@@ -794,14 +794,14 @@ pub const METHODS: &[MethodDef] = &[
     def(
         m::SHELL_FOCUS,
         "Bring a tab to the front: its document shows in its editor, and Undo takes its own stack",
-        r#"{"doc":"string (a tab id from shell.tabs)"}"#,
+        r#"{"doc":"string (a tab id from shell.tabs; tab names the same)"}"#,
         r#"{"tab":"{doc,...}","front":"string|null","log":"[string]"}"#,
         r#"{"doc":"map"}"#,
     ),
     def(
         m::SHELL_CLOSE,
         "Close a tab. A tool's document closes (refused over unsaved edits unless discard); a tag's tab closes and its edits stay the map's. The tab to its left comes to the front",
-        r#"{"doc":"string (a tab id from shell.tabs)","discard?":"boolean"}"#,
+        r#"{"doc":"string (a tab id from shell.tabs; tab names the same)","discard?":"boolean"}"#,
         r#"{"closed":"boolean","front":"string|null","log":"[string]"}"#,
         r#"{"doc":"map"}"#,
     ),
@@ -1066,17 +1066,31 @@ pub const METHODS: &[MethodDef] = &[
     ),
     def(
         m::SHELL_MENU,
-        "Perform a menu item by `item`: its id or its label in any case (shell.menus lists them). A window item (a file picker, a gizmo, Play) is queued for the window's next frame (`queued`); REFUSED without a window or while unavailable. A bar item (Scenarios, Strings, Bake lightmaps...) runs at once (`result`). `account` answers live.status: sign in and out with live.sign_in and live.sign_out. An unknown item is refused naming every valid id",
+        "Perform a menu item by `item`: its id or its label in any case (shell.menus lists them). A window item (a file picker, a gizmo, Play) is queued for the window's next frame (`queued`); REFUSED without a window or while unavailable. A bar item (Scenarios, Strings, Bake lightmaps...) runs at once (`result`). `account` answers live.status: sign in and out with live.sign_in and live.sign_out; the Codex rows (`codex-sign-in`, `codex-sign-out`, `codex-test`, `codex-status`) run their codex.* method. The Scenarios picker (`maps`) opens in the window only. An unknown item is refused naming every valid id",
         r#"{"item":"string"}"#,
         r#"{"queued?":"string","result?":"any"}"#,
         r#"{"item":"snap-grid"}"#,
     ),
     def(
         m::SHELL_MENUS,
-        "List the menu items shell.menu takes: id, menu, label, shortcut, kind (window: needs the window and is queued; bar: runs at once; method: its own methods) and whether it is enabled now. `menu` keeps one menu (a word of its name: File, View / Game, Content, Engine, Account), `match` the items whose id or label holds a word",
+        "List the menu items shell.menu takes: id, menu, label, shortcut, kind (window: needs the window and is queued; bar: runs at once; method: its own methods) and whether it is enabled now. `group` is the heading a Content row sits under (Scenario, Game setup, Library, Imports). `menu` keeps one menu (a word of its name: File, View / Game, Content, Engine, Account), `match` the items whose id or label holds a word",
         r#"{"menu?":"string","match?":"string"}"#,
-        r#"{"items":"[{id,menu,label,shortcut,kind,enabled,methods?}]"}"#,
+        r#"{"items":"[{id,menu,group?,label,shortcut,kind,enabled,methods?}]"}"#,
         r#"{"menu":"file"}"#,
+    ),
+    def(
+        m::SHELL_DIALOGS,
+        "Every dialog and picker Studio opens over its window, with whether it is open now: New map, New asset, Generate lightmaps, Imports, New tag, and the window's own Scenarios picker and Open package. `window` marks the ones only the Studio window draws",
+        "{}",
+        r#"{"dialogs":"[{id,label,about,open,window}]"}"#,
+        "{}",
+    ),
+    def(
+        m::SHELL_DIALOG,
+        "Open (`open` true, the default) or close a dialog by `id` (shell.dialogs lists them), as its menu item and its Cancel do. A dialog whose state Studio holds switches at once; the window's own popups (Scenarios, Open package) are queued for its next frame (`open` then says what was asked) and REFUSED without a window. `fields` presets the New map dialog: `name`, `kind` (multiplayer or campaign) and `starter` (a map.templates name). Press its Build with map.new",
+        r#"{"id":"string (new-map, new-asset, lightmaps, imports, new-tag, scenarios or open-package)","open?":"boolean (default true)","fields?":"{name?,kind?,starter?} (new-map only)"}"#,
+        r#"{"id":"string","open":"boolean","queued":"string"}"#,
+        r#"{"id":"new-map","fields":{"name":"Hill","starter":"empty"}}"#,
     ),
     planned(m::AI_ASK, "Ask a model about pictures or text, for a bench's read", r#"{"prompt":"string"}"#, "bench reads"),
     def(
@@ -1447,6 +1461,8 @@ impl Api {
             "command" => self.command(app, method, &p, &methods),
             "shell" if method == m::SHELL_MENU => self.shell_menu(app, &p),
             "shell" if method == m::SHELL_MENUS => crate::app::commands::menu_bar::list(app, &p),
+            "shell" if method == m::SHELL_DIALOGS => shell::dialogs(app),
+            "shell" if method == m::SHELL_DIALOG => shell::dialog(app, self.window, &p),
             "shell" if method == m::SHELL_CAPTURE => shell_capture::call(app, self.window, self.lent.as_mut(), &p),
             "shell" => shell::call(app, method, &p),
             "asset" | "assets" => assets::call(app, method, &p),
@@ -1485,8 +1501,15 @@ impl Api {
         if id == menu_bar::ACCOUNT {
             return Ok(json!({"result": self.call(app, m::LIVE_STATUS, Value::Null)?}));
         }
+        if let Some(method) = menu_bar::account_method(&id) {
+            return Ok(json!({"result": self.call(app, method, Value::Null)?}));
+        }
         if menu_bar::is_window_item(&id) {
             return menu_bar::request(app, self.window, p);
+        }
+        // The Scenarios picker is a popup of the window.
+        if id == "maps" && !self.window {
+            return Err(err(code::REFUSED, "the Scenarios picker needs the Studio window: shell.open {map} opens a scenario"));
         }
         match menu_bar::bar_target(app, &id) {
             None | Some(BarTarget::Registered(_)) => Err(err(code::REFUSED, format!("{id} is unavailable"))),
@@ -1494,7 +1517,10 @@ impl Api {
             Some(BarTarget::Action(action)) => {
                 Ok(json!({"result": {"log": app.perform(action, false).map_err(scenario::refused)?}}))
             }
-            Some(BarTarget::Disabled) => Err(err(code::REFUSED, format!("{id} is unavailable"))),
+            Some(BarTarget::Disabled) => {
+                let why = menu_bar::off_reason(app, &id).map_or_else(|| format!("{id} is unavailable"), str::to_owned);
+                Err(err(code::REFUSED, why))
+            }
         }
     }
 
