@@ -656,7 +656,12 @@ fn plane_axis(ds: &[[f32; 3]]) -> [f32; 3] {
 
 /// The ring from where its picture is drawn: the spin axis is the drawn
 /// texels' plane, and the width is the one the painted band shows at every
-/// height. A band of width `w` (over the radius) seen from its floor is
+/// height. The width is the Width dial's default only: the median is one
+/// number for the whole arch and no longer the band's shape. The band's
+/// edges are the half-angle law at this width blended, over ten degrees of
+/// arc, into the width the art measures along the ring's own coordinates
+/// inside its solid run (`native_render::sky_ring`), so the strip's
+/// per-column measure, not this median, shapes the band where the art is. A band of width `w` (over the radius) seen from its floor is
 /// `atan(w / (4 sin e))` either side of its plane at in-plane elevation
 /// `e`; each 2 degree step of `e` from 8 to 88 degrees that the art covers
 /// gives `w = 4 sin e tan h` from its widest drawn texel `h`, and the

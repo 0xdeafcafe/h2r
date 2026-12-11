@@ -155,6 +155,12 @@ struct Paint {
     wear: [Option<crate::sky_paint::Wear>; sky_light::sky3d::MAX_BODIES],
     triangles: wgpu::Buffer,
     pictures: [wgpu::TextureView; sky_light::sky3d::MAX_BODIES],
+    /// The ring's band ([`crate::sky_ring`]): its unrolled strip (binding
+    /// 25), its tile (26) and the table of band widths and strip weights
+    /// round the arch (27, a `vec4f` a bin: width ratio, strip weight).
+    strip: wgpu::TextureView,
+    tile: wgpu::TextureView,
+    table: wgpu::Buffer,
     sampler: wgpu::Sampler,
 }
 
@@ -179,6 +185,9 @@ impl Paint {
             wear: [None; sky_light::sky3d::MAX_BODIES],
             triangles: paint_buffer(device, "volumes no sky triangles", &[0u8; 16]),
             pictures: std::array::from_fn(|_| blank()),
+            strip: blank(),
+            tile: blank(),
+            table: paint_buffer(device, "volumes no ring table", &[0u8; 16]),
             sampler,
         }
     }
@@ -226,7 +235,27 @@ impl Paint {
                 );
             }
             fresh.pictures[i] = texture.create_view(&Default::default());
-            fresh.wear[i] = Some(crate::sky_paint::Wear { part: part.frame, look: part.look, first: base, count: part.triangles.len() as u32, margin: part.margin });
+            if let Some(band) = &part.band {
+                let image = |label: &str, image: &crate::sky_ring::Image| {
+                    let levels = crate::sky_paint::chain(image.rgba.clone(), image.width, image.height);
+                    let texture = picture_texture(device, label, image.width, image.height, levels.len() as u32);
+                    for (level, bytes) in levels.iter().enumerate() {
+                        let (lw, lh) = ((image.width >> level).max(1), (image.height >> level).max(1));
+                        queue.write_texture(
+                            wgpu::TexelCopyTextureInfo { texture: &texture, mip_level: level as u32, origin: wgpu::Origin3d::ZERO, aspect: wgpu::TextureAspect::All },
+                            bytes,
+                            wgpu::TexelCopyBufferLayout { offset: 0, bytes_per_row: Some(4 * lw), rows_per_image: Some(lh) },
+                            wgpu::Extent3d { width: lw, height: lh, depth_or_array_layers: 1 },
+                        );
+                    }
+                    texture.create_view(&Default::default())
+                };
+                fresh.strip = image("volumes ring strip", &band.strip);
+                fresh.tile = image("volumes ring tile", &band.tile);
+                let table: Vec<[f32; 4]> = band.table.iter().map(|&[ratio, weight]| [ratio, weight, 0.0, 0.0]).collect();
+                fresh.table = paint_buffer(device, "volumes ring table", bytemuck::cast_slice(&table));
+            }
+            fresh.wear[i] = Some(crate::sky_paint::Wear { part: part.frame, look: part.look, first: base, count: part.triangles.len() as u32, margin: part.margin, band: part.band.as_ref().map(|b| b.rows()) });
         }
         if !triangles.is_empty() {
             fresh.triangles = paint_buffer(device, "volumes sky triangles", bytemuck::cast_slice(&triangles));
@@ -236,8 +265,8 @@ impl Paint {
         *self = fresh;
     }
 
-    /// The sky passes' paint entries (19, 20 and 22 to 24).
-    fn entries(&self) -> [wgpu::BindGroupEntry<'_>; 5] {
+    /// The sky passes' paint entries (19, 20 and 22 to 27).
+    fn entries(&self) -> [wgpu::BindGroupEntry<'_>; 8] {
         let [p0, p1, p2] = &self.pictures;
         [
             entry(19, self.triangles.as_entire_binding()),
@@ -245,6 +274,9 @@ impl Paint {
             entry(22, wgpu::BindingResource::TextureView(p0)),
             entry(23, wgpu::BindingResource::TextureView(p1)),
             entry(24, wgpu::BindingResource::TextureView(p2)),
+            entry(25, wgpu::BindingResource::TextureView(&self.strip)),
+            entry(26, wgpu::BindingResource::TextureView(&self.tile)),
+            entry(27, self.table.as_entire_binding()),
         ]
     }
 }
@@ -655,11 +687,11 @@ impl Volumes {
         let paint = &self.paint;
         let (_, group) = kept(&mut self.sky_groups, (w.format, depth_texture.clone(), paint.key), || {
             let depth_only = depth_view(depth_texture);
-            let [p19, p20, p22, p23, p24] = paint.entries();
+            let [p19, p20, p22, p23, p24, p25, p26, p27] = paint.entries();
             let group = gfx::churn::create_bind_group(device, &wgpu::BindGroupDescriptor {
                 label: Some("volumes sky only"),
                 layout,
-                entries: &[entry(11, block_buffer.as_entire_binding()), entry(12, wgpu::BindingResource::TextureView(&depth_only)), p19, p20, p22, p23, p24],
+                entries: &[entry(11, block_buffer.as_entire_binding()), entry(12, wgpu::BindingResource::TextureView(&depth_only)), p19, p20, p22, p23, p24, p25, p26, p27],
             });
             (depth_only, group)
         });
@@ -943,11 +975,11 @@ impl Volumes {
         let sky_group = tint.as_ref().map(|_| {
             kept(&mut grid.groups.sky, (w.format, depth_texture.clone(), paint.key), || {
                 let depth_only = depth_view(depth_texture);
-                let [p19, p20, p22, p23, p24] = paint.entries();
+                let [p19, p20, p22, p23, p24, p25, p26, p27] = paint.entries();
                 let group = gfx::churn::create_bind_group(device, &wgpu::BindGroupDescriptor {
                     label: Some("volumes sky tint"),
                     layout: sky_layout,
-                    entries: &[entry(11, apply_buffer.as_entire_binding()), entry(12, wgpu::BindingResource::TextureView(&depth_only)), p19, p20, p22, p23, p24],
+                    entries: &[entry(11, apply_buffer.as_entire_binding()), entry(12, wgpu::BindingResource::TextureView(&depth_only)), p19, p20, p22, p23, p24, p25, p26, p27],
                 });
                 (depth_only, group)
             })
@@ -1092,6 +1124,9 @@ fn sky_layout(device: &wgpu::Device) -> wgpu::BindGroupLayout {
             picture(22),
             picture(23),
             picture(24),
+            picture(25),
+            picture(26),
+            storage(27),
         ],
     })
 }
@@ -1255,8 +1290,8 @@ mod tests {
             label: Some("volumes test"),
             layout: &layout,
             entries: &{
-                let [p19, p20, p22, p23, p24] = painted.entries();
-                [entry(11, uniform.as_entire_binding()), entry(12, wgpu::BindingResource::TextureView(&depth_only)), p19, p20, p22, p23, p24]
+                let [p19, p20, p22, p23, p24, p25, p26, p27] = painted.entries();
+                [entry(11, uniform.as_entire_binding()), entry(12, wgpu::BindingResource::TextureView(&depth_only)), p19, p20, p22, p23, p24, p25, p26, p27]
             },
         });
         let tint_pipe = sky_pipeline(device, &module, &layout, format, SkyPass::Tint);

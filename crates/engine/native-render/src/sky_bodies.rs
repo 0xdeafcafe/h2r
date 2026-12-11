@@ -636,9 +636,10 @@ pub const SPACE_LIGHT: [f32; 3] = [1.0; 3];
 /// |---|---|---|
 /// | 0 | centre | radius |
 /// | 1 | axis | half-width (0 a sphere) |
-/// | 2 | 0 | flags: 1 a ring, 2 painted |
+/// | 2 | 0 | flags: 1 a ring, 2 painted, 4 the sky's tint comes after, 8 a ring with a band |
 /// | 3 | a sphere's view frame right now ([`Placed::view_frame`]) | a sphere's scale against its part's ([`crate::sky_paint::view_scale`]) |
-/// | 4 | a sphere's view frame up now | 0 |
+/// | 3 | a ring's band ([`crate::sky_ring::BandRows`]): the strip's phi at its left edge, the arc it spans, the arc of one tile period | the `phi` of the tile's column 0 |
+/// | 4 | a sphere's view frame up now; a ring's: [`crate::sky_ring::ACROSS`] (the strip's rows, in half-widths), 0, 0 | 0 |
 /// | 5 | the sun its paint was painted under, turned with it | the part's first triangle among the bodies' (`sky_paint::Wear::first`) |
 /// | 6 | its part's combiner tint, rgb (`sky_paint::Look::tint`) | its alpha |
 /// | 7 | the part's own right ([`Placed::frame`]); a ring's: its centre's direction | the part's triangle count (`sky_paint::Wear::count`) |
@@ -675,7 +676,7 @@ pub fn rows(
     for (i, b) in bodies.iter().take(n).enumerate() {
         // A body wears a part of its own kind only.
         let worn = wear.get(i).copied().flatten().filter(|w| w.part.ring == b.ring);
-        let flags = if b.ring { 1.0 } else { 0.0 } + if worn.is_some() { 2.0 } else { 0.0 } + if untinted { 4.0 } else { 0.0 };
+        let flags = if b.ring { 1.0 } else { 0.0 } + if worn.is_some() { 2.0 } else { 0.0 } + if untinted { 4.0 } else { 0.0 } + if worn.is_some_and(|w| w.band.is_some()) { 8.0 } else { 0.0 };
         let then = b.turn_now(noon);
         let at = HEADER_ROWS + BODY_ROWS * i;
         out[at] = [b.centre[0], b.centre[1], b.centre[2], b.radius];
@@ -686,6 +687,10 @@ pub fn rows(
         out[at + 6] = w.look.tint;
         let p = w.part;
         if b.ring {
+            if let Some(band) = w.band {
+                out[at + 3] = [band.strip_phi0, band.strip_arc, band.tile_arc, band.tile_phi0];
+                out[at + 4] = [crate::sky_ring::ACROSS, 0.0, 0.0, 0.0];
+            }
             let e = unit(p.centre);
             out[at + 7] = [e[0], e[1], e[2], w.count as f32];
             out[at + 8] = [p.axis[0], p.axis[1], p.axis[2], w.margin * p.half_width / p.radius.max(1e-9)];
@@ -1330,7 +1335,7 @@ mod tests {
         assert_eq!(first_hit(&[planet, moon], [0.0; 3], dir(0.0, 20.0)).map(|h| h.0), Some(1), "the nearer moon");
         use crate::sky_paint::{Look, Wear};
         let tint = Look { tint: [0.5, 0.25, 1.0, 0.75] };
-        let rows = rows(&[ring(), planet], SPACE_LIGHT, [1.0, 0.5, 0.25], [0.0, 0.6, 0.8], &[None, Some(Wear { part: planet, look: tint, first: 70, count: 6, margin: 1.8 })], true, false);
+        let rows = rows(&[ring(), planet], SPACE_LIGHT, [1.0, 0.5, 0.25], [0.0, 0.6, 0.8], &[None, Some(Wear { part: planet, look: tint, first: 70, count: 6, margin: 1.8, band: None })], true, false);
         assert_eq!(rows[0], [1.0, 1.0, 1.0, 2.0]);
         assert_eq!(rows[1], [1.0, 0.5, 0.25, 1.0], "the eye, and a clock set: the bodies cut the sun");
         assert_eq!(rows[HEADER_ROWS + 2][3], 1.0, "a ring, unpainted");
@@ -1349,7 +1354,7 @@ mod tests {
         // The ring's part: its centre's direction and axis, its reach in
         // the shader's units.
         let part = Placed::of(&Body { yaw: 10.0, ..Body::of(BodyKind::Ring) });
-        let worn = Some(Wear { part, look: Look::default(), first: 3, count: 40, margin: 1.5 });
+        let worn = Some(Wear { part, look: Look::default(), first: 3, count: 40, margin: 1.5, band: None });
         let painted = super::rows(&[ring(), planet], SPACE_LIGHT, [1.0; 3], [0.0, 0.6, 0.8], &[worn, worn], true, false);
         let ring_at = HEADER_ROWS;
         let e = unit(part.centre);
