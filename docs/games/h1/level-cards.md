@@ -39,7 +39,16 @@ h2 h1 cards copies it to workspace::card::destinations(<data>, stem, kind)
    before the import's store format, a missing Halo 2 base manifest) is
    answered in `store_error`, and `h2 h1 cards` stops naming it rather than
    calling the level missing.
-3. `card.render` builds the level as the game builds it on load
+3. `card.render` opens the built map with the Halo 2 disc as its fallback
+   (`halo2`, `App::set_halo2_fallback`): the map sits alone in the cache,
+   so its scene palette and constants come from the disc's `default.xbe`,
+   and the Halo 2 tags the level carries (the King of the Hill strip's
+   `multiplayer\hill\hill` bitmap, say) read their pixels from the disc's
+   shared maps, which a built map names rather than copies. `h2 h1 cards`
+   passes `--disc`, else `$H2_DISC`, else `disc/halo2.iso`; `h2 import halo1`
+   passes the disc it imported with. With none, Studio says
+   `no scene palette` and the hills draw in plain colour.
+   `card.render` builds the level as the game builds it on load
    (`level_sandbox::build_file` under the level's native sandbox), opens it
    as Studio's source, turns on the Art preset, sets the card's lighting
    and draws the camera through `view::draw`, the renderer `view.snapshot`
@@ -102,8 +111,8 @@ draws a 4x substitute kept from the 880x828 source in its place
 
 ## Interfaces
 
-- `card.list {store?}`, `card.render {level, camera?, out?, size?, store?, discard?}`: Studio's API ([agent-api-methods.md](../../apps/studio/agent-api/agent-api-methods.md)).
-- `h2 h1 cards [--only LEVEL]... [--data DIR] [--socket PATH]`, `h2 h1 cards --init <sources>... [--to DIR] [--force]`.
+- `card.list {store?}`, `card.render {level, camera?, out?, size?, store?, halo2?, discard?}`: Studio's API ([agent-api-methods.md](../../apps/studio/agent-api/agent-api-methods.md)).
+- `h2 h1 cards [--only LEVEL]... [--data DIR] [--disc ISO] [--socket PATH]`, `h2 h1 cards --init <sources>... [--to DIR] [--force]`.
 - `h2 import halo1 [--no-cards]`.
 
 ## Rules and limits

@@ -29,7 +29,7 @@ use workspace::card::{self, CardCamera, LevelKind, Spawn};
 pub static HELP: Help = Help {
     name: "h2 h1 cards",
     usage: &[
-        "h2 h1 cards [--only LEVEL]... [--data DIR] [--socket PATH]",
+        "h2 h1 cards [--only LEVEL]... [--data DIR] [--disc ISO] [--socket PATH]",
         "h2 h1 cards --init ISO|MAP... [--to DIR] [--force]",
     ],
     summary: "Render each Halo 1 level's menu picture from its card camera.",
@@ -37,6 +37,7 @@ pub static HELP: Help = Help {
     options: &[
         ("--only <LEVEL>", "render only this level; repeatable"),
         ("--data <DIR>", "the data root holding the tag store (default: h2's)"),
+        ("--disc <ISO>", "the Halo 2 disc (or extracted folder) the cards read default.xbe and shared maps from (default: $H2_DISC, else disc/halo2.iso)"),
         ("--socket <PATH>", "use a running Studio instead of starting one headless"),
         ("--init", "write the cards the given levels lack, from their spawns and BSP bounds"),
         ("--to <DIR>", "with --init: where the cards go (default: content/halo1/cards)"),
@@ -67,6 +68,7 @@ pub static HELP: Help = Help {
 pub struct Args {
     pub only: Vec<String>,
     pub data: Option<PathBuf>,
+    pub disc: Option<PathBuf>,
     pub socket: Option<PathBuf>,
     pub init: Vec<PathBuf>,
     pub to: Option<PathBuf>,
@@ -82,6 +84,7 @@ pub fn parse(args: &[String]) -> Result<Args, String> {
         match x.as_str() {
             "--only" => a.only.push(value("a level")?.to_ascii_lowercase()),
             "--data" => a.data = Some(value("a directory")?.into()),
+            "--disc" => a.disc = Some(value("the Halo 2 disc")?.into()),
             "--socket" => a.socket = Some(value("a path")?.into()),
             "--to" => a.to = Some(value("a directory")?.into()),
             "--force" => a.force = true,
@@ -114,13 +117,20 @@ pub fn run(args: &[String]) -> Result<()> {
         return init(&a.init, &to, a.force);
     }
     let data = a.data.clone().unwrap_or_else(content::store::default_data_root);
-    let s = render(&data, &a.only, a.socket.as_deref(), &mut |l| println!("{l}"))?;
+    let disc = halo2_disc(a.disc.clone(), std::env::var_os("H2_DISC").map(PathBuf::from), crate::repo_root().join("disc").join("halo2.iso"));
+    let s = render(&data, &a.only, a.socket.as_deref(), disc.as_deref(), &mut |l| println!("{l}"))?;
     println!("{} rendered, {} skipped (not in the store), {} failed", s.rendered, s.skipped.len(), s.failed.len());
     if !s.failed.is_empty() {
         let names: Vec<&str> = s.failed.iter().map(|(l, _)| l.as_str()).collect();
         bail!("{} card(s) did not render: {} (each is said above; `h2 h1 cards --only <level>` retries one)", s.failed.len(), names.join(", "));
     }
     Ok(())
+}
+
+/// The Halo 2 disc the cards read from: `--disc`, else `$H2_DISC`, else
+/// the repo's `disc/halo2.iso` when it is there; `None` otherwise.
+pub fn halo2_disc(arg: Option<PathBuf>, env: Option<PathBuf>, repo_disc: PathBuf) -> Option<PathBuf> {
+    arg.or(env).or_else(|| repo_disc.exists().then_some(repo_disc))
 }
 
 /// What a run did.
@@ -150,8 +160,10 @@ impl std::error::Error for Fatal {}
 /// whose card does not render (it does not build, its BSPs do not load, its
 /// entry does not read) is named in [`Summary::failed`] and the run goes on;
 /// no GPU or a lost editor ends it. A level the store lacks is skipped
-/// unless `only` names it.
-pub fn render(data: &Path, only: &[String], socket: Option<&Path>, say: &mut dyn FnMut(String)) -> Result<Summary> {
+/// unless `only` names it. `halo2` is the Halo 2 disc each card's built map
+/// takes its `default.xbe` (the scene palette) and shared maps from; `None`
+/// leaves them to what lies beside the built map, which is nothing.
+pub fn render(data: &Path, only: &[String], socket: Option<&Path>, halo2: Option<&Path>, say: &mut dyn FnMut(String)) -> Result<Summary> {
     let mut ed = Editor::start(data, socket)?;
     let list = ed.call(m::CARD_LIST, json!({}))?;
     for p in list["problems"].as_array().into_iter().flatten() {
@@ -185,7 +197,7 @@ pub fn render(data: &Path, only: &[String], socket: Option<&Path>, say: &mut dyn
             s.skipped.push(level);
             continue;
         }
-        match card_of(&mut ed, &level, c, say) {
+        match card_of(&mut ed, &level, c, halo2, say) {
             Ok(()) => s.rendered += 1,
             Err(e) if e.downcast_ref::<Fatal>().is_some() => return Err(e),
             Err(e) => {
@@ -205,10 +217,14 @@ pub fn render(data: &Path, only: &[String], socket: Option<&Path>, say: &mut dyn
 }
 
 /// One level's card: rendered by the editor and placed where the UI reads it.
-fn card_of(ed: &mut Editor, level: &str, c: &Value, say: &mut dyn FnMut(String)) -> Result<()> {
+fn card_of(ed: &mut Editor, level: &str, c: &Value, halo2: Option<&Path>, say: &mut dyn FnMut(String)) -> Result<()> {
     let started = Instant::now();
+    let mut params = json!({ "level": level, "discard": ed.own });
+    if let Some(disc) = halo2 {
+        params["halo2"] = json!(disc);
+    }
     let r = ed
-        .call(m::CARD_RENDER, json!({ "level": level, "discard": ed.own }))
+        .call(m::CARD_RENDER, params)
         .with_context(|| format!("{level}: card.render"))?;
     if let Some(e) = r.get("native_errors") {
         bail!("{level}: BSPs did not load for the native renderer: {e}");
@@ -415,6 +431,18 @@ mod tests {
 
     fn words(s: &str) -> Vec<String> {
         s.split_whitespace().map(str::to_owned).collect()
+    }
+
+    #[test]
+    fn the_halo2_disc_is_the_flag_then_the_environment_then_the_repo_s() {
+        let t = tempfile::tempdir().unwrap();
+        let repo = t.path().join("halo2.iso");
+        assert_eq!(halo2_disc(None, None, repo.clone()), None);
+        std::fs::write(&repo, b"").unwrap();
+        assert_eq!(halo2_disc(None, None, repo.clone()), Some(repo.clone()));
+        assert_eq!(halo2_disc(None, Some("/e".into()), repo.clone()), Some("/e".into()));
+        assert_eq!(halo2_disc(Some("/a".into()), Some("/e".into()), repo), Some("/a".into()));
+        assert_eq!(parse(&words("--disc /d.iso")).unwrap().disc, Some("/d.iso".into()));
     }
 
     #[test]
