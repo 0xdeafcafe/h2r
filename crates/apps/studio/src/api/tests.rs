@@ -307,12 +307,13 @@ fn setup(api: &mut Api, app: &mut App, t: &Temp, name: &str) {
         | m::FORGE_VARIANT_MOVE
         | m::FORGE_VARIANT_ROTATE
         | m::FORGE_VARIANT_DELETE
+        | m::FORGE_VARIANT_PICKER
         | m::FORGE_UPLOAD => {
             // The invented map variant `Castle` of the map `fixture`, open.
             forge_tests::open_castle(api, app);
         }
         // The mode on over the invented map: its variant is open to export.
-        m::FORGE_EXPORT => c(m::FORGE_MODE, json!({"on": true})),
+        m::FORGE_EXPORT | m::FORGE_BUDGET => c(m::FORGE_MODE, json!({"on": true})),
         m::FORGE_PREFAB_SAVE | m::FORGE_PREFAB_PLACE => {
             forge_tests::open_castle(api, app);
             app.forge_variants.open.as_mut().unwrap().selected = Some("added:1".into());

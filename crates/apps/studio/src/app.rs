@@ -527,7 +527,7 @@ pub enum Action {
     /// Content > Forge: Forge mode on for the open level, with its variant
     /// document in front (docs/apps/studio/studio-flow.md, "Forge mode").
     OpenForge,
-    /// Forge mode off; the variant stays open as a document.
+    /// Forge mode off; the variant stays open as a document only while it has edits.
     LeaveForge,
     /// Content > Films & Screenshots: the browser (docs/apps/studio/films.md).
     OpenFilms,

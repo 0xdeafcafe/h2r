@@ -622,11 +622,13 @@ refused edit changes nothing, even when the call made several.
 | `skulls.set` | `skull?` (key or index), `on?`, `dials?` `{key: number}`, `name?` | edits the open set and answers the skull's card |
 | `skulls.open` | `package` and `path`, or `new` | opens a saved set or starts a new one |
 | `skulls.save` | `package?` | writes `skulls/<slug>.skulls.toml` |
-| `variants.list` | | the Game variants page: `types`, the disc's `builtins`, the saved `files`, and the `open` variant (`name`, `type`, `dirty`, `issues`, and its settings by page with each `id`, `title`, `value` and `choices`) |
-| `variants.open` | one of `new` (a game type's key), `builtin` (index or name; opens a copy), `file`, `close` | opens it on the page and answers `variants.list` |
-| `variants.set` | `name?`, `settings?` `{id or title: number, bool or choice label}` | edits the open variant, every change or none, and answers `variants.list` |
+| `variants.list` | | the Game variants page: `types`, the disc's `builtins`, the saved `files` (`name`, `file`, `type`), and the `open` variant (`name`, `type`, `script` `{label, starter}` for a rules script, `dirty` (edits since it was opened or saved; a new variant is clean), `issues`, and its settings by page with each `id`, `title`, `value` and `choices`) |
+| `variants.open` | one of `new` (a game type's key), `builtin` (index or name; opens a copy), `file`, `close` | opens it on the page and answers `{open, file}`, the opened variant and not the page's lists |
+| `variants.set` | `name?`, `settings?` `{id or title: number, bool or choice label}` | edits the open variant, every change or none, and answers `{open, file}` |
 | `variants.save` | | writes `<data>/game-variants/<name>.h2variant`; `REFUSED` with none open, no name or a setting the game rejects; answers `{path, name}` |
-| `variants.use` | `playlist` and `entry` (from 0), or `launch` | gives a playlist entry the record, or saves and starts it in Launch |
+| `variants.use` | `playlist` and `entry` (from 0), or `launch`; none of the three uses the entry `variants.target` picked | gives a playlist entry the record, or saves and starts it in Launch |
+| `variants.target` | `playlist` and `entry` (from 0), or `clear` | the playlist entry the page gives the variant to, as the entry dialog picks it; answers `target` and the `entries` of the open playlist file; `REFUSED` for an entry it lacks |
+| `variants.picker` | `which` (`builtin` or `entry`), `open` | shows or closes the Start from a built-in variant dialog or the entry dialog; with no `open` the state `{builtin, entry}`; the entry dialog is `REFUSED` with no playlist file open |
 | `campaign.status` | | the open campaign, its `missions`, `dirty`, `refusal`, and the saved `campaigns` |
 | `campaign.levels` | | the levels a mission may be: `{game, map, name}` |
 | `campaign.edit` | `new?`, `info?`, `add?` `{game, map, name?, at?}`, `remove?`, `move?` `{from, to}`, `mission?` with `set?` | edits, applied in that order; `set` merges mission fields and `null` clears one |

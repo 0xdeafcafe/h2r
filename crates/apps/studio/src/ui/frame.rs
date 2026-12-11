@@ -1403,11 +1403,16 @@ impl Studio {
                 super::voices::window(ui, app, &mut self.voices, self.dialogs);
             }
             (Some(Doc::Forge), _) => {
-                let (variant, tools) = r.split_x(r.size[0] - side.size[0] - PANE_GAP);
-                next(variant);
-                super::forge_variant::window(ui, app, &mut self.forge_variant, actions);
-                next(tools);
-                self.forge_palette.draw(ui, app, gpu, &mut self.map_list);
+                next(r);
+                super::forge_variant::window(
+                    ui,
+                    app,
+                    &mut self.forge_variant,
+                    actions,
+                    &mut self.forge_palette,
+                    gpu,
+                    &mut self.map_list,
+                );
             }
             (Some(doc @ Doc::SourceAsset(_)), _) => {
                 let window = pinned(ui.window("Source###bench-source"), r, WindowFlags::empty());

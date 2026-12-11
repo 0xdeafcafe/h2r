@@ -728,7 +728,17 @@ impl App {
             while self.forge_mode.shown.pop().is_some() {
                 self.session.undo();
             }
-            self.info("Forge mode off");
+            // The status line that said the mode was on goes; the Log keeps
+            // both. The tab closes unless the variant has edits to keep.
+            for line in self.log.iter_mut() {
+                if matches!(&line.status, editor_core::Status::Info(m) if m.starts_with("Forge mode on")) {
+                    line.quiet = true;
+                }
+            }
+            self.log_only("Forge mode off");
+            if !self.doc_dirty(Doc::Forge) {
+                self.close_doc(Doc::Forge);
+            }
             return Ok(());
         }
         let map = self.session.map_name().ok_or("Forge mode needs a scenario open")?.to_owned();
@@ -792,8 +802,20 @@ impl App {
         Ok(path)
     }
 
-    /// The mode as the API and the window state it.
+    /// The mode as the API states it, short: whether it is on, the open
+    /// variant's name and how many things it holds.
     pub fn forge_mode_json(&self) -> Value {
+        let open = self.forge_variants.open.as_ref();
+        json!({
+            "on": self.forge_mode.on,
+            "variant": open.map(|o| o.doc.title.clone()),
+            "things": open.map_or(0, |o| things(&o.doc).len()),
+        })
+    }
+
+    /// The limits as `forge.budget` states them: the variant's counts, each
+    /// limited block's room, the object pool and what the mode does not offer.
+    pub fn forge_budget_json(&self) -> Value {
         let open = self.forge_variants.open.as_ref();
         json!({
             "on": self.forge_mode.on,

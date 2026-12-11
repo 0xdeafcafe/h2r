@@ -63,6 +63,9 @@ pub enum SetupAction {
     UseVariant { playlist: usize, entry: usize },
     /// Save the open game variant and start it in Launch.
     LaunchVariant,
+    /// Open the script a variant names in the Game types editor, by its
+    /// starter label (`rules.open {starter}` opens the same script).
+    OpenScript(String),
     /// Open a skull set or a campaign saved in a package.
     OpenSkulls { package: String, path: String },
     OpenCampaign { package: String, path: String },
@@ -101,6 +104,13 @@ impl super::App {
             SetupAction::Siege(edit) => self.game_setup.siege.apply(edit),
             SetupAction::Variants(edit) => self.variants_apply(edit),
             SetupAction::UseVariant { playlist, entry } => self.variants_use(playlist, entry),
+            SetupAction::OpenScript(name) => {
+                if self.rules.dirty() {
+                    Err("The open script has unsaved edits: save it first".to_owned())
+                } else {
+                    self.rules.open_starter(&name).map(|_| self.open_doc(super::Doc::Rules))
+                }
+            }
             SetupAction::LaunchVariant => self.variants_launch().map(|path| self.info(format!("started {}", path.display()))),
             SetupAction::OpenSkulls { package, path } => self.skulls_open(&package, &path).map_err(|e| e.to_string()),
             SetupAction::OpenCampaign { package, path } => {

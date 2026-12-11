@@ -6,6 +6,7 @@ use serde_json::Value;
 
 use super::{forge_thumbnails::Thumbnails, map_list::MapListUi};
 use crate::app::{Action, App, Doc, forge_palette::CATEGORIES, forge_variants::ForgeAction};
+use crate::theme;
 use crate::viewport::Gpu;
 
 #[derive(Default)]
@@ -74,8 +75,15 @@ pub(crate) fn place_at_hit(app: &mut App, hit: Option<[f32; 3]>) {
     }
 }
 
+/// The palette's categories as the chips name them, after `All`.
+const CHIP_LABELS: [&str; 6] = ["All", "Weapons", "Vehicles", "Scenery", "Blockout pieces", "Prefabs"];
+
 impl Palette {
-    pub(super) fn draw(
+    /// The palette inline in the variant's column: a search, the categories
+    /// as chips that wrap, and the rows of the category as a short list
+    /// with a scroll of its own. A pick arms the row for a click on a
+    /// surface (`forge.variant.place` does the same with the point given).
+    pub(super) fn inline(
         &mut self,
         ui: &Ui,
         app: &mut App,
@@ -90,146 +98,120 @@ impl Palette {
         };
         let asset = open.asset();
         let save = "Save selection as prefab###forge-save-selection";
-        let browse = "Forge palette###forge-palette";
-        super::frame::pane(ui.window("Forge tools###forge-tools"), dear_imgui_rs::WindowFlags::empty()).build(|| {
-            if ui.button("Browse Forge palette") {
-                self.library = None;
-                ui.open_popup(browse);
+        let width = ui.content_region_avail()[0];
+        if let Some((owner, row)) = &app.forge_variants.armed
+            && *owner == asset
+        {
+            let line = format!("Place {} on a surface (Esc cancels)", row["name"].as_str().unwrap_or("item"));
+            ui.text(controls::fit_text(ui, &line, width));
+            if ui.is_key_pressed(Key::Escape) {
+                app.forge_variants.armed = None
             }
-            ui.same_line();
-            if ui.button("Save selection as prefab") {
-                self.prefab_name.clear();
-                self.error = None;
-                ui.open_popup(save);
-            }
-            if let Some((owner, row)) = &app.forge_variants.armed
-                && *owner == asset
-            {
-                ui.text(format!(
-                    "Place {} on a surface (Esc cancels)",
-                    row["name"].as_str().unwrap_or("item")
-                ));
-                if ui.is_key_pressed(Key::Escape) {
-                    app.forge_variants.armed = None
-                }
-            }
-            if let Some(_modal) = ui.begin_modal_popup_config(save).begin() {
-                ui.input_text("Name", &mut self.prefab_name).build();
-                if let Some(e) = &self.error {
-                    crate::ui::states::failed(ui, "The prefab was not saved", e)
-                }
-                if ui.button("Cancel") {
-                    ui.close_current_popup();
-                }
-                ui.same_line();
-                if ui.button("Save") {
-                    match app.forge_prefab_save(self.prefab_name.trim()) {
-                        Ok(_) => {
-                            self.library = None;
-                            ui.close_current_popup();
-                        }
-                        Err(e) => self.error = Some(e),
-                    }
-                }
-            }
-            if let Some(_modal) = ui.begin_modal_popup_config(browse).begin() {
-                if ui.is_key_pressed(Key::Escape) || controls::ghost(ui, "Close", "Close") {
-                    ui.close_current_popup();
-                }
-                for (key, label) in std::iter::once("").chain(CATEGORIES).zip([
-                    "All",
-                    "Weapons",
-                    "Vehicles",
-                    "Scenery",
-                    "Blockout pieces",
-                    "Prefabs",
-                ]) {
+        }
+        if theme::search(ui, "forge-palette-search", "Search the palette", &mut self.query, width) {
+            self.library = None;
+        }
+        let mut used = 0.0f32;
+        for (key, label) in std::iter::once("").chain(CATEGORIES).zip(CHIP_LABELS) {
+            let w = controls::filter_chip_width(ui, None, label);
+            if used > 0.0 {
+                if used + 4.0 + w <= width {
                     ui.same_line();
-                    if ui.button(label) {
-                        self.category = key.into();
-                        self.library = None;
-                    }
+                    used += 4.0;
+                } else {
+                    used = 0.0;
                 }
-                if ui.input_text("Search", &mut self.query).build() {
-                    self.library = None;
-                }
-                if self.library.is_none() {
-                    let category = (!self.category.is_empty()).then_some(self.category.as_str());
-                    match app.forge_palette(category, Some(&self.query)) {
-                        Ok(result) => self.library = Some(result),
-                        Err(e) => {
-                            crate::ui::states::failed(ui, "The Forge palette could not be read", e);
-                            return;
-                        }
-                    }
-                }
-                if let Some(problems) = self
-                    .library
-                    .as_ref()
-                    .and_then(|result| result["problems"].as_array())
-                {
-                    for problem in problems.iter().filter_map(Value::as_str) {
-                        ui.text_wrapped(problem);
-                    }
-                }
-                let Some(rows) = self
-                    .library
-                    .as_ref()
-                    .and_then(|result| result["rows"].as_array())
-                else {
+            }
+            if controls::filter_chip(ui, None, label, &format!("forge-palette-{label}"), self.category == key) {
+                self.category = key.into();
+                self.library = None;
+            }
+            used += w;
+        }
+        if self.library.is_none() {
+            let category = (!self.category.is_empty()).then_some(self.category.as_str());
+            match app.forge_palette(category, Some(&self.query)) {
+                Ok(result) => self.library = Some(result),
+                Err(e) => {
+                    crate::ui::states::failed(ui, "The Forge palette could not be read", e);
                     return;
-                };
-                let row_height = 48.0;
-                crate::theme::bounded_list(
-                    ui,
-                    "##forge-choices",
-                    520.0,
-                    row_height,
-                    rows.len(),
-                    7,
-                    || {
-                        let clip = ListClipper::new(rows.len())
-                            .items_height(row_height)
-                            .begin(ui);
-                        for i in clip.iter() {
-                            let row = &rows[i];
-                            self.thumbnails.draw(ui, app, row, gpu, pictures);
-                            let label = format!(
-                                "{}##{}",
-                                row["name"].as_str().unwrap_or(""),
-                                row["asset"].as_str().unwrap_or("")
-                            );
-                            if row["group"] == "ctrl" {
-                                ui.text_disabled(format!(
-                                    "{} (controls have no placement block)",
-                                    row["name"].as_str().unwrap_or("Control")
-                                ));
-                                ui.dummy([
-                                    0.,
-                                    (row_height
-                                        - ui.text_line_height_with_spacing()
-                                        - ui.clone_style().item_spacing()[1])
-                                        .max(0.),
-                                ]);
-                                continue;
-                            }
-                            if ui
-                                .selectable_config(label)
-                                .size([0.0, row_height - ui.clone_style().item_spacing()[1]])
-                                .build()
-                            {
-                                app.forge_variants.armed = Some((asset.clone(), row.clone()));
-                                ui.close_current_popup();
-                            }
-                            if ui.is_item_hovered()
-                                && let Some(path) = row["path"].as_str()
-                            {
-                                ui.set_item_tooltip(path);
-                            }
-                        }
-                    },
+                }
+            }
+        }
+        if let Some(problems) = self.library.as_ref().and_then(|result| result["problems"].as_array()) {
+            for problem in problems.iter().filter_map(Value::as_str) {
+                ui.text_wrapped(problem);
+            }
+        }
+        let rows = self
+            .library
+            .as_ref()
+            .and_then(|result| result["rows"].as_array())
+            .cloned()
+            .unwrap_or_default();
+        if rows.is_empty() {
+            crate::ui::states::empty(ui, "Nothing in the palette matches");
+        }
+        let row_height = 40.0;
+        crate::theme::bounded_list(ui, "##forge-choices", width, row_height, rows.len(), 6, || {
+            let clip = ListClipper::new(rows.len()).items_height(row_height).begin(ui);
+            for i in clip.iter() {
+                let row = &rows[i];
+                self.thumbnails.draw(ui, app, row, gpu, pictures);
+                let label = format!(
+                    "{}##{}",
+                    row["name"].as_str().unwrap_or(""),
+                    row["asset"].as_str().unwrap_or("")
                 );
+                if row["group"] == "ctrl" {
+                    ui.text_disabled(format!(
+                        "{} (controls have no placement block)",
+                        row["name"].as_str().unwrap_or("Control")
+                    ));
+                    ui.dummy([
+                        0.,
+                        (row_height - ui.text_line_height_with_spacing() - ui.clone_style().item_spacing()[1]).max(0.),
+                    ]);
+                    continue;
+                }
+                if ui
+                    .selectable_config(label)
+                    .size([0.0, row_height - ui.clone_style().item_spacing()[1]])
+                    .build()
+                {
+                    app.forge_variants.armed = Some((asset.clone(), row.clone()));
+                }
+                if ui.is_item_hovered()
+                    && let Some(path) = row["path"].as_str()
+                {
+                    ui.set_item_tooltip(path);
+                }
             }
         });
+        if controls::ghost(ui, "Save selection as prefab", "forge-prefab-save") {
+            self.prefab_name.clear();
+            self.error = None;
+            ui.open_popup(save);
+        }
+        ui.set_item_tooltip("Keep the selected things as a prefab of the palette");
+        if let Some(_modal) = ui.begin_modal_popup_config(save).begin() {
+            ui.input_text("Name", &mut self.prefab_name).build();
+            if let Some(e) = &self.error {
+                crate::ui::states::failed(ui, "The prefab was not saved", e)
+            }
+            if controls::ghost(ui, "Cancel", "forge-prefab-cancel") {
+                ui.close_current_popup();
+            }
+            ui.same_line();
+            if controls::action(ui, "Save", "forge-prefab-ok") {
+                match app.forge_prefab_save(self.prefab_name.trim()) {
+                    Ok(_) => {
+                        self.library = None;
+                        ui.close_current_popup();
+                    }
+                    Err(e) => self.error = Some(e),
+                }
+            }
+        }
     }
 }

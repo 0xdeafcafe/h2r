@@ -4,6 +4,7 @@
 //! control sends an [`Action::GameSetup`]; the agent API's `skulls.*`,
 //! `campaign.*`, `firefight.*` and `siege.*` make the same edits.
 use dear_imgui_rs::Ui;
+use variants::GameType;
 use firefight::{Arrival, Drop};
 use scenario_edit::{BlockKind, LabelKind};
 use serde_json::json;
@@ -12,7 +13,7 @@ use crate::app::game_setup::campaign::{CampaignEdit, Pickable};
 use crate::app::game_setup::firefight::{self as ff, FirefightEdit, Supply, SupplyKind};
 use crate::app::game_setup::siege::{Side, SiegeEdit};
 use crate::app::game_setup::skulls::{Card, Listed, SkullsEdit, cards};
-use crate::app::game_setup::game_variants::{VariantsEdit, VariantsPage};
+use crate::app::game_setup::game_variants::{Picker, VariantsEdit, VariantsPage};
 use crate::app::game_setup::{Saved, SetupAction, SetupPage};
 use crate::app::{Action, App};
 use crate::theme::{self, ButtonKind, ValueBar, icon};
@@ -30,13 +31,11 @@ pub struct GameSetupUi {
     drag: Option<usize>,
     /// The skull a Firefight round or set adds next.
     round_skull: usize,
-    /// The Game variants page: the saved files (read again after a save),
-    /// the built-in picker's search, and the playlist entry to give the
-    /// open variant to (1-based, as the Playlists tool counts).
-    variant_files: Option<Vec<(String, std::path::PathBuf)>>,
+    /// The Game variants page: the saved files (read again after a save)
+    /// and the searches of its two pickers.
+    variant_files: Option<Vec<(String, std::path::PathBuf, GameType)>>,
     variant_query: String,
-    use_playlist: String,
-    use_entry: String,
+    entry_query: String,
 }
 
 fn send(actions: &mut Vec<Action>, a: SetupAction) {
@@ -834,66 +833,186 @@ fn edit_variants(actions: &mut Vec<Action>, e: VariantsEdit) {
 }
 
 const BUILTIN_POPUP: &str = "Start from a built-in variant###variants-builtin-dialog";
+const ENTRY_POPUP: &str = "Give it to a playlist entry###variants-entry-dialog";
 
-/// The Game variants list: a new variant of each game type, a copy of one
-/// of the disc's built-in variants (a searchable picker), and the files
-/// saved in the game's `game-variants` folder.
+/// A game type's glyph, for its rows.
+fn type_icon(ty: GameType) -> &'static str {
+    match ty {
+        GameType::Ctf => icon::FLAG,
+        GameType::Slayer => icon::SWORDS,
+        GameType::Oddball => icon::BOX,
+        GameType::King => icon::MOUNTAIN,
+        GameType::Juggernaut => icon::SHIELD,
+        GameType::Territories => icon::MAP,
+        GameType::Assault => icon::ZAP,
+        GameType::Script => icon::SCROLL,
+        GameType::Other(_) => icon::COG,
+    }
+}
+
+/// What a game type plays like, one line.
+fn type_note(ty: GameType) -> &'static str {
+    match ty {
+        GameType::Ctf => "Take the other team's flag to your base",
+        GameType::Slayer => "Score by killing",
+        GameType::Oddball => "Score by holding the ball",
+        GameType::King => "Score by holding the hill",
+        GameType::Juggernaut => "One strong player, hunted by the rest",
+        GameType::Territories => "Hold more territories than the other team",
+        GameType::Assault => "Plant the bomb in their base, or defend",
+        GameType::Script => "Plays a rules script",
+        GameType::Other(_) => "A game type of another engine",
+    }
+}
+
+/// The two values of a setting that is an on and an off, as (off, on): the
+/// choices are Off and On, No and Yes, or Disabled and Enabled.
+fn switch_values(choices: &[(i32, String)]) -> Option<(i32, i32)> {
+    let [a, b] = choices else { return None };
+    let (la, lb) = (a.1.trim().to_lowercase(), b.1.trim().to_lowercase());
+    [("off", "on"), ("no", "yes"), ("disabled", "enabled")].into_iter().find_map(|(off, on)| {
+        if la == off && lb == on {
+            Some((a.0, b.0))
+        } else if la == on && lb == off {
+            Some((b.0, a.0))
+        } else {
+            None
+        }
+    })
+}
+
+/// The Game variants list, in three groups: a new variant of each game
+/// type, a copy of one of the disc's built-in variants (a searchable
+/// picker), and the files saved in the game's `game-variants` folder.
 pub fn variants_list(ui: &Ui, app: &mut App, st: &mut GameSetupUi, actions: &mut Vec<Action>) {
     app.variants_editor();
-    theme::section(ui, "New game variant");
+    let width = ui.content_region_avail()[0];
+    theme::section(ui, "New");
     for (key, ty) in VariantsPage::types() {
-        if ui.selectable(format!("{}###variant-new-{key}", ty.label())) {
+        let item = controls::MenuItem::new((), format!("variant-new-{key}"), type_icon(ty), ty.label(), type_note(ty));
+        if controls::rich_row(ui, &item, width) {
             edit_variants(actions, VariantsEdit::New(ty));
         }
     }
+    theme::section(ui, "Built-in");
     if controls::picker(ui, "Start from a built-in variant", "variants-builtin") {
-        st.variant_query.clear();
-        ui.open_popup(BUILTIN_POPUP);
+        edit_variants(actions, VariantsEdit::Picker(Picker::Builtin, true));
     }
     ui.set_item_tooltip("Copy one of the game's own variants, then change it");
     builtin_dialog(ui, app, st, actions);
-    theme::section(ui, "Saved game variants");
+    theme::section(ui, "Saved");
     let open = app.game_setup.variants.file.clone();
-    let files = st.variant_files.get_or_insert_with(|| app.variants_files());
+    let files = st.variant_files.get_or_insert_with(|| app.variants_files_typed());
     if files.is_empty() {
         states::empty(ui, "None saved yet");
     }
-    for (name, path) in files.iter() {
-        if ui.selectable_config(format!("{name}##variant-file-{}", path.display())).selected(open.as_ref() == Some(path)).build() {
+    for (name, path, ty) in files.iter() {
+        let file = path.file_name().map_or_else(String::new, |n| n.to_string_lossy().into_owned());
+        let item = controls::MenuItem::new((), format!("variant-file-{}", path.display()), type_icon(*ty), name.clone(), file)
+            .current(open.as_ref() == Some(path));
+        if controls::rich_row(ui, &item, width) {
             edit_variants(actions, VariantsEdit::File(path.clone()));
         }
-        ui.set_item_tooltip(path.display().to_string());
     }
 }
 
-/// The built-in variants of the disc, filtered by what is typed.
-fn builtin_dialog(ui: &Ui, app: &App, st: &mut GameSetupUi, actions: &mut Vec<Action>) {
-    let Some(_modal) = ui.begin_modal_popup_config(BUILTIN_POPUP).begin() else { return };
-    ui.input_text("Search##variants-builtin-search", &mut st.variant_query).build();
-    let words: Vec<String> = st.variant_query.split_whitespace().map(str::to_lowercase).collect();
-    if let Some(e) = app.game_setup.variants.editor() {
-        for (i, b) in e.builtins().iter().enumerate() {
-            let name = variants::panel::strip_icon(&b.name());
-            let hay = format!("{name} {}", b.game_type().label()).to_lowercase();
-            if !words.iter().all(|w| hay.contains(w.as_str())) {
-                continue;
-            }
-            if ui.selectable(format!("{name}  ({})###variant-builtin-{i}", b.game_type().label())) {
-                edit_variants(actions, VariantsEdit::Builtin(i));
-                ui.close_current_popup();
+/// The built-in variants of the disc, filtered by what is typed, a row each
+/// with its game type's glyph. Up while the page's `builtin_picker` is.
+fn builtin_dialog(ui: &Ui, app: &mut App, st: &mut GameSetupUi, actions: &mut Vec<Action>) {
+    let mut want = app.game_setup.variants.builtin_picker;
+    if want && !ui.is_popup_open(BUILTIN_POPUP) {
+        st.variant_query.clear();
+    }
+    controls::dialog(ui, BUILTIN_POPUP, &mut want, [420.0, 300.0], [560.0, 640.0], || {
+        let width = ui.content_region_avail()[0];
+        theme::section(ui, "Built-in variants");
+        theme::search(ui, "variants-builtin-search", "Search built-in variants", &mut st.variant_query, width);
+        let words: Vec<String> = st.variant_query.split_whitespace().map(str::to_lowercase).collect();
+        let mut rows: Vec<(usize, String, GameType)> = Vec::new();
+        if let Some(e) = app.game_setup.variants.editor() {
+            for (i, b) in e.builtins().iter().enumerate() {
+                let name = variants::panel::strip_icon(&b.name());
+                let hay = format!("{name} {}", b.game_type().label()).to_lowercase();
+                if words.iter().all(|w| hay.contains(w.as_str())) {
+                    rows.push((i, name, b.game_type()));
+                }
             }
         }
-    }
-    if controls::ghost(ui, "Close", "variants-builtin-close") || ui.is_key_pressed(dear_imgui_rs::Key::Escape) {
-        ui.close_current_popup();
-    }
+        if rows.is_empty() {
+            states::empty(ui, "No built-in variant matches");
+        }
+        let mut picked = None;
+        theme::bounded_list(ui, "##variants-builtin-list", width, 36.0, rows.len(), 10, || {
+            let inner = ui.content_region_avail()[0];
+            for (i, name, ty) in &rows {
+                let item = controls::MenuItem::new((), format!("variant-builtin-{i}"), type_icon(*ty), name.clone(), ty.label());
+                if controls::rich_row(ui, &item, inner) {
+                    picked = Some(*i);
+                }
+            }
+        });
+        let mut close = false;
+        if let Some(i) = picked {
+            edit_variants(actions, VariantsEdit::Builtin(i));
+            close = true;
+        }
+        close | controls::ghost(ui, "Close", "variants-builtin-close")
+    });
+    app.game_setup.variants.builtin_picker = want;
 }
 
-/// The open variant's name, then its settings by page, each a control of
-/// its own kind: a menu of the values the game offers, or the number when
-/// the disc's definitions are not at hand.
+/// The entries of the open playlist file, a caption a playlist and a row an
+/// entry: the one to give the open variant to. Up while the page's
+/// `entry_picker` is.
+fn entry_dialog(ui: &Ui, app: &mut App, st: &mut GameSetupUi, actions: &mut Vec<Action>) {
+    let mut want = app.game_setup.variants.entry_picker;
+    if want && !ui.is_popup_open(ENTRY_POPUP) {
+        st.entry_query.clear();
+    }
+    controls::dialog(ui, ENTRY_POPUP, &mut want, [420.0, 300.0], [560.0, 640.0], || {
+        let width = ui.content_region_avail()[0];
+        theme::section(ui, "Playlist entries");
+        theme::search(ui, "variants-entry-search", "Search playlists", &mut st.entry_query, width);
+        let words: Vec<String> = st.entry_query.split_whitespace().map(str::to_lowercase).collect();
+        let groups: Vec<_> = app
+            .variants_entries()
+            .into_iter()
+            .filter(|(_, title, _)| words.iter().all(|w| title.to_lowercase().contains(w.as_str())))
+            .collect();
+        if groups.is_empty() {
+            states::empty(ui, "No playlist matches");
+        }
+        let count: usize = groups.iter().map(|(_, _, entries)| entries.len() + 1).sum();
+        let mut picked = None;
+        theme::bounded_list(ui, "##variants-entry-list", width, 36.0, count, 10, || {
+            let inner = ui.content_region_avail()[0];
+            for (p, title, entries) in &groups {
+                theme::list_caption(ui, title);
+                for (n, label, what) in entries {
+                    let item = controls::MenuItem::new((), format!("variant-entry-{p}-{n}"), icon::LAYERS, label.clone(), what.clone());
+                    if controls::rich_row(ui, &item, inner) {
+                        picked = Some((*p, *n));
+                    }
+                }
+            }
+        });
+        let mut close = false;
+        if let Some(at) = picked {
+            edit_variants(actions, VariantsEdit::Target(Some(at)));
+            close = true;
+        }
+        close | controls::ghost(ui, "Close", "variants-entry-close")
+    });
+    app.game_setup.variants.entry_picker = want;
+}
+
+/// The open variant's name and what it is, then its settings by page, each
+/// a control of its own kind: a switch for an on and an off, a menu of the
+/// values the game offers, or the number when the disc's definitions are
+/// not at hand.
 pub fn variants_form(ui: &Ui, app: &mut App, actions: &mut Vec<Action>) {
     app.variants_editor();
+    let script = app.variants_script();
     let Some(e) = app.game_setup.variants.editor() else { return };
     let Some(v) = e.current() else {
         states::empty(ui, "Pick a game type or a saved variant to start");
@@ -906,7 +1025,15 @@ pub fn variants_form(ui: &Ui, app: &mut App, actions: &mut Vec<Action>) {
         edit_variants(actions, VariantsEdit::Name(name));
     }
     ui.same_line();
-    controls::readout(ui, &v.game_type().label(), None);
+    let what = script.as_ref().map_or_else(|| v.game_type().label(), |(what, _)| what.clone());
+    controls::readout(ui, &what, None);
+    if let Some((_, Some(starter))) = &script {
+        ui.same_line();
+        if controls::ghost(ui, "Open script", "variants-open-script") {
+            send(actions, SetupAction::OpenScript(starter.clone()));
+        }
+        ui.set_item_tooltip("Show the script in the Game types editor");
+    }
     let label_w = 230.0;
     for page in e.schema().pages_for(v.game_type()) {
         theme::section(ui, &page.title);
@@ -916,13 +1043,22 @@ pub fn variants_form(ui: &Ui, app: &mut App, actions: &mut Vec<Action>) {
             ui.text(&def.title);
             ui.same_line_with_pos(label_w);
             let key = format!("variant-set-{}", id.0);
-            if def.choices.is_empty() {
+            let choices: Vec<(i32, String)> = def.choices.iter().map(|c| (c.value, c.label.to_string())).collect();
+            if choices.is_empty() {
                 let mut text = value.to_string();
                 ui.set_next_item_width(120.0);
                 if ui.input_text(format!("##{key}"), &mut text).enter_returns_true(true).build()
                     && let Ok(n) = text.trim().parse::<i32>()
                 {
                     edit_variants(actions, VariantsEdit::Set { id: *id, value: n });
+                }
+            } else if let Some((off, on)) = switch_values(&choices) {
+                let now = value == on;
+                if controls::switch(ui, if now { "On" } else { "Off" }, &key, now) {
+                    edit_variants(actions, VariantsEdit::Set { id: *id, value: if now { off } else { on } });
+                }
+                if !def.help.is_empty() {
+                    ui.set_item_tooltip(controls::tooltip(&def.help));
                 }
             } else if let Some(_list) = controls::field_menu(ui, &e.value_text(*id, value), &key, &def.help) {
                 for c in &def.choices {
@@ -936,9 +1072,12 @@ pub fn variants_form(ui: &Ui, app: &mut App, actions: &mut Vec<Action>) {
 }
 
 /// Save, the edit history, what the game would reject, and where the
-/// variant is used: Launch on the open level, or a playlist entry.
+/// variant is used: Launch on the open level, or a playlist entry picked
+/// from the open playlist file.
 pub fn variants_inspector(ui: &Ui, app: &mut App, st: &mut GameSetupUi, actions: &mut Vec<Action>) {
     app.variants_editor();
+    entry_dialog(ui, app, st, actions);
+    let entries = app.variants_entries();
     let page = &app.game_setup.variants;
     if let Some(note) = page.note {
         ui.text_colored(theme::WARN, note);
@@ -952,7 +1091,8 @@ pub fn variants_inspector(ui: &Ui, app: &mut App, st: &mut GameSetupUi, actions:
         st.variant_files = None;
     }
     ui.set_item_tooltip("Write it to the game's game-variants folder: Custom Games and Launch read it there");
-    if e.is_dirty() {
+    let changed = e.has_changes();
+    if changed {
         ui.same_line();
         controls::readout(ui, "Unsaved changes", None);
     }
@@ -964,7 +1104,7 @@ pub fn variants_inspector(ui: &Ui, app: &mut App, st: &mut GameSetupUi, actions:
         edit_variants(actions, VariantsEdit::Redo);
     }
     ui.same_line();
-    if controls::action_off(ui, "Revert", "variants-revert", (!e.is_dirty()).then_some("No changes since it was opened or saved")) {
+    if controls::action_off(ui, "Revert", "variants-revert", (!changed).then_some("No changes since it was opened or saved")) {
         edit_variants(actions, VariantsEdit::Revert);
     }
     ui.same_line();
@@ -983,21 +1123,32 @@ pub fn variants_inspector(ui: &Ui, app: &mut App, st: &mut GameSetupUi, actions:
         send(actions, SetupAction::LaunchVariant);
         st.variant_files = None;
     }
-    ui.text_disabled("Give it to a playlist entry (the Playlists tool's file)");
-    ui.set_next_item_width(60.0);
-    ui.input_text("Playlist##variants-use-playlist", &mut st.use_playlist).build();
-    ui.same_line();
-    ui.set_next_item_width(60.0);
-    ui.input_text("Entry##variants-use-entry", &mut st.use_entry).build();
-    let at = (st.use_playlist.trim().parse::<usize>().ok(), st.use_entry.trim().parse::<usize>().ok());
-    let why = match at {
-        _ if app.hoppers.hoppers().is_none() => Some("Open a playlist file first (Content > Playlists)"),
-        (Some(p), Some(n)) if p >= 1 && n >= 1 => None,
-        _ => Some("Playlist and entry are numbers from 1"),
+    ui.text_disabled("Give it to an entry of the open playlist file");
+    let target = page.target.and_then(|(p, n)| {
+        let (_, title, list) = entries.iter().find(|(hp, _, _)| *hp == p)?;
+        let (_, label, _) = list.iter().find(|(en, _, _)| *en == n)?;
+        Some(format!("{title}, {label}"))
+    });
+    let none_open = entries.is_empty();
+    let clicked = {
+        let _off = ui.begin_disabled_with_cond(none_open);
+        controls::picker(ui, target.as_deref().unwrap_or("Pick an entry"), "variants-entry")
+    };
+    if none_open {
+        ui.text_disabled("Open a playlist file first (Content > Playlists)");
+    } else if clicked {
+        edit_variants(actions, VariantsEdit::Picker(Picker::Entry, true));
+    }
+    let why = if none_open {
+        Some("Open a playlist file first (Content > Playlists)")
+    } else if target.is_none() {
+        Some("Pick an entry first")
+    } else {
+        None
     };
     if controls::action_off(ui, "Give to entry", "variants-use", why)
-        && let (Some(p), Some(n)) = at
+        && let Some((p, n)) = page.target
     {
-        send(actions, SetupAction::UseVariant { playlist: p - 1, entry: n - 1 });
+        send(actions, SetupAction::UseVariant { playlist: p, entry: n });
     }
 }

@@ -38,6 +38,20 @@ pub enum VariantsEdit {
     /// Back to the variant as last opened or saved.
     Revert,
     Close,
+    /// The playlist entry the variant is given to: `(playlist, entry)`, as
+    /// the Playlists tool counts from 0; `None` clears it.
+    Target(Option<(usize, usize)>),
+    /// A picker's dialog up or down.
+    Picker(Picker, bool),
+}
+
+/// The page's two dialogs.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Picker {
+    /// Start from a built-in variant.
+    Builtin,
+    /// The playlist entry to give the variant to.
+    Entry,
 }
 
 /// The page's state. The editor is made when the page is first used, from
@@ -51,6 +65,14 @@ pub struct VariantsPage {
     from_disc: bool,
     /// The file the open variant was opened from or last saved to.
     pub file: Option<PathBuf>,
+    /// The playlist entry the variant is given to (`variants.target`).
+    pub target: Option<(usize, usize)>,
+    /// The Start from a built-in variant dialog is up (`variants.picker`).
+    pub builtin_picker: bool,
+    /// The playlist entry dialog is up (`variants.picker`).
+    pub entry_picker: bool,
+    /// The script reference last read and the starter it names.
+    script: Option<([u8; 8], Option<String>)>,
 }
 
 impl VariantsPage {
@@ -58,8 +80,10 @@ impl VariantsPage {
         self.editor.as_ref()
     }
 
+    /// The open variant has edits since it was opened or saved. A new
+    /// variant nobody has changed has none.
     pub fn dirty(&self) -> bool {
-        self.editor.as_ref().is_some_and(VariantEditor::is_dirty)
+        self.editor.as_ref().is_some_and(VariantEditor::has_changes)
     }
 
     /// The game types a new variant can be of: keys and labels.
@@ -151,6 +175,27 @@ impl App {
                 self.game_setup.variants.file = None;
                 Ok(())
             }
+            VariantsEdit::Target(at) => {
+                if let Some((p, n)) = at
+                    && !self.variants_entries().iter().any(|(hp, _, entries)| *hp == p && entries.iter().any(|(en, _, _)| *en == n))
+                {
+                    return Err(format!("playlist {} has no entry {}: variants.target lists the entries", p + 1, n + 1));
+                }
+                self.game_setup.variants.target = at;
+                return Ok(());
+            }
+            VariantsEdit::Picker(which, open) => {
+                if which == Picker::Entry && open && self.variants_entries().is_empty() {
+                    return Err("Open a playlist file first (Content > Playlists)".into());
+                }
+                self.variants_editor();
+                let page = &mut self.game_setup.variants;
+                match which {
+                    Picker::Builtin => page.builtin_picker = open,
+                    Picker::Entry => page.entry_picker = open,
+                }
+                return Ok(());
+            }
         };
         done.map_err(|e| e.to_string())
     }
@@ -179,22 +224,57 @@ impl App {
         Ok(path)
     }
 
-    /// The saved variants: name and file, by name.
-    pub fn variants_files(&self) -> Vec<(String, PathBuf)> {
+    /// The saved variants by name: name, file and game type.
+    pub fn variants_files_typed(&self) -> Vec<(String, PathBuf, GameType)> {
         let dir = self.data_root().join(DIR);
         let Ok(read) = std::fs::read_dir(&dir) else { return Vec::new() };
-        let mut out: Vec<(String, PathBuf)> = read
+        let mut out: Vec<(String, PathBuf, GameType)> = read
             .flatten()
             .map(|e| e.path())
             .filter(|p| p.extension().is_some_and(|x| x == portable::EXTENSION))
             .filter_map(|p| {
                 let text = std::fs::read_to_string(&p).ok()?;
                 let (v, _) = portable::import(&text).ok()?;
-                Some((v.name(), p))
+                Some((v.name(), p, v.game_type()))
             })
             .collect();
-        out.sort();
+        out.sort_by(|a, b| (&a.0, &a.1).cmp(&(&b.0, &b.1)));
         out
+    }
+
+    /// The open playlist file's entries a variant can be given to: each
+    /// playlist in use as `(index, title, entries)`, an entry as `(index,
+    /// label, what its record says of itself)`. Indexes count from 0, as
+    /// [`Self::variants_use`] takes them.
+    pub fn variants_entries(&self) -> Vec<(usize, String, Vec<(usize, String, String)>)> {
+        let Some(hoppers) = self.hoppers.hoppers() else { return Vec::new() };
+        hoppers
+            .iter()
+            .enumerate()
+            .filter(|(_, h)| !hopper_edit::model::is_unused(h))
+            .map(|(i, h)| {
+                let title = [&h.title, &h.name].into_iter().find(|t| !t.is_empty()).cloned().unwrap_or_else(|| format!("Playlist {}", i + 1));
+                let entries = h.records.iter().enumerate().map(|(n, r)| (n, format!("Entry {}", n + 1), r.string.trim().to_owned())).collect();
+                (i, title, entries)
+            })
+            .collect()
+    }
+
+    /// What the open variant's script is, and the starter that opens it in
+    /// the Game types editor when it is one of the editor's own: `None` for
+    /// a variant with no script.
+    pub fn variants_script(&mut self) -> Option<(String, Option<String>)> {
+        let prefix = self.variants_editor().script_prefix()?;
+        let page = &mut self.game_setup.variants;
+        if page.script.as_ref().map(|(p, _)| *p) != Some(prefix) {
+            page.script = Some((prefix, super::super::rules_edit::starter_of(prefix)));
+        }
+        let starter = page.script.as_ref().and_then(|(_, s)| s.clone());
+        let what = match &starter {
+            Some(label) => format!("{} \u{b7} rules script", label.split(" (").next().unwrap_or(label)),
+            None => "Custom rules script".to_owned(),
+        };
+        Some((what, starter))
     }
 
     /// Gives playlist `playlist`'s entry `entry` the open variant, as its
@@ -213,48 +293,89 @@ impl App {
         Ok(path)
     }
 
+    /// The open variant as the API states it, `null` with none open.
+    fn variants_open_value(&mut self) -> Value {
+        let script = self.variants_script();
+        let e = self.variants_editor();
+        let Some(v) = e.current() else { return Value::Null };
+        let ty = v.game_type();
+        let pages: Vec<Value> = e
+            .schema()
+            .pages_for(ty)
+            .iter()
+            .map(|p| {
+                let settings: Vec<Value> = p
+                    .settings
+                    .iter()
+                    .filter_map(|id| {
+                        let def = e.schema().settings.get(id)?;
+                        let value = v.get(*id)?;
+                        let choices: Vec<Value> =
+                            def.choices.iter().map(|c| json!({"value": c.value, "label": c.label, "default": c.default})).collect();
+                        Some(json!({"id": id.0, "title": def.title, "help": def.help, "value": value, "text": e.value_text(*id, value), "choices": choices}))
+                    })
+                    .collect();
+                json!({"title": p.title, "settings": settings})
+            })
+            .collect();
+        json!({
+            "name": v.name(),
+            "type": type_key(ty),
+            "script": script.map(|(label, starter)| json!({"label": label, "starter": starter})),
+            "dirty": e.has_changes(),
+            "can_undo": e.can_undo(),
+            "can_redo": e.can_redo(),
+            "issues": e.issues().iter().map(ToString::to_string).collect::<Vec<_>>(),
+            "pages": pages,
+        })
+    }
+
+    /// What `variants.open` and `variants.set` answer: the open variant and
+    /// its file, not the lists of the page.
+    pub fn variants_opened_json(&mut self) -> Value {
+        let file = self.game_setup.variants.file.as_deref().map(Path::display).map(|d| d.to_string());
+        json!({"open": self.variants_open_value(), "file": file})
+    }
+
     /// The page as the agent API and the window read it.
     pub fn variants_json(&mut self) -> Value {
-        let files: Vec<Value> =
-            self.variants_files().into_iter().map(|(name, path)| json!({"name": name, "file": path.display().to_string()})).collect();
+        let files: Vec<Value> = self
+            .variants_files_typed()
+            .into_iter()
+            .map(|(name, path, ty)| json!({"name": name, "file": path.display().to_string(), "type": type_key(ty)}))
+            .collect();
         let types: Vec<Value> =
             VariantsPage::types().into_iter().map(|(key, t)| json!({"key": key, "name": t.label()})).collect();
         let file = self.game_setup.variants.file.as_deref().map(Path::display).map(|d| d.to_string());
+        let open = self.variants_open_value();
         let e = self.variants_editor();
         let builtins: Vec<Value> =
             e.builtins().iter().enumerate().map(|(i, b)| json!({"index": i, "name": portable_name(&b.name()), "type": type_key(b.game_type())})).collect();
-        let open = e.current().map(|v| {
-            let ty = v.game_type();
-            let pages: Vec<Value> = e
-                .schema()
-                .pages_for(ty)
-                .iter()
-                .map(|p| {
-                    let settings: Vec<Value> = p
-                        .settings
-                        .iter()
-                        .filter_map(|id| {
-                            let def = e.schema().settings.get(id)?;
-                            let value = v.get(*id)?;
-                            let choices: Vec<Value> =
-                                def.choices.iter().map(|c| json!({"value": c.value, "label": c.label, "default": c.default})).collect();
-                            Some(json!({"id": id.0, "title": def.title, "help": def.help, "value": value, "text": e.value_text(*id, value), "choices": choices}))
-                        })
-                        .collect();
-                    json!({"title": p.title, "settings": settings})
-                })
-                .collect();
-            json!({
-                "name": v.name(),
-                "type": type_key(ty),
-                "dirty": e.is_dirty(),
-                "can_undo": e.can_undo(),
-                "can_redo": e.can_redo(),
-                "issues": e.issues().iter().map(ToString::to_string).collect::<Vec<_>>(),
-                "pages": pages,
-            })
-        });
         json!({"open": open, "file": file, "note": self.game_setup.variants.note, "types": types, "builtins": builtins, "files": files})
+    }
+
+    /// The playlist entry the variant is given to, and the entries that can
+    /// be picked, as `variants.target` states them.
+    pub fn variants_target_json(&self) -> Value {
+        let entries = self.variants_entries();
+        let target = self.game_setup.variants.target.and_then(|(p, n)| {
+            let (_, title, list) = entries.iter().find(|(hp, _, _)| *hp == p)?;
+            let (_, label, _) = list.iter().find(|(en, _, _)| *en == n)?;
+            Some(json!({"playlist": p, "entry": n, "label": format!("{title}, {label}")}))
+        });
+        json!({
+            "target": target,
+            "entries": entries
+                .iter()
+                .flat_map(|(p, title, list)| list.iter().map(move |(n, label, what)| json!({"playlist": p, "title": title, "entry": n, "label": label, "what": what})))
+                .collect::<Vec<_>>(),
+        })
+    }
+
+    /// The two dialogs as `variants.picker` states them.
+    pub fn variants_picker_json(&self) -> Value {
+        let page = &self.game_setup.variants;
+        json!({"builtin": page.builtin_picker, "entry": page.entry_picker})
     }
 }
 
