@@ -169,6 +169,10 @@ pub struct Stats {
     /// first frame taken that the game drew after it arrived; `None`
     /// before one was measured.
     pub input_to_photon_ms: Option<f64>,
+    /// Less than a second of frames since the pane last came back on
+    /// screen: the rates are not yet over a whole second, so the World's
+    /// line says none.
+    pub measuring: bool,
 }
 
 #[derive(Default)]
@@ -307,6 +311,11 @@ pub struct Picture {
     serial: u64,
     /// When the pane last said it shows this picture.
     shown: Option<Instant>,
+    /// When the pane came back after being hidden (or first showed the
+    /// picture): the rates count from here.
+    rates_from: Option<Instant>,
+    /// The next frame's gap from the last is not drops ([`Picture::show`]).
+    skip_gap: bool,
     /// `(when taken, the game's present count)` of the frames of the last
     /// second.
     presents: VecDeque<(Instant, u64)>,
@@ -347,6 +356,8 @@ impl Picture {
             since: None,
             serial: NEXT_SERIAL.fetch_add(1, std::sync::atomic::Ordering::Relaxed),
             shown: None,
+            rates_from: None,
+            skip_gap: false,
             presents: VecDeque::new(),
             sent: None,
             last_input: None,
@@ -358,7 +369,19 @@ impl Picture {
     /// The pane draws this picture now: [`Picture::pump`] keeps taking
     /// its frames for [`SHOWN_FOR`] after the last call, so the game's
     /// copier never sees an unread frame while the pane is on screen.
+    /// Back on screen after a hide (a tab switch, the window put away), the
+    /// rate windows start again: the frames not taken while hidden are not
+    /// drops, and the present count's jump is not a rate.
     pub fn show(&mut self, now: Instant) {
+        if !self.is_shown(now) {
+            self.arrivals.clear();
+            self.drops.clear();
+            self.presents.clear();
+            // The frames the game published while hidden were never asked
+            // for: the next frame's gap is not counted.
+            self.skip_gap = true;
+            self.rates_from = Some(now);
+        }
         self.shown = Some(now);
     }
 
@@ -578,7 +601,7 @@ impl Picture {
         if number <= self.last_number {
             return false;
         }
-        if self.last_number > 0 && number > self.last_number + 1 {
+        if !std::mem::take(&mut self.skip_gap) && self.last_number > 0 && number > self.last_number + 1 {
             let gap = number - self.last_number - 1;
             self.dropped += gap;
             self.drops.push_back((now, gap));
@@ -764,6 +787,7 @@ impl Picture {
             events,
             game_fps: self.game_fps(),
             input_to_photon_ms: self.latency_ms,
+            measuring: self.rates_from.is_none_or(|t| now.saturating_duration_since(t) < RATE_WINDOW),
         }
     }
 

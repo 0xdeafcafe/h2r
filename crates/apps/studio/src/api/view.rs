@@ -802,6 +802,7 @@ pub fn render_view_stats(app: &mut App, now: std::time::Instant) -> Value {
         "frames": s.frames,
         "dropped": s.dropped,
         "dropped_per_s": s.dropped_per_s,
+        "measuring": s.measuring,
         "input_to_photon_ms": s.input_to_photon_ms,
         "at_rest": picture.at_rest(now),
         "size": s.size,

@@ -258,7 +258,10 @@ One game session per Studio instance, launched (the UI) or connected (agents onl
   refresh rate of the window's display, `play::picture::set_display_hz`),
   the frames taken, `dropped` (frames the game published that no poll
   took, since the picture opened), `dropped_per_s` (of those, the ones in
-  the last second: the World's line shows this), `fps` over the last
+  the last second: the World's line shows this), `measuring` (less than
+  a second of frames since the pane came back on screen; the rate windows
+  start again then, the frames published while hidden are not drops, and
+  the World's line is empty until it clears), `fps` over the last
   second, `age_ms`, the frame's game `tick`, `tick_lag` (the game's tick at
   the link's last poll minus the frame's), `events` (the `picture`
   events the game sent) and `stream` (the game's id for the

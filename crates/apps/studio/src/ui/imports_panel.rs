@@ -250,13 +250,19 @@ fn map_row(ui: &Ui, app: &mut App, game: Game, r: &MapRow, width: f32) {
     ui.text_colored(theme::FAINT, controls::fit_text(ui, &r.stem, width * 0.17));
     ui.same_line_with_pos(width * 0.62);
     let mut room = width * 0.36;
+    let gaps = gap_text(r.errors.len(), r.refused, r.losses.len());
     if r.state != "converted" {
         let (text, tone) = state_chip(r.state);
         theme::link_badge(ui, tone, text);
         room -= 96.0;
-        ui.same_line();
+        // Only when gap text follows: a same_line with nothing after it
+        // put the next row on this one.
+        if gaps.is_some() {
+            ui.same_line();
+        }
     }
-    if let Some(text) = gap_text(r.errors.len(), r.refused, r.losses.len()) {
+    if let Some(text) = gaps {
+        // Errors or refused tags warn; tags only left out stay quiet.
         let colour = if r.is_problem() { theme::WARN } else { theme::FAINT };
         ui.text_colored(colour, controls::fit_text(ui, &text, room.max(40.0)));
     }

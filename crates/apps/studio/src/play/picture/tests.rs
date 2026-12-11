@@ -379,3 +379,36 @@ fn the_stats_give_game_fps_read_fps_and_input_to_photon() {
     picture.note_input(now + REST_AFTER * 2);
     assert!(!picture.at_rest(now + REST_AFTER * 2));
 }
+
+#[test]
+fn back_on_screen_the_rates_start_again_and_say_nothing_for_a_second() {
+    let fake = Fake::new("resume");
+    let t0 = Instant::now();
+    let mut picture = fake.picture(t0);
+    picture.show(t0);
+    fake.publish(1);
+    assert!(picture.pump(t0));
+    assert!(picture.stats(t0).measuring, "less than a second of frames");
+    // Shown every turn for over a second: the rates are whole.
+    let mut settled = t0;
+    while settled < t0 + Duration::from_millis(1100) {
+        settled += Duration::from_millis(100);
+        picture.show(settled);
+    }
+    assert!(!picture.stats(settled).measuring);
+    // Hidden for a while: the game publishes frames nobody asked for.
+    for n in 2..=60u64 {
+        fake.publish(n);
+    }
+    let back = settled + SHOWN_FOR * 4;
+    picture.show(back);
+    assert!(picture.pump(back));
+    let stats = picture.stats(back);
+    assert_eq!((stats.dropped, stats.dropped_per_s), (0, 0), "frames published while hidden are not drops");
+    assert!(stats.measuring);
+    // A frame missed while shown still counts.
+    fake.publish(62);
+    picture.show(back);
+    assert!(picture.pump(back));
+    assert_eq!(picture.stats(back).dropped_per_s, 1);
+}

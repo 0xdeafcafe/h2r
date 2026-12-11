@@ -572,6 +572,9 @@ pub fn line(stats: &Stats, still: bool) -> String {
         State::Closed => "the game closed its picture".to_owned(),
         State::Failed(why) => why.clone(),
         State::Connecting => "opening the picture".to_owned(),
+        // Nothing until a whole second of frames is in since the pane came
+        // back: a part-second rate is noise.
+        State::Open if stats.measuring => String::new(),
         // Dropped in the last second, and only when some were: the count
         // since the picture opened only ever grows.
         State::Open => format!(
