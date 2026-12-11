@@ -207,6 +207,12 @@ pub fn declare_lightmap_params(hub: &Hub) {
         crate::flare_debug::set_skip,
     );
     hub.declare_param_with("flare.glow", 1.0, "Lens flares: the late glow (1 on, 0 off)", crate::flare_debug::set_glow);
+    hub.declare_param_with(
+        "flare.depth",
+        1.0,
+        "Lens flares: the reflections' depth test (1 as the lens asks, 0 none)",
+        crate::flare_debug::set_depth,
+    );
     hub.declare_param_with("flare.sky", 1.0, "Lens flares: the sky's flares (1 on, 0 off)", crate::flare_debug::set_sky);
     hub.declare_param_with(
         "gi.view",
