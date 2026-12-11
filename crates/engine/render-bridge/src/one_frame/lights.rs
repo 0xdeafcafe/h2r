@@ -52,7 +52,12 @@ pub(super) async fn submit(cx: &Cx, lights: &[u32]) -> Result<(), EntryError> {
         Some((tag, live)) => cx.write(|m| move_sky_lights(m, tag, live))?,
         None => Vec::new(),
     };
-    let called = cx.call(GuestCall::new(SKY_SUBMIT).reserve(RESERVE)).await;
+    // `flare.sky` 0: the sky's flares are left out, to isolate them live.
+    let called = if native_render::flare_debug::sky_on() {
+        cx.call(GuestCall::new(SKY_SUBMIT).reserve(RESERVE)).await.map(|_| ())
+    } else {
+        Ok(())
+    };
     if !moved.is_empty() {
         cx.write(|m| restore(m, &moved))?;
     }

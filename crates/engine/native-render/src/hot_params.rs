@@ -199,6 +199,15 @@ pub fn declare_lightmap_params(hub: &Hub) {
     for (name, default, about, set) in volumes {
         hub.declare_param_with(name, default, about, set);
     }
+    // Isolating a lens flare's parts (`flare_debug`).
+    hub.declare_param_with(
+        "flare.skip",
+        0.0,
+        "Lens flares: a bit mask of reflection indices left out (bit 0 is reflection 0; 0 none)",
+        crate::flare_debug::set_skip,
+    );
+    hub.declare_param_with("flare.glow", 1.0, "Lens flares: the late glow (1 on, 0 off)", crate::flare_debug::set_glow);
+    hub.declare_param_with("flare.sky", 1.0, "Lens flares: the sky's flares (1 on, 0 off)", crate::flare_debug::set_sky);
     hub.declare_param_with(
         "gi.view",
         0.0,
