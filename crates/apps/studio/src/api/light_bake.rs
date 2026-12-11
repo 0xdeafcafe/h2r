@@ -37,9 +37,9 @@ const METHODS: &[MethodDef] = &[
     ),
     def(
         m::LIGHTING_VIEW,
-        "The Lightmaps window (Content > Lightmaps; docs/apps/studio/light-lens.md, \"Lightmaps\"): `open` shows or closes it, `confirm` asks or drops its Bake confirm (the bake itself is lighting.bake), `shading` sets how the World shades (an id of view.lighting). Answers the window's state and what the paired game was told: `game.told` is the shading sent to it (render.mode) and `game.mode` the mode it draws, both null while no game takes one, and `game.note` the window's line when the game was told a look it does not draw yet (Flat, Lightmap only, Texel density), else null. Closing is `open: false`",
+        "The Lightmaps window (Content > Lightmaps; docs/apps/studio/light-lens.md, \"Lightmaps\"): `open` shows or closes it, `confirm` asks or drops its Bake confirm (the bake itself is lighting.bake), `shading` sets how the World shades (an id of view.lighting). Answers the window's state and what the paired game was told: `game.told` is the shading sent to it (render.mode) and `game.mode` the mode it draws, both null while no game takes one. Closing is `open: false`",
         r#"{"open?":"boolean","confirm?":"boolean","shading?":"game|flat|lightmap|lightmap_density|collision"}"#,
-        r#"{"open":"boolean","confirm":"boolean","shading":"string","shadings":"[string]","game":"{told:string|null,mode:string|null,note:string|null}"}"#,
+        r#"{"open":"boolean","confirm":"boolean","shading":"string","shadings":"[string]","game":"{told:string|null,mode:string|null}"}"#,
         r#"{"open":true,"shading":"lightmap"}"#,
     ),
     def(
@@ -178,7 +178,6 @@ fn view(app: &mut App, p: &P) -> Reply {
         "game": {
             "told": paired.map(Lighting::id),
             "mode": paired.map(|_| mode),
-            "note": paired.and_then(crate::play::shading::not_drawn_by_game),
         },
     }))
 }

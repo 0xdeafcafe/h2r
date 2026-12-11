@@ -2794,6 +2794,22 @@ impl WorldPipelines {
         }
     }
 
+    /// The key [`Self::prepare`] asked its pipeline under: a packet's
+    /// description of the draw (`GpuWorld::selection_packets`).
+    pub(crate) fn described(
+        &self,
+        color: wgpu::TextureFormat,
+        depth: wgpu::TextureFormat,
+        state: Option<&PassState>,
+        cull: Option<Cull>,
+        stencil: &wgpu::StencilState,
+    ) -> gfx::pipeline::PipelineKey {
+        let mut key = described_pipeline(self.shader, color, depth, state, cull, stencil.clone());
+        key.vertex_buffers.push(self.vertices.clone());
+        key.multiview = drawing_multiview();
+        key
+    }
+
     pub(crate) fn get(
         &self,
         color: wgpu::TextureFormat,
@@ -7501,6 +7517,70 @@ mod tests {
         assert_eq!(kept, vec![(Owner::Cluster(0), 0)]);
         let rest = gpu.select_unculled(&kept).expect("its part is resident");
         assert_eq!(gpu.prepare_refusal(&ctx.device, color, depth, &rest), None);
+    }
+
+    /// A game view's debug view (`GpuWorld::write_debug_frame`): with the
+    /// fixed pass's maps bound and a mode that replaces the programs, the
+    /// next selection's packets draw with the fixed pass's shader; without
+    /// the maps, or in the lit view, the programs draw.
+    #[test]
+    fn a_game_view_draws_its_debug_view_with_the_fixed_pass_once_the_world_has_its_maps() {
+        use crate::debug_mode::{self, DebugMode};
+        use crate::gpu::GpuWorld;
+        use crate::world::{PartInput, Placement, SectionInput, WorldBuilder};
+        use wgpu::TextureFormat as F;
+        let Ok(ctx) = gfx::GfxContext::headless() else {
+            return;
+        };
+        let wall = SectionInput {
+            positions: vec![[10.0, 2.0, -2.0], [10.0, -2.0, -2.0], [10.0, 2.0, 2.0], [10.0, -2.0, 2.0]],
+            uvs: vec![[0.5; 2]; 4],
+            lightmap_uvs: vec![[0.5; 2]; 4],
+            normals: vec![[-1.0, 0.0, 0.0]; 4],
+            parts: vec![PartInput { material: 0, transparent: false, triangles: vec![[0, 1, 2], [1, 3, 2]] }],
+            ..Default::default()
+        };
+        let mut b = WorldBuilder::new();
+        b.add_section(Owner::Cluster(0), &wall, &Placement::IDENTITY, None);
+        let world = b.finish();
+        let set = |world: &World| {
+            let program = compile(&plain_look(), &plain_program()).unwrap();
+            ProgramSet::new(&ctx.device, &ctx.queue, world, [(0, program)].into(), &mut |_| None, &mut |_| None)
+        };
+        let camera = crate::camera::RenderCamera {
+            position: [0.0, 0.0, 0.0],
+            forward: [1.0, 0.0, 0.0],
+            up: [0.0, 0.0, 1.0],
+            fov: 90f32.to_radians(),
+            projection_xy: None,
+            viewport: [0, 0, 64, 64],
+            near: 0.0625,
+            far: 1024.0,
+        };
+        let view = ViewInputs::from_camera(&camera, (64, 64));
+        let (color, depth) = (F::Rgba8Unorm, F::Depth24PlusStencil8);
+        let shader = |gpu: &mut GpuWorld| {
+            let selection = gpu.select_unculled(&[(Owner::Cluster(0), 0)]).expect("the wall is resident");
+            assert!(gpu.prepare_selection(&ctx.device, color, depth, &selection));
+            gpu.write_debug_frame(&ctx.queue, &camera);
+            let draws = gpu.selection_draws(color, depth, (64, 64), &selection, &view).expect("the wall draws");
+            draws.packets[0].summary().shader
+        };
+        let mut plain = GpuWorld::with_programs(&ctx.device, &ctx.queue, world.clone(), set(&world));
+        let mut mapped = GpuWorld::with_programs_and_debug_maps(
+            &ctx.device, &ctx.queue, world.clone(), set(&world),
+            &mut |_| Some(Image::solid([200, 100, 50, 255])), &mut |_| None,
+        );
+        debug_mode::set(DebugMode::Lit);
+        let lit = shader(&mut mapped);
+        assert!(!mapped.write_debug_frame(&ctx.queue, &camera), "the lit view draws the programs");
+        debug_mode::set(DebugMode::Flat);
+        assert!(!plain.write_debug_frame(&ctx.queue, &camera), "no maps: the programs draw");
+        assert_eq!(shader(&mut plain), lit);
+        assert!(mapped.draws_debug_view());
+        assert_ne!(shader(&mut mapped), lit, "the fixed pass draws the debug view");
+        debug_mode::set(DebugMode::Lit);
+        assert_eq!(shader(&mut mapped), lit, "back to the programs");
     }
 
     fn draw_world_samples(accumulation: bool) {

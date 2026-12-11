@@ -153,7 +153,7 @@ fn lighting_view_drives_the_lightmaps_window() {
     let mut api = Api::new();
     let v = call(&mut api, &mut app, m::LIGHTING_VIEW, json!({}));
     assert_eq!((v["open"].clone(), v["confirm"].clone(), v["shading"].clone()), (json!(false), json!(false), json!("game")));
-    assert_eq!(v["game"], json!({"told": null, "mode": null, "note": null}));
+    assert_eq!(v["game"], json!({"told": null, "mode": null}));
     assert_eq!(code_of(api.call(&mut app, m::LIGHTING_VIEW, json!({"confirm": true}))), code::REFUSED);
     let v = call(&mut api, &mut app, m::LIGHTING_VIEW, json!({"open": true, "shading": "lightmap"}));
     assert_eq!((v["open"].clone(), v["shading"].clone()), (json!(true), json!("lightmap")));

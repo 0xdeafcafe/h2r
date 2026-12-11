@@ -465,6 +465,9 @@ pub struct GpuWorld {
     /// The fixed pass's overdraw variant (every write counted: additive,
     /// no depth test), drawn in [`DebugMode::Overdraw`].
     fixed_overdraw: WorldPipelines,
+    /// The next game view draws the debug view's fixed pass
+    /// ([`GpuWorld::write_debug_frame`]); taken by its packets.
+    debug_frame: bool,
     /// Materials drawn with their own programs ([`crate::program`]); the
     /// rest draw with stage 1's.
     programs: Option<ProgramSet>,
@@ -1242,6 +1245,35 @@ impl GpuWorld {
         self.batch_groups.len() == self.world.batches.len()
     }
 
+    /// Whether a game view draws the debug view's fixed pass in place of
+    /// the programs: the mode replaces them and this world has their maps.
+    pub fn draws_debug_view(&self) -> bool {
+        debug_mode::current().replaces_programs() && self.has_debug_maps()
+    }
+
+    /// A game view's debug view (docs/apps/studio/inspect.md, "Views"): the
+    /// fixed pass's frame block from the lens the view draws through, at
+    /// the game's depth ([`DepthRule::D24`]), and the next
+    /// [`Self::culled_selection_draws`] or [`Self::selection_draws_bound`]
+    /// draws the selection with the fixed pass. Only the view that writes
+    /// it does (a mirror's view keeps the programs). Returns whether it
+    /// will: false while the mode draws the programs or the world has no
+    /// maps for it.
+    pub fn write_debug_frame(&mut self, queue: &wgpu::Queue, camera: &RenderCamera) -> bool {
+        if !self.draws_debug_view() {
+            return false;
+        }
+        let depth = DepthRule::D24;
+        let u = FrameUniform {
+            view_proj: camera.view_projection(),
+            depth: [depth.full_scale, 1.0 / camera.far, f32::from(u8::from(depth.floor)), debug_mode::current().code()],
+            clock: [shimmer_clock(), 0.0, 0.0, 0.0],
+        };
+        queue.write_buffer(&self.frame, 0, bytemuck::bytes_of(&u));
+        self.debug_frame = true;
+        true
+    }
+
     /// Writes `image` over material `material`'s base map in the fixed
     /// pass's batch groups (the debug views' base colour): the editor's
     /// painted pixels. Returns how many textures were written; a texture of
@@ -1467,6 +1499,7 @@ impl GpuWorld {
             decorator_cull: None,
             frame,
             frame_group,
+            debug_frame: false,
             batch_groups,
             debug_bases: bases,
             fixed,
@@ -2535,6 +2568,10 @@ impl GpuWorld {
         &mut self, device: &wgpu::Device, color: wgpu::TextureFormat, depth: wgpu::TextureFormat,
         selection: &WorldSelection, usage: PipelineUse,
     ) -> Option<String> {
+        if self.draws_debug_view() {
+            // Compiled beside the programs; until it is, the view draws them.
+            self.prepare_fixed(device, color, depth);
+        }
         let Some(p) = &mut self.programs else {
             return (!self.fixed.prepare(device, color, depth, None, None, &wgpu::StencilState::default(), usage))
                 .then(|| "the fixed stage's pipelines".to_owned());
@@ -2873,6 +2910,11 @@ impl GpuWorld {
     ) -> Result<(gfx::external::ExternalDraws, Vec<gfx::RecordedDraw>, Vec<u32>), &'static str> {
         use crate::program::BatchTextures;
         use gfx::{BoundGroup, RecordedDraw, ScissorRect};
+        if std::mem::take(&mut self.debug_frame)
+            && let Some(debug) = self.debug_packets(color_format, depth_format, target_size, selection, view, &culled)
+        {
+            return debug;
+        }
         let Self { programs, packet_pipelines, world, stencil, program_vertices, indices, .. } = self;
         let p = programs.as_ref().ok_or("world programs unavailable")?;
         let has_stencil = depth_format.has_stencil_aspect();
@@ -3087,6 +3129,75 @@ impl GpuWorld {
         // Conservative: the programs' alpha tests and kill sources discard.
         let writes = p.selected_writes(view, selection);
         Ok((gfx::external::ExternalDraws { ranges, packets, discards: true, writes }, late, start))
+    }
+
+    /// [`Self::selection_packets`] for a debug view: every selected batch
+    /// with the fixed pass (its pipeline, the world's own vertices, the frame
+    /// block [`Self::write_debug_frame`] wrote and the batch's base map and
+    /// lightmap page), as [`Self::record_spans`] draws it. Every run is
+    /// culled by the frustum alone (no late packets). `None` while the fixed
+    /// pipeline is compiling: the programs draw this frame.
+    #[allow(clippy::type_complexity)]
+    fn debug_packets(
+        &mut self, color_format: wgpu::TextureFormat, depth_format: wgpu::TextureFormat, target_size: (u32, u32),
+        selection: &WorldSelection, view: &ViewInputs, culled: &Option<(wgpu::Buffer, wgpu::Buffer)>,
+    ) -> Option<Result<(gfx::external::ExternalDraws, Vec<gfx::RecordedDraw>, Vec<u32>), &'static str>> {
+        use gfx::{BoundGroup, RecordedDraw, ScissorRect};
+        let overdraw = debug_mode::current() == DebugMode::Overdraw;
+        let state = overdraw.then(overdraw_state);
+        let stencil = wgpu::StencilState::default();
+        let fixed = if overdraw { &self.fixed_overdraw } else { &self.fixed };
+        let pipeline = fixed.get(color_format, depth_format, &stencil, None)?.clone();
+        let key = fixed.described(color_format, depth_format, state.as_ref(), None, &stencil);
+        let pipeline = self.packet_pipelines.entry(pipeline.clone())
+            .or_insert_with(|| gfx::compile::Pending::ready(Some(pipeline)))
+            .clone();
+        let scissor = ScissorRect::full(target_size.0, target_size.1);
+        let render_state = gfx::state::RenderState::default();
+        let vertices = &self.vertices;
+        let indices = &self.indices;
+        let mut packets = Vec::new();
+        let mut start = vec![0u32; if culled.is_some() { self.world.draws.len() } else { 0 }];
+        let mut ranges = 0;
+        for &(i, first, last) in &selection.spans {
+            let Some(group) = self.batch_groups.get(i) else { continue };
+            let groups = vec![BoundGroup::new(0, self.frame_group.clone()), BoundGroup::new(1, group.clone())];
+            let emit = |packets: &mut Vec<RecordedDraw>, range: std::ops::Range<u32>| {
+                let count = range.end - range.start;
+                let indexed = |at: u64, len: u64, n: u32| RecordedDraw::prepared_indexed(
+                    &key, pipeline.clone(), vec![(vertices.clone(), 0, vertices.size())], (indices.clone(), at, len),
+                    n, groups.clone(), &render_state, target_size, scissor,
+                );
+                match culled {
+                    None => packets.push(indexed(u64::from(range.start) * 4, u64::from(count) * 4, count)),
+                    Some((early, _)) => {
+                        packets.push(indexed(0, indices.size(), 0).with_indirect(early.clone(), u64::from(range.start) * SLOT_SIZE, count));
+                    }
+                }
+            };
+            let mut pending: Option<std::ops::Range<u32>> = None;
+            for (j, d) in self.world.draws[first..last].iter().enumerate() {
+                let joined = if culled.is_some() {
+                    let slot = (first + j) as u32;
+                    start[slot as usize] = start[slot as usize].max(crate::cull_gpu::ORDERED);
+                    append_slot(&mut pending, slot..slot + 1)
+                } else {
+                    append_triangles(&mut pending, d.first_index..d.first_index + d.index_count)
+                };
+                if let Some(previous) = joined {
+                    emit(&mut packets, previous);
+                }
+            }
+            if let Some(range) = pending {
+                emit(&mut packets, range);
+            }
+            ranges += last - first;
+        }
+        if packets.is_empty() {
+            return Some(Err("world selection draws nothing"));
+        }
+        let writes = self.programs.as_ref().map_or_else(Default::default, |p| p.selected_writes(view, selection));
+        Some(Ok((gfx::external::ExternalDraws { ranges, packets, discards: true, writes }, Vec::new(), start)))
     }
 
     fn record_spans(

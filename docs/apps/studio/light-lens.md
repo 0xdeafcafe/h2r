@@ -541,13 +541,11 @@ answers `game.told` (the shading sent to the game) and `game.mode` (the mode
 it draws) so an agent can see that the game took it; both are null while no
 game takes a mode.
 
-The game does not draw Flat, Lightmap only or Texel density yet: it reads
-`render.mode` as `flat`, `lightmap` or `lightmap_density` but keeps its own
-picture, because its world is uploaded without the fixed pass's base maps and
-lightmap pages (`GpuWorld::with_programs` in `native_world_glue.rs`; the
-debug views draw only a world that `has_debug_maps`). The window says so under
-the shading row (`play::shading::not_drawn_by_game`; `lighting.view`'s
-`game.note`). Content > Lightmaps (and `lighting.view {open: true}`) brings
+The game draws Flat, Lightmap only and Texel density in its own picture. The
+first time a debug view is asked, its world is loaded again with each batch's
+base map and lightmap page bound for the fixed pass those views draw
+(`debug_mode::take_world_reload`; [inspect.md](inspect.md#views));
+the picture keeps the lit world until that load is done. Content > Lightmaps (and `lighting.view {open: true}`) brings
 the World forward with the window, which opens centred.
 
 ## Bake in the background

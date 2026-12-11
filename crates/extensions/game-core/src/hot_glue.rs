@@ -139,8 +139,15 @@ fn add_pass_methods(agent: &agent::Agent) {
     // The view's debug mode (docs/extensions/agent/agent-api-render-passes.md,
     // "render.mode"): the fixed passes read it where they write their frame
     // uniform, so it is as private as a pass switch.
+    // A debug view on a world built without the fixed pass's maps loads the
+    // world again with them (`debug_mode::take_world_reload`); the world
+    // drawn now stays until that one is complete.
     agent.add_method(method::RENDER_MODE, Access::Act, |p| {
-        native_render::debug_mode::mode_call(&p).map_err(|m| RpcError::new(agent_proto::code::INVALID_PARAMS, m))
+        let v = native_render::debug_mode::mode_call(&p).map_err(|m| RpcError::new(agent_proto::code::INVALID_PARAMS, m))?;
+        if native_render::debug_mode::take_world_reload() {
+            render_bridge::native_map_work::reload_bsp_swap();
+        }
+        Ok(v)
     });
     // The live sun (`native_render::sun_live`): read where the sun's frame
     // builds its block, private like the mode.
