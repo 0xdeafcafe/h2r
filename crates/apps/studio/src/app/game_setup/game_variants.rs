@@ -91,7 +91,7 @@ pub fn type_of(key: &str) -> Option<GameType> {
 impl App {
     /// The editor, made on first use (and again while it was made without
     /// the disc, nothing is open and a source has since opened).
-    fn variants_editor(&mut self) -> &mut VariantEditor {
+    pub(crate) fn variants_editor(&mut self) -> &mut VariantEditor {
         let page = &self.game_setup.variants;
         let stale = page.editor.as_ref().is_some_and(|e| e.current().is_none()) && !page.from_disc && self.source.is_some();
         if page.editor.is_none() || stale {

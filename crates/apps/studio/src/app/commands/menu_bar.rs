@@ -173,7 +173,7 @@ pub(crate) fn resolve(app: &App, item: &str) -> Option<String> {
 }
 
 /// `unknown menu item "x"`, naming every valid id.
-pub(crate) fn unknown(app: &App, item: &str) -> crate::api::RpcError {
+pub(crate) fn unknown(app: &App, item: &str) -> agent_proto::RpcError {
     let ids: Vec<String> = listing(app)
         .iter()
         .filter_map(|r| r["id"].as_str().map(str::to_owned))
