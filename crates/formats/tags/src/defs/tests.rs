@@ -1084,12 +1084,12 @@ fn the_bipd_extension_is_past_every_retail_byte() {
     check_h3_extension(b"bipd", 0x314, 0x39c, ("jump_velocity", Val::Float(0.75)), ("gravity_scale", Val::Float(0.15)));
 }
 
-/// `scen`'s extension, `0xc4..0x104`, and `eqip`'s, `0x13c..0x1c0`: the
+/// `scen`'s extension, `0xc4..0x104`, and `eqip`'s, `0x13c..0x1c8`: the
 /// water values (docs/games/h3/objects.md, "Buoyancy").
 #[test]
 fn the_scen_and_eqip_extensions_are_past_every_retail_byte() {
     check_h3_extension(b"scen", 0xc4, 0x104, ("flags", Val::Flags(1)), ("water_density", Val::Float(0.5)));
-    check_h3_extension(b"eqip", 0x13c, 0x1c0, ("powerup_type", Val::Int(2)), ("water_density", Val::Float(0.5)));
+    check_h3_extension(b"eqip", 0x13c, 0x1c8, ("powerup_type", Val::Int(2)), ("water_density", Val::Float(0.5)));
 }
 
 /// `bloc`'s extension, `0xc0..0x100`: the water values

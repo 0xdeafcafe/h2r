@@ -79,7 +79,7 @@ A biped, crate, scenery, machine, weapon or equipment floats on Halo 3's waves a
 | `scen` | `0xc4..0x104` | `0xc8` |
 | `mach` | `0x134..0x178` (past its device flags, [devices.md](../../engine/sim-objects/devices.md)) | `0x13c` |
 | `weap` | `0x31c..0x3a0` (past the weapon extension, [weapon-sim.md](weapon-sim.md)) | `0x364` |
-| `eqip` | `0x13c..0x1c0` (the water values to `0x17c`, then the equipment fields, [equipment.md](equipment.md)) | `0x140` |
+| `eqip` | `0x13c..0x1c8` (the water values to `0x17c`, then the equipment fields, [equipment.md](equipment.md)) | `0x140` |
 
 `h3_sim::water::floater` reads them for the biped, crate, scenery, machine and item kinds, beside the vehicle's, in the one `Halo3Floats` source, which lists item, scenery and machine in `FloaterSource::kinds`. An item's area depends on its group, so the reader takes it from the object type at `+0x0` (`weap` 2, `eqip` 3; garbage 4 has none). A machine is header type 7 (`ObjectKind::Machine`, opt-in as item and scenery are); like any other candidate it floats only with a physics body and no parent, so a door or lift moved by its device position alone is not stepped.
 

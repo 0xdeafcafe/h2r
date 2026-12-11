@@ -195,6 +195,13 @@ pub fn deployable_extension(r: &mut Record, s: &Struct, kind: Deployable) -> Res
     put(r, "h3_spawn_velocity", Num::Float(element_float(spawner, "spawn_velocity")?))
 }
 
+/// The object a deployable's `spawner` block spawns (the instant cover's
+/// crate), of any group; `None` for no block or a null reference.
+pub fn spawned_object(s: &Struct) -> Result<Option<H3Id>> {
+    let Some(spawner) = first(s, "spawner")? else { return Ok(None) };
+    Ok(spawner.tag_ref("spawned_object").filter(|r| !r.datum.is_none()).map(|r| r.datum))
+}
+
 /// Halo 2 `eqip +0x12c` powerup type of a grenade (V: retail Halo 2's
 /// `frag_grenade` holds 6 and grenade type 0).
 pub const POWERUP_GRENADE: i16 = 6;
@@ -2070,6 +2077,19 @@ impl<R: Read + Seek> Cx<'_, '_, R> {
         Ok(())
     }
 
+    /// The object `id` a deployable spawns, converted as a level's object of its group is
+    /// ([`crate::objects::convert_object_with`]), its tags joining the item's chain: its key.
+    fn cover(&mut self, id: H3Id) -> Result<TagKey> {
+        let object = crate::objects::convert_object_with(self.set, id, self.prefix, self.halo2, None, self.particles)?;
+        let key = object.key.clone();
+        for t in object.tags {
+            self.push(t);
+        }
+        self.materials.extend(object.materials);
+        self.losses.extend(object.losses);
+        Ok(key)
+    }
+
     /// The equipment `id` as `kind`.
     fn equipment(&mut self, id: H3Id, kind: EquipmentKind) -> Result<TagKey> {
         let key = self.key(id)?;
@@ -2132,10 +2152,18 @@ impl<R: Read + Seek> Cx<'_, '_, R> {
                     _ => self.damage_slot(&mut refs, &key, s, "detonation_damage_effect")?,
                 };
                 set(&mut r, "item.detonation_damage_effect", v)?;
+                // The cover the spawner makes converts as a level's crate or scenery is, and the
+                // extension names it for the step's `SpawnCover`.
+                if let Some(cover) = spawned_object(s)? {
+                    match self.cover(cover) {
+                        Ok(k) => set(&mut r, "h3_spawned_object", Val::tag(k.group, refs.id(&k)))?,
+                        Err(why) => self.loss(&key, format!("{what}: the spawned object did not convert: {why}; nothing spawns")),
+                    }
+                }
                 self.loss(
                     &key,
                     format!(
-                        "{what}: the deployed item's phantom volumes, spawned object and effects are not converted; the equipment step's reach and rates stand in ({})",
+                        "{what}: the deployed item's phantom volumes and effects are not converted; the equipment step's reach and rates stand in ({})",
                         "docs/games/h3/equipment.md"
                     ),
                 );
