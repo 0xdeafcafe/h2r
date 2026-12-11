@@ -294,6 +294,12 @@ pub fn value_bar(ui: &Ui, id: &str, v: &mut f32, width: f32, bar: ValueBar<'_>) 
     theme::value_bar(ui, id, v, width, bar)
 }
 
+/// [`value_bar`] with its number written out (`shown`): for a value dragged
+/// through a scale, such as a distance in km along its power of ten.
+pub fn value_bar_shown(ui: &Ui, id: &str, v: &mut f32, width: f32, bar: ValueBar<'_>, shown: &str) -> bool {
+    theme::value_bar_shown(ui, id, v, width, bar, Some(shown))
+}
+
 /// [`value_bar`] for a whole number between `lo` and `hi`.
 pub fn count_bar(ui: &Ui, id: &str, label: &str, v: &mut u32, lo: u32, hi: u32, width: f32) -> bool {
     let mut x = *v as f32;

@@ -4102,6 +4102,12 @@ pub fn hint_number(v: f32, decimals: usize, unit: &str) -> String {
 /// shows at the right, faint at rest;
 /// a double-click types an exact value. Whether the value changed.
 pub fn value_bar(ui: &Ui, id: &str, v: &mut f32, width: f32, bar: ValueBar<'_>) -> bool {
+    value_bar_shown(ui, id, v, width, bar, None)
+}
+
+/// [`value_bar`] whose number is `shown`, for a value the bar moves through
+/// a scale (a distance dragged as its power of ten, shown in km).
+pub fn value_bar_shown(ui: &Ui, id: &str, v: &mut f32, width: f32, bar: ValueBar<'_>, shown: Option<&str>) -> bool {
     let span = (bar.hi - bar.lo).max(f32::EPSILON);
     let format = format!("%.{}f", bar.decimals);
     let label = hidden(id).into_owned();
@@ -4151,7 +4157,7 @@ pub fn value_bar(ui: &Ui, id: &str, v: &mut f32, width: f32, bar: ValueBar<'_>) 
         dl.add_line([right, y0 + 3.0], [right, y1 - 3.0], ink(if active { ACCENT } else { DIM })).thickness(2.0).build();
     }
     let top = text_top(ui, y0, y1 - y0);
-    let number = hint_number(*v, bar.decimals, bar.unit);
+    let number = shown.map_or_else(|| hint_number(*v, bar.decimals, bar.unit), str::to_owned);
     let number_w = ui.calc_text_size(&number)[0];
     let room = x1 - x0 - 12.0;
     // The value is always there: a slider is its label and its number.

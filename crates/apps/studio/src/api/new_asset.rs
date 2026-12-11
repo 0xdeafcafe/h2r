@@ -1,5 +1,6 @@
-//! `asset.kinds`, `asset.new`, `asset.new.result`, `asset.new.keep`: New
-//! asset (docs/apps/studio/new-asset.md). Pick a kind, say what it shows,
+//! `asset.kinds`, `asset.new`, `asset.new.result`, `asset.new.keep`,
+//! `asset.new.open`, `asset.new.close`: New picture (docs/apps/studio/new-asset.md).
+//! Pick a kind, say what it shows,
 //! the image source in use (Codex by default) makes it at the kind's size;
 //! `asset.new.keep` is the owner's: it imports the picture into a local
 //! package as a `bitmap` item (`scope::OWNER_ONLY`).
@@ -10,7 +11,7 @@ use studio_proto::code;
 use super::codex::new_error;
 use super::{MethodDef, P, Provider, Reply, def, err};
 use crate::App;
-use crate::app::new_asset::{KINDS, NOT_MADE, NewRequest};
+use crate::app::new_asset::{KINDS, NOT_MADE, NewRequest, SCALES};
 
 /// The `asset.new*` provider.
 pub struct NewAssetApi;
@@ -20,7 +21,7 @@ const ASSET_SHAPE: &str = r#"{"id":"integer (the picture's job)","state":"runnin
 const METHODS: &[MethodDef] = &[
     def(
         "asset.kinds",
-        "What New asset makes: each kind's id, size, whether it has a clear background, the folder of its tag and a line on what it is for; the kinds it does not make (a model) and why; the image source in use and, for Codex, whether it can make a picture now (`codex`, with the fix)",
+        "What New picture makes: each kind's id, size, whether it has a clear background, the folder of its tag and a line on what it is for; the kinds it does not make (a model) and why; the image source in use and, for Codex, whether it can make a picture now (`codex`, with the fix)",
         "{}",
         r#"{"kinds":"[{id,label,about,size,alpha,folder}]","not_made":"[{kind,why}]","source":"string","codex":"{ready,fix}|null","packages":"[string] (local packages a picture can be kept in)","target":"string|null"}"#,
         "{}",
@@ -37,6 +38,20 @@ const METHODS: &[MethodDef] = &[
         "An asset asset.new started (the newest without `id`): its state, the picture's path and size once made, why it failed with the fix, and where it was kept",
         r#"{"id?":"integer"}"#,
         ASSET_SHAPE,
+        "{}",
+    ),
+    def(
+        "asset.new.open",
+        "Show the New picture window (File > New picture...), with `kind`, `prompt`, `name`, `package` and `scale` (small, normal or large: half, as is or double the kind's size) filled in when given. Answers the window's fields. The window is the same one a person uses; asset.new makes a picture without it",
+        r#"{"kind?":"texture|icon|decal|sprite","prompt?":"string","name?":"string","package?":"string","scale?":"small|normal|large","brief?":"string|null (a reference.brief sha256)"}"#,
+        r#"{"open":"boolean","kind":"string","prompt":"string","name":"string","package":"string","scale":"string","brief":"string|null"}"#,
+        r#"{"kind":"icon","prompt":"a round blue badge"}"#,
+    ),
+    def(
+        "asset.new.close",
+        "Close the New picture window. The picture being made goes on, and asset.new.result still reads it. Answers the window's fields",
+        "{}",
+        r#"{"open":"boolean","kind":"string","prompt":"string","name":"string","package":"string","scale":"string","brief":"string|null"}"#,
         "{}",
     ),
     def(
@@ -60,6 +75,11 @@ impl Provider for NewAssetApi {
             "asset.new" => new(app, &p),
             "asset.new.result" => result(app, &p),
             "asset.new.keep" => keep(app, &p),
+            "asset.new.open" => open(app, &p),
+            "asset.new.close" => {
+                app.new_asset.form.open = false;
+                Ok(form_json(app))
+            }
             _ => return None,
         })
     }
@@ -140,6 +160,57 @@ fn result(app: &mut App, p: &P) -> Reply {
             err(code::REFUSED, e)
         }
     })
+}
+
+/// The window's fields as the methods answer them.
+fn form_json(app: &App) -> Value {
+    let f = &app.new_asset.form;
+    json!({
+        "open": f.open,
+        "kind": KINDS[f.kind.min(KINDS.len() - 1)].id,
+        "prompt": f.prompt,
+        "name": f.name,
+        "package": f.package,
+        "scale": SCALES[(i32::from(f.scale) + 1).clamp(0, 2) as usize].to_lowercase(),
+        "brief": f.brief,
+    })
+}
+
+fn open(app: &mut App, p: &P) -> Reply {
+    if let Some(id) = p.opt_str("kind")? {
+        let at = KINDS
+            .iter()
+            .position(|k| k.id == id)
+            .ok_or_else(|| err(code::INVALID_PARAMS, format!("kind: {}", crate::app::new_asset::kind_ids())))?;
+        app.new_asset.form.kind = at;
+    }
+    if let Some(prompt) = p.opt_str("prompt")? {
+        app.new_asset.form.prompt = prompt.to_owned();
+    }
+    if let Some(name) = p.opt_str("name")? {
+        app.new_asset.form.name = name.to_owned();
+    }
+    if let Some(package) = p.opt_str("package")? {
+        app.new_asset.form.package = package.to_owned();
+    }
+    if let Some(scale) = p.opt_str("scale")? {
+        let at = SCALES
+            .iter()
+            .position(|s| s.eq_ignore_ascii_case(scale))
+            .ok_or_else(|| err(code::INVALID_PARAMS, "scale: small, normal or large"))?;
+        app.new_asset.form.scale = at as i8 - 1;
+    }
+    if let Some(v) = p.get("brief") {
+        app.new_asset.form.brief = match v.as_str() {
+            Some(sha) => {
+                super::reference::find_brief(app, sha)?;
+                Some(sha.to_owned())
+            }
+            None => None,
+        };
+    }
+    app.new_asset.form.open = true;
+    Ok(form_json(app))
 }
 
 fn keep(app: &mut App, p: &P) -> Reply {

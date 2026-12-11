@@ -36,6 +36,8 @@ pub mod live_account;
 pub mod image_gen;
 pub mod asset_maker;
 pub mod new_asset;
+pub mod env_tab;
+pub mod lightmaps_view;
 pub mod slot_art;
 pub mod field_clip;
 pub mod interact;
@@ -329,10 +331,9 @@ pub enum Action {
     /// The viewport's Lighting look (docs/apps/studio/editor.md): the
     /// game's picture or one of its renderer's debug views.
     SetLighting(scenario_edit::native_view::Lighting),
-    /// "Bake lightmaps": every BSP of the open level, as a console job whose
-    /// result Edit and the paired game take when it ends
-    /// (`App::light_bake_open_level`).
-    BakeLightmaps,
+    /// Content > Lightmaps: the glance at the open level's lightmaps
+    /// (`ui::lightmaps_window`, `lighting.view`).
+    OpenLightmaps,
     /// Content > Sky: the open level's Environment tool, where its 3D sky
     /// is chosen (`env.sky`; docs/apps/studio/light-lens.md, "Original sky
     /// or 3D sky").
@@ -1021,6 +1022,10 @@ pub struct App {
     pub codex: std::sync::Arc<crate::codex_link::CodexLink>,
     /// The New asset window and the asset it is making (`app::new_asset`).
     pub new_asset: new_asset::NewAsset,
+    /// The Lightmaps window (`ui::lightmaps_window`).
+    pub lightmaps_view: lightmaps_view::LightmapsView,
+    /// The Environment tool's section (`env.tab`, Content > Sky).
+    pub env_tab: env_tab::EnvTab,
     /// The shared AI layer: providers, jobs, cache and budget (`crate::ai`).
     pub ai: crate::ai::Hub,
     /// The Generate window (`app::image_gen`).
@@ -1113,6 +1118,8 @@ impl App {
             codex,
             imagegen,
             new_asset: Default::default(),
+            lightmaps_view: Default::default(),
+            env_tab: Default::default(),
             window_menus: Default::default(),
             window_capture: Default::default(),
             source: None,
@@ -1738,13 +1745,11 @@ impl App {
             Action::SetLayers(layers) => self.layers = layers,
             Action::BlockoutGrid(grid) => self.blockout_set_grid(grid),
             Action::SetLighting(lighting) => self.lighting = lighting,
-            Action::BakeLightmaps => {
-                if let Err(why) = self.light_bake_open_level() {
-                    self.error(why);
-                }
-            }
+            Action::OpenLightmaps => self.lightmaps_view.open = true,
             Action::OpenSky => {
-                if !self.choose_level_tab(level_tab::LevelTab::Environment) {
+                if self.choose_level_tab(level_tab::LevelTab::Environment) {
+                    let _ = self.env_tab_show("sky");
+                } else {
                     self.error("Open a level first: its 3D sky is the level's own skybox".to_owned());
                 }
             }

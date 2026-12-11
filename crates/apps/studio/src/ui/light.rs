@@ -73,6 +73,34 @@ impl Tab {
         }
     }
 
+    /// The id `env.tab` takes (`app::env_tab::IDS`).
+    pub const fn id(self) -> &'static str {
+        match self {
+            Tab::Sun => "sun",
+            Tab::Sky => "sky",
+            Tab::Clouds => "clouds",
+            Tab::World => "world",
+            Tab::Fog => "fog",
+            Tab::Bounce => "bounce",
+            Tab::Bake => "bake",
+            Tab::More => "more",
+        }
+    }
+
+    /// What the section holds, as its title line says it.
+    pub const fn about(self) -> &'static str {
+        match self {
+            Tab::Sun => "Where the sun stands and the light it gives",
+            Tab::Sky => "The level's sky: original or 3D, and its atmosphere",
+            Tab::Clouds => "The cloud layer: styles, cover and wind",
+            Tab::World => "The world's moon, stars and horizon",
+            Tab::Fog => "Fog and light volumes",
+            Tab::Bounce => "Lightmap and bounce light",
+            Tab::Bake => "Bake the level's lightmaps and edit their recipe",
+            Tab::More => "Every other value, and A/B compare",
+        }
+    }
+
     const fn mark(self) -> Mark {
         match self {
             Tab::Sun => Mark::Drawn(ToolGlyph::Sun),
@@ -137,12 +165,21 @@ pub fn draw(
     // The subject: the day's sky, and the times of day as tiles.
     super::light_env::day(ui, app);
 
+    if let Some(want) = app.env_tab.want.take()
+        && let Some(tab) = Tab::ALL.iter().find(|t| t.id() == want)
+    {
+        st.tab = *tab;
+    }
     let marks: Vec<(Mark, &str)> = Tab::ALL.iter().map(|t| (t.mark(), t.label())).collect();
     let at = Tab::ALL.iter().position(|t| *t == st.tab).unwrap_or(0);
     if let Some(i) = controls::icon_tabs(ui, "light-tab", &marks, at) {
         st.tab = Tab::ALL[i];
     }
-    ui.spacing();
+    app.env_tab.now = st.tab.id();
+    // The section's title: the strip is icons, so its name and what it holds
+    // are written out under it.
+    theme::group_header(ui, st.tab.label());
+    controls::readout(ui, st.tab.about(), Some(theme::FAINT));
 
     let dynamic = app.pairing.engine.lighting_shown() == Lighting::Dynamic;
     match st.tab {
@@ -614,6 +651,17 @@ mod tests {
         for group in Group::ALL.into_iter().filter(|g| !matches!(g, Group::Sun | Group::Clouds)) {
             let n = Tab::ALL.iter().filter(|t| t.groups().contains(&group)).count();
             assert_eq!(n, 1, "{group:?}");
+        }
+    }
+
+    /// The ids `env.tab` takes are the strip's, in its order, and each
+    /// section says what it holds.
+    #[test]
+    fn the_strips_ids_are_env_tabs_ids() {
+        let ids: Vec<&str> = Tab::ALL.iter().map(|t| t.id()).collect();
+        assert_eq!(ids, crate::app::env_tab::IDS);
+        for t in Tab::ALL {
+            assert!(!t.about().is_empty() && t.about().len() <= 90, "{}", t.label());
         }
     }
 }

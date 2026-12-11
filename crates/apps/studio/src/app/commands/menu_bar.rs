@@ -25,7 +25,7 @@ macro_rules! menu_items {
 
 menu_items! {
     NewMap => ("new-map", "File", "New scenario...", ""),
-    NewAsset => ("new-asset", "File", "New asset...", ""),
+    NewAsset => ("new-asset", "File", "New picture...", ""),
     OpenSource => ("open-source", "File", "Open disc or scenario...", "Cmd+O"),
     OpenFolder => ("open-folder", "File", "Open maps folder...", ""),
     ExportMap => ("export-map", "File", "Export map...", "Shift+Cmd+S"),
@@ -98,9 +98,8 @@ pub(crate) const BAR_ITEMS: &[BarItem] = {
         bar("all", "Content", i::FOLDER_OPEN, "All", "Every tag of every kind, with no filter"),
         bar("tags", "Content", i::TREE, "Tags", "Browse every tag in the store, across all maps"),
         bar("map-tags", "Content", i::LAYERS, "Scenario tags", "The open level's tags and what uses each one"),
-        bar("lightmaps", "Content", i::SPARKLES, "Generate lightmaps...", "Bake lightmaps for maps, one after another"),
+        bar("lightmaps", "Content", i::SPARKLES, "Lightmaps", "Each BSP's lightmap, the shading views, and Bake"),
         bar("imports", "Content", i::PACKAGE, "Imports...", "Halo 1 and 3 conversions: state, failures and gaps"),
-        bar("bake-lightmaps", "Content", i::SPARKLES, "Bake lightmaps", "Bake the open level's lightmaps and show them at once"),
         bar("sky", "Content", i::SPARKLES, "Sky", "Turn the level's own skybox on in 3D and move its bodies"),
         bar("water", "Content", i::PALETTE, "Water", "Drag out a water surface on the block-out map"),
         bar("fonts", "Content", i::PENCIL_RULER, "Fonts", "Edit the game's fonts, glyph by glyph"),
@@ -131,6 +130,9 @@ pub(crate) struct WindowMenus {
 /// `live.*` methods, and `shell.menu` answers with the status.
 pub(crate) const ACCOUNT: &str = "account";
 
+/// The Account menu's Codex section: it is the `codex.*` methods too.
+pub(crate) const CODEX: &str = "codex";
+
 /// Every menu item an agent can name: its id, the menu that holds it, its
 /// label and shortcut, how it runs and whether it can now. The window's
 /// items (`shell.menu` queues them for the next frame), the bar's
@@ -157,6 +159,11 @@ pub(crate) fn listing(app: &App) -> Vec<serde_json::Value> {
             "kind": "bar", "enabled": !matches!(row.target, BarTarget::Disabled),
         }));
     }
+    out.push(json!({
+        "id": CODEX, "menu": "Account", "label": "Codex", "shortcut": "",
+        "kind": "method", "enabled": true,
+        "methods": ["codex.status", "codex.model", "codex.sign_in", "codex.sign_out", "codex.test", "asset.new.open"],
+    }));
     out.push(json!({
         "id": ACCOUNT, "menu": "Account", "label": "Account", "shortcut": "",
         "kind": "method", "enabled": true, "methods": ["live.status", "live.sign_in", "live.sign_out"],
@@ -273,7 +280,7 @@ pub(crate) fn entries(app: &App) -> Vec<BarEntry> {
         ("engine-benchmarking", Action::OpenEngineBench),
         ("text", Action::OpenText),
         ("fonts", Action::OpenFonts),
-        ("bake-lightmaps", Action::BakeLightmaps),
+        ("lightmaps", Action::OpenLightmaps),
         ("sky", Action::OpenSky),
         ("water", Action::PlaceWater),
         ("films", Action::OpenFilms),
@@ -317,6 +324,9 @@ mod tests {
         let rows = entries(&App::new());
         let vr = rows.iter().find(|row| row.id == "menu:engine-vr").unwrap();
         assert_eq!((vr.label.as_str(), vr.detail.as_str()), ("VR", "Engine"));
+        // One Lightmaps row opens the window; no row bakes in one click.
+        assert!(rows.iter().any(|row| row.id == "menu:lightmaps" && row.label == "Lightmaps"));
+        assert!(!rows.iter().any(|row| row.id == "menu:bake-lightmaps"));
         let fonts = rows.iter().find(|row| row.id == "menu:fonts").unwrap();
         assert_eq!((fonts.label.as_str(), fonts.detail.as_str()), ("Fonts", "Content"));
     }
