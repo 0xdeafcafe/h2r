@@ -606,6 +606,34 @@ fn a_deployable_eqip_carries_its_kind_and_numbers_in_the_extension() {
     assert_eq!(r.at("h3_equipment_flags"), Some(&Val::Flags(5)));
 }
 
+/// The instant cover's spawner names the object it makes (any group); a
+/// tag with no spawner, or a null reference, names none.
+#[test]
+fn a_spawner_names_the_object_it_spawns() {
+    let eqip = h3_group("eqip");
+    let none = {
+        let mut mem = Mem::default();
+        let root = Bytes::new(&eqip.root);
+        read("eqip", &mut mem, root.b)
+    };
+    assert_eq!(spawned_object(&none).unwrap(), None, "no spawner block");
+
+    let spawner = h3_child(&eqip.root, "spawner");
+    let with = |group: [u8; 4], datum: u32| {
+        let mut mem = Mem::default();
+        let mut root = Bytes::new(&eqip.root);
+        root.block("spawner", 1, 0x100);
+        let mut e = Bytes::new(spawner);
+        let at = e.at("spawned_object");
+        e.b[at..at + 4].copy_from_slice(&group);
+        e.b[at + 12..at + 16].copy_from_slice(&datum.to_be_bytes());
+        mem.0.insert(0x100, e.b);
+        read("eqip", &mut mem, root.b)
+    };
+    assert_eq!(spawned_object(&with(*b"bloc", 0xffff_ffff)).unwrap(), None, "a null reference");
+    assert_eq!(spawned_object(&with(*b"bloc", 0x0001_0002)).unwrap(), Some(H3Id(0x0001_0002)));
+}
+
 #[test]
 fn the_sandbox_roles_name_the_deployables_and_their_collections() {
     let roles = [
@@ -1322,4 +1350,87 @@ fn a_vehicle_collection_holds_one_vehicle_and_the_response_functions_are_fields(
     for name in RESPONSE_FUNCTIONS {
         assert!(responses.field(name).is_some(), "{name}");
     }
+}
+
+/// One `drdf` class's bytes.
+fn drdf_class(set: impl FnOnce(&mut Bytes<'_>)) -> Vec<u8> {
+    let g = h3_group("drdf");
+    let mut b = Bytes::new(h3_child(&g.root, "classes"));
+    set(&mut b);
+    b.b
+}
+
+fn drdf_classes(classes: Vec<Vec<u8>>) -> Vec<Struct> {
+    let g = h3_group("drdf");
+    let mut mem = Mem::default();
+    let mut root = Bytes::new(&g.root);
+    root.block("classes", classes.len() as u32, 0x1000);
+    mem.0.insert(0x1000, classes.concat());
+    let s = read("drdf", &mut mem, root.b);
+    s.block("classes").unwrap().to_vec()
+}
+
+/// A damage response's classes are Halo 2 player responses (flash and
+/// rumble), its camera numbers fill a damage effect that has none, and what
+/// Halo 2 has no field for is named.
+#[test]
+fn a_damage_response_becomes_player_responses_and_the_effects_camera() {
+    let all = drdf_class(|b| {
+        b.u32("type", 2)
+            .u32("flags", 1)
+            .u32("screen_flash_type", 0)
+            .u32("priority", 1)
+            .u32("fade_function", 2)
+            .f32s("duration", &[0.5])
+            .f32s("maximum_intensity", &[0.8])
+            .f32s("flash_color", &[1.0, 0.2, 0.3, 0.4])
+            .f32s("low_frequency_vibration_duration", &[1.5])
+            .f32s("motion_blur_duration", &[0.3])
+            .f32s("camera_impulse_duration", &[0.2])
+            .f32s("pushback", &[0.1]);
+    });
+    let shielded = drdf_class(|b| {
+        b.u32("type", 0).u32("screen_flash_type", 3).f32s("duration", &[1.0]).f32s("camera_impulse_duration", &[0.4]);
+    });
+    let empty = drdf_class(|b| {
+        b.u32("type", 1);
+    });
+    let classes = drdf_classes(vec![all, shielded, empty]);
+    let jd = h2(b"jpt!");
+    let rd = child(jd, "player_responses");
+
+    let mut r = defs::default_record(jd);
+    let (out, lost) = damage_response_classes(&mut r, rd, &classes, false).unwrap();
+    assert_eq!(out.len(), 2, "the empty class is no response");
+    assert_eq!(out[0].at("response_type"), Some(&Val::Enum(2)));
+    assert_eq!(out[0].at("type"), Some(&Val::Enum(1)), "add is lighten");
+    assert_eq!(out[0].at("priority"), Some(&Val::Enum(1)));
+    assert_eq!(h2_float(&out[0], "duration"), 0.5);
+    assert_eq!(h2_float(&out[0], "maximum_intensity"), 0.8);
+    assert_eq!(h2_floats(&out[0], "color"), vec![1.0, 0.2, 0.3, 0.4]);
+    assert_eq!(h2_float(&out[0], "low_frequency_vibration_duration"), 1.5);
+    assert_eq!(out[1].at("response_type"), Some(&Val::Enum(0)));
+    assert_eq!(out[1].at("type"), Some(&Val::Enum(2)), "double multiply is nearest darken");
+    // The All class's camera is the effect's; the shielded class's is a second set.
+    assert_eq!(h2_float(&r, "duration"), 0.2);
+    assert_eq!(h2_float(&r, "pushback"), 0.1);
+    let lost = lost.join("\n");
+    assert!(lost.contains("motion blur: Halo 2 has none"), "{lost}");
+    assert!(lost.contains("ignore_on_no_damage"), "{lost}");
+    assert!(lost.contains("screen flash double_multiply"), "{lost}");
+    assert!(lost.contains("camera impulse and shake of the shielded class"), "{lost}");
+    assert!(!lost.contains("directional flash"), "{lost}");
+
+    // An effect with its own camera keeps it.
+    let mut r = defs::default_record(jd);
+    let (_, lost) = damage_response_classes(&mut r, rd, &classes, true).unwrap();
+    assert_eq!(h2_float(&r, "duration"), 0.0);
+    assert!(lost.iter().any(|l| l.contains("the damage effect's own are kept")), "{lost:?}");
+}
+
+#[test]
+fn a_flash_blend_maps_to_halo_2_s_nearest_type() {
+    let exact: Vec<bool> = (0..7).map(|k| flash_type(k).1).collect();
+    assert_eq!(exact, vec![true, true, true, false, true, false, false]);
+    assert_eq!((0..7).map(|k| flash_type(k).0).collect::<Vec<_>>(), vec![1, 2, 6, 2, 3, 1, 5]);
 }

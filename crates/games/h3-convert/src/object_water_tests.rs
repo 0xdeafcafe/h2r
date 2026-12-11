@@ -81,7 +81,7 @@ fn the_values_land_in_the_extension_of_each_group_with_an_area() {
         (b"scen", 0xc8, 0x104),
         (b"mach", 0x13c, 0x178),
         (b"weap", 0x364, 0x3a0),
-        (b"eqip", 0x140, 0x1c0),
+        (b"eqip", 0x140, 0x1c8),
     ] {
         let d = Defs::builtin().group(FourCC(*group)).unwrap();
         assert_eq!(d.size, size);

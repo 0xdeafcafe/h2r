@@ -466,6 +466,15 @@ pub trait Stage: Send {
         self.pass() == Some(crate::passes::Pass::Sky) && self.mirrors()
     }
 
+    /// The 3D sky's bodies (bit `i` for body `i`) that draw right after
+    /// this stage, because their painted parts came next in the sky's own
+    /// order: a sky stage is a run of the sky's parts between two body
+    /// parts, and the bodies' own stage (`crate::frame_graph::volumes`)
+    /// follows it with the bodies of its mask alone. 0 for any other stage.
+    fn bodies_after(&self) -> u32 {
+        0
+    }
+
     /// The stage's work for the mirror: [`Stage::record`] under the
     /// mirrored view `view`, whose winding is reversed (the camera's basis
     /// is mirrored), so a stage draws with its cull's winding turned.

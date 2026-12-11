@@ -65,6 +65,8 @@ pub(super) struct Mock {
     bsp_count: i32,
     bsp_pending: u8,
     campaign: campaign::State,
+    help_flash: u8,
+    control_byte_5: u8,
 }
 
 impl Mock {
@@ -380,6 +382,10 @@ impl camera::CameraHost for Mock {
         self.note(format!("far clip {}", f32::from_bits(bits)));
         Ok(())
     }
+    fn set_near_clip(&mut self, bits: u32) -> HostResult<()> {
+        self.note(format!("near clip {}", f32::from_bits(bits)));
+        Ok(())
+    }
     fn set_bloom_override(&mut self, enabled: u8) -> HostResult<()> {
         self.note(format!("bloom {enabled}"));
         Ok(())
@@ -526,6 +532,33 @@ impl world::WorldHost for Mock {
     fn set_ambience_details(&mut self, on: u8) -> HostResult<()> {
         self.note(format!("ambience {on}"));
         Ok(())
+    }
+    fn help_flash_on(&mut self) -> HostResult<u8> {
+        Ok(self.help_flash)
+    }
+    fn set_help_flash_on(&mut self, on: u8) -> HostResult<()> {
+        self.help_flash = on;
+        self.note(format!("flash {on}"));
+        Ok(())
+    }
+    fn set_help_flash_start(&mut self, tick: i32) -> HostResult<()> {
+        self.note(format!("flash start {tick}"));
+        Ok(())
+    }
+    fn set_bsp_object_suppression(&mut self, on: u8) -> HostResult<()> {
+        self.note(format!("suppress bsp objects {on}"));
+        Ok(())
+    }
+    fn set_breakable_surfaces_enabled(&mut self, on: u8) -> HostResult<()> {
+        self.note(format!("breakable {on}"));
+        Ok(())
+    }
+    fn reset_breakable_surfaces(&mut self) -> HostResult<()> {
+        self.note("breakable reset");
+        Ok(())
+    }
+    fn player_control_byte_5(&mut self) -> HostResult<u8> {
+        Ok(self.control_byte_5)
     }
     fn set_bloom_threshold(&mut self, bits: u32) -> HostResult<()> {
         self.note(format!("bloom threshold {bits:#x}"));
@@ -1375,4 +1408,51 @@ fn switch_bsp_stores_a_request_and_cancels_the_current_one() {
     m.mode = 2;
     call(&mut m, 0x002a_9580, &[0]);
     assert_eq!(m.log, ["bsp switch 0 1"], "the notice is the campaign's");
+}
+
+#[test]
+fn the_near_clip_is_stored_only_with_camera_settings() {
+    let mut m = Mock::default();
+    call(&mut m, 0x002a_b3b0, &[2.5f32.to_bits()]);
+    assert!(m.log.is_empty(), "no settings, no store");
+    m.camera_settings = true;
+    call(&mut m, 0x002a_b3b0, &[2.5f32.to_bits()]);
+    assert_eq!(m.log, ["near clip 2.5"]);
+}
+
+#[test]
+fn the_help_flash_stamps_its_start_when_it_turns_on_or_restarts_running() {
+    let mut m = Mock { time: 77, ..Mock::default() };
+    call(&mut m, 0x002a_a770, &[]);
+    assert!(m.log.is_empty(), "a restart of a flash that is off does nothing");
+    call(&mut m, 0x002a_a700, &[1]);
+    assert_eq!(m.log, ["flash start 77", "flash 1"], "off to on stamps");
+    m.log.clear();
+    m.time = 90;
+    call(&mut m, 0x002a_a700, &[1]);
+    assert_eq!(m.log, ["flash 1"], "on to on keeps its start");
+    call(&mut m, 0x002a_a770, &[]);
+    assert_eq!(m.log, ["flash 1", "flash start 90"]);
+    call(&mut m, 0x002a_a700, &[0x100]);
+    assert_eq!(m.help_flash, 0, "the byte, not the word");
+}
+
+#[test]
+fn the_spawn_suppression_and_breakable_surface_bytes_are_stored() {
+    let mut m = Mock::default();
+    call(&mut m, 0x002a_9910, &[0x0101]);
+    call(&mut m, 0x002a_2c70, &[0]);
+    call(&mut m, 0x002a_2cb0, &[]);
+    assert_eq!(m.log, ["suppress bsp objects 1", "breakable 0", "breakable reset"]);
+}
+
+#[test]
+fn game_safe_to_speak_needs_no_projectile_and_a_clear_control_byte() {
+    let mut m = Mock::default();
+    assert_eq!(call(&mut m, 0x002a_9bd0, &[]), 1);
+    m.control_byte_5 = 1;
+    assert_eq!(call(&mut m, 0x002a_9bd0, &[]), 0, "the control byte holds it back");
+    m.control_byte_5 = 0;
+    m.projectiles = vec![0xe000_0004];
+    assert_eq!(call(&mut m, 0x002a_9bd0, &[]), 0, "a projectile in flight");
 }

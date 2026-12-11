@@ -1,0 +1,42 @@
+# damage_response: Halo 3 (Xbox 360) tag layout, big-endian. Offsets are bytes into the element.
+# Names and layout from Assembly's retail Halo 3 plugin, not yet proven on retail data (the round trip is the disc test in `tag_tests`);
+# made by scripts/h3-plugin-to-def.py. Bytes no field names are raw spans.
+# The two flash colours are the plugin's colorf with alpha (four floats), read as vector4.
+group drdf 0xc damage_response
+  0x0 block classes 0xc0
+    0x0 enum16 type 0=shielded 1=unshielded 2=all
+    0x2 flags16 flags 0=ignore_on_no_damage
+    0x4 enum16 screen_flash_type 0=add 1=multiply 2=alpha_blend 3=double_multiply 4=max 5=multiply_add 6=inv_alpha_blend
+    0x6 enum16 priority 0=low 1=medium 2=high
+    0x8 f32 duration
+    0xc enum16 fade_function 0=linear 1=late 2=very_late 3=early 4=very_early 5=cosine 6=zero 7=one
+    0x10 f32 maximum_intensity
+    0x14 vector4 flash_color
+    0x24 f32 motion_blur_duration
+    0x28 enum16 motion_blur_priority 0=low 1=medium 2=high
+    0x2a enum16 motion_blur_fade_function 0=linear 1=late 2=very_late 3=early 4=very_early 5=cosine 6=zero 7=one
+    0x2c f32 motion_blur_effect_scale
+    0x30 f32 motion_blur_cap_scale
+    0x34 f32 motion_blur_center_falloff_scale
+    0x38 f32 directional_flash_duration
+    0x3c enum16 directional_flash_fade_function 0=linear 1=late 2=very_late 3=early 4=very_early 5=cosine 6=zero 7=one
+    0x40 f32 size
+    0x44 f32 inner_scale
+    0x48 f32 outer_scale
+    0x4c vector4 directional_flash_flash_color
+    0x5c f32 low_frequency_vibration_duration
+    0x60 dataref low_frequency_vibration_function
+    0x74 f32 high_frequency_vibration_duration
+    0x78 dataref high_frequency_vibration_function
+    0x8c f32 camera_impulse_duration
+    0x90 enum16 camera_impulse_fade_function 0=linear 1=late 2=very_late 3=early 4=very_early 5=cosine 6=zero 7=one
+    0x94 degree rotation
+    0x98 f32 pushback
+    0x9c rangef jitter
+    0xa4 f32 shake_duration
+    0xa8 enum16 falloff_function 0=linear 1=late 2=very_late 3=early 4=very_early 5=cosine 6=zero 7=one
+    0xac f32 random_translation
+    0xb0 degree random_rotation
+    0xb4 enum16 wobble_function 0=one 1=zero 2=cosine 3=cosine_variable_period 4=diagonal_wave 5=diagonal_wave_variable_period 6=slide 7=slide_variable_period 8=noise 9=jitter 10=wander 11=spark
+    0xb8 f32 wobble_function_period
+    0xbc f32 wobble_weight

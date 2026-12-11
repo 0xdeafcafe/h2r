@@ -114,15 +114,17 @@ struct Apply {
     sky_floor: vec4f,              // rgb the night's floor; w 1 when the tint is drawn
     sky_sun: vec4f,                // xyz towards the sun; w the repaint's share
     sky_disc: vec4f,               // rgb the sun's disc at its core; w its radius, radians
-    // The 3D sky's bodies (sky_bodies::rows): [0] rgb the sun's light on
-    // them (above the air), w the count; [1] rgb the sun's light through the
-    // air at the eye; then nine a body: centre+radius, axis+half-width (0 a sphere), colour+flags (1 a
-    // ring, 2 painted), a sphere's paint right (now)+its authored distance
-    // (the ring's: its painted part's centre+radius), its paint up
-    // (now)+its map's reach (the ring's: its painted part's
-    // axis+half-width), the sun its paint was painted under (turned with
-    // it)+where its map starts, its part's tint, a sphere's painted part's
-    // right+gnomonic half-extent and up. Megametres about the eye, to scale.
+    // The 3D sky's bodies (sky_bodies::rows): [0] w the count (x the noon
+    // residual, 1 at the authored hour and 0 two hours off); [1] w 1 when the
+    // bodies cut the sun (rgb the sun's light through the air at the eye);
+    // then nine a body: centre+radius, axis+half-width (0 a sphere), flags (1
+    // a ring, 2 painted, 4 the sky's tint comes after the bodies, so they
+    // draw divided by it, 8 a ring with a band, 16 a moon with a painted
+    // phase), a sphere's paint right now+its scale against its part's, its
+    // paint up now, the sun its paint was painted under (turned with
+    // it)+the part's first triangle, its part's tint, the part's right (a
+    // ring's: its centre's direction)+its triangle count, the part's up (a
+    // ring's: its axis)+its reach. Megametres about the eye, to scale.
     bodies: array<vec4f, 29>,
 }
 
@@ -146,16 +148,24 @@ struct Apply {
 @group(0) @binding(18) var<storage, read_write> tile_far_out: array<f32>;
 // The 3D sky's bodies' paint (sky_paint.rs, volumes_gpu.rs Paint): every
 // worn part's triangles, four vec4f each (the corners in xyz, their base
-// map coordinates in the first three's w and the fourth's xyz), each
-// part's map from a place on its body to the triangle there (the global
-// triangle plus one, 0 none), and body i's part's picture at 22 + i,
-// sampled as the part's own picture stage samples it.
+// map coordinates in the first three's w and the fourth's xyz), and body
+// i's part's picture at 22 + i, sampled as the part's own picture stage
+// samples it.
 @group(0) @binding(19) var<storage, read> paint_tris: array<vec4f>;
 @group(0) @binding(20) var paint_smp: sampler;
-@group(0) @binding(21) var<storage, read> paint_maps: array<u32>;
 @group(0) @binding(22) var paint_pic0: texture_2d<f32>;
 @group(0) @binding(23) var paint_pic1: texture_2d<f32>;
 @group(0) @binding(24) var paint_pic2: texture_2d<f32>;
+// The ring's band (sky_ring.rs): its part's art unrolled into a strip
+// (u = arc, v = across), the tile cut from the strip's solid run, and per
+// half degree round the arch (phi 0..2 pi) the band's width in half-widths
+// and the strip's weight over the tile.
+@group(0) @binding(25) var ring_strip: texture_2d<f32>;
+@group(0) @binding(26) var ring_tile: texture_2d<f32>;
+@group(0) @binding(27) var<storage, read> ring_table: array<vec4f>;
+// The albedo of a moon painted with a phase (sky_phase.rs), in the picture's
+// own coordinates.
+@group(0) @binding(28) var paint_alb: texture_2d<f32>;
 
 // The local lights' shadows (shaders::psh::LOCAL_SHADOW_WGSL) and the
 // lamps' window (live_bounce::attached::WINDOW_WGSL) are appended by
@@ -748,7 +758,8 @@ fn body_row(i: u32, k: u32) -> vec4f {
     return apply.bodies[2u + 9u * i + k];
 }
 
-// Body i's flags (sky_bodies::rows): 1 a ring, 2 painted.
+// Body i's flags (sky_bodies::rows): 1 a ring, 2 painted, 4 the sky's tint
+// is laid after the bodies (a sky cut into runs), so they take its inverse.
 fn body_flags(i: u32) -> u32 {
     return u32(body_row(i, 2u).w + 0.5);
 }
@@ -769,142 +780,179 @@ fn body_normal(i: u32, x: vec3f, d: vec3f) -> vec3f {
     return normalize(q);
 }
 
-// Body i's cosine to the sun towards s at x (normal n), 0 in another
-// body's shadow or, for the ring's band, its own.
-fn body_lit(i: u32, x: vec3f, n: vec3f, s: vec3f) -> f32 {
-    let lambert = max(dot(n, s), 0.0);
-    let skip = select(i, 99u, body_ring(i));
-    let r = body_row(i, 0u).w;
-    if lambert > 0.0 && body_first(x + n * (1e-3 * r), s, skip).x >= 0.0 {
-        return 0.0;
+// The light on bodies (sky_bodies::light_at, `soft_lit`, `sun_through`).
+// The terminator is soft: a body's share of the sun is 0 at cosine -0.1 and
+// 1 from 0.25. The sun is reddened near it, a constant stand-in for the
+// atmosphere's T_sun (slice 4's LUT).
+const SOFT_LOW: f32 = -0.1;
+const SOFT_SPAN: f32 = 0.35;
+const SHINE_FLOOR: f32 = 0.03;
+const SHINE_PLANET: f32 = 1.8;
+const L_MIN: f32 = 0.15;
+
+fn soft_lit(ndl: f32) -> f32 {
+    let t = clamp((ndl - SOFT_LOW) / SOFT_SPAN, 0.0, 1.0);
+    return t * t * (3.0 - 2.0 * t);
+}
+
+fn sun_through(ndl: f32) -> vec3f {
+    return mix(vec3f(1.0, 0.6, 0.35), vec3f(1.0), smoothstep(0.0, 0.45, ndl));
+}
+
+// The planet: the largest sphere, 99 with none.
+fn planet_index() -> u32 {
+    var best = 99u;
+    var radius = 0.0;
+    for (var j = 0u; j < body_count(); j++) {
+        let r = body_row(j, 0u).w;
+        if !body_ring(j) && r > radius {
+            radius = r;
+            best = j;
+        }
     }
-    return lambert;
+    return best;
 }
 
-// sky_paint::RING_MARGIN, SPHERE_MAP and RING_MAP: the ring's paint
-// reaches this many half-widths from the band's middle, so the painted
-// soft sides past the band draw too (a sphere's reach is its own, row 4's
-// w: sky_paint::Part::margin); the maps' sizes.
-const PAINT_RING_MARGIN: f32 = 1.25;
-const PAINT_SPHERE_MAP: u32 = 256u;
-const PAINT_RING_MAP: vec2u = vec2u(2048u, 32u);
+// The light on body i at x (normal n) with the sun towards s: the sun's
+// colour times its soft share (0 in another body's shadow: the planet's on
+// the ring, the ring's band on the planet, the near floor's on the far arch;
+// the ring's band may shade itself, a sphere never does), plus the floor and
+// the planet's shine on the ring and the moon (the planet's lit share seen
+// from x, by the cosine of its face to the planet).
+fn body_light(i: u32, x: vec3f, n: vec3f, s: vec3f) -> vec3f {
+    let ndl = dot(n, s);
+    var sun = vec3f(0.0);
+    if ndl > SOFT_LOW {
+        let skip = select(i, 99u, body_ring(i));
+        let r = body_row(i, 0u).w;
+        if body_first(x + n * (1e-3 * r), s, skip).x < 0.0 {
+            sun = sun_through(ndl) * soft_lit(ndl);
+        }
+    }
+    var shine = SHINE_FLOOR;
+    let p = planet_index();
+    if p != 99u && p != i {
+        let cp = body_row(p, 0u);
+        let v = cp.xyz - x;
+        let dist = max(length(v), 1e-3);
+        let phase = 0.5 * (1.0 + dot(s, normalize(x - cp.xyz)));
+        let facing = max(dot(n, v / dist), 0.0);
+        shine += SHINE_PLANET * (cp.w / dist) * (cp.w / dist) * phase * facing;
+    }
+    return sun + vec3f(shine);
+}
 
-// Where a ray from the eye meets a painted body's paint.
-struct PaintPlace {
+// Where a ray from the eye meets body i's surface in closed form: the
+// ring at the cylinder's far root (the eye stands on it), a sphere at its
+// near side or, past the limb, at the closest approach (n then the offset
+// from the centre in radii). The light and the order of the bodies use it;
+// the picture is read from the part's own triangles (paint_layer).
+struct Surface {
     ok: bool,
-    // The distance, the point and the body's normal there (past a
-    // sphere's limb, the closest approach's offset in radii).
     t: f32,
-    x: vec3f,
     n: vec3f,
-    // On the body itself (not past the limb or the band's side).
-    on: bool,
-    // Its map coordinate (sky_paint::Frame::uv).
-    map: vec2f,
 }
 
-// Where unit d meets painted body i's paint: the ring at the cylinder's
-// far root (the eye stands on it), its map coordinate its place round and
-// across; a sphere at its near side, or past the limb at the closest
-// approach out to its map's reach (row 4's w, its card's farthest corner),
-// its map coordinate the gnomonic point of its authored view
-// (sky_paint::sphere_uv).
-fn paint_place(i: u32, d: vec3f) -> PaintPlace {
-    var p: PaintPlace;
-    p.ok = false;
+fn body_surface(i: u32, d: vec3f) -> Surface {
+    var s: Surface;
+    s.ok = false;
     let cr = body_row(i, 0u);
-    let ah = body_row(i, 1u);
     if body_ring(i) {
-        let a = ah.xyz;
+        let a = body_row(i, 1u).xyz;
         let dp = d - a * dot(d, a);
         let dd = dot(dp, dp);
         if dd < 1e-9 {
-            return p;
+            return s;
         }
         let t = 2.0 * dot(dp, cr.xyz) / dd;
         if t <= 0.0 {
-            return p;
+            return s;
         }
-        let x = d * t;
-        let q = x - cr.xyz;
-        let across = dot(q, a) / max(ah.w, 1e-9);
-        if abs(across) > PAINT_RING_MARGIN {
-            return p;
-        }
-        let e1 = normalize(cr.xyz);
-        let e2 = cross(a, e1);
-        let theta = atan2(dot(q, e2), dot(q, e1));
-        p.map = vec2f(theta / (2.0 * PI) + 0.5, 0.5 + 0.5 * across / PAINT_RING_MARGIN);
-        p.t = t;
-        p.x = x;
-        p.n = body_normal(i, x, d);
-        p.on = abs(across) < 1.0;
-        p.ok = true;
-        return p;
+        s.t = t;
+        s.n = body_normal(i, d * t, d);
+        s.ok = true;
+        return s;
     }
-    let c = cr.xyz;
-    let r = cr.w;
-    let tc = dot(d, c);
+    let tc = dot(d, cr.xyz);
     if tc <= 0.0 {
-        return p;
+        return s;
     }
-    let s = (d * tc - c) / r;
-    let s2 = dot(s, s);
-    let reach = body_row(i, 4u).w;
-    if s2 > reach * reach {
-        return p;
+    let q = (d * tc - cr.xyz) / cr.w;
+    let q2 = dot(q, q);
+    s.t = tc;
+    s.n = q;
+    if q2 < 1.0 {
+        s.t = tc - cr.w * sqrt(1.0 - q2);
+        s.n = (d * s.t - cr.xyz) / cr.w;
     }
-    var n = s;
-    var t = tc;
-    if s2 < 1.0 {
-        t = tc - r * sqrt(1.0 - s2);
-        n = (d * t - c) / r;
+    s.ok = true;
+    return s;
+}
+
+// The ray the part was painted along that lands where unit d is seen on
+// body i (sky_paint::authored_ray): the part's triangles are the sky
+// model's, about the eye, and always face it. A ring turns by the rotation
+// from the painted ring's frame (rows 7 and 8: its centre's direction and
+// axis) to its own (rows 0 and 1). A sphere's card is carried on its
+// gnomonic plane: d's point on the plane of its right and up now (rows 3
+// and 4, the scale k in row 3's w), taken to the part's own right and up
+// (rows 7 and 8) over k, so a moved, resized or orbiting body carries the
+// card with it. w is -1 for none (behind a sphere's plane).
+fn paint_ray(i: u32, d: vec3f) -> vec4f {
+    let pa = body_row(i, 7u).xyz;
+    let pb = body_row(i, 8u).xyz;
+    if body_ring(i) {
+        let e1 = normalize(body_row(i, 0u).xyz);
+        let a = body_row(i, 1u).xyz;
+        let e2 = cross(a, e1);
+        let p2 = cross(pb, pa);
+        return vec4f(normalize(pa * dot(d, e1) + pb * dot(d, a) + p2 * dot(d, e2)), 1.0);
     }
     let u = body_row(i, 3u);
-    let v = body_row(i, 4u);
-    let dist = u.w;
-    let z = dist + r * dot(n, cross(u.xyz, v.xyz));
-    let extent = r / sqrt(max(dist * dist - r * r, 1e-12)) * reach;
-    p.map = vec2f(0.5) + 0.5 * vec2f(r * dot(n, u.xyz), r * dot(n, v.xyz)) / (z * extent);
-    if any(p.map < vec2f(0.0)) || any(p.map >= vec2f(1.0)) {
-        return p;
+    let v = body_row(i, 4u).xyz;
+    let z = dot(d, cross(u.xyz, v));
+    if z <= 1e-4 {
+        return vec4f(0.0, 0.0, 0.0, -1.0);
     }
-    p.t = t;
-    p.x = d * t;
-    p.n = n;
-    p.on = s2 < 1.0;
-    p.ok = true;
-    return p;
+    let g = vec2f(dot(d, u.xyz), dot(d, v)) / (z * u.w);
+    return vec4f(normalize(cross(pa, pb) + pa * g.x + pb * g.y), 1.0);
 }
 
-// The ray from the eye the original sky drew body i's map coordinate
-// `map` along: on the painted ring at that place round and across (rows 3
-// and 4 its part's; sky_paint::ring_direction), or the painted part's
-// gnomonic point (rows 7 and 8; sky_paint::Frame::direction).
-fn paint_seen(i: u32, map: vec2f) -> vec3f {
+// Whether painted ray r is within the part's reach (sky_paint::in_reach),
+// so most of the sky skips its triangles: a ring's within row 8's w
+// (its band's half-width times the part's farthest triangle, over its
+// radius) either side of the painted ring's middle; a sphere's within row
+// 8's w of its centre on the gnomonic plane (the card's farthest corner).
+fn paint_reach(i: u32, r: vec3f) -> bool {
+    let pa = body_row(i, 7u).xyz;
+    let pb = body_row(i, 8u);
     if body_ring(i) {
-        let pc = body_row(i, 3u);
-        let pa = body_row(i, 4u);
-        let p1 = normalize(pc.xyz);
-        let p2 = cross(pa.xyz, p1);
-        let theta = (map.x - 0.5) * 2.0 * PI;
-        let across = (map.y * 2.0 - 1.0) * PAINT_RING_MARGIN;
-        return normalize(pc.xyz + (p1 * cos(theta) + p2 * sin(theta)) * pc.w + pa.xyz * (across * pa.w));
+        let dp = r - pb.xyz * dot(r, pb.xyz);
+        let dd = dot(dp, dp);
+        if dd < 1e-9 {
+            return false;
+        }
+        let t = 2.0 * dot(dp, pa) / dd;
+        if t <= 0.0 {
+            return false;
+        }
+        return abs(dot(r * t - pa, pb.xyz)) <= pb.w;
     }
-    let pu = body_row(i, 7u);
-    let pv = body_row(i, 8u);
-    let g = map * 2.0 - 1.0;
-    return normalize(cross(pu.xyz, pv.xyz) + (pu.xyz * g.x + pv.xyz * g.y) * pu.w);
+    let z = dot(r, cross(pa, pb.xyz));
+    if z <= 1e-4 {
+        return false;
+    }
+    return length(vec2f(dot(r, pa), dot(r, pb.xyz))) / z <= pb.w;
 }
 
-// Where the parts' triangle k's plane meets ray `seen` from the eye: the
+// Where the parts' triangle k's plane meets ray r from the eye: the
 // weights of its second and third corners (xy), z 1 inside the triangle
 // and -1 not (sky_paint::through).
-fn paint_bary(k: u32, seen: vec3f) -> vec3f {
+fn paint_weights(k: u32, r: vec3f) -> vec3f {
     let a = paint_tris[4u * k].xyz;
     let e1 = paint_tris[4u * k + 1u].xyz - a;
     let e2 = paint_tris[4u * k + 2u].xyz - a;
-    let pv = cross(seen, e2);
+    let pv = cross(r, e2);
     let det = dot(e1, pv);
     if abs(det) < 1e-12 {
         return vec3f(0.0, 0.0, -1.0);
@@ -912,7 +960,7 @@ fn paint_bary(k: u32, seen: vec3f) -> vec3f {
     let sv = -a;
     let u = dot(sv, pv) / det;
     let qv = cross(sv, e1);
-    let v = dot(seen, qv) / det;
+    let v = dot(r, qv) / det;
     let t = dot(e2, qv) / det;
     let eps = 1e-4;
     let inside = u >= -eps && v >= -eps && u + v <= 1.0 + eps && t > 0.0;
@@ -926,35 +974,6 @@ fn paint_st(k: u32, b: vec2f) -> vec2f {
     let r2 = paint_tris[4u * k + 2u];
     let r3 = paint_tris[4u * k + 3u];
     return vec2f(r0.w, r1.w) * (1.0 - b.x - b.y) + vec2f(r2.w, r3.x) * b.x + r3.yz * b.y;
-}
-
-// The triangle of body i's part that ray `seen` passes through, found by
-// the map at `map` and its four neighbours: (triangle, weights), or w -1
-// for none (the original sky drew nothing there).
-fn paint_triangle(i: u32, map: vec2f, seen: vec3f) -> vec4f {
-    let ring = body_ring(i);
-    let size = select(vec2u(PAINT_SPHERE_MAP), PAINT_RING_MAP, ring);
-    let base = u32(body_row(i, 5u).w + 0.5);
-    let xy = vec2i(floor(map * vec2f(size)));
-    var near = array<vec2i, 5>(vec2i(0, 0), vec2i(1, 0), vec2i(-1, 0), vec2i(0, 1), vec2i(0, -1));
-    for (var j = 0u; j < 5u; j++) {
-        var at = xy + near[j];
-        if ring {
-            at.x = ((at.x % i32(size.x)) + i32(size.x)) % i32(size.x);
-        }
-        if any(at < vec2i(0)) || any(at >= vec2i(size)) {
-            continue;
-        }
-        let tri = paint_maps[base + u32(at.y) * size.x + u32(at.x)];
-        if tri == 0u {
-            continue;
-        }
-        let b = paint_bary(tri - 1u, seen);
-        if b.z > 0.0 {
-            return vec4f(f32(tri - 1u), b.x, b.y, 1.0);
-        }
-    }
-    return vec4f(0.0, 0.0, 0.0, -1.0);
 }
 
 // Body i's part's picture at st, its footprint (dx, dy) as the
@@ -973,47 +992,6 @@ fn paint_sample(i: u32, st: vec2f, dx: vec2f, dy: vec2f) -> vec4f {
     }
 }
 
-// Body i's part's art where the original sky drew map coordinate `map`
-// (the next pixels' at map_x and map_y, for the footprint): the part's
-// own picture at that ray's base map coordinate on the part's own
-// triangle, through its combiner's tint (sky_paint::Part::read); straight
-// rgba, 0 where nothing was drawn.
-fn paint_read(i: u32, map: vec2f, map_x: vec2f, map_y: vec2f) -> vec4f {
-    let found = paint_triangle(i, map, paint_seen(i, map));
-    if found.w < 0.0 {
-        return vec4f(0.0);
-    }
-    let k = u32(found.x + 0.5);
-    let st = paint_st(k, found.yz);
-    let st_x = paint_st(k, paint_bary(k, paint_seen(i, map_x)).xy);
-    let st_y = paint_st(k, paint_bary(k, paint_seen(i, map_y)).xy);
-    return clamp(paint_sample(i, st, st_x - st, st_y - st) * body_row(i, 6u), vec4f(0.0), vec4f(1.0));
-}
-
-// Where a ring reads its art round its map at u, its solid run `run`
-// (row 7; sky_paint::ring_around): u within the run, elsewhere the run
-// repeated round the ring, mirrored at each end.
-fn paint_around(u: f32, run: vec2f) -> f32 {
-    if u >= run.x && u <= run.y {
-        return u;
-    }
-    let l = max(run.y - run.x, 1e-6);
-    let w = (u - run.x) / l;
-    return run.x + l * (1.0 - abs(2.0 * fract(w * 0.5) - 1.0));
-}
-
-// Where a sphere turned off its authored view reads its solid art under
-// map coordinate `map`, its solid radius `solid` (row 8) on a map reaching
-// `reach` radii (row 4; sky_paint::sphere_fill).
-fn paint_fill(map: vec2f, solid: f32, reach: f32) -> vec2f {
-    return vec2f(0.5) + (map - 0.5) * (solid * reach / 0.5);
-}
-
-// `top` (straight) over `under` (straight), premultiplied.
-fn paint_over(top: vec4f, under: vec4f) -> vec4f {
-    return vec4f(top.rgb * top.a + (1.0 - top.a) * under.rgb * under.a, top.a + (1.0 - top.a) * under.a);
-}
-
 // One body along a pixel's ray: its distance (-1 none) and what it draws
 // there, premultiplied.
 struct BodyLayer {
@@ -1021,64 +999,181 @@ struct BodyLayer {
     colour: vec4f,
 }
 
+// The retail triangles of body i's part along d (d_x and d_y the next
+// pixels' rays across and down): its own triangles, in the order the sky
+// drew them, each with its own texture coordinates, picture, combiner tint
+// (sky_paint::Look: t3 = picture * tint; colour t3.rgb * t3.a, cover t3.a)
+// and blend (one, one minus source alpha), so the part draws exactly as the
+// retail sky drew it and ends where its triangles end. Premultiplied; 0
+// outside the part's reach.
+fn paint_art(i: u32, d: vec3f, d_x: vec3f, d_y: vec3f, albedo: bool) -> vec4f {
+    let ray = paint_ray(i, d);
+    if ray.w < 0.0 || !paint_reach(i, ray.xyz) {
+        return vec4f(0.0);
+    }
+    let ray_x = paint_ray(i, d_x);
+    let ray_y = paint_ray(i, d_y);
+    let first = u32(body_row(i, 5u).w + 0.5);
+    let count = u32(body_row(i, 7u).w + 0.5);
+    let tint = body_row(i, 6u);
+    var art = vec4f(0.0);
+    for (var j = 0u; j < count; j++) {
+        let k = first + j;
+        let w = paint_weights(k, ray.xyz);
+        if w.z < 0.0 {
+            continue;
+        }
+        let st = paint_st(k, w.xy);
+        var st_x = st;
+        var st_y = st;
+        if ray_x.w > 0.0 {
+            st_x = paint_st(k, paint_weights(k, ray_x.xyz).xy);
+        }
+        if ray_y.w > 0.0 {
+            st_y = paint_st(k, paint_weights(k, ray_y.xyz).xy);
+        }
+        var picture = vec4f(0.0);
+        if albedo {
+            picture = textureSampleGrad(paint_alb, paint_smp, st, st_x - st, st_y - st);
+        } else {
+            picture = paint_sample(i, st, st_x - st, st_y - st);
+        }
+        let t3 = clamp(picture * tint, vec4f(0.0), vec4f(1.0));
+        art = vec4f(t3.rgb * t3.a, t3.a) + (1.0 - t3.a) * art;
+    }
+    return art;
+}
+
+const TAU: f32 = 6.28318531;
+
+// Ring i's band coordinates of point x from the eye (sky_ring::coords): phi,
+// the angle about the axis from the eye, 0..2 pi (pi overhead), and z, the
+// distance across along the axis.
+fn ring_coords(i: u32, x: vec3f) -> vec2f {
+    let cr = body_row(i, 0u);
+    let a = body_row(i, 1u).xyz;
+    let p0 = -normalize(cr.xyz);
+    let p1 = cross(a, p0);
+    let q = x - cr.xyz;
+    var phi = atan2(dot(q, p1), dot(q, p0));
+    if phi < 0.0 {
+        phi += TAU;
+    }
+    return vec2f(phi, dot(q, a));
+}
+
+// The band's width ratio (x) and strip weight (y) at phi, between bins.
+fn ring_row(phi: f32) -> vec2f {
+    let f = phi / TAU * 720.0 - 0.5;
+    let b = floor(f);
+    let i0 = u32(i32(b) + 720) % 720u;
+    let i1 = u32(i32(b) + 721) % 720u;
+    return mix(ring_table[i0].xy, ring_table[i1].xy, f - b);
+}
+
+// The large slow mask that mixes the tile's two offsets (sky_ring::slow_mask).
+fn ring_mask(phi: f32, period: f32) -> f32 {
+    let x = phi / max(period, 1e-6);
+    let m = 0.5 + 0.25 * sin(TAU * x / 7.3 + 0.7) + 0.25 * sin(TAU * x / 12.1 + 2.1);
+    let t = clamp((m - 0.1) / 0.8, 0.0, 1.0);
+    return t * t * (3.0 - 2.0 * t);
+}
+
+// The band's own colour at (phi, v), v the distance across in half-widths of
+// the body: under the painted span the strip, handed over to the tile at its
+// ends (the strip's weight q), and everywhere else the tile laid at two
+// offsets mixed by the slow mask. The neighbouring pixels' (phi, v) give the
+// footprint.
+fn ring_art(i: u32, c: vec2f, c_x: vec2f, c_y: vec2f, hw: f32) -> vec3f {
+    let strip = body_row(i, 3u);
+    let rows = body_row(i, 4u).x;
+    let q = ring_row(c.x).y;
+    let y = c.y / hw / (2.0 * rows) + 0.5;
+    let y_x = c_x.y / hw / (2.0 * rows) + 0.5 - y;
+    let y_y = c_y.y / hw / (2.0 * rows) + 0.5 - y;
+    // The tile, at two offsets.
+    let tx = (c.x - strip.w) / strip.z;
+    let dx = (c_x.x - c.x) / strip.z;
+    let dy = (c_y.x - c.x) / strip.z;
+    let a = textureSampleGrad(ring_tile, paint_smp, vec2f(tx, y), vec2f(dx, y_x), vec2f(dy, y_y)).rgb;
+    let b = textureSampleGrad(ring_tile, paint_smp, vec2f(tx + 0.6618, y), vec2f(dx, y_x), vec2f(dy, y_y)).rgb;
+    var colour = mix(a, b, ring_mask(c.x, strip.z));
+    if q > 0.0 {
+        let sx = (c.x - strip.x) / strip.y;
+        let s = textureSampleGrad(ring_strip, paint_smp, vec2f(sx, y), vec2f((c_x.x - c.x) / strip.y, y_x), vec2f((c_y.x - c.x) / strip.y, y_y)).rgb;
+        colour = mix(colour, s, q);
+    }
+    return colour;
+}
+
 // Painted body i along d (d_x and d_y the next pixels' rays across and
-// down): its part's art where the original sky drew each place, through
-// the part's own combiner and blend (sky_paint::Look: t3 = picture *
-// tint; colour t3.rgb * t3.a, cover t3.a), and art all over where it
-// never painted (sky_paint::worn_at): a ring's band over its solid run
-// repeated round the ring; a sphere's back the disc mirrored through the
-// limb (the authored view's gnomonic point), and, turned off its authored
-// view, the solid disc under its face. Lit by the live sun against the
-// sun it was painted under: (lit now + K) / (lit then + K), held to
-// 0.2..1.5, so at the authored hour it is exactly as painted. Into the
+// down), premultiplied, at the part's own pixels as the retail sky drew
+// them (paint_art). A ring is a band all round the arch beneath them,
+// opaque, holding the same art unrolled (ring_art), so a painted end that
+// fades hands over to identical art; its edges are the law's width blended
+// into the art's (sky_ring::ratio_at), smooth to a pixel. Lit by the live
+// sun (body_light) against the sun it was painted under, with the noon
+// residual so that at the authored hour it is exactly as painted. Into the
 // horizon's haze.
 fn paint_layer(i: u32, d: vec3f, d_x: vec3f, d_y: vec3f) -> BodyLayer {
     var out = BodyLayer(-1.0, vec4f(0.0));
-    let p = paint_place(i, d);
-    if !p.ok {
+    var art = paint_art(i, d, d_x, d_y, false);
+    let s = body_surface(i, d);
+    if !s.ok {
         return out;
     }
-    let px = paint_place(i, d_x);
-    let py = paint_place(i, d_y);
-    let map_x = select(p.map, px.map, px.ok);
-    let map_y = select(p.map, py.map, py.ok);
-    let exact = paint_read(i, p.map, map_x, map_y);
-    var under = vec4f(0.0);
-    if body_ring(i) {
-        let run = body_row(i, 7u).xy;
-        if p.map.x < run.x || p.map.x > run.y {
-            under = paint_read(
-                i,
-                vec2f(paint_around(p.map.x, run), p.map.y),
-                vec2f(paint_around(map_x.x, run), map_x.y),
-                vec2f(paint_around(map_y.x, run), map_y.y),
-            );
+    if body_ring(i) && (body_flags(i) & 8u) != 0u {
+        let hw = body_row(i, 1u).w;
+        let x = d * s.t;
+        let c = ring_coords(i, x);
+        let sx = body_surface(i, d_x);
+        let sy = body_surface(i, d_y);
+        var c_x = c;
+        var c_y = c;
+        if sx.ok {
+            c_x = ring_coords(i, d_x * sx.t);
         }
-    } else if p.on {
-        // How far the body has turned off the view it was painted from:
-        // its paint's centre now against the way to it.
-        let u = body_row(i, 3u).xyz;
-        let v = body_row(i, 4u).xyz;
-        let off = 1.0 - dot(normalize(body_row(i, 0u).xyz), cross(u, v));
-        let turned = smoothstep(1e-4, 1e-3, off);
-        if turned > 0.0 {
-            let solid = body_row(i, 8u).w;
-            let reach = body_row(i, 4u).w;
-            under = paint_read(i, paint_fill(p.map, solid, reach), paint_fill(map_x, solid, reach), paint_fill(map_y, solid, reach));
-            under.a *= turned;
+        if sy.ok {
+            c_y = ring_coords(i, d_y * sy.t);
+        }
+        let half = ring_row(c.x).x * hw;
+        let foot = max(abs(c_x.y - c.y), abs(c_y.y - c.y));
+        let cover = clamp((half - abs(c.y)) / max(foot, 1e-6) * 0.5 + 0.5, 0.0, 1.0);
+        if cover > 0.0 {
+            let band = ring_art(i, c, c_x, c_y, hw);
+            art = vec4f(art.rgb + (1.0 - art.a) * cover * band, art.a + (1.0 - art.a) * cover);
         }
     }
-    let art = paint_over(exact, under);
-    if art.a <= 0.0 {
+    // A moon painted with a phase: its albedo, whole, lit live.
+    var albedo = vec4f(0.0);
+    let phased = (body_flags(i) & 16u) != 0u;
+    if phased {
+        albedo = paint_art(i, d, d_x, d_y, true);
+    }
+    if art.a <= 0.0 && albedo.a <= 0.0 {
         return out;
     }
-    let n = normalize(p.n);
-    let now = body_lit(i, p.x, n, apply.sky_sun.xyz);
-    let then = body_lit(i, p.x, n, body_row(i, 5u).xyz);
-    let f = clamp((now + 0.25) / (then + 0.25), 0.2, 1.5);
+    let x = d * s.t;
+    let n = normalize(s.n);
+    // The model against the paint: out = model(now) + w (paint - model(authored)),
+    // w the noon residual (1 at the authored hour, 0 two hours off), the paint
+    // taken as the albedo lit by the sun it was painted under; exactly the
+    // paint at the authored hour (sky_bodies::gain).
+    let l_now = body_light(i, x, n, apply.sky_sun.xyz);
+    let l_then = body_light(i, x, n, body_row(i, 5u).xyz);
+    let w = apply.bodies[0].x;
+    var rgb = vec3f(0.0);
+    var alpha = art.a;
+    if phased {
+        rgb = albedo.rgb * l_now + w * (art.rgb - albedo.rgb * l_then);
+        alpha = albedo.a + w * (art.a - albedo.a);
+    } else {
+        let denom = max(l_then, vec3f(L_MIN));
+        rgb = art.rgb * (l_now / denom + w * (vec3f(1.0) - l_then / denom));
+    }
     let haze = smoothstep(-0.002, 0.04, d.z);
-    out.t = p.t;
-    out.colour = vec4f(art.rgb * f * haze, art.a * haze);
+    out.t = s.t;
+    out.colour = vec4f(max(rgb, vec3f(0.0)) * haze, alpha * haze);
     return out;
 }
 
@@ -1146,53 +1241,6 @@ fn body_first(o: vec3f, d: vec3f, skip: u32) -> vec2f {
     return best;
 }
 
-// A body with no paint (one added in Studio, or whose part had none: a
-// named gap) along d, met at t: lit n.l by the sun above the air, a ring's
-// floor with darker walls at its edges, a sphere with faint bands and a lit
-// limb; premultiplied.
-fn plain_layer(i: u32, d: vec3f, t: f32) -> vec4f {
-    let cr = body_row(i, 0u);
-    let ah = body_row(i, 1u);
-    let look = body_row(i, 2u);
-    let ring = body_ring(i);
-    let x = d * t;
-    let q = x - cr.xyz;
-    let to_sun = apply.sky_sun.xyz;
-    let n = body_normal(i, x, d);
-    let light = apply.bodies[0].rgb;
-    let eye_light = apply.bodies[1].rgb;
-    var albedo = look.rgb;
-    var rim = 0.0;
-    if ring {
-        // Across the band: the walls at its edges are darker; along it,
-        // land and sea vary.
-        let out_n = (q - ah.xyz * dot(q, ah.xyz)) / max(cr.w, 1e-6);
-        let across = abs(dot(q, ah.xyz)) / max(ah.w, 1e-6);
-        let along = atan2(dot(cross(ah.xyz, out_n), vec3f(0.0, 0.0, 1.0)), out_n.z);
-        let mottle = fract(sin(floor(along * 240.0) * 12.9898) * 43758.5453);
-        albedo = albedo * mix(0.45, 1.0, 1.0 - smoothstep(0.85, 0.98, across)) * (0.85 + 0.3 * mottle);
-    } else {
-        let lat = dot(n, ah.xyz);
-        albedo = albedo * (1.0 + 0.08 * sin(lat * 18.0));
-        rim = pow(1.0 - max(dot(n, -d), 0.0), 3.0);
-    }
-    let lambert = body_lit(i, x, n, to_sun);
-    // The sky in front: as bright as the sun through the air at the eye.
-    let day = clamp(dot(eye_light, vec3f(0.2126, 0.7152, 0.0722)), 0.0, 1.0);
-    let ambient = apply.sky_floor.rgb + eye_light * 0.03;
-    let lit = albedo * (light * lambert + ambient)
-        + light * rim * 0.35 * smoothstep(-0.3, 0.3, dot(n, to_sun));
-    // Into the horizon's haze; in a bright sky the air in front shows
-    // through a dark side.
-    // A ring's band is thousands of km off: its near foot (low in the sky)
-    // fades into the sky's colour over about 17 degrees of elevation, as
-    // distant air does, instead of standing crisp as a wall behind the
-    // cliffs. A sphere keeps the short fade at the horizon.
-    let haze = select(smoothstep(-0.002, 0.04, d.z), smoothstep(-0.002, 0.30, d.z), ring);
-    let cover = haze * mix(1.0, 0.55, day * (1.0 - lambert));
-    return vec4f(lit * haze, cover);
-}
-
 // The view's unit ray through the pixel at `frag`.
 fn sky_ray(frag: vec2f) -> vec3f {
     let ndc = vec2f(
@@ -1210,9 +1258,10 @@ fn sky_ray(frag: vec2f) -> vec3f {
 // painted edge and a see-through face show what is behind as the original
 // did, another's shadow darkens it (the ring's band across the planet, the
 // planet's round shadow on the arch, the near floor's on the far arch) and
-// the arch overhead lit at night brightens; a body with no paint as
-// plain_layer. The CPU mirrors are sky_bodies::seen and
-// sky_bodies::paint_light.
+// the arch overhead lit at night brightens. A body with no paint (a part
+// that did not load, or one added in Studio) draws nothing: the bodies come
+// only from the level's own sky model. The CPU mirrors are
+// sky_bodies::seen and sky_bodies::light_at.
 @fragment
 fn fs_sky_bodies(@builtin(position) frag: vec4f) -> @location(0) vec4f {
     let stored = textureLoad(scene_depth, vec2i(frag.xy), 0);
@@ -1228,11 +1277,6 @@ fn fs_sky_bodies(@builtin(position) frag: vec4f) -> @location(0) vec4f {
         var layer = BodyLayer(-1.0, vec4f(0.0));
         if (body_flags(i) & 2u) != 0u {
             layer = paint_layer(i, d, d_x, d_y);
-        } else {
-            let t = body_hit(i, vec3f(0.0), d);
-            if t > 0.0 {
-                layer = BodyLayer(t, plain_layer(i, d, t));
-            }
         }
         if layer.t > 0.0 {
             // Kept nearest first.
@@ -1248,6 +1292,11 @@ fn fs_sky_bodies(@builtin(position) frag: vec4f) -> @location(0) vec4f {
     var out = vec4f(0.0);
     for (var j = 0u; j < count; j++) {
         out += (1.0 - out.a) * layers[j].colour;
+    }
+    if (body_flags(0u) & 4u) != 0u {
+        // The tint comes after every run and body, as it came after the
+        // unsplit sky; the bodies were never under it.
+        out = vec4f(out.rgb / max(sky_tint(d), vec3f(1e-3)), out.a);
     }
     return out;
 }

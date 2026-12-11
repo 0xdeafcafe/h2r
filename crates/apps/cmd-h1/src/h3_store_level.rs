@@ -232,7 +232,10 @@ impl Rows {
     fn row(s: &Sandbox, role: &str) -> Result<TagKey, String> {
         match s.role_row(role) {
             Some(Row::Tag(p)) => Ok(p.key.clone()),
-            Some(Row::None) => Err(format!("role {role}: {} has none for it", s.file)),
+            Some(Row::None) => Err(format!(
+                "role {role}: {} has none for it (by design: the sandbox file lists none on purpose, with the reason beside the row)",
+                s.file
+            )),
             None => Err(format!("role {role}: {} has no row or alias for it", s.file)),
         }
     }

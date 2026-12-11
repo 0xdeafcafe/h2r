@@ -1199,11 +1199,32 @@ fn percentile<T: Copy>(sorted: &[T], p: f64) -> T {
     sorted[rank.clamp(1, sorted.len()) - 1]
 }
 
+/// Presented frames per second over a window of frames: those after the
+/// first over the time between the first frame's end and the last's. Each
+/// frame's own `total_ns` reaches back before the window, so summing them
+/// (`frames / sum of totals`) lets one long frame that ended inside the
+/// window (a 20 s load among 100 frames reads 4 fps) swamp the rate. With
+/// one frame there is no span, and its own length (`wall_ns`, the sum of
+/// the totals) gives the rate.
+fn window_fps(frames: &[&FrameSample], wall_ns: u64) -> f64 {
+    let first = frames.iter().map(|f| f.end_ns).min().unwrap_or(0);
+    let last = frames.iter().map(|f| f.end_ns).max().unwrap_or(0);
+    let span = last.saturating_sub(first);
+    if frames.len() < 2 || span == 0 {
+        return frames.len() as f64 * 1e9 / wall_ns.max(1) as f64;
+    }
+    (frames.len() - 1) as f64 * 1e9 / span as f64
+}
+
 /// A set of frames summarised.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Summary {
     pub frames: usize,
-    /// Frames per wall-clock second over the window.
+    /// Frames per wall-clock second over the window: the frames after the
+    /// first, over the time from the first frame's end to the last's
+    /// ([`window_fps`]). A one-off long frame (a map load, a pipeline or
+    /// texture upload) that ends inside the window counts as one frame, not
+    /// as its whole length; it shows in `max_ms`.
     pub fps: f64,
     pub p50_ms: f64,
     pub p99_ms: f64,
@@ -1236,7 +1257,7 @@ impl Summary {
         }
         Some(Summary {
             frames: frames.len(),
-            fps: n * 1e9 / wall.max(1) as f64,
+            fps: window_fps(&frames, wall),
             p50_ms: percentile(&totals, 50.0) as f64 / 1e6,
             p99_ms: percentile(&totals, 99.0) as f64 / 1e6,
             max_ms: *totals.last().unwrap() as f64 / 1e6,
@@ -1345,13 +1366,38 @@ mod tests {
         frames.push(frame(99, 2100, 120));
         let s = Summary::of(frames.iter()).unwrap();
         assert_eq!(s.frames, 100);
-        assert!((s.fps - 100.0 * 1000.0 / 2100.0).abs() < 1e-9, "{}", s.fps);
+        assert!((s.fps - 99.0 * 1000.0 / 2100.0).abs() < 1e-9, "{}", s.fps);
         assert_eq!(s.p50_ms, 20.0);
         assert_eq!(s.p99_ms, 20.0);
         assert_eq!(s.max_ms, 120.0);
         assert!((s.phase_ms[0] - 21.0).abs() < 1e-9);
         assert!(s.short_line().len() <= 96, "{}", s.short_line());
         assert!(Summary::of([].iter()).is_none());
+    }
+
+    /// A 20 s load frame ending inside a 5 s window of 30 fps frames: the
+    /// rate stays 30 (it read about 4 when summed over the frames' own
+    /// totals), and the hitch shows in `max_ms`.
+    #[test]
+    fn a_long_frame_ending_in_the_window_does_not_swamp_the_rate() {
+        let mut frames = vec![frame(0, 1000, 20_000)];
+        frames.extend((1..=150).map(|i| frame(i, 1000 + i * 1000 / 30, 1000 / 30)));
+        let s = Summary::of(frames.iter()).unwrap();
+        assert!((s.fps - 30.0).abs() < 0.5, "{}", s.fps);
+        assert_eq!(s.max_ms, 20_000.0);
+        assert_eq!(s.frames, 151);
+    }
+
+    /// A stall at the end of the window still lowers the rate, and one
+    /// frame alone reads as its own length.
+    #[test]
+    fn a_stall_at_the_end_and_a_lone_frame_read_as_slow() {
+        let mut frames: Vec<FrameSample> = (0..30).map(|i| frame(i, i * 33, 33)).collect();
+        frames.push(frame(30, 29 * 33 + 4000, 4000));
+        let s = Summary::of(frames.iter()).unwrap();
+        assert!(s.fps < 8.0, "{}", s.fps);
+        let one = [frame(0, 5000, 2000)];
+        assert!((Summary::of(one.iter()).unwrap().fps - 0.5).abs() < 1e-9);
     }
 
     #[test]

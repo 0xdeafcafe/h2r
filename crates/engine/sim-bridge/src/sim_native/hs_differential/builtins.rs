@@ -727,7 +727,7 @@ fn the_rust_builtin_bodies_match_their_lifted_evaluators(shard: usize) {
         assert!(
             ran.contains_key(&evaluate) || SOUND_CALLS.contains(&evaluate) || CAMPAIGN_UNCASED.contains(&evaluate)
                 || CALL_ONLY.contains(&evaluate) || CINEMATIC_CALL_ONLY.contains(&evaluate)
-                || HAND_CALL_ONLY.contains(&evaluate)
+                || HAND_CALL_ONLY.contains(&evaluate) || STORE_UNCASED.contains(&evaluate)
                 || sim_script::natives::guest_calls::SPECS.iter().any(|s| s.evaluate == evaluate)
                 || sim_script::natives::cs_commands::SPECS.iter().any(|s| s.evaluate == evaluate),
             "{name} has no case"
@@ -761,10 +761,21 @@ const CALL_ONLY: [u32; 18] = [
 /// then makes one guest call this harness's world cannot answer;
 /// `sim_script::natives::tests::hand_calls` checks each branch and call
 /// against the disassembly.
-const HAND_CALL_ONLY: [u32; 23] = [
+const HAND_CALL_ONLY: [u32; 29] = [
+    0x002a_2530, 0x002a_3b70, 0x002a_4230, 0x002a_4570, 0x002a_8e30, 0x002a_ae20,
     0x002a_1120, 0x002a_1cc0, 0x002a_1f40, 0x002a_2870, 0x002a_2f80, 0x002a_3320, 0x002a_3390, 0x002a_3450, 0x002a_3740,
     0x002a_3f60, 0x002a_5080, 0x002a_54a0, 0x002a_5cf0, 0x002a_5f10, 0x002a_5f60, 0x002a_63e0, 0x002a_6440,
     0x002a_64a0, 0x002a_6530, 0x002a_65a0, 0x002a_a520, 0x002a_b8c0, 0x002a_c2f0,
+];
+
+/// The stores and the one query `sim_script::natives::{camera, world}` gained
+/// for the Halo 1 campaign (the near clip, the help flash, the spawn
+/// suppression byte, the breakable surfaces, `game_safe_to_speak`): the
+/// harness world seeds none of the blocks they write (`0x5023f4`, `0x4ed280`,
+/// the camera settings) or the player-control byte `game_safe_to_speak`
+/// reads; `sim_script::natives::tests` checks each against the disassembly.
+const STORE_UNCASED: [u32; 7] = [
+    0x002a_b3b0, 0x002a_a700, 0x002a_a770, 0x002a_9910, 0x002a_2c70, 0x002a_2cb0, 0x002a_9bd0,
 ];
 
 /// The `sim_script::natives::cinematic_calls` bodies: the camera, title,

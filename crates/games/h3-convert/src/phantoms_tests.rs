@@ -75,8 +75,8 @@ fn a_volume_becomes_a_phantom_body_in_the_object_s_space_with_its_type_s_terms()
     let (centre, half) = b.pieces[0].aabb();
     assert!((centre[0] - 10.0).abs() < 1e-4 && (centre[2] - 4.0).abs() < 1e-4, "{centre:?}");
     assert!((half[0] - 1.0).abs() < 1e-4, "{half:?}");
-    // The terms are named as copied, once; nothing else is lost.
-    assert_eq!(losses, [TERMS_COPIED]);
+    // Nothing is lost.
+    assert!(losses.is_empty(), "{losses:?}");
 }
 
 #[test]

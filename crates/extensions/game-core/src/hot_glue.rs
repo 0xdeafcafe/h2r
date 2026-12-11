@@ -184,7 +184,11 @@ fn environment_call(p: &serde_json::Value) -> Result<serde_json::Value, String> 
         Some(Value::String(s)) => Some(SkyChoice::parse(s).ok_or_else(|| format!("sky is original or 3d, not {s:?}"))?),
         Some(_) => return Err("sky is original or 3d".into()),
     };
-    let bodies = obj.get("bodies").map(sky_light::sky3d::from_json).transpose()?;
+    let bodies = match obj.get("bodies") {
+        None => None,
+        Some(Value::String(s)) if s == "survey" => Some(surveyed_bodies()?),
+        Some(v) => Some(sky_light::sky3d::from_json(v)?),
+    };
     let clouds = match obj.get("clouds") {
         None => None,
         Some(Value::Null) => Some(None),
@@ -218,6 +222,22 @@ fn environment_call(p: &serde_json::Value) -> Result<serde_json::Value, String> 
     }))
 }
 
+/// The bodies the loaded level's own sky model reads as
+/// (`sky_paint::surveyed`, `sky3d::bodies_from_survey`), as Studio's
+/// `env.sky` survey reads them; `Err` naming why when it reads none.
+#[cfg(feature = "gpu")]
+fn surveyed_bodies() -> Result<Vec<sky_light::sky3d::Body>, String> {
+    let parts = native_render::sky_paint::surveyed();
+    if parts.is_empty() {
+        return Err("bodies \"survey\": the loaded sky offered no part named for a ring, planet or moon".into());
+    }
+    let (bodies, said) = sky_light::sky3d::bodies_from_survey(&parts);
+    if bodies.is_empty() {
+        return Err(format!("bodies \"survey\": the sky's parts read as no body ({})", said.join("; ")));
+    }
+    Ok(bodies)
+}
+
 #[cfg(all(test, feature = "gpu"))]
 mod environment_tests {
     use super::environment_call;
@@ -239,6 +259,10 @@ mod environment_tests {
         assert!(native_render::day_cycle::sky_3d());
         assert!(environment_call(&json!({"sky": "flat"})).is_err());
         assert!(environment_call(&json!({"bogus": 1})).is_err());
+        // No sky loaded in the test: the survey reads nothing and says so.
+        native_render::sky_paint::begin_survey();
+        let none = environment_call(&json!({"bodies": "survey"}));
+        assert!(none.is_err_and(|e| e.contains("survey")));
         let b = environment_call(&json!({"sky": "original", "bodies": [], "clouds": null})).unwrap();
         assert_eq!(b, json!({"sky": "original", "bodies": 0, "clouds": false}));
         native_render::day_cycle::set_sky_3d(was.0);

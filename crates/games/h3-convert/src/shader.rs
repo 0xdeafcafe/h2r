@@ -35,6 +35,9 @@ pub const RMFL: &str = "rmfl";
 /// with the options of `shaders\custom_options`
 /// (docs/games/h3/materials.md, "Self-illumination options").
 pub const RMCS: &str = "rmcs";
+/// The decal shader (`shaders\decal`): a scenario decal's, and an object
+/// model material's (docs/games/h3/materials.md, "The decal family").
+pub const RMD: &str = "rmd ";
 
 /// The picks of `shaders\foliage` that [`Family::Standard`] draws: every
 /// retail foliage material's (Valhalla's pines and trees). Its albedo
@@ -47,7 +50,6 @@ pub const FOLIAGE: &[(&str, &[&str])] = &[("albedo", &["default"]), ("alpha_test
 /// What [`Family::Standard`] draws of a foliage material as a simpler
 /// thing.
 pub const FOLIAGE_APPROXIMATED: &[&str] = &[
-    "foliage wind sway (g_tree_animation_coeff, animation_amplitude_horizontal): drawn still",
     "foliage SH irradiance per vertex: lit per pixel",
 ];
 
@@ -104,7 +106,7 @@ pub const STANDARD: &[(&str, &[&str])] = &[
     ),
     ("bump_mapping", &["standard", "off", "detail"]),
     ("alpha_test", &["none", "simple", "multiply_map"]),
-    ("self_illumination", &["off", "simple", "illum_detail", "self_illum_times_diffuse", "plasma", "3_channel_self_illum", "simple_with_alpha_mask", "meter"]),
+    ("self_illumination", &["off", "simple", "illum_detail", "self_illum_times_diffuse", "plasma", "3_channel_self_illum", "simple_with_alpha_mask", "meter", "from_diffuse"]),
     ("blend_mode", &["opaque", "additive", "multiply", "alpha_blend", "double_multiply", "pre_multiplied_alpha"]),
     ("parallax", &["off", "simple", "interpolated"]),
 ];
@@ -113,14 +115,14 @@ pub const STANDARD: &[(&str, &[&str])] = &[
 /// `alpha_mask_map` uses: the two do not draw together.
 pub const THIRD_MAP_ALBEDOS: &[&str] = &["two_detail_overlay", "three_detail_blend"];
 
-/// The picks the [`Family::Halogram`] family draws (Guardian's one level
-/// halogram's set; docs/games/h3/materials.md, "The halogram family").
+/// The picks the [`Family::Halogram`] family draws (docs/games/h3/materials.md,
+/// "The halogram family").
 pub const HALOGRAM: &[(&str, &[&str])] = &[
-    ("albedo", &["default"]),
-    ("self_illumination", &["simple", "multilayer_additive"]),
+    ("albedo", &["default", "constant_color"]),
+    ("self_illumination", &["simple", "multilayer_additive", "plasma", "from_diffuse", "scope_blur"]),
     ("blend_mode", &["opaque", "additive", "multiply", "alpha_blend", "double_multiply", "pre_multiplied_alpha"]),
-    ("warp", &["none"]),
-    ("overlay", &["none"]),
+    ("warp", &["none", "from_texture"]),
+    ("overlay", &["none", "additive_detail", "multiply_and_additive_detail", "multiply"]),
     ("edge_fade", &["simple", "none"]),
 ];
 
@@ -129,10 +131,10 @@ pub const HALOGRAM: &[(&str, &[&str])] = &[
 pub const APPROXIMATED: &[(&str, &str, &str)] = &[];
 
 /// What a material's animated colours lose: a colour function of an object
-/// function the renderer has no value for (a shield pulse; the weapon
-/// functions it has) reads the function at 0, and one of a kind not read is
+/// function the renderer has no value for (a glow's random_glow; the weapon
+/// functions and the vitalities it has) reads the function at 0, and one of a kind not read is
 /// drawn at its first value ([`colour_fn`]).
-pub const COLOUR_LOSS_INPUT: &str = "colour functions of an object function the renderer has no value for (shield_vitality, random_glow, ...): drawn at the function's value 0";
+pub const COLOUR_LOSS_INPUT: &str = "colour functions of an object function the renderer has no value for (random_glow, talking, driver_seat_power, occupied_boost, ...): drawn at the function's value 0";
 pub const COLOUR_LOSS_KIND: &str = "colour functions that are not a transition, a periodic wave or a multi-spline (linear keys, splines, exponents), or a transition over time: drawn at their first values";
 
 /// What a material's own values draw as a simpler thing, on top of its
@@ -171,6 +173,9 @@ pub fn approximations_of(group: FourCc, picks: &[(String, String)]) -> Vec<&'sta
     let mut out = approximations(picks);
     if FourCc::new(RMFL) == Some(group) {
         out.extend_from_slice(FOLIAGE_APPROXIMATED);
+    }
+    if FourCc::new(RMD) == Some(group) {
+        out.extend(crate::decals::approximations(picks));
     }
     out
 }
@@ -220,6 +225,7 @@ pub fn family_for(group: &str, picks: &[(String, String)]) -> std::result::Resul
             }
             Ok(Family::Standard)
         }
+        RMD => crate::decals::family(picks),
         g => Err(format!("'{g}': no native family")),
     }
 }
@@ -367,7 +373,7 @@ pub fn colour_fn(function: &[u8], input: &str, period: f32) -> ColourRead {
     let input = if input.is_empty() {
         0
     } else {
-        h3_tags::shader::FrameInput::of_name(input).map_or(INPUT_UNSEEN, |i| i as u8)
+        h3_tags::shader::FrameInput::of_colour_name(input).map_or(INPUT_UNSEEN, |i| i as u8)
     };
     let colours = match (count, colour(4), colour(8), colour(0x10)) {
         (2, Some(a), _, Some(c)) => [a, c, [0.0; 3]],
@@ -562,6 +568,7 @@ pub fn stored(family: Family, picks: &[(String, String)], params: &Params, chart
                     "illum_detail" => &["self_illum_map", "self_illum_detail_map"],
                     "plasma" => &["noise_map_a", "noise_map_b"],
                     "meter" => &["meter_map"],
+                    "from_diffuse" => &[],
                     _ => &["self_illum_map"],
                 };
                 for (k, name) in names.iter().enumerate() {
@@ -620,6 +627,11 @@ pub fn stored(family: Family, picks: &[(String, String)], params: &Params, chart
                         s.colors = [color("channel_b").unwrap_or([0.0; 4]), color("channel_c").unwrap_or([0.0; 4])];
                     }
                     "simple_with_alpha_mask" => s.glow = h3_tags::shader::Glow::MapAlpha,
+                    "from_diffuse" => s.glow = h3_tags::shader::Glow::FromDiffuse,
+                    "scope_blur" => {
+                        s.glow = h3_tags::shader::Glow::ScopeBlur;
+                        s.colors[0] = color("self_illum_heat_color").unwrap_or([0.0; 4]);
+                    }
                     "meter" => {
                         s.glow = h3_tags::shader::Glow::Meter;
                         s.color = color("meter_color_on").unwrap_or([0.0; 4]);
@@ -662,6 +674,7 @@ pub fn stored(family: Family, picks: &[(String, String)], params: &Params, chart
                     "plasma" => ["color_medium", "color_wide", "color_sharp"],
                     "3_channel_self_illum" => ["channel_a", "channel_b", "channel_c"],
                     "meter" => ["meter_color_on", "meter_color_off", ""],
+                    "scope_blur" => ["self_illum_color", "self_illum_heat_color", ""],
                     _ => ["self_illum_color", "", ""],
                 };
                 for (k, name) in names.iter().enumerate() {
@@ -690,6 +703,9 @@ pub fn stored(family: Family, picks: &[(String, String)], params: &Params, chart
                 let scale = params.float("height_scale").map_or(0.0, |v| v[0]);
                 shader.parallax = Some(Parallax { map: path.as_deref().map(h3_tags::shader::map_key), transform, scale, interpolated: pick_of("parallax") == "interpolated" });
             }
+            // A foliage material's wind: its amplitude moves the vertices
+            // (docs/games/h3/materials.md, "Foliage").
+            shader.sway = params.float("animation_amplitude_horizontal").map(|v| v[0]);
             if let Some((path, t)) = second.and_then(texture) {
                 if let Some(p) = &path {
                     bitmaps.push(p.clone());
@@ -752,6 +768,61 @@ pub fn stored(family: Family, picks: &[(String, String)], params: &Params, chart
                     e.power = v[0];
                 }
                 shader.edge_fade = Some(e);
+            }
+            // warp=from_texture: the warp map and its two amounts.
+            if family == Family::Halogram && pick_of("warp") == "from_texture" {
+                let found = texture("warp_map");
+                let path = found.as_ref().and_then(|(p, _)| p.clone());
+                if let Some(p) = &path {
+                    bitmaps.push(p.clone());
+                }
+                let mut w = h3_tags::shader::Warp { map: path.as_deref().map(h3_tags::shader::map_key), ..Default::default() };
+                if let Some(t) = found.and_then(|(_, t)| t) {
+                    w.transform = t;
+                }
+                w.amount = [params.float("warp_amount_x").map_or(0.0, |v| v[0]), params.float("warp_amount_y").map_or(0.0, |v| v[0])];
+                shader.warp = Some(w);
+            }
+            // The halogram's overlay (docs/games/h3/materials.md, "The
+            // halogram's options"): the maps in the order multiply,
+            // overlay, detail.
+            if family == Family::Halogram {
+                let kind = match pick_of("overlay") {
+                    "additive_detail" => Some(h3_tags::shader::OverlayKind::AdditiveDetail),
+                    "multiply_and_additive_detail" => Some(h3_tags::shader::OverlayKind::MultiplyAndAdditiveDetail),
+                    "multiply" => Some(h3_tags::shader::OverlayKind::Multiply),
+                    _ => None,
+                };
+                if let Some(kind) = kind {
+                    let mut o = h3_tags::shader::Overlay { kind, ..Default::default() };
+                    for (k, name) in ["overlay_multiply_map", "overlay_map", "overlay_detail_map"].iter().enumerate() {
+                        // The multiply map is the multiply-and-additive
+                        // option's alone; `multiply` has no detail map.
+                        let wanted = match kind {
+                            h3_tags::shader::OverlayKind::AdditiveDetail => k > 0,
+                            h3_tags::shader::OverlayKind::MultiplyAndAdditiveDetail => true,
+                            h3_tags::shader::OverlayKind::Multiply => k == 1,
+                        };
+                        if !wanted {
+                            continue;
+                        }
+                        let Some((path, t)) = texture(name) else { continue };
+                        if let Some(p) = &path {
+                            bitmaps.push(p.clone());
+                        }
+                        o.maps[k] = path.as_deref().map(h3_tags::shader::map_key);
+                        if let Some(t) = t {
+                            o.transforms[k] = t;
+                        }
+                    }
+                    if let Some(t) = params.float("overlay_tint") {
+                        o.tint = t;
+                    }
+                    if let Some(i) = params.float("overlay_intensity") {
+                        o.intensity = i[0];
+                    }
+                    shader.overlay = Some(o);
+                }
             }
         }
         Family::Terrain => {
@@ -990,7 +1061,7 @@ pub fn family_of<R: Read + Seek>(m: &mut H3Map<R>, id: TagId) -> std::result::Re
 /// transparent pass ([`crate::structure::part_kind`]).
 pub fn native_of<R: Read + Seek>(m: &mut H3Map<R>, id: TagId) -> std::result::Result<(Family, BlendMode), String> {
     let group = m.tag_group(id).map_err(|e| e.to_string())?;
-    let name = [RMSH, RMTR, RMHG, RMFL, RMCS].into_iter().find(|g| FourCc::new(g) == Some(group));
+    let name = [RMSH, RMTR, RMHG, RMFL, RMCS, RMD].into_iter().find(|g| FourCc::new(g) == Some(group));
     let Some(name) = name else {
         return Err(format!("{group:?}: no native family"));
     };
@@ -1001,7 +1072,7 @@ pub fn native_of<R: Read + Seek>(m: &mut H3Map<R>, id: TagId) -> std::result::Re
 /// The tag of render method `path` in `m`: an `rmsh`, `rmtr`, `rmhg` or
 /// `rmfl` of that name, case folded.
 pub fn find<R: Read + Seek>(m: &H3Map<R>, path: &str) -> Option<TagId> {
-    [RMSH, RMTR, RMHG, RMFL, RMCS].into_iter().find_map(|g| {
+    [RMSH, RMTR, RMHG, RMFL, RMCS, RMD].into_iter().find_map(|g| {
         let g = FourCc::new(g)?;
         m.tags_of_group(g).into_iter().find(|&id| m.tag_name(id).is_some_and(|n| n.eq_ignore_ascii_case(path)))
     })

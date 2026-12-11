@@ -20,8 +20,12 @@
 //! The `coll`'s regions and permutations are the `phmo`'s (`regions`, each
 //! permutation's rigid bodies), its nodes the `phmo`'s (else the render
 //! model's), its materials the `phmo`'s with each one's global material.
-//! A convex radius (Havok's shell round a box or polyhedron) is left off,
-//! named with its size. A shape whose hull does not close, or that the
+//! A polyhedron's convex radius (Havok's shell round its vertices) is laid
+//! on its hull ([`inflate`]): each face's corners move out along the face's
+//! normal, so the hull's faces lie where Halo 3's do. A box's half extents
+//! already include its convex radius (the radius only rounds its edges
+//! inside them), so a box is taken as it is. A polyhedron whose hull cannot
+//! be built keeps its core, named with the radius. A shape whose hull does not close, or that the
 //! collision compiler refuses, is left out, named; a model left with no
 //! solid shape has no collision, named.
 
@@ -160,7 +164,7 @@ impl Notes {
         }
         if self.shell > 0.0 {
             out.push(format!(
-                "the convex radius of its boxes and polyhedra (up to {:.4}) is left off: the collision lies that far inside Halo 3's shape",
+                "the convex radius of its polyhedra whose hull cannot be built (up to {:.4}) is left off: the collision lies that far inside Halo 3's shape",
                 self.shell
             ));
         }
@@ -352,8 +356,7 @@ impl Tables {
                 out.push(Piece { points, material: *m, flat: false });
             }
             BOX => {
-                let (m, h, rot, t, r) = self.boxes.get(i).ok_or_else(|| missing("box", self.boxes.len()))?;
-                notes.shell(*r);
+                let (m, h, rot, t, _) = self.boxes.get(i).ok_or_else(|| missing("box", self.boxes.len()))?;
                 out.push(Piece { points: box_points(*h, rot, *t), material: *m, flat: false });
             }
             TRIANGLE => {
@@ -369,8 +372,14 @@ impl Tables {
             }
             POLYHEDRON => {
                 let (m, p, r) = self.polyhedra.get(i).ok_or_else(|| missing("polyhedron", self.polyhedra.len()))?;
-                notes.shell(*r);
-                out.push(Piece { points: p.clone(), material: *m, flat: false });
+                let points = match inflate(p, *r) {
+                    Some(points) => points,
+                    None => {
+                        notes.shell(*r);
+                        p.clone()
+                    }
+                };
+                out.push(Piece { points, material: *m, flat: false });
             }
             MULTI_SPHERE => {
                 let (m, s) = self.multi_spheres.get(i).ok_or_else(|| missing("multi-sphere", self.multi_spheres.len()))?;
@@ -405,6 +414,32 @@ impl Tables {
         }
         Ok(())
     }
+}
+
+/// The points of a polyhedron's hull with its convex radius `r` laid on:
+/// every corner of every face moved out `r` along the face's normal (each
+/// such point is on Halo 3's shape, and the hull's faces are its faces
+/// moved out `r`). `r` of zero or less is the points as they are; `None`
+/// when the hull cannot be built or has too many points.
+pub fn inflate(points: &[[f32; 3]], r: f32) -> Option<Vec<[f32; 3]>> {
+    if !(r.is_finite() && r > 0.0) {
+        return Some(points.to_vec());
+    }
+    let faces = convex_faces(points).ok()?;
+    let mut out: Vec<[f32; 3]> = Vec::new();
+    for f in &faces {
+        let (a, b, c) = (f.first()?, f.get(1)?, f.get(2)?);
+        let (u, v) = ([b[0] - a[0], b[1] - a[1], b[2] - a[2]], [c[0] - a[0], c[1] - a[1], c[2] - a[2]]);
+        let n = [u[1] * v[2] - u[2] * v[1], u[2] * v[0] - u[0] * v[2], u[0] * v[1] - u[1] * v[0]];
+        let len = (n[0] * n[0] + n[1] * n[1] + n[2] * n[2]).sqrt();
+        if len <= 0.0 {
+            return None;
+        }
+        for p in f {
+            out.push([p[0] + r * n[0] / len, p[1] + r * n[1] / len, p[2] + r * n[2] / len]);
+        }
+    }
+    (out.len() <= MAX_HULL_POINTS).then_some(out)
 }
 
 /// The points of a sphere's polyhedron: the poles and [`SPHERE_RINGS`]

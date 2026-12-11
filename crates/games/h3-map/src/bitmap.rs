@@ -896,8 +896,13 @@ fn read_levels_shared<R: Read + Seek>(set: &mut MapSet<R>, bm: &Bitmap, tag: Tag
             }
         }
     }
-    Err(refused.unwrap_or_else(none))
+    Err(refused.unwrap_or_else(|| Error::NoData(format!("{why}: no other map of the set has it either {NOWHERE_BY_DESIGN}"))))
 }
+
+/// Why a bitmap whose pixels no map of the set holds loses nothing: the
+/// retail game loads it from no map either, so it draws what it draws for
+/// a bitmap with no image.
+pub const NOWHERE_BY_DESIGN: &str = "(by design: the retail game finds the pixels in no map either, and draws its default for them)";
 
 /// The levels of `img` at `loc`, a place in the pages of shared map `owner`
 /// (`play` is its `play` tag). The pages are read straight from it, not

@@ -60,7 +60,7 @@ pub use animation::Animation;
 pub use device_steps::Pending as DeviceWalk;
 pub use light_link::Relink;
 #[cfg(feature = "runtime-glue")]
-pub use host::eye;
+pub use host::{eye, in_cinematic, resync_cinematic};
 pub use builtins::{Outcome, evaluators as rust_evaluators, request_bsp_switch, run as run_rust_builtin};
 
 use crate::hs_guest;

@@ -46,7 +46,7 @@ pub(super) struct Section {
     pub(super) h3: Vec<u8>,
     /// The parts' shaders' tag names, by datum: under the 3D sky the parts
     /// a body was read from (the ring, the planet, the moon) are left out,
-    /// the bodies drawn in their place wearing the same pictures
+    /// the bodies drawn in their place from the same triangles and pictures
     /// (`sky_bodies::hidden_parts`, `native_render::sky_paint`;
     /// docs/engine/native-render/notes/2026-12-07-3d-sky.md, "3b. The
     /// painted art on the bodies").
@@ -57,8 +57,19 @@ impl Section {
     /// Whether the part with shader `shader` is one of `hidden`'s
     /// (`sky_bodies::names_part`). Nothing else is left out: the dome, its
     /// stars and the painted clouds draw as under the original sky.
+    #[cfg(test)]
     fn hides(&self, shader: u32, hidden: &[String]) -> bool {
         !hidden.is_empty() && self.names.iter().any(|(s, n)| *s == shader && native_render::sky_bodies::names_part(hidden, n))
+    }
+
+    /// The bodies (bit `i` for body `i`) whose source part `shader` is:
+    /// `sources` are the bodies' source part names in body order.
+    fn body_mask(&self, shader: u32, sources: &[Option<String>]) -> u32 {
+        sources.iter().enumerate().filter_map(|(i, s)| Some((i, s.as_ref()?))).fold(0, |mask, (i, source)| {
+            let one = [source.clone()];
+            let named = self.names.iter().any(|(s, n)| *s == shader && native_render::sky_bodies::names_part(&one, n));
+            mask | (u32::from(named) << i)
+        })
     }
 
     /// Whether any of this section's parts is named `name` (a body's
@@ -78,8 +89,8 @@ const SKY_TEMPLATE: &str = "sky_one_alpha_env";
 /// (`sky3d::part_kind`) to the 3D sky's bodies (`native_render::sky_paint`):
 /// its triangles, its picture stage's bitmap and its combiner's tint, read
 /// from its resolved material. Under the 3D sky the body read from that
-/// part draws in its place wearing the same picture. A part whose picture
-/// does not load or read as its body is said; its body draws plain (the gap
+/// part draws in its place from the same triangles and picture. A part whose picture
+/// does not load or read as its body is said; its body draws nothing (the gap
 /// `volumes_gpu` names). A part of another template, or whose environment
 /// term would add (stages 0 and 2 not the additive defaults), is a named
 /// gap: its body wears its base map without the other terms.
@@ -105,7 +116,7 @@ fn offer_paints(opened: &mut Opened, geo: &RenderModelGeometry, loaded: &tags::m
             .or_else(|| native_render::load::base_map(&mut opened.map, shader))
             .and_then(|bitmap| native_render::load::decode_first(&mut opened.map, &mut opened.raw.0, bitmap));
         let Some(image) = image else {
-            logging::warn!(target: "native_objects", "3D sky: {name}'s picture does not decode; its body draws plain");
+            logging::warn!(target: "native_objects", "3D sky: {name}'s picture does not decode; its body draws nothing");
             continue;
         };
         let picture = native_render::sky_paint::Picture { corners: &corners, rgba: &image.rgba, width: image.width, height: image.height };
@@ -243,6 +254,7 @@ fn faded_parts(section: &Section, band: impl Fn(u32) -> Option<[f32; 2]>) -> Vec
 pub(super) fn load(opened: &mut Opened, mode: TagId, device: &wgpu::Device, queue: &wgpu::Queue,
     lit: &mut Option<LitObjects>, h3: &mut Option<h3_render::objects::H3Objects>) -> Result<Vec<Section>, String> {
     let (mut cpu, _, geo) = load_model(opened, mode).map_err(|e| e.to_string())?;
+    native_render::sky_paint::begin_survey();
     let mut sections = Vec::new();
     let mut drawn_h3 = HashSet::new();
     for region in &geo.regions {
@@ -386,7 +398,7 @@ pub(super) fn draw(glue: &Glue, mem: &dyn GuestMemory, mode: TagId, inputs: fram
         sky_rows::rows_of(&reader, u32::from(section.index), || Ok(section.node_map.clone())).map_err(str::to_owned)
     };
     let pass = match plan(&models, mode, sections, inputs, builder, crate::native_world_glue::pipeline_target(), rows) {
-        Ok(Planned::Pass(pass)) => pass,
+        Ok(Planned::Pass(passes)) => passes,
         Ok(Planned::Nothing) => {
             render_bridge::native_sky::step("no_layer_15_part");
             return;
@@ -404,20 +416,28 @@ pub(super) fn draw(glue: &Glue, mem: &dyn GuestMemory, mode: TagId, inputs: fram
     // What the frame will issue, for a sky that is in the scene and not on
     // screen (`render.scene`: `sky_pushed`, `sky_draw_<shape>`).
     render_bridge::native_sky::step("pushed");
-    for (_, d) in &pass.draws {
+    for (_, d) in pass.0.iter().flat_map(|run| run.draws.iter()) {
         let s = &d.state;
         render_bridge::native_sky::step(render_bridge::native_sky::draw_shape(
             s.depth_compare, s.depth_write, s.blend.is_some(), s.color_writes.bits(), s.w_clamp));
     }
     let (_, view) = builder.open().expect("one_frame: sky view");
     match mirror {
-        None => push_objects(u32::from(view.key.view), pass),
+        None => {
+            for run in pass.0 {
+                push_objects(u32::from(view.key.view), run);
+            }
+        }
         // Pushed in order with the reflection's bind and clear, so it
-        // draws on the target they bound.
-        Some(words) => native_render::stage::frame_builder().push(native_render::stage::FrameOp::Stage {
-            slot: frame_types::SlotAt { slot: frame_types::Slot::AfterLights, view: view.key.view },
-            stage: Box::new(MirroredSky { pass, words: *words }),
-        }),
+        // draws on the target they bound, run after run.
+        Some(words) => {
+            for pass in pass.0 {
+                native_render::stage::frame_builder().push(native_render::stage::FrameOp::Stage {
+                    slot: frame_types::SlotAt { slot: frame_types::Slot::AfterLights, view: view.key.view },
+                    stage: Box::new(MirroredSky { pass, words: *words }),
+                });
+            }
+        }
     }
 }
 
@@ -427,8 +447,8 @@ pub(super) enum Planned {
     Nothing,
     /// A draw's pipeline is still compiling: nothing this frame.
     Held,
-    /// The sky's draws, as the objects' late run (`ViewSlot::Late`).
-    Pass(ObjectsPass),
+    /// The sky's draws, as the objects' late runs (`ViewSlot::Late`).
+    Pass(SkyPasses),
 }
 
 /// The sky's layer-15 items in the open view of `builder` and their
@@ -464,6 +484,10 @@ pub(super) fn plan(
     // from. A body whose part this sky does not hold is a gap: nothing of
     // it is left out, so the body stands over whatever this sky paints.
     let hidden = native_render::sky_bodies::hidden_parts();
+    // The sky's own order: each body draws where its part was, so the parts
+    // are cut into runs at the hidden body parts ([`split_runs`]).
+    let sources: Vec<Option<String>> = if hidden.is_empty() { Vec::new() } else { native_render::sky_bodies::sources().into_iter().map(|(_, s)| s).collect() };
+    let mut parts: Vec<((u16, u8), u32)> = Vec::new();
     for name in &hidden {
         if !sections.iter().any(|s| s.holds(name)) {
             render_bridge::gap::once(format_args!(
@@ -475,7 +499,9 @@ pub(super) fn plan(
         let rows = rows(section).map_err(|why| format!("sky section {} pose: {why}", section.index))?;
         faded.extend(faded_parts(section, sky_clouds::fade_band_now));
         for &(part, shader, passes) in &section.parts {
-            if section.hides(shader, &hidden) {
+            let bodies = section.body_mask(shader, &sources);
+            parts.push(((section.index, part), bodies));
+            if bodies != 0 {
                 continue;
             }
             for pass in 0..passes {
@@ -513,9 +539,87 @@ pub(super) fn plan(
             return Ok(Planned::Held);
         }
     }
-    Ok(Planned::Pass(ObjectsPass { slot: ViewSlot::Late, view: 0, models: Arc::clone(models), draws, texaccum: None, spheres: Default::default() }))
+    if !hidden.is_empty() {
+        logging::info!(target: "native_objects", "3D sky: the sky's parts in draw order, a body's part as its mask: {parts:?}");
+    }
+    let runs = split_runs(&parts, draws.into_iter().map(|(m, d)| { let key = d.key; ((m, d), key) }).collect());
+    Ok(Planned::Pass(SkyPasses(runs.into_iter().map(|(draws, bodies_after)| {
+        ObjectsPass { slot: ViewSlot::Late, view: 0, models: Arc::clone(models), draws, texaccum: None, spheres: Default::default(), bodies_after }
+    }).collect())))
 }
 
+/// The sky's parts in draw order (`parts`: each part's key and the bodies
+/// whose part it is, 0 for a part that draws) cut into runs at each body
+/// part, with `draws` (each with its part's key) put in the run of its
+/// part: each run with the bodies that draw right after it. A body part
+/// with no draws makes an empty run, which stands where its body follows;
+/// a last run with no draw makes none, there being nothing after it to
+/// order. With no body part the sky is one run.
+fn split_runs<T>(parts: &[((u16, u8), u32)], draws: Vec<(T, (u16, u8))>) -> Vec<(Vec<T>, u32)> {
+    let mut runs: Vec<(Vec<T>, u32)> = vec![(Vec::new(), 0)];
+    let mut at: Vec<((u16, u8), usize)> = Vec::new();
+    for &(key, bodies) in parts {
+        if bodies != 0 {
+            runs.last_mut().expect("one run").1 = bodies;
+            runs.push((Vec::new(), 0));
+        } else {
+            at.push((key, runs.len() - 1));
+        }
+    }
+    for (draw, key) in draws {
+        let run = at.iter().find(|(k, _)| *k == key).map_or(0, |&(_, r)| r);
+        runs[run].0.push(draw);
+    }
+    if runs.len() > 1 && runs.last().is_some_and(|(d, b)| d.is_empty() && *b == 0) {
+        runs.pop();
+    }
+    runs
+}
+
+/// The sky's draws as the stages that draw them, in order: its runs between
+/// the 3D sky's body parts (one under the original sky), each with the
+/// bodies that draw after it.
+pub(super) struct SkyPasses(pub(super) Vec<ObjectsPass>);
+
+impl SkyPasses {
+    /// The stages in draw order.
+    pub(super) fn into_stages(self) -> Vec<Box<dyn native_render::stage::Stage>> {
+        self.0.into_iter().map(|run| Box::new(run) as Box<dyn native_render::stage::Stage>).collect()
+    }
+}
+
+#[cfg(test)]
+mod split_tests {
+    use super::split_runs;
+
+    /// Coagulation's order cut at its body parts: the ring's part is first,
+    /// so its run is empty and the ring follows it; the fog band to the sun
+    /// volume are one run before the moon; the moon's part is followed at
+    /// once by the second moon's, an empty run between.
+    #[test]
+    fn the_skys_parts_are_cut_into_runs_at_the_body_parts() {
+        let names = ["ring", "fogband", "stars", "cloudcover", "glow", "sun_volume", "moon", "moon2"];
+        let bodies = |n: &str| match n { "ring" => 1, "moon" => 2, "moon2" => 4, _ => 0 };
+        let parts: Vec<((u16, u8), u32)> = names.iter().enumerate().map(|(i, n)| ((0, i as u8), bodies(n))).collect();
+        let draws: Vec<(&str, (u16, u8))> = names.iter().enumerate().filter(|(_, n)| bodies(n) == 0).map(|(i, n)| (*n, (0, i as u8))).collect();
+        let runs = split_runs(&parts, draws);
+        assert_eq!(runs, vec![
+            (vec![], 1),
+            (vec!["fogband", "stars", "cloudcover", "glow", "sun_volume"], 2),
+            (vec![], 4),
+        ]);
+    }
+
+    /// A part after the last body's draws in a run of its own after it; a
+    /// sky with no body part is one run with no body.
+    #[test]
+    fn a_part_after_the_last_body_part_has_a_run_after_it() {
+        let parts = [((0, 0), 0), ((0, 1), 1), ((0, 2), 0)];
+        let runs = split_runs(&parts, vec![("a", (0, 0)), ("b", (0, 2))]);
+        assert_eq!(runs, vec![(vec!["a"], 1), (vec!["b"], 0)]);
+        assert_eq!(split_runs(&[((0, 0), 0)], vec![("a", (0, 0))]), vec![(vec!["a"], 0)]);
+    }
+}
 
 /// The sky's Halo 3 parts as the family's sky stage
 /// (`h3_render::objects::SkyStage`), in the view's late slot where

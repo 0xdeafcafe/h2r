@@ -57,6 +57,15 @@ pub const PRIMARY_AMMUNITION: u32 = 0x1200_056a;
 /// The weapon functions a Halo 3 material reads, evaluated for a weapon.
 pub const WEAPON_INPUTS: [u32; 4] = [PRIMARY_AMMUNITION_ONES, PRIMARY_AMMUNITION_TENS, HEAT, PRIMARY_AMMUNITION];
 
+/// The keys of the two values read from the object's body for Halo 3
+/// materials, which are not Halo 2 string ids (a string id's top byte is
+/// its text's length, never `0xff`): the body vitality (body `+0xec`) and
+/// the shield vitality (`+0xf0`), each clamped to 0 to 1
+/// (`render_bridge::native_scene_lists::setup::view::object_functions`).
+pub const BODY_VITALITY: u32 = 0xff00_0001;
+/// See [`BODY_VITALITY`].
+pub const SHIELD_VITALITY: u32 = 0xff00_0002;
+
 impl FunctionValues {
     /// Adds `name`'s value; `false` when the table is full (the name is
     /// then not given). A name already held keeps its first value.

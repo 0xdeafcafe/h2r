@@ -351,9 +351,9 @@ impl SceneLayer for SkyLayer {
         let stage = self.sky.stage(scene, camera.position, inputs, target);
         self.warming = matches!(stage, Ok(HostStage::Warming));
         match stage {
-            Ok(HostStage::Draw(stage)) => {
+            Ok(HostStage::Draw(stages)) => {
                 self.error = None;
-                vec![(frame_types::Slot::AfterLights, stage)]
+                stages.into_iter().map(|stage| (frame_types::Slot::AfterLights, stage)).collect()
             }
             Ok(HostStage::Nothing | HostStage::Warming) => {
                 self.error = None;

@@ -220,6 +220,15 @@ pub fn self_illumination(s: &PixelSelfIllum, albedo: [f32; 3], alt_exposure: f32
     std::array::from_fn(|c| map[c] * detail[c] * s.color[c] * s.intensity * alt_exposure)
 }
 
+/// `self_illumination=from_diffuse`'s colour, linear, before the exposure:
+/// the albedo entry point's colour times `self_illum_color` times
+/// `self_illum_intensity` times `g_alt_exposure.x` (static_per_pixel of the
+/// Chill sun ring: `mul r0.xyz, r0, c100`, `c235.x`, `c12.x` after the
+/// albedo's `mul c98`). It reads no map of its own.
+pub fn from_diffuse(albedo: [f32; 3], color: [f32; 3], intensity: f32, alt_exposure: f32) -> [f32; 3] {
+    std::array::from_fn(|c| albedo[c] * color[c] * intensity * alt_exposure)
+}
+
 /// `x^y` as the microcode takes it, `exp2(y log2 |x|)` (`log`, `mul`,
 /// `exp`): 0 at 0.
 fn pow_abs(x: f32, y: f32) -> f32 {
@@ -523,6 +532,22 @@ pub fn probe_irradiance(sh: [[f32; 4]; 4], n: [f32; 3]) -> [f32; 3] {
     })
 }
 
+/// Foliage's wind sway (`standard.wgsl`'s `h3_sway`, docs/games/h3/materials.md,
+/// "Foliage"): the offset in world units added to a vertex of uv `uv` at
+/// `clock` (`g_tree_animation_coeff`) with `amplitude`
+/// (`animation_amplitude_horizontal`). The integer parts of the uv are the
+/// tree's per-vertex phase, the fraction of u its weight.
+pub fn sway_offset(uv: [f32; 2], clock: f32, amplitude: f32) -> [f32; 3] {
+    let wave = |x: f32| (std::f32::consts::PI * (0.5 - 2.0 * ((x - x.floor()) - 0.5).abs())).sin();
+    let frac = |x: f32| x - x.floor();
+    let (fx, fy) = (uv[0].floor(), uv[1].floor());
+    let s = 7.0 * fy + fx + 3.0;
+    let wave_z = wave(0.895_015 * s + clock);
+    let wave_xy = wave(1.886_79 * (fx + 3.0) + clock);
+    let weight = frac(uv[0]) * amplitude;
+    [(frac(1.375_52 * s) - 0.5) * wave_xy * weight, (frac(2.695_42 * s) - 0.5) * wave_xy * weight, 0.3 * wave_z * weight]
+}
+
 /// `vertex_color_lighting` (an object part with a colour stream, the
 /// sky's; docs/games/h3/objects.md, "The sky"): the albedo times the
 /// vertex colour plus the self-illumination, no 1/pi and no diffuse
@@ -580,14 +605,16 @@ pub fn fogged(lit: [f32; 3], (extinction, inscatter): ([f32; 3], [f32; 3])) -> [
 }
 
 /// [`fogged`] for a material of blend `mode` (`PixelBlend::mode`): an
-/// additive one (1) and the halogram (`halogram`) take the extinction
-/// alone. The additive blend adds the colour whatever the texel's alpha,
+/// additive one (1) and a blended halogram (`halogram`) take the extinction
+/// alone; an opaque halogram keeps its inscatter. The additive blend adds the colour whatever the texel's alpha,
 /// so an added inscatter would light the whole card, its clear texels
 /// too, as a pale rectangle: a sky's additive cloud wisps and sun halves
 /// drew so on Valhalla (**S**: the halogram's own ucode is traced, an
 /// `rmsh` additive's is not; docs/games/h3/materials.md, "The atmosphere").
 pub fn fogged_for(lit: [f32; 3], atmosphere: ([f32; 3], [f32; 3]), mode: u32, halogram: bool) -> [f32; 3] {
-    let inscatter = if halogram || mode == 1 { [0.0; 3] } else { atmosphere.1 };
+    // A halogram of the opaque mode keeps its inscatter (the scope halograms'
+    // static_per_pixel ends `mad r0.xyz, r0, r6, r7`).
+    let inscatter = if (halogram && mode != 0) || mode == 1 { [0.0; 3] } else { atmosphere.1 };
     fogged(lit, (atmosphere.0, inscatter))
 }
 
@@ -691,7 +718,8 @@ mod atmosphere_tests {
         for mode in [0, 3, 5] {
             assert_eq!(fogged_for([0.0; 3], air, mode, false), air.1, "mode {mode} is fogged");
         }
-        assert_eq!(fogged_for([0.4; 3], air, 0, true), [0.2; 3], "the halogram: extinction alone");
+        assert_eq!(fogged_for([0.4; 3], air, 1, true), [0.2; 3], "the additive halogram: extinction alone");
+        assert_eq!(fogged_for([0.4; 3], air, 0, true), fogged([0.4; 3], air), "the opaque halogram keeps its inscatter");
         assert_eq!(fogged_for([0.4; 3], air, 0, false), fogged([0.4; 3], air));
     }
 
@@ -853,6 +881,13 @@ mod atmosphere_tests {
         assert_eq!(self_illumination(&plain, albedo, 1.0), [1.0, 1.0, 1.0], "simple ignores the albedo");
     }
 
+    /// from_diffuse: the albedo times the colour, the intensity and the
+    /// alt exposure, whatever the maps hold.
+    #[test]
+    fn from_diffuse_glows_the_albedo() {
+        assert_eq!(from_diffuse([0.25, 0.5, 1.0], [1.0, 0.5, 0.0], 2.0, 0.5), [0.25, 0.25, 0.0]);
+    }
+
     /// The three self-illumination options with maths of their own, at
     /// hand-worked points (docs/tools/h3/notes/2026-12-06-self-illumination-
     /// families-evidence.md).
@@ -883,6 +918,26 @@ mod atmosphere_tests {
         // Contrast squares the mean; no darkening is the plain mean.
         let g = multilayer(&[[0.5; 3]; 4], 1.0, 2.0, [1.0; 3], 1.0, 1.0);
         assert!(close(g, [0.25; 3]), "{g:?}");
+    }
+
+    /// The foliage sway of a vertex at u 0.5, the first phase, clock 0
+    /// (worked by hand from the microcode's constants), no weight at the
+    /// trunk (u a whole number), none without amplitude, and bounded.
+    #[test]
+    fn the_foliage_sway_follows_the_vertex_shaders_formula() {
+        let o = sway_offset([0.5, 0.0], 0.0, 1.0);
+        for (got, want) in o.iter().zip([-0.0997, -0.1104, 0.0595]) {
+            assert!((got - want).abs() < 1e-3, "{o:?}");
+        }
+        assert_eq!(sway_offset([2.0, 1.0], 0.7, 1.0), [0.0; 3], "the fraction of u weighs it");
+        assert_eq!(sway_offset([0.5, 0.0], 0.7, 0.0), [0.0; 3]);
+        assert_eq!(sway_offset([0.5, 0.0], 0.0, 0.04), o.map(|v| v * 0.04));
+        for k in 0..64 {
+            let o = sway_offset([k as f32 * 0.37, (k % 5) as f32 + 0.25], k as f32 * 0.13, 1.0);
+            assert!(o[0].abs() <= 0.5 && o[1].abs() <= 0.5 && o[2].abs() <= 0.3, "{o:?}");
+        }
+        // It moves with the clock.
+        assert_ne!(sway_offset([0.5, 0.0], 0.0, 1.0), sway_offset([0.5, 0.0], 0.2, 1.0));
     }
 
     #[test]

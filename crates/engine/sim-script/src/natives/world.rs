@@ -23,6 +23,8 @@ const THIRTIETH: f32 = f32::from_bits(0x3d08_8889);
 const GRAVITY_SCALE: f32 = f32::from_bits(0x4085_7af5);
 /// The longest ground-adhesion pause in seconds (`[0x0045dbf0]`).
 const ADHESION_LIMIT: f32 = 5.0;
+/// The object type bit of a projectile (type 5), the mask the walk uses.
+const PROJECTILES: u32 = 1 << 5;
 /// The ice cream flavours (`0x001df3e0` bounds its index by this).
 const FLAVOURS: i32 = 15;
 
@@ -100,6 +102,21 @@ pub trait WorldHost {
     /// `set_global_sound_environment`: six words (`+0x228`, `+0x22c`, `+0x230`,
     /// `+0x234`, `+0x238`, `+0x23c`) of the sound globals (`[0x004ed288]`).
     fn set_sound_environment(&mut self, cells: [u32; 6]) -> HostResult<()>;
+    /// The help flash byte (`[0x005023f4]` `+0x1384`).
+    fn help_flash_on(&mut self) -> HostResult<u8>;
+    /// Store it.
+    fn set_help_flash_on(&mut self, on: u8) -> HostResult<()>;
+    /// The tick the flash started (`[0x005023f4]` `+0x1380`).
+    fn set_help_flash_start(&mut self, tick: i32) -> HostResult<()>;
+    /// The cinematic block's spawn-suppression byte (`[[0x00510c50] + 7]`).
+    fn set_bsp_object_suppression(&mut self, on: u8) -> HostResult<()>;
+    /// The breakable surface block's enable byte (`[[0x004ed280]]`).
+    fn set_breakable_surfaces_enabled(&mut self, on: u8) -> HostResult<()>;
+    /// `0x1080` words of -1 over the block, then one byte -1 after them
+    /// (`rep stosd` then `stosb`).
+    fn reset_breakable_surfaces(&mut self) -> HostResult<()>;
+    /// The player-control block's byte `+5` (`[0x004e8c20]`).
+    fn player_control_byte_5(&mut self) -> HostResult<u8>;
 }
 
 pub const SPECS: &[Spec] = &[
@@ -108,7 +125,13 @@ pub const SPECS: &[Spec] = &[
     Spec::new(0x002a_2b30, "physics_set_gravity", set_gravity),
     Spec::new(0x002a_2b80, "physics_set_velocity_frame", set_velocity_frame),
     Spec::new(0x002a_2be0, "physics_disable_character_ground_adhesion_forces", disable_adhesion),
+    Spec::new(0x002a_2c70, "breakable_surfaces_enable", breakable_surfaces_enable),
+    Spec::new(0x002a_2cb0, "breakable_surfaces_reset", breakable_surfaces_reset),
     Spec::new(0x002a_9690, "fade_out", fade_out),
+    Spec::new(0x002a_9910, "cinematic_suppress_bsp_object_creation", suppress_bsp_objects),
+    Spec::new(0x002a_9bd0, "game_safe_to_speak", safe_to_speak),
+    Spec::new(0x002a_a700, "enable_hud_help_flash", enable_help_flash),
+    Spec::new(0x002a_a770, "hud_help_flash_restart", restart_help_flash),
     Spec::new(0x002a_97c0, "cinematic_show_letterbox", show_letterbox),
     Spec::new(0x002a_a5e0, "show_hud", show_hud),
     Spec::new(0x002a_a640, "show_hud_help_text", show_hud_help_text),
@@ -186,6 +209,58 @@ fn show_letterbox(h: &mut dyn Host, args: &[Cell]) -> HostResult<Cell> {
 /// `0x002aa7f0` (`hud_set_training_text`).
 fn set_training_text(h: &mut dyn Host, args: &[Cell]) -> HostResult<Cell> {
     h.set_training_text(args[0].0)?;
+    Ok(VOID)
+}
+
+/// `0x002a2c70` (`breakable_surfaces_enable`): the argument byte stored as
+/// it is.
+fn breakable_surfaces_enable(h: &mut dyn Host, args: &[Cell]) -> HostResult<Cell> {
+    h.set_breakable_surfaces_enabled(args[0].0 as u8)?;
+    Ok(VOID)
+}
+
+/// `0x002a2cb0` (`breakable_surfaces_reset`).
+fn breakable_surfaces_reset(h: &mut dyn Host, _: &[Cell]) -> HostResult<Cell> {
+    h.reset_breakable_surfaces()?;
+    Ok(VOID)
+}
+
+/// `0x002a9910` (`cinematic_suppress_bsp_object_creation`): the argument
+/// byte stored at `+7` of the cinematic block.
+fn suppress_bsp_objects(h: &mut dyn Host, args: &[Cell]) -> HostResult<Cell> {
+    h.set_bsp_object_suppression(args[0].0 as u8)?;
+    Ok(VOID)
+}
+
+/// `0x002a9bd0` (`game_safe_to_speak`): false while a projectile lives (the
+/// object walk `0x000fa9a0` over type mask `1 << 5`, no flags, from index 0)
+/// or the player-control block's byte `+5` is set; true otherwise.
+fn safe_to_speak(h: &mut dyn Host, _: &[Cell]) -> HostResult<Cell> {
+    if h.object_next(PROJECTILES, 0)?.is_some() {
+        return Ok(answer(false));
+    }
+    Ok(answer(h.player_control_byte_5()? == 0))
+}
+
+/// `0x002aa700` (`enable_hud_help_flash`): turning the flash on while it is
+/// off stamps its start tick; the byte is stored as given either way.
+fn enable_help_flash(h: &mut dyn Host, args: &[Cell]) -> HostResult<Cell> {
+    let on = args[0].0 as u8;
+    if on != 0 && h.help_flash_on()? == 0 {
+        let now = h.game_time()?;
+        h.set_help_flash_start(now)?;
+    }
+    h.set_help_flash_on(on)?;
+    Ok(VOID)
+}
+
+/// `0x002aa770` (`hud_help_flash_restart`): a running flash starts again at
+/// this tick.
+fn restart_help_flash(h: &mut dyn Host, _: &[Cell]) -> HostResult<Cell> {
+    if h.help_flash_on()? != 0 {
+        let now = h.game_time()?;
+        h.set_help_flash_start(now)?;
+    }
     Ok(VOID)
 }
 

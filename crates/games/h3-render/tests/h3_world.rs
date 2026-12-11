@@ -570,7 +570,7 @@ fn h3_world_the_uniform_block_carries_the_material() {
     // scalars after the atmosphere; the plasma's detail slot is its second
     // noise map's, the multiply map's transform layer 2's bump slot's.
     use h3_tags::shader::Glow;
-    for (glow, z) in [(Glow::Plasma, 3.0), (Glow::ThreeChannel, 4.0), (Glow::Multilayer, 5.0), (Glow::MapAlpha, 6.0)] {
+    for (glow, z) in [(Glow::Plasma, 3.0), (Glow::ThreeChannel, 4.0), (Glow::Multilayer, 5.0), (Glow::MapAlpha, 6.0), (Glow::Meter, 7.0), (Glow::FromDiffuse, 8.0)] {
         let shader = Halo3Shader {
             self_illum: Some(SelfIllum {
                 glow,
@@ -602,10 +602,14 @@ fn h3_world_the_uniform_block_carries_the_material() {
     assert_eq!((t[70], t[71]), (2.0, 0.25));
     // The change colours: white, alpha 1, past the block's other fields.
     use h3_render::world::{ANIM, ATMOSPHERE, BATCH_FLOATS, CHANGE_COLOURS, DECAL, ENV, EXT, EXT_XFORMS, GLOW};
-    assert_eq!((BATCH_FLOATS, ANIM), (244, GLOW + 16), "the animated parameters follow the glow");
+    assert_eq!((BATCH_FLOATS, ANIM), (260, GLOW + 16), "the animated parameters follow the glow");
     assert_eq!((EXT, EXT_XFORMS), (ANIM + 20, ANIM + 24), "detail bump and parallax follow the animated parameters");
     assert_eq!((ATMOSPHERE + 28, GLOW), (160, 160), "the glow's vectors follow the atmosphere");
-    assert_eq!(&u[GLOW..BATCH_FLOATS], &[0.0; 84][..], "no glow, nothing animated, no detail bump or parallax");
+    assert_eq!(&u[GLOW..BATCH_FLOATS], &[0.0; 100][..], "no glow, nothing animated, no detail bump or parallax");
+    // A foliage material's sway: the amplitude, drawn.
+    let leaf = Halo3Shader { sway: Some(0.04), ..s.clone() };
+    let l = batch_uniform(&leaf, true, curves, [false; 4]);
+    assert_eq!(&l[h3_render::world::SWAY..h3_render::world::SWAY + 4], &[0.04, 1.0, 0.0, 0.0]);
     // Detail bump and parallax: the flags and the two transforms.
     let bumped = Halo3Shader {
         detail_bump: Some(h3_tags::shader::DetailBump { map: Some(5), transform: [3.0, 4.0, 0.5, 0.25] }),
@@ -1038,6 +1042,41 @@ fn h3_world_the_batch_block_carries_the_blend_values() {
     assert_eq!((u[86], u[87], u[91]), (1.0, 1.0, 0.0));
     assert_eq!(&u[92..96], &[0.0, 0.1, 0.2, 2.0]);
     assert_eq!(&u[96..100], &[1.0, 0.9, 0.8, 1.0]);
+}
+
+/// A halogram's scope_blur glow, overlay and warp reach the batch block:
+/// the overlay's transforms in the second, alpha test and multiply map
+/// slots', the warp's in layer 3's.
+#[test]
+fn h3_world_the_batch_block_carries_a_halograms_overlay_warp_and_scope_blur() {
+    use h3_render::world::{OVERLAY, WARP, batch_uniform};
+    use h3_tags::shader::{Glow, Overlay, OverlayKind, SelfIllum, Warp};
+    let curves = [[Curve::Linear; 2]; h3_tags::shader::LAYERS];
+    let halogram = Halo3Shader {
+        family: Family::Halogram,
+        self_illum: Some(SelfIllum { glow: Glow::ScopeBlur, ..Default::default() }),
+        overlay: Some(Overlay {
+            kind: OverlayKind::MultiplyAndAdditiveDetail,
+            tint: [0.5, 0.25, 1.0, 1.0],
+            intensity: 2.0,
+            maps: [Some(1), Some(2), Some(3)],
+            transforms: [[1.0, 2.0, 3.0, 4.0], [5.0, 6.0, 7.0, 8.0], [9.0, 10.0, 11.0, 12.0]],
+        }),
+        warp: Some(Warp { map: Some(4), transform: [5.0, 8.0, 0.0, 0.0], amount: [0.25, -0.5] }),
+        layers: vec![standard(false, 1.0, [None; 3])],
+        ..Default::default()
+    };
+    let u = batch_uniform(&halogram, false, curves, [false; h3_tags::shader::LAYERS]);
+    assert_eq!(u[70], 9.0, "scope_blur");
+    assert_eq!(&u[OVERLAY..OVERLAY + 3], &[2.0, 2.0, 0.0]);
+    assert_eq!(&u[OVERLAY + 4..OVERLAY + 8], &[0.5, 0.25, 1.0, 1.0]);
+    assert_eq!(&u[36..40], &[5.0, 6.0, 7.0, 8.0], "overlay_map takes the second map's slot");
+    assert_eq!(&u[40..44], &[9.0, 10.0, 11.0, 12.0], "overlay_detail_map takes the alpha test map's");
+    assert_eq!(&u[44..48], &[1.0, 2.0, 3.0, 4.0], "overlay_multiply_map takes the multiply map's");
+    assert_eq!(&u[WARP..WARP + 3], &[1.0, 0.25, -0.5]);
+    assert_eq!(&u[100..104], &[5.0, 8.0, 0.0, 0.0], "the warp map's transform is layer 3's base");
+    let plain = batch_uniform(&Halo3Shader { overlay: None, warp: None, ..halogram }, false, curves, [false; h3_tags::shader::LAYERS]);
+    assert_eq!((plain[OVERLAY], plain[WARP]), (0.0, 0.0));
 }
 
 /// The blended pixel by its ucode: glass's alpha is the albedo's plus the

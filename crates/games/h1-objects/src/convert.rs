@@ -2889,6 +2889,19 @@ impl<'a> Converter<'a> {
             let root = &mut self.tree.tags[h.0 as usize & 0xffff].1.root;
             root.bytes[0x80..0x84].copy_from_slice(&bits.to_le_bytes());
         }
+        if let Some(h) = hlmt {
+            // Halo 2 reads a model with no damage info as a destroyed
+            // object, and its AI takes riders out of a destroyed vehicle
+            // with no driver (`rebuild::model_undamaged`).
+            let hd = tags::defs::Defs::builtin().group(FourCC(*b"hlmt")).expect("hlmt");
+            let root = &mut self.tree.tags[h.0 as usize & 0xffff].1.root;
+            let mut r = tags::defs::from_built(hd, root).map_err(|e| Error::Invalid(e.to_string()))?;
+            crate::rebuild::model_undamaged(&mut r)?;
+            *root = tags::defs::to_built(hd, &r, &mut |_| None).map_err(|e| Error::Invalid(e.to_string()))?;
+            rep.no_home.push(
+                "hlmt: damage info only so the health fraction reads 1.0 (maximum body vitality 1e9, cannot die from damage); coll body and shield vitality are not ported".into(),
+            );
+        }
         let kind = match scripted {
             Some(scripted_props::ScriptedVehicle::Seat) => PhysicsKind::Device,
             Some(scripted_props::ScriptedVehicle::Flyer) => PhysicsKind::ScriptedFlyer,

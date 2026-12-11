@@ -1,7 +1,7 @@
 //! The camera and what it sees: the PVS override, the texture camera, the
 //! camera clock, the far clip and the bloom override (builtins at
 //! `0x2a2f50`, `0x2a8bd0`, `0x2a8dc0`, `0x2a8e70`, `0x2ab400`,
-//! `0x2ac620`). Each body is checked against its evaluator's disassembly
+//! `0x2ac620`, and the near clip `0x2ab3b0`). Each body is checked against its evaluator's disassembly
 //! (`h2 disasm`).
 use super::{Body, Host, HostResult, NONE, Spec, VOID, handle};
 use hs::vm::{Cell, fistp};
@@ -27,6 +27,8 @@ pub trait CameraHost {
     fn has_camera_settings(&mut self) -> HostResult<bool>;
     /// The far clip distance (settings `+0x194`), bits.
     fn set_far_clip(&mut self, bits: u32) -> HostResult<()>;
+    /// The near clip distance (settings `+0x190`), bits.
+    fn set_near_clip(&mut self, bits: u32) -> HostResult<()>;
     /// Reset the camera settings (`[0x005093e0]`, nothing without it): its
     /// `0x3fc` bytes zeroed, then 1.0 at `+0x180`, `+0x184`, `+0x188`,
     /// `+0x18c` and `+0x3f8`, and 0.0 at `+0x190`.
@@ -43,6 +45,7 @@ pub const SPECS: &[Spec] = &[
     Spec::new(0x002a_8e70, "pvs_clear", pvs_clear),
     Spec::new(0x002a_2f50, "texture_camera_off", texture_camera_off),
     Spec::new(0x002a_b400, "cinematic_set_far_clip_distance", set_far_clip_distance),
+    Spec::new(0x002a_b3b0, "cinematic_set_near_clip_distance", set_near_clip_distance),
     Spec::new(0x002a_c620, "rasterizer_bloom_override", bloom_override),
 ];
 
@@ -82,6 +85,15 @@ fn texture_camera_off(h: &mut dyn Host, _: &[Cell]) -> HostResult<Cell> {
 fn set_far_clip_distance(h: &mut dyn Host, args: &[Cell]) -> HostResult<Cell> {
     if h.has_camera_settings()? {
         h.set_far_clip(args[0].0)?;
+    }
+    Ok(VOID)
+}
+
+/// `0x002ab3b0` (`cinematic_set_near_clip_distance`): the argument stored
+/// at settings `+0x190`; nothing without camera settings.
+fn set_near_clip_distance(h: &mut dyn Host, args: &[Cell]) -> HostResult<Cell> {
+    if h.has_camera_settings()? {
+        h.set_near_clip(args[0].0)?;
     }
     Ok(VOID)
 }

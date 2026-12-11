@@ -123,7 +123,7 @@ fn the_catalogue_parses_and_names_each_facet_by_its_kind() {
     let c = catalogue();
     assert!(c.facets.len() >= 20, "{}", c.facets.len());
     let ladder: Vec<&str> = c.facets.iter().filter(|f| f.ladder).map(|f| f.name.as_str()).collect();
-    assert_eq!(ladder, ["unit.hud", "weapon.hud"]);
+    assert_eq!(ladder, ["unit.hud", "weapon.hud", "vehicle.prompts"]);
     let hud = facet("unit.hud").unwrap();
     assert_eq!((hud.kind.as_str(), hud.axis.as_str(), hud.fit), ("unit", "hud", Fit::Portable));
     assert_eq!(facet("vehicle.drive").unwrap().fit, Fit::Bound);
