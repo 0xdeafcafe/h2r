@@ -35,6 +35,9 @@ pub const RMFL: &str = "rmfl";
 /// with the options of `shaders\custom_options`
 /// (docs/games/h3/materials.md, "Self-illumination options").
 pub const RMCS: &str = "rmcs";
+/// The decal shader (`shaders\decal`): a scenario decal's, and an object
+/// model material's (docs/games/h3/materials.md, "The decal family").
+pub const RMD: &str = "rmd ";
 
 /// The picks of `shaders\foliage` that [`Family::Standard`] draws: every
 /// retail foliage material's (Valhalla's pines and trees). Its albedo
@@ -103,7 +106,7 @@ pub const STANDARD: &[(&str, &[&str])] = &[
     ),
     ("bump_mapping", &["standard", "off", "detail"]),
     ("alpha_test", &["none", "simple", "multiply_map"]),
-    ("self_illumination", &["off", "simple", "illum_detail", "self_illum_times_diffuse", "plasma", "3_channel_self_illum", "simple_with_alpha_mask", "meter"]),
+    ("self_illumination", &["off", "simple", "illum_detail", "self_illum_times_diffuse", "plasma", "3_channel_self_illum", "simple_with_alpha_mask", "meter", "from_diffuse"]),
     ("blend_mode", &["opaque", "additive", "multiply", "alpha_blend", "double_multiply", "pre_multiplied_alpha"]),
     ("parallax", &["off", "simple", "interpolated"]),
 ];
@@ -171,6 +174,9 @@ pub fn approximations_of(group: FourCc, picks: &[(String, String)]) -> Vec<&'sta
     if FourCc::new(RMFL) == Some(group) {
         out.extend_from_slice(FOLIAGE_APPROXIMATED);
     }
+    if FourCc::new(RMD) == Some(group) {
+        out.extend(crate::decals::approximations(picks));
+    }
     out
 }
 
@@ -219,6 +225,7 @@ pub fn family_for(group: &str, picks: &[(String, String)]) -> std::result::Resul
             }
             Ok(Family::Standard)
         }
+        RMD => crate::decals::family(picks),
         g => Err(format!("'{g}': no native family")),
     }
 }
@@ -561,6 +568,7 @@ pub fn stored(family: Family, picks: &[(String, String)], params: &Params, chart
                     "illum_detail" => &["self_illum_map", "self_illum_detail_map"],
                     "plasma" => &["noise_map_a", "noise_map_b"],
                     "meter" => &["meter_map"],
+                    "from_diffuse" => &[],
                     _ => &["self_illum_map"],
                 };
                 for (k, name) in names.iter().enumerate() {
@@ -619,6 +627,7 @@ pub fn stored(family: Family, picks: &[(String, String)], params: &Params, chart
                         s.colors = [color("channel_b").unwrap_or([0.0; 4]), color("channel_c").unwrap_or([0.0; 4])];
                     }
                     "simple_with_alpha_mask" => s.glow = h3_tags::shader::Glow::MapAlpha,
+                    "from_diffuse" => s.glow = h3_tags::shader::Glow::FromDiffuse,
                     "meter" => {
                         s.glow = h3_tags::shader::Glow::Meter;
                         s.color = color("meter_color_on").unwrap_or([0.0; 4]);
@@ -992,7 +1001,7 @@ pub fn family_of<R: Read + Seek>(m: &mut H3Map<R>, id: TagId) -> std::result::Re
 /// transparent pass ([`crate::structure::part_kind`]).
 pub fn native_of<R: Read + Seek>(m: &mut H3Map<R>, id: TagId) -> std::result::Result<(Family, BlendMode), String> {
     let group = m.tag_group(id).map_err(|e| e.to_string())?;
-    let name = [RMSH, RMTR, RMHG, RMFL, RMCS].into_iter().find(|g| FourCc::new(g) == Some(group));
+    let name = [RMSH, RMTR, RMHG, RMFL, RMCS, RMD].into_iter().find(|g| FourCc::new(g) == Some(group));
     let Some(name) = name else {
         return Err(format!("{group:?}: no native family"));
     };
@@ -1003,7 +1012,7 @@ pub fn native_of<R: Read + Seek>(m: &mut H3Map<R>, id: TagId) -> std::result::Re
 /// The tag of render method `path` in `m`: an `rmsh`, `rmtr`, `rmhg` or
 /// `rmfl` of that name, case folded.
 pub fn find<R: Read + Seek>(m: &H3Map<R>, path: &str) -> Option<TagId> {
-    [RMSH, RMTR, RMHG, RMFL, RMCS].into_iter().find_map(|g| {
+    [RMSH, RMTR, RMHG, RMFL, RMCS, RMD].into_iter().find_map(|g| {
         let g = FourCc::new(g)?;
         m.tags_of_group(g).into_iter().find(|&id| m.tag_name(id).is_some_and(|n| n.eq_ignore_ascii_case(path)))
     })

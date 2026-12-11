@@ -364,6 +364,10 @@ pub enum Glow {
     /// (`meter_value`) reaches the alpha, `colors[0]` `meter_color_off`
     /// elsewhere. The Covenant weapons' holographic panels.
     Meter = 5,
+    /// `self_illumination=from_diffuse`: the albedo entry point's colour
+    /// (base times detail times `albedo_color`) times `self_illum_color`
+    /// and `self_illum_intensity`; it reads no map of its own.
+    FromDiffuse = 6,
 }
 
 impl Glow {
@@ -375,6 +379,7 @@ impl Glow {
             3 => Some(Glow::Multilayer),
             4 => Some(Glow::MapAlpha),
             5 => Some(Glow::Meter),
+            6 => Some(Glow::FromDiffuse),
             _ => None,
         }
     }
@@ -1162,13 +1167,13 @@ mod tests {
         let back = Halo3Shader::parse(&plasma.to_bytes()).unwrap();
         assert_eq!(back, plasma);
         assert_eq!(back.map_keys().collect::<Vec<_>>(), [40, 41, 42, 51, 52]);
-        for (glow, raw) in [(Glow::Map, 0), (Glow::Plasma, 1), (Glow::ThreeChannel, 2), (Glow::Multilayer, 3), (Glow::MapAlpha, 4), (Glow::Meter, 5)] {
+        for (glow, raw) in [(Glow::Map, 0), (Glow::Plasma, 1), (Glow::ThreeChannel, 2), (Glow::Multilayer, 3), (Glow::MapAlpha, 4), (Glow::Meter, 5), (Glow::FromDiffuse, 6)] {
             assert_eq!(Glow::from_raw(raw), Some(glow));
             let s = Halo3Shader { self_illum: Some(SelfIllum { glow, ..Default::default() }), ..Default::default() };
             assert_eq!(Halo3Shader::parse(&s.to_bytes()).unwrap().self_illum.unwrap().glow, glow);
         }
-        assert_eq!(Glow::from_raw(6), None);
-        // A glow outside the six is refused.
+        assert_eq!(Glow::from_raw(7), None);
+        // A glow outside the seven is refused.
         let mut bad = plasma.to_bytes();
         bad[GLOW] = 9;
         assert_eq!(Halo3Shader::parse(&bad), None);

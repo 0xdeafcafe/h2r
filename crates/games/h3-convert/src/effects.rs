@@ -404,7 +404,7 @@ const VIEWER_FACING: u16 = 4;
 
 /// What a Halo 2 contrail leaves out of a Halo 3 beam system: named once on
 /// the beam's tag.
-pub const BEAM_LOSS: &str = "beam drawn as contrails behind a projectile that flies its length in two ticks and holds for the event's duration (Halo 2's effect parts play no contrail): the beam's offset, rotation, profile density and offset, intensity and black point, and every function of its age or position, are not followed; it ends where its projectile hits (or at its length), not at the effect's second location";
+pub const BEAM_LOSS: &str = "beam drawn as contrails behind a projectile that flies its length in two ticks and holds for the event's duration (Halo 2's effect parts play no contrail): the beam's offset, rotation, profile density and offset, intensity and black point, and every function of its age or position, are not followed; it ends where its projectile hits (or at its length), not at the effect's second location (by design: Halo 2's contrail has none of those profile fields, and its effect part names one location and a projectile to trail, not a line between two markers)";
 
 /// Why a thickness or alpha that changes along a beam is drawn at one value
 /// and loses nothing Halo 2 can show (`cont` points are states of a point's
@@ -482,7 +482,7 @@ pub struct ContrailSystem {
 
 /// What a Halo 2 contrail leaves out of a Halo 3 contrail system: named once
 /// on the contrail system's tag.
-pub const CONTRAIL_LOSS: &str = "contrail drawn as a Halo 2 contrail attached to the projectile: the profiles' self acceleration, offset, rotation, secondary alpha, black point, palette gradient over age, intensity, the origin and edge fades, the level of detail and every function of a profile's age, speed or the effect's scales, are not followed";
+pub const CONTRAIL_LOSS: &str = "contrail drawn as a Halo 2 contrail attached to the projectile: the profiles' self acceleration, offset, rotation, secondary alpha, black point, palette gradient over age, intensity, the origin and edge fades, the level of detail and every function of a profile's age, speed or the effect's scales, are not followed (by design: Halo 2's contrail has no such fields)";
 
 /// Points a second a contrail system with no readable emission rate makes.
 pub const CONTRAIL_RATE: f32 = 30.0;
@@ -507,6 +507,10 @@ pub fn read_contrail_system(s: &Struct) -> ContrailSystem {
     }
 }
 
+/// Why a blend Halo 2's contrail lacks is drawn as the nearest one it has.
+pub const BLEND_BY_DESIGN: &str =
+    "by design: Halo 2's contrail framebuffer blends are alpha blend, multiply, double multiply, add, subtract, component min, component max and alpha-multiply add, with no destination-alpha or pre-multiplied form";
+
 /// Halo 2's `framebuffer_blend_function` for the `blend_mode` option
 /// `option` of Halo 3's `shaders\beam`, and what it loses.
 pub fn contrail_blend(option: &str) -> (u16, Option<String>) {
@@ -518,9 +522,9 @@ pub fn contrail_blend(option: &str) -> (u16, Option<String>) {
         "double_multiply" => (2, None),
         "maximum" => (6, None),
         "opaque" => (10, None),
-        "add_src_times_dstalpha" => (3, Some("blend add_src_times_dstalpha: added".into())),
-        "inv_alpha_blend" | "pre_multiplied_alpha" => (0, Some(format!("blend {option}: alpha blended"))),
-        other => (3, Some(format!("blend {other:?}: Halo 2 has no such blend; added"))),
+        "add_src_times_dstalpha" => (3, Some(format!("blend add_src_times_dstalpha: added ({BLEND_BY_DESIGN})"))),
+        "inv_alpha_blend" | "pre_multiplied_alpha" => (0, Some(format!("blend {option}: alpha blended ({BLEND_BY_DESIGN})"))),
+        other => (3, Some(format!("blend {other:?}: Halo 2 has no such blend; added ({BLEND_BY_DESIGN})"))),
     }
 }
 

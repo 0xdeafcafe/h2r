@@ -239,7 +239,7 @@ A man cannon, lift or grav pad pushes through its physics model's phantoms. Halo
 
 A crate's phantoms join its solid physics model (`objects::crate_physics_with`: the solid body first, each phantom's after it, all in the region's permutation). A scenery or machine with phantoms, and a crate left with no solid cell or no solid shape, gets a physics model of the phantoms alone, at its `phmo`'s path, named by its `hlmt`. The solid material names no phantom type (`-1`) once the model has types.
 
-Left out, each named on the `phmo` (`phantoms::TERMS_COPIED` among them): the terms are copied as Halo 3 states them, and neither their units nor `use_acceleration_as_force` were compared with a retail Halo 2 lift; the words of a `type6_shapes` element past its child (`+0x10..+0x20`) are written zero (their meaning is not established, [collision.md](../../formats/tags/collision.md), "Shapes"); a shape naming no type, a type the model lacks, a flat piece, or flag bits and orbit terms Halo 2 lacks. The disc and engine checks are the coordinator's: stepping into Guardian's man cannon should launch the player.
+Left out, each named on the `phmo`: the words of a `type6_shapes` element past its child (`+0x10..+0x20`) are written zero (their meaning is not established, [collision.md](../../formats/tags/collision.md), "Shapes"); a shape naming no type, a type the model lacks, a flat piece, or flag bits and orbit terms Halo 2 lacks (by design). The terms are copied as Halo 3 states them; neither their units nor `use_acceleration_as_force` were compared with a retail Halo 2 lift (not verified: stepping into Guardian's man cannon should launch the player, and the disc and engine checks are the coordinator's).
 
 ### Effect scenery
 
@@ -253,7 +253,7 @@ An effect scenery (`.efsc`: Guardian's `mancannon` and `holy_light_lift`, Constr
 | attachments | one `effe` per Halo 3 `effe` attachment: the effect converted as an item's are (`arsenal::convert_refs`: its sounds stored, its particles planned, its beams carried by projectiles, [weapons.md](weapons.md#effects-and-sounds)), marker none (the object's origin), no scale functions |
 
 The effect loops as its own `loop_start_event` says, converted as it stands (Guardian's two start their `looping` event at index 0): the attachment is made with the object and lives as long as it does.
-An effect with no part Halo 2 plays (Guardian's two are light volumes alone) leaves nothing to attach, and the placement is dropped, naming the effect's parts under its own key. Named, on the `efsc`: another kind of attachment (a light, a sound), functions, widgets and change colours, and a marker the null model held (the effect plays at the origin). Whether Halo 2 plays an attached effect again when its events end, as Halo 3 does, is not checked in the game.
+An effect with no part Halo 2 plays (Guardian's two are light volumes alone) leaves nothing to attach, and the placement is dropped, naming the effect's parts under its own key. Named, on the `efsc`: another kind of attachment (a light, a sound), functions, widgets and change colours, and a marker the null model held (the effect plays at the origin, by design: Halo 3's null model has none either). Whether Halo 2 plays an attached effect again when its events end, as Halo 3 does, is not checked in the game.
 
 ## Rules and limits
 
@@ -267,7 +267,7 @@ An effect with no part Halo 2 plays (Guardian's two are light volumes alone) lea
 | Spring or position motors, powered chains | `its physics model's n spring or position motors and powered chains are not converted`, on the `phmo` |
 | A weapon's or equipment's physics model | none: the collision model is the item's shape; a projectile's is a by-design loss (it flies as a point) |
 | A water density class on an object with no extension area (`scen`, `mach`, `crea`) | `water density class n is not carried: a Halo 2 scen has no water area, so it does not float`, on the object |
-| A phantom's flag bits, orbit terms or volumes Halo 2 cannot hold | `phantom type n: ...`, `n phantom shapes name no phantom type ...`, `n phantom pieces are flat ...`, and `phantoms::TERMS_COPIED`, on the `phmo` |
+| A phantom's flag bits, orbit terms or volumes Halo 2 cannot hold | `phantom type n: ...`, `n phantom shapes name no phantom type ...`, `n phantom pieces are flat ...`, on the `phmo`; the flag bits and orbit terms are by design |
 | Effect scenery placement (`.efsc`) whose effect has no part Halo 2 plays | `<efsc key>: no effect Halo 2 plays; it would play nothing`, on the placement; the effect's own parts are named under the effect ("Effect scenery") |
 | Crate with neither a collision nor a physics model | `no collision: ...` (`objects::CRATE_NO_COLLISION`), on the `bloc`; placed as scenery |
 | Collision built from the physics model | `physics_shapes::FROM_PHYSICS`, on the `phmo`; with each shape left out, rounded sphere ends and the convex radius |

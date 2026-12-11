@@ -154,9 +154,37 @@ fn the_second_pass_by_design_differences_are_not_errors() {
     }
     for why in [
         "flags scared_by_ai: Halo 2's flock has no such flag",
-        "x.crea: its physics model's 9 spring or position motors and powered chains are not converted: Halo 2's physics model has none",
+        "x.crea: its physics model is not converted: a creature's body",
         "Halo 3 damage response (drdf) has no Halo 2 home: damage_response",
     ] {
         assert!(!is_by_design(why), "{why}");
+    }
+}
+
+/// The third pass: what Halo 2 has no concept of says so in its own text
+/// ("(by design: ...)"), and the same loss with a real gap does not.
+#[test]
+fn the_third_pass_by_design_differences_are_not_errors() {
+    use h3_convert::{arsenal, effects};
+    assert!(is_by_design(effects::CONTRAIL_LOSS));
+    assert!(is_by_design(effects::BEAM_LOSS));
+    for option in ["add_src_times_dstalpha", "inv_alpha_blend", "pre_multiplied_alpha", "invented"] {
+        let (_, lost) = effects::contrail_blend(option);
+        assert!(is_by_design(&lost.expect("a blend Halo 2 lacks is named")), "{option}");
+    }
+    assert!(effects::contrail_blend("additive").1.is_none());
+    // An effect authored empty plays nothing in either game; one whose
+    // parts Halo 2 cannot play is still an error.
+    assert!(is_by_design(&format!("{}: {}", arsenal::NO_PART, arsenal::EMPTY_BY_DESIGN)));
+    assert!(!is_by_design(arsenal::NO_PART));
+    // An image no map of the disc holds pixels for.
+    assert!(is_by_design(&format!("no pixel data: resource 4 is empty: no other map of the set has it either {}", h3_map::bitmap::NOWHERE_BY_DESIGN)));
+    assert!(!is_by_design("no pixel data: resource 4 is empty: the map stores no pixels for it"));
+    for why in [
+        "not placed (x2): role vehicle.elephant: core/sandboxes/halo2.sandbox.yaml has none for it (by design: the sandbox file lists none on purpose, with the reason beside the row)",
+        "x.bloc: its physics model's 2 spring or position motors and powered chains are not converted: Halo 2's physics model has none (by design: Halo 2's physics model has no motor or powered chain, so a plant's spring sway is not simulated and the body stands still)",
+        "water values kept in the engine extension for the buoyancy step: density 1 against water's, mass 2, box [0, 0, 0] to [1, 1, 1] (by design: nothing is lost, Halo 2's tag has no water fields so the engine extension holds them)",
+    ] {
+        assert!(is_by_design(why), "{why}");
     }
 }

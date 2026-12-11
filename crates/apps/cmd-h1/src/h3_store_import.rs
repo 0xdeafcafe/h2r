@@ -67,7 +67,7 @@ use crate::h3_store_losses::{self, Loss};
 
 /// Raised when this import's output changes for the same source. Part of
 /// every inputs hash and of the converter version the store records.
-pub const CONVERTER: u32 = 127;
+pub const CONVERTER: u32 = 128;
 
 /// The maps imported when none is asked for: every `maps/*.map` of the disc
 /// whose header says multiplayer (`h3_map::disc::multiplayer_maps`; the
@@ -1302,7 +1302,14 @@ fn texture_packs<R: std::io::Read + std::io::Seek>(
                     p.pack.bytes() as f64 / f64::from(1 << 20)
                 ));
                 for why in p.losses {
-                    report.errors.push((key.clone(), format!("texture pack: {why}")));
+                    // A by-design difference (an image no map of the disc
+                    // holds pixels for) is a loss in `losses.txt`, not an
+                    // error.
+                    if h3_store_losses::is_by_design(&why) {
+                        report.structure_losses.push(format!("{key}: texture pack: {why}"));
+                    } else {
+                        report.errors.push((key.clone(), format!("texture pack: {why}")));
+                    }
                 }
             }
             Err(why) => report.errors.push((key, format!("texture pack: {why}"))),

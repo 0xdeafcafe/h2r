@@ -100,8 +100,8 @@ pub(super) const NOT_NEEDED: &[NotNeeded] = &[
     ),
     n(
         0x000bdb60,
-        EBX,
-        "ebx: push ebx at 0xbdb60 saves it; mov ebx,edx at 0xbdb6e writes it before any read or call (the first call is 0xbdb72, live in eax edi)",
+        EBX | ESI | EDI,
+        "ebx: push ebx at 0xbdb60 saves it; mov ebx,edx at 0xbdb6e writes it before any read or call (the first call is 0xbdb72, live in eax edi); esi: push esi at 0xbdb66 saves it; mov esi,eax at 0xbdb6c writes it before any read or call; edi: push edi at 0xbdb67 saves it; mov edi,ecx at 0xbdb68 writes it before any read or call. Retail's caller (0xbd7a5..0xbd907) sets eax, ecx and edx and pushes three words",
     ),
     n(
         0x000beb30,
@@ -147,6 +147,71 @@ pub(super) const NOT_NEEDED: &[NotNeeded] = &[
         0x001237e0,
         EBX | ESI | EDI,
         "ebx: push ebx at 0x1237e0 saves it; mov ebx,esi at 0x1237e5 writes it before any read; esi: push esi at 0x1237e1 saves it; mov esi,eax at 0x1237e2 writes it before any read; edi: push edi at 0x1237e4 saves it; mov edi,[esi+0Ch] at 0x1237fc writes it; before that the entry edi reaches only 0x123680 and 0x16ba40, whose live in lists no edi; pop at 0x12389f-0x1238a3. The walk's own reads follow 0x1234a0's call to 0x13d370, whose unbounded stack-argument dependency is mapped onto the saved slots",
+    ),
+    n(
+        0x00123c20,
+        ECX | EDX | EBX,
+        "ebx: push ebx at 0x123c25 saves it; xor bl,bl at 0x123c56 writes bl, after which only bl is read (0x123c58, 0x123c5e, 0x123cbb, 0x123cda, 0x123d10); pop ebx at 0x123d16; ecx, edx: mov ecx,944h at 0x123c64 and mov edx,[4E6094h] at 0x123c94 write them before any read; the calls before that (0x2d15da at 0x123c32 and 0x123c48) are stack-argument kernel thunks that read neither. The callees are the stack-argument copies 0x2d15da and 0x3203e0. Retail's driver (0x137cd0, call eax at 0x137cda) sets no register for a row's callback",
+    ),
+    n(
+        0x000bab40,
+        EBX | ESI | EDI,
+        "ebx: push ebx at 0xbab44 saves it and mov ebx,[esp+0Ch] at 0xbab45 writes it before any read; esi: push esi at 0xbab55 saves it and lea esi at 0xbab56 writes it; edi: push edi at 0xbab7b saves it and mov edi,[esp+1Ch] at 0xbab7c writes it, before the first call (0x10aac0 at 0xbab8e). The arguments are the three stack words (ret 0Ch), no register",
+    ),
+    n(
+        0x000bc820,
+        EAX | ECX | EDX | EBX | ESI | EDI,
+        "eax, ecx, edx: mov ecx,[4E0300h] at 0xbc820, mov edx,[ecx+44h] at 0xbc826 and mov eax,edi at 0xbc833 write them before any read or call; esi: push esi at 0xbc82d saves it and lea/mov esi at 0xbc83d writes it; edi: push edi at 0xbc82e saves it and mov edi,[esp+30h] at 0xbc82f writes it; ebx: the entry value is never read: push ebx at 0xbc890 saves it and lea ebx at 0xbc891 writes it, and on the paths that skip that, every callee (0xbc5e0, 0xbd090, 0x108cd0, 0xbdef0, 0xbef30, the recursion at 0xbc937) takes the handle on the stack or in edi/esi and saves ebx before writing it. The argument is the handle, one stack word (ret 4)",
+    ),
+    n(
+        0x000bd090,
+        EBX | ESI | EDI,
+        "ebx, esi, edi: push at 0xbd096, 0xbd098 and 0xbd099 save them; mov esi at 0xbd0ac, mov ebx,[esi+ecx+8] at 0xbd0ba and mov edi,edx at 0xbd0fc write them before the first call (0x1d3920 at 0xbd1a7 or 0xe1670 at 0xbd18c). The argument is the handle, one stack word",
+    ),
+    n(
+        0x000ddfb0,
+        EBX,
+        "ebx: push ebx at 0xddfce saves it; xor bl,bl at 0xddfcf writes bl, after which only bl is read (cmp [eax+44h],bl at 0xddfff, mov al,bl at 0xde074); the callee 0xe4050 (0xde067) takes eax only and never touches ebx. esi is the object (mov ecx,esi at 0xddfb0), set by retail's caller",
+    ),
+    n(
+        0x0010dc70,
+        EBX,
+        "ebx: push ebx at 0x10dc73 saves it; xor bl,bl at 0x10dcb4 writes bl, after which only bl is read (mov bl,1 at 0x10ddb2, mov al,bl at 0x10dde7, 0x10de24); no call in the function. eax (the unit) is the argument",
+    ),
+    n(
+        0x0010eef0,
+        ECX | EBX | ESI | EDI,
+        "ecx: push ecx at 0x10eef0 only reserves the slot [esp+10h] that 0x10f630 fills through edx (0x10efab); mov ecx,eax at 0x10eefd writes it before any read; ebx: push at 0x10eef1, mov ebx,[esi+ecx*4+8] at 0x10ef08 writes it; esi: push at 0x10eef3, mov esi,[esi+44h] at 0x10eefa writes it; edi: push at 0x10ef21, mov edi,7000101h at 0x10ef22 writes it, all before the first call (0x10f630 at 0x10efb3, 0x1ce180 at 0x10f025, which get edx/esi and ecx/edx/edi as written here). The arguments are eax, dl and one stack word (ret 4)",
+    ),
+    n(
+        0x001c4b00,
+        ESI | EDI,
+        "esi: push esi at 0x1c4b35 saves it and lea esi at 0x1c4b36 writes it; edi: push edi at 0x1c4b05 saves it and lea edi at 0x1c4b06 writes it, both before the first call (0x1d1c10 at 0x1c4b46, which needs esi as written here). eax (the object) and ebx (the velocity block, tested at 0x1c4bb6/0x1c4bff) are real inputs; the other two arguments are stack words (ret 8)",
+    ),
+    n(
+        0x001d1c10,
+        ECX | EBX,
+        "ecx: push ecx at 0x1d1c10 only reserves the byte [esp+0Fh] that 0x30bc40 fills (0x1d1c28..0x1d1c2d); mov ecx,[eax+edi+40h] at 0x1d1c24 writes ecx before the call; ebx: push ebx at 0x1d1c14 saves it and xor bl,bl at 0x1d1c16 writes bl, after which only bl is read (mov al,bl at 0x1d1c44, 0x1d1c51). esi (the component) is the real input",
+    ),
+    n(
+        0x001e55d0,
+        ECX | EDX | EBX | ESI | EDI,
+        "ecx, edx: lea ecx,[ebx+24h] at 0x1e55f2 and mov edx,[eax] at 0x1e55f0 write them before any read or call; ebx: push at 0x1e55dc, mov ebx,eax at 0x1e55dd writes it; esi, edi: push at 0x1e55e5/0x1e55e6, mov edi,[ebp+0Ch] at 0x1e55e7 and mov esi,[edx] at 0x1e5623 write them, before the first call. eax (the output) is the input; the other two arguments are stack words",
+    ),
+    n(
+        0x001e5a60,
+        ESI | EDI,
+        "esi: push esi at 0x1e5a60 saves it and mov esi,ecx at 0x1e5a61 writes it; edi: push edi at 0x1e5a63 saves it and mov edi,eax at 0x1e5a64 writes it, before every read and call. eax, ecx and ebx (the state, read at 0x1e5a81) are the inputs",
+    ),
+    n(
+        0x001ec500,
+        EBX,
+        "ebx: push ebx at 0x1ec500 saves it; xor bl,bl at 0x1ec50e writes bl, after which only bl is read (mov al,bl at 0x1ec569); the callee 0x11c5b0 (0x1ec560) saves ebx and writes bl (0x11c5b1) before reading it. edi (the object, read at 0x1ec51c) is the input",
+    ),
+    n(
+        0x001792b0,
+        EAX | EDX | EBX | ESI | EDI,
+        "eax, edx: mov eax,[4EA93Ch] at 0x1792b0 and mov edx,[4E3B44h] at 0x1792bb write them before any read; esi, edi: push at 0x1792c2/0x1792c3, mov edi,[esp+1Ch] at 0x1792c4 and mov esi,edi at 0x1792c8 write them, before the first call (0x179020 at 0x1793a9); ebx: push ebx at 0x1792ff saves it; mov bl,1 at 0x179368 or xor bl,bl at 0x179384 writes bl on every path to the reads (test bl,bl at 0x1793be, 0x1793e6), and no call reads the entry ebx. The arguments are the two stack words (ret 8)",
     ),
     n(
         0x000123b0,

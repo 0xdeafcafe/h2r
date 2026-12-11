@@ -349,7 +349,7 @@ pub fn convert_player_with<R: Read + Seek>(
     let graph = refs3.animation.ok_or_else(|| invalid(format!("{hlmt_key}: no animation graph")))?;
     if let Some(p) = refs3.physics {
         let k = h3_key(&set.main, p, prefix)?;
-        losses.push((k, "Halo 3's physics model is not read: the biped's is built from its collision".to_owned()));
+        losses.push((k, "Halo 3's physics model is not read: the biped's is built from its collision (by design: the biped dies and ragdolls on Halo 2's physics model, which Halo 2 builds from the collision model's regions; Halo 3's rigid bodies and joints are not a Halo 2 ragdoll)".to_owned()));
     }
 
     let (mode_key, m) = render_model(set, render, prefix, &mut losses)?;

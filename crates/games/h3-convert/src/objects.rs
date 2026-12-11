@@ -1133,7 +1133,7 @@ pub fn convert_object_with<R: Read + Seek>(
             losses.push((
                 k.clone(),
                 format!(
-                    "{what}: its physics model's {} spring or position motors and powered chains are not converted: Halo 2's physics model has none",
+                    "{what}: its physics model's {} spring or position motors and powered chains are not converted: Halo 2's physics model has none (by design: Halo 2's physics model has no motor or powered chain, so a plant's spring sway is not simulated and the body stands still)",
                     b.motors
                 ),
             ));
