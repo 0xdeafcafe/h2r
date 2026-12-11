@@ -1350,7 +1350,7 @@ mod tests {
         // the shader's units.
         let part = Placed::of(&Body { yaw: 10.0, ..Body::of(BodyKind::Ring) });
         let worn = Some(Wear { part, look: Look::default(), first: 3, count: 40, margin: 1.5 });
-        let painted = super::rows(&[ring(), planet], SPACE_LIGHT, [1.0; 3], [0.0, 0.6, 0.8], &[worn, worn], true);
+        let painted = super::rows(&[ring(), planet], SPACE_LIGHT, [1.0; 3], [0.0, 0.6, 0.8], &[worn, worn], true, false);
         let ring_at = HEADER_ROWS;
         let e = unit(part.centre);
         assert_eq!(painted[ring_at + 2][3], 3.0, "a ring, painted");
