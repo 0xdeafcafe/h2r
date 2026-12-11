@@ -67,10 +67,18 @@ pub const SLOPE_RANGE: f32 = 1.0;
 pub const SLOPE_SCROLL: [f32; 2] = [0.012, 0.008];
 /// The distance over which the slope fades (**S**).
 pub const DAMPING_DISTANCE: f32 = 80.0;
-/// The reflection's weight head on (**S**: the Fresnel ramp's first texel
-/// is not read).
-pub const FRESNEL_F0: f32 = 0.05;
-/// How far the bump bends the scene behind (**S**).
+/// The reflection's weight head on: retail's Fresnel ramp is alpha 0
+/// looking straight down (docs/engine/native-render/post/graphics-options.md,
+/// pool stages). The water shader's Halo 2 path (`Options::refraction` 2)
+/// weighs by `WATER_H2_FRESNEL_MAX * (1 - n.v)` and does not read this.
+pub const FRESNEL_F0: f32 = 0.0;
+/// The refraction option the look takes: Halo 2's fixed bump-environment
+/// offset (`texbem`: no thickness or distance term).
+pub const REFRACTION_FIXED: u8 = 2;
+/// The bump's offset on the scene behind, as a fraction of the screen per
+/// unit of slope (**S**: retail's is the structure parameter block's
+/// `+0x68` word times the view-turned matrix, `structure_parameters`, not
+/// read here).
 pub const REFRACTION_SHIFT: f32 = 0.25;
 /// The distance over which the scene behind the water is lost (**S**: far
 /// past any pool, so the water is clear).
@@ -257,7 +265,7 @@ pub fn look_of(shader: &Shader, material: u16) -> Look {
     if shader.reflection.is_some() {
         maps[water_pack::map::ENVIRONMENT] = MapRef { key: key(material, 2), layout: Layout::Cube, layers: 6, clamp: true };
     }
-    let options = Options { global_shape: 0, foam: 0, reflection: u8::from(shader.reflection.is_some()), refraction: 1, bank_alpha: 0, watercolor: 0, no_dynamic_lights: false };
+    let options = Options { global_shape: 0, foam: 0, reflection: u8::from(shader.reflection.is_some()), refraction: REFRACTION_FIXED, bank_alpha: 0, watercolor: 0, no_dynamic_lights: false };
     Look { name: shader.name.clone(), options, params: p, maps }
 }
 
@@ -669,7 +677,8 @@ mod tests {
         use water_pack::param as q;
         let l = look_of(&pool(true, Some(Reflection::Flat([1, 2, 3]))), 5);
         assert_eq!(l.name, "levels\\test\\shaders\\pool");
-        assert_eq!(l.options, Options { global_shape: 0, foam: 0, reflection: 1, refraction: 1, bank_alpha: 0, watercolor: 0, no_dynamic_lights: false });
+        assert_eq!(l.options, Options { global_shape: 0, foam: 0, reflection: 1, refraction: REFRACTION_FIXED, bank_alpha: 0, watercolor: 0, no_dynamic_lights: false });
+        assert_eq!(l.options.refraction, 2, "no depth term in the shift");
         assert_eq!(&l.params[q::SLOPE_XFORM..q::SLOPE_XFORM + 4], &[4.0, 2.0, 0.0, 0.0]);
         assert_eq!(&l.params[q::SLOPE_RANGE..q::SLOPE_RANGE + 2], &[SLOPE_RANGE, SLOPE_RANGE]);
         assert_eq!((l.params[q::WAVE_HEIGHT], l.params[q::WAVE_HEIGHT_AUX]), (0.0, 1.0));
@@ -692,6 +701,9 @@ mod tests {
         // The look reaches the shader's block: the slope's tile and the scroll.
         let block = native_render::water::look_block(&l, 10.0, EXPOSURE, Mode::Retail, [0.0; 3], [0.0; 2]);
         assert_eq!(&block[8..12], &[4.0, 2.0, (SLOPE_SCROLL[0] * 10.0).rem_euclid(1.0), (SLOPE_SCROLL[1] * 10.0).rem_euclid(1.0)]);
+        // The block's refraction mode (row 14, z) is the fixed offset's 2,
+        // which the shader reads as no thickness or distance scaling.
+        assert_eq!(block[14 * 4 + 2], 2.0);
     }
 
     /// The bump's signed slopes come out of the shader's decode as the slope
