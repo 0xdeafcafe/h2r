@@ -1156,3 +1156,37 @@ fn disc_convert_refs_with_particles_plans_the_particle_systems() {
     }
     assert!(checked > 0, "no effect on Guardian names a particle system");
 }
+
+/// Guardian's Spartan laser: its tracer (0.04 s) and firing (0.45 s)
+/// effects each play a projectile that carries the beam's contrail, the
+/// first-person twin of each beam left out, the beam's length 120, its
+/// bitmap the stored `fx\contrails\_bitmaps\beam`, and the laser's colour the
+/// palette gradient's red (docs/games/h3/notes/2026-12-11-beam-effect-scenery-evidence.md).
+#[test]
+#[ignore = "reads the Halo 3 and Halo 2 discs ($H3_ISO, $H2_DISC)"]
+fn disc_guardian_s_spartan_laser_beams_become_contrails_on_a_projectile() {
+    let Some(mut set) = guardian_set() else { return };
+    let halo2 = crate::tests::disc_halo2_globals();
+    let effe = FourCc::new("effe").unwrap();
+    let owner = TagKey::new(FourCC(*b"matg"), "halo3\\globals\\globals");
+    for (leaf, ms) in [("firing_tracer", 40), ("firing", 450)] {
+        let path = format!("objects\\weapons\\support_high\\spartan_laser\\fx\\{leaf}");
+        let id = set.main.find_tag(&path, effe).unwrap();
+        let c = convert_refs(&mut set, "halo3\\", &halo2, None, &owner, &[(effe, id)], None);
+        assert!(c.keys[0].is_some(), "{leaf}: {:?}", c.losses);
+        let carriers: Vec<&Out> = c.tags.iter().filter(|t| &t.key.group.0 == b"proj").collect();
+        assert_eq!(carriers.len(), 1, "{leaf}: the third-person beam only");
+        assert!(carriers[0].key.path.ends_with(&format!("_carrier_{ms}ms")), "{}", carriers[0].key);
+        let conts: Vec<&Out> = c.tags.iter().filter(|t| &t.key.group.0 == b"cont").collect();
+        assert_eq!(conts.len(), 1, "{leaf}");
+        assert_eq!(conts[0].root.bytes.len(), 0xf0);
+        let speed = f32::from_le_bytes(carriers[0].root.bytes[0x17c..0x180].try_into().unwrap());
+        assert_eq!(speed, 120.0 / crate::effects::BEAM_FLIGHT, "{leaf}: a beam of length 120");
+        assert!(
+            conts[0].refs.key(map::TagId(0xfc00_0000)).is_some_and(|k| k.path == "halo3\\fx\\contrails\\_bitmaps\\beam"),
+            "{leaf}: {:?}",
+            conts[0].refs.key(map::TagId(0xfc00_0000))
+        );
+        assert!(c.losses.iter().any(|(_, l)| l.contains("first person only")), "{leaf}: {:?}", c.losses);
+    }
+}

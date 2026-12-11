@@ -241,7 +241,19 @@ A crate's phantoms join its solid physics model (`objects::crate_physics_with`: 
 
 Left out, each named on the `phmo` (`phantoms::TERMS_COPIED` among them): the terms are copied as Halo 3 states them, and neither their units nor `use_acceleration_as_force` were compared with a retail Halo 2 lift; the words of a `type6_shapes` element past its child (`+0x10..+0x20`) are written zero (their meaning is not established, [collision.md](../../formats/tags/collision.md), "Shapes"); a shape naming no type, a type the model lacks, a flat piece, or flag bits and orbit terms Halo 2 lacks. The disc and engine checks are the coordinator's: stepping into Guardian's man cannon should launch the player.
 
-Effect scenery placements (`.efsc`: Guardian's `mancannon`, `holy_light_lift`, Construct's `gravlift`, the shrine's `jump_pad`) stay named losses: Halo 2 has no object that plays an effect from a scenario placement, and the `efsc` tag has no definition in `h3_map` to read its effect from. The push does not need them.
+### Effect scenery
+
+An effect scenery (`.efsc`: Guardian's `mancannon` and `holy_light_lift`, Construct's `gravlift`, the shrine's `jump_pad`, and the campaign levels' smoke, steam, bug swarms and waterfalls) is an object header over a null object model with one `effe` attachment at the marker `marker` (`h3_map` `defs/efsc.txt`, read by `effect_scenery::read`; [the note](notes/2026-12-11-beam-effect-scenery-evidence.md)). Halo 2 has no object that plays an effect from a placement, but any object attaches effects, so the placement is a Halo 2 scenery with no model that attaches the converted effect (`effect_scenery::convert`, run by `h3_store_level::effect_scenery_step` after the object step):
+
+| Halo 2 `scen` | From |
+|---|---|
+| object type | 6, scenery; the placement is an ordinary scenery placement (`scenario::becomes`, `Becomes::Object`) |
+| bounding radius and offset | the same |
+| model | null: Halo 3's null object draws nothing |
+| attachments | one `effe` per Halo 3 `effe` attachment: the effect converted as an item's are (`arsenal::convert_refs`: its sounds stored, its particles planned, its beams carried by projectiles, [weapons.md](weapons.md#effects-and-sounds)), marker none (the object's origin), no scale functions |
+
+The effect loops as its own `loop_start_event` says, converted as it stands (Guardian's two start their `looping` event at index 0): the attachment is made with the object and lives as long as it does.
+An effect with no part Halo 2 plays (Guardian's two are light volumes alone) leaves nothing to attach, and the placement is dropped, naming the effect's parts under its own key. Named, on the `efsc`: another kind of attachment (a light, a sound), functions, widgets and change colours, and a marker the null model held (the effect plays at the origin). Whether Halo 2 plays an attached effect again when its events end, as Halo 3 does, is not checked in the game.
 
 ## Rules and limits
 
@@ -254,7 +266,7 @@ Effect scenery placements (`.efsc`: Guardian's `mancannon`, `holy_light_lift`, C
 | A water density class on an object with no extension area (`scen`, `mach`, `crea`) | `water density class n is not carried: a Halo 2 scen has no water area, so it does not float`, on the object |
 | Crate's Halo 3 rigid bodies | `static: its Halo 3 rigid bodies' motion and motors are not converted` (`objects::CRATE_STATIC`), on the `bloc` |
 | A phantom's flag bits, orbit terms or volumes Halo 2 cannot hold | `phantom type n: ...`, `n phantom shapes name no phantom type ...`, `n phantom pieces are flat ...`, and `phantoms::TERMS_COPIED`, on the `phmo` |
-| Effect scenery placement (`.efsc`) | `an effect scenery placement: ...`, on the placement: Halo 2 has no object that plays an effect from a placement, and `efsc` has no definition here |
+| Effect scenery placement (`.efsc`) whose effect has no part Halo 2 plays | `<efsc key>: no effect Halo 2 plays; it would play nothing`, on the placement; the effect's own parts are named under the effect ("Effect scenery") |
 | Crate with neither a collision nor a physics model | `no collision: ...` (`objects::CRATE_NO_COLLISION`), on the `bloc`; placed as scenery |
 | Collision built from the physics model | `physics_shapes::FROM_PHYSICS`, on the `phmo`; with each shape left out, rounded sphere ends and the convex radius |
 | A physics model with no solid shape that converts | `no collision: its physics model's shapes do not convert: ...`, on the `phmo`; a crate is placed as scenery |
@@ -263,7 +275,7 @@ Effect scenery placements (`.efsc`: Guardian's `mancannon`, `holy_light_lift`, C
 | Collision that does not read, or whose materials have no global material (Halo 3's own, ported, else a `TABLE` alias; [geometry.md](geometry.md#global-materials)) | `collision left out: ...`, on the `coll`; placed without it |
 | Placement flags past bit 0, `game_engine_flags`, `symmetric_placement` | on the placement; placed in every game |
 | Decals | not objects: projected onto the structure and drawn by the decal family ([decals.md](decals.md)) |
-| Sound scenery, giants and bipeds, effect scenery | each with its reason ([scenario.md](scenario.md)) |
+| Sound scenery, giants and bipeds | each with its reason ([scenario.md](scenario.md)) |
 | Leaf systems (`lswd`), muffins (`mffn`) | `leaf system not converted: ...`, `muffins not converted: ...`, each on its own tag ("Leaf systems and muffins") |
 
 `h3_store_level::losses_key` records the losses of a tag the level reaches under `halo3\<scenario path>\objects.scnr` (they would refuse the level on their own key), each naming its tag. An object that fails to convert is not placed; its error is under its Halo 3 key.

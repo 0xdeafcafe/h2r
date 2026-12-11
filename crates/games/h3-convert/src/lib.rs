@@ -54,6 +54,8 @@
 //!   items as a Halo 2 `scnr` (docs/games/h3/scenario.md).
 //! - [`decals`]: the scenario's decals projected onto the structure's
 //!   triangles, drawn by the decal family (docs/games/h3/decals.md).
+//! - [`effect_scenery`]: an effect scenery (`efsc`) as a Halo 2 scenery with no
+//!   model that attaches the converted effect (docs/games/h3/objects.md).
 //! - [`ambient`]: leaf systems (`lswd`) and muffins (`mffn`), read and named
 //!   as losses (docs/games/h3/objects.md, "Leaf systems and muffins").
 //!
@@ -75,6 +77,7 @@ pub mod atmosphere;
 pub mod collision;
 pub mod decals;
 pub mod devices;
+pub mod effect_scenery;
 pub mod effects;
 pub mod flocks;
 pub mod geometry;

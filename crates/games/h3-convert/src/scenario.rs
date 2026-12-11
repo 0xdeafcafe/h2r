@@ -12,7 +12,7 @@
 //! |---|---|---|
 //! | `+0x08` skies | `0x08` | each `skies` element's sky, the `sky ` [`Level::skies`] names |
 //! | `+0x10` scenario type | | 1, multiplayer |
-//! | `+0x50` scenery, `+0x58` its palette | `0x5c`, `0x28` | every scenery placement outside `objects\multi\`, on the object [`Level::objects`] names ([`object_placement`]) |
+//! | `+0x50` scenery, `+0x58` its palette | `0x5c`, `0x28` | every scenery and effect scenery placement outside `objects\multi\`, on the object [`Level::objects`] names ([`object_placement`]) |
 //! | `+0xa0` device groups | `0x28` | every device group: name, initial value, change-only-once |
 //! | `+0xa8` machines, `+0xb0` their palette | `0x48`, `0x28` | every machine placement, the same way, with its power and position groups, device flags and machine flags |
 //! | `+0xb8` controls, `+0xc0` their palette | `0x44`, `0x28` | every control placement, on its `ctrl` tag, with the same device fields |
@@ -1256,16 +1256,14 @@ fn becomes(p: &Placement) -> Becomes {
             }
             _ => Becomes::Dropped("a multiplayer object with no Halo 2 netgame flag".into()),
         },
-        "scenery" | "machines" | "controls" | "crates" | BSP_SCENERY | BSP_MACHINES | BSP_CONTROLS | BSP_CRATES => {
-            Becomes::Object
-        }
+        "scenery" | "machines" | "controls" | "crates" | "effect_scenery" | BSP_SCENERY | BSP_MACHINES | BSP_CONTROLS
+        | BSP_CRATES => Becomes::Object,
         BSP_OTHER => Becomes::Dropped(format!(
             "a structure BSP object of group {}: only scenery, crates, machines and controls are placed",
             o.group
         )),
         "sound_scenery" => Becomes::SoundScenery,
         "giants" | "bipeds" => Becomes::Dropped(format!("a {} placement: Halo 3's units are slice 13", p.block)),
-        "effect_scenery" => Becomes::Dropped("an effect scenery placement: Halo 3's effects are not converted".into()),
         other => Becomes::Dropped(format!("{other} placement: no conversion")),
     }
 }
@@ -1314,11 +1312,18 @@ pub fn creature_placements_loss(count: usize) -> String {
     )
 }
 
-/// Whether `p` is placed as a Halo 2 object (scenery, a machine, a
-/// control, a crate outside `objects\multi\`): what the import's object
-/// step converts first.
+/// Whether `p` is placed as a Halo 2 object (scenery, effect scenery, a
+/// machine, a control, a crate outside `objects\multi\`): what the import's
+/// object steps convert first.
 pub fn is_object(p: &Placement) -> bool {
     becomes(p) == Becomes::Object
+}
+
+/// Whether `p` is an effect scenery placement: placed as Halo 2 scenery on
+/// the `scen` its own step makes ([`crate::effect_scenery`]), not the object
+/// step's.
+pub fn is_effect_scenery(p: &Placement) -> bool {
+    p.block == "effect_scenery"
 }
 
 /// Halo 2's team for each of Halo 3's teams 0 to 7, kept by colour. Halo 3

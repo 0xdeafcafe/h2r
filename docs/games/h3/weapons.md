@@ -66,8 +66,35 @@ Every slot that names an effect or a sound takes Halo 3's own: an `effe` is conv
 | a part naming a `ligh` | a part of type `ligh` naming the converted light (`effects::light`, `Cx::light`): `type` sphere or frustum (Halo 2's projected cone), `maximum_distance` as radius, specular radius and a frustum's cutoff, the colour function's first colour word as the diffuse and specular colours (a warm white when unreadable), `destroy_light_after` as the duration, brightness 1; the gel, the lens flare and the intensity function are named losses |
 | a part naming a `snd!` or `jpt!` | a part of that type naming the stored sound or converted damage effect, with its environment, location, velocity, cone, angular velocity, radius modifier and scale bits |
 | a part naming a `decs` | a part of type `deca` naming the converted decal (`effects::decal`, `Cx::decal`): the first `decal_system` element's radius, lifespan and decay ranges as the radius, lifetime and decay bounds (30 s when no lifespan), `maximum_overlapping` as the overlap (4 when 0), white tint, and the render method's `base_map` (else `alpha_map`) as the `halo3\<path>.bitm` the bitmap step stored, as a `prt3`'s; the render method's blend and parameters, the clamp and cull angles, the distance fade and further elements are named losses |
-| parts of other kinds (contrails, light volumes, beams, screen effects, shield impacts, ripples, lens flares), accelerations, looping sound, conical distribution | not written, named |
+| a part naming a `beam` (the Spartan laser's tracer and beam, the sentinel beam) | a part of type `obje` naming a projectile that carries the beam's contrails ([Beams](#beams)); a beam for the first person alone is left out, its third-person twin drawing it |
+| parts of other kinds (contrail systems, light volumes, screen effects, shield impacts, ripples, lens flares), accelerations, looping sound, conical distribution | not written, named |
 | `particle_systems` (one emitter each) | a Halo 2 particle system with one emitter, its `prt3` converted ([Particles](#particles)); one that does not convert is named |
+
+### Beams
+
+Halo 2's effect parts play no contrail: the part switch handles damage, object, sound, decal, light, lens flare and character parts, and any other group only sets a warning byte ([effects.md](../../formats/tags/effects.md), "Part"; `sim_effects_parts.rs`). Retail contrails are attached to objects, so a `beam` part becomes an `obje` part naming a projectile with no model that attaches the beam's contrails (`effects::beam_projectile`, `Cx::beam_tag`), keyed `<beam path>_carrier_<event milliseconds>ms`; each beam system is a `cont` (`effects::contrail`) at `<beam path>_<milliseconds>ms` (`_<n>_` before it for the second system on), and one `pphy` (`halo3\fx\beam_point_physics`, mass and density 1) is every point's physics.
+
+```
+effe part (type obje, location = the weapon's marker)
+  `-- proj `..._carrier_450ms`   no model, no damage; flies length / (1/15 s), range = length, timer 2/15 s
+        `-- attachment cont `..._450ms`   marker none (the origin); one per beam system
+              points: state 0 (width, colour, alpha) holds half the event's duration, state 1 (alpha 0) fades over the rest
+```
+
+| Halo 3 `beam` system (`h3_map` `defs/beam.txt`) | Halo 2 |
+|---|---|
+| `length` function (its greater output; 120 on all six on Guardian) | the carrier's range, and its speed (length over `BEAM_FLIGHT`, two ticks) |
+| the event's duration bounds (their middle, at least one tick) | the points' hold and fade (`PartCx::lifetime`) |
+| `profile_thickness` function's greater output | the contrail's point width |
+| `profile_alpha` function's greater output; the colour | the point colour's alpha; red, green, blue |
+| colour: the palette gradient's tint (`particles::palette_tint`) when the render method's albedo is palettized, else the colour function's first colour word, else white | the point colours |
+| render method `base_map` (else `alpha_map`) | the contrail's bitmap, the stored `halo3\<path>.bitm`; no sequence |
+| `blend_mode` option: additive, add_src_times_srcalpha (alpha-multiply add), alpha_blend, multiply, double_multiply, maximum, opaque | `framebuffer_blend_function` 3, 7, 0, 1, 2, 6, 10; the others are named as approximations (`effects::contrail_blend`) |
+| `uv_tiling`, `uv_scrolling` | the contrail's texture repeats and animation (the rate against Halo 3's is not checked) |
+| `profile_shape` cross and n-gon | a viewer-facing ribbon, named |
+
+Named losses (`effects::BEAM_LOSS`, under the beam's key): the beam's offset, rotation, profile density and offset, intensity, black point and every function of its age or position; a curve of thickness or alpha is drawn at its maximum; the beam ends where its projectile hits (or at its length), not at the effect's second location (`secondary_location_beams_index`); a projectile that hits the shooter or a wall at the muzzle ends the beam there.
+The beam is drawn a tick later than Halo 3's and trails behind a flying object, where Halo 3's is a ribbon between two locations. Evidence for the layout: [the note](notes/2026-12-11-beam-effect-scenery-evidence.md). Not run in the game.
 
 ### Particles
 
