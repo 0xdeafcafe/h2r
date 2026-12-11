@@ -193,8 +193,10 @@ fn a_game_variant_is_made_edited_saved_opened_again_and_given_to_a_playlist_entr
     assert_eq!(code_of(api.call(&mut app, m::VARIANTS_OPEN, json!({}))), code::INVALID_PARAMS);
 
     let open = call(&mut api, &mut app, m::VARIANTS_OPEN, json!({"new": "slayer"}));
-    assert_eq!(open["open"]["type"], "slayer");
-    assert_eq!(open["open"]["dirty"], false);
+    // A new Slayer runs the built-in slayer rules script: its record is a
+    // script variant (`variants::panel::VariantEditor::new_variant`).
+    assert_eq!(open["open"]["type"], "script");
+    assert_eq!(open["open"]["dirty"], true, "a new variant is unsaved");
     let (id, title, value) = first_setting(&open);
 
     // Every change or none: a setting that is not there changes nothing.

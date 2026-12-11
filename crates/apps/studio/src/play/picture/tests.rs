@@ -284,10 +284,9 @@ fn a_surface_frame_is_drawn_from_its_held_slot() {
     let held: u64 = (0..3).map(|s| fake.block.holds(s)).sum();
     assert_eq!(held, 1, "only the shown slot");
     // A slot no submission released (headless) goes after a while.
+    // (The submission above drew the shown slot, so the next frame sends
+    // it to wait for the GPU.)
     assert!(fake.publish(22));
-    assert!(picture.poll(t0));
-    assert!(picture.submitted().is_none());
-    assert!(fake.publish(23));
     assert!(picture.poll(t0));
     let held: u64 = (0..3).map(|s| fake.block.holds(s)).sum();
     assert_eq!(held, 2, "the drawn slot waits for a GPU that never reports");
