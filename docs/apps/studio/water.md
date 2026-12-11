@@ -40,7 +40,7 @@ flowchart LR
 
 A gesture changes the document only when it lets go, as one undo step. The outline and the handles are Studio's; the water is the game's.
 
-The water panel (`water_tool::panel`) is a card down the World's right edge, above the day bar; the pointer over it starts no gesture. The hint line runs along the top between the palette and the panel, so it covers neither the day bar nor the water. The panel lists the looks the dialog offers: the game's own looks first, then `plain`. `water.tool` and `water.list` answer the same state; `water.list` is the read that needs no tool in hand, and `water.tool` answers the same object so a caller that switched the tool does not need a second call.
+The water panel (`water_tool::panel`) is a card at the World's top right, as tall as what it holds and never past the day bar; the pointer over it starts no gesture. The hint line runs along the top between the palette and the panel, so it covers neither the day bar nor the water. The panel lists the looks the dialog offers: the game's own looks first, then `plain`. `water.tool` and `water.list` answer the same state; `water.list` is the read that needs no tool in hand, and `water.tool` answers the same object so a caller that switched the tool does not need a second call.
 
 The row is off with a reason when no level is open (`Open a level first: water is placed on it`) or the level has no name to keep its water under. Any level that is open can take water.
 

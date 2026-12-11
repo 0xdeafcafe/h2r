@@ -271,11 +271,16 @@ pub(crate) fn panel(ui: &Ui, app: &mut App, origin: [f32; 2], size: [f32; 2]) {
         return;
     }
     let a = [origin[0] + size[0] - PANEL_WIDTH - 10.0, origin[1] + 10.0];
+    // As tall as what it holds, up to the room above the day bar.
     let h = (size[1] - 10.0 - PANEL_FOOT).clamp(120.0, 360.0);
-    app.water.panel = Some((a, [a[0] + PANEL_WIDTH, a[1] + h]));
+    // Until it is drawn, the most room it may take.
+    if app.water.panel.is_none() {
+        app.water.panel = Some((a, [a[0] + PANEL_WIDTH, a[1] + h]));
+    }
     let flags = WindowFlags::NO_TITLE_BAR
         | WindowFlags::NO_MOVE
         | WindowFlags::NO_RESIZE
+        | WindowFlags::ALWAYS_AUTO_RESIZE
         | WindowFlags::NO_COLLAPSE
         | WindowFlags::NO_DOCKING
         | WindowFlags::NO_SAVED_SETTINGS
@@ -285,8 +290,13 @@ pub(crate) fn panel(ui: &Ui, app: &mut App, origin: [f32; 2], size: [f32; 2]) {
     ui.window("##water-panel")
         .flags(flags)
         .position(a, Condition::Always)
-        .size([PANEL_WIDTH, h], Condition::Always)
-        .build(|| panel_body(ui, app));
+        .size_constraints([PANEL_WIDTH, 0.0], [PANEL_WIDTH, h])
+        .build(|| {
+            // The pointer's no-gesture area is the panel as drawn.
+            let (at, drawn) = (ui.window_pos(), ui.window_size());
+            app.water.panel = Some((at, [at[0] + drawn[0], at[1] + drawn[1]]));
+            panel_body(ui, app);
+        });
 }
 
 fn panel_body(ui: &Ui, app: &mut App) {
