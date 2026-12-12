@@ -35,7 +35,8 @@ pub const MAX_ALIGN: u32 = 16;
 pub struct Struct {
     /// Element size in bytes (stride of the array).
     pub size: u32,
-    /// Alignment of the array's address (power of two, at most [`MAX_ALIGN`]).
+    /// Alignment of the array's address (power of two). Verified layouts may
+    /// exceed the inference limit [`MAX_ALIGN`], e.g. lightmap palettes.
     pub align: u32,
     /// Layout-dependent fields by offset in the element.
     pub fields: BTreeMap<u32, Field>,

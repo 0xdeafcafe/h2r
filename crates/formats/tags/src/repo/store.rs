@@ -533,6 +533,29 @@ impl TagRepo {
         Ok(repo)
     }
 
+    /// Open the loose gameplay tags exported from the shared resource
+    /// cache for this mode. Menu-only copies of globals are unsuitable.
+    /// This reads only the variants index, never another level's scenario,
+    /// header, skeleton or raw map bytes.
+    pub fn gameplay(root: impl AsRef<Path>, cache_type: CacheType) -> Result<Self> {
+        let mut repo = Self::open(root)?;
+        let shared = repo.gameplay_manifest(cache_type)?;
+        repo.variants = shared.tags.into_iter().filter_map(|(k, v)| Some((k, v?))).collect();
+        Ok(repo)
+    }
+
+    /// Which exports of the shared tags apply to a gameplay scenario.
+    pub fn gameplay_manifest(&self, cache_type: CacheType) -> Result<Manifest> {
+        let key = match cache_type {
+            CacheType::Multiplayer => "shared",
+            CacheType::Campaign => "single_player_shared",
+            _ => return Err(Error::Invalid(format!("{cache_type:?} is not a gameplay cache type"))),
+        };
+        self.manifest(key).map_err(|e| Error::Invalid(format!(
+            "cannot read {key} gameplay tags: {e}. Run h2 tags extract"
+        )))
+    }
+
     /// Open for one retail map: tags the map had in another content read
     /// that content (its manifest's variants).
     pub fn for_map(root: impl AsRef<Path>, map: &str) -> Result<Self> {

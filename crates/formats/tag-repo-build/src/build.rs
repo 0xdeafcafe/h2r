@@ -648,11 +648,15 @@ pub fn from_repo(
         scenario: scenario.clone(),
         globals: globals.clone(),
         strings: repo.strings()?,
-        header_template: Some(repo.header(&map)?),
+        header_template: (m.cache_type() != CacheType::Multiplayer).then(|| repo.header(&map)).transpose()?,
         low_detail,
         index_word_14: m.index_word_14,
     };
-    let (set, report, closure) = from_source(&mut repo, &[globals, scenario], &opts)?;
+    // Sounds reference rows by index. No tag reference reaches the table.
+    let mut roots = vec![globals, scenario];
+    roots.extend(m.tags.iter().filter(|(key, _)| key.group.0 == *b"ugh!").map(|(key, _)| key.clone()));
+    let (mut set, report, closure) = from_source(&mut repo, &roots, &opts)?;
+    crate::locales::place(repo_root, &mut set, &closure.tags, &mut repo)?;
     Ok((set, report, closure))
 }
 
