@@ -506,6 +506,7 @@ mod tests {
             frame: [[0.0; 3]; 2],
             reach: 0.0,
             turn: [0.0; 4],
+            moon: false,
         }
     }
 

@@ -1,0 +1,23 @@
+# Sidewinder dusk (docs/engine/native-render/notes/2026-12-07-3d-sky.md,
+# "Presets"): Sidewinder's and Longest's sky (`sky_sidewinder`): the dusk
+# set on a bare dome, with no water or cloud parts. Shader leaves from the
+# coverage review (the Halo 1 maps cannot be read by `h2 tags`).
+format: 1
+family: halo1
+label: Sidewinder dusk
+about: The ring, Threshold and Basis at dusk over a bare dome.
+seed: 'sky\sky_sidewinder\sky_sidewinder'
+bodies:
+  - kind: ring
+    art:
+      shader: 'ring dusk'
+  - kind: planet
+    art:
+      shader: 'threshold dusk'
+  - kind: moon
+    art:
+      shader: 'basis dusk'
+    phase: painted
+atmosphere:
+  eye: ground
+world: alpha

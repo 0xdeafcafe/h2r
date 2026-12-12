@@ -48,6 +48,15 @@ pub struct Art {
     pub shader: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub bitmap: Option<String>,
+    /// The art is retail's flat card or matte (a city skyline, the orbit's
+    /// Earth), kept as drawn until 3D art exists for it
+    /// (docs/engine/native-render/notes/2026-12-07-3d-sky.md, "Presets").
+    #[serde(skip_serializing_if = "is_false")]
+    pub flat: bool,
+}
+
+fn is_false(b: &bool) -> bool {
+    !*b
 }
 
 /// Whether a body's art is painted with a phase (a moon's lit side).
@@ -104,6 +113,13 @@ pub struct PresetBody {
     pub distance_km: Option<f32>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub colour: Option<[f32; 3]>,
+    /// Declares the sky's own winner of this body's kind an equivalent source
+    /// when no part wears the art named here (a preset shared by several
+    /// maps whose sky models name their parts differently). Without it the
+    /// art must be found, by its whole path (and bitmap when the sky names
+    /// it), or the body is a failure.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub any_of_kind: bool,
 }
 
 impl PresetBody {
@@ -111,7 +127,7 @@ impl PresetBody {
     pub fn surveyed(kind: BodyKind, shader: Option<&str>) -> Self {
         Self {
             kind: kind.name().to_owned(),
-            art: Art { shader: shader.map(str::to_owned), bitmap: None },
+            art: Art { shader: shader.map(str::to_owned), ..Art::default() },
             phase: Phase::Painted,
             place: Place::Survey,
             yaw: None,
@@ -121,6 +137,7 @@ impl PresetBody {
             radius_km: None,
             distance_km: None,
             colour: None,
+            any_of_kind: false,
         }
     }
 
@@ -186,11 +203,49 @@ pub struct Layers {
     pub cloud: Option<String>,
 }
 
+/// The group a preset sits in in Studio's picker.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub enum Family {
+    Halo1,
+    Halo2,
+    Halo3,
+    Earth,
+    Space,
+    /// A preset no family key or name places.
+    Other,
+}
+
+impl Family {
+    /// The picker's groups in order.
+    pub const ALL: [Family; 6] = [Self::Halo1, Self::Halo2, Self::Halo3, Self::Earth, Self::Space, Self::Other];
+
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Halo1 => "Halo 1",
+            Self::Halo2 => "Halo 2",
+            Self::Halo3 => "Halo 3",
+            Self::Earth => "Earth",
+            Self::Space => "Space",
+            Self::Other => "Other",
+        }
+    }
+
+    /// A `family` key's value: `halo1`, `halo 2`, `Halo-3`, `earth`, `space`.
+    pub fn parse(text: &str) -> Option<Self> {
+        let t: String = text.chars().filter(|c| c.is_ascii_alphanumeric()).collect::<String>().to_ascii_lowercase();
+        Self::ALL.into_iter().find(|f| f.label().chars().filter(char::is_ascii_alphanumeric).collect::<String>().to_ascii_lowercase() == t)
+    }
+}
+
 /// One preset.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct SkyPreset {
     pub format: u32,
+    /// The picker's group (`halo1`, `halo2`, `halo3`, `earth`, `space`);
+    /// left out, [`SkyPreset::family`] reads it from the name and the seed.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub family: Option<String>,
     /// The name the picker shows.
     pub label: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -217,6 +272,89 @@ fn leaf(shader: &str) -> String {
     shader.rsplit(['\\', '/']).next().unwrap_or(shader).to_ascii_lowercase()
 }
 
+/// An art names a shader or a bitmap, each a non-empty tag path.
+fn check_art(art: &Art, what: &str) -> Result<(), String> {
+    for (field, v) in [("shader", art.shader.as_deref()), ("bitmap", art.bitmap.as_deref())] {
+        if v.is_some_and(|t| t.trim().is_empty()) {
+            return Err(format!("the {what}'s art.{field} is empty"));
+        }
+    }
+    if art.shader.is_none() && art.bitmap.is_none() {
+        return Err(format!("the {what}'s art names no shader or bitmap"));
+    }
+    Ok(())
+}
+
+/// What resolving a preset against a loaded sky gave: the bodies it could
+/// place in the canonical order (ring, planet, moon), the parts it required
+/// and could not find (`failures`: a pick that has any is refused), and what
+/// it did besides (`notes`).
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Resolution {
+    pub bodies: Vec<Body>,
+    pub failures: Vec<String>,
+    pub notes: Vec<String>,
+}
+
+impl Resolution {
+    /// Every part the preset requires was found.
+    pub fn complete(&self) -> bool {
+        self.failures.is_empty()
+    }
+
+    /// Failures then notes, as one list of what was said.
+    pub fn said(&self) -> Vec<String> {
+        self.failures.iter().chain(&self.notes).cloned().collect()
+    }
+}
+
+/// The part a body's art names in the loaded sky: by its whole path (the
+/// slash's direction and case aside); a name with no path by its leaf, when
+/// one part has it. A bitmap the sky names must be the art's. Of several
+/// parts wearing the shader, the survey's own choice (a ring: the longest of
+/// those shaped as one; a sphere: the largest disc).
+fn find_part<'a>(parts: &'a [SurveyPart], art: &Art, kind: BodyKind) -> Result<&'a SurveyPart, String> {
+    let shader = art.shader.as_deref().ok_or("the preset names no art for it")?;
+    let want = crate::selection::normal(shader);
+    let pathless = !want.contains('\\');
+    let mut held: Vec<&SurveyPart> = parts
+        .iter()
+        .filter(|p| {
+            let have = crate::selection::normal(&p.shader);
+            have == want || (pathless && have.rsplit('\\').next() == Some(want.as_str()))
+        })
+        .collect();
+    if held.is_empty() {
+        return Err(format!("the loaded sky has no part {shader}"));
+    }
+    if pathless {
+        let mut names: Vec<String> = held.iter().map(|p| crate::selection::normal(&p.shader)).collect();
+        names.sort();
+        names.dedup();
+        if names.len() > 1 {
+            return Err(format!("{shader} names {} parts of the sky ({}): give the whole path", names.len(), names.join(", ")));
+        }
+    }
+    if let Some(bitmap) = art.bitmap.as_deref() {
+        let want_bitmap = crate::selection::normal(bitmap);
+        held.retain(|p| p.bitmap.as_deref().is_none_or(|b| crate::selection::normal(b) == want_bitmap));
+        if held.is_empty() {
+            return Err(format!("the sky's part {shader} wears another bitmap than {bitmap}"));
+        }
+    }
+    if kind == BodyKind::Ring {
+        let shaped: Vec<&SurveyPart> = held.iter().copied().filter(|p| p.directions.len() >= 3 && sky3d::ring_shaped(p)).collect();
+        return shaped
+            .into_iter()
+            .max_by_key(|p| p.directions.len())
+            .ok_or_else(|| format!("{} is no band arc across the sky: it cannot be the ring", leaf(shader)));
+    }
+    held.into_iter()
+        .filter(|p| !p.directions.is_empty())
+        .max_by(|a, b| sky3d::disc_of(a).1.total_cmp(&sky3d::disc_of(b).1))
+        .ok_or_else(|| format!("{} has no vertices to place a {} from", leaf(shader), kind.name()))
+}
+
 impl SkyPreset {
     /// A preset from its YAML, checked.
     pub fn parse(text: &str) -> Result<Self, String> {
@@ -231,7 +369,10 @@ impl SkyPreset {
     }
 
     /// The format, a label, at most one body of each kind, each body's
-    /// numbers in range, the atmosphere dials in the `sky-light` ranges.
+    /// numbers in range and given once (a radius or a distance, not both),
+    /// a fixed body naming the part it wears, every art naming something,
+    /// the cloud layer's and the world's names usable as file names, and the
+    /// atmosphere dials in the `sky-light` ranges.
     pub fn check(&self) -> Result<(), String> {
         if self.format != FORMAT {
             return Err(format!("format {} is not {FORMAT}", self.format));
@@ -239,14 +380,47 @@ impl SkyPreset {
         if self.label.trim().is_empty() {
             return Err("a preset has a label".into());
         }
+        if let Some(f) = &self.family
+            && Family::parse(f).is_none_or(|f| f == Family::Other)
+        {
+            return Err(format!("family is halo1, halo2, halo3, earth or space, not {f:?}"));
+        }
         let mut bodies = Vec::new();
         for b in &self.bodies {
             let kind = b.body_kind()?;
+            if b.radius_km.is_some() && b.distance_km.is_some() {
+                return Err(format!("the {} gives a radius_km and a distance_km: give one", kind.name()));
+            }
+            if b.place == Place::Fixed && b.art.shader.as_deref().is_none_or(|s| s.trim().is_empty()) {
+                return Err(format!("the fixed {} names no art.shader: a body wears a sky part", kind.name()));
+            }
+            if b.place == Place::Fixed && b.any_of_kind {
+                return Err(format!("the fixed {} is not found by kind (any_of_kind)", kind.name()));
+            }
+            if b.art != Art::default() {
+                check_art(&b.art, kind.name())?;
+            }
             let mut body = Body::of(kind);
             body.edit(&b.fields())?;
             bodies.push(body);
         }
         sky3d::check(&bodies)?;
+        let l = &self.layers;
+        for (what, art) in [("backdrop", l.backdrop.as_ref()), ("stars", l.stars.as_ref())] {
+            if let Some(art) = art {
+                check_art(art, what)?;
+            }
+        }
+        for art in &l.horizon {
+            check_art(art, "horizon")?;
+        }
+        for (what, name) in [("layers.cloud", l.cloud.as_deref()), ("world", self.world.as_deref())] {
+            if let Some(n) = name
+                && !crate::environment::valid_preset_name(n)
+            {
+                return Err(format!("{what} is an item's name (lower case letters, digits and _), not {n:?}"));
+            }
+        }
         far::check(&self.far)?;
         let a = &self.atmosphere;
         for (key, v) in [("rayleigh", a.rayleigh), ("mie", a.mie), ("albedo", a.albedo), ("scale", a.scale)] {
@@ -257,6 +431,42 @@ impl SkyPreset {
             }
         }
         Ok(())
+    }
+
+    /// Whether the renderer can show the preset, and what of it it cannot:
+    /// `Ok` with notes (what is held and not drawn) when something of it
+    /// draws (a body, a far item, a cloud layer or an atmosphere dial); `Err`
+    /// with the reason when nothing of it does (flat mattes alone, an eye
+    /// above the air alone, a record with nothing in it). A preset that is
+    /// unavailable is listed, marked and refused at a pick.
+    pub fn support(&self) -> Result<Vec<String>, String> {
+        let a = &self.atmosphere;
+        let dial = [a.rayleigh, a.mie, a.albedo, a.scale].iter().any(Option::is_some);
+        let draws = !self.bodies.is_empty() || !self.far.is_empty() || self.layers.cloud.is_some() || dial;
+        let mut notes = Vec::new();
+        if self.layer_names().iter().any(|l| *l != "clouds") {
+            notes.push(if self.is_flat() {
+                "its flat cards and mattes (backdrop, stars, horizon) are held and not drawn yet".to_owned()
+            } else {
+                "its backdrop, stars and horizon cards are held and not drawn yet".to_owned()
+            });
+        }
+        if a.eye == Eye::Above {
+            notes.push("the eye above the air is held and not drawn yet".to_owned());
+        }
+        if self.world.is_some() {
+            notes.push("its world is held and not applied yet".to_owned());
+        }
+        if draws {
+            return Ok(notes);
+        }
+        Err(if self.is_flat() {
+            "it is flat cards and mattes alone, which the sky pass does not draw yet".to_owned()
+        } else if a.eye == Eye::Above {
+            "it is the eye above the air alone, which no draw reads yet".to_owned()
+        } else {
+            "it holds no body, far item, cloud layer or atmosphere dial to draw".to_owned()
+        })
     }
 
     /// The look the preset sets over `base` (the map's `sky-light` item or
@@ -272,60 +482,152 @@ impl SkyPreset {
         }
     }
 
+    /// The picker's group for the preset whose file is `name`: its `family`
+    /// key, else read from the name and the seed sky's path (a name with
+    /// `orbit` or `space` is Space; `h1`, `halo1` or `alpha` Halo 1; `h3`,
+    /// `halo3` or `guardian` Halo 3; `earth`, a Mombasa, Cairo or Zanzibar
+    /// Earth; `delta`, `h2`, `gasgiant` or `threshold` Halo 2), else
+    /// [`Family::Other`]. `alpha` counts in the name only.
+    pub fn family(&self, name: &str) -> Family {
+        if let Some(f) = self.family.as_deref().and_then(Family::parse) {
+            return f;
+        }
+        let text = format!("{name} {}", self.seed.as_deref().unwrap_or("")).to_ascii_lowercase();
+        let has = |keys: &[&str]| keys.iter().any(|k| text.contains(k));
+        if has(&["orbit", "space"]) {
+            Family::Space
+        } else if has(&["h1_", "halo1"]) || name.starts_with("h1") || name.contains("alpha") {
+            Family::Halo1
+        } else if has(&["h3_", "halo3", "guardian"]) || name.starts_with("h3") {
+            Family::Halo3
+        } else if has(&["earth", "mombasa", "cairo", "zanzibar"]) {
+            Family::Earth
+        } else if has(&["delta", "h2_", "halo2", "gasgiant", "threshold"]) || name.starts_with("h2") {
+            Family::Halo2
+        } else {
+            Family::Other
+        }
+    }
+
+    /// The layers the preset holds, named for the picker: `backdrop`,
+    /// `stars`, `horizon` and `clouds`.
+    pub fn layer_names(&self) -> Vec<&'static str> {
+        let l = &self.layers;
+        let mut out = Vec::new();
+        if l.backdrop.is_some() {
+            out.push("backdrop");
+        }
+        if l.stars.is_some() {
+            out.push("stars");
+        }
+        if !l.horizon.is_empty() {
+            out.push("horizon");
+        }
+        if l.cloud.is_some() {
+            out.push("clouds");
+        }
+        out
+    }
+
+    /// Every art the preset names: the bodies', then the layers'.
+    pub fn arts(&self) -> impl Iterator<Item = &Art> {
+        let l = &self.layers;
+        self.bodies.iter().map(|b| &b.art).chain(l.backdrop.iter()).chain(l.stars.iter()).chain(l.horizon.iter())
+    }
+
+    /// Whether any art is a flat card or matte (`Art::flat`): the preset
+    /// stands for a sky whose 3D art does not exist yet.
+    pub fn is_flat(&self) -> bool {
+        self.arts().any(|a| a.flat)
+    }
+
     /// Whether any body is placed from the loaded sky's parts.
     pub fn needs_survey(&self) -> bool {
         self.bodies.iter().any(|b| b.place == Place::Survey)
     }
 
-    /// The bodies the renderer takes, and what was said of each. `parts` is
-    /// the loaded sky's survey. A survey-placed body is the survey's body
-    /// of its kind whose source is its art's shader (by the shader's last
-    /// path segment); with no art named, or none that matches, `own` (the
-    /// map is one the preset names: its sky is the preset's own sky) takes
-    /// the survey's body of that kind, and a map that is not draws no body
-    /// for it, because the sky holds none of the preset's art. The result is
-    /// what [`sky3d::bodies_from_survey`] gives for a sky of the preset's own
-    /// parts, so a retail map on its own preset renders as the survey.
-    pub fn resolve(&self, parts: &[SurveyPart], own: bool) -> (Vec<Body>, Vec<String>) {
-        let mut said = Vec::new();
-        let (surveyed, _) = if self.needs_survey() { sky3d::bodies_from_survey(parts) } else { (Vec::new(), Vec::new()) };
-        let mut out: Vec<Body> = Vec::new();
+    /// The bodies the renderer takes, and what was said of each: failures
+    /// (a part the preset requires and the loaded sky lacks) apart from
+    /// notes. `parts` is the loaded sky's survey. A survey-placed body is
+    /// the part of the sky that wears its art, found by the whole path (and
+    /// the bitmap, when the sky names it), placed as the survey places that
+    /// part ([`sky3d::part_body`]); no other part of its kind stands in for
+    /// it. A body that names no art (a preset seeded from a map's own sky),
+    /// or one that declares `any_of_kind`, takes the survey's winner of its
+    /// kind when no part wears the art, an art-less body only where `own`
+    /// (the map is one the preset names). The bodies come out in the
+    /// canonical order, ring, planet, moon, whatever the file's order.
+    pub fn resolve_all(&self, parts: &[SurveyPart], own: bool) -> Resolution {
+        let mut out = Resolution::default();
+        let wants_winner = self.bodies.iter().any(|b| b.place == Place::Survey && (b.any_of_kind || (own && b.art.shader.is_none())));
+        let winners = if wants_winner { sky3d::bodies_from_survey(parts).0 } else { Vec::new() };
+        let mut asked: Vec<(BodyKind, &PresetBody)> = Vec::new();
         for pb in &self.bodies {
-            let Ok(kind) = pb.body_kind() else { continue };
-            let shader = pb.art.shader.as_deref();
+            match pb.body_kind() {
+                Ok(kind) => asked.push((kind, pb)),
+                Err(why) => out.failures.push(why),
+            }
+        }
+        asked.sort_by_key(|(kind, _)| BodyKind::ALL.iter().position(|k| k == kind));
+        for (kind, pb) in asked {
             let mut body = match pb.place {
                 Place::Fixed => {
                     let mut b = Body::of(kind);
-                    b.source = shader.map(str::to_owned);
+                    b.source = pb.art.shader.clone();
                     b
                 }
                 Place::Survey => {
-                    let of_kind = surveyed.iter().filter(|b| b.kind == kind);
-                    let exact = shader.and_then(|s| {
-                        let want = leaf(s);
-                        of_kind.clone().find(|b| b.source.as_deref().is_some_and(|src| leaf(src) == want))
-                    });
-                    match exact.or_else(|| if own { of_kind.clone().next() } else { None }) {
-                        Some(b) => b.clone(),
-                        None => {
-                            said.push(format!("{}: the loaded sky has no part {}", kind.name(), shader.unwrap_or("of that kind")));
-                            continue;
+                    let by_art = if pb.art.shader.is_some() { find_part(parts, &pb.art, kind).map(|p| sky3d::part_body(p, kind)) } else { Err("the preset names no art for it".to_owned()) };
+                    match by_art {
+                        Ok(b) => b,
+                        Err(why) => {
+                            let may_stand_in = pb.any_of_kind || (own && pb.art.shader.is_none());
+                            match winners.iter().find(|b| b.kind == kind).filter(|_| may_stand_in) {
+                                Some(b) => {
+                                    out.notes.push(format!("{}: {why}; the sky's own {} stands in (declared)", kind.name(), kind.name()));
+                                    b.clone()
+                                }
+                                None => {
+                                    out.failures.push(format!("{}: {why}", kind.name()));
+                                    continue;
+                                }
+                            }
                         }
                     }
                 }
             };
             if let Err(why) = body.edit(&pb.fields()) {
-                said.push(format!("{}: {why}", kind.name()));
+                out.failures.push(format!("{}: {why}", kind.name()));
                 continue;
             }
-            said.push(format!("{} from {}", kind.name(), body.source.as_deref().map_or_else(|| "the preset".to_owned(), leaf)));
-            out.push(body);
+            out.notes.push(format!("{} from {}", kind.name(), body.source.as_deref().map_or_else(|| "the preset".to_owned(), leaf)));
+            out.bodies.push(body);
         }
-        if let Err(why) = sky3d::check(&out) {
-            said.push(why);
-            return (Vec::new(), said);
+        if let Err(why) = sky3d::check(&out.bodies) {
+            out.failures.push(why);
+            out.bodies.clear();
         }
-        (out, said)
+        out
+    }
+
+    /// [`Self::resolve_all`] with the owner's `edits` applied after the
+    /// preset has resolved ([`crate::selection::apply_edits`]): the one
+    /// resolution every entry point ends in. What the edits said joins the
+    /// notes.
+    pub fn resolve_with_edits(&self, parts: &[SurveyPart], own: bool, edits: &[crate::selection::BodyEdit]) -> Resolution {
+        let mut r = self.resolve_all(parts, own);
+        let (bodies, said) = crate::selection::apply_edits(std::mem::take(&mut r.bodies), edits);
+        r.bodies = bodies;
+        r.notes.extend(said);
+        r
+    }
+
+    /// The bodies and what was said of each (failures first), as
+    /// [`Self::resolve_all`] gives them.
+    pub fn resolve(&self, parts: &[SurveyPart], own: bool) -> (Vec<Body>, Vec<String>) {
+        let r = self.resolve_all(parts, own);
+        let said = r.said();
+        (r.bodies, said)
     }
 
     /// Whether any far item is placed from the loaded sky's parts.
@@ -349,7 +651,7 @@ impl SkyPreset {
             .iter()
             .map(|b| PresetBody {
                 kind: b.kind.name().to_owned(),
-                art: Art { shader: b.source.clone(), bitmap: None },
+                art: Art { shader: b.source.clone(), ..Art::default() },
                 phase: Phase::Painted,
                 place: Place::Fixed,
                 yaw: Some(b.yaw),
@@ -359,10 +661,12 @@ impl SkyPreset {
                 radius_km: Some(b.radius_km),
                 distance_km: None,
                 colour: Some(b.colour),
+                any_of_kind: false,
             })
             .collect();
         let preset = Self {
             format: FORMAT,
+            family: None,
             label: label.to_owned(),
             about: None,
             seed: seed.map(str::to_owned),
@@ -394,7 +698,7 @@ mod tests {
 
     fn quad(shader: &str, yaw: f32, pitch: f32, h: f32, colour: [f32; 3]) -> SurveyPart {
         let directions = [(-h, -h), (h, -h), (h, h), (-h, h)].map(|(a, b)| dir(yaw + a / pitch.to_radians().cos(), pitch + b)).to_vec();
-        SurveyPart { shader: shader.into(), directions, colour, coverage: 0.785, drawn: Vec::new() }
+        SurveyPart { shader: shader.into(), directions, colour, coverage: 0.785, drawn: Vec::new(), bitmap: None }
     }
 
     fn arch(shader: &str, yaw: f32, w: f32) -> SurveyPart {
@@ -411,7 +715,7 @@ mod tests {
                 directions.push(v.map(|c| c / l));
             }
         }
-        SurveyPart { shader: shader.into(), directions, colour: [0.7, 0.75, 0.8], coverage: 0.9, drawn: Vec::new() }
+        SurveyPart { shader: shader.into(), directions, colour: [0.7, 0.75, 0.8], coverage: 0.9, drawn: Vec::new(), bitmap: None }
     }
 
     const COAG: &str = r"scenarios\skies\multi\halo\coagulation\shaders\";
@@ -446,11 +750,36 @@ mod tests {
             about: Some("a ring".into()),
             seed: Some(r"scenarios\skies\multi\halo\coagulation".into()),
             bodies: vec![PresetBody { place: Place::Fixed, phase: Phase::None, yaw: Some(40.0), size: Some(3.0), colour: Some([0.1, 0.2, 0.3]), ..PresetBody::surveyed(BodyKind::Moon, Some("moon")) }],
-            layers: Layers { backdrop: Some(Art { shader: Some("a".into()), bitmap: Some("b".into()) }), stars: None, horizon: vec![Art::default()], cloud: Some("zanzibar".into()) },
+            layers: Layers { backdrop: Some(Art { shader: Some("a".into()), bitmap: Some("b".into()), flat: true }), stars: None, horizon: vec![Art { shader: Some("h".into()), ..Art::default() }], cloud: Some("zanzibar".into()) },
             atmosphere: Atmosphere { eye: Eye::Above, mie: Some(0.5), ..Atmosphere::default() },
             ..p
         };
+        assert!(full.is_flat() && !delta().is_flat());
         assert_eq!(SkyPreset::parse(&full.to_yaml()), Ok(full));
+    }
+
+    /// The picker's group: the `family` key, else the name and the seed.
+    #[test]
+    fn a_preset_sits_in_a_family() {
+        let p = |name: &str, seed: Option<&str>| (SkyPreset { seed: seed.map(str::to_owned), ..delta() }, name.to_owned());
+        for (name, seed, want) in [
+            ("delta_halo", Some(r"scenarios\skies\multi\halo\coagulation"), Family::Halo2),
+            ("alpha_halo", None, Family::Halo1),
+            ("earth_coast", Some(r"scenarios\skies\multi\zanzibar"), Family::Earth),
+            ("earth_orbit", None, Family::Space),
+            ("threshold_clouds", Some(r"scenarios\skies\solo\alphagasgiant"), Family::Halo2),
+            ("h3_guardian", None, Family::Halo3),
+            ("storm", None, Family::Other),
+        ] {
+            let (preset, name) = p(name, seed);
+            assert_eq!(preset.family(&name), want, "{name}");
+        }
+        let keyed = SkyPreset { family: Some("Halo 3".into()), ..delta() };
+        assert_eq!(keyed.family("delta_halo"), Family::Halo3, "the key wins");
+        assert!(SkyPreset::parse("format: 1\nlabel: x\nfamily: halo9\n").is_err());
+        assert_eq!(SkyPreset::parse("format: 1\nlabel: x\nfamily: space\n").unwrap().family("x"), Family::Space);
+        let with_cloud = SkyPreset { layers: Layers { cloud: Some("c".into()), stars: Some(Art::default()), ..Layers::default() }, ..delta() };
+        assert_eq!(with_cloud.layer_names(), ["stars", "clouds"]);
     }
 
     #[test]
@@ -478,13 +807,87 @@ mod tests {
         assert_eq!(want.len(), 3);
         let (got, said) = delta().resolve(&parts, true);
         assert_eq!(got, want, "{said:?}");
-        // Another retail map of the preset takes its own sky's parts by kind.
+        // Another map whose sky names its parts differently gets no stand-in
+        // by kind: the preset's art is required.
         let other: Vec<SurveyPart> = parts.iter().map(|p| SurveyPart { shader: p.shader.replace("coag_", "delta_"), ..p.clone() }).collect();
-        let (own, _) = delta().resolve(&other, true);
-        assert_eq!(own, sky3d::bodies_from_survey(&other).0);
-        // A map that is not the preset's, whose sky has none of its art: no bodies.
+        let r = delta().resolve_all(&other, true);
+        assert!(r.bodies.is_empty() && r.failures.len() == 3 && !r.complete(), "{r:?}");
+        // Unless the body declares the sky's own winner of its kind equivalent.
+        let mut declared = delta();
+        for b in &mut declared.bodies {
+            b.any_of_kind = true;
+        }
+        let r = declared.resolve_all(&other, false);
+        assert_eq!(r.bodies, sky3d::bodies_from_survey(&other).0, "{r:?}");
+        assert!(r.complete() && r.notes.iter().any(|n| n.contains("stands in")), "{r:?}");
+        // A map that is not the preset's, whose sky has none of its art: failures, no bodies.
         let (none, said) = delta().resolve(&other, false);
         assert!(none.is_empty() && said.len() == 3, "{said:?}");
+    }
+
+    /// Part identity is the whole path and, when the sky names it, the
+    /// bitmap: another sky's part of the same leaf is not the preset's, and
+    /// the bodies come out ring, planet, moon whatever the file's order.
+    #[test]
+    fn the_resolver_matches_the_whole_part_and_orders_the_bodies() {
+        let parts = coagulation();
+        let mut p = delta();
+        p.bodies.reverse();
+        let r = p.resolve_all(&parts, false);
+        assert_eq!(r.bodies.iter().map(|b| b.kind).collect::<Vec<_>>(), [BodyKind::Ring, BodyKind::Planet, BodyKind::Moon], "{r:?}");
+        // The same leaf under another sky's path: not found, even on its own map.
+        let foreign: Vec<SurveyPart> = parts.iter().map(|q| SurveyPart { shader: q.shader.replace("halo", "elsewhere"), ..q.clone() }).collect();
+        let r = delta().resolve_all(&foreign, true);
+        assert!(r.bodies.is_empty() && r.failures.len() == 3, "the leaf alone is not the identity: {r:?}");
+        // A path-less art is found by its leaf when one part has it.
+        let mut leafy = delta();
+        leafy.bodies[1].art.shader = Some("coag_moon".into());
+        assert!(leafy.resolve_all(&parts, false).complete());
+        // The bitmap the sky names must be the preset's.
+        let named: Vec<SurveyPart> = parts.iter().map(|q| SurveyPart { bitmap: Some(format!("{}_bitmap", leaf(&q.shader))), ..q.clone() }).collect();
+        let mut with_bitmap = delta();
+        with_bitmap.bodies[1].art.bitmap = Some("coag_moon_bitmap".into());
+        assert!(with_bitmap.resolve_all(&named, false).complete());
+        with_bitmap.bodies[1].art.bitmap = Some("another".into());
+        let r = with_bitmap.resolve_all(&named, false);
+        assert!(!r.complete() && r.failures[0].contains("bitmap") && r.bodies.len() == 2, "{r:?}");
+        // The edits are applied after, by identity.
+        let moon = delta().resolve_all(&parts, false).bodies[2].clone();
+        let edit = crate::selection::BodyEdit::new(crate::selection::BodyKey::of(&moon), serde_json::from_value(json!({"yaw": 12.0})).unwrap());
+        let r = delta().resolve_with_edits(&parts, false, &[edit]);
+        assert_eq!(r.bodies[2].yaw, 12.0, "{r:?}");
+    }
+
+    /// A preset draws something or says why not.
+    #[test]
+    fn a_preset_that_draws_nothing_says_why() {
+        let p = |text: &str| SkyPreset::parse(text).unwrap().support();
+        assert!(p("format: 1\nlabel: x\nbodies: [{kind: moon}]\n").is_ok());
+        assert!(p("format: 1\nlabel: x\natmosphere: {mie: 2.0}\n").is_ok(), "an atmosphere alone is supported");
+        assert!(p("format: 1\nlabel: x\nlayers: {cloud: zanzibar}\n").is_ok());
+        let flat = p("format: 1\nlabel: x\nlayers: {backdrop: {shader: a, flat: true}}\n").unwrap_err();
+        assert!(flat.contains("flat"), "{flat}");
+        let orbit = p("format: 1\nlabel: x\natmosphere: {eye: above}\n").unwrap_err();
+        assert!(orbit.contains("above the air"), "{orbit}");
+        assert!(p("format: 1\nlabel: x\n").unwrap_err().contains("holds no body"));
+        let notes = p("format: 1\nlabel: x\nbodies: [{kind: moon}]\nlayers: {stars: {shader: s}}\natmosphere: {eye: above}\n").unwrap();
+        assert_eq!(notes.len(), 2, "held and not drawn: {notes:?}");
+    }
+
+    /// What passed the YAML and could not work: refused when read.
+    #[test]
+    fn a_preset_that_cannot_work_is_refused_when_read() {
+        for bad in [
+            "format: 1\nlabel: x\nbodies: [{kind: moon, place: fixed}]\n",
+            "format: 1\nlabel: x\nbodies: [{kind: moon, radius_km: 2000, distance_km: 90000}]\n",
+            "format: 1\nlabel: x\nbodies: [{kind: moon, art: {shader: ''}}]\n",
+            "format: 1\nlabel: x\nlayers: {horizon: [{}]}\n",
+            "format: 1\nlabel: x\nlayers: {cloud: 'a/b'}\n",
+            "format: 1\nlabel: x\nworld: Delta\n",
+            "format: 1\nlabel: x\nbodies: [{kind: moon, place: fixed, any_of_kind: true, art: {shader: a}}]\n",
+        ] {
+            assert!(SkyPreset::parse(bad).is_err(), "{bad}");
+        }
     }
 
     /// The presets the `content/sky` package ships read, hold the bodies of

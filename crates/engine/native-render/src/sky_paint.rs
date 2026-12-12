@@ -224,7 +224,7 @@ pub fn prepare(shader: &str, picture: &Picture<'_>, look: Look) -> Result<Prepar
         return Err(format!("{shader}: its picture draws nothing"));
     }
     let (colour, coverage) = sky3d::picture_stats(&seen);
-    let survey = SurveyPart { shader: shader.to_owned(), directions: directions.iter().map(|c| c.0).collect(), colour, coverage, drawn };
+    let survey = SurveyPart { shader: shader.to_owned(), directions: directions.iter().map(|c| c.0).collect(), colour, coverage, drawn, bitmap: None };
     let body = Placed::of(&sky3d::part_body(&survey, kind));
     let triangles: Vec<([[f32; 3]; 3], [[f32; 2]; 3])> =
         picture.corners.chunks_exact(3).map(|t| ([t[0].0, t[1].0, t[2].0], [t[0].1, t[1].1, t[2].1])).collect();
@@ -909,7 +909,7 @@ pub fn far_survey(shader: &str, picture: &Picture<'_>) -> Result<SurveyPart, Str
         drawn = sky3d::drawn_directions(&directions, &lit, w, h);
     }
     let (colour, coverage) = sky3d::picture_stats(rgba);
-    Ok(SurveyPart { shader: shader.to_owned(), directions: directions.iter().map(|c| c.0).collect(), colour, coverage, drawn })
+    Ok(SurveyPart { shader: shader.to_owned(), directions: directions.iter().map(|c| c.0).collect(), colour, coverage, drawn, bitmap: None })
 }
 
 /// Offers the painted part `shader` to the survey for the far items that
@@ -937,8 +937,11 @@ pub fn offer_far_survey(origin: Origin, shader: &str, picture: &Picture<'_>) {
 pub struct Pending {
     pub preset: SkyPreset,
     /// The map is one the preset names: its sky is the preset's own
-    /// (`SkyPreset::resolve`).
+    /// (`SkyPreset::resolve_all`).
     pub own: bool,
+    /// The owner's edits of single bodies, applied after the preset resolves
+    /// (`sky_light::selection::apply_edits`).
+    pub edits: Vec<sky_light::selection::BodyEdit>,
 }
 
 static PRESET: Mutex<Option<Pending>> = Mutex::new(None);
@@ -981,9 +984,14 @@ fn resolve_preset() {
     if p.preset.needs_survey() && parts.is_empty() {
         return;
     }
-    let (bodies, said) = p.preset.resolve(&parts, p.own);
-    logging::info!(target: "native_render", "3D sky preset {:?}: {}", p.preset.label, said.join(", "));
-    sky_bodies::set_bodies(&bodies);
+    let r = p.preset.resolve_with_edits(&parts, p.own, &p.edits);
+    // The parts the preset requires and the sky does not hold (yet: the sky's
+    // parts arrive one by one) are said apart from what was placed.
+    if !r.failures.is_empty() {
+        logging::info!(target: "native_render", "3D sky preset {:?}: not yet whole: {}", p.preset.label, r.failures.join("; "));
+    }
+    logging::info!(target: "native_render", "3D sky preset {:?}: {}", p.preset.label, r.notes.join(", "));
+    sky_bodies::set_bodies(&r.bodies);
 }
 
 /// The part the camera's sky offered for `shader`, by its whole name (a

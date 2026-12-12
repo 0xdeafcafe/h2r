@@ -1,0 +1,27 @@
+# Midship's Africa orbit (docs/engine/native-render/notes/2026-12-07-3d-sky.md,
+# "Presets"): Midship's sky (names from the disc's midship.map): the same
+# shader leaves as the station's orbit with its own Earth picture (Africa),
+# a scale of 4000 against 400 and another crop and sun. The Earth and the
+# moon are retail's flat mattes (N4a) over a star field, the eye above the air.
+format: 1
+family: space
+label: Midship Africa orbit
+about: Africa and the moon as flat mattes over the stars, from above the air.
+seed: 'scenarios\skies\multi\midship\midship_sky'
+bodies:
+  - kind: planet
+    art:
+      shader: 'scenarios\skies\multi\midship\shaders\earth_matte'
+      bitmap: 'scenarios\skies\multi\midship\bitmaps\earth_512_africa_midship'
+      flat: true
+  - kind: moon
+    art:
+      shader: 'scenarios\skies\multi\midship\shaders\moon_matte'
+      bitmap: 'scenarios\skies\solo\spacestation\bitmaps\moon'
+      flat: true
+    phase: painted
+layers:
+  stars:
+    shader: 'scenarios\skies\multi\midship\shaders\space'
+atmosphere:
+  eye: above

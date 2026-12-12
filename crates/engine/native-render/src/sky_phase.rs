@@ -341,6 +341,7 @@ mod tests {
             frame: [[1.0, 0.0, 0.0], [0.0, 0.0, 1.0]],
             reach: 30.0,
             turn: [0.0; 4],
+            moon: false,
         }
     }
 

@@ -540,7 +540,9 @@ impl Manifest {
                 });
             }
             if let Maps::Names(names) = &item.maps {
-                if names.is_empty() {
+                // A sky preset may name no map: it is a pick (a sky a level
+                // cuts to, or a variant), the default of none.
+                if names.is_empty() && item.kind != Kind::SkyPreset {
                     return Err(ManifestError::BadMaps {
                         index,
                         name: String::new(),

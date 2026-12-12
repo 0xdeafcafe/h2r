@@ -145,18 +145,320 @@ maps = ["coagulation"]
 # preset is the last item whose `maps` take it; the map's environment file
 # picks another by name (`"sky": {"preset": "delta_halo"}`). An item holds
 # the retail sky's part names and never its pictures; Studio copies the
-# parts for a custom map from the user's own installed maps.
+# parts for a custom map from the user's own installed maps. One preset per
+# distinct retail sky look of Halo 1, 2 and 3; a map is the default of at most
+# one preset (the package test checks it), and a preset with `maps = []` is
+# picker-only: a sky a level cuts to, or a variant of another's. A map with
+# no preset (Halo PC Custom Edition maps, a level with no sky model) stays on
+# the original sky.
+
+# What a map's name can and cannot route (the manifest matches a bare level
+# name, not a game or a sky slot): a map takes one preset for the whole map,
+# and a level that cuts between skies (00a, 07a, 03b, 04a, 06b, 07b) gets its
+# first sky here and the others from the picker, until a slot-aware route
+# exists. Imported Halo 1 Battle Creek's stem is `h1_beavercreek` (the bare
+# `beavercreek` is Halo 2's, on Delta Halo). Warlock, Colossus, Foundation and
+# Waterworks share their parent's art, which is their sky's own model.
+
+# Halo 2: Delta Halo.
 [[item]]
 kind = "sky-preset"
 source = "tags/delta_halo.skyp.yaml"
-maps = ["coagulation", "05a_deltaapproach", "05b_deltatowers", "08a_deltacliffs", "08b_deltacontrol"]
+maps = ["coagulation", "beavercreek"]
 
 [[item]]
 kind = "sky-preset"
-source = "tags/alpha_halo.skyp.yaml"
-maps = ["a30", "b30", "bloodgulch", "h1_bloodgulch"]
+source = "tags/delta_halo_swamp.skyp.yaml"
+maps = ["06a_sentinelwalls", "06b_floodzone"]
 
+[[item]]
+kind = "sky-preset"
+source = "tags/sentinel_jungle.skyp.yaml"
+maps = []
+
+[[item]]
+kind = "sky-preset"
+source = "tags/mount_doom.skyp.yaml"
+maps = []
+
+[[item]]
+kind = "sky-preset"
+source = "tags/temple_storm.skyp.yaml"
+maps = ["05a_deltaapproach", "05b_deltatowers"]
+
+[[item]]
+kind = "sky-preset"
+source = "tags/submerged_ruins.skyp.yaml"
+maps = []
+
+[[item]]
+kind = "sky-preset"
+source = "tags/sanctuary_overcast.skyp.yaml"
+maps = ["deltatap"]
+
+[[item]]
+kind = "sky-preset"
+source = "tags/desolation_peaks.skyp.yaml"
+maps = ["derelict"]
+
+[[item]]
+kind = "sky-preset"
+source = "tags/control_room_cliffs.skyp.yaml"
+maps = ["08a_deltacliffs"]
+
+[[item]]
+kind = "sky-preset"
+source = "tags/control_room_cruiser.skyp.yaml"
+maps = ["08b_deltacontrol"]
+
+[[item]]
+kind = "sky-preset"
+source = "tags/relic_island.skyp.yaml"
+maps = ["dune"]
+
+[[item]]
+kind = "sky-preset"
+source = "tags/ascension_heights.skyp.yaml"
+maps = ["ascension", "warlock"]
+
+[[item]]
+kind = "sky-preset"
+source = "tags/lockout_mountains.skyp.yaml"
+maps = ["lockout"]
+
+[[item]]
+kind = "sky-preset"
+source = "tags/alpha_moon_debris.skyp.yaml"
+maps = ["burial_mounds"]
+
+[[item]]
+kind = "sky-preset"
+source = "tags/containment_noon.skyp.yaml"
+maps = ["containment"]
+
+[[item]]
+kind = "sky-preset"
+source = "tags/backwash_swamp.skyp.yaml"
+maps = ["backwash"]
+
+# Halo 2: Threshold's gas giant.
+[[item]]
+kind = "sky-preset"
+source = "tags/threshold_clouds.skyp.yaml"
+maps = ["04a_gasgiant", "colossus"]
+
+[[item]]
+kind = "sky-preset"
+source = "tags/threshold_storm.skyp.yaml"
+maps = ["04b_floodlab"]
+
+[[item]]
+kind = "sky-preset"
+source = "tags/threshold_green_storm.skyp.yaml"
+maps = []
+
+[[item]]
+kind = "sky-preset"
+source = "tags/threshold_unobstructed.skyp.yaml"
+maps = []
+
+# Halo 2: Earth's coast, city and orbit.
 [[item]]
 kind = "sky-preset"
 source = "tags/earth_coast.skyp.yaml"
-maps = ["zanzibar"]
+maps = ["zanzibar", "foundation", "waterworks"]
+
+[[item]]
+kind = "sky-preset"
+source = "tags/ivory_tower.skyp.yaml"
+maps = ["cyclotron"]
+
+[[item]]
+kind = "sky-preset"
+source = "tags/earth_city_suburbs.skyp.yaml"
+maps = ["03a_oldmombasa"]
+
+[[item]]
+kind = "sky-preset"
+source = "tags/turf_bridge.skyp.yaml"
+maps = ["turf"]
+
+[[item]]
+kind = "sky-preset"
+source = "tags/earth_city_downtown.skyp.yaml"
+maps = ["03b_newmombasa"]
+
+[[item]]
+kind = "sky-preset"
+source = "tags/headlong_dusk.skyp.yaml"
+maps = ["headlong"]
+
+[[item]]
+kind = "sky-preset"
+source = "tags/terminal_thunderhead.skyp.yaml"
+maps = ["terminal", "triplicate"]
+
+[[item]]
+kind = "sky-preset"
+source = "tags/tombstone_ruins.skyp.yaml"
+maps = ["highplains2"]
+
+[[item]]
+kind = "sky-preset"
+source = "tags/earth_orbit.skyp.yaml"
+maps = ["01a_tutorial", "01b_spacestation", "elongation"]
+
+[[item]]
+kind = "sky-preset"
+source = "tags/midship_africa.skyp.yaml"
+maps = ["midship"]
+
+[[item]]
+kind = "sky-preset"
+source = "tags/deep_space.skyp.yaml"
+maps = []
+
+# Halo 2: High Charity and the Forerunner ship.
+[[item]]
+kind = "sky-preset"
+source = "tags/high_charity.skyp.yaml"
+maps = ["00a_introduction", "07a_highcharity"]
+
+[[item]]
+kind = "sky-preset"
+source = "tags/forerunner_ship.skyp.yaml"
+maps = ["07b_forerunnership"]
+
+[[item]]
+kind = "sky-preset"
+source = "tags/high_charity_gallery.skyp.yaml"
+maps = ["gemini"]
+
+# Halo 1: Alpha Halo and Threshold orbit.
+[[item]]
+kind = "sky-preset"
+source = "tags/alpha_halo.skyp.yaml"
+maps = ["bloodgulch", "h1_bloodgulch", "hangemhigh", "prisoner", "wizard", "infinity"]
+
+[[item]]
+kind = "sky-preset"
+source = "tags/alpha_halo_coast.skyp.yaml"
+maps = ["b30", "dangercanyon", "deathisland", "h1_beavercreek"]
+
+[[item]]
+kind = "sky-preset"
+source = "tags/alpha_halo_dusk.skyp.yaml"
+maps = ["a30"]
+
+[[item]]
+kind = "sky-preset"
+source = "tags/alpha_halo_dusk_water.skyp.yaml"
+maps = ["damnation"]
+
+[[item]]
+kind = "sky-preset"
+source = "tags/sidewinder_dusk.skyp.yaml"
+maps = ["sidewinder", "longest"]
+
+[[item]]
+kind = "sky-preset"
+source = "tags/ice_fields.skyp.yaml"
+maps = ["icefields"]
+
+[[item]]
+kind = "sky-preset"
+source = "tags/timberland.skyp.yaml"
+maps = ["timberland"]
+
+[[item]]
+kind = "sky-preset"
+source = "tags/alpha_halo_night.skyp.yaml"
+maps = ["a50"]
+
+[[item]]
+kind = "sky-preset"
+source = "tags/keyes_night.skyp.yaml"
+maps = ["d20"]
+
+[[item]]
+kind = "sky-preset"
+source = "tags/bridge_night.skyp.yaml"
+maps = ["gephyrophobia"]
+
+[[item]]
+kind = "sky-preset"
+source = "tags/alpha_halo_doom.skyp.yaml"
+maps = ["d40"]
+
+[[item]]
+kind = "sky-preset"
+source = "tags/threshold_orbit.skyp.yaml"
+maps = ["a10", "boardingaction", "carousel"]
+
+[[item]]
+kind = "sky-preset"
+source = "tags/h1_snow_fog.skyp.yaml"
+maps = ["b40", "c40"]
+
+[[item]]
+kind = "sky-preset"
+source = "tags/h1_swamp_fog.skyp.yaml"
+maps = ["c10"]
+
+# Halo 3: eleven levels, ten assigned: the ten multiplayer maps the disc import
+# loads by their stems; Last Resort's stem is Halo 2 Zanzibar's, so it is
+# picker-only and a bare `zanzibar` stays on Earth's coast.
+[[item]]
+kind = "sky-preset"
+source = "tags/h3_narrows.skyp.yaml"
+maps = ["chill"]
+
+[[item]]
+kind = "sky-preset"
+source = "tags/h3_construct.skyp.yaml"
+maps = ["construct"]
+
+[[item]]
+kind = "sky-preset"
+source = "tags/h3_pit.skyp.yaml"
+maps = ["cyberdyne"]
+
+[[item]]
+kind = "sky-preset"
+source = "tags/h3_high_ground.skyp.yaml"
+maps = ["deadlock"]
+
+[[item]]
+kind = "sky-preset"
+source = "tags/h3_guardian.skyp.yaml"
+maps = ["guardian"]
+
+[[item]]
+kind = "sky-preset"
+source = "tags/h3_isolation.skyp.yaml"
+maps = ["isolation"]
+
+[[item]]
+kind = "sky-preset"
+source = "tags/h3_valhalla.skyp.yaml"
+maps = ["riverworld"]
+
+[[item]]
+kind = "sky-preset"
+source = "tags/h3_epitaph.skyp.yaml"
+maps = ["salvation"]
+
+[[item]]
+kind = "sky-preset"
+source = "tags/h3_sandtrap.skyp.yaml"
+maps = ["shrine"]
+
+[[item]]
+kind = "sky-preset"
+source = "tags/h3_snowbound.skyp.yaml"
+maps = ["snowbound"]
+
+[[item]]
+kind = "sky-preset"
+source = "tags/h3_last_resort.skyp.yaml"
+maps = []

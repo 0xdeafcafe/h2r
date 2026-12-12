@@ -216,6 +216,8 @@ pub struct EnvState {
     /// The Clouds editor's window is open (`ui::clouds_editor`; opened by
     /// `app::clouds::open_editor`).
     pub clouds_editor: bool,
+    /// The Sky section's preset picker (`ui::light_sky3d`).
+    pub sky_picker: crate::app::sky_presets::Picker,
     /// The `clouds.<field>` overrides Studio wrote to the renderer's cloud state for
     /// edits kept in the draft (`app::clouds::mirror`), reset when the map
     /// changes.
@@ -296,7 +298,7 @@ impl EnvState {
     /// draft's cloud fields are the `clds` tag's, saved by `app::clouds`).
     pub fn dirty(&self) -> bool {
         let timed = |d: &EnvDoc| EnvDoc { clouds: Default::default(), ..d.clone() };
-        self.saved.as_ref().map_or(timed(&self.draft) != EnvDoc::default(), |s| timed(s) != timed(&self.draft))
+        self.saved.as_ref().map_or(!timed(&self.draft).same_file(&EnvDoc::default()), |s| !timed(s).same_file(&timed(&self.draft)))
     }
 
     /// The hour the game's sun stands at, as Studio reckons it: a running
@@ -638,6 +640,10 @@ pub fn ensure(app: &mut App) -> Result<String, String> {
             }
         }
         seed(app, &map);
+        // A sky saved as a pick and edits is made into bodies from the open
+        // level's sky (a view of the selection: no undo step). With no level
+        // survey yet, the bodies stay as the map's load put them.
+        let _ = super::sky3d::materialize(app);
     }
     Ok(map)
 }
@@ -758,6 +764,7 @@ fn put(app: &mut App) -> Sent {
     // The map's sky: the original, or the 3D sky and its bodies.
     night::put(e, &mut sent, &doc.night);
     super::sky3d::put(&doc);
+    super::sky3d::sync_air(app);
     let env = &mut app.pairing.environment;
     env.cycle_from = (doc.kind == CycleKind::Cycle).then(|| (Instant::now(), doc.start_hour));
     sent
@@ -976,6 +983,7 @@ pub fn set_strength(app: &mut App, strength: f32) -> Result<Option<Sent>, String
 /// Saves the draft through the store.
 pub fn save(app: &mut App) -> Result<String, String> {
     let map = ensure(app)?;
+    super::sky3d::check_draft(app)?;
     super::sky3d::acquire_for_save(app)?;
     let s = store(app);
     let doc = app.pairing.environment.draft.clone();
@@ -990,6 +998,7 @@ pub fn revert(app: &mut App) {
     let env = &mut app.pairing.environment;
     let doc = EnvDoc { clouds: env.draft.clouds.clone(), ..env.saved.clone().unwrap_or_default() };
     env.take(doc);
+    let _ = super::sky3d::materialize(app);
 }
 
 /// Change only the renderer selection. Reapplying the draft would restart

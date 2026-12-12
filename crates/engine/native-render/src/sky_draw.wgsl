@@ -421,13 +421,14 @@ fn sun_through(ndl: f32) -> vec3f {
     return vec3f(1.0, 1.0 - 0.35 * rim, 1.0 - 0.6 * rim);
 }
 
-// The planet: the largest sphere, 99 with none.
+// The planet: the largest sphere that is not the moon by role (flag 128), 99
+// with none: the roles, not the radii, say which is which.
 fn planet_index() -> u32 {
     var best = 99u;
     var radius = 0.0;
     for (var j = 0u; j < body_count(); j++) {
         let r = body_row(j, 0u).w;
-        if !body_ring(j) && r > radius {
+        if !body_ring(j) && (body_flags(j) & 128u) == 0u && r > radius {
             radius = r;
             best = j;
         }
