@@ -24,6 +24,11 @@ pub mod plasma;
 pub mod reference;
 pub mod world;
 
+/// The ripple vectors of a converted Halo 1 water shader
+/// (`h1_contract::shaders::water`), for the water the game-neutral renderer
+/// draws (docs/engine/native-render/water.md, "Halo 1").
+pub use h1_contract::shaders::water as water_ripples;
+
 /// WGSL shared by every Halo 1 family program.
 pub const COMMON: &str = include_str!("common.wgsl");
 /// The placeholder program every group draws with until its family is built.

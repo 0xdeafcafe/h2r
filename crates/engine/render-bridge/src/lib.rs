@@ -103,6 +103,7 @@ pub mod cut;
 pub mod decal_pool;
 pub mod cache_flush;
 pub mod front_end;
+pub mod late_seam;
 pub mod render_unreached;
 pub mod frame_step;
 pub mod display;

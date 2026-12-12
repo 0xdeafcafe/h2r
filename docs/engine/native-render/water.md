@@ -26,7 +26,7 @@ flowchart LR
 | Part | Holds |
 |---|---|
 | header | magic `H2WP`, version, the BSP's structure checksum, look, surface and underwater setting counts |
-| look | name; `Options` (global shape none/paint/depth, foam none/auto/paint/both, reflection, refraction, bank alpha, colour map); 59 `f32` by `param::*`; seven maps (`map::*`: texture pack key, `Layout`, layers, clamp) |
+| look | name; `Options` (global shape none/paint/depth, foam none/auto/paint/both, reflection, refraction, bank alpha, colour map, dynamic lights, cube reflection); 87 `f32` by `param::*` (59 and no slope layers in a version 3 pack, still read); seven maps (`map::*`: texture pack key, `Layout`, layers, clamp) |
 | surface | look index, lightmap page (-1 none), cluster, vertices (25 `f32`: position, uv, normal, tangent, binormal, lightmap uv, the nine water values), triangles (`u32` x3) |
 | underwater setting | name (`water_physicsNN`), murkiness, fog colour (linear, unexposed): a `skya` `underwater_settings` element, in the sky's order (`h3_convert::water::underwater_settings`) |
 | ripples | a flag byte, then when 1: the pattern map (the `water_ripples` array's texture pack key), the `rwrd` definitions (path, flags word, one entry of eight `f32` named `unknown_0` to `unknown_7`: the first eight floats of the tag's 0x4c-byte root; a definition that does not read leaves its size out and is logged, the water and the other sizes stay) and the liquid global materials' three definition indices (small, medium, large) |
@@ -48,9 +48,9 @@ Halo 2 has no water pack file: the load lifts the water out of the BSP it has re
 | part's vertices (position, uv, lightmap uv) | surface vertices; the frame is made square to the normal, the binormal chosen so `cross(binormal, tangent)` is the normal the shader rebuilds (`frame_of`); wave amplitude 0, so nothing displaces |
 | part's lightmap key | the surface's page (`page_code`: the page below 16 bits, the palette plus one above) |
 | one look per material | the shader's tag name; `Options` flat (no global shape, foam, bank or colour map), refraction 2 (the fixed bump offset below), reflection on when the shader has one |
-| bitmap 0, the bump | the slope array: red and green as signed slopes biased 128 re-biased so the shader's decode gives `d * SLOPE_RANGE / 2` (`slope_texels`), the aux wave at full weight |
+| bitmap 0, the bump | the slope array, kept at up to `BUMP_SIDE` (512) texels a side, a larger map box-filtered down (`resample`, not the nearest texel): red and green as signed slopes biased 128 re-biased so the shader's decode gives `d * SLOPE_RANGE / 2` (`slope_texels`), the aux wave at full weight |
 | vector 0 | the slope transform's scale (the bump's tile) |
-| bitmap 1, a cube | the environment cube, faces square, alpha forced opaque so none of it is sun |
+| bitmap 1, a cube | the environment cube, faces square (at most `CUBE_SIDE`, 256, box-filtered), alpha forced opaque so none of it is sun |
 | bitmap 1, a flat image | a cube of its mean colour |
 
 Halo 2's pass is `r0 = t3.a * t1` (the Fresnel weighing the reflection), then the refraction `t2`, with no waves, foam, colour or lightmap, so the look is a clear still body: the scene behind, bent by the bump, and the reflection by Fresnel. The adapter's light is the lightmap page at the surface's lightmap coordinates (`water_light`; the look's weights for it are zero, as retail's pass reads no lightmap); `water_dynamic` is zero and `water_fog` leaves the colour as it is, since Halo 2's authored fog is the frame's fog pass, which draws over the water's depth.
@@ -61,7 +61,34 @@ Halo 2's refraction is `Options::refraction` 2, not Halo 3's 1. Retail's pass is
 
 The Fresnel weight is retail's ramp alpha, 0 looking straight down and 0.72 at grazing (the pool stage's figures, [graphics-options.md](post/graphics-options.md)), `0.72 (1 - n.v)`, and `n` is the surface's own normal: retail indexes the ramp by the view vector's horizontal part alone (`oT3.xy`), so the bump never moves it. Under Halo 3's rule the bumped normal and a head-on weight of 0.05 let the bump's tilt push the weight to 1 along its contours, which drew the pale rims at the shoreline; Reflections Full's art-directed Fresnel also reads the surface's normal here. Halo 3's look (`refraction` 1) is unchanged.
 
-Approximated (**S**): the bump's strength (`SLOPE_RANGE`), its scroll (`SLOPE_SCROLL`), the slope's damping, the offset's size (`REFRACTION_SHIFT`: retail's is the block's `+0x68` word, a value the adapter does not read, and its matrix turns with the view's heading, which the offset does not), the Fresnel ramp's shape between its 0 and 0.72 ends (linear; the ramp bitmap is not read), and a `P8` bump's palette read as biased `V8U8`. Not read (**G**): the shader's animated ripple functions, the Fresnel ramp bitmap, dynamic lights, a flat reflection image as a picture (only its mean colour; under Reflections Planar and Full the frame's mirrors replace the cube anyway).
+Approximated (**S**): the bump's strength (`SLOPE_RANGE`), its scroll (`SLOPE_SCROLL`, a Halo 2 pool's; a Halo 1 water's is read, below), the slope's damping, the offset's size (`REFRACTION_SHIFT`: retail's is the block's `+0x68` word, a value the adapter does not read, and its matrix turns with the view's heading, which the offset does not), the Fresnel ramp's shape between its 0 and 0.72 ends (linear; the ramp bitmap is not read), and a `P8` bump's palette read as biased `V8U8`. Not read (**G**): the shader's animated ripple functions, the Fresnel ramp bitmap, dynamic lights, a flat reflection image as a picture (only its mean colour; under Reflections Planar and Full the frame's mirrors replace the cube anyway).
+
+### Halo 1
+
+A Halo 1 `swat` converts to a `water\water_pool` shader under a `halo1\` tag name (`h1_convert::shad::swat_water`), so it takes the Halo 2 path above with a Halo 1 look (`native_water_h2::Shader::h1`, set where the tag name starts `halo1\`). Two things differ.
+
+**Reflection.** Halo 1 retail draws the cube through its four-layer ripple and no planar mirror ([h1-shaders.md](h1-shaders.md), "`swat`"). The look's `Options::cube_reflection` is 1, so:
+
+| Reflections | A Halo 1 water reflects | Halo 2/3 water |
+|---|---|---|
+| Retail | its cube | its cube |
+| Planar | the live probe where the frame has one ([h1-live-reflections.md](h1-live-reflections.md)), else its cube; no mirror, no march | the lake mirror, else the cube |
+| Full | as Planar, with Planar's Fresnel (`look_block` takes Full as Planar for the look) | the march, the mirror, the probe |
+
+Its surfaces are no mirror planes (`water::planes` skips a cube-reflecting look), so `frame_graph::lake` plans no mirror replay for them; a level's other water keeps its mirrors. The shader's `reflect.x` row also keeps a fragment of such a look off the mirror and the march when a Halo 2 pool's plane shares the frame.
+
+**Slope layers.** A look holds up to four slope layers beside the aux slope (`param::LAYER`, `LAYER_FLOATS` 7 each: scale x and y, offset x and y, scroll x and y, weight); `water.wgsl` adds each layer's slope, weighted, to the aux and detail slopes. The converter carries a `swat`'s root ripple and ripples block on vectors after the tile (`h1_contract::shaders::water::RIPPLE_VECTOR`: `[angle, velocity, scale, count]`, then `[contribution, angle, velocity, repeats]` a ripple) and `native_water_h2::h1_slopes` maps them:
+
+| Halo 1 | Look |
+|---|---|
+| ripple map (`+0xc8`), scale (`+0xc4`) | the slope array, its tile on both axes (aux transform) |
+| root angle (`+0xbc`) and velocity (`+0xc0`) | the aux scroll: `velocity * (cos, sin)` tiles a second |
+| a ripple's contribution | the layer's weight: its contribution over 1 plus every contribution, so the layers average (**S**: retail mixes by weight; counting the root as 1 is a guess) |
+| a ripple's repeats (0 is 1) | the layer's tile, times the root's (**S**) |
+| a ripple's angle and velocity | the layer's scroll, added to the root's (**S**: each ripple scrolls the map "again") |
+| the root's weight | the aux wave's (`WAVE_HEIGHT_AUX` is its square: the shader takes the root) |
+
+**S** and not read: the ripple element's offsets (a phase only), the element layout itself (the community tag definition's; no disc test reads it yet), the bump's strength (`SLOPE_RANGE`, one full texel is a slope of half of it), the refraction offset (`REFRACTION_SHIFT`), and the base map and tint (Halo 2's pass has none). A shader converted before the ripples were carried has the tile only: one layer at `SLOPE_SCROLL`, still the cube.
 
 ### Placed water
 
@@ -118,7 +145,7 @@ The scene copy is the frame's display colour; `water_from_screen` inverts `h3_to
 | Planar | the lake mirror where the fragment is within 0.5 units of a mirror's height (`MIRROR_REACH`), else the cube's sky; the cube's sun spot on top | `fresnel_coefficient`, 2.5 |
 | Full | the march first, then the mirror, then the live probe (campaign) or the cube's sky; the sun spot on top | `WATER_F0` 0.04, `WATER_K` 2 (`shaders::psh::water_fresnel`) |
 
-The stage reports its flat stretches as mirror planes (`water::planes`: triangles flat within `WATER_FLAT`, grouped within `lake::SAME_HEIGHT`), so `frame_graph::lake` plans the mirrors before it and the reflection copy is taken there ([graphics-options.md](post/graphics-options.md), "Reflections"). A sloped stretch (a river's run downhill) has no mirror; under Full the march still answers there. The row reaches the stage through `options::reflections()`.
+The stage reports its flat stretches as mirror planes (`water::planes`: triangles flat within `WATER_FLAT`, grouped within `lake::SAME_HEIGHT`; none for a cube-reflecting look, [Halo 1](#halo-1)), so `frame_graph::lake` plans the mirrors before it and the reflection copy is taken there ([graphics-options.md](post/graphics-options.md), "Reflections"). A sloped stretch (a river's run downhill) has no mirror; under Full the march still answers there. The row reaches the stage through `options::reflections()`.
 
 ## Interfaces
 

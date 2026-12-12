@@ -496,8 +496,12 @@ pub fn apply_block(
     let sky = tint.map_or([[0.0; 4]; 11], |t| {
         [
             rgb(t.zenith, if crate::day_cycle::sky_3d() { t.dome } else { 1.0 }),
-            rgb(t.toward[0], 0.0),
-            rgb(t.toward[1], 0.0),
+            // w: 1 when the sky has a stars part (`sky_bodies::stars`): only
+            // then does the night's dome take the stars' gain and twinkle.
+            rgb(t.toward[0], if crate::sky_bodies::stars() { 1.0 } else { 0.0 }),
+            // w: the star cut (`sky_compose::star_cut_now`) with a stars part, else 0
+            // (`fs_sky_star_cut`, `sky_k`).
+            rgb(t.toward[1], if crate::sky_bodies::stars() { crate::sky_compose::star_cut_now() } else { 0.0 }),
             rgb(t.toward[2], 0.0),
             rgb(t.away[0], 0.0),
             rgb(t.away[1], 0.0),

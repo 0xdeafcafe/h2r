@@ -28,27 +28,43 @@ fallback_color = [0.62, 0.68, 0.76]
 # drawn when the Graphics row Clouds is On), authored. They sit above the
 # sky model's own painted cloud layers, lit by the sun the sky names
 # (docs/games/h3/dynamic-lighting.md, "The sun"): the import sets
-# `sun_azimuth_deg` and `sun_elevation_deg` from it. Fair-weather cumulus
-# with a few broken decks, well above the valley's ridges.
+# `sun_azimuth_deg` and `sun_elevation_deg` from it. Halo 3's cumulus
+# (clouds.md, "The Halo 3 cumulus"): heaped bodies with a few broken decks
+# over the valley's ridges, solid at the core, modelled by the sun, taken
+# by the haze with distance, under a sheet of wisps. The values are
+# `content/sky/tags/valhalla.clds.yaml`'s, the `clds` tag the Sky package
+# gives the map, which the game reads before this file.
 [clouds]
-coverage = 0.4
-deck = 0.3
-altitude = 500.0
-thickness = 900.0
-density = 0.03
+coverage = 0.45
+deck = 0.25
+altitude = 900.0
+thickness = 650.0
+opacity = 0.95
 wind = [3.0, 1.2]
 detail = 0.7
-cloud_type = 0.65
-style = 0.15
-stretch = 1.4
+cloud_type = 0.6
+style = 0.1
+stretch = 1.3
 curl = 0.6
-shape_size = 1200.0
+shape_size = 1300.0
 detail_size = 220.0
 weather_size = 24000.0
 sun_tint = [1.0, 0.96, 0.9]
 sun_strength = 1.0
 ambient = [0.45, 0.52, 0.66]
-ambient_bottom = 0.45
-max_distance = 20000.0
-horizon_fade_deg = 8.0
-shafts = 1.0
+ambient_bottom = 0.5
+powder = 0.3
+multi = 0.5
+bounce = 0.6
+silver = 0.5
+sky_strength = 2.0
+max_distance = 16000.0
+horizon_fade_deg = 4.0
+shafts = 0.8
+softness = 0.45
+streak = 1.3
+thin = 0.4
+cirrus = 0.35
+cirrus_altitude = 3200.0
+cirrus_size = 12000.0
+cirrus_stretch = 6.0

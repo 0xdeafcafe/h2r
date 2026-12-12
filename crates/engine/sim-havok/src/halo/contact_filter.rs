@@ -19,6 +19,7 @@
 //! With no filter registered nothing is read, so a Halo 2 run behaves as
 //! the lifted listener.
 
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, RwLock};
 
 use super::{COMPONENTS, Fallback, OBJECT_HEADERS, byte, callback, datum, word};
@@ -70,6 +71,31 @@ impl ContactFilters {
 
 static REGISTRY: RwLock<ContactFilters> = RwLock::new(ContactFilters(Vec::new()));
 
+/// What the filters have done since the process started: contacts asked
+/// about, contacts refused, and contacts whose bodies could not be read
+/// (the listener fell back to the lifted one, which has no filter).
+/// `havok.contacts` reports them (docs/engine/sim-havok/havok-runtime.md,
+/// "Keeping a body off the structure").
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Counts {
+    pub asked: u64,
+    pub rejected: u64,
+    pub unread: u64,
+}
+
+static ASKED: AtomicU64 = AtomicU64::new(0);
+static REJECTED: AtomicU64 = AtomicU64::new(0);
+static UNREAD: AtomicU64 = AtomicU64::new(0);
+
+/// The counts so far.
+pub fn counts() -> Counts {
+    Counts {
+        asked: ASKED.load(Ordering::Relaxed),
+        rejected: REJECTED.load(Ordering::Relaxed),
+        unread: UNREAD.load(Ordering::Relaxed),
+    }
+}
+
 /// Registers a game's filter in the process's registry (the composition
 /// root, once at startup).
 pub fn register(filter: Arc<dyn ContactFilter>) {
@@ -103,8 +129,37 @@ pub fn rejects_with(filters: &ContactFilters, j: &Journal, a: u32, b: u32) -> Re
     if filters.is_empty() {
         return Ok(false);
     }
-    Ok(filters.rejects(classify(j, a)?, classify(j, b)?))
+    ASKED.fetch_add(1, Ordering::Relaxed);
+    let (a, b) = classify(j, a)
+        .and_then(|a| Ok((a, classify(j, b)?)))
+        .inspect_err(|_| {
+            UNREAD.fetch_add(1, Ordering::Relaxed);
+        })?;
+    let refused = filters.rejects(a, b);
+    if refused {
+        REJECTED.fetch_add(1, Ordering::Relaxed);
+    }
+    Ok(refused)
 }
+
+/// The guest listener's entry (`0x00277a00`, `HAVOK_CONTACT_LISTENER`):
+/// whether the registered filters refuse `event`'s pair. The caller sets
+/// the event's reject word ([`REJECT`]) to 1; the listener's own first test
+/// then returns, and the commit takes the contact out of its manager.
+/// `false` with no filter registered, an event already rejected, or a side
+/// with no entity.
+pub fn refuses_event(j: &Journal, event: u32) -> Result<bool, Fallback> {
+    if REGISTRY.read().unwrap_or_else(|e| e.into_inner()).is_empty() {
+        return Ok(false);
+    }
+    match callback::event_bodies(j, event)? {
+        Some((a, b)) => rejects(j, a, b),
+        None => Ok(false),
+    }
+}
+
+/// The event's reject word.
+pub const REJECT: u32 = 0x20;
 
 #[cfg(test)]
 mod tests;

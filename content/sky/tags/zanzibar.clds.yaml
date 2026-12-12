@@ -5,78 +5,96 @@
 # the `clouds` tile under `clouds_low_mask`) lays a soft disc of warm,
 # cream-white cloud over the upper sky: about a fifth of it (mean alpha
 # 0.19, 30% of the mask's texels over a quarter), smooth-edged. This layer
-# is that disc made volumetric (docs/engine/native-render/notes/
-# 2026-12-07-halo-style-volumetric-clouds.md, "Soft cumulus field"): a
-# soft field of low billows graded to the mask's cream tones;
+# is that disc with depth (clouds.md, "The Halo 2 veil"): the painted mask
+# places a thin, soft, see-through veil, mottled by the shape noise and
+# lit warm by the sun and the sky.
 # `painted_clouds` keeps the painted layer and the dome's ring below the
-# blend band, the volume above it.
+# blend band, the sheet above it.
 # The `clds` tag (docs/engine/native-render/post/clouds.md, "The cloud
 # tag"): every field by its definition name, a field left out at its
-# default.
+# default. The fields' notes are in `multiplayer.clds.yaml`.
 block:
   - {path: painted_clouds, op: add}
 fields:
+  # The veil: its cover where the procedural weather places it, all of
+  # it a deck, its base, its depth (about an eighth of the base), and the
+  # opacity of its fullest column (a typical column is a quarter opaque).
   coverage: 0.3
-  deck: 0.6
+  deck: 1.0
   altitude: 1800.0
-  thickness: 2912.0
-  opacity: 0.383
+  thickness: 220.0
+  opacity: 0.7
+
+  # The drift, the erosion, the style (0 billows, 1 wisps), the stretch
+  # along the wind and the curl.
   wind: [3.0, 1.5]
-  detail: 0.75
-  cloud_type: 0.45
-  style: 0.5
-  stretch: 1.5
-  curl: 0.7
-  shape_size: 3000.0
-  detail_size: 500.0
+  detail: 0.5
+  cloud_type: 0.2
+  style: 0.4
+  stretch: 1.3
+  curl: 0.6
+
+  # The pattern, the mottle of Halo 2's tile (eight across the dome): the
+  # shape's tile about 0.45 of the base's height, the detail a sixth of it.
+  shape_size: 800.0
+  detail_size: 135.0
   weather_size: 20000.0
+
+  # The light is the sky's and the sun's alone. The sun's strength puts a
+  # lit rim at the painted mask's brightest third (luma 0.82), warm; the
+  # sky cube lights the rest. `ambient` holds where the cube is not drawn.
   sun_tint: [1.0, 0.93, 0.82]
-  sun_strength: 0.5
+  sun_strength: 0.8
   ambient: [0.48, 0.47, 0.46]
-  ambient_bottom: 0.65
+  ambient_bottom: 0.6
   sun_azimuth_deg: 40.0
   sun_elevation_deg: 40.0
-  max_distance: 24000.0
-  horizon_fade_deg: 8.0
+  powder: 0.0
+  multi: 0.7
+  bounce: 0.75
+  silver: 0.4
+  sky_strength: 2.0
+
+  # The reach (the coverage ends from 35% to 80% of it: 10 to 5 degrees
+  # of elevation for this base), the horizon fade, the shafts.
+  max_distance: 28000.0
+  horizon_fade_deg: 5.0
   sky_depth: 0.999
   shafts: 0.4
+
+  # The rims: soft.
   softness: 0.8
-  edge: 0.5
+  edge: 0.4
   edge_size: 0.35
-  streak: 2.1
-  thin: 0.6
-  powder: 0.0
-  multi: 0.9
-  bounce: 0.4
-  silver: 0.2
-  sky_strength: 4.0
-  # The mask's darkest, middle and brightest thirds: warm grey to cream.
-  contrast: 0.4
-  paint: 0.8
-  side: 0.5
+  streak: 1.5
+  thin: 0.4
+
+  # No grade: the colour is the light's. The tones are the painted
+  # mask's thirds, the reference a capture is judged against.
+  contrast: 1.0
+  paint: 0.0
+  side: 0.0
   shadow_tone: [0.52, 0.51, 0.51]
   mid_tone: [0.71, 0.68, 0.64]
   lit_tone: [0.86, 0.82, 0.73]
-  blend_low_deg: 15.0
-  blend_high_deg: 30.0
-  cirrus: 0.0
 
-  # The shape from the painted layer (clouds.md, "The painted shape"): the
-  # sky's own painted cloud layers (the ones `painted_clouds` lists), at full
-  # resolution with their scrolling tile, stood up as columns through the
-  # slab: most of the cloud about 65% see-through (`paint_mean` 0.35), the
-  # brightest twentieth of the painted cloud opaque and the faintest tenth
-  # clear whatever the painting's own histogram (`paint_spread`; the shares
-  # `paint_opaque_share` and `paint_clear_share` by default), carved by the
-  # painting's own fine texture (`paint_detail`), a dense bank rising the
-  # whole slab and a thin one lower by the blurred painting (`paint_height`),
-  # its opacity held at every elevation (`paint_slant` 1 by default). The procedural weather above stays for a sky
-  # whose painted layers draw nothing (the crossfade off).
+  # The crossfade with the painted layer, degrees of elevation.
+  blend_low_deg: 6.0
+  blend_high_deg: 16.0
+
+  # The second layer: cirrus streaks above the veil.
+  cirrus: 0.3
+  cirrus_altitude: 4000.0
+  cirrus_size: 14000.0
+  cirrus_stretch: 6.0
+
+  # The mask: the sky's painted cloud layers place the veil (clouds.md,
+  # "The painted mask").
   paint_shape: 1.0
-  paint_mean: 0.35
+  paint_mean: 0.85
   paint_spread: 1.0
   paint_gain: 1.0
-  paint_detail: 0.75
-  paint_height: 0.3
-  # The sky model's painted cloud layers this layer crossfades with.
+  paint_detail: 0.0
+  paint_height: 0.5
+  paint_slant: 0.5
   "painted_clouds[0].shader": 'shad:scenarios\skies\multi\zanzibar\shaders\clouds_low'

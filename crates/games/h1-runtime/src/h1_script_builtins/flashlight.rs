@@ -110,7 +110,11 @@ fn weapon_power(m: &dyn GuestMemory, handle: u32) -> Result<Option<f32>, MemFaul
     Ok(Some(m.f32(holder.addr + LIGHT_POWER)?))
 }
 
-pub(super) fn install(b: &mut Builder) {
+pub(super) fn install(b: &mut Builder) -> Result<(), hooks::BuildError> {
+    // The typed unit update runs the light update as Rust and the lift
+    // prunes its guest body: keep it, and the update runs it through the
+    // hook below.
+    sim_bridge::sim_units::keep_guest_body(b, &points::UNIT_LIGHT_UPDATE)?;
     b.raw().before(&points::UNIT_LIGHT_UPDATE, "Update the AI unit's integrated light", |call| {
         let handle = call.cpu.eax;
         let mut mem = call.ctx.runtime().memory();
@@ -146,6 +150,7 @@ pub(super) fn install(b: &mut Builder) {
         call.cpu.eax = 1;
         call.ret(8).map(Flow::Return)
     });
+    Ok(())
 }
 
 #[cfg(test)]

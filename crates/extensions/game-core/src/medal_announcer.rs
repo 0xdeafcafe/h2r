@@ -8,8 +8,9 @@
 //! sound tag, so they cannot join that queue as lines of its own. They
 //! take turns with it instead: a clip of ours starts only when the game's
 //! queue is idle ([`game_idle`]), and while it plays the feature holds the
-//! game's queue (a `before` hook on `ANNOUNCER_QUEUE_UPDATE` that skips
-//! the update), so a retail line queued meanwhile waits for ours to end.
+//! game's queue (`engine::game_shared::timers::hold_announcer`, which makes
+//! the Rust port of `ANNOUNCER_QUEUE_UPDATE` skip the update), so a retail
+//! line queued meanwhile waits for ours to end.
 //! The clip plays as a plain 2D voice in DirectSound's mixer, under its
 //! master volume.
 //!
@@ -19,11 +20,10 @@
 //! stays silent.
 
 use std::collections::{BTreeMap, VecDeque};
-use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
 
 use guest_layout::memory::{GuestMemory, MemFault};
-use guest_layout::points::{self, announcer_queue};
+use guest_layout::points::announcer_queue;
 use hud_kit_core::views::superbounce::{MEDALS, Medal};
 
 /// The feature's id.
@@ -401,8 +401,6 @@ fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
     m.lock().unwrap_or_else(|e| e.into_inner())
 }
 
-/// A line of ours is playing: the game's queue update is skipped.
-static HOLD: AtomicBool = AtomicBool::new(false);
 /// On once the feature is built (switched on).
 static ANNOUNCER: Mutex<Announcer> = Mutex::new(Announcer::new());
 /// The mixer's speaker; `None` without audio (headless clock-only runs),
@@ -445,7 +443,8 @@ fn on_tick(o: &hooks::Obs) {
         }
         None => a.queue = Queue::new(),
     }
-    HOLD.store(a.queue.holds(), Ordering::Relaxed);
+    // A line of ours is playing: the game's queue update is skipped.
+    engine::game_shared::timers::hold_announcer(a.queue.holds());
 }
 
 /// The announcer for our medals.
@@ -469,16 +468,6 @@ impl hooks::Feature for MedalAnnouncer {
             lock(&ANNOUNCER).queue.clear_waiting()
         });
         b.frame().on_tick("medal announcer: the queue", on_tick);
-        let _ = b.raw().before(
-            &points::ANNOUNCER_QUEUE_UPDATE,
-            "hold the announcer while our line plays",
-            |c| {
-                if HOLD.load(Ordering::Relaxed) {
-                    return Ok(hooks::Flow::Return(c.ret(0)?));
-                }
-                Ok(hooks::Flow::Continue)
-            },
-        );
         Ok(())
     }
 }

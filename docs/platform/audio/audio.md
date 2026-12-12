@@ -487,8 +487,10 @@ embedded clips as `announcer/firefight` and `announcer/siege`.
 
 - **Taking turns with the game.** Our clips have no sound tag, so they
   cannot be lines in the game's queue. A clip of ours starts only when the
-  game's queue is idle (`game_idle`, read each tick). While it plays, a
-  `before` hook on `ANNOUNCER_QUEUE_UPDATE` skips the update, so a retail
+  game's queue is idle (`game_idle`, read each tick). While it plays,
+  `engine::game_shared::timers::hold_announcer` makes the Rust port of
+  `ANNOUNCER_QUEUE_UPDATE` (`timers::announcer`, run by the engine update)
+  skip the update, so a retail
   line queued meanwhile waits, its delay held, and plays once ours ends.
   Retail lines already waiting go before our next one. A line that holds
   the game's queue for 150 ticks (`MAX_HOLD_TICKS`, five seconds, over

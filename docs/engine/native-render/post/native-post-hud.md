@@ -86,8 +86,10 @@ The port of `0x000214f0`, the quad and the native glow: [native-post.md](native-
 The Halo 1 campaign's screen effect (blur, light, desaturation, tint and the
 video effect) is a stage of its own, `native_render::cinematic_gpu`. It takes a
 colour target and plain parameters (`Params`, `Target`, `Video`) and names no
-device type. `h1_cinematics` reads the campaign's globals into `Params` at
-`RENDER_SCREEN_EFFECTS` and hands a `Request` to the installed drawer;
+device type. `h1_cinematics` reads the campaign's globals into `Params` where the frame
+step runs the view's post passes (`render_bridge::late_seam`, registered by
+the `h1-script-builtins` feature; the guest `RENDER_SCREEN_EFFECTS` is
+pruned, so no hook sits on it) and hands a `Request` to the installed drawer;
 `native_cinematic_glue` is that drawer, queuing the stage over the device with
 `Device::external_pass_now`.
 

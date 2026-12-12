@@ -36,7 +36,10 @@ use crate::relight::sun_directory;
 /// The first four bytes of a pack.
 pub const MAGIC: [u8; 4] = *b"H2WP";
 /// The layout this code writes and reads.
-pub const VERSION: u32 = 3;
+pub const VERSION: u32 = 4;
+/// The oldest layout still read: its looks hold [`param::COUNT_V3`] values,
+/// the slope layers none.
+pub const OLDEST: u32 = 3;
 /// A pack's file name in its BSP's directory (the texture pack's,
 /// `crate::texture_pack::DIRECTORY`).
 pub const FILE: &str = "water.h2wp";
@@ -102,8 +105,20 @@ pub mod param {
     pub const FOAM_DETAIL_SCROLL: usize = 54;
     /// The flat water colour of a look without a colour map (3).
     pub const WATER_COLOR_PURE: usize = 56;
+    /// The slope layers (up to [`LAYERS`]): each [`LAYER_FLOATS`] values, the
+    /// transform (scale x, y, offset x, y), the scroll (x, y a second) and
+    /// the weight of the layer's slope in the sum. A layer adds its slope
+    /// to the aux wave's and the detail's; a layer of weight 0 draws
+    /// nothing.
+    pub const LAYER: usize = 59;
+    /// The slope layers a look holds.
+    pub const LAYERS: usize = 4;
+    /// The values of one layer.
+    pub const LAYER_FLOATS: usize = 7;
+    /// The values a version 3 pack's look held.
+    pub const COUNT_V3: usize = 59;
     /// The values a look holds.
-    pub const COUNT: usize = 59;
+    pub const COUNT: usize = LAYER + LAYERS * LAYER_FLOATS;
 }
 
 /// A look's maps, by index into [`Look::maps`].
@@ -149,17 +164,23 @@ pub struct Options {
     pub watercolor: u8,
     /// 1 when the look takes no dynamic lights (`no_dynamic_lights`).
     pub no_dynamic_lights: bool,
+    /// 1 when the look reflects its cube, or the frame's live probe where
+    /// the frame has one, and never the lake mirror or the march: the look
+    /// of a game whose water has no planar mirror. Such a look is no mirror
+    /// plane (`native_render::water::planes`) and Reflections Full takes
+    /// the Planar row's for it.
+    pub cube_reflection: bool,
 }
 
 impl Options {
     fn bytes(self) -> [u8; 8] {
-        [self.global_shape, self.foam, self.reflection, self.refraction, self.bank_alpha, self.watercolor, u8::from(self.no_dynamic_lights), 0]
+        [self.global_shape, self.foam, self.reflection, self.refraction, self.bank_alpha, self.watercolor, u8::from(self.no_dynamic_lights), u8::from(self.cube_reflection)]
     }
 
     fn from_bytes(b: &[u8]) -> Result<Self, PackError> {
-        let o = Self { global_shape: b[0], foam: b[1], reflection: b[2], refraction: b[3], bank_alpha: b[4], watercolor: b[5], no_dynamic_lights: b[6] == 1 };
+        let o = Self { global_shape: b[0], foam: b[1], reflection: b[2], refraction: b[3], bank_alpha: b[4], watercolor: b[5], no_dynamic_lights: b[6] == 1, cube_reflection: b[7] == 1 };
         let limits = [(o.global_shape, 2), (o.foam, 3), (o.reflection, 1), (o.refraction, 2), (o.bank_alpha, 2), (o.watercolor, 1)];
-        if limits.iter().any(|&(v, max)| v > max) || b[6] > 1 || b[7] != 0 {
+        if limits.iter().any(|&(v, max)| v > max) || b[6] > 1 || b[7] > 1 {
             return Err(invalid(format!("options {:?}", &b[..8])));
         }
         Ok(o)
@@ -499,7 +520,7 @@ impl Pack {
             return Err(PackError::BadMagic);
         }
         let version = u32_of(take(4)?);
-        if version != VERSION {
+        if !(OLDEST..=VERSION).contains(&version) {
             return Err(PackError::Version(version));
         }
         let structure_checksum = u32_of(take(4)?);
@@ -512,7 +533,8 @@ impl Pack {
             let name = String::from_utf8(take(len)?.to_vec()).map_err(|_| invalid("a look name that is not UTF-8"))?;
             let options = Options::from_bytes(take(8)?)?;
             let mut params = [0.0; param::COUNT];
-            for p in &mut params {
+            let held = if version == OLDEST { param::COUNT_V3 } else { param::COUNT };
+            for p in &mut params[..held] {
                 *p = f32_of(take(4)?);
             }
             let mut maps = [MapRef::default(); MAPS];
@@ -614,7 +636,7 @@ mod tests {
         let v = |x: f32| Vertex { position: [x, 1.0, 2.0], water: [3.178, 0.4, 0.0, 0.0, 0.0, 0.0, 0.25, 0.75, 0.0], ..Default::default() };
         Pack {
             structure_checksum: 0xdead_beef,
-            looks: vec![Look { name: "levels\\water".into(), options: Options { global_shape: 1, foam: 3, reflection: 1, refraction: 1, bank_alpha: 1, watercolor: 1, no_dynamic_lights: false }, params, maps }],
+            looks: vec![Look { name: "levels\\water".into(), options: Options { global_shape: 1, foam: 3, reflection: 1, refraction: 1, bank_alpha: 1, watercolor: 1, no_dynamic_lights: false, cube_reflection: false }, params, maps }],
             surfaces: vec![Surface { look: 0, page: 3, cluster: 12, vertices: vec![v(0.0), v(1.0), v(2.0)], triangles: vec![[0, 1, 2]] }],
             underwater: vec![Underwater { name: "water_physics00".into(), murkiness: 1.0, fog_color: [0.318, 0.459, 0.659] }, Underwater { name: "water_physics01".into(), murkiness: 0.5, fog_color: [0.345, 0.58, 0.596] }],
             ripples: None,
@@ -664,6 +686,35 @@ mod tests {
         assert!(Pack::parse(&b).unwrap().looks[0].options.no_dynamic_lights);
         assert!(!Pack::parse(&sample().to_bytes().unwrap()).unwrap().looks[0].options.no_dynamic_lights);
         assert!(Options::from_bytes(&[0, 0, 0, 0, 0, 0, 2, 0]).is_err());
+    }
+
+    /// A look's cube-reflection pick and its slope layers are stored and
+    /// read back; a byte past 1 is refused.
+    #[test]
+    fn a_look_s_cube_reflection_and_layers_round_trip() {
+        let mut p = sample();
+        p.looks[0].options.cube_reflection = true;
+        p.looks[0].params[param::LAYER + param::LAYER_FLOATS * 3 + 6] = 0.25;
+        let back = Pack::parse(&p.to_bytes().unwrap()).unwrap();
+        assert!(back.looks[0].options.cube_reflection);
+        assert_eq!(back.looks[0].params[param::COUNT - 1], 0.25);
+        assert!(!Pack::parse(&sample().to_bytes().unwrap()).unwrap().looks[0].options.cube_reflection);
+        assert!(Options::from_bytes(&[0, 0, 0, 0, 0, 0, 0, 2]).is_err());
+    }
+
+    /// A version 3 pack (59 values a look) is read with its slope layers
+    /// at zero.
+    #[test]
+    fn a_version_3_pack_reads_with_no_layers() {
+        let p = sample();
+        let mut b = p.to_bytes().unwrap();
+        let name = p.looks[0].name.len();
+        let from = 24 + 2 + name + 8 + param::COUNT_V3 * 4;
+        b.drain(from..from + (param::COUNT - param::COUNT_V3) * 4);
+        b[4..8].copy_from_slice(&3u32.to_le_bytes());
+        let back = Pack::parse(&b).unwrap();
+        assert_eq!(back, p);
+        assert!(back.looks[0].params[param::LAYER..].iter().all(|v| *v == 0.0));
     }
 
     /// Refraction 2 (Halo 2's fixed bump offset) is stored and read back;

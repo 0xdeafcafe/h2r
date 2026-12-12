@@ -444,8 +444,12 @@ pub struct Volumes {
     sun_discs: Vec<(wgpu::TextureFormat, wgpu::RenderPipeline)>,
     /// The 3D sky's bodies', by format (`fs_sky_bodies`).
     sky_bodies: Vec<(wgpu::TextureFormat, wgpu::RenderPipeline)>,
-    /// The air laid over the 3D sky's, by format (`fs_sky_air`).
-    sky_airs: Vec<(wgpu::TextureFormat, wgpu::RenderPipeline)>,
+    /// The air laid over the 3D sky's, by format (`fs_sky_air`), and the
+    /// night sky's floor after it (`fs_sky_floor`).
+    sky_airs: Vec<(wgpu::TextureFormat, (wgpu::RenderPipeline, wgpu::RenderPipeline))>,
+    /// The night's holes and bodies' pipelines, by pass and format
+    /// ([`SkyPass::HoleFirst`], [`SkyPass::HoleNext`], [`SkyPass::BodiesNight`]).
+    sky_night: Vec<(u8, wgpu::TextureFormat, wgpu::RenderPipeline)>,
     /// The sky passes' one layout: the apply block, the scene's depth and
     /// the bodies' paint.
     sky_layout: wgpu::BindGroupLayout,
@@ -579,6 +583,7 @@ impl Volumes {
             sun_discs: Vec::new(),
             sky_bodies: Vec::new(),
             sky_airs: Vec::new(),
+            sky_night: Vec::new(),
             sky_layout: sky_layout(device),
             paint: Paint::new(device),
             linear,
@@ -650,14 +655,30 @@ impl Volumes {
         pipeline
     }
 
+    /// One of the night's passes ([`SkyPass::HoleFirst`], [`SkyPass::HoleNext`],
+    /// [`SkyPass::BodiesNight`]).
+    fn sky_night_pipeline(&mut self, device: &wgpu::Device, format: wgpu::TextureFormat, pass: SkyPass) -> wgpu::RenderPipeline {
+        let id = pass as u8;
+        if let Some((_, _, p)) = self.sky_night.iter().find(|(i, f, _)| *i == id && *f == format) {
+            return p.clone();
+        }
+        let pipeline = sky_pipeline(device, &self.module, &self.sky_layout, format, pass);
+        self.sky_night.push((id, format, pipeline.clone()));
+        pipeline
+    }
+
     /// The air over the 3D sky (`fs_sky_air`): added to the scene's colour.
-    fn sky_air_pipeline(&mut self, device: &wgpu::Device, format: wgpu::TextureFormat) -> wgpu::RenderPipeline {
+    /// The air's in-scatter added over the 3D sky (`fs_sky_air`), then the
+    /// night sky's floor (`fs_sky_floor`, a max: a sky already brighter is
+    /// left as it is).
+    fn sky_air_pipeline(&mut self, device: &wgpu::Device, format: wgpu::TextureFormat) -> (wgpu::RenderPipeline, wgpu::RenderPipeline) {
         if let Some((_, p)) = self.sky_airs.iter().find(|(f, _)| *f == format) {
             return p.clone();
         }
-        let pipeline = sky_pipeline(device, &self.module, &self.sky_layout, format, SkyPass::Air);
-        self.sky_airs.push((format, pipeline.clone()));
-        pipeline
+        let air = sky_pipeline(device, &self.module, &self.sky_layout, format, SkyPass::Air);
+        let floor = sky_pipeline(device, &self.module, &self.sky_layout, format, SkyPass::Floor);
+        self.sky_airs.push((format, (air.clone(), floor.clone())));
+        (air, floor)
     }
 
     /// The sun's disc (`fs_sun_disc`): added to the scene's colour.
@@ -696,6 +717,7 @@ impl Volumes {
     /// noted yet, or no usable rectangle.
     pub fn encode_sky(
         &mut self, device: &wgpu::Device, w: &ViewWork<'_>, stage: &dyn Fn(&[u8]) -> (wgpu::Buffer, u64), live: bool, mask: u32, tinting: SkyTinting,
+        first_body: bool,
     ) -> Option<Commands> {
         let depth_texture = w.depth.texture();
         if !depth_texture.format().has_depth_aspect() || w.size.0 == 0 || w.size.1 == 0 {
@@ -731,7 +753,11 @@ impl Volumes {
         // not divided but laid once after the tint, by the last stage, over
         // everything (`sky_compose::body_on_target`).
         let dusk = split && crate::day_cycle::sky_3d() && sky_tint.dome < 1.0;
-        let mask = if dusk { if tinting == SkyTinting::After { (1u32 << sky_light::sky3d::MAX_BODIES) - 1 } else { 0 } } else { mask };
+        // At dusk each body's stage cuts a hole where the body stands
+        // (`hole`, the stage's own `mask`), and the last stage lays every
+        // body through what the clouds after it left (`sky_compose::night_body`).
+        let hole = if dusk { mask } else { 0 };
+        let mask = if dusk && tinting == SkyTinting::After { (1u32 << sky_light::sky3d::MAX_BODIES) - 1 } else if dusk { hole } else { mask };
         // A body outside `mask` wears nothing here, so draws nothing.
         let mut wear = self.paint.wear;
         for (i, w) in wear.iter_mut().enumerate() {
@@ -740,12 +766,24 @@ impl Volumes {
             }
         }
         block.bodies = crate::sky_bodies::rows(&bodies, crate::sky_bodies::noon_residual(crate::sun_live::day_hours()), sky_tint.light, then, &wear, cut_sun, split && !dusk);
+        // Row 2's x: the bodies the hole pass draws (`fs_sky_hole`).
+        for i in 0..sky_light::sky3d::MAX_BODIES {
+            if hole >> i & 1 != 0 {
+                block.bodies[crate::sky_bodies::HEADER_ROWS + crate::sky_bodies::BODY_ROWS * i + 2][0] = 1.0;
+            }
+        }
         let bytes = bytemuck::bytes_of(&block);
         let (src, src_at) = stage(bytes);
         let (dst, len) = (self.sky_block.clone(), bytes.len() as u64);
         let tint_pipe = self.sky_tint_pipeline(device, w.format);
         let body_pipe = self.sky_bodies_pipeline(device, w.format);
         let air_pipe = self.sky_air_pipeline(device, w.format);
+        let hole_pipe = (hole != 0).then(|| self.sky_night_pipeline(device, w.format, if first_body { SkyPass::HoleFirst } else { SkyPass::HoleNext }));
+        // The night's star cut before the tint (`fs_sky_star_cut`): only with
+        // the 3D sky's dome giving way and a stars part (`star_cut_laid`).
+        let cut_pipe = (tinting != SkyTinting::Later && star_cut_laid(sky_tint.dome))
+            .then(|| self.sky_night_pipeline(device, w.format, SkyPass::StarCut));
+        let night_pipe = (dusk && tinting == SkyTinting::After).then(|| self.sky_night_pipeline(device, w.format, SkyPass::BodiesNight));
         // The air's LUTs under any Lighting but Dynamic (whose frames draw
         // them): the sky-view for the live sun at the painted sky's scale.
         let luts = {
@@ -794,27 +832,40 @@ impl Volumes {
             pass.set_scissor_rect(x0, y0, x1 - x0, y1 - y0);
             pass.set_bind_group(0, &group, &[]);
             if tinting == SkyTinting::Before {
+                if let Some(cut) = &cut_pipe {
+                    pass.set_pipeline(cut);
+                    pass.draw(0..3, 0..1);
+                }
                 pass.set_pipeline(&tint_pipe);
                 pass.draw(0..3, 0..1);
             }
-            let after_tint = dusk && tinting == SkyTinting::After;
-            if mask != 0 && !after_tint {
+            if let Some(hole_pipe) = &hole_pipe {
+                pass.set_pipeline(hole_pipe);
+                pass.draw(0..3, 0..1);
+            }
+            if mask != 0 && !dusk {
                 pass.set_pipeline(&body_pipe);
                 pass.draw(0..3, 0..1);
             }
             if tinting == SkyTinting::After {
+                if let Some(cut) = &cut_pipe {
+                    pass.set_pipeline(cut);
+                    pass.draw(0..3, 0..1);
+                }
                 pass.set_pipeline(&tint_pipe);
                 pass.draw(0..3, 0..1);
             }
-            if mask != 0 && after_tint {
-                pass.set_pipeline(&body_pipe);
+            if let Some(night_pipe) = &night_pipe {
+                pass.set_pipeline(night_pipe);
                 pass.draw(0..3, 0..1);
             }
             // The air over the sky and its bodies, once (the stage that lays
             // the tint).
             if tinting != SkyTinting::Later {
-                pass.set_pipeline(&air_pipe);
-                pass.draw(0..3, 0..1);
+                for pipe in [&air_pipe.0, &air_pipe.1] {
+                    pass.set_pipeline(pipe);
+                    pass.draw(0..3, 0..1);
+                }
             }
         }))
     }
@@ -872,6 +923,10 @@ impl Volumes {
         // Drawn after the sky, before its fog, when the bodies were
         // (`ViewWork::early_sky`).
         let sky_tint = tint.filter(|_| !w.early_sky).map(|_| self.sky_tint_pipeline(device, w.format));
+        // The night's star cut right before it.
+        let star_cut = tint
+            .filter(|t| !w.early_sky && star_cut_laid(t.dome))
+            .map(|_| self.sky_night_pipeline(device, w.format, SkyPass::StarCut));
         // The moving disc only where the sun moved off the painted one.
         let sun_disc = noted.map(|_| self.sun_disc_pipeline(device, w.format));
         let body_pipe = tint.filter(|_| !bodies.is_empty() && !w.early_sky).map(|_| self.sky_bodies_pipeline(device, w.format));
@@ -1122,6 +1177,10 @@ impl Volumes {
             if let Some(group) = &sky_group {
                 pass.set_bind_group(0, group, &[]);
                 if let Some(pipe) = &sky_tint {
+                    if let Some(cut) = &star_cut {
+                        pass.set_pipeline(cut);
+                        pass.draw(0..3, 0..1);
+                    }
                     pass.set_pipeline(pipe);
                     pass.draw(0..3, 0..1);
                 }
@@ -1131,9 +1190,11 @@ impl Volumes {
                     pass.set_pipeline(bodies);
                     pass.draw(0..3, 0..1);
                 }
-                if let Some(air) = &air_pipe {
-                    pass.set_pipeline(air);
-                    pass.draw(0..3, 0..1);
+                if let Some((air, floor)) = &air_pipe {
+                    for pipe in [air, floor] {
+                        pass.set_pipeline(pipe);
+                        pass.draw(0..3, 0..1);
+                    }
                 }
                 if let Some(disc) = &sun_disc {
                     pass.set_pipeline(disc);
@@ -1183,6 +1244,13 @@ fn live_sun_of(noted: Option<[f32; 3]>, sky_3d: bool, tag: Option<[f32; 3]>, liv
     noted.or_else(|| if sky_3d { tag.map(live) } else { tag })
 }
 
+/// Whether the night's star cut is laid before the tint: the 3D sky's dome
+/// (share `dome`) is giving way, the sky has a stars part and the cut is on
+/// (`sky.star_cut`).
+fn star_cut_laid(dome: f32) -> bool {
+    crate::day_cycle::sky_3d() && dome < 1.0 && crate::sky_bodies::stars() && crate::sky_compose::star_cut_now() > 0.0
+}
+
 /// The two sky passes over the scene's sky pixels.
 #[derive(Clone, Copy)]
 enum SkyPass {
@@ -1194,6 +1262,22 @@ enum SkyPass {
     Bodies,
     /// `fs_sky_air`: the air's in-scatter added.
     Air,
+    /// `fs_sky_floor`: the night sky's floor, the larger of it and the
+    /// scene (a max), alpha kept.
+    Floor,
+    /// `fs_sky_hole` at the view's first body stage at night: the colour
+    /// cut away by the bodies' cover, the alpha set to the cover.
+    HoleFirst,
+    /// `fs_sky_hole` at a later body stage: the cover over the alpha the
+    /// stages before left.
+    HoleNext,
+    /// `fs_sky_bodies_night`: the bodies' colour added, weighted by the
+    /// alpha the holes and the clouds after them left.
+    BodiesNight,
+    /// `fs_sky_star_cut`: the source's colour taken off the scene's (a
+    /// reverse subtract, the unorm target stops at 0), alpha kept. Drawn
+    /// right before the tint at night.
+    StarCut,
 }
 
 /// The sky passes' layout: the apply block (11), the scene's depth (12) and
@@ -1266,9 +1350,30 @@ fn sky_pipeline(
         SkyPass::Disc => ("fs_sun_disc", F::One, F::One, "volumes sun disc"),
         SkyPass::Bodies => ("fs_sky_bodies", F::One, F::OneMinusSrcAlpha, "volumes sky bodies"),
         SkyPass::Air => ("fs_sky_air", F::One, F::One, "volumes sky air"),
+        SkyPass::Floor => ("fs_sky_floor", F::One, F::One, "volumes sky floor"),
+        SkyPass::HoleFirst | SkyPass::HoleNext => ("fs_sky_hole", F::SrcAlpha, F::OneMinusSrcAlpha, "volumes sky hole"),
+        SkyPass::BodiesNight => ("fs_sky_bodies_night", F::DstAlpha, F::One, "volumes sky bodies night"),
+        SkyPass::StarCut => ("fs_sky_star_cut", F::One, F::One, "volumes sky star cut"),
     };
-    let colour = wgpu::BlendComponent { src_factor: src, dst_factor: dst, operation: wgpu::BlendOperation::Add };
-    let alpha = wgpu::BlendComponent { src_factor: F::Zero, dst_factor: F::One, operation: wgpu::BlendOperation::Add };
+    // The alpha channel is the night's visibility of the bodies: every pass
+    // keeps it but the holes (`sky_compose::hole`).
+    let (alpha_src, alpha_dst) = match pass {
+        SkyPass::HoleFirst => (F::One, F::Zero),
+        SkyPass::HoleNext => (F::One, F::OneMinusSrcAlpha),
+        _ => (F::Zero, F::One),
+    };
+    // A max takes factors of one; the floor's alpha is 0, so the max keeps
+    // the scene's.
+    let (colour, alpha) = if matches!(pass, SkyPass::Floor) {
+        let max = wgpu::BlendComponent { src_factor: F::One, dst_factor: F::One, operation: wgpu::BlendOperation::Max };
+        (max, max)
+    } else {
+        let op = if matches!(pass, SkyPass::StarCut) { wgpu::BlendOperation::ReverseSubtract } else { wgpu::BlendOperation::Add };
+        (
+            wgpu::BlendComponent { src_factor: src, dst_factor: dst, operation: op },
+            wgpu::BlendComponent { src_factor: alpha_src, dst_factor: alpha_dst, operation: wgpu::BlendOperation::Add },
+        )
+    };
     let pipeline_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
         label: Some(label),
         bind_group_layouts: &[Some(layout)],
@@ -1322,7 +1427,7 @@ mod tests {
     fn the_passes_are_in_the_module() {
         let (module, _) = shaders::validate(&source()).expect("volumes WGSL");
         let entries: Vec<&str> = module.entry_points.iter().map(|e| e.name.as_str()).collect();
-        for name in ["cs_tiles", "cs_froxels", "vs", "fs_apply", "fs_sky_tint", "fs_sun_disc", "fs_sky_bodies", "fs_sky_air"] {
+        for name in ["cs_tiles", "cs_froxels", "vs", "fs_apply", "fs_sky_tint", "fs_sun_disc", "fs_sky_bodies", "fs_sky_air", "fs_sky_hole", "fs_sky_bodies_night", "fs_sky_star_cut"] {
             assert!(entries.contains(&name), "{name} in {entries:?}");
         }
         assert!(!entries.contains(&"cs_inject") && !entries.contains(&"cs_integrate"), "no separate inject: the lit result is never kept");
