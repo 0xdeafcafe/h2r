@@ -852,7 +852,8 @@ fn a_lights_lens_flare_becomes_the_halo_2_lens() {
     let lens_key = TagKey::new(FourCC(*b"lens"), "halo3\\fx\\flare");
     let l = light(&invented_light_flare(false, &colour, &[], 0, true), Some(&lens_key)).unwrap();
     let r = defs::from_built(d, &l.root).unwrap();
-    assert_eq!(r.at("lens_flare"), Some(&Val::tag(FourCC(*b"lens"), map::TagId(0xfc00_0000))));
+    // The built block holds the reference as a fixup; its group word is filled at store time.
+    assert!(matches!(r.at("lens_flare"), Some(Val::Ref { target: tags::defs::Target::Id(map::TagId(0xfc00_0000)), .. })), "{:?}", r.at("lens_flare"));
     assert_eq!(l.refs.key(map::TagId(0xfc00_0000)), Some(&lens_key));
     assert!(l.losses.is_empty(), "{:?}", l.losses);
     let l = light(&invented_light_flare(false, &colour, &[], 0, true), None).unwrap();
