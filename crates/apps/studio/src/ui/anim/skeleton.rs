@@ -92,63 +92,61 @@ impl Skeleton {
         let spacing = ui.clone_style().item_spacing()[1];
         let footer = theme::control_h() + spacing;
         let list_h = (height - ui.cursor_pos()[1] - footer).max(theme::row_h() * 3.0);
-        ui.child_window("##anim-skeleton")
-            .size([0.0, list_h])
-            .build(ui, || {
-                let _compact = theme::density(ui, Density::Compact);
-                if rows.is_empty() {
-                    ui.text_disabled("No node matches");
-                    return;
-                }
-                let bring = self.shown != Some(selected);
-                let row_w = ui.content_region_avail()[0];
-                let deepest = max_depth(row_w);
-                for row in rows {
-                    let x = ui.cursor_screen_pos()[0];
-                    let depth = row.depth.min(deepest);
-                    let label_room = row_w - GUTTER - depth as f32 * INDENT - 20.0 - 8.0;
-                    let trailing = key_summary(row.keys).map(|full| {
-                        let fits = label_room - ui.calc_text_size(&full)[0] - 8.0 >= MIN_LABEL;
-                        if fits {
-                            full
-                        } else {
-                            row.keys.iter().sum::<usize>().to_string()
-                        }
-                    });
-                    let open =
-                        (row.children && !narrowed).then(|| !self.collapsed.contains(&row.node));
-                    // An ancestor listed only for a match below reads faint.
-                    let faint = (!row.matched).then(|| theme::tree_label_ink(theme::FAINT));
-                    let clicked = theme::tree_row(
-                        ui,
-                        &format!("anim-node-{}", row.node),
-                        TreeRow {
-                            depth,
-                            open,
-                            selected: row.node == selected,
-                            icon: None,
-                            label: &row.label,
-                            note: None,
-                            trailing: trailing.as_deref(),
-                        },
-                    );
-                    drop(faint);
-                    ui.set_item_tooltip(row_tip(row, depth < row.depth));
-                    if row.node == selected && bring {
-                        ui.set_scroll_here_y(0.5);
+        crate::theme::fixed_pane(ui, "##anim-skeleton", [0.0, list_h], || {
+            let _compact = theme::density(ui, Density::Compact);
+            if rows.is_empty() {
+                ui.text_disabled("No node matches");
+                return;
+            }
+            let bring = self.shown != Some(selected);
+            let row_w = ui.content_region_avail()[0];
+            let deepest = max_depth(row_w);
+            for row in rows {
+                let x = ui.cursor_screen_pos()[0];
+                let depth = row.depth.min(deepest);
+                let label_room = row_w - GUTTER - depth as f32 * INDENT - 20.0 - 8.0;
+                let trailing = key_summary(row.keys).map(|full| {
+                    let fits = label_room - ui.calc_text_size(&full)[0] - 8.0 >= MIN_LABEL;
+                    if fits {
+                        full
+                    } else {
+                        row.keys.iter().sum::<usize>().to_string()
                     }
-                    if clicked {
-                        let mouse = ui.io().mouse_pos()[0];
-                        if open.is_some() && on_chevron(mouse, x, depth) {
-                            if !self.collapsed.remove(&row.node) {
-                                self.collapsed.insert(row.node);
-                            }
-                        } else {
-                            picked = Some(row.node);
+                });
+                let open =
+                    (row.children && !narrowed).then(|| !self.collapsed.contains(&row.node));
+                // An ancestor listed only for a match below reads faint.
+                let faint = (!row.matched).then(|| theme::tree_label_ink(theme::FAINT));
+                let clicked = theme::tree_row(
+                    ui,
+                    &format!("anim-node-{}", row.node),
+                    TreeRow {
+                        depth,
+                        open,
+                        selected: row.node == selected,
+                        icon: None,
+                        label: &row.label,
+                        note: None,
+                        trailing: trailing.as_deref(),
+                    },
+                );
+                drop(faint);
+                ui.set_item_tooltip(row_tip(row, depth < row.depth));
+                if row.node == selected && bring {
+                    ui.set_scroll_here_y(0.5);
+                }
+                if clicked {
+                    let mouse = ui.io().mouse_pos()[0];
+                    if open.is_some() && on_chevron(mouse, x, depth) {
+                        if !self.collapsed.remove(&row.node) {
+                            self.collapsed.insert(row.node);
                         }
+                    } else {
+                        picked = Some(row.node);
                     }
                 }
-            });
+            }
+        });
         self.shown = Some(picked.unwrap_or(selected));
         let count = if narrowed {
             let matched = rows.iter().filter(|r| r.matched).count();

@@ -43,14 +43,15 @@ pub fn custom_manifest(m: &content::Manifest) -> Result<(), &'static str> {
     if !m.package.studio_made() {
         return Err("was not made with Studio's File > New map");
     }
+    // Modes always use a retail base. Give the more specific reason first.
+    if m.package.mode.is_some() {
+        return Err("is a mode of another map");
+    }
     if !m.base.derived {
         return Err("patches a disc map");
     }
     if !m.variants.is_empty() {
         return Err("is a converted map");
-    }
-    if m.package.mode.is_some() {
-        return Err("is a mode of another map");
     }
     if !m.forge.is_empty() {
         return Err("is a Forge map");
@@ -243,7 +244,13 @@ mod tests {
         };
         let ok = content::Manifest::from_toml(&text("")).unwrap();
         assert_eq!(custom_manifest(&ok), Ok(()));
-        let moded = content::Manifest::from_toml(&text("mode = \"firefight\"")).unwrap();
+        // A mode package is a variant of a retail base map, so keep this
+        // fixture non-derived and give its base the required hash.
+        let moded_text = text("mode = \"firefight\"").replace(
+            "[base]\nmap = \"x\"\nderived = true",
+            &format!("[base]\nmap = \"x\"\nsha256 = \"{}\"", content_hash::Sha256::of(b"base")),
+        );
+        let moded = content::Manifest::from_toml(&moded_text).unwrap();
         assert_eq!(custom_manifest(&moded), Err("is a mode of another map"));
         let mut other = ok.clone();
         other.package.tool = Some("h1-convert".into());

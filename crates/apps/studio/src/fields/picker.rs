@@ -475,7 +475,7 @@ fn reference(
         }
     });
     // Fixed space keeps hover from moving the popup under the pointer.
-    ui.child_window("##pick-full-path").size([width, 3.0 * height]).build(ui, || {
+    crate::theme::fixed_pane(ui, "##pick-full-path", [width, 3.0 * height], || {
         let _wrap = ui.push_text_wrap_pos(0.0);
         if let Some(name) = pointed {
             ui.text(name);

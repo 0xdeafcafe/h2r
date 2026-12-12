@@ -513,7 +513,7 @@ impl Studio {
                 }
                 if inspector_actions && !locked {
                     ui.set_cursor_pos([x, 4.0 + tools.len() as f32 * (RAIL_ICON + 2.0)]);
-                    if let Some(_menu) = controls::menu(ui, "⋯", "dock-inspector-actions", "Inspector panel actions") {
+                    if let Some(_menu) = controls::menu(ui, "…", "dock-inspector-actions", "Inspector panel actions") {
                         let mut ask = None;
                         if ui.menu_item("Float") {
                             ask = Some(Ask::Float(Panel::Bench));

@@ -5,7 +5,7 @@
 //! (`forge_doc::siege_layout`; docs/formats/rules/rules-engine-modes.md,
 //! "Siege layouts"): labels on the map's own entries. Each site is a
 //! territory flag numbered by the phase it is taken in; the goal (the final
-//! stand) is a flag; each phase's spawn areas are starting locations
+//! stand) is a flag numbered by the number of site phases; each phase's spawn areas are starting locations
 //! labelled `siege_attack` or `siege_defend` with the phase; a gate is a
 //! solid object (`siege_barrier`) that stands open from its phase on. The
 //! phases run 0 to `phases - 1` for the sites, and the final assault is
@@ -95,7 +95,7 @@ impl Layout {
             out.push(l(BlockKind::NetgameFlags, i, SITE, Some(n)));
         }
         if let Some(g) = self.goal {
-            out.push(l(BlockKind::NetgameFlags, g, GOAL, None));
+            out.push(l(BlockKind::NetgameFlags, g, GOAL, Some(self.phases())));
         }
         for &(i, n) in &self.attack {
             out.push(l(BlockKind::StartingLocations, i, ATTACK, Some(n)));
@@ -621,6 +621,8 @@ mod tests {
         assert_eq!(timeline[2]["gates"][0]["index"], json!(22));
         let back = Layout::of_labels(&t.layout.labels());
         assert_eq!(back, t.layout);
+        let goal = t.layout.labels().into_iter().find(|l| l.label == GOAL).unwrap();
+        assert_eq!(goal.number, Some(2), "the goal's number marks the layout as phased");
         // A start moved to the other side loses its first label.
         t.apply(SiegeEdit::Start { start: 0, side: Side::Defend, phase: Some(1) }).unwrap();
         assert!(t.layout.attack.is_empty());
@@ -674,6 +676,20 @@ mod tests {
         t.apply(SiegeEdit::Goal(None)).unwrap();
         assert_eq!(w.json(&t.layout)["stale"], true, "an edit makes the walk out of date");
         assert!(walk(&t.layout).unwrap_err().contains("goal"));
+    }
+
+    /// With one phase every site is numbered 0: the goal's number still
+    /// makes the layout phased, so either site takes the phase.
+    #[test]
+    fn a_one_phase_layout_with_two_sites_walks_to_the_goal() {
+        let mut t = SiegeTool::default();
+        for flag in [2, 3] {
+            t.apply(SiegeEdit::Site { flag, phase: Some(0) }).unwrap();
+        }
+        t.apply(SiegeEdit::Goal(Some(1))).unwrap();
+        let w = walk(&t.layout).unwrap();
+        assert!(w.won, "{}: {:?}", w.outcome, w.lines);
+        assert_eq!(w.lines[0], "Sites to take: 1. Then the defenders' flag");
     }
 
     #[test]

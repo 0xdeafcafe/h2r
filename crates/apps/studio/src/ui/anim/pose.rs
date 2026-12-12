@@ -286,10 +286,9 @@ impl Inspector {
         }
         ui.set_item_tooltip(format!("Follow {} in the view and timeline", kind.name()));
         let verb = if here { "Remove" } else { "Key" };
-        let diamond = if here { "\u{25c6}" } else { "\u{25c7}" };
         let source = from_caption(from);
         let verb_w = ghost_width(ui, verb);
-        let diamond_w = ui.calc_text_size(diamond)[0];
+        let diamond_w = 10.0;
         let source_w = ui.calc_text_size(source)[0];
         let label_w = ghost_width(ui, label);
         let cluster = diamond_w + 4.0 + verb_w;
@@ -304,7 +303,19 @@ impl Inspector {
             ui.text_colored(theme::FAINT, source);
             ui.same_line_with_spacing(0.0, gap);
         }
-        ui.text_colored(if here { theme::ACCENT } else { theme::FAINT }, diamond);
+        let [left, top] = ui.cursor_screen_pos();
+        let x = left + diamond_w * 0.5;
+        let y = top + ui.text_line_height() * 0.5;
+        ui.dummy([diamond_w, ui.text_line_height()]);
+        let points = [[x, y - 4.], [x + 4., y], [x, y + 4.], [x - 4., y]];
+        let dl = ui.get_window_draw_list();
+        let [a, b, c, d] = points;
+        if here {
+            dl.add_quad_filled(a, b, c, d, theme::ACCENT);
+        } else {
+            dl.add_quad(a, b, c, d, theme::FAINT, 1.0, Default::default());
+        }
+        drop(dl);
         if !with_source {
             ui.set_item_tooltip(format!("Value from {source}"));
         } else if here {

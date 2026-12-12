@@ -46,7 +46,8 @@ fn content_sources_names_each_source_by_its_contents() {
     assert_eq!(ce["game"], "Halo 1");
     assert_eq!(ce["maps"], json!(["alpha", "beta"]));
     assert_eq!(ce["opens"], true);
-    assert_eq!(ce["state"], "new", "nothing is installed under the test's data root");
+    // Discovery accepts the CE headers, but the installer also requires a Halo 1 disc.
+    assert_eq!(ce["state"], "probe_failed");
     assert_eq!(ce["id"], format!("ce:{}", dir.join("ce").display()));
     let vista = rows.iter().find(|s| s["kind"] == "halo2-vista").expect("the Vista folder");
     assert_eq!(vista["game"], "Halo 2");

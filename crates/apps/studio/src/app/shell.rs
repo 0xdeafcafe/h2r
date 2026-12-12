@@ -1002,6 +1002,16 @@ impl App {
     /// the front; a tag of the open map gets a tab (the scenario tag is the
     /// map's own).
     pub(super) fn open_doc(&mut self, doc: Doc) {
+        self.open_document(doc, false);
+    }
+
+    /// An explicit tab open must show its editor before the first frame.
+    /// Internal navigation uses open_doc to preserve its existing link.
+    pub(super) fn open_tab(&mut self, doc: Doc) {
+        self.open_document(doc, true);
+    }
+
+    fn open_document(&mut self, doc: Doc, select_bench: bool) {
         // A tag list's single click asks for the preview tab, once.
         let preview = std::mem::take(&mut self.frame.tab_open) == super::frame::TabOpen::Preview;
         self.sync_tabs();
@@ -1052,6 +1062,9 @@ impl App {
             ));
         }
         self.focus_doc(doc);
+        if select_bench && self.front_doc() == Some(doc) {
+            self.focus_document_bench(doc);
+        }
     }
 
     /// A tab clicked in the strip or focused by shell.focus. Internal tag

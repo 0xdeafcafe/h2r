@@ -47,7 +47,7 @@ The window is a centred dialog that sizes to its content; on a small window the 
 | Check | `check_target`: the tag path, the package, an item that adds the tag and a source file already there, writing nothing. `asset.new.result` reports it as `conflict` |
 | Keep | `App::new_asset_keep`: `import.bitmap` of the fitted picture into a local package (`<folder>\<name>` unless `tag`), then `<name>.provenance.json` beside the item's source: prompt, prompt as sent and as revised, generator, brief |
 
-The name is the first four words of the prompt (lowercase, `_`), or the one given. The package is the one given, else the edit target; the window offers the local packages and has a default.
+The name is the first four words of the prompt (lowercase, `_`), or the one given. The package is the one given, else the edit target; `asset.new.keep` without `package` keeps into that package, else the edit target as it is then. The window offers the local packages and has a default.
 
 ## Rules
 

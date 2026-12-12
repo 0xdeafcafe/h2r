@@ -662,6 +662,34 @@ fn siege_takes_the_sites_the_author_placed() {
     assert_eq!(first, Some(vec![Arg::Team(Some(1)), Arg::Object(Some(12)), Arg::Int(4)]));
 }
 
+/// A `siege_goal` numbered above 0 marks a layout: one phase of two sites,
+/// both numbered 0, is taken at either of them.
+#[test]
+fn siege_takes_a_one_phase_layout_at_either_site() {
+    let (ir, _) = siege(&[]);
+    let mut s: Scenario = serde_json::from_str(SIEGE_ATTACKERS_WIN).unwrap();
+    let map = s.map.as_mut().unwrap();
+    map.retain(|t| t.label != "territory");
+    map.push(placed("siege_site", 41, None, Some(0)));
+    map.push(placed("siege_site", 42, None, Some(0)));
+    map.push(placed("siege_goal", 40, None, Some(1)));
+    s.ticks = vec![ScenarioTick::default(); 1000];
+    s.ticks[0].events = vec![
+        ScenarioEvent::Spawn(0),
+        ScenarioEvent::Spawn(1),
+        ScenarioEvent::Enter { zone: 42, object: 100 },
+    ];
+    let r = one_round(ir, &s);
+    assert_eq!(r.script_error, None);
+    assert_eq!(
+        lines(&r),
+        [
+            "Sites to take: 1. Then the defenders' flag",
+            "Final assault: the defenders' flag",
+        ]
+    );
+}
+
 /// A placed `siege_goal` is the defenders' final stand, over the map's
 /// own CTF flag stand: holding it wins, and the defenders spawn near it.
 #[test]
