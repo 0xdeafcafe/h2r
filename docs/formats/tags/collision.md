@@ -259,7 +259,12 @@ Names for 5 and 6 are positional only.
 A phantom type (`+0x28`, 0x68 bytes) is a push volume's force: a material's
 `phantom_type` (`+0x40` element `+8`, `i16`, -1 for none) indexes it, and a
 shape of that material pushes what enters it. Gravity lifts and launchers
-are scenery whose model's shapes are phantoms.
+can use fixed crate bodies made entirely of phantoms.
+
+The component builder tests bit 0 of rigid body `+0x8e` for both single
+and compound bodies (`0x001d5fa8`, `0x001d6364`). A body containing a
+type 6 wrapper sets this bit. The component then carries mask `0x4000`,
+which enables the object's phantom update (`0x001c36a8`, `0x001d24a0`).
 
 | Offset | Field | Evidence |
 |---|---|---|

@@ -18,6 +18,40 @@ MAPS = ("guardian", "salvation", "chill", "construct", "cyberdyne", "deadlock",
         "isolation", "riverworld", "shrine", "snowbound", "zanzibar")
 LEVELS = [f"halo3_{name}" for name in MAPS] + ["halo1_bloodgulch", "lockout"]
 CASES = [f"{sandbox}:{level}" for sandbox in ("halo3", "halo2", "halo1") for level in LEVELS]
+# Feet positions inside the two "out" boxes and the "up" cylinder.
+# Both horizontal components point away from the cannon in the same sign.
+GUARDIAN_PUSHES = (
+    ("cannon_ii", [-1.41602, -0.08238, 16.89328], -1),
+    ("cannon_iii", [4.26534, -19.247, 17.34771], 1),
+    ("holy_light", [-11.28472, -10.06238, 15.97870], 0),
+)
+
+
+def check_launch(report, sandbox, pos, direction):
+    if report["model"] != sandbox or len(report["ticks"]) != 90:
+        raise ValueError("incomplete launcher probe or wrong movement model")
+    rows = [report["initial"], *report["ticks"]]
+    if not all(math.isfinite(v) for row in rows for v in row["position"]):
+        raise ValueError("non-finite launcher position")
+    peak = max(rows, key=lambda row: row["position"][2])["position"]
+    dx, dy, rise = (x - y for x, y in zip(peak, pos))
+    if rise < 1.5 or (direction and min(direction * dx, direction * dy) < 1):
+        raise ValueError(f"missed launch, displacement at apex ({dx:.2f}, {dy:.2f}, {rise:.2f})")
+    return rise
+
+
+def guardian_launchers(call, case, captures):
+    sandbox = case.split(":")[0]
+    for name, pos, direction in GUARDIAN_PUSHES:
+        call("sim.state.set", player="player.0", pos=pos, exact=True)
+        report = call("probe.move", player=0, ticks=90, steps=[{"ticks": 90}])
+        if captures:
+            (captures / f"{sandbox}-guardian-{name}.json").write_text(json.dumps(report) + "\n")
+        try:
+            rise = check_launch(report, sandbox, pos, direction)
+        except ValueError as error:
+            raise ValueError(f"{name}: {error}") from error
+        print(f"{case}\t{name}\trise={rise:.3f}", flush=True)
 
 
 def check_walk(report, sandbox):
@@ -140,11 +174,17 @@ def main():
     parser.add_argument("--h2", default="h2")
     parser.add_argument("--captures", type=Path, help="save spawn frames and camera data here")
     parser.add_argument("--campaign", action="store_true", help="check campaign mode and player biped instead of Slayer")
+    parser.add_argument("--launchers", action="store_true", help="test both Guardian cannons and the main lift with no input")
     parser.add_argument("socket")
     parser.add_argument("cases", nargs="*")
     args = parser.parse_args()
     if args.campaign and not args.cases:
         parser.error("--campaign requires an explicit sandbox:level")
+    if args.launchers:
+        if args.campaign or any(case.partition(":")[2] not in ("halo3_guardian", "halo3/guardian") for case in args.cases):
+            parser.error("--launchers requires Halo 3 Guardian in multiplayer")
+        if not args.cases:
+            args.cases = [f"{sandbox}:halo3_guardian" for sandbox in ("halo3", "halo2", "halo1")]
 
     def call(method, **params):
         cmd = [args.h2, "agent", "--socket", args.socket, "--timeout", "230",
@@ -159,6 +199,8 @@ def main():
     for case in args.cases or CASES:
         try:
             z, distance = run(call, case, args.captures, args.campaign)
+            if args.launchers:
+                guardian_launchers(call, case, args.captures)
             print(f"{case}\tPASS\tz={z:.3f}\twalk={distance:.3f}", flush=True)
         except (RuntimeError, ValueError, KeyError, subprocess.TimeoutExpired) as error:
             failed += 1

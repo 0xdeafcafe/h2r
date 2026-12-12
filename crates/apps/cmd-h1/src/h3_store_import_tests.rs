@@ -489,18 +489,11 @@ fn disc_guardian_enters_and_builds_under_both_sandboxes() {
     assert_eq!(group(b"bloc"), r.crate_palette, "one bloc per crate placed");
     // Guardian places its man cannons as crates (fixed bodies, phantoms that
     // push): a crate with a shape stays a crate and carries its phantoms.
-    for name in ["man_cannon_guardian_ii", "man_cannon_guardian_iii"] {
+    for name in ["man_cannon_guardian_ii", "man_cannon_guardian_iii", "minilift", "holy_light_guardian"] {
         assert!(store.keys().any(|k| k.group == map::FourCC(*b"bloc") && k.path.ends_with(name)), "{name} is stored as a crate");
     }
-    for name in ["minilift", "holy_light_guardian", "jittery_holo_01"] {
-        assert!(
-            store.keys().any(|k| k.group == map::FourCC(*b"scen") && k.path.ends_with(name)),
-            "{name} is stored as scenery: {:?}",
-            store.keys().filter(|k| k.path.ends_with(name)).collect::<Vec<_>>()
-        );
-    }
-    // A physics model per crate's collision (a scenery's phantoms, a lift's
-    // or man cannon's push, have one too).
+    assert!(store.keys().any(|k| k.group == map::FourCC(*b"scen") && k.path.ends_with("jittery_holo_01")));
+    // A solid crate carries a physics model at the collision path.
     let has = |g: &[u8; 4], path: &str| store.keys().any(|k| k.group == map::FourCC(*g) && k.path == path);
     let crates: Vec<_> = store.keys().filter(|k| k.group == map::FourCC(*b"bloc")).collect();
     assert!(crates.iter().any(|k| has(b"phmo", &k.path)), "a crate has a physics model");

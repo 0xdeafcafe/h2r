@@ -381,6 +381,8 @@ fn a_crate_with_a_phantom_pushes_through_one_more_fixed_body() {
     let phantom = &rbs.bytes[0x90..];
     assert_eq!((u16_at(phantom, 0x38), u16_at(phantom, 0x3a)), (6, 0));
     assert_eq!(u16_at(phantom, 0x1a), 5, "fixed");
+    assert_eq!(u16_at(phantom, 0x8e), 1, "component processes phantom contacts");
+    assert_eq!(u16_at(&rbs.bytes, 0x8e), 0, "solid body");
     assert_eq!(f32_at(phantom, 0x3c), 0.0, "no mass");
     assert_eq!((u16_at(&rbs.bytes, 0x38), u16_at(&rbs.bytes, 0x3a)), (4, 0), "the solid body is as without phantoms");
     // Its shape: the second polyhedron, named by the one type 6 shape.
@@ -437,8 +439,9 @@ fn a_model_of_phantoms_alone_builds_with_no_solid_body() {
     let phantoms = lift_phantoms();
     let root = h1_objects::rebuild::physics_model_phantoms(&[], &[], h1_objects::rebuild::fixed_body(2.0), &[], None, &phantoms)
         .unwrap();
-    let (n, _) = child(&root, 0x38).expect("rigid bodies");
+    let (n, bodies) = child(&root, 0x38).expect("rigid bodies");
     assert_eq!(n, 1);
+    assert_eq!(u16_at(&bodies.bytes, 0x8e), 1, "single phantom body");
     let (n, _) = child(&root, 0x28).expect("phantom types");
     assert_eq!(n, 1);
 }
@@ -633,6 +636,40 @@ fn disc_retail_crates_are_laid_out_as_the_conversion_writes_them() {
     eprintln!("rigid body words (+0x18 flags, +0x1a motion, +0x1e size class): {words:?}");
     assert!(placed > 0, "no retail map places a crate");
     assert!(with_physics > 0, "no retail crate names a physics model");
+}
+
+#[test]
+#[ignore = "reads the Halo 3 disc ($H3_ISO)"]
+fn disc_guardian_push_bodies_activate_the_crate_update() {
+    let path = crate::tests::iso_path().expect("set H3_ISO");
+    let mut set = h3_map::disc::open_set(|| std::fs::File::open(&path).map(std::io::BufReader::new), "guardian").unwrap();
+    let mut halo2: Vec<String> = h1_convert::materials::MATERIALS.iter().map(|(_, h2)| (*h2).to_owned()).collect();
+    halo2.push(crate::materials::DEFAULT.to_owned());
+    for (name, solid) in [
+        ("man_cannon_guardian_ii", true),
+        ("man_cannon_guardian_iii", true),
+        ("holy_light_guardian", false),
+        ("minilift", false),
+    ] {
+        let tag = format!(r"objects\levels\multi\guardian\{name}\{name}");
+        let id = set.main.find_tag(&tag, h3_map::FourCc::new("bloc").unwrap()).unwrap_or_else(|| panic!("no {tag}"));
+        let o = convert_object(&mut set, id, "halo3\\", &halo2).unwrap();
+        assert_eq!(&o.key.group.0, b"bloc", "{name}");
+        assert_eq!(u16_at(&o.tags[0].root.bytes, 0), CRATE_TYPE as u16, "{name}");
+        let physics = o.tags.iter().find(|t| t.key.group.0 == *b"phmo").unwrap();
+        physics.to_store().unwrap();
+        let (n, bodies) = child(&physics.root, 0x38).unwrap();
+        let (wrappers, _) = child(&physics.root, 0x108).unwrap();
+        assert!(wrappers > 0);
+        assert_eq!(n > wrappers, solid, "{name}");
+        let mut enabled = 0;
+        for row in bodies.bytes.chunks_exact(0x90) {
+            let runtime = u16_at(row, 0x8e);
+            assert_eq!(runtime, u16::from(u16_at(row, 0x38) == 6), "{name}");
+            enabled += u32::from(runtime);
+        }
+        assert_eq!(enabled, wrappers, "{name}");
+    }
 }
 
 /// Valhalla's pines are crates whose collision (open trunk and branch
