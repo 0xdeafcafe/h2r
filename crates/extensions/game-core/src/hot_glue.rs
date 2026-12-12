@@ -219,6 +219,7 @@ fn environment_call(p: &serde_json::Value) -> Result<serde_json::Value, String> 
         "sky": if on { SkyChoice::Threed.name() } else { SkyChoice::Original.name() },
         "bodies": native_render::sky_bodies::placed().len(),
         "clouds": sky_clouds::loaded().is_some(),
+        "compose": native_render::sky_compose::report(),
     }))
 }
 
@@ -249,7 +250,9 @@ mod environment_tests {
         let was = (native_render::day_cycle::sky_3d(), sky_clouds::loaded());
         let ring = json!({"kind": "ring"});
         let a = environment_call(&json!({"sky": "3d", "bodies": [ring], "clouds": {"coverage": 0.7}})).unwrap();
-        assert_eq!(a, json!({"sky": "3d", "bodies": 1, "clouds": true}));
+        let compose = a["compose"].clone();
+        assert!(compose["luts"].is_object() && compose["seen"].is_object(), "the compose report: {compose}");
+        assert_eq!((&a["sky"], &a["bodies"], &a["clouds"]), (&json!("3d"), &json!(1), &json!(true)));
         assert!(native_render::day_cycle::sky_3d());
         let layer = sky_clouds::loaded().unwrap();
         assert!((layer.field("coverage").unwrap() - 0.7).abs() < 1e-6);
@@ -264,7 +267,8 @@ mod environment_tests {
         let none = environment_call(&json!({"bodies": "survey"}));
         assert!(none.is_err_and(|e| e.contains("survey")));
         let b = environment_call(&json!({"sky": "original", "bodies": [], "clouds": null})).unwrap();
-        assert_eq!(b, json!({"sky": "original", "bodies": 0, "clouds": false}));
+        assert_eq!((&b["sky"], &b["bodies"], &b["clouds"]), (&json!("original"), &json!(0), &json!(false)));
+        assert_eq!(b["compose"]["sky_3d"], false);
         native_render::day_cycle::set_sky_3d(was.0);
         sky_clouds::set(was.1);
     }

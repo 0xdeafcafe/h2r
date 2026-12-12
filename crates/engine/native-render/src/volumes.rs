@@ -471,7 +471,8 @@ pub struct ApplyBlock {
     /// z 1 with an aerial LUT bound, w its share (`fog.aerial`); xy 0.
     pub aerial: [f32; 4],
     /// The painted sky's tint for the live sun (`atmosphere::SkyTint`,
-    /// read by `fs_sky_tint`), rgb each: the zenith's, the horizon's three
+    /// read by `fs_sky_tint`), rgb each: the zenith's (w the dome's share,
+    /// `SkyTint::dome`), the horizon's three
     /// rows towards the sun and three away from it, the glow round it, the
     /// night's floor (w 1 when the tint is drawn), and towards the sun
     /// (xyz) with the repaint's share (w), then the sun's disc: its
@@ -494,7 +495,7 @@ pub fn apply_block(
     let rgb = |c: [f32; 3], w: f32| [c[0], c[1], c[2], w];
     let sky = tint.map_or([[0.0; 4]; 11], |t| {
         [
-            rgb(t.zenith, 0.0),
+            rgb(t.zenith, if crate::day_cycle::sky_3d() { t.dome } else { 1.0 }),
             rgb(t.toward[0], 0.0),
             rgb(t.toward[1], 0.0),
             rgb(t.toward[2], 0.0),
@@ -507,6 +508,7 @@ pub fn apply_block(
             rgb(t.light.map(|k| k * crate::atmosphere::DISC_PEAK), crate::atmosphere::disc_radius()),
         ]
     });
+    crate::sky_compose::note(|s| s.block_w = tint.map(|t| if crate::day_cycle::sky_3d() { t.dome } else { 1.0 }));
     ApplyBlock {
         camera: camera.rows(),
         rect,
@@ -1101,7 +1103,9 @@ mod tests {
         let t = crate::atmosphere::SkyTint { repaint: 0.5, floor: [0.1, 0.2, 0.3], ..crate::atmosphere::SkyTint::NONE };
         let b = apply_block(&g, 1000.0, [0.0, 0.0, 1280.0, 720.0], None, 5, Some(&t));
         assert_eq!((b.sky[8], b.sky[9]), ([0.1, 0.2, 0.3, 1.0], [1.0, 0.0, 0.0, 0.5]));
-        assert_eq!((b.sky[0], b.sky[7]), ([1.0, 1.0, 1.0, 0.0], [1.0, 1.0, 1.0, 0.0]));
+        // Row 0's w is the painted dome's share (`SkyTint::dome`): whole
+        // with the 3D sky off.
+        assert_eq!((b.sky[0], b.sky[7]), ([1.0, 1.0, 1.0, 1.0], [1.0, 1.0, 1.0, 0.0]));
     }
 
     #[test]

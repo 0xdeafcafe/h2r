@@ -735,7 +735,7 @@ pub fn validate(r: &Request) -> Result<()> {
                 PUT_MAX >> 20
             );
             if let Some(l) = level {
-                check_level(l)?;
+                check_run_level(l)?;
             }
             if let Some(d) = difficulty {
                 check_difficulty(d)?;
@@ -883,7 +883,7 @@ pub fn validate_run(r: &RunReq) -> Result<()> {
         "--own-data plays on the host's own data; --fresh-data asks for an empty one"
     );
     if let Some(l) = &r.level {
-        check_level(l)?;
+        check_run_level(l)?;
     }
     if let Some(d) = &r.difficulty {
         ensure!(
@@ -1288,6 +1288,18 @@ pub fn check_level(s: &str) -> Result<()> {
     Ok(())
 }
 
+/// A run's `--level`: a map name, or one qualified by its source as
+/// `h2 play --level` takes it (`halo2/zanzibar`, `halo3/guardian`:
+/// `level_boot::choose`), for a name both the disc and the store hold.
+pub fn check_run_level(s: &str) -> Result<()> {
+    match s.split_once('/') {
+        Some((source, bare)) => check_level(source).and(check_level(bare)).map_err(|_| {
+            anyhow::anyhow!("level {s:?} must be a map name, or one qualified by its source (halo2/zanzibar)")
+        }),
+        None => check_level(s),
+    }
+}
+
 pub fn check_difficulty(s: &str) -> Result<()> {
     ensure!(
         DIFFICULTIES.contains(&s),
@@ -1389,6 +1401,17 @@ mod tests {
 
     fn run(json: &str) -> Result<Request> {
         parse(json)
+    }
+
+    #[test]
+    fn a_run_level_may_name_its_source() {
+        assert!(check_run_level("coagulation").is_ok());
+        assert!(check_run_level("halo2/zanzibar").is_ok());
+        assert!(check_run_level("halo3/guardian").is_ok());
+        for bad in ["halo2/", "/zanzibar", "halo2/a/b", "../x", "a b", ""] {
+            assert!(check_run_level(bad).is_err(), "{bad:?}");
+        }
+        assert!(check_level("halo2/zanzibar").is_err(), "other map fields stay bare names");
     }
 
     #[test]

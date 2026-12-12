@@ -59,6 +59,27 @@ pub struct DecalBitmap {
 }
 
 impl DecalBitmap {
+    /// A copy whose texels (every level) `f` changed, its cache key salted
+    /// by `salt` so the view made for it is its own.
+    pub(crate) fn changed(&self, salt: u64, f: impl Fn(&mut [u8])) -> DecalBitmap {
+        let levels = self
+            .levels
+            .iter()
+            .map(|(w, h, texels)| {
+                let mut texels = texels.clone();
+                f(&mut texels);
+                (*w, *h, texels)
+            })
+            .collect();
+        DecalBitmap { key: self.key ^ salt.wrapping_add(1).wrapping_mul(0x9e37_79b9_7f4a_7c15), levels }
+    }
+
+    /// Level 0's strongest texel (by alpha) as RGBA, 0 to 1.
+    pub(crate) fn strongest(&self) -> [f32; 4] {
+        let best = self.levels[0].2.chunks_exact(4).max_by_key(|p| p[3]).unwrap_or(&[0u8, 0, 0, 0][..]);
+        std::array::from_fn(|i| f32::from(best[i]) / 255.0)
+    }
+
     /// Level 0's width and height.
     pub(crate) fn size(&self) -> (u32, u32) {
         (self.levels[0].0, self.levels[0].1)

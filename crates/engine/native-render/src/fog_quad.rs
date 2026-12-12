@@ -101,6 +101,25 @@ pub fn blend_constant(argb: u32) -> [f64; 4] {
     [c(16), c(8), c(0), c(24)]
 }
 
+/// The plate's blend constant at the dome's `share`: the colour factor
+/// scaled, so the plate's added colour fades with the dome and is nothing
+/// at 0 (the weather plate's block, `0x0003a5c0`, takes its fog colour from
+/// its constants, final constant 0 for both kinds and kind 1's constant 0
+/// word 7, and its coverage from the constants' alphas and the depth words
+/// at stage 0, with no ramp: no texel here carries the fog's colour to
+/// scale).
+pub fn faded_constant(argb: u32, share: f32) -> [f64; 4] {
+    let [r, g, b, a] = blend_constant(argb);
+    let k = f64::from(share.clamp(0.0, 1.0));
+    [r * k, g * k, b * k, a]
+}
+
+/// Whether the other setup's fan draws at the dome's `share`: a plate at
+/// share 0 adds nothing, so it is not drawn.
+pub fn plate_draws(plate: bool, share: f32) -> bool {
+    !plate || share > 0.0
+}
+
 /// The other setup's fan (`0x00025e50`, view modes 1, 4 and 5) as the
 /// native pass draws it: one strip with its four texture coordinates.
 ///
@@ -186,7 +205,7 @@ pub use gpu::{DepthWords, FogOtherTarget, FogQuadGpu, FogQuadTarget, blend};
 
 #[cfg(feature = "gpu")]
 mod gpu {
-    use super::{BLEND_COLOUR, FogOtherDraw, FogQuadDraw, blend_constant};
+    use super::{BLEND_COLOUR, FogOtherDraw, FogQuadDraw, blend_constant, faded_constant, plate_draws};
     use crate::flare_gpu::{self, DepthTest};
     use crate::glow::{GridFrame, PostSurface, Quad, QuadDepth, QuadDrawer};
     use crate::screen_gpu::{FragmentRaster, PostRaster, StripVertex};
@@ -452,6 +471,11 @@ fn fs_main(@builtin(position) at: vec4f) -> @location(0) vec4f {
             if !draw.plate && t.ramp.is_none() {
                 return Err("ramp");
             }
+            // The weather plate goes with the dome under the 3D sky.
+            let share = if draw.plate { crate::atmosphere::screen_fog_share() } else { 1.0 };
+            if !plate_draws(draw.plate, share) {
+                return Ok(false);
+            }
             let words = self.words.record(t.device, encoder, t.depth)?;
             // Stage 0 in the target's guest pixels, stage 2 in the ramp's
             // normalised coordinates; the plate samples stage 0 alone.
@@ -466,7 +490,7 @@ fn fs_main(@builtin(position) at: vec4f) -> @location(0) vec4f {
                 .iter()
                 .map(|&([x, y], texcoords)| StripVertex { position: [x, y, 0.0, 1.0], texcoords })
                 .collect();
-            let [r, g, b, a] = blend_constant(BLEND_COLOUR);
+            let [r, g, b, a] = faded_constant(BLEND_COLOUR, share);
             let raster = PostRaster {
                 blend: Some(blend()),
                 blend_constant: wgpu::Color { r, g, b, a },
@@ -717,6 +741,22 @@ mod tests {
     return vec4f(xs[i] - f32(1u - k), ys[i], 0.25 + 0.5 * f32(k), 1.0);
 }
 ";
+
+    #[test]
+    fn a_weather_plate_at_share_zero_adds_nothing() {
+        assert!(!plate_draws(true, 0.0), "not drawn");
+        assert!(plate_draws(true, 0.01) && plate_draws(false, 0.0), "a ramp strip is the ramp's");
+        // Were it drawn, the blend adds the source times the constant: 0.
+        let [r, g, b, _] = faded_constant(BLEND_COLOUR, 0.0);
+        assert_eq!([r, g, b], [0.0; 3]);
+        let over_black = |src: f64| src * r + 0.0 * (1.0 - 0.7);
+        assert_eq!(over_black(0.9), 0.0);
+        assert_eq!(faded_constant(BLEND_COLOUR, 1.0), blend_constant(BLEND_COLOUR));
+        let half = faded_constant(0x80ff_8000, 0.5);
+        for (got, want) in half.into_iter().zip([0.5, 0.5 * 128.0 / 255.0, 0.0, 128.0 / 255.0]) {
+            assert!((got - want).abs() < 1e-12, "{half:?}");
+        }
+    }
 
     #[test]
     fn the_blend_constant_is_white_with_alpha_zero() {

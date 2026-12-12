@@ -38,6 +38,49 @@ fn programs(device: &wgpu::Device) -> std::sync::MutexGuard<'static, Option<(wgp
     gpu
 }
 
+/// The fog's final combiner constant 0 (ARGB: the colour, its alpha the
+/// share it covers) under the live sun: under the 3D sky the fog goes with
+/// the dome and takes the air's hue at night ([`native_render::atmosphere::screen_fog`]),
+/// so it does not veil the sky and its bodies.
+fn live_fog(mut combiner: [u32; native_render::fog_quad::WORDS]) -> [u32; native_render::fog_quad::WORDS] {
+    let c = combiner[43];
+    let ch = |shift: u32| ((c >> shift) & 0xff) as f32 / 255.0;
+    let given = [ch(16), ch(8), ch(0)];
+    let (rgb, alpha) = native_render::atmosphere::screen_fog(given, ch(24));
+    native_render::sky_compose::note(|s| {
+        s.sky_3d = Some(native_render::day_cycle::sky_3d());
+        let tint = native_render::atmosphere::noted_tint();
+        s.tint = Some(tint.is_some());
+        s.dome = tint.map(|t| t.dome);
+        s.fog_in = Some([given[0], given[1], given[2], ch(24)]);
+        s.fog_out = Some([rgb[0], rgb[1], rgb[2], alpha]);
+    });
+    let byte = |v: f32| (v.clamp(0.0, 1.0) * 255.0).round() as u32;
+    combiner[43] = byte(alpha) << 24 | byte(rgb[0]) << 16 | byte(rgb[1]) << 8 | byte(rgb[2]);
+    combiner
+}
+
+/// The other setup's fog ramp (the rasterizer's bitmap `[[0x00485a80] + 0x14]`
+/// at stage 2 of the block `0x00025e50` applies; its sample is the final
+/// combiner's colour (`REG_T2` as the A, B, C, D inputs) and its alpha the
+/// fog's coverage, so no constant of the block carries the fog) under the
+/// live sun: under the 3D sky, as the dome gives way, the same law as
+/// [`live_fog`] ([`native_render::atmosphere::SkyTint::screen_fog_texels`]).
+/// The map's own ramp under the original sky and by day.
+fn live_ramp(ramp: &Arc<DecalBitmap>) -> Arc<DecalBitmap> {
+    let seen = ramp.strongest();
+    let Some(tint) = native_render::atmosphere::screen_fog_tint().filter(|t| t.dome < 1.0) else {
+        native_render::sky_compose::note(|s| (s.fog_other_in, s.fog_other_drawn) = (Some(seen), Some(seen)));
+        return Arc::clone(ramp);
+    };
+    // The dome's share in 64ths, so a dusk's views are few.
+    let step = (tint.dome.clamp(0.0, 1.0) * 64.0).round();
+    let tint = native_render::atmosphere::SkyTint { dome: step / 64.0, ..tint };
+    let live = ramp.changed(step as u64, |texels| tint.screen_fog_texels(texels));
+    native_render::sky_compose::note(|s| (s.fog_other_in, s.fog_other_drawn) = (Some(seen), Some(live.strongest())));
+    Arc::new(live)
+}
+
 struct FogQuadPass {
     draw: Arc<FogQuadDraw>,
 }
@@ -70,7 +113,9 @@ impl Stage for FogQuadPass {
                 self.draw.w
             );
         });
-        let (draw, test, guest, z_scale) = (Arc::clone(&self.draw), w_test(view), view.guest_size, view.z_scale);
+        let mut live = (*self.draw).clone();
+        live.combiner = live_fog(live.combiner);
+        let (draw, test, guest, z_scale) = (Arc::new(live), w_test(view), view.guest_size, view.z_scale);
         let (device, queue, uploads, color, color_format, depth) =
             (t.device.clone(), t.queue.clone(), t.uploads.clone(), t.color.clone(), t.color_format, t.depth.clone());
         encoded(move |encoder| {
@@ -120,8 +165,25 @@ impl Stage for FogOtherPass {
             );
         });
         let test = self.draw.depth_test.then(|| w_test(view));
-        let ramp = self.ramp.as_ref().map(|b| texture_view(&t.device, &t.queue, b));
-        let (draw, guest, z_scale) = (Arc::clone(&self.draw), view.guest_size, view.z_scale);
+        if self.draw.plate {
+            // The weather plate (`0x0003a5c0`): no ramp; its colour is the
+            // block's constants'. Noted as the ramp's strongest texel is.
+            let share = native_render::atmosphere::screen_fog_share();
+            let c = self.draw.combiner[43];
+            let ch = |shift: u32| ((c >> shift) & 0xff) as f32 / 255.0;
+            let given = [ch(16), ch(8), ch(0), ch(24)];
+            native_render::sky_compose::note(|s| {
+                s.plate = Some(true);
+                s.fog_other_in = Some(given);
+                s.fog_other_drawn = Some([given[0] * share, given[1] * share, given[2] * share, given[3] * share]);
+            });
+        } else {
+            native_render::sky_compose::note(|s| s.plate = Some(false));
+        }
+        let ramp = self.ramp.as_ref().map(|b| live_ramp(b)).map(|b| texture_view(&t.device, &t.queue, &b));
+        let mut live = (*self.draw).clone();
+        live.combiner = live_fog(live.combiner);
+        let (draw, guest, z_scale) = (Arc::new(live), view.guest_size, view.z_scale);
         let (device, queue, uploads, color, color_format, depth) =
             (t.device.clone(), t.queue.clone(), t.uploads.clone(), t.color.clone(), t.color_format, t.depth.clone());
         encoded(move |encoder| {
