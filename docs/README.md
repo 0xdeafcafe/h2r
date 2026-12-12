@@ -27,7 +27,7 @@ flowchart LR
 | Halo 1 | `halo1/` | 32 | [halo1 section](#halo-1-halo1) |
 | Xbox Live | `live/` | 70 | [live.md](live/live.md) |
 | Editor | `editor/` | 28 | [editor-guide.md](apps/studio/guide/editor-guide.md) |
-| Development | `dev/` | 6 | [crate-structure.md](dev/crate-structure.md) |
+| Development | `dev/` | 7 | [crate-structure.md](dev/crate-structure.md) |
 
 The whole project starts at [ARCHITECTURE.md](ARCHITECTURE.md): goals,
 targets, the pipeline and the crate table. [features.md](features.md) lists
@@ -173,6 +173,7 @@ follow [meta/docs-style.md](meta/docs-style.md).
 
 ## Development (`dev/`)
 
+- [project-architecture.md](dev/project-architecture.md) proposes shared imports, runtime boundaries, expansion ownership and a phased migration.
 - [buck.md](dev/buck.md): the Buck2 build on Linux: the devenv shell, `.buckconfig.local`, the generated BUCK files (`scripts/update-buck.py`), Reindeer fixups, the SteamOS sysroot mode
 - [build-speed.md](dev/build-speed.md): the Rust build and test loop: the dev profile, grouped integration tests (`tests/it.rs`), building many worktrees (target directories, the cache), `cargo xtask` (the affected packages, the test ledger, one nextest run per branch); the measurement plan and what is left
 - [xbe-ci.md](dev/xbe-ci.md): the CI check of the generated C from the retail XBE alone: emit, the clang module at `H2_OPT=0`, emit's disc tests and a boot with no DVD
