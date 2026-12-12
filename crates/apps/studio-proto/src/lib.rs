@@ -563,6 +563,7 @@ pub mod method {
     pub const HISTORY_BRANCHES: &str = "history.branches";
     pub const HISTORY_BRANCH: &str = "history.branch";
     pub const HISTORY_SWITCH: &str = "history.switch";
+    pub const MAP_REVIEW: &str = "map.review";
     pub const PLAYTEST_STATIC: &str = "playtest.static";
     pub const PLAYTEST_RUN: &str = "playtest.run";
     pub const PLAYTEST_STATUS: &str = "playtest.status";

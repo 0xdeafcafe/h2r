@@ -78,6 +78,13 @@ impl Provider for Playtest {
     fn methods(&self) -> Vec<MethodDef> {
         vec![
             def(
+                m::MAP_REVIEW,
+                "Inspect the open level before playing. Check current starts for overlap, floor, headroom, navigation and dark areas. Geometry and light samples use the loaded BSP and stored lightmaps. No game or bake. Starts on first call. Read again for results, refresh to rerun after edits, wait to finish synchronously, go to frame a finding by zero-based index, show to toggle the report in the Playtest panel.",
+                r#"{"wait?":"boolean","refresh?":"boolean","go?":"integer","show?":"boolean"}"#,
+                r#"{"map":"string","busy":"boolean","stale":"boolean","show":"boolean","source":"string","counts?":"{errors,warnings,starts}","skipped?":"[string]","findings?":"[{kind,message,severity,at:[x,y,z]|null}]","selected":"integer|null"}"#,
+                r#"{"wait":true}"#,
+            ),
+            def(
                 m::PLAYTEST_STATIC,
                 "The open map's static checks, as edited: placements off the bots' mesh, starting locations that cannot reach each other, an island with a flag on it, opposing starts in sight, and each built-in game type's readiness with what it lacks (verdict ready, needs_work or cant_run; needs in plain words, each with the placement that fixes it when one does). A problem's target is {block, index} for nav.go or {kind: poly, index} for nav.pick. Starts the bots' mesh load; wait blocks until it is done",
                 r#"{"wait?":"boolean"}"#,
@@ -125,6 +132,7 @@ impl Provider for Playtest {
     fn call(&mut self, app: &mut App, method: &str, params: &Value) -> Option<Reply> {
         let p = P(params);
         Some(match method {
+            m::MAP_REVIEW => review(app, &p),
             m::PLAYTEST_STATIC => run_static(app, &p),
             m::PLAYTEST_RUN => self.start(app, &p),
             m::PLAYTEST_STATUS => self.status(app, &p),
@@ -455,6 +463,30 @@ pub fn bounce_json(r: &Run) -> Value {
             "site": at, "attempts": tries, "bounced_tries": ok, "proven": *ok > 0,
         })).collect::<Vec<_>>(),
     })
+}
+
+fn review(app: &mut App, p: &P) -> Reply {
+    let wait = p.bool("wait")?;
+    let refresh = p.bool("refresh")?;
+    let go = p.opt_usize("go")?;
+    let show = p.get("show").map(|_| p.bool("show")).transpose()?;
+    if !app.session.is_open() {
+        return Err(err(code::NO_DOCUMENT, "Open a scenario to review it"));
+    }
+    if refresh && go.is_some() {
+        return Err(err(code::INVALID_PARAMS, "Use go with an existing review"));
+    }
+    app.poll_map_review(wait).map_err(|why| err(code::FAILED, why))?;
+    if let Some(i) = go {
+        app.review_go(i).map_err(|why| err(code::REFUSED, why))?;
+    } else if refresh || (show != Some(false) && app.map_review.report.is_none() && !app.map_review.running()) {
+        app.review_map().map_err(|why| err(code::REFUSED, why))?;
+        app.poll_map_review(wait).map_err(|why| err(code::FAILED, why))?;
+    }
+    if let Some(show) = show {
+        app.map_review.open = show;
+    }
+    Ok(app.review_json())
 }
 
 fn run_static(app: &mut App, p: &P) -> Reply {

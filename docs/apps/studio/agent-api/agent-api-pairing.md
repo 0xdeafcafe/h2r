@@ -519,6 +519,14 @@ One game session per Studio instance, launched (the UI) or connected (agents onl
   or `spot`, indices as the lists give them). The three layers
   (`pathfinding`, `bot_nav`, `bot_spots`) start hidden; the Navigation
   and Everything presets show them.
+- **Map Review.** `map.review` starts an offline [review](../playtest.md#map-review)
+  on first use. Read again while `busy` or use `wait: true`. The result
+  includes `map`, `source`, `stale`, `counts`, `skipped`, `selected` and
+  `findings` with severity, kind, message and an optional world position
+  `at`. Use `go` with a zero-based finding index to frame its location.
+  Set `show` to display or hide the report in Playtest.
+  Run `refresh: true` separately after edits. A stale report cannot move
+  the camera. No game, bake or simulation starts.
 - **Playtest's static checks.** (`studio::app::playtest_static`;
   [playtest.md](../playtest.md#static-checks).) `playtest.static` checks the
   open map as edited, saved or not, with no match. It starts the bots'

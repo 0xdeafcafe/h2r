@@ -6,6 +6,7 @@
 //! With no result on show it is the level check ("Level readiness"): a
 //! summary line, a card per game type with its fixes, and the findings
 //! grouped by kind, each flying the camera to its place.
+mod review;
 use dear_imgui_rs::{StyleColor, Ui};
 use scenario_edit::layers::{LayerId, PlaytestLayer};
 use sim_bench::spatial::{
@@ -258,9 +259,11 @@ fn measure_rows(m: &Measures, o: &mut Vec<Row>) {
     }
 }
 
-/// The panel's own state: none past what imgui keeps (the folds).
+/// The filter changes only which Map Review findings are visible.
 #[derive(Default)]
-pub(super) struct PlaytestUi;
+pub(super) struct PlaytestUi {
+    review_filter: review::Filter,
+}
 
 /// What a click in the level check asks for, run once the body is drawn.
 enum Click {
@@ -310,9 +313,9 @@ pub fn summary(report: &Report) -> (bool, String) {
         format!("Ready for {ready} of {total} game types")
     };
     let level = match found {
-        0 => "nothing else to look at".to_owned(),
-        1 => "1 thing to look at in the level".to_owned(),
-        n => format!("{n} things to look at in the level"),
+        0 => "no layout issues found".to_owned(),
+        1 => "1 layout issue".to_owned(),
+        n => format!("{n} layout issues"),
     };
     (ready == total && found == 0, format!("{types} · {level}"))
 }
@@ -616,8 +619,10 @@ pub(super) fn draw(ui: &Ui, app: &mut App, st: &mut PlaytestUi, actions: &mut Ve
         let _scope = ui.push_id("playtest-setup");
         super::play_setup::button(ui, app);
     }
+    if review::draw(ui, app, &mut st.review_filter) {
+        return;
+    }
     if !app.playtest.is_shown() {
-        let _ = st;
         static_checks(ui, app);
         return;
     }
@@ -775,12 +780,12 @@ mod tests {
         };
         assert_eq!(
             summary(&r),
-            (false, "Ready for 1 of 2 game types · nothing else to look at".to_owned())
+            (false, "Ready for 1 of 2 game types · no layout issues found".to_owned())
         );
         r.ready.pop();
         assert_eq!(
             summary(&r),
-            (true, "Ready for all 1 game types · nothing else to look at".to_owned())
+            (true, "Ready for all 1 game types · no layout issues found".to_owned())
         );
         assert_eq!(checked_ago(0), "Checked just now");
         assert_eq!(checked_ago(2), "Checked 2 s ago");

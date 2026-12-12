@@ -91,6 +91,7 @@ pub mod playtest;
 pub mod playtest_sim;
 pub mod playtest_shown;
 pub mod playtest_static;
+pub mod map_review;
 pub mod simulation;
 pub mod external;
 pub mod rules_edit;
@@ -993,6 +994,7 @@ pub struct App {
     /// The Playtest panel's level check, run after each edit
     /// (`app::playtest_static::Readiness`).
     pub readiness: playtest_static::Readiness,
+    pub map_review: map_review::Review,
     /// The superbounce simulation of the same panel (`app::simulation`).
     pub sim: simulation::Sim,
     /// Each document's preview target and the Preview in game ask
@@ -1153,6 +1155,7 @@ impl App {
             imports: Default::default(),
             playtest: Default::default(),
             readiness: Default::default(),
+            map_review: Default::default(),
             sim: Default::default(),
             preview: Default::default(),
             bench_stage: Default::default(),

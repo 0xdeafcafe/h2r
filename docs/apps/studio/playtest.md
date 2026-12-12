@@ -173,6 +173,32 @@ per weapon and a summary of flow, items and stuck, with a switch for each
 layer. A layer's marks are the bins of the measure, not the game's
 polygons, so a bin off the mesh still draws at its mean place.
 
+### Map Review
+
+Open **Playtest → Map Review** before a long simulation. The review runs
+without starting a game, writing a map or baking lightmaps. Choose **Go to**
+on a finding to frame it in World. When several checks have findings,
+filter by **Starts**, **BSP**, **Light** or **Nav**.
+
+**Check again** refreshes the results
+after an edit. **Back to Playtest** returns to readiness or the current run.
+
+| Check | What the result means |
+|---|---|
+| Player starts | The first 512 current placements are checked for overlap, missing or steep floors, a high drop, low ceilings and nearby walls. Rays test level collision. Objects such as scenery and crates can change the result in play. |
+| BSP | Collision surfaces with missing, invalid, degenerate or warped geometry are grouped by BSP. The review also flags unreadable sections and nonfinite render vertices. It uses the loaded BSP. Unsaved mesh edits need a save and reopen before measurement. |
+| Navigation | The [static checks](#static-checks) supply reachability and off-floor findings. A missing mesh leaves this check incomplete. Game type requirements remain on the readiness cards. |
+| Dark areas | Up to 50,000 floor samples use the stored lightmap pages. A patch needs at least four square world units and a brightness below both 0.06 and a quarter of the level median. A low median also gets a level warning. Starts use local floor samples. |
+
+Dark areas are places to inspect. These thresholds are heuristics.
+Dynamic lights, exposure, fog, custom bake bundles and object lighting
+can change what a player sees. **Not checked** lists missing inputs.
+
+The editor and `map.review` share `app/map_review.rs`.
+`map_review/geometry.rs` and `map_review/light.rs` run on a worker.
+Changing the map, placements, tag data or mesh revision invalidates jumps
+to old findings. The review never blocks Play.
+
 ### Static checks
 
 **Code**, `app::playtest_static`. Some of this needs no match and runs
