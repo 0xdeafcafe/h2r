@@ -457,6 +457,13 @@ impl Catalogue {
         self.groups.iter().flat_map(|(_, m)| m.iter())
     }
 
+    /// A built map's exact installed offer. Its filename may be an alias
+    /// of a disc map shared with several other variants.
+    pub fn package_map(&self, package: content::MapId) -> Option<&Map> {
+        let slot = *self.package_slots.get(&package)?;
+        self.all().find(|map| map.id == slot)
+    }
+
     /// The string id of map `id`'s label.
     pub fn label_id(&self, id: u32) -> Option<u32> {
         let n = self.all().position(|m| m.id == id)?;

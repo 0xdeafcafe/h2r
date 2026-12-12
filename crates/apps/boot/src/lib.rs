@@ -754,9 +754,17 @@ fn run_configured(
     // the map list install, the map select or the sandbox below write or
     // set, so it runs beside them (docs/runtime/boot.md, "Steps run at once").
     let (data_root, disc): (&Path, &Path) = (&opts.data_root, &opts.disc);
-    let (campaigns, ()) = beside::beside(
+    let (campaigns, maps_ready) = beside::beside(
         || timeline::launch::timed("campaigns", || campaigns::boot_state(data_root, disc)),
-        || {
+        || -> Result<()> {
+            #[cfg(feature = "test-maps")]
+            let forge_level = host.level.as_mut().filter(|_| {
+                game::lobby_start::mode() == game::lobby_start::Mode::Forge
+            });
+            #[cfg(feature = "test-maps")]
+            if let Some(level) = forge_level.as_deref() {
+                forge_maps::prepare_level(level, disc, data_root)?;
+            }
             // Packages for maps the disc doesn't have become content packages
             // under T:\$c, which the main menu reads for its map list
             // (docs/formats/content/maps.md §4); before the VFS lists that folder.
@@ -767,8 +775,14 @@ fn run_configured(
             if !host.levels_only {
                 let _ = timeline::launch::timed("map select", || map_select::prepare_at_boot(data_root, disc, mods_not_shown));
             }
+            #[cfg(feature = "test-maps")]
+            if let Some(level) = forge_level {
+                forge_maps::select_level(level)?;
+            }
+            Ok(())
         },
     );
+    maps_ready?;
     // The sandbox levels load in starts as the settings say; the "Sandbox"
     // rows and `--set game.sandbox=` change it (`sandbox::install`, at
     // registration), and the VFS's level backend reads it at each open
@@ -989,6 +1003,14 @@ fn run_configured(
         .context("installing community variants and matchmaking strings")?;
     // Extra button layouts and the Controller Speaker row on the Controls
     // screen (docs/platform/input/controller-layouts.md, docs/platform/audio/playstation-audio.md).
+    // A default recording and its replay both plan Forge (registration::local_forge).
+    let local_forge = registration::local_forge(
+        features.switches(),
+        film.as_deref(),
+        replaying,
+        host_light,
+        lockstep_on,
+    );
     // The Video row on the Settings list opens our Video screen
     // (docs/formats/settings/settings-menu.md).
     let model = match host.settings.clone() {
@@ -999,7 +1021,12 @@ fn run_configured(
                 None => native_target.clone(),
             };
             Some(Arc::new(video_screen::model_with_native_target(
-                store, video_screen::Switches::PLATFORM, menu_size,
+                store,
+                video_screen::Switches {
+                    forge_body: local_forge,
+                    ..video_screen::Switches::PLATFORM
+                },
+                menu_size,
             ).map_err(anyhow::Error::msg)?))
         }
         None => None,
@@ -1411,14 +1438,6 @@ fn run_configured(
             game::sound_feed::connect(Arc::clone(&mixer), audio.wma.as_ref().map(|w| w.tables()), pad_feed);
         }
     }
-    // A default recording and its replay both plan Forge (registration::local_forge).
-    let local_forge = registration::local_forge(
-        features.switches(),
-        film.as_deref(),
-        replaying,
-        host_light,
-        lockstep_on,
-    );
     if local_forge
         && let Some(input) = &mut host.input
     {

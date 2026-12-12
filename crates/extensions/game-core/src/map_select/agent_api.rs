@@ -104,6 +104,8 @@ mod tests {
         ]);
         let yard: content::MapId = "11".repeat(32).parse().unwrap();
         cat.package_slots.insert(yard, 0x2_0001);
+        assert_eq!(cat.package_map(yard).unwrap().short_name(), "yard");
+        assert!(cat.package_map(content::MapId([9; 32])).is_none());
         let v = listing(&cat, 7);
         assert_eq!(v["generation"], 7);
         let names: Vec<&str> = v["categories"]

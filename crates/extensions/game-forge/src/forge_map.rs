@@ -168,8 +168,14 @@ fn open_checked(vfs: &Arc<Mutex<vfs::Vfs>>, loaded: &Loaded) -> anyhow::Result<O
         ensure!(mounted.map_ranges(&loaded.path)?.is_none(), "Forge needs the complete map.");
         mounted.map_id(&loaded.path)
     };
-    let base = if package.is_some() && package == crate::map_variant::kit_start() {
-        Some(crate::map_variant::installed(&loaded.base_name)
+    // Generated offers have a unique cache alias. Keep that for cache
+    // validation, and use the original disc name for saves and rebuilds.
+    let mut source = loaded.clone();
+    let base = if let Some(pick) = crate::map_variant::picked()
+        && pick.kit && package.is_some() && package == pick.id
+    {
+        source.base_name = pick.map;
+        Some(crate::map_variant::installed(&source.base_name)
             .context("The installed map the kit was built on is unknown.")?)
     } else {
         None
@@ -181,7 +187,7 @@ fn open_checked(vfs: &Arc<Mutex<vfs::Vfs>>, loaded: &Loaded) -> anyhow::Result<O
     file.seek(SeekFrom::Start(0))?;
     let mut bytes = vec![0; usize::try_from(len)?];
     file.read_exact(&mut bytes)?;
-    decode(&bytes, loaded, base)
+    decode(&bytes, &source, base)
 }
 
 /// `base` is the hash of the installed map a kit package was built on;
@@ -295,7 +301,7 @@ fn decode(bytes: &[u8], loaded: &Loaded, base: Option<Sha256>) -> anyhow::Result
             map: loaded.base_name.clone(),
             sha256: base.unwrap_or_else(|| Sha256::of(bytes)),
         },
-        title: loaded.name.clone(),
+        title: loaded.base_name.clone(),
         author: loaded.author.clone(),
         description: String::new(),
         ops: vec![],
@@ -333,29 +339,35 @@ fn decode(bytes: &[u8], loaded: &Loaded, base: Option<Sha256>) -> anyhow::Result
 }
 
 /// The Forge bodies of a map (docs/game/forge-design-slices.md, "The
-/// monitor body"): each body whose unit tag (`forge_doc::bodies::SPECS`)
-/// is among `names`, by datum, and the reasons the map's Forge record
-/// gives for those its kit build left out. A map with no record gives no
-/// reasons: its bodies are refused as a map not built with the kit.
+/// monitor body"). Require every root, including the Prophet's chair.
+/// A recorded refusal wins over an incidental tag in the base map.
 pub fn kit_bodies(names: &BTreeMap<u32, TagKey>, bytes: &[u8]) -> forge::body::Kit {
-    use forge_doc::bodies::Body;
-    let carried = Body::ALL
-        .into_iter()
-        .filter_map(|body| {
-            let unit = body.spec().unit;
-            let group = String::from_utf8_lossy(&unit.group).into_owned();
-            names
-                .iter()
-                .find(|(_, key)| key.group == group && key.path.eq_ignore_ascii_case(unit.path))
-                .map(|(&datum, _)| (body, datum))
+    use forge_doc::bodies::{Body, TagPath};
+    let find = |tag: TagPath| {
+        names.iter().find_map(|(&datum, key)| {
+            (key.group.as_bytes() == tag.group && key.path.eq_ignore_ascii_case(tag.path))
+                .then_some(datum)
         })
-        .collect();
+    };
     let refused = forge_doc::record::ForgeRecord::read_tail(&mut Cursor::new(bytes))
         .ok()
         .flatten()
         .map(|r| r.bodies_refused)
         .unwrap_or_default();
-    forge::body::Kit { carried, refused }
+    let mut kit = forge::body::Kit { refused, ..Default::default() };
+    for body in Body::ALL {
+        if kit.refused.contains_key(&body) {
+            continue;
+        }
+        let spec = body.spec();
+        let Some(unit) = find(spec.unit) else { continue };
+        if let Some(tag) = spec.chair {
+            let Some(chair) = find(tag) else { continue };
+            kit.chairs.insert(body, chair);
+        }
+        kit.carried.insert(body, unit);
+    }
+    kit
 }
 
 /// An item collection's entries (`itmc+0x00`, a block of `0x10`-byte
