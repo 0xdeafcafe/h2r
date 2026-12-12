@@ -173,6 +173,7 @@ impl Plan for ObjectsPlan {
                         view: 0,
                         models: Arc::clone(&models),
                         draws,
+                        mirror_extra: Vec::new(),
                         texaccum,
                         spheres: Default::default(),
                         bodies_after: 0,

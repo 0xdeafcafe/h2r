@@ -437,7 +437,10 @@ pub(super) fn draw(glue: &Glue, mem: &dyn GuestMemory, mode: TagId, inputs: fram
         // Pushed in order with the reflection's bind and clear, so it
         // draws on the target they bound, run after run.
         Some(words) => {
-            for pass in pass.0 {
+            for mut pass in pass.0 {
+                // The reflection has no bodies: it wears their painted parts.
+                let extra = std::mem::take(&mut pass.mirror_extra);
+                pass.draws.extend(extra);
                 native_render::stage::frame_builder().push(native_render::stage::FrameOp::Stage {
                     slot: frame_types::SlotAt { slot: frame_types::Slot::AfterLights, view: view.key.view },
                     stage: Box::new(MirroredSky { pass, words: *words }),
@@ -494,6 +497,8 @@ pub(super) fn plan(
     // are cut into runs at the hidden body parts ([`split_runs`]).
     let sources: Vec<Option<String>> = if hidden.is_empty() { Vec::new() } else { native_render::sky_bodies::sources().into_iter().map(|(_, s)| s).collect() };
     let mut parts: Vec<((u16, u8), u32)> = Vec::new();
+    // The parts a body replaces, by section and part.
+    let mut body_keys: Vec<(u16, u8)> = Vec::new();
     for name in &hidden {
         if !sections.iter().any(|s| s.holds(name)) {
             render_bridge::gap::once(format_args!(
@@ -513,8 +518,14 @@ pub(super) fn plan(
         for &(part, shader, passes) in &section.parts {
             let bodies = section.body_mask(shader, &sources);
             parts.push(((section.index, part), bodies));
-            if bodies != 0 || (sun_off && section.names_painted_sun(shader)) {
+            // A body's painted part is not drawn in the view (its body is),
+            // but a reflection has no bodies: its draws are planned and kept
+            // for the mirrors ([`ObjectsPass::mirror_extra`]).
+            if bodies == 0 && sun_off && section.names_painted_sun(shader) {
                 continue;
+            }
+            if bodies != 0 {
+                body_keys.push((section.index, part));
             }
             for pass in 0..passes {
                 builder.push_layer_item(LayerItem {
@@ -535,6 +546,7 @@ pub(super) fn plan(
     // Layer fifteen never binds the layer-one/bloom material constant.
     let entry = ObjectLayerEntry { states: sky_states(), c18: MaterialConstant18::new([0.; 4], None, None) };
     let mut draws = Vec::new();
+    let mut body_draws = Vec::new();
     // At night under the 3D sky the bodies are laid last, through the alpha
     // the sky's parts leave of them (`sky_compose::survive_blend`).
     let night = native_render::sky_compose::night_sky_now();
@@ -544,25 +556,34 @@ pub(super) fn plan(
         for item in scene.items_of(pass) {
             let planned = lit.plan_layer_item(mode.0, LAYER, scene, pass, item, &entry)
                 .map_err(|why| format!("sky {:?} pass {}: {why:?}", item.key, item.pass))?;
-            draws.extend(planned.into_iter().map(|mut draw| {
+            for mut draw in planned {
+                draw.sky_fade = faded.iter().find(|(key, _)| *key == draw.key).map(|&(_, band)| band);
+                // A body's part draws in the reflections only, as it was
+                // planned: no night alpha, whose bodies the reflection lacks.
+                if body_keys.contains(&draw.key) {
+                    body_draws.push((draw.key, (mode.0, draw)));
+                    continue;
+                }
                 if night {
                     draw.state.blend = native_render::sky_compose::survive_blend(draw.state.blend, draw.state.color_writes);
                 }
-                draw.sky_fade = faded.iter().find(|(key, _)| *key == draw.key).map(|&(_, band)| band);
-                (mode.0, draw)
-            }));
+                draws.push((mode.0, draw));
+            }
         }
         let (gpu, colour, depth) = target;
         if !lit.frame_pipelines_ready(&gpu, colour, depth, &draws).map_err(|why| format!("sky pipeline: {why}"))? {
             return Ok(Planned::Held);
         }
     }
-    if !hidden.is_empty() {
+    // Said once per layout, not per plan.
+    if !hidden.is_empty() && layout_changed(&parts) {
         logging::info!(target: "native_objects", "3D sky: the sky's parts in draw order, a body's part as its mask: {parts:?}");
     }
     let runs = split_runs(&parts, draws.into_iter().map(|(m, d)| { let key = d.key; ((m, d), key) }).collect());
-    Ok(Planned::Pass(SkyPasses(runs.into_iter().map(|(draws, bodies_after)| {
-        ObjectsPass { slot: ViewSlot::Late, view: 0, models: Arc::clone(models), draws, texaccum: None, spheres: Default::default(), bodies_after, sky: true }
+    let mut extras = mirror_runs(&parts, body_draws);
+    Ok(Planned::Pass(SkyPasses(runs.into_iter().enumerate().map(|(n, (draws, bodies_after))| {
+        let mirror_extra = extras.get_mut(n).map(std::mem::take).unwrap_or_default();
+        ObjectsPass { slot: ViewSlot::Late, view: 0, models: Arc::clone(models), draws, mirror_extra, texaccum: None, spheres: Default::default(), bodies_after, sky: true }
     }).collect())))
 }
 
@@ -594,6 +615,30 @@ fn split_runs<T>(parts: &[((u16, u8), u32)], draws: Vec<(T, (u16, u8))>) -> Vec<
     runs
 }
 
+/// The draws of the parts the bodies replace (`draws`, each with its part's
+/// key), by the run they stand after: a body's part ends the run before it
+/// ([`split_runs`]), so its painted draws go at the end of that run, where
+/// the part stood in the sky's order. A reflection draws them in place of
+/// its bodies (a mirror has none, so a moon over the water is never an
+/// empty sky). Index `n` is run `n`'s.
+fn mirror_runs<T>(parts: &[((u16, u8), u32)], draws: Vec<((u16, u8), T)>) -> Vec<Vec<T>> {
+    let mut run = 0;
+    let mut at: Vec<((u16, u8), usize)> = Vec::new();
+    for &(key, bodies) in parts {
+        if bodies != 0 {
+            at.push((key, run));
+            run += 1;
+        }
+    }
+    let mut out: Vec<Vec<T>> = (0..=run).map(|_| Vec::new()).collect();
+    for (key, draw) in draws {
+        if let Some(&(_, r)) = at.iter().find(|(k, _)| *k == key) {
+            out[r].push(draw);
+        }
+    }
+    out
+}
+
 /// The sky's draws as the stages that draw them, in order: its runs between
 /// the 3D sky's body parts (one under the original sky), each with the
 /// bodies that draw after it.
@@ -608,7 +653,38 @@ impl SkyPasses {
 
 #[cfg(test)]
 mod split_tests {
-    use super::split_runs;
+    use super::{layout_changed, mirror_runs, split_runs};
+
+    /// The order is said when the layout changes, not every plan.
+    #[test]
+    fn the_part_order_is_logged_once_per_layout() {
+        let a = [((0u16, 0u8), 1u32), ((0, 1), 0)];
+        let b = [((0u16, 0u8), 0u32)];
+        assert!(layout_changed(&a));
+        assert!(!layout_changed(&a));
+        assert!(layout_changed(&b));
+        assert!(layout_changed(&a));
+    }
+
+    /// A reflection gets the painted parts the bodies replace, each at the
+    /// end of the run its part ended, so the mirror shows a body where the
+    /// view shows its 3D one.
+    #[test]
+    fn the_mirrored_sky_gets_the_painted_parts_the_bodies_replace() {
+        // ring (body 1), dome, moon (body 2), moon2 (body 4), clouds.
+        let parts = [((0, 0), 1), ((0, 1), 0), ((0, 2), 2), ((0, 3), 4), ((0, 4), 0)];
+        let draws = vec![((0, 0), "ring"), ((0, 2), "moon"), ((0, 3), "moon2")];
+        let extras = mirror_runs(&parts, draws);
+        assert_eq!(extras[0], ["ring"]);
+        assert_eq!(extras[1], ["moon"]);
+        assert_eq!(extras[2], ["moon2"]);
+        // No body part, no extras: the original sky is untouched.
+        let none = mirror_runs(&[((0, 0), 0), ((0, 1), 0)], Vec::<((u16, u8), &str)>::new());
+        assert!(none.iter().all(Vec::is_empty));
+        // Every run split_runs makes has an entry.
+        let runs = split_runs(&parts, vec![("d", (0, 1)), ("c", (0, 4))]);
+        assert!(extras.len() >= runs.len());
+    }
 
     /// Coagulation's order cut at its body parts: the ring's part is first,
     /// so its run is empty and the ring follows it; the fog band to the sun
