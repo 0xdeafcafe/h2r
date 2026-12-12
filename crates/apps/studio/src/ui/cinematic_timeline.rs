@@ -50,6 +50,30 @@ pub fn tip(text: &str) -> String {
     s
 }
 
+/// The gap between hatch lines on an inferred block.
+const HATCH: f32 = 6.0;
+
+/// The diagonal lines that hatch the block from `top_left` to
+/// `bottom_right`: each leans up and right from the bottom edge and ends
+/// on the block's top or right edge, `step` points apart.
+pub fn hatch(top_left: [f32; 2], bottom_right: [f32; 2], step: f32) -> Vec<([f32; 2], [f32; 2])> {
+    let (h, w) = (bottom_right[1] - top_left[1], bottom_right[0] - top_left[0]);
+    if h <= 0.0 || w <= 0.0 || step < 1.0 || !h.is_finite() || !w.is_finite() {
+        return Vec::new();
+    }
+    let mut out = Vec::new();
+    let mut dx = 0.0;
+    while dx < w {
+        let run = h.min(w - dx);
+        out.push((
+            [top_left[0] + dx, bottom_right[1]],
+            [top_left[0] + dx + run, bottom_right[1] - run],
+        ));
+        dx += step;
+    }
+    out
+}
+
 /// An item's fill.
 pub fn fill(item: &Item) -> [f32; 4] {
     match item.what {
@@ -94,13 +118,32 @@ pub fn draw(ui: &Ui, app: &App, actions: &mut Vec<Action>) -> bool {
     let (Some(row), Some(tracks)) = (tool.row(), app.cinematic_tracks()) else {
         return false;
     };
+    pump(ui, tool, actions);
+    toolbar(ui, app, tool, row, actions);
+    canvas(ui, app, &tracks, actions);
+    inspector(ui, app, tool, &tracks, actions);
+    true
+}
+
+/// What each frame owes the document: a playing preview moves the
+/// playhead, Esc gives a possessed actor back.
+pub(super) fn pump(ui: &Ui, tool: &CinematicsTool, actions: &mut Vec<Action>) {
     if tool.preview.is_some() {
         actions.push(Action::Cinematic(CinematicAction::Tick));
     }
     if tool.possessed.is_some() && !ui.io().want_text_input() && ui.is_key_pressed(Key::Escape) {
         actions.push(Action::Cinematic(CinematicAction::Release));
     }
-    toolbar(ui, app, tool, row, actions);
+}
+
+/// The ruler, the tracks (and an expanded recording's lanes), the
+/// playhead and the curve editor, drawn from the cursor across the room
+/// the window has. The document's timeline and the panel's are this one.
+pub(super) fn canvas(ui: &Ui, app: &App, tracks: &[Track], actions: &mut Vec<Action>) {
+    let tool = &app.cinematics;
+    let Some(row) = tool.row() else {
+        return;
+    };
     let ticks = row.timeline.ticks.max(tool.piece().map_or(0, |p| p.ticks)).max(1);
     let width = (ui.content_region_avail()[0] - HEAD - 8.0).max(120.0);
     let mut view = tool.view;
@@ -110,7 +153,7 @@ pub fn draw(ui: &Ui, app: &App, actions: &mut Vec<Action>) -> bool {
     }
     let props = props(app);
     // An actor's recording folded out into its channel lanes.
-    let lanes = curves_ui::expanded(app, &tracks);
+    let lanes = curves_ui::expanded(app, tracks);
     let lanes_h: f32 = lanes.iter().flatten().map(curves_ui::lanes_height).sum();
     let body: f32 = tracks.iter().map(height).sum::<f32>() + TRACK * props.len() as f32 + lanes_h;
     let origin = ui.cursor_screen_pos();
@@ -147,7 +190,7 @@ pub fn draw(ui: &Ui, app: &App, actions: &mut Vec<Action>) -> bool {
         ui.set_item_tooltip("Drag to scrub (the game follows); Cmd+wheel zooms, Shift+wheel pans");
     }
 
-    let marks = timeline::marks(&tracks);
+    let marks = timeline::marks(tracks);
     let geo = curves_ui::Geo { view, origin_x: origin[0], x0, width, head: HEAD, marks: &marks };
     let mut y = top;
     for (ti, t) in tracks.iter().enumerate() {
@@ -161,6 +204,13 @@ pub fn draw(ui: &Ui, app: &App, actions: &mut Vec<Action>) -> bool {
         }
         for (ii, item) in t.items.iter().enumerate() {
             item_block(ui, &dl, tool, &view, x0, width, [y, h], item, (ti, ii), &marks, actions);
+        }
+        if curves_ui::seekable(app, t) {
+            // A recording the map holds: its channels read and the game seeks it.
+            for item in t.items.iter().filter(|i| i.what == "recording" && i.end > i.start) {
+                let (a, z) = (x0 + view.x(item.start as f32), x0 + view.x(item.end as f32));
+                dl.add_line([a, y + h - 3.0], [z.max(a + 4.0), y + h - 3.0], LIVE).thickness(2.0).build();
+            }
         }
         drop(clip);
         y += h;
@@ -215,9 +265,7 @@ pub fn draw(ui: &Ui, app: &App, actions: &mut Vec<Action>) -> bool {
     drop(dl);
     ui.set_cursor_screen_pos([origin[0], bottom + 6.0]);
     ui.dummy([1.0, 1.0]);
-    curves_ui::editor(ui, app, &tracks, &geo, actions);
-    inspector(ui, app, tool, &tracks, actions);
-    true
+    curves_ui::editor(ui, app, tracks, &geo, actions);
 }
 
 /// Play, follow, snap, zoom, the main menu, and possession.
@@ -463,6 +511,12 @@ fn item_block(
             .rounding(3.0)
             .filled(true)
             .build();
+        if item.open {
+            // Inferred timing: hatched, not a measured length.
+            for (p, q) in hatch([a, t], [z, b], HATCH) {
+                dl.add_line(p, q, theme::faded(INK, 0.55)).build();
+            }
+        }
         if item.what == "shot" {
             style_glyph(dl, item, [a, t], [z, b]);
         }
@@ -482,7 +536,7 @@ fn item_block(
         } else {
             clock(item.start)
         };
-        let open = if item.open { " (at least)" } else { "" };
+        let open = if item.open { " (inferred, at least)" } else { "" };
         let parts = [tip(&item.label), format!("{when}{open}"), tip(&item.detail)];
         ui.set_item_tooltip(parts.into_iter().filter(|p| !p.is_empty()).collect::<Vec<_>>().join(" \u{b7} "));
     }
@@ -596,7 +650,7 @@ fn prop_row(
 
 /// The picked item's fields and verbs, and the pinned props' place and
 /// scale.
-fn inspector(ui: &Ui, app: &App, tool: &CinematicsTool, tracks: &[Track], actions: &mut Vec<Action>) {
+pub(super) fn inspector(ui: &Ui, app: &App, tool: &CinematicsTool, tracks: &[Track], actions: &mut Vec<Action>) {
     if let Some(target) = &tool.picked {
         let found = tracks
             .iter()
@@ -837,6 +891,22 @@ mod tests {
         assert_eq!(fill(&item("shot", "camera_set_animation")), theme::DIM);
         assert_eq!(fill(&item("recording", "walk")), theme::WARN);
         assert_eq!(badge("ai").0, "AI");
+    }
+
+    #[test]
+    fn an_inferred_block_is_hatched_inside_its_edges() {
+        let lines = hatch([10.0, 0.0], [70.0, 20.0], 6.0);
+        assert_eq!(lines.len(), 10);
+        for (p, q) in &lines {
+            assert!(p[0] >= 10.0 && q[0] <= 70.0 + 1e-3, "{p:?} {q:?}");
+            assert!(p[1] <= 20.0 + 1e-3 && q[1] >= -1e-3, "{p:?} {q:?}");
+            // 45 degrees: as far up as along.
+            assert!(((q[0] - p[0]) - (p[1] - q[1])).abs() < 1e-3);
+        }
+        // Nothing to hatch in an empty or inside-out block.
+        assert!(hatch([0.0, 0.0], [0.0, 10.0], 6.0).is_empty());
+        assert!(hatch([5.0, 5.0], [1.0, 1.0], 6.0).is_empty());
+        assert!(hatch([0.0, 0.0], [10.0, 10.0], 0.0).is_empty());
     }
 
     #[test]

@@ -246,6 +246,9 @@ pub enum CinematicAction {
     Tick,
     /// Have the Scene viewport look through the playhead's camera.
     Follow(bool),
+    /// Studio's own play loops at the cutscene's end (a continuous script
+    /// always does).
+    Loop(bool),
     /// Open the main menu's map and show its flythrough.
     OpenMenu,
     /// Put a placement on the timeline as a prop track, or take it off.
@@ -362,6 +365,8 @@ pub struct CinematicsTool {
     pub preview: Option<(std::time::Instant, u32)>,
     /// The Scene viewport looks through the playhead's camera.
     pub follow: bool,
+    /// Studio's own play loops at the end.
+    pub loop_play: bool,
     /// Placements shown as prop tracks (the main menu's scenery).
     pub props: Vec<(scenario_edit::BlockKind, usize)>,
     /// The cutscene to show once the map being opened reads.
@@ -668,6 +673,7 @@ impl super::App {
             let t = &mut self.cinematics;
             (t.possessed.take(), t.take.take(), t.follow, t.want.take(), std::mem::take(&mut t.curves))
         };
+        let loop_play = self.cinematics.loop_play;
         // The lanes, the channel and its picked keys outlive a re-read (a
         // recording write is one); a half-made drag does not.
         if !same {
@@ -683,6 +689,7 @@ impl super::App {
             possessed,
             take,
             follow,
+            loop_play,
             curves,
             seek,
             scrubbing,
@@ -1111,6 +1118,10 @@ impl super::App {
             CinematicAction::Follow(on) => {
                 self.cinematics.follow = on;
                 self.cinematic_show();
+                Ok(())
+            }
+            CinematicAction::Loop(on) => {
+                self.cinematics.loop_play = on;
                 Ok(())
             }
             CinematicAction::OpenMenu => self.cinematic_open_menu(),
