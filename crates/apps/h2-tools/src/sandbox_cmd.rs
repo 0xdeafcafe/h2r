@@ -130,8 +130,9 @@ fn explain(args: Vec<String>) -> Result<()> {
             bipeds: one(&m.bipeds),
             gameplay: one(&m.gameplay),
             campaign: one(&m.campaign),
+            characters: one(&m.characters),
         };
-        let m = if campaign { m.for_campaign() } else { m };
+        let m = if campaign { m.for_campaign() } else { m.for_multiplayer() };
         set.add_mix(&m).map_err(|e| anyhow::anyhow!("{e}"))?;
         m.single().map(str::to_owned).unwrap_or_else(|| m.id())
     } else if target == NATIVE {

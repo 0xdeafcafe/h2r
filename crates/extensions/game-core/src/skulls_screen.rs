@@ -12,13 +12,13 @@
 //! `0x2bb945`) it stores the lobby's difficulty and plays the difficulty
 //! screen's out transition, back to the lobby. A `before` hook on it, for
 //! rows 0 to 3, asks the [`PageFlow`]: when the pressing player's profile
-//! has collected a skull, or the level is a Halo 1 level (its options,
+//! has collected a skull, or the level has store campaign options
 //! `crate::h1_options::CAMPAIGN`), it keeps the press ([`Pending`]) and opens
 //! the page instead; otherwise the original runs, as retail.
 //!
-//! **The page.** The first row is Start Level; then a Halo 1 level's
-//! options; then the skulls. A on Start Level goes on; A, left or right on
-//! any other row changes it. B goes back to the difficulty list. X and
+//! **The page.** The first row is Start Level, followed by any campaign
+//! options and the skulls. A on Start Level goes on. A opens the value
+//! picker on a campaign option or collected skull. B goes back to the difficulty list. X and
 //! Start do nothing (X going on read as a mystery).
 //!
 //! **Going on** ([`action`]) runs the kept press the way the game would
@@ -119,7 +119,7 @@ fn difficulty_name(row: i16) -> &'static str {
 pub const GUARD: Duration = crate::ui_kit::input::OPENER_GUARD;
 
 /// The page's class: the level select's layout, the picture and the
-/// description. A starts the level, or opens the value picker on a Halo 1
+/// description. A starts the level, or opens the value picker on a campaign
 /// option or a collected skull; it does nothing on a locked one. No left
 /// and right steps. The destructor tells the start flow when the page
 /// closes.
@@ -196,17 +196,18 @@ pub struct Press {
     pub from_select: bool,
     /// How many skulls `profile` has collected.
     pub collected: usize,
-    /// The level's options for the page: Halo 1's for a Halo 1 level
-    /// ([`page_options`]), none for Halo 2's.
+    /// The level's store campaign options ([`page_options`]).
     pub options: &'static [&'static OptionRow],
 }
 
-/// The page's options for the level whose campaign key is `key` (the
-/// selected map's campaign, `campaign_menu::campaign_key_of`): Halo 1's
-/// for a Halo 1 level, none otherwise.
-pub fn page_options(key: Option<&str>) -> &'static [&'static OptionRow] {
+/// The options for an imported store campaign or the retail Halo 2
+/// campaign when its store sandbox is available.
+fn page_options(key: Option<&str>, offered: Option<&[String]>) -> &'static [&'static OptionRow] {
     match key {
-        Some(k) if k.eq_ignore_ascii_case(crate::campaigns::HALO1_KEY) => h1_options::CAMPAIGN,
+        Some(k) if k.eq_ignore_ascii_case(crate::campaigns::HALO1_KEY) || k.eq_ignore_ascii_case("halo3") => {
+            h1_options::CAMPAIGN
+        }
+        Some("halo2") if offered.is_some_and(|ids| ids.iter().any(|id| id == "halo2")) => h1_options::CAMPAIGN,
         _ => &[],
     }
 }
@@ -696,7 +697,7 @@ pub fn save_state(flow: &PageFlow, screen: &SkullsScreen) -> Vec<u8> {
         Some(p) => w.bool(true).str(&p),
         None => w.bool(false),
     };
-    // The page's only options are Halo 1's (`page_options`).
+    // Every store campaign shows the same set of options (`page_options`).
     w.bool(!screen.options().is_empty());
     std::mem::take(w).into_bytes()
 }
@@ -783,7 +784,7 @@ pub fn from_select_level<M: crate::layout_glue::Gm>(m: &M, list: u32) -> bool {
 
 fn row_chosen(c: &mut Call, page: &DifficultyPage, seen: &AtomicBool) -> Result<Flow, GuestFault> {
     let list = c.cpu.ecx;
-    let (row, player, profile, from_select, map) = {
+    let (row, player, profile, from_select, map, campaign) = {
         let mem = c.ctx.runtime().memory();
         let player = skulls_menu::player_index(&*mem, c.cpu.esp);
         (
@@ -792,15 +793,22 @@ fn row_chosen(c: &mut Call, page: &DifficultyPage, seen: &AtomicBool) -> Result<
             player.and_then(|p| skulls_menu::profile_of(&*mem, p)),
             from_select_level(&*mem, list),
             crate::layout_glue::Gm::u32(&*mem, crate::campaigns::SELECTED_MAP),
+            crate::layout_glue::Gm::u32(&*mem, crate::campaigns::SELECTED_CAMPAIGN),
         )
     };
     // The level the difficulty is for: the level select's press (or New
     // Campaign) left its map id in the menu's selection. A lobby's
     // difficulty (mode 1) starts no level here.
-    let key = map
-        .filter(|_| !from_select)
-        .and_then(crate::campaign_menu::campaign_key_of);
-    let options = page_options(key.as_deref());
+    let options: &'static [&'static OptionRow] = if from_select {
+        &[]
+    } else {
+        let key = map.and_then(crate::campaign_menu::campaign_key_of);
+        let key = key.as_deref().or(match campaign {
+            Some(crate::campaigns::RETAIL_CAMPAIGN) => Some("halo2"),
+            _ => None,
+        });
+        page_options(key, crate::sandbox::offered().as_deref())
+    };
     // The store is read with guest memory released.
     let collected = profile
         .as_deref()
@@ -1333,13 +1341,17 @@ mod tests {
         assert!(!class.behaviour().sideways, "no left and right steps");
     }
 
-    /// A Halo 1 level's page: Start Level, its options, then the skulls,
-    /// and it opens even with no skull collected.
+    /// Store campaigns offer options even when no skull is collected.
     #[test]
-    fn a_halo1_level_gets_its_options_above_the_skulls() {
-        assert_eq!(page_options(Some("halo1")), h1_options::CAMPAIGN);
-        assert!(page_options(Some("other")).is_empty());
-        assert!(page_options(None).is_empty());
+    fn store_campaigns_get_ai_characters_above_the_skulls() {
+        let offered = ["halo2".to_owned()];
+        for key in ["halo1", "halo2", "halo3"] {
+            assert_eq!(page_options(Some(key), Some(&offered)), h1_options::CAMPAIGN);
+        }
+        assert!(page_options(Some("halo2"), Some(&[])).is_empty());
+        assert!(page_options(Some("halo2"), None).is_empty());
+        assert!(page_options(Some("other"), Some(&offered)).is_empty());
+        assert!(page_options(None, Some(&offered)).is_empty());
         let f = unguarded();
         let p = Press {
             options: h1_options::CAMPAIGN,
@@ -1351,7 +1363,7 @@ mod tests {
         );
         let r = screen();
         r.open_with("Chief".into(), h1_options::CAMPAIGN);
-        assert_eq!(r.count(), 1 + 2 + skulls::TOTAL);
+        assert_eq!(r.count(), 1 + 3 + skulls::TOTAL);
         assert_eq!(
             r.page_row(1),
             Some(skulls_menu::PageRow::Option(&h1_options::CAMPAIGN_SANDBOX))
@@ -1360,7 +1372,11 @@ mod tests {
             r.page_row(2),
             Some(skulls_menu::PageRow::Option(&h1_options::GAMEPLAY))
         );
-        assert_eq!(r.row_of_skull(crate::skulls::by_tier()[0]), Some(3));
+        assert_eq!(
+            r.page_row(3),
+            Some(skulls_menu::PageRow::Option(&h1_options::AI_CHARACTERS))
+        );
+        assert_eq!(r.row_of_skull(crate::skulls::by_tier()[0]), Some(4));
     }
 
     /// Mode 1 (a lobby's difficulty): Start Level closes the page; the

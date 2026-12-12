@@ -93,9 +93,13 @@ roles:
   # Halo 3's detached turrets: nothing like them here.
   weapon.turret.machinegun:  none
   weapon.turret.plasma:      none
+# Alternate source bodies and models used by ranked and scripted variants.
+character_units:
+  'halo1\characters\marine_armored\marine_armored': marine
+  'halo1\characters\elite\elite special': elite
+  'halo1\characters\jackal\jackal major': jackal
 characters:
-  # Halo 1 has no `char` tags: the level keeps its Halo 2 char and only the
-  # biped (the model and the skeleton the scripts animate) is Halo 1's.
+  # Retain the scenario character and bind its unit to this role's biped.
   elite:               { biped: 'halo1\characters\elite\elite' }
   grunt:               { biped: 'halo1\characters\grunt\grunt' }
   jackal:              { biped: 'halo1\characters\jackal\jackal' }
@@ -108,10 +112,12 @@ characters:
   flood.infection:     { biped: 'halo1\characters\flood_infection\flood_infection' }
   sentinel:            { biped: 'halo1\characters\sentinel\sentinel' }
   monitor:             { biped: 'halo1\characters\monitor\monitor' }
-  bugger:              none                      # no insect in Halo 1: the spawn is dropped
+  # Neither species exists on the Halo 1 disc. Keep the level's own AI,
+  # including rank variants, and its matching biped and animation graph.
+  brute:               keep
+  bugger:              keep                      # Drone
 aliases:
-  # Halo 2 weapons and casts Halo 1 lacks, sent to the nearest of its own by
-  # role.
+  # Halo 2 weapons Halo 1 lacks, sent to the nearest of its own by role.
   weapon.rifle.battle:   weapon.rifle.automatic
   weapon.carbine:        weapon.pistol
   weapon.beam.rifle:     weapon.sniper
@@ -119,7 +125,6 @@ aliases:
   weapon.brute.plasma:   weapon.plasma.rifle
   weapon.sentinel.beam:  weapon.plasma.rifle
   weapon.plasma.cannon:  weapon.fuel.rod
-  brute:                 elite
   # Halo 3 vehicles Halo 1 has none of (halo3.sandbox.yaml).
   vehicle.mongoose:          vehicle.ghost
   vehicle.warthog.troop:     vehicle.warthog

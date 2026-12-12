@@ -508,6 +508,42 @@ impl<S: TagSource> SandboxSource<S> {
             .map_err(|e| invalid(format!("sandbox {}: {e}", self.target)))
     }
 
+    /// Ranked, scripted and promoted characters may each name a unique
+    /// colour variant of the same unit. Its model still identifies the
+    /// underlying body. Keep the character identity used by scripts and
+    /// the mission's perception, equipment and major references intact.
+    fn character_unit(&mut self, mut tag: LooseTag) -> Result<LooseTag> {
+        const UNIT: usize = 0x0c;
+        const MODEL: usize = 0x34;
+        let Body::Tree(tree) = &mut tag.body else { return Ok(tag) };
+        let Some(root) = tree.nodes.first_mut() else { return Ok(tag) };
+        let Some(unit) = sheets::ref_at(root, UNIT).filter(|k| k.group == FourCC(*b"bipd")) else {
+            return Ok(tag);
+        };
+        let base = if self.resolved.character_role_of(&unit).is_some() {
+            unit.clone()
+        } else if let Some(model) = self.inner.read(&unit)?
+            .and_then(|t| sheets::ref_at(t.tree()?.nodes.first()?, MODEL))
+            .filter(|k| k.group == FourCC(*b"hlmt"))
+        {
+            TagKey::new(unit.group, model.path)
+        } else {
+            return Ok(tag);
+        };
+        match self.character(&base)? {
+            CharSwap::Replace { biped, .. } if unit != biped => {
+                if root.bytes.len() < UNIT + 8 {
+                    return Err(self.fail(&tag.key, "short character unit reference"));
+                }
+                sheets::set_ref(root, UNIT, Some(&biped));
+                self.applied.characters += 1;
+            }
+            CharSwap::Drop => return Err(self.fail(&tag.key, format!("cannot drop the AI unit {unit}"))),
+            _ => {}
+        }
+        Ok(tag)
+    }
+
     fn keeps_scripted(&self) -> bool {
         self.resolved
             .get(&self.target)
@@ -1565,6 +1601,8 @@ impl<S: TagSource> TagSource for SandboxSource<S> {
         };
         let out = if key == &self.scenario && key.group == FourCC(*b"scnr") {
             self.swap_scenario(tag)?
+        } else if key.group == FourCC(*b"char") {
+            self.character_unit(tag)?
         } else if key == &self.globals && key.group == FourCC(*b"matg") {
             let tag = self.swap_globals(tag)?;
             let tag = self.globals_sheet(tag)?;

@@ -570,15 +570,16 @@ fn sandbox_shipped_character_rows_swap_the_campaign_casts() {
             CharSwap::Replace { biped: h2b, char: Some(h2c) }
         );
     }
-    // Halo 2's brute is Halo 1's elite; its bugger has no Halo 1 counterpart.
-    assert_eq!(
-        r.character("halo1", &k("bipd", r"objects\characters\brute\brute")).unwrap(),
-        CharSwap::Replace { biped: k("bipd", r"halo1\characters\elite\elite"), char: None }
-    );
-    assert_eq!(
-        r.character("halo1", &k("bipd", r"objects\characters\bugger\bugger")).unwrap(),
-        CharSwap::Drop
-    );
+    for kind in ["brute", "bugger"] {
+        for (group, path) in [
+            ("bipd", format!(r"objects\characters\{kind}\{kind}")),
+            ("char", format!(r"objects\characters\{kind}\ai\{kind}")),
+        ] {
+            let key = k(group, &path);
+            assert_eq!(r.character_role_of(&key).unwrap().role, kind);
+            assert_eq!(r.character("halo1", &key).unwrap(), CharSwap::Itself);
+        }
+    }
 }
 
 #[test]
@@ -721,16 +722,13 @@ fn sandbox_halo3_covers_the_other_games_item_roles() {
 /// A mix whose gameplay is the bipeds' and campaign the hud's.
 fn mix(hud: &str, weapons: &str, vehicles: &str, bipeds: &str) -> Mix {
     Mix {
+        hud: hud.into(),
+        weapons: weapons.into(),
+        vehicles: vehicles.into(),
+        bipeds: bipeds.into(),
         gameplay: bipeds.into(),
         campaign: hud.into(),
-        ..Mix {
-            hud: hud.into(),
-            weapons: weapons.into(),
-            vehicles: vehicles.into(),
-            bipeds: bipeds.into(),
-            gameplay: String::new(),
-            campaign: String::new(),
-        }
+        characters: bipeds.into(),
     }
 }
 
@@ -741,7 +739,7 @@ fn sandbox_mix_takes_each_axis_from_its_sandbox() {
     let m = r.compose(&mix("halo1", "halo2", "halo1", "halo2")).unwrap();
     assert_eq!(
         m.id,
-        "mix:hud=halo1,weapons=halo2,vehicles=halo1,bipeds=halo2,gameplay=halo2,campaign=halo1"
+        "mix:hud=halo1,weapons=halo2,vehicles=halo1,bipeds=halo2,gameplay=halo2,campaign=halo1,characters=halo2"
     );
     // weapons: roles, starting, arms and the grenade sheet
     assert_eq!(m.roles.get("weapon.rifle.automatic"), h2.roles.get("weapon.rifle.automatic"));

@@ -12,6 +12,8 @@ tag_defs_data::install_for_tests!();
 
 #[path = "bloodgulch_ramp.rs"]
 mod bloodgulch_ramp;
+#[path = "character_roster.rs"]
+mod character_roster;
 #[path = "collision_engine.rs"]
 mod collision_engine;
 #[path = "h1_clusters.rs"]

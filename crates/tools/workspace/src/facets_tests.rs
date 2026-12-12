@@ -93,6 +93,7 @@ fn mix(hud: &str, weapons: &str, bipeds: &str) -> Mix {
         weapons: weapons.into(),
         vehicles: bipeds.into(),
         bipeds: bipeds.into(),
+        characters: bipeds.into(),
         gameplay: bipeds.into(),
         campaign: hud.into(),
     }

@@ -748,51 +748,7 @@ fn convert_and_enter<R: Read + Seek>(
     material_keys.extend(objects.materials.iter().cloned());
     step.object_methods = object_methods(&objects.materials);
 
-    // The placeholder shaders: the structure's and the objects' material
-    // keys, each a copy of Halo 2's invalid shader.
-    let invalid = TagKey::new(FourCC(*b"shad"), PLACEHOLDER);
-    let shader = TagSource::read(store.repo(), &invalid)
-        .map_err(|e| format!("{invalid}: {e}"))?
-        .ok_or_else(|| format!("the store has no {invalid}, the placeholder material: run h2 tags extract"))?;
-    let tree = shader.tree().ok_or_else(|| format!("{invalid}: an alias, not a tree"))?;
-    let mut templates: Vec<TagKey> = Vec::new();
-    for n in &tree.nodes {
-        for (_, v) in &n.fields {
-            if let Value::Ref(k) = v
-                && !Game::Halo3.owns(k)
-                && !templates.contains(k)
-            {
-                templates.push(k.clone());
-            }
-        }
-    }
-    for k in &material_keys {
-        if k.group == h3_tags::shader::GROUP {
-            let built = halo3_shader(&mut set.main, k);
-            match built.and_then(|(b, lost)| {
-                let out = store.put_built(source, CONVERTER, &b).map_err(|e| format!("{k}: {e}"))?;
-                Ok((out, lost))
-            }) {
-                Ok((out, lost)) => {
-                    step.native_shaders.add(&out);
-                    note_variant(variants, k, &out);
-                    step.native_losses.extend(lost.into_iter().map(|why| (k.clone(), why)));
-                }
-                Err(why) => step.native_losses.push((k.clone(), format!("not stored: {why}"))),
-            }
-            continue;
-        }
-        let built = Built {
-            tag: LooseTag { key: k.clone(), body: shader.body.clone() },
-            raws: Vec::new(),
-            templates: templates.clone(),
-        };
-        let out = store
-            .put_built(source, CONVERTER, &built)
-            .map_err(|e| format!("{k}: {e}"))?;
-        step.shaders.add(&out);
-        note_variant(variants, k, &out);
-    }
+    store_materials(store, source, set, &material_keys, variants, step)?;
 
     let mut collections = Collections::read(store.repo())?;
     // A vehicle Halo 2's multiplayer collections do not hold alone (the
@@ -960,6 +916,86 @@ fn convert_and_enter<R: Read + Seek>(
         }
         Err(e) => Err(e.to_string()),
     }
+}
+
+fn store_materials<R: Read + Seek>(
+    store: &mut Store,
+    source: &Source,
+    set: &mut MapSet<R>,
+    material_keys: &BTreeSet<TagKey>,
+    variants: &mut BTreeMap<TagKey, String>,
+    step: &mut LevelStep,
+) -> Result<(), String> {
+    // The placeholder shaders: the structure's and the objects' material
+    // keys, each a copy of Halo 2's invalid shader.
+    let invalid = TagKey::new(FourCC(*b"shad"), PLACEHOLDER);
+    let shader = TagSource::read(store.repo(), &invalid)
+        .map_err(|e| format!("{invalid}: {e}"))?
+        .ok_or_else(|| format!("the store has no {invalid}, the placeholder material: run h2 tags extract"))?;
+    let tree = shader.tree().ok_or_else(|| format!("{invalid}: an alias, not a tree"))?;
+    let mut templates: Vec<TagKey> = Vec::new();
+    for n in &tree.nodes {
+        for (_, v) in &n.fields {
+            if let Value::Ref(k) = v
+                && !Game::Halo3.owns(k)
+                && !templates.contains(k)
+            {
+                templates.push(k.clone());
+            }
+        }
+    }
+    for k in material_keys {
+        if k.group == h3_tags::shader::GROUP {
+            let built = halo3_shader(&mut set.main, k);
+            match built.and_then(|(b, lost)| {
+                let out = store.put_built(source, CONVERTER, &b).map_err(|e| format!("{k}: {e}"))?;
+                Ok((out, lost))
+            }) {
+                Ok((out, lost)) => {
+                    step.native_shaders.add(&out);
+                    note_variant(variants, k, &out);
+                    step.native_losses.extend(lost.into_iter().map(|why| (k.clone(), why)));
+                }
+                Err(why) => step.native_losses.push((k.clone(), format!("not stored: {why}"))),
+            }
+            continue;
+        }
+        let built = Built {
+            tag: LooseTag { key: k.clone(), body: shader.body.clone() },
+            raws: Vec::new(),
+            templates: templates.clone(),
+        };
+        let out = store
+            .put_built(source, CONVERTER, &built)
+            .map_err(|e| format!("{k}: {e}"))?;
+        step.shaders.add(&out);
+        note_variant(variants, k, &out);
+    }
+
+    Ok(())
+}
+
+/// Import the campaign cast as shared assets. The donor owns every
+/// resource index. Its scenario, structure and map list entry are unused.
+pub(crate) fn ai_characters<R: Read + Seek>(
+    store: &mut Store,
+    source: &Source,
+    set: &mut MapSet<R>,
+    globals: &[String],
+    particles: Option<&[h1_objects::particles::ParticleShader]>,
+    step: &mut LevelStep,
+) -> Result<(), String> {
+    let mut out = Objects::default();
+    let mut sounds = ItemSounds::new(set).ok();
+    let mut variants = BTreeMap::new();
+    for unit in h3_convert::characters::AI_UNITS {
+        character_unit_step(
+            store, source, set, globals, &mut out, &mut variants, step,
+            unit.role, CharacterUnit::Ai(unit), sounds.as_mut(), particles,
+        );
+    }
+    step.losses.extend(out.losses);
+    store_materials(store, source, set, &out.materials, &mut variants, step)
 }
 
 /// The render method paths of the native shaders among `keys` (group
@@ -1699,7 +1735,7 @@ fn character_step<R: Read + Seek>(
     // map as the items' are.
     let mut sounds = ItemSounds::new(set).ok();
     for (who, p) in [("the Spartan", SPARTAN), ("the Elite", ELITE)] {
-        player_step(store, source, set, halo2, out, variants, step, who, &p, sounds.as_mut(), particles);
+        character_unit_step(store, source, set, halo2, out, variants, step, who, CharacterUnit::Player(&p), sounds.as_mut(), particles);
     }
     globals_step(store, source, set, halo2, particles, sounds.as_mut(), out, variants, step);
 }
@@ -1766,8 +1802,14 @@ fn globals_step<R: Read + Seek>(
     }
 }
 
+#[derive(Clone, Copy)]
+enum CharacterUnit<'a> {
+    Player(&'a h3_convert::characters::Player),
+    Ai(&'a h3_convert::characters::AiUnit),
+}
+
 #[allow(clippy::too_many_arguments)]
-fn player_step<R: Read + Seek>(
+fn character_unit_step<R: Read + Seek>(
     store: &mut Store,
     source: &Source,
     set: &mut MapSet<R>,
@@ -1776,26 +1818,33 @@ fn player_step<R: Read + Seek>(
     variants: &mut BTreeMap<TagKey, String>,
     step: &mut LevelStep,
     who: &str,
-    p: &h3_convert::characters::Player,
+    unit: CharacterUnit<'_>,
     mut sounds: Option<&mut ItemSounds>,
     particles: Option<&[h1_objects::particles::ParticleShader]>,
 ) {
-    use h3_convert::characters::{convert_player_with, spartan_biped};
+    use h3_convert::characters::{convert_ai_with, convert_player_with, spartan_biped};
     let prefix = Game::Halo3.prefix();
-    let bipd = TagKey::new(FourCC(*b"bipd"), format!("{prefix}{}", p.biped));
-    let done = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| match sounds.as_deref_mut() {
-        Some(s) => {
-            let mut store_sound = |set: &mut MapSet<R>, id| s.convert(set, id);
-            convert_player_with(set, prefix, halo2, p, Some(&mut store_sound), particles)
+    let (path, template_path) = match unit {
+        CharacterUnit::Player(p) => (p.biped, p.halo2_template),
+        CharacterUnit::Ai(p) => (p.biped, p.halo2_template),
+    };
+    let bipd = TagKey::new(FourCC(*b"bipd"), format!("{prefix}{path}"));
+    let done = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        let mut store_sound = sounds.as_deref_mut().map(|s| {
+            move |set: &mut MapSet<R>, id| s.convert(set, id)
+        });
+        let sound = store_sound.as_mut().map(|f| f as &mut arsenal::Sounds<'_, R>);
+        match unit {
+            CharacterUnit::Player(p) => convert_player_with(set, prefix, halo2, p, sound, particles),
+            CharacterUnit::Ai(p) => convert_ai_with(set, prefix, halo2, p, sound, particles),
         }
-        None => convert_player_with(set, prefix, halo2, p, None, particles),
     }))
-        .unwrap_or_else(|_| Err(h3_convert::Error::Invalid("the conversion panicked".into())))
-        .map_err(|e| e.to_string());
+    .unwrap_or_else(|_| Err(h3_convert::Error::Invalid("the conversion panicked".into())))
+    .map_err(|e| e.to_string());
     let result = done.and_then(|c| {
-        // The bipd is written over Halo 2's player biped: read it first, so
+        // The bipd is written over the matching Halo 2 biped: read it first, so
         // a store without it puts none of the chain.
-        let player = TagKey::new(FourCC(*b"bipd"), p.halo2_template);
+        let player = TagKey::new(FourCC(*b"bipd"), template_path);
         let template = TagSource::read(store.repo(), &player)
             .map_err(|e| format!("{player}: {e}"))?
             .ok_or_else(|| format!("the store has no {player}, {who}'s biped template: run h2 tags extract"))?;
@@ -1842,13 +1891,14 @@ fn player_step<R: Read + Seek>(
         out.materials.extend(c.object.materials.iter().cloned());
         out.losses.extend(c.object.losses.iter().cloned());
         out.losses.extend(lost.into_iter().map(|l| (bipd.clone(), l)));
-        out.losses.push((
-            bipd.clone(),
-            format!(
-                "written over Halo 2's {}: Halo 3's movement numbers, jump, landing and crouch, slopes, melee damage effects and body materials are in its retail fields and its Halo 3 extension; the character shapes, HUD and starting weapons are Halo 2's player's; every armour permutation is in the model, but nothing picks one per player: the default variant draws",
-                p.halo2_template
+        out.losses.push((bipd.clone(), match unit {
+            CharacterUnit::Player(_) => format!(
+                "written over Halo 2's {template_path}: character shapes, HUD and starting weapons come from the template. The default armour variant draws."
             ),
-        ));
+            CharacterUnit::Ai(_) => format!(
+                "AI body over {template_path}: the scenario character supplies squad behaviour and rank."
+            ),
+        }));
         Ok(())
     });
     match result {

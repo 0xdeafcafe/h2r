@@ -10,7 +10,7 @@
 //! | Part | What it holds |
 //! |---|---|
 //! | `roles` | role name to the one tag that fills it (`group`, `path`; optionally `precision`, `variant`, `also`), or `none` |
-//! | `characters` | role name to a biped path and the matching `char` path, or `none` |
+//! | `characters` | role name to a biped and optional matching `char`, `keep` for the mission’s cast, or `none` |
 //! | `aliases` | a role this game has no row for, sent to one of its own |
 //! | `player`, `starting`, `keep`, `health`, `hud`, `movement` | the globals' player units and (optionally) their first-person arms, the multiplayer Elite and its arms (its HUD is the role ladder's, [`crate::facets`]), and HUD alarms, the multiplayer item list, what the swap leaves alone, and the health model, HUD and (optionally, Halo 2's when absent) movement model of a build for this sandbox |
 //! | `globals` | (optionally) the globals sheet whose sounds, grenades and falling damage a build copies over the level's globals ([`crate::sandbox_globals`]) |
@@ -128,6 +128,8 @@ struct Doc {
     #[serde(default)]
     characters: IndexMap<String, CharDoc>,
     #[serde(default)]
+    character_units: BTreeMap<String, String>,
+    #[serde(default)]
     aliases: BTreeMap<String, String>,
     #[serde(default)]
     starting: Vec<String>,
@@ -242,6 +244,8 @@ pub enum CharRow {
         /// The matching `char`, where the game has one.
         char: Option<TagKey>,
     },
+    /// Preserve the mission’s unit, rank variants and behaviour.
+    Keep,
     None,
 }
 
@@ -369,6 +373,8 @@ pub struct Sandbox {
     pub player_globals: Option<TagKey>,
     pub roles: IndexMap<String, Row>,
     pub characters: IndexMap<String, CharRow>,
+    /// Additional unit keys used to recognise variants in the source game.
+    pub character_units: BTreeMap<TagKey, String>,
     pub aliases: BTreeMap<String, String>,
     pub starting: Vec<String>,
     pub keep: Vec<String>,
@@ -544,9 +550,10 @@ impl Sandbox {
         for (name, c) in &doc.characters {
             let row = format!("characters.{name}");
             let value = match c {
+                CharDoc::Word(w) if w == "keep" => CharRow::Keep,
                 CharDoc::Word(w) if w == "none" => CharRow::None,
                 CharDoc::Word(w) => {
-                    return Err(row_err(&row, format!("{w:?}: a row is a biped and char, or `none`")));
+                    return Err(row_err(&row, format!("{w:?}: expected a biped with optional char, `keep` or `none`")));
                 }
                 CharDoc::Pair(p) => {
                     let biped = key(file, &format!("{row}.biped"), "bipd", &p.biped)?;
@@ -563,6 +570,18 @@ impl Sandbox {
                 }
             };
             characters.insert(name.clone(), value);
+        }
+        let mut character_units = BTreeMap::new();
+        for (path, role) in &doc.character_units {
+            let row = format!("character_units.{path}");
+            let unit = key(file, &row, "bipd", path)?;
+            under(&row, &unit)?;
+            if !characters.contains_key(role) {
+                return Err(row_err(&row, format!("unknown character role {role:?}")));
+            }
+            if character_units.insert(unit, role.clone()).is_some() {
+                return Err(row_err(&row, "duplicate unit".into()));
+            }
         }
         for (from, to) in &doc.aliases {
             let row = format!("aliases.{from}");
@@ -623,6 +642,7 @@ impl Sandbox {
             player_globals,
             roles,
             characters,
+            character_units,
             aliases: doc.aliases,
             starting: doc.starting,
             keep: doc.keep,
@@ -921,6 +941,9 @@ pub fn resolve(set: Vec<Sandbox>, store: &dyn Store) -> Result<Resolved, Error> 
                 }
             }
         }
+        for (key, role) in &s.character_units {
+            out.chars.entry(key.clone()).or_insert((n, role.clone()));
+        }
         out.sandboxes.push(s);
     }
     Ok(out)
@@ -971,6 +994,7 @@ impl Resolved {
         let bipeds = part("bipeds", &mix.bipeds)?;
         let gameplay = part("gameplay", &mix.gameplay)?;
         part("campaign", &mix.campaign)?;
+        let cast = part("characters", &mix.characters)?;
         if mix.single().is_some() {
             return Ok(hud.clone());
         }
@@ -987,11 +1011,12 @@ impl Resolved {
                 }
             }
         }
-        let characters = bipeds.characters.clone();
+        let characters = cast.characters.clone();
         let mut aliases = BTreeMap::new();
-        for s in [weapons, vehicles, bipeds] {
+        for s in [weapons, vehicles, bipeds, cast] {
             for (from, to) in &s.aliases {
-                if std::ptr::eq(by_axis(axis_of(from)), s) {
+                let source = if s.characters.contains_key(to) { cast } else { by_axis(axis_of(from)) };
+                if std::ptr::eq(source, s) {
                     aliases.insert(from.clone(), to.clone());
                 }
             }
@@ -1040,6 +1065,7 @@ impl Resolved {
             },
             roles,
             characters,
+            character_units: cast.character_units.clone(),
             aliases,
             starting,
             keep,
@@ -1180,7 +1206,9 @@ impl Resolved {
         let Some((n, role)) = self.chars.get(key) else {
             return Ok(CharSwap::Itself);
         };
-        if self.sandboxes[*n].id == target.id {
+        let source = &self.sandboxes[*n];
+        let cast = target.axes.as_ref().map_or(target.id.as_str(), |m| m.characters.as_str());
+        if source.id == cast {
             return Ok(CharSwap::Itself);
         }
         if target.char_row(role) == self.sandboxes[*n].characters.get(role) {
@@ -1191,6 +1219,7 @@ impl Resolved {
                 biped: biped.clone(),
                 char: char.clone(),
             }),
+            Some(CharRow::Keep) => Ok(CharSwap::Itself),
             Some(CharRow::None) => Ok(CharSwap::Drop),
             None => Err(Error::NoRow {
                 role: role.clone(),

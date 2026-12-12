@@ -75,7 +75,7 @@ pub use vfs::level_map::NATIVE;
 
 /// The version of this build's own steps (the swaps, the per-build parts):
 /// part of every built image's id.
-pub const SANDBOX_BUILD_VERSION: u32 = 12;
+pub const SANDBOX_BUILD_VERSION: u32 = 13;
 /// Extension of an image's entry.
 pub const ENTRY_EXT: &str = "entry";
 
@@ -356,17 +356,13 @@ pub fn target_of(req_sandbox: &str, level: &LevelRef, set: &Resolved) -> Result<
             bipeds: part(&mix.bipeds)?,
             gameplay: part(&mix.gameplay)?,
             campaign: part(&mix.campaign)?,
+            characters: part(&mix.characters)?,
         };
-        // A campaign level takes the campaign's sandbox on every axis but
-        // gameplay; a multiplayer level ignores `campaign` (its id carries
-        // the hud's, so the mixes that differ only there are one image).
+        // Discard the other mode's choices before resolving the image key.
         let mix = if level.cache_type == CacheType::Campaign {
             mix.for_campaign()
         } else {
-            Mix {
-                campaign: mix.hud.clone(),
-                ..mix
-            }
+            mix.for_multiplayer()
         };
         return set
             .compose(&mix)
@@ -946,6 +942,7 @@ fn retail_native(store: &Path, set: &Resolved, level: &str, sandbox: &str) -> Re
             bipeds: one(&mix.bipeds),
             gameplay: one(&mix.gameplay),
             campaign: one(&mix.campaign),
+            characters: one(&mix.characters),
         };
         match mix.single() {
             Some(id) => id.to_owned(),

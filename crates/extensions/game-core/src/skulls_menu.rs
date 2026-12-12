@@ -601,7 +601,7 @@ pub struct SkullsScreen {
     store: Arc<Store>,
     open: Mutex<Option<(String, Mode)>>,
     /// The campaign page's options above the skulls: Halo 1's for a Halo 1
-    /// level (`h1_options::CAMPAIGN`), none for Halo 2's.
+    /// level (`h1_options::CAMPAIGN`).
     options: Mutex<&'static [&'static OptionRow]>,
     /// What this instance lists, whoever opens it.
     fixed: Mode,

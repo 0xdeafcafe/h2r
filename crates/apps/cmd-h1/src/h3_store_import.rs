@@ -67,7 +67,7 @@ use crate::h3_store_losses::{self, Loss};
 
 /// Raised when this import's output changes for the same source. Part of
 /// every inputs hash and of the converter version the store records.
-pub const CONVERTER: u32 = 141;
+pub const CONVERTER: u32 = 142;
 
 /// The maps imported when none is asked for: every `maps/*.map` of the disc
 /// whose header says multiplayer (`h3_map::disc::multiplayer_maps`; the
@@ -758,6 +758,20 @@ fn import_map(r: &Request, shared: &Shared, store: &mut Store, glyphs: &mut Weap
     };
     let t = Instant::now();
     report.level = h3_store_level::level(store, &source, &mut set, &inputs, &mut variants);
+    // Guardian is the single import anchor for the campaign character assets.
+    // Resolve all donor bitmap, material and graph indices against the donor.
+    if source.stem == "guardian" && report.level.entered {
+        use h3_convert::characters::AI_MAP;
+        let mut donor = disc::open_set_with_donors(open_image, AI_MAP)
+            .with_context(|| format!("opening {AI_MAP} for campaign characters"))?;
+        let origin = Source { level: LevelKind::Campaign, ..source_of(AI_MAP) };
+        let materials = h3_convert::materials::read_globals(&mut donor.main)
+            .map_err(|e| anyhow!("{AI_MAP}: global materials: {e}"))?;
+        let names = h3_convert::materials::globals(globals, &materials);
+        bitmaps(store, &origin, &mut donor, &mut report, &mut run.memo)?;
+        h3_store_level::ai_characters(store, &origin, &mut donor, &names, particle_shaders, &mut report.level)
+            .map_err(|e| anyhow!("{AI_MAP}: campaign characters: {e}"))?;
+    }
     run.timings.add("level (objects, shaders, scenario)", t.elapsed());
     if report.level.entered
         && let Some(jpeg) = &menu.preview
