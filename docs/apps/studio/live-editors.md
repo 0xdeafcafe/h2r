@@ -86,6 +86,12 @@ in Pending, as now.
 
 ### Own and attached
 
+The tag header distinguishes **Draft**, **View only**, **Live edits**,
+pending work, blocks and reloads. Jobs shows the delivery details.
+A local picture can update before the game receives an edit. The model
+preview reads section changes from the open document. **Loop draft**
+refreshes audio after package edits made in Studio.
+
 The own game is a game Studio started (`Play::own_game`: the paired
 endpoint is the child's). Every other paired game is attached. Each
 change makes one Preview re-read and, with a game paired, one game

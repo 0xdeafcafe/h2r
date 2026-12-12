@@ -1,0 +1,406 @@
+//! The Play setup button beside the editor's Play and Playtest: the open
+//! map's sandbox and, on a multiplayer map, its starting loadout
+//! (`crate::play::setup`). The popup stages its picks; only Apply hands
+//! them over, which restarts the editor game.
+//!
+//! A caller that draws it twice in one window wraps each in `Ui::push_id`.
+
+use std::cell::RefCell;
+
+use dear_imgui_rs::{StyleVar, Ui};
+
+use super::controls;
+use crate::app::App;
+use crate::play::setup::{self, Sandbox, Setup, loadout};
+use crate::theme;
+
+/// The loadout's fields: what `loadout::choices` calls each, and its label.
+const FIELDS: [(&str, &str); 3] = [
+    ("primary", "Primary"),
+    ("secondary", "Secondary"),
+    ("grenades", "Grenades"),
+];
+/// What an unset loadout field is called.
+const MODE_DEFAULT: &str = "Game mode default";
+/// A list longer than this has a search box.
+const SEARCH_OVER: usize = 8;
+/// The most choices listed at once; search narrows to the rest.
+const ROWS: usize = 10;
+/// The popup's width, less on a narrower screen.
+const WIDTH: f32 = 320.0;
+/// Where the loadout's buttons start, past their labels.
+const LABEL_W: f32 = 84.0;
+
+/// Stable id and display name of each choice, per field of [`FIELDS`].
+type Choices = [Vec<(String, String)>; 3];
+
+/// What the open popup holds. Read once as it opens.
+struct Draft {
+    /// The button it opened from, so two callers do not share picks.
+    owner: dear_imgui_rs::Id,
+    /// The map it was read for; never applied to another.
+    map: String,
+    saved: Setup,
+    staged: Setup,
+    multiplayer: bool,
+    /// The loadout field whose list is shown, instead of the form.
+    picking: Option<usize>,
+    query: String,
+    error: Option<String>,
+}
+
+thread_local! {
+    static DRAFT: RefCell<Option<Draft>> = const { RefCell::new(None) };
+    /// The loadout's choices, read as the popup opens (and once for a
+    /// tooltip shown before that), never each frame.
+    static CHOICES: RefCell<Option<Choices>> = const { RefCell::new(None) };
+}
+
+fn read_choices() -> Choices {
+    FIELDS.map(|(field, _)| {
+        loadout::choices(field)
+            .into_iter()
+            .filter(|(id, _)| !id.is_empty())
+            .collect()
+    })
+}
+
+fn value(setup: &Setup, field: usize) -> &Option<String> {
+    match field {
+        0 => &setup.loadout.primary,
+        1 => &setup.loadout.secondary,
+        _ => &setup.loadout.grenades,
+    }
+}
+
+fn set_value(setup: &mut Setup, field: usize, id: Option<String>) {
+    let slot = match field {
+        0 => &mut setup.loadout.primary,
+        1 => &mut setup.loadout.secondary,
+        _ => &mut setup.loadout.grenades,
+    };
+    *slot = id;
+}
+
+/// A pick's display name; an id no choice has shows as itself.
+fn name<'a>(choices: &'a [(String, String)], id: Option<&'a str>) -> &'a str {
+    match id {
+        None => MODE_DEFAULT,
+        Some(id) => choices.iter().find(|c| c.0 == id).map_or(id, |c| c.1.as_str()),
+    }
+}
+
+/// The button's words.
+fn summary(setup: &Setup) -> String {
+    let custom = if setup.loadout == loadout::Loadout::default() {
+        ""
+    } else {
+        " + loadout"
+    };
+    format!("Setup: {}{custom}", setup.sandbox.label())
+}
+
+/// Every choice in effect, one a line.
+fn describe(setup: &Setup, choices: &Choices) -> String {
+    let mut out = format!("Sandbox: {}", setup.sandbox.label());
+    if setup.loadout != loadout::Loadout::default() {
+        for (i, (_, label)) in FIELDS.iter().enumerate() {
+            out.push_str(&format!("\n{label}: {}", name(&choices[i], value(setup, i).as_deref())));
+        }
+    }
+    out
+}
+
+/// The choices whose name holds every word of `query`.
+fn matching<'a>(choices: &'a [(String, String)], query: &str) -> Vec<&'a (String, String)> {
+    let words: Vec<String> = query.split_whitespace().map(str::to_lowercase).collect();
+    choices
+        .iter()
+        .filter(|(_, label)| {
+            let label = label.to_lowercase();
+            words.iter().all(|w| label.contains(w.as_str()))
+        })
+        .collect()
+}
+
+/// Whether a draft read for `map` still belongs to the open map.
+fn same_map(map: &str, open: Option<&str>) -> bool {
+    open == Some(map)
+}
+
+/// The Play setup button and its popup.
+pub(super) fn button(ui: &Ui, app: &mut App) {
+    let Some(map) = app.session.map_name().map(str::to_owned) else {
+        controls::action_off(ui, "Setup", "play-setup", Some("Open a map first"));
+        return;
+    };
+    let owner = ui.get_id("play-setup");
+    const LIST: &str = "##play-setup-list";
+    if app.dialogs.take_want_if("play-setup", true) {
+        ui.open_popup(LIST);
+    }
+    let current = setup::current(app);
+    // The menu adds its chevron and padding to the words.
+    let room = (ui.content_region_avail()[0] - 32.0).clamp(48.0, 220.0);
+    let text = if ui.content_region_avail()[0] < 500.0 {
+        "Setup".to_owned()
+    } else {
+        controls::fit_text(ui, &summary(&current), room)
+    };
+    let screen = ui.io().display_size();
+    let width = WIDTH.min(screen[0] - 16.0).max(200.0);
+    controls::next_popup_size([width, 0.0], [width, (screen[1] * 0.8).max(200.0)]);
+    let Some(_popup) = controls::menu(ui, &text, "play-setup", "") else {
+        if DRAFT.with(|d| d.borrow().as_ref().is_some_and(|draft| draft.owner == owner)) {
+            DRAFT.with(|d| *d.borrow_mut() = None);
+            app.dialogs.show("play-setup", false);
+            app.dialogs.take_want_if("play-setup", false);
+        }
+        // No popup was begun, so the button is still the last item.
+        if ui.is_item_hovered() {
+            let tip = CHOICES.with(|c| describe(&current, c.borrow_mut().get_or_insert_with(read_choices)));
+            ui.set_item_tooltip(tip);
+        }
+        return;
+    };
+
+    if app.dialogs.take_want_if("play-setup", false) {
+        ui.close_current_popup();
+        app.dialogs.show("play-setup", false);
+        DRAFT.with(|d| *d.borrow_mut() = None);
+        return;
+    }
+    app.dialogs.show("play-setup", true);
+    let _dense = theme::density(ui, theme::Density::Compact);
+    let _align = ui.push_style_var(StyleVar::SelectableTextAlign([0.0, 0.5]));
+    let held = DRAFT.with(|d| d.borrow_mut().take()).filter(|d| d.owner == owner);
+    let mut draft = match held {
+        Some(d) if !ui.is_window_appearing() => {
+            if !same_map(&d.map, Some(&map)) {
+                app.dialogs.show("play-setup", false);
+                ui.close_current_popup();
+                return;
+            }
+            d
+        }
+        _ => {
+            CHOICES.with(|c| *c.borrow_mut() = Some(read_choices()));
+            let multiplayer = setup::multiplayer(app);
+            Draft {
+                owner,
+                map,
+                saved: current.clone(),
+                staged: current,
+                multiplayer,
+                picking: None,
+                query: String::new(),
+                error: None,
+            }
+        }
+    };
+    let keep = CHOICES.with(|c| {
+        let mut c = c.borrow_mut();
+        let choices = c.get_or_insert_with(read_choices);
+        match draft.picking {
+            Some(field) => {
+                pick(ui, &mut draft, field, &choices[field]);
+                true
+            }
+            None => form(ui, app, &mut draft, choices),
+        }
+    });
+    app.dialogs.show("play-setup", keep);
+    if keep {
+        DRAFT.with(|d| *d.borrow_mut() = Some(draft));
+    } else {
+        ui.close_current_popup();
+    }
+}
+
+/// A list row, 22 points high, that leaves the popup open.
+fn row(ui: &Ui, label: &str, selected: bool) -> bool {
+    ui.selectable_config(label)
+        .selected(selected)
+        .close_popups(false)
+        .size([0.0, theme::ROW_H_COMPACT])
+        .build()
+}
+
+/// A button after the last one, or below it where the popup is too narrow.
+fn beside(ui: &Ui, text: &str) {
+    let width = ui.calc_text_size(text)[0] + 2.0 * theme::space().raised_button_pad;
+    let right = ui.cursor_screen_pos()[0] + ui.content_region_avail()[0];
+    if ui.item_rect_max()[0] + ui.clone_style().item_spacing()[0] + width <= right {
+        ui.same_line();
+    }
+}
+
+/// The staged setup. False closes the popup.
+fn form(ui: &Ui, app: &mut App, draft: &mut Draft, choices: &Choices) -> bool {
+    theme::section(ui, "Sandbox");
+    for sandbox in Sandbox::ALL {
+        if row(
+            ui,
+            &format!("{}###sandbox-{}", sandbox.label(), sandbox.label()),
+            draft.staged.sandbox == sandbox,
+        ) {
+            draft.staged.sandbox = sandbox;
+            draft.error = None;
+        }
+    }
+    if draft.multiplayer {
+        theme::section(ui, "Starting loadout");
+        for (i, (field, label)) in FIELDS.iter().enumerate() {
+            ui.align_text_to_frame_padding();
+            ui.text(label);
+            ui.same_line_with_pos(LABEL_W);
+            let room = (ui.content_region_avail()[0] - 36.0).max(40.0);
+            let shown = controls::fit_text(ui, name(&choices[i], value(&draft.staged, i).as_deref()), room);
+            if controls::picker(ui, &shown, &format!("play-setup-{field}")) {
+                draft.picking = Some(i);
+                draft.query.clear();
+            }
+        }
+        controls::note(ui, "Scripted game modes can override the loadout.", Some(theme::FAINT));
+    }
+    ui.separator();
+    if draft.staged.sandbox != Sandbox::Native {
+        ui.text_wrapped(
+            "A different sandbox needs a clean map and its imported tags. That build uses the level spawn and leaves live map edits off.",
+        );
+    }
+    ui.text_wrapped("Apply ends this map’s editor game. Live World starts it again.");
+    if let Some(why) = &draft.error {
+        controls::note(ui, why, Some(theme::FAINT));
+    }
+    let unchanged = (draft.staged == draft.saved).then_some("Nothing changed");
+    let mut keep = true;
+    if controls::primary_action_off(ui, "Apply", "play-setup-apply", unchanged) {
+        if same_map(&draft.map, app.session.map_name()) {
+            match setup::set(app, draft.staged.clone()) {
+                Ok(()) => keep = false,
+                Err(why) => draft.error = Some(why),
+            }
+        } else {
+            keep = false;
+        }
+    }
+    beside(ui, "Cancel");
+    if controls::action(ui, "Cancel", "play-setup-cancel") {
+        keep = false;
+    }
+    beside(ui, "Defaults");
+    if controls::action(ui, "Defaults", "play-setup-defaults") {
+        draft.staged = Setup::default();
+        draft.error = None;
+    }
+    keep
+}
+
+/// One loadout field's list, in place of the form.
+fn pick(ui: &Ui, draft: &mut Draft, field: usize, choices: &[(String, String)]) {
+    let back = controls::ghost(ui, "Back", "play-setup-back");
+    theme::section(ui, FIELDS[field].1);
+    if choices.len() > SEARCH_OVER {
+        ui.set_next_item_width(ui.content_region_avail()[0]);
+        ui.input_text("##play-setup-search", &mut draft.query)
+            .hint("Search")
+            .build();
+    }
+    let current = value(&draft.staged, field).clone();
+    let mut picked: Option<Option<String>> = None;
+    if draft.query.trim().is_empty() && row(ui, &format!("{MODE_DEFAULT}###play-setup-default"), current.is_none()) {
+        picked = Some(None);
+    }
+    let found = matching(choices, &draft.query);
+    if found.is_empty() {
+        controls::readout(ui, "Nothing matches", Some(theme::FAINT));
+    } else {
+        let line = theme::ROW_H_COMPACT + ui.clone_style().item_spacing()[1];
+        let list = format!("##play-choices-{field}");
+        theme::bounded_list(ui, &list, ui.content_region_avail()[0], line, found.len(), ROWS, || {
+            for (id, label) in found {
+                let active = current.as_ref() == Some(id);
+                if row(ui, &format!("{label}###play-setup-choice-{id}"), active) {
+                    picked = Some(Some(id.clone()));
+                }
+                if active && ui.is_window_appearing() {
+                    ui.set_scroll_here_y(0.5);
+                }
+            }
+        });
+    }
+    if let Some(id) = picked {
+        set_value(&mut draft.staged, field, id);
+        draft.error = None;
+        draft.picking = None;
+    } else if back {
+        draft.picking = None;
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn choices() -> Vec<(String, String)> {
+        [("br", "Battle Rifle"), ("smg", "SMG"), ("br-h1", "Halo 1 Rifle")]
+            .map(|(id, label)| (id.to_owned(), label.to_owned()))
+            .to_vec()
+    }
+
+    #[test]
+    fn the_summary_says_when_a_loadout_is_set() {
+        let mut setup = Setup {
+            sandbox: Sandbox::Halo3,
+            ..Setup::default()
+        };
+        assert_eq!(summary(&setup), format!("Setup: {}", Sandbox::Halo3.label()));
+        set_value(&mut setup, 2, Some("frag".to_owned()));
+        assert_eq!(summary(&setup), format!("Setup: {} + loadout", Sandbox::Halo3.label()));
+    }
+
+    #[test]
+    fn the_tooltip_lists_every_choice_of_a_set_loadout() {
+        let all = [choices(), choices(), Vec::new()];
+        let mut setup = Setup::default();
+        assert_eq!(describe(&setup, &all), format!("Sandbox: {}", setup.sandbox.label()));
+        set_value(&mut setup, 0, Some("br".to_owned()));
+        set_value(&mut setup, 2, Some("unknown".to_owned()));
+        let tip = describe(&setup, &all);
+        assert!(
+            tip.ends_with("\nPrimary: Battle Rifle\nSecondary: Game mode default\nGrenades: unknown"),
+            "{tip}"
+        );
+    }
+
+    #[test]
+    fn each_field_is_staged_on_its_own() {
+        let mut setup = Setup::default();
+        for (i, (field, _)) in FIELDS.iter().enumerate() {
+            set_value(&mut setup, i, Some((*field).to_owned()));
+        }
+        assert_eq!(setup.loadout.primary.as_deref(), Some("primary"));
+        assert_eq!(setup.loadout.secondary.as_deref(), Some("secondary"));
+        assert_eq!(setup.loadout.grenades.as_deref(), Some("grenades"));
+        set_value(&mut setup, 1, None);
+        assert_eq!(value(&setup, 1), &None);
+        assert_eq!(value(&setup, 0).as_deref(), Some("primary"));
+    }
+
+    #[test]
+    fn search_takes_every_word_in_any_case() {
+        let all = choices();
+        let ids = |query| matching(&all, query).iter().map(|c| c.0.as_str()).collect::<Vec<_>>();
+        assert_eq!(ids(""), ["br", "smg", "br-h1"]);
+        assert_eq!(ids("RIFLE halo"), ["br-h1"]);
+        assert!(ids("sniper").is_empty());
+    }
+
+    #[test]
+    fn a_draft_is_not_applied_to_another_map() {
+        assert!(same_map("lockout", Some("lockout")));
+        assert!(!same_map("lockout", Some("midship")));
+        assert!(!same_map("lockout", None));
+    }
+}

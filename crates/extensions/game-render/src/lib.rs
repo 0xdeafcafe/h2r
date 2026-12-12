@@ -14,6 +14,7 @@ pub mod render_glue;
 // them (docs/extensions/agent/agent-api-render.md); core's presents and tick
 // marks reach them through `game_core::capture_hooks`.
 pub mod render_agent;
+pub mod render_cluster;
 pub mod render_gpu_profile;
 // render.spawn_view, render.view, render.view.current and render.flycam: the
 // private camera and the free camera (docs/extensions/agent/agent-api-render.md).
@@ -111,6 +112,10 @@ pub mod native_water_authored;
 #[cfg(feature = "gpu")]
 pub mod native_world_glue;
 #[cfg(feature = "gpu")]
+pub mod native_cluster_glue;
+#[cfg(feature = "gpu")]
+pub mod render_cluster_glue;
+#[cfg(feature = "gpu")]
 pub mod render_census;
 #[cfg(feature = "gpu")]
 pub(crate) mod relight;
@@ -121,7 +126,6 @@ pub(crate) mod rebake_job;
 #[cfg(feature = "gpu")]
 pub mod auto_rebake;
 #[cfg(feature = "gpu")]
-pub mod dynamic_prep;
 #[cfg(feature = "gpu")]
 pub mod native_world_layers_glue;
 #[cfg(feature = "gpu")]
@@ -134,6 +138,8 @@ pub mod render_object_shaders;
 pub mod render_particles;
 #[cfg(feature = "gpu")]
 pub mod render_sun_tiles;
+#[cfg(feature = "gpu")]
+pub mod render_sun_coverage;
 #[cfg(feature = "gpu")]
 pub mod render_lights;
 #[cfg(feature = "gpu")]

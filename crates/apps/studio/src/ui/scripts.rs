@@ -1,68 +1,143 @@
 //! The Scripts tab of the Map workspace (docs/apps/studio/rich-editors.md,
-//! "Scripts"): the globals and scripts with a search, the builtins and
-//! where their names come from, and in the Inspector the selected
-//! definition's source with every name a link. Each panel is one scrolling
-//! body. "Open in VS Code" and "Open in Zed" write the
-//! scripts as a working copy and open it there (`app::external`); what a
-//! save there changed shows under the buttons. **Edit** puts the shown
-//! definition's source in the embedded editor. **Save script** checks it
-//! and writes the local map's script tables (`app::script_edit`), while
-//! **Apply to test** updates the active test explicitly. **Ask AI** sends the
-//! definition and the request to the Chat, which edits through `script.*`.
+//! "Scripts"). The list panel searches the globals and scripts (name matches
+//! first, then source lines; Up, Down and Enter from the search), and folds
+//! the expression box, the builtins, the recordings and the documentation
+//! listing under them. The source panel shows the selected definition with
+//! every name a link, **Back**, what it refers to and what uses it. **Edit**
+//! starts a draft of it, kept while other definitions are shown: **Save**
+//! checks it and writes the local map's script tables (`app::script_edit`),
+//! **Check** only reports, **Apply to test** updates the active test, and a
+//! problem's row puts the cursor on it. "Open in VS Code" and "Open in Zed"
+//! write the scripts as a working copy and open it there (`app::external`).
+//! **Ask AI** sends the draft and the request to the Chat, which edits
+//! through `script.*`. The search, the drafts and the history are
+//! `app::scripts::nav`; this file draws.
 
 use dear_imgui_rs::{
-    InputTextMultilineFlags, ListClipper, MouseButton, MouseCursor, Ui,
+    InputTextCallback, InputTextMultilineFlags, ItemHoveredFlags, Key, ListClipper, MouseButton,
+    MouseCursor, StyleColor, Ui, WindowFlags,
 };
 use hs::{Item, NameFrom};
 use scenario_edit::layout;
 
-use crate::app::script_edit::{Outcome, Refusal};
+use crate::app::panel_state::Panel;
+use crate::app::script_edit::{Outcome, Refusal, Report};
+use crate::app::external;
+use crate::app::scripts::nav::code::{self, Analysis, Language};
+use crate::app::scripts::nav::{self, Asked, Draft, Filter, Key as DraftKey};
 use crate::app::scripts::{Entry, LinkKind, Loaded, Target};
 use crate::app::{Action, App, Doc, ScriptAction};
-use crate::app::panel_state::Panel;
-use crate::ui::states;
 use crate::theme::{self, Fonts, icon};
+use crate::ui::game_script::{self, Caret};
+use crate::ui::{controls, states};
 
 #[path = "script_ai.rs"]
 mod ai_edit;
 
-/// The tab's own state: the searches.
+/// The tab's own state: the searches and the way back. The drafts are
+/// `app::ScriptsTool`'s.
 #[derive(Default)]
 pub struct ScriptsUi {
     pub filter: String,
+    shown: Filter,
     pub builtins: String,
     /// The recording shown under Recordings (an index into the block).
     pub recording: Option<usize>,
-    /// The definition being edited and its text.
-    pub edit: Option<Edit>,
+    history: nav::History,
+    /// The map the history is of.
+    map: String,
+    /// The definition Ask AI's state is for.
+    ai_for: Option<DraftKey>,
     ai: ai_edit::DraftAi,
     /// The expression box (**Evaluate in game**).
     pub expression: String,
+    /// A source line to mark: a search hit's, and whether to scroll to it.
+    mark: Option<(Item, usize, bool)>,
+    /// The language service and what it said of the source showing.
+    code: Code,
+    insert: InsertPick,
+    /// The row to scroll the list to once it is selected (the keys moved
+    /// there).
+    follow_list: Option<Item>,
 }
 
-/// A definition's source in the text box.
-pub struct Edit {
-    pub item: Item,
-    pub text: String,
-    map_rev: u64,
-    revision: u64,
-    widget_rev: u64,
+/// The language service for the map as it is, and the last source it read.
+#[derive(Default)]
+struct Code {
+    /// The map, compiles, undo steps and scenario revision `language` is of.
+    stamp: (String, u64, (usize, usize), u64),
+    language: Option<Language>,
+    /// The definition, the other definitions' headers, the text and its
+    /// colours and problems.
+    read: Option<(DraftKey, String, String, Analysis)>,
 }
 
-impl Edit {
-    fn new(item: Item, source: &str, map_rev: u64) -> Self {
-        Self { item, text: source.to_owned(), map_rev, revision: 0, widget_rev: 0 }
+impl Code {
+    /// The language, the headers ahead of `key`'s text and what `text`
+    /// reads as; worked out again only when one of them changed.
+    fn read(&mut self, app: &App, l: &Loaded, key: &DraftKey, text: &str) -> (&Language, &str, &Analysis) {
+        let depth = app.scripts.edit.as_ref().map_or((0, 0), |d| d.depth());
+        let stamp = (l.map.clone(), app.scripts.compiles, depth, app.session.world_rev());
+        if self.stamp != stamp || self.language.is_none() {
+            self.stamp = stamp;
+            self.language = Some(Language::new(external::context(l, app.session.scenario())));
+            self.read = None;
+        }
+        let language = self.language.as_ref().expect("built above");
+        if self.read.as_ref().is_none_or(|(k, _, t, _)| k != key || t != text) {
+            let ahead = match self.read.take() {
+                Some((k, ahead, ..)) if k == *key => ahead,
+                _ => language.declarations(l, key),
+            };
+            let analysis = language.source(&ahead, text).analyse();
+            self.read = Some((key.clone(), ahead, text.to_owned(), analysis));
+        }
+        let (_, ahead, _, analysis) = self.read.as_ref().expect("read above");
+        (language, ahead, analysis)
     }
+}
 
-    fn replace(&mut self, text: String) {
-        self.text = text;
-        self.revision += 1;
-        self.widget_rev += 1;
+/// **Insert**'s search and the row picked.
+#[derive(Default)]
+struct InsertPick {
+    query: String,
+    picked: usize,
+    focus: bool,
+}
+
+/// What a compile of `draft` did, when the last one was its own.
+fn outcome_of<'a>(app: &'a App, draft: &Draft) -> Option<&'a Outcome> {
+    let asked = draft.asked?;
+    (app.scripts.compiles == asked.compile)
+        .then_some(app.scripts.compile.as_ref())
+        .flatten()
+}
+
+/// Brings the drafts up to the map's sources, and the history up to the
+/// selection.
+fn sync(app: &App, st: &mut ScriptsUi, l: &Loaded) {
+    if st.map != l.map {
+        st.map.clone_from(&l.map);
+        st.history.clear();
+        st.mark = None;
+    }
+    st.history.note(app.scripts.selected);
+    for (key, draft) in app.scripts.drafts.borrow_mut().iter_mut() {
+        if key.map != l.map {
+            continue;
+        }
+        let Some(e) = l.entries.iter().find(|e| DraftKey::of(&l.map, e) == *key) else {
+            continue;
+        };
+        let saved = app.script_draft_saved(draft);
+        if saved || e.source.source != draft.base {
+            draft.follow(&e.source.source, saved);
+        }
     }
 }
 
-/// The left tab: counts, the search, the definitions, the builtins and
-/// the documentation listing.
+/// The list panel: the search, the definitions, and the tools folded
+/// under them.
 pub fn list(
     ui: &Ui,
     app: &App,
@@ -82,69 +157,163 @@ pub fn list(
             if theme::fold(ui, "Recordings##scripts-recordings", false) {
                 recordings(ui, app, None, st, actions);
             }
+            theme::section(ui, "Script documentation");
             doc_row(ui, app, None, dialogs, actions);
             return;
         }
     };
+    sync(app, st, l);
     ui.text_disabled(format!(
-        "{} globals · {} scripts · {} free nodes of {}",
-        l.tables.globals().len(),
+        "{} scripts · {} globals · {} free nodes",
         l.tables.scripts().len(),
+        l.tables.globals().len(),
         l.free_nodes(),
-        hs::RETAIL_NODES
     ));
-    ui.text_disabled(format!("{} {}", icon::FILE, l.executable));
+    if ui.is_item_hovered() {
+        ui.tooltip_text(format!(
+            "Of {} node slots. Read with {}",
+            hs::RETAIL_NODES,
+            l.executable
+        ));
+    }
     external_row(ui, app, l, actions);
-    eval_row(ui, app, st, actions);
-    ui.set_next_item_width(-1.0);
-    super::interact::find_here(ui, super::interact::Panel::Scripts);
-    ui.input_text("##scripts-filter", &mut st.filter)
-        .hint(format!("{} Search names and source", icon::SEARCH))
-        .build();
-    let selected = app.scripts.selected;
-    let mut section = None;
-    let mut shown = 0;
-    for e in l.matching(&st.filter) {
-        let item = e.source.item;
-        let global = matches!(item, Item::Global(_));
-        if section != Some(global) {
-            theme::section(ui, if global { "Globals" } else { "Scripts" });
-            section = Some(global);
-        }
-        let label = format!(
-            "{}  {}##script-{item:?}",
-            e.source.name,
-            if global {
-                e.type_name.clone()
-            } else {
-                format!("{} · {}", e.kind, e.type_name)
-            }
-        );
-        if ui
-            .selectable_config(label)
-            .selected(selected == Some(item))
-            .build()
-            && selected != Some(item)
-        {
-            actions.push(Action::Script(ScriptAction::Select(item)));
-        }
-        shown += 1;
-    }
-    if shown == 0 {
-        ui.text_disabled(if l.entries.is_empty() {
-            "This scenario has no scripts or globals."
-        } else {
-            "Nothing matches the search."
-        });
-    }
+    definitions(ui, app, st, l, actions);
+    orphaned_drafts(ui, app, l);
     ui.spacing();
+    if theme::fold(ui, "Evaluate in game##scripts-eval-fold", false) {
+        eval_row(ui, app, st, actions);
+    }
     if theme::fold(ui, "Builtins##scripts-builtins", false) {
         builtins(ui, l, st);
     }
     if theme::fold(ui, "Recordings##scripts-recordings", false) {
         recordings(ui, app, Some(l), st, actions);
     }
-    doc_row(ui, app, Some(l), dialogs, actions);
+    if theme::fold(ui, "Script documentation##scripts-doc-fold", false) {
+        doc_row(ui, app, Some(l), dialogs, actions);
+    }
+}
+
+/// Drafts of definitions the map no longer has. No definition shows them,
+/// and project history refuses a switch while they are held.
+fn orphaned_drafts(ui: &Ui, app: &App, l: &Loaded) {
+    let mut drafts = app.scripts.drafts.borrow_mut();
+    let gone: Vec<DraftKey> = drafts
+        .iter()
+        .filter(|(k, d)| {
+            k.map == l.map
+                && d.changed()
+                && !l.entries.iter().any(|e| DraftKey::of(&l.map, e) == **k)
+        })
+        .map(|(k, _)| k.clone())
+        .collect();
+    for key in gone {
+        ui.text_colored(theme::WARN, format!("{} has a draft but left the map", key.name));
+        let id = format!("{}-{}", key.global, key.name);
+        if controls::ghost(ui, "Copy draft", &format!("script-orphan-copy-{id}"))
+            && let Some(d) = drafts.get(&key)
+        {
+            crate::ui::interact::set_system_text(ui, &d.text);
+        }
+        controls::same_line_if_fits(ui, "Discard draft");
+        if controls::ghost(ui, "Discard draft", &format!("script-orphan-discard-{id}")) {
+            drafts.remove(&key);
+        }
+    }
+}
+
+/// The search, the kind switch and a row for every definition found.
+fn definitions(
+    ui: &Ui,
+    app: &App,
+    st: &mut ScriptsUi,
+    l: &Loaded,
+    actions: &mut Vec<Action>,
+) {
+    ui.set_next_item_width(-1.0);
+    super::interact::find_here(ui, super::interact::Panel::Scripts);
+    ui.input_text("##scripts-filter", &mut st.filter)
+        .hint(format!("{} Search names and source", icon::SEARCH))
+        .build();
+    let searching = ui.is_item_active();
+    let entered = ui.is_item_deactivated() && ui.is_key_pressed(Key::Enter);
+    const KINDS: [Filter; 3] = [Filter::All, Filter::Scripts, Filter::Globals];
+    let at = KINDS.iter().position(|k| *k == st.shown).unwrap_or(0);
+    if let Some(i) = controls::segmented(ui, &["All", "Scripts", "Globals"], "scripts-kind", at) {
+        st.shown = KINDS[i];
+    }
+    let hits = nav::search(&l.entries, &st.filter, st.shown);
+    let selected = app.scripts.selected;
+    let moved = if searching && ui.is_key_pressed(Key::DownArrow) {
+        nav::step(&hits, selected, 1)
+    } else if searching && ui.is_key_pressed(Key::UpArrow) {
+        nav::step(&hits, selected, -1)
+    } else if entered {
+        nav::step(&hits, selected, 0)
+    } else {
+        None
+    };
+    if let Some(item) = moved {
+        st.follow_list = Some(item);
+        st.mark = hits
+            .iter()
+            .find(|h| h.item == item)
+            .and_then(|h| h.line.as_ref())
+            .map(|(n, _)| (item, *n, true));
+        actions.push(Action::Script(ScriptAction::Select(item)));
+    }
+    if hits.is_empty() {
+        states::empty(
+            ui,
+            if l.entries.is_empty() {
+                "This scenario has no scripts or globals"
+            } else {
+                "Nothing matches the search"
+            },
+        );
+    }
+    let ordered = st.filter.trim().is_empty();
+    let mut section = None;
+    for h in &hits {
+        let e = &l.entries[h.entry];
+        let global = matches!(h.item, Item::Global(_));
+        // A search orders by how well each matches, across both kinds.
+        if ordered && section != Some(global) {
+            theme::section(ui, if global { "Globals" } else { "Scripts" });
+            section = Some(global);
+        }
+        let unsaved = app
+            .scripts
+            .drafts
+            .borrow()
+            .get(&DraftKey::of(&l.map, e))
+            .is_some_and(Draft::changed);
+        let meta = if global {
+            e.type_name.clone()
+        } else {
+            format!("{} · {}", e.kind, e.type_name)
+        };
+        let dot = if unsaved { "\u{2022} " } else { "" };
+        let label = format!("{dot}{}  {meta}##script-{:?}", e.source.name, h.item);
+        let on = selected == Some(h.item);
+        let clicked = ui.selectable_config(label).selected(on).build();
+        if unsaved && ui.is_item_hovered() {
+            ui.tooltip_text("It has an unsaved draft");
+        }
+        if on && st.follow_list == Some(h.item) {
+            st.follow_list = None;
+            ui.set_scroll_here_y(0.5);
+        }
+        if let Some((n, text)) = &h.line {
+            ui.text_disabled(format!("    {}: {text}", n + 1));
+        }
+        if clicked {
+            st.mark = h.line.as_ref().map(|(n, _)| (h.item, *n, true));
+            if !on {
+                actions.push(Action::Script(ScriptAction::Select(h.item)));
+            }
+        }
+    }
 }
 
 /// The map's recorded animations: each with its length, and for the picked
@@ -325,16 +494,22 @@ fn eval_row(ui: &Ui, app: &App, st: &mut ScriptsUi, actions: &mut Vec<Action>) {
     }
 }
 
-/// "Open in VS Code" and "Open in Zed", and the working copy's state.
+/// "Open in" VS Code or Zed, and the working copy's state.
 fn external_row(ui: &Ui, app: &App, l: &Loaded, actions: &mut Vec<Action>) {
-    if ui.button("Open in VS Code##scripts-code") {
-        actions.push(Action::Script(ScriptAction::OpenInEditor(Some("code"))));
+    if let Some(_list) = controls::menu(
+        ui,
+        "Open in",
+        "scripts-external-menu",
+        "Write every script and global to a working copy and open it in an outside editor",
+    ) {
+        if ui.selectable("VS Code") {
+            actions.push(Action::Script(ScriptAction::OpenInEditor(Some("code"))));
+        }
+        if ui.selectable("Zed") {
+            actions.push(Action::Script(ScriptAction::OpenInEditor(Some("zed"))));
+        }
     }
-    if ui.is_item_hovered() {
-        ui.tooltip_text(
-            "Write every script and global to a working copy and open it in VS Code",
-        );
-    }
+    ui.same_line();
     states::help(
         ui,
         "scripts-external",
@@ -343,13 +518,6 @@ fn external_row(ui: &Ui, app: &App, l: &Loaded, actions: &mut Vec<Action>) {
          h2 rules editors install. Each save there comes back here, and Compile working copy \
          writes what it changed into the map.",
     );
-    ui.same_line();
-    if ui.button("Open in Zed##scripts-zed") {
-        actions.push(Action::Script(ScriptAction::OpenInEditor(Some("zed"))));
-    }
-    if ui.is_item_hovered() {
-        ui.tooltip_text("Write every script and global to a working copy and open it in Zed");
-    }
     let Some(w) = app.scripts.external.as_ref().filter(|w| w.map == l.map) else {
         return;
     };
@@ -362,21 +530,36 @@ fn external_row(ui: &Ui, app: &App, l: &Loaded, actions: &mut Vec<Action>) {
             "The map's scripts changed since the working copy was written; Studio left your edits in it.",
         );
     }
-    let disabled = ui.begin_disabled_with_cond(w.changes.changed.is_empty() && w.changes.added.is_empty());
-    if ui.button("Compile working copy##scripts-compile-working") {
+    let nothing = (w.changes.changed.is_empty() && w.changes.added.is_empty())
+        .then_some("The working copy holds no edits");
+    if controls::action_off(ui, "Compile working copy", "scripts-compile-working", nothing) {
         actions.push(Action::Script(ScriptAction::CompileWorking));
     }
-    disabled.end();
-    if ui.is_item_hovered() {
-        ui.tooltip_text(
-            "Compile what the file changed or added into the map; removed definitions stay",
-        );
-    }
-    ui.same_line();
-    if super::controls::action_off(ui, "Apply to test", "apply-working-script", app.can_apply_script_to_test().err()) {
+    controls::same_line_if_fits(ui, "Apply to test");
+    if controls::action_off(ui, "Apply to test", "apply-working-script", app.can_apply_script_to_test().err()) {
         actions.push(Action::Script(ScriptAction::ApplyWorkingToTest));
     }
-
+    // A compile no draft here asked for is the working copy's (or the
+    // API's).
+    let drafted = app.scripts
+        .drafts
+        .borrow()
+        .values()
+        .any(|d| d.asked.is_some_and(|a| a.compile == app.scripts.compiles));
+    if !drafted {
+        match &app.scripts.compile {
+            None => {}
+            Some(Outcome::Done(r)) => report(ui, r),
+            Some(Outcome::Failed(Refusal::Problems(messages))) => {
+                for m in messages {
+                    ui.text_colored(theme::ERROR, format!("{} {m}", icon::ALERT));
+                }
+            }
+            Some(Outcome::Failed(other)) => {
+                states::failed(ui, "The script was not compiled", other.line());
+            }
+        }
+    }
 }
 
 fn builtins(ui: &Ui, l: &Loaded, st: &mut ScriptsUi) {
@@ -454,7 +637,6 @@ fn builtins(ui: &Ui, l: &Loaded, st: &mut ScriptsUi) {
 /// The script documentation listing: where it is, what it named, and a
 /// file picker.
 fn doc_row(ui: &Ui, app: &App, l: Option<&Loaded>, dialogs: bool, actions: &mut Vec<Action>) {
-    theme::section(ui, "Script documentation");
     ui.text_wrapped(
         "Names for builtins no script calls can come from the editing kit's script \
          documentation (hs_doc). It is read from your copy each time and never stored.",
@@ -511,8 +693,8 @@ fn doc_row(ui: &Ui, app: &App, l: Option<&Loaded>, dialogs: bool, actions: &mut 
     }
 }
 
-/// The Inspector: the selected definition's source, names as links, and
-/// the definitions that use it.
+/// The source panel: the selected definition, as the map has it or as the
+/// draft has it.
 pub fn source(
     ui: &Ui,
     app: &App,
@@ -527,213 +709,630 @@ pub fn source(
             return;
         }
     };
+    sync(app, st, l);
     let Some(e) = app.scripts.selected.and_then(|i| l.entry(i)) else {
         states::panel(ui, app, Panel::Inspector);
         return;
     };
-    let item = e.source.item;
+    let key = DraftKey::of(&l.map, e);
+    if st.ai_for.as_ref() != Some(&key) {
+        st.ai_for = Some(key.clone());
+        st.ai.clear();
+    }
+    header(ui, app, st, fonts, l, e, &key, actions);
+    let drafting = app.scripts.drafts.borrow().contains_key(&key);
+    if drafting {
+        draft_view(ui, app, st, fonts, l, e, &key, actions);
+    } else {
+        if controls::action(ui, "Edit", "script-edit") {
+            app.scripts.drafts.borrow_mut().insert(key.clone(), Draft::new(&e.source.source));
+        }
+        if ui.is_item_hovered() {
+            ui.tooltip_text("Edit this definition's source here; Save checks it before updating the map");
+        }
+        undo_row(ui, app, actions);
+        ui.separator();
+        linked_source(ui, app, st, fonts, l, e, actions);
+        outline(ui, app, l, e, actions);
+    }
+}
+
+/// **Back**, the name, what it is, and where the draft stands.
+fn header(
+    ui: &Ui,
+    app: &App,
+    st: &mut ScriptsUi,
+    fonts: &Fonts,
+    l: &Loaded,
+    e: &Entry,
+    key: &DraftKey,
+    actions: &mut Vec<Action>,
+) {
+    let back = st.history.last().and_then(|i| l.entry(i));
+    if let Some(to) = back {
+        if controls::ghost(ui, "Back", "script-back")
+            && let Some(item) = st.history.back()
+        {
+            actions.push(Action::Script(ScriptAction::Select(item)));
+        }
+        ui.set_item_tooltip(&to.source.name);
+        ui.same_line();
+    }
     {
         let _font = ui.push_font(fonts.bold);
         ui.text(&e.source.name);
     }
+    ui.same_line();
     ui.text_disabled(format!("{} · {} · {} nodes", e.kind, e.type_name, e.nodes));
-    ui.text_disabled(
-        "Decompiled from the map: comments, layout and the file it came from are not kept.",
-    );
-    edit_row(ui, app, st, e, actions);
-    ui.separator();
-    if st.edit.as_ref().is_some_and(|x| x.item == item) {
-        return;
+    let drafts = app.scripts.drafts.borrow();
+    if drafts.get(key).is_some_and(Draft::changed) {
+        ui.text_colored(theme::WARN, format!("Unsaved draft · Save writes it to {}", l.map));
+    } else {
+        ui.text_disabled(format!("As {} has it", l.map));
     }
-    let text = &e.source.source;
-    let scenario = app.session.scenario();
-    let mut links = e.links.iter().enumerate().peekable();
-    let mut at = 0;
-    for line in text.split_inclusive('\n') {
-        let end = at + line.len();
-        let body = if line.ends_with('\n') { end - 1 } else { end };
-        let mut cursor = at;
-        let mut first = true;
-        let plain = |s: &str, first: &mut bool| {
-            if s.is_empty() {
-                return;
-            }
-            if !*first {
-                ui.same_line_with_spacing(0.0, 0.0);
-            }
-            ui.text(s);
-            *first = false;
-        };
-        while let Some(&(k, link)) = links.peek() {
-            if link.start >= body {
-                break;
-            }
-            plain(&text[cursor..link.start], &mut first);
-            if !first {
-                ui.same_line_with_spacing(0.0, 0.0);
-            }
-            let target = l.resolve(link, scenario);
-            let color = if target.is_ok() {
-                theme::ACCENT
-            } else {
-                theme::WARN
-            };
-            ui.text_colored(color, &text[link.start..link.end]);
-            first = false;
-            if ui.is_item_hovered() {
-                ui.set_mouse_cursor(Some(MouseCursor::Hand));
-                ui.set_item_tooltip(match &target {
-                    Ok(t) => describe(l, t),
-                    Err(why) => format!("{} {}: {why}", link.kind.name(), link.name),
-                });
-                if ui.is_mouse_clicked(MouseButton::Left) {
-                    actions.push(Action::Script(ScriptAction::Follow { item, link: k }));
-                }
-            }
-            cursor = link.end;
-            links.next();
-        }
-        plain(&text[cursor..body], &mut first);
-        if first {
-            ui.text("");
-        }
-        at = end;
+    if ui.is_item_hovered() {
+        ui.tooltip_text(
+            "Decompiled from the map: comments, layout and the file it came from are not kept.",
+        );
     }
-    let (kind, name) = match item {
-        Item::Script(_) => (LinkKind::Script, e.source.name.as_str()),
-        Item::Global(_) => (LinkKind::Global, e.source.name.as_str()),
-    };
-    theme::section(ui, "Used by");
-    let users = l.uses(kind, name);
-    if users.is_empty() {
-        states::empty(ui, "No script or global names it");
-    }
-    for (user, user_name, n) in users {
-        let label = format!("{user_name}  ×{n}##script-use-{user:?}");
-        if ui.selectable(label) {
-            actions.push(Action::Script(ScriptAction::Select(user)));
+    // The other drafts with changes, one press away.
+    let others: Vec<(Item, &str)> = drafts
+        .iter()
+        .filter(|(k, d)| *k != key && k.map == l.map && d.changed())
+        .filter_map(|(k, _)| l.entries.iter().find(|x| DraftKey::of(&l.map, x) == *k))
+        .map(|x| (x.source.item, x.source.name.as_str()))
+        .collect();
+    for (i, (item, name)) in others.iter().enumerate() {
+        if i > 0 {
+            controls::same_line_if_fits(ui, name);
         }
+        if controls::ghost(ui, &format!("\u{2022} {name}"), &format!("script-draft-{item:?}")) {
+            actions.push(Action::Script(ScriptAction::Select(*item)));
+        }
+        ui.set_item_tooltip("It also has an unsaved draft");
     }
 }
 
-/// The embedded editor, the explicit test update, and the compile result.
-fn edit_row(
+/// The compiles are the map document's steps while the Scripts surface
+/// shows it (docs/apps/studio/studio-flow.md, "Shared patterns"): Undo and
+/// Redo run on that document, as Cmd+Z does.
+fn undo_row(ui: &Ui, app: &App, actions: &mut Vec<Action>) {
+    let (undo, redo) = app.doc_can(Doc::Map);
+    if !undo && !redo {
+        return;
+    }
+    controls::same_line_if_fits(ui, "Undo compile");
+    let off = (!undo).then_some("No compile to undo");
+    if controls::action_off(ui, "Undo compile", "script-undo", off) {
+        actions.push(Action::UndoDoc(Doc::Map));
+    }
+    controls::same_line_if_fits(ui, "Redo compile");
+    let off = (!redo).then_some("No compile to redo");
+    if controls::action_off(ui, "Redo compile", "script-redo", off) {
+        actions.push(Action::RedoDoc(Doc::Map));
+    }
+}
+
+/// The draft: its buttons, the text, and the problems.
+fn draft_view(
     ui: &Ui,
     app: &App,
     st: &mut ScriptsUi,
-    entry: &Entry,
+    fonts: &Fonts,
+    l: &Loaded,
+    e: &Entry,
+    key: &DraftKey,
     actions: &mut Vec<Action>,
 ) {
-    let item = entry.source.item;
-    let source = &entry.source.source;
-    let map_rev = app.session.world_rev();
-    if st.edit.as_ref().is_some_and(|edit| edit.map_rev != map_rev) {
-        st.edit = None;
+    let mut drafts = app.scripts.drafts.borrow_mut();
+    let Some(d) = drafts.get_mut(key) else {
+        return;
+    };
+    let mut close = false;
+    let mut compile = None;
+    let unchanged = (!d.changed()).then_some("The draft is the map's source");
+    if controls::primary_action_off(ui, "Save script", "script-compile", unchanged) {
+        compile = Some(true);
+    }
+    ui.set_item_tooltip("Check the source and save it into the local map as one undo step");
+    controls::same_line_if_fits(ui, "Check");
+    if controls::action(ui, "Check", "script-check") {
+        compile = Some(false);
+    }
+    ui.set_item_tooltip("Report what saving would change (Cmd+Return)");
+    controls::same_line_if_fits(ui, "Apply to test");
+    let test = app.can_apply_script_to_test().err();
+    if controls::action_off(ui, "Apply to test", "script-test-apply", test) {
+        actions.push(Action::Script(ScriptAction::ApplyToTest { source: d.text.clone() }));
+        d.asked = Some(Asked { compile: app.scripts.compiles + 1, revision: d.revision, apply: true });
+    }
+    if test.is_none() {
+        ui.set_item_tooltip("Save the draft and reload the active test with it");
+    }
+    controls::same_line_if_fits(ui, "Insert");
+    insert_picker(ui, &mut st.insert, &mut st.code, app, l, key, d);
+    controls::same_line_if_fits(ui, "Revert");
+    if controls::action_off(ui, "Revert", "script-revert", unchanged) {
+        d.take_map(&e.source.source);
         st.ai.clear();
     }
-    let editing = st.edit.as_ref().is_some_and(|x| x.item == item);
-    if !editing {
-        if ui.button("Edit##script-edit") {
-            st.ai.clear();
-            st.edit = Some(Edit::new(item, source, map_rev));
+    let leave = if d.changed() { "Discard draft" } else { "Close" };
+    controls::same_line_if_fits(ui, leave);
+    if controls::ghost(ui, leave, "script-edit-close") {
+        close = true;
+    }
+    undo_row(ui, app, actions);
+    if d.conflict {
+        ui.text_colored(theme::WARN, "The map's version changed while you edited.");
+        if controls::action(ui, "Take the map's", "script-take") {
+            d.take_map(&e.source.source);
         }
-        if ui.is_item_hovered() {
-            ui.tooltip_text(
-                "Edit this definition's source here; Save checks it before updating the map",
-            );
+        controls::same_line_if_fits(ui, "Keep mine");
+        if controls::action(ui, "Keep mine", "script-keep") {
+            d.keep(&e.source.source);
         }
-    } else if let Some(x) = &mut st.edit {
-        if ui.input_text_multiline(format!("##script-edit-text-{}", x.widget_rev), &mut x.text, [-1.0, 180.0])
-            .flags(InputTextMultilineFlags::ALLOW_TAB_INPUT)
-            .build()
-        {
-            x.revision += 1;
-        }
-        st.ai.draw(ui, app, entry, x, actions);
-        if ui.button("Save script##script-compile") {
-            actions.push(Action::Script(ScriptAction::Compile {
-                source: x.text.clone(),
-                apply: true,
-            }));
-        }
-        if ui.is_item_hovered() {
-            ui.tooltip_text(
-                "Check the source and save it into the local map as one undo step",
-            );
-        }
-        ui.same_line();
-        if ui.button("Check##script-check") {
-            actions.push(Action::Script(ScriptAction::Compile {
-                source: x.text.clone(),
-                apply: false,
-            }));
-        }
-        ui.same_line();
-        let test = app.can_apply_script_to_test();
-        {
-            let _off = ui.begin_disabled_with_cond(test.is_err());
-            if ui.button("Apply to test##script-test-apply") {
-                actions.push(Action::Script(ScriptAction::ApplyToTest { source: x.text.clone() }));
+    }
+
+    // The text takes the room left over the problems.
+    let rows = match outcome_of(app, d) {
+        Some(Outcome::Failed(Refusal::Problems(m))) => m.len(),
+        _ => st.code.read.as_ref().map_or(0, |r| r.3.problems.len()),
+    };
+    let line = ui.text_line_height_with_spacing();
+    let below = (rows.min(6) as f32 + 3.0) * line;
+    let height = (ui.content_region_avail()[1] - below).max(8.0 * line);
+    let mut check = false;
+    ui.child_window("script-code")
+        .size([0.0, height])
+        .flags(WindowFlags::HORIZONTAL_SCROLLBAR)
+        .build(ui, || {
+            check = editor(ui, fonts, &mut st.code, app, l, key, d);
+        });
+    if check {
+        compile = Some(false);
+    }
+    if let Some(apply) = compile {
+        actions.push(Action::Script(ScriptAction::Compile { source: d.text.clone(), apply }));
+        d.asked = Some(Asked { compile: app.scripts.compiles + 1, revision: d.revision, apply });
+    }
+    st.ai.draw(ui, app, e, d, actions);
+    problems(ui, app, &mut st.code, l, key, d);
+    if close {
+        drafts.remove(key);
+        st.ai.clear();
+    }
+}
+
+/// The draft's text: coloured, numbered and underlined, with completion at
+/// the caret (as you type, or Ctrl+Space), hover and the signature of the
+/// call being typed. Returns whether Cmd+Return asked for a check.
+fn editor(
+    ui: &Ui,
+    fonts: &Fonts,
+    code: &mut Code,
+    app: &App,
+    l: &Loaded,
+    key: &DraftKey,
+    d: &mut Draft,
+) -> bool {
+    let code_font = ui.push_font(fonts.code);
+    let lh = ui.text_line_height();
+    let pad = ui.clone_style().frame_padding();
+    let lines = d.text.split('\n').count().max(1);
+    let widest = d.text.split('\n').map(|x| ui.calc_text_size(x)[0]).fold(0.0f32, f32::max);
+    let gutter = game_script::gutter_width(ui, lines, pad[0]);
+    let width = game_script::code_width(ui, gutter, widest, pad[0]);
+    // One line more than the text, so the widget never scrolls itself: the
+    // pane scrolls, and the colouring stays where the glyphs are.
+    let height = ((lines + 1) as f32 * lh + 2.0 * pad[1]).max(ui.content_region_avail()[1] - 1.0);
+
+    let io = ui.io();
+    let cmd = io.key_ctrl() || io.key_super();
+    let was_typing = d.caret.typing;
+    let escape = was_typing && ui.is_key_pressed(Key::Escape);
+    let keep = escape.then(|| d.text.clone());
+    let menu_was_open = d.caret.menu.is_some();
+    let mut swallow = None;
+    let mut hold = None;
+    if was_typing {
+        if io.key_ctrl() && ui.is_key_pressed(Key::Space) {
+            swallow = Some(' ');
+            if menu_was_open {
+                d.caret.menu = None;
+            } else {
+                let (language, ahead, _) = code.read(app, l, key, &d.text);
+                d.caret.menu = language.source(ahead, &d.text).open(d.caret.at, true);
             }
         }
-        if ui.is_item_hovered_with_flags(dear_imgui_rs::ItemHoveredFlags::ALLOW_WHEN_DISABLED) {
-            ui.tooltip_text(test.err().unwrap_or("Check the draft and reload the active test with it"));
-        }
-        ui.same_line();
-        if ui.button("Revert##script-revert") {
-            x.replace(source.to_owned());
-            st.ai.clear();
-        }
-        ui.same_line();
-        if ui.button("Close##script-edit-close") {
-            st.edit = None;
-            st.ai.clear();
+        if let Some(menu) = &mut d.caret.menu {
+            if ui.is_key_pressed(Key::UpArrow) {
+                menu.step(-1);
+                hold = Some(d.caret.at);
+            }
+            if ui.is_key_pressed(Key::DownArrow) {
+                menu.step(1);
+                hold = Some(d.caret.at);
+            }
         }
     }
-    // The compiles are the map document's steps while the Scripts surface
-    // shows it (docs/apps/studio/studio-flow.md, "Shared patterns"): Undo and
-    // Redo run on that document, as Cmd+Z does.
-    let (undo, redo) = app.doc_can(Doc::Map);
-    if undo || redo {
-        ui.same_line();
-        let off = ui.begin_disabled_with_cond(!undo);
-        if ui.button("Undo compile##script-undo") {
-            actions.push(Action::UndoDoc(Doc::Map));
-        }
-        off.end();
-        ui.same_line();
-        let off = ui.begin_disabled_with_cond(!redo);
-        if ui.button("Redo compile##script-redo") {
-            actions.push(Action::RedoDoc(Doc::Map));
-        }
-        off.end();
+    let accept = was_typing
+        .then(|| d.caret.menu.as_ref().and_then(|m| m.choices.get(m.selected)).map(|c| c.edit.clone()))
+        .flatten();
+
+    // A change from outside the widget (an insertion, a completion clicked,
+    // a problem) gives it the keyboard and is brought into view.
+    let pending = d.caret.edit.is_some();
+    let reveal = std::mem::take(&mut d.caret.reveal) || pending;
+    if pending && !was_typing {
+        ui.set_keyboard_focus_here();
     }
-    match &app.scripts.compile {
-        None => {}
-        Some(Outcome::Done(r)) => {
-            let names: Vec<&str> = r.definitions.iter().map(|(n, _)| n.as_str()).collect();
-            ui.text_colored(
-                theme::DIM,
-                format!(
-                    "{} {}: {} nodes ({} reused, {} added), {} new string bytes, {} free nodes{}",
-                    if r.applied { "Compiled" } else { "Checked" },
-                    names.join(", "),
-                    r.nodes,
-                    r.reused,
-                    r.grown,
-                    r.new_strings,
-                    r.free_nodes,
-                    if r.grows { "; a table grows" } else { "" },
-                ),
-            );
+    let before = (d.text.clone(), d.caret.at);
+    let mut accepted = false;
+    let mut typed = None;
+    let mut want = None;
+    let [x, y] = ui.cursor_pos();
+    {
+        let _text = ui.push_style_color(StyleColor::Text, theme::HIDDEN_TEXT);
+        let _frame = ui.push_style_color(StyleColor::FrameBg, theme::HIDDEN_TEXT);
+        let _frame_hovered = ui.push_style_color(StyleColor::FrameBgHovered, theme::HIDDEN_TEXT);
+        let _frame_active = ui.push_style_color(StyleColor::FrameBgActive, theme::HIDDEN_TEXT);
+        let _caret = ui.push_style_color(StyleColor::InputTextCursor, theme::TEXT);
+        let caret = Caret {
+            want: &mut want,
+            edit: &mut d.caret.edit,
+            cursor: &mut d.caret.at,
+            accept,
+            accepted: &mut accepted,
+            hold,
+            swallow,
+            typed: &mut typed,
+        };
+        ui.set_cursor_pos([x + gutter, y]);
+        let id = format!("##script-edit-text-{}-{}-{}", key.global, key.name, d.widget);
+        ui.input_text_multiline(id, &mut d.text, [width, height])
+            .flags(InputTextMultilineFlags::ALLOW_TAB_INPUT | InputTextMultilineFlags::NO_HORIZONTAL_SCROLL)
+            .callback(InputTextCallback::ALWAYS | InputTextCallback::CHAR_FILTER, caret)
+            .build();
+    }
+    d.caret.typing = ui.is_item_active();
+    // Cmd+Return leaves the widget in the frame it is pressed.
+    let check = (d.caret.typing || ui.is_item_deactivated()) && cmd && ui.is_key_pressed(Key::Enter);
+    let hovered = ui.is_item_hovered();
+    let (min, max) = (ui.item_rect_min(), ui.item_rect_max());
+    let origin = [min[0] + pad[0], min[1] + pad[1]];
+
+    // Escape closes the list, or leaves the text; it never throws the
+    // typing away (Dear ImGui's Escape reverts a text widget).
+    if let Some(kept) = keep {
+        d.text = kept;
+        d.caret.at = d.caret.at.min(d.text.len());
+        if menu_was_open {
+            d.caret.menu = None;
+            // Back into the text, where the cursor was.
+            d.caret.edit = Some(crate::app::rules_edit::Edit::to(d.text.clone(), d.caret.at));
         }
-        Some(Outcome::Failed(Refusal::Problems(messages))) => {
+    }
+    while !d.text.is_char_boundary(d.caret.at.min(d.text.len())) {
+        d.caret.at -= 1;
+    }
+    d.caret.at = d.caret.at.min(d.text.len());
+    let changed = d.text != before.0;
+    if changed {
+        d.revision += 1;
+    }
+
+    let (language, ahead, analysis) = code.read(app, l, key, &d.text);
+    let source = language.source(ahead, &d.text);
+    if accepted {
+        d.caret.menu = None;
+    } else if !escape && (changed || d.caret.at != before.1 || typed.is_some()) {
+        d.caret.menu = source.menu(d.caret.at, typed, d.caret.menu.as_ref());
+    }
+
+    game_script::frame(ui, [min[0] - gutter, min[1]], max);
+    game_script::current_line(ui, &d.text, d.caret.at, [min[0] - gutter, origin[1]], max[0], lh);
+    let marked: Vec<(usize, &str)> = analysis
+        .problems
+        .iter()
+        .map(|p| (p.line as usize - 1, p.severity))
+        .collect();
+    game_script::line_numbers(ui, &d.text, d.caret.at, &marked, [min[0] - gutter, origin[1]], gutter, pad[0], lh);
+    game_script::paint(ui, &d.text, &analysis.spans, origin, lh);
+    let under: Vec<(usize, usize, &str)> =
+        analysis.problems.iter().map(|p| (p.start, p.end, p.severity)).collect();
+    game_script::underline(ui, &d.text, &under, origin, lh);
+    if reveal || (d.caret.typing && d.caret.at != before.1) {
+        game_script::follow_caret(ui, &d.text, d.caret.at, origin, lh, reveal);
+    }
+    let at = game_script::caret_point(ui, &d.text, d.caret.at, origin, lh);
+    let under_mouse = (hovered && !ui.is_mouse_down(MouseButton::Left))
+        .then(|| game_script::byte_under(ui, &d.text, origin, lh, ui.io().mouse_pos()));
+    drop(code_font);
+
+    let mut chosen = None;
+    if let Some(menu) = &d.caret.menu {
+        let rows: Vec<(&str, &str)> =
+            menu.choices.iter().map(|c| (c.label.as_str(), c.detail.as_str())).collect();
+        let doc = menu.choices.get(menu.selected).map_or("", |c| c.doc.as_str());
+        let follow = hold.is_some() || !menu_was_open;
+        chosen = game_script::caret_menu(ui, fonts, "##script-menu", at, None, &rows, menu.selected, follow, doc)
+            .and_then(|i| menu.choices.get(i))
+            .map(|c| c.edit.clone());
+    } else if let Some(byte) = under_mouse {
+        let said: Vec<(String, &str)> = analysis
+            .problems
+            .iter()
+            .filter(|p| p.start <= byte && byte <= p.end)
+            .map(|p| (p.message.clone(), p.severity))
+            .collect();
+        let blocks = source
+            .hover(byte)
+            .map(|h| crate::app::rules_edit::hover_blocks(&h))
+            .unwrap_or_default();
+        if !said.is_empty() || !blocks.is_empty() {
+            ui.tooltip(|| {
+                let width = game_script::popup_width(ui);
+                for (message, severity) in &said {
+                    let _wrap = ui.push_text_wrap_pos(ui.cursor_pos()[0] + width);
+                    ui.text_colored(theme::severity_colour(severity), message);
+                }
+                game_script::doc_blocks(ui, fonts, &blocks, width);
+            });
+        }
+    }
+    if let Some(edit) = chosen {
+        d.apply(edit);
+    }
+    check
+}
+
+/// **Insert**: a search over the scripts, globals, builtins and scenario
+/// names; Enter or a click puts the pick in at the cursor, a call with its
+/// first argument selected.
+fn insert_picker(
+    ui: &Ui,
+    pick: &mut InsertPick,
+    code: &mut Code,
+    app: &App,
+    l: &Loaded,
+    key: &DraftKey,
+    d: &mut Draft,
+) {
+    const POPUP: &str = "##script-insert";
+    if controls::picker(ui, "Insert", "script-insert") {
+        *pick = InsertPick { focus: true, ..InsertPick::default() };
+        ui.open_popup(POPUP);
+    }
+    ui.set_item_tooltip("Search scripts, globals, builtins and names, and put one in at the cursor");
+    let Some(_popup) = ui.begin_popup(POPUP) else {
+        return;
+    };
+    let width = 460.0f32.min(ui.main_viewport().work_size()[0] * 0.8);
+    if std::mem::take(&mut pick.focus) {
+        ui.set_keyboard_focus_here();
+    }
+    ui.set_next_item_width(width);
+    let typed = ui
+        .input_text("##script-insert-search", &mut pick.query)
+        .hint(format!("{} Search what can go here", icon::SEARCH))
+        .build();
+    let (language, ..) = code.read(app, l, key, &d.text);
+    let found = language.insertions(l, &pick.query);
+    if typed {
+        pick.picked = 0;
+    }
+    let mut moved = typed;
+    if ui.is_key_pressed(Key::DownArrow) {
+        pick.picked = (pick.picked + 1).min(found.len().saturating_sub(1));
+        moved = true;
+    }
+    if ui.is_key_pressed(Key::UpArrow) {
+        pick.picked = pick.picked.saturating_sub(1);
+        moved = true;
+    }
+    if found.is_empty() {
+        ui.text_disabled("Nothing matches.");
+        return;
+    }
+    let mut take = ui.is_key_pressed(Key::Enter).then_some(pick.picked);
+    let row = ui.text_line_height_with_spacing();
+    theme::bounded_list(ui, "##script-insert-list", width, row, found.len(), 16, || {
+        let clipper = ListClipper::new(found.len()).begin(ui);
+        for i in clipper.iter() {
+            let item = &found[i];
+            if ui.selectable_config(format!("{}##insert{i}", item.label)).selected(i == pick.picked).build() {
+                take = Some(i);
+            }
+            if moved && i == pick.picked {
+                ui.set_scroll_here_y(0.5);
+            }
+            ui.same_line();
+            ui.text_disabled(&item.detail);
+        }
+    });
+    if let Some(item) = take.and_then(|i| found.get(i)) {
+        d.apply(code::insert(&d.text, d.caret.at, &item.snippet));
+        ui.close_current_popup();
+    }
+}
+
+/// The call being typed, then the problems: the compiler's after a check
+/// of the text as it is, else the language's as you type. A row's click
+/// selects its place.
+fn problems(ui: &Ui, app: &App, code: &mut Code, l: &Loaded, key: &DraftKey, d: &mut Draft) {
+    let (language, ahead, analysis) = code.read(app, l, key, &d.text);
+    if d.caret.typing
+        && let Some(signature) = language.source(ahead, &d.text).signature(d.caret.at)
+    {
+        ui.text_colored(theme::ACCENT, signature);
+    }
+    let current = d.asked.is_some_and(|a| a.revision == d.revision);
+    let mut rows: Vec<(String, &str, usize, usize)> = Vec::new();
+    let mut compiled = false;
+    match outcome_of(app, d) {
+        Some(Outcome::Done(r)) if current => report(ui, r),
+        Some(Outcome::Failed(Refusal::Problems(messages))) if current => {
+            compiled = true;
             for m in messages {
-                ui.text_colored(theme::ERROR, format!("{} {m}", icon::ALERT));
+                let at = nav::offset(&d.text, m.line, m.column);
+                rows.push((m.to_string(), "error", at, at + m.end.saturating_sub(m.start)));
             }
         }
-        Some(Outcome::Failed(other)) => {
+        Some(Outcome::Failed(other)) if current => {
             states::failed(ui, "The script was not compiled", other.line());
+        }
+        _ => {}
+    }
+    if !compiled {
+        rows = analysis
+            .problems
+            .iter()
+            .map(|p| (format!("{}:{}: {}", p.line, p.column, p.message), p.severity, p.start, p.end))
+            .collect();
+    }
+    if rows.is_empty() {
+        return;
+    }
+    theme::section(ui, if compiled { "Problems from the check" } else { "Problems" });
+    let mut go = None;
+    for (i, (text, severity, from, to)) in rows.iter().enumerate() {
+        let glyph = if *severity == "error" { icon::ALERT } else { icon::ALERT_TRIANGLE };
+        let _c = ui.push_style_color(StyleColor::Text, theme::severity_colour(severity));
+        if ui.selectable(format!("{glyph} {text}##script-problem-{i}")) {
+            go = Some((*from, *to));
+        }
+    }
+    if let Some((from, to)) = go {
+        d.select(from, to);
+    }
+}
+
+/// A compile's report, in a line.
+fn report(ui: &Ui, r: &Report) {
+    let names: Vec<&str> = r.definitions.iter().map(|(n, _)| n.as_str()).collect();
+    ui.text_wrapped(format!(
+        "{} {}: {} nodes ({} reused, {} added), {} new string bytes, {} free nodes{}",
+        if r.applied { "Compiled" } else { "Checked" },
+        names.join(", "),
+        r.nodes,
+        r.reused,
+        r.grown,
+        r.new_strings,
+        r.free_nodes,
+        if r.grows { "; a table grows" } else { "" },
+    ));
+}
+
+/// The map's source, a numbered and coloured line at a time, every name a
+/// link, in a pane that scrolls both ways.
+fn linked_source(
+    ui: &Ui,
+    app: &App,
+    st: &mut ScriptsUi,
+    fonts: &Fonts,
+    l: &Loaded,
+    e: &Entry,
+    actions: &mut Vec<Action>,
+) {
+    let item = e.source.item;
+    let text = &e.source.source;
+    let key = DraftKey::of(&l.map, e);
+    let (_, _, analysis) = st.code.read(app, l, &key, text);
+    let count = text.lines().count();
+    let rows = (count as f32 + 1.0) * ui.text_line_height_with_spacing();
+    let height = rows.min((ui.content_region_avail()[1] * 0.65).max(8.0 * ui.text_line_height_with_spacing()));
+    let mark = &mut st.mark;
+    ui.child_window("script-source")
+        .size([0.0, height])
+        .flags(WindowFlags::HORIZONTAL_SCROLLBAR)
+        .build(ui, || {
+            let _code = ui.push_font(fonts.code);
+            let scenario = app.session.scenario();
+            let digits = count.to_string().len();
+            let links: Vec<(usize, usize)> = e.links.iter().map(|k| (k.start, k.end)).collect();
+            let mut at = 0;
+            for (number, line) in text.split_inclusive('\n').enumerate() {
+                let end = at + line.len();
+                let body = if line.ends_with('\n') { end - 1 } else { end };
+                let marked = mark.is_some_and(|(i, n, _)| i == item && n == number);
+                ui.text_colored(
+                    if marked { theme::ACCENT } else { theme::FAINT },
+                    format!("{:>digits$}  ", number + 1),
+                );
+                if marked && mark.is_some_and(|m| m.2) {
+                    ui.set_scroll_here_y(0.3);
+                    *mark = Some((item, number, false));
+                }
+                let spans: Vec<_> = analysis.spans.iter().filter(|s| s.line == number).copied().collect();
+                for run in code::runs((at, body), &links, &spans) {
+                    ui.same_line_with_spacing(0.0, 0.0);
+                    let piece = &text[run.start..run.end];
+                    let Some(k) = run.link else {
+                        match run.colour {
+                            Some(kind) => ui.text_colored(theme::token_colour(kind), piece),
+                            None => ui.text(piece),
+                        }
+                        continue;
+                    };
+                    let link = &e.links[k];
+                    let target = l.resolve(link, scenario);
+                    let color = if target.is_ok() { theme::ACCENT } else { theme::WARN };
+                    ui.text_colored(color, piece);
+                    if ui.is_item_hovered() {
+                        ui.set_mouse_cursor(Some(MouseCursor::Hand));
+                        ui.set_item_tooltip(match &target {
+                            Ok(t) => describe(l, t),
+                            Err(why) => format!("{} {}: {why}", link.kind.name(), link.name),
+                        });
+                        if ui.is_mouse_clicked(MouseButton::Left) {
+                            actions.push(Action::Script(ScriptAction::Follow { item, link: k }));
+                        }
+                    }
+                }
+                at = end;
+            }
+        });
+}
+
+/// What the definition refers to, and the definitions that use it.
+fn outline(ui: &Ui, app: &App, l: &Loaded, e: &Entry, actions: &mut Vec<Action>) {
+    let item = e.source.item;
+    let refs = nav::references(&e.links);
+    if !refs.is_empty()
+        && theme::fold(ui, format!("Refers to ({})##script-refs", refs.len()), true)
+    {
+        let scenario = app.session.scenario();
+        for r in refs {
+            let target = e.links.get(r.link).map(|k| l.resolve(k, scenario));
+            let broken = matches!(target, Some(Err(_)));
+            let label = format!("{}  {} ×{}##script-ref-{}", r.name, r.kind.name(), r.count, r.link);
+            let clicked = {
+                let _c = broken.then(|| ui.push_style_color(dear_imgui_rs::StyleColor::Text, theme::WARN));
+                ui.selectable(label)
+            };
+            if let Some(Err(why)) = &target
+                && ui.is_item_hovered_with_flags(ItemHoveredFlags::ALLOW_WHEN_DISABLED)
+            {
+                ui.set_item_tooltip(why);
+            }
+            if clicked {
+                actions.push(Action::Script(ScriptAction::Follow { item, link: r.link }));
+            }
+        }
+    }
+    let kind = match item {
+        Item::Script(_) => LinkKind::Script,
+        Item::Global(_) => LinkKind::Global,
+    };
+    let users = l.uses(kind, &e.source.name);
+    if theme::fold(ui, format!("Used by ({})##script-users", users.len()), true) {
+        if users.is_empty() {
+            states::empty(ui, "No script or global names it");
+        }
+        for (user, user_name, n) in users {
+            if ui.selectable(format!("{user_name}  ×{n}##script-use-{user:?}")) {
+                actions.push(Action::Script(ScriptAction::Select(user)));
+            }
         }
     }
 }

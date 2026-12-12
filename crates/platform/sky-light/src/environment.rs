@@ -150,11 +150,32 @@ pub struct EnvDoc {
     /// Empty: the layer's own. Kept here until the cloud layer is a tag
     /// (Studio's `app::clouds::CloudStore`).
     pub clouds: BTreeMap<String, f32>,
+    /// The adaptive exposure under Dynamic lighting (`"exposure"`,
+    /// [`crate::exposure::ExposureDoc`]).
+    pub exposure: crate::exposure::ExposureDoc,
+    /// The night's dials set over the preset, by [`crate::night::DIALS`]
+    /// name (`night.floor`, `moon.strength`, `night.sky.up.b` ...): the
+    /// game's `render.param`s of the same names. Empty: the preset, which
+    /// is Halo's night look. Game-neutral: Halo 1, 2 and 3 maps alike.
+    pub night: crate::night::Set,
 }
 
 impl Default for EnvDoc {
     fn default() -> Self {
-        Self { sky: SkyChoice::Original, preset: None, bodies: Vec::new(), kind: CycleKind::Static, hour: None, sun: None, period_minutes: 24.0, start_hour: 6.0, strength: 1.0, clouds: BTreeMap::new() }
+        Self {
+            sky: SkyChoice::Original,
+            preset: None,
+            bodies: Vec::new(),
+            kind: CycleKind::Static,
+            hour: None,
+            sun: None,
+            period_minutes: 24.0,
+            start_hour: 6.0,
+            strength: 1.0,
+            clouds: BTreeMap::new(),
+            exposure: crate::exposure::ExposureDoc::default(),
+            night: BTreeMap::new(),
+        }
     }
 }
 
@@ -173,6 +194,8 @@ impl EnvDoc {
             "start_hour": self.start_hour,
             "strength": self.strength,
             "clouds": self.clouds,
+            "exposure": self.exposure.json(),
+            "night": self.night,
         })
     }
 
@@ -239,7 +262,23 @@ impl EnvDoc {
             }
             Some(_) => return Err("clouds is {field: number}".into()),
         }
+        let exposure = match v.get("exposure") {
+            None | Some(Value::Null) => d.exposure,
+            Some(e) => crate::exposure::ExposureDoc::from_json(e)?,
+        };
+        let mut night = crate::night::Set::new();
+        match v.get("night") {
+            None | Some(Value::Null) => {}
+            Some(Value::Object(m)) => {
+                for (k, x) in m {
+                    night.insert(k.clone(), x.as_f64().ok_or_else(|| format!("night.{k} is a number"))? as f32);
+                }
+            }
+            Some(_) => return Err("night is {dial: number}".into()),
+        }
         let doc = Self {
+            exposure,
+            night,
             sky,
             preset,
             bodies,
@@ -271,6 +310,8 @@ impl EnvDoc {
             return Err("sun's pitch is -90 to 90 degrees and its yaw a number".into());
         }
         crate::sky3d::check(&self.bodies)?;
+        self.exposure.check()?;
+        crate::night::check(&self.night)?;
         if let Some(p) = &self.preset
             && !valid_preset_name(p)
         {
@@ -324,7 +365,7 @@ impl EnvDoc {
             },
             CycleKind::Scripted => Start { scale, ..Start::default() },
         };
-        Start { clouds: self.clouds.clone(), sky: self.sky, preset: self.preset.clone(), bodies: self.bodies.clone(), ..sun }
+        Start { clouds: self.clouds.clone(), night: self.night.clone(), sky: self.sky, preset: self.preset.clone(), bodies: self.bodies.clone(), exposure: self.exposure, ..sun }
     }
 }
 
@@ -340,12 +381,17 @@ pub struct Start {
     pub scale: Option<f32>,
     /// The cloud fields set over the layer's (`clouds.<field>`).
     pub clouds: BTreeMap<String, f32>,
+    /// The night's dials set over the preset ([`EnvDoc::night`]); every
+    /// other dial goes back to the preset at the map load.
+    pub night: crate::night::Set,
     /// The sky the map is seen under.
     pub sky: SkyChoice,
     /// The sky preset picked ([`EnvDoc::preset`]).
     pub preset: Option<String>,
     /// The 3D sky's bodies ([`EnvDoc::bodies`]).
     pub bodies: Vec<crate::sky3d::Body>,
+    /// The adaptive exposure's settings ([`EnvDoc::exposure`]).
+    pub exposure: crate::exposure::ExposureDoc,
 }
 
 /// The saved doc of `map` under `data_root`: `Ok(None)` when none is saved.
@@ -385,6 +431,14 @@ mod tests {
         assert!(EnvDoc::from_json(&json!({"bodies": [{"kind": "comet"}]})).is_err());
         assert_eq!(EnvDoc::from_json(&json!({"sky": "original"})).unwrap().sky, SkyChoice::Original, "and switched back");
         assert!(EnvDoc::from_json(&json!({"sky": "flat"})).is_err());
+        let tuned = EnvDoc { exposure: crate::exposure::ExposureDoc { day_max: 0.75, rate: 0.05, ..Default::default() }, ..EnvDoc::default() };
+        assert_eq!(EnvDoc::parse(&tuned.to_text()).unwrap(), tuned, "the exposure is saved with the map's environment");
+        assert_eq!(tuned.start().exposure, tuned.exposure, "and goes to the map's load");
+        assert!(EnvDoc::from_json(&json!({"exposure": {"rate": 9}})).is_err());
+        let dim = EnvDoc { night: crate::night::Set::from([("night.floor".to_owned(), 0.05), ("moon.strength".to_owned(), 0.2)]), ..EnvDoc::default() };
+        assert_eq!(EnvDoc::parse(&dim.to_text()).unwrap(), dim, "a map's night dials are saved with its environment");
+        assert_eq!(dim.start().night, dim.night, "and go to the map's load");
+        assert!(EnvDoc::default().night.is_empty(), "the preset is the default");
         let picked = EnvDoc::from_json(&json!({"sky": {"preset": "delta_halo"}})).unwrap();
         assert_eq!((picked.sky, picked.preset.as_deref()), (SkyChoice::Threed, Some("delta_halo")), "a pick is a 3D sky");
         assert_eq!(EnvDoc::parse(&picked.to_text()).unwrap(), picked, "the pick round trips in the file");
@@ -407,6 +461,9 @@ mod tests {
             json!({"sun": {"yaw": 0}}),
             json!({"clouds": {"coverage": 1.5}}),
             json!({"clouds": {"wind.x": "fast"}}),
+            json!({"night": {"night.floor": 0.9}}),
+            json!({"night": {"night.glow": 0.1}}),
+            json!({"night": {"night.floor": "dim"}}),
         ] {
             assert!(EnvDoc::from_json(&bad).is_err(), "{bad}");
         }

@@ -1,24 +1,26 @@
-//! A list on the form (docs/apps/studio/editor-tags.md, "The form"): one
-//! line that folds, `Parts  2 items  < 1 of 2 >`, where the button is the
-//! element drop-down (a popup of the list's element rows, with a filter
-//! past [`FILTER_AFTER`] elements). The line has one menu, an ellipsis
+//! A list on the form (docs/apps/studio/editor-tags.md, "The form"): a
+//! header line, banded, that folds, `Parts  2 items  < 1 of 2 >`, where
+//! the button is the element drop-down (a popup of the list's element rows,
+//! with a filter past [`FILTER_AFTER`] elements). The line has one menu, an ellipsis
 //! button while it is hovered (Add, Insert, Duplicate, Delete, Paste and
 //! the rest), and, open, the strip of its elements, on the line itself
 //! when they all fit, else under it: a chip each, which a click shows, a
 //! Shift- or Cmd-click picks into a chunk, a right-click opens the menu
 //! of (insert, copy, cut, paste before, after and over, move, delete) and
-//! a drag reorders. The element's fields follow inside a thin outline and
-//! share the page's scroll. An empty list is one quiet line with **Add**
-//! and **Paste**.
+//! a drag reorders. The element's fields follow, indented beside a rail, and
+//! share the page's scroll. Over them, a line naming the element they change
+//! and every element it is inside, then a toolbar that needs no hover:
+//! **Add**, **Insert**, **Duplicate** and **Move to** an index. An empty
+//! list is one quiet line with **Add** and **Paste**.
 //!
 //! Which bars are open and the element each shows is [`form::Shown`];
 //! which commands are on is [`form::buttons`].
 use std::sync::Arc;
 
-use dear_imgui_rs::{ListClipper, StyleColor, TreeNodeToken};
+use dear_imgui_rs::{ListClipper, TreeNodeToken};
 use tags::registry::Layout;
 
-use super::{Cx, DOT, Element, FILTER_AFTER, GAP, Row, command, form, row};
+use super::{Cx, DOT, Element, FILTER_AFTER, GAP, Row, command, form, hierarchy, row};
 use crate::app::interact::{ClipAction, PasteTo, Payload, Source, Target, doc_drop_check};
 use crate::app::{Action, BlockOp, NavAction, TagAction};
 use crate::theme::{self, icon};
@@ -34,23 +36,17 @@ const CHIP_CHARS: usize = 22;
 const CHIP_GAP: f32 = 4.0;
 
 impl<'a> Cx<'a, '_> {
-    /// The bar's framed line: the list's name, folding on a click. Other
+    /// The bar's header line: the list's name, folding on a click. Other
     /// items may be drawn over it.
     fn bar_node(&mut self, r: &Row, open: bool, empty: bool) -> Option<TreeNodeToken<'a>> {
         let ui = self.ui;
-        let _fill = ui.push_style_color(
-            StyleColor::Header,
-            if self.is_selected(r) {
-                theme::ACTIVE_CONTROL
-            } else {
-                theme::FLAT_BUTTON
-            },
-        );
         let mut flags = dear_imgui_rs::TreeNodeFlags::ALLOW_OVERLAP;
         if empty {
             flags |= dear_imgui_rs::TreeNodeFlags::LEAF;
         }
         ui.set_next_item_open(open);
+        // Brighter than the field labels around it.
+        let _ink = theme::tree_label_ink(if empty { theme::DIM } else { theme::TEXT });
         crate::theme::tree_node(ui, &format!("blk{:x}", r.address), &r.label, flags)
     }
 }
@@ -95,6 +91,7 @@ impl Cx<'_, '_> {
         let right = top[0] + ui.content_region_avail()[0];
         let group = ui.begin_group();
         let mut inline_strip = false;
+        hierarchy::header_band(ui, top, right, self.is_selected(r));
         self.dot(r);
         let count = if n == 0 { "empty".to_owned() } else if n == 1 { "1 item".into() } else { format!("{n} items") };
         let count_width = ui.calc_text_size(&count)[0];
@@ -223,16 +220,148 @@ impl Cx<'_, '_> {
             if self.form && n > 1 && !inline_strip {
                 self.element_strip(r, &list, child, shown, 0.0);
             }
+            let title = row::element_title(self.doc, tag, list.address + shown * child.size, child);
+            self.scope.push(hierarchy::step(&r.label, shown, title.as_deref()));
+            self.scope_line(r, shown, n);
+            self.block_toolbar(r, &list, child, shown);
             self.open_element(r, &list, child, shown);
+            self.scope.pop();
         }
         drop(group);
-        // An open list's element sits in a thin outline; a folded or an
-        // empty one is its line alone.
+        // An open list's element is bracketed by a rail; a folded or an
+        // empty list is its line alone.
         if opened {
-            ui.get_window_draw_list()
-                .add_rect(top, [right, ui.item_rect_max()[1]], theme::RULE)
-                .build();
+            let selected = self.st.selected.as_ref().is_some_and(|s| {
+                s.tag == tag && hierarchy::holds_selection(&s.prefix, &self.prefix, &r.field.name, shown)
+            });
+            hierarchy::element_rail(ui, top, ui.item_rect_max()[1], selected);
         }
+    }
+
+    /// The line over an open list's element: which element the fields under
+    /// it change, with every element it is inside.
+    fn scope_line(&mut self, r: &Row, shown: u32, n: u32) {
+        let ui = self.ui;
+        let picked = pick::picked_elements(self.tag, &r.path)
+            .into_iter()
+            .filter(|&k| k < n)
+            .count();
+        let words = hierarchy::scope_words(&self.scope, picked);
+        ui.text_disabled("Editing");
+        ui.same_line();
+        let room = ui.content_region_avail()[0];
+        ui.text(crate::ui::controls::fit_text(ui, &words, room));
+        if ui.is_item_hovered() {
+            let path = format!("{}{}[{shown}]", self.prefix, r.field.name);
+            let chunk = if picked > 1 {
+                "\nCopy, Cut and Delete act on the picked elements."
+            } else {
+                ""
+            };
+            ui.set_item_tooltip(format!("{words}\n{path}\nThe fields below change this element only.{chunk}"));
+        }
+    }
+
+    /// The open list's commands, on their own line under it: Add, Insert
+    /// and Duplicate at the element shown, and **Move to** the typed
+    /// index (from 0, as the chips are numbered) for that element or the
+    /// picked chunk. Each is one undo step. What does not fit wraps.
+    fn block_toolbar(&mut self, r: &Row, list: &row::List, child: &Arc<Layout>, shown: u32) {
+        let ui = self.ui;
+        let (tag, n) = (self.tag, list.count);
+        let b = form::buttons(self.doc, tag, r.address, child, shown, r.read_only);
+        let picked: Vec<u32> = pick::picked_elements(tag, &r.path)
+            .into_iter()
+            .filter(|&k| k < n)
+            .collect();
+        let many = picked.len() > 1;
+        let chunk = if many { picked } else { vec![shown] };
+        let gap = ui.clone_style().item_spacing()[0];
+        let right = ui.cursor_screen_pos()[0] + ui.content_region_avail()[0];
+        let pad = 2.0 * theme::space().bar_control_pad;
+        // Stay on the line when the next `width` points fit.
+        let flow = |width: f32| {
+            if ui.item_rect_max()[0] + gap + width <= right {
+                ui.same_line();
+            }
+        };
+        let button = |text: &str| ui.calc_text_size(text)[0] + pad;
+
+        if command(ui, "Add##block-add", b.add, "Add a blank element at the end") {
+            self.bar_op(r, child, n, shown, BlockOp::Add);
+        }
+        flow(button("Insert"));
+        let tip = format!("Insert a blank element at index {shown}; it and the later ones move up");
+        if command(ui, "Insert##block-insert", b.insert, &tip) {
+            self.bar_op(r, child, n, shown, BlockOp::Insert(shown));
+        }
+        flow(button("Duplicate"));
+        let why = if many {
+            Some("Duplicate copies one element: copy the picked ones and paste them")
+        } else {
+            b.duplicate
+        };
+        let tip = format!("Copy element {shown} to index {}", shown + 1);
+        if command(ui, "Duplicate##block-duplicate", why, &tip) {
+            self.bar_op(r, child, n, shown, BlockOp::Duplicate(shown));
+        }
+        if n < 2 {
+            return;
+        }
+
+        let moving = chunk.len() as u32;
+        let what = if many {
+            format!("Move {moving} picked to index")
+        } else {
+            format!("Move element {shown} to index")
+        };
+        let range = format!("of 0\u{2013}{}", n - moving);
+        let box_width = ui.calc_text_size("00000")[0] + pad;
+        flow(ui.calc_text_size(&what)[0] + gap + box_width);
+        ui.align_text_to_frame_padding();
+        ui.text_disabled(&what);
+        ui.same_line();
+        let mut draft = self.st.settings.form.move_draft(tag, &r.path);
+        ui.set_next_item_width(box_width);
+        let entered = {
+            let _off = ui.begin_disabled_with_cond(r.read_only.or_else(|| self.doc.refusal(tag)).is_some());
+            ui.input_text("##block-move-to", &mut draft)
+                .enter_returns_true(true)
+                .build()
+        };
+        let to = form::move_index(&draft, n, moving);
+        if ui.is_item_hovered() {
+            ui.set_item_tooltip("The new index, counted from 0; Enter moves");
+        }
+        flow(ui.calc_text_size(&range)[0]);
+        ui.align_text_to_frame_padding();
+        ui.text_disabled(&range);
+        let order = to.as_ref().map(|&to| form::moved_order(n, &chunk, to));
+        let why = r
+            .read_only
+            .or_else(|| self.doc.refusal(tag))
+            .or_else(|| match &order {
+                Err(_) => Some("Type an index in the range shown"),
+                Ok(order) if order.iter().copied().eq(0..n) => Some("Already there"),
+                Ok(_) => None,
+            });
+        flow(button("Move"));
+        let clicked = command(ui, "Move##block-move", why, "Move there, as one undo step");
+        if (clicked || entered)
+            && why.is_none()
+            && let Ok(order) = order
+            && let Some(action) = form::reorder(self.doc, tag, &r.path, list.address, child, &order)
+        {
+            // The element shown stays shown, wherever it went.
+            if let Some(at) = order.iter().position(|&i| i == shown) {
+                self.st.settings.form.set_element(tag, &r.path, at as u32);
+                self.st.settings_changed = true;
+            }
+            pick::clear_elements();
+            self.actions.push(Action::Tag(action));
+            draft.clear();
+        }
+        self.st.settings.form.set_move_draft(tag, &r.path, draft);
     }
 
     /// The element drop-down: a button with the shown element's row text

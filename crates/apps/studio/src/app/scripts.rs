@@ -12,6 +12,9 @@
 //! Code" and "Open in Zed" write the scripts as a working copy
 //! (`app::external`).
 
+pub mod nav;
+
+use std::cell::RefCell;
 use std::path::{Path, PathBuf};
 
 use hs::{Catalog, Expression, GlobalIndex, Item, ItemSource, Literal, Naming, ScriptDoc};
@@ -122,6 +125,9 @@ pub struct ScriptsTool {
     /// The recordings as edited, with their undo stack.
     pub recording_doc: Option<super::recordings::Doc>,
     pub selected: Option<Item>,
+    /// The definitions being edited in the Scripts tab. Held here rather
+    /// than by the tab, so project history sees them while it is hidden.
+    pub(crate) drafts: RefCell<nav::Drafts>,
     /// The script documentation listing to name builtins from.
     pub doc_path: Option<PathBuf>,
     /// The working copy an outside editor has (`app::external`).
@@ -166,6 +172,9 @@ pub enum ScriptAction {
     /// Open the Chat and send its session `message` (the script editor's
     /// Ask AI).
     AskChat { message: String },
+    /// An Agent request's button: Send, Roll back, One undo step, End
+    /// (`app::agent_edit`).
+    Agent(super::agent_edit::AgentAction),
     /// Evaluate an expression in the paired game (`hs.eval`); `ty` names
     /// the result's type where the expression's own is not fixed.
     Eval { expression: String, ty: Option<String> },
@@ -500,8 +509,20 @@ impl super::App {
             return;
         }
         self.scripts.for_rev = Some(rev);
-        self.scripts.selected = None;
+        // The definition shown stays the one shown when the same map is
+        // read again.
+        let shown = self.scripts.selected.take().and_then(|i| match &self.scripts.state {
+            Some(Ok(l)) => l.entry(i).map(|e| nav::Key::of(&l.map, e)),
+            _ => None,
+        });
         self.scripts.state = rev.map(|_| self.read_scripts());
+        if let (Some(k), Some(Ok(l))) = (shown, &self.scripts.state) {
+            self.scripts.selected = l
+                .entries
+                .iter()
+                .find(|e| nav::Key::of(&l.map, e) == k)
+                .map(|e| e.source.item);
+        }
         self.scripts.compile = None;
         self.scripts.edit = match &self.scripts.state {
             Some(Ok(l)) => self.read_script_header().ok().map(|(base, header)| {
@@ -588,6 +609,7 @@ impl super::App {
                 }
             }
             ScriptAction::AskChat { message } => self.ask_chat(message),
+            ScriptAction::Agent(action) => self.agent_action(action),
             ScriptAction::Compile { source, apply } => self.run_script_compile(&source, apply),
             ScriptAction::ApplyToTest { source } => {
                 if let Err(why) = self.can_apply_script_to_test() {
@@ -701,6 +723,35 @@ impl super::App {
                 self.run(Action::Tag(TagAction::Select(id)));
             }
         }
+    }
+}
+
+impl super::App {
+    /// Whether the compile `draft` sent to write the map, as it still
+    /// reads, has written it.
+    pub(crate) fn script_draft_saved(&self, draft: &nav::Draft) -> bool {
+        draft.asked.is_some_and(|a| {
+            a.apply && a.revision == draft.revision && a.compile == self.scripts.compiles
+        }) && matches!(&self.scripts.compile, Some(super::script_edit::Outcome::Done(r)) if r.applied)
+    }
+
+    /// The HaloScript drafts holding text no map has, as titles.
+    pub(crate) fn unsaved_script_drafts(&self) -> Vec<String> {
+        let loaded = self.scripts_loaded().ok();
+        self.scripts
+            .drafts
+            .borrow()
+            .iter()
+            .filter(|(key, draft)| {
+                let now = loaded
+                    .as_ref()
+                    .filter(|l| l.map == key.map)
+                    .and_then(|l| l.entries.iter().find(|e| nav::Key::of(&l.map, e) == **key))
+                    .map(|e| e.source.source.as_str());
+                draft.unsaved(now) && !self.script_draft_saved(draft)
+            })
+            .map(|(key, _)| format!("HaloScript draft {} ({})", key.name, key.map))
+            .collect()
     }
 }
 

@@ -56,10 +56,12 @@ impl GameWindowUi {
 
     fn show(&mut self, ui: &Ui, app: &mut App, gpu: &mut Gpu<'_>) {
         let now = Instant::now();
+        self.picture.retain_feed(app.pairing.picture.as_ref(), gpu);
         let Some(picture) = app.pairing.picture.as_mut() else {
             ui.text_disabled("Start a game to see its picture (F5).");
             return;
         };
+        picture.show(now);
         picture.poll(now);
         let stats = picture.stats(now);
         match &stats.state {

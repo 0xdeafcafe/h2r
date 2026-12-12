@@ -1,25 +1,53 @@
-//! The History window: the authoring repository's status, a text diff of the
-//! path selected, stage and unstage, commit, restore and the commits of one
-//! asset (docs/apps/studio/project-history.md). Every control is a
-//! `history.*` call (`api::history`).
+//! The History window (docs/apps/studio/project-history.md): local branches
+//! and the project's recent commits on the left; the changed paths, the
+//! selected path's working or staged diff, stage and unstage, commit and a
+//! confirmed restore on the right. Unsaved Studio drafts show apart: they
+//! are not files yet. Every control is a `history.*` call
+//! (`api::history`) that passes the status's `state`, so an edit made from
+//! a view gone stale is refused rather than acting on something unseen.
 
 use dear_imgui_rs::{Condition, Ui};
-use serde_json::json;
+use serde_json::{Value, json};
 use studio_proto::method as m;
-use workspace::history::Change;
+use workspace::history::{Branch, Change, Status};
 
+use super::controls;
 use crate::app::{Action, App};
 use crate::theme;
+
+const RESTORE: &str = "Restore from the last commit###history-restore";
+
+/// What the left pane has selected: a fork starts there, a switch goes
+/// there.
+#[derive(Clone, Debug, PartialEq, Eq)]
+enum Pick {
+    Branch(String),
+    Commit(String),
+}
 
 #[derive(Default)]
 pub(super) struct HistoryUi {
     /// Where **Start history** makes its repository.
     folder: String,
     message: String,
+    /// The new branch's name, and whether forking switches to it.
+    fork_name: String,
+    fork_switch: bool,
+    pick: Option<Pick>,
+    /// The paths the restore dialog asks about, and whether it is up.
+    restore: Vec<String>,
+    restore_state: String,
+    restore_up: bool,
 }
 
-fn command(actions: &mut Vec<Action>, method: &'static str, params: serde_json::Value) {
+fn command(actions: &mut Vec<Action>, method: &'static str, params: Value) {
     actions.push(Action::HistoryCommand { method, params });
+}
+
+/// A call that edits: it carries the state the window shows.
+fn edit(actions: &mut Vec<Action>, status: &Status, method: &'static str, mut params: Value) {
+    params["expect"] = json!(status.state);
+    command(actions, method, params);
 }
 
 fn word(c: Change) -> &'static str {
@@ -34,13 +62,66 @@ fn word(c: Change) -> &'static str {
     }
 }
 
+/// The tracked paths a switch to another commit would carry or clash with.
+fn pending(status: &Status) -> usize {
+    status
+        .entries
+        .iter()
+        .filter(|e| e.staged.is_some() || e.unstaged.is_some_and(|c| c != Change::Untracked))
+        .count()
+}
+
+/// Why **Switch** is off for `to`, or `None` when it may go. The API
+/// checks again; this only says it before the click.
+fn switch_block(status: &Status, to: &Branch, drafts: &[String]) -> Option<String> {
+    if to.current {
+        return Some(format!("Already on {}", to.name));
+    }
+    if status.head.as_deref() == Some(to.head.as_str()) {
+        // Same commit: no file moves, pending work stays.
+        return None;
+    }
+    if status
+        .entries
+        .iter()
+        .any(|e| e.staged == Some(Change::Conflicted))
+    {
+        return Some("A path is conflicted: resolve it first".to_owned());
+    }
+    let n = pending(status);
+    if n > 0 {
+        return Some(format!(
+            "{n} changed file{} would be carried or clash: commit or restore {}, or fork a branch here to keep {}",
+            if n == 1 { "" } else { "s" },
+            if n == 1 { "it" } else { "them" },
+            if n == 1 { "it" } else { "them" },
+        ));
+    }
+    if !drafts.is_empty() {
+        return Some(format!(
+            "Unsaved Studio drafts ({}): save or close them first",
+            drafts.join(", ")
+        ));
+    }
+    None
+}
+
+/// Where a fork starts: the commit picked, the branch picked, or HEAD.
+fn fork_from(pick: Option<&Pick>) -> (Option<String>, String) {
+    match pick {
+        Some(Pick::Commit(id)) => (Some(id.clone()), id.chars().take(8).collect()),
+        Some(Pick::Branch(name)) => (Some(name.clone()), name.clone()),
+        None => (None, "HEAD".to_owned()),
+    }
+}
+
 pub(super) fn window(ui: &Ui, app: &App, st: &mut HistoryUi, actions: &mut Vec<Action>) {
     if !app.history.shown {
         return;
     }
     let mut open = true;
     ui.window("History###history")
-        .size([520.0, 640.0], Condition::FirstUseEver)
+        .size([860.0, 640.0], Condition::FirstUseEver)
         .opened(&mut open)
         .build(|| body(ui, app, st, actions));
     if !open {
@@ -52,57 +133,199 @@ fn body(ui: &Ui, app: &App, st: &mut HistoryUi, actions: &mut Vec<Action>) {
     let h = &app.history;
     match &h.result {
         Some(Ok(text)) => ui.text_colored(theme::OK, text),
-        Some(Err(why)) => ui.text_wrapped(why),
+        Some(Err(why)) => ui.text_colored(theme::ERROR, why),
         None => {}
     }
     let (Some(root), Some(status)) = (&h.root, &h.status) else {
-        ui.text_wrapped(
-            "Keep a project's history in Git: a folder of its own (never the data root). Studio writes the ignore rules for built maps and the LFS attributes for art. No account or remote is needed.",
-        );
-        ui.input_text("Folder", &mut st.folder)
-            .hint("/path/to/project")
-            .build();
-        let folder = st.folder.trim().to_owned();
-        let _disabled = ui.begin_disabled_with_cond(folder.is_empty());
-        if ui.button("Start history here") {
-            command(actions, m::HISTORY_START, json!({"root": folder}));
-        }
-        ui.same_line();
-        if ui.button("Open existing") {
-            command(actions, m::HISTORY_OPEN, json!({"root": folder}));
-        }
+        start(ui, st, actions);
         return;
     };
     ui.text(format!(
-        "{}  ·  {}",
+        "{}  {}  ·  {}",
         status.branch.as_deref().unwrap_or("detached HEAD"),
+        status
+            .head
+            .as_deref()
+            .map_or("no commits", |id| id.get(..8).unwrap_or(id)),
         root.display()
     ));
-    if !status.has_commits {
-        ui.text_disabled("No commits yet: stage the files and review the first commit.");
+    let drafts = app.history_drafts();
+    if !drafts.is_empty() {
+        ui.text_colored(
+            theme::WARN,
+            format!(
+                "Unsaved in Studio, not files yet: {}. Save them to see them here.",
+                drafts.join(", ")
+            ),
+        );
     }
-    if ui.button("Refresh") {
+    if controls::ghost(ui, "Refresh", "history-refresh") {
         command(actions, m::HISTORY_STATUS, json!({}));
     }
+    ui.separator();
+    let avail = ui.content_region_avail();
+    let left = (avail[0] * 0.38).clamp(220.0, 360.0);
+    ui.child_window("history-refs")
+        .size([left, 0.0])
+        .build(ui, || refs(ui, app, status, &drafts, st, actions));
     ui.same_line();
-    if ui.button("Stage all") {
-        command(actions, m::HISTORY_STAGE, json!({}));
+    ui.child_window("history-changes")
+        .size([0.0, 0.0])
+        .build(ui, || changes(ui, app, status, st, actions));
+    restore_dialog(ui, status, &drafts, st, actions);
+}
+
+fn start(ui: &Ui, st: &mut HistoryUi, actions: &mut Vec<Action>) {
+    ui.text_wrapped(
+        "Keep a project's history in Git: a folder of its own (never the data root). Studio writes the ignore rules for built maps and the LFS attributes for art. No account or remote is needed.",
+    );
+    ui.input_text("Folder", &mut st.folder)
+        .hint("/path/to/project")
+        .build();
+    let folder = st.folder.trim().to_owned();
+    let _disabled = ui.begin_disabled_with_cond(folder.is_empty());
+    if ui.button("Start history here") {
+        command(actions, m::HISTORY_START, json!({"root": folder}));
     }
     ui.same_line();
-    if ui.button("Unstage all") {
-        command(actions, m::HISTORY_UNSTAGE, json!({}));
+    if ui.button("Open existing") {
+        command(actions, m::HISTORY_OPEN, json!({"root": folder}));
+    }
+}
+
+/// The left pane: branches, recent commits, fork and switch.
+fn refs(
+    ui: &Ui, app: &App, status: &Status, drafts: &[String], st: &mut HistoryUi,
+    actions: &mut Vec<Action>,
+) {
+    let h = &app.history;
+    ui.text_disabled("Branches");
+    for b in &h.branches {
+        let picked = st.pick.as_ref() == Some(&Pick::Branch(b.name.clone()));
+        let mark = if b.current { "*" } else { " " };
+        if ui
+            .selectable_config(format!("{mark} {}  {}##hb-{}", b.name, b.short, b.name))
+            .selected(picked)
+            .build()
+        {
+            st.pick = Some(Pick::Branch(b.name.clone()));
+        }
+        ui.set_item_tooltip(format!("{}  {}", b.subject, b.date.get(..10).unwrap_or(&b.date)));
     }
     ui.separator();
+    ui.text_disabled("Recent commits");
+    if h.recent.is_empty() {
+        ui.text_disabled("None yet: stage the files and make the first commit.");
+    }
+    for c in &h.recent {
+        let picked = st.pick.as_ref() == Some(&Pick::Commit(c.id.clone()));
+        let refs = if c.branches.is_empty() {
+            String::new()
+        } else {
+            format!("  [{}]", c.branches.join(", "))
+        };
+        if ui
+            .selectable_config(format!("{}  {}{refs}##hc-{}", c.short, c.subject, c.id))
+            .selected(picked)
+            .build()
+        {
+            st.pick = Some(Pick::Commit(c.id.clone()));
+        }
+        ui.set_item_tooltip(format!("{}  {}  {}", c.id, c.author, c.date));
+    }
+    ui.separator();
+
+    // Fork: from the pick, or HEAD.
+    let (from, from_label) = fork_from(st.pick.as_ref());
+    ui.set_next_item_width(-1.0);
+    ui.input_text("##history-fork-name", &mut st.fork_name)
+        .hint(format!("New branch from {from_label}"))
+        .build();
+    theme::checkbox(ui, "Switch to it", &mut st.fork_switch);
+    let name = st.fork_name.trim().to_owned();
+    {
+        let _off = ui.begin_disabled_with_cond(name.is_empty() || status.head.is_none());
+        if controls::action(ui, "Fork", "history-fork") {
+            let mut p = json!({"name": name, "switch": st.fork_switch});
+            if let Some(from) = &from {
+                p["from"] = json!(from);
+            }
+            edit(actions, status, m::HISTORY_BRANCH, p);
+            st.fork_name.clear();
+        }
+    }
+    if status.head.is_none() {
+        ui.text_disabled("Commit once before forking a branch.");
+    }
+
+    // Switch: to the branch picked, when it is safe.
+    if let Some(Pick::Branch(name)) = &st.pick
+        && let Some(to) = h.branches.iter().find(|b| &b.name == name)
+    {
+        let why = switch_block(status, to, drafts);
+        ui.same_line();
+        {
+            let _off = ui.begin_disabled_with_cond(why.is_some());
+            if controls::action(ui, &format!("Switch to {}", to.name), "history-switch") {
+                edit(actions, status, m::HISTORY_SWITCH, json!({"name": to.name}));
+            }
+        }
+        if let Some(why) = why {
+            ui.text_wrapped(why);
+        }
+    }
+}
+
+/// The right pane: changed paths, the diff, commit.
+fn changes(ui: &Ui, app: &App, status: &Status, st: &mut HistoryUi, actions: &mut Vec<Action>) {
+    let h = &app.history;
+    let staged = status.entries.iter().filter(|e| e.staged.is_some()).count();
+    let unstaged = status.entries.iter().filter(|e| e.unstaged.is_some()).count();
+    ui.text_disabled(format!("Changes  ·  {staged} staged, {unstaged} not"));
+    ui.same_line();
+    {
+        let _off = ui.begin_disabled_with_cond(unstaged == 0);
+        if controls::ghost(ui, "Stage all", "history-stage-all") {
+            edit(actions, status, m::HISTORY_STAGE, json!({}));
+        }
+    }
+    ui.same_line();
+    {
+        let _off = ui.begin_disabled_with_cond(staged == 0);
+        if controls::ghost(ui, "Unstage all", "history-unstage-all") {
+            edit(actions, status, m::HISTORY_UNSTAGE, json!({}));
+        }
+    }
     if status.entries.is_empty() {
-        ui.text_disabled("Nothing changed since the last commit.");
+        ui.text_disabled("No file changed since the last commit.");
     }
     for e in &status.entries {
-        let staged = e.staged.map_or(" ", word);
-        let unstaged = e.unstaged.map_or(" ", word);
-        let shown = h.diff.as_ref().is_some_and(|d| d.path == e.path);
+        let _id = ui.push_id(e.path.as_str());
+        // Two marks: staged, then working. Each opens its own diff.
+        let shown = |is_staged: bool| {
+            h.diff
+                .as_ref()
+                .is_some_and(|d| d.path == e.path && d.staged == is_staged)
+        };
+        let s = e.staged.map_or("·", word);
+        let w = e.unstaged.map_or("·", word);
+        if ui.small_button(format!("{s}##staged")) && e.staged.is_some() {
+            command(actions, m::HISTORY_DIFF, json!({"path": e.path, "staged": true}));
+        }
+        ui.set_item_tooltip("Staged: the index against the last commit");
+        ui.same_line();
+        if ui.small_button(format!("{w}##working")) && e.unstaged.is_some() {
+            command(actions, m::HISTORY_DIFF, json!({"path": e.path, "staged": false}));
+        }
+        ui.set_item_tooltip("Working: the file against what is staged");
+        ui.same_line();
+        let label = match &e.from {
+            Some(from) => format!("{from} → {}", e.path),
+            None => e.path.clone(),
+        };
         if ui
-            .selectable_config(format!("{staged}{unstaged}  {}##hist-{}", e.path, e.path))
-            .selected(shown)
+            .selectable_config(format!("{label}##path"))
+            .selected(shown(true) || shown(false))
             .build()
         {
             command(
@@ -112,76 +335,212 @@ fn body(ui: &Ui, app: &App, st: &mut HistoryUi, actions: &mut Vec<Action>) {
             );
         }
         if let Some(_menu) = ui.begin_popup_context_item() {
-            if ui.menu_item("Stage") {
-                command(actions, m::HISTORY_STAGE, json!({"paths": [e.path]}));
+            if e.unstaged.is_some() && ui.menu_item("Stage") {
+                edit(actions, status, m::HISTORY_STAGE, json!({"paths": [e.path]}));
             }
-            if ui.menu_item("Unstage") {
-                command(actions, m::HISTORY_UNSTAGE, json!({"paths": [e.path]}));
+            if e.staged.is_some() && ui.menu_item("Unstage") {
+                edit(actions, status, m::HISTORY_UNSTAGE, json!({"paths": [e.path]}));
             }
             if ui.menu_item("History of this asset") {
                 command(actions, m::HISTORY_LOG, json!({"path": e.path}));
             }
-            if ui.menu_item("Restore (discard changes)") {
-                command(actions, m::HISTORY_RESTORE, json!({"paths": [e.path]}));
+            let restorable = !(e.unstaged == Some(Change::Untracked) && e.staged.is_none());
+            if restorable && ui.menu_item("Restore from the last commit...") {
+                st.restore_state = status.state.clone();
+                st.restore = vec![e.path.clone()];
+                st.restore_up = true;
             }
         }
     }
     ui.separator();
-    ui.input_text("Message", &mut st.message)
+    ui.set_next_item_width(-1.0);
+    ui.input_text("##history-message", &mut st.message)
         .hint("What changed")
         .build();
-    let staged = status.entries.iter().any(|e| e.staged.is_some());
-    let _disabled = ui.begin_disabled_with_cond(!staged || st.message.trim().is_empty());
-    if ui.button("Commit staged") {
-        command(
-            actions,
-            m::HISTORY_COMMIT,
-            json!({"message": st.message.trim()}),
-        );
-        st.message.clear();
+    {
+        let _off = ui.begin_disabled_with_cond(staged == 0 || st.message.trim().is_empty());
+        let label = format!("Commit {staged} staged");
+        if controls::action(ui, &label, "history-commit") {
+            edit(
+                actions,
+                status,
+                m::HISTORY_COMMIT,
+                json!({"message": st.message.trim()}),
+            );
+            st.message.clear();
+        }
     }
-    drop(_disabled);
     if let Some(d) = &h.diff {
         ui.separator();
         ui.text(format!(
-            "{}  +{} -{}{}",
+            "{}  +{} -{}  {}",
             d.path,
             d.added,
             d.removed,
-            if d.staged { "  (staged)" } else { "" }
+            if d.staged { "staged" } else { "working" }
         ));
         if d.binary {
             ui.text_disabled(
                 "A binary file: no text diff. Restore or history work on it as a whole.",
             );
+        } else if d.text.is_empty() {
+            ui.text_disabled("No difference on this side.");
         }
-        for line in d.text.lines() {
-            let colour = if line.starts_with('+') && !line.starts_with("+++") {
-                theme::OK
-            } else if line.starts_with('-') && !line.starts_with("---") {
-                theme::ERROR
-            } else if line.starts_with("@@") {
-                theme::ACCENT
-            } else {
-                theme::DIM
-            };
-            ui.text_colored(colour, line);
-        }
-    }
-    if let Some((path, commits)) = &h.log {
+        ui.child_window("history-diff").size([0.0, 0.0]).build(ui, || {
+            for line in d.text.lines() {
+                let colour = if line.starts_with('+') && !line.starts_with("+++") {
+                    theme::OK
+                } else if line.starts_with('-') && !line.starts_with("---") {
+                    theme::ERROR
+                } else if line.starts_with("@@") {
+                    theme::ACCENT
+                } else {
+                    theme::DIM
+                };
+                ui.text_colored(colour, line);
+            }
+            if let Some((path, commits)) = &h.log {
+                ui.separator();
+                ui.text(format!("History of {path}"));
+                if commits.is_empty() {
+                    ui.text_disabled("No commits changed it yet.");
+                }
+                for c in commits {
+                    ui.text(format!(
+                        "{}  {}  {}  {}",
+                        c.short,
+                        c.date.get(..10).unwrap_or(&c.date),
+                        c.author,
+                        c.subject
+                    ));
+                }
+            }
+        });
+    } else if let Some((path, commits)) = &h.log {
         ui.separator();
         ui.text(format!("History of {path}"));
-        if commits.is_empty() {
-            ui.text_disabled("No commits changed it yet.");
-        }
         for c in commits {
-            ui.text(format!(
-                "{}  {}  {}  {}",
-                c.short,
-                c.date.get(..10).unwrap_or(&c.date),
-                c.author,
-                c.subject
-            ));
+            ui.text(format!("{}  {}  {}", c.short, c.date.get(..10).unwrap_or(&c.date), c.subject));
+        }
+    }
+}
+
+/// Restore discards work: it asks first, and the call carries the state
+/// the user saw, so an edit made since is refused, not discarded.
+fn restore_dialog(ui: &Ui, status: &Status, drafts: &[String], st: &mut HistoryUi, actions: &mut Vec<Action>) {
+    let HistoryUi { restore, restore_state, restore_up, .. } = st;
+    controls::dialog(ui, RESTORE, restore_up, [360.0, 0.0], [560.0, 400.0], || {
+        ui.text_wrapped(format!(
+            "Put {} back as the last commit has it? The working and staged changes are discarded; Studio cannot undo this. A file added since the last commit is only unstaged.",
+            restore.join(", ")
+        ));
+        let stale = *restore_state != status.state;
+        if stale {
+            ui.text_wrapped("The files changed. Cancel and review the changes again.");
+        } else if !drafts.is_empty() {
+            ui.text_wrapped("Save or close unsaved Studio drafts first.");
+        }
+        let mut close = false;
+        if controls::ghost(ui, "Cancel", "history-restore-cancel") {
+            close = true;
+        }
+        ui.same_line();
+        let _off = ui.begin_disabled_with_cond(stale || !drafts.is_empty());
+        if controls::action(ui, "Restore", "history-restore-ok") {
+            edit(actions, status, m::HISTORY_RESTORE, json!({"paths": restore.clone()}));
+            close = true;
+        }
+        close
+    });
+}
+
+#[cfg(test)]
+mod tests {
+    use workspace::history::Entry;
+
+    use super::*;
+
+    fn status(entries: Vec<Entry>) -> Status {
+        Status {
+            root: "/p".into(),
+            branch: Some("main".into()),
+            has_commits: true,
+            head: Some("a".repeat(40)),
+            entries,
+            state: "0".repeat(16),
+        }
+    }
+
+    fn branch(name: &str, head: char, current: bool) -> Branch {
+        let head = head.to_string().repeat(40);
+        Branch {
+            name: name.into(),
+            short: head[..8].into(),
+            head,
+            current,
+            subject: "s".into(),
+            date: "2026-12-12T00:00:00Z".into(),
+        }
+    }
+
+    fn entry(path: &str, staged: Option<Change>, unstaged: Option<Change>) -> Entry {
+        Entry { path: path.into(), from: None, staged, unstaged }
+    }
+
+    #[test]
+    fn switch_is_offered_only_when_nothing_would_be_lost() {
+        let clean = status(vec![]);
+        let other = branch("side", 'b', false);
+        assert_eq!(switch_block(&clean, &other, &[]), None);
+        assert!(switch_block(&clean, &branch("main", 'a', true), &[]).unwrap().contains("Already"));
+
+        // An untracked file is not pending work Git would drop.
+        let untracked = status(vec![entry("new.yaml", None, Some(Change::Untracked))]);
+        assert_eq!(switch_block(&untracked, &other, &[]), None);
+
+        let edited = status(vec![
+            entry("a.yaml", None, Some(Change::Modified)),
+            entry("b.yaml", Some(Change::Added), None),
+        ]);
+        let why = switch_block(&edited, &other, &[]).unwrap();
+        assert!(why.starts_with("2 changed files"), "{why}");
+        // A branch at the same commit carries the work: always offered.
+        assert_eq!(switch_block(&edited, &branch("here", 'a', false), &[]), None);
+
+        let drafts = ["Scenario".to_owned()];
+        assert!(switch_block(&clean, &other, &drafts).unwrap().contains("Scenario"));
+        assert_eq!(switch_block(&clean, &branch("here", 'a', false), &drafts), None);
+
+        let conflicted = status(vec![entry("c.yaml", Some(Change::Conflicted), None)]);
+        assert!(switch_block(&conflicted, &other, &[]).unwrap().contains("conflicted"));
+    }
+
+    #[test]
+    fn a_fork_starts_at_the_pick_or_head() {
+        assert_eq!(fork_from(None), (None, "HEAD".to_owned()));
+        let id = "c".repeat(40);
+        assert_eq!(
+            fork_from(Some(&Pick::Commit(id.clone()))),
+            (Some(id), "cccccccc".to_owned())
+        );
+        assert_eq!(
+            fork_from(Some(&Pick::Branch("side".into()))),
+            (Some("side".into()), "side".into())
+        );
+    }
+
+    #[test]
+    fn every_edit_carries_the_state_shown() {
+        let s = status(vec![]);
+        let mut actions = Vec::new();
+        edit(&mut actions, &s, m::HISTORY_STAGE, json!({"paths": ["a"]}));
+        match &actions[0] {
+            Action::HistoryCommand { method, params } => {
+                assert_eq!(*method, m::HISTORY_STAGE);
+                assert_eq!(params["expect"], json!(s.state));
+                assert_eq!(params["paths"], json!(["a"]));
+            }
+            _ => panic!("not a history command"),
         }
     }
 }

@@ -504,6 +504,101 @@ fn stop_after_pause_keeps_the_paused_figure() {
     assert_eq!(app.pairing.play_state, PlayState::Warm);
 }
 
+#[test]
+fn changing_setup_cancels_a_pending_spawn_only_on_that_document() {
+    let (_t, _game, mut app, mut play) = playing("setup-pending");
+    play.own_document = Some("example".into());
+    play.waiting = Waiting::Launch;
+    play.pending_spawn = Some(Destination::Position([1.0, 2.0, 3.0]));
+    play.spawn_deadline = Some(Instant::now());
+    play.warm_placed = true;
+    play.setup_changed(&mut app, "elsewhere");
+    assert!(play.pending_spawn.is_some());
+    play.setup_changed(&mut app, "example");
+    assert_eq!(play.waiting, Waiting::Idle);
+    assert!(play.pending_spawn.is_none());
+    assert!(play.spawn_deadline.is_none());
+    assert!(!play.warm_placed);
+    assert_eq!(app.pairing.play_state, PlayState::Idle);
+}
+
+#[test]
+fn a_sandbox_playtest_remounts_a_paused_simulation_without_moving_the_player() {
+    let (_t, game, mut app, mut play) = playing("sandbox-pause");
+    play.sandbox_preview = true;
+    until(&mut play, &mut app, "the gate offered", |p, _| p.rests());
+    play.request(Request::Pause);
+    until(&mut play, &mut app, "paused", |p, _| p.sim_paused() && game.agent.is_unmounted());
+    play.play_store(&mut app).unwrap();
+    until(&mut play, &mut app, "playing", |p, _| !p.sim_paused() && !game.agent.is_unmounted());
+    assert!(game.calls("sim.state.set").is_empty());
+    assert!(app.pairing.figure.is_none());
+    assert_eq!(app.pairing.view.mode(), camera::Mode::Player);
+}
+
+#[test]
+fn a_sandbox_playtest_cannot_resume_after_a_save() {
+    let (t, _game, mut app, mut play) = playing("sandbox-saved-edits");
+    play.sandbox_preview = true;
+    let offer = play.offer(&app, &play.link_view(&app));
+    assert_eq!(offer.step, playtest::Step::Resume);
+    offer.check_setup(&app).unwrap();
+    move_flag(&mut app, [5.0, 6.0, 7.0]);
+    assert!(offer.check_setup(&app).unwrap_err().contains("unsaved"));
+    app.session.save_as(t.0.join("saved.map")).unwrap();
+    assert!(!app.session.is_dirty());
+    assert!(offer.check_setup(&app).unwrap_err().contains("saved from this session"));
+    assert!(play.play_store(&mut app).unwrap_err().contains("saved from this session"));
+}
+
+/// A copy for the game at rest that goes unused (live_world turned off, or
+/// a game attached, while it was written) leaves the map to be asked for
+/// again once the World can rest.
+#[test]
+fn a_dropped_rest_copy_is_asked_for_again() {
+    let t = super::testing::Temp::new("rest-copy-dropped");
+    let mut app = super::tests::editor(&t);
+    let mut play = Play::default();
+    app.pairing.live_world = true;
+    app.pairing.requests.clear();
+    play.drive_rest(&mut app, Instant::now());
+    assert_eq!(app.pairing.requests, [Request::StartAtRest]);
+    app.pairing.requests.clear();
+    play.begin_rest_copy(&mut app);
+    assert!(play.rest_copy.is_some(), "the copy is being written");
+    app.pairing.live_world = false;
+    play.poll_rest_copy(&mut app);
+    assert!(play.rest_copy.is_none(), "the copy goes unused");
+    play.drive_rest(&mut app, Instant::now());
+    assert!(app.pairing.requests.is_empty(), "live_world off");
+    app.pairing.live_world = true;
+    play.drive_rest(&mut app, Instant::now());
+    assert_eq!(app.pairing.requests, [Request::StartAtRest], "asked for again");
+}
+
+/// A lost link keeps its endpoint for the status, but no game is behind
+/// it: the open map's game boots at rest. A link being retried still holds
+/// the World.
+#[test]
+fn a_lost_link_does_not_hold_the_game_at_rest() {
+    let t = super::testing::Temp::new("rest-lost-link");
+    let mut app = super::tests::editor(&t);
+    let mut play = Play::default();
+    app.pairing.live_world = true;
+    app.pairing.requests.clear();
+    play.retry = Some(Endpoint::Unix(t.0.join("gone.sock")));
+    play.conn = Conn::Reconnecting {
+        backoff: super::auto::Backoff::new(Instant::now()),
+        why: "closed".into(),
+    };
+    play.drive_rest(&mut app, Instant::now());
+    assert!(app.pairing.requests.is_empty(), "a link being retried");
+    play.conn = Conn::Lost("closed".into());
+    assert!(play.endpoint().is_some(), "the lost link keeps its endpoint");
+    play.drive_rest(&mut app, Instant::now());
+    assert_eq!(app.pairing.requests, [Request::StartAtRest]);
+}
+
 /// The Edit/Play switch's rule (`play::mode_switch::decide`), whole.
 #[test]
 fn the_switch_rule_covers_every_state() {

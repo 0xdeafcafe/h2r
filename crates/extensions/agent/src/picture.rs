@@ -576,6 +576,7 @@ impl Pictures {
                                 time_us: now.saturating_duration_since(e.opened).as_micros() as u64,
                                 width: w,
                                 height: h,
+                                camera: grabbed.camera,
                             },
                             pixels,
                         );
@@ -676,7 +677,7 @@ impl Pictures {
                     let (width, height) = w.pair.size;
                     block.publish(
                         writing,
-                        SurfaceMeta { frame, generation: w.pair.generation, tick, present, time_us, width, height },
+                        SurfaceMeta { frame, generation: w.pair.generation, tick, present, time_us, width, height, camera: w.camera },
                     );
                     self.surface_copies.fetch_add(1, Ordering::Relaxed);
                     let event = PictureEvent {

@@ -71,16 +71,16 @@ const METHODS: &[MethodDef] = &[
     ),
     def(
         m::GAME_SETTINGS,
-        "Read or set the playtest spawn, pause on editor focus, whether Stop keeps the game loaded for the next Play (default true), and whether opening a map boots its game at rest so Play drops in at once (live_world, default true), and whether the game plays its sound (game_audio, default false; a game at rest starts again with it), and whether the game holds Lighting Dynamic on its live, no-bake path (live_only, default true: the game never starts the bounce bake; sent to a running game as lighting.live_only; off, a game starts with lighting.background_rebuild on for its run, so Dynamic bakes: a game at rest starts again, a playing one bakes from its next start)",
-        r#"{"spawn?":"auto|level|resume|camera|selection","pause_while_editing?":"boolean","keep_game_loaded?":"boolean","live_world?":"boolean","game_audio?":"boolean","live_only?":"boolean"}"#,
-        r#"{"spawn":"auto|level|resume|camera|selection","pause_while_editing":"boolean","keep_game_loaded":"boolean","live_world":"boolean","game_audio":"boolean","live_only":"boolean"}"#,
+        "Read or set sandbox (native or a game) and multiplayer loadout for this level in Play and Playtest. A changed setup restarts the held editor game. Stop playing before changing setup. A null loadout or slot restores game mode defaults. Also controls the playtest spawn, pause on editor focus, whether Stop keeps the game loaded for the next Play (default true), and whether opening a map boots its game at rest so Play drops in at once (live_world, default true), and whether the game plays its sound (game_audio, default false; a game at rest starts again with it).",
+        r#"{"sandbox?":"native|halo1|halo2|halo3","loadout?":"{primary?,secondary?,grenades?}|null","spawn?":"auto|level|resume|camera|selection","pause_while_editing?":"boolean","keep_game_loaded?":"boolean","live_world?":"boolean","game_audio?":"boolean"}"#,
+        r#"{"sandbox":"string","loadout":"{primary,secondary,grenades}","loadout_choices":"object","spawn":"auto|level|resume|camera|selection","pause_while_editing":"boolean","keep_game_loaded":"boolean","live_world":"boolean","game_audio":"boolean"}"#,
         r#"{"keep_game_loaded":false}"#,
     ),
     def(
         m::PLAY_STATE,
         "Where Studio's own game is around Play: idle (none), booting (starting on the open level), playing (its picture fills the World) or warm (kept loaded and paused after Stop; the World shows Studio's own render and the next Play unpauses it). A game Studio did not start is always idle. Works without a window",
         "{}",
-        r#"{"state":"idle|booting|playing|warm","keep_game_loaded":"boolean","live_only":"boolean (the game holds Lighting Dynamic on its live, no-bake path; game.settings sets it)","paused":"boolean","figure":"{tick,unit,definition,position,forward,up,scale,animation:{graph,index,frame}|null,weapon}|null (the Spartan Stop or Pause left standing)"}"#,
+        r#"{"state":"idle|booting|playing|warm","keep_game_loaded":"boolean","paused":"boolean","figure":"{tick,unit,definition,position,forward,up,scale,animation:{graph,index,frame}|null,weapon}|null (the Spartan Stop or Pause left standing)"}"#,
         "null",
     ),
     def(
@@ -127,9 +127,9 @@ const METHODS: &[MethodDef] = &[
     ),
     def(
         m::GAME_CONTROL,
-        "Pause, step or resume through the editor's game link. Needs the window or --serve",
-        r#"{"action":"string","ticks?":"integer"}"#,
-        r#"{"requested":"boolean"}"#,
+        "Pause, step or resume through the editor's game link. Step (1 to 600 ticks) runs the own game at rest without a pause (cinematic.step), else a game paused with pause (session.step). Needs the window or --serve",
+        r#"{"action":"pause|resume|step","ticks?":"integer 1..600 (step)"}"#,
+        r#"{"requested":"boolean","via?":"cinematic.step|session.step","ticks?":"integer"}"#,
         r#"{"action":"step","ticks":1}"#,
     ),
 ];
@@ -162,7 +162,6 @@ fn call(app: &mut App, method: &str, p: &P) -> Reply {
         m::PLAY_STATE => Ok(json!({
             "state": app.pairing.play_state.name(),
             "keep_game_loaded": app.pairing.keep_game_loaded,
-            "live_only": app.pairing.live_only,
             "paused": app.pairing.published.as_ref().is_some_and(|v| v["paused"] == true),
             "figure": app.pairing.figure.as_ref().map(|f| f.wire()),
         })),
@@ -277,6 +276,7 @@ fn call(app: &mut App, method: &str, p: &P) -> Reply {
             if !offer.current_document(app) {
                 return Err(err(code::REFUSED, "the document changed; wait for the next editor frame"));
             }
+            offer.check_setup(app).map_err(|why| err(code::REFUSED, why))?;
             let mut report = offer.step.report(offer.place)
                 .map_err(|why| err(code::REFUSED, why))?;
             let prompt_id = p.opt_u64("prompt")?;
@@ -318,6 +318,8 @@ fn call(app: &mut App, method: &str, p: &P) -> Reply {
             Ok(reply)
         }
         m::GAME_SETTINGS => {
+            use crate::play::setup;
+            let selected = setup::current(app).patch(p.0).map_err(|why| err(code::INVALID_PARAMS, why))?;
             let spawn = match p.opt_str("spawn")? {
                 None => app.pairing.spawn,
                 Some("auto") => None,
@@ -327,6 +329,18 @@ fn call(app: &mut App, method: &str, p: &P) -> Reply {
                 Some("selection") => Some(Spawn::Selection),
                 Some(_) => return Err(err(code::INVALID_PARAMS, "unknown spawn choice")),
             };
+            for field in ["pause_while_editing","keep_game_loaded","live_world","game_audio"] {
+                if p.get(field).is_some() { p.bool(field)?; }
+            }
+            if p.get("sandbox").is_some() || p.get("loadout").is_some() {
+                if app.pairing.play_state == crate::play::warm::PlayState::Playing
+                    && !app.pairing.held
+                    && selected != setup::current(app)
+                {
+                    return Err(err(code::REFUSED, "Stop playing before changing Play setup"));
+                }
+                setup::set(app, selected.clone()).map_err(|why| err(code::REFUSED, why))?;
+            }
             if p.get("pause_while_editing").is_some() {
                 app.pairing.pause_while_editing = p.bool("pause_while_editing")?;
             }
@@ -341,10 +355,6 @@ fn call(app: &mut App, method: &str, p: &P) -> Reply {
                 game_audio = p.bool("game_audio")?;
                 app.pairing.requests.push(Request::GameAudio(game_audio));
             }
-            if p.get("live_only").is_some() {
-                app.pairing.requests.push(Request::LiveOnly(p.bool("live_only")?));
-                app.pairing.live_only = p.bool("live_only")?;
-            }
             app.pairing.spawn = spawn;
             let name = match spawn {
                 None => "auto",
@@ -355,12 +365,18 @@ fn call(app: &mut App, method: &str, p: &P) -> Reply {
             };
             Ok(json!({
                 "spawn": name,
+                "sandbox": selected.sandbox.id(),
+                "loadout": selected.json(),
+                "loadout_choices": {
+                    "primary":setup::loadout::choices("primary"),
+                    "secondary":setup::loadout::choices("secondary"),
+                    "grenades":setup::loadout::choices("grenades"),
+                },
                 "pause_while_editing": app.pairing.pause_while_editing,
                 "keep_game_loaded": app.pairing.keep_game_loaded,
                 "live_world": app.pairing.live_world,
                 "game_audio": game_audio,
-                "live_only": app.pairing.live_only,
-            }))
+                }))
         }
         m::GAME_EDIT => {
             let enabled = p.bool("enabled")?;
@@ -453,10 +469,7 @@ fn call(app: &mut App, method: &str, p: &P) -> Reply {
                 ("resume", None) => Request::Resume,
                 ("step", _) => {
                     let ticks = p.opt_u64("ticks")?.unwrap_or(1);
-                    if !(1..=600).contains(&ticks) {
-                        return Err(err(code::INVALID_PARAMS, "ticks must be between 1 and 600"));
-                    }
-                    Request::Step(ticks)
+                    return step(app, ticks);
                 }
                 _ => {
                     return Err(err(
@@ -567,6 +580,26 @@ pub(crate) fn launch_variant(app: &mut App, variant: Option<&str>) -> Reply {
     Ok(json!({"mode": "launch", "variant": mode.id(), "requested": true}))
 }
 
+/// `game.control {action: "step", ticks}` (`play::step`): the own game at
+/// rest steps its unmounted simulation (`cinematic.step`) with no pause
+/// first; a game paused with `session.pause` steps with `session.step`.
+/// Answers the way it goes (`via`) before the window sends it; the ticks
+/// run show in `game.status`'s `step`.
+fn step(app: &mut App, ticks: u64) -> Reply {
+    use crate::play::step::{MAX_STEP, Route};
+    if !(1..=MAX_STEP).contains(&ticks) {
+        return Err(err(code::INVALID_PARAMS, "ticks must be between 1 and 600"));
+    }
+    let (_, link) = need_window(app)?;
+    let via = match link.step {
+        Route::Rest => crate::play::step::REST_STEP,
+        Route::Session => agent_proto::method::STEP,
+        Route::Refused(why) => return Err(err(code::REFUSED, why)),
+    };
+    app.pairing.requests.push(Request::Step(ticks));
+    Ok(json!({"requested": true, "via": via, "ticks": ticks}))
+}
+
 pub(super) fn enqueue(app: &mut App, req: Request) -> Reply {
     let (_, link) = need_window(app)?;
     if let Some(why) = req.refusal(link) {
@@ -617,4 +650,67 @@ fn running(app: &App) -> Vec<Value> {
 
 fn list(app: &App) -> Value {
     json!({ "open_map": app.loaded_map(), "games": games(app), "dir": crate::play::pair::agents_dir().display().to_string() })
+}
+
+#[cfg(test)]
+mod step_tests {
+    use super::*;
+    use crate::play::step::Route;
+
+    fn with_route(app: &mut App, route: Route) {
+        let mut view = crate::play::Play::new().link_view(app);
+        view.step = route;
+        app.pairing.published = Some(json!({"state": "connected"}));
+        app.pairing.link = Some(std::sync::Arc::new(view));
+    }
+
+    fn step(app: &mut App, params: Value) -> Reply {
+        call(app, m::GAME_CONTROL, &P(&params))
+    }
+
+    /// The own game at rest steps with no pause first, through the gate.
+    #[test]
+    fn a_step_at_rest_needs_no_pause() {
+        let mut app = App::new();
+        with_route(&mut app, Route::Rest);
+        let r = step(&mut app, json!({"action": "step", "ticks": 3})).unwrap();
+        assert_eq!(r, json!({"requested": true, "via": "cinematic.step", "ticks": 3}));
+        assert_eq!(app.pairing.requests, vec![Request::Step(3)]);
+        let r = step(&mut app, json!({"action": "step"})).unwrap();
+        assert_eq!(r["ticks"], 1, "one tick when not given");
+    }
+
+    #[test]
+    fn a_paused_game_steps_with_session_step() {
+        let mut app = App::new();
+        with_route(&mut app, Route::Session);
+        let r = step(&mut app, json!({"action": "step", "ticks": 600})).unwrap();
+        assert_eq!(r["via"], "session.step");
+    }
+
+    #[test]
+    fn a_step_out_of_bounds_or_refused_sends_nothing() {
+        let mut app = App::new();
+        with_route(&mut app, Route::Rest);
+        for ticks in [0, 601] {
+            let e = step(&mut app, json!({"action": "step", "ticks": ticks})).unwrap_err();
+            assert_eq!(e.code, code::INVALID_PARAMS);
+        }
+        with_route(&mut app, Route::Refused("pause the game before stepping"));
+        let e = step(&mut app, json!({"action": "step", "ticks": 1})).unwrap_err();
+        assert_eq!(e.code, code::REFUSED);
+        assert!(e.message.contains("pause the game"), "{}", e.message);
+        assert!(app.pairing.requests.is_empty());
+    }
+
+    /// A fresh session (not paired) refuses: no game is stepped by chance.
+    #[test]
+    fn an_unpaired_editor_steps_nothing() {
+        let mut app = App::new();
+        let view = crate::play::Play::new().link_view(&app);
+        assert_eq!(view.step, Route::Refused("pair with a game first"));
+        with_route(&mut app, view.step);
+        assert!(step(&mut app, json!({"action": "step"})).is_err());
+        assert!(app.pairing.requests.is_empty());
+    }
 }

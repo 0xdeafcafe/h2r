@@ -777,6 +777,76 @@ The guest's light selections are in `render.scene.views`.
 scenes as PNGs, with the guest frame before and after each
 ([switches.md](../../runtime/switches.md)).
 
+### `render.sun.coverage`
+
+`render.sun.coverage` (no params; read access) reads where the dynamic sun
+shadow's two maps are, for drawing over the world. It is answered on the
+connection when it arrives, not at a game boundary, and reads back nothing
+from the GPU (`game-render` `render_agent.rs`, `render_sun_coverage.rs`;
+`native_render::sun_world::coverage`). Reply:
+
+```json
+{"coverage": {
+  "centre": [12.0, -4.0, 3.0], "half": 128.0, "texel": 0.25,
+  "to_light": [0.0, 0.6, 0.8],
+  "redraw": {"bands_done": 1, "bands": 4, "to_light": [0.0, 0.61, 0.79]},
+  "moving_centre": [12.5, -4.0, 3.2], "moving_half": 24.0, "moving_texel": 0.094,
+  "fade": [70.0, 100.0]
+}}
+```
+
+Positions and sizes are world units and `to_light` is a unit vector towards
+the casting light (sun or moon). `centre`, `half` (half-width), `texel`
+(world size of one texel) and `to_light` describe the static map that is
+read; `redraw` is the map being drawn behind it, a band a frame, and `null`
+when the static map is whole. `moving_*` is the moving-caster map around
+the camera. `fade` is the view depths at which the shadow starts to fade
+and ends.
+
+The values are those of the last frame that planned a sun shadow.
+`{"coverage": null}` means there is none to report: before the first such
+frame, or when it cast nothing. With no native renderer source the call
+fails with `UNAVAILABLE`, and any param with `INVALID_PARAMS`.
+
+### `render.cluster`
+
+Lighting Dynamic's per-cluster records and their hand edits
+(`native_render::cluster_light`), for the loaded map only (`game-render` `render_cluster.rs`; wire types
+`agent-proto-render` `render_cluster.rs`).
+
+| Method | Access | Params | Reply |
+|---|---|---|---|
+| `render.cluster.info` | read | `{}`, `{index}` or `{at: [x, y, z]}` | `{map, revision, count, clusters}` |
+| `render.cluster.override` | act | `{action: "get", index, map?}` | `{map, revision, index, override}` |
+| | | `{action: "set", map, revision, index, override}` | the same |
+| | | `{action: "clear", map, revision, index}` | the same |
+| `render.cluster.file` | act | `{action: "get", map?}` | `{revision, file}` |
+| | | `{action: "apply", revision, file}` | the same |
+
+A cluster is `{index, openness, upper, ground, bounce, lights, spare,
+override}`. `lights` are those in the record and `spare` the other
+candidates, each `{id, strength, why}` with `why` `strongest` or
+`override`. `override` is `null` or `{hemi?, bounce?, lights?}`: `hemi` is
+`[upper, lower]` colours in linear page units (finite, 0 and up), `bounce`
+a scale from 0 to 4, `lights` up to 4 different candidate ids in order
+(empty holds none). A file is `{"map": "lockout", "clusters": [[3,
+{"bounce": 2.0}]]}`, the shape `cluster_light::OverrideFile` serializes to.
+
+`set` replaces the cluster's whole override and needs at least one part;
+`clear` is the only way to remove one cluster's. `apply` replaces every
+override with the file's, so empty `clusters` clears all, and applies
+nothing if any entry is bad. A written `upper`, `ground` or `bounce` shows
+in `info` from the next rendered frame.
+
+`revision` changes on publication and on override writes. A moving sun or
+sky updates the rendered colours while leaving the override revision
+alone. The next write can use the previous reply’s revision.
+
+A write naming another map or an old revision fails with `MISMATCH`. A bad index, value
+or light id fails with `INVALID_PARAMS`. With no map loaded, no renderer
+source, no built set or a set of another map, the call fails with
+`UNAVAILABLE`.
+
 ### `render.reflection_probe`
 
 `render.reflection_probe {view?, out?}` reads game view `view`'s live
@@ -871,9 +941,20 @@ window: `h2 serve`, the Xbox app) answers `UNAVAILABLE`.
 | `ring` | same machine | a GPU readback, a CPU scale and a copy into the mapped file; the reader copies and uploads | Studio when the surface is refused; `h2 agent picture` |
 | `stream` | over `tcp://` | a readback, a scale and a JPEG | `h2 agent picture` on a remote game |
 
+The local surface and ring transports carry an optional camera alongside
+each frame. The slot protects the eye, forward and up vectors, vertical
+field of view in radians and near and far distances with the pixels.
+
+The renderer records a single view at present time. Split views and
+older producers have no camera. The JPEG stream omits this metadata.
+
+The ring header stores the aligned offset of the camera array at byte
+208. The surface block places it at byte 320. Each slot uses 48 bytes.
+A zero ring offset or an older 320-byte surface block means no camera.
+
 **Surface.** For a client on the same Mac. The game copies each
 presented frame on the GPU into one of three RGBA8 IOSurfaces and
-answers with `path`, a 320-byte block under the cache directory's
+answers with `path`, a 464-byte block under the cache directory's
 `pictures/` (mode 0600, `.surf`), that the two sides agree through
 (`agent_proto::picture_surface::SurfaceBlock`):
 

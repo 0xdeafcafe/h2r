@@ -1,0 +1,169 @@
+//! The file writers: a preview copy against a kept save, on an invented
+//! cache.
+use super::*;
+use crate::fixture::{fixture, fixture_at_end};
+use crate::layout::BlockKind;
+use crate::scenario::Value;
+
+/// A directory of its own, removed on drop.
+struct Temp(PathBuf);
+impl Temp {
+    fn new(name: &str) -> Self {
+        let dir =
+            std::env::temp_dir().join(format!("scenario-edit-save-{name}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        Self(dir)
+    }
+    fn map(&self, name: &str, bytes: &[u8]) -> (PathBuf, MapSource) {
+        let path = self.0.join(name);
+        std::fs::write(&path, bytes).unwrap();
+        (path.clone(), MapSource::file(path))
+    }
+}
+impl Drop for Temp {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.0);
+    }
+}
+
+fn read(source: &MapSource) -> Scenario {
+    Scenario::read(&mut source.open().unwrap()).unwrap()
+}
+
+#[test]
+fn a_preview_copy_has_the_bytes_of_a_save() {
+    let t = Temp::new("same");
+    let src = fixture_at_end();
+    let (path, source) = t.map("source.map", &src);
+    let mut s = read(&source);
+    let kept = t.0.join("kept.map");
+    let preview = t.0.join("preview.map");
+
+    // No edits: the source, byte for byte.
+    save_preview(&source, &s, &preview).unwrap();
+    assert_eq!(std::fs::read(&preview).unwrap(), src);
+
+    // A patched field and a grown block, over the earlier copy.
+    s.set(
+        BlockKind::Weapons,
+        1,
+        "position",
+        Value::Vec3([10.0, 11.5, 12.0]),
+    )
+    .unwrap();
+    let e = s
+        .new_entry(BlockKind::NetgameEquipment, Some(0), Some([4.0, 5.0, 6.0]))
+        .unwrap();
+    s.add(BlockKind::NetgameEquipment, e).unwrap();
+    let n = save_as(&source, &s, &kept).unwrap();
+    assert_eq!(save_preview(&source, &s, &preview).unwrap(), n);
+    let bytes = std::fs::read(&preview).unwrap();
+    assert_eq!(bytes, std::fs::read(&kept).unwrap());
+    assert_ne!(bytes, src);
+    Map::open(&preview).unwrap().validate_checksum().unwrap();
+    assert!(!t.0.join("preview.map.partial").exists());
+    assert_eq!(std::fs::read(&path).unwrap(), src);
+}
+
+#[test]
+fn a_preview_copy_never_writes_the_source() {
+    let t = Temp::new("source");
+    let src = fixture();
+    let (path, source) = t.map("source.map", &src);
+    let s = read(&source);
+    assert!(save_preview(&source, &s, &path).is_err());
+    assert_eq!(std::fs::read(&path).unwrap(), src);
+
+    // The temporary file's name is the source.
+    let (partial, source) = t.map("copy.map.partial", &src);
+    assert!(save_preview(&source, &s, &t.0.join("copy.map")).is_err());
+    assert_eq!(std::fs::read(partial).unwrap(), src);
+
+    // A leftover link to the source is left intact.
+    std::fs::hard_link(&path, t.0.join("linked.map.partial")).unwrap();
+    let source = MapSource::file(&path);
+    save_preview(&source, &s, &t.0.join("linked.map")).unwrap();
+    assert_eq!(std::fs::read(t.0.join("linked.map.partial")).unwrap(), src);
+    assert_eq!(std::fs::read(&path).unwrap(), src);
+}
+
+#[test]
+fn a_failed_preview_leaves_no_partial() {
+    let t = Temp::new("failed");
+    let (_, source) = t.map("source.map", &fixture());
+    let s = read(&source);
+    // The copy is written, then cannot be renamed over a directory.
+    let out = t.0.join("preview.map");
+    std::fs::create_dir_all(out.join("kept")).unwrap();
+    assert!(save_preview(&source, &s, &out).is_err());
+    assert!(out.join("kept").is_dir());
+    assert!(!t.0.join("preview.map.partial").exists());
+}
+
+#[test]
+fn snapshots_are_equal_until_an_edit() {
+    let t = Temp::new("snapshot-eq");
+    let (_, source) = t.map("source.map", &fixture_at_end());
+    let mut s = read(&source);
+    let before = PreviewSnapshot::new(&s);
+    assert_eq!(PreviewSnapshot::new(&s), before);
+    assert_eq!(PreviewSnapshot::new(&read(&source)), before);
+
+    let e = s
+        .new_entry(BlockKind::NetgameEquipment, Some(0), Some([4.0, 5.0, 6.0]))
+        .unwrap();
+    s.add(BlockKind::NetgameEquipment, e).unwrap();
+    let grown = PreviewSnapshot::new(&s);
+    assert_ne!(grown, before);
+    s.set(
+        BlockKind::Weapons,
+        1,
+        "position",
+        Value::Vec3([10.0, 11.5, 12.0]),
+    )
+    .unwrap();
+    assert_ne!(PreviewSnapshot::new(&s), grown);
+}
+
+#[test]
+fn a_snapshot_writes_what_was_taken_on_another_thread() {
+    let t = Temp::new("snapshot-write");
+    let src = fixture_at_end();
+    let (path, source) = t.map("source.map", &src);
+    let mut s = read(&source);
+    s.set(
+        BlockKind::Weapons,
+        1,
+        "position",
+        Value::Vec3([10.0, 11.5, 12.0]),
+    )
+    .unwrap();
+    let snapshot = PreviewSnapshot::new(&s);
+    let kept = t.0.join("kept.map");
+    let n = save_as(&source, &s, &kept).unwrap();
+
+    // A later edit does not reach the snapshot.
+    s.set(
+        BlockKind::Weapons,
+        1,
+        "position",
+        Value::Vec3([1.0, 2.0, 3.0]),
+    )
+    .unwrap();
+    let preview = t.0.join("preview.map");
+    let (from, out) = (source.clone(), preview.clone());
+    let written = std::thread::spawn(move || snapshot.write(&from, &out))
+        .join()
+        .unwrap()
+        .unwrap();
+    assert_eq!(written, n);
+    assert_eq!(
+        std::fs::read(preview).unwrap(),
+        std::fs::read(kept).unwrap()
+    );
+
+    // The writer's defences are the same from a snapshot.
+    assert!(PreviewSnapshot::new(&s).write(&source, &path).is_err());
+    assert_eq!(std::fs::read(path).unwrap(), src);
+}

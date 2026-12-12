@@ -25,7 +25,9 @@ force.
 | The atmosphere (`sky.*`, `atmo.*`, `fog.aerial`) | the map's `sky-light` item (`level_light::sky_light_package::ensure_in`, once a map opens in the tool) | `native_render::atmosphere` |
 | The time of day, the cycle, the sun | the map's saved environment (the draft, `environment::seed`, `put`) | `sun_live` (`sun.time`, `sun.time.speed`, `Engine::pump_sun`) |
 | The world | the map's `wrld` tag (`environment::world`) | `day_cycle::set_world` (`environment::sync_world`) |
-| The live bounce, the volumes, the lightmap knobs, the moon | their defaults | `live_bounce`, `volumes`, `options`, `day_cycle::set_night` |
+| The lightmap knobs | their defaults | `options` |
+| Night (`moon.*`, `night.*`), per map | the map's saved environment (`EnvDoc::night`); a dial it does not set is at its preset | `day_cycle::set_night` (`environment::night::put`) |
+| Dynamic's adaptive exposure, per map | the map's saved environment (`EnvDoc::exposure`) | the paired game (`play/env_sync.rs`), and the game at map load; Retail bypasses it |
 | The cloud layer | the map's `clds` tag | `sky_clouds` (`clouds.*`, [Clouds and the world as tags](light-lens.md#clouds-and-the-world-as-tags)) |
 
 An edit of the world moves the sun, the moon and the stars in Studio's own

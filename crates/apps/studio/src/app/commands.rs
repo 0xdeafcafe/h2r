@@ -14,7 +14,7 @@ use scenario_edit::layout::{self, Role};
 use scenario_edit::{BlockKind, Command, Value};
 
 mod bar;
-pub(crate) use bar::{BarEntry, BarTarget, CommandSources, command_rows};
+pub(crate) use bar::{BarEntry, BarTarget, CommandSources, command_rows, open_tag};
 pub(crate) mod menu_bar;
 pub(crate) mod panels;
 mod quick_open;

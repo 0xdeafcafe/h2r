@@ -7,14 +7,15 @@
 //! [`row::rows`], one line each: an edited dot, the label in words, the
 //! widget at the width its type needs ([`natural_width`]: a number's box
 //! is a number wide, not the page), the unit and, with a game connected,
-//! when a change takes effect; the type is in the row's tooltip. On a
-//! wide page two short rows of one section share a line
-//! ([`TWO_COLUMNS`]). `tag.fields` returns the same rows. Numbers drag; an enum
+//! when a change takes effect; the type is in the row's tooltip. Every row
+//! is one line with one value column; the selected row, list header and
+//! element share one accent ([`hierarchy`]). `tag.fields` returns the same rows. Numbers drag; an enum
 //! shows its value's name and opens the pick dialog ([`picker`]);
 //! switches show how many are on and open to checkboxes, the unnamed bits
 //! folded; a colour shows its swatch and numbers and opens the picker
 //! ([`colour`]); angles show degrees; bounds drag as a pair;
-//! string IDs edit as text (any string the map has); a tag reference
+//! a string ID's box suggests the map's strings as it is typed in and adds
+//! new text only on **Add as new string ID** ([`string_id`]); a tag reference
 //! shows its kind chip and name on one line, with **>** (open) and **...**
 //! (Pick, the dialog on every tag of the allowed kinds; **Import...**;
 //! **Clear**) ([`reference`]);
@@ -27,8 +28,9 @@
 //! otherwise.
 //!
 //! Lists have two shapes. The Tags tool draws the one-page form
-//! ([`form`]): each list is a line that folds, with an element drop-down,
-//! its commands and a strip of its elements ([`block_bar`]); an element's
+//! ([`form`]): each list is a header line that folds, with an element
+//! drop-down, its commands and a strip of its elements ([`block_bar`]), and
+//! an open one says which element its fields change; an element's
 //! empty lists fold behind **Show empty (n)** once there are
 //! [`EMPTY_FOLD`] of them. The inspector and a tool's own panel
 //! ([`panel`]) list a row per element, one open at a time, with add,
@@ -39,6 +41,7 @@ pub mod curve;
 pub mod find;
 pub mod form;
 pub mod fx;
+mod hierarchy;
 pub mod model_view;
 mod paste;
 pub mod picker;
@@ -46,6 +49,7 @@ pub mod reference;
 pub mod rich;
 pub mod row;
 pub mod shader;
+mod string_id;
 pub mod view_as;
 mod view_as_ui;
 
@@ -277,6 +281,9 @@ pub struct PanelState {
     auto_opened: HashSet<(TagId, u32)>,
     /// Text being typed into string ID and data fields, by address.
     text: HashMap<(TagId, u32), String>,
+    /// The suggestion list under the string ID box being edited
+    /// ([`string_id`]).
+    strings: Option<string_id::Open>,
     /// A long list's filter, by the address of its `(count, address)`.
     filters: HashMap<(TagId, u32), String>,
     /// The elements whose empty lists are shown (**Show empty (n)**), by
@@ -380,8 +387,8 @@ impl PanelState {
     }
 }
 
-/// The widest the label column is, in points.
-pub(crate) const LABEL: f32 = 160.0;
+/// The widest the label column is, in points: room for most names whole.
+pub(crate) const LABEL: f32 = 220.0;
 /// The narrowest the label column is, in points.
 const LABEL_MIN: f32 = 96.0;
 
@@ -403,8 +410,6 @@ const NUMBER: f32 = 120.0;
 const CHOICE: f32 = 220.0;
 /// The width of a string ID's text box, in points.
 const TEXT_BOX: f32 = 260.0;
-/// The panel width from which two short rows of one section share a line.
-const TWO_COLUMNS: f32 = 720.0;
 /// The empty lists an element has before the form folds them behind
 /// **Show empty (n)**.
 const EMPTY_FOLD: usize = 3;
@@ -440,18 +445,6 @@ fn natural_width(f: &Field) -> Option<f32> {
         Kind::StringId => Some(TEXT_BOX),
         _ => None,
     }
-}
-
-/// The width of a value short enough to share its line with another row:
-/// one number or a choice.
-fn short_width(f: &Field) -> Option<f32> {
-    let short = match &f.kind {
-        Kind::Int { count, .. } => *count as u32 == 1,
-        Kind::Float { count, .. } => *count as u32 == 1,
-        Kind::Word | Kind::Enum { .. } => true,
-        _ => false,
-    };
-    natural_width(f).filter(|_| short)
 }
 
 /// Whether the row is a list with no elements.
@@ -606,7 +599,7 @@ fn panel_inner(
         mark_field,
         prefix: element_prefix(doc, tag, path),
         trailing: 0.0,
-        shift: 0.0,
+        scope: Vec::new(),
         form,
         only,
     };
@@ -614,7 +607,12 @@ fn panel_inner(
     if form {
         cx.form_head(&layout);
     }
-    cx.element(at, &layout);
+    {
+        // Keep the existing input targets. Trim only space between rows.
+        let [x, y] = crate::theme::space().item_spacing;
+        let _spacing = ui.push_style_var(dear_imgui_rs::StyleVar::ItemSpacing([x, (y - 1.0).max(1.0)]));
+        cx.element(at, &layout);
+    }
     picker::draw(ui, doc, st, actions);
     curve::draw(ui, doc, st, actions);
     colour::draw(ui, doc, st, actions);
@@ -654,9 +652,9 @@ struct Cx<'a, 'm> {
     mark_field: &'m mut dyn FnMut(TagId, u32),
     /// Width kept after the current row's widget for its unit and chip.
     trailing: f32,
-    /// How far right of the value column the current row's value starts:
-    /// half the panel for the second row of a line, else 0.
-    shift: f32,
+    /// The open elements the rows drawn now are inside, outermost first
+    /// ([`hierarchy::step`]).
+    scope: Vec<String>,
     /// Lists are drawn as the form's bars ([`block_bar`]); a reference
     /// row has **Import...**.
     form: bool,
@@ -762,6 +760,7 @@ impl<'a> Cx<'a, '_> {
         id: String,
     ) -> Option<TreeNodeToken<'a>> {
         let ui = self.ui;
+        hierarchy::row_backdrop(ui, self.is_selected(r));
         self.dot(r);
         // The label stops at the value column, where the summary starts.
         let room = (label_col(ui) - ui.cursor_pos()[0] - ui.frame_height() - GAP).max(1.0);
@@ -843,33 +842,46 @@ impl Cx<'_, '_> {
             let r = named[i];
             i += 1;
             if r.field.section != section {
+                // Back to the element's own fields: a rule ends the
+                // section above.
+                if r.field.section.is_empty() {
+                    crate::theme::section_gap(ui);
+                    ui.separator();
+                }
                 section = r.field.section.clone();
                 if !section.is_empty() {
                     // From the labels' x, past the edited dot's column.
                     ui.indent_by(DOT);
                     let label = row::section_label(self.doc, layout, &section);
-                    crate::theme::group_header(ui, &label);
+                    let rows = named.iter().filter(|row| row.field.section == section).count();
+                    let label = hierarchy::section_words(&label, rows);
+                    crate::theme::group_header_reserving(ui, &label, 105.0);
+                    let names: Vec<String> = named.iter()
+                        .filter(|row| row.field.section == section && !matches!(row.field.kind, Kind::Block(_)))
+                        .map(|row| row.field.name.clone())
+                        .collect();
+                    let _id = ui.push_id(r.field.offset as usize);
+                    ui.same_line();
+                    let _off = ui.begin_disabled_with_cond(names.is_empty());
+                    if ui.small_button("Copy section") {
+                        self.actions.push(Action::Clipboard(crate::app::interact::ClipAction::Copy(
+                            crate::app::interact::Source::Fields {
+                                tag: self.tag,
+                                element: self.prefix.trim_end_matches('.').to_owned(),
+                                names,
+                            },
+                        )));
+                    }
+                    ui.set_item_tooltip("Copy this section's fields for review and paste");
+                    drop(_off);
+                    drop(_id);
                     ui.unindent_by(DOT);
                     if let Some(text) = form::note(layout, &section) {
                         form::note_box(ui, text);
                     }
                 }
             }
-            // Two short rows of one section share a line on a wide page.
-            let x = ui.cursor_pos()[0];
-            let half = (ui.content_region_avail()[0] * 0.5).floor();
-            let second = named
-                .get(i)
-                .copied()
-                .filter(|b| b.field.section == r.field.section && self.pair_fits(r, b, half));
             self.draw_row(at, layout, r);
-            if let Some(b) = second {
-                i += 1;
-                ui.same_line_with_pos(x + half);
-                self.shift = half;
-                self.draw_row(at, layout, b);
-                self.shift = 0.0;
-            }
         }
         if fold {
             self.empty_toggle(key, &empties, hidden);
@@ -877,21 +889,6 @@ impl Cx<'_, '_> {
         if !unnamed.is_empty() {
             self.unnamed(at, layout, &unnamed, no_names);
         }
-    }
-
-    /// Whether rows `a` and `b` fit side by side, each in `half` the
-    /// panel: both short ([`short_width`]), on a panel [`TWO_COLUMNS`]
-    /// wide, with room for their units and chips.
-    fn pair_fits(&self, a: &Row, b: &Row, half: f32) -> bool {
-        let ui = self.ui;
-        if self.shift != 0.0 || ui.content_region_avail()[0] < TWO_COLUMNS {
-            return false;
-        }
-        let lead = label_col(ui) - ui.cursor_pos()[0];
-        let fits = |r: &Row| {
-            short_width(r.field).is_some_and(|w| lead + w + self.tail_width(r) + 2.0 * GAP <= half)
-        };
-        fits(a) && fits(b)
     }
 
     /// The line that shows or hides an element's empty lists
@@ -1013,9 +1010,10 @@ impl Cx<'_, '_> {
     /// the width its type needs ([`Cx::value_width`]).
     fn label(&mut self, at: u32, layout: &Arc<Layout>, r: &Row) {
         let ui = self.ui;
+        hierarchy::row_backdrop(ui, self.is_selected(r));
         self.dot(r);
         ui.align_text_to_frame_padding();
-        let col = label_col(ui) + self.shift;
+        let col = label_col(ui);
         let width = (col - ui.cursor_pos()[0] - GAP).max(1.0);
         // A named field's label is dim, an unnamed one's faint.
         let ink = if r.field.named { crate::theme::DIM } else { crate::theme::FAINT };
@@ -1535,44 +1533,6 @@ impl Cx<'_, '_> {
         }
     }
 
-    fn string_id(&mut self, a: u32, f: &Field, b: &[u8]) {
-        let ui = self.ui;
-        let v = le(b, 0, 4) as u32;
-        let current = match self.doc.string(v) {
-            Some(s) => s.to_owned(),
-            None if v == u32::MAX => String::new(),
-            None => format!("#{v:#010x}"),
-        };
-        let text = self
-            .st
-            .text
-            .entry((self.tag, a))
-            .or_insert_with(|| current.clone());
-        let entered = ui.input_text("##v", text).enter_returns_true(true).build();
-        let active = ui.is_item_active();
-        let typed = text.clone();
-        if entered || ui.is_item_deactivated_after_edit() {
-            if typed == current {
-            } else if typed.is_empty() {
-                self.write(a, u32::MAX.to_le_bytes().to_vec(), &f.name);
-            } else if let Some(id) = self.doc.string_id(&typed) {
-                self.write(a, id.to_le_bytes().to_vec(), &f.name);
-            } else {
-                // A string the map lacks: added to the map with the write.
-                self.actions.push(Action::Tag(TagAction::SetString {
-                    tag: self.tag,
-                    address: a,
-                    text: typed,
-                    label: f.name.clone(),
-                }));
-            }
-            self.st.text.remove(&(self.tag, a));
-        } else if !active {
-            // Follow the field (undo, another element) while not typing.
-            self.st.text.insert((self.tag, a), current);
-        }
-    }
-
     /// A list: `Parts    2 items` with **Add**; open, one element's fields
     /// directly, or a row per element (`1  scope`, clipped, with a filter
     /// past [`FILTER_AFTER`]) of which one is open at a time. An empty list
@@ -2018,6 +1978,7 @@ mod tests {
             ("fields/row.rs", include_str!("fields/row.rs")),
             ("fields/form.rs", include_str!("fields/form.rs")),
             ("fields/block_bar.rs", include_str!("fields/block_bar.rs")),
+            ("fields/hierarchy.rs", include_str!("fields/hierarchy.rs")),
             ("fields/reference.rs", include_str!("fields/reference.rs")),
         ] {
             assert!(!text.contains(combo), "{file} draws a combo");

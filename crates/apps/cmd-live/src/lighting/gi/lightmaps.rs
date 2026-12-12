@@ -667,15 +667,6 @@ fn bake_one(
     let held = level_packs::lightmap_bundle::Bundle::read_manifest(&path)
         .ok()
         .filter(|m| keeps(&m.tier, tier.into(), b.resume))
-        // A kept bundle with no live bounce file beside it, or one the game
-        // would not take (it does not read in this version, or it is
-        // another bundle's), is baked again: the file comes from this bake
-        // (`write_live_bounce`), and Dynamic needs it (dynamic-live-gi.md,
-        // "Made on its own").
-        .filter(|m| {
-            let beside = level_packs::live_bounce::LiveBounce::path_beside(&path);
-            beside.is_file() && level_packs::live_bounce::LiveBounce::read(&beside).is_ok_and(|lb| lb.state_hash == m.state_hash)
-        })
         .map(|m| m.tier);
     if let Some(held) = held {
         let bytes = std::fs::metadata(&path).map_or(0, |m| m.len());
@@ -886,49 +877,22 @@ fn bake_one(
             .ok(),
         None => None,
     };
-    // The live sun's bounce beside the bundle (live-bounce.md, "The live
-    // sun's bounce") is made from the transport, the fit and the level
-    // alone, beside the pages' bake: that waits on the device more than on
-    // the cores. The file is written once the bundle is.
-    let live = LiveInputs {
-        bundle: &path,
-        transport: &transport,
-        world: &world,
-        baseline: &baseline,
-        sky_gain: rcp.sky_gain,
-        fill: rcp.fill,
-        gain: baseline.gain,
-        sun: suns.first(),
-        sun_ids: &sun_ids,
-        sources: &sources,
-        pages: &pages,
-        mesh: &input.mesh,
-        level: receiver_level,
-        state_hash,
-    };
-    let (baked, (live_made, live_seconds)) = std::thread::scope(|s| {
-        let making = s.spawn(|| {
-            let live_started = std::time::Instant::now();
-            (make_live_bounce(&live), live_started.elapsed())
-        });
-        let baked = if let Some((only, _)) = &partial {
-            light_bake::bake_bsp_pages(&bake_input, tier, b.memory, only, device, queue, cache)
-        } else if progressive {
-            light_bake::bake_bsp_progressive(&bake_input, b.memory, device, queue, cache, |preview| {
-                preview.bundle.write(&path).with_context(|| format!("write {}", path.display()))?;
-                println!(
-                    "{name} BSP {bsp_index}: preview {:.1} s, written; refining to standard
+    let baked = if let Some((only, _)) = &partial {
+        light_bake::bake_bsp_pages(&bake_input, tier, b.memory, only, device, queue, cache)
+    } else if progressive {
+        light_bake::bake_bsp_progressive(&bake_input, b.memory, device, queue, cache, |preview| {
+            preview.bundle.write(&path).with_context(|| format!("write {}", path.display()))?;
+            println!(
+                "{name} BSP {bsp_index}: preview {:.1} s, written; refining to standard
   phases, memory {}: {}",
-                    preview.seconds, preview.memory, preview.phases
-                );
-                Ok(())
-            })
-        } else {
-            light_bake::bake_bsp(&bake_input, tier, b.memory, device, queue, cache)
-        }
-        .with_context(|| format!("{name} BSP {bsp_index}"))?;
-        anyhow::Ok((baked, making.join().unwrap_or_else(|e| std::panic::resume_unwind(e))))
-    })?;
+                preview.seconds, preview.memory, preview.phases
+            );
+            Ok(())
+        })
+    } else {
+        light_bake::bake_bsp(&bake_input, tier, b.memory, device, queue, cache)
+    }
+    .with_context(|| format!("{name} BSP {bsp_index}"))?;
     drop(span);
     let mut baked = baked;
     let mut carried_line = String::new();
@@ -948,12 +912,6 @@ fn bake_one(
         .bundle
         .write(&path)
         .with_context(|| format!("write {}", path.display()))?;
-    let live_line = made_line(
-        live_made.and_then(|made| write_live_bounce(&live, made, &baked.bundle.manifest.packed, tier.density(&rcp))),
-        name,
-        bsp_index,
-    );
-    println!("{name} BSP {bsp_index}: live bounce {:.1} s, made beside the bake", live_seconds.as_secs_f64());
     let freed = tidy(&path, b.drop_caches);
     if freed.files > 0 {
         println!("{name} BSP {bsp_index}: removed {} files, {} bytes (bundles it replaces, stopped bakes' parts{})", freed.files, freed.bytes, if b.drop_caches { ", caches" } else { "" });
@@ -997,7 +955,6 @@ fn bake_one(
             baked.skyless_texels
         ));
     }
-    line.push_str(&live_line);
     let misses = sky_misses.load(std::sync::atomic::Ordering::Relaxed);
     if misses > 0 {
         line.push_str(&format!(
@@ -1104,163 +1061,6 @@ fn suns(input: &ReceiversInput) -> Vec<SunBake> {
             colour: s.colour,
         })
         .collect()
-}
-
-/// [`make_live_bounce`] then [`write_live_bounce`]: the file's line for a
-/// bake's output, and its failure on stderr. The converted Halo 3 level's
-/// bake takes this (`level_bake`); the Halo 2 bake makes its file beside
-/// the bake ([`bake_one`]).
-pub(super) fn live_bounce_line(l: &LiveInputs, packed: &[level_packs::lightmap_bundle::ChartRemap], scale: u32, name: &str, bsp_index: usize) -> String {
-    made_line(make_live_bounce(l).and_then(|made| write_live_bounce(l, made, packed, scale)), name, bsp_index)
-}
-
-/// [`write_live_bounce`]'s line for a bake's output, and its failure on
-/// stderr.
-fn made_line(written: Result<Option<String>>, name: &str, bsp_index: usize) -> String {
-    match written {
-        Ok(Some(said)) => format!("\n  live bounce: {said}"),
-        Ok(None) => "\n  live bounce: none (no sun)".to_string(),
-        Err(e) => {
-            eprintln!("{name} BSP {bsp_index}: live bounce not written: {e:#}");
-            String::new()
-        }
-    }
-}
-
-/// What the live sun's bounce file is made from ([`make_live_bounce`]).
-pub(super) struct LiveInputs<'a> {
-    /// The bundle the file goes beside.
-    pub(super) bundle: &'a Path,
-    pub(super) transport: &'a Transport,
-    /// The level, for the lamp taps' and the keys' shadow rays.
-    pub(super) world: &'a World<'a>,
-    /// The fit, whose sky, glows, placed lights, fill and receivers light
-    /// Bright Dynamic (dynamic-live-gi.md, "Bright Dynamic").
-    pub(super) baseline: &'a cache::Baseline,
-    /// The recipe's `sky_gain` and `fill`, as the bundle takes them.
-    pub(super) sky_gain: f32,
-    pub(super) fill: f32,
-    /// The fit's albedo gain (`cache::Baseline::gain`).
-    pub(super) gain: f32,
-    /// The bundle's first sun, the one the live sun moves.
-    pub(super) sun: Option<&'a SunBake>,
-    pub(super) sun_ids: &'a [(usize, usize)],
-    pub(super) sources: &'a light_bake::Sources,
-    pub(super) pages: &'a [PageSpec],
-    /// The receivers' mesh: a page's level 0 when the receivers are coarser
-    /// (`light_bake::live::Fine`).
-    pub(super) mesh: &'a light_bake::receivers::Mesh,
-    /// The texel receivers' page level (`disc::Level::receiver_level`).
-    pub(super) level: u32,
-    pub(super) state_hash: content_hash::Sha256,
-}
-
-/// `<state hash>.h2lb` beside the bundle
-/// (docs/engine/native-render/lighting/live-bounce.md, "The live sun's
-/// bounce") made, not written: the transport's surfels lit by the bundle's
-/// first sun, which is the transport's sun of the same scenario sky and
-/// light. `None` for a bundle with no sun. It takes the transport, the fit
-/// and the level alone and none of the bake's pages, so the Halo 2 bake
-/// makes it beside them ([`bake_one`]).
-pub(super) fn make_live_bounce(l: &LiveInputs) -> Result<Option<level_packs::live_bounce::LiveBounce>> {
-    let Some(sun) = l.sun else {
-        return Ok(None);
-    };
-    let k = l
-        .sun_ids
-        .iter()
-        .position(|&(sky, light)| sky == sun.sky as usize && light == sun.light as usize)
-        .context("the bundle's sun is not among the transport's")?;
-    let sky = l.sources.suns[k].sky;
-    let lit = |cluster: u32| l.sources.cluster_sky.get(cluster as usize).copied().flatten() == Some(sky);
-    let grids: std::collections::HashMap<u32, [u32; 2]> = l
-        .pages
-        .iter()
-        .map(|p| (p.index, [(p.size[0] >> l.level).max(1), (p.size[1] >> l.level).max(1)]))
-        .collect();
-    let grid = |page: u32| grids.get(&page).copied();
-    // Over the receiver cap the receivers are a page's level 1; the file
-    // lays each page on its level 0 so a texel reads its own chart's
-    // gather (live-bounce.md, "Gathers").
-    let sizes: std::collections::HashMap<u32, [u32; 2]> = l.pages.iter().map(|p| (p.index, p.size)).collect();
-    let fine = |page: u32| -> Option<light_bake::live::Fine> {
-        (l.level > 0).then(|| sizes.get(&page).map(|&size| light_bake::live::Fine::of(l.mesh, page, size))).flatten()
-    };
-    let rho = light_bake::solve::reflectance(l.transport, l.gain);
-    // Bright Dynamic's sources in page units (gpu-lightmaps.md, "Units"):
-    // the solve's sky and glow are exitance, over 255 with no pi; the
-    // placed lights' and the fill's are irradiance, over 255.
-    let b = l.baseline;
-    let page = |v: &[light_bake::V3], gain: f32| -> Vec<light_bake::V3> { v.iter().map(|c| c.map(|x| x * gain * cache::PAGE_UNIT)).collect() };
-    let sky = page(&b.sky, l.sky_gain);
-    let glows = page(&b.glows, 1.0);
-    let lamps = page(&b.lights, 1.0);
-    let fill = b.page_fill(l.fill);
-    let target = page(&b.receivers, 1.0);
-    let dynamic = light_bake::live::Dynamic { world: l.world, sources: l.sources, sky: &sky, glows: &glows, lamps: &lamps, fill: &fill, target: &target };
-    let made = light_bake::live::make(
-        l.transport,
-        &light_bake::live::Inputs {
-            state_hash: l.state_hash,
-            to_sun: sun.direction,
-            k: sun.colour,
-            rho: &rho,
-            lit: &lit,
-            grid: &grid,
-            fine: Some(&fine),
-            dynamic: Some(dynamic),
-        },
-    )
-    .map_err(anyhow::Error::msg)?;
-    Ok(Some(made))
-}
-
-/// [`make_live_bounce`]'s file written beside the bundle, its pages laid
-/// out as the bundle's are: `packed` is the bundle's repacked charts
-/// (gpu-lightmaps.md, "Repacked charts") and `scale` its pages' scale over
-/// `pages`' sizes (no `packed`: a bundle on retail's layout). `None`, and
-/// a file of the same name removed, for a bake with no sun. Gives the log's
-/// account of it: the surfels, the texel gathers and the share of the
-/// gathers' rays that met a surfel (live-bounce.md, "Gathers").
-pub(super) fn write_live_bounce(
-    l: &LiveInputs,
-    made: Option<level_packs::live_bounce::LiveBounce>,
-    packed: &[level_packs::lightmap_bundle::ChartRemap],
-    scale: u32,
-) -> Result<Option<String>> {
-    let path = level_packs::live_bounce::LiveBounce::path_beside(l.bundle);
-    let Some(mut made) = made else {
-        let _ = std::fs::remove_file(&path);
-        return Ok(None);
-    };
-    let sizes: std::collections::HashMap<u32, [u32; 2]> = l.pages.iter().map(|p| (p.index, p.size)).collect();
-    // The receivers lie on retail's layout; the bundle's pages on its own.
-    if !packed.is_empty() {
-        for p in &mut made.pages {
-            let charts: Vec<level_packs::lightmap_bundle::ChartRemap> = packed.iter().filter(|c| c.page == p.page).copied().collect();
-            if let Some(&size) = sizes.get(&p.page) {
-                *p = p.repacked(&charts, size, size.map(|v| v * scale.max(1)));
-            }
-        }
-    }
-    made.write(&path).with_context(|| format!("write {}", path.display()))?;
-    let gathers = made.gather_count();
-    let on_surfels: f32 = made.gather_words.iter().map(|&w| level_packs::live_bounce::tap_weight(w)).sum();
-    let empty = (0..gathers as u32).filter(|&g| made.gather(g).is_empty()).count();
-    let open: f32 = made.texel_sky.iter().map(|&w| level_packs::live_bounce::openness(w)).sum();
-    let keys = made.clusters.iter().map(|c| c.key).fold((f32::INFINITY, f32::NEG_INFINITY), |(lo, hi), k| (lo.min(k), hi.max(k)));
-    Ok(Some(format!(
-        "{} surfels, {gathers} texel gathers ({} links, {empty} meet no surfel), {:.0}% of their rays on surfels, {:.0}% on the sky; {} placed lights, {} lamp taps; cluster keys {:.2} to {:.2}, meter {:.2}",
-        made.surfels.len(),
-        made.gather_words.len(),
-        100.0 * on_surfels / gathers.max(1) as f32,
-        100.0 * open / gathers.max(1) as f32,
-        made.lamps.len(),
-        made.tap_words.len(),
-        keys.0,
-        keys.1,
-        made.meter_ref
-    )))
 }
 
 /// Whether a cached transport was traced for the `receivers` this BSP

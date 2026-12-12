@@ -412,23 +412,21 @@ reads `tag · breadcrumb · reason`, without addresses.
 ### The tag sheet
 
 The Bench's Fields lens for a tag (`ui/tags.rs` `fields`), under the Bench
-head. One header block says what is open and where edits go, then Links,
-then the fields, editable at once:
+head. The head says what is open and where an edit goes; the sheet has the
+fields, editable at once, with the references beside or after them:
 
 ```text
- Scenario tags 212      x | [#] battle_rifle  [Weapon] [This scenario]   New from this  Bring into
- [Filter tags...   ] | Fields  VR poses  Bytes  Live  Patches
- All Bitmap Weapon   | objects/weap…/battle_rifle [copy] 8.2 KB · 1 unsaved   [Tag v]
- v Weapons  (14)     +--------------------------------+----------------------------+
- | battle_rifle  weap| [Search fields] [ ] Changed ...| preview (model, bitmap)    |
- | smg           weap|                                | Links                      |
- v Bitmaps  (96)     | Object type      [ Weap     ]  | [All] [Uses 39] [Used by 2]|
- | ...               | Bounding radius  [ 0.1500   ]  | Uses 39                    |
-                     | Model  battle_rifle [Open] ... |  # battle_rifle   model    |
-                     | ...                            |  ...   Show all 39         |
-                     |                                | Used by 2                  |
-                     |                                |  # rifle_spawn  palette[0] |
-                     |                                | > History  > Resources     |
+ Scenario tags 212      x | < > [#] battle_rifle                                   More  Ask Agent
+ [Filter tags...   ] | weap  objects\weapons\rifle\battle_rifle\battle_rifle [copy]
+ All Bitmap Weapon   | Shared - edits reach all 9 maps - saved in street-pass
+                     | Fields  VR poses  Bytes  Live  Patches
+ v Weapons  (14)     | 8.2 KB - 1 unsaved                                               [Tag v]
+ | battle_rifle  weap| Editing in 9 maps  [All scenarios]
+ | smg           weap+--------------------------------+----------------------------+
+ v Bitmaps  (96)     | [Search fields] [ ] Changed ...| preview (model, bitmap)    |
+ | ...               | Object type      [ Weap     ]  | Links                      |
+                     | Model  battle_rifle [Open] ... | [All] [Uses 39] [Used by 2]|
+                     | ...                            | > History  > Resources     |
                      +--------------------------------+----------------------------+
 ```
 
@@ -436,17 +434,19 @@ The column at the left is the Scenario tags column ([frame.md](frame.md#map-tags
 
 | Part | What it holds |
 |---|---|
-| Bench head | Back and Forward (Cmd+[ and Cmd+], mouse buttons 4 and 5) with the link Back returns to as a crumb, the type glyph and name (the whole path its tooltip) and the type chip; at the right **Back to <map>** (the level and its tools; **Open <map>** for a browsed map), **New from this** and **Bring into**; under them the lens tabs. The name gives way to the chip down to 120 points (`Studio::tag_head_rows`) |
-| Edit line | The sheet's first row under the path (`tags::edit_line`): **Editing inside <map>** (the open map only, kept as a patch for it in the write target) or **Editing in n maps** (every map that uses the tag), then the scope chip, **This scenario** or **All scenarios**. The chip's tooltip says which, in which package and for how many maps; a click switches it, and the tag keeps the choice while the map is open (`TagsUi::set_scope`, the link's `Scope`). A tag one map alone holds reads **This scenario only** or **Only in <map>** after it. A map browsed without being open reads **Viewing in <map>** with **Edit in a map** beside it on the same line, and no separate **Read only** pill; the reason is the text's tooltip. The tag's document tab carries the same chip |
-| Path row | The path cut in the middle (both ends stay, `theme::fit_middle`; the whole path its tooltip) with a copy button, the size, the unsaved count and the BSP; at the right the group's own editor (Open Bitmap editor, ...) and **Tag**: favourite, **Export...** with its two options, **Import over this tag...** |
+| Bench head | Back and Forward, type and name, **More** and [Ask Agent](studio-chat.md). **More** groups [World beside](frame.md#docking), return to the map or preceding link, **New from this** and **Bring into**. Narrow panes move the actions below the title |
+| Path | The group code and selectable path with Copy share a row with the destination when both fit. Long paths get the whole row and wrap at separators |
+| Destination | What an edit does: **Read-only** and why, **Editable**, or **Shared** with how many maps it reaches, and the package it is saved in. Under it, the lens tabs |
+| Edit line | The sheet's row under the size (`tags::edit_line`): **Editing inside <map>** (the open map only, kept as a patch for it in the write target) or **Editing in n maps** (every map that uses the tag), then the scope chip, **This scenario** or **All scenarios**. The chip's tooltip says which, in which package and for how many maps; a click switches it, and the tag keeps the choice while the map is open (`TagsUi::set_scope`, the link's `Scope`). A tag one map alone holds reads **This scenario only** or **Only in <map>** after it. A map browsed without being open reads **Viewing in <map>** with **Edit in a map** beside it on the same line, and no separate **Read only** pill; the reason is the text's tooltip. The tag's document tab carries the same chip |
+| Size row | The sheet's first row: the size, the unsaved count and the BSP; at the right the group's own editor (Open Bitmap editor, ...) and **Tag**: favourite, **Export...** with its two options, **Import over this tag...** |
 | Status chips | On the edit line, only when the tag is not plainly editable (`TagHeader::draw_status`): **Read only** for a tag this map may not write, the reason said once, in its tooltip; **Queued in Patches** or **Sent to the game** while a game is linked; **Shared** with the shared-cache note as its tooltip. A tag that cannot be read says why in words. **Edit in a map** follows them and lists **Edit only in <map>** for each map that holds the tag and **Edit in all n maps**; a pick opens that map with the tag's tab in front and that scope |
 | Form | The field search and the rows, editable as soon as the tag opens. It scrolls on its own |
 | Preview | The tag's picture in a well. A tag with no picture has no well: a group with no preview draws nothing, and one whose preview failed reads a dim `No preview` line with the reason as its tooltip |
 | Links | One section: chips (**All links**, then each kind with its count) over the kinds that have rows: **Uses** and **Used by** (each row names the field it is linked through, from the map's reference graph, `ui/disc.rs`; the Index's rows stand in until the graph is read), **Holds**, **Held by**, **Placements**, **Maps**. A kind shows 8 rows beside the form, 4 stacked, then **Show all**. A click previews the target in a tab, a double-click keeps the tab, a Cmd/Ctrl-click or a middle click opens it in a tab beside; an incoming link opens its source at the field |
-| History, Resources | Folded lists under Links: the package changes of the tag and its resources. A list with nothing in it is not drawn. The datum, the address and the layout's coverage are the tooltip of the size on the path row |
+| History, Resources | Folded lists under Links: the package changes of the tag and its resources. A list with nothing in it is not drawn. The datum, the address and the layout's coverage are the tooltip of the size on the size row |
 
 A sheet narrower than 760 points stacks them: the preview (200 points),
-Links, the form, then History and Resources. On a wide sheet
+the form, then Links, History and Resources. On a wide sheet
 `tags::form_and_aside` lays out the two panes one point short of the height
 left, so the sheet itself never scrolls, with a grip between them: a drag
 sets the aside's width, and the chevron at the aside's top folds it away

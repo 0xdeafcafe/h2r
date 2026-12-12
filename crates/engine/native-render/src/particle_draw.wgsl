@@ -629,33 +629,40 @@ fn smoke_through_at(p: vec3<f32>) -> f32 {
     return mix(1.0, clamp(t, 0.0, 1.0), past);
 }
 
-// The cascades' lit fraction at world `p`, offset 1.5 texels towards the
-// sun: the first cascade that holds it, four 2x2 compares a texel apart;
-// lit off every cascade or with the sun term off.
+// The sun maps' lit fraction at world `p`, offset 1.5 texels towards the
+// sun: the lesser of the static map's and the moving map's, four 2x2
+// compares a texel apart each, light off a map or with the sun term off.
+// The same lookup as shaders::psh's `xps_sun_map_lit`, without the
+// receiver's slope.
+fn particle_map_lit(k: i32, layer: i32, p: vec3<f32>) -> f32 {
+    let to_sun = xps_sun.light.xyz;
+    let q = vec4<f32>(p + to_sun * (1.5 * xps_sun.info[k].x), 1.0);
+    let x = dot(xps_sun.cascade[4 * k], q);
+    let y = dot(xps_sun.cascade[4 * k + 1], q);
+    let z = dot(xps_sun.cascade[4 * k + 2], q);
+    let reach = max(abs(x), abs(y));
+    if (reach >= 1.0 || z < 0.0 || z > 1.0) {
+        return 1.0;
+    }
+    var scale = 1.0;
+    if (k == 1) { scale = 0.5; }
+    let uv = vec2<f32>(x * 0.5 + 0.5, 0.5 - y * 0.5) * scale;
+    // Half a texel (sun_world::EDGE, 1024).
+    let o = 0.5 / 1024.0;
+    let ref_z = clamp(z - xps_sun.info[k].y, 0.0, 1.0);
+    var sum = 0.0;
+    sum += textureSampleCompareLevel(xps_sun_map, xps_sun_cmp, uv + vec2<f32>(-o, -o), layer, ref_z);
+    sum += textureSampleCompareLevel(xps_sun_map, xps_sun_cmp, uv + vec2<f32>(o, -o), layer, ref_z);
+    sum += textureSampleCompareLevel(xps_sun_map, xps_sun_cmp, uv + vec2<f32>(-o, o), layer, ref_z);
+    sum += textureSampleCompareLevel(xps_sun_map, xps_sun_cmp, uv + vec2<f32>(o, o), layer, ref_z);
+    return mix(1.0, sum * 0.25, clamp((1.0 - reach) / 0.2, 0.0, 1.0));
+}
+
 fn particle_sun_lit(p: vec3<f32>) -> f32 {
     if (xps_sun.off.w == 0.0) {
         return 1.0;
     }
-    let to_sun = xps_sun.light.xyz;
-    // Half a cascade texel (sun_world::EDGE, 2048).
-    let o = 0.5 / 2048.0;
-    for (var k = 0; k < 3; k = k + 1) {
-        let q = vec4<f32>(p + to_sun * (1.5 * xps_sun.info[k].x), 1.0);
-        let x = dot(xps_sun.cascade[4 * k], q);
-        let y = dot(xps_sun.cascade[4 * k + 1], q);
-        let z = dot(xps_sun.cascade[4 * k + 2], q);
-        let uv = vec2<f32>(x * 0.5 + 0.5, 0.5 - y * 0.5);
-        if (all(uv >= vec2<f32>(0.0)) && all(uv <= vec2<f32>(1.0)) && z >= 0.0 && z <= 1.0) {
-            let ref_z = clamp(z - xps_sun.info[k].y, 0.0, 1.0);
-            var sum = 0.0;
-            sum += textureSampleCompareLevel(xps_sun_map, xps_sun_cmp, uv + vec2<f32>(-o, -o), k, ref_z);
-            sum += textureSampleCompareLevel(xps_sun_map, xps_sun_cmp, uv + vec2<f32>(o, -o), k, ref_z);
-            sum += textureSampleCompareLevel(xps_sun_map, xps_sun_cmp, uv + vec2<f32>(-o, o), k, ref_z);
-            sum += textureSampleCompareLevel(xps_sun_map, xps_sun_cmp, uv + vec2<f32>(o, o), k, ref_z);
-            return sum * 0.25;
-        }
-    }
-    return 1.0;
+    return min(particle_map_lit(0, i32(xps_sun.split.z), p), particle_map_lit(1, 2, p));
 }
 
 // The live sun's strength with the Glamour boost (shaders::psh

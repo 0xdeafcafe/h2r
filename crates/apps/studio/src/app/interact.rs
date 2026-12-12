@@ -1779,7 +1779,7 @@ impl App {
         if self.water.on {
             if self.water.drag.take().is_some() || self.water.picker {
                 self.water.picker = false;
-            } else if self.water.selected.take().is_none() {
+            } else if !self.water_deselect() {
                 let _ = self.water_set_tool(false);
             }
             return;

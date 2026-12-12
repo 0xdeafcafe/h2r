@@ -73,9 +73,22 @@ fn grab(parts: &Parts, after: Option<u64>) -> Result<Option<Grabbed>, String> {
     )?;
     Ok(Some(Grabbed {
         seq: frame.seq,
+        camera: frame.camera.map(picture_camera),
         size: frame.size,
         rgba,
     }))
+}
+
+fn picture_camera(camera: gfx::present_camera::Camera) -> agent_proto::picture::PictureCamera {
+    // Use the projection's vertical scale when the scene extracted it.
+    let fov = match camera.projection_xy {
+        Some([_, y, _, _]) if y.is_finite() && y.abs() > 0.0 => 2.0 * y.abs().recip().atan(),
+        _ => camera.fov,
+    };
+    agent_proto::picture::PictureCamera {
+        position: camera.position, forward: camera.forward, up: camera.up,
+        fov, near: camera.near, far: camera.far,
+    }
 }
 
 /// A surface picture's GPU side: the frame copied into one of three shared
@@ -161,6 +174,7 @@ impl agent_proto::picture_surface::SurfaceWriter for SurfacePair {
             .map_err(|e| format!("the picture surface copy: {e}"))?;
         Ok(Some(Written {
             seq: frame.seq,
+            camera: frame.camera.map(picture_camera),
             pair: Pair {
                 generation: made.generation,
                 ids: [made.surfaces[0].id(), made.surfaces[1].id(), made.surfaces[2].id()],

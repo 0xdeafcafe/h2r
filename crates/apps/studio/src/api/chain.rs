@@ -253,7 +253,7 @@ fn layout(app: &mut App, p: &P) -> Reply {
     if let Some(filter) = p.get("tags") {
         let filter = P(filter);
         if !filter.0.is_object() {
-            return Err(err(code::INVALID_PARAMS, "tags: an object {types?, text?, uses?, maps?, mode?, group_by?}"));
+            return Err(err(code::INVALID_PARAMS, "tags: an object {types?, text?, view?, anchor?, uses?, maps?, mode?, group_by?}"));
         }
         if let Some(types) = filter.get("types") {
             let ids = types.as_array().and_then(|a| a.iter().map(Value::as_str).collect::<Option<Vec<_>>>())
@@ -283,6 +283,29 @@ fn layout(app: &mut App, p: &P) -> Reply {
         }
         if let Some(text) = filter.opt_str("text")? {
             text.clone_into(&mut tags.text);
+        }
+        if let Some(name) = filter.opt_str("view")? {
+            let arrange = crate::app::map_tags::Arrange::ALL.into_iter()
+                .find(|a| a.label().eq_ignore_ascii_case(name))
+                .ok_or_else(|| err(code::INVALID_PARAMS, "tags.view: type, path, related or similar"))?;
+            if arrange.anchored() && !tags.arrange.anchored() {
+                tags.anchor = None;
+            }
+            tags.arrange = arrange;
+        }
+        match filter.0.get("anchor") {
+            None => {}
+            Some(Value::Null) => tags.anchor = None,
+            Some(want) => {
+                if !app.session.is_open() {
+                    return Err(err(code::REFUSED, "tags.anchor: open a level first"));
+                }
+                app.sync_tags();
+                let id = crate::app::tag_api::lookup(&app.tags, want)
+                    .map_err(|e| err(code::INVALID_PARAMS, format!("tags.anchor: {e}")))?;
+                let entry = app.tags.tag(id).ok_or_else(|| err(code::INVALID_PARAMS, "tags.anchor: unknown tag"))?;
+                tags.anchor = Some(::tags::repo::TagKey::new(entry.group, &entry.name));
+            }
         }
         // Find uses: a tag of the open map, or null to show every tag again.
         match filter.0.get("uses") {

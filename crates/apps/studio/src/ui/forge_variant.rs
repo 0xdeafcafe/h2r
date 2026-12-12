@@ -1,8 +1,8 @@
 //! The Forge map variant document (`Doc::Forge`,
 //! docs/apps/studio/studio-flow.md, "Forge variants and items"): one
-//! column that fits the Inspector. The header (name, Save, Open variant,
-//! Export, the mode switch), a folded Budget of the categories in use, the
-//! palette inline (`forge_palette`), and the variant's things as rows. The
+//! column that fits the Inspector. The header identifies the map and variant,
+//! with save, export and Forge play routes. A searchable placement list,
+//! selected properties and the palette use the same document actions as the API. The
 //! fields the variant writes of the selected thing are typed controls: a
 //! switch, a number, a row of numbers, a text box for a text. A number
 //! sets the field when the control is let go ([`ForgeAction::Set`]); the
@@ -52,6 +52,7 @@ pub struct ForgeVariantUi {
     error: Option<String>,
     /// The Open variant dialog's search and the rows it last read, by map.
     query: String,
+    placement_query: String,
     listed: Option<Vec<Group>>,
 }
 
@@ -70,6 +71,14 @@ pub(crate) fn row_label(thing: &Thing) -> String {
         (false, false) => "the map's own, edited",
     };
     format!("{item}  [{origin}]  {} fields", thing.fields.len())
+}
+
+/// Match all search words against the entry identity and its full tag path.
+fn placement_matches(thing: &Thing, query: &str) -> bool {
+    let path = thing.item().map(|tag| tag.path).unwrap_or_default();
+    let haystack = format!("{} {} {}", row_label(thing), target_text(thing.target), path)
+        .to_lowercase().replace('/', "\\");
+    query.to_lowercase().replace('/', "\\").split_whitespace().all(|word| haystack.contains(word))
 }
 
 const OPEN_POPUP: &str = "Open a Forge variant###forge-open-dialog";
@@ -128,7 +137,6 @@ fn header(ui: &Ui, app: &App, head: &Head, actions: &mut Vec<Action>) -> bool {
     ui.same_line();
     let pick = controls::picker(ui, "Open variant", "forge-open");
     ui.set_item_tooltip("Another Forge variant, of this map or any other");
-    ui.same_line();
     if controls::picker(ui, "Export", "forge-export") {
         let name = format!("{}.{}", head.file, forge::files::variants::VARIANT_EXT);
         let picked = rfd::FileDialog::new()
@@ -141,6 +149,7 @@ fn header(ui: &Ui, app: &App, head: &Head, actions: &mut Vec<Action>) -> bool {
         }
     }
     ui.set_item_tooltip("Write the variant file to a path of your choice");
+    ui.same_line();
     let on = app.forge_mode_on();
     if controls::switch(ui, "Forge mode", "forge-mode-switch", on) {
         actions.push(if on { Action::LeaveForge } else { Action::OpenForge });
@@ -478,8 +487,13 @@ pub(crate) fn properties(
     let chips = |ui: &Ui, title: &str, key: &str, options: &[String], current: Option<usize>| -> Option<Option<usize>> {
         ui.text_disabled(title);
         let mut picked = None;
+        let width = ui.content_region_avail()[0];
+        let mut used = 0.0;
         for (i, text) in std::iter::once("None".to_owned()).chain(options.iter().cloned()).enumerate() {
-            ui.same_line();
+            let w = controls::filter_chip_width(ui, None, &text);
+            if used > 0.0 && used + 4.0 + w <= width { ui.same_line(); used += 4.0; }
+            else if used > 0.0 { used = 0.0; }
+            used += w;
             let on = current.map_or(0, |c| c + 1) == i;
             if controls::filter_chip(ui, None, &text, &format!("forge-prop-{key}-{target}-{i}"), on) && !on {
                 picked = Some(i.checked_sub(1));
@@ -511,8 +525,13 @@ pub(crate) fn properties(
         b if OBJECT_BLOCKS.contains(&b) => {
             ui.text_disabled("Game types");
             let set_now = now.games.unwrap_or(GameSet::ALL);
+            let width = ui.content_region_avail()[0];
+            let mut used = 0.0;
             for (index, name) in ENGINES {
-                ui.same_line();
+                let w = controls::filter_chip_width(ui, None, name);
+                if used > 0.0 && used + 4.0 + w <= width { ui.same_line(); used += 4.0; }
+                else if used > 0.0 { used = 0.0; }
+                used += w;
                 let on = set_now.has(index);
                 if controls::filter_chip(ui, None, name, &format!("forge-prop-game-{target}-{index}"), on) {
                     let mut engines = set_now.engines();
@@ -602,66 +621,75 @@ pub(super) fn window(
                 app.forge_variants.picker = true;
             }
             picker_dialog(ui, app, st, actions);
-            if theme::fold(ui, "Game and Live##forge-live", false) {
-                live(ui, app, actions);
+            live(ui, app, actions);
+            if theme::fold(ui, "Live upload##forge-live", false) {
                 live_account(ui, app, actions);
+            }
+            if let Some(open) = &app.forge_variants.open {
+                match forge_doc::play_form(&open.doc).check_variant() {
+                    Ok(()) => dim_line(ui, "Variant checks passed for save and export."),
+                    Err(e) => crate::ui::states::failed(ui, "Variant check", &e.to_string()),
+                }
             }
             if let Some(open) = &app.forge_variants.open {
                 budget_fold(ui, app, open);
                 selected_block(ui, app, open, actions);
             }
-            if theme::fold(ui, "Palette##forge-palette-fold", true) {
-                palette.inline(ui, app, gpu, pictures);
-            }
             let Some(open) = &app.forge_variants.open else { return };
-            if !theme::fold_count(ui, "Placed", rows.len(), true) {
-                return;
-            }
-            if rows.is_empty() {
-                ui.text_disabled("This variant places and edits nothing.");
-            }
-            for thing in &rows {
-                let target = target_text(thing.target);
-                let focused = open.selected.as_deref() == Some(target.as_str());
-                let selected = focused || open.selection.contains(&target);
-                let line = controls::fit_text(ui, &row_label(thing), ui.content_region_avail()[0] - 16.0);
-                if ui
-                    .selectable_config(format!("{line}##forge-thing-{target}"))
-                    .selected(selected)
-                    .build()
-                {
-                    actions.push(Action::Forge(if ui.io().key_ctrl() || ui.io().key_super() {
-                        ForgeAction::ToggleSelection(target.clone())
-                    } else {
-                        ForgeAction::Select((!focused || !open.selection.is_empty()).then(|| target.clone()))
-                    }));
+            if theme::fold_count(ui, "Placements", rows.len(), true) {
+                let width = ui.content_region_avail()[0];
+                theme::search(ui, "forge-placement-search", "Find a placement", &mut st.placement_query, width);
+                let visible: Vec<_> = rows.iter().filter(|thing| placement_matches(thing, &st.placement_query)).collect();
+                if visible.is_empty() {
+                    ui.text_disabled(if rows.is_empty() { "This variant places and edits nothing." } else { "No placements match." });
                 }
-                if !focused {
-                    continue;
+                theme::bounded_list(ui, "##forge-placement-list", width, 24.0, visible.len(), 6, || {
+                    for thing in &visible {
+                        let target = target_text(thing.target);
+                        let focused = open.selected.as_deref() == Some(target.as_str());
+                        let selected = focused || open.selection.contains(&target);
+                        let line = controls::fit_text(ui, &row_label(thing), ui.content_region_avail()[0] - 16.0);
+                        if ui.selectable_config(format!("{line}##forge-thing-{target}")).selected(selected).build() {
+                            actions.push(Action::Forge(if ui.io().key_ctrl() || ui.io().key_super() {
+                                ForgeAction::ToggleSelection(target.clone())
+                            } else {
+                                ForgeAction::Select((!focused || !open.selection.is_empty()).then(|| target.clone()))
+                            }));
+                        }
+                        ui.set_item_tooltip(controls::tooltip(&row_label(thing)));
+                    }
+                });
+                if let Some(thing) = rows.iter().find(|thing| open.selected.as_deref() == Some(target_text(thing.target).as_str())) {
+                    let target = target_text(thing.target);
+                    theme::section(ui, "Selected placement");
+                    dim_line(ui, &row_label(thing));
+                    ui.indent();
+                    for (field, value) in &thing.fields {
+                        field_control(ui, st, &target, field, value, actions);
+                    }
+                    if thing.fields.is_empty() {
+                        dim_line(ui, "The variant writes no field of this entry.");
+                    }
+                    if let Some(piece) = &thing.piece {
+                        dim_line(ui, &format!("Block-out piece: {piece}"));
+                    }
+                    for note in &thing.notes {
+                        dim_line(ui, note);
+                    }
+                    if !thing.removed {
+                        properties(ui, &open.doc, thing.block, &target, actions);
+                        turn(ui, thing, &target, actions);
+                    }
+                    if !thing.removed && controls::ghost(ui, "Delete", &format!("forge-delete-{target}")) {
+                        actions.push(Action::Forge(ForgeAction::Delete { target: target.clone() }));
+                    }
+                    ui.unindent();
                 }
-                ui.indent();
-                for (field, value) in &thing.fields {
-                    field_control(ui, st, &target, field, value, actions);
-                }
-                if thing.fields.is_empty() {
-                    dim_line(ui, "The variant writes no field of this entry.");
-                }
-                if let Some(piece) = &thing.piece {
-                    dim_line(ui, &format!("Block-out piece: {piece}"));
-                }
-                for note in &thing.notes {
-                    dim_line(ui, note);
-                }
-                if !thing.removed {
-                    properties(ui, &open.doc, thing.block, &target, actions);
-                    turn(ui, thing, &target, actions);
-                }
-                if !thing.removed && controls::ghost(ui, "Delete", &format!("forge-delete-{target}")) {
-                    actions.push(Action::Forge(ForgeAction::Delete { target: target.clone() }));
-                }
-                ui.unindent();
             }
             commit_pending(ui, app, st, actions);
+            if theme::fold(ui, "Add placement##forge-palette-fold", true) {
+                palette.inline(ui, app, gpu, pictures);
+            }
         });
 }
 
@@ -686,6 +714,8 @@ mod tests {
             notes: Vec::new(),
             piece: None,
         };
+        assert!(placement_matches(&thing, "invented/crate added"));
+        assert!(!placement_matches(&thing, "barrel"));
         let block = BlockKind::Crates.name();
         assert_eq!(row_label(&thing), format!("crate  {block}  [added]  1 fields"));
         thing.target = Endpoint::base(BlockKind::Crates, 4);

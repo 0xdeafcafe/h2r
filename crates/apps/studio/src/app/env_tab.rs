@@ -4,7 +4,7 @@
 use super::App;
 
 /// The sections' ids, in the strip's order (`ui::light::Tab::id`).
-pub const IDS: [&str; 8] = ["sun", "sky", "clouds", "world", "fog", "bounce", "bake", "more"];
+pub const IDS: [&str; 7] = ["sun", "sky", "clouds", "world", "bounce", "bake", "more"];
 
 /// The asked and the shown section.
 #[derive(Debug)]

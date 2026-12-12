@@ -53,7 +53,7 @@ A stereo program's fragment reads its eye for one thing: the Dynamic sun's block
 
 ### The Dynamic sun in a multiview pass
 
-`SunBlock` (`XpsSun`) carries the fragment-to-world rows of two eyes: `inverse`, `offset`, `pixel` for view 0 and `right_*` for view 1. `xps_sun_world` picks by `xps_eye`; the cascades, splits and light are the eyes' shared ones (fitted to the cover, `GpuWorld::sun_frame`). The world stage's `record_stereo` builds the block from the left eye's view and the right's (`single_pass::set_second_eye`, set by the run), written once ahead of the run's draws. The objects' `sun_receive` and the world's lightmap stage read the same block.
+`SunBlock` (`XpsSun`) carries the fragment-to-world rows of two eyes: `inverse`, `offset`, `pixel` for view 0 and `right_*` for view 1. `xps_sun_world` picks by `xps_eye`; the maps, the fade and the light are the eyes' shared ones (fitted to the cover, `GpuWorld::sun_frame`). The world stage's `record_stereo` builds the block from the left eye's view and the right's (`single_pass::set_second_eye`, set by the run), written once ahead of the run's draws. The objects' `sun_receive` and the world's lightmap stage read the same block.
 
 The stages that stay per eye and read the block (the shadowed light passes, Dynamic's local-light receivers that cannot join) walk each eye with `xps_eye` 0, so the right eye's walk needs its rows first: `sun_frame` stashes the block both ways (`stash_sun`: both eyes with the left's first, and the eyes swapped). The walk writes the swapped one (`write_right_sun`) after the left eye's submits and before the right eye's, and the both-eyes one (`write_both_sun`) before each run after the first, which reads it again.
 
@@ -108,7 +108,7 @@ Eye-independent work the eye walks share (`immersive::begin_eye_draw` numbers th
 
 | Work | Where it is shared |
 |---|---|
-| Sun cascades: fitted to the eyes' cover, drawn on the first walk | `gpu::GpuWorld::sun_frame`, `SunFrame::record` |
+| Sun maps: fitted to the eyes' cover, drawn on the first walk (a later walk reads the plan, advancing no redraw) | `gpu::GpuWorld::sun_frame`, `SunFrame::record` |
 | Local-light faces (Dynamic lighting): planned from the draw's one offer, drawn on the first walk | `local_shadows::take_offer`, `SunFrame::record` |
 | Sun tiles of the object shadows | `frame_graph::shadows` |
 | Particle kernels: run once for the set | `frame_graph::particles` (`Pooled::updated`) |

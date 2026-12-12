@@ -54,9 +54,12 @@ One key and one button switch between **Edit** and **Play**
 The Play bar shows **Edit** while he plays and **Play** while he is frozen;
 with no Spartan yet its **Walk here** button is the Play. **P** with no text
 field focused is the key (Shift+P is Spartan to camera; at rest it walks).
+
 Tab is not used: the model, mesh and block-out editors take it for their own
 Edit mode. The bar has no Stop: **Shift+F5** and the session menu's **End**
-stop the game, `game.stop` ends it. `game.mode` is the same switch for agents
+stop the game, `game.stop` ends it.
+
+`game.mode` is the same switch for agents
 ([agent-api-pairing.md](agent-api/agent-api-pairing.md)); `game.pause` and
 `game.resume` stay. The switch uses the pause and resume path, never a
 relaunch.
@@ -233,6 +236,41 @@ The game's picture inside Studio is in [game-view.md](game-view.md): the
 World in Play and the Game panel, fed by a shared-memory ring of
 the game's frames, one game session, launched in editor mode or
 connected, with the game always a separate process.
+
+## Step
+
+Open **Engine > Physics** for [Simulation and Shapes](physics-lab.md).
+In Simulation, pause Play and choose **Step 1 tick** to inspect a moving
+body or a contact. The Session menu also steps the number of ticks set
+in Inspect. The editor camera stays live when the simulation is held.
+
+Studio uses `cinematic.step` for its own held game and `session.step`
+for a session pause. A game without the held-step method must use a session
+pause. See `play/step.rs` and [Stepping a game at rest](../../extensions/agent/agent-api-session.md#stepping-a-game-at-rest).
+
+## Sandbox
+
+**Setup** in World and Playtest selects the sandbox and, on multiplayer
+maps, the starting loadout for this level. **Map native** is the default.
+Applying changes ends this level's editor game. Live World prepares the
+new game in the background. Another person's game stays connected and
+cannot take these choices.
+
+| Selection | Map and edits |
+|---|---|
+| Map native or the map’s own sandbox | Studio sends its play copy with document edits. |
+| Another game’s sandbox on a clean original level | The game builds from the imported tag store. It uses the level spawn and owns the tag index, HUD and movement. Live map edits and reload with edits are off. |
+| Another sandbox with changes the store cannot see | Studio explains which changes would be missing. Use Map native to keep editing. |
+| No matching store or level | Studio reports the missing import. Map native needs no sandbox conversion. |
+
+`play/setup/preview.rs` checks how the game will serve the map before
+`play/launch.rs` writes a copy. A store build starts without a map
+override.
+
+For a level on the disc or its Map Pack, Studio compares the
+open file’s header checksum with the original. A modified copy still
+needs Map native after saving and reopening it. The [loadout](playtest.md#play-setup) applies to a scratch
+variant and the saved source stays unchanged.
 
 ## Walk here and Launch
 

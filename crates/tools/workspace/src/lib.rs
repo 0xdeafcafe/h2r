@@ -89,6 +89,7 @@ pub mod cache;
 mod convert;
 pub mod converted;
 pub mod delta;
+pub mod donor;
 mod edit;
 pub mod edits;
 mod firefight_sets;

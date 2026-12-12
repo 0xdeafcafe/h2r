@@ -649,6 +649,7 @@ def root_exports():
     crate_files(
         name = "docs",
         srcs = [
+            "docs/engine/native-render/lighting/day-night.md",
             "docs/engine/sim-sound/sound-instances.md",
             "docs/extensions/agent/agent-api.md",
             "docs/formats/hs/haloscript.md",

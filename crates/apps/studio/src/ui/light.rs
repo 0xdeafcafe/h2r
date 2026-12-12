@@ -1,7 +1,7 @@
 //! The Map home's Environment tool (docs/apps/studio/light-lens.md). The
 //! sky is the page's subject: the day as a bar of sky with the sun on its
 //! arc, the times of day as tiles, then one section at a time behind icon
-//! tabs (Sun, Sky, Clouds, World, Fog, Bounce, Bake, More). Sky leads
+//! tabs (Sun, Sky, Clouds, World, Bounce, Bake, More). Sky leads
 //! with the map's **Original sky | 3D sky** choice and the 3D sky's bodies
 //! (`ui::light_sky3d`). Clouds is the
 //! Clouds editor inline (`ui::clouds_editor::inline`). Every value
@@ -51,14 +51,13 @@ pub enum Tab {
     Sky,
     Clouds,
     World,
-    Fog,
     Bounce,
     Bake,
     More,
 }
 
 impl Tab {
-    pub const ALL: [Tab; 8] = [Tab::Sun, Tab::Sky, Tab::Clouds, Tab::World, Tab::Fog, Tab::Bounce, Tab::Bake, Tab::More];
+    pub const ALL: [Tab; 7] = [Tab::Sun, Tab::Sky, Tab::Clouds, Tab::World, Tab::Bounce, Tab::Bake, Tab::More];
 
     pub const fn label(self) -> &'static str {
         match self {
@@ -66,7 +65,6 @@ impl Tab {
             Tab::Sky => "Sky",
             Tab::Clouds => "Clouds",
             Tab::World => "World",
-            Tab::Fog => "Fog",
             Tab::Bounce => "Bounce",
             Tab::Bake => "Bake",
             Tab::More => "More",
@@ -80,11 +78,16 @@ impl Tab {
             Tab::Sky => "sky",
             Tab::Clouds => "clouds",
             Tab::World => "world",
-            Tab::Fog => "fog",
             Tab::Bounce => "bounce",
             Tab::Bake => "bake",
             Tab::More => "more",
         }
+    }
+
+    /// The sections the strip shows: Bake only when the open map is a
+    /// custom one (`custom`).
+    pub fn shown(custom: bool) -> Vec<Tab> {
+        Tab::ALL.into_iter().filter(|t| custom || *t != Tab::Bake).collect()
     }
 
     /// What the section holds, as its title line says it.
@@ -94,8 +97,7 @@ impl Tab {
             Tab::Sky => "The level's sky: original or 3D, and its atmosphere",
             Tab::Clouds => "The cloud layer: styles, cover and wind",
             Tab::World => "The world's moon, stars and horizon",
-            Tab::Fog => "Fog and light volumes",
-            Tab::Bounce => "Lightmap and bounce light",
+            Tab::Bounce => "The lightmap dials",
             Tab::Bake => "Bake the level's lightmaps and edit their recipe",
             Tab::More => "Every other value, and A/B compare",
         }
@@ -107,7 +109,6 @@ impl Tab {
             Tab::Sky => Mark::Drawn(ToolGlyph::Sky),
             Tab::Clouds => Mark::Drawn(ToolGlyph::Cloud),
             Tab::World => Mark::Font(theme::icon::DISC),
-            Tab::Fog => Mark::Drawn(ToolGlyph::Fog),
             Tab::Bounce => Mark::Drawn(ToolGlyph::Bounce),
             Tab::Bake => Mark::Font(theme::icon::ZAP),
             Tab::More => Mark::Font(theme::icon::SLIDERS),
@@ -118,8 +119,7 @@ impl Tab {
     pub const fn groups(self) -> &'static [Group] {
         match self {
             Tab::Sky => &[Group::Atmosphere],
-            Tab::Fog => &[Group::Volumes],
-            Tab::Bounce => &[Group::Lightmaps, Group::Bounce],
+            Tab::Bounce => &[Group::Lightmaps],
             Tab::More => &[Group::Other],
             Tab::Sun | Tab::Clouds | Tab::World | Tab::Bake => &[],
         }
@@ -129,6 +129,7 @@ impl Tab {
 /// What the tool keeps between frames.
 #[derive(Default)]
 pub struct LightUi {
+    clock: super::light_env::Clock,
     /// The section shown.
     tab: Tab,
     /// The save shown for review: which, and its plan or why there is none.
@@ -158,22 +159,34 @@ pub fn draw(
     app.pairing.engine.params_wanted = true;
     app.pairing.engine.refresh(std::time::Instant::now());
     let dials = look::dials(&app.pairing.engine);
-    let of = |group: Group| dials.iter().filter(|d| d.group == group && valued(d)).collect::<Vec<&Dial>>();
+    // The per-map controls under World own the night dials. A second
+    // raw slider in More would bypass draft history and saving.
+    let of = |group: Group| {
+        dials.iter()
+            .filter(|d| d.group == group && valued(d) && sky_light::night::dial(&d.name).is_none())
+            .collect::<Vec<&Dial>>()
+    };
 
     head(ui, app);
 
     // The subject: the day's sky, and the times of day as tiles.
-    super::light_env::day(ui, app);
+    super::light_env::day(ui, app, &mut st.clock);
 
+    // Bake is there only for a custom map: Halo 1, 2 and 3 maps keep the
+    // lighting they shipped with (`app::light_bake::gate`).
+    let tabs = Tab::shown(app.light_bake_custom_map().is_some());
     if let Some(want) = app.env_tab.want.take()
-        && let Some(tab) = Tab::ALL.iter().find(|t| t.id() == want)
+        && let Some(tab) = tabs.iter().find(|t| t.id() == want)
     {
         st.tab = *tab;
     }
-    let marks: Vec<(Mark, &str)> = Tab::ALL.iter().map(|t| (t.mark(), t.label())).collect();
-    let at = Tab::ALL.iter().position(|t| *t == st.tab).unwrap_or(0);
+    if !tabs.contains(&st.tab) {
+        st.tab = Tab::default();
+    }
+    let marks: Vec<(Mark, &str)> = tabs.iter().map(|t| (t.mark(), t.label())).collect();
+    let at = tabs.iter().position(|t| *t == st.tab).unwrap_or(0);
     if let Some(i) = controls::icon_tabs(ui, "light-tab", &marks, at) {
-        st.tab = Tab::ALL[i];
+        st.tab = tabs[i];
     }
     app.env_tab.now = st.tab.id();
     // The section's title: the strip is icons, so its name and what it holds
@@ -181,9 +194,11 @@ pub fn draw(
     theme::group_header(ui, st.tab.label());
     controls::note(ui, st.tab.about(), Some(theme::FAINT));
 
-    let dynamic = app.pairing.engine.lighting_shown() == Lighting::Dynamic;
     match st.tab {
-        Tab::Sun => super::light_env::sun(ui, app),
+        Tab::Sun => {
+            super::light_env::sun(ui, app);
+            super::light_env::shadows(ui, app);
+        }
         Tab::Clouds => {
             // Where the tag lives (Add, Remove), the covers, then the
             // Clouds editor itself: the layer in 3D, its styles, handles,
@@ -208,8 +223,9 @@ pub fn draw(
             if said.is_some() {
                 st.said = said;
             }
+            super::light_env::night_controls(ui, app);
         }
-        Tab::Sky | Tab::Fog | Tab::Bounce => {
+        Tab::Sky | Tab::Bounce => {
             // The Sky section leads with the map's sky: the original, or
             // the 3D sky and its bodies.
             if st.tab == Tab::Sky
@@ -228,9 +244,6 @@ pub fn draw(
                     theme::group_header(ui, group.label());
                 }
                 any = true;
-                if !dynamic && matches!(group, Group::Volumes | Group::Bounce) {
-                    controls::note(ui, "Drawn under Lighting \u{b7} Dynamic", None);
-                }
                 rows(ui, app, &list, &dials);
             }
             if !any {
@@ -264,10 +277,9 @@ pub fn draw(
 }
 
 /// The head row: the lighting as segments, then Save environment and
-/// Revert as icons; under it Dynamic's one status line, when it has one.
+/// Revert as icons.
 fn head(ui: &Ui, app: &mut App) {
     let chosen = Some(app.pairing.engine.lighting_shown());
-    app.pairing.engine.dynamic_wanted |= chosen == Some(Lighting::Dynamic);
     let names: Vec<&str> = Lighting::ALL.iter().map(|l| l.label()).collect();
     let mut at = chosen.and_then(|c| Lighting::ALL.iter().position(|l| *l == c)).unwrap_or(usize::MAX);
     if theme::segmented(ui, "light-lighting", &names, &mut at)
@@ -279,48 +291,6 @@ fn head(ui: &Ui, app: &mut App) {
     let about: Vec<String> = Lighting::ALL.iter().map(|l| format!("{}: {}", l.label(), l.blurb())).collect();
     ui.set_item_tooltip(about.join(" \u{b7} "));
     super::light_env::save_tools(ui, app);
-    live_only_toggle(ui, app);
-    dynamic_line(ui, app);
-}
-
-/// "Live light only (no bake)": the game Studio starts holds Dynamic on its
-/// live sun and sky term and never bakes bounce light (`Pairing::live_only`,
-/// default on, saved with the layout).
-fn live_only_toggle(ui: &Ui, app: &mut App) {
-    let mut on = app.pairing.live_only;
-    if controls::toggle(ui, "Live light only (no bake)", "light-live-only", &mut on) {
-        app.pairing.live_only = on;
-        app.pairing.requests.push(crate::play::pair::Request::LiveOnly(on));
-    }
-    ui.set_item_tooltip("Live sun and sky light only, never baked bounce light; off lets Dynamic bake it");
-}
-
-/// Dynamic's bounce-light line: quiet while a bake runs, a warning with
-/// **Retry** and **Log** when it failed (`Engine::dynamic_line`).
-pub(super) fn dynamic_line(ui: &Ui, app: &mut App) {
-    let Some(line) = app.pairing.engine.dynamic_line() else { return };
-    controls::note(ui, &line.text, line.failed.then_some(theme::WARN));
-    if !line.failed {
-        return;
-    }
-    if ui.small_button("Retry##bounce-retry") {
-        app.pairing.engine.retry_bake();
-    }
-    ui.set_item_tooltip("Bake the bounce light again");
-    ui.same_line();
-    if ui.small_button("Log##bounce-log") {
-        ui.open_popup("bounce-bake-log");
-    }
-    ui.set_item_tooltip("The last lines of the bake's output");
-    if let Some(_popup) = ui.begin_popup("bounce-bake-log") {
-        let log = app.pairing.engine.bake_log();
-        if log.is_empty() {
-            ui.text_disabled("The bake wrote no output.");
-        }
-        for l in log {
-            ui.text(l);
-        }
-    }
 }
 
 /// A section with no dial to draw: one quiet line.
@@ -652,6 +622,16 @@ mod tests {
             let n = Tab::ALL.iter().filter(|t| t.groups().contains(&group)).count();
             assert_eq!(n, 1, "{group:?}");
         }
+    }
+
+    /// Bake is shown for a custom map only; the rest keep their order.
+    #[test]
+    fn bake_is_a_section_of_custom_maps_only() {
+        assert_eq!(Tab::shown(true), Tab::ALL.to_vec());
+        let kept = Tab::shown(false);
+        assert!(!kept.contains(&Tab::Bake));
+        assert_eq!(kept.len(), Tab::ALL.len() - 1);
+        assert!(kept.contains(&Tab::default()), "the tool falls back to a section it shows");
     }
 
     /// The ids `env.tab` takes are the strip's, in its order, and each

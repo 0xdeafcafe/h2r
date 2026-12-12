@@ -566,6 +566,7 @@ pub struct Picture {
     pub passes: PreviewPasses,
     /// The base map's size in texels, when it decodes.
     pub base_texels: Option<[u32; 2]>,
+    pub coverage: Option<preview::Coverage>,
 }
 
 impl App {
@@ -656,6 +657,7 @@ impl App {
             height: texture.height(),
             passes: PreviewPasses::of(read, &preview::material_draws(&p)),
             base_texels: p.base_texels,
+            coverage: p.coverage,
         })
     }
 }

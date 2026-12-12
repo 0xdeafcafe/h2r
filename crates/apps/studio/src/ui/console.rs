@@ -3,6 +3,7 @@
 //! The Chat (`chat`) is a second PTY in the same pane, closed until
 //! View > Chat opens it (docs/apps/studio/studio-chat.md).
 
+mod ask;
 pub(crate) mod chat;
 mod completion;
 mod form;
@@ -11,12 +12,15 @@ mod log;
 pub(super) use log::{app_row, copy_text, picked_text, short_paths, Pick};
 mod terminal;
 
+pub(crate) use crate::app::agent_edit::AskScope as AskSubject;
+use crate::app::agent_edit::RequestView;
+
 use std::sync::LazyLock;
 
 use dear_imgui_rs::{Key, Ui, WindowFlags, WindowKey};
 
 use super::layout;
-use crate::app::{App, shell::Scope};
+use crate::app::{Action, App, shell::Scope};
 use crate::theme::{self, Fonts, icon};
 
 pub(super) fn key(scope: Scope) -> &'static WindowKey {
@@ -30,6 +34,29 @@ pub(super) fn key(scope: Scope) -> &'static WindowKey {
         })
     });
     &KEYS[scope.index()]
+}
+
+/// One "Ask Agent" button for the tag in front (its tab, else the Tags
+/// tool's selection), with the chip of its newest Agent request and the
+/// box they open. Disabled when no tag there can be edited. Call it once a
+/// frame, in the row that names the tag.
+pub(crate) fn ask_about_tag(ui: &Ui, app: &App, actions: &mut Vec<Action>) {
+    let off = "Open a tag you can edit to ask about it";
+    let subject = ask::tag_subject(app);
+    let view = subject.as_ref().and_then(|s| app.agent_view(&s.subject));
+    ask::button(ui, "ask-agent-tag", subject, view, off, actions);
+}
+
+/// The same for one squad, whose `subject` and request `view`
+/// (`App::agent_view`) the caller captured.
+pub(crate) fn ask_about_squad(
+    ui: &Ui,
+    subject: Option<AskSubject>,
+    view: Option<RequestView>,
+    actions: &mut Vec<Action>,
+) {
+    let off = "Open a level to ask about its squads";
+    ask::button(ui, "ask-agent-squad", subject, view, off, actions);
 }
 
 #[derive(Default)]

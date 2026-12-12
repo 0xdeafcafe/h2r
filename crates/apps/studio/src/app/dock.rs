@@ -1009,6 +1009,7 @@ impl super::App {
     pub fn reset_layout(&mut self, preset: Preset) {
         self.frame.docks = [Dock::preset(preset), Dock::preset(preset)];
         self.frame.widths = Default::default();
+        self.frame.world_beside = None;
         super::bench_share::reset(self);
         self.dock_changed();
     }

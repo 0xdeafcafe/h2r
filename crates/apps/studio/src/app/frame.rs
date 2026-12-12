@@ -430,6 +430,9 @@ pub struct Frame {
     pub tab_open: TabOpen,
     /// The Map tags column beside a level's tag is hidden (Cmd+L shows it).
     pub tags_column_hidden: bool,
+    /// The tag head's **World beside** switch (`ui/frame.rs`
+    /// `parks_home`): unset follows the user's share for the bench.
+    pub world_beside: Option<bool>,
     /// The widths the user dragged (the Map home's tool panel, the Map
     /// tags column, the tag sheet's Links), kept by the session.
     pub widths: Widths,

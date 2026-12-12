@@ -8,7 +8,7 @@
 //! `T_view` is the transmittance LUT along the view ray from the eye
 //! ([`crate::atmosphere`]'s `cs_transmittance`), the in-scatter the sky-view
 //! LUT's radiance ([`crate::atmosphere::Atmosphere::sky_view`]), both read
-//! by `volumes.wgsl` (`trans_view`, `inscatter`). The painted sky has the
+//! by `sky_draw.wgsl` (`trans_view`, `inscatter`). The painted sky has the
 //! day's air painted into it, so by day the dome is the painted dome times
 //! the model's change (the sky tint) and the bodies are as lit; the air
 //! takes over as the day's share `w` ([`dome_weight`]) falls to nothing, so
@@ -22,7 +22,7 @@
 //! | The ring's foot | gone under [`FOOT_DEGREES`] at every hour ([`foot`]) | the same |
 //!
 //! This file is the CPU mirror of that arithmetic (the tests), and the
-//! constants `volumes.wgsl` shares ([`wgsl`]).
+//! constants `sky_draw.wgsl` shares ([`wgsl`]).
 
 use crate::atmosphere::model;
 
@@ -195,7 +195,7 @@ pub const NIGHT_AIR: f32 = 0.5;
 /// The night sky's least luminance on the target (about 12 of 255): the
 /// night's floor colour (`day_cycle::Night::floor_colour`, blue-white) at
 /// this brightness, laid as a max after the air ([`night_floor`],
-/// `volumes.wgsl`'s `fs_sky_floor`), so a map whose night shows only the
+/// `sky_draw.wgsl`'s `fs_sky_floor`), so a map whose night shows only the
 /// air's floor (Sanctuary's, about 4) reads blue-black and a brighter one
 /// is left as it is.
 pub const NIGHT_FLOOR: f32 = 0.047;
@@ -216,7 +216,7 @@ pub fn floored(pixel: [f32; 3], floor: [f32; 3], w: f32) -> [f32; 3] {
 }
 
 /// The least the dome's multiplier is, so a body drawn divided by it
-/// (`volumes.wgsl`'s `sky_k`) stays in range.
+/// (`sky_draw.wgsl`'s `sky_k`) stays in range.
 pub const K_MIN: f32 = 0.03;
 /// The ring's foot: under this elevation its band never leaves the air.
 pub const FOOT_DEGREES: f32 = 5.0;
@@ -267,7 +267,7 @@ pub fn star_cut_now() -> f32 {
     f32::from_bits(STAR_CUT_LIVE.load(std::sync::atomic::Ordering::Relaxed))
 }
 
-/// A dome texel after the star cut pass (`volumes.wgsl`'s `fs_sky_star_cut`,
+/// A dome texel after the star cut pass (`sky_draw.wgsl`'s `fs_sky_star_cut`,
 /// a reverse-subtract blend on the unorm target): `cut` taken off each
 /// channel by the dome's lost share `1 - w`, never under 0. Nothing by day
 /// (`w` 1).
@@ -279,7 +279,7 @@ pub fn star_cut(texel: [f32; 3], w: f32, cut: f32) -> [f32; 3] {
 /// The dome's multiplier at a direction: the painted dome's tint by day,
 /// its own texels at the night's gain ([`night_gain`]) through the air at
 /// night, never under [`K_MIN`]. Only a sky with a stars part twinkles
-/// (`volumes.wgsl`'s `sky_k`).
+/// (`sky_draw.wgsl`'s `sky_k`).
 pub fn dome_k(tint: [f32; 3], t_view: [f32; 3], w: f32, stars: bool, cut: f32) -> [f32; 3] {
     std::array::from_fn(|c| (w * tint[c] + (1.0 - w) * night_gain(stars, cut) * t_view[c]).max(K_MIN))
 }
@@ -325,7 +325,7 @@ pub fn pixel(paint: [f32; 3], body: ([f32; 3], f32), k: [f32; 3], air: [f32; 3])
 }
 
 /// The transmittance from the eye along elevation sine `z` to the top of
-/// the air (`volumes.wgsl`'s `trans_view`), from the CPU tables.
+/// the air (`sky_draw.wgsl`'s `trans_view`), from the CPU tables.
 pub fn t_view(tables: &model::Tables, z: f32) -> [f32; 3] {
     tables.trans(model::EYE_ALTITUDE, z)
 }
@@ -339,7 +339,7 @@ pub fn body_on_target(body: f32, k: f32, after_tint: bool) -> f32 {
 }
 
 /// The night's bodies through the clouds drawn after them
-/// (`volumes.wgsl`'s `fs_sky_hole`, `fs_sky_bodies_night`; the 3D sky note,
+/// (`sky_draw.wgsl`'s `fs_sky_hole`, `fs_sky_bodies_night`; the 3D sky note,
 /// "The night's bodies"). One target channel of a sky pixel at the three
 /// steps: the body's stage cuts a hole, a part drawn after it blends over,
 /// the last stage lays the body.
@@ -395,7 +395,7 @@ pub fn survive_blend(blend: Option<wgpu::BlendState>, writes: wgpu::ColorWrites)
 
 /// The darkest channel of the painted dome's multiplier anywhere in the sky
 /// (`SkyTint`'s zenith, both horizon rows and the glow round the sun, which
-/// `volumes.wgsl`'s `sky_tint` mixes in by its lobe): what the sky's tint can
+/// `sky_draw.wgsl`'s `sky_tint` mixes in by its lobe): what the sky's tint can
 /// take off a body laid before it. The shader's luminance-and-hue transform
 /// of the mixed colour is a blend of its luminance and its channels, so no
 /// channel it gives is under the darkest of these.
@@ -510,9 +510,7 @@ pub fn report() -> serde_json::Value {
         "tint": tint_json,
         "luts": {
             "by": built.by,
-            "dynamic_frames": built.dynamic,
             "sky_frames": built.sky,
-            "sky_left_to_dynamic": built.sky_left_to_dynamic,
         },
         "seen": {
             "sky_3d": seen.sky_3d,
@@ -529,7 +527,7 @@ pub fn report() -> serde_json::Value {
     })
 }
 
-/// The constants `volumes.wgsl` shares, as WGSL.
+/// The constants `sky_draw.wgsl` shares, as WGSL.
 pub fn wgsl() -> String {
     format!(
         "const AIR_BOTTOM: f32 = {:?};\nconst AIR_SPAN: f32 = {:?};\nconst AIR_EYE: f32 = {:?};\n\
@@ -950,7 +948,7 @@ mod tests {
         for k in ["sky_3d", "tint", "luts", "seen"] {
             assert!(r.get(k).is_some(), "{k} in {r}");
         }
-        for k in ["by", "dynamic_frames", "sky_frames", "sky_left_to_dynamic"] {
+        for k in ["by", "sky_frames"] {
             assert!(r["luts"].get(k).is_some(), "luts.{k}");
         }
         for k in ["sky_3d", "tint", "dome", "block_w", "screen_fog_in", "screen_fog_drawn", "fog_of", "fog_other_in", "fog_other_drawn", "plate"] {

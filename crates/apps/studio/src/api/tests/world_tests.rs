@@ -180,9 +180,6 @@ fn the_light_lens_has_exactly_the_renderers_parameters_and_a_move_is_the_state()
     assert_eq!(listed, state, "{v}");
     let group = |id: &str| v["groups"].as_array().unwrap().iter().find(|g| g["id"] == id).unwrap()["params"].clone();
     assert_eq!(group("lightmaps")[0]["name"], "lightmap.scale");
-    let bounce = group("bounce");
-    let switch = bounce.as_array().unwrap().iter().find(|p| p["name"] == "gi.bounce").unwrap();
-    assert_eq!(switch["control"]["kind"], "switch");
 
     for x in [1.25, 1.5, 1.75] {
         call(&mut api, &mut app, m::LIGHT_SET, json!({"name": "lightmap.scale", "value": x}));

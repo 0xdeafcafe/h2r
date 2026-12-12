@@ -25,10 +25,11 @@ impl super::PlayUi {
             Scene::ContentStage => "Content stage",
             Scene::Map(map) => entries.iter().find(|e| e.stem.eq_ignore_ascii_case(map)).map_or(map.as_str(), |e| e.label),
         };
-        if controls::picker(ui, title, "vr-test-scene") {
+        let fitted = crate::theme::fit(ui, title, (ui.content_region_avail()[0] * 0.45).clamp(100.0, 260.0));
+        if controls::picker(ui, &fitted, "vr-test-scene") {
             ui.open_popup(chain_row::SCENE_POPUP);
         }
-        ui.set_item_tooltip("The scene the VR test runs in");
+        ui.set_item_tooltip(format!("VR test scene: {title}"));
         let at = [ui.item_rect_min()[0], ui.item_rect_max()[1] + 4.0];
         let stem = match &chosen {
             Scene::Map(map) => Some(map.as_str()),

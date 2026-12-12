@@ -519,7 +519,7 @@ fn shell_dialogs_open_and_close_each_dialog() {
     let mut api = Api::new();
     let listed = call(&mut api, &mut app, m::SHELL_DIALOGS, json!({}));
     let ids: Vec<&str> = listed["dialogs"].as_array().unwrap().iter().map(|d| d["id"].as_str().unwrap()).collect();
-    for id in ["new-map", "new-asset", "lightmaps", "imports", "new-tag", "scenarios", "open-package"] {
+    for id in ["play-setup", "command-bar", "new-map", "new-asset", "lightmaps", "imports", "new-tag", "scenarios", "open-package"] {
         assert!(ids.contains(&id), "{id} in {ids:?}");
     }
     for id in ["new-map", "new-asset", "lightmaps", "imports", "new-tag"] {
@@ -530,6 +530,16 @@ fn shell_dialogs_open_and_close_each_dialog() {
         assert_eq!(closed["open"], false, "{id}");
         assert!(!app.dialog_open(id), "{id}");
     }
+    let preset = json!({"id":"command-bar","fields":{"query":"warthog","mode":"open"}});
+    let shown = call(&mut api, &mut app, m::SHELL_DIALOG, preset);
+    assert_eq!(shown["open"], true);
+    assert_eq!(app.dialogs.command_query, Some(("warthog".into(), true)));
+    let bad = api.call(&mut app, m::SHELL_DIALOG, json!({"id":"command-bar","fields":{"mode":"run"}}));
+    assert_eq!(code_of(bad), code::INVALID_PARAMS);
+    assert_eq!(app.dialogs.command_query, Some(("warthog".into(), true)));
+    call(&mut api, &mut app, m::SHELL_DIALOG, json!({"id":"command-bar","open":false}));
+    assert!(!app.dialog_open("command-bar"));
+    assert_eq!(app.dialogs.command_query, None);
     // New map opens with its fields set.
     call(&mut api, &mut app, m::SHELL_DIALOG, json!({"id": "new-map", "fields": {"name": "Hill", "starter": "empty"}}));
     let form = app.dialogs.new_map.clone().unwrap();

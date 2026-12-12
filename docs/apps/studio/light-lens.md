@@ -29,7 +29,7 @@ page's subject; every value is dragged, none is typed into a box
  │ night ░▒▓ dawn ▓▓ day ───☀─── day ▓▓ dusk ▓▒░ night │  the day's sky: drag the sun for the hour
  └──────────────────────────────────────────────────┘
  [Dawn] [Noon] [Dusk] [Night] [Sky's own]               tiles, each a picture of that sky
- (☀ Sun) (◠) (☁) (◎) (≋) (↘↗) (⚡) (≡)                       section tabs: Sun Sky Clouds World Fog Bounce Bake More (the one shown has its name beside its icon)
+ (☀ Sun) (◠) (☁) (◎) (↘↗) (⚡) (≡)                           section tabs: Sun Sky Clouds World Lightmaps Bake More (the one shown has its name beside its icon)
  ┌ Sun ───────────────────────────────────────────────┐
  │  ◉ ball   (Yaw) (Pitch)  ↺                         │
  │           [Strength ▓▓▓░░]                         │
@@ -60,19 +60,14 @@ page's subject; every value is dragged, none is typed into a box
 | Sun | the ball, the yaw and pitch dials, the strength, the sweep and its speed, the sun's height over the day (`ui::light_env::sun`) |
 | Sky | the sky and atmosphere dials and their **Save to scenario…** |
 | Clouds | [Clouds](#clouds): where the `clds` tag lives with **Add clouds** or **Remove clouds**, the cover tiles, the Clouds editor inline and **Save clouds** ([Clouds and the world as tags](#clouds-and-the-world-as-tags)) |
-| World | the `wrld` tag's kind and fields, **Add world** or **Remove world**, and **Save world** ([Clouds and the world as tags](#clouds-and-the-world-as-tags)) |
-| Fog | the haze and shafts (`vol.*`) |
-| Bounce | the lightmap and live bounce dials |
+| World | the `wrld` tag's kind and fields, **Add world** or **Remove world**, **Save world** ([Clouds and the world as tags](#clouds-and-the-world-as-tags)), then the map's [Night and Adaptive exposure](#time-of-day) |
+| Lightmaps | the lightmap dials |
 | Bake | [Bake](#bake) and [Recipe](#recipe) |
 | More | the [Quick row](#quick-row), [A/B](#ab), the [Term views](#term-views), any parameter no group takes, and the [per-light inspector](#per-light-inspector) |
 | Foot | one quiet line: what the last change said, else whether the environment is saved and where it is kept (`ui::light_env::foot`) |
 
 A dial with no value is not drawn; a section with none to draw says
 **Nothing to tune here** once, as one quiet line.
-
-Under the head row the tool carries Dynamic's one status line: the
-game's bake of the live bounce with its progress, or why Dynamic is not
-live ([game-view.md](game-view.md), "Lighting").
 
 ### The day
 
@@ -158,14 +153,14 @@ A dial set this session has a Reset icon beside it.
 |---|---|---|
 | Sun | `sun.*`, the Sun strip of the viewport's Lighting menu (`world.sun`, [game-view.md](game-view.md), "Sun"); the tool draws none of them as dials | the sky bar for the time of day (midnight to midnight, noon in the middle: sent as `render.sun`'s `time` in clock hours, so the game moves the sun, and the moon at night, the way the map's world turns, [dynamic-live-gi.md](../../engine/native-render/lighting/dynamic-live-gi.md), "Day and night"), the ball for yaw and pitch (-90 to 90; either stops the time), the sweep, the strength bar; under Lighting Dynamic |
 | Lightmaps | `lightmap.scale`, `lightmap.source`, `lightmap.view` | a bar; segments of the sets (the Lighting row's, Retail, Rebaked); a menu of the view's terms |
-| Live bounce | every `gi.*` and `nobake.*` ([dynamic-live-gi.md](../../engine/native-render/lighting/dynamic-live-gi.md), "Dials") | `gi.bounce`, `gi.bounce.view`, `gi.exposure.auto` switches; `gi.view` a menu of the terms; the others bars (`gi.sky`, `gi.lamps`, `gi.glow`, `gi.exposure` 0 to 4; `gi.fill`, `gi.bounce.gain`, `gi.water` 0 to 2; `gi.floor` 0 to 0.2; `gi.bounces` 0 to 8; `gi.shoulder` 0 to 1.5; `nobake.sun`, `nobake.sky` 0 to 4) |
+| No-bake light | every `nobake.*` ([dynamic-live-gi.md](../../engine/native-render/lighting/dynamic-live-gi.md), "Dials") | bars |
 | Clouds | not drawn as dials: the `clouds.*` params are render overrides over the `clds` tag (`clouds.set`); the Clouds section says how many are set and **Clear** resets them | |
-| Other values | any other parameter, the `moon.*` and `night.floor` dials among them | a bar, under **More** (`moon.on` a switch); `shadows.source` and `ao.source` segments or a menu of their values |
+| Other values | any other parameter, the `moon.*` and `night.*` dials among them | a bar, under **More** (`moon.on` a switch); `shadows.source` segments or a menu of their values |
 
 ```text
 tool drawn ──> params_wanted ──> Play::engine_pump: Engine::refresh reads the hub, 10 a second
 dial moved ──> environment_undo::set_dial ──> Engine::set_param ──> local::set ──> hub.set_param
-hub setter ──> sun_live / day_cycle / atmosphere / sky_clouds / live_bounce / volumes
+hub setter ──> sun_live / day_cycle / atmosphere / sky_clouds / options
 the renderer reads that state at its next frame
 ```
 
@@ -190,7 +185,7 @@ what the game draws on its own. The rule:
   takes what is set (`live_params`, `Sun::resend`), nothing else.
 - **Reset to game** (`app::environment::reset_to_game`, `Engine::reset_to_game`)
   clears every set dial, the cloud overrides, the live sun and the lighting
-  choice, and the draft's time, sun and strength, and sends each reset
+  choice, and the draft's time, sun, strength, night and exposure, and sends each reset
   (`render.param` with a null value, `render.sun` with `reset`). It is greyed
   while nothing is set (`app::environment::overridden`).
 
@@ -206,6 +201,28 @@ tool's own last edit ([Undo](environment-state.md#undo)).
 [Set the time of day](time-of-day.md) to keep a fixed hour, run a day-night
 cycle or let a script control the sun. The map's saved environment supplies
 the default. A game type can start the clock for a match.
+
+World groups Night and Adaptive exposure. Night controls the upper and lower
+sky, moon, floor, fog, ring and twilight. The night stop range contains the
+day range. The adaptation rate is the fraction per tick at 30 Hz.
+
+`env.set` accepts partial `night` and `exposure` objects. Null resets a
+single field or a whole section. Save keeps both in the map environment.
+Retail bypasses Dynamic exposure.
+
+The Sun panel requests shadow coverage from the paired game. The static
+and moving maps each show their centre, width and world units per texel.
+The panel also shows the light direction at capture, the fade interval
+and redraw progress in bands.
+
+`env.get` returns the last observation under
+`shadows`, with its age and request state. The first call schedules a read.
+A null coverage has a reason when there is no usable shadow map.
+
+The Environment clock accepts an exact time and steps in 15-minute
+intervals across midnight. Compare **Retail** with **Dynamic** at the same
+camera without resetting the draft or the cycle. The agent equivalent is
+`env.set {compare: "retail"}` or `env.set {compare: "dynamic"}` alone.
 
 ## Sky, clouds and sun in the viewport
 
@@ -305,7 +322,10 @@ definitions (`tag-defs-data/defs/clds.txt`, `wrld.txt`), so `edit.set` on
 
 ## Bake
 
-The Bake group shows with a level open (or a game paired), game or no game.
+The Bake tab and the automatic bake queue are available only for
+[custom maps](light-bake-background.md#which-maps-bake) created with **New map**.
+Retail maps use the shipped lightmaps for their game. `env.tab` omits
+`bake` on these levels and refuses requests to show it.
 
 | Control | Does |
 |---|---|
@@ -328,8 +348,7 @@ success ──> light_bake_settle ──> reload outbox ──> play: lighting.r
 
 Studio runs [`bake-lightmaps`](studio-console.md) as a console job. The
 Console shows its output, log and Problems. The job writes
-`<data>/lightmaps/<map>-bsp<N>/<state hash>.h2lm` and the live bounce
-`.h2lb` beside it in the paired game's data folder.
+`<data>/lightmaps/<map>-bsp<N>/<state hash>.h2lm` in the paired game's data folder.
 
 Every completed bake sends [`lighting.reload`](../../extensions/agent/agent-api.md#lighting-where-each-bsps-lightmaps-come-from)
 to the paired game. The game keeps drawing the active BSP until the newest bundle for its state hash is ready, then swaps it in one frame.
@@ -345,7 +364,7 @@ Bake section's **Generate lightmaps...** and the Lightmaps window's
 
 | Control | Does |
 |---|---|
-| Current map, Maps..., All maps | which maps. Current map: **All BSPs** or **One BSP** (a BSP index). Maps...: a searchable multi-select grouped as the level picker groups its levels (Halo 2 campaign and multiplayer, Halo 1, Shared, per source), each group with **Select all** (**Clear** when all of it is ticked); search narrows what Select all takes. All maps: every map of the host game that holds a scenario, as `h2 lighting lightmaps --all` picks them (not `shared` or `single_player_shared`, nor a Shared group's map) |
+| Current map, Maps..., All custom maps | Choose a single BSP, all BSPs in this map or several eligible maps. Search narrows the list that Select all acts on. |
 | Draft, Standard, Final | the tier, as for **Bake** |
 | Skip maps already up to date | on (default): `--resume`, so a BSP whose bundle of this state has this tier or a higher one is kept. Off: no `--resume`; a BSP of the same tier bakes again, and a bundle of a higher tier is still kept (the verb has no force switch) |
 | Low, Balanced, High | the memory profile (`--memory`) |
@@ -375,6 +394,9 @@ background piece that is running.
 
 ## Lightmaps
 
+The window shows shading views on every map. The BSP list and bake
+actions below appear on custom maps only.
+
 **Content > Lightmaps** (also the Bake section's **Lightmaps...**, and
 `lighting.view {open: true}`) opens the window where the level's lightmaps
 are read at a glance (`ui/lightmaps_window.rs`, `app/lightmaps_view.rs`,
@@ -382,7 +404,7 @@ are read at a glance (`ui/lightmaps_window.rs`, `app/lightmaps_view.rs`,
 behind a confirm in this window.
 
 ```text
-+-- Lightmaps of ascension --------------------------------+
++-- Lightmaps of courtyard --------------------------------+
 | Shading  [Game|Flat|Lightmap only|Texel density|Collision]|
 | Texel density: a colour ramp from 1/4 to 16 lightmap ...  |
 | BSPs                                                      |
@@ -397,7 +419,7 @@ behind a confirm in this window.
 | Row | Shows |
 |---|---|
 | Shading | the World's look, one segmented row: Game, Flat, Lightmap only, Texel density, Collision (the View menu's Shading; `view.lighting`). While Texel density is chosen a legend line says what the ramp is: the renderer's `lightmap_density` ramp, 1/4 to 16 lightmap texels a world unit |
-| BSP rows | each BSP with a bundle on disk: its atlas as a thumbnail (the first page's ambient light, tone-mapped, read on a thread so the window never waits; Halo 3 bundles show none), its size, when it was baked in the machine's local time (the bundle file's time, so an earlier session's or the CLI's bake shows) with its age, and `Live bounce beside it` when the `.h2lb` sits there; the tooltip of a thumbnail says whether it is still being read |
+| BSP rows | each BSP with a bundle on disk: its atlas as a thumbnail (the first page's ambient light, tone-mapped, read on a thread so the window never waits; Halo 3 bundles show none), its size, when it was baked in the machine's local time (the bundle file's time, so an earlier session's or the CLI's bake shows) with its age; the tooltip of a thumbnail says whether it is still being read |
 | Out of date | marked on each BSP row (`App::lightmaps_stale`, `lighting.lightmaps`' `stale`): a recipe save since the last bake (`rebake_needed`), or edits to the level's geometry or lights the background bake has not baked (`bake_dirty`) |
 | **Bake** | asks first: `Bake every BSP of <map>? About 6 seconds a BSP at Standard.`, a Draft, Standard or Final choice, **Bake** and **Not now**. Off while a bake or the queue runs. It is `lighting.bake` for every BSP (`App::lightmaps_bake`) |
 | **Several maps...** | the [Generate lightmaps](#generate-lightmaps) dialog |
@@ -423,8 +445,9 @@ the World forward with the window, which opens centred.
 
 ## Bake in the background
 
-The level's lighting bakes as edits settle, and the foot line says where it
-stands (`Lighting up to date`, `Updating lighting for 3 areas…`); see
+The level's lighting is tracked as edits settle and bakes when asked. The
+foot line says where it stands (`Lighting up to date`, `Lighting out of date`);
+see
 [light-bake-background.md](light-bake-background.md).
 
 ## Recipe
@@ -464,9 +487,7 @@ in use, and another store repoints where a save lands.
 ## Quick row
 
 The dials the owner turns most, first under **More** in this order, each
-under its parameter's name: `gi.sky`, `gi.lamps`, `gi.glow`, `gi.water`,
-`gi.exposure`, `gi.shoulder`, `gi.floor`; `vol.density`, `vol.g`,
-`vol.sun`, `vol.lamps`; `clouds.coverage`, `clouds.opacity`,
+under its parameter's name: `clouds.coverage`, `clouds.opacity`,
 `clouds.height`, `clouds.altitude`; `sky.authored`, `sky.cloud`,
 `atmo.rayleigh`, `atmo.mie`; then the sun's yaw, pitch and time of day
 (`light_sets::QUICK`, `quick`). A dial shows only when the game lists it,
@@ -498,16 +519,12 @@ takes its place by a new `SetStore` and that one function.
 
 ## Term views
 
-**All terms | Ambient term | Sky term | Bounce term**: Dynamic's light whole,
-or one term alone. Each sets the two view dials (the other back to its
-default) and chooses Lighting Dynamic (`light_sets::Term::sets`):
+**All terms | Ambient term**: Dynamic's light whole, or the ambient term alone. Each sets `lightmap.view` and chooses Lighting Dynamic (`light_sets::Term::sets`):
 
-| View | `lightmap.view` | `gi.view` |
-|---|---|---|
-| All terms (`dynamic`) | default | default |
-| Ambient term (`ambient`) | 5 | default |
-| Sky term (`sky`) | default | 1 |
-| Bounce term (`bounce`) | default | 2 |
+| View | `lightmap.view` |
+|---|---|
+| All terms (`dynamic`) | default |
+| Ambient term (`ambient`) | 5 |
 
 The view the dials show now is underlined; a term whose dial the game
 does not list is greyed with the reason.
@@ -559,10 +576,10 @@ and `render.pick {lights: true}`
 | Which sky-light item | the last `sky-light` item whose `maps` take the map. One naming the map alone is edited in place: only the set fields' lines change, comments stay. A map sharing an item, or with none, gets a file of its own and an item naming it alone added last to `package.toml`, so the other maps keep theirs (`sky_light.save` writes it alone): the set dials `sky.authored`, `sky.cloud`, `sky.repaint`, `atmo.rayleigh`, `atmo.mie`, `atmo.albedo`, `atmo.scale` and `fog.aerial` go to the item's `authored`, `cloud`, `repaint`, `rayleigh`, `mie`, `albedo`, `scale` and `aerial`; a new file is `<map>.light.yaml`, copied from the item in force (the defaults when no item takes the map). |
 | Which package | the one the map's sky light was read from (`local::layer`'s `package`), else `content/sky` above Studio's working directory |
 | When it shows | at once, from the renderer's state; the game reads the item at the map's next load |
-| Not saved | the sun, lightmap and bounce values: no package holds them yet |
+| Not saved | the sun and lightmap values: no package holds them yet |
 | One bake | a second Bake or `lighting.bake` is refused while one runs |
 | Reload | the active BSP only: a BSP the game is not drawing reads its bundle at its own next load |
-| Not saved to a package | the sun, lightmap and bounce values; a named dial set keeps them per map in Studio's data root (A/B); the time of day and cycle type are the Environment store's |
+| Not saved to a package | the sun and lightmap values; a named dial set keeps them per map in Studio's data root (A/B); the time of day and cycle type are the Environment store's |
 
 ## Not verified
 

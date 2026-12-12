@@ -335,14 +335,8 @@ impl Job {
     }
 
     /// Whether `map`'s BSP `bsp` draws retail lightmaps for this bake.
-    /// Never under Dynamic, which draws no baked page: it keeps drawing the
-    /// live sun and sky while the bake runs (`holds_in`).
     pub fn holds(&self, map: &str, bsp: u16) -> bool {
-        self.holds_in(map, bsp, crate::dynamic_prep::chosen())
-    }
-
-    pub fn holds_in(&self, map: &str, bsp: u16, dynamic: bool) -> bool {
-        !dynamic && self.state == State::Running && self.held.contains(&bsp) && recipe::bare_map(map) == self.map
+        self.state == State::Running && self.held.contains(&bsp) && recipe::bare_map(map) == self.map
     }
 
     /// The whole bake's progress, 0 to 100.

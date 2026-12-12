@@ -142,6 +142,26 @@ fn undo_and_reorder_give_the_earlier_render() {
 }
 
 #[test]
+fn draft_audition_renders_edits_and_undo_while_looping() {
+    let (_t, mut app, mut api, _) = setup("sound-draft-audition");
+    app.audition.headless = true;
+    let play = |api: &mut Api, app: &mut App| call(api, app, m::SOUND_PLAY,
+        json!({"package":"mine", "source":SRC, "loop":true}));
+    let first = play(&mut api, &mut app);
+    assert_eq!(first["frames"], 800);
+    assert_eq!(first["output"], "headless");
+    edit(&mut api, &mut app, json!({"op":"trim", "start_ms":10, "end_ms":20}));
+    assert!(app.sound_state().playing);
+    assert_eq!(&*app.sound_draft_clip("mine", SRC, None).unwrap().pcm, &(80..160).collect::<Vec<i16>>());
+    assert_eq!(play(&mut api, &mut app)["frames"], 80);
+    edit(&mut api, &mut app, json!({"op":"undo"}));
+    assert!(app.sound_state().playing);
+    assert_eq!(app.sound_draft_clip("mine", SRC, None).unwrap().frames(), 800);
+    assert_eq!(play(&mut api, &mut app)["frames"], 800);
+    app.sound_stop();
+}
+
+#[test]
 fn an_edit_that_cannot_render_writes_nothing() {
     let (t, mut app, mut api, wav) = setup("sound-edit-refuse");
     let side = t.path("data/packages/mine/sounds/ramp.sound.yaml");

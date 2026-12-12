@@ -15,6 +15,23 @@ the match file and the seeds it came from, and the same three give the
 same result, so a difference between two results is the edit's and not
 the dice's.
 
+## Play setup
+
+The **Setup** button in World and in **Playtests and Simulations** edits
+one choice per open map for the session. Pick [Map native](editor-play.md#sandbox)
+or a Halo 1, 2 or 3 sandbox. On multiplayer maps,
+choose a primary, secondary and starting grenades or leave each to the
+game mode. A script can replace these choices on spawn.
+
+**Apply** ends Studio's game for that map. With live World on, Studio
+prepares the new setup at rest. **Defaults** stages a reset and **Cancel**
+leaves the current setup alone. The source variant and player settings
+stay unchanged.
+
+These choices apply to interactive Play and Playtest launches. Recorded
+matches and the simulation panel keep their own match inputs.
+See [the agent interface](agent-api/agent-api-pairing.md) for `game.settings`.
+
 ## How it works
 
 ### What a run is
@@ -156,6 +173,32 @@ per weapon and a summary of flow, items and stuck, with a switch for each
 layer. A layer's marks are the bins of the measure, not the game's
 polygons, so a bin off the mesh still draws at its mean place.
 
+### Map Review
+
+Open **Engine → Map Review** or **Playtest → Map Review** before a long simulation. The review runs
+without starting a game, writing a map or baking lightmaps. Choose **Go to**
+on a finding to frame it in World. When several checks have findings,
+filter by **Starts**, **BSP**, **Light** or **Nav**.
+
+**Check again** refreshes the results
+after an edit. **Back to Playtest** returns to readiness or the current run.
+
+| Check | What the result means |
+|---|---|
+| Player starts | The first 512 current placements are checked for overlap, missing or steep floors, a high drop, low ceilings and nearby walls. Rays test level collision. Objects such as scenery and crates can change the result in play. |
+| BSP | Collision surfaces with missing, invalid, degenerate or warped geometry are grouped by BSP. The review also flags unreadable sections and nonfinite render vertices. It uses the loaded BSP. Unsaved mesh edits need a save and reopen before measurement. |
+| Navigation | The [static checks](#static-checks) supply reachability and off-floor findings. A missing mesh leaves this check incomplete. Game type requirements remain on the readiness cards. |
+| Dark areas | Up to 50,000 floor samples use the stored lightmap pages. A patch needs at least four square world units and a brightness below both 0.06 and a quarter of the level median. A low median also gets a level warning. Starts use local floor samples. |
+
+Dark areas are places to inspect. These thresholds are heuristics.
+Dynamic lights, exposure, fog, custom bake bundles and object lighting
+can change what a player sees. **Not checked** lists missing inputs.
+
+The editor and `map.review` share `app/map_review.rs`.
+`map_review/geometry.rs` and `map_review/light.rs` run on a worker.
+Changing the map, placements, tag data or mesh revision invalidates jumps
+to old findings. The review never blocks Play.
+
 ### Static checks
 
 **Code**, `app::playtest_static`. Some of this needs no match and runs
@@ -213,7 +256,7 @@ are constants of `app::playtest_static`; none is measured yet.
 result on show, the **Playtests and Simulations** tab is the level check, in plain words:
 
 ```
- Walk here or press F5 to play; pick a game type below to launch it
+ F5 to play. Setup applies to every Play button below.
  ⚠ Ready for 6 of 9 game types · 4 things to look at     Checked 2 s ago ⟳
  Game types
  ┌──────────────────────────────┐ ┌──────────────────────────────┐

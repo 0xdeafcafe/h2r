@@ -16,8 +16,9 @@
 //! (`Projected::batches`: the glyph and fill triangles, the wire
 //! segments), projected here to screen triangles and lines and drawn
 //! through ImGui's draw list. They are made again only when the camera,
-//! the picture's size or the placements change, so the picture owns no
-//! GPU resource.
+//! the picture's size or the placements change, into the same memory, so
+//! the picture owns no GPU resource and a camera move allocates nothing
+//! for them once the buffers are grown.
 //!
 //! Depth: the level's triangles are rasterised on the CPU from the
 //! picture's camera at a small size (`picture_depth::Depth`), and a
@@ -105,22 +106,21 @@ const WIRE_PIECE: f32 = 12.0;
 /// A wire crossing the lens plane is cut there; a triangle behind it is
 /// left out. With the level's `depth` from the same camera, a glyph whose
 /// centre, a fill whose corners and centre, and a piece of wire whose
-/// middle the level stands in front of are left out.
-pub(crate) fn project_batches(batches: &Batches, camera: &Camera, size: [f32; 2], depth: Option<&Depth>) -> Vec<Prim> {
+/// middle the level stands in front of are left out. `out` is replaced.
+pub(crate) fn project_batches(out: &mut Vec<Prim>, batches: &Batches, camera: &Camera, size: [f32; 2], depth: Option<&Depth>) {
+    out.clear();
     let m = camera.view_proj(size[0] / size[1].max(1.0));
     let eye = camera.eye();
     let point = |c: [f32; 4]| [(c[0] / c[3] + 1.0) * 0.5 * size[0], (1.0 - c[1] / c[3]) * 0.5 * size[1]];
     let seen = |c: [f32; 4]| depth.is_none_or(|d| d.visible_clip(c));
     let tris = |out: &mut Vec<Prim>, v: &[scenario_edit::marker_view::Vertex], whole: bool| {
         for t in v.chunks_exact(3) {
-            let clip: Vec<[f32; 4]> = t
-                .iter()
-                .map(|v| {
-                    let k = geometry::glyph_scale(eye, v.center);
-                    let p: [f32; 3] = std::array::from_fn(|i| v.center[i] + (v.position[i] - v.center[i]) * k);
-                    transform(&m, [p[0], p[1], p[2], 1.0])
-                })
-                .collect();
+            let clip: [[f32; 4]; 3] = std::array::from_fn(|n| {
+                let v = &t[n];
+                let k = geometry::glyph_scale(eye, v.center);
+                let p: [f32; 3] = std::array::from_fn(|i| v.center[i] + (v.position[i] - v.center[i]) * k);
+                transform(&m, [p[0], p[1], p[2], 1.0])
+            });
             if clip.iter().any(|c| c[3] < NEAR_W) {
                 continue;
             }
@@ -142,8 +142,7 @@ pub(crate) fn project_batches(batches: &Batches, camera: &Camera, size: [f32; 2]
             }
         }
     };
-    let mut out = Vec::new();
-    tris(&mut out, &batches.fills, false);
+    tris(out, &batches.fills, false);
     for w in &batches.wires {
         let mut a = transform(&m, [w.a[0], w.a[1], w.a[2], 1.0]);
         let mut b = transform(&m, [w.b[0], w.b[1], w.b[2], 1.0]);
@@ -179,8 +178,7 @@ pub(crate) fn project_batches(batches: &Batches, camera: &Camera, size: [f32; 2]
             }
         }
     }
-    tris(&mut out, &batches.glyphs, true);
-    out
+    tris(out, &batches.glyphs, true);
 }
 
 /// Draws `prims` at `rect` (x, y, w, h in points), clipped to it.
@@ -250,22 +248,25 @@ impl PictureMarks {
             self.palette = gameplay::map_palette(&app.tags);
             self.tags_rev = Some(app.tags.rev());
         }
-        let built = (session.markers_rev(), app.layers.clone(), (mirror::edited_game_type(app), app.map_text.rev));
-        let rebuilt = sources_changed || self.built.as_ref() != Some(&built);
+        // Compared in place: the layers are cloned only when they changed.
+        let markers_rev = session.markers_rev();
+        let text = (mirror::edited_game_type(app), app.map_text.rev);
+        let rebuilt = sources_changed
+            || !matches!(&self.built, Some((rev, layers, t)) if *rev == markers_rev && *layers == app.layers && *t == text);
         if rebuilt {
             self.index = self.sources.index(session.markers(), &app.layers, &BTreeSet::new());
             self.labels = mirror::label_sources(app, &self.index);
-            self.built = Some(built);
+            self.built = Some((markers_rev, app.layers.clone(), text));
         }
         // The markers the game draws, in world space: made again only when
         // the placements, the layers, the selection or the palette change,
         // never for a camera move.
-        let selection = (session.selection().to_vec(), session.selected_volume());
-        let base_stale = rebuilt || palette_changed || self.placed_for.as_ref() != Some(&selection);
+        let selection = (session.selection(), session.selected_volume());
+        let selection_changed = self.placed_for.as_ref() != Some(&selection);
+        let base_stale = rebuilt || palette_changed || selection_changed;
         if base_stale {
             let batches = pack_selection(&self.index, &self.palette, None, &selection.0, selection.1, None);
             self.base = placements::pack(&batches);
-            self.placed_for = Some(selection);
         }
         // The overlays' marks ride in the same entry: a new revision only
         // when they or the placements' geometry changed.
@@ -287,21 +288,26 @@ impl PictureMarks {
             }
         } else if moved || depth_stale {
             let wall = if structure { session.world().0 } else { &[] };
-            self.depth = Depth::draw(wall, camera, size[0] as f32 / size[1].max(1) as f32);
+            self.depth.redraw(wall, camera, size[0] as f32 / size[1].max(1) as f32);
             self.depth_for = Some(depth_for);
         }
-        if rebuilt || moved || depth_stale || self.made_for_game != self.game_draws {
+        if base_stale || moved || depth_stale || self.made_for_game != self.game_draws {
             // The pick targets, clusters and captions are the camera's, so
             // they stay Studio's (`projected`, `labels`).
-            self.projected.repack(&self.index, &self.palette, camera, size, &session.selection(), session.selected_volume(), None);
-            self.prims = if self.game_draws {
-                Vec::new()
+            if self.game_draws {
+                self.projected.repack_targets(&self.index, &self.palette, camera, size, &selection.0, selection.1, None);
+                self.prims.clear();
             } else {
-                project_batches(&self.projected.batches, camera, size.map(|n| n as f32), Some(&self.depth))
-            };
+                self.projected.repack(&self.index, &self.palette, camera, size, &selection.0, selection.1, None);
+                let points = size.map(|n| n as f32);
+                project_batches(&mut self.prims, &self.projected.batches, camera, points, Some(&self.depth));
+            }
             mirror::update_picture_labels(&mut self.labels, &self.projected, &self.depth, app.layers.all_labels);
             self.view = Some((*camera, size));
             self.made_for_game = self.game_draws;
+        }
+        if selection_changed {
+            self.placed_for = Some(selection);
         }
     }
 
@@ -342,6 +348,26 @@ mod tests {
         Camera { distance: 10.0, ..Camera::default() }
     }
 
+    fn project(batches: &Batches, camera: &Camera) -> Vec<Prim> {
+        let mut prims = Vec::new();
+        project_batches(&mut prims, batches, camera, [640.0, 480.0], None);
+        prims
+    }
+
+    /// The shapes are made over the last ones, in the same memory.
+    #[test]
+    fn a_new_projection_replaces_the_last_in_its_memory() {
+        let cam = camera();
+        let wire = Wire::new(cam.target, geometry::add(cam.target, [0.0, 0.0, 1.0]), [1.0; 3], 1.0, 2.0);
+        let mut batches = Batches { wires: vec![wire; 4], ..Batches::default() };
+        let mut prims = project(&batches, &cam);
+        let memory = prims.as_ptr();
+        batches.wires.truncate(1);
+        project_batches(&mut prims, &batches, &cam, [640.0, 480.0], None);
+        assert_eq!(prims, project(&batches, &cam));
+        assert_eq!((prims.len(), prims.as_ptr()), (1, memory));
+    }
+
     /// A wire in front of the eye is a line; one wholly behind it is
     /// left out; one crossing the lens plane is cut at it.
     #[test]
@@ -356,7 +382,7 @@ mod tests {
             ],
             ..Batches::default()
         };
-        let prims = project_batches(&batches, &cam, [640.0, 480.0], None);
+        let prims = project(&batches, &cam);
         assert_eq!(prims.len(), 2, "{prims:?}");
         assert!(prims.iter().all(|p| matches!(p, Prim::Line(a, b, _, w) if *w == 2.0 && a.iter().chain(b).all(|v| v.is_finite()))));
     }
@@ -372,10 +398,10 @@ mod tests {
             glyphs: vec![vertex(t), vertex(geometry::add(t, [1.0, 0.0, 0.0])), vertex(geometry::add(t, [0.0, 0.0, 1.0]))],
             ..Batches::default()
         };
-        let prims = project_batches(&batches, &cam, [640.0, 480.0], None);
+        let prims = project(&batches, &cam);
         assert!(matches!(prims.as_slice(), [Prim::Tri(_, [r, g, _, a])] if *r == 1.0 && *g == 0.5 && *a == 0.5), "{prims:?}");
         let behind = geometry::add(cam.eye(), geometry::sub(cam.eye(), t));
         let batches = Batches { glyphs: vec![vertex(behind); 3], ..Batches::default() };
-        assert!(project_batches(&batches, &cam, [640.0, 480.0], None).is_empty());
+        assert!(project(&batches, &cam).is_empty());
     }
 }

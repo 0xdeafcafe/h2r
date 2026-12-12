@@ -245,12 +245,22 @@ Code: `app/forge_variants.rs`, `app/assets/forge.rs`, `ui/forge_variant.rs`,
 
 | Kind | Rows | Opens as |
 |---|---|---|
-| **Forge variants** | the `map-variant` items of the packages that are on, then every variant of `<data>/map-variants/<map>/`, saved in the game and fetched from Live, each with its map and how many things it holds | `Doc::Forge`: the variant's things on the left, the selected thing's fields on the right. A fetched one lists and does not open |
+| **Forge variants** | the `map-variant` items of the packages that are on, then every variant of `<data>/map-variants/<map>/`, saved in the game and fetched from Live, each with its map and how many things it holds | `Doc::Forge`: a searchable list of variant placements and the selected placement's fields. A fetched one lists and does not open |
 | **Forge items** | every tag of the tree in a group Forge places, the tags the packages that are on add in those groups, and the kit's block-out set; the last two are marked **custom** | the tag's own editor; **Where used** lists the variants that place it |
 
 A thing is an entry the variant adds (`added:<op>`) or an entry of the
 base map it edits or removes (`base:<block>:<index>`). Its fields are the
 fields the variant writes for it.
+
+The Forge document identifies the map, variant, source and save state. Its
+placement search matches the row, target and full tag path; the selected
+placement remains visible when the query changes. **Add placement** opens a
+searchable palette with weapons, vehicles, scenery, blockout pieces, prefabs,
+spawns and goals. Choosing an item arms it for a surface on the variant's
+loaded map.
+
+The panel shows the play-form variant check used by Save and Export, and **Start in Forge** starts the own game. Live upload and budget
+details are folded separately.
 
 | Step | Action | API |
 |---|---|---|

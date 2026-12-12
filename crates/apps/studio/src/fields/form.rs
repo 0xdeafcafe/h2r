@@ -18,7 +18,7 @@ use serde_json::{Value, json};
 use tags::registry::{Kind, Layout};
 
 use super::{Cx, row};
-use crate::app::{BlockOp, TagDoc};
+use crate::app::{BlockOp, TagAction, TagDoc, TagWrite};
 use crate::play::LinkTone;
 use crate::theme;
 
@@ -40,6 +40,8 @@ pub fn project_chip(doc: &TagDoc, tag: TagId) -> Option<&'static str> {
 pub struct Shown {
     open: BTreeMap<u32, BTreeSet<String>>,
     element: BTreeMap<u32, BTreeMap<String, u32>>,
+    /// The index typed into a list's **Move to** box, until it is used.
+    move_to: BTreeMap<(u32, String), String>,
 }
 
 impl Shown {
@@ -85,6 +87,21 @@ impl Shown {
                 .insert(path.to_owned(), index);
         }
         true
+    }
+
+    /// What is typed into the **Move to** box of the list at `path`.
+    pub fn move_draft(&self, tag: TagId, path: &str) -> String {
+        self.move_to.get(&(tag.0, path.to_owned())).cloned().unwrap_or_default()
+    }
+
+    /// Keep `text` in that box; empty keeps nothing.
+    pub fn set_move_draft(&mut self, tag: TagId, path: &str, text: String) {
+        let key = (tag.0, path.to_owned());
+        if text.is_empty() {
+            self.move_to.remove(&key);
+        } else {
+            self.move_to.insert(key, text);
+        }
     }
 
     /// Fold every list of `tag` at or under the element with `prefix`
@@ -144,6 +161,58 @@ pub fn buttons(
         delete: why(BlockOp::Remove(shown)),
         delete_all: why(BlockOp::Clear),
     }
+}
+
+/// The index typed for a move of `moving` elements in a list of `n`: the
+/// place the first of them takes, counted from 0 as the chips and
+/// `parts[0]` paths are.
+pub fn move_index(text: &str, n: u32, moving: u32) -> Result<u32, String> {
+    let last = n.saturating_sub(moving);
+    text.trim()
+        .parse()
+        .ok()
+        .filter(|&to| to <= last)
+        .ok_or_else(|| format!("type an index from 0 to {last}"))
+}
+
+/// The old indices in their new order when the elements `chunk` of a list
+/// of `n` move together, in the list's order, so the first lands at `to`.
+/// The others keep their order.
+pub fn moved_order(n: u32, chunk: &[u32], to: u32) -> Vec<u32> {
+    let (moved, mut order): (Vec<u32>, Vec<u32>) = (0..n).partition(|i| chunk.contains(i));
+    let at = (to as usize).min(order.len());
+    order.splice(at..at, moved);
+    order
+}
+
+/// One write, so one undo step, that puts the elements of the list at
+/// `address` in `order` ([`moved_order`]). None when they are there
+/// already or are outside the tag's address space.
+pub fn reorder(
+    doc: &TagDoc,
+    tag: TagId,
+    path: &str,
+    address: u32,
+    child: &Layout,
+    order: &[u32],
+) -> Option<TagAction> {
+    if order.iter().copied().eq(0..order.len() as u32) {
+        return None;
+    }
+    let size = child.size as usize;
+    let now = doc.read(tag, address, order.len() as u32 * child.size)?;
+    let bytes = order
+        .iter()
+        .flat_map(|&i| &now[i as usize * size..][..size])
+        .copied()
+        .collect();
+    Some(TagAction::Write(TagWrite {
+        tag,
+        address,
+        bytes,
+        label: format!("move elements of {path}"),
+        merge: None,
+    }))
 }
 
 /// Where a list's shown element is in it: `1 of 2`, or `Empty`.
@@ -452,6 +521,55 @@ mod tests {
             }
         );
         assert_eq!(project_chip(&app.tags, weap), Some(IN_PROJECT));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_move_index_is_checked_against_the_room_for_the_chunk() {
+        assert_eq!(move_index(" 4 ", 5, 1), Ok(4));
+        assert_eq!(move_index("3", 5, 2), Ok(3));
+        for bad in ["4", "-1", "", "x"] {
+            assert_eq!(move_index(bad, 5, 2), Err("type an index from 0 to 3".to_owned()), "{bad:?}");
+        }
+    }
+
+    #[test]
+    fn a_chunk_moves_together_and_the_rest_keep_their_order() {
+        assert_eq!(moved_order(5, &[1], 3), [0, 2, 3, 1, 4]);
+        assert_eq!(moved_order(5, &[3], 0), [3, 0, 1, 2, 4]);
+        assert_eq!(moved_order(5, &[0, 2], 3), [1, 3, 4, 0, 2]);
+        assert_eq!(moved_order(5, &[4, 1], 1), [0, 1, 4, 2, 3]);
+        assert_eq!(moved_order(3, &[1], 1), [0, 1, 2]);
+    }
+
+    #[test]
+    fn a_move_is_one_undo_step() {
+        let dir = std::env::temp_dir().join(format!("h2-editor-form-move-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let (mut app, ..) = tag_tests::app(&dir);
+        let weap = tag_tests::weap_id();
+        let layout = app.tags.layout(weap).unwrap().clone();
+        let (pair, child) = layout
+            .fields
+            .iter()
+            .find_map(|f| match &f.kind {
+                Kind::Block(child) if f.name == "parts" => Some((tag_tests::WEAP + f.offset, child.clone())),
+                _ => None,
+            })
+            .unwrap();
+        let (n, address) = app.tags.block(weap, pair, &child).unwrap();
+        let bytes = |app: &crate::App| app.tags.read(weap, address, n * child.size).unwrap().to_vec();
+        let before = bytes(&app);
+        assert!(reorder(&app.tags, weap, "parts", address, &child, &[0, 1]).is_none());
+
+        let steps = app.tags.undo_len();
+        let action = reorder(&app.tags, weap, "parts", address, &child, &moved_order(n, &[0], 1)).unwrap();
+        app.dispatch(crate::app::Action::Tag(action));
+        let size = child.size as usize;
+        assert_eq!(bytes(&app), [&before[size..], &before[..size]].concat());
+        assert_eq!(app.tags.undo_len(), steps + 1);
+        app.dispatch(crate::app::Action::Undo);
+        assert_eq!(bytes(&app), before);
         let _ = std::fs::remove_dir_all(&dir);
     }
 

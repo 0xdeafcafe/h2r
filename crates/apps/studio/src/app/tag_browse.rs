@@ -396,7 +396,7 @@ impl App {
         if let Some(id) = super::tag_api::find_tag(self.shown_tags(), &tag)
             && self.shown_tags().tag(id).is_some_and(|entry| !matches!(entry.access, Access::None(_)))
         {
-            return Ok((self.open_shown_map()?, self.shown_raw_files()?, id));
+            return Ok((self.open_shown_map_edited()?, self.shown_raw_files()?, id));
         }
         let maps = self
             .index()

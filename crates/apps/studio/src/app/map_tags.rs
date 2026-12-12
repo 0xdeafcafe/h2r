@@ -1,15 +1,52 @@
 //! The Map home's Map tags list (docs/apps/studio/frame.md, "Map tags"):
 //! every tag the open map holds ([`super::TagDoc`]), its scenario among
-//! them, grouped by tag group. Type chips (multi-select,
-//! none is All) and words matched against the path narrow it; **Find uses**
+//! them, arranged by tag group, by path, or around an anchor tag
+//! ([`Arrange`]; [`neighbors`]). Type chips (multi-select,
+//! none is All) and words matched against the path or naming the type narrow
+//! it, best names first in each group; **Find uses**
 //! keeps only the tags that reach one tag (`tag_api::uses`). The window
 //! (`ui/sidebar_tags.rs`) and `chain.layout {tags}` share this state.
 use std::collections::{BTreeSet, HashSet};
 
 use map::{FourCC, TagId};
 use serde_json::{Value, json};
+use tags::repo::TagKey;
 
 use super::tag_doc::TagEntry;
+
+pub mod neighbors;
+
+/// How the list is arranged.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Arrange {
+    /// One group per tag type.
+    #[default]
+    Type,
+    /// The folders of the tags' paths.
+    Path,
+    /// What the anchor uses and what uses it.
+    Related,
+    /// Tags of the anchor's type that resemble it.
+    Similar,
+}
+
+impl Arrange {
+    pub const ALL: [Arrange; 4] = [Arrange::Type, Arrange::Path, Arrange::Related, Arrange::Similar];
+
+    pub fn label(self) -> &'static str {
+        match self {
+            Arrange::Type => "Type",
+            Arrange::Path => "Path",
+            Arrange::Related => "Related",
+            Arrange::Similar => "Similar",
+        }
+    }
+
+    /// Whether the list is of an anchor tag's neighbors.
+    pub fn anchored(self) -> bool {
+        matches!(self, Arrange::Related | Arrange::Similar)
+    }
+}
 
 /// A type chip: the groups it admits.
 #[derive(Debug, PartialEq, Eq)]
@@ -65,10 +102,14 @@ pub fn class(id: &str) -> Option<&'static Class> {
 pub struct MapTags {
     /// The chips on, by [`Class::id`]; none on is All.
     pub classes: BTreeSet<&'static str>,
-    /// Words that must all be in the tag's path.
+    /// Words that must all be in the tag's path or name its type.
     pub text: String,
     /// **Find uses**: only the tags that reach this one.
     pub uses_of: Option<TagId>,
+    pub arrange: Arrange,
+    /// The tag Related and Similar are about. It stays while its neighbors
+    /// are previewed, until it is re-centered.
+    pub anchor: Option<TagKey>,
 }
 
 impl MapTags {
@@ -76,7 +117,13 @@ impl MapTags {
     pub fn admits(&self, t: &TagEntry) -> bool {
         let typed = self.classes.is_empty()
             || self.classes.iter().filter_map(|id| class(id)).any(|c| c.holds(t.group));
-        typed && path_matches(&t.name, &self.text)
+        typed
+            && self.text.split_whitespace().all(|w| path_matches(&t.name, w) || type_matches(t.group, w))
+    }
+
+    /// Whether anything narrows the list.
+    pub fn narrowed(&self) -> bool {
+        !self.classes.is_empty() || !self.text.trim().is_empty() || self.uses_of.is_some()
     }
 
     /// A chip click: All clears the chips, a type chip turns on or off.
@@ -113,7 +160,40 @@ pub fn path_matches(path: &str, text: &str) -> bool {
         .all(|w| path.contains(&w.to_ascii_lowercase().replace('/', "\\")))
 }
 
-/// One group of the list: its tags, by index into the document, in path order.
+/// Whether `word` is the group's code, its kind's word or its file
+/// extension, case aside.
+fn type_matches(group: FourCC, word: &str) -> bool {
+    let code = String::from_utf8_lossy(&group.0);
+    [Some(code.trim()), crate::app::kinds::group_word(group), crate::app::kinds::extension_known(group)]
+        .into_iter()
+        .flatten()
+        .any(|name| name.eq_ignore_ascii_case(word))
+}
+
+/// How well `path`'s name answers `text`, lower first: the name itself, its
+/// start, a part of it, then only its folders.
+fn name_rank(path: &str, text: &str) -> u8 {
+    let name = super::tag_tree::leaf(path).to_ascii_lowercase();
+    let words: Vec<String> = text.split_whitespace().map(str::to_ascii_lowercase).collect();
+    if words.contains(&name) {
+        0
+    } else if words.iter().any(|w| name.starts_with(w.as_str())) {
+        1
+    } else if words.iter().any(|w| name.contains(w.as_str())) {
+        2
+    } else {
+        3
+    }
+}
+
+/// The list's count line: how many of the map's tags the filters let through.
+pub fn count_text(shown: usize, total: usize) -> String {
+    let grouped = crate::ui::library::grouped;
+    format!("{} of {} tags", grouped(shown), grouped(total))
+}
+
+/// One group of the list: its tags, by index into the document, in path
+/// order, or best names first while words filter it.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Group {
     pub group: FourCC,
@@ -131,8 +211,12 @@ pub fn groups(tags: &[TagEntry], view: &MapTags, only: Option<&HashSet<TagId>>, 
         .collect();
     let mut out: Vec<(String, Group)> = super::tag_tree::by_group(tags, &hits)
         .into_values()
-        .filter_map(|list| {
+        .filter_map(|mut list| {
             let group = tags[*list.first()?].group;
+            if !view.text.trim().is_empty() {
+                // Stable: equals keep path order.
+                list.sort_by_key(|&i| name_rank(&tags[i].name, &view.text));
+            }
             Some((label(group), Group { group, tags: list }))
         })
         .collect();
@@ -168,6 +252,8 @@ pub fn json(view: &MapTags, listed: Option<(&[TagEntry], &[Group], &dyn Fn(FourC
         "types": view.classes.iter().collect::<Vec<_>>(),
         "text": view.text,
         "uses": view.uses_of.map(|id| format!("{:#010x}", id.0)),
+        "view": view.arrange.label().to_ascii_lowercase(),
+        "anchor": view.anchor.as_ref().map(::workspace::edits::key_text),
     });
     if let Some((tags, groups, label)) = listed {
         v["groups"] = groups
@@ -262,6 +348,19 @@ mod tests {
         // Find uses keeps the referrers only.
         let only = HashSet::from([TagId(1), TagId(6)]);
         assert_eq!(names(&tags, &groups(&tags, &view, Some(&only), word)), [("Sound".into(), vec![6]), ("Weapon".into(), vec![1])]);
+    }
+
+    #[test]
+    fn a_type_word_narrows_and_names_lead_their_group() {
+        let mut tags = tags();
+        tags.push(entry(8, b"bitm", "levels\\hull\\sky"));
+        let mut view = MapTags { text: "warthog bitmap".into(), ..MapTags::default() };
+        assert_eq!(names(&tags, &groups(&tags, &view, None, word)), [("Bitmap".into(), vec![3])]);
+        // `hull` names one tag and only a folder of another, which follows.
+        view.text = "hull".into();
+        assert_eq!(names(&tags, &groups(&tags, &view, None, word)), [("Bitmap".into(), vec![3, 8])]);
+        assert!(view.narrowed() && !MapTags::default().narrowed());
+        assert_eq!(count_text(208, 7910), "208 of 7,910 tags");
     }
 
     #[test]

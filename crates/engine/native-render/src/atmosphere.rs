@@ -7,9 +7,9 @@
 //! |---|---|
 //! | The map's `sky-light` item and the `sky.*`, `atmo.*`, `fog.aerial` dials | [`Look`], [`set_look`], [`set_override`], [`in_force`] |
 //! | The model on the CPU: transmittance, multiple scattering, the sky's radiance | [`model`] |
-//! | The sky SH, `k' / k` and the cloud dimming the solve reads | [`shape`] (`level_packs::live_bounce::SkyShape`) |
+//! | The sky SH, `k' / k` and the cloud dimming the solve reads | [`shape`] (`crate::sky_shape::SkyShape`) |
 //! | The LUTs on the GPU: transmittance, multiple scattering, sky-view, aerial perspective | [`Atmosphere`], `atmosphere.wgsl` |
-//! | The aerial perspective's seam for the fog and the froxels | [`AerialLut`], [`aerial_wgsl`]; the froxels through [`offer_to_volumes`] |
+//! | The aerial perspective's seam for the fog | [`AerialLut`], [`aerial_wgsl`] |
 //! | The painted sky's, the fog's and the clouds' tint for the live sun (sunrise and sunset: glow, twilight band, Earth's shadow), the sun through the air at a height, and the night's floor | [`SkyTint`], [`tint`], [`note_tint`], [`noted_tint`], [`fog_colour`], [`sun_ratio`], [`cloud_sun`] |
 //!
 //! The model gives the change with the sun; the map gives the colour. The
@@ -26,10 +26,10 @@
 //! transmittance LUTs are drawn for the 3D sky alone ([`Atmosphere::plan_sky`],
 //! `sky_compose`).
 
-use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 
-use level_packs::live_bounce::{SkyShape, cone_mean};
+use crate::sky_shape::{SkyShape, cone_mean};
 
 /// The map's sky light (`sky-light` item, `sky_light::SkyLight`): what
 /// the atmosphere draws with before this session's dials.
@@ -454,7 +454,7 @@ pub mod model {
                 let phi = 2.0 * PI * (j as f32 + 0.5) / nphi as f32;
                 let d = [s * phi.cos(), s * phi.sin(), z];
                 let l = tables.radiance(d, to_sun);
-                let y = level_packs::live_bounce::sh9(d);
+                let y = crate::sky_shape::sh9(d);
                 for k in 0..9 {
                     (0..3).for_each(|c| sh[k][c] += l[c] * y[k] * dw);
                 }
@@ -477,7 +477,7 @@ pub fn sky_shape(tables: &model::Tables, look: &Look, to_sun: [f32; 3], authored
     let a = look.authored.clamp(0.0, 1.0);
     // The painted share keeps its colours and follows the model's
     // brightness alone.
-    let lum = level_packs::live_bounce::luminance;
+    let lum = crate::sky_shape::luminance;
     let ratio = if lum(reference.mean) > 1e-9 { lum(live.mean) / lum(reference.mean) } else { 0.0 };
     let mut sh = [[0.0f32; 3]; 9];
     for k in 0..9 {
@@ -492,7 +492,7 @@ pub fn sky_shape(tables: &model::Tables, look: &Look, to_sun: [f32; 3], authored
     for c in 0..3 {
         let want = night[c].max(0.0) * ref_lum;
         if open[c] < want {
-            sh[0][c] += (want - open[c]) / level_packs::live_bounce::SH_Y00;
+            sh[0][c] += (want - open[c]) / crate::sky_shape::SH_Y00;
         }
     }
     SkyShape { sh, reference: reference_mean, cloud: (look.cloud * cover).clamp(0.0, 1.0), sun: sun_ratio(tables, to_sun, authored) }
@@ -519,7 +519,7 @@ struct Cache {
     generation: u64,
     look: Look,
     tables: Arc<model::Tables>,
-    last: Option<(([f32; 3], [f32; 3], u32, u64, [u32; 3]), SkyShape)>,
+    last: Option<(([f32; 3], [f32; 3], u64, [u32; 3]), SkyShape)>,
     /// The last [`tint`] and what it was asked.
     tint: Option<(([f32; 3], [f32; 3], u64, [u32; 3]), SkyTint)>,
 }
@@ -542,13 +542,12 @@ pub fn tables() -> (Look, Arc<model::Tables>) {
 }
 
 /// The solve's sky for the live sun towards `to_sun`, the bake's sun
-/// towards `authored`, under the clouds' cover ([`crate::cloud_shadow::cover`]):
+/// towards `authored`, under no cloud cover (no cloud shadows the world):
 /// kept while neither moves.
 pub fn shape(to_sun: [f32; 3], authored: [f32; 3]) -> SkyShape {
     let (look, tables) = tables();
-    let cover = crate::cloud_shadow::cover();
     let ring = ringshine_now();
-    let key = (to_sun, authored, cover.to_bits(), crate::day_cycle::generation(), ring.map(f32::to_bits));
+    let key = (to_sun, authored, crate::day_cycle::generation(), ring.map(f32::to_bits));
     {
         let cache = CACHE.lock().unwrap_or_else(|e| e.into_inner());
         if let Some((k, s)) = cache.as_ref().and_then(|c| c.last) {
@@ -557,7 +556,7 @@ pub fn shape(to_sun: [f32; 3], authored: [f32; 3]) -> SkyShape {
             }
         }
     }
-    let s = sky_shape(&tables, &look, to_sun, authored, cover, floor_with(ring));
+    let s = sky_shape(&tables, &look, to_sun, authored, 0.0, floor_with(ring));
     if let Some(c) = CACHE.lock().unwrap_or_else(|e| e.into_inner()).as_mut() {
         c.last = Some((key, s));
     }
@@ -688,7 +687,7 @@ impl SkyTint {
         std::array::from_fn(|c| lit[c] + (self.hue[c] * l - lit[c]) * share)
     }
 
-    /// The tint towards unit direction `d` (`volumes.wgsl`'s `sky_tint`):
+    /// The tint towards unit direction `d` (`sky_draw.wgsl`'s `sky_tint`):
     /// each side's horizon row by the elevation's sine, from away to
     /// towards the sun by the level direction, on to the zenith's over the
     /// top row by the square root of the sine, then to the glow by
@@ -774,7 +773,7 @@ pub fn glow_lobe(c: f32) -> f32 {
     ((1.0 - g) * (1.0 - g) / (1.0 + g * g - 2.0 * g * c.clamp(-1.0, 1.0)).max(1e-6)).powf(1.5)
 }
 
-/// The tint's constants for `volumes.wgsl` (`volumes_gpu::source`): the
+/// The tint's constants for `sky_draw.wgsl` (`sky_draw::source`): the
 /// rows' elevation sines and the glow's `g`.
 pub fn tint_wgsl() -> String {
     let s = TINT_ELEVATIONS.map(|e| e.to_radians().sin());
@@ -782,7 +781,7 @@ pub fn tint_wgsl() -> String {
 }
 
 fn lum(c: [f32; 3]) -> f32 {
-    level_packs::live_bounce::luminance(c)
+    crate::sky_shape::luminance(c)
 }
 
 /// The sun's light at the eye towards `to_sun` over that towards
@@ -812,7 +811,7 @@ pub const DISC_PEAK: f32 = 1.6;
 pub const LIMB_DARKENING: f32 = 0.6;
 
 /// The sun's disc as the sky shows it towards unit `d` for `tint`'s sun
-/// (`volumes.wgsl`'s `fs_sun_disc`): the sun's light through the air
+/// (`sky_draw.wgsl`'s `fs_sun_disc`): the sun's light through the air
 /// ([`SkyTint::light`]) times [`DISC_PEAK`], limb-darkened, its edge soft
 /// over a tenth of the radius, and cut at the level horizon, so a setting
 /// sun is a disc the sea (or any ground the depth holds) takes from below.
@@ -1020,17 +1019,13 @@ static LAST_AUTHORED: Mutex<Option<[f32; 3]>> = Mutex::new(None);
 /// (`render.environment`'s `compose.luts`).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Built {
-    /// The last to plan them: `""`, `"dynamic"` (Dynamic's frame) or `"plan_sky"`.
+    /// The last to plan them: `""` or `"plan_sky"`.
     pub by: &'static str,
-    /// Frames Dynamic planned the LUTs for (`Atmosphere::plan` with `on`).
-    pub dynamic: u64,
-    /// Frames the sky alone planned work (`Atmosphere::plan_sky`).
+    /// Frames the sky planned work (`Atmosphere::plan_sky`).
     pub sky: u64,
-    /// Frames the sky alone found Dynamic's LUTs in force and left them.
-    pub sky_left_to_dynamic: u64,
 }
 
-static BUILT: Mutex<Built> = Mutex::new(Built { by: "", dynamic: 0, sky: 0, sky_left_to_dynamic: 0 });
+static BUILT: Mutex<Built> = Mutex::new(Built { by: "", sky: 0 });
 
 /// [`Built`] so far.
 pub fn built() -> Built {
@@ -1153,10 +1148,6 @@ impl AerialBlock {
     /// No haze: the seam's neutral default.
     pub fn none() -> Self {
         Self { depth: [AERIAL_DEPTH, AERIAL_SIZE as f32, 0.0, 0.0] }
-    }
-
-    pub fn live() -> Self {
-        Self { depth: [AERIAL_DEPTH, AERIAL_SIZE as f32, 1.0, 0.0] }
     }
 }
 
@@ -1285,9 +1276,6 @@ pub struct Atmosphere {
     /// they are made once (docs/engine/native-render/lighting/dynamic-gpu-memory.md).
     groups: [wgpu::BindGroup; 4],
     state: Mutex<GpuState>,
-    /// Dynamic's frames draw the LUTs ([`Self::plan`] with `on`): the sky
-    /// alone ([`Self::plan_sky`]) leaves them to it.
-    live: AtomicBool,
 }
 
 fn lut(device: &wgpu::Device, label: &str, (w, h): (u32, u32), depth: u32) -> (wgpu::Texture, wgpu::TextureView) {
@@ -1377,7 +1365,6 @@ impl Atmosphere {
             pipes,
             groups,
             state: Mutex::new(GpuState { drawn: None, sky_view: None }),
-            live: AtomicBool::new(false),
         }
     }
 
@@ -1399,16 +1386,10 @@ impl Atmosphere {
         &self.transmittance.1
     }
 
-    /// The frame's work for the 3D sky alone, under any Lighting but
-    /// Dynamic (whose frames draw the LUTs themselves: `None`, no writes):
-    /// the transmittance and multiple-scattering LUTs when the look
+    /// The frame's work for the 3D sky: the transmittance and multiple-scattering LUTs when the look
     /// changed, the sky-view when the sun did, no aerial perspective and
     /// no aerial block touched.
     pub fn plan_sky(&self, block: AtmoBlock) -> (Option<Planned>, Vec<(wgpu::Buffer, u64, Vec<u8>)>) {
-        if self.live.load(Ordering::Relaxed) {
-            note_built(|b| b.sky_left_to_dynamic += 1);
-            return (None, Vec::new());
-        }
         let writes = vec![(self.block.clone(), 0, bytemuck::bytes_of(&block).to_vec())];
         let g = generation();
         let mut state = self.state.lock().unwrap_or_else(|e| e.into_inner());
@@ -1423,33 +1404,6 @@ impl Atmosphere {
             b.by = "plan_sky";
         });
         (Some(Planned { luts, sky_view, aerial: false }), writes)
-    }
-
-    /// This frame's work and its block writes for the view: `block` the
-    /// frame's [`AtmoBlock`]; `None` when nothing is drawn (not Dynamic:
-    /// the aerial block is written back to no haze once).
-    pub fn plan(&self, block: AtmoBlock, on: bool) -> (Option<Planned>, Vec<(wgpu::Buffer, u64, Vec<u8>)>) {
-        self.live.store(on, Ordering::Relaxed);
-        let mut writes = Vec::new();
-        let aerial = if on { AerialBlock::live() } else { AerialBlock::none() };
-        writes.push((self.aerial.block.clone(), 0, bytemuck::bytes_of(&aerial).to_vec()));
-        if !on {
-            return (None, writes);
-        }
-        writes.push((self.block.clone(), 0, bytemuck::bytes_of(&block).to_vec()));
-        let g = generation();
-        let mut state = self.state.lock().unwrap_or_else(|e| e.into_inner());
-        let luts = state.drawn != Some(g);
-        state.drawn = Some(g);
-        let sun = [block.sun[0], block.sun[1], block.sun[2]];
-        let light = [block.light[0], block.light[1], block.light[2]];
-        let sky_view = sky_view_due(state.sky_view, (sun, light, g), luts);
-        state.sky_view = Some((sun, light, g));
-        note_built(|b| {
-            b.dynamic += 1;
-            b.by = "dynamic";
-        });
-        (Some(Planned { luts, sky_view, aerial: true }), writes)
     }
 
     /// Records `planned`: the LUTs that are due, then the view's aerial
@@ -1511,38 +1465,10 @@ pub fn registered(device: &wgpu::Device) -> Arc<Atmosphere> {
 }
 
 /// The device's LUTs if a Dynamic frame made them.
-pub fn existing(device: &wgpu::Device) -> Option<Arc<Atmosphere>> {
-    REGISTERED.lock().unwrap_or_else(|e| e.into_inner()).iter().find(|(d, _)| d == device).map(|(_, a)| Arc::clone(a))
-}
-
-/// The aerial perspective's seam on `device` (slice 3's froxels and the
-/// fog read it): no haze until Dynamic draws.
-pub fn aerial(device: &wgpu::Device) -> AerialLut {
-    registered(device).aerial().clone()
-}
-
-/// Feeds the froxel grid's aerial seam ([`crate::volumes::offer_aerial`])
-/// on `device` from [`aerial`]: the view's volume (alpha the
-/// transmittance), [`AERIAL_DEPTH`] its reach and `fog.aerial` its share,
-/// while `on` (Dynamic's live light drew it this frame); else withdrawn.
-pub fn offer_to_volumes(device: &wgpu::Device, on: bool) {
-    let binding = existing(device).filter(|_| on).map(|a| crate::volumes::AerialBinding {
-        view: a.aerial().view.clone(),
-        reach: AERIAL_DEPTH,
-        share: in_force().aerial.clamp(0.0, 1.0),
-    });
-    crate::volumes::offer_aerial(device, binding);
-}
-
-/// The sun's light for `lb`'s fitted `k` under the live shape: `k * k' / k`.
-pub fn sun_light(k: [f32; 3], shape: &SkyShape) -> [f32; 3] {
-    std::array::from_fn(|c| k[c] * shape.sun[c])
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
-    use level_packs::live_bounce::{sky_scale, sky_word};
+    use crate::sky_shape::{sky_scale, sky_word};
 
     /// The sky-view bakes the light: a strength edit under a fixed sun draws it
     /// again, and an unchanged frame does not.

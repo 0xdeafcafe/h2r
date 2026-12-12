@@ -283,6 +283,11 @@ fn put_start(start: &Start, preset: Option<(sky_light::preset::SkyPreset, bool)>
         use native_render::sun_live;
         native_render::day_cycle::set_sky_3d(start.sky == sky_light::environment::SkyChoice::Threed);
         native_render::sky_bodies::set_bodies(&start.bodies);
+        // The map's own adaptive exposure (a doc read from the file is checked).
+        let _ = native_render::exposure::set_settings(start.exposure);
+        // The saved night's dials over the preset; every other dial is the
+        // preset's again, so a map's night never carries to the next.
+        native_render::day_cycle::set_night(|n| *n = native_render::day_cycle::Night::from_set(&start.night));
         // The preset's bodies: resolved against the sky as it loads
         // (`sky_paint::set_preset`), or now when its bodies are fixed.
         native_render::sky_paint::set_preset(preset.map(|(preset, own)| native_render::sky_paint::Pending { preset, own }));

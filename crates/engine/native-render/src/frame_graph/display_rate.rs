@@ -116,7 +116,30 @@ fn head_moved_present(
     Some(marks_present(None, image, Plan::Newest, cameras))
 }
 
+/// Only pace repeats of a held editor view. A new scene always draws.
+/// Recheck the eye frequently so a pan never waits for the idle interval.
+#[derive(Default)]
+struct HeldView {
+    eye: Option<crate::live_view::Eye>,
+    steady_since: Option<Instant>,
+    repeated: Option<Instant>,
+}
+
+impl HeldView {
+    fn defer(&mut self, now: Instant, eye: Option<crate::live_view::Eye>) -> bool {
+        use std::time::Duration;
+        if eye.is_none() || self.eye != eye {
+            *self = Self { eye, steady_since: Some(now), repeated: None };
+            return false;
+        }
+        self.steady_since.is_some_and(|t| now >= t + Duration::from_millis(500))
+            && self.repeated.is_some_and(|t| now < t + Duration::from_millis(100))
+    }
+}
+
 struct State {
+    held: HeldView,
+    paused_scene: bool,
     frames: DisplayLoop<Kept>,
     stats: DisplayRateStats,
     /// Game views the head's present-rate motion has turned at presents.
@@ -180,6 +203,8 @@ impl Display {
     /// the one `render.stats` reports from then on.
     pub fn new(rate: impl Fn() -> Rate + Send + 'static) -> Self {
         let state = Arc::new(Mutex::new(State {
+            held: HeldView::default(),
+            paused_scene: false,
             frames: DisplayLoop::new(Instant::now()),
             stats: DisplayRateStats::default(),
             head_moved: 0,
@@ -201,6 +226,10 @@ impl Display {
         let rate = (state.rate)();
         state.frames.set_live(crate::live_view::active());
         let scene = Arc::clone(&frame.lock().scene);
+        state.paused_scene = scene.stamp.ticks_run == 0 && !scene.stamp.menu;
+        if !state.paused_scene {
+            state.held = HeldView::default();
+        }
         match state.frames.swap(scene, frame.clone(), started, rate) {
             AtSwap::Newest => {
                 let mut f = frame.lock();
@@ -241,12 +270,17 @@ impl Display {
         let rate = (state.rate)();
         // The editor's live camera moves between scenes: the loop keeps
         // drawing the newest scene at the display rate (`live_view`).
-        state.frames.set_live(crate::live_view::active());
+        let eye = crate::live_view::current();
+        state.frames.set_live(eye.is_some());
+        if state.paused_scene && state.held.defer(now, eye) {
+            return IdleTurn::Wait(now + std::time::Duration::from_millis(4));
+        }
         match state.frames.idle(now, rate) {
             Idle::Stop => IdleTurn::Stop,
             Idle::Wait(at) => IdleTurn::Wait(at),
             Idle::Draw { a, b, plan } => {
                 let started = Instant::now();
+                state.held.repeated = Some(now);
                 let from = match plan {
                     Plan::Blend(alpha) => Some((&*a.scene, alpha)),
                     Plan::Newest => None,
@@ -265,7 +299,10 @@ impl Display {
     /// The timeline changed: the next frame does not follow on from what
     /// is on screen.
     pub fn reset(&self) {
-        self.lock().frames.reset();
+        let mut state = self.lock();
+        state.held = HeldView::default();
+        state.paused_scene = false;
+        state.frames.reset();
     }
 }
 
@@ -273,6 +310,26 @@ impl Display {
 mod tests {
     use super::*;
     use gfx::present_camera::{Image, View, ViewShift};
+
+    #[test]
+    fn held_view_reduces_repeats_and_wakes_on_the_first_camera_change() {
+        use std::time::Duration;
+        let now = Instant::now();
+        let ms = Duration::from_millis(1);
+        let mut held = HeldView::default();
+        let mut eye = crate::live_view::Eye {
+            position: [0.0; 3], forward: [1.0, 0.0, 0.0], up: [0.0, 0.0, 1.0],
+        };
+        assert!(!held.defer(now, Some(eye)));
+        held.repeated = Some(now + ms * 490);
+        assert!(!held.defer(now + ms * 499, Some(eye)));
+        assert!(held.defer(now + ms * 500, Some(eye)));
+        assert!(!held.defer(now + ms * 590, Some(eye)));
+        held.repeated = Some(now + ms * 590);
+        eye.position[0] = 1.0;
+        assert!(!held.defer(now + ms * 591, Some(eye)));
+        assert!(!held.defer(now + ms * 592, None));
+    }
 
     fn camera(yaw: f32) -> Camera {
         Camera {

@@ -201,6 +201,49 @@ h2 agent sim.mount '{"mounted": false}'
 h2 agent sim.mount '{}'
 ```
 
+### Stepping a game at rest
+
+`session.step` cannot step an unmounted simulation: it counts the ticks
+the game runs, and the gate answers each unmounted frame with none, so the
+step would wait out its time. An unmounted game steps with the gate's own
+burst, `cinematic.step {ticks?}` (1 to 600, default 1; the cinematics
+scrub, `agent::cinematic::scrub`). The gate runs the ticks back to back, up
+to 60 a frame, then holds again. `sim.mount` stays `false` all along and
+`render.view` keeps drawing the tool's camera. `cinematic.seek {}` reads
+the burst: `left` is the ticks still to run and `held` that no tick runs
+in real time. A step is done when `left` is 0.
+`cinematic.pause {on: true}` drops what is left and stays held;
+`{on: false}` drops it and mounts the simulation.
+
+```text
+ sim.mount {mounted:false} ─ cinematic.step {ticks:N} ─ poll cinematic.seek {} until left = 0
+                             (N ticks run, the picture live)     held again, sim.mount still false
+```
+
+| Refusal | When |
+|---|---|
+| `INVALID_REQUEST` | the simulation is mounted (`cinematic.pause` first) |
+| `INVALID_PARAMS` | `ticks` outside 1 to 600 |
+| `UNAVAILABLE` | the game offers no `sim.mount` |
+
+Studio steps its own game this way (`crates/apps/studio/src/play/step.rs`):
+**Step** in the Session menu and `game.control {action: "step", ticks}` take
+the own game at rest (Edit at rest, or paused in place after Play) through
+`cinematic.step` with no `session.pause` first, and a game paused with
+`session.pause` through `session.step`. `game.control` answers `via`, the
+method it sends. It never sends `cinematic.step` to a game it did not
+start. `game.status`'s `step` gives `{running, ticks, left, last, failed}`:
+`last` is the ticks the last step ran once `left` reached 0. Studio drops a
+step still running (`cinematic.pause`) on Resume, Play and Stop, and when
+the game's map changes. A step not done in 5 s plus 0.2 s a tick is
+dropped and reported.
+
+```sh
+h2 agent sim.mount '{"mounted": false}'
+h2 agent cinematic.step '{"ticks": 10}'
+h2 agent cinematic.seek '{}'
+```
+
 ### Window pause and frame step
 
 `host.pause {on}` is the window's own pause, the one Cmd+P toggles, asked

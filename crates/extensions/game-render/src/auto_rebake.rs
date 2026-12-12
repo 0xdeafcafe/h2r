@@ -68,8 +68,7 @@ struct Auto {
 
 static AUTO: Mutex<Auto> = Mutex::new(Auto { status: Status::Idle, corner: Corner::new(), phase: Phase::Menu });
 /// The setting (`lighting.background_rebuild`): off, its default, until
-/// [`install_setting`] reads the store. It holds Dynamic's own bake too
-/// ([`crate::dynamic_prep::frame`]).
+/// [`install_setting`] reads the store.
 static ENABLED: AtomicBool = AtomicBool::new(false);
 /// [`install_setting`] read the store, so `ENABLED` follows it. Without
 /// one (`h2 serve`, `h2 run`) the variable alone says ([`enabled`]).
@@ -118,13 +117,6 @@ pub fn enabled() -> bool {
         return ENABLED.load(Ordering::SeqCst);
     }
     auto::opted_in(false, false, std::env::var(ENV).ok().as_deref())
-}
-
-/// A test sets the setting as a store would, with no store.
-#[cfg(test)]
-pub(crate) fn set_enabled_for_test(on: bool) {
-    ENABLED.store(on, Ordering::SeqCst);
-    INSTALLED.store(true, Ordering::SeqCst);
 }
 
 /// The game's phase from guest memory: a load running, a level (played or
@@ -333,15 +325,10 @@ fn scan_map(map: &str, checkout: &Path, root: &Path, owner: Option<&Arc<dyn Impo
 }
 
 /// Whether the bundle at `path` stands for a bake at `tier`
-/// (`auto_rebake::keeps`): it reads, its tier is the bake's or higher, and
-/// the live bounce beside it is its own.
+/// (`auto_rebake::keeps`): it reads and its tier is the bake's or higher.
 fn bundle_keeps(path: &Path, tier: Tier) -> bool {
-    use level_packs::live_bounce::LiveBounce;
     let manifest = level_packs::lightmap_bundle::Bundle::read_manifest(path).ok();
-    let live = manifest
-        .as_ref()
-        .is_some_and(|m| LiveBounce::read(&LiveBounce::path_beside(path)).is_ok_and(|lb| lb.state_hash == m.state_hash));
-    auto::keeps(manifest.as_ref().map(|m| m.tier.as_str()), live, tier)
+    auto::keeps(manifest.as_ref().map(|m| m.tier.as_str()), tier)
 }
 
 /// Whether the run may start a bake now: the setting on and not paused.

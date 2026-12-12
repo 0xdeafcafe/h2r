@@ -16,6 +16,10 @@
 //! `sun_cycle::pose`); a cycle as `sun.time` and `sun.time.speed`, which
 //! the game advances on its own ticks; a dragged sun as the Sun strip's
 //! yaw and pitch; a scripted map leaves the sun to its script.
+pub mod clusters;
+pub mod shadows;
+pub mod night;
+
 use std::path::PathBuf;
 use std::time::Instant;
 
@@ -102,7 +106,7 @@ pub fn hour_of(text: &str) -> Option<f32> {
 pub const PANELS: [(&str, &[&str]); 4] = [
     ("Sky & atmosphere", &["sky.", "atmo.", "haze."]),
     ("Clouds", &["clouds."]),
-    ("Fog & volumetrics", &["vol.", "fog.", "rays.", "shafts."]),
+    ("Fog & rays", &["fog.", "rays.", "shafts."]),
     ("Lightmaps", &["lightmap."]),
 ];
 
@@ -175,6 +179,9 @@ pub fn store(app: &App) -> Box<dyn EnvironmentStore> {
 /// What the section holds between frames (on `Bridge::environment`).
 #[derive(Debug, Default)]
 pub struct EnvState {
+    pub shadows: shadows::Shadows,
+    /// Cluster light on the paired game (docs/apps/studio/cluster-light.md).
+    pub clusters: clusters::Clusters,
     /// The map the draft is of.
     pub map: Option<String>,
     /// The map's saved environment, as last read or written.
@@ -486,7 +493,7 @@ pub fn hour_on_path(world: &World, tag: [f32; 3], dir: [f32; 3]) -> Option<f32> 
 }
 
 /// The moon's light in Studio's preview over the sun's: enough to see by
-/// and to show its direction (the game's is `moon.strength`, 1/70, over a
+/// and to show its direction (the game's is `moon.strength`, 1/25, over a
 /// night floor its exposure lifts).
 pub const PREVIEW_MOON: f32 = 0.3;
 /// The open sky's light at night over the day's, in the preview.
@@ -749,6 +756,7 @@ fn put(app: &mut App) -> Sent {
         CycleKind::Scripted => sent.param(e, PERIOD_PARAM, None),
     }
     // The map's sky: the original, or the 3D sky and its bodies.
+    night::put(e, &mut sent, &doc.night);
     super::sky3d::put(&doc);
     let env = &mut app.pairing.environment;
     env.cycle_from = (doc.kind == CycleKind::Cycle).then(|| (Instant::now(), doc.start_hour));
@@ -764,6 +772,8 @@ pub fn overridden(app: &App) -> bool {
     e.lighting.is_some()
         || e.sun.touched
         || any_dial_set()
+        || !d.night.is_empty()
+        || d.exposure != Default::default()
         || d.kind == CycleKind::Cycle
         || d.hour.is_some()
         || d.sun.is_some()
@@ -792,6 +802,8 @@ pub fn reset_to_game(app: &mut App) {
     doc.sun = None;
     doc.strength = 1.0;
     doc.clouds.clear();
+    doc.night.clear();
+    doc.exposure = Default::default();
     env.take(doc);
     env.said = Some("Reset to the game's own light".into());
     sync_world(app);
@@ -980,6 +992,13 @@ pub fn revert(app: &mut App) {
     env.take(doc);
 }
 
+/// Change only the renderer selection. Reapplying the draft would restart
+/// a running day cycle, and would force a different lighting selection.
+pub fn compare(app: &mut App, retail: bool) {
+    let mode = if retail { Lighting::Retail } else { Lighting::Dynamic };
+    app.pairing.engine.choose_lighting(mode);
+}
+
 /// `env.get`'s answer.
 pub fn json(app: &mut App, now: Instant) -> Value {
     let map = ensure(app).ok();
@@ -1006,6 +1025,8 @@ pub fn json(app: &mut App, now: Instant) -> Value {
     let tag = tag_sun(app).map(|(d, _)| d);
     let shown = preview_now(app, now);
     let sky = crate::app::sky3d::json(app);
+    let shadows = app.pairing.environment.shadows.observe(now);
+    let clusters = app.pairing.environment.clusters.observe();
     let env = &app.pairing.environment;
     let hour = env.hour_now(now);
     let pose = sun_cycle::pose(hour);
@@ -1026,6 +1047,11 @@ pub fn json(app: &mut App, now: Instant) -> Value {
         "map": map,
         "place": place,
         "lighting": app.pairing.engine.lighting.map(Lighting::name),
+        "shadows": shadows,
+        "night": night::json(&env.draft.night),
+        "exposure": env.draft.exposure.json(),
+        "clusters": clusters,
+        "selected_lighting": app.pairing.engine.lighting_shown().name(),
         "saved": env.saved.as_ref().map(EnvDoc::json),
         "draft": env.draft.json(),
         "dirty": env.dirty(),
@@ -1247,8 +1273,8 @@ mod tests {
     #[test]
     fn the_panels_gather_their_dials_by_name() {
         assert_eq!(panel_of("atmo.mie"), Some("Sky & atmosphere"));
-        assert_eq!(panel_of("vol.g"), Some("Fog & volumetrics"));
+        assert_eq!(panel_of("fog.aerial"), Some("Fog & rays"));
         assert_eq!(panel_of("clouds.coverage"), Some("Clouds"));
-        assert_eq!(panel_of("gi.sky"), None);
+        assert_eq!(panel_of("lightmap.scale"), Some("Lightmaps"));
     }
 }

@@ -272,11 +272,38 @@ metadata, including blocks shared between tags in a store-built level.
   with the default tolerance even when this reply uses a custom
   tolerance. It is null when the source clip cannot open as a document,
   including aim grids.
-- `anim.read {doc, keys?}` returns `{doc, name, frame_rate, frames,
-  duration, revision, nodes}` for the document's current keys. Each
-  key includes `{frame, value, interp, tangent}`. A tangent has the
+- `anim.read {doc, keys?}` returns `{doc, name, status, frame_rate,
+  frames, duration, revision, nodes}` for the document's current keys.
+  Each key includes `{frame, value, interp, tangent}`. A tangent has the
   channel's width and uses stored coordinates per frame (quaternion
-  components for rotation).
+  components for rotation). `status` is `{state, source_clip, edited,
+  in_package, saved}`: `state` is `source` (a graph clip, unedited),
+  `edited` (a graph clip with session edits), `new` (made in the
+  session), `saved` or `edited_since_save`; `saved` is `{package,
+  source, revision}` of the last `anim.save`, or null. Only `saved`
+  means the package holds these keys
+  ([animation-editor.md](../animation-editor.md#preview-or-saved)).
+- `anim.nodes {doc, query?, filter?}` lists the skeleton depth first:
+  `{doc, total, nodes}`, each `{index, name, label, parent, depth,
+  children, keys: {rotation, translation, scale}, matched}`. `query`
+  words match the name in any case, or `#index`; `filter` is `all`,
+  `keyed` (a key on any channel) or `moving` (a channel with two keys or
+  more). A node that passes lists its ancestors with `matched: false`.
+- `anim.key_pose {doc, frame, nodes?, channels?, model?}` keys the
+  listed nodes' channels (default every node, all three channels) at
+  `frame` with the value each shows there, as one undo step: a keyed
+  channel its interpolated value, an unkeyed overlay channel identity,
+  an unkeyed base channel the model's rest (`rest` names the model) or
+  identity when no model uses the graph (`rest` null). Answers `{doc,
+  frame, revision, keys, rest}`, `keys` the keys changed. A frame past
+  the clip is `REFUSED`; an unknown node or channel `INVALID_PARAMS`.
+- `anim.keys {doc, op, from, to?, by?, at?, nodes?, channels?}` edits
+  the keys on frames `from..=to` (`to` defaults to `from`) of the listed
+  tracks as one undo step: `delete`; `shift` by `by` frames (negative
+  moves earlier); `copy` so the range starts at `at`. A moved or copied
+  key replaces one on its frame. A key that would leave the clip, a
+  backwards range, or `by`/`at` with the wrong `op` is `INVALID_PARAMS`
+  and changes nothing. Answers `{doc, revision, changed}`.
 - `anim.new {tag, name, frames}` creates an empty base clip on the
   graph's skeleton. The name must contain a non-space character.
   `frames` is an integer from 1 to 32767.
@@ -485,6 +512,13 @@ the rotation leaves its stored quaternions unchanged.
 map scoping, lock updates and key round-trips through `anim.save`.
 `api/anim/transfer_tests.rs` covers `anim.retarget` and `anim.import`
 on the invented graph and an invented glTF file.
+`api/anim/rig_tests.rs` covers `anim.nodes` (the tree, a search keeping
+the parent, the moving filter), `anim.key_pose` on the biped map (the
+interpolated turn pinned, the unkeyed translation at the model's rest,
+one undo step) and `anim.keys` (shift, copy, delete across tracks as one
+step; every refusal leaving the revision alone). `anim_save_tests.rs`
+checks `status` through new, saved, edited since save and saved again,
+and a source clip's `source`.
 
 `api/anim/player_tests.rs` runs the Model tab's methods on the same
 two-bone map with a second permutation (`torso`, the body box alone) and

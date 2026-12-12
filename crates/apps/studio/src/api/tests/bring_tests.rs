@@ -166,3 +166,155 @@ fn new_from_writes_a_copy_as_a_new_patch_after_counting_its_closure() {
         .unwrap_err();
     assert_eq!(e.code, code::REFUSED);
 }
+
+/// A converted Halo 3 level `guardian` in the tree: its lift reads a
+/// variant naming a floor (the main file is a stale copy naming nothing),
+/// a crate names a tag whose conversion failed, and that tag itself.
+const LIFT: &str = "scen:halo3\\objects\\minilift";
+const CRATE: &str = "scen:halo3\\objects\\crate";
+const BROKEN: &str = "bitm:halo3\\bitmaps\\broken";
+
+fn add_guardian(app: &App) {
+    use ::tags::repo::format::encode;
+    use ::tags::repo::{Body, LooseTag, Node, TagRepo, Tree, Value as TagValue};
+    let k = |t: &str| ::workspace::edits::parse_key(t).unwrap();
+    let loose = |key: &str, refs: &[&str]| {
+        let size = 4 * refs.len().max(1) as u32;
+        LooseTag {
+            key: k(key),
+            body: Body::Tree(Tree {
+                nodes: vec![Node {
+                    bytes: vec![0; size as usize],
+                    count: 1,
+                    size,
+                    align: 4,
+                    fields: refs
+                        .iter()
+                        .enumerate()
+                        .map(|(i, r)| (4 * i as u32, TagValue::Ref(k(r))))
+                        .collect(),
+                }],
+                ..Tree::default()
+            }),
+        }
+    };
+    let floor = "bitm:halo3\\bitmaps\\floor";
+    let root = app.tags_root();
+    let mut repo = TagRepo::open(&root).unwrap();
+    repo.put(&loose(LIFT, &[])).unwrap();
+    std::fs::write(repo.path_of(&k(LIFT), Some("v1")), encode(&loose(LIFT, &[floor]))).unwrap();
+    for (t, refs) in [(floor, &[][..]), (CRATE, &[BROKEN][..]), (BROKEN, &[][..])] {
+        repo.put(&loose(t, refs)).unwrap();
+    }
+    let store = root.join("halo3");
+    std::fs::create_dir_all(store.join("levels")).unwrap();
+    std::fs::write(
+        store.join("levels/guardian.toml"),
+        "stem = \"guardian\"\nkind = \"multiplayer\"\nsource = \"disc\"\nsandbox = \"halo2\"\n\
+         scenario = 'scnr:halo3\\levels\\multi\\guardian\\guardian'\n\n[variants]\n\
+         'scen:halo3\\objects\\minilift' = \"v1\"\n",
+    )
+    .unwrap();
+    let line = |t: &str, variant: &str| {
+        let (g, p) = t.split_once(':').unwrap();
+        format!("{g}\t{p}\t00\tdisc\tguardian\t61\t{variant}\n")
+    };
+    let index = [line(LIFT, "v1"), line(floor, "-"), line(CRATE, "-"), line(BROKEN, "-")];
+    std::fs::write(store.join("index"), index.concat()).unwrap();
+    std::fs::write(
+        store.join("errors.txt"),
+        "error\tguardian\tbitm\thalo3\\bitmaps\\broken\tno Halo 2 form\t61\n",
+    )
+    .unwrap();
+    std::fs::write(store.join("revision"), "r1\n").unwrap();
+}
+
+/// [`ready`] with the converted level in the tree before the Index.
+fn ready_guardian(t: &GraphTemp) -> (App, Api) {
+    let mut app = App::new();
+    app.set_data_root(t.path("data"));
+    tree(&app.tags_root());
+    add_guardian(&app);
+    app.start_index();
+    app.wait_index();
+    let data = app.data_root();
+    package_doc::new(&data, "br", "BR").unwrap();
+    package_doc::edit_target(&data, Some("br"), false).unwrap();
+    (app, Api::new())
+}
+
+#[test]
+fn a_converted_tag_is_counted_from_the_level_copy_then_written_as_a_labelled_take() {
+    let t = GraphTemp::new("bring-converted");
+    let (mut app, mut api) = ready_guardian(&t);
+
+    // The level by its stem; the preflight is the write's preview.
+    let ask = json!({"tag": LIFT, "from": "guardian", "maps": ["lockout"], "preflight": true});
+    let v = call(&mut api, &mut app, m::TAG_TAKE, ask);
+    assert_eq!((&v["ok"], &v["wrote"]), (&json!(true), &json!(false)), "{v}");
+    assert_eq!(v["donor"]["map_name"], "halo3_guardian");
+    assert_eq!(v["donor"]["copy"], "v1");
+    assert_eq!(v["donor"]["revision"], "r1");
+    // The variant names the floor; the stale main file names nothing.
+    assert_eq!(v["closure"][0]["added"], 2, "{v}");
+    assert_eq!(v["patch"]["label"], "from Halo 3 guardian (disc, converter 61)");
+    assert!(!app.data_root().join("packages/br/patches.yaml").exists());
+
+    // With no `from`, the level that holds it cleanly; then the write.
+    let v = call(&mut api, &mut app, m::TAG_TAKE, json!({"tag": LIFT, "maps": ["lockout"]}));
+    assert_eq!(v["wrote"], true, "{v}");
+    let dir = app.data_root().join("packages/br");
+    assert_eq!(
+        std::fs::read_to_string(dir.join("patches/p-0001.scen.yaml")).unwrap(),
+        "take: 'halo3_guardian'\n"
+    );
+    let l = call(&mut api, &mut app, m::PATCHES_LIST, json!({}));
+    assert_eq!(l["patches"][0]["label"], "from Halo 3 guardian (disc, converter 61)");
+    let r = call(&mut api, &mut app, m::PATCHES_RECEIPT, json!({}));
+    assert_eq!(r["receipt"]["maps"]["lockout"]["applies"], json!(["p-0001"]));
+}
+
+#[test]
+fn a_converted_take_with_a_named_conversion_error_or_as_a_destination_is_refused() {
+    let t = GraphTemp::new("bring-converted-refuse");
+    let (mut app, mut api) = ready_guardian(&t);
+    // The tag itself did not convert.
+    let e = api
+        .call(&mut app, m::TAG_TAKE, json!({"tag": BROKEN, "maps": ["lockout"]}))
+        .unwrap_err();
+    assert_eq!(e.code, code::REFUSED);
+    assert!(e.message.contains("no Halo 2 form"), "{}", e.message);
+    // What it reaches did not.
+    let v = call(
+        &mut api,
+        &mut app,
+        m::TAG_TAKE,
+        json!({"tag": CRATE, "maps": ["lockout"], "preflight": true}),
+    );
+    assert_eq!(v["ok"], false, "{v}");
+    assert!(v["problems"][0].as_str().unwrap().contains("broken: conversion error"), "{v}");
+    let e = api
+        .call(&mut app, m::TAG_TAKE, json!({"tag": CRATE, "maps": ["lockout"]}))
+        .unwrap_err();
+    assert!(e.message.contains("no Halo 2 form"), "{}", e.message);
+    // A converted level is a donor only, never a destination.
+    let e = api
+        .call(&mut app, m::TAG_TAKE, json!({"tag": LIFT, "maps": ["halo3_guardian"]}))
+        .unwrap_err();
+    assert!(e.message.contains("no map applies"), "{}", e.message);
+    assert!(!app.data_root().join("packages/br/patches.yaml").exists());
+}
+
+#[test]
+fn a_count_made_before_the_store_was_converted_again_is_not_written() {
+    let t = GraphTemp::new("bring-converted-stale");
+    let (mut app, _) = ready_guardian(&t);
+    let key = ::workspace::edits::parse_key(LIFT).unwrap();
+    let maps = ::content::package::Maps::Names(vec!["lockout".into()]);
+    let preview = app.bring_preview_take("br", &key, "halo3_guardian", maps).unwrap();
+    assert!(preview.ok(), "{:?}", preview.problems());
+    std::fs::write(app.tags_root().join("halo3/revision"), "r2\n").unwrap();
+    let e = app.bring_write(&preview).unwrap_err();
+    assert!(e.contains("count again") && e.contains("r1") && e.contains("r2"), "{e}");
+    assert!(!app.data_root().join("packages/br/patches.yaml").exists());
+}

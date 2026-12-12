@@ -151,7 +151,7 @@ charts lie as this bake put them (`Bundle::carry_pages_from`).
 - **Size.** 20 bytes a texel with one sun: 13 MB a BSP at the receiver cap at 1x and 53 MB at 2x, mips included, against about 0.7 MB of P8. Only the active BSP's bundle is resident.
 - **File.** `<data>/lightmaps/<map>-bsp<N>/<state hash>.h2lm`, beside the
   BSP's `transport.h2gi`, with `<state hash>.h2lb`, the live sun's bounce
-  ([live-bounce.md](live-bounce.md)), beside it. All hold
+  (live-bounce.md), beside it. All hold
   data derived from the owner's disc and stay out of Git and out of packages.
 - **Built.** `level_packs::lightmap_bundle` (`crates/formats/level-packs/src/lightmap_bundle.rs`)
   writes and reads the file: the magic `H2LM`, version 4, the manifest as
@@ -574,12 +574,7 @@ its maps stale on every machine and each re-bakes on its own GPU.
 
 ### Other games
 
-A converted level of another game bakes through a seam: `light_bake::level::LevelSource` (`crates/tools/light-bake/src/level.rs`), registered by the game's crate (`h3_convert::bake::register`). The source claims a BSP by its materials and opens it into receivers, materials, suns, a fit target a texel and a bundle writer (`OpenLevel`); `h2 lighting lightmaps` bakes a claimed BSP through it (`cmd_live::lighting::gi::level_bake`) and every other BSP as Halo 2. Halo 3's is in [h3/lighting.md](../../../games/h3/lighting.md), "Our bake".
-
-| Lighting | Draws on a map with its game's own bake |
-|---|---|
-| Retail | the game's own (Halo 3's converted bundle) |
-| Dynamic | ours, else the game's own, logged once with the bake command |
+A converted level of another game is never baked again: Retail and Dynamic draw the game's own bundle (Halo 3's converted import, [h3/lighting.md](../../../games/h3/lighting.md)). `light_bake::level::LevelSource` stays as the seam a custom map's level source registers through.
 
 Objects never ask which bundle lit the map. Every bundle answers one probe seam in one form, linear SH and a dominant light (`lightmap_bundle::WorldSh`, `Sample::world_sh`): a Halo 2 texel through its tangent frame, a Halo 3 texel as stored. On a Halo 3 level the Halo 1, 2 and 3 object passes read the picked bundle's probes (`h3_render::objects::Level::probes`, through `engine::render::level_light` for Halo 1 and 2 objects).
 
@@ -718,10 +713,7 @@ not a lab job, which sets `H2_LAB_JOB_ID`), or any game with a `BakeEnv` and
 `auto_rebake::opted_in`), with the
 `lighting.background_rebuild` setting on (the Display page's Rebuild
 Lighting in the Background row, off by default: the one switch for what the
-game bakes on its own, which also lets Lighting Dynamic bake the bounce
-light of the map on screen,
-[dynamic-live-gi.md](dynamic-live-gi.md#before-the-bounce-exists);
-[switches.md](../../../runtime/switches.md#settings)) bakes, in the
+game bakes on its own; [switches.md](../../../runtime/switches.md#settings)) bakes, in the
 background, every disc map's BSPs that have no bundle of their state, and
 every converted level (a game's own levels, "Converted levels" below) whose
 imported lighting is missing or outdated. A first launch has none; a new `BAKE_VERSION`

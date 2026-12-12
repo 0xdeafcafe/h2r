@@ -65,6 +65,9 @@ use vfs::level_map::Mix;
 
 pub use vfs::level_map::NATIVE;
 
+pub mod preview;
+pub use preview::Serves;
+
 /// The version of this build's own steps (the swaps, the per-build parts):
 /// part of every built image's id.
 pub const SANDBOX_BUILD_VERSION: u32 = 14;

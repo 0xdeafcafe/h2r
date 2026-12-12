@@ -37,6 +37,8 @@ pub enum Row {
     EngineObjects,
     /// Engine > Playtests and Simulations.
     EngineSimulations,
+    EnginePhysics,
+    MapReview,
     /// Engine > Patches.
     EnginePatches,
 }
@@ -46,7 +48,7 @@ impl Row {
     pub fn needs_scenario(self) -> Option<&'static str> {
         match self {
             Self::MapTags => Some("Open a scenario first: it lists that scenario's tags"),
-            Self::EngineSimulations | Self::EnginePatches => Some("Open a scenario first: it is tested in one"),
+            Self::EnginePhysics | Self::MapReview | Self::EngineSimulations | Self::EnginePatches => Some("Open a scenario first: it is tested in one"),
             _ => None,
         }
     }
@@ -99,8 +101,16 @@ pub(crate) fn run(app: &mut App, row: Row) {
         Row::EngineSession => frame::hop_lens(app, game("session"), "primary"),
         Row::EngineRendering => frame::hop_lens(app, game("session"), "passes"),
         Row::EngineObjects => frame::hop_lens(app, game("session"), "live"),
-        Row::EngineSimulations => {
+        Row::EnginePhysics | Row::MapReview | Row::EngineSimulations => {
             app.choose_level_tab(crate::app::level_tab::LevelTab::Playtest);
+            app.physics_lab.open = matches!(row, Row::EnginePhysics);
+            app.map_review.open = matches!(row, Row::MapReview);
+            if app.map_review.open && !app.map_review.running()
+                && (app.review_stale() || app.map_review.report.is_none())
+                && let Err(why) = app.review_map()
+            {
+                app.error(why);
+            }
         }
         Row::EnginePatches => {
             app.pairing.open_pending = true;

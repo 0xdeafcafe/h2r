@@ -299,7 +299,7 @@ fn search(ui: &Ui, open: &mut Open, opening: bool) {
     if opening {
         ui.set_keyboard_focus_here();
     }
-    ui.set_next_item_width(WIDTH);
+    ui.set_next_item_width(if open.what == What::Reference { reference_width(ui) } else { WIDTH });
     ui.input_text("##pick-search", &mut open.query)
         .hint("Search")
         .build();
@@ -394,6 +394,19 @@ fn choice(
 }
 
 /// A tag reference's dialog; true when it is done.
+fn reference_width(ui: &Ui) -> f32 {
+    (ui.main_viewport().work_size()[0] - 64.0).clamp(180.0, 760.0)
+}
+
+fn reference_name(t: &TagEntry) -> String {
+    let mut name = format!("{}:{}", ::tags::defs::fourcc_text(t.group), t.name);
+    if !t.format.suffix().is_empty() {
+        name.push_str("  · ");
+        name.push_str(t.format.suffix());
+    }
+    name
+}
+
 fn reference(
     ui: &Ui,
     doc: &TagDoc,
@@ -424,52 +437,52 @@ fn reference(
             open.what = What::Kind;
         }
     }
+    let width = reference_width(ui);
+    let current_name = doc.tag(TagId(current))
+        .map(reference_name).unwrap_or_else(|| doc.tag_label(current));
+    {
+        let _wrap = ui.push_text_wrap_pos(ui.cursor_pos()[0] + width);
+        ui.text_disabled(format!("Current  {current_name}"));
+    }
     search(ui, open, opening);
     let list = tags(doc, groups, open.kind, &open.query);
     st.listed = list.iter().map(|t| t.name.clone()).collect();
     let mut chosen: Option<(Option<FourCC>, u32)> = None;
     let height = ui.text_line_height_with_spacing();
-    let several = all.len() > 1;
-    theme::bounded_list(
-        ui,
-        "##pick-list",
-        WIDTH,
-        height,
-        list.len() + 1,
-        ROWS,
-        || {
-            if ui
-                .selectable_config("No tag##pick-none")
-                .selected(current == u32::MAX)
-                .build()
-            {
-                chosen = Some((None, u32::MAX));
+    let mut pointed = None;
+    theme::bounded_list(ui, "##pick-list", width, height, list.len() + 1, ROWS, || {
+        if ui.selectable_config("No tag##pick-none").selected(current == u32::MAX).build() {
+            chosen = Some((None, u32::MAX));
+        }
+        for i in ListClipper::new(list.len()).items_height(height).begin(ui).iter() {
+            let t = list[i];
+            // Keep the group in the same label so it never paints over
+            // the path. Show leaf first if the whole path won't fit.
+            let full = reference_name(t);
+            let label = if ui.calc_text_size(&full)[0] <= width - 36.0 {
+                full.clone()
+            } else {
+                let leaf = t.name.rsplit(['\\', '/']).next().unwrap_or_default();
+                format!("{}:{}    {}", ::tags::defs::fourcc_text(t.group), leaf, t.name)
+            };
+            if ui.selectable_config(format!("{label}##pick-t{i}")).selected(t.id.0 == current).build() {
+                chosen = Some((Some(t.group), t.id.0));
             }
-            for i in ListClipper::new(list.len())
-                .items_height(height)
-                .begin(ui)
-                .iter()
-            {
-                let t = list[i];
-                // A tag in another game's format says so (`·h1`, `·h3`).
-                let label = match t.format.suffix() {
-                    "" => format!("{}##pick-t{i}", t.name),
-                    sfx => format!("{}  \u{b7}{sfx}##pick-t{i}", t.name),
-                };
-                if ui
-                    .selectable_config(label)
-                    .selected(t.id.0 == current)
-                    .build()
-                {
-                    chosen = Some((Some(t.group), t.id.0));
-                }
-                if several {
-                    ui.same_line_with_pos(WIDTH - 120.0);
-                    ui.text_disabled(row::kind_words(doc, t.group));
-                }
+            if ui.is_item_hovered() {
+                pointed = Some(full);
+                crate::ui::tags::preview::offer(ui, &::tags::repo::TagKey::new(t.group, &t.name), "Select this reference");
             }
-        },
-    );
+        }
+    });
+    // Fixed space keeps hover from moving the popup under the pointer.
+    ui.child_window("##pick-full-path").size([width, 3.0 * height]).build(ui, || {
+        let _wrap = ui.push_text_wrap_pos(0.0);
+        if let Some(name) = pointed {
+            ui.text(name);
+        } else {
+            ui.text_disabled(format!("{} matches", list.len()));
+        }
+    });
     ui.separator();
     let cancel = ui.button("Cancel##pick-cancel");
     let Some((g, id)) = chosen else {

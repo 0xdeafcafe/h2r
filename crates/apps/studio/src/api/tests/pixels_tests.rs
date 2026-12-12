@@ -273,6 +273,41 @@ fn the_preview_wraps_the_document_on_a_shape_and_follows_a_stroke() {
 }
 
 #[test]
+fn the_preview_shades_the_draft_in_its_slot_and_says_what_it_is_not() {
+    let (_t, mut app, mut api) = opened("pixels-preview-shaded");
+    let size = json!([96, 72]);
+    let mapping = call(&mut api, &mut app, m::BITMAP_PREVIEW, json!({"subject": "cube", "size": size}));
+    assert_eq!((mapping["mode"].as_str(), mapping["renderer"].as_str()), (Some("mapping"), Some("cpu-mapping")), "Mapping stays the default");
+    assert_eq!(mapping["rendered"]["available"], false);
+    assert!(mapping["rendered"]["why"].as_str().is_some_and(|w| w.contains("object_program")));
+    // No map: the slot is read from the name, and this one reads as a base map.
+    assert_eq!(mapping["slot"]["role"], "base");
+    assert_eq!(mapping["slot"]["usage"], Value::Null);
+    assert_eq!(mapping["slot"]["applied"], true);
+
+    let shaded = call(&mut api, &mut app, m::BITMAP_PREVIEW, json!({"mode": "shaded", "size": size}));
+    assert_eq!((shaded["mode"].as_str(), shaded["renderer"].as_str()), (Some("shaded"), Some("cpu-shaded")));
+    assert_eq!(shaded["subject"]["shape"], "cube", "the pick stays");
+    assert_ne!(shaded["sha"], mapping["sha"], "lit by the key light, not from the eye");
+    assert!(shaded["limits"].as_array().is_some_and(|l| l.len() >= 3));
+    let again = call(&mut api, &mut app, m::BITMAP_PREVIEW, json!({"size": size}));
+    assert_eq!((again["mode"].as_str(), &again["sha"]), (Some("shaded"), &shaded["sha"]), "the mode is the bench's");
+    call(&mut api, &mut app, m::PIXELS_STROKE, json!({"op": "fill", "at": [0, 0], "color": "#00ff00", "tolerance": 255}));
+    let painted = call(&mut api, &mut app, m::BITMAP_PREVIEW, json!({"size": size}));
+    assert_ne!(painted["sha"], shaded["sha"], "a stroke shows in Shaded too");
+
+    // `from` stands in for the frame chain; with no users it picks nothing,
+    // and `auto` leaves the choice to it.
+    let from = call(&mut api, &mut app, m::BITMAP_PREVIEW, json!({"subject": "auto", "from": "mode:objects/crate/crate", "size": size}));
+    assert_eq!(from["from"], json!(["mode:objects\\crate\\crate"]));
+    assert_eq!(from["subject"]["shape"], "sphere");
+    assert!(from["why"].as_str().is_some_and(|w| w.contains("nothing")));
+    for p in [json!({"mode": "rendered"}), json!({"from": 3})] {
+        assert_eq!(code_of(api.call(&mut app, m::BITMAP_PREVIEW, p.clone())), code::INVALID_PARAMS, "{p}");
+    }
+}
+
+#[test]
 fn the_preview_needs_a_document() {
     let t = Temp::new("pixels-preview-none");
     let mut app = App::new();

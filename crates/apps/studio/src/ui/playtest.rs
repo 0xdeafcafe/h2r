@@ -6,6 +6,7 @@
 //! With no result on show it is the level check ("Level readiness"): a
 //! summary line, a card per game type with its fixes, and the findings
 //! grouped by kind, each flying the camera to its place.
+mod review;
 use dear_imgui_rs::{StyleColor, Ui};
 use scenario_edit::layers::{LayerId, PlaytestLayer};
 use sim_bench::spatial::{
@@ -258,9 +259,13 @@ fn measure_rows(m: &Measures, o: &mut Vec<Row>) {
     }
 }
 
-/// The panel's own state: none past what imgui keeps (the folds).
+/// The filter changes only which Map Review findings are visible.
 #[derive(Default)]
-pub(super) struct PlaytestUi;
+pub(super) struct PlaytestUi {
+    review_filter: review::Filter,
+    shapes: super::modeling::physics::Panel,
+    editing_shapes: bool,
+}
 
 /// What a click in the level check asks for, run once the body is drawn.
 enum Click {
@@ -273,7 +278,7 @@ enum Click {
 }
 
 /// The line at the top of the panel: how to play the level.
-pub const HOW_TO_PLAY: &str = "Walk here or press F5 to play; pick a game type below to launch it";
+pub const HOW_TO_PLAY: &str = "F5 to play. Setup applies to every Play button below.";
 
 /// A card's least width, and the room inside its edge, in points.
 const CARD_MIN: f32 = 230.0;
@@ -310,9 +315,9 @@ pub fn summary(report: &Report) -> (bool, String) {
         format!("Ready for {ready} of {total} game types")
     };
     let level = match found {
-        0 => "nothing else to look at".to_owned(),
-        1 => "1 thing to look at in the level".to_owned(),
-        n => format!("{n} things to look at in the level"),
+        0 => "no layout issues found".to_owned(),
+        1 => "1 layout issue".to_owned(),
+        n => format!("{n} layout issues"),
     };
     (ready == total && found == 0, format!("{types} · {level}"))
 }
@@ -337,6 +342,7 @@ fn static_checks(ui: &Ui, app: &mut App) {
     }
     app.poll_readiness();
     let mut clicks = Vec::new();
+    super::controls::same_line_if_fits(ui, HOW_TO_PLAY);
     ui.text_disabled(HOW_TO_PLAY);
     summary_line(ui, app, &mut clicks);
     ui.separator();
@@ -536,7 +542,7 @@ fn card(ui: &Ui, ready: &Ready, note: Option<&str>, width: f32, clicks: &mut Vec
 
 /// What a Play button does, for its tooltip: one line, no full stop.
 pub fn play_tip(game_type: &str) -> String {
-    format!("Launch the level in {game_type}")
+    format!("Play {game_type} with this map’s sandbox and loadout")
 }
 
 /// What a fix button does, for its tooltip.
@@ -611,8 +617,34 @@ fn findings(
 
 /// Draw the panel.
 pub(super) fn draw(ui: &Ui, app: &mut App, st: &mut PlaytestUi, actions: &mut Vec<Action>) {
+    {
+        let _scope = ui.push_id("playtest-setup");
+        super::play_setup::button(ui, app);
+    }
+    use super::controls;
+    let lab = app.physics_lab.open;
+    let label = if lab { "Back to Playtest" } else { "Physics" };
+    controls::same_line_if_fits(ui, label);
+    if controls::action_off(ui, label, "physics-toggle", (!app.session.is_open()).then_some("Open a level first")) {
+        app.physics_lab.open = !lab;
+        app.map_review.open = false;
+    }
+    if app.physics_lab.open {
+        ui.separator();
+        if let Some(page) = controls::segmented(ui, &["Simulation", "Shapes"], "physics-page", usize::from(st.editing_shapes)) {
+            st.editing_shapes = page == 1;
+        }
+        if st.editing_shapes {
+            theme::panel_body(ui,"##physics-editor", || st.shapes.editor(ui, app, actions));
+        } else {
+            super::physics_lab::draw(ui, app, actions);
+        }
+        return;
+    }
+    if review::draw(ui, app, &mut st.review_filter) {
+        return;
+    }
     if !app.playtest.is_shown() {
-        let _ = st;
         static_checks(ui, app);
         return;
     }
@@ -770,12 +802,12 @@ mod tests {
         };
         assert_eq!(
             summary(&r),
-            (false, "Ready for 1 of 2 game types · nothing else to look at".to_owned())
+            (false, "Ready for 1 of 2 game types · no layout issues found".to_owned())
         );
         r.ready.pop();
         assert_eq!(
             summary(&r),
-            (true, "Ready for all 1 game types · nothing else to look at".to_owned())
+            (true, "Ready for all 1 game types · no layout issues found".to_owned())
         );
         assert_eq!(checked_ago(0), "Checked just now");
         assert_eq!(checked_ago(2), "Checked 2 s ago");
@@ -804,7 +836,7 @@ mod tests {
         assert!(crate::play::mode::Mode::for_game_type("Superbounce").is_some());
         assert_eq!(
             HOW_TO_PLAY,
-            "Walk here or press F5 to play; pick a game type below to launch it"
+            "F5 to play. Setup applies to every Play button below."
         );
         let tip = play_tip("Capture the Flag");
         assert!(tip.len() <= 90 && !tip.ends_with('.'), "{tip}");

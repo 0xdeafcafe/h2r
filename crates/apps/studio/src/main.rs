@@ -341,7 +341,6 @@ fn main() -> Result<()> {
     app.tag_fields = studio::fields::Settings::from_ini(&ini);
     app.workspace = studio::app::workspace::Workspace::from_ini(&ini);
     app.pairing.game_audio = studio::play::pair::game_audio_from_ini(&ini);
-    app.pairing.live_only = studio::play::pair::live_only_from_ini(&ini);
     app.refresh_packages();
     let disc = editor_core::default_disc(args.source.clone()).filter(|_| !args.no_disc);
     // The Map Pack: --mappack, else $H2_MAPPACK_ISO, else mappack.iso beside
@@ -1121,7 +1120,6 @@ impl Win {
         ini.push_str(&app.tag_fields.ini());
         ini.push_str(&app.workspace.ini());
         ini.push_str(&studio::play::pair::game_audio_ini(app.pairing.game_audio));
-        ini.push_str(&studio::play::pair::live_only_ini(app.pairing.live_only).replace("[Studio][Game]\n", ""));
         if let Err(e) = std::fs::write(ini_path(), ini) {
             eprintln!("h2-editor: the layout was not saved: {e}");
         }
@@ -1619,11 +1617,10 @@ impl ApplicationHandler for Runner {
         {
             let _ = w.device.poll(wgpu::PollType::Poll);
         }
-        if let Some(picture) = self.app.pairing.picture.as_mut()
-            && picture.pump(now)
-        {
-            self.redraw.wake(now, "picture");
-        }
+        // A frame is one redraw, not an input burst. Extending the input
+        // linger on each arrival would redraw the same texture at full rate
+        // between frames, even on a quiet or low-rate connection.
+        let picture_ready = self.app.pairing.picture.as_mut().is_some_and(|p| p.pump(now));
         // Pop out, snap back or raise the Game window, as asked.
         if let Some(w) = self.win.as_mut()
             && w.place_game(event_loop, &mut self.app)
@@ -1650,6 +1647,7 @@ impl ApplicationHandler for Runner {
         let held = (!self.keys.is_empty() || !self.buttons.is_empty()).then_some("held");
         let busy = held
             .or(w.studio.busy())
+            .or(picture_ready.then_some("picture"))
             .or(self.app.loads.busy().then_some("loading"))
             .or(self.app.cinematics.seek.busy().then_some("cinematic seek"))
             .or(self.api.sweeping().then_some("sweep"));

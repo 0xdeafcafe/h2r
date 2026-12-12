@@ -595,12 +595,59 @@ fn env_tab_picks_the_section() {
     let (mut app, mut api) = ready(&t);
     let v = call(&mut api, &mut app, m::ENV_TAB, json!({}));
     assert_eq!(v["tab"], "sun");
-    assert_eq!(v["tabs"].as_array().unwrap().len(), 8);
+    assert_eq!(v["tabs"], json!(["sun", "sky", "clouds", "world", "bounce", "more"]));
+    assert_eq!(code_of(api.call(&mut app, m::ENV_TAB, json!({"tab":"bake"}))), code::REFUSED);
     let v = call(&mut api, &mut app, m::ENV_TAB, json!({"tab": "Sky"}));
     assert_eq!(v["tab"], "sky");
     assert_eq!(app.env_tab.want, Some("sky"));
     assert_eq!(code_of(api.call(&mut app, m::ENV_TAB, json!({"tab": "nope"}))), code::INVALID_PARAMS);
-    app.env_tab.now = "fog";
+    app.env_tab.now = "world";
     app.dispatch(crate::app::Action::OpenSky);
     assert_eq!(app.env_tab.want, Some("sky"), "Content > Sky lands on the Sky section");
+}
+
+#[test]
+fn comparing_retail_keeps_the_draft_and_running_clock() {
+    let t = Temp::new("env-compare");
+    let (mut app, mut api) = ready(&t);
+    let draft = call(&mut api, &mut app, m::ENV_SET, json!({"cycle":"cycle","time":"18:30"}));
+    let at = app.pairing.environment.cycle_from;
+    assert!(at.is_some());
+    for mode in ["retail","dynamic"] {
+        let v = call(&mut api, &mut app, m::ENV_SET, json!({"compare":mode}));
+        assert_eq!(v["selected_lighting"], mode);
+        assert_eq!(v["draft"], draft["draft"]);
+        assert_eq!(app.pairing.environment.cycle_from, at);
+    }
+    let bad = json!({"compare":"retail","save":true});
+    assert_eq!(code_of(api.call(&mut app, m::ENV_SET, bad)), code::INVALID_PARAMS);
+    assert_eq!(app.pairing.engine.lighting_shown(), Lighting::Dynamic);
+}
+
+#[test]
+fn night_and_exposure_save_together_and_a_bad_pair_does_not_change_the_draft() {
+    let t = Temp::new("env-night-exposure");
+    let (mut app, mut api) = ready(&t);
+    let edits = json!({
+        "night": {"moon.strength": 0.25, "night.fog.b": 0.125},
+        "exposure": {"target": -3.5, "night_max": 2.0},
+        "save": true
+    });
+    let written = call(&mut api, &mut app, m::ENV_SET, edits);
+    assert_eq!(written["dirty"], false);
+    app.pairing.environment = Default::default();
+    let read = call(&mut api, &mut app, m::ENV_GET, json!({}));
+    assert_eq!(read["night"]["set"]["moon.strength"], 0.25);
+    assert_eq!(read["exposure"]["target"], -3.5);
+    let bad = json!({"night": null, "exposure": {"day_max": 3.0}});
+    assert_eq!(code_of(api.call(&mut app, m::ENV_SET, bad)), code::INVALID_PARAMS);
+    let kept = call(&mut api, &mut app, m::ENV_GET, json!({}));
+    assert_eq!(kept["night"], read["night"]);
+    assert_eq!(kept["exposure"], read["exposure"]);
+    let reset = call(&mut api, &mut app, m::ENV_SET, json!({
+        "night": {"moon.strength": null}, "exposure": null
+    }));
+    assert_eq!(reset["night"]["set"], json!({"night.fog.b": 0.125}));
+    assert_eq!(reset["exposure"], sky_light::exposure::ExposureDoc::default().json());
+    assert_eq!(reset["dirty"], true);
 }

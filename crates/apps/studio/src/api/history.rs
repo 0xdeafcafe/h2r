@@ -1,8 +1,12 @@
 //! `history.*`: the project history in Git (docs/apps/studio/project-history.md,
-//! docs/apps/studio/agent-api/agent-api-workspace.md, "Project history"). The authoring root
-//! is a folder of its own, never the data root; the work is
-//! `workspace::history` over the `git` command, and the History window
-//! (`ui::history`) sends the same calls through `Action::HistoryCommand`.
+//! "Agent API"). The authoring root is a folder of its own, never the data
+//! root; the work is `workspace::history` over the `git` command, and the
+//! History window (`ui::history`) sends the same calls through
+//! `Action::HistoryCommand`. Every call works in the repository opened or
+//! started here; none pushes, forces or touches another repository.
+//! Edits take the `state` the caller read (`expect`) and are refused once
+//! it no longer holds; a switch that moves files is refused while Studio
+//! holds unsaved drafts (`App::history_drafts`), which are not files yet.
 
 use std::path::{Path, PathBuf};
 
@@ -41,9 +45,9 @@ impl Provider for History {
             ),
             def(
                 m::HISTORY_STATUS,
-                "The open history: its root, branch, whether any commit exists and every changed path, each with `staged` (index against HEAD) and `unstaged` (working copy against the index, or untracked) as added, modified, deleted, renamed, untracked or conflicted. `open` is false with none open",
+                "The open history: its root, branch, HEAD's commit, whether any commit exists and every changed path, each with `staged` (index against HEAD) and `unstaged` (working copy against the index, or untracked) as added, modified, deleted, renamed, untracked or conflicted. `state` fingerprints all of it (and each changed file's size and time): pass it as `expect` to an edit so a view gone stale is refused. `drafts` are the documents with unsaved Studio edits, not files yet, so outside the history until saved. `open` is false with none open",
                 "{}",
-                r#"{"open":"boolean","root?":"string","branch?":"string|null","has_commits?":"boolean","entries?":"[{path,from?,staged?,unstaged?}]"}"#,
+                r#"{"open":"boolean","root?":"string","branch?":"string|null","head?":"string|null","has_commits?":"boolean","entries?":"[{path,from?,staged?,unstaged?}]","state?":"string","drafts":"[string]"}"#,
                 "{}",
             ),
             def(
@@ -55,38 +59,59 @@ impl Provider for History {
             ),
             def(
                 m::HISTORY_STAGE,
-                "Stage the paths (every change with none): additions, edits and deletions",
-                r#"{"paths?":"[string]"}"#,
+                "Stage the paths (every change with none): additions, edits and deletions. REFUSED when `expect` is no longer the status's state",
+                r#"{"paths?":"[string]","expect?":"string (history.status state)"}"#,
                 r#"{"staged":"integer (paths staged in all now)"}"#,
                 r#"{"paths":["notes.yaml"]}"#,
             ),
             def(
                 m::HISTORY_UNSTAGE,
-                "Take the paths out of the index (all with none), leaving the files as they are",
-                r#"{"paths?":"[string]"}"#,
+                "Take the paths out of the index (all with none), leaving the files as they are. REFUSED when `expect` is no longer the status's state",
+                r#"{"paths?":"[string]","expect?":"string (history.status state)"}"#,
                 r#"{"staged":"integer (paths staged in all now)"}"#,
                 r#"{"paths":["notes.yaml"]}"#,
             ),
             def(
                 m::HISTORY_COMMIT,
-                "Commit what is staged with `message`. REFUSED with an empty message, nothing staged, a conflicted path, or no Git author identity (the message says how to set it)",
-                r#"{"message":"string"}"#,
-                r#"{"commit":"string (the full id)","short":"string"}"#,
+                "Commit what is staged with `message`. Unsaved Studio drafts are not in it (`drafts` names them: save them, then commit again). REFUSED with an empty message, nothing staged, a conflicted path, no Git author identity (the message says how to set it), or when `expect` is no longer the status's state",
+                r#"{"message":"string","expect?":"string (history.status state)"}"#,
+                r#"{"commit":"string (the full id)","short":"string","drafts":"[string]"}"#,
                 r#"{"message":"First notes"}"#,
             ),
             def(
                 m::HISTORY_RESTORE,
-                "Put the paths back as the last commit has them, in the index and the working copy: edits are discarded and a deleted file returns; a staged addition is only unstaged. REFUSED for a new file that is not staged (nothing to restore)",
-                r#"{"paths":"[string]"}"#,
+                "Put the paths back as the last commit has them, in the index and the working copy: edits are discarded and a deleted file returns; a staged addition is only unstaged. REFUSED for a new file that is not staged (nothing to restore), or when `expect` is no longer the status's state (the file changed again since it was looked at)",
+                r#"{"paths":"[string]","expect?":"string (history.status state)"}"#,
                 r#"{"restored":"[string]"}"#,
                 r#"{"paths":["notes.yaml"]}"#,
             ),
             def(
                 m::HISTORY_LOG,
-                "The commits that changed `path` (an asset, or its sidecar), newest first, following renames: id, short id, author, ISO date and subject",
-                r#"{"path":"string","limit?":"integer (default 50)"}"#,
-                r#"{"path":"string","commits":"[{id,short,author,date,subject}]"}"#,
+                "The commits that changed `path` (an asset, or its sidecar), newest first, following renames: id, short id, author, ISO date and subject. With no `path`, the project's last commits from HEAD (default 30), each with the local `branches` at it",
+                r#"{"path?":"string","limit?":"integer (default 50, 30 with no path)"}"#,
+                r#"{"path":"string|null","commits":"[{id,short,author,date,subject,branches?}]"}"#,
                 r#"{"path":"notes.yaml"}"#,
+            ),
+            def(
+                m::HISTORY_BRANCHES,
+                "The local branches, the current one first, then newest first: name, commit (`head`, `short`), `current`, and the commit's subject and date. Studio lists no remote branches",
+                "{}",
+                r#"{"branch":"string|null","branches":"[{name,head,short,current,subject,date}]"}"#,
+                "{}",
+            ),
+            def(
+                m::HISTORY_BRANCH,
+                "Fork the local branch `name` at `from` (a commit id or local branch; HEAD with none) and, with `switch`, switch to it. Forking at HEAD and switching keeps every pending change. REFUSED before the first commit, for a name Git does not accept or one taken, for a `from` naming no commit, when `expect` is no longer the status's state, and with `switch` whenever history.switch would refuse (checked before the branch is made)",
+                r#"{"name":"string","from?":"string (commit id or branch)","switch?":"boolean","expect?":"string (history.status state)"}"#,
+                r#"{"name":"string","head":"string","short":"string","current":"boolean","subject":"string","date":"string"}"#,
+                r#"{"name":"try-dxt5","switch":true}"#,
+            ),
+            def(
+                m::HISTORY_SWITCH,
+                "Switch to the local branch `name` without losing anything. A branch at HEAD's commit always switches (pending changes stay). Another is REFUSED with a tracked file changed or staged, a conflict, a merge or rebase under way, commits on a detached HEAD that no branch holds, unsaved Studio drafts (save or close them first), when Git would overwrite an untracked file, or when `expect` is no longer the status's state. Never forces, never fetches",
+                r#"{"name":"string","expect?":"string (history.status state)"}"#,
+                r#"{"branch":"string","moved":"boolean (files changed)"}"#,
+                r#"{"name":"side"}"#,
             ),
         ]
     }
@@ -102,14 +127,45 @@ impl Provider for History {
 pub(crate) fn history_command(app: &mut App, method: &'static str, params: Value) {
     let answer = call(app, method, &P(&params));
     app.history.result = Some(match &answer {
-        Ok(v) => Ok(match method {
-            m::HISTORY_COMMIT => format!("committed {}", v["short"].as_str().unwrap_or_default()),
-            _ => method.to_owned(),
-        }),
+        Ok(v) => Ok(said(method, v)),
         Err(e) => Err(e.message.clone()),
     });
     if let Err(e) = answer {
         app.error(e.message);
+    }
+}
+
+/// What the window says after a control worked.
+fn said(method: &str, v: &Value) -> String {
+    let s = |k: &str| v[k].as_str().unwrap_or_default().to_owned();
+    match method {
+        m::HISTORY_COMMIT => {
+            let drafts = v["drafts"].as_array().map_or(0, Vec::len);
+            if drafts == 0 {
+                format!("Committed {}", s("short"))
+            } else {
+                format!(
+                    "Committed {}. {drafts} unsaved Studio draft{} not in it: save, then commit again",
+                    s("short"),
+                    if drafts == 1 { " is" } else { "s are" }
+                )
+            }
+        }
+        m::HISTORY_BRANCH if v["current"] == json!(true) => {
+            format!("Forked {} at {} and switched to it", s("name"), s("short"))
+        }
+        m::HISTORY_BRANCH => format!("Forked {} at {}", s("name"), s("short")),
+        m::HISTORY_SWITCH => format!("On {}", s("branch")),
+        m::HISTORY_STAGE | m::HISTORY_UNSTAGE => format!("{} staged", v["staged"]),
+        m::HISTORY_RESTORE => format!(
+            "Restored {}",
+            v["restored"]
+                .as_array()
+                .map(|a| a.iter().filter_map(Value::as_str).collect::<Vec<_>>().join(", "))
+                .unwrap_or_default()
+        ),
+        m::HISTORY_START | m::HISTORY_OPEN => format!("Opened {}", s("root")),
+        _ => method.to_owned(),
     }
 }
 
@@ -160,17 +216,44 @@ fn opened(app: &mut App, repo: &Repo) -> Result<Value, agent_proto::RpcError> {
     app.history.diff = None;
     app.history.log = None;
     app.history.shown = true;
-    let status = repo.status().map_err(failed)?;
-    let answer = json!({"root": status.root, "branch": status.branch});
-    app.history.status = Some(status);
-    Ok(answer)
+    refresh(app, repo)?;
+    let status = app.history.status.as_ref().expect("status just read");
+    Ok(json!({"root": status.root, "branch": status.branch}))
 }
 
-/// The status read again after a change, for the window.
+/// Refuses an edit made from a view that no longer holds: `expect` is the
+/// `state` of the status the caller read.
+fn guard(repo: &Repo, p: &P) -> Result<(), agent_proto::RpcError> {
+    match p.opt_str("expect")? {
+        Some(state) => repo.expect(state).map(drop).map_err(failed),
+        None => Ok(()),
+    }
+}
+
+/// Refuses a switch that moves files while Studio holds unsaved drafts:
+/// the files under them would change and the drafts would save over them.
+fn drafts_block(app: &App) -> Result<(), agent_proto::RpcError> {
+    let drafts = app.history_drafts();
+    if drafts.is_empty() {
+        return Ok(());
+    }
+    Err(err(
+        code::REFUSED,
+        format!(
+            "Studio has unsaved drafts ({}): they are not files yet, and a switch would change the files under them. Save or close them first, or fork a branch here (that keeps everything)",
+            drafts.join(", ")
+        ),
+    ))
+}
+
+/// The status, branches and recent commits read again after a change, for
+/// the window.
 fn refresh(app: &mut App, repo: &Repo) -> Result<usize, agent_proto::RpcError> {
     let status = repo.status().map_err(failed)?;
     let staged = status.entries.iter().filter(|e| e.staged.is_some()).count();
     app.history.status = Some(status);
+    app.history.branches = repo.branches().map_err(failed)?;
+    app.history.recent = repo.recent(None).map_err(failed)?;
     // A diff shown may be stale now.
     if let Some(d) = &app.history.diff
         && let Ok(fresh) = repo.diff(&d.path.clone(), d.staged)
@@ -247,8 +330,9 @@ fn call(app: &mut App, method: &str, p: &P) -> Reply {
             refresh(app, &repo)?;
             let s = app.history.status.as_ref().expect("status just read");
             Ok(json!({
-                "open": true, "root": s.root, "branch": s.branch,
-                "has_commits": s.has_commits, "entries": s.entries,
+                "open": true, "root": s.root, "branch": s.branch, "head": s.head,
+                "has_commits": s.has_commits, "entries": s.entries, "state": s.state,
+                "drafts": app.history_drafts(),
             }))
         }
         m::HISTORY_DIFF => {
@@ -262,6 +346,7 @@ fn call(app: &mut App, method: &str, p: &P) -> Reply {
         m::HISTORY_STAGE | m::HISTORY_UNSTAGE => {
             let r = repo(app)?;
             let list = paths(p, "paths")?;
+            guard(&r, p)?;
             if method == m::HISTORY_STAGE {
                 r.stage(&list)
             } else {
@@ -272,25 +357,83 @@ fn call(app: &mut App, method: &str, p: &P) -> Reply {
         }
         m::HISTORY_COMMIT => {
             let r = repo(app)?;
-            let id = r.commit(p.str("message")?).map_err(failed)?;
+            let message = p.str("message")?;
+            guard(&r, p)?;
+            let id = r.commit(message).map_err(failed)?;
             refresh(app, &r)?;
-            Ok(json!({"commit": id, "short": id.chars().take(8).collect::<String>()}))
+            Ok(json!({
+                "commit": id, "short": id.chars().take(8).collect::<String>(),
+                "drafts": app.history_drafts(),
+            }))
         }
         m::HISTORY_RESTORE => {
             let r = repo(app)?;
             let list = paths(p, "paths")?;
+            guard(&r, p)?;
+            if !app.history_drafts().is_empty() {
+                return Err(err(code::REFUSED, "Save or close unsaved Studio drafts before restoring files"));
+            }
             r.restore(&list).map_err(failed)?;
             refresh(app, &r)?;
             Ok(json!({"restored": list}))
         }
         m::HISTORY_LOG => {
             let r = repo(app)?;
-            let path = p.str("path")?;
-            let commits = r.history(path, p.opt_usize("limit")?).map_err(failed)?;
+            let limit = p.opt_usize("limit")?;
+            let Some(path) = p.opt_str("path")? else {
+                let commits = r.recent(limit).map_err(failed)?;
+                let v = json!({"path": null, "commits": commits});
+                app.history.recent = commits;
+                return Ok(v);
+            };
+            let commits = r.history(path, limit).map_err(failed)?;
             let v = json!({"path": path, "commits": commits});
             app.history.log = Some((path.to_owned(), commits));
             app.history.shown = true;
             Ok(v)
+        }
+        m::HISTORY_BRANCHES => {
+            let r = repo(app)?;
+            refresh(app, &r)?;
+            let branch = app.history.status.as_ref().and_then(|s| s.branch.clone());
+            Ok(json!({"branch": branch, "branches": app.history.branches}))
+        }
+        m::HISTORY_BRANCH => {
+            let r = repo(app)?;
+            let name = p.str("name")?;
+            let from = p.opt_str("from")?;
+            let switch = p.bool("switch")?;
+            guard(&r, p)?;
+            if switch {
+                let head = r.resolve("HEAD");
+                let at = from.map_or(head.clone(), |f| r.resolve(f));
+                if at.is_some() && at != head {
+                    drafts_block(app)?;
+                }
+            }
+            let made = r.fork(name, from, switch);
+            // A refused switch may still have made the branch: show it.
+            refresh(app, &r)?;
+            let b = made.map_err(failed)?;
+            Ok(serde_json::to_value(&b).expect("a branch is JSON"))
+        }
+        m::HISTORY_SWITCH => {
+            let r = repo(app)?;
+            let name = p.str("name")?;
+            guard(&r, p)?;
+            let moved = r.switch_moves(name).map_err(failed)?;
+            if moved {
+                drafts_block(app)?;
+            }
+            let done = r.switch(name);
+            refresh(app, &r)?;
+            done.map_err(failed)?;
+            // Files changed: the diff and log shown were of the old branch.
+            if moved {
+                app.history.diff = None;
+                app.history.log = None;
+            }
+            Ok(json!({"branch": name.trim(), "moved": moved}))
         }
         _ => Err(err(code::METHOD_NOT_FOUND, format!("no method {method}"))),
     }

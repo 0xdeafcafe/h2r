@@ -24,6 +24,8 @@ pub struct DialogInfo {
 }
 
 pub const DIALOGS: &[DialogInfo] = &[
+    DialogInfo { id: "play-setup", label: "Play setup", about: "Choose the level's sandbox and starting loadout", window: false },
+    DialogInfo { id: "command-bar", label: "Command bar", about: "Search commands and destinations without running a result", window: false },
     DialogInfo { id: "new-map", label: "New map", about: "Name a map, pick a starter and build it", window: false },
     DialogInfo { id: "new-asset", label: "New asset", about: "Make a picture with Codex and keep it in a package", window: false },
     DialogInfo { id: "lightmaps", label: "Lightmaps", about: "Each BSP's lightmap, the shading views and Bake", window: false },
@@ -54,6 +56,8 @@ impl Default for NewMapForm {
 /// socket and the window's popups.
 #[derive(Default)]
 pub struct Dialogs {
+    /// Initial text and whether to restrict the bar to destinations.
+    pub command_query: Option<(String, bool)>,
     pub new_map: Option<NewMapForm>,
     /// The build running was asked for by the dialog (or File > New map):
     /// the new map opens in block-out ([`App::land_new_map`]).
@@ -139,13 +143,33 @@ impl App {
             let ids: Vec<&str> = DIALOGS.iter().map(|d| d.id).collect();
             DialogError::Unknown(format!("no dialog {id:?}: the dialogs are {}", ids.join(", ")))
         })?;
-        if !fields.is_null() && info.id != "new-map" {
+        if !fields.is_null() && !matches!(info.id, "new-map" | "command-bar") {
             return Err(DialogError::Invalid(format!("the {} dialog takes no fields", info.label)));
         }
         if info.window && !window {
             return Err(DialogError::Refused(format!("{} is drawn by the Studio window", info.label)));
         }
         match (info.id, open) {
+            ("play-setup", true) if self.session.map_name().is_none() => {
+                return Err(DialogError::Refused("Open a map first".into()));
+            }
+            ("command-bar", _) => {
+                let mut query = String::new();
+                let mut destinations = false;
+                if !fields.is_null() {
+                    let object = fields.as_object().ok_or_else(|| DialogError::Invalid("command-bar fields must be an object".into()))?;
+                    for (key, value) in object {
+                        match (key.as_str(), value.as_str()) {
+                            ("query", Some(q)) if !q.contains('\0') => query = q.to_owned(),
+                            ("mode", Some("open")) => destinations = true,
+                            ("mode", Some("all")) => {}
+                            _ => return Err(DialogError::Invalid("command-bar accepts a text query and mode all or open".into())),
+                        }
+                    }
+                }
+                self.dialogs.command_query = open.then_some((query, destinations));
+                self.dialogs.queue(info.id, open);
+            }
             ("new-map", true) => {
                 let mut form = self.dialogs.new_map.take().unwrap_or_default();
                 form.built = false;
@@ -162,6 +186,7 @@ impl App {
                     group: map::FourCC(*b"ligh"),
                     path: String::new(),
                     query: String::new(),
+                    checked: None,
                 });
             }
             ("new-tag", false) => self.edits.new_tag = None,

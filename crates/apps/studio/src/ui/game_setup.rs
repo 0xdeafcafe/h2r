@@ -1,9 +1,10 @@
 //! Game setup's pages and tools (docs/apps/studio/game-setup.md): the
 //! Skulls and Campaigns pages of the Game setup document on the Engine
-//! bench, and the Firefight and Siege tools of the Map home. Every
+//! bench, the Game types & modes window, and the Firefight and Siege
+//! editors of the Map home. Every
 //! control sends an [`Action::GameSetup`]; the agent API's `skulls.*`,
 //! `campaign.*`, `firefight.*` and `siege.*` make the same edits.
-use dear_imgui_rs::Ui;
+use dear_imgui_rs::{TableColumnFlags, TableColumnWidth, Ui};
 use variants::GameType;
 use firefight::{Arrival, Drop};
 use scenario_edit::{BlockKind, LabelKind};
@@ -11,10 +12,10 @@ use serde_json::json;
 
 use crate::app::game_setup::campaign::{CampaignEdit, Pickable};
 use crate::app::game_setup::firefight::{self as ff, FirefightEdit, Supply, SupplyKind};
-use crate::app::game_setup::siege::{Side, SiegeEdit};
+use crate::app::game_setup::siege::{self, Side, SiegeEdit};
 use crate::app::game_setup::skulls::{Card, Listed, SkullsEdit, cards};
 use crate::app::game_setup::game_variants::{Picker, VariantsEdit, VariantsPage};
-use crate::app::game_setup::{Saved, SetupAction, SetupPage};
+use crate::app::game_setup::{Check, MapMode, OpenLevel, Saved, SetupAction, SetupPage};
 use crate::app::{Action, App};
 use crate::theme::{self, ButtonKind, ValueBar, icon};
 use crate::ui::controls;
@@ -29,8 +30,8 @@ pub struct GameSetupUi {
     levels: Option<Vec<Pickable>>,
     /// The mission being dragged.
     drag: Option<usize>,
-    /// The skull a Firefight round or set adds next.
-    round_skull: usize,
+    /// The Firefight editor's page: Map, Waves or Rules.
+    ff_page: usize,
     /// The Game variants page: the saved files (read again after a save)
     /// and the searches of its two pickers.
     variant_files: Option<Vec<(String, std::path::PathBuf, GameType)>>,
@@ -87,8 +88,14 @@ fn save_row(ui: &Ui, app: &App, id: &str, dirty: bool, refusal: Option<String>, 
     clicked
 }
 
-/// The page switch at the head of the Game setup list.
+/// The page switch at the head of the Game setup list, under the way back
+/// to every game type and mode (Firefight and Siege are map editors, not
+/// pages here).
 pub fn page_switch(ui: &Ui, app: &App, actions: &mut Vec<Action>) {
+    if controls::ghost(ui, &format!("{} All game types & modes...", icon::SWORDS), "setup-hub") {
+        send(actions, SetupAction::Hub(true));
+    }
+    ui.set_item_tooltip("Firefight, Siege, Forge, the game type scripts and the variants in one place");
     let labels: Vec<&str> = SetupPage::ALL.iter().map(|p| p.label()).collect();
     let on = SetupPage::ALL.iter().position(|p| *p == app.game_setup.page).unwrap_or(0);
     if let Some(i) = controls::segmented(ui, &labels, "setup-page", on) {
@@ -438,13 +445,197 @@ pub fn campaign_inspector(ui: &Ui, app: &App, actions: &mut Vec<Action>) {
     }
 }
 
+// ---- Game types & modes ----
+
+const HUB_POPUP: &str = "Game types & modes###game-modes-hub";
+
+/// A readiness list, a row a check: a mark, the label and the note.
+fn checklist(ui: &Ui, id: &str, checks: &[Check]) {
+    let Some(_t) = ui.begin_table_with_flags(id, 2, theme::table_flags()) else { return };
+    ui.table_setup_column("Check", TableColumnFlags::NONE, Some(TableColumnWidth::Stretch(1.0)));
+    ui.table_setup_column("State", TableColumnFlags::NONE, Some(TableColumnWidth::Stretch(1.4)));
+    for c in checks {
+        ui.table_next_row();
+        ui.table_next_column();
+        let (mark, ink) = match (c.done, c.blocks) {
+            (true, _) => (icon::CHECK_CIRCLE, theme::OK),
+            (false, true) => (icon::ALERT_TRIANGLE, theme::ERROR),
+            (false, false) => (icon::ALERT, theme::WARN),
+        };
+        ui.text_colored(ink, mark);
+        ui.same_line();
+        ui.text(c.label);
+        ui.table_next_column();
+        ui.text_colored(if c.done { theme::DIM } else { theme::TEXT }, theme::fit(ui, &c.note, ui.content_region_avail()[0]));
+        if ui.is_item_hovered() {
+            ui.set_item_tooltip(controls::tooltip(&c.note));
+        }
+    }
+}
+
+/// The head of a map mode's editor: Save, Playtest and the overlay, then
+/// where the variant is saved.
+#[allow(clippy::too_many_arguments)]
+fn mode_head(ui: &Ui, app: &App, mode: MapMode, dirty: bool, refusal: Option<String>, saved: Option<&(String, String)>, overlay: bool, actions: &mut Vec<Action>) -> Option<bool> {
+    let what = match mode {
+        MapMode::Firefight => Saved::Firefight,
+        MapMode::Siege => Saved::Siege,
+    };
+    save_row(ui, app, &format!("{}-save", mode.word()), false, refusal.clone(), what, actions);
+    ui.same_line();
+    // The test runs what Save would write: refused for the same reason.
+    let test = format!("{} {}", icon::PLAY, mode.playtest_label());
+    if controls::action_off(ui, &test, &format!("{}-playtest", mode.word()), refusal.as_deref()) {
+        send(actions, SetupAction::Playtest(mode));
+    }
+    if refusal.is_none() {
+        ui.set_item_tooltip(controls::tooltip(mode.playtest_note()));
+    }
+    ui.same_line();
+    let mut on = overlay;
+    let flipped = controls::toggle(ui, "Overlay", &format!("{}-overlay", mode.word()), &mut on).then_some(on);
+    let place = match saved {
+        Some((package, path)) => format!("{path} in {package}"),
+        None => "Not saved yet: Save writes the map variant to the edit target".to_owned(),
+    };
+    let ink = if dirty { theme::WARN } else { theme::DIM };
+    let text = if dirty { format!("Unsaved changes · {place}") } else { place };
+    ui.text_colored(ink, theme::fit(ui, &text, ui.content_region_avail()[0]));
+    if ui.is_item_hovered() {
+        ui.set_item_tooltip(controls::tooltip(&text));
+    }
+    flipped
+}
+
+/// The Game types & modes window (Content > Game types & modes): the
+/// modes made on a map, each with its editor, its state on the open map
+/// and its playtest, or why the open level cannot take it and how to open
+/// one that can; then the rules and the variants, which work on any map.
+pub fn modes_hub(ui: &Ui, app: &mut App, actions: &mut Vec<Action>) {
+    let mut want = app.game_setup.hub;
+    if !want && !ui.is_popup_open(HUB_POPUP) {
+        return;
+    }
+    let blocker = app.map_mode_blocker();
+    let level = app.map_mode_level();
+    let map = app.session.map_name().map(str::to_owned);
+    // Each mode's state on the open map, read only when it can take one.
+    let states: Vec<(MapMode, Option<(String, String)>, bool)> = if blocker.is_none() {
+        let ff = app.firefight_tool().source.clone();
+        let ff_dirty = app.firefight_dirty();
+        let sg = app.siege_tool();
+        let s = (sg.source.clone(), sg.dirty());
+        vec![(MapMode::Firefight, ff, ff_dirty), (MapMode::Siege, s.0, s.1)]
+    } else {
+        MapMode::ALL.iter().map(|m| (*m, None, false)).collect()
+    };
+    let focus = app.game_setup.hub_focus;
+    let mut close = false;
+    controls::dialog(ui, HUB_POPUP, &mut want, [560.0, 420.0], [760.0, 760.0], || {
+        let width = ui.content_region_avail()[0];
+        theme::section(ui, "Modes made on a map");
+        let open_line = match (&map, level) {
+            (Some(m), OpenLevel::Multiplayer) => format!("{m} is open: a multiplayer map"),
+            (Some(m), OpenLevel::Campaign) => format!("{m} is open: a campaign mission"),
+            (Some(m), _) => format!("{m} is open"),
+            (None, _) => "No map is open".to_owned(),
+        };
+        ui.text_colored(theme::DIM, open_line);
+        for (mode, source, dirty) in &states {
+            let pointed = focus == Some(*mode);
+            ui.separator();
+            {
+                let glyph = match mode {
+                    MapMode::Firefight => icon::USERS,
+                    MapMode::Siege => icon::FLAG,
+                };
+                ui.text_colored(if pointed { theme::ACCENT } else { theme::TEXT }, format!("{glyph}  {}", mode.label()));
+                ui.same_line();
+                match blocker {
+                    None => theme::badge(ui, theme::OK, "Ready on this map"),
+                    Some(_) => theme::badge(ui, theme::WARN, "Needs a multiplayer map"),
+                }
+                ui.text_wrapped(mode.pitch());
+                ui.text_colored(theme::DIM, format!("Edits: {}", mode.authors()));
+                match blocker {
+                    Some(why) => {
+                        ui.text_colored(if pointed { theme::WARN } else { theme::DIM }, why);
+                        if theme::button(ui, &format!("{} Open a map...###mode-pick-{}", icon::MAP, mode.word()), ButtonKind::Primary) {
+                            actions.push(Action::Row(crate::ui::content_rows::Row::Maps));
+                            close = true;
+                        }
+                    }
+                    None => {
+                        let saved = match (source, dirty) {
+                            (_, true) => "Unsaved changes".to_owned(),
+                            (Some((p, _)), false) => format!("Saved in {p}"),
+                            (None, false) => "No variant saved for this map".to_owned(),
+                        };
+                        ui.text_colored(theme::DIM, saved);
+                        if theme::button(ui, &format!("{} Open editor###mode-open-{}", icon::PENCIL_RULER, mode.word()), ButtonKind::Primary) {
+                            send(actions, SetupAction::OpenMode(*mode));
+                            close = true;
+                        }
+                        ui.same_line();
+                        if theme::button(ui, &format!("{} {}###mode-play-{}", icon::PLAY, mode.playtest_label(), mode.word()), ButtonKind::Secondary) {
+                            // In its editor, where the result shows.
+                            send(actions, SetupAction::OpenMode(*mode));
+                            send(actions, SetupAction::Playtest(*mode));
+                            close = true;
+                        }
+                        ui.set_item_tooltip(controls::tooltip(mode.playtest_note()));
+                    }
+                }
+            }
+        }
+        ui.separator();
+        let row = |id: &str, glyph: &'static str, title: &str, explain: &str, off: Option<&str>| {
+            let item = controls::MenuItem::new((), format!("hub-{id}"), glyph, title, explain).off(off);
+            controls::rich_row(ui, &item, width)
+        };
+        let no_forge = (!app.session.is_open()).then_some("Open a level first: Forge edits it as a map variant");
+        if row("forge", icon::PENCIL_RULER, "Forge", "Place, move and save objects as a map variant of the open map", no_forge) {
+            actions.push(Action::OpenForge);
+            close = true;
+        }
+        theme::section(ui, "Shared rules: any map");
+        if row("rules", icon::TERMINAL, "Game type scripts", "Slayer, CTF, Siege and the rest as .rules scripts: write and check them", None) {
+            actions.push(Action::Row(crate::ui::content_rows::Row::RulesScript));
+            close = true;
+        }
+        theme::section(ui, "Variants and lists: any map");
+        let pages = [
+            ("variants", icon::SLIDERS, "Game variants", "A game type's settings, saved as a .h2variant", Some(SetupPage::Variants)),
+            ("playlists", icon::LOG, "Playlists", "Which maps and variants a playlist rotates", None),
+            ("skulls", icon::SHIELD, "Skulls", "Skull sets: which skulls are on and their effects", Some(SetupPage::Skulls)),
+            ("campaigns", icon::FLAG, "Campaigns", "Ordered missions of Halo 1, 2 and 3 levels", Some(SetupPage::Campaigns)),
+        ];
+        for (id, glyph, title, explain, page) in pages {
+            if row(id, glyph, title, explain, None) {
+                match page {
+                    Some(p) => send(actions, SetupAction::Page(p)),
+                    None => actions.push(Action::Row(crate::ui::content_rows::Row::Playlists)),
+                }
+                close = true;
+            }
+        }
+        ui.spacing();
+        close | controls::ghost(ui, "Close", "game-modes-close")
+    });
+    if want != app.game_setup.hub || close {
+        send(actions, SetupAction::Hub(want && !close));
+    }
+}
+
 // ---- Firefight ----
 
 fn arrival_index(a: Arrival) -> usize {
     a.number() as usize
 }
 
-const ARRIVALS: [&str; 4] = ["auto", "foot", "ship", "pod"];
+/// The arrivals as the editor names them, in the order of
+/// `Arrival::ALL` (`Arrival::number`).
+const ARRIVAL_LABELS: [&str; 6] = ["Auto (by faction)", "On foot", "Faction's ship", "Drop pod", "Phantom", "Pelican"];
 
 fn drop_label(d: &Drop) -> String {
     match d {
@@ -454,134 +645,199 @@ fn drop_label(d: &Drop) -> String {
     }
 }
 
-/// The Firefight tool of the Map home: place rows, the crates, the home
-/// team and lives, the wave table, and Save.
+/// The Firefight editor's pages.
+const FF_PAGES: [&str; 3] = ["Map", "Waves", "Rules"];
+
+/// The Firefight editor of the Map home: Save and Playtest, the readiness
+/// list and the waves' problems, then three pages: the map's marks and
+/// crates, the wave table, and the set's rules.
 pub fn firefight_panel(ui: &Ui, app: &mut App, st: &mut GameSetupUi, actions: &mut Vec<Action>) {
-    if !app.session.is_open() {
-        states::empty(ui, "No map is open. Open a multiplayer map to set up Firefight on it");
+    if let Some(why) = app.map_mode_blocker() {
+        states::empty(ui, &format!("Firefight: {why}"));
         return;
     }
     app.firefight_tool();
     let places = ff::places(app);
     let problems = app.firefight_problems();
+    let checks = app.firefight_checklist();
     let dirty = app.firefight_dirty();
     let items = ff::item_collections(app);
     let focus = app.session.camera().target;
+    let selected_flag = app.session.selected().filter(|(k, _)| *k == BlockKind::NetgameFlags).map(|(_, i)| i);
     let t = &app.game_setup.firefight;
     let has_drop = places.iter().any(|p| p.1 == LabelKind::Drop);
     let refusal = (!has_drop).then(|| "place a wave drop first: a Firefight map needs one".to_owned());
-    save_row(ui, app, "ff-save", dirty, refusal, Saved::Firefight, actions);
-    ui.same_line();
-    let mut overlay = t.overlay;
-    if controls::toggle(ui, "Overlay", "ff-overlay", &mut overlay) {
-        firefight(actions, FirefightEdit::Overlay(overlay));
+    if let Some(on) = mode_head(ui, app, MapMode::Firefight, dirty, refusal, t.source.as_ref(), t.overlay, actions) {
+        firefight(actions, FirefightEdit::Overlay(on));
     }
-    if theme::fold(ui, "Places", true) {
-        let place = |actions: &mut Vec<Action>, kind: LabelKind, team: u8| {
-            actions.push(Action::PlaceLabelAt { kind, at: focus, facing: 0.0, team, phase: 0 });
-        };
-        if theme::button(ui, &format!("{} Wave drop###ff-place-drop", icon::PLUS), ButtonKind::Secondary) {
-            place(actions, LabelKind::Drop, 0);
+    checklist(ui, "##ff-checks", &checks);
+    if !problems.is_empty() {
+        for p in &problems {
+            let text = format!("{} {}", icon::ALERT_TRIANGLE, p.sentence(&t.waves));
+            if ui.selectable(format!("{text}###ff-problem-{}-{}-{}", p.round, p.wave, p.squad)) {
+                firefight(actions, FirefightEdit::Round(usize::from(p.round).saturating_sub(1)));
+                st.ff_page = 1;
+            }
+            ui.set_item_tooltip("Show it in the wave table");
         }
-        ui.set_item_tooltip("A drop where a wave's squads arrive, at the camera's focus");
-        ui.same_line();
-        if theme::button(ui, &format!("{} Defend point###ff-place-base", icon::PLUS), ButtonKind::Secondary) {
-            let team = app.session.scenario().map_or(0, |s| crate::app::ground::next_team_phase(s, LabelKind::Base).0);
-            place(actions, LabelKind::Base, team);
-        }
-        ui.same_line();
-        if theme::button(ui, &format!("{} Cover###ff-place-cover", icon::PLUS), ButtonKind::Secondary) {
-            place(actions, LabelKind::Cover, 0);
-        }
-        if places.is_empty() {
-            states::empty(ui, "No drop, defend point or cover yet");
-        }
+    }
+    ui.spacing();
+    if let Some(n) = controls::segmented(ui, &FF_PAGES, "ff-page", st.ff_page) {
+        st.ff_page = n;
+    }
+    match st.ff_page {
+        0 => ff_map_page(ui, app, &places, &items, focus, selected_flag, actions),
+        1 => wave_table(ui, &app.game_setup.firefight, &problems, places.iter().filter(|p| p.1 == LabelKind::Drop).count(), actions),
+        _ => ff_rules_page(ui, &app.game_setup.firefight, actions),
+    }
+}
+
+/// The map page: the wave drops (each with the arrivals its squads ask
+/// for), defend points and cover, a row each that selects it, then the
+/// crates.
+fn ff_map_page(
+    ui: &Ui,
+    app: &App,
+    places: &[(usize, LabelKind, [f32; 3], f32, u8)],
+    items: &[String],
+    focus: [f32; 3],
+    selected: Option<usize>,
+    actions: &mut Vec<Action>,
+) {
+    let t = &app.game_setup.firefight;
+    theme::section(ui, "Marks");
+    let place = |actions: &mut Vec<Action>, kind: LabelKind, team: u8| {
+        actions.push(Action::PlaceLabelAt { kind, at: focus, facing: 0.0, team, phase: 0 });
+    };
+    if theme::button(ui, &format!("{} Drop###ff-place-drop", icon::PLUS), ButtonKind::Secondary) {
+        place(actions, LabelKind::Drop, 0);
+    }
+    ui.set_item_tooltip("A wave drop at the camera's focus: where a wave's squads land");
+    ui.same_line();
+    if theme::button(ui, &format!("{} Defend point###ff-place-base", icon::PLUS), ButtonKind::Secondary) {
+        let team = app.session.scenario().map_or(0, |s| crate::app::ground::next_team_phase(s, LabelKind::Base).0);
+        place(actions, LabelKind::Base, team);
+    }
+    ui.set_item_tooltip("A team's base at the camera's focus, for the team that has fewer");
+    ui.same_line();
+    if theme::button(ui, &format!("{} Cover###ff-place-cover", icon::PLUS), ButtonKind::Secondary) {
+        place(actions, LabelKind::Cover, 0);
+    }
+    if places.is_empty() {
+        states::empty(ui, "No drop, defend point or cover yet. Aim the camera and add one");
+    } else if let Some(_t) = ui.begin_table_with_flags("##ff-marks", 3, theme::table_flags()) {
+        ui.table_setup_column("Mark", TableColumnFlags::NONE, Some(TableColumnWidth::Stretch(1.2)));
+        ui.table_setup_column("Arrives / team", TableColumnFlags::NONE, Some(TableColumnWidth::Stretch(1.4)));
+        ui.table_setup_column("Flag", TableColumnFlags::NONE, Some(TableColumnWidth::Fixed(40.0)));
+        theme::table_head(ui, &[2]);
         let mut drop = 0;
-        for (flag, kind, _, _, team) in &places {
-            let text = match kind {
+        for (flag, kind, _, _, team) in places {
+            ui.table_next_row();
+            ui.table_next_column();
+            let (name, detail) = match kind {
                 LabelKind::Drop => {
                     drop += 1;
                     let arrivals: Vec<&str> =
-                        ff::arrivals_at(&t.waves, drop - 1).into_iter().map(|a| ARRIVALS[arrival_index(a)]).collect();
-                    if arrivals.is_empty() {
-                        format!("Drop {drop}  · flag {flag}")
-                    } else {
-                        format!("Drop {drop}  · flag {flag} · {}", arrivals.join(", "))
-                    }
+                        ff::arrivals_at(&t.waves, drop - 1).into_iter().map(|a| ARRIVAL_LABELS[arrival_index(a)]).collect();
+                    let detail = if arrivals.is_empty() { "Edge and role squads".to_owned() } else { arrivals.join(", ") };
+                    (format!("Drop {drop}"), detail)
                 }
-                LabelKind::Base => format!("Defend point · {} · flag {flag}", if *team == 0 { "red" } else { "blue" }),
-                _ => format!("Cover · flag {flag}"),
+                LabelKind::Base => {
+                    let home = if *team == t.home { ", home" } else { "" };
+                    ("Defend point".to_owned(), format!("{}{home}", if *team == 0 { "Red" } else { "Blue" }))
+                }
+                _ => ("Cover".to_owned(), String::new()),
             };
-            if ui.selectable(format!("{text}###ff-place-{flag}")) {
+            let flags = dear_imgui_rs::SelectableFlags::SPAN_ALL_COLUMNS;
+            if ui.selectable_config(format!("{name}###ff-place-{flag}")).selected(selected == Some(*flag)).flags(flags).build() {
                 app_select(actions, *flag);
             }
+            ui.table_next_column();
+            ui.text_colored(theme::DIM, theme::fit(ui, &detail, ui.content_region_avail()[0]));
+            ui.table_next_column();
+            theme::cell_right(ui, &flag.to_string());
         }
     }
-    if theme::fold(ui, "Crates", true) {
-        let pick = t.item.clone().or_else(|| items.first().cloned());
-        let width = ui.content_region_avail()[0];
-        if let Some(_c) = theme::combo(ui, "##ff-item", pick.as_deref().unwrap_or("No item collection"), width) {
-            for it in &items {
-                if ui.selectable_config(it).selected(pick.as_deref() == Some(it)).build() {
-                    firefight(actions, FirefightEdit::Item(it.clone()));
-                }
+    ui.text_colored(theme::DIM, "Whether a pod or a drop ship reaches a drop is found when the kit builds: Studio does not preview it");
+    theme::section(ui, "Crates");
+    let pick = t.item.clone().or_else(|| items.first().cloned());
+    let width = ui.content_region_avail()[0];
+    if let Some(_c) = theme::combo(ui, "##ff-item", pick.as_deref().unwrap_or("No item collection on this map"), width) {
+        for it in items {
+            if ui.selectable_config(it).selected(pick.as_deref() == Some(it)).build() {
+                firefight(actions, FirefightEdit::Item(it.clone()));
             }
         }
+    }
+    {
         let _off = ui.begin_disabled_with_cond(pick.is_none());
-        for (kind, label) in [(SupplyKind::Weapon, "Weapon crate"), (SupplyKind::Ammo, "Ammo crate")] {
-            if theme::button(ui, &format!("{} {label}###ff-crate-{}", icon::PLUS, kind.word()), ButtonKind::Secondary) {
-                if let Some(item) = pick.clone() {
-                    firefight(actions, FirefightEdit::AddSupply(Supply { kind, item, at: focus, facing: 0.0 }));
-                }
+        for (n, (kind, label)) in [(SupplyKind::Weapon, "Weapon crate"), (SupplyKind::Ammo, "Ammo crate")].into_iter().enumerate() {
+            if n > 0 {
+                ui.same_line();
+            }
+            if theme::button(ui, &format!("{} {label}###ff-crate-{}", icon::PLUS, kind.word()), ButtonKind::Secondary)
+                && let Some(item) = pick.clone()
+            {
+                firefight(actions, FirefightEdit::AddSupply(Supply { kind, item, at: focus, facing: 0.0 }));
+            }
+        }
+    }
+    for (i, s) in t.supplies.iter().enumerate() {
+        let short = s.item.rsplit('\\').next().unwrap_or(&s.item);
+        let on = t.selected == Some(i);
+        if ui.selectable_config(format!("{} · {short}###ff-crate-{i}", s.kind.word())).selected(on).build() {
+            firefight(actions, FirefightEdit::SelectSupply(Some(i)));
+        }
+        if on {
+            if theme::button(ui, &format!("Move to focus###ff-crate-move-{i}"), ButtonKind::Ghost) {
+                firefight(actions, FirefightEdit::MoveSupply { index: i, at: focus, facing: None });
             }
             ui.same_line();
-        }
-        ui.new_line();
-        drop(_off);
-        for (i, s) in t.supplies.iter().enumerate() {
-            let short = s.item.rsplit('\\').next().unwrap_or(&s.item);
-            let on = t.selected == Some(i);
-            if ui.selectable_config(format!("{} · {short}###ff-crate-{i}", s.kind.word())).selected(on).build() {
-                firefight(actions, FirefightEdit::SelectSupply(Some(i)));
-            }
-            if on {
-                if theme::button(ui, &format!("Move to focus###ff-crate-move-{i}"), ButtonKind::Ghost) {
-                    firefight(actions, FirefightEdit::MoveSupply { index: i, at: focus, facing: None });
-                }
-                ui.same_line();
-                if theme::button(ui, &format!("{} Remove###ff-crate-rm-{i}", icon::TRASH), ButtonKind::Danger) {
-                    firefight(actions, FirefightEdit::RemoveSupply(i));
-                }
+            if theme::button(ui, &format!("{} Remove###ff-crate-rm-{i}", icon::TRASH), ButtonKind::Danger) {
+                firefight(actions, FirefightEdit::RemoveSupply(i));
             }
         }
     }
-    if theme::fold(ui, "Team and lives", false) {
-        if let Some(n) = controls::segmented(ui, &["Red home", "Blue home"], "ff-home", usize::from(t.home)) {
-            firefight(actions, FirefightEdit::Home(n as u8));
+}
+
+/// The rules page: the home team, the lives, endless play and how each set
+/// grows, the set's skulls, and Holdout back.
+fn ff_rules_page(ui: &Ui, t: &ff::FirefightTool, actions: &mut Vec<Action>) {
+    let width = ui.content_region_avail()[0];
+    theme::section(ui, "Team");
+    if let Some(n) = controls::segmented(ui, &["Red home", "Blue home"], "ff-home", usize::from(t.home)) {
+        firefight(actions, FirefightEdit::Home(n as u8));
+    }
+    theme::section(ui, "Lives");
+    let mut pool = u32::from(t.waves.lives.pool_start);
+    if controls::count_bar(ui, "ff-pool", "Start with", &mut pool, 0, 99, width) {
+        firefight(actions, FirefightEdit::Lives { pool_start: Some(pool as u16), per_round_bonus: None });
+    }
+    let mut bonus = u32::from(t.waves.lives.per_round_bonus);
+    if controls::count_bar(ui, "ff-bonus", "Back each round", &mut bonus, 0, 20, width) {
+        firefight(actions, FirefightEdit::Lives { pool_start: None, per_round_bonus: Some(bonus as u16) });
+    }
+    theme::section(ui, "Sets");
+    let endless = t.waves.set.endless;
+    if controls::switch(ui, if endless { "Endless: sets repeat until the team is out" } else { "One set, played once" }, "ff-endless", endless) {
+        firefight(actions, FirefightEdit::SetRules { endless: Some(!endless), scale: None });
+    }
+    ui.set_item_tooltip("Endless needs one team and three rounds; off drops the growth and the set's skulls");
+    if endless {
+        let mut scale = u32::from(t.waves.set.scale) / 10;
+        if controls::count_bar(ui, "ff-scale", "Growth a set, %", &mut scale, 0, 50, width) {
+            firefight(actions, FirefightEdit::SetRules { endless: None, scale: Some((scale * 10) as u16) });
         }
-        let width = ui.content_region_avail()[0];
-        let mut pool = u32::from(t.waves.lives.pool_start);
-        if controls::count_bar(ui, "ff-pool", "Lives", &mut pool, 0, 99, width) {
-            firefight(actions, FirefightEdit::Lives { pool_start: Some(pool as u16), per_round_bonus: None });
-        }
-        let mut bonus = u32::from(t.waves.lives.per_round_bonus);
-        if controls::count_bar(ui, "ff-bonus", "Per round", &mut bonus, 0, 20, width) {
-            firefight(actions, FirefightEdit::Lives { pool_start: None, per_round_bonus: Some(bonus as u16) });
+        ui.text_colored(theme::DIM, "Skulls arriving in sets 2, 3 and 4");
+        if let Some(next) = skull_chips(ui, "ff-set-skull", &t.waves.set.skulls) {
+            firefight(actions, FirefightEdit::SetSkulls(next));
         }
     }
-    if theme::fold(ui, "Waves", true) {
-        wave_table(ui, t, st, actions);
+    ui.spacing();
+    if theme::button(ui, "Back to Holdout###ff-reset", ButtonKind::Ghost) {
+        firefight(actions, FirefightEdit::ResetWaves);
     }
-    if !problems.is_empty() {
-        theme::section(ui, "Problems");
-        for p in &problems {
-            let what = match p.what {
-                forge_doc::waves::ProblemKind::ClassNotBuilt => "its class is not one the ground builds",
-                forge_doc::waves::ProblemKind::ZoneNotPlaced => "it prefers a drop that is not placed",
-            };
-            ui.text_colored(theme::WARN, format!("{} Round {} wave {} squad {}: {what}", icon::ALERT_TRIANGLE, p.round, p.wave, p.squad));
-        }
-    }
+    ui.set_item_tooltip("Replace the whole wave set with the built-in Holdout");
 }
 
 fn app_select(actions: &mut Vec<Action>, flag: usize) {
@@ -606,47 +862,57 @@ fn skull_chips(ui: &Ui, id: &str, on: &[firefight::Skull]) -> Option<Vec<firefig
     out
 }
 
-/// The wave table: a round's waves, each with its squads in rows, the
-/// round's skulls and the set's.
-fn wave_table(ui: &Ui, t: &ff::FirefightTool, st: &mut GameSetupUi, actions: &mut Vec<Action>) {
+/// The wave table: the round, its skulls and allies, then its five waves,
+/// each with its gap and its squads, a squad in two rows: class, arrival
+/// and drop, then the count per player, the most and the weapon tier. A
+/// squad with a problem is marked.
+fn wave_table(ui: &Ui, t: &ff::FirefightTool, problems: &[forge_doc::waves::Problem], drops: usize, actions: &mut Vec<Action>) {
     let def = &t.waves;
     let rounds: Vec<String> = (1..=def.rounds.len()).map(|r| format!("Round {r}")).collect();
     let labels: Vec<&str> = rounds.iter().map(String::as_str).collect();
     if let Some(r) = controls::segmented(ui, &labels, "ff-round", t.round) {
         firefight(actions, FirefightEdit::Round(r));
     }
-    if theme::button(ui, &format!("{} Round###ff-round-add", icon::PLUS), ButtonKind::Ghost) {
+    ui.same_line();
+    if controls::icon_tool(ui, &controls::ToolItem::new(controls::Mark::Font(icon::PLUS), "ff-round-add", "Add a round like the last")) {
         firefight(actions, FirefightEdit::AddRound);
     }
     ui.same_line();
-    if theme::button(ui, &format!("{} Round###ff-round-rm", icon::TRASH), ButtonKind::Ghost) {
+    if controls::icon_tool(ui, &controls::ToolItem::new(controls::Mark::Font(icon::TRASH), "ff-round-rm", "Remove this round")) {
         firefight(actions, FirefightEdit::RemoveRound(t.round));
     }
-    ui.same_line();
-    if theme::button(ui, "Holdout###ff-reset", ButtonKind::Ghost) {
-        firefight(actions, FirefightEdit::ResetWaves);
-    }
-    ui.set_item_tooltip("Back to the built-in set, Holdout");
     let Some(round) = def.rounds.get(t.round) else { return };
     let r = t.round;
-    ui.text_colored(theme::DIM, "This round's skulls");
+    ui.text_colored(theme::DIM, "Skulls turning on this round");
     if let Some(next) = skull_chips(ui, "ff-round-skull", &round.skulls_on) {
         firefight(actions, FirefightEdit::RoundSkulls { round: r, skulls: next });
     }
-    ui.text_colored(theme::DIM, "The set's skulls (sets 2 to 4)");
-    if let Some(next) = skull_chips(ui, "ff-set-skull", &def.set.skulls) {
-        firefight(actions, FirefightEdit::SetSkulls(next));
+    if !round.allies.is_empty() {
+        ui.text_colored(theme::DIM, format!("{} allied squads arrive on foot with the round (edited through firefight.waves)", round.allies.len()));
     }
-    let _ = st.round_skull;
     let width = ui.content_region_avail()[0];
+    let third = ((width - 16.0) / 3.0).max(60.0);
     for (w, wave) in round.waves.iter().enumerate() {
-        theme::section(ui, if wave.boss { format!("Wave {} · boss", w + 1) } else { format!("Wave {}", w + 1) });
+        let head = if wave.boss { format!("Wave {} · boss", w + 1) } else { format!("Wave {}", w + 1) };
+        theme::section(ui, head);
+        let mut gap = wave.gap_ticks / 30;
+        if controls::count_bar(ui, &format!("ff-{r}-{w}-gap"), "Gap before, s", &mut gap, 0, 300, width) {
+            firefight(actions, FirefightEdit::WaveGap { round: r, wave: w, gap_ticks: gap * 30 });
+        }
         for (s, squad) in wave.squads.iter().enumerate() {
             let id = format!("ff-{r}-{w}-{s}");
+            let flagged = problems.iter().find(|p| {
+                usize::from(p.round) == r + 1 && usize::from(p.wave) == w + 1 && usize::from(p.squad) == s + 1
+            });
             let set = |actions: &mut Vec<Action>, v: serde_json::Value| {
                 firefight(actions, FirefightEdit::Squad { round: r, wave: w, squad: Some(s), set: v });
             };
-            if let Some(_c) = theme::combo(ui, &format!("##{id}-class"), &squad.class, 96.0) {
+            ui.text_colored(if flagged.is_some() { theme::WARN } else { theme::DIM }, format!("{}", s + 1));
+            if let Some(p) = flagged {
+                ui.set_item_tooltip(controls::tooltip(&p.sentence(def)));
+            }
+            ui.same_line();
+            if let Some(_c) = theme::combo(ui, &format!("##{id}-class"), &squad.class, third - 12.0) {
                 for c in forge_doc::waves::CLASSES {
                     if ui.selectable_config(c).selected(squad.class == c).build() {
                         set(actions, json!({"class": c}));
@@ -654,21 +920,25 @@ fn wave_table(ui: &Ui, t: &ff::FirefightTool, st: &mut GameSetupUi, actions: &mu
                 }
             }
             ui.same_line();
-            if let Some(n) = controls::segmented(ui, &["Auto", "Foot", "Ship", "Pod"], &format!("{id}-arrival"), arrival_index(squad.arrival)) {
-                set(actions, json!({"arrival": ARRIVALS[n]}));
+            if let Some(_c) = theme::combo(ui, &format!("##{id}-arrival"), ARRIVAL_LABELS[arrival_index(squad.arrival)], third - 12.0) {
+                for (n, label) in ARRIVAL_LABELS.iter().enumerate() {
+                    if ui.selectable_config(*label).selected(n == arrival_index(squad.arrival)).build() {
+                        set(actions, json!({"arrival": Arrival::ALL[n].word()}));
+                    }
+                }
             }
             ui.same_line();
-            if let Some(_c) = theme::combo(ui, &format!("##{id}-drop"), &drop_label(&squad.drop), 90.0) {
-                if ui.selectable("Edge") {
+            if let Some(_c) = theme::combo(ui, &format!("##{id}-drop"), &drop_label(&squad.drop), third - 30.0) {
+                if ui.selectable_config("Edge").selected(squad.drop == Drop::Edge).build() {
                     set(actions, json!({"drop": "edge"}));
                 }
-                for z in 0..8u8 {
-                    if ui.selectable(format!("Drop {}", z + 1)) {
+                for z in 0..drops.max(1) as u8 {
+                    if ui.selectable_config(format!("Drop {}", z + 1)).selected(squad.drop == Drop::PreferZone(z)).build() {
                         set(actions, json!({"drop": {"prefer_zone": z}}));
                     }
                 }
                 for role in ["line", "flank", "heavy"] {
-                    if ui.selectable(role) {
+                    if ui.selectable(format!("Role: {role}")) {
                         set(actions, json!({"drop": {"role": role}}));
                     }
                 }
@@ -677,7 +947,6 @@ fn wave_table(ui: &Ui, t: &ff::FirefightTool, st: &mut GameSetupUi, actions: &mu
             if controls::icon_tool(ui, &controls::ToolItem::new(controls::Mark::Font(icon::TRASH), &format!("{id}-rm"), "Remove this squad")) {
                 firefight(actions, FirefightEdit::RemoveSquad { round: r, wave: w, squad: s });
             }
-            let third = (width - 16.0) / 3.0;
             let mut per = u32::from(squad.count.per_player);
             if controls::count_bar(ui, &format!("{id}-per"), "Per player", &mut per, 0, 8, third) {
                 set(actions, json!({"count": {"per_player": per, "min": squad.count.min, "max": squad.count.max}}));
@@ -702,128 +971,275 @@ fn wave_table(ui: &Ui, t: &ff::FirefightTool, st: &mut GameSetupUi, actions: &mu
 
 // ---- Siege ----
 
-/// The Siege tool of the Map home: Plan from map, the phase timeline
-/// with each phase's sites, spawn areas and gates, the goal, and Save.
+/// A Siege entry's row on a phase: select it in the World, move it to
+/// another phase, or take it out. Answers the phase picked (`Some(None)`
+/// takes it out).
+#[allow(clippy::too_many_arguments)]
+fn siege_entry(ui: &Ui, id: &str, name: &str, selected: bool, phase: i32, phases: &[(i32, String)], select: Option<Action>, actions: &mut Vec<Action>) -> Option<Option<i32>> {
+    let width = ui.content_region_avail()[0];
+    let mut out = None;
+    if ui.selectable_config(format!("{name}###{id}-row")).selected(selected).size([width * 0.45, 0.0]).build()
+        && let Some(a) = select
+    {
+        actions.push(a);
+    }
+    ui.same_line();
+    let now = phases.iter().find(|p| p.0 == phase).map_or_else(String::new, |p| p.1.clone());
+    if let Some(_c) = theme::combo(ui, &format!("##{id}-phase"), &now, width * 0.4) {
+        for (p, label) in phases {
+            if ui.selectable_config(label).selected(*p == phase).build() {
+                out = Some(Some(*p));
+            }
+        }
+    }
+    ui.same_line();
+    if controls::icon_tool(ui, &controls::ToolItem::new(controls::Mark::Font(icon::CLOSE), &format!("{id}-rm"), "Take it out of the layout")) {
+        out = Some(None);
+    }
+    out
+}
+
+/// The Siege editor of the Map home: Save, Playtest and Plan from map, the
+/// readiness list, the phase strip (a column a phase, click to edit it,
+/// the final stand last), then the phase's sites, spawns and gates, each a
+/// row that selects it and moves it to another phase.
 pub fn siege_panel(ui: &Ui, app: &mut App, actions: &mut Vec<Action>) {
-    if !app.session.is_open() {
-        states::empty(ui, "No map is open. Open a multiplayer map to lay out Siege on it");
+    if let Some(why) = app.map_mode_blocker() {
+        states::empty(ui, &format!("Siege: {why}"));
         return;
     }
     app.siege_tool();
     let flags = app.session.scenario().map_or(0, |s| s.block(BlockKind::NetgameFlags).len());
     let starts = app.session.scenario().map_or(0, |s| s.block(BlockKind::StartingLocations).len());
+    let picked = app.session.selected();
     let t = &app.game_setup.siege;
     let l = &t.layout;
-    save_row(ui, app, "siege-save", t.dirty(), l.refusal(), Saved::Siege, actions);
-    ui.same_line();
+    let checks = l.checks(t.source.is_some(), t.dirty());
+    if let Some(on) = mode_head(ui, app, MapMode::Siege, t.dirty(), l.refusal(), t.source.as_ref(), t.overlay, actions) {
+        siege(actions, SiegeEdit::Overlay(on));
+    }
     if theme::button(ui, "Plan from map###siege-plan", ButtonKind::Secondary) {
         send(actions, SetupAction::PlanSiege);
     }
-    ui.set_item_tooltip("Lay the sites, spawns and phases out between the two flag stands, as siege.layout does");
-    ui.same_line();
-    let mut overlay = t.overlay;
-    if controls::toggle(ui, "Overlay", "siege-overlay", &mut overlay) {
-        siege(actions, SiegeEdit::Overlay(overlay));
-    }
-    // The timeline: a column per phase, the final assault last.
+    ui.set_item_tooltip("Replace the layout with one laid out between the two flag stands, as siege.layout does");
+    checklist(ui, "##siege-checks", &checks);
+    walk_report(ui, t.walk.as_ref(), l);
+    // The strip: a column a phase, the final stand last, and a column
+    // that starts a new phase while there is room.
     let last = l.phases();
-    let names: Vec<String> =
-        (0..=last).map(|p| if p == last { "Final".to_owned() } else { format!("Phase {}", p + 1) }).collect();
-    let labels: Vec<&str> = names.iter().map(String::as_str).collect();
-    if let Some(p) = controls::segmented(ui, &labels, "siege-phase", t.phase.clamp(0, last) as usize) {
-        siege(actions, SiegeEdit::Phase(p as i32));
-    }
+    let room = last < siege::MAX_PHASES;
+    let columns = last + 1 + i32::from(room);
     let width = ui.content_region_avail()[0];
-    let col = ((width - 4.0 * f32::from(last as u16)) / (last + 1) as f32).max(60.0);
-    let draw_list = ui.get_window_draw_list();
+    let gap = 4.0;
+    let col = ((width - gap * (columns - 1) as f32) / columns as f32).max(52.0);
+    let line = ui.text_line_height_with_spacing();
+    let rows = 4.0 * line + 4.0;
+    let phase = t.phase.clamp(0, last + i32::from(room));
     let [x0, y0] = ui.cursor_screen_pos();
-    let rows = 4.0 * ui.text_line_height_with_spacing();
-    for p in 0..=last {
-        let x = x0 + p as f32 * (col + 4.0);
-        let on = p == t.phase;
-        draw_list
-            .add_rect([x, y0], [x + col, y0 + rows], if on { theme::SELECT } else { theme::INPUT })
-            .rounding(3.0)
-            .filled(true)
-            .build();
+    for p in 0..columns {
+        let x = x0 + p as f32 * (col + gap);
+        ui.set_cursor_screen_pos([x, y0]);
+        if ui.invisible_button(format!("##siege-col-{p}"), [col, rows]) {
+            siege(actions, SiegeEdit::Phase(p));
+        }
+        let hovered = ui.is_item_hovered();
+        let dl = ui.get_window_draw_list();
+        let fill = if p == phase { theme::SELECT } else if hovered { theme::HOVER } else { theme::INPUT };
+        dl.add_rect([x, y0], [x + col, y0 + rows], fill).rounding(3.0).filled(true).build();
         let count = |list: &[(u32, i32)]| list.iter().filter(|s| s.1 == p).count();
-        let lines = [
-            if p == last { format!("Goal {}", l.goal.map_or("-".into(), |g| g.to_string())) } else { format!("{} sites", count(&l.sites)) },
-            format!("{} attack", count(&l.attack)),
-            format!("{} defend", count(&l.defend)),
-            format!("{} gates", l.barriers.iter().filter(|b| b.phase == p).count()),
-        ];
-        for (n, text) in lines.iter().enumerate() {
-            draw_list.add_text([x + 6.0, y0 + 2.0 + n as f32 * ui.text_line_height_with_spacing()], theme::TEXT, theme::fit(ui, text, col - 8.0));
+        let lines: Vec<(String, [f32; 4])> = if p > last {
+            vec![("+ Phase".into(), theme::ACCENT), ("take a site".into(), theme::DIM)]
+        } else {
+            let head = siege::phase_name(p, last);
+            let sites = if p == last {
+                (format!("goal {}", l.goal.map_or("-".into(), |g| g.to_string())), if l.goal.is_some() { theme::TEXT } else { theme::WARN })
+            } else {
+                let n = count(&l.sites);
+                (format!("{n} sites"), if n > 0 { theme::TEXT } else { theme::WARN })
+            };
+            let (a, d) = (count(&l.attack), count(&l.defend));
+            vec![
+                (head, theme::TEXT),
+                sites,
+                (format!("{a} atk · {d} def"), if a > 0 && d > 0 { theme::DIM } else { theme::WARN }),
+                (format!("{} gates", l.barriers.iter().filter(|b| b.phase == p).count()), theme::DIM),
+            ]
+        };
+        for (n, (text, ink)) in lines.iter().enumerate() {
+            dl.add_text([x + 5.0, y0 + 2.0 + n as f32 * line], *ink, theme::fit(ui, text, col - 8.0));
         }
     }
-    drop(draw_list);
-    ui.dummy([width, rows + 4.0]);
-    let phase = t.phase.clamp(0, last);
-    theme::section(ui, if phase == last { "Final assault".to_owned() } else { format!("Phase {}", phase + 1) });
-    if phase == last {
-        ui.text_colored(theme::DIM, "The goal: the flag the final assault takes");
-        if let Some(_c) = theme::combo(ui, "##siege-goal", &l.goal.map_or("None".into(), |g| format!("flag {g}")), width) {
+    ui.set_cursor_screen_pos([x0, y0 + rows + 4.0]);
+    ui.dummy([width, 0.0]);
+    // Where an entry may move: the site phases, and the final stand.
+    let phases: Vec<(i32, String)> = (0..=last).map(|p| (p, siege::phase_name(p, last))).collect();
+    let site_phases: Vec<(i32, String)> = phases.iter().filter(|p| p.0 < last).cloned().collect();
+    if phase > last {
+        theme::section(ui, format!("New phase {}", last + 1));
+        ui.text_colored(theme::DIM, "Take a flag as its site: the final stand moves after it");
+        if site_chips(ui, l, flags, last, actions) {
+            siege(actions, SiegeEdit::Phase(last));
+        }
+        return;
+    }
+    let final_stand = phase == last;
+    theme::section(ui, if final_stand { "Final stand".to_owned() } else { siege::phase_name(phase, last) });
+    let flag_select = |f: u32| Some(Action::Select(Some((BlockKind::NetgameFlags, f as usize))));
+    let is_picked = |kind: BlockKind, i: u32| picked == Some((kind, i as usize));
+    if final_stand {
+        ui.text_colored(theme::DIM, "Goal: the flag the final assault takes");
+        if let Some(_c) = theme::combo(ui, "##siege-goal", &l.goal.map_or("None".into(), |g| format!("Flag {g}")), width) {
             if ui.selectable("None") {
                 siege(actions, SiegeEdit::Goal(None));
             }
             for f in 0..flags as u32 {
-                if ui.selectable_config(format!("flag {f}")).selected(l.goal == Some(f)).build() {
+                if ui.selectable_config(format!("Flag {f}")).selected(l.goal == Some(f)).build() {
                     siege(actions, SiegeEdit::Goal(Some(f)));
                 }
             }
         }
-    } else {
-        ui.text_colored(theme::DIM, "Sites: the flags this phase takes");
-        for f in 0..flags as u32 {
-            let site = l.sites.iter().find(|s| s.0 == f).map(|s| s.1);
-            if site.is_some_and(|s| s != phase) || l.goal == Some(f) {
-                continue;
-            }
-            if controls::filter_chip(ui, None, &format!("flag {f}"), &format!("siege-site-{f}"), site == Some(phase)) {
-                siege(actions, SiegeEdit::Site { flag: f, phase: if site.is_some() { None } else { Some(phase) } });
-            }
-            ui.same_line();
+        if let Some(g) = l.goal
+            && controls::ghost(ui, "Select the goal", "siege-goal-select")
+        {
+            actions.push(Action::Select(Some((BlockKind::NetgameFlags, g as usize))));
         }
-        ui.new_line();
+    } else {
+        ui.text_colored(theme::DIM, "Sites: the flags the attackers take in this phase");
+        for &(f, p) in l.sites.iter().filter(|s| s.1 == phase) {
+            if let Some(to) = siege_entry(ui, &format!("siege-site-{f}"), &format!("Flag {f}"), is_picked(BlockKind::NetgameFlags, f), p, &site_phases, flag_select(f), actions) {
+                siege(actions, SiegeEdit::Site { flag: f, phase: to });
+            }
+        }
+        site_chips(ui, l, flags, phase, actions);
     }
     for (side, list, label) in [(Side::Attack, &l.attack, "Attack spawns"), (Side::Defend, &l.defend, "Defend spawns")] {
         ui.text_colored(theme::DIM, label);
-        for s in 0..starts as u32 {
-            let at = list.iter().find(|x| x.0 == s).map(|x| x.1);
-            if at.is_some_and(|a| a != phase) {
-                continue;
-            }
+        for &(s, p) in list.iter().filter(|x| x.1 == phase) {
+            let select = Some(Action::Select(Some((BlockKind::StartingLocations, s as usize))));
             let id = format!("siege-{}-{s}", side.word());
-            if controls::filter_chip(ui, None, &format!("start {s}"), &id, at == Some(phase)) {
-                siege(actions, SiegeEdit::Start { start: s, side, phase: if at.is_some() { None } else { Some(phase) } });
+            if let Some(to) = siege_entry(ui, &id, &format!("Start {s}"), is_picked(BlockKind::StartingLocations, s), p, &phases, select, actions) {
+                siege(actions, SiegeEdit::Start { start: s, side, phase: to });
             }
+        }
+        let free: Vec<u32> = (0..starts as u32).filter(|s| !l.attack.iter().chain(&l.defend).any(|x| x.0 == *s)).collect();
+        let _off = ui.begin_disabled_with_cond(free.is_empty());
+        if let Some(_c) = theme::combo(ui, &format!("##siege-add-{}", side.word()), &format!("{} Add a start...", icon::PLUS), width * 0.6) {
+            for s in &free {
+                if ui.selectable(format!("Start {s}")) {
+                    siege(actions, SiegeEdit::Start { start: *s, side, phase: Some(phase) });
+                }
+            }
+        }
+    }
+    ui.text_colored(theme::DIM, "Gates: solid objects that open as this phase starts");
+    let gate_phases: Vec<(i32, String)> = phases.iter().filter(|p| p.0 > 0).cloned().collect();
+    for b in l.barriers.iter().filter(|b| b.phase == phase) {
+        let id = format!("siege-gate-{}-{}", b.block.name(), b.index);
+        let select = Some(Action::Select(Some((b.block, b.index as usize))));
+        if let Some(to) = siege_entry(ui, &id, &format!("{} {}", b.block.name(), b.index), is_picked(b.block, b.index), b.phase, &gate_phases, select, actions) {
+            siege(actions, SiegeEdit::Barrier { block: b.block, index: b.index, phase: to });
+        }
+    }
+    let solid = picked.filter(|(k, _)| forge_doc::SOLID_BLOCKS.contains(k));
+    let why = if phase == 0 {
+        Some("Phase 1 starts open: a gate opens in a later phase")
+    } else if solid.is_none() {
+        Some("Select a crate, a machine, scenery or a vehicle in the World first")
+    } else {
+        None
+    };
+    if controls::action_off(ui, &format!("{} Selection as a gate", icon::PLUS), "siege-gate-add", why)
+        && let Some((block, index)) = solid
+    {
+        siege(actions, SiegeEdit::Barrier { block, index: index as u32, phase: Some(phase) });
+    }
+}
+
+/// The last **Walk phases**: whether the attackers won, a row a phase
+/// (the flag walked, each side's spawns the script opened against the
+/// starts the layout gives it, the gates opened, the bots sent), and what
+/// the script said. Marked out of date once the layout changes.
+fn walk_report(ui: &Ui, walk: Option<&Result<siege::Walk, String>>, current: &siege::Layout) {
+    let Some(walk) = walk else {
+        ui.text_colored(theme::DIM, "Not walked yet: Walk phases runs the siege script over this layout");
+        return;
+    };
+    let w = match walk {
+        Err(why) => {
+            ui.text_colored(theme::WARN, format!("{} Walk phases: {why}", icon::ALERT_TRIANGLE));
+            return;
+        }
+        Ok(w) => w,
+    };
+    let stale = w.layout != *current;
+    let (mark, ink, head) = if w.won {
+        (icon::CHECK_CIRCLE, theme::OK, "Walk: the attackers took every phase and the goal")
+    } else {
+        (icon::ALERT_TRIANGLE, theme::ERROR, "Walk: no win at the goal")
+    };
+    ui.text_colored(ink, format!("{mark} {head}"));
+    if stale {
+        ui.same_line();
+        theme::badge(ui, theme::WARN, "Out of date: walk again");
+    }
+    if !w.won {
+        ui.text_colored(theme::DIM, &w.outcome);
+    }
+    if !theme::fold(ui, "Walk by phase", !w.won) {
+        return;
+    }
+    let last = w.phases.len() as i32 - 1;
+    if let Some(_t) = ui.begin_table_with_flags("##siege-walk", 4, theme::table_flags()) {
+        ui.table_setup_column("Phase", TableColumnFlags::NONE, Some(TableColumnWidth::Stretch(1.0)));
+        ui.table_setup_column("Attack", TableColumnFlags::NONE, Some(TableColumnWidth::Stretch(1.0)));
+        ui.table_setup_column("Defend", TableColumnFlags::NONE, Some(TableColumnWidth::Stretch(1.0)));
+        ui.table_setup_column("Gates", TableColumnFlags::NONE, Some(TableColumnWidth::Fixed(44.0)));
+        theme::table_head(ui, &[3]);
+        let side = |opened: bool, starts: usize| match (opened, starts) {
+            (true, 0) => ("opened, no start".to_owned(), theme::WARN),
+            (true, n) => (format!("{n} opened"), theme::TEXT),
+            (false, _) => ("not opened".to_owned(), theme::ERROR),
+        };
+        for p in &w.phases {
+            ui.table_next_row();
+            ui.table_next_column();
+            ui.text(format!("{} · flag {}", siege::phase_name(p.phase, last), p.flag));
+            if !p.bots_sent {
+                ui.set_item_tooltip("The script did not send the attackers' bots at this flag");
+            }
+            for (opened, starts) in [(p.attack_opened, p.attack_starts), (p.defend_opened, p.defend_starts)] {
+                ui.table_next_column();
+                let (text, ink) = side(opened, starts);
+                ui.text_colored(ink, text);
+            }
+            ui.table_next_column();
+            theme::cell_right(ui, &p.gates_opened.to_string());
+        }
+    }
+    for line in &w.lines {
+        ui.text_colored(theme::DIM, format!("“{line}”"));
+    }
+}
+
+/// The free flags as chips: a click makes one a site of `phase`, and
+/// answers true.
+fn site_chips(ui: &Ui, l: &siege::Layout, flags: usize, phase: i32, actions: &mut Vec<Action>) -> bool {
+    let free: Vec<u32> = (0..flags as u32).filter(|f| !l.sites.iter().any(|s| s.0 == *f) && l.goal != Some(*f)).collect();
+    if free.is_empty() {
+        ui.text_colored(theme::DIM, "Every flag is taken: add a flag on the map for another site");
+        return false;
+    }
+    let mut took = false;
+    for (n, f) in free.iter().enumerate() {
+        if n % 6 != 0 {
             ui.same_line();
         }
-        ui.new_line();
-    }
-    ui.text_colored(theme::DIM, "Gates opening in this phase");
-    let gates: Vec<_> = l.barriers.iter().filter(|b| b.phase == phase).collect();
-    if gates.is_empty() {
-        controls::readout(ui, "None. Select a crate, a machine, scenery or a vehicle and add it", None);
-    }
-    for b in gates {
-        if ui.selectable(format!("{} {}  ({})###siege-gate-{}-{}", b.block.name(), b.index, icon::CLOSE, b.block.name(), b.index)) {
-            siege(actions, SiegeEdit::Barrier { block: b.block, index: b.index, phase: None });
-        }
-        ui.set_item_tooltip("Click to take the gate out");
-    }
-    let picked = app.session.selected().filter(|(k, _)| forge_doc::SOLID_BLOCKS.contains(k));
-    let _off = ui.begin_disabled_with_cond(picked.is_none() || phase == 0);
-    if theme::button(ui, &format!("{} Selection as a gate###siege-gate-add", icon::PLUS), ButtonKind::Ghost) {
-        if let Some((block, index)) = picked {
-            siege(actions, SiegeEdit::Barrier { block, index: index as u32, phase: Some(phase) });
+        if controls::filter_chip(ui, None, &format!("+ Flag {f}"), &format!("siege-site-add-{f}"), false) {
+            siege(actions, SiegeEdit::Site { flag: *f, phase: Some(phase) });
+            took = true;
         }
     }
-    drop(_off);
-    if let Some(why) = l.refusal() {
-        ui.text_colored(theme::WARN, format!("{} {why}", icon::ALERT_TRIANGLE));
-    }
+    took
 }
 
 // ---- Game variants ----

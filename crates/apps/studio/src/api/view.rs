@@ -799,6 +799,10 @@ pub fn render_view_stats(app: &mut App, now: std::time::Instant) -> Value {
         "fps": s.fps,
         "game_fps": s.game_fps,
         "read_fps": s.fps,
+        "frame_camera": picture.frame().and_then(|f| f.camera.map(|c| json!({
+            "frame": f.number, "eye": c.position, "forward": c.forward, "up": c.up,
+            "vertical_fov_rad": c.fov, "near": c.near, "far": c.far,
+        }))),
         "frames": s.frames,
         "dropped": s.dropped,
         "dropped_per_s": s.dropped_per_s,
@@ -901,7 +905,7 @@ pub fn native_stats(app: &App) -> Value {
 /// Our bake of a BSP as the Game mode binds it (`NativeLoad::take_bake`,
 /// the game's `level_light::relight::level_bake`): where it came from
 /// (`bundle`, `stale`, `retail`) and why, the bundle's state hash and
-/// whether its live bounce is there. Null when no bake was looked for.
+/// Null when no bake was looked for.
 fn bake_stats(load: &scenario_edit::native_view::NativeLoad) -> Value {
     let Some((source, why)) = load.bake_note() else { return Value::Null };
     let bake = load.bake();
@@ -909,7 +913,6 @@ fn bake_stats(load: &scenario_edit::native_view::NativeLoad) -> Value {
         "source": source,
         "why": why,
         "state": bake.map(|b| b.bundle.manifest.state_hash.to_string()),
-        "live_bounce": bake.is_some_and(|b| b.live.is_some()),
     })
 }
 

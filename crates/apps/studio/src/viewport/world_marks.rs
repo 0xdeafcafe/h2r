@@ -23,6 +23,7 @@ use scenario_edit::marker_view::Vertex;
 
 use super::mirror::Scene;
 use crate::app::App;
+use crate::app::physics_lab::PhysicsLab;
 use crate::play::presence::placements;
 
 /// The width of a cross, a frustum, a link or a wire, in pixels at 1080p; the
@@ -30,6 +31,12 @@ use crate::play::presence::placements;
 pub(crate) const MARK_WIDTH: f32 = 2.0;
 /// The width of the selected one.
 pub(crate) const SELECTED_WIDTH: f32 = 3.0;
+
+/// The physics inspector's recorded path, and its shown sample.
+const TRAIL: [f32; 4] = [0.35, 0.85, 1.0, 0.9];
+const TRAIL_PICKED: [f32; 4] = [1.0, 0.8, 0.25, 1.0];
+/// The shown sample's diamond, in world units.
+const TRAIL_RADIUS: f32 = 0.12;
 
 /// How many segments a ring is cut into.
 const RING_SEGMENTS: usize = 24;
@@ -224,6 +231,28 @@ pub(crate) struct State {
     live: Option<PlacementGeometry>,
 }
 
+/// The physics inspector's trail (docs/apps/studio/physics-lab.md, "Trail"):
+/// straight lines between recorded samples that follow one another, and a
+/// diamond on the shown one. Only while the panel draws (`frame` or the one
+/// before) with the game's level open; nothing past the samples.
+fn physics_trail(lab: &PhysicsLab, open: Option<&str>, frame: usize, marks: &mut Marks) {
+    if !lab.drawn_frame.is_some_and(|f| frame.saturating_sub(f) <= 1) || lab.map() != open {
+        return;
+    }
+    let point = |p: [f64; 3]| p.map(|n| n as f32);
+    let mut last = None;
+    for s in lab.samples() {
+        let at = point(s.pos);
+        if let Some(from) = last.filter(|from| s.joined && *from != at) {
+            marks.line(from, at, TRAIL, MARK_WIDTH);
+        }
+        last = Some(at);
+    }
+    if let Some((_, s)) = lab.cursor() {
+        marks.diamond(point(s.pos), TRAIL_RADIUS, TRAIL_PICKED, SELECTED_WIDTH);
+    }
+}
+
 /// Every overlay's marks in world space, packed. `live` is the Live layer's
 /// scene and `live_changed` whether it is a new one.
 pub(crate) fn collect(
@@ -251,6 +280,7 @@ pub(crate) fn collect(
     super::blockout::world(app, &mut marks);
     super::bsp_area::world(app, frame, &mut marks);
     super::mesh_tool::world(app, mesh, &mut marks);
+    physics_trail(&app.physics_lab, app.session.map_name(), frame, &mut marks);
     let own = marks.geometry();
     match state.live.as_ref() {
         Some(live) if !live.is_empty() => placements::merge(live, &own),
@@ -327,6 +357,32 @@ mod tests {
         assert!(g.check().is_ok());
         let json = serde_json::to_value(&g).unwrap();
         assert_eq!(json["wires"][0]["width"], 2.0);
+    }
+
+    #[test]
+    fn the_physics_trail_joins_recorded_samples_only_while_the_panel_shows() {
+        use crate::app::physics_lab::Key;
+        let mut lab = PhysicsLab::default();
+        lab.follow(Some(Key { pairing: 1, map: "example".into(), activation: 1 }));
+        for t in 0..3 {
+            lab.record(t, [t as f64, 0.0, 0.0]);
+        }
+        let segments = |lab: &PhysicsLab, open: &str, frame: usize| {
+            let mut marks = Marks::default();
+            physics_trail(lab, Some(open), frame, &mut marks);
+            marks.geometry().wires.iter().map(|w| w.segments.len()).sum::<usize>()
+        };
+        assert_eq!(segments(&lab, "example", 5), 0, "never drawn");
+        lab.drawn_frame = Some(5);
+        // Two joins and the diamond's twelve edges.
+        assert_eq!(segments(&lab, "example", 6), 14);
+        assert_eq!(segments(&lab, "example", 7), 0, "hidden");
+        assert_eq!(segments(&lab, "other", 5), 0, "another level is open");
+        lab.pick(0);
+        let mut marks = Marks::default();
+        physics_trail(&lab, Some("example"), 5, &mut marks);
+        let picked = marks.geometry().wires.into_iter().find(|w| w.width == SELECTED_WIDTH).unwrap();
+        assert!(picked.segments.iter().flatten().all(|p| p[0].abs() <= TRAIL_RADIUS), "on the pinned sample");
     }
 
     #[test]

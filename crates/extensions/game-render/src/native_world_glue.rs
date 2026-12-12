@@ -136,10 +136,18 @@ pub struct Ready {
     /// The (material, shader level) pairs whose level has no layer-3
     /// pass: a part the guest puts at one draws nothing in layer 3.
     absent_levels: HashSet<(u16, u8)>,
+    /// The cluster constants this load published
+    /// ([`crate::render_cluster_glue`]), withdrawn when it drops.
+    clusters: Option<native_render::cluster_light::SharedClusters>,
 }
 
 impl Drop for Ready {
     fn drop(&mut self) {
+        // This world's cluster constants leave tooling with it (not a newer
+        // world's, published before this one dropped).
+        if let Some(set) = &self.clusters {
+            crate::render_cluster_glue::withdraw_set(set);
+        }
         // Detach the sender first. The empty shell here and the worker's
         // payload both drop normally without queueing another retirement.
         if let Some(send) = self.retire.take() {
@@ -1015,6 +1023,9 @@ fn refresh_shaders(key: &BspKey, ready: &Ready, tags: &[u32]) -> Result<(), Stri
 
 /// Installs the world host and the other native stages.
 pub fn install() {
+    // Dynamic's cluster constants build from Halo 2's source unless a
+    // game's own (registered at startup) claims the level.
+    crate::native_cluster_glue::register();
     let state: State = Arc::default();
     let switches = hooks::Switches::from_env().unwrap_or_default();
     let glue = Arc::new(Glue {
@@ -1408,7 +1419,6 @@ impl WorldPass {
     ) -> Option<native_render::gpu::SunFrame> {
         // The sun's direction is the world's under every value (the Sun Glare
         // and the clouds read it); only Dynamic casts its shadows.
-        crate::dynamic_prep::frame(t.lighting == gfx::external::Lighting::Dynamic);
         if t.lighting != gfx::external::Lighting::Dynamic {
             return native_render::level_world::sun_frame(gpu, (&t.device, &t.queue, t.lighting), view, &self.cull_camera, |_| Vec::new(), &[]);
         }
@@ -1765,11 +1775,11 @@ fn load_ready(
     // why are logged once and read by `lighting.state`, and a stale or
     // missing bundle is logged with the command that bakes it, which the game never runs (`lightmap_state`).
     let bundle = {
-        // The pick and the live bounce beside it are the shared load's
+        // The pick is the shared load's
         // (`level_light::relight::level_bake`), which Studio's World view
         // takes too (docs/engine/native-render/world/level-world.md, "Our bake").
         let name = map.header().name.clone();
-        let level_light::relight::LevelBake { expected, recipe, chosen, live, live_why } = crate::relight::level_bake(&mut map, key.index, checksum);
+        let level_light::relight::LevelBake { expected, recipe, chosen } = crate::relight::level_bake(&mut map, key.index, checksum);
         // A converted Halo 3 BSP records our bake of it (docs/games/h3/lighting.md,
         // "Our bake"): Halo 2's basis has no bundle there, and the level's
         // own is the import.
@@ -1778,18 +1788,10 @@ fn load_ready(
             Some(h) => crate::lightmap_state::loaded(&name, key.index, &h.ours, h.fitted.clone(), recipe),
             None => crate::lightmap_state::loaded(&name, key.index, &chosen, expected, recipe),
         }
-        // Dynamic bakes a BSP whose file the world will not take again
-        // rather than wait on it (`dynamic_prep`).
-        if key.current() {
-            crate::lightmap_state::live_refused(&name, key.index, live_why);
-        }
         let path = chosen.path.clone();
-        (chosen.bundle.map(Arc::new), live, h3, path)
+        (chosen.bundle.map(Arc::new), h3, path)
     };
-    let (bundle, live_bounce, h3_bundles, bundle_path) = bundle;
-    if key.current() {
-        native_render::live_bounce::retire();
-    }
+    let (bundle, h3_bundles, bundle_path) = bundle;
     // The objects' lighting samples the last BSP's bundle no more; this
     // BSP's is installed once it draws.
     if key.current() {
@@ -1948,15 +1950,7 @@ fn load_ready(
         .filter(|t| matches!(t.owner, Owner::Cluster(_)) && h3_looks.contains_key(&t.material))
         .map(|t| (t.owner, t.part))
         .collect();
-    // The static world from straight above, for Dynamic's sky term (the
-    // world's arm and the objects': native_render::sky_visibility).
-    let sky_field = native_render::sky_visibility::RoofField::of_world(&world).map(Arc::new);
-    if key.current() {
-        if sky_field.is_none() {
-            logging::warn!(target: "native_world", "{} BSP {}: the world has no extent for the sky's visibility; Dynamic's sky term is shut", key.map, key.index);
-        }
-        native_render::sky_visibility::registered(&device).publish(&queue, sky_field);
-    }
+    let mut published: Option<native_render::cluster_light::SharedClusters> = None;
     let gpu = {
         let mut set = ProgramSet::with_layered(&device, &queue, &world, programs, &mut |s| stage_bitmap(&stage_images, s),
             &mut |k| lightmaps.get(&k).cloned(), &layered_images);
@@ -2006,14 +2000,16 @@ fn load_ready(
                 }
                 None => logging::info!(target: "native_world", "{} BSP {}: no texture pack, so the water gives the simulation no waves", key.map, key.index),
             }
-            crate::native_water_authored::lay(&key.map, &mut water, &crate::native_water_h2::plain_look);
-            h3_render::water::install(&mut set, &device, &queue, &water, maps.as_deref(), h3_bundle.as_deref(), &water_atmosphere);
+            let (_, extra) = crate::native_water_authored::lay(&key.map, &mut water, &crate::native_water_h2::plain_look);
+            let combined = crate::native_water_authored::water_maps(&water, maps.as_deref(), extra);
+            h3_render::water::install(&mut set, &device, &queue, &water, combined.as_ref().or(maps.as_deref()), h3_bundle.as_deref(), &water_atmosphere);
         } else {
             let mut built = h2_water;
             if built.dropped > 0 {
                 logging::info!(target: "native_world", "{} BSP {}: {} water triangles name vertices the world lacks and are left out", key.map, key.index, built.dropped);
             }
-            crate::native_water_authored::lay(&key.map, &mut built.pack, &crate::native_water_h2::plain_look);
+            let (_, extra) = crate::native_water_authored::lay(&key.map, &mut built.pack, &crate::native_water_h2::plain_look);
+            built.textures.textures.extend(extra);
             crate::native_water_h2::install(&mut set, &device, &queue, &built, &|k| lightmaps.get(&k).cloned());
         }
         if relight_requested {
@@ -2035,7 +2031,7 @@ fn load_ready(
         }
         // Our bundle, else the no-bake path's sky groups: the shared install
         // (`level_world::install_light`), which Studio's World view runs too.
-        let baked = bundle.as_ref().map(|b| native_render::level_world::Baked { bundle: Arc::clone(b), live: live_bounce.clone(), path: bundle_path.clone() });
+        let baked = bundle.as_ref().map(|b| native_render::level_world::Baked { bundle: Arc::clone(b), path: bundle_path.clone() });
         let light = native_render::level_world::install_light(&mut set, &device, &queue, &world, baked.as_ref(), unread_pages.as_deref(), || {
             native_render::level_world::sky_sun(&mut map, index)
         });
@@ -2056,10 +2052,8 @@ fn load_ready(
                 Err(why) => logging::warn!(target: "native_world", "{} BSP {}: using retail lightmaps, the bundle is refused ({why}); the Lightmaps row changes nothing here", key.map, key.index),
             }
         }
-        // No bundle of ours drawn: Lighting Dynamic draws the live sky
-        // term and no baked page (dynamic-live-gi.md, "Before the bounce
-        // exists"), the world's and the objects' alike, until the BSP's
-        // bake (`dynamic_prep`) installs one.
+        // No bundle of ours drawn: Lighting Dynamic draws the live sky term
+        // and no baked page in the world; the objects take retail's path.
         if let Some(sky) = &light.sky {
             // The no-bake path's sun: the one the level's sky names
             // (dynamic-live-gi.md, "No bake"); with none, the sky term alone.
@@ -2071,14 +2065,33 @@ fn load_ready(
                     if *missing > 0 {
                         logging::gap!((), "{} BSP {}: {missing} lightmap batches cannot draw the live sky term (no arm or animated frames); they draw retail's page under Dynamic", key.map, key.index);
                     }
-                    if key.current() {
-                        let light = level_light::relight::SkyLight { sun: light.sky_sun.is_some() };
-                        engine::sim_lightmap::bundle::install(Some(Arc::new(crate::relight::SkyLight(light))));
-                    }
                 }
                 Err(why) => logging::warn!(target: "native_world", "{} BSP {}: Dynamic cannot draw the live sky term ({why}); it draws retail's lightmaps here", key.map, key.index),
             }
         }
+        // Lighting Dynamic's per-cluster constants (dynamic-cluster-light.md),
+        // from the level's clusters, sky and baked light placements by the
+        // registered game's source; Retail draws none of them.
+        let clusters = crate::native_cluster_glue::install(&mut set, &device, crate::native_cluster_glue::Level {
+            map: &mut map,
+            name: &key.map,
+            bsp_tag,
+            lightmap: bsps.get(index).and_then(|b| b.1),
+            index,
+            halo3: h3_bundle.is_some() || h3_ours.is_some(),
+            bundle_k: bundle.as_ref().and_then(|b| b.manifest.suns.first()).map(|s| s.colour),
+            sky_sun: light.sky_sun,
+        });
+        published = match clusters {
+            Ok((source, shared)) => {
+                logging::debug!(target: "native_world", "{} BSP {}: Dynamic's cluster constants built by the {source} source", key.map, key.index);
+                Some(shared)
+            }
+            Err(why) => {
+                logging::warn!(target: "native_world", "{} BSP {}: no Dynamic cluster constants ({why}); Dynamic draws the sky term", key.map, key.index);
+                None
+            }
+        };
         let rejections = top_rejections(&refused);
         let summary = format!(
             "{} BSP {} at {:#010x}: {} of {} materials native ({} of them drawn by the Halo 1/3 renderers; a material with no layer-3 pass counts: retail draws nothing for it); {} draws in {} batches, {} parts, in {:.1} s; {} BSP material slots, {} geometry sections skipped; top material rejections: {:?}",
@@ -2150,6 +2163,7 @@ fn load_ready(
         loader_ended: AtomicBool::new(false),
         lightmaps: lightmap_bitmap.map(|bitmap| (bitmap, lightmap_palettes.clone())),
         absent_levels,
+        clusters: published,
     }))) {
         return Ok(());
     }

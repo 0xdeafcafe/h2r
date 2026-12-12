@@ -5,14 +5,14 @@
 use std::ops::RangeInclusive;
 
 use anim_edit::{
-    AnimDoc, Gesture, Interp, Key, angles_near, angles_to_rotation, rotation_to_angles,
-    tangent_from_angles, tangent_to_angles,
+    AnimDoc, Gesture, Interp, Key, angles_near, angles_to_rotation, rotation_to_angles, tangent_from_angles,
+    tangent_to_angles,
 };
 use dear_imgui_rs::{MouseButton, Ui};
 use map::TagId;
 use tags::anim_keys::Kind;
 
-use crate::app::anim::{AnimRead, Transport};
+use crate::app::anim::{AnimRead, SkeletonRow, Transport};
 use crate::app::{Action, Doc};
 use crate::fields::curve::Plot;
 use crate::theme;
@@ -83,6 +83,7 @@ pub(super) struct State {
     pub node: usize,
     pub channel: Kind,
     curves: bool,
+    pub(super) checking: bool,
     axis: usize,
     selection: Option<Span>,
     time_drag: Option<TimeDrag>,
@@ -98,6 +99,7 @@ impl Default for State {
             node: 0,
             channel: Kind::Translation,
             curves: false,
+            checking: false,
             axis: 0,
             selection: None,
             time_drag: None,
@@ -137,6 +139,39 @@ impl State {
 
     pub fn record_result(&mut self, result: Result<bool, String>) {
         self.problem = result.err();
+    }
+
+    /// Delete the selected keys of the selected track (the Delete button
+    /// and key); whether there were any.
+    pub fn delete_selection(&mut self, doc: &mut AnimDoc) -> bool {
+        let Some(span) = self.selection.map(|s| s.range()) else {
+            return false;
+        };
+        let (node, kind) = (self.node, self.channel);
+        let all = doc.keys(node, kind);
+        if !all.iter().any(|k| span.contains(&k.frame)) {
+            return false;
+        }
+        let keys = all.iter().filter(|k| !span.contains(&k.frame)).copied().collect();
+        self.record_result(doc.replace_keys(node, kind, keys, None));
+        self.selection = None;
+        true
+    }
+
+    /// Move the head to the selected track's previous (`-1`) or next key
+    /// and select it (`[` and `]`).
+    pub fn step_key(&mut self, doc: &AnimDoc, transport: &mut Transport, dir: i32) {
+        let at = transport.frame.round() as usize;
+        let keys = doc.keys(self.node, self.channel);
+        let next = if dir < 0 {
+            keys.iter().rev().find(|k| k.frame < at)
+        } else {
+            keys.iter().find(|k| k.frame > at)
+        };
+        if let Some(key) = next {
+            transport.scrub(key.frame as f32, doc.frames());
+            self.selection = Some(Span::single(key.frame));
+        }
     }
 
     /// Undo and Redo, and the gizmo's channel. The graph's tab is the
@@ -181,32 +216,47 @@ impl State {
         doc: &mut AnimDoc,
         transport: &mut Transport,
         reduction: Option<&AnimRead>,
+        rows: &[SkeletonRow],
     ) {
-        ui.separator();
-        if self.curves {
-            if crate::ui::controls::ghost(ui, "Timeline", "anim-tab") {
-                self.curves = false;
-            }
-        } else {
-            ui.text_colored(theme::WIDGET_FOCUS, "Timeline");
+        let page = if self.checking { 2 } else { usize::from(self.curves) };
+        if let Some(pick) = crate::ui::controls::segmented(ui, &["Timeline", "Curves", "Checks"], "anim-tab", page) {
+            self.checking = pick == 2;
+            self.curves = pick == 1;
         }
-        ui.same_line();
-        if self.curves {
-            ui.text_colored(theme::WIDGET_FOCUS, "Curves");
-        } else if crate::ui::controls::ghost(ui, "Curves", "anim-tab") {
-            self.curves = true;
+        if self.checking {
+            return;
         }
         if let Some(read) = reduction {
-            let t = read.keys.tolerance;
-            ui.text_disabled(format!(
-                "Source reduction tolerance · {:.3}° / {:.4} units / {:.4} scale",
-                t.rotation.to_degrees(),
-                t.translation,
-                t.scale,
-            ));
-            for note in &read.notes {
-                ui.text_disabled(note);
+            crate::ui::controls::same_line_if_fits(ui, "Source   ");
+            if let Some(_menu) =
+                crate::ui::controls::menu(ui, "Source", "anim-source", "Key reduction and import notes")
+            {
+                let t = read.keys.tolerance;
+                ui.text_disabled(format!(
+                    "Tolerance · {:.3}° / {:.4} units / {:.4} scale",
+                    t.rotation.to_degrees(),
+                    t.translation,
+                    t.scale,
+                ));
+                for note in &read.notes {
+                    ui.text_disabled(note);
+                }
             }
+        }
+        if !self.curves && !doc.nodes().is_empty() && !rows.is_empty() {
+            crate::ui::controls::same_line_if_fits(ui, "Keys     ");
+            if let Some(_menu) = crate::ui::controls::menu(
+                ui,
+                "Keys",
+                "anim-keys-menu",
+                "Copy, paste, delete, time scale and interpolation",
+            ) {
+                self.timeline_tools(ui, doc, transport);
+                self.interpolation(ui, doc, transport);
+            }
+        }
+        if let Some(problem) = &self.problem {
+            ui.text_colored(theme::WARN, problem);
         }
         if doc.nodes().is_empty() {
             crate::ui::states::empty(ui, "This graph has no nodes");
@@ -214,13 +264,15 @@ impl State {
         }
         if self.curves {
             self.curves(ui, doc, transport);
+        } else if rows.is_empty() {
+            crate::ui::states::empty(ui, "No node matches the skeleton's search");
         } else {
-            self.timeline(ui, doc, transport, reduction);
-            self.timeline_tools(ui, doc, transport);
+            ui.child_window("##anim-key-rows").size([0.0, 0.0]).build(ui, || {
+                self.timeline(ui, doc, transport, reduction, rows);
+            });
         }
-        self.interpolation(ui, doc, transport);
-        if let Some(problem) = &self.problem {
-            ui.text_colored(theme::WARN, problem);
+        if self.curves {
+            self.interpolation(ui, doc, transport);
         }
     }
 
@@ -241,6 +293,7 @@ impl State {
         doc: &mut AnimDoc,
         transport: &mut Transport,
         reduction: Option<&AnimRead>,
+        rows: &[SkeletonRow],
     ) {
         let width = ui.content_region_avail()[0].max(LABEL + 80.0);
         let frames = doc.frames();
@@ -249,13 +302,13 @@ impl State {
         let track = width - LABEL - 8.0;
         let x = |f: f32| origin[0] + LABEL + f / last * track;
         let to_frame = |x: f32| (x - origin[0] - LABEL) / track * last;
-        let height = ROW * (doc.nodes().len() + 2) as f32;
+        let height = ROW * (rows.len() + 2) as f32;
         ui.invisible_button("##anim-timeline", [width, height]);
         let mouse = ui.io().mouse_pos();
         if ui.is_item_clicked() {
             let row = ((mouse[1] - origin[1]) / ROW) as usize;
             let at = to_frame(mouse[0]).round().clamp(0.0, (frames - 1) as f32) as usize;
-            if let Some(node) = row.checked_sub(1).filter(|&n| n < doc.nodes().len()) {
+            if let Some(node) = row.checked_sub(1).and_then(|r| rows.get(r)).map(|r| r.node) {
                 let band = (((mouse[1] - origin[1]) / ROW).fract() * 3.0) as usize;
                 let kind = Kind::ALL[band.min(2)];
                 let hit = doc
@@ -271,9 +324,7 @@ impl State {
                 if let Some(key) = hit {
                     let extend = ui.io().key_shift();
                     let within = (self.node, self.channel) == (node, kind)
-                        && self
-                            .selection
-                            .is_some_and(|s| s.range().contains(&key.frame));
+                        && self.selection.is_some_and(|s| s.range().contains(&key.frame));
                     if extend || !within {
                         self.select_key(node, kind, key.frame, extend);
                     }
@@ -327,44 +378,33 @@ impl State {
         }
 
         let dl = ui.get_window_draw_list();
-        dl.add_rect(
-            origin,
-            [origin[0] + width, origin[1] + height],
-            theme::RAISED,
-        )
-        .filled(true)
-        .build();
+        dl.add_rect(origin, [origin[0] + width, origin[1] + height], theme::RAISED)
+            .filled(true)
+            .build();
         for frame in (0..frames).step_by(ruler_step(frames, track)) {
             let fx = x(frame as f32);
-            dl.add_line(
-                [fx, origin[1] + 15.0],
-                [fx, origin[1] + height],
-                theme::RULE,
-            )
-            .build();
+            dl.add_line([fx, origin[1] + 15.0], [fx, origin[1] + height], theme::RULE)
+                .build();
             dl.add_text([fx + 2.0, origin[1] + 2.0], theme::DIM, frame.to_string());
         }
-        for (node, n) in doc.nodes().iter().enumerate() {
-            let top = origin[1] + ROW * (node + 1) as f32;
-            let name = n.name.clone().unwrap_or_else(|| format!("Node {node}"));
-            let mut label = 6.0;
-            let mut parent = n.parent;
-            while label < 24.0 {
-                let Some(p) = usize::try_from(parent)
-                    .ok()
-                    .and_then(|i| doc.nodes().get(i))
-                else {
-                    break;
-                };
-                label += 3.0;
-                parent = p.parent;
+        for (index, row) in rows.iter().enumerate() {
+            let node = row.node;
+            let top = origin[1] + ROW * (index + 1) as f32;
+            if self.node == node {
+                dl.add_rect([origin[0], top], [origin[0] + width, top + ROW], theme::SELECT)
+                    .filled(true)
+                    .build();
             }
+            // The skeleton's depth, as an indent up to six levels.
+            let label = 6.0 + row.depth.min(6) as f32 * 6.0;
             let colour = if self.node == node {
                 theme::WIDGET_FOCUS
-            } else {
+            } else if row.matched {
                 theme::TEXT
+            } else {
+                theme::DIM
             };
-            dl.add_text([origin[0] + label, top + 2.0], colour, &name);
+            dl.add_text([origin[0] + label, top + 2.0], colour, &row.label);
             for (i, kind) in Kind::ALL.into_iter().enumerate() {
                 let active = (self.node, self.channel) == (node, kind);
                 let y = top + ROW * (i as f32 + 0.5) / 3.0;
@@ -381,15 +421,8 @@ impl State {
                 }
                 for key in keys {
                     let kx = x(key.frame as f32);
-                    let selected = active
-                        && self
-                            .selection
-                            .is_some_and(|s| s.range().contains(&key.frame));
-                    let marker = if selected {
-                        theme::WIDGET_FOCUS
-                    } else {
-                        colour
-                    };
+                    let selected = active && self.selection.is_some_and(|s| s.range().contains(&key.frame));
+                    let marker = if selected { theme::WIDGET_FOCUS } else { colour };
                     dl.add_rect([kx - 2.5, y - 2.5], [kx + 2.5, y + 2.5], marker)
                         .filled(true)
                         .build();
@@ -397,7 +430,7 @@ impl State {
             }
         }
         if let Some(read) = reduction {
-            let at = origin[1] + ROW * (doc.nodes().len() + 1) as f32;
+            let at = origin[1] + ROW * (rows.len() + 1) as f32;
             dl.add_text(
                 [origin[0] + 6.0, at + 2.0],
                 theme::DIM,
@@ -408,13 +441,9 @@ impl State {
             );
         }
         let scrub = x(transport.frame.min(last));
-        dl.add_line(
-            [scrub, origin[1]],
-            [scrub, origin[1] + height],
-            theme::WIDGET_FOCUS,
-        )
-        .thickness(2.0)
-        .build();
+        dl.add_line([scrub, origin[1]], [scrub, origin[1] + height], theme::WIDGET_FOCUS)
+            .thickness(2.0)
+            .build();
         ui.text_colored(AXES[0], "Rotation");
         ui.same_line();
         ui.text_colored(AXES[1], "Translation");
@@ -433,23 +462,12 @@ impl State {
         if ui.button("Copy##anim-keys")
             && let Some(span) = &selected
         {
-            self.clipboard = Some((
-                kind,
-                keys.iter()
-                    .filter(|k| span.contains(&k.frame))
-                    .copied()
-                    .collect(),
-            ));
+            self.clipboard = Some((kind, keys.iter().filter(|k| span.contains(&k.frame)).copied().collect()));
         }
         drop(disabled);
 
         ui.same_line();
-        let disabled = ui.begin_disabled_with_cond(
-            !self
-                .clipboard
-                .as_ref()
-                .is_some_and(|(held, _)| *held == kind),
-        );
+        let disabled = ui.begin_disabled_with_cond(!self.clipboard.as_ref().is_some_and(|(held, _)| *held == kind));
         if ui.button("Paste at head##anim-keys")
             && let Some((held, copied)) = &self.clipboard
             && *held == kind
@@ -468,10 +486,7 @@ impl State {
             }
             let result = doc.replace_keys(node, kind, keys, None);
             if result.is_ok() {
-                self.selection = Some(Span {
-                    anchor: at,
-                    head: end,
-                });
+                self.selection = Some(Span { anchor: at, head: end });
             }
             self.record_result(result);
         }
@@ -479,17 +494,8 @@ impl State {
 
         ui.same_line();
         let disabled = ui.begin_disabled_with_cond(!has_selected);
-        if ui.button("Delete##anim-keys")
-            && let Some(span) = &selected
-        {
-            let keys = doc
-                .keys(node, kind)
-                .iter()
-                .filter(|k| !span.contains(&k.frame))
-                .copied()
-                .collect();
-            self.record_result(doc.replace_keys(node, kind, keys, None));
-            self.selection = None;
+        if ui.button("Delete##anim-keys") {
+            self.delete_selection(doc);
         }
         ui.set_next_item_width(90.0);
         ui.slider_f32("##anim-time-factor", &mut self.time_scale, 0.1, 4.0);
@@ -523,13 +529,10 @@ impl State {
         let Some(key) = doc.key(node, kind, frame) else {
             return;
         };
-        if let Some(_combo) = crate::theme::combo(ui, "##anim-interp", key.interp.name(), ui.content_region_avail()[0]) {
+        if let Some(_combo) = crate::theme::combo(ui, "##anim-interp", key.interp.name(), ui.content_region_avail()[0])
+        {
             for mode in Interp::ALL {
-                if ui
-                    .selectable_config(mode.name())
-                    .selected(key.interp == mode)
-                    .build()
-                {
+                if ui.selectable_config(mode.name()).selected(key.interp == mode).build() {
                     self.record_result(doc.set_key(node, kind, frame, key.value, Some(mode)));
                 }
             }
@@ -537,10 +540,7 @@ impl State {
     }
 
     fn curves(&mut self, ui: &Ui, doc: &mut AnimDoc, transport: &mut Transport) {
-        let node_label = doc.nodes()[self.node]
-            .name
-            .as_deref()
-            .unwrap_or("Unnamed node");
+        let node_label = doc.nodes()[self.node].name.as_deref().unwrap_or("Unnamed node");
         if let Some(_combo) = crate::theme::combo(ui, "##anim-curve-node", node_label, ui.content_region_avail()[0]) {
             for (i, node) in doc.nodes().iter().enumerate() {
                 let label = node.name.clone().unwrap_or_else(|| format!("Node {i}"));
@@ -613,9 +613,7 @@ impl State {
         let axis = self.axis;
         let colour = AXES[axis];
         for (index, key) in handles.iter().enumerate() {
-            let selected = self
-                .selection
-                .is_some_and(|s| s.range().contains(&key.key.frame));
+            let selected = self.selection.is_some_and(|s| s.range().contains(&key.key.frame));
             let point = plot.point(key.key.frame as f32, key.value[axis]);
             let mut hit = |point: [f32; 2], handle| {
                 let d = (cursor[0] - point[0]).powi(2) + (cursor[1] - point[1]).powi(2);
@@ -629,17 +627,11 @@ impl State {
             dl.add_rect(
                 [x - 3.0, y - 3.0],
                 [x + 3.0, y + 3.0],
-                if selected {
-                    theme::WIDGET_FOCUS
-                } else {
-                    colour
-                },
+                if selected { theme::WIDGET_FOCUS } else { colour },
             )
             .filled(true)
             .build();
-            let smooth_out = keys
-                .get(index + 1)
-                .filter(|_| key.key.interp == Interp::Smooth);
+            let smooth_out = keys.get(index + 1).filter(|_| key.key.interp == Interp::Smooth);
             let smooth_in = index
                 .checked_sub(1)
                 .and_then(|i| keys.get(i))
@@ -651,12 +643,8 @@ impl State {
                     key.value[axis] + key.slope[axis] * length,
                 );
                 dl.add_line(point, end, colour).build();
-                dl.add_rect(
-                    [end[0] - 3.0, end[1] - 3.0],
-                    [end[0] + 3.0, end[1] + 3.0],
-                    colour,
-                )
-                .build();
+                dl.add_rect([end[0] - 3.0, end[1] - 3.0], [end[0] + 3.0, end[1] + 3.0], colour)
+                    .build();
                 hit(end, Handle::Tangent(length));
             }
         }
@@ -692,25 +680,15 @@ impl State {
 }
 
 impl CurveDrag {
-    fn apply(
-        &self,
-        doc: &mut AnimDoc,
-        node: usize,
-        kind: Kind,
-        mouse_y: f32,
-    ) -> Result<bool, String> {
+    fn apply(&self, doc: &mut AnimDoc, node: usize, kind: Kind, mouse_y: f32) -> Result<bool, String> {
         let frame = self.key.key.frame;
         let axis = self.axis;
         let gesture = Some(self.gesture);
         if mouse_y == self.start_y {
             // Return to the exact source value if the pointer returns.
             return match self.handle {
-                Handle::Value => {
-                    doc.set_key_during_gesture(node, kind, frame, self.key.key.value, None, gesture)
-                }
-                Handle::Tangent(_) => {
-                    doc.set_tangent(node, kind, frame, self.key.key.tangent, gesture)
-                }
+                Handle::Value => doc.set_key_during_gesture(node, kind, frame, self.key.key.value, None, gesture),
+                Handle::Tangent(_) => doc.set_tangent(node, kind, frame, self.key.key.tangent, gesture),
             };
         }
         let value = self.key.value;
@@ -742,10 +720,7 @@ impl CurveDrag {
 
 fn frame_values(kind: Kind, value: [f32; 4], previous: Option<[f32; 3]>) -> [f32; 3] {
     if kind == Kind::Rotation {
-        previous.map_or_else(
-            || rotation_to_angles(value),
-            |prev| angles_near(value, prev),
-        )
+        previous.map_or_else(|| rotation_to_angles(value), |prev| angles_near(value, prev))
     } else {
         [value[0], value[1], value[2]]
     }
@@ -784,9 +759,7 @@ fn curve_keys(doc: &AnimDoc, node: usize, kind: Kind, points: &[(f32, [f32; 3])]
     doc.keys(node, kind)
         .iter()
         .filter_map(|&key| {
-            let i = points
-                .binary_search_by(|p| p.0.total_cmp(&(key.frame as f32)))
-                .ok()?;
+            let i = points.binary_search_by(|p| p.0.total_cmp(&(key.frame as f32))).ok()?;
             let value = points[i].1;
             let slope = if kind == Kind::Rotation {
                 tangent_to_angles(key.value, value, key.tangent)
@@ -811,9 +784,7 @@ fn plot_range(points: &[(f32, [f32; 3])], axes: usize, kind: Kind) -> [f32; 2] {
         Kind::Translation => 0.25,
         Kind::Scale => 0.1,
     };
-    let pad = ((hi - lo) * 0.12)
-        .max(lo.abs().max(hi.abs()) * 1e-6)
-        .max(minimum);
+    let pad = ((hi - lo) * 0.12).max(lo.abs().max(hi.abs()) * 1e-6).max(minimum);
     let limit = f64::from(f32::MAX);
     [(lo - pad).max(-limit) as f32, (hi + pad).min(limit) as f32]
 }
@@ -838,15 +809,7 @@ mod tests {
 
     #[test]
     fn drawing_a_rotation_curve_preserves_the_stored_quaternions() {
-        let mut doc = AnimDoc::new(
-            "invented".into(),
-            5,
-            vec![Node {
-                name: None,
-                parent: -1,
-            }],
-        )
-        .unwrap();
+        let mut doc = AnimDoc::new("invented".into(), 5, vec![Node { name: None, parent: -1 }]).unwrap();
         let kind = Kind::Rotation;
         for (frame, yaw) in [(0, 175.0), (4, 185.0)] {
             doc.set_key(0, kind, frame, angles_to_rotation([yaw, 40.0, 18.0]), None)

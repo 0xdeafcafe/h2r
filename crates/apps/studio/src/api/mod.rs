@@ -83,6 +83,12 @@ mod new_asset;
 pub(crate) fn tag_search_game_of(path: &str) -> &'static str {
     tag_search::game_of(path)
 }
+
+/// The game `query` names (`halo1`, `halo2`, `halo3`), as `tag.search`
+/// reads it.
+pub(crate) fn tag_search_game(query: &str) -> Option<&'static str> {
+    tag_search::parse(query).game
+}
 mod import;
 mod slot_art;
 pub(crate) mod markers;
@@ -94,6 +100,7 @@ mod bench_compare;
 mod bench_draft;
 mod world;
 mod light_tools;
+mod physics_lab;
 mod environment;
 mod place;
 mod water;
@@ -677,8 +684,8 @@ pub const METHODS: &[MethodDef] = &[
     def(
         m::CHAIN_LAYOUT,
         "The home, the Scenario home's tool, the divider and the drawer: `home` shows the Scenario home (the open level) or the Tags home (every tag of every map); `level_tab` shows a tool of the Scenario home beside the level viewport (outliner, tags, environment, geometry, encounters, playtest, scripts, cinematics); `here` sets Here's share of the window against the Bench (75, 50 or 20, as ` steps them), `drawer` opens a drawer tab (console, problems, jobs, imports) or closes it with \"\"; `tags` sets the Scenario tags list's filters: `types` the type chips on (bitmap, model, shader, biped, weapon, vehicle, equipment, projectile, scenery, effect, particle, sound, animation, collision, structure; [] is All), `text` words matched against the path, `uses` a tag whose referrers alone are listed (Find uses; null lists every tag). Answers the layout, with the Scenario tags list's groups when a level is open; chain.get carries it as `layout`",
-        r#"{"home?":"map|tags","here?":"75|50|20","drawer?":"string","level_tab?":"string","tags?":"{types?:[string],text?:string,uses?:tag id or name|null}"}"#,
-        r#"{"home":"map|tags","here":"integer","drawer":"string|null","level_tab":"string|null","tags":"{types,text,uses,groups?:[{group,label,count,first}],shown?,total?}"}"#,
+        r#"{"home?":"map|tags","here?":"75|50|20","drawer?":"string","level_tab?":"string","tags?":"{types?:[string],text?:string,view?:type|path|related|similar,anchor?:tag id or name|null,uses?:tag id or name|null}"}"#,
+        r#"{"home":"map|tags","here":"integer","drawer":"string|null","level_tab":"string|null","tags":"{types,text,uses,view,anchor,groups?:[{group,label,count,first}],shown?,total?}"}"#,
         r#"{"here":20,"drawer":"console"}"#,
     ),
     def(
@@ -1090,7 +1097,7 @@ pub const METHODS: &[MethodDef] = &[
     def(
         m::SHELL_DIALOG,
         "Open (`open` true, the default) or close a dialog by `id` (shell.dialogs lists them), as its menu item and its Cancel do. A dialog whose state Studio holds switches at once; the window's own popups (Scenarios, Open package) are queued for its next frame (`open` then says what was asked) and REFUSED without a window. `fields` presets the New map dialog: `name`, `kind` (multiplayer or campaign) and `starter` (a map.templates name). Press its Build with map.new",
-        r#"{"id":"string (new-map, new-asset, lightmaps, imports, new-tag, scenarios or open-package)","open?":"boolean (default true)","fields?":"{name?,kind?,starter?} (new-map only)"}"#,
+        r#"{"id":"string (play-setup, command-bar, new-map, new-asset, lightmaps, imports, new-tag, scenarios or open-package)","open?":"boolean (default true)","fields?":"{name?,kind?,starter?} for new-map or {query?,mode?:all|open} for command-bar"}"#,
         r#"{"id":"string","open":"boolean","queued":"string"}"#,
         r#"{"id":"new-map","fields":{"name":"Hill","starter":"empty"}}"#,
     ),
@@ -1351,6 +1358,7 @@ impl Api {
             sweeps: Default::default(),
         };
         seams::register(&mut api);
+        api.register(Box::new(physics_lab::PhysicsLabApi));
         api
     }
 
@@ -1774,13 +1782,20 @@ impl Api {
             }));
         }
         // The Chat's call: the owner's API, but never an owner's verdict.
-        if matches!(inc.actor, scope::Actor::Chat)
-            && let Some(e) = scope::chat_refusal(&inc.request.method)
-        {
+        let chat = matches!(inc.actor, scope::Actor::Chat);
+        if chat && let Some(e) = scope::chat_refusal(&inc.request.method) {
             return inc.answer(inc.request.id.clone().map(|id| Response::err(id, e)));
         }
+        // An open Agent request bounds the Chat's edits (app::agent_edit).
+        if chat && let Err(e) = app.agent_gate(&inc.request.method, &inc.request.params) {
+            return inc.answer(inc.request.id.clone().map(|id| Response::err(id, e)));
+        }
+        let watch = if chat { app.agent_watch() } else { None };
         if inc.request.method != m::REVIEW_WAIT || inc.request.id.is_none() {
-            let r = self.handle(app, inc.request.clone());
+            let mut r = self.handle(app, inc.request.clone());
+            if let Some(w) = watch {
+                app.agent_attribute(w, &inc.request.method, &inc.request.params, &mut r);
+            }
             let Some(inc) = self.hold_for_load(app, generation, inc) else {
                 return;
             };

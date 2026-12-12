@@ -48,9 +48,12 @@ fn writes_label(app: &App) -> String {
 /// The Package menu's words while no package is chosen.
 const UNSAVED: &str = "Unsaved content package";
 
+// Leave space for command search and the game link on a laptop.
+const LABEL_LIMIT: f32 = 180.0;
+
 /// The width the bar's package controls take, with the spacing between them.
 pub(super) fn width(ui: &Ui, app: &App) -> f32 {
-    let mut w = super::controls::menu_width(ui, &writes_label(app));
+    let mut w = super::controls::menu_width(ui, &theme::fit(ui, &writes_label(app), LABEL_LIMIT));
     if app.waiting_count() > 0 {
         w += ui.calc_text_size(waiting_text(app.waiting_count()))[0]
             + ui.clone_style().item_spacing()[0]
@@ -74,8 +77,10 @@ pub(super) fn draw(
 ) {
     let mut ask: Option<Ask> = None;
     ui.same_line();
-    let tip = "Where edits are written, and the packages that are on";
-    let picked = controls::rich_menu(ui, &writes_label(app), "bar-writes", tip, || {
+    let target_name = writes_label(app);
+    let label = controls::fit_text(ui, &target_name, LABEL_LIMIT);
+    let tip = format!("{target_name}\nWhere edits are written, and the packages that are on");
+    let picked = controls::rich_menu(ui, &label, "bar-writes", &tip, || {
         let target = app.edit_target();
         let mut rows = vec![
             MenuItem::new(Ask::Scratch, "writes-scratch", icon::PACKAGE, "Scratch", "Studio's own local package, made on the first edit")

@@ -25,17 +25,6 @@ use crate::play::engine::{Engine, Lighting};
 /// The Quick row's dials, in the owner's order. Only those the game lists
 /// are drawn ([`quick`]); the sun's follow them ([`SunDial`]).
 pub const QUICK: &[&str] = &[
-    "gi.sky",
-    "gi.lamps",
-    "gi.glow",
-    "gi.water",
-    "gi.exposure",
-    "gi.shoulder",
-    "gi.floor",
-    "vol.density",
-    "vol.g",
-    "vol.sun",
-    "vol.lamps",
     "clouds.coverage",
     "clouds.opacity",
     "clouds.height",
@@ -110,29 +99,22 @@ pub fn quick(params: &[Value]) -> Vec<Quick> {
 /// A one-click view of Dynamic's light: all of it, or one term alone.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Term {
-    /// Every term: both view dials at the game's default.
+    /// Every term: the view dial at the game's default.
     Dynamic,
     /// The lightmap's ambient alone (`lightmap.view` 5).
     Ambient,
-    /// The live sky term alone (`gi.view` 1).
-    Sky,
-    /// The live bounce alone (`gi.view` 2).
-    Bounce,
 }
 
 pub const LIGHTMAP_VIEW: &str = "lightmap.view";
-pub const GI_VIEW: &str = "gi.view";
 
 impl Term {
-    pub const ALL: [Term; 4] = [Term::Dynamic, Term::Ambient, Term::Sky, Term::Bounce];
+    pub const ALL: [Term; 2] = [Term::Dynamic, Term::Ambient];
 
     /// The name `light.view` takes.
     pub fn name(self) -> &'static str {
         match self {
             Self::Dynamic => "dynamic",
             Self::Ambient => "ambient",
-            Self::Sky => "sky",
-            Self::Bounce => "bounce",
         }
     }
 
@@ -142,8 +124,6 @@ impl Term {
         match self {
             Self::Dynamic => "All terms",
             Self::Ambient => "Ambient term",
-            Self::Sky => "Sky term",
-            Self::Bounce => "Bounce term",
         }
     }
 
@@ -153,12 +133,10 @@ impl Term {
 
     /// The view dials the term sets: a value, or `None` for the game's
     /// default (every term).
-    pub fn sets(self) -> [(&'static str, Option<f64>); 2] {
+    pub fn sets(self) -> [(&'static str, Option<f64>); 1] {
         match self {
-            Self::Dynamic => [(LIGHTMAP_VIEW, None), (GI_VIEW, None)],
-            Self::Ambient => [(LIGHTMAP_VIEW, Some(5.0)), (GI_VIEW, None)],
-            Self::Sky => [(LIGHTMAP_VIEW, None), (GI_VIEW, Some(1.0))],
-            Self::Bounce => [(LIGHTMAP_VIEW, None), (GI_VIEW, Some(2.0))],
+            Self::Dynamic => [(LIGHTMAP_VIEW, None)],
+            Self::Ambient => [(LIGHTMAP_VIEW, Some(5.0))],
         }
     }
 }
@@ -169,20 +147,18 @@ fn value_of(row: &Value) -> Option<f64> {
 }
 
 /// The term the view dials show now, `None` when they show something no
-/// term is (another `lightmap.view` or `gi.view` term).
+/// term is (another `lightmap.view` term).
 pub fn term_now(params: &[Value]) -> Option<Term> {
-    let view = |n: &str| listed(params, n).and_then(value_of).map_or(0, |v| v.round() as i64);
-    match (view(LIGHTMAP_VIEW), view(GI_VIEW)) {
-        (0, 0) => Some(Term::Dynamic),
-        (5, 0) => Some(Term::Ambient),
-        (0, 1) => Some(Term::Sky),
-        (0, 2) => Some(Term::Bounce),
+    let view = listed(params, LIGHTMAP_VIEW).and_then(value_of).map_or(0, |v| v.round() as i64);
+    match view {
+        0 => Some(Term::Dynamic),
+        5 => Some(Term::Ambient),
         _ => None,
     }
 }
 
 /// The sets a term asks of the game's list `params`: each view dial the game
-/// lists. Refused when the game lists neither, or not the one the term
+/// lists. Refused when the game lists none, or not the one the term
 /// turns on.
 pub fn plan_term(term: Term, params: &[Value]) -> Result<Vec<(String, Option<f64>)>, String> {
     let mut out = Vec::new();
@@ -194,7 +170,7 @@ pub fn plan_term(term: Term, params: &[Value]) -> Result<Vec<(String, Option<f64
         }
     }
     if out.is_empty() {
-        return Err(format!("there is neither a {LIGHTMAP_VIEW} nor a {GI_VIEW} dial"));
+        return Err(format!("there is no {LIGHTMAP_VIEW} dial"));
     }
     Ok(out)
 }
@@ -578,15 +554,14 @@ mod tests {
     /// others between them.
     fn list() -> Vec<Value> {
         vec![
-            row("gi.floor", 0.03, false),
+            row("sky.cloud", 0.03, false),
             row("lightmap.scale", 1.0, false),
-            row("vol.g", 0.4, false),
-            row("gi.sky", 1.0, false),
+            row("atmo.rayleigh", 0.4, false),
+            row("sky.authored", 1.0, false),
             row("clouds.coverage", 0.5, false),
             row("atmo.mie", 1.0, false),
             row("sun.yaw", f64::NAN, false),
             row("sun.pitch", f64::NAN, false),
-            row("gi.view", 0.0, false),
             row("lightmap.view", 0.0, false),
         ]
     }
@@ -596,40 +571,33 @@ mod tests {
         let names: Vec<String> = quick(&list()).iter().map(|q| q.name().to_owned()).collect();
         assert_eq!(
             names,
-            ["gi.sky", "gi.floor", "vol.g", "clouds.coverage", "atmo.mie", "sun.yaw", "sun.pitch", "sun.time"]
+            ["clouds.coverage", "sky.authored", "sky.cloud", "atmo.rayleigh", "atmo.mie", "sun.yaw", "sun.pitch", "sun.time"]
         );
         // A dial the game does not list is not drawn; no sun params, no sun.
-        let few = vec![row("gi.lamps", 1.0, false), row("vol.density", 0.1, false), row("sun.yaw", 0.0, false)];
-        assert_eq!(quick(&few), [Quick::Param("gi.lamps".into()), Quick::Param("vol.density".into()), Quick::Sun(SunDial::Yaw)]);
+        let few = vec![row("clouds.opacity", 1.0, false), row("atmo.mie", 0.1, false), row("sun.yaw", 0.0, false)];
+        assert_eq!(quick(&few), [Quick::Param("clouds.opacity".into()), Quick::Param("atmo.mie".into()), Quick::Sun(SunDial::Yaw)]);
         assert!(quick(&[]).is_empty());
     }
 
     #[test]
-    fn each_term_sets_its_view_dial_and_resets_the_other() {
+    fn each_term_sets_the_view_dial() {
         let l = list();
-        assert_eq!(plan_term(Term::Ambient, &l).unwrap(), [s("lightmap.view", Some(5.0)), s("gi.view", None)]);
-        assert_eq!(plan_term(Term::Sky, &l).unwrap(), [s("lightmap.view", None), s("gi.view", Some(1.0))]);
-        assert_eq!(plan_term(Term::Bounce, &l).unwrap(), [s("lightmap.view", None), s("gi.view", Some(2.0))]);
-        assert_eq!(plan_term(Term::Dynamic, &l).unwrap(), [s("lightmap.view", None), s("gi.view", None)]);
-        // Without gi.view the live terms cannot show; Ambient still can.
-        let no_gi: Vec<Value> = l.iter().filter(|r| r["name"] != "gi.view").cloned().collect();
-        assert!(plan_term(Term::Sky, &no_gi).unwrap_err().contains("gi.view"));
-        assert_eq!(plan_term(Term::Ambient, &no_gi).unwrap(), [s("lightmap.view", Some(5.0))]);
+        assert_eq!(plan_term(Term::Ambient, &l).unwrap(), [s("lightmap.view", Some(5.0))]);
+        assert_eq!(plan_term(Term::Dynamic, &l).unwrap(), [s("lightmap.view", None)]);
         assert!(plan_term(Term::Dynamic, &[]).is_err());
-        assert_eq!(Term::parse("Bounce"), Some(Term::Bounce));
+        assert_eq!(Term::parse("Ambient"), Some(Term::Ambient));
+        assert_eq!(Term::parse("bounce"), None, "the bounce term is gone");
         assert_eq!(Term::parse("lit"), None);
     }
 
     #[test]
-    fn the_term_now_is_read_from_the_view_dials() {
+    fn the_term_now_is_read_from_the_view_dial() {
         let mut l = list();
         assert_eq!(term_now(&l), Some(Term::Dynamic));
-        l[8] = row("gi.view", 2.0, true);
-        assert_eq!(term_now(&l), Some(Term::Bounce));
-        l[9] = row("lightmap.view", 5.0, true);
-        assert_eq!(term_now(&l), None, "two terms at once is no one view");
-        l[8] = row("gi.view", 0.0, false);
+        l[8] = row("lightmap.view", 5.0, true);
         assert_eq!(term_now(&l), Some(Term::Ambient));
+        l[8] = row("lightmap.view", 2.0, true);
+        assert_eq!(term_now(&l), None, "another view is no term");
     }
 
     /// A set is the dials set when saved; applied, it sets those, resets
@@ -640,31 +608,31 @@ mod tests {
     fn a_set_saves_and_applies_by_name() {
         let mut e = Engine::default();
         let mut l = list();
-        l[3] = row("gi.sky", 1.6, true);
-        l[2] = row("vol.g", 0.7, true);
+        l[3] = row("sky.authored", 0.6, true);
+        l[2] = row("atmo.rayleigh", 0.7, true);
         e.params = Some(params_of(&json!({"params": l})));
         e.lighting = Some(Lighting::Dynamic);
         let warm = capture(" warm ", &e);
         assert_eq!(warm.name, "warm");
-        assert_eq!(warm.values, BTreeMap::from([("gi.sky".to_owned(), 1.6), ("vol.g".to_owned(), 0.7)]));
+        assert_eq!(warm.values, BTreeMap::from([("sky.authored".to_owned(), 0.6), ("atmo.rayleigh".to_owned(), 0.7)]));
         assert_eq!((warm.lighting, warm.sun), (Some(Lighting::Dynamic), None));
 
-        // The game now: gi.sky back at default, gi.floor set, vol.g renamed.
-        let now = vec![row("gi.sky", 1.0, false), row("gi.floor", 0.1, true), row("vol.phase", 0.4, false)];
+        // The game now: sky.authored back at default, sky.cloud set, atmo.rayleigh renamed.
+        let now = vec![row("sky.authored", 1.0, false), row("sky.cloud", 0.1, true), row("atmo.scale", 0.4, false)];
         let mut old = warm.clone();
         old.values.insert("gone.dial".into(), 3.0);
         let a = plan_apply(&old, &now);
-        assert_eq!(a.params, [s("gi.sky", Some(1.6)), s("gi.floor", None)]);
-        assert_eq!(a.missing, ["gone.dial", "vol.g"]);
+        assert_eq!(a.params, [s("sky.authored", Some(0.6)), s("sky.cloud", None)]);
+        assert_eq!(a.missing, ["atmo.rayleigh", "gone.dial"]);
         // A dial already at the set's value is not sent again.
-        let same = vec![row("gi.sky", 1.6, true)];
+        let same = vec![row("sky.authored", 0.6, true)];
         assert!(plan_apply(&warm, &same).params.is_empty());
 
         e.params = Some(now);
         e.lighting = Some(Lighting::Retail);
         e.asks.clear();
         apply_to(&mut e, &a);
-        assert_eq!(hot_render::global().param("gi.sky"), Some(1.6));
+        assert_eq!(hot_render::global().param("sky.authored"), Some(0.6));
         assert_eq!(e.asks, [Ask::Lighting(Lighting::Dynamic)]);
     }
 
@@ -678,7 +646,7 @@ mod tests {
             DialSet {
                 name: "warm".into(),
                 lighting: Some(Lighting::Dynamic),
-                values: BTreeMap::from([("gi.sky".to_owned(), 1.6), ("clouds.coverage".to_owned(), 0.35)]),
+                values: BTreeMap::from([("sky.authored".to_owned(), 0.6), ("clouds.coverage".to_owned(), 0.35)]),
                 sun: Some(SunPose { yaw: 40.0, pitch: 25.0, scale: 1.2 }),
             },
             DialSet { name: "flat".into(), lighting: None, values: BTreeMap::new(), sun: None },

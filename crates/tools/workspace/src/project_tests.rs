@@ -1149,6 +1149,7 @@ fn a_take_brings_a_campaign_only_tag_and_what_it_reaches_into_a_multiplayer_map(
                 },
             ),
         ]),
+        ..World::default()
     };
     let patch = Patch::take(
         "p-0001",
@@ -1186,4 +1187,90 @@ fn a_take_brings_a_campaign_only_tag_and_what_it_reaches_into_a_multiplayer_map(
     let f = load(&d.roots, "p").unwrap();
     let e = open_stack(&d.roots, &f, false).err().unwrap().to_string();
     assert!(e.contains("the tree holds no such tag"), "{e}");
+}
+
+/// A tag a converted Halo 3 level reads at a variant (its main file is a
+/// stale copy naming nothing), taken into `p`: the build reads the level's
+/// copy and adds what that copy names; the stack names the donor with its
+/// store revision, and a new revision moves the build key.
+#[test]
+fn a_take_from_a_converted_level_builds_the_level_copy() {
+    use crate::edit::SetLine;
+    use crate::patches::{self, MapInfo, Patch, World};
+    use content::package::{MapScope, Maps};
+
+    let d = dirs("take-converted", false);
+    let only = TagKey::new(FourCC(*b"scen"), "halo3\\camp\\only");
+    let dep = TagKey::new(FourCC(*b"scen"), "halo3\\camp\\dep");
+    let mut repo = TagRepo::open(&d.roots.tree).unwrap();
+    repo.put(&plain(only.clone(), &[])).unwrap();
+    repo.put(&plain(dep.clone(), &[])).unwrap();
+    let v1 = repo.path_of(&only, Some("v1"));
+    std::fs::write(&v1, tags::repo::format::encode(&plain(only.clone(), &[dep.clone(), jpt_key(A)]))).unwrap();
+    let store = d.roots.tree.join("halo3");
+    std::fs::create_dir_all(store.join("levels")).unwrap();
+    std::fs::write(
+        store.join("levels/camp.toml"),
+        "stem = \"camp\"\nkind = \"multiplayer\"\nsource = \"disc\"\nsandbox = \"halo2\"\n\
+         scenario = 'scnr:halo3\\camp\\camp'\n\n[variants]\n'scen:halo3\\camp\\only' = \"v1\"\n",
+    )
+    .unwrap();
+    std::fs::write(store.join("revision"), "r1\n").unwrap();
+
+    local_project(&d, "p", "kits = [\"adds\"]\n");
+    let f = load(&d.roots, "p").unwrap();
+    let before = build(&d.roots, &f, &tools(&[&Adds])).unwrap();
+
+    let world = World {
+        maps: BTreeMap::from([(
+            "p".to_owned(),
+            MapInfo {
+                class: MapScope::Multiplayer,
+                tags: [jpt_key(A), jpt_key(B)].into_iter().map(|k| (k, None)).collect(),
+            },
+        )]),
+        donors: BTreeMap::from([("halo3_camp".to_owned(), BTreeSet::from([only.clone()]))]),
+    };
+    let take = |from: &str| {
+        Patch::take("p-0001", "scen:halo3\\camp\\only", from, None, Maps::Names(vec!["p".into()])).unwrap()
+    };
+    let mut guard = |_: &TagKey, _: Option<&str>, _: &SetLine| -> Result<Option<String>, String> { Ok(None) };
+    // A level no donor names is skipped, named.
+    let (_, receipt) = patches::lower(&[take("halo3_nowhere")], &world, &mut guard).unwrap();
+    assert_eq!(receipt.maps["p"].skips[0].why, "no map halo3_nowhere");
+    let (lowered, receipt) = patches::lower(&[take("halo3_camp")], &world, &mut guard).unwrap();
+    assert_eq!(receipt.maps["p"].applies, vec!["p-0001".to_owned()]);
+    let source = "patches/p-0001.scen.yaml";
+
+    let dir = d.roots.data.join("packages/p");
+    let write = || {
+        package(
+            &dir,
+            "p",
+            Some(&spec_text("p", "kits = [\"adds\"]\n")),
+            &tag_item(source, "halo3\\camp\\only", "p"),
+            &[(source, std::str::from_utf8(&lowered.files[source]).unwrap())],
+        )
+    };
+    write();
+    let f = load(&d.roots, "p").unwrap();
+    let after = build(&d.roots, &f, &tools(&[&Adds])).unwrap();
+    // The variant names `dep`; the stale main file names nothing.
+    assert_eq!(after.receipt.closure, before.receipt.closure + 2, "{:?}", after.receipt);
+    let layers = &after.receipt.layers;
+    assert!(layers.iter().any(|l| l.kind == "donor" && l.name.contains("halo3_camp@r1")), "{layers:?}");
+    assert!(layers.iter().any(|l| l.kind == "taken" && l.name.contains("from halo3_camp@r1")), "{layers:?}");
+    map::Map::from_reader(std::io::Cursor::new(after.bytes.as_slice())).unwrap();
+
+    // The store converted again: a new build key.
+    std::fs::write(store.join("revision"), "r2\n").unwrap();
+    let f = load(&d.roots, "p").unwrap();
+    let again = build(&d.roots, &f, &tools(&[&Adds])).unwrap();
+    assert_ne!(again.receipt.key, after.receipt.key);
+
+    // The variant gone: the build refuses, named, and never reads the main file.
+    std::fs::remove_file(&v1).unwrap();
+    let f = load(&d.roots, "p").unwrap();
+    let e = open_stack(&d.roots, &f, false).err().unwrap().to_string();
+    assert!(e.contains("taking scen:halo3\\camp\\only from halo3_camp") && e.contains("in no layer"), "{e}");
 }

@@ -30,10 +30,11 @@ use assets::ResourceFiles;
 use map::{Map, TagId};
 use native_render::gpu::Image;
 use native_render::load;
-use native_render::model::{Model, NodeMatrix};
+use native_render::model::{Model, ModelDraw, NodeMatrix};
 use native_render::model_load::{self, VariantRegion};
 use tags::StringId;
-use tags::model::RenderModelGeometry;
+use tags::geometry::{PART_FLAG_TRIANGLE_LIST, Part};
+use tags::model::{RenderModelGeometry, Section};
 use tags::object::{Context, PermutationChoice};
 
 use super::{
@@ -192,6 +193,97 @@ pub struct ModelRegion {
     pub permutations: Vec<String>,
 }
 
+/// One section's unsaved geometry, laid over what the map holds so
+/// [`Pickable::piece`] draws an edit before it is saved. Per vertex:
+/// `positions`, `uvs`, `normals` and `skins` (section-local node bytes and
+/// weights summing to 255). Per triangle: `triangles`, `groups` (the source
+/// part it came from) and `materials`.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct SectionEdit {
+    pub section: usize,
+    pub positions: Vec<[f32; 3]>,
+    pub uvs: Vec<[f32; 2]>,
+    pub normals: Vec<[f32; 3]>,
+    pub skins: Vec<Option<([u8; 4], [u8; 4])>>,
+    pub triangles: Vec<[u32; 3]>,
+    pub groups: Vec<u16>,
+    pub materials: Vec<u16>,
+}
+
+/// `edit`'s index block and parts: one triangle list per source part and
+/// material. A part keeps its source part's kind and flags (so a
+/// transparent or undrawn part stays one); a new group takes the first
+/// drawn part's.
+fn edited_parts(source: &[Part], edit: &SectionEdit) -> Result<(Vec<u16>, Vec<Part>), String> {
+    let vertices = edit.positions.len();
+    if vertices > usize::from(u16::MAX) + 1 {
+        return Err(format!("{vertices} vertices, more than a section's 65,536"));
+    }
+    let mut runs: Vec<((u16, u16), Vec<u16>)> = Vec::new();
+    for (t, triangle) in edit.triangles.iter().enumerate() {
+        let key = (
+            edit.groups.get(t).copied().unwrap_or(0),
+            edit.materials.get(t).copied().unwrap_or(u16::MAX),
+        );
+        let at = runs.iter().position(|r| r.0 == key).unwrap_or_else(|| {
+            runs.push((key, Vec::new()));
+            runs.len() - 1
+        });
+        for &v in triangle {
+            if v as usize >= vertices {
+                return Err(format!("a triangle names vertex {v} of {vertices}"));
+            }
+            runs[at].1.push(v as u16);
+        }
+    }
+    let mut indices = Vec::new();
+    let mut parts = Vec::with_capacity(runs.len());
+    let long = || "more than 65,535 triangle indices".to_owned();
+    for ((group, material), run) in runs {
+        let template = source
+            .get(usize::from(group))
+            .or_else(|| source.iter().find(|p| p.is_drawn()))
+            .ok_or("the section has no drawn part")?;
+        parts.push(Part {
+            flags: template.flags | PART_FLAG_TRIANGLE_LIST,
+            material,
+            first_index: u16::try_from(indices.len()).map_err(|_| long())?,
+            index_count: u16::try_from(run.len()).map_err(|_| long())?,
+            first_subpart: 0,
+            subpart_count: 0,
+            ..template.clone()
+        });
+        indices.extend(run);
+    }
+    Ok((indices, parts))
+}
+
+/// `original` with `edit`'s vertices and triangles. A stream the section
+/// does not have stays absent.
+fn edited_section(original: &Section, edit: &SectionEdit) -> Result<Section, String> {
+    let (indices, parts) = edited_parts(&original.geometry.parts, edit)?;
+    let n = edit.positions.len();
+    let mut out = original.clone();
+    out.geometry.indices = indices;
+    out.geometry.parts = parts;
+    let had = &original.vertices;
+    let v = &mut out.vertices;
+    v.positions = edit.positions.clone();
+    v.texcoords = if had.texcoords.is_empty() { Vec::new() } else { edit.uvs.clone() };
+    v.normals = if had.normals.is_empty() { Vec::new() } else { edit.normals.clone() };
+    v.binormals.clear();
+    v.tangents.clear();
+    v.lightmap_texcoords.clear();
+    if !had.node_indices.is_empty() {
+        let skin = |i: usize| edit.skins.get(i).copied().flatten();
+        v.node_indices = (0..n).map(|i| skin(i).map_or([0; 4], |s| s.0)).collect();
+        v.node_weights = (0..n)
+            .map(|i| skin(i).map_or([1.0, 0.0, 0.0, 0.0], |s| s.1.map(|w| f32::from(w) / 255.0)))
+            .collect();
+    }
+    Ok(out)
+}
+
 /// A render model read once so its permutations can be swapped live
 /// (docs/apps/studio/model-tab.md): the geometry, and the base maps
 /// decoded so far by material.
@@ -199,6 +291,8 @@ pub struct Pickable {
     pub mode: TagId,
     geo: RenderModelGeometry,
     decoded: HashMap<u16, Option<Image>>,
+    /// The sections drawn in place of the map's ([`Self::set_edits`]).
+    edited: Vec<(usize, Section)>,
 }
 
 impl Pickable {
@@ -208,7 +302,33 @@ impl Pickable {
             mode,
             geo,
             decoded: HashMap::new(),
+            edited: Vec::new(),
         })
+    }
+
+    /// The render model's section count.
+    pub fn sections(&self) -> usize {
+        self.geo.sections.len()
+    }
+
+    /// Draw `edits` in place of the map's sections from the next
+    /// [`Self::piece`] on; an empty list draws the map's again. A section
+    /// that cannot be drawn edited keeps the map's, and its reason is
+    /// returned. Decoded base maps are kept.
+    pub fn set_edits(&mut self, edits: &[SectionEdit]) -> Vec<String> {
+        self.edited.clear();
+        let mut refused = Vec::new();
+        for edit in edits {
+            let made = match self.geo.sections.get(edit.section) {
+                Some(s) => edited_section(s, edit),
+                None => Err("the model has no such section".to_owned()),
+            };
+            match made {
+                Ok(s) => self.edited.push((edit.section, s)),
+                Err(why) => refused.push(format!("section {} shows the saved geometry: {why}", edit.section)),
+            }
+        }
+        refused
     }
 
     /// The render model's regions and their permutations.
@@ -269,7 +389,13 @@ impl Pickable {
                 })
             })
             .collect();
+        for (i, section) in &mut self.edited {
+            std::mem::swap(&mut self.geo.sections[*i], section);
+        }
         let built = model_load::variant_model_any(&self.geo, &variant).map_err(|e| e.to_string());
+        for (i, section) in &mut self.edited {
+            std::mem::swap(&mut self.geo.sections[*i], section);
+        }
         for (i, k, lods) in kept {
             self.geo.regions[i].permutations[k].lod_sections = lods;
         }
@@ -926,44 +1052,131 @@ fn cross(a: [f32; 3], b: [f32; 3]) -> [f32; 3] {
 /// vertices a section's triangles cannot name them.
 pub const OBJECT_TOO_BIG: &str = "the model has more than 65,536 vertices, which one section cannot index";
 
+/// What of an object's model a preview on it draws with the shader
+/// ([`MaterialPreview::coverage`]).
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Coverage {
+    /// The render model's materials whose shader reference is the shader
+    /// (`mode` materials, the model's own bindings). Empty when none is:
+    /// then the shader is laid over every face, a test shape.
+    pub materials: Vec<u16>,
+    /// The triangles drawn with the shader.
+    pub painted: usize,
+    /// The triangles the model's default variant draws in all.
+    pub total: usize,
+}
+
+impl Coverage {
+    /// The shader stands on the model's own materials, not on all of it.
+    pub fn isolated(&self) -> bool {
+        !self.materials.is_empty()
+    }
+}
+
+/// The triangles (model vertex indices) of `draws` over `indices` whose
+/// material's shader (`shaders`, by model-local material) is `shader`,
+/// and the coverage. With no material of the shader, every triangle.
+fn shader_triangles<'a>(
+    indices: &[u32],
+    draws: impl Iterator<Item = &'a ModelDraw>,
+    shaders: &[TagId],
+    shader: TagId,
+) -> (Vec<[u32; 3]>, Coverage) {
+    let materials: Vec<u16> = shaders
+        .iter()
+        .enumerate()
+        .filter(|(_, s)| **s == shader)
+        .filter_map(|(i, _)| u16::try_from(i).ok())
+        .collect();
+    let mut triangles = Vec::new();
+    let mut total = 0;
+    for d in draws {
+        let start = d.first_index as usize;
+        let end = start + d.index_count as usize;
+        let tris = indices.get(start..end).unwrap_or(&[]).chunks_exact(3);
+        total += tris.len();
+        if materials.is_empty() || materials.contains(&d.material) {
+            triangles.extend(tris.map(|t| [t[0], t[1], t[2]]));
+        }
+    }
+    let coverage = Coverage {
+        materials,
+        painted: triangles.len(),
+        total,
+    };
+    (triangles, coverage)
+}
+
+/// `triangles` over only the vertices they name, in first-use order: the
+/// model vertices kept and the triangles renumbered over them. Past
+/// 65,536 kept vertices, [`OBJECT_TOO_BIG`].
+fn compact(triangles: &[[u32; 3]]) -> Result<(Vec<u32>, Vec<[u16; 3]>), String> {
+    let mut kept = Vec::new();
+    let mut at: HashMap<u32, u16> = HashMap::new();
+    let mut out = Vec::with_capacity(triangles.len());
+    for t in triangles {
+        let mut n = [0u16; 3];
+        for (k, v) in t.iter().enumerate() {
+            n[k] = match at.get(v) {
+                Some(&i) => i,
+                None => {
+                    let i = u16::try_from(kept.len()).map_err(|_| OBJECT_TOO_BIG.to_owned())?;
+                    kept.push(*v);
+                    at.insert(*v, i);
+                    i
+                }
+            };
+        }
+        out.push(n);
+    }
+    Ok((kept, out))
+}
+
 /// Object tag `object`'s model in its rest pose as one section of
-/// material 0: every draw of it, opaque and transparent, with its
-/// positions, base-map coordinates and normals.
+/// material 0, with its positions, base-map coordinates and normals: the
+/// draws (opaque and transparent) of its materials whose shader is
+/// `shader`, or every draw when no material of it is (a test shape), and
+/// what it covers. Only the vertices drawn are kept, so the camera frames
+/// the surfaces the shader is on.
 fn object_section<R: Read + Seek>(
     map: &mut Map<R>,
     files: &mut ResourceFiles,
     object: TagId,
-) -> Result<SectionInput, String> {
+    shader: TagId,
+) -> Result<(SectionInput, Coverage), String> {
     let ctx = Context::read(map).map_err(|e| e.to_string())?;
     let (definition, _) = crate::object_collision::resolve(&ctx, object)?;
     let loaded = model_load::load_object_model(map, &ctx, &mut Files(files), definition)
         .map_err(|e| e.to_string())?;
     let m = loaded.model;
-    if m.vertices.len() > usize::from(u16::MAX) + 1 {
-        return Err(OBJECT_TOO_BIG.to_owned());
-    }
-    let mut triangles = Vec::new();
-    for d in m.draws.iter().chain(&m.transparents) {
-        let start = d.first_index as usize;
-        let end = start + d.index_count as usize;
-        for t in m.indices.get(start..end).unwrap_or(&[]).chunks_exact(3) {
-            triangles.push([t[0] as u16, t[1] as u16, t[2] as u16]);
-        }
-    }
-    if triangles.is_empty() {
+    let (triangles, coverage) =
+        shader_triangles(&m.indices, m.draws.iter().chain(&m.transparents), &loaded.shaders, shader);
+    if coverage.total == 0 {
         return Err("the model has no triangles".to_owned());
     }
-    Ok(SectionInput {
-        positions: m.vertices.iter().map(|v| v.position).collect(),
-        uvs: m.vertices.iter().map(|v| v.uv).collect(),
-        normals: m.vertices.iter().map(|v| v.normal).collect(),
-        parts: vec![PartInput {
-            material: 0,
-            transparent: false,
-            triangles,
-        }],
-        ..Default::default()
-    })
+    if triangles.is_empty() {
+        let list: Vec<String> = coverage.materials.iter().map(u16::to_string).collect();
+        return Err(format!(
+            "the model's default variant draws none of its materials that are the shader ({})",
+            list.join(", ")
+        ));
+    }
+    let (kept, triangles) = compact(&triangles)?;
+    let vertex = |i: &u32| m.vertices.get(*i as usize).copied().unwrap_or_default();
+    Ok((
+        SectionInput {
+            positions: kept.iter().map(|i| vertex(i).position).collect(),
+            uvs: kept.iter().map(|i| vertex(i).uv).collect(),
+            normals: kept.iter().map(|i| vertex(i).normal).collect(),
+            parts: vec![PartInput {
+                material: 0,
+                transparent: false,
+                triangles,
+            }],
+            ..Default::default()
+        },
+        coverage,
+    ))
 }
 
 /// One material ready to draw alone: the shape as a one-section world
@@ -981,6 +1194,8 @@ pub struct MaterialPreview {
     pub lighting: Lighting,
     /// The base map's width and height in texels, when it decodes.
     pub base_texels: Option<[u32; 2]>,
+    /// On an object, the materials and triangles the shader is drawn on.
+    pub coverage: Option<Coverage>,
 }
 
 /// A named setup for a swatch that compares between cards
@@ -1060,6 +1275,7 @@ pub fn material_rigged_with_palette<R: Read + Seek>(
     if rig.is_some() && shape != Shape::Quad {
         return Err("the neutral rig draws the quad: shape quad".into());
     }
+    let mut coverage = None;
     let section = match shape {
         Shape::Sphere => sphere(),
         Shape::Quad => {
@@ -1074,7 +1290,11 @@ pub fn material_rigged_with_palette<R: Read + Seek>(
             }
             q
         }
-        Shape::Object(object) => object_section(map, files, object)?,
+        Shape::Object(object) => {
+            let (s, c) = object_section(map, files, object, shader)?;
+            coverage = Some(c);
+            s
+        }
     };
     let mut b = WorldBuilder::new();
     b.add_section(Owner::Cluster(0), &section, &Placement::IDENTITY, None);
@@ -1117,6 +1337,7 @@ pub fn material_rigged_with_palette<R: Read + Seek>(
         camera,
         lighting,
         base_texels,
+        coverage,
     })
 }
 
@@ -1287,6 +1508,92 @@ impl MaterialSurface {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn part(kind: u16, material: u16) -> Part {
+        Part {
+            kind,
+            flags: 0,
+            material,
+            first_index: 0,
+            index_count: 3,
+            first_subpart: 0,
+            subpart_count: 1,
+            raw: Vec::new(),
+        }
+    }
+
+    /// On an object the shader covers only the draws of the model's
+    /// materials that are it; a model with none of it is covered whole.
+    #[test]
+    fn an_object_preview_draws_only_the_shaders_materials() {
+        let (tire, body) = (TagId(0xe000_0001), TagId(0xe000_0002));
+        let indices: Vec<u32> = (0..12).collect();
+        let draws = [
+            ModelDraw { material: 0, first_index: 0, index_count: 6 },
+            ModelDraw { material: 1, first_index: 6, index_count: 3 },
+            ModelDraw { material: 2, first_index: 9, index_count: 3 },
+        ];
+        let shaders = [body, tire, tire];
+        let (tris, c) = shader_triangles(&indices, draws.iter(), &shaders, tire);
+        assert_eq!(tris, [[6, 7, 8], [9, 10, 11]]);
+        assert_eq!(c, Coverage { materials: vec![1, 2], painted: 2, total: 4 });
+        assert!(c.isolated());
+
+        let other = TagId(0xe000_0009);
+        let (tris, c) = shader_triangles(&indices, draws.iter(), &shaders, other);
+        assert_eq!(tris.len(), 4, "no material is the shader: the whole model, a test shape");
+        assert!(!c.isolated());
+        assert_eq!((c.painted, c.total), (4, 4));
+
+        // A draw past the index buffer counts nothing.
+        let past = [ModelDraw { material: 1, first_index: 30, index_count: 3 }];
+        let (tris, c) = shader_triangles(&indices, past.iter(), &shaders, tire);
+        assert!(tris.is_empty());
+        assert_eq!(c.total, 0);
+    }
+
+    /// The kept triangles are renumbered over only the vertices they name,
+    /// so a big model's small surface still fits one section.
+    #[test]
+    fn isolated_triangles_keep_only_their_vertices() {
+        let (kept, tris) = compact(&[[70_000, 9, 70_001], [9, 70_001, 5]]).expect("fits");
+        assert_eq!(kept, [70_000, 9, 70_001, 5]);
+        assert_eq!(tris, [[0, 1, 2], [1, 2, 3]]);
+        let many: Vec<[u32; 3]> = (0..30_000u32).map(|i| [3 * i, 3 * i + 1, 3 * i + 2]).collect();
+        assert_eq!(compact(&many).expect_err("too many"), OBJECT_TOO_BIG);
+    }
+
+    /// An edit's triangles become one list per source part and material,
+    /// each with its source part's kind.
+    #[test]
+    fn edited_triangles_keep_their_parts_kind() {
+        let source = [part(0, 0), part(2, 1)];
+        let edit = SectionEdit {
+            positions: vec![[0.0; 3]; 4],
+            triangles: vec![[0, 1, 2], [1, 2, 3], [2, 3, 0], [3, 0, 1]],
+            groups: vec![1, 0, 1, 9],
+            materials: vec![1, 0, 7, 1],
+            ..SectionEdit::default()
+        };
+        let (indices, parts) = edited_parts(&source, &edit).expect("parts");
+        assert_eq!(indices, [0, 1, 2, 1, 2, 3, 2, 3, 0, 3, 0, 1]);
+        let seen: Vec<_> = parts.iter().map(|p| (p.kind, p.material, p.first_index, p.index_count)).collect();
+        // A new group (9) takes the first drawn part's kind.
+        assert_eq!(seen, [(2, 1, 0, 3), (0, 0, 3, 3), (2, 7, 6, 3), (2, 1, 9, 3)]);
+        assert!(parts.iter().all(|p| p.is_triangle_list() && p.subpart_count == 0));
+    }
+
+    #[test]
+    fn an_edit_a_section_cannot_hold_is_refused() {
+        let mut edit = SectionEdit {
+            positions: vec![[0.0; 3]; 3],
+            triangles: vec![[0, 1, 3]],
+            ..SectionEdit::default()
+        };
+        assert!(edited_parts(&[part(2, 0)], &edit).is_err());
+        edit.positions = vec![[0.0; 3]; 70_000];
+        assert!(edited_parts(&[part(2, 0)], &edit).expect_err("too big").contains("vertices"));
+    }
 
     /// The identity quaternion is the identity frame; a half turn about z
     /// turns forward to back and left to right.

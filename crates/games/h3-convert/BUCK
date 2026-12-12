@@ -56,7 +56,6 @@ workspace_library(
         "//crates/games/h3-render:h3-render",
         "//crates/games/h3-tags:h3-tags",
         "//crates/tools/collision-build:collision-build",
-        "//crates/tools/light-bake:light-bake",
         "//crates/tools/weapon-glyph:weapon-glyph",
     ],
 )
@@ -97,7 +96,6 @@ workspace_test(
         "//crates/platform/frame-types:frame-types",
         "//crates/platform/gfx:gfx",
         "//crates/tools/collision-build:collision-build",
-        "//crates/tools/light-bake:light-bake",
         "//crates/tools/weapon-glyph:weapon-glyph",
     ],
 )

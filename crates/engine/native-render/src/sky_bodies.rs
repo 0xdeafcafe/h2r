@@ -17,7 +17,7 @@
 //! | A body's sunlight past the others' shadows (the shader's CPU mirror) | [`seen`] |
 //! | Light in space: the soft terminator, the sun's exoatmospheric light, the planet's shine on the dark side, the model against the paint at the authored hour (the noon residual) | [`soft_lit`], [`sun_through`], [`light_at`], [`gain`], [`noon_residual`] |
 //! | The sun's disc behind them (the eclipse: light, shadows, shafts dim), only while a clock turns them | [`sun_share`], [`eclipse`], [`bodies_cut_sun`] |
-//! | The shader's rows (`volumes.wgsl`, `fs_sky_bodies`, `fs_sun_disc`) | [`rows`] |
+//! | The shader's rows (`sky_draw.wgsl`, `fs_sky_bodies`, `fs_sun_disc`) | [`rows`] |
 //!
 //! Drawn and counted only while the map's sky is the 3D sky
 //! ([`crate::day_cycle::sky_3d`]); the original sky is never touched.
@@ -151,7 +151,7 @@ impl Placed {
     /// [`Self::hit`] with the ring's width profile ([`ring_profile`]) given:
     /// the band is `half_width` times the profile's ratio at the hit's `phi`
     /// ([`ring_ratio`]), the same profile the visible band is cut by
-    /// (`volumes.wgsl`'s `ring_half`), so the shadow and the eclipse have the
+    /// (`sky_draw.wgsl`'s `ring_half`), so the shadow and the eclipse have the
     /// outline the eye sees. `None`: the constant band.
     pub fn hit_with(&self, o: [f32; 3], d: [f32; 3], profile: Option<&[f32]>) -> Option<f32> {
         let q = sub(o, self.centre);
@@ -959,7 +959,7 @@ pub fn ring_profile() -> Option<std::sync::Arc<Vec<f32>>> {
 }
 
 /// The profile's half-width ratio at `phi` (radians, `0..2 pi`), between
-/// bins as `volumes.wgsl`'s `ring_row` takes it. 1 for no bins.
+/// bins as `sky_draw.wgsl`'s `ring_row` takes it. 1 for no bins.
 pub fn ring_ratio(profile: &[f32], phi: f32) -> f32 {
     let n = profile.len() as i32;
     if n == 0 {
@@ -975,7 +975,7 @@ pub fn ring_ratio(profile: &[f32], phi: f32) -> f32 {
 /// part is *worn* (`wear` is the whole set, not the stage's own mask: the
 /// rows of a stage hide the bodies it does not draw, and the shadows it
 /// casts must not): 32 a ring with a band, 64 a ring worn with none
-/// (`volumes.wgsl`'s `ring_half`).
+/// (`sky_draw.wgsl`'s `ring_half`).
 pub fn mark_profiles(out: &mut [[f32; 4]; ROWS], bodies: &[Placed], wear: &[Option<crate::sky_paint::Wear>]) {
     for (i, b) in bodies.iter().take(MAX_BODIES).enumerate() {
         let Some(w) = wear.get(i).copied().flatten().filter(|w| b.ring && w.part.ring) else { continue };

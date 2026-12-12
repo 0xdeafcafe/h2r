@@ -303,13 +303,12 @@ pub fn kept_tier(tier: Tier) -> Tier {
 }
 
 /// Whether a bundle of the BSP's state, of tier `held` (`None`: none, or
-/// it does not read), with a live bounce beside it that is its own or not
-/// (`live`), stands for a bake at the recipe's `tier`: as
+/// it does not read) stands for a bake at the recipe's `tier`: as
 /// `h2 lighting lightmaps --resume` keeps one. A bake stopped part way
 /// leaves no bundle (bundles are written beside and renamed) or a
 /// progressive one's Preview, so its BSP is baked again.
-pub fn keeps(held: Option<&str>, live: bool, tier: Tier) -> bool {
-    held.is_some_and(|h| Tier::rank(h) >= Tier::rank(kept_tier(tier).name())) && live
+pub fn keeps(held: Option<&str>, tier: Tier) -> bool {
+    held.is_some_and(|h| Tier::rank(h) >= Tier::rank(kept_tier(tier).name()))
 }
 
 /// What the game is doing, as the rebuild paces itself by it.

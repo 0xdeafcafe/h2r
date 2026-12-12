@@ -62,6 +62,7 @@ pub enum Purpose {
     WaterReload,
     /// The Water tool's `water.state`: the looks the level's water has.
     WaterState,
+    WaterPick(u64, u64, Option<f32>),
     /// The Shader tab's `render.reload` for one program's override.
     ShaderOverride(u64),
     /// A Forge document edit's `forge.propose` (`play::forge`).
@@ -86,6 +87,8 @@ pub enum Purpose {
     Inspect,
     /// The Environment tool inspector's `sim.lights` and `render.pick` (`play::light_tools`).
     LightTools,
+    /// One call of a physics inspector cycle (`play::physics_lab`).
+    PhysicsLab(u64),
     /// The film player's `theater.*` calls (`play::film`); the method's
     /// short name.
     Film(&'static str),

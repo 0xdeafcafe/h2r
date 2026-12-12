@@ -197,20 +197,33 @@ fn draw_waveform(ui: &Ui, origin: [f32; 2], width: f32, peaks: &[[i16; 2]]) {
 
 /// A WAV source has a waveform and playback before its map permutations exist.
 pub(super) fn source(ui: &Ui, app: &mut App, doc: Doc) {
-    let Some(crate::app::assets::SourceView::Sound { clip, peaks }) =
-        app.source_asset(doc).map(|asset| &asset.view)
+    let Some(asset) = app.source_asset(doc) else { return; };
+    let crate::app::assets::SourceView::Sound { clip, peaks } = &asset.view
     else {
         return;
     };
+    let package = asset.package.clone();
+    let index = asset.id.rsplit(':').next().and_then(|s| s.parse::<usize>().ok());
     ui.text(format!("{} Hz · {} channels · {}", clip.rate, clip.channels, clock(clip.duration_ms())));
     let width = ui.content_region_avail()[0].max(1.0);
     let origin = ui.cursor_screen_pos();
     ui.dummy([width, WAVE_HEIGHT]);
     draw_waveform(ui, origin, width, peaks);
-    if ui.button("Play") {
-        let clip = clip.clone();
-        if let Err(e) = app.sound_play_clip(&clip) {
-            app.error(e.to_string());
+    ui.text_disabled("Source waveform · playback includes saved edits");
+    let play = ui.button("Play draft");
+    ui.same_line();
+    let looping = ui.button("Loop draft");
+    if play || looping {
+        let source = index.and_then(|index| {
+            let dir = crate::app::sound_import::package_dir(&app.data_root(), &package).ok()?;
+            let loaded = ::workspace::Loaded::from_dir(&dir).ok()?;
+            loaded.package.manifest.items.get(index)?.source.clone()
+        });
+        match source {
+            Some(source) => if let Err(e) = app.sound_play_draft(&package, &source, None, looping) {
+                app.error(e.to_string());
+            },
+            None => app.error("Cannot find this package sound's source".to_string()),
         }
     }
     ui.same_line();
@@ -474,6 +487,7 @@ fn body(ui: &Ui, app: &mut App, gpu: &mut Gpu<'_>, st: &mut SoundUi, id: TagId, 
         crate::ui::states::failed(ui, "The sound was not changed", p);
     }
     let Some(actor) = actor else {
+        ui.text_disabled("No actor: pick one to see the mouth move.");
         return;
     };
     // An unvoiced permutation's face keeps its mouth closed.
@@ -510,8 +524,8 @@ fn mouth(
 ) -> Option<Vec<u8>> {
     // The mouth track, under the waveform on the same time axis: one
     // filled column per 30 Hz tick, the playhead over it, a drag redraws it.
-    // A permutation with no curve leaves it out; it shows even
-    // when the audio cannot be decoded here.
+    // A permutation with no curve says so in its place; the track shows
+    // even when the audio cannot be decoded here.
     let mouth = match st.mouth.as_ref().map(|m| &m.1) {
         Some(Ok(m)) => m.clone(),
         Some(Err(e)) => {
@@ -520,6 +534,9 @@ fn mouth(
         }
         None => return None,
     };
+    if mouth.is_none() {
+        ui.text_colored(theme::WARN, format!("{} No mouth track on this take", icon::ALERT));
+    }
     if let Some(curve) = mouth {
         let ticks = curve.len();
         let curve_ms = ticks as u64 * 1000 / u64::from(MOUTH_HZ);

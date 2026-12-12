@@ -282,6 +282,7 @@ fn keys(list: Vec<&Script>) -> String {
 #[derive(Debug, Default)]
 pub struct Modes {
     by_document: HashMap<String, Mode>,
+    pub(super) setups: HashMap<String, super::setup::Setup>,
     /// The last mode chosen for any document.
     last: Option<Mode>,
 }

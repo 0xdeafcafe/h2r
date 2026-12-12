@@ -20,6 +20,8 @@
 //! has the keyboard, so the window hands the edit to the widget's
 //! callback rather than writing `text` under it.
 
+pub mod outline;
+
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant, SystemTime};
@@ -40,6 +42,8 @@ pub const COMPLETIONS: usize = 50;
 
 /// A tab in a snippet becomes this.
 pub const INDENT: &str = "    ";
+/// The most jumps **Back** keeps.
+const JUMPS: usize = 32;
 
 /// A change of the whole text, for the widget to take: the new text, the
 /// cursor's byte, and a selection (a snippet's first placeholder) when
@@ -117,6 +121,8 @@ pub struct Analysis {
     pub tokens: Vec<Token>,
     pub diagnostics: Vec<Diagnostic>,
     pub check: Option<Check>,
+    /// The names the script declares, for the symbol list and the path.
+    pub outline: Vec<outline::Item>,
 }
 
 /// Where the last reload into the game stands.
@@ -205,6 +211,10 @@ pub struct RulesEditor {
     pub tags: Option<(u64, Arc<ide::TagCatalog>)>,
     /// The pane under the text: Problems, Check or Settings.
     pub pane: Pane,
+    /// Scroll to the cursor's line when the text is next drawn (a jump).
+    pub reveal: bool,
+    /// Where the cursor was before each jump.
+    jumps: Vec<usize>,
 }
 
 /// The pane under the script's text.
@@ -247,6 +257,8 @@ impl Default for RulesEditor {
             pending: None,
             tags: None,
             pane: Pane::Problems,
+            reveal: false,
+            jumps: Vec::new(),
         }
     }
 }
@@ -391,6 +403,7 @@ impl RulesEditor {
         self.show = true;
         self.opened = true;
         self.conflict = None;
+        self.jumps.clear();
         if self.watch.as_ref().is_some_and(|w| self.path.as_ref() != Some(&w.path)) {
             self.watch = None;
         }
@@ -511,6 +524,7 @@ impl RulesEditor {
                 tokens: ide::semantic_tokens(&self.text),
                 diagnostics: ide::diagnostics(&self.text),
                 check: Some(workbench::check(&self.text)),
+                outline: outline::items(&self.text),
             };
             self.analysed = Some(self.text.clone());
             self.hover = None;
@@ -732,10 +746,48 @@ impl RulesEditor {
     /// there is none.
     pub fn go_to_definition(&mut self, byte: usize) -> Result<(), String> {
         let at = definition_at(&self.text, byte).ok_or("No declaration found for that.")?;
+        self.jump(at);
+        Ok(())
+    }
+
+    /// Puts the cursor at byte `at` and brings its line into view; **Back**
+    /// returns to where it was.
+    pub fn jump(&mut self, at: usize) {
+        let mut at = at.min(self.text.len());
+        while !self.text.is_char_boundary(at) {
+            at -= 1;
+        }
+        if at != self.cursor {
+            self.jumps.push(self.cursor);
+            if self.jumps.len() > JUMPS {
+                self.jumps.remove(0);
+            }
+        }
+        self.go(at);
+    }
+
+    pub fn can_jump_back(&self) -> bool {
+        !self.jumps.is_empty()
+    }
+
+    /// Returns to where the last jump left, if there was one.
+    pub fn jump_back(&mut self) -> bool {
+        let Some(mut at) = self.jumps.pop() else {
+            return false;
+        };
+        at = at.min(self.text.len());
+        while !self.text.is_char_boundary(at) {
+            at -= 1;
+        }
+        self.go(at);
+        true
+    }
+
+    fn go(&mut self, at: usize) {
         self.want_cursor = Some(at);
         self.cursor = at;
         self.menu = None;
-        Ok(())
+        self.reveal = true;
     }
 
     /// The uses of the name at the cursor (`rules::ide::references`),

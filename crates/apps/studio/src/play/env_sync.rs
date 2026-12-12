@@ -159,7 +159,12 @@ impl Play {
             (false, true, Some(layer)) => Cloud::Layer(layer),
             _ => Cloud::Untouched,
         };
-        let want = params(e.draft.sky, &e.draft.bodies, cloud);
+        let mut want = params(e.draft.sky, &e.draft.bodies, cloud);
+        // Include an explicit default once after resetting an override.
+        let held = app.pairing.env.sent.as_ref().is_some_and(|(id, p)| *id == self.pairing_id && p.get("exposure").is_some());
+        if held || e.draft.exposure != Default::default() || e.saved.as_ref().is_some_and(|s| s.exposure != Default::default()) {
+            want["exposure"] = e.draft.exposure.json();
+        }
         let clouds_on = !e.cloud_removed && sky_clouds::get().is_some();
         let sky = e.draft.sky;
         let pairing = self.pairing_id;
