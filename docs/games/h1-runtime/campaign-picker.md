@@ -163,13 +163,13 @@ Seven 1.0 callers of `0x19c270` and `0x19c440` pass campaign 1 or a stale one; b
 
 ### The picker (`campaign_menu::PickerRows`, screen `campaigns`)
 
-Both `campaign-home` and `campaigns` use the level-select frame. The first
-shows Resume rows only for the first local profile's available saves. A
-highlighted save distinguishes a checkpoint from a mission restart, shows
-its difficulty and skulls, and shows the saved preset and its settings
-when recorded. New Campaign shows progress and leaves the choice of
-sandbox to Mission Setup.
+Both `campaign-home` and `campaigns` use the level-select frame. Home
+lists Resume rows for the first local profile's saves. Highlighting one
+shows the mission, checkpoint or restart, difficulty and active skulls.
+The saved sandbox appears as one game name for a uniform run or all six
+choices for a mixed run.
 
+New Campaign shows progress and leaves sandbox choices to Mission Setup.
 New Campaign and Co-op open a vertical list of installed campaigns. Campaigns
 whose `order` is below 20 precede Halo 2. The rest follow it.
 

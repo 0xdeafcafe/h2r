@@ -31,7 +31,7 @@ The caller supplies the converted BSPs in zone order and resolves direct loose t
 |---|---|
 | `+0x100` starts | Position, yaw, remapped BSP section and campaign player type for each original slot. The multiplayer type and spawn fields stay empty. |
 | `+0xf8` profiles | Source order and names, starting damage, direct `weap` references, loaded and total rounds and grenade counts. Solo and cooperative profiles remain distinct. |
-| `+0x1d8` scripting data | A point set for the four authored poses retains pitch alongside yaw. The player start record holds only yaw. |
+| `+0x1d8` scripting data | The Xbox record occupies `0x80` bytes. Its point set retains pitch and yaw for all four poses. Player starts hold only yaw. |
 | `+0x1c0` globals and `+0x238` syntax | The separate `g_player_start_pitch` short with its literal initializer. The insertion script still needs to apply it after teleport. |
 | `+0x108` volumes, `+0x230` kill triggers and `+0x1e0` flags | Original indices, names, coordinate frames and flag angles. |
 | `+0x48` object names and placement blocks | Names retain script indices. Selected placements link back to their names and use direct palettes. Unselected names have no placement. |
