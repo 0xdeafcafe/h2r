@@ -83,7 +83,7 @@ pub fn pages() -> Vec<Section> {
         Section {
             id: "game/lightmaps".into(),
             title: "Lightmaps".into(),
-            about: "each loaded BSP's lightmaps; rebake bakes beside the game and swaps them in".into(),
+            about: "each BSP's lightmaps; rebake bakes beside the game and swaps in".into(),
             calls: vec![Call::bare(LIGHTING_STATE)],
             rows: lightmap_rows,
         },

@@ -2895,7 +2895,7 @@ const ARM_RETAIL: usize = 0;
 const ARM_DYNAMIC: usize = 1;
 const ARM_EVOLVED: usize = 2;
 
-/// Whether Evolved's and Dynamic's arm reads `ambient` with four bilinear
+/// Whether Dynamic's arm reads `ambient` with four bilinear
 /// taps (a B-spline, `xps_bicubic`). Off where the stereo draw runs
 /// ([`crate::stereo::active`], read each frame by
 /// [`ProgramSet::bundle_look_writes`]): the taps cost a draw twice in two
@@ -2938,7 +2938,7 @@ struct BundleBatches {
     /// layout as the baked ones do.
     remaps: HashMap<u16, wgpu::TextureView>,
     /// The live `ambient` each page with live bounce gathers draws under
-    /// Evolved and Dynamic in place of its baked one ([`crate::live_bounce`]).
+    /// Dynamic in place of its baked one ([`crate::live_bounce`]).
     live_ambient: HashMap<u16, wgpu::TextureView>,
     /// The smooth shading normals of each page whose live bounce gathers
     /// carry them ([`crate::live_bounce::live_normal`]): Dynamic's arm
@@ -2964,7 +2964,7 @@ struct BundleBatches {
     bicubic: std::sync::atomic::AtomicBool,
 }
 
-/// Whether Evolved's and Dynamic's arm reads `ambient` with four taps now:
+/// Whether Dynamic's arm reads `ambient` with four taps now:
 /// not while the stereo draw runs ([`BICUBIC_AMBIENT`]).
 fn bicubic_now() -> bool {
     BICUBIC_AMBIENT && !crate::stereo::active()
@@ -4600,7 +4600,7 @@ impl ProgramSet {
     /// `live`, the bundle's live sun's bounce (`.h2lb`,
     /// docs/engine/native-render/lighting/live-bounce.md, "The live sun's
     /// bounce"), gives each page it has gathers on a live `ambient` that both of the
-    /// bundle's groups bind (Evolved and Dynamic), which [`crate::live_bounce::LiveBounce`]
+    /// bundle's groups bind (Dynamic), which [`crate::live_bounce::LiveBounce`]
     /// writes. One the bundle cannot take (another state, no sun, no page
     /// drawn) is logged and the bundle draws without it.
     pub fn install_bundle(
@@ -4869,7 +4869,7 @@ impl ProgramSet {
             .collect()
     }
 
-    /// The Evolved and Dynamic blocks again when the stereo draw has
+    /// The Dynamic blocks again when the stereo draw has
     /// started or stopped since they were written, with the four-tap
     /// `ambient` off in it; empty otherwise (and with no bundle). A
     /// Dynamic block mid-fade is rewritten as its page's own for a frame.

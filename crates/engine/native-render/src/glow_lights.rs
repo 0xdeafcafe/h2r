@@ -1,6 +1,6 @@
 //! The renderer's side of the glow lights
 //! (docs/engine/native-render/lighting/glow-lights.md):
-//! under Lighting Evolved and Dynamic each glowing region of a visible
+//! under Lighting Dynamic each glowing region of a visible
 //! object casts a live sphere light of its glow's colour. The
 //! frame step makes them (`render_bridge::native_lights::glow`); this
 //! module holds what the frame graph and the agent read: the Lighting
@@ -31,11 +31,10 @@ static SPOT: AtomicBool = AtomicBool::new(true);
 /// The light numbers glow lights drew under.
 static NUMBERS: Mutex<Option<HashSet<u32>>> = Mutex::new(None);
 
-/// Whether frames drawn under `lighting` draw glow lights: Evolved
-/// (`Lighting::Vibey`) and Dynamic. Retail, and the relight review values,
+/// Whether frames drawn under `lighting` draw glow lights: Dynamic. Retail, and the relight review values,
 /// stay retail: no light the game did not make.
 pub fn emits(lighting: Lighting) -> bool {
-    matches!(lighting, Lighting::Vibey | Lighting::Dynamic)
+    matches!(lighting, Lighting::Dynamic)
 }
 
 /// Whether a stage drawn under `lighting` is skipped: a glow light's
@@ -131,15 +130,14 @@ mod tests {
     use super::*;
 
     #[test]
-    fn evolved_and_dynamic_draw_glow_lights_and_retail_does_not() {
-        assert!(emits(Lighting::Vibey));
+    fn dynamic_draws_glow_lights_and_retail_does_not() {
         assert!(emits(Lighting::Dynamic));
         assert!(!emits(Lighting::Retail));
         assert!(!emits(Lighting::RelightOn) && !emits(Lighting::RelightOff));
         assert!(skips(true, Lighting::Retail), "a glow stage under Retail is skipped");
-        assert!(!skips(true, Lighting::Vibey));
+        assert!(!skips(true, Lighting::Dynamic));
         assert!(!skips(false, Lighting::Retail), "every other stage is untouched");
-        assert!(skips_replaced(true, Lighting::Vibey) && skips_replaced(true, Lighting::Dynamic));
+        assert!(skips_replaced(true, Lighting::Dynamic));
         assert!(!skips_replaced(true, Lighting::Retail), "retail keeps its own program");
         assert!(!skips_replaced(false, Lighting::Dynamic));
     }
@@ -161,7 +159,7 @@ mod tests {
         set_spot_enabled(f32::NAN);
         assert!(spot_enabled(), "NaN is not 0 or less: on");
         // Every light the renderer makes beyond the game's (glow, emitted,
-        // spot) is off under Retail and on under Evolved and Dynamic.
+        // spot) is off under Retail and on under Dynamic.
         set_enabled(1.0);
         set_emitted_enabled(1.0);
         set_spot_enabled(1.0);
@@ -169,7 +167,7 @@ mod tests {
             note_lighting(lighting);
             assert!(!active() && !emitted_active() && !spot_active(), "{lighting:?} makes none");
         }
-        for lighting in [Lighting::Vibey, Lighting::Dynamic] {
+        for lighting in [Lighting::Dynamic] {
             note_lighting(lighting);
             assert!(active() && emitted_active() && spot_active(), "{lighting:?} makes all");
         }

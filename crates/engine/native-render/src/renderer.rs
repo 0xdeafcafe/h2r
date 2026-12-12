@@ -308,7 +308,7 @@ impl Renderer {
                     crate::eye_flight::note_skipped();
                     self.eyes_immersive = false;
                     self.eye_skipped = true;
-                    let report = FrameReport { id: f.scene.id, options: self.options, stages: 0, draws: 0, render_passes: 0, submits: 0, vibey: None };
+                    let report = FrameReport { id: f.scene.id, options: self.options, stages: 0, draws: 0, render_passes: 0, submits: 0 };
                     return (report, cameras);
                 }
             },

@@ -1,5 +1,5 @@
 //! Emitted lights (docs/engine/native-render/lighting/emitted-lights.md):
-//! under Lighting Evolved and Dynamic a plasma projectile in flight casts a
+//! under Lighting Dynamic a plasma projectile in flight casts a
 //! live sphere light of its colour, and a shielded unit's shield flashes
 //! a short light when it is hit and when it pops. They are drawn as host
 //! lights beside the glow lights (layer 12 through the materials' own

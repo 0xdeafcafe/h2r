@@ -406,6 +406,21 @@ pub fn openness(word: u32) -> f32 {
     (word >> 24) as f32 / 255.0
 }
 
+/// The share of the open sky a point with none in view still takes (the
+/// underside of an overhang, a ledge's shade): the sky reaches it round the
+/// rock and by the rock's own bounce, which the gathers lose where a surfel's
+/// cell sits under the surface (dead surfels) and the sky senders are
+/// left out. Retail's shade there is lit rock. A **Guess**; `live_bounce.wgsl`
+/// carries the same number (`SKY_OCCLUDED`).
+pub const SKY_OCCLUDED: f32 = 0.25;
+
+/// A sky word's openness for the sky term: [`openness`] held at
+/// [`SKY_OCCLUDED`] or over. A cluster with no sky has a black `C`, so
+/// sealed rooms stay dark.
+pub fn sky_open(word: u32) -> f32 {
+    openness(word).max(SKY_OCCLUDED)
+}
+
 /// A sky word's bent direction.
 pub fn bent(word: u32) -> [f32; 3] {
     [0, 8, 16].map(|s| crate::lightmap_bundle::snorm8_unpack(((word >> s) & 0xff) as u8 as i8))
@@ -943,7 +958,7 @@ pub fn cone_mean(sh: &[[f32; 3]; 9], d: [f32; 3], c: f32) -> [f32; 3] {
 /// an open floor at the authored sun with no cloud; `[1; 3]` with no shape.
 pub fn sky_scale(shape: Option<&SkyShape>, word: u32) -> [f32; 3] {
     let Some(s) = shape else { return [1.0; 3] };
-    let o = openness(word);
+    let o = sky_open(word);
     let b = bent(word);
     let len = (b[0] * b[0] + b[1] * b[1] + b[2] * b[2]).sqrt();
     let d = if len > 1e-3 { b.map(|v| v / len) } else { [0.0, 0.0, 1.0] };
@@ -1316,7 +1331,7 @@ pub fn lighting(lb: &LiveBounce, to_sun: [f32; 3], scale: f32, visible: &[f32], 
     let shape = knobs.shape.as_ref();
     let tint = shape.map_or([1.0; 3], |s| s.sun);
     for (i, s) in lb.surfels.iter().enumerate() {
-        let o = openness(s.sky) * knobs.sky;
+        let o = sky_open(s.sky) * knobs.sky;
         let c = lb.cluster(s.cluster).sky;
         let scale = sky_scale(shape, s.sky);
         let mut d = direct[i];
@@ -1364,11 +1379,12 @@ impl Terms {
 pub fn terms(lb: &LiveBounce, g: u32, radiance: &[[f32; 3]], knobs: &Knobs) -> Terms {
     let gi = g as usize;
     let o = lb.texel_sky.get(gi).map_or(0.0, |&w| openness(w));
+    let so = lb.texel_sky.get(gi).map_or(0.0, |&w| sky_open(w));
     let cl = lb.cluster(lb.texel_cluster.get(gi).copied().unwrap_or(NO_CLUSTER));
     let mut t = Terms { key: cl.key, ..Terms::default() };
     let shape = knobs.shape.as_ref();
     let scale = sky_scale(shape, lb.texel_sky.get(gi).copied().unwrap_or(0));
-    (0..3).for_each(|c| t.sky[c] = knobs.sky * o * cl.sky[c] * scale[c]);
+    (0..3).for_each(|c| t.sky[c] = knobs.sky * so * cl.sky[c] * scale[c]);
     for &w in lb.gather(g) {
         let (r, s) = (radiance[surfel_of(w)], tap_weight(w));
         (0..3).for_each(|c| t.bounce[c] += s * r[c]);
@@ -1450,6 +1466,51 @@ pub fn converge(lb: &LiveBounce, to_sun: [f32; 3], visible: &[f32], knobs: &Knob
     }
     let e = (0..n).map(|i| std::array::from_fn(|c| l.direct[i][c] + indirect[i][c])).collect();
     (radiance, e)
+}
+
+/// Rounds of [`fit_hue`]: each corrects what the sky's share of a cluster's
+/// light can move, so the second and third take up the rest.
+pub const HUE_ROUNDS: u32 = 3;
+
+/// Gives each cluster's flat sky the hue its texels' fitted light has
+/// (dynamic-live-gi.md, "Staying bright"). The key is one number, so it
+/// can only match a cluster's luminance: the colour of its shade is the
+/// sky's `C` (a sky-blue or grey fit) plus the bounce, and with the bounce
+/// weak under an overhang that left Retail's warm rock grey. Per round:
+/// converge at the authored sun, take each cluster's log-mean ratio of
+/// `targets[g]` (the fitted light of gather `g`, `None` for none) to the
+/// live texel's, per channel, drop its luminance (the key's), and scale
+/// the cluster's `sky` by it, each round held in `HUE_RANGE`. A cluster
+/// with a black sky has no hue to move.
+pub fn fit_hue(lb: &mut LiveBounce, to_sun: [f32; 3], visible: &[f32], knobs: &Knobs, targets: &[Option<[f32; 3]>]) {
+    const HUE_RANGE: (f32, f32) = (0.5, 2.0);
+    let floor = METER_FLOOR * 0.1;
+    for _ in 0..HUE_ROUNDS {
+        let (radiance, _) = converge(lb, to_sun, visible, knobs, 8);
+        let mut sums = vec![([0.0f64; 3], 0u32); lb.clusters.len()];
+        for (g, want) in targets.iter().enumerate() {
+            let Some(want) = want else { continue };
+            let Some(&c) = lb.texel_cluster.get(g) else { continue };
+            let got = terms(lb, g as u32, &radiance, knobs).sum();
+            if (0..3).any(|k| want[k] <= floor || got[k] <= floor) {
+                continue;
+            }
+            if let Some(s) = sums.get_mut(c as usize) {
+                (0..3).for_each(|k| s.0[k] += f64::from(want[k].ln() - got[k].ln()));
+                s.1 += 1;
+            }
+        }
+        for (cl, (sum, count)) in lb.clusters.iter_mut().zip(sums) {
+            if count == 0 || cl.sky.iter().all(|&v| v <= 0.0) {
+                continue;
+            }
+            let h: [f32; 3] = std::array::from_fn(|k| (sum[k] / f64::from(count)).exp() as f32);
+            let l = luminance(h).max(1e-6);
+            for k in 0..3 {
+                cl.sky[k] *= (h[k] / l).clamp(HUE_RANGE.0, HUE_RANGE.1);
+            }
+        }
+    }
 }
 
 /// The CPU reference of the passes: the same [`Schedule`], the same sums.

@@ -1,6 +1,6 @@
-//! Vibey lighting's own choice of lights (docs/engine/native-render/lighting/vibey-lighting.md,
-//! "Lights: which, and how many"). Retail mode draws the lights the guest
-//! drew, in its order. Vibey mode chooses from every candidate the scene
+//! The renderer's own choice of lights (docs/engine/native-render/lighting/vibey-lighting.md,
+//! "Lights: which, and how many"), read by the light volumes and the live
+//! bounce's attached lights. It chooses from every candidate the scene
 //! holds for a view (`FrameScene::lights`), before retail's ranking and
 //! trim:
 //!
@@ -17,14 +17,6 @@
 //! - **Host lights** (`Light::host`, docs/extensions/forge/forge-monitor-appearance.md,
 //!   ML5) come after every game light, by seat: the first a view's cap
 //!   leaves unlit.
-//! - **The first-person pass** draws the first [`FIRST_PERSON_CAP`] of a
-//!   view's lit lights again over its first-person parts, as retail's
-//!   recorded-light pass does.
-//! - **Beyond the guest's** ([`ViewChoice::beyond_guest`]): the lit game
-//!   lights the guest did not draw. The light passes' owner draws them
-//!   (`render_bridge::native_lights::chosen`) as scene stages only a Vibey
-//!   frame records; the guest's own lights and the host lights draw in
-//!   every mode.
 //!
 //! A view's own light is a first-person light (definition bit 5), which
 //! the view test admits only for the view's local first-person owner. The
@@ -37,10 +29,6 @@ use frame_scene::{FrameScene, Light, RenderCamera, ViewKey, ViewKind};
 
 /// Lights lit in a frame, shared by the views of split screen.
 pub const LIT_CAP: usize = 16;
-
-/// Lights retail records for its first-person pass (`0x004c6b00`, stride
-/// `0x408`, count `[0x00509440]`).
-pub const FIRST_PERSON_CAP: usize = 8;
 
 /// Definition flag bit 5: the first-person light. The view test
 /// `0x00031520` requires the local first-person owner for it.
@@ -115,14 +103,8 @@ pub struct ViewChoice {
     pub view: u32,
     /// Into `FrameScene::lights`, in draw order.
     pub lit: Vec<u32>,
-    /// The first of [`Self::lit`], drawn again over the first-person
-    /// parts.
-    pub first_person: Vec<u32>,
     /// Candidates the view's share left unlit.
     pub over_cap: u32,
-    /// The lit game lights the guest did not draw, in draw order: Vibey's
-    /// own light passes.
-    pub beyond_guest: Vec<u32>,
 }
 
 /// The frame's choice, a view at a time in the scene's order.
@@ -143,16 +125,6 @@ impl LightChoice {
     /// Candidates left unlit by the cap.
     pub fn over_cap(&self) -> u32 {
         self.counted().map(|v| v.over_cap).sum()
-    }
-
-    /// Lit game lights the guest did not draw.
-    pub fn beyond_guest(&self) -> u32 {
-        self.counted().map(|v| v.beyond_guest.len() as u32).sum()
-    }
-
-    /// Lights in the views' first-person sets.
-    pub fn first_person(&self) -> u32 {
-        self.counted().map(|v| v.first_person.len() as u32).sum()
     }
 
     fn counted(&self) -> impl Iterator<Item = &ViewChoice> {
@@ -230,24 +202,14 @@ pub fn choose_view(lights: &[Light], first: u32, cap: usize, eyes: Option<&[Rend
             .then(a.handle.cmp(&b.handle))
     });
     let lit: Vec<u32> = ranked.iter().take(cap).map(|r| r.index).collect();
-    let beyond_guest = lit
-        .iter()
-        .copied()
-        .filter(|&i| {
-            let l = &lights[(i - first) as usize];
-            !l.guest_selected && l.host.is_none()
-        })
-        .collect();
     ViewChoice {
         view: 0,
-        first_person: lit.iter().copied().take(FIRST_PERSON_CAP).collect(),
         over_cap: ranked.len().saturating_sub(lit.len()) as u32,
         lit,
-        beyond_guest,
     }
 }
 
-/// The lights Vibey lights in `scene`.
+/// The lights lit in `scene`.
 pub fn choose(scene: &FrameScene) -> LightChoice {
     // Split screen shares the cap between game views: a view's first-person
     // draw is no seat of its own.
@@ -356,7 +318,6 @@ mod tests {
         assert_eq!(got.views.len(), 1);
         assert_eq!(handles(&s, &got.views[0].lit), want);
         assert_eq!((got.lit(), got.over_cap()), (16, 4));
-        assert_eq!(handles(&s, &got.views[0].first_person), want[..8]);
         assert_eq!(choose(&s), got, "the same scene, the same choice");
         // Every rotation and the reversal of the candidates' order.
         for turn in 0..20 {
@@ -419,7 +380,6 @@ mod tests {
         assert_eq!(lit.len(), LIT_CAP);
         assert_eq!(lit[0], 7 << 16 | 40);
         assert_eq!(lit[1], 1 << 16 | 19, "then the highest score");
-        assert_eq!(handles(&s, &got.views[0].first_person)[0], 7 << 16 | 40);
         assert_eq!(got.over_cap(), 5);
     }
 
@@ -494,40 +454,6 @@ mod tests {
         assert_eq!(share_of(&[view(0)], view(0)), 16);
     }
 
-    /// Of twenty candidates with the guest's five drawn, the sixteen lit
-    /// hold the guest's five and eleven beyond them, in draw order; a host
-    /// light lit is not beyond the guest's (its own path draws it), and
-    /// neither is an unlit guest light.
-    #[test]
-    fn the_lights_beyond_the_guests_are_the_lit_ones_it_did_not_draw() {
-        let mut lights: Vec<Light> = (0..20)
-            .map(|k| light(k, 1, 1.0 + k as f32, 1.0))
-            .collect();
-        // The guest drew 0..=2 (unlit by Vibey's score, but candidates) and
-        // 18..=19 (the highest).
-        for k in [0, 1, 2, 18, 19] {
-            lights[k].guest_selected = true;
-        }
-        let s = scene(&[(0, lights)]);
-        let got = choose(&s);
-        let v = &got.views[0];
-        assert_eq!(v.lit.len(), LIT_CAP);
-        let beyond = handles(&s, &v.beyond_guest);
-        let want: Vec<u32> = (4..18).rev().map(|k| 1 << 16 | k).collect();
-        assert_eq!(beyond, want, "lit, not drawn by the guest, in draw order");
-        assert_eq!(got.beyond_guest(), 14);
-        assert_eq!(got.first_person(), FIRST_PERSON_CAP as u32);
-        // A host light under the cap is lit but not beyond the guest's.
-        let few = vec![
-            light(1, 1, 2.0, 1.0),
-            Light::host_light(3, [0.0; 3], [1.0; 3], 2.0),
-        ];
-        let s = scene(&[(0, few)]);
-        let v = &choose(&s).views[0];
-        assert_eq!(v.lit.len(), 2);
-        assert_eq!(handles(&s, &v.beyond_guest), [1 << 16 | 1]);
-    }
-
     /// One view's choice from its own slice gives the indices `choose`
     /// gives, offset by where the slice starts.
     #[test]
@@ -543,7 +469,6 @@ mod tests {
             None,
         );
         assert_eq!(alone.lit, got.views[1].lit);
-        assert_eq!(alone.beyond_guest, got.views[1].beyond_guest);
     }
 
     /// A headset view scores its lights through the eyes: hand aim turns

@@ -14,7 +14,6 @@ mod first_person;
 pub(crate) mod shadow;
 
 use super::*;
-use native_render::lighting::Lighting;
 use render_bridge::native_lights::chosen::ChosenLight;
 use render_bridge::native_lights::chosen::first_person::FirstPersonPart;
 use render_bridge::native_lights::host::HostLight;
@@ -37,7 +36,7 @@ impl Sphere<'_> {
         Self { spot: true, ..self }
     }
 
-    /// Whether Evolved and Dynamic draw the light as a spot: a gelled
+    /// Whether Dynamic draw the light as a spot: a gelled
     /// first-person cone (`engine::light_passes::takes_spot`).
     fn takes_spot(&self) -> bool {
         let c = self.constants;
@@ -129,9 +128,7 @@ impl Glue {
         mem: &mut dyn GuestMemory,
         lights: &[frame_scene::Light],
         host_lights: &[frame_scene::Light],
-        beyond_guest: &[frame_scene::Light],
         glow: &[frame_scene::Light],
-        guest_casts: &[u32],
         clusters: &[u16],
         placements: &[u16],
         fpu: engine::light_constants::Fpu,
@@ -141,7 +138,7 @@ impl Glue {
         let mut h3_handles = std::collections::HashSet::new();
         if h3_render::objects::level().is_some() {
             let view = render_bridge::one_frame::scene_view(mem.u32(engine::render_loop::occlusion::guest::VIEW_INDEX).unwrap_or(0));
-            let taken = lights.iter().chain(beyond_guest).chain(host_lights).filter_map(|l| match h3_render::lights::of_scene(l) {
+            let taken = lights.iter().chain(host_lights).filter_map(|l| match h3_render::lights::of_scene(l) {
                 Ok(light) => {
                     h3_handles.insert(l.handle);
                     Some(light)
@@ -165,7 +162,7 @@ impl Glue {
         };
         // Every light handed to the host: what the view's ranking drew and
         // the host's own (`native_lights_examined`).
-        let handed = lights.len() + host_lights.len() + beyond_guest.len() + glow.len();
+        let handed = lights.len() + host_lights.len() + glow.len();
         timeline::native::Stage::Lights.count(timeline::native::Metric::Examined, handed as u64);
         let Some(ready) = scene_drawn(self.ready(mem)) else { return };
         // Lighting Dynamic shadows each light the guest draws that has a
@@ -186,7 +183,7 @@ impl Glue {
                 };
                 // A part still loading keeps the light for this frame, as its
                 // other passes are; it never falls back to the guest's map.
-                let _ = scene_drawn(self.shadowed_light(mem, &ready, light, &draw, (clusters, placements), false, true));
+                let _ = scene_drawn(self.shadowed_light(mem, &ready, light, &draw, (clusters, placements), true));
                 continue;
             }
             // A light the view step shadowed draws its shadow sequence;
@@ -198,7 +195,7 @@ impl Glue {
                     continue;
                 };
                 let view = (clusters, placements);
-                if scene_drawn(self.shadowed_light(mem, &ready, light, &draw, view, false, false)) != Some(false) {
+                if scene_drawn(self.shadowed_light(mem, &ready, light, &draw, view, false)) != Some(false) {
                     continue;
                 }
             }
@@ -206,30 +203,21 @@ impl Glue {
                 unlit(light.handle, "constants or animated gel");
                 continue;
             };
-            // A cone the guest drew unshadowed that the renderer shadows
-            // (Shadows Ultra, the flashlight first) draws its shadowed
-            // sequence where the frame shadows cones; this unshadowed
-            // pass is then drawn where it does not.
-            let cones = if guest_casts.contains(&light.handle) {
-                self.cone_sequence(mem, &ready, light, (clusters, placements))
-            } else {
-                None
-            };
             // A gelled first-person cone (the flashlight) draws retail's
             // program in Retail frames and its spot, the gel program, in
-            // Evolved and Dynamic frames
+            // Dynamic frames
             // (docs/engine/native-render/lighting/flashlight-spot.md).
             let sphere = Sphere::from(&draw);
             if sphere.takes_spot() && native_render::glow_lights::spot_active() {
                 let view = (clusters, placements);
-                let retail = scene_drawn(self.host_light(mem, &ready, sphere, view, None, cones, Draws::Replaced));
-                let spot = scene_drawn(self.host_light(mem, &ready, sphere.as_spot(), view, None, cones, Draws::Spot));
+                let retail = scene_drawn(self.host_light(mem, &ready, sphere, view, Draws::Replaced));
+                let spot = scene_drawn(self.host_light(mem, &ready, sphere.as_spot(), view, Draws::Spot));
                 if retail == Some(false) && spot == Some(false) {
                     no_part(light.handle);
                 }
                 continue;
             }
-            if scene_drawn(self.host_light(mem, &ready, sphere, (clusters, placements), None, cones, Draws::Every)) == Some(false) {
+            if scene_drawn(self.host_light(mem, &ready, sphere, (clusters, placements), Draws::Every)) == Some(false) {
                 no_part(light.handle);
             }
         }
@@ -238,12 +226,12 @@ impl Glue {
                 unlit(light.handle, "host constants");
                 continue;
             };
-            if scene_drawn(self.host_light(mem, &ready, Sphere::from(&draw), (clusters, placements), None, None, Draws::Host)) == Some(false) {
+            if scene_drawn(self.host_light(mem, &ready, Sphere::from(&draw), (clusters, placements), Draws::Host)) == Some(false) {
                 no_part(light.handle);
             }
         }
         // The glow lights (docs/engine/native-render/lighting/glow-lights.md):
-        // host lights whose stages Evolved and Dynamic frames alone draw
+        // host lights whose stages Dynamic frames alone draw
         // (`RunPass::glow`). One still loading is kept for the next frame.
         for light in glow {
             let Some(draw) = render_bridge::native_lights::host::constants(mem, light, fpu) else {
@@ -256,91 +244,6 @@ impl Glue {
                 continue;
             };
             push(&*mem, frame_types::Slot::Opaque, Box::new(RunPass::glow(prepared)));
-        }
-        // Vibey's own lights: the lit ones the guest did not draw, as stages an
-        // Vibey frame alone records. A light with no constants or a shader gel
-        // the guest's passes would make is not drawn. A cone the choice
-        // shadows (`light.shadowed()`, Shadows Ultra) pushes its shadow
-        // sequence too, drawn where the frame shadows cones; its unshadowed
-        // draw is then drawn where it does not.
-        for light in beyond_guest {
-            let Some(draw) = render_bridge::native_lights::chosen::ready(light, false) else { continue };
-            let mut cones = None;
-            if light.shadowed() {
-                cones = self.cone_sequence(mem, &ready, light, (clusters, placements));
-            }
-            let _ = scene_drawn(self.host_light(
-                mem,
-                &ready,
-                Sphere::from(&draw),
-                (clusters, placements),
-                Some(Lighting::Vibey),
-                cones,
-                Draws::Every,
-            ));
-        }
-    }
-
-    /// The shadow sequence of a cone the choice shadows ([`Self::shadowed_light`]
-    /// with its passes taken in Vibey frames with Shadows Ultra alone), and the
-    /// gate the cone's unshadowed draw takes: [`Cones::Unshadowed`] when the
-    /// sequence is in the frame. A cone with no caster draws unshadowed, as
-    /// the guest's passes drop the shadow byte; one that cannot be drawn
-    /// (missing constants or projection, a part loading) is marked kept and
-    /// draws unshadowed.
-    fn cone_sequence(
-        &self,
-        mem: &mut dyn GuestMemory,
-        ready: &Arc<Ready>,
-        light: &frame_scene::Light,
-        view: (&[u16], &[u16]),
-    ) -> Option<Cones> {
-        let kept = || frame_builder().push(FrameOp::Cone(ConeMark::Kept));
-        let Some(draw) = render_bridge::native_lights::chosen::ready(light, true) else {
-            render_bridge::gap::once(format_args!("one_frame: cone {:#x} shadowed constants or animated gel", light.handle));
-            kept();
-            return None;
-        };
-        match scene_drawn(self.shadowed_light(mem, ready, light, &draw, view, true, false)) {
-            Some(true) => {
-                frame_builder().push(FrameOp::Cone(ConeMark::Drawn));
-                Some(Cones::Unshadowed)
-            }
-            Some(false) => None,
-            None => {
-                kept();
-                None
-            }
-        }
-    }
-
-    /// Vibey's first-person lights over the first-person view's parts: each
-    /// a stage of a Vibey frame alone after the view's own draw, over the
-    /// object parts of `view` ([`Self::lit_prepared`] with no structure).
-    pub(super) fn first_person_light_items(
-        &self,
-        mem: &mut dyn GuestMemory,
-        scene: &frame_scene::FrameScene,
-        view: &frame_scene::View,
-        lights: &[frame_scene::Light],
-    ) {
-        let Some(ready) = scene_drawn(self.ready(mem)) else { return };
-        for light in lights {
-            let Some(draw) = render_bridge::native_lights::chosen::ready(light, false) else { continue };
-            let prepared = scene_drawn(self.lit_prepared(
-                mem,
-                &ready,
-                Sphere::from(&draw),
-                (&[], &[]),
-                Some((scene, view)),
-            ));
-            if let Some(Some(prepared)) = prepared {
-                push_at(
-                    view.key.view,
-                    frame_types::Slot::Transparents,
-                    Box::new(RunPass::only(prepared, Lighting::Vibey)),
-                );
-            }
         }
     }
 
@@ -356,14 +259,12 @@ impl Glue {
         ready: &Arc<Ready>,
         light: Sphere<'_>,
         view: (&[u16], &[u16]),
-        only: Option<Lighting>,
-        cones: Option<Cones>,
         draws: Draws,
     ) -> Result<bool, Keep> {
         let Some(prepared) = self.lit_prepared(mem, ready, light, view, None)? else {
             return Ok(false);
         };
-        let stage = RunPass { light: prepared, only, cones, draws };
+        let stage = RunPass { light: prepared, draws };
         push(&*mem, frame_types::Slot::Opaque, Box::new(stage));
         Ok(true)
     }
@@ -447,7 +348,6 @@ impl Glue {
         scene: &frame_scene::Light,
         light: &ChosenLight,
         (clusters, placements): (&[u16], &[u16]),
-        cone: bool,
         local: bool,
     ) -> Result<bool, Keep> {
         use frame_types::{Slot, TargetRef};
@@ -534,22 +434,15 @@ impl Glue {
             return Ok(true);
         }
         let mut caster = prepare(casters, true)?.ok_or(Keep::Unsupported("a shadowed light with no caster draw"))?;
-        let tile = cone.then(|| shadow::Tile::of(scene));
         caster.caster_map = Some(map);
-        caster.tile = tile;
         let receivers = prepare(receivers, true)?.map(|mut p| {
             p.frozen = Some(frozen.clone());
             p
         });
         // Layer 14 draws without the shadow block (`shadow_look`).
         let opacity = prepare(opacity, false)?;
-        // A cone the renderer shadows (`cone`) takes the whole sequence in
-        // Vibey frames with Shadows Ultra alone: its binds and clear are gated
-        // as its passes are, so every other frame leaves target 9 alone.
-        let op = |op: FrameOp| {
-            frame_builder().push(if cone { FrameOp::OnCones(Box::new(op)) } else { op });
-        };
-        let pass = |p: PreparedLight| Box::new(if cone { RunPass::shadowed_cone(p) } else { RunPass::new(p) });
+        let op = |op: FrameOp| frame_builder().push(op);
+        let pass = |p: PreparedLight| Box::new(RunPass::new(p));
         let bind = |colour, depth| op(FrameOp::Bind { colour, depth });
         let scene_targets = (TargetRef::SceneColour, TargetRef::SceneDepth);
         let target_9 = (TargetRef::Slot(render_bridge::target_bind::STATIC), TargetRef::Game(9));
@@ -560,7 +453,7 @@ impl Glue {
             clear: shadow::MAP_CLEAR,
         });
         push(&*mem, Slot::Opaque, pass(caster));
-        push(&*mem, Slot::Opaque, Box::new(shadow::Freeze { light: scene.handle, frozen, map, tile, cone }));
+        push(&*mem, Slot::Opaque, Box::new(shadow::Freeze { light: scene.handle, frozen, map }));
         bind(scene_targets.0, scene_targets.1);
         if let Some(p) = receivers {
             push(&*mem, Slot::Opaque, pass(p));

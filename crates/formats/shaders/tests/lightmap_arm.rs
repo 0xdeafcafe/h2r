@@ -115,7 +115,7 @@ fn the_blocks_bytes_are_the_wgsl_layout() {
     let f = |i: usize| f32::from_le_bytes(b[4 * i..4 * i + 4].try_into().unwrap());
     assert_eq!([f(12), f(13), f(14), f(15), f(16), f(17), f(18), f(19)], [2.0, 2.0, -0.5, -0.5, 8.0, 4.0, 0.5, 1.0]);
     assert_eq!(psh::SHADE_SPREAD, level_packs::lightmap_bundle::SHADE_SPREAD);
-    // Retail's look is linear and bilinear; Evolved's and Dynamic's set `s`,
+    // Retail's look is linear and bilinear; Dynamic's set `s`,
     // the block's last row.
     assert_eq!(LightmapArmBlock::bundle([0.5; 3], 4.0, false).s, [0.0; 4]);
     let b = LightmapArmBlock::bundle([0.5; 3], 4.0, false).with_look(true, false).to_bytes();
