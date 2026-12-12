@@ -83,7 +83,7 @@ struct Luma {
 }
 
 impl Luma {
-    fn from_rgba(width: u32, height: u32, rgba: &[u8]) -> Self {
+    fn decode_page(width: u32, height: u32, rgba: &[u8]) -> Self {
         let texels = rgba
             .as_chunks::<4>()
             .0
@@ -266,7 +266,7 @@ fn decode_pages<R: std::io::Read + std::io::Seek>(
             let image = bitmap.images.get(usize::from(r.page))?;
             let palette = src.palettes.get(usize::from(r.palette))?;
             let page = scenario_edit::scene::lightmap_page(image, palette, &mut files)?;
-            Some(Luma::from_rgba(page.width, page.height, &page.rgba))
+            Some(Luma::decode_page(page.width, page.height, &page.rgba))
         })
         .collect();
     let failed = pages.iter().filter(|p| p.is_none()).count();

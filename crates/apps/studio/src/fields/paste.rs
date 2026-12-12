@@ -52,7 +52,7 @@ fn field_names(from: &str, to: &str) -> String {
     if from == to {
         to.to_owned()
     } else {
-        format!("{from} → {to}")
+        format!("{from} -> {to}")
     }
 }
 
@@ -123,7 +123,7 @@ pub(super) fn draw(ui: &Ui, doc: &TagDoc, tag: TagId, st: &mut PanelState, actio
                     ui.text(field_names(&c.from, &c.to));
                     if ui.is_item_hovered() {
                         ui.set_item_tooltip(format!(
-                            "{}\n→ {}",
+                            "{} to {}",
                             field_clip::display_field(source, &c.from),
                             field_clip::display_field(&destination, &c.to)
                         ));
@@ -180,7 +180,7 @@ mod tests {
     #[test]
     fn a_row_names_its_field_once_when_both_sides_agree() {
         assert_eq!(field_names("rounds", "rounds"), "rounds");
-        assert_eq!(field_names("rounds", "barrels[1].rounds"), "rounds → barrels[1].rounds");
+        assert_eq!(field_names("rounds", "barrels[1].rounds"), "rounds -> barrels[1].rounds");
     }
 
     #[test]

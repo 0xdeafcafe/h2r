@@ -70,7 +70,7 @@ impl Panel {
                 ui.set_keyboard_focus_here();
             }
             theme::search(ui, "##phmo-query", "Find a physics model by path", &mut self.query, width);
-            ui.child_window("physics-model-results").size([width, 224.]).build(ui, || {
+            crate::theme::fixed_pane(ui, "physics-model-results", [width, 224.], || {
                 let mut any = false;
                 for t in tags {
                     if !matches_path(&t.name, &self.query) { continue; }

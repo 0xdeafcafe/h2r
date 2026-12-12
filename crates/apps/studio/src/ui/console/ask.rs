@@ -182,13 +182,13 @@ fn card(ui: &Ui, id: &str, view: &RequestView, actions: &mut Vec<Action>) {
         };
         ui.text_colored(theme::DIM, line);
     } else {
-        ui.text_colored(theme::DIM, "Field · original → proposed");
+        ui.text_colored(theme::DIM, "Field · original -> proposed");
         for c in view.changes.iter().take(SHOWN_CHANGES) {
             ui.text(&c.path);
             ui.same_line();
             ui.text_colored(theme::DIM, &c.original);
             ui.same_line();
-            ui.text("→");
+            ui.text("->");
             ui.same_line();
             ui.text_colored(theme::OK, &c.proposed);
         }

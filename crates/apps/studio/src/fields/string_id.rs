@@ -355,7 +355,7 @@ fn list(ui: &dear_imgui_rs::Ui, open: &Open, typed: &str) -> (Option<u32>, bool)
         );
         if open.problem.is_none() && ui.is_item_hovered() {
             ui.set_item_tooltip(
-                "Added after the map's own strings and set here, one undo step; written when the map is saved",
+                "Add and assign in one undo step · Written when you save the map",
             );
         }
     }

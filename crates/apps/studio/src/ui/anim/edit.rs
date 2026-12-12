@@ -267,7 +267,7 @@ impl State {
         } else if rows.is_empty() {
             crate::ui::states::empty(ui, "No node matches the skeleton's search");
         } else {
-            ui.child_window("##anim-key-rows").size([0.0, 0.0]).build(ui, || {
+            crate::theme::fixed_pane(ui, "##anim-key-rows", [0.0, 0.0], || {
                 self.timeline(ui, doc, transport, reduction, rows);
             });
         }

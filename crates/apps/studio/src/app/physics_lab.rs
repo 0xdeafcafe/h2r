@@ -635,7 +635,7 @@ impl PhysicsLab {
             if let (Some(a), Some(b)) = (&last.state, &sample.state)
                 && a != b
             {
-                self.push_event(tick, "state", format!("body {a} → {b}"));
+                self.push_event(tick, "state", format!("body {a} -> {b}"));
             }
             if let (Some(a), Some(b)) = (&last.contacts, &sample.contacts) {
                 let names = |rows: &[ContactRow]| -> BTreeMap<String, ()> {

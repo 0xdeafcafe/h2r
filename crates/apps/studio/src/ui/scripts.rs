@@ -15,7 +15,7 @@
 
 use dear_imgui_rs::{
     InputTextCallback, InputTextMultilineFlags, ItemHoveredFlags, Key, ListClipper, MouseButton,
-    MouseCursor, StyleColor, Ui, WindowFlags,
+    MouseCursor, StyleColor, Ui,
 };
 use hs::{Item, NameFrom};
 use scenario_edit::layout;
@@ -772,7 +772,7 @@ fn header(
     }
     if ui.is_item_hovered() {
         ui.tooltip_text(
-            "Decompiled from the map: comments, layout and the file it came from are not kept.",
+            "Decompiling loses comments, formatting and the source filename",
         );
     }
     // The other drafts with changes, one press away.
@@ -882,12 +882,9 @@ fn draft_view(
     let below = (rows.min(6) as f32 + 3.0) * line;
     let height = (ui.content_region_avail()[1] - below).max(8.0 * line);
     let mut check = false;
-    ui.child_window("script-code")
-        .size([0.0, height])
-        .flags(WindowFlags::HORIZONTAL_SCROLLBAR)
-        .build(ui, || {
-            check = editor(ui, fonts, &mut st.code, app, l, key, d);
-        });
+    crate::theme::code_pane(ui, "script-code", height, || {
+        check = editor(ui, fonts, &mut st.code, app, l, key, d);
+    });
     if check {
         compile = Some(false);
     }
@@ -1242,56 +1239,53 @@ fn linked_source(
     let rows = (count as f32 + 1.0) * ui.text_line_height_with_spacing();
     let height = rows.min((ui.content_region_avail()[1] * 0.65).max(8.0 * ui.text_line_height_with_spacing()));
     let mark = &mut st.mark;
-    ui.child_window("script-source")
-        .size([0.0, height])
-        .flags(WindowFlags::HORIZONTAL_SCROLLBAR)
-        .build(ui, || {
-            let _code = ui.push_font(fonts.code);
-            let scenario = app.session.scenario();
-            let digits = count.to_string().len();
-            let links: Vec<(usize, usize)> = e.links.iter().map(|k| (k.start, k.end)).collect();
-            let mut at = 0;
-            for (number, line) in text.split_inclusive('\n').enumerate() {
-                let end = at + line.len();
-                let body = if line.ends_with('\n') { end - 1 } else { end };
-                let marked = mark.is_some_and(|(i, n, _)| i == item && n == number);
-                ui.text_colored(
-                    if marked { theme::ACCENT } else { theme::FAINT },
-                    format!("{:>digits$}  ", number + 1),
-                );
-                if marked && mark.is_some_and(|m| m.2) {
-                    ui.set_scroll_here_y(0.3);
-                    *mark = Some((item, number, false));
-                }
-                let spans: Vec<_> = analysis.spans.iter().filter(|s| s.line == number).copied().collect();
-                for run in code::runs((at, body), &links, &spans) {
-                    ui.same_line_with_spacing(0.0, 0.0);
-                    let piece = &text[run.start..run.end];
-                    let Some(k) = run.link else {
-                        match run.colour {
-                            Some(kind) => ui.text_colored(theme::token_colour(kind), piece),
-                            None => ui.text(piece),
-                        }
-                        continue;
-                    };
-                    let link = &e.links[k];
-                    let target = l.resolve(link, scenario);
-                    let color = if target.is_ok() { theme::ACCENT } else { theme::WARN };
-                    ui.text_colored(color, piece);
-                    if ui.is_item_hovered() {
-                        ui.set_mouse_cursor(Some(MouseCursor::Hand));
-                        ui.set_item_tooltip(match &target {
-                            Ok(t) => describe(l, t),
-                            Err(why) => format!("{} {}: {why}", link.kind.name(), link.name),
-                        });
-                        if ui.is_mouse_clicked(MouseButton::Left) {
-                            actions.push(Action::Script(ScriptAction::Follow { item, link: k }));
-                        }
+    crate::theme::code_pane(ui, "script-source", height, || {
+        let _code = ui.push_font(fonts.code);
+        let scenario = app.session.scenario();
+        let digits = count.to_string().len();
+        let links: Vec<(usize, usize)> = e.links.iter().map(|k| (k.start, k.end)).collect();
+        let mut at = 0;
+        for (number, line) in text.split_inclusive('\n').enumerate() {
+            let end = at + line.len();
+            let body = if line.ends_with('\n') { end - 1 } else { end };
+            let marked = mark.is_some_and(|(i, n, _)| i == item && n == number);
+            ui.text_colored(
+                if marked { theme::ACCENT } else { theme::FAINT },
+                format!("{:>digits$}  ", number + 1),
+            );
+            if marked && mark.is_some_and(|m| m.2) {
+                ui.set_scroll_here_y(0.3);
+                *mark = Some((item, number, false));
+            }
+            let spans: Vec<_> = analysis.spans.iter().filter(|s| s.line == number).copied().collect();
+            for run in code::runs((at, body), &links, &spans) {
+                ui.same_line_with_spacing(0.0, 0.0);
+                let piece = &text[run.start..run.end];
+                let Some(k) = run.link else {
+                    match run.colour {
+                        Some(kind) => ui.text_colored(theme::token_colour(kind), piece),
+                        None => ui.text(piece),
+                    }
+                    continue;
+                };
+                let link = &e.links[k];
+                let target = l.resolve(link, scenario);
+                let color = if target.is_ok() { theme::ACCENT } else { theme::WARN };
+                ui.text_colored(color, piece);
+                if ui.is_item_hovered() {
+                    ui.set_mouse_cursor(Some(MouseCursor::Hand));
+                    ui.set_item_tooltip(match &target {
+                        Ok(t) => describe(l, t),
+                        Err(why) => format!("{} {}: {why}", link.kind.name(), link.name),
+                    });
+                    if ui.is_mouse_clicked(MouseButton::Left) {
+                        actions.push(Action::Script(ScriptAction::Follow { item, link: k }));
                     }
                 }
-                at = end;
             }
-        });
+            at = end;
+        }
+    });
 }
 
 /// What the definition refers to, and the definitions that use it.

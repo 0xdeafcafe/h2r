@@ -466,7 +466,7 @@ fn chips(ui: &Ui, app: &mut App, query: &mut String, prefix: &str) {
     let on: Vec<bool> = held.iter().map(|c| view.classes.contains(c.id)).collect();
     let all = controls::filter_chip_width(ui, None, "All");
     // The picker's button at its longest: text, chevron and padding.
-    let more = GAP + ui.calc_text_size("+99 (9 on) ▾")[0] + 16.0;
+    let more = GAP + controls::menu_width(ui, "+99 (9 on)");
     let shown = row_chips(&widths, &on, room - all, more);
     if controls::filter_chip(ui, None, "All", &format!("{prefix}-type-all"), view.classes.is_empty()) {
         click = Some(None);
