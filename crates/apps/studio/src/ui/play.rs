@@ -1,5 +1,6 @@
 //! The Game panel and the controls shared with the bar and Game menu.
 
+mod lab;
 mod toasts;
 mod vr_bench;
 mod vr_perf;
@@ -109,6 +110,8 @@ pub struct PlayUi {
     world_seen: Source,
     /// The VR workspace's scene picker: its search and tab.
     vr_picker: super::chain_row::LevelPicker,
+    /// **Pair over lab**'s fields.
+    lab: lab::LabPair,
 }
 
 impl Default for PlayUi {
@@ -123,6 +126,7 @@ impl Default for PlayUi {
             launch_search: String::new(),
             world_seen: Source::Draft,
             vr_picker: Default::default(),
+            lab: Default::default(),
         }
     }
 }
@@ -286,6 +290,7 @@ impl PlayUi {
             }
             _ => {}
         }
+        self.lab_pairing(ui, app);
 
         for note in view.notes.iter() {
             ui.text_wrapped(&note.line);

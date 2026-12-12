@@ -149,7 +149,7 @@ impl super::PlayUi {
         let at = (x0 + width - right).max(ui.cursor_screen_pos()[0] + 8.0);
         ui.set_cursor_screen_pos([at, y0]);
         if let Some(_list) = controls::dot_menu(ui, &pill, "vr-status", tip, dot) {
-            self.vr_connection(ui);
+            self.vr_connection(ui, app);
         }
         ui.same_line_with_spacing(0.0, gap);
         let rec = Dot { colour: theme::ERROR, filled: true, framed: false };
@@ -210,7 +210,7 @@ impl super::PlayUi {
     }
 
     /// The pill's list: how the headset is connected, and VR on or off.
-    fn vr_connection(&mut self, ui: &Ui) {
+    fn vr_connection(&mut self, ui: &Ui, app: &mut App) {
         ui.dummy([300.0, 0.0]);
         let paired = self.play.is_paired();
         let status = self.play.vr.status.clone();
@@ -260,6 +260,8 @@ impl super::PlayUi {
             }
             ui.set_item_tooltip("Turn VR on for a headset on the same network, with no cable");
         }
+        ui.dummy([0.0, 4.0]);
+        self.lab_pairing(ui, app);
     }
 
     /// **● Rec**: the game's ring of headset motion, the recordings and the replay.

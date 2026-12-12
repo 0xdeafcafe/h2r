@@ -38,6 +38,28 @@ watches it, edits it only under the pairing's existing consent
 map, tick and placement beside the link and the picture
 ([agent-api-pairing.md](agent-api/agent-api-pairing.md)).
 
+### Pair over lab
+
+**Pair over lab** pairs the one session with a game on a paired lab Mac, for
+working on VR without running the game here (`ui::play::lab`). It is in the
+bar's game link menu and, in the VR workspace, in the headset status list.
+Nothing is paired until **Pair** is clicked.
+
+| Field | Contents |
+|---|---|
+| Host | The lab host's name; `lab-mac` to begin with |
+| Target | **Run job**: a running `run` job, by its number. **Player**: the game the host's player has open, with its process id if wanted |
+| Allow player controls | **Player** only, off to begin with: the pairing only reads the game unless it is on |
+
+**Pair** writes the address into `Play::socket_text` and calls
+`Play::pair_socket_text`:
+
+| Target | Address |
+|---|---|
+| Run job | `lab://HOST/0001` |
+| Player | `lab://HOST/player` or `lab://HOST/player/PID` |
+| Player with controls | either player address with `?act=1` |
+
 ### The grip edit
 
 The Game panel's **Grip** section edits the contact of the weapon in the right
