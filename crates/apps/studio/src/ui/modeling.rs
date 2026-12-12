@@ -72,7 +72,6 @@ pub fn section(ui: &Ui, app: &mut App, st: &mut ModelingPanel, gpu: &mut crate::
         return;
     }
     super::areas::picker(ui, app, "inspector", actions);
-    st.physics.draw(ui, app, actions);
     let rev = app.session.world_rev();
     if st.targets.as_ref().is_some_and(|(r, _)| *r != rev) {
         st.targets = None;
@@ -94,6 +93,7 @@ pub fn section(ui: &Ui, app: &mut App, st: &mut ModelingPanel, gpu: &mut crate::
         }
     }
     target_picker(ui, app, st, gpu, pictures, actions);
+    st.physics.draw(ui, app, actions);
 }
 
 /// Render-model sections drawn beneath a model in the level dock.

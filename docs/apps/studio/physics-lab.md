@@ -16,7 +16,7 @@ It is the Simulation tab of the Physics panel, beside Shapes, opened from
 
 ## Editing shapes
 
-In **Shapes**, search by physics model path and select a shape.
+In **Shapes**, search by physics model path and select a shape. Check the selected shape above the fields and use **Apply** or **Revert**.
 The full `phmo` name stays visible while you edit. The panel shares the
 shape controls and undo path with Modeling (`ui/modeling/physics.rs`).
 Simulation reads the running game, so a tag edit that needs a reload
