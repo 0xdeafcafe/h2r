@@ -604,3 +604,24 @@ fn gameplay_picks_whether_halo_1s_step_moves_a_vehicle() {
         assert_eq!(vehicle_route(model, true, TagFormat::Halo2), Route::Halo2);
     }
 }
+
+/// Halo 2's hover hold (`vehicle_hover`, a `recording_play_and_hover`'s
+/// end) sets Halo 1's plane hold on the vehicle, and its release clears it.
+#[test]
+fn halo2_hover_is_the_plane_hold() {
+    let mut t = tags();
+    t.entry(0xe900_0010, 0x80_0000, &vehicle_entry(6));
+    let (_, read) = crate::lookup::entry(&t, 0xe900_0010).unwrap();
+    let mut o = H1Object::at_rest(0x000d_0002, 0xe900_0010, &read);
+    let head = Host::new(VEHI).body;
+    let held = |o: &H1Object| match &o.body {
+        crate::state::Body::Vehicle(v) => v.flags & crate::vehicle::plane::HELD != 0,
+        _ => panic!("a vehicle"),
+    };
+    let hover = sim_objects::steps::Control { hover: true, ..Default::default() };
+    crate::seam::tick(&mut o, &read, &head, &hover, &[], &[], &mut Plane::ground(0.0));
+    assert!(held(&o));
+    let free = sim_objects::steps::Control::default();
+    crate::seam::tick(&mut o, &read, &head, &free, &[], &[], &mut Plane::ground(0.0));
+    assert!(!held(&o));
+}

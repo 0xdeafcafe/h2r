@@ -388,6 +388,11 @@ pub struct Control {
     pub jump: bool,
     /// The unit is driven by an AI actor (its unit part's `actor` is set).
     pub ai: bool,
+    /// The vehicle is held where it is: Halo 2's hover (vehicle `+0x348`
+    /// bit 2, set by `VEHICLE_HOVER` `0xf0fd0`, which `vehicle_hover` and
+    /// the end of a `recording_play_and_hover` call). Its own type physics
+    /// skips while it is set.
+    pub hover: bool,
 }
 
 /// The level's structure as a step may query it: the active structure's
