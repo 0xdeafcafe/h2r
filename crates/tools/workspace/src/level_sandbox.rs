@@ -838,9 +838,9 @@ fn settle<S: TagSource>(
 
 // ---- assembling ----
 
-/// Whether `level` is a retail Halo 2 map of the store (a skeleton; a
-/// Halo 1 level of the same stem does not change it) asked for in its own game: [`NATIVE`], or the sandbox with
-/// no prefix.
+/// Whether the store can serve a retail Halo 2 cache directly for its own
+/// sandbox. Campaign and multiplayer levels always build from their scenarios,
+/// including when the requested sandbox is [`NATIVE`].
 fn retail_native(store: &Path, set: &Resolved, level: &str, sandbox: &str) -> Result<bool, String> {
     // A retail level of the name wins over a Halo 1 level of the same stem
     // (Halo 2's `beavercreek`): the map the game names is the retail one.

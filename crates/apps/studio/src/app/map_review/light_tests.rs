@@ -41,7 +41,7 @@ fn luminance_is_rec709_of_the_palette_colour() {
     assert_eq!(luminance(128, 128, 128), 128);
     assert_eq!(luminance(255, 0, 0), 54);
     assert_eq!(luminance(0, 0, 0), 0);
-    let page = Luma::from_rgba(2, 1, &[0, 0, 0, 255, 255, 255, 255, 255]);
+    let page = Luma::decode_page(2, 1, &[0, 0, 0, 255, 255, 255, 255, 255]);
     assert_eq!(page.texels, vec![0, 255]);
 }
 

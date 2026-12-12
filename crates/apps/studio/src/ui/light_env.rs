@@ -59,7 +59,7 @@ impl Clock {
         if controls::action(ui, label, "env-compare") {
             env::compare(app, !retail);
         }
-        ui.set_item_tooltip("Compare Retail and Dynamic in the same view. Keeps the draft and cycle running.");
+        ui.set_item_tooltip("Compare Retail and Dynamic in this view while the draft and cycle stay active");
         if entered || step != 0 {
             let value = if entered { env::hour_of(&self.value) } else { Some(offset_time(hour, step)) };
             let result = match value {

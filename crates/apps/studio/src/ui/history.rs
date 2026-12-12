@@ -165,13 +165,9 @@ fn body(ui: &Ui, app: &App, st: &mut HistoryUi, actions: &mut Vec<Action>) {
     ui.separator();
     let avail = ui.content_region_avail();
     let left = (avail[0] * 0.38).clamp(220.0, 360.0);
-    ui.child_window("history-refs")
-        .size([left, 0.0])
-        .build(ui, || refs(ui, app, status, &drafts, st, actions));
+    crate::theme::fixed_pane(ui, "history-refs", [left, 0.0], || refs(ui, app, status, &drafts, st, actions));
     ui.same_line();
-    ui.child_window("history-changes")
-        .size([0.0, 0.0])
-        .build(ui, || changes(ui, app, status, st, actions));
+    crate::theme::fixed_pane(ui, "history-changes", [0.0, 0.0], || changes(ui, app, status, st, actions));
     restore_dialog(ui, status, &drafts, st, actions);
 }
 
@@ -320,7 +316,7 @@ fn changes(ui: &Ui, app: &App, status: &Status, st: &mut HistoryUi, actions: &mu
         ui.set_item_tooltip("Working: the file against what is staged");
         ui.same_line();
         let label = match &e.from {
-            Some(from) => format!("{from} → {}", e.path),
+            Some(from) => format!("{from} -> {}", e.path),
             None => e.path.clone(),
         };
         if ui
@@ -386,7 +382,7 @@ fn changes(ui: &Ui, app: &App, status: &Status, st: &mut HistoryUi, actions: &mu
         } else if d.text.is_empty() {
             ui.text_disabled("No difference on this side.");
         }
-        ui.child_window("history-diff").size([0.0, 0.0]).build(ui, || {
+        crate::theme::fixed_pane(ui, "history-diff", [0.0, 0.0], || {
             for line in d.text.lines() {
                 let colour = if line.starts_with('+') && !line.starts_with("+++") {
                     theme::OK

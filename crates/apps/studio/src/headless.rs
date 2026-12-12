@@ -1200,6 +1200,12 @@ mod tests {
             "viewport-placement-picker",
             "##outliner-body",
             "##placement-hierarchy",
+            // The scenario sidebar and the two independently scrolling tag panes.
+            "##map-tags-column",
+            // A group in that sidebar is a bounded list of up to eight rows.
+            "##sidebar-tags-table",
+            "##tag-form",
+            "##tag-aside",
             "##instances",
             // The script editor's text scrolls on its own, as an editor does.
             "##rules-body",
@@ -2831,7 +2837,8 @@ mod tests {
         let link = app.frame.chain.current().expect("a link in front");
         assert_eq!(link.address.to_string(), "tag:weap:objects\\weapons\\rifle");
         assert_eq!(link.scope, crate::app::frame::Scope::Everywhere);
-        assert_eq!(link.lens, "fields");
+        // A plain click opens the primary editor. Here that editor is the field form.
+        assert_eq!(link.lens, "primary");
         h.step(&mut app, &Step::Click("Reveal in tree".into(), Button::Left)).unwrap();
         h.frames(&mut app, 3).unwrap();
         assert!(h.studio.library.is_open("objects") && h.studio.library.is_open("objects\\weapons"));

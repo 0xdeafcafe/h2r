@@ -1175,6 +1175,14 @@ pub fn flagged_pane(ui: &Ui, id: &str, flags: ChildFlags, body: impl FnOnce()) {
     ui.child_window(id).child_flags(flags).build(ui, body);
 }
 
+/// Keep the horizontal scrollbar with the script source, below its tools.
+pub fn code_pane(ui: &Ui, id: &str, height: f32, body: impl FnOnce()) {
+    ui.child_window(id)
+        .size([0.0, height])
+        .flags(WindowFlags::HORIZONTAL_SCROLLBAR)
+        .build(ui, body);
+}
+
 /// A pane of a fixed `size` that scrolls on its own, in a popup that sizes
 /// itself (the Cmd+K bar's results, preview and argument form).
 pub fn fixed_pane(ui: &Ui, id: &str, size: [f32; 2], body: impl FnOnce()) {

@@ -485,6 +485,11 @@ impl App {
             .map_err(|e| format!("The art brief is gone: {}", e.message))
     }
 
+    /// The package asset `id` (the newest without) was asked to go in.
+    pub fn new_asset_package(&self, id: Option<u64>) -> Option<String> {
+        self.new_asset.find(id).and_then(|m| m.package.clone())
+    }
+
     /// The local packages a picture can be kept in, by id.
     pub fn new_asset_packages(&self) -> Vec<String> {
         let listed = super::package_doc::list(&self.data_root());

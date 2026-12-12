@@ -1,6 +1,7 @@
-//! [`SandboxLevels::serves`] on an invented store: a retail level `tiny`
-//! and a Halo 1 level of the same stem, under Halo 2's own sandbox and
-//! another game's, and the shared map.
+//! [`SandboxLevels::serves`] on an invented store: a retail multiplayer
+//! level `tiny`, a retail campaign level `solo` and a Halo 1 level of
+//! `tiny`'s stem, under Halo 2's own sandbox and another game's, and the
+//! shared map.
 use std::collections::BTreeSet;
 
 use tags::repo::TagKey;
@@ -43,11 +44,14 @@ keep: [scripted]
 ";
 
 /// The store's retail maps as `h2 tags extract` records them: `tiny` a
-/// multiplayer level, `shared` the shared map (skeleton and manifest).
+/// multiplayer level, `solo` a campaign level, `shared` the shared map
+/// (skeleton and manifest).
 fn manifests(s: &crate::level_tests::Store) {
-    crate::level_tests::put_store(&s.tags, "shared", &s.bytes, s.raw);
+    for stem in ["solo", "shared"] {
+        crate::level_tests::put_store(&s.tags, stem, &s.bytes, s.raw);
+    }
     let mut repo = tags::repo::TagRepo::open(&s.tags).unwrap();
-    for (stem, cache_type) in [("tiny", 1), ("shared", 3)] {
+    for (stem, cache_type) in [("tiny", 1), ("solo", 0), ("shared", 3)] {
         let m = tags::repo::store::Manifest {
             map: stem.into(),
             cache_type,
@@ -94,19 +98,40 @@ fn add_halo1_tiny(s: &crate::level_tests::Store) {
 }
 
 #[test]
-fn a_retail_level_is_its_own_file_in_halo2s_sandbox_and_built_in_another() {
+fn a_retail_campaign_level_is_its_own_file_in_halo2s_sandbox_and_built_in_another() {
     let s = crate::level_tests::store("preview-retail");
     let levels = levels(&s);
-    assert_eq!(levels.serves("tiny", NATIVE).unwrap(), Serves::Own);
-    assert_eq!(levels.serves("Tiny", "own").unwrap(), Serves::Own);
+    assert_eq!(levels.serves("solo", NATIVE).unwrap(), Serves::Own);
+    assert_eq!(levels.serves("Solo", "own").unwrap(), Serves::Own);
     assert_eq!(
-        levels.serves("Tiny", "other").unwrap(),
+        levels.serves("Solo", "other").unwrap(),
         Serves::Built {
-            stem: "tiny".into(),
+            stem: "solo".into(),
             target: "other".into(),
             native: false
         }
     );
+}
+
+#[test]
+fn a_retail_multiplayer_level_is_built_in_every_sandbox() {
+    let s = crate::level_tests::store("preview-multiplayer");
+    let levels = levels(&s);
+    for (sandbox, target, native) in [
+        (NATIVE, "own", true),
+        ("own", "own", true),
+        ("other", "other", false),
+    ] {
+        assert_eq!(
+            levels.serves("Tiny", sandbox).unwrap(),
+            Serves::Built {
+                stem: "tiny".into(),
+                target: target.into(),
+                native
+            },
+            "{sandbox}"
+        );
+    }
 }
 
 #[test]
@@ -132,7 +157,14 @@ fn an_imported_level_is_native_in_its_own_games_sandbox() {
         built("own", false)
     );
     // The bare name is still the retail map.
-    assert_eq!(levels.serves("tiny", "own").unwrap(), Serves::Own);
+    assert_eq!(
+        levels.serves("tiny", "own").unwrap(),
+        Serves::Built {
+            stem: "tiny".into(),
+            target: "own".into(),
+            native: true
+        }
+    );
 }
 
 #[test]

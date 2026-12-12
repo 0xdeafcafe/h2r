@@ -640,6 +640,26 @@ fn every_undo_button_runs_undo_doc() {
             return;
         }
         let source = std::fs::read_to_string(path).unwrap();
+        // Toolbars build Undo/Redo controls from ToolItems and dispatch the
+        // selected item after the toolbar returns. Keep those controls in
+        // this audit too; checking only `button(...)` misses this UI path.
+        for line in source.lines().filter(|line| {
+            line.contains("ToolItem::new(") && (line.contains("\"Undo") || line.contains("\"Redo"))
+        }) {
+            let undo = line.contains("\"Undo");
+            let redo = line.contains("\"Redo");
+            // The font editor owns a separate history instead of a Studio
+            // document's undo stack.
+            if line.contains("\"font-undo\"") || line.contains("\"font-redo\"") {
+                continue;
+            }
+            assert!(
+                (!undo || source.contains("Action::UndoDoc")) && (!redo || source.contains("Action::RedoDoc")),
+                "{}: toolbar Undo/Redo does not dispatch its document action",
+                path.display()
+            );
+            *buttons += usize::from(undo) + usize::from(redo);
+        }
         for at in source.match_indices("button(").map(|(at, _)| at) {
             // The label is written on the line that draws the button.
             let end = source[at..].find('\n').map_or(source.len(), |n| at + n);
@@ -686,7 +706,7 @@ fn every_undo_button_runs_undo_doc() {
     let mut buttons = 0;
     check(&src.join("ui.rs"), &mut buttons);
     check(&src.join("ui"), &mut buttons);
-    assert!(buttons >= 2, "{buttons} undo buttons found");
+    assert!(buttons >= 11, "{buttons} document Undo/Redo buttons found");
 }
 
 /// The header's Back and Forward walk the documents brought to the front,

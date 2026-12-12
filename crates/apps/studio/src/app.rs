@@ -1860,7 +1860,7 @@ impl App {
             Action::OpenProblem(index) => self.open_problem(index),
             Action::RevealPath(path) => self.reveal_path(&path),
             Action::PreviewInGame(doc) => self.preview_in_game(doc),
-            Action::OpenDoc(doc) => self.open_doc(doc),
+            Action::OpenDoc(doc) => self.open_tab(doc),
             Action::FocusDoc(doc) => self.focus_tab(doc),
             Action::OpenTagBeside(id) => {
                 self.open_tag_beside(id);

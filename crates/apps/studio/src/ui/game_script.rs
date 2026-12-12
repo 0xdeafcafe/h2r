@@ -147,12 +147,9 @@ pub fn window(ui: &Ui, app: &mut App, fonts: &Fonts, dialogs: bool) {
     let pane_h = (ui.content_region_avail()[1] * 0.3).clamp(ui.text_line_height_with_spacing() * 7.0, 320.0);
     let mut notes = Vec::new();
     let body = (ui.content_region_avail()[1] - pane_h - status).max(ui.text_line_height_with_spacing() * 4.0);
-    ui.child_window("##rules-body")
-        .size([0.0, body])
-        .flags(WindowFlags::HORIZONTAL_SCROLLBAR)
-        .build(ui, || {
-            notes.extend(editor(ui, &mut app.rules, fonts));
-        });
+    crate::theme::code_pane(ui, "##rules-body", body, || {
+        notes.extend(editor(ui, &mut app.rules, fonts));
+    });
     pane(ui, app, fonts, pane_h);
     status_row(ui, app);
     for note in notes {
