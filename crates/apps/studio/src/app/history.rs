@@ -1,18 +1,27 @@
 //! The project history panel's state (docs/apps/studio/project-history.md): the
-//! authoring repository, its last status and the diff and log shown.
+//! authoring repository, its last status, branches and recent commits, the
+//! diff and log shown, and the Studio drafts that are not files yet.
 //! Every call goes through `api::history`, which the panel and the agent API
 //! share.
 
 use std::path::PathBuf;
 
-use ::workspace::history::{Commit, Diff, Status};
+use ::workspace::history::{Branch, Commit, Diff, Status};
+
+use super::{App, ToolKind};
 
 #[derive(Default)]
 pub struct History {
     /// The authoring repository's top, once started or opened.
     pub root: Option<PathBuf>,
-    /// The last status read (refreshed after each call).
+    /// The last status read (refreshed after each call). Its `state` is what
+    /// the window's edits pass back, so an edit made from a stale view is
+    /// refused.
     pub status: Option<Status>,
+    /// The local branches, the current one first.
+    pub branches: Vec<Branch>,
+    /// The project's last commits from `HEAD`, with the branches at each.
+    pub recent: Vec<Commit>,
     /// The diff of the path selected: its path and whether staged.
     pub diff: Option<Diff>,
     /// The commits of the asset selected.
@@ -21,4 +30,33 @@ pub struct History {
     pub shown: bool,
     /// What the last command said, or why it was refused.
     pub result: Option<Result<String, String>>,
+}
+
+impl App {
+    /// The documents with unsaved Studio edits, by title: held in the
+    /// editor, not files yet, so no status, stage or commit sees them. A
+    /// switch that moves files is refused while any is open.
+    pub fn history_drafts(&self) -> Vec<String> {
+        let mut out: Vec<String> = Vec::new();
+        for tab in self.tabs() {
+            if self.doc_dirty(tab.doc) {
+                push_unique(&mut out, self.doc_title(tab.doc));
+            }
+        }
+        // A tool's edits with no tab up that shows them (an agent edit).
+        if out.is_empty() {
+            for tool in ToolKind::ALL {
+                if self.tool_dirty(tool) {
+                    push_unique(&mut out, tool.title().to_owned());
+                }
+            }
+        }
+        out
+    }
+}
+
+fn push_unique(out: &mut Vec<String>, title: String) {
+    if !out.contains(&title) {
+        out.push(title);
+    }
 }

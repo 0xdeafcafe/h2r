@@ -559,6 +559,9 @@ pub mod method {
     pub const HISTORY_COMMIT: &str = "history.commit";
     pub const HISTORY_RESTORE: &str = "history.restore";
     pub const HISTORY_LOG: &str = "history.log";
+    pub const HISTORY_BRANCHES: &str = "history.branches";
+    pub const HISTORY_BRANCH: &str = "history.branch";
+    pub const HISTORY_SWITCH: &str = "history.switch";
     pub const PLAYTEST_STATIC: &str = "playtest.static";
     pub const PLAYTEST_RUN: &str = "playtest.run";
     pub const PLAYTEST_STATUS: &str = "playtest.status";
