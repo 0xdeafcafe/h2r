@@ -2,12 +2,6 @@
 # halo3` (docs/games/h3/scenario.md). Every value here is authored for the
 # level, not read from the Halo 3 map.
 
-# The retail Halo 2 multiplayer level whose first starting location, netgame
-# flag and netgame equipment entry each converted one is written on, as for
-# Guardian. A cold, compact Forerunner-and-ice arena: Lockout. It must be
-# extracted into the store (`h2 tags extract`).
-base = "lockout"
-
 # Halo 2 fog, authored. Halo 3 draws Chill's surfaces and sky under its
 # atmosphere's first setting (`skya` levels\multi\chill\sky\chill,
 # `chill_fog`: colour (0.745, 0.855, 1.0), Mie multiplier 1.2 against a

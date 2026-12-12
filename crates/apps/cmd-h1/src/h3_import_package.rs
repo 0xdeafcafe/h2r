@@ -10,14 +10,11 @@
 //! for another reason), the import says so, no unit is done, and the game
 //! boots; the next prepare tries again. A map that cannot import is that
 //! unit's failure, named; the other maps' units are done.
-use std::fs::File;
-use std::io::BufReader;
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::path::{Path, PathBuf};
 
 use anyhow::Result;
 use workspace::{ConvertSpec, Converter, Input, Unit};
-use xiso::Xiso;
 
 use super::{Request, Summary, converter_version, disc_maps, import};
 
@@ -102,16 +99,6 @@ impl Converter for Halo3 {
                 self.game_disc.display()
             )
         })?;
-        // The globals' materials come from the Halo 2 disc image.
-        let is_iso = File::open(&self.game_disc)
-            .ok()
-            .is_some_and(|f| Xiso::open(BufReader::new(f)).is_ok());
-        if !is_iso {
-            return Err(format!(
-                "{} is not a disc image, and the conversion needs the Halo 2 disc's materials",
-                self.game_disc.display()
-            ));
-        }
         let (size, mtime) = size_mtime(&h3).map_err(|e| format!("{}: {e}", h3.display()))?;
         Ok(Input {
             label: h3.display().to_string(),
@@ -193,7 +180,6 @@ impl Halo3 {
             &Request {
                 iso: h3,
                 data: &self.data,
-                h2_disc: &self.game_disc,
                 maps,
                 content: &content,
                 force: self.force,

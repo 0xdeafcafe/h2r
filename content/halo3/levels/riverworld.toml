@@ -2,11 +2,6 @@
 # `h2 import halo3` (docs/games/h3/scenario.md). Every value here is authored
 # for the level, not read from the Halo 3 map.
 
-# The retail Halo 2 multiplayer level whose first starting location, netgame
-# flag and netgame equipment entry each converted one is written on, as for
-# Guardian. It must be extracted into the store (`h2 tags extract`).
-base = "beavercreek"
-
 # Halo 2 fog, authored. Valhalla's clusters name no atmosphere, so Halo 3
 # draws its surfaces under the first setting (`haze_level`; the sky's parts
 # name their own, docs/games/h3/objects.md, "The sky's atmosphere"); the

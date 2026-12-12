@@ -25,8 +25,7 @@
 //! | `+0x290` cluster data, `+0x388` BSP points | `0x34`, `0x10` | one element per BSP, as the Halo 1 campaign writes them |
 //! | `+0x340` atmosphere | `0xf4` | one element: the level's authored fog ([`Level::fog`]) |
 //!
-//! A start, flag or item element is a copy of the retail base's first
-//! ([`Bases`]) with the fields above written over it. Anything the
+//! Starts, flags and items each begin with an empty Halo 2 record. Anything the
 //! conversion does not write is in [`Report::unmapped`], named with the
 //! Halo 3 tag it came from: a placement left out (a respawn zone, a
 //! Juggernaut or VIP goal, an object that did not convert, an item whose
@@ -102,11 +101,12 @@ mod flag {
     pub const IDENTIFIER: usize = 0x14;
 }
 
-/// Netgame equipment fields written over the base (`map::scenario_layout`).
+/// Netgame equipment fields (`map::scenario_layout`).
 pub mod item {
     pub const SLOTS: usize = 0x04;
     pub const RESPAWN: usize = 0x0e;
     pub const ABANDON: usize = 0x10;
+    pub const CLASS: usize = 0x14;
     pub const POSITION: usize = 0x40;
     pub const ORIENTATION: usize = 0x4c;
     pub const ITEM: u32 = 0x58;
@@ -1005,34 +1005,21 @@ fn object_losses(p: &Placement) -> Vec<String> {
     out
 }
 
-/// The retail elements every converted start, flag and item is written
-/// over: each the first of its block in a retail Halo 2 multiplayer
-/// scenario (the Halo 1 import's precedent), with the string IDs it names
-/// as fixups. A base names no tag and no block: what the importer reads
-/// refuses one that does.
-#[derive(Clone, Debug, PartialEq)]
-pub struct Bases {
-    /// A starting location, `0x34` bytes.
-    pub start: Block,
-    /// A netgame flag, `0x20` bytes.
-    pub flag: Block,
-    /// A netgame equipment entry, `0x90` bytes.
-    pub item: Block,
-}
-
-impl Bases {
-    fn check(&self) -> Result<()> {
-        for (what, b, kind) in [
-            ("start", &self.start, BlockKind::StartingLocations),
-            ("flag", &self.flag, BlockKind::NetgameFlags),
-            ("item", &self.item, BlockKind::NetgameEquipment),
-        ] {
-            let want = layout_of(kind).stride as usize;
-            if b.bytes.len() != want {
-                return Err(invalid(format!("the base {what} is {} bytes, not {want:#x}", b.bytes.len())));
-            }
-        }
-        Ok(())
+/// The spawner uses +0x14 to choose the variant's settings. Vehicles
+/// take the class of the resolved Halo 2 collection, including aliases
+/// (docs/games/h1/multiplayer/multiplayer-vehicles.md).
+fn equipment_class(object: &Object, collection: &TagKey) -> u8 {
+    match object.group.as_str() {
+        "vehi" => match collection.path.rsplit('\\').next() {
+            Some("warthog" | "warthog_gauss") => 1,
+            Some("ghost") => 2,
+            Some("wraith" | "scorpion") => 3,
+            Some("banshee") => 4,
+            _ => 6, // turret collections made by the import
+        },
+        "eqip" if object.name().ends_with("_grenade") => 8,
+        "eqip" => 9,
+        _ => 0,
     }
 }
 
@@ -1077,7 +1064,6 @@ pub struct Level<'a> {
     /// Halo 3's own atmosphere (docs/games/h3/scenario.md, "Fog and the
     /// structure").
     pub fog: Option<Fog>,
-    pub bases: &'a Bases,
     /// The Halo 2 collection of an item: the sandbox rows' Halo 2 tag, then
     /// the retail collection holding it alone.
     pub items: Items<'a>,
@@ -1765,7 +1751,6 @@ fn flock_blocks(
 
 /// Converts `src` into a Halo 2 multiplayer scenario (module docs).
 pub fn convert(src: &Source, level: &Level<'_>) -> Result<Converted> {
-    level.bases.check()?;
     let prefix = Game::Halo3.prefix();
     let mut refs = Refs::new();
     let mut misses = Misses::default();
@@ -1775,7 +1760,7 @@ pub fn convert(src: &Source, level: &Level<'_>) -> Result<Converted> {
     };
 
     let start_of = |position: [f32; 3], facing: f32, team: u16, bsp: i16, mode: Option<u16>| {
-        let mut b = level.bases.start.clone();
+        let mut b = Block::zeroed(layout_of(BlockKind::StartingLocations).stride as usize);
         put3(&mut b, 0, position);
         b.put_f32(0x0c, facing)
             .put_u16(start::TEAM, team)
@@ -1787,7 +1772,7 @@ pub fn convert(src: &Source, level: &Level<'_>) -> Result<Converted> {
         b
     };
     let flag_of = |position: [f32; 3], facing: f32, ty: u16, team: u16, identifier: i16| {
-        let mut b = level.bases.flag.clone();
+        let mut b = Block::zeroed(layout_of(BlockKind::NetgameFlags).stride as usize);
         put3(&mut b, 0, position);
         b.put_f32(flag::FACING, facing)
             .put_u16(flag::TYPE, ty)
@@ -1969,7 +1954,8 @@ pub fn convert(src: &Source, level: &Level<'_>) -> Result<Converted> {
                         continue;
                     }
                 };
-                let mut b = level.bases.item.clone();
+                let mut b = Block::zeroed(layout_of(BlockKind::NetgameEquipment).stride as usize);
+                b.bytes[item::CLASS] = equipment_class(object, &to);
                 for (k, s) in slots.iter().enumerate() {
                     b.put_u16(item::SLOTS + 2 * k, *s as u16);
                 }

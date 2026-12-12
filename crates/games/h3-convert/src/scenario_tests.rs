@@ -37,16 +37,6 @@ fn place(block: &'static str, o: Option<Object>, at: [f32; 3], m: Option<Mp>) ->
     }
 }
 
-fn bases() -> Bases {
-    let mut item = vec![0u8; 0x90];
-    item[0x14] = 3; // the retail entry's type byte, kept
-    Bases {
-        start: Block::new(vec![0xaa; 0x34]),
-        flag: Block::new(vec![0; 0x20]),
-        item: Block::new(item),
-    }
-}
-
 fn bsp() -> BspRef {
     BspRef {
         sbsp: TagKey::new(FourCC(*b"sbsp"), "halo3\\levels\\multi\\test\\test"),
@@ -165,13 +155,11 @@ fn fog() -> Fog {
 }
 
 fn convert_test() -> Converted {
-    let b = bases();
     let bsps = [bsp()];
     let level = Level {
         key: TagKey::new(FourCC(*b"scnr"), "halo3\\levels\\multi\\test\\test"),
         bsps: &bsps,
         fog: Some(fog()),
-        bases: &b,
         items: &items,
         objects: &objects,
         skies: &skies,
@@ -185,13 +173,11 @@ fn convert_test() -> Converted {
 /// 3's own atmosphere (docs/games/h3/scenario.md, "Fog and the structure").
 #[test]
 fn a_level_with_no_authored_fog_writes_no_atmosphere_block() {
-    let b = bases();
     let bsps = [bsp()];
     let level = Level {
         key: TagKey::new(FourCC(*b"scnr"), "halo3\\levels\\multi\\test\\test"),
         bsps: &bsps,
         fog: None,
-        bases: &b,
         items: &items,
         objects: &objects,
         skies: &skies,
@@ -208,14 +194,12 @@ fn a_level_with_no_authored_fog_writes_no_atmosphere_block() {
 /// game reads as Halo 3's atmosphere; authored fog wins.
 #[test]
 fn a_camera_atmosphere_writes_one_marked_element_a_slot() {
-    let b = bases();
     let bsps = [BspRef { camera_slots: 3, ..bsp() }];
     let make = |fog: Option<Fog>| {
         let level = Level {
             key: TagKey::new(FourCC(*b"scnr"), "halo3\\levels\\multi\\test\\test"),
             bsps: &bsps,
             fog,
-            bases: &b,
             items: &items,
             objects: &objects,
             skies: &skies,
@@ -277,7 +261,7 @@ fn starts_come_from_the_starting_location_respawn_points_and_initial_spawns() {
     assert_eq!(u16_at(s(1), 0x14), 12, "a respawn point is in every game");
     // Slayer's initial spawn: blue, Slayer (2), first spawn only (1).
     assert_eq!((u16_at(s(2), 0x10), u16_at(s(2), 0x14), u16_at(s(2), 0x1c)), (1, 2, 1));
-    assert_eq!(&s(2)[0x24..0x34], &[0xaa; 0x10], "the base's other bytes kept");
+    assert_eq!(&s(2)[0x24..0x34], &[0; 0x10], "unused fields start empty");
 }
 
 /// Halo 3's eight teams keep their colour in Halo 2's order and neutral
@@ -303,13 +287,11 @@ fn free_for_all_initial_spawns_keep_their_teams() {
         .map(|t| place("scenery", obj("scen", "objects\\multi\\slayer\\slayer_initial_spawn_point"), [f32::from(t), 0.0, 0.0], Some(mp(t))))
         .collect();
     let src = Source { path: "levels\\multi\\test\\test".into(), starts: Vec::new(), placements: spawns, profiles: Vec::new(), ..Source::default() };
-    let b = bases();
     let bsps = [bsp()];
     let level = Level {
         key: TagKey::new(FourCC(*b"scnr"), "halo3\\x"),
         bsps: &bsps,
         fog: Some(fog()),
-        bases: &b,
         items: &items,
         objects: &objects,
         skies: &skies,
@@ -368,13 +350,11 @@ fn an_asymmetric_only_objective_is_left_out_and_named() {
         profiles: Vec::new(),
         ..Source::default()
     };
-    let b = bases();
     let bsps = [bsp()];
     let level = Level {
         key: TagKey::new(FourCC(*b"scnr"), "halo3\\x"),
         bsps: &bsps,
         fog: Some(fog()),
-        bases: &b,
         items: &items,
         objects: &objects,
         skies: &skies,
@@ -398,7 +378,7 @@ fn items_name_their_sandbox_tag_with_their_timing() {
         assert_eq!(u16_at(b, 4 + 2 * k) as i16, game_types::ALL);
     }
     assert_eq!((u16_at(b, 0x0e), u16_at(b, 0x10)), (45, 7));
-    assert_eq!(b[0x14], 3, "the base's type byte kept");
+    assert_eq!(b[0x14], 0, "a weapon uses the weapon options");
     assert_eq!((f32_at(b, 0x40), f32_at(b, 0x4c)), (5.0, 0.5));
     let item = items
         .fixups
@@ -429,13 +409,11 @@ fn the_first_starting_profile_is_the_starting_equipment() {
     let mut src = source();
     let profile = |primary, secondary| Profile { primary, secondary, grenades: [2, 0, 0, 0] };
     src.profiles = vec![profile(obj("weap", AR), obj("weap", HAMMER)), profile(obj("weap", AR), None)];
-    let b = bases();
     let bsps = [bsp()];
     let level = Level {
         key: TagKey::new(FourCC(*b"scnr"), "halo3\\levels\\multi\\test\\test"),
         bsps: &bsps,
         fog: Some(fog()),
-        bases: &b,
         items: &items,
         objects: &objects,
         skies: &skies,
@@ -549,22 +527,16 @@ fn a_round_hill_has_eight_corners_and_a_sizeless_one_is_refused() {
 }
 
 #[test]
-fn a_short_base_element_is_refused() {
-    let mut b = bases();
-    b.item.bytes.truncate(0x40);
-    let bsps = [bsp()];
-    let level = Level {
-        key: TagKey::new(FourCC(*b"scnr"), "halo3\\x"),
-        bsps: &bsps,
-        fog: Some(fog()),
-        bases: &b,
-        items: &items,
-        objects: &objects,
-        skies: &skies,
-        sound_scenery: &sound_scenery,
+fn each_placement_gets_its_own_variant_class() {
+    let class = |group, name, to| {
+        equipment_class(&obj(group, name).unwrap(), &TagKey::new(FourCC(*b"vehc"), to))
     };
-    let e = convert(&source(), &level).unwrap_err().to_string();
-    assert!(e.contains("item"), "{e}");
+    assert_eq!(class("vehi", "mongoose", r"multiplayer\single_vehicles\ghost"), 2);
+    assert_eq!(class("vehi", "wraith", "wraith"), 3);
+    assert_eq!(class("vehi", "shade", "c_turret_ap"), 6);
+    assert_eq!(class("eqip", "frag_grenade", "frag"), 8);
+    assert_eq!(class("eqip", "active_camo", "camo"), 9);
+    assert_eq!(class("weap", "smg", "smg"), 0);
 }
 
 /// The Halo 2 key of `block`'s element `k`'s tag reference at `at`.
@@ -615,13 +587,11 @@ fn object_source() -> Source {
 }
 
 fn convert_objects() -> Converted {
-    let b = bases();
     let bsps = [bsp()];
     let level = Level {
         key: TagKey::new(FourCC(*b"scnr"), "halo3\\levels\\multi\\test\\test"),
         bsps: &bsps,
         fog: Some(fog()),
-        bases: &b,
         items: &items,
         objects: &objects,
         skies: &skies,
@@ -774,13 +744,11 @@ fn a_crate_converted_as_scenery_is_placed_in_the_scenery_block() {
         ],
         ..Source::default()
     };
-    let b = bases();
     let bsps = [bsp()];
     let level = Level {
         key: TagKey::new(FourCC(*b"scnr"), "halo3\\levels\\multi\\test\\test"),
         bsps: &bsps,
         fog: Some(fog()),
-        bases: &b,
         items: &items,
         objects: &as_scenery,
         skies: &skies,
@@ -920,13 +888,11 @@ fn disc_guardian_s_scenario_converts_with_its_starts_flags_and_items() {
             n => Err(format!("{n}: not in this test's table")),
         }
     };
-    let b = bases();
     let bsps = [bsp()];
     let level = Level {
         key: TagKey::new(FourCC(*b"scnr"), format!("halo3\\{name}")),
         bsps: &bsps,
         fog: Some(fog()),
-        bases: &b,
         items: &table,
         objects: &objects,
         skies: &skies,
@@ -971,13 +937,11 @@ fn bsp_with_sound() -> BspRef {
 
 #[test]
 fn the_scenario_holds_the_ambient_sound_palettes_and_each_cluster_s_entries() {
-    let b = bases();
     let bsps = [bsp_with_sound()];
     let level = Level {
         key: TagKey::new(FourCC(*b"scnr"), "halo3\\levels\\multi\\test\\test"),
         bsps: &bsps,
         fog: Some(fog()),
-        bases: &b,
         items: &items,
         objects: &objects,
         skies: &skies,
@@ -1022,13 +986,11 @@ fn sound_scenery_is_placed_at_halo_3_s_distances() {
     let mut c = place("sound_scenery", obj("ssce", CREEK), [0.0; 3], None);
     c.sound = sound(2, [0.0, 0.0], [0.0, 0.0], 0.0);
     let src = Source { path: "levels\\multi\\test\\test".into(), placements: vec![a, b, c], ..Source::default() };
-    let bases = bases();
     let bsps = [bsp()];
     let level = Level {
         key: TagKey::new(FourCC(*b"scnr"), "halo3\\levels\\multi\\test\\test"),
         bsps: &bsps,
         fog: Some(fog()),
-        bases: &bases,
         items: &items,
         objects: &objects,
         skies: &skies,
@@ -1130,13 +1092,11 @@ fn bsp_source() -> Source {
 }
 
 fn convert_bsp(src: &Source) -> Converted {
-    let b = bases();
     let bsps = [bsp()];
     let level = Level {
         key: TagKey::new(FourCC(*b"scnr"), "halo3\\levels\\multi\\test\\test"),
         bsps: &bsps,
         fog: Some(fog()),
-        bases: &b,
         items: &items,
         objects: &objects,
         skies: &skies,
@@ -1738,14 +1698,12 @@ fn disc_creatures_and_flocks_are_read_and_named() {
             assert!(f.boids[1] > 0 && !f.sources.is_empty(), "{map}: a flock has boids and sources: {f:?}");
         }
         // The flocks convert, every creature standing in as converted.
-        let b = bases();
         let bsps = [bsp()];
         let all = |o: &Object| -> std::result::Result<TagKey, String> { Ok(o.key("halo3\\")) };
         let level = Level {
             key: TagKey::new(FourCC(*b"scnr"), "halo3\\levels\\multi\\test\\test"),
             bsps: &bsps,
             fog: Some(fog()),
-            bases: &b,
             items: &items,
             objects: &all,
             skies: &skies,

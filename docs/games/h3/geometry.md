@@ -92,7 +92,7 @@ Surface flag bits 0-5 carry over; bit 6 `slip` and bit 7 `plane negated` (Assemb
 
 ### Global materials
 
-Halo 3's global materials come across as themselves. The import reads every material of the map's globals (`h3_convert::materials::read_globals`, `h3-map` `defs/matg.txt`) and indexes them after Halo 2's: Halo 3 material `k` is element `N + k` of a build's globals materials (`matg +0x150`), `N` Halo 2's count from `beavercreek.map`.
+Halo 3's global materials come across as themselves. The import reads every material of the map's globals (`h3_convert::materials::read_globals`, `h3-map` `defs/matg.txt`) and indexes them after Halo 2's: Halo 3 material `k` is element `N + k` of a build's globals materials (`matg +0x150`), `N` Halo 2's count from the exported multiplayer `globals\globals.matg`.
 
 | Step | Rule |
 |---|---|
@@ -100,7 +100,7 @@ Halo 3's global materials come across as themselves. The import reads every mate
 | Index | `materials::index` over `materials::globals` (Halo 2's names, then Halo 3's): Halo 3's own element first, so a name both games have (`hard_metal_thin`) is Halo 3's; a name Halo 3's globals lack (`metal`, `collision`) takes its `materials::TABLE` alias, Halo 2's element |
 | Written | `sbsp+0x0c` collision materials `+0x08`, `hlmt +0x58` materials `+0x10`, vehicle friction points, projectile material responses: `i16` |
 | Unmatched | one error from `to_store` naming all; never index 0 |
-| Names from | `h2 import halo3` reads `beavercreek.map` on the Halo 2 disc (`--disc`, `$H2_DISC`, `halo2.iso` beside the Halo 3 disc, `disc/halo2.iso`) and the map's own globals |
+| Names from | `h2 import halo3` reads the exported Halo 2 multiplayer material names in order and the Halo 3 map’s own globals |
 
 The level step stores the materials as a sheet, `halo3\globals\materials` (`matg`; `h3_store_level::material_step`, `materials::port`, `materials::sheet_out`). Its element is Halo 2's `0xb4` element followed by a `0x60` extension (`h1_convert::materials::sheet`):
 
