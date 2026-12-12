@@ -74,6 +74,7 @@ sim-collision-bridge = { path = "crates/engine/sim-collision-bridge" }
 sim-havok = { path = "crates/engine/sim-havok" }
 sim-objects = { path = "crates/engine/sim-objects" }
 sim-script = { path = "crates/engine/sim-script" }
+sim-section = { path = "crates/engine/sim-section" }
 sim-players = { path = "crates/engine/sim-players" }
 sim-game = { path = "crates/engine/sim-game" }
 sim-sound = { path = "crates/engine/sim-sound" }

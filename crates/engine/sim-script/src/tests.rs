@@ -111,6 +111,26 @@ fn the_world_saves_and_restores_the_scripts_section() {
 }
 
 #[test]
+fn scripts_keep_the_v1_section_and_reject_invalid_bytes_without_installing() {
+    use sim_section::{RestoreError, Store};
+    let shared = new_shared();
+    let store = ScriptStore(shared.clone());
+    assert_eq!((store.kind(), store.version(), store.encode()), (9, 1, vec![0]));
+    assert_eq!(store.section_hash(), 0xaf63_bd4c_8601_b7df);
+    let mut world = World::new(7);
+    world.attach(Box::new(store)).unwrap();
+    let saved = world.save();
+    let mut bad = saved.clone();
+    // Magic, sized stamp, then the RNG section (8-byte header and u32 state).
+    let start = 8 + sim_section::BUILD_STAMP.len() + 8 + 4;
+    assert_eq!(&bad[start..start + 9], &[9, 0, 1, 0, 1, 0, 0, 0, 0]);
+    bad[start + 8] = 2;
+    assert_eq!(world.restore_into(&bad), Err(RestoreError::Corrupt { kind: 9, what: "presence byte" }));
+    assert_eq!(lock(&shared).generation(), 0);
+    assert_eq!(world.save(), saved);
+}
+
+#[test]
 fn a_damaged_section_is_a_typed_error() {
     let shared = new_shared();
     let mut world = World::new(1);

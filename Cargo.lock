@@ -9867,8 +9867,13 @@ name = "sim-script"
 version = "0.1.0"
 dependencies = [
  "hs",
+ "sim-section",
  "sim-world",
 ]
+
+[[package]]
+name = "sim-section"
+version = "0.1.0"
 
 [[package]]
 name = "sim-sound"
@@ -9903,6 +9908,7 @@ name = "sim-world"
 version = "0.1.0"
 dependencies = [
  "sim-core",
+ "sim-section",
 ]
 
 [[package]]
