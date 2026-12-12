@@ -122,17 +122,8 @@ fn explain(args: Vec<String>) -> Result<()> {
         .unwrap_or_default();
     let id = if Mix::is_mix(&target) {
         let m = Mix::parse(&target).map_err(|e| anyhow::anyhow!("{e}"))?;
-        let one = |id: &str| if id == NATIVE { native.clone() } else { id.to_owned() };
-        let m = Mix {
-            hud: one(&m.hud),
-            weapons: one(&m.weapons),
-            vehicles: one(&m.vehicles),
-            bipeds: one(&m.bipeds),
-            gameplay: one(&m.gameplay),
-            campaign: one(&m.campaign),
-            characters: one(&m.characters),
-        };
         let m = if campaign { m.for_campaign() } else { m.for_multiplayer() };
+        let m = m.resolve_native(&native);
         set.add_mix(&m).map_err(|e| anyhow::anyhow!("{e}"))?;
         m.single().map(str::to_owned).unwrap_or_else(|| m.id())
     } else if target == NATIVE {

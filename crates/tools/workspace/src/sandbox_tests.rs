@@ -720,6 +720,7 @@ fn sandbox_halo3_covers_the_other_games_item_roles() {
 /// A mix whose gameplay is the bipeds' and campaign the hud's.
 fn mix(hud: &str, weapons: &str, vehicles: &str, bipeds: &str) -> Mix {
     Mix {
+        campaign_overrides: Default::default(),
         hud: hud.into(),
         weapons: weapons.into(),
         vehicles: vehicles.into(),

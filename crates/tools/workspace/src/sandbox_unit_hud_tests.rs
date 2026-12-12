@@ -96,6 +96,7 @@ fn sandbox_with(id: &str, prefix: &str, hud: &str, more: &str) -> Sandbox {
 
 fn mix(hud: &str, bipeds: &str) -> Mix {
     Mix {
+        campaign_overrides: Default::default(),
         hud: hud.into(),
         weapons: bipeds.into(),
         vehicles: bipeds.into(),

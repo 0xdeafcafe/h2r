@@ -67,15 +67,21 @@ impl ActiveSandbox {
 /// The prefix of a mixed sandbox's id.
 pub const MIX_PREFIX: &str = "mix:";
 
-/// A sandbox mixed by axis: each axis takes its rows from one sandbox id
-/// (`native` or a sandbox of the set) (docs/games/h1/asset-store.md, "Mixed
-/// sandboxes"). Its id is
-/// `mix:hud=<id>,weapons=<id>,vehicles=<id>,bipeds=<id>,gameplay=<id>,campaign=<id>[,characters=<id>]`,
-/// in that order; a mix whose axes are all one id is that id, not a mix.
-///
-/// A multiplayer level takes the first five axes. A campaign level takes
-/// `campaign` for its hud, weapons, vehicles and bipeds (campaign is never
-/// mixed by those), `characters` for its cast and `gameplay` for its rules.
+/// Optional campaign choices in a mixed sandbox id. A legacy id uses
+/// the campaign preset for the first four and the shared gameplay choice.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Hash)]
+pub struct CampaignOverrides {
+    pub hud: Option<String>,
+    pub weapons: Option<String>,
+    pub vehicles: Option<String>,
+    pub bipeds: Option<String>,
+    pub gameplay: Option<String>,
+}
+
+/// A sandbox mixed by axis. Each axis names a sandbox or `native`.
+/// Project the active mix with [`Self::for_campaign`] or [`Self::for_multiplayer`]
+/// before resolving the level's native sandbox and building its image.
+/// See docs/games/h1/asset-store.md, "Mixed sandboxes".
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub struct Mix {
     /// HUD style, the player units' HUD alarms, the multiplayer announcer.
@@ -92,16 +98,18 @@ pub struct Mix {
     /// packs, a health meter on every player biped's HUD) or shields with
     /// recharging health.
     pub gameplay: String,
-    /// A campaign level takes its HUD, weapons, vehicles and player from here.
+    /// Base sandbox for the campaign.
     pub campaign: String,
     /// The campaign AI cast. An omitted choice follows the campaign sandbox.
     pub characters: String,
+    pub campaign_overrides: CampaignOverrides,
 }
 
 impl Mix {
     /// The axes' names, in id order.
-    pub const AXES: [&'static str; 7] = [
+    pub const AXES: [&'static str; 12] = [
         "hud", "weapons", "vehicles", "bipeds", "gameplay", "campaign", "characters",
+        "campaign_hud", "campaign_weapons", "campaign_vehicles", "campaign_bipeds", "campaign_gameplay",
     ];
 
     /// Every axis from `id`.
@@ -114,11 +122,13 @@ impl Mix {
             gameplay: id.to_owned(),
             campaign: id.to_owned(),
             characters: id.to_owned(),
+            campaign_overrides: CampaignOverrides::default(),
         }
     }
 
     /// The axes in id order, with their names.
-    pub fn axes(&self) -> [(&'static str, &str); 7] {
+    pub fn axes(&self) -> [(&'static str, &str); 12] {
+        let c = &self.campaign_overrides;
         [
             ("hud", &self.hud),
             ("weapons", &self.weapons),
@@ -127,6 +137,11 @@ impl Mix {
             ("gameplay", &self.gameplay),
             ("campaign", &self.campaign),
             ("characters", &self.characters),
+            ("campaign_hud", c.hud.as_deref().unwrap_or(&self.campaign)),
+            ("campaign_weapons", c.weapons.as_deref().unwrap_or(&self.campaign)),
+            ("campaign_vehicles", c.vehicles.as_deref().unwrap_or(&self.campaign)),
+            ("campaign_bipeds", c.bipeds.as_deref().unwrap_or(&self.campaign)),
+            ("campaign_gameplay", c.gameplay.as_deref().unwrap_or(&self.gameplay)),
         ]
     }
 
@@ -144,15 +159,19 @@ impl Mix {
         }
         let parts: Vec<String> = self
             .axes()
-            .iter()
-            .filter(|(k, _)| *k != "characters" || self.characters != self.campaign)
+            .into_iter()
+            .filter(|(k, v)| match *k {
+                "campaign_gameplay" => *v != self.gameplay,
+                "characters" | "campaign_hud" | "campaign_weapons" | "campaign_vehicles" | "campaign_bipeds" => *v != self.campaign,
+                _ => true,
+            })
             .map(|(k, v)| format!("{k}={v}"))
             .collect();
         format!("{MIX_PREFIX}{}", parts.join(","))
     }
 
     /// Reads a sandbox id: a plain id is that id on every axis; a `mix:` id
-    /// names six required axes and optionally a distinct AI cast, in any order.
+    /// names six required axes and optional campaign choices, in any order.
     pub fn parse(id: &str) -> std::result::Result<Self, String> {
         let Some(body) = id.strip_prefix(MIX_PREFIX) else {
             if id.is_empty() || id.contains([',', '=']) {
@@ -160,7 +179,7 @@ impl Mix {
             }
             return Ok(Self::uniform(id));
         };
-        let mut got: [Option<String>; 7] = Default::default();
+        let mut got: [Option<String>; Self::AXES.len()] = Default::default();
         for part in body.split(',') {
             let (k, v) = part
                 .split_once('=')
@@ -171,7 +190,7 @@ impl Mix {
                     Self::AXES.join(", ")
                 )
             })?;
-            if v.is_empty() || v.contains(':') {
+            if v.is_empty() || v.contains([':', '=']) {
                 return Err(format!("sandbox id {id:?}: axis {k} names no sandbox"));
             }
             if got[i].replace(v.to_owned()).is_some() {
@@ -186,6 +205,11 @@ impl Mix {
             Some(gameplay),
             Some(campaign),
             characters,
+            campaign_hud,
+            campaign_weapons,
+            campaign_vehicles,
+            campaign_bipeds,
+            campaign_gameplay,
         ] = got
         else {
             let missing: Vec<&str> = Self::AXES
@@ -202,23 +226,56 @@ impl Mix {
             vehicles,
             bipeds,
             gameplay,
+            campaign_overrides: CampaignOverrides {
+                hud: campaign_hud,
+                weapons: campaign_weapons,
+                vehicles: campaign_vehicles,
+                bipeds: campaign_bipeds,
+                gameplay: campaign_gameplay,
+            },
             characters: characters.unwrap_or_else(|| campaign.clone()),
             campaign,
         })
     }
 
-    /// The mix a campaign level takes: `campaign` on every axis but
-    /// `gameplay` and `characters`.
+    /// Fold in the campaign choices. Keep overrides which still differ
+    /// from the preset so a saved run projects to the same mix on Resume.
     pub fn for_campaign(&self) -> Self {
-        let mut m = Self::uniform(&self.campaign);
-        m.gameplay = self.gameplay.clone();
-        m.characters = self.characters.clone();
+        let c = &self.campaign_overrides;
+        let mut m = self.clone();
+        m.hud = c.hud.clone().unwrap_or_else(|| self.campaign.clone());
+        m.weapons = c.weapons.clone().unwrap_or_else(|| self.campaign.clone());
+        m.vehicles = c.vehicles.clone().unwrap_or_else(|| self.campaign.clone());
+        m.bipeds = c.bipeds.clone().unwrap_or_else(|| self.campaign.clone());
+        m.gameplay = c.gameplay.clone().unwrap_or_else(|| self.gameplay.clone());
+        m.campaign_overrides.gameplay = None;
         m
     }
 
     /// Campaign settings never change a multiplayer image or its cache key.
     pub fn for_multiplayer(&self) -> Self {
-        Self { campaign: self.hud.clone(), characters: self.bipeds.clone(), ..self.clone() }
+        Self {
+            campaign: self.hud.clone(),
+            characters: self.bipeds.clone(),
+            campaign_overrides: CampaignOverrides::default(),
+            ..self.clone()
+        }
+    }
+
+    /// Replace `native` in both the level's axes and its saved campaign choices.
+    pub fn resolve_native(mut self, native: &str) -> Self {
+        let c = &mut self.campaign_overrides;
+        let overrides = [&mut c.hud, &mut c.weapons, &mut c.vehicles, &mut c.bipeds, &mut c.gameplay];
+        let axes = [
+            &mut self.hud, &mut self.weapons, &mut self.vehicles, &mut self.bipeds,
+            &mut self.gameplay, &mut self.campaign, &mut self.characters,
+        ];
+        for axis in axes.into_iter().chain(overrides.into_iter().flatten()) {
+            if axis.as_str() == NATIVE {
+                *axis = native.to_owned();
+            }
+        }
+        self
     }
 
     /// Whether `id` names a mix of more than one sandbox.
@@ -797,6 +854,7 @@ mod mix_tests {
             gameplay: "halo1".into(),
             campaign: "halo2".into(),
             characters: "halo2".into(),
+            campaign_overrides: CampaignOverrides::default(),
         };
         let id = m.id();
         assert_eq!(
