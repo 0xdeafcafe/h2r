@@ -36,7 +36,7 @@ Sampler `s<n>` is texture fetch constant `tf<n>`; a pixel shader's bool `b<n>` a
 
 ## The stored material
 
-A level `rmsh`, `rmtr` or `rmhg` a native family covers is stored under its own key of group `rmsh` (`h3_tags::shader`), a fixed 0x2f0-byte root naming the converted maps: up to four layers of base, detail and bump map, the terrain's blend map, a standard material's self-illumination, albedo option (with its second and third maps) and alpha test, the blend mode, glass's Fresnel values, the halogram's edge fade and a sky material's atmosphere ([objects.md](objects.md), "The sky's atmosphere"). Every other material stays a copy of Halo 2's `shaders\invalid` under a `shad` key, named in the import's errors with the category that refused it.
+A level `rmsh`, `rmtr` or `rmhg` a native family covers is stored under its own key of group `rmsh` (`h3_tags::shader`), a fixed-size root (`h3_tags::shader::ROOT`) naming the converted maps: up to four layers of base, detail and bump map, the terrain's blend map, a standard material's self-illumination, albedo option (with its second and third maps) and alpha test, the blend mode, glass's Fresnel values, the halogram's edge fade and a sky material's atmosphere ([objects.md](objects.md), "The sky's atmosphere"). Every other material stays a copy of Halo 2's `shaders\invalid` under a `shad` key, named in the import's errors with the category that refused it.
 
 | Offset | Field | From |
 |---|---|---|
@@ -173,14 +173,15 @@ Culling is off, depth tests `LessEqual`, as Halo 1's world families; an opaque m
 
 Retail fogs a surface in the vertex stage: every shared vertex shader (glvs `shaders\shader_shared_vertex_shaders`) runs the atmosphere routine of [objects.md](objects.md), "The sky's atmosphere", on the seven constants `c233`..`c238`, `c15`, and hands the pixel stage the extinction in `o6` and the inscatter in `o7`. The world vertex type's `static_per_pixel` (glvs compiled shader 1, slots 15 to 60) is the rigid `vertex_color_lighting`'s routine op for op. The pixel stage's `mad r0.xyz, r0, r6, r7` then takes the lit colour to `lit * extinction + inscatter` before the exposure (standard and glass; the halogram multiplies by the extinction alone). An additive `rmsh` (blend mode 1) takes the extinction alone as well (**S**: the halogram's ucode is traced, an additive `rmsh`'s is not): the blend adds the colour whatever the texel's alpha, so an added inscatter lit the whole card, its clear texels too, as a hard-edged pale rectangle (Valhalla's `clouds_hazy_wisps`, `sun_halves`, `sundisk`). `h3::reference::fogged_for`, `standard.wgsl`; test `an_additive_material_takes_no_inscatter`.
 
-Which constants a draw takes is its material's (`0x82171968`, objects.md's table): the camera cluster's setting, setting 0 on the multiplayer maps converted. The stored material carries them (`Halo3Shader::atmosphere`, `h3_convert::atmosphere::of`). Each level picks whose fog its surfaces draw under (`h3::world::LevelFog`):
+Which constants a draw takes is its material's (`0x82171968`, objects.md's table): the camera cluster's setting, setting 0 on the maps whose palettes name nothing else and the cluster's slot on the rest. The stored material carries them (`Halo3Shader::atmosphere`, `camera_atmospheres`, `h3_convert::atmosphere::drawn`). Each level picks whose fog its surfaces draw under (`h3::world::LevelFog`):
 
 | Level's content (`content/halo3/levels/<stem>.toml`) | Scenario | Surfaces and object parts |
 |---|---|---|
 | `[fog]` authored | atmosphere element 0, named by every cluster | Halo 2's fog screen pass; the materials' atmosphere is not drawn (`c234.w` -1) |
 | no `[fog]` | no atmosphere block, clusters at `0xff` | their material's atmosphere, in the vertex stage (`h3_scatter`) |
+| no `[fog]`, the palettes name several settings | one marked element a camera slot, each cluster naming its slot at `+0x6f` | their material's atmosphere under the camera cluster's slot ("The sky's atmosphere" in objects.md) |
 
-The game reads the scenario's atmosphere count at load (`native_render::load::scenario_atmospheres`, `LevelFog::of_scenario`) and hands the choice to the world pass (`H3World::new`: the batch block's `atmosphere`, `h3::world::surface_atmosphere`) and the object parts (`h3::objects::Level::fog`, `atmosphere_of`). A sky part draws under its material's atmosphere either way. Evidence: [notes/2026-12-06-world-atmosphere-evidence.md](notes/2026-12-06-world-atmosphere-evidence.md). CPU reference `h3::reference::atmosphere` and `fogged`; tests `valhalla_s_haze_level_fogs_a_level_path` (Valhalla's `haze_level` at hand-worked points) and `h3_world_a_surface_takes_its_material_s_atmosphere_on_a_halo_3_fogged_level`.
+The marked elements draw no Halo 2 fog (density 0) and carry a fade distance of -1 (`h3_tags::shader::CAMERA_ELEMENT_FADE`; Halo 2 reads 0 or less as its default), which is how the game tells them from authored fog; Halo 2's code indexes the block from `+0x6f` unchecked, which is why the slots are elements. The game reads the scenario's atmosphere block at load (`native_render::load::scenario_atmosphere_fades`, `LevelFog::of_scenario`) and hands the choice to the world pass (`H3World::new`: the batch block's `atmosphere`, `h3::world::surface_atmosphere`) and the object parts (`h3::objects::Level::fog`, `atmosphere_of`). A sky part draws under its material's atmosphere either way. Evidence: [notes/2026-12-06-world-atmosphere-evidence.md](notes/2026-12-06-world-atmosphere-evidence.md). CPU reference `h3::reference::atmosphere` and `fogged`; tests `valhalla_s_haze_level_fogs_a_level_path` (Valhalla's `haze_level` at hand-worked points) and `h3_world_a_surface_takes_its_material_s_atmosphere_on_a_halo_3_fogged_level`.
 
 ### Self-illumination
 
@@ -658,7 +659,7 @@ Rolled up in [import.md](import.md), "What's left".
 
 - The disc tests have run only as a Python mirror of the code against the file, not as the Rust tests.
 - The string-id set table is from Assembly's retail description; only Guardian's names were checked.
-- The atmosphere's selection by the camera's cluster is taken as setting 0, which holds while no BSP has an atmosphere palette entry; the decal and water families draw none, and Halo 2 objects on a level under Halo 3's atmosphere are not fogged.
+- The camera cluster's setting changes whole at a cluster boundary: retail's blend between settings is not traced. A split-screen game takes the main view's cluster for every view. At most four settings a map; the decal and water families draw none (water takes slot 0 if it draws any), and Halo 2 objects on a level under Halo 3's atmosphere are not fogged.
 - That the halogram's `rmdf` names the same shared vertex shaders as `rmsh` (its `o6` read as the extinction).
 - The fetch's gamma (**S**): that it follows each image's `curve`, the gamma-2 curve as `c * c` (Xenos fetches a piecewise-linear gamma), and `unknown` read as gamma 2.
 - The terrain's `detail_bump_m_<i>`: retail adds it to the layer's bump (both as fetched); the batch has no texture slot left for three more maps (16), so it is left out.

@@ -1048,6 +1048,9 @@ pub struct BspRef {
     /// The ambient sound palettes and each Halo 2 cluster's entries
     /// ([`crate::acoustics`]).
     pub acoustics: crate::acoustics::Acoustics,
+    /// How many settings the camera's atmosphere chooses between
+    /// ([`crate::structure::Converted::camera_slots`]); 0 for one.
+    pub camera_slots: usize,
 }
 
 /// The Halo 2 collection (`itmc`, `vehc`) a Halo 3 item spawns from, or
@@ -2130,7 +2133,24 @@ pub fn convert(src: &Source, level: &Level<'_>) -> Result<Converted> {
         fog.string_id(h1_assets::sky::atmosphere::layout::NAME as u32, &format!("{stem}_authored_fog"));
         fog
     });
-    put_block(&mut root, ATMOSPHERE, h1_assets::sky::atmosphere::LEN, fog.into_iter().collect());
+    // A level without authored fog whose camera atmosphere has more than
+    // one setting: the clusters name their slot (`+0x6f`), and each slot is
+    // an element that draws no Halo 2 fog, marked by its fade distance
+    // ([`h3_tags::shader::CAMERA_ELEMENT_FADE`]) so the game draws the
+    // level under Halo 3's atmosphere. Halo 2 indexes the block unchecked.
+    let slots = if level.fog.is_none() { level.bsps.iter().map(|b| b.camera_slots).max().unwrap_or(0) } else { 0 };
+    let camera: Vec<Block> = (0..slots)
+        .map(|k| {
+            let mut e = h1_assets::sky::atmosphere::element(&Fog { color: [0.0; 3], max_density: 0.0, start_distance: 0.0, opaque_distance: 0.0 });
+            let at = h1_assets::sky::atmosphere::layout::FADE_DISTANCE;
+            e[at..at + 4].copy_from_slice(&h3_tags::shader::CAMERA_ELEMENT_FADE.to_le_bytes());
+            let mut e = Block::new(e);
+            e.string_id(h1_assets::sky::atmosphere::layout::NAME as u32, &format!("{stem}_camera_atmosphere_{k}"));
+            e
+        })
+        .collect();
+    let fog: Vec<Block> = fog.into_iter().chain(camera).collect();
+    put_block(&mut root, ATMOSPHERE, h1_assets::sky::atmosphere::LEN, fog);
 
     report.unmapped = misses.into_vec();
     Ok(Converted {

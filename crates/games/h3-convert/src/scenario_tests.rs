@@ -54,6 +54,7 @@ fn bsp() -> BspRef {
         checksum: 0x1234,
         centroids: vec![[1.0, 2.0, 3.0], [4.0, 5.0, 6.0]],
         acoustics: Default::default(),
+        camera_slots: 0,
     }
 }
 
@@ -200,6 +201,42 @@ fn a_level_with_no_authored_fog_writes_no_atmosphere_block() {
     assert!(!c.root.fixups.iter().any(|f| f.offset == ATMOSPHERE && matches!(f.kind, FixupKind::Block { .. })));
     // With the fog, its one element.
     assert_eq!(child(&convert_test().root, ATMOSPHERE).0, 1);
+}
+
+/// A level without authored fog whose camera atmosphere has settings
+/// writes one marked element per slot: no Halo 2 fog, a fade distance the
+/// game reads as Halo 3's atmosphere; authored fog wins.
+#[test]
+fn a_camera_atmosphere_writes_one_marked_element_a_slot() {
+    let b = bases();
+    let bsps = [BspRef { camera_slots: 3, ..bsp() }];
+    let make = |fog: Option<Fog>| {
+        let level = Level {
+            key: TagKey::new(FourCC(*b"scnr"), "halo3\\levels\\multi\\test\\test"),
+            bsps: &bsps,
+            fog,
+            bases: &b,
+            items: &items,
+            objects: &objects,
+            skies: &skies,
+            sound_scenery: &sound_scenery,
+        };
+        convert(&source(), &level).unwrap()
+    };
+    let c = make(None);
+    let (n, block) = child(&c.root, ATMOSPHERE);
+    assert_eq!(n, 3);
+    let fade = h1_assets::sky::atmosphere::layout::FADE_DISTANCE;
+    let len = h1_assets::sky::atmosphere::LEN;
+    for k in 0..3 {
+        let e = &block.bytes[k * len..(k + 1) * len];
+        assert_eq!(f32::from_le_bytes(e[fade..fade + 4].try_into().unwrap()), h3_tags::shader::CAMERA_ELEMENT_FADE, "slot {k}");
+        let fog = h1_assets::sky::atmosphere::fog(e).unwrap();
+        assert_eq!(fog.max_density, 0.0, "slot {k} draws no Halo 2 fog");
+    }
+    // An authored fog is the one element, whatever the camera's slots.
+    let fogged = make(Some(Fog { color: [0.5; 3], max_density: 0.6, start_distance: 5.0, opaque_distance: 200.0 }));
+    assert_eq!(child(&fogged.root, ATMOSPHERE).0, 1);
 }
 
 /// The child block of `root`'s block field `at`, with its count.
