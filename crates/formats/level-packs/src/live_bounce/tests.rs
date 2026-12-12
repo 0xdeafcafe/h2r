@@ -350,7 +350,9 @@ fn live_lighting_adds_sky_lamps_and_glow_to_the_sun() {
     for c in 0..3 {
         assert!((l.direct[2][c] - k.sky * o * lb.clusters[0].sky[c]).abs() < 1e-6, "the floor's sky: {:?}", l.direct[2]);
     }
-    assert!((l.direct[1][2] - k.lamps * 0.5 * 2.0).abs() < 1e-4, "the wall's lamp: {:?}", l.direct[1]);
+    // The lamp alone: with no sky, an occluded wall still takes some.
+    let lamp = lighting(&lb, [0.0, 0.0, -1.0], 1.0, &[1.0; 3], Mode::Live, &Knobs { sky: 0.0, ..k });
+    assert!((lamp.direct[1][2] - k.lamps * 0.5 * 2.0).abs() < 1e-4, "the wall's lamp: {:?}", lamp.direct[1]);
     assert_eq!(l.emit[2], [0.1 * k.glow, 0.0, 0.0]);
     let strong = lighting(&lb, [0.0, 0.0, -1.0], 1.0, &[1.0; 3], Mode::Live, &Knobs { gain: 4.0, ..k });
     assert_eq!(strong.rho[0], [MAX_RHO; 3], "held under the ceiling");
