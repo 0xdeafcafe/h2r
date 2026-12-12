@@ -414,7 +414,8 @@ grid      160 x rows x 64, rows from the view's aspect (90 at 16:9, 64..160)
           slices in Unreal's mixed spacing, 0.1 to 400 units (or the far plane):
           z(t) = (exp2(t * 64 / 14) - o) / b; first slice ends at 1 unit, 9 inside 10 units
 tiles     flat views: the farthest scene depth under each column (cs_tiles)
-froxels   a thread a column, front to back, to the farthest depth of its 3 x 3 tiles (cs_froxels):
+froxels   a 4 x 4 x 8 workgroup a block of columns, its 8 lanes taking every 8th slice to the
+          farthest depth of the 3 x 3 tiles, one lane folding them front to back (cs_froxels):
           sigma = DENSITY * vol.density * exp(-(z - floor) / vol.height)
                 + PLANAR_DENSITY * vol.planar * depth under the view's fog plane / its depth
           V_sun = cascades | solve's whole-level map, * cloud         } blended with last frame's
