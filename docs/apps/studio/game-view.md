@@ -112,20 +112,28 @@ charts the game's `vr.stream.status` `perf` block and `timing`
 
 | Part | Contract |
 |---|---|
-| Headline | **Frame rate**, **Latency** (pose to photon when the headset reports its times, else the game's pose-to-socket median) and **Bitrate**, large, each over a sparkline of the last 60 s; under them **Drops**, **Jitter** and the **Headset**'s fps the same way, smaller. A cell's tooltip has now, mean and max |
-| Stages | one stacked bar of the six stage medians (Draw, GPU, Read back, Copy, Encode, Send), then a row per stage with its median bar, a tick at its p95 and both numbers |
+| Frame rates | **Game** (the stereo draw feeding the stream), **Stream** (units on the socket) and **Headset** (its receipts, or its own figure), large, each over a sparkline of the last 60 s |
+| Latency and bitrate | large, the same way. A line under them says which latency it is: pose to display as the headset measured it, else the estimate (the game's pose-to-socket median plus decode and display), else pose to socket only; the last two are amber. Under them **Drops** and **Jitter**, smaller. A cell's tooltip has now, mean and max |
+| Stages | one stacked bar of the seven stage medians (Draw, Record, GPU, Read back, Copy, Encode, Send), then a row per stage with its median bar, a tick at its p95 and both numbers. Under Encode, indented and not counted again, its **Queue** (waiting for the encoder's submit) and **Work** |
 | Slowest | the stage with the largest median, named with it |
-| Details | a fold: the picture's codec and size, target bitrate, keyframes, frame gaps, ack round trip, backlog and stalls, encoder queue, skips and drops, headset decode and display, CPU by part, the GPU stage |
-| Foot | CPU, memory and the USB or LAN rate; **Record numbers** writes each sample as one JSON line `{t_ms, status}` to `<data root>/studio/vr-perf/vr-perf-<unix seconds>.jsonl` until **Stop recording numbers**; **Copy summary** puts per-metric now/mean/min/max/p95, the stage table and the bottleneck on the clipboard |
+| From the Mac to the eyes | **One way**, **Decoder queue**, **Decode** and **Display** with p50 and p95, from the eye wire's reports. One way starts at the frame's send, so it overlaps Send and none of these is stacked on the stages. Then measured pose to display (p50/p95) and the estimate, and over the window the frames lost (Mac and headset), pictures superseded before display and recoveries (and how many asked for a key) |
+| Details | a fold: the picture's codec and size, target bitrate, keyframes, frame gaps, ack round trip, backlog and stalls, encoder queue depth, skips and drops, the headset's newest decode and display, CPU by part, the GPU stage |
+| Foot | CPU, memory and the USB or LAN rate; **Record numbers** writes each sample as one JSON line `{t_ms, status}` to `<data root>/studio/vr-perf/vr-perf-<unix seconds>.jsonl` until **Stop recording numbers**; **Copy summary** puts now/mean/min/max/p95 of the rates and counters, the stage, encode and headset-link p50/p95 lines, pose to display, the wire's counts and the bottleneck on the clipboard |
 
 The poll is once a second. While the tab is drawn, or a record runs, or an
 agent read `perf` in the last 30 s, it is twice a second and each reply is
 kept in a 60 s window; with none of those nothing is kept.
-`game.vr {op: "perf"}` answers the window: `series` (a value per sample,
-`null` where not reported, per metric key: `fps`, `headset_fps`,
-`latency_ms`, `mbps`, `drops_per_s`, `jitter_stddev_ms`, `ack_rtt_ms`,
-`cpu_percent`, `backlog_kb`), `stats` (latest, mean, min, max, p95), `t_ms`,
-`latest` (the newest `perf`, `timing`, `stream`), `bottleneck` and `recording`.
+`game.vr {op: "perf"}` answers the window:
+
+| Field | Contents |
+|---|---|
+| `series` | a value per sample, `null` where not reported: `game_fps`, `stream_fps`, `headset_fps`; `latency_ms` (the best of the three), `pose_to_display_measured_ms`, `pose_to_display_measured_p95_ms`, `pose_to_display_estimate_ms`; `encode_queue_ms`, `encode_work_ms`, `one_way_ms`, `one_way_p95_ms`, `app_queue_ms`, `decode_ms`, `decode_p95_ms`, `display_ms`, `display_p95_ms`; `mbps`, `drops_per_s`, `jitter_stddev_ms`, `ack_rtt_ms`, `cpu_percent`, `backlog_kb`; `wire_lost`, `wire_superseded`, `wire_recoveries` (counted since the sample before) |
+| `stats` | latest, mean, min, max, p95 of each series but the three wire counts |
+| `latency` | `{ms, source}` of the newest sample, `source` being `measured`, `estimate` or `game` |
+| `wire` | `window` (counted across the window, surviving reconnects) and `connection` (the headset's current totals): `lost`, `dropped_mac`, `dropped_headset`, `superseded`, `recoveries`, `keys_asked`; `null` with no wire |
+| also | `window_s`, `samples`, `t_ms`, `latest` (the newest `perf`, `timing`, `stream`), `bottleneck`, `recording` |
+
+A series without `p95` in its name holds each window's median.
 The first read arms the window, so ask twice.
 
 ### VR bench

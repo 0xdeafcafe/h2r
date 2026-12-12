@@ -302,7 +302,7 @@ fn the_performance_window_fills_only_while_watched_and_game_vr_perf_reads_it() {
     until(&mut play, &mut app, "samples kept", |p, _| p.vr.perf.len() >= 2);
     play.publish(&mut app);
     let view = api.call(&mut app, studio_proto::method::GAME_VR, json!({"op": "perf"})).unwrap();
-    assert_eq!(view["series"]["fps"][0], 71.5);
+    assert_eq!(view["series"]["stream_fps"][0], 71.5);
     assert_eq!(view["bottleneck"]["stage"], "encode");
     assert_eq!(view["window_s"], 60);
 }
