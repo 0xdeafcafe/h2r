@@ -48,6 +48,7 @@ pub mod dialog;
 pub mod dialog_tag;
 pub mod findings;
 pub mod floating;
+pub mod forge_body;
 pub mod ids;
 pub mod inject;
 pub mod input;

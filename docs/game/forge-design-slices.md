@@ -210,6 +210,11 @@ The object pass omits the
 parked biped and the camera's own unit. The first-person pass hides
 the arms and weapon. Other seats and private cameras keep their views.
 
+The main menu's **Settings > Forge Body** and the Forge lobby's
+**Game Setup > Forge Body...** share `game_core::ui_kit::forge_body::pick`.
+The setting belongs to the profile in local slot 0. A choice made before
+sign-in is the default for profiles without a preference.
+
 Start Game in a Forge lobby and a level boot with `--forge` enter edit
 mode as soon as the player has a unit. A plain local level boot starts
 in the biped. `forge.status` gives
@@ -224,7 +229,6 @@ which draw through `spectator_view::replace_world_view`.
 |---|---|
 | Prophet seating | the chair is in the kit, but Enter makes only the Prophet; no vehicle-seat entry call is known |
 | Network | the swap runs on the local machine's calls queue. F5 is to carry it as a stream item applied at its tick on every machine and recorded in the film; that needs a seat-to-player map |
-| Appearance row | the "Forge body" setting (`forge.body`) is in the profile, but the retail Appearance list has no hook for a picker row yet |
 | Biped collision | the kept biped still collides while parked |
 
 `forge::Session` validates edits against the loaded map and folds their

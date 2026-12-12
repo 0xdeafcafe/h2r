@@ -7,7 +7,9 @@ Switch: none of its own. `forge` and `firefight`, listed in [switches.md](../../
 Forge is a lobby mode and Firefight is a game type of the party lobby
 ([party-lobby.md](../game/party-lobby.md)), with a HUD each and, for Forge,
 screens and markers over the world. Theater is the one row added to the
-main menu. This page audits what
+main menu.
+
+This page audits what
 draws each one, names the retail screen or HUD element each must copy, and
 orders the work. The one rule: **every pixel of Forge and Firefight UI
 comes out of a retail draw routine reading retail tags.** Menus are kit
@@ -193,7 +195,7 @@ back by `h1_options_row::rewrite_rows`):
 | Mode | Rows |
 |---|---|
 | CUSTOM GAMES | retail's, with ours as they are, and Map Variant... (action 15) after Change Map... while the `forge` feature is on |
-| FORGE | Change Map..., Map Variant... (action 15), then the rest with Clanker Options...; Firefight Options... is hidden |
+| FORGE | Change Map..., Map Variant... (action 15), Forge Body... (action 17), then the rest with Clanker Options... |
 | Custom Games with Firefight selected | Change Map... lists compatible kits and, in the design, the maps that have a map variant with AI ground; Map Variant... lists those variants. Change Rules opens the game types and variants, Map Waves among the Firefight ones (a variant with its own set ends its picker line "Has its own waves.") ([forge-firefight.md](forge-firefight.md), "Playing it"). |
 
 Every mode's list loses the Switch To rows: the GAME MODE picker changes the mode
@@ -201,6 +203,9 @@ Every mode's list loses the Switch To rows: the GAME MODE picker changes the mod
 seats its Clankers in all three modes
 ([party-lobby.md](../game/party-lobby.md#clankers-by-tab)).
 
+- **Forge Body...** opens the same picker as **Settings > Forge Body**
+  on the main menu. It focuses the current choice for local seat 0.
+  A saves the preference, B cancels. The lobby panel names the chosen body.
 - **Map Variant...** opens the value picker (`kit.picker.map-variant`)
   over Game Setup with Original and the map variants saved for the lobby's
   map (`lobby_mode::map_variant_list`, over `forge::files::variants::list`);

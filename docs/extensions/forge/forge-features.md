@@ -41,8 +41,14 @@ The camera uses the same picking ray and tools in either mode.
 The design, the engine calls and what is not built are in
 [forge-design-slices.md](../../game/forge-design-slices.md), "The monitor body".
 
-The choice is saved per profile under `[profiles."<name>".forge] body`
-(`forge::body`).
+Choose **Settings > Forge Body** on the main menu or **Game Setup >
+Forge Body...** in the Forge lobby. Both pickers open on the first local
+player's choice. A saves it under `[profiles."<name>".forge] body`
+(`forge::body`). B cancels.
+
+A choice made before sign-in is the default for profiles without a saved
+choice. The picker and the session use `game_core::ui_kit::forge_body::load` to
+resolve the same preference.
 
 Options from what the disc has (**S** until the census):
 

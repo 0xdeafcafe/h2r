@@ -383,9 +383,11 @@ pose:   {seat, position, yaw, pitch, monitor: bool, held: OpId?}
 The monitor is a transplanted unit (`forge_doc::bodies`). Its look is
 part of the game:
 
-- The model is the kit's body and the unit swap. The body is chosen by
-  the `forge.body` setting: Monitor, Sentinel or Prophet in chair. A body
-  the kit left out is shown greyed with its reason (`forge::body::rows`).
+- Choose Monitor, Sentinel or Prophet from **Settings > Forge Body** or
+  the Forge lobby's **Game Setup > Forge Body...**. Both menus save
+  `forge.body` for the first local profile. The running session checks
+  which bodies the map carries and reports any refusals through
+  `forge::body::rows`.
 - Its colours are the unit's change colours in guest memory, which the
   object update evaluates (`OBJECT_CHANGE_COLORS`, **Code**,
   `crates/hooking/guest-layout/src/points.rs`). Setting them is a Forge
