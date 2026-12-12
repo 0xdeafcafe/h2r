@@ -1624,9 +1624,16 @@ fn check_structure_pairs(kind: CacheType) {
                 continue;
             }
         };
-        let map = Map::from_reader(Cursor::new(image.bytes)).unwrap_or_else(|e| panic!("{stem}: {e}"));
+        let mut map = Map::from_reader(Cursor::new(image.bytes)).unwrap_or_else(|e| panic!("{stem}: {e}"));
         assert_eq!(map.scenario().unwrap().name.as_ref(), Some(&level.scenario.path), "{stem}");
         assert_eq!(map.globals().unwrap().name.as_ref(), Some(&level.globals.path), "{stem}");
+        let lights: Vec<_> = map.tags().iter()
+            .filter(|t| t.group == FourCC(*b"ltmp") && t.location.is_some())
+            .map(|t| t.id).collect();
+        for id in lights {
+            tags::structure::Lightmap::read(&mut map, id)
+                .unwrap_or_else(|e| panic!("{stem} lightmap {id:?}: {e}"));
+        }
         for group in [FourCC(*b"sbsp"), FourCC(*b"ltmp")] {
             let exported = m.tags.iter().filter(|(k, _)| k.group == group).count();
             let built = map.tags().iter().filter(|t| t.group == group && t.location.is_some()).count();

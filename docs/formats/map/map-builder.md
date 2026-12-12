@@ -141,7 +141,9 @@ The builder writes, in order:
    address, lightmap address, `sbsp`), the BSP tree at base + 16, the
    lightmap tree straight after it (the reader sizes the BSP as lightmap
    address minus BSP address, so no padding may sit between), padded to a
-   page. Every region uses the same virtual base, `0x80061000 + D`;
+   page. Identical children can share space within each tree. Lightmap
+   children stay inside the lightmap payload so the tag reader can follow
+   every offset. Every region uses the same virtual base, `0x80061000 + D`;
 5. the 128-byte string slots, string offsets, string blob, name blob and
    name offsets, each `0x200`-aligned;
 6. the tag index, `0x200`-aligned: header, groups, entries, padded to a
