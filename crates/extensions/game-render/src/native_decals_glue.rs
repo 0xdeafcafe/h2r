@@ -560,7 +560,7 @@ mod tests {
     fn each_decal_slot_is_pushed_in_the_carried_slot_that_spans_it() {
         assert_eq!(carried(ViewSlot::DecalsMode0), Slot::Opaque);
         assert_eq!(carried(ViewSlot::DecalsMode1), Slot::AfterLights);
-        for mode in 2..=6 {
+        for mode in 2..=7 {
             assert_eq!(carried(ViewSlot::DecalsLate(mode)), Slot::AfterLights);
         }
     }

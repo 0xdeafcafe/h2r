@@ -24,6 +24,9 @@ pub(super) fn block_on<F: Future>(f: F) -> F::Output {
 
 #[derive(Default)]
 pub(super) struct Host {
+    /// The flags word every seat answers; `None` is a seat that allows exit
+    /// and detach.
+    seat_word: Option<u32>,
     pub(super) anim: super::anim_tests::AnimState,
     pub(super) log: Vec<String>,
     pub(super) table: ObjectTable,
@@ -141,7 +144,7 @@ impl UnitHost for Host {
         self.phase
     }
     fn seat_flags(&self, _: Datum, _: i16) -> u32 {
-        0
+        self.seat_word.unwrap_or(crate::seat_ext::ALLOWS_EXIT_AND_DETACH)
     }
     fn link_names(&self) -> [u32; 5] {
         self.link_names.unwrap_or([0xdead; 5])
@@ -1594,6 +1597,24 @@ mod detach_tests {
         tick(&mut h, unit, TagFormat::Halo3);
         assert_eq!(h.exits, [unit]);
         assert_eq!(h.rec(unit).unit_field(UnitPart::DETACH_TICKS), 0);
+    }
+
+    #[test]
+    fn a_seat_without_allows_exit_and_detach_exits_as_a_tap_and_never_detaches() {
+        let mut h = Host::default();
+        h.seat_word = Some(0);
+        let (unit, _) = seated(&mut h);
+        // The players' seam held the press back; the seat does not detach, so
+        // the exit it held runs on the next tick.
+        assert!(detach::suppress_exit_with(&mut h.table, unit, &rules(), |_| TagFormat::Halo3, |_| Some("turret".into())));
+        tick(&mut h, unit, TagFormat::Halo3);
+        assert_eq!(h.exits, [unit]);
+        assert_eq!(h.rec(unit).unit_field(UnitPart::DETACH_TICKS), 0);
+        // Held on, it never detaches.
+        for _ in 0..6 {
+            tick(&mut h, unit, TagFormat::Halo3);
+        }
+        assert!(h.applied.is_empty());
     }
 
     #[test]

@@ -382,6 +382,15 @@ pub trait WeaponHost {
         None
     }
 
+    /// Whether an AI holds the fire of the weapon `body` (`object`): the
+    /// unit that holds it is an AI in a seat that disallows AI shooting
+    /// ([`crate::seat_ext::disallows_ai_shooting`]). Halo 2's seats disallow
+    /// none, so the default is no.
+    fn ai_fire_held(&mut self, body: &ObjectRecord, object: u32) -> bool {
+        let _ = (body, object);
+        false
+    }
+
     /// The `weap` record of `object`'s definition for a registered step.
     fn step_weapon(&mut self, object: u32) -> Option<std::sync::Arc<sim_tags::generated::Weap>> {
         let _ = object;

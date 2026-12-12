@@ -130,6 +130,7 @@ fn expected_blend(mode: Mode) -> Option<(BlendFactor, BlendFactor, BlendOp)> {
         Mode::Multiply => (BlendFactor::DestColor, BlendFactor::SrcColor, BlendOp::Add),
         Mode::Darken => (BlendFactor::DestColor, BlendFactor::Zero, BlendOp::Add),
         Mode::Maximum => (BlendFactor::One, BlendFactor::One, BlendOp::Max),
+        Mode::Additive => (BlendFactor::One, BlendFactor::One, BlendOp::Add),
         Mode::Opaque => return None,
     })
 }
@@ -1242,6 +1243,22 @@ mod tests {
     }
 
     #[test]
+    fn additive_blends_one_one_add_and_max_stays_max() {
+        assert_eq!(
+            expected_blend(Mode::Additive),
+            Some((BlendFactor::One, BlendFactor::One, BlendOp::Add))
+        );
+        assert_eq!(
+            expected_blend(Mode::Maximum),
+            Some((BlendFactor::One, BlendFactor::One, BlendOp::Max))
+        );
+        // A max blend state is not additive's.
+        let mut rs = state(Mode::Additive);
+        rs.blend_op = BlendOp::Max;
+        assert_eq!(check_state(Mode::Additive, &rs, &[StageExtras::default(); 4]), Err("blend state"));
+    }
+
+    #[test]
     fn every_mode_checks_blend_and_draws_the_inherited_stencil() {
         let extras = [StageExtras::default(); 4];
         for mode in [
@@ -1252,6 +1269,7 @@ mod tests {
             Mode::Maximum,
             Mode::Alpha5,
             Mode::Opaque,
+            Mode::Additive,
         ] {
             assert_eq!(
                 check_state(mode, &state(mode), &extras),

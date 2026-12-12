@@ -25,7 +25,7 @@ pub enum ViewSlot {
     DecalsMode1,
     /// Slot 6: layer 2, call site `0x0002c05b`.
     Layer2,
-    /// Slot 7: decals modes 2 to 6, in mode order.
+    /// Slot 7: decals modes 2 to 7, in mode order.
     DecalsLate(u8),
     /// Slot 8, not kind 2: sky `0x0003ede0`; fog `0x00025d50` and layer 16;
     /// water `0x0003ba90` and layer 6 (or `0x0003c3c0`); `0x00025dc0`, `0x0002c340`.
@@ -110,12 +110,12 @@ impl ViewSlot {
     }
 
     /// The slot a decal mode draws in: mode 0 in slot 2, mode 1 in slot 5,
-    /// modes 2 to 6 in slot 7. `None` for a mode the guest does not have.
+    /// modes 2 to 7 in slot 7 (7 is the host's additive). `None` for a mode the guest does not have.
     pub fn decal(mode: u8) -> Option<Self> {
         match mode {
             0 => Some(Self::DecalsMode0),
             1 => Some(Self::DecalsMode1),
-            2..=6 => Some(Self::DecalsLate(mode)),
+            2..=7 => Some(Self::DecalsLate(mode)),
             _ => None,
         }
     }
@@ -223,7 +223,7 @@ mod tests {
         let spanned: Vec<ViewSlot> = Slot::ALL.iter().flat_map(|s| ViewSlot::carried(*s).iter().copied()).collect();
         assert!(ViewSlot::PASSES.iter().all(|p| spanned.contains(p)));
         assert!(ViewSlot::PASSES.windows(2).all(|w| w[0] < w[1]));
-        for mode in 2..=6 {
+        for mode in 2..=7 {
             assert_eq!(ViewSlot::DecalsLate(mode).pass(), ViewSlot::PASSES[6], "mode {mode} draws in slot 7's pass");
         }
     }
@@ -233,10 +233,10 @@ mod tests {
         let slot = |m| ViewSlot::decal(m).and_then(ViewSlot::number);
         assert_eq!(slot(0), Some(2));
         assert_eq!(slot(1), Some(5));
-        for mode in 2..=6 {
+        for mode in 2..=7 {
             assert_eq!(slot(mode), Some(7), "mode {mode}");
         }
-        assert_eq!(ViewSlot::decal(7), None);
+        assert_eq!(ViewSlot::decal(8), None);
     }
 
     #[test]

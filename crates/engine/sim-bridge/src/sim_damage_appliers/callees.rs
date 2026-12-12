@@ -222,6 +222,10 @@ impl ApplyHost for Rt {
         self.go("damage apply section effect daaa0", c).await;
     }
 
+    fn blocks_headshots(&self, object: Datum) -> bool {
+        self.cx.read(|m| crate::sim_seat::blocks_headshots(m, object.raw(), &crate::sim_seat::tag_seat_flags(m)))
+    }
+
     async fn apply_report(&mut self, report: u32, victim: Datum) {
         self.go("damage apply report d9640", GuestCall::new(APPLY_REPORT_AT).edi(report).args([victim.raw()])).await;
     }

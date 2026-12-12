@@ -204,6 +204,6 @@ fn the_fourth_pass_kept_behaviour_is_not_an_error() {
     ] {
         assert!(is_by_design(why), "{why}");
     }
-    assert!(!is_by_design("seat 1 (turret_g): flags melee instant killable are carried in the seat's flags word; Halo 2's seat code runs none of them (no sim reads them yet)"));
+    assert!(!is_by_design("seat 1 (turret_g): flag exits to ground is carried in the seat's flags word and not run: the rider's landing is placed by Halo 2's seat exit (`e3700`), which runs in guest code and has no seam to pick the ground"));
     assert!(!is_by_design("event 0: part beam left out: first person only, and the event has no third-person beam to draw it"));
 }
