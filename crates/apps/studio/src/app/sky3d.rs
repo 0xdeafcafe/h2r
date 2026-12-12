@@ -83,7 +83,9 @@ pub fn put(doc: &env::EnvDoc) {
         native_render::day_cycle::set_sky_3d(on);
     }
     let placed: Vec<_> = doc.bodies.iter().map(native_render::sky_bodies::Placed::of).collect();
-    if native_render::sky_bodies::placed() != placed {
+    // Against the bodies asked for, not the ones in force: a body whose part
+    // the camera's sky does not hold is asked for and not in force.
+    if native_render::sky_bodies::wanted_placed() != placed {
         native_render::sky_bodies::set_bodies(&doc.bodies);
     }
 }
@@ -140,16 +142,33 @@ pub fn choose_preset(app: &mut App, name: &str) -> Result<String, String> {
     let (listed, own) = level_light::sky_preset_package::pick_for(&found, &map, Some(name))?.ok_or_else(|| format!("no sky preset {name:?}"))?;
     let parts = survey_parts(app)?;
     let (bodies, said) = listed.preset.resolve(&parts, own);
-    if bodies.is_empty() {
+    if bodies.is_empty() && listed.preset.far.is_empty() {
         return Err(format!("preset {:?} draws no body on this level ({})", listed.preset.label, said.join("; ")));
     }
+    // The preset's far items are part of the level: refused with the reason
+    // when a source cannot be found (or is unsupported), else their tags are
+    // brought into the open map with their dependency closure.
+    let brought = app.far_copy(&listed.preset, &map).map_err(|why| format!("preset {:?} is refused: {why}", listed.preset.label))?;
     let name = listed.name.clone();
     edit(app, |d| {
         d.sky = SkyChoice::Threed;
         d.preset = Some(name);
         d.bodies = bodies;
     });
+    let mut said = said;
+    said.extend(brought.into_iter().map(|b| format!("far: {b}")));
     Ok(format!("3D sky, preset {:?}: {}", listed.preset.label, said.join(", ")))
+}
+
+/// Before the environment is saved: a draft whose preset holds far items
+/// is refused with the reason when a source is missing or unsupported, and
+/// its tags are brought into the map when it lacks them (`App::far_copy`).
+pub fn far_for_save(app: &mut App) -> Result<(), String> {
+    let Some(name) = app.pairing.environment.draft.preset.clone() else { return Ok(()) };
+    let map = open_map(app)?;
+    let found = presets(app)?;
+    let Some((listed, _)) = level_light::sky_preset_package::pick_for(&found, &map, Some(name.as_str()))? else { return Ok(()) };
+    app.far_copy(&listed.preset, &map).map(|_| ()).map_err(|why| format!("preset {:?} is refused: {why}", listed.preset.label))
 }
 
 /// The seeder: a preset written from the open level's sky (`SkyPreset::
@@ -268,7 +287,7 @@ fn preset_list(app: &App) -> Value {
         .iter()
         .map(|l| {
             let kinds: Vec<&str> = l.preset.bodies.iter().map(|b| b.kind.as_str()).collect();
-            json!({"name": l.name, "label": l.preset.label, "own": level_light::sky_light_package::takes(&l.maps, &map), "bodies": kinds})
+            json!({"name": l.name, "label": l.preset.label, "own": level_light::sky_light_package::takes(&l.maps, &map), "bodies": kinds, "refused": app.far_refusal(&l.preset)})
         })
         .collect();
     Value::Array(list)

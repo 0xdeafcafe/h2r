@@ -421,8 +421,47 @@ pub fn alpha_from_light(rgba: &[u8]) -> Option<Vec<u8>> {
     Some(out)
 }
 
+/// The least alpha, of 255, a picture's lit texels must reach for
+/// [`alpha_relative`] to read the picture by its own brightest opacity: below
+/// it the picture is too faint to be a drawing.
+const RELATIVE_ALPHA_FLOOR: u8 = 24;
+
+/// An RGBA8 picture that draws nothing at the survey's opacity threshold
+/// (no texel with alpha over half and colour) but whose lit texels are
+/// translucent throughout (Sanctuary's, 05a's, 05b's and Desolation's
+/// `ring_cloudy`: the most alpha any texel has is 126 of 255): the same
+/// picture with its alpha rescaled so its most opaque lit texel is opaque,
+/// for [`drawn_directions`] and [`picture_stats`] to read where it is drawn.
+/// The authored alpha is for display and stays with the picture; this copy
+/// is the survey's. `None` for a picture that draws as it is, holds no lit
+/// texel, or whose lit texels are all under [`RELATIVE_ALPHA_FLOOR`].
+pub fn alpha_relative(rgba: &[u8]) -> Option<Vec<u8>> {
+    let lit = |p: &[u8]| p[..3].iter().any(|&c| c > 10);
+    if rgba.chunks_exact(4).any(|p| p[3] > 127 && lit(p)) {
+        return None;
+    }
+    let peak = rgba.chunks_exact(4).filter(|p| lit(p)).map(|p| p[3]).max().unwrap_or(0);
+    if peak < RELATIVE_ALPHA_FLOOR {
+        return None;
+    }
+    let k = 255.0 / f32::from(peak);
+    Some(
+        rgba.chunks_exact(4)
+            .flat_map(|p| [p[0], p[1], p[2], (f32::from(p[3]) * k).round().min(255.0) as u8])
+            .collect(),
+    )
+}
+
 /// The words a part's shader name (its last path segment) is read by.
 const RING_WORDS: [&str; 2] = ["ring", "halo_arc"];
+/// A part named for broken debris is no body of any kind (Burial Mounds'
+/// `ring_shard` is a fragment spanning 191 degrees, never an arch to fill
+/// round the world).
+const FRAGMENT_WORDS: [&str; 3] = ["shard", "debris", "fragment"];
+/// A sphere part named for weather is a cloud layer, not a body (Burial
+/// Mounds' `moon_clouds` samples a tiled cloud and would read as a 61 degree
+/// moon).
+const WEATHER_WORDS: [&str; 1] = ["cloud"];
 /// A ring round the sun or a glow is no Halo: H3 Narrows' (chill), Isolation's,
 /// Valhalla's (riverworld) and Construct's `sun_ring` is the sun's halo.
 const NOT_RING_WORDS: [&str; 5] = ["sun", "glow", "flare", "corona", "lens"];
@@ -442,8 +481,13 @@ fn leaf(shader: &str) -> String {
 pub fn part_kind(shader: &str) -> Option<BodyKind> {
     let l = leaf(shader);
     let has = |words: &[&str]| words.iter().any(|w| l.contains(w));
+    if has(&FRAGMENT_WORDS) {
+        return None;
+    }
     if has(&RING_WORDS) && !has(&NOT_RING_WORDS) {
         Some(BodyKind::Ring)
+    } else if has(&WEATHER_WORDS) {
+        None
     } else if has(&PLANET_WORDS) {
         Some(BodyKind::Planet)
     } else if has(&MOON_WORDS) {
@@ -475,13 +519,41 @@ pub fn ring_shaped(p: &SurveyPart) -> bool {
     let mut off: Vec<f32> = ds.iter().map(|d| dot(*d, a).clamp(-1.0, 1.0).asin().abs()).collect();
     off.sort_by(f32::total_cmp);
     let thick = off[((off.len() - 1) as f32 * 0.95) as usize];
-    span >= RING_SPAN_DEGREES.to_radians() && thick <= RING_THIN * span
+    if span < RING_SPAN_DEGREES.to_radians() {
+        return false;
+    }
+    if thick <= RING_THIN * span {
+        return true;
+    }
+    // A short arch seen low is wider off its plane for its span (a band of
+    // constant width shows `atan(w / 4 sin e)` either side near the horizon):
+    // Lockout's `ring_dusk` spans 73.5 degrees and stands 32.6 off its plane.
+    // It is still an open arc: a short span, never the closed small circle a
+    // halo round the sun makes.
+    span <= RING_SHORT_SPAN_DEGREES.to_radians() && thick <= RING_SHORT_THIN * span && !round_a_point(ds)
 }
 
 /// The least span of a painted ring's arch round its plane, degrees.
 pub const RING_SPAN_DEGREES: f32 = 40.0;
 /// The most a painted ring's arch stands off its plane, of its span.
 pub const RING_THIN: f32 = 1.0 / 6.0;
+/// The most a short arch's span is, degrees, for [`RING_SHORT_THIN`].
+pub const RING_SHORT_SPAN_DEGREES: f32 = 120.0;
+/// The most a short arch ([`RING_SHORT_SPAN_DEGREES`]) stands off its plane,
+/// of its span.
+pub const RING_SHORT_THIN: f32 = 0.5;
+
+/// Whether directions `ds` lie round a point and leave it empty: a ring
+/// drawn round the sun (a small circle) is hollow, with all but its nearest
+/// tenth at least 60 percent as far from its middle as its farthest tenth;
+/// an arc of art is filled across its middle.
+fn round_a_point(ds: &[[f32; 3]]) -> bool {
+    let c = unit(ds.iter().fold([0.0f32; 3], |s, d| [s[0] + d[0], s[1] + d[1], s[2] + d[2]]));
+    let mut off: Vec<f32> = ds.iter().map(|d| dot(*d, c).clamp(-1.0, 1.0).acos()).collect();
+    off.sort_by(f32::total_cmp);
+    let at = |q: f32| off[((off.len() - 1) as f32 * q) as usize];
+    at(0.9) > 1e-4 && at(0.1) >= 0.6 * at(0.9)
+}
 
 fn cross(a: [f32; 3], b: [f32; 3]) -> [f32; 3] {
     [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]]
@@ -581,8 +653,11 @@ fn unit(v: [f32; 3]) -> [f32; 3] {
 /// their mean direction and the farthest vertex's angle; a painted quad
 /// (eight vertices at most) is a square whose corners stand `sqrt 2` half-
 /// sides out, the body the disc of the picture's coverage inside it.
-fn disc_of(p: &SurveyPart) -> ([f32; 3], f32) {
+pub(crate) fn disc_of(p: &SurveyPart) -> ([f32; 3], f32) {
     if p.drawn.len() >= 16 {
+        if let Some(limb) = limb_disc(&p.drawn) {
+            return limb;
+        }
         let sum = p.drawn.iter().fold([0.0f32; 3], |s, d| [s[0] + d[0], s[1] + d[1], s[2] + d[2]]);
         let c = unit(sum);
         let mut off: Vec<f32> = p.drawn.iter().map(|d| dot(*d, c).clamp(-1.0, 1.0).acos()).collect();
@@ -600,6 +675,132 @@ fn disc_of(p: &SurveyPart) -> ([f32; 3], f32) {
         far * p.coverage.clamp(0.25, 1.0).sqrt()
     };
     (c, r.max(0.05f32.to_radians()))
+}
+
+/// The disc a set of drawn directions is part of, from its outer limb alone:
+/// the circle through the convex hull's vertices, which for a half-lit or
+/// crescent picture are the lit side's limb and the two tips and never the
+/// terminator (a concave or straight inner edge lies inside or on the hull's
+/// chord). The centroid of the lit texels sits off the disc's middle (about
+/// 0.42 radii for a half-lit disc) and its farthest-1-percent radius is
+/// biased the same way; the limb fit is not. `None` when the arc is too
+/// short to fit (under 90 degrees round the fitted middle), the disc is too
+/// large for the tangent plane (a body past 35 degrees from its mean) or the
+/// fit is not a disc the drawn texels fit in; [`disc_of`] then reads the
+/// centroid. Returns the middle direction and the angular radius, radians.
+fn limb_disc(ds: &[[f32; 3]]) -> Option<([f32; 3], f32)> {
+    let c0 = unit(ds.iter().fold([0.0f32; 3], |s, d| [s[0] + d[0], s[1] + d[1], s[2] + d[2]]));
+    let e1 = unit(if c0[2].abs() < 0.9 { cross([0.0, 0.0, 1.0], c0) } else { cross([1.0, 0.0, 0.0], c0) });
+    let e2 = cross(c0, e1);
+    let mut far = 0.0f32;
+    let mut pts: Vec<[f64; 2]> = Vec::with_capacity(ds.len());
+    for d in ds {
+        let z = dot(*d, c0);
+        far = far.max(z.clamp(-1.0, 1.0).acos());
+        if z <= 0.05 {
+            return None;
+        }
+        pts.push([f64::from(dot(*d, e1) / z), f64::from(dot(*d, e2) / z)]);
+    }
+    if far > 35f32.to_radians() {
+        return None;
+    }
+    let hull = convex_hull(&mut pts);
+    if hull.len() < 5 {
+        return None;
+    }
+    // Kasa's fit: x^2 + y^2 + D x + E y + F = 0 in least squares.
+    let (mut sx, mut sy, mut sxx, mut syy, mut sxy) = (0.0f64, 0.0, 0.0, 0.0, 0.0);
+    let (mut sxz, mut syz, mut sz) = (0.0f64, 0.0, 0.0);
+    for &[x, y] in &hull {
+        let z = x * x + y * y;
+        sx += x;
+        sy += y;
+        sxx += x * x;
+        syy += y * y;
+        sxy += x * y;
+        sxz += x * z;
+        syz += y * z;
+        sz += z;
+    }
+    let n = hull.len() as f64;
+    // Normal equations of [x y 1] [D E F]^T = -z.
+    let m = [[sxx, sxy, sx], [sxy, syy, sy], [sx, sy, n]];
+    let rhs = [-sxz, -syz, -sz];
+    let det3 = |a: [[f64; 3]; 3]| {
+        a[0][0] * (a[1][1] * a[2][2] - a[1][2] * a[2][1]) - a[0][1] * (a[1][0] * a[2][2] - a[1][2] * a[2][0])
+            + a[0][2] * (a[1][0] * a[2][1] - a[1][1] * a[2][0])
+    };
+    let det = det3(m);
+    if det.abs() < 1e-18 {
+        return None;
+    }
+    let col = |k: usize| {
+        let mut a = m;
+        for r in 0..3 {
+            a[r][k] = rhs[r];
+        }
+        det3(a) / det
+    };
+    let (d, e, f) = (col(0), col(1), col(2));
+    let (cx, cy) = (-d / 2.0, -e / 2.0);
+    let r2 = cx * cx + cy * cy - f;
+    if !(r2 > 0.0) {
+        return None;
+    }
+    // At least 90 degrees of the limb must be there to fit: the hull's
+    // vertices' largest gap about the fitted middle is under 270.
+    let mut round: Vec<f64> = hull.iter().map(|&[x, y]| (y - cy).atan2(x - cx)).collect();
+    round.sort_by(f64::total_cmp);
+    let gap = round
+        .windows(2)
+        .map(|w| w[1] - w[0])
+        .fold(std::f64::consts::TAU - (round[round.len() - 1] - round[0]), f64::max);
+    if gap > 1.5 * std::f64::consts::PI {
+        return None;
+    }
+    let centre = unit([0, 1, 2].map(|k| c0[k] + e1[k] * cx as f32 + e2[k] * cy as f32));
+    let radius = hull
+        .iter()
+        .map(|&[x, y]| {
+            let v = unit([0, 1, 2].map(|k| c0[k] + e1[k] * x as f32 + e2[k] * y as f32));
+            dot(v, centre).clamp(-1.0, 1.0).acos()
+        })
+        .sum::<f32>()
+        / hull.len() as f32;
+    // The fit holds the drawn texels: all but the farthest percent are
+    // inside it, with a little margin for the grid's stair steps.
+    let mut off: Vec<f32> = ds.iter().map(|d| dot(*d, centre).clamp(-1.0, 1.0).acos()).collect();
+    off.sort_by(f32::total_cmp);
+    if off[((off.len() - 1) as f32 * 0.99) as usize] > radius * 1.15 || radius < 1e-4 {
+        return None;
+    }
+    Some((centre, radius.max(0.05f32.to_radians())))
+}
+
+/// The convex hull of `pts` (Andrew's monotone chain), counter-clockwise,
+/// without collinear vertices.
+fn convex_hull(pts: &mut Vec<[f64; 2]>) -> Vec<[f64; 2]> {
+    pts.sort_by(|a, b| a[0].total_cmp(&b[0]).then(a[1].total_cmp(&b[1])));
+    pts.dedup();
+    if pts.len() < 3 {
+        return pts.clone();
+    }
+    let cross2 = |o: [f64; 2], a: [f64; 2], b: [f64; 2]| (a[0] - o[0]) * (b[1] - o[1]) - (a[1] - o[1]) * (b[0] - o[0]);
+    let chain = |iter: &mut dyn Iterator<Item = [f64; 2]>| {
+        let mut out: Vec<[f64; 2]> = Vec::new();
+        for p in iter {
+            while out.len() >= 2 && cross2(out[out.len() - 2], out[out.len() - 1], p) <= 1e-12 {
+                out.pop();
+            }
+            out.push(p);
+        }
+        out.pop();
+        out
+    };
+    let mut hull = chain(&mut pts.iter().copied());
+    hull.extend(chain(&mut pts.iter().rev().copied()));
+    hull
 }
 
 /// A painted ring arch as a body: the spin axis is the normal of the plane
@@ -972,5 +1173,122 @@ mod tests {
         let (c, f) = picture_stats(&px);
         assert_eq!(f, 0.5);
         assert!(c.iter().all(|v| (v - 1.0).abs() < 1e-5));
+    }
+
+    /// A disc of angular radius `r` degrees about `centre`, sampled on the
+    /// tangent plane at 0.05 radii, keeping the samples `keep` takes
+    /// (disc coordinates in radii, x right, y up).
+    fn lit_disc(centre: [f32; 3], r: f32, keep: impl Fn(f32, f32) -> bool) -> Vec<[f32; 3]> {
+        let e1 = unit(cross([0.0, 0.0, 1.0], centre));
+        let e2 = cross(centre, e1);
+        let t = r.to_radians().tan();
+        let mut out = Vec::new();
+        for i in -20..=20 {
+            for j in -20..=20 {
+                let (x, y) = (i as f32 * 0.05, j as f32 * 0.05);
+                if x * x + y * y <= 1.0 && keep(x, y) {
+                    out.push(unit([0, 1, 2].map(|k| centre[k] + (e1[k] * x + e2[k] * y) * t)));
+                }
+            }
+        }
+        out
+    }
+
+    fn off_by(a: [f32; 3], b: [f32; 3]) -> f32 {
+        dot(unit(a), unit(b)).clamp(-1.0, 1.0).acos().to_degrees()
+    }
+
+    /// A half-lit disc's body is the disc, not its lit half: the centroid of
+    /// the drawn texels is 0.42 radii off its middle, the limb is not.
+    #[test]
+    fn a_half_lit_disc_is_fitted_from_its_outer_limb() {
+        let c = dir(100.0, 20.0);
+        let drawn = lit_disc(c, 10.0, |x, _| x <= 0.0);
+        let part = SurveyPart { shader: r"x\shaders\moon".into(), directions: drawn.clone(), colour: [0.8; 3], coverage: 0.4, drawn };
+        let (centre, radius) = disc_of(&part);
+        assert!(off_by(centre, c) < 0.6, "the middle is {} degrees off", off_by(centre, c));
+        assert!((radius.to_degrees() - 10.0).abs() < 0.7, "the radius {}", radius.to_degrees());
+        // Through the body the survey makes: the same place and size.
+        let body = part_body(&part, BodyKind::Moon);
+        assert!((body.size - 10.0).abs() < 0.7, "{}", body.size);
+    }
+
+    /// A crescent (a disc minus a second disc of its own size shifted over)
+    /// is fitted from its outer limb too, not from the terminator's inner
+    /// edge.
+    #[test]
+    fn a_crescent_is_fitted_from_its_outer_limb_not_its_terminator() {
+        let c = dir(250.0, -10.0);
+        let drawn = lit_disc(c, 8.0, |x, y| (x - 0.55) * (x - 0.55) + y * y > 1.0);
+        let part = SurveyPart { shader: r"x\shaders\moon".into(), directions: drawn.clone(), colour: [0.8; 3], coverage: 0.2, drawn };
+        let (centre, radius) = disc_of(&part);
+        assert!(off_by(centre, c) < 0.9, "the middle is {} degrees off", off_by(centre, c));
+        assert!((radius.to_degrees() - 8.0).abs() < 1.0, "the radius {}", radius.to_degrees());
+    }
+
+    /// A whole disc reads as before.
+    #[test]
+    fn a_whole_disc_is_fitted_where_it_is() {
+        let c = dir(30.0, 50.0);
+        let drawn = lit_disc(c, 6.0, |_, _| true);
+        let part = SurveyPart { shader: r"x\shaders\moon".into(), directions: drawn.clone(), colour: [0.8; 3], coverage: 0.8, drawn };
+        let (centre, radius) = disc_of(&part);
+        assert!(off_by(centre, c) < 0.3 && (radius.to_degrees() - 6.0).abs() < 0.4, "{} {}", off_by(centre, c), radius.to_degrees());
+    }
+
+    /// Burial Mounds' broken ring and its cloud layer are no bodies, by name:
+    /// the shard is debris and `moon_clouds` is weather. Their neighbours
+    /// by the same words stay.
+    #[test]
+    fn debris_and_cloud_layers_are_no_bodies() {
+        assert_eq!(part_kind(r"multi\burial_mounds\shaders\ring_shard"), None);
+        assert_eq!(part_kind(r"multi\burial_mounds\shaders\moon_clouds"), None);
+        assert_eq!(part_kind(r"x\shaders\ring_debris"), None);
+        assert_eq!(part_kind(r"x\shaders\ring_cloudy"), Some(BodyKind::Ring), "a ring's own art may be cloudy");
+        assert_eq!(part_kind(r"x\shaders\moon"), Some(BodyKind::Moon));
+        // And the survey leaves them out.
+        let (bodies, _) = bodies_from_survey(&[quad(r"multi\burial_mounds\shaders\moon_clouds", 10.0, 40.0, 30.0, 1.0, [0.9; 3])]);
+        assert!(bodies.is_empty());
+    }
+
+    /// An arc of Lockout's shape (73 degrees along its plane, standing off
+    /// it by a third of its span at the farthest) is a ring; a ring drawn
+    /// round the sun is still not.
+    #[test]
+    fn a_short_wide_arch_is_a_ring_and_a_halo_round_the_sun_is_not() {
+        let plane = dir(30.0, 0.0);
+        let side = dir(120.0, 0.0);
+        let mut directions = Vec::new();
+        for i in 0..=36 {
+            let e = (10.0 + i as f32 * 73.0 / 36.0).to_radians();
+            let flat = [side[0] * e.cos(), side[1] * e.cos(), e.sin()];
+            for j in -8..=8 {
+                let off = (j as f32 * 3.2).to_radians();
+                directions.push(unit([0, 1, 2].map(|k| flat[k] * off.cos() + plane[k] * off.sin())));
+            }
+        }
+        let lockout = SurveyPart { shader: r"multi\lockout\shaders\ring_dusk".into(), directions, colour: [0.7; 3], coverage: 0.8, drawn: Vec::new() };
+        assert!(!round_a_point(&lockout.directions));
+        assert!(ring_shaped(&lockout), "a short wide arch is a ring");
+        let (bodies, said) = bodies_from_survey(&[lockout]);
+        assert_eq!(bodies.len(), 1, "{said:?}");
+        assert!(!ring_shaped(&sun_ring(r"x\shaders\halo_ring")), "the sun's ring stays out");
+    }
+
+    /// A picture whose lit texels are all translucent (alpha 126 at most:
+    /// Sanctuary's ring) is read at its own opacity; one that draws already,
+    /// or holds nothing, is left alone.
+    #[test]
+    fn a_translucent_picture_is_read_by_its_own_opacity() {
+        let px = [200u8, 180, 100, 126, 0, 0, 0, 0, 40, 60, 80, 60, 5, 5, 5, 120];
+        assert_eq!(picture_stats(&px).1, 0.0, "as it is it draws nothing");
+        let rel = alpha_relative(&px).expect("rescaled");
+        assert_eq!(rel[3], 255, "the most opaque lit texel is opaque");
+        assert_eq!(&rel[..3], &px[..3], "the colour is kept");
+        assert!(rel[11] > 100 && rel[11] < 255, "the others keep their ratio: {}", rel[11]);
+        assert_eq!(picture_stats(&rel).1, 0.25, "the brightest texel draws; the 60-alpha one stays under half");
+        assert_eq!(alpha_relative(&[255, 255, 255, 255]), None, "it draws already");
+        assert_eq!(alpha_relative(&[255, 255, 255, 10]), None, "too faint to be a drawing");
+        assert_eq!(alpha_relative(&[0, 0, 0, 200]), None, "no light");
     }
 }

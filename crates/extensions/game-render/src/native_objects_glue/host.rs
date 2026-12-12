@@ -459,10 +459,22 @@ impl HostObjects {
         &self, scene: &mut frame_scene::SceneBuilder, placements: &[HostPlacement], defaults: Option<frame_scene::Defaults>,
         time: Option<f64>, target: (wgpu::Device, wgpu::TextureFormat, wgpu::TextureFormat),
     ) -> Result<ObjectsDraw, String> {
+        self.stage_as(scene, placements, defaults, time, target, false)
+    }
+
+    /// [`Self::stage`] for objects standing in the 3D sky (`sky`: the far
+    /// models, `native_objects_glue/far.rs`): they cast no object shadow on
+    /// the ground below and offer no caster models (the level's own are
+    /// the game's), and the stage keeps its look in the world debug views
+    /// as the sky's runs do ([`ObjectsPass::sky`]).
+    pub fn stage_as(
+        &self, scene: &mut frame_scene::SceneBuilder, placements: &[HostPlacement], defaults: Option<frame_scene::Defaults>,
+        time: Option<f64>, target: (wgpu::Device, wgpu::TextureFormat, wgpu::TextureFormat), sky: bool,
+    ) -> Result<ObjectsDraw, String> {
         let placed = self.place(scene, placements, defaults);
         // The view's object shadows: the Dynamic cascades cast them
         // (`Stage::set_casters` hands them to the world's sun frame).
-        let shadows = scene.open().map(|(built, view)| (self.casters(placements, &view.camera), built.id.map_epoch));
+        let shadows = if sky { None } else { scene.open().map(|(built, view)| (self.casters(placements, &view.camera), built.id.map_epoch)) };
         if let Some((casters, epoch)) = shadows.filter(|(casters, _)| !casters.is_empty()) {
             self.offer_casters(epoch);
             scene.add_nearby_casters(casters).map_err(|why| format!("objects: casters {why:?}"))?;
@@ -486,7 +498,7 @@ impl HostObjects {
         if !draws.is_empty() {
             let texaccum = frame_accumulation(&draws);
             out.stage = Some(Box::new(ObjectsPass {
-                slot: ViewSlot::OpaqueBase, view: 0, models: Arc::clone(&self.models), draws, mirror_extra: Vec::new(), texaccum, spheres: Default::default(), bodies_after: 0, sky: false,
+                slot: ViewSlot::OpaqueBase, view: 0, models: Arc::clone(&self.models), draws, mirror_extra: Vec::new(), texaccum, spheres: Default::default(), bodies_after: 0, sky,
             }));
         }
         Ok(out)
@@ -589,6 +601,12 @@ impl HostObjects {
     /// How many definitions loaded, each with a rest model to place.
     pub fn loaded(&self) -> usize {
         self.rest.len()
+    }
+
+    /// The bounding sphere (centre, radius) in model space of the rest
+    /// model of `definition`; `None` when it did not load.
+    pub fn sphere_of(&self, definition: TagId) -> Option<([f32; 3], f32)> {
+        self.rest.get(&definition.0).map(|(_, rest)| rest.sphere)
     }
 
     /// What of the objects does not draw here, each named.

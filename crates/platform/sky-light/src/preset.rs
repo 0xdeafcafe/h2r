@@ -11,6 +11,7 @@
 //! | `layers` | the backdrop, the stars, the horizon cards and the cloud layer (the name of a `clds` item) |
 //! | `atmosphere` | the sky-light look (`rayleigh`, `mie`, `albedo`, `scale`) and where the eye stands ([`Eye`]) |
 //! | `world` | the name of a `wrld` item (the sun's path, the tilt, the axis, the ring's shadow) |
+//! | `far` | painted parts that become the real retail models or geometry, far out ([`far`](crate::far)) |
 //!
 //! [`SkyPreset::resolve`] turns the bodies into what the renderer takes
 //! (`sky_bodies::set_bodies`'s [`Body`] list). A body placed by `survey`
@@ -28,6 +29,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
 
 use crate::SkyLight;
+use crate::far::{self, Far, FarItem};
 use crate::sky3d::{self, Body, BodyKind, SurveyPart};
 
 /// The first and only preset format.
@@ -205,6 +207,10 @@ pub struct SkyPreset {
     /// The `wrld` item's name (`tags/<name>.wrld.yaml`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub world: Option<String>,
+    /// Painted elements of the sky that become the real retail models or
+    /// geometry, far out ([`far`](crate::far)).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub far: Vec<Far>,
 }
 
 fn leaf(shader: &str) -> String {
@@ -241,6 +247,7 @@ impl SkyPreset {
             bodies.push(body);
         }
         sky3d::check(&bodies)?;
+        far::check(&self.far)?;
         let a = &self.atmosphere;
         for (key, v) in [("rayleigh", a.rayleigh), ("mie", a.mie), ("albedo", a.albedo), ("scale", a.scale)] {
             let Some(v) = v else { continue };
@@ -321,6 +328,17 @@ impl SkyPreset {
         (out, said)
     }
 
+    /// Whether any far item is placed from the loaded sky's parts.
+    pub fn far_needs_survey(&self) -> bool {
+        far::needs_survey(&self.far)
+    }
+
+    /// The far items the renderer takes ([`far::resolve`]) for the loaded
+    /// sky's survey `parts`, and what was said of each.
+    pub fn resolve_far(&self, parts: &[SurveyPart]) -> (Vec<FarItem>, Vec<String>) {
+        far::resolve(&self.far, parts)
+    }
+
     /// The seeder: a preset from a sky's parts, each body fixed at the
     /// numbers [`sky3d::bodies_from_survey`] read, so the preset puts them
     /// on any map whose sky wears the same art. `seed` is the sky's tag
@@ -352,6 +370,7 @@ impl SkyPreset {
             layers: Layers::default(),
             atmosphere: Atmosphere::default(),
             world: None,
+            far: Vec::new(),
         };
         (preset, said)
     }

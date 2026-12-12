@@ -913,11 +913,13 @@ pub fn sources() -> Vec<(BodyKind, Option<String>)> {
 }
 
 /// Whether a sky part's shader named `shader` (a tag path) is one of
-/// `hidden` (by the path's last segment, case aside).
+/// `hidden` (by the whole path, case and the slash's direction aside: the
+/// leaf alone is the name of several skies' different art, `moon` and
+/// `ring_afternoon` among them; `hidden` are the whole names
+/// [`resolved`] makes of the sources).
 pub fn names_part(hidden: &[String], shader: &str) -> bool {
-    let leaf = |s: &str| s.rsplit(['\\', '/']).next().unwrap_or(s).to_ascii_lowercase();
-    let l = leaf(shader);
-    hidden.iter().any(|h| leaf(h) == l)
+    let whole = crate::sky_paint::normal(shader);
+    hidden.iter().any(|h| crate::sky_paint::normal(h) == whole)
 }
 
 static STARS: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
@@ -985,13 +987,68 @@ pub fn mark_profiles(out: &mut [[f32; 4]; ROWS], bodies: &[Placed], wear: &[Opti
 static BODIES: Mutex<Vec<Placed>> = Mutex::new(Vec::new());
 static SOURCES: Mutex<Vec<(BodyKind, Option<String>)>> = Mutex::new(Vec::new());
 
+/// The bodies asked for (before [`resolved`] leaves out those with no part
+/// to replace), as [`set_bodies`] was given them.
+static WANTED: Mutex<Vec<Body>> = Mutex::new(Vec::new());
+
 /// Puts the map's bodies in force (the map load's saved environment,
-/// `level_light::sky_light_package`; Studio's edits).
+/// `level_light::sky_light_package`; Studio's edits). A body read from a
+/// part of the sky (its `source`) is in force only while the camera's sky
+/// offers that part with paint that reads as its body
+/// ([`crate::sky_paint::replacement`]): no body is drawn, shades, eclipses or
+/// lights from a part that was not found or whose picture did not read, and
+/// the sky keeps that original part. The set is read again when the sky's
+/// parts or the camera's sky change ([`reapply`]).
 pub fn set_bodies(bodies: &[Body]) {
-    let placed: Vec<Placed> = bodies.iter().take(MAX_BODIES).map(Placed::of).collect();
-    *BODIES.lock().unwrap_or_else(|e| e.into_inner()) = placed;
-    *SOURCES.lock().unwrap_or_else(|e| e.into_inner()) = bodies.iter().take(MAX_BODIES).map(|b| (b.kind, b.source.clone())).collect();
-    crate::day_cycle::touch();
+    *WANTED.lock().unwrap_or_else(|e| e.into_inner()) = bodies.iter().take(MAX_BODIES).cloned().collect();
+    apply(true);
+}
+
+/// The bodies as [`set_bodies`] was given them, placed, before the ones with
+/// no part to replace are left out: what an editor compares its own against.
+pub fn wanted_placed() -> Vec<Placed> {
+    WANTED.lock().unwrap_or_else(|e| e.into_inner()).iter().map(Placed::of).collect()
+}
+
+/// The bodies asked for read again against the camera's sky's parts (a part
+/// offered, a map begun, a sky selected): puts in force the ones that have
+/// their part, with their sources as the sky's whole part names. Changes
+/// nothing, and touches nothing, when the set is as it was.
+pub fn reapply() {
+    apply(false);
+}
+
+/// The bodies of `wanted` that [`crate::sky_paint::replacement`] finds a
+/// part for (a body with no source is its own), sources made whole.
+pub fn resolved(wanted: &[Body]) -> Vec<Body> {
+    wanted
+        .iter()
+        .filter_map(|b| match &b.source {
+            None => Some(b.clone()),
+            Some(source) => {
+                let whole = crate::sky_paint::replacement(source, b.kind)?;
+                Some(Body { source: Some(whole), ..b.clone() })
+            }
+        })
+        .collect()
+}
+
+fn apply(force: bool) {
+    let wanted = WANTED.lock().unwrap_or_else(|e| e.into_inner()).clone();
+    let bodies = resolved(&wanted);
+    let placed: Vec<Placed> = bodies.iter().map(Placed::of).collect();
+    let sources: Vec<(BodyKind, Option<String>)> = bodies.iter().map(|b| (b.kind, b.source.clone())).collect();
+    let changed = {
+        let mut now = BODIES.lock().unwrap_or_else(|e| e.into_inner());
+        let mut was = SOURCES.lock().unwrap_or_else(|e| e.into_inner());
+        let changed = *now != placed || *was != sources;
+        *now = placed;
+        *was = sources;
+        changed
+    };
+    if force || changed {
+        crate::day_cycle::touch();
+    }
 }
 
 /// The bodies in force, placed at the authored hour.
@@ -1343,7 +1400,10 @@ mod tests {
             assert!((gain(night, l, 0.0)[k] - night[k] / l[k]).abs() < 1e-6);
         }
         let dark = [0.05; 3];
-        assert!((gain([0.5; 3], dark, 1.0)[0] - (GAIN_MAX + (1.0 - 0.05 / L_MIN))).abs() < 1e-5, "the dark painted side keeps its paint at noon, and is held to the art's own at most");
+        assert!((gain([0.5; 3], dark, 1.0)[0] - GAIN_MAX).abs() < 1e-5, "the dark painted side keeps its paint at noon, and is held to the art's own at most");
+        let w = 0.5;
+        let expect = ((0.02 / L_MIN) + w * (1.0 - 0.05 / L_MIN)).min(GAIN_MAX);
+        assert!((gain([0.02; 3], dark, w)[0] - expect).abs() < 1e-5, "under the cap the residual adds the paint's share");
         // Night: a texel the noon sun lit (art 0.9) and the night sun lights
         // comes out at the noon crescent's value; one that was dark at noon
         // (art 0.1) is never brighter than the art; no channel passes 1.
