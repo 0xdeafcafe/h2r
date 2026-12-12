@@ -348,43 +348,166 @@ fn field_at(node: &Node, at: usize) -> Option<Value> {
     node.fields.iter().find(|(o, _)| *o as usize == at).map(|(_, v)| v.clone())
 }
 
+/// Halo 3 loose tags index their own materials after the exported
+/// multiplayer globals. Map Pack levels add materials after that prefix.
+/// Keep all native indices, and move only the Halo 3 suffix in the build.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct MaterialRemap {
+    exported: usize,
+    native: usize,
+}
+
+impl MaterialRemap {
+    pub(crate) fn between(export: &Tree, level: &Tree) -> Result<Option<Self>, String> {
+        use h1_convert::materials::{GLOBAL_MATERIAL_SIZE as SIZE, GLOBAL_MATERIALS};
+        fn block(t: &Tree) -> Result<&Node, String> {
+            let node = child(t, 0, GLOBAL_MATERIALS as u32)
+                .and_then(|i| t.nodes.get(i))
+                .ok_or("the globals have no materials block")?;
+            if node.size as usize != SIZE || node.bytes.len() != node.count as usize * SIZE {
+                return Err("invalid globals materials block".into());
+            }
+            Ok(node)
+        }
+        let (base, target) = (block(export)?, block(level)?);
+        let (exported, native) = (base.count as usize, target.count as usize);
+        if exported == 0 || native < exported {
+            return Err(format!("expected {exported} exported materials at the start of {native} level materials"));
+        }
+        for i in 0..exported {
+            let name = string_at(base, i * SIZE);
+            if name.is_none() || name != string_at(target, i * SIZE) {
+                return Err(format!("level material {i} differs from the exported multiplayer globals"));
+            }
+        }
+        Ok((exported != native).then_some(Self { exported, native }))
+    }
+
+    /// Only fields containing global material numbers. Shape, surface
+    /// and render material indices address local palettes.
+    pub(crate) fn apply(self, tag: &mut tags::repo::LooseTag, count: usize) -> Result<(), String> {
+        if !h1_store::key::Game::Halo3.owns(&tag.key) {
+            return Ok(());
+        }
+        let tags::repo::Body::Tree(t) = &mut tag.body else { return Ok(()) };
+        let patch = |t: &mut Tree, node: usize, stride: Option<usize>, fields: &[usize]| -> Result<(), String> {
+            let n = t.nodes.get_mut(node).ok_or("missing material reference block")?;
+            let size = n.size as usize;
+            if size == 0 || stride.is_some_and(|s| size != s) || n.bytes.len() != size * n.count as usize {
+                return Err("invalid material reference block".into());
+            }
+            for row in n.bytes.chunks_exact_mut(size) {
+                for &at in fields {
+                    let v = row.get_mut(at..at + 2).ok_or("truncated global material index")?;
+                    let index = i16::from_le_bytes([v[0], v[1]]);
+                    if index == -1 || (index >= 0 && (index as usize) < self.exported) {
+                        continue;
+                    }
+                    if index < 0 || index as usize >= self.exported + count {
+                        return Err(format!("global material index {index} is outside the exported materials"));
+                    }
+                    let new = i16::try_from(self.native + index as usize - self.exported)
+                        .map_err(|_| "global material index exceeds i16")?;
+                    v.copy_from_slice(&new.to_le_bytes());
+                }
+            }
+            Ok(())
+        };
+        let block = |t: &mut Tree, at, size, fields: &[usize]| {
+            if let Some(i) = child(t, 0, at) {
+                patch(t, i, Some(size), fields)?;
+            }
+            Ok::<_, String>(())
+        };
+        match &tag.key.group.0 {
+            b"sbsp" => block(t, 0xc, 0x14, &[0x8])?,
+            b"hlmt" => {
+                block(t, 0x58, 0x14, &[0x10])?;
+                block(t, 0x60, 0xf8, &[0xcc, 0xce])?;
+            }
+            b"vehi" => block(t, 0x2f0, 0x4c, &[0x40])?,
+            b"bipd" => patch(t, 0, None, &[0x280, 0x282])?,
+            b"crea" => patch(t, 0, None, &[0xf0, 0xf2])?,
+            b"proj" => block(t, 0x19c, 0x58, &[0x10])?,
+            b"foot" => {
+                if let Some(i) = child(t, 0, 0) {
+                    let effects = t.nodes.get(i).ok_or("missing material effects block")?;
+                    if effects.size != 0x18 || effects.bytes.len() != effects.count as usize * 0x18 {
+                        return Err("invalid material effects block".into());
+                    }
+                    let rows: std::collections::BTreeSet<_> = effects.fields.iter().filter_map(|(at, field)| {
+                        match field {
+                            Value::Block(n) if matches!(at % 0x18, 8 | 0x10) => Some(*n as usize),
+                            _ => None,
+                        }
+                    }).collect();
+                    for row in rows {
+                        patch(t, row, Some(0x18), &[0x14])?;
+                    }
+                }
+            }
+            _ => {}
+        }
+        Ok(())
+    }
+}
+
 /// Appends a global materials sheet's elements (`h1_convert::materials::sheet`;
 /// docs/games/h3/geometry.md, "Global materials") to the globals' materials
 /// block (`matg +0x150`, `0xb4` each). Sheet element `k` becomes element
-/// `N + k`, `N` the globals' count, which the element's recorded index
-/// must be: the index the Halo 3 level's collision, models and vehicles
-/// name. Each new element is a copy of the globals' element its alias
+/// `N + k`, `N` the globals' count. The sheet records the export index.
+/// Each new element is a copy of the globals' element its alias
 /// names, under the sheet's name; with `port`, the sheet's parent, armor
 /// names, friction, restitution, density, sweeteners and inheritance flags
 /// replace the copy's (Halo 3's own values). The extension stays in the
 /// sheet: the engine strides the block by `0xb4`. Returns how many were
 /// appended.
 pub fn append_materials(matg: &mut Tree, sheet: &Tree, port: bool) -> Result<usize, String> {
+    append_for_level(matg, sheet, port, None)
+}
+
+pub(crate) fn append_for_level(
+    matg: &mut Tree,
+    sheet: &Tree,
+    port: bool,
+    remap: Option<MaterialRemap>,
+) -> Result<usize, String> {
     use h1_convert::materials::{GLOBAL_MATERIAL_SIZE as SIZE, GLOBAL_MATERIALS, sheet as x};
     let at = GLOBAL_MATERIALS as u32;
     let Some(sn) = child(sheet, 0, at) else {
         return Ok(0);
     };
-    let src = &sheet.nodes[sn];
+    let src = sheet.nodes.get(sn).ok_or("missing materials sheet block")?;
     if src.size as usize != x::ELEMENT {
         return Err(format!("the materials sheet's elements are {:#x} bytes, not {:#x}", src.size, x::ELEMENT));
     }
     let Some(m) = child(matg, 0, at) else {
         return Err("the globals have no materials block".into());
     };
-    let mut node = matg.nodes[m].clone();
+    let mut node = matg.nodes.get(m).ok_or("missing globals materials block")?.clone();
     if node.size as usize != SIZE {
         return Err(format!("the globals' materials are {:#x} bytes each, not {SIZE:#x}", node.size));
     }
     let n = node.count as usize;
+    let exported = remap.map_or(n, |r| r.exported);
+    if remap.is_some_and(|r| r.native != n) || n + src.count as usize > i16::MAX as usize {
+        return Err(format!("invalid number of materials: {n} native and {} imported", src.count));
+    }
+    if src.bytes.len() != src.count as usize * x::ELEMENT || node.bytes.len() != n * SIZE {
+        return Err("invalid materials block length".into());
+    }
     let names: Vec<Option<String>> = (0..n).map(|i| string_at(&node, i * SIZE + x::NAME)).collect();
     for k in 0..src.count as usize {
         let e = k * x::ELEMENT;
         let name = string_at(src, e + x::NAME).unwrap_or_default();
         let index = i16::from_le_bytes([src.bytes[e + x::INDEX], src.bytes[e + x::INDEX + 1]]);
-        if index < 0 || index as usize != n + k {
+        let original = i16::from_le_bytes([src.bytes[e + x::HALO3_INDEX], src.bytes[e + x::HALO3_INDEX + 1]]);
+        if original < 0 || original as usize != k {
+            return Err(format!("materials sheet element {k} ({name}) has Halo 3 index {original}"));
+        }
+        if index < 0 || index as usize != exported + k {
             return Err(format!(
-                "materials sheet element {k} ({name}) is for element {index}, and the globals have {n} materials before the sheet"
+                "materials sheet element {k} ({name}) is for element {index}, and the export expects {exported} materials before the sheet"
             ));
         }
         let alias = string_at(src, e + x::ALIAS).ok_or_else(|| format!("materials sheet element {k} ({name}) names no alias"))?;
