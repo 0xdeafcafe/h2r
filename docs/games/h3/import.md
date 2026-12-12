@@ -14,7 +14,10 @@ Guardian’s import supplies the multiplayer Elite for campaign casts.
 It also reads the `020_base` map once for the campaign units listed in
 `h3_convert::characters::AI_UNITS`. The donor supplies its own bitmaps,
 sounds, material indices and model shaders. The import skips the donor’s
-BSPs and scenario.
+BSPs and scenario. The crewman's damage record names
+`soft_tough_armor_hum_kevlar`, absent from the donor's material list.
+`h3_convert::materials::index` uses the Halo 2 human armour entry when
+there is no exact match.
 
 `cmd_h1::h3_store_level::ai_characters` writes each converted unit over
 the corresponding Halo 2 biped template. Its model and animation graph
