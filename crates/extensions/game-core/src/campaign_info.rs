@@ -4,6 +4,7 @@
 //! [`Info::text`] puts mission and collection details before story and facts.
 
 use content::campaign_list::Built;
+use vfs::level_map::Mix;
 
 use crate::campaigns::{CampaignProgress, Progress, RETAIL_CAMPAIGN, SavedRun};
 use crate::ui_kit::text::join_sentences;
@@ -121,8 +122,6 @@ pub struct Info {
     pub furthest_completed: Option<String>,
     /// Distinct collected skulls, when this campaign has a pickup store.
     pub skulls_found: Option<usize>,
-    /// Halo 1's options as `(label, the choice's name)`.
-    pub options: Vec<(&'static str, &'static str)>,
 }
 
 impl Info {
@@ -159,11 +158,7 @@ impl Info {
     }
 
     /// An installed campaign with per-profile progress in its current map IDs.
-    pub fn ours(
-        b: &Built,
-        progress: &[CampaignProgress],
-        options: Vec<(&'static str, &'static str)>,
-    ) -> Self {
+    pub fn ours(b: &Built, progress: &[CampaignProgress]) -> Self {
         let missions: Vec<_> = b
             .levels
             .iter()
@@ -175,13 +170,11 @@ impl Info {
         });
         Info {
             name: b.names[0].clone(),
-            description: b.descriptions[0].clone(),
-            facts: facts(Some(&b.key)),
-            options: if b.key == crate::campaigns::HALO1_KEY {
-                options
-            } else {
-                Vec::new()
+            description: match b.levels.as_slice() {
+                [level] if b.descriptions[0].trim().is_empty() => level.names[0].clone(),
+                _ => b.descriptions[0].clone(),
             },
+            facts: facts(Some(&b.key)),
             ..Self::default()
         }
         .with_missions(&missions, finished)
@@ -221,11 +214,6 @@ impl Info {
             let unit = if n == 1 { "skull" } else { "skulls" };
             sentences.push(format!("{n} {unit} found"));
         }
-        sentences.extend(
-            self.options
-                .iter()
-                .map(|(label, choice)| format!("{label}: {choice}")),
-        );
         if let Some((year, studio)) = self.facts {
             sentences.push(format!("{year}, {studio}"));
         }
@@ -240,9 +228,8 @@ pub fn infos(
     rows: &[(u32, String)],
     progress: &Progress,
     profiles: &[String],
-    options: &dyn Fn() -> Vec<(&'static str, &'static str)>,
 ) -> Vec<Info> {
-    infos_with_data(built, rows, progress, profiles, options, None, None)
+    infos_with_data(built, rows, progress, profiles, None, None)
 }
 
 /// The picker cards in row order, with separate progress for each campaign.
@@ -252,7 +239,6 @@ pub fn infos_with_data(
     rows: &[(u32, String)],
     progress: &Progress,
     profiles: &[String],
-    options: &dyn Fn() -> Vec<(&'static str, &'static str)>,
     retail: Option<&RetailInfo>,
     store: Option<&settings::Store>,
 ) -> Vec<Info> {
@@ -270,12 +256,7 @@ pub fn infos_with_data(
                         .iter()
                         .filter_map(|n| progress.get(n, &b.key))
                         .collect();
-                    let options = if b.key == crate::campaigns::HALO1_KEY {
-                        options()
-                    } else {
-                        Vec::new()
-                    };
-                    Info::ours(b, &p, options)
+                    Info::ours(b, &p)
                 }
                 None => Info {
                     name: name.clone(),
@@ -318,24 +299,13 @@ pub fn resume_detail(run: &SavedRun) -> String {
             n => format!("{n} skulls enabled"),
         });
     }
-    if let Some(mix) = run
-        .sandbox
-        .as_deref()
-        .and_then(|id| vfs::level_map::Mix::parse(id).ok())
-    {
-        let mut sandbox = format!("{} sandbox", sandbox_name(&mix.campaign));
-        if mix.gameplay != mix.campaign {
-            sandbox.push_str(&format!(", {} gameplay", sandbox_name(&mix.gameplay)));
-        }
-        if mix.characters != mix.campaign {
-            sandbox.push_str(&format!(", {} AI", sandbox_name(&mix.characters)));
-        }
-        parts.push(sandbox);
+    for (label, choice) in saved_selections(run) {
+        parts.push(format!("{label} ({choice})"));
     }
     join_sentences(parts)
 }
 
-pub(super) fn sandbox_name(id: &str) -> &str {
+fn sandbox_name(id: &str) -> &str {
     match id {
         vfs::level_map::NATIVE => "Native",
         "halo1" => "Halo 1",
@@ -345,13 +315,38 @@ pub(super) fn sandbox_name(id: &str) -> &str {
     }
 }
 
-/// The Sandbox and Gameplay choices shown on the Halo 1 campaign card.
-pub fn halo1_options(store: &settings::Store) -> Vec<(&'static str, &'static str)> {
-    use crate::h1_options::{CAMPAIGN_SANDBOX, GAMEPLAY, current_label};
-    [&CAMPAIGN_SANDBOX, &GAMEPLAY]
+/// The same resolved choices on Review Mission and Resume. The preset
+/// can differ from all six choices, so compare the effective values.
+pub(crate) fn selections(mix: &Mix) -> Vec<(&'static str, String)> {
+    use crate::h1_options::{
+        AI_CHARACTERS, CAMPAIGN_BIPEDS, CAMPAIGN_GAMEPLAY, CAMPAIGN_HUD, CAMPAIGN_SANDBOX,
+        CAMPAIGN_VEHICLES, CAMPAIGN_WEAPONS,
+    };
+    let choices = [
+        (CAMPAIGN_HUD.label, &mix.hud),
+        (CAMPAIGN_GAMEPLAY.label, &mix.gameplay),
+        (CAMPAIGN_BIPEDS.label, &mix.bipeds),
+        (AI_CHARACTERS.label, &mix.characters),
+        (CAMPAIGN_WEAPONS.label, &mix.weapons),
+        (CAMPAIGN_VEHICLES.label, &mix.vehicles),
+    ];
+    if choices.iter().all(|(_, id)| *id == &mix.hud) {
+        return vec![(CAMPAIGN_SANDBOX.label, sandbox_name(&mix.hud).into())];
+    }
+    choices
         .into_iter()
-        .map(|option| (option.label, current_label(store, option)))
+        .map(|(label, id)| (label, sandbox_name(id).into()))
         .collect()
+}
+
+/// A legacy save with no recorded choices makes no claim about the
+/// sandbox. The current profile's next launch can have different settings.
+pub(crate) fn saved_selections(run: &SavedRun) -> Vec<(&'static str, String)> {
+    run.sandbox
+        .as_deref()
+        .and_then(|id| Mix::parse(id).ok())
+        .map(|mix| selections(&mix.for_campaign()))
+        .unwrap_or_default()
 }
 
 #[cfg(test)]
@@ -387,12 +382,12 @@ mod tests {
     }
 
     #[test]
-    fn the_pane_says_the_line_the_facts_the_progress_and_the_options() {
+    fn the_pane_says_the_line_the_facts_and_the_progress() {
         let b = built();
-        let fresh = Info::ours(&b[0], &[], vec![("Sandbox", "Native")]);
+        let fresh = Info::ours(&b[0], &[]);
         assert_eq!(
             fresh.text(),
-            "10 missions. No missions completed. Sandbox: Native. 2001, Bungie. \
+            "10 missions. No missions completed. 2001, Bungie. \
              An ancient ring, and the secret it was built to keep."
         );
         // The earlier Legendary clear and the later Heroic clear both matter.
@@ -406,17 +401,16 @@ mod tests {
             last: 0x100a,
             ..Default::default()
         };
-        let both = Info::ours(&b[0], &[a, c], Vec::new());
+        let both = Info::ours(&b[0], &[a, c]);
         assert_eq!(both.progress.unwrap().reached, 10);
         assert_eq!(
             both.text(),
             "10 missions. Furthest clear is The Maw. Highest clear on Legendary. \
              2001, Bungie. An ancient ring, and the secret it was built to keep."
         );
-        // The test campaign: no facts, no options even when given.
-        let t = Info::ours(&b[1], &[], vec![("Sandbox", "Halo 2")]);
+        // The test campaign has no facts.
+        let t = Info::ours(&b[1], &[]);
         assert_eq!(t.facts, None);
-        assert!(t.options.is_empty());
         assert_eq!(
             t.text(),
             "3 missions. No missions completed. Retail Halo 2 levels, listed as a second campaign."
@@ -447,7 +441,7 @@ mod tests {
             checkpoint: true,
             ..Default::default()
         };
-        let info = Info::ours(&b[0], &[launch], vec![]);
+        let info = Info::ours(&b[0], &[launch]);
         assert!(info.text().contains("No missions completed"));
         assert_eq!(info.furthest_completed, None);
 
@@ -455,7 +449,7 @@ mod tests {
             finished: [-1, -1, -1, 0x200a],
             ..Default::default()
         };
-        let info = Info::ours(&b[0], &[stale], vec![]);
+        let info = Info::ours(&b[0], &[stale]);
         assert_eq!(info.progress, None);
         assert_eq!(info.furthest_completed, None);
     }
@@ -467,22 +461,19 @@ mod tests {
         let progress = Progress::memory();
         progress.finished("Chief", "halo1", 1, 0x1002);
         progress.finished("Arbiter", "halo1", 3, 0x1004);
-        let opts = || vec![("Sandbox", "Halo 2")];
-        let infos = infos(&b, &picker.rows, &progress, &["Chief".into()], &opts);
+        let infos = infos(&b, &picker.rows, &progress, &["Chief".into()]);
         let names: Vec<&str> = infos.iter().map(|i| i.name.as_str()).collect();
         assert_eq!(
             names,
             ["Halo: Combat Evolved", "Halo 2", "Second Campaign (test)"]
         );
         assert_eq!(infos[0].progress.unwrap().reached, 3, "Chief's alone");
-        assert_eq!(infos[0].options, opts());
         assert_eq!(infos[1], Info::halo2());
         let two = super::infos(
             &b,
             &picker.rows,
             &progress,
             &["Chief".into(), "Arbiter".into()],
-            &opts,
         );
         assert_eq!(two[0].progress.unwrap().reached, 5);
     }
@@ -520,7 +511,6 @@ mod tests {
             &picker.rows,
             &progress,
             &["Chief".into(), "Arbiter".into()],
-            &Vec::new,
             Some(&retail),
             Some(&store),
         );
@@ -569,7 +559,8 @@ mod tests {
         assert_eq!(
             resume_detail(&run),
             "The Silent Cartographer (Legendary). Saved checkpoint. 1 skull enabled. \
-             Halo 2 sandbox, Halo 1 gameplay, Native AI."
+             HUD (Halo 2). Gameplay (Halo 1). Player (Halo 2). AI Characters (Native). \
+             Weapons (Halo 2). Vehicles (Halo 2)."
         );
 
         let legacy = SavedRun {

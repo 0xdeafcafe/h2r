@@ -5,6 +5,7 @@ use crate::campaigns::SavedRun;
 use crate::list_class::{ListClass, LiveText, Rows};
 use crate::ui::Chosen;
 use crate::ui_kit::spec::{Describe, Press, RowSpec, ScreenSpec};
+use crate::ui_kit::text_fit;
 use std::sync::{
     Arc, Mutex,
     atomic::{AtomicBool, Ordering},
@@ -17,7 +18,8 @@ const NEW: u32 = IDS.id(1);
 pub(super) const COOP: u32 = IDS.id(2);
 const NEW_INFO: u32 = IDS.id(3);
 const COOP_INFO: u32 = IDS.id(4);
-const NEW_TEXT: &str = "Choose a game and a starting mission. Set the difficulty, skulls and sandbox before you start.";
+const NEW_TEXT: &str =
+    "Choose a campaign and a starting mission. Review your settings before you start.";
 const COOP_TEXT: &str = "Choose a campaign, then sign in a second player to play together.";
 
 // Both screens are on the one shared campaign channel. Every entry into
@@ -38,7 +40,7 @@ fn resume_name(name: &str) -> String {
     } else {
         name
     };
-    format!("Resume {game}")
+    text_fit::line(&format!("Resume {game}"), text_fit::ROW)
 }
 pub(super) fn strings(
     out: &mut Vec<(u32, &'static str)>,
@@ -232,6 +234,145 @@ impl Describe for Home {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn halo3_has_its_own_campaign_facts_and_compact_resume() {
+        use crate::campaign_menu::{PickerRows, stats};
+        use content::campaign_list::{self as cl, CampaignManifest};
+
+        let manifest = CampaignManifest::parse(
+            r#"format = 1
+            [campaign]
+            key = "halo3"
+            name = "Halo 3"
+            order = 30
+            [[level]]
+            map = "010_jungle"
+            name = "Sierra 117"
+            game = "halo3"
+            "#,
+        )
+        .unwrap();
+        let mut state = super::super::tests::state();
+        state.built = cl::build(&[manifest], &[1], &[0x65]).unwrap();
+        state.selection.set_seen(crate::campaigns::Seen {
+            profiles: vec!["Chief".into()],
+            ..Default::default()
+        });
+        let level = &state.built[0].levels[0];
+        state.progress.record_launch(
+            "Chief",
+            "halo3",
+            level,
+            1,
+            false,
+            &crate::campaigns::RunSettings {
+                skulls: Some(vec![]),
+                sandbox: Some("halo3".into()),
+            },
+        );
+        let state = Arc::new(state);
+        let picker = PickerRows::new(Arc::clone(&state), None);
+        let info = &picker.infos()[1];
+        assert_eq!(info.facts, Some((2007, "Bungie")));
+        assert_eq!(stats::caption(info), "Sierra 117");
+        let home = Home::new(state);
+        let spec = home.spec();
+        assert_eq!(spec.rows[0].label, "Resume Halo 3");
+        assert_eq!(
+            spec.rows[0].description.as_deref(),
+            Some("Sierra 117\nRestart mission")
+        );
+        let cells = home.focused_panel(0).unwrap();
+        assert_eq!(
+            cells[..6],
+            [
+                "Difficulty",
+                "Normal",
+                "Skulls on",
+                "0",
+                "Sandbox",
+                "Halo 3"
+            ]
+        );
+        assert!(cells[6..].iter().all(String::is_empty));
+    }
+
+    #[test]
+    fn resume_uses_the_saved_mix_and_keeps_the_last_choice_clear_of_the_footer() {
+        use crate::campaign_menu::stats;
+        use vfs::level_map::Mix;
+
+        let picker = crate::ui_kit::screens::campaign_picker_sample();
+        let s = &picker.state;
+        let mut mix = Mix::uniform("halo2");
+        mix.campaign_overrides.hud = Some("halo3".into());
+        mix.campaign_overrides.gameplay = Some("halo1".into());
+        mix.campaign_overrides.bipeds = Some("native".into());
+        mix.characters = "halo3".into();
+        mix.campaign_overrides.weapons = Some("halo1".into());
+        let level = &s.built[0].levels[3];
+        s.progress.record_launch(
+            "Chief",
+            "halo1",
+            level,
+            3,
+            false,
+            &crate::campaigns::RunSettings {
+                skulls: Some(vec!["skulls.blind".into(), "skulls.mythic".into()]),
+                sandbox: Some(mix.for_campaign().id()),
+            },
+        );
+        s.progress.checkpoint_saved("Chief", "halo1");
+        let home = Home::new(Arc::clone(s));
+        let cells = home.focused_panel(0).unwrap();
+        assert_eq!(
+            cells,
+            [
+                "Difficulty",
+                "Legendary",
+                "Skulls on",
+                "2",
+                "HUD",
+                "Halo 3",
+                "Gameplay",
+                "Halo 1",
+                "Player",
+                "Native",
+                "AI Characters",
+                "Halo 3",
+                "Weapons",
+                "Halo 1",
+                "Vehicles",
+                "Halo 2",
+            ]
+        );
+        let panel = stats::panel(SCREEN);
+        assert_eq!(panel.texts.len(), cells.len());
+        for (t, cell) in panel.texts.iter().zip(&cells) {
+            let [top, left, bottom, right] = t.block.rect;
+            assert!(text_fit::width(cell) <= i32::from(right - left), "{cell}");
+            assert!(top - bottom >= 20 && bottom > -187);
+        }
+        let detail = home.spec().rows[0].description.clone().unwrap();
+        assert!(detail.contains("Saved checkpoint"));
+        assert!(detail.contains("Blind, Mythic"));
+        // Campaign progress belongs to New Campaign, setup belongs to Resume.
+        let stats = picker.focused_panel(0).unwrap();
+        assert_eq!(
+            stats[..6],
+            [
+                "Missions",
+                "10",
+                "Highest clear",
+                "Heroic",
+                "Bungie",
+                "2001"
+            ]
+        );
+        assert!(stats[6..].iter().all(String::is_empty));
+    }
+
     #[test]
     fn home_names_only_the_current_profiles_saves_and_routes_new_to_the_list() {
         let s = Arc::new(super::super::tests::state());

@@ -34,59 +34,79 @@ widgets:
     component: text.label
     text: "{panel_0}"
     at: [-215, 12]
-    size: [116, 22]
+    size: [116, 21]
   panel.1:
     component: text.value
     text: "{panel_1}"
     at: [-95, 12]
-    size: [112, 22]
+    size: [112, 21]
   panel.2:
     component: text.label
     text: "{panel_2}"
-    at: [-215, -11]
-    size: [116, 22]
+    at: [-215, -9]
+    size: [116, 21]
   panel.3:
     component: text.value
     text: "{panel_3}"
-    at: [-95, -11]
-    size: [112, 22]
+    at: [-95, -9]
+    size: [112, 21]
   panel.4:
     component: text.label
     text: "{panel_4}"
-    at: [-215, -34]
-    size: [116, 22]
+    at: [-215, -30]
+    size: [116, 21]
   panel.5:
     component: text.value
     text: "{panel_5}"
-    at: [-95, -34]
-    size: [112, 22]
+    at: [-95, -30]
+    size: [112, 21]
   panel.6:
     component: text.label
     text: "{panel_6}"
-    at: [-215, -57]
-    size: [116, 22]
+    at: [-215, -51]
+    size: [116, 21]
   panel.7:
     component: text.value
     text: "{panel_7}"
-    at: [-95, -57]
-    size: [112, 22]
+    at: [-95, -51]
+    size: [112, 21]
   panel.8:
     component: text.label
     text: "{panel_8}"
-    at: [-215, -80]
-    size: [116, 22]
+    at: [-215, -72]
+    size: [116, 21]
   panel.9:
     component: text.value
     text: "{panel_9}"
-    at: [-95, -80]
-    size: [112, 22]
+    at: [-95, -72]
+    size: [112, 21]
   panel.10:
     component: text.label
     text: "{panel_10}"
-    at: [-215, -103]
-    size: [116, 22]
+    at: [-215, -93]
+    size: [116, 21]
   panel.11:
     component: text.value
     text: "{panel_11}"
-    at: [-95, -103]
-    size: [112, 22]
+    at: [-95, -93]
+    size: [112, 21]
+  panel.12:
+    component: text.label
+    text: "{panel_12}"
+    at: [-215, -114]
+    size: [116, 21]
+  panel.13:
+    component: text.value
+    text: "{panel_13}"
+    at: [-95, -114]
+    size: [112, 21]
+  panel.14:
+    component: text.label
+    text: "{panel_14}"
+    at: [-215, -135]
+    size: [116, 21]
+  panel.15:
+    component: text.value
+    text: "{panel_15}"
+    at: [-95, -135]
+    size: [112, 21]

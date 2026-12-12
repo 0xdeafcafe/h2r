@@ -420,16 +420,19 @@ game = "halo2"
     assert!(has_installed_store_campaign(&dir), "no other campaign required");
     store_level_in(&dir, "halo1", "a30", "campaign", "disc", r"levels\a30\a30");
     let (ms, _) = installed(&dir, &|m| m == "01a_tutorial");
-    assert_eq!(ms[0].levels[0].scenario.as_deref(), Some(jungle));
+    let authored = ms.iter().find(|m| m.campaign.key == "halo3").unwrap();
+    assert_eq!(authored.campaign.name, "Campaign");
+    assert_eq!(authored.levels[0].scenario.as_deref(), Some(jungle));
     let built = build_installed(&dir, &ms, &[1], &[]).unwrap();
-    let levels = &built[0].levels;
+    let campaign = built.iter().find(|c| c.key == "halo3").unwrap();
+    let levels = &campaign.levels;
     assert_eq!(levels.len(), 3);
     assert_eq!(levels[0].map, "010_jungle");
     assert_eq!(levels[0].scenario, r"halo3\levels\solo\010_jungle\halo3_010_jungle");
     assert_eq!(levels[1].scenario, r"levels\a30\halo1_a30");
     assert_eq!(levels[2].scenario, r"scenarios\solo\01a_tutorial\01a_tutorial");
     let r = crate::level_boot::campaign_request(&built, "halo3_010_jungle", Default::default()).unwrap();
-    assert_eq!((r.campaign, r.map), (built[0].campaign_id, levels[0].map_id));
+    assert_eq!((r.campaign, r.map), (campaign.campaign_id, levels[0].map_id));
     let _ = std::fs::remove_dir_all(&dir);
 }
 
@@ -964,11 +967,30 @@ fn saved_runs_keep_unknowns_distinct_from_empty_choices_across_reloads() {
 fn campaign_store_without_a_manifest_lists_only_installed_missions() {
     let dir = std::env::temp_dir().join(format!("campaign-store-only-{}", std::process::id()));
     crate::new_maps::tests::store_level(&dir, "b30", "campaign", r"levels\b30\b30");
-    assert!(has_installed_halo1(&dir));
+    assert!(has_installed_store_campaign(&dir));
     let (ms, _) = installed(&dir, &|_| false);
     assert_eq!(ms.len(), 1);
     let built = build_installed(&dir, &ms, &[1], &[0x65]).unwrap();
     assert_eq!(built[0].levels.len(), 1);
     assert_eq!(built[0].levels[0].scenario, r"levels\b30\halo1_b30");
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn campaign_halo3_discovers_sierra_without_registering_guardian_or_shared_assets() {
+    use crate::new_maps::tests::store_level_in;
+    let dir = std::env::temp_dir().join(format!("campaign-sierra-{}", std::process::id()));
+    store_level_in(&dir, "halo3", "guardian", "multiplayer", "disc", r"halo3\levels\multi\guardian\guardian");
+    assert!(!has_installed_store_campaign(&dir));
+    store_level_in(&dir, "halo3", "010_jungle", "campaign", "disc", r"halo3\levels\solo\010_jungle\010_jungle");
+    let (ms, _) = installed(&dir, &|_| false);
+    assert_eq!(ms.len(), 1);
+    assert_eq!(ms[0].campaign.name, "Halo 3");
+    let built = build_installed(&dir, &ms, &[1], &[0x65]).unwrap();
+    assert_eq!(built[0].levels.len(), 1);
+    assert_eq!(built[0].levels[0].names[0], "Sierra 117");
+    let request = crate::level_boot::campaign_request(&built, "halo3_010_jungle", Default::default()).unwrap();
+    assert_eq!(request.campaign, built[0].campaign_id);
+    assert_eq!(request.map, built[0].levels[0].map_id);
     std::fs::remove_dir_all(dir).unwrap();
 }

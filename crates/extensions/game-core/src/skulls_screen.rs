@@ -118,7 +118,7 @@ pub const GUARD: Duration = crate::ui_kit::input::OPENER_GUARD;
 
 /// The Controls list treats Start as A. Consume it before it can pick
 /// a setting or advance either campaign screen.
-fn campaign_button(kind: u32, button: u32) -> list_class::Button {
+pub(crate) fn campaign_button(kind: u32, button: u32) -> list_class::Button {
     if kind == list_class::BUTTON_EVENT && button == list_class::START_BUTTON {
         list_class::Button::Handled
     } else {
@@ -127,8 +127,8 @@ fn campaign_button(kind: u32, button: u32) -> list_class::Button {
 }
 
 /// The page's class: the level select's layout, the picture and the
-/// description. A opens review, or opens the value picker on a campaign
-/// option or a collected skull; it does nothing on a locked one. No left
+/// description. A opens review, the Sandbox list or a collected skull's
+/// value picker; it does nothing on a locked one. No left
 /// and right steps. The destructor tells the start flow when the page
 /// closes.
 pub fn class(
@@ -245,7 +245,7 @@ fn page_options_with(key: Option<&str>, offered: Option<&[String]>) -> &'static 
 pub enum Decision {
     /// Run the original (start as retail); the line to log, if any.
     Retail(Option<String>),
-    /// Open the page for this press, with these options above the skulls.
+    /// Open setup for this press with these options in Sandbox.
     Page(Pending, &'static [&'static OptionRow]),
 }
 
@@ -299,6 +299,7 @@ pub struct PageFlow {
     opened: OpenerGuard,
     guard: Duration,
     on: AtomicBool,
+    sandbox_on: bool,
     scratch: OnceLock<u32>,
 }
 
@@ -309,12 +310,18 @@ impl Default for PageFlow {
             opened: OpenerGuard::new(GUARD),
             guard: GUARD,
             on: AtomicBool::new(true),
+            sandbox_on: true,
             scratch: OnceLock::new(),
         }
     }
 }
 
 impl PageFlow {
+    /// Offer Sandbox only when its list class has a loader.
+    pub(crate) fn with_sandbox(sandbox_on: bool) -> Self {
+        Self { sandbox_on, ..Self::default() }
+    }
+
     fn lock(&self) -> std::sync::MutexGuard<'_, (Option<Pending>, Phase)> {
         self.kept.lock().unwrap_or_else(|e| e.into_inner())
     }
@@ -761,7 +768,7 @@ pub fn load_state(flow: &PageFlow, screen: &SkullsScreen, bytes: &[u8]) -> Resul
     } else {
         None
     };
-    let options: &'static [&'static OptionRow] = if r.bool().map_err(e)? {
+    let options: &'static [&'static OptionRow] = if r.bool().map_err(e)? && flow.sandbox_on {
         h1_options::CAMPAIGN
     } else {
         &[]
@@ -829,7 +836,7 @@ fn row_chosen(c: &mut Call, page: &DifficultyPage, seen: &AtomicBool) -> Result<
     // The level the difficulty is for: the level select's press (or New
     // Campaign) left its map id in the menu's selection. A lobby's
     // difficulty (mode 1) starts no level here.
-    let options: &'static [&'static OptionRow] = if from_select {
+    let options: &'static [&'static OptionRow] = if from_select || !page.flow.sandbox_on {
         &[]
     } else {
         let key = map.and_then(crate::campaign_menu::campaign_key_of);
@@ -1378,7 +1385,7 @@ mod tests {
 
     /// Store campaigns offer options even when no skull is collected.
     #[test]
-    fn store_campaigns_get_ai_characters_above_the_skulls() {
+    fn store_campaigns_get_one_sandbox_row_above_the_skulls() {
         let offered = ["halo2".to_owned()];
         for key in ["halo1", "halo2", "halo3"] {
             assert_eq!(page_options_with(Some(key), Some(&offered)), h1_options::CAMPAIGN);
@@ -1398,20 +1405,9 @@ mod tests {
         );
         let r = screen();
         r.open_with("Chief".into(), h1_options::CAMPAIGN);
-        assert_eq!(r.count(), 1 + 3 + skulls::TOTAL);
-        assert_eq!(
-            r.page_row(1),
-            Some(skulls_menu::PageRow::Option(&h1_options::CAMPAIGN_SANDBOX))
-        );
-        assert_eq!(
-            r.page_row(2),
-            Some(skulls_menu::PageRow::Option(&h1_options::GAMEPLAY))
-        );
-        assert_eq!(
-            r.page_row(3),
-            Some(skulls_menu::PageRow::Option(&h1_options::AI_CHARACTERS))
-        );
-        assert_eq!(r.row_of_skull(crate::skulls::by_tier()[0]), Some(4));
+        assert_eq!(r.count(), 2 + skulls::TOTAL);
+        assert_eq!(r.page_row(1), Some(skulls_menu::PageRow::Sandbox));
+        assert_eq!(r.row_of_skull(crate::skulls::by_tier()[0]), Some(2));
     }
 
     /// Mode 1 (a lobby's difficulty): Start Level closes the page; the
@@ -1522,6 +1518,7 @@ mod tests {
             Arc::clone(&flow),
         );
         r.add(&c).unwrap();
+        r.add(&Arc::new(h1_options::CampaignPage(s.store())).class()).unwrap();
         r.add(&Arc::new(start::Start(Arc::clone(&s))).class(Arc::clone(&flow))).unwrap();
         r.add(&DifficultyPage {
             screen: s,
@@ -1541,6 +1538,7 @@ mod tests {
             "no row on the difficulty list"
         );
         assert!(text.contains("entry skulls-screen:loader"));
+        assert!(text.contains("entry skulls-sandbox-screen:loader"));
         assert!(text.contains("entry skulls-start-screen:loader"));
         assert!(text.contains("entry skulls-start-screen:destructor"));
         assert!(text.contains("entry skulls-screen:event"));
@@ -1562,6 +1560,10 @@ mod tests {
         assert_eq!(t.profile().as_deref(), Some("Chief"));
         assert_eq!(t.options().len(), h1_options::CAMPAIGN.len());
         assert_eq!(t.mission(), Some(start::Mission::sample()));
+        let without_sandbox = screen();
+        load_state(&PageFlow::with_sandbox(false), &without_sandbox, &bytes).unwrap();
+        assert!(without_sandbox.options().is_empty());
+        assert_eq!(without_sandbox.mission(), t.mission());
         load_state(&g, &t, &bytes).unwrap();
         assert_eq!(save_state(&g, &t), bytes, "the same state again");
 

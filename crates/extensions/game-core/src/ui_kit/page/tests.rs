@@ -430,38 +430,36 @@ fn campaign_review_back_edits_and_only_start_level_launches() {
     }
 }
 
-/// A store campaign's options open their pickers on A. Locked skulls do nothing.
 #[test]
-fn halo1_game_options_rows() {
+fn campaign_sandbox_opens_pickers_and_back_returns_to_setup() {
     use ListEffect as E;
-    check(
-        || list_page("skulls.h1"),
-        vec![
-            list_case(
-                "focus-0",
-                &[Down, Left, Right, A],
-                vec![
-                    E::Focus(1),
-                    E::None,
-                    E::None,
-                    E::Open(crate::ui_kit::picker::NAME),
-                ],
-                "focus 1 Sandbox = Native",
-            ),
-            list_case(
-                "focus-0",
-                &[Down, Down, Down, A],
-                vec![E::Focus(1), E::Focus(2), E::Focus(3), E::Open(crate::ui_kit::picker::NAME)],
-                "focus 3 AI = Follow Sandbox",
-            ),
-            list_case(
-                "focus-0",
-                &[Down, Down, Down, Down, Down, Down, Down, A],
-                vec![E::Focus(1), E::Focus(2), E::Focus(3), E::Focus(4), E::Focus(5), E::Focus(6), E::Focus(7), E::None],
-                "focus 7 Blind",
-            ),
-        ],
-    );
+    use crate::h1_options::CAMPAIGN_SCREEN;
+
+    let stack = StackPage::new("skulls.h1", list_page("skulls.h1"))
+        .screen(CAMPAIGN_SCREEN, list_page(CAMPAIGN_SCREEN));
+    let mut state = stack.after(&[Down]);
+    assert_eq!(stack.summary(&state), "skulls.h1 | focus 1 Sandbox");
+    assert_eq!(stack.step(&mut state, A), E::Open(CAMPAIGN_SCREEN));
+    assert_eq!(StackPage::top(&state), Some(CAMPAIGN_SCREEN));
+    assert_eq!(stack.spec(&state).rows.len(), 7);
+    assert_eq!(stack.step(&mut state, B), E::Close);
+    assert_eq!(stack.summary(&state), "skulls.h1 | focus 1 Sandbox");
+    assert_eq!(stack.step(&mut state, Down), E::Focus(2));
+    assert_eq!(stack.summary(&state), "skulls.h1 | focus 2 Assassins = On");
+    assert_eq!(stack.step(&mut state, Down), E::Focus(3));
+    assert_eq!(stack.step(&mut state, A), E::None, "Thunderstorm is locked");
+
+    let page = list_page(CAMPAIGN_SCREEN);
+    let mut focus = Focus(0);
+    for row in 0..7 {
+        if row > 0 {
+            assert_eq!(page.step(&mut focus, Down), E::Focus(row));
+        }
+        assert_eq!(
+            run(&page, &mut focus, [Left, Right, Start, A]),
+            [E::None, E::None, E::Hook, E::Open(crate::ui_kit::picker::NAME)]
+        );
+    }
 }
 
 /// The multiplayer skulls screen, as the campaign page: A on a collected
@@ -501,7 +499,7 @@ fn skull_row_kind(r: &crate::ui_kit::spec::RowSpec) -> &'static str {
     use crate::ui_kit::spec::Press;
     match &r.press {
         Press::Act => "start",
-        Press::Open(n) if n == "skulls.start" => "review",
+        Press::Open(n) if n == "skulls.start" || n == "skulls.sandbox" => "select",
         Press::Open(n) if n == crate::ui_kit::picker::NAME => "setting",
         Press::Nothing => "locked",
         p => panic!("{}: a skulls page row presses {p:?}", r.label),
@@ -518,10 +516,11 @@ fn skulls_pages_share_a_legend_per_row_kind() {
     use crate::ui_kit::input::{Glyph, footer_legend};
     use std::collections::BTreeMap;
     let mut legends: BTreeMap<&str, String> = BTreeMap::new();
-    for name in ["skulls", "skulls.h1", "skulls.mp", "skulls.start"] {
+    for name in ["skulls", "skulls.h1", "skulls.mp", "skulls.sandbox", "skulls.start"] {
         let s = crate::ui_kit::screens::sample(name).unwrap();
         assert_eq!(s.title, match name {
             "skulls.mp" => "SKULLS",
+            "skulls.sandbox" => "SANDBOX",
             "skulls.start" => "START MISSION",
             _ => "MISSION SETUP",
         });
@@ -552,7 +551,7 @@ fn skulls_pages_share_a_legend_per_row_kind() {
         legends.into_iter().collect::<Vec<_>>(),
         [
             ("locked", crate::skulls_menu::LOCKED_PROMPT.to_string()),
-            ("review", crate::skulls_menu::REVIEW_PROMPT.to_string()),
+            ("select", crate::skulls_menu::REVIEW_PROMPT.to_string()),
             ("setting", crate::skulls_menu::SETTING_PROMPT.to_string()),
             ("start", crate::skulls_menu::PROMPT.to_string()),
         ]
@@ -563,7 +562,7 @@ fn skulls_pages_share_a_legend_per_row_kind() {
 /// system: no consistency finding.
 #[test]
 fn skulls_pages_keep_to_the_design_system() {
-    let names = ["skulls", "skulls.h1", "skulls.mp", "skulls.start", "design.row.pick-inline"];
+    let names = ["skulls", "skulls.h1", "skulls.mp", "skulls.sandbox", "skulls.start", "design.row.pick-inline"];
     let r = crate::ui_kit::consistency::check(None);
     let ours: Vec<_> = r
         .findings

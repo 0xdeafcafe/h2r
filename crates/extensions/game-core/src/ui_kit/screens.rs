@@ -113,13 +113,9 @@ impl Describe for SkullsScreen {
                     Some(PageRow::Start) => RowSpec::action(skulls_menu::START)
                         .press(Press::Act)
                         .describe(skulls_menu::START_DESCRIPTION),
-                    Some(PageRow::Option(o)) => {
-                        let names: Vec<&str> =
-                            crate::h1_options::campaign_choices(o).iter().map(|c| c.label).collect();
-                        let at = crate::h1_options::current(&self.store(), o).min(names.len() - 1);
-                        kit_row::pick(crate::h1_options::inline_name(o), &names, at)
-                            .describe(&crate::h1_options::description(o))
-                    }
+                    Some(PageRow::Sandbox) => RowSpec::action(skulls_menu::SANDBOX)
+                        .press(Press::Open(crate::h1_options::CAMPAIGN_SCREEN.into()))
+                        .describe(skulls_menu::SANDBOX_DESCRIPTION),
                     Some(PageRow::Skull(i)) => {
                         let state = self.state(i);
                         skull(i, state, skulls_menu::help(i, state))
@@ -273,7 +269,7 @@ pub fn account_spec(a: &crate::account_screen::AccountScreen, now: i64) -> Scree
 
 /// The screens `h2 ui preview` knows, including the design specimens
 /// and layout gallery. Append new screens to preserve existing ids.
-pub const NAMES: [&str; 94] = [
+pub const NAMES: [&str; 95] = [
     "forge.objects",
     "forge.properties",
     "forge.tools",
@@ -368,6 +364,7 @@ pub const NAMES: [&str; 94] = [
     "siege.variants",
     crate::ui_kit::screen_ids::OBJECT_ACTIONS,
     crate::skulls_screen::start::SCREEN,
+    crate::h1_options::CAMPAIGN_SCREEN,
 ];
 
 /// The value picker as the Map Variant row opens it, with two usable map
@@ -637,10 +634,10 @@ pub fn choices_example(store: Arc<settings::Store>) -> crate::ui_kit::screen::Ki
 /// Chief signed in, a50 finished on Heroic, the Halo 1 options at their
 /// defaults: an in-memory store and progress, never a file.
 pub fn campaign_picker_sample() -> crate::campaign_menu::PickerRows {
-    use content::campaign_list::{self as cl, CampaignManifest, FIXTURE, HALO1};
+    use content::campaign_list::{self as cl, CampaignManifest, HALO1, HALO3};
     let ms = [
         CampaignManifest::parse(HALO1).unwrap(),
-        CampaignManifest::parse(FIXTURE).unwrap(),
+        CampaignManifest::parse(HALO3).unwrap(),
     ];
     let state = crate::campaigns::State {
         built: cl::build(&ms, &[1], &[0x65]).unwrap(),
@@ -710,6 +707,10 @@ pub fn list_page(name: &str) -> Option<ListPage> {
                 list(skulls_page(s))
             }
         }
+        crate::h1_options::CAMPAIGN_SCREEN => {
+            let s = Arc::new(crate::h1_options::CampaignPage(skull_store()));
+            list(ListPage::new(s.class(), described(&s)))
+        }
         "skulls.mp" => {
             let s = Arc::new(SkullsScreen::multiplayer(skull_store()));
             s.open("Chief".into());
@@ -755,7 +756,16 @@ pub fn list_page(name: &str) -> Option<ListPage> {
         "campaign-home" => {
             let state = campaign_picker_sample().state;
             let level = &state.built[0].levels[3];
-            state.progress.launched("Chief", "halo1", level, 2, false);
+            let mut cast = vfs::level_map::Mix::uniform("halo2");
+            cast.characters = "halo3".into();
+            state.progress.record_launch(
+                "Chief", "halo1", level, 2, false,
+                &crate::campaigns::RunSettings {
+                    skulls: Some(vec!["skulls.catch".into(), "skulls.mythic".into()]),
+                    sandbox: Some(cast.id()),
+                },
+            );
+            state.progress.checkpoint_saved("Chief", "halo1");
             let rows = Arc::new(crate::campaign_menu::Home::new(state));
             list(ListPage::new(rows.clone().class(), described(&rows)))
         }

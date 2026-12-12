@@ -667,10 +667,6 @@ pub fn install(
     let with_skulls = model
         .as_ref()
         .is_some_and(|m| skulls_menu::enabled(m.store()));
-    // The Halo 1 options' texts (crate::h1_options): the Skulls page's
-    // option rows, wherever settings are. The multiplayer page and its
-    // Game Setup row serve their own (`ui_kit::screen::KitTexts`).
-    let with_h1_options = model.is_some();
     let with_aim_assist = has(List::Controls, RowKind::Setting(crate::setting_defs::AIM_ASSIST.key));
     let model = model.unwrap_or_else(|| {
         let store = Arc::new(settings::Store::defaults(&[]));
@@ -790,8 +786,6 @@ pub fn install(
         served.extend(crate::lobby_tabs::strings());
         if with_skulls {
             served.extend(skulls_menu::strings());
-        }
-        if with_h1_options {
             served.extend(crate::h1_options::strings());
         }
         served.extend(crate::campaign_menu::strings());
@@ -1885,7 +1879,11 @@ pub fn install(
     // Mission setup and confirmation share the pending difficulty press.
     if with_skulls {
         let screen = Arc::new(skulls_menu::SkullsScreen::new(Arc::clone(model.store())));
-        let flow = Arc::new(crate::skulls_screen::PageFlow::default());
+        let sandbox = Arc::new(crate::h1_options::CampaignPage(screen.store()));
+        let sandbox_on = registry
+            .add(&sandbox.class())
+            .map_err(|e| anyhow::anyhow!("campaign sandbox: {e}"))?;
+        let flow = Arc::new(crate::skulls_screen::PageFlow::with_sandbox(sandbox_on));
         let class = crate::skulls_screen::class(
             Arc::clone(&screen),
             skulls_menu::DESCRIPTION_TEXT,

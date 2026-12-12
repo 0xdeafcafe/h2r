@@ -7,9 +7,10 @@ Code: `crates/extensions/game-core/src/{campaigns,campaign_menu,campaign_cards,c
 Feature: `campaigns` (with it off, or with no installed store mission, Campaign takes the retail path and installs no hook or artwork rewrite).
 Measurements: [notes/campaign-picker.md](notes/campaign-picker.md).
 
-With a Halo CE mission installed, Campaign lists the active profile's saved
+With a store campaign mission installed, Campaign lists the active profile's saved
 runs followed by New Campaign and Co-op. Each saved run names its game.
 The game list updates its picture, caption and statistics when focus moves.
+
 At `OPTIONS_QUEUE`, Campaign releases an unmatched Resume before the map
 cache checks the active sandbox. Skulls applies the selection last.
 
@@ -19,7 +20,9 @@ the owner's disc (the ignored tests below), **S** inference. Addresses are 1.0's
 ```text
 Campaign
   Resume <game> -> Confirm -> Checkpoint or saved mission start
-  New Campaign  -> Game -> Level -> Difficulty -> Mission setup -> Start
+  New Campaign  -> Game -> Level -> Difficulty -> Mission Setup
+    Mission Setup -> Sandbox -> Back to Mission Setup
+    Mission Setup -> Review Mission -> Start Level
   Co-op         -> Game -> Confirm -> Player selection
 ```
 
@@ -84,8 +87,13 @@ c20, c40, d20, d40), with descriptions written for this project.
 listed after Halo 2 (`order = 90`).
 
 When a loose-tag import supplies missions without a campaign folder, the
-picker uses the built-in Halo CE manifest in memory. A manifest on disk takes
-precedence.
+picker uses the built-in Halo CE and Halo 3 manifests in memory. A manifest
+on disk takes precedence.
+
+Halo 3 lists the experimental Sierra 117 opening
+when the campaign entry for `010_jungle` is installed. Guardian and shared
+character assets alone do not add a campaign. The level list, review and
+picker use the stored level preview if there is no authored card.
 
 A campaign is listed when its manifest parses, its key matches the folder and
 at least one level is available. Each level uses its explicit `game` or
@@ -158,8 +166,9 @@ Seven 1.0 callers of `0x19c270` and `0x19c440` pass campaign 1 or a stale one; b
 Both `campaign-home` and `campaigns` use the level-select frame. The first
 shows Resume rows only for the first local profile's available saves. A
 highlighted save distinguishes a checkpoint from a mission restart, shows
-its difficulty and skulls, and lists the saved Sandbox, Gameplay and AI
-Characters choices when recorded.
+its difficulty and skulls, and shows the saved preset and its settings
+when recorded. New Campaign shows progress and leaves the choice of
+sandbox to Mission Setup.
 
 New Campaign and Co-op open a vertical list of installed campaigns. Campaigns
 whose `order` is below 20 precede Halo 2. The rest follow it.
@@ -208,9 +217,10 @@ Laid out as the level select is (`skulls_menu::LIST_LAYOUT`, `FRAME`,
   Halo 2 reads mission names and counts from the native level list. Its
   skull count includes disabled pickups and counts each skull once across
   the local profiles. A game with no pickup records omits this statistic.
-- **Mission setup** opens list dialogs for Sandbox, Gameplay and AI Characters.
-  The final Start screen shows the selected mission, difficulty, enabled
-  skulls and the three choices. See [Skulls](../../extensions/game/skulls.md).
+- **Mission Setup** opens a separate Sandbox page. Select a preset or
+  choose HUD, Gameplay, Player, AI Characters, Weapons and Vehicles
+  independently. B returns to the skulls. Review Mission shows the mission,
+  difficulty, enabled skulls and resolved choices before Start Level. See [Skulls](../../extensions/game/skulls.md).
 
 The texts are our strings (family `campaign picker info`), installed as
 placeholders of `INFO_ROOM` bytes and rewritten in place while the picker is

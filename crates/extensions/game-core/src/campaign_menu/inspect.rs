@@ -66,6 +66,7 @@ fn inspect_menu(
         (Some(_), _, _, _) => "dialog",
         (None, Some(SCREEN), _, _) => "picker",
         (None, Some(home::SCREEN), _, _) => "home",
+        (None, Some(crate::h1_options::CAMPAIGN_SCREEN), _, _) => "sandbox",
         (None, Some(crate::skulls_screen::SCREEN), _, _) => "setup",
         (None, Some(crate::skulls_screen::start::SCREEN), _, _) => "start",
         (None, _, 0, _) => "other",
@@ -94,6 +95,8 @@ fn inspect_menu(
             .take(MAX_ROWS)
             .map(|(id, _)| key(*id).to_owned())
             .collect()
+    } else if page == "sandbox" {
+        crate::h1_options::CAMPAIGN.iter().map(|row| row.def.key.to_owned()).collect()
     } else if page == "start" {
         vec!["start_level".into()]
     } else if page == "options" {
@@ -112,7 +115,7 @@ fn inspect_menu(
     .filter(|&r| r < rows.len());
     let selected = matches!(
         page,
-        "options" | "levels" | "difficulty" | "setup" | "start"
+        "options" | "levels" | "difficulty" | "setup" | "sandbox" | "start"
     )
     .then(|| key(s.selection.campaign()));
     let card = focus.and_then(|row| {
@@ -130,7 +133,7 @@ fn inspect_menu(
         let seen = s.selection.seen();
         let store = super::STORE.get().map(|store| store.as_ref());
         let infos = crate::campaign_info::infos_with_data(&s.built, &games.rows, &s.progress,
-            &seen.profiles, &||store.map(crate::campaign_info::halo1_options).unwrap_or_default(),
+            &seen.profiles,
             Some(&s.retail_info()), store);
         let stats = infos.get(row).map(super::stats::campaign);
         Some(json!({"description": description, "picture_datum": card_picture(s, id), "stats": stats}))
@@ -140,7 +143,7 @@ fn inspect_menu(
         .flatten();
     let list_state = match page {
         "options" => Some(list_state(m, screen, ui::CAMPAIGN_OPTIONS_PRESS)),
-        "home" | "picker" | "setup" | "start" => Some(list_state(m, screen, ui::CONTROLS_PRESS)),
+        "home" | "picker" | "setup" | "sandbox" | "start" => Some(list_state(m, screen, ui::CONTROLS_PRESS)),
         _ => None,
     };
     json!({"installed": true, "page": page, "game": selected, "rows": rows,
@@ -195,6 +198,13 @@ mod tests {
             Some(crate::skulls_screen::SCREEN),
         );
         assert_eq!(setup["page"], "setup");
+        let sandbox = inspect_menu(
+            &m, &state, channel, screen, Some(crate::h1_options::CAMPAIGN_SCREEN),
+        );
+        assert_eq!(sandbox["page"], "sandbox");
+        assert_eq!(sandbox["rows"].as_array().unwrap().len(), 7);
+        assert_eq!(sandbox["rows"][4], "game.sandbox.characters");
+        assert_eq!(sandbox["list"]["press_record"], screen + ui::LIST + ui::CONTROLS_PRESS);
         let start = inspect_menu(
             &m,
             &state,

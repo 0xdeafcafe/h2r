@@ -121,7 +121,8 @@ refuses the plan at boot instead of one hook silently replacing another.
   `settings.toml` in the data root, next to every other setting, and never
   in the signed Xbox profile ([feature-engine.md](../../hooking/hooks/feature-engine.md)).
   The run's own value of a `skulls.*` key is not used.
-  The store change is the narrowest extension the settings crate needed:
+
+  The settings crate supplies
   `Store::profile_get`, `profile_set`, `profile_values`, `profiles`, and
   `settings::write_profile_value` (atomic, keeps every other key, never
   overwrites a file that is not TOML). A profile is its in-game name; a
@@ -172,8 +173,9 @@ and only opens the skull list for a profile with collected skulls.
 
 The confirmation (`skulls_screen/start.rs`, `content/ui/screens/skulls.start.yaml`)
 has one focused action, **Start Level**. The level select records supply
-the game, mission and picture. The left column shows the chosen difficulty,
-Sandbox, Gameplay and AI Characters.
+the game, mission and picture. The left column shows the difficulty.
+For a campaign with Sandbox choices it also shows the game used for
+each of the six parts, or one Sandbox row when they all use the same game.
 
 The full-width text below both columns
 lists the enabled skulls in menu order, counting each one once across the
@@ -189,12 +191,17 @@ layout, from the design system's parts (`skulls_menu::SkullsScreen`,
 `ui_kit::components`, docs/extensions/game/ui-builder.md "The design system"):
 
 - The campaign title is "MISSION SETUP". Multiplayer uses "SKULLS".
-- **Review Mission** has initial focus. Store campaigns offer Sandbox,
-  Gameplay and AI Characters below it. The one-column list abbreviates
-  AI Characters to AI so Follow Sandbox fits. Next come
-  the skulls, gold first ("Gold and silver" below), then our six ("Our
-  skulls"). Retail's lists have no header or separator rows, so the
-  order alone groups them. The multiplayer screen has only its skulls.
+- **Review Mission** has initial focus. Store campaigns offer **Sandbox**
+  below it. Next come the skulls, gold first ("Gold and silver" below),
+  then our six ("Our skulls"). The multiplayer screen has only its skulls.
+- **Sandbox** pushes a two-column list (`h1_options::CampaignPage`,
+  `content/ui/screens/skulls.sandbox.yaml`). The first row sets the base
+  game. The next six rows cover HUD, Gameplay, Player, AI Characters,
+  Weapons and Vehicles.
+  - Follow Sandbox uses the base game. Native uses the level's own game.
+    Choosing an installed game fixes that row to its selection.
+  - A opens a picker and B goes back one screen at a time.
+    Multiplayer has separate settings.
 - **A collected skull** is its name and its value, "Mythic: On" or
   "Mythic: Off" (`components::row::pick` on the level select's skin,
   which has one text a row, so the value is in the label; the design
@@ -205,18 +212,15 @@ layout, from the design system's parts (`skulls_menu::SkullsScreen`,
   the row is drawn as its neighbours are; the empty value, its help and
   its legend say it is locked.
 - **A** on Start Level starts the level on the chosen difficulty with
-  the selected options and skulls. A on an option or a collected skull
-  opens the value picker (`ui_kit::picker`, retail's
-  `low_level_settings`, as retail's settings do for their two-value
-  settings): On and Off, the held one focused; A there saves the choice
-  to the profile at once, B leaves it (`SkullsScreen::pick`). A on a
-  locked skull does nothing. Left and right do nothing on either page.
-  B from setup goes back to the difficulty list. The class reserves the
-  start action for A on Start Level
-  (`ListClass::action_buttons(&[])`).
+  the selected options and skulls (`ListClass::action_buttons(&[])`).
+  B from setup goes back to the difficulty list. Left and right leave the
+  settings unchanged.
+- A on a collected skull opens On and Off with the current value focused
+  (`SkullsScreen::pick`). The value picker (`ui_kit::picker`, retail's
+  `low_level_settings`) saves on A and cancels on B.
 - **Legend**, in the footer, following the focus
   (`skulls_menu::RowLegend`, `SkullsScreen::focused_footer`), the same
-  on both pages. Review Mission shows `A SELECT  B BACK`, Start Level
+  on both pages. Review Mission and Sandbox show `A SELECT  B BACK`, Start Level
   shows `A START  B BACK`, and the legend reads `A CHANGE  B BACK` on
   an option or a collected skull, `B BACK` on a locked skull.
 - **Help**, under the picture: what the focused row does, then on a line
@@ -354,13 +358,17 @@ The list reads its definition (`0x24bbf3` → the current pane
 `0x22f899` → the screen's tag `0x22f871`) and lays its items out and
 builds their texts and bitmaps from the skin (`0x24bc12`, `0x14837a`,
 `0x2bacbc`) when the pane is set up, after our loader has adopted the
-screen. So the screen-tag hook (`layout_glue`, `0x22f871`, EAX the
+screen.
+
+The screen-tag hook (`layout_glue`, `0x22f871`, EAX the
 screen) hands a screen whose vtable is a class with a layout
 (`list_class::ListLayout`) a copy of its tag (`list_class::copy_tag`,
 in the class's table page, made once per retail tag). The copy has one
 pane with our anchor, skin and visible count. The list block's other
 fields match level select's flags, animation and item value. The copy
-drops both Controls bitmaps. The pane builder's bitmap step (`0x22fa30`)
+drops both Controls bitmaps.
+
+The pane builder's bitmap step (`0x22fa30`)
 adds the picture from a copy of the difficulty screen's pane 3 bitmap.
 Its text step (`0x22f9bf`) adds the description from our text block.
 
@@ -369,9 +377,11 @@ The list's anchor is `-215,130` on skin 0, the skull's top-left
 `PICTURE`, `DESCRIPTION_TEXT`).
 
 The multiplayer screen uses the same layout, picture and description.
-Video keeps the Controls list at (-254, 130) on skin 2, with separate
-label and value columns. The Skulls page starts 39 units to its right. The
-retail `ul_02` bracket extends under the left part of the list, as it
+Video and campaign Sandbox keep the Controls list at (-254, 130) on skin 2,
+with separate label and value columns. Sandbox shows seven rows and places
+the focused row's help below them.
+
+The Skulls page starts 39 units to the right of Controls. The retail `ul_02` bracket extends under the left part of the list, as it
 does on level select. The list's text ends at x = -5, with the picture
 and description column starting at x = 39. The disc-backed layout test
 measures every skull row label ("Mythic: On", "Mythic: Off", "Mythic")

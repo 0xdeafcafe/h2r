@@ -997,6 +997,11 @@ mod tests {
         mix.campaign = "halo1".into();
         mix.gameplay = "native".into();
         mix.characters = "halo2".into();
+        mix.campaign_overrides.hud = Some("halo3".into());
+        mix.campaign_overrides.gameplay = Some("halo2".into());
+        mix.campaign_overrides.bipeds = Some("native".into());
+        mix.campaign_overrides.vehicles = Some("halo2".into());
+        mix.campaign_overrides.weapons = Some("halo3".into());
         sandbox::set(&mix.id());
         let mut m = FakeGuest::new();
         assert!(RunSettings::capture(&m).skulls.is_none());
@@ -1004,6 +1009,8 @@ mod tests {
         let saved = RunSettings::capture(&m);
         sandbox::set(&previous);
         assert_eq!(saved.sandbox, Some(mix.for_campaign().id()));
+        let restored = Mix::parse(saved.sandbox.as_deref().unwrap()).unwrap().for_campaign();
+        assert_eq!(restored, mix.for_campaign());
         let keys = saved.skulls.unwrap();
         assert!(keys.iter().any(|k| k == "skulls.iron"));
         assert!(!keys.iter().any(|k| k == "skulls.blind"));

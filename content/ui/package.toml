@@ -132,6 +132,7 @@ inputs = [
     "screens/signin-code.yaml",
     "screens/skulls.h1.yaml",
     "screens/skulls.mp.yaml",
+    "screens/skulls.sandbox.yaml",
     "screens/skulls.start.yaml",
     "screens/skulls.yaml",
     "screens/theater.film.yaml",

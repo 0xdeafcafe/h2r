@@ -169,19 +169,9 @@ impl Start {
         campaign_class(start, flow)
     }
 
-    fn fields(&self) -> [String; 10] {
+    fn fields(&self) -> Vec<String> {
         let mission = self.0.mission();
-        let options = self.0.options();
-        let choice = |option: &'static crate::h1_options::OptionRow| {
-            if options.contains(&option) {
-                crate::h1_options::current_label(&self.0.store(), option)
-            } else {
-                "Native"
-            }
-            .to_owned()
-        };
-        use crate::h1_options::{AI_CHARACTERS, CAMPAIGN_SANDBOX, GAMEPLAY};
-        [
+        let mut fields = vec![
             mission
                 .as_ref()
                 .map(|m| text_fit::line(&m.game, 230))
@@ -196,27 +186,37 @@ impl Start {
                 .map(|m| difficulty_name(m.difficulty))
                 .unwrap_or_default()
                 .into(),
-            CAMPAIGN_SANDBOX.label.into(),
-            choice(&CAMPAIGN_SANDBOX),
-            GAMEPLAY.label.into(),
-            choice(&GAMEPLAY),
-            AI_CHARACTERS.label.into(),
-            choice(&AI_CHARACTERS),
-        ]
+        ];
+        // Campaigns without setup choices cannot inherit another game's
+        // edits. For editable campaigns read the pickers again on every visit.
+        if !self.0.options().is_empty() {
+            let mix = crate::setting_defs::sandbox_mix(&self.0.store()).for_campaign();
+            for (label, value) in crate::campaign_info::selections(&mix) {
+                fields.extend([label.to_owned(), text_fit::line(&value, 122)]);
+            }
+        }
+        fields.resize(FIELDS.len(), String::new());
+        fields
     }
 }
 
-const FIELDS: [&str; 10] = [
+const FIELDS: [&str; 16] = [
     "text.game",
     "text.level",
     "text.difficulty",
     "text.skill",
-    "text.sandbox",
-    "text.preset",
-    "text.gameplay",
-    "text.rules",
-    "text.characters",
-    "text.ai",
+    "text.axis_0",
+    "text.choice_0",
+    "text.axis_1",
+    "text.choice_1",
+    "text.axis_2",
+    "text.choice_2",
+    "text.axis_3",
+    "text.choice_3",
+    "text.axis_4",
+    "text.choice_4",
+    "text.axis_5",
+    "text.choice_5",
 ];
 
 impl Rows for Start {
@@ -366,12 +366,19 @@ mod tests {
             start.text(skulls_menu::START_DESCRIPTION_ID).unwrap(),
             "No skulls enabled"
         );
-        assert_eq!(start.fields()[9], "Follow Sandbox");
-        for (row, choice) in [(1, "Halo 3"), (2, "Halo 1"), (3, "Halo 2")] {
-            let p = setup.pick(row).unwrap();
-            (p.set)(p.values.iter().position(|v| v == choice).unwrap());
-        }
         let st = setup.store();
+        let choose = |row, choice: &str| {
+            let p = h1_options::pick(&st, row);
+            (p.set)(p.values.iter().position(|v| v == choice).unwrap());
+        };
+        choose(&h1_options::CAMPAIGN_SANDBOX, "Halo 3");
+        let uniform = start.focused_panel(0).unwrap();
+        assert_eq!(uniform[4..6], ["Sandbox", "Halo 3"]);
+        assert!(uniform[6..].iter().all(String::is_empty));
+        choose(&h1_options::CAMPAIGN_GAMEPLAY, "Halo 1");
+        choose(&h1_options::CAMPAIGN_BIPEDS, "Halo 2");
+        choose(&h1_options::AI_CHARACTERS, "Native");
+        choose(&h1_options::CAMPAIGN_VEHICLES, "Halo 1");
         skulls::record_pickup(&st, &["Chief".into(), "Arbiter".into()], 12);
         skulls::record_pickup(&st, &["Chief".into()], 6);
         skulls::record_pickup(&st, &["Arbiter".into()], skulls::TOTAL - 1);
@@ -391,23 +398,47 @@ mod tests {
                 "The Silent Cartographer",
                 "Difficulty",
                 "Heroic",
-                "Sandbox",
+                "HUD",
                 "Halo 3",
                 "Gameplay",
                 "Halo 1",
+                "Player",
+                "Halo 2",
                 "AI Characters",
-                "Halo 2"
+                "Native",
+                "Weapons",
+                "Halo 3",
+                "Vehicles",
+                "Halo 1"
             ]
         );
         assert_eq!(
             spec.texts.iter().map(|t| &t.text).collect::<Vec<_>>(),
             cells.iter().collect::<Vec<_>>()
         );
+        // Follow Sandbox values change together after returning to setup.
+        choose(&h1_options::CAMPAIGN_SANDBOX, "Halo 2");
+        let revised = start.focused_panel(0).unwrap();
+        assert_eq!(
+            [revised[5].as_str(), revised[13].as_str()],
+            ["Halo 2", "Halo 2"]
+        );
+        assert_eq!(revised[7], "Halo 1");
         (flip.set)(0);
         assert_eq!(
             start.presented().description_text().unwrap(),
             "3 skulls enabled: Blind, Mythic, Invincible"
         );
+    }
+
+    #[test]
+    fn a_campaign_without_options_does_not_show_another_campaign_s_choices() {
+        let setup = setup();
+        h1_options::choose(&setup.store(), &h1_options::CAMPAIGN_SANDBOX, 1);
+        setup.open_for("Chief".into(), &[], Some(Mission::sample()));
+        let cells = Start(setup).focused_panel(0).unwrap();
+        assert_eq!(cells[3], "Heroic");
+        assert!(cells[4..].iter().all(String::is_empty));
     }
 
     #[test]
@@ -419,7 +450,10 @@ mod tests {
         for i in 0..skulls::TOTAL {
             skulls::record_pickup(&setup.store(), &["Chief".into()], i);
         }
+        h1_options::choose(&setup.store(), &h1_options::CAMPAIGN_SANDBOX, 1);
+        h1_options::choose(&setup.store(), &h1_options::CAMPAIGN_GAMEPLAY, 1);
         let spec = Start(setup).presented();
+        assert_eq!(spec.texts.last().unwrap().text, "Halo 1");
         let skulls = spec.description_text().unwrap();
         assert!(skulls.encode_utf16().count() < 256, "{skulls}");
         assert!(skulls.starts_with("21 skulls enabled: "));
@@ -430,7 +464,14 @@ mod tests {
         let lines = crate::ui_kit::spec::wrap(&skulls, i32::from(right - left), &text_fit::width);
         assert!(lines.len() * 20 <= (top - bottom) as usize, "{lines:?}");
         assert!(bottom > -187);
-        for t in &spec.texts {
+        for (i, t) in spec.texts.iter().enumerate() {
+            for other in &spec.texts[..i] {
+                let [a, b, c, d] = other.rect;
+                assert!(
+                    t.rect[0] <= c || t.rect[2] >= a || t.rect[1] >= d || t.rect[3] <= b,
+                    "{t:?} overlaps {other:?}"
+                );
+            }
             assert!(
                 t.rect[2] > top && t.rect[3] < skulls_menu::PICTURE_BOX[1],
                 "{t:?}"

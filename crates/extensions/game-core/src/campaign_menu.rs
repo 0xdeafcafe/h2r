@@ -97,7 +97,7 @@ static STRINGS: OnceLock<Vec<(u32, &'static str)>> = OnceLock::new();
 /// disc's lists. Returns the state when there is at least one, after
 /// which [`strings`] and [`class`] answer. Retail ids come from the disc
 /// (`retail`: campaign ids, map ids), so ours never meet them. `store`
-/// holds the Halo 1 options the detail pane shows.
+/// supplies the local profiles' collected skulls.
 pub fn prepare(state: State, store: Option<Arc<settings::Store>>) -> Arc<State> {
     let state = Arc::new(state);
     let picker = Picker::new(&state.built);
@@ -160,7 +160,7 @@ pub fn picker_class(rows: Arc<PickerRows>) -> ListClass {
 pub struct PickerRows {
     pub picker: Picker,
     pub state: Arc<State>,
-    /// The settings (the Halo 1 options); `None` shows none.
+    /// The local profiles' skull collection, when available.
     pub store: Option<Arc<settings::Store>>,
     /// The detail text each row's string holds now, so only a change is
     /// written.
@@ -179,18 +179,11 @@ impl PickerRows {
     /// Each row's detail, for the profiles seen as the picker opened.
     pub fn infos(&self) -> Vec<crate::campaign_info::Info> {
         let seen = self.state.selection.seen();
-        let options = || {
-            self.store
-                .as_deref()
-                .map(crate::campaign_info::halo1_options)
-                .unwrap_or_default()
-        };
         crate::campaign_info::infos_with_data(
             &self.state.built,
             &self.picker.rows,
             &self.state.progress,
             &seen.profiles,
-            &options,
             Some(&self.state.retail_info()),
             self.store.as_deref(),
         )
@@ -729,11 +722,10 @@ pub mod tests {
     #[test]
     fn served_campaign_cards_have_spaces_between_sentences() {
         let st = state();
-        let halo1 =
-            crate::campaign_info::Info::ours(&st.built[0], &[], vec![("Sandbox", "Halo 1")]);
+        let halo1 = crate::campaign_info::Info::ours(&st.built[0], &[]);
         assert_eq!(
             served(&halo1.text()).as_slice(),
-            b"10 missions. No missions completed. Sandbox: Halo 1. 2001, Bungie. \
+            b"10 missions. No missions completed. 2001, Bungie. \
               An ancient ring, and the secret it was built to keep.\0"
         );
         let rows = PickerRows::new(Arc::new(st), None);

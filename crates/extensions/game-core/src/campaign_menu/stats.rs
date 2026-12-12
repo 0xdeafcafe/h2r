@@ -4,20 +4,27 @@ use crate::campaign_info::{DIFFICULTIES, Info};
 use crate::campaigns::SavedRun;
 use crate::list_class::{ListLayout, Panel, PanelText, TextBlock};
 use crate::skulls_menu::{DESCRIPTION_TEXT, LIST_LAYOUT};
-use vfs::level_map::Mix;
+use crate::ui_kit::text_fit;
 
 pub const LIST: ListLayout = ListLayout {
     visible: 5,
     ..LIST_LAYOUT
 };
-const LINES: usize = 6;
+const CAMPAIGN_LINES: usize = 6;
+const RESUME_LINES: usize = 8;
+
 pub fn panel(screen: &'static str) -> Panel {
     use crate::ui_kit::{
         data,
         spec::{PaneText, ScreenSpec},
     };
     let mut spec = ScreenSpec::new(screen, "Campaign");
-    spec.texts = (0..2 * LINES)
+    let rows = if screen == super::home::SCREEN {
+        RESUME_LINES
+    } else {
+        CAMPAIGN_LINES
+    };
+    spec.texts = (0..2 * rows)
         .map(|i| PaneText {
             id: format!("panel.{i}"),
             text: String::new(),
@@ -48,13 +55,13 @@ pub fn panel(screen: &'static str) -> Panel {
     }
 }
 
-fn columns(lines: Vec<(&str, String)>) -> Vec<String> {
+fn columns(lines: Vec<(&str, String)>, rows: usize) -> Vec<String> {
+    debug_assert!(lines.len() <= rows);
     let mut values: Vec<_> = lines
         .into_iter()
-        .take(LINES)
-        .flat_map(|(k, v)| [k.to_string(), v])
+        .flat_map(|(k, v)| [k.to_string(), text_fit::line(&v, 112)])
         .collect();
-    values.resize(2 * LINES, String::new());
+    values.resize(2 * rows, String::new());
     values
 }
 
@@ -78,10 +85,7 @@ pub fn campaign(info: &Info) -> Vec<String> {
     if let Some((year, studio)) = info.facts {
         lines.push((studio, year.to_string()));
     }
-    for &(label, value) in &info.options {
-        lines.push((label, value.to_string()));
-    }
-    columns(lines)
+    columns(lines, CAMPAIGN_LINES)
 }
 
 pub fn caption(info: &Info) -> String {
@@ -103,16 +107,8 @@ pub fn saved(run: &SavedRun) -> Vec<String> {
     if let Some(skulls) = &run.skulls {
         lines.push(("Skulls on", skulls.len().to_string()));
     }
-    if let Some(mix) = run.sandbox.as_deref().and_then(|s| Mix::parse(s).ok()) {
-        for (label, id) in [
-            ("Sandbox", mix.campaign),
-            ("Gameplay", mix.gameplay),
-            ("AI characters", mix.characters),
-        ] {
-            lines.push((label, crate::campaign_info::sandbox_name(&id).to_string()));
-        }
-    }
-    columns(lines)
+    lines.extend(crate::campaign_info::saved_selections(run));
+    columns(lines, RESUME_LINES)
 }
 
 pub fn saved_caption(run: &SavedRun) -> String {
@@ -121,7 +117,10 @@ pub fn saved_caption(run: &SavedRun) -> String {
     } else {
         "Restart mission"
     };
-    let mut caption = format!("{}\n{from}", run.level);
+    // The picture caption fits five lines, including a two-line title
+    // and two more for skull names. Keep the checkpoint status visible.
+    let title = text_fit::paragraph(&run.level, text_fit::SUMMARY, 2);
+    let mut caption = format!("{title}\n{from}");
     if let Some(skulls) = run.skulls.as_ref().filter(|v| !v.is_empty()) {
         let names = skulls
             .iter()
@@ -133,11 +132,12 @@ pub fn saved_caption(run: &SavedRun) -> String {
                     .map_or(key.as_str(), |s| s.label)
             })
             .collect::<Vec<_>>();
-        caption.push('\n');
-        caption.push_str(&names.join(", "));
+        let mut summary = names.join(", ");
         if skulls.len() > names.len() {
-            caption.push_str(&format!(" +{}", skulls.len() - names.len()));
+            summary.push_str(&format!(" +{}", skulls.len() - names.len()));
         }
+        caption.push('\n');
+        caption.push_str(&text_fit::paragraph(&summary, text_fit::SUMMARY, 2));
     }
     caption
 }
