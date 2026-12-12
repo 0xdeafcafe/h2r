@@ -6,7 +6,7 @@
 //! a variant beside the main file (`LevelEntry::variants`; the main file is
 //! often another level's or an older converter's copy). A take from it names
 //! the level by its map name (`halo3_guardian`), and every reader here goes
-//! through the level's own view ([`h1_store::View`]), so the tag taken is the
+//! through the level's own view ([`level_store::View`]), so the tag taken is the
 //! copy the level plays, never the main file in its place.
 //!
 //! | Step | Here | Reads |
@@ -26,8 +26,8 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 
-use h1_store::key::{Game, split_map_name};
-use h1_store::{LevelEntry, Store, View};
+use level_store::key::{Game, split_map_name};
+use level_store::{LevelEntry, View};
 use tags::repo::{LooseTag, RawRes, TagKey, TagRepo, TagSource};
 
 use crate::edits::{key_text, parse_key};
@@ -89,7 +89,7 @@ pub fn find(tree: &Path, from: &str) -> Result<Option<Donor>, String> {
     Ok(entry.map(|entry| Donor {
         game,
         name: game.map_name(&entry.stem),
-        revision: Store::read_revision_of(game, tree),
+        revision: level_store::read_revision(game, tree),
         entry,
     }))
 }
