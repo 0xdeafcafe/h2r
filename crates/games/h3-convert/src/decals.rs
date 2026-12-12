@@ -54,10 +54,10 @@ pub const NOT_INSTANCES: u32 = 1 << 8;
 /// it covers. A category not listed takes any option; what is lost of
 /// those is [`DECAL_LOSSES`].
 pub const DECAL: &[(&str, &[&str])] = &[
-    ("albedo", &["diffuse_only"]),
+    ("albedo", &["diffuse_only", "change_color"]),
     ("blend_mode", &["opaque", "additive", "multiply", "alpha_blend", "double_multiply", "pre_multiplied_alpha"]),
     ("bump_mapping", &["leave", "standard", "standard_mask"]),
-    ("tinting", &["none"]),
+    ("tinting", &["none", "fully_modulated"]),
 ];
 
 /// What [`Family::Decal`] does not draw of the decals it covers.
@@ -73,6 +73,12 @@ pub fn family(picks: &[(String, String)]) -> std::result::Result<Family, String>
         if !allowed.contains(&picked) {
             return Err(format!("{category}={picked}"));
         }
+    }
+    // The two options are each one albedo entry point of the family: a
+    // change colour decal tinted too is neither.
+    let pick = |c: &str| picks.iter().find(|(pc, _)| pc == c).map_or("", |(_, o)| o.as_str());
+    if pick("albedo") == "change_color" && pick("tinting") == "fully_modulated" {
+        return Err("albedo=change_color with tinting=fully_modulated".into());
     }
     Ok(Family::Decal)
 }

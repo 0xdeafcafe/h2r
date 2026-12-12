@@ -590,6 +590,34 @@ pub struct HlmtVariant {
     pub name: String,
     pub regions: Vec<(usize, Vec<(usize, f32)>)>,
     pub objects: Vec<(String, String, FourCC, TagId)>,
+    /// The permutation states (`variants.regions.permutations.block_c`,
+    /// the model's damage looks), each on one of `regions`' permutations.
+    pub states: Vec<HlmtState>,
+}
+
+/// A permutation state of a Halo 2 variant: the render permutation a
+/// damaged permutation draws, with the looping effect that plays at a
+/// marker while it does (`hlmt` variant permutation `+0xc`, `0x18` each:
+/// permutation name `+0`, render permutation index `+4`, property flags
+/// `+5`, state `+6`, effect `+8`, marker `+0x10`, initial probability
+/// `+0x14`; Halo 3's `states` block names the same fields,
+/// docs/games/h3/objects.md, "Damage states").
+#[derive(Debug, Clone, PartialEq)]
+pub struct HlmtState {
+    /// The model region index of the variant region it is on.
+    pub region: usize,
+    /// Its place in that variant region's permutations.
+    pub slot: usize,
+    /// The render permutation it draws (index in the model region).
+    pub permutation: usize,
+    /// `property_flags`: bit 0 blurred, bit 1 hella blurred.
+    pub flags: u8,
+    /// 0 default, 1 minor damage, 2 medium, 3 major, 4 destroyed.
+    pub state: u16,
+    /// The looping effect and the marker it plays at.
+    pub effect: Option<(FourCC, TagId)>,
+    pub marker: String,
+    pub probability: f32,
 }
 
 /// The most regions a variant's region map (`+4`, 16 signed bytes) sends.
@@ -611,6 +639,7 @@ pub fn hlmt_variants(h1: &h1_assets::models::h1::Model, variants: &[HlmtVariant]
     let rd = d.child("variants.regions").expect("hlmt variant regions");
     let pd = d.child("variants.regions.permutations").expect("hlmt variant permutations");
     let od = d.child("variants.objects").expect("hlmt variant objects");
+    let sd = d.child("variants.regions.permutations.block_c").expect("hlmt permutation states");
     let mut out = Vec::new();
     for v in variants {
         let mut e = defs::default_record(vd);
@@ -634,7 +663,7 @@ pub fn hlmt_variants(h1: &h1_assets::models::h1::Model, variants: &[HlmtVariant]
             set(&mut q, "model_region", Val::Int(*region as i64))?;
             set(&mut q, "@0x6", Val::Bytes(vec![0xff, 0xff]))?;
             let mut ps = Vec::new();
-            for (p, probability) in perms {
+            for (slot, (p, probability)) in perms.iter().enumerate() {
                 let name = &g
                     .permutations
                     .get(*p)
@@ -644,6 +673,23 @@ pub fn hlmt_variants(h1: &h1_assets::models::h1::Model, variants: &[HlmtVariant]
                 set(&mut x, "permutation", Val::text(name))?;
                 set(&mut x, "@0x4", Val::Bytes(vec![*p as u8, 0, 0, 0]))?;
                 set(&mut x, "probability", Val::Float(*probability))?;
+                let mut states = Vec::new();
+                for st in v.states.iter().filter(|st| st.region == *region && st.slot == slot) {
+                    let drawn = g.permutations.get(st.permutation).ok_or_else(|| {
+                        invalid(format!("variant {}: region {} has no permutation {} for a state", v.name, g.name, st.permutation))
+                    })?;
+                    let mut t = defs::default_record(sd);
+                    set(&mut t, "string_0", Val::text(&drawn.name))?;
+                    let [lo, hi] = st.state.to_le_bytes();
+                    set(&mut t, "@0x4", Val::Bytes(vec![st.permutation as u8, st.flags, lo, hi]))?;
+                    if let Some((group, id)) = st.effect {
+                        set(&mut t, "tagref_8", Val::tag(group, id))?;
+                    }
+                    set(&mut t, "string_10", Val::text(&st.marker))?;
+                    set(&mut t, "@0x14", Val::Bytes(st.probability.to_le_bytes().to_vec()))?;
+                    states.push(t);
+                }
+                set(&mut x, "block_c", Val::Block(states))?;
                 ps.push(x);
             }
             set(&mut q, "permutations", Val::Block(ps))?;

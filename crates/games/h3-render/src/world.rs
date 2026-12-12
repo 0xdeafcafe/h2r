@@ -324,6 +324,12 @@ pub fn batch_uniform(shader: &Halo3Shader, lit: bool, curves: [[Curve; 2]; LAYER
         u[84] = f32::from(shader.albedo as u8);
         u[85] = f32::from(u8::from(shader.alpha_test.is_some()));
     }
+    // A waterfall's scrolling layers (standard.wgsl's `scroll`).
+    if let Some(r) = &shader.scroll {
+        for (k, ramp) in r.iter().enumerate() {
+            u[SCROLL + 4 * k..SCROLL + 4 * k + 3].copy_from_slice(ramp);
+        }
+    }
     // A halogram's warp: layer 3's base slot and transform, and the amounts.
     if let Some(w) = shader.warp.as_ref().filter(|_| one_layer) {
         u[100..104].copy_from_slice(&w.transform);
@@ -443,7 +449,7 @@ pub fn put_change_colours(u: &mut [f32; BATCH_FLOATS], colours: &crate::referenc
 /// tints by them or its self-illumination mixes toward the primary.
 pub fn reads_change_colours(shader: &Halo3Shader) -> bool {
     use h3_tags::shader::Albedo;
-    matches!(shader.albedo, Albedo::TwoChangeColor | Albedo::FourChangeColor)
+    matches!(shader.albedo, Albedo::TwoChangeColor | Albedo::FourChangeColor | Albedo::DecalChangeColor)
         || shader.self_illum.as_ref().is_some_and(|s| s.times_diffuse.is_some())
 }
 
@@ -725,7 +731,12 @@ pub(crate) fn batch_group(
 }
 
 /// The floats of the per-batch uniform block.
-pub const BATCH_FLOATS: usize = 260;
+pub const BATCH_FLOATS: usize = 284;
+
+/// Where the block's `scroll` starts (`standard.wgsl`'s `scroll`): six
+/// vectors (from, to, period, 0), the translation x and y of a waterfall's
+/// three layers ([`h3_tags::shader::Halo3Shader::scroll`]).
+pub const SCROLL: usize = 260;
 
 /// Where the block's `warp` starts (`standard.wgsl`): x 1 when a halogram's
 /// warp is drawn, y and z `warp_amount_x` and `warp_amount_y`. The warp map

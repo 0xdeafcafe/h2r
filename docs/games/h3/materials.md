@@ -57,6 +57,7 @@ A level `rmsh`, `rmtr` or `rmhg` a native family covers is stored under its own 
 | `0x1f8` | `self_illum_times_diffuse`'s blend (`f32`, flag bit 10) | `primary_change_color_blend` |
 | `0x1fc` | the self-illumination map's frame input (`u16`, `h3_tags::shader::FrameInput`; 0 none) | the `self_illum_map` texture's `frame_index` overlay ("Map frames") |
 | `0x250` | a decal's distance fade, start and end (2 `f32`; second flags at `0x16c`, bit 1) | the `decs` `distance_fade_range` ([decals.md](decals.md)) |
+| `0x640` | a waterfall's scrolling layers (extras bit 6): 6 ramps of (from, to, period) `f32`, the translation x and y of `waterfall_layer0` to `2`; period 0 still | the layers' animated types 5 and 6 ("The custom shader") |
 
 A key is FNV-1a 64 of the lower-cased bitmap path (`h3_tags::shader::map_key`), from `postprocess[0].textures`. A material's key is its path plus `@page<p>` or `@vertex` (`h3_convert::shader::Chart`): one slot per chart ([lighting.md](lighting.md), "Draw to chart"). The level step (`halo3_shader`) finds the `rmsh`, `rmtr` or `rmhg` by name (`h3_convert::shader::find`) and writes the root. A built map carries no Halo 3 bitmap.
 
@@ -130,7 +131,7 @@ A water look's maps join the pack too: its two arrays and its cube with their sq
 
 ## The standard family
 
-Picks drawn (`h3_convert::shader::STANDARD`): `albedo=default`, `constant_color`, `two_detail`, `color_mask`, `two_change_color`, `four_change_color`, `detail_blend`, `two_detail_overlay`, `two_detail_black_point` or `three_detail_blend`, `bump_mapping=standard`, `off` or `detail`, `alpha_test=none`, `simple` or `multiply_map`, `self_illumination=off`, `simple`, `illum_detail`, `self_illum_times_diffuse`, `plasma`, `3_channel_self_illum`, `meter`, `simple_with_alpha_mask` or `from_diffuse`, `blend_mode=opaque`, `additive`, `multiply`, `alpha_blend`, `double_multiply` or `pre_multiplied_alpha` ("Blend modes"), `parallax=off`, `simple` or `interpolated`; any `specular_mask`, `material_model`, `environment_mapping`. `bump_mapping=detail` and `parallax` are drawn ("Detail bump and parallax"). It covers the commonest set (27 level materials), the other level sets with these picks, and every Spartan and Elite material on Riverworld. An object material no family covers is named in the import's errors with the pick that refuses it (`h3_convert::model::read`).
+Picks drawn (`h3_convert::shader::STANDARD`): `albedo=default`, `constant_color`, `two_detail`, `color_mask`, `two_change_color`, `four_change_color`, `detail_blend`, `two_detail_overlay`, `two_detail_black_point`, `three_detail_blend` or `waterfall` (a custom shader's), `bump_mapping=standard`, `off` or `detail`, `alpha_test=none`, `simple` or `multiply_map`, `self_illumination=off`, `simple`, `illum_detail`, `self_illum_times_diffuse`, `plasma`, `3_channel_self_illum`, `meter`, `simple_with_alpha_mask` or `from_diffuse`, `blend_mode=opaque`, `additive`, `multiply`, `alpha_blend`, `double_multiply` or `pre_multiplied_alpha` ("Blend modes"), `parallax=off`, `simple` or `interpolated`; any `specular_mask`, `material_model`, `environment_mapping`. `bump_mapping=detail` and `parallax` are drawn ("Detail bump and parallax"). It covers the commonest set (27 level materials), the other level sets with these picks, and every Spartan and Elite material on Riverworld. An object material no family covers is named in the import's errors with the pick that refuses it (`h3_convert::model::read`).
 
 One forward pass a material (`h3_render::STANDARD`, CPU reference `h3::reference::shade`):
 
@@ -299,7 +300,9 @@ parallax=interpolated
 
 ### The custom shader
 
-`rmcs` (`shaders\custom`) has `rmsh`'s layout and categories (`family_for` takes `RMSH | RMCS`); its extra option `alpha_test=multiply_map` tests the alpha test map's alpha times the `multiply_map`'s (`Halo3Shader::alpha_multiply`, its transform in `alpha_multiply_transform`; the map takes layer 2's bump slot, white where missing). Deadlock's two net materials are the retail set.
+`rmcs` (`shaders\custom`) has `rmsh`'s layout and categories (`family_for` takes `RMSH | RMCS`); its extra option `albedo=waterfall` (construct's sky waterfall) draws the mask times the three layers (`Albedo::Waterfall`): `waterfall_base_mask` is the base map, `waterfall_layer0` the detail map, `waterfall_layer1` the second map and `waterfall_layer2` the third map; the colour is their product (no `albedo_color`, no detail multiplier), the alpha `saturate((a0 + a1 + a2) * transparency_frothy_weight + mask.a * transparency_base_weight + transparency_bias)` (the weights in `mask_colors[0]`), from the albedo entry point. The three layers' translation ramps (`waterfall_layerN`'s animated types 5 and 6) scroll them (`Halo3Shader::scroll`, `h3::world::SCROLL`, `h3_scroll_xform`). Its two bump maps blend as `bump_mapping=detail`'s do, named as an approximation (`shader::APPROXIMATED`); a plasma with it is refused (the third slot).
+
+Its extra option `alpha_test=multiply_map` tests the alpha test map's alpha times the `multiply_map`'s (`Halo3Shader::alpha_multiply`, its transform in `alpha_multiply_transform`; the map takes layer 2's bump slot, white where missing). Deadlock's two net materials are the retail set.
 
 ### Map frames
 
@@ -599,11 +602,15 @@ A `decs` decal system holds an `rmd ` render method inline; its scenario decals 
 
 | Category | Drawn |
 |---|---|
-| `albedo` | `diffuse_only`: `base_map * albedo_color` |
+| `albedo` | `diffuse_only`: `base_map * albedo_color`; `change_color` (`mp_personal_decals`, the Spartan's and the Elite's) |
 | `blend_mode` | the six named modes ("Blend modes"); multiply and double multiply blend by the albedo |
 | `bump_mapping` | `leave`, `standard`; `standard_mask` as `standard` |
-| `tinting` | `none` |
+| `tinting` | `none`; `fully_modulated` (`elite_inscriptions`, the Scorpion's `no_step`) |
 | `render_pass`, `specular` | any; lit by the surface's light, no specular |
+
+`change_color` (`Albedo::DecalChangeColor`) has no base map: its `default` pixel shader reads `change_color_map` (the second map) and gives `(m.r * primary + 1 - m.r) * (m.g * secondary + 1 - m.g) * (m.b * tertiary + 1 - m.b)` with the object's change colours ("Change colours"), alpha `m.a * fade`. `tinting=fully_modulated` (`Albedo::DecalFullyModulated`) gives `base * lerp(tint_color, 1, |base.rgb| / sqrt 3) * intensity`, alpha `base.a * fade` (`tint_color` is the albedo colour, `intensity` rides in the first mask colour). Both are `h3::reference::decal_albedo` and `standard.wgsl`'s decal arm; the two together are refused (`family`).
+
+`albedo=emblem_change_color` (`mc_emblem`, `elite_emblem`) is not drawn: its shader reads the emblem sheet (`ui\halox\common\common_bitmaps\emblems`) at the player's foreground and background frames, coloured by the player's three emblem colours, and an object's draw carries the four change colours only. It stays the placeholder, named with that reason (`shader::refusal_note`).
 
 Other picks leave the system undrawn, named in the import report (`h3_convert::decals::family`).
 
@@ -617,7 +624,7 @@ A cluster part of a blended material is not in the opaque batches: the glue list
 
 `H3World` (`h3_render::world`) is a `native_render::family::ShaderFamily` and shares the engine's view block (`family::frame_bytes`), frame uniform and world-pass hooks (`ProgramSet::family_batch`, `family_described`, `family_pipelines`, [h1-shaders.md](../../engine/native-render/h1-shaders.md)). A batch binds a uniform block (the maps' curves, the drawn layers, each layer's transforms, coefficient and bump flag), twelve maps (three per layer: white, grey 128, flat when absent; bindings 1 to 12), the blend map (white when absent; 13) and the page's four SH layers as one array texture of four layers (`h3::world::sh_texture`, binding 14, as retail's `lightprobe_texture_array`), or a 1 x 1 mean lit texel for a part with no page. That is 14 sampled textures a stage, under the 16 the device grants by default.
 
-One WGSL (`standard.wgsl`) draws the three families: the uniform's terrain flag turns the layer blend on, its halogram flag the halogram's arm, and its blend mode, Fresnel and edge fade slots the blended outputs. The uniform block is 208 floats (`h3::world::BATCH_FLOATS`): the material's fields, the change colours at 112, the decal's fade at 128, the atmosphere's seven constants at 132 (`ATMOSPHERE`, "The atmosphere"), the glow's extra colours and scalars at 160 (`GLOW`) the animated parameters at 176 (`ANIM`) and detail bump and parallax at 196 (`EXT`). The frame group's binding 2 is the camera block, binding 3 the eye (`h3::world::eye_of`), which the vertex stage reads for the atmosphere; the sorted pass writes the view and eye blocks (`H3World::view_write`) and reads the camera block the world pass wrote. One pipeline per family, blend mode and target formats.
+One WGSL (`standard.wgsl`) draws the three families: the uniform's terrain flag turns the layer blend on, its halogram flag the halogram's arm, and its blend mode, Fresnel and edge fade slots the blended outputs. The uniform block is 284 floats (`h3::world::BATCH_FLOATS`): the material's fields, the change colours at 112, the decal's fade at 128, the atmosphere's seven constants at 132 (`ATMOSPHERE`, "The atmosphere"), the glow's extra colours and scalars at 160 (`GLOW`) the animated parameters at 176 (`ANIM`) and detail bump and parallax at 196 (`EXT`), a waterfall's scrolling layers at 260 (`SCROLL`). The frame group's binding 2 is the camera block, binding 3 the eye (`h3::world::eye_of`), which the vertex stage reads for the atmosphere; the sorted pass writes the view and eye blocks (`H3World::view_write`) and reads the camera block the world pass wrote. One pipeline per family, blend mode and target formats.
 
 The maps' sampler (`h3::world::wrap_sampler`) is in the view group, one group per Texture Filtering row: its anisotropy is the row's clamp, 1 at Retail, as Halo 2's plain world fetches are raised.
 
@@ -633,7 +640,7 @@ The maps' sampler (`h3::world::wrap_sampler`) is in the view group, one group pe
 | Simple lights loop | every lit family | dynamic_light (diffuse drawn, [dynamic-lighting.md](dynamic-lighting.md); gel and specular not) |
 | Glass's specular and dynamic cube map | `rmsh` glass (3) | static_per_pixel |
 | Morph blend of up to three materials | `rmtr` | albedo, static_per_pixel |
-| Decal palettized, tinted, emblem albedos | `rmd ` | `default` |
+| Decal palettized, emblem and the other tinted albedos | `rmd ` | `default` |
 
 ## Evidence
 
