@@ -502,7 +502,9 @@ pub fn apply_block(
             rgb(t.away[0], 0.0),
             rgb(t.away[1], 0.0),
             rgb(t.away[2], 0.0),
-            rgb(t.glow, 0.0),
+            // w: the game clock in seconds, wrapped (`sky_compose::clock`), the stars'
+            // scintillation's time.
+            rgb(t.glow, crate::sky_compose::clock(crate::sun_live::game_tick())),
             rgb(t.floor, 1.0),
             rgb(t.to_sun, t.repaint.clamp(0.0, 1.0)),
             rgb(t.light.map(|k| k * crate::atmosphere::DISC_PEAK), crate::atmosphere::disc_radius()),

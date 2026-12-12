@@ -36,6 +36,55 @@ pub const DAY_HIGH: f32 = 0.06;
 /// dome's share is 0), so its texels are the stars: bright against the
 /// air's blue-black, without blooming. Behind the bodies (laid after).
 pub const STAR_GAIN: f32 = 0.4;
+/// The stars' scintillation: the most a star's brightness moves either way
+/// at full air mass (near the horizon). Under 0.5 so no star strobes to dark;
+/// two sines of 0.4 s and 0.6 s share a 1.2 s period, so the mean brightness
+/// is the steady one.
+pub const TWINKLE_AMP: f32 = 0.35;
+/// The two periods, seconds.
+pub const TWINKLE_PERIODS: [f32; 2] = [0.4, 0.6];
+/// The game ticks a second the clock runs at.
+pub const TICKS_PER_SECOND: f32 = 30.0;
+/// The clock wraps here, seconds (a common multiple of the periods).
+pub const CLOCK_WRAP: f32 = 120.0;
+
+/// The game's clock in seconds, wrapped ([`CLOCK_WRAP`]): it pauses with the
+/// game because the ticks do.
+pub fn clock(tick: u32) -> f32 {
+    (tick as f32 / TICKS_PER_SECOND) % CLOCK_WRAP
+}
+
+/// A star's phase from its sky direction's cell (stable as the camera
+/// turns): `dir` quantised to 1/256, hashed. The shader's `star_phase`.
+pub fn star_phase(dir: [f32; 3]) -> f32 {
+    let c = dir.map(|v| (v * 256.0).floor() as i32 as u32);
+    let mut h = c[0].wrapping_mul(73856093) ^ c[1].wrapping_mul(19349663) ^ c[2].wrapping_mul(83492791);
+    h ^= h >> 13;
+    h = h.wrapping_mul(0x5bd1_e995);
+    h ^= h >> 15;
+    h as f32 / 4_294_967_296.0 * std::f32::consts::TAU
+}
+
+/// The scintillation's strength from the transmittance along the view
+/// (`T_view`): the optical depth of the air along it, so none in space
+/// (T 1), mild at the zenith and stronger toward the horizon.
+pub fn twinkle_strength(t_view: [f32; 3]) -> f32 {
+    let mean = ((t_view[0] + t_view[1] + t_view[2]) / 3.0).clamp(1e-4, 1.0);
+    TWINKLE_AMP * (-mean.ln() * 3.0).clamp(0.0, 1.0)
+}
+
+/// A star's brightness factor at `seconds` ([`clock`]): 1 plus the strength
+/// times two sines (per channel, a slight colour shimmer). Mean 1 over a
+/// period.
+pub fn twinkle(phase: f32, seconds: f32, t_view: [f32; 3]) -> [f32; 3] {
+    let s = twinkle_strength(t_view);
+    let tau = std::f32::consts::TAU;
+    std::array::from_fn(|c| {
+        let p = phase + 0.6 * c as f32;
+        1.0 + s * 0.5 * ((tau * seconds / TWINKLE_PERIODS[0] + p).sin() + (tau * seconds / TWINKLE_PERIODS[1] + 1.7 * p).sin())
+    })
+}
+
 /// The night's floor (a share of the authored sky, `day_cycle::Night`) as
 /// displayed air: the blue-black the in-scatter lacks once the sun is
 /// well down.
@@ -221,10 +270,14 @@ pub fn report() -> serde_json::Value {
 pub fn wgsl() -> String {
     format!(
         "const AIR_BOTTOM: f32 = {:?};\nconst AIR_SPAN: f32 = {:?};\nconst AIR_EYE: f32 = {:?};\n\
+         const TWINKLE_AMP: f32 = {:?};\nconst TWINKLE_P0: f32 = {:?};\nconst TWINKLE_P1: f32 = {:?};\n\
          const STAR_GAIN: f32 = {:?};\nconst NIGHT_AIR: f32 = {:?};\nconst K_MIN: f32 = {:?};\nconst FOOT_Z: f32 = {:?};\n",
         model::BOTTOM,
         model::TOP - model::BOTTOM,
         model::EYE_ALTITUDE,
+        TWINKLE_AMP,
+        TWINKLE_PERIODS[0],
+        TWINKLE_PERIODS[1],
         STAR_GAIN,
         NIGHT_AIR,
         K_MIN,
@@ -362,6 +415,31 @@ mod tests {
         assert!(new >= 0.8 * noon_lit * tv[1], "the lit side stands: {new} for noon {noon_lit}");
         let day = body_on_target(noon_lit, 1.0, false);
         assert_eq!(day, noon_lit, "by day the divide is exact");
+    }
+
+    /// No air, no twinkle; more at 20 degrees than overhead; the mean over a
+    /// period is the steady brightness.
+    #[test]
+    fn the_stars_twinkle_through_air_and_not_in_space() {
+        let t = tables();
+        let dir = [0.3, 0.5, 0.8];
+        let phase = star_phase(dir);
+        assert_eq!(phase, star_phase([0.3001, 0.5001, 0.8001]), "stable within a cell");
+        let spread = |tv: [f32; 3]| {
+            let v: Vec<f32> = (0..120).map(|i| twinkle(phase, i as f32 * 0.01, tv)[1]).collect();
+            v.iter().cloned().fold(0.0, f32::max) - v.iter().cloned().fold(9.0, f32::min)
+        };
+        assert_eq!(spread([1.0; 3]), 0.0, "in space: none");
+        let low = spread(t_view(&t, 20f32.to_radians().sin()));
+        let top = spread(t_view(&t, 1.0));
+        assert!(low > top && top > 0.0, "{low} at 20 degrees, {top} overhead");
+        assert!(low < 2.0 * TWINKLE_AMP + 1e-4 && 1.0 - 0.5 * low > 0.0, "no strobe to dark");
+        for c in 0..3 {
+            let n = 1200;
+            let mean: f32 = (0..n).map(|i| twinkle(phase, i as f32 * 0.001, t_view(&t, 0.34))[c]).sum::<f32>() / n as f32;
+            assert!((mean - 1.0).abs() < 0.05, "channel {c}: {mean}");
+        }
+        assert!(clock(30 * 121) < 1.0 + 1e-3, "the clock wraps");
     }
 
     /// The dome's multiplier never falls under the least a body can be
