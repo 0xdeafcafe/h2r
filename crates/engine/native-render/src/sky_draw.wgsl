@@ -660,12 +660,22 @@ fn paint_shares_edge(a: u32, b: u32) -> bool {
 }
 
 fn paint_art(i: u32, d: vec3f, d_x: vec3f, d_y: vec3f, albedo: bool) -> vec4f {
-    let ray = paint_ray(i, d);
+    var dm = d;
+    var dm_x = d_x;
+    var dm_y = d_y;
+    if body_ring(i) {
+        // The painted triangles are laid at the width the part was measured
+        // at: an edited ring carries them across with its band's edges.
+        dm = ring_across(i, d);
+        dm_x = ring_across(i, d_x);
+        dm_y = ring_across(i, d_y);
+    }
+    let ray = paint_ray(i, dm);
     if ray.w < 0.0 || !paint_reach(i, ray.xyz) {
         return vec4f(0.0);
     }
-    let ray_x = paint_ray(i, d_x);
-    let ray_y = paint_ray(i, d_y);
+    let ray_x = paint_ray(i, dm_x);
+    let ray_y = paint_ray(i, dm_y);
     let first = u32(body_row(i, 5u).w + 0.5);
     let count = u32(body_row(i, 7u).w + 0.5);
     let tint = body_row(i, 6u);
@@ -711,6 +721,26 @@ fn paint_art(i: u32, d: vec3f, d_x: vec3f, d_y: vec3f, albedo: bool) -> vec4f {
     return art;
 }
 
+
+// The direction of the painted triangles' point for the live band's point
+// along d (sky_ring::across_scaled): its distance across the band's middle
+// carried by row 4's y (sky_ring::painted_across, the part's width over the
+// body's), the angle about the axis kept. d itself where the ring is not
+// met or the width is as measured.
+fn ring_across(i: u32, d: vec3f) -> vec3f {
+    let k = body_row(i, 4u).y;
+    if k <= 0.0 || abs(k - 1.0) < 1e-6 {
+        return d;
+    }
+    let s = body_surface(i, d);
+    if !s.ok {
+        return d;
+    }
+    let a = body_row(i, 1u).xyz;
+    let x = d * s.t;
+    let z = dot(x - body_row(i, 0u).xyz, a);
+    return normalize(x - a * (z * (1.0 - k)));
+}
 
 // Ring i's band coordinates of point x from the eye (sky_ring::coords): phi,
 // the angle about the axis from the eye, 0..2 pi (pi overhead), and z, the

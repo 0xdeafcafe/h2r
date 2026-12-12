@@ -346,11 +346,230 @@ impl Stage for SkyStage {
     }
 }
 
+/// The stage's name in a replay.
+pub const REPLAY_NAME: &str = "sky bodies (replay)";
+
+/// One stage of the 3D sky as a replay of the view's sky lays it: after op
+/// `at`, the bodies of `mask`, where `tinting` lays the sky's tint, whether
+/// it is the replay's first stage with bodies and whether it lays the sun's
+/// disc.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) struct Replayed {
+    pub at: usize,
+    pub mask: u32,
+    pub tinting: SkyTinting,
+    pub first_body: bool,
+    pub disc: SkyDisc,
+}
+
+/// The stages [`plan`] would make for one view, as a replay lays them:
+/// `places` (op, bodies) as [`body_runs`] gives them, the tint where
+/// [`tinted_places`] puts it, the first stage with bodies the one that sets
+/// the night's alpha, and the sun's disc with the last (the replay has no
+/// anchor stage after the fog).
+fn replay_core(places: &[(usize, u32)], split: bool, last_sky: Option<usize>) -> Vec<Replayed> {
+    let tinted = tinted_places(places, split, last_sky);
+    let n = tinted.len();
+    let mut first = true;
+    tinted
+        .into_iter()
+        .enumerate()
+        .map(|(k, (at, mask, tinting))| {
+            let stage = Replayed { at, mask, tinting, first_body: first && mask != 0, disc: if k + 1 == n { SkyDisc::With } else { SkyDisc::Off } };
+            first &= mask == 0;
+            stage
+        })
+        .collect()
+}
+
+/// [`replay_places`] for `count` bodies drawn.
+fn replay_places_of(ops: &[FrameOp], view: u8, count: usize) -> Vec<Replayed> {
+    if count == 0 {
+        return Vec::new();
+    }
+    let places: Vec<(usize, u32)> = body_runs(ops, count).into_iter().filter(|&(_, v, _)| v == view).map(|(at, _, mask)| (at, mask)).collect();
+    if places.is_empty() {
+        return Vec::new();
+    }
+    let last_sky = body_stages(ops).into_iter().find(|&(_, v)| v == view).map(|(i, _)| i);
+    replay_core(&places, split_views(ops).contains(&view), last_sky)
+}
+
+/// The 3D sky's stages a replay of game view `view`'s sky lays (a lake's
+/// mirror, the live probe's face), each after the op it names: the same
+/// places, order and tint as the view's own ([`plan`]), so a reflection
+/// shows the live bodies, the tint for the sun, the air and the disc, under
+/// its own rays ([`replayed`]). Empty without bodies (the original sky) or a
+/// sky op for them to follow.
+pub(crate) fn replay_places(ops: &[FrameOp], view: u8) -> Vec<Replayed> {
+    replay_places_of(ops, view, crate::sky_bodies::drawn().len())
+}
+
+/// The ocean's reflection's runs of the sky (`masks`, the bodies each names,
+/// [`Stage::bodies_after`]) with the 3D sky's stages after them, as
+/// [`replay_places`] makes them: bodies no run names go after the last.
+fn reflected_places(masks: &[u32], count: usize) -> Vec<Replayed> {
+    if masks.is_empty() || count == 0 {
+        return Vec::new();
+    }
+    let mut places: Vec<(usize, u32)> = masks.iter().enumerate().filter(|(_, m)| **m != 0).map(|(i, m)| (i, *m)).collect();
+    let named = places.iter().fold(0, |m, (_, b)| m | b);
+    let left = present(count) & !named;
+    let last = masks.len() - 1;
+    if left != 0 {
+        match places.iter_mut().find(|(i, _)| *i == last) {
+            Some(place) => place.1 |= left,
+            None => places.push((last, left)),
+        }
+    }
+    replay_core(&places, named != 0, Some(last))
+}
+
+/// The 3D sky's stages for the ocean's reflection: its sky is a run of ops
+/// per run of the sky's parts, `masks` naming the bodies each is followed by
+/// (`bodies_after`), and each entry of the answer is the stage to push right
+/// after that run, drawing under the reflection's own `words`. Empty with no
+/// bodies drawn.
+pub fn reflected(words: &[u32; 48], masks: &[u32]) -> Vec<Option<Box<dyn Stage>>> {
+    let mut out: Vec<Option<Box<dyn Stage>>> = masks.iter().map(|_| None).collect();
+    for place in reflected_places(masks, crate::sky_bodies::drawn().len()) {
+        if let Some(at) = out.get_mut(place.at) {
+            *at = Some(Box::new(ReplaySky { words: Some(*words), place }));
+        }
+    }
+    out
+}
+
+/// One stage of a replay ([`Replayed`]), for the mirror's or the probe's walk.
+pub(crate) fn replayed(place: Replayed) -> Box<dyn Stage> {
+    Box::new(ReplaySky { words: None, place })
+}
+
+/// The viewport `(x, y, width, height)`, guest pixels, that a game view's
+/// `c[10]` and `c[11]` hold (the inverse of `program::viewport_constants`).
+fn viewport_of(c10: [f32; 4], c11: [f32; 4]) -> [f32; 4] {
+    let (w, h) = (2.0 * c10[0], -2.0 * c10[1]);
+    let centre = crate::program::PIXEL_CENTRE;
+    [c11[0] - centre - 0.5 * w, c11[1] - centre - 0.5 * h, w, h]
+}
+
+/// The 3D sky's stage in a replay: a mirror's or a probe face's
+/// ([`Stage::record_mirrored`], rays from the replay's own view rows and
+/// viewport), or the ocean's reflection's ([`Stage::record`], rays from its
+/// own `words`, the whole target).
+struct ReplaySky {
+    words: Option<[u32; 48]>,
+    place: Replayed,
+}
+
+impl Stage for ReplaySky {
+    fn name(&self) -> &'static str {
+        REPLAY_NAME
+    }
+
+    fn record(&mut self, t: &ExternalAttachments, _: &ViewInputs) -> StageWork {
+        let Some(words) = &self.words else { return StageWork::Encoded(nothing()) };
+        let row = |r: usize| -> [f32; 4] { std::array::from_fn(|i| f32::from_bits(words[4 * r + i])) };
+        replay_work(t, [row(0), row(1), row(3)], None, self.place)
+    }
+
+    fn record_mirrored(&mut self, t: &ExternalAttachments, view: &ViewInputs) -> StageWork {
+        let c = &view.constants;
+        replay_work(t, [c[0], c[1], c[3]], Some((view.guest_size, viewport_of(c[10], c[11]))), self.place)
+    }
+}
+
+/// A replay stage's work: the sky draw under rays from the view rows `rows`
+/// (x, y, w), in `viewport` (the guest's size and the viewport in its
+/// pixels) or on the whole target.
+fn replay_work(t: &ExternalAttachments, rows: [[f32; 4]; 3], viewport: Option<((u32, u32), [f32; 4])>, place: Replayed) -> StageWork {
+    let Some(lens) = SkyCamera::of_clip(rows[0], rows[1], rows[2]) else { return StageWork::Encoded(nothing()) };
+    let rect = match viewport {
+        Some(((gw, gh), [x, y, w, h])) if gw > 0 && gh > 0 => {
+            let (kx, ky) = (t.size.0 as f32 / gw as f32, t.size.1 as f32 / gh as f32);
+            [x * kx, y * ky, w * kx, h * ky]
+        }
+        _ => [0.0, 0.0, t.size.0 as f32, t.size.1 as f32],
+    };
+    if !(rect[2] > 0.0 && rect[3] > 0.0) {
+        return StageWork::Encoded(nothing());
+    }
+    let volumes = crate::sky_draw::shared_for(&t.device);
+    let mut volumes = volumes.lock().unwrap_or_else(|e| e.into_inner());
+    volumes.sync_paint(&t.device, &t.queue);
+    let work = crate::sky_draw::ViewWork { colour: &t.color, format: t.color_format, depth: &t.depth, size: t.size, rect, lens };
+    let stage = |bytes: &[u8]| t.uploads.stage(&t.device, &t.queue, bytes);
+    match volumes.encode_sky(&t.device, &work, &stage, true, place.mask, place.tinting, place.first_body, place.disc) {
+        Some(commands) => StageWork::Encoded(ExternalEncoded { ranges: 0, draws: 2, passes: 1, commands }),
+        None => StageWork::Encoded(nothing()),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
 
     const MAX: usize = sky_light::sky3d::MAX_BODIES;
+
+    /// A replay lays the stages the view has, in its places and with its
+    /// tint: bodies named by runs after those runs, the tint once after the
+    /// last; the first stage with bodies sets the night's alpha and the last
+    /// lays the disc.
+    #[test]
+    fn a_replay_has_the_views_stages_with_the_tint_once_and_the_disc_last() {
+        let (ring, moon, moon2) = (1, 2, 4);
+        let ops = vec![
+            stage(Slot::Opaque, 0),
+            run(Slot::AfterLights, 0, ring),
+            run(Slot::AfterLights, 0, moon),
+            run(Slot::AfterLights, 0, moon2),
+            fog(Slot::AfterLights, 0),
+        ];
+        let got = replay_places_of(&ops, 0, MAX);
+        let kinds: Vec<_> = got.iter().map(|r| (r.at, r.mask, r.tinting, r.first_body, r.disc)).collect();
+        assert_eq!(
+            kinds,
+            [
+                (1, ring, SkyTinting::Later, true, SkyDisc::Off),
+                (2, moon, SkyTinting::Later, false, SkyDisc::Off),
+                (3, moon2, SkyTinting::After, false, SkyDisc::With),
+            ]
+        );
+        assert!(replay_places_of(&ops, 1, MAX).is_empty(), "another view has no sky here");
+        assert!(replay_places_of(&ops, 0, 0).is_empty(), "no bodies: the original sky, nothing to replay");
+        // A sky in one run with no body named: the bodies go after it, the
+        // tint before them, the disc with them.
+        let ops = vec![stage(Slot::Opaque, 0), run(Slot::AfterLights, 0, 0), fog(Slot::AfterLights, 0)];
+        let got = replay_places_of(&ops, 0, 2);
+        assert_eq!(got.len(), 1);
+        assert_eq!((got[0].at, got[0].mask, got[0].tinting, got[0].first_body, got[0].disc), (1, 0b11, SkyTinting::Before, true, SkyDisc::With));
+    }
+
+    /// The ocean's reflection puts the sky's stages after its runs the same
+    /// way: bodies a run names after it, the rest after the last run.
+    #[test]
+    fn the_oceans_reflection_lays_the_bodies_after_its_runs() {
+        let got = reflected_places(&[1, 2, 0], 3);
+        let kinds: Vec<_> = got.iter().map(|r| (r.at, r.mask, r.tinting, r.disc)).collect();
+        assert_eq!(kinds, [(0, 1, SkyTinting::Later, SkyDisc::Off), (1, 2, SkyTinting::Later, SkyDisc::Off), (2, 4, SkyTinting::After, SkyDisc::With)]);
+        // No run names a body: all after the last, the tint first.
+        let got = reflected_places(&[0, 0], 3);
+        assert_eq!(got.len(), 1);
+        assert_eq!((got[0].at, got[0].mask, got[0].tinting, got[0].disc), (1, 7, SkyTinting::Before, SkyDisc::With));
+        // A last run that names bodies takes the rest too.
+        let got = reflected_places(&[1, 2], 3);
+        assert_eq!(got.last().map(|r| (r.at, r.mask, r.tinting)), Some((1, 6, SkyTinting::After)));
+        assert!(reflected_places(&[], 3).is_empty() && reflected_places(&[1], 0).is_empty());
+    }
+
+    /// The viewport a view's registers hold is the one they were made from.
+    #[test]
+    fn the_viewport_is_read_back_from_its_registers() {
+        let [_, _, c10, c11] = crate::program::viewport_constants([30, 100, 270, 420]);
+        assert_eq!(viewport_of(c10, c11), [100.0, 30.0, 320.0, 240.0]);
+        let [_, _, c10, c11] = crate::program::viewport_constants([0, 0, 128, 128]);
+        assert_eq!(viewport_of(c10, c11), [0.0, 0.0, 128.0, 128.0]);
+    }
 
     struct Plain;
     impl Stage for Plain {

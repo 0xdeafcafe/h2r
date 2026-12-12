@@ -1014,7 +1014,7 @@ impl Glue {
         if !consume(mem) {
             return Err(refused(ReservationCause::Consumed));
         }
-        push_objects(view, ObjectsPass { slot, view: 0, models: Arc::clone(&models), draws, mirror_extra: Vec::new(), texaccum: texaccum.map(|t| t.size), spheres: HashMap::new(), bodies_after: 0, sky: false });
+        push_objects(view, ObjectsPass { slot, view: 0, models: Arc::clone(&models), draws, mirror_extra: Vec::new(), mirror_bodies: Vec::new(), texaccum: texaccum.map(|t| t.size), spheres: HashMap::new(), bodies_after: 0, sky: false });
         Ok(())
     }
 }
@@ -3401,10 +3401,16 @@ struct ObjectsPass {
     models: Arc<Models>,
     /// The planned draws with their model index.
     draws: Vec<(u32, PlannedDraw)>,
-    /// The sky's parts the 3D sky's bodies replace, planned as they were
-    /// ([`sky::plan`]): drawn after `draws` in a mirror, which has no
-    /// bodies, never in the view. Empty for every other pass.
+    /// The sky's parts a far model of the 3D sky replaces, planned as they
+    /// were ([`sky::plan`]): drawn after `draws` in a mirror, which has no
+    /// far models, never in the view. Empty for every other pass.
     mirror_extra: Vec<(u32, PlannedDraw)>,
+    /// The sky's parts the 3D sky's bodies replace, planned as they were:
+    /// drawn after `draws` in a mirror or probe that does not replay the
+    /// live bodies (the clouds' cubes; a frame whose sky stages the replay
+    /// has none for), never in the view and never in a replay that does
+    /// ([`native_render::sky_draw::reflecting`]). Empty for every other pass.
+    mirror_bodies: Vec<(u32, PlannedDraw)>,
     /// Logical dimensions used by engine texture 3.
     texaccum: Option<(u32, u32)>,
     /// Each drawn object's bounding sphere in the scene as drawn
@@ -3423,20 +3429,20 @@ struct ObjectsPass {
 
 impl native_render::stage::Stage for ObjectsPass {
     fn set_model_rows(&mut self, rows: &[frame_scene::Row]) {
-        for (_, draw) in self.draws.iter_mut().chain(&mut self.mirror_extra) {
+        for (_, draw) in self.draws.iter_mut().chain(&mut self.mirror_extra).chain(&mut self.mirror_bodies) {
             draw.set_model_rows(rows);
         }
     }
 
     fn set_aux_depth(&mut self, swaps: &[(frame_scene::AuxDepth, frame_scene::AuxDepth)]) {
-        for (_, draw) in self.draws.iter_mut().chain(&mut self.mirror_extra) {
+        for (_, draw) in self.draws.iter_mut().chain(&mut self.mirror_extra).chain(&mut self.mirror_bodies) {
             draw.set_aux_depth(swaps);
         }
     }
 
     /// The drawn objects' spheres, which a mirror's draw culls by.
     fn set_bounds(&mut self, scene: &frame_scene::FrameScene) {
-        let drawn: HashSet<frame_scene::InstanceKey> = self.draws.iter().chain(&self.mirror_extra).map(|(_, d)| d.instance).collect();
+        let drawn: HashSet<frame_scene::InstanceKey> = self.draws.iter().chain(&self.mirror_extra).chain(&self.mirror_bodies).map(|(_, d)| d.instance).collect();
         self.spheres = scene.instances.iter().filter(|i| drawn.contains(&i.key)).map(|i| (i.key, i.sphere)).collect();
     }
 
@@ -3605,10 +3611,12 @@ impl ObjectsPass {
         let picture = camera_level(t, self.wants_camera(), self.camera_index())?;
         let mut lit = self.models.lit.lock().unwrap_or_else(|e| e.into_inner());
         let lit = lit.as_mut().ok_or("planned object geometry unavailable")?;
-        if self.draws.iter().chain(&self.mirror_extra).any(|(model, draw)| !lit.has_draw_assets(*model, draw)) {
+        // A replay that lays the live 3D sky leaves the bodies' painted parts out.
+        let bodies: &[(u32, PlannedDraw)] = if native_render::sky_draw::reflecting() { &[] } else { &self.mirror_bodies };
+        if self.draws.iter().chain(&self.mirror_extra).chain(bodies).any(|(model, draw)| !lit.has_draw_assets(*model, draw)) {
             return Err("planned object geometry or material unavailable");
         }
-        if self.draws.iter().chain(&self.mirror_extra).any(|(_, d)| d.indices.is_empty()) {
+        if self.draws.iter().chain(&self.mirror_extra).chain(bodies).any(|(_, d)| d.indices.is_empty()) {
             return Err("planned object indices empty");
         }
         let volume = native_render::frame_graph::mirror::frustum_of(request);
@@ -3624,7 +3632,7 @@ impl ObjectsPass {
         // "The painted mask"): the sky's painted cloud layers alone (the
         // draws with a fade band), each whole.
         let painting = native_render::clouds::painting();
-        let turned: Vec<(u32, PlannedDraw)> = self.draws.iter().chain(&self.mirror_extra).filter(|(_, draw)| seen(draw) && (!painting || draw.sky_fade.is_some())).map(|(model, draw)| {
+        let turned: Vec<(u32, PlannedDraw)> = self.draws.iter().chain(&self.mirror_extra).chain(bodies).filter(|(_, draw)| seen(draw) && (!painting || draw.sky_fade.is_some())).map(|(model, draw)| {
             let mut draw = draw.clone();
             if painting {
                 draw.sky_fade = Some(native_render::clouds::PAINT_BAND);
@@ -3637,7 +3645,7 @@ impl ObjectsPass {
         // Every object outside the mirror's (or a probe face's) frustum: it
         // draws none, which is no error.
         if turned.is_empty() {
-            if mirror && !(self.draws.is_empty() && self.mirror_extra.is_empty()) {
+            if mirror && !(self.draws.is_empty() && self.mirror_extra.is_empty() && bodies.is_empty()) {
                 logging::warn_once!(
                     target: "native_objects",
                     key: "mirror: none seen",

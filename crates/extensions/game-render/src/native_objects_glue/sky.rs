@@ -520,14 +520,25 @@ pub(super) fn draw(glue: &Glue, mem: &dyn GuestMemory, mode: TagId, inputs: fram
         // Pushed in order with the reflection's bind and clear, so it
         // draws on the target they bound, run after run.
         Some(words) => {
-            for mut pass in pass.0 {
-                // The reflection has no bodies: it wears their painted parts.
+            // With bodies drawn the reflection lays the live 3D sky after
+            // each run, under its own rays (`sky_stage::reflected`), and the
+            // painted parts the bodies replace stay out of it.
+            let live = !native_render::sky_bodies::drawn().is_empty();
+            let masks: Vec<u32> = pass.0.iter().map(|run| run.bodies_after).collect();
+            let mut reflected = if live { native_render::frame_graph::sky_stage::reflected(words, &masks) } else { Vec::new() };
+            for (n, mut pass) in pass.0.into_iter().enumerate() {
                 let extra = std::mem::take(&mut pass.mirror_extra);
                 pass.draws.extend(extra);
-                native_render::stage::frame_builder().push(native_render::stage::FrameOp::Stage {
-                    slot: frame_types::SlotAt { slot: frame_types::Slot::AfterLights, view: view.key.view },
-                    stage: Box::new(MirroredSky { pass, words: *words }),
-                });
+                // Otherwise the reflection has no bodies: it wears their painted parts.
+                let bodies = std::mem::take(&mut pass.mirror_bodies);
+                if !live {
+                    pass.draws.extend(bodies);
+                }
+                let slot = frame_types::SlotAt { slot: frame_types::Slot::AfterLights, view: view.key.view };
+                native_render::stage::frame_builder().push(native_render::stage::FrameOp::Stage { slot, stage: Box::new(MirroredSky { pass, words: *words }) });
+                if let Some(stage) = reflected.get_mut(n).and_then(Option::take) {
+                    native_render::stage::frame_builder().push(native_render::stage::FrameOp::Stage { slot, stage });
+                }
             }
         }
     }
@@ -564,6 +575,12 @@ pub(super) fn plan(
     // against them before the set below is taken, so a body whose part this
     // sky lacks is not drawn and the part it hid is not hidden.
     native_render::sky_paint::select(mode.0);
+    // Whether the sky's parts take the night's alpha, decided once here and
+    // read again by the frame's encoding of the sky stages, so the two never
+    // disagree over a lighting that moved between them
+    // (`sky_compose::night_planned`).
+    let night = native_render::sky_compose::night_sky_now();
+    native_render::sky_compose::note_night_planned(night);
     // `0x0004c690` draws a part only when its shader's template has a
     // layer-15 pass (the mask bit tested at `0x0004c88a`), so a sky with
     // none draws nothing there either: the frame keeps its clear behind
@@ -649,8 +666,8 @@ pub(super) fn plan(
     // The painted parts the far items replace: a reflection draws them.
     let mut far_painted = Vec::new();
     // At night under the 3D sky the bodies are laid last, through the alpha
-    // the sky's parts leave of them (`sky_compose::survive_blend`).
-    let night = native_render::sky_compose::night_sky_now();
+    // the sky's parts leave of them (`sky_compose::survive_state`, `night`
+    // above).
     {
         let mut lit = models.lit.lock().unwrap_or_else(|e| e.into_inner());
         let lit = lit.as_mut().ok_or("sky GPU geometry is not uploaded")?;
@@ -670,7 +687,9 @@ pub(super) fn plan(
                     continue;
                 }
                 if night {
-                    draw.state.blend = native_render::sky_compose::survive_blend(draw.state.blend, draw.state.color_writes);
+                    // A part that writes colour alone (an RGB-only cloud)
+                    // takes the visibility too: its write mask gains alpha.
+                    (draw.state.blend, draw.state.color_writes) = native_render::sky_compose::survive_state(draw.state.blend, draw.state.color_writes);
                 }
                 draws.push((mode.0, draw));
             }
@@ -695,12 +714,12 @@ pub(super) fn plan(
     }
     let runs = split_runs(&parts, draws.into_iter().map(|(m, d)| { let key = d.key; ((m, d), key) }).collect());
     let mut extras = mirror_runs(&parts, body_draws);
-    if let Some(first) = extras.first_mut() {
-        first.extend(far_painted);
-    }
+    // The far items' painted parts go with the first run.
+    let mut far_painted = Some(far_painted);
     Ok(Planned::Pass(SkyPasses(runs.into_iter().enumerate().map(|(n, (draws, bodies_after))| {
-        let mirror_extra = extras.get_mut(n).map(std::mem::take).unwrap_or_default();
-        ObjectsPass { slot: ViewSlot::Late, view: 0, models: Arc::clone(models), draws, mirror_extra, texaccum: None, spheres: Default::default(), bodies_after, sky: true }
+        let mirror_bodies = extras.get_mut(n).map(std::mem::take).unwrap_or_default();
+        let mirror_extra = if n == 0 { far_painted.take().unwrap_or_default() } else { Vec::new() };
+        ObjectsPass { slot: ViewSlot::Late, view: 0, models: Arc::clone(models), draws, mirror_extra, mirror_bodies, texaccum: None, spheres: Default::default(), bodies_after, sky: true }
     }).collect())))
 }
 
