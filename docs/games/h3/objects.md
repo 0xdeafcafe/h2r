@@ -105,7 +105,7 @@ An object (`scen`, `mach`, `bloc`) or an item (`weap`, `eqip`, [weapons.md](weap
 |---|---|
 | polyhedron: its run of `polyhedron_four_vectors` (each four vertices' x, y, z), `number_of_vertices` of them | the hull of its vertices (`physics_shapes::convex_faces`) |
 | box: half extents, rotation columns `rotation_i/j/k`, `translation` | the hull of its eight corners (`box_points`) |
-| sphere, pill, multi-sphere | a 26-point polyhedron inside each sphere end (`sphere_points`), named |
+| sphere, pill, multi-sphere | a 62-point polyhedron inside each sphere end (`sphere_points`, faces within 7% of the radius), named by design |
 | triangle | one two-sided triangle; an extruded one, the prism's hull |
 | list (its run of `list_shapes`), mopp (its child) | their children, at most 8 deep |
 | phantom | not solid: its child shape is a push volume ([Man cannons and lifts](#man-cannons-and-lifts)) |
