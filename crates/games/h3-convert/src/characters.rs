@@ -497,7 +497,8 @@ pub fn convert_player_with<R: Read + Seek>(
     let h = Header::read(&set.main.read_tag(bipd)?, &what)?;
     let hlmt = h.model.ok_or_else(|| invalid(format!("{what}: no model (hlmt)")))?;
     let hlmt_key = h3_key(&set.main, hlmt, prefix)?;
-    let refs3 = ModelRefs::read(&set.main.read_tag(hlmt)?, &hlmt_key.to_string())?;
+    let source_hlmt = set.main.read_tag(hlmt)?;
+    let refs3 = ModelRefs::read(&source_hlmt, &hlmt_key.to_string())?;
     let render = refs3.render.ok_or_else(|| invalid(format!("{hlmt_key}: no render model")))?;
     let coll = refs3.collision.ok_or_else(|| invalid(format!("{hlmt_key}: no collision model")))?;
     let graph = refs3.animation.ok_or_else(|| invalid(format!("{hlmt_key}: no animation graph")))?;
@@ -647,6 +648,7 @@ pub fn convert_player_with<R: Read + Seek>(
         Some(graph_id),
         &[],
         &mut |r| {
+            crate::objects::unit_shadow_lod(r, &source_hlmt, &hlmt_key)?;
             if let Some(i) = &info {
                 damage_losses = damage_information(r, i, &section_names, &damage_materials, &|sid| set.main.string_id(sid).unwrap_or("").to_owned())?;
             }

@@ -190,6 +190,30 @@ fn render_model() -> crate::model::RenderModel {
 }
 
 #[test]
+fn unit_shadow_lod_uses_the_source_detail_distance_in_the_last_halo2_slot() {
+    let key = TagKey::new(FourCC(*b"hlmt"), "halo3\\objects\\test\\test");
+    let h1 = model::to_halo1(&render_model(), false).unwrap();
+    let mode = Refs::new().id(&TagKey::new(FourCC(*b"mode"), key.path.clone()));
+    let convert = |source: &[u8]| {
+        hlmt_root_edited(&h1, mode, None, None, None, &[], &mut |r| unit_shadow_lod(r, source, &key))
+    };
+    let mut source = [0u8; 0x50];
+    assert!(convert(&source[..0x4f]).is_err());
+    for range in [-1.0f32, f32::NAN, f32::INFINITY] {
+        source[0x4c..].copy_from_slice(&range.to_be_bytes());
+        assert!(convert(&source).is_err());
+    }
+    source[0x48..0x4c].copy_from_slice(&37.0f32.to_be_bytes()); // animation LOD is separate
+    for range in [0.0f32, 2.5, 15.0] {
+        source[0x4c..].copy_from_slice(&range.to_be_bytes());
+        let root = convert(&source).unwrap();
+        let count = u16_at(&root.bytes, 0x4c);
+        assert_eq!(count, 0);
+        assert_eq!(f32_at(&root.bytes, 0x34 + 4 * usize::from(4 - count)), range);
+    }
+}
+
+#[test]
 fn the_hlmt_names_the_models_and_one_material_per_collision_material() {
     let h1 = model::to_halo1(&render_model(), false).unwrap();
     let mut refs = Refs::new();

@@ -44,6 +44,8 @@ Each tag goes under `halo3\<Halo 3 path>`. Two objects sharing a tag put it once
 
 ### Render models
 
+Vehicle and biped models carry Halo 3's `reduce_to_l1` detail distance (`hlmt +0x4c`) into the last Halo 2 detail slot (`objects::unit_shadow_lod`). The converted model has one mesh detail level, so `4 - lod_count` selects `lod_distances[4]`. Halo 2's `nearby_casters::detail_byte` starts the shadow fade at that distance. A source value of zero keeps the immediate fade.
+
 `model::read` decodes nodes, regions, markers, materials and meshes (from the model's own `render_geometry` resource through `crate::geometry`); `model::to_halo1` lays them out as the Halo 1 model `h1_assets::models::mode::convert_model` writes.
 
 | Rule | Where |

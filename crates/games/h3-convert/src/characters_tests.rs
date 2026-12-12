@@ -615,6 +615,7 @@ fn disc_both_bipeds_carry_the_retail_numbers() {
         let hlmt = c.object.tags.iter().find(|t| &t.key.group.0 == b"hlmt").unwrap().to_store().unwrap();
         assert_eq!(hlmt.tag.tree().unwrap().format, TagFormat::Halo3, "{who}: hlmt·h3");
         let h = defs::decode(hd, &hlmt.tag).unwrap();
+        assert_eq!(h.at("lod_distances"), Some(&Val::floats(&[0.0, 0.0, 0.0, 0.0, 10.0])));
         let Some(Val::Block(b)) = h.at("new_damage_info") else { panic!("{who}: no damage information") };
         assert_eq!(b.len(), 1, "{who}");
         for (path, want) in [

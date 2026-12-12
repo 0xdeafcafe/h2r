@@ -74,6 +74,7 @@ pub mod hlmt {
     pub const ANIMATION: usize = 0x20;
     pub const PHYSICS: usize = 0x30;
     pub const LEN: usize = 0x40;
+    pub const REDUCE_TO_L1: usize = 0x4c;
 }
 
 /// Halo 2 object types (`obje +0`; docs/formats/tags/objects.md).
@@ -504,6 +505,21 @@ fn def(group: &[u8; 4]) -> &'static tags::defs::StructDef {
 
 fn set(r: &mut Record, path: &str, v: Val) -> Result<()> {
     r.set(path, v).map_err(|e| invalid(e.to_string()))
+}
+
+/// Halo 3 gives each unit model one lighting detail distance. Use it
+/// for Halo 2's last detail range, where the object shadow starts to
+/// fade (scene_extract::layout::nearby_casters::detail_byte). The single
+/// converted mesh has no lower LODs, so 4 - lod_count selects slot 4.
+pub(crate) fn unit_shadow_lod(model: &mut Record, source: &[u8], key: &TagKey) -> Result<()> {
+    if source.len() < hlmt::REDUCE_TO_L1 + 4 {
+        return Err(invalid(format!("{key}: truncated hlmt reduce_to_l1")));
+    }
+    let distance = bef32(source, hlmt::REDUCE_TO_L1);
+    if !distance.is_finite() || distance < 0.0 {
+        return Err(invalid(format!("{key}: invalid hlmt reduce_to_l1 {distance}")));
+    }
+    set(model, "lod_distances", Val::floats(&[0.0, 0.0, 0.0, 0.0, distance]))
 }
 
 /// The tag's root in Halo 3's format, the store's: a group with an engine
