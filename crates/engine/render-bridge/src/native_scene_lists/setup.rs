@@ -56,6 +56,28 @@ const MAX_CHILD_DEPTH: usize = 64;
 const CAMERA_FORWARD: u32 = CAMERA + 0xc;
 const VIS_CAMERA_POSITION: u32 = 0x2a68;
 
+/// The pose gather's distinct, unmounted render models, in row order.
+/// This is speculative. Leave invalid rows to the section walk's diagnostics.
+pub(crate) fn missing_viewmodels<'a>(
+    m: &'a dyn GuestMemory,
+    set: &'a crate::native_objects::NativeSet,
+) -> impl Iterator<Item = u32> + 'a {
+    let count = m.u16(sections::FIRST_PERSON_COUNT).ok().map(u32::from)
+        .filter(|&count| count <= sections::MODEL_LIMIT).unwrap_or(0);
+    let mut seen = [NONE; sections::MODEL_LIMIT as usize];
+    (0..count).filter_map(move |i| {
+        let model = m.u32(sections::FIRST_PERSON_MODELS + i * sections::FIRST_PERSON_STRIDE).ok()?;
+        if set.node_maps.contains_key(&model) || seen.contains(&model) {
+            return None;
+        }
+        seen[i as usize] = model;
+        let table = ptr(m, TAGS).ok()?;
+        tag(m, table, model).ok()?;
+        let entry = at(table, (model & 0xffff) * guest_layout::tags::entry_layout::STRIDE).ok()?;
+        (m.u32(entry).ok()? == u32::from_be_bytes(*b"mode")).then_some(model)
+    })
+}
+
 #[derive(Clone, Copy)]
 struct Scene<'a, 'v, 'c> {
     tags: u32,
