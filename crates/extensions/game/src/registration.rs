@@ -104,7 +104,7 @@ pub fn register_mode_hooks() {
             let on = crate::superbounce_mode::hud_state().is_some();
             crate::superbounce_readout::keep_waypoint_inset(mem, on);
         },
-        verify_calls: || crate::superbounce_verify::calls().cloned(),
+        verify_calls: crate::superbounce_verify::calls,
     });
     // Local Forge (`crate::forge_glue::install`) and Theater's film of its
     // monitors (`crate::theater::forge_film`).
@@ -993,6 +993,8 @@ pub fn register_late_for_profile(
         AgentSource::Local => Some(agent_methods::local()),
         AgentSource::None => None,
     };
+    // A boot without agent-calls must also forget any queue from planning.
+    crate::superbounce_verify::set_calls(agent.as_ref().and_then(|a| a.sim.as_ref()?.calls()));
     if i.plan_agent_routes
         && xa.is_none()
         && features.switches().feature("agent", true)

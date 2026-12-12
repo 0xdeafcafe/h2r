@@ -27,7 +27,7 @@ mod tests;
 
 use std::collections::VecDeque;
 use std::sync::atomic::{AtomicU32, Ordering};
-use std::sync::{Mutex, MutexGuard, OnceLock};
+use std::sync::{Mutex, MutexGuard};
 
 use agent::sim::calls::{self, Call, PendingCall, Shared};
 use agent::{Access, GameCtx};
@@ -51,7 +51,7 @@ const OBJECT_POSITION: u32 = crate::superbounce_mode::OBJECT_POSITION;
 /// The most trace rows kept.
 pub const MAX_TRACE: usize = 2_000;
 
-static CALLS: OnceLock<Shared> = OnceLock::new();
+static CALLS: Mutex<Option<Shared>> = Mutex::new(None);
 static JOB: Mutex<Option<Job>> = Mutex::new(None);
 static NEXT_JOB: AtomicU32 = AtomicU32::new(1);
 
@@ -59,9 +59,48 @@ fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
     m.lock().unwrap_or_else(|e| e.into_inner())
 }
 
-/// The game's own calls queue, for the trials' teleports (agent_methods).
-pub fn set_calls(q: Shared) {
-    let _ = CALLS.set(q);
+/// Each prune plan arms its own queue before boot. Only the current
+/// registration's tick hook can drain the trials' teleports.
+pub fn set_calls(q: Option<Shared>) {
+    *lock(&CALLS) = q;
+}
+
+/// Share the current queue with the sim and `player.goto`'s turn.
+pub fn calls() -> Option<Shared> {
+    lock(&CALLS).clone()
+}
+
+pub(crate) fn calls_armed() -> bool {
+    calls().is_some_and(|q| calls::lock(&q).armed())
+}
+
+#[test]
+fn live_registration_replaces_the_armed_plan_queue() {
+    let plan = calls::shared();
+    calls::lock(&plan).arm();
+    set_calls(Some(plan.clone()));
+    let live = calls::shared();
+    calls::lock(&live).arm();
+    set_calls(Some(live.clone()));
+
+    let ticket = calls::submit(
+        &calls().unwrap(),
+        Call::Teleport {
+            player: 0,
+            pos: Some([1.0, 2.0, 3.0]),
+            facing: None,
+            exact: false,
+        },
+    )
+    .unwrap();
+    assert!(!calls::lock(&plan).has_pending());
+    let work = calls::lock(&live).drain();
+    assert_eq!(work.len(), 1);
+    calls::lock(&live).finish(work[0].0, Ok(Value::Null));
+    assert!(matches!(ticket.outcome(), Some(Ok(_))));
+
+    set_calls(None);
+    assert!(!calls_armed());
 }
 
 fn invalid(msg: impl Into<String>) -> RpcError {
@@ -70,12 +109,6 @@ fn invalid(msg: impl Into<String>) -> RpcError {
 
 fn unavailable(msg: impl Into<String>) -> RpcError {
     RpcError::new(code::UNAVAILABLE, msg)
-}
-
-/// The game's calls queue, once agent_methods has set it (`player.goto`'s
-/// turn uses it too).
-pub fn calls() -> Option<&'static Shared> {
-    CALLS.get()
 }
 
 // ---- the seat ----
@@ -217,13 +250,9 @@ pub fn read_seat(m: &dyn GuestMemory, index: u32) -> Option<(Read, u32)> {
     Some((read, unit))
 }
 
-/// Writes the unit's level pair word; `false` with no single pair.
+/// Writes every level pair, returning false on a fault or no pairs.
 fn write_word(m: &mut dyn GuestMemory, unit: u32, word: u32) -> bool {
-    use live_telemetry::havok_agents as hk;
-    let Ok(Some(entry)) = hk::fixed_pair(&*m, unit) else {
-        return false;
-    };
-    matches!(hk::set_pair_word(m, unit, entry, word), Ok(Some(_)))
+    live_telemetry::havok_agents::set_fixed_pair_words(m, unit, word).unwrap_or(false)
 }
 
 fn facing(yaw: f32) -> [f32; 3] {
@@ -350,11 +379,24 @@ struct Job {
     state: JobState,
     outcomes: Vec<VerifyTrial>,
     trace: Vec<VerifyTick>,
+    highlight: Option<wire::VerifyFlight>,
     saved: Option<String>,
     error: Option<String>,
     notes: Vec<String>,
     /// The bots this batch seated, taken off when it ends.
     seated: Vec<String>,
+}
+
+// Prefer a longer run, then the higher launch. Stable ties across seats.
+fn better_flight(out: &VerifyTrial, old: &wire::VerifyFlight) -> bool {
+    let peak =
+        |launches: &[wire::VerifyLaunch]| launches.iter().map(|l| l.speed).fold(0.0, f32::max);
+    out.launches
+        .len()
+        .cmp(&old.launches.len())
+        .then_with(|| peak(&out.launches).total_cmp(&peak(&old.launches)))
+        .then_with(|| old.trial.cmp(&out.index))
+        .is_gt()
 }
 
 impl Job {
@@ -436,6 +478,7 @@ impl Job {
                 self.outcomes.clone()
             },
             trace: self.trace.clone(),
+            highlight: self.highlight.clone(),
             lines,
             saved: self.saved.clone(),
             error: self.error.clone(),
@@ -537,12 +580,18 @@ impl Job {
         self.lanes[li].gone = true;
         let mut queue = std::mem::take(&mut self.lanes[li].queue);
         while let Some(t) = queue.pop_front() {
-            let to = (0..self.lanes.len())
+            let Some(to) = (0..self.lanes.len())
                 .filter(|i| !self.lanes[*i].gone)
-                .min_by_key(|i| self.lanes[*i].queue.len());
-            match to {
-                Some(i) => self.lanes[i].queue.push_back(t),
-                None => break,
+                .min_by_key(|i| self.lanes[*i].queue.len())
+            else {
+                break;
+            };
+            self.lanes[to].queue.push_back(t);
+            while let Some(&next) = queue.front()
+                && self.plan.trials[next].spot == self.plan.trials[t].spot
+            {
+                self.lanes[to].queue.push_back(next);
+                queue.pop_front();
             }
         }
     }
@@ -560,19 +609,7 @@ impl Job {
                 }
                 return;
             }
-            let next = match self.lanes[li].queue.pop_front() {
-                Some(t) => Some(t),
-                None => {
-                    let queued: Vec<usize> = self
-                        .lanes
-                        .iter()
-                        .map(|l| if l.gone { 0 } else { l.queue.len() })
-                        .collect();
-                    plan::steal_from(&queued, li)
-                        .and_then(|from| self.lanes[from].queue.pop_back())
-                }
-            };
-            let Some(index) = next else {
+            let Some(index) = self.lanes[li].queue.pop_front() else {
                 return;
             };
             let trial = self.plan.trials[index];
@@ -605,6 +642,23 @@ impl Job {
                 Running::Body { run, .. } => run.outcome(),
                 Running::Route(r) => r.outcome(),
             };
+            if let Running::Body { run, .. } = &mut running
+                && out.contact_tick.is_some()
+                && out.note.is_none()
+                && !run.path.is_empty()
+                && self
+                    .highlight
+                    .as_ref()
+                    .is_none_or(|old| better_flight(&out, old))
+            {
+                self.highlight = Some(wire::VerifyFlight {
+                    trial: out.index,
+                    spot: out.spot,
+                    positions: std::mem::take(&mut run.path),
+                    launches: out.launches.clone(),
+                    stop: out.stop.clone().unwrap_or_default(),
+                });
+            }
             self.outcomes.push(out);
             self.lanes[li].done += 1;
             // Let go between trials: the next one starts from a clean pad.
@@ -634,26 +688,43 @@ impl Job {
         let mut seen = None;
         ctx.reader.with_guest(&mut |m| seen = read_seat(&*m, index));
         let (read, unit) = seen.unwrap_or((Read::default(), 0));
-        let act = run.step(&read);
+        let ground = crate::superbounce_assist::Ground {
+            floor: &|xy, top| crate::superbounce_mode::current_room().floor_at(xy, top),
+            ..crate::superbounce_assist::Ground::open()
+        };
+        let act = run.step_on(&read, unit, &self.plan.targets, &ground);
         if self.plan.config.trace == Some(run.index) && self.trace.len() < MAX_TRACE {
             self.trace.push(run.trace(&read, &act));
         }
-        if act.word.is_some() || act.teleport.is_some() {
+        if act.word.is_some() || act.teleport.is_some() || act.carry.is_some() {
             let mut handle = None;
             ctx.reader.with_guest(&mut |m| {
-                if let Some(w) = act.word
-                    && unit != 0
+                if let Some(w) = act.word {
+                    let wrote = unit != 0 && write_word(m, unit, w);
+                    if !wrote && self.plan.config.kind == TrialKind::Drop {
+                        run.abort("the seat could not write the level pair word");
+                    }
+                }
+                if let Some(xy) = act.carry
+                    && let Some(body) = crate::sim_drops::body(&*m, index)
+                    && body.unit == unit
                 {
-                    write_word(m, unit, w);
+                    crate::sim_drops::level(m, &body, xy);
+                }
+                if act.rest
+                    && let Some(body) = crate::sim_drops::body(&*m, index)
+                    && body.unit == unit
+                {
+                    crate::sim_drops::stop(m, &body);
                 }
                 if act.teleport.is_some() {
                     handle = agent::sim::state::player_handle(&*m, index).ok();
                 }
             });
             if let Some((to, yaw)) = act.teleport {
-                let submitted = match (CALLS.get(), handle) {
+                let submitted = match (calls(), handle) {
                     (Some(q), Some(player)) => calls::submit(
-                        q,
+                        &q,
                         Call::Teleport {
                             player,
                             pos: Some(to),
@@ -751,7 +822,7 @@ fn single_seat(p: &VerifyParams, plan: &Plan, ctx: &mut GameCtx<'_>) -> Result<S
         }
         _ => {}
     }
-    if plan.config.kind != TrialKind::Route && CALLS.get().is_none_or(|q| !calls::lock(q).armed()) {
+    if plan.config.kind != TrialKind::Route && !calls_armed() {
         return Err(unavailable(
             "the game's teleport isn't reachable (the agent-calls feature is off)",
         ));
@@ -776,6 +847,7 @@ fn single_seat(p: &VerifyParams, plan: &Plan, ctx: &mut GameCtx<'_>) -> Result<S
 fn batch_seats(
     p: &VerifyParams,
     n: u32,
+    spots: usize,
     kind: TrialKind,
     ctx: &mut GameCtx<'_>,
 ) -> Result<(Vec<Seat>, Vec<String>), RpcError> {
@@ -783,7 +855,9 @@ fn batch_seats(
         return Err(invalid("seat and seats are alternatives: give one"));
     }
     if kind == TrialKind::Route {
-        return Err(invalid("a route batch runs on one bot: give seat, not seats"));
+        return Err(invalid(
+            "a route batch runs on one bot: give seat, not seats",
+        ));
     }
     if !(1..=plan::MAX_SEATS).contains(&n) {
         return Err(invalid(format!(
@@ -791,11 +865,12 @@ fn batch_seats(
             plan::MAX_SEATS
         )));
     }
-    if CALLS.get().is_none_or(|q| !calls::lock(q).armed()) {
+    if !calls_armed() {
         return Err(unavailable(
             "the game's teleport isn't reachable (the agent-calls feature is off)",
         ));
     }
+    let n = n.min(spots as u32);
     let mut seats: Vec<Seat> = bots::phantom::global()
         .list()
         .into_iter()
@@ -859,7 +934,7 @@ fn verify(v: Value, ctx: &mut GameCtx<'_>) -> Result<Value, RpcError> {
     };
     let plan = plan::plan(&p, &scanned).map_err(invalid)?;
     let (seats, seated) = if let Some(n) = p.seats {
-        batch_seats(&p, n, plan.config.kind, ctx)?
+        batch_seats(&p, n, plan.targets.len(), plan.config.kind, ctx)?
     } else {
         (vec![single_seat(&p, &plan, ctx)?], Vec::new())
     };
@@ -874,7 +949,12 @@ fn verify(v: Value, ctx: &mut GameCtx<'_>) -> Result<Value, RpcError> {
         seat: seats.first().map(|s| s.name()).unwrap_or_default(),
         map: loaded.clone(),
         spots: plan.targets.iter().map(|t| t.view()).collect(),
-        trials: plan.trials.iter().map(|t| t.view()).collect(),
+        total: plan.trials.len(),
+        trials: if p.brief {
+            Vec::new()
+        } else {
+            plan.trials.iter().map(|t| t.view()).collect()
+        },
         estimated_ticks: plan::estimate(&plan),
         dry_run: p.dry_run,
         seats: seats.iter().map(Seat::name).collect(),
@@ -894,6 +974,7 @@ fn verify(v: Value, ctx: &mut GameCtx<'_>) -> Result<Value, RpcError> {
             state: JobState::Running,
             outcomes: Vec::new(),
             trace: Vec::new(),
+            highlight: None,
             saved: None,
             error: None,
             notes: Vec::new(),
@@ -924,12 +1005,9 @@ pub fn running() -> bool {
 /// Whether a running batch drives `player.0`'s pad (`player.goto` waits
 /// for it).
 pub fn drives_pad() -> bool {
-    lock(&JOB)
-        .as_ref()
-        .is_some_and(|j| {
-            j.state == JobState::Running
-                && j.lanes.iter().any(|l| matches!(l.seat, Seat::Pad { .. }))
-        })
+    lock(&JOB).as_ref().is_some_and(|j| {
+        j.state == JobState::Running && j.lanes.iter().any(|l| matches!(l.seat, Seat::Pad { .. }))
+    })
 }
 
 /// `superbounce.verify_status`.
@@ -955,18 +1033,36 @@ fn verify_status(v: Value, ctx: &mut GameCtx<'_>) -> Result<Value, RpcError> {
     }
 }
 
+/// Studio sends the job it observed. A delayed response from a
+/// different client must never cancel or persist the replacement job.
+#[derive(Default, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct JobRequest {
+    job: Option<u32>,
+    #[serde(default)]
+    brief: bool,
+}
+
+impl JobRequest {
+    fn check(&self, current: Option<&Job>) -> Result<(), RpcError> {
+        if self.job.is_some() && self.job != current.map(|j| j.id) {
+            return Err(invalid("the requested batch is no longer current"));
+        }
+        Ok(())
+    }
+}
+
 /// `superbounce.verify_cancel`.
 fn verify_cancel(v: Value) -> Result<Value, RpcError> {
-    if !(v.is_null() || v.as_object().is_some_and(|o| o.is_empty())) {
-        return Err(invalid("superbounce.verify_cancel takes no parameters"));
-    }
+    let request: JobRequest = params(v, "superbounce.verify_cancel")?;
     let mut j = lock(&JOB);
+    request.check(j.as_ref())?;
     let report = match j.as_mut() {
         Some(job) => {
             if job.state == JobState::Running {
                 job.end(JobState::Cancelled);
             }
-            job.report(false)
+            job.report(request.brief)
         }
         None => VerifyReport {
             state: "none".into(),
@@ -978,10 +1074,9 @@ fn verify_cancel(v: Value) -> Result<Value, RpcError> {
 
 /// `superbounce.verify_save`.
 fn verify_save(v: Value) -> Result<Value, RpcError> {
-    if !(v.is_null() || v.as_object().is_some_and(|o| o.is_empty())) {
-        return Err(invalid("superbounce.verify_save takes no parameters"));
-    }
+    let request: JobRequest = params(v, "superbounce.verify_save")?;
     let mut j = lock(&JOB);
+    request.check(j.as_ref())?;
     let Some(job) = j.as_mut() else {
         return Err(invalid("no batch has run"));
     };
@@ -989,6 +1084,9 @@ fn verify_save(v: Value) -> Result<Value, RpcError> {
         JobState::Done => {}
         JobState::Running => return Err(invalid("the batch is still running")),
         _ => return Err(invalid("only a batch that finished writes its verdicts")),
+    }
+    if job.plan.config.kind == TrialKind::Drop && job.plan.config.prime == plan::Prime::None {
+        return Err(invalid("an unprimed control writes nothing"));
     }
     if job.plan.config.points || job.plan.config.kind == TrialKind::Route {
         return Err(invalid("a batch over points or routes writes nothing"));

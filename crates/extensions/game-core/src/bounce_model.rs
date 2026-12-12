@@ -37,7 +37,7 @@ pub mod vm_input;
 
 use landing::{
     LAUNCH_TICKS, LandingResult, OBJECT_POSITION, Pending, TOUCHDOWN_VZ, Through, judge, primed,
-    strips_near, through, touchdown,
+    strips_near_falling, through, touchdown,
 };
 
 /// Player slots the game has.
@@ -113,7 +113,8 @@ pub struct PlayerTick {
     pub airborne: bool,
     /// The unit crouch request on a living biped.
     pub crouching: bool,
-    /// The level pair's word; `None` without a pair.
+    /// First non-primed level word, or -3 when all pairs are primed.
+    /// `None` when the unit has no level pair or the read failed.
     pub word: Option<u32>,
 }
 
@@ -218,7 +219,7 @@ pub struct Body {
     pub airborne: bool,
     /// The unit crouch request on a living biped.
     pub crouching: bool,
-    /// The level pair's word is the primed one ([`primed`]).
+    /// At least one level pair exists and every word is [`primed`].
     pub primed: bool,
 }
 
@@ -323,7 +324,7 @@ impl Chain {
             chain: self.count,
             spot,
             monster: p.launch > MONSTER_VZ,
-            strips: strips_near(spots, p.at).min(255) as u8,
+            strips: strips_near_falling(spots, p.at, p.vz_before).min(255) as u8,
         })
     }
 
@@ -761,8 +762,8 @@ pub fn medals_by_id() -> Vec<(&'static str, Medal)> {
 // ---- the guest ----
 
 /// Every listed player's slot, local user and unit reads, for
-/// [`Medals::step`]: position, velocity, airborne, crouching and the level pair's
-/// word (one pair read each, sixteen at most).
+/// [`Medals::step`], including the same fixed-pair summary as the HUD
+/// ([`live_telemetry::havok_agents::fixed_pair_word`]).
 pub fn read_players(m: &dyn GuestMemory) -> Vec<Seen> {
     use guest_layout::view::{objects, players};
     use live_telemetry::layout::{

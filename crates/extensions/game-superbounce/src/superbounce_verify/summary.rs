@@ -46,22 +46,43 @@ pub fn results(
     planned: &[usize],
     outcomes: &[VerifyTrial],
 ) -> Vec<VerifySpotResult> {
-    (0..targets.len())
-        .map(|i| {
-            let mine: Vec<&VerifyTrial> = outcomes.iter().filter(|t| t.spot == i).collect();
+    // The World polls throughout a sweep. Visit each trial once, even on
+    // maps with thousands of candidates.
+    let mut groups = vec![Vec::new(); targets.len()];
+    for t in outcomes {
+        if let Some(group) = groups.get_mut(t.spot) {
+            group.push(t);
+        }
+    }
+    groups
+        .into_iter()
+        .enumerate()
+        .map(|(i, mine)| {
             let ok = mine.iter().filter(|t| t.ok).count() as u32;
             let mut why = BTreeMap::new();
+            let mut stops = BTreeMap::new();
+            let mut best_chain = 0;
+            let mut chains = 0;
+            let mut monsters = 0;
+            let mut peak = None;
             for t in &mine {
                 if let Some(r) = reason(kind, t) {
                     *why.entry(r).or_insert(0) += 1;
+                } else {
+                    best_chain = best_chain.max(t.launches.len());
+                    chains += usize::from(t.launches.len() > 1);
+                    for l in &t.launches {
+                        monsters += usize::from(l.monster);
+                        peak = Some(l.speed.max(peak.unwrap_or(0.0)));
+                    }
+                    if let Some(stop) = &t.stop {
+                        *stops.entry(stop.clone()).or_insert(0) += 1;
+                    }
                 }
             }
             let all_run = mine.len() >= planned.get(i).copied().unwrap_or(0) && !mine.is_empty();
             // Setup failures say nothing about the spot.
-            let real = mine
-                .iter()
-                .filter(|t| reason(kind, t).as_deref() != Some("setup"))
-                .count();
+            let real = mine.len() as u32 - why.get("setup").copied().unwrap_or(0);
             let status = if ok > 0 {
                 "proven"
             } else if all_run && real > 0 {
@@ -70,6 +91,11 @@ pub fn results(
                 "untried"
             };
             VerifySpotResult {
+                best_chain,
+                chains,
+                monsters,
+                peak,
+                stops,
                 spot: i,
                 trials: mine.len() as u32,
                 planned: planned.get(i).copied().unwrap_or(0) as u32,
@@ -169,6 +195,12 @@ pub fn lines(kind: TrialKind, targets: &[Target], results: &[VerifySpotResult]) 
                     TrialKind::Route => {}
                 }
             }
+            if r.best_chain > 0 {
+                line.push_str(&format!(
+                    ", best chain {}, {} monster launches",
+                    r.best_chain, r.monsters
+                ));
+            }
             if !r.why.is_empty() {
                 let why: Vec<String> = r.why.iter().map(|(k, n)| format!("{k} {n}")).collect();
                 line.push_str(&format!("; failed: {}", why.join(", ")));
@@ -189,6 +221,7 @@ pub fn entries(
     if kind == TrialKind::Route {
         return Vec::new();
     }
+    let by_index: BTreeMap<_, _> = outcomes.iter().map(|o| (o.index, o)).collect();
     results
         .iter()
         .filter_map(|r| {
@@ -196,15 +229,13 @@ pub fn entries(
             t.index?;
             let status = match r.status.as_str() {
                 "proven" => Status::Proven,
-                "failed" => Status::Failed,
+                "failed" if t.spot.status != Status::Proven => Status::Failed,
                 _ => return None,
             };
             let stand = t.spot.stand;
-            let launch = outcomes
-                .iter()
-                .filter(|o| o.spot == r.spot)
-                .filter_map(|o| o.vz_out)
-                .fold(0.0f32, f32::max);
+            // Only the first launch belongs to this spot. A fast exit
+            // off a neighbouring edge must never replace its record.
+            let launch = r.best.as_ref().and_then(|b| b.launch).unwrap_or(0.0);
             let mut e = Entry {
                 kind: t.spot.kind,
                 status,
@@ -216,7 +247,7 @@ pub fn entries(
             };
             if status == Status::Proven
                 && let Some(b) = &r.best
-                && let Some(o) = outcomes.iter().find(|o| o.index == b.trial)
+                && let Some(o) = by_index.get(&b.trial)
             {
                 match kind {
                     // Where the working trial started, and its way in.

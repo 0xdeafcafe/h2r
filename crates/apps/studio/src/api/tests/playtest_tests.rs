@@ -644,3 +644,24 @@ fn playtest_compare_and_difference_layers_over_a_fake_sim() {
     assert_eq!(r["diff"], Value::Null);
     assert_eq!(layer(&mut api, &mut app, Value::Null, "playtest_deaths")["count"], 3);
 }
+
+#[test]
+fn live_simulation_rejects_invalid_runs_before_launch() {
+    let mut api = Api::new();
+    let mut app = App::new();
+    let m = m::PLAYTEST_SIMULATION;
+    let idle = api.call(&mut app, m, json!({})).unwrap();
+    assert_eq!(idle["state"], "idle");
+    assert_eq!(idle["busy"], false);
+    for bad in [
+        json!({"action":"run","speed":3}),
+        json!({"action":"run","kind":"chains","chain":7}),
+        json!({"action":"run","kind":"drops","chain":3}),
+        json!({"action":"run","seats":0}),
+        json!({"speed":2}),
+    ] {
+        assert_eq!(code_of(api.call(&mut app, m, bad)), code::INVALID_PARAMS);
+    }
+    assert_eq!(code_of(api.call(&mut app, m, json!({"action":"save"}))), code::REFUSED);
+    assert_eq!(code_of(api.call(&mut app, m, json!({"action":"run","speed":4,"kind":"chains"}))), code::NO_DOCUMENT);
+}

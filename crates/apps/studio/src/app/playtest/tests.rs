@@ -578,3 +578,165 @@ fn superbounce_is_played_alone_with_its_script_and_never_by_default() {
     let batch = std::fs::read_to_string(&b.batch_file).unwrap();
     assert!(!batch.contains("arm_swap"), "{batch}");
 }
+
+#[test]
+fn practice_pools_tries_and_awards_separately_across_seeds() {
+    use bounce::{BounceTally, Event};
+
+    let (_t, f, mut r) = setup("practice-pool");
+    let spec = Spec {
+        game_types: vec![SUPERBOUNCE.into()],
+        seeds: Some(8),
+        ..Spec::default()
+    };
+    go(&mut r, &f, &spec, &[SUPERBOUNCE], 0.0).unwrap();
+    let jobs = f.jobs();
+    let finish = |seed: usize, tally: &BounceTally| {
+        f.end(&jobs[seed - 1]);
+        f.w().ended.last_mut().unwrap().bounce = Some(tally.report(None, &[]));
+    };
+
+    // The second seed finishes first. One route saw a launch, but the
+    // medal chain awarded none. A stand with no completed try is untested.
+    let site = [0.051, 0.0, 0.49];
+    let mut misses = BounceTally::new();
+    for tick in 0..3 {
+        misses.event(0, tick, Event::Started { site });
+        misses.event(
+            0,
+            tick,
+            Event::Tried {
+                site,
+                bounced: tick == 0,
+                why: (tick != 0).then(|| "too_slow".into()),
+            },
+        );
+    }
+    misses.event(0, 4, Event::Started { site: [3.0; 3] });
+    finish(2, &misses);
+    pump(&mut r, &f, 1.0);
+    let before = r.run(None).unwrap().unwrap().clone();
+    assert_eq!(before.practice().unwrap().totals.bounce_rate(), Some(0.0));
+
+    // A nearby stand across a rounding boundary is the same site.
+    let site = [0.049, 0.0, 0.0];
+    let mut hit = BounceTally::new();
+    hit.event(0, 0, Event::Started { site });
+    hit.event(
+        0,
+        0,
+        Event::Intent {
+            site,
+            monster: false,
+            links: 4,
+            fumble: None,
+            again: false,
+        },
+    );
+    hit.event(0, 1, Event::Chain { chain: 1 });
+    hit.event(0, 2, Event::Chain { chain: 2 });
+    hit.event(0, 2, Event::Monster);
+    hit.event(0, 3, Event::Bounced { chain: 2 });
+    hit.event(
+        0,
+        3,
+        Event::Chained {
+            site,
+            tried: 2,
+            made: 1,
+        },
+    );
+    hit.event(
+        0,
+        3,
+        Event::Tried {
+            site,
+            bounced: true,
+            why: None,
+        },
+    );
+    finish(1, &hit);
+    f.fail(&jobs[2], "missing trace");
+    finish(4, &BounceTally::new());
+    pump(&mut r, &f, 2.0);
+    let run = r.run(None).unwrap().unwrap();
+    let batch = run.practice().unwrap();
+    let p = &batch.totals;
+    assert!(run.coarse(), "only two of eight seeds finished an attempt");
+    assert_eq!((batch.matches, run.failed().len()), (3, 1));
+    assert_eq!((batch.sites_tried(), batch.sites_proven()), (1, 1));
+    assert_eq!((p.seeds_bounced, p.seeds_tried), (1, 2));
+    assert_eq!((p.bounce_rate(), p.link_rate()), (Some(0.25), Some(0.5)));
+    assert_eq!((p.stats.practice_bounces, p.stats.bounced_tries), (2, 1));
+    assert_eq!((p.stats.chain_bounces, p.stats.chains["2"]), (2, 1));
+    assert_eq!(p.stats.why["too_slow"], 2);
+    assert_eq!(batch.sites[0].0, site);
+    let stand = &batch.sites[0].1;
+    assert_eq!(
+        (stand.bounce_rate(), stand.link_rate()),
+        (Some(0.25), Some(0.5))
+    );
+    assert_eq!((stand.seeds_bounced, stand.seeds_tried), (1, 2));
+    assert_eq!(stand.stats.habits.monster_bounces, 1);
+    assert_eq!(stand.stats.why, p.stats.why);
+    assert_eq!(batch.sites[1].1.bounce_rate(), None);
+    assert_eq!(before.practice().unwrap().matches, 1);
+
+    let mut shown = crate::app::playtest_shown::Shown::default();
+    shown.sync(&r);
+    shown.show(run, None);
+    shown.set_diff(None).unwrap();
+    let rows = crate::ui::playtest::rows(&shown);
+    for part in [
+        "1 of 4 attempts bounced (25.0%)",
+        "1 of 2 made (50.0%)",
+        "Monster awards 1",
+        "too slow (2)",
+        "Seed 3 failed",
+        "no completed attempts",
+    ] {
+        assert!(
+            rows.iter().any(|r| r.text.contains(part)),
+            "{part}: {rows:?}"
+        );
+    }
+}
+
+#[test]
+fn practice_keeps_distinct_stands_in_the_same_rounding_bin() {
+    let mut tally = bounce::BounceTally::new();
+    for site in [[-0.04, 0.0, 0.0], [0.04, 0.0, 0.0], [0.04, 0.0, 0.5]] {
+        tally.event(0, 0, bounce::Event::Started { site });
+    }
+    let job = JobId {
+        game_type: SUPERBOUNCE.into(),
+        seed: 1,
+        swapped: false,
+    };
+    let batch = PracticeBatch::pool([(job, tally.report(None, &[]))].iter());
+    assert_eq!(batch.sites.len(), 3);
+    assert_eq!(batch.sites_tried(), 0);
+    assert_eq!(batch.totals.link_rate(), None);
+}
+
+#[test]
+fn practice_weights_launch_heights_by_count_and_counts_a_seed_once() {
+    use bounce::Launch;
+
+    let line = |n, height| Stats {
+        attempts: n,
+        bounced_tries: n,
+        launch: Some(Launch {
+            n,
+            mean: height,
+            best: height,
+        }),
+        ..Stats::default()
+    };
+    let (a, b) = (line(1, 10.0), line(3, 2.0));
+    let pooled = PracticeStats::pool([(7, &a), (7, &b)]);
+    assert_eq!((pooled.seeds_tried, pooled.seeds_bounced), (1, 1));
+    assert_eq!(pooled.bounce_rate(), Some(1.0));
+    let launch = pooled.stats.launch.unwrap();
+    assert_eq!((launch.n, launch.best, launch.mean), (4, 10.0, 4.0));
+}

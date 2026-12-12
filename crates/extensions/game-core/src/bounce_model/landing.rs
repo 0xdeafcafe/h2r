@@ -165,11 +165,6 @@ pub fn distance(a: Vec3, b: Vec3) -> f32 {
     (d[0] * d[0] + d[1] * d[1] + d[2] * d[2]).sqrt()
 }
 
-/// The 3D distance from `p` to a spot's edge segment.
-fn edge_distance(spot: &Spot, p: Vec3) -> f32 {
-    segment_distance(spot.edge, p)
-}
-
 /// The height of `edge` at its point nearest `xy`, horizontally.
 fn segment_height_xy(edge: [Vec3; 2], xy: [f32; 2]) -> f32 {
     let [a, b] = edge;
@@ -225,14 +220,33 @@ pub fn touchdown(was_airborne: bool, was_vz: f32, airborne: bool, vz: f32) -> bo
     was_airborne && was_vz <= TOUCHDOWN_VZ && (vz >= LANDED_VZ || !airborne)
 }
 
-/// The index in `spots` of the strip a touchdown at `at` is by: the
-/// nearest bounce spot whose edge is within [`LANDING_RADIUS`].
+/// Seconds a game tick lasts.
+const TICK: f32 = 1.0 / 30.0;
+
+/// The distance from a strip's edge to `at`, the origin on the tick before
+/// a touchdown falling at `vz`: that origin is still up to one tick's fall
+/// over where it lands, so that much height over the edge is not counted.
+/// At 15 units/s and over the fall alone is [`LANDING_RADIUS`].
+fn fall_distance(edge: [Vec3; 2], at: Vec3, vz: f32) -> f32 {
+    let over = at[2] - segment_height_xy(edge, [at[0], at[1]]);
+    let drop = over.clamp(0.0, (-vz).max(0.0) * TICK);
+    segment_distance(edge, [at[0], at[1], at[2] - drop])
+}
+
+/// The index in `spots` of the strip a point at `at` is by: the nearest
+/// bounce spot whose edge is within [`LANDING_RADIUS`].
 pub fn landing_spot(spots: &[Spot], at: Vec3) -> Option<usize> {
+    landing_spot_falling(spots, at, 0.0)
+}
+
+/// [`landing_spot`] for the tick before a touchdown falling at `vz`
+/// (units/s, down negative), as [`judge`] takes it.
+pub fn landing_spot_falling(spots: &[Spot], at: Vec3, vz: f32) -> Option<usize> {
     spots
         .iter()
         .enumerate()
         .filter(|(_, s)| s.kind == Kind::Bounce)
-        .map(|(i, s)| (i, edge_distance(s, at)))
+        .map(|(i, s)| (i, fall_distance(s.edge, at, vz)))
         .filter(|(_, d)| *d <= LANDING_RADIUS)
         .min_by(|a, b| a.1.total_cmp(&b.1))
         .map(|(i, _)| i)
@@ -242,9 +256,15 @@ pub fn landing_spot(spots: &[Spot], at: Vec3) -> Option<usize> {
 /// 1 by a single seam, more where strips meet (`bounce_model` keeps
 /// it on a bounce's award, for the study of Monster Bounces).
 pub fn strips_near(spots: &[Spot], at: Vec3) -> usize {
+    strips_near_falling(spots, at, 0.0)
+}
+
+/// [`strips_near`] for the tick before a touchdown falling at `vz`
+/// ([`landing_spot_falling`]).
+pub fn strips_near_falling(spots: &[Spot], at: Vec3, vz: f32) -> usize {
     spots
         .iter()
-        .filter(|s| s.kind == Kind::Bounce && edge_distance(s, at) <= LANDING_RADIUS)
+        .filter(|s| s.kind == Kind::Bounce && fall_distance(s.edge, at, vz) <= LANDING_RADIUS)
         .count()
 }
 
@@ -327,7 +347,7 @@ pub fn judge(spots: &[Spot], p: &Pending) -> Option<Judged> {
         speed_in,
         launch: p.launch,
     };
-    match landing_spot(spots, p.at) {
+    match landing_spot_falling(spots, p.at, p.vz_before) {
         Some(i) => {
             let spot = &spots[i];
             let height = (p.at[2] - spot.stand[2]).max(0.0);
@@ -424,7 +444,7 @@ pub fn through(
                 return None;
             }
             let hit = pending
-                .filter(|p| segment_distance(s.edge, p.at) <= LANDING_RADIUS)
+                .filter(|p| fall_distance(s.edge, p.at, p.vz_before) <= LANDING_RADIUS)
                 .copied();
             let down = vz_before <= TOUCHDOWN_VZ || hit.is_some();
             let primed_before = live

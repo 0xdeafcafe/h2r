@@ -560,6 +560,7 @@ pub mod method {
     pub const HISTORY_RESTORE: &str = "history.restore";
     pub const HISTORY_LOG: &str = "history.log";
     pub const PLAYTEST_STATIC: &str = "playtest.static";
+    pub const PLAYTEST_SIMULATION: &str = "playtest.simulation";
     pub const PLAYTEST_RUN: &str = "playtest.run";
     pub const PLAYTEST_STATUS: &str = "playtest.status";
     pub const PLAYTEST_RESULT: &str = "playtest.result";

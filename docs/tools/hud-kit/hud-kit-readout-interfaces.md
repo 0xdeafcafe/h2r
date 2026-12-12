@@ -34,7 +34,7 @@ same screen modes.
 | `sbr.speed` | text, font 6 | (101, −68) | moving: an arrow for the way of travel against the aim ([Direction arrows](hud-kit.md#direction-arrows)) and the horizontal speed, `(arrow) 7.2 m/s`; falling, the fall speed after it, `(arrow) 2.1  (down) 12.4 m/s`. Hidden under 0.2 m/s |
 | `sbr.fall` | meter, the battery strip's last 64 columns | (101, −41) | on a fall toward a seam: the drop from the apex against the 3.35 to 3.60 window; full inside it, fading to empty one world unit outside (`window`) |
 | `sbr.steer` | text, font 6 | (171, −47) | beside the bar: `On seam` when the predicted landing (the stick held as it is) is caught and drifting the seam's way, `(arrow) Drift` when it is caught and is not, else an arrow for the way from the landing to the seam's landing point against the aim and how far, `(arrow) 0.40 m` ([superbounce.md](../../live/superbounce/superbounce-spots.md#the-landing-point)) (`steer_text`); `Out of reach`, with no arrow and the bar kept, when the landing is off the seam and the stick cannot bring it in. Its `longest` is `Out of reach`. It carries no percentage: the approach guide's box has the one verdict ("The approach guide") |
-| `sbr.info` | text, font 6 | (101, −26) | in a primed fall, `Drop 10.5 m  Edge 0.06 m`: the drop from the apex and the deciding landing's distance to its floor polygon's nearest edge (`air_text`). In the flight after a bounce, the seams it can reach, the best first: `1 (arrow) 12 m  2 (arrow) 30 m`. Otherwise why the last landing by a seam did not bounce, held three seconds and up five: `Not primed`, `Missed seam by 0.31 m`, `Too slow: 12.4 of 16.5 m/s`, `No bounce: on seam at 17.2 m/s`, `Fell through at 17.2 m/s` |
+| `sbr.info` | text, font 6 | (101, −26) | `info_text` picks the first available line in order of priority. Launch speed comes first, then ranked seams, primed fall, last miss and finally the live chain count |
 | `sbr.kinds` | text, font 6 | (101, −118): y 326, 8 over the arming bar (y 355 to 368) as the speed row is 8 under it | the kinds of seam the seam lines are on, how many seams of them the map has, and the flashlight's glyph twice, the double tap that switches them: `Targets: Likely (4)  (W)(W)` (`kinds_text`). The glyph is White (U+E105), or X (U+E102) on Bumper Jumper, which the button swap redraws as the bound key. Shown whenever the map is scanned and has a spot; for two seconds after a switch it names the new kinds and flashes the help record (`Flash(Help)`, `kinds_value`) ([superbounce.md](../../live/superbounce/superbounce.md#targets)). Its `longest` is `Targets: Common (888)  (W)(W)` |
 | `sbr.tag` | navpoint | the tagged seam's aim point | the tagged seam ([superbounce.md](../../live/superbounce/superbounce.md#targets)) |
 | `sbr.target.1`, `sbr.target.2` | navpoint | a seam's aim point | in the flight after a bounce, the two ranked seams; none otherwise (the set's seams are lines on the map, [superbounce.md](../../live/superbounce/superbounce.md#seam-lines)) |
@@ -53,7 +53,9 @@ h2 hud preview superbounce-readout --state all --out DIR
 ```
 
 The preview's states are `idle`, `moving`, `falling-off-seam`,
-`falling-on-seam`, `falling-out-of-reach`, `falling-wants-drift`, the five `miss-` lines, `targets`, `second-bounce`,
+`falling-on-seam`, `falling-out-of-reach`, `falling-wants-drift`, the seven `miss-` lines
+(including `miss-too-high` and `miss-too-low`), `monster-bounce`, `targets`,
+`second-bounce`,
 `second-bounce-lined-up`, `targets-switched` (the row flashing),
 `targets-common-none`, `tagged`, the guide's
 nine (`guide-approach`, `guide-lined-up`, `guide-falling-caught`,
@@ -94,7 +96,8 @@ through `superbounce_readout::view`:
 |---|---|
 | `velocity`, `yaw`, `airborne` | the speed line (`speed`) |
 | `landing` (the assist's prediction), `phase` (the bounce rule's verdict, drop and edge), while airborne | the drop bar and the steer line (`fall`); off the seam (`miss()` over 0) and its `verdict` `Course::Miss`, out of reach; off it and fixable, the way to `aim`, the seam's landing point; caught, the way to drift when `wants_drift()`, else on the seam. `phase` also gives the info row's drop and edge (`air`) |
-| `last_landing` (result, tick, origin), `airborne`, `vz`, `position` | the miss line (`miss`, `Info`), below |
+| `medals.recent`, `medals.players`, `vz` | `Cheer` shows the first local player's launch for 30 ticks. `live_chain` supplies the count |
+| `last_landing`, `airborne`, `velocity`, `phase`, `position` | the miss line (`miss`, `refine`, `Info`), below |
 | `marks` (`superbounce_targets::Marks`) | the three navpoints' points (`Handle::navpoint_at`) and their distances; a target outside 40 degrees of the aim is cleared (`ahead`), and while the mode is on the `hudg`'s `waypoint_bottom_inset` (`+0xf0`) is raised to 80 so the one arrow the game clamps to the edge clears the tracker, the speed row and the score plate (`keep_waypoint_inset`, from the kit's tick) |
 | `superbounce_targets::mode` (else the variant's `targets`), `superbounce_targets::current().len()`, the layout (`superbounce_ghost::current_button`), `scan` and the spot counts | the targets row (`kinds_row`, `flashlight_glyph`): shown once the scan is ready and the map has a spot, whatever the variant's options, as it answers the player's own press |
 | `switched` (`superbounce_targets::Switch`, for 60 ticks after a double tap of the flashlight) | the targets row's flash, from the tick the switch first shows (`SwitchFlash`) |
@@ -102,14 +105,31 @@ through `superbounce_readout::view`:
 | `guide` (`superbounce_guide::Guide`) | the approach guide's values (`Guide::view`): on the ground its jump cue on the box; in a fall its call on the box (no percentage, and none on the steer line); and its marks' poses (`guide_poses`, `Handle::world_mark`) |
 | `charge`, `scan`, the spot counts | the charge segments (`superbounce_readout::segments`): the charge's stage, once the scan is ready and the map has a spot |
 
-The miss line's numbers are worked out beside the tracker's verdict:
-the seam is the one the landing was by
-(`superbounce_charge::landing_spot`), the distance is the origin's to
-its edge, the need is the seam's (`need_of`), and the speed in is the
-fall speed on the tick before touchdown (a 48-tick history of the
-state's `vz`, `History`) carried down to the seam's height under
-gravity (`speed_in`), as the tracker's own. A line whose seam or speed
-is not known is not shown, and such a landing leaves a line already up.
+The launch line uses peak upward speed around the award and the medal's
+Monster flag. From the second bounce, the count follows the speed
+(`Monster! 52.1 m/s  x3`), precedes the ranked seams or appears alone
+as `Chain x3`. The display caps the count at 99.
+
+In a primed fall `air_text` shows the drop from the apex and the nearest
+floor edge, for example `Drop 10.5 m  Edge 0.06 m`. Outside the 3.35–3.60
+unit window, a correction replaces the edge (`Drop 12.6 m  1.6 m too high`).
+A live chain skips that correction.
+
+`History` keeps 48 ticks of velocity and primed drop. The sample before
+touchdown identifies the seam with the tracker's
+[`landing_spot_falling`](../../live/superbounce/superbounce-landings.md#landings).
+`speed_in` carries the fall speed down to stand height under gravity.
+`refine` adds detail to the HUD without changing `last_landing.result`.
+
+- For a miss, measure horizontal distance to the edge. At 0.2 world
+  units/s or faster, use travel direction to say `short`, `long`, `left`
+  or `right`, as in `Landed 0.31 m short`. Otherwise show distance alone.
+- A low drop can explain `too_slow` or `no_bounce`. A high drop can
+  explain `no_bounce`. Show the adjustment, for example
+  `Too low: drop 0.4 m more` or `Too high: drop 1.6 m less`.
+- Other lines give the priming cue (`Not primed: crouch under a lip`),
+  actual and required speed, on-seam speed or fall-through speed.
+  Missing evidence for a line leaves the previous one in place.
 
 The miss line's time on screen (`Info::step`):
 
@@ -131,10 +151,10 @@ no landing after one is a new game (the mode resets its tracker) and
 starts the line again.
 
 A piece the variant's script options turn off is left out of the view
-([superbounce.md](../../live/superbounce/superbounce.md#the-huds-options)): `velocity` the
+([HUD options](../../live/superbounce/superbounce-guide.md#the-huds-options)): `velocity` the
 speed line, `alignment` the drop bar, steer line and airborne drop/edge
-row, `miss_info` the miss
-line, `approach_guide` the guide's marks, `charge_segments` the
+row, `miss_info` the miss, launch and chain count, `second_bounce` the
+ranked seams, `approach_guide` the guide's marks, `charge_segments` the
 segments. With the mode off every element is hidden.
 
 ### The charge segments
@@ -164,6 +184,7 @@ the rim's 41.5 and the gap, and its outer 48.5, 3 pixels wide. An angle
 is in degrees from straight down, positive to the right. The band runs
 from 110 up the left side to 110 up the right, so its ends are at y 384:
 13 under the shield meter's band (y 371) and 16 under the arming bar.
+
 Each arc spans 18 degrees, 14.8 pixels along its middle, its ends cut
 square on a radius. Two arcs of a side are 6 degrees apart, 4.8 pixels at
 the inner edge, and two sides 11 degrees, 8.7 pixels.
@@ -189,6 +210,7 @@ arc's seven pictures, white, with a one-pixel soft edge, at the eight
 alpha levels a font's run bytes carry. Step 0 is the empty track at
 alpha 4 of 15 (`TRACK`); step `k` has the first `k` sixths of the arc's
 length lit, from the end the fill comes from, and the rest the track.
+
 They are at U+E2C0 to U+E2FE, arc `s`'s step `k` at `0xE2C0 + 7s + k`,
 in every font file the game opens (`bot_mark::patch`), and the
 text draw gives them the HUD's text colour. No bitmap of ours is in a

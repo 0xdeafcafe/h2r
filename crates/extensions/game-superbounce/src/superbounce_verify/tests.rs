@@ -247,7 +247,7 @@ fn bad_params_are_named() {
         assert!(e.contains(want), "{want}: {e}");
     }
     let big = VerifyParams {
-        turns: Some(vec![0.0; 40]),
+        turns: Some(vec![0.0; plan::MAX_TRIALS / 20 + 1]),
         distances: Some(vec![0.3; 20]),
         ..ask("crouch")
     };
@@ -500,7 +500,12 @@ fn run_drop(prime: Prime, land: Vec3, vz_in: f32, vz_out: f32) -> (VerifyTrial, 
             // Falls for 10 ticks, then lands.
             if falling < 10 {
                 vz = -vz_in;
-                pos = [land[0], land[1], 1.0];
+                // Start at the lift and finish within one tick of the strip.
+                pos = if falling == 1 {
+                    t.start
+                } else {
+                    [land[0], land[1], (10 - falling) as f32 * vz_in / 30.0]
+                };
             } else if falling == 10 {
                 vz = vz_out;
                 pos = [land[0], land[1], 0.0];
@@ -699,20 +704,23 @@ fn spots_spread_across_seats_a_spartan_a_spot() {
 }
 
 #[test]
-fn fewer_spots_than_seats_deal_the_trials_round_robin() {
+fn fewer_spots_than_seats_never_split_a_strip() {
     let p = plan::plan(&ask("drop"), &strips(2)).unwrap();
     let q = plan::assign(&p.trials, 5);
-    assert!(q.iter().all(|s| !s.is_empty()), "every seat has work");
-    let lens: Vec<usize> = q.iter().map(Vec::len).collect();
-    assert!(lens.iter().max().unwrap() - lens.iter().min().unwrap() <= 1, "{lens:?}");
+    assert_eq!(q.iter().filter(|s| !s.is_empty()).count(), 2);
+    assert_eq!(q.concat().len(), p.trials.len());
 }
 
 #[test]
-fn idle_seats_steal_from_the_longest_queue() {
-    assert_eq!(plan::assign(&[], 4), vec![Vec::<usize>::new(); 4]);
-    assert_eq!(plan::steal_from(&[0, 5, 2], 0), Some(1));
-    assert_eq!(plan::steal_from(&[0, 0, 0], 0), None);
-    assert_eq!(plan::steal_from(&[3, 0], 0), None, "never from itself");
+fn unprimed_controls_never_save_or_override_a_proven_strip() {
+    let mut req = ask("drop");
+    req.prime = Some("none".into());
+    req.save = Some(true);
+    let mut p = plan::plan(&req, &strips(1)).unwrap();
+    assert!(!p.config.save);
+    p.targets[0].spot.status = superbounce::Status::Proven;
+    let failed = agent_proto::superbounce::VerifySpotResult { status: "failed".into(), ..Default::default() };
+    assert!(summary::entries(p.config.kind, &p.targets, &[failed], &[]).is_empty());
 }
 
 #[test]

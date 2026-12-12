@@ -10,10 +10,10 @@
 
 use std::collections::BTreeMap;
 use std::path::PathBuf;
-use std::sync::Arc;
+use std::sync::{Arc, OnceLock};
 
 use serde_json::{Value, json};
-use sim_bench::bounce::BounceReport;
+use sim_bench::bounce::{self, BounceReport, Stats};
 use sim_bench::config::{
     Arm, BatchConfig, BotSpec, BotThreads, GameType, MatchConfig, RulesConfig,
 };
@@ -281,6 +281,7 @@ pub struct Run {
     pub statics: Vec<String>,
     traces: Arc<Vec<(JobId, Trace)>>,
     bounce: Arc<Vec<(JobId, BounceReport)>>,
+    practice: Arc<OnceLock<PracticeBatch>>,
     failed: Vec<(JobId, String)>,
     started_s: f64,
     last_s: f64,
@@ -300,9 +301,12 @@ impl Run {
         &self.failed
     }
 
-    /// Fewer seeds than [`COARSE_BELOW`]: the spread is not worth trusting.
+    /// Practice needs seeds with finished attempts to assess repeatability.
     pub fn coarse(&self) -> bool {
-        (self.seeds.len() as u32) < COARSE_BELOW
+        let seeds = self
+            .practice()
+            .map_or(self.seeds.len(), |p| p.totals.seeds_tried);
+        seeds < COARSE_BELOW as usize
     }
 
     /// Game seconds played by the matches that ended.
@@ -330,6 +334,17 @@ impl Run {
         self.bounce.iter()
     }
 
+    /// One pool shared by the panel and the API until another report arrives.
+    pub fn practice(&self) -> Option<&PracticeBatch> {
+        self.game_types
+            .first()
+            .is_some_and(|g| g == SUPERBOUNCE)
+            .then(|| {
+                self.practice
+                    .get_or_init(|| PracticeBatch::pool(self.bounce()))
+            })
+    }
+
     /// The measures of one game type's traces so far.
     pub fn measures(&self, game_type: &str) -> Option<Measures> {
         let traces = self.traces_of(game_type);
@@ -343,6 +358,95 @@ impl Run {
             .filter(|(j, _)| j.game_type == game_type)
             .map(|(_, t)| t.clone())
             .collect()
+    }
+}
+
+/// A seed counts once, even when several bots or nearby stands contributed.
+#[derive(Debug)]
+pub struct PracticeStats {
+    pub stats: Stats,
+    pub seeds_tried: usize,
+    pub seeds_bounced: usize,
+}
+
+impl PracticeStats {
+    fn pool<'a>(lines: impl IntoIterator<Item = (u64, &'a Stats)>) -> Self {
+        let mut seeds = BTreeMap::<u64, bool>::new();
+        let stats = bounce::pool(lines.into_iter().map(|(seed, s)| {
+            if s.attempts > 0 {
+                *seeds.entry(seed).or_default() |= s.bounced_tries > 0;
+            }
+            s
+        }));
+        Self {
+            stats,
+            seeds_tried: seeds.len(),
+            seeds_bounced: seeds.values().filter(|&&b| b).count(),
+        }
+    }
+
+    pub fn bounce_rate(&self) -> Option<f64> {
+        (self.stats.attempts > 0).then_some(self.stats.bounce_rate)
+    }
+
+    pub fn link_rate(&self) -> Option<f64> {
+        let h = &self.stats.habits;
+        (h.chain_links_tried > 0).then(|| h.chain_links_made as f64 / h.chain_links_tried as f64)
+    }
+}
+
+#[derive(Debug)]
+pub struct PracticeBatch {
+    pub matches: usize,
+    pub totals: PracticeStats,
+    pub sites: Vec<([f32; 3], PracticeStats)>,
+}
+
+impl PracticeBatch {
+    fn pool<'a>(reports: impl Iterator<Item = &'a (JobId, BounceReport)>) -> Self {
+        // Parallel children finish in any order. Pick the same representative
+        // stand every time and use the tally's horizontal and height tolerances.
+        let mut reports: Vec<_> = reports.collect();
+        reports.sort_by_key(|(job, _)| job.seed);
+        let totals = PracticeStats::pool(reports.iter().map(|(job, b)| (job.seed, &b.totals)));
+        let mut groups: Vec<([f32; 3], Vec<(u64, &Stats)>)> = Vec::new();
+        for (job, report) in &reports {
+            for s in &report.sites {
+                let [x, y, z] = s.site;
+                let line = (job.seed, &s.stats);
+                if let Some((_, lines)) = groups.iter_mut().find(|(p, _)| {
+                    (x - p[0]).hypot(y - p[1]) < bounce::SAME_XY
+                        && (z - p[2]).abs() < bounce::SAME_Z
+                }) {
+                    lines.push(line);
+                } else {
+                    groups.push((s.site, vec![line]));
+                }
+            }
+        }
+        let sites = groups
+            .into_iter()
+            .map(|(at, lines)| (at, PracticeStats::pool(lines)))
+            .collect();
+        Self {
+            matches: reports.len(),
+            totals,
+            sites,
+        }
+    }
+
+    pub fn sites_tried(&self) -> usize {
+        self.sites
+            .iter()
+            .filter(|(_, s)| s.stats.attempts > 0)
+            .count()
+    }
+
+    pub fn sites_proven(&self) -> usize {
+        self.sites
+            .iter()
+            .filter(|(_, s)| s.stats.bounced_tries > 0)
+            .count()
     }
 }
 
@@ -506,6 +610,7 @@ impl Runner {
             statics: Vec::new(),
             traces: Arc::new(Vec::new()),
             bounce: Arc::new(Vec::new()),
+            practice: Arc::default(),
             failed: Vec::new(),
             started_s: now_s,
             last_s: now_s,
@@ -529,9 +634,14 @@ impl Runner {
                 continue;
             }
             match f.trace {
+                Ok(_) if f.job.game_type == SUPERBOUNCE && f.bounce.is_none() => {
+                    run.failed
+                        .push((f.job, "the match's report has no bounce block".into()));
+                }
                 Ok(t) => {
                     if let Some(b) = f.bounce {
                         Arc::make_mut(&mut run.bounce).push((f.job.clone(), b));
+                        run.practice = Arc::default();
                     }
                     Arc::make_mut(&mut run.traces).push((f.job, t));
                 }

@@ -29,7 +29,7 @@ const RUN_RESULT: &str = r#"{"run":"string","build":"string","matches":"number",
 const STATUS_RESULT: &str = r#"{"run":"string|null","state":"none|running|done|failed|cancelled","preset":"string","build":"string","compare_to":"string|null","done":"number","total":"number","speedup":"number|null","stale":"boolean","coarse":"boolean","failed":"[{game_type,seed,swapped,why}]"}"#;
 const RESULT_PARAMS: &str =
     r#"{"run?":"string","game_type?":"string","measure?":"heat|spawns|flow|sight|items|stuck"}"#;
-const RESULT_RESULT: &str = r#"{"run":"string|null","state":"string","stale":"boolean","coarse":"boolean","partial":"boolean","build":"string","map":"string","match_file":"string","seeds":"[number]","game_types":"[string]","game_type":"string","traces":"number","seconds":"number","bounce?":"{matches,attempts,bounced_tries,bounce_rate,chain_bounces,best_chain,best_launch,sites_tried,sites_proven,sites:[{site,attempts,bounced_tries,proven}]}: a superbounce run's practice","measures":"{name: {ok, refused?}}","measure":"string?","ok":"boolean?","value":"any?","refused":"{measure,what,have,need}?"}"#;
+const RESULT_RESULT: &str = r#"{"run":"string|null","state":"string","stale":"boolean","coarse":"boolean","partial":"boolean","build":"string","map":"string","match_file":"string","seeds":"[number]","game_types":"[string]","game_type":"string","traces":"number","seconds":"number","bounce?":"{matches,matches_expected,failed:[{seed,why}],sites_tried,sites_proven,sites:[{site,proven,...counts}],...counts}. Batch and site counts include attempts, bounced_tries, failed_tries, bounce_rate, seeds_tried, seeds_bounced, practice_bounces, why, chain_bounces, chains, best_chain, chain_links_planned, chain_links_tried, chain_links_made, chain_link_rate, monster_tries, monster_bounces, bounced_deaths, launch, best_launch. Rates are null with no attempts or links tried","measures":"{name: {ok, refused?}}","measure":"string?","ok":"boolean?","value":"any?","refused":"{measure,what,have,need}?"}"#;
 
 pub struct Playtest {
     runner: Runner,
@@ -85,6 +85,13 @@ impl Provider for Playtest {
                 r#"{"wait":true}"#,
             ),
             def(
+                m::PLAYTEST_SIMULATION,
+                "Watch the open level's live Superbounce trials. Run starts the same fixed-step game and batch as the panel. Stop cancels it. Save explicitly persists the finished verdicts. Status includes the measured flight and per-spot counts.",
+                r#"{"action?":"status|run|stop|save","kind?":"drops|chains|monster|crouch","scope?":"unproven|all|selected","seats?":"1..15","speed?":"1|2|4","chain?":"2..6 for chains","page?":"zero-based"}"#,
+                r#"{"state":"idle|waiting|running|done|cancelled|failed","status":"string","done":"number","total":"number","busy":"boolean","can_save":"boolean","saved":"string|null","rows":"[{spot,stand,result,stats}]","highlight":"{trial,spot,positions,launches,stop}|null"}"#,
+                r#"{"action":"status"}"#,
+            ),
+            def(
                 m::PLAYTEST_RUN,
                 "Plays the open map in headless bot matches: builds it, makes the bots' mesh, starts a batch of sim matches over fixed seeds (1 to N) of the game types the static checks call ready, and answers at once. A run with the same build, match, seeds and versions as a finished one answers from it (cached). A newer run cancels one still going. Plays in headless `h2 sim batch` children, never in the game in the World. Name superbounce alone in game_types to play the bounce practice (the bots practise the map's spots; the result carries a bounce block). The saved map is played: unsaved edits are refused. Refused when no h2 binary or disc is found",
                 RUN_PARAMS,
@@ -100,7 +107,7 @@ impl Provider for Playtest {
             ),
             def(
                 m::PLAYTEST_RESULT,
-                "A run's measures over the matches that ended so far, for one game type (the first by default): heat, spawns, flow, sight, items and stuck, each ok or refused for too few events. With measure, that one in full with its bins. The result names the build, match file and seeds it came from",
+                "A run's measures over the matches that ended so far, for one game type (the first by default): heat, spawns, flow, sight, items and stuck, each ok or refused for too few events. With measure, that one in full with its bins. The result names the build, match file and seeds it came from. Superbounce includes practice totals and sites. Bounce rate counts completed tries with an award. Monster awards and tries at Monster sites are separate counts",
                 RESULT_PARAMS,
                 RESULT_RESULT,
                 "{}",
@@ -126,6 +133,7 @@ impl Provider for Playtest {
         let p = P(params);
         Some(match method {
             m::PLAYTEST_STATIC => run_static(app, &p),
+            m::PLAYTEST_SIMULATION => simulation(app, params),
             m::PLAYTEST_RUN => self.start(app, &p),
             m::PLAYTEST_STATUS => self.status(app, &p),
             m::PLAYTEST_RESULT => self.result(app, &p),
@@ -134,6 +142,96 @@ impl Provider for Playtest {
             _ => return None,
         })
     }
+}
+
+#[derive(Default, serde::Deserialize)]
+#[serde(default, deny_unknown_fields)]
+struct SimulationArgs {
+    action: Option<String>,
+    kind: Option<String>,
+    scope: Option<String>,
+    seats: Option<u32>,
+    speed: Option<u8>,
+    chain: Option<u32>,
+    page: Option<usize>,
+}
+
+fn simulation(app: &mut App, params: &Value) -> Reply {
+    use crate::app::simulation::{Kind, MAX_SEATS, Scope};
+    let invalid = |why| err(code::INVALID_PARAMS, why);
+    let p: SimulationArgs = serde_json::from_value(params.clone())
+        .map_err(|e| err(code::INVALID_PARAMS, e.to_string()))?;
+    let action = p.action.as_deref().unwrap_or("status");
+    if action != "run"
+        && (p.kind.is_some()
+            || p.scope.is_some()
+            || p.seats.is_some()
+            || p.speed.is_some()
+            || p.chain.is_some()
+            || p.page.is_some())
+    {
+        return Err(invalid("only run accepts settings"));
+    }
+    match action {
+        "status" => {}
+        "run" => {
+            let kind = match p.kind.as_deref().unwrap_or("drops") {
+                "drops" => Kind::Bounce,
+                "chains" => Kind::Chain,
+                "monster" => Kind::Monster,
+                "crouch" => Kind::Crouch,
+                _ => return Err(invalid("kind must be drops, chains, monster or crouch")),
+            };
+            let scope = match p.scope.as_deref().unwrap_or("unproven") {
+                "all" => Scope::All,
+                "unproven" => Scope::Unproven,
+                "selected" => Scope::Selected,
+                _ => return Err(invalid("scope must be all, unproven or selected")),
+            };
+            let seats = p.seats.unwrap_or(MAX_SEATS);
+            let speed = p.speed.unwrap_or(1);
+            if !(1..=MAX_SEATS).contains(&seats) || !matches!(speed, 1 | 2 | 4) {
+                return Err(invalid("seats must be 1 to 15 and speed must be 1, 2 or 4"));
+            }
+            if p.chain.is_some_and(|n| {
+                kind != Kind::Chain
+                    || !(2..=agent_proto::superbounce::VERIFY_MAX_CHAIN).contains(&n)
+            }) {
+                return Err(invalid("chain must be 2 to 6 and requires chains"));
+            }
+            if app.sim.busy() {
+                return Err(err(code::REFUSED, "a simulation is busy"));
+            }
+            if app.session.map_name().is_none() {
+                return Err(err(code::NO_DOCUMENT, "open a level first"));
+            }
+            if app.session.bot_nav().is_none() {
+                app.playtest_static(true)
+                    .ok_or_else(|| err(code::NO_DOCUMENT, "open a level first"))?
+                    .map_err(|e| err(code::FAILED, e))?;
+            }
+            app.sim.kind = kind;
+            app.sim.scope = scope;
+            app.sim.speed = speed;
+            app.sim.seats = seats;
+            app.sim.chain = p.chain.unwrap_or(3);
+            app.sim.page = p.page.unwrap_or(0);
+            app.sim_run().map_err(|e| err(code::REFUSED, e))?;
+        }
+        "stop" if app.sim.phase.active() => app.sim_cancel(),
+        "save" if app.sim.can_save() => app.sim_save(),
+        "save" | "stop" => return Err(err(code::REFUSED, "no simulation in the required state")),
+        _ => return Err(invalid("action must be status, run, stop or save")),
+    }
+    let s = &app.sim;
+    let rows: Vec<_> = s.rows.iter().map(|row| json!({
+        "spot": row.spot, "stand": row.stand, "result": row.mark.label(), "stats": row.stats,
+    })).collect();
+    Ok(json!({
+        "state": format!("{:?}", s.phase).to_ascii_lowercase(), "status": s.status,
+        "done": s.done, "total": s.total, "busy": s.busy(), "can_save": s.can_save(),
+        "saved": s.saved, "rows": rows, "highlight": s.highlight,
+    }))
 }
 
 impl Playtest {
@@ -189,7 +287,7 @@ impl Playtest {
                 .collect();
             self.runner.note_static(&s.run, problems);
         }
-        self.publish(app, None);
+        self.publish_run(app, self.runner.run(Some(&s.run)).ok().flatten(), None);
         Ok(json!({
             "run": s.run,
             "build": s.build,
@@ -250,8 +348,13 @@ impl Playtest {
     /// the panel (`app::playtest_shown`), for `game_type` or the first
     /// played.
     fn publish(&self, app: &mut App, game_type: Option<&str>) {
+        self.publish_run(app, self.runner.run(None).ok().flatten(), game_type);
+    }
+
+    fn publish_run(&self, app: &mut App, run: Option<&Run>, game_type: Option<&str>) {
         app.playtest.sync(&self.runner);
-        match self.runner.run(None).ok().flatten() {
+        match run {
+            Some(r) if r.practice().is_some() => app.playtest.show(r, Some(run::SUPERBOUNCE)),
             Some(r) => app.playtest.show(r, game_type),
             None => app.playtest.clear(),
         }
@@ -259,8 +362,9 @@ impl Playtest {
 
     fn status(&mut self, app: &mut App, p: &P) -> Reply {
         self.pump();
-        self.publish(app, None);
-        Ok(match self.the_run(p)? {
+        let run = self.the_run(p)?;
+        self.publish_run(app, run, None);
+        Ok(match run {
             None => json!({
                 "run": null, "state": "none", "preset": null, "build": null, "compare_to": null, "done": 0, "total": 0,
                 "speedup": null, "stale": false, "coarse": false, "failed": [],
@@ -296,7 +400,7 @@ impl Playtest {
             ));
         }
         let reply = result_json(r, game_type, measure);
-        self.publish(app, game_type);
+        self.publish_run(app, Some(r), game_type);
         Ok(reply)
     }
 
@@ -371,14 +475,18 @@ pub fn status_json(r: &Run) -> Value {
 /// one in full.
 pub fn result_json(r: &Run, game_type: Option<&str>, measure: Option<&str>) -> Value {
     let played = r.played();
-    let shown = game_type.or_else(|| played.first().copied()).unwrap_or("");
+    let shown = game_type
+        .or_else(|| played.first().copied())
+        .or_else(|| r.practice().map(|_| run::SUPERBOUNCE))
+        .unwrap_or("");
     let m = r.measures(shown);
     let mut o = json!({
         "run": r.id,
         "state": r.state.name(),
         "stale": r.stale,
         "coarse": r.coarse(),
-        "partial": r.state == run::State::Running || r.done() < r.total(),
+        "partial": r.state == run::State::Running || r.done() < r.total()
+            || r.practice().is_some_and(|batch| batch.matches < r.total()),
         "build": r.build,
         "map": r.map,
         "match_file": r.dir.join("match.json").display().to_string(),
@@ -388,8 +496,10 @@ pub fn result_json(r: &Run, game_type: Option<&str>, measure: Option<&str>) -> V
         "traces": m.as_ref().map_or(0, |m| m.traces),
         "seconds": m.as_ref().map_or(0.0, |m| m.seconds),
     });
-    if shown == run::SUPERBOUNCE {
-        o["bounce"] = bounce_json(r);
+    if shown == run::SUPERBOUNCE
+        && let Some(batch) = r.practice()
+    {
+        o["bounce"] = bounce_json(r, batch);
     }
     let Some(x) = o.as_object_mut() else {
         return o;
@@ -407,7 +517,12 @@ pub fn result_json(r: &Run, game_type: Option<&str>, measure: Option<&str>) -> V
         (None, Some(n)) => {
             x.insert("measure".into(), json!(n));
             x.insert("ok".into(), json!(false));
-            x.insert("refused".into(), json!("no match has ended yet"));
+            let reason = if shown == run::SUPERBOUNCE && r.state != run::State::Running {
+                "no practice match returned a trace"
+            } else {
+                "no match has ended yet"
+            };
+            x.insert("refused".into(), json!(reason));
         }
         (None, None) => {
             x.insert("measures".into(), json!({}));
@@ -416,45 +531,60 @@ pub fn result_json(r: &Run, game_type: Option<&str>, measure: Option<&str>) -> V
     o
 }
 
-/// A superbounce run's bounce practice, summed over the matches that
-/// ended: the totals, and each site the bots tried with its tries and
-/// bounced tries (`proven`: a bot bounced there in some match).
-pub fn bounce_json(r: &Run) -> Value {
-    use std::collections::BTreeMap;
-    let mut matches = 0u64;
-    let (mut attempts, mut bounced, mut chain, mut best_chain) = (0u64, 0u64, 0u64, 0u32);
-    let mut best_launch = 0f64;
-    // A site by where it stands, in tenths of a unit.
-    let mut sites: BTreeMap<[i64; 3], ([f32; 3], u64, u64)> = BTreeMap::new();
-    for (_, b) in r.bounce() {
-        matches += 1;
-        attempts += b.totals.attempts;
-        bounced += b.totals.bounced_tries;
-        chain += b.totals.chain_bounces;
-        best_chain = best_chain.max(b.totals.best_chain);
-        best_launch = best_launch.max(b.totals.launch.map_or(0.0, |l| l.best));
-        for s in &b.sites {
-            let key = s.site.map(|v| (f64::from(v) * 10.0).round() as i64);
-            let e = sites.entry(key).or_insert((s.site, 0, 0));
-            e.1 += s.stats.attempts;
-            e.2 += s.stats.bounced_tries;
-        }
-    }
-    let proven = sites.values().filter(|s| s.2 > 0).count();
+/// Use the same denominators and failure categories at both levels. A Monster
+/// award can come from any site, so monster_tries is not its denominator.
+fn practice_counts(line: &run::PracticeStats) -> Value {
+    let s = &line.stats;
+    let h = &s.habits;
     json!({
-        "matches": matches,
-        "attempts": attempts,
-        "bounced_tries": bounced,
-        "bounce_rate": if attempts > 0 { bounced as f64 / attempts as f64 } else { 0.0 },
-        "chain_bounces": chain,
-        "best_chain": best_chain,
-        "best_launch": best_launch,
-        "sites_tried": sites.len(),
-        "sites_proven": proven,
-        "sites": sites.values().map(|(at, tries, ok)| json!({
-            "site": at, "attempts": tries, "bounced_tries": ok, "proven": *ok > 0,
-        })).collect::<Vec<_>>(),
+        "attempts": s.attempts,
+        "bounced_tries": s.bounced_tries,
+        "failed_tries": s.attempts.saturating_sub(s.bounced_tries),
+        "bounce_rate": line.bounce_rate(),
+        "seeds_tried": line.seeds_tried,
+        "seeds_bounced": line.seeds_bounced,
+        "practice_bounces": s.practice_bounces,
+        "why": s.why,
+        "chain_bounces": s.chain_bounces,
+        "chains": s.chains,
+        "best_chain": s.best_chain,
+        "chain_links_planned": h.chain_links_planned,
+        "chain_links_tried": h.chain_links_tried,
+        "chain_links_made": h.chain_links_made,
+        "chain_link_rate": line.link_rate(),
+        "monster_tries": h.monster_tries,
+        "monster_bounces": h.monster_bounces,
+        "bounced_deaths": s.bounced_deaths,
+        "launch": s.launch,
+        "best_launch": s.launch.map(|l| l.best),
     })
+}
+
+fn bounce_json(r: &Run, batch: &run::PracticeBatch) -> Value {
+    let mut out = practice_counts(&batch.totals);
+    out["matches"] = json!(batch.matches);
+    out["matches_expected"] = json!(r.total());
+    out["failed"] = Value::Array(
+        r.failed()
+            .iter()
+            .map(|(j, why)| json!({"seed": j.seed, "why": why}))
+            .collect(),
+    );
+    out["sites_tried"] = json!(batch.sites_tried());
+    out["sites_proven"] = json!(batch.sites_proven());
+    out["sites"] = Value::Array(
+        batch
+            .sites
+            .iter()
+            .map(|(at, line)| {
+                let mut site = practice_counts(line);
+                site["site"] = json!(at);
+                site["proven"] = json!(line.stats.bounced_tries > 0);
+                site
+            })
+            .collect(),
+    );
+    out
 }
 
 fn run_static(app: &mut App, p: &P) -> Reply {
@@ -529,4 +659,67 @@ pub fn report_json(r: &Report, nav: &str) -> Value {
             "needs": s.ready.needs.iter().map(|n| n.text.clone()).collect::<Vec<_>>(),
         })),
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use sim_bench::bounce::{BounceReport, SiteBounce, Stats};
+
+    #[test]
+    fn practice_result_distinguishes_missing_reports_empty_sites_and_unsuccessful_tries() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut fake = run::fake::Fake::new(dir.path().into());
+        let mut runner = Runner::new();
+        let spec = Spec {
+            seeds: Some(2),
+            game_types: vec![run::SUPERBOUNCE.into()],
+            ..Spec::default()
+        };
+        runner
+            .start(&mut fake, &spec, &spec.game_types, 0.0)
+            .unwrap();
+        let result = |r: &Runner| result_json(r.run(None).unwrap().unwrap(), None, None);
+        let empty = result(&runner);
+        assert_eq!(empty["bounce"]["matches"], 0);
+        assert_eq!(empty["bounce"]["bounce_rate"], Value::Null);
+        let jobs = fake.jobs();
+        fake.end(&jobs[0]); // A trace without a practice report.
+        fake.end(&jobs[1]);
+        let mut stats = Stats {
+            attempts: 3,
+            ..Stats::default()
+        };
+        stats.habits.monster_bounces = 1;
+        stats.habits.chain_links_planned = 2;
+        stats.why.insert("missed".into(), 2);
+        fake.w().ended.last_mut().unwrap().bounce = Some(BounceReport {
+            totals: stats.clone(),
+            sites: vec![
+                SiteBounce {
+                    site: [1.0; 3],
+                    stats,
+                },
+                SiteBounce::default(),
+            ],
+            ..BounceReport::default()
+        });
+        runner.pump(&mut fake, 1.0);
+        let report = result(&runner);
+        assert_eq!(report["partial"], true);
+        let b = &report["bounce"];
+        assert_eq!(b["matches_expected"], 2);
+        assert_eq!(b["matches"], 1);
+        assert_eq!(b["failed"][0]["seed"], 1);
+        assert_eq!(b["failed_tries"], 3);
+        assert_eq!(b["why"]["missed"], 2);
+        assert_eq!(b["bounce_rate"], 0.0);
+        assert_eq!(b["chain_link_rate"], Value::Null);
+        assert_eq!(b["sites_tried"], 1);
+        assert_eq!(b["sites"][0]["monster_bounces"], 1);
+        assert_eq!(b["sites"][0]["monster_tries"], 0);
+        assert_eq!(b["sites"][0]["proven"], false);
+        assert_eq!(b["sites"][1]["bounce_rate"], Value::Null);
+        assert_eq!(b["best_launch"], Value::Null);
+    }
 }

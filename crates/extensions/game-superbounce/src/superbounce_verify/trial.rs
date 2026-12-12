@@ -10,22 +10,24 @@
 //! request should stay set: forced); walked out along the way out. The
 //! word turning -3 from the letting go on is a prime.
 //!
-//! **Drop.** Teleported onto the slot point at rest, settled (the word
-//! written as asked), lifted `height` straight up (a teleport keeps the
-//! velocity, about zero, and the pair word), then let fall, the word
-//! rewritten each tick there is a pair. The contact tick is the first one
-//! whose vertical speed is back over -0.5 after falling faster than -1;
-//! the landing is classified as the HUD's are
-//! ([`superbounce_charge::classify`]) over it and the three ticks after.
+//! **Drop.** Place, settle, lift, then sample one uninterrupted flight
+//! through every requested landing. Only the initial descent may set the
+//! pair word. The medal chain judges launches, and the air stick alone
+//! steers each return (see `trial/drop.rs`).
+
+mod drop;
+#[cfg(test)]
+mod tests;
 
 use agent_proto::superbounce::{VerifyTick, VerifyTrial};
 use superbounce::{Spot, Vec3};
 
 use super::plan::{
-    AFTER_TICKS, CROUCH_FIRST_MAX, Config, IN_TICKS, Prime, RELEASE_TICKS, TELEPORT_TICKS, Trial,
-    TrialKind, degrees,
+    CROUCH_FIRST_MAX, Config, IN_TICKS, RELEASE_TICKS, TELEPORT_TICKS, Target, Trial, TrialKind,
+    degrees,
 };
-use crate::superbounce_charge::{self, BOUNCE_VZ, LANDED_VZ, LandingResult, TOUCHDOWN_VZ};
+use crate::superbounce_assist::Ground;
+use crate::superbounce_charge::{LandingResult, Pending};
 
 /// The pair word of a primed body, as the game stores it.
 pub const PRIMED: u32 = (-3i32) as u32;
@@ -71,11 +73,14 @@ pub struct Pad {
 /// What to do at a tick.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct Act {
+    pub carry: Option<[f32; 2]>,
     pub pad: Pad,
     /// Teleport to the point, facing the yaw (radians).
     pub teleport: Option<(Vec3, f32)>,
     /// Write the pair word (when there is a pair).
     pub word: Option<u32>,
+    /// Stop velocity inherited from the preceding trial at initial placement.
+    pub rest: bool,
     /// The trial is over.
     pub done: bool,
 }
@@ -96,16 +101,10 @@ enum Phase {
     /// contact.
     Lift(bool, u32),
     Fall(u32),
-    After(u32),
+    // Keep the window for the report even for unprimed control drops
+    // whose contacts never open a window in Chain.
+    After(Pending),
     Done,
-}
-
-/// The tick before, for a drop's contact.
-#[derive(Clone, Copy, Debug, PartialEq)]
-struct Prev {
-    pos: Vec3,
-    vz: f32,
-    word: Option<u32>,
 }
 
 /// One trial running.
@@ -115,12 +114,9 @@ pub struct Run {
     kind: TrialKind,
     trial: Trial,
     spot: Spot,
-    prime: Prime,
     settle: u32,
     hold: u32,
     out_ticks: u32,
-    fall: u32,
-    drift_stick: f32,
     phase: Phase,
     /// Ticks since the trial's first move (after its settle).
     t: u32,
@@ -134,11 +130,9 @@ pub struct Run {
     primed_at: Option<Vec3>,
     saw_word: bool,
     early: bool,
-    // Drop.
-    falling: bool,
-    prev: Option<Prev>,
-    contact: Option<(u32, Prev)>,
-    vz_out: Option<f32>,
+    drop: drop::DropRun,
+    pub(super) path: Vec<Vec3>,
+    carry: Option<[f32; 2]>,
     note: Option<String>,
 }
 
@@ -161,15 +155,14 @@ impl Run {
     pub fn new(index: usize, trial: Trial, spot: Spot, c: &Config) -> Run {
         Run {
             index,
+            path: Vec::new(),
+            carry: (c.carry != 0.0).then(|| trial.drift.map(|d| d * c.carry)),
             kind: c.kind,
             trial,
             spot,
-            prime: c.prime,
             settle: c.settle,
             hold: c.hold,
             out_ticks: c.out,
-            fall: c.fall,
-            drift_stick: c.drift_stick,
             phase: Phase::Place(false, 0),
             t: 0,
             crouched_first: None,
@@ -181,10 +174,7 @@ impl Run {
             primed_at: None,
             saw_word: false,
             early: false,
-            falling: false,
-            prev: None,
-            contact: None,
-            vz_out: None,
+            drop: drop::DropRun::new(c),
             note: None,
         }
     }
@@ -204,6 +194,7 @@ impl Run {
             Phase::Release(_) => "release",
             Phase::Out(_) => "out",
             Phase::Lift(..) => "lift",
+            Phase::Fall(_) if self.drop.launched() => "return",
             Phase::Fall(_) => "fall",
             Phase::After(_) => "after",
             Phase::Done => "done",
@@ -212,6 +203,9 @@ impl Run {
 
     /// Ends the trial with a note (the seat gone, a teleport refused).
     pub fn abort(&mut self, note: impl Into<String>) {
+        if self.kind == TrialKind::Drop {
+            self.drop.abort();
+        }
         self.note.get_or_insert_with(|| note.into());
         self.phase = Phase::Done;
     }
@@ -231,8 +225,26 @@ impl Run {
         matches!(self.phase, Phase::Place(true, _) | Phase::Lift(true, _))
     }
 
-    /// One tick.
+    /// One tick for a single fixed unit and strip with open ground.
     pub fn step(&mut self, r: &Read) -> Act {
+        self.step_on(r, 0, &[], &Ground::open())
+    }
+
+    /// Live seat. Keep the unit across both teleports and all returns.
+    pub(super) fn step_on(
+        &mut self,
+        r: &Read,
+        unit: u32,
+        targets: &[Target],
+        ground: &Ground<'_>,
+    ) -> Act {
+        if self.kind == TrialKind::Drop && !self.done() {
+            if r.pos.is_none() || r.vel.is_none() {
+                self.abort("the seat has no unit or velocity");
+            } else if !self.drop.bind(unit) {
+                self.abort("the seat changed unit");
+            }
+        }
         let mut act = Act::default();
         match self.phase {
             Phase::Done => {
@@ -247,6 +259,7 @@ impl Run {
                         _ => self.trial.start,
                     };
                     act.teleport = Some((to, self.trial.yaw));
+                    act.rest = self.kind == TrialKind::Drop && !lift;
                     self.phase = if lift {
                         Phase::Lift(true, 0)
                     } else {
@@ -273,7 +286,7 @@ impl Run {
         };
         match self.kind {
             TrialKind::Crouch => self.crouch_step(r, pos, &mut act),
-            TrialKind::Drop => self.drop_step(r, pos, &mut act),
+            TrialKind::Drop => self.drop_step(r, pos, unit, targets, ground, &mut act),
             TrialKind::Route => self.abort("a route is not a body trial"),
         }
         act.done = self.done();
@@ -389,72 +402,15 @@ impl Run {
         true
     }
 
-    fn word_for_fall(&self, word: Option<u32>) -> Option<u32> {
-        let want = match self.prime {
-            Prime::Set => PRIMED,
-            Prime::None => 0,
-            Prime::Keep => return None,
-        };
-        word.filter(|&w| w != want).map(|_| want)
-    }
-
-    fn drop_step(&mut self, r: &Read, pos: Vec3, act: &mut Act) {
-        let vz = r.vel.map_or(0.0, |v| v[2]);
-        match self.phase {
-            Phase::Settle(n) => {
-                act.word = self.word_for_fall(r.word);
-                self.phase = if n + 1 >= self.settle {
-                    Phase::Lift(false, 0)
-                } else {
-                    Phase::Settle(n + 1)
-                };
-            }
-            Phase::Fall(n) => {
-                self.t += 1;
-                let d = self.trial.drift;
-                act.pad.walk = [d[0] * self.drift_stick, d[1] * self.drift_stick];
-                act.word = self.word_for_fall(r.word);
-                if vz < TOUCHDOWN_VZ {
-                    self.falling = true;
-                }
-                if self.falling && vz > LANDED_VZ {
-                    let prev = self.prev.unwrap_or(Prev {
-                        pos,
-                        vz,
-                        word: r.word,
-                    });
-                    self.contact = Some((n, prev));
-                    self.vz_out = Some(vz);
-                    self.phase = Phase::After(0);
-                } else if n + 1 >= self.fall {
-                    self.phase = Phase::Done;
-                } else {
-                    self.phase = Phase::Fall(n + 1);
-                }
-                // What the game reads next tick: the word as written.
-                self.prev = Some(Prev {
-                    pos,
-                    vz,
-                    word: act.word.or(r.word),
-                });
-            }
-            Phase::After(n) => {
-                self.t += 1;
-                self.vz_out = Some(self.vz_out.map_or(vz, |v| v.max(vz)));
-                self.phase = if n + 1 >= AFTER_TICKS {
-                    Phase::Done
-                } else {
-                    Phase::After(n + 1)
-                };
-            }
-            _ => {}
-        }
-    }
-
     /// The tick as a trace row, after [`Run::step`] gave `act`.
     pub fn trace(&self, r: &Read, act: &Act) -> VerifyTick {
         VerifyTick {
-            t: self.t,
+            // The first released row is tick zero, as in contact_tick.
+            t: if self.kind == TrialKind::Drop {
+                self.t.saturating_sub(1)
+            } else {
+                self.t
+            },
             phase: self.phase().into(),
             pos: r.pos,
             vz: r.vel.map(|v| v[2]),
@@ -496,24 +452,7 @@ impl Run {
                     v.note = Some("no level pair to read".into());
                 }
             }
-            TrialKind::Drop => match self.contact {
-                Some((tick, prev)) => {
-                    let vz_out = self.vz_out.unwrap_or(prev.vz);
-                    let speed_in = -prev.vz;
-                    let result = superbounce_charge::classify(
-                        &self.spot, prev.word, prev.pos, speed_in, vz_out,
-                    );
-                    v.ok = result == LandingResult::Bounce && vz_out >= BOUNCE_VZ;
-                    v.contact_tick = Some(tick);
-                    v.speed_in = Some(speed_in);
-                    v.vz_out = Some(vz_out);
-                    v.landed_at = Some(prev.pos);
-                    v.word_before = prev.word.map(|w| w as i32);
-                    v.landing = Some(landing_name(result).into());
-                }
-                None if self.note.is_none() => v.landing = Some("no_touchdown".into()),
-                None => {}
-            },
+            TrialKind::Drop => self.drop.report(&mut v),
             TrialKind::Route => {}
         }
         v

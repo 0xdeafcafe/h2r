@@ -653,6 +653,29 @@ fn a_trial_tells_no_bounce_from_a_lost_prime() {
 }
 
 #[test]
+fn a_delayed_launch_needs_the_touchdown_prime() {
+    let speeds = [0.0, 0.0, 0.0, 3.5];
+    let (held, _) = fly(plan(1), speeds, PRIMED);
+    assert_eq!(held.result().outcome, Outcome::Bounced);
+
+    let (reset, _) = fly(plan(1), speeds, 0);
+    let r = reset.result();
+    assert_eq!(r.launch, 3.5);
+    assert_eq!(r.outcome, Outcome::PrimeLost);
+    assert_eq!(r.why.as_deref(), Some("reset (word 0)"));
+
+    // Even if a placement primes itself on contact, the trial ran with word 0.
+    let mut p = plan(0);
+    p.primed = false;
+    let (control, acts) = fly(p, [12.0, 11.9, 11.8, 11.7], PRIMED);
+    assert_eq!(acts[1].base.word, Some(0));
+    let r = control.result();
+    assert_eq!(r.launch, 12.0);
+    assert_eq!(r.outcome, Outcome::NoBounce);
+    assert_eq!(r.why, None);
+}
+
+#[test]
 fn a_trial_names_its_setup_failures() {
     let p = plan(1);
     // The teleport is refused.
@@ -1550,8 +1573,10 @@ fn the_report_counts_replays_anchors_and_the_forks_checks() {
         .push(extra(Kind::Replay, Some(5), Outcome::Bounced));
     b.trials
         .push(extra(Kind::Replay, Some(5), Outcome::NoBounce));
-    b.trials
-        .push(extra(Kind::Unprimed, Some(5), Outcome::Bounced));
+    b.trials.push(Trial {
+        launch: b.bounce_vz,
+        ..extra(Kind::Unprimed, Some(5), Outcome::NoBounce)
+    });
     b.trials.push(extra(Kind::Anchor, None, Outcome::NoBounce));
     b.fork = ForkStats {
         captures: 2,
@@ -1569,6 +1594,8 @@ fn the_report_counts_replays_anchors_and_the_forks_checks() {
     let s = &r.sites[0];
     assert_eq!((s.replays, s.replay_mismatches), (2, 1));
     assert_eq!((s.unprimed, s.unprimed_bounced), (1, 1));
+    // Only the matching replay contributes another bounce to the pooled count.
+    assert_eq!(r.outcomes["bounced"], s.bounced + 1);
     // The full drop bounced and its anchor didn't: they disagree.
     assert_eq!(s.variants[0].agrees, Some(false));
     assert_eq!(s.variants[1].agrees, None);

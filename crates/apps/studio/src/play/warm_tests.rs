@@ -79,6 +79,25 @@ fn stop_with_the_setting_off_ends_the_game() {
 }
 
 #[test]
+fn stop_does_not_keep_an_accelerated_game_for_normal_play() {
+    let (_t, game, mut app, mut play) = playing("warm-accelerated");
+    play.rest_tried = Some("example".into());
+    app.pairing.sim_speed = 4;
+    app.pairing.bots_seated = true;
+    play.request(Request::Stop);
+    play.update(&mut app);
+    assert_eq!(app.pairing.play_state, PlayState::Idle);
+    assert!(game.calls(SIM_MOUNT).is_empty());
+    // The invented game has no child process to reap.
+    play.child_gone(&mut app);
+    assert_eq!(app.pairing.sim_speed, 1);
+    assert!(!app.pairing.bots_seated);
+    app.pairing.live_world = true;
+    play.drive_rest(&mut app, Instant::now());
+    assert_eq!(app.pairing.requests, [Request::StartAtRest]);
+}
+
+#[test]
 fn the_next_play_unpauses_the_warm_game_at_the_camera() {
     let (_t, game, mut app, mut play) = warm_paused("warm-play");
     app.session.camera_mut().target = [3.0, 4.0, 5.0];

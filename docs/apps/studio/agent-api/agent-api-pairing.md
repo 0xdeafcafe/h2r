@@ -550,6 +550,16 @@ One game session per Studio instance, launched (the UI) or connected (agents onl
   neutral one) and an `assault_bomb_return` flag per team, and for both a
   starting location each team can use (its own or one with no team).
   Without a map it is `NO_DOCUMENT`.
+- **Live Superbounce.** `playtest.simulation` drives the same trials as
+  [the panel](../playtest.md#the-superbounce-simulation) in a window or
+  with `--serve`. For example, use
+  `{"action":"run","kind":"chains","scope":"all","seats":8,"chain":3,"speed":4}`.
+  The default run tests drops on unproven spots at 1x with up to 15 seats.
+  Other kinds are `monster` and `crouch`. Scope `selected` tests the World
+  selection. Speed is 1, 2 or 4, chain length 2–6 and page zero-based.
+  An empty request reads state, progress, results by spot and the recorded
+  highlight. `action: stop` cancels. `action: save` requests a write when
+  `can_save` is true. Read `saved` after `busy` clears for the file path.
 - **Playtest's runs.** (`studio::app::playtest`;
   [playtest.md](../playtest.md#what-a-run-is).) `playtest.run` plays the
   open map through a sim runner: it checks the map as `playtest.static`

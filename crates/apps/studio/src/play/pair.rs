@@ -315,6 +315,13 @@ pub enum Request {
     /// variant text given (a multiplayer game type), else the level's own
     /// start (a campaign mission from its start).
     Launch(Option<String>),
+    /// Seats and host pacing travel with this request, even if another
+    /// launch is already queued or this one is refused before it starts.
+    LaunchSimulation {
+        variant: Option<String>,
+        bots: boot::editor_bots::Request,
+        speed: u8,
+    },
     /// The film player (`play::film`, docs/apps/studio/films.md): start the
     /// session on a film, or drive the film it plays.
     Film(crate::app::films::FilmOp),
@@ -340,7 +347,8 @@ impl Request {
             Self::WalkHere(_) | Self::Mode { .. } if !link.paired || link.own.is_none() => {
                 Some("wait until the live view of the level is ready")
             }
-            Self::StartOwn | Self::StartWalkthrough | Self::StartOwnVariant(_) | Self::StartOwnForge | Self::Launch(_) if !link.can_play => {
+            Self::StartOwn | Self::StartWalkthrough | Self::StartOwnVariant(_) | Self::StartOwnForge
+            | Self::Launch(_) | Self::LaunchSimulation { .. } if !link.can_play => {
                 Some("open a scenario first, and wait for the game link and any playtest to finish")
             }
             Self::ForgePropose(_) | Self::ForgeProposeBatch(_) | Self::ForgeThings
@@ -412,9 +420,13 @@ pub struct Bridge {
     /// The next editor-mode launch boots held (`--editor-hold`): set by a
     /// test, taken by the launch.
     pub hold_next: bool,
-    /// The next own-game launch seats this many bots (a simulation's
-    /// seats), over the Game panel's picker; taken by the launch.
+    /// The simulation's seats, overriding the Game panel's picker when
+    /// the variant launch is queued.
     pub bots_next: Option<u8>,
+    /// Host pacing for that simulation alone. None means real time.
+    pub sim_speed_next: Option<u8>,
+    /// Host pacing of Studio's running game, or 1 with no game.
+    pub sim_speed: u8,
     /// Studio's own game was launched with bots seated, so it hosts the
     /// game `superbounce.verify {seats}` needs (a simulation's launch, or
     /// the Game panel's bots). False for a game at rest and one with none.
@@ -537,6 +549,8 @@ impl Default for Bridge {
             superbounce: false,
             hold_next: false,
             bots_next: None,
+            sim_speed_next: None,
+            sim_speed: 1,
             bots_seated: false,
             held: false,
             figure: None,

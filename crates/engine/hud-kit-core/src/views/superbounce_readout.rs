@@ -15,12 +15,14 @@
 //!   off the seam, or `Out of reach` when no push brings it in. No
 //!   percentage follows it: the approach guide's box carries the one
 //!   verdict.
-//! - `sbr.info`: in the flight after a bounce, the seams it can reach,
-//!   the best first, each a rank, an arrow for where it is against the
-//!   aim and its distance ([`Next`]); else in a primed fall the drop from
-//!   the apex and the landing's distance to the nearest edge of its
-//!   floor ([`Air`]); else why the last landing by a seam did not
-//!   bounce, for a few seconds ([`Miss`]).
+//! - `sbr.info`: just after a bounce, its launch speed ([`Launch`]); else
+//!   in the flight after it, the seams it can reach, the best first, each
+//!   a rank, an arrow for where it is against the aim and its distance
+//!   ([`Next`]); else in a primed fall the drop from the apex and the
+//!   landing's distance to the nearest edge of its floor ([`Air`]); else
+//!   why the last landing by a seam did not bounce, for a few seconds
+//!   ([`Miss`]); else the live chain's count. The count, from two, goes
+//!   with the launch and the ranked seams.
 //! - `sbr.kinds`, over the arming bar: the kinds of seam the targets are
 //!   on, how many the map has of them, and the flashlight's glyph twice,
 //!   the double tap that switches them ([`KindsRow`]); it flashes after a
@@ -196,12 +198,20 @@ pub struct Air {
     pub drop: f32,
     /// The landing's distance to the nearest edge of its floor polygon.
     pub edge: Option<f32>,
+    /// How far the drop is outside the drop window: over it positive,
+    /// under it negative, 0 inside it or where the window does not apply.
+    pub off: f32,
 }
 
 /// The air line: `Drop 10.5 m  Edge 0.06 m`, the edge left off when it
-/// is not known.
+/// is not known. With the drop outside the window, the change that puts it
+/// inside takes the edge's place: `Drop 12.6 m  1.6 m too high`.
 pub fn air_text(a: &Air) -> String {
     let drop = one(a.drop, SPEED_MAX);
+    if a.off.is_finite() && a.off != 0.0 {
+        let way = if a.off > 0.0 { "high" } else { "low" };
+        return format!("Drop {drop} m  {} m too {way}", change(a.off));
+    }
     match a.edge {
         Some(e) => {
             let e = if e.is_finite() {
@@ -227,8 +237,20 @@ pub fn air_value(a: &Air) -> Value {
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Miss {
     NotPrimed,
-    /// The origin was `by` from the seam's edge.
+    /// The origin was `by` from the seam's edge, on `side` of it where the
+    /// way of travel is known.
     Missed {
+        by: f32,
+        side: Option<Side>,
+    },
+    /// Primed and by the seam, in at `had`, from `by` over the drop window.
+    TooHigh {
+        had: f32,
+        by: f32,
+    },
+    /// As [`Miss::TooHigh`], from `by` under the window.
+    TooLow {
+        had: f32,
         by: f32,
     },
     /// The speed in was `had`; the seam needs `need`.
@@ -246,6 +268,41 @@ pub enum Miss {
         had: f32,
     },
 }
+
+/// Where a landing off a seam came down, against the way of travel: what
+/// the next try changes.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Side {
+    /// Before the seam.
+    Short,
+    /// Past it.
+    Long,
+    Left,
+    Right,
+}
+
+impl Side {
+    fn word(self) -> &'static str {
+        match self {
+            Side::Short => "short",
+            Side::Long => "long",
+            Side::Left => "left",
+            Side::Right => "right",
+        }
+    }
+}
+
+/// The bounce just landed.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Launch {
+    /// The speed up off the seam, metres a second.
+    pub speed: f32,
+    /// Whether it earned the Monster Bounce medal.
+    pub monster: bool,
+}
+
+/// The largest chain count shown.
+pub const CHAIN_MAX: u32 = 99;
 
 /// A seam the flight after a bounce can reach.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -351,6 +408,11 @@ pub struct View {
     /// first. With any, the line is theirs and not the miss's, the fall
     /// row is the best one's, and the target navpoints are on them.
     pub next: [Option<Next>; NEXT],
+    /// The bounce just landed, for a moment: the info row's, over every
+    /// other line.
+    pub launch: Option<Launch>,
+    /// The count of the player's chain while it is live.
+    pub chain: Option<u32>,
     /// The targets row ([`kinds_text`]); `None` hides it.
     pub kinds: Option<KindsRow>,
     /// Metres to the tagged seam.
@@ -363,6 +425,11 @@ pub struct View {
     /// The charge segments round the motion tracker
     /// ([`super::superbounce_segments`]).
     pub segments: Option<Segments>,
+}
+
+/// A drop's change in metres, unsigned and never written as `0.0`.
+fn change(v: f32) -> String {
+    one(v.abs().max(0.1), SPEED_MAX)
 }
 
 fn one(v: f32, max: f32) -> String {
@@ -413,15 +480,20 @@ pub fn steer_text(s: &Steer) -> String {
 /// The miss line.
 pub fn miss_text(m: &Miss) -> String {
     match m {
-        Miss::NotPrimed => "Not primed".into(),
-        Miss::Missed { by } => {
+        Miss::NotPrimed => "Not primed: crouch under a lip".into(),
+        Miss::Missed { by, side } => {
             let by = if by.is_finite() {
                 by.clamp(0.0, STEER_MAX)
             } else {
                 0.0
             };
-            format!("Missed seam by {by:.2} m")
+            match side {
+                Some(s) => format!("Landed {by:.2} m {}", s.word()),
+                None => format!("Missed seam by {by:.2} m"),
+            }
         }
+        Miss::TooHigh { by, .. } => format!("Too high: drop {} m less", change(*by)),
+        Miss::TooLow { by, .. } => format!("Too low: drop {} m more", change(*by)),
         Miss::TooSlow { had, need } => {
             format!(
                 "Too slow: {} of {} m/s",
@@ -454,6 +526,37 @@ pub fn next_text(next: &[Option<Next>; NEXT]) -> Option<String> {
     (!parts.is_empty()).then(|| parts.join("  "))
 }
 
+/// The launch line: `Launch 38.2 m/s`, a Monster's `Monster! 52.1 m/s`.
+pub fn launch_text(l: &Launch) -> String {
+    let word = if l.monster { "Monster!" } else { "Launch" };
+    format!("{word} {} m/s", one(l.speed, SPEED_MAX))
+}
+
+/// The info row's text for `v`, by what matters most now; `None` hides it.
+/// A live chain of two or more is marked on the launch line and ahead of
+/// the ranked seams (`x3`), and alone when there is nothing else to say
+/// (`Chain x3`).
+pub fn info_text(v: &View) -> Option<String> {
+    let count = v.chain.filter(|c| *c >= 2).map(|c| c.min(CHAIN_MAX));
+    if let Some(l) = &v.launch {
+        let line = launch_text(l);
+        return Some(match count {
+            Some(c) => format!("{line}  x{c}"),
+            None => line,
+        });
+    }
+    if let Some(next) = next_text(&v.next) {
+        return Some(match count {
+            Some(c) => format!("x{c}  {next}"),
+            None => next,
+        });
+    }
+    v.air
+        .map(|a| air_text(&a))
+        .or_else(|| v.info.as_ref().map(miss_text))
+        .or_else(|| count.map(|c| format!("Chain x{c}")))
+}
+
 /// The elements, in draw order: the bar, the charge segments, the rows'
 /// texts, the navpoints, then the approach guide's world marks.
 pub fn hud() -> Hud {
@@ -475,14 +578,7 @@ pub fn values(v: &View) -> Values {
     );
     out.set(SPEED, text(v.speed.as_ref().and_then(speed_text)));
     out.set(STEER, text(v.fall.map(|f| steer_text(&f.steer))));
-    // The ranked seams after a bounce, else the fall's drop and edge,
-    // else the last miss.
-    let info = match (next_text(&v.next), v.air) {
-        (Some(t), _) => Value::text(t),
-        (None, Some(a)) => air_value(&a),
-        (None, None) => text(v.info.as_ref().map(miss_text)),
-    };
-    out.set(INFO, info);
+    out.set(INFO, text(info_text(v)));
     out.set(
         KINDS,
         v.kinds.as_ref().map_or_else(Value::hidden, kinds_value),
@@ -548,7 +644,15 @@ pub fn views() -> Vec<(&'static str, View)> {
             ),
         ),
         ("miss-not-primed", miss(Miss::NotPrimed)),
-        ("miss-missed", miss(Miss::Missed { by: 0.31 })),
+        (
+            "miss-missed",
+            miss(Miss::Missed {
+                by: 0.31,
+                side: Some(Side::Short),
+            }),
+        ),
+        ("miss-too-high", miss(Miss::TooHigh { had: 17.2, by: 1.6 })),
+        ("miss-too-low", miss(Miss::TooLow { had: 9.4, by: 0.4 })),
         (
             "miss-too-slow",
             miss(Miss::TooSlow {
@@ -615,6 +719,22 @@ pub fn views() -> Vec<(&'static str, View)> {
             },
         ),
         (
+            "monster-bounce",
+            View {
+                speed: Some(Speed {
+                    heading: 0.0,
+                    across: 3.4,
+                    down: None,
+                }),
+                launch: Some(Launch {
+                    speed: 52.1,
+                    monster: true,
+                }),
+                chain: Some(3),
+                ..View::default()
+            },
+        ),
+        (
             "targets-switched",
             View {
                 speed: Some(running),
@@ -672,6 +792,7 @@ pub fn views() -> Vec<(&'static str, View)> {
             air: Some(Air {
                 drop: 12.6,
                 edge: Some(0.15),
+                off: 1.6,
             }),
             ..fall(0.0, Steer::OnSeam)
         },
@@ -679,6 +800,7 @@ pub fn views() -> Vec<(&'static str, View)> {
             air: Some(Air {
                 drop: 10.5,
                 edge: Some(0.06),
+                off: 0.0,
             }),
             ..fall(1.0, Steer::OnSeam)
         },
@@ -888,14 +1010,23 @@ mod tests {
         let air = Air {
             drop: 10.52,
             edge: Some(0.061),
+            off: 0.0,
         };
         assert_eq!(air_text(&air), "Drop 10.5 m  Edge 0.06 m");
         assert_eq!(air_text(&Air { edge: None, ..air }), "Drop 10.5 m");
         let widest = Air {
             drop: 88.8,
             edge: Some(88.88),
+            off: 0.0,
         };
         assert!(air_text(&widest).chars().count() <= INFO_LONGEST.chars().count());
+        // Outside the window the change takes the edge's place.
+        let high = Air { off: 1.62, ..air };
+        assert_eq!(air_text(&high), "Drop 10.5 m  1.6 m too high");
+        let low = Air { off: -0.01, ..air };
+        assert_eq!(air_text(&low), "Drop 10.5 m  0.1 m too low");
+        let far = Air { off: 1e9, ..widest };
+        assert!(air_text(&far).chars().count() <= INFO_LONGEST.chars().count());
         let v = values(&View {
             air: Some(air),
             info: Some(Miss::NotPrimed),
@@ -926,6 +1057,57 @@ mod tests {
         assert_eq!(state("guide-too-high").get(FALL).unwrap().fill, 0.0);
     }
 
+    /// The launch over the ranked seams, over the fall's drop, over the
+    /// last miss, over the chain's count alone; a chain of one is not
+    /// counted.
+    #[test]
+    fn the_info_row_says_what_matters_most() {
+        let next = Some(Next {
+            heading: 0.0,
+            metres: 999.0,
+        });
+        let all = View {
+            launch: Some(Launch {
+                speed: 38.24,
+                monster: false,
+            }),
+            next: [next, next],
+            info: Some(Miss::NotPrimed),
+            chain: Some(2),
+            ..View::default()
+        };
+        assert_eq!(info_text(&all).unwrap(), "Launch 38.2 m/s  x2");
+        let ranked = View {
+            launch: None,
+            ..all
+        };
+        assert_eq!(
+            info_text(&ranked).unwrap(),
+            "x2  1 \u{e2b0} 999 m  2 \u{e2b0} 999 m"
+        );
+        let alone = View {
+            chain: Some(4),
+            ..View::default()
+        };
+        assert_eq!(info_text(&alone).unwrap(), "Chain x4");
+        let first = View {
+            chain: Some(1),
+            ..View::default()
+        };
+        assert_eq!(info_text(&first), None);
+        assert_eq!(
+            shown("monster-bounce", INFO).unwrap(),
+            "Monster! 52.1 m/s  x3"
+        );
+        for v in [all, ranked] {
+            let v = View {
+                chain: Some(u32::MAX),
+                ..v
+            };
+            assert!(info_text(&v).unwrap().chars().count() <= INFO_LONGEST.chars().count());
+        }
+    }
+
     #[test]
     fn the_fall_row_is_the_bar_and_the_way_to_steer() {
         let v = state("falling-off-seam");
@@ -950,8 +1132,19 @@ mod tests {
 
     #[test]
     fn a_miss_says_why_with_its_numbers() {
-        assert_eq!(shown("miss-not-primed", INFO).unwrap(), "Not primed");
-        assert_eq!(shown("miss-missed", INFO).unwrap(), "Missed seam by 0.31 m");
+        assert_eq!(
+            shown("miss-not-primed", INFO).unwrap(),
+            "Not primed: crouch under a lip"
+        );
+        assert_eq!(shown("miss-missed", INFO).unwrap(), "Landed 0.31 m short");
+        assert_eq!(
+            shown("miss-too-high", INFO).unwrap(),
+            "Too high: drop 1.6 m less"
+        );
+        assert_eq!(
+            shown("miss-too-low", INFO).unwrap(),
+            "Too low: drop 0.4 m more"
+        );
         assert_eq!(
             shown("miss-too-slow", INFO).unwrap(),
             "Too slow: 12.4 of 16.5 m/s"
@@ -1059,7 +1252,10 @@ mod tests {
             ..View::default()
         };
         let out = values(&v);
-        assert_eq!(out.get(INFO).unwrap().text, "Not primed");
+        assert_eq!(
+            out.get(INFO).unwrap().text,
+            "Not primed: crouch under a lip"
+        );
         assert_eq!(
             out.get(KINDS).unwrap().text,
             "Targets: Common (2)  \u{e105}\u{e105}"
@@ -1318,7 +1514,16 @@ mod tests {
         assert_eq!(shown("falling-wants-drift", STEER).unwrap(), drift);
         for m in [
             Miss::NotPrimed,
-            Miss::Missed { by: 1e9 },
+            Miss::Missed {
+                by: 1e9,
+                side: None,
+            },
+            Miss::Missed {
+                by: 1e9,
+                side: Some(Side::Right),
+            },
+            Miss::TooHigh { had: 1e9, by: 1e9 },
+            Miss::TooLow { had: 1e9, by: 1e9 },
             Miss::TooSlow {
                 had: 1e9,
                 need: 1e9,

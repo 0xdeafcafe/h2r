@@ -531,6 +531,9 @@ fn launch(app: &mut App, p: &P) -> Reply {
 /// panel's Play buttons call it too.
 pub(crate) fn launch_variant(app: &mut App, variant: Option<&str>) -> Reply {
     use crate::play::mode::Mode;
+    // Consume both before any refusal. Only a simulation supplies seats.
+    let seats = app.pairing.bots_next.take();
+    let speed = app.pairing.sim_speed_next.take().unwrap_or(1);
     let document = app.session.map_name().map(str::to_owned)
         .ok_or_else(|| err(code::REFUSED, "open a scenario first"))?;
     if level_kind(app) == Some(map::CacheType::Campaign) {
@@ -548,7 +551,17 @@ pub(crate) fn launch_variant(app: &mut App, variant: Option<&str>) -> Reply {
         None => app.pairing.modes.launch_mode(&document),
     };
     let text = mode.variant_text().map_err(|why| err(code::REFUSED, why))?;
-    enqueue(app, Request::Launch(text))?;
+    let request = if let Some(count) = seats {
+        let bots = boot::editor_bots::Request::new(count, Default::default())
+            .map_err(|why| err(code::INVALID_PARAMS, why))?;
+        if !matches!(speed, 1 | 2 | 4) {
+            return Err(err(code::INVALID_PARAMS, "simulation speed must be 1, 2 or 4"));
+        }
+        Request::LaunchSimulation { variant: text, bots, speed }
+    } else {
+        Request::Launch(text)
+    };
+    enqueue(app, request)?;
     app.pairing.modes.set(&document, mode.clone());
     Ok(json!({"mode": "launch", "variant": mode.id(), "requested": true}))
 }

@@ -394,6 +394,9 @@ pub struct Launch {
     /// each a phantom peer of the loopback System Link lobby it then hosts
     /// (docs/apps/studio/game-view.md, "Bots"). Only with `editor`.
     pub bots: Option<boot::editor_bots::Request>,
+    /// Simulation host pacing (`h2 play --speed`). At 1 the default
+    /// pacing applies. The game always steps at its usual tick length.
+    pub sim_speed: u8,
     /// `--forge`: the editor-mode level boots as a Forge session
     /// (docs/apps/studio/game-view.md, "Forge in the own game").
     pub forge: bool,
@@ -483,6 +486,9 @@ impl Launch {
                 "--bot-difficulty".to_owned(),
                 bots.difficulty.name().to_owned(),
             ]);
+            if self.sim_speed != 1 {
+                args.extend(["--speed".to_owned(), self.sim_speed.to_string()]);
+            }
         }
         if self.forge {
             args.push("--forge".to_owned());
@@ -897,6 +903,7 @@ mod tests {
             editor: false,
             variant_file: None,
             bots: None,
+            sim_speed: 1,
             forge: false,
             map_variant_file: None,
             size: None,
@@ -946,6 +953,7 @@ mod tests {
             editor: true,
             variant_file: None,
             bots: None,
+            sim_speed: 1,
             forge: false,
             map_variant_file: None,
             size: None,
@@ -1020,6 +1028,7 @@ mod tests {
             editor: true,
             variant_file: None,
             bots: None,
+            sim_speed: 1,
             forge: false,
             map_variant_file: None,
             size: Some([1280, 720]),
@@ -1048,6 +1057,7 @@ mod tests {
             editor: true,
             variant_file: None,
             bots: None,
+            sim_speed: 1,
             forge: false,
             map_variant_file: None,
             size: Some([1280, 720]),
@@ -1085,6 +1095,7 @@ mod tests {
             editor: true,
             variant_file: None,
             bots: Some(Request { count: 5, difficulty: Difficulty::Heroic }),
+            sim_speed: 1,
             forge: false,
             map_variant_file: None,
             size: None,
@@ -1104,11 +1115,19 @@ mod tests {
             "heroic".into(),
         ]), "{args:?}");
         assert!(l.shell_line().ends_with(" --editor --no-audio --bots 5 --bot-difficulty heroic"));
+        assert!(!args.iter().any(|a| a == "--speed"));
+        for sim_speed in [2, 4] {
+            let sim = Launch { sim_speed, ..l.clone() };
+            let mut expected = args.clone();
+            expected.extend(["--speed".to_owned(), sim_speed.to_string()]);
+            assert_eq!(sim.command().1, expected);
+            assert!(sim.shell_line().ends_with(&format!(" --speed {sim_speed}")));
+        }
         // `h2 play` takes the bots for an editor game only.
-        let plain = Launch { editor: false, ..l.clone() };
-        assert!(!plain.command().1.iter().any(|a| a == "--bots"));
-        let none = Launch { bots: None, ..l };
-        assert!(!none.command().1.iter().any(|a| a.starts_with("--bot")));
+        let plain = Launch { editor: false, sim_speed: 4, ..l.clone() };
+        assert!(!plain.command().1.iter().any(|a| a == "--bots" || a == "--speed"));
+        let none = Launch { bots: None, sim_speed: 4, ..l };
+        assert!(!none.command().1.iter().any(|a| a.starts_with("--bot") || a == "--speed"));
     }
 
     #[test]
@@ -1123,6 +1142,7 @@ mod tests {
             editor: true,
             variant_file: None,
             bots: None,
+            sim_speed: 1,
             forge: false,
             map_variant_file: None,
             size: Some([1280, 720]),
@@ -1153,6 +1173,7 @@ mod tests {
             editor: true,
             variant_file: None,
             bots: None,
+            sim_speed: 1,
             forge: true,
             map_variant_file: None,
             size: None,
@@ -1221,6 +1242,7 @@ mod tests {
             editor: true,
             variant_file: None,
             bots: None,
+            sim_speed: 1,
             forge: false,
             map_variant_file: None,
             size: Some([1280, 720]),

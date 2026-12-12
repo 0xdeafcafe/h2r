@@ -93,11 +93,19 @@ match file has `[rules] script = "superbounce"`, `team_play`, a tick limit
 (the minutes, 10 when a soak names none) and every bot at its best skill, so
 the bots practise the map's spots instead of fighting. It is played alone,
 on the map's spots the bots know (`playtest.static`'s `superbounce.known`),
-never by a preset's default, and a soak does not swap its sides. Its
-`playtest.result` carries the usual measures from the trace and a `bounce`
-block summed over the matches: tries, bounced tries and rate, chain bounces,
-the best chain and launch, and each site tried with its tries and whether a
-bot bounced there (`proven`).
+never by a preset's default, and a soak does not swap its sides.
+
+The Playtest panel and `playtest.result`'s `bounce` block pool
+[practice reports](../../live/sim-bench/sim-bounce.md#bounce-practice)
+by batch and stand point. Failed matches appear separately.
+
+| Measure | How to read it |
+| --- | --- |
+| `bounce_rate` | Completed tries with a medal bounce divided by all completed tries. One such try proves the site. A site with no completed tries stays out of `sites_tried` |
+| `seeds_bounced` / `seeds_tried` | Seeds with a bounced try out of those with completed attempts. Fewer than eight tried seeds make the run coarse |
+| `failed_tries`, `why` | Tries without a medal bounce and the bots' own route failure counts. The two can disagree |
+| Chains and launches | Awards, chains by length, longest chain, launch heights and follow-up links planned, tried and made. `chain_link_rate` divides links made by links tried. Both rates are `null` without a denominator |
+| Monsters | Awards and attempts aimed at Monster sites are separate counts |
 
 ### What is measured
 
@@ -258,36 +266,50 @@ The plain words live beside the agent API's: `Problem::plain`,
 
 ### The superbounce simulation
 
-**Code**, `app::simulation` (the state and the calls), `ui::simulation`
-(the section). Under the findings, **Superbounce simulation** tries the
-level's superbounce spots in the game, a Spartan to each spot, and shows
-the engine's verdict as it comes:
+In **Playtests and Simulations**, choose **Superbounce simulation** to
+watch the open level in the World. Pick **Selected spot** for one seam,
+**Unproven spots** for discovery or **All known spots** to retest.
+`app::simulation` plans the run and `ui::simulation` draws it.
 
-```
- Kind  Bounce strips | Crouch spots
- Try   Unproven spots | All known spots | Selected spot
- Spartans [15]
- 24 spots to try   [Run]
- 7 of 24 spots tried
- Spot                 Tries   Result   Best
- (12.0, 4.1, -1.2)    15 of 15 proven  launch 6.3 from 2.5
- (-3.0, 8.0, 0.4)      6 of 15 trying
- (7.5, 2.2, 1.0)       0 of 15 waiting                       [Save]
-```
+| Kind | Trials per spot | What to look for |
+|---|---:|---|
+| Drops | 15 | Five offsets at heights 3.40, 3.45 and 3.50 |
+| Chains | 15 | The same start, then steer the same Spartan for 2–6 launches |
+| Monster | 75 | Highest predicted launch first, five heights and five offsets at three points along the edge |
+| Crouch | 6 | Three approach angles at two distances, testing the prime |
 
-| Part | What it does |
-|---|---|
-| Choices | **Kind** (hover: what to try) is the kind (`drop` onto a strip, or `crouch`), **Try** is the scope (spots not proven, every known spot, the spot selected in the World) and the Spartans (1 to 15: a game seats 15 bots). A run holds at most 26 strips or 66 crouch spots (the game's 400 trials a batch); the rest wait for another run, best score first |
-| Run | does what it needs by itself and shows each step as a plain line: "Starting the game with the Spartans seated...", "Scanning the map for spots...", "Dropping 15 Spartans..." (crouch: "Sending"), then "3 of 7 spots tried". A game that answers `no spot scan of this map` is not a failure: Studio sends `superbounce.set {on: true}` once (the mode Walk here with Superbounce turns on, `app::simulation::mode_params`) and retries the start until the scan is ready or the wait ends. Unless the paired game was launched with bots seated (`Pairing::bots_seated`), it launches the level in Superbounce with that many bots seated (`Pairing::bots_next`, a System Link lobby on this Mac) in the World's one view, replacing the game at rest, and starts when the game says its scan is ready; a game at rest cannot seat bots, which need a hosted game. A game launched with bots is asked at once and waits 15 s. It calls `superbounce.verify {kind, near, seats, save: false}`: the spots by where they stand (`near`), so Studio never depends on the game's scan order |
-| Watching | the game keeps running: the Spartans are teleported over each strip and fall into the cracks, in the Game panel's picture or its free camera. Studio polls `superbounce.verify_status {brief}` four times a second on its own thread |
-| World | each spot's post takes a state as its trials report, on the **Bot superbounce spots** layer: training (amber) while a Spartan is on it or it has tries, proven (green) when one launched, failed (dark red) when all its trials ran and none did; a waiting spot keeps its colour (`Session::set_spot_states`) |
-| Table | spot, tries (done of planned), result and best (a drop's launch speed and the height it fell from; a crouch's distance out); a click frames the spot in the World and selects it |
-| Failures | a real failure says what failed and what to press ("... Press Run to try again.", `plain_failure`). It is a message area (`ui::message::line`: one line inside the card, an ellipsis, the whole text as the tooltip, a click copies it); the steps wrap inside the card, at most `ui::message::MAX_WIDTH` wide |
-| Stop | `superbounce.verify_cancel`: the Spartans are let go and nothing is written |
-| Save | after a finished run: `superbounce.verify_save` writes the proven and failed spots to the map's verified file, which the scan, the HUD and the bots read |
+Drop trials carry 0.38 units/s across the strip going into first contact.
+The game sets the initial prime. Each subsequent launch requires a
+continuous flight.
 
-The speed is the game's: it runs at 1x, and the game has no tick-rate
-control a run could ask for, so there is no 4x or fastest setting.
+A Monster award requires an actual launch above
+16 units/s. The run counts starts, linked launches and Monster awards
+separately. A proven start can still miss the requested chain.
+
+**Run** launches Superbounce with up to 15 seated bots. A compatible
+game with bots at the selected speed can be reused. Each starting spot
+belongs to one seat.
+
+Choose **1x**, **2x** or **4x** before Run. The
+game's `--speed` changes pacing and keeps 30 physics ticks per game
+second. Throughput depends on the machine. Stop the accelerated game
+to return to ordinary Play.
+
+A page holds up to 32,768 trials. Studio asks for one scan match per
+stand and shows unmatched spots. It polls `superbounce.verify_status`
+every 400 ms.
+
+The **Bot superbounce spots** layer marks training, proven
+and failed spots. Select a result to frame it. Setup errors do not count
+as failed landings.
+
+The altitude graph replays measured samples from the longest chain,
+breaking ties by peak launch. Scrub, pause or replay at 1x, 2x or 4x.
+Graph speed is independent of game speed.
+
+Stop cancels the trials.
+Only **Save** writes a finished run's verdicts to the verified file.
+A failed retest leaves a proven spot intact.
 
 ### How an edit gets in
 

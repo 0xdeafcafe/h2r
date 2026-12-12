@@ -570,6 +570,7 @@ impl Play {
             editor: true,
             variant_file: None,
             bots: None,
+            sim_speed: 1,
             forge: false,
             map_variant_file: None,
             size: None,

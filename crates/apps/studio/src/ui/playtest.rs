@@ -57,8 +57,157 @@ fn bar(n: u32, max: u32) -> String {
     "#".repeat(w)
 }
 
+/// Count completed tries with an award. The route's judgement and the medal
+/// chain can disagree, and a single try can earn several awards.
+fn practice_rows(
+    run: &crate::app::playtest::Run,
+    batch: &crate::app::playtest::PracticeBatch,
+    o: &mut Vec<Row>,
+) {
+    let p = &batch.totals;
+    let s = &p.stats;
+    let h = &s.habits;
+    o.push(row(
+        Tone::Plain,
+        format!(
+            "Headless practice · reports {}/{} · sites proven {}/{} tried",
+            batch.matches,
+            run.total(),
+            batch.sites_proven(),
+            batch.sites_tried()
+        ),
+    ));
+    for (job, reason) in run.failed() {
+        o.push(row(
+            Tone::Warn,
+            format!("Seed {} failed · {reason}", job.seed),
+        ));
+    }
+    if batch.matches == 0 {
+        return;
+    }
+    if let Some(rate) = p.bounce_rate() {
+        o.push(row(
+            Tone::Plain,
+            format!(
+                "{} of {} attempts bounced ({:.1}%) · {} without an award · seeds with a bounce {}/{}",
+                s.bounced_tries, s.attempts, rate * 100.0, s.attempts.saturating_sub(s.bounced_tries),
+                p.seeds_bounced, p.seeds_tried,
+            ),
+        ));
+    } else {
+        o.push(row(
+            Tone::Warn,
+            "No completed attempts. Bounce rate unavailable.",
+        ));
+    }
+    let mut lengths: Vec<_> = s.chains.iter().collect();
+    lengths.sort_by_key(|(length, _)| length.parse::<u32>().unwrap_or_default());
+    let distribution = lengths
+        .iter()
+        .map(|(len, n)| format!("{len}× ({n})"))
+        .collect::<Vec<_>>()
+        .join(", ");
+    o.push(row(
+        Tone::Plain,
+        format!(
+            "Bounce awards {} · longest chain {} · Bounced deaths {}",
+            s.chain_bounces, s.best_chain, s.bounced_deaths
+        ),
+    ));
+    if !distribution.is_empty() {
+        o.push(row(
+            Tone::Dim,
+            format!("Chain length (count) · {distribution}"),
+        ));
+    }
+    let links = p.link_rate().map_or_else(
+        || "none tried".to_owned(),
+        |rate| {
+            format!(
+                "{} of {} made ({:.1}%)",
+                h.chain_links_made,
+                h.chain_links_tried,
+                rate * 100.0
+            )
+        },
+    );
+    o.push(row(
+        Tone::Plain,
+        format!(
+            "Follow-up links · {} planned · {links}",
+            h.chain_links_planned
+        ),
+    ));
+    o.push(row(
+        Tone::Plain,
+        format!(
+            "Monster awards {} · attempts aimed at Monster sites {}",
+            h.monster_bounces, h.monster_tries
+        ),
+    ));
+    if let Some(l) = s.launch {
+        o.push(row(
+            Tone::Plain,
+            format!(
+                "Launches {} · best {:.2} units · mean {:.2} units",
+                l.n, l.best, l.mean
+            ),
+        ));
+    }
+    o.push(row(
+        Tone::Dim,
+        format!(
+            "Tries where bots reported a launch · {}",
+            s.practice_bounces
+        ),
+    ));
+    let mut failures: Vec<_> = s.why.iter().collect();
+    failures.sort_by_key(|(_, n)| std::cmp::Reverse(**n));
+    for (reason, n) in failures {
+        o.push(row(
+            Tone::Warn,
+            format!("Route failure · {} ({n})", reason.replace('_', " ")),
+        ));
+    }
+    for ([x, y, z], site) in &batch.sites {
+        let stats = &site.stats;
+        let tally = site.bounce_rate().map_or_else(
+            || "no completed attempts".to_owned(),
+            |rate| {
+                format!(
+                    "{}/{} bounced ({:.1}%) · seeds with a bounce {}/{}",
+                    stats.bounced_tries,
+                    stats.attempts,
+                    rate * 100.0,
+                    site.seeds_bounced,
+                    site.seeds_tried
+                )
+            },
+        );
+        let why = stats
+            .why
+            .iter()
+            .max_by_key(|(_, n)| **n)
+            .map(|(reason, n)| format!(" · {} ({n})", reason.replace('_', " ")))
+            .unwrap_or_default();
+        o.push(row(
+            if stats.attempts > 0 && stats.bounced_tries == 0 {
+                Tone::Warn
+            } else {
+                Tone::Plain
+            },
+            format!(
+                "({x:.2}, {y:.2}, {z:.2}) · {tally} · best chain {} · Monster awards {}{why}",
+                stats.best_chain, stats.habits.monster_bounces
+            ),
+        ));
+    }
+}
+
 /// The panel's lines for the result on show.
 pub fn rows(shown: &Shown) -> Vec<Row> {
+    let practice = shown.game_type == crate::app::playtest::SUPERBOUNCE;
     let mut o = vec![row(
         Tone::Plain,
         format!(
@@ -83,10 +232,19 @@ pub fn rows(shown: &Shown) -> Vec<Row> {
     if shown.coarse {
         o.push(row(
             Tone::Warn,
-            "Coarse: under eight seeds, so the spread is not worth trusting.",
+            if practice {
+                "Fewer than eight seeds have completed attempts. Treat the rate as preliminary."
+            } else {
+                "Coarse: under eight seeds, so the spread is not worth trusting."
+            },
         ));
     }
-    if shown.partial {
+    if practice && let Some(run) = shown.current_run()
+        && let Some(batch) = run.practice()
+    {
+        practice_rows(run, batch, &mut o);
+    }
+    if shown.partial && !practice {
         o.push(row(
             Tone::Dim,
             "Matches are still playing; the layers fill as they end.",
@@ -123,7 +281,9 @@ pub fn rows(shown: &Shown) -> Vec<Row> {
         o.push(row(Tone::Warn, format!("No difference to show: {why}")));
     }
     let Some(m) = &shown.measures else {
-        o.push(row(Tone::Dim, "No match has ended yet."));
+        if !practice {
+            o.push(row(Tone::Dim, "No match has ended yet."));
+        }
         return o;
     };
     o.push(row(
@@ -648,6 +808,8 @@ pub(super) fn draw(ui: &Ui, app: &mut App, st: &mut PlaytestUi, actions: &mut Ve
         return;
     }
     theme::panel_body(ui, "##playtest-rows", || {
+        let _wrap = (app.playtest.game_type == crate::app::playtest::SUPERBOUNCE)
+            .then(|| ui.push_text_wrap_pos(0.0));
         for r in rows(&app.playtest) {
             match r.tone {
                 Tone::Plain => ui.text(&r.text),

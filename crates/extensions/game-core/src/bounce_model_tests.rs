@@ -239,6 +239,18 @@ fn a_bounce_names_its_strip_by_a_stable_id() {
 }
 
 #[test]
+fn a_fast_fall_names_its_strip_from_over_the_radius() {
+    // The tick before touchdown at 18 units/s is up to 0.6 over the floor.
+    let high = [10.0, 0.0, -2.3];
+    let p = landing::Pending::new(Some(MINUS_3), high, -18.0, 0, 12.0);
+    assert_eq!(judge(&spots(), &p).and_then(|j| j.spot), Some(0));
+    assert_eq!(landing::strips_near_falling(&spots(), high, -18.0), 1);
+    // A slow fall from there comes down on something else, higher up.
+    let p = landing::Pending::new(Some(MINUS_3), high, -3.0, 0, 12.0);
+    assert_eq!(judge(&spots(), &p).and_then(|j| j.spot), None);
+}
+
+#[test]
 fn a_landing_off_the_strip_ends_the_chain() {
     let mut c = Chain::default();
     let mut ticks = bounces(2);

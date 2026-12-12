@@ -156,7 +156,7 @@ machine, so everyone sees everyone's tricks.
 | `mount` | getting on, over `MOUNT_TICKS` (6) | `ride`; a touchdown or a set-down as below |
 | `ride` | in the air, knees tucked | `compress` on a touchdown (`superbounce_charge::touchdown`); `dismount` when set down with no fall |
 | `compress` | the piston in, the verdict not in yet | `spring` on the chain's bounce; after `VERDICT_TICKS` (4) with none, `dismount` on the ground or `ride` still in the air |
-| `spring` | the piston out over `SPRING_TICKS` (3), the flare fading | `ride` |
+| `spring` | the piston out over `SPRING_TICKS` (3), the flare fading, the rider stretching out of it | `ride` |
 | `dismount` | getting off, over `DISMOUNT_TICKS` (8) | `carried`; `mount` on a takeoff |
 
 A player who puts the stick away, or dies, has no rider. The chain files
@@ -172,7 +172,10 @@ The trick of a flight is the bounce's chain count (`pogo::trick_for`):
 | 3 | Bar Spin |
 | 4 | Superman |
 | 5 | Backflip |
-| 6 and over | Double Backflip |
+| 6 | Double Backflip |
+| 7 | Heel Clicker |
+| 8 | 360 |
+| 9 and over | Flair (a backflip with a 360 spin) |
 | a Monster Bounce, any count | Front Flip |
 
 It is timed from the vertical speed (`pogo::trick_progress`): half way at
@@ -180,6 +183,21 @@ the apex, taking `TRICK_SHARE` (0.7) of the hang time up to the trick's
 longest (`Trick::longest`, 0.9 to 1.5 s, since a high bounce hangs for
 seconds). A flight under `MIN_HANG` (0.9 s) gets the tuck alone. There
 are no points and no button for a trick.
+
+### Impact and lean
+
+The rider's `Sample` carries two more numbers, both from the tick reads,
+so they are the same on every machine.
+
+- **`squash`**, the landing in the body. A touchdown's fall speed gives its
+  strength (`pogo::impact_of`: `SOFT_IMPACT` at `TOUCHDOWN_VZ`, 1 at
+  `HARD_VZ`), and the rider crouches to it while the piston waits. The
+  bounce throws the rider into a stretch of that strength, or of
+  `pogo::chain_snap` when the chain's count asks more, which rings out
+  over `REBOUND`. With no bounce the rider stands back up as they get off.
+- **`lean`**, the flight. It follows the vertical speed (full at
+  `LEAN_VZ`, `LEAN_STEP` a tick at most): nose forward on the way up, the
+  foot reaching forward on the way down, upright before it takes weight.
 
 ### The camera
 
@@ -192,6 +210,14 @@ private, playerless copy of the view, the director stays in first person,
 and the aim, the bots and the netcode read what they always do. Putting
 the stick away is first person again on the next frame.
 
+The followed rider also frames and knocks the camera
+(`pogo_camera::Feel`, given by `pogo_ride::on_tick`, eased each frame by
+`Kick`). For a trick the boom grows by up to `PULL` (0.45) of itself: all
+of it for a flip, a spin or the Superman, `SMALL_PULL` of it for the rest.
+A landing knocks the camera down by up to `DIP` and it comes back at
+`DIP_RECOVER`; the knock only takes from the height over the eye. The aim
+and the lens are the player's throughout.
+
 While the chase camera draws, the first-person arms and weapon are left
 out (a hook on `points::FIRST_PERSON_RENDER` returns as the Blind skull's
 does). When the game's view does not read as a camera (no finite
@@ -200,11 +226,12 @@ and aim of the last tick instead (`pogo_camera::body_eye`) and the frame
 is counted in `pogo.state` (`camera.fallback_frames`), so a degenerate
 first-person view is never what is drawn.
 
-Each tick `pogo_camera::on_tick` finds how much of the boom the level
-leaves room for (`pull_in`: line-of-sight tests against the collision the
-superbounce scan read, a halving search when the full boom is blocked).
-Each frame the boom eases toward it (`Boom`): in at once, back out at
-`EASE_OUT` a second. The camera stands down in split screen and under
+Each tick `pogo_camera::on_tick` finds how much of the longest boom
+(`MAX_REACH`) the level leaves room for (`pull_in`: line-of-sight tests
+against the collision the superbounce scan read, a halving search when it
+is blocked). Each frame the boom eases toward it (`Boom`): in at once,
+back out at `EASE_OUT` a second. A trick's extra reach stops at the same
+room. The camera stands down in split screen and under
 another host camera (Forge's monitor, Theater, the agent's spawn view).
 
 ### The pose
@@ -219,6 +246,11 @@ weapon class's carry animation). Mounted:
   handlebar across the body;
 - the pelvis sits over the pegs, and the spine, neck and head take keyed
   rotations over the rest pose;
+- `squash` drops the pelvis toward the stick by up to `SQUASH_DROP` and
+  hunches the back, or lifts it by up to `STRETCH_RISE` and arches it,
+  with the feet and hands where they were;
+- `lean` pitches the rider and the stick together about the pelvis, by up
+  to `LEAN_PITCH`;
 - each leg and each arm is a two-bone solve, so the feet are on the pegs
   and the hands on the grips whatever the skeleton's proportions;
 - `compress` slides the piston into the frame by up to `RIG.travel`: the
@@ -227,17 +259,20 @@ weapon class's carry animation). Mounted:
   mounting and dismounting are transitions;
 - a trick is drawn over the mounted pose by its progress, eased in and
   out so it leaves from and returns to the mounted pose. The flips turn
-  the rider and the stick together about the pelvis by whole turns.
+  the rider and the stick together about the pelvis by whole turns, and
+  the 360 and the Flair about the upright through it.
 
 The numbers (heights, lean angles, the hands-off and feet-off targets)
 and the bone names with their aliases are in `content/pogo/data/poses.yaml`,
-hand-keyed. A biped's bone names are read from the map file once per map
+hand-keyed; those of the squash, the lean and the Heel Clicker are
+constants in `pogo_pose.rs`. A biped's bone names are read from the map file once per map
 and model, off the game thread (`pogo_skeleton.rs`); a skeleton missing a
 bone the pose needs is left in the game's pose, and the reason is logged
 once.
 
-The native frame poses the rows in the object bodies before its first
-view and restores them after its last view (`pogo_pose_glue.rs`). The simulation never sees a posed row.
+The renderer takes a private copy of the object bodies in `one_frame.rs`.
+`pogo_pose_glue.rs` poses the rider and stick in that copy before native
+scene extraction. Every view shares the pose. Simulation rows stay untouched.
 
 ### Sounds
 
@@ -303,11 +338,13 @@ route and the row override, are in
 [notes/2026-11-23-pogo-static-reads.md](notes/2026-11-23-pogo-static-reads.md).
 
 - **Test.** The rider: `pogo_tests.rs` (the phases on lists of ticks, the
-  trick of each count, the apex timing, the short bounce).
+  trick of each count, the apex timing, the short bounce, the squash by
+  fall speed and its rebound, the lean).
 - **Test.** The pose: `pogo_pose_tests.rs` (feet on pegs and hands on
   grips, bone lengths kept, the piston's travel, each trick leaving from
-  and returning to the mounted pose, the flips rigid).
-- **Test.** The rows put back byte for byte: the `tests` module of
+  and returning to the mounted pose, the flips and spins rigid, the
+  contacts through a squash and a stretch).
+- **Test.** Native frame isolation and rejection of invalid objects in
   `pogo_pose_glue.rs`.
 - **Test.** The sounds: the `tests` module of `pogo_sound.rs` (each
   clip's peak, the level each plays at, a cue sounding once in three
@@ -328,7 +365,7 @@ route and the row override, are in
 - **Test.** The camera: the `tests` module of `pogo_camera.rs` (the
   record matches a host camera's for the pose, the body's eye when the
   view is not a camera, the first-person draw left out only under the
-  chase camera).
+  chase camera, the trick's reach and the landing's knock).
 - **V**, not yet run: `every_multiplayer_map_holds_the_class` (with the
   first-person graphs' idle) and
   `every_multiplayer_map_has_the_room` in `content-kit` (`#[ignore]`, read
@@ -350,6 +387,8 @@ route and the row override, are in
   reticle sits against the aim.
 - The real Spartan's and Elite's bone names resolve through the aliases.
 - The riding pose and each trick as they look; nothing has been seen.
+  The squash, lean, pull-back and knock amounts are untuned, and the
+  change between a landing's crouch and the bounce's stretch is one tick.
 - The posed body is not culled by its bounding sphere, and nothing in
   render setup poses the body again after the hook.
 - The sounds' level against the game's weapons and footsteps, by ear.

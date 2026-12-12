@@ -107,8 +107,6 @@ pub fn with_endpoint<S: xapi::Storage>(
         .set_spawn_enrollment(crate::actor_net::creature::spawn_enrollment);
     match registry.add(&agent::sim::calls::CallsFeature(calls.clone())) {
         Ok(true) => {
-            // The superbounce verifier's trials teleport through it too.
-            crate::superbounce_verify::set_calls(calls.clone());
             crate::hand_interact::set_calls(calls.clone());
             sim.set_calls(calls)
         }
