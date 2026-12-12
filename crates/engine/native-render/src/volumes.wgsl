@@ -108,7 +108,7 @@ struct Apply {
     aerial: vec4f,   // z: 1 when a LUT is bound; w: its share (fog.aerial)
     // The painted sky's tint (atmosphere::SkyTint, volumes.rs ApplyBlock::sky):
     sky_zenith: vec4f,             // rgb the zenith's
-    sky_toward: array<vec4f, 3>,   // rgb the horizon's rows towards the sun, at TINT_Z
+    sky_toward: array<vec4f, 3>,   // rgb the horizon's rows towards the sun, at TINT_Z; [0].w 1 when the sky has a stars part
     sky_away: array<vec4f, 3>,     // rgb the same away from it
     sky_glow: vec4f,               // rgb round the sun
     sky_floor: vec4f,              // rgb the night's floor; w 1 when the tint is drawn
@@ -767,7 +767,11 @@ fn sky_k(d: vec3f) -> vec3f {
         return sky_tint(d);
     }
     let tv = trans_view(d.z);
-    let night = vec3f(STAR_GAIN) * tv * star_twinkle(d, tv);
+    // apply.sky_toward[0].w 1: the sky has a stars part (sky_compose::night_gain).
+    var night = vec3f(DOME_GAIN) * tv;
+    if apply.sky_toward[0].w > 0.5 {
+        night = vec3f(STAR_GAIN) * tv * star_twinkle(d, tv);
+    }
     return max(mix(night, sky_tint(d), w), vec3f(K_MIN));
 }
 

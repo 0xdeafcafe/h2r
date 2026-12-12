@@ -504,6 +504,9 @@ pub(super) fn plan(
     // The painted sun's glow and volume go with the day (the air's in-scatter
     // is the glow round the sun at night).
     let sun_off = native_render::sky_bodies::painted_sun_off();
+    native_render::sky_bodies::note_stars(
+        sections.iter().any(|s| s.names.iter().any(|(_, n)| native_render::sky_bodies::names_stars(n))),
+    );
     for section in sections.iter().filter(|s| !s.parts.is_empty()) {
         let rows = rows(section).map_err(|why| format!("sky section {} pose: {why}", section.index))?;
         faded.extend(faded_parts(section, sky_clouds::fade_band_now));

@@ -36,6 +36,12 @@ pub const DAY_HIGH: f32 = 0.06;
 /// dome's share is 0), so its texels are the stars: bright against the
 /// air's blue-black, without blooming. Behind the bodies (laid after).
 pub const STAR_GAIN: f32 = 0.4;
+/// The share of a starless sky's dome that stays at night (`T_view` times
+/// it, no twinkle): a sky with no stars part (`sky_bodies::names_stars`,
+/// Zanzibar's) keeps its clouds and gradient in the dome at night, so they
+/// stay a faint shape under the air rather than standing at the stars'
+/// gain and scintillating cell by cell.
+pub const DOME_GAIN: f32 = 0.1;
 /// The stars' scintillation: the most a star's brightness moves either way
 /// at full air mass (near the horizon). Under 0.5 so no star strobes to dark;
 /// two sines of 0.4 s and 0.6 s share a 1.2 s period, so the mean brightness
@@ -107,11 +113,19 @@ pub fn dome_weight(day: f32) -> f32 {
     smooth(DAY_LOW, DAY_HIGH, day)
 }
 
+/// The night's share of the dome's own texels: [`STAR_GAIN`] when the sky
+/// has a stars part (all that is left of the dome at night), else
+/// [`DOME_GAIN`].
+pub fn night_gain(stars: bool) -> f32 {
+    if stars { STAR_GAIN } else { DOME_GAIN }
+}
+
 /// The dome's multiplier at a direction: the painted dome's tint by day,
-/// its own texels at the star gain through the air at night, never under
-/// [`K_MIN`].
-pub fn dome_k(tint: [f32; 3], t_view: [f32; 3], w: f32) -> [f32; 3] {
-    std::array::from_fn(|c| (w * tint[c] + (1.0 - w) * STAR_GAIN * t_view[c]).max(K_MIN))
+/// its own texels at the night's gain ([`night_gain`]) through the air at
+/// night, never under [`K_MIN`]. Only a sky with a stars part twinkles
+/// (`volumes.wgsl`'s `sky_k`).
+pub fn dome_k(tint: [f32; 3], t_view: [f32; 3], w: f32, stars: bool) -> [f32; 3] {
+    std::array::from_fn(|c| (w * tint[c] + (1.0 - w) * night_gain(stars) * t_view[c]).max(K_MIN))
 }
 
 /// The air laid over everything, bodies included: the in-scatter and the
@@ -271,7 +285,7 @@ pub fn wgsl() -> String {
     format!(
         "const AIR_BOTTOM: f32 = {:?};\nconst AIR_SPAN: f32 = {:?};\nconst AIR_EYE: f32 = {:?};\n\
          const TWINKLE_AMP: f32 = {:?};\nconst TWINKLE_P0: f32 = {:?};\nconst TWINKLE_P1: f32 = {:?};\n\
-         const STAR_GAIN: f32 = {:?};\nconst NIGHT_AIR: f32 = {:?};\nconst K_MIN: f32 = {:?};\nconst FOOT_Z: f32 = {:?};\n",
+         const STAR_GAIN: f32 = {:?};\nconst DOME_GAIN: f32 = {:?};\nconst NIGHT_AIR: f32 = {:?};\nconst K_MIN: f32 = {:?};\nconst FOOT_Z: f32 = {:?};\n",
         model::BOTTOM,
         model::TOP - model::BOTTOM,
         model::EYE_ALTITUDE,
@@ -279,6 +293,7 @@ pub fn wgsl() -> String {
         TWINKLE_PERIODS[0],
         TWINKLE_PERIODS[1],
         STAR_GAIN,
+        DOME_GAIN,
         NIGHT_AIR,
         K_MIN,
         FOOT_DEGREES.to_radians().sin(),
@@ -307,11 +322,11 @@ mod tests {
         let w = dome_weight(1.0);
         assert_eq!(w, 1.0);
         let tint = [0.8, 0.9, 1.1];
-        assert_eq!(dome_k(tint, tv, w), tint);
+        assert_eq!(dome_k(tint, tv, w, true), tint);
         assert_eq!(body_through(tv, 0.5, true, w), [1.0; 3]);
         assert_eq!(body_through(tv, 0.5, false, w), [1.0; 3]);
         assert_eq!(air_add([0.3; 3], [0.02; 3], w), [0.0; 3]);
-        let p = pixel([0.4, 0.5, 0.6], ([0.0; 3], 0.0), dome_k(tint, tv, w), air_add([0.3; 3], [0.0; 3], w));
+        let p = pixel([0.4, 0.5, 0.6], ([0.0; 3], 0.0), dome_k(tint, tv, w, true), air_add([0.3; 3], [0.0; 3], w));
         assert_eq!(p, [0.4 * 0.8, 0.5 * 0.9, 0.6 * 1.1]);
     }
 
@@ -329,7 +344,7 @@ mod tests {
         let tv = t_view(&t, 0.8);
         let floor = [0.02, 0.025, 0.035];
         let air = air_add(night, floor, w);
-        let k = dome_k([1.0; 3], tv, w);
+        let k = dome_k([1.0; 3], tv, w, true);
         let star = [1.0, 1.0, 1.0];
         let sky = pixel(star, ([0.0; 3], 0.0), k, air);
         let empty_sky = pixel([0.0; 3], ([0.0; 3], 0.0), k, air);
@@ -406,7 +421,7 @@ mod tests {
         let t = tables();
         let tv = t_view(&t, 0.55);
         let w = dome_weight(0.0);
-        let k = dome_k([1.0; 3], tv, w);
+        let k = dome_k([1.0; 3], tv, w, true);
         let noon_lit = 0.9;
         let night_lit = noon_lit * body_through(tv, 0.55, false, w)[1];
         let old = body_on_target(night_lit, k[1], false);
@@ -415,6 +430,18 @@ mod tests {
         assert!(new >= 0.8 * noon_lit * tv[1], "the lit side stands: {new} for noon {noon_lit}");
         let day = body_on_target(noon_lit, 1.0, false);
         assert_eq!(day, noon_lit, "by day the divide is exact");
+    }
+
+    /// A sky with no stars part keeps its dome at night at the low gain,
+    /// under the stars' gain, and never under the floor.
+    #[test]
+    fn a_starless_skys_dome_stays_faint_at_night() {
+        let tv = t_view(&tables(), 0.5);
+        let starless = dome_k([1.0; 3], tv, 0.0, false);
+        let starred = dome_k([1.0; 3], tv, 0.0, true);
+        assert!(starless[1] < 0.3 * starred[1], "{starless:?} against {starred:?}");
+        assert!(starless.iter().all(|k| *k >= K_MIN));
+        assert_eq!(dome_k([0.7; 3], tv, 1.0, false), dome_k([0.7; 3], tv, 1.0, true), "by day the same");
     }
 
     /// No air, no twinkle; more at 20 degrees than overhead; the mean over a
@@ -446,7 +473,7 @@ mod tests {
     /// divided by.
     #[test]
     fn the_domes_multiplier_has_a_floor() {
-        let k = dome_k([0.0; 3], [0.0; 3], 0.0);
+        let k = dome_k([0.0; 3], [0.0; 3], 0.0, true);
         assert_eq!(k, [K_MIN; 3]);
     }
 
