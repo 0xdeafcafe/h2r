@@ -37,6 +37,23 @@ fn a_pack_writes_and_reads_back() {
 }
 
 #[test]
+fn an_index_reads_individual_textures_and_checks_their_mip_sizes() {
+    let pack = sample();
+    let mut bytes = pack.to_bytes().unwrap();
+    let mut index = Index::new(io::Cursor::new(&bytes)).unwrap();
+    for key in [7, 8, pack.textures[0].key, 7] {
+        assert_eq!(index.read(key).unwrap().as_ref(), pack.get(key));
+    }
+    assert!(Index::new(io::Cursor::new(&bytes[..bytes.len() - 1])).is_err());
+    // Indexing skips the mip data. Damage to a mip length is local to
+    // that image and cannot redirect reads into another texture.
+    bytes[16 + 20] ^= 1;
+    let mut index = Index::new(io::Cursor::new(&bytes)).unwrap();
+    assert!(index.read(pack.textures[0].key).is_err());
+    assert_eq!(index.read(7).unwrap().as_ref(), pack.get(7));
+}
+
+#[test]
 fn a_bad_pack_is_refused_by_name() {
     let b = sample().to_bytes().unwrap();
     assert!(matches!(Pack::parse(b"H2LM\x01\0\0\0"), Err(PackError::BadMagic)));

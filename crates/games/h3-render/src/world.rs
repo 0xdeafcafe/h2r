@@ -1708,8 +1708,11 @@ pub(crate) fn cube_texture(device: &wgpu::Device, queue: &wgpu::Queue, image: &I
 /// are not decoded (they would be about four times the blocks, held on the
 /// CPU and, were they uploaded, on the GPU).
 pub fn pack_image(pack: &level_packs::texture_pack::Pack, key: u64, bc: bool) -> Option<(Image, Curve)> {
+    texture_image(pack.get(key)?, bc)
+}
+
+pub(crate) fn texture_image(t: &level_packs::texture_pack::Texture, bc: bool) -> Option<(Image, Curve)> {
     use level_packs::texture_pack::Format;
-    let t = pack.get(key)?;
     let format = match t.format {
         Format::Bc1 => Some(wgpu::TextureFormat::Bc1RgbaUnorm),
         Format::Bc2 => Some(wgpu::TextureFormat::Bc2RgbaUnorm),

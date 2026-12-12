@@ -15,7 +15,9 @@
 //! as rows of texels ([`Format::Rgba8`]) or of 4x4 blocks, tight.
 
 use std::{
+    collections::HashMap,
     fs, io,
+    io::{Read, Seek, SeekFrom},
     path::{Path, PathBuf},
 };
 
@@ -193,6 +195,95 @@ impl Texture {
     }
 }
 
+/// A seekable pack. Index only the texture headers so a model can read
+/// its own maps without loading the structure's pixels. Keep the file
+/// open so an atomic replacement cannot invalidate the offsets.
+pub struct Index<R> {
+    reader: R,
+    offsets: HashMap<u64, u64>,
+}
+
+impl<R: Read + Seek> Index<R> {
+    pub fn new(mut reader: R) -> Result<Self, PackError> {
+        let len = reader.seek(SeekFrom::End(0))?;
+        reader.rewind()?;
+        let mut head = [0; 16];
+        reader.read_exact(&mut head)?;
+        let (_, count) = pack_header(&head)?;
+        let mut offsets = HashMap::new();
+        let mut offset = 16;
+        for _ in 0..count {
+            reader.seek(SeekFrom::Start(offset))?;
+            let (t, n) = texture_header(&mut reader)?;
+            offsets.entry(t.key).or_insert(offset);
+            offset += 20;
+            for m in 0..n {
+                let (w, h) = t.level_size(m);
+                offset += 4 + t.format.level_len(w, h) as u64;
+            }
+            if offset > len {
+                return Err(invalid("short file"));
+            }
+        }
+        if offset != len {
+            return Err(invalid(format!("{} bytes past the last texture", len - offset)));
+        }
+        Ok(Self { reader, offsets })
+    }
+
+    /// Read and validate only the requested texture, including its mips.
+    pub fn read(&mut self, key: u64) -> Result<Option<Texture>, PackError> {
+        let Some(&offset) = self.offsets.get(&key) else { return Ok(None) };
+        self.reader.seek(SeekFrom::Start(offset))?;
+        let (mut t, n) = texture_header(&mut self.reader)?;
+        if t.key != key {
+            return Err(invalid("indexed texture changed"));
+        }
+        t.levels.reserve(n);
+        for m in 0..n {
+            let mut bytes = [0; 4];
+            self.reader.read_exact(&mut bytes)?;
+            let (w, h) = t.level_size(m);
+            let len = t.format.level_len(w, h);
+            if u32::from_le_bytes(bytes) as usize != len {
+                return Err(invalid(format!("{key:#x} level {m}: expected {len} bytes")));
+            }
+            let mut level = vec![0; len];
+            self.reader.read_exact(&mut level)?;
+            t.levels.push(level);
+        }
+        Ok(Some(t))
+    }
+}
+
+fn pack_header(b: &[u8]) -> Result<(u32, usize), PackError> {
+    if b.get(..4) != Some(MAGIC.as_slice()) {
+        return Err(PackError::BadMagic);
+    }
+    let mut bytes = b[4..].chunks_exact(4);
+    let mut word = || bytes.next().map(|v| u32::from_le_bytes(v.try_into().unwrap())).ok_or_else(|| invalid("short file"));
+    let version = word()?;
+    if version != VERSION {
+        return Err(PackError::Version(version));
+    }
+    Ok((word()?, word()? as usize))
+}
+
+fn texture_header(reader: &mut impl Read) -> Result<(Texture, usize), PackError> {
+    let mut b = [0; 20];
+    reader.read_exact(&mut b)?;
+    let key = u64::from_le_bytes(b[..8].try_into().unwrap());
+    let width = u32::from_le_bytes(b[8..12].try_into().unwrap());
+    let height = u32::from_le_bytes(b[12..16].try_into().unwrap());
+    let format = Format::from_raw(b[16]).ok_or_else(|| invalid(format!("{key:#x}: format {}", b[16])))?;
+    let curve = Curve::from_raw(b[17]).ok_or_else(|| invalid(format!("{key:#x}: curve {}", b[17])))?;
+    let n = usize::from(b[18]);
+    if !(1..=MAX_SIDE).contains(&width) || !(1..=MAX_SIDE).contains(&height) || !(1..=MAX_LEVELS).contains(&n) {
+        return Err(invalid(format!("{key:#x}: size {width}x{height} with {n} levels")));
+    }
+    Ok((Texture { key, width, height, format, curve, levels: Vec::new() }, n))
+}
+
 impl Pack {
     /// The texture of `key`.
     pub fn get(&self, key: u64) -> Option<&Texture> {
@@ -225,37 +316,22 @@ impl Pack {
     }
 
     pub fn parse(b: &[u8]) -> Result<Self, PackError> {
-        let mut at = 0usize;
+        let (structure_checksum, count) = pack_header(b)?;
+        let mut at = 16usize;
         let mut take = |n: usize| -> Result<&[u8], PackError> {
             let s = b.get(at..at + n).ok_or_else(|| invalid("short file"))?;
             at += n;
             Ok(s)
         };
         let u32_of = |s: &[u8]| u32::from_le_bytes(s.try_into().expect("4 bytes"));
-        if take(4)? != MAGIC {
-            return Err(PackError::BadMagic);
-        }
-        let version = u32_of(take(4)?);
-        if version != VERSION {
-            return Err(PackError::Version(version));
-        }
-        let structure_checksum = u32_of(take(4)?);
-        let count = u32_of(take(4)?) as usize;
         let mut textures = Vec::with_capacity(count.min(4096));
         for _ in 0..count {
-            let key = u64::from_le_bytes(take(8)?.try_into().expect("8 bytes"));
-            let width = u32_of(take(4)?);
-            let height = u32_of(take(4)?);
-            let h = take(4)?;
-            let format = Format::from_raw(h[0]).ok_or_else(|| invalid(format!("{key:#x}: format {}", h[0])))?;
-            let curve = Curve::from_raw(h[1]).ok_or_else(|| invalid(format!("{key:#x}: curve {}", h[1])))?;
-            let n = usize::from(h[2]);
-            let mut levels = Vec::with_capacity(n.min(MAX_LEVELS));
+            let (mut t, n) = texture_header(&mut take(20)?)?;
+            t.levels.reserve(n);
             for _ in 0..n {
                 let len = u32_of(take(4)?) as usize;
-                levels.push(take(len)?.to_vec());
+                t.levels.push(take(len)?.to_vec());
             }
-            let t = Texture { key, width, height, format, curve, levels };
             t.check()?;
             textures.push(t);
         }
