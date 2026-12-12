@@ -113,6 +113,10 @@ pub struct FirstPersonNative {
     pub section: u16,
     pub part: u8,
     pub rows: Vec<frame_scene::Row>,
+    /// Where [`Self::rows`] sit in the scene's rows
+    /// (`FrameScene::native_parts`): a display frame's blended pose
+    /// replaces them there.
+    pub scene_rows: std::ops::Range<u32>,
     pub centre: [f32; 3],
     pub change_colours: [[f32; 3]; 4],
     /// The record owner's weapon function values when it is a weapon
@@ -378,7 +382,7 @@ fn extract(
     for part in &selected.native {
         let address = skip::RENDER_RECORDS + u32::from(part.record) * skip::RENDER_RECORD_SIZE;
         // `Some(None)`: the part reads and its kind is not drawn this view.
-        let read = || -> Option<Option<FirstPersonNative>> {
+        let mut read = || -> Option<Option<FirstPersonNative>> {
             let model = mem.read_u32(address + object_nodes::RECORD_MODEL)?;
             let section = ((mem.read_u32(address + object_nodes::RECORD_KEY)? >> 9) & 0x1ff) as u16;
             let flags = mem.read_u32(address)?;
@@ -399,7 +403,25 @@ fn extract(
             let defaults = <frame_scene::Defaults as DefaultsRead>::read(&mem)?;
             let change_colours = lit::change_colours(lighting.as_ref(), &defaults);
             let functions = super::view::object_functions(m, handle);
-            Some(Some(FirstPersonNative { model, section, part: u8::try_from(part.part).ok()?, rows, centre, change_colours, functions }))
+            let part_index = u8::try_from(part.part).ok()?;
+            // The rows go into the scene too, for the display loop's blend.
+            let flags = if flags & MOVED_WITH_GUN != 0 { PartFlags::AUX_DEPTH } else { PartFlags::NONE };
+            let scene_rows = builder
+                .push_native_part(
+                    frame_scene::NativePart {
+                        // The builder sets the open view's key.
+                        view: frame_scene::ViewKey { kind: frame_scene::ViewKind::FirstPerson, player: 0, view: 0 },
+                        owner: InstanceKey(handle),
+                        model,
+                        section,
+                        part: part_index,
+                        flags,
+                        rows: 0..0,
+                    },
+                    &rows,
+                )
+                .ok()?;
+            Some(Some(FirstPersonNative { model, section, part: part_index, rows, scene_rows, centre, change_colours, functions }))
         };
         match read() {
             Some(Some(n)) => natives.push(n),

@@ -685,7 +685,7 @@ impl H3Draws {
                 probe
             }
         };
-        self.opaque.push(h3_render::objects::Draw { key, palette: section.rows.clone(), probe, change_colours: colours, functions });
+        self.opaque.push(h3_render::objects::Draw { key, palette: section.rows.clone(), probe, change_colours: colours, functions, scene_rows: None });
         true
     }
 }
