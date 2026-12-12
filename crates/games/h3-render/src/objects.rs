@@ -929,10 +929,30 @@ pub type Shared = Arc<Mutex<Option<H3Objects>>>;
 /// A view's Halo 3 object draws, after the objects' opaque pass or the
 /// first person's layer 3.
 pub struct ObjectStage {
-    pub objects: Shared,
-    pub draws: Vec<Draw>,
+    objects: Shared,
+    draws: Vec<Draw>,
     /// The `render.toggle` pass the draws belong to.
-    pub pass: native_render::passes::Pass,
+    pass: native_render::passes::Pass,
+    aux_depth: Option<frame_scene::AuxDepth>,
+    aux_shown: Option<frame_scene::AuxDepth>,
+}
+
+impl ObjectStage {
+    /// A stage shares one frame block. Parts with the auxiliary depth
+    /// toggle need a separate block from parts that draw at world depth.
+    pub fn new(objects: Shared, draws: Vec<Draw>, pass: native_render::passes::Pass, aux_depth: Option<frame_scene::AuxDepth>) -> Self {
+        Self { objects, draws, pass, aux_depth, aux_shown: None }
+    }
+
+    fn draw_view(&self, view: &ViewInputs, projection_factor: f32) -> ViewInputs {
+        let mut out = *view;
+        if let Some(aux) = self.aux_shown.as_ref().or(self.aux_depth.as_ref()) {
+            let drawn = native_render::object_program_gpu::aux_for_display(aux, view, projection_factor);
+            out.constants[..4].copy_from_slice(&drawn.rows);
+            out.w_clip = Some((drawn.clip, view.w_clip.is_some_and(|(_, clamp)| clamp)));
+        }
+        out
+    }
 }
 
 impl Stage for ObjectStage {
@@ -948,6 +968,10 @@ impl Stage for ObjectStage {
         for draw in &mut self.draws {
             draw.bind_rows(rows);
         }
+    }
+
+    fn set_aux_depth(&mut self, swaps: &[(frame_scene::AuxDepth, frame_scene::AuxDepth)]) {
+        self.aux_shown = self.aux_depth.and_then(|a| swaps.iter().find(|(sealed, _)| *sealed == a).map(|(_, drawn)| *drawn));
     }
 
     fn record(&mut self, t: &ExternalAttachments, view: &ViewInputs) -> StageWork {
@@ -966,7 +990,8 @@ impl Stage for ObjectStage {
         };
         let level = level();
         let camera = world::current_camera().unwrap_or_else(|| Camera::of(level.as_ref().and_then(|l| l.bundle.as_deref())));
-        let encoded = objects.encode(&t.queue, &t.uploads, &t.color, &t.depth, (t.color_format, t.depth_format), view, camera, level.as_deref(), &self.draws, false);
+        let view = self.draw_view(view, native_render::stage::drawing_projection_factor().unwrap_or(1.0));
+        let encoded = objects.encode(&t.queue, &t.uploads, &t.color, &t.depth, (t.color_format, t.depth_format), &view, camera, level.as_deref(), &self.draws, false);
         StageWork::Encoded(ExternalEncoded {
             ranges: 0,
             draws: encoded.draws,
@@ -1059,6 +1084,50 @@ pub fn alpha_cutout(shader: &h3_tags::shader::Halo3Shader, pack: &Pack) -> Resul
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn first_person_parts_follow_the_displayed_aux_depth_and_leave_body_depth_alone() {
+        use native_render::passes::Pass;
+        let mut view = ViewInputs {
+            constants: [[0.0; 4]; native_render::program::VIEW_CONSTANTS],
+            guest_size: (640, 480),
+            size: (960, 540),
+            z_scale: 1024.0,
+            eye_view: false,
+            w_clip: Some(([2.0, 900.0], true)),
+        };
+        let rows = [[2., 0., 0., 0.], [0., 3., 0., 0.], [0., 0., 1., 0.], [0., 0., 1., 0.]];
+        view.constants[..4].copy_from_slice(&rows);
+        view.constants[7] = [1., 2., 3., 1.];
+        let sealed = frame_scene::AuxDepth {
+            at_hand: false,
+            scale: 0.25,
+            rows: rows.map(|r| r.map(|v| v * 0.25)),
+            clip: [0.5, 900.0],
+            rest_rows: rows,
+            rest_clip: [2.0, 900.0],
+        };
+        let stage = |aux| ObjectStage::new(Shared::default(), Vec::new(), Pass::FirstPerson, aux);
+        let mut arms = stage(Some(sealed));
+        let mut body = stage(None);
+        let mut blended = sealed;
+        blended.rows[0][3] = 0.125;
+        let swaps = [(sealed, blended)];
+        body.set_aux_depth(&swaps);
+        arms.set_aux_depth(&swaps);
+        assert_eq!(body.draw_view(&view, 0.75), view);
+        let drawn = arms.draw_view(&view, 0.75);
+        assert_eq!(drawn.constants[0], blended.rows[0].map(|x| x * 0.75));
+        assert_eq!(drawn.constants[1..4], blended.rows[1..]);
+        assert_eq!(drawn.constants[4..], view.constants[4..]);
+        assert_eq!(drawn.w_clip, Some((sealed.clip, true)));
+        arms.set_aux_depth(&[]);
+        assert_eq!(arms.draw_view(&view, 1.0).constants[..4], sealed.rows);
+
+        let hand = stage(Some(frame_scene::AuxDepth { at_hand: true, ..blended }));
+        let eye = hand.draw_view(&ViewInputs { eye_view: true, ..view }, 0.75);
+        assert_eq!(eye.constants[..4], sealed.rows, "the tracked hand uses the eye's own lens");
+    }
 
     fn draw(palette: Vec<[f32; 4]>, scene_rows: Option<std::ops::Range<u32>>) -> Draw {
         Draw {
