@@ -24,6 +24,8 @@
 //! the material keys) are references to tags of the store, not Halo 2
 //! templates.
 
+pub mod zone;
+
 use std::collections::BTreeMap;
 use std::io::{Read, Seek};
 

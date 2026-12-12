@@ -1,0 +1,240 @@
+//! The opening's direct, script-addressable object blocks.
+use super::*;
+use map::scenario_layout::{OBJECT_NAME_STRIDE, OBJECT_NAMES};
+
+struct Layout {
+    ty: u8,
+    at: u32,
+    stride: usize,
+    palette: u32,
+    limit: usize,
+}
+
+fn layout(group: &[u8; 4]) -> Option<Layout> {
+    let kind = match group {
+        b"scen" => BlockKind::Scenery,
+        b"bloc" => BlockKind::Crates,
+        b"mach" => BlockKind::Machines,
+        b"ssce" => BlockKind::SoundScenery,
+        b"weap" => BlockKind::Weapons,
+        b"eqip" => BlockKind::Equipment,
+        b"vehi" => BlockKind::Vehicles,
+        b"ctrl" => {
+            return Some(Layout {
+                ty: object_type::CONTROL,
+                at: CONTROLS,
+                stride: CONTROL_PLACEMENT,
+                palette: CONTROL_PALETTE,
+                limit: i16::MAX as usize,
+            });
+        }
+        _ => return None,
+    };
+    let l = layout_of(kind);
+    Some(Layout {
+        ty: l.object_type? as u8,
+        at: l.offset,
+        stride: l.stride as usize,
+        palette: l.palette.as_ref()?.offset,
+        limit: l.max_count?,
+    })
+}
+
+// Scenario ownership and placement eligibility differ. In particular both
+// of the crater's scripted weapon placements have origin BSP -1.
+fn active(row: &Struct, mask: u32) -> Result<bool> {
+    let allowed = match int(row, "bsp_policy")? {
+        0 => int(row, "can_attach_to_bsp_flags")? as u32,
+        1 => return Ok(true),
+        2 => int(row, "manual_bsp_flags")? as u32,
+        other => return Err(invalid(format!("unknown campaign BSP policy {other}"))),
+    };
+    Ok(allowed & mask != 0)
+}
+
+pub(super) fn write<R: Read + Seek>(
+    map: &H3Map<R>,
+    s: &Struct,
+    src: &Source,
+    level: &Level<'_>,
+    mask: u32,
+    sections: Sections<'_>,
+    root: &mut Block,
+    refs: &mut Refs,
+    report: &mut Report,
+) -> Result<()> {
+    let prefix = Game::Halo3.prefix();
+    let mut misses = Misses::default();
+    let mut blocks = BTreeMap::<u8, (Layout, Placed)>::new();
+    let mut names = Vec::new();
+    for name in rows(s, "object_names")? {
+        let mut e = Block::zeroed(OBJECT_NAME_STRIDE as usize);
+        name32(
+            &mut e,
+            0,
+            &name.text("name").ok_or_else(|| invalid("missing object name"))?,
+        )?;
+        // Keep source script indices stable, including names outside this zone.
+        e.put_u32(0x20, u32::MAX);
+        names.push(e);
+    }
+    for (unique, p) in src.placements.iter().enumerate() {
+        let row = if matches!(
+            p.block,
+            BSP_SCENERY | BSP_CRATES | BSP_MACHINES | BSP_CONTROLS | BSP_OTHER
+        ) {
+            let bit = 1u32
+                .checked_shl(p.bsp as u32)
+                .ok_or_else(|| invalid("invalid environment BSP"))?;
+            if bit & mask == 0 {
+                continue;
+            }
+            None
+        } else {
+            let row = rows(s, p.block)?
+                .get(p.index)
+                .ok_or_else(|| invalid(format!("missing {} {}", p.block, p.index)))?;
+            if !active(row, mask)? {
+                continue;
+            }
+            Some(row)
+        };
+        let Some(object) = &p.object else {
+            misses.add(
+                level.key.clone(),
+                format!("{} {} has no resolved palette tag", p.block, p.index),
+                true,
+            );
+            continue;
+        };
+        let key = object.key(prefix);
+        let mut sound = None;
+        let target = match p.block {
+            "weapons" | "vehicles" | "equipment" => (level.items)(object),
+            "sound_scenery" => (level.sound_scenery)(object).map(|(key, bounds)| {
+                sound = Some(bounds);
+                key
+            }),
+            _ => (level.objects)(object),
+        };
+        let mut to = match target {
+            Ok(k) => k,
+            Err(e) => {
+                misses.add(key, e, true);
+                continue;
+            }
+        };
+        if matches!(p.block, "weapons" | "vehicles" | "equipment") && to != key {
+            return Err(invalid(format!("campaign placement requires {key}, got {to}")));
+        }
+        if matches!(p.block, "controls" | BSP_CONTROLS) && &to.group.0 == b"mach" {
+            to.group = FourCC(*b"ctrl");
+        }
+        let Some(l) = layout(&to.group.0) else {
+            misses.add(key, format!("campaign placement cannot use {to}"), true);
+            continue;
+        };
+        let (l, placed) = blocks.entry(l.ty).or_insert_with(|| (l, Placed::default()));
+        if placed.placements.len() >= l.limit {
+            return Err(invalid(format!("{} exceeds its {} placement limit", p.block, l.limit)));
+        }
+        let slot = placed.slot(refs.id(&to));
+        let (mut b, mut losses) = if let Some([distance, cone]) = sound {
+            if l.ty != object_type::SOUND_SCENERY {
+                return Err(invalid(format!("expected sound scenery for {key}")));
+            }
+            sound_placement(p, slot, unique as u32, distance, cone)
+        } else {
+            (object_placement(p, slot, unique as u32, l.ty, l.stride), Vec::new())
+        };
+        if matches!(l.ty, object_type::MACHINE | object_type::CONTROL) {
+            losses.extend(device_fields(
+                &mut b,
+                p,
+                src.device_groups.len(),
+                l.ty == object_type::CONTROL,
+            ));
+        }
+        // Both H2 and H3 use not-automatically, never-placed and create-at-rest.
+        const SHARED: u32 = 1 | (1 << 6) | (1 << 8);
+        b.put_u32(placement::FLAGS, p.flags & SHARED);
+        if p.flags & !SHARED != 0 {
+            losses.push(format!(
+                "campaign placement flags {:#x} have no conversion",
+                p.flags & !SHARED
+            ));
+        }
+        if let Some(section) = sections.target(p.bsp as usize) {
+            b.put_u16(placement::ORIGIN_BSP, section);
+        }
+        if let Some(row) = row {
+            let i = int(row, "name_index")?;
+            if i != -1 {
+                let name = names
+                    .get_mut(i as usize)
+                    .ok_or_else(|| invalid(format!("missing placement name {i}")))?;
+                name.put_u16(0x20, l.ty as u16)
+                    .put_u16(0x22, placed.placements.len() as u16);
+                b.put_u16(placement::NAME, i as u16);
+            }
+            if matches!(l.ty, object_type::SCENERY | object_type::CRATE)
+                && row.int("variant_name").is_some_and(|id| id != 0)
+            {
+                b.string_id(0x34, string(map, row, "variant_name")?);
+            }
+        }
+        for why in losses {
+            misses.add(key.clone(), why, false);
+        }
+        placed.placements.push(b);
+    }
+    for (ty, (l, placed)) in blocks {
+        let counts = (placed.placements.len(), placed.palette.len());
+        match ty {
+            object_type::SCENERY => (report.scenery, report.scenery_palette) = counts,
+            object_type::CRATE => (report.crates, report.crate_palette) = counts,
+            object_type::MACHINE => (report.machines, report.machine_palette) = counts,
+            object_type::CONTROL => (report.controls, report.control_palette) = counts,
+            object_type::SOUND_SCENERY => (report.sound_scenery, report.sound_scenery_palette) = counts,
+            _ => {}
+        }
+        let palette = placed
+            .palette
+            .into_iter()
+            .map(|id| {
+                let mut b = Block::zeroed(0x28);
+                b.tag_ref(0, id);
+                b
+            })
+            .collect();
+        put_block(root, l.palette, 0x28, palette);
+        put_block(root, l.at, l.stride, placed.placements);
+    }
+    put_block(root, OBJECT_NAMES, OBJECT_NAME_STRIDE as usize, names);
+    put_block(
+        root,
+        DEVICE_GROUPS,
+        DEVICE_GROUP,
+        device_group_blocks(&src.device_groups),
+    );
+    report.device_groups = src.device_groups.len();
+    let mut skies = Vec::new();
+    for (i, sky) in rows(s, "skies")?.iter().enumerate() {
+        if int(sky, "active_on_bsps")? as u32 & mask == 0 {
+            continue;
+        }
+        let o = src
+            .skies
+            .get(i)
+            .and_then(Option::as_ref)
+            .ok_or_else(|| invalid(format!("missing sky {i}")))?;
+        let key = (level.skies)(o).map_err(|e| invalid(format!("opening sky {}: {e}", o.path)))?;
+        let mut b = Block::zeroed(SKY);
+        b.tag_ref(0, refs.id(&key));
+        skies.push(b);
+    }
+    report.skies = skies.len();
+    put_block(root, SKIES, SKY, skies);
+    report.unmapped = misses.into_vec();
+    Ok(())
+}

@@ -4,7 +4,7 @@ Status: Built (slice 6 of [import.md](import.md)). `h2 import halo3` writes the 
 Code: `crates/games/h3-convert/src/scenario.rs` (`read`, `convert`), `crates/apps/cmd-h1/src/h3_store_level.rs` (`level`). Tests: `h3-convert/src/scenario_tests.rs`, `cmd-h1/src/{h3_store_level_tests,h3_store_import_tests}.rs` (list: [notes/2026-12-05-scenario-evidence.md](notes/2026-12-05-scenario-evidence.md)).
 Switch: none. The level takes the `game.sandbox` setting like a Halo 1 level ([asset-store.md](../h1/asset-store.md)).
 
-The level's native sandbox is `halo2`: items are Halo 2 tags spawned through Halo 2's multiplayer collections, and a `halo1` build swaps them by role. The gameplay tags come from the exported multiplayer set. Nothing is dropped quietly: each placement or field not written is a named error under its Halo 3 tag's key.
+The multiplayer level's native sandbox is `halo2`. Items are Halo 2 tags spawned through multiplayer collections, and a `halo1` build swaps them by role. The gameplay tags come from the exported multiplayer set. Each placement or field omitted during multiplayer conversion is a named error under its Halo 3 tag's key.
 
 ```mermaid
 flowchart LR
@@ -20,6 +20,34 @@ flowchart LR
   convert --> errors[unmapped: named errors]
   put --> entry[halo3/levels/stem.toml, sandbox halo2, converted tag variants]
 ```
+
+## Sierra 117 campaign opening
+
+`scenario::campaign::convert_with_source` in `crates/games/h3-convert/src/scenario/campaign.rs` builds a fresh type-0 scenario.
+The [campaign reader](import.md#campaign-reader) supplies Sierra's opening, including its four starts and both members of `set_chief_crater`.
+The caller supplies the converted BSPs in zone order and resolves direct loose tags. A missing structure or profile weapon fails conversion.
+
+| Halo 2 field | Campaign data |
+|---|---|
+| `+0x100` starts | Position, yaw, remapped BSP section and campaign player type for each original slot. The multiplayer type and spawn fields stay empty. |
+| `+0xf8` profiles | Source order and names, starting damage, direct `weap` references, loaded and total rounds and grenade counts. Solo and cooperative profiles remain distinct. |
+| `+0x1d8` scripting data | A point set for the four authored poses retains pitch alongside yaw. The player start record holds only yaw. |
+| `+0x1c0` globals and `+0x238` syntax | The separate `g_player_start_pitch` short with its literal initializer. The insertion script still needs to apply it after teleport. |
+| `+0x108` volumes, `+0x230` kill triggers and `+0x1e0` flags | Original indices, names, coordinate frames and flag angles. |
+| `+0x48` object names and placement blocks | Names retain script indices. Selected placements link back to their names and use direct palettes. Unselected names have no placement. |
+| `+0x210` structures and `+0x290` cluster data | Two independent `sbsp` and `ltmp` pairs with their own section fixups, centroids and checksums. The scenario merges their ambient palettes and remaps each cluster's indices. |
+
+`campaign_objects.rs` checks the placement policy and BSP mask. Both scripted weapon placements belong to the zone despite an origin of −1.
+The converter preserves the flag that prevents automatic placement.
+The opening has no netgame flags, collections or synthesized respawn points.
+
+`convert_composed` accepts both original references and the geometry built by `structure::zone::compose`.
+It checks the member identities, cluster and instance ranges, source centroids and output keys before writing a single descriptor for `zone_1`.
+Starts, scripting points and object origins from either member address section 0. Unbound object origins stay unbound.
+
+The opt-in `disc_sierra_117_campaign_scenario` and `disc_sierra_117_composed_scenario` tests check the two representations and their loose tag references.
+The latter rejects swapped members and overlapping or incomplete cluster ranges.
+Runtime work remains for encounter execution, navigation and zone switching.
 
 ## What a placement becomes
 
