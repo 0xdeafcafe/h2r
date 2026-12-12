@@ -329,6 +329,55 @@ fn a_sheared_or_mirrored_row_snaps() {
     assert!(blend_rows(&ok[..2], &ok[..2], 0.5, None).is_none(), "not whole rows");
 }
 
+/// Appends a native first-person part (the Halo 3 family's, drawn outside
+/// the scene's parts) of `owner` holding `n`'s rows to `s`.
+fn with_native(mut s: FrameScene, owner: u32, n: &NodeMatrix, flags: PartFlags) -> FrameScene {
+    let start = s.rows.len() as u32;
+    s.rows.extend(rows_of(n));
+    s.native_parts.push(crate::NativePart {
+        view: s.views[0].key,
+        owner: InstanceKey(owner),
+        model: 5,
+        section: 1,
+        part: 0,
+        flags,
+        rows: start..start + 3,
+    });
+    s
+}
+
+#[test]
+fn the_first_persons_native_parts_blend_in_the_blended_camera() {
+    // A native part one unit ahead of the camera in both scenes while the
+    // camera turns a quarter circle: it stays ahead of the blended camera,
+    // as the scene's own first-person parts do, and counts as blended.
+    let quarter = std::f32::consts::FRAC_PI_2;
+    let ahead = |yaw: f32| node([yaw.cos(), yaw.sin(), 0.0], yaw);
+    let a = with_native(scene(ViewKind::FirstPerson, looking(0.0, [0.0; 3]), ahead(0.0), 1), 9, &ahead(0.0), PartFlags::AUX_DEPTH);
+    let b = with_native(scene(ViewKind::FirstPerson, looking(quarter, [0.0; 3]), ahead(quarter), 2), 9, &ahead(quarter), PartFlags::AUX_DEPTH);
+    let out = blend(&a, &b, 0.5);
+    let range = b.native_parts[0].rows.start as usize..b.native_parts[0].rows.end as usize;
+    let r = Affine::from_rows(&out.rows[range]).unwrap();
+    assert!(close(r.t, out.cameras[0].forward), "ahead of the blended camera, not {:?}", r.t);
+    assert_eq!(out.counts.parts_blended, 2, "the scene's own part and the native one");
+    assert_eq!(out.counts.parts_snapped, 0);
+
+    // `apply` puts the blended rows where the family's stage reads them.
+    let drawn = out.apply(&b);
+    assert_ne!(drawn.rows_of_native(&drawn.native_parts[0]), b.rows_of_native(&b.native_parts[0]));
+}
+
+#[test]
+fn a_native_part_with_no_earlier_twin_draws_at_the_newer_tick() {
+    let ahead = |yaw: f32| node([yaw.cos(), yaw.sin(), 0.0], yaw);
+    let a = scene(ViewKind::FirstPerson, looking(0.0, [0.0; 3]), ahead(0.0), 1);
+    let b = with_native(scene(ViewKind::FirstPerson, looking(0.3, [0.0; 3]), ahead(0.3), 2), 9, &ahead(0.3), PartFlags::AUX_DEPTH);
+    let out = blend(&a, &b, 0.5);
+    let r = b.native_parts[0].rows.clone();
+    assert_eq!(out.rows[r.start as usize..r.end as usize], b.rows[r.start as usize..r.end as usize]);
+    assert_eq!(out.counts.parts_snapped, 1);
+}
+
 #[test]
 fn the_first_person_stays_locked_to_the_blended_camera() {
     // The weapon is one unit ahead of its camera in both scenes; the
