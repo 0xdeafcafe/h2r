@@ -1301,7 +1301,11 @@ fn ring_art(i: u32, c: vec2f, c_x: vec2f, c_y: vec2f, hw: f32) -> vec3f {
     let b = textureSampleGrad(ring_tile, paint_smp, vec2f(tx + 0.6618, y), vec2f(dx, y_x), vec2f(dy, y_y)).rgb;
     var colour = mix(a, b, ring_mask(c.x, strip.z));
     if q > 0.0 {
-        let sx = (c.x - strip.x) / strip.y;
+        // Past the strip's ends (the handoff beyond the painted span,
+        // sky_ring::table_of) the end columns, which hold the art's end
+        // colour; clamped off the edge texels so the repeating sampler does
+        // not blend them with the far end.
+        let sx = clamp((c.x - strip.x) / strip.y, 0.002, 0.998);
         let s = textureSampleGrad(ring_strip, paint_smp, vec2f(sx, y), vec2f((c_x.x - c.x) / strip.y, y_x), vec2f((c_y.x - c.x) / strip.y, y_y)).rgb;
         colour = mix(colour, s, q);
     }
