@@ -220,7 +220,8 @@ fn decode(bytes: &[u8], loaded: &Loaded, base: Option<Sha256>) -> anyhow::Result
         let Some(palette) = &def.palette else {
             continue;
         };
-        for entry in view.block(&root, palette.offset as usize, palette.stride as usize)? {
+        let entries = scenario_block(&mut map, &view, palette.offset, palette.stride)?;
+        for entry in entries.chunks_exact(palette.stride as usize) {
             let group = FourCC::from_u32(u32::from_le_bytes(entry[..4].try_into()?));
             let id = TagId(u32::from_le_bytes(entry[4..8].try_into()?));
             if id == TagId::NULL || !palette.groups.contains(&group.0) {
@@ -275,7 +276,7 @@ fn decode(bytes: &[u8], loaded: &Loaded, base: Option<Sha256>) -> anyhow::Result
         tags.push(datum);
         extents.push(extent);
     }
-    let teleporters = teleporters(&view, &root)?;
+    let teleporters = teleporters(&mut map, &view)?;
     let room = kit_room(&mut map, &view)?;
     let names = map
         .tags()
@@ -489,10 +490,30 @@ fn placeable(block: BlockKind, group: FourCC, def: &[u8]) -> Result<(Extent, Tag
     Ok((Extent { radius, offset }, model))
 }
 
+/// A kit can grow a palette or reserve extra flags by moving the block
+/// into appended map metadata. The scenario owns the count and address,
+/// but its original contiguous payload need not contain the rows.
+fn scenario_block<R: Read + Seek>(
+    map: &mut Map<R>,
+    scenario: &TagView<'_>,
+    offset: u32,
+    stride: u32,
+) -> anyhow::Result<Vec<u8>> {
+    let pair = scenario.at(offset as usize, 8)?;
+    let count = u32::from_le_bytes(pair[..4].try_into()?);
+    if count == 0 {
+        return Ok(Vec::new());
+    }
+    let address = u32::from_le_bytes(pair[4..].try_into()?);
+    let size = count.checked_mul(stride).context("Scenario block size overflow")?;
+    let start = map.file_offset(address, size)?;
+    Ok(map.read_file_range(start, size.into())?)
+}
+
 /// The scenario's teleporter flags for the Links tool: netgame flags of
 /// type 7 (sender) or 8 (receiver) at a finite position, with their
 /// identifier as the channel (docs/live/bots/bots.md 3.2).
-fn teleporters(view: &TagView<'_>, root: &[u8]) -> anyhow::Result<Vec<Teleporter>> {
+fn teleporters<R: Read + Seek>(map: &mut Map<R>, view: &TagView<'_>) -> anyhow::Result<Vec<Teleporter>> {
     let def = scenario_layout::block(forge::BlockKind::NetgameFlags);
     let at = |name: &str| {
         def.field(name)
@@ -501,11 +522,8 @@ fn teleporters(view: &TagView<'_>, root: &[u8]) -> anyhow::Result<Vec<Teleporter
     };
     let (kind, identifier, position) = (at("type")?, at("identifier")?, at("position")?);
     let mut out = Vec::new();
-    for (index, flag) in view
-        .block(root, def.offset as usize, def.stride as usize)?
-        .into_iter()
-        .enumerate()
-    {
+    let rows = scenario_block(map, view, def.offset, def.stride)?;
+    for (index, flag) in rows.chunks_exact(def.stride as usize).enumerate() {
         let short = |o: usize| [flag[o], flag[o + 1]];
         let sender = match u16::from_le_bytes(short(kind)) {
             7 => true,

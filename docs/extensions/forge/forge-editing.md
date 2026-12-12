@@ -259,6 +259,10 @@ for this session. It shows the current counts, leaves out choices the map
 or game type no longer offers and follows saved prefabs by name. Each
 group remembers its last recent pick.
 
+The kit can append a larger palette or a block of flags to the
+map. `forge_map::scenario_block` reads the active rows through the
+scenario's address and count. Spare rows stay available for new entries.
+
 Empty groups stay hidden. The monitor and Studio share group names,
 order and tag labels in `forge::palette`. Objects with matching names
 show the nearest distinct folder, then the full path if needed.

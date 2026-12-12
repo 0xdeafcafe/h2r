@@ -190,6 +190,45 @@ fn opening_binds_the_selected_files_hash_palette_and_budget() {
 }
 
 #[test]
+fn a_forge_kit_opens_with_relocated_palette_and_teleporters() {
+    let (bytes, item) = map_bytes();
+    let mut map = Map::from_reader(Cursor::new(&bytes)).unwrap();
+    let scenario = map.scenario().unwrap().location.unwrap().address;
+    let mut editor = map.edit();
+    let mut palette = [0; 0x28];
+    palette[..4].copy_from_slice(&FourCC(*b"scen").as_u32().to_le_bytes());
+    palette[4..8].copy_from_slice(&item.0.to_le_bytes());
+    let mut flags = forge::kit::inert_row(BlockKind::NetgameFlags);
+    flags[0x10..0x12].copy_from_slice(&7u16.to_le_bytes());
+    flags[0x14..0x16].copy_from_slice(&3i16.to_le_bytes());
+    flags.extend(forge::kit::inert_row(BlockKind::NetgameFlags));
+    for (offset, rows) in [(0x58, palette.as_slice()), (0x118, flags.as_slice())] {
+        let address = editor.append_metadata(rows, 16).unwrap();
+        editor.patch_metadata(scenario + offset, &1u32.to_le_bytes()).unwrap();
+        editor.patch_metadata(scenario + offset + 4, &address.to_le_bytes()).unwrap();
+    }
+    let mut output = Cursor::new(Vec::new());
+    editor.write_to(&mut output).unwrap();
+    let bytes = output.into_inner();
+    let loaded = Loaded {
+        name: "workshop".into(),
+        base_name: "workshop".into(),
+        author: "Editor Test".into(),
+        checksum: Map::from_reader(Cursor::new(&bytes)).unwrap().header().checksum,
+        path: "invented".into(),
+        scenario: 1,
+        free_slots: 17,
+    };
+    let opened = decode(&bytes, &loaded, Some(Sha256::of(b"workshop"))).unwrap();
+    assert_eq!(opened.tags, [item.0]);
+    assert!(opened.session.has_kit());
+    let teleporters = opened.session.teleporters();
+    assert_eq!(teleporters.len(), 1);
+    assert!(teleporters[0].sender);
+    assert_eq!(teleporters[0].channel, 3);
+}
+
+#[test]
 fn a_palette_entry_must_be_a_visible_object_of_its_own_group() {
     let scen = FourCC(*b"scen");
     let mut def = vec![0u8; 0xbc];
