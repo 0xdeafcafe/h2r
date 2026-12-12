@@ -992,9 +992,12 @@ pub struct H1EffectParticle {
     pub tint: [[f32; 4]; 2],
 }
 
+/// A source event's duration bounds and the particles emitted over them.
+pub type ParticleEvent = ([f32; 2], Vec<H1EffectParticle>);
+
 /// Per event of a Halo 1 effect, its particles, with the event's
 /// duration bounds.
-pub fn effect_particles(map: &H1Map, tag: &Tag) -> Result<Vec<([f32; 2], Vec<H1EffectParticle>)>> {
+pub fn effect_particles(map: &H1Map, tag: &Tag) -> Result<Vec<ParticleEvent>> {
     let b = tag_bytes(map, tag, b"effe", crate::h1::EFFE_SIZE)?;
     let mut out = Vec::new();
     let Some(ev) = h1_map::Block::read(b, 0x34) else { return Ok(out) };
@@ -1024,6 +1027,54 @@ pub fn effect_particles(map: &H1Map, tag: &Tag) -> Result<Vec<([f32; 2], Vec<H1E
         out.push(([f(e, 0x10), f(e, 0x14)], list));
     }
     Ok(out)
+}
+
+/// The events the converter writes, with each event's particle list.
+/// Keep simultaneous marker bursts together before giving the emitters
+/// a tick of their own. Halo 2 runs events in sequence (0x1792b0) and a
+/// repeated shot restarts a live effect at event zero (0x17b160, 0x177310).
+/// On b30 the assault rifle's first-person flashes are events 2 and 3 of
+/// four instantaneous events, while the rifle fires every two ticks.
+pub fn effect_for_conversion(map: &H1Map, tag: &Tag) -> Result<(crate::h1::Effect, Vec<ParticleEvent>)> {
+    let mut effect = crate::h1::Effect::read(map, tag)?;
+    let mut particles = effect_particles(map, tag)?;
+    if effect.events.len() != particles.len() {
+        return Err(Error::Invalid(format!("{}: inconsistent effect event count", tag.name)));
+    }
+    merge_marker_bursts(&mut effect, &mut particles);
+    Ok((effect, particles))
+}
+
+fn merge_marker_bursts(effect: &mut crate::h1::Effect, particles: &mut Vec<ParticleEvent>) {
+    use crate::rebuild::{EffectPlace, effect_place};
+
+    // Loop indices name the original rows. A delay, duration or chance
+    // also gives a row timing of its own.
+    if effect.events.len() < 2
+        || effect.loop_start_event != -1
+        || effect.loop_stop_event != -1
+        || effect_place(&effect.locations) != EffectPlace::Object
+    {
+        return;
+    }
+    let burst = |e: &crate::h1::EffectEvent| {
+        e.skip_fraction == 0.0 && e.delay_bounds == [0.0; 2] && e.duration_bounds == [0.0; 2]
+    };
+    let rows = std::mem::take(&mut effect.events);
+    let lists = std::mem::take(particles);
+    for (mut row, (duration, mut list)) in rows.into_iter().zip(lists) {
+        if burst(&row)
+            && let Some(prev) = effect.events.last_mut()
+            && burst(prev)
+        {
+            prev.parts.append(&mut row.parts);
+            prev.particles += row.particles;
+            particles.last_mut().expect("one list per event").1.append(&mut list);
+        } else {
+            effect.events.push(row);
+            particles.push((duration, list));
+        }
+    }
 }
 
 fn mid(b: [f32; 2]) -> f32 {
@@ -2237,6 +2288,55 @@ mod look_tests {
             radius,
             tint: [[1.0; 4]; 2],
         }
+    }
+
+    #[test]
+    fn marker_bursts_preserve_timing_boundaries() {
+        use crate::h1::{Effect, EffectEvent};
+
+        let burst = EffectEvent {
+            skip_fraction: 0.0,
+            delay_bounds: [0.0; 2],
+            duration_bounds: [0.0; 2],
+            parts: Vec::new(),
+            particles: 1,
+        };
+        let mut effect = Effect {
+            flags: 0,
+            loop_start_event: -1,
+            loop_stop_event: -1,
+            locations: vec!["primary trigger".into()],
+            events: vec![burst; 7],
+        };
+        effect.events[2].delay_bounds = [0.03; 2];
+        effect.events[3].duration_bounds = [0.1; 2];
+        effect.events[4].skip_fraction = 0.5;
+        let mut lists: Vec<_> = effect.events.iter().enumerate()
+            .map(|(i, row)| (row.duration_bounds, vec![effect_particle(0, [i as f32; 2])]))
+            .collect();
+
+        let mut looping = effect.clone();
+        looping.loop_start_event = 0;
+        let mut point = effect.clone();
+        point.locations = vec!["normal".into()];
+        for mut protected in [looping, point] {
+            let original = protected.clone();
+            merge_marker_bursts(&mut protected, &mut lists.clone());
+            assert_eq!(protected, original);
+        }
+
+        merge_marker_bursts(&mut effect, &mut lists);
+        assert_eq!(effect.events.iter().map(|e| e.particles).collect::<Vec<_>>(), [2, 1, 1, 1, 2]);
+        assert_eq!(effect.events[1].delay_bounds, [0.03; 2]);
+        assert_eq!(effect.events[2].duration_bounds, [0.1; 2]);
+        assert_eq!(effect.events[3].skip_fraction, 0.5);
+        assert_eq!(lists.len(), effect.events.len());
+        for ((duration, list), event) in lists.iter().zip(&effect.events) {
+            assert_eq!(*duration, event.duration_bounds);
+            assert_eq!(list.len(), event.particles);
+        }
+        let order: Vec<_> = lists.iter().flat_map(|(_, list)| list.iter().map(|p| p.radius[0])).collect();
+        assert_eq!(order, [0., 1., 2., 3., 4., 5., 6.]);
     }
 
     fn h1_part(flags: u32, lifespan: [f32; 2]) -> H1Particle {

@@ -668,6 +668,10 @@ fn draws(c: &mut h1_objects::convert::Converter<'_>, pt: &h1_map::Tag) -> bool {
     c.particle_sprite_pixels(&p).unwrap().is_some()
 }
 
+fn view_count(on_markers: bool, camera: u16) -> usize {
+    if on_markers && !matches!(camera, 1 | 2) { 2 } else { 1 }
+}
+
 /// Every Halo 1 effect particle of the campaign and multiplayer maps whose
 /// `part` converts and draws a sprite becomes a particle system of its event in the converted
 /// effect: one emitter on the converted `prt3`, at Halo 1's location, its
@@ -682,7 +686,7 @@ fn draws(c: &mut h1_objects::convert::Converter<'_>, pt: &h1_map::Tag) -> bool {
 fn every_effect_particle_becomes_a_particle_system() {
     use h1_objects::base::Base;
     use h1_objects::convert::Converter;
-    use h1_objects::particles::{AXIS_SPEED, H1PartPhysics, H1Particle, TICK, effect_particles};
+    use h1_objects::particles::{AXIS_SPEED, H1PartPhysics, H1Particle, TICK, effect_for_conversion};
     use tags::defs::{self, Defs, Record, Target, Val};
     let d = Defs::builtin().group(map::FourCC(*b"effe")).unwrap();
     let blk = |r: &Record, p: &str| -> Vec<Record> {
@@ -712,7 +716,9 @@ fn every_effect_particle_becomes_a_particle_system() {
             }
             for (t, id) in &got {
                 let name = format!("{level} {}", t.name);
-                let h1 = effect_particles(&m, t).unwrap();
+                let (effect, h1) = effect_for_conversion(&m, t).unwrap();
+                let on_markers = h1_objects::rebuild::effect_place(&effect.locations)
+                    == h1_objects::rebuild::EffectPlace::Object;
                 // The converted ones, in order, per event.
                 let converted: Vec<Vec<_>> = h1
                     .iter()
@@ -723,7 +729,7 @@ fn every_effect_particle_becomes_a_particle_system() {
                                     draws(&mut c, pt) && c.particle(pt).ok().flatten().is_some()
                                 })
                             })
-                            .cloned()
+                            .flat_map(|p| std::iter::repeat_n(p, view_count(on_markers, p.camera)))
                             .collect()
                     })
                     .collect();
@@ -898,7 +904,7 @@ fn halo1_pctl_structure_survey() {
 fn every_pctl_part_becomes_particle_systems() {
     use h1_objects::base::Base;
     use h1_objects::convert::Converter;
-    use h1_objects::particles::{TICK, effect_particles, particle_system_types};
+    use h1_objects::particles::{TICK, effect_for_conversion, particle_system_types};
     use tags::defs::{self, Defs, Record, Target, Val};
     let d = Defs::builtin().group(map::FourCC(*b"effe")).unwrap();
     let blk = |r: &Record, p: &str| -> Vec<Record> {
@@ -925,8 +931,9 @@ fn every_pctl_part_becomes_particle_systems() {
             for t in m.tags().iter().filter(|t| t.group == Group::new(b"effe")) {
                 let name = format!("{level} {}", t.name);
                 let id = c.effect(t).unwrap_or_else(|e| panic!("{name}: {e}"));
-                let e = h1_objects::h1::Effect::read(&m, t).unwrap();
-                let h1p = effect_particles(&m, t).unwrap();
+                let (e, h1p) = effect_for_conversion(&m, t).unwrap();
+                let on_markers = h1_objects::rebuild::effect_place(&e.locations)
+                    == h1_objects::rebuild::EffectPlace::Object;
                 // What each event should hold: its converted particles' count,
                 // then per pctl part its lasting states.
                 let mut want = Vec::new();
@@ -934,7 +941,8 @@ fn every_pctl_part_becomes_particle_systems() {
                     let first = list
                         .iter()
                         .filter(|p| p.particle.and_then(|i| m.tag(i).ok()).is_some_and(|pt| draws(&mut c, pt) && c.particle(pt).ok().flatten().is_some()))
-                        .count();
+                        .map(|p| view_count(on_markers, p.camera))
+                        .sum::<usize>();
                     let mut states = Vec::new();
                     for p in ev.parts.iter().filter(|p| p.group == Group::new(b"pctl")) {
                         let Some(pt) = p.reference.and_then(|i| m.tag(i).ok()) else { continue };
@@ -959,18 +967,11 @@ fn every_pctl_part_becomes_particle_systems() {
                 let r = defs::from_built(d, &built.root).unwrap_or_else(|e| panic!("{name}: {e}"));
                 for (ev, (dur, first, states)) in blk(&r, "events").iter().zip(&want) {
                     let ps = blk(ev, "particle_systems");
-                    // An effect on the object's markers holds each system
-                    // twice: third person, then first person.
-                    let paired = h1_objects::rebuild::effect_place(&e.locations) == h1_objects::rebuild::EffectPlace::Object;
-                    let ps = if paired && !ps.is_empty() {
-                        assert_eq!(ps.len() % 2, 0, "{name}: pairs");
-                        ps.into_iter().step_by(2).collect()
-                    } else {
-                        ps
-                    };
-                    assert_eq!(ps.len(), first + states.len(), "{name}: systems");
+                    // Only pctl states always use both views on markers.
+                    let copies = view_count(on_markers, 0);
+                    assert_eq!(ps.len(), first + copies * states.len(), "{name}: systems");
                     let dm = mid(*dur).max(TICK);
-                    for (s, (prt3, st, n, loc, scale, create_in)) in ps[*first..].iter().zip(states) {
+                    for (s, (prt3, st, n, loc, scale, create_in)) in ps[*first..].iter().step_by(copies).zip(states) {
                         let Some(Val::Ref { target: Target::Id(pid), .. }) = s.at("particle") else { panic!() };
                         assert_eq!(pid, prt3, "{name}");
                         assert_eq!(c.tree.tags[pid.0 as usize & 0xffff].1.group, map::FourCC(*b"prt3"));
