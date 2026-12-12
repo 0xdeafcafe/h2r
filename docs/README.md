@@ -392,7 +392,7 @@ Each guide gives its implementation status. Dated notes record tests and measure
 | Topic | Guides and notes |
 |---|---|
 | Import multiplayer levels | [Import guide](games/h3/import.md) · [Map format](games/h3/map-format.md) · [Tags](games/h3/tags.md) · [Scenarios](games/h3/scenario.md) · [Level info](games/h3/level-info.md) |
-| Draw the world | [Geometry](games/h3/geometry.md) · [Bitmaps](games/h3/bitmaps.md) · [Materials](games/h3/materials.md) · [Decals](games/h3/decals.md) · [Lighting](games/h3/lighting.md) · [Dynamic lighting](games/h3/dynamic-lighting.md) · [Halo 3 material inputs and object lighting](games/h3/material-inputs.md) |
+| Draw the world | [Geometry](games/h3/geometry.md) · [Bitmaps](games/h3/bitmaps.md) · [Materials](games/h3/materials.md) · [Decals](games/h3/decals.md) · [Lighting](games/h3/lighting.md) · [Dynamic lighting](games/h3/dynamic-lighting.md) · [Halo 3 material inputs and shader parameters](games/h3/material-inputs.md) |
 | Convert objects | [Objects](games/h3/objects.md) · [Animation](games/h3/animation.md) · [HUD](games/h3/hud.md) · [Sound](games/h3/sound.md) |
 | Build the sandbox | [Audit](games/h3/sandbox-audit.md) · [Weapons](games/h3/weapons.md) · [Equipment](games/h3/equipment.md) · [Vehicles](games/h3/vehicles.md) |
 
