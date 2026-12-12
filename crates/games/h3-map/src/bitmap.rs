@@ -13,6 +13,10 @@
 //!
 //! `docs/games/h3/bitmaps.md` has the layout and its evidence.
 
+#[path = "bitmap_index.rs"]
+mod index;
+pub use index::BitmapIndex;
+
 use std::io::{Read, Seek};
 use std::sync::Arc;
 
@@ -841,25 +845,19 @@ fn same_picture(a: &Image, b: &Image) -> bool {
         == (b.width, b.height, b.depth, b.kind, b.format, b.mip_count, b.more_flags, b.high_size > 0, b.interleaved)
 }
 
-/// Image `index` of the bitmap `bm` (a tag of `set.main`) whose own zone row
-/// is blank: a level's zone leaves out a bitmap it does not load, though the
-/// tag stays and the same tag has pixels in other maps of the set
-/// (`mainmenu.map` holds `mortar_blast_large`, which Riverworld's zone
-/// blanks; the other maps of the disc, added to the set by
-/// `disc::open_set_with_donors`, hold `masterchief_new_bump`, the Shade's
-/// maps, `decal_damage_cracker_2`; docs/games/h3/bitmaps.md, "Empty resource
-/// rows"). Looks the tag up by name in each shared map that has a tag index,
-/// in set order, takes its pixels when its image is the same picture and its
-/// own row is filled, and reads them through that map's own `zone`, `play`
-/// and pages. A map that cannot give them (its pages are in a map the set
-/// does not hold: `campaign.map` in a multiplayer set) is passed over, and
-/// its error is the answer only when no other map has them. `why` is the
-/// error when no shared map has the tag with pixels.
+/// A blank row carries the tag definition but no pixels. A full export
+/// indexes populated rows by tag path and image layout. A standalone map
+/// reader has access only to its own explicitly supplied shared resources.
 fn read_levels_shared<R: Read + Seek>(set: &mut MapSet<R>, bm: &Bitmap, tag: TagId, index: usize, why: String) -> Result<Vec<Level>> {
     let none = || Error::NoData(why.clone());
     let name = set.main.tag_name(tag).ok_or_else(none)?.to_owned();
-    let group = crate::FourCc::new("bitm").ok_or_else(none)?;
     let img = &bm.images[index];
+    if let Some(source) = &set.bitmaps {
+        return source.levels(&name, index, img)?.ok_or_else(|| {
+            Error::NoData(format!("{why}: no matching source bitmap {NOWHERE_BY_DESIGN}"))
+        });
+    }
+    let group = crate::FourCc::new("bitm").ok_or_else(none)?;
     let mut refused = None;
     for k in 0..set.shared.len() {
         let map = &mut set.shared[k].1;

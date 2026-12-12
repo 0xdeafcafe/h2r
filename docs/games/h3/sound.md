@@ -4,7 +4,11 @@ Status: Partly built (slice 9 of [import.md](import.md)). The acoustics palette 
 Code: `crates/games/h3-map/src/sound.rs` (`snd!` through `ugh!`), `crates/games/h3-assets/src/sounds.rs` (decode, encode, store), `crates/games/h3-convert/src/acoustics.rs` (palettes, clusters), `crates/games/h3-convert/src/sound_scenery.rs` (`ssce`), `sound_placement` in `crates/games/h3-convert/src/scenario.rs`, `sounds()` in `crates/apps/cmd-h1/src/h3_store_import.rs`, `sound_scenery_step` in `crates/apps/cmd-h1/src/h3_store_level.rs`. Tests: `h3-map/src/sound_tests.rs`, `h3-assets/src/sounds_tests.rs`, `h3-convert/src/{acoustics_tests,sound_scenery_tests,scenario_tests}.rs`.
 Switch: none. Evidence: [notes/2026-12-05-sound-evidence.md](notes/2026-12-05-sound-evidence.md) (Guardian's sounds), [notes/2026-12-06-sound-scenery-evidence.md](notes/2026-12-06-sound-scenery-evidence.md) (sound scenery, Halo 2's cluster ambience).
 
-`h2 import halo3` converts the background and inside cluster sounds and environments a level's acoustics palette names, the looping sound each sound scenery attaches, and every sound they name, into Halo 2 tags under `halo3\`. The audio is Halo 3's: its samples, permutations, track gains and distances; Halo 2's system only decides when it plays. Each XMA2 is decoded by `xma::decode` ([xma.md](../../formats/xma/xma.md); the LGPL code stays in `crates/formats/xma`) and stored as Xbox ADPCM as the Halo 1 import stores sounds. Each cluster names the entry Halo 3 gives it, so the indoor and outdoor ambience changes where Halo 3's does.
+`h2 import halo3` visits every `snd!`, `lsnd` and `snde` in each source. It exports a loop's tracks once and visits the remaining standalone sounds independently of the scenario. Each failed conversion is recorded by key.
+
+Objects, effects, palettes and sound scenery resolve references against the successful exports of that source. The map builder includes only sounds reached by the selected scenario and sandbox.
+
+Each XMA2 is decoded by `xma::decode` ([xma.md](../../formats/xma/xma.md); the LGPL code stays in `crates/formats/xma`) and stored as Xbox ADPCM as the Halo 1 import stores sounds. Each cluster names the entry Halo 3 gives it, so the indoor and outdoor ambience changes where Halo 3's does.
 
 ```mermaid
 flowchart LR
