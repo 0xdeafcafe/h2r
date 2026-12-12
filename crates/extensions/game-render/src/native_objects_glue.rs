@@ -36,6 +36,7 @@ use crate::native_world_glue::{Raw, StageDecoder, StageImages, StagePalettes, pa
 use native_render::stage_images::{LayeredImages, MapStageSource};
 
 mod display;
+mod far;
 pub mod host;
 mod hologram;
 mod hologram_material;
@@ -207,6 +208,9 @@ struct Models {
     /// The render models of the Halo 1 skies, drawn after the
     /// atmosphere's fog ([`sky::unfogged_model_ids`]).
     unfogged_skies: HashSet<TagId>,
+    /// The far models the 3D sky preset stands in the sky's painted
+    /// parts' place (`far.rs`), freed with the map.
+    far: Vec<far::FarModel>,
     retire: Option<native_map::RetireQueue>,
     sun_models: Option<native_render::sun_casters::SharedModels>,
     lit: Mutex<Option<LitObjects>>,
@@ -1809,6 +1813,12 @@ fn load_objects(
     // In one order for the reader and the loader ([`LoadAhead`]).
     let sky_models: Vec<TagId> = sky::model_ids(&opened).into_iter().collect();
     let unfogged_skies = sky::unfogged_model_ids(&opened);
+    // This map's skies are the 3D sky's survey and paint, and the last
+    // map's are dropped with their pictures: a map with no sky model has
+    // none, whatever the last had.
+    if state.lock().unwrap_or_else(|e| e.into_inner()).as_ref().is_some_and(owns) {
+        native_render::sky_paint::begin_map(generation);
+    }
     if definitions.is_empty() && sky_models.is_empty() {
         let current = state.lock().unwrap_or_else(|e| e.into_inner()).as_ref().is_some_and(owns);
         if current {
@@ -1879,10 +1889,17 @@ fn load_objects(
     }
     let Loaded { coverage, mut lit, h1, mut h3, casters } = loaded;
     // The sky models follow the definitions in the reader's order.
+    let donors = sky::donor_models(&opened);
     let skies = sky_models.into_iter().enumerate().map(|(n, mode)| {
         ahead.wait_for(definitions.len() + n);
         let read = ahead.take(mode);
-        (mode, sky::load(&mut opened, mode, read, &device, &queue, &mut lit, &mut h3))
+        let loaded = sky::load(&mut opened, mode, read, &device, &queue, &mut lit, &mut h3);
+        // A sky the preset reads its art from: its parts are offered, now
+        // the survey and the bodies' art take them after the camera's own.
+        if donors.contains(&mode) {
+            native_render::sky_paint::mark_donor(mode.0);
+        }
+        (mode, loaded)
     }).collect();
     // Every source read ahead has been asked for; what a refused model
     // left queued is not needed. The reader's decodes add their palettes.
@@ -1891,6 +1908,9 @@ fn load_objects(
         merge_used_palettes(&mut palettes, used);
     }
     drop(ahead);
+    // The far models the 3D sky preset names, read now the sky's parts have
+    // been offered (`sky_far::wanted`), their pipelines built with them.
+    let far = far::load_wanted(name, &palettes, &opened.formats, &device, &queue);
     // Every model's textures are uploaded: no decoded copy stays. Released
     // once here, not per definition, so a bitmap several models share is
     // decoded once.
@@ -1904,6 +1924,7 @@ fn load_objects(
         marker_variants,
         skies,
         unfogged_skies,
+        far,
         retire: Some(retire),
         lit: Mutex::new(lit),
         h1: Arc::new(Mutex::new(h1)),
@@ -3429,7 +3450,11 @@ impl native_render::stage::Stage for ObjectsPass {
     /// The opaque base's objects are layer 3; the late run is the sky's.
     fn layer(&self) -> Option<u8> { (self.slot == ViewSlot::OpaqueBase).then_some(3) }
 
-    fn mirrors(&self) -> bool { true }
+    /// A far model of the 3D sky (a `sky` stage in the opaque base,
+    /// `far.rs`) is not replayed in the mirrors and probes: they draw the
+    /// painted part it replaces (`far_painted`), so each target holds one
+    /// representation of it, not a ship over a painting.
+    fn mirrors(&self) -> bool { !(self.sky && self.slot == ViewSlot::OpaqueBase) }
 
     fn bodies_after(&self) -> u32 { self.bodies_after }
 

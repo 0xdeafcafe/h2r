@@ -377,12 +377,16 @@ impl Walk<'_> {
     /// Walk the arguments of a call that is not a sequence: their calls
     /// show at this tick, and the time they take is not counted, in the
     /// clock or in the length.
-    fn inside(&mut self, args: &[Form]) {
+    /// Whether any of them moved the clock or the length (a sleep inside).
+    fn inside(&mut self, args: &[Form]) -> bool {
         let (at, reach) = (self.tick, self.reach);
+        let mut moved = false;
         for a in args {
             self.form(a);
+            moved |= (self.tick, self.reach) != (at, reach);
             (self.tick, self.reach) = (at, reach);
         }
+        moved
     }
 
     fn form(&mut self, form: &Form) {
@@ -411,11 +415,14 @@ impl Walk<'_> {
                 self.inside(args);
             }
             "if" | "cond" | "begin_random" => {
-                let before = self.out.events.len();
-                self.inside(args);
-                // A branch that holds cutscene calls may or may not run.
-                if self.out.events.len() > before {
-                    self.out.open += 1;
+                let (before, before_open) = (self.out.events.len(), self.out.open);
+                // A branch may or may not run, and the time it takes is not
+                // counted after the join: what it holds, and what follows, is
+                // inferred when it holds cutscene calls or moves the clock.
+                self.out.open += 1;
+                let moved = self.inside(args);
+                if !(self.out.events.len() > before || moved) {
+                    self.out.open = before_open;
                 }
             }
             _ => {
@@ -765,6 +772,29 @@ mod tests {
         // inside the branch and the sleep of another script add nothing.
         assert_eq!((t.open, t.ticks), (3, 0));
         assert!(t.is_cinematic());
+    }
+
+    /// A branch's calls and what follows it are inferred, and so is what
+    /// follows a branch that only sleeps (its time is not counted).
+    #[test]
+    fn a_branch_marks_what_it_holds_and_what_follows_as_inferred() {
+        let src = "(script static void s\n  (begin\n    (camera_set cam_a 0)\n    \
+            (if (some_test) (begin (cinematic_set_title t)))\n    (sleep 5)\n    (camera_set cam_b 0)))\n";
+        let t = timeline(src, "s", &|_| false).unwrap();
+        let open: Vec<_> = t.events.iter().map(|e| e.after_open).collect();
+        assert_eq!(open, [false, true, true]);
+        assert_eq!(t.open, 1);
+        let src = "(script static void s\n  (begin\n    (camera_set cam_a 0)\n    (sleep 30)\n    \
+            (if (some_test) (sleep 10))\n    (camera_set cam_b 0)))\n";
+        let t = timeline(src, "s", &|_| false).unwrap();
+        let open: Vec<_> = t.events.iter().map(|e| e.after_open).collect();
+        assert_eq!(open, [false, true], "a conditional sleep leaves what follows a lower bound");
+        assert_eq!(t.open, 1);
+        // A branch that does nothing leaves the clock certain.
+        let src = "(script static void s\n  (begin\n    (camera_set cam_a 0)\n    (if (some_test) (begin))\n    \
+            (camera_set cam_b 0)))\n";
+        let t = timeline(src, "s", &|_| false).unwrap();
+        assert_eq!((t.open, t.events.iter().any(|e| e.after_open)), (0, false));
     }
 
     #[test]

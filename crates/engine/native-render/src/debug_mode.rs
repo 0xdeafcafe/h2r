@@ -186,12 +186,28 @@ pub fn maps_wanted() -> bool {
     MAPS_WANTED.load(Ordering::Relaxed)
 }
 
+/// The world that last prepared a draw draws the debug view's fixed pass
+/// (`GpuWorld::draws_debug_view`, which notes it): the world published and
+/// drawn, not the one last built. A producer announces its maps
+/// ([`world_has_maps`]) before its replacement is published, and until it is
+/// the older world still draws its programs.
+static WORLD_DRAWN_WITH_MAPS: AtomicBool = AtomicBool::new(false);
+
+/// The world now drawing says whether it draws the debug view's fixed pass
+/// in this mode (`GpuWorld::draws_debug_view`).
+pub fn note_world_drawn(draws_debug_view: bool) {
+    WORLD_DRAWN_WITH_MAPS.store(draws_debug_view, Ordering::Relaxed);
+}
+
 /// Whether the world draws a debug view now: the mode replaces the
-/// programs and the world drawn has the maps for it. Its structure then
-/// draws in layer 3 alone (`GpuWorld::write_debug_frame`); the other
-/// layers' structure passes stand aside.
+/// programs and the world that draws has the maps for it
+/// ([`note_world_drawn`]; not the world last built, which may not be the
+/// published one yet). Its structure then draws in layer 3 alone
+/// (`GpuWorld::write_debug_frame`); the other layers' structure passes stand
+/// aside, and only while this holds, so a world that still draws its
+/// programs keeps its layers through a reload.
 pub fn world_debug_view() -> bool {
-    current().replaces_programs() && WORLD_MAPS.load(Ordering::Relaxed)
+    current().replaces_programs() && WORLD_DRAWN_WITH_MAPS.load(Ordering::Relaxed)
 }
 
 /// Whether the objects draw a flat grey now: a world debug view
@@ -280,7 +296,18 @@ mod tests {
         world_has_maps(true);
         set(DebugMode::LightmapDensity);
         assert!(!take_world_reload(), "the world drawn has them");
+        // The other layers follow the world that draws, not the one built:
+        // a replacement that has announced its maps while the older world
+        // still draws its programs leaves the layers whole.
+        note_world_drawn(false);
+        assert!(!world_debug_view(), "the published world has no maps yet");
+        assert!(!objects_grey());
+        note_world_drawn(true);
+        assert!(world_debug_view(), "the published world draws the fixed pass");
+        assert!(objects_grey());
         set(DebugMode::Lit);
+        assert!(!world_debug_view(), "the lit view drops nothing");
+        note_world_drawn(false);
     }
 
     #[test]

@@ -116,12 +116,17 @@ One game session per Studio instance, launched (the UI) or connected (agents onl
 - **Edit and Play.** `game.mode {mode: "edit"|"play", here?: bool}` is the
   Play bar's Edit/Play button and `P`, over the same pause and resume path
   (same tick, same Spartan, no relaunch). `edit` freezes the Spartan in place.
-  `play` resumes a frozen Spartan, else stands him at the camera's ground
-  point (Walk here, so the game at rest must be ready); `here: true` is Spartan
-  to camera, a Walk here that replaces him. It answers `{mode, requested}`
-  with the mode asked for, and is refused as `game.pause` is when no game of
-  Studio's can switch. `play.state` reports the result. `game.stop` ends the
-  game; the Play bar has no Stop.
+  `play` resumes a frozen Spartan or the game's own session pause (which
+  moves nothing), else stands him at the camera's ground point (Walk here, so
+  the game at rest must be ready; `here: true` asks for it explicitly and
+  replaces him). A Walk is checked whole before the camera, the mount or the
+  view change: the pairing, the session's writes (co-op and client refuse),
+  the open map, the local unit and its latest sample; a refusal emits
+  nothing, and a Walk from the game kept after Stop ends in `play.state`
+  `playing` like any start. It answers `{mode, requested}` with the mode
+  asked for, and is refused as `game.pause` is when no game of Studio's can
+  switch. `play.state` reports the result. `game.stop` ends the game; the Play
+  bar has no Stop.
 - **Game controls.** `game.play` queues the same action as F5. `game.stop` stops
   the game this editor launched. `game.control` accepts `pause`, `resume` or
   `step` as `action`. Step accepts 1 to 600 `ticks` (default 1).
@@ -253,8 +258,12 @@ One game session per Studio instance, launched (the UI) or connected (agents onl
   paired game's own frames, from the game's `render.picture` shared
   surfaces, else its ring ([game-view.md](../game-view.md#frames),
   `play/picture.rs`). `game.status` answers the session (above) with the link fields of
-  the published state (`state`, `why`, `socket`, `map`, `phase`, `paused`,
-  `tick`, `matches`, `open_map`, `live_edits`, `edits_blocked`, `games`,
+  the published state (`state`, `why`, `socket`, `map`, `phase`, `paused`
+  (the game's session pause or a pause in place), `session_paused` (the game's
+  own pause alone: an unmounted game still services calls), `stance` (the one
+  predicate for an owned, current, ready, writable game: `edit` is unmounted
+  and can be seeked, `playing`, `session_paused`, or `foreign` with
+  `stance_why`) and `resumable`, `tick`, `matches`, `open_map`, `live_edits`, `edits_blocked`, `games`,
   `ask`, `prompt`, `playtest_busy`, `link`), `camera` (`player`, `free` or
   `editor`, `game.camera`), `placement` (`docked` or `window`, with or
   without a session), `launched` and `picture`. `launched`

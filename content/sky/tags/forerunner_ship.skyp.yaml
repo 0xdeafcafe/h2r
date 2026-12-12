@@ -1,0 +1,30 @@
+# Forerunner ship (docs/engine/native-render/notes/2026-12-07-3d-sky.md,
+# "Presets"): High Charity's sky once it is the Forerunner ship's (07b,
+# `high_charity_2` and the conduit skies; names from the disc's
+# 07b_forerunnership.map): the rear supports, a volume of light and
+# bright points, with no body. Flat cards (N4a, N5a).
+format: 1
+family: halo2
+label: Forerunner ship
+about: The ship's rear supports, a light volume and bright points, as flat cards.
+seed: 'scenarios\skies\solo\highcharity\high_charity_2'
+layers:
+  horizon:
+    - shader: 'scenarios\skies\solo\highcharity\shaders\sky_panels'
+      bitmap: 'scenarios\skies\solo\highcharity\bitmaps\sky_high_rear_supports'
+      flat: true
+    - shader: 'scenarios\skies\solo\highcharity\shaders\sky_panels_det'
+      bitmap: 'scenarios\skies\solo\highcharity\bitmaps\sky_high_rear_supports_det'
+      flat: true
+    - shader: 'scenarios\skies\solo\highcharity\shaders\sky_high_vol'
+      bitmap: 'scenarios\skies\solo\highcharity\bitmaps\sky_high_vol'
+      flat: true
+    - shader: 'scenarios\skies\solo\highcharity\shaders\sky_high_point'
+      bitmap: 'scenarios\skies\solo\highcharity\bitmaps\sky_high_point'
+      flat: true
+    - shader: 'scenarios\skies\solo\highcharity\shaders\sky_high_point2'
+      flat: true
+atmosphere:
+  eye: ground
+  rayleigh: 0.8
+  mie: 1.8

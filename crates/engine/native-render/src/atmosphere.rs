@@ -107,13 +107,33 @@ impl Look {
     }
 }
 
-/// The map's item, and this session's dials over it.
+/// The dials a 3D sky preset sets over the map's item (`atmosphere:` of a
+/// `sky-preset`): the one removable overlay. A dial left `None` is the
+/// map's own.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Overlay {
+    pub rayleigh: Option<f32>,
+    pub mie: Option<f32>,
+    pub albedo: Option<f32>,
+    pub scale: Option<f32>,
+}
+
+impl Overlay {
+    /// Whether it sets no dial.
+    pub fn is_empty(&self) -> bool {
+        *self == Self::default()
+    }
+}
+
+/// The map's item (the immutable base: only a map load sets it), the one
+/// preset overlay over it and this session's dials over both.
 struct Held {
     item: Option<Look>,
+    overlay: Option<Overlay>,
     overrides: [Option<f32>; 8],
 }
 
-static HELD: Mutex<Held> = Mutex::new(Held { item: None, overrides: [None; 8] });
+static HELD: Mutex<Held> = Mutex::new(Held { item: None, overlay: None, overrides: [None; 8] });
 /// Bumped by every change of the look in force: the model and the LUTs
 /// are drawn again.
 static GENERATION: AtomicU64 = AtomicU64::new(1);
@@ -122,10 +142,54 @@ fn held() -> std::sync::MutexGuard<'static, Held> {
     HELD.lock().unwrap_or_else(|e| e.into_inner())
 }
 
-/// The map's `sky-light` item (`None`: no item, [`Look::default`]).
+/// The map's `sky-light` item (`None`: no item, [`Look::default`]). The
+/// base: a preset's overlay ([`set_overlay`]) is over it and never replaces it.
 pub fn set_look(look: Option<Look>) {
     held().item = look;
     GENERATION.fetch_add(1, Ordering::Relaxed);
+}
+
+/// Puts the one preset overlay in force (`None`, or one that sets no dial:
+/// none), over the map's item, so back on the original sky the look is the
+/// base again with no map reload. The look's generation moves only when the
+/// overlay changes.
+pub fn set_overlay(overlay: Option<Overlay>) {
+    let overlay = overlay.filter(|o| !o.is_empty());
+    let mut h = held();
+    if h.overlay != overlay {
+        h.overlay = overlay;
+        GENERATION.fetch_add(1, Ordering::Relaxed);
+    }
+}
+
+/// The preset overlay in force.
+pub fn overlay() -> Option<Overlay> {
+    held().overlay
+}
+/// Whether the eye stands above the air (a 3D sky preset's
+/// `atmosphere.eye: above`, `level_light::sky_preset_package::hand`): the
+/// Earth-orbit levels. Set at a map load; false on the ground.
+static EYE_ABOVE: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// Puts the eye above the air or on the ground. The look's generation
+/// moves when it changes, so the LUTs are drawn again.
+pub fn set_eye_above(above: bool) {
+    if EYE_ABOVE.swap(above, Ordering::Relaxed) != above {
+        GENERATION.fetch_add(1, Ordering::Relaxed);
+    }
+}
+
+/// Whether the eye stands above the air ([`set_eye_above`]).
+pub fn eye_above() -> bool {
+    EYE_ABOVE.load(Ordering::Relaxed)
+}
+
+/// The eye's altitude over the ground, km: [`model::EYE_ALTITUDE`] on the
+/// ground, the top of the air's height above it (`model::TOP` less
+/// `model::BOTTOM`) when [`eye_above`]. The one place a view's altitude is
+/// read from the preset's `eye`.
+pub fn eye_altitude() -> f32 {
+    if eye_above() { model::TOP - model::BOTTOM } else { model::EYE_ALTITUDE }
 }
 
 /// Sets `param`'s dial over the map's item (`None`: the item's value),
@@ -138,11 +202,17 @@ pub fn set_override(param: &str, v: Option<f32>) -> Result<(), String> {
     Ok(())
 }
 
-/// The look in force: the map's item (or the defaults) with the dials set
-/// this session over it.
+/// The look in force: the map's item (or the defaults), the preset's overlay
+/// over it, and the dials set this session over both.
 pub fn in_force() -> Look {
     let h = held();
     let mut look = h.item.unwrap_or_default();
+    if let Some(o) = h.overlay {
+        look.rayleigh = o.rayleigh.unwrap_or(look.rayleigh);
+        look.mie = o.mie.unwrap_or(look.mie);
+        look.albedo = o.albedo.unwrap_or(look.albedo);
+        look.scale = o.scale.unwrap_or(look.scale);
+    }
     for (i, v) in h.overrides.iter().enumerate() {
         if let Some(v) = v {
             look.set(i, *v);
@@ -1482,6 +1552,45 @@ mod tests {
         assert!(sky_view_due(last, (sun, light, 4), false), "the look");
         assert!(sky_view_due(last, (sun, light, 3), true), "the LUTs were drawn");
         assert!(sky_view_due(None, (sun, light, 3), false), "never drawn");
+    }
+
+    /// A preset's `eye: above` lifts the eye to the top of the air and
+    /// moves the look's generation once; back on the ground it is the
+    /// level's own altitude.
+    #[test]
+    fn the_eye_stands_above_the_air_when_a_preset_says_so() {
+        set_eye_above(false);
+        assert_eq!(eye_altitude(), model::EYE_ALTITUDE);
+        let before = generation();
+        set_eye_above(true);
+        assert!(eye_above() && generation() > before);
+        assert_eq!(eye_altitude(), model::TOP - model::BOTTOM);
+        set_eye_above(false);
+        assert!(!eye_above());
+    }
+
+    /// A preset's dials are one removable overlay over the map's item: put
+    /// on, the look has them; removed, the look is the item's exactly, and
+    /// the item set by a map load is never replaced by them.
+    #[test]
+    fn a_preset_overlay_is_removed_without_a_reload() {
+        let item = Look { mie: 0.5, rayleigh: 1.5, ..Look::default() };
+        set_look(Some(item));
+        set_overlay(None);
+        assert_eq!(in_force(), item);
+        let g = generation();
+        set_overlay(Some(Overlay { mie: Some(2.0), ..Overlay::default() }));
+        assert!(generation() > g);
+        assert_eq!(in_force(), Look { mie: 2.0, ..item }, "its dials over the item, the item's others kept");
+        let g = generation();
+        set_overlay(Some(Overlay { mie: Some(2.0), ..Overlay::default() }));
+        assert_eq!(generation(), g, "the same overlay changes nothing");
+        set_overlay(Some(Overlay::default()));
+        assert_eq!((in_force(), overlay()), (item, None), "an overlay that sets no dial is none");
+        set_overlay(Some(Overlay { rayleigh: Some(0.2), ..Overlay::default() }));
+        set_overlay(None);
+        assert_eq!(in_force(), item, "removed: the base look, as a load set it");
+        set_look(None);
     }
 
     fn noon() -> [f32; 3] {

@@ -1,0 +1,24 @@
+# Keyes night (docs/engine/native-render/notes/2026-12-07-3d-sky.md,
+# "Presets"): Keyes' two night skies (`sky_start`, `sky_exterior`): the night
+# set over the canyon and the exterior, with different horizons and light
+# counts. Shader leaves from the coverage review (the Halo 1 maps cannot be
+# read by `h2 tags`).
+format: 1
+family: halo1
+label: Keyes night
+about: The ring, Threshold and Basis at night over the canyon.
+seed: 'sky\sky_d20\sky_start\sky_start'
+bodies:
+  - kind: ring
+    art:
+      shader: 'ring night'
+  - kind: planet
+    art:
+      shader: 'threshold night'
+  - kind: moon
+    art:
+      shader: 'basis night'
+    phase: painted
+atmosphere:
+  eye: ground
+world: fixed

@@ -400,6 +400,7 @@ def root_exports():
             "content/sky/tags/delta_halo.skyp.yaml",
             "content/sky/tags/earth.clds.yaml",
             "content/sky/tags/earth.wrld.yaml",
+            "content/sky/tags/earth_city.skyp.yaml",
             "content/sky/tags/earth_coast.skyp.yaml",
             "content/sky/tags/fixed.wrld.yaml",
             "content/sky/tags/headlong.clds.yaml",

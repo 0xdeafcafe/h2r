@@ -1,0 +1,31 @@
+# Headlong dusk (docs/engine/native-render/notes/2026-12-07-3d-sky.md,
+# "Presets"): Headlong's sky: a dusk dome, low cloud, mist and scattered
+# sunlight, with no body. It wears New Mombasa's shaders (names from the
+# disc's headlong.map). Flat cards under the new atmosphere (N4a). The sky's
+# rotation (190 degrees) is the sky tag's, not the preset's.
+format: 1
+family: earth
+label: Headlong dusk
+about: A dusk dome, low cloud and mist with scattered sunlight, as flat cards.
+seed: 'scenarios\skies\multi\headlong\headlong'
+layers:
+  backdrop:
+    shader: 'scenarios\skies\solo\earthcity\shaders\nm_sky_dome'
+    bitmap: 'scenarios\skies\solo\earthcity\bitmaps\nm_sky_dome_color'
+    flat: true
+  horizon:
+    - shader: 'scenarios\skies\solo\earthcity\shaders\ec_sunlight_scattered'
+      bitmap: 'scenarios\skies\solo\earthcity\bitmaps\sunlight_scattered'
+      flat: true
+    - shader: 'scenarios\skies\solo\earthcity\shaders\ec_misty'
+      bitmap: 'scenarios\skies\solo\earthcity\bitmaps\ec_misty_mask'
+      flat: true
+    - shader: 'scenarios\skies\solo\earthcity\shaders\nm_clouds_low'
+      bitmap: 'scenarios\skies\solo\earthcity\bitmaps\clouds_low_mask_bridge'
+      flat: true
+  cloud: headlong
+atmosphere:
+  eye: ground
+  rayleigh: 1.3
+  mie: 2.2
+world: earth

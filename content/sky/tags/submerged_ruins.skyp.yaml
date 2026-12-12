@@ -1,0 +1,18 @@
+# Submerged ruins (docs/engine/native-render/notes/2026-12-07-3d-sky.md,
+# "Presets"): Regret's lake bed: terrain, three planes of ruins and light
+# cones under the water (`sky_underwater`, names from the disc's
+# 05b_deltatowers.map). No ring and no body: an arch must never be carried
+# through this sky. Picker-only; the level cuts to it.
+format: 1
+family: halo2
+label: Submerged lake
+about: The picture under the lake's surface, with no sky bodies.
+seed: 'scenarios\skies\solo\deltatemple\sky_underwater'
+layers:
+  backdrop:
+    shader: 'scenarios\skies\solo\deltatemple\shaders\sky_underwater'
+    bitmap: 'scenarios\skies\solo\deltatemple\bitmaps\sky_underwater'
+atmosphere:
+  eye: ground
+  rayleigh: 0.5
+  mie: 4.0
