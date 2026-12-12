@@ -1163,8 +1163,8 @@ impl<R: Read + Seek> Cx<'_, '_, R> {
         if palette {
             spec.lost.insert(0, particles::PALETTE_LOSS.into());
         }
-        if let Some(p) = read.physics {
-            let (mk, root) = particles::movement_tag(self.prefix, p)?;
+        if let Some(m) = read.movement {
+            let (mk, root) = particles::movement_tag_of(self.prefix, &m)?;
             self.push(Out { key: mk.clone(), root, raw: Vec::new(), refs: Refs::new() });
             spec.movement = Some(mk);
         }
@@ -1172,27 +1172,28 @@ impl<R: Read + Seek> Cx<'_, '_, R> {
     }
 
     /// The `prt3` `base` as the system `read` plays it: `base`, or when the
-    /// emitter's size or alpha is a curve of the particle's age, a copy of
-    /// it carrying the curves ([`particles::with_curves`]), written once
-    /// under its own key ([`particles::curve_key`]).
+    /// emitter's size or alpha is a curve, or its particle rotates, a copy of
+    /// it carrying them ([`particles::with_look`]), written once under its
+    /// own key ([`particles::look_key`]).
     fn particle_curves(&mut self, base: &TagKey, read: &particles::Emitter) -> TagKey {
-        if read.size_curve.is_none() && read.alpha_curve.is_none() {
+        let look = particles::Look::of(read);
+        if look.is_plain() {
             return base.clone();
         }
-        let key = particles::curve_key(base, read.size_curve, read.alpha_curve);
+        let key = particles::look_key(base, &look);
         if self.tags.iter().any(|o| o.key == key) {
             return key;
         }
         let Some(from) = self.tags.iter().find(|o| o.key == *base).map(|o| (o.root.clone(), o.refs.clone())) else {
             return base.clone();
         };
-        match particles::with_curves(&from.0, read.size_curve, read.alpha_curve) {
+        match particles::with_look(&from.0, &look) {
             Ok(root) => {
                 self.push(Out { key: key.clone(), root, raw: Vec::new(), refs: from.1 });
                 key
             }
             Err(why) => {
-                self.loss(base, format!("its size and alpha curves did not carry: {why}"));
+                self.loss(base, format!("its size, alpha and rotation did not carry: {why}"));
                 base.clone()
             }
         }
@@ -1208,10 +1209,20 @@ impl<R: Read + Seek> Cx<'_, '_, R> {
         }
         let shaders = self.particles.ok_or_else(|| "no Halo 2 particle stems were given".to_owned())?;
         let made = particles::convert_prt3(&mut self.set.main, id, key.clone(), self.prefix, shaders);
-        let r = made.map(|p| {
+        let r = made.map(|mut p| {
             let blend = p.blend;
-            let tint = p.palette.as_deref().and_then(|path| particles::palette_tint(&mut *self.set, path)).unwrap_or([1.0; 3]);
-            let palette = p.palette.is_some();
+            // The gradient's colour over the particle's age is the `prt3`'s
+            // colour (the emitter tint then stays white); a gradient that does
+            // not read stays a tint, and its colour over the age a loss.
+            let stops = p.palette.as_deref().and_then(|path| particles::palette_stops(&mut *self.set, path));
+            let carried = stops.and_then(|s| particles::with_colour(&p.root, s).ok());
+            let (tint, palette) = match carried {
+                Some(root) => {
+                    p.root = root;
+                    ([1.0; 3], false)
+                }
+                None => (p.palette.as_deref().and_then(|path| particles::palette_tint(&mut *self.set, path)).unwrap_or([1.0; 3]), p.palette.is_some()),
+            };
             self.push(Out { key: p.key, root: p.root, raw: Vec::new(), refs: p.refs });
             (blend, tint, palette)
         });
