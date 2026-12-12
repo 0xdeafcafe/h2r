@@ -552,7 +552,7 @@ into the item.
 |---|---|---|---|
 | | `gi.sky` (1.5) | the sky term's strength, on texels and surfels | yes |
 | | `gi.bounces` (3, at most 8), `gi.bounce.gain` (1) | bounce passes a burst; the bounce colour's scale, held under 0.95 | yes |
-| | `gi.lamps` (2), `gi.glow` (2) | placed lights' and glowing materials' strength | yes |
+| | `gi.lamps` (3), `gi.glow` (2.5) | placed lights' and glowing materials' strength | yes |
 | | `gi.water` (1) | the sun's glint and the sky's mirror image that water sends to its surroundings, under Evolved too ([live-bounce.md](live-bounce.md), "Water") | yes |
 | | `gi.fill` (1), `gi.floor` (0.03) | the fill emitter's share; the floor, `gi.floor * tint` | yes |
 | | `gi.view` (0) | one term alone: 1 sky, 2 bounce, 3 lamps, 4 fill, 5 exposure (`key * auto`) as grey | yes |

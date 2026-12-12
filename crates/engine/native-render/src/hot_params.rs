@@ -153,8 +153,8 @@ pub fn declare_lightmap_params(hub: &Hub) {
     // every one a dial of the Studio Environment tool's Live bounce group.
     let dials: [(&str, f32, &str, fn(f32)); 12] = [
         ("gi.sky", 1.5, "Dynamic: the sky light's strength", crate::live_bounce::set_sky),
-        ("gi.lamps", 2.0, "Dynamic: the placed lights' strength", crate::live_bounce::set_lamps),
-        ("gi.glow", 2.0, "Dynamic: the glowing materials' strength", crate::live_bounce::set_glow),
+        ("gi.lamps", 3.0, "Dynamic: the placed lights' strength", crate::live_bounce::set_lamps),
+        ("gi.glow", 2.5, "Dynamic: the glowing materials' strength", crate::live_bounce::set_glow),
         ("gi.fill", 1.0, "Dynamic: the fill's share (the light of emitters the disc lacks)", crate::live_bounce::set_fill),
         ("gi.floor", 0.03, "Dynamic: the least light, a dim sky colour (page units)", crate::live_bounce::set_floor),
         ("gi.bounces", 3.0, "Dynamic: bounce passes a burst runs after a change", crate::live_bounce::set_bounces),
