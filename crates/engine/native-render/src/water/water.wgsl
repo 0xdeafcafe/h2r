@@ -60,7 +60,10 @@ struct Look {
     layers: array<vec4<f32>, 4>,
     // x 1 when the look reflects its cube or the live probe only
     // (`Options::cube_reflection`): no mirror, no march.
+    // y is the slope map mip bias.
     reflect: vec4<f32>,
+    facing: vec4<f32>,
+    grazing: vec4<f32>,
 };
 
 @group(1) @binding(0) var<uniform> look: Look;
@@ -183,7 +186,8 @@ fn water_array_fs(a: texture_2d_array<f32>, uv: vec2<f32>, z: f32) -> vec4<f32> 
     let s = fract(z) * n;
     let lo = i32(floor(s)) % i32(n);
     let hi = (lo + 1) % i32(n);
-    return mix(textureSample(a, wrap, uv, lo), textureSample(a, wrap, uv, hi), fract(s));
+    let bias = look.reflect.y;
+    return mix(textureSampleBias(a, wrap, uv, lo, bias), textureSampleBias(a, wrap, uv, hi, bias), fract(s));
 }
 
 // A displacement fetch's three values (`reference::displacement_texel`).
@@ -359,6 +363,7 @@ fn fs_main(v: V) -> Out {
     if (refr_fixed) {
         shift_scale = 1.0;
     }
+    let painted_reflection = max(look.facing.a, look.grazing.a) > 0.0;
     let shift = look.refraction.x * bent * shift_scale * select(0.0, 1.0, refr_on);
     var at = v.position.xy + vec2<f32>(shift.x, -shift.y) * size;
     var ratio = water_depth_ratio(at, frag_w);
@@ -433,7 +438,8 @@ fn fs_main(v: V) -> Out {
     let diffuse = clamp(n.z, 0.0, 1.0) * look.diffuse.rgb * light * exposure;
     var bank = 1.0;
     if (look.foam.w > 1.5) {
-        bank = textureSample(watercolor_map, clamped_map, v.foam.xy).a;
+        let mask_uv = select(v.foam.xy, v.uv, painted_reflection);
+        bank = textureSample(watercolor_map, clamped_map, mask_uv).a;
     } else if (look.foam.w > 0.5) {
         bank = clamp(v.shape.w / max(look.bank.x, 1e-6), 0.0, 1.0);
     }
@@ -456,6 +462,20 @@ fn fs_main(v: V) -> Out {
     amount = clamp(amount * foam_t.a * foam_d.a, 0.0, 1.0);
     let foam = water_degamma(foam_t.rgb, look.curves.y) * water_degamma(foam_d.rgb, look.curves.y) * light * exposure;
 
+    // A painted reflection overlays the undistorted background. The
+    // surface normal drives the ramp while the ripples bend the cube.
+    // Apply its tint and opacity in the original screen colour space.
+    if (painted_reflection) {
+        let facing = clamp(dot(normalize(v.normal), view), 0.0, 1.0);
+        let ramp = mix(look.grazing, look.facing, facing);
+        // Cube texels and the live probe are already display colours.
+        // Applying the HDR tone curve again bleaches the horizon.
+        let live = look.modes.y > 0.5 && xps_ssr.eye.w > 0.5;
+        let reflected = select(cube.rgb, probe.rgb, live) * ramp.rgb;
+        let coverage = clamp(bank * ramp.a * look.modes.w, 0.0, 1.0);
+        let over = mix(scene_here, reflected, coverage);
+        return Out(vec4<f32>(mix(over, water_to_screen(foam), amount), 1.0), depth);
+    }
     let water = mix(refraction, reflection, fresnel) + diffuse;
     let banked = mix(behind, water, bank);
     let lit = mix(banked, foam, amount);

@@ -283,7 +283,13 @@ fn the_look_block_carries_the_slope_layers_and_the_cube_flag() {
     assert_eq!(row(22), [8.0, 8.0, 0.0, 0.0]);
     assert_eq!((row(24)[0], row(14)[1]), (0.0, 2.0), "an ordinary look keeps Full");
     l.options.cube_reflection = true;
+    l.params[param::FACING..param::GRAZING].copy_from_slice(&[0.3, 0.5, 0.48, 0.1]);
+    l.params[param::GRAZING..param::SLOPE_LOD_BIAS].fill(1.0);
+    l.params[param::SLOPE_LOD_BIAS] = 0.6;
     let b = look_block(&l, 10.0, 1.0, Mode::Full, [0.0; 3], [0.0; 2]);
+    assert_eq!(b[4 * 24 + 1], 0.6);
+    assert_eq!(&b[4 * 25..4 * 26], &[0.3, 0.5, 0.48, 0.1]);
+    assert_eq!(&b[4 * 26..], &[1.0; 4]);
     assert_eq!((b[4 * 24], b[4 * 14 + 1]), (1.0, 1.0), "a cube look takes Planar's row");
     let b = look_block(&l, 10.0, 1.0, Mode::Retail, [0.0; 3], [0.0; 2]);
     assert_eq!(b[4 * 14 + 1], 0.0);

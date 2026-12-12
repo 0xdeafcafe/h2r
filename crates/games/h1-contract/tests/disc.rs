@@ -231,3 +231,42 @@ fn ce_shader_tags_read_with_the_pc_type_numbering() {
     let _ = H1Group::new(b"scex");
     println!("{text}");
 }
+
+/// Independent of the reader's field constants. The two half-tile phases
+/// distinguish the UV words from the adjacent speed and repeat count.
+#[test]
+#[ignore = "reads the Halo 1 disc ($H1_ISO)"]
+fn b30_water_reads_all_four_moving_ripples() {
+    use shaders::water::{self, Ripple};
+
+    let path = std::env::var("H1_ISO").expect("set H1_ISO");
+    let mut iso = xiso::Xiso::open(BufReader::new(File::open(path).unwrap())).unwrap();
+    let disc = h1_map::disc::Disc::open(&mut iso).unwrap();
+    let entry = disc.maps.iter().find(|e| e.path.eq_ignore_ascii_case("/maps/b30.map")).unwrap();
+    let map = H1Map::from_reader(Cursor::new(iso.read(entry).unwrap())).unwrap();
+    let tag = map.tags().iter().find(|t| t.group == H1Group::new(b"swat")).unwrap();
+    let data = map.tag_data(tag).unwrap();
+    let block = water::ripples(data, &resolver(&map)).unwrap().unwrap();
+    assert_eq!(u16::from_le_bytes(data[water::RIPPLE_MIPS..][..2].try_into().unwrap()), 4);
+    for (at, expected) in [(water::RIPPLE_FADE, 0.9), (water::RIPPLE_BIAS, 0.6)] {
+        assert_eq!(f32::from_le_bytes(data[at..][..4].try_into().unwrap()), expected);
+    }
+    let [facing, grazing] = water::reflection_ramp(data).unwrap();
+    assert_eq!(grazing, [1.0; 4]);
+    for (v, expected) in facing.into_iter().zip([77.0 / 255.0, 130.0 / 255.0, 124.0 / 255.0, 0.1]) {
+        assert!((v - expected).abs() < 0.00001);
+    }
+    let layers = Ripple::read_all(block);
+    let expected = [
+        (0.0, 0.03, [0.0, 0.0]),
+        (120.0, 0.02, [0.0, 0.5]),
+        (90.0, 0.05, [0.5, 0.0]),
+        (-90.0, 0.025, [0.0, 0.0]),
+    ];
+    assert_eq!(layers.len(), expected.len());
+    for (layer, (degrees, speed, offset)) in layers.iter().zip(expected) {
+        assert!((layer.angle.to_degrees() - degrees).abs() < 0.001);
+        assert_eq!((layer.contribution, layer.velocity, layer.offset, layer.repeats),
+                   (0.3, speed, offset, 1));
+    }
+}

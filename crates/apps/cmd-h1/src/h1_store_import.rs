@@ -61,7 +61,7 @@ pub fn converter_version() -> String {
 }
 
 /// Raised when the level step's output changes for the same source.
-pub const LEVEL_CONVERTER: u32 = 27;
+pub const LEVEL_CONVERTER: u32 = 30;
 
 /// The sandbox a level is native to.
 const NATIVE: &str = "halo1";
@@ -1364,6 +1364,7 @@ fn level_made(k: &TagKey, held: bool) -> bool {
                 | b"shad"
                 | b"stem"
                 | b"spas"
+                | b"vrtx"
                 | b"hmt "
                 | b"itmc"
                 | b"vehc"
