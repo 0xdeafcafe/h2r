@@ -250,7 +250,7 @@ The level backend (`vfs::level_map::LevelMapBackend`) holds an image's skeleton 
 
 A level loads only when every raw file its extents name is in the store at the extent's length (`StoreFile::check_raws`): otherwise the open is refused with one line naming the hash and the range (`Loaded::Failed`), and the game's map copy never meets the gap mid-file. `workspace::level::open_image` applies the same check, so a cached image whose raw file is gone or short is built again (`put_raw` writes a raw file of another length anew). Tests: `level_map_an_image_with_a_raw_file_gone_refuses_the_open`, `an_image_whose_raw_file_is_gone_or_short_is_not_a_hit`.
 
-`workspace::level_sandbox::assemble_sandbox` builds multiplayer images from loose tags in every sandbox, including a Halo 2 level in its native sandbox. Resource caches, native retail campaign and archived files without a scenario manifest still use the file backend.
+`workspace::level_sandbox::assemble_sandbox` builds campaign and multiplayer images from loose tags in every sandbox, including Halo 2 in its native sandbox. Each image gets a fresh header, its scenario dependencies and the package items for its scope. Resource caches and archived files without a scenario manifest use the file backend.
 
 ```text
 scenario and globals, implicit sound and picture keys
