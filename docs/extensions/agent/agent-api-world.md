@@ -256,8 +256,8 @@ h2 agent memory.tags '{}'
 
 ## `world.ai`
 
-`h2 agent world.ai` returns `{at, globals, actors}` at one game boundary and takes
-no parameters (`crates/extensions/agent/src/ai.rs`). `globals` is `{on, initialised}`,
+`h2 agent world.ai` returns `{at, globals, actors}` at one game boundary
+(`crates/extensions/agent/src/ai.rs`). `globals` is `{on, initialised}`,
 the two bytes of the AI globals (`[0x4f55d0]`, `+0` and `+1`) that
 `ai_update` (`0x1c83c0`) needs set before it runs any actor, or null
 before the globals exist. Each allocated actor has its
@@ -267,6 +267,14 @@ when available (`behavior_name`), and combat status. A missing unit,
 squad or behaviour is JSON null. The actor datum and unit ID have separate
 lifetimes: compare the same unit across ticks to measure movement, weapon
 and vehicle changes.
+
+Pass `{"movement":true}` for a `movement` sample on each actor. It uses
+the same biped fields as [`probe.move`](agent-api.md), including the
+unit's throttle and aim under `control`, the playing animation channels,
+position, velocity and ground support. The sample sends no input.
+
+A missing, stale or non-biped unit gives null. An unreadable sample gives
+`{"unreadable":reason}`. The field is absent by default.
 
 `sector` is the actor's cached sector index in the active BSP when in
 range, otherwise null; `location_cached` distinguishes a pending refresh
