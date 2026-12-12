@@ -21,7 +21,9 @@ click in World ──► BspAction::Pick ─► hit on open mesh, or a nearer cl
 panel / bsp.mesh.op ─► ModelAction::Seal + Apply ─► GeometrySession::apply
                                      ─► follows(t)? ─► stroke_collision(t)
                                          (StructureLevel::rebuild, portals, paths)
-                                     ─► push_geometry_changes ─► live view
+                                     ─► push_geometry_changes ─► the save
+                                     ─► play/raw_sync, collision_sync ─► the
+                                         paired game, the World's picture
 Save ─► App::save_bsp ─► file / map package: Action::Save
                        └► edit target: geometry_map ─► content::patch::diff
                                          ─► put_map_patch (map-patch item)
@@ -264,7 +266,12 @@ selected faces' **material** (a picker of the BSP's shaders with a
 search: picking one retextures the selection), and **Paint the texture**
 with the Textures tool's size, opacity and colour and Save for the bitmap
 painted last. The badges say **Needs rebake** (with Bake in Environment)
-and **Collision behind**.
+and **Collision behind**. One line says how far the edit has reached the
+paired game, whose picture the World is: the furthest-behind state of
+the whole BSP's own targets, with what to do while some of it waits (no
+game, View mode, a grown portal block, after reload, a conflict;
+[modeling.md](../../tools/mesh-edit/modeling.md), "In the World"). The
+single cluster's line is the Modeling panel's, under its check line.
 
 ### Retexture and paint
 

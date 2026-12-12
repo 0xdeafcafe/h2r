@@ -285,6 +285,9 @@ fn a_stroke_is_live_collision_and_the_live_save_leaves_it_out() {
     };
     assert!(!p.tags.iter().any(inside));
     assert!(p.grown.iter().all(|g| g.name.starts_with("portal")), "{:?}", p.grown.iter().map(|g| g.name).collect::<Vec<_>>());
+    // Each grown block names the structure that grew it.
+    assert_eq!(p.grown_tags.len(), p.grown.len());
+    assert!(p.grown_owned().all(|(tag, _)| tag == structure()));
     let portal = &file.portals[0].element;
     let full = s.changes().unwrap();
     let touches = |p: &Patches| p.tags.iter().any(|w| w.address >= portal.address && w.address < portal.address + PORTAL_SIZE as u32);

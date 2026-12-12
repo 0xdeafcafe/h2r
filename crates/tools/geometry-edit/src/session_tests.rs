@@ -249,7 +249,6 @@ fn a_count_change_on_a_map_that_cannot_take_raw_data_is_refused_and_named() {
     let e = s.changes().unwrap_err().to_string();
     assert!(e.contains(&cluster().id()) && e.contains("grown"), "{e}");
     assert!(s.check(None)[0].refused.is_some());
-    assert_eq!(s.preview_positions(cluster()), None);
 }
 
 #[test]
@@ -374,24 +373,6 @@ fn a_failed_op_list_changes_nothing() {
 }
 
 #[test]
-fn the_preview_redraws_the_cluster_with_the_moved_vertex() {
-    let (_, mut s) = opened();
-    let before = s.previews();
-    assert_eq!(before.len(), 1);
-    assert_eq!(
-        (before[0].bsp, before[0].drawn.clone()),
-        (fixture::id(4), vec![Drawn::Cluster(0)])
-    );
-    lift(&mut s, [4.0, 4.0, 0.0], 1.0);
-    let after = s.previews();
-    assert_eq!(after[0].positions.len(), 4);
-    assert!(after[0].positions.contains(&[4.0, 4.0, 1.0]));
-    assert!(!after[0].positions.contains(&[4.0, 4.0, 0.0]));
-    assert!(s.undo());
-    assert_eq!(s.previews(), before);
-}
-
-#[test]
 fn a_sculpt_stroke_on_a_cluster_whose_level_collision_cannot_be_read_is_refused() {
     // The textured map's structure has no collision BSP: a stroke must
     // rebuild it (level_rebuild_tests.rs), so it is refused, by name.
@@ -463,9 +444,9 @@ fn a_meshs_class_is_worked_out_once_and_again_after_an_edit() {
     };
     assert_eq!(s.class(cluster()), Some(WriteClass::Unchanged));
     let first = cached(&s).unwrap();
-    // A redraw and a check reuse it.
-    s.previews();
+    // A check and a save's collect reuse it.
     s.check(None);
+    let _ = s.changes();
     assert!(Arc::ptr_eq(&first, &cached(&s).unwrap()));
     // An edit makes a new mesh: its class is worked out again.
     lift(&mut s, [4.0, 4.0, 0.0], 1.0);

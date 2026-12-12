@@ -413,6 +413,9 @@ pub fn whole_rows(ui: &Ui, app: &mut App, actions: &mut Vec<Action>) {
         "{} \u{b7} {} clusters \u{b7} {} faces \u{b7} {} selected",
         s.label, s.clusters, s.faces, s.selected
     ));
+    if let Some(state) = app.geometry_in_game() {
+        super::modeling::in_game_line(ui, &state);
+    }
     whole_tools(ui, &mut app.bsp.whole_tools.clone(), actions);
     material_row(ui, app, actions);
     paint_row(ui, app, actions);
