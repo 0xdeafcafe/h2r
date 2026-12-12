@@ -225,6 +225,57 @@ pub fn powerup(flavor: i64) -> Option<(i16, f32)> {
     }
 }
 
+/// The retail Halo 2 tags an equipment pickup takes where Halo 2 has the
+/// same thing: its pickup sound (`eqip +0x134`) and its detonation effect
+/// (`item +0x11c`), as store keys of Halo 2's own (no import prefix).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct Halo2Stand {
+    pub pickup_sound: Option<&'static str>,
+    pub detonation_effect: Option<&'static str>,
+}
+
+/// Halo 2's own pickup sound and detonation effect for the pickup `kind`
+/// (the powerup's `flavor`: 0 red, 1 blue), by what Halo 2's own `eqip` of
+/// the same thing holds (V: retail `frag_grenade`, `plasma_grenade` and
+/// `active_camouflage` read from the extracted store). Halo 2's
+/// `over_shield` has no pickup sound, and the spike, firebomb and
+/// custom-powerup pickups have no Halo 2 counterpart: those, and a slot a
+/// Halo 2 tag leaves empty, keep Halo 3's own (converted when it converts).
+pub fn halo2_stand(kind: EquipmentKind, flavor: Option<i64>) -> Halo2Stand {
+    match (kind, flavor) {
+        (EquipmentKind::Grenade(0), _) => Halo2Stand {
+            pickup_sound: Some("sound\\weapons\\frag_grenade\\frag_ammo"),
+            detonation_effect: Some("effects\\impact\\explosion_small\\frag_grenade\\airborne_detonation"),
+        },
+        (EquipmentKind::Grenade(1), _) => Halo2Stand {
+            pickup_sound: Some("sound\\weapons\\plasma_grenade\\grenade_plas_ammo"),
+            detonation_effect: Some("effects\\impact\\explosion_small\\plasma_grenade\\equipment_detonation"),
+        },
+        (EquipmentKind::Powerup, Some(1)) => {
+            Halo2Stand { pickup_sound: Some("sound\\game_sfx\\multiplayer\\pickup_invis"), detonation_effect: None }
+        }
+        _ => Halo2Stand::default(),
+    }
+}
+
+/// The store path of Halo 2's own model (its `hlmt` and `mode` share it)
+/// for a powerup of `flavor` (0 red: the over shield, 1 blue: the active
+/// camouflage); `None` for any other pickup, which draws its Halo 3 model.
+pub fn halo2_model(flavor: Option<i64>) -> Option<&'static str> {
+    match flavor {
+        Some(0) => Some("objects\\powerups\\over_shield\\over_shield"),
+        Some(1) => Some("objects\\powerups\\active_camouflage\\active_camouflage"),
+        _ => None,
+    }
+}
+
+/// An equipment's item-layer effect and sound slots Halo 2's `eqip` plays
+/// and Halo 3's names: (Halo 2 path, Halo 3 name).
+pub const EQUIPMENT_EFFECTS: &[(&str, &str)] = &[
+    ("item.collision_sound", "collision_sound"),
+    ("item.detonating_effect", "detonating_effect"),
+];
+
 /// `weap` root fields copied value for value: (Halo 2 path, Halo 3 name).
 /// Same meaning and unit in both games by the retail plugin names; the
 /// angles are radians in both tags.
@@ -2295,6 +2346,7 @@ impl<R: Read + Seek> Cx<'_, '_, R> {
         let tag = self.set.main.read_typed(id)?;
         let s = &tag.root;
         let what = key.to_string();
+        let mut flavor_of = None;
         let (powerup_type, grenade_type, time) = match kind {
             // The globals' four slots: fragmentation, plasma, spike (2) and firebomb (3); Halo 2's
             // retail values are 0 and 1, the Halo 3 grenade sim reads the other two.
@@ -2310,6 +2362,7 @@ impl<R: Read + Seek> Cx<'_, '_, R> {
                     .ok_or_else(|| Error::Unsupported(format!("{what}: no multiplayer powerup block: not a powerup")))?;
                 let (t, secs) = powerup(flavor)
                     .ok_or_else(|| Error::Unsupported(format!("{what}: powerup flavour {flavor} has no Halo 2 powerup type")))?;
+                flavor_of = Some(flavor);
                 (t, 0, secs)
             }
             EquipmentKind::Deployable(Deployable::CustomPowerup) => (CUSTOM_POWERUP.0, 0, CUSTOM_POWERUP.1),
@@ -2321,7 +2374,15 @@ impl<R: Read + Seek> Cx<'_, '_, R> {
         let d = def(b"eqip");
         let mut r = defs::default_record(d);
         let mut refs = Refs::new();
-        let model = self.model_ids(&mut refs, s, &what, true)?;
+        // The red and blue powerups are Halo 2's over shield and active camouflage: they draw
+        // with Halo 2's own model (its plasma shaders have no Halo 3 counterpart to convert).
+        let model = match halo2_model(flavor_of) {
+            Some(path) => Some((
+                refs.id(&TagKey::new(FourCC(*b"hlmt"), path.to_owned())),
+                refs.id(&TagKey::new(FourCC(*b"mode"), path.to_owned())),
+            )),
+            None => self.model_ids(&mut refs, s, &what, true)?,
+        };
         if model.is_none() {
             return Err(invalid(format!("{what}: no model (hlmt): nothing to draw or pick up")));
         }
@@ -2330,8 +2391,28 @@ impl<R: Read + Seek> Cx<'_, '_, R> {
         put(&mut r, "powerup_type", Num::Int(i64::from(powerup_type)))?;
         put(&mut r, "grenade_type", Num::Int(i64::from(grenade_type)))?;
         put(&mut r, "powerup_time", Num::Float(time))?;
-        self.left_out(&key, s, &["pickup_sound", "collision_sound"], "sounds not converted (next step)");
-        self.left_out(&key, s, &["activation_effect", "active_effect", "deactivation_effect", "detonating_effect", "detonation_effect"], "effects not converted (next step)");
+        // The pickup sound and detonation effect are Halo 2's own where Halo 2 has the same
+        // pickup ([`halo2_stand`]), else Halo 3's, converted when it converts.
+        let stand = halo2_stand(kind, flavor_of);
+        for (path, group, own, h3_name) in [
+            ("pickup_sound", b"snd!", stand.pickup_sound, "pickup_sound"),
+            ("item.detonation_effect", b"effe", stand.detonation_effect, "detonation_effect"),
+        ] {
+            let v = match own {
+                Some(p) => Some(Val::tag(FourCC(*group), refs.id(&TagKey::new(FourCC(*group), p.to_owned())))),
+                None => self.effect_slot(&mut refs, &key, s, h3_name)?,
+            };
+            if let Some(v) = v {
+                set(&mut r, path, v)?;
+            }
+        }
+        self.effect_slots(&mut r, &mut refs, &key, s, EQUIPMENT_EFFECTS)?;
+        self.left_out(
+            &key,
+            s,
+            &["activation_effect", "active_effect", "deactivation_effect"],
+            "effects Halo 2's eqip has no slot for (a Halo 2 pickup is not activated; a deployable's are the equipment step's)",
+        );
         self.item_water(&mut r, &key, id, s, &what)?;
         let mut collection = None;
         // The spike and firebomb pickups have a Halo 2 stand-in (the plasma grenade) under a

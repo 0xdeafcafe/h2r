@@ -690,6 +690,17 @@ const HOLDS: [&str; 12] = [
     "game_state.multi_team",
 ];
 
+/// Halo 3's stacked overshield levels (the extra shield meter layers).
+const OVERSHIELD_LAYERS: [&str; 3] =
+    ["unit_misc_state.overshield_2", "unit_misc_state.overshield_3", "unit_misc_state.overshield_4"];
+
+/// Why an overshield layer is not drawn: Halo 2's overshield is not a HUD
+/// state. Its one shield meter takes the shield on input 16 (a value past 1
+/// while an over shield stands, as the retail sheet's overshield state is
+/// input 16 at 2.0, `hud-kit`'s `retail_states`) and shows on word A `0x1000`
+/// at every level, so no state word selects a layer.
+pub const OVERSHIELD_REASON: &str = "Halo 2's HUD draws an over shield on its one shield meter (input 16 past 1, shown on word A 0x1000 at every level), so Halo 3's stacked layer has no widget of its own";
+
 /// The fields of the state block that never gate: hidden-state words
 /// (they hide), the flash words (the plugin's notes: a flash word plays an
 /// animation, the widget is drawn), and the view (`fullscreen`).
@@ -723,6 +734,12 @@ pub fn gate(c: &Collection, w: &Widget) -> std::result::Result<Gate, String> {
             });
             match special {
                 Some(g) => out = g,
+                None if flags.iter().all(|f| OVERSHIELD_LAYERS.contains(f)) => {
+                    return Err(format!(
+                        "gated by {}, which Halo 2's HUD has no state for: {OVERSHIELD_REASON}",
+                        flags.join("|")
+                    ));
+                }
                 None => return Err(format!("gated by {}, which Halo 2's HUD has no state for", flags.join("|"))),
             }
         }
@@ -858,7 +875,7 @@ pub fn plan_unit(chud: &Chud) -> Plan {
                 continue;
             }
             if shield && !w.states.contains("unit_misc_state.shield_available") {
-                lose(&mut plan, c, w, "an overshield layer");
+                lose(&mut plan, c, w, format_args!("an overshield layer: {OVERSHIELD_REASON}"));
                 continue;
             }
             if w.active_animation.as_deref().is_some_and(|a| a.ends_with("\\invisible")) {

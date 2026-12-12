@@ -1434,3 +1434,34 @@ fn a_flash_blend_maps_to_halo_2_s_nearest_type() {
     assert_eq!(exact, vec![true, true, true, false, true, false, false]);
     assert_eq!((0..7).map(|k| flash_type(k).0).collect::<Vec<_>>(), vec![1, 2, 6, 2, 3, 1, 5]);
 }
+
+/// A pickup takes Halo 2's own tags where Halo 2 has the same thing: the
+/// frag and plasma grenades their sound and detonation effect, the blue
+/// powerup the camouflage's pickup sound; the red and blue powerups draw
+/// Halo 2's models; the spike, firebomb and custom pickups have none.
+#[test]
+fn a_pickup_takes_halo_2_s_own_tags_where_halo_2_has_the_same_thing() {
+    let frag = halo2_stand(EquipmentKind::Grenade(0), None);
+    assert_eq!(frag.pickup_sound, Some("sound\\weapons\\frag_grenade\\frag_ammo"));
+    assert_eq!(frag.detonation_effect, Some("effects\\impact\\explosion_small\\frag_grenade\\airborne_detonation"));
+    let plasma = halo2_stand(EquipmentKind::Grenade(1), None);
+    assert_eq!(plasma.pickup_sound, Some("sound\\weapons\\plasma_grenade\\grenade_plas_ammo"));
+    assert!(plasma.detonation_effect.is_some_and(|p| p.ends_with("plasma_grenade\\equipment_detonation")));
+    assert_eq!(halo2_stand(EquipmentKind::Powerup, Some(1)).pickup_sound, Some("sound\\game_sfx\\multiplayer\\pickup_invis"));
+    // Halo 2's over shield has no pickup sound of its own, so Halo 3's stays.
+    assert_eq!(halo2_stand(EquipmentKind::Powerup, Some(0)), Halo2Stand::default());
+    for k in [
+        EquipmentKind::Grenade(2),
+        EquipmentKind::Grenade(3),
+        EquipmentKind::Deployable(Deployable::CustomPowerup),
+        EquipmentKind::Deployable(Deployable::Jammer),
+    ] {
+        assert_eq!(halo2_stand(k, None), Halo2Stand::default(), "{k:?}");
+    }
+    assert_eq!(halo2_model(Some(0)), Some("objects\\powerups\\over_shield\\over_shield"));
+    assert_eq!(halo2_model(Some(1)), Some("objects\\powerups\\active_camouflage\\active_camouflage"));
+    assert_eq!(halo2_model(None), None);
+    assert_eq!(powerup(0), Some((2, 60.0)));
+    assert_eq!(powerup(1), Some((3, 45.0)));
+    assert_eq!(powerup(2), None);
+}

@@ -51,6 +51,22 @@ The role decides the kind, as it decides a grenade's type ([weapons.md](weapons.
 
 The custom powerup converts as a Halo 2 over shield (powerup type 2, 60 seconds) with kind 9: Halo 3 keeps its traits in the game variant, which the converter does not read (named loss on the tag).
 
+### Halo 2's own tags
+
+Where Halo 2 has the same pickup, the `eqip` names Halo 2's retail tags and not a conversion of Halo 3's (`arsenal::halo2_stand`, `halo2_model`; the keys carry no import prefix):
+
+| Pickup | Model (`hlmt`, `mode`) | Pickup sound | Detonation effect |
+|---|---|---|---|
+| frag grenade | Halo 3's | `sound\weapons\frag_grenade\frag_ammo` | `effects\impact\explosion_small\frag_grenade\airborne_detonation` |
+| plasma grenade | Halo 3's | `sound\weapons\plasma_grenade\grenade_plas_ammo` | `effects\impact\explosion_small\plasma_grenade\equipment_detonation` |
+| red powerup | `objects\powerups\over_shield\over_shield` | Halo 3's (Halo 2's over shield has none) | none |
+| blue powerup | `objects\powerups\active_camouflage\active_camouflage` | `sound\game_sfx\multiplayer\pickup_invis` | none |
+| spike, firebomb, custom powerup, deployables | Halo 3's | Halo 3's | Halo 3's |
+
+A slot with no Halo 2 tag is Halo 3's own `snd!` or `effe`, converted when it converts (`Cx::effect_slot`) and named when not (the import runs without a sound store only in tests). `collision_sound` and `detonating_effect` convert the same way (`EQUIPMENT_EFFECTS`). Halo 3's `activation_effect`, `active_effect` and `deactivation_effect` have no slot in Halo 2's `eqip` and stay named losses. The pickup's bounding radius is Halo 3's.
+
+What a unit shows while camouflaged or overshielded is Halo 2's own too: a converted player's `hlmt` names the retail `active_camo` shader (`hlmt +0x94`), and, in its damage information, the shield-hit and overshield shaders (first and third person) and the shield damaged, depleted and recharging effects of Halo 2's `masterchief_mp` or `elite_mp` (`characters::SPARTAN_LOOKS`, `ELITE_LOOKS`, `apply_shield_looks`). Vehicles carry none.
+
 ## Placement
 
 A Halo 3 level places items through a Halo 2 collection (`itmc`) of one entry ([scenario.md](scenario.md#items-the-sandbox-rows)). A deployable has no Halo 2 tag, so the item step writes the collection itself, `halo3\multiplayer\equipment\<leaf>`, holding the converted `eqip` (`arsenal::collection_key`), and the level's placement names it when the role's `halo2` row is `none` and the role is a deployable (`h3_store_level::Rows::deployable`; `Collections::read` reads `halo3\multiplayer\` beside the retail folder). A `halo3` build keeps the entry (the swap by role maps the `eqip` to its own row); a `halo2` or `halo1` build drops it, as both rows are `none`. No import error is logged for it.

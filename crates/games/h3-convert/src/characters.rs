@@ -248,6 +248,91 @@ pub const ELITE: Player = Player {
     halo2_template: "objects\\characters\\elite\\elite_mp",
 };
 
+/// What a unit shows while camouflaged, shot at through its shield,
+/// overshielded, or while its shield falls and recharges: Halo 2 draws all of
+/// it from the unit's `hlmt` (`shad_ref_94`, the camouflage shader, and the
+/// damage information's shield and overshield shaders and effects). Halo 3
+/// holds the same looks in shaders and effects of its own that do not convert
+/// to Halo 2's passes, so a converted player's `hlmt` names Halo 2's own for
+/// the same character (V: the retail `masterchief_mp` and `elite_mp` models
+/// name exactly these).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ShieldLooks {
+    /// `hlmt +0x94`: the shader the unit is drawn with while camouflaged.
+    pub camo: &'static str,
+    /// The shield's hit shader in first person and in third.
+    pub hit_fp: &'static str,
+    pub hit: &'static str,
+    /// The overshield's shader in first person and in third.
+    pub over_fp: &'static str,
+    pub over: &'static str,
+    /// The effects for a damaged shield (the Spartan's has none), a
+    /// depleted one and a recharging one.
+    pub damaged_effect: Option<&'static str>,
+    pub depleted_effect: &'static str,
+    pub recharging_effect: &'static str,
+}
+
+/// The Spartan's looks: Halo 2's `masterchief_mp` ones (the retail shader
+/// names carry the typo `materchief`).
+pub const SPARTAN_LOOKS: ShieldLooks = ShieldLooks {
+    camo: "objects\\characters\\masterchief\\shaders\\active_camo",
+    hit_fp: "objects\\characters\\masterchief\\shaders\\materchief_plasma_shield_fp",
+    hit: "objects\\characters\\masterchief\\shaders\\materchief_plasma_shield",
+    over_fp: "objects\\characters\\masterchief\\shaders\\materchief_overshield_fp",
+    over: "objects\\characters\\masterchief\\shaders\\materchief_overshield",
+    damaged_effect: None,
+    depleted_effect: "effects\\objects\\characters\\masterchief\\masterchief_shield_depletion",
+    recharging_effect: "effects\\objects\\characters\\masterchief\\shield_recharge",
+};
+
+/// The Elite's looks: Halo 2's `elite_mp` ones.
+pub const ELITE_LOOKS: ShieldLooks = ShieldLooks {
+    camo: "objects\\characters\\elite\\shaders\\active_camo",
+    hit_fp: "objects\\characters\\elite\\shaders\\elite_plasma_shield_fp",
+    hit: "objects\\characters\\elite\\shaders\\elite_plasma_shield",
+    over_fp: "objects\\characters\\elite\\shaders\\elite_overshield_fp",
+    over: "objects\\characters\\elite\\shaders\\elite_overshield",
+    damaged_effect: Some("effects\\objects\\characters\\elite\\shield_damaged"),
+    depleted_effect: "effects\\objects\\characters\\elite\\elite_shield_depletion",
+    recharging_effect: "effects\\objects\\characters\\elite\\shield_recharge",
+};
+
+/// The looks of player `p`, by the Halo 2 biped it is written over.
+pub fn shield_looks(p: &Player) -> Option<&'static ShieldLooks> {
+    if p.halo2_template == SPARTAN.halo2_template {
+        Some(&SPARTAN_LOOKS)
+    } else if p.halo2_template == ELITE.halo2_template {
+        Some(&ELITE_LOOKS)
+    } else {
+        None
+    }
+}
+
+/// Writes `looks` into the `hlmt` record `r`: the camouflage shader and,
+/// when the damage information is written (`damage`), the shield and
+/// overshield shaders and the shield effects, all Halo 2's retail tags.
+pub fn apply_shield_looks(r: &mut Record, refs: &mut Refs, looks: &ShieldLooks, damage: bool) -> Result<()> {
+    let mut put = |r: &mut Record, path: &str, group: &[u8; 4], tag: &str| {
+        let id = refs.id(&TagKey::new(FourCC(*group), tag.to_owned()));
+        r.set(path, Val::tag(FourCC(*group), id)).map_err(|e| invalid(format!("hlmt {path}: {e}")))
+    };
+    put(r, "shad_ref_94", b"shad", looks.camo)?;
+    if damage {
+        let at = "new_damage_info[0]";
+        put(r, &format!("{at}.shield_damaged_first_person_shader"), b"shad", looks.hit_fp)?;
+        put(r, &format!("{at}.shield_damaged_shader"), b"shad", looks.hit)?;
+        put(r, &format!("{at}.overshield_first_person_shader"), b"shad", looks.over_fp)?;
+        put(r, &format!("{at}.overshield_shader"), b"shad", looks.over)?;
+        if let Some(e) = looks.damaged_effect {
+            put(r, &format!("{at}.shield_damaged_effect"), b"effe", e)?;
+        }
+        put(r, &format!("{at}.shield_depleted_effect"), b"effe", looks.depleted_effect)?;
+        put(r, &format!("{at}.shield_recharging_effect"), b"effe", looks.recharging_effect)?;
+    }
+    Ok(())
+}
+
 /// Where the Elite's first-person weapon graphs are.
 pub const ELITE_FIRST_PERSON_GRAPHS: &str = "objects\\characters\\dervish\\fp\\weapons\\";
 
@@ -551,6 +636,9 @@ pub fn convert_player_with<R: Read + Seek>(
         &mut |r| {
             if let Some(i) = &info {
                 damage_losses = damage_information(r, i, &section_names, &damage_materials)?;
+            }
+            if let Some(looks) = shield_looks(p) {
+                apply_shield_looks(r, &mut hlmt_refs, looks, info.is_some())?;
             }
             Ok(())
         },
@@ -899,7 +987,7 @@ pub fn damage_information(r: &mut Record, info: &DamageInformation, names: &[Str
         put(&mut e, index, Val::Int(material.as_ref().map_or(-1, |(_, i)| i64::from(*i))))?;
     }
     let mut losses = vec![
-        "damage information: the damage reporting types, the shield effects and each section's instant responses are not carried"
+        "damage information: the damage reporting types, Halo 3's shield effects (a player takes Halo 2's, [`apply_shield_looks`]) and each section's instant responses are not carried"
             .to_owned(),
     ];
     let mut sections = Vec::new();
