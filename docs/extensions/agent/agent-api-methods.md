@@ -72,6 +72,9 @@ connection to hold `session.claim`.
 | `render.spawn_view`, `render.view`, `render.flycam`, `render.head`, `head.testcard` | act | [FrameScene checks](agent-api-render-checks.md#framescene-checks-compare-capture-scene-parity-hashes) |
 | `render.parity` | act | [FrameScene checks](agent-api-render-checks.md#framescene-checks-compare-capture-scene-parity-hashes) |
 | `render.particles.refusals` | read | [`render.particles.refusals`](agent-api-render.md#renderparticlesrefusals) |
+| `render.sun.coverage` | read | [Sun shadow coverage](agent-api-render.md#rendersuncoverage) |
+| `render.cluster.info` | read | [Cluster lighting](agent-api-render.md#rendercluster) |
+| `render.cluster.override`, `render.cluster.file` | act | [Cluster lighting](agent-api-render.md#rendercluster) |
 | `render.clouds` | read | [`render.clouds`](agent-api-render.md#renderclouds) |
 | `render.settled` | read | [Settled](agent-api-edit.md#settled) |
 | `render.overrides`, `render.programs` | read | [`edit` and hot `render`](agent-api-edit.md#edit-and-hot-render-live-tag-and-shader-changes) |
