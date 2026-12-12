@@ -204,7 +204,7 @@ so they are the same on every machine.
 While the first local player holds a stick, the world is drawn from a
 chase camera (`pogo_camera.rs`): the player's own first-person camera,
 read from the view the game built, moved back along the aim by `BOOM`
-(0.95 units) and up by `RISE` (0.22). It is the host camera Forge and
+(1.85 units) and up by `RISE` (0.13). It is the host camera Forge and
 Theater use (`spectator_view::draw_world_view`): the renderer gets a
 private, playerless copy of the view, the director stays in first person,
 and the aim, the bots and the netcode read what they always do. Putting

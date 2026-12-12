@@ -55,14 +55,14 @@ use crate::spectator_view::{Pose, draw_world_view, retail_view};
 
 /// The boom's length behind the eye, along the aim (world units; 1 is
 /// 3.048 m).
-pub const BOOM: f32 = 0.95;
+pub const BOOM: f32 = 1.85;
 /// How far the camera is lifted above the boom's end.
-pub const RISE: f32 = 0.22;
+pub const RISE: f32 = 0.13;
 /// The eye above a standing biped's origin, for the tick's test.
 pub const EYE: f32 = 0.62;
 /// The least of the boom the camera keeps, against a wall at the
 /// player's back.
-pub const NEAREST: f32 = 0.12;
+pub const NEAREST: f32 = 0.06;
 /// The camera stops this share of the way short of what blocks it.
 pub const MARGIN: f32 = 0.9;
 /// Halvings of the boom in the search for the wall.
@@ -530,6 +530,14 @@ mod tests {
         // Out of range and not a number: clamped, never past the boom.
         assert_eq!(chase(eye, 7.0).position, full.position);
         assert_eq!(chase(eye, f32::NAN).position, eye.position);
+    }
+
+    #[test]
+    fn level_aim_leaves_room_for_the_pegs_in_a_fifty_degree_vertical_view() {
+        let eye = body_eye([0.0; 3], [1.0, 0.0, 0.0]).unwrap();
+        let view = chase(eye, 1.0);
+        let bottom = view.position[2] + view.position[0] * 25.0_f32.to_radians().tan();
+        assert!(bottom < -0.05, "floor clipped at {bottom}");
     }
 
     #[test]

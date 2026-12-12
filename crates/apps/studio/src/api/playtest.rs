@@ -144,58 +144,50 @@ impl Provider for Playtest {
     }
 }
 
-#[derive(Default, serde::Deserialize)]
-#[serde(default, deny_unknown_fields)]
-struct SimulationArgs {
-    action: Option<String>,
-    kind: Option<String>,
-    scope: Option<String>,
-    seats: Option<u32>,
-    speed: Option<u8>,
-    chain: Option<u32>,
-    page: Option<usize>,
-}
-
 fn simulation(app: &mut App, params: &Value) -> Reply {
     use crate::app::simulation::{Kind, MAX_SEATS, Scope};
     let invalid = |why| err(code::INVALID_PARAMS, why);
-    let p: SimulationArgs = serde_json::from_value(params.clone())
-        .map_err(|e| err(code::INVALID_PARAMS, e.to_string()))?;
-    let action = p.action.as_deref().unwrap_or("status");
-    if action != "run"
-        && (p.kind.is_some()
-            || p.scope.is_some()
-            || p.seats.is_some()
-            || p.speed.is_some()
-            || p.chain.is_some()
-            || p.page.is_some())
-    {
-        return Err(invalid("only run accepts settings"));
+    let p = P(params);
+    let action = p.opt_str("action")?.unwrap_or("status");
+    if let Some(fields) = params.as_object() {
+        for key in fields.keys().filter(|k| k.as_str() != "action") {
+            if action != "run" {
+                return Err(invalid("only run accepts settings"));
+            }
+            if !matches!(
+                key.as_str(),
+                "kind" | "scope" | "seats" | "speed" | "chain" | "page"
+            ) {
+                return Err(err(code::INVALID_PARAMS, format!("unknown setting {key}")));
+            }
+        }
     }
     match action {
         "status" => {}
         "run" => {
-            let kind = match p.kind.as_deref().unwrap_or("drops") {
+            let kind = match p.opt_str("kind")?.unwrap_or("drops") {
                 "drops" => Kind::Bounce,
                 "chains" => Kind::Chain,
                 "monster" => Kind::Monster,
                 "crouch" => Kind::Crouch,
                 _ => return Err(invalid("kind must be drops, chains, monster or crouch")),
             };
-            let scope = match p.scope.as_deref().unwrap_or("unproven") {
+            let scope = match p.opt_str("scope")?.unwrap_or("unproven") {
                 "all" => Scope::All,
                 "unproven" => Scope::Unproven,
                 "selected" => Scope::Selected,
                 _ => return Err(invalid("scope must be all, unproven or selected")),
             };
-            let seats = p.seats.unwrap_or(MAX_SEATS);
-            let speed = p.speed.unwrap_or(1);
-            if !(1..=MAX_SEATS).contains(&seats) || !matches!(speed, 1 | 2 | 4) {
+            let seats = p.opt_u64("seats")?.unwrap_or(u64::from(MAX_SEATS));
+            let speed = p.opt_u64("speed")?.unwrap_or(1);
+            let chain = p.opt_u64("chain")?;
+            let page = p.opt_usize("page")?.unwrap_or(0);
+            if !(1..=u64::from(MAX_SEATS)).contains(&seats) || !matches!(speed, 1 | 2 | 4) {
                 return Err(invalid("seats must be 1 to 15 and speed must be 1, 2 or 4"));
             }
-            if p.chain.is_some_and(|n| {
+            if chain.is_some_and(|n| {
                 kind != Kind::Chain
-                    || !(2..=agent_proto::superbounce::VERIFY_MAX_CHAIN).contains(&n)
+                    || !(2..=u64::from(agent_proto::superbounce::VERIFY_MAX_CHAIN)).contains(&n)
             }) {
                 return Err(invalid("chain must be 2 to 6 and requires chains"));
             }
@@ -212,10 +204,10 @@ fn simulation(app: &mut App, params: &Value) -> Reply {
             }
             app.sim.kind = kind;
             app.sim.scope = scope;
-            app.sim.speed = speed;
-            app.sim.seats = seats;
-            app.sim.chain = p.chain.unwrap_or(3);
-            app.sim.page = p.page.unwrap_or(0);
+            app.sim.speed = speed as u8;
+            app.sim.seats = seats as u32;
+            app.sim.chain = chain.unwrap_or(3) as u32;
+            app.sim.page = page;
             app.sim_run().map_err(|e| err(code::REFUSED, e))?;
         }
         "stop" if app.sim.phase.active() => app.sim_cancel(),
