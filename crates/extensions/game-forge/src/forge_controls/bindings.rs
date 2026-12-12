@@ -107,8 +107,7 @@ pub const HOLD: Duration = Duration::from_millis(450);
 pub const TRIGGER: f32 = 0.5;
 /// One full mouse-wheel notch changes the carry distance by half a world unit.
 pub const WHEEL_STEP: f32 = 0.5;
-/// What fine movement scales flying, pushing and turning by.
-pub const FINE: f32 = 0.2;
+pub use forge::tool::FINE;
 
 const fn row(
     does: Does,
@@ -210,7 +209,7 @@ pub const BINDINGS: &[Binding] = &[
         "Turn / push / roll",
         Pad::Trigger(Side::Right),
         &[],
-        "RMB + mouse / WS / AD",
+        "RMB + mouse / wheel / AD",
     ),
     row(
         Does::Act(Gesture::ObjectsOrProperties),
@@ -336,9 +335,8 @@ pub fn controls() -> Vec<(String, String, String)> {
         .collect()
 }
 
-/// Pairs of controls the Controls page shows on one row: up and down,
-/// the tools and their settings, and the two menus. Undo and redo keep a
-/// row each; their pad names together are wider than the column.
+/// Pairs of related controls the Controls page shows on one row. Undo
+/// and redo keep a row each as their pad names together exceed the column.
 pub const PAIRS: &[(Does, Does)] = &[
     (Does::Hold(Held::Rise), Does::Hold(Held::Fall)),
     (act(Action::Accept), act(Action::Select)),
@@ -575,6 +573,11 @@ mod tests {
             "Overlays".into(),
             "Click the right stick".into(),
             "H".into()
+        )));
+        assert!(page.contains(&(
+            "Duplicate; delete".into(),
+            "RT + X; Hold Y".into(),
+            "C; Delete".into(),
         )));
         assert!(page.contains(&("Undo".into(), "D-pad Left".into(), "Z or Cmd+Z".into())));
         assert!(page.contains(&("Redo".into(), "Hold D-pad Left".into(), "Shift+Z or Shift+Cmd+Z".into())));

@@ -14,6 +14,8 @@ use forge_doc::{Endpoint, OpId, Value};
 use forge_shapes::PieceDef;
 use map::scenario_layout::game_types;
 
+/// The fraction of normal speed used by precision flight, push and turn.
+pub const FINE: f32 = 0.2;
 /// Full stick deflection, in radians per second for look or object rotation.
 pub const TURN_RATE: f32 = 2.4;
 /// Full stick deflection while manipulating, in world units per second that
@@ -306,7 +308,10 @@ impl Action {
 #[derive(Clone, Copy, Debug, Default)]
 pub struct Input {
     pub action: Option<Action>,
+    /// Raw axes, also used to detect steps when resizing a piece or area.
     pub movement: [f32; 3],
+    /// Slow continuous movement without suppressing discrete resize steps.
+    pub fine: bool,
     /// Boost flight after normalizing the movement axes.
     pub thrust: bool,
     /// Carry distance delta in world units, independent of tick duration.
@@ -321,11 +326,15 @@ pub struct Input {
 }
 
 impl Input {
-    /// Apply the boost to distance, after the camera limits diagonal speed.
-    /// Rotation, resizing and push/pull still use unscaled elapsed time.
+    fn travel_time(self) -> f32 {
+        self.seconds.clamp(0., 0.1) * if self.fine { FINE } else { 1. }
+    }
+
+    /// Scale distance after the camera limits diagonal speed. Thrust only
+    /// affects flight, leaving rotation, resizing and push/pull unchanged.
     pub fn fly(self, camera: &mut Camera, movement: [f32; 3]) {
-        let seconds = self.seconds.clamp(0., 0.1);
-        camera.fly(movement, self.look, if self.thrust { seconds * 3. } else { seconds });
+        let travel = self.travel_time() * if self.thrust { 3. } else { 1. };
+        camera.fly(movement, self.look, travel);
     }
 }
 
@@ -886,7 +895,8 @@ impl Tool {
     pub fn duplicate(&self, session: &Session, id: Endpoint) -> Result<Command, String> {
         let eye = self.camera.ok_or("The monitor has no view.")?;
         let thing = session.thing(id).ok_or("That object is gone.")?;
-        let rotation = self.ghost
+        let rotation = self
+            .ghost
             .filter(|_| self.held_thing == Some(id))
             .unwrap_or(thing.frame)
             .rotation;
@@ -1078,7 +1088,7 @@ impl Tool {
                 self.rotation[0] += input.look[0];
                 self.rotation[1] += input.look[1];
                 self.rotation[2] += input.roll;
-                push += input.movement[1] * PUSH_RATE * input.seconds.clamp(0., 0.1);
+                push += input.movement[1] * PUSH_RATE * input.travel_time();
             } else {
                 input.fly(camera, input.movement);
             }

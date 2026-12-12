@@ -73,6 +73,13 @@ mod tests {
         assert_eq!(key(KeyCode::KeyQ, true, false), None);
         assert_eq!(key(KeyCode::KeyZ, true, false), Some(Key::Undo));
         assert_eq!(key(KeyCode::KeyZ, true, true), Some(Key::Redo));
+        assert_eq!(key(KeyCode::KeyZ, false, false), Some(Key::Undo));
+        assert_eq!(key(KeyCode::KeyZ, false, true), Some(Key::Redo));
+        assert_eq!(key(KeyCode::KeyC, false, false), Some(Key::Duplicate));
+        assert_eq!(key(KeyCode::KeyV, false, false), Some(Key::Select));
+        assert_eq!(key(KeyCode::KeyY, false, false), Some(Key::AreaShape));
+        assert_eq!(key(KeyCode::Enter, false, false), Some(Key::Enter));
+        assert_eq!(key(KeyCode::Space, false, false), Some(Key::Accept));
         assert_eq!(key(KeyCode::KeyF, false, false), Some(Key::Objects));
         assert_eq!(key(KeyCode::KeyT, false, false), Some(Key::Tools));
         assert_eq!(key(KeyCode::KeyH, false, false), Some(Key::Overlays));

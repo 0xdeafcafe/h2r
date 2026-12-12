@@ -353,15 +353,12 @@ impl Bridge {
             (axis(pad.left_stick.0) + key(Key::StrafeRight) - key(Key::StrafeLeft)).clamp(-1., 1.),
             (axis(pad.left_stick.1) + key(Key::Forward) - key(Key::Backward)).clamp(-1., 1.),
         ];
-        let movement = [
-            stick[0] * scale,
-            stick[1] * scale,
-            (held(Held::Rise) - held(Held::Fall)) * scale,
-        ];
+        let movement = [stick[0], stick[1], held(Held::Rise) - held(Held::Fall)];
         Input {
             action,
             click: None,
             movement,
+            fine: self.fine,
             thrust: !rotating && self.held(Held::Thrust),
             push: std::mem::take(&mut self.wheel) * bindings::WHEEL_STEP * scale,
             dialog: self.state.screen,
@@ -653,6 +650,82 @@ mod tests {
         assert!(!b.held(Held::Rise));
     }
 
+    #[test]
+    fn wheel_accumulates_once_per_sample_and_resets_on_screen_changes() {
+        let mut b = monitor();
+        let now = Instant::now();
+        b.scroll(0.25);
+        b.scroll(f32::NAN);
+        b.scroll(0.75);
+        let input = b.sample(now);
+        assert_eq!(input.push, 0.5);
+        assert!(!input.rotating);
+        assert_eq!(b.sample(now).push, 0.);
+        b.key(Key::Fine, true, false);
+        b.scroll(-1.);
+        assert_eq!(b.sample(now).push, -0.1);
+        b.scroll(1.);
+        b.publish_screen(true);
+        b.scroll(2.);
+        b.publish_screen(false);
+        assert_eq!(b.sample(now).push, 0.);
+    }
+
+    #[test]
+    fn sticks_start_continuously_outside_the_dead_zone() {
+        let mut b = monitor();
+        b.pad.left_stick = (0.12, -0.121);
+        let input = b.sample(Instant::now());
+        assert_eq!(input.movement[0], 0.);
+        assert!((-0.002..0.).contains(&input.movement[1]));
+    }
+
+    #[test]
+    fn rt_and_x_duplicate_once_instead_of_opening_properties() {
+        let mut gate = Gate::default();
+        let mut b = monitor();
+        b.state.x_properties = true;
+        let mut pad = HostPadState { right_trigger: 1., ..Default::default() };
+        pad.buttons.set(HostButton::West, true);
+        let now = Instant::now();
+        gate.controls(&mut b, pad, now);
+        gate.controls(&mut b, pad, now);
+        assert_eq!(next(&mut b), Some(Action::Duplicate));
+        assert_eq!(next(&mut b), None);
+        gate.controls(&mut b, HostPadState::default(), now);
+        b.state.area = Some(AreaMode::Radius);
+        gate.controls(&mut b, pad, now);
+        assert_eq!(next(&mut b), Some(Action::Properties));
+    }
+
+    #[test]
+    fn desktop_shortcuts_act_once_and_enter_closes_a_path() {
+        let mut b = monitor();
+        for (key, action) in [
+            (Key::Duplicate, Action::Duplicate),
+            (Key::Select, Action::Select),
+            (Key::Enter, Action::Accept),
+        ] {
+            assert!(b.key(key, true, false));
+            assert!(b.key(key, true, true));
+            assert!(b.key(key, false, false));
+            assert_eq!(next(&mut b), Some(action));
+            assert_eq!(next(&mut b), None);
+        }
+        assert!(!b.key(Key::AreaShape, true, false));
+        b.state.area = Some(AreaMode::Path);
+        b.key(Key::AreaShape, true, false);
+        b.key(Key::Enter, true, false);
+        b.key(Key::Enter, false, false);
+        b.key(Key::Accept, true, false);
+        b.key(Key::Accept, false, false);
+        assert_eq!(next(&mut b), Some(Action::AreaShape));
+        assert_eq!(next(&mut b), Some(Action::AreaClose));
+        assert_eq!(next(&mut b), Some(Action::AreaGrab));
+        assert_eq!(next(&mut b), Some(Action::AreaRelease));
+        assert_eq!(next(&mut b), None);
+    }
+
     /// Escape is B's key: it cancels what is held, and with nothing to
     /// cancel it reaches the game, which opens its GAME MENU.
     #[test]
@@ -759,6 +832,7 @@ mod tests {
         pad.right_trigger = 0.;
         pad.left_trigger = 1.;
         step(&mut gate, &mut bridge, pad, at(120));
+        bridge.sampled = Some(at(120));
         let input = bridge.sample(at(150));
         assert!(!input.rotating);
         assert!(input.thrust, "LT thrusts");
@@ -832,11 +906,12 @@ mod tests {
         pad.buttons.set(HostButton::LeftStick, false);
         pad.left_stick = (0., 1.);
         step(&mut gate, &mut bridge, pad, at(3150));
+        bridge.sampled = Some(at(3150));
         let input = bridge.sample(at(3180));
-        assert!(
-            (input.movement[1] - bindings::FINE).abs() < 1e-6,
-            "fine scales flying"
-        );
+        camera.position = [0.; 3];
+        input.fly(&mut camera, input.movement);
+        assert!((camera.position[0] - 0.036).abs() < 1e-5, "fine scales flying");
+        assert_eq!(input.movement[1], 1., "resizing still gets full deflection");
 
         // Start is the game's: it fires nothing of ours.
         pad.buttons.set(HostButton::Start, true);
