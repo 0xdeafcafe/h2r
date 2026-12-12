@@ -9,34 +9,23 @@
 //! [`GuestRead`]. The structure's portal graph is decoded the same way
 //! ([`Topology`]) for the cluster flood and the object visit. Nothing in
 //! the kernels writes guest memory: a kernel returns plain result structs,
-//! and the ABI layer (behind `runtime-glue`) writes them back once the
-//! whole answer is known.
+//! and `sim-collision-bridge` writes back the completed result.
 //!
 //! The bar is bit-exact with retail. Arithmetic keeps the retail operation
 //! order through `sim_core::det`. A query the kernel cannot reproduce
 //! exactly (an operand off the fast path, data outside what the decoder
 //! models, recursion past [`bsp::MAX_DEPTH`]) returns a [`Bail`] before any
-//! guest write, and the lifted code runs instead.
+//! guest write. The installer reports that decline as a named gap.
 #![deny(clippy::disallowed_methods)]
 
 pub mod bsp;
 pub mod clusters;
-#[cfg(feature = "runtime-glue")]
-pub mod glue;
 pub mod hulls;
 pub mod layout;
 pub mod mem;
 pub mod mopp;
 pub mod pill;
-#[cfg(feature = "runtime-glue")]
-pub mod preflight;
-#[cfg(feature = "runtime-glue")]
-pub mod replay;
 pub mod queries;
-#[cfg(feature = "runtime-glue")]
-pub mod source_audit;
-#[cfg(feature = "runtime-glue")]
-pub mod sources;
 mod store;
 mod world;
 

@@ -680,11 +680,11 @@ impl Sandbox {
 
     /// The store game the tags under this sandbox's prefix come from: `None`
     /// for Halo 2's own (no prefix), Halo 3 for `halo3\`, else Halo 1.
-    pub fn store_game(&self) -> Option<h1_store::key::Game> {
+    pub fn store_game(&self) -> Option<level_store::key::Game> {
         match self.prefix.as_str() {
             "" => None,
-            "halo3\\" => Some(h1_store::key::Game::Halo3),
-            _ => Some(h1_store::key::Game::Halo1),
+            "halo3\\" => Some(level_store::key::Game::Halo3),
+            _ => Some(level_store::key::Game::Halo1),
         }
     }
 
@@ -1050,7 +1050,7 @@ impl Resolved {
     }
 
     /// The store games the sandboxes of `mix` read tags of.
-    pub fn games_of(&self, mix: &Mix) -> Vec<h1_store::key::Game> {
+    pub fn games_of(&self, mix: &Mix) -> Vec<level_store::key::Game> {
         let mut out = Vec::new();
         for (_, id) in mix.axes() {
             if let Some(g) = self.plain(id).and_then(Sandbox::store_game)
@@ -1279,13 +1279,17 @@ pub fn read_dirs(dirs: &[std::path::PathBuf]) -> Result<Vec<Sandbox>, String> {
         .collect()
 }
 
-/// [`resolve`] against the tag store at `store`, its keys scanned.
+/// Resolve unindexed exports by checking only the keys named by sandbox
+/// rows. This path also serves a store before its first full index pass.
 pub fn resolve_in(set: Vec<Sandbox>, store: &std::path::Path) -> Result<Resolved, String> {
-    let keys: BTreeSet<TagKey> = tags::repo::TagRepo::open(store)
-        .and_then(|r| r.scan())
-        .map_err(|e| format!("{}: {e}", store.display()))?
-        .into_iter()
-        .collect();
+    let repo = tags::repo::TagRepo::open(store).map_err(|e| format!("{}: {e}", store.display()))?;
+    let mut keys = BTreeSet::new();
+    for (_, key) in set.iter().flat_map(Sandbox::named) {
+        let path = repo.path_of(&key, None);
+        if path.try_exists().map_err(|e| format!("{}: {e}", path.display()))? {
+            keys.insert(key);
+        }
+    }
     resolve(set, &keys).map_err(|e| e.to_string())
 }
 

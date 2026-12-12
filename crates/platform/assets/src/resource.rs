@@ -54,7 +54,7 @@ pub trait ResourceSource: Send + Sync {
 
 /// A selector's bytes read through a `Read + Seek` stream, `length` bytes
 /// at `base`: a map inside a disc image, or a file the browser page reads
-/// for the web build (`crates/apps/h2-web`, docs/runtime/web-runtime/wasm32-port.md),
+/// for the web build (`crates/apps/h2-web`, docs/apps/web-runtime/wasm32-port.md),
 /// where no path opens. Reads take a lock, so one stream serves every
 /// caller in turn.
 pub struct ReaderSource<R> {

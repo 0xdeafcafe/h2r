@@ -965,7 +965,7 @@ fn sandbox_mix_globals_are_per_part() {
 
 #[test]
 fn sandbox_mix_games_cover_every_prefixed_part() {
-    use h1_store::key::Game as G;
+    use level_store::key::Game as G;
     let r = resolve(shipped(), &full_store()).unwrap();
     assert_eq!(r.games_of(&Mix::uniform("halo2")), Vec::<G>::new());
     assert_eq!(r.games_of(&mix("halo2", "halo1", "halo2", "halo2")), vec![G::Halo1]);

@@ -1,0 +1,12 @@
+[package]
+name = "sim-section"
+edition.workspace = true
+version.workspace = true
+license.workspace = true
+description = "Simulation save section kinds, store contract, restore errors and canonical hash"
+
+[package.metadata.h2]
+doc = ["engine/sim-world/sim-world.md"]
+
+[lints]
+workspace = true

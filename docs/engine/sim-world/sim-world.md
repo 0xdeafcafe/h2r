@@ -10,7 +10,10 @@ lights, effects and scripts stores and the small tick phases' stores
 
 The native simulation keeps its state in a Rust `World`, and that is the
 truth ([sim-rewrite.md](../sim-rewrite.md)). The crate is pure: it depends on
-`sim-core` only and reads no guest memory and no tags.
+`sim-core` and `sim-section` and reads no guest memory or tags.
+`sim-section` owns the section kinds, `Store`, restore errors, build stamp and
+canonical hash. The world re-exports these types. Scripts depend on the
+section contract and use the full world only for integration tests.
 
 ## Pools
 
@@ -202,7 +205,7 @@ wrote it.
 
 ## Hash
 
-`World::sim_hash` is fnv64 (`src/hash.rs`) over `(kind, version, section
+`World::sim_hash` is fnv64 (`crates/engine/sim-section/src/hash.rs`) over `(kind, version, section
 hash)` for each section in order, where a section hash is fnv64 of the
 section's bytes. A pool caches its section hash until a `&mut` borrow
 (`alloc`, `free`, `get_mut`), so a tick that touches one store re-encodes only

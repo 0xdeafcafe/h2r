@@ -26,7 +26,7 @@ Other pages: [framescene-parity.md](../../graphics/framescene-parity.md) (sectio
 - `impl.render.native` is the one render switch and is on by default.
 - On the default path, native stages contribute to the D3D frame. The guest runs its render front end on the game thread. At a hook, a stage reads guest memory, prepares draws on the game thread and hands the D3D device packets that join its open pass (`gfx::RecordedDraw`). The stage then makes the guest skip the replaced items by editing mask bits and restoring them ([native-renderer.md](../native-render/native-renderer.md)). The A/B against D3D is in [notes/native-ab.md](../../graphics/notes/native-ab.md).
 - Open on that path: the object walk gives back a part only when what it reads does not read (`walk_unsupported`, by cause `walk_part_*`), the lights stage keeps a light's layers on D3D when a pass is refused by name or the additional casters run, and side passes at a render scale above 1 are not deferred.
-- `native-render` depends on `d3d`, reads guest memory through `dyn GuestRead` in about 19 of its modules, and is wrapped in about 30,000 lines of glue in `boot` and `feature`.
+- Some renderer hooks still read records through `dyn GuestRead`. The camera reader and object walk live in `scene-extract`. The renderer takes their results through `frame-scene`.
 - 60 and 120 fps are display frames between the last two sealed scenes, drawn by the frame owner on the render thread (section 7). Without a paced frame owner every scene is shown once, at 30 fps. That covers `frame-scene.sink=off`, a headless run, no render thread, and a frame the owner declines.
 
 ## 2. Decisions
@@ -65,14 +65,16 @@ The guest thread becomes the sim thread. It never waits for the GPU. The render 
 
 | Crate | Holds | Depends on |
 |---|---|---|
-| `frame-scene` | the types below, the builder, the two-scene history, the blend (pure math) | `bytemuck`; `gfx` without its `wgpu` feature, for `ResolvedDraw` |
-| `scene-extract` | guest memory to `FrameScene`. The only render code with guest offsets | `frame-scene`, `engine` (points), the layout crate of change 5 when it exists |
-| `native-render` | `FrameScene` to wgpu. No `d3d`, no guest reads | `frame-scene`, `gfx`, `shaders`, `tags`, `map`, `wgpu` |
+| `frame-scene` | draw records, transparent ordering, the builder, the two-scene history and the blend | `frame-types`, `timeline`, `bytemuck`, `serde` |
+| `scene-extract` | guest records and the simulation's view builders | `frame-scene`, typed simulation readers, plus `engine` with the default `frame-step` feature |
+| `native-render` | `FrameScene` to wgpu and the remaining render hooks | `frame-scene`, `scene-extract` without default features, `gfx`, `shaders`, `tags`, `map`, `wgpu` |
 | `gfx` | the data types both sides need: `ResolvedDraw` and its parts, `PixelRect`, the packet and target types (`ExternalTarget`, `ExternalDraws`, `ExternalBundles`, `TargetCopy`), and the NV2A pipeline key (`d3d::nv2a`'s `NativeDrawKey`, `NativeDrawMaterial`, `NativeDrawProgram`, `w_buffered`, `d3d_fog`) | as before |
 | `frame-types` | the types `d3d` and `frame-scene` share: the carried part (`carried`), the render camera (`camera`) and the view and instance keys (`keys`). `frame-scene` re-exports them under its own paths | `serde` |
 | `d3d` | the guest-facing device. Depends on `frame-types` to fill the carried part and to classify its draws against the scene's cameras (`ReplayFrame::classify_cameras` takes `FrameScene::view_cameras`). Shrinks in section 11 | `gfx`, `shaders`, `frame-types` |
 
-Until change 5 lands, `scene-extract` keeps offsets in one private `layout` module, one file per guest record, moved there unchanged from `native-render` (`camera.rs`, `objects.rs`, `object_nodes.rs`, `object_walk.rs`, `object_lighting.rs`, `world_ranges.rs`, `light_list.rs`, `fog.rs`, `shadows.rs`, `transparent.rs`, `gels.rs`, `particles.rs`, `effect_geometry.rs`, `post.rs`, `hud.rs`, `glow.rs`, `skip.rs`). Moving them to the layout crate is then a rename.
+`render-bridge` uses `scene_extract::layout` directly for camera reads and the object walk. Flare quads and rings, decorator instances and geometry, vertex program classification and transparent sort keys live in `frame-scene` so both sides use the same types and math.
+
+Check the renderer alone with `cargo check -p native-render --tests`. Building it alongside `render-bridge` or enabling `native-render/differential` also enables `scene-extract/frame-step` through Cargo feature unification.
 
 ### 4.2 Shape
 
@@ -296,7 +298,9 @@ Every sorted candidate takes its entry, whether or not its passes plan a draw: t
 | `structure_lit` | each section lit by a lightmap placement, with its streams (`structure_lit::streams`) or why they did not read |
 | `stream_formats`, `stream_bytes` | the stream format table's bytes and each structure stream's bytes, for the vertices of the buffer the part's draw takes (`LitObjects::structure_lit_vertices`) |
 
-The frame's `FrameWorld` (`sim_bridge::frame_world::installed`) rides in the plan, so the tables the frame step read live as long as it. An object with a layer 1 or 3 draw whose pipeline is still compiling is held whole, every layer's draws and its sorted entries with it (`plan::held_objects`, `plan::holds_object`), so it never shows only the parts whose pipelines are resident; a later layer's draw still compiling waits alone (`plan::admit`). The plan draws the view's other objects, and `render_bridge::frame_wait::planned` keeps the hold until the render thread plans a newer frame with none waiting, which `frame_wait::held` reports with the game thread's own holds. A draw whose variant failed to compile is dropped and logged, never waited on. Only a view whose mounted object geometry is missing drops all its objects, the sorted list's entries with them.
+The frame's `FrameWorld` (`sim_bridge::frame_world::installed`) rides in the plan, so the tables the frame step read live as long as it. An object with a layer 1 or 3 draw whose pipeline is still compiling is held whole, every layer's draws and its sorted entries with it (`plan::held_objects`, `plan::holds_object`), so it never shows only the parts whose pipelines are resident; a later layer's draw still compiling waits alone (`plan::admit`).
+
+The plan draws the view's other objects, and `render_bridge::frame_wait::planned` keeps the hold until the render thread plans a newer frame with none waiting, which `frame_wait::held` reports with the game thread's own holds. A draw whose variant failed to compile is dropped and logged, never waited on. Only a view whose mounted object geometry is missing drops all its objects, the sorted list's entries with them.
 
 Proof: `frame_world_ratchet::the_render_threads_planner_names_no_guest_memory` (no `GuestMemory`, `GuestRead`, `ReadMemory`, `sim_view` or sim table named in a planner file: `plan.rs`, `sorted_plan.rs`), `frame_world_ratchet::the_object_extractions_guest_reads_only_fall` (the extraction files below name guest memory on no more lines than they do), `native_render::stage::tests::a_frame_plans_each_plan_in_place_once`, `frame_scene::builder::tests::an_object_plan_names_its_view_and_only_the_instances_after_its_start`, `frame_scene::object::tests::plan_inputs_answer_by_instance_section_and_exact_bytes`, `frame_wait::tests::a_planned_hold_lasts_until_a_newer_frame_plans_clean`, `native_objects_glue::plan::tests`, `native_objects_glue::frame::tests::each_sorted_candidate_takes_one_entry_in_pass_order`, `native_layers_glue::sorted_plan::tests`. `render.census` ([sim-render-split.md](../sim-bridge/sim-render-split.md), "The read census") counts the guest reads still made on the game thread by step; its `off_thread` stays zero.
 
@@ -354,6 +358,7 @@ One tick of delay, as D. If the next scene is late, hold at `alpha = 1`. Never e
 |---|---|---|---|
 | View camera | `ViewKey` | position linear, orientation slerp, fov linear; projection rebuilt | `View::cut`, no match |
 | Instance palette rows | `InstanceKey` and model, then part and row index | per row: translation linear, rotation slerp, scale linear; a row folded to scale 0 at both ends (the VR own body's head, neck and IK-drawn arms) blends its translation and stays folded, and one that folds or unfolds between the two is `B`'s alone (`blend::blend_affine`) | no match, different model or row count, `teleported`, a row moved further than a threshold, a sheared or mirrored row |
+| Native first-person parts (`FrameScene::native_parts`) | view, owner, model, section, part and flags, in draw order for equal keys | The stage reads the displayed palette from the scene. Parts that move with the camera blend in camera space, other parts in world space. A change of hand tracking snaps both to the newer pose. |
 | An object's layer items (depth layer 1 and the rest) | owner, model, key, pass and level | as its parts: the gate is the instance of the item's model under the owner (`blend::item_instance`), the one its layer-3 parts blend with, so depth and colour draw one pose | as that instance's parts snap |
 | First person | the view | rows blended in camera space, so the weapon stays locked to the blended camera | weapon or mode change |
 | A view's auxiliary rows (`View::aux_depth`, `B`'s view-projection the first person's parts draw through) | the view | `B`'s rows re-based onto the blended camera, `rows · F_B · F_blend⁻¹` with `F` a camera's frame (`blend::rebase_aux`): a point placed relative to the blended camera projects where `B` draws it relative to its own | the view's camera snaps |

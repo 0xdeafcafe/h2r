@@ -1,8 +1,8 @@
 # The WebAssembly tier
 
-Status: Partly built. The backend, its import contract and the wasm32-clean lift pipeline are built and pass the differential fixtures; the runtime side is written against the same contract ([web-runtime.md](../../runtime/web-runtime/web-runtime.md)); a run of the retail image has not been made.
-Code: `crates/recompiler/wasmgen/src/lib.rs` (`build`, `lift_xbe`), `crates/recompiler/wasmgen/src/lower.rs` (`function`, `fast_access`), `crates/recompiler/wasmgen/src/x87.rs`, `crates/recompiler/wasmgen-abi/src/lib.rs` (the contract, `fastmem`). Tests: `crates/recompiler/wasmgen/tests/differential.rs`, `crates/recompiler/wasmgen/tests/fastmem.rs`, `crates/recompiler/wasmgen/tests/image.rs` (ignored, needs the disc), `crates/runtime/web-runtime/tests/retail_boot.rs` (ignored, needs the disc).
-Switch: `wasmgen::Options::fast_memory` (on) builds the in-place access path; the page's `fastmem` option (on) gives handlers the view ([web-runtime.md](../../runtime/web-runtime/web-runtime.md), "Interfaces").
+Status: Partly built. The backend, its import contract and the wasm32-clean lift pipeline are built and pass the differential fixtures; the runtime side is written against the same contract ([web-runtime.md](../../apps/web-runtime/web-runtime.md)); a run of the retail image has not been made.
+Code: `crates/recompiler/wasmgen/src/lib.rs` (`build`, `lift_xbe`), `crates/recompiler/wasmgen/src/lower.rs` (`function`, `fast_access`), `crates/recompiler/wasmgen/src/x87.rs`, `crates/recompiler/wasmgen-abi/src/lib.rs` (the contract, `fastmem`). Tests: `crates/recompiler/wasmgen/tests/differential.rs`, `crates/recompiler/wasmgen/tests/fastmem.rs`, `crates/recompiler/wasmgen/tests/image.rs` (ignored, needs the disc), `crates/apps/web-runtime/tests/retail_boot.rs` (ignored, needs the disc).
+Switch: `wasmgen::Options::fast_memory` (on) builds the in-place access path; the page's `fastmem` option (on) gives handlers the view ([web-runtime.md](../../apps/web-runtime/web-runtime.md), "Interfaces").
 
 The third backend after the C tier (`crates/recompiler/emit`) and the
 [Cranelift tier](../clif/cranelift-tier.md): planned IR (`emit::Owner`) to one
@@ -173,7 +173,7 @@ translated by `wasmgen::recipe` as the access functions are:
 Anything else returns the callee's kind with its `CpuAbi` and transfer
 (a hand-up); the runner replays the frames left live. The runtime keeps
 `live` from the registry's entry rows (`Dispatch::set_entry_rows`,
-[web-runtime.md](../../runtime/web-runtime/web-runtime.md)): nonzero while
+[web-runtime.md](../../apps/web-runtime/web-runtime.md)): nonzero while
 the entry resolves to its handler and is lifted executable code, the thunk
 while an override or an entry watch takes it. A context whose second word
 is 0 (direct calls off, the host test harnesses) makes every call through
@@ -233,7 +233,7 @@ and calls the same thunk (`h2rt_thunk`).
 - `lift_xbe` caches nothing and analyses every time. The page keeps the
   whole lifted module instead, in OPFS, named by the SHA-256 of the XBE
   and of the lifter's module (`web/src/halo2/liftCache.ts`,
-  [web-runtime.md](../../runtime/web-runtime/web-runtime.md), "In the page"), so a later
+  [web-runtime.md](../../apps/web-runtime/web-runtime.md), "In the page"), so a later
   visit lifts nothing.
 - recomp exposes the retail render entries before lifting
   (`recomp::retail_entries`, registered by the composition root from
@@ -319,7 +319,7 @@ and calls the same thunk (`h2rt_thunk`).
   `the_import_table_is_the_contracts_order`).
 - **Harness**: `retail_boot` lifts the retail image, runs it through wasmi
   on `WebMachine` and reports how far the boot gets
-  ([web-runtime.md](../../runtime/web-runtime/web-runtime.md)); its
+  ([web-runtime.md](../../apps/web-runtime/web-runtime.md)); its
   debug build needs `RUST_MIN_STACK=268435456`.
 
 ## Not verified
@@ -342,5 +342,5 @@ and calls the same thunk (`h2rt_thunk`).
 ## Related
 
 - [cranelift-tier.md](../clif/cranelift-tier.md): the backend this one mirrors.
-- [web-play.md](../../apps/h2-web/web-play.md) and [wasm32-port.md](../../runtime/web-runtime/wasm32-port.md): the browser build.
+- [web-play.md](../../apps/h2-web/web-play.md) and [wasm32-port.md](../../apps/web-runtime/wasm32-port.md): the browser build.
 - [RUNTIME-CONTRACT.md](../../../crates/recompiler/emit/RUNTIME-CONTRACT.md): transfers, resumes and loop safe points.

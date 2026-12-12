@@ -2,10 +2,6 @@
 # `h2 import halo3` (docs/games/h3/scenario.md). Every value here is authored
 # for the level, not read from the Halo 3 map.
 
-# The retail Halo 2 multiplayer level whose first starting location, netgame
-# flag and netgame equipment entry each converted one is written on.
-base = "beavercreek"
-
 # Halo 2 fog, authored: a wide desert basin; a warm dusty haze that starts
 # out past the dunes and swallows the far rim.
 [fog]

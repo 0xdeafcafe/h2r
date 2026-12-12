@@ -6,7 +6,7 @@
 //!
 //! | Kit | Adds | Where |
 //! |---|---|---|
-//! | `campaign-cards` | our campaigns' level pictures, as new `bitm` tags in mainmenu's level select (`game::campaign_cards`) | the file `maps\mainmenu.map` |
+//! | `campaign-cards` | our campaigns' level pictures, as new `bitm` tags in mainmenu's level select (`campaign_cards`) | the file `maps\mainmenu.map` |
 //! | `glyphs` | the bot mark's gear, the Mods list's marks, the HUD's arrows and rings and the superbounce medals in every font file (`game::bot_mark`), after the button icon sets when the boot has them, then the Halo 1 and Halo 3 weapons' pickup glyphs when the imports drew them (`h1_tags::weapons`, `h3_tags::weapons`) | the files `maps\fonts\*` |
 //!
 //! Neither changes a map the way a tag item does: a kit's input is the
@@ -25,7 +25,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
 use ::game::bot_mark;
-use ::game::campaign_cards::{self, Added, Card, Table};
+use campaign_cards::{Added, Card, Table};
 use ::game::icons::Icons;
 use content::package::{Item, Kind, Package};
 use content_hash::{Hasher, Sha256};
@@ -121,20 +121,24 @@ pub fn apply(_cx: &mut Cx<'_>, job: &Job<'_>) -> Result<(), Failure> {
 //
 // What each kit does to the files it is for. The rewrite runs them
 // (`PackageRewrite`; docs/tools/workspace/tag-workspace.md, "Kits are build
-// steps"); the transforms are the game's (`game::campaign_cards`,
-// `game::icons`, `game::bot_mark`).
+// steps"). The host supplies the high-resolution picture observer.
+
+/// The host can keep larger copies for the menu overlay using the final
+/// bitmap IDs. The same callback runs for new, cached and prebuilt maps.
+pub type RegisterLarge = fn(&[u8], &[Card], &BTreeMap<String, u32>) -> anyhow::Result<usize>;
 
 /// `campaign-cards`' input: the level pictures, with the table the level
 /// lists read the cards' datums from (`game::campaigns::extend`).
 pub struct Cards {
     pub cards: Vec<Card>,
     pub table: Table,
+    register_large: RegisterLarge,
 }
 
 impl Cards {
     /// `None` without cards: mainmenu is served as it is.
-    pub fn new(cards: Vec<Card>, table: Table) -> Option<Self> {
-        (!cards.is_empty()).then_some(Self { cards, table })
+    pub fn new(cards: Vec<Card>, table: Table, register_large: RegisterLarge) -> Option<Self> {
+        (!cards.is_empty()).then_some(Self { cards, table, register_large })
     }
 
     /// Hand the level lists the cards' datums.
@@ -143,12 +147,12 @@ impl Cards {
     }
 
     /// Keep each card at four times its 220x207 for the menu overlay,
-    /// under its datum in `table` (`campaign_cards::register_large`): the
+    /// under its datum in `table` (`game::campaign_cards::register_large`): the
     /// level select draws the picture at window resolution
     /// (docs/games/h1-runtime/campaign-picker.md). `mainmenu` is the
     /// disc's, whose template frames the cards.
     pub(crate) fn register_large(&self, mainmenu: &[u8], table: &BTreeMap<String, u32>) {
-        match campaign_cards::register_large(mainmenu, &self.cards, table) {
+        match (self.register_large)(mainmenu, &self.cards, table) {
             Ok(n) => eprintln!("campaigns: {n} level pictures at 4x for the menu"),
             Err(e) => eprintln!("campaigns: the level pictures draw at 220x207: {e:#}"),
         }
@@ -157,12 +161,12 @@ impl Cards {
 
 /// The key mainmenu with the cards is cached under, in the rewrite's cache
 /// beside the packages' maps: the kit, the cards' code
-/// ([`campaign_cards::SOURCE_HASH`]), the disc's mainmenu (`base`, its
+/// (`build.rs`), the disc's mainmenu (`base`, its
 /// SHA-256) and every card, in order.
 pub fn cards_key(base: &Sha256, cards: &[Card]) -> Sha256 {
     let mut h = Hasher::default();
     h.update(Kit::CampaignCards.name().as_bytes());
-    h.update(campaign_cards::SOURCE_HASH.as_bytes());
+    h.update(env!("CAMPAIGN_CARDS_SOURCE_HASH").as_bytes());
     let field = |h: &mut Hasher, bytes: &[u8]| {
         h.update(&(bytes.len() as u64).to_le_bytes());
         h.update(bytes);

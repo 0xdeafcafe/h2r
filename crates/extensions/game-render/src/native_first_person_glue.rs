@@ -21,7 +21,7 @@ use crate::native_world_glue::{palettes_hold, stage_palettes};
 /// Hook memory as the stream-format reader expects it.
 struct Ro<'a>(&'a dyn GuestMemory);
 
-impl native_render::camera::GuestRead for Ro<'_> {
+impl scene_extract::GuestRead for Ro<'_> {
     fn read_u32(&self, addr: u32) -> Option<u32> {
         self.0.u32(addr).ok()
     }
@@ -35,7 +35,7 @@ struct LayerEntry {
     specular: Option<u32>,
     w_buffered: bool,
     /// What the auxiliary state toggle sets for the first person's view,
-    /// read at the call (`native_render::aux_depth::read`), and only when
+    /// read at the call (`scene_extract::layout::aux_depth::read`), and only when
     /// the draw state holds it off: an item toggling it draws with these, and
     /// skipping its draw leaves what its epilogue would
     /// (`native_objects_glue::aux_depth_at_rest`, layer 3's rule).
@@ -227,12 +227,12 @@ impl Host for Glue {
                 fog_words: device_state::fog_words(mem),
                 specular: crate::native_objects_glue::device_specular(mem),
                 w_buffered: device_state::w_buffered(mem),
-                aux: native_render::aux_depth::read(&Ro(mem))
+                aux: scene_extract::layout::aux_depth::read(&Ro(mem))
                     .filter(|_| crate::native_objects_glue::aux_depth_at_rest(mem)),
                 texaccum: crate::native_objects_glue::sampled_texaccum(mem, true).ok().flatten(),
                 stipple: crate::native_objects_glue::device_stipple(mem),
                 stipple_at_rest: crate::native_objects_glue::stipple_at_rest(mem),
-                structure: native_render::structure_parameters::read(&Ro(mem))
+                structure: scene_extract::layout::structure_parameters::read(&Ro(mem))
                     .filter(|p| crate::native_objects_glue::structure_at_rest(mem, p)),
             }
         };
@@ -1051,7 +1051,7 @@ fn h3_draws(
                 p
             }
         };
-        out.push(h3_render::objects::Draw { key, palette: native.rows, probe: lit, change_colours: native.change_colours, functions: native.functions });
+        out.push(h3_render::objects::Draw { key, palette: native.rows, probe: lit, change_colours: native.change_colours, functions: native.functions, scene_rows: Some(native.scene_rows) });
     }
     out
 }

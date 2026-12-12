@@ -264,8 +264,48 @@ fn the_centre_anchors_are_placed_from_the_frames_corners() {
     assert_eq!(at("bottom_right"), (Anchor::BottomRight, (0, 0)));
 }
 
+// Halo 2 accepts any show word, then vetoes the widget on any hide word.
+fn weapon_visible(p: &Piece, zoom: u16, slot: u16) -> bool {
+    let word = |i: usize| u16::from_le_bytes([p.state[i], p.state[i + 1]]);
+    (word(0) & zoom != 0 || word(4) & slot != 0) && word(8) & zoom == 0 && word(12) & slot == 0
+}
+
 #[test]
-fn a_stowed_weapons_icon_shows_on_the_backpack_pass_and_other_gates_are_losses() {
+fn a_scope_intersects_the_collections_and_widgets_zoom_and_slot_words() {
+    let sprite = |name, states: &[&str]| widget(name, "simple", "zero", None, states);
+    let mut scope = collection("scope", "crosshair", Some(place("crosshair", [0.0; 2], [0.0; 2], [1.0; 2])), vec![
+        sprite("mask", &[]),
+        sprite("5x", &["unit_zoom_state.unzoomed", "unit_zoom_state.zoom_lvl_1"]),
+        sprite("10x", &["unit_zoom_state.zoom_lvl_2"]),
+        sprite("hidden", &["hidden_state.zoomed"]),
+        sprite("wrong hand", &["weapon_armed_state.left_hand"]),
+    ]);
+    scope.states = ["unit_zoom_state.zoom_lvl_1", "unit_zoom_state.zoom_lvl_2", "weapon_armed_state.right_hand"].map(String::from).into();
+    let plan = plan_weapon(&Chud { collections: vec![scope] });
+    assert_eq!(plan.losses.len(), 2, "{:?}", plan.losses);
+    let shown = |a, c| plan.pieces.iter().filter(|p| weapon_visible(p, a, c)).map(|p| p.name.as_str()).collect::<Vec<_>>();
+    assert!(shown(0x40, 1).is_empty());
+    assert_eq!(shown(0x80, 1), ["mask", "5x"]);
+    assert_eq!(shown(0x100, 1), ["mask", "10x"]);
+    assert!(shown(0x80, 2).is_empty() && shown(0x100, 4).is_empty());
+}
+
+#[test]
+fn the_left_ammo_panel_draws_only_on_its_own_pass_and_respects_hidden_zoom() {
+    let mut panel = collection("ammo_area_left", "weapon_stats", Some(place("top_left", [0.0; 2], [0.0; 2], [1.0; 2])), vec![
+        widget("meter", "meter", "weapon_ammo_loaded", None, &["weapon_armed_state.left_hand", "weapon_armed_state.right_hand"]),
+    ]);
+    panel.states = ["weapon_armed_state.left_hand", "hidden_state.zoomed"].map(String::from).into();
+    let plan = plan_weapon(&Chud { collections: vec![panel] });
+    let [meter] = &plan.pieces[..] else { panic!("{:?}", plan.losses) };
+    assert_eq!(meter.role, Role::Meter(input::ROUNDS));
+    assert!(weapon_visible(meter, 0x40, 2));
+    assert!(!weapon_visible(meter, 0x40, 1) && !weapon_visible(meter, 0x40, 4));
+    assert!(!weapon_visible(meter, 0x80, 2) && !weapon_visible(meter, 0x100, 2));
+}
+
+#[test]
+fn a_stowed_weapons_icon_shows_on_the_backpack_pass_and_unsupported_gates_are_losses() {
     let mut backpack = collection("backpack", "weapon_stats", Some(place("top_right", [0.0; 2], [0.0; 2], [1.0; 2])), vec![
         widget("scematic", "simple", "zero", Some(place("parent", [1.0, -1.0], [0.0, 72.0], [0.7, 0.7])), &["unit_zoom_state.unzoomed", "weapon_armed_state.backpack", "hidden_state.zoomed"]),
     ]);
@@ -275,11 +315,12 @@ fn a_stowed_weapons_icon_shows_on_the_backpack_pass_and_other_gates_are_losses()
         widget("scope_crosshair", "simple", "zero", Some(place("crosshair", [0.0; 2], [0.0; 2], [1.0; 2])), &["unit_zoom_state.zoom_lvl_1"]),
     ]);
     let plan = plan_weapon(&Chud { collections: vec![backpack, cross] });
-    let [p] = &plan.pieces[..] else { panic!("{:?}", plan.pieces) };
-    assert_eq!((p.name.as_str(), p.state), ("scematic", BACKPACK_STATE));
-    assert_eq!(BACKPACK_STATE[4], 0x04, "show word C 0x04");
+    let [p, scope] = &plan.pieces[..] else { panic!("{:?}", plan.pieces) };
+    assert_eq!(p.name, "scematic");
+    assert!(weapon_visible(p, 0x40, 4) && !weapon_visible(p, 0x40, 1) && !weapon_visible(p, 0x80, 4));
+    assert!(weapon_visible(scope, 0x80, 1) && !weapon_visible(scope, 0x100, 1));
     let all = plan.losses.join("\n");
-    assert!(all.contains("enemy_headshot") && all.contains("zoom_lvl_1"), "{all}");
+    assert!(all.contains("enemy_headshot") && !all.contains("zoom_lvl_1"), "{all}");
     // The sensor's range labels: the 25 m one shows, the others are losses.
     let label = |name: &str, range: &str| widget(name, "simple", "zero", Some(place("parent", [-1.0, 1.0], [87.0, 2.0], [0.8, 0.8])), &[range]);
     let sensor = collection("motion_tracker", "motion_sensor", Some(place("bottom_left", [0.0; 2], [5.0, 3.0], [1.0; 2])), vec![
@@ -491,12 +532,39 @@ fn disc_the_assault_rifles_hud_shows_its_stowed_icon_on_the_backpack_pass() {
     let Some(mut m) = guardian() else { return };
     let id = m.find_tag("ui\\chud\\assault_rifle", h3_map::FourCc::new("chdt").unwrap()).unwrap();
     let plan = plan_weapon(&read(&mut m, id).unwrap());
-    let states: Vec<_> = plan.pieces.iter().filter(|p| p.name == "scematic").map(|p| p.state).collect();
-    assert_eq!(states, [BACKPACK_STATE, h1hud::ACTIVE_WEAPON_STATE], "backpack, then the panel");
+    let icons: Vec<_> = plan.pieces.iter().filter(|p| p.name == "scematic").collect();
+    let [stowed, active] = &icons[..] else { panic!("{icons:?}") };
+    assert!(weapon_visible(stowed, 0x40, 4) && !weapon_visible(stowed, 0x40, 1));
+    assert!(weapon_visible(active, 0x40, 1) && !weapon_visible(active, 0x40, 4));
+    assert!(!weapon_visible(stowed, 0x80, 4) && !weapon_visible(active, 0x80, 1));
     let cross = plan.pieces.iter().find(|p| p.name == "ar_crosshair").unwrap();
     assert_eq!((cross.anchor, cross.offset), (Anchor::Centre, (0, 0)));
     let count = plan.pieces.iter().find(|p| p.name == "ammo_count").unwrap();
     assert_eq!((count.anchor, count.role), (Anchor::TopRight, Role::Count(input::RESERVE_COUNT)));
+}
+
+#[test]
+#[ignore = "reads the Halo 3 disc ($H3_ISO)"]
+fn disc_guardians_scope_shows_the_label_for_each_zoom_level() {
+    let Some(mut m) = guardian() else { return };
+    let id = m.find_tag("ui\\chud\\sniper_rifle", h3_map::FourCc::new("chdt").unwrap()).unwrap();
+    let plan = plan_weapon(&read(&mut m, id).unwrap());
+    let piece = |name: &str| plan.pieces.iter().find(|p| p.name == name).unwrap_or_else(|| panic!("{name}: {:?}", plan.losses));
+    for (name, levels) in [("scope_mask", [false, true, true]), ("5x", [false, true, false]), ("10x", [false, false, true])] {
+        let p = piece(name);
+        assert_eq!([0x40, 0x80, 0x100].map(|z| weapon_visible(p, z, 1)), levels, "{name}");
+    }
+}
+
+#[test]
+#[ignore = "reads the Halo 3 disc ($H3_ISO)"]
+fn disc_guardians_left_panel_shows_the_meter_without_its_flash_only_borders() {
+    let Some(mut m) = guardian() else { return };
+    let id = m.find_tag("ui\\chud\\plasma_pistol", h3_map::FourCc::new("chdt").unwrap()).unwrap();
+    let plan = plan_weapon(&read(&mut m, id).unwrap());
+    let meter = plan.pieces.iter().find(|p| p.name == "meter" && p.anchor == Anchor::TopLeft).expect("left meter");
+    assert!(weapon_visible(meter, 0x40, 2) && !weapon_visible(meter, 0x40, 1));
+    assert!(!plan.pieces.iter().any(|p| p.name == "meter_border_flash_left" || p.name == "meter_border_lowbatt_left"));
 }
 
 /// The shield meter's art decodes, so its ramp takes the art's shape.

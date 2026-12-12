@@ -5,7 +5,7 @@
 use std::fs::File;
 use std::io::{BufReader, Read, Seek};
 use std::path::{Path, PathBuf};
-use std::time::UNIX_EPOCH;
+use std::time::{Duration, UNIX_EPOCH};
 
 use xiso::{Entry, Xiso};
 
@@ -33,8 +33,16 @@ pub enum Layout {
 }
 
 /// One map file of a disc or a folder.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct MapFile {
+    /// Loose file path, or path inside the disc.
+    pub path: PathBuf,
+    /// File size in bytes.
+    pub bytes: u64,
+    /// Modification time since the epoch for loose files.
+    pub mtime: Duration,
+    /// Why the header could not be read, if the read failed.
+    pub error: Option<String>,
     /// The file stem, lower case.
     pub stem: String,
     /// Up to [`HEAD_LEN`] bytes from the file's start.
@@ -48,11 +56,11 @@ pub struct Disc {
     pub path: PathBuf,
     /// Its size.
     pub bytes: u64,
-    /// Seconds since the epoch.
-    pub mtime: u64,
+    /// Modification time since the epoch.
+    pub mtime: Duration,
     /// What it is.
     pub layout: Layout,
-    /// The `.map` files directly under `/maps/`, by stem.
+    /// Level maps in the disc layout, sorted by stem.
     pub maps: Vec<MapFile>,
 }
 
@@ -63,10 +71,6 @@ pub struct MapDir {
     pub path: PathBuf,
     /// Its maps, by stem.
     pub maps: Vec<MapFile>,
-    /// Their total size.
-    pub bytes: u64,
-    /// The newest one's mtime, seconds since the epoch.
-    pub mtime: u64,
 }
 
 /// A folder and its immediate subfolders, read.
@@ -84,8 +88,8 @@ fn ext_is(p: &Path, want: &str) -> bool {
     p.extension().is_some_and(|e| e.eq_ignore_ascii_case(want))
 }
 
-fn mtime_secs(m: &std::fs::Metadata) -> u64 {
-    m.modified().ok().and_then(|t| t.duration_since(UNIX_EPOCH).ok()).map_or(0, |d| d.as_secs())
+fn modified(m: &std::fs::Metadata) -> Duration {
+    m.modified().ok().and_then(|t| t.duration_since(UNIX_EPOCH).ok()).unwrap_or_default()
 }
 
 fn read_dir_sorted(dir: &Path) -> Vec<PathBuf> {
@@ -99,45 +103,71 @@ impl Facts {
     /// Read `dir` and its immediate subfolders. A missing or unreadable
     /// folder gives empty facts.
     pub fn gather(dir: &Path) -> Self {
-        let mut out = Self { folder: dir.to_path_buf(), ..Self::default() };
-        out.read_dir(dir);
-        for sub in read_dir_sorted(dir).into_iter().filter(|p| p.is_dir()) {
-            out.read_dir(&sub);
+        Self::gather_with_disc(dir, None)
+    }
+
+    /// Also read the explicitly selected disc if it is a file outside the
+    /// scan or its name has no image extension.
+    pub fn gather_with_disc(dir: &Path, explicit: Option<&Path>) -> Self {
+        let mut out = Self { folder: dir.to_owned(), ..Self::default() };
+        let entries = read_dir_sorted(dir);
+        let subs: Vec<_> = entries.iter().filter(|p| p.is_dir()).cloned().collect();
+        out.read_files(dir, entries);
+        for sub in subs {
+            out.read_files(&sub, read_dir_sorted(&sub));
+        }
+        if let Some(path) = explicit
+            && let Ok(meta) = std::fs::metadata(path)
+            && meta.is_file()
+            && !out.discs.iter().any(|d| d.path == path)
+        {
+            // The caller may spell a file already in the folder with an
+            // absolute path or a symlink. Keep its existing picker identity.
+            let target = path.canonicalize().ok();
+            if !out.discs.iter().any(|d| target.is_some() && d.path.canonicalize().ok() == target) {
+                out.discs.push(read_disc(path, meta.len(), modified(&meta)));
+            }
         }
         out.discs.sort_by(|a, b| a.path.cmp(&b.path));
         out.dirs.sort_by(|a, b| a.path.cmp(&b.path));
         out
     }
 
-    fn read_dir(&mut self, dir: &Path) {
+    fn read_files(&mut self, dir: &Path, entries: Vec<PathBuf>) {
         let mut maps = Vec::new();
-        let (mut bytes, mut mtime) = (0, 0);
-        for p in read_dir_sorted(dir) {
-            let Ok(meta) = std::fs::metadata(&p) else { continue };
-            if !meta.is_file() {
+        for path in entries {
+            if !ext_is(&path, "iso") && !ext_is(&path, "map") {
                 continue;
             }
-            if ext_is(&p, "iso") {
-                self.discs.push(read_disc(&p, meta.len(), mtime_secs(&meta)));
-            } else if ext_is(&p, "map") {
-                let Ok(f) = File::open(&p) else { continue };
+            let meta = std::fs::metadata(&path);
+            if meta.as_ref().is_ok_and(|m| !m.is_file()) {
+                continue;
+            }
+            let bytes = meta.as_ref().map_or(0, |m| m.len());
+            let mtime = meta.as_ref().map(modified).unwrap_or_default();
+            if ext_is(&path, "iso") {
+                self.discs.push(read_disc(&path, bytes, mtime));
+            } else {
                 let mut head = Vec::with_capacity(HEAD_LEN);
-                if f.take(HEAD_LEN as u64).read_to_end(&mut head).is_err() {
-                    continue;
+                let result = File::open(&path)
+                    .map_err(|e| format!("cannot open: {e}"))
+                    .and_then(|f| f.take(HEAD_LEN as u64).read_to_end(&mut head)
+                        .map_err(|e| format!("cannot read: {e}")));
+                let error = result.err();
+                if error.is_some() {
+                    head.clear();
                 }
-                maps.push(MapFile { stem: crate::stem_of(&p), head });
-                bytes += meta.len();
-                mtime = mtime.max(mtime_secs(&meta));
+                maps.push(MapFile { stem: crate::stem_of(&path), path, bytes, mtime, head, error });
             }
         }
         if !maps.is_empty() {
             maps.sort_by(|a, b| a.stem.cmp(&b.stem));
-            self.dirs.push(MapDir { path: dir.to_path_buf(), maps, bytes, mtime });
+            self.dirs.push(MapDir { path: dir.to_owned(), maps });
         }
     }
 }
 
-fn read_disc(path: &Path, bytes: u64, mtime: u64) -> Disc {
+fn read_disc(path: &Path, bytes: u64, mtime: Duration) -> Disc {
     let mut disc = Disc { path: path.to_path_buf(), bytes, mtime, layout: Layout::Unknown(String::new()), maps: Vec::new() };
     let opened = File::open(path).map_err(|e| format!("cannot open: {e}")).and_then(|f| {
         let mut iso = Xiso::open(BufReader::new(f)).map_err(|e| format!("not an Xbox disc image: {e}"))?;
@@ -146,8 +176,15 @@ fn read_disc(path: &Path, bytes: u64, mtime: u64) -> Disc {
     });
     match opened {
         Ok((mut iso, entries)) => {
-            disc.layout = layout_of(&mut iso, &entries);
-            disc.maps = disc_maps(&mut iso, &entries);
+            let pack = xiso::mappack::maps(&entries);
+            if pack.is_empty() {
+                disc.layout = layout_of(&mut iso, &entries);
+                disc.maps = disc_maps(&mut iso, &entries);
+            } else {
+                disc.layout = Layout::MapPack;
+                disc.maps = pack.iter().map(|m| read_map(&mut iso, &m.entry, m.name.to_ascii_lowercase())).collect();
+            }
+            disc.maps.sort_by(|a, b| a.stem.cmp(&b.stem));
         }
         Err(why) => disc.layout = Layout::Unknown(why),
     }
@@ -155,10 +192,6 @@ fn read_disc(path: &Path, bytes: u64, mtime: u64) -> Disc {
 }
 
 fn layout_of<R: Read + Seek>(iso: &mut Xiso<R>, entries: &[Entry]) -> Layout {
-    // The Map Pack carries a default.xbe too; its layout decides first.
-    if xiso::mappack::is_map_pack(entries) {
-        return Layout::MapPack;
-    }
     let find = |name: &str| entries.iter().find(|e| !e.is_dir && e.path.eq_ignore_ascii_case(name));
     if let Some(x) = find("/default.xbe") {
         if x.size > XBE_MAX {
@@ -190,11 +223,21 @@ fn disc_maps<R: Read + Seek>(iso: &mut Xiso<R>, entries: &[Entry]) -> Vec<MapFil
         if stem.contains('/') {
             continue;
         }
-        // A map is hundreds of MB: read its header, not the file.
-        let clip = Entry { size: e.size.min(HEAD_LEN as u32), ..e.clone() };
-        let head = if clip.size == 0 { Vec::new() } else { iso.read(&clip).unwrap_or_default() };
-        out.push(MapFile { stem: stem.to_owned(), head });
+        out.push(read_map(iso, e, stem.to_owned()));
     }
-    out.sort_by(|a, b| a.stem.cmp(&b.stem));
     out
+}
+
+fn read_map<R: Read + Seek>(iso: &mut Xiso<R>, e: &Entry, stem: String) -> MapFile {
+    let clip = Entry { size: e.size.min(HEAD_LEN as u32), ..e.clone() };
+    // Keep a readable prefix of a truncated map. Eight bytes identify the
+    // edition even when the rest of the mode header is damaged.
+    let mut head = Vec::with_capacity(clip.size as usize);
+    let error = match iso.copy_to(&clip, &mut head) {
+        Ok(n) if n == u64::from(clip.size) => None,
+        Ok(_) => Some("map unreadable: failed to fill whole buffer".into()),
+        Err(xiso::Error::Io(e)) => Some(format!("map unreadable: {e}")),
+        Err(e) => Some(format!("map unreadable: {e}")),
+    };
+    MapFile { stem, path: PathBuf::from(&e.path), bytes: e.size.into(), mtime: Duration::ZERO, head, error }
 }

@@ -35,7 +35,7 @@ use std::sync::{Arc, Mutex};
 
 use guest_layout::memory::{GuestMemory, MemFault};
 use frame_scene::{ClipRect, Overlay, OverlayBlend, OverlayItem, OverlayMaterial, OverlayTexture, OverlayVertex, Program, Sampler};
-use native_render::camera::GuestRead;
+use scene_extract::GuestRead;
 use native_render::hud::Blend;
 
 /// `0x0001fd20`: the fade record, brought up to the clock

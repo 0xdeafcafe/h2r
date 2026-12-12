@@ -36,6 +36,8 @@ pub mod plan_inputs;
 /// (`src/registration/`).
 pub mod registration {
     pub use game::registration::*;
+    // A profile used to prune the lift must register the same games as boot.
+    pub(super) const GAMES: &[&dyn game::GameFeatures] = &[&h1_runtime::Halo1];
     // What the checks below call as `super::compiled_render_hooks`.
     #[allow(unused_imports)]
     use crate::run_plan::compiled_render_hooks;
@@ -821,7 +823,7 @@ fn run_configured(
     // The store's levels: built on open for the sandbox in force, on the
     // disc's map paths and the data partition's level paths
     // (docs/games/h1/asset-store.md, "Build on load").
-    cfg.levels = timeline::launch::timed("store levels", || store_status::level_serve(&opts.data_root, &content_set.loaded));
+    cfg.levels = timeline::launch::timed("store levels", || store_status::level_serve(&opts.data_root, &content_set));
     // `sandbox.apply` builds the running level ahead through the same builds.
     let level_builds = cfg.levels.as_ref().map(|l| l.builds.clone());
     // Our campaigns' level pictures, added to mainmenu as the VFS serves it
@@ -835,7 +837,7 @@ fn run_configured(
             .collect();
         let mut cards = campaign_cards::read_cards(&opts.data_root, &levels);
         timeline::launch::timed("campaign cards", || campaign_cards::picker::prepare(&opts.data_root, &opts.disc, &mut cards, &h1_contract::campaign::CAMPAIGN_ORDER));
-        workspace::kits::Cards::new(cards, s.cards.clone())
+        workspace::kits::Cards::new(cards, s.cards.clone(), campaign_cards::register_large)
     });
     // The game's content packages: their per-map items and kits through the
     // one rewrite, cached under <data>/packages/cache
@@ -1094,6 +1096,7 @@ fn run_configured(
     let core = registration::register_core_film(
         &mut features,
         registration::CoreInputs {
+            games: registration::GAMES,
             rt: &loaded.runtime,
             telemetry: telemetry_config,
             vfs: k.vfs(),
@@ -1132,6 +1135,7 @@ fn run_configured(
     // bots, which the unmounted simulation does not run, and the worker
     // starved the level's own load (docs/apps/studio/notes/2026-12-07-game-boot-timeline.md).
     let nav_at_mount = game::sim_mount::defers_bot_nav(game::level_boot::editor(), game::level_boot::hold_requested(), editor_request.is_some());
+    #[cfg(feature = "gpu")]
     if nav_at_mount {
         // The lighting rebuild's scan and bakes wait for Play the same way.
         game::auto_rebake::wait_for_play();
@@ -1571,6 +1575,7 @@ fn run_configured(
     let late = registration::register_late_for_profile(
         &mut features,
         registration::LateInputs {
+            games: registration::GAMES,
             #[cfg(feature = "gpu")]
             output: output_size.clone(),
             #[cfg(feature = "gpu")]

@@ -50,6 +50,9 @@ use content_hash::Sha256;
 use forge::files::variants::{self, Error};
 use forge_doc::ForgeDoc;
 
+// Both hosts supply the active packages before the lobby reads the store.
+pub use forge::files::variants::install_packaged;
+
 /// A named refusal: the rules table's name and the sentence shown where the
 /// player is.
 #[derive(Clone, Debug, PartialEq, Eq)]

@@ -30,7 +30,7 @@ mod host;
 #[path = "host_windows.rs"]
 mod host;
 // No sockets in the browser: the title's sockets live in memory, and the
-// feature runs the same natively (docs/runtime/web-runtime/web-runtime.md, "The network").
+// feature runs the same natively (docs/apps/web-runtime/web-runtime.md, "The network").
 #[cfg(any(target_arch = "wasm32", feature = "memory-sockets"))]
 #[path = "host_memory.rs"]
 mod host;

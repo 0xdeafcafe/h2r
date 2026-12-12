@@ -7,7 +7,7 @@
 //! [`deliver`] puts a datagram from outside (a tunnel, docs/live/live-server/dedicated-host/dedicated-host.md)
 //! on a bound port. Nothing blocks: an empty socket answers WouldBlock and
 //! [`wait`] answers at once. Used on wasm32, and natively with feature
-//! `memory-sockets` (docs/runtime/web-runtime/web-runtime.md, "The network").
+//! `memory-sockets` (docs/apps/web-runtime/web-runtime.md, "The network").
 use std::{
     collections::{BTreeMap, VecDeque},
     io,

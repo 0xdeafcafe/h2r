@@ -22,7 +22,7 @@ use std::io::Write;
 use tags::repo::TagKey;
 
 use crate::inputs::InputsHash;
-use crate::level::{group_text, parse_group};
+use level_store::{group_text, parse_group};
 use crate::sources::Source;
 use crate::store::{Action, Outcome};
 use crate::{Result, Store};

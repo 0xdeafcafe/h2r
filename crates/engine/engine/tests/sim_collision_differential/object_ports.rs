@@ -7,7 +7,7 @@
 //! `0xbfe20`) run as guest code between the port's segments. The CPU,
 //! flags, x87 state and every stored byte must match.
 use super::*;
-use sim_collision::clusters::abi::{
+use sim_collision_bridge::clusters::{
     curve_point, effect_offset, effect_update, object_collect, variant_defaults, variant_find,
 };
 

@@ -1,10 +1,10 @@
 //! `DISPLAY_REFRESH` `0x2133a1` and `DISPLAY_CENTRE` `0x213484`
-//! (`sim_collision::clusters::abi::display_layout`) against the lifted
+//! (`sim_collision_bridge::clusters::display_layout`) against the lifted
 //! guest: each entry and every resume site, the callees running as guest
 //! code between the port's segments. The CPU, flags and every stored byte
 //! must match.
 use super::*;
-use sim_collision::clusters::abi::display_layout as d;
+use sim_collision_bridge::clusters::display_layout as d;
 
 type Body<'b> = &'b dyn Fn(&mut CpuAbi, &mut Ram<'_>, u32) -> Result<TransferAbi, GuestFault>;
 

@@ -25,7 +25,7 @@
 //! ring, where `rasterizer\glow`'s alpha (the blend's factor) is at most
 //! 3/255.
 
-use scene_extract::flares::{Glow, RINGS, Ring};
+use frame_scene::flares::{Glow, RINGS, Ring};
 
 /// One glow to draw: the rectangle, the composite's rings and the
 /// down-sample's square.

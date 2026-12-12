@@ -1,54 +1,8 @@
 //! Byte reader and writer for the canonical save: little-endian, no padding.
 
-/// Names the layout a save was written under. A save from any other stamp
-/// is refused by `World::restore`, with the stamp it carried in the error.
-pub const BUILD_STAMP: &str = concat!("sim-world ", env!("CARGO_PKG_VERSION"), " layout 1");
+pub use sim_section::{BUILD_STAMP, RestoreError};
 
 const MAGIC: &[u8; 4] = b"H2WS";
-
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub enum RestoreError {
-    /// Not a world save.
-    BadMagic,
-    /// Written by another build: `found` is the stamp it carries.
-    OtherLayout { found: String },
-    /// The save ends inside a field.
-    Truncated,
-    /// Sections are not in strictly ascending kind order.
-    SectionOrder { kind: u16 },
-    /// A section kind this build has no store for.
-    UnknownKind { kind: u16 },
-    /// A store every world has is absent.
-    MissingSection { kind: u16 },
-    /// A section's version is not the one this build writes.
-    SectionVersion { kind: u16, version: u16 },
-    /// Bytes left over after a section's records.
-    Trailing { kind: u16 },
-    /// A section is internally inconsistent (counts, salts, indexes).
-    Corrupt { kind: u16, what: &'static str },
-}
-
-impl std::fmt::Display for RestoreError {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        match self {
-            Self::BadMagic => write!(f, "not a world save"),
-            Self::OtherLayout { found } => {
-                write!(f, "save is from {found:?}, this build is {BUILD_STAMP:?}")
-            }
-            Self::Truncated => write!(f, "save ends inside a field"),
-            Self::SectionOrder { kind } => write!(f, "section {kind} is out of order"),
-            Self::UnknownKind { kind } => write!(f, "no store for section kind {kind}"),
-            Self::MissingSection { kind } => write!(f, "section {kind} is missing"),
-            Self::SectionVersion { kind, version } => {
-                write!(f, "section {kind} has version {version}")
-            }
-            Self::Trailing { kind } => write!(f, "section {kind} has trailing bytes"),
-            Self::Corrupt { kind, what } => write!(f, "section {kind}: {what}"),
-        }
-    }
-}
-
-impl std::error::Error for RestoreError {}
 
 #[derive(Default)]
 pub struct Writer(Vec<u8>);

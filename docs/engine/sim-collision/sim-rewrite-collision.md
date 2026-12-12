@@ -104,7 +104,7 @@ crates/engine/sim-core/            (shared with phase 1; S0 creates what is miss
 crates/engine/sim-collision/       no `runtime` dependency; depends on sim-core, mopp
   src/lib.rs                CollisionWorld, Bail, public API
   src/mem.rs                trait GuestRead (bulk and scalar reads only)
-  src/bsp/decode.rs         guest blocks -> Bsp
+  src/bsp/mod.rs            guest blocks -> Bsp
   src/bsp/point.rs          point to leaf
   src/bsp/segment.rs        vector test, leaf list, surface matcher
   src/bsp/ring.rs           projected rings, SIMD inside test
@@ -112,28 +112,25 @@ crates/engine/sim-collision/       no `runtime` dependency; depends on sim-core,
   src/mopp/decode.rs        bytecode -> Tree (unfolds state)
   src/mopp/boxq.rs          integer box query, single and packet
   src/mopp/ray.rs           float ray walker (pull style)
-  src/structure.rs          clusters, leaf->cluster, instances, portals
-  src/instance.rs           instanced-geometry trace (244980 and below)
-  src/flood.rs              sphere cluster flood (14a5b0, 14a370)
-  src/objects.rs            object reference gather, sphere pretests
-  src/sphere.rs             segment–sphere pretest
-  src/query.rs              the 1697c0 orchestration
-  src/batch.rs              batched queries, ordered scatter
-  src/store.rs              content-addressed mmapped cache (S10)
-  src/<area>/abi/          the register-exact guest-ABI bodies (runtime-glue):
-                           bsp (A to D), mopp (F, I and the standalone walks),
-                           queries (E, J, the pretest and the wrappers),
-                           clusters (G and H, bsp_switch, the list bodies)
-  src/glue.rs, preflight.rs, sources.rs, layout.rs
-                           the shared memory traits, flags and guest offsets
+  src/clusters/             portal graph, leaf table, flood and object visit
+  src/queries/              transforms, model rays, sphere, batch, liquid
+  src/layout.rs             guest addresses and offsets
+  src/store.rs              content-addressed mmapped cache
+crates/engine/sim-collision-bridge/
+  src/bsp/                  guest entries A to D
+  src/mopp/                 F, I and the standalone walks
+  src/queries/              E, J, the pretest and the wrappers
+  src/clusters.rs           G, H and the cluster helpers in src/clusters/
+  src/glue.rs, preflight.rs, replay.rs     bus, alias checks and flags
+  src/sources.rs, source_audit.rs          versions and fingerprints
 crates/engine/engine/tests/sim_collision_differential.rs
 crates/engine/sim-bridge/src/sim_native.rs   always installs (`install_collision`)
 docs/engine/sim-collision/collision-queries.md   contract page written in S0
 ```
 
 `sim-collision` never writes guest memory. Its kernels take `&impl GuestRead`
-for the dynamic state they need and return plain result structs. The engine
-adapters own every guest write. This is what makes the kernels callable from
+for the dynamic state they need and return plain result structs. The adapters
+in `sim-collision-bridge` own every guest write. This is what makes the kernels callable from
 tests, from workers and from later Rust subsystems (phase 3 objects, phase 4
 Havok) without the guest ABI.
 
@@ -424,9 +421,9 @@ family.
 | I | `0x00301800` MOPP ray, general form | `ecx` ray VM, stack `collection, code, ray_input, parent_body, collector` in increasing address order, `ret 0x14` | `3009e0` | VM fields below and writes made by guest callbacks |
 | J | `0x001697c0` collision query | `flags, start, delta, ignore_a, ignore_b, out`; `-> al`; `ret 0x18` (P) | C, E, `16b500`, `168ae0`, `11e5e0`, `b8940`, `b89b0`, `169510`, `1eff40` and helpers, B | 5.4 |
 
-The segment–sphere kernel in `sim_collision::sphere` answers the
+The segment–sphere kernel in `sim_collision::queries::sphere` answers the
 `0x0011e5e0` call in J through the adapter in
-`sim_collision::queries::abi::sphere`. The adapter answers every caller (J, E and
+`sim_collision_bridge::queries::sphere`. The adapter answers every caller (J, E and
 the volume query) and returns to the word at ESP.
 
 #### The BSP result record R (entry C and D) (E)
@@ -642,7 +639,7 @@ append the handle, stop when the output is full.
 9. Under `0x20000000` with a hit: the nudge along the plane and the leaf
    re-location (`0x169e71..0x16a026`, which calls A and B).
 
-The planner in `sim_collision::queries::abi::query` implements these steps.
+The planner in `sim_collision_bridge::queries::query` implements these steps.
 Entry J runs it at entry and compares the lifted result at return.
 `collision.trace` runs the same code against live inputs without
 scattering the result or marks. J’s guest-visible register and stack
@@ -698,12 +695,12 @@ would store, not merely a final state that dedupes the same way.
 
 The Rust batch APIs plan answers in input order. A later query may read
 an earlier query’s generation or mark, including at wraparound.
-`sim_collision::queries::abi::query::trace_batch` overlays staged mark writes
+`sim_collision_bridge::queries::query::trace_batch` overlays staged mark writes
 by physical address so an alias sees the same bytes as a serial trace.
 An overlap with static decode sources declines. Each result carries the
 ordered cluster, instance and object mark lists.
 
-`sim_collision::batch::visit_batch` threads the visit marks and epochs
+`sim_collision::queries::batch::visit_batch` threads the visit marks and epochs
 through the object lists. Standalone G uses its caller’s flood epoch.
 `box_batch` runs independent boxes in packets of up to eight and preserves
 the serial key order, depth limit and per-query failures. Batch planning
@@ -792,7 +789,7 @@ For each entry in 5.2, recorded in `docs/engine/sim-collision/collision-queries.
 
 ### 8.2 The ladder
 
-1. **Unit tests** (`cargo test -p sim-collision`, synthetic data only):
+1. **Unit tests** (`cargo test -p sim-collision -p sim-collision-bridge`, synthetic data only):
    - BSP: hand-built trees for every leaf-state transition, both hit
      directions, two-sided leaves, the fall-through, a full leaf list, depth
      256, breakable bits set and clear, each projection row, rings of 3 to 8
@@ -885,7 +882,8 @@ The separate integer MOPP interpreter belongs to the Havok world step:
 The Havok world step compares its box query with the guest as a
 capture arm, and no per-function `native_mopp_box` switch remains.
 
-Lane ownership: `crates/engine/sim-collision` (the kernels and the ABI layer),
+Lane ownership: `crates/engine/sim-collision` (kernels),
+`crates/engine/sim-collision-bridge` (ABI adapters),
 `crates/engine/engine/tests/sim_collision_differential.rs`,
 `docs/engine/sim-collision/collision-queries.md`; edits to `crates/engine/sim-core` (S0),
 `crates/engine/sim-bridge/src/sim_native.rs`, `crates/hooking/guest-layout/src/points.rs`, the agent

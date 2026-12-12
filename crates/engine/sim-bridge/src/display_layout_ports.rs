@@ -1,11 +1,11 @@
 //! The display-surface pair `DISPLAY_REFRESH` and `DISPLAY_CENTRE`
-//! ([`sim_collision::clusters::abi::display_layout`]): register-exact
+//! ([`sim_collision_bridge::clusters::display_layout`]): register-exact
 //! bodies whose guest calls finish through runner continuations.
 use crate::sim_native::COLLISION;
 use guest_layout::points;
 use hooks::Builder;
 use runtime::{CpuAbi, ExecCtx, GuestFault, TransferAbi};
-use sim_collision::clusters::abi::display_layout as d;
+use sim_collision_bridge::clusters::display_layout as d;
 
 macro_rules! port {
     ($name:ident, $label:literal, $run:path, $sites:path) => {

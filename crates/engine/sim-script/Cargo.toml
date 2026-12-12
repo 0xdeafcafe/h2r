@@ -13,9 +13,10 @@ doc = ["formats/hs/hs_vm.md", "engine/sim-world/sim-world.md", "engine/sim-rewri
 # The VM, its engine trait and its state codec.
 hs.workspace = true
 # The store trait, section kinds and restore errors the scripts section uses.
-sim-world.workspace = true
+sim-section.workspace = true
 
 [dev-dependencies]
+sim-world.workspace = true
 # Invented script tables and executable (no game data).
 hs = { workspace = true, features = ["fixture"] }
 

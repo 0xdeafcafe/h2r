@@ -125,12 +125,14 @@ A native `dev` or `play` cargo build reads the checkout's `content/` folder at s
 find `ffmpeg` on `PATH` and track the executable. Changing shells leaves
 `boot` and `cli` fresh. After installing ffmpeg, touch the build script.
 
-The other build scripts were read and left alone:
-
-- `crates/runtime/recomp/build.rs` names every file it hashes. It also hashes
-  `Cargo.lock`, so any dependency change in any crate recompiles `recomp`.
-  `crates/extensions/game-core/build.rs` hashes the campaign cards' sources and
-  `Cargo.lock`, so a dependency change recompiles `game` too. `boot`'s build script bakes `content/` in every build but a native `dev` or `play` one (next section).
+- `crates/runtime/recomp/build.rs` names every file it hashes. It includes
+  the lockfile entries reachable from each build stamp's inputs.
+- `crates/tools/workspace/build.rs` hashes the campaign card compiler, the
+  map and tag encoders, the multiplayer slot layout and `Cargo.lock` for
+  the rewritten main menu cache. Only the package builder needs this key.
+  `crates/extensions/game-core/build.rs` packages the announcer clips and
+  retail screen samples.
+- `boot` bakes `content/` except in native `dev` and `play` builds.
 - `crates/apps/app/build.rs` bakes the commit and build time and reruns when
   `HEAD` moves. That is correct, and costs a rebuild of `app` and `cli`
   on every commit or checkout (see follow-up 5).
@@ -172,10 +174,15 @@ cargo xtask test -p kernel -E 'test(/^scheduler::/)'
 `live-telemetry` names `engine` only for `engine::objectives`, which
 does not need `engine`'s `runtime-glue` feature, so it no longer turns it
 on (a `-p live-telemetry` build leaves out `runtime`, `mopp` and the
-guest-boundary glue). Edges that stay: `tools/workspace` depends on `game`
-(172,000 lines) for `campaign_cards`, `icons`, `bot_mark` and `CACHE_DIR`;
-moving those four into a small crate would take `game` out of the tool
-chain. `scene-extract`, `hot-tags`, `bots` and `h1-campaign` use `engine`
+guest-boundary glue).
+
+`campaign-cards` builds the main menu pictures and multiplayer slots without
+the game. Boot supplies the high-resolution picture callback. The package
+builder in `tools/workspace` still uses `game-core` for UI compilation,
+font transforms, preview overrides, the campaign size check and font
+capture. See [the dependency cuts](project-architecture.md).
+
+`scene-extract`, `hot-tags`, `bots` and `h1-campaign` use `engine`
 for a few constants and layouts; `engine` is 22,000 lines, so they are
 cheap to keep.
 
@@ -739,6 +746,45 @@ checkout's target directory.
 
 ### 6. Agents and the caches
 
+#### Concurrent agent builds
+
+The coordinator batches checks for the affected packages and finishes
+each command before starting another build or test in the same worktree.
+Other worktrees can start immediately. Only commands prefixed with
+`scripts/agent-build` use the launcher, so the owner's direct builds and
+play commands keep their usual settings.
+
+```sh
+scripts/agent-build --status
+scripts/agent-build cargo check -p game -p cli --tests
+scripts/agent-build cargo xtask test -p game -E 'test(mailbox)'
+scripts/agent-build cargo build -p cli --bin h2
+```
+
+`--status` reports the CPU count, active Cargo and nextest processes,
+compiler and linker counts, and the estimated job budget. The launcher
+takes a fresh snapshot at each invocation. It reserves
+two CPUs where possible, shares up to eight jobs across builds, and
+allows at least one job even when busy. Simultaneous starts can see the
+same snapshot, so this is an estimate.
+
+The launcher supports `cargo check`, `build`, `clippy`, `xtask` and
+`h2 build` or `h2 emit`. It caps Cargo jobs and test threads, keeps
+smaller limits, and supplies a job count for the image tools. It leaves
+arguments after `--` and nextest filters alone. The shell script caches a
+standalone Rust helper outside the worktree's Cargo target so a status
+query can run while that target is busy.
+
+An idle lab host can check the CLI and game image for a committed local
+branch. Supply the host and branch names, then compare the reported
+commit with the local branch tip. Uncommitted edits stay in the worktree.
+
+```sh
+h2 lab build --host NAME --branch NAME --build-env H2_OPT=2 --wait
+```
+
+#### Agent hooks
+
 Coding agents can't skip the caches. `.claude/settings.json` runs
 `scripts/agent-cargo-guard.py` before every shell command an agent
 runs in any worktree, and it refuses:
@@ -796,8 +842,8 @@ branches.
 
 #### The job pool
 
-Every agent cargo shares one compile budget, so parallel lanes cannot
-load the machine past its cores. `h2-jobpool` (`scripts/jobpool`, Go) is a
+Environments with the job pool hook installed also share a compile
+budget across processes. `h2-jobpool` (`scripts/jobpool`, Go) is a
 launchd daemon that holds two GNU make jobserver FIFOs in
 `~/Library/Caches/h2recomp/jobpool/`. Its PreToolUse hook puts
 `CARGO_MAKEFLAGS=--jobserver-auth=fifo:<pool>` before each cargo or `h2` in a

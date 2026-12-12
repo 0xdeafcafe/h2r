@@ -3,7 +3,7 @@
 // browser stops that with the tab; elsewhere a timer stands in, which
 // would keep drawing in a hidden tab, so the page tells the worker when it
 // is hidden (`followVisibility`) and the clock parks the next frame until
-// it shows again. See docs/runtime/web-runtime/web-runtime.md.
+// it shows again. See docs/apps/web-runtime/web-runtime.md.
 
 /** The page to a worker: whether the page shows. */
 export type VisibleRequest = { op: "visible"; visible: boolean };

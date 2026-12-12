@@ -4,13 +4,10 @@
 //! `<data>/packages/set.toml`, with a package whose game feature is off left
 //! out whole (`workspace::GameSet`).
 //!
-//! The per-map items reach the game through one `vfs::Rewrite`,
-//! `workspace::PackageRewrite`, cached under `<data>/packages/cache/`;
-//! `packages.list` on the agent lists the set and each map read. With the
-//! maps served from the tag store (`store-maps`), they reach it as level
-//! images instead (`workspace::level::StoreLevels`, under
-//! `<data>/store/images/`; docs/tools/workspace/asset-store.md, "Runtime assembly"),
-//! and the rewrite rebuilds no map.
+//! Sandbox multiplayer images include their per-map items. Other maps
+//! take them through `workspace::PackageRewrite` or, with `store-maps`,
+//! `workspace::level::StoreLevels`. All paths report to `packages.list`
+//! (docs/tools/workspace/asset-store.md, "Runtime assembly").
 use std::cell::RefCell;
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
@@ -108,7 +105,8 @@ pub struct Packages {
 pub struct BootSet {
     pub loaded: Vec<workspace::Loaded>,
     summary: serde_json::Value,
-    strict: BTreeSet<String>,
+    pub(crate) strict: BTreeSet<String>,
+    pub(crate) served: Served,
     refusal: Option<String>,
 }
 
@@ -137,6 +135,7 @@ pub fn read_set(data_root: &Path, feature_on: &dyn Fn(&str) -> bool) -> BootSet 
     let strict = workspace::serve::strict(&set);
     BootSet {
         summary: set.list(&Served::default()),
+        served: Served::default(),
         refusal: set.network_refusal(),
         strict,
         loaded: set.on.into_iter().map(|entry| entry.loaded).collect(),
@@ -146,7 +145,7 @@ pub fn read_set(data_root: &Path, feature_on: &dyn Fn(&str) -> bool) -> BootSet 
 /// The `map-variant` items of `loaded` as the map variant store holds
 /// them. One that does not read is left out; `h2 package check` names it.
 pub fn packaged_variants(loaded: &[workspace::Loaded]) -> Vec<forge::files::variants::Packaged> {
-    workspace::serve::packaged_variants(loaded)
+    forge::files::variants::read_packaged(&workspace::map_variants(loaded))
 }
 
 /// Install the boot's package set. `kits` is what the set's `kit` items run on:
@@ -154,13 +153,12 @@ pub fn packaged_variants(loaded: &[workspace::Loaded]) -> Vec<forge::files::vari
 /// tag store the maps are served from (`store-maps`), if they are: the
 /// set's map items then reach the game as level images.
 pub fn at_boot(data_root: &Path, set: BootSet, kits: KitInputs, store: Option<&Path>) -> Packages {
-    // The set's list entries and map variants, before either list is first
-    // read, and its one rewrite: what every host does (`workspace::serve`;
-    // the browser's is `web_runtime::content`). The host's part is the
-    // cache under the data root, or the tag store's levels.
-    workspace::serve::install_entries(&set.loaded);
+    // Install both lists before first use, in the same order as the browser.
+    game::community_variants::install_registry(workspace::script_registry(&set.loaded));
+    game::map_variant::install_packaged(&workspace::map_variants(&set.loaded));
     let loaded: Arc<[workspace::Loaded]> = set.loaded.into();
-    let mut rewrite = workspace::serve::rewrite(Arc::clone(&loaded), set.strict.clone(), kits);
+    let mut rewrite = workspace::serve::rewrite(Arc::clone(&loaded), set.strict.clone(), kits)
+        .with_served(set.served);
     if store.is_some() {
         rewrite = rewrite.levels_from_store();
     } else {
@@ -337,6 +335,62 @@ mod tests {
             package: Package::new(Manifest::from_toml(text).unwrap(), lock).unwrap(),
             files,
         }
+    }
+
+    #[test]
+    fn the_lobby_lists_only_readable_variants_from_enabled_packages() {
+        use forge::files::variants::{Source, list_with};
+        use forge_doc::{BuilderVersions, ForgeDoc, MapRef};
+
+        let doc = ForgeDoc {
+            format: forge_doc::FORMAT,
+            builder: BuilderVersions::CURRENT,
+            base: MapRef { map: "fixture".into(), sha256: Sha256::of(b"fixture") },
+            title: "Castle".into(),
+            author: "Editor".into(),
+            description: String::new(),
+            sources: vec![],
+            recipes: vec![],
+            imports: vec![],
+            ops: vec![],
+            expect: None,
+            waves: None,
+        };
+        let manifest = br#"[package]
+format = 1
+id = "mine"
+name = "Mine"
+features = ["custom"]
+[[item]]
+kind = "map-variant"
+source = "broken.h2mapvariant"
+[[item]]
+kind = "map-variant"
+source = "castle.h2mapvariant"
+"#;
+        let files = BTreeMap::from([
+            ("package.toml".into(), manifest.to_vec()),
+            ("broken.h2mapvariant".into(), b"{".to_vec()),
+            ("castle.h2mapvariant".into(), doc.canonical_json().unwrap().into_bytes()),
+        ]);
+        let loaded = Loaded::from_files("mine", &files).unwrap();
+        let problems = workspace::check_package(&loaded);
+        assert_eq!(problems.len(), 1, "{problems:?}");
+        assert_eq!(problems[0].file.as_deref(), Some("broken.h2mapvariant"));
+
+        let data = temp("variants");
+        let list = |enabled: bool| {
+            let set = GameSet::baked_only(vec![loaded.clone()], &|_| enabled);
+            let packaged = packaged_variants(&set.loaded());
+            list_with(&data, "fixture", Some(&doc.base.sha256), &packaged).unwrap()
+        };
+        let rows = list(true);
+        assert_eq!(rows.len(), 1);
+        assert_eq!(rows[0].file, "mine.castle");
+        assert_eq!(rows[0].source, Source::Package);
+        assert_eq!(rows[0].problem, None);
+        assert!(list(false).is_empty());
+        let _ = std::fs::remove_dir_all(&data);
     }
 
     #[test]

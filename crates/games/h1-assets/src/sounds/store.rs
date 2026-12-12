@@ -6,7 +6,7 @@
 //!   (and a promotion's fields, naming the target sound by key) and, as a
 //!   resource no field names, the sound's [payload](crate::sounds::payload).
 //!   The map build makes the gestalt: it decodes each reached sound's
-//!   payload and calls [`ConvertedSound::add_to`]. That build step is
+//!   payload and calls [`crate::sounds::ConvertedSound::add_to`]. That build step is
 //!   slice 6.
 //! - [`looping_to_store`]: an `lsnd`, its sounds named by key.
 //! - [`environment_to_store`]: an `snde`.
@@ -44,29 +44,7 @@ pub fn to_store(ctx: &mut Ctx<'_>, tag: &Tag) -> Result<Stored> {
     ctx.put(&built)
 }
 
-/// Places a stored sound in a map being built: the sound read from its
-/// `payload` ([`ConvertedSound::from_payload`]) adds its entries to
-/// `gestalt` and its chunks to `set`, and the gestalt indices land in
-/// `header`, the built `snd!` block of the stored tag (whose promotion
-/// fields stay as they are). This is the per-build half of
-/// [`to_store`].
-pub fn place(
-    payload: &[u8],
-    gestalt: &mut crate::sounds::SoundGestalt,
-    set: &mut map::build::TagSet,
-    header: &mut Block,
-) -> crate::sounds::Result<()> {
-    let sound = ConvertedSound::from_payload(payload)?;
-    let placed = sound.add_samples(gestalt, set)?;
-    let n = crate::sounds::convert::snd::LEN;
-    if header.bytes.len() < n || placed.root.bytes.len() < n {
-        return Err(crate::sounds::Error::Invalid(
-            "a stored snd! is shorter than its 20-byte header".into(),
-        ));
-    }
-    header.bytes[..n].copy_from_slice(&placed.root.bytes[..n]);
-    Ok(())
-}
+pub use tag_writers::sounds::payload::place;
 
 /// Converts the `lsnd` `tag` and puts it; each sound it names is the key
 /// of that `snd!`.

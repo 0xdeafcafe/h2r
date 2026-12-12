@@ -1,7 +1,7 @@
 # The runner's trips
 
 Status: Built. Counted in every build; read through `Runtime::trips` and the agent API's `profile.trips` (natively and in the browser game), and in the browser also through the `h2rt_trip_*` exports and the page's `pace:` line.
-Code: `crates/runtime/runtime/src/trips.rs` (`Trip`, `Local`, `Totals`, `ExecCtx::trips_flush`, `Runtime::trips`, `Runtime::record_trip_targets`, `Runtime::trip_targets`), `crates/runtime/runtime/src/runner.rs` (`step`, the counts), `crates/runtime/runtime/src/direct.rs` (`host_call`, `callout_in_place`, `direct_end`), `crates/runtime/web-runtime/src/exports.rs` (`h2rt_trip_stats`, `h2rt_trip_targets`, `h2rt_trip_top`), `crates/extensions/game/src/agent_methods.rs` (`profile.trips`, `trips_json`), `web/src/halo2/stepStats.ts` (`tripLine`). Tests: `crates/runtime/runtime/tests/runner.rs` (`trips_count_why_control_came_back_to_the_runner`), `crates/runtime/runtime/src/direct.rs` (`the_thunk_routes_a_callout_and_its_return_in_place`, `a_callout_that_stops_or_finds_the_word_set_is_handed_up`), `web/test/halo2/stepStats.test.ts`, `crates/runtime/web-runtime/tests/retail_boot.rs` and `crates/apps/boot/tests/menu_trips.rs` (`menu_trips_disc`; both ignored, need the disc).
+Code: `crates/runtime/runtime/src/trips.rs` (`Trip`, `Local`, `Totals`, `ExecCtx::trips_flush`, `Runtime::trips`, `Runtime::record_trip_targets`, `Runtime::trip_targets`), `crates/runtime/runtime/src/runner.rs` (`step`, the counts), `crates/runtime/runtime/src/direct.rs` (`host_call`, `callout_in_place`, `direct_end`), `crates/apps/web-runtime/src/exports.rs` (`h2rt_trip_stats`, `h2rt_trip_targets`, `h2rt_trip_top`), `crates/extensions/game/src/agent_methods.rs` (`profile.trips`, `trips_json`), `web/src/halo2/stepStats.ts` (`tripLine`). Tests: `crates/runtime/runtime/tests/runner.rs` (`trips_count_why_control_came_back_to_the_runner`), `crates/runtime/runtime/src/direct.rs` (`the_thunk_routes_a_callout_and_its_return_in_place`, `a_callout_that_stops_or_finds_the_word_set_is_handed_up`), `web/test/halo2/stepStats.test.ts`, `crates/apps/web-runtime/tests/retail_boot.rs` and `crates/apps/boot/tests/menu_trips.rs` (`menu_trips_disc`; both ignored, need the disc).
 Switch: none.
 
 A trip is one transfer the runner routes: control came back from a handler,
@@ -119,7 +119,7 @@ Two things keep chains out of the runner in the first place:
   menu on the module `h2 run` uses for `H2_TIER` (clang's by default), keeps the targets over presents 480 to 600 and writes the counts
   and the busiest 60 to `$TMPDIR/h2-menu-trips.txt`.
 - Browser (`web-runtime`'s exports,
-  [web-runtime.md](web-runtime/web-runtime.md)): `h2rt_trip_stats(which)`
+  [web-runtime.md](../apps/web-runtime/web-runtime.md)): `h2rt_trip_stats(which)`
   is count `which` in the same order; `h2rt_trip_targets(1)` starts
   keeping targets (0 stops); `h2rt_trip_top(n)` writes the busiest `n`
   as `count trip target` lines into the result buffer

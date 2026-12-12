@@ -88,7 +88,7 @@ jobs:
         if: ${{ !cancelled() }}
         run: cargo xtask test --all --no-ledger
 
-  # The browser builds compile for wasm32 (docs/runtime/web-runtime/wasm32-port.md,
+  # The browser builds compile for wasm32 (docs/apps/web-runtime/wasm32-port.md,
   # docs/apps/studio-web/web-editor.md): the game crates the site runs, the site's
   # module, Studio's web build, and the renderer the game draws through on
   # WebGPU (gfx, native-render, scene-extract). A check only: the Pages
@@ -112,7 +112,7 @@ jobs:
           -p h2-web -p studio-web
           -p wasmgen-abi -p wasmgen -p lift-web
           -p gfx -p native-render -p scene-extract
-      # The web runtime's page contract (docs/runtime/web-runtime/web-runtime.md): std
+      # The web runtime's page contract (docs/apps/web-runtime/web-runtime.md): std
       # only. Its own step, as --no-default-features applies to every
       # package named.
       - name: Check the web runtime's page contract for wasm32

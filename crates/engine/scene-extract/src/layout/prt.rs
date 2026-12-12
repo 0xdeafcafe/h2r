@@ -42,7 +42,7 @@
 use frame_scene::{LayerObjectRefusal, PRT_FIRST_CONSTANT, PrtStream};
 
 use crate::GuestRead;
-use crate::layout::decorators::{RESIDENT, RESOURCE_DATA, STREAM_BUFFER, STREAM_STRIDE};
+use crate::layout::streams::{RESIDENT, RESOURCE_DATA, STREAM_BUFFER, STREAM_STRIDE};
 use crate::layout::object_nodes::{RECORD_KEY, TAG_INSTANCES};
 use crate::layout::objects::{RECORD_LIGHTING, RECORD_MODEL};
 

@@ -619,12 +619,27 @@ impl Tree {
         let (sounds, loops) = self.add_audio(set).map_err(Error::Invalid)?;
         self.sounds.clear();
         self.loops.clear();
+        Self::bind_audio(set, ids, &sounds, &loops)
+    }
+
+    /// Audio already converted by the asset stage. A level only needs
+    /// these keys for any object dependencies it writes itself.
+    pub(crate) fn install_audio_keys(&self, set: &mut TagSet, ids: &[TagId]) -> Result<()> {
+        let mut key = |group, name: &str| set.add_tag(FourCC(group), name, TagPayload::Empty);
+        let sounds = self.sounds.iter().map(|s| key(*b"snd!", &s.0))
+            .collect::<map::Result<Vec<_>>>()?;
+        let loops = self.loops.iter().map(|l| key(*b"lsnd", &l.name))
+            .collect::<map::Result<Vec<_>>>()?;
+        Self::bind_audio(set, ids, &sounds, &loops)
+    }
+
+    fn bind_audio(set: &mut TagSet, ids: &[TagId], sounds: &[TagId], loops: &[TagId]) -> Result<()> {
         for id in ids {
             if let Some(TagPayload::Built(root)) =
                 set.slots[id.index()].tag.as_mut().map(|e| &mut e.payload)
             {
-                rewrite_audio(root, SOUND, &sounds)?;
-                rewrite_audio(root, LOOP, &loops)?;
+                rewrite_audio(root, SOUND, sounds)?;
+                rewrite_audio(root, LOOP, loops)?;
             }
         }
         Ok(())

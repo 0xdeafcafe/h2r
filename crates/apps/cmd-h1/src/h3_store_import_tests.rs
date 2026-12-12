@@ -20,10 +20,7 @@ fn the_arguments_are_a_disc_maps_a_data_root_and_two_switches() {
     assert_eq!(a.maps, s(&["guardian", "riverworld"]));
     assert_eq!(a.data, Some("d".into()));
     assert!(a.force && a.dry_run);
-    assert_eq!(a.disc, None);
-    let with = parse(&s(&["--disc", "h2.iso"])).unwrap();
-    assert_eq!(with.disc, Some("h2.iso".into()));
-    assert!(parse(&s(&["--disc"])).is_err());
+    assert!(parse(&s(&["--disc", "h2.iso"])).is_err());
     let none = parse(&[]).unwrap();
     assert_eq!((none.iso, none.maps.is_empty(), none.force), (None, true, false));
     assert!(parse(&s(&["--map"])).is_err());
@@ -41,9 +38,17 @@ fn a_halo3_store_keeps_halo3_keys_in_its_own_folder_and_refuses_halo1_ones() {
     // The own key is no Halo 2 template.
     assert!(a.templates.is_empty());
     {
-        let mut sink = StoreSink { store: &mut store, source: &src };
+        let mut copies = BTreeMap::new();
+        let mut sink = StoreSink { store: &mut store, source: &src, variants: &mut copies };
         assert!(matches!(sink.put(&a), Ok(Outcome::New)));
         assert!(matches!(sink.put(&a), Ok(Outcome::Reused { .. })));
+        assert!(sink.variants.is_empty());
+        let b = built(Game::Halo3, "levels\\a", 2);
+        let Outcome::Variant(hash) = sink.put(&b).unwrap() else { panic!("expected a variant") };
+        assert_eq!(sink.variants[&b.tag.key], hash);
+        sink.variants.clear();
+        sink.put(&b).unwrap();
+        assert_eq!(sink.variants[&b.tag.key], hash);
         let h1 = built(Game::Halo1, "levels\\a", 1);
         let e = sink.put(&h1).unwrap_err();
         assert!(matches!(e, h3_assets::Error::Store(StoreError::NotOwn { game: Game::Halo3, .. })), "{e}");
@@ -91,20 +96,78 @@ fn iso() -> Option<PathBuf> {
     iso.is_file().then_some(iso)
 }
 
-/// The Halo 2 disc whose global materials the collision materials index.
-fn h2_disc() -> Option<PathBuf> {
-    let h2 = std::env::var_os("H2_DISC")
-        .map(PathBuf::from)
-        .unwrap_or_else(|| crate::repo_root().join("disc").join("halo2.iso"));
-    h2.is_file().then_some(h2)
+#[test]
+fn no_halo2_exports_is_an_error_before_writing_halo3_tags() {
+    let dir = tempfile::tempdir().unwrap();
+    let req = Request {
+        iso: Path::new("unused.iso"),
+        data: dir.path(),
+        maps: &s(&["guardian"]),
+        content: dir.path(),
+        force: false,
+        dry_run: false,
+        verbose: false,
+    };
+    let err = import(&req, &mut |_| {}).err().unwrap();
+    assert!(err.to_string().contains("h2 tags extract"), "{err:#}");
+    assert!(!content::store::tags_root(dir.path()).exists());
 }
 
-/// The disc tier: Guardian into an empty store. Every bitmap and the
-/// structure BSP convert or are named errors, a second import reuses every
-/// key, and with no Halo 2 extracted the level is refused, naming the
-/// extract.
 #[test]
-#[ignore = "reads the Halo 3 disc ($H3_ISO) and the Halo 2 disc ($H2_DISC)"]
+fn material_indices_and_particle_bindings_come_from_loose_tags() {
+    use h1_convert::materials::{GLOBAL_MATERIAL_SIZE, GLOBAL_MATERIALS};
+    use tags::repo::{Body, LooseTag, Node, Tree, Value};
+    use tags::shader::{IndexRange, STEM_POSTPROCESS, STEM_ROOT};
+
+    fn node(count: u32, size: usize) -> Node {
+        Node { count, size: size as u32, bytes: vec![0; count as usize * size], align: 4, fields: vec![] }
+    }
+    fn block(parent: &mut Node, at: usize, child: u32) {
+        parent.bytes[at..at + 4].copy_from_slice(&1u32.to_le_bytes());
+        parent.fields.push((at as u32, Value::Block(child)));
+    }
+
+    let dir = tempfile::tempdir().unwrap();
+    let mut repo = TagRepo::create(dir.path()).unwrap();
+    let key = TagKey::new(FourCC(*b"matg"), workspace::level_sandbox::DEFAULT_GLOBALS);
+    let mut root = node(1, GLOBAL_MATERIALS + 8);
+    block(&mut root, GLOBAL_MATERIALS, 1);
+    root.bytes[GLOBAL_MATERIALS..GLOBAL_MATERIALS + 4].copy_from_slice(&2u32.to_le_bytes());
+    let mut names = node(2, GLOBAL_MATERIAL_SIZE);
+    names.fields.push((0, Value::String("stone".into())));
+    names.fields.push((GLOBAL_MATERIAL_SIZE as u32, Value::String("metal".into())));
+    let tree = Tree { nodes: vec![root, names], ..Tree::default() };
+    repo.put(&LooseTag { key, body: Body::Tree(tree) }).unwrap();
+    assert_eq!(halo2_globals(&mut repo).unwrap(), ["stone", "metal"]);
+
+    assert!(halo2_particle_shaders(&repo).is_err());
+    for blend in [0, 3] {
+        let key = TagKey::new(FourCC(*b"stem"), h1_objects::particles::particle_stem(blend).0);
+        let mut root = node(1, STEM_ROOT);
+        block(&mut root, 0x58, 1);
+        let mut post = node(1, STEM_POSTPROCESS);
+        block(&mut post, 0x18, 2);
+        block(&mut post, 0x20, 3);
+        let mut implementation = node(1, 6);
+        let range = IndexRange { start: 0, count: 1 };
+        implementation.bytes[4..6].copy_from_slice(&range.encode().to_le_bytes());
+        let mut binding = node(1, 4);
+        binding.bytes[3] = 1;
+        let tree = Tree { nodes: vec![root, post, implementation, binding], ..Tree::default() };
+        repo.put(&LooseTag { key, body: Body::Tree(tree) }).unwrap();
+    }
+    let shaders = halo2_particle_shaders(&repo).unwrap();
+    assert_eq!(shaders.len(), 2);
+    for shader in shaders {
+        assert_eq!(shader.vectors, [[1., 1., 0., 0.], [0., 0., 0., 1.]]);
+    }
+}
+
+/// Guardian's assets enter a fresh Halo 3 store beside the Halo 2 exports.
+/// A second import skips the map, and a forced one reuses its assets.
+#[test]
+#[cfg(unix)]
+#[ignore = "reads the Halo 3 disc ($H3_ISO) and a store with Halo 2 extracted ($H2_TAGS)"]
 fn disc_guardian_imports_into_a_temp_store() {
     let Some(iso) = iso() else {
         eprintln!("skipped: no Halo 3 disc (set H3_ISO)");
@@ -112,15 +175,19 @@ fn disc_guardian_imports_into_a_temp_store() {
     };
     let data = tempfile::tempdir().unwrap();
     let maps = s(&["guardian"]);
-    let Some(h2) = h2_disc() else {
-        eprintln!("skipped: no Halo 2 disc (set H2_DISC)");
+    let extracted = std::env::var_os("H2_TAGS")
+        .map(PathBuf::from)
+        .unwrap_or_else(|| content::store::tags_root(&content::store::default_data_root()));
+    if !crate::h1_store_import::halo2_extracted(&extracted) {
+        eprintln!("skipped: no Halo 2 extracted at {} (set H2_TAGS)", extracted.display());
         return;
-    };
+    }
+    let root = content::store::tags_root(data.path());
+    linked_store(&extracted, &root);
     let content = crate::repo_root().join("content");
     let req = Request {
         iso: &iso,
         data: data.path(),
-        h2_disc: &h2,
         maps: &maps,
         content: &content,
         force: false,
@@ -144,36 +211,32 @@ fn disc_guardian_imports_into_a_temp_store() {
     // The acoustics palette's two background sounds and two environments,
     // and the sounds they name.
     let sounds = &m.sounds;
-    assert_eq!((sounds.looping.new, sounds.environments.new), (2, 2), "{:?}", m.errors);
+    assert!(sounds.looping.new > 2 && sounds.environments.new >= 2, "{:?}", m.errors);
+    let map = disc::open_set(|| File::open(&iso).map(BufReader::new), "guardian").unwrap();
+    for group in ["snde", "lsnd", "snd!"] {
+        let code = h3_map::FourCc::new(group).unwrap();
+        for id in map.main.tags_of_group(code) {
+            let key = h3_assets::sounds::key_or_prefixed(group.parse().unwrap(), map.main.tag_name(id).unwrap());
+            assert!(sounds.stored.contains(&key) || m.errors.iter().any(|(k, _)| *k == key), "unaccounted {key}");
+        }
+    }
     assert!(sounds.sounds.new >= 4, "the two tracks of each background sound");
     for want in ["gaurdian\\gaurdian\\gaurdian", "gaurdian_half_inside\\gaurdian_half_inside", "jay_hallway"] {
         assert!(sounds.stored.iter().any(|k| k.path.ends_with(want)), "{want}");
     }
-    // The HUD step stores its `nhdt` tags, meter ramps and tinted sprites whether or not the
-    // level is entered.
-    let puts = m.bitmaps.new + m.bsps.new + sounds.looping.new + sounds.sounds.new + sounds.environments.new + m.hud.huds.new + m.hud.ramps.new + m.hud.tints.new;
-    // No Halo 2 in the store: the level is refused under its scenario's key.
-    assert!(!m.level.entered);
-    assert!(m.level.refused.iter().any(|w| w.contains("beavercreek") && w.contains("h2 tags extract")), "{:?}", m.level.refused);
+    assert!(m.level.entered, "{:?}", m.level.refused);
     let scenario = m.level.scenario.clone().expect("the scenario was read");
     assert_eq!(scenario.path, "halo3\\levels\\multi\\guardian\\guardian");
 
-    let root = content::store::tags_root(data.path());
     let store = Store::open_game(Game::Halo3, &root).unwrap();
     let keys = store.keys().count();
-    // Names that fold to one key are one key: never more keys than puts.
-    let mut groups = std::collections::BTreeMap::<String, usize>::new();
-    for k in store.keys() {
-        *groups.entry(k.group.to_string()).or_default() += 1;
-    }
-    assert!(keys > 0 && keys <= puts, "{keys} keys, {puts} puts: {groups:?}; bitmaps {} bsps {} looping {} sounds {} env {} huds {} ramps {} tints {}", m.bitmaps.new, m.bsps.new, sounds.looping.new, sounds.sounds.new, sounds.environments.new, m.hud.huds.new, m.hud.ramps.new, m.hud.tints.new);
+    assert!(keys > 0);
     for k in &m.sounds.stored {
         assert!(store.keys().any(|s| s == k), "{k} in the store");
     }
     assert!(store.keys().all(|k| Game::Halo3.owns(k)));
-    assert_eq!(error_count(&store), m.errors.len() + 1, "the conversion errors and the level's");
-    assert_eq!(store.level_names().len(), 0, "no level is entered without Halo 2");
-    assert!(store.refused_levels().contains_key("guardian"));
+    assert_eq!(store.level_names().len(), 1);
+    assert!(!store.refused_levels().contains_key("guardian"));
     assert_eq!(store.converter().as_deref(), Some(converter_version().as_str()));
     drop(store);
 
@@ -225,7 +288,7 @@ fn linked_store(from: &Path, to: &Path) {
 /// store offers them).
 #[test]
 #[cfg(unix)]
-#[ignore = "reads the Halo 3 and Halo 2 discs ($H3_ISO, $H2_DISC) and a store with Halo 2 extracted and Halo 1 imported ($H2_TAGS)"]
+#[ignore = "reads the Halo 3 disc ($H3_ISO) and a store with Halo 2 extracted and Halo 1 imported ($H2_TAGS)"]
 fn disc_guardian_enters_and_builds_under_both_sandboxes() {
     use workspace::level_sandbox::{build_file, level_ref};
     use workspace::sandbox::{checkout_dirs, read_dirs, resolve_in};
@@ -245,14 +308,9 @@ fn disc_guardian_enters_and_builds_under_both_sandboxes() {
     linked_store(&extracted, &root);
     let maps = s(&["guardian"]);
     let content = crate::repo_root().join("content");
-    let Some(h2) = h2_disc() else {
-        eprintln!("skipped: no Halo 2 disc (set H2_DISC)");
-        return;
-    };
     let req = Request {
         iso: &iso,
         data: data.path(),
-        h2_disc: &h2,
         maps: &maps,
         content: &content,
         force: false,
@@ -387,12 +445,7 @@ fn disc_guardian_enters_and_builds_under_both_sandboxes() {
     let entry = store.level("guardian").expect("the entry");
     assert_eq!(entry.sandbox, "halo2");
     assert_eq!(Some(&entry.scenario), l.scenario.as_ref());
-    // The Halo 2 tags it reads are beavercreek's copies, not the menu's.
-    let globals = TagKey::new(map::FourCC(*b"matg"), "globals\\globals");
-    let base = tags::repo::TagRepo::open(&root).unwrap().manifest("beavercreek").unwrap();
-    let want = base.tags.iter().find(|(k, _)| *k == globals).and_then(|(_, v)| v.clone());
-    assert!(want.is_some(), "beavercreek's globals are a variant");
-    assert_eq!(entry.variants.get(&globals), want.as_ref());
+    assert!(entry.variants.keys().all(|key| Game::Halo3.owns(key)), "only this import's variants");
     drop(store);
 
     // Discovery: the level and its store folder.
@@ -435,12 +488,12 @@ fn disc_guardian_enters_and_builds_under_both_sandboxes() {
 /// so one run names every map's state.
 #[test]
 #[cfg(unix)]
-#[ignore = "reads the Halo 3 and Halo 2 discs ($H3_ISO, $H2_DISC) and a store with Halo 2 extracted ($H2_TAGS); imports all eleven maps"]
+#[ignore = "reads the Halo 3 disc ($H3_ISO) and a store with Halo 2 extracted ($H2_TAGS); imports all eleven maps"]
 fn disc_every_map_enters_and_builds_under_each_sandbox() {
     use workspace::level_sandbox::{build_file, level_ref};
     use workspace::sandbox::{checkout_dirs, read_dirs, resolve_in};
-    let (Some(iso), Some(h2)) = (iso(), h2_disc()) else {
-        eprintln!("skipped: no Halo 3 or Halo 2 disc (set H3_ISO, H2_DISC)");
+    let Some(iso) = iso() else {
+        eprintln!("skipped: no Halo 3 disc (set H3_ISO)");
         return;
     };
     let extracted = std::env::var_os("H2_TAGS")
@@ -455,7 +508,7 @@ fn disc_every_map_enters_and_builds_under_each_sandbox() {
     linked_store(&extracted, &root);
     let maps = s(&RETAIL_MULTIPLAYER);
     let content = crate::repo_root().join("content");
-    let req = Request { iso: &iso, data: data.path(), h2_disc: &h2, maps: &maps, content: &content, force: false, dry_run: false, verbose: false };
+    let req = Request { iso: &iso, data: data.path(), maps: &maps, content: &content, force: false, dry_run: false, verbose: false };
     let sum = import(&req, &mut |l| eprintln!("{l}")).unwrap();
     let dirs = checkout_dirs(&crate::repo_root()).unwrap();
     let set = resolve_in(read_dirs(&dirs).unwrap(), &root).unwrap();

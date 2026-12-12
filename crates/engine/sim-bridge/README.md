@@ -4,7 +4,7 @@ The guest side of the native simulation: adapters from hook entries to the sim c
 
 ## Where it sits
 
-`rewrites` domain. Depends on `hooks`, `runtime`, `engine` and `sim-world`. Used by `game`, `agent` and `boot`. Differential tests use `lifted`.
+`engine` domain. Depends on `hooks`, `runtime`, `engine`, `sim-world`, `sim-collision` and `sim-collision-bridge`. Used by `game`, `agent` and `boot`. Differential tests use `lifted`.
 
 ## Layout
 

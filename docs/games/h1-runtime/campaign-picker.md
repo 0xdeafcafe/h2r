@@ -3,7 +3,7 @@
 Status: **Built.** Level lists, level select and progress are confirmed in a
 game run. The picker flow and checkpoint isolation are covered by tests and
 not yet run in the game.
-Code: `crates/extensions/game-core/src/{campaigns,campaign_menu,campaign_cards,campaign_info,hires}.rs`, `crates/formats/content/src/campaign_list.rs`.
+Code: `crates/extensions/game-core/src/{campaigns,campaign_menu,campaign_cards,campaign_info,hires}.rs`, `crates/formats/campaign-cards/src/lib.rs`, `crates/formats/content/src/campaign_list.rs`.
 Feature: `campaigns` (with it off, or with no installed Halo 1 mission, Campaign takes the retail path and installs no hook or artwork rewrite).
 Measurements: [notes/campaign-picker.md](notes/campaign-picker.md).
 
@@ -119,7 +119,7 @@ belong to free slots and are not reused.
 | When | What |
 |---|---|
 | import | `h2 import halo1` renders each level's card at 880x828 (`h2 h1 cards`, [level-cards.md](../h1/level-cards.md)) into `<data>/campaigns/halo1/cards/<level>.png` |
-| boot | `campaign_cards::read_cards` reads the cards of the listed levels and hands them to the rewrite (`workspace::kits::Cards`) |
+| boot | `game::campaign_cards::read_cards` reads each level picture. Boot passes the cards, datum table and `game::campaign_cards::register_large` callback to `workspace::kits::Cards` |
 | first VFS serve of `maps\mainmenu.map` | the `campaign-cards` kit of the `halo1` package (`content/halo1/`) adds one `bitm` per card (`campaign_cards::add_cards`) inside `workspace::PackageRewrite`, before the set's other mainmenu items. A mainmenu that holds every card's tag is served as it is. The result is cached in `<data>/packages/cache` under `workspace::kits::cards_key` |
 
 Each card is scaled to cover 220x207, framed from `campaign0`'s alpha, added as a `bitm` by the `campaign-cards` kit inside `workspace::PackageRewrite` (tag memory grows one page), and kept at 880x828 in `game::hires` for the native overlay's 4x draw; if the rewrite fails, mainmenu is served as it is and levels keep their pictures. The rewrite steps, the frame-in-the-pixels evidence and the draw-size substitute: [reference](notes/2026-12-05-campaign-picker-reference.md#pictures-campaign_cards).
@@ -236,7 +236,7 @@ cut to 80 characters (`FailedMap::help`). An older build of that level's
 ## Tests
 
 Unit tests sit beside the code (`campaign_list::tests`, `campaigns::tests`,
-`campaign_cards_tests`, `campaign_menu::tests`, `tags` `rgba_bitmap::tests`,
+`campaign-cards`, `campaign_cards_tests`, `campaign_menu::tests`, `tags` `rgba_bitmap::tests`,
 `vfs` `campaign_maps::tests`, `live_halo1::tests`). `campaigns::tests` checks
 each extension through transcriptions of the game's readers and covers every
 caller in the lookup table (`every_lookup_caller_finds_a_halo1_level`). The

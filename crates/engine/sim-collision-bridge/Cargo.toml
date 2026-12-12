@@ -1,0 +1,34 @@
+[package]
+name = "sim-collision-bridge"
+edition.workspace = true
+version.workspace = true
+license.workspace = true
+description = "Guest ABI adapters, memory watches and write-back for the collision kernels"
+
+[package.metadata.h2]
+doc = ["engine/sim-collision/collision-queries.md"]
+
+[dependencies]
+sim-collision.workspace = true
+mopp = { path = "../../formats/mopp" }
+sim-core.workspace = true
+runtime.workspace = true
+guest-layout = { path = "../../hooking/guest-layout", features = ["runtime-glue"] }
+smallvec = "1"
+# Replay the guest's x87 and packed SSE sequences at the ABI boundary.
+x87.workspace = true
+simd.workspace = true
+# The Havok allocator, structure shapes and object node transforms.
+sim-havok.workspace = true
+sim-anim.workspace = true
+logging.workspace = true
+
+[features]
+# The exact-exit arms exercised by engine's differential tests.
+differential = []
+
+[dev-dependencies]
+sim-collision = { workspace = true, features = ["synth"] }
+
+[lints]
+workspace = true

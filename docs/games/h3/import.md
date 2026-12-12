@@ -153,7 +153,7 @@ An opened level is a new map for Studio: Save writes a package and never changes
 
 Not used: projects derived from leaked builds, a decompilation of retail `default.xex` with Bungie symbol names, and blam-tags' Xbox 360 cache code (written against a development build).
 
-The store's prefix, folder names and `Game` enum are parameters: `h1_store::key::Game` (`crates/games/h1-store/src/key.rs`), `Built::new_in` in `h1_store::bridge` (the game's own keys are not templates), `Store::open_game`, and `Game::Halo3` in `crates/tools/workspace/src/sandbox.rs`. See [asset-store.md](../h1/asset-store.md), "One store, several games".
+The store's prefix, folder names and `Game` enum are parameters: `level_store::key::Game` (`crates/formats/level-store/src/key.rs`), `Built::new_in` in `h1_store::bridge` (the game's own keys are not templates), `Store::open_game`, and `Game::Halo3` in `crates/tools/workspace/src/sandbox.rs`. See [asset-store.md](../h1/asset-store.md), "One store, several games".
 
 ## The maps
 
@@ -180,7 +180,7 @@ What is per map and where it comes from:
 | structure BSPs, lightmaps, water and texture packs | every BSP the scenario names (`structure::bsp_names`), numbered `<stem>-bsp<N>` |
 | sky, atmosphere, objects, items, netgame flags | the map's own scenario and tags |
 | names, descriptions, picture | the map's `.mapinfo` and `m_<stem>.blf` ([level-info.md](level-info.md)) |
-| base map, fog, sky fallback colour, clouds | the level content, `content/halo3/levels/<stem>.toml`, authored (the values Halo 3 has no field for; [scenario.md](scenario.md)) |
+| fog, sky fallback colour, clouds | the level content, `content/halo3/levels/<stem>.toml`, authored (the values Halo 3 has no field for; [scenario.md](scenario.md)) |
 
 A multiplayer map with no level content is refused at the level step, named (`... (the level's authored content)`); its tags still import.
 
@@ -189,17 +189,16 @@ Each map imports on its own: a map that cannot start (the disc lacks it, it does
 ## Import CLI
 
 ```sh
-h2 import halo3 [iso] [--map NAME]... [--data DIR] [--disc halo2.iso] [--force] [--dry-run] [--lightmaps-only] [--verbose]
+h2 import halo3 [iso] [--map NAME]... [--data DIR] [--force] [--dry-run] [--lightmaps-only] [--verbose]
 ```
 
 | Part | Behaviour |
 |---|---|
 | `[iso]` | default `disc/halo3.iso` |
-| `--disc` | the Halo 2 disc, whose global materials the collision materials index: `$H2_DISC`, else `halo2.iso` beside the Halo 3 disc, else `disc/halo2.iso` |
 | `--lightmaps-only` | writes only each structure BSP's lightmap bundle (`<data>/lightmaps/<stem>-bsp<N>/<state hash>.h2lm`); no tag, store, pack or level entry is opened or written ([lighting.md](lighting.md), "The bundle") |
 | `--verbose` | prints every conversion loss and every detail line of every map, repeats included ("Console and log"); `H2_IMPORT_VERBOSE=1` does the same for the import before boot and Studio's `halo3` conversion |
-| `--map NAME` | a map of the disc, repeatable; default every multiplayer map of the disc ("The maps"). Opens it, the shared maps its `play` tag names, and the disc's other maps as donors for a blank bitmap row (`h3_map::disc::open_set_with_donors`) |
-| needs | Halo 2 extracted into the store (`h2 tags extract`): the level is written over its content's `base` map's elements (`beavercreek`, `lockout`, `coagulation` or `zanzibar`), reads its copies of the shared Halo 2 tags and names Halo 2's multiplayer collections; without it the level is refused, named. The level's content (`content/halo3/levels/<map>.toml`) and the sandbox rows are read from the checkout |
+| `--map NAME` | a map of the disc, repeatable; default every multiplayer map of the disc ("The maps"). Opens the level and the shared files its `play` tag names. A disc-wide [bitmap index](bitmaps.md#empty-resource-rows) supplies pixels for matching tags with blank resource rows |
+| needs | Halo 2 tags exported with `h2 tags extract`, the level content in `content/halo3/levels/<map>.toml` and the sandbox rows. The scenario names multiplayer collections by tag key. The build reads the required gameplay variants from the store |
 | errors | A tag that does not convert (a format with no Halo 2 form, a BSP the writer refuses) and each placement or field the scenario leaves out is a named error under its key and the map's stem in `<store>/halo3/errors.txt`; the import goes on. A map that cannot be read is named and the other maps go on; the exit is non-zero when the disc cannot be listed or after the last map when any map was not imported |
 | left out | A bitmap that is no Halo 2 `bitm` by design is named as `left out <key>: <why>` in the log (the console says an empty one once per import, and never an array, which the lightmap bundle reads or a debug or default bitmap with no pixels anywhere, which `--verbose` shows), not recorded: one with no pixels in any map of the disc ([bitmaps.md](bitmaps.md), "Empty resource rows") and an array, with what reads it (`h3_convert::textures::array_readers`; bitmaps.md, "Arrays") |
 | rerun | A map whose SHA-256 is in `halo3/sources.txt` under the current converter (`halo3/converter`, `h3.<n>`) is skipped; `--force` converts again and every unchanged key is reused |
@@ -246,7 +245,7 @@ The store's `errors.txt` still names each tag's losses merged, per level, except
 
 | Part | Behaviour |
 |---|---|
-| input | `halo3.iso` (any case) in the folder of the game disc (`$H2_DISC`); the game disc must be a disc image. Its size and modification time are the input's identity |
+| input | `halo3.iso` (any case) in the folder of the game disc (`$H2_DISC`); the size and modification time of the Halo 3 image identify the input |
 | units | one per multiplayer map of the disc (`disc_maps`), the same maps `h2 import halo3` imports with none named; no settings. A map that is not imported is that unit's failure; the others are done |
 | stamp | each map converts once; a run that stopped carries on; a new converter version (`h3.<n>`), a missing `halo3/sources.txt` or a store that holds a level but not the global materials sheet (`halo3\globals\materials`, which every level reads) converts again; `--force` converts all again |
 | off | no `halo3.iso` and nothing converted before: the package is off, with the reason. A store with Halo 3 sources keeps it on without the disc |

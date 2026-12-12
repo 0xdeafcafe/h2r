@@ -8,7 +8,7 @@
 //!
 //! The lists are not a store: the link `c2d00` (a guest function) adds to
 //! them and this removes from them, both in guest memory. The register-level
-//! port `sim_collision::clusters::abi::light_lists::remove` is the same body
+//! port `sim_collision_bridge::clusters::light_lists::remove` is the same body
 //! for the guest's other callers; `tests/lights_lists_differential.rs` runs
 //! this against the lifted original.
 

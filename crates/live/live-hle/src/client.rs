@@ -605,7 +605,7 @@ impl Service {
     }
     /// The browser has one thread: the worker is a background service the
     /// web runtime gives its commands at the start of each step, each
-    /// request a synchronous one (docs/runtime/web-runtime/web-runtime.md,
+    /// request a synchronous one (docs/apps/web-runtime/web-runtime.md,
     /// "The network"). [`Service::tick`] sends it a wake once its heartbeat
     /// is due (`next_ping`), so the heartbeat goes then.
     #[cfg(target_arch = "wasm32")]

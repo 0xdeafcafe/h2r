@@ -1,6 +1,6 @@
 //! `0x002fd5c0`, the convex vertices shape's ray cast (a `phmo`
 //! polyhedron's, vtable `0x00456008`), in Rust
-//! (`sim_collision::mopp::abi::ray::callbacks::vertices_cast`) against the
+//! (`sim_collision_bridge::mopp::ray::callbacks::vertices_cast`) against the
 //! lifted guest on the IR interpreter. Random plane sets and rays, every
 //! masked round-to-nearest precision control, MXCSRs with PE clear, FTZ and
 //! DAZ and directed rounding, and now and then a NaN, infinite, subnormal,
@@ -8,7 +8,7 @@
 //! (normal, key, fraction; untouched on a miss), the MXCSR and the x87
 //! exception flags.
 use super::*;
-use sim_collision::mopp::abi::ray::callbacks::vertices_cast;
+use sim_collision_bridge::mopp::ray::callbacks::vertices_cast;
 use sim_core::det::{Fp, X87};
 
 const CAST: u32 = 0x002f_d5c0;

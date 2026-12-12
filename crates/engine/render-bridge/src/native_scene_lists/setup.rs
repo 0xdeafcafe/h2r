@@ -724,7 +724,8 @@ fn model_records<'v>(
     };
     let read = crate::native_world::Mem(&mut overlay);
     use scene_extract::layout::object_lighting::LightingRead;
-    use native_render::{camera::GuestRead, object_nodes, objects, skip};
+    use scene_extract::layout::{object_nodes, object_walk, objects, skip};
+    use scene_extract::GuestRead;
     let mut models: Vec<ModelSections> = Vec::new();
     for i in 0..count {
         let addr = skip::RENDER_RECORDS + i * skip::RENDER_RECORD_SIZE;
@@ -768,7 +769,7 @@ fn model_records<'v>(
         };
         let (_, _, sections) = &mut models[slot];
         let word = read.read_u32(addr).ok_or(Refusal::Layout)?;
-        if word & (native_render::object_walk::RECORD_AUX_STATE | native_render::object_walk::RECORD_STENCIL_MARK) != 0 {
+        if word & (object_walk::RECORD_AUX_STATE | object_walk::RECORD_STENCIL_MARK) != 0 {
             return Err(Refusal::Unsupported(UnsupportedRefusal::RecordWord {
                 record: addr,
                 word,

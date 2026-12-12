@@ -444,7 +444,7 @@ impl Host for Glue {
         // the map has no `clds` tag.
         crate::sky_tags::ensure(mem, &map, generation);
         // Its sky light and atmosphere item, from the `content/sky` package.
-        crate::sky_light_package::ensure(&map, generation);
+        crate::sky_light_package::ensure(mem, &map, generation);
         // And its material looks (docs/engine/native-render/material-look.md).
         crate::material_look_package::ensure(&map, generation);
         if !render_bridge::native_world::on(&self.switches) {
@@ -1643,7 +1643,7 @@ fn active_scenario_bsp(addresses: &[Option<u32>], index: u16, bsp: u32) -> Optio
 /// reason sent down the stage channel before the worker's sender drops, so
 /// the frame's publish stops with it (`MapState::publish`) rather than with
 /// a bare disconnect: the browser has no log subscriber to show the
-/// warning (docs/runtime/web-runtime/web-runtime.md).
+/// warning (docs/apps/web-runtime/web-runtime.md).
 fn report_load(key: &BspKey, finished: &mpsc::Sender<StageReady>, loaded: Result<(), load::Error>) {
     if let Err(e) = loaded
         && key.current()

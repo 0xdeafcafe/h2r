@@ -1,9 +1,9 @@
 //! `h2 host bundle`: the owner-side command that writes the two bundle
-//! files from their own disc (contract 7). Wired in crates/apps/cli/src/main.rs.
+//! files from their own disc. Wired in crates/apps/cmd-host/src/host_cmd.rs.
 
 use anyhow::{Result, bail};
 
-use crate::{bundle, BotData, BundleSpec};
+use crate::{BotData, BundleSpec, FirefightKits, PrepareKits, bundle};
 
 const USAGE: &str = "usage: h2 host bundle --disc <iso|dir> --out <dir>
                       [--stripped-maps <dir>] [--sim-stores <dir>] [--data <dir> | --no-bots]
@@ -50,8 +50,9 @@ owner's own game data: upload it to a private bucket only, never commit
 it or bake it into an image.";
 
 /// Run `h2 host bundle`. `args` are the words after `bundle`.
-pub fn bundle_cmd(args: Vec<String>) -> Result<()> {
-    let spec = match parse_args(&args) {
+/// The desktop command supplies `prepare`. Headless hosts omit kits.
+pub fn bundle_cmd(args: Vec<String>, prepare: Option<PrepareKits>) -> Result<()> {
+    let spec = match parse_args(&args, prepare) {
         Ok(Some(spec)) => spec,
         Ok(None) => {
             println!("{USAGE}");
@@ -98,11 +99,10 @@ pub fn bundle_cmd(args: Vec<String>) -> Result<()> {
 }
 
 /// `None` is a help request; `Err` is a usage error.
-fn parse_args(args: &[String]) -> Result<Option<BundleSpec>, String> {
+fn parse_args(args: &[String], mut prepare: Option<PrepareKits>) -> Result<Option<BundleSpec>, String> {
     use std::path::PathBuf;
     let (mut disc, mut out, mut stripped, mut force, mut level) = (None, None, None, false, 3);
     let (mut sim_stores, mut data, mut no_bots, mut image) = (None, None, false, None);
-    let mut firefight = cfg!(feature = "firefight");
     let mut tags = None;
     let mut it = args.iter();
     while let Some(a) = it.next() {
@@ -129,7 +129,7 @@ fn parse_args(args: &[String]) -> Result<Option<BundleSpec>, String> {
                 tags = Some(PathBuf::from(it.next().ok_or("--tags needs a directory")?));
             }
             "--no-bots" => no_bots = true,
-            "--no-firefight" => firefight = false,
+            "--no-firefight" => prepare = None,
             "--force" => force = true,
             "--zstd-level" => {
                 let raw = it.next().ok_or("--zstd-level needs a number")?;
@@ -150,7 +150,10 @@ fn parse_args(args: &[String]) -> Result<Option<BundleSpec>, String> {
     let data = data.unwrap_or_else(content::store::default_data_root);
     // The tag tree the kits' Elite is read from: `--tags`, else the data
     // root's (`<data>/tags`).
-    let firefight = firefight.then(|| tags.unwrap_or_else(|| data.join("tags")));
+    let firefight = prepare.map(|prepare| FirefightKits {
+        tags: tags.unwrap_or_else(|| data.join("tags")),
+        prepare,
+    });
     let bots = (!no_bots).then(|| BotData { dir: bots::cache::dir(&data), build: true });
     Ok(Some(BundleSpec { disc, out, stripped, sim_stores, bots, image, firefight, force, zstd_level: level }))
 }
@@ -158,6 +161,10 @@ fn parse_args(args: &[String]) -> Result<Option<BundleSpec>, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn parse_args(args: &[String]) -> Result<Option<BundleSpec>, String> {
+        super::parse_args(args, Some(|_| panic!("parsing must not open the tag tree")))
+    }
 
     fn args(list: &[&str]) -> Vec<String> {
         list.iter().map(|s| s.to_string()).collect()
@@ -182,20 +189,19 @@ mod tests {
         assert!(bots.build);
         assert!(spec.image.is_none());
         // Firefight kits by default, where the builder is compiled in.
-        assert_eq!(spec.firefight.is_some(), cfg!(feature = "firefight"));
+        assert!(spec.firefight.is_some());
+        let host = super::parse_args(&args(&["--disc", "d", "--out", "o"]), None).unwrap().unwrap();
+        assert!(host.firefight.is_none());
         let spec = parse_args(&args(&["--disc", "d", "--out", "o", "--no-firefight"])).unwrap().unwrap();
         assert!(spec.firefight.is_none());
     }
 
     #[test]
     fn the_kits_tag_tree_is_tags_else_the_data_roots() {
-        if !cfg!(feature = "firefight") {
-            return;
-        }
         let spec = parse_args(&args(&["--disc", "d", "--out", "o", "--data", "root"])).unwrap().unwrap();
-        assert_eq!(spec.firefight.as_deref(), Some(std::path::Path::new("root/tags")));
+        assert_eq!(spec.firefight.unwrap().tags, std::path::Path::new("root/tags"));
         let spec = parse_args(&args(&["--disc", "d", "--out", "o", "--tags", "own"])).unwrap().unwrap();
-        assert_eq!(spec.firefight.as_deref(), Some(std::path::Path::new("own")));
+        assert_eq!(spec.firefight.unwrap().tags, std::path::Path::new("own"));
         assert!(parse_args(&args(&["--disc", "d", "--out", "o", "--tags"])).is_err());
     }
 

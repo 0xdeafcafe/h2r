@@ -6,7 +6,7 @@
 //! contacts, the resolver path. The CPU, flags, x87 state and every stored
 //! byte (stack frame included) must match.
 use super::*;
-use sim_collision::clusters::abi::slide_sweep;
+use sim_collision_bridge::clusters::slide_sweep;
 use std::cell::RefCell;
 
 const SWEEP: Entry = Entry {

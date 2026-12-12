@@ -1,7 +1,7 @@
 //! The scripts section: the VM's persistent state, shared between the
 //! world (which saves and restores it) and the runtime (which updates it).
 use hs::vm::VmState;
-use sim_world::{RestoreError, Store, kind};
+use sim_section::{RestoreError, Store, kind};
 use std::any::Any;
 use std::sync::{Arc, Mutex, MutexGuard};
 

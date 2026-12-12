@@ -4,7 +4,7 @@
 //! A class is a `char` tag, by its path, and everything it references that
 //! the base lacks, added by `tag_repo_build::build::add_closure`, with its
 //! sounds' entries merged into the base's `ugh!` gestalt
-//! (`h1_assets::sounds::repo::RepoSounds`). A tag the base already has
+//! (`tag_writers::sounds::repo::RepoSounds`). A tag the base already has
 //! (same group and path) is reused, so a class costs only what the base and
 //! the classes before it lack.
 //!
@@ -27,7 +27,7 @@ use std::path::Path;
 
 use anyhow::{Context, Result, anyhow};
 use firefight::Faction;
-use h1_assets::sounds::{gestalt, repo::RepoSounds};
+use tag_writers::sounds::{gestalt, repo::RepoSounds};
 use map::{
     FourCC, TagId,
     build::{TagPayload, TagSet},

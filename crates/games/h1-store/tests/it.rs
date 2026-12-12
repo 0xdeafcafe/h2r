@@ -917,6 +917,19 @@ fn a_refused_level_is_listed_and_loses_its_old_entry() {
 }
 
 #[test]
+fn batch_errors_retain_the_last_report_per_level_and_key() {
+    let (d, mut s) = open();
+    let x = k("x");
+    let y = k("y");
+    s.record_error("a10", &x, "old").unwrap();
+    s.record_error("b30", &x, "other").unwrap();
+    s.record_errors("a10", [(&x, "first"), (&y, "second"), (&x, "last")]).unwrap();
+    let s = Store::open(d.path()).unwrap();
+    assert_eq!(s.errors_in("a10"), [(&y, "second"), (&x, "last")]);
+    assert_eq!(s.errors_in("b30"), [(&x, "other")]);
+}
+
+#[test]
 fn a_key_that_is_stored_later_is_no_longer_errored() {
     let (_d, mut s) = open();
     let a = src(SourceKind::Disc, "a10");

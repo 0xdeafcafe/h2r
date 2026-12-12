@@ -1,5 +1,5 @@
 //! The volume search `0x1dde10` and its sphere walk `0x1ddea0`
-//! (`sim_collision::bsp::abi::{volume_search, volume_tree}`) against the
+//! (`sim_collision_bridge::bsp::{volume_search, volume_tree}`) against the
 //! lifted guest: each entry and every resume site, the guest running
 //! between the ports' segments (the pattern of `lists`).
 //!
@@ -10,9 +10,9 @@
 //! (`+0x404`), preserves ESI, EDI, EBX and EBP, clobbers the rest, sets
 //! flags from its result and cleans its two arguments, as retail's does.
 //! Leaves are retail-shaped (flags bits 1 to 7 clear); the wide first
-//! reference is `sim_collision`'s `bsp::abi::volume_tests`.
+//! reference is `sim_collision_bridge::bsp::volume_tests`.
 use super::*;
-use sim_collision::bsp::abi::{volume_search, volume_tree};
+use sim_collision_bridge::bsp::{volume_search, volume_tree};
 
 type Body<'b> = &'b dyn Fn(&mut CpuAbi, &mut Ram<'_>, u32) -> Result<TransferAbi, GuestFault>;
 

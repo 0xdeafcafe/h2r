@@ -73,8 +73,8 @@ number; the table grows by appending names.
 
 **Where a setting is stored.** A row is either a record setting (a
 `variants::record::SettingId` per engine) or a field of the `hx` block
-(`variants::ext::Ext`): `gravity`, `damage`, `shield`, `health`, `speed` and
-`unlimited_grenades`, the extras the game applies
+(`variants::ext::Ext`): `gravity`, `damage`, `shield`, `health`, `speed`,
+`unlimited_grenades` and `day_night`, the extras the game applies
 ([game-options.md](../../extensions/game/game-options.md#showing-them)). `team_count` is the
 record's setting 93. The block's `superbounce` flag has no row: a script
 asks for the mode with `requires hud.superbounce`.
@@ -145,7 +145,9 @@ the type it uses (Hide and Seek is `type party` and `uses juggernaut`).
 The design is [game-types-without-carriers.md](../rules/game-types-without-carriers.md).
 The record still names the script (mode 2 and its prefix), so the
 variant keeps its row, its description and its quick marks wherever the
-record goes. On the host, the start observer loads a `uses`
+record goes.
+
+On the host, the start observer loads a `uses`
 script, checks its header (prefix, engine, policy) and then runs the
 used type's built-in script in its place (`runtime::used_builtin`,
 `rules::builtin::of_type`) under the variant's own record: the VM reads
@@ -280,6 +282,23 @@ Moved to [rules-variants-lineup.md](rules-variants-lineup.md).
 
 ### Quick Options in the lobby
 
+**Day-night cycle** appears at the end of the dialog when the script
+has Quick Options marks and a slot is free after its own rows. Pick
+**On** to run the [map clock](../../engine/native-render/lighting/day-night.md#map-and-match-defaults)
+or **Map default** to clear the override. The five lines on the lobby
+panel keep the script's marks. A script can start with the cycle on,
+including one using a built-in game type, by adding this to its settings.
+
+```text
+settings {
+    day_night = true
+}
+```
+
+`variant_quick::page::change` writes the same flag as the rules setting.
+It leaves the script's 32 option bits free. The host sends the flag with
+the [variant extension](../../extensions/game/game-options-extension.md).
+
 `variant_quick.rs` (new, feature `variant-quick`) holds the shared part:
 `rows(record, ir) -> Vec<QuickRow>`, each row a label, the current
 value's text, and the values it may take. A record setting's value is
@@ -315,12 +334,16 @@ focused row's help under the rows (an option's description; for a
 setting, what it sets: `page::help`) and the value picker on A, which
 lists at most twelve values: a wider range is a ladder of round values
 with its ends and the value held (`variant_quick::ladder`). Its Rust
-is its bindings (`variant_quick::page`). The kit gains what the page
+is its bindings (`variant_quick::page`).
+
+The kit gains what the page
 needs and no other page has: a slot row (its doc text `{label}` and help
 `{help}`, bound with `Bindings::slot`) whose label, value and help come
 from its binding each time it is drawn, a slot that is not drawn when
 its binding has no row, and a header name bound with `Bindings::name`
-(the doc's `name: "{variant}"`). For a script with no marks the
+(the doc's `name: "{variant}"`).
+
+For a script with no marks the
 "Quick Options..." row is greyed out: the row keeps retail's text and
 its press is taken and does nothing (`page::Entry::Greyed`). Change
 Rules edits everything. With the page off (`variant-quick`) every
@@ -368,7 +391,7 @@ change with it and need no code of their own.
 of a top-level line; a script may still use them as names inside a
 handler.
 
-**Studio's variant tool** (`crates/apps/studio/src/ui/variants.rs`)
+**Studio's variant tool** (`crates/formats/variants/src/panel.rs`)
 shows, for a record that names a script it can find, a Script section:
 the script's name and description, a row per option editing the block's
 option bits through `VariantEditor::set_ext`, and a Quick mark beside

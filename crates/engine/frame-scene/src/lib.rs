@@ -15,8 +15,10 @@ pub mod decal;
 pub mod decorator;
 pub mod display;
 pub mod effect;
+pub mod flares;
 pub mod late;
 pub mod layer;
+pub mod layer_sort;
 pub mod light;
 pub mod light_group;
 pub mod mailbox;
@@ -75,7 +77,7 @@ pub use overlay::{
     OverlayTexture, OverlayVertex, Program, Sampler,
 };
 pub use scene::{
-    AuxDepth, Cut, FrameScene, Instance, InstanceKey, NearbyCaster, PartDraw, PartFlags, Row,
+    AuxDepth, Cut, FrameScene, Instance, InstanceKey, NativePart, NearbyCaster, PartDraw, PartFlags, Row,
     SceneId, Stamp, StructureLevel, StructureParameters, Subparts, View, ViewCounts, ViewKey, ViewKind, VisibilitySource, WorldState,
 };
 pub use summary::summary_hash;

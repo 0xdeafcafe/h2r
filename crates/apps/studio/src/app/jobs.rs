@@ -285,8 +285,8 @@ impl App {
                 log.line("system", format!("install {source}"));
                 let job = self.jobs.last_id;
                 let force = params["force"].as_str() == Some("true");
-                self.begin_content_install(source, job, force).and_then(|(kind, folder, data, progress)| {
-                    install::InstallJob::spawn(kind, folder, data, Arc::clone(&progress), force)
+                self.begin_content_install(source, job, force).and_then(|(picked, snapshot, data, progress)| {
+                    install::InstallJob::spawn(picked, snapshot, data, Arc::clone(&progress), force)
                         .map(|j| Box::new(j) as Box<dyn Job>)
                         .inspect_err(|e| {
                             progress.lock().unwrap_or_else(|p| p.into_inner()).finished = Some(Err(e.clone()));

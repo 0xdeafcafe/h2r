@@ -2,7 +2,7 @@
 //! (docs/games/h1/physics.md, "Collision queries").
 //!
 //! The cluster and water records are the ones the whole segment query's
-//! liquid boundary test reads (`liquid()` in `queries/abi/query/clusters.rs`,
+//! liquid boundary test reads (`liquid()` in `sim-collision-bridge/src/queries/query/clusters.rs`,
 //! J at `0x169ad1`): the structure's clusters at `+0xa0` (`0xb0` bytes
 //! each, the medium byte at `+0x70`, bit 7 set for water, low 7 bits the
 //! water row) and its water rows at `+0x68` (`0x18` bytes each, the

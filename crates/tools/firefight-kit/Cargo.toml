@@ -12,7 +12,7 @@ content-hash.workspace = true
 content.workspace = true
 # The kit version the game and session data share.
 firefight = { path = "../../formats/firefight" }
-h1-assets = { path = "../../games/h1-assets" }
+tag-writers.workspace = true
 h1-campaign = { path = "../../games/h1-campaign" }
 h1-convert = { path = "../../games/h1-convert" }
 content-kit = { path = "../content-kit" }

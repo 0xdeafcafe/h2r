@@ -27,7 +27,7 @@
 //!   `D3DDevice_End` ([`HudQuad`]). The HUD widgets (`0x0022b...`), the UI's
 //!   shader bitmaps (`0x002b12ae`) and others call it.
 
-use crate::camera::GuestRead;
+use scene_extract::GuestRead;
 
 /// `0x00035b90`'s record: its size in bytes.
 pub const RECORD_SIZE: u32 = 0x98;
@@ -525,7 +525,7 @@ pub fn text_quad(batch: &Batch, viewport: [f32; 4], quad: &[Vertex; 4]) -> [Text
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::camera::tests::Mem;
+    use scene_extract::testing::Mem;
 
     const RECORD: u32 = 0x0070_0000;
     const GLYPHS: u32 = 0x0071_0000;

@@ -27,7 +27,7 @@
 //!    from the environment or the caller).
 //!
 //! On wasm32 the same layer runs on WebGPU in a Web Worker
-//! (docs/runtime/web-runtime/wasm32-port.md, `gfx`): `GfxContext::for_offscreen_canvas`
+//! (docs/apps/web-runtime/wasm32-port.md, `gfx`): `GfxContext::for_offscreen_canvas`
 //! makes the device asynchronously on the worker's `OffscreenCanvas`, the
 //! caller passes the [`options`], pipelines are built inline, the pipeline
 //! cache is off, and [`Presenter::present`] is called once per page frame.

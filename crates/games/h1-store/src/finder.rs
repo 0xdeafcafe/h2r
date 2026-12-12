@@ -12,8 +12,8 @@
 //! so nothing claims them.
 
 use h1_map::{CE_VERSION, CacheType, PC_RETAIL_VERSION, disc};
-use level_sources::{Facts, Finder, Found, GameInfo, Level, MapFile, Mode, Registry};
-use level_sources::{Layout, MapDir};
+use level_sources::{Claim, Disc, Finder, Found, GameInfo, MapFile, Mode, Registry};
+use level_sources::Layout;
 
 /// The game's key.
 pub const GAME: &str = "halo1";
@@ -52,10 +52,6 @@ fn mode_of(m: &MapFile) -> Mode {
     }
 }
 
-fn levels<'a>(maps: impl IntoIterator<Item = &'a MapFile>) -> Vec<Level> {
-    maps.into_iter().map(|m| Level { stem: m.stem.clone(), mode: mode_of(m) }).collect()
-}
-
 fn is_daeh(head: &[u8], version: u32) -> bool {
     head.get(0..4) == Some(b"daeh") && word(head, 4) == Some(version)
 }
@@ -65,22 +61,29 @@ impl Finder for Halo1 {
         GameInfo { key: GAME, label: "Halo 1", order: 0 }
     }
 
-    fn find(&self, facts: &Facts) -> Vec<Found> {
-        let mut out = Vec::new();
-        for d in &facts.discs {
-            if matches!(d.layout, Layout::Xbox { title_id: disc::HALO1_TITLE_ID, .. }) {
-                out.push(Found { game: GAME, slug: "halo1-xbox", edition: "Xbox", path: d.path.clone(), levels: levels(&d.maps) });
-            }
+    fn disc(&self, d: &Disc) -> Claim {
+        match d.layout {
+            Layout::Xbox { title_id: disc::HALO1_TITLE_ID, .. } => Claim::Source("halo1-xbox", "Xbox"),
+            _ => Claim::Unclaimed,
         }
-        for MapDir { path, maps, .. } in &facts.dirs {
-            for (slug, edition, version) in [("halo1-pc", "PC", PC_RETAIL_VERSION), ("ce", "Custom Edition", CE_VERSION)] {
-                let own: Vec<&MapFile> = maps.iter().filter(|m| is_daeh(&m.head, version)).collect();
-                if !own.is_empty() {
-                    out.push(Found { game: GAME, slug, edition, path: path.clone(), levels: levels(own) });
-                }
-            }
+    }
+
+    fn map(&self, m: &MapFile) -> Claim {
+        if is_daeh(&m.head, PC_RETAIL_VERSION) {
+            Claim::Source("halo1-pc", "PC")
+        } else if is_daeh(&m.head, CE_VERSION) {
+            Claim::Source("ce", "Custom Edition")
+        } else if ["bitmaps", "sounds", "loc"].contains(&m.stem.as_str()) {
+            Claim::Resource
+        } else if is_daeh(&m.head, h1_map::VERSION) {
+            Claim::Rejected("Halo 1 Xbox map: import it from the Halo 1 disc".into())
+        } else {
+            Claim::Unclaimed
         }
-        out
+    }
+
+    fn mode(&self, map: &MapFile) -> Mode {
+        mode_of(map)
     }
 
     /// The level's rendered card, as the store keeps it (`h2 h1 cards`,
@@ -95,7 +98,7 @@ impl Finder for Halo1 {
 mod tests {
     use std::path::PathBuf;
 
-    use level_sources::Disc;
+    use level_sources::{Facts, MapDir};
 
     use super::*;
 
@@ -108,7 +111,7 @@ mod tests {
     }
 
     fn map(stem: &str, head: Vec<u8>) -> MapFile {
-        MapFile { stem: stem.into(), head }
+        MapFile { stem: stem.into(), head, ..MapFile::default() }
     }
 
     fn registry() -> Registry {
@@ -127,16 +130,16 @@ mod tests {
                 MapDir {
                     path: PathBuf::from("pc"),
                     maps: vec![map("bloodgulch", head(PC_RETAIL_VERSION, 1)), map("a10", head(PC_RETAIL_VERSION, 0))],
-                    bytes: 1,
-                    mtime: 1,
                 },
-                MapDir { path: PathBuf::from("ce"), maps: vec![map("mymap", head(CE_VERSION, 1))], bytes: 1, mtime: 1 },
+                MapDir { path: PathBuf::from("ce"), maps: vec![map("mymap", head(CE_VERSION, 1))] },
                 // A Halo 2 folder and a bare resource map: not Halo 1's.
-                MapDir { path: PathBuf::from("h2"), maps: vec![map("lockout", head(8, 1))], bytes: 1, mtime: 1 },
-                MapDir { path: PathBuf::from("res"), maps: vec![map("bitmaps", vec![0u8; 0x800])], bytes: 1, mtime: 1 },
+                MapDir { path: PathBuf::from("h2"), maps: vec![map("lockout", head(8, 1))] },
+                MapDir { path: PathBuf::from("res"), maps: vec![map("bitmaps", vec![0u8; 0x800])] },
             ],
         };
-        let found = Halo1.find(&facts);
+        let mut r = Registry::new();
+        register(&mut r);
+        let found = r.find(&facts);
         let rows: Vec<_> = found.iter().map(|f| (f.slug, f.edition, f.path.to_str().unwrap())).collect();
         assert_eq!(rows, [("halo1-pc", "PC", "pc"), ("ce", "Custom Edition", "ce")]);
         let modes: Vec<_> = found[0].levels.iter().map(|l| (l.stem.as_str(), l.mode)).collect();
@@ -160,7 +163,7 @@ mod tests {
         let d = |title_id| Disc {
             path: PathBuf::from("h1.iso"),
             bytes: 1,
-            mtime: 1,
+            mtime: std::time::Duration::from_secs(1),
             layout: Layout::Xbox { title_id, title_name: String::new() },
             // No readable header: the campaign list decides.
             maps: vec![map("a10", Vec::new()), map("ui", Vec::new()), map("bloodgulch", Vec::new())],

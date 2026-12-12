@@ -437,6 +437,7 @@ fn rule(width: usize) -> Line<'static> {
 fn status_text(r: &Row) -> (&'static str, Color) {
     match (r.role, r.install) {
         (Role::Unsupported, _) => ("not supported yet", hue::DIM),
+        (_, Install::Failed) => ("probe failed", hue::WARN),
         (Role::Auto, Install::UpToDate) => ("✓ installed", hue::GOOD),
         (Role::Auto, _) => ("automatic", hue::TEXT),
         (_, Install::New) => ("new", hue::FOCUS),

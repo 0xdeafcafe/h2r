@@ -137,7 +137,7 @@ pub fn install_game(
 }
 
 /// The renderer [`install_game`] built, for the page to drive (wasm32 has
-/// no render thread; docs/runtime/web-runtime/web-runtime.md, "The feature plan").
+/// no render thread; docs/apps/web-runtime/web-runtime.md, "The feature plan").
 #[cfg(all(feature = "gpu", target_arch = "wasm32"))]
 static PAGE_FRAMES: Mutex<Option<native_render::PageFrames>> = Mutex::new(None);
 

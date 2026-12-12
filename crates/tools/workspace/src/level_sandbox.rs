@@ -3,24 +3,16 @@
 //!
 //! [`assemble_sandbox`] is [`crate::level::assemble`] for a (level, sandbox)
 //! pair. A level of the store is either a retail Halo 2 map (its manifest and
-//! skeleton: `h2 tags extract`) or an imported level: a Halo 1 one (its
-//! entry under `<store>/halo1/levels/`, `h2 import halo1`) or a Halo 3 one
-//! (`<store>/halo3/levels/`, `h2 import halo3`; docs/games/h3/scenario.md).
-//! A retail Halo 2 level is laid onto its own map; an imported level is built
-//! from the store's loose tags with no retail map under it:
+//! exported tags) or a level entry under `<store>/<game>/levels/`.
+//! Every multiplayer image starts with a fresh tag set, including Halo 2
+//! levels under their native sandbox.
 //!
 //! ```text
-//! TagRepo (or the level's view: Halo 2's shared map's variants, then its own)
-//!   -> SandboxSource (the swaps) -> closure
-//!   -> imported: to_tag_set; retail: onto_edited on the disc's map
-//!   -> per-build parts (sound gestalt, locale table, sky scale)
-//!   -> TagSet::build -> split -> <images>/<LevelId>.{img,extents,entry}
+//! scenario + globals + implicit resources -> SandboxSource -> tag closure
+//!   -> from_source -> sound gestalt, locale tables and sky scale
+//!   -> TagSet::build -> multiplayer package items
+//!   -> split -> <images>/<LevelId>.{img,extents,entry}
 //! ```
-//!
-//! | Pair | Result |
-//! |---|---|
-//! | a Halo 2 level, native sandbox | [`crate::level::assemble`]: the disc's bytes, or the packages' image |
-//! | any other pair | the built image, kept by its [`LevelId`] |
 //!
 //! The [`LevelId`] names its inputs ([`content::BuiltInputs`]): the scenario's
 //! key, the sandbox's id and the hash of its resolved rows (each row's key and
@@ -32,7 +24,7 @@
 //! the store's.
 //!
 //! The per-build parts are made from the resources the stored tags carry
-//! (`h1_assets::{sounds,text,sky}::store::place`): each reached `snd!` joins
+//! (`tag_writers::{sounds::payload,locales,sky}::place`): each reached `snd!` joins
 //! the map's `ugh!` gestalt, each `unic` mints its rows into the locale table,
 //! and each sky takes the model scale for the level's size from its BSPs'
 //! world bounds. A key the closure needs that the store lacks fails the build
@@ -54,8 +46,8 @@ use std::sync::Arc;
 use content::package::PackageId;
 use content::{BuiltInputs, LevelId, LevelInputs, MapId};
 use content_hash::{Hasher, Sha256};
-use h1_assets::sounds::SoundGestalt;
-use h1_assets::text::convert::Locales;
+use tag_writers::sounds::SoundGestalt;
+use tag_writers::locales::Locales;
 use map::build::{Block, TagPayload, TagSet};
 use map::{CacheType, FourCC};
 use serde::{Deserialize, Serialize};
@@ -78,7 +70,7 @@ pub use preview::Serves;
 
 /// The version of this build's own steps (the swaps, the per-build parts):
 /// part of every built image's id.
-pub const SANDBOX_BUILD_VERSION: u32 = 10;
+pub const SANDBOX_BUILD_VERSION: u32 = 14;
 /// Extension of an image's entry.
 pub const ENTRY_EXT: &str = "entry";
 
@@ -114,6 +106,9 @@ pub struct ImageEntry {
     /// object not in the image is left out.
     #[serde(default)]
     pub homes: BTreeMap<u32, BTreeMap<String, String>>,
+    /// The package choices already in this multiplayer image.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub map_items: Option<crate::ServedMap>,
 }
 
 impl ImageEntry {
@@ -154,7 +149,7 @@ pub struct LevelRef {
     pub halo1: Option<String>,
     /// The game whose store folder holds an imported level's entry; `None`
     /// for a retail Halo 2 map.
-    pub game: Option<h1_store::key::Game>,
+    pub game: Option<level_store::key::Game>,
     /// Keys read from a variant file instead of the main one.
     pub variants: BTreeMap<TagKey, String>,
     header: Option<Vec<u8>>,
@@ -183,18 +178,6 @@ pub(crate) fn level_of_stem(stem: &str, cache_type: CacheType) -> LevelRef {
 /// The globals every build starts from when the level names none.
 pub const DEFAULT_GLOBALS: &str = "globals\\globals";
 
-/// The Halo 2 map whose readings of Halo 2's tags a Halo 1 level of `kind`
-/// is built with: Halo 2's own levels of that kind share it. The main file
-/// of a key with variants is the first map's to hold it (`mainmenu`), whose
-/// globals have no player units and whose multiplayer globals have no
-/// weapon or vehicle lists.
-pub fn halo2_base(kind: h1_store::LevelKind) -> &'static str {
-    match kind {
-        h1_store::LevelKind::Campaign => "single_player_shared",
-        h1_store::LevelKind::Multiplayer => "shared",
-    }
-}
-
 /// The level `stem` of the store at `store`: a retail Halo 2 map (its
 /// manifest) or an imported level (its Halo 1 or Halo 3 entry); none is an
 /// error.
@@ -204,7 +187,7 @@ pub fn level_ref(store: &Path, stem: &str) -> Result<LevelRef, String> {
     let globals = TagKey::new(FourCC(*b"matg"), DEFAULT_GLOBALS);
     // `halo1/beavercreek` is the game's entry, never a retail map of the
     // same stem; the qualified stem stays the level's identity.
-    let qualified = h1_store::key::split_qualified(&stem).map(|(_, bare)| bare.to_owned());
+    let qualified = level_store::key::split_qualified(&stem).map(|(_, bare)| bare.to_owned());
     if qualified.is_none() && repo.has_manifest(&stem) {
         let m = repo.manifest(&stem).map_err(|e| format!("level {stem}: {e}"))?;
         let scenario = m
@@ -227,14 +210,14 @@ pub fn level_ref(store: &Path, stem: &str) -> Result<LevelRef, String> {
             halo1: None,
             game: None,
             variants,
-            header: repo.header(&stem).ok(),
+            header: (m.cache_type() != CacheType::Multiplayer).then(|| repo.header(&stem).ok()).flatten(),
             low_detail,
             index_word_14: m.index_word_14,
             scenario,
             stem,
         });
     }
-    let (game, entry) = h1_store::LevelEntry::find(store, &stem)
+    let (game, entry) = level_store::LevelEntry::find(store, &stem)
         .map_err(|e| format!("level {stem}: {e}"))?
         .ok_or_else(|| {
             format!(
@@ -242,21 +225,11 @@ pub fn level_ref(store: &Path, stem: &str) -> Result<LevelRef, String> {
                 store.display()
             )
         })?;
-    // The Halo 2 tags a Halo 1 level reaches (the globals, the multiplayer
-    // globals, what they name) are read as Halo 2's shared map of its kind
-    // has them; the level's own variants on top.
-    let base = halo2_base(entry.kind);
-    if !repo.has_manifest(base) {
-        return Err(format!(
-            "level {stem}: the store has no manifest for Halo 2's {base} map, whose globals a \
-             Halo 1 {} level is built with; extract Halo 2 into the store (h2 tags extract)",
-            match entry.kind {
-                h1_store::LevelKind::Campaign => "campaign",
-                h1_store::LevelKind::Multiplayer => "multiplayer",
-            }
-        ));
-    }
-    let m = repo.manifest(base).map_err(|e| format!("level {stem}: {base}: {e}"))?;
+    let cache_type = match entry.kind {
+        level_store::LevelKind::Campaign => CacheType::Campaign,
+        level_store::LevelKind::Multiplayer => CacheType::Multiplayer,
+    };
+    let m = repo.gameplay_manifest(cache_type).map_err(|e| format!("level {stem}: {e}"))?;
     let mut variants: BTreeMap<TagKey, String> = m
         .tags
         .into_iter()
@@ -266,10 +239,7 @@ pub fn level_ref(store: &Path, stem: &str) -> Result<LevelRef, String> {
     Ok(LevelRef {
         scenario: entry.scenario.clone(),
         globals: m.globals.unwrap_or(globals),
-        cache_type: match entry.kind {
-            h1_store::LevelKind::Campaign => CacheType::Campaign,
-            h1_store::LevelKind::Multiplayer => CacheType::Multiplayer,
-        },
+        cache_type,
         name: qualified.unwrap_or_else(|| stem.clone()),
         halo1: Some(entry.sandbox.clone()),
         game: Some(game),
@@ -288,7 +258,7 @@ pub fn level_ref_of(store: &Path, scenario: &str) -> Result<LevelRef, String> {
     if let Ok(Some(stem)) = repo.map_of_scenario(scenario) {
         return level_ref(store, &stem);
     }
-    if let Some(entry) = h1_store::LevelEntry::list(store)
+    if let Some(entry) = level_store::LevelEntry::list(store)
         .into_iter()
         .find(|e| e.scenario.path.eq_ignore_ascii_case(scenario))
     {
@@ -462,17 +432,14 @@ pub fn built_inputs(
 /// the level is a Halo 1 import or `games` has Halo 1, Halo 3's when the
 /// level is a Halo 3 import or `games` has Halo 3, joined by `+` in that
 /// order; empty for a retail level in Halo 2's own sandbox.
-pub fn revision_of(store: &Path, level: &LevelRef, games: &[h1_store::key::Game]) -> String {
-    use h1_store::key::Game as G;
-    let reads = |g: G| level.game == Some(g) || games.contains(&g);
-    let mut parts = Vec::new();
-    if reads(G::Halo1) {
-        parts.push(h1_store::Store::read_revision(store).unwrap_or_default());
-    }
-    if reads(G::Halo3) {
-        parts.push(h1_store::Store::read_revision_of(G::Halo3, store).unwrap_or_default());
-    }
-    parts.join("+")
+pub fn revision_of(store: &Path, level: &LevelRef, games: &[level_store::key::Game]) -> String {
+    use level_store::key::Game as G;
+    G::ALL
+        .into_iter()
+        .filter(|game| level.game == Some(*game) || games.contains(game))
+        .map(|game| level_store::read_revision(game, store).unwrap_or_default())
+        .collect::<Vec<_>>()
+        .join("+")
 }
 
 /// The id of the built image of `level` under `target`.
@@ -565,7 +532,7 @@ fn home_table(set: &TagSet, steps: &[crate::facets::Step]) -> BTreeMap<u32, BTre
 /// `NATIVE_MULTIPLAYER_FILE_LIMIT`).
 pub fn file_size_limit(level: &LevelRef) -> Option<u64> {
     match (level.cache_type, level.game) {
-        (CacheType::Campaign, Some(h1_store::key::Game::Halo1)) => {
+        (CacheType::Campaign, Some(level_store::key::Game::Halo1)) => {
             Some(u64::from(map::writer::NATIVE_CAMPAIGN_FILE_LIMIT))
         }
         (CacheType::Multiplayer, _) => {
@@ -575,39 +542,22 @@ pub fn file_size_limit(level: &LevelRef) -> Option<u64> {
     }
 }
 
-/// The variants a level of another game reads of `game`'s own tags (the
-/// keys under its prefix), where its entry names none
-/// (docs/games/h1/asset-store.md, "Build on load").
-///
-/// A key's main file is the first import's copy, and a level that converts
-/// it differently (each Halo 3 level's animation graphs, HUDs and
-/// materials) names its own variant in its entry. A level of another game
-/// (a Halo 1 level under the Halo 3 sandbox, a retail Halo 2 level) names
-/// none of them, and its build would read the first import's copy of every
-/// tag the sandbox places: a copy the importer has long since replaced in
-/// every level of the game (the Spartan's one-resource graph the animation
-/// cache cannot hold, a HUD laid out before the frame's scale).
-///
-/// The variants are one level's, whole: a variant's tags (a model's
-/// shaders) resolve in the level that converted it, at its variants or the
-/// main files, and not necessarily in another's. The level is the one that
-/// names the most keys under the prefix (the most complete conversion),
-/// then the first stem. A key it does not name is read at its main file, as
-/// that level reads it. `own` (the level's variants) wins.
-pub fn foreign_variants(
+/// Resolve shared tags independently, with the same per-mode selection
+/// as the importer. Scenario, BSP and lighting keys stay local to a level.
+pub(super) fn foreign_variants(
     store: &Path,
-    game: h1_store::key::Game,
+    game: level_store::key::Game,
+    mode: CacheType,
     own: &BTreeMap<TagKey, String>,
-) -> BTreeMap<TagKey, String> {
-    let prefix = game.prefix();
-    let named = |e: &h1_store::LevelEntry| e.variants.keys().filter(|k| k.path.starts_with(prefix)).count();
-    let best = h1_store::LevelEntry::list_in(game, store)
-        .into_iter()
-        .max_by(|a, b| named(a).cmp(&named(b)).then_with(|| b.stem.cmp(&a.stem)));
-    best.into_iter()
-        .flat_map(|e| e.variants)
-        .filter(|(k, _)| k.path.starts_with(prefix) && !own.contains_key(k))
-        .collect()
+) -> Result<BTreeMap<TagKey, String>, String> {
+    let kind = match mode {
+        CacheType::Campaign => level_store::LevelKind::Campaign,
+        _ => level_store::LevelKind::Multiplayer,
+    };
+    let mut copies = level_store::index::exported_copies(game, store, kind)
+        .map_err(|e| format!("{} tag index: {e}", game.dir()))?;
+    copies.retain(|k, _| game.owns(k) && !own.contains_key(k));
+    Ok(copies)
 }
 
 /// Build `level` under sandbox `target` of `set` from the store's tags.
@@ -619,21 +569,11 @@ pub fn build_file(
     target: &str,
 ) -> Result<BuiltFile, String> {
     let fail = |e: &dyn std::fmt::Display| format!("level {} under sandbox {target}: {e}", level.stem);
-    let open = || {
-        if level.halo1.is_some() {
-            TagRepo::open(store)
-        } else {
-            TagRepo::for_map(store, &level.stem)
-        }
-    };
-    let mut repo = open().map_err(|e| fail(&e))?;
-    // A retail Halo 2 level is laid onto its own map when the store holds
-    // it (module docs): its lossy tags stay the disc's bytes.
-    let skeleton = level.halo1.is_none() && repo.has_skeleton(&level.stem);
-    let mut retail = Vec::new();
-    if skeleton {
-        repo.reassemble(&level.stem, &mut retail).map_err(|e| fail(&e))?;
-    }
+    let mut repo = if level.game.is_some() {
+        TagRepo::open(store)
+    } else {
+        TagRepo::for_map(store, &level.stem)
+    }.map_err(|e| fail(&e))?;
     let strings = repo.strings().map_err(|e| fail(&e))?;
     let opts = BuildOptions {
         cache_type: level.cache_type,
@@ -646,10 +586,15 @@ pub fn build_file(
         index_word_14: level.index_word_14,
     };
     let mut roots = vec![level.globals.clone(), level.scenario.clone()];
-    // The level's own picture (`h1_store::picture`): no tag names it, so it
+    // Sound headers carry indices, not references, into this table.
+    let gestalt = TagKey::new(FourCC(*b"ugh!"), tag_writers::sounds::gestalt::DEFAULT_NAME);
+    if repo.file(&gestalt).map_err(|e| fail(&e))?.is_some() {
+        roots.push(gestalt);
+    }
+    // The level's own picture (`level_store::picture`): no tag names it, so it
     // is a root, and the map carries it.
     if let Some(game) = level.game {
-        let picture = h1_store::picture::key(game, &level.name);
+        let picture = level_store::picture::key(game, &level.name);
         if repo.file(&picture).ok().flatten().is_some() {
             roots.push(picture);
         }
@@ -658,14 +603,14 @@ pub fn build_file(
     let games = set.games_of(&Mix::parse(target).map_err(|e| fail(&e))?);
     let mut foreign = 0;
     for game in games.into_iter().filter(|g| level.game != Some(*g)) {
-        for (k, v) in foreign_variants(store, game, &variants) {
+        for (k, v) in foreign_variants(store, game, level.cache_type, &variants).map_err(|e| fail(&e))? {
             variants.insert(k, v);
             foreign += 1;
         }
     }
     let mut view;
     let inner: &mut dyn TagSource = if level.halo1.is_some() || foreign > 0 {
-        view = h1_store::View::new(&mut repo, &variants);
+        view = level_store::View::new(&mut repo, &variants);
         &mut view
     } else {
         &mut repo
@@ -678,54 +623,16 @@ pub fn build_file(
         level.globals.clone(),
     )
     .map_err(|e| fail(&e))?;
-    let (mut tagset, tags_built, closure_tags) = if skeleton {
-        // A retail level's globals keep their place and size: the player
-        // numbers go in a tag of their own.
-        roots.extend(src.player_numbers_apart());
-        // The plain tags, to tell which the swaps changed.
-        let mut plain = open().map_err(|e| fail(&e))?;
-        let map = map::Map::from_reader(std::io::Cursor::new(retail)).map_err(|e| fail(&e))?;
-        let (set, done) = tag_repo_build::build::onto_edited(
-            tags::schema::Schema::builtin(),
-            map,
-            &mut plain,
-            &mut src,
-            &roots,
-        )
-        .map_err(|e| fail(&e))?;
-        let tags = done.closure.tags.len();
-        (set, tags, done.closure.tags)
-    } else {
-        let (set, report, closure) = from_source(&mut src, &roots, &opts).map_err(|e| fail(&e))?;
-        if level.halo1.is_none() {
-            refuse_lossy(&closure.tags).map_err(|e| fail(&e))?;
-        }
-        (set, report.tags, closure.tags)
-    };
-    tagset.file_size_limit = file_size_limit(level);
-    let parts = settle(&mut tagset, &closure_tags, &mut src).map_err(|e| fail(&e))?;
-    let (mut bytes, mut layout) = tagset.build().map_err(|e| fail(&e))?;
-    if let Some((locales, index, blob)) = &parts.locales {
-        let globals = tagset.globals;
-        match tagset.tag_mut(globals).map(|t| &mut t.payload) {
-            Some(TagPayload::Built(block)) => {
-                locales.patch_matg(block, layout.raw[index.0], layout.raw[blob.0]);
-            }
-            // A retail level's globals stay where the disc has them: the
-            // descriptor is written into their bytes.
-            Some(TagPayload::Pinned { bytes, .. }) => {
-                let mut block = Block::new(std::mem::take(bytes));
-                locales.patch_matg(&mut block, layout.raw[index.0], layout.raw[blob.0]);
-                *bytes = block.bytes;
-            }
-            _ => return Err(fail(&"the globals are neither built nor pinned")),
-        }
-        let first = layout.raw.clone();
-        (bytes, layout) = tagset.build().map_err(|e| fail(&e))?;
-        if first != layout.raw {
-            return Err(fail(&"patching the locale descriptor moved the raw resources"));
-        }
+    src.prepare_materials(store).map_err(|e| fail(&e))?;
+    let (mut tagset, report, closure) = from_source(&mut src, &roots, &opts).map_err(|e| fail(&e))?;
+    let tags_built = report.tags;
+    let closure_tags = closure.tags;
+    if level.game.is_none() {
+        refuse_lossy(&closure_tags).map_err(|e| fail(&e))?;
     }
+    tagset.file_size_limit = file_size_limit(level);
+    let parts = settle(store, &mut tagset, &closure_tags, &mut src).map_err(|e| fail(&e))?;
+    let (bytes, layout) = tagset.build().map_err(|e| fail(&e))?;
     let bound = map::writer::max_metadata_size(level.cache_type).map_err(|e| fail(&e))?;
     if layout.memory_size > bound {
         return Err(fail(&format!(
@@ -756,19 +663,12 @@ pub fn build_file(
     })
 }
 
-/// A level built from the store's tags with no retail map under it (a Halo 1
-/// or Halo 3 level, or a retail Halo 2 level whose store holds no skeleton)
-/// must hold every tag it reaches exactly. The store holds every `scnr`,
-/// most `sbsp` and `ltmp` and a few more with losses (blocks left empty,
-/// bytes no array reaches; docs/formats/tags/tag-repo.md, "Open"), and a BSP
-/// built without its collision block gives the game a null structure BSP
-/// pointer at the first location. Such a level is refused by name instead.
-/// A retail Halo 2 level with a skeleton is laid onto its own map
-/// (`tag_repo_build::build::onto_edited`) and never comes here: its lossy
-/// tags stay the disc's bytes.
+/// Missing blocks in a retail export can leave the first BSP query with
+/// no collision tree. Converted tags have separate conversion diagnostics.
 pub(crate) fn refuse_lossy(tags: &[LooseTag]) -> Result<(), String> {
     let lossy: Vec<String> = tags
         .iter()
+        .filter(|t| !level_store::key::Game::ALL.iter().any(|game| game.owns(&t.key)))
         .filter_map(|t| {
             let tr = t.tree().filter(|tr| !tr.losses.is_empty())?;
             Some(format!("{} ({})", t.key, tr.losses.join("; ")))
@@ -779,8 +679,7 @@ pub(crate) fn refuse_lossy(tags: &[LooseTag]) -> Result<(), String> {
     }
     let shown: Vec<&str> = lossy.iter().take(4).map(String::as_str).collect();
     Err(format!(
-        "{} of its tags are not held exactly in the store, so the map cannot be rebuilt from \
-         them without a retail map under it: {}{}",
+        "{} of its tags are not held exactly in the store, re-extract the store with h2 tags extract --update: {}{}",
         lossy.len(),
         shown.join(", "),
         if lossy.len() > shown.len() { ", ..." } else { "" }
@@ -792,9 +691,6 @@ struct Parts {
     sounds: usize,
     strings: usize,
     skies: usize,
-    /// The locale table and the two raw resources holding it, to patch into
-    /// the globals once the layout is known.
-    locales: Option<(Locales, map::build::RawId, map::build::RawId)>,
 }
 
 // `h1_store::PAYLOAD_GROUPS`: the level import refuses a level tag of one
@@ -861,21 +757,30 @@ fn put_block(set: &mut TagSet, id: map::TagId, block: Block) {
 /// scale. A Halo 1 tag whose payload is not there or does not read is an
 /// error naming it.
 fn settle<S: TagSource>(
+    store: &Path,
     set: &mut TagSet,
     tags: &[LooseTag],
     src: &mut SandboxSource<S>,
 ) -> Result<Parts, String> {
     let reach = level_reach(tags)?;
     let mut gestalt = SoundGestalt::from_set(set).map_err(|e| format!("the sound gestalt: {e}"))?;
-    let mut locales = Locales::new();
+    // The globals' existing lists keep their ranges. New lists start
+    // after the last English row, even under a cross-game HUD.
+    let mut locales = match tag_repo_build::locales::place(store, set, tags, src)
+        .map_err(|e| format!("the locale table: {e}"))?
+    {
+        Some((index, blob)) => Locales::extending(&set.raw[index.0].bytes, set.raw[blob.0].bytes.clone())
+            .map_err(|e| format!("the English locale: {e}"))?,
+        None => Locales::new(),
+    };
     let (mut sounds, mut strings, mut skies) = (0, 0, 0);
     for t in tags {
         let g = t.key.group;
         if ![SND, UNIC, SKY].contains(&g) {
             continue;
         }
-        let ours = h1_store::key::is_halo1(&t.key);
-        let Some(res) = h1_store::payload_of(t) else {
+        let ours = level_store::key::Game::Halo1.owns(&t.key);
+        let Some(res) = level_store::payload_of(t) else {
             if ours {
                 return Err(format!("{}: the stored tag has no payload to build from", t.key));
             }
@@ -888,19 +793,19 @@ fn settle<S: TagSource>(
         let why = |what: &str| format!("{}: {what}", t.key);
         match g {
             SND => {
-                h1_assets::sounds::store::place(&bytes, &mut gestalt, set, &mut block)
+                tag_writers::sounds::payload::place(&bytes, &mut gestalt, set, &mut block)
                     .map_err(|e| why(&e.to_string()))?;
                 sounds += 1;
             }
             UNIC => {
-                let rows = h1_assets::text::store::rows_of(&bytes)
+                let rows = tag_writers::locales::rows_of(&bytes)
                     .ok_or_else(|| why("the payload is not a string list's rows"))?;
-                h1_assets::text::store::place(&rows, &mut locales, set, &mut block)
+                tag_writers::locales::place(&rows, &mut locales, set, &mut block)
                     .map_err(|e| why(&e.to_string()))?;
                 strings += rows.len();
             }
             _ => {
-                h1_assets::sky::store::place(&bytes, reach, &mut block)
+                tag_writers::sky::place(&bytes, reach, &mut block)
                     .ok_or_else(|| why("a sky shorter than its model scale"))?;
                 skies += 1;
             }
@@ -909,20 +814,24 @@ fn settle<S: TagSource>(
     }
     if sounds > 0 {
         gestalt
-            .install(set, h1_assets::sounds::gestalt::DEFAULT_NAME)
+            .install(set, tag_writers::sounds::gestalt::DEFAULT_NAME)
             .map_err(|e| format!("the sound gestalt: {e}"))?;
     }
-    let locales = (!locales.is_empty()).then(|| {
-        let index = set.add_raw(locales.index(), 4);
-        let blob = set.add_raw(locales.blob().to_vec(), 4);
-        (locales, index, blob)
-    });
-    Ok(Parts {
-        sounds,
-        strings,
-        skies,
-        locales,
-    })
+    if strings > 0 {
+        // The English lists grow together. Keep any identical resources
+        // shared by other languages intact, and let the builder resolve
+        // the two new file offsets in the same pass as all the others.
+        let index = set.add_raw(locales.index(), 0x200);
+        let blob = set.add_raw(locales.blob().to_vec(), 0x200);
+        let Some(TagPayload::Built(block)) = set.tag_mut(set.globals).map(|t| &mut t.payload) else {
+            return Err("the English locale requires built globals".into());
+        };
+        block.fixups.retain(|f| !matches!(f.offset, 0x198 | 0x19c));
+        locales.patch_matg(block, 0, 0);
+        block.raw(0x198, map::build::RawRef::Local(index));
+        block.raw(0x19c, map::build::RawRef::Local(blob));
+    }
+    Ok(Parts { sounds, strings, skies })
 }
 
 // ---- assembling ----
@@ -935,6 +844,10 @@ fn retail_native(store: &Path, set: &Resolved, level: &str, sandbox: &str) -> Re
     // (Halo 2's `beavercreek`): the map the game names is the retail one.
     let stem = level.to_ascii_lowercase();
     if crate::level::find_stem(store, &stem).is_none() {
+        return Ok(false);
+    }
+    let repo = TagRepo::open(store).map_err(|e| err(&stem, e))?;
+    if repo.has_manifest(&stem) && repo.manifest(&stem).map_err(|e| err(&stem, e))?.cache_type() == CacheType::Multiplayer {
         return Ok(false);
     }
     // A mix is Halo 2's own only when every axis is.
@@ -964,11 +877,67 @@ fn err(level: &str, e: impl std::fmt::Display) -> String {
     format!("level {level}: {e}")
 }
 
+/// Resolve package items against the image the player will use. Appending
+/// tags preserves the original datums in the format and HUD home tables.
+fn apply_map_items(
+    built: &mut BuiltFile,
+    level: &LevelRef,
+    packages: &[Loaded],
+    strict: &BTreeSet<String>,
+) -> Result<crate::ServedMap, String> {
+    let scope = crate::scope_of(level.cache_type);
+    let name = level
+        .game
+        .map_or_else(|| level.stem.clone(), |g| g.map_name(&level.name));
+    let target = crate::build::Target { name: &name, scope };
+    let mut record = crate::ServedMap {
+        scope: scope.word().to_owned(),
+        ..Default::default()
+    };
+    if packages.is_empty() {
+        return Ok(record);
+    }
+    let taken = crate::maps::built_names(packages).into_iter().collect();
+    let map =
+        map::Map::from_reader(std::io::Cursor::new(&built.bytes)).map_err(|e| e.to_string())?;
+    let (applied, held) = crate::rewrite::applied_to(packages, &taken, &target, &map);
+    drop(map);
+    record.held = held;
+    if applied.is_empty() {
+        return Ok(record);
+    }
+    let patched = crate::onto::build_sandbox_items(
+        &built.bytes,
+        &applied,
+        &target,
+        strict,
+        file_size_limit(level),
+    )?;
+    crate::level::check_tag_memory(&patched, level.cache_type, built.memory)?;
+    record.refused = patched.report.refused;
+    record.packages = applied
+        .iter()
+        .map(|p| p.package.name())
+        .filter(|name| !record.refused.iter().any(|r| r.package == *name))
+        .map(str::to_owned)
+        .collect();
+    if !record.packages.is_empty() {
+        record.added = patched.report.added.len();
+        record.changed = patched.report.changed.len();
+        built.bytes = patched.bytes;
+        built.raw.extend(patched.raw);
+    }
+    Ok(record)
+}
+
 /// The image of `req.level` under `req.sandbox`: a hit, or built and kept.
 /// See the module docs.
 pub fn assemble_sandbox(req: &Request<'_>) -> Result<Assembled, String> {
-    // A retail Halo 2 level in its own game is the disc's bytes (or the
-    // packages' image), as before.
+    assemble_strict(req, &BTreeSet::new())
+}
+
+fn assemble_strict(req: &Request<'_>, strict: &BTreeSet<String>) -> Result<Assembled, String> {
+    // Resource caches and native campaign still use the file backend.
     if retail_native(req.store, req.sandboxes, req.level, req.sandbox)? {
         let l = crate::level::assemble(req.store, req.images, req.packages, req.level)?;
         let id = l.id;
@@ -1016,6 +985,7 @@ pub fn assemble_sandbox(req: &Request<'_>) -> Result<Assembled, String> {
             starting,
             formats: BTreeMap::new(),
             homes: BTreeMap::new(),
+            map_items: None,
         })
     };
     let sandbox = sandboxes
@@ -1025,6 +995,13 @@ pub fn assemble_sandbox(req: &Request<'_>) -> Result<Assembled, String> {
         open_image(req.images, &raw_root, &id),
         read_entry(req.images, &id),
     ) {
+        // The same package can be installed in one set and baked in
+        // another. A cached refusal cannot silence a strict build.
+        if let Some(r) = entry.map_items.as_ref().and_then(|m| {
+            m.refused.iter().find(|r| strict.contains(&r.package))
+        }) {
+            return Err(err(&level.stem, r));
+        }
         touch(&image.extents);
         return Ok(Assembled {
             level: level.stem,
@@ -1037,12 +1014,17 @@ pub fn assemble_sandbox(req: &Request<'_>) -> Result<Assembled, String> {
             entry: Some(entry),
         });
     }
-    let built = build_file(req.store, req.sandboxes, &level, &target)?;
+    let mut built = build_file(req.store, req.sandboxes, &level, &target)?;
+    let mut entry = entry_of(sandbox)?;
+    if level.cache_type == CacheType::Multiplayer {
+        let items = apply_map_items(&mut built, &level, req.packages, strict)
+            .map_err(|e| err(&level.stem, e))?;
+        entry.map_items = Some(items);
+    }
     let (skel, ext) = split(&built.bytes, &Extents::default(), &built.raw, &mut |b| {
         put_raw(&raw_root, b)
     })
     .map_err(|e| err(&level.stem, e))?;
-    let mut entry = entry_of(sandbox)?;
     entry.formats = built.formats.words();
     entry.homes = built.homes.clone();
     std::fs::create_dir_all(req.images).map_err(|e| err(&level.stem, e))?;
@@ -1117,20 +1099,22 @@ pub type OnServed = Arc<dyn Fn(&str, Option<&ImageEntry>) + Send + Sync>;
 ///
 /// The backend names a level by its map file's name: the game opens
 /// `maps\<basename of the scenario path>.map`. That is the level's map name
-/// (its game and stem, `halo1_a30`, `h1_store::key::Game::map_name`), its
+/// (its game and stem, `halo1_a30`, `level_store::key::Game::map_name`), its
 /// bare stem, or, for a Halo 1 level whose stem is another (a Custom Edition
 /// map's file name), the stem whose scenario has that basename.
 ///
 /// | The name | Served |
 /// |---|---|
 /// | no level of the store | the inner backend's file (`Ok(None)`) |
-/// | a retail Halo 2 level in its own game, or one that is not a campaign or multiplayer map (`mainmenu`, `shared`) | the inner backend's file |
+/// | a native retail campaign, resource cache or legacy file without a manifest | the inner backend's file |
 /// | any other pair | [`assemble_sandbox`]'s image |
 pub struct SandboxLevels {
     store: PathBuf,
     images: PathBuf,
     sandboxes: Resolved,
     packages: Arc<[Loaded]>,
+    strict: BTreeSet<String>,
+    served: crate::Served,
     on_served: Option<OnServed>,
 }
 
@@ -1147,6 +1131,8 @@ impl SandboxLevels {
             images,
             sandboxes,
             packages: packages.into(),
+            strict: BTreeSet::new(),
+            served: Default::default(),
             on_served: None,
         }
     }
@@ -1199,6 +1185,14 @@ impl SandboxLevels {
         self
     }
 
+    /// Apply the boot set's refusal policy and report image hits and
+    /// builds to the same map list as the outer package rewrite.
+    pub fn package_reports(mut self, strict: BTreeSet<String>, served: crate::Served) -> Self {
+        self.strict = strict;
+        self.served = served;
+        self
+    }
+
     /// The stem of the level the map file `name` is, when the backend
     /// builds it: `None` when the inner backend's file is served (see the
     /// type's table).
@@ -1209,16 +1203,16 @@ impl SandboxLevels {
         // A retail level of the same name (Halo 2's `beavercreek`) is the
         // map the game names: the imported level of that stem is not
         // reached by it.
-        let retail = crate::level::find_stem(&self.store, &stem).is_some();
+        let retail = self.store.join("maps").join(format!("{stem}.txt")).is_file()
+            || crate::level::find_stem(&self.store, &stem).is_some();
         if !retail
-            && h1_store::LevelEntry::read(&self.store, &stem)
+            && level_store::LevelEntry::read(&self.store, &stem)
             .map_err(|e| err(&stem, e))?
             .is_some()
         {
             return Ok(Some(stem));
         }
-        // A retail level: built only in another game's sandbox, and only
-        // when it is a level the game starts.
+        // Multiplayer always takes the scenario build path.
         if retail_native(&self.store, &self.sandboxes, &stem, sandbox)? {
             return Ok(None);
         }
@@ -1233,22 +1227,23 @@ impl SandboxLevels {
         // A level's map name has its game in it (`halo3_zanzibar`,
         // `halo1_a30`): the level of that game, whatever retail map or
         // other game's level holds the bare stem.
-        if let Some((game, bare)) = h1_store::key::split_map_name(&name) {
-            if h1_store::LevelEntry::read_in(game, &self.store, bare)
+        if let Some((game, bare)) = level_store::key::split_map_name(&name) {
+            if level_store::LevelEntry::read_in(game, &self.store, bare)
                 .map_err(|e| err(&name, e))?
                 .is_some()
             {
                 return Ok(Some(format!("{}/{bare}", game.dir())));
             }
         }
-        if h1_store::LevelEntry::read(&self.store, &name)
+        if level_store::LevelEntry::read(&self.store, &name)
             .map_err(|e| err(&name, e))?
             .is_some()
+            || self.store.join("maps").join(format!("{name}.txt")).is_file()
             || crate::level::find_stem(&self.store, &name).is_some()
         {
             return Ok(Some(name));
         }
-        Ok(h1_store::LevelEntry::list(&self.store)
+        Ok(level_store::LevelEntry::list(&self.store)
             .into_iter()
             .find(|e| {
                 e.scenario
@@ -1318,7 +1313,21 @@ impl vfs::level_map::LevelBuilds for SandboxLevels {
             self.told(level, None);
             return Ok(None);
         };
-        let a = assemble_sandbox(&self.request(&stem, sandbox))?;
+        let a = assemble_strict(&self.request(&stem, sandbox), &self.strict)?;
+        if let Some(mut record) = a.entry.as_ref().and_then(|e| e.map_items.clone()) {
+            record.prepared = true;
+            if !record.packages.is_empty() {
+                record.key = a.id.to_string();
+                record.builds = u32::from(a.built);
+                record.hits = u32::from(!a.built);
+            }
+            let name = level_store::key::split_qualified(level)
+                .map_or_else(|| level.to_ascii_lowercase(), |(game, bare)| game.map_name(bare));
+            for refusal in &record.refused {
+                eprintln!("packages: level {name}: {refusal}");
+            }
+            crate::rewrite::merge(&self.served, &name, record);
+        }
         self.told(level, a.entry.as_ref());
         Ok(Self::image_of(a))
     }
@@ -1338,15 +1347,16 @@ impl vfs::level_map::LevelBuilds for SandboxLevels {
         let (store, images) = (self.store.clone(), self.images.clone());
         let (sandboxes, packages) = (self.sandboxes.clone(), Arc::clone(&self.packages));
         let sandbox = sandbox.to_owned();
+        let strict = self.strict.clone();
         Ok(Some(Box::new(move || {
-            assemble_sandbox(&Request {
+            assemble_strict(&Request {
                 store: &store,
                 images: &images,
                 level: &stem,
                 sandbox: &sandbox,
                 sandboxes: &sandboxes,
                 packages: &packages,
-            })
+            }, &strict)
             .map(|_| ())
         })))
     }

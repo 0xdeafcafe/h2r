@@ -1,4 +1,4 @@
-//! `sim_collision`'s ABI bodies against the lifted guest (ladder step 2 of
+//! `sim_collision_bridge`'s ABI bodies against the lifted guest (ladder step 2 of
 //! docs/engine/sim-collision/sim-rewrite-collision.md): each entry, and everything under
 //! it, runs on the IR interpreter with nothing stubbed. Private XBE as the
 //! oracle, synthetic BSPs (`sim_collision::synth`).
@@ -83,14 +83,14 @@ use sim_collision::{CollisionWorld, layout};
 
 /// The adapters under test, gathered from the crate's ABI layer.
 mod adapter {
-    pub use sim_collision::bsp::abi::{
+    pub use sim_collision_bridge::bsp::{
         crossing, location, point_to_leaf, straight, vector_context, vector_test,
         parity as vector_parity,
     };
-    pub use sim_collision::clusters::abi::{cluster_flood, object_spatial_visit, spatial};
-    pub use sim_collision::mopp::abi::mopp_box;
-    pub use sim_collision::preflight::CollisionMemory;
-    pub use sim_collision::queries::abi::{instance, query};
+    pub use sim_collision_bridge::clusters::{cluster_flood, object_spatial_visit, spatial};
+    pub use sim_collision_bridge::mopp::mopp_box;
+    pub use sim_collision_bridge::preflight::CollisionMemory;
+    pub use sim_collision_bridge::queries::{instance, query};
 }
 use guest_layout::points;
 use engine::sim_native as sim;

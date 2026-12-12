@@ -7,10 +7,8 @@
 //! | `dlc` | a folder of retail-build Xbox maps | `daeh`, version 8, the retail build string |
 //! | `halo2-vista` | a folder of Halo 2 PC (Vista) maps | `daeh`, version 8, any other build |
 
-use std::path::PathBuf;
-
 use crate::facts::{Disc, Layout, MapFile};
-use crate::{Facts, Finder, Found, GameInfo, Level, Mode, Registry};
+use crate::{Claim, Finder, GameInfo, Mode, Registry};
 
 /// The game's key.
 pub const GAME: &str = "halo2";
@@ -54,10 +52,6 @@ fn mode_of(m: &MapFile) -> Mode {
     }
 }
 
-fn levels(maps: &[MapFile]) -> Vec<Level> {
-    maps.iter().map(|m| Level { stem: m.stem.clone(), mode: mode_of(m) }).collect()
-}
-
 /// Whether a head is a Halo 2 cache file (`daeh`, version 8), and its build.
 fn halo2_build(head: &[u8]) -> Option<String> {
     (head.get(0..4)? == b"daeh" && word(head, 4)? == 8).then(|| head.get(BUILD_AT..BUILD_AT + 32).map(c_str).unwrap_or_default())
@@ -68,29 +62,23 @@ impl Finder for Halo2 {
         GameInfo { key: GAME, label: "Halo 2", order: 1 }
     }
 
-    fn find(&self, facts: &Facts) -> Vec<Found> {
-        let mut out = Vec::new();
-        for Disc { path, layout, maps, .. } in &facts.discs {
-            let (slug, edition) = match layout {
-                Layout::MapPack => ("mappack", "Map pack"),
-                Layout::Xbox { title_id: TITLE_ID, .. } => ("halo2", "Xbox"),
-                _ => continue,
-            };
-            out.push(Found { game: GAME, slug, edition, path: path.clone(), levels: levels(maps) });
+    fn disc(&self, disc: &Disc) -> Claim {
+        match disc.layout {
+            Layout::MapPack => Claim::Source("mappack", "Map pack"),
+            Layout::Xbox { title_id: TITLE_ID, .. } => Claim::Source("halo2", "Xbox"),
+            _ => Claim::Unclaimed,
         }
-        for dir in &facts.dirs {
-            for (slug, edition, retail) in [("dlc", "Xbox DLC", true), ("halo2-vista", "PC", false)] {
-                let own: Vec<MapFile> = dir
-                    .maps
-                    .iter()
-                    .filter(|m| halo2_build(&m.head).is_some_and(|b| (b == map::build::BUILD_STRING) == retail))
-                    .cloned()
-                    .collect();
-                if !own.is_empty() {
-                    out.push(Found { game: GAME, slug, edition, path: PathBuf::from(&dir.path), levels: levels(&own) });
-                }
-            }
+    }
+
+    fn map(&self, map: &MapFile) -> Claim {
+        match halo2_build(&map.head) {
+            Some(b) if b == map::build::BUILD_STRING => Claim::Source("dlc", "Xbox DLC"),
+            Some(_) => Claim::Source("halo2-vista", "PC"),
+            None => Claim::Unclaimed,
         }
-        out
+    }
+
+    fn mode(&self, map: &MapFile) -> Mode {
+        mode_of(map)
     }
 }

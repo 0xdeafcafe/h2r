@@ -68,7 +68,7 @@ flowchart LR
     obj["sim-objects + engine::sim_objects"]
     hav["sim-havok + engine::havok_*"]
     anim["sim-anim + engine::sim_anim"]
-    coll["sim-collision"]
+    coll["sim-collision + sim-collision-bridge"]
     fx["sim-effects"]
     pl["sim-players + sim_seats"]
     game["sim-game + game_seam"]
@@ -215,7 +215,7 @@ Each section: what Rust owns, what is still lifted, the seams, the gaps. Crate l
 
 | | |
 |---|---|
-| Rust owns | `sim-collision` (32,000 lines: BSP, MOPP, queries, clusters) with the `collision` module of `sim_native`. 71 entries replaced; no store (the data is static) |
+| Rust owns | `sim-collision` kernels, `sim-collision-bridge` guest adapters and the installer in `sim-bridge`. 71 entries replaced; no store (the data is static) |
 | Still lifted | 28 functions, 8.2 KB: conservative roots (vtable words, scan entries inside replaced bodies) and the two MOPP walks under Havok |
 | Pruned | 4 functions, 1.3 KB |
 | Seams | replaced entries only: the object, AI, player and effects code reach Rust through the replaced query entries. No ledger line |

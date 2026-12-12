@@ -597,10 +597,10 @@ docs/runtime/storage.md	docs/runtime/vfs/storage.md	move
 docs/runtime/title-updates-design.md	docs/formats/map/title-updates.md	merge
 docs/runtime/title-updates.md	docs/formats/map/title-updates.md	move
 docs/runtime/tvos.md	docs/apps/h2host/tvos.md	move
-docs/runtime/wasm32-port.md	docs/runtime/web-runtime/wasm32-port.md	move
+docs/runtime/wasm32-port.md	docs/apps/web-runtime/wasm32-port.md	repoint
 docs/runtime/web-play.md	docs/apps/h2-web/web-play.md	move
 docs/runtime/web-room.md	docs/apps/h2-web/web-room.md	move
-docs/runtime/web-runtime.md	docs/runtime/web-runtime/web-runtime.md	move
+docs/runtime/web-runtime.md	docs/apps/web-runtime/web-runtime.md	repoint
 docs/runtime/windows.md	docs/apps/app/windows.md	move
 docs/runtime/xapi-inventory.md	docs/platform/xapi/xapi-inventory.md	move
 docs/runtime/xapi-saves.md	docs/platform/xapi/xapi-saves.md	move
@@ -934,3 +934,9 @@ docs/tools/h3/vehicles.md	docs/games/h3/vehicles.md	move
 docs/tools/h3/weapons.md	docs/games/h3/weapons.md	move
 docs/rewrites/notes/2026-12-06-h3-bipeds-stun-impulse-dash.md	docs/games/h3/notes/2026-12-06-h3-bipeds-stun-impulse-dash.md	move
 docs/apps/studio/studio-rush-chat.md	docs/apps/studio/studio-chat.md	move
+docs/runtime/web-runtime/notes/2026-12-02-browser-menu-profile.md	docs/apps/web-runtime/notes/2026-12-02-browser-menu-profile.md	move
+docs/runtime/web-runtime/wasm32-port.md	docs/apps/web-runtime/wasm32-port.md	move
+docs/runtime/web-runtime/web-content.md	docs/apps/web-runtime/web-content.md	move
+docs/runtime/web-runtime/web-input.md	docs/apps/web-runtime/web-input.md	move
+docs/runtime/web-runtime/web-network.md	docs/apps/web-runtime/web-network.md	move
+docs/runtime/web-runtime/web-runtime.md	docs/apps/web-runtime/web-runtime.md	move

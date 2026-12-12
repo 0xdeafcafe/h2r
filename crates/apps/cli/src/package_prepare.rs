@@ -4,8 +4,8 @@
 //! packages", Prepare; "Conversions"). The game's set (baked, then
 //! `<data>/packages/`, under `set.toml`) is read as prepare sees it, and
 //! its `convert` items run with the converters `h2` has: the Map Pack
-//! install ([`MapPack`]) and the Halo 1 and Halo 3 tag store imports ([`Halo1`],
-//! [`Halo3`]). What each
+//! install (`MapPack`) and the Halo 1 and Halo 3 tag store imports (`Halo1`,
+//! `Halo3`). What each
 //! converted is stamped under `<data>/packages/stamps/`
 //! (`workspace::convert`). A package whose converter finds no disc and has
 //! converted nothing before is off at boot, with the reason.
@@ -20,11 +20,7 @@ use std::path::{Path, PathBuf};
 
 use anyhow::{Result, bail};
 use cli_help::Help;
-use workspace::{Converted, Converter, GameSet};
-
-use crate::h1_import::package::Halo1;
-use crate::h3_store_import::package::Halo3;
-use crate::mappack_cmd::package::MapPack;
+use ark_install::prepare::{Opts, prepare, summary};
 
 static HELP: Help = Help {
     name: "h2 package prepare",
@@ -52,98 +48,6 @@ static HELP: Help = Help {
     examples: &["h2 package prepare", "h2 package prepare --disc disc/halo2.iso --no-halo3", "h2 package prepare --force"],
     see: &["docs/apps/studio/studio-redesign.md"],
 };
-
-/// Which converters run, and whether the stamps are forgotten.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Opts {
-    pub force: bool,
-    pub halo1: bool,
-    pub halo3: bool,
-    pub map_pack: bool,
-    /// The Halo 3 disc, when the caller scanned the disc folder and found
-    /// it; else the converter looks beside the game disc.
-    pub halo3_iso: Option<PathBuf>,
-}
-
-/// Run the set's `convert` items for the game disc `disc` into `data`.
-pub fn prepare(disc: &Path, data: &Path, o: &Opts, say: &mut dyn FnMut(String)) -> Converted {
-    walk(disc, data, o, false, say)
-}
-
-/// What [`prepare`] would convert, without converting (`h2 import`'s
-/// staleness check).
-pub fn look(disc: &Path, data: &Path, o: &Opts, say: &mut dyn FnMut(String)) -> Converted {
-    walk(disc, data, o, true, say)
-}
-
-fn walk(disc: &Path, data: &Path, o: &Opts, dry: bool, say: &mut dyn FnMut(String)) -> Converted {
-    let (baked, problems) = boot::packages::baked();
-    for p in problems {
-        say(p);
-    }
-    let set = GameSet::read_unprepared(baked, data, &|_| true);
-    let halo1 = Halo1 {
-        game_disc: disc.to_owned(),
-        data: data.to_owned(),
-        force: o.force,
-    };
-    let halo3 = Halo3 {
-        game_disc: disc.to_owned(),
-        data: data.to_owned(),
-        force: o.force,
-        iso: o.halo3_iso.clone(),
-    };
-    let map_pack = MapPack {
-        game_disc: disc.to_owned(),
-        data: data.to_owned(),
-    };
-    let mut converters: Vec<&dyn Converter> = Vec::new();
-    if o.map_pack {
-        converters.push(&map_pack);
-    }
-    if o.halo1 {
-        converters.push(&halo1);
-    }
-    if o.halo3 {
-        converters.push(&halo3);
-    }
-    if dry {
-        workspace::pending(data, &set.loaded(), &converters, say)
-    } else {
-        workspace::convert(data, &set.loaded(), &converters, o.force, say)
-    }
-}
-
-/// The lines a run ends with. `offs`: name the packages left off for want
-/// of a disc (the boot leaves those to `packages.list`).
-pub fn summary(out: &Converted, offs: bool) -> Vec<String> {
-    let mut lines = Vec::new();
-    if offs {
-        for o in &out.off {
-            lines.push(format!("{} is off: {}", o.package, o.why));
-        }
-    }
-    for f in &out.failed {
-        lines.push(match &f.unit {
-            Some(u) => format!("{} item {} {u}: {}", f.package, f.item, f.why),
-            None => format!("{} item {}: {}", f.package, f.item, f.why),
-        });
-    }
-    // `out.skipped` (an item whose converter is switched off for this run)
-    // is not said: the player chose the switch, and the maps it covers are
-    // not in the counts below.
-    if !out.ran.is_empty() || out.held > 0 || out.not_retried > 0 {
-        let mut line = format!("{} map(s) converted, {} already up to date", out.ran.len(), out.held);
-        if out.not_retried > 0 {
-            line += &format!(
-                ", {} failed before and not tried again (--force tries)",
-                out.not_retried
-            );
-        }
-        lines.push(line);
-    }
-    lines
-}
 
 /// Before the game boots: import every source the disc folder holds that is
 /// stale, with no question ([`crate::import_cmd::at_start`]), and log one
@@ -234,7 +138,6 @@ pub fn run(args: Vec<String>) -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use workspace::{ConvertFailed, InputOff, Ran};
 
     #[test]
     fn help_documents_every_flag() {
@@ -254,34 +157,5 @@ mod tests {
         assert!(!b.no_halo3);
         assert!(parse(&words(&["--data"])).unwrap_err().to_string().contains("--data"));
         assert!(parse(&words(&["--what"])).unwrap_err().to_string().contains("--what"));
-    }
-
-    #[test]
-    fn the_summary_names_what_is_off_only_when_asked() {
-        let out = Converted {
-            ran: vec![Ran {
-                package: "halo1".into(),
-                item: 0,
-                unit: "a10".into(),
-            }],
-            held: 2,
-            off: vec![InputOff {
-                package: "map-pack".into(),
-                item: 0,
-                why: "no Map Pack disc".into(),
-            }],
-            failed: vec![ConvertFailed {
-                package: "halo1".into(),
-                item: 0,
-                unit: Some("b30".into()),
-                why: "invented".into(),
-            }],
-            ..Converted::default()
-        };
-        let with = summary(&out, true);
-        assert_eq!(with[0], "map-pack is off: no Map Pack disc");
-        assert_eq!(with[1], "halo1 item 0 b30: invented");
-        assert_eq!(with[2], "1 map(s) converted, 2 already up to date");
-        assert_eq!(summary(&out, false).len(), 2);
     }
 }

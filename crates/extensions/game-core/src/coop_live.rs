@@ -1987,7 +1987,7 @@ pub fn install(
 /// The pinger and the guest watcher: a thread each natively. The browser
 /// has one thread, where a spawn is refused and a sleep panics, so there
 /// they are `background::every` jobs the page runs between steps
-/// (docs/runtime/web-runtime/web-runtime.md, "The network").
+/// (docs/apps/web-runtime/web-runtime.md, "The network").
 #[cfg(not(all(target_arch = "wasm32", target_os = "unknown")))]
 fn start_watchers(weak: std::sync::Weak<Lobby>, live: Arc<dyn Live>) -> std::io::Result<()> {
     let stop = Arc::new(AtomicBool::new(false));

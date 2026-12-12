@@ -8,7 +8,7 @@
 //! frame included) must match.
 use super::slide_sweep::{StubFn, guest_run, port_run, ret_to, word};
 use super::*;
-use sim_collision::clusters::abi::variant_template as vt;
+use sim_collision_bridge::clusters::variant_template as vt;
 use std::cell::RefCell;
 
 const ENTRY: Entry = Entry {

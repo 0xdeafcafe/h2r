@@ -368,7 +368,7 @@ fn a_gestalt_is_covered_exactly_and_survives_a_build() {
     unknown[e..e + 4].copy_from_slice(&1u32.to_le_bytes());
     assert!(matches!(
         SoundGestalt::decode(&unknown, base),
-        Err(Error::Unsupported(_))
+        Err(tag_writers::sounds::Error::Unsupported(_))
     ));
 
     let mut set = TagSet::new(CacheType::Multiplayer, "g", "invented\\g");
@@ -538,10 +538,10 @@ fn a_map_without_a_gestalt_gets_one() {
 struct Shift(Vec<(u32, u32)>);
 
 impl crate::sounds::MergeMap for Shift {
-    fn name(&mut self, id: u32) -> crate::sounds::Result<u32> {
+    fn name(&mut self, id: u32) -> tag_writers::sounds::Result<u32> {
         Ok(id + 0x1000)
     }
-    fn raw(&mut self, p: ChunkPointer, size: u32) -> crate::sounds::Result<ChunkPointer> {
+    fn raw(&mut self, p: ChunkPointer, size: u32) -> tag_writers::sounds::Result<ChunkPointer> {
         let ChunkPointer::Stored(v) = p else {
             panic!("source pointers are stored")
         };

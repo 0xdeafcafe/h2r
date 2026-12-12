@@ -1,4 +1,4 @@
-// The lifted game from the page's side (docs/runtime/web-runtime/web-runtime.md, "In the
+// The lifted game from the page's side (docs/apps/web-runtime/web-runtime.md, "In the
 // page"): which file the game worker boots, the messages between the page
 // (LiftedGame.tsx) and the worker (gameWorker.ts), and how a step's report
 // reads. Pure, so test/liftedRun.test.ts covers it without a browser.
@@ -106,7 +106,7 @@ export function liftStage(n: number): BuildStage | null {
   return BUILD_STAGES[n - 1] ?? null;
 }
 
-/** `frame::StepOutcome::code` (crates/runtime/web-runtime/src/frame.rs). */
+/** `frame::StepOutcome::code` (crates/apps/web-runtime/src/frame.rs). */
 export const OUTCOMES = ["presented", "frame deadline", "slice budget", "exited", "stopped", "deadlock", "host stop", "failed", "launch"] as const;
 
 /** Whether an ended step is the game asking for the dashboard: outcome `launch` (code 8) with
@@ -121,7 +121,7 @@ export function outcomeName(code: number): string {
 
 /** A trap's reason for the visitor: the panic the runtime logged just
  * before it (`runtime: panic: panicked at <file>:<line>:<col>:\n<message>`,
- * crates/runtime/web-runtime/src/host.rs `log_panics`), its message first
+ * crates/apps/web-runtime/src/host.rs `log_panics`), its message first
  * and then where, since the trap itself says only "unreachable". `trap`
  * when no panic was logged. */
 export function trapReason(trap: string, panic: string | null): string {

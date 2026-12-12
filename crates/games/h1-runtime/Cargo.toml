@@ -1,6 +1,6 @@
 [package]
 name = "h1-runtime"
-description = "Halo 1 in the game: the converted maps' command atoms, conversations, flags, glow, lightning, particle physics, recordings, squads, sound promotion, HUD text, script builtins, cinematic screen effect, projectile velocity curves and scope zoom, above game-core and game-render and below game (docs/games/h1/README.md)"
+description = "Halo 1 in the game: the converted maps' command atoms, conversations, flags, glow, lightning, particle physics, recordings, squads, sound promotion, HUD text, script builtins, cinematic screen effect, projectile velocity curves and scope zoom, registered by the native and browser hosts (docs/games/h1/README.md)"
 edition.workspace = true
 version.workspace = true
 license.workspace = true
@@ -10,6 +10,7 @@ status = "in progress"
 doc = ["games/h1/README.md"]
 
 [dependencies]
+anyhow.workspace = true
 h1-tags.workspace = true
 # The core every module here reads (docs/dev/crate-structure.md); its modules answer to `crate::x` here through a private glob.
 # `rules`: every mode runs on the rules engine, and game-core does not
@@ -43,7 +44,7 @@ native-render = { path = "../../engine/native-render", optional = true }
 [features]
 # Each feature turns on the same feature of the core, and this crate's own deps.
 # `gpu` by default so `-p h1-runtime` alone builds and tests what the game
-# runs; `game` and `boot` take this crate with default-features = false and
+# runs. `web-runtime` and `boot` take this crate with default-features = false and
 # pass their own.
 default = ["gpu"]
 desktop-runtime = ["game-core/desktop-runtime", "game-render/desktop-runtime", "render-bridge/native-render"]

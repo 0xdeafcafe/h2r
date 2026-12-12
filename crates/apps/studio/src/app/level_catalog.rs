@@ -20,24 +20,17 @@
 use std::hash::Hash;
 use std::path::PathBuf;
 
-use cmd_import::{Game, Install, Kind, Status};
+use cmd_import::{Game, Kind};
 use editor_core::map_groups::MapGroup;
-use level_sources::{Found, Mode, Registry};
+use level_sources::{Found, Mode};
 use serde_json::{Value, json};
 
 use super::App;
-use super::content_sources::{opens, source_id};
+use super::content_sources::opens;
 use super::store_levels::store_game;
 use super::map_cards::{Card, MapEntry};
 
-/// The registry with every game's finder: the composition root's one
-/// `register` call per game (docs/dev/multi-game.md).
-pub fn registry() -> Registry {
-    let mut r = level_sources::host_registry();
-    h1_store::finder::register(&mut r);
-    h3_map::finder::register(&mut r);
-    r
-}
+pub use ark_install::discovery::registry;
 
 /// The tab of the packages and our own maps.
 pub const CONTENT: &str = "content";
@@ -367,7 +360,7 @@ impl App {
         for f in found {
             let Some(kind) = Kind::from_slug(f.slug) else { continue };
             let Some(tab) = tabs.iter_mut().find(|t| t.key == f.game) else { continue };
-            let id = source_id(&cmd_import::Source { kind, path: f.path.clone(), maps: Vec::new(), bytes: 0, mtime: 0 });
+            let id = kind.source_id(&f.path);
             let state = self.content_state_of(kind, &id);
             let tag = path_tag(&f.path);
             match kind {
@@ -379,6 +372,7 @@ impl App {
             let verb = match state {
                 "new" => Some("Import"),
                 "stale" => Some("Update"),
+                "probe_failed" => Some("Retry"),
                 _ => None,
             };
             let mut head = Vec::new();
@@ -560,21 +554,6 @@ impl App {
         games.iter().find(|g| g.key == key).map_or(key, |g| g.label).to_owned()
     }
 
-    /// A kind's state for a source id, as [`App::content_state`] words it.
-    fn content_state_of(&self, kind: Kind, id: &str) -> &'static str {
-        if kind.status() == Status::Unsupported {
-            return "unsupported";
-        }
-        if self.content_progress().is_some_and(|p| p.source == id) {
-            return "installing";
-        }
-        match self.content().map(|f| f.install_state(kind)) {
-            Some(Install::Stale) => "stale",
-            Some(Install::UpToDate) => "installed",
-            _ => "new",
-        }
-    }
-
     /// Every source and level the picker can offer, as the agent API
     /// lists them: game, source, edition, mode, and whether it is
     /// installed (up to date), available (detected, to import) or
@@ -586,7 +565,7 @@ impl App {
         let mut levels = Vec::new();
         for f in found {
             let kind = Kind::from_slug(f.slug);
-            let id = kind.map(|k| source_id(&cmd_import::Source { kind: k, path: f.path.clone(), maps: Vec::new(), bytes: 0, mtime: 0 }));
+            let id = kind.map(|k| k.source_id(&f.path));
             let state = kind.map_or("unsupported", |k| self.content_state_of(k, id.as_deref().unwrap_or_default()));
             let opens_now = kind.is_some_and(|k| opens(k).is_ok());
             let game = self.game_label(&games, f.game);

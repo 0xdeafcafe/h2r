@@ -686,7 +686,7 @@ mod lightmap {
     }
 
     /// The machine as the port's memory.
-    impl sim_collision::glue::Memory for Machine<'_> {
+    impl sim_collision_bridge::glue::Memory for Machine<'_> {
         fn read_bytes(&self, addr: u32, dst: &mut [u8], _: u32) -> Result<(), GuestFault> {
             read(self, addr, dst).map_err(|f| fault(f.addr, false))
         }

@@ -1,0 +1,27 @@
+#!/bin/sh
+# Bootstrap outside Cargo so a busy target cannot block the status command.
+set -eu
+root=$(CDPATH= cd -- "$(dirname "$0")/.." && pwd -P)
+src="$root/scripts/agent-build.rs"
+# A status query must not create target/ before the worktree's first
+# Cargo command links and seeds it.
+uid=$(id -u)
+dir="${TMPDIR:-$HOME}/.h2-agent-build-$uid"
+# TMPDIR can be shared. Never run a cached executable from a symlink,
+# another user's directory or one with group or public access.
+if ! mkdir -m 700 "$dir" 2>/dev/null &&
+   [ -z "$(find "$dir" -prune -type d -user "$uid" -perm 0700 -print)" ]; then
+    echo "agent-build: need a private directory at $dir" >&2
+    exit 1
+fi
+key=$(cksum < "$src" | tr ' ' -)
+bin="$dir/$key"
+if [ ! -x "$bin" ]; then
+    tmp=$(mktemp -d "$dir/build.XXXXXXXX")
+    trap 'rm -f "$tmp/launcher"; rmdir "$tmp"' EXIT
+    rustc --edition=2024 -C strip=symbols "$src" -o "$tmp/launcher"
+    mv -f "$tmp/launcher" "$bin"
+    rmdir "$tmp"
+    trap - EXIT
+fi
+exec "$bin" "$@"

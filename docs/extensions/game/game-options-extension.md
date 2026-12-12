@@ -20,7 +20,7 @@ variant):
 |---|---|---|
 | `+0x10c` | 2 | magic `hx` |
 | `+0x10e` | 1 | version (1) |
-| `+0x10f` | 1 | flags: bit 0 reserved, bit 1 unlimited grenades, bit 2 reserved (reads as off; the superbounce mode comes from a rules script, [superbounce.md](../../live/superbounce/superbounce.md#the-superbounce-game-type)) |
+| `+0x10f` | 1 | flags: bit 0 reserved, bit 1 unlimited grenades, bit 2 reserved (reads as off; the superbounce mode comes from a rules script, [superbounce.md](../../live/superbounce/superbounce.md#the-superbounce-game-type)), bit 3 day-night cycle |
 | `+0x110` | 2 | gravity, percent (0 means 100; 10..400) |
 | `+0x112` | 2 | damage dealt, percent (0 means 100; 10..400, as the next three) |
 | `+0x114` | 2 | shield strength, percent |
@@ -39,7 +39,9 @@ multiplayer maps carry), never a datum, which differs per map. A block with
 a bad magic, version or CRC, or a value out of its range, is ignored as a
 whole (`variants::ext::Block::Ignored`): the game plays retail rules and
 Studio lists it as an issue. The CRC is zlib's CRC-32 over the 0x20 bytes
-before it, little-endian. The default options with no script mode encode as all zero, so a
+before it, little-endian.
+
+The default options with no script mode encode as all zero, so a
 variant whose extras are all put back is a retail record again. A block
 with a script mode is never default. `variants::ext::Ext` carries the
 script reference (`Script`: mode, prefix, options), so every edit that
@@ -154,7 +156,7 @@ guests"):
   the two other-weapon rows (a picker of "Not Used" and the table's
   weapons). Unlimited Grenades is a toggle. The page reads and writes the record
   being edited (`boot::variant_page` under "The variant editor's page list").
-- **Studio** (`crates/apps/studio/src/ui/variants.rs`): a "More options
+- **Studio** (`crates/formats/variants/src/panel.rs`): a "More options
   (h2recomp)" section under the pages edits the block through
   `VariantEditor::set_row` (undoable; a drag on one row is one step):
   each extra is the settings-table row a script's `settings` block names
@@ -165,6 +167,10 @@ guests"):
   `Action::SetVariantWeapon`; the table has no row for them); a block the
   game would ignore shows a warning and an `Issue::Ext`. `issues()` also
   has our own rule (respawn 0 with cycling).
+- **Day-night cycle** uses flag bit 3. `Decision::day_night` applies it
+  on the host, offline and on a guest with the host's block. It asks for
+  the [map clock](../../engine/native-render/lighting/day-night.md#map-and-match-defaults)
+  to run. A clear bit leaves the map's environment in charge.
 - **Unlimited grenades**: flag bit 1. After each tick a
   lone machine or a Live host (`Decision::unlimited_grenades`; never a
   guest, never System Link) tops up every player's unit, remote ones too,
@@ -277,14 +283,20 @@ Skulls), `skip_pane` keeps the last pane for it. The row's `before` hooks
 on `0x2b7581` and `0x2b75e8` draw "More Options" and open our page with
 `skulls_mp::open_request` on the editor's own window and slot. The page
 (`variant-more-options`, laid out as the skulls page) reads the block at
-`0x54e5ac` when it opens and at each row text. A opens the shared picker
+`0x54e5ac` when it opens and at each row text.
+
+A opens the shared picker
 with the current choice focused. Confirming a choice stages the edit.
 Left and right remain shortcuts, and A on Unlimited Grenades toggles it
 directly. `Rows::live_text` writes pending changes before the row redraws,
-so the editor saves them with the record. Gravity (row 0) offers 10, 25,
+so the editor saves them with the record.
+
+Gravity (row 0) offers 10, 25,
 50, 75, Normal, 125, 150, 200, 300 and 400%. A value Studio sets between
 steps shows as the nearest. Selecting Normal writes all zeros when the
-other options are at their defaults. Rows 1 to 6 are Unlimited Grenades,
+other options are at their defaults.
+
+Rows 1 to 6 are Unlimited Grenades,
 Team Count and the damage, shield, health and speed scales
 (`variant_page::GRENADES_ROW`, `TEAMS_ROW`, `Scale`). The "variant page"
 string family supplies the labels and descriptions.

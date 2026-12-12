@@ -1,16 +1,9 @@
-//! What every host does with the game's set as it boots, before its VFS
+//! The rewrite shared by native boot and the browser, before their VFS
 //! mounts (docs/apps/studio/studio-redesign.md, "How the game consumes
-//! packages"): the set's list entries and map variants handed to the game,
-//! and the one rewrite the game's maps and fonts go through, with the set's
-//! kits ([`crate::kits`]) on the host's inputs and the observers the game
-//! reads what it was served with.
-//!
-//! The native boot (`boot::packages::at_boot`) and the browser
-//! (`web_runtime::content`, docs/runtime/web-runtime/web-runtime.md, "Content") both
-//! call these. Only the host part differs: where the set is read from (the
-//! baked packages and `<data>/packages/`, or the baked packages alone,
-//! [`GameSet::baked_only`]), the kits' inputs, and whether the rewrite keeps
-//! its built maps under `<data>/packages/cache/`.
+//! packages"). Each host hands [`crate::script_registry`] and
+//! [`crate::map_variants`] to the game, then calls [`rewrite`] with its
+//! kit inputs. Only native boot has a data root for installed packages,
+//! the map cache and store levels.
 use std::collections::BTreeSet;
 use std::path::Path;
 use std::sync::Arc;
@@ -26,27 +19,6 @@ pub fn strict(set: &GameSet) -> BTreeSet<String> {
         .filter(|e| e.origin == Origin::Baked)
         .map(|e| e.loaded.package.name().to_owned())
         .collect()
-}
-
-/// The `map-variant` items of `loaded` as the map variant store holds
-/// them. One that does not read is left out; `h2 package check` names it.
-pub fn packaged_variants(loaded: &[Loaded]) -> Vec<forge::files::variants::Packaged> {
-    crate::map_variants(loaded)
-        .iter()
-        .filter_map(|v| forge::files::variants::Packaged::read(&v.package, &v.stem, &v.bytes))
-        .collect()
-}
-
-/// Hand the game the set's list entries and map variants, before either
-/// list is first read. The built-in list entries are the `variant` items
-/// of the packages that are on, so a package off takes its entries out of
-/// the game's list (`game::community_variants::install`). The `map-variant`
-/// items join the map variant store: the lobby, Change Map, Forge and a
-/// game variant's suggestions list and load them with the ones saved on
-/// the machine (`forge::files::variants`).
-pub fn install_entries(loaded: &[Loaded]) {
-    ::game::community_variants::install_registry(crate::script_registry(loaded));
-    forge::files::variants::install_packaged(packaged_variants(loaded));
 }
 
 /// Studio owns this directory for one preview. The marker names the final

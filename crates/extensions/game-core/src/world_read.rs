@@ -13,7 +13,7 @@ pub use native_render::load::decode_image;
 /// The hook's guest memory, read-only.
 pub struct ReadMemory<'a>(pub &'a dyn GuestMemory);
 
-impl native_render::camera::GuestRead for ReadMemory<'_> {
+impl scene_extract::GuestRead for ReadMemory<'_> {
     fn read_u32(&self, addr: u32) -> Option<u32> { self.0.u32(addr).ok() }
 }
 

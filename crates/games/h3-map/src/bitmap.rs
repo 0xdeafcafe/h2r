@@ -701,7 +701,7 @@ fn native_order(format: Format, data: &mut [u8]) {
     }
 }
 
-fn span_slice(page: &[u8], at: usize) -> Result<&[u8]> {
+pub(crate) fn span_slice(page: &[u8], at: usize) -> Result<&[u8]> {
     page.get(at..).ok_or(Error::Bounds { what: "bitmap pixels", offset: at as u64, size: 0, limit: page.len() as u64 })
 }
 
@@ -836,30 +836,24 @@ pub fn read_levels<R: Read + Seek>(
 
 /// Whether `a` and `b` are the same picture: what a bitmap of the same name
 /// in another map must match before its pixels stand in for ours.
-fn same_picture(a: &Image, b: &Image) -> bool {
+pub(crate) fn same_picture(a: &Image, b: &Image) -> bool {
     (a.width, a.height, a.depth, a.kind, a.format, a.mip_count, a.more_flags, a.high_size > 0, a.interleaved)
         == (b.width, b.height, b.depth, b.kind, b.format, b.mip_count, b.more_flags, b.high_size > 0, b.interleaved)
 }
 
-/// Image `index` of the bitmap `bm` (a tag of `set.main`) whose own zone row
-/// is blank: a level's zone leaves out a bitmap it does not load, though the
-/// tag stays and the same tag has pixels in other maps of the set
-/// (`mainmenu.map` holds `mortar_blast_large`, which Riverworld's zone
-/// blanks; the other maps of the disc, added to the set by
-/// `disc::open_set_with_donors`, hold `masterchief_new_bump`, the Shade's
-/// maps, `decal_damage_cracker_2`; docs/games/h3/bitmaps.md, "Empty resource
-/// rows"). Looks the tag up by name in each shared map that has a tag index,
-/// in set order, takes its pixels when its image is the same picture and its
-/// own row is filled, and reads them through that map's own `zone`, `play`
-/// and pages. A map that cannot give them (its pages are in a map the set
-/// does not hold: `campaign.map` in a multiplayer set) is passed over, and
-/// its error is the answer only when no other map has them. `why` is the
-/// error when no shared map has the tag with pixels.
+/// A blank row carries the tag definition but no pixels. A full export
+/// indexes populated rows by tag path and image layout. A standalone map
+/// reader has access only to its own explicitly supplied shared resources.
 fn read_levels_shared<R: Read + Seek>(set: &mut MapSet<R>, bm: &Bitmap, tag: TagId, index: usize, why: String) -> Result<Vec<Level>> {
     let none = || Error::NoData(why.clone());
     let name = set.main.tag_name(tag).ok_or_else(none)?.to_owned();
-    let group = crate::FourCc::new("bitm").ok_or_else(none)?;
     let img = &bm.images[index];
+    if let Some(source) = &set.resources {
+        return source.levels(&name, index, img)?.ok_or_else(|| {
+            Error::NoData(format!("{why}: no matching source bitmap {NOWHERE_BY_DESIGN}"))
+        });
+    }
+    let group = crate::FourCc::new("bitm").ok_or_else(none)?;
     let mut refused = None;
     for k in 0..set.shared.len() {
         let map = &mut set.shared[k].1;

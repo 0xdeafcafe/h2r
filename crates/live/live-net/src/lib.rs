@@ -1,5 +1,5 @@
 //! The network transport Live's clients run over, as a host service
-//! (docs/runtime/web-runtime/wasm32-port.md, "Host services").
+//! (docs/apps/web-runtime/wasm32-port.md, "Host services").
 //!
 //! Every Live feature (sign-in, sessions, matchmaking, maps, films, cloud
 //! saves, telemetry, co-op) is compiled for every target; only what carries

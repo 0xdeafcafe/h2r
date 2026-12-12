@@ -7,7 +7,7 @@ use std::path::Path;
 use std::sync::{Arc, Mutex};
 
 use ::game::bot_mark;
-use ::game::campaign_cards::{self, Card, MAINMENU, TEMPLATE, Table, tag_name};
+use campaign_cards::{Card, MAINMENU, TEMPLATE, Table, tag_name};
 use ::game::icons::{IconOptions, Icons as GameIcons};
 use content::package::{Item, Kind, Maps};
 use map::build::{Block, RawRef, TagPayload, TagSet};
@@ -372,6 +372,13 @@ fn card(map: &str, w: u32, h: u32) -> Card {
     }
 }
 
+fn check_large(mainmenu: &[u8], cards: &[Card], table: &BTreeMap<String, u32>) -> anyhow::Result<usize> {
+    assert!(!mainmenu.is_empty());
+    assert_eq!(cards.len(), table.len());
+    assert!(cards.iter().all(|card| table.contains_key(&card.map)));
+    Ok(cards.len())
+}
+
 #[test]
 fn the_campaign_cards_kit_serves_mainmenu_as_the_card_rewrite_did() {
     let original = mainmenu();
@@ -379,7 +386,7 @@ fn the_campaign_cards_kit_serves_mainmenu_as_the_card_rewrite_did() {
 
     let table = Table::default();
     let mut r = PackageRewrite::new(vec![package("halo1")]).with_kits(KitInputs {
-        cards: Cards::new(cards.clone(), Arc::clone(&table)),
+        cards: Cards::new(cards.clone(), Arc::clone(&table), check_large),
         icons: None,
         ..Default::default()
     });
@@ -402,10 +409,10 @@ fn the_campaign_cards_kit_serves_mainmenu_as_the_card_rewrite_did() {
 #[test]
 fn the_cards_need_the_kit_in_the_set_and_cards_to_add() {
     let cards = vec![card("a10", 3, 2)];
-    assert!(Cards::new(Vec::new(), Table::default()).is_none());
+    assert!(Cards::new(Vec::new(), Table::default(), check_large).is_none());
     // No package with the kit: the cards are not added.
     let off = PackageRewrite::new(vec![]).with_kits(KitInputs {
-        cards: Cards::new(cards, Table::default()),
+        cards: Cards::new(cards, Table::default(), check_large),
         icons: None,
         ..Default::default()
     });
@@ -455,7 +462,7 @@ fn a_mainmenu_holding_the_cards_is_left_as_it_is() {
     let carded = campaign_cards::add_cards(&mainmenu(), &cards).unwrap();
     let table = Table::default();
     let mut r = PackageRewrite::new(vec![package("halo1")]).with_kits(KitInputs {
-        cards: Cards::new(cards.clone(), Arc::clone(&table)),
+        cards: Cards::new(cards.clone(), Arc::clone(&table), check_large),
         icons: None,
         ..Default::default()
     });
@@ -503,16 +510,24 @@ fn the_rewrite_caches_mainmenu_with_the_cards_under_the_kit_s_key() {
     let cards = vec![card("a10", 3, 2), card("b30", 5, 5)];
     let expected = campaign_cards::add_cards(&original, &cards).unwrap();
     let key = kits::cards_key(&content_hash::Sha256::of(&original), &cards);
+    // A cache hit must still publish the datums to the menu overlay.
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    static OBSERVED: AtomicUsize = AtomicUsize::new(0);
     let serve = || {
+        let before = OBSERVED.load(Ordering::Relaxed);
         let table = Table::default();
         let mut r = PackageRewrite::new(vec![package("halo1")])
             .with_kits(KitInputs {
-                cards: Cards::new(cards.clone(), Arc::clone(&table)),
+                cards: Cards::new(cards.clone(), Arc::clone(&table), |map, cards, table| {
+                    OBSERVED.fetch_add(1, Ordering::Relaxed);
+                    check_large(map, cards, table)
+                }),
                 icons: None,
                 ..Default::default()
             })
             .with_cache(&data.0);
         let bytes = r.rewrite(MAINMENU, &original).unwrap();
+        assert_eq!(OBSERVED.load(Ordering::Relaxed), before + 1);
         let table = table.lock().unwrap().clone();
         (bytes, table)
     };

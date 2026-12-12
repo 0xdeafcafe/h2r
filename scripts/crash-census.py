@@ -45,7 +45,7 @@ RETAIL = (0x0029ED00, 0x002AE000)
 DEFAULT_IMAGE = "/Volumes/Builds/h2recomp/image/fast/libh2game.dylib"
 
 CRATES = [
-    "engine", "sim-ai", "sim-anim", "sim-bridge", "sim-collision", "sim-core", "sim-effects",
+    "engine", "sim-ai", "sim-anim", "sim-bridge", "sim-collision", "sim-collision-bridge", "sim-core", "sim-effects",
     "sim-game", "sim-havok", "sim-net", "sim-objects", "sim-players", "sim-script", "sim-sound",
     "sim-state", "sim-tags", "sim-world", "render-bridge", "native-render",
 ]
@@ -422,7 +422,7 @@ def ledger_counts():
 # Owner track by path.
 OWNERS = [
     ("sim-ai/", "AI"), ("sim-havok/", "Physics"), ("engine/src/havok", "Physics"),
-    ("sim-collision/", "Physics"), ("engine/src/sim_physics", "Physics"),
+    ("sim-collision/", "Physics"), ("sim-collision-bridge/", "Physics"), ("engine/src/sim_physics", "Physics"),
     ("sim-objects/", "Objects"), ("engine/src/sim_objects", "Objects"), ("sim-bridge/src/sim_object", "Objects"),
     ("sim-bridge/src/sim_vehicle", "Objects"), ("sim-bridge/src/sim_weapon", "Objects"),
     ("sim-players/", "Players"), ("engine/src/players", "Players"), ("engine/src/sim_seats", "Players"),

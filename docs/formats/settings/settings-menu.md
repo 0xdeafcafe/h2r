@@ -162,7 +162,7 @@ A host-side file, not the guest profile.
   and `Store::revision` counts the saves. Text that is not TOML is reported
   and replaced by the first save. The browser keeps the text in the page
   and hands it back at the next visit
-  ([web-runtime.md](../../runtime/web-runtime/web-runtime.md#kept-between-visits)).
+  ([web-runtime.md](../../apps/web-runtime/web-runtime.md#kept-between-visits)).
 
 ## Settings and switches
 

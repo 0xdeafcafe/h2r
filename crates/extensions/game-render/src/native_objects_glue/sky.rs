@@ -3,7 +3,7 @@ use super::*;
 use frame_scene::{ItemKey, LayerItem, LayerOwner, LayerPass, SceneBuilder};
 use gfx::state::{CullMode, RenderStateType};
 use native_render::object_program_gpu::{MaterialConstant18, ObjectLayerEntry};
-use native_render::sky_rows;
+use scene_extract::layout::sky_rows;
 
 const LAYER: u8 = 15;
 
@@ -762,6 +762,7 @@ fn draw_h3(models: &Models, mem: &dyn GuestMemory, mode: TagId, sections: &[Sect
                 probe,
                 change_colours: h3_render::reference::WHITE_CHANGE_COLOURS,
                 functions: Default::default(),
+                scene_rows: None,
             });
         }
     }

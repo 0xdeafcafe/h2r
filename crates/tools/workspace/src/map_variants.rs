@@ -16,19 +16,7 @@ use crate::builders::Job;
 /// The extension of a map variant file.
 pub const VARIANT_EXT: &str = "h2mapvariant";
 
-/// A `map-variant` item of a set: the package it is in, its source's
-/// path and stem, and the file's bytes.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct MapVariant {
-    pub package: String,
-    /// The item's number in its package's manifest.
-    pub item: usize,
-    /// The source's path in the package.
-    pub source: String,
-    /// The source's file name without its extension.
-    pub stem: String,
-    pub bytes: Vec<u8>,
-}
+pub use forge_doc::MapVariant;
 
 /// The stem of a `map-variant` source: its file name without
 /// `.h2mapvariant`, a plain name (letters, digits, `_` and `-`).

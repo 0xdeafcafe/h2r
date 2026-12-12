@@ -1,5 +1,5 @@
 //! Extra convex hulls the whole collision query consults after the
-//! structure's BSP (entry J, `queries::abi::query`; the live instances of
+//! structure's BSP (entry J, `sim_collision_bridge::queries::query`; the live instances of
 //! docs/extensions/agent/agent-api-edit.md, "Live instances").
 //!
 //! A hull is its outward planes (`[nx, ny, nz, d]`, `n . p = d`, the form a

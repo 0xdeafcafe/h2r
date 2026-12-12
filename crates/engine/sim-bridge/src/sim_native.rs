@@ -429,32 +429,32 @@ const COLLISION_ENTRIES: [(&points::Point, Entry, CollisionBody); 9] = [
     (
         &points::COLLISION_POINT_TO_LEAF,
         Entry::PointToLeaf,
-        sim_collision::bsp::abi::point_to_leaf,
+        sim_collision_bridge::bsp::point_to_leaf,
     ),
     (
         &points::COLLISION_LOCATION,
         Entry::Location,
-        sim_collision::bsp::abi::location,
+        sim_collision_bridge::bsp::location,
     ),
     (
         &points::COLLISION_VECTOR_TEST,
         Entry::VectorTest,
-        sim_collision::bsp::abi::parity::dispatch_vector,
+        sim_collision_bridge::bsp::parity::dispatch_vector,
     ),
     (
         &points::COLLISION_BSP_SEGMENT,
         Entry::VectorContext,
-        sim_collision::bsp::abi::parity::dispatch_context,
+        sim_collision_bridge::bsp::parity::dispatch_context,
     ),
     (
         &points::COLLISION_INSTANCE_TRACE,
         Entry::InstanceTrace,
-        sim_collision::queries::abi::trace,
+        sim_collision_bridge::queries::trace,
     ),
     (
         &points::COLLISION_MOPP_BOX,
         Entry::MoppBox,
-        sim_collision::mopp::abi::mopp_box,
+        sim_collision_bridge::mopp::mopp_box,
     ),
     (
         &points::COLLISION_CLUSTER_FLOOD,
@@ -464,12 +464,12 @@ const COLLISION_ENTRIES: [(&points::Point, Entry, CollisionBody); 9] = [
     (
         &points::SIM_COLLISION_QUERY,
         Entry::Query,
-        sim_collision::queries::abi::query::query,
+        sim_collision_bridge::queries::query::query,
     ),
     (
         &points::COLLISION_GEOMETRY_TEST,
         Entry::ObjectSphere,
-        sim_collision::queries::abi::object_sphere_pretest,
+        sim_collision_bridge::queries::object_sphere_pretest,
     ),
 ];
 
@@ -479,7 +479,7 @@ fn cluster_flood(
     g: &mut Guest,
     world: &sim_collision::CollisionWorld,
 ) -> Result<Option<TransferAbi>, GuestFault> {
-    sim_collision::clusters::abi::spatial::dispatch(Entry::ClusterFlood, c, g, world)
+    sim_collision_bridge::clusters::spatial::dispatch(Entry::ClusterFlood, c, g, world)
 }
 
 /// Entries an image's plan may lack.
@@ -625,26 +625,26 @@ fn install_collision(b: &mut Builder) {
 
 /// `BSP_SWITCH` `0x11c1b0`: the structure switch and its listener loop,
 /// with each callout finished through a runner continuation
-/// ([`sim_collision::clusters::abi::bsp_switch::run`]).
+/// ([`sim_collision_bridge::clusters::bsp_switch::run`]).
 fn bsp_switch(cpu: &mut CpuAbi, ctx: &mut ExecCtx, pc: u32) -> Result<TransferAbi, GuestFault> {
     let transfer = {
         let mut mem = ctx.memory();
-        sim_collision::clusters::abi::bsp_switch::run(cpu, &mut *mem, pc)?
+        sim_collision_bridge::clusters::bsp_switch::run(cpu, &mut *mem, pc)?
     };
     crate::port_callout::finish(
         cpu,
         ctx,
         transfer,
-        sim_collision::clusters::abi::bsp_switch::SITES,
+        sim_collision_bridge::clusters::bsp_switch::SITES,
         "BSP_SWITCH",
         bsp_switch,
     )
 }
 
-/// The small family bodies of `sim_collision::clusters::abi::thunks`: each a
+/// The small family bodies of `sim_collision_bridge::clusters::thunks`: each a
 /// register-exact replay with its guest calls as runner continuations.
 fn install_thunks(b: &mut Builder) {
-    use sim_collision::clusters::abi::thunks as t;
+    use sim_collision_bridge::clusters::thunks as t;
     for (target, name) in [
         (0x0028_fc50, "object-state-zero-a"),
         (0x0029_5210, "object-state-one-a"),
@@ -661,7 +661,7 @@ fn install_thunks(b: &mut Builder) {
     ] {
         b.calls_guest_at(target, name);
     }
-    use sim_collision::clusters::abi::model_postprocess;
+    use sim_collision_bridge::clusters::model_postprocess;
     macro_rules! thunk {
         ($point:ident, $($module:ident)::+, $name:literal) => {{
             fn body(cpu: &mut CpuAbi, ctx: &mut ExecCtx, pc: u32) -> Result<TransferAbi, GuestFault> {
@@ -689,28 +689,29 @@ fn install_thunks(b: &mut Builder) {
 
 /// `SIM_MOPP_BOX` `0x2ff8b0`: the integer box interpreter and its array
 /// grow, finished through runner continuations
-/// ([`sim_collision::mopp::abi::walk_box::run`]).
+/// ([`sim_collision_bridge::mopp::walk_box::run`]).
 fn mopp_box_walk(cpu: &mut CpuAbi, ctx: &mut ExecCtx, pc: u32) -> Result<TransferAbi, GuestFault> {
     let transfer = {
         let mut mem = ctx.memory();
-        sim_collision::mopp::abi::walk_box::run(cpu, &mut *mem, &sim_collision::WORLD, pc)?
+        sim_collision_bridge::mopp::walk_box::run(cpu, &mut *mem, &sim_collision::WORLD, pc)?
     };
     crate::port_callout::finish(
         cpu,
         ctx,
         transfer,
-        sim_collision::mopp::abi::walk_box::SITES,
+        sim_collision_bridge::mopp::walk_box::SITES,
         "SIM_MOPP_BOX",
         mopp_box_walk,
     )
 }
 
 /// Entry I, `0x301800`: the walk and every terminal's callbacks in Rust
-/// ([`sim_collision::mopp::abi::CollectorCast::run`]), then `ret 0x14`
+/// ([`sim_collision_bridge::mopp::CollectorCast::run`]), then `ret 0x14`
 /// with the caller's callee-saved registers. It makes no guest call: a
-/// callback with no port is a named gap (`sim_collision::mopp::abi::ray::callbacks`).
+/// callback with no port is a named gap (`sim_collision_bridge::mopp::ray::callbacks`).
 fn mopp_ray(cpu: &mut CpuAbi, ctx: &mut ExecCtx, addr: u32) -> Result<TransferAbi, GuestFault> {
-    use sim_collision::{WORLD, mopp::abi::CollectorCast};
+    use sim_collision::WORLD;
+    use sim_collision_bridge::mopp::CollectorCast;
     if addr != points::COLLISION_MOPP_RAY.base {
         unimplemented!("collision: mopp_ray: entered at {addr:#x}");
     }

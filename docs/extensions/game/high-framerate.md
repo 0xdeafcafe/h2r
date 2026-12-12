@@ -106,7 +106,7 @@ Three things to take from this:
 - **Wall time is outside.** `app::pacing::Pacer` and `kernel::pacer::Pacer`
   only sleep the host so guest time doesn't run ahead of real time (the
   browser, which cannot sleep, asks the kernel's with `Pacer::ahead` and
-  steps at a later animation frame; [web-runtime.md](../../runtime/web-runtime/web-runtime.md#pacing)).
+  steps at a later animation frame; [web-runtime.md](../../apps/web-runtime/web-runtime.md#pacing)).
   They use the kernel counter in 100 ns units. In windowed play the shell checks
   it after each slice and each audio-only idle advance, including at
   Uncapped. A slow host can fall below 30 ticks per wall second.
@@ -525,10 +525,7 @@ slot already due and keeps the remaining deadlines. The owner waits on
 the scene mailbox until the next deadline, and a new scene wakes it
 early. This wait is on the CPU.
 
-The outside menu uses the same display clock when it publishes scenes
-without a simulation tick. Screen-space UI and video still update when
-the menu publishes them. Pauses, loading screens and changes between
-menu and game break the blend.
+The menu uses the display clock even without a simulation tick. UI and video update when the menu publishes them. Pauses, loading screens and transitions between menu and game break the blend.
 
 The `present N: last 100 at … fps` debug log measures the frame step's scene
 presents. The window title counts host-made frames separately and
@@ -551,6 +548,7 @@ The opaque object, first-person and model light passes take their model palette 
 | Object nodes (root and every node of the pose) | translation and scale lerp, rotation slerp | the object is new (no same-keyed instance in the older scene), `teleported`, another model or node count, a node moved more than `MAX_MOVE` (5 world units) in the tick, or a node is not a rotation times a scale |
 | Parts' palette rows, and an object's layer items' rows | as nodes, row by row; a layer item pairs with the older scene's item of the same layer, owner, key, pass, level and record model, equal keys in order (the first person's arms and body share keys) | the part has no same-keyed part, another row count, a row moved too far or is sheared or mirrored |
 | First-person viewmodel nodes and rows | arms and weapon (parts and items with `PartFlags::AUX_DEPTH`, record bit 11; an instance's nodes follow its parts) blend in the blended camera's space, so the weapon stays locked to the view; the look-down body (no bit 11, world-space rows) blends in world space; a VR `at_hand` view blends all in world space (`blend::space`, `blend::frame_of`) | as above, measured in the frame it blends in |
+| First-person native parts (`FrameScene::native_parts`: the arms and weapon parts a Halo 3 material family draws outside the scene's parts; only their palette rows are the scene's) | rows blend as the viewmodel's do, paired by owner, model, section and part, in the blended camera's space for a record that moves with the gun (`blend::blend_native_parts`); the family's stage takes the displayed rows again at each draw (`Stage::set_model_rows`, `h3_render::objects::Draw::scene_rows`) | as above; no part of the same key in the older scene |
 | A view's auxiliary rows (`View::aux_depth`: `B`'s view-projection, which the first person's parts draw through in place of the view's) | re-based onto the blended camera (`blend::rebase_aux`), so the weapon placed by the blended camera projects where `B` draws it; a draw that copied `B`'s rows at its plan takes them on each walk (`Stage::set_aux_depth`, `Cameras::aux_swaps`); widened by the projection factor sealed with the frame ([high-resolution.md](../../engine/native-render/post/high-resolution.md#window-shapes)) | the view's camera snaps |
 | Lights | position, colour and intensity lerp, direction nlerp, matched by datum and definition | no matching light |
 

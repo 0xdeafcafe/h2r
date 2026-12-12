@@ -771,14 +771,14 @@ pub fn install_model(
 }
 
 /// Lets a set decomposed from a map gain tags
-/// (`h1_assets::sounds::convert::make_index_room`); a no-op the second time.
+/// (`tag_writers::sounds::convert::make_index_room`); a no-op the second time.
 pub fn make_index_room(set: &mut TagSet) {
-    h1_assets::sounds::convert::make_index_room(set);
+    tag_writers::sounds::convert::make_index_room(set);
 }
 
 /// Adds the whole kit to a set decomposed from a map: the shared tags and
 /// the three looks, by [`Style::index`]. The set's index gains room for
-/// them first (`h1_assets::sounds::convert::make_index_room`).
+/// them first (`tag_writers::sounds::convert::make_index_room`).
 pub fn install_all(set: &mut TagSet, facts: &Facts) -> Result<[Tags; 3]> {
     install_all_with(set, facts, None)
 }
@@ -791,7 +791,7 @@ pub fn install_all_with(
     facts: &Facts,
     atlas: Option<&texture::Rgba>,
 ) -> Result<[Tags; 3]> {
-    h1_assets::sounds::convert::make_index_room(set);
+    tag_writers::sounds::convert::make_index_room(set);
     let shared = install_shared(set, facts)?;
     let mut looks = Vec::with_capacity(Style::ALL.len());
     for style in Style::ALL {

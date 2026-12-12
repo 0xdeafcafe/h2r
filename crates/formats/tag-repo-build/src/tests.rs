@@ -2422,9 +2422,18 @@ fn compile_prepares_the_map_packs_maps_and_refuses_one_name_for_two_maps() {
     assert!(p.plan.is_empty());
     assert!(TagRepo::create(&root).unwrap().has_manifest("warlock"));
 
+    // An unchanged pack stamp must not hide a stale layout. The pack
+    // source is gone, so only its exported data can supply this update.
+    std::fs::remove_file(&disc[1].path).unwrap();
+    let (p, done) = prepare_run(&root, &b, Some(&disc[..1])).unwrap();
+    assert_eq!(p.input, Input::Disc);
+    assert_eq!(done, ["alpha", "warlock"]);
+    assert_eq!(reassembled(&root, "warlock"), invented_map(3));
+    assert!(prepare_run(&root, &b, Some(&disc[..1])).unwrap().0.plan.is_empty());
+
     // Without the disc, a layout change takes both from the store.
     std::fs::remove_dir_all(dir.0.join("disc")).unwrap();
-    let (p, done) = prepare_run(&root, &b, None).unwrap();
+    let (p, done) = prepare_run(&root, &a, None).unwrap();
     assert_eq!(p.input, Input::Store);
     assert_eq!(done, ["alpha", "warlock"]);
     let repo = TagRepo::create(&root).unwrap();
@@ -2561,4 +2570,79 @@ fn an_animation_graphs_lookup_tree_is_laid_out_in_string_id_order() {
     let overlays = elements(types[0].2 + 0xc, 8);
     assert_eq!(in_order(&overlays), ["moving", "overlays"]);
     assert_eq!(overlays.iter().map(|o| half(o.2 + 6)).collect::<Vec<_>>(), [2, 1]);
+}
+
+/// A HUD key outside the common string table changes ID in the fresh
+/// image. Every language and every repeated row follows the tag field,
+/// including when the globals came from the shared resource cache.
+#[test]
+fn locale_keys_follow_the_built_string_table_without_a_source_map() {
+    use map::build::{Block, RawRef, TagPayload, TagSet};
+    use tags::localization::{Language, Localization, StringId};
+
+    let schema = Schema::parse(
+        "group matg 0x284 align 4\n  0x198 raw\n  0x19c raw\n  0x1b4 raw\n  0x1b8 raw\n\
+         group scnr 0x218 align 4\n  0x0 string\n",
+    )
+    .unwrap();
+    let opts = options();
+    for kind in [CacheType::Shared, CacheType::Multiplayer] {
+        let dir = TempDir::new("locale-keys");
+        let mut repo = TagRepo::create(&dir.0).unwrap();
+        let mut source = TagSet::new(kind, "test", &opts.scenario.path);
+        source.add_group(g(b"matg"), None, None);
+        source.add_group(g(b"scnr"), None, None);
+        source.strings = opts.strings.clone();
+        source.intern("unrelated").unwrap();
+        let old = source.intern("prompt").unwrap();
+        let mut globals = Block::zeroed(0x284);
+        for (at, text) in [(0x188, b"first\0second\0"), (0x1a4, b"FIRST\0SECOND\0")] {
+            let index = [old, 0, old, 6]
+                .into_iter()
+                .flat_map(u32::to_le_bytes)
+                .collect();
+            let i = source.add_raw(index, 0x200);
+            let b = source.add_raw(text.to_vec(), 0x200);
+            globals
+                .put_u32(at + 8, 2)
+                .put_u32(at + 12, text.len() as u32);
+            globals.raw((at + 16) as u32, RawRef::Local(i));
+            globals.raw((at + 20) as u32, RawRef::Local(b));
+        }
+        source.globals = source
+            .add_tag(g(b"matg"), &opts.globals.path, TagPayload::Built(globals))
+            .unwrap();
+        let mut scenario = Block::zeroed(0x218);
+        scenario.string_id(0, "prompt");
+        source.scenario = source
+            .add_tag(g(b"scnr"), &opts.scenario.path, TagPayload::Built(scenario))
+            .unwrap();
+        {
+            let map = Map::from_reader(Cursor::new(source.build().unwrap().0)).unwrap();
+            let mut shared = SharedFiles::default();
+            let mut src = MapSource::new(&schema, map, &mut shared).unwrap();
+            store_map(&mut repo, &mut src, "test", true).unwrap();
+        }
+
+        let roots = [opts.globals.clone(), opts.scenario.clone()];
+        let (mut set, _, closure) = build::from_source(&mut repo, &roots, &opts).unwrap();
+        let pair = locales::place(&dir.0, &mut set, &closure.tags, &mut repo).unwrap();
+        assert!(pair.is_some());
+        let mut map = Map::from_reader(Cursor::new(set.build().unwrap().0)).unwrap();
+        let scenario = map.read_tag_bytes(set.scenario).unwrap();
+        let new = StringId(tags::bytes::u32_at(&scenario, 0));
+        assert_ne!(old, new.0);
+        let text = Localization::read(&mut map).unwrap();
+        for (language, words) in [
+            (Language::English, ["first", "second"]),
+            (Language::Japanese, ["FIRST", "SECOND"]),
+        ] {
+            let table = text.table(language);
+            assert_eq!(table.entries().len(), words.len());
+            for (i, word) in words.iter().enumerate() {
+                assert_eq!(table.entries()[i].id, new);
+                assert_eq!(table.text_at(i).as_deref(), Some(*word));
+            }
+        }
+    }
 }

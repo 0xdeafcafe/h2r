@@ -1,5 +1,5 @@
-//! A converted multiplayer map's tags with **nothing pinned**, for the tag
-//! store ([`Prepared::level_set`], [`crate::level`]).
+//! Unpin a cache for conversion comparisons and campaign. Multiplayer
+//! imports use [`crate::convert::multiplayer::level_set`] directly.
 //!
 //! The pinned conversion ([`Prepared::pinned_set`]) keeps the base map's
 //! file and metadata image and changes tags inside it. A fresh set starts
@@ -781,7 +781,7 @@ pub fn put_scenery(set: &mut TagSet, scenery: &crate::convert::halo1::Scenery) -
     Ok(())
 }
 
-fn put_fixtures(set: &mut TagSet, fixtures: &crate::convert::halo1::Fixtures) -> Result<()> {
+pub(crate) fn put_fixtures(set: &mut TagSet, fixtures: &crate::convert::halo1::Fixtures) -> Result<()> {
     use crate::convert::halo1::{MACHINE_PALETTE, MACHINE_PLACEMENTS};
 
     let scenario = set.scenario;

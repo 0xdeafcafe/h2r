@@ -142,3 +142,9 @@ pub enum Error {
 
 /// Result alias for this crate.
 pub type Result<T> = std::result::Result<T, Error>;
+
+impl From<level_store::Error> for Error {
+    fn from(level_store::Error::Corrupt { file, why }: level_store::Error) -> Self {
+        Self::Corrupt { file, why }
+    }
+}

@@ -7,7 +7,7 @@
 //! shadow makes it and keeps its stamps out of the arena).
 //! No particle datum is read or changed here. See native-particles.md.
 
-use crate::camera::GuestRead;
+use scene_extract::GuestRead;
 
 pub const EMIT_QUAD: u32 = 0x0023_ed30;
 pub const RENDER_UPDATE: u32 = 0x0017_4420;

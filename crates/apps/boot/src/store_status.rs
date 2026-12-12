@@ -26,7 +26,7 @@ pub const FIRST_MAPS: [&str; 3] = ["shared", "single_player_shared", "mainmenu"]
 /// level's build would refuse; none when no store level is served.
 pub fn level_serve(
     data_root: &Path,
-    packages: &[workspace::Loaded],
+    packages: &crate::packages::BootSet,
 ) -> Option<vfs::level_map::LevelServe> {
     let mut offered = Vec::new();
     let serve = serve_levels(data_root, packages, &mut offered);
@@ -36,30 +36,34 @@ pub fn level_serve(
 
 fn serve_levels(
     data_root: &Path,
-    packages: &[workspace::Loaded],
+    packages: &crate::packages::BootSet,
     offered: &mut Vec<String>,
 ) -> Option<vfs::level_map::LevelServe> {
     let store = root(data_root);
     if !store.is_dir() {
         return None;
     }
-    // The store's key index is what `h2 import` stored (`finish_stamp`); the
-    // launch never scans the store. Without it no store level is served.
-    let index = crate::finish_stamp::read_levels_index(data_root)?;
-    let keys = workspace::sandbox::keys_from_lines(&index);
     let images = workspace::level::images_dir(data_root);
-    let (levels, lines) =
-        match workspace::level_sandbox::SandboxLevels::for_set_keys(store.clone(), images, packages.to_vec(), &keys) {
-            Ok(v) => v,
-            Err(e) => {
-                logging::warn!(target: "sandbox", "store levels not served: {e}");
-                return None;
-            }
-        };
+    use workspace::level_sandbox::SandboxLevels;
+    let result = match crate::finish_stamp::read_levels_index(data_root) {
+        Some(index) => {
+            let keys = workspace::sandbox::keys_from_lines(&index);
+            SandboxLevels::for_set_keys(store.clone(), images, packages.loaded.clone(), &keys)
+        }
+        None => SandboxLevels::for_set(store.clone(), images, packages.loaded.clone()),
+    };
+    let (levels, lines) = match result {
+        Ok(v) => v,
+        Err(e) => {
+            logging::warn!(target: "sandbox", "store levels not served: {e}");
+            return None;
+        }
+    };
     for l in lines {
         logging::warn!(target: "sandbox", "{l}");
     }
     *offered = levels.offered();
+    let levels = levels.package_reports(packages.strict.clone(), packages.served.clone());
     let levels = levels.on_served(std::sync::Arc::new(|name, entry| {
         let built = entry.map(|e| game::sandbox::Built {
             sandbox: e.sandbox.clone(),

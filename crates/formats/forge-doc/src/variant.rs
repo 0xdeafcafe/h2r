@@ -23,6 +23,20 @@ pub const KIT_RECIPE: &str = "forge_kit";
 /// own variant names, so it fits every retail text that shows one.
 pub const MAX_VARIANT_NAME: usize = 16;
 
+/// A `map-variant` item of a set: the package it is in, its source's
+/// path and stem, and the file's bytes.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct MapVariant {
+    pub package: String,
+    /// The item's number in its package's manifest.
+    pub item: usize,
+    /// The source's path in the package.
+    pub source: String,
+    /// The source's file name without its extension.
+    pub stem: String,
+    pub bytes: Vec<u8>,
+}
+
 /// What a document may be offered as.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum Tier {

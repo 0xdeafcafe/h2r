@@ -14,7 +14,7 @@ gpu = ["dep:mem-watch", "dep:assets", "dep:map", "dep:tags", "dep:tags-material"
 # Seeded differential tests of the object lighting and model-row ports
 # against the lifted original (tests/*_differential.rs; need the user's
 # XBE). The lifter they run is a dev-dependency.
-differential = []
+differential = ["scene-extract/frame-step"]
 
 [dependencies]
 # The `vr-grip` item (`hand_pose::package`).
@@ -49,7 +49,9 @@ sky-clouds = { path = "../../platform/sky-clouds" }
 # The sun's one angles-to-direction conversion (sun_live.rs, day_cycle.rs).
 sky-light = { path = "../../platform/sky-light" }
 vr-tuning = { path = "../../platform/vr-tuning" }
-scene-extract = { path = "../../engine/scene-extract" }
+# The remaining record readers need no simulation frame step. Differential
+# tests compare against the full extracted scene.
+scene-extract = { path = "../scene-extract", default-features = false }
 # The lightmap bundle (bundle_world.rs, program.rs) and the water pack (water/).
 content-hash = { workspace = true, optional = true }
 level-packs = { workspace = true, optional = true }

@@ -1,5 +1,5 @@
 //! The renderer driven by a page's frame callback, with no render thread
-//! (docs/runtime/web-runtime/wasm32-port.md, `native-render`). The web build cannot
+//! (docs/apps/web-runtime/wasm32-port.md, `native-render`). The web build cannot
 //! start the [`FrameOwner`](crate::FrameOwner)'s thread or wait on the
 //! mailbox, so the worker's animation frame callback calls
 //! [`PageFrames::frame`] after a step that presented: it takes the newest

@@ -3,7 +3,7 @@
 //! Rust arm no longer reaches it, the wrapper `0x301720`'s, and its own
 //! nested calls). Each call the body makes runs as a runner continuation
 //! resumed at the retail site after it
-//! ([`sim_collision::mopp::abi::walk_ray`]): the nested interpreter is
+//! ([`sim_collision_bridge::mopp::walk_ray`]): the nested interpreter is
 //! this hook again, and the optional filter, the collection's child method
 //! and the child's ray method are guest code reached through the vtables
 //! the VM names (their targets are dynamic, so no declared guest call
@@ -12,7 +12,7 @@ use crate::sim_native::COLLISION;
 use guest_layout::points;
 use hooks::Builder;
 use runtime::{CpuAbi, ExecCtx, GuestFault, TransferAbi};
-use sim_collision::mopp::abi::walk_ray;
+use sim_collision_bridge::mopp::walk_ray;
 
 fn mopp_ray_walk(cpu: &mut CpuAbi, ctx: &mut ExecCtx, pc: u32) -> Result<TransferAbi, GuestFault> {
     let transfer = {

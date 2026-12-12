@@ -11,7 +11,7 @@ pub mod fallback;
 pub mod host_coverage;
 pub mod host_report;
 // Loading the module is the host service: a dylib natively, the page's
-// lifted wasm module in the browser (docs/runtime/web-runtime/wasm32-port.md).
+// lifted wasm module in the browser (docs/apps/web-runtime/wasm32-port.md).
 #[cfg(not(target_arch = "wasm32"))]
 mod native_load;
 #[cfg(not(target_arch = "wasm32"))]

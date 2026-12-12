@@ -6,7 +6,7 @@ converts them to Halo 2 localized text ([localisation.md](../../../formats/tags/
 string IDs, locale rows in the `matg` globals, one `unic` tag per Halo 1 list.
 
 ```
-ustr / hmt  ──▶ h1_assets::text::convert::Locales ──▶ unic tags + English rows + matg descriptor
+ustr / hmt  ──▶ tag_writers::locales::Locales ──▶ unic tags + English rows + matg descriptor
 hmt         ──▶ rebuilt legacy hmt (HUD messages) ──▶ h1_runtime::h1_hud_text draws them
 ```
 
@@ -38,8 +38,8 @@ described by a descriptor in `matg` at `+0x188`; a `unic` tag is `0x34` bytes
 whose nine `(start, count)` ranges select rows. Halo 1 has only English and
 addresses lists by tag and index.
 
-`h1_assets::text::convert::Locales` (the `Converted` pattern of
-[models.md](../objects/models.md)):
+`h1_assets::text::convert` supplies rows to `tag_writers::locales::Locales`.
+Each list becomes a `Converted` tag as in [models.md](../objects/models.md).
 
 - `add_ustr` mints one string ID per string, named `<Halo 1 tag path>\<index>`,
   interned into the `TagSet`. `add_hmt` names each message

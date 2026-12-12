@@ -470,6 +470,19 @@ pub fn square(axis: usize, at: f32, (u, v): (f32, f32), h: f32) -> Vec<[f32; 3]>
         .collect()
 }
 
+/// The plane `x = 0`: leaf 0 (empty, one reference straight to surface 0)
+/// behind it, solid in front.
+pub fn wall(surface_flags: u8) -> Builder {
+    let mut b = Builder::default();
+    b.planes.push([1.0, 0.0, 0.0, 0.0]);
+    b.nodes.push((0, leaf(0), SOLID));
+    b.leaves.push((0, 1, 0));
+    b.refs.push((0, surface(0)));
+    let edge = b.ring(0, &square(0, 0.0, (0.0, 0.0), 4.0), false);
+    b.surfaces.push((0, edge, surface_flags, 0, 7));
+    b
+}
+
 /// A random portal graph over `n` clusters: a chain of walls `x = k`
 /// between clusters `k` and `k + 1`, plus random cross links with tilted
 /// planes, polygons of 3 to 8 sides, spheres around them, and now and

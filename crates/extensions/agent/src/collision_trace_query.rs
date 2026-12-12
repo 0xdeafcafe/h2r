@@ -4,7 +4,7 @@ use std::sync::Arc;
 
 use agent_proto::collision::{TraceLocation, TraceParams, TraceResult, method};
 use agent_proto::{Boundary, RpcError, code};
-use sim_collision::queries::abi::query;
+use sim_collision_bridge::queries::query;
 use sim_collision::{Bail, CollisionWorld, EPOCH};
 use runtime::Runtime;
 use serde_json::Value;

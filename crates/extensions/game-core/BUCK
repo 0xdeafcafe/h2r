@@ -18,10 +18,7 @@ crate_tree(
     name = "lib-tree",
     files = [
         ":src",
-        "//:Cargo.lock",
         "//:content",
-        "//crates/formats/map:src",
-        "//crates/formats/tags:src",
     ],
 )
 
@@ -29,10 +26,7 @@ crate_tree(
     name = "test-tree",
     files = [
         ":all",
-        "//:Cargo.lock",
         "//:content",
-        "//crates/formats/map:src",
-        "//crates/formats/tags:src",
     ],
 )
 
@@ -108,6 +102,7 @@ workspace_library(
         "//crates/extensions/forge:forge",
         "//crates/extensions/hot-tags:hot-tags",
         "//crates/extensions/lockstep:lockstep",
+        "//crates/formats/campaign-cards:campaign-cards",
         "//crates/formats/content-hash:content-hash",
         "//crates/formats/content:content",
         "//crates/formats/firefight:firefight",
@@ -115,6 +110,7 @@ workspace_library(
         "//crates/formats/forge-doc:forge-doc",
         "//crates/formats/game-markers:game-markers",
         "//crates/formats/hs:hs",
+        "//crates/formats/level-store:level-store",
         "//crates/formats/map:map",
         "//crates/formats/movies:movies",
         "//crates/formats/pogo:pogo",
@@ -126,7 +122,6 @@ workspace_library(
         "//crates/formats/variants:variants",
         "//crates/formats/xbe:xbe",
         "//crates/formats/xiso:xiso",
-        "//crates/games/h1-store:h1-store",
         "//crates/hooking/guest-layout:guest-layout",
         "//crates/hooking/hooks:hooks",
         "//crates/live/bots:bots",
@@ -224,6 +219,7 @@ workspace_test(
         "//crates/extensions/forge:forge",
         "//crates/extensions/hot-tags:hot-tags",
         "//crates/extensions/lockstep:lockstep",
+        "//crates/formats/campaign-cards:campaign-cards",
         "//crates/formats/content-hash:content-hash",
         "//crates/formats/content:content",
         "//crates/formats/firefight:firefight",
@@ -232,6 +228,7 @@ workspace_test(
         "//crates/formats/game-markers:game-markers",
         "//crates/formats/hs:hs",
         "//crates/formats/level-packs:level-packs",
+        "//crates/formats/level-store:level-store",
         "//crates/formats/map:map",
         "//crates/formats/movies:movies",
         "//crates/formats/pogo:pogo",
@@ -244,7 +241,6 @@ workspace_test(
         "//crates/formats/variants:variants",
         "//crates/formats/xbe:xbe",
         "//crates/formats/xiso:xiso",
-        "//crates/games/h1-store:h1-store",
         "//crates/hooking/guest-layout:guest-layout",
         "//crates/hooking/hooks:hooks",
         "//crates/live/bots:bots",

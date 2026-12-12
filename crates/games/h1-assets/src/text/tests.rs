@@ -254,15 +254,16 @@ fn multiplayer_pickup_text_routes_only_the_rebuilt_item_slots() {
     ]);
     let weapon = FourCC(*b"weap");
     let equipment = FourCC(*b"eqip");
-    for weapons in [true, false] {
+    for (weapons, fresh) in [(true, false), (false, false), (true, true), (false, true)] {
         let mut set = TagSet::new(CacheType::Multiplayer, "fixture", "fixture");
         let scenario = set
             .add_tag(
                 FourCC(*b"scnr"),
                 "fixture",
-                TagPayload::Pinned {
-                    address: 0,
-                    bytes: vec![0; 0x210],
+                if fresh {
+                    TagPayload::Built(Block::zeroed(0x210))
+                } else {
+                    TagPayload::Pinned { address: 0, bytes: vec![0; 0x210] }
                 },
             )
             .unwrap();
@@ -287,12 +288,19 @@ fn multiplayer_pickup_text_routes_only_the_rebuilt_item_slots() {
         let TagPayload::Built(equipment) = &set.tag(pack).unwrap().payload else {
             panic!()
         };
-        let TagPayload::Pinned { bytes, .. } = &set.tag(scenario).unwrap().payload else {
-            panic!()
+        let hud = match &set.tag(scenario).unwrap().payload {
+            TagPayload::Pinned { bytes, .. } => {
+                let reference = &bytes[SCENARIO_HMT as usize..];
+                assert_eq!(reference[..4], GROUP.as_u32().to_le_bytes());
+                TagId(u32::from_le_bytes(reference[4..8].try_into().unwrap()))
+            }
+            TagPayload::Built(root) => {
+                let reference = root.fixups.iter().find(|f| f.offset == SCENARIO_HMT).unwrap();
+                let FixupKind::TagRef(id) = reference.kind else { panic!() };
+                id
+            }
+            _ => panic!(),
         };
-        let reference = &bytes[SCENARIO_HMT as usize..];
-        assert_eq!(reference[..4], GROUP.as_u32().to_le_bytes());
-        let hud = TagId(u32::from_le_bytes(reference[4..8].try_into().unwrap()));
         let TagPayload::Built(hud) = &set.tag(hud).unwrap().payload else {
             panic!()
         };
@@ -534,7 +542,7 @@ fn build_text_map(lists: &[(&str, Vec<&str>)]) -> BuiltText {
         let ustr = Ustr {
             strings: strings.iter().map(|s| s.to_string()).collect(),
         };
-        let (converted, _) = locales.add_ustr(&mut set, path, &ustr).unwrap();
+        let (converted, _) = crate::text::convert::add_ustr(&mut locales, &mut set, path, &ustr).unwrap();
         unic.push(
             converted
                 .install(&mut set, &format!("unic\\{path}"))
@@ -778,7 +786,7 @@ fn real_disc_a30_converts_and_reads_back_through_halo_2() {
             g if g == Group::new(b"ustr") => {
                 let ustr = Ustr::read(&map, t).unwrap();
                 let ids = {
-                    let (converted, ids) = locales.add_ustr(&mut set, &t.name, &ustr).unwrap();
+                    let (converted, ids) = crate::text::convert::add_ustr(&mut locales, &mut set, &t.name, &ustr).unwrap();
                     let id = converted
                         .install(&mut set, &format!("unic\\{}", t.name))
                         .unwrap();
@@ -790,7 +798,7 @@ fn real_disc_a30_converts_and_reads_back_through_halo_2() {
             g if g == Group::new(b"hmt ") => {
                 let hmt = Hmt::read(&map, t).unwrap();
                 let ids = {
-                    let (converted, ids) = locales.add_hmt(&mut set, &t.name, &hmt).unwrap();
+                    let (converted, ids) = crate::text::convert::add_hmt(&mut locales, &mut set, &t.name, &hmt).unwrap();
                     let id = converted
                         .install(&mut set, &format!("unic\\{}", t.name))
                         .unwrap();
@@ -850,7 +858,7 @@ fn an_extended_table_keeps_the_base_rows_first() {
     let ustr = Ustr {
         strings: vec!["three".into()],
     };
-    let (unic, ids) = locales.add_ustr(&mut set, "h1\\list", &ustr).unwrap();
+    let (unic, ids) = crate::text::convert::add_ustr(&mut locales, &mut set, "h1\\list", &ustr).unwrap();
     // The base rows and blob are untouched; the new row follows them, and
     // the unic's English range starts after the base rows.
     assert_eq!(&locales.index()[..16], &index[..]);

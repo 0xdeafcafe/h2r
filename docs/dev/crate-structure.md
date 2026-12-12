@@ -4,9 +4,9 @@ Status: Built. The workspace uses domain directories and checks their dependenci
 Code: [crate-domains.toml](../../scripts/crate-domains.toml), [crate-graph.py](../../scripts/crate-graph.py), [workspace manifest](../../Cargo.toml).
 Switch: none.
 
-A Cargo package lives in `crates/<domain>/<crate>`. The directory
-assigns its domain. One workspace glob per domain makes the manifest
-discoverable. The generated [crate table](../ARCHITECTURE.md#crates)
+A Cargo package's directory, `crates/<domain>/<crate>`, defines its domain.
+Cargo discovers the manifests through one workspace glob per domain.
+The generated [crate table](../ARCHITECTURE.md#crates)
 lists the packages that exist. The domain rules can also reserve names
 for designs, so the rules file alone is not a package inventory.
 
@@ -83,8 +83,10 @@ new crate. Core uses no leaf, a leaf uses core and, among leaves, only
 `h1`→`render`, `vr`→`render`, `forge`→`rules`, `theater`→`rules` and `theater`→`forge`;
 the top crate uses anything.
 
-The leaf crates, each a pure move of the modules the table gives it, with a
-private `use game_core::*;` at its root and a `pub use` in the `game` façade:
+Each leaf reads the core through a private `use game_core::*;`. The `game`
+façade re-exports the extension leaves. The native and browser hosts take
+`h1-runtime` directly and pass its `Halo1` implementation of
+`game_core::GameFeatures` to the shared plan.
 
 | Crate | Holds |
 |---|---|
@@ -96,9 +98,8 @@ private `use game_core::*;` at its root and a `pub use` in the `game` façade:
 | `game-forge` | the `forge_*` modules and `monitor_model`; it reads `game-rules` through a second private glob |
 | `game-theater` | `theater` and `theater_ui`, which read `game-rules` and `game-forge` |
 
-They are listed in `SPLIT_HOMES` in the script, so `game::x` paths do not
-change, and `game-split --check` also refuses a module declared in the lib.rs
-of a crate other than its own.
+The script lists each leaf in `SPLIT_HOMES`. The `game-split --check` command
+refuses a module declared in another crate's `lib.rs`.
 
 Each refused reference belongs to one open break (B1 to B18 in
 `SPLIT_BREAKS` in the script), and the report counts the module edges per
@@ -198,7 +199,7 @@ registers the retail image's hooked interior sites with the builder
 The host composition is in `crates/apps/boot/src/lib.rs`. The feature
 registration is in `crates/extensions/game/src/registration.rs`, beside
 the features it adds, so the browser's runtime builds the same plan from
-the same functions (`game::plan`, [web-runtime.md](../runtime/web-runtime/web-runtime.md),
+the same functions (`game::plan`, [web-runtime.md](../apps/web-runtime/web-runtime.md),
 "The feature plan"); boot re-exports it as `boot::registration` with its
 checks against the lift (`crates/apps/boot/src/registration/`). In-game
 extensions and their UI helpers live in `crates/extensions/game`. Command
@@ -207,6 +208,11 @@ implementations live with the `h2` binary in `crates/apps/cli`.
 ## Local registration
 
 `crates/extensions/game/src/registration.rs` assembles the feature registry.
+It calls each game's contributions in host order around the shared registrations.
+The script VM hook lives in `crates/extensions/game/src/hs_runtime.rs`.
+Boot and its pruning profiles use the same game list and check the guest call
+inventories from both `game` and `h1-runtime`.
+
 Features declare their hooks through `hooks::Feature` and
 `hooks::Builder` in `crates/hooking/hooks/src/lib.rs`.
 `Registry::build` checks the plan, and the chain orders operations at

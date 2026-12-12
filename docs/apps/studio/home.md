@@ -6,10 +6,10 @@ Switch: `H2_DISC` names the disc folder (its folder when it names a file), else 
 
 Home is the page Studio opens on: **Tags**, **Content
 Packages**, **Game Types** and **Maps**. The Maps page shows everything
-the disc folder holds, as `h2 ark` finds it, one section per game, and
+the disc folder holds, as `h2 import` finds it, one section per game, and
 opens any map Studio can read from there. A source that is not installed
 or out of date has **Install** or **Update**, which runs the installer
-`h2 ark` runs; **Content > Imports...** lists the Halo 1 and Halo 3 maps
+`h2 import` runs; **Content > Imports...** lists the Halo 1 and Halo 3 maps
 with their state, errors and gaps ([imports.md](imports.md)). **Workspace → Home** brings the page back while the map and
 its edits stay open.
 
@@ -50,9 +50,9 @@ its edits stay open.
 | Part | Shows |
 |---|---|
 | Section | one per game, in the order Halo 2, Halo 1, Halo 3, then **Other files**; a game with no source has none |
-| Header row | the disc or folder glyph, the source's name (`cmd_ark::Kind::label`; the path on hover), its size and map count, its chip and its button |
-| Chip | **Installed**, **Out of date**, **Not installed**, **Installing** or **Not supported** (`App::content_state`) |
-| Button | **Install** (not installed) or **Update** (out of date); off, with the reason, while another install runs |
+| Header row | the disc or folder glyph, the source's name (`cmd_import::Kind::label`; the path on hover), its size and map count, its chip and its button |
+| Chip | **Installed**, **Out of date**, **Not installed**, **Installing**, **Probe failed** or **Not supported** (`App::content_state`) |
+| Button | **Install** (new), **Update** (out of date) or **Retry** (probe failed); off, with the reason, while another install runs |
 | Progress | while its install runs: a bar when the installer reports one, else a spinner, and the installer's last line (`ui::states::loading`) |
 | Failure | the install's error under the row until the next install starts |
 | Cards | the source's maps, 150 × 30 wells in a wrapping grid. A card names the map as the game does when its source is the open one (`halo2_map_entries`, `halo1_map_entries`, the Map Pack's names), else by file name. A kind Studio does not open keeps its cards dimmed, with the reason under the header |
@@ -69,10 +69,10 @@ App::poll_content (each frame, content.sources)
    |  first time: spawn "studio-content"
    v
 watch(folder, data)                                   worker thread
-   |  cmd_ark::scan(folder), Scan::fingerprint()
+   |  Snapshot::gather(folder, None), Scan::fingerprint()
    |  differs from the last sent (or asked):
-   |     ark_install::Ark::at(folder, data) -> each kind's Install state
-   |  mpsc -> Found { folder, scan, states }
+   |     ark_install::Ark::from_snapshot(snapshot, data) -> each kind's Install state
+   |  mpsc -> Found { snapshot, states }
    |  wait 5 s, or a Rescan / Folder ask
    v
 App::content() -> ui::content_home::draw
@@ -81,8 +81,8 @@ App::content() -> ui::content_home::draw
 1. **Scan.** The worker looks at the folder at start and every 5 seconds.
    Only a look whose fingerprint (each source's kind, path, size and
    mtime) differs from the last one sent reaches the UI, with each kind's
-   install state read by a dry run of its converter (`Ark::at`, the same
-   status `h2 ark --list` prints). A new ISO, a touched map or a new
+   install state read by a dry run of its converter (`Ark::from_snapshot`, the same
+   status `h2 import --list` prints). A new ISO, a touched map or a new
    Custom Edition folder shows within the 5 seconds.
 2. **Open.** A card is `Action::OpenContent { kind, path, map }`
    (`App::open_content`). The source opens first when it is not the open
@@ -95,11 +95,12 @@ App::content() -> ui::content_home::draw
 3. **Install.** **Install** and **Update** are
    `Action::InstallContent(id)`: the console job `install-content`
    (`app/jobs/catalog.rs`) with the source's id. The job runs
-   `ark_install::Ark::install` for the source's kind on a
+   `ark_install::Ark::for_source` with the selected row and its snapshot.
+   The installer rechecks the inputs before writing on a
    `studio-install` thread (`app/jobs/install.rs`): the Halo 2 store
    extract for the disc and its DLC, the converters for the Map Pack,
    Halo 1 and Halo 3, then the finishing steps
-   ([ark.md](../cli/ark.md#installs)). Its events are the job's log lines
+   ([import](../cli/import.md#discovery-and-execution)). Its events are the job's log lines
    and the row's progress. When it ends the worker looks again, so the
    chip follows.
 
@@ -112,7 +113,7 @@ App::content() -> ui::content_home::draw
 | `App::set_content_folder`, `content_wait` | look in another folder; block for the first look (the agent API, tests) |
 | `App::content_install` | starts `install-content`; refused while another install runs, for an unsupported source, for one up to date, or for one the folder does not hold |
 | `content.sources`, `content.install` | the agent API ([The disc folder](agent-api/agent-api-workspace.md#the-disc-folder)) |
-| `ark_install::Ark` | the installer `h2 ark`, `h2 package prepare` and this page share |
+| `ark_install::Ark` | the installer shared with `h2 import`. Its converters also run for `h2 package prepare` |
 
 ## Rules and limits
 
@@ -128,9 +129,9 @@ App::content() -> ui::content_home::draw
 - Kinds Studio does not open: retail Halo PC maps (the Halo 1 reader
   reads Xbox and Custom Edition maps), Halo 2 Vista (not supported
   anywhere). Their cards stay, dimmed.
-- The install state is per converter, as `h2 ark` reads it: the three
+- The install state is per converter, as `h2 import` reads it: the three
   Halo 1 kinds share one state, and the Halo 2 disc and its DLC share the
-  store's ([ark.md](../cli/ark.md#installs)).
+  store's ([import](../cli/import.md#discovery-and-execution)).
 - Tests read no folder until they name one (`set_content_folder`).
 
 ## Not verified
@@ -140,7 +141,7 @@ App::content() -> ui::content_home::draw
 
 ## Related
 
-- [ark.md](../cli/ark.md): the scan, the kinds and the installs.
+- [import](../cli/import.md): the scan, the kinds and the installs.
 - [loading.md](loading.md): levels read off the UI thread.
 - [studio-console.md](studio-console.md): the console jobs.
 - [frame.md](frame.md): the frame Home leads into.

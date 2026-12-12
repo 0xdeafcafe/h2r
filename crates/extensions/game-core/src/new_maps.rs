@@ -40,9 +40,9 @@ pub struct Report {
     pub skipped: Vec<String>,
     pub notices: Vec<String>,
     /// The store's multiplayer levels in the list: the path 1.0 opens on
-    /// the data partition and the level's game and stem (`halo3/zanzibar`,
-    /// `crate::sandbox::StoreLevel::qualified`), built for the sandbox in
-    /// force when opened (`crate::sandbox::level_paths`).
+    /// the data partition and the level's stem (`turf` for an installed
+    /// Map Pack offer, `halo3/zanzibar` for an import). The level backend
+    /// builds each for the sandbox in force when opened.
     pub levels: Vec<(String, String)>,
     /// The length mainmenu's multiplayer list must grow to for the offers
     /// (`map_list::grown_len`), 0 when retail's 50 hold them.
@@ -207,13 +207,13 @@ fn alias(id: u32, package: MapId) -> String {
 /// the sandbox in force. Each with its level, whose game is the map
 /// select's category for it and whose `community` flag lists it under
 /// Custom Maps (imported from a community Custom Edition map:
-/// `h1_store::SourceKind::official`).
+/// `level_store::SourceKind::official`).
 ///
 /// The list shows what the level's entry says of it
-/// (`h1_store::LevelInfo`: name, description by language), else the stem; its
-/// picture is the one its map carries (`h1_store::picture`, a bitmap tag the
+/// (`level_store::LevelInfo`: name, description by language), else the stem; its
+/// picture is the one its map carries (`level_store::picture`, a bitmap tag the
 /// build adds), else the level's `preview.png` or `preview.jpg`
-/// (`h1_store::preview_path`).
+/// (`level_store::preview_path`).
 fn store_packages(data_root: &Path) -> Vec<(Package, crate::sandbox::StoreLevel)> {
     crate::sandbox::store_levels(data_root)
         .into_iter()
@@ -225,7 +225,7 @@ fn store_packages(data_root: &Path) -> Vec<(Package, crate::sandbox::StoreLevel)
             );
             manifest.base.derived = true;
             let game_dir = content::store::tags_root(data_root).join(l.folder);
-            let dir = h1_store::level_dir(&game_dir, &l.stem);
+            let dir = level_store::level_dir(&game_dir, &l.stem);
             manifest.package.name = l.info.names.get("en").cloned().unwrap_or_else(|| l.stem.clone());
             manifest.package.description = l.info.descriptions.get("en").cloned();
             if !l.info.names.is_empty() || !l.info.descriptions.is_empty() {
@@ -237,7 +237,7 @@ fn store_packages(data_root: &Path) -> Vec<(Package, crate::sandbox::StoreLevel)
             }
             // The level's picture: its card (`h2 h1 cards`,
             // docs/games/h1/level-cards.md) or the one its game keeps.
-            if let Some(picture) = h1_store::preview_path(&game_dir, &l.stem) {
+            if let Some(picture) = level_store::preview_path(&game_dir, &l.stem) {
                 manifest.package.image = picture.file_name().and_then(|n| n.to_str()).map(str::to_owned);
             }
             let id = manifest.map_id();
@@ -260,6 +260,18 @@ pub fn install(data_root: &Path, disc: &mut dyn Disc) -> Result<Report> {
     let content_root = cfg.title_data_dir().join(vfs::CONTENT_DIR);
     let maps = crate::map_override::packages_dir(data_root);
     let mut report = Report::default();
+    // Map Pack offers already have list slots and files. Route their
+    // existing paths to the exported scenarios even on an install with
+    // no user packages or imported levels.
+    let manifests = content::store::tags_root(data_root).join("maps");
+    for (stem, _) in content::map_pack::MAPS {
+        if manifests.join(format!("{stem}.txt")).is_file()
+            && let Some((dir, _, _)) = crate::map_bases::map_pack_file(data_root, stem)
+            && let Some(offer) = parse_offer(&dir)
+        {
+            report.levels.push((content_path(offer, stem), stem.to_owned()));
+        }
+    }
     let mut keep = BTreeSet::new();
     {
         let mut library = Library::open(&maps);
@@ -366,9 +378,9 @@ pub fn install(data_root: &Path, disc: &mut dyn Disc) -> Result<Report> {
                     ));
                 }
                 // A store level's picture the built map carries
-                // (`h1_store::picture`) wins over the file beside its entry.
+                // (`level_store::picture`) wins over the file beside its entry.
                 let map_picture = stored.and_then(|l| {
-                    h1_store::picture::read(&content::store::tags_root(data_root), l.game, &l.stem)
+                    level_store::picture::read(&content::store::tags_root(data_root), l.game, &l.stem)
                 });
                 let own_preview = p.manifest.package.image.is_some() || map_picture.is_some();
                 if (own_preview || (disc_base.is_none() && pack_base.is_none())) && frame.is_none()
@@ -381,7 +393,7 @@ pub fn install(data_root: &Path, disc: &mut dyn Disc) -> Result<Report> {
                         .or_else(|| pack_base.map(|(_, record)| record.preview.clone()))
                 };
                 let preview = if own_preview {
-                    let (w, h) = (h1_store::picture::WIDTH, h1_store::picture::HEIGHT);
+                    let (w, h) = (level_store::picture::WIDTH, level_store::picture::HEIGHT);
                     let own = match &map_picture {
                         Some(rgba) => Ok(map_list::preview_from_rgba(w, h, rgba)),
                         None => map_list::preview_for(&p.manifest, &p.dir, None),
@@ -446,7 +458,7 @@ pub fn install(data_root: &Path, disc: &mut dyn Disc) -> Result<Report> {
                 entry.scenario = format!("scenarios\\multi\\{map}\\{map}");
                 // A store level's own game types: the teams its converted
                 // scenario has the markers and spawns for
-                // (`h1_store::LevelInfo::teams`), not the list's first slot's.
+                // (`level_store::LevelInfo::teams`), not the list's first slot's.
                 if let Some(teams) = stored.and_then(|l| <[u8; 16]>::try_from(l.info.teams.as_slice()).ok()) {
                     entry.teams = teams;
                     entry.flags = map_list::DEFAULT_FLAGS;

@@ -746,6 +746,8 @@ serve with the render thread on and `frame-scene.sink` not off. Its fields, coun
 | `head_moved` | game views the head-look present-rate motion has turned at presents, since the loop began ([vr-head-look.md](../game/vr-head-look.md)) |
 | `objects_blended` / `objects_snapped` | objects on display frames drawn at the blended pose / snapped to the newer tick's (new, teleported, another model, too far in a tick) |
 | `parts_blended` / `parts_snapped` | the same for parts' palette rows |
+| `native_parts_blended` / `native_parts_snapped` | subset of those totals for native palettes, including first-person arms and held items |
+| `native_parts_unmatched` | native snaps where the previous view had no matching owner, model, section, part and flags |
 | `lights_blended` | lights drawn at the blended position |
 
 At `--fps 60` and above with the frame owner on, `blended` rises with

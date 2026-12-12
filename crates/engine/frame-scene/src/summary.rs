@@ -3,7 +3,8 @@
 //! FNV-1a over the content, in order: the tick, the cut, and every view's
 //! key, camera, clusters, world state, remainder, auxiliary depth,
 //! instances (key, definition, model, nodes, sphere, lighting, defaults),
-//! parts (slot, key, layer, flags, subparts, rows), lights (handle,
+//! parts (slot, key, layer, flags, subparts, rows), native parts (owner,
+//! model, section, part, flags, rows), lights (handle,
 //! definition, flags, candidate inputs and constants, guest selection,
 //! additional casters, steps, gathered groups), object
 //! shadows (identity, groups), layer draws (layer, flags, remainder,
@@ -151,6 +152,19 @@ pub fn summary_hash(scene: &FrameScene) -> u64 {
                 for r in rows {
                     h.floats(r);
                 }
+            }
+        }
+        for part in scene.native_parts.iter().filter(|p| p.view == v.key) {
+            h.word(0x4e415456); // NATV, absent on views without native draws
+            h.word(part.owner.0);
+            h.word(part.model);
+            h.word(u32::from(part.section));
+            h.word(u32::from(part.part));
+            h.word(u32::from(part.flags.0));
+            let rows = scene.rows_of_native(part);
+            h.word(rows.len() as u32);
+            for row in rows {
+                h.floats(row);
             }
         }
         let lights = scene.lights_of(v);

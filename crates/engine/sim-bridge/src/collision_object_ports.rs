@@ -9,7 +9,7 @@ use crate::sim_native::COLLISION;
 use guest_layout::points;
 use hooks::Builder;
 use runtime::{CpuAbi, ExecCtx, GuestFault, TransferAbi};
-use sim_collision::clusters::abi::{
+use sim_collision_bridge::clusters::{
     curve_point, effect_offset, effect_update, object_collect, variant_defaults, variant_find,
 };
 

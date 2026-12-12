@@ -1013,6 +1013,7 @@ def root_exports():
             "web/public/icon-192.png",
             "web/public/icon-512.png",
             "web/public/icon-maskable-512.png",
+            "web/public/llms.txt",
             "web/public/manifest.webmanifest",
             "web/public/og/default.jpg",
             "web/public/room/cover.webp",

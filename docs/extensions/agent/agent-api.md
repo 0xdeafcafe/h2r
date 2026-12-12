@@ -302,7 +302,7 @@ the one game in the directory. The editor pairs with these games
 
 ### The browser game
 
-The game in the browser ([web-runtime.md](../../runtime/web-runtime/web-runtime.md))
+The game in the browser ([web-runtime.md](../../apps/web-runtime/web-runtime.md))
 answers the same API when it runs on the dev server, and only there:
 
 ```sh

@@ -89,7 +89,7 @@ grab needs.
 | unit `+0x1b0` throttle, `+0x148` control flags | zeroed and bits 16 to 25, 30, 31 cleared after the AI row for a suspended unit |
 | biped `+0x3dc` movement state | 1 and 3 are airborne; anything else is grounded |
 | `[0x51e9c4]` | the physics constants; the first is gravity |
-| `sim_collision::queries::abi::query::trace` | the swept body (two rays, feet and chest, led by `BODY_RADIUS`) and the eye-to-harness check, ignoring the biped and the player |
+| `sim_collision_bridge::queries::query::trace` | the swept body (two rays, feet and chest, led by `BODY_RADIUS`) and the eye-to-harness check, ignoring the biped and the player |
 
 ## Rules and limits
 

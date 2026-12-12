@@ -4,7 +4,7 @@
 
 use std::path::Path;
 
-use h1_store::LevelKind;
+use level_store::LevelKind;
 
 use crate::card::{
     Aim, CARD_SIZE, CardCamera, DEFAULT_FOV, EYE, Spawn, cards_of, default_camera, destinations,

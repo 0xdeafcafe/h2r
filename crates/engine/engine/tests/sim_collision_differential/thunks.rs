@@ -1,10 +1,10 @@
-//! The small family bodies (`sim_collision::clusters::abi::thunks`) against
+//! The small family bodies (`sim_collision_bridge::clusters::thunks`) against
 //! the lifted guest: each entry and every resume site, with the callees
 //! running as guest code between the port's segments (the pattern of
 //! `bsp_switch`). One case set per body; the CPU, flags and every stored
 //! byte must match.
 use super::*;
-use sim_collision::clusters::abi::thunks as t;
+use sim_collision_bridge::clusters::thunks as t;
 
 type Body<'b> = &'b dyn Fn(&mut CpuAbi, &mut Ram<'_>, u32) -> Result<TransferAbi, GuestFault>;
 
@@ -219,7 +219,7 @@ fn handle_close_and_flag_clear_match_the_guest() {
 
 #[test]
 fn model_postprocess_matches_the_guest() {
-    use sim_collision::clusters::abi::model_postprocess as post;
+    use sim_collision_bridge::clusters::model_postprocess as post;
     with_oracle("model postprocess differential test", |oracle, image| {
         let m0 = fresh(image);
         const TAGS: u32 = 0x0068_0000;

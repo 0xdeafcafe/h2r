@@ -1,10 +1,10 @@
 # ugh!: the map's sound gestalt; every snd! indexes its pitch ranges, permutations and chunks.
-# Evidence: crates/formats/tags/src/sound.rs (Gestalt), docs/formats/tags/sound.md, crates/games/h1-assets/src/sounds/gestalt.rs
+# Evidence: crates/formats/tags/src/sound.rs (Gestalt), docs/formats/tags/sound.md, crates/formats/tag-writers/src/sounds/gestalt.rs
 # and docs/games/h1/assets/sounds.md ("The Halo 2 gestalt"). Fields whose only source is a public
 # description (marked S there: playback/scale/pitch-range-parameter fields, promotions,
 # custom playbacks) stay unnamed.
 group ugh! 0x58 align 4
-  0x0 block playbacks 0x38 align 4 -- E snd! flags 0x400/0x800 take the distances from the sound class instead of playback +0x0/+0x4 (0x00124fc0, 0x00125010, 0x0012ac20); stride V (docs/games/h1/assets/sounds.md:134,158; h1sounds gestalt.rs:39)
+  0x0 block playbacks 0x38 align 4 -- E snd! flags 0x400/0x800 take the distances from the sound class instead of playback +0x0/+0x4 (0x00124fc0, 0x00125010, 0x0012ac20); stride V (docs/games/h1/assets/sounds.md:134,158; tag_writers gestalt.rs:39)
     0x0 f32 minimum_distance -- E 0x00124fc0/0x0012ac20 read in place of the class minimum unless snd! flag 0x400 (docs/games/h1/assets/sounds.md:158)
     0x4 f32 maximum_distance -- E 0x00125010/0x0012ac20 read in place of the class maximum unless snd! flag 0x800 (docs/games/h1/assets/sounds.md:158)
     0x8 unknown 0x30

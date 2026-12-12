@@ -14,7 +14,7 @@ struct Display;
 
 struct Read<'a>(&'a runtime::Guest);
 
-impl native_render::camera::GuestRead for Read<'_> {
+impl scene_extract::GuestRead for Read<'_> {
     fn read_u32(&self, addr: u32) -> Option<u32> {
         self.0.u32(addr).ok()
     }

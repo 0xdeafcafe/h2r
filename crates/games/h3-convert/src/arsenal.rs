@@ -55,6 +55,9 @@ pub enum EquipmentKind {
     Grenade(i16),
     /// A red or blue powerup, read from the tag.
     Powerup,
+    /// A library object without charges, such as the body spawned
+    /// by a deployable. It grants no powerup or equipment slot.
+    Uncharged,
     /// Halo 3 equipment Halo 2 has no type for, by the sandbox role: the
     /// deployables and the custom powerup ([`Deployable`]).
     Deployable(Deployable),
@@ -2476,6 +2479,14 @@ impl<R: Read + Seek> Cx<'_, '_, R> {
             EquipmentKind::Grenade(g) => {
                 return Err(Error::Unsupported(format!("{what}: grenade type {g}: the globals have four slots (0 to 3)")));
             }
+            EquipmentKind::Uncharged => {
+                if int(s, "charges")? != 0 || !elements(s, "multiplayer_powerup")?.is_empty() {
+                    return Err(Error::Unsupported(format!("{what}: pickup needs an equipment role")));
+                }
+                // The placed body and its activator are separate eqip
+                // tags. Only the latter can enter the player's inventory.
+                (0, 0, 0.0)
+            }
             EquipmentKind::Powerup => {
                 let flavor = elements(s, "multiplayer_powerup")?
                     .first()
@@ -2536,6 +2547,15 @@ impl<R: Read + Seek> Cx<'_, '_, R> {
             "effects Halo 2's eqip has no slot for (a Halo 2 pickup is not activated; a deployable's are the equipment step's)",
         );
         self.item_water(&mut r, &key, id, s, &what)?;
+        if kind == EquipmentKind::Uncharged {
+            let v = self.damage_slot(&mut refs, &key, s, "detonation_damage_effect")?;
+            set(&mut r, "item.detonation_damage_effect", v)?;
+            for block in ["proximity_mine", "motion_tracker_noise", "tree_of_life"] {
+                if !elements(s, block)?.is_empty() {
+                    self.loss(&key, format!("{block}: the exported body carries no activation logic of its own"));
+                }
+            }
+        }
         let mut collection = None;
         // The spike and firebomb pickups have a Halo 2 stand-in (the plasma grenade) under a
         // `halo2` build, so a level places them through their own collection as a deployable is.
@@ -2843,18 +2863,14 @@ pub struct Converted {
     pub losses: Vec<(TagKey, String)>,
 }
 
-/// Converts the effect or sound each of `refs` names ([`Converted`]):
-/// `owner` is the key a reference of another group is named under.
-pub fn convert_refs<R: Read + Seek>(
-    set: &mut MapSet<R>,
-    prefix: &str,
-    halo2: &[String],
-    sounds: Option<&mut Sounds<'_, R>>,
-    owner: &TagKey,
-    refs: &[(FourCc, H3Id)],
-    particles: Option<&[ParticleShader]>,
-) -> Converted {
-    let mut cx = Cx {
+fn reference_context<'a, 's, R: Read + Seek>(
+    set: &'a mut MapSet<R>,
+    prefix: &'a str,
+    halo2: &'a [String],
+    sounds: Option<&'a mut Sounds<'s, R>>,
+    particles: Option<&'a [ParticleShader]>,
+) -> Cx<'a, 's, R> {
+    Cx {
         set,
         prefix,
         halo2,
@@ -2868,7 +2884,69 @@ pub fn convert_refs<R: Read + Seek>(
         particle_keys: BTreeMap::new(),
         materials: BTreeSet::new(),
         losses: Vec::new(),
-    };
+    }
+}
+
+/// Export the rest of the effect library after objects and material
+/// sweeteners. A standalone light or particle is a root for export even
+/// when no event names it. These are not additional scenario roots.
+pub fn effect_library<R: Read + Seek>(
+    set: &mut MapSet<R>,
+    prefix: &str,
+    globals: &[String],
+    sounds: Option<&mut Sounds<'_, R>>,
+    particles: Option<&[ParticleShader]>,
+    written: impl Fn(&TagKey) -> bool,
+) -> Converted {
+    let mut cx = reference_context(set, prefix, globals, sounds, particles);
+    for group in ["foot", "effe", "proj", "jpt!", "ligh", "lens", "prt3", "decs", "cntl"] {
+        for id in cx.set.main.tags_of_group(FourCc::new(group).expect("effect group")) {
+            let Ok(key) = cx.key(id) else { continue };
+            let output = match group {
+                "decs" => TagKey::new(FourCC(*b"deca"), key.path.clone()),
+                "cntl" => TagKey::new(FourCC(*b"cont"), key.path.clone()),
+                _ => key.clone(),
+            };
+            if written(&output) || cx.done.contains(&output) {
+                continue;
+            }
+            let convert = || -> Result<()> {
+                match group {
+                    "foot" => { cx.foot(&key, id)?; }
+                    "effe" => { cx.effect(id)?; }
+                    "proj" => { cx.projectile(id)?; }
+                    "jpt!" => { cx.damage(id)?; }
+                    "ligh" => { cx.light(id)?; }
+                    "lens" => { cx.lens(id)?; }
+                    "prt3" => { cx.particle(id).map_err(invalid)?; }
+                    "decs" => { cx.decal(id).map_err(invalid)?; }
+                    "cntl" => { cx.contrail_system(id)?; }
+                    _ => unreachable!(),
+                }
+                Ok(())
+            };
+            match std::panic::catch_unwind(std::panic::AssertUnwindSafe(convert)) {
+                Ok(Ok(())) => {}
+                Ok(Err(e)) => cx.loss(&key, format!("library export: {e}")),
+                Err(_) => cx.loss(&key, "library export: the conversion panicked"),
+            }
+        }
+    }
+    Converted { keys: Vec::new(), tags: cx.tags, materials: cx.materials, losses: cx.losses }
+}
+
+/// Converts the effect or sound each of `refs` names ([`Converted`]):
+/// `owner` is the key a reference of another group is named under.
+pub fn convert_refs<R: Read + Seek>(
+    set: &mut MapSet<R>,
+    prefix: &str,
+    halo2: &[String],
+    sounds: Option<&mut Sounds<'_, R>>,
+    owner: &TagKey,
+    refs: &[(FourCc, H3Id)],
+    particles: Option<&[ParticleShader]>,
+) -> Converted {
+    let mut cx = reference_context(set, prefix, halo2, sounds, particles);
     let mut keys = Vec::with_capacity(refs.len());
     for &(group, id) in refs {
         let named = cx.key(id).map_or_else(|_| format!("{group} {id:?}"), |k| k.to_string());

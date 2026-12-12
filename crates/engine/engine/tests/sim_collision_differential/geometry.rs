@@ -5,8 +5,8 @@
 //! (the early exits; its callees need a loaded render model). The CPU,
 //! flags, x87 state and every stored byte must match.
 use super::*;
-use sim_collision::clusters::abi::{cone_flood, model_hit, plane};
-use sim_collision::queries::abi::{ray_triangle, sphere_root};
+use sim_collision_bridge::clusters::{cone_flood, model_hit, plane};
+use sim_collision_bridge::queries::{ray_triangle, sphere_root};
 
 type Body<'b> = &'b dyn Fn(&mut CpuAbi, &mut Ram<'_>, u32) -> Result<TransferAbi, GuestFault>;
 

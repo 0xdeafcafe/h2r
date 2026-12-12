@@ -283,7 +283,7 @@ the WebSocket when the route is cleared or the last handle drops. See the
 
 In the browser the tunnel is the page's WebSocket, opened with a tunnel
 ticket and read once a frame, with no actor channel, datagram path or
-reconnect ([web-network.md](../../runtime/web-runtime/web-network.md#game-traffic)).
+reconnect ([web-network.md](../../apps/web-runtime/web-network.md#game-traffic)).
 
 XNetCreateKey fills an 8-byte system-link ID and a 16-byte key from host OS
 randomness; XNetRandom fills the requested buffer. Register/unregister maintain
@@ -441,7 +441,7 @@ How they wait is `client::WAITS` (`crates/live/live-hle/src/client.rs`):
 | Browser (wasm32) | `Poll` | takes what is there and returns at once; an unanswered request is kept (`client::Asked`, one per read, by what it asked; `State::keep_relay_ask`) and a later read takes its answer |
 
 The browser's worker is a service on the page's one thread
-([web-network.md](../../runtime/web-runtime/web-network.md#the-live-hle-on-one-thread)). A read never runs it: running the queue from inside a read
+([web-network.md](../../apps/web-runtime/web-network.md#the-live-hle-on-one-thread)). A read never runs it: running the queue from inside a read
 would run every queued job and service under whatever lock the read's
 caller holds, which panics on a second lock of a `Mutex` or borrow of a
 `RefCell`. The worker runs between steps, and the read made on a later

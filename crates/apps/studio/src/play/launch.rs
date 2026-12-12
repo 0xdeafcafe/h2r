@@ -209,13 +209,9 @@ pub(crate) fn source_disc(source: &editor_core::MapSource) -> Option<PathBuf> {
         .then(|| root.to_owned())
 }
 
-/// The file stem the game opens a level by: the basename of the scenario
-/// path it is started with (`d:\maps\<basename>.map`, the VFS's key for the
-/// level). It is the level's name for a disc or campaign level; a store
-/// multiplayer level is named `halo3_guardian` and opened as `guardian`
-/// (`sandbox::StoreLevel::open_scenario`), so a copy named for the level
-/// would never be asked for and the game would serve the store's own image.
-/// A disc level keeps its file's name, which the disc serves it by.
+/// A disc level keeps its filename. Otherwise use the scenario basename
+/// the game opens. Store levels include the game prefix in this basename
+/// (`halo3_guardian`, from `sandbox::StoreLevel::open_scenario`).
 fn served_stem(level: &boot::level_boot::Request, disc: &Path) -> String {
     let on_disc = boot::level_boot::disc_levels(disc)
         .is_ok_and(|levels| levels.iter().any(|l| l.name.eq_ignore_ascii_case(&level.name)));

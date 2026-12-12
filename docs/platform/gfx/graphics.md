@@ -242,7 +242,7 @@ wgpu. The mechanisms below hide the cost instead.
   pipeline. It makes a `PendingPipeline` and queues it on the compile
   workers (`H2_GFX_COMPILE_THREADS`, default half the cores clamped to 2-4,
   read through `gfx::options`; none on wasm32, where each pipeline is built
-  inline, [wasm32-port.md](../../runtime/web-runtime/wasm32-port.md)). A
+  inline, [wasm32-port.md](../../apps/web-runtime/wasm32-port.md)). A
   compiler with no workers queues nothing: a draw-priority `submit` builds
   the value there and then, since a caller that only polls
   `Pending::previous_frame` would otherwise wait for good.

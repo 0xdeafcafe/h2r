@@ -118,12 +118,12 @@ impl Category {
     ];
 
     /// The category of the levels imported from `game`
-    /// (`h1_store::key::Game`): one a game the store holds, so a game added
+    /// (`level_store::key::Game`): one a game the store holds, so a game added
     /// to the store has to name its category here.
-    pub fn of_game(game: h1_store::key::Game) -> Category {
+    pub fn of_game(game: level_store::key::Game) -> Category {
         match game {
-            h1_store::key::Game::Halo1 => Category::Halo1,
-            h1_store::key::Game::Halo3 => Category::Halo3,
+            level_store::key::Game::Halo1 => Category::Halo1,
+            level_store::key::Game::Halo3 => Category::Halo3,
         }
     }
 
@@ -200,7 +200,7 @@ pub fn category_of(path: &str) -> Category {
     // store's first game.
     let store_game = offer.and_then(|o| {
         let level = crate::sandbox::level_paths().level(&crate::new_maps::content_path(o, map))?;
-        Some(h1_store::key::split_qualified(&level).map(|(g, _)| g).unwrap_or_default())
+        Some(level_store::key::split_qualified(&level).map(|(g, _)| g).unwrap_or_default())
     });
     match offer.map(|o| o as u32) {
         Some(low) if MAP_PACK_OFFERS.contains(&low) => Category::Halo2,

@@ -1,7 +1,7 @@
 # Halo 1 Xbox sounds (`snd!`) and the Halo 2 sound gestalt
 
 Status: Built. Every sound of the owner's disc decodes and converts sample-identically; loops, promotion and mouth curves are converted; campaign loops are not yet played in a running game.
-Code: `crates/games/h1-assets/src/sounds/` (`h1`, `decode`, `convert`, `gestalt`, `looping`, `audit`, `store`), `crates/games/h1-convert/src/compact.rs`. Tests: `crates/games/h1-assets/tests/sounds/` (`real_disc.rs`, `fields_disc.rs`, `looping_disc.rs`).
+Code: `crates/games/h1-assets/src/sounds/` (`h1`, `decode`, `convert`, `looping`, `audit`, `store`), `crates/formats/tag-writers/src/sounds/` (`gestalt`, `convert`, `merge`, `payload`, `repo`), `crates/games/h1-convert/src/compact.rs`. Tests: `crates/games/h1-assets/tests/sounds/` (`real_disc.rs`, `fields_disc.rs`, `looping_disc.rs`).
 Switch: none.
 
 ```text
@@ -78,7 +78,7 @@ The first *actual count* permutations of a range start a sound; one whose `next`
 
 ## The Halo 2 gestalt (`ugh!`)
 
-[sound.md](../../../formats/tags/sound.md) describes the four blocks `crates/formats/tags` reads; `h1_assets::sounds::gestalt` knows all eleven (playback parameters, scales, import names, pitch range parameters, pitch ranges, permutations, custom playbacks, runtime permutation flags, chunks, promotions, extra infos). On all 30 Halo 2 maps the model accounts for every byte once (`SoundGestalt::decode` refuses anything else) and a rebuilt map decodes to the same model (`retail_gestalts_decode_and_rebuild`).
+[sound.md](../../../formats/tags/sound.md) describes the four blocks `crates/formats/tags` reads; `tag_writers::sounds::gestalt` knows all eleven (playback parameters, scales, import names, pitch range parameters, pitch ranges, permutations, custom playbacks, runtime permutation flags, chunks, promotions, extra infos). On all 30 Halo 2 maps the model accounts for every byte once (`SoundGestalt::decode` refuses anything else) and a rebuilt map decodes to the same model (`retail_gestalts_decode_and_rebuild`).
 
 A converted sound adds a 20-byte `snd!`, one playback and one scale element (shared when identical), import names, a parameters element and pitch range per range, and per playable permutation its name, gain, length in ms and chunks. Chunks are the samples as stored, cut every `0x7ff8` bytes, each a raw resource. Flags take Halo 1's bits 0 and 1 plus `0x400`, `0x800` (distances from the sound class when Halo 1's are 0) and `0x1000` (no cone). Block strides, flag evidence, field meanings and the conversion rules: [reference](notes/2026-12-05-sounds-reference.md#the-halo-2-gestalt-ugh).
 

@@ -3,7 +3,7 @@
 2026-11-29, commit `b7fdef550` (branch of the join, merged on master). The retail
 `default.xbe` lifted by `wasmgen::lift_xbe` (lenient, the image entries) and
 run in wasmi with every import served by the web runtime's helpers
-(`crates/runtime/web-runtime/tests/retail_boot.rs`), on an M-series Mac,
+(`crates/apps/web-runtime/tests/retail_boot.rs`), on an M-series Mac,
 release build.
 
 How to reproduce: build the test binary (`cargo build --release -p

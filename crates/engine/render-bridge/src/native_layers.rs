@@ -11,7 +11,7 @@ use std::sync::{Arc, Mutex};
 
 use guest_layout::memory::GuestMemory;
 use frame_scene::SceneBuilder;
-use native_render::camera::GuestRead;
+use scene_extract::GuestRead;
 
 /// What draws the layers: boot's glue over the plan, the GPU world and
 /// the device.

@@ -403,7 +403,7 @@ fn fs_main(@builtin(position) at: vec4f) -> @location(0) vec4f {
             if draw.empty() {
                 return Ok(false);
             }
-            let probe = scene_extract::flares::Quad { x0: 0, y0: 0, x1: 1, y1: 1, z: draw.z, w: draw.w, area: 1 };
+            let probe = frame_scene::flares::Quad { x0: 0, y0: 0, x1: 1, y1: 1, z: draw.z, w: draw.w, area: 1 };
             let Some(reference) = flare_gpu::reference(&probe, test, t.z_scale) else {
                 return Ok(false);
             };
@@ -461,7 +461,7 @@ fn fs_main(@builtin(position) at: vec4f) -> @location(0) vec4f {
                 (false, _) => None,
                 (true, None) => return Err("depth_clip"),
                 (true, Some(test)) => {
-                    let probe = scene_extract::flares::Quad { x0: 0, y0: 0, x1: 1, y1: 1, z: draw.z, w: draw.w, area: 1 };
+                    let probe = frame_scene::flares::Quad { x0: 0, y0: 0, x1: 1, y1: 1, z: draw.z, w: draw.w, area: 1 };
                     let Some(r) = flare_gpu::reference(&probe, test, t.z_scale) else {
                         return Ok(false);
                     };

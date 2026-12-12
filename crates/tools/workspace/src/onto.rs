@@ -102,6 +102,22 @@ pub fn build_map_settled<'a>(
     finish(set, report)
 }
 
+/// Resolve package conflicts against a freshly compiled scenario image.
+/// The sandbox's slot size can exceed the ordinary multiplayer limit.
+pub(crate) fn build_sandbox_items(
+    bytes: &[u8],
+    packages: &[Loaded],
+    target: &Target<'_>,
+    strict: &BTreeSet<String>,
+    limit: Option<u64>,
+) -> Result<BuiltMap, String> {
+    let mut assets = crate::assets::OfMap::of_map(bytes);
+    let (mut set, report, _) =
+        settle(bytes.into(), packages, target, Some(strict), Some(&mut assets), false)?;
+    set.file_size_limit = limit;
+    finish(set, report)
+}
+
 /// A map [`build_map_streamed`] built: `overlay` over the base.
 #[derive(Debug)]
 pub struct StreamedMap {

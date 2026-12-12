@@ -5,7 +5,7 @@
 //! queues what the socket received, and [`PageTunnel::pump`] takes it once
 //! a frame ([`crate::Hle::tick`]). So the handshake, the QoS lookup and the
 //! datagrams all finish over later frames
-//! (docs/runtime/web-runtime/web-runtime.md, "Game traffic").
+//! (docs/apps/web-runtime/web-runtime.md, "Game traffic").
 //!
 //! The wire is the native one (live_proto::tunnel, docs/live/live-server/dedicated-host/dedicated-host-ops.md,
 //! "Host tunnel") with two differences a browser forces: it never offers

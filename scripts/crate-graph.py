@@ -283,7 +283,7 @@ def layers(args):
 # --- game-split -----------------------------------------------------------
 # Target crate of each top-level module of the `game` crate, by name, so the
 # table holds while modules move into crates/extensions/game*/src and crates/games/h1-runtime/src.
-SPLIT_TOP = "registration plan agent_methods agent_route guest_calls snapshot_probe mixer_meter medal_announcer_tests core_whole_game_tests"
+SPLIT_TOP = "registration hs_runtime plan agent_methods agent_route guest_calls snapshot_probe mixer_meter medal_announcer_tests core_whole_game_tests"
 SPLIT_VR = ("head_eyes head_pose_server head_pose_adb head_look_glue head_audio head_testcard "
             "hand_aim_glue hand_authority hand_interact shield_hand xr_projection vr_rig vr_grip "
             "vr_capture vr_wide frame_writer aim_hit pickup_cue grunt_carry_glue app_control render_record vr_tuning menu_panel vr_record vr_body "
@@ -325,7 +325,7 @@ def split_crate(mod):
         return "render"
     if mod in ("h1_options", "h1_options_row"):
         return "core"
-    if mod.startswith("h1_") or mod == "hs_runtime":
+    if mod.startswith("h1_"):
         return "h1"
     if mod in ("superbounce_font", "bounce_model", "superbounce_options", "pogo_loadout"):
         return "core"

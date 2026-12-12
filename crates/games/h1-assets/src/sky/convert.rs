@@ -336,25 +336,7 @@ pub fn drop_edge_on(model: &mut crate::models::h1::Model) -> usize {
     dropped
 }
 
-/// The model scale (`sky +0x14`) that keeps every surface of a sky whose
-/// nearest one is `nearest` from its origin ([`nearest_surface`]) at least
-/// `reach` from the camera: never below 1.
-///
-/// Halo 1 draws its sky first and the level over it, so a sky surface
-/// nearer the eye than the level (a30's distant ground, 113 units below
-/// the camera) still sits behind it. Halo 2 draws the sky after the opaque
-/// level, depth-tested (the scene loop's sky step, E `0x0002c0bc` calling
-/// `0x0003ede0` after layers 1 to 6), centred on the camera when the
-/// camera translation scale is 1 (E `0x0003ebd0`: the translation is that
-/// scale times the camera position). Scaling the model about the camera
-/// leaves its picture unchanged and only moves it back in depth, so a
-/// level no wider than `reach` is always drawn in front of it.
-pub fn model_scale(nearest: Option<f32>, reach: f32) -> f32 {
-    match nearest {
-        Some(d) if d > 0.0 && reach > d => reach / d,
-        _ => 1.0,
-    }
-}
+pub use tag_writers::sky::model_scale;
 
 fn sub(a: [f32; 3], b: [f32; 3]) -> [f32; 3] {
     [a[0] - b[0], a[1] - b[1], a[2] - b[2]]

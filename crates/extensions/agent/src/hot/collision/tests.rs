@@ -36,7 +36,7 @@ const SBSP_AT: u32 = META + 0x1000;
 /// blocks.
 const ELEMENT: u32 = META + 0x2000;
 const LEAF_CLUSTERS_AT: u32 = META + 0x3000;
-/// A point query's stack and record, for `sim_collision`.
+/// A point query's stack and record, for `sim_collision_bridge`.
 const QUERY: u32 = 0x2000_0000;
 const SCNR: u32 = 0xe000_0000;
 const SBSP: u32 = 0xe111_0001;
@@ -215,7 +215,7 @@ impl Game {
         )
     }
 
-    /// The leaf `point_to_leaf` (`sim_collision`'s native point query)
+    /// The leaf `point_to_leaf` (`sim_collision_bridge`'s native point query)
     /// finds for `(1, 0, 0)` in the structure's collision.
     fn leaf_at_one(&self) -> u32 {
         self.leaf_at(1.0)
@@ -241,7 +241,7 @@ impl Game {
             mxcsr: 0x1fa0,
             ..CpuAbi::default()
         };
-        let ran = sim_collision::bsp::abi::point_to_leaf(&mut c, &mut *g, &sim_collision::WORLD).unwrap();
+        let ran = sim_collision_bridge::bsp::point_to_leaf(&mut c, &mut *g, &sim_collision::WORLD).unwrap();
         assert!(ran.is_some(), "the native point query declined");
         c.eax
     }

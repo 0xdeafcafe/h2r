@@ -11,7 +11,7 @@
 //! (`GfxContext::for_offscreen_canvas`), and the worker's animation frame
 //! callback runs [`Presenter::acquire`] and [`Presenter::present`] once per
 //! page frame. Neither waits: WebGPU shows the canvas's texture when the
-//! callback returns (docs/runtime/web-runtime/wasm32-port.md, `gfx`).
+//! callback returns (docs/apps/web-runtime/wasm32-port.md, `gfx`).
 
 use crate::context::{GfxContext, GfxError};
 

@@ -12,8 +12,6 @@
 //!
 //! The float ray (entry I, `0x00301800`) walks the same program's bytecode
 //! from the tree's [`Source`] with the retail float sequence ([`ray`]).
-#[cfg(feature = "runtime-glue")]
-pub mod abi;
 pub mod boxq;
 mod decode;
 pub mod ray;

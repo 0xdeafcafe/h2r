@@ -1,5 +1,5 @@
 //! `0x002de1b0`, the capsule's ray cast (Halo's pill, vtable `0x00455500`),
-//! in Rust (`sim_collision::mopp::abi::ray::callbacks::capsule_cast_keyed`)
+//! in Rust (`sim_collision_bridge::mopp::ray::callbacks::capsule_cast_keyed`)
 //! against the lifted guest on the IR interpreter, with the nested sphere
 //! cast `0x002deda0` and the stack sphere's destructor (`0x000dc370`, whose
 //! property-map lookup `0x002d7240` runs on half the end-cap casts). Random
@@ -9,7 +9,7 @@
 //! case compares the out byte, the hit record (normal, key, fraction;
 //! untouched on a miss), the MXCSR and the x87 exception flags.
 use super::*;
-use sim_collision::mopp::abi::ray::callbacks::{capsule_cast_keyed, sphere_key};
+use sim_collision_bridge::mopp::ray::callbacks::{capsule_cast_keyed, sphere_key};
 use sim_core::det::{Fp, X87};
 
 const CAST: u32 = 0x002d_e1b0;

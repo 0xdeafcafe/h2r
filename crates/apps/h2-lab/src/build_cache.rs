@@ -16,6 +16,8 @@ use sha2::{Digest, Sha256};
 
 use super::{host::HostConfig, proto, transfer};
 
+mod target;
+
 pub(super) const DEFAULT_OBJECT_LIMIT: u64 = 8 << 30;
 pub(super) const DEFAULT_TARGET_LIMIT: u64 = 32 << 30;
 /// Free space the lab disk keeps (`--disk-floor`). A build under it
@@ -101,9 +103,21 @@ pub(super) fn built_lab(cfg: &HostConfig) -> PathBuf {
 pub(super) fn cargo_command(cfg: &HostConfig, src: &Path, features: &[String]) -> Command {
     let mut cargo = cmd_drive::follow::niced(&cfg.cargo);
     cargo.args(["build", "--release", "-p", "cli", "--bin", "h2"]);
+    cargo.env("CARGO_INCREMENTAL", "0");
     if !features.is_empty() {
         cargo.arg("--features").arg(features.join(","));
     }
+    cargo_env(cfg, src, cargo)
+}
+
+/// The caller has validated each package as one literal name.
+pub(super) fn check_cargo_command(cfg: &HostConfig, src: &Path, packages: &[String]) -> Command {
+    let mut cargo = cmd_drive::follow::niced(&cfg.cargo);
+    cargo.args(["check", "--locked", "--tests"]);
+    for package in packages {
+        cargo.arg("-p").arg(package);
+    }
+    cargo.env("CARGO_INCREMENTAL", "0");
     cargo_env(cfg, src, cargo)
 }
 
@@ -112,6 +126,7 @@ pub(super) fn cargo_command(cfg: &HostConfig, src: &Path, features: &[String]) -
 pub(super) fn lab_cargo_command(cfg: &HostConfig, src: &Path) -> Command {
     let mut cargo = cmd_drive::follow::niced(&cfg.cargo);
     cargo.args(["build", "--release", "-p", "h2-lab", "--bin", "h2-lab"]);
+    cargo.env("CARGO_INCREMENTAL", "0");
     cargo_env(cfg, src, cargo)
 }
 
@@ -431,23 +446,9 @@ pub(super) fn check_abandoned(run: &Path) -> Result<()> {
     Ok(())
 }
 
-/// Cargo may not notice removal of individual build-script outputs. Keep
-/// the whole target warm while it fits and clear it as a unit otherwise.
+/// Logical bytes, counting each hard-linked file once per tree.
 fn size(dir: &Path) -> Result<u64> {
-    let mut bytes = 0u64;
-    for entry in fs::read_dir(dir)? {
-        let entry = entry?;
-        let kind = entry.file_type()?;
-        let len = if kind.is_dir() {
-            size(&entry.path())?
-        } else if kind.is_file() {
-            entry.metadata()?.len()
-        } else {
-            0
-        };
-        bytes = bytes.saturating_add(len);
-    }
-    Ok(bytes)
+    Ok(target::usage(dir)?.bytes)
 }
 
 pub(super) fn prune(cfg: &HostConfig, log: &mut impl Write) -> Result<()> {
@@ -473,18 +474,13 @@ pub(super) fn prune(cfg: &HostConfig, log: &mut impl Write) -> Result<()> {
             cfg.obj_cache_limit
         )?;
     }
-    let target = cfg.dir("target");
+    prune_target(cfg, "release", log)
+}
+
+pub(super) fn prune_target(cfg: &HostConfig, profile: &str, log: &mut impl Write) -> Result<()> {
+    let target = target_dir(cfg);
     ensure_dir(&target)?;
-    let bytes = size(&target)?;
-    if bytes > cfg.target_limit {
-        writeln!(
-            log,
-            "lab: clearing Cargo target ({bytes} bytes exceeds {})",
-            cfg.target_limit
-        )?;
-        fs::remove_dir_all(&target)?;
-        fs::create_dir(target)?;
-    }
+    target::trim(&target, profile, target::Goal::Limit(cfg.target_limit), &mut || None, log)?;
     Ok(())
 }
 
@@ -655,6 +651,17 @@ pub(super) fn reclaim(
     free: &mut impl FnMut() -> Option<u64>,
     log: &mut impl Write,
 ) -> Result<Freed> {
+    reclaim_for_profile(cfg, goal, keep, "release", free, log)
+}
+
+fn reclaim_for_profile(
+    cfg: &HostConfig,
+    goal: Goal,
+    keep: Option<&Path>,
+    profile: &str,
+    free: &mut impl FnMut() -> Option<u64>,
+    log: &mut impl Write,
+) -> Result<Freed> {
     let mut freed = Freed::default();
     let kept_runs = if goal == Goal::All { 0 } else { RUNS_KEPT };
     let old: Vec<_> = finished_runs(cfg).into_iter().skip(kept_runs).collect();
@@ -707,13 +714,12 @@ pub(super) fn reclaim(
     if goal_met(goal, free) {
         return Ok(freed);
     }
-    if target.is_dir() {
-        let bytes = size(&target)?;
-        writeln!(log, "lab: clearing Cargo target ({bytes} bytes)")?;
-        fs::remove_dir_all(&target)?;
-        fs::create_dir(&target)?;
-        freed.cargo_target += bytes;
-    }
+    let target_goal = match goal {
+        Goal::Until(floor) => target::Goal::Floor(floor),
+        Goal::Default | Goal::All => target::Goal::Clear,
+        Goal::Runs => unreachable!(),
+    };
+    freed.cargo_target = target::trim(&target, profile, target_goal, free, log)?;
 
     // kache's store grows with every commit built and nothing trims it, so
     // it goes whenever the steps above were not enough.
@@ -747,6 +753,18 @@ pub(super) fn ensure_free(
     free: &mut impl FnMut() -> Option<u64>,
     log: &mut impl Write,
 ) -> Result<()> {
+    ensure_free_for_profile(cfg, keep, "release", free, log)
+}
+
+/// A buildtime job settles its selected profile before each measurement.
+/// Prefer to keep that profile warm, even when it differs from release.
+pub(super) fn ensure_free_for_profile(
+    cfg: &HostConfig,
+    keep: Option<&Path>,
+    profile: &str,
+    free: &mut impl FnMut() -> Option<u64>,
+    log: &mut impl Write,
+) -> Result<()> {
     let floor = cfg.disk_floor;
     if floor == 0 {
         return Ok(());
@@ -761,7 +779,7 @@ pub(super) fn ensure_free(
         gib(start),
         gib(floor)
     )?;
-    let freed = reclaim(cfg, Goal::Until(floor), keep, free, log)?;
+    let freed = reclaim_for_profile(cfg, Goal::Until(floor), keep, profile, free, log)?;
     let after = free().unwrap_or(u64::MAX);
     writeln!(log, "lab: pruning freed {} bytes, {} GiB free", freed.total(), gib(after))?;
     if after < floor {
@@ -943,6 +961,7 @@ mod tests {
             .filter_map(|(k, v)| Some((k.to_string_lossy().into_owned(), v?.to_owned())))
             .collect();
         assert_eq!(set["CARGO_TARGET_DIR"].as_os_str(), Path::new("/lab/target").as_os_str());
+        assert_eq!(set["CARGO_INCREMENTAL"], "0");
         assert_eq!(built_h2(&cfg), Path::new("/lab/target/release/h2"));
         assert_eq!(built_lab(&cfg), Path::new("/lab/target/release/h2-lab"));
         let lab = lab_cargo_command(&cfg, Path::new("/lab/src/current"));
@@ -1104,6 +1123,105 @@ mod tests {
 
     fn count(dir: &Path) -> usize {
         fs::read_dir(dir).map_or(0, Iterator::count)
+    }
+
+    fn profile_fixture(cfg: &HostConfig, name: &str, age: u64) -> PathBuf {
+        let dir = target_dir(cfg).join(name);
+        fs::create_dir_all(dir.join("deps")).unwrap();
+        fs::write(dir.join("deps/h2-hash"), [0; 100]).unwrap();
+        fs::hard_link(dir.join("deps/h2-hash"), dir.join("h2")).unwrap();
+        File::create(dir.join(".cargo-lock")).unwrap();
+        aged(&dir, age);
+        dir
+    }
+
+    #[test]
+    fn the_budget_counts_hard_links_once_and_trims_only_as_far_as_needed() {
+        let root = scratch("target-limit");
+        let mut cfg = config(&root);
+        let release = profile_fixture(&cfg, "release", 300);
+        let debug = profile_fixture(&cfg, "debug", 200);
+        let play = profile_fixture(&cfg, "play", 100);
+        let mut log = Vec::new();
+        cfg.target_limit = 300;
+        prune_target(&cfg, "release", &mut log).unwrap();
+        assert!(log.is_empty());
+        cfg.target_limit = 200;
+        prune_target(&cfg, "release", &mut log).unwrap();
+        assert!(!debug.exists());
+        assert!(play.join("h2").exists() && release.join("h2").exists());
+        cfg.target_limit = 0;
+        prune_target(&cfg, "release", &mut log).unwrap();
+        assert_eq!(count(&target_dir(&cfg)), 0);
+        assert!(target_dir(&cfg).is_dir());
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn the_floor_keeps_the_buildtime_profile_and_checks_each_incremental_directory() {
+        let root = scratch("target-floor").join("lab");
+        let mut cfg = config(&root);
+        cfg.disk_floor = GIB;
+        let play = profile_fixture(&cfg, "play", 200);
+        let release = profile_fixture(&cfg, "release", 100);
+        let auto = play.join("incremental.kache-auto");
+        let inc = play.join("incremental");
+        for path in [&auto, &inc] {
+            fs::create_dir(path).unwrap();
+            fs::write(path.join("state"), [0; 10]).unwrap();
+        }
+        let mut log = Vec::new();
+        let mut free = || Some(if auto.exists() { 0 } else { GIB });
+        ensure_free_for_profile(&cfg, None, "play", &mut free, &mut log).unwrap();
+        assert!(!release.exists() && !auto.exists());
+        assert!(inc.exists() && play.join("h2").exists());
+        assert!(String::from_utf8(log).unwrap().contains("pruning freed 110 bytes"));
+        fs::remove_dir_all(root.parent().unwrap()).unwrap();
+    }
+
+    #[test]
+    fn a_live_cargo_lock_blocks_even_a_full_target_reset() {
+        let root = scratch("target-busy");
+        let cfg = config(&root);
+        let release = profile_fixture(&cfg, "release", 10);
+        let other = profile_fixture(&cfg, "debug", 20);
+        for path in [
+            target_dir(&cfg).join(".cargo-lock"),
+            release.join(".cargo-build-lock"),
+            release.join(".cargo-artifact-lock"),
+            other.join(".cargo-lock"),
+        ] {
+            let lock = File::create(path).unwrap();
+            lock.try_lock().unwrap();
+            let mut log = Vec::new();
+            prune_target(&cfg, "release", &mut log).unwrap();
+            assert!(String::from_utf8(log).unwrap().contains("skipping Cargo target"));
+            assert!(release.join("h2").exists() && other.join("h2").exists());
+        }
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn target_cleanup_neither_follows_links_nor_claims_bytes_still_linked_elsewhere() {
+        use std::os::unix::fs::symlink;
+        let root = scratch("target-links");
+        let cfg = config(&root);
+        let outside = root.join("outside");
+        fs::create_dir(&outside).unwrap();
+        fs::write(outside.join("keep"), [0; 50]).unwrap();
+        let target = target_dir(&cfg);
+        symlink(&outside, &target).unwrap();
+        assert!(prune_target(&cfg, "release", &mut Vec::new()).is_err());
+        fs::remove_file(&target).unwrap();
+        let release = profile_fixture(&cfg, "release", 0);
+        symlink(&outside, target.join("debug")).unwrap();
+        symlink(&outside, release.join("incremental")).unwrap();
+        fs::hard_link(outside.join("keep"), release.join("cached")).unwrap();
+        assert_eq!(size(&target).unwrap(), 150);
+        let freed = target::trim(&target, "release", target::Goal::Limit(0), &mut || None, &mut Vec::new()).unwrap();
+        assert_eq!(freed, 100);
+        assert_eq!(fs::read(outside.join("keep")).unwrap(), [0; 50]);
+        fs::remove_dir_all(root).unwrap();
     }
 
     #[test]

@@ -47,10 +47,10 @@ fn the_converter_without_a_halo3_disc_says_why_and_writes_nothing() {
     };
     let why = conv.input(&spec()).unwrap_err();
     assert!(why.contains("no Halo 3 disc"), "{why}");
-    // With one but a game "disc" that is no image: the reason, nothing written.
+    // The game path locates the Halo 3 image. The conversion reads
+    // Halo 2 tags from the store and never opens that path as a disc.
     std::fs::write(d.join("halo3.iso"), b"h3").unwrap();
-    let why = conv.input(&spec()).unwrap_err();
-    assert!(why.contains("not a disc image"), "{why}");
+    assert_eq!(conv.input(&spec()).unwrap().path, d.join("halo3.iso"));
     assert!(!data.exists());
     let _ = std::fs::remove_dir_all(&d);
 }
@@ -74,10 +74,9 @@ fn a_disc_found_by_the_caller_is_used_where_it_lies() {
     };
     // Not beside the game disc: not found by name...
     assert!(conv.input(&spec()).unwrap_err().contains("no Halo 3 disc"));
-    // ...but found by the scan, it is the input (the game "disc" is no
-    // image here, so the next check is the one that stops it).
-    conv.iso = Some(iso);
-    assert!(conv.input(&spec()).unwrap_err().contains("not a disc image"));
+    // ...but found by the scan, it is the input.
+    conv.iso = Some(iso.clone());
+    assert_eq!(conv.input(&spec()).unwrap().path, iso);
     let _ = std::fs::remove_dir_all(&d);
 }
 
