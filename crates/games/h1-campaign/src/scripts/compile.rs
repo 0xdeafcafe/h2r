@@ -207,6 +207,10 @@ pub struct Unresolved {
     pub name: String,
 }
 
+/// An encoded syntax node's size, and its data word's offset in it.
+const NODE_SIZE: u32 = 20;
+const NODE_DATA: u32 = 16;
+
 /// Halo 2 script tables, ready to install.
 #[derive(Debug, Clone, Default)]
 pub struct Compiled {
@@ -240,6 +244,11 @@ pub struct Compiled {
     /// Halo 1 `(sleep <negative> [script])` calls compiled as Halo 2's
     /// `sleep_forever`: Halo 2 takes a negative duration as no sleep.
     pub forever: Vec<Unresolved>,
+    /// Atoms whose data word is a string ID, by slot, with the ID's text
+    /// ([`Compiled::name_string`]). [`Compiled::install`] writes each as a
+    /// string-ID fixup, so a build that interns the map's strings again (a
+    /// store level's sandbox image) gives the atom the ID its tags use.
+    pub string_ids: Vec<(u16, String)>,
 }
 
 /// Compiles every global and script of `t`.
@@ -1473,6 +1482,14 @@ impl Compiled {
         left
     }
 
+    /// Names atom `slot`'s data word as the string ID of `text`; its value
+    /// stays whatever [`Compiled::resolve_hooks`] wrote, for a build that
+    /// keeps the converter's string table.
+    pub fn name_string(&mut self, slot: u16, text: &str) {
+        self.string_ids.retain(|(s, _)| *s != slot);
+        self.string_ids.push((slot, text.to_owned()));
+    }
+
     /// The tables as `map::build` blocks, installed into the scenario block
     /// `scnr` (fields per [`field`]). `reference` maps each Halo 1 reference
     /// to its installed group and datum. Unresolved authored references fail before writing.
@@ -1495,7 +1512,11 @@ impl Compiled {
             refs.push(target);
         }
         let nodes: Vec<u8> = self.nodes.iter().flat_map(|n| n.encode()).collect();
-        scnr.block(field::NODES, self.nodes.len() as u32, Block::new(nodes));
+        let mut nodes = Block::new(nodes);
+        for (slot, text) in &self.string_ids {
+            nodes.string_id(u32::from(*slot) * NODE_SIZE + NODE_DATA, text);
+        }
+        scnr.block(field::NODES, self.nodes.len() as u32, nodes);
         scnr.data(field::STRINGS, Block::new(self.strings.clone()));
         scnr.block(
             field::SCRIPTS,

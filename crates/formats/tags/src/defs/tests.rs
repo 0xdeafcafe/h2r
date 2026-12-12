@@ -209,12 +209,27 @@ fn script_node_data_carries_plain_bits_or_a_tag_datum() {
     assert_eq!(read.at("data"), Some(&Val::Datum(Target::Id(id))));
     assert_eq!(read.at("other"), Some(&Val::Word(0x8001_0002)));
 
+    // A string ID atom's text reads as that text and writes back, as a
+    // loose tag's field and as a builder's string-ID fixup.
+    let mut named = tag.clone();
+    let Body::Tree(t) = &mut named.body else {
+        unreachable!()
+    };
+    t.nodes[0].fields = vec![(0, Value::String("pelican_p_l01".into()))];
+    let rec = decode(def, &named).unwrap();
+    assert_eq!(rec.at("data"), Some(&Val::text("pelican_p_l01")));
+    let back = encode(def, named.key.clone(), &rec, Region::Metadata).unwrap();
+    assert_eq!(decode(def, &back).unwrap(), rec);
+    let built = to_built(def, &rec, &mut |_| None).unwrap();
+    assert!(matches!(&built.fixups[0].kind, map::build::FixupKind::StringId(s) if s == "pelican_p_l01"));
+    assert_eq!(from_built(def, &built).unwrap().at("data"), Some(&Val::text("pelican_p_l01")));
+
     // Anything else there is refused.
     let mut bad = tag.clone();
     let Body::Tree(t) = &mut bad.body else {
         unreachable!()
     };
-    t.nodes[0].fields = vec![(0, Value::String("x".into()))];
+    t.nodes[0].fields = vec![(0, Value::Raw(0))];
     assert!(decode(def, &bad).is_err());
 }
 

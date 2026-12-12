@@ -87,7 +87,7 @@ description. Use `\"` for a quotation mark and `\\` for a backslash.
 | `datum groups=...` | 4 | bare datum: `0xffffffff` null; zero names no tag and is written back as zero (`ZERO_DATUM`, `defs/value.rs`; retail's empty-block address under `obje +0xa8`); any other word in a loose tag must be a reference |
 | `raw`, `rawsize of=<offset>` | 4 | raw-resource pointer, and its byte length |
 | `word` | 4 | packed data that can look like an address |
-| `nodedata` | 4 | a script syntax node's data word: plain bits, or the datum of the tag a tag-typed atom names (read as a datum when the loose tag holds a reference there; [haloscript.md](../hs/haloscript.md#syntax-node-wire-record)) |
+| `nodedata` | 4 | a script syntax node's data word: plain bits, the datum of the tag a tag-typed atom names (read as a datum when the loose tag holds a reference there; [haloscript.md](../hs/haloscript.md#syntax-node-wire-record)), or a string ID atom's text (read as a string when the loose tag holds one there, interned by the build like any string ID) |
 | `bsp` | 12 | scenario BSP descriptor |
 | `block <name> <element size> align <n>` | 8 | count and address; the element's fields follow, indented |
 | `data <name> align <n>` | 8 | data reference (bytes) |
