@@ -300,7 +300,11 @@ fn campaign_rebuild_rebinds_script_literals_and_scenery() {
         .unwrap();
     let effect = TagKey::new(FourCC(*b"effe"), "beam");
     let id = set
-        .add_tag(effect.group, &effect.path, TagPayload::Built(Block::zeroed(0x30)))
+        .add_tag(
+            effect.group,
+            &effect.path,
+            TagPayload::Built(Block::zeroed(0x30)),
+        )
         .unwrap();
     // No separate script dependency list. Only the literal pulls in beam.
     let mut syntax = Block::zeroed(0x14 * 3);
@@ -324,7 +328,11 @@ fn campaign_rebuild_rebinds_script_literals_and_scenery() {
     let mut scenario = Block::zeroed(0x3e0);
     scenario.block(0x50, 1, scenery).block(0x238, 3, syntax);
     set.scenario = set
-        .add_tag(opts.scenario.group, &opts.scenario.path, TagPayload::Built(scenario))
+        .add_tag(
+            opts.scenario.group,
+            &opts.scenario.path,
+            TagPayload::Built(scenario),
+        )
         .unwrap();
     let source_map = Map::from_reader(Cursor::new(set.build().unwrap().0)).unwrap();
     let mut shared = SharedFiles::default();
@@ -333,11 +341,21 @@ fn campaign_rebuild_rebinds_script_literals_and_scenery() {
     let (built, _, closure) = from_source(&mut source, &roots, &opts).unwrap();
     let rebound = built.find(effect.group, &effect.path).unwrap();
     assert_ne!(id, rebound);
-    let scnr = closure.tags.iter().find(|t| t.key == opts.scenario).unwrap();
+    let scnr = closure
+        .tags
+        .iter()
+        .find(|t| t.key == opts.scenario)
+        .unwrap();
     let tree = scnr.tree().unwrap();
     assert!(tree.losses.is_empty(), "{:?}", tree.losses);
     let slots = tree.nodes.iter().find(|n| n.size == 0x14).unwrap();
-    assert_eq!(slots.fields, [(0x10, Value::Ref(effect)), (0x24, Value::String("gate".into()))]);
+    assert_eq!(
+        slots.fields,
+        [
+            (0x10, Value::Ref(effect)),
+            (0x24, Value::String("gate".into()))
+        ]
+    );
     let mut map = Map::from_reader(Cursor::new(built.build().unwrap().0)).unwrap();
     let addr = map.tag(built.scenario).unwrap().location.unwrap().address;
     let bytes = map.read_tag_bytes(built.scenario).unwrap();
