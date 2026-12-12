@@ -615,6 +615,31 @@ fn convert_and_enter<R: Read + Seek>(
     // Halo 3's global materials, ported: the sheet a build appends to its
     // globals' materials, whose elements the indices above name.
     item_losses.extend(material_step(store, source, set, inputs, &mut objects, variants, step));
+    // Unreferenced effects are available to other scenarios. Keep an
+    // existing conversion if a placed object supplied additional context.
+    let mut audio = |set: &mut MapSet<R>, id| exported_sound(inputs.sounds, set, id);
+    let library = arsenal::effect_library(
+        set, prefix, inputs.globals, Some(&mut audio), inputs.particles, |k| objects.written.contains_key(k),
+    );
+    objects.library_materials.extend(library.materials);
+    objects.losses.extend(library.losses);
+    for tag in library.tags {
+        if objects.written.contains_key(&tag.key) {
+            continue;
+        }
+        let put = tag.to_store().map_err(|e| e.to_string()).and_then(|built| {
+            let bytes = tags::repo::format::encode(&built.tag);
+            store.put_built(source, CONVERTER, &built).map(|out| (out, bytes)).map_err(|e| e.to_string())
+        });
+        match put {
+            Ok((out, bytes)) => {
+                step.items.add(&out);
+                note_variant(variants, &tag.key, &out);
+                objects.written.insert(tag.key, bytes);
+            }
+            Err(e) => objects.losses.push((tag.key, format!("library tag not stored: {e}"))),
+        }
+    }
     // The map's leaf systems (`lswd`) and muffins (`mffn`): Halo 2 has no
     // form that carries either, so each is a named loss, not a silent skip
     // (h3_convert::ambient).
