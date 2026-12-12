@@ -146,6 +146,22 @@ fn disc_sierra_chief_crater_joins_both_sides() {
     assert_eq!(joined.members[1].clusters, 11..28);
     assert_eq!(joined.members[1].placements, 829..1631);
     let c = &joined.structure;
+    let pf = c.pathfinding.as_ref().unwrap();
+    assert_eq!(pf.checksum, c.checksum);
+    assert_eq!(pf.sectors.len(), 6749);
+    assert_eq!(pf.links.len(), 23208);
+    assert_eq!(pf.hints.len(), 851);
+    assert_eq!(pf.bsp2d_nodes.len(), 23124);
+    assert_eq!(pf.instance_refs.len(), c.placements.len());
+    assert!(pf.validate(Some(c.collision.surfaces.len())).is_empty());
+    let crossings = pf
+        .links
+        .iter()
+        .filter(|l| l.left_sector < 1906 && l.right_sector >= 1906 && l.right_sector != u16::MAX)
+        .count();
+    assert_eq!(crossings, 8);
+    assert_eq!(c.left_out["navigation object projections"], 26);
+    assert_eq!(c.left_out["navigation seam ends left closed"], 11);
     assert_eq!(c.triangles(), expected);
     assert_eq!(c.collision.surfaces.len(), 15452);
     assert_eq!(c.leaf_clusters.len(), 26878);
@@ -201,4 +217,40 @@ fn disc_sierra_chief_crater_joins_both_sides() {
     // One triangle's opposite centroid is solid in the source BSP.
     assert_eq!(crossings, 27);
     assert!(c.level_mopp().is_ok());
+}
+
+#[test]
+fn campaign_writer_attaches_the_checked_graph_to_the_h2_structure() {
+    use map::build::FixupKind;
+    use tags::pathfinding::{PathfindingData, Ref, SBSP_PATHFINDING_FIELD};
+    let mut c = floor();
+    c.pathfinding = Some(PathfindingData {
+        sectors: vec![],
+        links: vec![],
+        refs: vec![Ref::NONE],
+        bsp2d_nodes: vec![],
+        vertices: vec![],
+        object_refs: vec![],
+        hints: vec![],
+        instance_refs: vec![0xffff],
+        checksum: c.checksum,
+        user_hints: vec![vec![0; PathfindingData::USER_HINTS_SIZE]],
+    });
+    let written = c.written(&halo2_globals()).unwrap();
+    let graph = written
+        .root
+        .fixups
+        .iter()
+        .find_map(|f| match &f.kind {
+            FixupKind::Block { count: 1, child } if f.offset as usize == SBSP_PATHFINDING_FIELD => {
+                Some(child)
+            }
+            _ => None,
+        })
+        .unwrap();
+    assert_eq!(graph.bytes.len(), PathfindingData::SIZE);
+    assert_eq!(graph.bytes[0x48..0x4c], c.checksum.to_le_bytes());
+    c.to_store(&halo2_globals()).unwrap();
+    c.checksum ^= 1;
+    assert!(c.written(&halo2_globals()).is_err());
 }

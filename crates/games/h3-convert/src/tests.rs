@@ -769,6 +769,7 @@ pub(crate) fn invented(place: Placement) -> structure::Converted {
         cluster_slots: Vec::new(),
         camera_slots: 0,
         camera_lost: None,
+        pathfinding: None,
     }
 }
 
