@@ -171,6 +171,59 @@ pub fn fit_sun(samples: &[([f32; 3], f32)]) -> Option<[f32; 3]> {
     (energy > 1e-6).then_some(best)
 }
 
+/// The albedo texel that stands for the unlit point of normal `n`, taken
+/// from the lit side and only from a texel the picture shows (on the visible
+/// hemisphere and lit by the fitted `sun`; `own` is the disc's albedo,
+/// `size` the picture's).
+///
+/// The first choice is the point's mirror image across the terminator
+/// plane. It is used when it faces the eye and the sun (the picture painted
+/// it lit); when the reflection falls behind the visible hemisphere (a sun
+/// from the side or behind the moon puts the mirror image of a limb point
+/// round the back) or lands on a point the sun leaves dark (the visible
+/// point with the same image position), no texel stands for it. The source is
+/// then the nearest lit texel of the picture along the terminator's normal in
+/// the image, the sun's direction on the card: a texel the picture shows,
+/// never one read off the unseen side. `None` when no lit texel lies that
+/// way, the texel keeping its own albedo.
+fn lit_source(card: &Card<'_>, own: &[[f32; 4]], (w, h): (usize, usize), n: [f32; 3], sun: [f32; 3]) -> Option<[f32; 4]> {
+    let texel_at = |rho: [f32; 2]| -> Option<[f32; 4]> {
+        let st = card.to_st(rho)?;
+        let (sx, sy) = (((st[0] * w as f32) as usize).min(w - 1), ((st[1] * h as f32) as usize).min(h - 1));
+        Some(own[sy * w + sx])
+    };
+    let c = dot(n, sun);
+    let mirrored = [0, 1, 2].map(|k| n[k] - 2.0 * c * sun[k]);
+    if mirrored[2] > 0.05 {
+        let rho = [mirrored[0], mirrored[1]];
+        if dot(normal_at(rho), sun) > -0.05
+            && let Some(t) = texel_at(rho)
+        {
+            return Some(t);
+        }
+    }
+    // Along the sun's image direction from the point, in 0.02 radii steps.
+    let along = [sun[0], sun[1]];
+    let l = (along[0] * along[0] + along[1] * along[1]).sqrt();
+    if l < 1e-3 {
+        return None;
+    }
+    let (ux, uy) = (along[0] / l, along[1] / l);
+    let from = [n[0], n[1]];
+    for step in 1..=150 {
+        let t = step as f32 * 0.02;
+        let rho = [from[0] + ux * t, from[1] + uy * t];
+        let r2 = rho[0] * rho[0] + rho[1] * rho[1];
+        if r2 > 0.98 * 0.98 {
+            return None;
+        }
+        if dot(normal_at(rho), sun) >= 0.3 {
+            return texel_at(rho);
+        }
+    }
+    None
+}
+
 fn smooth(a: f32, b: f32, x: f32) -> f32 {
     let t = ((x - a) / (b - a)).clamp(0.0, 1.0);
     t * t * (3.0 - 2.0 * t)
@@ -254,11 +307,7 @@ pub fn build(body: &Placed, triangles: Triangles<'_>, level0: &[u8], size: (u32,
             if lit >= 1.0 {
                 continue;
             }
-            let mirrored = [0, 1, 2].map(|k| n[k] - 2.0 * c * sun[k]);
-            let rho = [mirrored[0], mirrored[1]];
-            let Some(st) = card.to_st(rho) else { continue };
-            let (sx, sy) = (((st[0] * w as f32) as usize).min(w - 1), ((st[1] * h as f32) as usize).min(h - 1));
-            let src = own[sy * w + sx];
+            let Some(src) = lit_source(&card, &own, (w, h), n, sun) else { continue };
             for k in 0..3 {
                 out[i][k] = src[k] * (1.0 - lit) + own[i][k] * lit;
             }
@@ -411,6 +460,81 @@ mod tests {
         assert_eq!(phase.albedo.len(), rgba.len());
         let found = dot(phase.sun, sun).clamp(-1.0, 1.0).acos().to_degrees();
         assert!(found < 6.0, "{found}");
+    }
+
+    /// A picture whose texel at disc point `rho` holds `rho` itself (red and
+    /// green, 0 to 1), so a sampled texel says where it was taken from.
+    fn addressed(card: &Card<'_>, size: usize) -> Vec<[f32; 4]> {
+        let mut own = vec![[0.0f32; 4]; size * size];
+        for y in 0..size {
+            for x in 0..size {
+                if let Some(rho) = card.to_rho([(x as f32 + 0.5) / size as f32, (y as f32 + 0.5) / size as f32]) {
+                    own[y * size + x] = [rho[0] * 0.5 + 0.5, rho[1] * 0.5 + 0.5, 0.0, 1.0];
+                }
+            }
+        }
+        own
+    }
+
+    /// The unlit side takes only a texel the picture shows, lit: with a sun
+    /// from the side and behind the moon (the fitted sun of a crescent) the
+    /// mirror image of a limb point is round the back, and the visible point
+    /// at the same image position is itself dark. That texel is no source;
+    /// the nearest lit one along the terminator's normal is.
+    #[test]
+    fn an_unseen_reflection_takes_a_lit_texel_the_picture_shows() {
+        let b = moon();
+        let quad = card_quad(&b);
+        let card = Card::new(&b, &quad);
+        let size = 128;
+        let own = addressed(&card, size);
+        let sun = unit([0.8, 0.0, -0.6]);
+        let at = |rho: [f32; 2]| lit_source(&card, &own, (size, size), normal_at(rho), sun);
+        // The left limb: the reflection is behind the visible hemisphere.
+        let limb = normal_at([-0.97, 0.0]);
+        assert!(limb[2] - 2.0 * dot(limb, sun) * sun[2] < 0.0, "its mirror image is unseen");
+        let old = card.to_st([limb[0] - 2.0 * dot(limb, sun) * sun[0], 0.0]).expect("the old way took this texel");
+        let old_rho = card.to_rho(old).unwrap();
+        assert!(dot(normal_at(old_rho), sun) < 0.0, "which is dark: {old_rho:?}");
+        let got = at([-0.97, 0.0]).expect("a lit texel");
+        let (gx, gy) = ((got[0] - 0.5) * 2.0, (got[1] - 0.5) * 2.0);
+        assert!(dot(normal_at([gx, gy]), sun) >= 0.25 && gx > 0.6, "taken from a lit texel at ({gx}, {gy})");
+        // The middle of the disc: its mirror image faces the eye and is lit,
+        // so it is the source.
+        let middle = at([0.0, 0.0]).expect("the mirror image");
+        assert!(((middle[0] - 0.5) * 2.0 - 0.96).abs() < 0.03, "{middle:?}");
+        // No lit texel that way (the sun straight behind, no image
+        // direction): none, and the texel keeps its own.
+        assert!(lit_source(&card, &own, (size, size), normal_at([-0.5, 0.0]), unit([0.0, 0.0, -1.0])).is_none());
+    }
+
+    /// A moon lit from the side and behind has no dark patch: every disc
+    /// texel with a lit texel to stand for it holds the lit albedo.
+    #[test]
+    fn a_sideways_lit_disc_has_no_dark_patch_left() {
+        let b = moon();
+        let quad = card_quad(&b);
+        let sun = unit([0.9, 0.0, -0.3]);
+        let size = 128;
+        let rgba = paint(&b, &quad, size, 0.6, sun);
+        let phase = build(&b, &quad, &rgba, (size as u32, size as u32)).expect("a painted phase");
+        let card = Card::new(&b, &quad);
+        let mut worst = 1.0f32;
+        let mut n = 0;
+        for y in 0..size {
+            for x in 0..size {
+                let rho = card.to_rho([(x as f32 + 0.5) / size as f32, (y as f32 + 0.5) / size as f32]).unwrap();
+                if rho[0] * rho[0] + rho[1] * rho[1] > 0.75 * 0.75 || rho[1].abs() > 0.5 {
+                    continue;
+                }
+                if dot(normal_at(rho), sun) < -0.35 {
+                    worst = worst.min(f32::from(phase.albedo[(y * size + x) * 4]) / 255.0);
+                    n += 1;
+                }
+            }
+        }
+        assert!(n > 300, "{n} dark texels");
+        assert!(worst > 0.4, "the darkest unlit texel holds albedo {worst}");
     }
 
     /// A full disc, lit from the eye, is no painted phase: it is lit like the
