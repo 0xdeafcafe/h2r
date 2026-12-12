@@ -89,8 +89,19 @@ pub struct Biped {
     pub death_hard_landing_velocity: f32,
     /// `stun_duration` (`+0x334`).
     pub stun_duration: f32,
+    /// Eye heights above the biped origin in world units (`+0x338..+0x33c`).
+    pub standing_camera_height: f32,
+    pub crouching_camera_height: f32,
     /// `crouch_transition_time` (`+0x340`).
     pub crouch_transition_time: f32,
+    /// Pitch range in radians (`+0x344..+0x348`).
+    pub camera_interpolation_start: f32,
+    pub camera_interpolation_end: f32,
+    /// Camera movement scales and exclusion distance (`+0x34c..+0x358`).
+    pub camera_forward_movement_scale: f32,
+    pub camera_side_movement_scale: f32,
+    pub camera_vertical_movement_scale: f32,
+    pub camera_exclusion_distance: f32,
     /// `crouch_transition_velocity` (`+0x370`).
     pub crouch_transition_velocity: f32,
     /// `stunned_movement_threshold`, a `unit` field (`+0x194`).
@@ -224,7 +235,15 @@ impl Biped {
             maximum_hard_landing_velocity: f.f32("maximum_hard_landing_velocity")?,
             death_hard_landing_velocity: f.f32("death_hard_landing_velocity")?,
             stun_duration: f.f32("stun_duration")?,
+            standing_camera_height: f.f32("standing_camera_height")?,
+            crouching_camera_height: f.f32("crouching_camera_height")?,
             crouch_transition_time: f.f32("crouch_transition_time")?,
+            camera_interpolation_start: f.f32("camera_interpolation_start")?,
+            camera_interpolation_end: f.f32("camera_interpolation_end")?,
+            camera_forward_movement_scale: f.f32("camera_forward_movement_scale")?,
+            camera_side_movement_scale: f.f32("camera_side_movement_scale")?,
+            camera_vertical_movement_scale: f.f32("camera_vertical_movement_scale")?,
+            camera_exclusion_distance: f.f32("camera_exclusion_distance")?,
             crouch_transition_velocity: f.f32("crouch_transition_velocity")?,
             stunned_movement_threshold: f.f32("stunned_movement_threshold")?,
             biped_flags_2: f.u32("biped_flags_2")?,

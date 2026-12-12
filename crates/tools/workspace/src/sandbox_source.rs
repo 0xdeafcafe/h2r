@@ -6,7 +6,7 @@
 //!
 //! | Tag | What the build changes |
 //! |---|---|
-//! | the scenario (`scnr`) | each placed object and each character palette entry swapped by role ([`Resolved::object`], [`Resolved::character`]); netgame item spawns the same |
+//! | the scenario (`scnr`) | each placed object and each character palette entry swapped by role ([`Resolved::object`], [`Resolved::character`]); netgame item spawns and campaign starting profile weapons the same |
 //! | an item or vehicle collection (`itmc`, `vehc`) | each entry's object swapped by role, the entry's variant picking the role among those naming its tag ([`Resolved::object_variant`]: `warthog` with `gauss` is the rocket warthog) and the swapped entry taking the target row's variant (none when it has none); an entry whose role is `none` is removed |
 //! | the globals (`matg`) | the player units of the level's mode (`player_representations`), when the unit is not the target sandbox's own, and their `first_person_hands` when the target names arms (`player.arms`); in multiplayer, element 3 (a profile that picks the Elite) takes the target's Elite unit and arms (`player.elite`) where it names them; a mode with no unit is an error |
 //! | the multiplayer Elite biped (`bipd`) | when the Elite row sets `camera` (Halo 1's does not: the biped's own), its standing and crouched camera heights |
@@ -143,9 +143,9 @@ const KINDS: &[Kind] = &[
 /// What the swap did, for the report and the tests.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Applied {
-    /// Placements moved to the target's tag.
+    /// Placements, items and campaign profile weapons moved to the target's tag.
     pub swapped: usize,
-    /// Placements and netgame items removed.
+    /// Placements and items removed, and campaign profile weapon slots cleared.
     pub dropped: usize,
     /// Placements a script names, left as the level has them.
     pub kept: usize,
@@ -506,6 +506,7 @@ impl<S: TagSource> SandboxSource<S> {
             }
         }
         self.renumber_names(&mut rec, &removed);
+        self.swap_campaign_profiles(&key, &mut rec)?;
         self.swap_netgame(&key, &mut rec)?;
         self.swap_character_palette(&key, &mut rec)?;
         self.tag_of(&key, &tag, &rec)
@@ -666,6 +667,43 @@ impl<S: TagSource> SandboxSource<S> {
         }
     }
 
+    /// Scripts pass an index into scnr +0xf8 to unit_add_equipment. Keep every
+    /// profile in place, including empty rows. The runtime skips a null slot
+    /// before reading its round counts (sim_grenade::profile_apply).
+    fn swap_campaign_profiles(&mut self, key: &TagKey, rec: &mut Record) -> Result<()> {
+        if !matches!(rec.get("scenario_type"), Some(Val::Int(0))) {
+            return Ok(());
+        }
+        let Some(Val::Block(profiles)) = rec.get_mut("block_f8") else {
+            return Ok(());
+        };
+        for (index, profile) in profiles.iter_mut().enumerate() {
+            for slot in ["tagref_28", "tagref_34"] {
+                let Some(Val::Ref { target, .. }) = profile.get_mut(slot) else {
+                    continue;
+                };
+                let Target::Key(from) = target else { continue };
+                match self.object(from)? {
+                    Swap::Itself => {}
+                    Swap::Replace { key: to, .. } => {
+                        if to.group != FourCC(*b"weap") {
+                            return Err(self.fail(key, format!(
+                                "profile {index} {slot} requires a weapon, got {to}"
+                            )));
+                        }
+                        set_ref(profile, slot, &to);
+                        self.applied.swapped += 1;
+                    }
+                    Swap::Drop => {
+                        *target = Target::Null;
+                        self.applied.dropped += 1;
+                    }
+                }
+            }
+        }
+        Ok(())
+    }
+
     /// Netgame item spawns name a weapon, vehicle or collection.
     fn swap_netgame(&mut self, key: &TagKey, rec: &mut Record) -> Result<()> {
         let Some(Val::Block(items)) = rec.get("netgame_equipment").cloned() else {
@@ -791,7 +829,10 @@ impl<S: TagSource> SandboxSource<S> {
         // the element itself). In multiplayer the profile's species byte
         // picks 2 (0, the Chief) or 3 (1, the Elite)
         // (`h1_convert::globals::PLAYER_REPRESENTATION`).
-        let arms = target.player_arms.clone();
+        let arms = match mode {
+            Some(0) => target.player_campaign_arms.clone().or_else(|| target.player_arms.clone()),
+            _ => target.player_arms.clone(),
+        };
         let picks: [(usize, TagKey, Option<TagKey>, bool); 2] = match mode {
             Some(0) => [
                 (0, target.player_campaign.clone(), arms.clone(), false),

@@ -1,0 +1,256 @@
+use super::*;
+use crate::tests::{above_origin, halo2_globals, invented, iso_path};
+use h1_convert::clusters::Portal;
+use h1_convert::{collision::locate, query::first_hit};
+use h3_map::{TagId, campaign};
+use tags::collision::Child;
+
+fn member(index: usize) -> ZoneMember {
+    ZoneMember {
+        bsp_index: index,
+        bsp: TagId(10 + index as u32),
+        lighting: TagId(20),
+        lightmap_row: 1 - index,
+    }
+}
+
+fn floor() -> Converted {
+    let mut c = invented(above_origin());
+    c.visibility.clusters.push(Vec::new());
+    c.acoustics.clusters.push([-1; 2]);
+    c
+}
+
+#[test]
+fn two_open_cells_join_across_their_shared_face() {
+    let mut a = floor();
+    let mut b = floor();
+    b.collision.nodes[0].back = Child::Leaf(0);
+    b.collision.nodes[0].front = Child::None;
+    b.collision.surfaces[0].plane |= 0x8000;
+    // The first BSP has a spill cluster. The second source cluster
+    // precedes it, so appending the second set of sections would be wrong.
+    a.spill_parents.push(0);
+    a.sections.push(Default::default());
+    a.visibility = crate::visibility::build(vec![], vec![vec![]], &[0], &mut a.collision, a.bounds)
+        .unwrap()
+        .visibility;
+    b.bounds[1] = 5.0;
+    a.acoustics.clusters.push([-1; 2]);
+    a.cluster_placements.push(Vec::new());
+    let portal = Portal {
+        clusters: [1, 0],
+        plane: 0,
+        centroid: [0.5, 0.5, 0.0],
+        radius: 1.0,
+        flags: 0,
+        vertices: a.collision.vertices.iter().map(|v| v.point).collect(),
+    };
+    let seam = seam::Seam {
+        removed: [vec![true], vec![true]],
+        portals: vec![portal],
+    };
+    let zone = combine([a, b], [member(0), member(1)], seam).unwrap();
+    let mut c = zone.structure;
+    assert_eq!(c.source_clusters, 2);
+    assert_eq!(c.spill_parents, [0]);
+    assert_eq!(
+        c.visibility.clusters,
+        [vec![0, 1, 2, 3, 4, 5, 6], vec![6], vec![]]
+    );
+    for p in &c.visibility.portals[..6] {
+        assert_eq!(p.clusters, [0, 2]);
+    }
+    assert_eq!(
+        c.visibility.portals[1].centroid[0],
+        5.0 + crate::visibility::LINK_MARGIN
+    );
+    assert_eq!(c.sections[1].parts[0].material, 1);
+    assert_eq!(c.placements[1].definition, 1);
+    assert_eq!(c.cluster_placements[1], [1]);
+    cross_instances(&mut c, 1, [[4., 5.]; 3], zone.members[0].placements.clone());
+    assert_eq!(c.cluster_placements[1], [1]);
+    cross_instances(&mut c, 1, [[0., 1.]; 3], zone.members[0].placements.clone());
+    assert_eq!(c.cluster_placements[1], [1, 0]);
+    assert_eq!(c.definitions[1].collision.surfaces[0].material, 1);
+    assert_ne!(c.checksum, zone.members[0].checksum);
+    assert!(c.collision.surfaces.is_empty());
+    assert!(c.collision.refs.is_empty());
+    let (above, below) = ([0.5, 0.5, 0.5], [0.5, 0.5, -0.5]);
+    assert_eq!(locate(&c.collision, above), Some(0));
+    assert_eq!(locate(&c.collision, below), Some(1));
+    assert_eq!(first_hit(&c.collision, above, below), None);
+    assert_eq!(first_hit(&c.collision, below, above), None);
+    c.to_store(&halo2_globals()).unwrap();
+}
+
+#[test]
+fn a_rebased_face_preserves_its_plane_sign_ring_and_leaf_reference() {
+    let mut a = floor().collision;
+    let mut b = a.clone();
+    b.surfaces[0].plane |= 0x8000;
+    b.refs[0].plane |= 0x8000;
+    let map = collision::append(&mut a, b, &[false], 1).unwrap();
+    assert_eq!(map, [Some(1)]);
+    assert_eq!(a.leaves[1].first_ref, 1);
+    assert_eq!(a.refs[1].node, 0x8001);
+    assert_eq!(a.refs[1].plane, 0x8001);
+    assert_eq!(a.surfaces[1].plane, 0x8001);
+    assert_eq!(a.surface_ring(1), [4, 5, 6, 7]);
+    assert_eq!(a.vertices[7].edge, 7);
+    assert_eq!(a.edges[7].right_surface, u16::MAX);
+    assert!(a.validate(2).is_empty());
+}
+
+#[test]
+fn bad_indices_and_oversize_pairs_are_refused() {
+    let mut a = floor();
+    let mut b = floor();
+    a.collision.planes.resize(0x8000, a.collision.planes[0]);
+    assert!(collision::append(&mut a.collision, b.collision.clone(), &[false], 0).is_err());
+    b.cluster_placements[0][0] = 1;
+    let seam = seam::Seam {
+        removed: [vec![false], vec![false]],
+        portals: vec![],
+    };
+    let e = combine([floor(), b], [member(0), member(1)], seam).unwrap_err();
+    assert!(e.to_string().contains("cluster placement"), "{e}");
+}
+
+#[test]
+#[ignore = "reads disc/halo3.iso (H3_ISO)"]
+fn disc_sierra_chief_crater_joins_both_sides() {
+    let Some(path) = iso_path() else {
+        eprintln!("skipped: no disc/halo3.iso (set H3_ISO)");
+        return;
+    };
+    let open = || std::fs::File::open(&path).map(std::io::BufReader::new);
+    let entry = campaign::inventory(open().unwrap())
+        .unwrap()
+        .into_iter()
+        .find(|m| m.info.map_id == 3010)
+        .unwrap();
+    let mut set = h3_map::disc::open_set(open, &entry.info.scenario).unwrap();
+    let mission = campaign::read_mission(&mut set.main, &entry).unwrap();
+    let opening = campaign::sierra_117_opening(&set.main, &mission).unwrap();
+    let prefix = "halo3\\";
+    let source = std::array::from_fn(|i| {
+        super::super::convert(&mut set, opening.members[i].bsp_index, prefix).unwrap()
+    });
+    let [a, b] = &source;
+    let before = [a.collision.clone(), b.collision.clone()];
+    let expected = a.triangles() + b.triangles();
+    let joined = compose(&mut set.main, &mission, opening.zone_index, prefix, source).unwrap();
+    assert_eq!(joined.seam_faces, 28);
+    assert_eq!(joined.members[0].clusters, 0..11);
+    assert_eq!(joined.members[1].clusters, 11..28);
+    assert_eq!(joined.members[1].placements, 829..1631);
+    let c = &joined.structure;
+    let pf = c.pathfinding.as_ref().unwrap();
+    assert_eq!(pf.checksum, c.checksum);
+    assert_eq!(pf.sectors.len(), 6749);
+    assert_eq!(pf.links.len(), 23208);
+    assert_eq!(pf.hints.len(), 851);
+    assert_eq!(pf.bsp2d_nodes.len(), 23124);
+    assert_eq!(pf.instance_refs.len(), c.placements.len());
+    assert!(pf.validate(Some(c.collision.surfaces.len())).is_empty());
+    let crossings = pf
+        .links
+        .iter()
+        .filter(|l| l.left_sector < 1906 && l.right_sector >= 1906 && l.right_sector != u16::MAX)
+        .count();
+    assert_eq!(crossings, 8);
+    assert_eq!(c.left_out["navigation object projections"], 26);
+    assert_eq!(c.left_out["navigation seam ends left closed"], 11);
+    assert_eq!(c.triangles(), expected);
+    assert_eq!(c.collision.surfaces.len(), 15452);
+    assert_eq!(c.leaf_clusters.len(), 26878);
+    for m in &joined.members {
+        assert_eq!(m.surfaces.iter().filter(|s| s.is_none()).count(), 28);
+        assert!(
+            m.clusters
+                .clone()
+                .any(|i| !c.sections[i].indices.is_empty())
+        );
+    }
+    let p = opening.starts[0].position;
+    assert_eq!(c.leaf_clusters[locate(&c.collision, p).unwrap()], 10);
+    assert!(
+        first_hit(&c.collision, p, [p[0], p[1], p[2] - 1.0]).is_some_and(|d| d > 0.0 && d < 0.1)
+    );
+    let expected_leaf = |pos| {
+        locate(&before[0], pos)
+            .or_else(|| locate(&before[1], pos).map(|i| i + before[0].leaves.len()))
+    };
+    // Exercise both trees away from the seam, including solid cells.
+    let mut seed = 987654321_u64;
+    for _ in 0..50000 {
+        let point = std::array::from_fn(|i| {
+            seed = seed.wrapping_mul(6364136223846793005).wrapping_add(1);
+            let t = (seed >> 40) as f32 / 16777216.0;
+            let low = c.bounds[i * 2];
+            low + t * (c.bounds[i * 2 + 1] - low)
+        });
+        assert_eq!(
+            locate(&c.collision, point),
+            expected_leaf(point),
+            "{point:?}"
+        );
+    }
+    let mut crossings = 0;
+    for portal in c.visibility.portals.iter().rev().take(joined.seam_faces) {
+        let plane = c.collision.planes[portal.plane as usize].0;
+        let point = |d: f32| std::array::from_fn(|k| portal.centroid[k] + d * plane[k]);
+        let [back, front] = [point(-0.001), point(0.001)];
+        let mut open = true;
+        for pos in [back, front] {
+            let expect = expected_leaf(pos);
+            assert_eq!(locate(&c.collision, pos), expect);
+            open &= expect.is_some();
+        }
+        if open {
+            assert!(first_hit(&c.collision, back, front).is_none());
+            assert!(first_hit(&c.collision, front, back).is_none());
+            crossings += 1;
+        }
+    }
+    // One triangle's opposite centroid is solid in the source BSP.
+    assert_eq!(crossings, 27);
+    assert!(c.level_mopp().is_ok());
+}
+
+#[test]
+fn campaign_writer_attaches_the_checked_graph_to_the_h2_structure() {
+    use map::build::FixupKind;
+    use tags::pathfinding::{PathfindingData, Ref, SBSP_PATHFINDING_FIELD};
+    let mut c = floor();
+    c.pathfinding = Some(PathfindingData {
+        sectors: vec![],
+        links: vec![],
+        refs: vec![Ref::NONE],
+        bsp2d_nodes: vec![],
+        vertices: vec![],
+        object_refs: vec![],
+        hints: vec![],
+        instance_refs: vec![0xffff],
+        checksum: c.checksum,
+        user_hints: vec![vec![0; PathfindingData::USER_HINTS_SIZE]],
+    });
+    let written = c.written(&halo2_globals()).unwrap();
+    let graph = written
+        .root
+        .fixups
+        .iter()
+        .find_map(|f| match &f.kind {
+            FixupKind::Block { count: 1, child } if f.offset as usize == SBSP_PATHFINDING_FIELD => {
+                Some(child)
+            }
+            _ => None,
+        })
+        .unwrap();
+    assert_eq!(graph.bytes.len(), PathfindingData::SIZE);
+    assert_eq!(graph.bytes[0x48..0x4c], c.checksum.to_le_bytes());
+    c.to_store(&halo2_globals()).unwrap();
+    c.checksum ^= 1;
+    assert!(c.written(&halo2_globals()).is_err());
+}

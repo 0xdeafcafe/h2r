@@ -271,6 +271,107 @@ fn matg_locales_use_descriptor_lengths_across_a_large_raw_gap() {
 }
 
 #[test]
+fn campaign_rebuild_rebinds_script_literals_and_scenery() {
+    use crate::build::{BuildOptions, from_source};
+    use tags::bytes::u32_at;
+    use tags::repo::{TagKey, Value};
+
+    let opts = BuildOptions {
+        cache_type: CacheType::Campaign,
+        name: "syntax".into(),
+        scenario: TagKey::new(FourCC(*b"scnr"), "levels\\syntax"),
+        globals: TagKey::new(FourCC(*b"matg"), "globals"),
+        strings: vec![Some("dummy".into()), Some("extra".into())],
+        header_template: None,
+        low_detail: None,
+        index_word_14: 0,
+    };
+    let mut set = TagSet::new(opts.cache_type, &opts.name, &opts.scenario.path);
+    set.salt_base = 0xde00;
+    for group in [b"matg", b"scnr", b"effe"] {
+        set.add_group(FourCC(*group), None, None);
+    }
+    set.globals = set
+        .add_tag(
+            opts.globals.group,
+            &opts.globals.path,
+            TagPayload::Built(Block::zeroed(0x284)),
+        )
+        .unwrap();
+    let effect = TagKey::new(FourCC(*b"effe"), "beam");
+    let id = set
+        .add_tag(
+            effect.group,
+            &effect.path,
+            TagPayload::Built(Block::zeroed(0x30)),
+        )
+        .unwrap();
+    // No separate script dependency list. Only the literal pulls in beam.
+    let mut syntax = Block::zeroed(0x14 * 3);
+    for (i, (op, ty)) in [(33, 33), (11, 11), (33, 2)].into_iter().enumerate() {
+        let at = 0x14 * i;
+        syntax
+            .put_u16(at, 1)
+            .put_u16(at + 2, op)
+            .put_u16(at + 4, ty)
+            .put_u16(at + 6, 9)
+            .put_u32(at + 8, 0x800c_1c98);
+    }
+    syntax
+        .tag_id(0x10, id)
+        .string_id(0x24, "gate")
+        .put_u32(0x38, id.0);
+    let mut scenery = Block::zeroed(0x5c);
+    scenery
+        .string_id(0x34, "open")
+        .block(0x50, 2, Block::new(vec![0, 0, 1, 0, 1, 0, 2, 0]));
+    let mut scenario = Block::zeroed(0x3e0);
+    scenario.block(0x50, 1, scenery).block(0x238, 3, syntax);
+    set.scenario = set
+        .add_tag(
+            opts.scenario.group,
+            &opts.scenario.path,
+            TagPayload::Built(scenario),
+        )
+        .unwrap();
+    let source_map = Map::from_reader(Cursor::new(set.build().unwrap().0)).unwrap();
+    let mut shared = SharedFiles::default();
+    let mut source = MapSource::new(Schema::builtin(), source_map, &mut shared).unwrap();
+    let roots = [opts.scenario.clone(), opts.globals.clone()];
+    let (built, _, closure) = from_source(&mut source, &roots, &opts).unwrap();
+    let rebound = built.find(effect.group, &effect.path).unwrap();
+    assert_ne!(id, rebound);
+    let scnr = closure
+        .tags
+        .iter()
+        .find(|t| t.key == opts.scenario)
+        .unwrap();
+    let tree = scnr.tree().unwrap();
+    assert!(tree.losses.is_empty(), "{:?}", tree.losses);
+    let slots = tree.nodes.iter().find(|n| n.size == 0x14).unwrap();
+    assert_eq!(
+        slots.fields,
+        [
+            (0x10, Value::Ref(effect)),
+            (0x24, Value::String("gate".into()))
+        ]
+    );
+    let mut map = Map::from_reader(Cursor::new(built.build().unwrap().0)).unwrap();
+    let addr = map.tag(built.scenario).unwrap().location.unwrap().address;
+    let bytes = map.read_tag_bytes(built.scenario).unwrap();
+    let child = |o| (u32_at(&bytes, o + 4) - addr) as usize;
+    let text = |o| map.strings()[(u32_at(&bytes, o) & 0x00ff_ffff) as usize].as_deref();
+    let at = child(0x238);
+    assert_eq!(u32_at(&bytes, at + 0x10), rebound.0);
+    assert_eq!(text(at + 0x24), Some("gate"));
+    assert_eq!(u32_at(&bytes, at + 0x38), id.0);
+    let scenery = child(0x50);
+    assert_eq!(text(scenery + 0x34), Some("open"));
+    let refs = child(scenery + 0x50);
+    assert_eq!(u32_at(&bytes, refs + 4), 0x0002_0001);
+}
+
+#[test]
 fn scenario_rebuild_keeps_bsp_geometry_collision_and_lightmap() {
     use crate::build::{BuildOptions, from_source};
     use map::build::{BspField, FixupKind};

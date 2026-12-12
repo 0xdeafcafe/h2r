@@ -278,4 +278,4 @@ group phmo 0x110 align 4
     0x10 unknown 0x4 seen=many
     0x14 unknown 0x4 seen=const
     0x18 unknown 0x4 seen=const
-    0x1c unknown 0x4 seen=5 -- small integers
+    0x1c u32 material_key -- E 0x001eae93..0x001eaefa preserves the callback's +8, 0x001eb229 reads it, 0x001d25a9 indexes materials with it

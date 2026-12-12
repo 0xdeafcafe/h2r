@@ -471,10 +471,14 @@ static HUD_VIEW: Mutex<Option<Canvas>> = Mutex::new(None);
 /// `point`, in the HUD view being drawn: what the anchor hooks set for a
 /// group the guest lays out (`ANCHOR_READY`), for a widget laid out in
 /// Rust (`hud_native::draw_widget`). `None`: no fitted HUD view is open,
-/// and the device's fit stands.
-pub fn hud_group_fit(anchor: u32, point: [f32; 2]) -> Option<Option<UiFit>> {
+/// and the device's fit stands. A held group uses its authored pivot
+/// even when the widget's local offsets are measured from a corner.
+pub fn hud_group_fit(anchor: u32, point: [f32; 2], held: Option<ui_layout::Anchor>) -> Option<Option<UiFit>> {
     let view = *HUD_VIEW.lock().unwrap_or_else(|e| e.into_inner());
-    view.map(|canvas| canvas.fit(Some((anchor, point))))
+    view.map(|canvas| match held {
+        Some(pivot) => canvas.fit_at(pivot),
+        None => canvas.fit(Some((anchor, point))),
+    })
 }
 
 /// The view just drawn's own camera and the head-turned one
@@ -1835,6 +1839,7 @@ mod tests {
     #[test]
     fn hud_groups_keep_their_safe_inset_size_and_crosshair_on_each_output() {
         for output in [
+            (1280, 720),
             (1600, 1200),
             (1920, 1080),
             (3440, 1440),
@@ -1851,6 +1856,12 @@ mod tests {
                 projected_points_fitted: false,
             head: None,
             };
+            // The top edge's midpoint in the 4:3 frame is (48+272,36).
+            // It stays centred when the two corners move apart.
+            let top = canvas.fit_at(ui_layout::Anchor::Top);
+            let [x, y] = physical(top, output, [320., 36.]);
+            close(x, output.0 as f32 * 0.5);
+            close(y, 36. * unit);
             for (id, point) in [
                 (0, [605., 20.]),
                 (1, [35., 20.]),

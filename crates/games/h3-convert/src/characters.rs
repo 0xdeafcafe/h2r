@@ -149,7 +149,11 @@ fn find<R: Read + Seek>(set: &MapSet<R>, group: &str, path: &str) -> Result<H3Id
 /// The Halo 3 movement numbers of the Spartan's `bipd`, for the globals
 /// sheet's movement table ([`crate::player_globals`]).
 pub fn spartan_numbers<R: Read + Seek>(set: &mut MapSet<R>) -> Result<Biped> {
-    let bipd = find(set, "bipd", SPARTAN_BIPED)?;
+    let player = match set.main.header().map_type {
+        h3_map::MapType::Campaign => CHIEF,
+        _ => SPARTAN,
+    };
+    let bipd = find(set, "bipd", player.biped)?;
     Ok(h3_map::biped::read_biped(&mut set.main, bipd)?)
 }
 
@@ -212,7 +216,7 @@ pub struct BipedSource {
     pub water: Option<crate::vehicles::Water>,
 }
 
-/// Where one Halo 3 multiplayer player character's tags are, and the Halo
+/// Where one Halo 3 player character's tags are, and the Halo
 /// 2 player biped its `bipd` is written over.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Player {
@@ -233,6 +237,15 @@ pub const SPARTAN: Player = Player {
     fp_graphs: FIRST_PERSON_GRAPHS,
     hud: SPARTAN_HUD,
     halo2_template: HALO2_PLAYER,
+};
+
+/// The solo player, with the campaign's own biped, hands and body.
+pub const CHIEF: Player = Player {
+    biped: r"objects\characters\masterchief\masterchief",
+    fp_hands: r"objects\characters\masterchief\fp\fp",
+    fp_body: r"objects\characters\masterchief\fp_body\fp_body",
+    halo2_template: r"objects\characters\masterchief\masterchief",
+    ..SPARTAN
 };
 
 /// The multiplayer Elite (V: every multiplayer map on the disc holds
@@ -300,7 +313,7 @@ pub const ELITE_LOOKS: ShieldLooks = ShieldLooks {
 
 /// The looks of player `p`, by the Halo 2 biped it is written over.
 pub fn shield_looks(p: &Player) -> Option<&'static ShieldLooks> {
-    if p.halo2_template == SPARTAN.halo2_template {
+    if p.halo2_template == SPARTAN.halo2_template || p.halo2_template == CHIEF.halo2_template {
         Some(&SPARTAN_LOOKS)
     } else if p.halo2_template == ELITE.halo2_template {
         Some(&ELITE_LOOKS)
@@ -824,7 +837,15 @@ pub fn biped_floats(b: &Biped) -> Vec<(&'static str, f32)> {
         ("maximum_hard_landing_velocity", b.maximum_hard_landing_velocity),
         ("death_hard_landing_velocity", b.death_hard_landing_velocity),
         ("stun_duration", b.stun_duration),
+        ("standing_camera_height", b.standing_camera_height),
+        ("crouching_camera_height", b.crouching_camera_height),
         ("crouch_transition_time", b.crouch_transition_time),
+        ("camera_interpolation_start", b.camera_interpolation_start),
+        ("camera_interpolation_end", b.camera_interpolation_end),
+        ("camera_forward_movement_scale", b.camera_forward_movement_scale),
+        ("camera_side_movement_scale", b.camera_side_movement_scale),
+        ("camera_vertical_movement_scale", b.camera_vertical_movement_scale),
+        ("camera_exclusion_distance", b.camera_exclusion_distance),
         ("crouch_transition_velocity", b.crouch_transition_velocity),
         ("unit.stunned_movement_threshold", b.stunned_movement_threshold),
         ("height_standing", b.height_standing),
@@ -901,7 +922,7 @@ pub fn biped_numbers(r: &mut Record, b: &Biped) -> Result<Vec<String>> {
     }
     put(r, "flying_flags", Val::Flags(b.flying_flags))?;
     losses.push(
-        "dead sphere, pill and sphere shapes, camera heights and autoaim: Halo 2's player's stay; Halo 3's pills are the collision step's"
+        "dead sphere, pill and sphere shapes and autoaim: Halo 2's player's stay; Halo 3's pills are the collision step's"
             .to_owned(),
     );
     Ok(losses)

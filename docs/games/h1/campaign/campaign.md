@@ -153,9 +153,9 @@ switch `H2_HEALTH_MODEL=halo1`. Details: [health.md](../../h1-runtime/health.md)
 Halo 1's multiplayer maps follow the same rules with a sandbox setting:
 [multiplayer.md](../multiplayer/multiplayer.md).
 
-## 9. The ten levels on a pinned base (**Built**, tests only)
+## 9. Campaign scenarios from exported tags
 
-See [campaign-levels.md](campaign-levels.md#9-the-ten-levels-on-a-pinned-base-built-tests-only).
+See [campaign-levels.md](campaign-levels.md#9-campaign-scenarios-from-exported-tags).
 
 ## 10. Importing (**Built**: `cmd-h1`)
 
@@ -218,7 +218,7 @@ by its XBE, never the game disc or `mappack.iso`) and `h1_store_import_tests`;
 
 | Question | Detail |
 |---|---|
-| Memory | all ten levels fit `0xc24000` on 05a with every BSP and Halo 1 textures; b40 fits exactly, so more b40 content needs a bigger hole (free the base's unreached tags) or less. Its zones (`scnr+0x168`, `0xce898` bytes, mostly firing positions) are the scenario's largest field |
+| Memory | How much room the selected tag closure leaves for AI zones and firing positions in a campaign image |
 | Shader stems | which `stem` templates in the shared maps cover Halo 1's shader types |
 | Pathfinding | generating pathfinding Halo 2's AI accepts |
 

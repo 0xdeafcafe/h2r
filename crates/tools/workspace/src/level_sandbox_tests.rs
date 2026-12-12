@@ -526,6 +526,145 @@ fn names(m: &Map<Cursor<Vec<u8>>>) -> BTreeSet<String> {
         .collect()
 }
 
+/// Exercise the same loose scenario read that determines the image's tag closure.
+fn profile_swap(
+    set: &Resolved,
+    target: &str,
+    rec: &Record,
+) -> tags::repo::Result<(Record, crate::sandbox_source::Applied)> {
+    use crate::authored::InMemory;
+    use crate::sandbox_source::SandboxSource;
+    use tags::repo::TagSource;
+
+    let scenario = k("scnr", r"halo3\levels\solo\010_jungle\010_jungle");
+    let inner = InMemory(BTreeMap::from([(scenario.clone(), tag_of(&scenario, rec))]));
+    let globals = k("matg", r"globals\globals");
+    let mode = match rec.get("scenario_type") {
+        Some(Val::Int(0)) => CacheType::Campaign,
+        _ => CacheType::Multiplayer,
+    };
+    let mut source = SandboxSource::new(
+        inner,
+        set.for_cache(mode).clone(),
+        target,
+        scenario.clone(),
+        globals,
+    )?;
+    let tag = source.read(&scenario)?.unwrap();
+    let out = tags::defs::decode(def_of(scenario.group).unwrap(), &tag).unwrap();
+    Ok((out, source.applied().clone()))
+}
+
+#[test]
+fn campaign_profiles_swap_sierra_slots_without_moving_script_indices() {
+    let sandboxes = [
+        (
+            "halo1",
+            include_str!("../../../../content/halo1/sandboxes/halo1.sandbox.yaml"),
+        ),
+        (
+            "halo2",
+            include_str!("../../../../content/core/sandboxes/halo2.sandbox.yaml"),
+        ),
+        (
+            "halo3",
+            include_str!("../../../../content/halo3/sandboxes/halo3.sandbox.yaml"),
+        ),
+    ]
+    .map(|(id, text)| Sandbox::parse(&format!("{id}.sandbox.yaml"), text).unwrap());
+    let store: BTreeSet<TagKey> = sandboxes
+        .iter()
+        .flat_map(Sandbox::named)
+        .map(|(_, k)| k)
+        .collect();
+    let set = resolve(sandboxes.into(), &store).unwrap();
+    let def = def_of(FourCC(*b"scnr")).unwrap();
+    let mut rec = default_record(def);
+    rec.set("scenario_type", Val::Int(0)).unwrap();
+    rec.set(
+        "scripts",
+        block(def, "scripts", 1, |_, r| {
+            r.set("root_node", Val::Word(0x1234_0000)).unwrap();
+        }),
+    )
+    .unwrap();
+    let ar = k("weap", r"halo3\objects\weapons\rifle\assault_rifle\assault_rifle");
+    let magnum = k("weap", r"halo3\objects\weapons\pistol\magnum\magnum");
+    let battle = k("weap", r"halo3\objects\weapons\rifle\battle_rifle\battle_rifle");
+    let turret = k(
+        "weap",
+        r"halo3\objects\weapons\turret\machinegun_turret\machinegun_turret",
+    );
+    let profiles = block(def, "block_f8", 13, |i, r| {
+        match i {
+            0 => {
+                r.set("name", Val::Bytes(b"chief_initial".to_vec())).unwrap();
+                r.set("tagref_28", as_ref(&ar)).unwrap();
+                r.set("tagref_34", as_ref(&magnum)).unwrap();
+                r.set("rounds_loaded", Val::Int(32)).unwrap();
+                r.set("rounds_total", Val::Int(512)).unwrap();
+                r.set("rounds_loaded_2", Val::Int(8)).unwrap();
+                r.set("rounds_total_2", Val::Int(48)).unwrap();
+                r.set("starting_health_damage", Val::Float(0.25)).unwrap();
+                r.set("starting_fragmentation_grenade_count", Val::Int(2))
+                    .unwrap();
+            }
+            // A synthetic explicit drop before the co-op profile.
+            5 => {
+                r.set("tagref_28", as_ref(&turret)).unwrap();
+                r.set("rounds_loaded", Val::Int(-1)).unwrap();
+            }
+            11 => {
+                r.set("name", Val::Bytes(b"chief_coop_initial".to_vec())).unwrap();
+                r.set("tagref_28", as_ref(&ar)).unwrap();
+                r.set("tagref_34", as_ref(&battle)).unwrap();
+            }
+            _ => {}
+        }
+    });
+    rec.set("block_f8", profiles).unwrap();
+
+    let (native, applied) = profile_swap(&set, "halo3", &rec).unwrap();
+    assert_eq!((applied.swapped, applied.dropped), (0, 0));
+    assert_eq!(native, rec);
+    let (out, applied) = profile_swap(&set, "halo1", &rec).unwrap();
+    assert_eq!((applied.swapped, applied.dropped), (4, 1));
+    let mut expected = rec.clone();
+    let rifle = as_ref(&k("weap", r"halo1\weapons\assault rifle\assault rifle"));
+    let pistol = as_ref(&k("weap", r"halo1\weapons\pistol\pistol"));
+    expected.set("block_f8[0].tagref_28", rifle.clone()).unwrap();
+    expected.set("block_f8[0].tagref_34", pistol).unwrap();
+    expected
+        .set(
+            "block_f8[5].tagref_28",
+            Val::Ref {
+                group: turret.group.as_u32(),
+                target: Target::Null,
+            },
+        )
+        .unwrap();
+    expected.set("block_f8[11].tagref_28", rifle.clone()).unwrap();
+    expected.set("block_f8[11].tagref_34", rifle).unwrap();
+    assert_eq!(out, expected);
+
+    rec.set("scenario_type", Val::Int(1)).unwrap();
+    assert_eq!(profile_swap(&set, "halo1", &rec).unwrap().0, rec);
+}
+
+#[test]
+fn campaign_profiles_require_a_role_in_the_target() {
+    let fx = fixture("profile-missing-role");
+    let def = def_of(FourCC(*b"scnr")).unwrap();
+    let mut rec = default_record(def);
+    rec.set("scenario_type", Val::Int(0)).unwrap();
+    let profiles = block(def, "block_f8", 1, |_, r| {
+        r.set("tagref_34", as_ref(&k("weap", r"a\extra"))).unwrap();
+    });
+    rec.set("block_f8", profiles).unwrap();
+    let err = profile_swap(&fx.set, "bb", &rec).unwrap_err().to_string();
+    assert!(err.contains("extra") && err.contains("bb.sandbox.yaml"), "{err}");
+}
+
 #[test]
 fn level_sandbox_a_miss_builds_and_a_hit_is_the_same_image() {
     let fx = fixture("hit");
@@ -1084,14 +1223,23 @@ fn level_sandbox_sound_gestalt_locale_and_sky_scale_are_made_per_build() {
 
 #[test]
 fn multiplayer_builds_from_a_scenario_with_or_without_an_archived_file() {
-    let fx = fixture("mp-scenario");
+    check_scenario_assembly("mp-scenario", 1);
+}
+
+#[test]
+fn native_campaign_builds_from_a_scenario_with_or_without_an_archived_file() {
+    check_scenario_assembly("campaign-scenario", 0);
+}
+
+fn check_scenario_assembly(name: &str, cache_type: u32) {
+    let fx = fixture(name);
     let repo = TagRepo::open(&fx.root).unwrap();
-    let mut mp = repo.manifest("shared").unwrap();
-    mp.map = "tiny".into();
-    mp.name = "tiny".into();
-    mp.cache_type = 1;
-    mp.scenario = Some(k("scnr", A10));
-    repo.write_manifest(&mp).unwrap();
+    let mut manifest = repo.manifest("shared").unwrap();
+    manifest.map = "tiny".into();
+    manifest.name = "tiny".into();
+    manifest.cache_type = cache_type;
+    manifest.scenario = Some(k("scnr", A10));
+    repo.write_manifest(&manifest).unwrap();
     let levels = SandboxLevels::new(
         fx.root.clone(), fx.images.clone(), fx.set.clone(), Vec::<crate::Loaded>::new(),
     );
@@ -1585,6 +1733,16 @@ fn a_retail_level_with_a_lossy_tag_is_refused_by_name() {
 #[test]
 #[ignore = "reads the multiplayer exports under H2_DATA"]
 fn multiplayer_exports_rebuild_with_all_structure_pairs() {
+    check_structure_pairs(CacheType::Multiplayer);
+}
+
+#[test]
+#[ignore = "reads the campaign exports under H2_DATA"]
+fn campaign_exports_rebuild_with_all_structure_pairs() {
+    check_structure_pairs(CacheType::Campaign);
+}
+
+fn check_structure_pairs(kind: CacheType) {
     let store = content::store::tags_root(&content::store::default_data_root());
     let repo = TagRepo::open(&store).unwrap();
     let dirs = crate::sandbox::checkout_dirs(&std::env::current_dir().unwrap()).unwrap();
@@ -1593,7 +1751,7 @@ fn multiplayer_exports_rebuild_with_all_structure_pairs() {
     let mut failures = Vec::new();
     for stem in repo.maps().unwrap() {
         let m = repo.manifest(&stem).unwrap();
-        if m.cache_type() != CacheType::Multiplayer {
+        if m.cache_type() != kind {
             continue;
         }
         let level = level_ref(&store, &stem).unwrap();
@@ -1605,9 +1763,16 @@ fn multiplayer_exports_rebuild_with_all_structure_pairs() {
                 continue;
             }
         };
-        let map = Map::from_reader(Cursor::new(image.bytes)).unwrap_or_else(|e| panic!("{stem}: {e}"));
+        let mut map = Map::from_reader(Cursor::new(image.bytes)).unwrap_or_else(|e| panic!("{stem}: {e}"));
         assert_eq!(map.scenario().unwrap().name.as_ref(), Some(&level.scenario.path), "{stem}");
         assert_eq!(map.globals().unwrap().name.as_ref(), Some(&level.globals.path), "{stem}");
+        let lights: Vec<_> = map.tags().iter()
+            .filter(|t| t.group == FourCC(*b"ltmp") && t.location.is_some())
+            .map(|t| t.id).collect();
+        for id in lights {
+            tags::structure::Lightmap::read(&mut map, id)
+                .unwrap_or_else(|e| panic!("{stem} lightmap {id:?}: {e}"));
+        }
         for group in [FourCC(*b"sbsp"), FourCC(*b"ltmp")] {
             let exported = m.tags.iter().filter(|(k, _)| k.group == group).count();
             let built = map.tags().iter().filter(|t| t.group == group && t.location.is_some()).count();
@@ -1616,5 +1781,5 @@ fn multiplayer_exports_rebuild_with_all_structure_pairs() {
         checked += 1;
     }
     assert!(failures.is_empty(), "{checked} built, failures\n{}", failures.join("\n"));
-    assert!(checked > 0, "no multiplayer manifests at {}", store.display());
+    assert!(checked > 0, "no {kind:?} manifests at {}", store.display());
 }
