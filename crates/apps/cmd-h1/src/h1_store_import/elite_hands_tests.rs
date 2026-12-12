@@ -91,7 +91,7 @@ fn elite_selects_its_disc_copies_and_preserves_shared_multiplayer_copies() {
 #[test]
 #[ignore = "reads H1_ISO and the exported gameplay tags in H2_TAGS"]
 fn multiplayer_only_elite_has_a_complete_loose_body_and_fitted_arms() {
-    use super::super::open_source;
+    use super::super::{DiscIndex, open_source};
     let path = std::path::PathBuf::from(std::env::var_os("H1_ISO").expect("set H1_ISO"));
     let mut iso = Xiso::open(BufReader::new(File::open(&path).unwrap())).unwrap();
     let disc = Disc::open(&mut iso).unwrap();
@@ -102,13 +102,12 @@ fn multiplayer_only_elite_has_a_complete_loose_body_and_fitted_arms() {
         level: LevelKind::Multiplayer,
         file: None,
     };
-    let opened = open_source(Some(&mut disc), &source, &[], &Default::default()).unwrap();
+    let index = DiscIndex::from(&disc);
+    let opened = open_source(Some(&index), &source, &[], &Default::default()).unwrap();
     let dir = tempfile::tempdir().unwrap();
     let mut store = Store::open(dir.path()).unwrap();
     let mut bases = Bases {
         root: std::env::var_os("H2_TAGS").expect("set H2_TAGS").into(),
-        disc: dir.path().join("absent.iso"),
-        files: Default::default(),
         modes: Default::default(),
     };
     let map = &opened.h1;
