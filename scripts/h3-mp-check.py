@@ -84,7 +84,11 @@ def run(call, case, captures=None, campaign=False):
     if call("session.status")["at"]["phase"] == "gameplay":
         call("game.menu")
     call("session.wait", until={"phase": "menu"}, timeout_ms=220000)
-    call("settings.set", key="game.sandbox", value=sandbox)
+    if campaign:
+        call("settings.set", key="game.sandbox.campaign", value=sandbox)
+        call("settings.set", key="game.sandbox.gameplay", value=sandbox)
+    else:
+        call("settings.set", key="game.sandbox", value=sandbox)
     load = call("game.load", scenario=level)
     kind = "campaign" if campaign else "multiplayer"
     if not load["queued"] or load["kind"] != kind:
