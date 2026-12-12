@@ -687,7 +687,7 @@ impl Volumes {
             (depth_only, group)
         });
         let colour = w.colour.clone();
-        let commands: Commands = Box::new(move |encoder: &mut wgpu::CommandEncoder| {
+        Some(Box::new(move |encoder: &mut wgpu::CommandEncoder| {
             encoder.copy_buffer_to_buffer(&src, src_at, &dst, 0, len);
             if let Some((atmosphere, planned, staged)) = &luts {
                 for ((source, at), buffer, offset, length) in staged {

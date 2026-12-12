@@ -183,7 +183,7 @@ impl App {
     /// picker is reachable before a local survey.
     pub fn acquire_refusal(&self, preset: &SkyPreset, own: bool, have: Option<&[SurveyPart]>) -> Option<String> {
         let art = art_of(preset, have, own);
-        let world = self.patch_state.world.as_ref().map(|(_, _, w)| std::sync::Arc::clone(w));
+        let world = self.patch_state.world.as_ref().map(|(_, _, _, w)| std::sync::Arc::clone(w));
         match &world {
             Some(w) => sources(preset, &art, &mut |p| find_sky_in(w, p), &mut |m, p| find_in(w, m, p)).err(),
             // No Index: the checks that need none (a structure, a missing
