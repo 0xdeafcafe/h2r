@@ -2553,7 +2553,9 @@ impl Play {
     /// stands (`play::fly_out`).
     pub fn walk_here(&mut self, app: &mut App, at: Option<Vec3>) {
         let pos = at.unwrap_or_else(|| ground(app, app.session.camera().target));
-        if std::mem::take(&mut app.pairing.held) {
+        // A game at rest, or one frozen by Pause, runs again under the new Spartan.
+        let held = std::mem::take(&mut app.pairing.held);
+        if held || std::mem::take(&mut self.sim_paused) {
             app.pairing.figure = None;
             self.resume();
         }

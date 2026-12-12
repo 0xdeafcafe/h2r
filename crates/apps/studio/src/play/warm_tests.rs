@@ -541,6 +541,8 @@ fn play_with_no_spartan_walks_here() {
 #[test]
 fn edit_pauses_in_place() {
     let (_t, game, mut app, mut play) = playing("mode-edit");
+    // The switch needs the own game: a child process behind the link.
+    play.child = Some(std::process::Command::new("/bin/sleep").arg("30").spawn().unwrap().into());
     until(&mut play, &mut app, "the gate offered", |p, _| p.rests());
     assert_eq!(play.mode_name(&app), "play");
     play.request(Request::Mode { play: false, here: false });
@@ -556,6 +558,8 @@ fn edit_pauses_in_place() {
 #[test]
 fn play_with_a_paused_spartan_resumes() {
     let (_t, game, mut app, mut play) = playing("mode-resume");
+    // The switch needs the own game: a child process behind the link.
+    play.child = Some(std::process::Command::new("/bin/sleep").arg("30").spawn().unwrap().into());
     until(&mut play, &mut app, "the gate offered", |p, _| p.rests());
     play.request(Request::Mode { play: false, here: false });
     until(&mut play, &mut app, "paused", |p, _| p.sim_paused());
@@ -573,6 +577,8 @@ fn play_with_a_paused_spartan_resumes() {
 #[test]
 fn spartan_to_camera_walks_again() {
     let (_t, game, mut app, mut play) = playing("mode-here");
+    // The switch needs the own game: a child process behind the link.
+    play.child = Some(std::process::Command::new("/bin/sleep").arg("30").spawn().unwrap().into());
     play.live_edits = true;
     until(&mut play, &mut app, "the gate offered", |p, _| p.rests());
     play.request(Request::Mode { play: false, here: false });

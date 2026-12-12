@@ -144,7 +144,7 @@ pub fn draw(ui: &Ui, app: &App, actions: &mut Vec<Action>) -> bool {
         actions.push(Action::Cinematic(CinematicAction::ScrubEnd));
     }
     if ui.is_item_hovered() {
-        ui.set_item_tooltip("Click or drag to scrub; Studio's own game follows. Ctrl/Cmd + wheel zooms, Shift + wheel pans");
+        ui.set_item_tooltip("Drag to scrub (the game follows); Cmd+wheel zooms, Shift+wheel pans");
     }
 
     let marks = timeline::marks(&tracks);
