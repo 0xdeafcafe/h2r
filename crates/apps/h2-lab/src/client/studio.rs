@@ -44,7 +44,8 @@ pub(super) fn run(r: &Remote, args: Vec<String>) -> Result<()> {
         act,
     })?;
     let mut conn = r.connect()?;
-    conn.call(json!({"cmd": "studio", "target": target, "pid": pid, "act": act}))?;
+    conn.call(json!({"cmd": "studio", "target": target, "pid": pid, "act": act}))
+        .map_err(pairing_error)?;
     relay(&mut conn)
 }
 
@@ -89,5 +90,30 @@ fn relay(conn: &mut Conn) -> Result<()> {
             Err(e) if e.kind() == io::ErrorKind::BrokenPipe => return Ok(()),
             written => written?,
         }
+    }
+}
+
+/// Hosts without this command answer with the whole list of known
+/// protocol variants. Tell Studio which binary needs the update.
+fn pairing_error(error: anyhow::Error) -> anyhow::Error {
+    if error.to_string().starts_with("unknown variant `studio`") {
+        anyhow::anyhow!(
+            "The lab host does not support Studio pairing. Update h2-lab on the host to a build with the studio command."
+        )
+    } else {
+        error
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn an_unsupported_host_and_an_unavailable_game_are_distinct() {
+        let message = |why: &str| super::pairing_error(anyhow::anyhow!("{why}")).to_string();
+        assert!(
+            message("unknown variant `studio`, expected one of `status`, `update`")
+                .contains("Update h2-lab on the host")
+        );
+        assert_eq!(message("no game running"), "no game running");
     }
 }

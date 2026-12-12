@@ -22,15 +22,6 @@ use serde_json::{Value, json};
 /// The lab binary, which every test drives with the words `h2 lab` forwards.
 const LAB: &str = env!("CARGO_BIN_EXE_h2-lab");
 
-/// The `h2` built beside `h2-lab` (`cargo build -p cli`): cargo gives a test
-/// only its own package's binaries. Only `h2 agent games` needs it, to name the
-/// host's agent directory the way a player's `h2` does.
-fn h2_beside_lab() -> PathBuf {
-    let h2 = Path::new(LAB).with_file_name("h2");
-    assert!(h2.is_file(), "build h2 first: cargo build -p cli ({} is missing)", h2.display());
-    h2
-}
-
 /// A fake `h2`: `build` makes an image directory; `play` logs its
 /// arguments and environment, writes frames to the CSV one per 50 ms until
 /// H2_BOOT_STOP_AT_PRESENT, writes input and agent artifacts, prints a frame
@@ -2249,8 +2240,6 @@ fn lab_studio_keeps_one_session_that_reads_unless_it_acts() {
     let _ = fs::remove_dir_all(host_home_of(&lab.dir));
 }
 
-/// The agents directory the host scans: where its own `h2 agent games`
-/// says (the host runs under `host-home`).
 #[test]
 fn lab_player_data_brings_back_the_players_newest_sessions_without_consent() {
     let lab = Lab::named("pdata");
@@ -2300,17 +2289,15 @@ fn lab_player_data_brings_back_the_players_newest_sessions_without_consent() {
     let _ = fs::remove_dir_all(host_home_of(&lab.dir));
 }
 
+/// Match the isolated host's HOME and XDG_CACHE_HOME. The tests only
+/// need the discovery directory, so they can run with just h2-lab built.
 fn host_agents_dir(lab: &Lab) -> PathBuf {
     let home = host_home_of(&lab.dir);
-    let o = Command::new(h2_beside_lab())
-        .args(["agent", "games"])
-        .env("HOME", &home)
-        .env("XDG_CACHE_HOME", &home)
-        .env_remove("H2_AGENT")
-        .output()
-        .unwrap();
-    let text = String::from_utf8_lossy(&o.stdout).into_owned();
-    let dir = PathBuf::from(text.trim().strip_prefix("no game is listening in ").unwrap());
+    let dir = host_dirs::cache_dir(host_dirs::Convention::HOST, |key| {
+        matches!(key, "HOME" | "XDG_CACHE_HOME").then(|| home.as_os_str().to_owned())
+    })
+    .unwrap()
+    .join(agent_proto::discover::DIR);
     fs::create_dir_all(&dir).unwrap();
     dir
 }

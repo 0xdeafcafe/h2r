@@ -64,6 +64,8 @@ Nothing is paired until **Pair** is clicked.
 
 Studio opens one [lab relay](../cli/lab-runs.md) per link on macOS.
 Install matching `h2-lab` binaries beside Studio and on the host.
+If the host lacks the `studio` command, the link reports which binary
+needs updating. Pair again once the host supports it.
 
 Run jobs allow controls. The host enforces the player read list and filters
 `session.methods`. If the connection ends, pair again to choose the game.

@@ -319,6 +319,24 @@ fn losing_the_session_forgets_the_service_and_says_why() {
 }
 
 #[test]
+fn lab_viewers_get_an_immediate_refusal_for_writes_and_can_still_capture() {
+    let (_t, _game, mut app, _play, _fake) = setup("vr-lab-read");
+    Arc::make_mut(app.pairing.link.as_mut().unwrap()).lab_read_only = true;
+    let mut api = crate::api::Api::new();
+    let gv = studio_proto::method::GAME_VR;
+    let before = app.pairing.requests.len();
+    for op in ["enable", "disable", "pose", "replay", "replay_stop"] {
+        let err = api.call(&mut app, gv, json!({"op":op, "file":"sample.h2vr"})).unwrap_err();
+        assert_eq!(err.code, studio_proto::code::REFUSED);
+        assert!(err.message.contains("Allow player controls"));
+    }
+    assert_eq!(app.pairing.requests.len(), before);
+    for op in ["capture", "recordings", "perf", "status"] {
+        api.call(&mut app, gv, json!({"op":op})).unwrap();
+    }
+}
+
+#[test]
 fn without_a_game_a_request_is_refused_by_name() {
     let mut app = App::new();
     let mut play = Play::new();

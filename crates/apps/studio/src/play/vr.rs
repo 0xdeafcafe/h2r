@@ -66,6 +66,20 @@ pub enum VrOp {
     PerfWatch,
 }
 
+impl VrOp {
+    /// Refuse writes before queuing them or changing local pose/replay state.
+    pub(super) fn refusal(&self, lab_read_only: bool) -> Option<&'static str> {
+        use VrOp::*;
+        let writes = match self {
+            Enable { .. } | Disable | Pose { .. } | Replay(_) | ReplayStop => true,
+            Status | Capture(_) | Frame | CaptureWide(_) | Recordings | PerfWatch => false,
+        };
+        (lab_read_only && writes).then_some(
+            "read-only lab session. Pair again with Allow player controls to change the game",
+        )
+    }
+}
+
 /// An eye capture the panel shows.
 pub struct Shot {
     pub path: PathBuf,
@@ -276,14 +290,15 @@ impl Play {
         if !self.is_paired() {
             return Some("not paired".into());
         }
-        if self.lab_read_only() && self.methods.is_some() && !self.has_method(name) {
-            return Some("read-only lab session. Pair again with Allow player controls to change the game".into());
-        }
         self.require_method(name).err()
     }
 
     /// One `game.vr` operation.
     pub(super) fn vr_request(&mut self, app: &mut App, op: VrOp) {
+        if let Some(why) = op.refusal(self.lab_read_only()) {
+            self.vr.say(format!("VR: {why}"), true);
+            return;
+        }
         let (name, params, what) = match op {
             VrOp::Status => (method::VR_STREAM_STATUS, Value::Null, "status"),
             VrOp::Enable { lan } => (

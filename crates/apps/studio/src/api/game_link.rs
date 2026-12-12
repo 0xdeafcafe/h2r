@@ -474,6 +474,7 @@ pub(super) fn link_status(app: &App) -> Result<Value, RpcError> {
     let Some(link) = app.pairing.link.as_deref() else { return Ok(status) };
     status["link"] = json!({
         "state": link.state.name(),
+        "lab_read_only": link.lab_read_only,
         "text": link.text,
         "why": link.why,
         "issues": link.issues.iter().map(|issue| issue.wire()).collect::<Vec<_>>(),

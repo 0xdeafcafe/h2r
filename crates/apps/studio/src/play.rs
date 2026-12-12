@@ -269,6 +269,7 @@ pub struct LinkView {
     /// The game this editor started: its level, socket and mode.
     pub own: Option<OwnGame>,
     pub paired: bool,
+    pub(crate) lab_read_only: bool,
     pub(crate) controls: capabilities::Controls,
     pub paused: bool,
 }
@@ -727,6 +728,7 @@ impl Play {
             can_stop: self.child.is_some() || self.own_game(),
             own: self.own_view(),
             paired,
+            lab_read_only: self.lab_read_only(),
             controls: self.controls(),
             paused,
         };

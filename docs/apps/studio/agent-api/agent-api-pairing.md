@@ -58,6 +58,9 @@ One game session per Studio instance, launched or connected locally or through a
   `lab://lab-mac/player/4321` selects a specific process. Player sessions
   only read unless the address ends in `?act=1`. The relay allows controls
   on run jobs. A dropped link needs a fresh connection.
+  `game.status` exposes `link.lab_read_only`. When true, `game.vr` refuses
+  enable, disable, pose and replay controls with `REFUSED` before queuing.
+  Status, performance, recordings and captures remain available.
   [Pair over lab](../game-view.md#pair-over-lab) covers the relay and VR captures.
 - **Walk here and Launch.** `game.play {mode: "walk", at?: [x,y,z],
   superbounce?: bool}` is
