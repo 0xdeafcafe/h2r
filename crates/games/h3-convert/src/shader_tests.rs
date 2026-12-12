@@ -755,15 +755,24 @@ fn a_colour_function_is_read_as_the_retail_blobs_are() {
     assert_eq!(r.pieces[0], [f32::from_bits(0x7f7f_ffff), 1.0, 0.0]);
     assert_eq!(r.colours[2], [0.0, 1.0, 1.0]);
     // ghost_metal's occupied_boost: two pieces, flat to 0.475, then rising,
-    // of an object function the renderer has no value for.
+    // of an object function.
     let mut boost = vec![0u8; 0x44];
     boost[..0x34].copy_from_slice(&colour_blob(8, 2, [0, 0x00436fe9, 0], [2, 0x0400_00cd, 0x3ef3_3333, 0, 0]));
     for (k, w) in [0x0400_0000u32, 0x7f7f_ffff, 0x3ff3_cf3e, 0xbf67_9e7b].into_iter().enumerate() {
         boost[0x34 + 4 * k..0x38 + 4 * k].copy_from_slice(&w.to_be_bytes());
     }
     let ColourRead::Moves(b) = colour_fn(&boost, "occupied_boost", 0.0) else { panic!("moves") };
-    assert_eq!((b.input, b.piece_count), (h3_tags::shader::INPUT_UNSEEN, 2));
+    assert_eq!((b.input, b.piece_count), (h3_tags::shader::FrameInput::OccupiedBoost as u8, 2));
     assert!((b.piece_at(0.25) - 0.0).abs() < 1e-6 && (b.piece_at(1.0) - 1.0).abs() < 1e-2);
+    // The object's glow, speech and driver seat are inputs a draw can give;
+    // a function with no value (the vehicle's engine power) is not.
+    use h3_tags::shader::FrameInput;
+    for (name, input) in [("random_glow", FrameInput::RandomGlow), ("talking", FrameInput::Talking), ("driver_seat_power", FrameInput::DriverSeatPower)] {
+        let ColourRead::Moves(f) = colour_fn(&boost, name, 0.0) else { panic!("moves") };
+        assert_eq!(f.input, input as u8, "{name}");
+    }
+    let ColourRead::Moves(e) = colour_fn(&boost, "engine_power", 0.0) else { panic!("moves") };
+    assert_eq!(e.input, h3_tags::shader::INPUT_UNSEEN);
     // A weapon function a draw can give is its input.
     let ColourRead::Moves(heat) = colour_fn(&ramp, "heat", 0.0) else { panic!("moves") };
     assert_eq!(heat.input, h3_tags::shader::FrameInput::Heat as u8);

@@ -221,7 +221,9 @@ pub const METER_STEPS: u8 = 32;
 /// shaders of the same name read; `None` for the compass, which Halo 2
 /// has no function for (the viewer's heading is the view's).
 fn function_of(input: h3_tags::shader::FrameInput) -> Option<u32> {
-    use frame_scene::object::{BODY_VITALITY, HEAT, PRIMARY_AMMUNITION, PRIMARY_AMMUNITION_ONES, PRIMARY_AMMUNITION_TENS, SHIELD_VITALITY};
+    use frame_scene::object::{
+        BODY_VITALITY, DRIVER_SEAT_POWER, HEAT, OCCUPIED_BOOST, PRIMARY_AMMUNITION, PRIMARY_AMMUNITION_ONES, PRIMARY_AMMUNITION_TENS, RANDOM_GLOW, SHIELD_VITALITY, TALKING,
+    };
     use h3_tags::shader::FrameInput;
     match input {
         FrameInput::BodyVitality => Some(BODY_VITALITY),
@@ -230,6 +232,10 @@ fn function_of(input: h3_tags::shader::FrameInput) -> Option<u32> {
         FrameInput::AmmunitionTens => Some(PRIMARY_AMMUNITION_TENS),
         FrameInput::Heat => Some(HEAT),
         FrameInput::Ammo => Some(PRIMARY_AMMUNITION),
+        FrameInput::RandomGlow => Some(RANDOM_GLOW),
+        FrameInput::Talking => Some(TALKING),
+        FrameInput::DriverSeatPower => Some(DRIVER_SEAT_POWER),
+        FrameInput::OccupiedBoost => Some(OCCUPIED_BOOST),
         FrameInput::Compass => None,
     }
 }
@@ -265,7 +271,14 @@ pub fn map_frame(
             let n = frames_of(base);
             ((n > 1).then(|| ((turns.rem_euclid(1.0) * n as f32) as u32).min(n - 1)), None)
         }
-        FrameInput::Heat | FrameInput::Ammo | FrameInput::BodyVitality | FrameInput::ShieldVitality => (None, None),
+        FrameInput::Heat
+        | FrameInput::Ammo
+        | FrameInput::BodyVitality
+        | FrameInput::ShieldVitality
+        | FrameInput::RandomGlow
+        | FrameInput::Talking
+        | FrameInput::DriverSeatPower
+        | FrameInput::OccupiedBoost => (None, None),
         FrameInput::AmmunitionOnes | FrameInput::AmmunitionTens => (value.map(|v| (v.clamp(0.0, 1.0) * 10.0).round() as u32), None),
     }
 }
@@ -640,7 +653,7 @@ impl H3Objects {
             }
             None => &mut self.maps,
         };
-        let (group, live) = world::batch_group(&self.device, queue, &self.layouts, &self.defaults, &shader, &self.unread, maps, &mut image, |curves, bumps| {
+        let (group, live, _) = world::batch_group(&self.device, queue, &self.layouts, &self.defaults, &shader, &self.unread, maps, &mut image, |curves, bumps| {
             object_uniform(&shader, curves, bumps, colours)
         });
         self.lives.extend(live.map(|l| l.with_inputs(inputs, METER_STEPS)));
@@ -871,9 +884,16 @@ pub fn sky_view(view: &ViewInputs) -> ViewInputs {
 /// ([`world::surface_atmosphere`]): its material's on a level that takes
 /// Halo 3's, none under Halo 2's authored fog, which fogs it instead.
 pub fn atmosphere_of(shader: &h3_tags::shader::Halo3Shader, sky: bool, fog: world::LevelFog) -> h3_tags::shader::Atmosphere {
-    match shader.atmosphere {
+    atmosphere_at(shader, sky, fog, crate::camera_atmosphere::slot())
+}
+
+/// [`atmosphere_of`] with the camera's cluster in atmosphere slot `slot`
+/// ([`crate::camera_atmosphere`]): a material that follows the camera's
+/// cluster draws under that slot's setting.
+pub fn atmosphere_at(shader: &h3_tags::shader::Halo3Shader, sky: bool, fog: world::LevelFog, slot: u8) -> h3_tags::shader::Atmosphere {
+    match shader.atmosphere_at(slot) {
         Some(a) if sky => a,
-        _ => world::surface_atmosphere(shader, fog),
+        _ => world::surface_atmosphere_at(shader, fog, slot),
     }
 }
 
@@ -1104,6 +1124,23 @@ mod tests {
         }
     }
 
+    /// A material that follows the camera's cluster draws under its
+    /// cluster's slot, a sky part and an object part on a Halo 3 level
+    /// alike; the other levels draw none.
+    #[test]
+    fn a_camera_selecting_part_draws_under_its_clusters_slot() {
+        use world::LevelFog::{Halo2, Halo3};
+        let slot = |v: f32| -> h3_tags::shader::Atmosphere { std::array::from_fn(|k| [v + k as f32; 4]) };
+        let s = h3_tags::shader::Halo3Shader { atmosphere: Some(slot(1.0)), camera_atmospheres: vec![slot(1.0), slot(10.0)], ..Default::default() };
+        for sky in [true, false] {
+            assert_eq!(atmosphere_at(&s, sky, Halo3, 0), slot(1.0));
+            assert_eq!(atmosphere_at(&s, sky, Halo3, 1), slot(10.0));
+            assert_eq!(atmosphere_at(&s, sky, Halo3, 7), slot(1.0), "past the table: slot 0");
+        }
+        assert_eq!(atmosphere_at(&s, true, Halo2, 1), slot(10.0), "a sky part draws it whatever the fog");
+        assert_eq!(atmosphere_at(&s, false, Halo2, 1), h3_tags::shader::ATMOSPHERE_OFF, "Halo 2's fog fogs an object part");
+    }
+
     /// A sky part's depth is clamped to the far plane, its range kept; an
     /// opaque sky part writes depth, a blended one does not.
     #[test]
@@ -1256,6 +1293,28 @@ mod tests {
         // A vitality is no frame input: a map frame follows none.
         let framed = Halo3Shader { self_illum: Some(SelfIllum { frame: Some(FrameInput::ShieldVitality), ..Default::default() }), ..Default::default() };
         assert_eq!(map_frame(&framed, &f, None, |_| 4), (None, None));
+    }
+
+    /// A colour function of the object's random glow, its talking, or its
+    /// driver seat's power or occupied boost reads the draw's value of it in
+    /// steps.
+    #[test]
+    fn a_colour_follows_the_objects_glow_speech_and_seat() {
+        use frame_scene::{FunctionValues, object::{DRIVER_SEAT_POWER, OCCUPIED_BOOST, RANDOM_GLOW, TALKING}};
+        use h3_tags::shader::{ColourFn, FrameInput, Halo3Shader, SelfIllum};
+        let follows = |input: FrameInput| Some(ColourFn { count: 2, input: input as u8, to: 1.0, piece_count: 1, pieces: [[f32::MAX, 1.0, 0.0], [0.0; 3], [0.0; 3]], ..Default::default() });
+        let pick = |inputs: [FrameInput; 3]| Halo3Shader {
+            self_illum: Some(SelfIllum::default()),
+            colour_fns: inputs.map(follows),
+            ..Default::default()
+        };
+        let mut f = FunctionValues::default();
+        f.insert(RANDOM_GLOW, 0.25);
+        f.insert(TALKING, 1.0);
+        f.insert(DRIVER_SEAT_POWER, 0.5);
+        f.insert(OCCUPIED_BOOST, 0.75);
+        assert_eq!(colour_inputs(&pick([FrameInput::RandomGlow, FrameInput::Talking, FrameInput::DriverSeatPower]), &f), [Some(8), Some(32), Some(16)]);
+        assert_eq!(colour_inputs(&pick([FrameInput::OccupiedBoost, FrameInput::RandomGlow, FrameInput::Talking]), &f), [Some(24), Some(8), Some(32)]);
     }
 
     /// The family's fragment stage with the object vertex stage parses and

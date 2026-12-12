@@ -117,6 +117,8 @@ bytes and the extension has none. A melee slot Halo 3 leaves empty (the multipla
 threshold (Halo 3 `unit +0x194`, Halo 2's `unit +0x128`) and for
 `biped_flags_2` bits 0 to 6 (Halo 2's `physics_flags`, `+0x264`).
 
+Each damage section's `instant_responses` are Halo 2's block of the same name (`characters::instant_response`): response type, constraint damage type, damage threshold, region and new state, effect and delay marker names, response delay, constraint group, ejecting seat label, skip fraction, destroyed child marker and total damage threshold, and the flags bits Halo 2 names alike (0 to 17 and 19 to 24). The two damage reporting types are matched to Halo 2's by name (`characters::reporting_type`; Halo 3's magnum, spectre and warthog are Halo 2's magnum pistol and its two drivers); Halo 3's own number is always kept in the `hlmt` extension (`h3_collision_damage_reporting_type`, `h3_response_damage_reporting_type`, `0x104`, `0x105`), and a type with no Halo 2 name leaves Halo 2's field at its default, named. Not converted, named: the shield effects and an instant response's transition, damage and delay effects (a model's effects are not converted from here; a player takes Halo 2's shield effects, `apply_shield_looks`), a response's secondary region, destroy-instance group and custom response label, and flag bits 18 and 25 to 28. Test: `damage_information_lands_in_new_damage_info`, `reporting_types_match_by_name` (`characters_tests.rs`).
+
 The `hlmt` damage information is Halo 2's own block, `new_damage_info`
 (`hlmt +0x60`, `0xf8` long, at most one element), and every Halo 3
 number the port reads is a field of it under the same name and unit:

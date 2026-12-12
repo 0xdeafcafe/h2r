@@ -415,11 +415,21 @@ pub enum LevelFog {
 
 impl LevelFog {
     /// The fog of a level whose scenario atmosphere block (`scnr +0x340`,
-    /// `native_render::load::scenario_atmospheres`) has `count` elements: the
-    /// import writes one when the level's content authors `[fog]`, none
-    /// otherwise.
-    pub fn of_scenario(count: u32) -> Self {
-        if count > 0 { Self::Halo2 } else { Self::Halo3 }
+    /// `native_render::load::scenario_atmosphere_fades`) has elements with
+    /// these fade distances: the import writes one unmarked element when
+    /// the level's content authors `[fog]`, none otherwise, and one element
+    /// a camera atmosphere slot, marked by
+    /// [`h3_tags::shader::CAMERA_ELEMENT_FADE`], when the level's palettes
+    /// name several settings and it authors no fog.
+    pub fn of_scenario(fades: &[f32]) -> Self {
+        if Self::camera_slots(fades) { Self::Halo3 } else { Self::Halo2 }
+    }
+
+    /// Whether the block is empty or only camera atmosphere slots: the
+    /// level draws under Halo 3's atmosphere, and its clusters' `+0x6f` are
+    /// slots when the block is not empty.
+    pub fn camera_slots(fades: &[f32]) -> bool {
+        fades.iter().all(|&f| f == h3_tags::shader::CAMERA_ELEMENT_FADE)
     }
 }
 
@@ -428,7 +438,15 @@ impl LevelFog {
 /// Halo 2's authored fog or for a material that draws none
 /// (`don_t_fog_me`, a setting that is off).
 pub fn surface_atmosphere(shader: &Halo3Shader, fog: LevelFog) -> h3_tags::shader::Atmosphere {
-    match (fog, shader.atmosphere) {
+    surface_atmosphere_at(shader, fog, 0)
+}
+
+/// [`surface_atmosphere`] when the camera's cluster takes camera
+/// atmosphere slot `slot` ([`crate::camera_atmosphere::slot`]): a material
+/// that follows the camera's cluster draws under that slot's setting
+/// ([`Halo3Shader::atmosphere_at`]).
+pub fn surface_atmosphere_at(shader: &Halo3Shader, fog: LevelFog, slot: u8) -> h3_tags::shader::Atmosphere {
+    match (fog, shader.atmosphere_at(slot)) {
         (LevelFog::Halo3, Some(a)) => a,
         _ => h3_tags::shader::ATMOSPHERE_OFF,
     }
@@ -619,7 +637,7 @@ pub(crate) fn batch_group(
     maps: &mut MapCache,
     map_image: &mut dyn FnMut(u64) -> Option<(Image, Curve)>,
     uniform: impl FnOnce([[Curve; 2]; LAYERS], [bool; LAYERS]) -> [f32; BATCH_FLOATS],
-) -> (wgpu::BindGroup, Option<crate::colour_fns::Live>) {
+) -> (wgpu::BindGroup, Option<crate::colour_fns::Live>, wgpu::Buffer) {
     let (white, grey, flat) = (&d.white, &d.grey, &d.flat);
     // A map the pack lacks reads the default, which is stored
     // linear-to-gamma-2 like the maps it stands for.
@@ -727,7 +745,8 @@ pub(crate) fn batch_group(
     entries.push(wgpu::BindGroupEntry { binding: ENV_BINDING, resource: tv(&cube) });
     entries.push(wgpu::BindGroupEntry { binding: 16, resource: wgpu::BindingResource::Sampler(&d.clamped) });
     let group = device.create_bind_group(&wgpu::BindGroupDescriptor { label: Some("h3 batch"), layout: &layouts.batch, entries: &entries });
-    (group, crate::colour_fns::Live::of(s, &buffer))
+    let live = crate::colour_fns::Live::of(s, &buffer);
+    (group, live, buffer)
 }
 
 /// The floats of the per-batch uniform block.
@@ -1044,6 +1063,10 @@ pub struct H3World {
     /// The materials whose self-illumination colours move with time: their
     /// batch blocks, written each frame ([`H3World::frame_write`]).
     lives: Vec<crate::colour_fns::Live>,
+    /// The materials that follow the camera's cluster: their batch blocks
+    /// and camera atmosphere tables, whose slot's setting is written each
+    /// frame ([`H3World::frame_write`], [`crate::camera_atmosphere`]).
+    cameras: Vec<(wgpu::Buffer, Vec<h3_tags::shader::Atmosphere>)>,
     /// Per world batch, its material when the material is a look here.
     batch_materials: Vec<Option<u16>>,
     pipelines: HashMap<Built, wgpu::RenderPipeline>,
@@ -1182,6 +1205,7 @@ impl H3World {
         let mut groups_of = |bundle: Option<&Bundle>| {
             let mut material_groups = HashMap::with_capacity(drawn.len());
             let mut lives: Vec<crate::colour_fns::Live> = Vec::new();
+            let mut cameras: Vec<(wgpu::Buffer, Vec<h3_tags::shader::Atmosphere>)> = Vec::new();
             let mean = {
                 let levels: Vec<&ShLevel> = bundle.iter().flat_map(|b| b.sh_pages.iter().filter_map(|p| p.mips.first())).collect();
                 let m = mean_texel(&levels).map(|k| [k.map(f16_pack)]);
@@ -1215,28 +1239,34 @@ impl H3World {
                 if reads_change_colours(s) {
                     logging::warn_once!(target: "native_render", "halo 3 structure materials that read change colours draw them white: a structure part has no object");
                 }
-                let (group, live) = batch_group(device, queue, &layouts, &defaults, s, &page.layers, &mut *maps, map_image, |curves, bumps| {
+                let (group, live, buffer) = batch_group(device, queue, &layouts, &defaults, s, &page.layers, &mut *maps, map_image, |curves, bumps| {
                     let mut u = batch_uniform(s, lit, curves, bumps);
                     put_atmosphere(&mut u, &surface_atmosphere(s, fog));
                     u
                 });
                 lives.extend(live);
+                // A material that follows the camera's cluster takes its
+                // slot's setting each frame ([`H3World::frame_write`]).
+                if fog == LevelFog::Halo3 && !s.camera_atmospheres.is_empty() {
+                    cameras.push((buffer, s.camera_atmospheres.clone()));
+                }
                 material_groups.insert(m, group);
             }
-            (material_groups, lives)
+            (material_groups, lives, cameras)
         };
-        let (own, mut lives) = groups_of(bundle);
+        let (own, mut lives, mut cameras) = groups_of(bundle);
         let ours = match ours {
             Some(o) => {
-                let (groups, more) = groups_of(Some(o));
+                let (groups, more, more_cameras) = groups_of(Some(o));
                 lives.extend(more);
+                cameras.extend(more_cameras);
                 groups
             }
             None => HashMap::new(),
         };
         let material_groups = [own, ours];
         let batch_materials = world.batches.iter().map(|b| looks.contains_key(&b.material).then_some(b.material)).collect();
-        Some(Self { looks, layouts, frame, frame_groups, material_groups, lives, batch_materials, pipelines: HashMap::new(), camera: camera_buffer, start: camera, driver: None, wraps, lights })
+        Some(Self { looks, layouts, frame, frame_groups, material_groups, lives, cameras, batch_materials, pipelines: HashMap::new(), camera: camera_buffer, start: camera, driver: None, wraps, lights })
     }
 
     /// Binds the view group again when the device's sun or the latest
@@ -1449,6 +1479,7 @@ impl ShaderFamily for H3World {
             (self.lights.list.clone(), 0, lights),
         ];
         writes.extend(self.lives.iter().flat_map(|l| l.writes(camera.time)));
+        writes.extend(camera_writes(&self.cameras, crate::camera_atmosphere::slot()));
         writes
     }
 
@@ -1613,6 +1644,20 @@ impl Transparents {
             }),
         )
     }
+}
+
+/// The writes that put the atmosphere of camera slot `slot` in each
+/// camera-following material's batch block (floats [`ATMOSPHERE`] on,
+/// 28 of them): what `put_atmosphere` writes.
+fn camera_writes(cameras: &[(wgpu::Buffer, Vec<h3_tags::shader::Atmosphere>)], slot: u8) -> Vec<Write> {
+    cameras
+        .iter()
+        .filter_map(|(buffer, table)| {
+            let a = h3_tags::shader::pick_atmosphere(table, slot)?;
+            let bytes: Vec<u8> = a.iter().flatten().flat_map(|x| x.to_le_bytes()).collect();
+            Some((buffer.clone(), (ATMOSPHERE * 4) as u64, bytes))
+        })
+        .collect()
 }
 
 /// The camera the world last drew with ([`H3World::frame_write`]).

@@ -214,6 +214,19 @@ fn the_decal_family_covers_diffuse_decals() {
     assert_eq!(approximations(&picks("diffuse_only", "alpha_blend")).len(), 1);
 }
 
+#[test]
+fn a_pre_lighting_decal_names_a_loss_only_where_the_order_changes_the_pixel() {
+    for blend in ["multiply", "double_multiply", "opaque"] {
+        assert_eq!(render_pass_loss(&picks("diffuse_only", blend)), None, "{blend}");
+    }
+    for blend in ["alpha_blend", "additive", "pre_multiplied_alpha"] {
+        assert!(render_pass_loss(&picks("diffuse_only", blend)).is_some(), "{blend}");
+    }
+    let mut post = picks("diffuse_only", "alpha_blend");
+    post.iter_mut().find(|(c, _)| c == "render_pass").unwrap().1 = "post_lighting".into();
+    assert_eq!(render_pass_loss(&post), None);
+}
+
 /// Riverworld's decal palette: every system reads, the rock and grass
 /// decals draw, and the animated date decal is named, not drawn.
 #[test]

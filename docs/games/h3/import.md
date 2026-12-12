@@ -75,7 +75,7 @@ One table; each row's owner page holds the detail. Size: S under a day, M a few 
 | `rmsh` specular (two-lobe Phong, masks), environment maps, simple lights' gel and specular | 11 | [materials.md](materials.md), [dynamic-lighting.md](dynamic-lighting.md) | L | Standard family first matched to retail |
 | Glass and halogram against retail: glass's specular and cube map, `g_exposure.w`, Halo 3's own transparent sort, blended parts in a multiview pass | 11 | [materials.md](materials.md), "Blend modes" | M | A matched capture; the specular port (row above) |
 | Decals: palettized, tinted and animated `rmd ` options, random rotation and mirror, collision-surface projection, a capture to compare | 8, 11 | [decals.md](decals.md) | M | A matched capture |
-| Halo 3's atmosphere on decals, water and Halo 2 objects of a level without `[fog]`; the camera cluster's setting on a map with an atmosphere palette | 8, 11 | [materials.md](materials.md), "The atmosphere" | S | A level drawn without `[fog]` against a capture |
+| Halo 3's atmosphere on decals, water and Halo 2 objects of a level without `[fog]`; a blend between the camera cluster's settings, if retail has one | 8, 11 | [materials.md](materials.md), "The atmosphere" | S | A level drawn without `[fog]` against a capture |
 | Probe constants (`static_sh`) for objects | 5 | [materials.md](materials.md), "Object lighting" | M | Layout read; empty on Guardian, so objects take the lightmap under them (stand-in) |
 | Retail's other probe rays, object hits, temporal cache and floor; PRT ambient | 5 | [dynamic-lighting.md](dynamic-lighting.md), "Object probes" | M | PRT streams not carried |
 | Dynamic lights and the live sun on Halo 3 surfaces seen in game, both Lighting values | 11 | [dynamic-lighting.md](dynamic-lighting.md) | S | A game run |
@@ -235,7 +235,6 @@ A loss is something a conversion leaves out or changes and names (a shader's det
 | Where | What |
 |---|---|
 | console | one block per kind, after the last map: `<n> shaders with a loss:` then each kind with its count of distinct tags and up to 3 example tags (numbers and bracketed lists in a reason are folded, so `starting grenades [2, 0, 0, 0]` and `[1, 1, 0, 0]` are one kind); then one block per level for its placement losses (`placed without`, `not placed`); then the line naming the file |
-| note | the loss every shader has, "its camera atmosphere follows the camera's cluster", is said once as a note and is not counted |
 | file | `<data>/tags/halo3/losses.txt`, every loss as `<tag>: <why>` under a `== <map> ==` section; a run replaces the sections of the maps it imported and keeps the others |
 | `--verbose` | also prints every loss, tag by tag |
 

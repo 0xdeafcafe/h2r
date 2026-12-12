@@ -119,10 +119,10 @@ pub fn hud<R: Read + Seek>(store: &mut Store, source: &Source, set: &mut MapSet<
         let key = h3_convert::structure::key(prefix, FourCC(*b"nhdt"), &format!("{name}{}", hud::NHDT_SUFFIX));
         let built = catch_unwind(AssertUnwindSafe(|| -> Result<Option<(Built, hud::Plan, bool)>, String> {
             let chud = hud::read(&mut set.main, id).map_err(|e| e.to_string())?;
-            let unit = chud.collections.iter().any(|c| c.class == "shield");
+            let unit = chud.is_unit();
             // A turret's weapon HUD (the Shade's `v_shade`) has a crosshair
             // and no stats; `hud::plan_weapon` draws both kinds.
-            let weapon = chud.collections.iter().any(|c| matches!(c.class.as_str(), "weapon_stats" | "crosshair"));
+            let weapon = chud.is_weapon();
             let scoreboard = last(&name).eq_ignore_ascii_case(SCOREBOARD);
             let plan = match (unit, weapon, scoreboard) {
                 (true, _, _) => hud::plan_unit(&chud),

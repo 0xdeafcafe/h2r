@@ -136,10 +136,11 @@ pub const APPROXIMATED: &[(&str, &str, &str)] = &[(
 )];
 
 /// What a material's animated colours lose: a colour function of an object
-/// function the renderer has no value for (a glow's random_glow; the weapon
-/// functions and the vitalities it has) reads the function at 0, and one of a kind not read is
+/// function the renderer has no value for (a `variant`, `health`; the weapon
+/// functions, the vitalities, `random_glow`, `talking` and the driver seat's
+/// power it has) reads the function at 0, and one of a kind not read is
 /// drawn at its first value ([`colour_fn`]).
-pub const COLOUR_LOSS_INPUT: &str = "colour functions of an object function the renderer has no value for (random_glow, talking, driver_seat_power, occupied_boost, ...): drawn at the function's value 0";
+pub const COLOUR_LOSS_INPUT: &str = "colour functions of an object function the renderer has no value for (variant, health, stowed, engine_power, ...): drawn at the function's value 0";
 pub const COLOUR_LOSS_KIND: &str = "colour functions that are not a transition, a periodic wave or a multi-spline (linear keys, splines, exponents), or a transition over time: drawn at their first values";
 
 /// What a material's own values draw as a simpler thing, on top of its
