@@ -1451,3 +1451,22 @@ fn a_floating_vehicle_carries_its_water_values_in_the_extension() {
     assert_eq!(float(&r, "water_density"), 0.0);
     assert_eq!(r.at("h3_behaviours"), Some(&Val::Flags(0)));
 }
+
+#[test]
+fn a_seat_flag_the_sim_runs_has_no_loss_and_one_it_does_not_names_its_reason() {
+    // Run: melee instant killable, blocks headshots, disallow AI shooting,
+    // prevents weapon stowing (its own by-design line).
+    for name in ["melee instant killable", "blocks headshots", "disallow AI shooting", "prevents weapon stowing"] {
+        assert_eq!(seat_flag_unrun(name), None, "{name}");
+    }
+    // Not run: each says why, and none says the sim reads nothing.
+    for (bit, name) in [(21, "leader preference"), (22, "allows exit and detach"), (24, "exits to ground"), (25, "closes early opens late"), (26, "forward from attachment"), (28, "closes early opens early"), (29, "closes late opens late")] {
+        assert!(SEAT_FLAGS_CARRIED_NAMES.contains(&(bit, name)), "{name}");
+        let why = seat_flag_unrun(name).unwrap_or_else(|| panic!("{name} has no reason"));
+        assert!(!why.contains("no sim code reads it") && !why.contains("no sim reads"), "{name}: {why}");
+    }
+    // Every carried name is either run or has a reason of its own.
+    for (_, name) in SEAT_FLAGS_CARRIED_NAMES {
+        assert_ne!(seat_flag_unrun(name), Some("no sim code reads it"), "{name}");
+    }
+}

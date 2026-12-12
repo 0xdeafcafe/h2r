@@ -105,6 +105,44 @@ pub trait ApplyHost: ScaleHost + ReportHost {
     fn apply_report(&mut self, report: u32, victim: Datum) -> impl Future<Output = ()> + Send;
     /// `b8540(stack: object)`.
     fn delete(&mut self, object: Datum) -> impl Future<Output = ()> + Send;
+    /// Whether `object` is a rider whose seat blocks headshots
+    /// ([`crate::seat_ext::blocks_headshots`]): a hit on a headshotable
+    /// section of it lands on a body section instead. Halo 2's seats block
+    /// none, so the default is no.
+    fn blocks_headshots(&self, object: Datum) -> bool {
+        let _ = object;
+        false
+    }
+}
+
+/// The section flag a head carries: `headshotable` (bit 7 of the section's
+/// flags byte at `+4`, `tag-defs-data/defs/hlmt.txt`).
+const SECTION_HEADSHOTABLE: u8 = 0x80;
+/// A damage section's size in the information (`0x38` bytes, its size at `+8`).
+const SECTION_BYTES: u32 = 0x38;
+
+/// Whether the information's section `word` is a head.
+fn headshotable<H: ApplyHost + ?Sized>(h: &H, info: u32, word: u32) -> bool {
+    let at = h.read_u32(info.wrapping_add(0xc0)).wrapping_add(word.wrapping_mul(SECTION_BYTES));
+    h.read_u8(at.wrapping_add(4)) & SECTION_HEADSHOTABLE != 0
+}
+
+/// The section a blocked headshot lands on: the first section a link names
+/// that is not a head, else the first section of the information with a
+/// size that is not a head. `None` when every section is a head.
+fn body_section<H: ApplyHost + ?Sized>(h: &H, info: u32, def2: u32, links: &[Link]) -> Option<u32> {
+    let count = h.read_u32(info.wrapping_add(0xbc)) as i32;
+    for l in links {
+        let entry = h.read_u32(def2.wrapping_add(0x6c)).wrapping_add(u32::from(l.entry).wrapping_mul(0x1c));
+        let word = i32::from(h.read_u16(entry.wrapping_add(0x0c)) as i16);
+        if word >= 0 && word < count && !headshotable(h, info, word as u32) {
+            return Some(word as u32);
+        }
+    }
+    let base = h.read_u32(info.wrapping_add(0xc0));
+    (0..count.max(0) as u32).find(|&w| {
+        !headshotable(h, info, w) && h.f32_at(base.wrapping_add(w.wrapping_mul(SECTION_BYTES)).wrapping_add(8)) > 0.0
+    })
 }
 
 /// One kept link: the entry's index and its weight.
@@ -253,6 +291,7 @@ async fn sections<H: ApplyHost + Send>(
         sum += l.weight;
     }
     let small = h.f32_at(SMALL);
+    let blocked = h.blocks_headshots(object);
     for l in &links {
         let entry = h.read_u32(def2.wrapping_add(0x6c)).wrapping_add(u32::from(l.entry).wrapping_mul(0x1c));
         let mut share = if sum > small { l.weight / sum * factor } else { 0.0 };
@@ -260,9 +299,24 @@ async fn sections<H: ApplyHost + Send>(
         if word < 0 || word >= h.read_u32(info.wrapping_add(0xbc)) as i32 {
             continue;
         }
-        let size_at = h.read_u32(info.wrapping_add(0xc0)).wrapping_add((word as u32).wrapping_mul(0x38)).wrapping_add(8);
+        let mut word = word as u32;
+        // A rider whose seat blocks headshots takes a hit on a head as body
+        // damage (Halo 3's `blocks headshots`).
+        if blocked && headshotable(h, info, word) {
+            match body_section(h, info, def2, &links) {
+                Some(body) => word = body,
+                None => {
+                    let _ = logging::gap!(
+                        false,
+                        "blocks headshots: object {:#010x} has no section that is not a head, so the hit lands on its head",
+                        object.raw()
+                    );
+                }
+            }
+        }
+        let size_at = h.read_u32(info.wrapping_add(0xc0)).wrapping_add(word.wrapping_mul(SECTION_BYTES)).wrapping_add(8);
         share /= h.f32_at(size_at);
-        h.section_effect(info, object, record.wrapping_add(8), word as u32, share, frame).await;
+        h.section_effect(info, object, record.wrapping_add(8), word, share, frame).await;
     }
 }
 

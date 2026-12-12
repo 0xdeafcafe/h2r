@@ -59,7 +59,7 @@ pub const LABEL: &str = "unit melee: weapon blows";
 
 /// The object datum array's pointer, whose `+0x44` is the first record and
 /// whose records are 12 bytes, the object's address at `+8`.
-const OBJECTS: u32 = 0x004e_0300;
+pub(crate) const OBJECTS: u32 = 0x004e_0300;
 
 /// Unit body: the held weapon's slot (`i8`, -1 none) and the slots' handles.
 const UNIT_SLOT: u32 = 0x212;
@@ -99,7 +99,7 @@ pub(crate) struct Held {
 
 /// The address of the object `handle` names, or `None` for none or a
 /// handle past what the memory holds.
-fn object_at(m: &dyn GuestMemory, handle: u32) -> Option<u32> {
+pub(crate) fn object_at(m: &dyn GuestMemory, handle: u32) -> Option<u32> {
     if handle == u32::MAX {
         return None;
     }
@@ -444,6 +444,19 @@ pub(crate) fn install(b: &mut Builder) {
                 if let Some(area) = strike_area(&*mem, unit, target, damage, radius_of(&*mem, damage)) {
                     melee_hook::queue_area(area);
                 }
+            }
+        }
+        // A strike that lands on a rider whose seat is melee instant killable
+        // (Halo 3's flag, `sim_objects::seat_ext`) kills it: the rider's
+        // damage body takes a pending kill, which its next damage update
+        // depletes.
+        if target != u32::MAX && target != unit && !matches!(edit, Edit::Cancel { .. }) {
+            let m: &mut dyn GuestMemory = &mut *mem;
+            // The lookup reads the same memory the kill writes: a copy of
+            // the seat flags first, then the write.
+            let flags = crate::sim_seat::rider_flags(&*m, target, &crate::sim_seat::tag_seat_flags(&*m));
+            if flags.is_some_and(sim_objects::seat_ext::melee_kills) {
+                crate::sim_seat::kill_on_melee(m, target, &|_, _| flags);
             }
         }
         // A strike that lands dashes its striker at the target when the
