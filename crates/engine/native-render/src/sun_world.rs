@@ -105,8 +105,7 @@ impl Cascade {
 /// the bundle's fitted sun in the light's colour ([`SunBlock::tinted`]),
 /// so without it the moon lit the world as brightly as the noon sun
 /// (docs/engine/native-render/lighting/day-night.md, "The moon"). The tag's
-/// sun at the default scale is exactly 1. The clouds' cover is not in it:
-/// the arm reads the cloud shadow map by place.
+/// sun at the default scale is exactly 1.
 pub fn live_arm_strength(light: &crate::day_cycle::Light, scale: f32) -> f32 {
     scale * light.weight
 }
