@@ -1418,10 +1418,10 @@ mod tests {
             assert_eq!(back, s);
             assert_eq!(back.map_keys().collect::<Vec<_>>(), [50, 51]);
         }
-        // The option is the u32 at 0x168; one outside the ten is refused.
+        // The option is the u32 at 0x168; one outside the thirteen is refused.
         let mut bad = Halo3Shader { albedo: Albedo::TwoChangeColor, ..Default::default() }.to_bytes();
         assert_eq!(u32::from_le_bytes(bad[0x168..0x16c].try_into().unwrap()), 4);
-        bad[0x168] = 10;
+        bad[0x168] = 13;
         assert_eq!(Halo3Shader::parse(&bad), None);
         let no_map = Halo3Shader { alpha_test: Some(None), ..Default::default() };
         assert_eq!(Halo3Shader::parse(&no_map.to_bytes()).unwrap().alpha_test, Some(None));
