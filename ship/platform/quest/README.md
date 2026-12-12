@@ -1,4 +1,12 @@
-# h2 quest player
+# Quest apps
+
+**H2 Standalone** runs the game locally on a virtual screen. Build with
+`ship/platform/quest/build.sh --native disc/halo2.iso`, install
+`app/build/native/h2quest-game.apk`, then run `ship/platform/quest/push-game.sh`.
+The [standalone guide](../../../docs/apps/h2host/quest.md) covers the disc,
+controls and hardware checks. Both packages can stay installed.
+
+## h2 quest player
 
 The native Quest app for VR head look: a floating screen in passthrough
 playing the game's eye stream, one eye per lens, the head's motion

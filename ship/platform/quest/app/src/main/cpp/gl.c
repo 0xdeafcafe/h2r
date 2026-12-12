@@ -12,7 +12,7 @@
 
 static EGLDisplay g_display;
 static EGLContext g_context;
-static EGLSurface g_surface;
+
 
 static GLuint g_program;
 static GLuint g_vao, g_vbo;
@@ -140,6 +140,10 @@ int gl_init(void) {
         return -1;
     }
 
+#ifdef H2QUEST_GAME
+    // Only text cards use GL here. The guest draws through Vulkan.
+    return 0;
+#endif
     // the program
     GLuint vs = glCreateShader(GL_VERTEX_SHADER);
     glShaderSource(vs, 1, &VS, NULL);
@@ -211,6 +215,15 @@ int gl_init(void) {
 
     LOGI("gl: context and screen ready");
     return 0;
+}
+
+void gl_teardown(void) {
+    if (g_display == EGL_NO_DISPLAY) return;
+    eglMakeCurrent(g_display, EGL_NO_SURFACE, EGL_NO_SURFACE, EGL_NO_CONTEXT);
+    if (g_context != EGL_NO_CONTEXT) eglDestroyContext(g_display, g_context);
+    eglTerminate(g_display);
+    g_context = EGL_NO_CONTEXT;
+    g_display = EGL_NO_DISPLAY;
 }
 
 EGLDisplay gl_display(void) { return g_display; }

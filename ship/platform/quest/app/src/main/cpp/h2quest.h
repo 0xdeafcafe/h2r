@@ -30,8 +30,8 @@
 /// everything else owned by the thread that made it.
 struct app {
     // activity thread writes, render thread reads
-    volatile int resumed;
-    volatile int quit;
+    _Atomic int resumed;
+    _Atomic int quit;
     JavaVM *vm;
     jobject context; // a global ref, for the codec's JNI
 

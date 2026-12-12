@@ -305,11 +305,14 @@ impl Embedded {
         self.exit.as_ref()
     }
 
-    /// Stops the guest (waiting up to `config.shutdown_timeout`) and
+    /// Stops the guest (joining on Android, otherwise waiting up to `config.shutdown_timeout`) and
     /// reports as [`crate::run`] does.
     pub fn stop(mut self) -> ExitReport {
         let guest = match self.guest_exit().cloned() {
             Some(e) => e,
+            #[cfg(target_os = "android")]
+            None => self.worker.stop_and_join(),
+            #[cfg(not(target_os = "android"))]
             None => self.worker.stop(self.config.shutdown_timeout),
         };
         ExitReport {

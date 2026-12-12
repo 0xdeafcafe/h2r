@@ -9,6 +9,9 @@
 #include "xrmath.h"
 #include "view.h"
 #include "ui.h"
+#ifdef H2QUEST_GAME
+#include "quest_game.h"
+#endif
 
 // The platform header declares the Android loader binding and the ES
 // graphics types only under these; the OES image-target entry point
@@ -46,6 +49,7 @@ xrInitializeLoaderKHR(const XrLoaderInitInfoBaseHeaderKHR *loader_init);
 
 // the pieces gl.c owns
 int gl_init(void);
+void gl_teardown(void);
 EGLDisplay gl_display(void);
 EGLContext gl_context(void);
 GLuint gl_texture(void);
@@ -69,6 +73,7 @@ static XrSession g_session;
 static XrSpace g_local;
 static XrSpace g_view; // the head, located in g_local every frame
 
+#ifndef H2QUEST_GAME
 // Immersive pose: the sample id, the recentre epoch and its origin.
 // The game applies the inverse of the origin; the app only reports it.
 static uint64_t g_pose_id;
@@ -78,6 +83,7 @@ static float g_origin_p[3];
 static XrSwapchain g_swapchain;
 static uint32_t g_swap_w, g_swap_h;
 static GLuint g_framebuffer;
+#endif
 static XrActionSet g_actions;
 // Controllers: [0] left, [1] right wherever an action has a subaction path.
 static XrPath g_hand_path[2];
@@ -88,6 +94,7 @@ static struct pad_state g_pad_state;
 static bool g_buzzing[2];
 static XrSessionState g_state;
 
+#ifndef H2QUEST_GAME
 // the swapchain's images, each an EGLImage wrapped into a texture the
 // frame renders into
 static GLuint g_image_textures[3];
@@ -122,6 +129,7 @@ static float g_screen_quat[4] = {0, 0, 0, 1};
 // field of view: the picture keeps the angles it was drawn with, so the
 // stereo pair's depth reads true (at 2.4 m wide it was small and flat).
 static float g_screen_width = 3.36f;
+#endif
 static XrEnvironmentBlendMode g_blend = XR_ENVIRONMENT_BLEND_MODE_OPAQUE;
 
 static const char *xrstr(XrResult r) {
@@ -179,7 +187,7 @@ static int make_instance(void) {
     info.applicationInfo.apiVersion = XR_CURRENT_API_VERSION;
 
     // Enumerate the runtime's optional extensions before creating the instance.
-    const char *exts[3 + sizeof touch_profiles / sizeof touch_profiles[0]];
+    const char *exts[4 + sizeof touch_profiles / sizeof touch_profiles[0]];
     uint32_t ext_count = 0;
     exts[ext_count++] = XR_KHR_OPENGL_ES_ENABLE_EXTENSION_NAME;
     bool passthrough = false;
@@ -199,11 +207,16 @@ static int make_instance(void) {
                                                        props) == XR_SUCCESS)
                 for (unsigned i = 0; i < got; i++) {
                     LOGI("xr: ext %s", props[i].extensionName);
+#ifdef H2QUEST_GAME
+                    if (!strcmp(props[i].extensionName, XR_KHR_ANDROID_SURFACE_SWAPCHAIN_EXTENSION_NAME))
+                        exts[ext_count++] = XR_KHR_ANDROID_SURFACE_SWAPCHAIN_EXTENSION_NAME;
+#else
                     if (!passthrough && !strcmp(props[i].extensionName,
                                                 XR_FB_PASSTHROUGH_EXTENSION_NAME)) {
                         passthrough = true;
                         exts[ext_count++] = XR_FB_PASSTHROUGH_EXTENSION_NAME;
                     }
+#endif
                     if (!refresh_rate && !strcmp(props[i].extensionName,
                                                  XR_FB_DISPLAY_REFRESH_RATE_EXTENSION_NAME)) {
                         refresh_rate = true;
@@ -311,6 +324,7 @@ static int make_session(XrSystemId system, bool passthrough) {
     return 0;
 }
 
+#ifndef H2QUEST_GAME
 static int make_swapchain(XrSystemId system) {
     uint32_t count = 0;
     CHK(xrEnumerateViewConfigurationViews(g_instance, system,
@@ -439,6 +453,7 @@ static bool hud_upload(const struct hud_canvas *c) {
     return true;
 }
 
+#endif
 static int make_action(XrAction *out, const char *name, XrActionType type,
                        bool per_hand) {
     XrActionCreateInfo ai = {
@@ -578,6 +593,7 @@ static bool bool_of(XrAction a, XrPath hand) {
 
 /// A tracked space in LOCAL at `t`, with its velocity when `vel` is given.
 /// Returns the `ok` bits (1 position, 2 orientation valid).
+#ifndef H2QUEST_GAME
 static int locate(XrSpace space, XrTime t, float q[4], float p[3], float *vel,
                   float *ang) {
     XrSpaceVelocity v = {.type = XR_TYPE_SPACE_VELOCITY};
@@ -632,6 +648,7 @@ static void locate_hands(XrTime t, struct h2_hand hands[2]) {
 }
 
 /// The controllers into the pad (nothing active reads neutral).
+#endif
 static bool read_pad(int64_t now, struct h2_pad *out) {
     struct pad_in in = {0};
     XrPath L = g_hand_path[0], R = g_hand_path[1];
@@ -678,9 +695,7 @@ static bool read_pad(int64_t now, struct h2_pad *out) {
 
 /// Applies what the game's last answer asked of the motors, per frame
 /// while it lasts (a vibration is a pulse; each call refreshes it).
-static void apply_rumble(void) {
-    uint16_t want[2];
-    stream_rumble(want);
+static void apply_rumble(const uint16_t want[2]) {
     for (int h = 0; h < 2; h++) {
         XrHapticActionInfo info = {.type = XR_TYPE_HAPTIC_ACTION_INFO,
                                    .action = g_haptic,
@@ -700,6 +715,7 @@ static void apply_rumble(void) {
     }
 }
 
+#ifndef H2QUEST_GAME
 static int start_passthrough(bool passthrough) {
     if (!passthrough)
         return 1;
@@ -820,6 +836,7 @@ void draw_laser(const int32_t viewport[4], const float eye_pos[3],
 /// passthrough go with it) so a resume starts clean: a pause that ended
 /// the render thread without this left the instance alive, and the next
 /// resume's xrCreateInstance answered XR_ERROR_LIMIT_REACHED.
+#endif
 void xr_teardown(void) {
     if (g_instance != XR_NULL_HANDLE)
         xrDestroyInstance(g_instance);
@@ -827,11 +844,13 @@ void xr_teardown(void) {
     g_session = XR_NULL_HANDLE;
     g_local = XR_NULL_HANDLE;
     g_view = XR_NULL_HANDLE;
+#ifndef H2QUEST_GAME
     g_swapchain = XR_NULL_HANDLE;
     ui_teardown();
     g_hud_swapchain = XR_NULL_HANDLE;
     memset(g_hud_image_gen, 0, sizeof g_hud_image_gen);
     g_hud_gen = 1;
+#endif
     g_actions = XR_NULL_HANDLE;
     g_grip_pose = g_aim_pose = g_trigger_v = g_squeeze_v = g_stick_v =
         g_stick_click = g_btn_a = g_btn_b = g_btn_x = g_btn_y = g_btn_menu =
@@ -840,14 +859,18 @@ void xr_teardown(void) {
     memset(g_aim_space, 0, sizeof g_aim_space);
     memset(&g_pad_state, 0, sizeof g_pad_state);
     memset(g_buzzing, 0, sizeof g_buzzing);
+#ifndef H2QUEST_GAME
     g_passthrough = XR_NULL_HANDLE;
     g_passthrough_layer = XR_NULL_HANDLE;
     g_passthrough_on = false;
+#endif
     g_state = XR_SESSION_STATE_UNKNOWN;
+    gl_teardown();
 }
 
 int xr_run(void) {
     int has_passthrough = make_instance();
+    if (has_passthrough < 0) return -1;
     XrSystemId system;
     CHK(xrGetSystem(g_instance,
         &(XrSystemGetInfo){
@@ -877,34 +900,43 @@ int xr_run(void) {
 
     if (make_session(system, has_passthrough == 0) != 0)
         return -1;
+#ifndef H2QUEST_GAME
     if (make_swapchain(system) != 0)
         return -1;
     if (make_hud_swapchain() != 0)
         return -1;
     ui_init(g_session); // the app's own UI is not worth the session: logs and goes on
+#endif
     if (make_actions() != 0)
         return -1;
+#ifndef H2QUEST_GAME
     start_passthrough(has_passthrough == 0);
 
     // the decoder, around the GL texture, on this (GL) thread
+#endif
     JNIEnv *env = NULL;
     if ((*g.vm)->AttachCurrentThread(g.vm, &env, NULL) != 0) {
         LOGE("no jni on the render thread");
         return -1;
     }
+    bool running = false;
+#ifdef H2QUEST_GAME
+    if (game_open(g_instance, g_session, env) != 0) return -1;
+#else
     if (codec_start(env, gl_texture()) != 0)
         return -1;
     if (stream_start() != 0)
         return -1;
 
     float last_yaw = 0, last_pitch = 0;
-    bool have_pose = false, screen_placed = false, running = false;
+    bool have_pose = false, screen_placed = false;
     bool pointer_trigger[2] = {false, false};
     bool pointer_live = false;
     // When this run's session started, for the settle window (view.h), and
     // whether the last frame showed an immersive picture.
     uint64_t began_ms = view_now_ms();
     bool was_immersive = true;
+#endif
 
     while (!g.quit) {
         // The session's events come first: READY is answered with the
@@ -917,11 +949,15 @@ int xr_run(void) {
                 XrEventDataSessionStateChanged *s =
                     (XrEventDataSessionStateChanged *)&ev;
                 g_state = s->state;
+#ifdef H2QUEST_GAME
+                game_focus(g.resumed && g_state == XR_SESSION_STATE_FOCUSED);
+#else
                 ui_session_state(g_state);
                 if (g_state != XR_SESSION_STATE_FOCUSED && pointer_live) {
                     stream_clear_pointers();
                     pointer_live = false;
                 }
+#endif
                 LOGI("xr: session state %u", g_state);
                 if (g_state == XR_SESSION_STATE_READY && !running) {
                     XrResult r = xrBeginSession(g_session,
@@ -932,6 +968,7 @@ int xr_run(void) {
                     if (r == XR_SUCCESS) {
                         running = true;
                         request_display_rate();
+#ifndef H2QUEST_GAME
                         // A new run of the session starts from nothing: no
                         // picture's mode, no screen position, no answer.
                         began_ms = view_now_ms();
@@ -940,6 +977,7 @@ int xr_run(void) {
                         have_pose = false;
                         stream_clear_pointers();
                         pointer_live = false;
+#endif
                     } else {
                         LOGE("xrBeginSession: %d %s", (int)r, xrstr(r));
                     }
@@ -956,6 +994,9 @@ int xr_run(void) {
             }
             ev = (XrEventDataBuffer){.type = XR_TYPE_EVENT_DATA_BUFFER};
         }
+#ifdef H2QUEST_GAME
+        game_focus(g.resumed && g_state == XR_SESSION_STATE_FOCUSED);
+#endif
         if (!running) {
             usleep(100000);
             continue;
@@ -969,10 +1010,40 @@ int xr_run(void) {
             running = false;
             continue;
         }
+#ifndef H2QUEST_GAME
         stream_display_period(frame.predictedDisplayPeriod);
+#endif
         CHK(xrBeginFrame(g_session,
             &(XrFrameBeginInfo){.type = XR_TYPE_FRAME_BEGIN_INFO}));
 
+#ifdef H2QUEST_GAME
+        const XrCompositionLayerBaseHeader *layer = NULL;
+        if (frame.shouldRender && g.resumed &&
+            (g_state == XR_SESSION_STATE_VISIBLE || g_state == XR_SESSION_STATE_FOCUSED)) {
+            XrSpaceLocation head = {.type = XR_TYPE_SPACE_LOCATION};
+            XrSpaceLocationFlags valid = XR_SPACE_LOCATION_POSITION_VALID_BIT |
+                                         XR_SPACE_LOCATION_ORIENTATION_VALID_BIT;
+            bool tracked = XR_SUCCEEDED(xrLocateSpace(g_view, g_local, frame.predictedDisplayTime, &head))
+                           && (head.locationFlags & valid) == valid;
+            bool recenter = false;
+            struct h2_pad pad = {0};
+            if (g_state == XR_SESSION_STATE_FOCUSED &&
+                xrSyncActions(g_session, &(XrActionsSyncInfo){
+                    .type = XR_TYPE_ACTIONS_SYNC_INFO, .countActiveActionSets = 1,
+                    .activeActionSets = &(XrActiveActionSet){.actionSet = g_actions}}) == XR_SUCCESS) {
+                struct timespec ts;
+                clock_gettime(CLOCK_MONOTONIC, &ts);
+                recenter = read_pad((int64_t)ts.tv_sec * 1000000000ll + ts.tv_nsec, &pad);
+            }
+            uint16_t motors[2] = {0};
+            layer = game_layer(g_local, tracked ? &head.pose : NULL, recenter, &pad, motors);
+            if (g_state == XR_SESSION_STATE_FOCUSED) apply_rumble(motors);
+        }
+        CHK(xrEndFrame(g_session, &(XrFrameEndInfo){
+            .type = XR_TYPE_FRAME_END_INFO, .displayTime = frame.predictedDisplayTime,
+            .environmentBlendMode = g_blend, .layerCount = layer ? 1 : 0,
+            .layers = layer ? &layer : NULL}));
+#else
         if (frame.shouldRender && g_state != XR_SESSION_STATE_STOPPING) {
             XrViewState vstate = {.type = XR_TYPE_VIEW_STATE};
             XrView views[2] = {
@@ -1033,7 +1104,9 @@ int xr_run(void) {
                 clock_gettime(CLOCK_MONOTONIC, &ts);
                 recentre = read_pad((int64_t)ts.tv_sec * 1000000000ll + ts.tv_nsec,
                                     &pad);
-                apply_rumble();
+                uint16_t want[2];
+                stream_rumble(want);
+                apply_rumble(want);
                 // The app's own menu: Menu's tap, its rows, and no pad for the
                 // game while it is up (ui.c).
                 {
@@ -1424,6 +1497,7 @@ int xr_run(void) {
                     .layerCount = 0,
                     .layers = NULL}));
         }
+#endif
     }
     return 0;
 }
