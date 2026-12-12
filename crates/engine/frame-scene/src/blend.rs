@@ -76,6 +76,11 @@ pub struct BlendCounts {
     pub instances_snapped: u32,
     pub parts_blended: u32,
     pub parts_snapped: u32,
+    /// Subset of the part totals for palettes drawn by a native stage.
+    pub native_parts_blended: u32,
+    pub native_parts_snapped: u32,
+    /// Snaps for which the earlier scene had no matching draw.
+    pub native_parts_unmatched: u32,
     pub lights_blended: u32,
 }
 
@@ -409,7 +414,9 @@ pub fn blend(a: &FrameScene, b: &FrameScene, alpha: f32) -> Blended {
         {
             out.aux_depth[vi] = None;
             out.counts.instances_snapped += vb.instances.len() as u32;
-            out.counts.parts_snapped += b.native_parts.iter().filter(|p| p.view == vb.key).count() as u32;
+            let native = b.native_parts.iter().filter(|p| p.view == vb.key).count() as u32;
+            out.counts.native_parts_snapped += native;
+            out.counts.parts_snapped += native;
             out.counts.parts_snapped += b.instances_of(vb).iter().map(|i| i.parts.len() as u32).sum::<u32>();
         } else {
             blend_instances(a, b, va, vb, &out.cameras[vi].clone(), &mut out);
@@ -641,17 +648,20 @@ fn blend_native_parts(a: &FrameScene, b: &FrameScene, va: &View, vb: &View, came
     for n in b.native_parts.iter().filter(|n| n.view == vb.key) {
         let key = (n.owner, n.model, n.section, n.part, n.flags);
         let nth = *seen.entry(key).and_modify(|c| *c += 1).or_insert(0);
-        let rows = earlier
-            .get(&key)
-            .and_then(|v| v.get(nth))
-            .and_then(|ra| blend_rows(ra, b.rows_of_native(n), t, frame_of(space.as_ref(), n.flags)));
+        let previous = earlier.get(&key).and_then(|v| v.get(nth));
+        let rows = previous.and_then(|ra| blend_rows(ra, b.rows_of_native(n), t, frame_of(space.as_ref(), n.flags)));
         match rows {
             Some(rows) => {
                 let start = n.rows.start as usize;
                 out.rows[start..start + rows.len()].copy_from_slice(&rows);
                 out.counts.parts_blended += 1;
+                out.counts.native_parts_blended += 1;
             }
-            None => out.counts.parts_snapped += 1,
+            None => {
+                out.counts.parts_snapped += 1;
+                out.counts.native_parts_snapped += 1;
+                out.counts.native_parts_unmatched += u32::from(previous.is_none());
+            }
         }
     }
 }

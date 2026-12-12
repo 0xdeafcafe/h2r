@@ -874,6 +874,14 @@ pub struct DisplayRateStats {
     /// Parts' palette rows blended, and snapped.
     pub parts_blended: u64,
     pub parts_snapped: u64,
+    /// Subset of the part totals for palettes drawn by a native stage.
+    #[serde(default)]
+    pub native_parts_blended: u64,
+    #[serde(default)]
+    pub native_parts_snapped: u64,
+    /// Snaps for which the earlier scene had no matching draw.
+    #[serde(default)]
+    pub native_parts_unmatched: u64,
     /// Lights drawn at the blended position.
     pub lights_blended: u64,
 }
