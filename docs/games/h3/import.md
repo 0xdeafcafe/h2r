@@ -204,7 +204,9 @@ h2 import halo3 --map 010_jungle
 
 `h3_store_level` exports the mission's tag library, including the source BSP and lighting pairs in scenario order. The opening combines both crater members into `halo3\levels\solo\010_jungle\010_jungle\zone_1.sbsp` and its `ltmp`. The scenario names this combined structure. The original pairs retain their own keys.
 
-The active lightmap, texture and water packs use `010_jungle-bsp0`. The source packs use `010_jungle-source-bsp<N>` in original BSP order. `--lightmaps-only` regenerates both kinds of lighting. A missing member or a failed lightmap bundle or texture pack for either member prevents a completed import. The campaign entry keeps `halo3\levels\solo\010_jungle\010_jungle.scnr`, the `halo3` sandbox and no multiplayer team counts. The Chief and his globals must convert. Profiles and placements resolve directly to the mission's exported items.
+The active lightmap, texture and water packs use `010_jungle-bsp0`. The source packs use `010_jungle-source-bsp<N>` in original BSP order. `--lightmaps-only` regenerates both kinds of lighting. A missing member or a failed lightmap bundle or texture pack for either member prevents a completed import.
+
+The campaign entry keeps `halo3\levels\solo\010_jungle\010_jungle.scnr`, the `halo3` sandbox and no multiplayer team counts. The Chief and his globals must convert. Profiles and placements resolve directly to the mission's exported items.
 
 Campaign templates come from Halo 2's exported `single_player_shared` tags. All Halo 3 exports use the same material indices from `shared`, which the builder maps to the target globals once. The opening uses source atmosphere without an authored cloud layer, fog or fallback sky fill.
 
