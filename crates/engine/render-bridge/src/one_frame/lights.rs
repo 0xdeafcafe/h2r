@@ -138,10 +138,24 @@ fn turn_sky_entries(m: &mut dyn GuestMemory, tag: [f32; 3], live: [f32; 3]) -> R
     Ok(turned)
 }
 
-/// The scenario's pointer (`0x004e0350`), its skies block (`+0x348` count,
-/// `+0x34c` data, 16-byte elements whose `+8` is the sky tag's datum) and
+/// The scenario's pointer (`0x004e0350`: the scnr tag's metadata, published
+/// by the cache loader, docs/retail/live-gamestate.md), its skies block and
 /// the tag table (`0x004e3b44`, 16-byte entries whose `+8` is the data).
+///
+/// The skies block is the scenario's `+0x8` (count) and `+0xc` (data):
+/// 8-byte tag references, group at `+0`, the sky tag's datum at `+4`. This
+/// is the layout the map reader takes (`cmd_live::live_sky::scenario_skies`,
+/// `SCENARIO_SKIES`) and the retail code reads: the sky pick `0x0014b360`
+/// (`0x0014b38d..0x0014b3c4`) indexes the scenario's `+0x8` block by the
+/// camera cluster's sky index (cluster `+0x6e`), and `0x0002b865` passes
+/// that index to the sky draw `0x0003ede0` (docs/games/h1/multiplayer/notes/
+/// 2026-12-05-multiplayer-structure-reference.md, "The sky is Halo 1's").
+/// `+0x348` is not the skies: a different block, whose 16-byte elements
+/// read as a float or a stale datum on Zanzibar and Delta Approach.
 const SCENARIO: u32 = 0x004e_0350;
+const SKIES: u32 = 0x8;
+/// The most skies a scenario names (a cluster's sky index is a signed byte).
+const MAX_SKIES: u32 = 128;
 const TAGS: u32 = 0x004e_3b44;
 /// A sky tag's lights block (count `+0x78`, data `+0x7c`, 0x34-byte
 /// elements with the yaw at `+0xc` and the pitch at `+0x10`).
@@ -199,10 +213,10 @@ fn sky_tag_sun(m: &dyn GuestMemory) -> Result<Option<[f32; 3]>, MemFault> {
     if scenario == 0 {
         return Ok(None);
     }
-    let (count, skies) = (m.u32(scenario.wrapping_add(0x348))?, m.u32(scenario.wrapping_add(0x34c))?);
+    let (count, skies) = (m.u32(scenario.wrapping_add(SKIES))?, m.u32(scenario.wrapping_add(SKIES + 4))?);
     let tags = m.u32(TAGS)?;
-    for i in 0..count.min(64) {
-        let datum = m.u32(skies.wrapping_add(i * 16 + 8))?;
+    for i in 0..count.min(MAX_SKIES) {
+        let datum = m.u32(skies.wrapping_add(i * 8 + 4))?;
         let Some((_, _, light)) = sky_of(m, tags, datum)? else {
             continue;
         };
@@ -259,10 +273,10 @@ fn move_sky_lights(m: &mut dyn GuestMemory, tag: Option<[f32; 3]>, live: [f32; 3
     if scenario == 0 {
         return Ok(moved);
     }
-    let (count, skies) = (m.u32(scenario.wrapping_add(0x348))?, m.u32(scenario.wrapping_add(0x34c))?);
+    let (count, skies) = (m.u32(scenario.wrapping_add(SKIES))?, m.u32(scenario.wrapping_add(SKIES + 4))?);
     let tags = m.u32(TAGS)?;
-    for i in 0..count.min(64) {
-        let datum = m.u32(skies.wrapping_add(i * 16 + 8))?;
+    for i in 0..count.min(MAX_SKIES) {
+        let datum = m.u32(skies.wrapping_add(i * 8 + 4))?;
         let Some((_, n, lights)) = sky_of(m, tags, datum)? else {
             continue;
         };
@@ -348,8 +362,14 @@ mod tests {
         let tag = native_render::sun_live::sun_direction(-0.87, 0.61);
         let mut g = FakeGuest::new();
         g.put_u32(SCENARIO, scenario).put_u32(TAGS, tags);
-        g.put_u32(scenario + 0x348, 1).put_u32(scenario + 0x34c, skies);
-        g.put_u32(skies + 8, 0xe000_0003);
+        // Per the retail layout: count at +0x8, data at +0xc, 8-byte
+        // references (group, datum). Other bytes of the scenario are what
+        // the old (wrong) +0x348 read would take: a float, not a sky.
+        g.put_u32(scenario + SKIES, 2).put_u32(scenario + SKIES + 4, skies);
+        g.put_u32(scenario + 0x348, 1).put_u32(scenario + 0x34c, 0x3f80_0000);
+        g.put_u32(skies, SKY_GROUP).put_u32(skies + 4, 0xe000_0003);
+        // A second element that is not a sky tag (a stale datum) is skipped.
+        g.put_u32(skies + 8, SKY_GROUP).put_u32(skies + 12, 0xe000_0009);
         g.put_u32(tags + (3 << 4), SKY_GROUP).put_u32(tags + (3 << 4) + 4, 0xe000_0003).put_u32(tags + (3 << 4) + 8, sky);
         g.put_u32(sky + LIGHTS, 2).put_u32(sky + LIGHTS + 4, lights);
         g.put_f32(lights + 0xc, -0.87).put_f32(lights + 0x10, 0.61);
