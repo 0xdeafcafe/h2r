@@ -54,8 +54,29 @@ retail map's. The bare `maps\beavercreek.map` stays the retail map.
 
 A multiplayer map from the disc (`--level ascension`, `H2_LEVEL=ascension`)
 starts a local game instead: one player, the game's default Slayer
-variant. `--difficulty` does not apply to it. Map-pack maps (installed into
-`--data`, not on the disc) are not offered.
+variant. `--difficulty` does not apply to it.
+
+### A Map Pack map
+
+`--level deltatap` (or `sanctuary`, the name the game shows) starts an
+installed Map Pack map ([map-pack.md](../../formats/content/map-pack.md)),
+which is not on the disc (`level_boot::map_pack_request`). Its request
+carries what the menu's own start carries for the map's list slot, read
+from the map's content package (`T:\$c\<offer ID>\patch.lvl`,
+`map_select::map_of_package`):
+
+| Option | Value | Why |
+|---|---|---|
+| map id | the record's (`patch.lvl +0x10c`) | the slot the content scan filled (`0x19be00`, [map-pack-playing.md](../../formats/content/map-pack-playing.md#81-where-10-reads-patchlvl)) |
+| scenario path | the slot's path `t:\$C\<offer ID>\<map>` (slot `+0xb4c`) | `0x214db0` opens a `t:\` path as `<path>.map` and any other as `d:\maps\<basename>.map` |
+
+The map header's own scenario path (`scenarios\multi\deltatap\deltatap`)
+would make the game ask for `d:\maps\deltatap.map`, which the disc does not
+have: the load fails and the game falls back to the main menu
+(`level boot: mainmenu activated (mode 3), not the requested level`).
+`H2_MAP_DIR` holding a play copy of the map (Studio's edits) keeps that
+route instead. `maps.load` queues the same slot path
+(`test_maps::request`).
 
 A film's game plays the same way: `level_boot::Request::recorded` takes the
 options block the film holds (`film::start::GameStart::options`) and the
