@@ -205,16 +205,21 @@ pub(crate) static HELP_RECORD: Help = Help {
 pub(crate) static HELP_BUILD: Help = Help {
     name: "h2 lab build",
     usage: &["h2 lab build [--branch <NAME> | --rev <REV>] [OPTIONS]"],
-    summary: "Build a commit's image on the host without running it.",
+    summary: "Build an image or check selected Rust packages on the host.",
     commands: &[],
     options: &[
         ("--branch <NAME>", "build this branch, synced first (default: this checkout's branch)"),
         ("--rev <REV>", "build this commit, which the host already has"),
         ("--no-sync", "use the host's last synced lab/<branch> without syncing"),
-        ("--wait", "wait for the build to finish"),
+        ("--check <PACKAGE>", "cargo check --locked --tests for this package (repeatable, no image or build options)"),
+        ("--wait", "wait for the build or check to finish"),
     ],
     sections: &[("BUILD", BUILD), ("CONNECTION", CONNECT)],
-    examples: &["h2 lab build --host mac --wait", "h2 lab build --host mac --branch lane/x --feature perf"],
+    examples: &[
+        "h2 lab build --host mac --wait",
+        "h2 lab build --host mac --branch lane/x --feature perf",
+        "h2 lab build --host mac --check map --check tags --wait",
+    ],
     see: &["docs/apps/cli/lab.md"],
 };
 
@@ -231,6 +236,35 @@ pub(crate) static HELP_WAIT: Help = Help {
     examples: &["h2 lab wait --host mac 0003", "h2 lab wait --host mac 0003 --timeout 600"],
     see: &["docs/apps/cli/lab.md"],
 };
+
+pub(crate) static HELP_KACHE: Help = Help {
+    name: "h2 lab kache",
+    usage: &["h2 lab kache status | limit <GiB> | update"],
+    summary: "Inspect the host's compiler cache or maintain it between jobs.",
+    commands: &[
+        ("status", "show the installed version, daemon state and configured size limit"),
+        ("limit <GiB>", "set the host user's local cache budget (2 to 128 GiB)"),
+        ("update", "upgrade a supported Cargo installation without restarting the daemon"),
+    ],
+    options: &[],
+    sections: &[("CONNECTION", CONNECT)],
+    examples: &["h2 lab kache status --host lab-mac", "h2 lab kache limit 8 --host lab-mac"],
+    see: &["docs/apps/cli/lab.md"],
+};
+
+fn kache_request(args: &[String]) -> Result<Value> {
+    let req = match args {
+        [op] if op == "status" => json!({"cmd": "kache_status"}),
+        [op] if op == "update" => json!({"cmd": "kache_update"}),
+        [op, size] if op == "limit" => {
+            let gib = size.parse::<u32>().context("expected a size in whole GiB")?;
+            proto::validate(&proto::Request::KacheLimit { gib })?;
+            json!({"cmd": "kache_limit", "gib": gib})
+        }
+        _ => return Err(HELP_KACHE.error("expected status, limit <GiB> or update")),
+    };
+    Ok(req)
+}
 
 pub(crate) static HELP_CLEAN: Help = Help {
     name: "h2 lab clean",
@@ -458,6 +492,10 @@ pub fn run(cmd: &str, args: Vec<String>) -> Result<()> {
             no_more(&args)?;
             print(&r.connect()?.call(json!({"cmd": "update"}))?)
         }
+        "kache" => {
+            let request = kache_request(&args)?;
+            print(&r.connect()?.call(request)?)
+        }
         "run" => run_cmd(&r, args),
         "agent" => agent_cmd(&r, args),
         "games" => {
@@ -593,6 +631,9 @@ fn id_and_timeout(args: &[String]) -> Result<(String, Option<f64>)> {
 fn finished_ok(v: &Value) -> Result<()> {
     if v["finished"] != Value::Bool(true) {
         std::process::exit(3);
+    }
+    if v["job"]["kind"] == "check" && v["job"]["state"] == "skipped" {
+        bail!("the host skipped the Cargo check");
     }
     if !matches!(v["job"]["state"].as_str(), Some("done" | "skipped")) {
         std::process::exit(1);
@@ -985,9 +1026,10 @@ fn bake_cmd(r: &Remote, args: Vec<String>) -> Result<()> {
     finished_ok(&v)
 }
 
-fn build_cmd(r: &Remote, args: Vec<String>) -> Result<()> {
+fn parse_build_args(args: Vec<String>) -> Result<(BuildSpec, Source, Vec<String>, bool)> {
     let mut spec = BuildSpec::default();
     let mut src = Source::default();
+    let mut packages = Vec::new();
     let mut wait = false;
     let mut it = args.into_iter();
     while let Some(a) = it.next() {
@@ -996,6 +1038,7 @@ fn build_cmd(r: &Remote, args: Vec<String>) -> Result<()> {
         }
         let mut val = || it.next().with_context(|| format!("{a} needs a value"));
         match a.as_str() {
+            "--check" => packages.push(val()?),
             "--feature" => spec.features.push(val()?),
             "--build-env" => {
                 let (k, v) = kv(&val()?, "--build-env")?;
@@ -1009,11 +1052,34 @@ fn build_cmd(r: &Remote, args: Vec<String>) -> Result<()> {
         !src.current,
         "build needs a branch or commit; --current is the host's own image"
     );
+    // Refuse malformed package selections before syncing a branch.
+    if !packages.is_empty() {
+        proto::validate_check(&proto::CheckReq {
+            build: BuildSpec { rev: Some("x".into()), ..spec.clone() },
+            packages: packages.clone(),
+        })?;
+    }
+    Ok((spec, src, packages, wait))
+}
+
+fn build_request(spec: BuildSpec, packages: Vec<String>) -> Result<Value> {
+    let (cmd, mut body) = if packages.is_empty() {
+        proto::validate_build(&spec)?;
+        ("build", serde_json::to_value(&spec)?)
+    } else {
+        let req = proto::CheckReq { build: spec, packages };
+        proto::validate_check(&req)?;
+        ("check", serde_json::to_value(&req)?)
+    };
+    body["cmd"] = cmd.into();
+    Ok(body)
+}
+
+fn build_cmd(r: &Remote, args: Vec<String>) -> Result<()> {
+    let (mut spec, src, packages, wait) = parse_build_args(args)?;
     src.apply(r, &mut spec)?;
-    proto::validate_build(&spec)?;
+    let body = build_request(spec, packages)?;
     let mut c = r.connect()?;
-    let mut body = serde_json::to_value(&spec)?;
-    body["cmd"] = "build".into();
     let v = c.call(body)?;
     if !wait {
         return print(&v);
@@ -1718,6 +1784,18 @@ pub fn bench_summary(cap: &Value, level: &str, tag: &str) -> String {
 #[cfg(test)]
 mod tests {
     #[test]
+    fn maintenance_requests_validate_before_connecting() {
+        use super::kache_request;
+        assert_eq!(kache_request(&["status".into()]).unwrap()["cmd"], "kache_status");
+        assert_eq!(kache_request(&["update".into()]).unwrap()["cmd"], "kache_update");
+        assert_eq!(kache_request(&["limit".into(), "8".into()]).unwrap()["gib"], 8);
+        assert!(kache_request(&["limit".into(), "0".into()]).is_err());
+        assert!(kache_request(&["update".into(), "extra".into()]).is_err());
+        let skipped = serde_json::json!({"finished":true, "job":{"kind":"check", "state":"skipped"}});
+        assert!(super::finished_ok(&skipped).is_err());
+    }
+
+    #[test]
     fn help_documents_every_flag() {
         // --abbrev-ref and --porcelain are arguments to git.
         // The other flags are the play flags a run passes on after `--`; proto.rs checks them.
@@ -1738,6 +1816,30 @@ mod tests {
     }
 
     use super::*;
+
+    #[test]
+    fn check_is_explicit_and_cannot_fall_back_to_an_image_build() {
+        let parse = |args: &[&str]| parse_build_args(args.iter().map(|a| a.to_string()).collect());
+        for args in [
+            &["--check"][..],
+            &["--check", "--wait"],
+            &["--check", "map", "--current"],
+            &["--check", "map", "--feature", "perf"],
+            &["--build-env", "H2_OPT=2", "--check", "map"],
+        ] {
+            assert!(parse(args).is_err(), "{args:?}");
+        }
+        let (mut spec, src, packages, wait) =
+            parse(&["--rev", "HEAD", "--check", "map", "--check", "h2-lab", "--wait"]).unwrap();
+        assert!(wait);
+        spec.rev = src.rev;
+        let body = build_request(spec.clone(), packages).unwrap();
+        assert_eq!(body["cmd"], "check");
+        assert_eq!(body["packages"], json!(["map", "h2-lab"]));
+        assert_eq!(body["build"]["rev"], "HEAD");
+        let image = build_request(spec, vec![]).unwrap();
+        assert_eq!(image, json!({"cmd":"build","rev":"HEAD","features":[],"env":{}}));
+    }
 
     #[test]
     fn each_game_command_requires_a_label_before_discovering_the_host() {

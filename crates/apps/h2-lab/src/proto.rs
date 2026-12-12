@@ -133,6 +133,15 @@ pub struct BuildSpec {
     pub env: BTreeMap<String, String>,
 }
 
+/// A focused Cargo check. A distinct command makes an older host refuse it
+/// instead of acknowledging an image build that never checked the packages.
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
+#[serde(deny_unknown_fields)]
+pub struct CheckReq {
+    pub build: BuildSpec,
+    pub packages: Vec<String>,
+}
+
 #[derive(Clone, Debug, Default, Serialize, Deserialize, PartialEq)]
 #[serde(default, deny_unknown_fields)]
 pub struct RunReq {
@@ -475,6 +484,9 @@ pub(super) const CURRENT_JOB: &str = "current";
 pub enum Request {
     Status,
     Update,
+    KacheStatus {},
+    KacheUpdate {},
+    KacheLimit { gib: u32 },
     Fetch {
         id: String,
     },
@@ -504,6 +516,7 @@ pub enum Request {
     /// Lightmap bakes into the host Mac's own data root (`h2 lab bake`).
     Bake(BakeReq),
     Build(BuildSpec),
+    Check(CheckReq),
     Wait {
         id: String,
         /// Seconds; none waits until the job ends.
@@ -629,10 +642,16 @@ pub fn validate(r: &Request) -> Result<()> {
     match r {
         Request::Status
         | Request::Update
+        | Request::KacheStatus {}
+        | Request::KacheUpdate {}
         | Request::Recordings
         | Request::Games
         | Request::Runs { .. }
         | Request::Clean { .. } => Ok(()),
+        Request::KacheLimit { gib } => {
+            ensure!((2..=128).contains(gib), "kache limit must be 2 to 128 GiB");
+            Ok(())
+        }
         Request::PlayerData { last } => {
             ensure!(
                 last.is_none_or(|n| (1..=100).contains(&n)),
@@ -659,6 +678,7 @@ pub fn validate(r: &Request) -> Result<()> {
         Request::Buildtime(b) => validate_buildtime(b),
         Request::Bake(b) => validate_bake(b),
         Request::Build(b) => validate_build(b),
+        Request::Check(c) => validate_check(c),
         Request::Wait { id, timeout } => {
             check_name("id", id)?;
             if let Some(t) = timeout {
@@ -1208,6 +1228,28 @@ pub fn validate_bake(b: &BakeReq) -> Result<()> {
     validate_build(&b.build)
 }
 
+/// Accept literal Cargo package names only. In particular, Cargo interprets
+/// glob patterns, version selectors and URLs in a `-p` argument.
+pub fn validate_check(c: &CheckReq) -> Result<()> {
+    ensure!(c.build.rev.is_some(), "--check needs a branch or commit");
+    ensure!(
+        c.build.features.is_empty() && c.build.env.is_empty(),
+        "--check cannot be combined with --feature or --build-env"
+    );
+    validate_build(&c.build)?;
+    ensure!((1..=32).contains(&c.packages.len()), "--check takes 1 to 32 packages");
+    for (i, name) in c.packages.iter().enumerate() {
+        ensure!(
+            (1..=64).contains(&name.len())
+                && !name.starts_with('-')
+                && name.bytes().all(|b| b.is_ascii_alphanumeric() || matches!(b, b'_' | b'-')),
+            "--check needs a plain package name (up to 64 ASCII letters, digits, '-' or '_')"
+        );
+        ensure!(!c.packages[..i].contains(name), "duplicate --check package {name}");
+    }
+    Ok(())
+}
+
 pub fn validate_build(b: &BuildSpec) -> Result<()> {
     if let Some(rev) = &b.rev {
         check_rev(rev)?;
@@ -1495,6 +1537,17 @@ mod tests {
     }
 
     #[test]
+    fn kache_requests_are_closed_and_bounded() {
+        assert_eq!(run(r#"{"cmd":"kache_status"}"#).unwrap(), Request::KacheStatus {});
+        assert_eq!(run(r#"{"cmd":"kache_update"}"#).unwrap(), Request::KacheUpdate {});
+        assert_eq!(run(r#"{"cmd":"kache_limit","gib":8}"#).unwrap(), Request::KacheLimit { gib: 8 });
+        assert!(run(r#"{"cmd":"kache_limit","gib":0}"#).is_err());
+        assert!(run(r#"{"cmd":"kache_limit","gib":129}"#).is_err());
+        assert!(run(r#"{"cmd":"kache_update","path":"other"}"#).is_err());
+        assert!(run(r#"{"cmd":"kache_status","args":[]}"#).is_err());
+    }
+
+    #[test]
     fn short_requests_parse() {
         assert_eq!(run(r#"{"cmd":"status"}"#).unwrap(), Request::Status);
         assert_eq!(run(r#"{"cmd":"clean"}"#).unwrap(), Request::Clean { all: false });
@@ -1575,6 +1628,33 @@ mod tests {
         assert!(env("H2_PREWARM_PROGRAMS", "256").is_ok());
         assert!(env("H2_PREWARM_PROGRAMS", "off").is_ok());
         assert!(env("H2_PREWARM_PROGRAMS", "lots").is_err());
+    }
+
+    #[test]
+    fn cargo_checks_accept_only_named_packages_on_a_checkout() {
+        let request = |packages: Vec<&str>| {
+            serde_json::json!({"cmd":"check","build":{"rev":"master"},"packages":packages})
+        };
+        let valid = request(vec!["map", "h2-lab", "asset_test"]);
+        assert!(matches!(parse(&valid.to_string()), Ok(Request::Check(_))));
+        for invalid in [
+            "", "--all", "-p", "../map", "foo bar", "foo\nbar", "map@1", "file://x",
+            "a*b", "a?b", "[ab]", "x:y", "x;echo", &"a".repeat(65),
+        ] {
+            assert!(parse(&request(vec![invalid]).to_string()).is_err(), "{invalid:?}");
+        }
+        for names in [vec![], vec!["x", "x"], vec!["map"; 33]] {
+            assert!(parse(&request(names).to_string()).is_err());
+        }
+        for invalid in [
+            r#"{"cmd":"check","build":{},"packages":["map"]}"#,
+            r#"{"cmd":"check","build":{"rev":"HEAD","features":["perf"]},"packages":["map"]}"#,
+            r#"{"cmd":"check","build":{"rev":"HEAD","env":{"H2_OPT":"2"}},"packages":["map"]}"#,
+            r#"{"cmd":"check","build":{"rev":"HEAD"},"packages":["map"],"args":["--all"]}"#,
+            r#"{"cmd":"build","rev":"HEAD","packages":["map"]}"#,
+        ] {
+            assert!(parse(invalid).is_err(), "{invalid}");
+        }
     }
 
     #[test]
