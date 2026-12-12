@@ -997,9 +997,11 @@ whether the engine's seat camera reads well in the fall. The drops are engine
 calls, not host log entries, so a film does not replay them.
 
 **Squads fall in them** (`firefight/squad_pods.rs`). A squad's `arrival`
-(`SquadSpec::arrival`: `auto`, `foot`, `ship`, `pod`; `Arrival::number` in the
-director's tables) picks how it reaches its zone. `auto` is a pod for a class
-that is not Covenant (`Kit::pod_classes`) and the ship otherwise. The script
+(`SquadSpec::arrival`: `auto`, `foot`, `ship`, `pod`, `phantom`, `pelican`;
+`Arrival::number` in the director's tables, 0 to 5) picks how it reaches its
+zone. `auto` is a pod for a class that is not Covenant (`Kit::pod_classes`)
+and the ship otherwise; `ship` is the faction's ship; `phantom` and `pelican`
+name the ship whatever the faction ("The drop ship", below). The script
 (`pod_class`, `zone_fall`, `pods_free`) sends a pod squad with
 `ff_drop_squad(..., 3)` (`Command::DropSquad { arrival: Pod }`) when the zone
 has a fall and a squad pod is free, and places it on foot otherwise, so a wave
@@ -1025,24 +1027,36 @@ when the zone has no set or the set misses its run points or every hover. A game
 exactly one vehicle of that placement is in the world
 (`ship::placed_ship`); its seats are the vehicle tag's seat count (`ship::tag_seats`).
 
-The director (`content/modes/rules/firefight.rules`) holds the ship's state
-in three globals, `ship_state` (parked, inbound, unloading, outbound),
-`ship_tick` and `ship_zone`. Each tick the host tells it whether the ship
+The director (`content/modes/rules/firefight.rules`) holds each kind's
+state in three globals, `phantom_state` and `pelican_state` (parked,
+inbound, unloading, outbound), `*_tick` and `*_zone`, stepped by
+`ship_step`. Each tick the host tells it whether the ship
 of each kind is in the world (`GameState::ship.kinds[k].ready`, read
 `ship_ready(kind)`), which zones have a path for it (`zone_path(zone, kind)`),
 and by which kind each class arrives (`squad_ship(class)`: 0 Phantom, 1
-Pelican, -1 none; the class's faction, `ShipSeen::class_ships`). `ship_kind`
-names the ship out; one ship is out at a time.
+Pelican, -1 none; the class's faction, `ShipSeen::class_ships`).
 
-- A squad whose chosen zone has a path for its kind, with no ship out and
-  that ship in the world, is placed by `ff_ship_hover(kind, true)` and
+| Arrival | Ship | When that ship cannot go |
+|---|---|---|
+| `auto`, `ship` | the faction's (`squad_ship`); `auto` only for a Covenant class | on foot |
+| `phantom` | the Phantom, any faction | on foot; the Pelican is never sent instead |
+| `pelican` | the Pelican, any faction | on foot; the Phantom is never sent instead |
+
+A ship can go when it is parked, in the world, the zone has a path for it,
+and the other kind is not out over the same zone (`ship_free`). The two
+kinds run on their own clocks, so one wave can stage a Phantom and a
+Pelican at once, each to its own zone; a second squad for a ship that is
+out walks in. `ff_drop_squad` always carries arrival `ship` and the kind
+(`Arrival::ship` reads the kind a named arrival gives).
+
+- A squad whose ship can go is placed by `ff_ship_hover(kind, true)` and
   `ff_drop_squad(..., kind)`
-  (`Command::ShipHover`, `Command::DropSquad`); the state is inbound.
+  (`Command::ShipHover`, `Command::DropSquad`); that kind's state is inbound.
   When the warmup cut the set's first gap (`opening_cut`), the game's
   first wave (round 0, wave 0 of the first set) takes no ship: its squads
   drop by pod or arrive on foot, so the first enemies land within seconds
   of the start and not after the ship's 10 s run.
-  Every other squad, including each squad of a wave while the ship is
+  Every other squad, including each squad of a wave while its ship is
   out, is placed on foot by `place_squad_at` as before, so a wave
   never waits on the ship, and a map with no ship or no path has the
   commands it had.
