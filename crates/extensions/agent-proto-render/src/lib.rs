@@ -15,17 +15,21 @@
 
 mod gpu;
 mod render;
+mod render_cluster;
 mod render_effects;
 mod render_first_person;
 mod render_flares;
+mod render_sun_coverage;
 pub mod compare;
 pub mod frame_graph;
 
 pub use gpu::*;
 pub use render::*;
+pub use render_cluster::*;
 pub use render_effects::*;
 pub use render_first_person::*;
 pub use render_flares::*;
+pub use render_sun_coverage::*;
 
 /// The `render.*` method names, `profile.gpu` and `head.testcard`.
 /// `session.methods` lists the ones the game registered.
@@ -95,6 +99,19 @@ pub mod method {
     /// caster, light and mesh bounds, optionally as PNGs
     /// ([`crate::RenderSunTilesParams`], [`crate::RenderSunTiles`]).
     pub const RENDER_SUN_TILES: &str = "render.sun_tiles";
+    /// Where the dynamic sun shadow's static and moving-caster maps are
+    /// ([`crate::RenderSunCoverage`]; no params). Answered when received,
+    /// not at a game boundary.
+    pub const RENDER_SUN_COVERAGE: &str = "render.sun.coverage";
+    /// The loaded map's Dynamic cluster records
+    /// ([`crate::RenderClusterInfoParams`], [`crate::RenderClusterInfo`]).
+    pub const RENDER_CLUSTER_INFO: &str = "render.cluster.info";
+    /// Read, set or clear one cluster's override
+    /// ([`crate::RenderClusterOverrideParams`]).
+    pub const RENDER_CLUSTER_OVERRIDE: &str = "render.cluster.override";
+    /// Fetch or apply the map's whole override file
+    /// ([`crate::RenderClusterFileParams`]).
+    pub const RENDER_CLUSTER_FILE: &str = "render.cluster.file";
     /// The map's cloud layer: the layer in force, where it came from
     /// (`package`, `level` or `none`), each link to a converted level's
     /// own layer, and what did not read (docs/extensions/agent/agent-api-render.md,

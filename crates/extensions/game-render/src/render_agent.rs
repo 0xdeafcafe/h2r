@@ -614,6 +614,21 @@ fn write_sun_tiles(
     Ok(())
 }
 
+/// Fills `render.sun.coverage`: the sun shadow's coverage as of the last
+/// planned frame, `None` when there is none. Called on a connection's
+/// thread, so it reads only what the renderer published.
+pub type SunCoverageSource = fn() -> Option<agent_proto_render::SunShadowCoverage>;
+
+/// Registers `render.sun.coverage`' source (the game's renderer glue).
+pub fn set_sun_coverage_source(f: SunCoverageSource) {
+    HOSTED.set_sun_coverage_source(f);
+}
+
+/// Registers `render.cluster.*`'s source (the game's renderer glue).
+pub fn set_cluster_source(f: crate::render_cluster::ClusterSource) {
+    HOSTED.set_cluster_source(f);
+}
+
 /// The host's scene and parity sources, and the last tick that ended.
 pub struct Hosted {
     scene: Mutex<Option<SceneSource>>,
@@ -624,6 +639,8 @@ pub struct Hosted {
     effects: Mutex<Option<EffectsSource>>,
     particles: Mutex<Option<ParticlesSource>>,
     sun_tiles: Mutex<Option<SunTilesSource>>,
+    sun_coverage: Mutex<Option<SunCoverageSource>>,
+    cluster: Mutex<Option<crate::render_cluster::ClusterSource>>,
     target: Mutex<Option<TargetSource>>,
     reflection_probe: Mutex<Option<ReflectionProbeSource>>,
     parity: Mutex<Option<ParitySource>>,
@@ -652,6 +669,8 @@ impl Hosted {
             effects: Mutex::new(None),
             particles: Mutex::new(None),
             sun_tiles: Mutex::new(None),
+            sun_coverage: Mutex::new(None),
+            cluster: Mutex::new(None),
             target: Mutex::new(None),
             reflection_probe: Mutex::new(None),
             parity: Mutex::new(None),
@@ -686,6 +705,22 @@ impl Hosted {
 
     fn sun_tiles_source(&self) -> Option<SunTilesSource> {
         *self.sun_tiles.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
+    pub fn set_sun_coverage_source(&self, f: SunCoverageSource) {
+        *self.sun_coverage.lock().unwrap_or_else(|e| e.into_inner()) = Some(f);
+    }
+
+    fn sun_coverage_source(&self) -> Option<SunCoverageSource> {
+        *self.sun_coverage.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
+    pub fn set_cluster_source(&self, f: crate::render_cluster::ClusterSource) {
+        *self.cluster.lock().unwrap_or_else(|e| e.into_inner()) = Some(f);
+    }
+
+    pub(crate) fn cluster_source(&self) -> Option<crate::render_cluster::ClusterSource> {
+        *self.cluster.lock().unwrap_or_else(|e| e.into_inner())
     }
 
     pub fn set_pick_source(&self, f: PickSource) {
@@ -1517,6 +1552,16 @@ pub fn add_frame_methods(agent: &Agent, capture: &'static FrameCapture, hosted: 
         let r = source(&p).map_err(|e| RpcError::new(code::UNAVAILABLE, e))?;
         reply(serde_json::to_value(r))
     });
+    crate::render_cluster::add_methods(agent, hosted);
+    agent.add_connection_read(method::RENDER_SUN_COVERAGE, move |v| {
+        if !(v.is_null() || v.as_object().is_some_and(Map::is_empty)) {
+            return Err(RpcError::new(code::INVALID_PARAMS, "render.sun.coverage takes no params"));
+        }
+        let source = hosted.sun_coverage_source().ok_or_else(|| {
+            RpcError::new(code::UNAVAILABLE, "render.sun.coverage reads the native renderer's sun shadow, and nothing registered a source")
+        })?;
+        reply(serde_json::to_value(agent_proto_render::RenderSunCoverage { coverage: source() }))
+    });
     agent.add_game_method(method::RENDER_SUN_TILES, Access::Read, move |v, ctx| {
         let p: agent_proto_render::RenderSunTilesParams = if v.is_null() {
             Default::default()
@@ -2341,6 +2386,38 @@ mod frame_scene_tests {
         assert!(path.contains("sun-tile-"), "{path}");
         assert!(std::fs::read(&path).unwrap().starts_with(b"\x89PNG"), "a PNG at {path}");
         let _ = std::fs::remove_file(&path);
+    }
+
+    fn no_sun_shadow() -> Option<agent_proto_render::SunShadowCoverage> {
+        None
+    }
+
+    fn redrawing_sun_shadow() -> Option<agent_proto_render::SunShadowCoverage> {
+        Some(agent_proto_render::SunShadowCoverage {
+            half: 128.0,
+            redraw: Some(agent_proto_render::SunShadowRedraw { bands_done: 1, bands: 4, to_light: [0.0, 0.0, 1.0] }),
+            ..Default::default()
+        })
+    }
+
+    #[test]
+    fn render_sun_coverage_needs_a_source_and_answers_without_a_game_tick() {
+        let r = Rig::new();
+        let call = |p: Value| -> Value {
+            r.send(method::RENDER_SUN_COVERAGE, p);
+            serde_json::from_str(&r.rx.recv_timeout(Duration::from_secs(5)).expect("an answer")).unwrap()
+        };
+        let e = call(Value::Null);
+        assert_eq!(e["error"]["code"], code::UNAVAILABLE, "{e}");
+        r.hosted.set_sun_coverage_source(no_sun_shadow);
+        let none = call(json!({}));
+        assert_eq!(none["result"], json!({ "coverage": null }), "{none}");
+        r.hosted.set_sun_coverage_source(redrawing_sun_shadow);
+        let some = call(Value::Null);
+        assert_eq!(some["result"]["coverage"]["half"], 128.0, "{some}");
+        assert_eq!(some["result"]["coverage"]["redraw"]["bands_done"], 1, "{some}");
+        let e = call(json!({"bogus": 1}));
+        assert_eq!(e["error"]["code"], code::INVALID_PARAMS, "{e}");
     }
 
     fn picked(_: &mut dyn guest_layout::GuestMemory, p: &RenderPickParams) -> Result<agent_proto_render::RenderPick, String> {

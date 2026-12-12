@@ -1483,6 +1483,7 @@ fn mark_frame() -> app::overlay::marks::FrameMarks {
             shifts,
             fraction,
             reference,
+            ..
         }) => FrameMarks::Synthetic(source.and_then(|image| {
             let camera = MarkCameraSource::Made {
                 fraction,

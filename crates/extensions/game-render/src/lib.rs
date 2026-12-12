@@ -14,6 +14,7 @@ pub mod render_glue;
 // them (docs/extensions/agent/agent-api-render.md); core's presents and tick
 // marks reach them through `game_core::capture_hooks`.
 pub mod render_agent;
+pub mod render_cluster;
 pub mod render_gpu_profile;
 // render.spawn_view, render.view, render.view.current and render.flycam: the
 // private camera and the free camera (docs/extensions/agent/agent-api-render.md).

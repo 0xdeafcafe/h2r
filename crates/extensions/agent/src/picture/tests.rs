@@ -4,7 +4,19 @@ use std::sync::atomic::AtomicBool;
 
 use super::*;
 use crate::live::Frames;
-use agent_proto::picture::{OpenParams, read_stream_frame};
+use agent_proto::picture::{OpenParams, PictureCamera, read_stream_frame};
+
+/// The fakes' camera: even source frames have one, odd frames none.
+fn camera_of(seq: u64) -> Option<PictureCamera> {
+    seq.is_multiple_of(2).then(|| PictureCamera {
+        position: [seq as f32, 1.0, 2.0],
+        forward: [0.0, 1.0, 0.0],
+        up: [0.0, 0.0, 1.0],
+        fov: 1.25,
+        near: 0.0625,
+        far: 1024.0,
+    })
+}
 
 /// A frame source that presents a new frame at every grab: frame `seq`
 /// is `size` pixels of `fill(seq)`.
@@ -26,6 +38,7 @@ impl FrameFeed for Synthetic {
             seq,
             size: self.size,
             rgba,
+            camera: camera_of(seq),
         }))
     }
 }
@@ -159,10 +172,14 @@ fn an_unread_ring_stops_readbacks() {
     // The client reads: frames come again.
     let ring = Ring::open(opened.path.as_ref().unwrap()).unwrap();
     let mut out = Vec::new();
-    assert_eq!(ring.read_newest(&mut out).unwrap().frame, 2);
+    let second = ring.read_newest(&mut out).unwrap();
+    assert_eq!(second.frame, 2);
+    assert_eq!(second.camera, camera_of(2), "the source's camera, in the slot");
     assert_eq!(p.pump(t0 + Duration::from_millis(2100)), Pump::Published(1));
     assert_eq!(p.readbacks(), 3);
     assert_eq!(ring.newest(), 3);
+    let third = ring.read_newest(&mut out).unwrap();
+    assert_eq!((third.frame, third.camera), (3, None), "a frame with no camera says none");
     drop((ring, p));
     let _ = std::fs::remove_dir_all(dir);
 }
@@ -320,7 +337,7 @@ impl SurfaceWriter for FakeWriter {
             self.pair = Some(agent_proto::picture_surface::Pair { generation, ids: [generation as u32 * 3, generation as u32 * 3 + 1, generation as u32 * 3 + 2], size });
         }
         self.cells[slot].store(seq, Ordering::SeqCst);
-        Ok(Some(agent_proto::picture_surface::Written { seq, pair: self.pair.expect("set above") }))
+        Ok(Some(agent_proto::picture_surface::Written { seq, pair: self.pair.expect("set above"), camera: camera_of(seq) }))
     }
 }
 
@@ -377,7 +394,7 @@ fn a_surface_publishes_each_frame_into_the_free_slot() {
     assert_eq!(p.pump(t0), Pump::Published(1));
     assert_eq!(p.readbacks(), 0, "nothing is read back");
     let first = block.take_newest(0).unwrap();
-    assert_eq!((first.meta.frame, first.meta.generation), (1, 1));
+    assert_eq!((first.meta.frame, first.meta.generation, first.meta.camera), (1, 1, None));
     assert_eq!(cells[first.slot].load(Ordering::SeqCst), 1);
     assert_eq!(block.pair().unwrap().size, (64, 32));
     // Frames 2 and 3 go to the other two slots while the reader holds
@@ -386,6 +403,7 @@ fn a_surface_publishes_each_frame_into_the_free_slot() {
     assert_eq!(p.pump(t0 + tick), Pump::Published(1));
     let second = block.take_newest(1).unwrap();
     assert_ne!(second.slot, first.slot);
+    assert_eq!(second.meta.camera, camera_of(2), "the writer's camera, in the slot");
     assert_eq!(p.pump(t0 + tick * 2), Pump::Published(1), "the third surface is the game's");
     let third = block.take_newest(2).unwrap();
     assert!(third.slot != first.slot && third.slot != second.slot);
