@@ -739,7 +739,7 @@ fn the_rust_builtin_bodies_match_their_lifted_evaluators(shard: usize) {
 /// the harness has no sound manager or class rows to answer them, so no case
 /// runs them (`sim_script::natives::tests` checks each call, and
 /// `tick_phases::sound_classes` the class targets against `0x221980`).
-const SOUND_CALLS: [u32; 18] = [
+const SOUND_CALLS: [u32; 16] = [
     0x002a_9db0, 0x002a_9e00, 0x002a_9e60, 0x002a_9ed0, 0x002a_9f30, 0x002a_9f70, 0x002a_9fe0, 0x002a_a020,
     0x002a_a060, 0x002a_a0b0, 0x002a_a0f0, 0x002a_a140, 0x002a_a180, 0x002a_a3a0, 0x002a_a3f0, 0x002a_a1c0,
     0x002a_a2c0, 0x002a_a330,
@@ -750,7 +750,7 @@ const SOUND_CALLS: [u32; 18] = [
 /// scenery start), which this harness's world cannot answer;
 /// `sim_script::natives::tests::calls` checks each call's registers and stack
 /// against the disassembly.
-const CALL_ONLY: [u32; 18] = [
+const CALL_ONLY: [u32; 16] = [
     0x002a_12f0, 0x002a_26c0, 0x002a_2400, 0x002a_c4b0, 0x002a_c500, 0x002a_8c20, 0x002a_3c30, 0x002a_3070,
     0x002a_1170, 0x002a_1340, 0x002a_1390, 0x002a_13e0, 0x002a_1430, 0x002a_1480, 0x002a_14d0, 0x002a_1520,
     0x002a_1570, 0x002a_1590,
@@ -779,14 +779,13 @@ const STORE_UNCASED: [u32; 7] = [
 ];
 
 /// The `sim_script::natives::cinematic_calls` bodies: the camera, title,
-/// fade and depth-of-field calls into the camera, HUD and render systems
-/// (and the two unported stubs), which this harness's world cannot answer;
+/// fade and depth-of-field calls into the camera, HUD and render systems,
+/// which this harness's world cannot answer;
 /// `sim_script::natives::tests::cinematic_calls` checks each call's
 /// registers and stack against the disassembly.
-const CINEMATIC_CALL_ONLY: [u32; 18] = [
+const CINEMATIC_CALL_ONLY: [u32; 16] = [
     0x002a_8a00, 0x002a_8a50, 0x002a_8aa0, 0x002a_8af0, 0x002a_8b40, 0x002a_8c70, 0x002a_8cc0, 0x002a_9640,
     0x002a_9870, 0x002a_98c0, 0x002a_9960, 0x002a_99b0, 0x002a_99d0, 0x002a_b210, 0x002a_b4e0, 0x002a_b620,
-    0x002a_b130, 0x002a_b6c0,
 ];
 
 /// The `sim_script::natives::campaign` bodies that have no case yet: the
