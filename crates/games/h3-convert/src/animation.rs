@@ -1309,17 +1309,17 @@ pub fn convert(g: &Graph) -> Result<(Block, Vec<(Vec<u8>, u32)>)> {
 /// each animation's events that play them.
 pub fn convert_with(g: &Graph, sounds: &[Option<map::TagId>]) -> Result<(Block, Vec<(Vec<u8>, u32)>)> {
     // The graph's reference index -> the written one.
-    let mut index: Vec<Option<i16>> = Vec::new();
+    let mut sound_at: Vec<Option<i16>> = Vec::new();
     let mut refs = Vec::new();
     for (i, x) in g.sounds.iter().enumerate() {
         match sounds.get(i).copied().flatten() {
             Some(id) if refs.len() < i16::MAX as usize => {
-                index.push(Some(refs.len() as i16));
+                sound_at.push(Some(refs.len() as i16));
                 let mut b = Block::zeroed(SOUND_REF_LEN);
                 b.tag_ref(0, id).put_u16(8, x.flags);
                 refs.push(b);
             }
-            _ => index.push(None),
+            _ => sound_at.push(None),
         }
     }
     let nodes = g.nodes.len();
@@ -1380,7 +1380,7 @@ pub fn convert_with(g: &Graph, sounds: &[Option<map::TagId>]) -> Result<(Block, 
             .sound_events
             .iter()
             .filter_map(|e| {
-                let at = index.get(e.index as usize).copied().flatten()?;
+                let at = sound_at.get(e.index as usize).copied().flatten()?;
                 let mut b = Block::zeroed(SOUND_EVENT_LEN);
                 b.put_u16(0, at as u16).put_u16(2, e.frame as u16);
                 name(&mut b, 4, &e.marker);

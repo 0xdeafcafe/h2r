@@ -1168,7 +1168,7 @@ impl<R: Read + Seek> Cx<'_, '_, R> {
             self.loss(&key, format!("its particle did not convert: {why}"));
         }
         self.particle_keys.insert(key.clone(), r.clone());
-        r.map(|(b, t)| (key, b, t))
+        r.map(|(b, t, p)| (key, b, t, p))
     }
 
     /// The effect `id` as a Halo 2 `effe` ([`effects::convert`]), written
