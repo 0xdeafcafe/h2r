@@ -75,7 +75,7 @@ pub use vfs::level_map::NATIVE;
 
 /// The version of this build's own steps (the swaps, the per-build parts):
 /// part of every built image's id.
-pub const SANDBOX_BUILD_VERSION: u32 = 10;
+pub const SANDBOX_BUILD_VERSION: u32 = 12;
 /// Extension of an image's entry.
 pub const ENTRY_EXT: &str = "entry";
 
@@ -672,6 +672,9 @@ pub fn build_file(
         level.globals.clone(),
     )
     .map_err(|e| fail(&e))?;
+    if level.game.is_some() && level.cache_type == CacheType::Campaign {
+        src.campaign_seats().map_err(|e| fail(&e))?;
+    }
     let (mut tagset, tags_built, closure_tags) = if skeleton {
         // A retail level's globals keep their place and size: the player
         // numbers go in a tag of their own.

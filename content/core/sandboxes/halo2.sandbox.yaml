@@ -8,6 +8,11 @@ hud: halo2
 player:
   multiplayer: { group: bipd, path: 'objects\characters\masterchief\masterchief_mp' }
   campaign:    { group: bipd, path: 'objects\characters\masterchief\masterchief' }
+  # The campaign player has the aft pair of passenger poses. The
+  # insertion scripts use the forward pair, on the same respective sides.
+  campaign_seats:
+    pelican_p_l01: pelican_p_l05
+    pelican_p_r01: pelican_p_r05
 # The role ladder (docs/dev/cross-game-data.md, workspace::facets): a
 # unit with no role here (another sandbox's Elite under this HUD) draws the
 # multiplayer player's HUD.

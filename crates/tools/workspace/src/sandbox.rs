@@ -141,6 +141,8 @@ struct PlayerDoc {
     multiplayer: PickDoc,
     campaign: PickDoc,
     #[serde(default)]
+    campaign_seats: BTreeMap<String, String>,
+    #[serde(default)]
     arms: Option<PickDoc>,
     #[serde(default)]
     elite: Option<EliteDoc>,
@@ -320,6 +322,8 @@ pub struct Sandbox {
     pub movement: Game,
     pub player_multiplayer: TagKey,
     pub player_campaign: TagKey,
+    /// Missing mission seat mode to an existing mode on this player's graph.
+    pub campaign_seats: BTreeMap<String, String>,
     /// The first-person arms (`mode`) the player units are drawn with: the
     /// globals' `first_person_hands` of the mode's player representations.
     /// `None` leaves the level's globals' own (Halo 2's arms, whose nodes
@@ -458,6 +462,11 @@ impl Sandbox {
         };
         let player_mp = plain("player.multiplayer", &doc.player.multiplayer)?;
         let player_camp = plain("player.campaign", &doc.player.campaign)?;
+        for (seat, mode) in &doc.player.campaign_seats {
+            if seat.trim().is_empty() || mode.trim().is_empty() || seat == mode {
+                return Err(row_err("player.campaign_seats", format!("expected distinct seat and mode names, got {seat:?} and {mode:?}")));
+            }
+        }
         let player_arms = match &doc.player.arms {
             Some(p) if p.group != "mode" => {
                 return Err(row_err("player.arms", format!("group {:?}: the arms are a render model, `mode`", p.group)));
@@ -603,6 +612,7 @@ impl Sandbox {
             movement: doc.movement.unwrap_or(Game::Halo2),
             player_multiplayer: player_mp.key,
             player_campaign: player_camp.key,
+            campaign_seats: doc.player.campaign_seats,
             player_arms,
             player_elite,
             player_alarms,
@@ -1017,6 +1027,7 @@ impl Resolved {
             player_globals: gameplay.player_globals.clone(),
             player_multiplayer: bipeds.player_multiplayer.clone(),
             player_campaign: bipeds.player_campaign.clone(),
+            campaign_seats: bipeds.campaign_seats.clone(),
             player_arms: weapons.player_arms.clone(),
             // The Elite goes with its arms, which bind the weapons' graphs.
             player_elite: weapons.player_elite.clone(),

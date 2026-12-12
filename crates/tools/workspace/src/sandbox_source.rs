@@ -6,7 +6,7 @@
 //!
 //! | Tag | What the build changes |
 //! |---|---|
-//! | the scenario (`scnr`) | each placed object and each character palette entry swapped by role ([`Resolved::object`], [`Resolved::character`]); netgame item spawns the same |
+//! | the scenario (`scnr`) | each placed object and each character palette entry swapped by role ([`Resolved::object`], [`Resolved::character`]); starting profile weapons and netgame item spawns the same |
 //! | an item or vehicle collection (`itmc`, `vehc`) | each entry's object swapped by role, the entry's variant picking the role among those naming its tag ([`Resolved::object_variant`]: `warthog` with `gauss` is the rocket warthog) and the swapped entry taking the target row's variant (none when it has none); an entry whose role is `none` is removed |
 //! | the globals (`matg`) | the player units of the level's mode (`player_representations`), when the unit is not the target sandbox's own, and their `first_person_hands` when the target names arms (`player.arms`); in multiplayer, element 3 (a profile that picks the Elite) takes the target's Elite unit and arms (`player.elite`) where it names them; a mode with no unit is an error |
 //! | the multiplayer Elite biped (`bipd`) | when the Elite row sets `camera` (Halo 1's does not: the biped's own), its standing and crouched camera heights |
@@ -54,6 +54,8 @@
 use std::collections::{BTreeSet, HashMap, HashSet};
 
 use map::FourCC;
+
+mod seat_modes;
 use tags::defs::{Record, Str, Target, Val, decode, encode_as};
 use tags::repo::{Body, Error, LooseTag, RawRes, Result, TagKey, TagSource, Value};
 
@@ -143,9 +145,9 @@ const KINDS: &[Kind] = &[
 /// What the swap did, for the report and the tests.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Applied {
-    /// Placements moved to the target's tag.
+    /// Placements, starting weapons and spawn items moved to the target's tag.
     pub swapped: usize,
-    /// Placements and netgame items removed.
+    /// Placements, starting weapons and spawn items removed.
     pub dropped: usize,
     /// Placements a script names, left as the level has them.
     pub kept: usize,
@@ -366,6 +368,31 @@ impl<S: TagSource> SandboxSource<S> {
         })
     }
 
+    /// A script asks for a seat by its label. The admission check
+    /// (0xc8200) requires a mode of that name on the rider's own graph.
+    /// Keep the seat and the script intact, and share the rider's matching
+    /// animations under the mission label in this image only.
+    pub(crate) fn campaign_seats(&mut self) -> Result<()> {
+        let sandbox = self.resolved.get(&self.target).expect("checked in new");
+        if sandbox.campaign_seats.is_empty() {
+            return Ok(());
+        }
+        let mut key = sandbox.player_campaign.clone();
+        for (offset, group) in [(0x34, *b"hlmt"), (0x10, *b"jmad")] {
+            key = self.inner.read(&key)?
+                .and_then(|t| t.tree()?.nodes.first().and_then(|n| sheets::ref_at(n, offset)))
+                .filter(|k| k.group == FourCC(group))
+                .ok_or_else(|| self.fail(&key, format!("player.campaign_seats needs a {} reference", FourCC(group))))?;
+        }
+        let mut graph = self.inner.read(&key)?.ok_or_else(|| self.fail(&key, "missing campaign graph"))?;
+        let Body::Tree(tree) = &mut graph.body else {
+            return Err(self.fail(&key, "expected a campaign animation graph"));
+        };
+        seat_modes::add(tree, &sandbox.campaign_seats).map_err(|e| self.fail(&key, e))?;
+        self.done.insert(key, graph);
+        Ok(())
+    }
+
     fn resolve_elite(&mut self) -> Result<()> {
         let Some(elite) = self.resolved.get(&self.target).and_then(|s| s.player_elite.clone())
         else {
@@ -504,9 +531,41 @@ impl<S: TagSource> SandboxSource<S> {
             }
         }
         self.renumber_names(&mut rec, &removed);
+        self.swap_starting_weapons(&mut rec)?;
         self.swap_netgame(&key, &mut rec)?;
         self.swap_character_palette(&key, &mut rec)?;
         self.tag_of(&key, &tag, &rec)
+    }
+
+    /// Starting profiles (`scnr +0xf8`) refer to weapons directly, outside
+    /// the placement palette. Scripts index the profiles, so keep every row
+    /// and its ammunition counts even when a role clears one of its slots.
+    fn swap_starting_weapons(&mut self, rec: &mut Record) -> Result<()> {
+        let Some(Val::Block(profiles)) = rec.get_mut("block_f8") else {
+            return Ok(());
+        };
+        for profile in profiles {
+            for field in ["tagref_28", "tagref_34"] {
+                let Some(Val::Ref { group, target }) = profile.get_mut(field) else {
+                    continue;
+                };
+                let Target::Key(k) = target else { continue };
+                match self.object(k)? {
+                    Swap::Itself => {}
+                    Swap::Drop => {
+                        *group = u32::MAX;
+                        *target = Target::Null;
+                        self.applied.dropped += 1;
+                    }
+                    Swap::Replace { key, .. } => {
+                        *group = key.group.as_u32();
+                        *target = Target::Key(key);
+                        self.applied.swapped += 1;
+                    }
+                }
+            }
+        }
+        Ok(())
     }
 
     /// One object kind's placements and palette. Returns the numbers of the

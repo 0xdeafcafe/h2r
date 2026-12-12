@@ -571,7 +571,7 @@ pub(crate) async fn frame_effects(cx: &Cx) -> Result<(), EntryError> {
 ///
 /// | Gate | Guest | Name |
 /// |---|---|---|
-/// | the observer record `[0x00510c6c]` selects a unit | `0x0003d2d9`..`0x0003d2fd` | `observer_unit` |
+/// | the active mode-4 scripted camera selects a valid unit | `0x0003d2d9`..`0x0003d306` | `observer_unit` |
 /// | the view word `[0x004b72c0]` is not -1 | `0x0003d308`..`0x0003d314` | `view_unit_word` |
 /// | the view's user `[0x004b9ed8]` is -1 | `0x0003d316`..`0x0003d31f` | `no_user` |
 /// | the user's camera is not the first person's with no blend (`0x00155760` not 0) | `0x0003d328`..`0x0003d32a` | `camera_blend`, `camera_kind_<kind>` |
@@ -583,6 +583,7 @@ fn gather_gate(m: &dyn GuestMemory) -> String {
 
 fn gate(m: &dyn GuestMemory) -> Result<String, guest_layout::memory::MemFault> {
     const OBSERVER: u32 = 0x0051_0c6c;
+    const GATHERED_UNIT: u32 = 0x004c_1bd0;
     const VIEW_WORD: u32 = 0x004b_72c0;
     const USER: u32 = 0x004b_9ed8;
     const CAMERAS: u32 = 0x004e_8c44;
@@ -592,8 +593,13 @@ fn gate(m: &dyn GuestMemory) -> Result<String, guest_layout::memory::MemFault> {
     const GLOBALS: u32 = 0x004e_8c20;
     const PLAYERS: u32 = 0x004e_8c24;
     let observer = m.u32(OBSERVER)?;
-    if observer != 0 && m.u8(observer)? == 0 && m.u16(observer.wrapping_add(2))? & 1 != 0 {
-        return Ok("observer_unit".to_owned());
+    // The gather copies the scripted camera's target only after 0xbadc0
+    // validates it as a live unit. A stopped camera can retain its mode.
+    if observer != 0 && m.u8(observer)? != 0 && m.u16(observer.wrapping_add(2))? == 4 {
+        let target = m.u32(observer.wrapping_add(0x3c))?;
+        if target != u32::MAX && m.u32(GATHERED_UNIT)? == target {
+            return Ok("observer_unit".to_owned());
+        }
     }
     if m.u32(VIEW_WORD)? != u32::MAX {
         return Ok("view_unit_word".to_owned());
@@ -819,6 +825,22 @@ mod gate_tests {
         g.put_u32(0x004e_034c, 0x0063_0000).put_u32(0x0063_0000 + 0x138, 4);
         g.put_u32(0x004e_6948, 0x0063_0800).put_u32(0x0063_0800 + 8, 2);
         g
+    }
+
+    #[test]
+    fn only_the_active_scripted_unit_camera_preempts_the_pose() {
+        let mut g = guest(7, 7);
+        let observer = 0x0063_0400;
+        g.put_u32(0x0051_0c6c, observer).put_u16(observer + 2, 1);
+        g.put_u8(SLOT, 0);
+        assert_eq!(gate(&g).unwrap(), "pose_zero_no_slot_on");
+        g.map(0x004c_1000, 0x1000).put_u32(0x004c_1bd0, u32::MAX);
+        g.put_u8(observer, 1).put_u16(observer + 2, 4).put_u32(observer + 0x3c, 7);
+        assert_eq!(gate(&g).unwrap(), "pose_zero_no_slot_on");
+        g.put_u32(0x004c_1bd0, 7);
+        assert_eq!(gate(&g).unwrap(), "observer_unit");
+        g.put_u8(observer, 0);
+        assert_eq!(gate(&g).unwrap(), "pose_zero_no_slot_on");
     }
 
     #[test]

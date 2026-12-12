@@ -185,6 +185,12 @@ The `scoreboard` row names the multiplayer scoreboard HUD a build puts in the mu
 
 The `player_globals` row names the globals sheet (`matg`, `h3_convert::player_globals`) whose engine extension a build copies into the globals it builds (`workspace::sandbox_globals::copy_extension`): Halo 3's player information, falling damage effects, the grenade slots past Halo 2's and the biped movement table. The globals then carry that game's format (`matg·h3`), which is what the registered movement step looks for in the match's globals ([h3/bipeds.md](../h3/bipeds.md#the-engine-host)). A store without the sheet does not offer the sandbox. The `starting` row lists the roles a player spawns holding when the level has no starting profile of its own; a sandbox without one spawns the player unarmed on a Halo 1 level.
 
+For a level with starting profiles, `SandboxSource::swap_starting_weapons`
+maps each profile's primary and secondary weapon by role. These references
+live directly in the scenario's `+0xf8` block, outside the weapon palette.
+A `none` role clears that slot. Profile indices stay stable for scripts,
+and the level keeps its ammo counts, grenades and starting damage.
+
 The `materials` row names the global materials sheet whose elements a build appends to the globals' materials with their own values; a Halo 3 level under a sandbox without one gets each element's Halo 2 alias ([h3/geometry.md](../h3/geometry.md#global-materials)).
 
 ## Mixed sandboxes
@@ -218,6 +224,17 @@ A donor must itself be at home under the `hud` sandbox's model. The build gives 
 Halo 1's sandbox says its units carry Halo 1's and Halo 2's HUD (`homes: { unit.hud: [halo1, halo2] }`, the pair the package manifest swaps at game start, [hud.md](../h1-runtime/hud.md)), so a Halo 1 unit under Halo 2's HUD keeps its own. Halo 2's units carry only Halo 2's: under Halo 1's HUD they draw the cyborg's. Halo 3's Spartan under Halo 2's HUD draws Halo 2's player HUD, whose shield meter Halo 2's HUD code draws from the unit's shield; Halo 2's Spartan under Halo 3's HUD draws Halo 3's. Halo 1's Elite draws the multiplayer cyborg's HUD in Halo 1's sandbox (rung 4), its own under Halo 2's HUD (rung 1) and Halo 3's Elite's under Halo 3's (rung 2).
 
 Halo 1's assault rifle under Halo 2's HUD draws the SMG's panel at the top right, not Halo 1's panel at the top left over Halo 2's grenades. The weapon fill also copies the donor's pickup and swap prompt strings (`item +0xcc..+0xf0`): Halo 2's HUD code finds a prompt by string id in the HUD globals' own `unic` (`0x13925f`), where Halo 1's routes into its level's `hmt ` and Halo 3's absent strings have no row, so "Hold X to pick up" shows the donor weapon's text (its name and glyph). A weapon under its own HUD model keeps its strings. A vehicle does the same through the `vehicle.prompts` facet: each seat's entry prompt (`enter_seat_string`, the "Hold X to enter" row) and the flip prompt come from the `hud` sandbox's vehicle of the role (seat by seat of a kind, `SandboxSource::vehicle_prompts`), because Halo 3's seat strings name rows Halo 2's `unic` lacks; a vehicle that sandbox has no role or alias for keeps its own and draws no prompt. An alias comes from the sandbox of the role it names, and `keep` is the union. The composed sandbox's id is the mix id with `native` resolved, so each mix is its own image id. A mix whose axes name one sandbox is that sandbox.
+
+An imported campaign takes `player.campaign_seats` from its biped
+sandbox. Each row gives a missing seat label and a mode on the campaign
+player's own animation graph. `SandboxSource::campaign_seats` follows
+the biped's model to its graph and adds the label to the mode lookup
+in the built image. The mode shares its classes, transitions and clips
+with the named pose.
+
+A mode already present wins. A missing donor for a required alias
+fails the build. The script, seat and marker keep their original names
+and positions. This preserves the seat admission check at `0xc8200`.
 
 A multiplayer level uses the first five axes and ignores `campaign`; its id carries the `hud` sandbox there. A campaign level takes `Mix::for_campaign`: `campaign`'s sandbox on every axis but `gameplay`, which comes from the mix. A part the set does not offer is an error naming its axis. `globals` is kept per part (`GlobalSheets`), so a build copies each part from its own sheet ([global-sounds.md](assets/global-sounds.md)). The store revisions in the image id cover every game whose tags a part uses (`Resolved::games_of`).
 
@@ -293,7 +310,7 @@ same image: the `LevelId` travels as a retail level's identity does
 | `game.sandbox.weapons` | the same: weapons, equipment, grenades and first-person arms | the level's next load, or the running level at once with [`sandbox.apply`](#applying-to-the-game-in-play) |
 | `game.sandbox.vehicles` | the same: vehicles | the level's next load, or the running level at once with [`sandbox.apply`](#applying-to-the-game-in-play) |
 | `game.sandbox.bipeds` | the same: player units, characters, falling damage, water sounds | the level's next load, or the running level at once with [`sandbox.apply`](#applying-to-the-game-in-play) |
-| `game.sandbox.gameplay` | the same: whose movement, physics, damage and health rules run, for every unit (the sandbox's `movement` field follows it; Halo 1's health has no body regeneration, with health packs and a health meter; Halo 2 and 3: shields with recharging health) | the level's next load, or the running level at once with [`sandbox.apply`](#applying-to-the-game-in-play) |
+| `game.sandbox.gameplay` | the same: whose movement, physics, damage and health rules run. Halo 1 uses health packs and a health meter. Halo 2 and 3 recharge health and shields. During recorded motion and scripted hover, [vehicles use their own physics](physics.md#which-objects) | the level's next load, or the running level at once with [`sandbox.apply`](#applying-to-the-game-in-play) |
 | `game.sandbox.campaign` | the same: the one sandbox a campaign level takes for every axis but gameplay | the level's next load, or the running level at once with [`sandbox.apply`](#applying-to-the-game-in-play) |
 
 The sandbox is the six axes (`vfs::level_map::Mix`); `game.sandbox` is the

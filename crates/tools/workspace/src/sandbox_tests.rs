@@ -108,6 +108,21 @@ fn sandbox_shipped_files_parse() {
 }
 
 #[test]
+fn campaign_seat_modes_follow_the_rider_even_under_other_gameplay() {
+    let set = shipped3();
+    let seats = |bipeds: &str, gameplay: &str| {
+        set.compose(&Mix {
+            gameplay: gameplay.into(),
+            ..mix("halo1", "halo1", "halo1", bipeds)
+        }).unwrap().campaign_seats
+    };
+    let aliases = seats("halo2", "halo1");
+    assert_eq!(aliases["pelican_p_l01"], "pelican_p_l05");
+    assert_eq!(aliases["pelican_p_r01"], "pelican_p_r05");
+    assert!(seats("halo1", "halo2").is_empty());
+}
+
+#[test]
 fn sandbox_shipped_files_cover_each_others_roles() {
     let r = resolve(shipped(), &full_store()).unwrap();
     // Every role of each file has a row, an alias or `none` in the other.
