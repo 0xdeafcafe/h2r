@@ -1,7 +1,8 @@
-//! Explicit maintenance of the lab user's Cargo-installed Kache. Never use
+//! Explicit maintenance of the lab user's Kache. Never use
 //! the job's checkout, tool paths, environment, registry or build target.
 use std::fs;
 use std::os::unix::fs::DirBuilderExt;
+use std::os::unix::fs::PermissionsExt;
 use std::os::unix::process::CommandExt;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
@@ -84,6 +85,33 @@ fn installed_version(home: &Path) -> Option<String> {
         return None;
     }
     receipt(&fs::read_to_string(file).ok()?)
+}
+
+// A copied binary has no Cargo receipt. It can still report its daemon
+// and edit its own budget. Never execute a path supplied by the checkout.
+fn client_path(home: &Path) -> Option<PathBuf> {
+    let executable = |p: &Path| {
+        p.metadata()
+            .is_ok_and(|m| m.is_file() && m.permissions().mode() & 0o111 != 0)
+    };
+    for name in [".cargo/bin/kache", ".local/bin/kache"] {
+        let client = home.join(name);
+        if plain_file(&client) && executable(&client) {
+            return Some(client);
+        }
+    }
+    for prefix in ["/opt/homebrew", "/usr/local"] {
+        let root = Path::new(prefix);
+        let client = root.join("bin/kache");
+        if executable(&client)
+            && client
+                .canonicalize()
+                .is_ok_and(|p| p == client || p.starts_with(root.join("Cellar/kache")))
+        {
+            return Some(client);
+        }
+    }
+    None
 }
 
 fn cargo_path(home: &Path) -> Option<PathBuf> {
@@ -197,25 +225,37 @@ fn local_limit(text: &str) -> Option<String> {
 }
 
 fn probe(home: &Path) -> Value {
-    let version = installed_version(home);
+    let client = client_path(home);
+    let receipt_version = installed_version(home);
     let config = config_path(home).ok();
     let limit = config
         .as_ref()
         .and_then(|p| fs::read_to_string(p).ok())
         .and_then(|s| local_limit(&s));
-    let daemon = version.as_ref().and(config).and_then(|_| {
-        let mut cmd = command(home, &home.join(".cargo/bin/kache"));
-        cmd.args(["--json", "daemon", "status"])
-            .stdout(Stdio::piped());
-        let body: Value = serde_json::from_slice(&run(&mut cmd, PROBE_TIMEOUT).ok()?).ok()?;
-        (body["success"] == true && body["command"] == "daemon-status").then_some(body)
+    let daemon = client
+        .as_deref()
+        .filter(|_| config.is_some())
+        .and_then(|bin| {
+            let mut cmd = command(home, bin);
+            cmd.args(["--json", "daemon", "status"])
+                .stdout(Stdio::piped());
+            let body: Value = serde_json::from_slice(&run(&mut cmd, PROBE_TIMEOUT).ok()?).ok()?;
+            (body["success"] == true && body["command"] == "daemon-status").then_some(body)
+        });
+    let version = receipt_version.as_deref().or_else(|| {
+        let s = daemon.as_ref()?["version"].as_str()?;
+        (s.len() <= 64
+            && s.bytes()
+                .all(|b| b.is_ascii_alphanumeric() || b".-+".contains(&b)))
+        .then_some(s)
     });
     json!({
-        "installed": version.is_some(),
+        "installed": client.is_some(),
         "version": version,
         "daemon_running": daemon.as_ref().and_then(|v| v["daemon_running"].as_bool()),
         "local_max_size": limit,
-        "update_supported": version.is_some() && cargo_path(home).is_some(),
+        "update_supported": receipt_version.is_some()
+            && client == Some(home.join(".cargo/bin/kache")) && cargo_path(home).is_some(),
     })
 }
 
@@ -284,7 +324,7 @@ pub(super) fn update(disk_floor: u64) -> Result<Value> {
     let home = home()?;
     let before = probe(&home);
     ensure!(
-        before["installed"] == true,
+        before["update_supported"] == true,
         "expected a crates.io Cargo installation of Kache and kache-engine"
     );
     let cargo = cargo_path(&home).context("no trusted host Cargo installation")?;
@@ -304,7 +344,7 @@ pub(super) fn update(disk_floor: u64) -> Result<Value> {
     )?;
     let after = probe(&home);
     ensure!(
-        after["installed"] == true,
+        after["update_supported"] == true,
         "could not verify Cargo's Kache installation after update"
     );
     Ok(outcome(before, after, "version"))
@@ -314,14 +354,11 @@ pub(super) fn set_limit(gib: u32) -> Result<Value> {
     ensure!((2..=128).contains(&gib), "Kache limit must be 2 to 128 GiB");
     let home = home()?;
     config_path(&home)?;
+    let client = client_path(&home).context("no Kache client in a supported install location")?;
     let before = probe(&home);
-    ensure!(
-        before["installed"] == true,
-        "expected a crates.io Cargo installation of Kache and kache-engine"
-    );
     let limit = format!("{gib}GiB");
     if before["local_max_size"] != limit {
-        let mut cmd = command(&home, &home.join(".cargo/bin/kache"));
+        let mut cmd = command(&home, &client);
         cmd.args(["config", "set", "--global", "cache.local_max_size", &limit]);
         run(&mut cmd, PROBE_TIMEOUT)?;
     }
@@ -352,6 +389,33 @@ mod tests {
         );
         assert_eq!(receipt(&record.replace("kache-engine", "other")), None);
         assert_eq!(receipt(&record.replace("2.1.1", "/private/path")), None);
+    }
+
+    #[test]
+    fn standalone_client_can_report_status_but_cannot_upgrade() {
+        let dir = Scratch::new().unwrap();
+        let home = dir.0.canonicalize().unwrap();
+        fs::create_dir_all(home.join(".cargo/bin")).unwrap();
+        let bin = home.join(".cargo/bin/kache");
+        fs::write(
+            &bin,
+            r#"#!/bin/sh
+[ "$*" = "--json daemon status" ] || exit 1
+echo '{"success":true,"command":"daemon-status","daemon_running":true,"version":"2.1.1"}'
+"#,
+        )
+        .unwrap();
+        assert_ne!(client_path(&home).as_ref(), Some(&bin));
+        fs::set_permissions(&bin, fs::Permissions::from_mode(0o700)).unwrap();
+        assert_eq!(client_path(&home).as_ref(), Some(&bin));
+        let status = probe(&home);
+        assert_eq!(status["installed"], true);
+        assert_eq!(status["update_supported"], false);
+        assert_eq!(status["daemon_running"], true);
+        assert_eq!(status["version"], "2.1.1");
+        fs::rename(&bin, home.join("other")).unwrap();
+        std::os::unix::fs::symlink(home.join("other"), &bin).unwrap();
+        assert_ne!(client_path(&home).as_ref(), Some(&bin));
     }
 
     #[test]
