@@ -253,7 +253,7 @@ pub(super) fn draw_view(
     crate::native_lights::draw_view(mem, visible.start, &visible.clusters, &visible.placements, &visible.clip, fpu);
     crate::native_decals::draw(mem, 1..=1);
     crate::native_layers::frame_late(mem, &visible.placements, 2);
-    crate::native_decals::draw(mem, 2..=6);
+    crate::native_decals::draw(mem, 2..=7);
     super::late::draw(mem, key, &visible.placements, fpu, stack.wrapping_sub(80), camera, markers)
 }
 

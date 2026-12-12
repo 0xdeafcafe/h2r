@@ -5,7 +5,13 @@
 /// signed normalised vector (`NORMPACKED3`, semantic 3).
 pub const VERTEX_SIZE: usize = 16;
 
-/// The guest's dynamic decal pass mode.
+/// The dynamic decal pass mode: the guest's seven (0 to 6) and the
+/// additive one the host adds.
+///
+/// Additive has no bucket of its own: the guest's bucket table holds seven
+/// modes. Extraction reads the bucket of the deca `layer`
+/// [`ADDITIVE_LAYER`] (the guest's mode [`ADDITIVE_BUCKET`], which no
+/// retail `deca` reaches) and labels its items [`Mode::Additive`].
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 #[repr(u8)]
 pub enum Mode {
@@ -16,10 +22,14 @@ pub enum Mode {
     Maximum = 4,
     Alpha5 = 5,
     Opaque = 6,
+    /// `ONE / ONE`, add: the host's own mode, drawn after mode 6.
+    Additive = 7,
 }
 
+pub use frame_scene::decal::{ADDITIVE_BUCKET, ADDITIVE_LAYER, ADDITIVE_MODE};
+
 impl Mode {
-    pub const COUNT: usize = 7;
+    pub const COUNT: usize = 8;
 
     pub fn from_guest(v: i16) -> Option<Self> {
         Some(match v {
@@ -30,6 +40,7 @@ impl Mode {
             4 => Self::Maximum,
             5 => Self::Alpha5,
             6 => Self::Opaque,
+            7 => Self::Additive,
             _ => return None,
         })
     }
@@ -78,6 +89,18 @@ pub fn quad_indices(quads: u32) -> Vec<u32> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn additive_is_the_host_mode_after_the_guests_seven() {
+        assert_eq!(Mode::COUNT, 8);
+        assert_eq!(Mode::from_guest(7), Some(Mode::Additive));
+        assert_eq!(Mode::from_guest(8), None);
+        assert_eq!(Mode::Additive.index(), 7);
+        // The layer lands in a bucket no retail layer (1 to 5) reaches.
+        assert!(!(1..=5).contains(&ADDITIVE_LAYER));
+        assert_eq!(u16::from(ADDITIVE_BUCKET), ADDITIVE_LAYER);
+        assert_eq!(ADDITIVE_MODE, Mode::Additive.index() as u8);
+    }
 
     #[test]
     fn quad_list_expansion_matches_d3d() {

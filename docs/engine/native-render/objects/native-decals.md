@@ -1,6 +1,6 @@
 # Native decals
 
-Status: Built. All seven decal modes are admitted through `d3d::DrawAdmission`; pixel parity with D3D is not verified.
+Status: Built. All seven guest decal modes and the host's additive mode are admitted through `d3d::DrawAdmission`; pixel parity with D3D is not verified.
 Code: `crates/engine/render-bridge/src/decal_pool.rs` (creation), `crates/engine/render-bridge/src/native_decals.rs`, `crates/extensions/game-render/src/native_decals_glue.rs`, `crates/engine/native-render/src/decal.rs`, `decal_gpu.rs`. Tests: `crates/engine/render-bridge/tests/native_defaults.rs` (switch), `crates/engine/native-render/tests/decals_gpu.rs`.
 Switch: `impl.render.native` (on), listed in [switches.md](../../../runtime/switches.md).
 
@@ -11,7 +11,7 @@ The guest keeps the decal array and the wrapper's state. Where the guest callbac
 | decal array, wrapper state, final solid-offset reset | guest |
 | texture binds, duplicate markers | none: the callback returns without its body ([retire-d3d-decals.md](../../../graphics/retire-d3d-decals.md)) |
 | the draw of each record | native stage from the scene's `DecalItem`s (`game-render/src/native_decals_glue.rs`) |
-| modes 0 to 6 | one admission each; depth, bias and blend per [Effective render state](#effective-render-state) |
+| modes 0 to 7 | one admission each (7 is the host's [additive mode](#additive-mode)); depth, bias and blend per [Effective render state](#effective-render-state) |
 
 ```mermaid
 flowchart LR
@@ -153,9 +153,17 @@ culling for modes 0 through 5 and disables culling for mode 6, as
 | 5 | same | enabled, `ONE / INVSRCALPHA`, `ADD` |
 | 6 | `ZENABLE=0` (the final `ZWRITEENABLE=1` has no effect); offset 0 | disabled explicitly |
 
+| 7 (host) | same as 0 to 5 | enabled, `ONE / ONE`, `ADD` |
+
 The mode's combiner block at `0x00484f68` is part of the snapshot and is translated with the vertex program, never replaced by a generic textured quad. Modes 0/1, 2/3, 4, 5 and 6 have their own
 blocks, set at `0x00043d23`, `0x00043db9`, `0x00043e7d`, `0x00043f0f` and
 `0x00043c88` respectively.
+
+### Additive mode
+
+Mode 7 is the host's: the guest has seven modes and a bucket table of seven. A `deca` of `layer` 6 (`frame_scene::decal::ADDITIVE_LAYER`) lands in the guest's bucket 6; `scene_extract::decals` labels that bucket's items mode 7 (`ADDITIVE_MODE`), so they draw in slot 7 after the guest's mode 6 (`ViewSlot::decal(7)` is `DecalsLate(7)`, `render_bridge::one_frame::game` calls modes 2 to 7). Retail `deca`s carry layers 1 to 5 only (V, [effects.md](../../../formats/tags/effects.md)), so layer 6 is empty in every retail map: retail decals draw as before, and mode 6 (opaque), which only a layer 6 `deca` could reach, is unreachable from content.
+
+The mode is the max mode's material (`decal_material::material`: texture times diffuse) with the add op (`ONE / ONE`, `ADD`, `decal_gpu::expected_blend`), at the same depth state as modes 0 to 5. The layer-to-bucket identity (layer 6 is bucket 6) is **S**: the guest builder `0x00180d80` is not disassembled for it. Tests: `additive_is_the_host_mode_after_the_guests_seven` (`decal.rs`), `additive_blends_one_one_add_and_max_stays_max` (`decal_gpu.rs`), `additive_is_maximums_material_with_the_add_op` (`decal_material.rs`), `the_additive_layers_bucket_is_labelled_additive_and_draws_last` (`scene-extract/src/decals.rs`), `every_decal_mode_has_a_slot` (`view_slot.rs`).
 
 **Stencil is inherited.** `0x00043a40` does not set it. Its call to `0x00016b10` reaches `0x00018900`, which can apply the previous shader implementation's restore-state list, so the effective stencil state is read from the device's ordered state at the callback. The native path draws the resolved state: its test and operations in the pipeline (off on a depth with no stencil aspect, `fog_gpu::layer_stencil`), its reference on the pass and each packet (`decal_gpu::check_state`).
 
@@ -175,7 +183,7 @@ duplicate marker and runs the wrapper's final solid-offset reset.
 | `render-bridge/src/native_decals.rs` | callback scope and tallies |
 | `game-render/src/native_decals_glue.rs` | resolved-draw admission |
 
-All seven modes, with their depth, bias and blend configurations, are implemented. The vertex program, all 192 vertex constants, all 16 attribute defaults and the live 60-word combiner (including `PSTEXTUREMODES` and the final-combiner latch) come from the resolved draw and go through the shared NV2A compiler. Records and quad lists keep their order.
+All eight modes, with their depth, bias and blend configurations, are implemented. The vertex program, all 192 vertex constants, all 16 attribute defaults and the live 60-word combiner (including `PSTEXTUREMODES` and the final-combiner latch) come from the resolved draw and go through the shared NV2A compiler. Records and quad lists keep their order.
 
 The reference copy uses the original constants and guest scissors; the display copy uses the display lens or UI fit and its matching scissors. Both copies use immutable uniforms.
 

@@ -124,6 +124,12 @@ pub fn material(mode: Mode, offset: u32) -> Material {
             b.set(FINAL_ABCD, 0x0c1c_0000);
             states.extend([(BLEND_ENABLE, 1), (SRC_BLEND, 1), (DEST_BLEND, 1), (BLEND_OP, 0x8008)]);
         }
+        Mode::Additive => {
+            // Maximum's combiner (texture times diffuse) with the add op.
+            one_stage(&mut b);
+            b.set(FINAL_ABCD, 0x0c1c_0000);
+            states.extend([(BLEND_ENABLE, 1), (SRC_BLEND, 1), (DEST_BLEND, 1), (BLEND_OP, 0x8006)]);
+        }
         Mode::Alpha5 => {
             b.set(TEXTURE_MODES, 1);
             b.set(COMBINER_COUNT, 0x11002);
@@ -210,6 +216,16 @@ mod tests {
         assert_eq!(get(3)[4], (0x3f, 0));
         assert_eq!(get(4)[2..6], [(0x3b, 1), (0x3e, 1), (0x3f, 1), (0x4a, 0x8008)]);
         assert_eq!(get(4)[6..], tail);
+    }
+
+    #[test]
+    fn additive_is_maximums_material_with_the_add_op() {
+        let max = material(Mode::Maximum, 0x3f80_0000);
+        let add = material(Mode::Additive, 0x3f80_0000);
+        assert_eq!(add.combiner, max.combiner);
+        assert_eq!(add.states[2..6], [(0x3b, 1), (0x3e, 1), (0x3f, 1), (0x4a, 0x8006)]);
+        assert_eq!(add.states[..2], max.states[..2]);
+        assert_eq!(add.states[6..], max.states[6..]);
     }
 
     #[test]

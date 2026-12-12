@@ -244,6 +244,18 @@ fn the_elements_of_a_decal_system_are_a_chain() {
     assert!(l.iter().all(|x| !x.losses.iter().any(|y| y.contains("more decal_system"))));
 }
 
+/// Additive has a layer of its own, past the retail range, and no loss; no
+/// other pick takes it.
+#[test]
+fn additive_decals_take_the_additive_layer_without_a_loss() {
+    assert_eq!(decal_layer("additive"), (ADDITIVE_LAYER, None));
+    assert_eq!(ADDITIVE_LAYER, 6);
+    for blend in ["alpha_blend", "double_multiply", "multiply", "pre_multiplied_alpha", "opaque"] {
+        let (layer, _) = decal_layer(blend);
+        assert!((1..=5).contains(&layer), "{blend}: retail layers only");
+    }
+}
+
 /// The blend pick is the layer; the pick a layer cannot be named; the tint
 /// is both colour bounds; the angles and the fade are named as Halo 2's
 /// design.
@@ -251,7 +263,7 @@ fn the_elements_of_a_decal_system_are_a_chain() {
 fn a_decal_s_blend_tint_and_angles_are_carried_or_named() {
     let d = Defs::builtin().group(FourCC(*b"deca")).unwrap();
     let bitmap = TagKey::new(FourCC(*b"bitm"), "halo3\\fx\\decals\\bullet_hole");
-    for (blend, layer) in [("alpha_blend", 1), ("double_multiply", 2), ("multiply", 3), ("additive", 4), ("pre_multiplied_alpha", 5), ("opaque", 1)] {
+    for (blend, layer) in [("alpha_blend", 1), ("double_multiply", 2), ("multiply", 3), ("additive", 6), ("pre_multiplied_alpha", 5), ("opaque", 1)] {
         assert_eq!(decal_layer(blend).0, layer, "{blend}");
     }
     let mut l = look(&bitmap, "additive").unwrap();
@@ -262,11 +274,11 @@ fn a_decal_s_blend_tint_and_angles_are_carried_or_named() {
     l.picks.push(("bump_mapping".into(), "standard".into()));
     let out = decal(&invented_decs(1, [10.0, 10.0], 1), &[Some(l)], &deca_key).unwrap();
     let r = defs::from_built(d, &out[0].root).unwrap();
-    assert_eq!(r.at("layer"), Some(&Val::Int(4)));
+    assert_eq!(r.at("layer"), Some(&Val::Int(6)));
     assert_eq!(r.at("colour_lower"), Some(&Val::floats(&[0.5, 1.0, 0.25])));
     assert_eq!(r.at("colour_upper"), Some(&Val::floats(&[0.5, 1.0, 0.25])));
     let said = |t: &str| out[0].losses.iter().any(|x| x.contains(t));
-    assert!(said("blend_mode=additive") && said("clamped") && said("bump_mapping=standard"), "{:?}", out[0].losses);
+    assert!(!said("blend_mode") && said("clamped") && said("bump_mapping=standard"), "{:?}", out[0].losses);
     assert!(said("clamp angle 20 and cull angle 60 (by design:") && said("distance fade 50..60 (by design:"), "{:?}", out[0].losses);
 }
 

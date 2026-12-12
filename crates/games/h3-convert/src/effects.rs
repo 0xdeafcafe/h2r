@@ -39,6 +39,7 @@ use h1_objects::rebuild::{AttachmentSpec, object_effects};
 use h1_store::Refs;
 use map::build::Block;
 use map::{FourCC, TagId};
+use native_render::decal::ADDITIVE_LAYER;
 use tags::defs::{self, Defs, Record, StructDef, Val};
 use tags::repo::TagKey;
 
@@ -327,14 +328,16 @@ pub struct DecalLook {
 /// layer draws something else than the pick. The layers are the decal modes
 /// the native pass draws (docs/engine/native-render/objects/native-decals.md,
 /// "Effective render state"): 1 alpha blend, 2 double multiply, 3 multiply,
-/// 4 max, 5 pre-multiplied. The layer-to-mode order is **S** (the disc's
-/// layers run 1 to 5, as the modes 1 to 5 are the five blends).
+/// 4 max, 5 pre-multiplied, and [`ADDITIVE_LAYER`] (6), the host's additive
+/// mode: a layer no retail `deca` carries (the disc's layers run 1 to 5), so
+/// no retail decal changes. The layer-to-mode order is **S** (as the modes 1
+/// to 5 are the five blends).
 pub fn decal_layer(blend: &str) -> (u16, Option<&'static str>) {
     match blend {
         "double_multiply" => (2, None),
         "multiply" => (3, None),
         "pre_multiplied_alpha" => (5, None),
-        "additive" => (4, Some("blend_mode=additive: drawn with Halo 2's max decal layer (the larger of decal and surface, not their sum)")),
+        "additive" => (ADDITIVE_LAYER, None),
         "opaque" => (1, Some("blend_mode=opaque: drawn alpha blended (Halo 2's deca has no opaque layer)")),
         _ => (1, None),
     }
