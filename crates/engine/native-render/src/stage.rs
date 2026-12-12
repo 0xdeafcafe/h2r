@@ -353,12 +353,12 @@ pub trait Stage: Send {
 
     /// A glow light's pass (docs/engine/native-render/lighting/glow-lights.md):
     /// drawn in frames whose Lighting emits glow alone
-    /// (`crate::glow_lights::emits`, Evolved and Dynamic).
+    /// (`crate::glow_lights::emits`, Dynamic).
     fn glow_light(&self) -> bool {
         false
     }
 
-    /// A light pass that Lighting Evolved and Dynamic draw another way
+    /// A light pass that Lighting Dynamic draw another way
     /// (docs/engine/native-render/lighting/flashlight-spot.md: the
     /// first-person flashlight's retail program, which those frames replace
     /// with its spot): drawn in frames that do not emit glow alone

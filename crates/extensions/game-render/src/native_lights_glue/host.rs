@@ -37,7 +37,7 @@ impl Sphere<'_> {
         Self { spot: true, ..self }
     }
 
-    /// Whether Evolved and Dynamic draw the light as a spot: a gelled
+    /// Whether Dynamic draw the light as a spot: a gelled
     /// first-person cone (`engine::light_passes::takes_spot`).
     fn takes_spot(&self) -> bool {
         let c = self.constants;
@@ -217,7 +217,7 @@ impl Glue {
             };
             // A gelled first-person cone (the flashlight) draws retail's
             // program in Retail frames and its spot, the gel program, in
-            // Evolved and Dynamic frames
+            // Dynamic frames
             // (docs/engine/native-render/lighting/flashlight-spot.md).
             let sphere = Sphere::from(&draw);
             if sphere.takes_spot() && native_render::glow_lights::spot_active() {
@@ -243,7 +243,7 @@ impl Glue {
             }
         }
         // The glow lights (docs/engine/native-render/lighting/glow-lights.md):
-        // host lights whose stages Evolved and Dynamic frames alone draw
+        // host lights whose stages Dynamic frames alone draw
         // (`RunPass::glow`). One still loading is kept for the next frame.
         for light in glow {
             let Some(draw) = render_bridge::native_lights::host::constants(mem, light, fpu) else {
@@ -274,7 +274,7 @@ impl Glue {
                 &ready,
                 Sphere::from(&draw),
                 (clusters, placements),
-                Some(Lighting::Vibey),
+                Some(Lighting::Dynamic),
                 cones,
                 Draws::Every,
             ));
@@ -338,7 +338,7 @@ impl Glue {
                 push_at(
                     view.key.view,
                     frame_types::Slot::Transparents,
-                    Box::new(RunPass::only(prepared, Lighting::Vibey)),
+                    Box::new(RunPass::only(prepared, Lighting::Dynamic)),
                 );
             }
         }

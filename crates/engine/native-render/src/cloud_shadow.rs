@@ -12,7 +12,7 @@
 //! | The sky term's cloud dimming | [`cover`], the layer's cover |
 //! | Slice 3's froxels (shafts through cloud gaps) | [`offer_to_volumes`]: the map and [`uv_rows`] through `volumes::CloudShadowBinding` |
 //!
-//! Where no map is read (Retail's neighbours Evolved, and Dynamic before
+//! Where no map is read (Retail's neighbours Dynamic before
 //! its bundle has noted the BSP), and as a floor under it, the layer's
 //! cover dims the sun's whole direct term by [`sun_share`]: the sun's
 //! strength the arm, the cascades and the froxels take. Retail's own sun is

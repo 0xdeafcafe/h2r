@@ -1,6 +1,6 @@
 # Halo 3 static lighting: the SH lightmap, and the bundle it becomes
 
-Status: Partly built (slice 5 of [import.md](import.md)). Per-pixel lighting (clusters and instances with a page) and per-vertex SH (instances lit per vertex) convert into a lightmap bundle the native `rmsh` family draws through its parts' charts. Probe constants are not converted (Guardian has none); objects are lit by a stand-in probe from the bundle ([materials.md](materials.md), "Object lighting"). Our own bake of a converted level writes a second bundle beside the import, which Evolved and Dynamic draw ("Our bake"). Disc tests compile, not yet run.
+Status: Partly built (slice 5 of [import.md](import.md)). Per-pixel lighting (clusters and instances with a page) and per-vertex SH (instances lit per vertex) convert into a lightmap bundle the native `rmsh` family draws through its parts' charts. Probe constants are not converted (Guardian has none); objects are lit by a stand-in probe from the bundle ([materials.md](materials.md), "Object lighting"). Our own bake of a converted level writes a second bundle beside the import, which Dynamic draw ("Our bake"). Disc tests compile, not yet run.
 Code: `crates/games/h3-convert/src/lighting.rs` (`convert`, `decode_pair`, `decode_word`, `instances`), `crates/formats/level-packs/src/lightmap_bundle.rs` (`Basis::Halo3`, `ShPage`, `Chart`, `Stream`, `stream_atlas`), `lightmap_bundle/irradiance.rs` (`Sample::irradiance`), `crates/games/h3-render/src/world.rs` (`atlas_texels`, `batch_uniform`), `crates/games/h3-render/src/bundles.rs` (`pick`), `crates/games/h3-convert/src/bake.rs` (`Halo3Level`), `crates/tools/light-bake/src/level.rs` (`LevelSource`). Tests: `h3-convert/src/bake_tests.rs`, `h3-render/src/bundles.rs`, `h3-convert/src/lighting_tests.rs`, `lightmap_bundle/tests.rs`, `native-render/tests/h3_world.rs`; disc tier `cargo xtask test --disc -p h3-convert`.
 Switch: none. Evidence: [notes/2026-12-05-lighting-evidence.md](notes/2026-12-05-lighting-evidence.md), [notes/2026-12-06-per-vertex-sh-evidence.md](notes/2026-12-06-per-vertex-sh-evidence.md).
 
@@ -97,7 +97,7 @@ The Lighting row picks the bundle (`h3_render::bundles::pick`):
 | Lighting | Draws | Ours not baked |
 |---|---|---|
 | Retail | the level's own (the import) | the import |
-| Evolved, Dynamic | ours | the import, logged once with the bake command |
+| Dynamic | ours | the import, logged once with the bake command |
 
 The bake also writes the live bounce file (`.h2lb`) beside ours, through the same `write_live_bounce` as the Halo 2 bake (`cmd-live` `lighting/gi/level_bake.rs`, `lightmaps::live_bounce_line`), from the transport above and the level's sun: the sky's (`Open::suns`), else the sun the import's own lightmaps fit (`h3_render::lights::fit_sun`). Dynamic's automatic rebake (`dynamic_prep`) runs this bake, so a converted level gets its bounce; a bundle of the state already on disc with no `.h2lb` is baked again.
 
@@ -124,7 +124,7 @@ flowchart LR
 | The pages | the bake's Halo 2 basis turned to world SH through each texel's tangent frame (`Sample::world_sh`): ambient and vectors exact, the first sun the dominant light, a further sun folded into the linear band. The atlas page goes back to the streams; a page not baked keeps the import's |
 | The hash | `lightmap_recipe::fitted_state(state, import's state)`: a new import or a changed level makes ours stale (`lighting.state`) |
 
-`h2 lighting lightmaps guardian` and `h2 lab bake --map guardian` bake it. The live bounce (`.h2lb`) is not drawn on Halo 3 surfaces: Evolved and Dynamic draw ours as baked.
+`h2 lighting lightmaps guardian` and `h2 lab bake --map guardian` bake it. The live bounce (`.h2lb`) is not drawn on Halo 3 surfaces: Dynamic draw ours as baked.
 
 
 ## Draw to chart

@@ -25,7 +25,7 @@ h2 agent render.view '{"reset": true}'
 h2 agent render.capture '{"tick": 9000}'
 h2 agent render.capture '{"pass": 3}'          # the next tick's frame, pass 3
 h2 agent render.capture '{"lighting":"retail"}' # latest sealed scene, private draw
-h2 agent render.capture '{"lighting":"vibey","tick":42}' # use the first reply's tick
+h2 agent render.capture '{"lighting":"dynamic","tick":42}' # use the first reply's tick
 h2 agent render.capture '{"lighting":"relight-off","tick":42}' # installed lamp, same scene
 h2 agent render.capture '{"gi":"converged"}'   # Lighting Dynamic: the frame after the live bounce's fixed point
 h2 agent render.scene '{"dump": true}'
@@ -239,10 +239,10 @@ h2 agent render.parity '{"arm": true}'
   Types: `HeadCurrent` and `HeadAppliedView` in
   `crates/extensions/agent-proto-render/src/render.rs`, the method in
   `crates/extensions/game-vr/src/head_look_glue.rs`.
-- **`render.capture`.** With `lighting: "retail" | "vibey" | "dynamic" |
-  "relight-on" | "relight-off"` (the lights alone; `evolved` reads as
-  `vibey`) or `options: {lighting, reflections, anti_aliasing, ...}` (each a
-  row's value name, `lighting` `retail`, `evolved` or `dynamic` with the
+- **`render.capture`.** With `lighting: "retail" | "dynamic" |
+  "relight-on" | "relight-off"` (the lights alone; `evolved` and `vibey` read as
+  `dynamic`) or `options: {lighting, reflections, anti_aliasing, ...}` (each a
+  row's value name, `lighting` `retail` or `dynamic` with the
   knobs it sets, and the knobs `shadows`, `lightmaps`, `ambient_occlusion`
   named apart over it, [graphics-options.md](../../engine/native-render/post/graphics-options.md),
   "Internal knobs"; a row left
@@ -554,7 +554,7 @@ h2 agent render.parity '{"arm": true}'
   (diffuse) or 13 (specular), `rgb` the colour the light's draws left
   over black, as the target stores it, and `contribution` that colour's
   Rec. 709 luminance. `source` is `glow` for a glowing object's light
-  (Lighting Evolved and Dynamic,
+  (Lighting Dynamic,
   [glow-lights.md](../../engine/native-render/lighting/glow-lights.md)) and absent for the game's own lights. A light that left nothing at the point is not listed, so a
   wall that is lit up to a straight line shows as the light whose
   `render.lights.mask` has that edge.
@@ -997,7 +997,7 @@ h2 agent render.parity '{"arm": true}'
   fractional grids, and `scene_owned_scaled_refused_<reason>` counts the
   scaled owner's refusals by their first reason: `grid` (an axis
   minifies or passes the scale limit), `two_copies`, `busy`, `sealed`,
-  `history` (1x Vibey with older pixels), `targets`, `live_views`,
+  `history` (1x Dynamic with older pixels), `targets`, `live_views`,
   `samples` and `stages` ([framescene.md](../../engine/frame-scene/frame-scene.md),
   slice 8, "Fractional grids").
   The private renderer reports its own publication queue in
@@ -1048,7 +1048,7 @@ h2 agent render.parity '{"arm": true}'
   a typed stage before arming gives way to the next complete guest
   frame. The reference readback uses the ordinary display surface,
   before gamma, at its display scale. The reference requires Retail display
-  lighting. a Vibey display returns `UNAVAILABLE` because its scaled shadow
+  lighting. a Dynamic display returns `UNAVAILABLE` because its scaled shadow
   maps use a different filter from the sealed renderer's baseline. The
   worker draws that present's sealed inputs on fresh targets at the
   observed scale. Smaller auxiliary levels retain their guest dimensions.
@@ -1094,7 +1094,7 @@ frame drew, not only what the loader took.
 | `bsps[].installed`, `refused` | whether the world bound that bundle (`ProgramSet::install_bundle`) and why not. A refused bundle draws nowhere, so the rows change no world pixel |
 | `drawn` | the last frame walk's world draws of lightmapped parts by the light their lightmap stage drew (`ProgramSet::lit_batch_pick`, counted in `GpuWorld::selection_packets` and `record_spans`, closed at the next walk's start: `bundle_world::DRAWN`) |
 
-The Lighting row picks the lightmap set (Retail: retail's; Evolved and
+The Lighting row picks the lightmap set (Retail: retail's;
 Dynamic: ours); `render.param lightmap.source` 1 or 2 forces retail's or
 ours over it ([graphics-options.md](../../engine/native-render/post/graphics-options.md),
 "Internal knobs").
@@ -1102,12 +1102,12 @@ ours over it ([graphics-options.md](../../engine/native-render/post/graphics-opt
 | Lightmap set, lighting | `drawn` holds |
 |---|---|
 | Retail's (Lighting Retail, or `lightmap.source` 1), lights not Dynamic | `retail` |
-| Ours, Lighting Evolved (or Retail with `lightmap.source` 2) | `bundle` where `installed`, else `retail` |
+| Ours, Lighting Dynamic (or Retail with `lightmap.source` 2) | `bundle` where `installed`, else `retail` |
 | Any set, Lighting Dynamic | `bundle_live` where `installed`, else `sky` (`retail` only for a batch the sky term cannot draw, named as a gap); a mirror's or probe face's world counts as `bundle` (a reflection keeps the baked shade) |
 
 ```sh
 h2 agent lighting.state | jq '{bsps: [.bsps[] | {bsp, source, installed, refused}], drawn}'
-h2 agent settings.set '{"key":"graphics.lighting","value":"evolved"}'
+h2 agent settings.set '{"key":"graphics.lighting","value":"dynamic"}'
 h2 agent lighting.state | jq .drawn   # a frame later: bundle > 0 and retail 0 on a bound BSP
 h2 agent render.param '{"name":"lightmap.source","value":1}'
 h2 agent lighting.state | jq .drawn   # retail's pages under the same lights

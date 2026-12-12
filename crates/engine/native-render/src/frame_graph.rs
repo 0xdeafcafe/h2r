@@ -1111,7 +1111,7 @@ impl<'a, 'g> Walk<'a, 'g> {
             Some(replay) => replay.inputs(&inputs),
             None => inputs,
         };
-        let vibey_only = stage.lighting_only() == Some(crate::lighting::Lighting::Vibey);
+        let vibey_only = stage.lighting_only() == Some(crate::lighting::Lighting::Dynamic);
         let draws_before = self.report.draws;
         self.report.stages += 1;
         if self.watch.recording {
@@ -1833,8 +1833,8 @@ impl<'a, 'g> Stepped<'a, 'g> {
         crate::cloud_cover::advance(frame.scene.id.tick);
         // The live sun's bounce runs once in this walk, whatever its views.
         crate::live_bounce::note_frame();
-        // Evolved keeps the baked ambient with the sun's bounce moved; Dynamic
-        // solves it all live (dynamic-live-gi.md, "Bright Dynamic").
+        // Dynamic solves the ambient all live (dynamic-live-gi.md, "Bright
+        // Dynamic"); any other value keeps the bundle's.
         crate::live_bounce::note_lighting(options.lighting == crate::lighting::Lighting::Dynamic);
         // Dynamic's attached lights into the live solve (slice 3): the
         // first game view's chosen lights, offered before the world stage
@@ -1867,7 +1867,7 @@ impl<'a, 'g> Stepped<'a, 'g> {
         walk.late_rows = rows_of_views(ops, &lakes, &probes);
         // Vibey chooses its lights from every view's candidates, as the stages
         // beyond the guest's were chosen when the frame was built.
-        walk.report.vibey = (reported && options.lighting == crate::lighting::Lighting::Vibey)
+        walk.report.vibey = (reported && options.lighting == crate::lighting::Lighting::Dynamic)
             .then(|| {
                 let lit = crate::light_choice::choose(scene);
                 let counts = VibeyCounts::of(&lit);

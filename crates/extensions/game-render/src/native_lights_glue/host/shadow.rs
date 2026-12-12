@@ -407,7 +407,7 @@ impl Stage for Freeze {
     }
 
     fn lighting_only(&self) -> Option<native_render::lighting::Lighting> {
-        self.cone.then_some(native_render::lighting::Lighting::Vibey)
+        self.cone.then_some(native_render::lighting::Lighting::Dynamic)
     }
 
     fn cones(&self) -> Option<native_render::stage::Cones> {

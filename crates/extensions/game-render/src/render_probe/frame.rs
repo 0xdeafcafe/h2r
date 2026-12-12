@@ -21,7 +21,6 @@ use native_render::frame_graph::{DrawNote, FrameReport, Observe, Snapshot, WalkO
 fn mode(lighting: Lighting) -> CaptureLighting {
     match lighting {
         Lighting::Retail => CaptureLighting::Retail,
-        Lighting::Vibey => CaptureLighting::Vibey,
         Lighting::Dynamic => CaptureLighting::Dynamic,
         Lighting::RelightOn => CaptureLighting::RelightOn,
         Lighting::RelightOff => CaptureLighting::RelightOff,
@@ -320,7 +319,7 @@ mod tests {
         };
         let report = FrameReport {
             id: SceneId::default(),
-            options: RenderOptions { lighting: Lighting::Vibey, ..Default::default() },
+            options: RenderOptions { lighting: Lighting::Dynamic, ..Default::default() },
             stages: 1,
             draws: 5,
             render_passes: 1,

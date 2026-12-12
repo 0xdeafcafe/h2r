@@ -1561,10 +1561,10 @@ enum Draws {
     /// A glow light's (docs/engine/native-render/lighting/glow-lights.md)
     /// or a renderer-made light's (plasma, shield flash): frames whose
     /// Lighting emits glow alone (`Stage::glow_light`,
-    /// `native_render::glow_lights`, Evolved and Dynamic).
+    /// `native_render::glow_lights`, Dynamic).
     Glow,
     /// A spot's gel program (docs/engine/native-render/lighting/flashlight-spot.md):
-    /// Evolved and Dynamic alone, as a glow light's.
+    /// Dynamic alone, as a glow light's.
     Spot,
     /// A light the host makes (the Forge monitors' bodies,
     /// `scene_step::set_host_lights`): the game made none of them, so
@@ -1595,7 +1595,7 @@ impl RunPass {
     /// A pass of a cone's shadow sequence: drawn in Vibey frames that shadow
     /// cones alone.
     fn shadowed_cone(light: PreparedLight) -> Self {
-        Self { light, only: Some(native_render::lighting::Lighting::Vibey), cones: Some(Cones::Shadowed), draws: Draws::Every }
+        Self { light, only: Some(native_render::lighting::Lighting::Dynamic), cones: Some(Cones::Shadowed), draws: Draws::Every }
     }
 
     /// A glow light's pass (docs/engine/native-render/lighting/glow-lights.md).
@@ -1972,7 +1972,7 @@ mod tests {
         use native_render::lighting::Lighting;
         for d in [Draws::Glow, Draws::Spot, Draws::Host] {
             assert!(native_render::glow_lights::skips(d.beyond_the_game(), Lighting::Retail), "{d:?}");
-            assert!(!native_render::glow_lights::skips(d.beyond_the_game(), Lighting::Vibey), "{d:?}");
+            assert!(!native_render::glow_lights::skips(d.beyond_the_game(), Lighting::Dynamic), "{d:?}");
             assert!(!native_render::glow_lights::skips(d.beyond_the_game(), Lighting::Dynamic), "{d:?}");
         }
         assert!(!Draws::Every.beyond_the_game() && !Draws::Replaced.beyond_the_game());

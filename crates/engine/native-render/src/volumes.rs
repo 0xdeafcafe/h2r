@@ -22,9 +22,8 @@
 //! two-eye draw one grid over both eyes' cover (`immersive::cover`) is
 //! built by the first eye's walk and read by both, under `vol.vr`.
 //!
-//! Nothing here runs under Retail: [`runs`]. Evolved (`Lighting::Vibey`) and
-//! Dynamic draw the one grid (docs/engine/native-render/lighting/clouds-sun-fog.md,
-//! "One fog"); Dynamic alone adds the atmosphere's aerial haze.
+//! Nothing here runs under Retail: [`runs`]. Dynamic draws the one grid (docs/engine/native-render/lighting/clouds-sun-fog.md,
+//! "One fog"); it adds the atmosphere's aerial haze.
 
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicU32, Ordering};
@@ -198,10 +197,10 @@ pub fn dials() -> Dials {
     }
 }
 
-/// Whether the grid draws for a frame of `lighting`: Evolved or Dynamic
+/// Whether the grid draws for a frame of `lighting`: Dynamic
 /// with `vol.on`; Retail keeps the game's own fog.
 pub fn runs(lighting: Lighting) -> bool {
-    matches!(lighting, Lighting::Vibey | Lighting::Dynamic) && dials().on
+    matches!(lighting, Lighting::Dynamic) && dials().on
 }
 
 /// The history's weight for a frame `dt` seconds after the last, with
@@ -1085,7 +1084,6 @@ mod tests {
         set_lamps(150.0);
         set_height(40.0);
         assert!(runs(Lighting::Dynamic));
-        assert!(runs(Lighting::Vibey), "Evolved draws the one fog Dynamic does");
         assert!(!runs(Lighting::Retail), "Retail keeps the game's fog");
         set_on(0.0);
         assert!(!runs(Lighting::Dynamic));

@@ -133,7 +133,7 @@ impl Ledger {
     pub(crate) fn json_with(&self, drawn: &[(native_render::bundle_world::LightmapSource, u64)]) -> Value {
         let drawn: serde_json::Map<String, Value> = drawn.iter().map(|(s, n)| (s.name().to_owned(), json!(n))).collect();
         let offered = agent_proto::rebake::offered();
-        // The live light of the BSP drawn under Evolved or Dynamic
+        // The live light of the BSP drawn under Dynamic
         // (docs/engine/native-render/lighting/live-bounce.md, "The live sun's bounce").
         let live_bounce = native_render::live_bounce::status().map(|s| {
             json!({

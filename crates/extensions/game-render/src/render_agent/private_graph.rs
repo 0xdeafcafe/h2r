@@ -441,7 +441,7 @@ mod tests {
             frame: 8,
             tick: 14,
             present: 9,
-            lighting: CaptureLighting::Vibey,
+            lighting: CaptureLighting::Dynamic,
             options: Default::default(),
             scene_hash: String::new(),
             passes: 0,

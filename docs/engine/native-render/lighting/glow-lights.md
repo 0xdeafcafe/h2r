@@ -6,7 +6,7 @@ Switch: `render.param glow.lights` (1) and `glow.lights.scale` (2), in [inspect.
 
 Retail's glow is the material alone and draws no light: on Coagulation
 the power-ups and teleporters have no `ligh` attachment, so their
-self-illumination lights nothing around them. Under Lighting Evolved and
+self-illumination lights nothing around them. Under Lighting
 Dynamic each glowing region of a visible object's render model (a
 glowing material's triangles on one node) casts one live sphere light of
 its glow's colour from where it glows; a region smaller than a power-up's
@@ -23,7 +23,7 @@ flowchart LR
   T --> G[place, colour, strength, reach]
   G --> R[rank and fade per view]
   R --> H[host-light constants]
-  H --> P[layer 12, Evolved and Dynamic frames]
+  H --> P[layer 12, Dynamic frames]
 ```
 
 | Step | Rule | Code |
@@ -38,8 +38,8 @@ flowchart LR
 | Left out | an object that owns or carries a lit light (a light record with flag 2 whose `+0x4c` or `+0x58` names it): its `ligh` already lights | `glow::lit_owners` |
 | Rank and fade | per view and region (an object and the index of its region) the 8 highest scores (`CAP`; the light's radius over its distance from the camera, times its luminance: retail's projected-size rank), each gaining 0.125 of weight a frame; a light that leaves fades out where it last was, at most 4 (`FADING_CAP`) | `glow::choose` |
 | Draw | a host light: no datum, no `ligh` tag, no specular colour, no shadow; its constants from `native_lights::host::constants`, its layer 12 (no colour B, so no layer 13) the materials' own passes over the structure, placements and objects its sphere meets, so bump maps light per pixel. The object's own parts are lit too | `native_lights_glue/host.rs`, `RunPass::glow` |
-| Which frames | a stage of Evolved and Dynamic frames alone (`Stage::glow_light`, `glow_lights::skips`); a Retail frame, a capture under Retail included, skips it. The frame step makes none while the last walk drew Retail (`glow_lights::active`) | `frame_graph.rs`, `stereo_run.rs` |
-| Other renderer-made lights | one gate for all: `glow_lights::skips` on a stage the game did not make (`Draws::beyond_the_game`: glow, emitted, spot and the host's own, the Forge monitors' bodies, `Draws::Host`); the frame step makes the emitted lights and the spot only while `glow_lights::emitted_active` and `spot_active` (the last walk drew Evolved or Dynamic). Lighting Retail, and the Retail graphics preset, draw only the lights the game made | `glow_lights.rs`, `native_lights_glue.rs` |
+| Which frames | a stage of Dynamic frames alone (`Stage::glow_light`, `glow_lights::skips`); a Retail frame, a capture under Retail included, skips it. The frame step makes none while the last walk drew Retail (`glow_lights::active`) | `frame_graph.rs`, `stereo_run.rs` |
+| Other renderer-made lights | one gate for all: `glow_lights::skips` on a stage the game did not make (`Draws::beyond_the_game`: glow, emitted, spot and the host's own, the Forge monitors' bodies, `Draws::Host`); the frame step makes the emitted lights and the spot only while `glow_lights::emitted_active` and `spot_active` (the last walk drew Dynamic). Lighting Retail, and the Retail graphics preset, draw only the lights the game made | `glow_lights.rs`, `native_lights_glue.rs` |
 
 ## Interfaces
 
@@ -81,7 +81,7 @@ disc.
 
 - That Coagulation's camouflage, overshield and teleporters have a
   glowing material, and so a light: `render.pick {lights: true}` beside
-  each lists a `glow` light under Evolved and none under Retail.
+  each lists a `glow` light under Dynamic and none under Retail.
 - That a Warthog's red glow under it is gone: its `glow` rows are empty
   or sit at its lit parts, and `render.pick {lights: true}` on the ground
   under it lists no `glow` light.

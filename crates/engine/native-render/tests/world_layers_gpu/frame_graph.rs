@@ -57,7 +57,7 @@ fn a_frame_clears_and_runs_its_stages_at_the_capture_scale() {
         FrameOp::Bind { colour: TargetRef::SceneColour, depth: TargetRef::SceneDepth },
         clear([1.0, 0.0, 0.0, 1.0]),
         FrameOp::Stage { slot: at, stage: probe(None) },
-        FrameOp::Stage { slot: at, stage: probe(Some(Lighting::Vibey)) },
+        FrameOp::Stage { slot: at, stage: probe(Some(Lighting::Dynamic)) },
     ]);
     let captured = renderer.capture_frame(&mut f, (1280, 960));
     assert_eq!(captured.size, [1280, 960]);
@@ -1070,7 +1070,7 @@ impl Stage for EThree {
         "lights"
     }
     fn lighting_only(&self) -> Option<Lighting> {
-        Some(Lighting::Vibey)
+        Some(Lighting::Dynamic)
     }
     fn record(&mut self, _: &ExternalAttachments, _: &ViewInputs) -> StageWork {
         StageWork::Encoded(ExternalEncoded { ranges: 1, draws: self.draws, passes: 0, commands: Box::new(|_| {}) })
@@ -1150,7 +1150,7 @@ fn vibey_reports_its_choice_of_sixteen_lights_from_twenty() {
     let mut renderer = Renderer::new(ctx, (640, 480));
     let mut f = lit_frame(3);
     let retail = renderer.capture_frame_with(&mut f, (640, 480), native_render::RenderOptions::default());
-    let vibey = native_render::RenderOptions { lighting: Lighting::Vibey, ..Default::default() };
+    let vibey = native_render::RenderOptions { lighting: Lighting::Dynamic, ..Default::default() };
     let drawn = renderer.capture_frame_with(&mut f, (640, 480), vibey);
     assert_eq!(retail.report.vibey, None);
     assert_eq!((retail.report.stages, retail.report.draws), (0, 0), "a Vibey-only stage is not drawn under Retail");
@@ -1202,8 +1202,8 @@ fn cone_frame() -> Frame {
         ops: vec![
             clear([0.5, 0.5, 0.5, 1.0]),
             FrameOp::OnCones(Box::new(clear([0.0, 0.0, 0.0, 1.0]))),
-            FrameOp::Stage { slot: at, stage: Box::new(ConeStage { cones: Cones::Shadowed, draws: 2, only: Some(Lighting::Vibey) }) },
-            FrameOp::Stage { slot: at, stage: Box::new(ConeStage { cones: Cones::Unshadowed, draws: 1, only: Some(Lighting::Vibey) }) },
+            FrameOp::Stage { slot: at, stage: Box::new(ConeStage { cones: Cones::Shadowed, draws: 2, only: Some(Lighting::Dynamic) }) },
+            FrameOp::Stage { slot: at, stage: Box::new(ConeStage { cones: Cones::Unshadowed, draws: 1, only: Some(Lighting::Dynamic) }) },
             FrameOp::Cone(ConeMark::Drawn),
             FrameOp::Cone(ConeMark::Kept),
         ],
@@ -1290,8 +1290,8 @@ fn a_no_shadow_cone_shadows_the_ground_in_vibey_and_not_in_retail() {
     let mut f = cone_frame();
     let with = |lighting, shadows| native_render::RenderOptions { lighting, shadows, ..Default::default() };
     let retail = renderer.capture_frame_with(&mut f, (640, 480), with(Lighting::Retail, Shadows::Ultra));
-    let high = renderer.capture_frame_with(&mut f, (640, 480), with(Lighting::Vibey, Shadows::High));
-    let ultra = renderer.capture_frame_with(&mut f, (640, 480), with(Lighting::Vibey, Shadows::Ultra));
+    let high = renderer.capture_frame_with(&mut f, (640, 480), with(Lighting::Dynamic, Shadows::High));
+    let ultra = renderer.capture_frame_with(&mut f, (640, 480), with(Lighting::Dynamic, Shadows::Ultra));
 
     let grey = |c: &native_render::frame_graph::CapturedFrame| c.rgba.chunks_exact(4).all(|p| p[0] == p[1] && p[1] == p[2] && p[0] > 100);
     assert!(grey(&retail), "Retail lighting: the ground stays grey");
@@ -1470,7 +1470,7 @@ fn a_guests_flashlight_is_shadowed_in_ultra_and_not_drawn_unshadowed() {
         ops: vec![
             clear([0.5, 0.5, 0.5, 1.0]),
             FrameOp::OnCones(Box::new(clear([0.0, 0.0, 0.0, 1.0]))),
-            FrameOp::Stage { slot: at, stage: Box::new(ConeStage { cones: Cones::Shadowed, draws: 2, only: Some(Lighting::Vibey) }) },
+            FrameOp::Stage { slot: at, stage: Box::new(ConeStage { cones: Cones::Shadowed, draws: 2, only: Some(Lighting::Dynamic) }) },
             // The guest's own pass: drawn in every lighting.
             FrameOp::Stage { slot: at, stage: Box::new(ConeStage { cones: Cones::Unshadowed, draws: 1, only: None }) },
             FrameOp::Cone(ConeMark::Drawn),
@@ -1489,8 +1489,8 @@ fn a_guests_flashlight_is_shadowed_in_ultra_and_not_drawn_unshadowed() {
 
     let with = |lighting, shadows| native_render::RenderOptions { lighting, shadows, ..Default::default() };
     let retail = renderer.capture_frame_with(&mut f, (640, 480), with(Lighting::Retail, Shadows::Ultra));
-    let high = renderer.capture_frame_with(&mut f, (640, 480), with(Lighting::Vibey, Shadows::High));
-    let ultra = renderer.capture_frame_with(&mut f, (640, 480), with(Lighting::Vibey, Shadows::Ultra));
+    let high = renderer.capture_frame_with(&mut f, (640, 480), with(Lighting::Dynamic, Shadows::High));
+    let ultra = renderer.capture_frame_with(&mut f, (640, 480), with(Lighting::Dynamic, Shadows::Ultra));
 
     assert_eq!((retail.report.stages, retail.report.draws), (1, 1), "Retail lighting: the unshadowed draw alone");
     assert_eq!((high.report.stages, high.report.draws), (1, 1), "High: the unshadowed draw alone");

@@ -173,7 +173,7 @@ pub fn live_beside(
     let live = chosen.bundle.as_ref().and(chosen.path.as_deref()).and_then(|path| {
         let at = LiveBounce::path_beside(path);
         if !at.is_file() {
-            logging::info!(target: "native_world", "{map} BSP {index}: no live bounce beside the bundle; under Evolved and Dynamic the ambient stays baked (bake the BSP again for one)");
+            logging::info!(target: "native_world", "{map} BSP {index}: no live bounce beside the bundle; under Dynamic the ambient stays baked (bake the BSP again for one)");
             return None;
         }
         match LiveBounce::read(&at) {
