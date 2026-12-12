@@ -519,7 +519,7 @@ fn home_table(set: &TagSet, steps: &[crate::facets::Step]) -> BTreeMap<u32, BTre
 }
 
 /// The file size a built image of `level` may reach, where it is not the
-/// cache type's (`map::writer::cache_size_limit`): a Halo 1 campaign level is
+/// cache type's (`map::writer::cache_size_limit`): a store campaign level is
 /// served from the native campaign slots (slots 4 and 5, grown to
 /// `NATIVE_CAMPAIGN_FILE_LIMIT` by `game_core::campaign_cache`, which the
 /// header validator reads for it), so that is its limit. Retail's campaign
@@ -533,7 +533,7 @@ fn home_table(set: &TagSet, steps: &[crate::facets::Step]) -> BTreeMap<u32, BTre
 /// `NATIVE_MULTIPLAYER_FILE_LIMIT`).
 pub fn file_size_limit(level: &LevelRef) -> Option<u64> {
     match (level.cache_type, level.game) {
-        (CacheType::Campaign, Some(level_store::key::Game::Halo1)) => {
+        (CacheType::Campaign, Some(_)) => {
             Some(u64::from(map::writer::NATIVE_CAMPAIGN_FILE_LIMIT))
         }
         (CacheType::Multiplayer, _) => {

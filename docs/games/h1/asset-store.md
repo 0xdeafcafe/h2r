@@ -464,7 +464,7 @@ key index (`SandboxLevels::for_set_keys`). `h2 import` writes that index
 [import.md](../../apps/cli/import.md#finishing)); the launch never scans the store.
 Without an index the resolver checks only the files named by sandbox rows.
 If the store cannot open, the log explains why its levels are unavailable. The campaign cache slots take the native limit when
-the store has a Halo 1 campaign level (`campaign_cache::configure`), since
+the store has a campaign level from any imported game (`campaign_cache::configure`), since
 an image's size is known only once built.
 
 ## Levels into the store

@@ -1692,7 +1692,7 @@ fn level_of(cache_type: map::CacheType, game: Option<level_store::key::Game>) ->
 /// campaign slot, so the build checks it against that slot's limit; every
 /// other level keeps its cache type's.
 #[test]
-fn a_halo_1_campaign_level_is_built_under_the_native_campaign_limit() {
+fn store_campaign_levels_use_the_native_campaign_limit() {
     use map::CacheType::{Campaign, Multiplayer};
     let native = u64::from(map::writer::NATIVE_CAMPAIGN_FILE_LIMIT);
     let retail = map::writer::cache_size_limit(Campaign).unwrap();
@@ -1708,7 +1708,7 @@ fn a_halo_1_campaign_level_is_built_under_the_native_campaign_limit() {
     assert_eq!(file_size_limit(&level_of(Multiplayer, None)), store_mp);
     assert!(store_mp.unwrap() > u64::from(map::writer::NATIVE_MULTIPLAYER_FILE_LIMIT));
     assert_eq!(file_size_limit(&level_of(Campaign, None)), None);
-    assert_eq!(file_size_limit(&level_of(Campaign, Some(level_store::key::Game::Halo3))), None);
+    assert_eq!(file_size_limit(&level_of(Campaign, Some(level_store::key::Game::Halo3))), Some(native));
 }
 
 /// A retail Halo 2 level's `sbsp` lost the block holding its collision BSP
