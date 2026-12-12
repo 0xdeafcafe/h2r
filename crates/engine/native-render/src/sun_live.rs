@@ -598,6 +598,7 @@ pub fn answer(s: &Snapshot) -> Value {
             "colour": n.colour,
             "offset": n.offset,
             "floor": n.floor,
+            "dials": sky_light::night::DIALS.iter().map(|d| (d.name, n.dial(d.name).filter(|v| v.is_finite()))).collect::<std::collections::BTreeMap<_, _>>(),
         },
     })
 }
