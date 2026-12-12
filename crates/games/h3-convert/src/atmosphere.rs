@@ -9,7 +9,7 @@
 //! | Retail (XEX) | Here |
 //! |---|---|
 //! | `0x82171968`: `shader_flags` bit 0 off, bit 1 the setting `custom_fog_setting_index` names, else the camera cluster's | [`selection`] |
-//! | `0x82165860`: the camera cluster's setting, the first when the cluster names -1 | [`camera_setting`] |
+//! | `0x82165860`: the camera cluster's setting, the first when the cluster names -1 | [`camera_table`], [`cluster_slot`] |
 //! | `0x8216c7d8`: the overridden sun's colour and direction | [`sun`] |
 //! | `0x8216ca48`: the constants | [`constants`] |
 
@@ -17,7 +17,7 @@ use std::io::{Read, Seek};
 
 use h3_map::tag::Struct;
 use h3_map::{FourCc, H3Map, TagId};
-use h3_tags::shader::Atmosphere;
+use h3_tags::shader::{ATMOSPHERE_OFF, Atmosphere, CAMERA_SLOTS};
 
 use crate::{Result, invalid};
 
@@ -167,84 +167,156 @@ pub fn selection(shader_flags: i64, custom_index: i64) -> Selection {
     }
 }
 
-/// The setting a camera selection draws under (`0x82165860`): the camera's
-/// cluster's `atmosphere_index` into its BSP's `atmosphere_palette`, and a
-/// cluster at -1 takes the sky atmosphere's first setting. `palettes` is
-/// each structure BSP's palette length; with every one empty no cluster
-/// names an entry, so every view draws under setting 0 (Guardian's
-/// `forest_base`, Valhalla's `haze_level`). `Err` names why it varies.
-pub fn camera_setting(palettes: &[u32]) -> std::result::Result<i64, String> {
-    match palettes.iter().position(|&n| n > 0) {
-        None => Ok(0),
-        Some(b) => Err(format!(
-            "structure BSP {b} has an atmosphere palette of {}: the setting follows the camera's cluster, which a stored shader cannot",
-            palettes[b]
-        )),
+/// One structure BSP's `atmosphere_palette` (`sbsp +0x84`): each entry's
+/// `atmosphere_setting_index` into the sky's settings (-1 for none).
+pub type Palette = Vec<i16>;
+
+/// The setting a cluster naming no palette entry takes (`0x82165860`: the
+/// sky atmosphere's first).
+pub const DEFAULT_SETTING: i64 = 0;
+
+/// The settings a camera selection chooses between, by slot
+/// ([`h3_tags::shader::Halo3Shader::camera_atmospheres`]): slot 0 is
+/// [`DEFAULT_SETTING`], then each setting the palettes name, in order of
+/// first appearance. A setting past [`CAMERA_SLOTS`] is a loss, named in
+/// the second part: its clusters take slot 0.
+///
+/// Guardian's and Valhalla's palettes are empty, so their table is the one
+/// setting and a camera selection is that setting wherever the camera
+/// stands.
+pub fn camera_table(palettes: &[Palette]) -> (Vec<i64>, Option<String>) {
+    let mut table = vec![DEFAULT_SETTING];
+    let mut lost = None;
+    for &setting in palettes.iter().flatten() {
+        let setting = i64::from(setting);
+        if setting < 0 || table.contains(&setting) {
+            continue;
+        }
+        if table.len() == CAMERA_SLOTS {
+            lost.get_or_insert_with(|| {
+                format!("the palettes name more than {CAMERA_SLOTS} settings: the clusters of the rest take setting {DEFAULT_SETTING}")
+            });
+            continue;
+        }
+        table.push(setting);
     }
+    (table, lost)
 }
 
-/// `sbsp +0x84`: the `atmosphere_palette` block's count.
-const ATMOSPHERE_PALETTE: usize = 0x84;
+/// The slot of the table `table` a cluster takes, from its
+/// `atmosphere_index` into its BSP's `palette`: -1, an index past the
+/// palette, a palette entry naming no setting and a setting past the table
+/// take slot 0 (`0x82165860`). The byte the cluster stores in `+0x6f`.
+pub fn cluster_slot(table: &[i64], palette: &[i16], atmosphere_index: i64) -> u8 {
+    usize::try_from(atmosphere_index)
+        .ok()
+        .and_then(|e| palette.get(e))
+        .and_then(|&s| table.iter().position(|&t| t == i64::from(s)))
+        .map_or(0, |slot| slot as u8)
+}
 
-/// Each structure BSP's `atmosphere_palette` length.
-fn palettes<R: Read + Seek>(m: &mut H3Map<R>) -> Result<Vec<u32>> {
-    let sbsp = FourCc::new("sbsp").ok_or_else(|| invalid("fourcc"))?;
-    let mut out = Vec::new();
-    for id in m.tags_of_group(sbsp) {
-        let at = m.tag(id)?.vaddr;
-        let b = m.read_tag_addr(at, ATMOSPHERE_PALETTE + 4)?;
-        out.push(u32::from_be_bytes(b[ATMOSPHERE_PALETTE..ATMOSPHERE_PALETTE + 4].try_into().expect("four bytes")));
+/// `sbsp +0x84`: the `atmosphere_palette` block (count, then address), its
+/// elements `PALETTE_ENTRY` bytes with the setting index (`i16`) at `+4`.
+const ATMOSPHERE_PALETTE: usize = 0x84;
+const PALETTE_ENTRY: usize = 8;
+
+/// The `atmosphere_palette` of the structure BSP tag `id`.
+pub fn palette_of<R: Read + Seek>(m: &mut H3Map<R>, id: TagId) -> Result<Palette> {
+    let at = m.tag(id)?.vaddr;
+    let b = m.read_tag_addr(at, ATMOSPHERE_PALETTE + 8)?;
+    let word = |o: usize| u32::from_be_bytes(b[o..o + 4].try_into().expect("four bytes"));
+    let n = word(ATMOSPHERE_PALETTE) as usize;
+    if n == 0 {
+        return Ok(Vec::new());
     }
-    Ok(out)
+    if n > 256 {
+        return Err(invalid(format!("an atmosphere palette of {n} entries")));
+    }
+    let e = m.read_tag_addr(word(ATMOSPHERE_PALETTE + 4), n * PALETTE_ENTRY)?;
+    Ok(e.chunks_exact(PALETTE_ENTRY).map(|e| i16::from_be_bytes([e[4], e[5]])).collect())
+}
+
+/// Each structure BSP's `atmosphere_palette`, in the map's order.
+pub fn palettes<R: Read + Seek>(m: &mut H3Map<R>) -> Result<Vec<Palette>> {
+    let sbsp = FourCc::new("sbsp").ok_or_else(|| invalid("fourcc"))?;
+    m.tags_of_group(sbsp).into_iter().map(|id| palette_of(m, id)).collect()
+}
+
+/// What a render method draws under: [`of`]'s answer and the camera table.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Drawn {
+    /// The one atmosphere ([`h3_tags::shader::Halo3Shader::atmosphere`]):
+    /// the camera table's slot 0 for a camera selection with a table.
+    pub atmosphere: Option<Atmosphere>,
+    /// The camera selection's slots
+    /// ([`h3_tags::shader::Halo3Shader::camera_atmospheres`]), empty unless
+    /// the palettes name more than the default setting.
+    pub camera: Vec<Atmosphere>,
+    /// Why part of it is not read (a loss), when part is not.
+    pub lost: Option<String>,
+}
+
+/// The atmosphere of setting `i` of `settings`, or `None` and why not
+/// (named when it is a loss rather than Halo 3's own "none").
+fn of_setting(settings: &[Setting], i: i64) -> (Option<Atmosphere>, Option<String>) {
+    // An index out of range draws none, as Halo 3's.
+    let Some(s) = usize::try_from(i).ok().and_then(|i| settings.get(i)) else {
+        return (None, None);
+    };
+    if s.flags & 1 != 0 && s.flags & 2 == 0 {
+        return (
+            None,
+            Some(format!("its atmosphere setting {i}: the real sun (not overridden) is not read")),
+        );
+    }
+    (constants(s), None)
 }
 
 /// The atmosphere render method `id` draws under, or `None` and why not
 /// (named when it is a loss rather than Halo 3's own "none"). A camera
-/// selection draws [`camera_setting`]'s: setting 0 on the Halo 3
-/// multiplayer maps converted, whose clusters all name -1 with empty
-/// palettes (Guardian's sky, `forest_base`).
+/// selection draws the cluster's setting ([`camera_table`]): setting 0 on
+/// the maps whose palettes name nothing else (Guardian's sky,
+/// `forest_base`), else slot 0's here and every slot in [`drawn`].
 pub fn of<R: Read + Seek>(
     m: &mut H3Map<R>,
     id: TagId,
 ) -> Result<(Option<Atmosphere>, Option<String>)> {
+    let d = drawn(m, id)?;
+    Ok((d.atmosphere, d.lost))
+}
+
+/// What render method `id` draws under, with the camera table.
+pub fn drawn<R: Read + Seek>(m: &mut H3Map<R>, id: TagId) -> Result<Drawn> {
     let tag = m.read_typed(id)?;
     let flags = tag.root.int("shader_flags").unwrap_or(0);
     let index = tag.root.int("custom_fog_setting_index").unwrap_or(-1);
-    let i = match selection(flags, index) {
-        Selection::Off => return Ok((None, None)),
-        Selection::Custom(i) => i,
-        Selection::Camera => match camera_setting(&palettes(m)?) {
-            Ok(i) => i,
-            Err(why) => return Ok((None, Some(format!("its camera atmosphere: {why}")))),
-        },
+    let (slots, table_lost) = match selection(flags, index) {
+        Selection::Off => return Ok(Drawn::default()),
+        Selection::Custom(i) => (vec![i], None),
+        Selection::Camera => camera_table(&palettes(m)?),
     };
     let skya = FourCc::new("skya").ok_or_else(|| invalid("fourcc"))?;
     let all = m.tags_of_group(skya);
     let [sky] = all.as_slice() else {
-        return Ok((
-            None,
-            Some(format!(
-                "its atmosphere setting {i}: the map has {} sky_atmosphere tags, not one",
+        return Ok(Drawn {
+            lost: Some(format!(
+                "its atmosphere setting {}: the map has {} sky_atmosphere tags, not one",
+                slots[0],
                 all.len()
             )),
-        ));
+            ..Drawn::default()
+        });
     };
     let t = m.read_typed(*sky)?;
-    let settings = t.root.block("atmosphere_settings").unwrap_or(&[]);
-    // An index out of range draws none, as Halo 3's.
-    let Some(s) = usize::try_from(i).ok().and_then(|i| settings.get(i)) else {
-        return Ok((None, None));
+    let settings: Vec<Setting> = t.root.block("atmosphere_settings").unwrap_or(&[]).iter().map(Setting::read).collect();
+    let each: Vec<_> = slots.iter().map(|&i| of_setting(&settings, i)).collect();
+    let lost = table_lost.or_else(|| each.iter().find_map(|(_, why)| why.clone()));
+    let camera = if slots.len() > 1 {
+        each.iter().map(|(a, _)| a.unwrap_or(ATMOSPHERE_OFF)).collect()
+    } else {
+        Vec::new()
     };
-    let s = Setting::read(s);
-    if s.flags & 1 != 0 && s.flags & 2 == 0 {
-        return Ok((
-            None,
-            Some(format!(
-                "its atmosphere setting {i}: the real sun (not overridden) is not read"
-            )),
-        ));
-    }
-    Ok((constants(&s), None))
+    Ok(Drawn { atmosphere: each[0].0, camera, lost })
 }
 
 #[cfg(test)]
@@ -347,12 +419,45 @@ mod tests {
         assert_eq!(selection(0, 4), Selection::Camera);
     }
 
-    /// A camera selection is setting 0 while no BSP has a palette entry (a
-    /// cluster at -1 takes the first setting); a palette makes it vary.
+    /// A camera selection is the one setting 0 while no palette names
+    /// another; a palette entry adds a slot, and a cluster takes its entry's
+    /// slot, or slot 0 when it names none.
     #[test]
-    fn the_camera_s_setting_is_the_first_while_no_cluster_names_one() {
-        assert_eq!(camera_setting(&[]), Ok(0));
-        assert_eq!(camera_setting(&[0, 0]), Ok(0));
-        assert!(camera_setting(&[0, 2]).unwrap_err().contains("BSP 1"));
+    fn the_camera_s_setting_is_the_first_unless_a_palette_names_another() {
+        assert_eq!(camera_table(&[]), (vec![0], None));
+        assert_eq!(camera_table(&[vec![], vec![0, 0]]), (vec![0], None));
+        let (table, lost) = camera_table(&[vec![2], vec![2, 5, -1]]);
+        assert_eq!((table.as_slice(), lost), (&[0, 2, 5][..], None));
+        let palette = [2i16, 5, -1, 9];
+        assert_eq!(cluster_slot(&table, &palette, -1), 0, "a cluster naming none");
+        assert_eq!(cluster_slot(&table, &palette, 0), 1);
+        assert_eq!(cluster_slot(&table, &palette, 1), 2);
+        assert_eq!(cluster_slot(&table, &palette, 2), 0, "an entry naming no setting");
+        assert_eq!(cluster_slot(&table, &palette, 3), 0, "a setting past the table");
+        assert_eq!(cluster_slot(&table, &palette, 7), 0, "an index past the palette");
+        assert_eq!(cluster_slot(&[0], &[], -1), 0);
+    }
+
+    /// More settings than slots is a named loss; the extra clusters take
+    /// slot 0.
+    #[test]
+    fn a_palette_past_the_slots_is_a_named_loss() {
+        let (table, lost) = camera_table(&[vec![1, 2, 3, 4, 5]]);
+        assert_eq!(table, vec![0, 1, 2, 3]);
+        assert!(lost.unwrap().contains("more than 4"));
+        assert_eq!(cluster_slot(&table, &[1, 2, 3, 4, 5], 4), 0);
+    }
+
+    /// A setting that is off or out of range draws none; the real sun kept
+    /// is a named loss.
+    #[test]
+    fn a_setting_is_none_or_a_loss_by_its_flags() {
+        let settings = [haze_skydome(), Setting { flags: 1, ..haze_skydome() }, Setting { flags: 0, ..haze_skydome() }];
+        assert!(of_setting(&settings, 0).0.is_some());
+        let (a, why) = of_setting(&settings, 1);
+        assert!(a.is_none() && why.unwrap().contains("real sun"));
+        assert_eq!(of_setting(&settings, 2), (None, None));
+        assert_eq!(of_setting(&settings, 9), (None, None));
+        assert_eq!(of_setting(&settings, -1), (None, None));
     }
 }

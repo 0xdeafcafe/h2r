@@ -764,6 +764,9 @@ pub(crate) fn invented(place: Placement) -> structure::Converted {
         decals: Default::default(),
         water: Vec::new(),
         fogged: true,
+        cluster_slots: Vec::new(),
+        camera_slots: 0,
+        camera_lost: None,
     }
 }
 
@@ -776,6 +779,24 @@ fn the_clusters_name_the_authored_fog_or_none() {
     c.fogged = false;
     assert_eq!(c.cluster_atmosphere(), 0xff);
     assert!(c.to_store(&halo2_globals()).is_ok());
+}
+
+/// A level without authored fog whose palettes name settings has each
+/// cluster name its camera atmosphere slot, a spilled cluster its
+/// parent's; a fogged level keeps the authored element, and a level whose
+/// palettes name nothing keeps none.
+#[test]
+fn the_clusters_name_their_camera_atmosphere_slot() {
+    let mut c = invented(above_origin());
+    let n = c.sections.len();
+    c.cluster_slots = (0..n).map(|k| (k % 3) as u8).collect();
+    c.camera_slots = 3;
+    assert_eq!(c.cluster_atmospheres(), vec![structure::ATMOSPHERE_ELEMENT; n], "authored fog wins");
+    c.fogged = false;
+    assert_eq!(c.cluster_atmospheres(), c.cluster_slots);
+    assert!(c.to_store(&halo2_globals()).is_ok());
+    c.camera_slots = 0;
+    assert_eq!(c.cluster_atmospheres(), vec![0xff; n], "one setting: the clusters name none");
 }
 
 /// An invented structure goes to store tags: the tags name their
