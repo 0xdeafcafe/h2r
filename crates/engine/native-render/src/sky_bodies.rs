@@ -421,9 +421,21 @@ pub const L_MIN: f32 = 0.15;
 /// through the air (`T_view`) takes any of it. The shader's `sun_through`.
 pub fn sun_through(ndl: f32) -> [f32; 3] {
     let t = soft_lit(ndl);
-    let rim = 4.0 * t * (1.0 - t);
+    let rim = 4.0 * t * (1.0 - t) * terminator_band(ndl);
     [1.0, 1.0 - 0.35 * rim, 1.0 - 0.6 * rim]
 }
+
+/// The reddened glow's band: 0 on the night side of the terminator (cosine
+/// 0 and below), 1 from [`BAND_FULL`], smooth between, so the glow lies in a
+/// thin band on the lit side and never along the night side's limb. The
+/// shader's `terminator_band`.
+pub fn terminator_band(ndl: f32) -> f32 {
+    let t = (ndl / BAND_FULL).clamp(0.0, 1.0);
+    t * t * (3.0 - 2.0 * t)
+}
+
+/// The cosine at which the glow's band is whole.
+pub const BAND_FULL: f32 = 0.08;
 
 /// The light on the point seen along `d` (the nearest body, by index) with
 /// the sun towards `to_sun`: the sun's colour times its soft share (0 in
@@ -470,9 +482,25 @@ pub const GAIN_MAX: f32 = 1.0;
 /// dark, [`crate::sky_phase`]) lit by the light now, and `w` of what the paint
 /// holds over the albedo lit by the painter's sun: the shader's phased branch
 /// in `paint_layer`. At night (`w` 0) it is the albedo times the light.
-pub fn phased(albedo: [f32; 3], art: [f32; 3], now: [f32; 3], then: [f32; 3], w: f32) -> [f32; 3] {
-    [0, 1, 2].map(|k| albedo[k] * now[k].max(EARTHSHINE) + w * (art[k] - albedo[k] * then[k].max(EARTHSHINE)))
+///
+/// `facing` is the surface's cosine to the eye (`n . v`): the earthshine
+/// falls off with it ([`earthshine`]), so the dark side shades as a sphere,
+/// darkest at the limb.
+pub fn phased(albedo: [f32; 3], art: [f32; 3], now: [f32; 3], then: [f32; 3], w: f32, facing: f32) -> [f32; 3] {
+    let e = earthshine(facing);
+    [0, 1, 2].map(|k| albedo[k] * now[k].max(e) + w * (art[k] - albedo[k] * then[k].max(e)))
 }
+
+/// The dark side's light at a surface facing the eye by cosine `facing`:
+/// [`EARTHSHINE`] at the disc's centre (1), falling to nothing at the limb
+/// (0) as `facing` to the power [`EARTHSHINE_FALLOFF`]. The shader's
+/// `earthshine`.
+pub fn earthshine(facing: f32) -> f32 {
+    EARTHSHINE * facing.clamp(0.0, 1.0).powf(EARTHSHINE_FALLOFF)
+}
+
+/// The earthshine's falloff exponent over the facing. **Choice**.
+pub const EARTHSHINE_FALLOFF: f32 = 0.75;
 
 /// The least light a phased body's albedo takes (the moon's dark side facing
 /// away from us): about 0.06 of the lit side, neutral. The disc always reads
@@ -1255,16 +1283,16 @@ mod tests {
         let lit = [1.0 + SHINE_FLOOR; 3];
         let dark = [SHINE_FLOOR; 3];
         // The matching texel on the lit side at noon, painted lit.
-        let crescent = phased(albedo, [albedo[0] * lit[0], albedo[1] * lit[1], albedo[2] * lit[2]], lit, lit, 1.0);
+        let crescent = phased(albedo, [albedo[0] * lit[0], albedo[1] * lit[1], albedo[2] * lit[2]], lit, lit, 1.0, 1.0);
         for (hour, now) in [("00:15", lit), ("18:45", lit)] {
-            let out = phased(albedo, art_dark, now, dark, 0.0);
+            let out = phased(albedo, art_dark, now, dark, 0.0, 1.0);
             for k in 0..3 {
                 assert!(out[k] >= 0.8 * crescent[k] && out[k] <= 1.05 * crescent[k], "{hour}: {out:?} against {crescent:?}");
                 assert!(out[k] <= 1.0, "{hour}: no channel over 1");
             }
         }
         // At noon the paint stands.
-        let noon = phased(albedo, art_dark, dark, dark, 1.0);
+        let noon = phased(albedo, art_dark, dark, dark, 1.0, 1.0);
         for k in 0..3 {
             assert!((noon[k] - art_dark[k]).abs() < 1e-6);
         }
@@ -1278,12 +1306,42 @@ mod tests {
         let lit = [1.0 + SHINE_FLOOR; 3];
         let dark = [SHINE_FLOOR; 3];
         let art = [0.0; 3];
-        let on = phased(albedo, art, lit, lit, 0.0);
-        let off = phased(albedo, art, dark, dark, 0.0);
+        let on = phased(albedo, art, lit, lit, 0.0, 1.0);
+        let off = phased(albedo, art, dark, dark, 0.0, 1.0);
         for k in 0..3 {
             assert!(off[k] >= 0.04 * on[k] && off[k] <= 0.1 * on[k], "{off:?} against {on:?}");
             assert!((on[k] - albedo[k] * lit[k]).abs() < 1e-6, "the lit side is as before");
         }
+    }
+
+    /// The dark side shades as a sphere: its earthshine is the old floor at
+    /// the disc's centre and falls to nothing at the limb; the lit side and
+    /// the glow's band (lit side only) are as they were.
+    #[test]
+    fn the_dark_side_is_darkest_at_the_limb() {
+        let albedo = [0.9, 0.8, 0.6];
+        let dark = [SHINE_FLOOR; 3];
+        let lit = [1.0 + SHINE_FLOOR; 3];
+        let art = [0.0; 3];
+        let centre = phased(albedo, art, dark, dark, 0.0, 1.0);
+        let mid = phased(albedo, art, dark, dark, 0.0, 0.5);
+        let limb = phased(albedo, art, dark, dark, 0.0, 0.05);
+        for k in 0..3 {
+            assert!((centre[k] - albedo[k] * EARTHSHINE).abs() < 1e-6, "the centre keeps the old floor");
+            assert!(limb[k] < mid[k] && mid[k] < centre[k], "darker toward the limb: {limb:?} {mid:?} {centre:?}");
+            assert_eq!(phased(albedo, art, dark, dark, 0.0, 0.0)[k], albedo[k] * dark[k].max(0.0), "none left at the limb (the shine floor is under it)");
+            // The lit side does not depend on the facing.
+            assert_eq!(phased(albedo, art, lit, lit, 0.0, 1.0)[k], phased(albedo, art, lit, lit, 0.0, 0.05)[k]);
+        }
+        assert_eq!(earthshine(1.0), EARTHSHINE);
+        assert_eq!(earthshine(0.0), 0.0);
+        // The reddened glow is gone on the night side and whole on the lit.
+        assert_eq!(sun_through(-0.1), [1.0; 3], "no glow on the night side of the terminator");
+        assert_eq!(terminator_band(0.0), 0.0);
+        assert_eq!(terminator_band(BAND_FULL), 1.0);
+        let lit_rim = sun_through(BAND_FULL + 0.05);
+        assert!(lit_rim[0] > lit_rim[1] && lit_rim[1] > lit_rim[2], "the glow stays on the lit side: {lit_rim:?}");
+        assert_eq!(sun_through(0.9), [1.0; 3]);
     }
 
     /// The terminator is soft and the sun reddens as it comes: no light at
