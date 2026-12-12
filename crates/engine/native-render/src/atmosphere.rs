@@ -992,9 +992,29 @@ pub fn note_live_tint() {
 }
 
 /// The tint [`note_tint`] noted.
+///
+/// Under the 3D sky it holds on every frame that has a live sun: where the
+/// frame noted none (the sun equals the authored one, a walk that did not
+/// note, a sky or sun change not yet drawn by a sun frame), the tint is
+/// made for the sun in force from the sun the world was lit for (the
+/// tag's, else the last tint's), so the dome's share never reads as
+/// absent and the authored dome is never drawn whole at night.
 pub fn noted_tint() -> Option<SkyTint> {
-    *TINT.lock().unwrap_or_else(|e| e.into_inner())
+    let stored = *TINT.lock().unwrap_or_else(|e| e.into_inner());
+    if let Some(t) = stored {
+        *LAST_AUTHORED.lock().unwrap_or_else(|e| e.into_inner()) = Some(t.authored);
+        return stored;
+    }
+    if !crate::day_cycle::sky_3d() {
+        return None;
+    }
+    let light = crate::sun_live::noted_light()?;
+    let authored = crate::sun_live::noted_tag().or(*LAST_AUTHORED.lock().unwrap_or_else(|e| e.into_inner()))?;
+    Some(tint(light.to_sun, authored))
 }
+
+/// The authored sun of the last tint noted ([`noted_tint`]'s fallback).
+static LAST_AUTHORED: Mutex<Option<[f32; 3]>> = Mutex::new(None);
 
 /// Who built the sky LUTs and how often, since the process began
 /// (`render.environment`'s `compose.luts`).
