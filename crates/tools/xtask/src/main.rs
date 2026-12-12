@@ -185,14 +185,29 @@ struct Selection {
 }
 
 fn select(ws: &Workspace, o: &Opts) -> Result<Selection> {
-    let outside = ws.outside_inputs(git::outside_grep(&ws.root)?.lines());
+    let need_ledger = o.command == "test" && !o.no_ledger;
     if !o.packages.is_empty() {
         let unknown: Vec<&String> = o.packages.iter().filter(|p| !ws.packages.contains_key(*p)).collect();
         if !unknown.is_empty() {
             bail!("no such package: {}", unknown.iter().map(|s| s.as_str()).collect::<Vec<_>>().join(", "));
         }
-        return Ok(Selection { packages: o.packages.iter().cloned().collect(), outside, affected: None, files: Vec::new() });
+        // Explicit selection only needs a scan for ledger keys. Only the test
+        // closure can contribute readers, even if they name files elsewhere.
+        let packages = o.packages.iter().cloned().collect();
+        let outside = if need_ledger {
+            let members = ws.test_members(&packages);
+            let dirs: Vec<_> = members.iter().map(|m| ws.packages[m].dir.as_str()).collect();
+            ws.outside_inputs(git::outside_grep(&ws.root, &dirs)?.lines())
+        } else {
+            OutsideInputs::new()
+        };
+        return Ok(Selection { packages, outside, affected: None, files: Vec::new() });
     }
+    let outside = if o.all && !need_ledger {
+        OutsideInputs::new()
+    } else {
+        ws.outside_inputs(git::outside_grep(&ws.root, &[])?.lines())
+    };
     if o.all {
         // The changed files only decide whether the web checks run.
         let files = git::changed_files(&ws.root, &o.base).unwrap_or_default();

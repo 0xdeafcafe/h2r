@@ -77,34 +77,26 @@ pub fn key_text(ws: &Workspace, outside: &OutsideInputs, inputs: &Inputs, packag
 /// Reads the inputs for `packages` from git and the environment.
 pub fn read_inputs(ws: &Workspace, outside: &OutsideInputs, packages: &BTreeSet<String>, command: &str) -> Result<Inputs> {
     let root = &ws.root;
-    let mut members = BTreeSet::new();
-    for p in packages {
-        members.extend(ws.closure(p));
-    }
-    let names: Vec<String> = members.iter().cloned().collect();
-    let dirs: Vec<String> = names.iter().map(|n| ws.packages[n].dir.clone()).collect();
+    let members = ws.test_members(packages);
+    let listing = git::git(root, &["ls-tree", "-r", "-t", "-z", "--full-tree", "HEAD"])?;
+    let head = git::HeadTree::parse(&listing)?;
     let mut tree = BTreeMap::new();
-    for (n, id) in names.iter().zip(git::head_ids(root, &dirs)?) {
-        if let Some(id) = id {
-            tree.insert(n.clone(), id);
-        }
-    }
     let mut lib = BTreeMap::new();
-    for n in &names {
+    for n in &members {
+        let dir = &ws.packages[n].dir;
+        if let Some(id) = head.id(dir) {
+            tree.insert(n.clone(), id.to_owned());
+        }
         let mut text = String::new();
-        for (id, path) in git::ls_tree(root, &ws.packages[n].dir)? {
-            if ws.package_of(&path) == Some(n.as_str()) && !ws.test_only(n, &path) {
+        for &(id, path) in head.children(dir) {
+            if ws.package_of(path) == Some(n.as_str()) && !ws.test_only(n, path) {
                 text.push_str(&format!("{id} {path}\n"));
             }
         }
         lib.insert(n.clone(), hash(&text));
     }
-    let targets: Vec<String> = outside.keys().cloned().collect();
-    let outside_ids = targets
-        .iter()
-        .cloned()
-        .zip(git::head_ids(root, &targets)?)
-        .map(|(t, id)| (t, id.unwrap_or_else(|| "absent".into())))
+    let outside_ids = outside.keys()
+        .map(|t| (t.clone(), head.id(t).unwrap_or("absent").to_owned()))
         .collect();
 
     let mut dirty = BTreeSet::new();
@@ -123,9 +115,8 @@ pub fn read_inputs(ws: &Workspace, outside: &OutsideInputs, packages: &BTreeSet<
 
     let mut common = format!("command {command}\n");
     let globals = ["Cargo.toml", "Cargo.lock", "rust-toolchain", "rust-toolchain.toml", ".config/nextest.toml", ".cargo"];
-    let globals: Vec<String> = globals.iter().map(|s| s.to_string()).collect();
-    for (g, id) in globals.iter().zip(git::head_ids(root, &globals)?) {
-        common.push_str(&format!("{g}={}\n", id.as_deref().unwrap_or("absent")));
+    for g in globals {
+        common.push_str(&format!("{g}={}\n", head.id(g).unwrap_or("absent")));
     }
     let rustc = std::process::Command::new(std::env::var_os("RUSTC").unwrap_or_else(|| "rustc".into()))
         .arg("-vV")

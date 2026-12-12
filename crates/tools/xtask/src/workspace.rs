@@ -127,7 +127,7 @@ impl Workspace {
     pub fn package_of(&self, path: &str) -> Option<&str> {
         self.dirs
             .iter()
-            .find(|(d, _)| d.is_empty() || path == d || path.starts_with(&format!("{d}/")))
+            .find(|(d, _)| d.is_empty() || path == d || path.strip_prefix(d.as_str()).is_some_and(|s| s.starts_with('/')))
             .map(|(_, n)| n.as_str())
     }
 
@@ -176,6 +176,11 @@ impl Workspace {
             }
         }
         seen
+    }
+
+    /// Union of the test closures, including the selected packages themselves.
+    pub fn test_members(&self, packages: &BTreeSet<String>) -> BTreeSet<String> {
+        packages.iter().flat_map(|p| self.closure(p)).collect()
     }
 
     /// The packages a change to `files` can affect. `outside` is
@@ -460,6 +465,7 @@ mod tests {
         let ws = sample();
         assert_eq!(ws.closure("d"), set(&["a", "b", "d"]));
         assert_eq!(ws.closure("e"), set(&["d", "e"]));
+        assert_eq!(ws.test_members(&set(&["d", "e"])), set(&["a", "b", "d", "e"]));
     }
 
     #[test]
