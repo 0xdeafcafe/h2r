@@ -344,6 +344,12 @@ fn count_text(count: usize, rows: usize) -> String {
 /// Why a tag of another level cannot open beside the front tab.
 const NOT_SHOWN: &str = "Open its level first: a tag opens in a tab of the shown level";
 
+/// An unqualified result refers to the shown map; a qualified one must
+/// match it before resolving a tag by path in that map.
+fn shown_result(map: &str, shown: Option<&str>) -> bool {
+    map.is_empty() || shown.is_some_and(|shown| shown.eq_ignore_ascii_case(map))
+}
+
 /// What the bar is working in: the open map, then the front tab's name.
 fn context(map: Option<&str>, front: Option<&str>) -> String {
     match (map, front) {
@@ -405,7 +411,7 @@ pub(super) struct PaletteUi {
     /// draws each frame after the windows, with the GPU at hand.
     card: Card,
     /// The bitmap an effect or decal row's preview shows, by row id.
-    texture: Option<(String, Option<TagKey>)>,
+    texture: Option<(String, Option<std::path::PathBuf>, Option<String>, u64, Option<TagKey>)>,
     voice: Option<VoiceInfo>,
     item: Option<ItemInfo>,
     /// The row whose slow preview has had its "Loading" frame; the read
@@ -697,10 +703,10 @@ impl PaletteUi {
     fn keyed(&mut self, app: &mut App, shortcut: Shortcut) -> Option<Quick> {
         let at = self.selected()?;
         let entry = &self.entries[at];
-        let (_, group, path) = tag_parts(text(entry, "id"))?;
+        let (map, group, path) = tag_parts(text(entry, "id"))?;
         let key = TagKey::new(group, path);
         let enabled = entry["enabled"].as_bool().unwrap_or(true);
-        let tag = || crate::app::tag_api::find_tag(app.shown_tags(), &::workspace::edits::key_text(&key));
+        let tag = || shown_result(map, app.shown_map_name()).then(|| crate::app::tag_api::find_tag(app.shown_tags(), &::workspace::edits::key_text(&key))).flatten();
         match shortcut {
             Shortcut::Beside if !enabled => None,
             Shortcut::Beside => match tag() {
@@ -770,6 +776,9 @@ impl PaletteUi {
             self.loading.clear();
         }
         let settled = self.held.1 >= SETTLE;
+        if !settled && !self.held.0.is_empty() {
+            crate::perf::keep_drawing("command preview delay");
+        }
         theme::fixed_pane(ui, "##palette-preview", [width - list_w - spacing, height], || {
             let body = (ui.content_region_avail()[1] - ACTIONS_H).max(ROW_H * 2.0);
             theme::fixed_pane(ui, "##palette-preview-body", [0.0, body], || {
@@ -806,10 +815,10 @@ impl PaletteUi {
             }
             end = Some(ui.item_rect_max()[0]);
         };
-        if let Some((_, group, path)) = tag_parts(id) {
+        if let Some((map, group, path)) = tag_parts(id) {
             let key = TagKey::new(group, path);
             button(ui, "Open", "open", off, Quick::Open);
-            let tag = crate::app::tag_api::find_tag(app.shown_tags(), &::workspace::edits::key_text(&key));
+            let tag = shown_result(map, app.shown_map_name()).then(|| crate::app::tag_api::find_tag(app.shown_tags(), &::workspace::edits::key_text(&key))).flatten();
             let beside = match tag {
                 Some(tag) => (None, Quick::Beside(tag)),
                 None => (Some(NOT_SHOWN), Quick::Open),
@@ -963,6 +972,10 @@ impl PaletteUi {
             if !settled {
                 return;
             }
+            if !shown_result(map, app.shown_map_name()) {
+                ui.text_disabled("Open this level to preview its tag.");
+                return;
+            }
             let key = TagKey::new(group, path);
             if self.info.as_ref().is_none_or(|i| i.id != id) {
                 self.info = Some(tag_info(app, id, &key));
@@ -984,10 +997,13 @@ impl PaletteUi {
             let picture = match kind {
                 PeekKind::Picture => Some(key.clone()),
                 PeekKind::Texture => {
-                    if self.texture.as_ref().is_none_or(|(of, _)| of != id) {
-                        self.texture = Some((id.to_owned(), preview::texture_of(app, &key)));
+                    let source = app.source().map(|s| s.path().to_path_buf());
+                    let shown = app.shown_map_name().map(str::to_owned);
+                    let rev = app.shown_tags().rev();
+                    if self.texture.as_ref().is_none_or(|(of, old_source, old_map, old_rev, _)| of != id || *old_source != source || *old_map != shown || *old_rev != rev) {
+                        self.texture = Some((id.to_owned(), source, shown, rev, preview::texture_of(app, &key)));
                     }
-                    self.texture.as_ref().and_then(|(_, bitmap)| bitmap.clone())
+                    self.texture.as_ref().and_then(|(_, _, _, _, bitmap)| bitmap.clone())
                 }
                 _ => None,
             };
@@ -1000,6 +1016,7 @@ impl PaletteUi {
                 // frame, then reads it.
                 if self.visual.is_cold(app, &key) && self.loading != id {
                     self.loading = id.to_owned();
+                    crate::perf::keep_drawing("command preview loading");
                     Visual::loading(ui, height);
                 } else {
                     self.visual.draw_in_well(ui, app, &key, gpu, pictures, "palette-preview", height);
@@ -1015,6 +1032,7 @@ impl PaletteUi {
             {
                 if self.sound.is_cold(app, tag) && self.loading != id {
                     self.loading = id.to_owned();
+                    crate::perf::keep_drawing("command preview loading");
                     ui.text_disabled("Loading preview\u{2026}");
                 } else {
                     self.sound.draw(ui, app, tag, looping);
@@ -1538,6 +1556,14 @@ mod tests {
         assert_eq!(group.0, *b"sky ");
         assert!(tag_parts("level:h2:zanzibar").is_none());
         assert!(tag_parts("tag:zanzibar:weap").is_none());
+    }
+
+    #[test]
+    fn qualified_results_only_resolve_in_their_own_map() {
+        assert!(shown_result("", None));
+        assert!(shown_result("Zanzibar", Some("zanzibar")));
+        assert!(!shown_result("lockout", Some("zanzibar")));
+        assert!(!shown_result("lockout", None));
     }
 
     #[test]

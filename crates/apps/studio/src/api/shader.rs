@@ -9,7 +9,7 @@ use std::path::PathBuf;
 
 use map::TagId;
 use scenario_edit::native_view::code::{self as programs, ProgramCode};
-use scenario_edit::native_view::preview::{Rig, Shape, covered};
+use scenario_edit::native_view::preview::{Coverage, Rig, Shape, covered};
 use serde_json::{Value, json};
 use studio_proto::{code, method as m};
 
@@ -40,7 +40,7 @@ const SET: MethodDef = def(
 );
 const PREVIEW: MethodDef = def(
     m::SHADER_PREVIEW,
-    "Draw a shader alone through the native renderer, the viewport's Game mode with no game: on a sphere (the default), a flat square, or an object tag's model in its rest pose, read with the document's edits, written to a PNG outside Git. `passes_drawn` counts the passes drawn; each layer whose passes are left out is in `refusals` with its pass count and why (a program that does not compile, a missing object-function input, fog, a view constant the editor does not give); `time` is the preview clock, in seconds. The layer plan applies supported pixel and vertex constant bindings at this time. `animation` lists the properties and their scalar values; `base` says why the base look does not draw, which the layers draw over. With no renderer the counts still answer and `png` is null",
+    "Draw a shader alone through the native renderer, the viewport's Game mode with no game: on a sphere (the default), a flat square, or an object tag's model in its rest pose, read with the document's edits, written to a PNG outside Git. `passes_drawn` counts the passes drawn; each layer whose passes are left out is in `refusals` with its pass count and why (a program that does not compile, a missing object-function input, fog, a view constant the editor does not give); `time` is the preview clock, in seconds. On an object the shader is drawn only on the faces of the model's materials that are it, and `coverage` says which `materials` (model material indices) and how many triangles of the default variant are `painted` of `total` (triangles, not the pixels `covered` counts). When no material is the shader, it is laid over every face: `materials` is empty and `test_shape` true. An object whose matching materials draw no triangle is REFUSED. `coverage` is null for a sphere, a quad and a Halo 1 shader. The layer plan applies supported pixel and vertex constant bindings at this time. `animation` lists the properties and their scalar values; `base` says why the base look does not draw, which the layers draw over. With no renderer the counts still answer and `png` is null",
     r#"{"tag":"string|integer","shape?":"sphere|quad|object","object?":"string|integer (the object tag, for shape object)","rig?":"neutral (the quad seen square-on by an orthographic camera, lit by nothing, so swatches compare between cards; needs shape quad and a square size, default 256 by 256)","tile?":"number (rig neutral: world units across the quad, default 1, 0.01 to 1000)","size?":"[w, h] (default [320, 240], each 16 to 2048)","time?":"number (the preview clock in seconds, default 0)","out?":"string (a .png path outside Git)"}"#,
     r#"{"png":"string|null","width":"integer","height":"integer","covered":"integer","coverage":"{materials,painted,total,test_shape}|null","shape":"string","time":"number","animation":"[{index, value:number|null, no_value:string|null, drives:[string]}]","passes_drawn":"integer","refusals":"[{layer, passes, why}]","base":"string|null","unresolved":"[string]","notes":"[string]","rig":"{id, lighting, projection, exposure, tile}|null","texels_per_wu":"number|null (the base map's width in texels over `tile`, with a rig)","sha256":"string|null (of the PNG)"}"#,
     r#"{"tag":"shad:levels\\test\\shaders\\floor","shape":"sphere","out":"$OUT/floor.png"}"#,
@@ -400,6 +400,20 @@ fn shape_of(app: &mut App, p: &P) -> Result<Shape, agent_proto::RpcError> {
     }
 }
 
+/// `shader.preview`'s `coverage`: what of an object's model the shader is
+/// drawn on, or null off an object. `test_shape`: no material of the model
+/// is the shader, so it lies over every face.
+pub(super) fn coverage_json(c: Option<&Coverage>) -> Value {
+    c.map_or(Value::Null, |c| {
+        json!({
+            "materials": c.materials,
+            "painted": c.painted,
+            "total": c.total,
+            "test_shape": !c.isolated(),
+        })
+    })
+}
+
 fn program_json(p: &ProgramCode) -> Value {
     json!({"listing": p.listing, "wgsl": p.wgsl, "warnings": p.warnings})
 }
@@ -443,7 +457,9 @@ impl Shader {
         let time = clock(p)?;
         // A tag of one of Halo 1's nine groups answers with its family's look.
         if let Some(group) = super::h1_shaders::tag_group(app, tag) {
-            return Ok(super::h1_shaders::preview(app, tag, group, shape.id(), time));
+            let mut answer = super::h1_shaders::preview(app, tag, group, shape.id(), time);
+            answer["coverage"] = Value::Null;
+            return Ok(answer);
         }
         let read = app.shader_read(tag).map_err(failed)?;
         let out = match p.opt_str("out")? {
@@ -502,10 +518,7 @@ impl Shader {
         answer["width"] = json!(width);
         answer["height"] = json!(height);
         answer["covered"] = json!(covered_px);
-        answer["coverage"] = coverage.map_or(Value::Null, |c| json!({
-            "materials": c.materials, "painted": c.painted, "total": c.total,
-            "test_shape": c.materials.is_empty(),
-        }));
+        answer["coverage"] = coverage_json(coverage.as_ref());
         answer["shape"] = json!(shape.id());
         answer["time"] = json!(time);
         answer["animation"] = json!(

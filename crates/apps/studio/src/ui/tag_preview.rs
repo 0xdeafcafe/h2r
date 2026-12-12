@@ -198,6 +198,8 @@ impl Visual {
                         self.current = Some((cache_key, read(app, key, bitmap, gpu, wanted)));
                     }
                     self.resize = None;
+                } else {
+                    crate::perf::keep_drawing("tag preview resize");
                 }
             }
         }
@@ -320,7 +322,11 @@ pub(in crate::ui) fn model_thumbnail(
     Ok(Picture { width: texture.width(), height: texture.height(), rgba })
 }
 
-type SoundKey = (Option<String>, TagId, u64);
+type SoundKey = (Option<std::path::PathBuf>, Option<String>, TagId, u64);
+
+fn sound_key(app: &App, id: TagId) -> SoundKey {
+    (app.source().map(|source| source.path().to_path_buf()), app.shown_map_name().map(str::to_owned), id, app.shown_tags().rev())
+}
 
 struct Audio {
     id: TagId,
@@ -337,7 +343,7 @@ pub(crate) struct Sound {
 impl Sound {
     /// Whether the sound `id` is not read yet.
     pub(crate) fn is_cold(&self, app: &App, id: TagId) -> bool {
-        let key = (app.shown_map_name().map(str::to_owned), id, app.shown_tags().rev());
+        let key = sound_key(app, id);
         self.current.as_ref().is_none_or(|(old, _)| old != &key)
     }
 
@@ -358,7 +364,7 @@ impl Sound {
     /// Read the sound `id` if it is not the one held.
     fn load(&mut self, app: &mut App, id: TagId, looping: bool) {
         if self.is_cold(app, id) {
-            let key = (app.shown_map_name().map(str::to_owned), id, app.shown_tags().rev());
+            let key = sound_key(app, id);
             self.current = Some((key, audio(app, id, looping)));
         }
     }
@@ -572,7 +578,10 @@ fn first_reached<T: Copy + Eq + std::hash::Hash>(
         let mut next = Vec::new();
         for tag in level {
             for to in refs(tag) {
-                if seen.len() > TEXTURE_BUDGET || !seen.insert(to) {
+                if seen.len() >= TEXTURE_BUDGET {
+                    return None;
+                }
+                if !seen.insert(to) {
                     continue;
                 }
                 if hit(to) {
@@ -630,7 +639,7 @@ pub(crate) struct Card {
     sound: Sound,
     fx: crate::fields::fx::FxUi,
     /// The bitmap found for a [`PeekKind::Texture`] tag.
-    texture: Option<(TagKey, u64, Option<TagKey>)>,
+    texture: Option<(PreviewKey, Option<TagKey>)>,
     /// The tag whose picture has had its "Loading" frame.
     loading: Option<TagKey>,
     /// The tag Space started a sound for; leaving it stops the sound.
@@ -718,11 +727,11 @@ impl Card {
                 return;
             }
             PeekKind::Texture => {
-                let rev = app.shown_tags().rev();
-                if self.texture.as_ref().is_none_or(|(of, at, _)| of != key || *at != rev) {
-                    self.texture = Some((key.clone(), rev, texture_of(app, key)));
+                let cache_key = preview_key(app, key);
+                if self.texture.as_ref().is_none_or(|(old, _)| *old != cache_key) {
+                    self.texture = Some((cache_key, texture_of(app, key)));
                 }
-                let Some((_, _, Some(bitmap))) = &self.texture else {
+                let Some((_, Some(bitmap))) = &self.texture else {
                     ui.text_disabled("No preview: no bitmap found in the open scenario");
                     return;
                 };
@@ -807,5 +816,12 @@ mod tests {
         // Four hops is past the depth, and the start is never a hit.
         assert_eq!(first_reached(0, graph, |n| n == 11), None);
         assert_eq!(first_reached(0, graph, |n| n == 0), None);
+    }
+
+    #[test]
+    fn texture_walk_stops_at_its_tag_budget() {
+        let refs = |n: usize| if n == 0 { (1..=TEXTURE_BUDGET).collect() } else { vec![] };
+        assert_eq!(first_reached(0, refs, |n| n == TEXTURE_BUDGET - 1), Some(TEXTURE_BUDGET - 1));
+        assert_eq!(first_reached(0, refs, |n| n == TEXTURE_BUDGET), None);
     }
 }

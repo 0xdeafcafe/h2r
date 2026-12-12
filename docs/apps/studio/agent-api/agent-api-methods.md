@@ -295,9 +295,14 @@ Notes on some:
   (`quad`) or an object tag's model, unlit, to a PNG outside Git; it
   answers `passes_drawn`, each left-out layer in `refusals` with its pass
   count and reason, `base` when layer 3 draws nothing, and
-  `covered`. For an object, `coverage` lists matching material indices
-  and the painted and total triangle counts. `test_shape` means the
-  object has no matching material. Other shapes return null.
+  `covered`, the pixels that differ from the background. For an object,
+  the shader is drawn only on the model's materials that are it, and
+  `coverage {materials, painted, total, test_shape}` gives their indices
+  and the triangles of the default variant drawn with the shader, out of
+  all of them (`app::shader::Picture::coverage`). With no matching
+  material, `materials` is empty, `test_shape` is true and the shader lies
+  over every face. A matching material that draws no triangle is
+  `REFUSED`. `coverage` is null for `sphere`, `quad` and a Halo 1 shader.
   `time` (0 to 86400 seconds, default 0) is the preview
   clock: the answer repeats it and lists each animated property's value
   there in `animation`. The drawn layer passes use the pixel constants,
