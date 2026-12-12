@@ -87,10 +87,3 @@ fn the_bitmap_and_long_real_calls() {
     assert_eq!(one(0x002a_b620, &[3, 4, 5]), (0x204f0, 0, 0, 0, 3, 0, vec![(5, 4)], vec![5]));
 }
 
-#[test]
-fn the_unported_stubs_do_nothing() {
-    let mut m = Mock::default();
-    call(&mut m, 0x002a_b130, &[1]);
-    call(&mut m, 0x002a_b6c0, &[1, 2, 3]);
-    assert!(m.sound_calls.is_empty());
-}

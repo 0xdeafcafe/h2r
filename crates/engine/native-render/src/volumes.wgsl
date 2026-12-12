@@ -859,11 +859,13 @@ fn body_normal(i: u32, x: vec3f, d: vec3f) -> vec3f {
 // The light on bodies (sky_bodies::light_at, `soft_lit`, `sun_through`).
 // The terminator is soft: a body's share of the sun is 0 at cosine -0.1 and
 // 1 from 0.25. The sun's light is the star's through space, white.
-const SOFT_LOW: f32 = -0.1;
-const SOFT_SPAN: f32 = 0.35;
+const SOFT_LOW: f32 = -0.2;
+const SOFT_SPAN: f32 = 0.65;
 const SHINE_FLOOR: f32 = 0.03;
 const SHINE_PLANET: f32 = 1.8;
 const L_MIN: f32 = 0.15;
+// sky_bodies::EARTHSHINE: a phased body's dark-side light floor.
+const EARTHSHINE: f32 = 0.06;
 
 fn soft_lit(ndl: f32) -> f32 {
     let t = clamp((ndl - SOFT_LOW) / SOFT_SPAN, 0.0, 1.0);
@@ -873,7 +875,9 @@ fn soft_lit(ndl: f32) -> f32 {
 // The sun's light on a body: through space, white at the body's authored
 // brightness, never reddened or scaled by our air or the dome's share.
 fn sun_through(ndl: f32) -> vec3f {
-    return vec3f(1.0);
+    let t = soft_lit(ndl);
+    let rim = 4.0 * t * (1.0 - t);
+    return vec3f(1.0, 1.0 - 0.35 * rim, 1.0 - 0.6 * rim);
 }
 
 // The planet: the largest sphere, 99 with none.
@@ -1256,7 +1260,12 @@ fn paint_layer(i: u32, d: vec3f, d_x: vec3f, d_y: vec3f) -> BodyLayer {
     var rgb = vec3f(0.0);
     var alpha = art.a;
     if phased {
-        rgb = albedo.rgb * l_now + w * (art.rgb - albedo.rgb * l_then);
+        // Earthshine: the light never falls under the floor, so the dark side
+        // reads as a dim full disc (the same floor at the painter's sun keeps
+        // the authored hour exact).
+        let e_now = max(l_now, vec3f(EARTHSHINE));
+        let e_then = max(l_then, vec3f(EARTHSHINE));
+        rgb = albedo.rgb * e_now + w * (art.rgb - albedo.rgb * e_then);
         alpha = albedo.a + w * (art.a - albedo.a);
     } else {
         let denom = max(l_then, vec3f(L_MIN));

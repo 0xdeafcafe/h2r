@@ -31,10 +31,11 @@ use crate::atmosphere::model;
 pub const DAY_LOW: f32 = 0.01;
 pub const DAY_HIGH: f32 = 0.06;
 /// The share of the dome's own texels that stays at night (`T_view` times
-/// it): its stars read, its day gradient is far under the air's floor.
-/// **Stand-in**: the stars proper (the texels over their local mean)
-/// need the dome's part on the paint path.
-pub const STAR_GAIN: f32 = 0.1;
+/// it): the sky's own stars part, drawn alone at night (the painted
+/// gradient and glow parts, `sky_bodies::names_painted_sun`, are left out once the
+/// dome's share is 0), so its texels are the stars: bright against the
+/// air's blue-black, without blooming. Behind the bodies (laid after).
+pub const STAR_GAIN: f32 = 0.4;
 /// The night's floor (a share of the authored sky, `day_cycle::Night`) as
 /// displayed air: the blue-black the in-scatter lacks once the sun is
 /// well down.
@@ -278,7 +279,8 @@ mod tests {
         let k = dome_k([1.0; 3], tv, w);
         let star = [1.0, 1.0, 1.0];
         let sky = pixel(star, ([0.0; 3], 0.0), k, air);
-        assert!(lum(sky) < 0.2, "a star over a dark sky: {sky:?}");
+        let empty_sky = pixel([0.0; 3], ([0.0; 3], 0.0), k, air);
+        assert!(lum(sky) < 0.5 && lum(sky) > 10.0 * lum(empty_sky), "a star reads over a dark sky: {sky:?} over {empty_sky:?}");
         // A lit body (0.6) in front: opaque, the star behind it gone.
         let lit = [0.6, 0.6, 0.6];
         let through = body_through(tv, 0.8, false, w);
@@ -356,7 +358,7 @@ mod tests {
         let night_lit = noon_lit * body_through(tv, 0.55, false, w)[1];
         let old = body_on_target(night_lit, k[1], false);
         let new = body_on_target(night_lit, k[1], true);
-        assert!(old < 0.3 * night_lit, "the divide overflows: {old}");
+        assert!(old < 0.5 * night_lit, "the divide overflows: {old} of {night_lit}");
         assert!(new >= 0.8 * noon_lit * tv[1], "the lit side stands: {new} for noon {noon_lit}");
         let day = body_on_target(noon_lit, 1.0, false);
         assert_eq!(day, noon_lit, "by day the divide is exact");

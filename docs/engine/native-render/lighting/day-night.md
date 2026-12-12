@@ -192,6 +192,7 @@ hour, then held) and `time_of_day_get`
 | The `wrld` tag | `kind` (`planet`, `ring`, `fixed`), `flags` (`ring_shadow`, `own_<field>`), `latitude`, `tilt`, `day`, `day_length_hours`, `axis`, `ring_width` (`sky_light::world::SkyWorld`; layout in [clouds.md](../post/clouds.md), "The cloud tag"); sources `content/sky/tags/*.wrld.yaml` |
 | The sky choice | `EnvDoc::sky` (`original`, `3d`) in the map's environment file; `day_cycle::sky_3d`; the 3D sky is an option ([notes/2026-12-07-3d-sky.md](../notes/2026-12-07-3d-sky.md)) |
 | The 3D sky's bodies | the level's own ring, planet and moon read from its sky model (`EnvDoc::bodies`, `sky_light::sky3d`); `sky_bodies` places them to scale and turns them with the ring's day, whose spin then carries the sun (`sky_bodies::sun_at`, `moon_at`), `fs_sky_bodies` draws them, `sky_bodies::eclipse` dims the sun behind them, only under the 3D sky |
+| A body's light | the sun reaches a body through space: white, `soft_lit(n·sun)`, then `T_view` of the body's own direction; a sphere whose art is a painted phase takes its mirrored lit half (`sky_phase`, one albedo per body at bindings 28, 31, 32), its dark side never below `sky_bodies::EARTHSHINE` (0.06 of lit), so the moon still shows at new moon |
 | `render.clouds` `world` | the `wrld` tag in force (`tag`, `in_force`) ([agent-api-render.md](../../../extensions/agent/agent-api-render.md#renderclouds)) |
 | `edit.set`, `edit.batch` on `wrld:sky\world` | a live edit of the world, in force at the next frame |
 

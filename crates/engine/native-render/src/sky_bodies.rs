@@ -402,8 +402,8 @@ pub fn soft_lit(ndl: f32) -> f32 {
 }
 
 /// The terminator's cosine floor, and its width in cosine.
-pub const SOFT_LOW: f32 = -0.1;
-pub const SOFT_SPAN: f32 = 0.35;
+pub const SOFT_LOW: f32 = -0.2;
+pub const SOFT_SPAN: f32 = 0.65;
 /// The light a body keeps in its own dark: starlight and the sky's own
 /// scatter. **Choice**; the planet's shine adds to it.
 pub const SHINE_FLOOR: f32 = 0.03;
@@ -419,8 +419,10 @@ pub const L_MIN: f32 = 0.15;
 /// scaled by our air's transmittance or the dome's share: it reaches the
 /// planet, the ring and the moon through space, and only the eye's path
 /// through the air (`T_view`) takes any of it. The shader's `sun_through`.
-pub fn sun_through(_ndl: f32) -> [f32; 3] {
-    [1.0; 3]
+pub fn sun_through(ndl: f32) -> [f32; 3] {
+    let t = soft_lit(ndl);
+    let rim = 4.0 * t * (1.0 - t);
+    [1.0, 1.0 - 0.35 * rim, 1.0 - 0.6 * rim]
 }
 
 /// The light on the point seen along `d` (the nearest body, by index) with
@@ -469,8 +471,15 @@ pub const GAIN_MAX: f32 = 1.0;
 /// holds over the albedo lit by the painter's sun: the shader's phased branch
 /// in `paint_layer`. At night (`w` 0) it is the albedo times the light.
 pub fn phased(albedo: [f32; 3], art: [f32; 3], now: [f32; 3], then: [f32; 3], w: f32) -> [f32; 3] {
-    [0, 1, 2].map(|k| albedo[k] * now[k] + w * (art[k] - albedo[k] * then[k]))
+    [0, 1, 2].map(|k| albedo[k] * now[k].max(EARTHSHINE) + w * (art[k] - albedo[k] * then[k].max(EARTHSHINE)))
 }
+
+/// The least light a phased body's albedo takes (the moon's dark side facing
+/// away from us): about 0.06 of the lit side, neutral. The disc always reads
+/// as a dim whole with the lit crescent brighter, instead of vanishing. A
+/// stand-in for the planet's earthshine, which is not tinted by its colour
+/// yet. The shader's `EARTHSHINE`.
+pub const EARTHSHINE: f32 = 0.06;
 
 /// The model against the paint: a painted body's colour is its art times
 /// this (`out = model(now) + w (paint - model(authored))`, the paint taken
@@ -812,7 +821,13 @@ pub fn hidden_parts() -> Vec<String> {
 /// light round the tag's sun, drawn at its heading whatever the hour.
 pub fn names_painted_sun(shader: &str) -> bool {
     let leaf = shader.rsplit(['\\', '/']).next().unwrap_or(shader).to_ascii_lowercase();
-    leaf.contains("glow") || leaf.contains("sun")
+    leaf.contains("glow") || leaf.contains("sun") || leaf.contains("fogband")
+}
+
+/// The sky's own stars part (its leaf names `stars`): the one painted part
+/// that stays at night.
+pub fn names_stars(shader: &str) -> bool {
+    shader.rsplit(['\\', '/']).next().unwrap_or(shader).to_ascii_lowercase().contains("star")
 }
 
 /// The painted sun's parts are left out of the sky draw under the 3D sky
@@ -1240,6 +1255,22 @@ mod tests {
         }
     }
 
+    /// A phased body's dark side keeps earthshine, 0.04 to 0.1 of the lit
+    /// value for the same mirrored texel; the lit side is unchanged.
+    #[test]
+    fn a_phased_bodys_dark_side_keeps_earthshine() {
+        let albedo = [0.9, 0.8, 0.6];
+        let lit = [1.0 + SHINE_FLOOR; 3];
+        let dark = [SHINE_FLOOR; 3];
+        let art = [0.0; 3];
+        let on = phased(albedo, art, lit, lit, 0.0);
+        let off = phased(albedo, art, dark, dark, 0.0);
+        for k in 0..3 {
+            assert!(off[k] >= 0.04 * on[k] && off[k] <= 0.1 * on[k], "{off:?} against {on:?}");
+            assert!((on[k] - albedo[k] * lit[k]).abs() < 1e-6, "the lit side is as before");
+        }
+    }
+
     /// The terminator is soft and the sun reddens as it comes: no light at
     /// and below its floor, full by a quarter of a cosine, monotone between,
     /// and the sun's blue falls faster than its red towards the terminator.
@@ -1249,7 +1280,9 @@ mod tests {
     fn the_painted_suns_parts_are_named_by_their_leaf() {
         assert!(names_painted_sun(r"scenarios\skies\coagulation\shaders\glow"));
         assert!(names_painted_sun("scenarios/skies/coagulation/shaders/Sun_Volume"));
-        for other in ["ring", "fogband", "stars", "cloudcover", "moon", "moon2"] {
+        assert!(names_painted_sun(r"scenarios\skies\coagulation\shaders\fogband"), "the painted horizon band goes with the day");
+        assert!(names_stars("scenarios/skies/coagulation/shaders/stars") && !names_painted_sun("stars"), "the stars stay at night");
+        for other in ["ring", "stars", "cloudcover", "moon", "moon2"] {
             assert!(!names_painted_sun(&format!(r"scenarios\skies\coagulation\shaders\{other}")), "{other}");
         }
     }
@@ -1293,7 +1326,11 @@ mod tests {
         }
         assert!(soft_lit(0.0) > 0.05 && soft_lit(0.0) < 0.95, "the terminator itself is half-lit: {}", soft_lit(0.0));
         assert_eq!(sun_through(1.0), [1.0; 3]);
-        assert_eq!(sun_through(0.02), [1.0; 3], "not reddened at the terminator");
+        let rim = sun_through(0.02);
+        assert!(rim[0] > rim[1] && rim[1] > rim[2], "a reddened rim on the terminator, as the sun's own light grazes: {rim:?}");
+        assert_eq!(sun_through(0.9), [1.0; 3], "white off the terminator");
+        // Soft over about 40 degrees of arc, not a cut.
+        assert!(soft_lit(-0.1) > 0.0 && soft_lit(0.3) < 1.0, "the penumbra's width");
         // On a sphere lit from the side the light falls across its face.
         let planet = Placed::of(&Body { yaw: 90.0, pitch: 30.0, ..Body::of(BodyKind::Planet) });
         let side = unit(cross(planet.centre, [0.0, 0.0, 1.0]));

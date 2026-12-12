@@ -72,7 +72,9 @@ resolves to a tag with data, and the scripts' reference block reads back
 
 **Player starting profiles** (`h1_campaign::profiles`). Halo 1's block `scnr
 +0x348` (`0x68` each) becomes Halo 2's `+0xf8` (`0x44` each, V on 05a, 03a):
-name, health and shield modifiers, each weapon as its converted tag with
+name, health and shield (Halo 1's fraction to start with becomes Halo 2's
+damage taken, `1 - fraction`: the profile call `0xcce00` subtracts it from
+the unit's body and shield), each weapon as its converted tag with
 rounds loaded and total, and grenade counts. `h1_starting_profiles_read`
 checks all ten levels (a30's first: assault rifle 60/120, pistol 12/64).
 
