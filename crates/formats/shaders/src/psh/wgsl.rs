@@ -925,7 +925,8 @@ fn xps_lm_nobake(sky: vec3f, sun: vec4f, k: vec3f, n: vec3f, shade: f32) -> vec3
 }
 "#;
 
-/// The number of cascades [`SUN_WGSL`] selects among.
+/// The slots of [`SUN_WGSL`]'s block for maps: the static map, the moving
+/// map and an empty one.
 pub const SUN_CASCADES: usize = 3;
 
 /// The bind group index of a program with [`PixelOptions::sun_receive`]:
@@ -1014,30 +1015,13 @@ fn xps_sun_receive(p: vec4f, share: f32) -> f32 {
     s
 }
 
-/// The tangent of the sun disc's angular radius (a 0.5 degree disc): the
-/// soft shadow's filter radius per world unit between a receiver and its
-/// blockers ([`SUN_WGSL`]'s `XPS_SUN_DISC_TAN`).
-pub const SUN_DISC_TAN: f32 = 0.0043633;
-/// The widest the soft shadow's filter gets, in world units
-/// (`XPS_SUN_MAX_RADIUS`): a caster about 115 units away.
-pub const SUN_MAX_RADIUS: f32 = 0.5;
-/// The share of a cascade's depth range over which it is blended into the
-/// next (`XPS_SUN_BLEND`).
-pub const SUN_BLEND: f32 = 0.1;
+/// The moving map's share of its layer's width, in the depth array's
+/// units (`XPS_SUN_MOVING_SCALE`): 512 texels of the layer's 1024.
+pub const SUN_MOVING_SCALE: f32 = 0.5;
 /// How far towards the sun the lightmap arm lifts the lookup of a face
 /// that turns from the sun while its shading normal faces it, in world
 /// units (`XPS_SUN_TERMINATOR`).
 pub const SUN_TERMINATOR: f32 = 1.0;
-
-/// The soft shadow's filter radius in world units for a receiver `gap`
-/// world units past its blockers (along the light), never under
-/// `floor_texels` texels of `texel` world units: the penumbra the sun's
-/// disc casts, at most [`SUN_MAX_RADIUS`]. In world units, so the same
-/// caster is as soft in every cascade. `xps_sun_radius` in [`SUN_WGSL`].
-pub fn sun_filter_radius(gap: f32, texel: f32, floor_texels: f32) -> f32 {
-    let floor = floor_texels * texel;
-    (gap.max(0.0) * SUN_DISC_TAN).clamp(floor, SUN_MAX_RADIUS.max(floor))
-}
 
 /// The live sun's lookup (docs/engine/native-render/lighting/dynamic-lighting.md, "The frame"),
 /// added to a program whose [`PixelOptions::sun_stage`] is set.
@@ -1046,14 +1030,14 @@ pub fn sun_filter_radius(gap: f32, texel: f32, floor_texels: f32) -> f32 {
 /// (the W-buffer's clip w, `1 / position.w`) by the inverse of the view's
 /// clip x, y and w rows: `XpsSun::inv` holds the inverse of their 3 by 3
 /// part, `off` their translation terms, and `pix` the map from the host's
-/// pixels to clip x, y over w. The cascade is chosen by `w` against
-/// `split` and blended into the next over the last [`SUN_BLEND`] of its
-/// depth; the lookup is offset along the geometric normal by 1.5 texels
-/// of that cascade (2.5 for the lightmap arm) at a bias of one texel of
-/// depth plus the receiver's plane. The shadow is soft
-/// (`xps_sun_shadow`): a blocker search, then a Vogel disc of compares
-/// [`sun_filter_radius`] wide. Beyond the last split, or outside a
-/// cascade, the fragment is lit.
+/// pixels to clip x, y over w. The lit fraction is the lesser of two
+/// maps' (`xps_sun_shadow`): the static world's, in the layer `split.z`
+/// names, and the moving casters', in the corner of the last layer. Each
+/// is four hardware bilinear compares, looked up 1.5 texels off the
+/// surface (2.5 for the lightmap arm) at a bias of one texel of depth
+/// plus the receiver's slope, and fades to light over the last of its
+/// width. The result fades to light from `split.x` to `split.y`, in clip
+/// w; beyond it, or outside a map, the fragment is lit.
 pub const SUN_WGSL: &str = r#"
 struct XpsSun {
     // Rows of the inverse of the 3 by 3 part of (clip x, clip y, clip w).
@@ -1062,17 +1046,19 @@ struct XpsSun {
     off: vec4f,
     // clip x, y over w = position.xy * pix.xy + pix.zw.
     pix: vec4f,
-    // x, y, z: the clip w at which cascades 0, 1 and 2 end; w: the live
-    // sun's strength less 1 (0 is retail), apart from the Glamour boost.
+    // x, y: the clip w at which the shadow starts to fade and ends; z: the
+    // depth-array layer the static map is in; w: the live sun's strength
+    // less 1 (0 is retail), apart from the Glamour boost.
     split: vec4f,
     // xyz: unit vector towards the sun; w: the Glamour boost (0 is retail).
     light: vec4f,
-    // Per cascade: x the world size of a texel, y the depth bias.
+    // Per slot (the static map, the moving map, none): x the world size
+    // of a texel, y the depth bias.
     info: array<vec4f, 3>,
-    // Per cascade, four rows: world to (x, y, depth, 1).
+    // Per slot, four rows: world to (x, y, depth, 1).
     cascade: array<vec4f, 12>,
     // The second eye's (view 1 of a multiview pass) inv, off and pix; the
-    // cascades, splits and light are the two eyes'.
+    // maps, fade and light are the two eyes'.
     inv_r: array<vec4f, 3>,
     off_r: vec4f,
     pix_r: vec4f,
@@ -1106,149 +1092,90 @@ fn xps_sun_boost(direct: vec4f) -> vec4f {
     return vec4f(direct.rgb * (1.0 + g) * k * vec3f(1.0, 1.0 - 0.10 * g, 1.0 - 0.30 * g), direct.a);
 }
 
-// The live sun's soft shadow (docs/engine/native-render/lighting/dynamic-lighting.md,
-// "Soft shadows"): a blocker search, then a filter as wide as the sun's
-// disc makes the penumbra at the blockers' distance, so a contact shadow
-// stays crisp and a far caster's edge goes soft. The taps are a Vogel
-// disc turned per pixel (interleaved gradient noise), compared against
-// the receiver's plane (from its normal) so a wide disc on a slope does
-// not shade the slope itself. The constants are shaders::psh's
-// SUN_DISC_TAN, SUN_MAX_RADIUS, SUN_BLEND and SUN_TERMINATOR.
-const XPS_SUN_DISC_TAN: f32 = 0.0043633;
-const XPS_SUN_MAX_RADIUS: f32 = 0.5;
-const XPS_SUN_SEARCH_TAPS: i32 = 8;
-const XPS_SUN_FILTER_TAPS: i32 = 12;
-const XPS_SUN_BLEND: f32 = 0.1;
+// The live sun's shadow (docs/engine/native-render/lighting/dynamic-lighting.md,
+// "The frame"): the lesser of two maps' lit fractions, the static world's
+// and the moving casters', each a 2 by 2 spread of hardware bilinear
+// compares, with a slope bias and a fade to light over the last of the
+// shadow's distance. The constants are shaders::psh's SUN_TERMINATOR and
+// SUN_MOVING_SCALE.
+const XPS_SUN_MOVING_SCALE: f32 = 0.5;
 const XPS_SUN_TERMINATOR: f32 = 1.0;
+// The share of a map's width, from its centre, over which its shadow
+// fades to light, so no map's edge is a straight line on the ground.
+const XPS_SUN_EDGE_FADE: f32 = 0.2;
 
-// The disc's turn at pixel `px`, in radians.
-fn xps_sun_turn(px: vec2f) -> f32 {
-    return 6.2831853 * fract(52.9829189 * fract(dot(floor(px), vec2f(0.06711056, 0.00583715))));
-}
-
-// Tap `i` of `n` of a unit Vogel disc turned by `turn`.
-fn xps_sun_disc(i: i32, n: i32, turn: f32) -> vec2f {
-    let r = sqrt((f32(i) + 0.5) / f32(n));
-    let a = f32(i) * 2.3999632 + turn;
-    return r * vec2f(cos(a), sin(a));
-}
-
-// The filter's radius in world units for a receiver `gap` world units
-// past its blockers, never under `floor_r` (shaders::psh::sun_filter_radius).
-fn xps_sun_radius(gap: f32, floor_r: f32) -> f32 {
-    return clamp(max(gap, 0.0) * XPS_SUN_DISC_TAN, floor_r, max(XPS_SUN_MAX_RADIUS, floor_r));
-}
-
-// Cascade `k`'s lit fraction at world point `at`, `n` its unit normal
-// turned towards the sun (or zero), offset `offset` texels along it,
-// the filter at least `floor_texels` wide and the receiver `lift` world
-// units nearer the sun; -1 outside the cascade.
-fn xps_sun_cascade(k: i32, at: vec3f, n: vec3f, turn: f32, offset: f32, floor_texels: f32, lift: f32) -> f32 {
+// Slot `k`'s lit fraction at world point `at`, `n` its unit normal turned
+// towards the sun (or zero), offset `offset` texels along it and the
+// receiver `lift` world units nearer the sun; `layer` the array layer the
+// map is in. The depth bias is a texel of depth plus the receiver's slope.
+// 1 outside the map.
+fn xps_sun_map_lit(k: i32, layer: i32, at: vec3f, n: vec3f, slope: f32, offset: f32, lift: f32) -> f32 {
     let texel = xps_sun.info[k].x;
     let bias = xps_sun.info[k].y;
-    // World units per unit of the cascade's depth.
+    // World units per unit of the map's depth.
     let per_depth = texel / max(bias, 1e-12);
     let q = vec4f(at + n * (offset * texel), 1.0);
     let x = dot(xps_sun.cascade[4 * k], q);
     let y = dot(xps_sun.cascade[4 * k + 1], q);
-    let uv = vec2f(x * 0.5 + 0.5, 0.5 - y * 0.5);
-    if any(uv < vec2f(0.0)) || any(uv > vec2f(1.0)) {
-        return -1.0;
-    }
-    let z = dot(xps_sun.cascade[4 * k + 2], q) - bias - lift / per_depth;
-    // The receiver's plane: its depth step per texel across the map.
-    var grad = vec2f(0.0);
-    let nw = dot(n, normalize(xps_sun.cascade[4 * k + 2].xyz));
-    if abs(nw) > 1e-3 {
-        let nu = dot(n, normalize(xps_sun.cascade[4 * k].xyz));
-        let nv = dot(n, normalize(xps_sun.cascade[4 * k + 1].xyz));
-        grad = clamp(vec2f(-nu, nv) * (bias / nw), vec2f(-4.0 * bias), vec2f(4.0 * bias));
-    }
-    let size = vec2f(textureDimensions(xps_sun_map));
-    let edge = vec2i(size) - vec2i(1);
-    let centre = uv * size;
-    // The blockers: the centre texel and a disc as wide as the widest
-    // filter; without a normal (no receiver plane) only the narrowest, so
-    // a slope does not find itself.
-    var search = floor_texels;
-    if dot(n, n) > 0.0 {
-        search = max(XPS_SUN_MAX_RADIUS / texel, floor_texels);
-    }
-    var gaps = 0.0;
-    var found = 0;
-    for (var i = -1; i < XPS_SUN_SEARCH_TAPS; i++) {
-        var o = vec2f(0.0);
-        if i >= 0 {
-            o = xps_sun_disc(i, XPS_SUN_SEARCH_TAPS, turn) * search;
-        }
-        let t = clamp(vec2i(floor(centre + o)), vec2i(0), edge);
-        let d = textureLoad(xps_sun_map, t, k, 0);
-        let zt = z + dot(o, grad);
-        if d < zt {
-            gaps += zt - d;
-            found += 1;
-        }
-    }
-    if found == 0 {
+    let reach = max(abs(x), abs(y));
+    if reach >= 1.0 {
         return 1.0;
     }
-    let r = min(xps_sun_radius(gaps / f32(found) * per_depth, floor_texels * texel) / texel, search);
-    if found == XPS_SUN_SEARCH_TAPS + 1 && r <= search {
-        return 0.0;
-    }
+    let z = clamp(dot(xps_sun.cascade[4 * k + 2], q) - bias * (1.0 + 1.5 * slope) - lift / per_depth, 0.0, 1.0);
+    var scale = 1.0;
+    if k == 1 { scale = XPS_SUN_MOVING_SCALE; }
+    let size = vec2f(textureDimensions(xps_sun_map));
+    let uv = vec2f(x * 0.5 + 0.5, 0.5 - y * 0.5) * scale;
+    // Half a texel: the four compares' bilinear footprints share their edges.
+    let o = 0.5 / size.x;
     var lit = 0.0;
-    for (var i = 0; i < XPS_SUN_FILTER_TAPS; i++) {
-        let o = xps_sun_disc(i, XPS_SUN_FILTER_TAPS, turn + 1.0) * r;
-        lit += textureSampleCompareLevel(xps_sun_map, xps_sun_cmp, (centre + o) / size, k, clamp(z + dot(o, grad), 0.0, 1.0));
-    }
-    return lit / f32(XPS_SUN_FILTER_TAPS);
+    lit += textureSampleCompareLevel(xps_sun_map, xps_sun_cmp, uv + vec2f(-o, -o), layer, z);
+    lit += textureSampleCompareLevel(xps_sun_map, xps_sun_cmp, uv + vec2f(o, -o), layer, z);
+    lit += textureSampleCompareLevel(xps_sun_map, xps_sun_cmp, uv + vec2f(-o, o), layer, z);
+    lit += textureSampleCompareLevel(xps_sun_map, xps_sun_cmp, uv + vec2f(o, o), layer, z);
+    return mix(1.0, lit * 0.25, clamp((1.0 - reach) / XPS_SUN_EDGE_FADE, 0.0, 1.0));
 }
 
-// The lit fraction at fragment `p` with geometric normal `n` (or zero):
-// the cascade `w` falls in, blended into the next over the last
-// XPS_SUN_BLEND of its depth (into full light past the last), so no
-// cascade's edge is a straight line on the ground.
-fn xps_sun_shadow(p: vec4f, n: vec3f, offset: f32, floor_texels: f32, lift: f32) -> f32 {
-    if xps_sun.off.w == 0.0 {
+// The lit fraction at world point `at`, `w` its clip w, with geometric
+// normal `n` (or zero): the lesser of the static map's and the moving
+// map's, faded to light from the shadow's fade start (`split.x`) to its
+// end (`split.y`). `offset` is how many texels the lookup is moved along
+// the normal and `lift` how many world units towards the sun.
+fn xps_sun_shadow_at(w: f32, at: vec3f, n: vec3f, offset: f32, lift: f32) -> f32 {
+    if xps_sun.off.w == 0.0 || w >= xps_sun.split.y {
         return 1.0;
     }
-    let w = 1.0 / p.w;
-    var k = 0;
-    if w > xps_sun.split.x { k = 1; }
-    if w > xps_sun.split.y { k = 2; }
-    if w > xps_sun.split.z { return 1.0; }
     let l = xps_sun.light.xyz;
     let nl = length(n);
     var unit = vec3f(0.0);
+    var slope = 0.0;
     if nl > 1e-12 {
         unit = n / nl;
         if dot(unit, l) < 0.0 { unit = -unit; }
+        // The receiver's tangent against the light: a grazing face has a
+        // steep depth slope across a texel.
+        let c = clamp(dot(unit, l), 0.0, 1.0);
+        slope = clamp(sqrt(1.0 - c * c) / max(c, 0.2), 0.0, 4.0);
     }
-    let at = xps_sun_world(p, w);
-    let turn = xps_sun_turn(p.xy);
-    var lit = xps_sun_cascade(k, at, unit, turn, offset, floor_texels, lift);
-    if lit < 0.0 {
+    var lit = xps_sun_map_lit(0, i32(xps_sun.split.z), at, unit, slope, offset, lift);
+    lit = min(lit, xps_sun_map_lit(1, 2, at, unit, slope, offset, lift));
+    let fade = smoothstep(xps_sun.split.x, xps_sun.split.y, w);
+    return mix(lit, 1.0, fade);
+}
+
+// The lit fraction at fragment `p` (`@builtin(position)`), `n` its
+// geometric normal or zero. `floor_texels` is the filter width the soft
+// shadow once took, and is unused.
+fn xps_sun_shadow(p: vec4f, n: vec3f, offset: f32, floor_texels: f32, lift: f32) -> f32 {
+    let w = 1.0 / p.w;
+    if xps_sun.off.w == 0.0 || w >= xps_sun.split.y {
         return 1.0;
     }
-    var start = 0.0;
-    if k > 0 { start = xps_sun.split[k - 1]; }
-    let end = xps_sun.split[k];
-    let band = XPS_SUN_BLEND * (end - start);
-    let t = (w - (end - band)) / max(band, 1e-6);
-    if t > 0.0 {
-        var next = 1.0;
-        if k < 2 {
-            let m = xps_sun_cascade(k + 1, at, unit, turn, offset, floor_texels, lift);
-            next = select(m, lit, m < 0.0);
-        }
-        lit = mix(lit, next, clamp(t, 0.0, 1.0));
-    }
-    return lit;
+    return xps_sun_shadow_at(w, xps_sun_world(p, w), n, offset, lift);
 }
 
 // The lit fraction of the sun at the fragment `p` (`@builtin(position)`),
-// `n` its geometric normal or zero: the soft shadow at least a texel wide,
-// looked up 1.5 texels off the surface.
+// `n` its geometric normal or zero, looked up 1.5 texels off the surface.
 fn xps_sun_lit(p: vec4f, n: vec3f) -> f32 {
     return xps_sun_shadow(p, n, 1.5, 1.0, 0.0);
 }

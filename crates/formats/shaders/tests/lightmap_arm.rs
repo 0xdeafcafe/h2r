@@ -354,7 +354,8 @@ fn sun_block(live: bool) -> Vec<u8> {
     v[2] = [0.0, 0.0, 1.0, 0.0];
     v[3] = [0.0, 0.0, 0.0, if live { 1.0 } else { 0.0 }];
     v[4] = [1.0, 1.0, 0.0, 0.0];
-    v[5] = [100.0, 200.0, 300.0, 0.0];
+    // split: the shadow fades out from clip w 100 to 200; the static map is layer 0.
+    v[5] = [100.0, 200.0, 0.0, 0.0];
     v[6] = [0.0, 0.0, 1.0, 0.0];
     // info: no normal offset, no bias. cascade 0: x, y = 0, depth 0.5.
     v[10] = [1.0, 0.0, 0.0, 0.0];

@@ -79,8 +79,13 @@ The direct sun fades out over its disc's width (`disc_fade`, a smoothstep
 from +0.27 to -0.27 degrees) and its shadows, shafts and glare go with it.
 Once the sun is a disc below, the moon comes up from nothing over 6
 degrees (`MOON_RISE_DEGREES`): sun and moon never cast together and both
-weigh 0 where they hand over, so there is no pop. With neither casting the
-cascades are not drawn (`SunPass::sun_off`); the local lights' faces are.
+weigh 0 where they hand over, so there is no pop. With neither casting no sun
+map is drawn and the planner forgets its static map (`SunPlan::night`,
+`SunPass::sun_off`); the local lights' faces are drawn. The sun's return
+draws the static map whole. Between, the sun moves a little each frame:
+the static map is drawn again only past `sun_world::REDRAW_ANGLE_DEG`,
+over several frames behind the old map ([dynamic-lighting.md](dynamic-lighting.md),
+"The frame").
 
 **The moon.** A second directional light, the sun's opposite turned
 `moon.offset` degrees about the world's spin axis (a planet's full moon at

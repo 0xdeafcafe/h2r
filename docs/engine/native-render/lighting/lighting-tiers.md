@@ -32,7 +32,7 @@ Each cause below is read from the code or the bake logs.
 | The lab's bundles are Standard: 1x density, fitted to retail | **Run**: lab job 0049, `tier standard` ([note](../notes/2026-12-06-bundle-sizes.md)); `Tier::density` gives Draft and Standard 1x | "The shade layer" |
 | The sun's baked visibility is one filtered value a texel | **Code**: `accumulate::sun_layer` writes `V` in `sun.w`; the arm reads it with the page's sampler | "The shade layer" |
 | Dynamic throws the baked visibility away | **Code**: `shade = select(lm_s.w, lit, xps_lm.p.y > 0.5)` in `psh/wgsl.rs`; by the owner's rule Dynamic reads no baked layer | "Dynamic": the cascades' soft lookup and casters in their own map |
-| The cascade lookup is one comparison tap, lit past the last split | **Code**: `xps_sun_lit` returns 1 when `w > split.z` or the coordinates leave the map | slices 6 and 7 |
+| The sun lookup is the lesser of two 2 by 2 comparison sets, lit past the fade's end | **Code**: `xps_sun_lit` returns 1 when `w >= split.y` or the coordinates leave a map | slices 6 and 7 |
 | Vibey changes object shadows and lights, nothing in layer 3 | **Code**: the arm's block has no look term (`LightmapArmBlock`: `k`, `p`) | "Vibey" |
 | 05a is overcast, so the sun's `k` is small beside `ambient` | **S**: compare the manifest's `colour` with the pages' mean `ambient` (`lighting.state` gives the path) | slice 0 |
 
