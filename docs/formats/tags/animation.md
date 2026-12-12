@@ -134,6 +134,11 @@ A static pose is four i16 (rotation, normalised), three floats, one float. The
 engine uses it for one transform of an animation (`0x001dd8f0`); this crate
 decodes it and does not use it.
 
+The relocation schema treats the two packed rotation words as data.
+An aligned pair can resemble a metadata pointer. In an installed store
+whose loose graph omits static poses, `firefight_kit::transplant` reads
+the graph again from that donor's stored map with the current schema.
+
 ## Animation data
 
 An animation's blob starts at `resource + data_offset` and is laid out as:

@@ -395,6 +395,15 @@ pub fn apply_engine_data(schema: &mut Schema) {
             },
         }
     }
+    // animation_static_pose (0x1dd8f0) reads four packed i16s here.
+    // A pair can look like an aligned cache address, so inference
+    // based on unaligned samples alone misses these plain words.
+    if let Some(pose) = schema.groups.get_mut(&FourCC(*b"jmad"))
+        .and_then(|root| at(root, &[crate::anim::hdr::STATIC_POSES as u32]))
+    {
+        pose.fields.insert(0, Field::Word);
+        pose.fields.insert(4, Field::Word);
+    }
     // The entire 0x44-byte gear is inline numeric data. H2 evaluates two
     // six-float torque curves at 0xf1540, reads the ratio at 0xf152c and
     // tests four shift parameters at 0xf18aa. No word is a resource.

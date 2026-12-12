@@ -749,6 +749,22 @@ fn hud_thresholds_are_bytes_not_raw_pointers() {
 }
 
 #[test]
+fn static_pose_rotations_survive_address_shaped_quaternion_pairs() {
+    let mut schema = Schema::builtin().clone();
+    let graph = schema.groups.get_mut(&FourCC(*b"jmad")).unwrap();
+    let Some(Field::Block(pose)) = graph.fields.get_mut(&(crate::anim::hdr::STATIC_POSES as u32))
+    else { panic!("missing static poses") };
+    let mem = Memory::from_regions(vec![], vec![(0x8080_0000, 0x8090_0000)]);
+    let mut bytes = [0u8; crate::anim::STATIC_POSE_SIZE];
+    bytes[4..8].copy_from_slice(&0x808b_0000u32.to_le_bytes());
+    assert_eq!(stray(pose, &bytes, (0, 0), &mem), None);
+    pose.fields.clear();
+    assert_eq!(stray(pose, &bytes, (0, 0), &mem), Some((4, 0x808b_0000)));
+    super::infer::apply_engine_data(&mut schema);
+    assert_eq!(&schema, Schema::builtin());
+}
+
+#[test]
 fn gear_curves_are_inline_floats_through_extraction_and_inference() {
     let mut inferred = Schema::builtin().clone();
     let group = FourCC(*b"vehi");

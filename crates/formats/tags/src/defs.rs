@@ -1308,6 +1308,13 @@ impl StructDef {
                     Kind::StringId => Field::StringId,
                     Kind::Raw => Field::Raw,
                     Kind::RawSize { of } => Field::RawSize(*of),
+                    // A packed quaternion stays four editable i16s.
+                    // Both halves are plain words for relocation, even
+                    // when the bits resemble an aligned cache pointer.
+                    Kind::Int { bytes: 2, signed: true, count: 4 } if f.name == "rotation" => {
+                        out.insert(at + 4, Field::Word);
+                        Field::Word
+                    }
                     Kind::Word => Field::Word,
                     Kind::Bsp => Field::Bsp,
                     _ => continue,
