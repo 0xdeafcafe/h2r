@@ -102,6 +102,7 @@ pub const STANDARD: &[(&str, &[&str])] = &[
             "two_detail_overlay",
             "two_detail_black_point",
             "three_detail_blend",
+            "waterfall",
         ],
     ),
     ("bump_mapping", &["standard", "off", "detail"]),
@@ -113,7 +114,7 @@ pub const STANDARD: &[(&str, &[&str])] = &[
 
 /// The `albedo` options whose third map takes the slot a plasma's
 /// `alpha_mask_map` uses: the two do not draw together.
-pub const THIRD_MAP_ALBEDOS: &[&str] = &["two_detail_overlay", "three_detail_blend"];
+pub const THIRD_MAP_ALBEDOS: &[&str] = &["two_detail_overlay", "three_detail_blend", "waterfall"];
 
 /// The picks the [`Family::Halogram`] family draws (docs/games/h3/materials.md,
 /// "The halogram family").
@@ -128,7 +129,11 @@ pub const HALOGRAM: &[(&str, &[&str])] = &[
 
 /// The covered options [`Family::Standard`] draws as a simpler one:
 /// category, option, and what is lost.
-pub const APPROXIMATED: &[(&str, &str, &str)] = &[];
+pub const APPROXIMATED: &[(&str, &str, &str)] = &[(
+    "albedo",
+    "waterfall",
+    "albedo=waterfall's normal: its bump_map and bump_detail_map blend as bump_mapping=detail's do, not by the waterfall's own partial-derivative sum",
+)];
 
 /// What a material's animated colours lose: a colour function of an object
 /// function the renderer has no value for (a glow's random_glow; the weapon
@@ -432,7 +437,7 @@ pub fn ramp_of(function: &[u8]) -> Option<(f32, f32)> {
 }
 
 impl Params {
-    fn float(&self, name: &str) -> Option<[f32; 4]> {
+    pub fn float(&self, name: &str) -> Option<[f32; 4]> {
         self.floats.iter().find(|(n, _)| n == name).map(|(_, v)| *v)
     }
 }
@@ -505,7 +510,11 @@ pub fn stored(family: Family, picks: &[(String, String)], params: &Params, chart
             if let Some(c) = params.float("albedo_color") {
                 shader.albedo_color = c;
             }
-            let l = layer(["base_map", "detail_map", "bump_map"], bump, params.float("diffuse_coefficient"), &mut bitmaps);
+            // albedo=waterfall (a custom shader's): its mask, first layer
+            // and bump map are the base, detail and bump maps.
+            let waterfall = picks.iter().any(|(c, o)| c == "albedo" && o == "waterfall");
+            let names = if waterfall { ["waterfall_base_mask", "waterfall_layer0", "bump_map"] } else { ["base_map", "detail_map", "bump_map"] };
+            let l = layer(names, bump, params.float("diffuse_coefficient"), &mut bitmaps);
             shader.layers.push(l);
             // static_per_pixel: self_illum_map (times self_illum_detail_map
             // times 4.59479 for illum_detail) times self_illum_color times
@@ -557,6 +566,29 @@ pub fn stored(family: Family, picks: &[(String, String)], params: &Params, chart
                 "four_change_color" => {
                     shader.albedo = h3_tags::shader::Albedo::FourChangeColor;
                     Some("change_color_map")
+                }
+                // The waterfall's second and third layers take the second
+                // and third map slots; its transparency weights ride in the
+                // first mask colour; its layers' translations scroll.
+                "waterfall" => {
+                    shader.albedo = h3_tags::shader::Albedo::Waterfall;
+                    let weight = |name: &str| params.float(name).map_or(0.0, |v| v[0]);
+                    shader.mask_colors[0] = [
+                        weight("transparency_frothy_weight"),
+                        weight("transparency_base_weight"),
+                        weight("transparency_bias"),
+                        0.0,
+                    ];
+                    let mut ramps = [[0.0f32; 3]; 6];
+                    for (parameter, kind, ramp) in &params.animated {
+                        let at = ["waterfall_layer0", "waterfall_layer1", "waterfall_layer2"].iter().position(|n| *n == parameter.as_str());
+                        if let (Some(k), 5 | 6) = (at, kind) {
+                            ramps[2 * k + (*kind as usize - 5)] = *ramp;
+                        }
+                    }
+                    shader.scroll = ramps.iter().any(|r| r[2] > 0.0).then_some(ramps);
+                    third = Some("waterfall_layer2");
+                    Some("waterfall_layer1")
                 }
                 _ => None,
             };
@@ -892,6 +924,32 @@ pub fn stored(family: Family, picks: &[(String, String)], params: &Params, chart
             let bump = picks.iter().any(|(c, o)| c == "bump_mapping" && o != "leave");
             let l = layer(["base_map", "", "bump_map"], bump, None, &mut bitmaps);
             shader.layers.push(l);
+            let pick_of = |category: &str| picks.iter().find(|(c, _)| c == category).map_or("", |(_, o)| o.as_str());
+            // albedo=change_color (`mp_personal_decals`): the change colour
+            // map in the second slot, its channels the object's primary,
+            // secondary and tertiary colours' blends.
+            if pick_of("albedo") == "change_color" {
+                shader.albedo = h3_tags::shader::Albedo::DecalChangeColor;
+                if let Some((path, t)) = texture("change_color_map") {
+                    if let Some(p) = &path {
+                        bitmaps.push(p.clone());
+                    }
+                    shader.second = path.as_deref().map(h3_tags::shader::map_key);
+                    if let Some(t) = t {
+                        shader.second_transform = t;
+                    }
+                }
+            }
+            // tinting=fully_modulated (`elite_inscriptions`, the Scorpion's
+            // `no_step`): `tint_color` is the albedo colour, `intensity`
+            // rides in the first mask colour.
+            if pick_of("tinting") == "fully_modulated" {
+                shader.albedo = h3_tags::shader::Albedo::DecalFullyModulated;
+                if let Some(c) = params.float("tint_color") {
+                    shader.albedo_color = c;
+                }
+                shader.mask_colors[0] = [params.float("intensity").map_or(1.0, |v| v[0]); 4];
+            }
         }
     }
     Stored { shader, bitmaps, framed, cubes }
@@ -1067,6 +1125,19 @@ pub fn native_of<R: Read + Seek>(m: &mut H3Map<R>, id: TagId) -> std::result::Re
     };
     let rm = read(m, id).map_err(|e| e.to_string())?;
     Ok((family_for(name, &rm.picks)?, rm.params.blend_mode))
+}
+
+/// What an option no family draws is waiting on, to follow its refusal in
+/// the import report ("" for one with no named reason): a decal's
+/// `emblem_change_color` takes the player's emblem (the sheet's foreground
+/// and background frames and three colours), which an object's draw does
+/// not carry (it has the four change colours only).
+pub fn refusal_note(why: &str) -> &'static str {
+    if why.contains("albedo=emblem_change_color") {
+        "; waits on the player's emblem (frames and colours), which an object's draw does not carry"
+    } else {
+        ""
+    }
 }
 
 /// The tag of render method `path` in `m`: an `rmsh`, `rmtr`, `rmhg` or

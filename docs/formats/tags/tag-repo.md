@@ -127,7 +127,9 @@ included) is an extent naming its file in `raw/`; every range left
 stored in `raw/` by hash as an extent of its own, in pieces of at most
 16 MiB. `skeleton::StoreFile` reads the map back from them (`Read`,
 `Seek`, `read_at`); a raw file that is missing is
-`Error::MissingRaw`, naming the hash and the range.
+`Error::MissingRaw`, naming the hash and the range. `StoreFile::check_raws`
+stats every extent's raw file (present, at the extent's length) without
+reading, so a caller can refuse the file where it opens.
 
 **Variants (Design).** A key's main file is the content of the first map
 that holds it, in extraction order (`store::extraction_order`): the shared

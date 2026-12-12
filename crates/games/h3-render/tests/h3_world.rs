@@ -602,10 +602,10 @@ fn h3_world_the_uniform_block_carries_the_material() {
     assert_eq!((t[70], t[71]), (2.0, 0.25));
     // The change colours: white, alpha 1, past the block's other fields.
     use h3_render::world::{ANIM, ATMOSPHERE, BATCH_FLOATS, CHANGE_COLOURS, DECAL, ENV, EXT, EXT_XFORMS, GLOW};
-    assert_eq!((BATCH_FLOATS, ANIM), (260, GLOW + 16), "the animated parameters follow the glow");
+    assert_eq!((BATCH_FLOATS, ANIM), (284, GLOW + 16), "the animated parameters follow the glow");
     assert_eq!((EXT, EXT_XFORMS), (ANIM + 20, ANIM + 24), "detail bump and parallax follow the animated parameters");
     assert_eq!((ATMOSPHERE + 28, GLOW), (160, 160), "the glow's vectors follow the atmosphere");
-    assert_eq!(&u[GLOW..BATCH_FLOATS], &[0.0; 100][..], "no glow, nothing animated, no detail bump or parallax");
+    assert_eq!(&u[GLOW..BATCH_FLOATS], &[0.0; 124][..], "no glow, nothing animated, no detail bump or parallax, no scrolling layers");
     // A foliage material's sway: the amplitude, drawn.
     let leaf = Halo3Shader { sway: Some(0.04), ..s.clone() };
     let l = batch_uniform(&leaf, true, curves, [false; 4]);

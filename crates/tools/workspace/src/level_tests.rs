@@ -136,6 +136,27 @@ fn an_image_reads_back_as_build_maps_map() {
 }
 
 #[test]
+fn an_image_whose_raw_file_is_gone_or_short_is_not_a_hit() {
+    let s = store("raws");
+    let level = assemble(&s.tags, &s.images, &[adds_c("c")], "tiny").unwrap();
+    let raw_root = s.tags.join("raw");
+    assert!(open_image(&s.images, &raw_root, &level.id).is_some());
+    let file = raw_root.join(&s.raw_hash[..2]).join(&s.raw_hash);
+    let whole = std::fs::read(&file).unwrap();
+    // A short raw file: the image is refused where it opens, not at the
+    // extent mid-copy.
+    std::fs::write(&file, &whole[..whole.len() - 1]).unwrap();
+    assert!(open_image(&s.images, &raw_root, &level.id).is_none());
+    std::fs::remove_file(&file).unwrap();
+    assert!(open_image(&s.images, &raw_root, &level.id).is_none());
+    // `put_raw` writes a file of another length again, and keeps a whole one.
+    std::fs::write(&file, b"short").unwrap();
+    assert_eq!(put_raw(&raw_root, &whole).unwrap(), s.raw_hash);
+    assert_eq!(std::fs::read(&file).unwrap(), whole);
+    assert!(open_image(&s.images, &raw_root, &level.id).is_some());
+}
+
+#[test]
 fn a_level_with_nothing_over_it_is_the_disc_bytes() {
     let s = store("retail");
     let base = Sha256::of(&s.bytes);

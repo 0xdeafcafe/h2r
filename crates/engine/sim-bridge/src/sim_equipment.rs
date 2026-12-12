@@ -402,7 +402,7 @@ pub async fn tick(cx: &Cx, object: u32, kind: u8, held: u32) {
     let Some((definition, position, up)) = found else {
         // The update deleted it: the step's state goes with it.
         if let Some(step) = steps.for_model(model) {
-            step.forget(object, &mut host);
+            end_item(cx, step, &mut host, object).await;
         }
         return;
     };
@@ -481,13 +481,28 @@ async fn apply(cx: &Cx, held: u32, step: &dyn EquipmentStep, host: &mut World, i
                     m.set_u16(body + ITEM_TIMER, 1);
                 }
             }
-            Action::SpawnCover { object, velocity, .. } => spawn_cover(cx, held, host, item, object, velocity).await,
+            Action::SpawnCover { object, velocity, .. } => {
+                if object == NONE || object == 0 {
+                    note_host_gap("SpawnCover", "the tag names no cover object (the spawner's object did not convert)");
+                } else if let Some(made) = spawn_cover(cx, held, host, item, object, velocity).await {
+                    keep_child(step, host, item, made);
+                }
+            }
+            Action::Attach { object } => {
+                if object == NONE || object == 0 {
+                    continue;
+                }
+                match spawn_cover(cx, held, host, item, object, 0.0).await {
+                    Some(made) => keep_child(step, host, item, made),
+                    None => note_host_gap("Attach", "the item's spawned object was not made"),
+                }
+            }
             Action::Expire => {
                 if !deleted.contains(&item) {
                     deleted.push(item);
                     host.release();
+                    end_item(cx, step, host, item).await;
                     call(cx, "unit equipment expire b8540", GuestCall::new(points::OBJECT_DELETE.base).args([item])).await;
-                    step.forget(item, host);
                     host.release();
                 }
             }
@@ -495,20 +510,38 @@ async fn apply(cx: &Cx, held: u32, step: &dyn EquipmentStep, host: &mut World, i
     }
 }
 
-/// The cover an instant cover item makes: an object of the definition `object`
-/// (the spawner's converted crate) where the item stands, facing as it does,
-/// moving at `velocity` along its up. A tag that names none is a gap, logged
-/// once. The placement has no unit and no owner (a cover is nobody's).
-async fn spawn_cover(cx: &Cx, held: u32, host: &mut World, item: u32, object: u32, velocity: f32) {
-    if object == NONE || object == 0 {
-        note_host_gap("SpawnCover", "the tag names no cover object (the spawner's object did not convert)");
-        return;
+/// The step keeps the handle of an object the item spawned, to delete it with the item.
+fn keep_child(step: &dyn EquipmentStep, host: &mut World, item: u32, made: u32) {
+    step.attached(item, made, host);
+    host.release();
+}
+
+/// The item ends: the objects it spawned are deleted (one already gone is
+/// skipped), then the step drops its state.
+async fn end_item(cx: &Cx, step: &dyn EquipmentStep, host: &mut World, item: u32) {
+    let children = step.children(item, host);
+    host.release();
+    for child in children {
+        host.table = None;
+        let alive = host.table().is_some_and(|t| t.by_raw(child).is_some());
+        if alive {
+            host.release();
+            call(cx, "unit equipment child delete b8540", GuestCall::new(points::OBJECT_DELETE.base).args([child])).await;
+        }
     }
-    let Some((position, forward, up)) =
-        host.table().and_then(|t| t.by_raw(item)).map(|r| (r.field(ObjectCore::POSITION), r.field(ObjectCore::FORWARD), r.field(ObjectCore::UP)))
-    else {
-        return;
-    };
+    host.table = None;
+    step.forget(item, host);
+    host.release();
+}
+
+/// An object of the definition `object` where the item stands, facing as it
+/// does, moving at `velocity` along its up (the instant cover's crate; the
+/// others' dome, mine body or lift stand still). The placement has no unit
+/// and no owner (a spawned object is nobody's). Its handle, or `None` when
+/// the guest made none.
+async fn spawn_cover(cx: &Cx, held: u32, host: &mut World, item: u32, object: u32, velocity: f32) -> Option<u32> {
+    let (position, forward, up) =
+        host.table().and_then(|t| t.by_raw(item)).map(|r| (r.field(ObjectCore::POSITION), r.field(ObjectCore::FORWARD), r.field(ObjectCore::UP)))?;
     host.release();
     let plan = Plan {
         unit: NONE,
@@ -520,14 +553,15 @@ async fn spawn_cover(cx: &Cx, held: u32, host: &mut World, item: u32, object: u3
     // The objects changed under the cached table.
     host.table = None;
     let Some(made) = made else {
-        note_host_gap("deploy", "the cover's object was not made");
-        return;
+        note_host_gap("deploy", "the spawned object was not made");
+        return None;
     };
     if velocity != 0.0 {
         if let Some(body) = body_of(host, made) {
             Mem(cx.clone()).set_vec(body + ObjectCore::VELOCITY.offset as u32, [up[0] * velocity, up[1] * velocity, up[2] * velocity]);
         }
     }
+    Some(made)
 }
 
 /// The body address of the object `handle` names.

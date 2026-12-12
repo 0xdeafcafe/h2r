@@ -410,11 +410,27 @@ pub fn advance(cx: &Cx, files: &dyn PayloadFiles, until: Option<Instant>) -> Res
     Ok(chunks)
 }
 
+/// Why the host's copy last stopped, as [`stopped`] worded it: the named
+/// error a copy that then fails in the game's own jobs (the map never
+/// loads, the game returns to its menu) is reported with.
+static LAST_STOP: Mutex<Option<String>> = Mutex::new(None);
+
+/// The last stop of the host's copy (`None` when it never stopped): the
+/// payload offset and the file's own error, `FileCorrupt` and the like, as
+/// the VFS gave it.
+pub fn last_stop() -> Option<String> {
+    LAST_STOP.lock().unwrap_or_else(|e| e.into_inner()).clone()
+}
+
 /// A chunk the host could not copy: the game copies it, and says how it
-/// fares.
+/// fares. The stop is kept for [`last_stop`] and logged as a warning, since
+/// the game meets the same failure at that chunk and its copy fails with no
+/// word of why.
 fn stopped(key: (u32, u32, u32), at: u64, why: &str) {
     *gave_up() = Some(key);
-    logging::info!(target: "map_copy", "the host copy stopped at payload offset {at:#x} ({why}); the game copies the rest");
+    let what = format!("the host copy of {:#x} bytes stopped at payload offset {at:#x} ({why})", key.2);
+    logging::warn!(target: "map_copy", "{what}; the game copies the rest, and fails at the same chunk if the source's read does (the source's own line names the file)");
+    *LAST_STOP.lock().unwrap_or_else(|e| e.into_inner()) = Some(what);
 }
 
 #[cfg(test)]
@@ -737,6 +753,9 @@ mod tests {
         // host read tried and refused.
         assert_eq!(direct.trace.len(), 14);
         assert_eq!(direct.disk.0.lock().unwrap().host_reads, 5);
+        // The stop is named for whoever reports the load.
+        let stop = last_stop().expect("the host stopped");
+        assert!(stop.contains("0x400800") && stop.contains("bytes moved"), "{stop}");
     }
 
     /// Every priority the machine's tables hold (0 to 6) gets the host

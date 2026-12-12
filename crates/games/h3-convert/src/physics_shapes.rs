@@ -59,8 +59,8 @@ pub mod shape_type {
 }
 
 /// Rings between a sphere's poles, and points round each ring.
-pub const SPHERE_RINGS: usize = 3;
-pub const SPHERE_SEGMENTS: usize = 8;
+pub const SPHERE_RINGS: usize = 5;
+pub const SPHERE_SEGMENTS: usize = 12;
 /// The points of one sphere's polyhedron: the poles and the rings.
 pub const SPHERE_POINTS: usize = 2 + SPHERE_RINGS * SPHERE_SEGMENTS;
 
@@ -73,7 +73,7 @@ pub const MAX_DEPTH: usize = 8;
 
 /// The loss every model whose collision is built here carries, on its
 /// `phmo`.
-pub const FROM_PHYSICS: &str = "its collision is built from its Halo 3 physics model's solid shapes (one convex BSP per shape); the physics model itself is not converted";
+pub const FROM_PHYSICS: &str = "its collision is built from its Halo 3 physics model's solid shapes (one convex BSP per shape), and a crate's Halo 2 physics model is built from that collision (by design: the same solid shapes collide and carry the body; Halo 2 has no separate shape list to convert)";
 
 /// One solid shape in its rigid body's node space.
 #[derive(Debug, Clone, PartialEq)]
@@ -158,7 +158,7 @@ impl Notes {
         let mut out = Vec::new();
         if self.rounded > 0 {
             out.push(format!(
-                "{} sphere ends (spheres, pills, multi-spheres) are cut to {SPHERE_POINTS}-point polyhedra inside the sphere",
+                "{} sphere ends (spheres, pills, multi-spheres) are cut to {SPHERE_POINTS}-point polyhedra inside the sphere (by design: Halo 2's collision holds planes, not spheres; the polyhedron's faces lie within 7% of the radius)",
                 self.rounded
             ));
         }

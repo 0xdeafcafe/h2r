@@ -604,6 +604,8 @@ fn multiplayer_and_the_menu_have_the_native_limits() {
     assert_eq!(cache_size_limit(CacheType::Shared).unwrap(), 0x0b40_0000);
     // Under the validator's absolute bound (0x12289b).
     assert!(NATIVE_MULTIPLAYER_FILE_LIMIT < NATIVE_CAMPAIGN_FILE_LIMIT);
+    // A store multiplayer level's slot reaches the bound, no further.
+    assert_eq!(crate::writer::NATIVE_STORE_MULTIPLAYER_FILE_LIMIT, NATIVE_CAMPAIGN_FILE_LIMIT);
 }
 
 #[test]

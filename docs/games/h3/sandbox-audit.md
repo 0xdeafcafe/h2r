@@ -37,9 +37,9 @@ Vehicle guns convert as unit weapons with their vehicle ([vehicles.md](vehicles.
 
 | Item | Halo 3 tag | Decision |
 |---|---|---|
-| Frag, plasma grenade | `frag_grenade`, `plasma_grenade` | converts as a grenade pickup; the globals sheet names the thrown grenades (slots 0 and 1, also in Halo 2's block) |
+| Frag, plasma grenade | `frag_grenade`, `plasma_grenade` | converts as a grenade pickup with Halo 2's own pickup sound and detonation effect; the globals sheet names the thrown grenades (slots 0 and 1, also in Halo 2's block) |
 | Spike, firebomb grenade | `claymore_grenade`, `firebomb_grenade` | converted through the globals sheet's four-slot table (slots 2 and 3: pickup as grenade type 2 and 3, projectile with its brute-grenade or fire-bomb block, throwing effect); not placed by a sandbox row, whose role Halo 2 has no kind for |
-| Overshield, camouflage | `powerup_red`, `powerup_blue` | converts as Halo 2's powerup |
+| Overshield, camouflage | `powerup_red`, `powerup_blue` | converts as Halo 2's powerup and draws Halo 2's own over shield and active camouflage models, with Halo 2's camouflage pickup sound; a unit shows Halo 2's camouflage and overshield looks ([equipment.md](equipment.md#halo-2s-own-tags)) |
 | Custom powerup | `powerup_yellow` | converts as Halo 2's over shield with kind 9; the variant's traits are not read ([equipment.md](equipment.md)) |
 | Bubble shield, trip mine, power drain, regenerator, radar jammer, flare, grav lift, deployable cover | `*_equipment` | converts as Halo 3's own kind and places under `halo3` through its own collection; rules in `h3_sim::equipment`, host wiring pending ([equipment.md](equipment.md)). Each has a role (`equipment.regenerator`, `.jammer`, ...); halo2 and halo1 rows are `none` |
 | Invincibility, ammunition | `invincibility_equipment`, `*_ammo` | never placed on a multiplayer map: no row |

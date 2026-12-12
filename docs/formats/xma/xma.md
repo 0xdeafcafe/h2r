@@ -57,6 +57,7 @@ A permutation's chunks joined are one XMA2 stream.
 
 - Input is whole 2048-byte packets, else `Error::Length` or `Error::PacketSize`.
 - A frame whose bits do not add up is an error, not skipped.
+- A stream's first packet may start with the tail of a frame whose start is not in the buffer (Halo 3 cuts some footstep and crash permutations out of a longer stream): the bits before its first frame offset are skipped (`FrameSplitter::push`). Once a frame is carried over, the next packet's offset must match it, else `Error::PacketSync`.
 - The channel-transform bit, the "reserved" subframe bit and the unknown stereo transform type are `Error::Unsupported` (not seen set).
 - No seeking: a stream decodes from its first packet.
 

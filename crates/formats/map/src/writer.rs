@@ -820,6 +820,15 @@ pub const RETAIL_MULTIPLAYER_FILE_LIMIT: u32 = 0x0500_0000;
 /// multiplayer slot"). Under the validator's absolute `0x2080_0000`.
 pub const NATIVE_MULTIPLAYER_FILE_LIMIT: u32 = 0x0c80_0000;
 
+/// Slot 3's capacity when the store holds a multiplayer level: such a level
+/// is built on open, so its size is not known at boot, and its imported
+/// content (sounds, effects) can pass [`NATIVE_MULTIPLAYER_FILE_LIMIT`].
+/// The validator's absolute bound, as for the campaign slots. Only a boot
+/// with a store multiplayer level gives slot 3 this
+/// (`game_core::campaign_cache`); every other boot keeps
+/// [`NATIVE_MULTIPLAYER_FILE_LIMIT`].
+pub const NATIVE_STORE_MULTIPLAYER_FILE_LIMIT: u32 = 0x2080_0000;
+
 /// The main menu's file limit of our engine: slot 2's capacity and the
 /// validator's type 2 answer, as for multiplayer. The main menu grows with
 /// the multiplayer map list (one picture per slot,

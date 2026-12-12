@@ -225,6 +225,57 @@ pub fn powerup(flavor: i64) -> Option<(i16, f32)> {
     }
 }
 
+/// The retail Halo 2 tags an equipment pickup takes where Halo 2 has the
+/// same thing: its pickup sound (`eqip +0x134`) and its detonation effect
+/// (`item +0x11c`), as store keys of Halo 2's own (no import prefix).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct Halo2Stand {
+    pub pickup_sound: Option<&'static str>,
+    pub detonation_effect: Option<&'static str>,
+}
+
+/// Halo 2's own pickup sound and detonation effect for the pickup `kind`
+/// (the powerup's `flavor`: 0 red, 1 blue), by what Halo 2's own `eqip` of
+/// the same thing holds (V: retail `frag_grenade`, `plasma_grenade` and
+/// `active_camouflage` read from the extracted store). Halo 2's
+/// `over_shield` has no pickup sound, and the spike, firebomb and
+/// custom-powerup pickups have no Halo 2 counterpart: those, and a slot a
+/// Halo 2 tag leaves empty, keep Halo 3's own (converted when it converts).
+pub fn halo2_stand(kind: EquipmentKind, flavor: Option<i64>) -> Halo2Stand {
+    match (kind, flavor) {
+        (EquipmentKind::Grenade(0), _) => Halo2Stand {
+            pickup_sound: Some("sound\\weapons\\frag_grenade\\frag_ammo"),
+            detonation_effect: Some("effects\\impact\\explosion_small\\frag_grenade\\airborne_detonation"),
+        },
+        (EquipmentKind::Grenade(1), _) => Halo2Stand {
+            pickup_sound: Some("sound\\weapons\\plasma_grenade\\grenade_plas_ammo"),
+            detonation_effect: Some("effects\\impact\\explosion_small\\plasma_grenade\\equipment_detonation"),
+        },
+        (EquipmentKind::Powerup, Some(1)) => {
+            Halo2Stand { pickup_sound: Some("sound\\game_sfx\\multiplayer\\pickup_invis"), detonation_effect: None }
+        }
+        _ => Halo2Stand::default(),
+    }
+}
+
+/// The store path of Halo 2's own model (its `hlmt` and `mode` share it)
+/// for a powerup of `flavor` (0 red: the over shield, 1 blue: the active
+/// camouflage); `None` for any other pickup, which draws its Halo 3 model.
+pub fn halo2_model(flavor: Option<i64>) -> Option<&'static str> {
+    match flavor {
+        Some(0) => Some("objects\\powerups\\over_shield\\over_shield"),
+        Some(1) => Some("objects\\powerups\\active_camouflage\\active_camouflage"),
+        _ => None,
+    }
+}
+
+/// An equipment's item-layer effect and sound slots Halo 2's `eqip` plays
+/// and Halo 3's names: (Halo 2 path, Halo 3 name).
+pub const EQUIPMENT_EFFECTS: &[(&str, &str)] = &[
+    ("item.collision_sound", "collision_sound"),
+    ("item.detonating_effect", "detonating_effect"),
+];
+
 /// `weap` root fields copied value for value: (Halo 2 path, Halo 3 name).
 /// Same meaning and unit in both games by the retail plugin names; the
 /// angles are radians in both tags.
@@ -1036,7 +1087,7 @@ struct Cx<'a, 's, R> {
     particles: Option<&'a [ParticleShader]>,
     /// Each `prt3` tried: its blend code and palette tint, or why it did
     /// not convert.
-    particle_keys: BTreeMap<TagKey, std::result::Result<(u16, [f32; 3]), String>>,
+    particle_keys: BTreeMap<TagKey, std::result::Result<(u16, [f32; 3], bool), String>>,
     materials: BTreeSet<TagKey>,
     losses: Losses,
 }
@@ -1102,14 +1153,18 @@ impl<R: Read + Seek> Cx<'_, '_, R> {
     /// once, its first emitter read ([`particles::read_emitter`]).
     fn particle_system(&mut self, sys: &Struct, duration: f32) -> std::result::Result<particles::SystemSpec, String> {
         let r = sys.tag_ref("particle").filter(|r| !r.datum.is_none()).copied().ok_or("it names no prt3")?;
-        let (key, blend, tint) = self.particle(r.datum)?;
+        let (key, blend, tint, palette) = self.particle(r.datum)?;
         let emitter = sys.block("emitters").and_then(<[Struct]>::first).ok_or("it has no emitter")?;
         let location = sys.int("location_index").unwrap_or(0);
         let read = particles::read_emitter(emitter);
         let key = self.particle_curves(&key, &read);
         let mut spec = particles::spec(&read, &key, blend, duration, location)?.tinted(tint);
-        if let Some(p) = read.physics {
-            let (mk, root) = particles::movement_tag(self.prefix, p)?;
+        spec.lost = particles::not_carried(emitter);
+        if palette {
+            spec.lost.insert(0, particles::PALETTE_LOSS.into());
+        }
+        if let Some(m) = read.movement {
+            let (mk, root) = particles::movement_tag_of(self.prefix, &m)?;
             self.push(Out { key: mk.clone(), root, raw: Vec::new(), refs: Refs::new() });
             spec.movement = Some(mk);
         }
@@ -1117,27 +1172,28 @@ impl<R: Read + Seek> Cx<'_, '_, R> {
     }
 
     /// The `prt3` `base` as the system `read` plays it: `base`, or when the
-    /// emitter's size or alpha is a curve of the particle's age, a copy of
-    /// it carrying the curves ([`particles::with_curves`]), written once
-    /// under its own key ([`particles::curve_key`]).
+    /// emitter's size or alpha is a curve, or its particle rotates, a copy of
+    /// it carrying them ([`particles::with_look`]), written once under its
+    /// own key ([`particles::look_key`]).
     fn particle_curves(&mut self, base: &TagKey, read: &particles::Emitter) -> TagKey {
-        if read.size_curve.is_none() && read.alpha_curve.is_none() {
+        let look = particles::Look::of(read);
+        if look.is_plain() {
             return base.clone();
         }
-        let key = particles::curve_key(base, read.size_curve, read.alpha_curve);
+        let key = particles::look_key(base, &look);
         if self.tags.iter().any(|o| o.key == key) {
             return key;
         }
         let Some(from) = self.tags.iter().find(|o| o.key == *base).map(|o| (o.root.clone(), o.refs.clone())) else {
             return base.clone();
         };
-        match particles::with_curves(&from.0, read.size_curve, read.alpha_curve) {
+        match particles::with_look(&from.0, &look) {
             Ok(root) => {
                 self.push(Out { key: key.clone(), root, raw: Vec::new(), refs: from.1 });
                 key
             }
             Err(why) => {
-                self.loss(base, format!("its size and alpha curves did not carry: {why}"));
+                self.loss(base, format!("its size, alpha and rotation did not carry: {why}"));
                 base.clone()
             }
         }
@@ -1146,24 +1202,35 @@ impl<R: Read + Seek> Cx<'_, '_, R> {
     /// The `prt3` `id` as a Halo 2 `prt3`, written once: its key, blend
     /// code and palette tint (white without a palette), or why it did not
     /// convert.
-    fn particle(&mut self, id: H3Id) -> std::result::Result<(TagKey, u16, [f32; 3]), String> {
+    fn particle(&mut self, id: H3Id) -> std::result::Result<(TagKey, u16, [f32; 3], bool), String> {
         let key = self.key(id).map_err(|e| e.to_string())?;
         if let Some(r) = self.particle_keys.get(&key) {
-            return r.clone().map(|(b, t)| (key, b, t));
+            return r.clone().map(|(b, t, p)| (key, b, t, p));
         }
         let shaders = self.particles.ok_or_else(|| "no Halo 2 particle stems were given".to_owned())?;
         let made = particles::convert_prt3(&mut self.set.main, id, key.clone(), self.prefix, shaders);
-        let r = made.map(|p| {
+        let r = made.map(|mut p| {
             let blend = p.blend;
-            let tint = p.palette.as_deref().and_then(|path| particles::palette_tint(&mut *self.set, path)).unwrap_or([1.0; 3]);
+            // The gradient's colour over the particle's age is the `prt3`'s
+            // colour (the emitter tint then stays white); a gradient that does
+            // not read stays a tint, and its colour over the age a loss.
+            let stops = p.palette.as_deref().and_then(|path| particles::palette_stops(&mut *self.set, path));
+            let carried = stops.and_then(|s| particles::with_colour(&p.root, s).ok());
+            let (tint, palette) = match carried {
+                Some(root) => {
+                    p.root = root;
+                    ([1.0; 3], false)
+                }
+                None => (p.palette.as_deref().and_then(|path| particles::palette_tint(&mut *self.set, path)).unwrap_or([1.0; 3]), p.palette.is_some()),
+            };
             self.push(Out { key: p.key, root: p.root, raw: Vec::new(), refs: p.refs });
-            (blend, tint)
+            (blend, tint, palette)
         });
         if let Err(why) = &r {
             self.loss(&key, format!("its particle did not convert: {why}"));
         }
         self.particle_keys.insert(key.clone(), r.clone());
-        r.map(|(b, t)| (key, b, t))
+        r.map(|(b, t, p)| (key, b, t, p))
     }
 
     /// The effect `id` as a Halo 2 `effe` ([`effects::convert`]), written
@@ -1208,6 +1275,7 @@ impl<R: Read + Seek> Cx<'_, '_, R> {
                 Err(e) => effects::Part::Lost(format!("its projectile did not convert: {e}")),
             },
             "beam" => self.beam(datum, cx.lifetime),
+            "rwrd" => effects::Part::Kept(FourCC(*b"deca"), TagKey::new(FourCC(*b"deca"), effects::RIPPLE_DECAL)),
             other => effects::Part::Lost(effects::lost_kind(other)),
         }, planned.as_ref(), true)?;
         for l in e.losses {
@@ -1251,26 +1319,51 @@ impl<R: Read + Seek> Cx<'_, '_, R> {
         Ok(key)
     }
 
-    /// The decal system `id` as a Halo 2 `deca` ([`effects::decal`]), written
-    /// once at its Halo 3 path: its key, or why not. The bitmap is the render
-    /// method's `base_map` (else `alpha_map`), the one the bitmap step stored.
+    /// The decal system `id` as a chain of Halo 2 `deca`s ([`effects::decal`]),
+    /// one per element, the first written at its Halo 3 path and the rest at
+    /// `<path>_<n>`: the first's key, or why not. Each element's bitmap is its
+    /// render method's `base_map` (else `alpha_map`), the one the bitmap step
+    /// stored.
     fn decal(&mut self, id: H3Id) -> std::result::Result<TagKey, String> {
         let h3 = self.key(id).map_err(|e| e.to_string())?;
         let key = TagKey::new(FourCC(*b"deca"), h3.path.clone());
         if self.done.contains(&key) {
             return Ok(key);
         }
-        let sys = decals::system(&mut self.set.main, id).map_err(|e| e.to_string())?;
-        let path = ["base_map", "alpha_map"]
+        let systems = decals::elements(&mut self.set.main, id).map_err(|e| e.to_string())?;
+        let prefix = self.prefix;
+        let looks: Vec<Option<effects::DecalLook>> = systems
             .iter()
-            .find_map(|n| sys.method.params.textures.iter().find(|t| t.0 == *n).and_then(|t| t.1.clone()))
-            .ok_or("its render method names no base_map or alpha_map bitmap")?;
+            .map(|sys| {
+                let path = ["base_map", "alpha_map"]
+                    .iter()
+                    .find_map(|n| sys.method.params.textures.iter().find(|t| t.0 == *n).and_then(|t| t.1.clone()))?;
+                let pick = |c: &str| sys.method.picks.iter().find(|(pc, _)| pc == c).map(|(_, o)| o.as_str());
+                let tint = if pick("tinting") == Some("fully_modulated") { "tint_color" } else { "albedo_color" };
+                Some(effects::DecalLook {
+                    bitmap: shader::bitmap_key(prefix, &path),
+                    picks: sys.method.picks.clone(),
+                    tint: sys.method.params.float(tint).map(|c| [c[0], c[1], c[2]]),
+                    clamp: sys.shape.clamp,
+                    cull: sys.shape.cull,
+                    fade: sys.fade,
+                })
+            })
+            .collect();
         let tag = self.set.main.read_typed(id).map_err(|e| e.to_string())?;
-        let d = effects::decal(&tag.root, &shader::bitmap_key(self.prefix, &path)).map_err(|e| e.to_string())?;
-        for why in d.losses {
-            self.loss(&key, why);
+        let base = h3.path.clone();
+        let key_of = |n: usize| TagKey::new(FourCC(*b"deca"), if n == 0 { base.clone() } else { format!("{base}_{n}") });
+        let chain = effects::decal(&tag.root, &looks, &key_of).map_err(|e| e.to_string())?;
+        if chain.is_empty() {
+            return Err("its render method names no base_map or alpha_map bitmap".into());
         }
-        self.push(Out { key: key.clone(), root: d.root, raw: Vec::new(), refs: d.refs });
+        for (n, d) in chain.into_iter().enumerate() {
+            let at = key_of(n);
+            for why in d.losses {
+                self.loss(&at, why);
+            }
+            self.push(Out { key: at, root: d.root, raw: Vec::new(), refs: d.refs });
+        }
         Ok(key)
     }
 
@@ -1661,7 +1754,7 @@ impl<R: Read + Seek> Cx<'_, '_, R> {
         // leaves the world model unanimated, named.
         let graph = match refs3.animation {
             Some(a) if self.done.contains(&self.key(a)?) => Some(self.key(a)?),
-            Some(a) => match crate::characters::graph_out(self.set, a, self.prefix) {
+            Some(a) => match crate::characters::graph_out(self.set, a, self.prefix, self.sounds.as_mut().map(|s| &mut **s)) {
                 Ok((out, lost)) => {
                     let k = out.key.clone();
                     for l in lost {
@@ -1985,7 +2078,7 @@ impl<R: Read + Seek> Cx<'_, '_, R> {
         for (i, e) in elements(s, "first_person")?.iter().enumerate() {
             out.push(None);
             let Some(graph) = reference(e, "first_person_animations", "jmad")? else {
-                self.loss(key, format!("first person {i}: no graph, left out"));
+                self.loss(key, format!("first person {i}: no graph, left out (by design: Halo 3's own element names no first-person animation graph either, so it has no first-person arms to carry)"));
                 continue;
             };
             let gkey = self.key(graph)?;
@@ -2115,7 +2208,18 @@ impl<R: Read + Seek> Cx<'_, '_, R> {
             let v = self.damage_slot(&mut refs, &key, s, h3)?;
             set(&mut r, h2, v)?;
         }
-        self.left_out(&key, s, &["deployed_vehicle", "tossed_weapon", "aged_weapon", "aged_material_effects", "material_effects"], "not converted");
+        self.left_out(&key, s, &["deployed_vehicle", "tossed_weapon", "aged_weapon", "aged_material_effects"], "not converted");
+        // The weapon's own material effects (`foot`): the impacts it makes as an object (dropped,
+        // thrown, struck), Halo 3's in place of Halo 2's default.
+        match reference(s, "material_effects", "foot") {
+            Ok(Some(f)) => {
+                if let Some(foot) = self.foot(&key, f)? {
+                    set(&mut r, "item.obje.material_effects", Val::tag(FourCC(*b"foot"), refs.id(&foot)))?;
+                }
+            }
+            Ok(None) => {}
+            Err(e) => self.loss(&key, format!("material_effects: not a foot tag, left out: {e}")),
+        }
         let fp = self.first_person(&mut refs, &key, s)?;
         set(&mut r, "first_person", Val::Block(fp))?;
         let hud = match reference(s, "hud_interface", "chdt") {
@@ -2278,6 +2382,7 @@ impl<R: Read + Seek> Cx<'_, '_, R> {
         let tag = self.set.main.read_typed(id)?;
         let s = &tag.root;
         let what = key.to_string();
+        let mut flavor_of = None;
         let (powerup_type, grenade_type, time) = match kind {
             // The globals' four slots: fragmentation, plasma, spike (2) and firebomb (3); Halo 2's
             // retail values are 0 and 1, the Halo 3 grenade sim reads the other two.
@@ -2293,6 +2398,7 @@ impl<R: Read + Seek> Cx<'_, '_, R> {
                     .ok_or_else(|| Error::Unsupported(format!("{what}: no multiplayer powerup block: not a powerup")))?;
                 let (t, secs) = powerup(flavor)
                     .ok_or_else(|| Error::Unsupported(format!("{what}: powerup flavour {flavor} has no Halo 2 powerup type")))?;
+                flavor_of = Some(flavor);
                 (t, 0, secs)
             }
             EquipmentKind::Deployable(Deployable::CustomPowerup) => (CUSTOM_POWERUP.0, 0, CUSTOM_POWERUP.1),
@@ -2304,7 +2410,15 @@ impl<R: Read + Seek> Cx<'_, '_, R> {
         let d = def(b"eqip");
         let mut r = defs::default_record(d);
         let mut refs = Refs::new();
-        let model = self.model_ids(&mut refs, s, &what, true)?;
+        // The red and blue powerups are Halo 2's over shield and active camouflage: they draw
+        // with Halo 2's own model (its plasma shaders have no Halo 3 counterpart to convert).
+        let model = match halo2_model(flavor_of) {
+            Some(path) => Some((
+                refs.id(&TagKey::new(FourCC(*b"hlmt"), path.to_owned())),
+                refs.id(&TagKey::new(FourCC(*b"mode"), path.to_owned())),
+            )),
+            None => self.model_ids(&mut refs, s, &what, true)?,
+        };
         if model.is_none() {
             return Err(invalid(format!("{what}: no model (hlmt): nothing to draw or pick up")));
         }
@@ -2313,8 +2427,28 @@ impl<R: Read + Seek> Cx<'_, '_, R> {
         put(&mut r, "powerup_type", Num::Int(i64::from(powerup_type)))?;
         put(&mut r, "grenade_type", Num::Int(i64::from(grenade_type)))?;
         put(&mut r, "powerup_time", Num::Float(time))?;
-        self.left_out(&key, s, &["pickup_sound", "collision_sound"], "sounds not converted (next step)");
-        self.left_out(&key, s, &["activation_effect", "active_effect", "deactivation_effect", "detonating_effect", "detonation_effect"], "effects not converted (next step)");
+        // The pickup sound and detonation effect are Halo 2's own where Halo 2 has the same
+        // pickup ([`halo2_stand`]), else Halo 3's, converted when it converts.
+        let stand = halo2_stand(kind, flavor_of);
+        for (path, group, own, h3_name) in [
+            ("pickup_sound", b"snd!", stand.pickup_sound, "pickup_sound"),
+            ("item.detonation_effect", b"effe", stand.detonation_effect, "detonation_effect"),
+        ] {
+            let v = match own {
+                Some(p) => Some(Val::tag(FourCC(*group), refs.id(&TagKey::new(FourCC(*group), p.to_owned())))),
+                None => self.effect_slot(&mut refs, &key, s, h3_name)?,
+            };
+            if let Some(v) = v {
+                set(&mut r, path, v)?;
+            }
+        }
+        self.effect_slots(&mut r, &mut refs, &key, s, EQUIPMENT_EFFECTS)?;
+        self.left_out(
+            &key,
+            s,
+            &["activation_effect", "active_effect", "deactivation_effect"],
+            "effects Halo 2's eqip has no slot for (a Halo 2 pickup is not activated; a deployable's are the equipment step's)",
+        );
         self.item_water(&mut r, &key, id, s, &what)?;
         let mut collection = None;
         // The spike and firebomb pickups have a Halo 2 stand-in (the plasma grenade) under a
@@ -2345,7 +2479,7 @@ impl<R: Read + Seek> Cx<'_, '_, R> {
                 self.loss(
                     &key,
                     format!(
-                        "{what}: the deployed item's phantom volumes and effects are not converted; the equipment step's reach and rates stand in ({})",
+                        "{what}: what the deployed item's volumes do is the equipment step's reach and rates (by design: Halo 2 has no volume that heals, drains or lifts; {})",
                         "docs/games/h3/equipment.md"
                     ),
                 );
@@ -2660,7 +2794,9 @@ pub fn convert_refs<R: Read + Seek>(
                     None
                 }
             },
-            "snd!" => match cx.sound(id) {
+            // A looping sound (a material's rolling or grinding sweetener) goes through the same
+            // sound store, which converts it as it does a vehicle's engine loop.
+            "snd!" | "lsnd" => match cx.sound(id) {
                 Ok(k) => Some(k),
                 Err(why) => {
                     cx.loss(owner, format!("{named}: the sound is not stored: {why}"));
