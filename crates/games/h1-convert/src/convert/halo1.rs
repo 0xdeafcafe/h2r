@@ -640,12 +640,20 @@ pub fn prepare_halo1<R: Read + Seek>(
     objects: &mut dyn Halo1Objects,
 ) -> Result<Prepared> {
     let plan = spawn_points_and_flags(&h1.multiplayer()?);
-    let mut p = prepare_plan(h1, source_sha256, base, plan)?;
+    let p = prepare_plan(h1, source_sha256, base, plan)?;
+    prepare_objects(h1, p, base.index_slots() as usize, objects)
+}
+
+pub(super) fn prepare_objects(
+    h1: &H1Map,
+    mut p: Prepared,
+    first: usize,
+    objects: &mut dyn Halo1Objects,
+) -> Result<Prepared> {
     let template = p
         .scenario
         .new_entry(BlockKind::NetgameEquipment, None, None)?;
     let mut applied = std::mem::take(&mut p.applied);
-    let first = base.index_slots() as usize;
     // A spawn in no game type Halo 2 has is not written: said, not placed.
     let (placed, unplaced): (Vec<_>, Vec<_>) =
         plan_objects(h1)?.into_iter().partition(|sp| sp.slots.is_some());

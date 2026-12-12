@@ -584,6 +584,98 @@ mod materials {
         assert_eq!(materials(&g).count, 2);
     }
 
+    fn map_pack() -> Tree {
+        let mut g = T::new(0x284);
+        let m = g.block(0, GLOBAL_MATERIALS, 3, SIZE, 0);
+        string(&mut g, m, 0, "default_material");
+        string(&mut g, m, SIZE, "hard_metal_thin");
+        string(&mut g, m, 2 * SIZE, "tough_inorganic_plastic_container");
+        g.0
+    }
+
+    #[test]
+    fn map_pack_keeps_native_materials_and_checks_the_export_indices() {
+        let mut level = map_pack();
+        let remap = MaterialRemap::between(&globals(), &level).unwrap();
+        assert!(remap.is_some());
+        assert!(MaterialRemap::between(&globals(), &globals()).unwrap().is_none());
+        let mut wrong = sheet(2, "hard_metal_thin");
+        let i = child(&wrong, 0, GLOBAL_MATERIALS as u32).unwrap();
+        wrong.nodes[i].bytes[x::HALO3_INDEX] = 1;
+        assert!(append_for_level(&mut level, &wrong, true, remap).is_err());
+        assert!(append_for_level(&mut level, &sheet(3, "hard_metal_thin"), true, remap).is_err());
+        let extra_alias = sheet(2, "tough_inorganic_plastic_container");
+        assert!(append_for_level(&mut level, &extra_alias, true, remap).is_err());
+        assert_eq!(append_for_level(&mut level, &sheet(2, "hard_metal_thin"), true, remap), Ok(1));
+        let m = materials(&level);
+        assert_eq!(m.count, 4);
+        assert_eq!(string_at(m, 2 * SIZE).as_deref(), Some("tough_inorganic_plastic_container"));
+        assert_eq!(string_at(m, 3 * SIZE).as_deref(), Some("hard_metal_thin_hum_fence"));
+        assert_eq!(f32_at(m, 3 * SIZE + x::FRICTION), 0.9);
+        assert!(MaterialRemap::between(&level, &globals()).is_err());
+        let i = child(&level, 0, GLOBAL_MATERIALS as u32).unwrap();
+        level.nodes[i].fields[0].1 = Value::String("wrong".into());
+        assert!(MaterialRemap::between(&globals(), &level).is_err());
+    }
+
+    #[test]
+    fn map_pack_moves_only_halo3_global_references() {
+        let remap = MaterialRemap::between(&globals(), &map_pack()).unwrap().unwrap();
+        for (path, expected) in [(r"halo3\object", 3i16), (r"halo1\object", 2), ("object", 2)] {
+            let mut t = T::new(0x108);
+            let m = t.block(0, 0x58, 2, 0x14, 0);
+            t.put(m, 0x10, &2i16.to_le_bytes());
+            t.put(m, 0x14 + 0x10, &1i16.to_le_bytes());
+            let damage = t.block(0, 0x60, 1, 0xf8, 0);
+            t.put(damage, 0xcc, &2i16.to_le_bytes());
+            t.put(damage, 0xce, &(-1i16).to_le_bytes());
+            let mut tag = t.loose(k(b"hlmt", path));
+            remap.apply(&mut tag, 1).unwrap();
+            let Body::Tree(t) = tag.body else { panic!() };
+            assert_eq!(&t.nodes[m].bytes[0x10..0x12], &expected.to_le_bytes());
+            assert_eq!(&t.nodes[m].bytes[0x24..0x26], &1i16.to_le_bytes());
+            assert_eq!(&t.nodes[damage].bytes[0xcc..0xce], &expected.to_le_bytes());
+            assert_eq!(&t.nodes[damage].bytes[0xce..0xd0], &(-1i16).to_le_bytes());
+        }
+
+        let mut t = T::new(8);
+        let effects = t.block(0, 0, 2, 0x18, 0);
+        let sound = t.block(effects, 0x18 + 8, 1, 0x18, 0);
+        let effect = t.block(effects, 0x10, 1, 0x18, 0);
+        t.put(sound, 0x14, &2i16.to_le_bytes());
+        t.put(effect, 0x14, &3i16.to_le_bytes());
+        let mut tag = t.loose(k(b"foot", r"halo3\effects"));
+        assert!(remap.apply(&mut tag.clone(), 1).is_err());
+        remap.apply(&mut tag, 2).unwrap();
+        let Body::Tree(t) = tag.body else { panic!() };
+        assert_eq!(&t.nodes[sound].bytes[0x14..0x16], &3i16.to_le_bytes());
+        assert_eq!(&t.nodes[effect].bytes[0x14..0x16], &4i16.to_le_bytes());
+    }
+
+    #[test]
+    fn map_pack_remaps_collision_and_unit_fields_at_their_own_stride() {
+        let remap = MaterialRemap::between(&globals(), &map_pack()).unwrap().unwrap();
+        for (group, root, block, offset) in [
+            (b"sbsp", 0x23c, Some((0xc, 0x14)), 0x8),
+            (b"vehi", 0x3d8, Some((0x2f0, 0x4c)), 0x40),
+            (b"proj", 0x1ec, Some((0x19c, 0x58)), 0x10),
+            (b"bipd", 0x39c, None, 0x280),
+            (b"crea", 0x180, None, 0xf0),
+        ] {
+            let mut t = T::new(root);
+            let (node, at) = match block {
+                Some((at, size)) => (t.block(0, at, 2, size, 0), size + offset),
+                None => (0, offset),
+            };
+            t.put(node, at, &3i16.to_le_bytes());
+            t.put(node, at - 2, &2i16.to_le_bytes());
+            let mut tag = t.loose(k(group, r"halo3\test"));
+            remap.apply(&mut tag, 2).unwrap();
+            let Body::Tree(t) = tag.body else { panic!() };
+            assert_eq!(&t.nodes[node].bytes[at - 2..at + 2], &[2, 0, 4, 0]);
+        }
+    }
+
     const NATIVE: &str = r"
 sandbox: aa
 name: A

@@ -2,12 +2,6 @@
 # import halo3` (docs/games/h3/scenario.md). Every value here is authored for
 # the level, not read from the Halo 3 map.
 
-# The retail Halo 2 multiplayer level whose first starting location, netgame
-# flag and netgame equipment entry each converted one is written on, as for
-# Guardian. A Forerunner ruin at dusk: Lockout. It must be extracted into the
-# store (`h2 tags extract`).
-base = "lockout"
-
 # Halo 2 fog, authored. Halo 3 draws Epitaph's surfaces and sky under its
 # atmosphere's first setting (`skya` levels\multi\salvation\sky\salvation,
 # `haze`: a dark brown colour (0.215, 0.2, 0.145), Rayleigh and Mie

@@ -4,7 +4,7 @@ Status: Built (slice 6 of [import.md](import.md)). `h2 import halo3` writes the 
 Code: `crates/games/h3-convert/src/scenario.rs` (`read`, `convert`), `crates/apps/cmd-h1/src/h3_store_level.rs` (`level`). Tests: `h3-convert/src/scenario_tests.rs`, `cmd-h1/src/{h3_store_level_tests,h3_store_import_tests}.rs` (list: [notes/2026-12-05-scenario-evidence.md](notes/2026-12-05-scenario-evidence.md)).
 Switch: none. The level takes the `game.sandbox` setting like a Halo 1 level ([asset-store.md](../h1/asset-store.md)).
 
-The level's native sandbox is `halo2`: items are Halo 2 tags spawned through Halo 2's multiplayer collections, and a `halo1` build swaps them by role. It reads the Halo 2 tags shared with retail maps (globals, multiplayer globals, player, HUD, sounds) as its base map holds them. Nothing is dropped quietly: each placement or field not written is a named error under its Halo 3 tag's key.
+The level's native sandbox is `halo2`: items are Halo 2 tags spawned through Halo 2's multiplayer collections, and a `halo1` build swaps them by role. The gameplay tags come from the exported multiplayer set. Nothing is dropped quietly: each placement or field not written is a named error under its Halo 3 tag's key.
 
 ```mermaid
 flowchart LR
@@ -12,13 +12,13 @@ flowchart LR
   read --> convert[scenario::convert]
   rows[sandbox rows: halo3 -> role -> halo2] --> colls[Halo 2 tag -> multiplayer collection]
   colls --> convert
-  bases[beavercreek's first start, flag, item] --> convert
+  layout[Halo 2 record layouts] --> convert
   fog[content/halo3/levels/stem.toml fog] --> convert
   objects[object step: scenery, devices, crates, sky] --> convert
   bsps[structure step: sbsp, ltmp, centroids] --> convert
   convert --> put[halo3\ scnr in the store]
   convert --> errors[unmapped: named errors]
-  put --> entry[halo3/levels/stem.toml, sandbox halo2, beavercreek's variants]
+  put --> entry[halo3/levels/stem.toml, sandbox halo2, converted tag variants]
 ```
 
 ## What a placement becomes
@@ -42,11 +42,11 @@ flowchart LR
 | `skies` | skies `+0x08` | the converted `sky ` ([objects.md](objects.md), "The sky") |
 | first `player_starting_profile` | starting equipment `+0x128`, one entry | all 12 game-type slots; primary collection `+0x3c`, secondary `+0x44`, other three a null `itmc` (`scenario::starting`); none when neither weapon has a collection |
 
-Each element starts as a copy of the first element of its block in a retail Halo 2 level (`base`, default `beavercreek`); `read_bases` refuses one naming a tag (other than the item reference) or a block, and keeps string IDs. The engine reads only a start's position, facing and player type. Example: Guardian's red CTF flag spawn is a team 0 crate with palette `objects\multi\ctf\ctf_flag_spawn_point`; it becomes a type 0, team 0 netgame flag at its position and yaw.
+Starts, flags and items start as zeroed records of the size in `map::scenario_layout`. The converter writes the scenario's positions, directions and teams. Each item's collection determines its equipment class at `+0x14`.
+
+Guardian's red CTF flag spawn is a team 0 crate with palette `objects\multi\ctf\ctf_flag_spawn_point`; it becomes a type 0, team 0 netgame flag at its position and yaw.
 
 Teams: Halo 3 numbers its teams red, blue, green, orange, purple, yellow, brown, pink and neutral (8); Halo 2's starting locations and netgame flags take red, blue, yellow, green, purple, orange, brown, pink and neutral (8). `scenario::h2_team` keeps each team's colour (green 2 to 3, orange 3 to 5, yellow 5 to 2; the rest the same number), so a free-for-all level's eight initial spawns, a territory's teams 2 and 3 and the like are kept. Only a number past 8 is a named error. The order is the repo's Halo 2 team order ([gametype-markers.md](../../formats/game-markers/gametype-markers.md), "Colours"); it has not been read off a retail scenario.
-
-A level's `base` names the retail Halo 2 map whose first elements it copies; each level of `content/halo3/levels/` names one that fits it (Guardian, Riverworld, Sandtrap and The Pit: Beaver Creek; Narrows, Epitaph, Snowbound: Lockout; Construct, Isolation: Coagulation; High Ground: Beaver Creek; Last Resort: Zanzibar) and each must be extracted into the store.
 
 ### Items: the sandbox rows
 
@@ -65,7 +65,9 @@ The tag placed is a collection (`itmc`; `vehc` for a vehicle): the netgame equip
 | `objects\powerups\over_shield\over_shield` | `multiplayer\powerups\powerup_super_shield` |
 | `objects\powerups\active_camouflage\active_camouflage` | `multiplayer\powerups\powerup_invisibility` |
 
-Several collections can hold one tag when their entry's variant differs (the warthog: `single_vehicles\warthog` with no variant, `warthog_gauss` with `gauss`): `Collections::of` takes the sandbox row's variant (`Rows::halo2_variant`; the rocket warthog row names `gauss`) and picks the collection whose entry carries it, with no variant the one with none, else the one named for the tag's folder. The chaingun and troop warthogs place `single_vehicles\warthog` (the troop role is an alias of the warthog row), the gauss warthog `warthog_gauss`. A tag no collection holds, or several still hold after that, is a named error and the item is not placed. A `halo1` build swaps each collection's entry by role, the entry's variant picking the role among those naming its tag (`workspace::sandbox_source` `swap_collection`, `Resolved::object_variant`), so the gauss collection's entry becomes Halo 1's rocket warthog and the plain warthog's the plain one; the swapped entry takes the Halo 1 row's variant, none. The import prints a `row` per item tag: role, Halo 2 tag, Halo 1 tag (the flamethrower maps to the shotgun). The `halo3` package offers the Halo 3 file as a sandbox: the import converts its weapons, equipment and vehicles, and a `halo3` build swaps each collection's entry to them by role ([weapons.md](weapons.md), [vehicles.md](vehicles.md)).
+Several collections can hold one tag when their entry's variant differs (the warthog: `single_vehicles\warthog` with no variant, `warthog_gauss` with `gauss`): `Collections::of` takes the sandbox row's variant (`Rows::halo2_variant`; the rocket warthog row names `gauss`) and picks the collection whose entry carries it, with no variant the one with none, else the one named for the tag's folder. The chaingun and troop warthogs place `single_vehicles\warthog` (the troop role is an alias of the warthog row), the gauss warthog `warthog_gauss`. A tag no collection holds, or several still hold after that, is a named error and the item is not placed.
+
+A `halo1` build swaps each collection's entry by role, the entry's variant picking the role among those naming its tag (`workspace::sandbox_source` `swap_collection`, `Resolved::object_variant`), so the gauss collection's entry becomes Halo 1's rocket warthog and the plain warthog's the plain one; the swapped entry takes the Halo 1 row's variant, none. The import prints a `row` per item tag: role, Halo 2 tag, Halo 1 tag (the flamethrower maps to the shotgun). The `halo3` package offers the Halo 3 file as a sandbox: the import converts its weapons, equipment and vehicles, and a `halo3` build swaps each collection's entry to them by role ([weapons.md](weapons.md), [vehicles.md](vehicles.md)).
 
 | Halo 3 role Halo 2 lacks | Halo 3 tag | Under `halo2` and `halo1` |
 |---|---|---|
@@ -129,7 +131,9 @@ Named losses, each under the tag or scenario it comes from (`h2 h1 store errors`
 - A `crea`'s team above Halo 2's sentinel (heretic, prophet, guilty), the suppress-ground-planes physics flag, flying flags, `climb_inflection_angle`, `airborne_reaction_time_scale`, `gravity_scale` (other than 1), impact damage, the metagame bucket, a material name that names no global material, and the shapes of a creature that is not spherical (Halo 3's pills).
 - The `creatures` block's placements: its element layout is in neither our definition nor Assembly's plugin (three raw words) and no disc map has an element in it.
 
-`scenario::read` (`read_creatures`) keeps the palettes with their uses, the flocks and the volumes; `read_flock_params` reads each `flck`; `convert` (`flock_blocks`) writes the flocks. The disc's flock maps: Construct (8 flocks of `fly_to_sink`, sentinels), Cyberdyne (4, cockatoo and other birds), Deadlock (1, elephantnose fish), Guardian (6, quadwing, glowbug, glowfly), Isolation (5, sentinels), Riverworld (6, butterflies, fish), Salvation (3, quadwing) and Zanzibar (5, seagulls); the other multiplayer maps have none. Disc test: `disc_creatures_and_flocks_are_read_and_named` (`h3-convert`, ignored, `$H3_ISO`) reads every `crea` and `flck` and writes it back to its bytes, then converts each map's flocks. Whether the converted flocks fly in a Halo 2 build is not checked here; the flock step (`sim-ai` `flocks::f293b30`) spawns only when the flock's BSP is the loaded one, its definition has a spawn rate and a most-objects count, and a spawn timer and room allow it, and `flock_start`/`flock_stop` (script builtins) toggle the record's running byte. Halo 3's flags for a flock not initially created, perched, one creature per source and scared by AI are not mapped, so every flock is created. The jmad `z_position` loss is the skeleton node's Halo 3 pose helper and does not stop a bird from moving.
+`scenario::read` (`read_creatures`) keeps the palettes with their uses, the flocks and the volumes; `read_flock_params` reads each `flck`; `convert` (`flock_blocks`) writes the flocks. The disc's flock maps: Construct (8 flocks of `fly_to_sink`, sentinels), Cyberdyne (4, cockatoo and other birds), Deadlock (1, elephantnose fish), Guardian (6, quadwing, glowbug, glowfly), Isolation (5, sentinels), Riverworld (6, butterflies, fish), Salvation (3, quadwing) and Zanzibar (5, seagulls); the other multiplayer maps have none. Disc test: `disc_creatures_and_flocks_are_read_and_named` (`h3-convert`, ignored, `$H3_ISO`) reads every `crea` and `flck` and writes it back to its bytes, then converts each map's flocks.
+
+Whether the converted flocks fly in a Halo 2 build is not checked here; the flock step (`sim-ai` `flocks::f293b30`) spawns only when the flock's BSP is the loaded one, its definition has a spawn rate and a most-objects count, and a spawn timer and room allow it, and `flock_start`/`flock_stop` (script builtins) toggle the record's running byte. Halo 3's flags for a flock not initially created, perched, one creature per source and scared by AI are not mapped, so every flock is created. The jmad `z_position` loss is the skeleton node's Halo 3 pose helper and does not stop a bird from moving.
 
 ### Unmapped entries
 
@@ -169,15 +173,15 @@ A zone, field or mode Halo 2's game has no concept of leaves nothing it draws or
 
 Not by design, so still errors: `game_engine_flags` of an object (it is placed in modes Halo 3 left it out of), effect scenery whose effect has no part Halo 2 plays, units, a crate or object that did not convert.
 
-### The base map's copies
+### Gameplay tags
 
-The store keeps one main file per key, the first map's copy, with shared caches first: for a key `mainmenu` holds, that is the menu's copy ([tag-repo.md](../../formats/tags/tag-repo.md), "Variants"). The keys a multiplayer level reads (`multiplayer\multiplayer_globals.mulg`, `globals\globals.matg`, `ui\hud\masterchief.nhdt`, the player biped, sounds, `sound\sound_gestalt`) are stubs there ([notes/2026-12-05-guardian-game-start.md](notes/2026-12-05-guardian-game-start.md)). Built from main files the game never starts: no biped or item, `rules: idle`, `hud_kit` finds no text widget or scoreboard.
+The store keeps one main file per key. A menu copy may be a stub, so the builder selects the multiplayer variants of the exported Halo 2 tags with `TagRepo::gameplay_manifest`. The scenario entry records its own converted variants. Those take priority when the builder resolves a reference.
 
-So the entry names as variants every key the base map holds as a variant, then the import's own, which win (`h3_store_level::entry_variants`); the build reads each in place of the main file (`level_store::View`). Guardian's entry names 2,159 of `beavercreek`'s; a re-import rewrites them from current manifests. The base's gestalt names extra-info resources in `shared.map`: `SoundGestalt::from_block` reads such an external pointer as the word the map holds (`tag_writers::sounds::gestalt`).
+The build starts from the scenario and globals. It includes the sound gestalt because a sound header names rows by index. External resources in shared caches keep their offsets (`h1_assets::sounds::gestalt`).
 
 ### Fog and the structure
 
-Fog is authored or Halo 3's: `content/halo3/levels/<stem>.toml` gives `base`, may give `[fog]` (`color`, `density`, `start`, `opaque`), gives `[sky]` (`fallback_color`, object-lighting colour), and may give `[clouds]`: the level's volumetric cloud layer, the fields of a `sky-clouds` document ([clouds.md](../../engine/native-render/post/clouds.md), "The content item"). The entry also carries the level's `[info]`: its names and descriptions from the disc and its teams per game type from this conversion ([level-info.md](level-info.md)). The level step writes that layer beside the level's entry (`h1_store::CLOUDS_FILE`, `h3_store_level::clouds_document`) with its fallback sun set to the sun the sky names ([dynamic-lighting.md](dynamic-lighting.md#the-sun)); a level with no `[clouds]` has no layer (Guardian).
+Fog is authored or Halo 3's: `content/halo3/levels/<stem>.toml` may give `[fog]` (`color`, `density`, `start`, `opaque`), gives `[sky]` (`fallback_color`, object-lighting colour), and may give `[clouds]`: the level's volumetric cloud layer, the fields of a `sky-clouds` document ([clouds.md](../../engine/native-render/post/clouds.md), "The content item"). The entry also carries the level's `[info]`: its names and descriptions from the disc and its teams per game type from this conversion ([level-info.md](level-info.md)). The level step writes that layer beside the level's entry (`h1_store::CLOUDS_FILE`, `h3_store_level::clouds_document`) with its fallback sun set to the sun the sky names ([dynamic-lighting.md](dynamic-lighting.md#the-sun)); a level with no `[clouds]` has no layer (Guardian).
 
 An authored `[fog]` becomes atmosphere element 0 (`h1_assets::sky::atmosphere::element`, `<stem>_authored_fog`), named by every cluster at `+0x6f` (`h3_convert::structure::ATMOSPHERE_ELEMENT`), and Halo 2's fog screen pass draws it. Without `[fog]` the scenario has no atmosphere block and every cluster names none (`0xff`, `structure::NO_ATMOSPHERE`; `Converted::fogged`, which the import sets from the content before it converts the BSPs): the converted sky has no fog, so Halo 2 draws none, and the level's surfaces draw under their materials' Halo 3 atmosphere ([materials.md](materials.md), "The atmosphere"). A level without `[fog]` whose structure BSPs' atmosphere palettes name several settings writes one marked element per camera atmosphere slot instead (`BspRef::camera_slots`), and each cluster names its slot (`Converted::cluster_atmospheres`, `h3_convert::atmosphere::cluster_slot`).
 
@@ -211,11 +215,11 @@ Halo 3's `skya` is read for each material's atmosphere ([objects.md](objects.md)
 
 | # | Step |
 |---|---|
-| 1 | Read the scenario (`halo3\<scenario path>.scnr`), level content, three sandbox files, bases, the store's multiplayer collections. Halo 2 must be extracted (`h2 tags extract`) |
+| 1 | Read the scenario (`halo3\<scenario path>.scnr`), level content, three sandbox files, the store's multiplayer collections. Halo 2 must be extracted (`h2 tags extract`) |
 | 2 | Convert and put every object a scenery, machine or control placement names, and the sky ([objects.md](objects.md)); then each weapon and equipment row of `halo3.sandbox.yaml` the map holds (`item_step`, [weapons.md](weapons.md)), its losses under `halo3\<scenario path>\items.scnr` (`items_key`) |
 | 3 | Put the stored shader or a copy of `shaders\invalid` under each material key the BSPs and render models name (`halo3\<render method path>.shad`; [materials.md](materials.md), "The stored material") |
 | 4 | Convert and put the scenario; record unmapped entries. A key the object step put goes under `halo3\<scenario path>\objects.scnr` (`losses_key`) since the level reaches it |
-| 5 | Enter the level (`Store::add_level`, sandbox `halo2`) with the base map's and the import's variants. A missing or errored closure key, or a base with no manifest, refuses the level, named |
+| 5 | Enter the level (`Store::add_level`, sandbox `halo2`) with the import's variants. A missing or errored key stops the build and appears in the report |
 
 A step that cannot run refuses the level with a named error under the scenario's key. Discovery reads every game's folder (`level_store::LevelEntry::{find, list}`, `Game::ALL`), so `workspace::level_sandbox::level_ref`, `game_core::sandbox::store_levels` and custom map packages find a Halo 3 level; an image records the Halo 3 store's revision (`level_sandbox::revision_of`).
 
@@ -228,9 +232,7 @@ A step that cannot run refuses the level with a named error under the scenario's
 Rolled up in [import.md](import.md), "What's left".
 
 - A full round in each sandbox: spawn, pick up a mapped weapon, score, respawn. A headless boot of a hand-made equivalent reaches gameplay: biped, HUD (142 widgets, 2 HUDs), rules running, 13 weapons and 10 equipment ([notes/2026-12-05-guardian-game-start.md](notes/2026-12-05-guardian-game-start.md)).
-- A build on `beavercreek`'s sound gestalt and sounds.
 - What Guardian's `player_starting_profile` holds, so whether a starting equipment entry is written.
-- Whether `beavercreek`'s first elements carry values Guardian should not have.
 - An unmapped guest read at pc `0x00318c10` (and `0x001ee43d` under `halo1`) reading `0xd3`; cause unknown.
 
 ## Related

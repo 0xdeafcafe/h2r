@@ -63,10 +63,12 @@ fn the_converter_without_a_halo1_disc_says_why_and_writes_nothing() {
     let spec = workspace::ConvertSpec::parse(b"converter = \"halo1\"\n").unwrap();
     let why = conv.input(&spec).unwrap_err();
     assert!(why.contains("no Halo 1 disc"), "{why}");
-    // With one but a game "disc" that is no image: the reason, nothing written.
-    std::fs::write(d.join("halo1.iso"), h1_map::testing::campaign_disc()).unwrap();
-    let why = conv.input(&spec).unwrap_err();
-    assert!(why.contains("not a disc image"), "{why}");
+    // Multiplayer can use an existing extraction with the game disc removed.
+    let h1 = d.join("halo1.iso");
+    std::fs::write(&h1, h1_map::testing::campaign_disc()).unwrap();
+    assert_eq!(conv.input(&spec).unwrap().path, h1);
+    std::fs::remove_file(&game).unwrap();
+    assert_eq!(conv.input(&spec).unwrap().path, h1);
     assert!(!data.exists());
     let _ = std::fs::remove_dir_all(&d);
 }
@@ -151,14 +153,14 @@ mod store_import {
     /// PC-only maps' `mod2` models and bitmaps read, and a second import
     /// converts nothing.
     ///
-    /// `H1_CE_DIR=.../h1pc H2_DISC=disc/halo2.iso cargo xtask test
-    /// -p cli --disc -E 'test(store_import::ce)'`
+    /// `H1_CE_DIR=.../h1pc H1_IMPORT_DATA=... cargo xtask test
+    /// -p cmd-h1 --disc -E 'test(store_import::ce)'`
     #[test]
-    #[ignore = "reads Custom Edition maps ($H1_CE_DIR) and the Halo 2 disc ($H2_DISC)"]
+    #[ignore = "reads Custom Edition maps ($H1_CE_DIR) and optionally an extracted store ($H1_IMPORT_DATA)"]
     fn ce_levels_are_entered_or_named_and_a_second_import_converts_nothing() {
         let dir = PathBuf::from(std::env::var("H1_CE_DIR").expect("H1_CE_DIR"));
         let (data, halo2) = data_root("store-ce");
-        let h2 = h2_disc();
+        let h2 = data.join("no-halo2.iso");
         let ce = [dir];
         let req = Request {
             iso: None,

@@ -9,7 +9,9 @@ deduplicated store on the user's machine. A level the game loads is
 assembled from the store: its manifest names assets, and the game is
 given a map file built from them. An asset many maps share is stored
 once, so a change to it shows in every level that names it, unless the
-change is scoped to one map (a fork). New content (the Pogo Stick, a
+change is scoped to one map (a fork).
+
+New content (the Pogo Stick, a
 Forge kit, a community mod) is more assets and patches laid over the
 store by packages, with no map file rewritten per package. The rules
 that must hold: the store is game data under the data root and nothing
@@ -175,6 +177,10 @@ written.
   moved re-extracts that group's tags only, an extractor or format
   version change takes everything, and a stopped run redoes one map. A
   map file only touched is hashed again, and plans nothing.
+- **Installed maps.** The default incremental plan checks the layouts of
+  installed maps even when only the game disc is present. A Map Pack map
+  with an unchanged disc stamp and a stale group is re-exported from the
+  store. Explicit map selections stay limited to the requested sources.
 - **From the store itself.** Because the skeleton and extents give each
   map back exactly, `prepare` called with no disc image reads the maps
   from the store (`compile::Reader`, a `Read + Seek` over a disc region or
@@ -211,7 +217,9 @@ The catalogue (`assets.idx`) is written by the same call, and
 672 MB of it the three resource caches (**V**, the image's directory).
 The store for the same maps is 171 MB of tag files and 2,480 MB of raw
 resources (**V**, [tag-repo.md](../../formats/tags/tag-repo.md), "The whole
-disc"). Skeletons add the non-raw part of each map. On the two maps
+disc"). Skeletons add the non-raw part of each map.
+
+On the two maps
 measured that part is about 7 MB of a 32 MB multiplayer map and about
 15 MB of a 65 MB campaign map (disc size less the local raw the rebuild
 copies, same page); 27 levels at that rate are 250 to 400 MB before
@@ -247,7 +255,17 @@ guest:
    the extent table, as `vfs::sim_store` answers from its range index.
    No raw byte is copied to build a level.
 
-**A level with nothing over it** is its skeleton and its extents: the
+**Multiplayer scenarios** use [the sandbox builder](../../games/h1/asset-store.md#build-on-load)
+on both DVD and data-partition paths. `level_sandbox::apply_map_items` selects
+packages against the generated map, checks conflicts, and stores the result
+in the image before splitting it into extents. The image ID includes the
+ordered package IDs. Its entry keeps the package report for cache hits.
+
+`LevelMapBackend` serves the image's own size and bytes. The outer DVD
+rewrite observes these images without applying the packages twice.
+The rest of this section covers files served by `StoreMapBackend` below it.
+
+**An archived file with nothing over it** is its skeleton and its extents: the
 disc's bytes, the disc's SHA-256, the retail `MapId`. No build runs.
 `StoreMapBackend` serves it under the `store-maps` feature from the
 store at `<data>/tags`, below every other map layer

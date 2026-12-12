@@ -23,7 +23,7 @@ use h1_assets::sounds::convert::{CHUNK_LEN, ConvertedSound, PermutationOut, Rang
 use h1_assets::sounds::looping::{Detail, Looping, SNDE_LEN, Track};
 use h1_store::key::Game;
 use h1_store::{Built, Outcome, Refs};
-use h3_map::sound::{Gestalt, Permutation, Sound, XMA2, resource_bytes};
+use h3_map::sound::{Gestalt, Permutation, Sound, XMA2, samples};
 use h3_map::tag::{Struct, Tag, TagRef};
 use h3_map::{FourCc, H3Map, TagId};
 use map::FourCC;
@@ -714,7 +714,7 @@ pub fn sound_to_store<R: Read + Seek, S: Sink>(
     let key = key(SND, &name)?;
     let tag = ctx.set.main.read_typed(id)?;
     let s = gestalt.sound(&ctx.set.main, &tag, &name)?;
-    let resource = resource_bytes(ctx.set, ctx.zone, ctx.play, id, s.resource)
+    let resource = samples(ctx.set, ctx.zone, ctx.play, id, &s)
         .map_err(|e| Error::Invalid(format!("{name}: its samples: {e}")))?;
     let out = convert(&s, |p| Ok(s.permutation_bytes(&resource, p)?))?;
     let root = Block::new(out.sound.header.to_vec());

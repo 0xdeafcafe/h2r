@@ -2,12 +2,6 @@
 # (docs/games/h3/scenario.md). Every value here is authored for the level,
 # not read from the Halo 3 map.
 
-# The retail Halo 2 multiplayer level whose first starting location, netgame
-# flag and netgame equipment entry each converted one is written on, as for
-# Guardian. A Forerunner platform in a white sky: Coagulation. It must be
-# extracted into the store (`h2 tags extract`).
-base = "coagulation"
-
 # Halo 2 fog, authored. Halo 3 draws Construct's surfaces under its
 # atmosphere's `bsp_fog` setting (`skya` levels\multi\construct\sky\construct,
 # setting 9: colour (0.913, 0.913, 0.941), intensity 5, Mie multiplier 10, a

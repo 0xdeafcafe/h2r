@@ -823,7 +823,7 @@ fn run_configured(
     // The store's levels: built on open for the sandbox in force, on the
     // disc's map paths and the data partition's level paths
     // (docs/games/h1/asset-store.md, "Build on load").
-    cfg.levels = timeline::launch::timed("store levels", || store_status::level_serve(&opts.data_root, &content_set.loaded));
+    cfg.levels = timeline::launch::timed("store levels", || store_status::level_serve(&opts.data_root, &content_set));
     // `sandbox.apply` builds the running level ahead through the same builds.
     let level_builds = cfg.levels.as_ref().map(|l| l.builds.clone());
     // Our campaigns' level pictures, added to mainmenu as the VFS serves it

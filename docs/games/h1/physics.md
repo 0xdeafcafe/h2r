@@ -20,8 +20,9 @@ Switch: the sandbox's `movement` field (`halo1`, `halo2`, `halo3`), which a game
 Halo 1 vehicles and bipeds move by Halo 1's own physics, ported by hand to
 Rust from Halo 1's Xbox executable and run as a system of the native sim.
 No Halo 1 code is lifted or recompiled into the game. Havok keeps
-object-to-object contacts and nothing else for these objects. The rule:
-the match picks one movement model, and an object running Halo 1's model
+object-to-object contacts for these objects.
+
+The match picks one movement model, and an object running Halo 1's model
 reads only Halo 1's numbers ([asset-store.md](asset-store.md),
 "The sandbox table"). Halo 3's bipeds use the same setting and dispatch
 ([h3-bipeds.md](../h3/bipeds.md)).
@@ -69,22 +70,26 @@ with Halo 1 gravity under `halo1` (see "Gravity").
 The dispatch is one place in `sim-objects` (`movement::route`, with
 `MovementModel`, `Data` and `Route`): the biped update asks it with the
 match's model, the vehicle update with the vehicle's game, and both with the
-data the definition has. `halo1` for a definition `h1-sim`'s registered step
+data the definition has.
+
+`halo1` for a definition `h1-sim`'s registered step
 claims (`Halo1Movement`, `h1_sim::seam`, by the `TagFormat::Halo1` marker)
 runs that step; a biped it does not claim, or a `halo3` biped with neither
-Halo 3's data nor a movement table in the globals, is the named gap; a
-vehicle it does not claim runs Halo 2's update; `halo3` vehicles run Halo 2's
-update (Halo 3 vehicles are not that system); `halo2` never branches. The model is read
+Halo 3's data nor a movement table in the globals, is the named gap. Vehicles outside that
+step use the Halo 2 update.
+
+The model is read
 from the sandbox at each game start and sealed by the first dispatch. A biped
 lacking the model's data takes the match's numbers where the globals carry
 them (`movement::Data::globals`): the Halo 3 globals' `h3_biped_movement`.
-Halo 1 has no such table: its vehicle step reads each vehicle's own `h1mv`
-entry, and its biped step is not run through the seam
-(`h1_sim::biped::NO_FRAME`), so there are no per-biped numbers to move into
-the globals. A vehicle keeps its own numbers under every model. An object
+
+Halo 1 reads the converted tag's movement entry through `h1_sim::seam`.
+A vehicle keeps its own numbers under every model. An object
 never borrows another game's numbers by role: on a Halo 1 map the sandbox's
 role swaps already place Halo 1's own vehicles, so a biped gap appears only
-under a script override or a mixed sandbox. A converted tag's identity is the
+under a script override or a mixed sandbox.
+
+A converted tag's identity is the
 source-format marker in its `H2TG` header (`vehi·h1`,
 [source-formats.md](../../formats/tags/source-formats.md)); the `h1mv` tag
 reference stays as the data it names.
@@ -263,6 +268,16 @@ side goes to `sim-collision` and the object side stays with Havok, so every
 query is asked with objects excluded.
 
 Halo 1's ray (`0x1721b0`), features-in-a-sphere (`0x171f10`), feature tests (`0x86720`, `0x864c0`) and water depth (`0x58020`) queries map to the structure BSP's vector test (`Bsp::vector_test`, front-facing surfaces), `sim_collision::queries::features::in_sphere` (Halo 1's structure walk `0x88110`: `0x87ea0`, `0x87e10`, `0x86f50`, `0xb0cb0`), `h1_sim::features` (the features `0x868f0` builds from it and the tests `0x86720`, `0x84f50`, `0x85fe0`, `0x85ea0`) and `sim_collision::queries::liquid::depth`; `h1_sim::structure::Structure` is the game's `World` over them. The world bounds come from the structure. Routine-by-routine table: [Collision queries](notes/2026-12-05-h1-physics-reference.md#collision-queries).
+
+For mixed maps the structure includes static instanced geometry. The movement
+seam caches the placements per structure generation and decodes each nearby
+definition once. Rays and the sphere walk enter definition space, then the
+points and planes return to world space before the vertical biped shape
+grows the features.
+
+The upper half of a surface id holds the placement
+index plus one (zero for the main BSP), so step and edge queries follow
+the same placed floor. See `h1-sim/src/instances.rs` and `structure.rs`.
 
 `h1_sim::world::World` is the trait these sit behind. The game implements it
 over `sim-collision`; the oracle and the unit tests implement it over an

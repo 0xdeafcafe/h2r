@@ -6,6 +6,12 @@ Switch: none. A level takes the `halo3` sandbox through the `game.sandbox` setti
 
 One row per item a player meets on the 11 multiplayer maps of the retail disc ([notes/2026-12-06-sandbox-inventory.md](notes/2026-12-06-sandbox-inventory.md) has every tag, its maps, placements and Forge listing). "Converts" is the `h2 import halo3` step that writes it; "Placed" is what a build for the `halo3` sandbox puts where a level places the role; "Usable" is what a player can do with it; "Lost" is named in the import's report.
 
+## Spawn and movement check
+
+Run `python3 -I scripts/h3-mp-check.py SOCKET` against a dedicated `h2 serve` with disposable settings. It loads all 11 Halo 3 multiplayer scenarios plus Blood Gulch and Lockout in all three sandboxes.
+
+Each case checks the map, Slayer script, live player, starting weapon and movement model. It checks the spawn height before measuring horizontal travel. This catches a player who can walk while falling through the floor.
+
 ## Players
 
 | Item | Halo 3 tag | Converts | Placed | Usable | Lost |

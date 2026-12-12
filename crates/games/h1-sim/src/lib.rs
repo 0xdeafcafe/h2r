@@ -30,6 +30,7 @@
 pub mod biped;
 pub mod contact_filter;
 pub mod features;
+mod instances;
 pub mod floats;
 pub mod functions;
 pub mod gravity;

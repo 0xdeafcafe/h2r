@@ -180,6 +180,21 @@ pub struct ParticleShader {
     pub vectors: Vec<[f32; 4]>,
 }
 
+impl ParticleShader {
+    /// Default parameter values for the compiled stem's binding ranges.
+    pub fn from_template(name: String, stem: TagId, template: tags::shader::TemplatePostprocess) -> Self {
+        let (_, colors, count) = source_counts(&template);
+        let mut vectors = vec![[0.0; 4]; count];
+        if let Some(uv) = vectors.first_mut() {
+            *uv = [1.0, 1.0, 0.0, 0.0];
+        }
+        if let Some(origin) = vectors.get_mut(1) {
+            *origin = [0.0, 0.0, 0.0, 1.0];
+        }
+        Self { name, stem, template, colors: vec![0; colors], vectors }
+    }
+}
+
 /// The instance elements the stem's bindings read: (bitmaps, colors,
 /// vectors), each one past the highest `source` its ranges name.
 pub fn source_counts(t: &tags::shader::TemplatePostprocess) -> (usize, usize, usize) {
@@ -215,15 +230,7 @@ pub fn particle_shaders(base: &crate::base::Base) -> Result<Vec<ParticleShader>>
             .compiled()
             .map_err(|e| Error::Invalid(format!("{}: {e}", t.2)))?
             .clone();
-        let (_, colors, count) = source_counts(&template);
-        let mut vectors = vec![[0.0; 4]; count];
-        if let Some(uv) = vectors.first_mut() {
-            *uv = [1.0, 1.0, 0.0, 0.0];
-        }
-        if let Some(origin) = vectors.get_mut(1) {
-            *origin = [0.0, 0.0, 0.0, 1.0];
-        }
-        out.push(ParticleShader { name: t.2.clone(), stem: t.0, template, colors: vec![0; colors], vectors });
+        out.push(ParticleShader::from_template(t.2.clone(), t.0, template));
     }
     Ok(out)
 }
@@ -287,9 +294,7 @@ pub fn particle_postprocess(s: &ParticleShader, bitmap: Option<(TagId, u16, u16)
     set(&mut r, "passes", Val::Block(list))?;
     let mut list = Vec::new();
     for _ in &t.implementations {
-        let mut x = defs::default_record(el("implementations"));
-        set(&mut x, "stage_and_pixel_constant_animations", Val::Raw(defs::RawVal::Word(0)))?;
-        list.push(x);
+        list.push(defs::default_record(el("implementations")));
     }
     set(&mut r, "implementations", Val::Block(list))?;
     let mut list = Vec::new();

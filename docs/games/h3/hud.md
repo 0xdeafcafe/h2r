@@ -86,7 +86,14 @@ The centre anchors go through Halo 2's corners, not its centre, because Halo 2's
 
 ### Gates
 
-`hud::gate` reads the collection's and the widget's state words. A word passes when one of its flags holds whenever Halo 2 draws that HUD (`HOLDS`: the Spartan, first person, unzoomed, right hand, unarmed or single wielding, shield available, sensor enabled, binoculars away, the 25 m sensor range, and a multiplayer game: `game_state.multi_ffa`, `multi_team`). Three flags become Halo 2 state words: `human_gren_selected` and `plasma_gren_selected` (the grenade highlights) and `weapon_armed_state.backpack`. Any other gating word (campaign-only, one game type or Forge alone, zoom levels, crosshair targets, pickups, talking, overshields, other sensor ranges) makes the widget a loss naming the word.
+`hud::gate` checks the collection and widget state words together. Weapon widgets keep the intersection of their allowed zoom levels and hand states. The `hidden_state.zoomed` flag excludes both zoom levels.
+
+| Halo 2 hide word | Bits |
+|---|---|
+| A | `0x40` unzoomed, `0x80` first zoom, `0x100` second zoom |
+| C | `1` primary, `2` off hand, `4` backpack |
+
+Grenade selection controls the two grenade highlights. Other state words must admit an ordinary first-person multiplayer view. A gate that excludes that view appears by name in the loss report.
 
 ### Meters
 

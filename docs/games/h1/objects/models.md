@@ -139,7 +139,7 @@ node count and is never drawn.
 [body check](notes/2026-12-05-models-reference.md#first-person-graphs).
 
 The multiplayer level import builds `halo1\characters\elite\fp\fp.mode`
-from the Halo 1 disc's `characters\elite\elite` biped model in `a10`.
+from the Halo 1 disc's `characters\elite\elite` biped model by tag key.
 The Xbox disc stores it as `mode`.
 
 The `arms` region's default permutation
