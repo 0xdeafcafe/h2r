@@ -808,6 +808,27 @@ fn fs_sky_air(@builtin(position) frag: vec4f) -> @location(0) vec4f {
     return vec4f((1.0 - w) * (inscatter(d) + NIGHT_AIR * apply.sky_floor.rgb), 0.0);
 }
 
+// The night sky's floor (sky_compose::night_floor): the night's floor
+// colour at NIGHT_FLOOR's luminance, by the share the dome gave up, laid as
+// a max after the air, so a sky already brighter (stars, ringshine, a lit
+// dome) is left as it is and the darkest map's night still reads
+// blue-black. Alpha 0: the max keeps the scene's.
+@fragment
+fn fs_sky_floor(@builtin(position) frag: vec4f) -> @location(0) vec4f {
+    let stored = textureLoad(scene_depth, vec2i(frag.xy), 0);
+    let w = apply.sky_zenith.w;
+    if stored < apply.depth.y || apply.sky_floor.w < 0.5 || w >= 1.0 {
+        return vec4f(0.0);
+    }
+    let f = apply.sky_floor.rgb;
+    let l = dot(f, vec3f(0.2126, 0.7152, 0.0722));
+    var hue = vec3f(0.86, 1.03, 1.39);
+    if l > 1e-6 {
+        hue = f / l;
+    }
+    return vec4f((1.0 - w) * NIGHT_FLOOR * hue, 0.0);
+}
+
 // The sun's disc over the sky (atmosphere::sun_disc): the sun's light
 // through the air, limb-darkened, soft at the edge and cut at the level
 // horizon. Added to the colour; only sky pixels, so ground, the sea and

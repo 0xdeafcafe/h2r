@@ -444,8 +444,9 @@ pub struct Volumes {
     sun_discs: Vec<(wgpu::TextureFormat, wgpu::RenderPipeline)>,
     /// The 3D sky's bodies', by format (`fs_sky_bodies`).
     sky_bodies: Vec<(wgpu::TextureFormat, wgpu::RenderPipeline)>,
-    /// The air laid over the 3D sky's, by format (`fs_sky_air`).
-    sky_airs: Vec<(wgpu::TextureFormat, wgpu::RenderPipeline)>,
+    /// The air laid over the 3D sky's, by format (`fs_sky_air`), and the
+    /// night sky's floor after it (`fs_sky_floor`).
+    sky_airs: Vec<(wgpu::TextureFormat, (wgpu::RenderPipeline, wgpu::RenderPipeline))>,
     /// The sky passes' one layout: the apply block, the scene's depth and
     /// the bodies' paint.
     sky_layout: wgpu::BindGroupLayout,
@@ -651,13 +652,17 @@ impl Volumes {
     }
 
     /// The air over the 3D sky (`fs_sky_air`): added to the scene's colour.
-    fn sky_air_pipeline(&mut self, device: &wgpu::Device, format: wgpu::TextureFormat) -> wgpu::RenderPipeline {
+    /// The air's in-scatter added over the 3D sky (`fs_sky_air`), then the
+    /// night sky's floor (`fs_sky_floor`, a max: a sky already brighter is
+    /// left as it is).
+    fn sky_air_pipeline(&mut self, device: &wgpu::Device, format: wgpu::TextureFormat) -> (wgpu::RenderPipeline, wgpu::RenderPipeline) {
         if let Some((_, p)) = self.sky_airs.iter().find(|(f, _)| *f == format) {
             return p.clone();
         }
-        let pipeline = sky_pipeline(device, &self.module, &self.sky_layout, format, SkyPass::Air);
-        self.sky_airs.push((format, pipeline.clone()));
-        pipeline
+        let air = sky_pipeline(device, &self.module, &self.sky_layout, format, SkyPass::Air);
+        let floor = sky_pipeline(device, &self.module, &self.sky_layout, format, SkyPass::Floor);
+        self.sky_airs.push((format, (air.clone(), floor.clone())));
+        (air, floor)
     }
 
     /// The sun's disc (`fs_sun_disc`): added to the scene's colour.
@@ -813,8 +818,10 @@ impl Volumes {
             // The air over the sky and its bodies, once (the stage that lays
             // the tint).
             if tinting != SkyTinting::Later {
-                pass.set_pipeline(&air_pipe);
-                pass.draw(0..3, 0..1);
+                for pipe in [&air_pipe.0, &air_pipe.1] {
+                    pass.set_pipeline(pipe);
+                    pass.draw(0..3, 0..1);
+                }
             }
         }))
     }
@@ -1131,9 +1138,11 @@ impl Volumes {
                     pass.set_pipeline(bodies);
                     pass.draw(0..3, 0..1);
                 }
-                if let Some(air) = &air_pipe {
-                    pass.set_pipeline(air);
-                    pass.draw(0..3, 0..1);
+                if let Some((air, floor)) = &air_pipe {
+                    for pipe in [air, floor] {
+                        pass.set_pipeline(pipe);
+                        pass.draw(0..3, 0..1);
+                    }
                 }
                 if let Some(disc) = &sun_disc {
                     pass.set_pipeline(disc);
@@ -1194,6 +1203,9 @@ enum SkyPass {
     Bodies,
     /// `fs_sky_air`: the air's in-scatter added.
     Air,
+    /// `fs_sky_floor`: the night sky's floor, the larger of it and the
+    /// scene (a max), alpha kept.
+    Floor,
 }
 
 /// The sky passes' layout: the apply block (11), the scene's depth (12) and
@@ -1266,9 +1278,19 @@ fn sky_pipeline(
         SkyPass::Disc => ("fs_sun_disc", F::One, F::One, "volumes sun disc"),
         SkyPass::Bodies => ("fs_sky_bodies", F::One, F::OneMinusSrcAlpha, "volumes sky bodies"),
         SkyPass::Air => ("fs_sky_air", F::One, F::One, "volumes sky air"),
+        SkyPass::Floor => ("fs_sky_floor", F::One, F::One, "volumes sky floor"),
     };
-    let colour = wgpu::BlendComponent { src_factor: src, dst_factor: dst, operation: wgpu::BlendOperation::Add };
-    let alpha = wgpu::BlendComponent { src_factor: F::Zero, dst_factor: F::One, operation: wgpu::BlendOperation::Add };
+    // A max takes factors of one; the floor's alpha is 0, so the max keeps
+    // the scene's.
+    let (colour, alpha) = if matches!(pass, SkyPass::Floor) {
+        let max = wgpu::BlendComponent { src_factor: F::One, dst_factor: F::One, operation: wgpu::BlendOperation::Max };
+        (max, max)
+    } else {
+        (
+            wgpu::BlendComponent { src_factor: src, dst_factor: dst, operation: wgpu::BlendOperation::Add },
+            wgpu::BlendComponent { src_factor: F::Zero, dst_factor: F::One, operation: wgpu::BlendOperation::Add },
+        )
+    };
     let pipeline_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
         label: Some(label),
         bind_group_layouts: &[Some(layout)],

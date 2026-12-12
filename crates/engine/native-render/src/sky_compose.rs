@@ -95,6 +95,29 @@ pub fn twinkle(phase: f32, seconds: f32, t_view: [f32; 3]) -> [f32; 3] {
 /// displayed air: the blue-black the in-scatter lacks once the sun is
 /// well down.
 pub const NIGHT_AIR: f32 = 0.5;
+/// The night sky's least luminance on the target (about 12 of 255): the
+/// night's floor colour (`day_cycle::Night::floor_colour`, blue-white) at
+/// this brightness, laid as a max after the air ([`night_floor`],
+/// `volumes.wgsl`'s `fs_sky_floor`), so a map whose night shows only the
+/// air's floor (Sanctuary's, about 4) reads blue-black and a brighter one
+/// is left as it is.
+pub const NIGHT_FLOOR: f32 = 0.047;
+
+/// The night sky's floor at the dome's share `w`, for the night's floor
+/// colour `floor` (its hue only; the moon's blue-white with none).
+pub fn night_floor(floor: [f32; 3], w: f32) -> [f32; 3] {
+    let l = 0.2126 * floor[0] + 0.7152 * floor[1] + 0.0722 * floor[2];
+    let hue = if l > 1e-6 { floor.map(|c| c / l) } else { [0.86, 1.03, 1.39] };
+    hue.map(|h| (1.0 - w.clamp(0.0, 1.0)) * NIGHT_FLOOR * h)
+}
+
+/// A sky pixel after the floor: the larger of it and [`night_floor`], a
+/// channel (the shader's max blend).
+pub fn floored(pixel: [f32; 3], floor: [f32; 3], w: f32) -> [f32; 3] {
+    let f = night_floor(floor, w);
+    std::array::from_fn(|c| pixel[c].max(f[c]))
+}
+
 /// The least the dome's multiplier is, so a body drawn divided by it
 /// (`volumes.wgsl`'s `sky_k`) stays in range.
 pub const K_MIN: f32 = 0.03;
@@ -285,7 +308,7 @@ pub fn wgsl() -> String {
     format!(
         "const AIR_BOTTOM: f32 = {:?};\nconst AIR_SPAN: f32 = {:?};\nconst AIR_EYE: f32 = {:?};\n\
          const TWINKLE_AMP: f32 = {:?};\nconst TWINKLE_P0: f32 = {:?};\nconst TWINKLE_P1: f32 = {:?};\n\
-         const STAR_GAIN: f32 = {:?};\nconst DOME_GAIN: f32 = {:?};\nconst NIGHT_AIR: f32 = {:?};\nconst K_MIN: f32 = {:?};\nconst FOOT_Z: f32 = {:?};\n",
+         const STAR_GAIN: f32 = {:?};\nconst DOME_GAIN: f32 = {:?};\nconst NIGHT_FLOOR: f32 = {:?};\nconst NIGHT_AIR: f32 = {:?};\nconst K_MIN: f32 = {:?};\nconst FOOT_Z: f32 = {:?};\n",
         model::BOTTOM,
         model::TOP - model::BOTTOM,
         model::EYE_ALTITUDE,
@@ -294,6 +317,7 @@ pub fn wgsl() -> String {
         TWINKLE_PERIODS[1],
         STAR_GAIN,
         DOME_GAIN,
+        NIGHT_FLOOR,
         NIGHT_AIR,
         K_MIN,
         FOOT_DEGREES.to_radians().sin(),
@@ -430,6 +454,24 @@ mod tests {
         assert!(new >= 0.8 * noon_lit * tv[1], "the lit side stands: {new} for noon {noon_lit}");
         let day = body_on_target(noon_lit, 1.0, false);
         assert_eq!(day, noon_lit, "by day the divide is exact");
+    }
+
+    /// The night's floor lifts a sky that shows only the air's floor
+    /// (Sanctuary's, about 4 of 255) to a readable blue-black of 10 to 15,
+    /// leaves a brighter one (a star, a lit dome) as it is, and is nothing
+    /// by day.
+    #[test]
+    fn the_night_sky_never_falls_under_a_readable_blue_black() {
+        let floor = crate::day_cycle::Night::default().floor_colour();
+        let air_only = air_add([0.0; 3], floor, 0.0);
+        let lum255 = |c: [f32; 3]| 255.0 * (0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2]);
+        assert!(lum255(air_only) < 6.0, "the air alone is about 4: {}", lum255(air_only));
+        let lifted = floored(air_only, floor, 0.0);
+        assert!((10.0..=15.0).contains(&lum255(lifted)), "{}", lum255(lifted));
+        assert!(lifted[2] > lifted[1] && lifted[1] > lifted[0], "blue-black: {lifted:?}");
+        let star = [0.4, 0.42, 0.45];
+        assert_eq!(floored(star, floor, 0.0), star, "a brighter pixel is left as it is");
+        assert_eq!(floored([0.0; 3], floor, 1.0), [0.0; 3], "nothing by day");
     }
 
     /// A sky with no stars part keeps its dome at night at the low gain,
