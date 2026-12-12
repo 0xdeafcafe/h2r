@@ -362,6 +362,9 @@ fn the_first_persons_native_parts_blend_in_the_blended_camera() {
     assert_eq!(out.counts.parts_blended, 2, "the scene's own part and the native one");
     assert_eq!(out.counts.parts_snapped, 0);
 
+    assert_eq!(out.counts.native_parts_blended, 1);
+    assert_eq!(out.counts.native_parts_snapped, 0);
+
     // `apply` puts the blended rows where the family's stage reads them.
     let drawn = out.apply(&b);
     assert_ne!(drawn.rows_of_native(&drawn.native_parts[0]), b.rows_of_native(&b.native_parts[0]));
@@ -389,6 +392,9 @@ fn a_native_part_with_no_earlier_twin_draws_at_the_newer_tick() {
     let out = blend(&a, &b, 0.5);
     let r = b.native_parts[0].rows.clone();
     assert_eq!(out.rows[r.start as usize..r.end as usize], b.rows[r.start as usize..r.end as usize]);
+    assert_eq!(out.counts.native_parts_blended, 0);
+    assert_eq!(out.counts.native_parts_snapped, 1);
+    assert_eq!(out.counts.native_parts_unmatched, 1);
     assert_eq!(out.counts.parts_snapped, 1);
 }
 

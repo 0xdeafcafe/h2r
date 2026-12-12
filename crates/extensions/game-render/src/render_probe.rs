@@ -39,6 +39,9 @@ fn display_rate_of(s: native_render::frame_graph::display_rate::DisplayRateStats
         objects_snapped: s.objects_snapped,
         parts_blended: s.parts_blended,
         parts_snapped: s.parts_snapped,
+        native_parts_blended: s.native_parts_blended,
+        native_parts_snapped: s.native_parts_snapped,
+        native_parts_unmatched: s.native_parts_unmatched,
         lights_blended: s.lights_blended,
     }
 }
@@ -392,6 +395,9 @@ mod tests {
             objects_snapped: 5,
             parts_blended: 40,
             parts_snapped: 6,
+            native_parts_blended: 15,
+            native_parts_snapped: 3,
+            native_parts_unmatched: 2,
             lights_blended: 8,
         });
         let v = serde_json::to_value(v).unwrap();
@@ -404,5 +410,8 @@ mod tests {
         assert_eq!((&v["marks_moved"], &v["marks_held"], &v["head_moved"]), (&json!(11), &json!(2), &json!(3)));
         assert_eq!((&v["objects_blended"], &v["objects_snapped"]), (&json!(21), &json!(5)));
         assert_eq!((&v["parts_blended"], &v["parts_snapped"], &v["lights_blended"]), (&json!(40), &json!(6), &json!(8)));
+        assert_eq!(v["native_parts_blended"], 15);
+        assert_eq!(v["native_parts_snapped"], 3);
+        assert_eq!(v["native_parts_unmatched"], 2);
     }
 }
