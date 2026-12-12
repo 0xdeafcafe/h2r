@@ -369,6 +369,27 @@ impl Sound {
     }
 }
 
+/// Only a blank zone entry can use another populated export of this
+/// sound. A conflicting owner or damaged segment remains a hard error.
+pub fn samples<R: Read + Seek>(
+    set: &mut MapSet<R>,
+    zone: &Zone,
+    play: &Play,
+    owner: TagId,
+    sound: &Sound,
+) -> Result<Vec<u8>> {
+    let index = (sound.resource & 0xffff) as usize;
+    if zone.resources.get(index).is_some_and(|e| e.is_empty()) {
+        if let Some(resources) = &set.resources
+            && let Some(bytes) = resources.sound(sound)?
+        {
+            return Ok(bytes);
+        }
+        return Err(Error::NoData(format!("{}: empty sound resource {index}, no matching samples", sound.name)));
+    }
+    resource_bytes(set, zone, play, owner, sound.resource)
+}
+
 /// The bytes of the resource `datum` names (its low 16 bits index the
 /// zone's table), which must be `owner`'s: its segment's parts, bounded
 /// ([`MapSet::segment_bytes`]).

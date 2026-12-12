@@ -8,7 +8,7 @@
 //! request (default every multiplayer map of the disc, [`disc_maps`]), the
 //! import opens the map and the shared maps
 //! its `play` tag names. One index of the disc's populated bitmap rows
-//! ([`h3_map::disc::bitmap_index`]) serves the whole export.
+//! ([`h3_map::disc::resource_index`]) serves the whole export.
 //!
 //! | Step | Entry | Puts |
 //! |---|---|---|
@@ -68,7 +68,7 @@ use crate::h3_store_losses::{self, Loss};
 
 /// Raised when this import's output changes for the same source. Part of
 /// every inputs hash and of the converter version the store records.
-pub const CONVERTER: u32 = 143;
+pub const CONVERTER: u32 = 144;
 
 /// The maps imported when none is asked for: every `maps/*.map` of the disc
 /// whose header says multiplayer (`h3_map::disc::multiplayer_maps`; the
@@ -495,30 +495,30 @@ const WORKER_STACK: usize = 64 << 20;
 const DEFAULT_BITMAPS: &str = "shaders\\default_bitmaps\\";
 
 type SourceReader = xiso::FileSlice<BufReader<File>>;
-type SourceBitmaps = Arc<h3_map::bitmap::BitmapIndex<SourceReader>>;
+type SourceResources = Arc<h3_map::resource_index::ResourceIndex<SourceReader>>;
 
 /// Build the source table on the first actual conversion. A dry run or a
 /// run that skips every map has no bitmap tags to read.
 fn indexed_set(
     iso: &Path,
     stem: &str,
-    bitmaps: &mut Option<SourceBitmaps>,
+    bitmaps: &mut Option<SourceResources>,
     say: &mut dyn FnMut(String),
 ) -> Result<h3_map::resource::MapSet<SourceReader>> {
     let open = || File::open(iso).map(BufReader::new);
     let mut set = disc::open_set(open, stem)
         .with_context(|| format!("opening {stem} and its shared maps from {}", iso.display()))?;
     if bitmaps.is_none() {
-        *bitmaps = Some(Arc::new(disc::bitmap_index(open, say)?));
+        *bitmaps = Some(Arc::new(disc::resource_index(open, say)?));
     }
-    set.bitmaps.clone_from(bitmaps);
+    set.resources.clone_from(bitmaps);
     Ok(set)
 }
 
 /// What one import carries from map to map.
 #[derive(Default)]
 struct Run {
-    bitmaps: Option<SourceBitmaps>,
+    bitmaps: Option<SourceResources>,
     /// The console's memory of what it said ([`Console`]).
     console: Console,
     /// Time per phase ([`Timings`]).
@@ -533,7 +533,7 @@ struct Run {
 /// A map's lightmap bundles and texture packs, built once its level step is
 /// done: they read the disc, write files of their own and touch no store.
 struct Job {
-    bitmaps: SourceBitmaps,
+    bitmaps: SourceResources,
     /// The map's stem.
     stem: String,
     /// Its structure BSPs.
@@ -554,7 +554,7 @@ struct JobDone {
 fn deferred(r: &Request, job: &Job) -> std::result::Result<JobDone, String> {
     let open_image = || File::open(r.iso).map(BufReader::new);
     let mut set = disc::open_set(open_image, &job.stem).map_err(|e| format!("opening {} for its lightmaps: {e}", job.stem))?;
-    set.bitmaps = Some(job.bitmaps.clone());
+    set.resources = Some(job.bitmaps.clone());
     let mut scratch = MapReport { stem: job.stem.clone(), ..MapReport::default() };
     let t = Instant::now();
     let checksums = lightmaps(r.data, &job.stem, &mut set, job.bsps, &mut scratch);
@@ -611,9 +611,8 @@ fn finish_deferred(r: &Request, store: &mut Store, run: &mut Run, maps: &mut [Ma
             }
             Err(why) => vec![(structure::key(Game::Halo3.prefix(), FourCC(*b"scnr"), &job.stem), format!("lightmaps and texture packs: {why}"))],
         };
-        for (key, why) in &errors {
-            store.record_error(&job.stem, key, why).map_err(|e| anyhow!("{e}"))?;
-        }
+        store.record_errors(&job.stem, errors.iter().map(|(k, why)| (k, why.as_str())))
+            .map_err(|e| anyhow!("{e}"))?;
         report.errors.extend(errors);
     }
     Ok(())
@@ -757,9 +756,8 @@ fn import_map(r: &Request, shared: &Shared, store: &mut Store, glyphs: &mut Weap
     let t = Instant::now();
     let (bsps, materials) = structures(store, &source, &mut set, &map_globals, fogged, &mut report, &mut variants, r.data);
     run.timings.add("structure BSPs", t.elapsed());
-    for (key, why) in &report.errors {
-        store.record_error(&source.stem, key, why).map_err(|e| anyhow!("{e}"))?;
-    }
+    store.record_errors(&source.stem, report.errors.iter().map(|(k, why)| (k, why.as_str())))
+        .map_err(|e| anyhow!("{e}"))?;
     let sounds = report.sounds.stored.clone();
     // What the disc says of the level for the map list: its names,
     // descriptions and picture (docs/games/h3/level-info.md).
@@ -811,7 +809,7 @@ fn import_map(r: &Request, shared: &Shared, store: &mut Store, glyphs: &mut Weap
     // in parallel (`finish_deferred`): the packs read the object models the
     // level step named.
     run.jobs.push(Job {
-        bitmaps: set.bitmaps.clone().expect("indexed set"),
+        bitmaps: set.resources.clone().expect("indexed set"),
         stem: source.stem.clone(),
         bsps: bsps.len(),
         objects: report.level.object_methods.iter().cloned().collect(),

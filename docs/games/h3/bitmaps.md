@@ -81,7 +81,7 @@ The shifts the disc's pairs decode at, each the rule's:
 
 A bitmap whose zone row is blank (type `0xff`, no owner, no segment) has no pixels in the level: not in its pages, not in the tag (`processed_pixel_data` empty), and `shared.map` and `campaign.map` are page stores with no tag index and no zone. The cache builder blanks the row of a bitmap no content of the level loads (a decal system with no placement, a default map no shader draws with), and the tag stays because another tag names it. The same tag is filled in the maps that do load it, and it is one tag: the same picture in every map.
 
-The exporter builds one bitmap index for the entire disc (`disc::bitmap_index`). Each populated row records the tag path, image number, image layout and the resource file, page and offset for each resolution. The index retains just those records and the bounded resource streams. Reading a blank row requires a matching path, image number, size, type, format, mip count and interleave layout.
+The exporter builds one bitmap index for the entire disc (`disc::resource_index`). Each populated row records the tag path, image number, image layout and the resource file, page and offset for each resolution. The index retains just those records and the bounded resource streams. Reading a blank row requires a matching path, image number, size, type, format, mip count and interleave layout.
 
 `h3_store_import::indexed_set` shares this index between the level conversions and the workers writing lightmaps and texture packs. They read pixel data on demand. A standalone map reader without the export index has only the level and its declared shared resources.
 

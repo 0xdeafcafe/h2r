@@ -37,6 +37,7 @@ pub mod level_info;
 mod map;
 pub mod material;
 pub mod resource;
+pub mod resource_index;
 pub mod shader;
 pub mod sound;
 pub mod tag;

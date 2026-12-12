@@ -1075,14 +1075,14 @@ fn disc_a_bitmap_the_level_blanks_reads_from_the_main_menu_map() {
 /// outlives them and is shared by all requests in the disc tests.
 fn disc_indexed_set(stem: &str) -> Option<crate::resource::MapSet<xiso::FileSlice<std::io::BufReader<std::fs::File>>>> {
     type Reader = xiso::FileSlice<std::io::BufReader<std::fs::File>>;
-    static INDEX: std::sync::OnceLock<Arc<BitmapIndex<Reader>>> = std::sync::OnceLock::new();
+    static INDEX: std::sync::OnceLock<Arc<crate::resource_index::ResourceIndex<Reader>>> = std::sync::OnceLock::new();
     let path = iso_path()?;
     let mut set = disc_set(stem)?;
-    let index = INDEX.get_or_init(|| Arc::new(crate::disc::bitmap_index(
+    let index = INDEX.get_or_init(|| Arc::new(crate::disc::resource_index(
         || std::fs::File::open(&path).map(std::io::BufReader::new),
         |warning| eprintln!("{warning}"),
     ).unwrap()));
-    set.bitmaps = Some(index.clone());
+    set.resources = Some(index.clone());
     Some(set)
 }
 
@@ -1143,4 +1143,36 @@ fn disc_2d_pairs_of_two_sizes_read() {
             assert!(levels[0].data.windows(2).any(|p| p[0] != p[1]), "{stem} {name} image {i}: a flat picture");
         }
     }
+}
+
+#[test]
+#[ignore = "reads the Halo 3 disc ($H3_ISO)"]
+fn disc_the_sound_index_resolves_blank_rows_only_with_matching_layout() {
+    use crate::sound::{Gestalt, samples};
+    let mut set = disc_indexed_set("guardian").expect("set H3_ISO");
+    let zone = set.main.zone().unwrap();
+    let play = set.main.play().unwrap();
+    let gestalt = Gestalt::read(&mut set.main).unwrap();
+    let mut recovered = Vec::new();
+    for id in set.main.tags_of_group(crate::FourCc::new("snd!").unwrap()) {
+        let name = set.main.tag_name(id).unwrap().to_owned();
+        let tag = set.main.read_typed(id).unwrap();
+        let mut sound = gestalt.sound(&set.main, &tag, &name).unwrap();
+        if !zone.resources[(sound.resource & 0xffff) as usize].is_empty() {
+            continue;
+        }
+        let bytes = match samples(&mut set, &zone, &play, id, &sound) {
+            Ok(b) => b,
+            Err(Error::NoData(_)) => continue,
+            Err(e) => panic!("{name}: {e}"),
+        };
+        assert!(!bytes.is_empty(), "{name}");
+        for p in sound.ranges.iter().flat_map(|r| &r.permutations) {
+            assert!(!sound.permutation_bytes(&bytes, p).unwrap().is_empty(), "{name}");
+        }
+        sound.codec.compression = 255;
+        assert!(matches!(samples(&mut set, &zone, &play, id, &sound), Err(Error::NoData(_))));
+        recovered.push(name);
+    }
+    assert!(!recovered.is_empty(), "Guardian has blank sound rows with populated exports elsewhere");
 }

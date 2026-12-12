@@ -13,10 +13,6 @@
 //!
 //! `docs/games/h3/bitmaps.md` has the layout and its evidence.
 
-#[path = "bitmap_index.rs"]
-mod index;
-pub use index::BitmapIndex;
-
 use std::io::{Read, Seek};
 use std::sync::Arc;
 
@@ -705,7 +701,7 @@ fn native_order(format: Format, data: &mut [u8]) {
     }
 }
 
-fn span_slice(page: &[u8], at: usize) -> Result<&[u8]> {
+pub(crate) fn span_slice(page: &[u8], at: usize) -> Result<&[u8]> {
     page.get(at..).ok_or(Error::Bounds { what: "bitmap pixels", offset: at as u64, size: 0, limit: page.len() as u64 })
 }
 
@@ -840,7 +836,7 @@ pub fn read_levels<R: Read + Seek>(
 
 /// Whether `a` and `b` are the same picture: what a bitmap of the same name
 /// in another map must match before its pixels stand in for ours.
-fn same_picture(a: &Image, b: &Image) -> bool {
+pub(crate) fn same_picture(a: &Image, b: &Image) -> bool {
     (a.width, a.height, a.depth, a.kind, a.format, a.mip_count, a.more_flags, a.high_size > 0, a.interleaved)
         == (b.width, b.height, b.depth, b.kind, b.format, b.mip_count, b.more_flags, b.high_size > 0, b.interleaved)
 }
@@ -852,7 +848,7 @@ fn read_levels_shared<R: Read + Seek>(set: &mut MapSet<R>, bm: &Bitmap, tag: Tag
     let none = || Error::NoData(why.clone());
     let name = set.main.tag_name(tag).ok_or_else(none)?.to_owned();
     let img = &bm.images[index];
-    if let Some(source) = &set.bitmaps {
+    if let Some(source) = &set.resources {
         return source.levels(&name, index, img)?.ok_or_else(|| {
             Error::NoData(format!("{why}: no matching source bitmap {NOWHERE_BY_DESIGN}"))
         });
