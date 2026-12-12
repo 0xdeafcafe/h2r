@@ -42,7 +42,7 @@ this session says **added, unsaved**.
 |---|---|
 | Up/Down | moves the highlight through the list |
 | Enter | sets the highlighted string, else the text if the map has it; text the map lacks keeps the list open on its Add row |
-| A click on a suggestion | sets it |
+| A click on a suggestion | sets that row on release. Pressing inside the list keeps the field open even if the typed text already matches another string |
 | Leaving the box | sets text the map has; an empty box sets no string; text the map lacks stays in the list until a click elsewhere, which reverts it |
 | Esc | reverts |
 | **Add as new string ID** | adds the text and sets the field (below). Off, with why on hover, when `TagDoc::check_new_string` refuses it: empty, a control character, a space at either end, 128 bytes or more, or already in the map |

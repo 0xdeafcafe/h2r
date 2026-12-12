@@ -19,7 +19,7 @@ forces, or touches another repository.
 | LFS | The attributes file sends PNG, JPG, TGA, DDS, WAV, OGG, FLAC, MP3, GLB and FBX through Git LFS (`history::ATTRIBUTES`). The user installs and configures LFS with the standard client; without it Git stores the bytes. Studio has no LFS host, remote or fetch |
 | Credentials, identity | Studio asks for neither. A commit without an author identity is refused with the `git config` lines to run |
 | Stale view | `Status::state` fingerprints the branch, `HEAD`, every changed path and each changed file's size and time. Every edit passes the state it was made from (`expect`); `Repo::expect` refuses it once anything moved, so a restore never discards an edit made after the diff was read |
-| Studio drafts | Unsaved edits held in Studio (`App::history_drafts`: dirty tabs, else dirty tools) are not files, so no status, stage or commit sees them. The window names them apart; a commit answers with them; a switch that moves files is refused while any is held |
+| Studio drafts | Unsaved edits held in Studio (`App::history_drafts`: dirty tabs, else dirty tools, and every HaloScript text draft with changes the map does not hold, shown or not) are not files, so no status, stage or commit sees them. The window names them apart; a commit answers with them; a switch that moves files is refused while any is held |
 
 ## Operations
 

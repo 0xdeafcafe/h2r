@@ -40,8 +40,8 @@ Send makes an **Agent request** (`app::agent_edit`), numbered, and its message n
 
 | reason | Refused |
 |---|---|
-| `stale` | an edit or `review.add` once Studio has another map or package open, or the subject tag is gone (`stale_reason`) |
-| `scope` | Calls outside the request, including edits to another tag or squad, history commands, document undo or redo and further edits after a proposal goes to review |
+| `stale` | an edit or `review.add` once Studio has another map or package open, the subject tag is gone, or the subject squad's index holds another name (`stale_reason`, `App::agent_fresh`) |
+| `scope` | Calls outside the request, including edits to another tag or squad, removing the requested squad, history commands, document undo or redo and further edits after a proposal goes to review |
 | `save` | `doc.save`, `doc.save_as` |
 | `empty` | `review.add` before anything is staged |
 
@@ -50,6 +50,12 @@ gate resolves numeric tag IDs as well as paths before a write. Each
 successful edit records its undo steps against the request. A proposal
 locks further changes through Chat until the request ends.
 
+A squad request names its squad by index and name. The Chat's own rename
+(`encounters.edit` `set` with `name`) carries the request to the new name
+(`App::agent_attribute`), so `review.add` still goes through; the owner's
+rename, or anything else that puts another name at that index, is stale.
+The Chat may remove the squad's starting locations, not the squad: the
+next squad would take its index.
 
 **The comparison.** The tag's fields when Send was pressed (`tag.read`'s `fields`) against its fields now, one row per field path (`parts[1].value  4 → 6`, a block's count as `2 elements → 3 elements`), at most 64. It is drawn in the Ask Agent box where it was asked (the tag header, the Encounters inspector) and summed up by the chip beside the button (`#3 Proposed · 2 changed · review 12 pending`). It warns when the owner edited the tag since Send: the rows then include those edits.
 
@@ -200,7 +206,8 @@ The id is stored as `chat` in `<data>/studio/session.json` (`App::restore_snapsh
 | **Test**. Closing the view runs no `stop`; the id survives a restart. | `chat_closing_the_dock_never_stops_the_session`, `chat_session_survives_a_restart` |
 | **Test**. A box opened on another subject does not send. | `a_box_opened_on_another_subject_does_not_send` (`ui/console/ask.rs`) |
 | **Test**. The gate: stale map or package, scope of a tag and of a squad, saves, an empty review. | `a_request_is_stale_once_another_map_or_package_is_open`, `a_tag_request_admits_only_its_tag`, `a_squad_request_admits_only_edits_of_its_squad`, `a_stale_request_refuses_the_chats_edit` |
-| **Test**. A Chat edit is compared, grouped at `review.add` and rolled back with its review discarded; an edit of another tag is undone; the owner's later edit holds the rollback back. | `a_chat_edit_is_compared_grouped_and_rolled_back_with_its_review`, `an_edit_of_another_tag_is_undone_and_refused`, `the_owners_later_edit_holds_back_the_rollback` (`app/agent_edit_tests.rs`) |
+| **Test**. A Chat edit is compared, grouped at `review.add` and rolled back with its review discarded; an edit of another tag is undone; the owner's later edit holds the rollback back. | `a_chat_edit_is_compared_grouped_and_rolled_back_with_its_review`, `an_edit_of_another_tag_is_refused_before_the_write`, `the_owners_later_edit_holds_back_the_rollback` (`app/agent_edit_tests.rs`) |
+| **Test**. The Chat's own rename keeps a squad request; the owner's makes it stale; the squad is not removed. | `the_chats_own_rename_keeps_the_squad_request`, `the_owners_rename_of_the_squad_still_makes_the_request_stale`, `the_chat_cannot_remove_the_requested_squad`, `a_squad_request_may_remove_its_spawns_but_not_the_squad` (`app/agent_edit_tests.rs`) |
 | **Code**. The Rush host starts in its own process session. | Rush's `rush-host` client (`setsid` before exec) |
 
 ## Not verified

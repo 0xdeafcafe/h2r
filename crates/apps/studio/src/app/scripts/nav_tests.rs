@@ -166,3 +166,80 @@ fn an_edit_and_a_selection_reach_the_widget_and_a_replaced_draft_forgets_them() 
     d.take_map("(c)");
     assert!(d.caret.edit.is_none() && d.caret.at == 0);
 }
+
+#[test]
+fn project_history_holds_a_draft_until_it_is_saved_or_reverted() {
+    let t = Temp::new("scripts-nav-history-drafts");
+    let mut app = open(&t);
+    let (key, source) = {
+        let l = loaded(&app);
+        let e = l.entry(Item::Script(0)).unwrap();
+        (Key::of(&l.map, e), e.source.source.clone())
+    };
+    let held = |app: &App| {
+        app.history_drafts()
+            .iter()
+            .any(|t| t.contains("HaloScript"))
+    };
+    app.scripts
+        .drafts
+        .borrow_mut()
+        .insert(key.clone(), Draft::new(&source));
+    assert!(!held(&app), "an untouched draft holds nothing");
+    let mine = format!("{source} ; mine");
+    app.scripts
+        .drafts
+        .borrow_mut()
+        .get_mut(&key)
+        .unwrap()
+        .replace(&mine);
+    // Hidden behind another tool.
+    app.dispatch(Action::SetTool(ToolKind::Scenario));
+    assert!(held(&app), "{:?}", app.history_drafts());
+    app.scripts
+        .drafts
+        .borrow_mut()
+        .get_mut(&key)
+        .unwrap()
+        .take_map(&source);
+    assert!(!held(&app), "reverted");
+    // Sent to be saved, but no compile wrote it.
+    {
+        let mut drafts = app.scripts.drafts.borrow_mut();
+        let d = drafts.get_mut(&key).unwrap();
+        d.replace(&mine);
+        d.asked = Some(Asked {
+            compile: app.scripts.compiles,
+            revision: d.revision,
+            apply: true,
+        });
+    }
+    app.scripts.compile = None;
+    assert!(held(&app), "no compile wrote it");
+    // Typed back to what the map has.
+    app.scripts
+        .drafts
+        .borrow_mut()
+        .get_mut(&key)
+        .unwrap()
+        .replace(&source);
+    assert!(!held(&app));
+    // A draft of a map that is not open is still held.
+    let other = Key {
+        map: "another".to_owned(),
+        ..key
+    };
+    let mut d = Draft::new("(a)");
+    d.replace("(b)");
+    app.scripts.drafts.borrow_mut().insert(other, d);
+    assert!(held(&app));
+}
+
+#[test]
+fn a_draft_is_unsaved_only_with_text_the_map_does_not_hold() {
+    let mut d = Draft::new("(a)");
+    assert!(!d.unsaved(Some("(b)")) && !d.unsaved(None));
+    d.replace("(b)");
+    assert!(d.unsaved(Some("(a)")) && d.unsaved(None));
+    assert!(!d.unsaved(Some("(b)")));
+}

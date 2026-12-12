@@ -473,7 +473,11 @@ impl Clusters {
         {
             return Err(format!("no cluster {index}: the map has {count}"));
         }
-        if self.live_of(index) == edit.as_ref() {
+        // A second edit can arrive before the first write is acknowledged.
+        // Keep the last intent until the matching acknowledgement arrives,
+        // even on a quick drag back to the original value.
+        let sending = matches!(&self.flight, Some(Flight::Set(i, _)) if *i == index);
+        if !sending && !self.replacing() && self.live_of(index) == edit.as_ref() {
             self.pending.remove(&index);
         } else {
             self.pending.insert(index, edit);
@@ -524,9 +528,17 @@ impl Clusters {
         Some(file)
     }
 
+    pub fn replacing(&self) -> bool {
+        self.reapply || self.apply.is_some() || matches!(self.flight, Some(Flight::Apply(_)))
+    }
+
     /// Saves [`Self::effective`] as the map's file.
     pub fn save(&mut self, root: &Path) -> Result<PathBuf, String> {
         let map = self.map().ok_or("No game with this level is paired")?.to_owned();
+        self.writable()?;
+        if self.replacing() || self.stale_file {
+            return Err("Wait for the game to confirm the cluster file before saving".into());
+        }
         let file = self.effective().ok_or("The game's cluster edits are not read yet")?;
         let to = save(root, &map, &file, self.info.as_ref().map(|i| i.count))?;
         self.saved = Some(file);
@@ -607,7 +619,7 @@ impl Clusters {
             "pending": pending,
             "saved": self.saved.as_ref().map(|f| &f.clusters),
             "saved_differs": saved_differs,
-            "busy": self.flight.is_some(),
+            "busy": self.flight.is_some() || self.replacing(),
             "read_only": self.read_only,
             "note": self.note,
             "said": self.said,
@@ -921,6 +933,31 @@ mod tests {
         assert_eq!(s.save(&root).unwrap(), path(&root, "lockout"));
         assert!(load(&root, "lockout").unwrap().is_none(), "saving no edits removes the file");
         let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn returning_a_dial_to_its_original_value_while_sending_preserves_the_revert() {
+        let mut s = Clusters::default();
+        s.rescope(1, "lockout");
+        let first = Some(RenderClusterOverride { bounce: Some(2.0), ..Default::default() });
+        s.put(2, first.clone()).unwrap();
+        s.flight = Some(Flight::Set(2, first));
+        s.put(2, None).unwrap();
+        s.answer(1, Ok(json!({"map":"lockout","index":2,"revision":2,"override":{"bounce":2.0}})), Instant::now());
+        assert_eq!(s.pending.get(&2), Some(&None));
+    }
+
+    #[test]
+    fn saving_during_a_whole_file_change_cannot_replace_the_saved_file() {
+        let mut s = Clusters::default();
+        s.rescope(1, "lockout");
+        s.stale_file = false;
+        s.live = Some(RenderClusterOverrideFile { map: "lockout".into(), clusters: Vec::new() });
+        s.clear_all().unwrap();
+        assert!(s.save(&root()).is_err());
+        assert_eq!(s.json()["busy"], true);
+        s.flight = s.apply.take().map(Flight::Apply);
+        assert!(s.save(&root()).is_err());
     }
 
     #[test]

@@ -250,6 +250,12 @@ impl Draft {
         self.text != self.base
     }
 
+    /// Whether dropping the draft would lose text: its own changes, which
+    /// the map's source `now` (`None`: not read) does not hold.
+    pub fn unsaved(&self, now: Option<&str>) -> bool {
+        self.changed() && now != Some(self.text.as_str())
+    }
+
     /// Takes `text` as the draft.
     pub fn replace(&mut self, text: &str) {
         self.text = text.to_owned();

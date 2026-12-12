@@ -34,7 +34,8 @@ use crate::ui::{controls, states};
 #[path = "script_ai.rs"]
 mod ai_edit;
 
-/// The tab's own state: the searches, the drafts and the way back.
+/// The tab's own state: the searches and the way back. The drafts are
+/// `app::ScriptsTool`'s.
 #[derive(Default)]
 pub struct ScriptsUi {
     pub filter: String,
@@ -42,8 +43,6 @@ pub struct ScriptsUi {
     pub builtins: String,
     /// The recording shown under Recordings (an index into the block).
     pub recording: Option<usize>,
-    /// The definitions being edited.
-    drafts: nav::Drafts,
     history: nav::History,
     /// The map the history is of.
     map: String,
@@ -123,15 +122,14 @@ fn sync(app: &App, st: &mut ScriptsUi, l: &Loaded) {
         st.mark = None;
     }
     st.history.note(app.scripts.selected);
-    for (key, draft) in &mut st.drafts {
+    for (key, draft) in app.scripts.drafts.borrow_mut().iter_mut() {
         if key.map != l.map {
             continue;
         }
         let Some(e) = l.entries.iter().find(|e| DraftKey::of(&l.map, e) == *key) else {
             continue;
         };
-        let saved = draft.asked.is_some_and(|a| a.apply)
-            && matches!(outcome_of(app, draft), Some(Outcome::Done(r)) if r.applied);
+        let saved = app.script_draft_saved(draft);
         if saved || e.source.source != draft.base {
             draft.follow(&e.source.source, saved);
         }
@@ -180,6 +178,7 @@ pub fn list(
     }
     external_row(ui, app, st, l, actions);
     definitions(ui, app, st, l, actions);
+    orphaned_drafts(ui, app, l);
     ui.spacing();
     if theme::fold(ui, "Evaluate in game##scripts-eval-fold", false) {
         eval_row(ui, app, st, actions);
@@ -192,6 +191,34 @@ pub fn list(
     }
     if theme::fold(ui, "Script documentation##scripts-doc-fold", false) {
         doc_row(ui, app, Some(l), dialogs, actions);
+    }
+}
+
+/// Drafts of definitions the map no longer has. No definition shows them,
+/// and project history refuses a switch while they are held.
+fn orphaned_drafts(ui: &Ui, app: &App, l: &Loaded) {
+    let mut drafts = app.scripts.drafts.borrow_mut();
+    let gone: Vec<DraftKey> = drafts
+        .iter()
+        .filter(|(k, d)| {
+            k.map == l.map
+                && d.changed()
+                && !l.entries.iter().any(|e| DraftKey::of(&l.map, e) == **k)
+        })
+        .map(|(k, _)| k.clone())
+        .collect();
+    for key in gone {
+        ui.text_colored(theme::WARN, format!("{} has a draft but left the map", key.name));
+        let id = format!("{}-{}", key.global, key.name);
+        if controls::ghost(ui, "Copy draft", &format!("script-orphan-copy-{id}"))
+            && let Some(d) = drafts.get(&key)
+        {
+            ui.set_clipboard_text(&d.text);
+        }
+        controls::same_line_if_fits(ui, "Discard draft");
+        if controls::ghost(ui, "Discard draft", &format!("script-orphan-discard-{id}")) {
+            drafts.remove(&key);
+        }
     }
 }
 
@@ -255,8 +282,10 @@ fn definitions(
             theme::section(ui, if global { "Globals" } else { "Scripts" });
             section = Some(global);
         }
-        let unsaved = st
+        let unsaved = app
+            .scripts
             .drafts
+            .borrow()
             .get(&DraftKey::of(&l.map, e))
             .is_some_and(Draft::changed);
         let meta = if global {
@@ -689,12 +718,13 @@ pub fn source(
         st.ai_for = Some(key.clone());
         st.ai.clear();
     }
-    header(ui, st, fonts, l, e, &key, actions);
-    if st.drafts.contains_key(&key) {
+    header(ui, app, st, fonts, l, e, &key, actions);
+    let drafting = app.scripts.drafts.borrow().contains_key(&key);
+    if drafting {
         draft_view(ui, app, st, fonts, l, e, &key, actions);
     } else {
         if controls::action(ui, "Edit", "script-edit") {
-            st.drafts.insert(key.clone(), Draft::new(&e.source.source));
+            app.scripts.drafts.borrow_mut().insert(key.clone(), Draft::new(&e.source.source));
         }
         if ui.is_item_hovered() {
             ui.tooltip_text("Edit this definition's source here; Save checks it before updating the map");
@@ -709,6 +739,7 @@ pub fn source(
 /// **Back**, the name, what it is, and where the draft stands.
 fn header(
     ui: &Ui,
+    app: &App,
     st: &mut ScriptsUi,
     fonts: &Fonts,
     l: &Loaded,
@@ -732,7 +763,8 @@ fn header(
     }
     ui.same_line();
     ui.text_disabled(format!("{} · {} · {} nodes", e.kind, e.type_name, e.nodes));
-    if st.drafts.get(key).is_some_and(Draft::changed) {
+    let drafts = app.scripts.drafts.borrow();
+    if drafts.get(key).is_some_and(Draft::changed) {
         ui.text_colored(theme::WARN, format!("Unsaved draft · Save writes it to {}", l.map));
     } else {
         ui.text_disabled(format!("As {} has it", l.map));
@@ -743,8 +775,7 @@ fn header(
         );
     }
     // The other drafts with changes, one press away.
-    let others: Vec<(Item, &str)> = st
-        .drafts
+    let others: Vec<(Item, &str)> = drafts
         .iter()
         .filter(|(k, d)| *k != key && k.map == l.map && d.changed())
         .filter_map(|(k, _)| l.entries.iter().find(|x| DraftKey::of(&l.map, x) == *k))
@@ -792,7 +823,8 @@ fn draft_view(
     key: &DraftKey,
     actions: &mut Vec<Action>,
 ) {
-    let Some(d) = st.drafts.get_mut(key) else {
+    let mut drafts = app.scripts.drafts.borrow_mut();
+    let Some(d) = drafts.get_mut(key) else {
         return;
     };
     let mut close = false;
@@ -865,7 +897,7 @@ fn draft_view(
     st.ai.draw(ui, app, e, d, actions);
     problems(ui, app, &mut st.code, l, key, d);
     if close {
-        st.drafts.remove(key);
+        drafts.remove(key);
         st.ai.clear();
     }
 }

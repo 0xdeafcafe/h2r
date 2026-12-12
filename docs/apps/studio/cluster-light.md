@@ -104,7 +104,11 @@ h2-editor call env.set '{"clusters": {"save": true}}'
 ```
 
 Answers `{clusters, said, saved_to}`. Edits land over the next frames:
-read `env.get` until `pending` is empty. REFUSED with no matched game, on
+read `env.get` until `pending` is empty. Send Save separately after
+Load, Reapply or Clear all, once `busy` is false. A combined whole-file
+change and save is refused before either runs.
+
+REFUSED with no matched game, on
 a game Studio did not start, and for an edit the checks refuse;
 INVALID_PARAMS for a malformed field.
 

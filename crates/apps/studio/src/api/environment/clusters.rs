@@ -101,7 +101,11 @@ fn parse(v: &Value) -> Result<Edit, RpcError> {
     if !wholes.is_empty() && one.is_some() {
         return Err(invalid("a whole-file change (load, reapply, clear \"all\") takes no one-cluster edit"));
     }
-    Ok(Edit { at, whole: wholes.first().copied(), one, save: flag(o, "save")? })
+    let save = flag(o, "save")?;
+    if save && !wholes.is_empty() {
+        return Err(invalid("Wait for load, reapply or clear all to finish, then save the confirmed file"));
+    }
+    Ok(Edit { at, whole: wholes.first().copied(), one, save })
 }
 
 /// `env.set {clusters: {...}}`.
@@ -145,6 +149,8 @@ mod tests {
         assert_eq!(parse(&json!({"clear": 4})).unwrap().one, Some((4, None)));
         for bad in [
             json!({"at": "here"}),
+            json!({"clear":"all","save":true}),
+            json!({"load":true,"save":true}),
             json!({"clear": "some"}),
             json!({"load": true, "reapply": true}),
             json!({"load": true, "set": {"index": 1, "override": {"bounce": 1.0}}}),

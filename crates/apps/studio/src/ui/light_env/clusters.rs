@@ -247,7 +247,9 @@ fn file_row(ui: &Ui, c: &mut Clusters, root: &std::path::Path) -> Option<String>
     };
     let ro = c.read_only.clone();
     let save = ToolItem::new(Mark::Font(theme::icon::SAVE), "env-cluster-save", "Save cluster light: keep these edits for this map");
-    let save_off = (!differs).then_some("Nothing changed since the last save");
+    let save_off = c.read_only.as_deref()
+        .or_else(|| c.replacing().then_some("Waiting for the game to confirm the cluster file"))
+        .or_else(|| (!differs).then_some("Nothing changed since the last save"));
     let load = ToolItem::new(Mark::Font(theme::icon::FOLDER_OPEN), "env-cluster-load", "Load the saved file again and put it on the game");
     let again = ToolItem::new(Mark::Font(theme::icon::ROTATE), "env-cluster-reapply", "Put the saved edits on the game again");
     let none = c.saved.is_none().then_some("Nothing is saved for this map");

@@ -4,11 +4,15 @@
 
 use agent_proto::Response;
 use map::TagId;
+use scenario_edit::encounters::{Target as Element, Val};
+use scenario_edit::fixture;
 use serde_json::{Value, json};
 use studio_proto::method as m;
 
 use super::*;
+use crate::api::Api;
 use crate::app::chat_session::EditContext;
+use crate::app::encounters::EncounterAction;
 use crate::app::review::{Kind, State as Verdict, Target};
 use crate::app::shell_tests::{self, Temp, kit_id};
 use crate::app::tag_tests::weap_id;
@@ -62,6 +66,16 @@ fn a_squad_request_admits_only_edits_of_its_squad() {
     assert!(in_scope(&squad, m::TAG_SET, &json!({"tag": "scnr:a10"})).is_err());
     // A renamed squad is the same request.
     assert!(squad.same(&Subject::Squad { scenario: r"scnr:a10".into(), index: 2, name: "elites".into() }));
+}
+
+#[test]
+fn a_squad_request_may_remove_its_spawns_but_not_the_squad() {
+    let squad = Subject::Squad { scenario: r"scnr:a10".into(), index: 2, name: "grunts".into() };
+    let remove = |target: Value| in_scope(&squad, m::ENCOUNTERS_EDIT, &json!({"op": "remove", "target": target}));
+    assert!(remove(json!({"kind": "start", "squad": 2, "index": 0})).is_ok());
+    assert!(remove(json!({"kind": "start", "squad": 1, "index": 0})).is_err());
+    assert!(remove(json!({"kind": "squad", "index": 2})).unwrap_err().contains("would take its number"));
+    assert!(remove(json!({"kind": "squad", "index": 1})).is_err());
 }
 
 #[test]
@@ -260,4 +274,71 @@ fn a_stale_request_refuses_the_chats_edit() {
     assert!(app.agent_roll_back(id).is_err());
     // Reads stay open.
     assert!(app.agent_gate(m::TAG_READ, &json!({"tag": key})).is_ok());
+}
+
+/// A window over the invented campaign encounter, with a request about its
+/// first squad.
+fn send_squad(t: &Temp) -> (App, Subject) {
+    let map = t.0.join("encounters.map");
+    std::fs::write(&map, fixture::fixture_with_encounters()).unwrap();
+    let mut app = App::new();
+    app.set_data_root(t.0.join("data"));
+    app.dispatch(Action::OpenSource(map));
+    let context = context(app.loaded_map().expect("a map is open"), None);
+    let subject = Subject::Squad { scenario: "scnr:test".into(), index: 0, name: "grunts".into() };
+    let ask = Ask { scope: AskScope { subject: subject.clone(), context }, request: "call them elites".into() };
+    app.agent_ask(ask).unwrap();
+    (app, subject)
+}
+
+fn set_name(name: &str) -> Value {
+    json!({"op": "set", "target": {"kind": "squad", "index": 0}, "fields": {"name": name}})
+}
+
+/// The Chat's rename, through the API's own `encounters.edit`.
+fn chat_rename(app: &mut App, name: &str) -> Result<Value, String> {
+    let params = set_name(name);
+    chat(app, m::ENCOUNTERS_EDIT, params.clone(), |app| {
+        Api::new().call(app, m::ENCOUNTERS_EDIT, params).unwrap()
+    })
+}
+
+fn review_squad() -> Value {
+    json!({"kind": "tag", "title": "squad", "target": {"tag": "scnr:test"}})
+}
+
+#[test]
+fn the_chats_own_rename_keeps_the_squad_request() {
+    let t = Temp::new("agent-squad-rename");
+    let (mut app, subject) = send_squad(&t);
+    chat_rename(&mut app, "vanguard").unwrap();
+    chat_rename(&mut app, "rearguard").unwrap();
+    assert_eq!(app.agent_view(&subject).unwrap().calls, 2);
+    let request = app.agent_edits.open().unwrap();
+    assert_eq!(request.scope.subject.label(), "Squad rearguard (#0)");
+    chat(&mut app, m::REVIEW_ADD, review_squad(), |_| json!({"id": 1})).unwrap();
+    assert_eq!(app.agent_edits.open().unwrap().phase, Phase::Proposed);
+}
+
+#[test]
+fn the_owners_rename_of_the_squad_still_makes_the_request_stale() {
+    let t = Temp::new("agent-squad-owner");
+    let (mut app, _) = send_squad(&t);
+    chat_rename(&mut app, "vanguard").unwrap();
+    let fields = vec![("name".to_owned(), Val::Text("mine".into()))];
+    assert!(app.encounter_apply(EncounterAction::Set { target: Element::Squad(0), fields }).is_ok());
+    for (method, params) in [(m::REVIEW_ADD, review_squad()), (m::ENCOUNTERS_EDIT, set_name("vanguard"))] {
+        let e = app.agent_gate(method, &params).unwrap_err();
+        assert_eq!(e.data.unwrap()["reason"], "stale", "{method}");
+    }
+}
+
+#[test]
+fn the_chat_cannot_remove_the_requested_squad() {
+    let t = Temp::new("agent-squad-remove");
+    let (mut app, _) = send_squad(&t);
+    let p = json!({"op": "remove", "target": {"kind": "squad", "index": 0}});
+    let why = chat(&mut app, m::ENCOUNTERS_EDIT, p, |_| panic!("the squad must never be removed")).unwrap_err();
+    assert!(why.contains("would take its number"), "{why}");
+    assert_eq!(app.encounters().unwrap().now.squads[0].name(), "grunts");
 }

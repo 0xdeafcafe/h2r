@@ -11,6 +11,12 @@
 //! string ID**, off with the reason when the text cannot be one
 //! ([`TagDoc::check_new_string`]). Adding is a [`TagAction::SetString`]:
 //! one undo step with the write, saved with the map.
+//!
+//! The mouse button going down on the list takes the focus from the box
+//! before a row's click lands (on release). So a press that starts on the
+//! list neither commits the typed text nor closes the list
+//! ([`Open::press`]); the text is committed by a later click elsewhere if
+//! the press chose nothing.
 use dear_imgui_rs::{Condition, Key, MouseButton, WindowFlags};
 use map::TagId;
 use tags::registry::Field;
@@ -37,6 +43,13 @@ pub(super) struct Open {
     /// Where the list hangs: the box's bottom left, and its width.
     anchor: [f32; 2],
     width: f32,
+    /// The list window's corners as last drawn (empty before that).
+    rect: [[f32; 2]; 2],
+    /// The mouse button is down from a press on the list.
+    held: bool,
+    /// A press on the list took the focus, so leaving the box has not
+    /// committed the text yet.
+    owed: bool,
 }
 
 impl Open {
@@ -51,6 +64,9 @@ impl Open {
             asked: false,
             anchor: [0.0; 2],
             width: 0.0,
+            rect: [[0.0; 2]; 2],
+            held: false,
+            owed: false,
         }
     }
 
@@ -71,6 +87,18 @@ impl Open {
         }
         self.query = typed.to_owned();
         self.rev = doc.rev();
+    }
+
+    /// Whether this frame belongs to a press that started on the list,
+    /// its release frame included.
+    fn press(&mut self, clicked: bool, down: bool, mouse: [f32; 2]) -> bool {
+        if clicked {
+            let [min, max] = self.rect;
+            self.held = (0..2).all(|i| mouse[i] >= min[i] && mouse[i] < max[i]);
+        }
+        let on_list = self.held;
+        self.held &= down;
+        on_list
     }
 
     fn step(&mut self, down: bool) {
@@ -123,6 +151,33 @@ pub(super) fn commit(typed: &str, current: &str, found: &Found, pick: Option<&Ma
     }
 }
 
+/// Whether the list closes on a frame where no row or **Add** was taken,
+/// and what that does. `idle`: neither the box nor a press on the list is
+/// in progress. `owed`: see [`Open::owed`].
+fn dismiss(
+    typed: &str,
+    current: &str,
+    found: &Found,
+    owed: bool,
+    escape: bool,
+    clicked_away: bool,
+    idle: bool,
+) -> Option<Commit> {
+    if escape {
+        return Some(Commit::Close);
+    }
+    if clicked_away {
+        if !owed {
+            return Some(Commit::Close);
+        }
+        return Some(match commit(typed, current, found, None, false) {
+            Commit::Keep => Commit::Close,
+            c => c,
+        });
+    }
+    (idle && typed == current).then_some(Commit::Close)
+}
+
 impl Cx<'_, '_> {
     /// The string ID box at `a` (`b` its bytes): the text of its value, the
     /// list while editing, and the Add row for new text.
@@ -166,8 +221,11 @@ impl Cx<'_, '_> {
         if active && ui.is_key_pressed(Key::UpArrow) {
             open.step(false);
         }
+        let clicked = ui.is_mouse_clicked(MouseButton::Left);
+        let on_list = open.press(clicked, ui.is_mouse_down(MouseButton::Left), ui.mouse_pos());
+        open.owed |= left && on_list;
         let mut done = None;
-        if entered || left {
+        if entered || (left && !on_list) {
             let pick = open.pick.and_then(|i| open.found.matches.get(i));
             match commit(&typed, &current, &open.found, pick, entered) {
                 Commit::Ask => open.asked = true,
@@ -178,8 +236,8 @@ impl Cx<'_, '_> {
         // The list: suggestions, the new-text row, and what keys do.
         let mut chosen = None;
         let mut add = false;
-        let mut list_hovered = false;
         if done.is_none() {
+            let mut rect = open.rect;
             let flags = WindowFlags::NO_DECORATION
                 | WindowFlags::ALWAYS_AUTO_RESIZE
                 | WindowFlags::NO_SAVED_SETTINGS
@@ -196,11 +254,14 @@ impl Cx<'_, '_> {
                     unsafe {
                         dear_imgui_rs::sys::igBringWindowToDisplayFront(dear_imgui_rs::sys::igGetCurrentWindow())
                     };
-                    list_hovered = ui.is_window_hovered();
                     (chosen, add) = list(ui, open, &typed);
+                    let ([x, y], [w, h]) = (ui.window_pos(), ui.window_size());
+                    rect = [[x, y], [x + w, y + h]];
                 });
+            if let Some(open) = self.st.strings.as_mut() {
+                open.rect = rect;
+            }
         }
-        let clicked_away = ui.is_mouse_clicked(MouseButton::Left) && !hovered && !list_hovered && !active;
         if let Some(v) = chosen {
             done = Some(Commit::Set(v));
         } else if add {
@@ -211,8 +272,18 @@ impl Cx<'_, '_> {
                 label: f.name.clone(),
             }));
             done = Some(Commit::Close);
-        } else if done.is_none() && (ui.is_key_pressed(Key::Escape) || clicked_away || (!active && typed == current)) {
-            done = Some(Commit::Close);
+        } else if done.is_none()
+            && let Some(open) = self.st.strings.as_ref()
+        {
+            done = dismiss(
+                &typed,
+                &current,
+                &open.found,
+                open.owed,
+                ui.is_key_pressed(Key::Escape),
+                clicked && !hovered && !on_list && !active,
+                !active && !on_list,
+            );
         }
         let Some(c) = done else {
             return;
@@ -348,5 +419,51 @@ mod tests {
         o.found = found(None, &[]);
         o.step(true);
         assert_eq!(o.pick, None);
+    }
+
+    /// An open list drawn from (0, 20) to (100, 80).
+    fn drawn() -> Open {
+        let mut o = Open::new((TagId(1), 0));
+        o.rect = [[0.0, 20.0], [100.0, 80.0]];
+        o
+    }
+
+    #[test]
+    fn a_press_on_the_list_lasts_until_its_release_frame() {
+        let mut o = drawn();
+        assert!(o.press(true, true, [5.0, 30.0]));
+        // Dragging off the list does not end it.
+        assert!(o.press(false, true, [500.0, 500.0]));
+        assert!(o.press(false, false, [5.0, 30.0]));
+        assert!(!o.press(false, false, [5.0, 30.0]));
+    }
+
+    #[test]
+    fn a_press_elsewhere_or_before_the_list_is_drawn_is_not_on_it() {
+        assert!(!drawn().press(true, true, [5.0, 10.0]));
+        assert!(!drawn().press(true, true, [100.0, 30.0]));
+        assert!(!Open::new((TagId(1), 0)).press(true, true, [0.0, 0.0]));
+    }
+
+    #[test]
+    fn an_unchanged_box_keeps_its_list_while_a_row_is_pressed() {
+        let f = found(None, &["rifle_heavy"]);
+        assert_eq!(dismiss("", "", &f, false, false, false, false), None);
+        assert_eq!(dismiss("", "", &f, false, false, false, true), Some(Commit::Close));
+    }
+
+    #[test]
+    fn text_a_list_press_did_not_commit_is_committed_by_a_click_away() {
+        let exact = found(Some(7), &["rifle", "rifle_heavy"]);
+        // After the press chose nothing, the list stays.
+        assert_eq!(dismiss("rifle", "old", &exact, true, false, false, true), None);
+        assert_eq!(dismiss("rifle", "old", &exact, true, false, true, true), Some(Commit::Set(7)));
+        assert_eq!(dismiss("", "old", &found(None, &[]), true, false, true, true), Some(Commit::Clear));
+    }
+
+    #[test]
+    fn a_click_away_never_adds_new_text_and_escape_never_commits() {
+        assert_eq!(dismiss("brand_new", "old", &found(None, &[]), true, false, true, true), Some(Commit::Close));
+        assert_eq!(dismiss("rifle", "old", &found(Some(7), &["rifle"]), true, true, false, true), Some(Commit::Close));
     }
 }

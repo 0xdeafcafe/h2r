@@ -26,6 +26,9 @@
 //!
 //! A squad's edits are steps of the map's own undo (`encounters.edit`):
 //! they are gated and listed, but neither grouped nor rolled back here.
+//! A squad is its index and name: the Chat's own rename carries the request
+//! to the new name, and the Chat may not remove the squad, as the next one
+//! would take its index.
 //!
 //! [`TagDoc::rollback`]: super::tag_doc::TagDoc::rollback
 //! [`TagDoc::squash`]: super::tag_doc::TagDoc::squash
@@ -310,13 +313,19 @@ pub fn in_scope(subject: &Subject, method: &str, params: &Value) -> Result<(), S
                 return Err(outside());
             }
             let t = &params["target"];
+            if params["op"] == "remove" && t["kind"] == "squad" && t["index"].as_u64() == Some(index) {
+                return Err(format!(
+                    "removing squad #{index} is outside this request: another squad would take its number. The owner removes it in Encounters"
+                ));
+            }
             let squad = match t["kind"].as_str() {
                 Some("squad") => t["index"].as_u64(),
                 Some("start") => t["squad"].as_u64(),
                 _ => None,
             };
             let ok = match params["op"].as_str() {
-                Some("set" | "remove") => squad == Some(index),
+                Some("set") => squad == Some(index),
+                Some("remove") => t["kind"] == "start" && squad == Some(index),
                 Some("add") => params["kind"] == "start" && params["squad"].as_u64() == Some(index),
                 _ => false,
             };
@@ -605,9 +614,17 @@ impl App {
         if !ok {
             return;
         }
+        let renamed = self.renamed_squad(&req.scope.subject, method, params);
         let Some(req) = self.agent_edits.get_mut(w.request) else {
             return;
         };
+        // The gate matched the old name just before this call, so the new
+        // one is the Chat's doing; a later rename is the owner's.
+        if let Some(new_name) = renamed
+            && let Subject::Squad { name, .. } = &mut req.scope.subject
+        {
+            *name = new_name;
+        }
         if matches!(method, m::CHECK_RUN | m::ENCOUNTERS_CHECK)
             && let Some(result) = reply.as_ref().and_then(|r| r.result.as_ref())
             && let Some(errors) = result["counts"]["error"].as_u64()
@@ -634,6 +651,21 @@ impl App {
                 }
             }
         }
+    }
+
+    /// The requested squad's name after a call of the Chat's that set it.
+    fn renamed_squad(&self, subject: &Subject, method: &str, params: &Value) -> Option<String> {
+        let Subject::Squad { index, .. } = subject else {
+            return None;
+        };
+        let renames = method == m::ENCOUNTERS_EDIT
+            && params["op"] == "set"
+            && params["target"]["kind"] == "squad"
+            && !params["fields"]["name"].is_null();
+        if !renames {
+            return None;
+        }
+        Some(self.encounters()?.now.squads.get(*index)?.name())
     }
 
     /// Makes the Chat's steps of request `id` one undo step.

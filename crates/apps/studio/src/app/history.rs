@@ -33,9 +33,10 @@ pub struct History {
 }
 
 impl App {
-    /// The documents with unsaved Studio edits, by title: held in the
-    /// editor, not files yet, so no status, stage or commit sees them. A
-    /// switch that moves files is refused while any is open.
+    /// The documents with unsaved Studio edits and the HaloScript text
+    /// drafts, by title: held in the editor, not files yet, so no status,
+    /// stage or commit sees them. A switch that moves files is refused while
+    /// any is held.
     pub fn history_drafts(&self) -> Vec<String> {
         let mut out: Vec<String> = Vec::new();
         for tab in self.tabs() {
@@ -50,6 +51,9 @@ impl App {
                     push_unique(&mut out, tool.title().to_owned());
                 }
             }
+        }
+        for title in self.unsaved_script_drafts() {
+            push_unique(&mut out, title);
         }
         out
     }
