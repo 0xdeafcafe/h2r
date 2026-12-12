@@ -627,13 +627,13 @@ impl OverlayRenderer {
     }
 }
 
-#[cfg(not(any(target_os = "tvos", target_os = "ios")))]
+#[cfg(not(any(target_os = "tvos", target_os = "ios", target_os = "android")))]
 pub(crate) struct EditorPlateRenderer {
     sprite: Sprite,
     cached: Option<EditorPlate>,
 }
 
-#[cfg(not(any(target_os = "tvos", target_os = "ios")))]
+#[cfg(not(any(target_os = "tvos", target_os = "ios", target_os = "android")))]
 impl EditorPlateRenderer {
     pub(crate) fn new(device: &wgpu::Device) -> Self {
         Self {

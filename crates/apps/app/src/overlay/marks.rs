@@ -540,7 +540,7 @@ fn clip_near(polygon: &[[f32; 4]]) -> Vec<[f32; 4]> {
     out
 }
 
-#[cfg(not(any(target_os = "tvos", target_os = "ios")))]
+#[cfg(not(any(target_os = "tvos", target_os = "ios", target_os = "android")))]
 mod renderer {
     use font8x8::UnicodeFonts;
 
@@ -1381,7 +1381,7 @@ fn fs(in: Out) -> @location(0) vec4<f32> {
     }
 }
 
-#[cfg(not(any(target_os = "tvos", target_os = "ios")))]
+#[cfg(not(any(target_os = "tvos", target_os = "ios", target_os = "android")))]
 pub(crate) use renderer::MarkRenderer;
 
 #[cfg(test)]

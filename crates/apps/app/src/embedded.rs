@@ -1,12 +1,12 @@
 //! The shell for a native host that owns the window and the run loop
-//! (the tvOS and iOS apps, ship/platform/tvos and ship/platform/ios; docs/apps/h2host/tvos.md,
-//! docs/apps/h2host/ios.md; later the UWP app for Xbox, docs/apps/app/windows.md), in place
-//! of winit's.
+//! (Apple, Xbox UWP and Android). The Quest app's OpenXR compositor
+//! supplies an Android Surface and calls this shell on the XR thread.
 //!
 //! The host hands over its surface ([`host_surface`]) and calls [`Embedded::redraw`] from
 //! its display link on the main thread; everything else is the windowed
 //! shell's: the same [`GuestHost`] on a guest thread, the same frame
-//! handoff, compositor and pacing. Input is GameController: pads, the
+//! handoff, compositor and pacing. Quest uses the shared headset pad
+//! (`input_hands::headset`). On Apple the input is GameController: pads, the
 //! Apple TV remote and iOS's on-screen controls, behind the shell's usual
 //! player-one pad (no key or mouse events arrive; the pad tracks the
 //! device last used, for the button icons). Text typed into the game's
@@ -38,6 +38,8 @@ pub mod host_surface {
     /// docs/apps/app/windows.md) owns it; wgpu 30 has no `CoreWindow` target.
     #[cfg(windows)]
     pub const NAME: &str = "SwapChainPanel";
+    #[cfg(target_os = "android")]
+    pub const NAME: &str = "ANativeWindow";
 
     /// The GPU host the shell's instance is made for
     /// ([`gfx::GpuHost`]): the tvOS and iOS apps are Apple hosts.
@@ -47,9 +49,11 @@ pub mod host_surface {
     /// ([`gfx::GpuHost`]): the UWP app, DX12 alone.
     #[cfg(windows)]
     pub const GPU: gfx::GpuHost = gfx::GpuHost::WindowsApp;
+    #[cfg(target_os = "android")]
+    pub const GPU: gfx::GpuHost = gfx::GpuHost::Unix;
 
-    /// What the host's layer presents as: a `CAMetalLayer` is a window.
-    #[cfg(target_vendor = "apple")]
+    /// Both a CAMetalLayer and an ANativeWindow are opaque windows.
+    #[cfg(any(target_vendor = "apple", target_os = "android"))]
     pub(crate) const SURFACE: super::SurfaceKind = super::SurfaceKind::Window;
     /// What the host's layer presents as: a `SwapChainPanel` is a DXGI
     /// composition swap chain.
@@ -66,9 +70,19 @@ pub mod host_surface {
     pub fn target(layer: *mut std::ffi::c_void) -> wgpu::SurfaceTargetUnsafe {
         wgpu::SurfaceTargetUnsafe::SwapChainPanel(layer)
     }
+    /// The caller holds the ANativeWindow reference through shell shutdown.
+    #[cfg(target_os = "android")]
+    pub fn target(layer: *mut std::ffi::c_void) -> wgpu::SurfaceTargetUnsafe {
+        use wgpu::rwh::{AndroidDisplayHandle, AndroidNdkWindowHandle};
+        let window = std::ptr::NonNull::new(layer).expect("checked in Embedded::start");
+        wgpu::SurfaceTargetUnsafe::RawHandle {
+            raw_display_handle: Some(AndroidDisplayHandle::new().into()),
+            raw_window_handle: AndroidNdkWindowHandle::new(window).into(),
+        }
+    }
 }
 
-/// A running guest presenting into a host's layer. Main thread only.
+/// A running guest presenting into a host's layer on its owner thread.
 pub struct Embedded {
     config: AppConfig,
     ctx: GfxContext,
@@ -81,6 +95,9 @@ pub struct Embedded {
     _audio: AudioOut,
     exit: Option<GuestExit>,
     keyboard: Option<input::backend::keyboard::KeyboardMouse>,
+    // OpenXR retains the last submitted Android Surface image across XR frames.
+    #[cfg(target_os = "android")]
+    presented: Option<u64>,
 }
 
 impl Embedded {
@@ -90,8 +107,8 @@ impl Embedded {
     /// # Safety
     /// `layer` must be a valid host surface ([`host_surface::NAME`]: a
     /// `CAMetalLayer*` on Apple platforms, a XAML `SwapChainPanel` on
-    /// Windows) that outlives the returned value; this must run on the main
-    /// (UI) thread.
+    /// Windows, an `ANativeWindow*` on Android) that outlives the returned
+    /// value. Use the host's UI thread, or the XR loop thread on Android.
     pub unsafe fn start(
         config: AppConfig,
         layer: *mut std::ffi::c_void,
@@ -159,7 +176,44 @@ impl Embedded {
             _audio: audio,
             exit: None,
             keyboard: kept_keyboard,
+            #[cfg(target_os = "android")]
+            presented: None,
         })
+    }
+
+    /// The OpenXR shell can replace its loading card with the surface layer
+    /// after the first successful present.
+    #[cfg(target_os = "android")]
+    pub fn has_picture(&self) -> bool {
+        self.presented.is_some()
+    }
+
+    /// A single logcat entry for the Android host. These are the driver's
+    /// advertised texture formats and limits, alongside the actual surface.
+    #[cfg(target_os = "android")]
+    pub fn adapter_summary(&self) -> String {
+        let adapter = &self.ctx.adapter;
+        let info = adapter.get_info();
+        let limits = adapter.limits();
+        let features = adapter.features();
+        let surface = &self.surface.config;
+        format!(
+            "{} ({:?}), {:?} {}x{} {:?}, BC={} ASTC={} ETC2={}, max texture {} layers {} views {} buffer {} MiB, enabled {:?}",
+            info.name,
+            info.backend,
+            surface.format,
+            surface.width,
+            surface.height,
+            surface.present_mode,
+            features.contains(wgpu::Features::TEXTURE_COMPRESSION_BC),
+            features.contains(wgpu::Features::TEXTURE_COMPRESSION_ASTC),
+            features.contains(wgpu::Features::TEXTURE_COMPRESSION_ETC2),
+            limits.max_texture_dimension_2d,
+            limits.max_texture_array_layers,
+            limits.max_multiview_view_count,
+            limits.max_buffer_size >> 20,
+            self.ctx.caps
+        )
     }
 
     /// Draws the newest guest frame, letterboxed as `config` says. Call it
@@ -169,6 +223,13 @@ impl Embedded {
         // where it waits.
         timeline::host::sample_thread(timeline::host::Role::Ui);
         let frame = self.source.latest();
+        // Don't feed duplicate game frames into Android's BufferQueue at
+        // the XR refresh rate. A missed acquire must retry even when this
+        // is no longer a "new" frame. Loading pictures all use sequence 0.
+        #[cfg(target_os = "android")]
+        if !surface_needs_frame(self.presented, frame.as_ref().map(|f| f.seq)) {
+            return;
+        }
         let t = timeline::host::enabled().then(Instant::now);
         let target = self.surface.acquire(&self.ctx);
         if let Some(t) = t {
@@ -206,6 +267,10 @@ impl Embedded {
             let _turn = gfx::turn::hold();
             self.ctx.queue.present(target)
         });
+        #[cfg(target_os = "android")]
+        {
+            self.presented = frame.map(|f| f.seq);
+        }
     }
 
     /// The player-one pad's handle: whether the game's virtual keyboard has
@@ -221,6 +286,10 @@ impl Embedded {
     /// The layer's drawable size changed (pixels).
     pub fn resize(&mut self, size: (u32, u32)) {
         self.surface.resize(size, false);
+        #[cfg(target_os = "android")]
+        {
+            self.presented = None;
+        }
     }
 
     /// Pauses or resumes the guest (the app left or regained the screen).
@@ -253,6 +322,13 @@ impl Embedded {
     }
 }
 
+/// OpenXR retains the last successful submission. Zero is reserved for
+/// host loading pictures, which can change without a new guest sequence.
+#[cfg(any(target_os = "android", test))]
+fn surface_needs_frame(presented: Option<u64>, latest: Option<u64>) -> bool {
+    latest.is_some() && (latest == Some(0) || latest != presented)
+}
+
 /// The present modes the host's surface offers.
 fn caps_present_modes(ctx: &GfxContext, surface: &WindowSurface) -> Vec<wgpu::PresentMode> {
     surface.surface.get_capabilities(&ctx.adapter).present_modes
@@ -282,6 +358,18 @@ mod tests {
     use super::*;
 
     #[test]
+    fn android_surface_only_reuses_successful_guest_presents() {
+        assert!(!surface_needs_frame(None, None));
+        assert!(surface_needs_frame(None, Some(1)));
+        assert!(!surface_needs_frame(Some(1), Some(1)));
+        // Missing an acquire leaves the previous present in place.
+        assert!(surface_needs_frame(Some(1), Some(2)));
+        assert!(surface_needs_frame(Some(2), Some(0)));
+        assert!(surface_needs_frame(Some(0), Some(0)));
+        assert!(surface_needs_frame(Some(0), Some(2)));
+    }
+
+    #[test]
     fn device_config_keeps_pads_and_the_player_one_pad() {
         let c = device_config();
         assert!(c.keyboard && !c.mouse_capture && c.gamepads && c.fullscreen);
@@ -299,7 +387,7 @@ mod tests {
     #[test]
     fn each_embedded_host_has_its_gpu_host() {
         // The backends per host are gfx's table (gfx::context's tests).
-        let want = if cfg!(windows) { gfx::GpuHost::WindowsApp } else { gfx::GpuHost::Apple };
+        let want = if cfg!(windows) { gfx::GpuHost::WindowsApp } else { gfx::GpuHost::DESKTOP };
         assert_eq!(host_surface::GPU, want);
         let want = if cfg!(windows) { SurfaceKind::Composition } else { SurfaceKind::Window };
         assert_eq!(host_surface::SURFACE, want);
