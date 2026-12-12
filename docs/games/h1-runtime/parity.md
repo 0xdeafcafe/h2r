@@ -108,10 +108,11 @@ is not `ok`.
 ## Campaign sweep
 
 `CAMPAIGN_SET=halo1 scripts/campaign-sweep [out] [level ...]` plays each
-converted level (a10 .. d40, or the stems named) drawn and unpaced on the
-clang module, god mode on, with a Clanker brain on the player's seat
-walking the level's route: `campaign.route` (the trigger volumes the
-converted scripts wait on, in script order) into `player.bot {on, route}`
+converted level (a10 .. d40, or the stems named) on the clang module.
+The sweep renders frames unpaced with audio off and god mode on.
+A Clanker brain in the player's seat walks the level's route. The sweep
+passes the trigger volumes from `campaign.route` to `player.bot {on, route}`
+in the order the converted scripts wait for them
 ([agent-api-sim.md](../../extensions/agent/agent-api-sim.md#campaignroute-the-levels-waypoints)).
 It shows how far a level's scripts and AI carry a player that fights and
 moves on, where the boot sweep shows only that it boots.
