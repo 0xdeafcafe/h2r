@@ -16,6 +16,7 @@ The player supplies the game executable and maps. Halo 1 and Halo 3 imports conv
 - [Halo 1](https://github.com/0xdeafcafe/h2r/blob/master/docs/games/h1/README.md): Combat Evolved campaign and multiplayer maps.
 - [Halo 3](https://github.com/0xdeafcafe/h2r/blob/master/docs/games/h3/import.md): Xbox 360 multiplayer map conversion and known gaps.
 - [Sandbox settings](https://github.com/0xdeafcafe/h2r/blob/master/docs/games/h1/asset-store.md#settings): Select the HUD, equipment, characters, vehicles and gameplay independently.
+- [Dynamic lighting and day-night cycles](https://github.com/0xdeafcafe/h2r/blob/master/docs/engine/native-render/lighting/day-night.md#map-and-match-defaults): Map defaults, Quick Options and the game type setting.
 - [Studio](https://github.com/0xdeafcafe/h2r/blob/master/docs/apps/studio/guide/editor-guide.md): Edit maps, tags, art, audio, scripts and game types.
 - [Quest VR](https://github.com/0xdeafcafe/h2r/blob/master/ship/platform/quest/README.md#building): Build and install the OpenXR client.
 - [h2 live](https://github.com/0xdeafcafe/h2r/blob/master/docs/live/live.md): Community multiplayer, matchmaking and campaign co-op.

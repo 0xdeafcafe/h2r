@@ -19,6 +19,35 @@ sun.time ──> World::sun_at / moon_at ──> light_of: sun (disc fade) or mo
 true sun ──> atmosphere: shape (gi sky, floor), SkyTint ──> painted sky, fog, clouds
 ```
 
+## Map and match defaults
+
+Choose **Video → Graphics → Lighting → Dynamic** to see the light change
+on the level as well as in the sky. In [Studio](../../../apps/studio/light-lens.md),
+open **Environment**, choose **Static** and an hour, then **Save environment**
+to keep that time on each load. **Cycle** saves the start hour and the
+number of game minutes a day takes. **Scripted** leaves the clock to Halo Script.
+The saved file is local to the map in the player's data folder.
+
+A host can choose **Game Setup → Quick Options → Day-night cycle → On**.
+A [game type](../../../formats/variants/rules-variants.md#quick-options-in-the-lobby)
+can set `day_night = true` in its `settings` block. **Map default**
+clears the match override. Neither choice writes the map or changes a
+player's graphics settings.
+
+| Map environment | Map default | On |
+|---|---|---|
+| None | Original sun | Start at 06:00, one day in 24 game minutes |
+| Static | Saved hour, direction or original sun | Start at the saved hour or the cycle's start hour, using the saved period |
+| Cycle | Saved start and period | Same |
+| Scripted | Script controls the sun | Same |
+
+The first BSP load passes the active variant's decision from
+`game_render::sky_light_package::ensure` to
+`level_light::sky_light_package::ensure_for_match`. Its `match_start`
+sets the clock once per map load and preserves sky bodies, sun strength
+and clouds. Crossing a BSP boundary keeps the same clock. Worlds with
+a fixed sun keep their direction.
+
 ## The convention
 
 Every sun and sky light is a unit vector **towards the sun**, never the way

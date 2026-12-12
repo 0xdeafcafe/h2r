@@ -740,8 +740,7 @@ fn settings_on(ir: &rules::Ir, stock: GameType, carrier: u8) -> Result<GameVaria
 }
 
 /// The first extra of `e` that no [`rules::settings::TABLE`] row stores:
-/// only gravity, damage, shield, health, speed and unlimited grenades have
-/// rows.
+/// the custom weapon IDs and team size live outside the settings table.
 fn non_setting_extra(e: &ext::Ext) -> Option<&'static str> {
     let d = ext::Ext::default();
     [
@@ -798,6 +797,7 @@ pub fn attach_builtin(v: &mut GameVariant) -> Result<bool, PortableError> {
         health: now.health,
         speed: now.speed,
         unlimited_grenades: now.unlimited_grenades,
+        day_night: now.day_night,
         ..ext::Ext::default()
     };
     e.script = ext::Script {
@@ -973,6 +973,7 @@ fn write_setting(
                 ExtField::Health => e.health = percent()?,
                 ExtField::Speed => e.speed = percent()?,
                 ExtField::UnlimitedGrenades => e.unlimited_grenades = s.value != 0,
+                ExtField::DayNight => e.day_night = s.value != 0,
             }
         }
         Store::Setting(_) | Store::Score | Store::Paired { .. } => {
@@ -1004,6 +1005,7 @@ pub fn setting_value(v: &GameVariant, row: &rules::settings::Row, carrier: u8) -
                 ExtField::Health => i32::from(e.health),
                 ExtField::Speed => i32::from(e.speed),
                 ExtField::UnlimitedGrenades => i32::from(e.unlimited_grenades),
+                ExtField::DayNight => i32::from(e.day_night),
             })
         }
         Store::Setting(_) | Store::Score | Store::Paired { .. } => {
@@ -1629,6 +1631,7 @@ settings {
     grenades_on_map = false
     gravity = 50
     unlimited_grenades = true
+    day_night = true
 }
 ";
 
@@ -1677,6 +1680,7 @@ settings {
         want.set_ext(&ext::Ext {
             gravity: 50,
             unlimited_grenades: true,
+            day_night: true,
             script: ext::Script {
                 mode: Mode::Rules,
                 prefix: ir.id().0[..8].try_into().unwrap(),
@@ -2054,6 +2058,7 @@ settings {
         assert_eq!(setting_value(&v, row("score_limit"), 2), Some(50));
         assert_eq!(setting_value(&v, row("gravity"), 2), Some(50));
         assert_eq!(setting_value(&v, row("unlimited_grenades"), 2), Some(1));
+        assert_eq!(setting_value(&v, row("day_night"), 2), Some(1));
         assert_eq!(setting_value(&v, row("damage"), 2), Some(100));
         assert_eq!(setting_value(&v, row("time_limit"), 2), Some(480));
         assert_eq!(setting_value(&v, row("juggernaut_movement"), 2), None);

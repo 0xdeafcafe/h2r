@@ -39,6 +39,12 @@ fn ext_takes(field: ExtField, value: i32) -> bool {
         ExtField::Shield => e.shield = n,
         ExtField::Health => e.health = n,
         ExtField::Speed => e.speed = n,
+        ExtField::DayNight => {
+            if n > 1 {
+                return false;
+            }
+            e.day_night = n == 1;
+        }
         ExtField::UnlimitedGrenades => {
             if n > 1 {
                 return false;
@@ -80,7 +86,7 @@ fn the_table_matches_the_record() {
                     ExtField::Damage | ExtField::Shield | ExtField::Health | ExtField::Speed => {
                         Some(ext::PERCENT)
                     },
-                    ExtField::UnlimitedGrenades => None,
+                    ExtField::UnlimitedGrenades | ExtField::DayNight => None,
                 };
                 match want {
                     Some(r) => assert_eq!(

@@ -10,7 +10,8 @@
 //! the rows. Its Rust is its bindings ([`page`]): a slot is the dialog's
 //! row of that place ([`super::dialog_rows_with`]: the script's marks,
 //! then its unmarked options when they all fit, so Siege's dialog is its
-//! whole options page), its label, its value and its help ([`help`]: an
+//! whole options page). The clock takes the next free slot. Each slot
+//! has its label, its value and its help ([`help`]: an
 //! option's description, else what the setting sets), and a slot past
 //! the last row is not drawn. A opens the value picker on the row's
 //! values, a wide range as a ladder ([`super::ladder`]); there are no
@@ -114,6 +115,17 @@ pub fn entry(ir: Option<&Ir>, on: bool) -> Entry {
 
 // ---- a change ----
 
+/// Resolve a listed variant once, when opening it. Reading the bundle
+/// again while editing would hide a pending change until the setter runs.
+fn snapshot(mut record: GameVariant) -> GameVariant {
+    let block = super::block_of(&record);
+    if &block != record.ext_block() {
+        let ext = Ext::in_effect(&block);
+        record.set_ext(&ext).expect("a decoded extension is in range");
+    }
+    record
+}
+
 /// `record` with row `row` of its script `ir` at `value`: one setting
 /// changed, or one option's bits in the block in effect (the rest of the
 /// block kept, its CRC made again). Why not, when the value is not one
@@ -137,12 +149,17 @@ pub fn change(
         Mark::Setting { setting, .. } => next
             .set(SettingId(setting), value)
             .map_err(|e| format!("{}: {e}", row.label))?,
+        Mark::DayNight => {
+            let mut e = record.ext();
+            e.day_night = value == 1;
+            next.set_ext(&e).map_err(|e| format!("{}: {e}", row.label))?;
+        }
         Mark::Option { index } => {
             let field = crate::variant_page::option_rows(ir)
                 .into_iter()
                 .nth(usize::from(index))
                 .ok_or_else(|| format!("{}: the script has no option {index}", row.label))?;
-            let mut e = Ext::in_effect(&super::block_of(record));
+            let mut e = record.ext();
             e.script.options = field.set(e.script.options, value);
             next.set_ext(&e)
                 .map_err(|e| format!("{}: {e}", row.label))?;
@@ -316,7 +333,7 @@ impl Dialog {
     pub fn open(&self, record: GameVariant, ir: Arc<Ir>, offered: Option<HashMap<u32, Vec<i32>>>) {
         let mut o = self.lock();
         *o = Open {
-            record: Some(record),
+            record: Some(snapshot(record)),
             ir: Some(ir),
             offered,
             ..Open::default()
@@ -338,7 +355,7 @@ impl Dialog {
     pub fn record(&self) -> Option<GameVariant> {
         self.lock().record.clone()
     }
-    /// Slot `slot`'s label, value and help; `None` past the last mark.
+    /// Slot `slot`'s label, value and help; `None` past the last row.
     pub fn fill(&self, slot: usize) -> Option<Filled> {
         let o = self.lock();
         let row = o.rows.get(slot)?;
@@ -469,6 +486,7 @@ pub fn agent_set(m: &dyn GuestMemory, slot: u8, value: i32) -> Result<Ticket, Rp
             ),
         )
     })?;
+    let record = snapshot(record);
     let rows = super::rows(&record, &ir);
     let row = rows.get(usize::from(slot)).ok_or_else(|| {
         RpcError::new(
@@ -653,17 +671,14 @@ fn sample_list(dialog: &Arc<Dialog>) -> crate::ui_kit::page::ListPage {
     crate::ui_kit::page::ListPage::new(s.class(), crate::ui_kit::page::described(&s))
 }
 
-/// The page as Superbounce opens it: five rows, three settings and two
-/// options (`crate::ui_kit::screens::list_page`).
+/// Superbounce opens with three settings, two options and the clock
+/// control (`crate::ui_kit::screens::list_page`).
 pub fn sample_page() -> crate::ui_kit::page::ListPage {
     sample_list(&sample_dialog(ROWS))
 }
 
-/// Every state the preview draws: Superbounce's five rows focused on a
-/// setting (what it sets), on an option (its description) and on the last;
-/// a script with three marks (the slots after them not drawn); a refused
-/// change, said in the row's help; and Siege's whole options page, its
-/// marks and the two options after them, focused on the first and the last.
+/// Preview the marked settings and options, a shorter list, a refused
+/// change and Siege with the clock in the last slot.
 pub fn samples() -> Vec<(&'static str, crate::ui_kit::page::ListPage, usize)> {
     let refused = sample_dialog(ROWS);
     refused.choose(0, 7);
@@ -671,10 +686,11 @@ pub fn samples() -> Vec<(&'static str, crate::ui_kit::page::ListPage, usize)> {
         ("focus-0", sample_page(), 0),
         ("focus-3", sample_page(), 3),
         ("focus-4", sample_page(), 4),
-        ("three-rows", sample_list(&sample_dialog(3)), 2),
+        ("three-marks", sample_list(&sample_dialog(3)), 2),
         ("refused", sample_list(&refused), 0),
         ("siege", sample_list(&siege_dialog()), 0),
         ("siege-rounds", sample_list(&siege_dialog()), 6),
+        ("siege-clock", sample_list(&siege_dialog()), 7),
     ]
 }
 

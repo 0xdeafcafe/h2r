@@ -91,6 +91,7 @@ pub enum ExtField {
     Health,
     Speed,
     UnlimitedGrenades,
+    DayNight,
 }
 
 /// Where a row's value is stored.
@@ -721,6 +722,8 @@ pub const TABLE: &[Row] = &[
         Store::Ext(ExtField::Speed),
         ALL,
     ),
+    // Append only: compiled scripts name these rows by index.
+    row("day_night", "Day-night cycle", Kind::Bool, Store::Ext(ExtField::DayNight), ALL),
 ];
 
 /// The row at `index`.
