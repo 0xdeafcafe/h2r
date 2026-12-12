@@ -129,13 +129,11 @@ pub struct PhantomTerms {
 }
 
 /// One phantom shape: the solid pieces of its child shape, in its rigid
-/// body's node space, and the phantom type they name (-1 for none: the
-/// pieces' header names none).
+/// body's node space. Each piece's material selects its force.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct PhantomVolume {
     pub node: i16,
     pub pieces: Vec<Piece>,
-    pub type_index: i64,
 }
 
 /// What the shape walk counts for [`Shapes::losses`].
@@ -143,8 +141,8 @@ pub struct PhantomVolume {
 struct Notes {
     rounded: usize,
     shell: f32,
-    /// Each phantom shape met: its child's pieces and phantom type.
-    volumes: Vec<(Vec<Piece>, i64)>,
+    /// Each phantom shape met, with the pieces of its child.
+    volumes: Vec<Vec<Piece>>,
 }
 
 impl Notes {
@@ -203,13 +201,9 @@ struct Tables {
     mopps: Vec<(i64, i64)>,
     /// Each phantom's child (shape type, index).
     phantoms: Vec<(i64, i64)>,
-    /// The phantom type of each solid shape's header, by (shape type,
-    /// index), -1 for none.
-    phantom_of: std::collections::BTreeMap<(i64, usize), i64>,
 }
 
-/// A phantom type index as a header or material holds it: -1 and 0xff are
-/// none.
+/// A material's phantom type index. Both -1 and 0xff mean none.
 fn phantom_index(e: &Struct) -> Result<i64> {
     let v = int(e, "phantom_type_index")?;
     Ok(if v < 0 || v == 255 { -1 } else { v })
@@ -222,16 +216,13 @@ fn material(s: &Struct) -> Result<i16> {
 impl Tables {
     fn read(s: &Struct) -> Result<Self> {
         let mut t = Tables::default();
-        for (i, e) in block(s, "spheres")?.iter().enumerate() {
-            t.phantom_of.insert((shape_type::SPHERE, i), phantom_index(e)?);
+        for e in block(s, "spheres")? {
             t.spheres.push((material(e)?, floats(e, "translation")?, float(e, "radius")?));
         }
-        for (i, e) in block(s, "pills")?.iter().enumerate() {
-            t.phantom_of.insert((shape_type::PILL, i), phantom_index(e)?);
+        for e in block(s, "pills")? {
             t.pills.push((material(e)?, floats(e, "bottom")?, floats(e, "top")?, float(e, "radius")?));
         }
-        for (i, e) in block(s, "boxes")?.iter().enumerate() {
-            t.phantom_of.insert((shape_type::BOX, i), phantom_index(e)?);
+        for e in block(s, "boxes")? {
             t.boxes.push((
                 material(e)?,
                 floats(e, "half_extents")?,
@@ -240,8 +231,7 @@ impl Tables {
                 float(e, "radius")?,
             ));
         }
-        for (i, e) in block(s, "triangles")?.iter().enumerate() {
-            t.phantom_of.insert((shape_type::TRIANGLE, i), phantom_index(e)?);
+        for e in block(s, "triangles")? {
             let corners = [floats(e, "point_a")?, floats(e, "point_b")?, floats(e, "point_c")?];
             let extruded = int(e, "is_extruded")? != 0;
             t.triangles.push((material(e)?, corners, if extruded { Some(floats(e, "extrusion")?) } else { None }));
@@ -268,14 +258,12 @@ impl Tables {
                 points.extend((0..4).map(|k| [x[k], y[k], z[k]]));
             }
             points.truncate(n as usize);
-            t.phantom_of.insert((shape_type::POLYHEDRON, i), phantom_index(e)?);
             t.polyhedra.push((material(e)?, points, float(e, "radius")?));
         }
         if at != fours.len() {
             return Err(invalid(format!("the polyhedra name {at} four-vectors of the block's {}", fours.len())));
         }
-        for (i, e) in block(s, "multi_spheres")?.iter().enumerate() {
-            t.phantom_of.insert((shape_type::MULTI_SPHERE, i), phantom_index(e)?);
+        for e in block(s, "multi_spheres")? {
             let n = int(e, "number_of_spheres")?;
             if !(0..=8).contains(&n) {
                 return Err(invalid(format!("a multi-sphere of {n} spheres (8 at most)")));
@@ -313,25 +301,6 @@ impl Tables {
             t.phantoms.push((int(e, "shape_type")?, int(e, "shape_index")?));
         }
         Ok(t)
-    }
-
-    /// The phantom type shape `index` of type `ty` names: its header's, or
-    /// a list's or mopp's first child that names one; -1 for none.
-    fn phantom_type(&self, ty: i64, index: i64, depth: usize) -> i64 {
-        use shape_type::*;
-        let Ok(i) = usize::try_from(index) else { return -1 };
-        if depth > MAX_DEPTH {
-            return -1;
-        }
-        match ty {
-            LIST => self
-                .lists
-                .get(i)
-                .and_then(|l| l.iter().map(|&(t, k)| self.phantom_type(t, k, depth + 1)).find(|v| *v >= 0))
-                .unwrap_or(-1),
-            MOPP => self.mopps.get(i).map_or(-1, |&(t, k)| self.phantom_type(t, k, depth + 1)),
-            _ => self.phantom_of.get(&(ty, i)).copied().unwrap_or(-1),
-        }
     }
 
     /// The solid pieces of shape `index` of type `ty`, appended to `out`.
@@ -398,7 +367,7 @@ impl Tables {
                 self.shape(t, k, depth + 1, &mut inner, notes)?;
                 notes.rounded = rounded;
                 notes.shell = shell;
-                notes.volumes.push((inner, self.phantom_type(t, k, depth + 1)));
+                notes.volumes.push(inner);
             }
             LIST => {
                 let l = self.lists.get(i).ok_or_else(|| missing("list", self.lists.len()))?;
@@ -517,8 +486,8 @@ pub fn read_shapes(s: &Struct, name: &dyn Fn(u32) -> String) -> Result<Shapes> {
             .shape(int(b, "shape_type")?, int(b, "shape_index")?, 0, &mut pieces, &mut notes)
             .map_err(|e| invalid(format!("rigid body {i}: {e}")))?;
         let node = int(b, "node_index")? as i16;
-        for (pieces, type_index) in std::mem::take(&mut notes.volumes) {
-            out.phantoms.push(PhantomVolume { node, pieces, type_index });
+        for pieces in std::mem::take(&mut notes.volumes) {
+            out.phantoms.push(PhantomVolume { node, pieces });
         }
         out.bodies.push((node, pieces));
     }

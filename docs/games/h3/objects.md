@@ -246,13 +246,17 @@ The loss text carries the tag's counts (leaf types, markers, jiggling types, dea
 
 ### Man cannons and lifts
 
-A man cannon, lift or grav pad pushes through its physics model's phantoms. Halo 3 and Halo 2 keep the same two parts, and the same layout of the first (`phantom_types`, 0x68 bytes: `h3_map` `defs/phmo.txt`, `tag-defs-data` `defs/phmo.txt`); the engine finds a shape's push through its material's `phantom_type` (`havok_agent`, `phantom_drop`: material `key`, `+8`, indexes `phantom_types`).
+A man cannon, lift or grav pad pushes through its physics model's phantoms. Both games store the force in a 0x68-byte `phantom_types` element.
+
+Halo 3's child shape names a material at `+4`. Its `materials` row at `+8` chooses the force. The child byte at `+0x1e` identifies the phantom itself. [Guardian's lift and man cannons](notes/2026-12-05-objects-evidence.md#2026-12-12) show why those indices can differ.
+
+`phantoms::to_phantoms` groups a compound volume's pieces by force. Each group becomes one Halo 2 body. [Halo 2's material lookup](../../formats/tags/collision.md#phantom-types) reads `materials[key].phantom_type` (`havok_agent::phantom_release`).
 
 | Halo 3 | Halo 2 | Code |
 |---|---|---|
 | `phantom_types`: flags, sizes, marker names, Hooke term, dead radius, centre, axis and direction acceleration and greatest velocity, alignment terms | the same terms at the same offsets (the orbit terms have no place) | `phantoms::to_phantoms`, `h1_objects::rebuild::PhantomType` |
 | Flag bits | Halo 2's: sound scenery, crates and creatures sit one bit up; terminals, giants, effect scenery and the reciprocal and mirrored bits have none | `phantoms::h2_flags` |
-| A rigid body of shape type 6, its `phantoms` element's child shape; the child's header (`+0x1e`) or material names the type | a fixed rigid body (mass 0) of shape type 6, its `type6_shapes` element's child (a polyhedron, or a list of them), whose header `+0x1e` and material (`phantom_type`) name the type | `h1_objects::rebuild::physics_model_phantoms` |
+| A rigid body of shape type 6, its `phantoms` element's child shape; the child's material names the type | a fixed rigid body (mass 0) of shape type 6, its `type6_shapes` element's child (a polyhedron, or a list of them), whose header `+0x1e` and material (`phantom_type`) name the type | `h1_objects::rebuild::physics_model_phantoms` |
 | The child's shapes | their convex hulls, in the object's space (`physics_shapes::convex_faces`, `h1_objects::physics::hull`); a flat piece (a triangle, a polygon, points on one plane: the isolation launch tubes' and the salvation jump pad's triggers) is a thin closed prism, its points moved a hundredth of its extent (at least 0.05) out along its normal each way, so it still pushes; named by design as nothing lost | `phantoms::hull_or_slab`, `phantoms::slab_points` |
 
 A crate's phantoms join its solid physics model (`objects::crate_physics_with`: the solid body first, each phantom's after it, all in the region's permutation). A scenery or machine with phantoms, and a crate left with no solid cell or no solid shape, gets a physics model of the phantoms alone, at its `phmo`'s path with `_push` appended (`objects::PUSH_ONLY_SUFFIX`: a crate on the same Halo 3 model has the solid cells too, and one tag has one content), named by its `hlmt`. The solid material names no phantom type (`-1`) once the model has types.
