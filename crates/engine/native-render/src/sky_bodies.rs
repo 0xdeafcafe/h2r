@@ -15,7 +15,7 @@
 //! | The painted parts (ring, planet, moon) left out of the sky draw; each body draws its part's own triangles as the sky drew them, with their own coordinates, pictures, combiner terms and blend ([`crate::sky_paint`]), lit live (section 3d) | [`hidden_parts`], [`names_part`], [`noon_now`], [`sphere_frame`], [`Placed::view_frame`] |
 //! | A ray against a body: sphere, or the ring's band (a cylinder's inside) | [`Placed::hit`], [`first_hit`] |
 //! | A body's sunlight past the others' shadows (the shader's CPU mirror) | [`seen`] |
-//! | Light in space: the soft terminator, the sun reddened near it, the planet's shine on the dark side, the model against the paint at the authored hour (the noon residual) | [`soft_lit`], [`sun_through`], [`light_at`], [`gain`], [`noon_residual`] |
+//! | Light in space: the soft terminator, the sun's exoatmospheric light, the planet's shine on the dark side, the model against the paint at the authored hour (the noon residual) | [`soft_lit`], [`sun_through`], [`light_at`], [`gain`], [`noon_residual`] |
 //! | The sun's disc behind them (the eclipse: light, shadows, shafts dim), only while a clock turns them | [`sun_share`], [`eclipse`], [`bodies_cut_sun`] |
 //! | The shader's rows (`volumes.wgsl`, `fs_sky_bodies`, `fs_sun_disc`) | [`rows`] |
 //!
@@ -414,16 +414,13 @@ pub const SHINE_PLANET: f32 = 1.8;
 /// The least light a body's paint is divided by to get its albedo, so the
 /// dark of a painted body is never blown up.
 pub const L_MIN: f32 = 0.15;
-/// The sun's colour at the terminator: its passage through the body's air, a
-/// constant stand-in until the atmosphere's `T_sun` LUT.
-const SUN_AT_TERMINATOR: [f32; 3] = [1.0, 0.6, 0.35];
-
-/// The sun's colour at cosine `ndl`: reddened near the terminator, white
-/// from 0.45. The shader's `sun_through`.
-pub fn sun_through(ndl: f32) -> [f32; 3] {
-    let x = (ndl / 0.45).clamp(0.0, 1.0);
-    let k = x * x * (3.0 - 2.0 * x);
-    SUN_AT_TERMINATOR.map(|c| c + (1.0 - c) * k)
+/// The sun's colour on a body: the star's light through space, white at
+/// the body's authored brightness (the noon-parity level), never reddened or
+/// scaled by our air's transmittance or the dome's share: it reaches the
+/// planet, the ring and the moon through space, and only the eye's path
+/// through the air (`T_view`) takes any of it. The shader's `sun_through`.
+pub fn sun_through(_ndl: f32) -> [f32; 3] {
+    [1.0; 3]
 }
 
 /// The light on the point seen along `d` (the nearest body, by index) with
@@ -1203,8 +1200,33 @@ mod tests {
         }
     }
 
+    /// The light on a body follows the sun's angle to its normal only: a
+    /// sun 40 degrees under the horizon lights a point as one 40 degrees
+    /// over it does when both make the same angle with the normal (no air,
+    /// no share, no reddening), and the colour is white.
     #[test]
-    fn the_terminator_is_soft_and_reddens_the_sun() {
+    fn a_sun_below_the_horizon_lights_a_body_as_by_day() {
+        let planet = Placed::of(&Body { yaw: 90.0, pitch: 30.0, ..Body::of(BodyKind::Planet) });
+        let d = unit(planet.centre);
+        // The disc's centre point: its normal faces the eye.
+        let n = [-d[0], -d[1], -d[2]];
+        let up = unit(sub([0.0, 0.0, 1.0], scale(n, n[2])));
+        let (cos, sin) = (40f32.to_radians().cos(), 40f32.to_radians().sin());
+        let over = unit(add(scale(n, cos), scale(up, sin)));
+        let under = unit(add(scale(n, cos), scale(up, -sin)));
+        let lit = |sun: [f32; 3]| light_at(&[planet], d, sun).map(|(_, l)| l).unwrap();
+        let (a, b) = (lit(over), lit(under));
+        for k in 0..3 {
+            assert!((a[k] - b[k]).abs() < 1e-3, "{a:?} {b:?}");
+        }
+        assert!((a[0] - a[1]).abs() < 1e-5 && (a[1] - a[2]).abs() < 1e-5, "white: {a:?}");
+        let noon = lit(n);
+        assert!((noon[1] - (1.0 + SHINE_FLOOR)).abs() < 1e-3, "straight on is the noon light: {noon:?}");
+        assert!((a[1] - noon[1]).abs() < 1e-3, "40 degrees off is as lit as straight on: {a:?} {noon:?}");
+    }
+
+    #[test]
+    fn the_terminator_is_soft_and_the_suns_light_is_the_space_suns() {
         assert_eq!(soft_lit(-0.5), 0.0);
         assert_eq!(soft_lit(SOFT_LOW), 0.0);
         assert_eq!(soft_lit(SOFT_LOW + SOFT_SPAN), 1.0);
@@ -1217,9 +1239,7 @@ mod tests {
         }
         assert!(soft_lit(0.0) > 0.05 && soft_lit(0.0) < 0.95, "the terminator itself is half-lit: {}", soft_lit(0.0));
         assert_eq!(sun_through(1.0), [1.0; 3]);
-        let low = sun_through(0.02);
-        assert!(low[0] > low[1] && low[1] > low[2], "reddened: {low:?}");
-        assert!(sun_through(0.3)[2] > low[2], "whiter higher up");
+        assert_eq!(sun_through(0.02), [1.0; 3], "not reddened at the terminator");
         // On a sphere lit from the side the light falls across its face.
         let planet = Placed::of(&Body { yaw: 90.0, pitch: 30.0, ..Body::of(BodyKind::Planet) });
         let side = unit(cross(planet.centre, [0.0, 0.0, 1.0]));
