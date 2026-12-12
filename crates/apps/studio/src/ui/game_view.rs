@@ -530,11 +530,18 @@ fn edit(
             viewport.picture_spots(ui, app, &camera, origin, size);
         }
         if palette_on_game(app) {
+            if cancel {
+                app.forge_variants.armed = None;
+                return false;
+            }
             if hovered && ui.is_mouse_clicked(MouseButton::Left) {
                 let m = ui.io().mouse_pos();
                 let uv = [(m[0] - origin[0]) / size[0], (m[1] - origin[1]) / size[1]];
                 match sampled_pointer(app, tick, uv, size[0] / size[1].max(1.0)) {
-                    Ok(pointer) => press_pointer(app, viewport, &pointer, Press::click(false)),
+                    Ok(pointer) => {
+                        let repeat = ui.io().key_ctrl() || ui.io().key_super();
+                        press_pointer(app, viewport, &pointer, Press::click(repeat));
+                    }
                     Err(e) => app.error(e),
                 }
             }

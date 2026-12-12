@@ -244,10 +244,17 @@ persist and each has a picker.
 
 ## The object menu
 
-X with nothing aimed at. Groups first, then the group's objects; a
-group with nothing to offer on this map is absent. The groups are
-`forge_screens::sheet::GROUPS`, in this table's order; every scenario
-block's objects have a group (`Group::of_block`).
+Press X with nothing aimed at. Pick a group, then an object. The AI tool
+opens on **AI and objectives**.
+
+**Recent** opens on the last pick and holds up to six distinct choices
+for this session. It shows the current counts, leaves out choices the map
+or game type no longer offers and follows saved prefabs by name. Each
+group remembers its last recent pick.
+
+Empty groups stay hidden. The monitor and Studio share group names,
+order and tag labels in `forge::palette`. Objects with matching names
+show the nearest distinct folder, then the full path if needed.
 
 | Group | Lists | Made as | Slice |
 |---|---|---|---|
@@ -262,9 +269,10 @@ block's objects have a group (`Group::of_block`).
 | Prefabs | the player's saved prefabs whose every tag this map holds | the pieces as placements, their labels, and a group | built |
 | My imports | the player's converted models | import slots | F12 |
 
-- A row's description gives what the object is, how many are placed and
-  how many more fit: the smallest of the budget left, the block's free
-  entries and the object pool (`Session::budget`, `forge.capacity`).
+- Each map object shows how many copies the variant has placed and how
+  many more fit in both the session budget and the scenario block
+  (`Session::budget_for`). For kit entries the remaining spare rows also
+  limit the count.
 - The budget is a count of objects, as Halo 3's is a counter (**C**).
   A cost per item is a design option of
   [forge-features.md](forge-features.md), "Objects".
@@ -312,11 +320,19 @@ block's objects have a group (`Group::of_block`).
 
 ## Studio palette
 
-Open a Forge variant in Studio and choose a palette entry. Search by name
-or tag path, or pick Weapons, Vehicles, Scenery, Blockout or Prefabs.
-Click a surface in the map viewport or in the own game's Forge view to
-place the entry at the hit position. A click into empty space leaves the
-document alone.
+Open a Forge variant in Studio and choose a palette entry. Filter by
+Weapons, Vehicles, Equipment, Scenery, Crates, Machines, Spawns, Goals,
+Structure, Natural or Prefabs. **Structure** lists the starter sizes.
+**Natural** uses the same five shapes and eight seeds per shape as the
+monitor.
+
+Search by label, name or tag path. **Refresh palette** reads
+external changes to the library.
+
+Click a surface in the map viewport or in the paired game's Forge view to
+place the entry at the hit position. Ctrl-click or Command-click to keep
+placing the same entry. Press Escape to cancel. A click into empty space
+leaves the document alone.
 
 Ctrl-click or Command-click object rows to extend the selection. The first
 object is the pivot for **Save selection as prefab**.
