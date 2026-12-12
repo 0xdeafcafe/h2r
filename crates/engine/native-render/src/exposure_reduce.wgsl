@@ -1,11 +1,11 @@
-// Halo 3's luminance measure, the GPU half (docs/games/h3/materials.md,
-// "Exposure"): the view's part of the frame cut into a grid (the weight
-// map's, 18 by 10), each cell the mean luminance of its texels. The CPU
-// takes the grid through `exposure_downsample` (`h3::exposure::measure`).
-// A texel is what the H3 family wrote (`h3_to_screen`): the exposed colour
-// clamped to 0..1, the tone curve 1.5 x - 0.5 x^3, gamma 2. Its exposed
-// colour back is 2 sin(asin(v^2) / 3); its luminance retail's
-// `intensity_vector` (`h3::exposure::luminance`).
+// The luminance measure's GPU half (docs/engine/native-render/lighting/
+// adaptive-exposure.md): the view's part of the frame cut into a grid (the
+// weight map's), each cell the mean luminance of its texels. The CPU takes
+// the grid through `exposure::measure`. The game supplies `decode`, the
+// colour a texel of its frame stands for before its tone curve (a game's
+// frame is not linear), which this source is followed by
+// (`exposure::reduce_source`). A texel's luminance is the
+// `intensity_vector` (0.299, 0.587, 0.114).
 
 struct Params {
     // The view's rect in texels: x, y, width, height.
@@ -19,10 +19,6 @@ struct Params {
 @group(0) @binding(2) var<uniform> p: Params;
 
 const INTENSITY: vec3<f32> = vec3<f32>(0.299, 0.587, 0.114);
-
-fn exposed(v: vec3<f32>) -> vec3<f32> {
-    return 2.0 * sin(asin(clamp(v * v, vec3<f32>(0.0), vec3<f32>(1.0))) / 3.0);
-}
 
 var<workgroup> sums: array<f32, 64>;
 
@@ -41,7 +37,7 @@ fn reduce(
     var s = 0.0;
     for (var y = y0 + lid.y; y < y1; y += 8u) {
         for (var x = x0 + lid.x; x < x1; x += 8u) {
-            s += dot(exposed(textureLoad(frame, vec2<i32>(i32(x), i32(y)), 0).rgb), INTENSITY);
+            s += dot(decode(textureLoad(frame, vec2<i32>(i32(x), i32(y)), 0).rgb), INTENSITY);
         }
     }
     sums[li] = s;

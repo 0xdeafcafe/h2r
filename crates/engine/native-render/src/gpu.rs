@@ -1088,6 +1088,15 @@ impl GpuWorld {
         } else {
             None
         };
+        // Dynamic's adaptive exposure (docs/engine/native-render/lighting/
+        // adaptive-exposure.md): the live light's exposure follows the
+        // frame's brightness inside the map's band, by day or night
+        // (`to_sun[2]`, the sun's elevation). Under Retail nothing is
+        // measured and the exposure is the dials' alone.
+        let exposure = {
+            let gain = crate::exposure::apply(crate::live_bounce::dynamic(),crate::exposure::night_of_sun(light.to_sun[2]));
+            exposure.map(|(x, knee)| (x * gain, knee))
+        };
         // Under the live light, the atmosphere's sun colour (`k' / k`,
         // dynamic-live-gi.md, "Sky light") on the arm's sun.
         let live_bounce = self.programs.as_ref().and_then(ProgramSet::live_bounce).filter(|_| exposure.is_some());

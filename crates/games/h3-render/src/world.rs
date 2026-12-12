@@ -90,13 +90,7 @@ pub fn exposure_of_stops(stops: f32) -> f32 {
 /// bounds as default.xex 0x8216b4b8 does it (a target at or past the
 /// maximum, or a minimum past it, takes the maximum).
 pub fn clamp_stops(target: f32, e: &Exposure) -> f32 {
-    if target.max(e.minimum) >= e.maximum {
-        e.maximum
-    } else if target > e.minimum {
-        target
-    } else {
-        e.minimum
-    }
+    native_render::exposure::clamp_stops(target, e.minimum, e.maximum)
 }
 
 /// The exposure a level starts at, `g_exposure.x`, from the camera

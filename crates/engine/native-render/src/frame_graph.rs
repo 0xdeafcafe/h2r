@@ -14,6 +14,7 @@ pub mod display_rate;
 pub mod observe;
 mod bodies;
 mod contact;
+mod exposure;
 pub mod game_stages;
 pub mod lake;
 mod markers;

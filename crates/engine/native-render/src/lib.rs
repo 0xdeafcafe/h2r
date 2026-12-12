@@ -49,6 +49,7 @@ pub mod contrail_material;
 pub mod cull;
 pub mod cull_snapshot;
 pub mod day_cycle;
+pub mod exposure;
 #[cfg(feature = "gpu")]
 pub mod hot_params;
 #[cfg(feature = "gpu")]

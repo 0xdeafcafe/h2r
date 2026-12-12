@@ -138,11 +138,25 @@ pub struct EnvDoc {
     /// Empty: the layer's own. Kept here until the cloud layer is a tag
     /// (Studio's `app::clouds::CloudStore`).
     pub clouds: BTreeMap<String, f32>,
+    /// The adaptive exposure under Dynamic lighting (`"exposure"`,
+    /// [`crate::exposure::ExposureDoc`]).
+    pub exposure: crate::exposure::ExposureDoc,
 }
 
 impl Default for EnvDoc {
     fn default() -> Self {
-        Self { sky: SkyChoice::Original, bodies: Vec::new(), kind: CycleKind::Static, hour: None, sun: None, period_minutes: 24.0, start_hour: 6.0, strength: 1.0, clouds: BTreeMap::new() }
+        Self {
+            sky: SkyChoice::Original,
+            bodies: Vec::new(),
+            kind: CycleKind::Static,
+            hour: None,
+            sun: None,
+            period_minutes: 24.0,
+            start_hour: 6.0,
+            strength: 1.0,
+            clouds: BTreeMap::new(),
+            exposure: crate::exposure::ExposureDoc::default(),
+        }
     }
 }
 
@@ -158,6 +172,7 @@ impl EnvDoc {
             "start_hour": self.start_hour,
             "strength": self.strength,
             "clouds": self.clouds,
+            "exposure": self.exposure.json(),
         })
     }
 
@@ -207,7 +222,12 @@ impl EnvDoc {
             }
             Some(_) => return Err("clouds is {field: number}".into()),
         }
+        let exposure = match v.get("exposure") {
+            None | Some(Value::Null) => d.exposure,
+            Some(e) => crate::exposure::ExposureDoc::from_json(e)?,
+        };
         let doc = Self {
+            exposure,
             sky,
             bodies,
             kind,
@@ -238,6 +258,7 @@ impl EnvDoc {
             return Err("sun's pitch is -90 to 90 degrees and its yaw a number".into());
         }
         crate::sky3d::check(&self.bodies)?;
+        self.exposure.check()?;
         if let Some((k, _)) = self.clouds.iter().find(|(_, v)| !v.is_finite()) {
             return Err(format!("clouds.{k} is a number"));
         }
@@ -286,7 +307,7 @@ impl EnvDoc {
             },
             CycleKind::Scripted => Start { scale, ..Start::default() },
         };
-        Start { clouds: self.clouds.clone(), sky: self.sky, bodies: self.bodies.clone(), ..sun }
+        Start { clouds: self.clouds.clone(), sky: self.sky, bodies: self.bodies.clone(), exposure: self.exposure, ..sun }
     }
 }
 
@@ -306,6 +327,8 @@ pub struct Start {
     pub sky: SkyChoice,
     /// The 3D sky's bodies ([`EnvDoc::bodies`]).
     pub bodies: Vec<crate::sky3d::Body>,
+    /// The adaptive exposure's settings ([`EnvDoc::exposure`]).
+    pub exposure: crate::exposure::ExposureDoc,
 }
 
 /// The saved doc of `map` under `data_root`: `Ok(None)` when none is saved.
@@ -345,6 +368,10 @@ mod tests {
         assert!(EnvDoc::from_json(&json!({"bodies": [{"kind": "comet"}]})).is_err());
         assert_eq!(EnvDoc::from_json(&json!({"sky": "original"})).unwrap().sky, SkyChoice::Original, "and switched back");
         assert!(EnvDoc::from_json(&json!({"sky": "flat"})).is_err());
+        let tuned = EnvDoc { exposure: crate::exposure::ExposureDoc { day_max: 0.75, rate: 0.05, ..Default::default() }, ..EnvDoc::default() };
+        assert_eq!(EnvDoc::parse(&tuned.to_text()).unwrap(), tuned, "the exposure is saved with the map's environment");
+        assert_eq!(tuned.start().exposure, tuned.exposure, "and goes to the map's load");
+        assert!(EnvDoc::from_json(&json!({"exposure": {"rate": 9}})).is_err());
         let d = EnvDoc::from_json(&json!({"cycle": "scripted"})).unwrap();
         assert_eq!(d, EnvDoc { kind: CycleKind::Scripted, ..EnvDoc::default() });
         for bad in [
