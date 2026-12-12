@@ -1308,26 +1308,51 @@ impl<R: Read + Seek> Cx<'_, '_, R> {
         Ok(key)
     }
 
-    /// The decal system `id` as a Halo 2 `deca` ([`effects::decal`]), written
-    /// once at its Halo 3 path: its key, or why not. The bitmap is the render
-    /// method's `base_map` (else `alpha_map`), the one the bitmap step stored.
+    /// The decal system `id` as a chain of Halo 2 `deca`s ([`effects::decal`]),
+    /// one per element, the first written at its Halo 3 path and the rest at
+    /// `<path>_<n>`: the first's key, or why not. Each element's bitmap is its
+    /// render method's `base_map` (else `alpha_map`), the one the bitmap step
+    /// stored.
     fn decal(&mut self, id: H3Id) -> std::result::Result<TagKey, String> {
         let h3 = self.key(id).map_err(|e| e.to_string())?;
         let key = TagKey::new(FourCC(*b"deca"), h3.path.clone());
         if self.done.contains(&key) {
             return Ok(key);
         }
-        let sys = decals::system(&mut self.set.main, id).map_err(|e| e.to_string())?;
-        let path = ["base_map", "alpha_map"]
+        let systems = decals::elements(&mut self.set.main, id).map_err(|e| e.to_string())?;
+        let prefix = self.prefix;
+        let looks: Vec<Option<effects::DecalLook>> = systems
             .iter()
-            .find_map(|n| sys.method.params.textures.iter().find(|t| t.0 == *n).and_then(|t| t.1.clone()))
-            .ok_or("its render method names no base_map or alpha_map bitmap")?;
+            .map(|sys| {
+                let path = ["base_map", "alpha_map"]
+                    .iter()
+                    .find_map(|n| sys.method.params.textures.iter().find(|t| t.0 == *n).and_then(|t| t.1.clone()))?;
+                let pick = |c: &str| sys.method.picks.iter().find(|(pc, _)| pc == c).map(|(_, o)| o.as_str());
+                let tint = if pick("tinting") == Some("fully_modulated") { "tint_color" } else { "albedo_color" };
+                Some(effects::DecalLook {
+                    bitmap: shader::bitmap_key(prefix, &path),
+                    picks: sys.method.picks.clone(),
+                    tint: sys.method.params.float(tint).map(|c| [c[0], c[1], c[2]]),
+                    clamp: sys.shape.clamp,
+                    cull: sys.shape.cull,
+                    fade: sys.fade,
+                })
+            })
+            .collect();
         let tag = self.set.main.read_typed(id).map_err(|e| e.to_string())?;
-        let d = effects::decal(&tag.root, &shader::bitmap_key(self.prefix, &path)).map_err(|e| e.to_string())?;
-        for why in d.losses {
-            self.loss(&key, why);
+        let base = h3.path.clone();
+        let key_of = |n: usize| TagKey::new(FourCC(*b"deca"), if n == 0 { base.clone() } else { format!("{base}_{n}") });
+        let chain = effects::decal(&tag.root, &looks, &key_of).map_err(|e| e.to_string())?;
+        if chain.is_empty() {
+            return Err("its render method names no base_map or alpha_map bitmap".into());
         }
-        self.push(Out { key: key.clone(), root: d.root, raw: Vec::new(), refs: d.refs });
+        for (n, d) in chain.into_iter().enumerate() {
+            let at = key_of(n);
+            for why in d.losses {
+                self.loss(&at, why);
+            }
+            self.push(Out { key: at, root: d.root, raw: Vec::new(), refs: d.refs });
+        }
         Ok(key)
     }
 

@@ -279,7 +279,7 @@ pub fn convert_in(
 #[derive(Debug, Clone)]
 pub struct Decal {
     pub root: Block,
-    /// The stand-in of the bitmap's key.
+    /// The stand-in of the bitmap's key and of the next decal's.
     pub refs: Refs,
     pub losses: Vec<String>,
 }
@@ -293,43 +293,118 @@ fn middle(f: [f32; 2]) -> f32 {
     0.5 * (f[0] + f[1])
 }
 
-/// Converts the Halo 3 decal system `s` (its typed root) to a Halo 2 `deca`
-/// drawing the bitmap `bitmap` (the stored `halo3\<path>.bitm`, the render
-/// method's `base_map`, as [`crate::particles`] names it): the first
-/// `decal_system` element's radius range, lifespan range and decay range
-/// as the radius, lifetime and decay bounds, `maximum_overlapping` as the
-/// overlap, white tint. Halo 2's `deca` draws the bitmap alone: the render
-/// method (blend, shader parameters), the clamp and cull angles, the
-/// distance fade and further elements are named losses.
-pub fn decal(s: &Struct, bitmap: &TagKey) -> Result<Decal> {
+/// What one `decal_system` element's render method gives its Halo 2 `deca`:
+/// the stored bitmap, the picks, the tint and what Halo 2's `deca` has no
+/// field for.
+#[derive(Clone, Debug, PartialEq)]
+pub struct DecalLook {
+    /// The stored `halo3\<path>.bitm` (`base_map`, else `alpha_map`).
+    pub bitmap: TagKey,
+    /// The render method's picks (`blend_mode`, `albedo`, `tinting`, ...).
+    pub picks: Vec<(String, String)>,
+    /// The colour the albedo is multiplied by (`albedo_color`, or `tint_color`
+    /// when `tinting=fully_modulated`); `None` is white.
+    pub tint: Option<[f32; 3]>,
+    /// `clamp_angle` and `cull_angle`, degrees (clamp 0 and cull 90 restrict
+    /// nothing).
+    pub clamp: f32,
+    pub cull: f32,
+    /// `distance_fade_range`.
+    pub fade: [f32; 2],
+}
+
+/// Halo 2 `deca.layer` of a Halo 3 `blend_mode` pick, and the loss when the
+/// layer draws something else than the pick. The layers are the decal modes
+/// the native pass draws (docs/engine/native-render/objects/native-decals.md,
+/// "Effective render state"): 1 alpha blend, 2 double multiply, 3 multiply,
+/// 4 max, 5 pre-multiplied. The layer-to-mode order is **S** (the disc's
+/// layers run 1 to 5, as the modes 1 to 5 are the five blends).
+pub fn decal_layer(blend: &str) -> (u16, Option<&'static str>) {
+    match blend {
+        "double_multiply" => (2, None),
+        "multiply" => (3, None),
+        "pre_multiplied_alpha" => (5, None),
+        "additive" => (4, Some("blend_mode=additive: drawn with Halo 2's max decal layer (the larger of decal and surface, not their sum)")),
+        "opaque" => (1, Some("blend_mode=opaque: drawn alpha blended (Halo 2's deca has no opaque layer)")),
+        _ => (1, None),
+    }
+}
+
+/// Converts the Halo 3 decal system `s` (its typed root) to Halo 2 `deca`s,
+/// one per `decal_system` element that has a look (`looks[i]` is element
+/// `i`'s, `None` when its render method names no bitmap), chained by
+/// `next_decal` in element order: `key_of(n)` is the key the `n`th deca of
+/// the chain is written at (the first at the `decs` path). Each element's
+/// radius, lifespan and decay ranges are the radius, lifetime and decay
+/// bounds, `maximum_overlapping` the overlap, the `blend_mode` pick the
+/// `layer` ([`decal_layer`]) and the tint both colour bounds. What the
+/// `deca` has no field for (the other render method options, the clamp and
+/// cull angles, the distance fade) is a named loss, `(by design: ...)`
+/// where Halo 2's decal has no such thing. Halo 3 draws every element of a
+/// system, so the chain does. The first deca carries the losses of the
+/// system; an empty list means no element has a look.
+pub fn decal(s: &Struct, looks: &[Option<DecalLook>], key_of: &dyn Fn(usize) -> TagKey) -> Result<Vec<Decal>> {
     let d = Defs::builtin().group(FourCC(*b"deca")).expect("a Halo 2 deca definition");
-    let mut r = defs::default_record(d);
-    let mut refs = Refs::new();
     let systems = s.block("decal_system").unwrap_or_default();
-    let first = systems.first().ok_or_else(|| invalid("decs: no decal_system element"))?;
-    let mut losses = Vec::new();
-    if systems.len() > 1 {
-        losses.push(format!("{} more decal_system element(s): only the first is drawn", systems.len() - 1));
+    if systems.is_empty() {
+        return Err(invalid("decs: no decal_system element"));
     }
-    let radius = floats2(first, "radius");
-    let lifespan = floats2(first, "lifespan");
-    let decay = floats2(first, "decay_time");
-    let lifespan = if lifespan[1] > 0.0 { lifespan } else { [DECAL_LIFETIME; 2] };
-    let overlap = s.int("maximum_overlapping").unwrap_or(0);
-    set(&mut r, "max_overlapping", Val::Int(if overlap > 0 { overlap } else { i64::from(DECAL_OVERLAP) }))?;
-    set(&mut r, "radius", Val::floats(&radius))?;
-    set(&mut r, "colour_lower", Val::floats(&[1.0; 3]))?;
-    set(&mut r, "colour_upper", Val::floats(&[1.0; 3]))?;
-    set(&mut r, "lifetime_bounds", Val::floats(&lifespan))?;
-    set(&mut r, "decay_time_bounds", Val::floats(&decay))?;
-    set(&mut r, "maximum_sprite_extent", Val::Float(16.0))?;
-    set(&mut r, "bitmap", Val::tag(FourCC(*b"bitm"), refs.id(bitmap)))?;
-    if middle(radius) <= 0.0 {
-        losses.push("radius 0: the decal is not visible".into());
+    let drawn: Vec<usize> = (0..systems.len()).filter(|&i| looks.get(i).is_some_and(Option::is_some)).collect();
+    let mut out = Vec::new();
+    for (n, &i) in drawn.iter().enumerate() {
+        let (first, look) = (&systems[i], looks[i].as_ref().expect("a drawn element has a look"));
+        let mut r = defs::default_record(d);
+        let mut refs = Refs::new();
+        let mut losses = Vec::new();
+        let radius = floats2(first, "radius");
+        let lifespan = floats2(first, "lifespan");
+        let decay = floats2(first, "decay_time");
+        let lifespan = if lifespan[1] > 0.0 { lifespan } else { [DECAL_LIFETIME; 2] };
+        let overlap = s.int("maximum_overlapping").unwrap_or(0);
+        let blend = look.picks.iter().find(|(c, _)| c == "blend_mode").map_or("alpha_blend", |(_, o)| o.as_str());
+        let (layer, approx) = decal_layer(blend);
+        let tint = look.tint.map_or([1.0; 3], |c| c.map(|x| x.clamp(0.0, 1.0)));
+        set(&mut r, "layer", Val::Int(layer.into()))?;
+        set(&mut r, "max_overlapping", Val::Int(if overlap > 0 { overlap } else { i64::from(DECAL_OVERLAP) }))?;
+        set(&mut r, "radius", Val::floats(&radius))?;
+        set(&mut r, "colour_lower", Val::floats(&tint))?;
+        set(&mut r, "colour_upper", Val::floats(&tint))?;
+        set(&mut r, "lifetime_bounds", Val::floats(&lifespan))?;
+        set(&mut r, "decay_time_bounds", Val::floats(&decay))?;
+        set(&mut r, "maximum_sprite_extent", Val::Float(16.0))?;
+        set(&mut r, "bitmap", Val::tag(FourCC(*b"bitm"), refs.id(&look.bitmap)))?;
+        if n + 1 < drawn.len() {
+            set(&mut r, "next_decal", Val::tag(FourCC(*b"deca"), refs.id(&key_of(n + 1))))?;
+        }
+        if middle(radius) <= 0.0 {
+            losses.push("radius 0: the decal is not visible".into());
+        }
+        losses.extend(approx.map(str::to_owned));
+        if look.tint.is_some_and(|c| c.iter().any(|x| !(0.0..=1.0).contains(x))) {
+            losses.push("tint above 1 or below 0: clamped (Halo 2's colour bounds are 0 to 1)".into());
+        }
+        for (category, option) in &look.picks {
+            let carried = matches!(category.as_str(), "blend_mode" | "tinting");
+            let plain = matches!(option.as_str(), "" | "none" | "off" | "leave" | "diffuse_only" | "default" | "pre_lighting");
+            if !carried && !plain {
+                losses.push(format!("{category}={option} (by design: Halo 2's deca draws its bitmap with a layer and colour bounds, not a shader with options)"));
+            }
+        }
+        if look.clamp > 0.0 || look.cull < 90.0 {
+            losses.push(format!("clamp angle {} and cull angle {} (by design: Halo 2's deca has no angle fields; its builder clips surfaces by its own angle test)", look.clamp, look.cull));
+        }
+        if look.fade[1] > 0.0 {
+            losses.push(format!("distance fade {}..{} (by design: Halo 2's deca has no distance fade; it fades by its decay time)", look.fade[0], look.fade[1]));
+        }
+        let root = defs::to_built(d, &r, &mut |_| None).map_err(|e| invalid(e.to_string()))?;
+        out.push(Decal { root, refs, losses });
     }
-    losses.push("decal render method (blend mode, tint and shader parameters), clamp and cull angles and distance fade: Halo 2's deca draws the bitmap with its own blend".into());
-    let root = defs::to_built(d, &r, &mut |_| None).map_err(|e| invalid(e.to_string()))?;
-    Ok(Decal { root, refs, losses })
+    for i in (0..systems.len()).filter(|i| !drawn.contains(i)) {
+        if let Some(first) = out.first_mut() {
+            first.losses.push(format!("decal_system element {i}: its render method names no base_map or alpha_map bitmap, so it is not drawn"));
+        }
+    }
+    Ok(out)
 }
 
 /// Halo 3 colour function bytes as a colour: the function's first colour

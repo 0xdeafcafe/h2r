@@ -437,7 +437,7 @@ pub fn ramp_of(function: &[u8]) -> Option<(f32, f32)> {
 }
 
 impl Params {
-    fn float(&self, name: &str) -> Option<[f32; 4]> {
+    pub fn float(&self, name: &str) -> Option<[f32; 4]> {
         self.floats.iter().find(|(n, _)| n == name).map(|(_, v)| *v)
     }
 }
