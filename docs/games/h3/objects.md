@@ -60,9 +60,9 @@ A crate is placed solid. A Halo 3 `scen` whose physics model has a dynamic rigid
 |---|---|
 | Each region's first permutation's BSPs cut into solid convex cells | `h1_objects::physics::solid_cells` |
 | Each cell carried by the default pose of the node named as its BSP's collision node (else its index, else node 0) | `h1_assets::models::mode::world_transforms` |
-| Over 64 cells (`MAX_PIECES`) each BSP keeps one enclosing piece, and the body one if still over; named on the `coll` | `h1_objects::physics::enclosing` |
-| One rigid body (node -1), flags 0, size class by bounding radius; motion 5 (Havok fixed) and mass 1000 (`CRATE_MASS`), or the Halo 3 dynamic bodies' motion and mass | `h1_objects::rebuild::fixed_body`, `physics_model` |
-| The `phmo` goes at the `coll`'s path; the crate's `coll` has no BSP physics slots, as no retail tag with a `phmo` has | `objects::crate_physics` |
+| A static crate keeps every cell: over 64 (`MAX_PIECES`, the converter's size for one body's list, not a Halo 2 limit: a list's children are a block) the cells are cut at the median of their centres along the longest side into several fixed bodies of at most 64 nearby cells, up to 4096 (`STATIC_CELL_LIMIT`; the most in Halo 3's multiplayer crates is 936); nothing is named. A moving crate is one rigid body, and over 64 cells each BSP keeps one enclosing piece (and the body one if still over), named by design (a body of many pieces passes the contact constraint's point limit, [rebuild](../h1/objects/rebuild.md)) | `objects::split_cells`, `h1_objects::physics::enclosing` |
+| One rigid body (node -1; several for a static crate over 64 cells), flags 0, size class by bounding radius; motion 5 (Havok fixed) and mass 1000 (`CRATE_MASS`), or the Halo 3 dynamic bodies' motion and mass | `h1_objects::rebuild::fixed_body`, `physics_model` |
+| The `phmo` goes at the `coll`'s path, or at the Halo 3 physics model's path when that has phantoms or moves and is not at the `coll`'s (a man cannon and its short variant share a collision and push differently, `objects::crate_phmo_key`); the crate's `coll` has no BSP physics slots, as no retail tag with a `phmo` has | `objects::crate_physics` |
 
 A crate whose `hlmt` names no collision model has its shape only in its physics model; its `coll` is built from that ([Collision from the physics model](#collision-from-the-physics-model)) and it is a crate on it. Guardian's man cannons, lift, holy light and holograms are these. A crate whose `hlmt` names neither is a `scen` (seen, not touched; `objects::halo2_group`, `objects::CRATE_NO_COLLISION`).
 
@@ -105,7 +105,7 @@ An object (`scen`, `mach`, `bloc`) or an item (`weap`, `eqip`, [weapons.md](weap
 |---|---|
 | polyhedron: its run of `polyhedron_four_vectors` (each four vertices' x, y, z), `number_of_vertices` of them | the hull of its vertices (`physics_shapes::convex_faces`) |
 | box: half extents, rotation columns `rotation_i/j/k`, `translation` | the hull of its eight corners (`box_points`) |
-| sphere, pill, multi-sphere | a 26-point polyhedron inside each sphere end (`sphere_points`), named |
+| sphere, pill, multi-sphere | a 62-point polyhedron inside each sphere end (`sphere_points`, faces within 7% of the radius), named by design |
 | triangle | one two-sided triangle; an extruded one, the prism's hull |
 | list (its run of `list_shapes`), mopp (its child) | their children, at most 8 deep |
 | phantom | not solid: its child shape is a push volume ([Man cannons and lifts](#man-cannons-and-lifts)) |
@@ -235,11 +235,11 @@ A man cannon, lift or grav pad pushes through its physics model's phantoms. Halo
 | `phantom_types`: flags, sizes, marker names, Hooke term, dead radius, centre, axis and direction acceleration and greatest velocity, alignment terms | the same terms at the same offsets (the orbit terms have no place) | `phantoms::to_phantoms`, `h1_objects::rebuild::PhantomType` |
 | Flag bits | Halo 2's: sound scenery, crates and creatures sit one bit up; terminals, giants, effect scenery and the reciprocal and mirrored bits have none | `phantoms::h2_flags` |
 | A rigid body of shape type 6, its `phantoms` element's child shape; the child's header (`+0x1e`) or material names the type | a fixed rigid body (mass 0) of shape type 6, its `type6_shapes` element's child (a polyhedron, or a list of them), whose header `+0x1e` and material (`phantom_type`) name the type | `h1_objects::rebuild::physics_model_phantoms` |
-| The child's shapes | their convex hulls, in the object's space (`physics_shapes::convex_faces`, `h1_objects::physics::hull`) | `phantoms::hull_of` |
+| The child's shapes | their convex hulls, in the object's space (`physics_shapes::convex_faces`, `h1_objects::physics::hull`); a flat piece (a triangle, a polygon, points on one plane: the isolation launch tubes' and the salvation jump pad's triggers) is a thin closed prism, its points moved a hundredth of its extent (at least 0.05) out along its normal each way, so it still pushes; named by design as nothing lost | `phantoms::hull_or_slab`, `phantoms::slab_points` |
 
 A crate's phantoms join its solid physics model (`objects::crate_physics_with`: the solid body first, each phantom's after it, all in the region's permutation). A scenery or machine with phantoms, and a crate left with no solid cell or no solid shape, gets a physics model of the phantoms alone, at its `phmo`'s path with `_push` appended (`objects::PUSH_ONLY_SUFFIX`: a crate on the same Halo 3 model has the solid cells too, and one tag has one content), named by its `hlmt`. The solid material names no phantom type (`-1`) once the model has types.
 
-Left out, each named on the `phmo`: the words of a `type6_shapes` element past its child (`+0x10..+0x20`) are written zero (their meaning is not established, [collision.md](../../formats/tags/collision.md), "Shapes"); a shape naming no type, a type the model lacks, a flat piece, or flag bits and orbit terms Halo 2 lacks (by design). The terms are copied as Halo 3 states them; neither their units nor `use_acceleration_as_force` were compared with a retail Halo 2 lift (not verified: stepping into Guardian's man cannon should launch the player, and the disc and engine checks are the coordinator's).
+Left out, each named on the `phmo`: the words of a `type6_shapes` element past its child (`+0x10..+0x20`) are written zero (their meaning is not established, [collision.md](../../formats/tags/collision.md), "Shapes"); a shape naming no type, a type the model lacks, a line or a point (by design: it has no plane to push across), or flag bits and orbit terms Halo 2 lacks (by design). The terms are copied as Halo 3 states them; neither their units nor `use_acceleration_as_force` were compared with a retail Halo 2 lift (not verified: stepping into Guardian's man cannon should launch the player, and the disc and engine checks are the coordinator's).
 
 ### Effect scenery
 
@@ -267,10 +267,10 @@ An effect with no part Halo 2 plays (Guardian's two are light volumes alone) lea
 | Spring or position motors, powered chains | `its physics model's n spring or position motors and powered chains are not converted`, on the `phmo` |
 | A weapon's or equipment's physics model | none: the collision model is the item's shape; a projectile's is a by-design loss (it flies as a point) |
 | A water density class on an object with no extension area (`scen`, `mach`, `crea`) | `water density class n is not carried: a Halo 2 scen has no water area, so it does not float`, on the object |
-| A phantom's flag bits, orbit terms or volumes Halo 2 cannot hold | `phantom type n: ...`, `n phantom shapes name no phantom type ...`, `n phantom pieces are flat ...`, on the `phmo`; the flag bits and orbit terms are by design |
+| A phantom's flag bits, orbit terms or volumes Halo 2 cannot hold | `phantom type n: ...`, `n phantom shapes name no phantom type ...`, `n flat phantom pieces ... are given a thin closed solid`, `n phantom pieces are a line, a point or a shape that does not close ...`, on the `phmo`; all of these are by design |
 | Effect scenery placement (`.efsc`) whose effect has no part Halo 2 plays | `<efsc key>: no effect Halo 2 plays; it would play nothing`, on the placement; the effect's own parts are named under the effect ("Effect scenery") |
 | Crate with neither a collision nor a physics model | `no collision: ...` (`objects::CRATE_NO_COLLISION`), on the `bloc`; placed as scenery |
-| Collision built from the physics model | `physics_shapes::FROM_PHYSICS`, on the `phmo`; with each shape left out, rounded sphere ends and the convex radius of a polyhedron whose hull does not build |
+| Collision built from the physics model | `physics_shapes::FROM_PHYSICS`, on the `phmo`; by design (the solid shapes collide and carry the body); with each shape left out, rounded sphere ends (62-point polyhedra within 7% of the radius, by design: Halo 2's collision holds planes) and the convex radius of a polyhedron whose hull does not build |
 | A physics model whose solid shapes do not convert, or that holds no shape at all | `no collision: its physics model's shapes do not convert: ...` (each shape left out named) or `holds no shape, solid or push volume`, on the `phmo`; a crate is placed as scenery. A model of phantoms alone names nothing |
 | A control's use | `placed as a machine: ... it does not operate`, on the `ctrl` |
 | Collision that does not read, or whose materials have no global material (Halo 3's own, ported, else a `TABLE` alias; [geometry.md](geometry.md#global-materials)) | `collision left out: ...`, on the `coll`; placed without it |
