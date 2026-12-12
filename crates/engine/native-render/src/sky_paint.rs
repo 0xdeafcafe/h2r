@@ -547,6 +547,48 @@ pub fn offer(shader: &str, part: Part) {
     resolve_preset();
 }
 
+/// Whether the preset in force has a far item that replaces the painted
+/// part whose shader is `shader` (`sky_light::far`): the sky's load then
+/// offers that part to the survey ([`offer_far_survey`]) so the item can
+/// stand where it was painted.
+pub fn names_far_part(shader: &str) -> bool {
+    let want = leaf(shader);
+    PRESET.lock().unwrap_or_else(|e| e.into_inner()).as_ref().is_some_and(|p| p.preset.far.iter().any(|f| f.replaces.iter().any(|r| leaf(r) == want)))
+}
+
+/// The survey of a painted part that is no body (a carrier, a skyline): its
+/// triangles' directions, and where its picture draws.
+pub fn far_survey(shader: &str, picture: &Picture<'_>) -> Result<SurveyPart, String> {
+    let (w, h) = (picture.width, picture.height);
+    if w == 0 || h == 0 || picture.rgba.len() < (w * h * 4) as usize || picture.corners.len() < 3 {
+        return Err(format!("{shader}: no picture or no triangles"));
+    }
+    let rgba = &picture.rgba[..(w * h * 4) as usize];
+    let directions: Vec<([f32; 3], [f32; 2])> = picture.corners.iter().map(|&(p, uv)| (unit(p), uv)).collect();
+    let mut drawn = sky3d::drawn_directions(&directions, rgba, w, h);
+    if drawn.is_empty()
+        && let Some(lit) = sky3d::alpha_from_light(rgba)
+    {
+        drawn = sky3d::drawn_directions(&directions, &lit, w, h);
+    }
+    let (colour, coverage) = sky3d::picture_stats(rgba);
+    Ok(SurveyPart { shader: shader.to_owned(), directions: directions.iter().map(|c| c.0).collect(), colour, coverage, drawn })
+}
+
+/// Offers the painted part `shader` to the survey for the far items that
+/// replace it ([`names_far_part`]); the preset's far list resolves again.
+/// It is no body: it joins the survey only (`sky3d::bodies_from_survey`
+/// reads the parts named for a ring, a planet or a moon).
+pub fn offer_far_survey(shader: &str, picture: &Picture<'_>) {
+    match far_survey(shader, picture) {
+        Ok(part) => {
+            SURVEYED.lock().unwrap_or_else(|e| e.into_inner()).push(part);
+            resolve_preset();
+        }
+        Err(why) => logging::warn!(target: "native_render", "3D sky: no survey for a far item's painted part: {why}"),
+    }
+}
+
 /// The sky preset a map load drew its 3D sky from, still waiting for the
 /// sky's parts ([`set_preset`]).
 #[derive(Clone, Debug, PartialEq)]
@@ -566,14 +608,28 @@ static PRESET: Mutex<Option<Pending>> = Mutex::new(None);
 /// preset of fixed bodies is put in force now. The saved bodies of a map
 /// are not a preset's: a load that has them sets none.
 pub fn set_preset(pending: Option<Pending>) {
+    // A map load's far items go with the map's: the new preset's are
+    // resolved below, and a load with none leaves none.
+    sky_far::clear();
     *PRESET.lock().unwrap_or_else(|e| e.into_inner()) = pending;
     resolve_preset();
 }
 
-/// The bodies the preset in force gives for the parts offered so far.
+/// The bodies and far items the preset in force gives for the parts
+/// offered so far (`sky_far`: the far items the render glue loads).
 fn resolve_preset() {
     let Some(p) = PRESET.lock().unwrap_or_else(|e| e.into_inner()).clone() else { return };
     let parts = surveyed();
+    // A far item placed by survey waits for the sky's parts; fixed ones
+    // need none.
+    let far_ready = if p.preset.far_needs_survey() { !parts.is_empty() } else { !p.preset.far.is_empty() };
+    if far_ready {
+        let (far, said) = p.preset.resolve_far(&parts);
+        if !said.is_empty() {
+            logging::info!(target: "native_render", "3D sky preset {:?}: {}", p.preset.label, said.join(", "));
+        }
+        sky_far::set_wanted(far);
+    }
     if p.preset.needs_survey() && parts.is_empty() {
         return;
     }
@@ -984,5 +1040,25 @@ mod tests {
         let worn = worn_of(&[(BodyKind::Planet, Some("wear_test_planet".into())), (BodyKind::Ring, Some("wear_test_planet".into()))]);
         assert!(worn.parts[0].is_some() && worn.parts[1].is_none(), "a planet's part is no ring's");
         assert_eq!(worn.missing, ["wear_test_planet"]);
+    }
+
+    /// A painted part that is no body (a carrier card) is surveyed by its
+    /// own triangles and where its picture draws, so a far item can stand
+    /// where it was painted and as big (`sky_light::far::resolve`).
+    #[test]
+    fn a_painted_far_part_is_surveyed_by_where_it_draws() {
+        let c = dir(120.0, 25.0);
+        let corners = card(c, 8f32.to_radians().tan());
+        let rgba = disc(64, 64, 0.25);
+        let picture = Picture { corners: &corners, rgba: &rgba, width: 64, height: 64 };
+        let s = far_survey(r"scenarios\skies\solo\deltatemple\shaders\capital_ship", &picture).expect("surveyed");
+        assert_eq!(s.directions.len(), corners.len());
+        assert!(!s.drawn.is_empty(), "the disc draws");
+        let sum = s.drawn.iter().fold([0.0f32; 3], |a, d| [a[0] + d[0], a[1] + d[1], a[2] + d[2]]);
+        let mean = unit(sum);
+        assert!(dot(mean, c) > 0.999, "the drawn directions centre on the card: {mean:?}");
+        let blank = [0u8; 16];
+        let none = Picture { corners: &corners, rgba: &blank, width: 0, height: 2 };
+        assert!(far_survey("x", &none).is_err());
     }
 }

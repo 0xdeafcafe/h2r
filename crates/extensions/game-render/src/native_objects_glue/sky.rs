@@ -78,6 +78,12 @@ impl Section {
         })
     }
 
+    /// Whether part `shader` is one a far item that loaded replaces
+    /// (`sky_far::hides`).
+    fn hidden_for_far(&self, shader: u32) -> bool {
+        self.names.iter().any(|(s, n)| *s == shader && native_render::sky_far::hides(n))
+    }
+
     /// Whether any of this section's parts is named `name` (a body's
     /// source, `sky_bodies::names_part`).
     fn holds(&self, name: &str) -> bool {
@@ -106,7 +112,11 @@ fn offer_paints(opened: &mut Opened, geo: &RenderModelGeometry, loaded: &tags::m
         let Some(material) = geo.materials.get(usize::from(part.material)) else { continue };
         let shader = material.shader.id;
         let Some(name) = opened.map.tags().iter().find(|t| t.id == shader).and_then(|t| t.name.clone()) else { continue };
-        if sky_light::sky3d::part_kind(&name).is_none() {
+        // A painted part a far item replaces (a carrier, a skyline) is
+        // surveyed too, so the item stands where it was painted
+        // ([`native_render::sky_paint::offer_far_survey`]); it is no body.
+        let far = native_render::sky_paint::names_far_part(&name);
+        if sky_light::sky3d::part_kind(&name).is_none() && !far {
             continue;
         }
         let at = |i: u16| vertices.positions.get(usize::from(i)).copied();
@@ -126,6 +136,12 @@ fn offer_paints(opened: &mut Opened, geo: &RenderModelGeometry, loaded: &tags::m
             continue;
         };
         let picture = native_render::sky_paint::Picture { corners: &corners, rgba: &image.rgba, width: image.width, height: image.height };
+        if far {
+            native_render::sky_paint::offer_far_survey(&name, &picture);
+        }
+        if sky_light::sky3d::part_kind(&name).is_none() {
+            continue;
+        }
         match native_render::sky_paint::part(&name, &picture, look) {
             Ok(part) => native_render::sky_paint::offer(&name, part),
             Err(why) => logging::warn!(target: "native_objects", "3D sky: no paint for its body: {why}"),
@@ -382,6 +398,11 @@ pub(super) fn draw(glue: &Glue, mem: &dyn GuestMemory, mode: TagId, inputs: fram
         render_bridge::map_load::not_resident("sky", format_args!("sky model {mode:?}"));
         return;
     };
+    // The far models the 3D sky preset stands where painted parts were
+    // (the ocean's reflection keeps the painted parts, [`plan`]).
+    if mirror.is_none() {
+        super::far::draw(&models.far, builder);
+    }
     let Some(sections) = models.skies.get(&mode) else {
         render_bridge::gap::once(format_args!("one_frame: sky model {mode:?} is not loaded"));
         return;
@@ -499,6 +520,8 @@ pub(super) fn plan(
     let mut parts: Vec<((u16, u8), u32)> = Vec::new();
     // The parts a body replaces, by section and part.
     let mut body_keys: Vec<(u16, u8)> = Vec::new();
+    // The parts a far model or structure replaces, by section and part.
+    let mut far_keys: Vec<(u16, u8)> = Vec::new();
     for name in &hidden {
         if !sections.iter().any(|s| s.holds(name)) {
             render_bridge::gap::once(format_args!(
@@ -526,6 +549,11 @@ pub(super) fn plan(
             }
             if bodies != 0 {
                 body_keys.push((section.index, part));
+            } else if section.hidden_for_far(shader) {
+                // A far item that loaded stands in this painted part's
+                // place (`sky_far::hides`): the view leaves it out, a
+                // reflection keeps it.
+                far_keys.push((section.index, part));
             }
             for pass in 0..passes {
                 builder.push_layer_item(LayerItem {
@@ -547,6 +575,8 @@ pub(super) fn plan(
     let entry = ObjectLayerEntry { states: sky_states(), c18: MaterialConstant18::new([0.; 4], None, None) };
     let mut draws = Vec::new();
     let mut body_draws = Vec::new();
+    // The painted parts the far items replace: a reflection draws them.
+    let mut far_painted = Vec::new();
     // At night under the 3D sky the bodies are laid last, through the alpha
     // the sky's parts leave of them (`sky_compose::survive_blend`).
     let night = native_render::sky_compose::night_sky_now();
@@ -562,6 +592,10 @@ pub(super) fn plan(
                 // planned: no night alpha, whose bodies the reflection lacks.
                 if body_keys.contains(&draw.key) {
                     body_draws.push((draw.key, (mode.0, draw)));
+                    continue;
+                }
+                if far_keys.contains(&draw.key) {
+                    far_painted.push((mode.0, draw));
                     continue;
                 }
                 if night {
@@ -581,6 +615,9 @@ pub(super) fn plan(
     }
     let runs = split_runs(&parts, draws.into_iter().map(|(m, d)| { let key = d.key; ((m, d), key) }).collect());
     let mut extras = mirror_runs(&parts, body_draws);
+    if let Some(first) = extras.first_mut() {
+        first.extend(far_painted);
+    }
     Ok(Planned::Pass(SkyPasses(runs.into_iter().enumerate().map(|(n, (draws, bodies_after))| {
         let mirror_extra = extras.get_mut(n).map(std::mem::take).unwrap_or_default();
         ObjectsPass { slot: ViewSlot::Late, view: 0, models: Arc::clone(models), draws, mirror_extra, texaccum: None, spheres: Default::default(), bodies_after, sky: true }

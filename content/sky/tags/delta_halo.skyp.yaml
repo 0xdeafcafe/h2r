@@ -27,3 +27,15 @@ layers:
 atmosphere:
   eye: ground
 world: delta
+# Far models (docs/engine/native-render/notes/2026-12-07-3d-sky.md, "Far
+# models and geometry"): 05a's and 05b's painted carrier becomes the real
+# capital ship, read from the user's installed 05a_deltaapproach, standing
+# where the carrier is painted and as big. A map whose sky paints no
+# `capital_ship` part draws none.
+far:
+  - source:
+      model: 'scenarios\objects\covenant\military\capital_ship\capital_ship'
+    from_map: 05a_deltaapproach
+    replaces:
+      - 'scenarios\skies\solo\deltatemple\shaders\capital_ship'
+    place: survey

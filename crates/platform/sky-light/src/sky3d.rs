@@ -581,7 +581,7 @@ fn unit(v: [f32; 3]) -> [f32; 3] {
 /// their mean direction and the farthest vertex's angle; a painted quad
 /// (eight vertices at most) is a square whose corners stand `sqrt 2` half-
 /// sides out, the body the disc of the picture's coverage inside it.
-fn disc_of(p: &SurveyPart) -> ([f32; 3], f32) {
+pub(crate) fn disc_of(p: &SurveyPart) -> ([f32; 3], f32) {
     if p.drawn.len() >= 16 {
         let sum = p.drawn.iter().fold([0.0f32; 3], |s, d| [s[0] + d[0], s[1] + d[1], s[2] + d[2]]);
         let c = unit(sum);
