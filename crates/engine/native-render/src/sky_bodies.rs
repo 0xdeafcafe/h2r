@@ -13,7 +13,7 @@
 //! | The sun's orbit: 3 degrees off the ring's plane, behind the arch's legs each morning and evening, drawn to the tag's own sun at the authored hour; the drawn disc Coelest's at 2.4 AU | [`noon_sun`], [`disc_radius`] |
 //! | The moon's orbit round the planet, in the ring's plane, by Kepler, tidally locked | [`at_time`], [`moon_orbit_days`], [`moon_angle`] |
 //! | The painted parts (ring, planet, moon) left out of the sky draw; each body draws its part's own triangles as the sky drew them, with their own coordinates, pictures, combiner terms and blend ([`crate::sky_paint`]), lit live (section 3d) | [`hidden_parts`], [`names_part`], [`noon_now`], [`sphere_frame`], [`Placed::view_frame`] |
-//! | A ray against a body: sphere, or the ring's band (a cylinder's inside) | [`Placed::hit`], [`first_hit`] |
+//! | A ray against a body: sphere, or the ring's band (a cylinder's inside, its width the one profile the visible band is cut by) | [`Placed::hit`], [`Placed::hit_with`], [`first_hit`], [`ring_ratio`], [`set_ring_profile`] |
 //! | A body's sunlight past the others' shadows (the shader's CPU mirror) | [`seen`] |
 //! | Light in space: the soft terminator, the sun's exoatmospheric light, the planet's shine on the dark side, the model against the paint at the authored hour (the noon residual) | [`soft_lit`], [`sun_through`], [`light_at`], [`gain`], [`noon_residual`] |
 //! | The sun's disc behind them (the eclipse: light, shadows, shafts dim), only while a clock turns them | [`sun_share`], [`eclipse`], [`bodies_cut_sun`] |
@@ -141,6 +141,19 @@ impl Placed {
     /// closest approach, so a ray from half a million km off keeps its
     /// precision in f32 (the `fs_sky_bodies` shadow rays).
     pub fn hit(&self, o: [f32; 3], d: [f32; 3]) -> Option<f32> {
+        if self.ring {
+            let profile = ring_profile();
+            return self.hit_with(o, d, profile.as_deref().map(Vec::as_slice));
+        }
+        self.hit_with(o, d, None)
+    }
+
+    /// [`Self::hit`] with the ring's width profile ([`ring_profile`]) given:
+    /// the band is `half_width` times the profile's ratio at the hit's `phi`
+    /// ([`ring_ratio`]), the same profile the visible band is cut by
+    /// (`volumes.wgsl`'s `ring_half`), so the shadow and the eclipse have the
+    /// outline the eye sees. `None`: the constant band.
+    pub fn hit_with(&self, o: [f32; 3], d: [f32; 3], profile: Option<&[f32]>) -> Option<f32> {
         let q = sub(o, self.centre);
         if !self.ring {
             let tc = -dot(q, d);
@@ -170,9 +183,16 @@ impl Placed {
         }
         let h = h2.sqrt();
         let eps = 1e-4 * self.radius;
-        [(tc - h) / s, (tc + h) / s]
-            .into_iter()
-            .find(|&t| t > eps && (dot(q, a) + t * dot(d, a)).abs() < self.half_width)
+        [(tc - h) / s, (tc + h) / s].into_iter().find(|&t| {
+            if t <= eps {
+                return false;
+            }
+            let half = match profile {
+                Some(p) => self.half_width * ring_ratio(p, crate::sky_ring::coords(self, add(o, scale(d, t))).0),
+                None => self.half_width,
+            };
+            (dot(q, a) + t * dot(d, a)).abs() < half
+        })
     }
 
     /// The body turned by `angle` radians about the spin's axis through its
@@ -518,7 +538,11 @@ pub const EARTHSHINE: f32 = 0.06;
 pub fn gain(now: [f32; 3], then: [f32; 3], w: f32) -> [f32; 3] {
     [0, 1, 2].map(|k| {
         let ratio = then[k] / then[k].max(L_MIN);
-        (now[k] / then[k].max(L_MIN)).min(GAIN_MAX) + w * (1.0 - ratio)
+        // The sum is held to the art's own lit side too: where the painter's
+        // light was a dark side's floor (`ratio` under 1) the residual's
+        // `w (1 - ratio)` on top of a gain already at 1 was 1.8 for a then
+        // of 0.03 and a now of 0.5.
+        ((now[k] / then[k].max(L_MIN)).min(GAIN_MAX) + w * (1.0 - ratio)).min(GAIN_MAX)
     })
 }
 
@@ -532,6 +556,21 @@ pub fn noon_residual(hours: Option<f32>) -> f32 {
     let away = (h - AUTHORED_HOUR).rem_euclid(24.0);
     let away = away.min(24.0 - away);
     let x = (1.0 - away / 2.0).clamp(0.0, 1.0);
+    x * x * (3.0 - 2.0 * x)
+}
+
+/// The noon residual for a frame: [`noon_residual`] by the clock, and with
+/// none (the sun set by hand, `sun_live::day_hours` `None`) by how far the
+/// sun is from the one the paint was painted under (`then`): whole at it, none
+/// from [`TAG_PULL`] (two clock hours of the sun's turn) away. A sun dragged
+/// to a night direction no longer keeps the whole painted day.
+pub fn residual_of(hours: Option<f32>, to_sun: [f32; 3], then: [f32; 3]) -> f32 {
+    if hours.is_some() {
+        return noon_residual(hours);
+    }
+    let chord = sub(unit(to_sun), unit(then));
+    let off = 2.0 * (0.5 * dot(chord, chord).sqrt()).clamp(0.0, 1.0).asin();
+    let x = (1.0 - off / TAG_PULL).clamp(0.0, 1.0);
     x * x * (3.0 - 2.0 * x)
 }
 
@@ -750,7 +789,7 @@ pub fn spins() -> bool {
 /// |---|---|---|
 /// | 0 | centre | radius |
 /// | 1 | axis | half-width (0 a sphere) |
-/// | 2 | 0 | flags: 1 a ring, 2 painted, 4 the sky's tint comes after, 8 a ring with a band, 16 a moon with a painted phase (its albedo at binding 28) |
+/// | 2 | 0 | flags: 1 a ring, 2 painted, 4 the sky's tint comes after, 8 a ring with a band, 16 a moon with a painted phase (its albedo at binding 28), 32 a ring whose band has a width profile and 64 a ring worn with none ([`mark_profiles`]: set from what is worn, not what the stage draws) |
 /// | 3 | a sphere's view frame right now ([`Placed::view_frame`]) | a sphere's scale against its part's ([`crate::sky_paint::view_scale`]) |
 /// | 3 | a ring's band ([`crate::sky_ring::BandRows`]): the strip's phi at its left edge, the arc it spans, the arc of one tile period | the `phi` of the tile's column 0 |
 /// | 4 | a sphere's view frame up now; a ring's: [`crate::sky_ring::ACROSS`] (the strip's rows, in half-widths), 0, 0 | 0 |
@@ -894,6 +933,53 @@ pub fn note_stars(stars: bool) {
 /// (`sky_compose::night_gain`).
 pub fn stars() -> bool {
     STARS.load(std::sync::atomic::Ordering::Relaxed)
+}
+
+/// The ring's band profile: its half-width at each of [`crate::sky_ring::BINS`]
+/// bins of `phi`, in half-widths of the ring body (`sky_ring::RingBand::table`,
+/// the ratio column), as the paint publishes it when the ring's part is worn
+/// ([`set_ring_profile`]). One profile cuts the visible band, its painted
+/// triangles, the sun's disc, the shadows on the other bodies and the
+/// eclipse: all of them take `half_width * ratio(phi)`. `None`: no ring part
+/// is worn and the band is the constant `half_width`; a profile of zeros: the
+/// ring's part is worn but holds no solid run to make a band of, so it is its
+/// painted triangles alone and casts no cylinder's shadow.
+static RING_PROFILE: Mutex<Option<std::sync::Arc<Vec<f32>>>> = Mutex::new(None);
+
+/// Puts the ring's profile in force (`None` clears it).
+pub fn set_ring_profile(profile: Option<Vec<f32>>) {
+    *RING_PROFILE.lock().unwrap_or_else(|e| e.into_inner()) = profile.map(std::sync::Arc::new);
+}
+
+/// The ring's profile in force ([`set_ring_profile`]).
+pub fn ring_profile() -> Option<std::sync::Arc<Vec<f32>>> {
+    RING_PROFILE.lock().unwrap_or_else(|e| e.into_inner()).clone()
+}
+
+/// The profile's half-width ratio at `phi` (radians, `0..2 pi`), between
+/// bins as `volumes.wgsl`'s `ring_row` takes it. 1 for no bins.
+pub fn ring_ratio(profile: &[f32], phi: f32) -> f32 {
+    let n = profile.len() as i32;
+    if n == 0 {
+        return 1.0;
+    }
+    let f = phi / std::f32::consts::TAU * n as f32 - 0.5;
+    let b = f.floor();
+    let (i0, i1) = ((b as i32).rem_euclid(n) as usize, (b as i32 + 1).rem_euclid(n) as usize);
+    profile[i0] + (profile[i1] - profile[i0]) * (f - b)
+}
+
+/// Marks each ring's width profile in the rows' flags, by what the ring's
+/// part is *worn* (`wear` is the whole set, not the stage's own mask: the
+/// rows of a stage hide the bodies it does not draw, and the shadows it
+/// casts must not): 32 a ring with a band, 64 a ring worn with none
+/// (`volumes.wgsl`'s `ring_half`).
+pub fn mark_profiles(out: &mut [[f32; 4]; ROWS], bodies: &[Placed], wear: &[Option<crate::sky_paint::Wear>]) {
+    for (i, b) in bodies.iter().take(MAX_BODIES).enumerate() {
+        let Some(w) = wear.get(i).copied().flatten().filter(|w| b.ring && w.part.ring) else { continue };
+        let flag = &mut out[HEADER_ROWS + BODY_ROWS * i + 2][3];
+        *flag += if w.band.is_some() { 32.0 } else { 64.0 };
+    }
 }
 
 static BODIES: Mutex<Vec<Placed>> = Mutex::new(Vec::new());
@@ -1762,5 +1848,105 @@ mod tests {
         let none = rows(&[], 1.0, [1.0; 3], [0.0, 0.6, 0.8], &[], false, false);
         assert_eq!(none[0][3], 0.0);
         assert!(none[HEADER_ROWS..].iter().all(|r| *r == [0.0; 4]));
+    }
+
+    /// One profile cuts the band for the eye and for the eclipse: a ray just
+    /// inside the profile's edge hits the ring, one just outside it (still
+    /// inside the constant band) misses, after the width was edited down
+    /// (the profile is in half-widths of the body now).
+    #[test]
+    fn the_rings_eclipse_has_the_outline_the_eye_sees() {
+        let r = ring();
+        let hw = r.half_width;
+        // A far-arch ray overhead, `k` half-widths along the axis.
+        let at = |k: f32| unit([k * hw, 0.0, 10.0]);
+        let flat = vec![1.0f32; crate::sky_ring::BINS];
+        let narrow = vec![0.7f32; crate::sky_ring::BINS];
+        for k in [0.5f32, 0.69, 0.71, 0.85, 0.99] {
+            assert!(r.hit_with([0.0; 3], at(k), None).is_some(), "the constant band takes {k}");
+            assert!(r.hit_with([0.0; 3], at(k), Some(&flat)).is_some(), "a flat profile is the constant band: {k}");
+            let cut = r.hit_with([0.0; 3], at(k), Some(&narrow)).is_some();
+            assert_eq!(cut, k < 0.7, "the narrow profile at {k} half-widths");
+        }
+        // The profile is the width of the body now: edited down, both go in.
+        let edited = Placed { half_width: 0.5 * hw, ..r };
+        assert!(edited.hit_with([0.0; 3], at(0.6), Some(&flat)).is_none());
+        assert!(edited.hit_with([0.0; 3], at(0.4), Some(&flat)).is_some());
+        // A ring worn with no band (zeros) casts no cylinder.
+        let none = vec![0.0f32; crate::sky_ring::BINS];
+        assert!(r.hit_with([0.0; 3], at(0.1), Some(&none)).is_none());
+        // The sun's disc behind the narrow band's empty edge is not cut.
+        let near_edge = at(0.85);
+        assert!(r.hit_with([0.0; 3], near_edge, Some(&narrow)).is_none());
+    }
+
+    /// The profile is read between its bins as the shader reads it, round
+    /// the wrap.
+    #[test]
+    fn the_profile_is_read_between_bins_round_the_arch() {
+        let n = crate::sky_ring::BINS;
+        let profile: Vec<f32> = (0..n).map(|i| i as f32).collect();
+        let bin = std::f32::consts::TAU / n as f32;
+        assert!((ring_ratio(&profile, 10.5 * bin) - 10.0).abs() < 1e-3, "a bin's middle is its value");
+        assert!((ring_ratio(&profile, 11.0 * bin) - 10.5).abs() < 1e-3, "between two bins");
+        let wrap = ring_ratio(&profile, 0.0);
+        assert!((wrap - 0.5 * (n as f32 - 1.0)).abs() < 1e-2, "across the wrap: {wrap}");
+        assert_eq!(ring_ratio(&[], 1.0), 1.0, "no bins: whole");
+    }
+
+    /// The rows mark a ring's profile from what it is worn, not from what
+    /// the stage draws.
+    #[test]
+    fn the_rows_mark_the_profile_of_a_worn_ring() {
+        use crate::sky_paint::{Look, Wear};
+        let r = ring();
+        let planet = Placed::of(&Body::of(BodyKind::Planet));
+        let bodies = [r, planet];
+        let band = crate::sky_ring::BandRows { strip_phi0: 0.0, strip_arc: 1.0, tile_arc: 0.1, tile_phi0: 0.0 };
+        let wear = |ring: bool, band: Option<crate::sky_ring::BandRows>| Wear { part: if ring { r } else { planet }, look: Look::default(), first: 0, count: 1, margin: 0.0, band, phase: false };
+        let flags = |out: &[[f32; 4]; ROWS], i: usize| out[HEADER_ROWS + BODY_ROWS * i + 2][3];
+        let mut out = rows(&bodies, 1.0, [1.0; 3], [0.0, 0.0, 1.0], &[None, None], false, false);
+        mark_profiles(&mut out, &bodies, &[Some(wear(true, Some(band))), Some(wear(false, None))]);
+        assert_eq!(flags(&out, 0), 1.0 + 32.0, "a ring with a band, though this stage wears nothing");
+        assert_eq!(flags(&out, 1), 0.0, "a sphere has none");
+        let mut out = rows(&bodies, 1.0, [1.0; 3], [0.0, 0.0, 1.0], &[None, None], false, false);
+        mark_profiles(&mut out, &bodies, &[Some(wear(true, None)), None]);
+        assert_eq!(flags(&out, 0), 1.0 + 64.0, "worn with no band");
+        let mut out = rows(&bodies, 1.0, [1.0; 3], [0.0, 0.0, 1.0], &[None, None], false, false);
+        mark_profiles(&mut out, &bodies, &[None, None]);
+        assert_eq!(flags(&out, 0), 1.0, "unworn: the constant band");
+    }
+
+    /// The light's gain never passes the art's own lit side, whatever the
+    /// painter's light was; at the authored hour it is exactly 1.
+    #[test]
+    fn the_gain_is_held_to_the_arts_lit_side() {
+        // The finding's case: then 0.03, now 0.5, w 1 gave 1.8.
+        let g = gain([0.5; 3], [0.03; 3], 1.0);
+        assert!(g.iter().all(|&v| v <= GAIN_MAX + 1e-6), "{g:?}");
+        for then in [0.03f32, 0.1, 0.15, 0.4, 1.0] {
+            for now in [0.0f32, 0.03, 0.5, 1.0, 2.0] {
+                for w in [0.0f32, 0.5, 1.0] {
+                    let g = gain([now; 3], [then; 3], w)[0];
+                    assert!((0.0..=GAIN_MAX + 1e-6).contains(&g), "then {then} now {now} w {w}: {g}");
+                }
+            }
+            let exact = gain([then; 3], [then; 3], 1.0)[0];
+            assert!((exact - 1.0).abs() < 1e-6, "the authored hour is the paint: then {then} {exact}");
+        }
+    }
+
+    /// With no clock (the sun set by hand) the residual follows the sun: the
+    /// painter's sun keeps the painted day whole, a night sun none.
+    #[test]
+    fn a_dragged_sun_no_longer_keeps_the_whole_painted_day() {
+        let then = unit([0.0, 0.6, 0.8]);
+        assert_eq!(residual_of(Some(12.0), [0.0, 0.0, -1.0], then), 1.0, "a clock rules");
+        assert_eq!(residual_of(None, then, then), 1.0, "the painter's sun");
+        assert_eq!(residual_of(None, [0.0, 0.0, -1.0], then), 0.0, "a night sun");
+        let near = rotate(then, [1.0, 0.0, 0.0], 0.5 * TAG_PULL);
+        let mid = residual_of(None, near, then);
+        assert!(mid > 0.0 && mid < 1.0, "{mid}");
+        assert_eq!(residual_of(None, rotate(then, [1.0, 0.0, 0.0], 1.5 * TAG_PULL), then), 0.0);
     }
 }

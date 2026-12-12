@@ -71,8 +71,12 @@ impl Clips for MapClips {
 /// codec tables when they loaded (boot, once the audio is up). The feed's
 /// streams are fed from its own thread, so a slow guest frame does not
 /// starve music or dialogue.
-pub fn connect(mixer: Arc<Mutex<audio::Mixer>>, tables: Option<Arc<wma::Tables>>) {
+pub fn connect(mixer: Arc<Mutex<audio::Mixer>>, tables: Option<Arc<wma::Tables>>, pad: Option<(dsound::padroute::PadSpeakerConfig, Arc<crate::speaker_setting::SpeakerSetting>)>) {
     let mut host = MixerHost::new(mixer, MapClips::new(tables));
+    if let Some((config, setting)) = pad.filter(|(c, _)| c.enabled) {
+        host.set_pad(Some(config.exclusive));
+        host.set_pad_gate(move || setting.enabled());
+    }
     let period = std::time::Duration::from_millis(sim_bridge::sim_sound::mixer_feed::FEED_PERIOD_MS);
     if let Err(e) = host.spawn_feeder(period) {
         logging::warn!(target: "sound_feed", "the sound feed thread did not start ({e}); streams are fed once a frame");

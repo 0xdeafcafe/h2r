@@ -5,8 +5,9 @@ Code: `crates/formats/level-packs/src/live_bounce.rs` (file, schedule, CPU solve
 Switch: `render.param gi.bounce` (1) and `gi.bounce.view` (0), in [inspect.md](../../../apps/studio/inspect.md) "Values"; no environment variable.
 
 The first runtime piece of [live-gi.md](live-gi.md), ahead of its G2 to
-G5: under Lighting Evolved (our lightmaps), the first sun's bounce follows
-the live sun, which Studio drags and scripts move through `sun_live` like
+G5: with the bundle's `ambient` drawn (`Mode::Drawn`; no Lighting row value
+reaches it now that Lighting offers Retail and Dynamic), the first sun's
+bounce follows the live sun, which Studio drags and scripts move through `sun_live` like
 `render.sun`. Nothing else is live: sky, glow, fill, the direct sun's
 shade and every other sun stay baked, and Retail draws as before. The rule
 that must hold: with the sun where it was baked, the drawn `ambient` is
@@ -109,7 +110,7 @@ and the GPU; it counts frames, never the clock):
 | Phase | Each working frame | Ends |
 |---|---|---|
 | Reference | 4 full passes (relight, bounce every surfel) at the baked sun | after 16 passes (`REFERENCE_PASSES`): each surfel's `R` is kept as `R_ref`, and each gather's `E_ref` (`cs_keep_gathers`) |
-| Live (Evolved) | sun map if the direction moved; relight and bounce every surfel; receive pages `p ≡ f (mod 8)`, and every page on the last frame | 12 frames (`SETTLE_PASSES`) after the last change of sun, strength or mode |
+| Live (`Drawn`) | sun map if the direction moved; relight and bounce every surfel; receive pages `p ≡ f (mod 8)`, and every page on the last frame | 12 frames (`SETTLE_PASSES`) after the last change of sun, strength or mode |
 | Settled | nothing | the next change |
 
 Twelve passes from another sun's fixed point leave every surfel within
@@ -136,7 +137,7 @@ their texture is clear. A surfel reads a 3×3 block
 bundle's `ambient` view in its layers; `cs_receive` writes the cropped
 rectangle through a staging buffer. First `cs_gather` lights each
 gather of the received pages once (its sum over the surfels' radiance,
-less `E_ref` and with its water under Evolved, or Dynamic's whole texel
+less `E_ref` and with its water in the `Drawn` mode, or Dynamic's whole texel
 light), one dispatch over the slice's list of gathers made at install;
 then each bundle texel blends the lit gathers of the four grid texels
 about its centre, bilinear (`Page::grid_taps`, the shader's `gather_at`
@@ -169,12 +170,12 @@ vertex-lit surface keep the baked ambient.
 | `gi.bounce` | 1 (default) | the live bounce in `ambient` |
 | `gi.bounce` | 0 | the baked `ambient`, after one sweep that puts it back |
 | `gi.bounce.view` | 1 | the live first-sun bounce alone in `ambient`; with `lightmap.view 5` it is the whole picture |
-| `gi.water` | 1 (default) | the light water reflects onto its surroundings, under Evolved and Dynamic; 0 none ("Water") |
+| `gi.water` | 1 (default) | the light water reflects onto its surroundings, under Dynamic; 0 none ("Water") |
 
 `lighting.state` reports it as `live_bounce`: surfels, links, pages,
 `reference` (`solving` or `solved`), `settled`, `mode` (`live` under
 Dynamic, `drawn`, `alone`, `off`), `phase` (`reference`,
-`burst`, `trickle`, `settled`; Evolved's live phase reads `trickle`),
+`burst`, `trickle`, `settled`; the `Drawn` mode's live phase reads `trickle`),
 `passes` (full bounce passes since the install), `lamps`, `lamp_taps`,
 `clusters` and `sun_maps` drawn since the install; null when no BSP holds
 one.
@@ -195,7 +196,7 @@ material is one whose shader template sits in a `water` folder
 | Where it lands | a surfel adds it to the light it reflects (`R = rho * (D + I + water) + M`), so it bounces on; the meter reads `D + I` and leaves it out. A texel adds it to its sum before the key and exposure (Dynamic), or to `ambient + E_live - E_ref` (Evolved) |
 
 The reference's passes leave water out, so `E_ref` is the baked light and
-Evolved's `E_live - E_ref` carries the water whole: with the sun at its baked
+The `Drawn` mode's `E_live - E_ref` carries the water whole: with the sun at its baked
 place a texel by water draws the bundle plus what the water adds; the
 bundle's pages are not re-baked. `gi.water` (1) scales it, 0 draws none
 and a map with no water draws as before. The CPU reference is
@@ -218,7 +219,7 @@ draws the sun map when the sun moved; a settled frame costs nothing.
 
 | Coagulation BSP 0 (150k surfels, 2.9M links, 221k gathers, 2.8M texels) | GPU a frame | Frames to settle |
 |---|---|---|
-| Evolved, a sun change | about 2.1 ms (links 1.1, gathers 0.4, receive 0.4, relight 0.2) | 12 |
+| `Drawn`, a sun change | about 2.1 ms (links 1.1, gathers 0.4, receive 0.4, relight 0.2) | 12 |
 | Dynamic, a sun change | about 2.8 ms | 12 |
 | Dynamic, a drag (a burst every frame) | about 4.9 ms (gathers 1.9, receive 1.7, links 1.0) | 12 after it stops |
 
@@ -237,13 +238,13 @@ staging buffer, and 16 MB of sun map.
 - The sun's bounce is not boosted by `glamour::sun_boost`.
 - A `.h2lb` whose state hash is not the bundle's is refused by name and
   the bounce stays baked; so is a bundle with no sun.
-- Evolved's and Dynamic's layers (`BundleBatches::layers`' live block)
-  bind the live ambient; Retail binds the bundle's page. Evolved has no
+- Dynamic's layers (`BundleBatches::layers`' live block)
+  bind the live ambient; Retail binds the bundle's page. The `Drawn` mode has no
   frame of its own for the sun, so `GpuWorld::bounce_frame` records the
   passes alone (`native_world_glue.rs`, `WorldPass::sun_frame`).
-- The live ambient has one mip, so far surfaces under Evolved and Dynamic
+- The live ambient has one mip, so far surfaces under Dynamic
   sample mip 0 of `ambient` where the bundle's chain has smaller ones.
-- When Evolved or Dynamic first turns on, the reference costs 4 frames
+- When Dynamic first turns on, the reference costs 4 frames
   of 4 full passes before the bounce moves.
 - `render.capture` has no `gi: "converged"` yet: a capture during a drag
   shows the bounce a few frames behind the sun.

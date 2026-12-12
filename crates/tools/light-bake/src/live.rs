@@ -330,6 +330,9 @@ fn key(lb: &mut LiveBounce, d: &Dynamic, owners: &[usize]) {
     });
     // The keys match the fitted light, which has no water.
     let knobs = Knobs { water: 0.0, ..Knobs::default() };
+    // Hue first: the key is one number and cannot carry a cluster's colour.
+    let targets: Vec<Option<V3>> = owners.iter().map(|&r| d.target.get(r).copied()).collect();
+    live_bounce::fit_hue(lb, to_sun, &visible, &knobs, &targets);
     let (radiance, e) = live_bounce::converge(lb, to_sun, &visible, &knobs, KEY_PASSES);
     lb.meter_ref = live_bounce::meter(&e);
     let mut sums: Vec<(f64, u32)> = vec![(0.0, 0); lb.clusters.len()];

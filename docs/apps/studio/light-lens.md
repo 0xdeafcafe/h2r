@@ -24,7 +24,7 @@ page's subject; every value is dragged, none is typed into a box
 ([design-standards.md](design-standards.md), "Visual tools"):
 
 ```text
- [Retail|Evolved|Dynamic] │ (save) (revert)             lighting segments; Save environment and Revert icons
+ [Retail|Dynamic] │ (save) (revert)             lighting segments; Save environment and Revert icons
  ┌──────────────────────────────────────────────────┐
  │ night ░▒▓ dawn ▓▓ day ───☀─── day ▓▓ dusk ▓▒░ night │  the day's sky: drag the sun for the hour
  └──────────────────────────────────────────────────┘
@@ -480,7 +480,7 @@ sections.
 | Control | Does |
 |---|---|
 | **A \| B** | turns a slot on and applies it; the `\` key flips while no text field has focus |
-| **A: …▾**, **B: …▾** | what the slot flips to: Retail, Evolved or Dynamic (`graphics.lighting`, the dials left as they are), or one of the map's sets |
+| **A: …▾**, **B: …▾** | what the slot flips to: Retail, Dynamic (`graphics.lighting`, the dials left as they are), or one of the map's sets |
 | **Save set** | keeps every dial set now, the lighting chosen and the Sun strip's pose (once set) as a named set of this map's; a set of the same name is replaced |
 | **Apply set▾**, **Delete set▾** | a set on the game, or gone (a slot naming it goes back to Retail or Dynamic) |
 

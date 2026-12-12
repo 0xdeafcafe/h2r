@@ -16,6 +16,12 @@ use serde_json::{Value, json};
 /// The folder under a data root that holds a file a map.
 pub const DIR: &str = "environment";
 
+/// Whether `name` can name a preset (its file's stem): lower case letters,
+/// digits and `_`.
+pub fn valid_preset_name(name: &str) -> bool {
+    !name.is_empty() && name.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'_')
+}
+
 /// The cloud field that is the cover (`clouds.coverage`).
 pub const COVERAGE: &str = "coverage";
 
@@ -115,6 +121,12 @@ impl SkyChoice {
 pub struct EnvDoc {
     /// The sky the map is seen under (`"sky"`: `original` or `3d`).
     pub sky: SkyChoice,
+    /// The sky preset picked (`"sky": {"preset": "delta_halo"}`, a
+    /// `sky-preset` item of the `content/sky` package): the bodies a map
+    /// load resolves when the doc holds none of its own (`"bodies"` are the
+    /// preset's, tuned). `None`: the map's own sky's preset
+    /// (`level_light::sky_preset_package::default_for`).
+    pub preset: Option<String>,
     /// The 3D sky's bodies (`"bodies"`, [`crate::sky3d`]): the level's own
     /// ring, planet and moon as its sky model paints them, as the owner
     /// placed them. Drawn only under [`SkyChoice::Threed`]; kept when the
@@ -142,14 +154,17 @@ pub struct EnvDoc {
 
 impl Default for EnvDoc {
     fn default() -> Self {
-        Self { sky: SkyChoice::Original, bodies: Vec::new(), kind: CycleKind::Static, hour: None, sun: None, period_minutes: 24.0, start_hour: 6.0, strength: 1.0, clouds: BTreeMap::new() }
+        Self { sky: SkyChoice::Original, preset: None, bodies: Vec::new(), kind: CycleKind::Static, hour: None, sun: None, period_minutes: 24.0, start_hour: 6.0, strength: 1.0, clouds: BTreeMap::new() }
     }
 }
 
 impl EnvDoc {
     pub fn json(&self) -> Value {
         json!({
-            "sky": self.sky.name(),
+            "sky": match &self.preset {
+                None => json!(self.sky.name()),
+                Some(p) => json!({"choice": self.sky.name(), "preset": p}),
+            },
             "bodies": crate::sky3d::json(&self.bodies),
             "cycle": self.kind.name(),
             "hour": self.hour,
@@ -175,9 +190,26 @@ impl EnvDoc {
             None => d.kind,
             Some(t) => CycleKind::parse(t).ok_or_else(|| format!("cycle is static, cycle or scripted, not {t:?}"))?,
         };
-        let sky = match v.get("sky").and_then(Value::as_str) {
-            None => d.sky,
-            Some(t) => SkyChoice::parse(t).ok_or_else(|| format!("sky is original or 3d, not {t:?}"))?,
+        let (sky, preset) = match v.get("sky") {
+            None | Some(Value::Null) => (d.sky, None),
+            Some(Value::String(t)) => (SkyChoice::parse(t).ok_or_else(|| format!("sky is original or 3d, not {t:?}"))?, None),
+            Some(Value::Object(m)) => {
+                if let Some(k) = m.keys().find(|k| !["choice", "preset"].contains(&k.as_str())) {
+                    return Err(format!("sky has no field {k:?} (choice, preset)"));
+                }
+                let preset = match m.get("preset") {
+                    None | Some(Value::Null) => None,
+                    Some(Value::String(n)) => Some(n.clone()),
+                    Some(_) => return Err("sky.preset is a preset's name".into()),
+                };
+                // A pick with no choice is the 3D sky: a preset is a 3D sky's.
+                let choice = match m.get("choice").and_then(Value::as_str) {
+                    None => SkyChoice::Threed,
+                    Some(t) => SkyChoice::parse(t).ok_or_else(|| format!("sky.choice is original or 3d, not {t:?}"))?,
+                };
+                (choice, preset)
+            }
+            Some(_) => return Err("sky is original, 3d or {preset}".into()),
         };
         let bodies = match v.get("bodies") {
             None | Some(Value::Null) => Vec::new(),
@@ -209,6 +241,7 @@ impl EnvDoc {
         }
         let doc = Self {
             sky,
+            preset,
             bodies,
             kind,
             hour,
@@ -238,6 +271,11 @@ impl EnvDoc {
             return Err("sun's pitch is -90 to 90 degrees and its yaw a number".into());
         }
         crate::sky3d::check(&self.bodies)?;
+        if let Some(p) = &self.preset
+            && !valid_preset_name(p)
+        {
+            return Err(format!("sky.preset is a preset's name (lower case letters, digits and _), not {p:?}"));
+        }
         if let Some((k, _)) = self.clouds.iter().find(|(_, v)| !v.is_finite()) {
             return Err(format!("clouds.{k} is a number"));
         }
@@ -286,7 +324,7 @@ impl EnvDoc {
             },
             CycleKind::Scripted => Start { scale, ..Start::default() },
         };
-        Start { clouds: self.clouds.clone(), sky: self.sky, bodies: self.bodies.clone(), ..sun }
+        Start { clouds: self.clouds.clone(), sky: self.sky, preset: self.preset.clone(), bodies: self.bodies.clone(), ..sun }
     }
 }
 
@@ -304,6 +342,8 @@ pub struct Start {
     pub clouds: BTreeMap<String, f32>,
     /// The sky the map is seen under.
     pub sky: SkyChoice,
+    /// The sky preset picked ([`EnvDoc::preset`]).
+    pub preset: Option<String>,
     /// The 3D sky's bodies ([`EnvDoc::bodies`]).
     pub bodies: Vec<crate::sky3d::Body>,
 }
@@ -345,6 +385,17 @@ mod tests {
         assert!(EnvDoc::from_json(&json!({"bodies": [{"kind": "comet"}]})).is_err());
         assert_eq!(EnvDoc::from_json(&json!({"sky": "original"})).unwrap().sky, SkyChoice::Original, "and switched back");
         assert!(EnvDoc::from_json(&json!({"sky": "flat"})).is_err());
+        let picked = EnvDoc::from_json(&json!({"sky": {"preset": "delta_halo"}})).unwrap();
+        assert_eq!((picked.sky, picked.preset.as_deref()), (SkyChoice::Threed, Some("delta_halo")), "a pick is a 3D sky");
+        assert_eq!(EnvDoc::parse(&picked.to_text()).unwrap(), picked, "the pick round trips in the file");
+        assert_eq!(picked.json()["sky"], json!({"choice": "3d", "preset": "delta_halo"}));
+        assert_eq!(picked.start().preset.as_deref(), Some("delta_halo"));
+        let off = EnvDoc::from_json(&json!({"sky": {"choice": "original", "preset": "earth_coast"}})).unwrap();
+        assert_eq!((off.sky, off.preset.as_deref()), (SkyChoice::Original, Some("earth_coast")), "switched back, the pick kept");
+        assert_eq!(EnvDoc::default().json()["sky"], json!("original"), "no pick: the saved word is as it was");
+        for bad in [json!({"sky": {"preset": "Delta Halo"}}), json!({"sky": {"preset": 3}}), json!({"sky": {"dial": 1}}), json!({"sky": 3})] {
+            assert!(EnvDoc::from_json(&bad).is_err(), "{bad}");
+        }
         let d = EnvDoc::from_json(&json!({"cycle": "scripted"})).unwrap();
         assert_eq!(d, EnvDoc { kind: CycleKind::Scripted, ..EnvDoc::default() });
         for bad in [

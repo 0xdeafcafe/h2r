@@ -165,6 +165,30 @@ sounds go through the codec boundary and are not matched. Whether Halo's
 packets really start at permutation starts is **Speculation** until a trace
 shows it; tracing `Process` with `H2_TRACE` on one level answers it.
 
+### Table sounds: class and owner
+
+The sound table's own sounds (the mixer feed, `sim_bridge::sim_sound::mixer_feed`)
+reach the speaker by the sound's data, not its name. `sim_sound::feed::pad_output`
+takes the tag's sound class (tag `+2`), whether the announcer owns the sound,
+whether the local player owns it and how many local players there are:
+
+| Sound | Output |
+|---|---|
+| more or fewer than one local player | main |
+| owned by the local player, class not weapon fire (4) or a projectile's (0, 1, 2) | pad |
+| not owned, class game event (50) or ui (51), not the announcer's | pad |
+| anything else | main |
+
+A sound is owned by the local player when the object it was started on (the
+request's record `+0x50`, flag bit 3) is the player's unit or has it in its
+parent chain, so a held weapon's sounds count. The bridge fills
+`Scene::local_objects` each frame from the local users whose camera follows
+their unit (`sim_sound::scene::locals`). The first frame after a sound starts
+decides its output, which `MixerHost` sets on the voice: `Side` when
+`exclusive`, else `Both`. The decision is made once; the in-game
+Controller Speaker row gates only sounds that start while it is on. `audio.voices`
+reports each table sound's `output` (`main`, `both`, `side`).
+
 ### Mixing to two devices
 
 - `audio::VoiceOutput` (`Main`, `Both`, `Side`) is a voice parameter.
@@ -192,6 +216,10 @@ exclusive = true
 routes = ["*/ui/*shield*", "*reload*", "*empty*", "*skull*"]   # tag-name globs
 exclude = ["*music*"]
 ```
+
+`enabled` and `exclusive` also drive the table sounds above: with the speaker
+enabled, `game::sound_feed::connect` gives the feed `Some(exclusive)`. `routes`
+and `exclude` apply only to DirectSound voices the guest plays itself.
 
 `routes` defaults to `padroute::DEFAULT_ROUTES`: the player's own sounds
 (shields, reloads, the empty click, skulls, round-start cues, the player

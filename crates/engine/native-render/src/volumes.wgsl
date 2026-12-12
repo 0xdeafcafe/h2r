@@ -105,7 +105,7 @@ struct Apply {
     proj: vec4f,     // xs, ys, dx, dy
     rect: vec4f,     // the view's rectangle in the scene's texels: x, y, w, h
     depth: vec4f,    // x: far (the W-buffer's scale); y: a stored depth from which a pixel is sky; z: the aerial LUT's reach; w: the frame (dither)
-    aerial: vec4f,   // z: 1 when a LUT is bound; w: its share (fog.aerial)
+    aerial: vec4f,   // x: 1 when the sky passes lay the 3D sky's own air; z: 1 when a LUT is bound; w: its share (fog.aerial)
     // The painted sky's tint (atmosphere::SkyTint, volumes.rs ApplyBlock::sky):
     sky_zenith: vec4f,             // rgb the zenith's
     sky_toward: array<vec4f, 3>,   // rgb the horizon's rows towards the sun, at TINT_Z; [0].w 1 when the sky has a stars part, [1].w the star cut (0 with none)
@@ -743,22 +743,41 @@ fn sky_tint(d: vec3f) -> vec3f {
 // sky_compose::star_phase, twinkle_strength and twinkle: a star's brightness
 // by the game clock (apply.sky_glow.w, seconds), per sky direction cell, with
 // the air's depth along the view (none in space).
-fn star_twinkle(d: vec3f, tv: vec3f) -> vec3f {
-    let c = vec3u(vec3i(floor(d * 256.0)));
-    var h = (c.x * 73856093u) ^ (c.y * 19349663u) ^ (c.z * 83492791u);
+fn star_cell(c: vec3i, strength: f32, sec: f32) -> vec3f {
+    let u = vec3u(c);
+    var h = (u.x * 73856093u) ^ (u.y * 19349663u) ^ (u.z * 83492791u);
     h = h ^ (h >> 13u);
     h = h * 0x5bd1e995u;
     h = h ^ (h >> 15u);
     let phase = f32(h) / 4294967296.0 * TAU;
-    let mean = clamp((tv.x + tv.y + tv.z) / 3.0, 1e-4, 1.0);
-    let s = TWINKLE_AMP * clamp(-log(mean) * 3.0, 0.0, 1.0);
-    let sec = apply.sky_glow.w;
     var out = vec3f(1.0);
     for (var k = 0; k < 3; k++) {
         let p = phase + 0.6 * f32(k);
-        out[k] = 1.0 + s * 0.5 * (sin(TAU * sec / TWINKLE_P0 + p) + sin(TAU * sec / TWINKLE_P1 + 1.7 * p));
+        out[k] = 1.0 + strength * 0.5 * (sin(TAU * sec / TWINKLE_P0 + p) + sin(TAU * sec / TWINKLE_P1 + 1.7 * p));
     }
     return out;
+}
+
+// sky_compose::twinkle_smooth: the eight lattice cells round the direction
+// blended by the smoothstep of the position in the cell, so no cell edge is
+// a step (a cell alone lit the sky in squares a few pixels across).
+fn star_twinkle(d: vec3f, tv: vec3f) -> vec3f {
+    let mean = clamp((tv.x + tv.y + tv.z) / 3.0, 1e-4, 1.0);
+    let s = TWINKLE_AMP * clamp(-log(mean) * 3.0, 0.0, 1.0);
+    if s <= 0.0 {
+        return vec3f(1.0);
+    }
+    let sec = apply.sky_glow.w;
+    let p = d * 256.0;
+    let b = floor(p);
+    let f = p - b;
+    let t = f * f * (3.0 - 2.0 * f);
+    let c = vec3i(b);
+    let x00 = mix(star_cell(c, s, sec), star_cell(c + vec3i(1, 0, 0), s, sec), t.x);
+    let x10 = mix(star_cell(c + vec3i(0, 1, 0), s, sec), star_cell(c + vec3i(1, 1, 0), s, sec), t.x);
+    let x01 = mix(star_cell(c + vec3i(0, 0, 1), s, sec), star_cell(c + vec3i(1, 0, 1), s, sec), t.x);
+    let x11 = mix(star_cell(c + vec3i(0, 1, 1), s, sec), star_cell(c + vec3i(1, 1, 1), s, sec), t.x);
+    return mix(mix(x00, x10, t.y), mix(x01, x11, t.y), t.z);
 }
 
 fn sky_k(d: vec3f) -> vec3f {
@@ -1191,12 +1210,21 @@ fn paint_art(i: u32, d: vec3f, d_x: vec3f, d_y: vec3f, albedo: bool) -> vec4f {
     let count = u32(body_row(i, 7u).w + 0.5);
     let tint = body_row(i, 6u);
     var art = vec4f(0.0);
+    // A ray on the edge two of the part's triangles share is accepted by both
+    // (their tolerance): the second is the same edge, not another layer
+    // (sky_compose::edge_blends).
+    var on_edge = false;
     for (var j = 0u; j < count; j++) {
         let k = first + j;
         let w = paint_weights(k, ray.xyz);
         if w.z < 0.0 {
             continue;
         }
+        let edge = min(min(w.x, w.y), 1.0 - w.x - w.y) < EDGE_BAND;
+        if edge && on_edge {
+            continue;
+        }
+        on_edge = on_edge || edge;
         let st = paint_st(k, w.xy);
         var st_x = st;
         var st_y = st;
@@ -1313,6 +1341,10 @@ fn paint_layer(i: u32, d: vec3f, d_x: vec3f, d_y: vec3f) -> BodyLayer {
         let half = ring_row(c.x).x * hw;
         let foot = max(abs(c_x.y - c.y), abs(c_y.y - c.y));
         let cover = clamp((half - abs(c.y)) / max(foot, 1e-6) * 0.5 + 0.5, 0.0, 1.0);
+        // The retail triangles end where the band does: they are laid across
+        // the band's own width (not scaled with an edited one), and past the
+        // profile they would be a second edge.
+        art = art * cover;
         if cover > 0.0 {
             let band = ring_art(i, c, c_x, c_y, hw);
             art = vec4f(art.rgb + (1.0 - art.a) * cover * band, art.a + (1.0 - art.a) * cover);
@@ -1352,13 +1384,28 @@ fn paint_layer(i: u32, d: vec3f, d_x: vec3f, d_y: vec3f) -> BodyLayer {
     } else {
         let denom = max(l_then, vec3f(L_MIN));
         // Never brighter than the art's own lit side (sky_bodies::GAIN_MAX).
-        rgb = art.rgb * (min(l_now / denom, vec3f(1.0)) + w * (vec3f(1.0) - l_then / denom));
+        // (sky_bodies::gain: the sum too is held to the art's own lit side.)
+        rgb = art.rgb * min(min(l_now / denom, vec3f(1.0)) + w * (vec3f(1.0) - l_then / denom), vec3f(1.0));
+        // A solid sphere is opaque at night (sky_compose::night_solid): the
+        // day paint's veil is the day's air, and a star behind a half-alpha
+        // interior would show through it.
+        if !body_ring(i) && art.a > 1e-4 {
+            let a2 = night_solid(art.a, apply.sky_zenith.w);
+            rgb = rgb * (a2 / art.a);
+            alpha = a2;
+        }
     }
     // Through the air to the eye, the ring's foot gone into the haze.
     let through = body_through(i, d.z);
     out.t = s.t;
     out.colour = vec4f(max(rgb, vec3f(0.0)) * through, alpha * select(1.0, ring_foot(d.z), body_ring(i)));
     return out;
+}
+
+// sky_compose::night_solid.
+fn night_solid(a: f32, dome: f32) -> f32 {
+    let solid = smoothstep(SOLID_LOW, SOLID_FULL, a);
+    return a + (1.0 - clamp(dome, 0.0, 1.0)) * (solid - a);
 }
 
 // How far along unit d from o body i is met; -1 when it is not.
@@ -1397,13 +1444,31 @@ fn body_hit(i: u32, o: vec3f, d: vec3f) -> f32 {
     let t1 = (tc + h) / s;
     let qa = dot(q, a);
     let da = dot(d, a);
-    if t0 > eps && abs(qa + t0 * da) < ah.w {
+    if t0 > eps && abs(qa + t0 * da) < ring_half(i, o + d * t0) {
         return t0;
     }
-    if t1 > eps && abs(qa + t1 * da) < ah.w {
+    if t1 > eps && abs(qa + t1 * da) < ring_half(i, o + d * t1) {
         return t1;
     }
     return -1.0;
+}
+
+// Ring i's half-width at the point x (from the eye): the band's own profile
+// (sky_bodies::ring_ratio over the table the paint publishes) times the
+// body's half-width, so the visible edges, the painted triangles, the sun's
+// disc, the shadows and the eclipse (sky_bodies::Placed::hit_with) are cut by
+// one outline. Flag 32 a ring with a band; 64 a ring worn with none (its
+// triangles alone, no cylinder); neither: the constant band.
+fn ring_half(i: u32, x: vec3f) -> f32 {
+    let hw = body_row(i, 1u).w;
+    let f = body_flags(i);
+    if (f & 32u) != 0u {
+        return hw * ring_row(ring_coords(i, x).x).x;
+    }
+    if (f & 64u) != 0u {
+        return 0.0;
+    }
+    return hw;
 }
 
 // The nearest body along d from o but `skip`: (index, distance), or
@@ -1482,7 +1547,7 @@ fn sky_bodies_color(frag: vec4f, hole_only: bool) -> vec4f {
     if (body_flags(0u) & 4u) != 0u {
         // The tint comes after every run and body, as it came after the
         // unsplit sky; the bodies were never under it.
-        out = vec4f(out.rgb / sky_k(d), out.a);
+        out = vec4f(out.rgb / max(sky_k(d), vec3f(K_MIN)), out.a);
     }
     return out;
 }
@@ -1549,10 +1614,16 @@ fn fs_apply(@builtin(position) frag: vec4f) -> @location(0) vec4f {
     }
     // Slice 2's aerial perspective outside the grid's, at its share
     // (fog.aerial): neutral where no LUT is bound.
-    if apply.aerial.z > 0.5 && apply.aerial.w > 0.0 {
+    // Under the 3D sky the sky passes laid its own air over a sky pixel
+    // (apply.aerial.x 1: sky_compose::sky_aerial_share), so the slice takes
+    // only the dome's share of it: the air is applied once.
+    var share = apply.aerial.w;
+    if sky && apply.aerial.x > 0.5 {
+        share = share * clamp(apply.sky_zenith.w, 0.0, 1.0);
+    }
+    if apply.aerial.z > 0.5 && share > 0.0 {
         let uv = (frag.xy - apply.rect.xy) / max(apply.rect.zw, vec2f(1.0));
         let a = aerial_at(uv, select(w, apply.depth.z, sky));
-        let share = apply.aerial.w;
         let ta = mix(1.0, clamp(a.a, 0.0, 1.0), share);
         r = vec4f(r.rgb * ta + a.rgb * share, r.a * ta);
     }

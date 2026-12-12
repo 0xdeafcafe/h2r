@@ -163,7 +163,7 @@ mod tests {
         let meta = json!({ "workspace_root": "/w", "packages": [
             pkg("a", vec![], vec![]), pkg("b", vec!["a"], vec![]), pkg("t", vec![], vec!["b"]), pkg("x", vec![], vec![]),
         ]});
-        Workspace::from_metadata(&meta).unwrap()
+        Workspace::from_metadata(&meta.to_string()).unwrap()
     }
 
     fn inputs() -> Inputs {

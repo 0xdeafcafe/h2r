@@ -769,8 +769,6 @@ pub(crate) fn frame_draw(mem: &mut dyn GuestMemory, key: frame_scene::ViewKey, c
                 last.outcome = "nothing_drawn".to_owned();
             }
         });
-        // Vibey's lights over the arms and weapon, after their own draw.
-        crate::native_lights::draw_first_person_lights(mem, scene, view, builder.previous_views());
     });
 }
 

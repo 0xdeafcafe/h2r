@@ -29,6 +29,7 @@
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 
+use sky_light::preset::SkyPreset;
 use sky_light::sky3d::{self, BodyKind, MAX_BODIES, SurveyPart};
 
 use crate::sky_bodies::{self, Placed};
@@ -125,11 +126,25 @@ pub fn part(shader: &str, picture: &Picture<'_>, look: Look) -> Result<Part, Str
         return Err(format!("{shader}: no picture or no triangles"));
     }
     let directions: Vec<([f32; 3], [f32; 2])> = picture.corners.iter().map(|&(p, uv)| (unit(p), uv)).collect();
-    let drawn = sky3d::drawn_directions(&directions, picture.rgba, w, h);
+    let mut rgba: std::borrow::Cow<'_, [u8]> = std::borrow::Cow::Borrowed(&picture.rgba[..(w * h * 4) as usize]);
+    let mut drawn = sky3d::drawn_directions(&directions, &rgba, w, h);
+    if drawn.is_empty()
+        && let Some(lit) = sky3d::alpha_from_light(&rgba)
+    {
+        // An additive part's bitmap holds its drawing in colour and leaves
+        // its alpha clear (Sanctuary's `ring_afternoon`): its light is its
+        // alpha, as the sky's combiner adds it.
+        let from_light = sky3d::drawn_directions(&directions, &lit, w, h);
+        if !from_light.is_empty() {
+            logging::info!(target: "native_render", "3D sky: {shader}'s picture holds its drawing in colour with no alpha; its brightness is its alpha");
+            rgba = std::borrow::Cow::Owned(lit);
+            drawn = from_light;
+        }
+    }
     if drawn.is_empty() {
         return Err(format!("{shader}: its picture draws nothing"));
     }
-    let (colour, coverage) = sky3d::picture_stats(picture.rgba);
+    let (colour, coverage) = sky3d::picture_stats(&rgba);
     let survey = SurveyPart { shader: shader.to_owned(), directions: directions.iter().map(|c| c.0).collect(), colour, coverage, drawn };
     let body = Placed::of(&sky3d::part_body(&survey, kind));
     let triangles: Vec<([[f32; 3]; 3], [[f32; 2]; 3])> =
@@ -139,7 +154,7 @@ pub fn part(shader: &str, picture: &Picture<'_>, look: Look) -> Result<Part, Str
     } else {
         card_reach(&body, &directions)
     };
-    let (big, bw, bh) = upscale(&picture.rgba[..(w * h * 4) as usize], w, h);
+    let (big, bw, bh) = upscale(&rgba, w, h);
     let levels = chain(big, bw, bh);
     let band = body.ring.then(|| sky_ring::build(&body, &triangles, &|st| bilinear(&levels[0], (bw, bh), look.tint, st))).flatten().map(Arc::new);
     if body.ring && band.is_none() {
@@ -521,12 +536,50 @@ pub fn surveyed() -> Vec<SurveyPart> {
 pub fn offer(shader: &str, part: Part) {
     SURVEYED.lock().unwrap_or_else(|e| e.into_inner()).push(part.survey.clone());
     let key = leaf(shader);
-    let mut all = PARTS.lock().unwrap_or_else(|e| e.into_inner());
-    all.retain(|(k, _)| *k != key);
-    all.push((key, Arc::new(part)));
-    let over = all.len().saturating_sub(KEPT);
-    all.drain(..over);
-    GENERATION.fetch_add(1, Ordering::AcqRel);
+    {
+        let mut all = PARTS.lock().unwrap_or_else(|e| e.into_inner());
+        all.retain(|(k, _)| *k != key);
+        all.push((key, Arc::new(part)));
+        let over = all.len().saturating_sub(KEPT);
+        all.drain(..over);
+        GENERATION.fetch_add(1, Ordering::AcqRel);
+    }
+    resolve_preset();
+}
+
+/// The sky preset a map load drew its 3D sky from, still waiting for the
+/// sky's parts ([`set_preset`]).
+#[derive(Clone, Debug, PartialEq)]
+pub struct Pending {
+    pub preset: SkyPreset,
+    /// The map is one the preset names: its sky is the preset's own
+    /// (`SkyPreset::resolve`).
+    pub own: bool,
+}
+
+static PRESET: Mutex<Option<Pending>> = Mutex::new(None);
+
+/// Puts a map load's preset in force (`None`: none): its bodies are the
+/// sky's survey read as the preset places them (`SkyPreset::resolve`), put
+/// in force now from the parts offered so far when it places any by
+/// survey, and again as each further part is offered ([`offer`]); a
+/// preset of fixed bodies is put in force now. The saved bodies of a map
+/// are not a preset's: a load that has them sets none.
+pub fn set_preset(pending: Option<Pending>) {
+    *PRESET.lock().unwrap_or_else(|e| e.into_inner()) = pending;
+    resolve_preset();
+}
+
+/// The bodies the preset in force gives for the parts offered so far.
+fn resolve_preset() {
+    let Some(p) = PRESET.lock().unwrap_or_else(|e| e.into_inner()).clone() else { return };
+    let parts = surveyed();
+    if p.preset.needs_survey() && parts.is_empty() {
+        return;
+    }
+    let (bodies, said) = p.preset.resolve(&parts, p.own);
+    logging::info!(target: "native_render", "3D sky preset {:?}: {}", p.preset.label, said.join(", "));
+    sky_bodies::set_bodies(&bodies);
 }
 
 /// The part offered for `shader`, by its last path segment.
@@ -657,6 +710,26 @@ mod tests {
             }
         }
         rgba
+    }
+
+    /// A part whose bitmap holds its drawing in colour and leaves alpha
+    /// clear (an additive sky part, Sanctuary's `ring_afternoon`) is read by
+    /// its light and its picture's alpha is its brightness; a picture with
+    /// no light still draws nothing.
+    #[test]
+    fn an_additive_part_with_clear_alpha_draws_by_its_light() {
+        let c = dir(200.0, 15.0);
+        let corners = card(c, 10f32.to_radians().tan());
+        let mut rgba = disc(64, 64, 0.4);
+        for t in rgba.chunks_exact_mut(4) {
+            t[3] = 0;
+        }
+        let picture = Picture { corners: &corners, rgba: &rgba, width: 64, height: 64 };
+        let planet = part(r"scenarios\skies\test\shaders\test_planet", &picture, Look::default()).expect("read by its light");
+        assert!(planet.levels[0].chunks_exact(4).any(|t| t[3] > 200), "the light is its alpha");
+        let blank = vec![0u8; 64 * 64 * 4];
+        let picture = Picture { corners: &corners, rgba: &blank, width: 64, height: 64 };
+        assert!(part(r"scenarios\skies\test\shaders\test_planet", &picture, Look::default()).is_err_and(|e| e.contains("draws nothing")));
     }
 
     /// A painted planet (a card at three times the dome's radius holding a

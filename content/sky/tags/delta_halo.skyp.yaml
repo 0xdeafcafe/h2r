@@ -1,0 +1,29 @@
+# Delta Halo, Installation 05 (docs/engine/native-render/notes/2026-12-07-3d-sky.md,
+# "Presets"): the ring over the horizon, Substance (the planet) and its
+# moon, as Coagulation's sky paints them; the 05a, 05b, 08a and 08b skies
+# paint the same three. A `sky-preset` item: the art is the retail sky's
+# parts by shader name (the package holds no picture), each body placed
+# where the loaded sky paints its part (`place: survey`, the survey's own
+# reading), so a map on its own preset draws what the survey drew.
+# On a map whose sky is not Delta Halo's, Studio copies the parts from the
+# user's own installed maps.
+format: 1
+label: Delta Halo
+about: The ring, Substance and its moon, over a deck of cumulus.
+seed: 'scenarios\skies\multi\halo\coagulation'
+bodies:
+  - kind: ring
+    art:
+      shader: 'scenarios\skies\multi\halo\coagulation\shaders\coag_ring'
+  - kind: planet
+    art:
+      shader: 'scenarios\skies\multi\halo\coagulation\shaders\coag_moon'
+  - kind: moon
+    art:
+      shader: 'scenarios\skies\multi\halo\coagulation\shaders\coag_moon2'
+    phase: painted
+layers:
+  cloud: multiplayer
+atmosphere:
+  eye: ground
+world: delta

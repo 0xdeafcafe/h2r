@@ -70,22 +70,21 @@ pub static PRESET: Def = row!(
 pub static LIGHTING: Def = row!(
     "graphics.lighting",
     "Lighting",
-    "Retail is the game as it shipped: its own lightmaps, lights and shadows. Evolved draws our own \
-     lightmaps where a level has them, lights each pixel with the renderer's 16 best lights (the \
-     first-person set and the flashlight included), sharpens the shadows, moves the sun's bounce \
-     with the live sun and shades the ground under objects: about 2.5 to 3 ms a frame more at 4x \
-     on a base M3. Dynamic lights everything live, with no baked light: the sun with its moving \
-     shadow, the sky, the lamps and glowing surfaces, and their bounces, and shades the ground \
-     under objects: about 4 to 6 ms (estimates).",
+    "Retail is the game as it shipped: its own lightmaps, lights and shadows. Dynamic lights everything \
+     live, with no baked light: the sun with its moving shadow, the sky, the lamps and glowing \
+     surfaces, and their bounces; lights each pixel with the renderer's 16 best lights (the \
+     first-person set and the flashlight included) and shades the ground under objects: about \
+     4 to 6 ms a frame more (estimates).",
     "H2_LIGHTING",
     Some(lighting_env),
-    [choice(0, "retail", "Retail"), choice(1, "evolved", "Evolved"), choice(2, "dynamic", "Dynamic")],
+    [choice(0, "retail", "Retail"), choice(2, "dynamic", "Dynamic")],
     LIGHTING_ALIASES
 );
 
-/// Evolved's earlier name: a file (or `H2_LIGHTING`) that says `vibey`
-/// runs Evolved, and the row's next save writes `evolved`.
-const LIGHTING_ALIASES: &[(&str, Value)] = &[("vibey", Value::Int(1))];
+/// The names of the removed Evolved value: a file (or `H2_LIGHTING`) that
+/// says `evolved` or `vibey` runs Dynamic, and the row's next save writes
+/// `dynamic`.
+const LIGHTING_ALIASES: &[(&str, Value)] = &[("evolved", Value::Int(2)), ("vibey", Value::Int(2))];
 
 pub static REFLECTIONS: Def = row!(
     "graphics.reflections",
@@ -310,10 +309,10 @@ fn page_of(text: &str) -> Result<Vec<PageRow>, String> {
 
 /// The rows' values under each preset, in [`ROWS`] order
 /// (`native_render::options::RenderOptions::default` and `ENHANCED`):
-/// Enhanced is Lighting Evolved, Reflections Planar, Edge, 16x, Glamour,
+/// Enhanced is Lighting Dynamic, Reflections Planar, Edge, 16x, Glamour,
 /// Sun Glare, Bicubic and Sharpen, with Clouds Off.
 pub const RETAIL: [i64; 9] = [0; 9];
-pub const ENHANCED: [i64; 9] = [1, 1, 1, 3, 1, 0, 1, 1, 1];
+pub const ENHANCED: [i64; 9] = [2, 1, 1, 3, 1, 0, 1, 1, 1];
 
 /// The preset's value for rows holding `values`.
 pub fn preset_of(values: [i64; 9]) -> i64 {
@@ -496,7 +495,7 @@ mod tests {
         assert_eq!(rows.iter().map(|r| r.def.key).collect::<Vec<_>>(), DEFS.map(|d| d.key));
         let offered = |def: &Def| rows.iter().find(|r| r.def.key == def.key).unwrap().offered;
         assert_eq!(offered(&PRESET), [0, 1, 2], "Retail, Enhanced and Custom");
-        assert_eq!(offered(&LIGHTING), [0, 1, 2], "Retail, Evolved and Dynamic");
+        assert_eq!(offered(&LIGHTING), [0, 2], "Retail and Dynamic");
         assert_eq!(offered(&REFLECTIONS), [0, 1, 2], "Retail, Planar and Full");
         assert_eq!(offered(&TEXTURE_FILTERING), [0, 1, 2, 3]);
         assert_eq!(offered(&CLOUDS), [0, 1], "Off and On");
@@ -521,7 +520,7 @@ mod tests {
         assert_eq!(get(&s, &PRESET), 2, "custom: the crisp set is on by default");
         s.set(PRESET.key, Value::Int(0)).unwrap();
         assert_eq!(get(&s, &PRESET), 0, "retail with every row Retail");
-        s.set(LIGHTING.key, Value::Int(1)).unwrap();
+        s.set(LIGHTING.key, Value::Int(2)).unwrap();
         assert_eq!(get(&s, &PRESET), 2, "custom");
         s.set(LIGHTING.key, Value::Int(0)).unwrap();
         assert_eq!(get(&s, &PRESET), 0, "retail again");
@@ -557,11 +556,12 @@ mod tests {
         let (s, problems) = with_env(&[("H2_LIGHTING", "relight-on")]);
         assert!(problems.is_empty(), "{problems:?}");
         assert_eq!(get(&s, &LIGHTING), 0);
-        let (s, _) = with_env(&[("H2_LIGHTING", "evolved")]);
-        assert_eq!(get(&s, &LIGHTING), 1);
-        let (s, problems) = with_env(&[("H2_LIGHTING", "vibey")]);
-        assert!(problems.is_empty(), "{problems:?}");
-        assert_eq!(get(&s, &LIGHTING), 1, "Evolved's earlier name");
+        const OLD: [(&str, &[(&str, &str)]); 2] = [("evolved", &[("H2_LIGHTING", "evolved")]), ("vibey", &[("H2_LIGHTING", "vibey")])];
+        for (old, env) in OLD {
+            let (s, problems) = with_env(env);
+            assert!(problems.is_empty(), "{problems:?}");
+            assert_eq!(get(&s, &LIGHTING), 2, "{old}, a removed name, reads as Dynamic");
+        }
     }
 
     #[test]
@@ -583,7 +583,7 @@ mod tests {
         std::fs::write(&path, "[graphics]\nreflections = \"mirror\"\nlighting = \"evolved\"\n").unwrap();
         let (s, problems) = Store::load(&crate::setting_defs::defs(), Some(&path), &|_| None, &[]);
         assert_eq!(get(&s, &REFLECTIONS), 0);
-        assert_eq!(get(&s, &LIGHTING), 1, "a known value stays");
+        assert_eq!(get(&s, &LIGHTING), 2, "a removed name reads as Dynamic");
         assert!(problems.iter().any(|p| p.message.contains("graphics.reflections") || p.message.contains("reset to the default")), "{problems:?}");
         let text = std::fs::read_to_string(&path).unwrap();
         assert!(text.contains("reflections = \"mirror\""), "kept for a build that offers it: {text}");
@@ -621,7 +621,7 @@ mod tests {
 
     /// The player's raised rows survive a load, a build that does not know
     /// one of them, and a save of another row; a file from before the
-    /// Evolved rename runs Evolved, and the rows the Lighting row took in
+    /// Evolved removal runs Dynamic, and the rows the Lighting row took in
     /// (Shadows, Lightmaps, Ambient Occlusion) are read as nothing.
     #[test]
     fn raised_rows_survive_a_build_that_does_not_know_them() {
@@ -635,7 +635,7 @@ mod tests {
             install(&s);
             (s, problems)
         };
-        // Evolved's old name, the retired rows, and a value of a later build.
+        // A removed name of Lighting, the retired rows, and a value of a later build.
         std::fs::write(
             &path,
             "[graphics]\nlighting = \"vibey\"\nshadows = \"ultra\"\nlightmaps = \"rebaked\"\nambient_occlusion = \"contact\"\n\
@@ -643,7 +643,7 @@ mod tests {
         )
         .unwrap();
         let (s, problems) = load();
-        assert_eq!(get(&s, &LIGHTING), 1, "vibey is Evolved");
+        assert_eq!(get(&s, &LIGHTING), 2, "vibey is Dynamic");
         assert_eq!(get(&s, &TEXTURE_FILTERING), 3);
         assert_eq!(get(&s, &REFLECTIONS), 0, "runs as Retail here");
         assert_eq!(problems.len(), 1, "only the unknown value, not the retired rows: {problems:?}");
@@ -660,9 +660,9 @@ mod tests {
         // The next run reads every row back, and the renderer gets them.
         let (s, _) = load();
         let values: Vec<i64> = ROWS.iter().map(|(_, d)| get(&s, d)).collect();
-        assert_eq!(values, [1, 0, 1, 3, 1, 0, 1, 1, 0]);
+        assert_eq!(values, [2, 0, 1, 3, 1, 0, 1, 1, 0]);
         let names = names(&s).unwrap();
-        assert_eq!(names[0], ("lighting", "evolved"));
+        assert_eq!(names[0], ("lighting", "dynamic"));
         assert_eq!(names[8], ("sharpen", "off"));
         // Choosing Retail on the row writes it over the kept value.
         s.set(REFLECTIONS.key, Value::Int(0)).unwrap();

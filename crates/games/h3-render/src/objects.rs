@@ -1072,7 +1072,7 @@ mod tests {
     /// A Halo 1 or Halo 2 object on a Halo 3 level reads the probe of the
     /// bundle the level shows, through the one seam
     /// (`engine::render::level_light`, [`crate::object_light::ProbeLight`]):
-    /// Retail the level's own, Evolved and Dynamic ours, the own while ours
+    /// Retail the level's own, Dynamic ours, the own while ours
     /// is not baked. The record it draws with is lit either way.
     #[test]
     fn an_object_on_a_halo3_level_is_lit_by_the_bundle_the_level_shows() {

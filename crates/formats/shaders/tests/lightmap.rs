@@ -2,7 +2,7 @@
 //! "The evaluator"): `LIGHTMAP_WGSL` validates, and on the GPU it gives what
 //! the CPU reference `level_packs::lightmap_bundle::Sample::irradiance` gives,
 //! for both bases, and Halo 2's vectors both linear (Retail) and
-//! as Hazel's non-linear L1 (Evolved, Dynamic).
+//! as Hazel's non-linear L1 (Dynamic).
 
 mod common;
 
@@ -47,7 +47,7 @@ fn gpu_matches_the_cpu_reference_in_both_bases() {
     let (mut input, mut want) = (Vec::new(), Vec::new());
     for i in 0..256 {
         let halo3 = i % 2 == 1;
-        // Half the Halo 2 texels take Hazel's evaluator (Evolved, Dynamic).
+        // Half the Halo 2 texels take Hazel's evaluator (Dynamic).
         let soft = !halo3 && i % 4 == 2;
         let t: [[f32; 4]; 4] = std::array::from_fn(|k| {
             std::array::from_fn(|c| match (halo3, k) {

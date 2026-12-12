@@ -60,7 +60,7 @@ macro_rules! row_values {
 }
 
 row_values!(
-    /// The shadows the Lighting row picks (Retail: Retail, Evolved: High,
+    /// The shadows the Lighting row picks (Retail: Retail,
     /// Dynamic: Ultra; [`RenderOptions::set_lighting`]). Off draws no object
     /// shadow (`frame_graph::shadows`) and the lights' maps as Retail; no
     /// Lighting value picks it. The `shadows.source` render param forces it
@@ -80,8 +80,8 @@ row_values!(
     TextureFiltering, "H2_ANISO", [Retail = "retail", X4 = "4x", X8 = "8x", X16 = "16x"]
 );
 row_values!(
-    /// The ambient occlusion the Lighting row picks (Retail: Off, Evolved
-    /// and Dynamic: Contact; [`RenderOptions::set_lighting`]). The
+    /// The ambient occlusion the Lighting row picks (Retail: Off,
+    /// Dynamic: Contact; [`RenderOptions::set_lighting`]). The
     /// `ao.source` render param forces it live ([`set_ao_source`]).
     AmbientOcclusion, [Off = "off", Contact = "contact"]
 );
@@ -113,7 +113,7 @@ row_values!(
     LightmapFiltering, "H2_LIGHTMAP", [Retail = "retail", Bicubic = "bicubic"]
 );
 row_values!(
-    /// The lightmaps the Lighting row picks (Retail: Retail, Evolved and
+    /// The lightmaps the Lighting row picks (Retail: Retail,
     /// Dynamic: Rebaked; [`RenderOptions::set_lighting`]): Rebaked draws our
     /// own lightmap bundle where a BSP has one that matches it
     /// (`shaders::psh::PixelOptions::lightmap_arm`,
@@ -349,11 +349,11 @@ pub struct RenderOptions {
 }
 
 impl RenderOptions {
-    /// What the Enhanced preset writes ("The preset"): Lighting Evolved
+    /// What the Enhanced preset writes ("The preset"): Lighting Dynamic
     /// (and the knobs it sets), drawn sharply.
     pub const ENHANCED: RenderOptions = RenderOptions {
-        lighting: Lighting::Vibey,
-        shadows: Shadows::High,
+        lighting: Lighting::Dynamic,
+        shadows: Shadows::Ultra,
         reflections: Reflections::Planar,
         anti_aliasing: AntiAliasing::Edge,
         texture_filtering: TextureFiltering::X16,
@@ -402,7 +402,6 @@ impl RenderOptions {
     /// | Lighting | `lighting` | Shadows | Lightmaps | Ambient Occlusion | The bundle's `ambient` |
     /// |---|---|---|---|---|---|
     /// | Retail | Retail | Retail | Retail | Off | (the retail page) |
-    /// | Evolved | Vibey | High | Rebaked | Contact | baked, the sun's bounce moved live (`Mode::Drawn`) |
     /// | Dynamic | Dynamic | Ultra | Rebaked | Contact | all live, none baked (`Mode::Live`) |
     ///
     /// The `ambient` column follows from `lighting` (`crate::live_bounce::mode`,
@@ -412,7 +411,6 @@ impl RenderOptions {
         self.lighting = lighting;
         let (shadows, lightmaps, ambient_occlusion) = match lighting {
             Lighting::Retail => (Shadows::Retail, Lightmaps::Retail, AmbientOcclusion::Off),
-            Lighting::Vibey => (Shadows::High, Lightmaps::Rebaked, AmbientOcclusion::Contact),
             Lighting::Dynamic => (Shadows::Ultra, Lightmaps::Rebaked, AmbientOcclusion::Contact),
             Lighting::RelightOn | Lighting::RelightOff => return,
         };
@@ -500,7 +498,6 @@ impl RenderOptions {
         Some(match field {
             "lighting" => match self.lighting {
                 Lighting::Retail => "retail",
-                Lighting::Vibey => "evolved",
                 Lighting::Dynamic => "dynamic",
                 Lighting::RelightOn => "relight-on",
                 Lighting::RelightOff => "relight-off",
@@ -523,14 +520,6 @@ impl RenderOptions {
     /// Each row and the name it holds, in [`FIELDS`] order.
     pub fn names(&self) -> [(&'static str, &'static str); 12] {
         FIELDS.map(|f| (f, self.name_of(f).expect("a field of FIELDS")))
-    }
-
-    /// Whether the renderer shadows the cones it chose
-    /// (docs/engine/native-render/lighting/vibey-lighting-cones.md): Vibey lighting, whose chosen
-    /// lights exist, with Shadows Ultra (a knob setting: Evolved picks
-    /// High).
-    pub fn cones_shadowed(&self) -> bool {
-        self.lighting == Lighting::Vibey && self.shadows == Shadows::Ultra
     }
 
     /// The first option whose stage is not built, as the walk names it
@@ -596,7 +585,7 @@ mod tests {
     #[test]
     fn every_variable_parses_and_a_bad_one_is_refused_by_name() {
         let all = [
-            ("H2_LIGHTING", " Evolved "),
+            ("H2_LIGHTING", " Dynamic "),
             ("H2_REFLECTIONS", "planar"),
             ("H2_AA", "edge"),
             ("H2_ANISO", "8x"),
@@ -610,8 +599,8 @@ mod tests {
         assert_eq!(
             o,
             RenderOptions {
-                lighting: Lighting::Vibey,
-                shadows: Shadows::High,
+                lighting: Lighting::Dynamic,
+                shadows: Shadows::Ultra,
                 reflections: Reflections::Planar,
                 anti_aliasing: AntiAliasing::Edge,
                 texture_filtering: TextureFiltering::X8,
@@ -657,36 +646,35 @@ mod tests {
 
     /// Each Lighting value sets the knobs of its row in the table
     /// (graphics-options.md, "Lighting"); a knob named after it overrides
-    /// it, and `vibey`, the earlier name, reads as Evolved.
+    /// it, and `evolved` and `vibey`, removed names, read as Dynamic.
     #[test]
     fn the_lighting_row_sets_its_knobs() {
         let knobs = |o: &RenderOptions| (o.lighting, o.shadows, o.lightmaps, o.ambient_occlusion);
         let mut o = RenderOptions::ENHANCED;
         o.apply("lighting", "retail").unwrap();
         assert_eq!(knobs(&o), (Lighting::Retail, Shadows::Retail, Lightmaps::Retail, AmbientOcclusion::Off));
-        o.apply("lighting", "evolved").unwrap();
-        assert_eq!(knobs(&o), (Lighting::Vibey, Shadows::High, Lightmaps::Rebaked, AmbientOcclusion::Contact));
         o.apply("lighting", "dynamic").unwrap();
         assert_eq!(knobs(&o), (Lighting::Dynamic, Shadows::Ultra, Lightmaps::Rebaked, AmbientOcclusion::Contact));
-        o.apply("lighting", "vibey").unwrap();
-        assert_eq!(o.name_of("lighting"), Some("evolved"));
+        for old in ["evolved", "vibey"] {
+            o.apply("lighting", old).unwrap();
+            assert_eq!(o.name_of("lighting"), Some("dynamic"), "{old} reads as Dynamic");
+        }
         o.apply("lightmaps", "retail").unwrap();
-        assert_eq!(knobs(&o), (Lighting::Vibey, Shadows::High, Lightmaps::Retail, AmbientOcclusion::Contact));
+        assert_eq!(knobs(&o), (Lighting::Dynamic, Shadows::Ultra, Lightmaps::Retail, AmbientOcclusion::Contact));
         // The `*.source` params force a knob over the row; 0 and a value
         // out of range follow it again. The one test that sets them.
-        let mut evolved_row = RenderOptions::default();
-        evolved_row.set_lighting(Lighting::Vibey);
-        assert_eq!(evolved_row.with_forced_knobs(), evolved_row, "nothing forced");
+        let mut dynamic_row = RenderOptions::default();
+        dynamic_row.set_lighting(Lighting::Dynamic);
+        assert_eq!(dynamic_row.with_forced_knobs(), dynamic_row, "nothing forced");
         set_shadows_source(3.0);
         set_lightmap_source(1.0);
         set_ao_source(1.0);
-        let forced = evolved_row.with_forced_knobs();
-        assert_eq!(knobs(&forced), (Lighting::Vibey, Shadows::Ultra, Lightmaps::Retail, AmbientOcclusion::Off));
-        assert!(forced.cones_shadowed(), "Evolved with Ultra forced shadows its cones");
+        let forced = dynamic_row.with_forced_knobs();
+        assert_eq!(knobs(&forced), (Lighting::Dynamic, Shadows::Ultra, Lightmaps::Retail, AmbientOcclusion::Off));
         set_shadows_source(9.0);
         set_lightmap_source(0.0);
         set_ao_source(f32::NAN);
-        assert_eq!(evolved_row.with_forced_knobs(), evolved_row, "following the row again");
+        assert_eq!(dynamic_row.with_forced_knobs(), dynamic_row, "following the row again");
         assert_eq!(FIELDS[0], "lighting", "the row first, so a knob after it overrides it");
         let mut both: Vec<&str> = ROW_FIELDS.iter().chain(&LIGHTING_KNOBS).copied().collect();
         both.sort_unstable();
@@ -701,7 +689,7 @@ mod tests {
             let mut o = RenderOptions::default();
             assert!(o.apply(field, "bogus").is_err(), "{field}");
             let names = match field {
-                "lighting" => vec!["retail", "evolved", "dynamic"],
+                "lighting" => vec!["retail", "dynamic"],
                 "shadows" => Shadows::ALL.iter().map(|v| v.name()).collect(),
                 "reflections" => Reflections::ALL.iter().map(|v| v.name()).collect(),
                 "anti_aliasing" => AntiAliasing::ALL.iter().map(|v| v.name()).collect(),
@@ -721,7 +709,7 @@ mod tests {
         }
         assert!(RenderOptions::default().apply("bloom", "on").unwrap_err().contains("no render option"));
         assert_eq!(RenderOptions::default().names()[1], ("shadows", "retail"));
-        assert_eq!(RenderOptions::ENHANCED.names()[0], ("lighting", "evolved"));
+        assert_eq!(RenderOptions::ENHANCED.names()[0], ("lighting", "dynamic"));
     }
 
     #[test]
@@ -752,7 +740,7 @@ mod tests {
     }
 
     /// The Lightmaps knob: Retail in the launch options, Rebaked in Enhanced
-    /// (Lighting Evolved), and the one the walk sets is the one the world's
+    /// (Lighting Dynamic), and the one the walk sets is the one the world's
     /// groups read.
     #[test]
     fn lightmaps_are_retail_at_launch_and_rebaked_in_enhanced() {
@@ -820,7 +808,7 @@ mod tests {
         assert_eq!(o.unbuilt(), None, "Edge has its stage");
         let o = RenderOptions { shadows: Shadows::Ultra, ..Default::default() };
         assert_eq!(o.unbuilt(), None, "Ultra has its stage");
-        let o = RenderOptions { lighting: Lighting::Vibey, shadows: Shadows::High, ..Default::default() };
-        assert_eq!(o.unbuilt(), None, "Vibey and High are drawn");
+        let o = RenderOptions { lighting: Lighting::Dynamic, shadows: Shadows::High, ..Default::default() };
+        assert_eq!(o.unbuilt(), None, "Dynamic and High are drawn");
     }
 }

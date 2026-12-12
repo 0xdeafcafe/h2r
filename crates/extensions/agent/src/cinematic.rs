@@ -31,6 +31,8 @@ use serde_json::Value;
 use crate::sim::SimHandle;
 use crate::{Access, Agent, GameCtx};
 
+pub mod scrub;
+
 /// The script kinds by index (`hs_state::KINDS`).
 const KINDS: [&str; 6] = [
     "startup",
@@ -66,6 +68,42 @@ pub fn install(agent: &Agent, sim: SimHandle) {
         let tick = ctx.at.tick;
         let a = ctx.with_guest(|m| engine::cinematic_skip::ask(m).map_err(fault))?;
         answer(&skipped(a, tick))
+    });
+    // The scrub: seek, pause, step and restore hold the simulation and run
+    // ticks in bursts (`scrub.rs`). A read of where it stands is free; the
+    // rest follow the host-write rule.
+    let s = sim.clone();
+    agent.add_game_method(wire::SEEK, Access::Act, move |params, ctx| {
+        let p: wire::SeekParams = parse(params)?;
+        if p.tick.is_some() {
+            s.writable_session(ctx)?;
+        }
+        let tick = ctx.at.tick;
+        scrub::seek(p, |name| {
+            let played: Played = serde_json::from_value(play(name, tick)?)
+                .map_err(|e| unavailable(e.to_string()))?;
+            Ok(played.name)
+        })
+    });
+    let s = sim.clone();
+    agent.add_game_method(wire::PAUSE, Access::Act, move |params, ctx| {
+        let p: wire::PauseParams = parse(params)?;
+        if p.on.is_some() {
+            s.writable_session(ctx)?;
+        }
+        scrub::pause(p)
+    });
+    let s = sim.clone();
+    agent.add_game_method(wire::STEP, Access::Act, move |params, ctx| {
+        let p: wire::StepParams = parse(params)?;
+        s.writable_session(ctx)?;
+        scrub::step(p)
+    });
+    let s = sim.clone();
+    agent.add_game_method(wire::RESTORE, Access::Act, move |params, ctx| {
+        let _: wire::RestoreParams = parse(params)?;
+        s.writable_session(ctx)?;
+        scrub::restore(|| engine::hs_runtime::stop_scripts(None).unwrap_or_default())
     });
     agent.add_game_method(wire::POINT_SET, Access::Act, move |params, ctx| {
         let p: PointSetParams = parse(params)?;

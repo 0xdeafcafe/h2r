@@ -1,5 +1,5 @@
 # Coagulation's teleporters, Forerunner metal: a little shinier, and their glow casts more light, under Lighting
-# Evolved and Dynamic (docs/engine/native-render/material-look.md). Retail
+# Dynamic (docs/engine/native-render/material-look.md). Retail
 # draws them as authored. A dial left out is 1.
 format: 1
 looks:

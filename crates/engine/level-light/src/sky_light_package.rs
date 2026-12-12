@@ -180,7 +180,9 @@ pub fn ensure_for_match(map: &str, generation: u64, package: PathBuf, cycle: imp
         }
     }
     let loaded = install(&package, map);
-    let environment = start_for_match(&content::store::default_data_root(), map, cycle());
+    let environment = start_for_match(
+        &content::store::default_data_root(), map, Some(package.as_path()), cycle(),
+    );
     *INSTALLED.lock().unwrap_or_else(|e| e.into_inner()) =
         Some(Installed { map: map.to_owned(), generation, package, loaded, environment });
 }
@@ -195,7 +197,37 @@ static CLOUDS_SET: Mutex<Vec<String>> = Mutex::new(Vec::new());
 /// cloud fields set over the layer's (`sky_clouds::set_override`). Nothing saved: the map's own sky. A file that does not
 /// read is logged once and changes nothing.
 pub fn start_environment(data_root: &Path, map: &str) -> Result<Option<EnvDoc>, String> {
-    start_for_match(data_root, map, false)
+    start_environment_in(data_root, map, None)
+}
+
+/// The sky preset a map load draws the 3D sky from, when the saved
+/// environment holds no bodies of its own: the picked preset, else the map's
+/// own sky's (`sky_preset_package::pick_for`), read from the package at
+/// `package`. `None` under the original sky, with bodies saved, with no
+/// package, or when no preset takes the map; a pick the package lacks is
+/// logged once.
+fn preset_for(start: &Start, map: &str, package: Option<&Path>) -> Option<(sky_light::preset::SkyPreset, bool)> {
+    if start.sky != sky_light::environment::SkyChoice::Threed || !start.bodies.is_empty() {
+        return None;
+    }
+    let presets = crate::sky_preset_package::load_dir(package?);
+    for problem in &presets.problems {
+        logging::warn!(target: "environment", "sky presets: {problem}");
+    }
+    match crate::sky_preset_package::pick_for(&presets, map, start.preset.as_deref()) {
+        Ok(found) => found.map(|(l, own)| (l.preset.clone(), own)),
+        Err(why) => {
+            logging::warn!(target: "environment", "map environment: {why}; {map} draws no 3D sky bodies");
+            None
+        }
+    }
+}
+
+/// [`start_environment`] with the package its sky presets are read from:
+/// the map's saved 3D sky with no bodies of its own draws its preset's
+/// ([`preset_for`]).
+pub fn start_environment_in(data_root: &Path, map: &str, package: Option<&Path>) -> Result<Option<EnvDoc>, String> {
+    start_for_match(data_root, map, package, false)
 }
 
 /// The variant can animate a static sky for this match. The author owns
@@ -213,7 +245,12 @@ fn match_start(doc: Option<&EnvDoc>, cycle: bool) -> Start {
     start
 }
 
-fn start_for_match(data_root: &Path, map: &str, cycle: bool) -> Result<Option<EnvDoc>, String> {
+fn start_for_match(
+    data_root: &Path,
+    map: &str,
+    package: Option<&Path>,
+    cycle: bool,
+) -> Result<Option<EnvDoc>, String> {
     let map = bare(map);
     let doc = sky_light::environment::load(data_root, &map);
     let start = match &doc {
@@ -224,7 +261,7 @@ fn start_for_match(data_root: &Path, map: &str, cycle: bool) -> Result<Option<En
             Start::default()
         }
     };
-    put_start(&start);
+    put_start(&start, preset_for(&start, &map, package));
     doc
 }
 
@@ -238,12 +275,17 @@ pub fn drop_start_clouds() {
 }
 
 /// Puts one [`Start`] in force.
-fn put_start(start: &Start) {
+fn put_start(start: &Start, preset: Option<(sky_light::preset::SkyPreset, bool)>) {
+    #[cfg(not(feature = "gpu"))]
+    let _ = &preset;
     #[cfg(feature = "gpu")]
     {
         use native_render::sun_live;
         native_render::day_cycle::set_sky_3d(start.sky == sky_light::environment::SkyChoice::Threed);
         native_render::sky_bodies::set_bodies(&start.bodies);
+        // The preset's bodies: resolved against the sky as it loads
+        // (`sky_paint::set_preset`), or now when its bodies are fixed.
+        native_render::sky_paint::set_preset(preset.map(|(preset, own)| native_render::sky_paint::Pending { preset, own }));
         if let Some([yaw, pitch]) = start.angles {
             sun_live::set(yaw.to_radians(), pitch.to_radians());
         }
@@ -386,6 +428,8 @@ mod tests {
     fn day_night_uses_the_authored_clock_only_for_the_match() {
         use sky_light::environment::{CycleKind, speed_of};
         let doc = EnvDoc {
+            sky: sky_light::environment::SkyChoice::Threed,
+            preset: Some("delta_halo".into()),
             hour: Some(17.5),
             period_minutes: 8.0,
             strength: 0.7,
@@ -398,6 +442,8 @@ mod tests {
         assert_eq!(running.time, Some(17.5));
         assert_eq!(running.speed, Some(speed_of(8.0) as f32));
         assert_eq!(running.scale, Some(0.7));
+        assert_eq!(running.sky, doc.sky);
+        assert_eq!(running.preset, doc.preset);
         assert_eq!(match_start(Some(&doc), false), doc.start());
         for kind in [CycleKind::Cycle, CycleKind::Scripted] {
             let authored = EnvDoc { kind, ..doc.clone() };
@@ -438,6 +484,36 @@ mod tests {
         assert!(has("density"), "the file's field is an override");
         drop_start_clouds();
         assert!(!has("density"), "none stays over the layer: {:?}", sky_clouds::overrides());
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    /// A map's saved 3D sky with no bodies of its own draws its preset: the
+    /// pick, else the map's own sky's. The original sky, saved bodies or no
+    /// package draw none, so a retail map with no pick is untouched.
+    #[test]
+    fn a_saved_3d_sky_with_no_bodies_takes_the_picked_or_own_preset() {
+        use sky_light::environment::SkyChoice;
+        let d = temp("preset-for");
+        std::fs::create_dir_all(d.join("tags")).unwrap();
+        std::fs::write(
+            d.join(MANIFEST_FILE),
+            "[package]\nformat = 1\nid = \"sky\"\nname = \"Sky\"\n\n[[item]]\nkind = \"sky-preset\"\nsource = \"tags/delta_halo.skyp.yaml\"\nmaps = [\"coagulation\"]\n\n[[item]]\nkind = \"sky-preset\"\nsource = \"tags/earth_coast.skyp.yaml\"\nmaps = [\"zanzibar\"]\n",
+        )
+        .unwrap();
+        std::fs::write(d.join("tags/delta_halo.skyp.yaml"), "format: 1\nlabel: Delta Halo\nbodies: [{kind: ring}]\n").unwrap();
+        std::fs::write(d.join("tags/earth_coast.skyp.yaml"), "format: 1\nlabel: Earth coast\nbodies: [{kind: moon}]\n").unwrap();
+        let threed = Start { sky: SkyChoice::Threed, ..Start::default() };
+        let label = |s: &Start, map: &str| preset_for(s, map, Some(d.as_path())).map(|(p, own)| (p.label, own));
+        assert_eq!(label(&threed, "coagulation"), Some(("Delta Halo".to_owned(), true)), "the map's own sky's preset");
+        let pick = Start { preset: Some("earth_coast".into()), ..threed.clone() };
+        assert_eq!(label(&pick, "coagulation"), Some(("Earth coast".to_owned(), false)), "a pick put on another map");
+        assert_eq!(label(&threed, "ascension"), None, "no preset takes the map");
+        assert_eq!(label(&Start::default(), "coagulation"), None, "the original sky is untouched");
+        let tuned = Start { bodies: vec![sky_light::sky3d::Body::of(sky_light::sky3d::BodyKind::Ring)], ..threed.clone() };
+        assert_eq!(label(&tuned, "coagulation"), None, "saved bodies are the map's own");
+        assert!(preset_for(&threed, "coagulation", None).is_none(), "no package");
+        let missing = Start { preset: Some("nope".into()), ..threed };
+        assert_eq!(label(&missing, "coagulation"), None, "a pick the package lacks draws none");
         let _ = std::fs::remove_dir_all(&d);
     }
 

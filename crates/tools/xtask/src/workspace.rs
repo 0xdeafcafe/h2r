@@ -2,11 +2,11 @@
 //! them a set of changed files can affect (docs/dev/build-speed.md, "Test
 //! only what changed").
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::path::{Path, PathBuf};
 
-use anyhow::{Context, Result, anyhow};
-use serde_json::Value;
+use anyhow::{Context, Result};
+use serde::Deserialize;
 
 /// Files whose change can change every package's build or test run.
 const GLOBAL_FILES: &[&str] =
@@ -38,9 +38,8 @@ pub struct Workspace {
     pub root: PathBuf,
     target: PathBuf,
     pub packages: BTreeMap<String, Package>,
-    /// (directory, package), longest directory first, so a package nested
-    /// in another's directory claims its own files.
-    dirs: Vec<(String, String)>,
+    /// Workspace-relative directory to package, for dependency and file lookup.
+    dirs: HashMap<PathBuf, String>,
 }
 
 /// Which packages a change affects, and why.
@@ -61,60 +60,82 @@ pub struct Affected {
 /// root, a file or a directory) -> {package: named only from its tests}.
 pub type OutsideInputs = BTreeMap<String, BTreeMap<String, bool>>;
 
-fn rel(root: &Path, path: &str) -> Result<String> {
-    let p = Path::new(path);
-    let r = p.strip_prefix(root).with_context(|| format!("{path} is outside the workspace root {}", root.display()))?;
-    Ok(r.components().map(|c| c.as_os_str().to_string_lossy().into_owned()).collect::<Vec<_>>().join("/"))
+// Skip Cargo's remaining fields (features, registry data, metadata, etc.)
+// while parsing, instead of building a JSON tree for the whole workspace.
+#[derive(Deserialize)]
+struct Metadata {
+    workspace_root: PathBuf,
+    target_directory: Option<PathBuf>,
+    packages: Vec<MetadataPackage>,
+}
+
+#[derive(Deserialize)]
+struct MetadataPackage {
+    name: String,
+    manifest_path: PathBuf,
+    #[serde(default)]
+    targets: Vec<MetadataTarget>,
+    #[serde(default)]
+    dependencies: Vec<MetadataDependency>,
+}
+
+#[derive(Deserialize)]
+struct MetadataTarget {
+    #[serde(default)]
+    kind: Vec<String>,
+    name: Option<String>,
+    doctest: Option<bool>,
+}
+
+#[derive(Deserialize)]
+struct MetadataDependency {
+    path: Option<PathBuf>,
+    kind: Option<String>,
 }
 
 impl Workspace {
     /// Reads `cargo metadata --no-deps --format-version 1` output.
-    pub fn from_metadata(meta: &Value) -> Result<Self> {
-        let root = PathBuf::from(meta["workspace_root"].as_str().ok_or_else(|| anyhow!("metadata has no workspace_root"))?);
-        let target = meta["target_directory"].as_str().map(PathBuf::from).unwrap_or_else(|| root.join("target"));
-        let list = meta["packages"].as_array().ok_or_else(|| anyhow!("metadata has no packages"))?;
+    pub fn from_metadata(json: &str) -> Result<Self> {
+        let meta: Metadata = serde_json::from_str(json).context("reading cargo metadata")?;
+        let root = meta.workspace_root;
+        let target = meta.target_directory.unwrap_or_else(|| root.join("target"));
+        let mut dirs = HashMap::with_capacity(meta.packages.len());
         let mut packages = BTreeMap::new();
-        let mut by_dir = BTreeMap::new();
-        for p in list {
-            let name = p["name"].as_str().ok_or_else(|| anyhow!("a package has no name"))?.to_owned();
-            let manifest = p["manifest_path"].as_str().ok_or_else(|| anyhow!("{name} has no manifest_path"))?;
-            let dir = rel(&root, Path::new(manifest).parent().map(|d| d.to_string_lossy().into_owned()).unwrap_or_default().as_str())?;
-            let mut pkg = Package { dir: dir.clone(), ..Package::default() };
-            for t in p["targets"].as_array().into_iter().flatten() {
-                let kinds: Vec<&str> = t["kind"].as_array().into_iter().flatten().filter_map(Value::as_str).collect();
-                if kinds.iter().any(|k| matches!(*k, "lib" | "rlib" | "dylib" | "proc-macro")) {
-                    pkg.lib_name = t["name"].as_str().map(|n| n.replace('-', "_"));
-                    pkg.doctests = t["doctest"].as_bool().unwrap_or(true);
+        for p in &meta.packages {
+            let parent = p.manifest_path.parent().context("manifest has no parent")?;
+            let dir = parent.strip_prefix(&root).with_context(|| {
+                format!("{} is outside the workspace root {}", parent.display(), root.display())
+            })?;
+            dirs.insert(dir.to_owned(), p.name.clone());
+            let mut pkg = Package {
+                dir: dir.components().map(|c| c.as_os_str().to_string_lossy()).collect::<Vec<_>>().join("/"),
+                ..Package::default()
+            };
+            for t in &p.targets {
+                if t.kind.iter().any(|k| matches!(k.as_str(), "lib" | "rlib" | "dylib" | "proc-macro")) {
+                    pkg.lib_name = t.name.as_deref().map(|n| n.replace('-', "_"));
+                    pkg.doctests = t.doctest.unwrap_or(true);
                 }
             }
-            by_dir.insert(dir, name.clone());
-            packages.insert(name, pkg);
+            packages.insert(p.name.clone(), pkg);
         }
-        for p in list {
-            let name = p["name"].as_str().unwrap_or_default().to_owned();
-            for dep in p["dependencies"].as_array().into_iter().flatten() {
-                let Some(path) = dep["path"].as_str() else { continue };
-                let Ok(dir) = rel(&root, path) else { continue };
-                let Some(target) = by_dir.get(&dir) else { continue };
-                if *target == name {
+        for p in meta.packages {
+            let pkg = packages.get_mut(&p.name).expect("listed above");
+            for dep in p.dependencies {
+                let Some(path) = dep.path else { continue };
+                let Ok(dir) = path.strip_prefix(&root) else { continue };
+                let Some(target) = dirs.get(dir) else { continue };
+                if *target == p.name {
                     continue;
                 }
-                let pkg = packages.get_mut(&name).expect("listed above");
-                if dep["kind"].as_str() == Some("dev") {
+                if dep.kind.as_deref() == Some("dev") {
                     pkg.dev_deps.insert(target.clone());
                 } else {
                     pkg.deps.insert(target.clone());
                 }
             }
         }
-        let mut dirs: Vec<(String, String)> = by_dir.into_iter().collect();
-        dirs.sort_by(|a, b| b.0.len().cmp(&a.0.len()).then(a.0.cmp(&b.0)));
-        Ok(Workspace {
-            root,
-            target,
-            packages,
-            dirs,
-        })
+        Ok(Workspace { root, target, packages, dirs })
     }
 
     /// Where cargo builds this workspace (the metadata's `target_directory`,
@@ -125,10 +146,8 @@ impl Workspace {
 
     /// The package whose directory holds `path` (relative to the root).
     pub fn package_of(&self, path: &str) -> Option<&str> {
-        self.dirs
-            .iter()
-            .find(|(d, _)| d.is_empty() || path == d || path.strip_prefix(d.as_str()).is_some_and(|s| s.starts_with('/')))
-            .map(|(_, n)| n.as_str())
+        // Walk from the file up so a nested package claims its own files.
+        Path::new(path).ancestors().find_map(|dir| self.dirs.get(dir).map(String::as_str))
     }
 
     /// Whether `path`, inside `package`, is built only for its tests.
@@ -333,7 +352,7 @@ pub fn normalize(path: &str) -> Option<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use serde_json::json;
+    use serde_json::{Value, json};
 
     fn dep(root: &str, dir: &str, kind: Option<&str>) -> Value {
         json!({ "name": dir, "path": format!("{root}/{dir}"), "kind": kind })
@@ -363,7 +382,7 @@ mod tests {
                 pkg("e", "crates/apps/e", vec![dep(root, "crates/tools/d", None)]),
             ],
         });
-        Workspace::from_metadata(&meta).unwrap()
+        Workspace::from_metadata(&meta.to_string()).unwrap()
     }
 
     fn files(f: &[&str]) -> Vec<String> {
@@ -383,6 +402,53 @@ mod tests {
         assert_eq!(ws.packages["d"].dev_deps, set(&["b"]));
         assert_eq!(ws.packages["a"].lib_name.as_deref(), Some("a"));
         assert_eq!(ws.target, PathBuf::from("/w/target"));
+    }
+
+    #[test]
+    fn resolves_only_workspace_paths_and_keeps_library_settings() {
+        let meta = json!({
+            "workspace_root": "/w",
+            "packages": [
+                {
+                    "name": "app", "manifest_path": "/w/Cargo.toml",
+                    "metadata": {"unrelated": [{"path": "/w/other"}]},
+                    "dependencies": [
+                        {"name": "util", "rename": "alias", "path": "/w/util", "kind": null},
+                        {"name": "app", "path": "/w"},
+                        {"name": "other", "path": "/outside/other"},
+                        {"name": "other", "path": "/w/nonmember"},
+                        {"name": "other", "source": "registry"}
+                    ],
+                    "targets": [
+                        {"kind": ["rlib", "cdylib"], "name": "my-lib", "doctest": false},
+                        {"kind": ["bin"], "name": "app"}
+                    ]
+                },
+                {
+                    "name": "util", "manifest_path": "/w/util/Cargo.toml",
+                    "targets": [{"kind": ["proc-macro"], "name": "helper"}]
+                },
+                {"name": "other", "manifest_path": "/w/other/Cargo.toml"}
+            ]
+        });
+        let ws = Workspace::from_metadata(&meta.to_string()).unwrap();
+        assert_eq!(ws.target, PathBuf::from("/w/target"));
+        assert_eq!(ws.package_of("src/main.rs"), Some("app"));
+        assert_eq!(ws.package_of("util/src/lib.rs"), Some("util"));
+        assert_eq!(ws.packages["app"].deps, set(&["util"]));
+        assert_eq!(ws.packages["app"].lib_name.as_deref(), Some("my_lib"));
+        assert!(!ws.packages["app"].doctests);
+        assert!(ws.packages["util"].doctests);
+    }
+
+    #[test]
+    fn rejects_manifests_outside_the_workspace() {
+        let meta = json!({
+            "workspace_root": "/w",
+            "packages": [{"name": "other", "manifest_path": "/w2/other/Cargo.toml"}]
+        });
+        let err = Workspace::from_metadata(&meta.to_string()).unwrap_err();
+        assert!(err.to_string().contains("outside the workspace root"));
     }
 
     #[test]

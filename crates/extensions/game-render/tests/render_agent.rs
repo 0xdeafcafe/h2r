@@ -48,7 +48,6 @@ fn walk(present: u64) {
         render_passes: 0,
         backend_draws: 0,
         submits: 0,
-        vibey: None,
         gpu: None,
     };
     let mut graph = GraphRecording::begin_display_on(&PROBE, DisplayEpoch::current(), stats).expect("armed");
@@ -64,7 +63,7 @@ fn walk(present: u64) {
         constants: Some(vec![[0.0; 4], [1.0, 2.0, 3.0, 4.0]].into()),
         ..Default::default()
     });
-    graph.complete(5, 1, 1, 1, None);
+    graph.complete(5, 1, 1, 1);
 }
 
 #[test]

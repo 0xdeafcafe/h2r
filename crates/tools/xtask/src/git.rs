@@ -16,7 +16,7 @@ pub fn git(root: &Path, args: &[&str]) -> Result<String> {
     if !out.status.success() {
         bail!("git {} failed: {}", args.join(" "), String::from_utf8_lossy(&out.stderr).trim());
     }
-    Ok(String::from_utf8_lossy(&out.stdout).into_owned())
+    Ok(crate::proc::output_text(out.stdout))
 }
 
 /// Files that differ between the merge base of `base` and HEAD, and the
@@ -70,7 +70,7 @@ pub fn outside_grep(root: &Path, dirs: &[&str]) -> Result<String> {
     if !matches!(out.status.code(), Some(0 | 1)) {
         bail!("git grep failed: {}", String::from_utf8_lossy(&out.stderr).trim());
     }
-    Ok(String::from_utf8_lossy(&out.stdout).into_owned())
+    Ok(crate::proc::output_text(out.stdout))
 }
 
 /// One snapshot for the ledger, including the IDs of directories themselves.

@@ -503,3 +503,90 @@ fn stop_after_pause_keeps_the_paused_figure() {
     assert!(app.pairing.figure.is_some());
     assert_eq!(app.pairing.play_state, PlayState::Warm);
 }
+
+/// The Edit/Play switch's rule (`play::mode_switch::decide`), whole.
+#[test]
+fn the_switch_rule_covers_every_state() {
+    use super::mode_switch::{Switch, decide};
+    // (want_play, here, playing, frozen)
+    assert_eq!(decide(true, false, false, false), Switch::Walk, "no Spartan yet: walk");
+    assert_eq!(decide(true, false, false, true), Switch::Resume, "a frozen Spartan: resume");
+    assert_eq!(decide(true, true, false, true), Switch::Walk, "to camera: walk again");
+    assert_eq!(decide(true, true, true, false), Switch::Walk);
+    assert_eq!(decide(true, false, true, false), Switch::Stay);
+    assert_eq!(decide(false, false, true, false), Switch::Pause);
+    assert_eq!(decide(false, true, true, false), Switch::Pause);
+    assert_eq!(decide(false, false, false, true), Switch::Stay);
+    assert_eq!(decide(false, false, false, false), Switch::Stay);
+}
+
+/// Play with no Spartan yet is Walk here: the game at rest mounts in place
+/// and he stands at the camera's ground point.
+#[test]
+fn play_with_no_spartan_walks_here() {
+    let (_t, game, mut app, mut play, _views) = at_rest_with_views("mode-walk");
+    play.child = Some(std::process::Command::new("/bin/sleep").arg("30").spawn().unwrap().into());
+    until(&mut play, &mut app, "the gate offered", |p, _| p.rests());
+    assert_eq!(play.mode_name(&app), "edit");
+    assert_eq!(play.mode_switch(&app, true, false), super::mode_switch::Switch::Walk);
+    play.request(Request::Mode { play: true, here: false });
+    until(&mut play, &mut app, "the Spartan moved", |_, _| !game.calls("sim.state.set").is_empty());
+    assert_eq!(game.calls(SIM_MOUNT).first(), Some(&json!({"mounted": true})), "mounted in place");
+    assert_eq!(app.pairing.view.mode(), camera::Mode::Player);
+    assert!(!app.pairing.held);
+}
+
+/// Edit pauses in place: same path as Pause (the Spartan read, the
+/// simulation unmounted, the free camera).
+#[test]
+fn edit_pauses_in_place() {
+    let (_t, game, mut app, mut play) = playing("mode-edit");
+    // The switch needs the own game: a child process behind the link.
+    play.child = Some(std::process::Command::new("/bin/sleep").arg("30").spawn().unwrap().into());
+    until(&mut play, &mut app, "the gate offered", |p, _| p.rests());
+    assert_eq!(play.mode_name(&app), "play");
+    play.request(Request::Mode { play: false, here: false });
+    until(&mut play, &mut app, "paused", |p, _| p.sim_paused());
+    until(&mut play, &mut app, "unmounted", |_, _| game.agent.is_unmounted());
+    assert!(app.pairing.figure.is_some(), "the Spartan stays");
+    assert_eq!(app.pairing.view.mode(), camera::Mode::Editor);
+    assert_eq!(play.mode_name(&app), "edit");
+}
+
+/// Play with a frozen Spartan resumes the same tick and the same Spartan:
+/// no walk, no move, no relaunch.
+#[test]
+fn play_with_a_paused_spartan_resumes() {
+    let (_t, game, mut app, mut play) = playing("mode-resume");
+    // The switch needs the own game: a child process behind the link.
+    play.child = Some(std::process::Command::new("/bin/sleep").arg("30").spawn().unwrap().into());
+    until(&mut play, &mut app, "the gate offered", |p, _| p.rests());
+    play.request(Request::Mode { play: false, here: false });
+    until(&mut play, &mut app, "paused", |p, _| p.sim_paused());
+    until(&mut play, &mut app, "unmounted", |_, _| game.agent.is_unmounted());
+    play.request(Request::Mode { play: true, here: false });
+    until(&mut play, &mut app, "mounted", |_, _| !game.agent.is_unmounted());
+    assert!(!play.sim_paused());
+    assert_eq!(app.pairing.view.mode(), camera::Mode::Player);
+    assert!(app.pairing.figure.is_none(), "live again");
+    assert!(game.calls("sim.state.set").is_empty(), "he was not moved");
+    assert_eq!(play.mode_name(&app), "play");
+}
+
+/// Spartan to camera while he is frozen walks again, replacing him.
+#[test]
+fn spartan_to_camera_walks_again() {
+    let (_t, game, mut app, mut play) = playing("mode-here");
+    // The switch needs the own game: a child process behind the link.
+    play.child = Some(std::process::Command::new("/bin/sleep").arg("30").spawn().unwrap().into());
+    play.live_edits = true;
+    until(&mut play, &mut app, "the gate offered", |p, _| p.rests());
+    play.request(Request::Mode { play: false, here: false });
+    until(&mut play, &mut app, "paused", |p, _| p.sim_paused());
+    until(&mut play, &mut app, "unmounted", |_, _| game.agent.is_unmounted());
+    assert_eq!(play.mode_switch(&app, true, true), super::mode_switch::Switch::Walk);
+    play.request(Request::Mode { play: true, here: true });
+    until(&mut play, &mut app, "the Spartan moved", |_, _| !game.calls("sim.state.set").is_empty());
+    assert!(!play.sim_paused());
+    assert_eq!(app.pairing.view.mode(), camera::Mode::Player);
+}

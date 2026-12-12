@@ -128,7 +128,7 @@ The first one's Halo 1's. Quit and run the second command and you've got Halo 2'
 
 ## Dynamic lighting and day-night cycles
 
-You can play at whatever resolution, aspect ratio and field of view you like. There are three ways of [lighting the level](docs/engine/native-render/post/graphics-options.md). **Retail** uses the lightmaps the game shipped with. **Evolved** adds per-pixel lighting, sharper shadows and live bounce from the sun. **Dynamic** lights the whole thing as you play, right down to the light bouncing off the walls.
+You can play at whatever resolution, aspect ratio and field of view you like. For [lighting](docs/engine/native-render/post/graphics-options.md), **Retail** uses the lightmaps the game shipped with. **Dynamic** lights the level as you play, right down to the light bouncing off the walls.
 
 Set **Video → Graphics → Lighting** to **Dynamic** and try a game of Siege on Zanzibar with **Game Setup → Quick Options → Day-night cycle** set to **On**. The shadows move with the sun. The sky, fog and clouds change colour as it sets and eventually the moon takes over. By default you get a whole day in 24 minutes of game time.
 
@@ -140,7 +140,7 @@ A game type can turn the clock on with `day_night = true` in its [settings block
 
 [Studio](docs/README.md#studio) is the editor. It's a native Rust app (`h2-editor`, built with Dear ImGui) and the level you're looking at in **World** is the actual game.
 
-Open Outskirts, pick a Warthog and have a poke around. From the vehicle you can get to its model, from there to the shader on the tyres and from there to the bitmap. Turn on **World beside** and you can see what your edit looks like on the Warthog, in the level, as you make it. Hit **F5** to [play it](docs/apps/studio/editor-play.md).
+Open Outskirts, pick a Warthog and have a poke around. From the vehicle you can get to its model, from there to the shader on the tyres and from there to the bitmap. Turn on **World beside** and you can see what your edit looks like on the Warthog, in the level, as you make it. Press **P** to [play from the camera](docs/apps/studio/editor-play.md#edit-and-play). Press it again to go back to editing.
 
 ```sh
 cargo run --release -p studio -- --disc disc/halo2.iso
@@ -151,7 +151,7 @@ cargo run --release -p studio -- --disc disc/halo2.iso
 | In Studio | What you can do |
 |---|---|
 | [Maps](docs/apps/studio/blockout.md) | Start with a top-down sketch or block out a level on a grid. [Shape and paint geometry](docs/apps/studio/bsp-editing.md), edit collision, place spawns and set up [AI encounters](docs/apps/studio/encounters.md). |
-| [Environment](docs/apps/studio/light-lens.md) | Move the sun, set the hour, adjust the ambient light and bounce in individual rooms, tune [clouds](docs/apps/studio/clouds-editor.md), [water](docs/apps/studio/water.md) and local lights. Compare against the original lighting and [bake a custom map](docs/apps/studio/light-bake-background.md) in the background. |
+| [Environment](docs/apps/studio/light-lens.md) | Pick a [3D sky](docs/apps/studio/light-lens.md#original-sky-or-3d-sky), move the sun, set the hour, adjust the ambient light and bounce in individual rooms, tune [clouds](docs/apps/studio/clouds-editor.md), [water](docs/apps/studio/water.md) and local lights. Compare against the original lighting and [bake a custom map](docs/apps/studio/light-bake-background.md) in the background. |
 | [Tags](docs/apps/studio/tag-editing.md) | Cmd+K finds a tag by type or path. **Related** shows what uses it. **Similar** finds others like it. Copy field groups across tags. [Preview edits](docs/apps/studio/live-editors.md) on a stage or in the level. |
 | [Art and animation](docs/apps/studio/guide/editor-guide-content.md) | Edit [models](docs/apps/studio/model-editor.md), search a skeleton, key poses on a timeline and check animation loops. Preview [textures](docs/apps/studio/texture-editor.md), shaders, effects, HUDs, fonts and menu screens. |
 | [Audio](docs/apps/studio/rich-editors.md#sounds-and-facial-animation) | Audition sounds, edit loops, time dialogue and lip sync, and turn text into [announcer lines](docs/apps/studio/announcer.md). |

@@ -239,6 +239,9 @@ fn transport(ui: &Ui, app: &App, tool: &CinematicsTool, actions: &mut Vec<Action
                 CinematicAction::Scrub(tick.max(0) as u32),
             ));
         }
+        if ui.is_item_deactivated_after_edit() {
+            actions.push(Action::Cinematic(CinematicAction::ScrubEnd));
+        }
         ui.same_line();
         ui.text(format!(
             "{} / {}",
@@ -304,6 +307,9 @@ fn timeline(ui: &Ui, tool: &CinematicsTool, row: &Row, actions: &mut Vec<Action>
         if tick != tool.playhead {
             actions.push(Action::Cinematic(CinematicAction::Scrub(tick)));
         }
+    }
+    if ui.is_item_deactivated() {
+        actions.push(Action::Cinematic(CinematicAction::ScrubEnd));
     }
 }
 
