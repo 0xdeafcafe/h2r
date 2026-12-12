@@ -63,6 +63,11 @@ const LOCATIONS: u32 = 0x4000_3000;
 /// An effect of one location and one event with `parts` (group, datum)
 /// and one particle system.
 fn invented(parts: &[(&[u8; 4], u32)]) -> Struct {
+    invented_looping(parts, None)
+}
+
+/// [`invented`] with the effect's `looping_sound` naming the `lsnd` datum.
+fn invented_looping(parts: &[(&[u8; 4], u32)], looping: Option<u32>) -> Struct {
     let g = h3_map::def::group(FourCc::new("effe").unwrap()).expect("a Halo 3 effe definition");
     let ed = child(&g.root, "events");
     let pd = child(ed, "parts");
@@ -71,6 +76,10 @@ fn invented(parts: &[(&[u8; 4], u32)]) -> Struct {
     let mut root = vec![0u8; g.root.size as usize];
     block(&mut root, &g.root, "locations", 1, LOCATIONS);
     block(&mut root, &g.root, "events", 1, EVENTS);
+    match looping {
+        Some(d) => tagref(&mut root, &g.root, "looping_sound", b"lsnd", d),
+        None => put32(&mut root, at(&g.root, "looping_sound") + 12, 0xffff_ffff),
+    }
     root[at(&g.root, "loop_start_event_index")..][..2].copy_from_slice(&(-1i16).to_be_bytes());
     let mut ev = vec![0u8; ed.size as usize];
     block(&mut ev, ed, "parts", parts.len() as u32, PARTS);
@@ -619,4 +628,140 @@ fn a_water_ripple_part_is_halo_2_s_ripple_decal() {
     assert_eq!(parts[0].at("type_group"), Some(&Val::Int(u32::from_be_bytes(*b"deca").into())));
     assert_eq!(e.refs.key(map::TagId(0xfc00_0000)), Some(&decal));
     assert!(e.losses.iter().any(|l| l.contains("part rwrd: ") && l.contains("(by design:")), "{:?}", e.losses);
+}
+
+/// The looping sound is offered to the closure as an `lsnd` and written at
+/// the Halo 2 effect's `looping_sound`; one the closure refuses is named and
+/// not written; none is neither.
+#[test]
+fn the_looping_sound_is_written_through_the_closure() {
+    let s = invented_looping(&[(b"snd!", 1)], Some(7));
+    let lsnd = TagKey::new(FourCC(*b"lsnd"), "halo3\\sound\\flame_loop");
+    let fire = TagKey::new(FourCC(*b"snd!"), "halo3\\sound\\fire");
+    let mut asked = Vec::new();
+    let e = convert(&s, &[String::new()], &mut |group, datum| {
+        asked.push((group.to_string(), datum.index()));
+        match group.to_string().as_str() {
+            "lsnd" => Part::Kept(FourCC(*b"lsnd"), lsnd.clone()),
+            _ => Part::Kept(FourCC(*b"snd!"), fire.clone()),
+        }
+    })
+    .unwrap();
+    assert_eq!(asked, vec![("snd!".to_owned(), 1), ("lsnd".to_owned(), 7)]);
+    assert!(e.losses.iter().all(|l| !l.contains("looping")), "{:?}", e.losses);
+    assert_eq!(e.refs.key(map::TagId(0xfc00_0001)), Some(&lsnd));
+    assert!(h2_record(&e).at("looping_sound").is_some());
+
+    let e = convert(&s, &[String::new()], &mut |group, _| match group.to_string().as_str() {
+        "lsnd" => Part::Lost("not stored".into()),
+        _ => Part::Kept(FourCC(*b"snd!"), fire.clone()),
+    })
+    .unwrap();
+    assert!(e.losses.iter().any(|l| l == "looping sound left out: not stored"), "{:?}", e.losses);
+
+    let e = convert(&invented(&[(b"snd!", 1)]), &[String::new()], &mut |_, _| Part::Kept(FourCC(*b"snd!"), fire.clone())).unwrap();
+    assert!(e.losses.iter().all(|l| !l.contains("looping")));
+}
+
+/// An invented Halo 3 lens flare of one reflection: angles, occlusion,
+/// fade distances, a bitmap and the reflection's values.
+fn invented_lens(angles: [f32; 2], flags: [u16; 2], flag_word: u16) -> Struct {
+    const REFLECTIONS: u32 = 0x4000_7000;
+    let g = h3_map::def::group(FourCc::new("lens").unwrap()).expect("a Halo 3 lens definition");
+    let rd = child(&g.root, "reflections");
+    let mut mem = Mem::default();
+    let mut root = vec![0u8; g.root.size as usize];
+    let f = |name: &str| at(&g.root, name);
+    put32(&mut root, f("falloff_angle"), angles[0].to_bits());
+    put32(&mut root, f("cutoff_angle"), angles[1].to_bits());
+    put32(&mut root, f("occlusion_radius"), 0.25f32.to_bits());
+    root[f("occlusion_offset_direction")..][..2].copy_from_slice(&2u16.to_be_bytes());
+    put32(&mut root, f("near_fade_distance"), 5.0f32.to_bits());
+    put32(&mut root, f("far_fade_distance"), 12.0f32.to_bits());
+    tagref(&mut root, &g.root, "bitmap", b"bitm", 9);
+    root[f("flags")..][..2].copy_from_slice(&flags[0].to_be_bytes());
+    root[f("flags_32")..][..2].copy_from_slice(&flags[1].to_be_bytes());
+    block(&mut root, &g.root, "reflections", 1, REFLECTIONS);
+    let mut x = vec![0u8; rd.size as usize];
+    let g32 = |name: &str| at(rd, name);
+    x[g32("flags")..][..2].copy_from_slice(&flag_word.to_be_bytes());
+    x[g32("bitmap_index")..][..2].copy_from_slice(&1i16.to_be_bytes());
+    put32(&mut x, g32("rotation_offset"), 90.0f32.to_bits());
+    for (name, v) in [("radius_bounds", [0.1f32, 0.2]), ("brightness_bounds", [0.5, 1.0])] {
+        put32(&mut x, g32(name), v[0].to_bits());
+        put32(&mut x, g32(name) + 4, v[1].to_bits());
+    }
+    put32(&mut x, g32("modulation"), 0.5f32.to_bits());
+    for (i, c) in [0.25f32, 0.5, 0.75].iter().enumerate() {
+        put32(&mut x, g32("tint_colour") + 4 * i, c.to_bits());
+    }
+    mem.0.insert(REFLECTIONS, x);
+    mem.0.insert(ROOT, root);
+    read_root(&mut mem, H3Id::new(0, 0), ROOT, g).unwrap().root
+}
+
+fn h2_lens(l: &Lens) -> Record {
+    defs::from_built(Defs::builtin().group(FourCC(*b"lens")).unwrap(), &l.root).unwrap()
+}
+
+/// A Halo 3 lens flare becomes a Halo 2 `lens`: angles and their cosines,
+/// occlusion, fade distances, the bitmap's key and the reflection's rotation,
+/// radius, brightness and tint; what has no Halo 2 field is named.
+#[test]
+fn a_lens_flare_becomes_a_halo_2_lens() {
+    let bitmap = TagKey::new(FourCC(*b"bitm"), "halo3\\fx\\lens\\flare");
+    let l = lens(&invented_lens([1.0, 2.0], [0, 0], 0x4), Some(&bitmap)).unwrap();
+    let r = h2_lens(&l);
+    assert_eq!(r.at("falloff_angle"), Some(&Val::Float(1.0)));
+    assert_eq!(r.at("cutoff_cosine"), Some(&Val::Float(2.0f32.cos())));
+    assert_eq!(r.at("occlusion_radius"), Some(&Val::Float(0.25)));
+    assert_eq!(r.at("kind_14"), Some(&Val::Int(2)));
+    assert_eq!(r.at("near_fade_distance"), Some(&Val::Float(5.0)));
+    assert_eq!(r.at("far_fade_distance"), Some(&Val::Float(12.0)));
+    assert_eq!(r.at("scale_34"), Some(&Val::Float(1.0)));
+    assert_eq!(l.refs.key(map::TagId(0xfc00_0000)), Some(&bitmap));
+    let Some(Val::Block(e)) = r.at("reflections") else { panic!("reflections") };
+    assert_eq!(e.len(), 1);
+    assert_eq!(e[0].at("flags"), Some(&Val::Int(4)));
+    assert_eq!(e[0].at("bitmap_index"), Some(&Val::Int(1)));
+    assert_eq!(e[0].at("rotation_offset"), Some(&Val::Float(90.0)));
+    assert_eq!(e[0].at("radius_bounds"), Some(&Val::floats(&[0.1, 0.2])));
+    assert_eq!(e[0].at("brightness_bounds"), Some(&Val::floats(&[0.5, 1.0])));
+    assert_eq!(e[0].at("tint_colour"), Some(&Val::floats(&[0.25, 0.5, 0.75])));
+    assert!(l.losses.iter().any(|x| x.contains("modulation")), "{:?}", l.losses);
+    assert!(l.losses.iter().all(|x| !x.contains("lens flags") && !x.contains("flag bits")), "{:?}", l.losses);
+}
+
+/// Both angles 0 are Halo 3's "no angle test": pi in Halo 2. Lens flags and
+/// reflection flag bits above 3 are named, and no bitmap is a loss.
+#[test]
+fn a_lens_with_no_angles_is_omni_and_its_flags_are_named() {
+    let l = lens(&invented_lens([0.0, 0.0], [8, 1], 0x14), None).unwrap();
+    let r = h2_lens(&l);
+    assert_eq!(r.at("falloff_angle"), Some(&Val::Float(std::f32::consts::PI)));
+    let Some(Val::Block(e)) = r.at("reflections") else { panic!("reflections") };
+    assert_eq!(e[0].at("flags"), Some(&Val::Int(4)), "bit 4 is not carried");
+    assert!(l.losses.iter().any(|x| x.contains("lens flags 0x8 and 0x1")), "{:?}", l.losses);
+    assert!(l.losses.iter().any(|x| x.contains("flag bits above bit 3")), "{:?}", l.losses);
+    assert!(l.losses.iter().any(|x| x.contains("bitmap is not stored")), "{:?}", l.losses);
+}
+
+/// A lens part is kept, offered to the closure, and written as a part of
+/// type `lens`.
+#[test]
+fn a_lens_part_is_kept() {
+    let s = invented(&[(b"lens", 4)]);
+    let key = TagKey::new(FourCC(*b"lens"), "halo3\\fx\\flare");
+    let e = convert(&s, &[String::new()], &mut |group, datum| {
+        assert_eq!((group.to_string().as_str(), datum.index()), ("lens", 4));
+        Part::Kept(FourCC(*b"lens"), key.clone())
+    })
+    .unwrap();
+    assert_eq!(e.parts, 1);
+    assert!(e.losses.iter().all(|l| !l.contains("lens")), "{:?}", e.losses);
+    let r = h2_record(&e);
+    let Some(Val::Block(events)) = r.at("events") else { panic!("events") };
+    let Some(Val::Block(parts)) = events[0].at("parts") else { panic!("parts") };
+    assert_eq!(parts[0].at("type_group"), Some(&Val::Int(u32::from_be_bytes(*b"lens").into())));
+    assert_eq!(e.refs.key(map::TagId(0xfc00_0000)), Some(&key));
 }

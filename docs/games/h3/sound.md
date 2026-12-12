@@ -96,6 +96,7 @@ A Halo 3 `jmad` lists `snd!` references (`sound_references`: sound, flags) and e
 |---|---|
 | a sound that stores | its reference and every event that plays it |
 | a sound that does not store | no reference; its events are left out, counted on the graph with the sounds' reasons (`unheard_sounds`: "N sound events left out: their sounds are not stored (...)") |
+| an event with sound index -1 | nothing: Halo 3 plays no sound for it (every retail one has no marker: an authoring leftover), so it is neither written nor a loss (`animation::sound_event_kind`) |
 | an event past the graph's references | left out, counted as "sound events naming no sound reference" |
 | an inherited animation (flattened from a parent graph) | its events keep their sounds: the parent's references join this graph's list once each |
 | no sound store given | every event is a named loss |

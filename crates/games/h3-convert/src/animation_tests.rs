@@ -982,3 +982,17 @@ fn an_inherited_animation_brings_its_sounds_along() {
     assert_eq!(idx("p1"), [(1, 3), (0, 4)]);
     assert_eq!(idx("p0"), [(0, 2)]);
 }
+
+/// A sound event whose index is -1 has no sound set and plays nothing in
+/// Halo 3: it is not a loss. An index past the references still is.
+#[test]
+fn a_sound_event_with_no_sound_is_not_a_loss() {
+    use SoundEventKind::*;
+    assert_eq!(sound_event_kind(-1, 3), NoSound);
+    assert_eq!(sound_event_kind(-1, 0), NoSound);
+    assert_eq!(sound_event_kind(0, 3), Plays);
+    assert_eq!(sound_event_kind(2, 3), Plays);
+    assert_eq!(sound_event_kind(3, 3), PastReferences);
+    assert_eq!(sound_event_kind(-2, 3), PastReferences);
+    assert_eq!(sound_event_kind(0, 0), PastReferences);
+}
