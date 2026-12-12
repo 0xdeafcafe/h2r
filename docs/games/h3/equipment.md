@@ -87,11 +87,15 @@ A Halo 3 level places items through a Halo 2 collection (`itmc`) of one entry ([
 | Instant cover | as the bubble | the first tick asks the host to spawn the cover (`SpawnCover`: the tag's converted object, its spawn velocity); the item goes after its duration | 20 s |
 | Custom powerup | not deployed (`Refused::NotDeployable`) | nothing | |
 
+Every deployed kind whose tag names a spawned object (`h3_spawned_object`, the converted `scen`) asks the host for it once, on the item's first tick (`Attach`): the bubble's dome, the power drain's, regenerator's and grav lift's volumes, the mine's body, the flare's and jammer's props. The object stands where the item does, facing as it does, lives as long as the item (its duration, the mine's blast, the flare's afterglow) and is deleted with it (`EquipmentStep::children`, then `forget`).
+
+The effect of each kind stays the step's reach and rates above; the spawned object adds its model and its collision, so the dome blocks movement and shots by its own physics, and its phantom volumes are not read (by design). The instant cover's `SpawnCover` object is kept the same way and goes when the item expires. A tag with no spawned object attaches nothing.
+
 `allied` is the host's: the owner, or a unit on the owner's team in a team match. A use with no charge left is refused (`NoCharges`); a charge is spent per use (`Deploy::charges`).
 
 The unit's slot is in the same section ([The slot](#the-slot)).
 
-The step's state per deployed item (kind, owner, age, a mine's countdown, whether a one-shot went) is in the `H3` store's equipment section ([bipeds.md](bipeds.md), "Saves, networking and determinism"; store version 8), saved and hashed with the rest, and dropped when the item is deleted (`forget`).
+The step's state per deployed item (kind, owner, age, a mine's countdown, whether a one-shot went, the handle of the object it spawned) is in the `H3` store's equipment section ([bipeds.md](bipeds.md), "Saves, networking and determinism"; store version 10), saved and hashed with the rest, and dropped when the item is deleted (`forget`).
 
 ## The seam
 
@@ -105,11 +109,11 @@ The step's state per deployed item (kind, owner, age, a mine's countdown, whethe
 | `forget(item, host)` | drops the state |
 | host `near(owner, center, radius)` | the units and projectiles in reach, each with `allied`, velocity, aim, shield and body fractions |
 
-The actions are `Heal`, `DrainShield`, `ScaleRecharge`, `Impulse`, `Stop`, `Blind`, `Jam`, `Detonate`, `SpawnCover` and `Expire`. A host that cannot apply one calls `equipment_steps::note_host_gap(action, why)`, which logs once and carries on; a step that cannot run (no `H3` store) answers `Unported` and `equipment_steps::ran` logs it once. Neither panics.
+The actions are `Heal`, `DrainShield`, `ScaleRecharge`, `Impulse`, `Stop`, `Blind`, `Jam`, `Detonate`, `SpawnCover`, `Attach` and `Expire`. A host that cannot apply one calls `equipment_steps::note_host_gap(action, why)`, which logs once and carries on; a step that cannot run (no `H3` store) answers `Unported` and `equipment_steps::ran` logs it once. Neither panics.
 
 ## The slot
 
-A unit holds at most one piece of equipment: the equipment's definition and the charges left (`h3_sim::equipment::Slot`), in the `H3` store's section beside the unit's grenade slots 2 and 3 ([weapon-sim.md](weapon-sim.md#grenade-slots); store version 9), saved and hashed with the rest. The step's `pickup` fills it (the tag's `charges`, at least one), `held` reads it and `spent` writes the charges a use leaves; no charge empties it. The unit's destruction and `forget` clear it. The unit's body and Halo 2's net capture are unchanged.
+A unit holds at most one piece of equipment: the equipment's definition and the charges left (`h3_sim::equipment::Slot`), in the `H3` store's section beside the unit's grenade slots 2 and 3 ([weapon-sim.md](weapon-sim.md#grenade-slots); store version 10), saved and hashed with the rest. The step's `pickup` fills it (the tag's `charges`, at least one), `held` reads it and `spent` writes the charges a use leaves; no charge empties it. The unit's destruction and `forget` clear it. The unit's body and Halo 2's net capture are unchanged.
 
 ## The host
 
@@ -138,6 +142,7 @@ A unit holds at most one piece of equipment: the equipment's definition and the 
 | Blind | The player's local screen record's flash (`engine::players_seam::fade::flash`), as the death fade's whiteout, for the ticks asked; a unit with no local player has no screen |
 | Jam | `equipment_steps::jam(unit, until)`, a flag the HUD reads with `equipment_steps::jammed(unit, tick)`; process state, not saved. The motion sensor's plan (`native_hud::sensor::plan`) asks it for the HUD's local user's unit (`sensor::jammed`, through the user's player record) and draws the tracker's frame and composite with no blips while it holds |
 | SpawnCover | Makes an object of the tag's spawned definition at the item's position and facing (`b7930` and `b7b40` as a use, with no unit and no owner), moving at the spawn velocity along the item's up (`+0x88`). A tag that names none is logged once (`note_host_gap`) and nothing spawns |
+| Attach | The same placement as SpawnCover with no velocity, for the item's own spawned object; the step keeps the handle (`attached`), and the host deletes it when the item ends: `Expire`, or the item's deletion by the guest (a mine's blast), seen at the item's next tick (`sim_equipment::end_item`). A tag that names none asks nothing |
 | Detonate | Sets the item's own timer (`+0x12e`) to 1: its update deletes it next tick and plays its detonation damage effect |
 | Expire | Deletes the item and its state |
 
@@ -155,7 +160,7 @@ Each is named; the converter, the step and the host's calls are done.
 | The jammed tracker's look | a jammed tracker shows no blips; Halo 3 draws noise on it | `native_hud::sensor::plan` |
 | Mine placement reach | the ray's reach (1.0) and eye height (0.62) are this port's; Halo 3 keeps the placement's reach in the equipment's own use | `equipment_use::SURFACE_REACH` |
 | Picking up | walking over a deployable takes it; Halo 3's press-to-take and swap are not modelled | `sim_equipment::pickup` |
-| The deployed object's volumes | the bubble's dome, the lift's column and the regenerator's field are phantom volumes in the spawned object's physics model, which convert with it; what they do is the step's reach and rates (by design: Halo 2 has no volume that heals, drains or lifts), and only the instant cover's step places the spawned object | `h3_convert::arsenal` (left out, named on each tag) |
+| The deployed object's volumes | the bubble's dome, the lift's column and the regenerator's field are phantom volumes in the spawned object's physics model, which convert with it; what they do is the step's reach and rates (by design: Halo 2 has no volume that heals, drains or lifts), the spawned object is placed by every deployed kind (`Attach`, the cover's `SpawnCover`) and its volumes' own effects are not run | `h3_convert::arsenal` (left out, named on each tag) |
 | The cover's spread | the spawner's area radius, z offset and type are not read: one cover object spawns at the item, not over an area along the aim | `h3_convert::arsenal::deployable_extension`, `sim_equipment::spawn_cover` |
 | Custom powerup traits | the variant's traits are not read | `arsenal::CUSTOM_POWERUP` |
 | A dying unit's equipment | the slot is cleared, not dropped | `sim_grenade::destroyed` |
