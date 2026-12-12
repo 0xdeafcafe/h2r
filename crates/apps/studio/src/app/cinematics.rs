@@ -339,6 +339,14 @@ pub struct CinematicsTool {
     /// A seek has put the own game's cutscene at a tick and Stop has not
     /// yet put it back.
     pub scrubbing: bool,
+    /// Stop asked the game to be put back and its answer is not in.
+    pub restoring: bool,
+    /// The last tick a seek landed on: how long the cutscene is as far as
+    /// the game has shown, past the static estimate of an unresolved wait.
+    pub observed_end: u32,
+    /// Play in the game let the held game run for the cutscene; Stop holds
+    /// it again.
+    pub play_released: bool,
     /// What the game said to the last call or live write: `Ok` a line,
     /// `Err` why not.
     pub game: Option<Result<String, String>>,
@@ -677,9 +685,16 @@ impl super::App {
         if !same {
             curves.draft = None;
         }
-        let (seek, scrubbing) = {
+        // The map or the cutscene source changed under the scrub: what the
+        // game was asked and has not done is stale, and the running job
+        // ends. The checkpoints are obsolete too: the session sees the
+        // revision in its next job and never loads them.
+        if !self.cinematics.restoring {
+            self.cinematics.seek.invalidate();
+        }
+        let (seek, scrubbing, restoring, play_released) = {
             let t = &mut self.cinematics;
-            (std::mem::take(&mut t.seek), t.scrubbing)
+            (std::mem::take(&mut t.seek), t.scrubbing, t.restoring, t.play_released)
         };
         self.cinematics = CinematicsTool {
             for_rev: Some(rev),
@@ -690,6 +705,8 @@ impl super::App {
             curves,
             seek,
             scrubbing,
+            restoring,
+            play_released,
             ..CinematicsTool::default()
         };
         if rev.is_none() {
@@ -908,15 +925,19 @@ impl super::App {
     }
 
     /// Put the playhead at `tick` of the shown cutscene (held to its
-    /// length) and give the camera there, when the timeline has one.
+    /// length: the static estimate, a lower bound when a wait could not be
+    /// timed, or the furthest tick the game has run it to) and give the
+    /// camera there, when the timeline has one.
     pub fn cinematic_scrub(&mut self, tick: u32) -> Result<Option<Placed>, Refusal> {
         self.sync_cinematics();
+        let observed = self.cinematics.observed_end;
         let ticks = self
             .cinematics
             .row()
             .ok_or_else(|| Refusal::refused("no cutscene is shown"))?
             .timeline
-            .ticks;
+            .ticks
+            .max(observed);
         self.cinematics.playhead = tick.min(ticks);
         self.cinematic_show();
         Ok(self.cinematics.camera())
@@ -1150,6 +1171,16 @@ impl super::App {
                 self.cinematic_recording_set(&recording, &channel, keys).map(|_| ())
             }
             CinematicAction::CurveStep { redo } => self.cinematic_curve_step(redo),
+            CinematicAction::Stop if self.cinematics.scrubbing => {
+                // The put back runs on the seek thread: the frame is not
+                // held for a slow snapshot, and its answer comes through
+                // `cinematic_seek_pump`.
+                self.cinematics.game = Some(match self.cinematic_seek_restore() {
+                    Ok(()) => Ok("putting the game back".to_owned()),
+                    Err(why) => Err(format!("not stopped: {why}")),
+                });
+                Ok(())
+            }
             CinematicAction::Stop => {
                 let said = crate::api::cinematics::stop_on(self, None);
                 self.cinematics.game = Some(match said {

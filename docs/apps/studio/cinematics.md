@@ -85,26 +85,71 @@ the Game panel shows.
  forward      cinematic.seek {tick, from: here}                (no load)
  backward     state.load nearest checkpoint <= tick -> cinematic.seek {tick, from}
  on the way   state.save every 150 ticks, 6 kept (the start besides)
- Stop         state.load start -> cinematic.restore -> state.drop each
+ Stop         state.load start -> cinematic.restore {loaded: true} -> state.drop each
 ```
 
 | Part | Where |
 |---|---|
-| Which origin, how many ticks to run, where checkpoints go, which to drop | `app::cinematics::seek::{plan, stops, evict}` (pure) |
+| Which origin, how many ticks to run, where checkpoints go, which to drop | `app::cinematics::seek::{plan, stops, evict, rewind_cost}` (pure) |
 | The calls, over a fake-able game | `seek::Session` |
-| A drag: live seeks at most three a second (`LIVE_EVERY`), the latest kept, a release always lands | `seek::Driver` (a thread), `CinematicAction::{Scrub, ScrubEnd}`, the ruler, the slider |
-| The game's ticks in bursts: up to 60 a frame, unpaced, then held | `agent::cinematic::scrub`, `game_core::sim_mount` (`BURST_PER_FRAME`) |
+| A drag: live seeks at most three a second (`LIVE_EVERY`), the latest kept, a release always lands (the app drains the thread every frame while a job runs, with the preview off too) | `seek::Driver` (a thread), `CinematicAction::{Scrub, ScrubEnd}`, `App::cinematic_seek_pump`, the ruler, the slider |
+| The game's ticks in bursts: up to 60 a frame, unpaced, then held | `agent::cinematic::scrub`, `game_core::sim_mount` (`Transport`, `BURST_PER_FRAME`) |
 | Pause, step | `cinematic.pause {on}`, `cinematic.step {ticks}`: a held game runs ticks and holds |
 
+**Ticks.** The game's transport counts a burst's ticks three ways: reserved
+(`left`), taken by a frame and running (`pending`), and finished (`ran`).
+A tick is finished at the gate of the frame after the one that ran it, so
+`cinematic.seek {}` reports `running` until the simulation has run them and
+`tick` counts only finished ones. The burst's elapsed seconds are written
+before any tick is spent, and a burst's ticks simulate even with the
+agent's calls queued. `cinematic.step` while a burst runs is refused, not
+a replacement. Mounting the game (Play, `pause {on: false}`,
+`sim.mount {mounted: true}`) cancels what is left of a burst and ends the
+scrub's position; a seek that goes on from a checkpoint (`from > 0`) on a
+running game is refused, and a seek whose script will not play leaves a
+running game running.
+
+**Checkpoints.** The start is the scrub's baseline: nothing is active until
+it is saved, and Stop with none ends the scrub without claiming a put
+back. A checkpoint on the way is optional: a busy boundary skips it
+(`skipped` in the answer).
+
+Every job names the game it was asked of and
+the map's content revision (`seek::Binding`); checkpoints taken under
+another game, or before a reload, an edit, an undo or a redo, are dropped
+and never loaded, and Stop after such a change ends the scrub without
+loading the old start over the new document. A seek of another cutscene
+first puts the old one's start back on the same connection. Play, a
+reload and an edit make what was asked stale (`Driver::invalidate`): the
+job running ends between its segments with the burst held.
+
 A seek that goes back loads the nearest checkpoint at or before the tick
-and runs on from it, so a scrub back costs at most 150 ticks of running
-besides the load. A game left running in real time (`pause {on: false}`)
-has no known place: the next seek loads. Snapshots are the game's
-([snapshots.md](../../runtime/snapshot/snapshots.md)); each is a whole
-machine, so only six are kept. **Stop** loads the one taken before the
-first seek: the camera, the letterbox and the objects are as they were.
-The game's `cinematic.restore` ends its side (the script's thread, the
-held position).
+and runs on from it. The newest end keeps the 150-tick spacing, so a
+scrub back near the playhead costs at most 150 ticks of running besides
+the load; the oldest end thins out as the six checkpoints are spread over
+a longer cutscene (a drop is the one whose loss leaves the smallest gap
+for its age), so a rewind from far back costs the gap it falls in
+(`rewind_cost`). A game left running in real time (`pause {on: false}`)
+has no known place: the next seek holds it and loads. Snapshots are the
+game's ([snapshots.md](../../runtime/snapshot/snapshots.md)); each is a
+whole machine, so only six are kept.
+
+**Stop** loads the start taken before the first seek: the camera, the
+letterbox and the objects are as they were. The game's `cinematic.restore
+{loaded: true}` ends its scrub state and stops no script, so a script that
+played before the first seek goes on. A start that will not load is an
+error that keeps the start (the panel says to Stop again; the API answers
+`REFUSED`). In the panel Stop runs on the seek thread without holding the
+frame: it ends the job running, drops the waiting ones and answers when the
+game has been put back. **Play** in the game puts a scrub back first, then
+plays the scene from its top and, in a held game, lets the simulation run
+for the cutscene until Stop holds it again.
+
+The ruler and `cinematic.scrub {in_game: true, tick}` hold the playhead to
+the static length (a lower bound when a wait could not be timed) or the
+furthest tick the game has run the cutscene to; the game is asked for the
+tick given, so a script that waits past its estimate can be scrubbed to its
+real end.
 
 ### Camera points
 
@@ -365,7 +410,7 @@ Studio's API (`crates/apps/studio/src/api/cinematics.rs`; shapes in
 | `cinematic.play` | `{name}` | the game's answer; `REFUSED` without a paired, running game |
 | `cinematic.stop` | `{name?}` | `{stopped, note}`; after a seek `{stopped, note, restored: true}` |
 | `cinematic.scrub` | `{name?, tick, look_through?}` | the playhead and the camera there |
-| `cinematic.scrub` | `{in_game: true}` and one of `{tick}`, `{pause: bool}`, `{step: 1..600}`, `{restore: true}` | the above, and `game: {name, tick, held, loaded?, ran, saved, checkpoints, restored}` ([Seek in the game](#seek-in-the-game)) |
+| `cinematic.scrub` | `{in_game: true}` and one of `{tick}`, `{pause: bool}`, `{step: 1..600}`, `{restore: true}` | the above, and `game: {name, tick, held, loaded?, ran, saved, skipped, checkpoints, restored, ended}` ([Seek in the game](#seek-in-the-game)) |
 | `cinematic.point.set` | `{index or name, position?, orientation?}` | the point, `edited`, and `live` (how the game's write went) |
 | `cinematic.undo` | `{redo?}` | `{changed}` |
 | `cine.read` | `{name?, tick?}` | the set piece: shots (with `style`), actors (with where they stand at `tick`, `pose: schematic`), lines, calls, `tracks`, `studio` (possessed, take, playing, follow, props, picked, view), `pending?` |

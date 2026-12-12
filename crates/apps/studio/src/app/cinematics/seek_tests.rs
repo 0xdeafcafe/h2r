@@ -2,6 +2,7 @@
 //! snapshots and its cutscene position as the real one does.
 
 use std::collections::BTreeSet;
+use std::sync::atomic::AtomicBool;
 use std::time::{Duration, Instant};
 
 use super::*;
@@ -51,8 +52,9 @@ fn a_run_leaves_a_checkpoint_at_each_interval_it_lacks() {
 fn eviction_keeps_the_start_and_spreads_the_rest() {
     let mut held = cps(&[0, 150, 300, 330, 600]);
     let gone = evict(&mut held, 3);
-    assert_eq!(gone.iter().map(|c| c.tick).collect::<Vec<_>>(), [330]);
-    assert_eq!(held.iter().map(|c| c.tick).collect::<Vec<_>>(), [0, 150, 300, 600]);
+    // The one whose loss leaves the smallest gap goes: 300 (150 to 330).
+    assert_eq!(gone.iter().map(|c| c.tick).collect::<Vec<_>>(), [300]);
+    assert_eq!(held.iter().map(|c| c.tick).collect::<Vec<_>>(), [0, 150, 330, 600]);
     assert!(evict(&mut held, 3).is_empty());
     // Never the start, even when it is the closest.
     let mut held = cps(&[0, 10, 500]);
@@ -84,6 +86,14 @@ struct Fake {
     polls: u32,
     target: Option<u32>,
     refuse: Option<&'static str>,
+    /// Ticks whose `state.save` answers busy.
+    busy_saves: BTreeSet<u32>,
+    /// `state.load` fails.
+    fail_load: bool,
+    /// Polls a seek answers `running` for, when more than one.
+    slow: u32,
+    /// Raised by the first poll: a cancel that comes while a burst runs.
+    cancel_on_poll: Option<std::sync::Arc<AtomicBool>>,
 }
 
 impl Fake {
@@ -126,11 +136,18 @@ impl Game for Fake {
         match method {
             "sim.mount" => Ok(json!({"mounted": self.mounted})),
             "state.save" => {
+                let tick = name.rsplit('-').next().and_then(|t| t.parse::<u32>().ok()).unwrap_or(0);
+                if self.busy_saves.contains(&tick) {
+                    return Err("state.save: BUSY at the boundary".into());
+                }
                 self.saved.insert(name.clone());
                 self.at.insert(name, self.tick);
                 Ok(json!({}))
             }
             "state.load" => {
+                if self.fail_load {
+                    return Err("state.load: BUSY".into());
+                }
                 if !self.saved.contains(&name) {
                     return Err(format!("no snapshot {name}"));
                 }
@@ -145,15 +162,22 @@ impl Game for Fake {
                 self.held = true;
                 self.tick = params["tick"].as_u64().unwrap() as u32;
                 self.target = Some(self.tick);
-                self.polls = 1;
+                self.polls = self.slow.max(1);
                 Ok(self.scrub())
             }
             "cinematic.seek" => {
+                if let Some(flag) = &self.cancel_on_poll {
+                    flag.store(true, std::sync::atomic::Ordering::SeqCst);
+                }
                 self.polls = self.polls.saturating_sub(1);
                 Ok(self.scrub())
             }
             "cinematic.pause" => {
                 self.held = params["on"] == json!(true);
+                self.mounted = !self.held;
+                if self.held {
+                    self.polls = 0;
+                }
                 Ok(self.scrub())
             }
             "cinematic.step" => {
@@ -235,7 +259,8 @@ fn running_in_real_time_forgets_where_the_machine_is() {
     s.pause(&mut g, false).unwrap();
     s.pause(&mut g, true).unwrap();
     s.seek(&mut g, "intro", 120).unwrap();
-    assert_eq!(g.names()[2], "state.load 0", "{:?}", g.names());
+    // The game left running is held again before the checkpoint loads.
+    assert_eq!(g.names()[2..4], ["cinematic.pause", "state.load 0"], "{:?}", g.names());
 }
 
 #[test]
@@ -284,7 +309,7 @@ fn a_running_simulation_or_a_refusing_game_is_an_error_and_forgets_the_place() {
     g.refuse = None;
     g.calls.clear();
     s.seek(&mut g, "intro", 20).unwrap();
-    assert_eq!(g.names()[0], "state.load 0", "an error leaves the place unknown");
+    assert_eq!(g.names()[..2], ["cinematic.pause", "state.load 0"], "an error leaves the place unknown");
 }
 
 #[test]
@@ -317,7 +342,7 @@ fn a_drag_seeks_a_few_times_a_second_and_the_release_at_once() {
 #[test]
 fn the_driver_keeps_only_the_latest_request_while_one_runs() {
     let endpoint = Endpoint::Unix("/nonexistent/seek-test.sock".into());
-    let job = |tick, live| Job { endpoint: endpoint.clone(), op: Op::Seek { name: "intro".into(), tick }, live };
+    let job = |tick, live| Job::new(endpoint.clone(), Op::Seek { name: "intro".into(), tick }, live, 0);
     let mut d = Driver::default();
     let t0 = Instant::now();
     d.request(job(10, true), t0);
@@ -334,5 +359,200 @@ fn the_driver_keeps_only_the_latest_request_while_one_runs() {
         out = d.pump(t0 + LIVE_EVERY / 2);
     }
     assert_eq!(out.len(), 1);
-    assert!(out[0].as_ref().unwrap_err().contains("connecting"), "{:?}", out[0]);
+    assert!(out[0].out.as_ref().unwrap_err().contains("connecting"), "{:?}", out[0]);
+}
+
+fn bind(rev: u64) -> Binding {
+    Binding { endpoint: "unix:/game".into(), rev }
+}
+
+/// Seeks the held fake game to `ticks` under `bind`.
+fn seek_in(s: &mut Session, g: &mut Fake, b: &Binding, name: &str, ticks: u32) -> Result<Report, String> {
+    s.seek_in(g, b, name, ticks)
+}
+
+#[test]
+fn a_busy_start_leaves_no_scrub_and_nothing_to_put_back() {
+    let (mut g, mut s) = (Fake::held(), session());
+    g.busy_saves.insert(0);
+    let e = s.seek(&mut g, "intro", 100).unwrap_err();
+    assert!(e.contains("start") && e.contains("try again"), "{e}");
+    assert!(!s.active(), "no baseline: the scrub never began");
+    assert!(g.calls.iter().all(|(m, _)| m != "cinematic.seek"), "{:?}", g.names());
+    // Stop with no baseline neither loads nor claims a put back.
+    g.calls.clear();
+    let r = s.restore(&mut g).unwrap();
+    assert!(!r.restored && r.ended);
+    assert!(g.calls.is_empty(), "{:?}", g.names());
+    // The game recovers: the next seek begins.
+    g.busy_saves.clear();
+    assert!(s.seek(&mut g, "intro", 100).is_ok());
+    assert!(s.active());
+}
+
+#[test]
+fn a_busy_checkpoint_mid_seek_is_skipped_and_the_seek_lands() {
+    let (mut g, mut s) = (Fake::held(), session());
+    g.busy_saves.insert(150);
+    let r = s.seek(&mut g, "intro", 400).unwrap();
+    assert_eq!((r.tick, r.saved.clone(), r.skipped.clone()), (400, vec![300], vec![150]));
+    assert_eq!(s.checkpoints().iter().map(|c| c.tick).collect::<Vec<_>>(), [0, 300]);
+}
+
+#[test]
+fn a_start_that_will_not_load_is_kept_and_the_error_says_to_retry() {
+    let (mut g, mut s) = (Fake::held(), session());
+    s.seek(&mut g, "intro", 400).unwrap();
+    g.calls.clear();
+    g.fail_load = true;
+    let e = s.restore(&mut g).unwrap_err();
+    assert!(e.contains("start is kept") && e.contains("Stop again"), "{e}");
+    assert!(s.active(), "the baseline is still there");
+    assert_eq!(s.checkpoints().len(), 3);
+    assert!(g.calls.iter().all(|(m, _)| m != "cinematic.restore" && m != "state.drop"), "{:?}", g.names());
+    // Stop again, and the game takes it.
+    g.fail_load = false;
+    let r = s.restore(&mut g).unwrap();
+    assert!(r.restored);
+    assert!(!s.active());
+}
+
+#[test]
+fn a_restore_after_the_load_ends_no_script_the_baseline_had() {
+    let (mut g, mut s) = (Fake::held(), session());
+    s.seek(&mut g, "intro", 10).unwrap();
+    g.calls.clear();
+    s.restore(&mut g).unwrap();
+    let restore = g.calls.iter().find(|(m, _)| m == "cinematic.restore").expect("restore is called");
+    assert_eq!(restore.1, json!({"loaded": true}), "the game ends nothing the load put back");
+    let at = g.names().iter().position(|n| n == "cinematic.restore").unwrap();
+    assert_eq!(g.names()[at - 1], "state.load 0", "the load comes first");
+}
+
+#[test]
+fn a_map_change_between_seeks_drops_the_old_checkpoints_and_never_loads_them() {
+    let (mut g, mut s) = (Fake::held(), session());
+    seek_in(&mut s, &mut g, &bind(1), "intro", 400).unwrap();
+    let old = g.saved.clone();
+    assert_eq!(old.len(), 3);
+    g.calls.clear();
+    // The map reloaded (or an edit, an undo): another revision. Going
+    // back to 100 would load a snapshot of the old world.
+    let r = seek_in(&mut s, &mut g, &bind(2), "intro", 100).unwrap();
+    assert!(g.calls.iter().all(|(m, _)| m != "state.load"), "an obsolete snapshot is never loaded: {:?}", g.names());
+    assert!(old.iter().all(|n| !g.saved.contains(n)), "the old snapshots are dropped");
+    assert_eq!((r.tick, r.loaded), (100, None));
+    assert_eq!(s.checkpoints().len(), 1, "a new start under the new revision");
+    // And the old game instance is another binding the same way.
+    let other = Binding { endpoint: "unix:/other".into(), rev: 2 };
+    g.calls.clear();
+    seek_in(&mut s, &mut g, &other, "intro", 50).unwrap();
+    assert!(g.calls.iter().all(|(m, _)| m != "state.load"), "{:?}", g.names());
+}
+
+#[test]
+fn a_stop_after_an_edit_ends_the_scrub_without_loading_the_old_start() {
+    let (mut g, mut s) = (Fake::held(), session());
+    seek_in(&mut s, &mut g, &bind(1), "intro", 200).unwrap();
+    g.calls.clear();
+    let r = s.restore_in(&mut g, &bind(2)).unwrap();
+    assert!(!r.restored && r.ended, "nothing is put back over the new document");
+    assert!(g.calls.iter().all(|(m, _)| m != "state.load"), "{:?}", g.names());
+    assert!(g.calls.iter().any(|(m, p)| m == "cinematic.restore" && p == &json!({})));
+    assert!(g.saved.is_empty());
+    assert!(!s.active());
+}
+
+#[test]
+fn another_scene_puts_the_old_start_back_on_the_same_connection_first() {
+    let (mut g, mut s) = (Fake::held(), session());
+    seek_in(&mut s, &mut g, &bind(1), "intro", 200).unwrap();
+    g.calls.clear();
+    seek_in(&mut s, &mut g, &bind(1), "outro", 50).unwrap();
+    let names = g.names();
+    let load = names.iter().position(|n| n == "state.load 0").expect("the old baseline loads");
+    let save = names.iter().position(|n| n == "state.save 0").expect("the new one is saved");
+    assert!(load < save, "the old scene is put back before the new start: {names:?}");
+    assert_eq!(s.name(), Some("outro"));
+}
+
+/// A failed put back of the old scene keeps it and refuses the new seek.
+#[test]
+fn a_scene_switch_that_cannot_restore_the_old_start_does_not_begin() {
+    let (mut g, mut s) = (Fake::held(), session());
+    seek_in(&mut s, &mut g, &bind(1), "intro", 200).unwrap();
+    g.fail_load = true;
+    assert!(seek_in(&mut s, &mut g, &bind(1), "outro", 50).is_err());
+    assert_eq!(s.name(), Some("intro"));
+    assert!(s.active());
+}
+
+#[test]
+fn the_worst_rewind_stays_one_interval_while_the_checkpoints_cover_the_cutscene() {
+    let (mut g, mut s) = (Fake::held(), session());
+    // Within MAX_CHECKPOINTS intervals every tick rewinds at most one.
+    s.seek(&mut g, "intro", INTERVAL * MAX_CHECKPOINTS as u32).unwrap();
+    for at in 0..=INTERVAL * MAX_CHECKPOINTS as u32 {
+        assert!(rewind_cost(s.checkpoints(), at) < INTERVAL, "tick {at}");
+    }
+    // Past it, the playhead's end keeps its spacing and the old end thins
+    // out: a rewind near the newest costs at most one interval, any other
+    // costs less than the gap it falls in.
+    let end = INTERVAL * 14;
+    s.seek(&mut g, "intro", end).unwrap();
+    assert!(s.checkpoints().len() <= MAX_CHECKPOINTS + 1);
+    let gaps: Vec<u32> = s.checkpoints().windows(2).map(|w| w[1].tick - w[0].tick).collect();
+    let widest = *gaps.iter().max().unwrap();
+    for at in 0..=end {
+        assert!(rewind_cost(s.checkpoints(), at) < widest.max(INTERVAL), "tick {at}: {:?}", s.checkpoints());
+    }
+    for at in end - 2 * INTERVAL..=end {
+        assert!(rewind_cost(s.checkpoints(), at) < INTERVAL, "tick {at}: {:?}", s.checkpoints());
+    }
+}
+
+#[test]
+fn a_cancel_ends_a_running_burst_in_the_game_and_the_job() {
+    let flag = Arc::new(AtomicBool::new(false));
+    let mut s = Session::with_cancel(flag.clone());
+    s.poll = Duration::ZERO;
+    let mut g = Fake::held();
+    g.slow = 5;
+    g.cancel_on_poll = Some(flag.clone());
+    let e = s.seek(&mut g, "intro", 100).unwrap_err();
+    assert!(e.contains("cancelled"), "{e}");
+    assert!(g.names().contains(&"cinematic.pause".to_owned()), "the burst stops in the game: {:?}", g.names());
+    // A job that starts cancelled runs nothing.
+    let mut g = Fake::held();
+    let mut s = Session::with_cancel(Arc::new(AtomicBool::new(true)));
+    assert!(s.seek(&mut g, "intro", 100).unwrap_err().contains("cancelled"));
+    assert!(g.calls.iter().all(|(m, p)| !(m == "cinematic.seek" && p.get("tick").is_some())));
+}
+
+#[test]
+fn play_or_stop_makes_what_was_asked_stale_and_a_restore_goes_first() {
+    let endpoint = Endpoint::Unix("/nonexistent/seek-test.sock".into());
+    let job = |op, live| Job::new(endpoint.clone(), op, live, 0);
+    let seek = |tick| Op::Seek { name: "intro".into(), tick };
+    let mut d = Driver::default();
+    let t0 = Instant::now();
+    d.request(job(seek(10), false), t0);
+    d.request(job(seek(20), false), t0);
+    let before = d.epoch();
+    // Play: what waits is dropped and the epoch moves.
+    d.invalidate();
+    assert!(d.epoch() > before);
+    assert!(d.queued.is_none());
+    // Stop: the restore waits behind the one running and goes first.
+    d.request(job(seek(30), true), t0);
+    d.priority(job(Op::Restore, true), t0);
+    assert_eq!(d.queued.as_ref().map(|j| (j.op.clone(), j.live)), Some((Op::Restore, false)));
+    let mut seen = Vec::new();
+    let end = Instant::now() + Duration::from_secs(10);
+    while !seen.iter().any(|d: &Done| d.restore) && Instant::now() < end {
+        std::thread::sleep(Duration::from_millis(10));
+        seen.extend(d.pump(t0 + Duration::from_secs(1)));
+    }
+    assert!(seen.iter().any(|d| d.restore), "the restore ran after the seek ended");
+    assert!(seen.iter().filter(|d| !d.restore).all(|d| d.out.is_err()));
 }
