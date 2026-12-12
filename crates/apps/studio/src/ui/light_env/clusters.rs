@@ -292,7 +292,9 @@ mod tests {
     fn with(live: Option<f32>, pending: Option<Option<f32>>, saved: Option<f32>) -> State {
         let o = |b: Option<f32>| b.map(|b| RenderClusterOverride { bounce: Some(b), ..Default::default() });
         let file = |b: Option<f32>| RenderClusterOverrideFile { map: "m".into(), clusters: o(b).map(|e| (1, e)).into_iter().collect() };
-        let mut c = Clusters { live: Some(file(live)), saved: Some(file(saved)), ..Default::default() };
+        let mut c = Clusters::default();
+        c.live = Some(file(live));
+        c.saved = Some(file(saved));
         if let Some(p) = pending {
             c.pending.insert(1, o(p));
         }
