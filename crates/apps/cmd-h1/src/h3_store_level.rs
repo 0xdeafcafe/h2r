@@ -997,7 +997,11 @@ fn item_step<R: Read + Seek>(
             }
             continue;
         }
-        let Some(kind) = item_kind(key.group, role) else {
+        let kind = item_kind(key.group, role).or_else(|| {
+            (!in_sandbox && role == "unassigned" && key.group == FourCC(*b"eqip"))
+                .then_some(arsenal::ItemKind::Equipment(arsenal::EquipmentKind::Uncharged))
+        });
+        let Some(kind) = kind else {
             losses.push((key.clone(), format!("role {role}: Halo 2 has no equipment of its kind; not converted")));
             step.items_failed += 1;
             continue;

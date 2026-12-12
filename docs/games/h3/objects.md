@@ -6,7 +6,9 @@ Switch: none. Evidence: [notes/2026-12-05-objects-evidence.md](notes/2026-12-05-
 
 The export visits all named scenery, machine, control, crate, creature, sound scenery and effect scenery tags. It processes placed objects and skies first. The scenario controls which placements to write. Shaders for unplaced objects enter the tag store without adding those objects to the level's texture pack.
 
-The exporter visits named weapons, vehicles and equipment after the sandbox rows. An alias uses its row's equipment type, and the importer reports equipment with no known type. Each supported render method and decal system has a key without a lightmap chart (`@none`), even when no model names it.
+The exporter visits named weapons, vehicles and equipment after the sandbox rows. An alias uses its row's equipment type. An unassigned body with zero charges exports as equipment with no powerup, separately from its activator. A charged pickup without a role is reported.
+
+Each supported render method and decal system has a key without a lightmap chart (`@none`), even when no model names it.
 
 The loose library also includes standalone effects, material effects, projectiles, damage effects, lights, lens flares, particles, decals and contrails (`arsenal::effect_library`). A conversion reached from an object or material takes precedence. The scenario closure decides which exported tags enter the map.
 

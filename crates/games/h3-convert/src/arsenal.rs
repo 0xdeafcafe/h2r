@@ -55,6 +55,9 @@ pub enum EquipmentKind {
     Grenade(i16),
     /// A red or blue powerup, read from the tag.
     Powerup,
+    /// A library object without charges, such as the body spawned
+    /// by a deployable. It grants no powerup or equipment slot.
+    Uncharged,
     /// Halo 3 equipment Halo 2 has no type for, by the sandbox role: the
     /// deployables and the custom powerup ([`Deployable`]).
     Deployable(Deployable),
@@ -2476,6 +2479,14 @@ impl<R: Read + Seek> Cx<'_, '_, R> {
             EquipmentKind::Grenade(g) => {
                 return Err(Error::Unsupported(format!("{what}: grenade type {g}: the globals have four slots (0 to 3)")));
             }
+            EquipmentKind::Uncharged => {
+                if int(s, "charges")? != 0 || !elements(s, "multiplayer_powerup")?.is_empty() {
+                    return Err(Error::Unsupported(format!("{what}: pickup needs an equipment role")));
+                }
+                // The placed body and its activator are separate eqip
+                // tags. Only the latter can enter the player's inventory.
+                (0, 0, 0.0)
+            }
             EquipmentKind::Powerup => {
                 let flavor = elements(s, "multiplayer_powerup")?
                     .first()
@@ -2536,6 +2547,15 @@ impl<R: Read + Seek> Cx<'_, '_, R> {
             "effects Halo 2's eqip has no slot for (a Halo 2 pickup is not activated; a deployable's are the equipment step's)",
         );
         self.item_water(&mut r, &key, id, s, &what)?;
+        if kind == EquipmentKind::Uncharged {
+            let v = self.damage_slot(&mut refs, &key, s, "detonation_damage_effect")?;
+            set(&mut r, "item.detonation_damage_effect", v)?;
+            for block in ["proximity_mine", "motion_tracker_noise", "tree_of_life"] {
+                if !elements(s, block)?.is_empty() {
+                    self.loss(&key, format!("{block}: the exported body carries no activation logic of its own"));
+                }
+            }
+        }
         let mut collection = None;
         // The spike and firebomb pickups have a Halo 2 stand-in (the plasma grenade) under a
         // `halo2` build, so a level places them through their own collection as a deployable is.
