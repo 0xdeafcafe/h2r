@@ -59,7 +59,7 @@
 //! of each player's physics and each bounce the chain files ([`bounces`]).
 
 use std::sync::atomic::AtomicBool;
-use std::sync::{Arc, Mutex, MutexGuard, OnceLock};
+use std::sync::{Arc, Mutex, MutexGuard, OnceLock, Weak};
 use std::time::Duration;
 
 use agent_proto::rules as wire;
@@ -152,7 +152,33 @@ impl Shared {
     }
 }
 
-static SHARED: OnceLock<Arc<Shared>> = OnceLock::new();
+// The compiler constructs several throwaway registries before boot.
+// Their hooks never run. Keep the latest registration available to its
+// agent, then prefer the runtime whose game-start hook actually fired.
+struct Runtimes {
+    registered: Weak<Shared>,
+    active: Weak<Shared>,
+}
+
+impl Runtimes {
+    const fn new() -> Self {
+        Self { registered: Weak::new(), active: Weak::new() }
+    }
+
+    fn current(&self) -> Option<Arc<Shared>> {
+        self.active.upgrade().or_else(|| self.registered.upgrade())
+    }
+}
+
+static RUNTIMES: Mutex<Runtimes> = Mutex::new(Runtimes::new());
+
+fn runtimes() -> MutexGuard<'static, Runtimes> {
+    RUNTIMES.lock().unwrap_or_else(|e| e.into_inner())
+}
+
+fn current() -> Option<Arc<Shared>> {
+    runtimes().current()
+}
 
 /// The feature. `hle`: the Live client, for the session's `rules` field;
 /// `scripts`: the game-variant store and the Live fetch behind the runtime.
@@ -247,6 +273,7 @@ impl hooks::Feature for Rules {
         let scripts = Arc::clone(&self.scripts);
         let vfs = self.vfs.clone();
         b.game().on_start("start the game's rules script", move |o| {
+            runtimes().active = Arc::downgrade(&s);
             // The sounds the loaded map holds, by path: read from its file
             // before the start, which refuses a script naming one it lacks.
             // The map file is read with no guest memory held.
@@ -588,6 +615,7 @@ pub fn install(
         })
         .map_err(|e| anyhow::anyhow!("{FEATURE}: {e}"))?;
     if !added {
+        runtimes().registered = Weak::new();
         return Ok(false);
     }
     // The objective HUDs a script feeds (`super::world::hud`), hidden
@@ -596,13 +624,14 @@ pub fn install(
     // The scripted objective HUD (`crate::objective_hud`), hidden until a
     // script requires `hud.objective`.
     crate::objective_hud::register();
-    let _ = SHARED.set(shared);
+    runtimes().registered = Arc::downgrade(&shared);
     Ok(true)
 }
 
 /// The host's role membership and traits for an actor-channel frame.
 pub fn network_roles(m: &dyn GuestMemory) -> Option<crate::actor_net::roles::State> {
-    let rt = SHARED.get()?.lock();
+    let shared = current()?;
+    let rt = shared.lock();
     let state = super::roles::network_state(m, &rt)?;
     (state.mask != 0).then_some(state)
 }
@@ -618,7 +647,7 @@ pub fn bounces(
     physics: &[(u8, crate::bounce_model::Physics)],
     awards: &[crate::bounce_model::Award],
 ) {
-    if let Some(s) = SHARED.get() {
+    if let Some(s) = current() {
         let mut rt = s.lock();
         // Set the biped reads from every chain step, even without events.
         rt.bodies(bodies);
@@ -633,7 +662,8 @@ pub fn bounces(
 /// What the running script calls a point (its header's `points`), for the
 /// base HUD ([`super::base_hud`]); none while no script runs here.
 pub fn points_label() -> Option<String> {
-    let rt = SHARED.get()?.lock();
+    let shared = current()?;
+    let rt = shared.lock();
     rt.running().map(|r| r.vm.ir().header.points.clone())
 }
 
@@ -643,7 +673,7 @@ pub fn points_label() -> Option<String> {
 /// runs none, the record's script reference's among the scripts this
 /// machine has ([`super::header::script_type`]); none where neither reads.
 pub fn game_type(m: &dyn GuestMemory) -> Option<::rules::types::Type> {
-    if let Some(rt) = SHARED.get()
+    if let Some(rt) = current()
         && let Some(ty) = rt.lock().running().map(runtime::Running::game_type)
     {
         return Some(ty);
@@ -660,13 +690,13 @@ pub fn game_type(m: &dyn GuestMemory) -> Option<::rules::types::Type> {
 /// The lobby's verdict (`rules::gate`) reads it, so the status line names
 /// them after the game ends.
 pub fn blocked() -> Option<Vec<String>> {
-    SHARED.get()?.lock().blocked().map(<[String]>::to_vec)
+    current()?.lock().blocked().map(<[String]>::to_vec)
 }
 
 /// Whether the feature is installed in this run: the lobby's start gate
 /// (`rules::gate`) checks nothing without it, since no script runs.
 pub fn installed() -> bool {
-    SHARED.get().is_some()
+    current().is_some()
 }
 
 /// The blob on this machine whose hash starts with `prefix`: compiled in,
@@ -676,7 +706,7 @@ pub fn local_blob(prefix: [u8; 8]) -> Option<Vec<u8>> {
     if let Some(b) = runtime::compiled_in(prefix) {
         return Some(b.blob.clone());
     }
-    SHARED.get()?.links()?.scripts.local(prefix)
+    current()?.links()?.scripts.local(prefix)
 }
 
 /// Why `rules.state` has no runtime to answer from.
@@ -694,7 +724,7 @@ impl AgentSource {
     /// The run's runtime, once installed.
     pub fn installed() -> Self {
         Self {
-            shared: SHARED.get().cloned(),
+            shared: runtimes().registered.upgrade(),
             playback: false,
         }
     }
@@ -738,4 +768,25 @@ impl agent::rules::Source for AgentSource {
             super::reload::restart_outcome(s, outcome);
         }
     }
+}
+
+#[cfg(test)]
+#[test]
+fn planning_registry_does_not_claim_the_running_rules() {
+    let instance = || {
+        let scripts = Arc::new(crate::game_variants::GameScripts::in_game(None));
+        Arc::new(Shared::new(Runtime::in_game(scripts)))
+    };
+    let mut runs = Runtimes::new();
+    let plan = instance();
+    runs.registered = Arc::downgrade(&plan);
+    drop(plan);
+    assert!(runs.current().is_none());
+    let game = instance();
+    runs.registered = Arc::downgrade(&game);
+    let agent = runs.registered.upgrade().unwrap();
+    runs.active = Arc::downgrade(&game);
+    let another_plan = instance();
+    runs.registered = Arc::downgrade(&another_plan);
+    assert!(Arc::ptr_eq(&agent, &runs.current().unwrap()));
 }
