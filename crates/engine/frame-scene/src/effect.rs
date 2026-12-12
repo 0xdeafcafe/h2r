@@ -377,15 +377,12 @@ mod tests {
 }
 
 /// What a visual effect part made, as the sim's effects phase reports it
-/// (docs/engine/sim-effects/effects-parts.md): a decal, a light, a lens flare
-/// or an area screen effect.
+/// (docs/engine/sim-effects/effects-parts.md): a decal, a light or a lens flare.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
 pub enum PartKind {
     Decal,
     Light,
     Flare,
-    /// An area screen effect (`sefc`): the post pass grades the frame by it.
-    Screen,
 }
 
 /// One visual effect part created since the last scene, in creation order.
