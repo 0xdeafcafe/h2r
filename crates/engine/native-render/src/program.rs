@@ -1137,6 +1137,31 @@ pub fn bundle_scope() -> BundleScope {
 }
 
 thread_local! {
+    /// Whether a bundle program this thread compiles takes Dynamic's own
+    /// lightmap stage ([`dynamic_light_scope`]).
+    static DYNAMIC_LIGHT: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+/// Holds [`dynamic_light_scope`]'s value until it is dropped.
+pub struct DynamicLightScope(bool);
+
+impl Drop for DynamicLightScope {
+    fn drop(&mut self) {
+        DYNAMIC_LIGHT.set(self.0);
+    }
+}
+
+/// Until the result is dropped, a lit pass compiled under [`bundle_scope`]
+/// takes Lighting Dynamic's own lightmap stage
+/// (`shaders::psh::PixelOptions::dynamic_light`,
+/// [`crate::cluster_light`]): no lightmap page, remap or layer is read or
+/// bound; the stage binds the device's cluster buffer
+/// ([`crate::cluster_light::registered`]) in their place.
+pub fn dynamic_light_scope() -> DynamicLightScope {
+    DynamicLightScope(DYNAMIC_LIGHT.replace(true))
+}
+
+thread_local! {
     /// Whether the passes this thread now compiles supply a stage's border
     /// in the shader ([`border_scope`]).
     static BORDER: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
@@ -1579,6 +1604,7 @@ fn translate_program(
         sun_stage: if BUNDLE.get() { None } else { p.sun_stage },
         // Its bump and dot are found below, once the stages' signs are known.
         lightmap_arm: if BUNDLE.get() { p.sun_stage.map(|stage| psh::LightmapArm { stage, bump: None, dot: None }) } else { None },
+        dynamic_light: BUNDLE.get() && DYNAMIC_LIGHT.get() && p.sun_stage.is_some(),
         sun_receive: p.sun_receive,
         local_shadow: LOCAL.get(),
         // A pass compiled in a marching layer ([`march_scope`]) marches
@@ -1628,6 +1654,8 @@ fn translate_program(
     // The arm lights the bump normal where the pass's bump term is a
     // replaceable dot with the lighting vector, else the flat normal.
     let arm_bump = match options.lightmap_arm {
+        // Dynamic's stage lights the geometric normal: no bump dot to replace.
+        Some(_) if options.dynamic_light => None,
         Some(arm) => {
             let found = arm_bump_dot(&program, &def, p, &options, arm.stage);
             if let Ok(f) = &found {
@@ -3179,6 +3207,12 @@ pub(crate) fn material_gpu(
     })
 }
 
+/// Whether stage `n` is the lightmap stage of a program with Dynamic's own
+/// light: its page is not bound.
+pub(crate) fn dynamic_page(options: &PixelOptions, n: usize) -> bool {
+    options.dynamic_light && options.lightmap_arm.is_some_and(|a| usize::from(a.stage) == n)
+}
+
 pub(crate) fn uniform_entry(
     binding: u32,
     visibility: wgpu::ShaderStages,
@@ -3313,16 +3347,19 @@ impl Gpu {
         let mut entries = Vec::new();
         for (n, &dim) in program.dims.iter().enumerate() {
             let Some(dim) = dim else { continue };
-            entries.push(wgpu::BindGroupLayoutEntry {
-                binding: 2 * n as u32,
-                visibility: wgpu::ShaderStages::FRAGMENT,
-                ty: wgpu::BindingType::Texture {
-                    sample_type: wgpu::TextureSampleType::Float { filterable: true },
-                    view_dimension: peek_dimension(&program.pixel_options, n, crate::light_gpu::view_dimension(dim)),
-                    multisampled: false,
-                },
-                count: None,
-            });
+            // Dynamic's lightmap stage binds no page, only its sampler.
+            if !dynamic_page(&program.pixel_options, n) {
+                entries.push(wgpu::BindGroupLayoutEntry {
+                    binding: 2 * n as u32,
+                    visibility: wgpu::ShaderStages::FRAGMENT,
+                    ty: wgpu::BindingType::Texture {
+                        sample_type: wgpu::TextureSampleType::Float { filterable: true },
+                        view_dimension: peek_dimension(&program.pixel_options, n, crate::light_gpu::view_dimension(dim)),
+                        multisampled: false,
+                    },
+                    count: None,
+                });
+            }
             entries.push(wgpu::BindGroupLayoutEntry {
                 binding: 2 * n as u32 + 1,
                 visibility: wgpu::ShaderStages::FRAGMENT,
@@ -3335,7 +3372,10 @@ impl Gpu {
         }
         // The bundle's arm reads the sun's block and cascades as well, and
         // its layers ([`crate::bundle_world`]).
-        if program.pixel_options.lightmap_arm.is_some() {
+        if program.pixel_options.dynamic_light {
+            // Dynamic's own stage: the cluster constants, no page or layer.
+            entries.extend(crate::cluster_light::layout_entries());
+        } else if program.pixel_options.lightmap_arm.is_some() {
             entries.extend(crate::bundle_world::layout_entries());
             // And the cloud shadow map under Dynamic ([`crate::cloud_shadow`]).
             entries.extend(crate::cloud_shadow::arm_layout_entries());
@@ -3557,6 +3597,11 @@ impl Gpu {
                 continue;
             }
             let view = match self.program.stages[n] {
+                // Dynamic's lightmap stage binds no page, only its sampler.
+                Stage::Lightmap if dynamic_page(&self.program.pixel_options, n) => {
+                    views.push((n, None));
+                    continue;
+                }
                 Stage::Lightmap => page?.clone(),
                 Stage::Engine(_) => supplied.get(&n)?.clone(),
                 _ => match frames[n] {
@@ -3564,15 +3609,17 @@ impl Gpu {
                     None => self.stage_views[n].clone()?,
                 },
             };
-            views.push((n, view));
+            views.push((n, Some(view)));
         }
         let raised = self.raised_samplers(device);
         let mut entries = Vec::new();
         for (n, view) in &views {
-            entries.push(wgpu::BindGroupEntry {
-                binding: 2 * *n as u32,
-                resource: wgpu::BindingResource::TextureView(view),
-            });
+            if let Some(view) = view {
+                entries.push(wgpu::BindGroupEntry {
+                    binding: 2 * *n as u32,
+                    resource: wgpu::BindingResource::TextureView(view),
+                });
+            }
             entries.push(wgpu::BindGroupEntry {
                 binding: 2 * *n as u32 + 1,
                 resource: wgpu::BindingResource::Sampler(raised[*n].as_ref().unwrap_or(&self.samplers[*n])),
@@ -3592,16 +3639,23 @@ impl Gpu {
         // A bundle program binds the bundle page's layers, or the black
         // ones whose block draws the retail page.
         let retail_layers = match (options.lightmap_arm, layers) {
-            (Some(_), None) => Some(crate::bundle_world::registered(device)?),
+            (Some(_), None) if !options.dynamic_light => Some(crate::bundle_world::registered(device)?),
             _ => None,
         };
         // The arm binds the device's one cloud shadow map, whose block
         // reads no shadow unless Dynamic's clouds drew it.
-        let cloud = options.lightmap_arm.is_some().then(|| crate::cloud_shadow::registered(device));
+        let paged = options.lightmap_arm.is_some() && !options.dynamic_light;
+        let cloud = paged.then(|| crate::cloud_shadow::registered(device));
         // And the device's one sky visibility field, which holds the active
         // BSP's static world ([`crate::sky_visibility`]).
-        let sky = options.lightmap_arm.is_some().then(|| crate::sky_visibility::registered(device));
-        if options.lightmap_arm.is_some()
+        let sky = paged.then(|| crate::sky_visibility::registered(device));
+        // Dynamic's stage binds the device's cluster constants and a draw
+        // block instead ([`crate::cluster_light`]).
+        let shared = options.dynamic_light.then(|| crate::cluster_light::registered(device));
+        if let Some(shared) = &shared {
+            entries.extend(shared.clusters.entries(&shared.draw));
+        }
+        if paged
             && let Some(layers) = layers.or(retail_layers.as_ref())
         {
             entries.extend(layers.entries());

@@ -227,6 +227,17 @@ pub struct PixelOptions {
     /// retail's program, byte for byte, and is left out of persisted keys.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub lightmap_arm: Option<LightmapArm>,
+    /// With [`Self::lightmap_arm`], the arm is Lighting Dynamic's own
+    /// lightmap stage ([`DYNAMIC_LIGHT_WGSL`]): it reads no lightmap page, no
+    /// chart remap, no ambient, vector or sun layer, no roof field and no
+    /// blockers. The stage's colour is the hemisphere ambient of the
+    /// fragment's cluster, a warm ground bounce, the cluster's lights and
+    /// the live sun over `xps_sun_lit`, all from one storage buffer
+    /// ([`DYNAMIC_LIGHT_BINDINGS`]). The stage's own page is not bound
+    /// (its sampler is). `false` (the default) is the bundle's arm, byte
+    /// for byte, and is left out of persisted keys.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub dynamic_light: bool,
     /// The pass is an object's lit pass that receives the live sun's
     /// shadow (docs/engine/native-render/lighting/dynamic-lighting.md, slice 5): the vertex-lit
     /// diffuse `v0` is scaled by [`sun_receive_wgsl`]'s `xps_sun_receive`
@@ -722,6 +733,106 @@ impl LightmapArmBlock {
         self.k.iter().chain(&self.p).chain(&self.d).chain(&self.c).chain(&self.h).chain(&self.a).chain(&self.s).flat_map(|f| f.to_le_bytes()).collect()
     }
 }
+
+/// The group 1 bindings a program with [`PixelOptions::dynamic_light`] adds
+/// after the stages' and the sun's ([`SUN_BINDINGS`]): the draw's block
+/// (`XpsDynDraw`, a uniform, `native_render::cluster_light::DrawBlock`) and
+/// the cluster constants (a read-only storage buffer of
+/// `native_render::cluster_light::GpuCluster`, indexed by the block's
+/// cluster). No lightmap page, remap or layer is bound.
+pub const DYNAMIC_LIGHT_BINDINGS: [u32; 2] = [22, 28];
+
+/// The size in bytes of one cluster's record in the storage buffer
+/// ([`DYNAMIC_LIGHT_WGSL`]'s `XpsDynCluster`): twelve `vec4f`.
+pub const DYNAMIC_CLUSTER_STRIDE: usize = 192;
+
+/// Lighting Dynamic's lightmap stage, in place of [`LIGHTMAP_ARM_WGSL`]'s
+/// (docs/engine/native-render/lighting/dynamic-lighting.md): the colour a
+/// retail lightmap gave the world is, from the fragment's cluster
+/// constants,
+///
+/// `hemisphere(n) + bounce * (0.5 - 0.5 n.z) + sum(light_i diffuse) + sun * max(0, dot(sun, n)) * xps_sun_lit`
+///
+/// `hemisphere` is the ground colour to the upper colour by `0.5 + 0.5 n.z`.
+/// There is no page, chart remap, vector, roof field or blocker; the
+/// geometric normal faces the eye. `xps_sun_lit(p: vec4f, n: vec3f) -> f32`
+/// is the one shadow call. The CPU twin of the cluster record is
+/// `native_render::cluster_light`.
+pub const DYNAMIC_LIGHT_WGSL: &str = r#"
+struct XpsDynDraw {
+    // x: the cluster's index into xps_dl_clusters; y: 1 where the light
+    // is drawn to the power 1 / 2.2 (a Gamma22 page's units).
+    c: vec4f,
+}
+struct XpsDynCluster {
+    // rgb: the hemisphere's upper colour (linear, page units).
+    upper: vec4f,
+    // rgb: the hemisphere's lower colour.
+    ground: vec4f,
+    // rgb: the warm ground bounce; w: the number of lights, 0 to 4.
+    bounce: vec4f,
+    // rgb: the sun's colour times its power.
+    sun: vec4f,
+    // Per light: xyz position, w range; then rgb colour.
+    lights: array<vec4f, 8>,
+}
+@group(1) @binding(22) var<uniform> xps_dl: XpsDynDraw;
+@group(1) @binding(28) var<storage, read> xps_dl_clusters: array<XpsDynCluster>;
+
+// The unit normal on the side the eye sees; up for none.
+fn xps_dl_normal(geo: vec3f, to_eye: vec3f) -> vec3f {
+    let l = length(geo);
+    if l < 1e-12 {
+        return vec3f(0.0, 0.0, 1.0);
+    }
+    let n = geo / l;
+    return select(n, -n, dot(n, to_eye) < 0.0);
+}
+
+// The live sun's colour through the atmosphere over the fitted one, and its
+// strength (the sun block's info; 1 at the tag's sun).
+fn xps_dl_sun_scale() -> vec3f {
+    let tint = vec3f(1.0) + vec3f(xps_sun.info[1].z, xps_sun.info[1].w, xps_sun.info[2].z);
+    return tint * (1.0 + xps_sun.info[2].w);
+}
+
+fn xps_dl_expose(e: vec3f) -> vec3f {
+    let x = e * (1.0 + xps_sun.info[0].z);
+    let knee = xps_sun.info[0].w;
+    let ceiling = 1.5;
+    if knee <= 0.0 || knee >= ceiling {
+        return x;
+    }
+    let room = ceiling - knee;
+    let over = max(x - vec3f(knee), vec3f(0.0));
+    return select(x, vec3f(knee) + room * (vec3f(1.0) - exp(-over / room)), x > vec3f(knee));
+}
+
+// The cluster's light at world point p on unit normal n, the sun's lit
+// fraction `lit`.
+fn xps_dl_light(cluster: u32, p: vec3f, n: vec3f, lit: f32) -> vec3f {
+    let k = xps_dl_clusters[min(cluster, arrayLength(&xps_dl_clusters) - 1u)];
+    var e = mix(k.ground.rgb, k.upper.rgb, 0.5 + 0.5 * n.z);
+    e += k.bounce.rgb * max(0.5 - 0.5 * n.z, 0.0);
+    let count = min(u32(k.bounce.w), 4u);
+    for (var i = 0u; i < count; i++) {
+        let pos = k.lights[2u * i];
+        let col = k.lights[2u * i + 1u];
+        let d = pos.xyz - p;
+        let r = max(length(d), 1e-3);
+        let a = clamp(1.0 - r / max(pos.w, 1e-3), 0.0, 1.0);
+        e += col.rgb * (a * a) * max(dot(n, d / r), 0.0);
+    }
+    e += k.sun.rgb * xps_dl_sun_scale() * max(dot(n, xps_sun.light.xyz), 0.0) * lit;
+    return e;
+}
+
+// The stage's colour: the cluster's light, exposed, in the page's units.
+fn xps_dl_stage(p: vec3f, n: vec3f, lit: f32) -> vec3f {
+    let e = xps_dl_expose(xps_dl_light(u32(max(xps_dl.c.x, 0.0)), p, n, lit));
+    return select(e, pow(max(e, vec3f(0.0)), vec3f(1.0 / 2.2)), xps_dl.c.y > 0.5);
+}
+"#;
 
 /// The arm's resources ([`LIGHTMAP_ARM_BINDINGS`]).
 const LIGHTMAP_ARM_WGSL: &str = r#"
@@ -1913,7 +2024,7 @@ fn translate_program(def: &PixelShaderDef, options: &PixelOptions, default_final
         s.push_str(GLYPH_WGSL);
     }
     let bicubic = options.bicubic & 0xF;
-    if bicubic != 0 || options.lightmap_arm.is_some() {
+    if bicubic != 0 || (options.lightmap_arm.is_some() && !options.dynamic_light) {
         s.push_str(BICUBIC_WGSL);
     }
     // A sun stage must be a plain 2D lightmap fetch, or the program is the
@@ -1930,7 +2041,9 @@ fn translate_program(def: &PixelShaderDef, options: &PixelOptions, default_final
     }
     if sun_stage.is_some() || arm.is_some() {
         s.push_str(SUN_WGSL);
-        if arm.is_some() {
+        if arm.is_some() && options.dynamic_light {
+            s.push_str(DYNAMIC_LIGHT_WGSL);
+        } else if arm.is_some() {
             s.push_str(LIGHTMAP_WGSL);
             s.push_str(LIGHTMAP_ARM_WGSL);
             s.push_str(CLOUD_SHADOW_WGSL);
@@ -1995,7 +2108,10 @@ fn translate_program(def: &PixelShaderDef, options: &PixelOptions, default_final
             TextureDim::D3 => "texture_3d<f32>",
             TextureDim::Cube => "texture_cube<f32>",
         };
-        let _ = writeln!(s, "@group(1) @binding({}) var xps_tex{i}: {t};", 2 * i);
+        // Dynamic's lightmap stage reads no page: its texture is not declared.
+        if !(options.dynamic_light && arm_stage == Some(i)) {
+            let _ = writeln!(s, "@group(1) @binding({}) var xps_tex{i}: {t};", 2 * i);
+        }
         let _ = writeln!(
             s,
             "@group(1) @binding({}) var xps_samp{i}: sampler;",
@@ -2262,6 +2378,18 @@ fn translate_program(def: &PixelShaderDef, options: &PixelOptions, default_final
                         "{{\n        let guest = {};\n        let uv = ({tc}.xy / {tc}.w) * xps.tex_scale[{i}].xy;\n        let px = uv * vec2f(textureDimensions(xps_tex{i}, 0));\n        let k = 1.0 / max(max(length(dpdx(px)), length(dpdy(px))), 1e-6);\n        t{i} = xps_glyph(xps_tex{i}, guest, uv, k);\n    }}",
                         sample2(&format!("{tc}.xy / {tc}.w"))
                     ),
+                    TextureDim::D2 if options.dynamic_light && arm_stage == Some(i) && mode == TexMode::Project2d => {
+                        // Dynamic's own light where the page's colour was:
+                        // no fetch, no page (DYNAMIC_LIGHT_WGSL).
+                        let normal = if options.explicit_lod {
+                            "vec3f(0.0)"
+                        } else {
+                            "cross(dpdx(wpos), dpdy(wpos))"
+                        };
+                        format!(
+                            "{{\n        let wpos = xps_sun_world(xps_frag, 1.0 / xps_frag.w);\n        let dl_g = {normal};\n        let dl_n = xps_dl_normal(dl_g, xps_sun_world(xps_frag, 0.0) - wpos);\n        let dl_lit = xps_sun_lit(xps_frag, dl_g);\n        t{i} = vec4f(xps_dl_stage(wpos, dl_n, dl_lit), 1.0);\n    }}"
+                        )
+                    }
                     TextureDim::D2 if arm_stage == Some(i) && mode == TexMode::Project2d => {
                         // Our bundle's light where the page's colour was:
                         // the layers at the page's coordinates, on the bump
