@@ -744,8 +744,10 @@ fn frame(
 }
 
 /// The layered floor's layer-5 pass draws in the Game look on the GPU:
-/// the floor is green, the background black. Only edge pixels can differ
-/// between the two views. The floor is seen at a slant, so its
+/// every pixel of the floor the flat view covers is the pass's colour,
+/// and off the floor nothing draws but the pass's own colour along the
+/// floor's right and bottom edges, where the Game look's half pixel moves
+/// them (`program::viewport_constants`). The floor is seen at a slant, so its
 /// depth varies across the view. Skipped without a wgpu adapter.
 #[test]
 fn the_layered_floor_draws_its_pass_in_the_game_look() {
@@ -768,27 +770,42 @@ fn the_layered_floor_draws_its_pass_in_the_game_look() {
     };
     let (flat, _, _) = draw(Lighting::Flat);
     let (game, _, _) = draw(Lighting::Game);
-    let floor = |i: usize| flat[i][..3] != [0, 0, 0];
-    let area = (0..flat.len()).filter(|&i| floor(i)).count();
-    assert!(area > 200, "the floor fills the view: {area}");
-    // Game converts through the guest viewport before rasterisation.
-    // Flat uses the target viewport. A subpixel difference at a slanted
-    // edge can move a sample onto the floor or off it.
-    let mut changed = 0;
-    for (i, &[r, g, b, _]) in game.iter().enumerate() {
-        let green = g > 250 && r < 5 && b < 5;
-        assert!(green || [r, g, b] == [0; 3], "unexpected colour at {i}: {r} {g} {b}");
-        if green != floor(i) {
-            let (x, y) = (i % 64, i / 64);
-            let edge = (x > 0 && floor(i - 1) == green)
-                || (x < 63 && floor(i + 1) == green)
-                || (y > 0 && floor(i - 64) == green)
-                || (y < 63 && floor(i + 64) == green);
-            assert!(edge, "coverage changed away from an edge at ({x}, {y})");
-            changed += 1;
+    let floor: Vec<usize> = (0..flat.len())
+        .filter(|&i| flat[i][..3] != [0, 0, 0])
+        .collect();
+    assert!(
+        floor.len() > 200,
+        "the floor fills the view: {}",
+        floor.len()
+    );
+    let green = |p: [u8; 4]| p[1] > 250 && p[0] < 5 && p[2] < 5;
+    let lost: Vec<usize> = floor.iter().copied().filter(|&i| !green(game[i])).collect();
+    assert!(
+        lost.len() * 100 <= floor.len(),
+        "the pass is missing on {} of {} floor pixels, e.g. {:?}",
+        lost.len(),
+        floor.len(),
+        lost.first().map(|&i| game[i]),
+    );
+    // The Game look places the floor through retail's window mapping:
+    // guest pixels with the view setup's half pixel (`c[11]`,
+    // `program::PIXEL_CENTRE`), then the guest's 1/16 grid. On this 64 px
+    // target that is the floor moved 0.05 px right and 0.067 px down of
+    // Flat's, so it may cover a pixel just past Flat's right or bottom
+    // edge, one whose left, upper or upper-left neighbour is floor. Every
+    // other pixel off the floor stays black.
+    let width = 64;
+    let past_edge = |i: usize| {
+        let (x, y) = (i % width, i / width);
+        let on = |x: usize, y: usize| floor.contains(&(y * width + x));
+        (x > 0 && on(x - 1, y)) || (y > 0 && on(x, y - 1)) || (x > 0 && y > 0 && on(x - 1, y - 1))
+    };
+    for i in (0..flat.len()).filter(|i| !floor.contains(i)) {
+        if past_edge(i) && green(game[i]) {
+            continue;
         }
+        assert_eq!(game[i][..3], [0, 0, 0], "off the floor, pixel {i}");
     }
-    assert!(changed * 100 <= area, "coverage changed on {changed} of {area} floor pixels");
 }
 
 /// The invented map draws through the game renderer's debug pass into the

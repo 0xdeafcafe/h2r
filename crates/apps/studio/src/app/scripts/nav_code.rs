@@ -142,7 +142,7 @@ impl Language {
         for b in self.context.builtins.iter().filter(|b| b.name.is_some()) {
             push(
                 &b.label(),
-                format!("{} \u{2192} {}", b.call_form(), b.returns),
+                format!("{} -> {}", b.call_form(), b.returns),
                 b.call_form(),
             );
         }

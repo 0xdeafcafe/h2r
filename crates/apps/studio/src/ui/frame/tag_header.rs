@@ -14,6 +14,7 @@ use crate::app::tag_doc::Access;
 use crate::theme::icon;
 
 const PAD: f32 = 8.0;
+const TAG_ACTIONS: &str = "Tag actions";
 const ASK: &str = "Ask Agent";
 const BESIDE: &str = "World beside";
 
@@ -224,7 +225,7 @@ impl Studio {
         let mut beside = !home_parked(app);
         // The request chip, when present, follows the Ask button.
         let ask_w = controls::button_width(ui, &format!("{} {ASK}", icon::SPARKLES)) + 100.0;
-        let more_w = controls::menu_width(ui, "More") + PAD;
+        let more_w = controls::menu_width(ui, TAG_ACTIONS) + PAD;
         let right = ask_w + more_w;
         let glyph = theme::type_glyph::tag(key.group);
         let glyph_w = ui.calc_text_size(glyph.0)[0] + 4.0;
@@ -264,7 +265,7 @@ impl Studio {
         let mut toggled = false;
         let action_y = y0 + action_rows * HEAD_ROW + centred;
         ui.set_cursor_pos([x0 + (width - right).max(0.0), action_y]);
-        if let Some(_menu) = controls::menu(ui, "More", "tag-head-more", "Tag and World actions") {
+        if let Some(_menu) = controls::menu(ui, TAG_ACTIONS, "tag-head-more", "Tag and World actions") {
             if world
                 && ui
                     .selectable_config(format!("{BESIDE}###tag-world-beside"))
@@ -332,9 +333,10 @@ impl Studio {
                 ui.set_item_tooltip(&key.path);
             }
             ui.same_line();
-            if theme::icon_button(ui, icon::COPY, "tag-path-copy", "Copy the path", false) {
+            if controls::tool(ui, icon::COPY, "tag-path-copy", false, false) {
                 crate::ui::interact::set_system_text(ui, &key.path);
             }
+            ui.set_item_tooltip("Copy the path");
         }
         let dest_x = if inline {
             path_end + PAD

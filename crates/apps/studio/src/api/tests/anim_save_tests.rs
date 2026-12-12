@@ -23,7 +23,6 @@ fn open(test: &str) -> (Temp, App, Api) {
 fn motion_keeps_the_canvas_and_tracks_visible_at_both_window_sizes() {
     let (t, mut app, mut api) = open("motion-layout");
     call(&mut api, &mut app, m::SHELL_OPEN, json!({"tag": TAG}));
-    call(&mut api, &mut app, m::CHAIN_OPEN, json!({"address": format!("tag:{TAG}"), "lens": "primary"}));
     for [width, height] in [[1600, 1000], [1024, 700]] {
         let out = t.path(&format!("motion-{width}.png"));
         let params = json!({"size": [width, height], "out": out.display().to_string()});

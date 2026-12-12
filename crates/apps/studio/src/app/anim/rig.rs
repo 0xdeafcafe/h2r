@@ -217,11 +217,13 @@ pub fn skeleton_rows(
 /// The value a channel adds nothing with: identity rotation, zero
 /// translation, unit scale.
 pub fn identity(kind: Kind) -> [f32; 4] {
+    let mut value = [0.0; 4];
     match kind {
-        Kind::Rotation => [0.0, 0.0, 0.0, 1.0],
-        Kind::Translation => [0.0; 4],
-        Kind::Scale => [1.0, 0.0, 0.0, 0.0],
+        Kind::Rotation => value[3] = 1.0,
+        Kind::Scale => value[0] = 1.0,
+        Kind::Translation => {}
     }
+    value
 }
 
 /// A rest node's value for one channel, in the key's layout.

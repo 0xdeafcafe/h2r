@@ -243,8 +243,8 @@ vehicle, from phase 2 on.
 
 **Save** writes `map-variants/<map>/siege.h2mapvariant`. It holds labels
 on the map's own entries (`siege_site`, `siege_goal`, `siege_attack`,
-`siege_defend`, `siege_barrier`, each numbered by phase), as the built-in
-layouts do
+`siege_defend`, `siege_barrier`), each numbered by phase and the goal with
+the count of site phases, which marks a one-phase layout as phased
 ([rules-engine-modes.md](../../formats/rules/rules-engine-modes.md#siege-layouts)).
 
 ### In the World
