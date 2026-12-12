@@ -143,7 +143,8 @@ fn write_starts(root: &mut Block, opening: &Opening, sections: Sections<'_>) -> 
     set.put_u16(0x28, bsp.ok_or_else(|| invalid("no starts"))?)
         .put_u16(0x2a, u16::MAX);
     put_block(&mut set, 0x20, 0x3c, points);
-    let mut data = Block::zeroed(0x84);
+    // The Xbox scenario has a 0x80-byte scripting record. The 0x84-byte source includes an extra word.
+    let mut data = Block::zeroed(0x80);
     data.block(0, 1, set);
     root.block(SCRIPTING_DATA, 1, data);
 
