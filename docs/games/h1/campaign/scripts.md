@@ -61,12 +61,19 @@ string ID values keep their Halo 1 token and become hooks (Step 3).
 | **Adapter** | `Coerce` when arity matches and types differ (arguments take Halo 2's parameter types and casts; a marker-name string becomes a `string_id`; a string the interpreter can't cast becomes a hook of the expected type); or one of `ADAPTERS` |
 | **Missing** | no name match, different arity, a special form on one side only, or a parameter type Halo 2 lacks |
 
-`ADAPTERS`: `ai_place` keeps Halo 1's one argument (`OmitOptional`: Halo 2's
-count is optional; retail omits it in 1,309 of 2,100 calls and never passes 0,
-survey `ai_place_counts`); `unit_exit_vehicle` gains a `short` mode 1 (what
-every retail call passes); `device_group_set` gains `none` as its device; `!=`
-becomes `(not (= a b))`. Other aliases, the equipment adapter and converted-campaign hooks:
-[script-builtins.md](../../h1-runtime/script-builtins.md).
+In `ADAPTERS`, `ai_place` keeps Halo 1's one argument. Halo 2's count is
+optional (`OmitOptional`). Retail omits it in 1,309 of 2,100 calls and never
+passes 0 (survey `ai_place_counts`). `device_group_set` gains `none` as its
+device and `!=` becomes `(not (= a b))`.
+
+`unit_exit_vehicle` gains a `short` mode 0. Halo 1's `0xf37e0` calls
+`0x428f0`, which reads the seat's exit animation from unit slot 8.
+Halo 2's `0x11af90` selects action `0x1d` in mode 0, requesting the seat's
+`exit` clip at `0xeaad0`. Mode 1 selects action `0x20` and detaches the
+rider immediately at `0xeb3c0`.
+
+See [script-builtins.md](../../h1-runtime/script-builtins.md)
+for other aliases, the equipment adapter and converted-campaign hooks.
 
 **Renamed: `sound_impulse_time`.** Halo 2's builtin 602 (`0x002a9fe0`) returns the ticks a playing impulse has left, as Halo 1's does, so dialogue waits keep working. **`ai_status`.** Halo 1's 0-to-6 scale compiles against Halo 2's `ai_combat_status` through `compile::STATUS_LADDER`, as one comparison when the use compares with a number. Evidence and the ladder: [reference](notes/2026-12-05-scripts-reference.md#step-2-renames-and-ai_status).
 
@@ -223,7 +230,6 @@ cargo xtask test -p h1-campaign
 
 | Item | State | Where |
 |---|---|---|
-| `unit_exit_vehicle` mode 1 default | not checked against Halo 2's evaluator (it is a hook, so the converter can change it) | `compile::ADAPTERS` |
 | String literal fixup | Halo 2 fixes string literals up at load from `+0xc`; compiled string atoms put the same offset in the data word; untested in the engine | `compile.rs` |
 | Salt sequence | `0x8000 \| slot`; the engine rebuilds occupancy from salts; whether it needs a particular sequence isn't established | `compile.rs` |
 | Halo 2's 521 unnamed builtins | may cover some "missing" Halo 1 names; aligning the tables by signature between named anchors isn't attempted | `translate.rs` |

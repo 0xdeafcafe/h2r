@@ -135,6 +135,23 @@ fn read(bytes: Vec<u8>) -> Map<Cursor<Vec<u8>>> {
 }
 
 #[test]
+fn equal_bsp_and_lightmap_children_stay_inside_their_own_payloads() {
+    let mut t = tiny();
+    for id in [t.bsp, t.lightmap] {
+        let mut root = Block::zeroed(0x10);
+        root.block(0x8, 1, Block::new(vec![4, 0]).shared(7));
+        t.set.tag_mut(id).unwrap().payload = TagPayload::Built(root);
+    }
+    let mut map = read(t.set.build().unwrap().0);
+    for id in [t.bsp, t.lightmap] {
+        let addr = map.tag(id).unwrap().location.as_ref().unwrap().address;
+        let bytes = map.read_tag_bytes(id).unwrap();
+        let child = word(&bytes, 0xc).checked_sub(addr).expect("child before its tag") as usize;
+        assert_eq!(&bytes[child..child + 2], &[4, 0]);
+    }
+}
+
+#[test]
 fn tiny_map_reads_back_through_the_reader() {
     let t = tiny();
     let (bytes, layout) = t.set.build().unwrap();

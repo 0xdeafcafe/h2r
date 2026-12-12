@@ -10,12 +10,18 @@ use h1_contract::hud::{
 };
 
 use super::mission_hud;
+#[cfg(feature = "gpu")]
+use game_render::hud_overlay::map_glyphs::{self, Glyph, GlyphRecord, Glyphs};
 
 const GLYPH_RECORDS: u32 = 0x0054_d574;
 
 struct Sprite {
     key: u32,
-    metrics: [u8; 16],
+    width: u16,
+    height: u16,
+    advance: i16,
+    x_offset: i16,
+    y_offset: i16,
     pixels: u32,
     len: usize,
 }
@@ -43,17 +49,78 @@ fn sprite(mem: &dyn GuestMemory, tag: u32, index: u32) -> Result<Option<Sprite>,
     {
         return Ok(None);
     }
-    let mut metrics = [0; 16];
-    metrics[..2].copy_from_slice(&mem.u16(row + 8)?.to_le_bytes());
-    metrics[2..4].copy_from_slice(&(len as u16).to_le_bytes());
-    metrics[4..8].copy_from_slice(&[width, height].map(u16::to_le_bytes).concat());
-    mem.read(row + 0xa, &mut metrics[8..12])?;
     Ok(Some(Sprite {
         key,
-        metrics,
+        width,
+        height,
+        advance: mem.u16(row + 8)? as i16,
+        x_offset: mem.u16(row + 0xa)? as i16,
+        y_offset: mem.u16(row + 0xc)? as i16,
         pixels,
         len,
     }))
+}
+
+impl Sprite {
+    /// The guest still measures the line before the native overlay draws it.
+    fn metrics(&self) -> [u8; 16] {
+        let mut metrics = [0; 16];
+        let fields = [
+            self.advance as u16, self.len as u16, self.width, self.height,
+            self.x_offset as u16, self.y_offset as u16,
+        ];
+        for (dst, value) in metrics.chunks_exact_mut(2).zip(fields) {
+            dst.copy_from_slice(&value.to_le_bytes());
+        }
+        metrics
+    }
+
+    #[cfg(feature = "gpu")]
+    fn decoded(&self, mem: &dyn GuestMemory) -> Result<Glyph, MemFault> {
+        let bytes = mem.bytes(self.pixels, self.len)?;
+        Ok(Glyph {
+            record: GlyphRecord {
+                width: self.width,
+                height: self.height,
+                advance: self.advance,
+                x_offset: self.x_offset,
+                y_offset: self.y_offset,
+                // Already decoded, no stream in the font file.
+                data_len: 0,
+                data_offset: 0,
+            },
+            pixels: bytes.as_chunks::<2>().0.iter().copied().map(u16::from_le_bytes).collect(),
+        })
+    }
+}
+
+#[cfg(feature = "gpu")]
+struct Silhouettes;
+
+#[cfg(feature = "gpu")]
+impl map_glyphs::Source for Silhouettes {
+    fn name(&self) -> &'static str {
+        super::FEATURE
+    }
+
+    fn read(&self, mem: &dyn GuestMemory) -> Option<Glyphs> {
+        let tag = mission_hud(mem).ok()??;
+        if mem.u32(tag + MARKER_AT).ok()? != MARKER {
+            return None;
+        }
+        let count = mem.u32(tag + SILHOUETTES).ok()?.min(u32::from(SILHOUETTE_LIMIT));
+        let mut glyphs = Glyphs::new();
+        for index in 0..count {
+            if let Ok(Some(sprite)) = sprite(mem, tag, index)
+                && let Ok(glyph) = sprite.decoded(mem)
+            {
+                glyphs.insert(SILHOUETTE_BASE + index as u16, glyph);
+            } else {
+                render_bridge::gap::once(format_args!("HUD silhouette {index} is unreadable"));
+            }
+        }
+        Some(glyphs)
+    }
 }
 
 fn glyph(mem: &dyn GuestMemory, unit: u32) -> Result<Option<Sprite>, MemFault> {
@@ -92,6 +159,8 @@ fn cached(mem: &dyn GuestMemory, datum: u32) -> Result<Option<(u32, Sprite)>, Me
 }
 
 pub fn register(b: &mut Builder) {
+    #[cfg(feature = "gpu")]
+    map_glyphs::register(&Silhouettes);
     b.raw()
         .before(&HUD_GLYPH_FIND, "look up the map glyph cache key", |c| {
             if UNITS.contains(&c.cpu.ecx)
@@ -124,7 +193,7 @@ pub fn register(b: &mut Builder) {
                     .ok()
                     .flatten()
                     .is_some_and(|(row, sprite)| {
-                        mem.write(row + 0x1c, sprite.metrics).is_ok()
+                        mem.write(row + 0x1c, sprite.metrics()).is_ok()
                             && mem.set_u32(row + 0x10, 4).is_ok()
                     })
             };
@@ -149,9 +218,8 @@ pub fn register(b: &mut Builder) {
         )
         .context_only();
     // The guest's atlas upload (`0x0001f5c0`, this entry's only caller
-    // chain) is pruned: the overlay's glyph pages fill from the font tag
-    // (`game_render::hud_overlay::fill_glyphs`). The hook never runs there,
-    // so it is optional and the feature's other hooks stay on.
+    // chain) is pruned. The overlay reads the pixels through Silhouettes.
+    // Keep the hook optional so the measuring hooks stay on.
     b.raw()
         .before(
             &HUD_GLYPH_PIXELS,
@@ -186,11 +254,12 @@ pub fn register(b: &mut Builder) {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use guest_layout::memory::FlatMemory;
+    use guest_layout::testing::FakeGuest;
 
     #[test]
     fn map_sprite_supplies_native_glyph_metrics_and_pixels() {
-        let mut mem = FlatMemory::new(0x1000, 0x1000);
+        let mut mem = FakeGuest::new();
+        mem.map(0x1000, 0x1000);
         let tag = 0x1000;
         let row = 0x1300;
         for (at, value) in [
@@ -208,10 +277,37 @@ mod tests {
         let glyph = sprite(&mem, tag, 0).unwrap().unwrap();
         assert_eq!(glyph.key, 0x8123_4567);
         assert_eq!(
-            glyph.metrics,
+            glyph.metrics(),
             [4, 0, 12, 0, 3, 0, 2, 0, 255, 255, 2, 0, 0, 0, 0, 0]
         );
         assert_eq!((glyph.pixels, glyph.len), (0x1400, 12));
+        #[cfg(feature = "gpu")]
+        {
+            mem.write(0x1400, &[0x34, 0x12, 0x00, 0xff, 3, 0, 4, 0, 5, 0, 6, 0]).unwrap();
+            use game_render::hud_overlay::map_glyphs::Source;
+            use guest_layout::points::{SCENARIO, TAG_ENTRIES, TAG_INDEX};
+            use guest_layout::tags::{entry_layout, index_layout};
+            use h1_contract::hud::{GROUP, SCENARIO_HMT, SIZE};
+            let (scenario, index, entry, datum) = (0x2000, 0x3000, 0x3100, 0x8000_0000);
+            mem.put_u32(SCENARIO.base, scenario)
+                .put_u32(scenario + SCENARIO_HMT, GROUP.as_u32())
+                .put_u32(scenario + SCENARIO_HMT + 4, datum)
+                .put_u32(TAG_INDEX.base, index)
+                .put_u32(index + index_layout::TAG_COUNT, 1)
+                .put_u32(TAG_ENTRIES.base, entry)
+                .put_u32(entry + entry_layout::GROUP, GROUP.as_u32())
+                .put_u32(entry + entry_layout::DATUM, datum)
+                .put_u32(entry + entry_layout::ADDRESS, tag)
+                .put_u32(entry + entry_layout::SIZE, SIZE);
+            assert!(Silhouettes.read(&mem).is_none(), "ordinary HUD text");
+            mem.put_u32(tag + MARKER_AT, MARKER);
+            let sprites = Silhouettes.read(&mem).unwrap();
+            assert_eq!(sprites.len(), 1);
+            let decoded = &sprites[&SILHOUETTE_BASE];
+            assert_eq!(decoded.pixels, [0x1234, 0xff00, 3, 4, 5, 6]);
+            let r = decoded.record;
+            assert_eq!((r.advance, r.width, r.height, r.x_offset, r.y_offset), (4, 3, 2, -1, 2));
+        }
         assert!(sprite(&mem, tag, 1).unwrap().is_none());
         mem.set_u32(row + 0x10, 13).unwrap();
         assert!(sprite(&mem, tag, 0).unwrap().is_none());

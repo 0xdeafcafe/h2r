@@ -542,8 +542,26 @@ pub(crate) async fn frame_prepare(cx: &Cx) -> Result<(), EntryError> {
     if cx.read(|m| m.u32(0x004c_1bd4))? == 0 {
         let why = cx.read(gather_gate);
         *GATES.lock().unwrap_or_else(|e| e.into_inner()).entry(why).or_default() += 1;
+    } else {
+        let host = HOST.lock().unwrap_or_else(|e| e.into_inner()).clone();
+        if let Some(host) = host {
+            cx.write(|m| prefetch(&*host, m));
+        }
     }
     Ok(())
+}
+
+/// Queue the entire pose before the world gather competes for the load
+/// lane. The late section walk stops at its first missing node map.
+fn prefetch(host: &dyn Host, m: &mut dyn GuestMemory) {
+    let Some(set) = host.resident().or_else(|| host.native(m, false)) else { return };
+    for model in crate::native_scene_lists::missing_viewmodels(m, &set) {
+        // Only the demand path retries a lost answer or reports a failure.
+        if host.model_load(model).is_some_and(|l| l.asked || l.pending || l.loaded || l.failed.is_some() || !l.worker) {
+            continue;
+        }
+        host.want(model);
+    }
 }
 
 /// The first person's effects (`0x00174220(1)`), when the pose gather found
@@ -571,7 +589,7 @@ pub(crate) async fn frame_effects(cx: &Cx) -> Result<(), EntryError> {
 ///
 /// | Gate | Guest | Name |
 /// |---|---|---|
-/// | the observer record `[0x00510c6c]` selects a unit | `0x0003d2d9`..`0x0003d2fd` | `observer_unit` |
+/// | the active mode-4 scripted camera selects a valid unit | `0x0003d2d9`..`0x0003d306` | `observer_unit` |
 /// | the view word `[0x004b72c0]` is not -1 | `0x0003d308`..`0x0003d314` | `view_unit_word` |
 /// | the view's user `[0x004b9ed8]` is -1 | `0x0003d316`..`0x0003d31f` | `no_user` |
 /// | the user's camera is not the first person's with no blend (`0x00155760` not 0) | `0x0003d328`..`0x0003d32a` | `camera_blend`, `camera_kind_<kind>` |
@@ -583,6 +601,7 @@ fn gather_gate(m: &dyn GuestMemory) -> String {
 
 fn gate(m: &dyn GuestMemory) -> Result<String, guest_layout::memory::MemFault> {
     const OBSERVER: u32 = 0x0051_0c6c;
+    const GATHERED_UNIT: u32 = 0x004c_1bd0;
     const VIEW_WORD: u32 = 0x004b_72c0;
     const USER: u32 = 0x004b_9ed8;
     const CAMERAS: u32 = 0x004e_8c44;
@@ -592,8 +611,13 @@ fn gate(m: &dyn GuestMemory) -> Result<String, guest_layout::memory::MemFault> {
     const GLOBALS: u32 = 0x004e_8c20;
     const PLAYERS: u32 = 0x004e_8c24;
     let observer = m.u32(OBSERVER)?;
-    if observer != 0 && m.u8(observer)? == 0 && m.u16(observer.wrapping_add(2))? & 1 != 0 {
-        return Ok("observer_unit".to_owned());
+    // The gather copies the scripted camera's target only after 0xbadc0
+    // validates it as a live unit. A stopped camera can retain its mode.
+    if observer != 0 && m.u8(observer)? != 0 && m.u16(observer.wrapping_add(2))? == 4 {
+        let target = m.u32(observer.wrapping_add(0x3c))?;
+        if target != u32::MAX && m.u32(GATHERED_UNIT)? == target {
+            return Ok("observer_unit".to_owned());
+        }
     }
     if m.u32(VIEW_WORD)? != u32::MAX {
         return Ok("view_unit_word".to_owned());
@@ -693,9 +717,8 @@ pub(crate) fn frame_draw(mem: &mut dyn GuestMemory, key: frame_scene::ViewKey, c
         if let Some(aux) = scene_extract::layout::aux_depth::read(&crate::native_world::Mem(&mut *mem)) {
             builder.set_aux_depth(aux).expect("one_frame: first-person view outside frame");
         }
-        // The set starts its map's load; a model it has not loaded yet is
-        // asked for and the first person waits for it (`Host::want`
-        // panics on one that failed).
+        // Advance the load started at pose gather. Demand a still-missing
+        // model below so the host can retry a lost answer or report failure.
         let set = host.native(mem, false);
         let empty = Default::default();
         let parts = set.as_deref().map_or(&empty, |s| &s.section_parts);
@@ -792,6 +815,74 @@ impl Feature for NativeFirstPerson {
 }
 
 #[cfg(test)]
+mod prefetch_tests {
+    use super::*;
+    use guest_layout::testing::FakeGuest;
+    use native_render::hand_pose::body::ModelLoad;
+
+    #[derive(Default)]
+    struct Loader {
+        set: NativeSet,
+        asked: Mutex<Vec<u32>>,
+    }
+
+    impl Host for Loader {
+        fn resident(&self) -> Option<Arc<NativeSet>> {
+            None
+        }
+        fn native(&self, _: &mut dyn GuestMemory, prepare_draw: bool) -> Option<Arc<NativeSet>> {
+            assert!(!prepare_draw);
+            Some(Arc::new(self.set.clone()))
+        }
+        fn want(&self, model: u32) {
+            self.asked.lock().unwrap().push(model);
+        }
+        fn model_load(&self, model: u32) -> Option<ModelLoad> {
+            Some(ModelLoad {
+                worker: true,
+                asked: self.asked.lock().unwrap().contains(&model),
+                pending: model == PENDING,
+                ..Default::default()
+            })
+        }
+        fn draw(&self, _: &mut dyn GuestMemory, _: &FrameScene, _: &View, _: ViewSlot, _: u32, _: &[u32]) -> Outcome {
+            panic!("prefetch must not draw")
+        }
+    }
+
+    const PENDING: u32 = 0x4141_0004;
+
+    #[test]
+    fn the_pose_queues_all_missing_models_once_before_sections_can_stop_at_the_first() {
+        let mut host = Loader::default();
+        let (arms, weapon, body) = (0x4141_0001, 0x4141_0002, 0x4141_0003);
+        host.set.node_maps.insert(body, vec![]);
+        let mut m = FakeGuest::new();
+        let table = 0x60000;
+        let rows = 0x004c_1bd8;
+        m.map(guest_layout::tags::TAG_ENTRIES_GLOBAL, 4).map(table, 0x100).map(rows - 4, 0x4000)
+            .put_u32(guest_layout::tags::TAG_ENTRIES_GLOBAL, table).put_u32(rows - 4, 5);
+        for (i, model) in [arms, weapon, weapon, body, PENDING].into_iter().enumerate() {
+            let entry = table + (model & 0xffff) * 16;
+            m.put_u32(rows + i as u32 * 0xd0c, model)
+                .put_u32(entry, u32::from_be_bytes(*b"mode")).put_u32(entry + 4, model).put_u32(entry + 8, 0x61000);
+        }
+        prefetch(&host, &mut m);
+        assert_eq!(*host.asked.lock().unwrap(), [arms, weapon]);
+        prefetch(&host, &mut m);
+        assert_eq!(*host.asked.lock().unwrap(), [arms, weapon]);
+
+        host.asked.lock().unwrap().clear();
+        m.put_u32(rows - 4, 6);
+        prefetch(&host, &mut m);
+        assert!(host.asked.lock().unwrap().is_empty());
+        m.put_u32(rows - 4, 3).put_u32(rows, arms ^ (1 << 16)).put_u32(rows + 0xd0c, u32::MAX);
+        prefetch(&host, &mut m);
+        assert_eq!(*host.asked.lock().unwrap(), [weapon], "a stale or absent row cannot hide a valid later one");
+    }
+}
+
+#[cfg(test)]
 mod gate_tests {
     use super::*;
     use guest_layout::testing::FakeGuest;
@@ -819,6 +910,22 @@ mod gate_tests {
         g.put_u32(0x004e_034c, 0x0063_0000).put_u32(0x0063_0000 + 0x138, 4);
         g.put_u32(0x004e_6948, 0x0063_0800).put_u32(0x0063_0800 + 8, 2);
         g
+    }
+
+    #[test]
+    fn only_the_active_scripted_unit_camera_preempts_the_pose() {
+        let mut g = guest(7, 7);
+        let observer = 0x0063_0400;
+        g.put_u32(0x0051_0c6c, observer).put_u16(observer + 2, 1);
+        g.put_u8(SLOT, 0);
+        assert_eq!(gate(&g).unwrap(), "pose_zero_no_slot_on");
+        g.map(0x004c_1000, 0x1000).put_u32(0x004c_1bd0, u32::MAX);
+        g.put_u8(observer, 1).put_u16(observer + 2, 4).put_u32(observer + 0x3c, 7);
+        assert_eq!(gate(&g).unwrap(), "pose_zero_no_slot_on");
+        g.put_u32(0x004c_1bd0, 7);
+        assert_eq!(gate(&g).unwrap(), "observer_unit");
+        g.put_u8(observer, 0);
+        assert_eq!(gate(&g).unwrap(), "pose_zero_no_slot_on");
     }
 
     #[test]

@@ -1,17 +1,17 @@
 //! Each Halo 1 structure BSP of a level, in Halo 1's order, converted into
-//! the base's BSP slot of the same index or, past the base's count, new
-//! `sbsp`/`ltmp` tags under Halo 1's name: `h1_convert`'s collision, render geometry, materials, MOPP
+//! newly allocated `sbsp`/`ltmp` tags under its source name. Each pair
+//! holds the converted collision, render geometry, materials, MOPP
 //! and lightmap (docs/games/h1/multiplayer/multiplayer.md, "The converted structure
 //! BSP"), plus AI pathfinding generated from the collision
 //! (`pathfind::generate`, docs/formats/tags/pathfinding.md) at `sbsp+0xc4`.
 
 use std::collections::BTreeMap;
-use std::io::{Read, Seek};
 
 use h1_convert::structure::{self, Mesh, Section, Structure, Templates};
 use h1_map::H1Map;
+use h1_objects::base::Base;
 use map::build::{TagPayload, TagSet};
-use map::{Map, TagId};
+use map::TagId;
 use tags::collision::Bsp;
 use tags::pathfinding::PathfindingData;
 
@@ -24,7 +24,7 @@ pub const PATHFINDING: u32 = 0xc4;
 pub struct Prepared {
     /// Halo 1 BSP index.
     pub index: usize,
-    /// Halo 1 BSP tag name, which a BSP past the base's slots takes.
+    /// Halo 1 BSP tag name.
     pub name: String,
     pub collision: Bsp,
     pub collision_materials: usize,
@@ -73,7 +73,7 @@ pub struct BspReport {
     pub links: usize,
     pub flipped: bool,
     /// Shader copies drawing Halo 1's textures, Halo 1 bitmaps converted
-    /// for them, and materials left on the base's textures (with why).
+    /// for them, and notes from shader conversion.
     pub textures: (usize, usize, Vec<String>),
     /// Halo 1's portals, kept (`h1_convert::clusters::portals`).
     pub portals: usize,
@@ -126,9 +126,9 @@ fn fnv(sections: &[Section]) -> u32 {
 
 /// Prepares every Halo 1 BSP, in Halo 1's order, so `switch_bsp`, zone
 /// and placement BSP indices keep their meaning.
-pub fn prepare_all<R: Read + Seek>(
+pub fn prepare_all(
     h1: &H1Map,
-    base: &mut Map<R>,
+    base: &Base,
     ambience: &h1_convert::ambience::Ambience,
     report: &mut Report,
 ) -> Result<Vec<Prepared>> {
@@ -161,11 +161,11 @@ pub fn prepare_all<R: Read + Seek>(
     Ok(out)
 }
 
-fn prepare<R: Read + Seek>(
+fn prepare(
     h1: &H1Map,
     r: &h1_map::BspRef,
     index: usize,
-    base: &mut Map<R>,
+    base: &Base,
     ambience: &h1_convert::ambience::Ambience,
 ) -> Result<Prepared> {
     let src = h1.structure_bsp(r)?;
@@ -218,7 +218,13 @@ fn prepare<R: Read + Seek>(
     let templates = Templates::default();
     let picks: Vec<_> = names.into_iter().enumerate().collect();
     let materials = (0..picks.len()).collect();
-    let mut textures = h1_convert::textures::plan_bsp(h1, base, &picks, &src.collision_materials()?)?;
+    let mut textures = h1_convert::textures::stored_bsp(
+        h1,
+        &base.materials,
+        &base.model_shader.library,
+        &picks,
+        &src.collision_materials()?,
+    )?;
     textures
         .notes
         .extend(no_draw.iter().map(|n| h1_convert::textures::no_draw_note(n)));
@@ -282,7 +288,7 @@ impl Prepared {
             .collect()
     }
 
-    /// Writes the BSP and lightmap into the base's `sbsp`/`ltmp` slots,
+    /// Writes the BSP and lightmap into new `sbsp`/`ltmp` slots,
     /// the lightmap bitmap as a new tag, and the pathfinding into the BSP.
     /// `indoor` is the scenario's atmosphere element holding the level's
     /// indoor fog, which every skyless cluster names (`None`: there is

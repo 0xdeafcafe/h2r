@@ -119,7 +119,7 @@ mod tests {
         assert!(!reply.contains("\"error\""), "{reply}");
         assert_eq!(
             crate::sandbox::get(),
-            "mix:hud=halo1,weapons=halo1,vehicles=halo1,bipeds=halo1,gameplay=halo1,campaign=native"
+            "mix:hud=halo1,weapons=halo1,vehicles=halo1,bipeds=halo1,gameplay=halo1,campaign=native,campaign_gameplay=native"
         );
         crate::sandbox::set(crate::sandbox::NATIVE);
     }

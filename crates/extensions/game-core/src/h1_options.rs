@@ -1,10 +1,10 @@
 //! The sandbox a level is played in, as the "Sandbox" rows on the pregame
 //! screens (docs/games/h1/asset-store.md, "Settings").
 //!
-//! - **Campaign:** on the Skulls page between the difficulty and a Halo 1
-//!   level (`crate::skulls_screen`), under Start Level and above the
-//!   skulls: [`CAMPAIGN`], its own Sandbox (`game.sandbox.campaign`, no
-//!   Custom: a mix is multiplayer only) and Gameplay. A on it opens the value picker.
+//! - **Campaign:** on Mission Setup between difficulty and confirmation
+//!   (`crate::skulls_screen`), under Review Mission and above
+//!   the skulls. [`CAMPAIGN`] offers Sandbox, Gameplay and AI Characters.
+//!   A opens the value picker.
 //! - **Multiplayer:** a "Sandbox..." row on a custom game's Game Setup
 //!   dialog, next to the map and game type, for every map
 //!   (`crate::h1_options_row`), opens the Sandbox page ([`page`]): the
@@ -21,8 +21,7 @@
 //! level's own game, "Native", a sandbox of the set, or "Custom"), and
 //! `game.sandbox.hud`, `.weapons`, `.vehicles` and `.bipeds` the axes it is
 //! made of. A opens
-//! the value picker on either page; left or right steps to the next
-//! choice. The store saves it and ([`install_switches`])
+//! the value picker on either page. Only multiplayer steps sideways. The store saves it and ([`install_switches`])
 //! `crate::sandbox::set` puts the axes' mix id in force at once: the vfs
 //! level backend reads it at the level's next open. The health model and
 //! the HUD follow the image that open serves, not these rows.
@@ -32,8 +31,8 @@ use std::sync::Arc;
 use settings::{Choice, Def, Kind, Store, Value};
 
 use crate::setting_defs::{
-    GAME_SANDBOX, GAME_SANDBOX_BIPEDS, GAME_SANDBOX_CAMPAIGN, GAME_SANDBOX_GAMEPLAY, GAME_SANDBOX_HUD,
-    GAME_SANDBOX_VEHICLES, GAME_SANDBOX_WEAPONS,
+    GAME_SANDBOX, GAME_SANDBOX_BIPEDS, GAME_SANDBOX_CAMPAIGN, GAME_SANDBOX_CHARACTERS,
+    GAME_SANDBOX_GAMEPLAY, GAME_SANDBOX_HUD, GAME_SANDBOX_VEHICLES, GAME_SANDBOX_WEAPONS,
 };
 use crate::ui_kit::ids::{self, Family};
 use crate::ui_kit::screen::KitScreen;
@@ -106,9 +105,17 @@ pub static CAMPAIGN_SANDBOX: OptionRow = OptionRow {
     def: &GAME_SANDBOX_CAMPAIGN,
     label: "Sandbox",
     means: AXIS_MEANS,
-    explain: "Which game's weapons, vehicles, characters and HUD this campaign \
-              level plays with. Native keeps the level's own game's. Halo 1, \
-              Halo 2 or Halo 3 swaps in that game's. From the next load.",
+    explain: "Which game's weapons, vehicles, player units and HUD this campaign uses. \
+              Native keeps the level's own. AI Characters can follow this choice. \
+              From the next load.",
+};
+
+pub static AI_CHARACTERS: OptionRow = OptionRow {
+    def: &GAME_SANDBOX_CHARACTERS,
+    label: GAME_SANDBOX_CHARACTERS.label,
+    means: &["match Sandbox.", "the level's AI.", "Halo 1 AI.", "Halo 2 AI.", "Halo 3 AI."],
+    explain: "Choose which game's AI characters appear. Follow Sandbox uses the campaign Sandbox choice. \
+              Native uses the level's own AI characters. From the next load.",
 };
 
 pub static HUD: OptionRow = OptionRow {
@@ -143,17 +150,17 @@ pub static BIPEDS: OptionRow = OptionRow {
               this level plays with. Native keeps the level's own game's. From the next load.",
 };
 
-/// The campaign's options, above the skulls on the Skulls page: its own
-/// Sandbox (no Custom: its setting has none) and the Gameplay axis.
-pub static CAMPAIGN: &[&OptionRow] = &[&CAMPAIGN_SANDBOX, &GAMEPLAY];
+/// The campaign's options, above the skulls on the Skulls page.
+pub static CAMPAIGN: &[&OptionRow] = &[&CAMPAIGN_SANDBOX, &GAMEPLAY, &AI_CHARACTERS];
 /// A multiplayer game's options, on the Sandbox page: its doc's rows, in
 /// order.
 pub static MULTIPLAYER: &[&OptionRow] = &[&SANDBOX, &GAMEPLAY, &HUD, &WEAPONS, &VEHICLES, &BIPEDS];
 /// Every row, each once: the order its strings are numbered in.
-pub static ALL: &[&OptionRow] =
-    &[&SANDBOX, &GAMEPLAY, &CAMPAIGN_SANDBOX, &HUD, &WEAPONS, &VEHICLES, &BIPEDS];
+pub static ALL: &[&OptionRow] = &[
+    &SANDBOX, &GAMEPLAY, &CAMPAIGN_SANDBOX, &HUD, &WEAPONS, &VEHICLES, &BIPEDS, &AI_CHARACTERS,
+];
 
-const _: () = assert!(ROW_IDS + PER_ROW * 7 <= IDS.len);
+const _: () = assert!(ROW_IDS + PER_ROW * ALL.len() as u32 <= IDS.len);
 
 fn index(row: &OptionRow) -> u32 {
     ALL.iter()
@@ -189,14 +196,28 @@ pub fn description_id(row: &OptionRow) -> u32 {
     IDS.base + ROW_IDS + PER_ROW * index(row) + MAX_CHOICES
 }
 
-/// `row`'s label showing choice `i`: "Sandbox: Halo 1".
-pub fn label(row: &OptionRow, i: usize) -> String {
-    format!("{}: {}", row.label, choices(row)[i].label)
+/// The level-select skin has 190 units for both the name and value.
+/// Keep the full AI Characters title on the picker and confirmation.
+pub fn inline_name(row: &OptionRow) -> &'static str {
+    if row == &AI_CHARACTERS { "AI" } else { row.label }
 }
 
-/// `row`'s description on the campaign's page: every choice it offers
-/// ([`campaign_choices`]), said plainly.
+/// `row`'s label showing choice `i`: "Sandbox: Halo 1".
+pub fn label(row: &OptionRow, i: usize) -> String {
+    format!("{}: {}", inline_name(row), choices(row)[i].label)
+}
+
+/// Short setup help. The picker has room for the full explanation.
 pub fn description(row: &OptionRow) -> String {
+    if row == &CAMPAIGN_SANDBOX {
+        return "Choose the weapons, vehicles, player models and HUD. Native keeps the level's own set.".into();
+    }
+    if row == &GAMEPLAY {
+        return "Choose the movement, physics, damage and health rules. Native keeps the level's own rules.".into();
+    }
+    if row == &AI_CHARACTERS {
+        return "Choose which game's AI characters appear. Follow Sandbox matches your Sandbox choice.".into();
+    }
     campaign_choices(row)
         .iter()
         .zip(row.means)
@@ -387,19 +408,20 @@ mod tests {
     }
 
     #[test]
-    fn each_screen_lists_its_rows_native_by_default() {
+    fn each_screen_lists_its_rows_with_their_defaults() {
         let s = Store::defaults(DEFS);
         let names = |rows: &[&OptionRow]| rows.iter().map(|r| r.label).collect::<Vec<_>>();
         assert_eq!(
             names(MULTIPLAYER),
             ["Sandbox", "Gameplay", "HUD", "Weapons", "Vehicles", "Bipeds"]
         );
-        assert_eq!(names(CAMPAIGN), ["Sandbox", "Gameplay"], "the campaign's own Sandbox, then Gameplay");
+        assert_eq!(names(CAMPAIGN), ["Sandbox", "Gameplay", "AI Characters"]);
         assert_eq!(CAMPAIGN[0].def.key, "game.sandbox.campaign");
         assert!(!choices(CAMPAIGN[0]).iter().any(|c| c.name == "custom"));
         for r in ALL {
             assert_eq!(current(&s, r), 0, "{}", r.label);
         }
+        assert_eq!(current_label(&s, &AI_CHARACTERS), "Follow Sandbox");
         assert_eq!(current(&s, &SANDBOX), 0);
         assert_eq!(current_label(&s, &SANDBOX), "Native");
         assert_eq!(label(&SANDBOX, 1), "Sandbox: Halo 1");
@@ -430,6 +452,34 @@ mod tests {
             description(&SANDBOX),
             "Native: its own game's. Halo 1: Halo 1's. Halo 2: Halo 2's. Halo 3: Halo 3's."
         );
+    }
+
+    #[test]
+    fn ai_characters_append_string_ids_and_filter_unavailable_games() {
+        for (row, offset) in [
+            (&SANDBOX, 4), (&GAMEPLAY, 10), (&CAMPAIGN_SANDBOX, 16), (&HUD, 22),
+            (&WEAPONS, 28), (&VEHICLES, 34), (&BIPEDS, 40), (&AI_CHARACTERS, 46),
+        ] {
+            assert_eq!(label_id(row, 0), IDS.base + offset);
+            assert_eq!(description_id(row), IDS.base + offset + 5);
+        }
+        let ids: Vec<_> = choices(&AI_CHARACTERS).iter().map(|choice| choice.name).collect();
+        assert_eq!(ids, ["sandbox", "native", "halo1", "halo2", "halo3"]);
+
+        let s = Arc::new(Store::defaults(DEFS));
+        let offers = |id: &str| matches!(id, "sandbox" | "native" | "halo2");
+        let pick = pick_with(&s, &AI_CHARACTERS, &offers);
+        assert_eq!(pick.values, ["Follow Sandbox", "Native", "Halo 2"]);
+        assert_eq!(pick.current, 0);
+        (pick.set)(2);
+        assert_eq!(current_label(&s, &AI_CHARACTERS), "Halo 2");
+
+        let none = |id: &str| matches!(id, "sandbox" | "native");
+        let held = pick_with(&s, &AI_CHARACTERS, &none);
+        assert_eq!(held.values, ["Follow Sandbox", "Native", "Halo 2"]);
+        assert_eq!(held.current, 2);
+        (held.set)(0);
+        assert_eq!(pick_with(&s, &AI_CHARACTERS, &none).values, ["Follow Sandbox", "Native"]);
     }
 
     /// The multiplayer page is the shared settings dialog: its row is

@@ -51,8 +51,8 @@ fn skull_text(id: u32) -> Option<String> {
 }
 
 impl Describe for SkullsScreen {
-    /// Both pages, one design (docs/extensions/game/skulls.md "The page"): Start
-    /// Level (campaign), the options, then the skulls; a row A changes is
+    /// Both pages, one design (docs/extensions/game/skulls.md "The page"): Review
+    /// Mission (campaign), the options, then the skulls; a row A changes is
     /// `components::row::pick` on the one-text skin ("Mythic: On"), a
     /// locked skull `components::row::disabled` (its name alone), each
     /// with its own legend ([`skulls_menu::RowLegend`]) and its help.
@@ -77,11 +77,11 @@ impl Describe for SkullsScreen {
         s.content.row_help = true;
         s.content.required_icons.push("art.1".into());
         s.footer = true;
-        // The screen's legend is its first row kind's: Start Level's on
+        // The screen's legend is its first row kind's: Review Mission on
         // the campaign page, a skull's on the multiplayer one. Each row
         // carries its own.
         let first = if campaign {
-            skulls_menu::RowLegend::Start
+            self.row_legend(0)
         } else {
             skulls_menu::RowLegend::Setting
         };
@@ -107,6 +107,9 @@ impl Describe for SkullsScreen {
             };
             let spec = if campaign {
                 match self.page_row(row) {
+                    Some(PageRow::Review) => RowSpec::action(skulls_menu::REVIEW)
+                        .press(Press::Open(crate::skulls_screen::start::SCREEN.into()))
+                        .describe(skulls_menu::REVIEW_DESCRIPTION),
                     Some(PageRow::Start) => RowSpec::action(skulls_menu::START)
                         .press(Press::Act)
                         .describe(skulls_menu::START_DESCRIPTION),
@@ -114,7 +117,7 @@ impl Describe for SkullsScreen {
                         let names: Vec<&str> =
                             crate::h1_options::campaign_choices(o).iter().map(|c| c.label).collect();
                         let at = crate::h1_options::current(&self.store(), o).min(names.len() - 1);
-                        kit_row::pick(o.label, &names, at)
+                        kit_row::pick(crate::h1_options::inline_name(o), &names, at)
                             .describe(&crate::h1_options::description(o))
                     }
                     Some(PageRow::Skull(i)) => {
@@ -270,7 +273,7 @@ pub fn account_spec(a: &crate::account_screen::AccountScreen, now: i64) -> Scree
 
 /// The screens `h2 ui preview` knows, including the design specimens
 /// and layout gallery. Append new screens to preserve existing ids.
-pub const NAMES: [&str; 92] = [
+pub const NAMES: [&str; 94] = [
     "forge.objects",
     "forge.properties",
     "forge.tools",
@@ -282,6 +285,7 @@ pub const NAMES: [&str; 92] = [
     "forge.games",
     "forge.variants",
     "forge.variant",
+    "campaign-home",
     "campaigns",
     "skulls",
     "skulls.h1",
@@ -363,6 +367,7 @@ pub const NAMES: [&str; 92] = [
     crate::firefight_options::WAVE_SETS_SCREEN,
     "siege.variants",
     crate::ui_kit::screen_ids::OBJECT_ACTIONS,
+    crate::skulls_screen::start::SCREEN,
 ];
 
 /// The value picker as the Map Variant row opens it, with two usable map
@@ -685,15 +690,25 @@ pub fn list_page(name: &str) -> Option<ListPage> {
     };
     let list = Some;
     match name {
-        "skulls" => {
+        "skulls" | "skulls.h1" | crate::skulls_screen::start::SCREEN => {
+            use crate::skulls_screen::{PageFlow, start};
             let s = SkullsScreen::new(skull_store());
-            s.open("Chief".into());
-            list(skulls_page(s))
-        }
-        "skulls.h1" => {
-            let s = SkullsScreen::new(skull_store());
-            s.open_with("Chief".into(), crate::h1_options::CAMPAIGN);
-            list(skulls_page(s))
+            let mut mission = start::Mission::sample();
+            let options = if name == "skulls" {
+                mission.game = "Halo 2".into();
+                mission.level = "Outskirts".into();
+                &[][..]
+            } else {
+                crate::h1_options::CAMPAIGN
+            };
+            s.open_for("Chief".into(), options, Some(mission));
+            if name == start::SCREEN {
+                let start = Arc::new(start::Start(Arc::new(s)));
+                let class = start.class(Arc::new(PageFlow::default()));
+                list(ListPage::new(class, described(&start)))
+            } else {
+                list(skulls_page(s))
+            }
         }
         "skulls.mp" => {
             let s = Arc::new(SkullsScreen::multiplayer(skull_store()));
@@ -736,6 +751,13 @@ pub fn list_page(name: &str) -> Option<ListPage> {
                 )),
                 _ => list(ListPage::new(join, described(&Arc::new(JoinRows(lobby))))),
             }
+        }
+        "campaign-home" => {
+            let state = campaign_picker_sample().state;
+            let level = &state.built[0].levels[3];
+            state.progress.launched("Chief", "halo1", level, 2, false);
+            let rows = Arc::new(crate::campaign_menu::Home::new(state));
+            list(ListPage::new(rows.clone().class(), described(&rows)))
         }
         "campaigns" => {
             let rows = Arc::new(campaign_picker_sample());
@@ -867,7 +889,7 @@ mod tests {
         let s = sample("skulls").unwrap();
         assert_eq!(
             crate::ui_kit::input::footer_legend(&s.prompts),
-            skulls_menu::PROMPT
+            skulls_menu::REVIEW_PROMPT
         );
         for (row, r) in s.rows.iter().enumerate() {
             let focused = ScreenSpec {

@@ -39,7 +39,9 @@ fn source() -> BipedSource {
         bounding_radius: 0.75,
         bounding_offset: [0.0, 0.0, 0.4],
         nodes: names(&["pelvis", "spine", "head"]),
+        head_marker_node: None,
         markers: names(&["head", "right_hand", "left_hand"]),
+        hand_markers: [None, None],
         hud: Some(k(b"nhdt", "halo3\\ui\\chud\\spartan_h3_hud")),
         numbers: None,
         materials: (None, None),
@@ -102,6 +104,71 @@ fn spartan_biped_takes_its_model_over_the_template() {
     assert_eq!(losses, vec!["unit.left_hand_node: the model has no marker left_hand_halo2".to_owned()]);
 }
 
+#[test]
+fn ai_hand_markers_follow_the_converted_rig() {
+    let mut src = source();
+    src.hand_markers = [Some("left_hand".into()), Some("right_hand".into())];
+    let (tag, _) = spartan_biped(&template_tag(), &src).unwrap();
+    let d = Defs::builtin().group(FourCC(*b"bipd")).unwrap();
+    let r = defs::decode(d, &tag).unwrap();
+    assert_eq!(r.at("unit.right_hand_node"), Some(&Val::text("left_hand")));
+    assert_eq!(r.at("unit.left_hand_node"), Some(&Val::text("right_hand")));
+}
+
+#[test]
+fn a_head_marker_binds_the_hunter_without_renaming_its_skeleton() {
+    let mut src = source();
+    src.nodes = names(&["pelvis", "headextend", "neck"]);
+    src.head_marker_node = Some(1);
+    src.hud = None;
+    let (tag, losses) = spartan_biped(&template_tag(), &src).unwrap();
+    let d = Defs::builtin().group(FourCC(*b"bipd")).unwrap();
+    let r = defs::decode(d, &tag).unwrap();
+    assert_eq!(r.at("head_node_index"), Some(&Val::Int(1)));
+    assert!(!losses.iter().any(|l| l.contains("head_node_index")));
+}
+
+fn check_character_chain(c: &Spartan, graph: &str) {
+    let find = |key: &TagKey| c.object.tags.iter().find(|t| t.key == *key).unwrap_or_else(|| panic!("missing {key}"));
+    let hlmt = find(&c.biped.hlmt).to_store().unwrap();
+    let d = Defs::builtin().group(FourCC(*b"hlmt")).unwrap();
+    let h = defs::decode(d, &hlmt.tag).unwrap();
+    let expected = TagKey::new(FourCC(*b"jmad"), format!("halo3\\{graph}"));
+    assert_eq!(h.at("animation"), Some(&Val::Datum(Target::Key(expected.clone()))));
+    assert!(!find(&expected).to_store().unwrap().raws.is_empty());
+    for (field, group) in [("render_model", b"mode"), ("collision_model", b"coll"), ("physics_model", b"phmo")] {
+        let Some(Val::Ref { target: Target::Key(key), .. }) = h.at(field) else { panic!("missing {field}") };
+        assert_eq!(key.group.0, *group);
+        assert!(key.path.starts_with("halo3\\"));
+        find(key).to_store().unwrap();
+    }
+}
+
+#[test]
+#[ignore = "reads the Halo 3 disc ($H3_ISO) and the Halo 2 disc ($H2_DISC)"]
+fn disc_campaign_ai_units_have_their_own_models_and_resolved_animations() {
+    let Some(path) = iso_path() else { return };
+    let mut set = h3_map::disc::open_set(|| std::fs::File::open(&path).map(std::io::BufReader::new), AI_MAP).unwrap();
+    let materials = crate::materials::read_globals(&mut set.main).unwrap();
+    let globals = crate::materials::globals(&disc_halo2_globals(), &materials);
+    for unit in AI_UNITS {
+        let c = convert_ai_with(&mut set, "halo3\\", &globals, unit, None, None)
+            .unwrap_or_else(|e| panic!("{}: {e}", unit.role));
+        assert_eq!(c.biped.key, TagKey::new(FourCC(*b"bipd"), format!("halo3\\{}", unit.biped)));
+        assert_eq!(c.biped.hud, None);
+        assert!(!c.object.materials.is_empty(), "{}", unit.role);
+        assert!(!c.object.tags.iter().any(|t| t.key.path.contains("\\fp\\")));
+        let mut template = template_tag();
+        template.key = TagKey::new(FourCC(*b"bipd"), unit.halo2_template);
+        let (tag, losses) = spartan_biped(&template, &c.biped).unwrap();
+        assert_eq!(tag.tree().unwrap().format, TagFormat::Halo3);
+        assert!(!losses.iter().any(|l| l.contains("node_index")), "{}: {losses:?}", unit.role);
+        // Crewmen share the Marine rig on the disc.
+        let graph = if unit.role == "crewman" { r"objects\characters\marine\marine" } else { unit.biped };
+        check_character_chain(&c, graph);
+    }
+}
+
 /// Guardian's Spartan: the `hlmt`, `coll` and `phmo` beside its models and
 /// graphs, the physics model a ragdoll over several bodies, the collision's
 /// materials Halo 2's, and the biped's node and marker names on its model.
@@ -134,6 +201,24 @@ fn disc_spartan_converts_with_its_collision_and_physics() {
     eprintln!("{:#?}", s.object.losses);
 }
 
+#[test]
+#[ignore = "reads the Halo 3 and Halo 2 discs"]
+fn disc_sierra_player_uses_the_campaign_body_and_hands() {
+    let Some(path) = iso_path() else { return };
+    let mut set = h3_map::disc::open_set(
+        || std::fs::File::open(&path).map(std::io::BufReader::new), "010_jungle",
+    ).unwrap();
+    let numbers = spartan_numbers(&mut set).unwrap();
+    let s = convert_player(&mut set, "halo3\\", &disc_halo2_globals(), &CHIEF).unwrap();
+    assert_eq!(s.biped.numbers.as_ref().unwrap().standing_camera_height, numbers.standing_camera_height);
+    for path in [CHIEF.biped, CHIEF.fp_hands, CHIEF.fp_body] {
+        let model = TagKey::new(FourCC(*b"mode"), format!("halo3\\{path}"));
+        assert!(s.object.tags.iter().any(|t| t.key == model), "{model}");
+    }
+    assert!(s.object.tags.iter().all(|t| !t.key.path.contains("mp_masterchief")));
+    assert!(s.biped.hud.is_some());
+}
+
 /// The multiplayer Elite converts on Guardian by the same chain as the
 /// Spartan, from its own tags: its biped, hands and body models, collision,
 /// physics and graphs; its weapons' first-person graphs are the Arbiter's
@@ -149,6 +234,7 @@ fn disc_elite_converts_from_its_own_tags() {
     let mut set =
         h3_map::disc::open_set(|| std::fs::File::open(&path).map(std::io::BufReader::new), "guardian").unwrap();
     let s = convert_player(&mut set, "halo3\\", &halo2, &ELITE).unwrap();
+    check_character_chain(&s, r"objects\characters\dervish\dervish");
     let groups: Vec<[u8; 4]> = s.object.tags.iter().map(|t| t.key.group.0).collect();
     for g in [b"mode", b"hlmt", b"coll", b"phmo", b"jmad"] {
         assert!(groups.contains(g), "{}: {groups:?}", FourCC(*g));
@@ -219,7 +305,15 @@ pub(crate) fn h3_biped() -> Biped {
     float(&mut b, 0x328, 3.8);
     float(&mut b, 0x32c, 10.0);
     float(&mut b, 0x334, 1.7);
+    float(&mut b, 0x338, 0.63);
+    float(&mut b, 0x33c, 0.41);
     float(&mut b, 0x340, 0.25);
+    float(&mut b, 0x344, 0.26);
+    float(&mut b, 0x348, 1.57);
+    float(&mut b, 0x34c, 0.75);
+    float(&mut b, 0x350, 0.53);
+    float(&mut b, 0x354, 0.5);
+    float(&mut b, 0x358, 0.13);
     float(&mut b, 0x36c, 0.875);
     float(&mut b, 0x370, 5.0);
     word(&mut b, 0x38c, 1 | 1 << 2 | 1 << 7); // biped_flags_2
@@ -318,6 +412,28 @@ fn a_biped_s_numbers_land_in_the_retail_fields_and_the_extension() {
     assert_eq!(r.at("h3_flags_2"), Some(&Val::Flags(1)), "bit 7 is the extension's bit 0");
     assert_eq!(r.at("flying_flags"), Some(&Val::Flags(1)));
     assert!(losses.iter().any(|l| l == "biped_flags with no Halo 2 bit: random_speed_increase"), "{losses:?}");
+}
+
+/// The retail Elite template's vertical scale is 0.75. The two games'
+/// multiplayer eye heights coincide, so use distinct heights as well.
+#[test]
+fn the_camera_comes_from_the_source_biped() {
+    let d = Defs::builtin().group(FourCC(*b"bipd")).unwrap();
+    let template = template_tag();
+    let mut r = defs::decode(d, &template).unwrap();
+    r.set("standing_camera_height", Val::Float(0.62)).unwrap();
+    r.set("crouching_camera_height", Val::Float(0.45)).unwrap();
+    r.set("camera_vertical_movement_scale", Val::Float(0.75)).unwrap();
+    let template = defs::encode(d, template.key, &r, Region::Metadata).unwrap();
+    let mut src = source();
+    src.numbers = Some(h3_biped());
+    let (tag, _) = spartan_biped(&template, &src).unwrap();
+    let root = &tag.tree().unwrap().nodes[0].bytes;
+    let camera: [f32; 9] = std::array::from_fn(|i| {
+        let at = 0x218 + 4 * i;
+        f32::from_le_bytes(root[at..at + 4].try_into().unwrap())
+    });
+    assert_eq!(camera, [0.63, 0.41, 0.25, 0.26, 1.57, 0.75, 0.53, 0.5, 0.13]);
 }
 
 /// The written `bipd` is in Halo 3's format (the `bipd·h3` marker), reads
@@ -548,6 +664,9 @@ fn disc_both_bipeds_carry_the_retail_numbers() {
             ("maximum_hard_landing_velocity", 10.0),
             ("death_hard_landing_velocity", 0.0),
             ("stun_duration", 1.7),
+            ("standing_camera_height", 0.62),
+            ("crouching_camera_height", 0.45),
+            ("camera_vertical_movement_scale", 0.5),
             ("crouch_transition_velocity", 5.0),
             ("height_standing", 0.725),
             ("height_crouching", 0.5),

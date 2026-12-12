@@ -175,7 +175,7 @@ sandbox rows feed the ladder:
 
 | Row | Means | Shipped |
 |---|---|---|
-| `homes: { <facet>: [models] }` | the models this sandbox's objects carry the facet for; absent, its own model | Halo 1: `unit.hud: [halo1, halo2]`, the pair `hud_swap` picks from at game start |
+| `homes: { <facet>: [models] }` | the models this sandbox's objects carry the facet for; absent, its own model | Each shipped sandbox supplies its own unit HUD |
 | `donors: { <kind>: <role> }` | the role whose object fills a kind's gap (rung 4) | all three: `unit: player.multiplayer` |
 
 Worked rows, all from the one ladder:
@@ -183,12 +183,12 @@ Worked rows, all from the one ladder:
 | Mix | Object, facet | Rung | Result |
 |---|---|---|---|
 | `hud=halo2,bipeds=halo3` | Halo 3's Spartan, `unit.hud` | 2 | Halo 2's player unit's HUD |
-| `hud=halo2,bipeds=halo1` | Halo 1's cyborg, `unit.hud` | 1 | its own (Halo 1's `homes` hold `halo2`) |
+| `hud=halo2,bipeds=halo1` | Halo 1's cyborg, `unit.hud` | 2 | Halo 2's Chief HUD |
 | `hud=halo2,weapons=halo1` | Halo 1's assault rifle, `weapon.hud` | 2 | the SMG's panel |
 | `hud=halo1,weapons=halo2` | Halo 2's carbine, `weapon.hud` | 3 | Halo 1's pistol's (Halo 1 aliases the carbine to it) |
 | `hud=halo2,vehicles=halo3` | Halo 3's Warthog, `vehicle.prompts` | 2 | Halo 2's Warthog's seat entry prompts and flip prompt, seat by seat of a kind (a vehicle Halo 2 has no role for keeps its own: none-row) |
 | `hud=halo2,weapons=halo3` | Halo 3's turrets, `weapon.hud` | none-row | their own (Halo 2 says `none`) |
-| `hud=halo2,weapons=halo3` | Halo 3's Elite, `unit.hud` | 4 | Halo 2's multiplayer Chief's (Halo 2 has no Elite row) |
+| `hud=halo2,bipeds=halo3` | Halo 3's Elite, `unit.hud` | 2 | Halo 2's multiplayer Elite HUD |
 | `bipeds=halo2,gameplay=halo3` | Halo 2's Spartan, `unit.movement` | 2 | Halo 3's Spartan's numbers, Halo 3's step |
 | the same | a Halo 2 Grunt, `unit.movement` | 4 | Halo 3's kind donor's numbers |
 | `hud=halo2,gameplay=halo1` | the HUD, `hud.parts.health_meter` | 2 | the part Halo 2's sandbox declares for a model that shows health |
@@ -238,15 +238,11 @@ weapon.hud
   ...
 ```
 
-The check of slice 0 is a test over every mix of the shipped sandboxes'
-`hud`, `weapons` and `bipeds` axes
-(`sandbox_the_ladder_fills_todays_mixes_as_the_patches_did`): the ladder
-fills the player units' and weapons' HUDs as the patches it replaced did,
-except that Halo 2's units under Halo 1's HUD draw Halo 1's (the patch
-left them Halo 2's, though Halo 2's units carry no Halo 1 HUD to swap
-to). The Elite follows the `hud` axis
-(`sandbox_shipped_elites_draw_the_hud_axiss_player_hud`); the patch drew
-the `weapons` axis's Elite HUD row whatever the HUD.
+The unit and weapon HUD tests exercise every combination of the shipped
+HUD, Weapons and Bipeds choices. Multiplayer representation 3 takes its
+Elite body, camera and vitality from Bipeds and the first-person hands from
+Weapons. Its HUD follows the HUD axis
+(`sandbox_shipped_elites_draw_the_hud_axiss_player_hud`).
 
 ## Runtime: where per-game behaviour stays
 

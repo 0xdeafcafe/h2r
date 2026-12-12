@@ -130,6 +130,40 @@ fn target(r: &Record, path: &str) -> (u32, Option<TagId>) {
 
 #[test]
 #[ignore = "reads the Halo 1 disc ($H1_ISO) and the Halo 2 disc ($H2_DISC)"]
+fn b30_firing_sound_and_first_person_flashes_share_the_first_tick() {
+    use h1_objects::particles::{TICK, VIEW_FIRST_PERSON, VIEW_THIRD_PERSON};
+
+    let m = h1_level("b30").unwrap();
+    let base = Base::read(&mut h2_map("05a_deltaapproach")).unwrap();
+    let mut c = Converter::new(&m, &base);
+    let rifle = m.find(Group::new(b"weap"), r"weapons\assault rifle\assault rifle").unwrap();
+    let w = h1::Weapon::read(&m, rifle).unwrap();
+    let fire = m.tag(w.triggers[0].firing_effects[0].effects[0].unwrap()).unwrap();
+    assert_eq!(h1::Effect::read(&m, fire).unwrap().events.len(), 4);
+    let id = c.effect(fire).unwrap();
+    let built = read_back(&c.tree.tags[id.0 as usize & 0xffff].1, &fire.name);
+    let events = block(&built, "events");
+    assert_eq!(events.len(), 1);
+    assert_eq!(events[0].at("duration_bounds"), Some(&Val::floats(&[TICK; 2])));
+    let parts = block(&events[0], "parts");
+    assert_eq!(parts.len(), 2);
+    let sound = target(&parts[0], "reference").1.unwrap();
+    assert_eq!(resolve(&c.tree, sound), Some(FourCC(*b"snd!")));
+    assert_eq!(c.tree.sounds[sound.0 as usize & 0xffff].0, r"sound\sfx\weapons\assault rifle\fire");
+    let flashes: Vec<_> = block(&events[0], "particle_systems").iter().filter_map(|system| {
+        let particle = target(system, "particle").1.unwrap();
+        let name = &c.tree.tags[particle.0 as usize & 0xffff].0;
+        if name != r"effects\particles\flash\flash h ar center" {
+            return None;
+        }
+        assert_eq!(system.at("location"), Some(&Val::Int(0)));
+        system.at("unknown_12")
+    }).collect();
+    assert_eq!(flashes, [&Val::Int(VIEW_THIRD_PERSON), &Val::Int(VIEW_FIRST_PERSON)]);
+}
+
+#[test]
+#[ignore = "reads the Halo 1 disc ($H1_ISO) and the Halo 2 disc ($H2_DISC)"]
 fn every_effect_rebuilds_from_its_definition() {
     let only = std::env::var("H1_LEVELS").ok();
     let mut sets: Vec<(&str, Vec<String>)> = vec![(
@@ -200,7 +234,7 @@ fn every_effect_rebuilds_from_its_definition() {
             let tree = &c.tree;
             for (t, id) in &wanted {
                 let name = format!("{level} {}", t.name);
-                let e = h1::Effect::read(&m, t).unwrap();
+                let (e, particles) = h1_objects::particles::effect_for_conversion(&m, t).unwrap();
                 let got = &tree.tags[id.0 as usize & 0xffff].1;
                 assert_eq!(got.group, FourCC(*b"effe"), "{name}");
                 let r = read_back(got, &name);
@@ -220,7 +254,7 @@ fn every_effect_rebuilds_from_its_definition() {
                 }
                 let events = block(&r, "events");
                 assert_eq!(events.len(), e.events.len(), "{name}");
-                for (x, ev) in events.iter().zip(&e.events) {
+                for ((x, ev), (_, list)) in events.iter().zip(&e.events).zip(&particles) {
                     assert_eq!(x.at("skip_fraction"), Some(&Val::Float(ev.skip_fraction)));
                     let parts = block(x, "parts");
                     assert!(parts.len() <= ev.parts.len(), "{name}");
@@ -249,7 +283,12 @@ fn every_effect_rebuilds_from_its_definition() {
                     // and particle systems (`pctl` parts, a system per state).
                     let systems = block(x, "particle_systems");
                     let pctl = ev.parts.iter().filter(|p| p.group == Group::new(b"pctl")).count();
-                    assert!(systems.len() <= ev.particles || pctl > 0, "{name}: particle systems");
+                    let copies = if place == h1_objects::rebuild::EffectPlace::Object {
+                        list.iter().filter(|p| !matches!(p.camera, 1 | 2)).count()
+                    } else {
+                        0
+                    };
+                    assert!(systems.len() <= ev.particles + copies || pctl > 0, "{name}: particle systems");
                     for s in systems {
                         let (_, tag) = target(s, "particle");
                         let tag = tag.unwrap_or_else(|| panic!("{name}: null particle"));

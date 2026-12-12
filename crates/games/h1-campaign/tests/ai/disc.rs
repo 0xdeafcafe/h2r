@@ -198,6 +198,43 @@ fn h1_actor_variants_and_their_characters() {
     }
 }
 
+/// Both retained species occur together on this disc map. Follow the
+/// character's actual unit and model links so a same-named but unrelated
+/// tag elsewhere in the cache cannot satisfy the check.
+#[test]
+#[ignore = "reads the Halo 2 disc ($H2_DISC)"]
+fn retained_brute_and_drone_have_their_own_ai_and_rigs() {
+    let mut map = h2_map("07a_highcharity");
+    let objects = tags::object::Context::read(&mut map).unwrap();
+    for (role, kind, nodes) in [("brute", 16, 48), ("bugger", 18, 32)] {
+        let path = format!(r"objects\characters\{role}\ai\{role}");
+        let tag = map
+            .tag(map::TagQuery::NameInGroup(&path, FourCC(*b"char")))
+            .unwrap();
+        let (id, address) = (tag.id, tag.location.unwrap().address);
+        let bytes = map.read_tag_bytes(id).unwrap();
+        let ai = Character::read(&TagView::new(&bytes, address)).unwrap();
+        assert_eq!(ai.kind, Some(kind), "{path}");
+
+        let unit = map.tag(ai.unit).unwrap();
+        let expected = format!(r"objects\characters\{role}\{role}");
+        assert_eq!(unit.group, FourCC(*b"bipd"));
+        assert_eq!(unit.name.as_deref(), Some(expected.as_str()));
+        let model = objects.resolve_object(unit.id).unwrap().model.unwrap();
+        assert_eq!(model.node_count, nodes, "{role}");
+        for (link, group) in [
+            (model.render_model, b"mode"),
+            (model.animation, b"jmad"),
+            (model.collision_model, b"coll"),
+            (model.physics_model, b"phmo"),
+        ] {
+            let link = link.unwrap();
+            assert_eq!(link.group, FourCC(*group));
+            assert_eq!(link.name.as_deref(), Some(expected.as_str()));
+        }
+    }
+}
+
 #[test]
 #[ignore = "reads the Halo 2 disc"]
 fn h2_retail_census() {

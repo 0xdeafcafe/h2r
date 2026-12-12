@@ -17,6 +17,7 @@ pub mod model_defaults;
 pub mod model_effects;
 pub mod particle_vertex;
 pub mod scope_filters;
+pub mod waves;
 
 const SPAS: FourCC = FourCC(*b"spas");
 

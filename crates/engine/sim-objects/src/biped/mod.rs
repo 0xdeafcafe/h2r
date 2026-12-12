@@ -485,6 +485,8 @@ pub(crate) mod fake {
         pub(crate) length: u32,
         /// What the registered fake step answers; `None` registers no step.
         pub(crate) registered: Option<crate::steps::Step>,
+        /// Register the step under another key and let it turn the biped itself.
+        pub(crate) turns: Option<(crate::movement::MovementModel, sim_tags::formats::TagFormat)>,
         /// The fake step's calls, shared with the registry's copies.
         pub(crate) step_log: std::sync::Arc<std::sync::Mutex<Vec<String>>>,
         /// The match's movement model.
@@ -555,22 +557,25 @@ pub(crate) mod fake {
         }
     }
 
-    /// A registered step for a game under the `halo3` model key that
-    /// claims definitions in that key's format and serves bipeds only.
+    /// A registered biped step. By default the host turns the biped.
     pub(crate) struct FakeStep {
+        turns: Option<(crate::movement::MovementModel, sim_tags::formats::TagFormat)>,
         pub(crate) answer: crate::steps::Step,
         pub(crate) log: std::sync::Arc<std::sync::Mutex<Vec<String>>>,
     }
 
     impl crate::steps::MovementStep for FakeStep {
         fn model(&self) -> crate::movement::MovementModel {
-            crate::movement::MovementModel::Halo3
+            self.turns.map_or(crate::movement::MovementModel::Halo3, |(model, _)| model)
         }
         fn serves(&self, kind: crate::movement::Kind) -> bool {
             kind == crate::movement::Kind::Biped
         }
         fn claims(&self, format: sim_tags::formats::TagFormat) -> bool {
-            format == sim_tags::formats::TagFormat::Halo3
+            format == self.turns.map_or(sim_tags::formats::TagFormat::Halo3, |(_, format)| format)
+        }
+        fn owns_facing(&self, _: crate::movement::Kind) -> bool {
+            self.turns.is_some()
         }
         fn step(&self, _: crate::movement::Kind, object: u32, _: &mut dyn crate::steps::StepHost) -> crate::steps::Step {
             self.log.lock().unwrap().push(format!("step({object:#x})"));
@@ -778,7 +783,7 @@ pub(crate) mod fake {
         fn movement_steps(&self) -> std::sync::Arc<crate::steps::MovementSteps> {
             let mut steps = crate::steps::MovementSteps::default();
             if let Some(answer) = self.registered {
-                steps.register(std::sync::Arc::new(FakeStep { answer, log: self.step_log.clone() }));
+                steps.register(std::sync::Arc::new(FakeStep { turns: self.turns, answer, log: self.step_log.clone() }));
             }
             std::sync::Arc::new(steps)
         }

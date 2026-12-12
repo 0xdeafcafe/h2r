@@ -181,6 +181,24 @@ Three functions (double biased multiply `2 * x * d`, multiply, double biased add
 
 **E** `schi` is case 6 (`0x679ec` to `0x68265`), `sotr` case 5 (`0x6706e` to `0x679ec`, combiner build `0x64070`), `swat` case 7 (water draw `0x64f90`, ripple build `0x64a20`); `scex` has no Xbox code and draws with `schi`'s maths. The remaining rules are **S**. Per-group rules: [reference](notes/2026-12-05-h1-shaders-reference.md#schi-and-scex-chicago).
 
+**Shoreline foam.** `h1-convert/src/shad/program/waves.rs` recognizes the two
+`sotr` combiner stages used on b30 by their operations (E `0x62d14..0x62fbf`).
+The level stores a generated `vrtx`, `spas`, `stem` and `shad` with the structure.
+This transparent pass draws over the [water](water.md) on layer 15 with source-alpha
+blending and read-only depth.
+
+| Texture stage | b30 transform | Contribution |
+|---|---|---|
+| 0 | static | shoreline mask, luminance and alpha |
+| 1 | U period 14 s, V period −200 s | foam |
+| 2 | U period 19 s, V period 200 s, V offset 0.5 | same foam image, independent UVs |
+| 3 | 18 repeats on both axes, U period 4 s | colour detail |
+
+The first stage computes `saturate(mask × (foam1 + foam2))` in RGBA.
+The second multiplies RGB by the detail texture, leaving alpha intact.
+`b30_waves_install_four_uvs_and_a_transparent_pass` checks the material and
+`waves_mask_and_foam_control_opacity_independently_of_detail` checks the combiner output.
+
 ### `spla`, plasma
 
 **E** `0x6d4a0` (case 10): vertex program `0x0f`, four combiners stored at `0x6d8e6` to `0x6d996`; reference maths `h1/reference/plasma.rs`, WGSL `h1/plasma.wgsl`, draws on objects. Blend source alpha, one, add (`Blend::AlphaMultiplyAdd`); depth test less-equal, no write; two wrapped volume maps. The noise is `p = sat(4 * p * p)` over the two volumes, the glow `(2 * p - 1)^2` above 0.5. Test: `native-render` `tests/h1_plasma.rs`. Draw constants, vertex stage and combiner formulas: [reference](notes/2026-12-05-h1-shaders-reference.md#spla-plasma).
@@ -191,7 +209,9 @@ Three functions (double biased multiply `2 * x * d`, multiply, double biased add
 
 ### `swat`, water in the world
 
-A `swat` with a ripple map converts to `water\water_pool` and is drawn by the game-neutral water renderer ([water.md](water.md), "Halo 1"), not by this family. Retail draws a cube through the ripple's four layers and no planar mirror, so the converted water reflects its cube (the live probe where the frame has one) and never a lake mirror; the root ripple's angle, velocity and scale and the ripples block's contribution, angle, velocity and repeats (`h1_contract::shaders::water`) ride the shader's vectors after the tile and become the look's slope layers. The ripple element's layout is **S** (the community tag definition's), and the layer weights (a ripple's contribution over 1 plus every contribution), tiles and scrolls follow the table in water.md. The family's own `swat` code (slice 6) stays unbuilt: only a `swat` with no ripple map reaches it, as the placeholder.
+A `swat` with a ripple map converts to `water\water_pool` and is drawn by the game-neutral water renderer ([water.md](water.md), "Halo 1"), not by this family. Retail draws a cube through the ripple's four layers and no planar mirror, so the converted water reflects its cube (the live probe where the frame has one) and never a lake mirror; the root ripple's angle, velocity and scale and the ripples block's contribution, angle, velocity, UV offset and repeats (`h1_contract::shaders::water`) ride the shader's vectors after the tile and become the look's slope layers.
+
+The b30 disc test checks the element layout. The four layers share the weight by contribution. The root scrolls their combined slopes as described in [water.md](water.md). The family's own `swat` code (slice 6) stays unbuilt: only a `swat` with no ripple map reaches it, as the placeholder.
 
 ### `smet`, meter
 

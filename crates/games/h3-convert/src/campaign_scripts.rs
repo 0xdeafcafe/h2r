@@ -1,0 +1,335 @@
+//! Lower the selected Sierra startup branches to H2 HaloScript expressions.
+//! Script, global and expression IDs below still identify source records.
+//! A partial branch, unsupported argument or unbound volume blocks emission
+//! of its enclosing expression. No fragment is scheduled independently.
+//! See docs/games/h3/import.md, "Campaign reader".
+
+use std::collections::BTreeMap;
+
+use h3_map::TagId;
+use h3_map::campaign::scripts::{CheckpointCall, Dependencies, Expr, Kind, OpeningScripts};
+
+use crate::{Result, invalid};
+
+#[cfg(test)]
+mod tests;
+
+/// A translated operation. The ordered operands are in [Node::args].
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Op<'a> {
+    Begin,
+    If,
+    Set,
+    And,
+    Or,
+    Not,
+    Equal,
+    Greater,
+    AtLeast,
+    AtMost,
+    Sleep,
+    SleepUntil,
+    Wake,
+    Print,
+    Players,
+    ListCount,
+    IsCooperative,
+    FadeIn,
+    FadeOut,
+    /// H2 tests the volume against a fresh (players) list on every poll.
+    VolumeTestObjects,
+    Save,
+    SaveImmediate,
+    Boolean(bool),
+    Short(i16),
+    RealBits(u32),
+    String(&'a str),
+    /// Index into the destination scenario's trigger volumes.
+    Volume(u16),
+    /// Source global to be linked by name.
+    Global(usize),
+    /// Source script reference, e.g. the operand of wake.
+    Script(usize),
+    /// Direct invocation of a source script.
+    Call(usize),
+    /// The reader deliberately stopped at an argument boundary.
+    Boundary,
+    /// No verified translation for this signature or literal.
+    Unsupported,
+    /// No unique destination trigger under the source name.
+    UnboundVolume,
+}
+
+/// One expression in its original control-flow context. Source names,
+/// signed line numbers and salted datums remain available for diagnostics.
+#[derive(Debug)]
+pub struct Node<'a> {
+    pub source: &'a Expr,
+    pub op: Op<'a>,
+    pub args: Vec<Node<'a>>,
+}
+
+/// Roots by original table index. Script order here is table order only.
+/// Startup scheduling stays on the source definitions. The independent
+/// continuous threads are outside the opening dependency closure.
+#[derive(Debug)]
+pub struct Lowered<'a> {
+    pub opening: &'a OpeningScripts,
+    pub scripts: BTreeMap<usize, Node<'a>>,
+    pub globals: BTreeMap<usize, Node<'a>>,
+    volumes: BTreeMap<&'a str, u16>,
+}
+
+/// Lower the opening against the names in the destination trigger block,
+/// in destination order. No source trigger index is copied across.
+pub fn lower<'a>(opening: &'a OpeningScripts, triggers: &[&str]) -> Lowered<'a> {
+    let selected = &opening.opening;
+    let mut volumes = BTreeMap::new();
+    let mut translate = |root: &'a Expr| node(root, selected, triggers, &mut volumes);
+    let scripts = selected
+        .scripts
+        .iter()
+        .map(|&i| (i, translate(&opening.program.scripts[i].root)))
+        .collect();
+    let globals = selected
+        .globals
+        .iter()
+        .map(|&i| (i, translate(&opening.program.globals[i].root)))
+        .collect();
+    Lowered {
+        opening,
+        scripts,
+        globals,
+        volumes,
+    }
+}
+
+fn node<'a>(
+    source: &'a Expr,
+    selected: &Dependencies,
+    triggers: &[&str],
+    volumes: &mut BTreeMap<&'a str, u16>,
+) -> Node<'a> {
+    let args: Vec<_> = source
+        .args
+        .iter()
+        .take_while(|a| selected.expressions.contains(&a.id))
+        .map(|a| node(a, selected, triggers, volumes))
+        .collect();
+    let op = if args.len() != source.args.len() {
+        Op::Boundary
+    } else {
+        match (source.kind, source.ty) {
+            (Kind::Literal(raw), "boolean") if raw >> 24 <= 1 => Op::Boolean(raw >> 24 != 0),
+            (Kind::Literal(raw), "real") => Op::RealBits(raw),
+            (Kind::Literal(raw), "short") => Op::Short((raw >> 16) as i16),
+            (Kind::Literal(_), "string") if source.name.is_some() => {
+                Op::String(source.name.as_deref().unwrap())
+            }
+            (Kind::Literal(_), "trigger_volume") => {
+                let target = source.name.as_deref().and_then(|name| {
+                    let mut matches = triggers.iter().enumerate().filter(|(_, s)| **s == name);
+                    let (index, _) = matches.next()?;
+                    if name.is_empty() || matches.next().is_some() || index > i16::MAX as usize {
+                        return None;
+                    }
+                    volumes.insert(name, index as u16);
+                    Some(index as u16)
+                });
+                target.map_or(Op::UnboundVolume, Op::Volume)
+            }
+            (Kind::Global(i), "boolean" | "short") => Op::Global(i),
+            (Kind::Script(i), "script") => Op::Script(i),
+            (Kind::Call(i), "void" | "short" | "boolean") if args.is_empty() => Op::Call(i),
+            (Kind::Builtin, _) => builtin(source),
+            _ => Op::Unsupported,
+        }
+    };
+    Node { source, op, args }
+}
+
+fn builtin(e: &Expr) -> Op<'_> {
+    use Op::*;
+    let args = e.args.as_slice();
+    let boolean = |e: &Expr| e.ty == "boolean";
+    let short = |e: &Expr| e.ty == "short";
+    match (e.name.as_deref().unwrap_or_default(), e.ty, args) {
+        ("begin", _, [.., last]) if last.ty == e.ty => Begin,
+        ("if", "void", [c, yes] | [c, yes, Expr { ty: "void", .. }])
+            if boolean(c) && yes.ty == "void" =>
+        {
+            If
+        }
+        ("set", "void", [g, v])
+            if matches!(g.kind, Kind::Global(_)) && (short(g) || boolean(g)) && g.ty == v.ty =>
+        {
+            Set
+        }
+        ("and", "boolean", [_, _, ..]) if args.iter().all(boolean) => And,
+        ("or", "boolean", [_, _, ..]) if args.iter().all(boolean) => Or,
+        ("not", "boolean", [v]) if boolean(v) => Not,
+        ("=", "boolean", [l, r]) if l.ty == r.ty && (boolean(l) || short(l)) => Equal,
+        (">", "boolean", [l, r]) if short(l) && short(r) => Greater,
+        (">=", "boolean", [l, r]) if short(l) && short(r) => AtLeast,
+        ("<=", "boolean", [l, r]) if short(l) && short(r) => AtMost,
+        ("sleep", "void", [ticks]) if short(ticks) => Sleep,
+        ("sleep_until", "void", [test, period]) if boolean(test) && short(period) => SleepUntil,
+        ("wake", "void", [s]) if matches!(s.kind, Kind::Script(_)) && s.ty == "script" => Wake,
+        ("print", "void", [s]) if s.ty == "string" => Print,
+        ("players", "object_list", []) => Players,
+        ("game_is_cooperative", "boolean", []) => IsCooperative,
+        (name @ ("fade_in" | "fade_out"), "void", [r, g, b, ticks])
+            if [r, g, b].iter().all(|c| c.ty == "real") && short(ticks) =>
+        {
+            if name == "fade_in" {
+                FadeIn
+            } else {
+                FadeOut
+            }
+        }
+        ("list_count", "short", [s]) if s.ty == "object_list" => ListCount,
+        ("volume_test_players", "boolean", [v]) if v.ty == "trigger_volume" => VolumeTestObjects,
+        (_, "void", []) => match e.checkpoint_call() {
+            Some(CheckpointCall::Save) => Save,
+            Some(CheckpointCall::Immediate) => SaveImmediate,
+            _ => Unsupported,
+        },
+        _ => Unsupported,
+    }
+}
+
+/// Restrict unquoted references to script and global identifiers. Strings
+/// and trigger names go through the compiler's quoted byte grammar.
+fn identifier(e: &Expr) -> Result<&str> {
+    e.name
+        .as_deref()
+        .filter(|s| {
+            !s.is_empty()
+                && s.len() < 32
+                && s.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_')
+        })
+        .ok_or_else(|| invalid(format!("invalid H2 identifier at {:?}", e.id)))
+}
+
+fn quoted(s: &str) -> String {
+    use std::fmt::Write;
+    let mut out = String::from("\"");
+    for b in s.bytes() {
+        match b {
+            b'"' | b'\\' => {
+                out.push('\\');
+                out.push(b as char);
+            }
+            32..=126 => out.push(b as char),
+            _ => write!(out, "\\x{b:02x}").unwrap(),
+        }
+    }
+    out.push('"');
+    out
+}
+
+impl Node<'_> {
+    /// One H2 compiler expression. References are symbolic until the
+    /// enclosing scripts and globals are compiled together.
+    pub fn expression(&self) -> Result<String> {
+        use Op::*;
+        let name = match self.op {
+            Boolean(b) => return Ok(b.to_string()),
+            Short(n) => return Ok(n.to_string()),
+            RealBits(bits) => return Ok(format!("#real-bits:{bits:08x}")),
+            String(s) => return Ok(quoted(s)),
+            Volume(_) => return Ok(quoted(self.source.name.as_deref().unwrap())),
+            Script(_) | Global(_) => return Ok(identifier(self.source)?.to_owned()),
+            Call(_) => identifier(self.source)?,
+            Begin => "begin",
+            If => "if",
+            Set => "set",
+            And => "and",
+            Or => "or",
+            Not => "not",
+            Equal => "=",
+            Greater => ">",
+            AtLeast => ">=",
+            AtMost => "<=",
+            Sleep => "sleep",
+            SleepUntil => "sleep_until",
+            Wake => "wake",
+            Print => "print",
+            Players => "players",
+            IsCooperative => "game_is_cooperative",
+            FadeIn => "fade_in",
+            FadeOut => "fade_out",
+            ListCount => "list_count",
+            VolumeTestObjects => "volume_test_objects",
+            Save => "game_save",
+            SaveImmediate => "game_save_immediate",
+            Boundary | Unsupported | UnboundVolume => {
+                return Err(invalid(format!(
+                    "cannot emit {:?} {:?} at {:?} line {}",
+                    self.op, self.source.name, self.source.id, self.source.line
+                )));
+            }
+        };
+        let mut text = format!("({name}");
+        for arg in &self.args {
+            text.push(' ');
+            text.push_str(&arg.expression()?);
+        }
+        if self.op == VolumeTestObjects {
+            text.push_str(" (players)");
+        }
+        text.push(')');
+        Ok(text)
+    }
+}
+
+impl Lowered<'_> {
+    /// Resolve the H2 compiler's symbolic trigger operands. Other types
+    /// are outside this binding table.
+    pub fn resolve(&self, ty: &str, token: &[u8]) -> Option<u32> {
+        if ty != "trigger_volume" {
+            return None;
+        }
+        self.volumes
+            .get(std::str::from_utf8(token).ok()?)
+            .copied()
+            .map(u32::from)
+    }
+
+    /// The contiguous authored statements from the first crater wait
+    /// through the next wait, including any intervening conditional.
+    /// Never turn this partial body into a startup or independent thread.
+    pub fn checkpoint_body(&self) -> Result<String> {
+        let rows = &self.scripts[&self.opening.encounter].args;
+        checkpoint(
+            rows,
+            self.opening.before.expression,
+            self.opening.save,
+            self.opening.resume.expression,
+        )
+    }
+}
+
+fn checkpoint(rows: &[Node<'_>], before: TagId, save: TagId, resume: TagId) -> Result<String> {
+    let at = |id| {
+        rows.iter()
+            .position(|n| n.source.id == id)
+            .ok_or_else(|| invalid(format!("missing crater expression {id:?}")))
+    };
+    let first = at(before)?;
+    let save = at(save)?;
+    let last = at(resume)?;
+    if first >= save
+        || last != save + 1
+        || rows[save].op != Op::Save
+        || rows[first].op != Op::SleepUntil
+        || rows[last].op != Op::SleepUntil
+    {
+        return Err(invalid("invalid crater save continuation"));
+    }
+    Ok(rows[first..=last]
+        .iter()
+        .map(Node::expression)
+        .collect::<Result<Vec<_>>>()?
+        .join("\n"))
+}

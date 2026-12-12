@@ -518,7 +518,8 @@ fn floor_blocks(material: i16) -> [Vec<u8>; 8] {
         for f in p {
             b[7].extend(f.to_be_bytes());
         }
-        b[7].extend((k as u32).to_be_bytes());
+        b[7].extend((k as u16).to_be_bytes());
+        b[7].extend(0x7fffu16.to_be_bytes());
     }
     for (i, s) in STRIDES.iter().enumerate() {
         assert_eq!(b[i].len() % s, 0, "block {i}");
@@ -539,6 +540,7 @@ fn a_halo_3_bsp_reads_in_halo_2_s_layout() {
     assert_eq!(s.material, 12);
     assert_eq!(s.breakable_surface, 0xff);
     assert_eq!(s.flags, 0x01, "bit 6 has no Halo 2 field");
+    assert_eq!(bsp.vertices[2].edge, 2);
     assert_eq!(bsp.surface_ring(0).len(), 4);
     assert!(collision::worst_plane_fit(&bsp).unwrap() < 1e-6);
     // Down through the floor hits at its middle; above it stays open.
@@ -767,6 +769,7 @@ pub(crate) fn invented(place: Placement) -> structure::Converted {
         cluster_slots: Vec::new(),
         camera_slots: 0,
         camera_lost: None,
+        pathfinding: None,
     }
 }
 

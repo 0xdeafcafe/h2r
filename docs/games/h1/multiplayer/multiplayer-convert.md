@@ -73,7 +73,7 @@ build on load and the data table are in
 |---|---|
 | `game_core::h1_options`, `content/ui/screens/h1-options.yaml` | the options screen (`h1-options`, the shared settings dialog, `h1_options::page`): the lobby's Quick Options look, header, the Sandbox, Gameplay, HUD, Weapons, Vehicles and Bipeds rows; left or right changes one, A opens the value picker that explains the choices, B backs out |
 | `game_core::h1_options_row` | the Game Setup dialog's "Sandbox..." row (squad settings, screen 23; list ctor `0x2bb4d2`, row text `0x2bb74f`, row chosen `0x2bb801`), under Quick Options, above the "Switch To:" rows; shown for every custom game map. Only custom lobbies have Change Map (action 0), so only they get the row |
-| the campaign's Skulls page | "Sandbox" (its own setting, no Custom) and "Gameplay" rows under Start Level, above the skulls; it opens even with no skull collected. A opens the same value picker |
+| Mission Setup | Sandbox (its own setting, no Custom), Gameplay and AI Characters appear below Review Mission and above the skulls. A opens the value picker. Review Mission shows the choices before Start Level |
 
 The choice is saved to `settings.toml` at once and applies from the
 level's next load; `--set game.sandbox=<id>` sets it for one run of

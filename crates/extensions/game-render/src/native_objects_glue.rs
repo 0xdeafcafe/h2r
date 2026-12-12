@@ -2671,7 +2671,7 @@ fn upload_h3(
     if parts.is_empty() {
         return Ok(());
     }
-    let objects = h3.get_or_insert_with(|| h3_render::objects::H3Objects::new(device, queue));
+    let objects = h3.get_or_insert_with(|| h3_render::objects::H3Objects::new(device, queue, crate::native_map::data_root()));
     objects.remove_model(mode.0);
     let count = parts.len();
     let refused = objects.add_model(queue, mode.0, parts);

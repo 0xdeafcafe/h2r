@@ -1,6 +1,6 @@
 # Halo 1 level cards
 
-Status: Partly built. The cameras, the render and the CLI are built; no card has been rendered on a real store yet, and the cameras await review on a contact sheet.
+Status: The Silent Cartographer camera frames the landing beach and bridge. Studio renders it from the imported level. Other cameras await review.
 Code: `crates/tools/workspace/src/card.rs` (`CardCamera`, `default_camera`, `destinations`, `build_native`), `crates/apps/studio/src/api/card.rs` (`card.list`, `card.render`), `crates/apps/cmd-h1/src/h1_cards.rs` (`h2 h1 cards`). Tests: `crates/tools/workspace/src/card_tests.rs`, `h1_cards.rs` (`mod tests`), `crates/apps/studio/src/api/tests.rs` (`card_render_one_level_from_the_store`, ignored).
 Switch: none. The ignored render test reads `H2_CARD_LEVEL`, listed in [switches.md](../../runtime/switches.md).
 

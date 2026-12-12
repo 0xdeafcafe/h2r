@@ -71,6 +71,7 @@ pub mod acoustics;
 pub mod ambient;
 pub mod animation;
 pub mod bake;
+pub mod campaign_scripts;
 pub mod characters;
 pub mod arsenal;
 pub mod atmosphere;

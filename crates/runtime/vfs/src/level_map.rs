@@ -67,15 +67,21 @@ impl ActiveSandbox {
 /// The prefix of a mixed sandbox's id.
 pub const MIX_PREFIX: &str = "mix:";
 
-/// A sandbox mixed by axis: each axis takes its rows from one sandbox id
-/// (`native` or a sandbox of the set) (docs/games/h1/asset-store.md, "Mixed
-/// sandboxes"). Its id is
-/// `mix:hud=<id>,weapons=<id>,vehicles=<id>,bipeds=<id>,gameplay=<id>,campaign=<id>`,
-/// in that order; a mix whose axes are all one id is that id, not a mix.
-///
-/// A multiplayer level takes the first five axes. A campaign level takes
-/// `campaign` for its hud, weapons, vehicles and bipeds (campaign is never
-/// mixed by those) and `gameplay` for its health model.
+/// Optional campaign choices in a mixed sandbox id. A legacy id uses
+/// the campaign preset for the first four and the shared gameplay choice.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Hash)]
+pub struct CampaignOverrides {
+    pub hud: Option<String>,
+    pub weapons: Option<String>,
+    pub vehicles: Option<String>,
+    pub bipeds: Option<String>,
+    pub gameplay: Option<String>,
+}
+
+/// A sandbox mixed by axis. Each axis names a sandbox or `native`.
+/// Project the active mix with [`Self::for_campaign`] or [`Self::for_multiplayer`]
+/// before resolving the level's native sandbox and building its image.
+/// See docs/games/h1/asset-store.md, "Mixed sandboxes".
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub struct Mix {
     /// HUD style, the player units' HUD alarms, the multiplayer announcer.
@@ -85,21 +91,25 @@ pub struct Mix {
     pub weapons: String,
     /// `vehicle.*` roles.
     pub vehicles: String,
-    /// The player units, characters, the health model, falling damage and
+    /// The player units, falling damage and
     /// the water sounds.
     pub bipeds: String,
     /// The health model (`health`): Halo 1's (no body regeneration, health
     /// packs, a health meter on every player biped's HUD) or shields with
     /// recharging health.
     pub gameplay: String,
-    /// The one sandbox a campaign level takes for every axis but gameplay.
+    /// Base sandbox for the campaign.
     pub campaign: String,
+    /// The campaign AI cast. An omitted choice follows the campaign sandbox.
+    pub characters: String,
+    pub campaign_overrides: CampaignOverrides,
 }
 
 impl Mix {
     /// The axes' names, in id order.
-    pub const AXES: [&'static str; 6] = [
-        "hud", "weapons", "vehicles", "bipeds", "gameplay", "campaign",
+    pub const AXES: [&'static str; 12] = [
+        "hud", "weapons", "vehicles", "bipeds", "gameplay", "campaign", "characters",
+        "campaign_hud", "campaign_weapons", "campaign_vehicles", "campaign_bipeds", "campaign_gameplay",
     ];
 
     /// Every axis from `id`.
@@ -111,11 +121,14 @@ impl Mix {
             bipeds: id.to_owned(),
             gameplay: id.to_owned(),
             campaign: id.to_owned(),
+            characters: id.to_owned(),
+            campaign_overrides: CampaignOverrides::default(),
         }
     }
 
     /// The axes in id order, with their names.
-    pub fn axes(&self) -> [(&'static str, &str); 6] {
+    pub fn axes(&self) -> [(&'static str, &str); 12] {
+        let c = &self.campaign_overrides;
         [
             ("hud", &self.hud),
             ("weapons", &self.weapons),
@@ -123,6 +136,12 @@ impl Mix {
             ("bipeds", &self.bipeds),
             ("gameplay", &self.gameplay),
             ("campaign", &self.campaign),
+            ("characters", &self.characters),
+            ("campaign_hud", c.hud.as_deref().unwrap_or(&self.campaign)),
+            ("campaign_weapons", c.weapons.as_deref().unwrap_or(&self.campaign)),
+            ("campaign_vehicles", c.vehicles.as_deref().unwrap_or(&self.campaign)),
+            ("campaign_bipeds", c.bipeds.as_deref().unwrap_or(&self.campaign)),
+            ("campaign_gameplay", c.gameplay.as_deref().unwrap_or(&self.gameplay)),
         ]
     }
 
@@ -140,14 +159,19 @@ impl Mix {
         }
         let parts: Vec<String> = self
             .axes()
-            .iter()
+            .into_iter()
+            .filter(|(k, v)| match *k {
+                "campaign_gameplay" => *v != self.gameplay,
+                "characters" | "campaign_hud" | "campaign_weapons" | "campaign_vehicles" | "campaign_bipeds" => *v != self.campaign,
+                _ => true,
+            })
             .map(|(k, v)| format!("{k}={v}"))
             .collect();
         format!("{MIX_PREFIX}{}", parts.join(","))
     }
 
     /// Reads a sandbox id: a plain id is that id on every axis; a `mix:` id
-    /// must name all six axes once, in any order, each with a non-empty id.
+    /// names six required axes and optional campaign choices, in any order.
     pub fn parse(id: &str) -> std::result::Result<Self, String> {
         let Some(body) = id.strip_prefix(MIX_PREFIX) else {
             if id.is_empty() || id.contains([',', '=']) {
@@ -155,7 +179,7 @@ impl Mix {
             }
             return Ok(Self::uniform(id));
         };
-        let mut got: [Option<String>; 6] = Default::default();
+        let mut got: [Option<String>; Self::AXES.len()] = Default::default();
         for part in body.split(',') {
             let (k, v) = part
                 .split_once('=')
@@ -166,7 +190,7 @@ impl Mix {
                     Self::AXES.join(", ")
                 )
             })?;
-            if v.is_empty() || v.contains(':') {
+            if v.is_empty() || v.contains([':', '=']) {
                 return Err(format!("sandbox id {id:?}: axis {k} names no sandbox"));
             }
             if got[i].replace(v.to_owned()).is_some() {
@@ -180,11 +204,17 @@ impl Mix {
             Some(bipeds),
             Some(gameplay),
             Some(campaign),
+            characters,
+            campaign_hud,
+            campaign_weapons,
+            campaign_vehicles,
+            campaign_bipeds,
+            campaign_gameplay,
         ] = got
         else {
             let missing: Vec<&str> = Self::AXES
                 .iter()
-                .zip(&got)
+                .zip(&got[..6])
                 .filter(|(_, g)| g.is_none())
                 .map(|(a, _)| *a)
                 .collect();
@@ -196,16 +226,56 @@ impl Mix {
             vehicles,
             bipeds,
             gameplay,
+            campaign_overrides: CampaignOverrides {
+                hud: campaign_hud,
+                weapons: campaign_weapons,
+                vehicles: campaign_vehicles,
+                bipeds: campaign_bipeds,
+                gameplay: campaign_gameplay,
+            },
+            characters: characters.unwrap_or_else(|| campaign.clone()),
             campaign,
         })
     }
 
-    /// The mix a campaign level takes: `campaign` on every axis but
-    /// `gameplay`.
+    /// Fold in the campaign choices. Keep overrides which still differ
+    /// from the preset so a saved run projects to the same mix on Resume.
     pub fn for_campaign(&self) -> Self {
-        let mut m = Self::uniform(&self.campaign);
-        m.gameplay = self.gameplay.clone();
+        let c = &self.campaign_overrides;
+        let mut m = self.clone();
+        m.hud = c.hud.clone().unwrap_or_else(|| self.campaign.clone());
+        m.weapons = c.weapons.clone().unwrap_or_else(|| self.campaign.clone());
+        m.vehicles = c.vehicles.clone().unwrap_or_else(|| self.campaign.clone());
+        m.bipeds = c.bipeds.clone().unwrap_or_else(|| self.campaign.clone());
+        m.gameplay = c.gameplay.clone().unwrap_or_else(|| self.gameplay.clone());
+        m.campaign_overrides.gameplay = None;
         m
+    }
+
+    /// Campaign settings never change a multiplayer image or its cache key.
+    pub fn for_multiplayer(&self) -> Self {
+        Self {
+            campaign: self.hud.clone(),
+            characters: self.bipeds.clone(),
+            campaign_overrides: CampaignOverrides::default(),
+            ..self.clone()
+        }
+    }
+
+    /// Replace `native` in both the level's axes and its saved campaign choices.
+    pub fn resolve_native(mut self, native: &str) -> Self {
+        let c = &mut self.campaign_overrides;
+        let overrides = [&mut c.hud, &mut c.weapons, &mut c.vehicles, &mut c.bipeds, &mut c.gameplay];
+        let axes = [
+            &mut self.hud, &mut self.weapons, &mut self.vehicles, &mut self.bipeds,
+            &mut self.gameplay, &mut self.campaign, &mut self.characters,
+        ];
+        for axis in axes.into_iter().chain(overrides.into_iter().flatten()) {
+            if axis.as_str() == NATIVE {
+                *axis = native.to_owned();
+            }
+        }
+        self
     }
 
     /// Whether `id` names a mix of more than one sandbox.
@@ -783,6 +853,8 @@ mod mix_tests {
             bipeds: NATIVE.into(),
             gameplay: "halo1".into(),
             campaign: "halo2".into(),
+            characters: "halo2".into(),
+            campaign_overrides: CampaignOverrides::default(),
         };
         let id = m.id();
         assert_eq!(
@@ -821,11 +893,39 @@ mod mix_campaign_tests {
     use super::*;
 
     #[test]
+    fn campaign_choices_survive_resume_and_never_change_multiplayer() {
+        let legacy = "mix:hud=halo1,weapons=halo2,vehicles=halo1,bipeds=halo2,gameplay=halo1,campaign=halo3";
+        let raw = format!(
+            "{legacy},characters=halo2,campaign_hud=native,campaign_weapons=halo1,\
+             campaign_vehicles=halo2,campaign_bipeds=halo1,campaign_gameplay=native"
+        );
+        let mix = Mix::parse(&raw).unwrap();
+        assert_eq!(mix.id(), raw);
+        let old = Mix::parse(legacy).unwrap();
+        assert_eq!(mix.for_multiplayer(), old.for_multiplayer());
+        assert_eq!(old.for_campaign().gameplay, "halo1");
+        let run = mix.for_campaign();
+        assert_eq!(run.hud, NATIVE);
+        assert_eq!(run.weapons, "halo1");
+        assert_eq!(run.vehicles, "halo2");
+        assert_eq!(run.bipeds, "halo1");
+        assert_eq!(run.characters, "halo2");
+        assert_eq!(run.gameplay, NATIVE);
+        assert_eq!(Mix::parse(&run.id()).unwrap().for_campaign(), run);
+        let resolved = run.resolve_native("halo2");
+        assert_eq!(resolved.hud, "halo2");
+        assert_eq!(resolved.gameplay, "halo2");
+        assert_eq!(Mix::parse(&resolved.id()).unwrap().for_campaign().id(), resolved.id());
+        assert!(Mix::parse(&format!("{raw},campaign_hud=halo1")).is_err());
+    }
+
+    #[test]
     fn a_campaign_level_takes_one_sandbox_and_the_gameplay_axis() {
         let mut m = Mix::uniform("halo2");
         m.weapons = "halo1".into();
         m.gameplay = "halo1".into();
         m.campaign = "halo3".into();
+        m.characters = m.campaign.clone();
         let c = m.for_campaign();
         assert_eq!(
             c.id(),
@@ -833,5 +933,14 @@ mod mix_campaign_tests {
         );
         m.gameplay = "halo3".into();
         assert_eq!(m.for_campaign().id(), "halo3");
+        let mp = m.for_multiplayer();
+        m.characters = "halo1".into();
+        assert_eq!(mp, m.for_multiplayer());
+        let cast = m.for_campaign();
+        assert_eq!(cast.bipeds, "halo3");
+        assert_eq!(cast.characters, "halo1");
+        assert!(cast.id().ends_with(",characters=halo1"));
+        assert_eq!(Mix::parse(&cast.id()).unwrap(), cast);
+        assert!(Mix::parse(&format!("{},characters=halo2", cast.id())).is_err());
     }
 }

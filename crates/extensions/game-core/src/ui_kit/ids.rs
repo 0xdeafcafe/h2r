@@ -138,6 +138,7 @@ pub const FAMILIES: &[Family] = &[
     Family::new("lobby tabs", TABLE + 0x1400_0000, 0x40),
     Family::new("pause change map", TABLE + 0x1500_0000, 0x80),
     Family::new("live menu modes", TABLE + 0x1600_0000, 0x10),
+    Family::new("campaign home", TABLE + 0x1800_0000, 0x90),
     Family::new("variant quick", TABLE + 0x1700_0000, 8),
 ];
 

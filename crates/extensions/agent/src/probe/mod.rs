@@ -98,7 +98,7 @@ fn weapon_sample(m: &dyn GuestMemory, player: u32, object: u32) -> Result<Value,
 /// the ground support (its normal, `null` while nothing supports it), and
 /// `store`: each game store's reading of the object by name
 /// ([`store_json`]; absent when no store holds it).
-fn move_state(m: &dyn GuestMemory, body: u32, handle: u32) -> Result<Value, RpcError> {
+pub(crate) fn move_state(m: &dyn GuestMemory, body: u32, handle: u32) -> Result<Value, RpcError> {
     let position = m.vec3(body + l::BODY_POSITION).map_err(fault)?;
     let velocity = m.vec3(body + l::BODY_VELOCITY).map_err(fault)?;
     let normal = m.vec3(body + l::BIPED_SUPPORT_NORMAL).map_err(fault)?;

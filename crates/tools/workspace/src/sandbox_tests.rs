@@ -97,14 +97,25 @@ fn sandbox_shipped_files_parse() {
     for s in &set {
         assert!(!s.roles.is_empty() && !s.characters.is_empty());
         for (row, key) in s.named() {
-            // Halo 1 has no player Elite: its sandbox plays Halo 2's own
-            // `elite_mp` (docs/games/h1/multiplayer/multiplayer-sandbox.md,
-            // "The Elite"), the one row outside its prefix.
-            let base_elite = row == "player.elite.unit" && key.path.starts_with("objects\\");
-            assert!(key.path.starts_with(&s.prefix) || base_elite, "{row}: {key}");
+            assert!(key.path.starts_with(&s.prefix), "{row}: {key}");
             assert!(!key.path.contains('/') && !key.path.ends_with(&format!(".{}", key.group)), "{row}");
         }
     }
+}
+
+#[test]
+fn campaign_seat_modes_follow_the_rider_even_under_other_gameplay() {
+    let set = shipped3();
+    let seats = |bipeds: &str, gameplay: &str| {
+        set.compose(&Mix {
+            gameplay: gameplay.into(),
+            ..mix("halo1", "halo1", "halo1", bipeds)
+        }).unwrap().campaign_seats
+    };
+    let aliases = seats("halo2", "halo1");
+    assert_eq!(aliases["pelican_p_l01"], "pelican_p_l05");
+    assert_eq!(aliases["pelican_p_r01"], "pelican_p_r05");
+    assert!(seats("halo1", "halo2").is_empty());
 }
 
 #[test]
@@ -293,7 +304,9 @@ fn sandbox_elite_is_halo1s_campaign_elite_with_halo1_arms_and_dropped_whole() {
     assert_eq!(elite.camera, None, "the biped's own eye heights");
     let halo3 = Sandbox::parse("halo3.sandbox.yaml", H3).unwrap();
     assert!(halo3.player_elite.and_then(|e| e.camera).is_none());
-    assert_eq!(set[0].player_elite, None, "Halo 2's globals keep their own elite_mp");
+    let retail = set[0].player_elite.as_ref().unwrap();
+    assert_eq!(retail.unit, k("bipd", r"objects\characters\elite\elite_mp"));
+    assert_eq!(retail.arms, k("mode", r"objects\characters\elite\fp_arms\fp_arms"));
     let named = set[1].named();
     assert!(named.contains(&("player.elite.unit".to_owned(), unit.clone())), "{named:?}");
     assert!(named.contains(&("player.elite.arms".to_owned(), arms.clone())), "{named:?}");
@@ -555,15 +568,16 @@ fn sandbox_shipped_character_rows_swap_the_campaign_casts() {
             CharSwap::Replace { biped: h2b, char: Some(h2c) }
         );
     }
-    // Halo 2's brute is Halo 1's elite; its bugger has no Halo 1 counterpart.
-    assert_eq!(
-        r.character("halo1", &k("bipd", r"objects\characters\brute\brute")).unwrap(),
-        CharSwap::Replace { biped: k("bipd", r"halo1\characters\elite\elite"), char: None }
-    );
-    assert_eq!(
-        r.character("halo1", &k("bipd", r"objects\characters\bugger\bugger")).unwrap(),
-        CharSwap::Drop
-    );
+    for kind in ["brute", "bugger"] {
+        for (group, path) in [
+            ("bipd", format!(r"objects\characters\{kind}\{kind}")),
+            ("char", format!(r"objects\characters\{kind}\ai\{kind}")),
+        ] {
+            let key = k(group, &path);
+            assert_eq!(r.character_role_of(&key).unwrap().role, kind);
+            assert_eq!(r.character("halo1", &key).unwrap(), CharSwap::Itself);
+        }
+    }
 }
 
 #[test]
@@ -706,16 +720,14 @@ fn sandbox_halo3_covers_the_other_games_item_roles() {
 /// A mix whose gameplay is the bipeds' and campaign the hud's.
 fn mix(hud: &str, weapons: &str, vehicles: &str, bipeds: &str) -> Mix {
     Mix {
+        campaign_overrides: Default::default(),
+        hud: hud.into(),
+        weapons: weapons.into(),
+        vehicles: vehicles.into(),
+        bipeds: bipeds.into(),
         gameplay: bipeds.into(),
         campaign: hud.into(),
-        ..Mix {
-            hud: hud.into(),
-            weapons: weapons.into(),
-            vehicles: vehicles.into(),
-            bipeds: bipeds.into(),
-            gameplay: String::new(),
-            campaign: String::new(),
-        }
+        characters: bipeds.into(),
     }
 }
 
@@ -726,7 +738,7 @@ fn sandbox_mix_takes_each_axis_from_its_sandbox() {
     let m = r.compose(&mix("halo1", "halo2", "halo1", "halo2")).unwrap();
     assert_eq!(
         m.id,
-        "mix:hud=halo1,weapons=halo2,vehicles=halo1,bipeds=halo2,gameplay=halo2,campaign=halo1"
+        "mix:hud=halo1,weapons=halo2,vehicles=halo1,bipeds=halo2,gameplay=halo2,campaign=halo1,characters=halo2"
     );
     // weapons: roles, starting, arms and the grenade sheet
     assert_eq!(m.roles.get("weapon.rifle.automatic"), h2.roles.get("weapon.rifle.automatic"));
@@ -822,14 +834,8 @@ fn sandbox_mix_weapons_take_the_hud_axis_weapons_hud() {
     assert!(steps.iter().all(|s| s.facet != "weapon.hud" || s.rung == Rung::Own), "{steps:?}");
 }
 
-/// The check of slice 0 (docs/dev/cross-game-data.md): over every mix of
-/// the shipped sandboxes' hud, weapons and bipeds axes, the ladder fills
-/// the player units' and the weapons' HUDs exactly as the patches it
-/// replaces did (a player unit took the `hud` sandbox's unit when exactly
-/// one of the two was Halo 3's; a weapon the `hud` sandbox's weapon of its
-/// role or alias), with one difference: Halo 2's units under Halo 1's HUD
-/// now draw Halo 1's player HUD (the patch left them Halo 2's, as Halo 2's
-/// units carry no Halo 1 HUD for the game-start swap). No mix has a gap.
+/// The HUD axis supplies the equivalent player and weapon HUDs across
+/// every shipped body, weapon and HUD combination.
 #[test]
 fn sandbox_the_ladder_fills_todays_mixes_as_the_patches_did() {
     let mut r = shipped3();
@@ -842,9 +848,7 @@ fn sandbox_the_ladder_fills_todays_mixes_as_the_patches_did() {
                 let (h, w, b) = (r.get(hud).unwrap().clone(), r.get(weapons).unwrap().clone(), r.get(bipeds).unwrap().clone());
                 // The unit patch.
                 let mut units = std::collections::BTreeMap::new();
-                let one_is_halo3 = (b.hud == Game::Halo3) != (h.hud == Game::Halo3);
-                let halo2_under_halo1 = b.hud == Game::Halo2 && h.hud == Game::Halo1;
-                if b.id != h.id && (one_is_halo3 || halo2_under_halo1) {
+                if b.id != h.id {
                     for (own, from) in [(&b.player_multiplayer, &h.player_multiplayer), (&b.player_campaign, &h.player_campaign)] {
                         if own != from {
                             units.entry(own.clone()).or_insert_with(|| from.clone());
@@ -882,11 +886,19 @@ fn sandbox_the_ladder_fills_todays_mixes_as_the_patches_did() {
     }
 }
 
-/// The multiplayer Elite draws the `hud` axis's player HUD: its own when
-/// the hud sandbox's model is its home, the axis's own Elite when it has
-/// one at home, else the axis's kind donor (the multiplayer player). Halo
-/// 1's Elite, its campaign Elite biped (`hud: donor`), draws the cyborg's
-/// HUD in Halo 1's own sandbox.
+#[test]
+fn sandbox_elite_body_and_first_person_rig_are_independent() {
+    let set = shipped3();
+    for bipeds in ["halo1", "halo2", "halo3"] {
+        for weapons in ["halo1", "halo2", "halo3"] {
+            let mut expected = set.get(bipeds).unwrap().player_elite.clone().unwrap();
+            expected.arms = set.get(weapons).unwrap().player_elite.as_ref().unwrap().arms.clone();
+            let composed = set.compose(&mix("halo2", weapons, "halo2", bipeds)).unwrap();
+            assert_eq!(composed.player_elite, Some(expected), "{bipeds} body with {weapons} hands");
+        }
+    }
+}
+
 #[test]
 fn sandbox_shipped_elites_draw_the_hud_axiss_player_hud() {
     use crate::facets::Rung;
@@ -894,16 +906,17 @@ fn sandbox_shipped_elites_draw_the_hud_axiss_player_hud() {
     let elite_mp = k("bipd", r"halo1\characters\elite\elite");
     let mp_elite = k("bipd", r"halo3\objects\characters\elite\mp_elite\mp_elite");
     let cyborg = k("bipd", r"halo1\characters\cyborg_mp\cyborg_mp");
-    let chief = k("bipd", r"objects\characters\masterchief\masterchief_mp");
-    for (hud, weapons, elite, rung, donor) in [
+    let retail = k("bipd", r"objects\characters\elite\elite_mp");
+    for (hud, bipeds, elite, rung, donor) in [
         ("halo1", "halo1", &elite_mp, Rung::Donor, Some(&cyborg)),
-        ("halo2", "halo1", &elite_mp, Rung::Own, None),
+        ("halo2", "halo1", &elite_mp, Rung::Role, Some(&retail)),
+        ("halo1", "halo2", &retail, Rung::Donor, Some(&cyborg)),
         ("halo3", "halo1", &elite_mp, Rung::Role, Some(&mp_elite)),
         ("halo3", "halo3", &mp_elite, Rung::Own, None),
-        ("halo2", "halo3", &mp_elite, Rung::Donor, Some(&chief)),
+        ("halo2", "halo3", &mp_elite, Rung::Role, Some(&retail)),
         ("halo1", "halo3", &mp_elite, Rung::Donor, Some(&cyborg)),
     ] {
-        let m = mix(hud, weapons, hud, hud);
+        let m = mix(hud, "halo2", hud, bipeds);
         let steps = ladder_of(&mut r, &m);
         let s = steps.iter().find(|s| s.facet == "unit.hud" && s.object == *elite).unwrap_or_else(|| panic!("{}: {steps:?}", m.id()));
         assert_eq!((s.rung, s.donor.as_ref()), (rung, donor), "{}", m.id());
@@ -1085,6 +1098,35 @@ fn shipped_sandboxes_carry_their_movement() {
     let r = resolve(shipped(), &full_store()).unwrap();
     assert_eq!(r.compose(&mix("halo2", "halo2", "halo2", "halo1")).unwrap().movement, Game::Halo1);
     assert_eq!(r.compose(&mix("halo1", "halo1", "halo1", "halo2")).unwrap().movement, Game::Halo2);
+}
+
+#[test]
+fn campaign_and_multiplayer_resolve_independent_player_models() {
+    let h3 = Sandbox::parse("halo3.sandbox.yaml", H3).unwrap();
+    let chief = k("bipd", r"halo3\objects\characters\masterchief\masterchief");
+    let arms = k("mode", r"halo3\objects\characters\masterchief\fp\fp");
+    assert_eq!(h3.player_campaign, chief);
+    assert_eq!(h3.player_campaign_arms.as_ref(), Some(&arms));
+    let mp = h3.player_multiplayer.clone();
+    let mp_arms = h3.player_arms.clone().unwrap();
+    let globals = h3.player_globals.clone().unwrap();
+    for (body, hands, campaign) in [(chief, arms, true), (mp, mp_arms, false)] {
+        let mut keys = BTreeSet::from([body, hands.clone(), globals.clone()]);
+        let r = resolve(vec![h3.clone()], &keys).unwrap();
+        assert_eq!(r.get("halo3").is_some(), !campaign);
+        let solo = r.for_cache(map::CacheType::Campaign);
+        assert_eq!(solo.get("halo3").is_some(), campaign);
+        let selected = if campaign { solo } else { &r };
+        for (name, key) in selected.get("halo3").unwrap().named() {
+            if selected.uses_row(&h3, &name) {
+                assert!(keys.contains(&key), "missing {name}: {key}");
+            }
+        }
+        keys.remove(&hands);
+        let r = resolve(vec![h3.clone()], &keys).unwrap();
+        assert!(r.get("halo3").is_none());
+        assert!(r.for_cache(map::CacheType::Campaign).get("halo3").is_none());
+    }
 }
 
 /// Halo 3's sandbox names its player globals sheet as its damage table

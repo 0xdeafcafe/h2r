@@ -98,8 +98,11 @@ impl Host for Glue {
         Some(true)
     }
 
-    fn ui_text(&self, _: &dyn GuestMemory) -> Option<Box<dyn render_bridge::native_hud::ui_overlay::UiText>> {
-        Some(Box::new(crate::hud_overlay::menu_text::MenuText(crate::hud_overlay::fonts()?)))
+    fn ui_text(&self, mem: &dyn GuestMemory) -> Option<Box<dyn render_bridge::native_hud::ui_overlay::UiText>> {
+        Some(Box::new(crate::hud_overlay::menu_text::MenuText {
+            fonts: crate::hud_overlay::fonts()?,
+            sprites: crate::hud_overlay::map_glyphs::current(mem),
+        }))
     }
 
     fn ui_custom_widget(&self, mem: &dyn GuestMemory, widget: u32) -> bool {

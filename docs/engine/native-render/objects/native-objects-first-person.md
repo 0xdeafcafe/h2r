@@ -38,7 +38,11 @@ model over that row, or after the rows
 
 The game frame calls `native_first_person::frame_prepare` for each view.
 The pose gather selects the camera unit and composes the weapon and arm
-matrices. The first person's effects (`frame_effects`) run after the
+matrices. Before the world's gather, `prefetch` queues each distinct missing
+model in pose order through `Host::want`. It skips requests already in flight
+or awaiting a frame swap.
+
+The first person's effects (`frame_effects`) run after the
 main view's gather has published the visibility struct (`one_frame::MAIN_STEPS`):
 each system's update `0x00174420` reads that struct's cluster bits, region
 rows and windows, and its block is the physics heap's between frames, so
@@ -48,8 +52,9 @@ models in the existing first-person pass; a missing non-base shader pass
 panics with the shader and its layer mask.
 
 `frame_draw` runs when the gather's model count (`0x004c1bd4`) is
-non-zero and opens the view before it walks the models. It requests
-missing models through `Host::want` and leaves the view empty that frame.
+non-zero and opens the view before it walks the models. At the first missing
+node map it leaves the view empty for that frame. The host checks that
+request for a failed or lost answer. Loading models never holds a frame.
 
 The load compiles every drawn part of each section, a transparent one
 (kind 4) too, so the layer-15 items of a part with no layer 3 find their
@@ -131,7 +136,7 @@ gate that closed, `first_person_gather_<why>` in `render.scene`
 
 | `<why>` | Gate |
 |---|---|
-| `observer_unit` | the observer record `[0x00510c6c]` selects a unit |
+| `observer_unit` | the scripted camera at `[0x00510c6c]` is active in mode 4 and the gather accepts its target unit at `+0x3c` into `0x004c1bd0` |
 | `view_unit_word` | `[0x004b72c0]` is not -1 |
 | `no_user` | the view's user `[0x004b9ed8]` is -1 |
 | `camera_kind_<kind>`, `camera_blend` | the user's camera is not the first person's (`0x0023c110`), or its blend is not `[0x0045dbd8]` (`0x00155760` not 0) |

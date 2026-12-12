@@ -954,7 +954,7 @@ pub const SKY_ADDITIVE: Layout = Layout {
 /// (bump environment), stage 3 the fresnel ramp, whose alpha weighs the
 /// reflection against the scene (`h2 shader` on Coagulation's
 /// `coag_water_pool`). Bitmaps 2 and 4 aren't bound by the pass; they
-/// hold retail's commonest. V (all 14 retail instances): integer inputs
+/// hold the coverage map and the common default. V (all 14 retail instances): integer inputs
 /// (1, 0) on 12, bitmap 1 a cube on 5 and 2D on 9, no colours, one
 /// vector.
 pub const WATER_POOL: Layout = Layout {
@@ -964,7 +964,7 @@ pub const WATER_POOL: Layout = Layout {
     bitmaps: &[
         Bm::Role(Role::Bump, Fixed::DefaultVector),
         Bm::Role(Role::Cube, Fixed::DefaultCube),
-        Bm::Fixed(Fixed::Default2d),
+        Bm::Role(Role::Mask, Fixed::Default2d),
         Bm::Fixed(Fixed::Fresnel),
         Bm::Fixed(Fixed::ColorWhiteAlphaBlack),
     ],
@@ -1047,6 +1047,8 @@ pub struct Extras {
     /// ([`water::RIPPLE_VECTOR`]) for the renderer to read; `None`: the
     /// shader has the one vector.
     pub ripples: Option<WaterRipples>,
+    /// Independent transforms of the four masked-wave texture stages.
+    pub wave_uvs: Option<Box<program::force_field::FourUvs>>,
 }
 
 /// What a `swat` has beyond the one ripple the layout's vector 0 and tree
@@ -1057,6 +1059,10 @@ pub struct WaterRipples {
     pub root: [f32; 3],
     /// The ripples block, at most [`water::MAX_RIPPLES`].
     pub layers: Vec<water::Ripple>,
+    /// Facing and grazing RGBA for the masked reflection pass.
+    pub ramp: Option<[[f32; 4]; 2]>,
+    /// Ripple mip count, fade and sampler bias.
+    pub mips: [f32; 3],
 }
 
 impl Extras {
@@ -1152,6 +1158,9 @@ impl Library {
     /// Whether the base has `layout`'s stem and every default bitmap it
     /// needs.
     pub fn has(&self, layout: &Layout) -> bool {
+        if layout.stem == program::waves::WAVES.stem {
+            return true;
+        }
         if layout.stem == program::glass::CLEAR.stem {
             return self.glass_vertex.is_some();
         }
@@ -1203,6 +1212,9 @@ impl Library {
                 Bm::Null => None,
             });
         }
+        if let Some(uvs) = &extras.wave_uvs {
+            return uvs.record(layout, stem, &bitmaps);
+        }
         let scale = |r: &Role| maps.get(r).map_or([1.0, 1.0], |m| m.scale);
         let vectors: Vec<[f32; 4]> = layout
             .vectors
@@ -1251,7 +1263,11 @@ impl Library {
         if let Some(r) = &extras.ripples {
             if layout.stem == WATER_POOL.stem && vectors.len() == water::RIPPLE_VECTOR {
                 vectors.push([r.root[0], r.root[1], r.root[2], r.layers.len() as f32]);
-                vectors.extend(r.layers.iter().take(water::MAX_RIPPLES).map(water::Ripple::vector));
+                water::Ripple::append_layers(&r.layers, &mut vectors);
+                if let Some(ramp) = r.ramp {
+                    vectors.extend(ramp);
+                    vectors.push([r.mips[0], r.mips[1], r.mips[2], 0.0]);
+                }
             }
         }
         let picture = match layout.root {
@@ -1334,6 +1350,12 @@ impl Library {
         maps: &HashMap<Role, Bound>,
         extras: &Extras,
     ) -> Result<Block> {
+        if layout.stem == program::waves::WAVES.stem {
+            let stem = program::waves::install(set)?;
+            let record = self.record_on_stem(layout, maps, extras, stem)?;
+            return defs::to_built(shad_def(), &record, &mut |_| None)
+                .map_err(|e| Error::Textures(format!("shad: {e}")));
+        }
         if layout.stem == program::glass::CLEAR.stem {
             use map::build::TagPayload;
             use program::glass;
@@ -2055,6 +2077,7 @@ pub const SENV_MICRO: usize = environment::MICRO;
 /// - `schi`, `scex` additive with maps multiplied together
 ///   ([`multiply_chain`]): [`TWO_ADD_CLOUDS`] (two maps, one scrolling,
 ///   the rest folded into the tint), falling back to [`ONE_ADD_ILLUM`].
+/// - Two masked waves with colour detail use the four UV sets of [program::waves].
 /// - `sotr` additive and one of Halo 1's plasma programs ([`is_plasma`]):
 ///   [`PLASMA_ALPHA`] ([`plasma_shader`]), falling back to the next rule's.
 /// - `schi`, `scex`, `sotr` otherwise: their least tiled map
@@ -2411,6 +2434,9 @@ fn read_h1_maps(h1: &h1_map::H1Map, tag: &h1_map::Tag) -> Option<H1Shader> {
             })
         }
         "schi" | "scex" | "sotr" => {
+            if group == "sotr" && let Some(waves) = program::waves::read(h1, tag).ok()? {
+                return Some(waves);
+            }
             let s = crate::sky_shaders::read_h1(h1, tag.id)?;
             let k = match crate::sky_shaders::recipe(&s)? {
                 crate::sky_shaders::Recipe::Picture(k) | crate::sky_shaders::Recipe::Additive(k) => k,
@@ -3246,9 +3272,19 @@ fn swat_water(d: &[u8], ripples: &[u8]) -> Option<(Vec<(Role, H1Bound)>, Extras)
     };
     let scroll = [slide(velocity * angle.cos()), slide(velocity * angle.sin())];
     let layers = water::Ripple::read_all(ripples);
+    let ramp = water::reflection_ramp(d).zip(bitmap(water::BASE)).map(|(ramp, bitmap)| {
+        maps.push((Role::Mask, H1Bound { bitmap, scale: [1.0; 2] }));
+        ramp
+    });
     let extras = Extras {
         scroll: scroll.iter().any(Option::is_some).then_some(scroll),
-        ripples: (!layers.is_empty()).then_some(WaterRipples {
+        ripples: (!layers.is_empty() || ramp.is_some()).then_some(WaterRipples {
+            ramp,
+            mips: [
+                f32::from(i16::from_le_bytes(d.get(water::RIPPLE_MIPS..)?.get(..2)?.try_into().ok()?).clamp(1, 4)),
+                f32_at(water::RIPPLE_FADE)?.clamp(0.0, 1.0),
+                f32_at(water::RIPPLE_BIAS)?.clamp(-16.0, 15.99),
+            ],
             root: [angle, velocity, scale],
             layers,
         }),
@@ -3737,7 +3773,10 @@ pub fn to_store(
         }
         return Err(ctx.fail(tag, unsupported_definition(ctx.map, tag)));
     };
-    if s.layout.stem == program::glass::CLEAR.stem || uses_detail_program(s.layout, &s.extras) {
+    if s.layout.stem == program::glass::CLEAR.stem
+        || s.layout.stem == program::waves::WAVES.stem
+        || uses_detail_program(s.layout, &s.extras)
+    {
         // The stem is generated with the structure the shader is drawn on
         // (`Library::build_surface` writes it into the level's set): the
         // level puts this `shad` and its stems (`h1_store_import`), so no
@@ -4191,6 +4230,7 @@ mod tests {
             e[water::RIPPLE_CONTRIBUTION..][..4].copy_from_slice(&c.to_le_bytes());
             e[water::RIPPLE_ELEMENT_ANGLE..][..4].copy_from_slice(&a.to_le_bytes());
             e[water::RIPPLE_ELEMENT_VELOCITY..][..4].copy_from_slice(&v.to_le_bytes());
+            e[0x30..][..4].copy_from_slice(&c.to_le_bytes());
             e[water::RIPPLE_ELEMENT_REPEATS..][..2].copy_from_slice(&r.to_le_bytes());
             e
         };
@@ -4204,9 +4244,25 @@ mod tests {
         );
         assert_eq!(vec(water::RIPPLE_VECTOR + 1), Some(Val::floats(&[0.5, 1.0, 0.02, 3.0])));
         assert_eq!(vec(water::RIPPLE_VECTOR + 2), Some(Val::floats(&[0.25, 2.0, 0.03, 5.0])));
-        assert_eq!(vec(water::RIPPLE_VECTOR + 3), None);
+        assert_eq!(vec(water::RIPPLE_VECTOR + 3), Some(Val::floats(&[0.5, 0.0, 0.25, 0.0])));
+        assert_eq!(vec(water::RIPPLE_VECTOR + 4), None);
         assert_eq!(vec(0), Some(Val::floats(&[4.0, 4.0, 0.0, 0.0])));
 
+        d[water::FLAGS] = 1;
+        put_ref(&mut d, water::BASE, 0xe400_0003);
+        d[water::RIPPLE_MIPS] = 4;
+        put(&mut d, water::RIPPLE_FADE, 0.9);
+        put(&mut d, water::RIPPLE_BIAS, 0.6);
+        put(&mut d, water::FACING, 0.1);
+        put(&mut d, water::GRAZING, 1.0);
+        let (maps, masked) = swat_water(&d, &block).unwrap();
+        assert_eq!(maps.last(), Some(&(Role::Mask, bound(0xe400_0003, 1.0))));
+        let mut on = on;
+        on.insert(Role::Mask, b(0xe300_0003, 1.0));
+        let record = lib.record_with(&WATER_POOL, &on, &masked).unwrap();
+        assert_eq!(record.at("postprocess[0].bitmaps[2].bitmap"), Some(&Val::Datum(Target::Id(TagId(0xe300_0003)))));
+        assert_eq!(record.at("postprocess[0].vectors[5].vector"), Some(&Val::floats(&[0.0, 0.0, 0.0, 0.1])));
+        assert_eq!(record.at("postprocess[0].vectors[7].vector"), Some(&Val::floats(&[4.0, 0.9, 0.6, 0.0])));
         // Still water has no tree; no ripple map, no water.
         put(&mut d, SWAT_RIPPLE_VELOCITY, 0.0);
         assert_eq!(swat_water(&d, &[]).unwrap().1.scroll, None);

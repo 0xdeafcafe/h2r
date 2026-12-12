@@ -4,7 +4,7 @@ Status: Built (slice 6 of [import.md](import.md)). `h2 import halo3` writes the 
 Code: `crates/games/h3-convert/src/scenario.rs` (`read`, `convert`), `crates/apps/cmd-h1/src/h3_store_level.rs` (`level`). Tests: `h3-convert/src/scenario_tests.rs`, `cmd-h1/src/{h3_store_level_tests,h3_store_import_tests}.rs` (list: [notes/2026-12-05-scenario-evidence.md](notes/2026-12-05-scenario-evidence.md)).
 Switch: none. The level takes the `game.sandbox` setting like a Halo 1 level ([asset-store.md](../h1/asset-store.md)).
 
-The level's native sandbox is `halo2`: items are Halo 2 tags spawned through Halo 2's multiplayer collections, and a `halo1` build swaps them by role. The gameplay tags come from the exported multiplayer set. Nothing is dropped quietly: each placement or field not written is a named error under its Halo 3 tag's key.
+The multiplayer level's native sandbox is `halo2`. Items are Halo 2 tags spawned through multiplayer collections, and a `halo1` build swaps them by role. The gameplay tags come from the exported multiplayer set. Each placement or field omitted during multiplayer conversion is a named error under its Halo 3 tag's key.
 
 ```mermaid
 flowchart LR
@@ -20,6 +20,34 @@ flowchart LR
   convert --> errors[unmapped: named errors]
   put --> entry[halo3/levels/stem.toml, sandbox halo2, converted tag variants]
 ```
+
+## Sierra 117 campaign opening
+
+`scenario::campaign::convert_with_source` in `crates/games/h3-convert/src/scenario/campaign.rs` builds a fresh type-0 scenario.
+The [campaign reader](import.md#campaign-reader) supplies Sierra's opening, including its four starts and both members of `set_chief_crater`.
+The caller supplies the converted BSPs in zone order and resolves direct loose tags. A missing structure or profile weapon fails conversion.
+
+| Halo 2 field | Campaign data |
+|---|---|
+| `+0x100` starts | Position, yaw, remapped BSP section and campaign player type for each original slot. The multiplayer type and spawn fields stay empty. |
+| `+0xf8` profiles | Source order and names, starting damage, direct `weap` references, loaded and total rounds and grenade counts. Solo and cooperative profiles remain distinct. |
+| `+0x1d8` scripting data | A point set for the four authored poses retains pitch alongside yaw. The player start record holds only yaw. |
+| `+0x1c0` globals and `+0x238` syntax | The separate `g_player_start_pitch` short with its literal initializer. The insertion script still needs to apply it after teleport. |
+| `+0x108` volumes, `+0x230` kill triggers and `+0x1e0` flags | Original indices, names, coordinate frames and flag angles. |
+| `+0x48` object names and placement blocks | Names retain script indices. Selected placements link back to their names and use direct palettes. Unselected names have no placement. |
+| `+0x210` structures and `+0x290` cluster data | Two independent `sbsp` and `ltmp` pairs with their own section fixups, centroids and checksums. The scenario merges their ambient palettes and remaps each cluster's indices. |
+
+`campaign_objects.rs` checks the placement policy and BSP mask. Both scripted weapon placements belong to the zone despite an origin of −1.
+The converter preserves the flag that prevents automatic placement.
+The opening has no netgame flags, collections or synthesized respawn points.
+
+`convert_composed` accepts both original references and the geometry built by `structure::zone::compose`.
+It checks the member identities, cluster and instance ranges, source centroids and output keys before writing a single descriptor for `zone_1`.
+Starts, scripting points and object origins from either member address section 0. Unbound object origins stay unbound.
+
+The opt-in `disc_sierra_117_campaign_scenario` and `disc_sierra_117_composed_scenario` tests check the two representations and their loose tag references.
+The latter rejects swapped members and overlapping or incomplete cluster ranges.
+Runtime work remains for encounter execution, navigation and zone switching.
 
 ## What a placement becomes
 
@@ -83,7 +111,9 @@ A vehicle whose Halo 2 tag no retail collection holds alone (the Covenant turret
 
 ### Characters
 
-A `char` is an AI character: a unit with its perception, firing and `styl` behaviour styles. The scenario reaches one only through its `character_palette`, named by a fire team's `character_type_index` or one of that fire team's starting locations', inside a `squads` element that holds the AI's activity, patrol points and tasks (`scnr.txt`). No other block places a `char`: the AI-free creatures (sentinels, birds, fish) are `crea` tags in the scenario's creature blocks (`creatures_palette`, with the flocks that release them: "Creatures and flocks" below), and the units a player drives are `bipd`s. So a `char` has no placement without an AI squad, and Halo 3's AI is not converted (the `characters:` rows of `halo3.sandbox.yaml` are `none`).
+A `char` is an AI character: a unit with its perception, firing and `styl` behaviour styles. The scenario reaches one only through its `character_palette`, named by a fire team's `character_type_index` or one of that fire team's starting locations', inside a `squads` element that holds the AI's activity, patrol points and tasks (`scnr.txt`). No other block places a `char`: the AI-free creatures (sentinels, birds, fish) are `crea` tags in the scenario's creature blocks (`creatures_palette`, with the flocks that release them: "Creatures and flocks" below), and the units a player drives are `bipd`s.
+
+The importer leaves Halo 3 squads and their `char` tags out. The `characters` rows of `halo3.sandbox.yaml` supply [converted bipeds](animation.md#campaign-units) to existing campaign squads that already have AI.
 
 `scenario::read` keeps each palette entry with the fire teams and starting locations naming it (`CharacterUse`) and the squad count; `convert` names each as not placed (`scenario::character_loss`) under its `char` key, so a level that has them (Isolation's two) says so in `h2 h1 store errors` instead of passing them in silence. They stay a loss until the AI is ported: [import.md](import.md), "What's left".
 
@@ -177,7 +207,7 @@ Not by design, so still errors: `game_engine_flags` of an object (it is placed i
 
 The store keeps one main file per key. A menu copy may be a stub, so the builder selects the multiplayer variants of the exported Halo 2 tags with `TagRepo::gameplay_manifest`. The scenario entry records its own converted variants. Those take priority when the builder resolves a reference.
 
-The build starts from the scenario and globals. It includes the sound gestalt because a sound header names rows by index. External resources in shared caches keep their offsets (`tag_writers::sounds::gestalt`).
+The build starts from the scenario and globals. It includes the sound gestalt because a sound header names rows by index. External resources in shared caches keep their offsets (`h1_assets::sounds::gestalt`).
 
 ### Fog and the structure
 

@@ -134,8 +134,8 @@ pub struct LevelInfo {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub picture: Option<String>,
     /// The game the level's map is from ([`GAMES`]): which store its map
-    /// is read from. Omitted, the campaign's own: Halo 1's for `halo1`, the
-    /// disc's otherwise. A campaign may mix games (docs/apps/studio/game-setup.md,
+    /// is read from. Defaults to the store matching the campaign key,
+    /// or the disc for other keys. A campaign may mix games (docs/apps/studio/game-setup.md,
     /// "Campaigns").
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub game: Option<String>,

@@ -1,7 +1,4 @@
-//! The converted level's scenario: a root written from nothing
-//! ([`fresh_root`]) in the base's `scnr` slot; the base scenario's old
-//! bytes stay in the intermediate pinned map only, and none reach the
-//! level's set. The fields below are written.
+//! A fresh campaign scenario ([`fresh_root`]) with Halo 1's own fields.
 //!
 //! | Field | Stride | Written |
 //! |---|---|---|
@@ -10,7 +7,7 @@
 //! | `+0x48` object names | `0x24` | Halo 1's names; each placement index mapped to the converted placement, or -1 |
 //! | `+0x50`..`+0x330` object placements and palettes | per type (`tags::object::OBJECT_TYPES`) | emptied; weapons, equipment, vehicles, scenery and bipeds from Halo 1's |
 //! | `+0xf8` player starting profiles | `0x44` | Halo 1's, weapons the converted tags ([`crate::profiles`]) |
-//! | `+0x100` player starting locations | `0x34` | Halo 1's, each on the base's first element |
+//! | `+0x100` player starting locations | `0x34` | Halo 1's positions and facing |
 //! | `+0x108` trigger volumes | `0x44` | Halo 1's |
 //! | `+0x130` BSP switch trigger volumes | `0xe` | Halo 1's (`h1::BSP_SWITCHES`), on its volumes and BSPs |
 //! | AI fields (`crate::ai::convert::ScenarioBlocks`) | | Halo 1's AI, or empty |
@@ -24,11 +21,10 @@ mod ai_weapons;
 
 use tags::bytes::i16_at;
 use std::collections::HashMap;
-use std::io::{Read, Seek};
 
 use h1_map::H1Map;
 use map::build::{Block, BspField, FixupKind, TagPayload, TagSet};
-use map::{FourCC, Map, TagId};
+use map::{FourCC, TagId};
 
 use crate::{Options, Report, Result, invalid};
 
@@ -187,75 +183,6 @@ pub mod h1 {
 /// word, V on the Halo 2 disc's campaign weapons).
 pub const UNIQUE_ID_HIGH: u32 = 0x4831;
 
-/// One BSP descriptor of the base: its `sbsp` and `ltmp`.
-#[derive(Debug, Clone, Copy)]
-pub struct Descriptor {
-    pub sbsp: TagId,
-    pub ltmp: TagId,
-}
-
-/// The base's scenario, as read.
-pub struct BaseScenario {
-    pub id: TagId,
-    pub address: u32,
-    pub bytes: Vec<u8>,
-    pub descriptors: Vec<Descriptor>,
-    /// The base's sky shaders converted sky models' materials copy, and
-    /// the one a material falls back to
-    /// (`h1_convert::sky_shaders::sky_templates`).
-    pub sky_templates: h1_convert::sky_shaders::SkyTemplates,
-}
-
-fn u32_at(b: &[u8], at: usize) -> Result<u32> {
-    b.get(at..at + 4)
-        .map(|w| u32::from_le_bytes(w.try_into().expect("4")))
-        .ok_or_else(|| invalid(format!("scenario field {at:#x} outside the tag")))
-}
-
-impl BaseScenario {
-    pub fn read<R: Read + Seek>(base: &mut Map<R>) -> Result<Self> {
-        let t = base
-            .scenario()
-            .ok_or_else(|| invalid("the base has no scenario"))?
-            .clone();
-        let address = t
-            .location
-            .ok_or_else(|| invalid("the base scenario has no data"))?
-            .address;
-        let bytes = base.read_tag_bytes(t.id)?;
-        let mut s = Self {
-            id: t.id,
-            address,
-            bytes,
-            descriptors: Vec::new(),
-            sky_templates: h1_convert::sky_shaders::sky_templates(base),
-        };
-        s.descriptors = s
-            .elements(BSPS, BSP)?
-            .iter()
-            .map(|e| Descriptor {
-                sbsp: TagId(u32::from_le_bytes(e[0x14..0x18].try_into().expect("4"))),
-                ltmp: TagId(u32::from_le_bytes(e[0x1c..0x20].try_into().expect("4"))),
-            })
-            .collect();
-        Ok(s)
-    }
-
-    /// The elements of the root's block field `at`.
-    pub fn elements(&self, at: u32, stride: usize) -> Result<Vec<&[u8]>> {
-        let count = u32_at(&self.bytes, at as usize)? as usize;
-        if count == 0 {
-            return Ok(Vec::new());
-        }
-        let first = u32_at(&self.bytes, at as usize + 4)?.wrapping_sub(self.address) as usize;
-        let end = first
-            .checked_add(count * stride)
-            .filter(|&e| e <= self.bytes.len())
-            .ok_or_else(|| invalid(format!("scenario block {at:#x} outside the tag")))?;
-        Ok(self.bytes[first..end].chunks(stride).collect())
-    }
-}
-
 /// What the scenario layers wrote.
 #[derive(Debug, Default, Clone)]
 pub struct ScenarioReport {
@@ -282,7 +209,7 @@ pub struct ScenarioReport {
     /// Of those, the sample bytes of the sounds only the rebuilt bipeds'
     /// dialogue plays.
     pub dialogue_bytes: u64,
-    /// The player biped, converted and set as the campaign players' unit.
+    /// The converted player biped the campaign sandbox selects.
     pub player_biped: Option<String>,
     /// HUD pairs `boot::hud` switches between (owner, Halo 1 HUD, Halo 2
     /// HUD; docs/games/h1-runtime/hud.md), as this set's datums.
@@ -299,8 +226,7 @@ pub struct ScenarioReport {
     pub simulation: usize,
     /// Halo 1 player starting profiles written.
     pub profiles: usize,
-    /// Globals grenade types written from Halo 1's
-    /// (`h1_convert::globals::set_grenades`).
+    /// Grenade types converted from the source globals.
     pub grenades: usize,
     /// AI: squads, zones, characters (and substitutions made).
     pub ai: Option<AiReport>,
@@ -671,22 +597,11 @@ pub const FRESH_NULL_REFS: [(u32, [u8; 4]); 4] = [
     (0x320, *b"sfx+"),
 ];
 
-/// The scenario root a fresh level starts from: every field empty, the
-/// null references of [`FRESH_NULL_REFS`], and every other root tag
-/// reference null. What the base's root held and a fresh level does not
-/// take (docs/games/h1/campaign/campaign.md, "The ten levels on a pinned base"): its light volumes and
-/// their palette (`+0xe8`, `+0xf0`), decals and their palette (`+0x138`, `+0x140`), AI styles (`+0x150`;
-/// every converted order has style -1), mission scenes (`+0x170`), its
-/// chapter title, subtitles and objectives references (`+0x200`, `+0x358`,
-/// `+0x3b8`), resources (`+0x218`), kill triggers (`+0x230`, indices of
-/// its own trigger volumes), AI triggers (`+0x248`), background sound,
-/// sound environment and weather palettes (`+0x250`..`+0x260`; the
-/// cluster data names none), object salts (`+0x298`, zero on Coagulation),
-/// spawn data (`+0x318`, all zero on 05a), fog and flock blocks (`+0x348`,
-/// `+0x350`), decorator blocks (`+0x378`, `+0x380`), level data
-/// (`+0x398`) and mission dialogue (`+0x3b0`). The simulation table
-/// (`+0x3d8`) is written once the map's tags are known
-/// ([`write_simulation_table`]).
+/// Empty campaign root. All blocks and scalars start at zero, and every
+/// root reference starts null. [`FRESH_NULL_REFS`] keeps the group words
+/// expected by the loader. [`write`] populates the level's blocks and
+/// the builder fills the simulation table after selecting the tag closure.
+/// See docs/games/h1/campaign/campaign-levels.md, "Built from scratch".
 pub fn fresh_root() -> Block {
     let mut root = Block::zeroed(ROOT);
     let schema = tags::schema::Schema::builtin();
@@ -703,23 +618,26 @@ pub fn fresh_root() -> Block {
     root
 }
 
-/// Writes the scenario layers into `set` (built from the base).
+/// Writes the scenario layers into the level's fresh scenario.
 /// `bsps[k]` is Halo 1 BSP `k`, converted.
 pub fn write(
     h1: &H1Map,
     set: &mut TagSet,
-    base: &BaseScenario,
     bsps: &[BspSlot],
     pathfinding: &[tags::pathfinding::PathfindingData],
     structures: &[crate::structure::Prepared],
     sounds: &h1_convert::ambience::Installed,
-    objects: Option<&h1_objects::base::Base>,
+    base: &h1_objects::base::Base,
     opts: &Options,
     level_text: &h1_assets::text::scenario::LevelText,
     report: &mut Report,
 ) -> Result<()> {
-    // The level's scenario is written from nothing ([`fresh_root`]).
-    let mut root = fresh_root();
+    let Some(entry) = set.tag_mut(set.scenario) else {
+        return Err(invalid("missing campaign scenario"));
+    };
+    let TagPayload::Built(mut root) = std::mem::replace(&mut entry.payload, TagPayload::Empty) else {
+        return Err(invalid("expected a fresh campaign scenario"));
+    };
     let rep = &mut report.scenario;
     level_text.write(&mut root);
 
@@ -789,11 +707,14 @@ pub fn write(
     // Skies.
     let mp = h1.multiplayer()?;
     let mut skies = Vec::new();
+    let sky_templates = h1_convert::sky_shaders::SkyTemplates {
+        library: base.model_shader.library.clone(),
+    };
     for r in &mp.skies {
         let tag = h1.tag(r.id)?;
         // Each material names a copy of a base sky shader drawing Halo 1's
         // bitmaps (h1_convert::sky_shaders).
-        let id = h1_convert::sky::Sky::from_map(h1, tag)?.install(set, &base.sky_templates)?;
+        let id = h1_convert::sky::Sky::from_map(h1, tag)?.install(set, &sky_templates)?;
         let mut e = Block::zeroed(8);
         e.tag_ref(0, id);
         skies.push(e);
@@ -831,7 +752,7 @@ pub fn write(
     rep.starts = starts.len();
     put_block(&mut root, STARTING_LOCATIONS, STARTING_LOCATION, starts);
 
-    // Every base placement goes; names are Halo 1's.
+    // Start every placement block empty before installing Halo 1 objects.
     for t in tags::object::OBJECT_TYPES.iter() {
         if let Some((at, _, _)) = t.placement {
             put_block(&mut root, u32::from(at), 0, Vec::new());
@@ -845,39 +766,37 @@ pub fn write(
         .transpose()
         .map_err(|e| invalid(format!("AI script references: {e}")))?;
     let script_tags = source_tables.as_ref().filter(|_| opts.scripts.is_some());
-    let placed = match objects {
-        Some(b) if opts.objects => {
-            // Device groups are written with the scripts' level data;
-            // without them a placement's group index would dangle.
-            let groups = opts.scripts.is_some();
-            h1_map::phase::time("objects", || {
-                place_objects(
-                    h1,
-                    set,
-                    b,
-                    &mut root,
-                    rep,
-                    &mut report.dropped,
-                    groups,
-                    opts.devices,
-                    opts.ai.then_some(&ai_src),
-                    script_tags,
-                    &mut kit,
-                    &mut weapon_palette,
-                )
-            })?
-        }
-        Some(b) if opts.ai => {
-            let mut conv = h1_objects::convert::Converter::new(h1, b);
-            let roster = crate::roster::prepare(h1, &ai_src, &mut conv, script_tags)?;
-            let ids = conv
-                .tree
-                .install(set)
-                .map_err(|e| invalid(format!("AI objects: {e}")))?;
-            kit = crate::roster::install(set, &ids, roster)?;
-            HashMap::new()
-        }
-        _ => HashMap::new(),
+    let placed = if opts.objects {
+        // Device groups are written with the scripts' level data;
+        // without them a placement's group index would dangle.
+        let groups = opts.scripts.is_some();
+        h1_map::phase::time("objects", || {
+            place_objects(
+                h1,
+                set,
+                base,
+                &mut root,
+                rep,
+                &mut report.dropped,
+                groups,
+                opts.devices,
+                opts.ai.then_some(&ai_src),
+                script_tags,
+                &mut kit,
+                &mut weapon_palette,
+            )
+        })?
+    } else if opts.ai {
+        let mut conv = h1_objects::convert::Converter::new(h1, base);
+        let roster = crate::roster::prepare(h1, &ai_src, &mut conv, script_tags)?;
+        let ids = conv
+            .tree
+            .install(set)
+            .map_err(|e| invalid(format!("AI objects: {e}")))?;
+        kit = crate::roster::install(set, &ids, roster)?;
+        HashMap::new()
+    } else {
+        HashMap::new()
     };
     level_text.write_control_prompts(
         set,
@@ -905,7 +824,7 @@ pub fn write(
     let names_placed: Vec<bool> = names.iter().map(|b| i16_at(&b.bytes, 0x22) >= 0).collect();
     put_block(&mut root, OBJECT_NAMES, OBJECT_NAME, names);
 
-    // Halo 1's trigger volumes; none of the base's.
+    // Halo 1 trigger volumes in source order.
     let mut volumes: Vec<Block> = Vec::new();
     let h1_volumes = crate::scenario::trigger_volumes(h1)?;
     for v in &h1_volumes {
@@ -929,7 +848,7 @@ pub fn write(
     put_block(&mut root, TRIGGER_VOLUMES, TRIGGER_VOLUME, volumes);
 
     // BSP switch trigger volumes: Halo 1's, on its volumes and BSPs (same
-    // indices); the base's go.
+    // indices).
     let switches: Vec<Block> = h1_block(h1, h1::BSP_SWITCHES)?
         .iter()
         .map(|e| {
@@ -1198,14 +1117,6 @@ pub fn write(
         }
     }
 
-    let pinned = set
-        .pinned
-        .as_mut()
-        .ok_or_else(|| invalid("the set is not from a retail map"))?;
-    // The level keeps them all in the intermediate pinned map, so the base
-    // tags whose arrays live there unpin from it whole (zero bytes
-    // included); none of it reaches the level's set.
-    pinned.unowned.push((base.address, base.bytes.clone()));
     let mut fields: Vec<(u32, u64)> = root
         .fixups
         .iter()
@@ -1219,7 +1130,7 @@ pub fn write(
     fields.sort_by_key(|f| std::cmp::Reverse(f.1));
     fields.truncate(12);
     rep.fields = fields;
-    set.tag_mut(base.id)
+    set.tag_mut(set.scenario)
         .ok_or_else(|| invalid("no scenario"))?
         .payload = TagPayload::Built(root);
     Ok(())
@@ -1326,50 +1237,33 @@ fn place_objects(
     // The players' first-person arms: Halo 1's, which Halo 1's
     // first-person graphs name node for node (the engine binds them by
     // name).
-    let hands = match h1_convert::globals::h1_first_person_hands(h1)
+    if let Some(id) = h1_convert::globals::h1_first_person_hands(h1)
         .map_err(|e| invalid(format!("first-person arms: {e}")))?
     {
-        Some(id) => Some(conv.first_person_arms(id).map_err(|e| {
+        conv.first_person_arms(id).map_err(|e| {
             h1_convert::Error::no_rebuild(
                 &h1.header().name,
                 h1.tag(id).map_or("first-person arms", |t| &t.name),
                 e,
             )
-        })?),
-        None => None,
-    };
-    let mut player = None;
-    let cyborg = h1.find(h1_map::Group::new(b"bipd"), PLAYER_BIPED);
-    rep.player_biped = match cyborg {
-        Some(t) => match conv.object(t) {
-            Ok(id) => {
-                player = Some(id);
-                Some(t.name.clone())
-            }
-            Err(e) => {
-                return Err(h1_convert::Error::no_rebuild(&h1.header().name, &t.name, e).into());
-            }
-        },
-        None => None,
-    };
-    // Halo 1's grenade types (the globals), through the same converter.
-    let mut grenades = Vec::new();
-    let h1_grenades =
+        })?;
+    }
+    // Convert the player and grenade dependencies. The sandbox binds them
+    // into its gameplay globals when the exported scenario is built.
+    if let Some(t) = h1.find(h1_map::Group::new(b"bipd"), PLAYER_BIPED) {
+        conv.object(t)
+            .map_err(|e| h1_convert::Error::no_rebuild(&h1.header().name, &t.name, e))?;
+        rep.player_biped = Some(t.name.clone());
+    }
+    let grenades =
         h1_convert::globals::h1_grenades(h1).map_err(|e| invalid(format!("grenades: {e}")))?;
-    for g in h1_grenades {
-        let mut one = |id: Option<h1_map::TagId>| -> Result<Option<TagId>> {
-            let Some(id) = id else { return Ok(None) };
+    rep.grenades = grenades.len();
+    for g in grenades {
+        for id in [g.equipment, g.projectile].into_iter().flatten() {
             let tag = h1.tag(id)?;
-            let id = conv
-                .object(tag)
+            conv.object(tag)
                 .map_err(|e| h1_convert::Error::no_rebuild(&h1.header().name, &tag.name, e))?;
-            Ok(Some(id))
-        };
-        grenades.push(h1_convert::globals::Grenade {
-            maximum: g.maximum,
-            equipment: one(g.equipment)?,
-            projectile: one(g.projectile)?,
-        });
+        }
     }
     if let Some(tables) = scripts {
         for r in &tables.references {
@@ -1417,35 +1311,13 @@ fn place_objects(
         .map_err(|e| invalid(format!("objects: {e}")))?;
     *kit = crate::roster::install(set, &ids, roster)?;
     let real = |t: TagId| ids[(t.0 & 0xffff) as usize];
-    // A pair's Halo 2 HUD may be a base-map tag (a weapon's counterpart's).
+    // A pair may include an exported Halo 2 HUD key.
     let resolve = |t: TagId| h1_objects::convert::local_index(t).map_or(t, |k| ids[k]);
     rep.hud_swaps = hud_swaps
         .iter()
         .map(|s| [resolve(s.owner), resolve(s.halo1), resolve(s.halo2)])
         .collect();
     let palette_id = |t: &TagId| real(*t);
-    // The campaign players (globals representation 0 and 1) are the Halo 1
-    // cyborg; Halo 1 health follows from the map name at boot.
-    if let Some(p) = player.map(real) {
-        h1_convert::globals::set_player_unit(set, p, h1_convert::globals::Players::Campaign)
-            .map_err(|e| invalid(format!("player unit: {e}")))?;
-    }
-    if let Some(h) = hands {
-        h1_convert::globals::set_player_hands(set, real(h), h1_convert::globals::Players::Campaign)
-            .map_err(|e| invalid(format!("first-person arms: {e}")))?;
-    }
-
-    let grenades: Vec<_> = grenades
-        .iter()
-        .map(|g| h1_convert::globals::Grenade {
-            maximum: g.maximum,
-            equipment: g.equipment.map(real),
-            projectile: g.projectile.map(real),
-        })
-        .collect();
-    rep.grenades = h1_convert::globals::set_grenades(set, &grenades)
-        .map_err(|e| invalid(format!("grenades: {e}")))?;
-
     let profile_blocks =
         crate::profiles::elements(&profiles, |w| profile_weapons.get(&w).map(palette_id));
     rep.profiles = profile_blocks.len();

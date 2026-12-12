@@ -203,17 +203,23 @@ fn a_generic_reads_maps_stages_and_extra_layers() {
 fn water_ripples_read_and_travel_in_a_vector() {
     let element = |c: f32, a: f32, v: f32, r: u16| {
         let mut e = vec![0u8; water::RIPPLE_STRIDE];
-        e[water::RIPPLE_CONTRIBUTION..][..4].copy_from_slice(&c.to_le_bytes());
-        e[water::RIPPLE_ELEMENT_ANGLE..][..4].copy_from_slice(&a.to_le_bytes());
-        e[water::RIPPLE_ELEMENT_VELOCITY..][..4].copy_from_slice(&v.to_le_bytes());
-        e[water::RIPPLE_ELEMENT_REPEATS..][..2].copy_from_slice(&r.to_le_bytes());
+        e[0x04..][..4].copy_from_slice(&c.to_le_bytes());
+        e[0x28..][..4].copy_from_slice(&a.to_le_bytes());
+        e[0x2c..][..4].copy_from_slice(&v.to_le_bytes());
+        e[0x30..][..4].copy_from_slice(&a.to_le_bytes());
+        e[0x34..][..4].copy_from_slice(&c.to_le_bytes());
+        e[0x38..][..2].copy_from_slice(&r.to_le_bytes());
         e
     };
     let bytes: Vec<u8> = (0..5).flat_map(|k| element(0.1 * (k + 1) as f32, k as f32, 0.01, 2 + k as u16)).collect();
     let all = water::Ripple::read_all(&bytes);
     assert_eq!(all.len(), water::MAX_RIPPLES);
-    assert_eq!(all[1], water::Ripple { contribution: 0.2, angle: 1.0, velocity: 0.01, repeats: 3 });
-    assert_eq!(water::Ripple::from_vector(all[1].vector()), all[1]);
+    assert_eq!(all[1], water::Ripple { contribution: 0.2, angle: 1.0, velocity: 0.01, offset: [1.0, 0.2], repeats: 3 });
+    for n in 1..=all.len() {
+        let mut vectors = Vec::new();
+        water::Ripple::append_layers(&all[..n], &mut vectors);
+        assert_eq!(water::Ripple::layers(n, &vectors), all[..n]);
+    }
     assert!(water::Ripple::read_all(&bytes[..water::RIPPLE_STRIDE - 1]).is_empty());
 }
 

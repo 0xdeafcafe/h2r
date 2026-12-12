@@ -1882,9 +1882,7 @@ pub fn install(
             .map_err(|e| anyhow::anyhow!("settings rows: {e}"))?;
     }
     theater_menu::set_rows(menu_rows);
-    // The Skulls page: our own list class, opened after the difficulty when
-    // the pressing profile has a skull (a plan hook on the difficulty
-    // press), with the level select's layout.
+    // Mission setup and confirmation share the pending difficulty press.
     if with_skulls {
         let screen = Arc::new(skulls_menu::SkullsScreen::new(Arc::clone(model.store())));
         let flow = Arc::new(crate::skulls_screen::PageFlow::default());
@@ -1907,6 +1905,13 @@ pub fn install(
                 flow.set_on(false);
                 logging::info!(target: "skulls_menu", "{e}")
             }
+        }
+        let start = Arc::new(crate::skulls_screen::start::Start(Arc::clone(&screen)));
+        if !registry.add(&start.class(Arc::clone(&flow)))
+            .map_err(|e| anyhow::anyhow!("mission confirmation: {e}"))?
+        {
+            flow.set_on(false);
+            logging::info!(target: "skulls_menu", "mission confirmation is off; starting as retail");
         }
         registry
             .add(&crate::skulls_screen::DifficultyPage {
@@ -1933,6 +1938,9 @@ pub fn install(
         registry
             .add(&crate::skulls_mp_row::VariantRow(mp))
             .map_err(|e| anyhow::anyhow!("skulls variant row: {e}"))?;
+    }
+    if let Some(home) = crate::campaign_menu::home_class() {
+        registry.add(&home).map_err(|e| anyhow::anyhow!("campaign home: {e}"))?;
     }
     if let Some(class) = crate::campaign_menu::class() {
         match registry.add(&class) {

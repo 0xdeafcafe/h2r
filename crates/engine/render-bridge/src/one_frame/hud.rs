@@ -506,6 +506,31 @@ mod tests {
         assert_eq!(definitions::walks(&g, record), monitor);
     }
 
+    #[test]
+    fn substituting_the_unit_hud_preserves_the_multiplayer_record() {
+        const UNIT_HUD: u32 = 0xe001_0002;
+        const SCOREBOARD: u32 = 0xe003_0004;
+        let mut g = guest();
+        let record = STACK - RECORD_AT;
+        let state = [0x9a; scene_extract::hud::walk::RECORD_SIZE];
+        g.write(record, &state).unwrap();
+        for word in 0..7 {
+            g.put_u32(record + 4 * word, u32::MAX);
+        }
+        g.put_u32(record + 6 * 4, SCOREBOARD);
+        let before = scene_extract::hud::record(&g, record).unwrap();
+
+        select_unit_definition(&mut g, record, Some(UNIT_HUD)).unwrap();
+
+        let after = scene_extract::hud::record(&g, record).unwrap();
+        assert_eq!(&after[4..], &before[4..]);
+        let definitions = definitions::walks(&g, record);
+        assert_eq!(
+            definitions.iter().map(|d| (d.word, d.datum)).collect::<Vec<_>>(),
+            [(6, SCOREBOARD), (0, UNIT_HUD)],
+        );
+    }
+
     const HUD_SHOWN_ADDR: u32 = HUD_SHOWN.base;
 
     #[test]

@@ -87,6 +87,9 @@ pub const TABLE: &[(&str, &str)] = &[
     ("soft_terrain_sand", "tough_terrain_sand"),
     ("soft_inorganic_plastic", "tough_inorganic_plastic"),
     ("soft_tough_armor", "tough_inorganic_armor_hum"),
+    // The crewman's damage record on 020_base names a material absent
+    // from that map's globals. Use the human armour family for that name.
+    ("soft_tough_armor_hum_kevlar", "tough_inorganic_armor_hum"),
     ("soft_floodflesh_carrierform", "tough_floodflesh_carrierform"),
 ];
 

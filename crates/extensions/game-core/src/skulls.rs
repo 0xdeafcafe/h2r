@@ -981,7 +981,9 @@ fn apply_selection(rt: &runtime::Runtime, store: &Store, tracker: &Tracker, opti
     };
     // A co-op guest plays the host's skulls (docs/live/coop/live-coop.md,
     // "Co-op over Live").
-    let host = crate::coop_live::guest_skulls();
+    let host = crate::coop_live::guest_skulls().or_else(|| {
+        crate::campaign_menu::options::resume_skulls(&*rt.memory(), options, &profiles.0)
+    });
     let start = match &host {
         Some(host) => coop_start(mode, host),
         None => at_start(store, mode, &profiles),
