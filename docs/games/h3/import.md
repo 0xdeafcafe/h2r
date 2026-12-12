@@ -97,7 +97,7 @@ One table; each row's owner page holds the detail. Size: S under a day, M a few 
 | Portal plane and back-cluster meaning; link-face culling by distance | 4 | [geometry.md](geometry.md) | S | Check on a running game |
 | Halo 3 `slip` and `plane negated` flags, material name table, part types and transparent sorting, lightmap coordinate format | 4, 5 | [geometry.md](geometry.md) | M | Retail reads |
 | Tag layout checks: zero-in-Guardian fields, two block pairs at different element sizes, gametype placements in `scnr` raw spans | 2 | [tags.md](tags.md) | S | Field-by-field proof |
-| Page flags, resource entry words, locale, campaign conversion and zone switching | 1 | [map-format.md](map-format.md) | M | The [campaign reader](#campaign-reader) inspects source maps. Installation and runtime switching remain open. |
+| Page flags, resource entry words, locale, campaign conversion and zone switching | 1 | [map-format.md](map-format.md) | M | The [campaign reader](#campaign-reader) supplies the Sierra 117 opening export. Runtime zone switching remains open. |
 | Disc tier run as Rust tests (several pages ran it only as a script mirror) | 1 to 11 | each page | S | `cargo xtask test --disc` on the owner's disc |
 | Performance pass for Halo 3 polygon and object counts | 12 | this page | L | First drawable Guardian; measure on the laptop |
 | Halo 2 HDR frame with tone mapping, a debug-menu row | later | this page | M | Later; none named |
@@ -157,7 +157,7 @@ The store's prefix, folder names and `Game` enum are parameters: `level_store::k
 
 ## The maps
 
-The import's default is every `maps/*.map` of the disc whose header's map type (`+0x13c`) is 1, multiplayer (`h3_map::disc::multiplayer_maps`, which reads only each file's `0x3000`-byte header in place; `h3_store_import::disc_maps`). Campaign levels (type 0), `mainmenu` (2), `shared` (3) and `campaign` (4) are not levels the import enters. The retail disc has eleven:
+The import's default is every `maps/*.map` of the disc whose header's map type (`+0x13c`) is 1, multiplayer (`h3_map::disc::multiplayer_maps`, which reads only each file's `0x3000`-byte header in place; `h3_store_import::disc_maps`). Type 0 requires an explicit campaign selection. Menu and resource caches (types 2–4) cannot be selected as levels. The retail disc has eleven multiplayer maps.
 
 | Stem | Menu name (`.mapinfo`) | Level content |
 |---|---|---|
@@ -192,7 +192,23 @@ Each map imports on its own: a map that cannot start (the disc lacks it, it does
 Each ID must match one type-0 map and its `.mapinfo`. The menu entry names the picture file.
 
 For example, Sierra 117 uses `c_010` and both Halo and Epilogue use `c_120`. The type-4 `campaign.map` supplies shared resources.
-The reader runs independently of multiplayer installation and leaves the tag store untouched.
+The reader itself leaves the store untouched. The explicit Sierra 117 import uses this inventory for names, descriptions and the preview.
+
+### Sierra 117 opening export
+
+```sh
+h2 import halo3 --map 010_jungle
+```
+
+`h3_store_import::select_source` checks the selected header. A missing, ambiguous or incompatible map fails by name. Other campaign missions are unsupported. The default import remains multiplayer only.
+
+`h3_store_level` exports the mission's tag library, including the source BSP and lighting pairs in scenario order. The opening combines both crater members into `halo3\levels\solo\010_jungle\010_jungle\zone_1.sbsp` and its `ltmp`. The scenario names this combined structure. The original pairs retain their own keys.
+
+The active lightmap, texture and water packs use `010_jungle-bsp0`. The source packs use `010_jungle-source-bsp<N>` in original BSP order. `--lightmaps-only` regenerates both kinds of lighting. A missing member or a failed lightmap bundle or texture pack for either member prevents a completed import. The campaign entry keeps `halo3\levels\solo\010_jungle\010_jungle.scnr`, the `halo3` sandbox and no multiplayer team counts. The Chief and his globals must convert. Profiles and placements resolve directly to the mission's exported items.
+
+Campaign templates come from Halo 2's exported `single_player_shared` tags. All Halo 3 exports use the same material indices from `shared`, which the builder maps to the target globals once. The opening uses source atmosphere without an authored cloud layer, fog or fallback sky fill.
+
+This is an experimental level export. Mission scripting, AI encounters, cast and subsequent zone switches remain outside it. It does not select a campaign on launch.
 
 `read_mission` checks the scenario path, campaign ID and map ID against the inventory entry.
 It keeps the typed scenario in source order, including starts, profiles, objects, devices, trigger volumes, squads, objectives and cinematics.
@@ -233,8 +249,8 @@ h2 import halo3 [iso] [--map NAME]... [--data DIR] [--force] [--dry-run] [--ligh
 | `[iso]` | default `disc/halo3.iso` |
 | `--lightmaps-only` | writes only each structure BSP's lightmap bundle (`<data>/lightmaps/<stem>-bsp<N>/<state hash>.h2lm`); no tag, store, pack or level entry is opened or written ([lighting.md](lighting.md), "The bundle") |
 | `--verbose` | prints every conversion loss and every detail line of every map, repeats included ("Console and log"); `H2_IMPORT_VERBOSE=1` does the same for the import before boot and Studio's `halo3` conversion |
-| `--map NAME` | a map of the disc, repeatable; default every multiplayer map of the disc ("The maps"). Opens the level and the shared files its `play` tag names. A disc-wide [bitmap index](bitmaps.md#empty-resource-rows) supplies pixels for matching tags with blank resource rows |
-| needs | Halo 2 tags exported with `h2 tags extract`, the level content in `content/halo3/levels/<map>.toml` and the sandbox rows. The scenario names multiplayer collections by tag key. The build reads the required gameplay variants from the store |
+| `--map NAME` | a multiplayer map or `010_jungle` for the [Sierra 117 opening export](#sierra-117-opening-export), repeatable. The default selects every multiplayer map. Opens the level and the shared files its `play` tag names. A disc-wide [bitmap index](bitmaps.md#empty-resource-rows) supplies pixels for matching tags with blank resource rows |
+| needs | Halo 2 tags exported with `h2 tags extract`, the sandbox rows and, for multiplayer, level content in `content/halo3/levels/<map>.toml`. Multiplayer scenarios name collections by tag key. The build reads the required gameplay variants from the store |
 | errors | A tag that does not convert (a format with no Halo 2 form, a BSP the writer refuses) and each placement or field the scenario leaves out is a named error under its key and the map's stem in `<store>/halo3/errors.txt`; the import goes on. A map that cannot be read is named and the other maps go on; the exit is non-zero when the disc cannot be listed or after the last map when any map was not imported |
 | left out | A bitmap that is no Halo 2 `bitm` by design is named as `left out <key>: <why>` in the log (the console says an empty one once per import, and never an array, which the lightmap bundle reads or a debug or default bitmap with no pixels anywhere, which `--verbose` shows), not recorded: one with no pixels in any map of the disc ([bitmaps.md](bitmaps.md), "Empty resource rows") and an array, with what reads it (`h3_convert::textures::array_readers`; bitmaps.md, "Arrays") |
 | rerun | A map whose SHA-256 is in `halo3/sources.txt` under the current converter (`halo3/converter`, `h3.<n>`) is skipped; `--force` converts again and every unchanged key is reused |
