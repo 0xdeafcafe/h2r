@@ -3430,7 +3430,7 @@ impl ObjectsPass {
             })
         };
         // The clouds' paint cube (docs/engine/native-render/post/clouds.md,
-        // "The painted shape"): the sky's painted cloud layers alone (the
+        // "The painted mask"): the sky's painted cloud layers alone (the
         // draws with a fade band), each whole.
         let painting = native_render::clouds::painting();
         let turned: Vec<(u32, PlannedDraw)> = self.draws.iter().filter(|(_, draw)| seen(draw) && (!painting || draw.sky_fade.is_some())).map(|(model, draw)| {
