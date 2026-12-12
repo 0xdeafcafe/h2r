@@ -1,7 +1,7 @@
 //! `POST /v1/local/signin` through the router: the one-use, this-machine-only
 //! sign-in link `h2 play --live-local` prints (docs/live/live-server/admin/live-admin.md §4).
 
-mod common;
+use crate::common;
 
 use std::net::SocketAddr;
 use std::time::Duration;

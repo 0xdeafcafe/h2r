@@ -1,5 +1,4 @@
-mod common;
-use common::*;
+use crate::common::*;
 use kernel::{Config, ConsoleConfig, Machine, console::*, dos, launch::LaunchData, ord, status};
 use runtime::Event;
 use std::sync::{Arc, Mutex};

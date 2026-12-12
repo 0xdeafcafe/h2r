@@ -1,5 +1,4 @@
-mod common;
-use common::*;
+use crate::common::{self, *};
 use runtime::{
     CpuAbi, Dispatch, Event, ExecCtxOpaque, GuestFn, Runner, TransferAbi, abi, cpu::ABI_VERSION,
     ffi, kernel, load_xbe,

@@ -3,10 +3,9 @@
 //! `kind: "clankermatch"` reads back as its own kind and ranks in its
 //! clanker hopper like a human game.
 
-mod common;
+use crate::common::*;
 
 use axum::http::StatusCode;
-use common::*;
 use live_proto::hopper::clankers::{self, ClankerHopper, ClankerHoppers};
 use live_proto::rank::{self, Standing};
 use serde_json::{Value, json};

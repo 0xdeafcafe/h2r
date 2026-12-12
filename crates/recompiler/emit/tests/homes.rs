@@ -6,7 +6,7 @@
 //! (the `homes-*` fixtures and every other one); across direct calls, in
 //! `direct.rs` (`a_callee_writes_registers_its_caller_only_reads`).
 
-mod common;
+use crate::common;
 
 use emit::c::{HOME_FLAGS, OwnerShape, dirty_at_exits, homes};
 use emit::host::{CpuAbi, Ctx, ENTRY, HARNESS_EXIT, JUMP, RETURN, TransferAbi};

@@ -4,7 +4,7 @@
 //! defines, so adding, removing or rewriting a function renumbers the
 //! registry and rewrites only the shards that hold a changed function.
 
-mod common;
+use crate::common;
 
 use iced_x86::code_asm::*;
 use std::collections::BTreeMap;

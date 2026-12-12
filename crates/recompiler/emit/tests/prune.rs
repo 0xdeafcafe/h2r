@@ -5,7 +5,7 @@
 //! call of B or C, and a return into B's body, stop with `Event::Pruned`
 //! naming B.
 
-mod common;
+use crate::common;
 
 use std::collections::BTreeMap;
 use std::path::Path;

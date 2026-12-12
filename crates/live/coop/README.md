@@ -25,5 +25,5 @@ relay's datagram limit and its tests.
 
 ```sh
 cargo test -p coop                       # schedule, links, peers over a simulated link, two toy guests
-cargo test -p live-server --test relay   # the relay, and two peers through it
+cargo test -p live-server --test it relay::   # the relay, and two peers through it
 ```

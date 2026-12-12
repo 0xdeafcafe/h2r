@@ -1,12 +1,11 @@
 //! Theater through the Live router and the signed-log projection.
 
-mod common;
+use crate::common::*;
 
 use std::sync::Arc;
 
 use axum::body::Body;
 use axum::http::{Method, Request, StatusCode};
-use common::*;
 use http_body_util::BodyExt;
 use live_proto::{Gamertag, Xuid, lxm};
 use live_server::app::Timers;

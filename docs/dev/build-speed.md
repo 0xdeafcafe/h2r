@@ -1,29 +1,13 @@
 # Rust build and test speed
 
-How long `cargo check` and `cargo test` take on this workspace, what was
-changed to shorten them, how to measure it, and what is left. The game
-image's clang build is a separate pipeline with its own notes:
-[BUILD-CACHE.md](../recompiler/emit/build-cache.md),
-[build-perf.md](../recompiler/emit/notes/build-perf.md) and the unmerged `build-speed-2`
-branch (optimisation tiers for the generated C).
+The Rust build and test loop uses a compiler cache, one target directory
+per worktree and one nextest run for the affected packages. Cargo links
+each integration test target separately. Grouping test files under one
+target reduces both link work and the size of the test build.
 
-Status: the changes below are committed but **not measured**. They were
-written without running a build. The numbers are read from an existing
-target directory and from the compiler cache's own report; every
-expected gain is reasoning from those, to be confirmed with the plan
-further down.
-
-## The shape of the problem
-
-- 86 crates, about 387 files in `crates/*/tests/*.rs`. Cargo links each
-  file into its own executable.
-- `boot` is 155,000 lines in 157 top-level modules and depends on 59
-  workspace crates. `cli` is a 77,000 line binary crate on top of it. An
-  edit almost anywhere recompiles both.
-- A machine-wide rustc cache (kache) sits in front of rustc and turns
-  cargo's incremental compilation off, so a changed crate is compiled
-  whole.
-- Many checkouts are built one after another into one target directory.
+The game image has its own clang pipeline.
+See [build cache](../recompiler/emit/build-cache.md) and
+[build measurements](../recompiler/emit/notes/build-perf.md).
 
 ## Playing a fix quickly
 
@@ -137,14 +121,9 @@ A native `dev` or `play` cargo build reads the checkout's `content/` folder at s
 
 ### Build scripts
 
-`crates/formats/movies/build.rs` and `crates/platform/bink-hle/build.rs` asked cargo to
-rerun them whenever `PATH` changed, to learn whether `ffmpeg` is
-installed (only the tests use the answer). Cargo rebuilds a crate whose
-build script reran, and then everything above it: `movies` and
-`bink-hle` are under `boot` and `cli`. Two shells with different `PATH`s
-sharing a target directory therefore rebuilt `boot` and `cli` on each
-switch. The scripts now find `ffmpeg` on `PATH` themselves and follow
-that file. After installing ffmpeg, touch the build script.
+`crates/formats/movies/build.rs` and `crates/platform/bink-hle/build.rs`
+find `ffmpeg` on `PATH` and track the executable. Changing shells leaves
+`boot` and `cli` fresh. After installing ffmpeg, touch the build script.
 
 The other build scripts were read and left alone:
 
@@ -157,63 +136,36 @@ The other build scripts were read and left alone:
   on every commit or checkout (see follow-up 5).
 - `crates/formats/tags/build.rs` follows `schema.rs` and itself.
 
-### One test binary per crate (`tests/it.rs`)
+### Grouped integration tests (`tests/it.rs`)
 
-For `h1-objects` (27 files), `h1-convert` (16), `engine` (16), `d3d`
-(37 of 50), `native-render` (13), `forge-build` (8) and `tags` (6), the
-integration test files build into one executable named `it`. 96 + 27
-executables become 7. `native-render`'s GPU files each make their own
-headless device; in one process they make them one after another, as
-the test threads of any one file already did.
+Each participating crate sets `autotests = false` and declares a shared
+`[[test]]` named `it`. Cargo compiles the harness in `tests/common/mod.rs`
+once for the group. Each test file imports its helpers from `crate::common`.
+Feature gates such as `#![cfg(feature = "conformance")]` apply to the module.
 
-- Each test file stays in place. `tests/it.rs` names it as a module with
-  `#[path = "name.rs"]`. In `d3d`, this target loads
-  `tests/common/mod.rs` once as `crate::common`. Standalone test and
-  benchmark targets declare their own `common` module when they use
-  these helpers.
-- The crate sets `autotests = false`, so cargo no longer builds every
-  file under `tests/` by itself. To keep a new file from silently never
-  running, `it.rs` ends with a shared guard test
-  (`scripts/it_guard.rs`): it fails, with the line to add, when a file
-  under `tests/` is neither a module of `it.rs` nor a `[[test]]` in
-  `Cargo.toml`.
-- A test's name gains its file's name: `cargo test -p d3d --test it
-  scene_camera::` runs `tests/scene_camera.rs`. The filter is a
-  substring, so a name that ends another name needs a skip:
-  `--test it -- disc:: --skip _disc::`. The commands in the docs and
-  file headers were rewritten.
-- Feature-gated files keep their own `#![cfg(feature = "...")]` line,
-  which works on a module.
+| Crate | Files in `it` | Separate targets | Reason for separate targets |
+|---|---:|---:|---|
+| `live-server` | 47 | 0 | Each router harness owns its state and temporary directory |
+| `emit` | 18 | 10 | OS probes, flat RAM, shared fixtures, timing and compiler settings |
+| `kernel` | 16 | 6 | Global allocator, hooks, timing, shared fixtures and disc runs |
+| `runtime` | 12 | 6 | ABI and symbol probes, timing and process-wide fault handling |
 
-Twelve `d3d` files keep a process and a `[[test]]` of their own: the
-benches and corpus runs (`draw_bench`, `draw_churn`, `render_churn`,
-`pipeline_cost`, `shader_corpus`), and the files that time threads,
-count process-wide work or watch the filesystem (`threaded`,
-`threaded_frame_stats`, `vblank_clock`, `visibility_async`,
-`alias_mirror`, `gpu_depth_alias`, `pipeline_cache`).
+The same pattern applies to `engine`, `native-render`, `tags`, `tag-repo-build`,
+`h1-objects`, `h1-convert` and `forge-build`.
 
-**What can differ.** Under `cargo test`, the merged files now share one
-process, where each had its own. The merged crates were chosen and
-checked for that: `h1-objects` and `h1-convert` are pure converters with
-no process-wide state and every test `#[ignore]`d behind a disc; the
-`engine` and `d3d` test files hold no locks or statics shared between
-files, and their temporary paths are distinct. What a read of the code
-cannot rule out is a test that passes only when it has the machine to
-itself. If one turns up, give that file a `[[test]]`; nothing else
-changes. Under nextest there is no difference: every test already gets
-its own process.
+Register each new file in `tests/it.rs` with `#[path = "name.rs"] mod name;`.
+For tests that require a separate process or a specific binary name, add a
+`[[test]]` with an explicit path in the package manifest instead.
+The guard in `scripts/it_guard.rs` checks for omissions.
 
-`sim-bridge`, `sim-objects` and `game` have no more than one test file
-and nothing to merge.
+Under libtest, tests in a group share a process. Nextest starts a process
+per test and keeps the fixture and timing groups in `.config/nextest.toml`.
+Filter by module to run one file's tests.
 
-**Why the other large crates were not merged.** `hooks`, `boot`,
-`kernel`, `runtime`, `emit` and `xapi` have process-wide state that
-tests in different files set: `hooks`'s installed hosts and draw
-counters, `boot::fallback::set_recovery`, `kernel/tests/files.rs`'s
-global allocator, `emit/tests/pgo.rs` setting environment variables, the runtime's signal handler and its 16
-protection regions per process. Merging those needs a test run to
-settle which files can share a process (follow-up 2). `live-server`
-(40 files, the largest saving) belongs to another session.
+```sh
+cargo xtask test -p live-server -E 'test(/^relay::/)'
+cargo xtask test -p kernel -E 'test(/^scheduler::/)'
+```
 
 ### Dependency edges
 
@@ -333,33 +285,15 @@ checkouts of the same commit with two empty target directories, and
 read `kache explain <crate>`: the second must be a hit. The commands
 are in the plan below.
 
-**Through the `target` links.** On the build machine a post-checkout
-hook (`.git/hooks/post-checkout`, calling `target-on-builds.sh`) makes
-each new worktree's `target` a link to
-`/Volumes/Builds/targets/h2recomp/<worktree name>`. That changes
-nothing for the key: cargo still hands rustc `<worktree>/target/...`,
-which differed per worktree before the links too, and the cache
-already had to see past it. A fixed prefix is still not needed, and
-could not be had from links anyway. On the source side cargo works
-from the real path of the current directory, so a linked source path
-does not survive. On the target side the only way to give every tree
-the same target path is to give them the same target, which is the
-shared directory the next section argues against.
+**Through the `target` links.** On the build machine the post-checkout
+hook calls `target-on-builds.sh`. It links each new worktree's `target` to
+`/Volumes/Builds/targets/h2recomp/<worktree name>`. Cargo still passes
+`<worktree>/target/...` to rustc, so the cache must handle different
+worktree prefixes.
 
-The links do change one thing. The cache restores by cloning, and an
-APFS clone cannot cross volumes. The cache's store is still under
-`~/Library/Caches`, a different volume from `/Volumes/Builds`, so until
-it moves, a restore into a linked target has to be a real copy: slower
-than the 1.2 s above and a second copy on disk. The cache reports this
-as "restored without copying, N copied" in `kache stats`; after the
-first build into a linked target that N should still be 0. If it is
-not, moving the store to the builds volume is worth more than anything
-else in this section.
-
-The cache's own settings were not changed. Its binary names switches for
-the adaptive incremental mode and for caching linked executables; what
-they do should be read from its documentation and measured before any
-is set.
+An APFS clone requires both paths to be on the same volume. Check
+`kache stats` for restores that copy data. Keep the cache store on the
+build volume to allow clones.
 
 ### 2. Target directories
 
@@ -403,7 +337,9 @@ a warm one. The hook's `seed-target.py` (machine-local, beside the hook
 in `.git/hooks`) picks the worktree whose working tree differs least
 from the new `HEAD` and has at least 300 debug fingerprints, and clones
 its target with `cp -cR`: an APFS clone, about five seconds, no disk
-until a file changes. Then every tracked file whose content matches the
+until a file changes.
+
+Every tracked file whose content matches the
 seed's (everything outside `git -C <seed> diff --name-only <new HEAD>`)
 gets the seed's file time. Cargo judges a workspace crate's freshness by
 its sources' file times against its fingerprints, so a file with the
@@ -411,7 +347,9 @@ seed's content and the seed's time gets the decision the seed would
 get, and a file that differs keeps its checkout time and rebuilds its
 crate and everything above it. A first `cargo check -p cli` in a new
 worktree two commits from its seed rechecked 35 crates in 31 s; a cold
-one builds about 700. A cold existing worktree is seeded by hand:
+one builds about 700.
+
+A cold existing worktree is seeded by hand:
 `.git/hooks/seed-target.py <worktree> [<seed worktree>]`; it only fills
 an empty target. Lane worktrees (`agent-*`) are not seeded: lanes never
 run cargo, the coordinator checks their branches in its own target, and
@@ -426,8 +364,8 @@ own `target`: the pool worktree is created with `git worktree add`, so
 the hook fires and links it to `/Volumes/Builds/targets/h2recomp/gate-N`
 like any other. Git rewrites only the files that differ between two
 commits, so cargo's file times are right and it rebuilds exactly what
-changed. Two slots match the existing rule of two compiles at once; the
-lease is that rule. Nothing in the repository implements the pool:
+changed.
+
 `cargo xtask test` builds in the checkout it runs in. A pool that runs
 it must not pass `CARGO_TARGET_DIR` on, since that would route a slot
 back into a shared directory.
@@ -460,13 +398,12 @@ nextest's list names the current executables, and every other
 `<stem>-<hash>` executable of the same stem in the same `deps`, with its
 `.d` and `.dSYM`, goes when it is over an hour old.
 
-Then the
-executables the run itself used go too, with their `.d` (`drop_ran`):
-each links the whole dependency tree, the ledger holds what they
-passed, and the next run that needs one relinks it from the libraries.
+`drop_ran` deletes the executables the run used and their `.d` files.
+The ledger records passes. A later run can relink from the libraries.
 With `--disc` the normal tier keeps them for the disc tier, which drops
-them after. Dev builds carry no
-debug info, so every object file (`*.o`) and `.dSYM` bundle in those
+them after.
+
+Dev builds carry no debug info, so every object file (`*.o`) and `.dSYM` bundle in those
 `deps` over an hour old is a leftover and goes too. Libraries are never
 touched here; superseded workspace-crate libraries go by the rule in
 "Older copies of workspace units" below, and kache's unit clean-up drops the rest of the
@@ -677,6 +614,16 @@ package; `-E` passes a nextest filterset. A filtered run skips doctests
 and records nothing in the ledger, since it proves only some tests.
 
 ### 4. The test ledger
+
+The ledger reads file and directory IDs together with one
+`git ls-tree -r -t -z` at HEAD. It hashes each dependency's immediate
+children in Git order, excluding test-only entries and nested packages.
+
+With `-p`, xtask scans Rust sources for outside inputs only in the selected
+packages and their test dependencies. An explicit selection without the
+ledger skips the scan. Automatic selection scans the whole workspace so
+a change to a shared file reaches every reader. See the
+[test planning measurements](notes/2026-12-12-test-planning.md).
 
 xtask records passes in `xtask-ledger` in the cache directory
 ([storage.md](../runtime/vfs/storage.md#host-directories);
@@ -944,10 +891,10 @@ repeated here in short.
 
 | # | What | Command (before and after) | Compare |
 |---|---|---|---|
-| 3 | Test builds of the merged crates, cold | `cargo test --locked --no-run -p d3d -p engine -p h1-objects -p h1-convert` | wall time, executables in `deps`, `du -sh` |
-| 4 | Relink after an edit | `touch crates/platform/d3d/src/lib.rs`, then `cargo test --no-run -p d3d` | wall time: 50 links against 14 |
-| 5 | Same tests, same results | `cargo test -p d3d -p engine` | the `test result` lines sum to the same passed and ignored counts, plus one guard test per crate |
-| 6 | Flakes from sharing a process | `cargo test -p d3d --test it` ten times | every run passes |
+| 3 | Test builds of the merged crates, cold | `cargo build --locked --tests -p live-server -p kernel -p runtime -p emit` | wall time, executables in `deps`, `du -sh` |
+| 4 | Relink after an edit | `touch crates/live/live-server/src/lib.rs`, then repeat step 3 | elapsed time and number of links |
+| 5 | Same tests, same results | `cargo xtask test --no-ledger -p live-server -p kernel -p runtime -p emit` | passed and ignored counts, plus one guard test per crate |
+| 6 | Flakes from sharing a process | `cargo test -p live-server --test it` ten times | every run passes |
 | 7 | Dependencies without debug info | `cargo build -p cli`, cold, then `touch crates/apps/cli/src/main.rs` and again | size of `deps/*.rlib`, link time of `h2` |
 | 8 | The sweep as one command | a loop of `cargo test --no-run -p X` against one `cargo test --no-run -p X -p Y ...` | wall time, and copies per crate: `ls deps \| sed -E 's/-[0-9a-f]{16}.*//' \| sort \| uniq -c \| sort -rn` |
 | 9 | nextest against `cargo test` | `cargo nextest run -p ...` against `cargo test -p ...`, both after `--no-run` | wall time of the run alone |
@@ -992,14 +939,11 @@ These are estimates from the counts above.
 
 ## Follow-ups, ranked
 
-1. **Merge `live-server`'s 40 test files** (2.5 GiB and 40 links of
-   63 MiB per build, more than any other crate). Its owner can use the
-   same `tests/it.rs` and `scripts/it_guard.rs`. Files that bind fixed
-   ports or set process-wide state keep a `[[test]]`.
-2. **Merge `boot`, `kernel`, `runtime`, `emit`, `xapi` and `hooks`**
-   (105 files). Needs test runs: merge everything, run the `it` binary
-   repeatedly, and move each file that fails in company to a
-   `[[test]]`. `boot` first: its executables are the largest.
+1. **Group more integration tests.** Review `boot`, `xapi` and `hooks` for
+   tests that can share a process. Check global state such as installed
+   hosts and recovery handlers before grouping files.
+2. **Measure link cost.** Compare Cargo timings and executable sizes for
+   a test rebuild with warm dependencies.
 3. **Split `boot`.** With incremental compilation off, any edit under
    `boot` compiles 155,000 lines, then `cli`. Its modules fall into
    groups that could be crates of their own, cached and compiled in

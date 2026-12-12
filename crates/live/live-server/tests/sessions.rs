@@ -1,5 +1,5 @@
 //! Session router, signed batches, projection/replay and trusted tunnel source IP.
-mod common;
+use crate::common::*;
 #[path = "common/session_browser.rs"]
 mod session_browser;
 use axum::{
@@ -7,7 +7,6 @@ use axum::{
     extract::ConnectInfo,
     http::{Method, Request, StatusCode},
 };
-use common::*;
 use http_body_util::BodyExt;
 use live_proto::{
     lxm,
