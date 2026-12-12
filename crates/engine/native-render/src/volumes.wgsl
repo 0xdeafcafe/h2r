@@ -482,72 +482,56 @@ fn sample_at(f: vec3u, k: u32, mask: u32, seen: f32) -> Medium {
     return m;
 }
 
-// A workgroup is a 4 x 4 block of columns, `LANES` threads deep in z. The
-// lanes of a column bin its lamps together, each takes every `LANES`th
-// slice (the light of a slice depends on no other slice), and one lane
-// then folds the slices front to back (the only serial step), so a
-// column's 64 slices run in parallel instead of one thread's loop.
-const LANES: u32 = 8u;
-const MAX_SLICES: u32 = 64u;
-const MAX_BINNED: u32 = 16u;
-const NO_SPAN: u32 = 0xffffffffu;
-
-// Per column and lamp: the slices it spans (lo, hi), or NO_SPAN.
-var<workgroup> span: array<vec2u, 256>;
-// Per column and slice: the slice's light (rgb) and transmittance (a),
-// then the integrated (l, t) after the fold.
-var<workgroup> folded: array<vec4f, 1024>;
-
-@compute @workgroup_size(4, 4, 8)
-fn cs_froxels(@builtin(global_invocation_id) id: vec3u, @builtin(local_invocation_id) lid: vec3u) {
-    let inside = id.x < grid.size.x && id.y < grid.size.y;
-    // Every lane reaches every barrier: a column off the grid reads the
-    // edge column's data and stores nothing.
-    let xy = min(id.xy, grid.size.xy - 1u);
-    let col = lid.y * 4u + lid.x;
-    let n = min(grid.size.z, MAX_SLICES);
-    let reach = min(column_reach(xy), grid.right.w);
+@compute @workgroup_size(8, 8, 1)
+fn cs_froxels(@builtin(global_invocation_id) id: vec3u) {
+    if id.x >= grid.size.x || id.y >= grid.size.y {
+        return;
+    }
+    let n = grid.size.z;
+    let reach = min(column_reach(id.xy), grid.right.w);
     // The slices the column marches: through the one holding its reach,
     // and one more for the apply's trilinear read.
     let last = min(u32(clamp(depth_slice(reach), 0.0, 1.0) * f32(n)) + 2u, n);
     // The column's own farthest depth: lamps light no air behind it.
     var seen = OPEN;
     if grid.tiles.x != 0u {
-        seen = tile_far[xy.y * grid.size.x + xy.x];
+        seen = tile_far[id.y * grid.size.x + id.x];
     }
 
     // The column's lamps: each light whose sphere meets the column's
-    // cone, and the slices it spans (binned once a column, not a froxel;
-    // the lanes share the lamps).
-    let ray = grid_ray((vec2f(xy) + 0.5) / vec2f(grid.size.xy));
+    // cone, and the slices it spans (binned once a column, not a froxel).
+    let ray = grid_ray((vec2f(id.xy) + 0.5) / vec2f(grid.size.xy));
     let stretch = length(ray);
     let dir = ray / stretch;
     let widen = length(vec2f(1.0 / (f32(grid.size.x) * grid.proj.x), 1.0 / (f32(grid.size.y) * grid.proj.y))) / stretch;
-    let lamps = min(grid.size.w, MAX_BINNED);
-    for (var i = lid.z; i < lamps; i += LANES) {
+    var mask = 0u;
+    var lo: array<u32, 16>;
+    var hi: array<u32, 16>;
+    for (var i = 0u; i < min(grid.size.w, 16u); i++) {
         let l = grid.lights[i];
         let rel = l.pos_radius.xyz - grid.eye.xyz;
         let s = dot(rel, dir);
         let r = l.pos_radius.w;
         let off = sqrt(max(dot(rel, rel) - s * s, 0.0));
-        var bin = vec2u(NO_SPAN, 0u);
-        if !(s + r <= 0.0 || off > r + max(s, 0.0) * widen * 1.5) {
-            bin = vec2u(
-                u32(clamp(depth_slice(max((s - r) / stretch, grid.eye.w)), 0.0, 1.0) * f32(n)),
-                u32(clamp(depth_slice((s + r) / stretch), 0.0, 1.0) * f32(n)) + 1u,
-            );
+        if s + r <= 0.0 || off > r + max(s, 0.0) * widen * 1.5 {
+            continue;
         }
-        span[col * MAX_BINNED + i] = bin;
+        mask |= 1u << i;
+        lo[i] = u32(clamp(depth_slice(max((s - r) / stretch, grid.eye.w)), 0.0, 1.0) * f32(n));
+        hi[i] = u32(clamp(depth_slice((s + r) / stretch), 0.0, 1.0) * f32(n)) + 1u;
     }
-    workgroupBarrier();
 
     let held_weight = select(0.0, grid.jitter.w, grid.flags.w != 0u);
-    for (var k = lid.z; k < last; k += LANES) {
-        let f = vec3u(xy, k);
+    var l = vec3f(0.0);
+    var t = 1.0;
+    for (var k = 0u; k < last; k++) {
+        let f = vec3u(id.xy, k);
         var here = 0u;
-        for (var i = 0u; i < lamps; i++) {
-            let bin = span[col * MAX_BINNED + i];
-            if k + 1u >= bin.x && k <= bin.y {
+        var bits = mask;
+        while bits != 0u {
+            let i = firstTrailingBit(bits);
+            bits &= bits - 1u;
+            if k + 1u >= lo[i] && k <= hi[i] {
                 here |= 1u << i;
             }
         }
@@ -577,10 +561,8 @@ fn cs_froxels(@builtin(global_invocation_id) id: vec3u, @builtin(local_invocatio
             vis = mix(vis, held.rg, held_weight);
         }
         // An 8-bit texel: dithered so the blend does not stall a step short.
-        let d = (stbn(xy + vec2u(k * 13u, k * 7u), u32(grid.jitter.x) + 8u) - 0.5) / 255.0;
-        if inside {
-            textureStore(visibility_out, f, vec4f(clamp(vis + vec2f(d), vec2f(0.0), vec2f(1.0)), 1.0, 0.0));
-        }
+        let d = (stbn(id.xy + vec2u(k * 13u, k * 7u), u32(grid.jitter.x) + 8u) - 0.5) / 255.0;
+        textureStore(visibility_out, f, vec4f(clamp(vis + vec2f(d), vec2f(0.0), vec2f(1.0)), 1.0, 0.0));
 
         // The light, fresh: the sun through its visibility, the sky's fill
         // over the open upper hemisphere (isotropic: L / 2), the lamps.
@@ -594,34 +576,15 @@ fn cs_froxels(@builtin(global_invocation_id) id: vec3u, @builtin(local_invocatio
         let z1 = slice_depth(f32(k + 1u) / f32(n));
         let st = max(sigma, 1e-7);
         let tr = exp(-st * (z1 - z0) * stretch);
-        folded[col * MAX_SLICES + k] = vec4f(light * ((1.0 - tr) * (sigma / st)), tr);
+        l += t * light * (1.0 - tr) * (sigma / st);
+        t *= tr;
+        textureStore(integrated_out, f, vec4f(l, t));
     }
-    workgroupBarrier();
-
-    // Front to back, one lane a column: past the column's reach the
-    // integrated volume holds the last value.
-    if lid.z == 0u {
-        var l = vec3f(0.0);
-        var t = 1.0;
-        for (var k = 0u; k < n; k++) {
-            if k < last {
-                let s = folded[col * MAX_SLICES + k];
-                l += t * s.rgb;
-                t *= s.a;
-            }
-            folded[col * MAX_SLICES + k] = vec4f(l, t);
-        }
-    }
-    workgroupBarrier();
-
-    if inside {
-        for (var k = lid.z; k < n; k += LANES) {
-            if k >= last {
-                // Nothing is drawn there; the history is marked missing.
-                textureStore(visibility_out, vec3u(id.xy, k), vec4f(0.0));
-            }
-            textureStore(integrated_out, vec3u(id.xy, k), folded[col * MAX_SLICES + k]);
-        }
+    // Past the column's reach: nothing is drawn there; the history is
+    // marked missing and the integrated volume holds the last value.
+    for (var k = last; k < n; k++) {
+        textureStore(visibility_out, vec3u(id.xy, k), vec4f(0.0));
+        textureStore(integrated_out, vec3u(id.xy, k), vec4f(l, t));
     }
 }
 
