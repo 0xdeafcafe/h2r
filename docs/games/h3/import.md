@@ -205,7 +205,12 @@ Each tag group's count includes every occupied slot. The coverage flag reports w
 The opt-in `disc_campaign_inventory_and_sierra_117` test in `crates/games/h3-map/src/campaign_tests.rs` checks all eleven missions.
 On Sierra 117 it follows salted expression links from `mission_jungle` through the named insertion and encounter scripts.
 
-The insertion selects `set_chief_crater` (BSPs 0 and 1). The encounter references `tv_cc_01`, `g_cc_obj_control`, `game_save` and `tv_cc_02` in that order.
+For any selected zone, `Mission::zone_members` returns each source BSP index, its structure and lighting tags, and the matching lightmap row.
+`sierra_117_opening` reads the typed operands of `ins_chief_crater`. It resolves `set_chief_crater` to zone 1 (BSPs 0 and 1) and selects the Chief's solo and co-op profiles separately.
+
+The reader checks all four starts against their teleport flags and the active BSP mask. It retains the authored yaw and pitch in radians and the separate short value of `g_player_start_pitch` used after teleport.
+
+The encounter references `tv_cc_01`, `g_cc_obj_control`, `game_save` and `tv_cc_02` in that order.
 This is a static check of script references. It does not run a mission or create a checkpoint.
 
 ## Import CLI
