@@ -27,6 +27,9 @@
 //! With no campaign installed nothing is hooked and nothing is written.
 
 pub mod legacy_checkpoint;
+mod run;
+pub use run::SavedRun;
+pub(crate) use run::{RunSettings, RETAIL_KEY};
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
@@ -126,19 +129,27 @@ pub fn installed(
     let mut out = Vec::new();
     let mut lines = Vec::new();
     let root = data_root.join("campaigns");
-    let Ok(dirs) = std::fs::read_dir(&root) else {
-        return (out, lines);
-    };
-    let mut dirs: Vec<PathBuf> = dirs
+    let mut dirs: Vec<PathBuf> = std::fs::read_dir(&root)
+        .into_iter()
+        .flatten()
         .filter_map(|e| e.ok().map(|e| e.path()))
         .filter(|p| p.is_dir())
         .collect();
-    dirs.sort();
     let halo1 = store_campaign(data_root);
+    // The loose-tag importer writes level entries, not a campaign folder.
+    // A user-authored manifest still takes precedence over the built-in order.
+    let default_dir = root.join(HALO1_KEY);
+    if !halo1.is_empty() && !dirs.contains(&default_dir) {
+        dirs.push(default_dir.clone());
+    }
+    dirs.sort();
     for dir in dirs {
         let file = dir.join(cl::MANIFEST_FILE);
-        let Ok(text) = std::fs::read_to_string(&file) else {
-            continue;
+        let text = match std::fs::read_to_string(&file) {
+            Ok(text) => text,
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound && dir == default_dir
+                && !halo1.is_empty() => cl::HALO1.to_owned(),
+            Err(_) => continue,
         };
         let mut m = match CampaignManifest::parse(&text) {
             Ok(m) => m,
@@ -531,6 +542,7 @@ pub struct Selection {
     /// Seen as the picker opened: the signed-in profiles, and each
     /// campaign's first level's picture (`bitm` datum) in the loaded map.
     seen: Mutex<Seen>,
+    runs: Mutex<run::Runs>,
     /// Most recent picker press on this visit and its observed screen request.
     pub pick: Mutex<Option<Pick>>,
 }
@@ -562,12 +574,16 @@ impl Default for Selection {
             campaign: AtomicU32::new(RETAIL_CAMPAIGN),
             building: AtomicBool::new(false),
             seen: Mutex::new(Seen::default()),
+            runs: Mutex::default(),
             pick: Mutex::new(None),
         }
     }
 }
 
 impl Selection {
+    pub(crate) fn runs(&self) -> std::sync::MutexGuard<'_, run::Runs> {
+        self.runs.lock().unwrap_or_else(|e| e.into_inner())
+    }
     pub fn seen(&self) -> Seen {
         self.seen.lock().unwrap_or_else(|e| e.into_inner()).clone()
     }
@@ -602,6 +618,10 @@ pub struct CampaignProgress {
     /// The highest map id finished, per difficulty (easy .. legendary);
     /// `-1` none.
     pub finished: [i64; 4],
+    /// Basenames of recorded high marks. A missing mission can reappear
+    /// after a later import, even after a clear in a partial installation.
+    #[serde(default, skip_serializing_if = "no_named_clears")]
+    pub finished_maps: [Vec<String>; 4],
     /// The last level started, `-1` none.
     pub last: i64,
     /// Map basenames survive changes in the order of installed maps.
@@ -611,9 +631,25 @@ pub struct CampaignProgress {
     pub difficulty: Option<u16>,
     #[serde(default)]
     pub checkpoint: bool,
+    /// Absent on saves made before the menu recorded launch settings.
+    #[serde(default)]
+    pub skulls: Option<Vec<String>>,
+    #[serde(default)]
+    pub sandbox: Option<String>,
+}
+
+fn no_named_clears(maps: &[Vec<String>; 4]) -> bool {
+    maps.iter().all(Vec::is_empty)
 }
 
 impl CampaignProgress {
+    pub(crate) fn level<'a>(&self, game: &'a Built) -> Option<&'a cl::BuiltLevel> {
+        game.levels.iter().find(|level| match &self.last_map {
+            Some(name) => level.map == *name,
+            None => i64::from(level.map_id) == self.last,
+        })
+    }
+
     fn fresh() -> Self {
         CampaignProgress {
             finished: [-1; 4],
@@ -628,10 +664,12 @@ impl CampaignProgress {
 #[serde(transparent)]
 pub struct ProgressFile(pub BTreeMap<String, BTreeMap<String, CampaignProgress>>);
 
-/// The progress of every campaign past Halo 2's, per profile, in
+/// Per-profile imported progress and retail checkpoint details in
 /// `<data>/campaigns/progress.toml` (written whole, through a rename).
 pub struct Progress {
     path: Option<PathBuf>,
+    writable: bool,
+    levels: BTreeMap<String, BTreeMap<u32, String>>,
     file: Mutex<ProgressFile>,
 }
 
@@ -662,7 +700,9 @@ impl Progress {
         };
         (
             Progress {
-                path: keep.then_some(path),
+                path: Some(path),
+                writable: keep,
+                levels: BTreeMap::new(),
                 file: Mutex::new(file),
             },
             why,
@@ -673,7 +713,37 @@ impl Progress {
     pub fn memory() -> Self {
         Progress {
             path: None,
+            writable: false,
+            levels: BTreeMap::new(),
             file: Mutex::new(ProgressFile::default()),
+        }
+    }
+
+    /// Resolve named clears once for both the retail list hook and the
+    /// picker. Legacy numeric-only records retain their original meaning.
+    fn index_levels(&mut self, games: &[Built]) {
+        let file = self.file.get_mut().unwrap_or_else(|e| e.into_inner());
+        for game in games {
+            for progress in file.0.values_mut().filter_map(|p| p.get_mut(&game.key)) {
+                for (best, names) in progress.finished.iter_mut().zip(&progress.finished_maps) {
+                    if !names.is_empty() {
+                        *best = game
+                            .levels
+                            .iter()
+                            .filter(|level| names.contains(&level.map))
+                            .map(|level| i64::from(level.map_id))
+                            .max()
+                            .unwrap_or(-1);
+                    }
+                }
+            }
+            self.levels.insert(
+                game.key.clone(),
+                game.levels
+                    .iter()
+                    .map(|level| (level.map_id, level.map.clone()))
+                    .collect(),
+            );
         }
     }
 
@@ -681,6 +751,7 @@ impl Progress {
         let mut file = self.file.lock().unwrap_or_else(|e| e.into_inner());
         let (r, changed) = f(&mut file);
         if changed
+            && self.writable
             && let Some(path) = &self.path
             && let Err(e) = write(path, &file)
         {
@@ -702,32 +773,112 @@ impl Progress {
             let changed = i64::from(map_id) > p.finished[d];
             if changed {
                 p.finished[d] = map_id.into();
+                if let Some(name) = self.levels.get(key).and_then(|levels| levels.get(&map_id))
+                    && !p.finished_maps[d].contains(name)
+                {
+                    p.finished_maps[d].push(name.clone());
+                }
             }
             (changed, changed)
         })
     }
 
     /// Record a launch only after a difficulty has been confirmed.
-    pub fn launched(&self, profile: &str, key: &str, level: &cl::BuiltLevel, difficulty: u16, restore: bool) {
+    pub fn launched(
+        &self,
+        profile: &str,
+        key: &str,
+        level: &cl::BuiltLevel,
+        difficulty: u16,
+        restore: bool,
+    ) {
+        self.record_launch(
+            profile,
+            key,
+            level,
+            difficulty,
+            restore,
+            &RunSettings::default(),
+        );
+    }
+
+    pub(crate) fn record_launch(
+        &self,
+        profile: &str,
+        key: &str,
+        level: &cl::BuiltLevel,
+        difficulty: u16,
+        restore: bool,
+        settings: &RunSettings,
+    ) {
         self.with(|f| {
-            let p = f.0.entry(profile.into()).or_default().entry(key.into())
-                .or_insert_with(CampaignProgress::fresh);
+            let p =
+                f.0.entry(profile.into())
+                    .or_default()
+                    .entry(key.into())
+                    .or_insert_with(CampaignProgress::fresh);
             let before = p.clone();
             p.checkpoint &= restore && p.last_map.as_deref() == Some(level.map.as_str());
             p.last_map = Some(level.map.clone());
             p.last = level.map_id.into();
-            p.difficulty = Some(difficulty.min(3));
+            p.difficulty = (difficulty <= 3).then_some(difficulty);
+            if !p.checkpoint {
+                // A restore still points at the same on-disk checkpoint.
+                // Do not backfill an old save with today's settings.
+                p.skulls.clone_from(&settings.skulls);
+                p.sandbox.clone_from(&settings.sandbox);
+            }
             ((), *p != before)
         })
     }
 
     pub fn checkpoint_saved(&self, profile: &str, key: &str) {
+        self.record_checkpoint(profile, key, None);
+    }
+
+    pub(crate) fn record_checkpoint(
+        &self,
+        profile: &str,
+        key: &str,
+        settings: Option<&RunSettings>,
+    ) {
         self.with(|f| {
             let Some(p) = f.0.get_mut(profile).and_then(|games| games.get_mut(key)) else {
                 return ((), false);
             };
-            let changed = !p.checkpoint;
+            let before = p.clone();
             p.checkpoint = true;
+            if let Some(settings) = settings {
+                p.skulls.clone_from(&settings.skulls);
+                p.sandbox.clone_from(&settings.sandbox);
+            }
+            ((), *p != before)
+        })
+    }
+
+    /// Only an accepted retail checkpoint replaces the saved details.
+    /// There is no retail completion or unlock data in this file.
+    pub(crate) fn retail_checkpoint(
+        &self,
+        profile: &str,
+        map: u32,
+        difficulty: u16,
+        settings: RunSettings,
+    ) {
+        self.with(|f| {
+            let saved = CampaignProgress {
+                last: map.into(),
+                difficulty: Some(difficulty),
+                checkpoint: true,
+                skulls: settings.skulls,
+                sandbox: settings.sandbox,
+                ..CampaignProgress::fresh()
+            };
+            let games = f.0.entry(profile.into()).or_default();
+            let changed = games.get(RETAIL_KEY) != Some(&saved);
+            if changed {
+                games.insert(RETAIL_KEY.into(), saved);
+            }
             ((), changed)
         })
     }
@@ -926,7 +1077,11 @@ pub fn read_disc(disc: &Path) -> anyhow::Result<(Vec<String>, Vec<u32>, Vec<u32>
 
 fn has_installed_halo1(data_root: &Path) -> bool {
     let dir = data_root.join("campaigns").join(HALO1_KEY);
-    let Ok(text) = std::fs::read_to_string(dir.join(cl::MANIFEST_FILE)) else { return false };
+    let text = match std::fs::read_to_string(dir.join(cl::MANIFEST_FILE)) {
+        Ok(text) => text,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => cl::HALO1.to_owned(),
+        Err(_) => return false,
+    };
     let stored = store_campaign(data_root);
     match CampaignManifest::parse(&text) {
         Ok(m) => m.campaign.key == HALO1_KEY && m.levels.iter().any(|l| {
@@ -967,7 +1122,8 @@ pub fn boot_state(data_root: &Path, disc: &Path) -> Option<State> {
             return None;
         }
     };
-    let (progress, why) = Progress::load(data_root.join("campaigns").join(PROGRESS_FILE));
+    let (mut progress, why) = Progress::load(data_root.join("campaigns").join(PROGRESS_FILE));
+    progress.index_levels(&built);
     if let Some(w) = why {
         eprintln!("{w}");
     }

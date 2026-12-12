@@ -1,0 +1,92 @@
+screen: campaign-home
+kind: list
+layout: level_select
+backing: shell
+states:
+  focus-0:
+    focus: 0
+  focus-1:
+    focus: 1
+  focus-2:
+    focus: 2
+widgets:
+  title:
+    component: title
+    text: "Campaign"
+  description:
+    component: description
+    at: [39, -30]
+    size: [221, 103]
+  art.0:
+    component: art
+    at: [-259, 177]
+    size: [128, 256]
+    art: { screen: 11, pane: 0, index: 1, image: 0 }
+  art.1:
+    component: art
+    at: [39, 177]
+    size: [220, 207]
+    art: { screen: 11, pane: 0, index: 0, image: 0 }
+  legend:
+    component: legend
+    prompts: [[A, "SELECT"], [B, "BACK"]]
+  panel.0:
+    component: text.label
+    text: "{panel_0}"
+    at: [-215, 12]
+    size: [116, 22]
+  panel.1:
+    component: text.value
+    text: "{panel_1}"
+    at: [-95, 12]
+    size: [112, 22]
+  panel.2:
+    component: text.label
+    text: "{panel_2}"
+    at: [-215, -11]
+    size: [116, 22]
+  panel.3:
+    component: text.value
+    text: "{panel_3}"
+    at: [-95, -11]
+    size: [112, 22]
+  panel.4:
+    component: text.label
+    text: "{panel_4}"
+    at: [-215, -34]
+    size: [116, 22]
+  panel.5:
+    component: text.value
+    text: "{panel_5}"
+    at: [-95, -34]
+    size: [112, 22]
+  panel.6:
+    component: text.label
+    text: "{panel_6}"
+    at: [-215, -57]
+    size: [116, 22]
+  panel.7:
+    component: text.value
+    text: "{panel_7}"
+    at: [-95, -57]
+    size: [112, 22]
+  panel.8:
+    component: text.label
+    text: "{panel_8}"
+    at: [-215, -80]
+    size: [116, 22]
+  panel.9:
+    component: text.value
+    text: "{panel_9}"
+    at: [-95, -80]
+    size: [112, 22]
+  panel.10:
+    component: text.label
+    text: "{panel_10}"
+    at: [-215, -103]
+    size: [116, 22]
+  panel.11:
+    component: text.value
+    text: "{panel_11}"
+    at: [-95, -103]
+    size: [112, 22]

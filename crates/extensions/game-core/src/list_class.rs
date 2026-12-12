@@ -295,6 +295,11 @@ pub trait Rows: Send + Sync {
     /// The string id of the class's panel text `i` ([`ListClass::panel`]):
     /// set when the screen opens and again whenever the description is;
     /// `None` leaves it empty.
+    /// Optional literal cells corresponding to the panel's text blocks.
+    /// Guest and preview both ask for the focused row's cells.
+    fn focused_panel(&self, _row: i16) -> Option<Vec<String>> {
+        None
+    }
     fn panel_text(&self, _i: usize) -> Option<u32> {
         None
     }
@@ -2529,7 +2534,7 @@ pub async fn row_text(
                 )
                 .await?;
             }
-            set_panel_texts(&cx, screen, &shown, rows.as_ref()).await?;
+            set_panel_texts(&cx, screen, &shown, rows.as_ref(), focused).await?;
             if let Some(id) = description {
                 cx.call(
                     GuestCall::new(points::TEXT_SET.base)
@@ -3172,7 +3177,7 @@ async fn add_panel(
     }
     d.shown.set_panel(screen, widgets);
     if let Some(rows) = &d.rows {
-        set_panel_texts(cx, screen, &d.shown, rows.as_ref()).await?;
+        set_panel_texts(cx, screen, &d.shown, rows.as_ref(), None).await?;
     }
     Ok(())
 }
@@ -3196,7 +3201,20 @@ async fn set_panel_texts(
     screen: u32,
     shown: &Shown,
     rows: &dyn Rows,
+    focused: Option<i16>,
 ) -> Result<(), EntryError> {
+    if let Some(cells) = rows.focused_panel(focused.unwrap_or(0)) {
+        let widgets = shown.panel(screen);
+        cx.write(|m| {
+            for (i, widget) in widgets.into_iter().enumerate().filter(|(_, w)| *w != 0) {
+                let text = cells.get(i).map_or("", String::as_str);
+                set_pane_text_visible(m, widget, !text.is_empty())?;
+                write_literal(m, widget, text)?;
+            }
+            Ok::<_, MemFault>(())
+        })?;
+        return Ok(());
+    }
     let texts: Vec<_> = shown
         .panel(screen)
         .into_iter()

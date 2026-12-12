@@ -4,6 +4,7 @@ use guest_layout::datum::{DatumArray, layout::ACTIVE_COUNT};
 use guest_layout::view::ui;
 use serde_json::{Value, json};
 
+use super::home::{self, Entry};
 use super::{
     INFO_IDS, INFO_ROOM, MAX_ROWS, PREPARED, Picker, SCREEN, State, card_picture, options,
 };
@@ -21,8 +22,13 @@ pub fn inspect(m: &dyn GuestMemory) -> Value {
     let channel = window_object(5, crate::ui_watch::SHARED).unwrap();
     let screen = m.u32(channel + 8).unwrap_or(0);
     let vt = (screen != 0).then(|| m.u32(screen).ok()).flatten();
-    let picker = vt.and_then(crate::list_class::layout_screen) == Some(SCREEN);
-    inspect_menu(m, s, channel, screen, picker)
+    inspect_menu(
+        m,
+        s,
+        channel,
+        screen,
+        vt.and_then(crate::list_class::layout_screen),
+    )
 }
 
 /// The options request actually constructed after the pick. Store only scalar
@@ -34,7 +40,7 @@ pub fn observe_options_request(m: &dyn GuestMemory, s: &State, esp: u32) {
     };
     let arg = |n: u32| m.u32(esp.wrapping_add(4 + n * 4));
     if let (Ok(mask), Ok(window), Ok(slot), Ok(loader)) = (arg(0), arg(1), arg(2), arg(3))
-        && loader == super::OPTIONS_LOADER
+        && matches!(loader, super::OPTIONS_LOADER | super::LEVEL_SELECT_LOADER)
     {
         pick.request = Some(OptionsRequest {
             mask: mask as u16,
@@ -45,14 +51,23 @@ pub fn observe_options_request(m: &dyn GuestMemory, s: &State, esp: u32) {
     }
 }
 
-fn inspect_menu(m: &dyn GuestMemory, s: &State, channel: u32, screen: u32, picker: bool) -> Value {
+fn inspect_menu(
+    m: &dyn GuestMemory,
+    s: &State,
+    channel: u32,
+    screen: u32,
+    layout: Option<&str>,
+) -> Value {
     let dialog = crate::ui_watch::dialog(&ReadGm(m));
     let id = (screen != 0)
         .then(|| m.u16(screen.wrapping_add(0x70)).ok())
         .flatten();
-    let page = match (dialog, picker, screen, id) {
+    let page = match (dialog, layout, screen, id) {
         (Some(_), _, _, _) => "dialog",
-        (None, true, _, _) => "picker",
+        (None, Some(SCREEN), _, _) => "picker",
+        (None, Some(home::SCREEN), _, _) => "home",
+        (None, Some(crate::skulls_screen::SCREEN), _, _) => "setup",
+        (None, Some(crate::skulls_screen::start::SCREEN), _, _) => "start",
         (None, _, 0, _) => "other",
         (None, _, _, Some(0xda)) => "options",
         (None, _, _, Some(0x0b)) => "levels",
@@ -61,17 +76,30 @@ fn inspect_menu(m: &dyn GuestMemory, s: &State, channel: u32, screen: u32, picke
     };
     let key = |id| s.key_of_campaign(id).unwrap_or("halo2");
     let list = screen.wrapping_add(ui::LIST);
-    let campaigns = (page == "picker").then(|| Picker::new(&s.built));
-    let rows: Vec<_> = if let Some(campaigns) = &campaigns {
-        campaigns
+    let games = Picker::new(&s.built);
+    let entries = (page == "home").then(|| home::entries(s, &games));
+    let rows: Vec<String> = if let Some(entries) = &entries {
+        entries
+            .iter()
+            .map(|entry| match entry {
+                Entry::Resume(i, _) => format!("resume.{}", key(games.rows[*i].0)),
+                Entry::New => "new_campaign".into(),
+                Entry::Coop => "co_op".into(),
+            })
+            .collect()
+    } else if page == "picker" {
+        games
             .rows
             .iter()
             .take(MAX_ROWS)
-            .map(|(id, _)| key(*id))
+            .map(|(id, _)| key(*id).to_owned())
             .collect()
+    } else if page == "start" {
+        vec!["start_level".into()]
     } else if page == "options" {
         (0..4)
             .map_while(|row| options::label(options::action(m, list, row).ok()??))
+            .map(str::to_owned)
             .collect()
     } else {
         Vec::new()
@@ -82,20 +110,37 @@ fn inspect_menu(m: &dyn GuestMemory, s: &State, channel: u32, screen: u32, picke
         focused_row_handle(m, channel, list).map(|row| usize::from(row as u16))
     }
     .filter(|&r| r < rows.len());
-    let selected =
-        matches!(page, "options" | "levels" | "difficulty").then(|| key(s.selection.campaign()));
+    let selected = matches!(
+        page,
+        "options" | "levels" | "difficulty" | "setup" | "start"
+    )
+    .then(|| key(s.selection.campaign()));
     let card = focus.and_then(|row| {
-        let id = campaigns.as_ref()?.campaign(row as i16)?;
+        if let Some(entry) = entries.as_ref().and_then(|v| v.get(row)) {
+            let description = crate::layout_glue::string_address(entry.ids().1)
+                .and_then(|at| card_description(m, at));
+            let saved = match entry { Entry::Resume(_,run)=>Some(run), _=>None };
+            return Some(json!({"description":description, "picture_datum":entry.picture(s,&games),
+                "save":saved,"details":saved.map(crate::campaign_info::resume_detail)}));
+        }
+        if page != "picker" { return None; }
+        let id = games.campaign(row as i16)?;
         let description = crate::layout_glue::string_address(INFO_IDS.id(row as u32))
             .and_then(|at| card_description(m, at));
-        Some(json!({"description": description, "picture_datum": card_picture(s, id)}))
+        let seen = s.selection.seen();
+        let store = super::STORE.get().map(|store| store.as_ref());
+        let infos = crate::campaign_info::infos_with_data(&s.built, &games.rows, &s.progress,
+            &seen.profiles, &||store.map(crate::campaign_info::halo1_options).unwrap_or_default(),
+            Some(&s.retail_info()), store);
+        let stats = infos.get(row).map(super::stats::campaign);
+        Some(json!({"description": description, "picture_datum": card_picture(s, id), "stats": stats}))
     });
-    let pick = matches!(page, "picker" | "options")
+    let pick = matches!(page, "home" | "picker" | "options" | "levels")
         .then(|| *s.selection.pick.lock().unwrap_or_else(|e| e.into_inner()))
         .flatten();
     let list_state = match page {
         "options" => Some(list_state(m, screen, ui::CAMPAIGN_OPTIONS_PRESS)),
-        "picker" => Some(list_state(m, screen, ui::CONTROLS_PRESS)),
+        "home" | "picker" | "setup" | "start" => Some(list_state(m, screen, ui::CONTROLS_PRESS)),
         _ => None,
     };
     json!({"installed": true, "page": page, "game": selected, "rows": rows,
@@ -139,14 +184,34 @@ mod tests {
         let mut m = FakeGuest::new();
         let (channel, screen, stack) = (0x1000, 0x2000, 0x3000);
         m.map(screen, 0x1000);
-        let before = inspect_menu(&m, &state, channel, screen, true);
+        let home = inspect_menu(&m, &state, channel, screen, Some(home::SCREEN));
+        assert_eq!(home["page"], "home");
+        assert_eq!(home["rows"], json!(["new_campaign", "co_op"]));
+        let setup = inspect_menu(
+            &m,
+            &state,
+            channel,
+            screen,
+            Some(crate::skulls_screen::SCREEN),
+        );
+        assert_eq!(setup["page"], "setup");
+        let start = inspect_menu(
+            &m,
+            &state,
+            channel,
+            screen,
+            Some(crate::skulls_screen::start::SCREEN),
+        );
+        assert_eq!(start["page"], "start");
+        assert_eq!(start["rows"], json!(["start_level"]));
+        let before = inspect_menu(&m, &state, channel, screen, Some(SCREEN));
         assert!(before["pick"].is_null());
         assert_eq!(
             before["list"]["press_record"],
             screen + ui::LIST + ui::CONTROLS_PRESS
         );
         let _ = picker.press(1);
-        let pick = inspect_menu(&m, &state, channel, screen, true);
+        let pick = inspect_menu(&m, &state, channel, screen, Some(SCREEN));
         assert_eq!(pick["pick"], json!({"campaign": 1, "request": null}));
 
         let loader = super::super::OPTIONS_LOADER;
@@ -155,7 +220,9 @@ mod tests {
             .put_u32(stack + 12, 4)
             .put_u32(stack + 16, 0x5000);
         observe_options_request(&m, &state, stack);
-        assert!(inspect_menu(&m, &state, channel, screen, true)["pick"]["request"].is_null());
+        assert!(
+            inspect_menu(&m, &state, channel, screen, Some(SCREEN))["pick"]["request"].is_null()
+        );
         m.put_u32(stack + 16, loader);
         observe_options_request(&m, &state, stack);
 
@@ -174,7 +241,7 @@ mod tests {
                 press.addr + 0x14,
                 guest_layout::points::CAMPAIGN_OPTION_CHOSEN.base,
             );
-        let menu = inspect_menu(&m, &state, channel, screen, false);
+        let menu = inspect_menu(&m, &state, channel, screen, None);
         assert_eq!(
             menu["pick"]["request"],
             json!({"mask": 1, "window": 5, "slot": 4, "loader": loader})
@@ -189,7 +256,7 @@ mod tests {
         );
 
         state.selection.set_seen(Default::default());
-        assert!(inspect_menu(&m, &state, channel, screen, true)["pick"].is_null());
+        assert!(inspect_menu(&m, &state, channel, screen, Some(SCREEN))["pick"].is_null());
     }
 
     #[test]
@@ -201,19 +268,19 @@ mod tests {
         m.put_u32(ch + 0x34, item)
             .put_u32(item + 0x10, screen + ui::LIST);
         m.set_u16(item + 0x70, 1).unwrap();
-        let picker = inspect_menu(&m, &s, ch, screen, true);
+        let picker = inspect_menu(&m, &s, ch, screen, Some(SCREEN));
         assert_eq!(picker["focused"], "halo2");
         assert!(picker["game"].is_null());
-        assert_eq!(
-            picker["card"],
-            json!({"description": null, "picture_datum": null})
-        );
+        assert!(picker["card"]["description"].is_null());
+        assert!(picker["card"]["picture_datum"].is_null());
+        assert_eq!(picker["card"]["stats"][0], "Bungie");
+        assert_eq!(picker["card"]["stats"][1], "2004");
         let datum = 0xe7ab_0021u32;
         s.cards
             .lock()
             .unwrap()
             .insert(super::super::picker_art::TWO.into(), datum);
-        let picker = inspect_menu(&m, &s, ch, screen, true);
+        let picker = inspect_menu(&m, &s, ch, screen, Some(SCREEN));
         assert_eq!(picker["card"]["picture_datum"], json!(datum));
         s.selection.set(2);
         m.put_u32(screen + 0x70, 0xda);
@@ -229,7 +296,7 @@ mod tests {
             let at = array.element_addr(&m, i32::from(row.index())).unwrap();
             m.set_u16(at + 2, id).unwrap();
         }
-        let menu = inspect_menu(&m, &s, ch, screen, false);
+        let menu = inspect_menu(&m, &s, ch, screen, None);
         assert_eq!(menu["page"], "options");
         assert_eq!(menu["game"], "halo1");
         assert_eq!(menu["rows"], json!(["new_game", "select_level", "co_op"]));

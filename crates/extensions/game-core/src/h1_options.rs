@@ -1,8 +1,8 @@
 //! The sandbox a level is played in, as the "Sandbox" rows on the pregame
 //! screens (docs/games/h1/asset-store.md, "Settings").
 //!
-//! - **Campaign:** on the Skulls page between difficulty and a store
-//!   campaign level (`crate::skulls_screen`), under Start Level and above
+//! - **Campaign:** on Mission Setup between difficulty and confirmation
+//!   (`crate::skulls_screen`), under Review Mission and above
 //!   the skulls. [`CAMPAIGN`] offers Sandbox, Gameplay and AI Characters.
 //!   A opens the value picker.
 //! - **Multiplayer:** a "Sandbox..." row on a custom game's Game Setup
@@ -21,8 +21,7 @@
 //! level's own game, "Native", a sandbox of the set, or "Custom"), and
 //! `game.sandbox.hud`, `.weapons`, `.vehicles` and `.bipeds` the axes it is
 //! made of. A opens
-//! the value picker on either page; left or right steps to the next
-//! choice. The store saves it and ([`install_switches`])
+//! the value picker on either page. Only multiplayer steps sideways. The store saves it and ([`install_switches`])
 //! `crate::sandbox::set` puts the axes' mix id in force at once: the vfs
 //! level backend reads it at the level's next open. The health model and
 //! the HUD follow the image that open serves, not these rows.
@@ -114,7 +113,7 @@ pub static CAMPAIGN_SANDBOX: OptionRow = OptionRow {
 pub static AI_CHARACTERS: OptionRow = OptionRow {
     def: &GAME_SANDBOX_CHARACTERS,
     label: GAME_SANDBOX_CHARACTERS.label,
-    means: &["use the campaign Sandbox.", "use the level's AI.", "Halo 1 AI.", "Halo 2 AI.", "Halo 3 AI."],
+    means: &["match Sandbox.", "the level's AI.", "Halo 1 AI.", "Halo 2 AI.", "Halo 3 AI."],
     explain: "Choose which game's AI characters appear. Follow Sandbox uses the campaign Sandbox choice. \
               Native uses the level's own AI characters. From the next load.",
 };
@@ -197,14 +196,28 @@ pub fn description_id(row: &OptionRow) -> u32 {
     IDS.base + ROW_IDS + PER_ROW * index(row) + MAX_CHOICES
 }
 
-/// `row`'s label showing choice `i`: "Sandbox: Halo 1".
-pub fn label(row: &OptionRow, i: usize) -> String {
-    format!("{}: {}", row.label, choices(row)[i].label)
+/// The level-select skin has 190 units for both the name and value.
+/// Keep the full AI Characters title on the picker and confirmation.
+pub fn inline_name(row: &OptionRow) -> &'static str {
+    if row == &AI_CHARACTERS { "AI" } else { row.label }
 }
 
-/// `row`'s description on the campaign's page: every choice it offers
-/// ([`campaign_choices`]), said plainly.
+/// `row`'s label showing choice `i`: "Sandbox: Halo 1".
+pub fn label(row: &OptionRow, i: usize) -> String {
+    format!("{}: {}", inline_name(row), choices(row)[i].label)
+}
+
+/// Short setup help. The picker has room for the full explanation.
 pub fn description(row: &OptionRow) -> String {
+    if row == &CAMPAIGN_SANDBOX {
+        return "Choose the weapons, vehicles, player models and HUD. Native keeps the level's own set.".into();
+    }
+    if row == &GAMEPLAY {
+        return "Choose the movement, physics, damage and health rules. Native keeps the level's own rules.".into();
+    }
+    if row == &AI_CHARACTERS {
+        return "Choose which game's AI characters appear. Follow Sandbox matches your Sandbox choice.".into();
+    }
     campaign_choices(row)
         .iter()
         .zip(row.means)

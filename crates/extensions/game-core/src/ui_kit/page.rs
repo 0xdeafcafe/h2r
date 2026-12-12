@@ -190,11 +190,24 @@ impl Page for ListPage {
     }
 
     fn spec(&self, focus: &Focus) -> ScreenSpec {
-        ScreenSpec {
+        let mut spec = ScreenSpec {
             focus: focus.0,
             animation: self.class.animation_style(),
             ..(self.spec)()
+        };
+        if let Some(values) = self.class.behaviour().rows.focused_panel(focus.0 as i16) {
+            for (i, (block, text)) in self.class.panel_of().texts.iter().zip(values).enumerate() {
+                spec.texts.push(crate::ui_kit::spec::PaneText {
+                    id: format!("panel.{i}"),
+                    rect: block.block.rect,
+                    font: block.block.font,
+                    colour: block.block.colour,
+                    right: block.right,
+                    text,
+                });
+            }
         }
+        spec
     }
 
     /// The rows [`ListPage::with_states`] named, else the first, middle

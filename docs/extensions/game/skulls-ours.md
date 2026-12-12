@@ -231,10 +231,11 @@ Only a game run shows these.
   from the first encounter, a skull set off stays off, co-op with two named
   profiles keeps a pickup for both, and the `default` profile and `H2_LEVEL`
   fall back as the "Who it is for" bullet says.
-- The Skulls page: a profile with no skull collected starts as retail with
-  no page; a profile with one gets the page after the difficulty; Start
-  Level loads the level on the chosen difficulty from the level select,
-  New Campaign and a lobby's Game Setup; B returns to the difficulty list;
+- Mission Setup opens after difficulty even for a new profile. Review
+  Mission shows the chosen settings and active skulls. Start Level loads
+  the mission from Select Level or New Campaign. B returns to setup and
+  then to difficulty. A lobby difficulty change skips launch confirmation.
+  Check that
   the list is full width less the picture, scrolls past 13 rows, and the
   picture and description fade with the page. Whether co-op reaching
   `difficulty_lobby` (screen 1) needs a page.

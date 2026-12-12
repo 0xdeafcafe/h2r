@@ -2,7 +2,7 @@
 //! (docs/extensions/game/skulls.md "Menu"), on our own list class,
 //! and the flow that puts it there.
 //!
-//! **The flow.** Level select (or New Campaign) → difficulty → the page →
+//! **The flow.** Level select (or New Campaign) → difficulty → setup → review →
 //! the level. The difficulty list's row chosen (`0x2c9d38`, thiscall on the
 //! list, the player chain and a pointer to the row, `ret 8`) stores the
 //! difficulty and goes on: in the list's mode 0 (the level select's and New
@@ -11,15 +11,11 @@
 //! on top; in mode 1 (a lobby's Game Setup changing its difficulty,
 //! `0x2bb945`) it stores the lobby's difficulty and plays the difficulty
 //! screen's out transition, back to the lobby. A `before` hook on it, for
-//! rows 0 to 3, asks the [`PageFlow`]: when the pressing player's profile
-//! has collected a skull, or the level has store campaign options
-//! `crate::h1_options::CAMPAIGN`), it keeps the press ([`Pending`]) and opens
-//! the page instead; otherwise the original runs, as retail.
+//! rows 0 to 3, keeps the press ([`Pending`]) until the player confirms.
 //!
-//! **The page.** The first row is Start Level, followed by any campaign
-//! options and the skulls. A on Start Level goes on. A opens the value
-//! picker on a campaign option or collected skull. B goes back to the difficulty list. X and
-//! Start do nothing (X going on read as a mystery).
+//! **Mission Setup.** Review Mission opens [`start`] over the options and
+//! skulls. A on a setting opens its picker. B returns one screen at a time.
+//! A lobby only sets its difficulty, so it has no launch confirmation.
 //!
 //! **Going on** ([`action`]) runs the kept press the way the game would
 //! have run it from the difficulty list, chosen by the list's mode
@@ -54,6 +50,8 @@
 //! [`skulls_menu`]) on a class with the level select's layout
 //! ([`skulls_menu::LIST_LAYOUT`]), the picture and the description.
 
+pub mod start;
+
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
 use std::time::Duration;
@@ -83,8 +81,8 @@ pub const SCREEN: &str = "skulls";
 /// The difficulty list handler's vtable (`0x2c9c12` stores it): the kept
 /// list is checked against it before its press is run.
 pub const DIFFICULTY_LIST_VTABLE: u32 = 0x0045_d688;
-/// The difficulty list's mode byte: clear from New Campaign, set from
-/// Select Level (`0x2c9d38` reads it).
+/// The difficulty list's mode byte: clear to load the selected level,
+/// set to store the difficulty in a lobby (`0x2c9d38` reads it).
 pub const DIFFICULTY_LIST_MODE: u32 = 0x2a0;
 /// Close the top screen of a window's stack (`eax` the slot, `ecx` the
 /// window, as the generic back handler `0x2300ea` calls it with the
@@ -118,8 +116,18 @@ fn difficulty_name(row: i16) -> &'static str {
 /// the gap between two presses of a thumb.
 pub const GUARD: Duration = crate::ui_kit::input::OPENER_GUARD;
 
+/// The Controls list treats Start as A. Consume it before it can pick
+/// a setting or advance either campaign screen.
+fn campaign_button(kind: u32, button: u32) -> list_class::Button {
+    if kind == list_class::BUTTON_EVENT && button == list_class::START_BUTTON {
+        list_class::Button::Handled
+    } else {
+        list_class::Button::Pass
+    }
+}
+
 /// The page's class: the level select's layout, the picture and the
-/// description. A starts the level, or opens the value picker on a campaign
+/// description. A opens review, or opens the value picker on a campaign
 /// option or a collected skull; it does nothing on a locked one. No left
 /// and right steps. The destructor tells the start flow when the page
 /// closes.
@@ -130,6 +138,19 @@ pub fn class(
     picture: PictureSpec,
     flow: Arc<PageFlow>,
 ) -> ListClass {
+    let setup = skulls_menu::level_select_list(
+        ListClass::with_rows(skulls_menu::FEATURE, SCREEN, screen),
+        layout,
+    )
+    .description(block)
+    .picture(picture)
+    .footer(skulls_menu::REVIEW_FOOTER_ID);
+    campaign_class(setup, flow)
+}
+
+/// Setup and confirmation share the retained difficulty press. Either
+/// screen may be freed when another screen covers it on the same stack.
+fn campaign_class(class: ListClass, flow: Arc<PageFlow>) -> ListClass {
     let on_action = Arc::clone(&flow);
     let act: Action = Arc::new(move |cx, page| {
         let flow = Arc::clone(&on_action);
@@ -142,16 +163,11 @@ pub fn class(
         let flow = Arc::clone(&flow);
         Box::pin(async move { freed(&cx, &flow, page).await })
     });
-    skulls_menu::level_select_list(
-        ListClass::with_rows(skulls_menu::FEATURE, SCREEN, screen),
-        layout,
-    )
-    .description(block)
-    .picture(picture)
-    .action(act)
-    .action_buttons(&[])
-    .on_free(on_free)
-    .footer(skulls_menu::FOOTER_ID)
+    class
+        .action(act)
+        .action_buttons(&[])
+        .buttons(Arc::new(campaign_button))
+        .on_free(on_free)
 }
 
 /// A difficulty press kept while the page is up: what to run to start.
@@ -202,12 +218,24 @@ pub struct Press {
 
 /// The options for an imported store campaign or the retail Halo 2
 /// campaign when its store sandbox is available.
-fn page_options(key: Option<&str>, offered: Option<&[String]>) -> &'static [&'static OptionRow] {
+pub fn page_options(key: Option<&str>) -> &'static [&'static OptionRow] {
+    page_options_with(key, crate::sandbox::offered().as_deref())
+}
+
+fn page_options_with(key: Option<&str>, offered: Option<&[String]>) -> &'static [&'static OptionRow] {
     match key {
-        Some(k) if k.eq_ignore_ascii_case(crate::campaigns::HALO1_KEY) || k.eq_ignore_ascii_case("halo3") => {
+        Some(k)
+            if k.eq_ignore_ascii_case(crate::campaigns::HALO1_KEY)
+                || k.eq_ignore_ascii_case("halo3") =>
+        {
             h1_options::CAMPAIGN
         }
-        Some("halo2") if offered.is_some_and(|ids| ids.iter().any(|id| id == "halo2")) => h1_options::CAMPAIGN,
+        Some(k)
+            if k.eq_ignore_ascii_case("halo2")
+                && offered.is_some_and(|ids| ids.iter().any(|id| id == "halo2")) =>
+        {
+            h1_options::CAMPAIGN
+        }
         _ => &[],
     }
 }
@@ -311,7 +339,7 @@ impl PageFlow {
                 "skulls page: the pressing player is unreadable; starting without the page".into(),
             ));
         };
-        if p.collected == 0 && p.options.is_empty() {
+        if p.from_select && p.collected == 0 && p.options.is_empty() {
             return Decision::Retail(Some(format!(
                 "skulls page: {profile} has no skulls collected and the level has no options; starting as retail"
             )));
@@ -699,6 +727,7 @@ pub fn save_state(flow: &PageFlow, screen: &SkullsScreen) -> Vec<u8> {
     };
     // Every store campaign shows the same set of options (`page_options`).
     w.bool(!screen.options().is_empty());
+    w.str(&serde_json::to_string(&screen.mission()).expect("serializable mission"));
     std::mem::take(w).into_bytes()
 }
 
@@ -737,10 +766,11 @@ pub fn load_state(flow: &PageFlow, screen: &SkullsScreen, bytes: &[u8]) -> Resul
     } else {
         &[]
     };
+    let mission = serde_json::from_str(r.str().map_err(e)?).map_err(|e| e.to_string())?;
     r.finish().map_err(e)?;
     *flow.lock() = (pending, phase);
     if let Some(profile) = profile {
-        screen.open_with(profile, options);
+        screen.open_for(profile, options, mission);
     }
     Ok(())
 }
@@ -775,8 +805,8 @@ pub struct DifficultyPage {
     pub store: Arc<settings::Store>,
 }
 
-/// Whether the difficulty list `list` was opened from Select Level (its
-/// mode byte set), not New Campaign.
+/// The nonzero mode stores the lobby difficulty. Solo level selection
+/// and New Campaign both use the zero mode, which loads a level.
 pub fn from_select_level<M: crate::layout_glue::Gm>(m: &M, list: u32) -> bool {
     m.u8(list.wrapping_add(DIFFICULTY_LIST_MODE))
         .is_some_and(|b| b != 0)
@@ -807,7 +837,7 @@ fn row_chosen(c: &mut Call, page: &DifficultyPage, seen: &AtomicBool) -> Result<
             Some(crate::campaigns::RETAIL_CAMPAIGN) => Some("halo2"),
             _ => None,
         });
-        page_options(key, crate::sandbox::offered().as_deref())
+        page_options(key)
     };
     // The store is read with guest memory released.
     let collected = profile
@@ -845,10 +875,13 @@ fn row_chosen(c: &mut Call, page: &DifficultyPage, seen: &AtomicBool) -> Result<
         if options.is_empty() {
             ""
         } else {
-            "; with the Halo 1 options"
+            "; with campaign options"
         }
     );
-    page.screen.open_with(pending.profile.clone(), options);
+    let mission = (!pending.from_select).then(|| {
+        start::Mission::selected(&*c.ctx.runtime().memory(), map, campaign, pending.row)
+    });
+    page.screen.open_for(pending.profile.clone(), options, mission);
     let mask = 1u32 << pending.player;
     c.answer_async(move |cx| -> EntryFuture {
         Box::pin(async move {
@@ -946,9 +979,11 @@ mod tests {
     }
 
     #[test]
-    fn a_profile_with_no_skulls_goes_straight_to_the_level() {
+    fn a_fresh_profile_can_review_a_mission_but_does_not_interrupt_lobby_changes() {
         let f = unguarded();
-        match f.difficulty(press(3, 0)) {
+        assert_eq!(f.difficulty(press(3, 0)), Decision::Page(kept(3), &[]));
+        f.done();
+        match f.difficulty(Press { from_select: true, ..press(3, 0) }) {
             Decision::Retail(Some(line)) => {
                 assert!(line.contains("no skulls collected"), "{line}")
             }
@@ -1346,12 +1381,12 @@ mod tests {
     fn store_campaigns_get_ai_characters_above_the_skulls() {
         let offered = ["halo2".to_owned()];
         for key in ["halo1", "halo2", "halo3"] {
-            assert_eq!(page_options(Some(key), Some(&offered)), h1_options::CAMPAIGN);
+            assert_eq!(page_options_with(Some(key), Some(&offered)), h1_options::CAMPAIGN);
         }
-        assert!(page_options(Some("halo2"), Some(&[])).is_empty());
-        assert!(page_options(Some("halo2"), None).is_empty());
-        assert!(page_options(Some("other"), Some(&offered)).is_empty());
-        assert!(page_options(None, Some(&offered)).is_empty());
+        assert!(page_options_with(Some("halo2"), Some(&[])).is_empty());
+        assert!(page_options_with(Some("halo2"), None).is_empty());
+        assert!(page_options_with(Some("other"), Some(&offered)).is_empty());
+        assert!(page_options_with(None, Some(&offered)).is_empty());
         let f = unguarded();
         let p = Press {
             options: h1_options::CAMPAIGN,
@@ -1487,6 +1522,7 @@ mod tests {
             Arc::clone(&flow),
         );
         r.add(&c).unwrap();
+        r.add(&Arc::new(start::Start(Arc::clone(&s))).class(Arc::clone(&flow))).unwrap();
         r.add(&DifficultyPage {
             screen: s,
             flow,
@@ -1505,6 +1541,8 @@ mod tests {
             "no row on the difficulty list"
         );
         assert!(text.contains("entry skulls-screen:loader"));
+        assert!(text.contains("entry skulls-start-screen:loader"));
+        assert!(text.contains("entry skulls-start-screen:destructor"));
         assert!(text.contains("entry skulls-screen:event"));
         assert!(text.contains("entry skulls-screen:destructor"));
     }
@@ -1512,7 +1550,7 @@ mod tests {
     #[test]
     fn a_snapshot_carries_the_kept_press_and_the_open_screen() {
         let (f, s) = (flow(), screen());
-        s.open_with("Chief".into(), h1_options::CAMPAIGN);
+        s.open_for("Chief".into(), h1_options::CAMPAIGN, Some(start::Mission::sample()));
         assert!(matches!(f.start(0x7000), Step::Close(_)));
         assert_eq!(f.snapshot_live(), None);
         let bytes = save_state(&f, &s);
@@ -1523,6 +1561,7 @@ mod tests {
         assert_eq!(g.freed(0x7000), Freed::Continue(f.pending().unwrap()));
         assert_eq!(t.profile().as_deref(), Some("Chief"));
         assert_eq!(t.options().len(), h1_options::CAMPAIGN.len());
+        assert_eq!(t.mission(), Some(start::Mission::sample()));
         load_state(&g, &t, &bytes).unwrap();
         assert_eq!(save_state(&g, &t), bytes, "the same state again");
 
