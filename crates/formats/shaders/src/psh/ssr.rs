@@ -308,32 +308,17 @@ fn xps_ssr_trace(r: vec3f) -> vec4f {
     let tmax = min(1.0, min(select(leave.x, 1.0, abs(span.x) < 1e-6), select(leave.y, 1.0, abs(span.y) < 1e-6)));
     let count = clamp(ceil(max(abs(span.x), abs(span.y)) * tmax / stride), 1.0, xps_ssr.march.x);
     let thickness = xps_ssr.march.w;
-    // What the steps share, once: the depth copy's last texel, the
-    // viewport's far edges, the `1/z` slope and the depth full scale.
-    let px_max = vec2i(textureDimensions(xps_ssr_depth, 0)) - 1;
-    let rect_hi = rect.xy + rect.zw;
-    let dk = k1 - k0;
-    let depth_k = xps_ssr.proj.z;
     var lo = 0.0;
     var front = true;
     var z_prev = p0.z;
-    // The walk is pipelined: the copy's texel under the next step is
-    // loaded before this step's test reads the one in hand, so a step's
-    // test does not wait on its own load. Every step's `t`, `s`, `z` and
-    // texel are the ones the unpipelined walk computed; a load past the
-    // viewport is clamped to the copy and unread, the walk returns first.
-    var t = tmax * 1.0 / count;
-    var s = s0 + span * t;
-    var seen = textureLoad(xps_ssr_depth, clamp(vec2i(floor(s)), vec2i(0), px_max), 0) * depth_k;
     for (var i = 1.0; i <= count; i += 1.0) {
-        if (s.x < rect.x || s.y < rect.y || s.x >= rect_hi.x || s.y >= rect_hi.y) {
+        let t = tmax * i / count;
+        let s = s0 + span * t;
+        if (s.x < rect.x || s.y < rect.y || s.x >= rect.x + rect.z || s.y >= rect.y + rect.w) {
             return vec4f(0.0);
         }
-        let t_next = tmax * (i + 1.0) / count;
-        let s_next = s0 + span * t_next;
-        let seen_next = textureLoad(xps_ssr_depth, clamp(vec2i(floor(select(s_next, s, i >= count))), vec2i(0), px_max), 0) * depth_k;
-        let z = 1.0 / (k0 + dk * t);
-        let behind = z - seen;
+        let z = 1.0 / (k0 + (k1 - k0) * t);
+        let behind = z - xps_ssr_scene(s);
         // A ray that was in front of the surface and is now behind it
         // crossed it within the step; one already behind it hits only a
         // surface it is close to.
@@ -343,7 +328,7 @@ fn xps_ssr_trace(r: vec3f) -> vec4f {
             var b = t;
             for (var j = 0.0; j < xps_ssr.march.y; j += 1.0) {
                 let m = 0.5 * (a + b);
-                let zm = 1.0 / (k0 + dk * m);
+                let zm = 1.0 / (k0 + (k1 - k0) * m);
                 if (zm - xps_ssr_scene(s0 + span * m) > 0.0) { b = m; } else { a = m; }
             }
             let hit = s0 + span * b;
@@ -355,9 +340,6 @@ fn xps_ssr_trace(r: vec3f) -> vec4f {
         front = behind <= 0.0;
         if (front) { lo = t; }
         z_prev = z;
-        t = t_next;
-        s = s_next;
-        seen = seen_next;
     }
     return vec4f(0.0);
 }

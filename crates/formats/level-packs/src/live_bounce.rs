@@ -852,7 +852,7 @@ pub struct Knobs {
 
 impl Default for Knobs {
     fn default() -> Self {
-        Self { sky: 1.5, lamps: 2.0, glow: 2.0, fill: 1.0, floor: 0.03, gain: 1.0, bounces: 3, auto: true, view: 0, water: 1.0, shape: None }
+        Self { sky: 1.5, lamps: 3.0, glow: 2.5, fill: 1.0, floor: 0.03, gain: 1.0, bounces: 3, auto: true, view: 0, water: 1.0, shape: None }
     }
 }
 
