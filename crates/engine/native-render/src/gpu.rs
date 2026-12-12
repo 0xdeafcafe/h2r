@@ -540,6 +540,9 @@ struct SunPass {
     shared: crate::sun_world::SunShared,
     depth_draws: SunDrawer,
     geometry: crate::sun_world::SunGeometry,
+    /// The fit the cascades are drawn with (the rows their static depth is
+    /// kept under, `SunDepth::record`).
+    cascades: [crate::sun_world::Cascade; crate::sun_world::CASCADES],
     casters: Vec<crate::sun_tiles_gpu::SunMesh>,
     /// The view's local-light faces and the device that draws them.
     local: Option<(crate::local_shadows::LocalPass, wgpu::Device)>,
@@ -581,7 +584,7 @@ impl SunFrame {
             return;
         }
         if !p.sun_off {
-            p.depth_draws.record(encoder, &p.shared, &p.geometry, &p.casters);
+            p.depth_draws.record(encoder, &p.shared, &p.cascades, &p.geometry, &p.casters);
         }
         if let Some((local, device)) = &p.local {
             local.record(device, encoder, &p.depth_draws, &p.geometry, &p.casters);
@@ -965,6 +968,8 @@ impl GpuWorld {
                 shared: crate::sun_world::current(&sun.device, &sun.shared),
                 depth_draws: Arc::clone(&sun.depth),
                 geometry: sun.geometry.clone(),
+                // Never drawn: the cascades are the draw's earlier walk's.
+                cascades: Default::default(),
                 casters: Vec::new(),
                 local: None,
                 // Nothing of the cascades is drawn: the pass records the
@@ -1194,6 +1199,7 @@ impl GpuWorld {
                 shared,
                 depth_draws: Arc::clone(&sun.depth),
                 geometry: sun.geometry.clone(),
+                cascades,
                 casters,
                 local,
                 cascades_drawn,
