@@ -744,8 +744,8 @@ fn frame(
 }
 
 /// The layered floor's layer-5 pass draws in the Game look on the GPU:
-/// every pixel of the floor the flat view covers is the pass's colour,
-/// and off the floor nothing draws. The floor is seen at a slant, so its
+/// the floor is green, the background black. Only edge pixels can differ
+/// between the two views. The floor is seen at a slant, so its
 /// depth varies across the view. Skipped without a wgpu adapter.
 #[test]
 fn the_layered_floor_draws_its_pass_in_the_game_look() {
@@ -768,26 +768,27 @@ fn the_layered_floor_draws_its_pass_in_the_game_look() {
     };
     let (flat, _, _) = draw(Lighting::Flat);
     let (game, _, _) = draw(Lighting::Game);
-    let floor: Vec<usize> = (0..flat.len())
-        .filter(|&i| flat[i][..3] != [0, 0, 0])
-        .collect();
-    assert!(
-        floor.len() > 200,
-        "the floor fills the view: {}",
-        floor.len()
-    );
-    let green = |p: [u8; 4]| p[1] > 250 && p[0] < 5 && p[2] < 5;
-    let lost: Vec<usize> = floor.iter().copied().filter(|&i| !green(game[i])).collect();
-    assert!(
-        lost.len() * 100 <= floor.len(),
-        "the pass is missing on {} of {} floor pixels, e.g. {:?}",
-        lost.len(),
-        floor.len(),
-        lost.first().map(|&i| game[i]),
-    );
-    for i in (0..flat.len()).filter(|i| !floor.contains(i)) {
-        assert_eq!(game[i][..3], [0, 0, 0], "off the floor, pixel {i}");
+    let floor = |i: usize| flat[i][..3] != [0, 0, 0];
+    let area = (0..flat.len()).filter(|&i| floor(i)).count();
+    assert!(area > 200, "the floor fills the view: {area}");
+    // Game converts through the guest viewport before rasterisation.
+    // Flat uses the target viewport. A subpixel difference at a slanted
+    // edge can move a sample onto the floor or off it.
+    let mut changed = 0;
+    for (i, &[r, g, b, _]) in game.iter().enumerate() {
+        let green = g > 250 && r < 5 && b < 5;
+        assert!(green || [r, g, b] == [0; 3], "unexpected colour at {i}: {r} {g} {b}");
+        if green != floor(i) {
+            let (x, y) = (i % 64, i / 64);
+            let edge = (x > 0 && floor(i - 1) == green)
+                || (x < 63 && floor(i + 1) == green)
+                || (y > 0 && floor(i - 64) == green)
+                || (y < 63 && floor(i + 64) == green);
+            assert!(edge, "coverage changed away from an edge at ({x}, {y})");
+            changed += 1;
+        }
     }
+    assert!(changed * 100 <= area, "coverage changed on {changed} of {area} floor pixels");
 }
 
 /// The invented map draws through the game renderer's debug pass into the
