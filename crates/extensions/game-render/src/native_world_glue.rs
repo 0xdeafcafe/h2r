@@ -436,7 +436,7 @@ impl Host for Glue {
         // the map has no `clds` tag.
         crate::sky_tags::ensure(mem, &map, generation);
         // Its sky light and atmosphere item, from the `content/sky` package.
-        crate::sky_light_package::ensure(&map, generation);
+        crate::sky_light_package::ensure(mem, &map, generation);
         // And its material looks (docs/engine/native-render/material-look.md).
         crate::material_look_package::ensure(&map, generation);
         if !render_bridge::native_world::on(&self.switches) {

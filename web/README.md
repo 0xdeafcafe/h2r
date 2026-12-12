@@ -44,6 +44,10 @@ with `?server=https://live.example.net`.
 
 ## Layout
 
+`index.html` links to setup instructions and [the plain-text guide index](public/llms.txt)
+for visitors without JavaScript. Vite copies that index to `/llms.txt`.
+Keep its GitHub links in sync with the [project README](../README.md).
+
 - `src/state/`: the live store, the stream client, the pure reducer, frames and replays, signature verification.
 - `src/dash/`: the dashboard (the "live" side). `src/stats/`: the stats site. `src/map/`, `src/viewer/`: the 2D map and the 3D viewer.
 - `src/lib/`, `src/styles/`: pure helpers, CSS. `src/shared/`: what the halo2 page shares (the theme tokens, the Michroma face, the brand mark).

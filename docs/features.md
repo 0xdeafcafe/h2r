@@ -4,10 +4,10 @@ Status: Built, as a reference. Each row's state is the state its own page gives;
 Code: the pages linked from each row.
 Switch: none of its own; the switches it names are listed in [switches.md](runtime/switches.md).
 
-Everything h2recomp adds to or replaces in the retail game, in one table,
-with its state and the page that describes it. Then the speed numbers,
-kept in three groups: measured, targets and work in flight. The README
-gives the short version; this page is the full list.
+The [README](../README.md) explains how to run Halo 2. Use the table
+below to check which features work on your platform and find the
+implementation guides. [Speed](#speed) separates measurements from
+targets and work in flight.
 
 **Built**: works in the game or the tools. **Partly built**: some of it
 works, and its page says which part. **Design**: written up, not built.
@@ -29,11 +29,14 @@ works, and its page says which part. **Design**: written up, not built.
 | Platforms | macOS (Metal) | Built | [building](apps/cli/building.md) |
 | | iPhone and iPad app, with touch controls | Built | [iOS](apps/h2host/ios.md) |
 | | Apple TV app: boots to the menu and plays the bundled levels, slowly | Partly built | [tvOS](apps/h2host/tvos.md) |
-| | Windows: the runtime and game module cross-build from a Mac; not run, no host app | Partly built | [windows](apps/app/windows.md) |
+| | Linux desktop and SteamOS on a Steam Machine via Buck2 | Built | [Linux and SteamOS](apps/app/steamos.md) |
+| | Meta Quest 3 streams stereo views from a Mac over USB and returns head and controller poses | Built | [Quest client](../ship/platform/quest/README.md), [head and hands](extensions/game/vr-head-look.md), [menus](extensions/game/vr-menu-panel.md) |
+| | Windows x64 desktop host. Booting from disc on a PC needs hardware verification | Partly built | [windows](apps/app/windows.md) |
 | | Xbox in Developer Mode (UWP app): runs on a Series X and presents frames while the title boots; pads and levels are not verified | Partly built | [xbox](apps/uwp-host/xbox.md) |
 | Graphics | Native GPU renderer, on by default: world, objects, lights, shadows, transparents, decals, particles, fog, water, post, HUD and UI. Scene lists are built in Rust, the guest's opaque handlers are skipped, geometry is cached across frames, and anything it can't take falls back to D3D (`impl.render.native=off` turns it all off) | Built | [native renderer](engine/native-render/native-renderer.md) |
 | | Native and fixed resolutions, arbitrary display aspect, live resize and one copy drawn at display size in every session | Built | [high-res](engine/native-render/post/high-resolution.md) |
-| | Lighting row (Retail, Dynamic): one Graphics row for the lightmaps, the lights, the shadows and contact shade; Dynamic draws the renderer's per-pixel chosen lights with the live sun (`H2_LIGHTING=dynamic`; `evolved` and `vibey` read as `dynamic`) | Built | [graphics-options.md](engine/native-render/post/graphics-options.md), "Lighting" |
+| | Choose Retail lightmaps or Dynamic lighting with per-pixel lights, live shadows and bounce | Built | [Graphics options](engine/native-render/post/graphics-options.md) |
+| | Save a fixed hour or cycle in Studio. Start the clock for a match in Quick Options or with `day_night = true` in the game type | Built, in-game verification pending | [Day and night](engine/native-render/lighting/day-night.md#map-and-match-defaults), [game types](formats/variants/rules-variants.md#quick-options-in-the-lobby) |
 | | 60 and 120 fps over the 30 Hz tick: the setting, determinism harness and the frame owner's display frames between two scenes | Partly built | [high-framerate](extensions/game/high-framerate.md) |
 | Game | Expanded settings screens: Video, Controls, FOV, voice | Built | [settings](formats/settings/settings-menu.md) |
 | | Campaign skulls per profile, a Skulls page, our own skulls | Built | [skulls](extensions/game/skulls.md) |
@@ -50,6 +53,8 @@ works, and its page says which part. **Design**: written up, not built.
 | Halo 1 | Halo 1 campaign levels convert offline into Halo 2 maps for the Halo 2 engine, with Halo 1 assets and a Halo 2 setting | Partly built | [campaign](games/h1/campaign/campaign.md) |
 | | The 13 Halo 1 multiplayer maps convert to Halo 2 maps (collision, BSP, MOPP, objects, shaders) | Built | [h1 multiplayer](games/h1/multiplayer/multiplayer.md) |
 | | Halo 1 maps, bitmaps, models and animations read and converted to Halo 2 tags | Built | [h1 format](games/h1/assets/map-format.md), [models](games/h1/objects/models.md) |
+| Halo 3 | Xbox 360 multiplayer maps in the Halo 2 engine, including Guardian and Construct. The import guide tracks rendering and gameplay by map | Partly built | [Halo 3 import](games/h3/import.md), [materials](games/h3/materials.md) |
+| Sandbox | Switch between the map's native sandbox, Halo 1, Halo 2 and Halo 3. Mix HUD, weapons, vehicles, characters and gameplay in Custom | Built | [Settings](games/h1/asset-store.md#settings), [apply to a running game](extensions/agent/agent-api-sandbox.md) |
 | Input | Remappable bindings, input timelines, typing into the game's keyboard | Built | [input](platform/input/input.md) |
 | | Button icons that follow the pad (Xbox, PlayStation, keyboard); extra button layouts | Built | [icons](platform/input/button-icons.md), [layouts](platform/input/controller-layouts.md) |
 | | DualSense: speaker routing and the mute button; the microphone is a design | Partly built | [PlayStation](platform/audio/playstation-audio.md) |
@@ -60,7 +65,11 @@ works, and its page says which part. **Design**: written up, not built.
 | | Cloud saves: profiles, campaign progress, variants and settings follow the account | Built | [cloud saves](live/cloud-saves/live-cloud-saves.md) |
 | | Web app: dashboard, stats site, live top-down map, replays, admin | Built | [web](../web/README.md), [web-app](live/web/web-app.md), [admin](live/live-server/admin/live-admin.md), [art](live/live-server/art/live-art.md) |
 | | Hosting: Docker with Cloudflare Tunnel, SQLite and R2; or Cloudflare Workers | Built | [hosting](live/live-server/live-hosting.md), [Workers](live/live-worker/live-worker.md) |
-| Editor | `h2-editor`: 3D viewport, placements, tags, HUDs, variants, playlists, UI screens, Halo 1 maps and paired game editing with its own socket API | Built | [guide](apps/studio/guide/editor-guide.md), [API](apps/studio/agent-api/agent-api.md) |
+| Studio | The native editor opens maps, edits tags and follows references across assets. Imports reports the status of each Halo 1 and Halo 3 map | Built | [Guide](apps/studio/guide/editor-guide.md), [imports](apps/studio/imports.md), [tags](apps/studio/tag-editing.md) |
+| | Sketch a map, shape its geometry, light rooms and place AI encounters | Partly built | [Block-out](apps/studio/blockout.md), [geometry](apps/studio/bsp-editing.md), [lighting](apps/studio/light-lens.md), [encounters](apps/studio/encounters.md) |
+| | Preview models, edit textures and audio, pose rigs and tune tracked hands | Partly built | [Models](apps/studio/model-editor.md), [textures](apps/studio/texture-editor.md), [audio](apps/studio/rich-editors.md), [VR](apps/studio/vr-editor.md) |
+| | Edit game types, HUDs, menus, playlists and cinematics. Playtest with bots | Partly built | [Content](apps/studio/guide/editor-guide-content.md), [setup](apps/studio/game-setup.md), [cinematics](apps/studio/cinematics.md), [playtests](apps/studio/playtest.md) |
+| | Review Git changes per asset, stage and commit edits, and work with agents in the editor | Built | [History](apps/studio/project-history.md), [chat](apps/studio/studio-chat.md), [API](apps/studio/agent-api/agent-api.md) |
 | Tools | `h2 lab`: remote builds and agent-driven play, input replay and profiling over SSH | Built | [lab](apps/cli/lab.md) |
 | | Tag decoders (`h2 bitmap`, `sound`, `ui`, `hs`, ...), map builder, profiler, benchmarks | Built | [formats](README.md#data-formats-and-tags-formats), [perf](tools/perf/profiling.md) |
 
@@ -93,9 +102,7 @@ slower than D3D, is in [native-ab.md](graphics/notes/native-ab.md); the
 gameplay frame budget is in
 [gameplay-budget.md](live/sim-bench/notes/gameplay-budget.md).
 
-<p align="center">
-  <img src="images/readme/measured-costs.svg" alt="Bar chart of the measured costs before and after" width="100%">
-</p>
+<img src="images/readme/measured-costs.svg" alt="Bar chart of the measured costs before and after" width="100%">
 
 ### Targets
 
@@ -115,17 +122,13 @@ Built or being built, not measured. The figures are estimates, not timings.
 | SIMD transform and collision | not estimated |
 | Pipelined frames (tick N+1 overlapping frame N) | not estimated |
 
-<p align="center">
-  <img src="images/readme/render-pipeline.svg" alt="Render pipeline before and after: guest front-end, D3D translate, two copies; then native scene lists and one native render" width="100%">
-</p>
+<img src="images/readme/render-pipeline.svg" alt="Render pipeline before and after: guest front-end, D3D translate, two copies; then native scene lists and one native render" width="100%">
 
 ## Roadmap
 
 No dates. Items move when they are measured, not when they are written down.
 
-<p align="center">
-  <img src="images/readme/roadmap.svg" alt="Roadmap: now, next, later" width="100%">
-</p>
+<img src="images/readme/roadmap.svg" alt="Roadmap: now, next, later" width="100%">
 
 **Now**
 
@@ -148,7 +151,7 @@ No dates. Items move when they are measured, not when they are written down.
 
 - 60 and 120 fps over the 30 Hz tick in the game, and the rest of Vibey lighting.
 - Broader recording and sharing in Theater, in-game Forge tools, and Firefight with networked AI.
-- A Windows and Xbox host app.
+- Verify Windows startup from disc and test controllers and levels on Xbox Series X.
 
 ## Not verified
 

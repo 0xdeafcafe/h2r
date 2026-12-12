@@ -171,6 +171,11 @@ pub enum Decision {
 }
 
 impl Decision {
+    /// The host and guests using its block apply the same clock override.
+    pub fn day_night(&self) -> bool {
+        matches!(self, Decision::Apply { ext, .. } if ext.day_night)
+    }
+
     /// The gravity factor to apply (1.0 for none).
     pub fn gravity(&self) -> f32 {
         match self {
@@ -848,6 +853,19 @@ mod tests {
                 .line()
                 .contains("System Link")
         );
+    }
+
+    #[test]
+    fn day_night_runs_on_the_host_and_live_guests_with_an_accepted_variant() {
+        let e = Ext { day_night: true, ..Ext::default() };
+        let host = session(3, true);
+        let guest = session(3, false);
+        assert!(decide(e, None, false).day_night());
+        assert!(decide(e, Some((&host, 2)), false).day_night());
+        assert!(decide(e, Some((&guest, 2)), true).day_night());
+        assert!(!decide(e, Some((&guest, 2)), false).day_night());
+        assert!(!decide(e, Some((&host, SYSTEM_LINK)), false).day_night());
+        assert!(!decide(Ext::default(), None, false).day_night());
     }
 
     #[test]

@@ -177,10 +177,23 @@ fn an_option_change_keeps_the_blocks_crc() {
     );
 }
 
-/// A change to a record the game would not keep is refused by
-/// `record::refused`: said in the row's help, nothing queued, the row
-/// as it was. A record the setter refuses (AL 0) shows the lobby's
-/// record again and says so; its outcome is the refusal.
+#[test]
+fn day_night_changes_only_the_match_clock_and_can_restore_the_map_default() {
+    let (d, changes, record) = opened();
+    let slot = d.rows().iter().position(|r| r.mark == Mark::DayNight).unwrap();
+    assert_eq!(d.rows()[slot].text, "Map default");
+    d.choose(slot, 1);
+    assert_eq!(d.rows()[slot].text, "On");
+    d.choose(slot, 0);
+    let handed = drain(&changes, &d, 1);
+    assert_eq!(handed.len(), 2);
+    let enabled = GameVariant::from_bytes(&handed[0]).unwrap();
+    assert_eq!(enabled.ext(), Ext { day_night: true, ..record.ext() });
+    assert_eq!(handed[1].as_slice(), record.bytes().as_slice());
+}
+
+/// Record validation leaves the row unchanged. A setter refusal restores
+/// the lobby record and reports the refusal in the row's help.
 #[test]
 fn a_refused_record_changes_nothing() {
     use variants::record::{CYCLING, RESPAWN, RESPAWN_MODIFIER};
@@ -241,8 +254,9 @@ fn quick_options_opens_ours_only_for_a_script_variant() {
     let d = Dialog::new(Arc::default());
     d.open(record.clone(), ir.unwrap(), Some(sample_offer()));
     assert_eq!(d.name(), "Superbounce");
-    assert_eq!(d.rows().len(), 5);
-    assert_eq!(d.fill(5), None);
+    assert_eq!(d.rows().len(), 6);
+    assert_eq!(d.fill(5).unwrap().label, "Day-night cycle");
+    assert_eq!(d.fill(6), None);
 }
 
 /// A script with no `quick` line greys the row: its press does nothing,
@@ -258,11 +272,8 @@ fn quick_options_is_greyed_for_a_script_with_no_marks() {
     assert_eq!(entry(found.as_deref(), false), Entry::Retail);
 }
 
-/// The page in every state the preview draws: Superbounce's five rows
-/// (a setting focused, an option, the last), three marks (the last two
-/// slots not drawn) and a refusal said in the row's help; each with the
-/// variant's name in the header, no arrows, the fallback checks clean,
-/// and A opening the picker on a row's values.
+/// Exercise every preview state, including Siege filling all eight slots.
+/// Check the variant title, help, fallback layout and picker.
 #[test]
 fn the_page_draws_in_every_state() {
     let live = Samples::new();
@@ -270,14 +281,14 @@ fn the_page_draws_in_every_state() {
     let names: Vec<&str> = specs.iter().map(|(n, _)| n.as_str()).collect();
     assert_eq!(
         names,
-        ["focus-0", "focus-3", "focus-4", "three-rows", "refused", "siege", "siege-rounds"]
+        ["focus-0", "focus-3", "focus-4", "three-marks", "refused", "siege", "siege-rounds", "siege-clock"]
     );
     for (name, s) in &specs {
         let siege = name.starts_with("siege");
         let rows = match name.as_str() {
-            "three-rows" => 3,
-            _ if siege => 7,
-            _ => 5,
+            "three-marks" => 4,
+            _ if siege => 8,
+            _ => 6,
         };
         assert_eq!(s.rows.len(), rows, "{name}");
         assert_eq!(s.title, "QUICK OPTIONS", "{name}");
@@ -325,12 +336,13 @@ fn the_page_draws_in_every_state() {
             "Starting Weapon",
             "Shields",
             "Bounce points",
-            "Suicide penalty"
+            "Suicide penalty",
+            "Day-night cycle"
         ]
     );
     assert_eq!(
-        lines("three-rows"),
-        ["Respawn Time", "Starting Weapon", "Shields"]
+        lines("three-marks"),
+        ["Respawn Time", "Starting Weapon", "Shields", "Day-night cycle"]
     );
     // Siege's page is every option of its: the marks, then the rest.
     assert_eq!(
@@ -342,7 +354,8 @@ fn the_page_draws_in_every_state() {
             "Capture time (seconds)",
             "Sites",
             "Overtime (seconds)",
-            "Rounds"
+            "Rounds",
+            "Day-night cycle"
         ]
     );
     let focused = |n: &str| {
@@ -358,6 +371,7 @@ fn the_page_draws_in_every_state() {
         "Points for each superbounce, times its place in the chain"
     );
     assert_eq!(focused("refused"), "7 is not a value of Respawn Time");
+    assert!(focused("siege-clock").contains("map clock"));
     assert_eq!(focused("siege-rounds"), "How many rounds; the sides swap at each");
     // A opens the picker on the row's values, the held one focused; left
     // and right step nothing.
@@ -422,7 +436,7 @@ fn sieges_page_changes_every_option_through_a_picker() {
     let d = Arc::new(Dialog::new(Arc::clone(&changes)));
     d.open(record.clone(), Arc::clone(&ir), Some(sample_offer()));
     let rows = d.rows();
-    assert_eq!(rows.len(), 7);
+    assert_eq!(rows.len(), 8);
     assert_eq!(d.name(), "Siege");
     // Game Setup's Quick Options row opens this page for the listed Siege
     // entry, a record on Slayer's index.
@@ -432,7 +446,7 @@ fn sieges_page_changes_every_option_through_a_picker() {
         entry(crate::variant_quick::script_for(&listed.record).as_deref(), true),
         Entry::Ours
     );
-    assert!(d.fill(7).is_none(), "no eighth row");
+    assert_eq!(rows[7].mark, Mark::DayNight);
     for (slot, row) in rows.iter().enumerate() {
         let filled = d.fill(slot).unwrap();
         assert_eq!(filled.label, row.label);

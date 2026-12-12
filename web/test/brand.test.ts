@@ -56,6 +56,29 @@ describe("brand names", () => {
     expect(block).toContain(`content="/${CARD.file}"`);
   });
 
+  test("the dashboard description matches the fallback and the guide links resolve", () => {
+    const html = readFileSync(join(WEB, "index.html"), "utf8");
+    const rust = readFileSync(join(ROOT, "crates/live/live-server/src/page_meta.rs"), "utf8");
+    const description = html.match(/<meta name="description" content="([^"]+)"/)?.[1];
+    expect(description).toContain("Halo 2");
+    expect(rust).toContain(`const DASH: &str = "${description}"`);
+    const repo = "https://github.com/0xdeafcafe/h2r";
+    const fallback = html.match(/<noscript>([\s\S]*?)<\/noscript>/)?.[1];
+    expect(fallback).toContain(`href="${repo}"`);
+    expect(fallback).toContain('href="/llms.txt"');
+    const guides = readFileSync(join(PUBLIC, "llms.txt"), "utf8");
+    const links = [...guides.matchAll(/\]\(([^)]+)\)/g)].map(match => match[1]!);
+    expect(links).toContain(repo);
+    expect(links).toContain(`${repo}/blob/master/docs/README.md`);
+    for (const url of links) {
+      if (url === repo) continue;
+      const prefix = `${repo}/blob/master/`;
+      expect(url.startsWith(prefix)).toBe(true);
+      const path = url.slice(prefix.length).split("#")[0]!;
+      expect(existsSync(join(ROOT, path)), path).toBe(true);
+    }
+  });
+
   test("the server's colours are the app's", () => {
     const rust = readFileSync(join(ROOT, "crates/live/live-server/src/page_meta.rs"), "utf8");
     expect(rust).toContain(`DASH_THEME: &str = "${THEME.dash}"`);
@@ -84,7 +107,7 @@ describe("icons", () => {
   test("every source is the project's own committed art", () => {
     for (const path of Object.values(SOURCES)) {
       expect(existsSync(join(ROOT, path))).toBe(true);
-      expect(path).toMatch(/^(art\/app-icon|platform\/(ios|tvos)\/.*Assets\.xcassets|crates\/apps\/app-icon\/assets|web\/src\/dash\/fonts)\//);
+      expect(path).toMatch(/^(content\/app-icon|ship\/platform\/(ios|tvos)\/.*Assets\.xcassets|crates\/apps\/app-icon\/assets|web\/src\/dash\/fonts)\//);
     }
   });
 

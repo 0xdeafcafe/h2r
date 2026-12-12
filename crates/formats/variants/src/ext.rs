@@ -16,10 +16,11 @@ pub const LEN: usize = 0x24;
 
 const MAGIC: [u8; 2] = *b"hx";
 const VERSION: u8 = 1;
-/// Flag bit 1 is unlimited grenades; the other bits are reserved and read
+/// Flag bit 1 is unlimited grenades, bit 3 starts the day-night cycle. Other bits read
 /// as off (the superbounce game type comes from a rules script, not a flag:
 /// docs/live/superbounce/superbounce.md, "The superbounce game type").
 const UNLIMITED_GRENADES: u8 = 1 << 1;
+const DAY_NIGHT: u8 = 1 << 3;
 const CRC_AT: usize = LEN - 4;
 
 /// The percent scales' range. 100 is the game's own value.
@@ -89,6 +90,8 @@ pub struct Ext {
     /// Movement speed, percent.
     pub speed: u16,
     pub unlimited_grenades: bool,
+    /// Run the map clock for this game. False keeps the authored environment.
+    pub day_night: bool,
     /// Our weapon id for the primary (0: the record's starting weapon).
     pub primary: u16,
     /// Our weapon id for the secondary (0: the record's).
@@ -108,6 +111,7 @@ impl Ext {
         health: 100,
         speed: 100,
         unlimited_grenades: false,
+        day_night: false,
         primary: 0,
         secondary: 0,
         team_size: 0,
@@ -199,11 +203,12 @@ impl Ext {
         let pct = |v: u16| if v == 100 { 0 } else { v };
         b[0..2].copy_from_slice(&MAGIC);
         b[2] = VERSION;
-        b[3] = if self.unlimited_grenades {
-            UNLIMITED_GRENADES
-        } else {
-            0
-        };
+        if self.unlimited_grenades {
+            b[3] |= UNLIMITED_GRENADES;
+        }
+        if self.day_night {
+            b[3] |= DAY_NIGHT;
+        }
         for (i, v) in [
             pct(self.gravity),
             pct(self.damage),
@@ -252,6 +257,7 @@ impl Ext {
             health: pct(u16_at(3)),
             speed: pct(u16_at(4)),
             unlimited_grenades: b[3] & UNLIMITED_GRENADES != 0,
+            day_night: b[3] & DAY_NIGHT != 0,
             primary: u16_at(5),
             secondary: u16_at(6),
             team_size: b[0x12],
@@ -292,6 +298,9 @@ impl Ext {
         }
         if self.unlimited_grenades {
             parts.push("Unlimited grenades".into());
+        }
+        if self.day_night {
+            parts.push("Day-night cycle".into());
         }
         for (id, what) in [(self.primary, "Primary"), (self.secondary, "Secondary")] {
             if id != 0 {
@@ -343,6 +352,7 @@ mod tests {
             health: 150,
             speed: 125,
             unlimited_grenades: true,
+            day_night: false,
             primary: 2,
             secondary: 0,
             team_size: 4,
@@ -418,6 +428,17 @@ mod tests {
         };
         assert_eq!(Ext::decode(&e.encode()), Block::Ext(e));
         assert!(!e.is_default());
+    }
+
+    #[test]
+    fn day_night_round_trips_without_changing_the_script_or_other_flags() {
+        for base in [Ext::default(), some(), scripted(Mode::Rules)] {
+            let enabled = Ext { day_night: true, ..base };
+            let bytes = enabled.encode();
+            assert_eq!(bytes[3], base.encode()[3] | DAY_NIGHT);
+            assert_eq!(Ext::decode(&bytes), Block::Ext(enabled));
+            assert_eq!(Ext { day_night: false, ..enabled }.encode(), base.encode());
+        }
     }
 
     #[test]
