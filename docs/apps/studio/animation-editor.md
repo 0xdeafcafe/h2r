@@ -114,6 +114,7 @@ While the window has focus and no field is being typed in:
 |---|---|
 | K | key the selected channel at the head |
 | Shift+K | key the selected node |
+| Cmd/Ctrl+K | open command search without keying the pose |
 | [ and ] | the track's previous and next key |
 | Delete, Backspace | delete the selected keys |
 

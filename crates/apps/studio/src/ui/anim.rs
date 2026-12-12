@@ -28,8 +28,6 @@ mod edit;
 mod pose;
 mod skeleton;
 
-pub(crate) const PICTURE: [u32; 2] = [480, 360];
-
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Clip {
     Retail(usize),
@@ -75,8 +73,6 @@ struct Gizmo {
 }
 
 pub struct AnimUi {
-    /// The graph chosen in the level dock. Tag IDs are local to a loaded map.
-    pub(super) level_graph: Option<(u64, TagId)>,
     info: Option<(GraphKey, Result<AnimInfo, AnimError>)>,
     clip: Clip,
     model: usize,
@@ -105,7 +101,6 @@ type RestPose = Result<Option<(String, Vec<NodeDefault>)>, AnimError>;
 impl Default for AnimUi {
     fn default() -> Self {
         Self {
-            level_graph: None,
             info: None,
             clip: Clip::Retail(0),
             model: 0,
@@ -528,7 +523,15 @@ fn rig(ui: &Ui, app: &mut App, gpu: &mut Gpu<'_>, st: &mut AnimUi, tag: TagId, i
 /// keys. Only while the window (or one of its panes) has focus and no
 /// text field is being typed in.
 fn shortcuts(ui: &Ui, st: &mut AnimUi, clip: &mut AnimDoc, cx: &pose::Context) {
-    if !ui.is_window_focused_with_flags(FocusedFlags::CHILD_WINDOWS) || ui.io().want_text_input() {
+    // Cmd/Ctrl+K opens the command bar. It must never key a pose in the
+    // focused document, even on the frame before the bar takes focus.
+    let io = ui.io();
+    if !ui.is_window_focused_with_flags(FocusedFlags::CHILD_WINDOWS)
+        || io.want_text_input()
+        || io.key_super()
+        || io.key_ctrl()
+        || io.key_alt()
+    {
         return;
     }
     let node = st.edit.node;

@@ -17,6 +17,40 @@ fn open(test: &str) -> (Temp, App, Api) {
     (t, app, Api::new())
 }
 
+/// Check the actual dock rectangles, including the tag header and sidebar.
+/// The invented graph has no model, so the empty view must reserve its space too.
+#[test]
+fn motion_keeps_the_canvas_and_tracks_visible_at_both_window_sizes() {
+    let (t, mut app, mut api) = open("motion-layout");
+    call(&mut api, &mut app, m::SHELL_OPEN, json!({"tag": TAG}));
+    call(&mut api, &mut app, m::CHAIN_OPEN, json!({"address": format!("tag:{TAG}"), "lens": "primary"}));
+    for [width, height] in [[1600, 1000], [1024, 700]] {
+        let out = t.path(&format!("motion-{width}.png"));
+        let params = json!({"size": [width, height], "out": out.display().to_string()});
+        let got = match api.call(&mut app, m::SHELL_CAPTURE, params) {
+            Ok(got) => got,
+            Err(e) if e.code == code::NO_GPU => return,
+            Err(e) => panic!("{e}"),
+        };
+        let windows = got["windows"].as_array().unwrap();
+        let pane = |id: &str| -> [f32; 4] {
+            let w = windows.iter().find(|w| w["name"].as_str().is_some_and(|s| s.contains(id)))
+                .unwrap_or_else(|| panic!("missing {id} at {width}: {windows:?}"));
+            serde_json::from_value(w["rect"].clone()).unwrap()
+        };
+        let view = pane("##anim-rig-view");
+        let tracks = pane("##anim-track-dock");
+        assert!(view[2] - view[0] >= 300.0 && view[3] - view[1] >= 140.0, "{view:?}");
+        assert!(tracks[1] >= view[3] && tracks[3] <= height as f32, "{view:?} {tracks:?}");
+        assert!(tracks[3] - tracks[1] >= 95.0 && tracks[0] <= view[0] && tracks[2] >= view[2], "{tracks:?}");
+        if width == 1600 {
+            let tree = pane("##anim-rig-skeleton");
+            let pose = pane("##anim-rig-pose");
+            assert!(tree[2] <= view[0] && view[2] <= pose[0] && pose[2] <= width as f32, "{windows:?}");
+        }
+    }
+}
+
 #[test]
 fn anim_save_updates_the_same_map_scoped_item_and_round_trips_keys() {
     let (t, mut app, mut api) = open("anim-save-update");
