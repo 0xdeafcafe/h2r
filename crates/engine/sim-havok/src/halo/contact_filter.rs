@@ -142,5 +142,24 @@ pub fn rejects_with(filters: &ContactFilters, j: &Journal, a: u32, b: u32) -> Re
     Ok(refused)
 }
 
+/// The guest listener's entry (`0x00277a00`, `HAVOK_CONTACT_LISTENER`):
+/// whether the registered filters refuse `event`'s pair. The caller sets
+/// the event's reject word ([`REJECT`]) to 1; the listener's own first test
+/// then returns, and the commit takes the contact out of its manager.
+/// `false` with no filter registered, an event already rejected, or a side
+/// with no entity.
+pub fn refuses_event(j: &Journal, event: u32) -> Result<bool, Fallback> {
+    if REGISTRY.read().unwrap_or_else(|e| e.into_inner()).is_empty() {
+        return Ok(false);
+    }
+    match callback::event_bodies(j, event)? {
+        Some((a, b)) => rejects(j, a, b),
+        None => Ok(false),
+    }
+}
+
+/// The event's reject word.
+pub const REJECT: u32 = 0x20;
+
 #[cfg(test)]
 mod tests;

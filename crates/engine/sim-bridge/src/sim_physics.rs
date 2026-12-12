@@ -48,10 +48,42 @@ impl Feature for NativePhysics {
             }
         }
         install_physics(b);
+        install_contact_filters(b);
         install_bracket(b);
         crate::lifecycle::install(b);
         Ok(())
     }
+}
+
+/// The game contact filters (`sim_havok::halo::contact_filter`) on the
+/// guest contact listener: the commit's listener walk calls it in guest
+/// code, so the filter's test runs at its entry and a refused event gets
+/// its reject word, which the listener's first test answers by returning
+/// (docs/engine/sim-havok/havok-runtime.md, "Keeping a body off the
+/// structure"). With no filter registered nothing is read.
+fn install_contact_filters(b: &mut Builder) {
+    use sim_havok::halo::contact_filter;
+    use sim_havok::mem::{Journal, Words};
+    struct Mem<'a>(&'a dyn guest_layout::memory::GuestMemory);
+    impl Words for Mem<'_> {
+        fn get(&self, addr: u32) -> Option<u32> {
+            self.0.u32(addr).ok()
+        }
+    }
+    b.raw().before(&points::HAVOK_CONTACT_LISTENER, "game contact filters", |call| {
+        let Some(event) = call.arg_u32("event") else {
+            return Ok(hooks::Flow::Continue);
+        };
+        let mut mem = call.ctx.memory();
+        let refused = {
+            let view = Mem(&*mem);
+            contact_filter::refuses_event(&Journal::new(&view), event).unwrap_or(false)
+        };
+        if refused {
+            mem.write_bytes(event.wrapping_add(contact_filter::REJECT), &1u32.to_le_bytes(), 1)?;
+        }
+        Ok(hooks::Flow::Continue)
+    });
 }
 
 fn standalone(
