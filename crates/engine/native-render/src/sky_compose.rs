@@ -16,7 +16,7 @@
 //!
 //! | Term | By day (`w` 1) | At night (`w` 0) |
 //! |---|---|---|
-//! | Dome | painted dome x tint ([`dome_k`]) | the dome's own texels x [`STAR_GAIN`] x `T_view` |
+//! | Dome | painted dome x tint ([`dome_k`]) | the dome's own texels less the star cut ([`star_cut`]) x [`STAR_GAIN`] / (1 - cut) x `T_view` |
 //! | Air added | none ([`air_add`]) | the LUT's in-scatter plus [`NIGHT_AIR`] of the night's floor |
 //! | A body | as lit ([`body_through`]) | x `T_view` (the ring's x `T_view` squared) |
 //! | The ring's foot | gone under [`FOOT_DEGREES`] at every hour ([`foot`]) | the same |
@@ -139,16 +139,52 @@ pub fn dome_weight(day: f32) -> f32 {
 /// The night's share of the dome's own texels: [`STAR_GAIN`] when the sky
 /// has a stars part (all that is left of the dome at night), else
 /// [`DOME_GAIN`].
-pub fn night_gain(stars: bool) -> f32 {
-    if stars { STAR_GAIN } else { DOME_GAIN }
+///
+/// With a stars part the texels under the cut ([`star_cut`], `cut` the
+/// live [`star_cut_now`]) are gone, so the gain is raised by what the cut
+/// takes off a full star: a star of 1 keeps its [`STAR_GAIN`] of
+/// brightness.
+pub fn night_gain(stars: bool, cut: f32) -> f32 {
+    if stars { STAR_GAIN / (1.0 - cut.clamp(0.0, STAR_CUT_MAX)) } else { DOME_GAIN }
+}
+
+/// The night's cut of the stars part's texels: a dome texel under it is
+/// background (the stars bitmap's faint blotches), so a full star is the
+/// only bright point that stays. **Choice**; `sky.star_cut` sets it live.
+pub const STAR_CUT: f32 = 0.35;
+/// The most the cut may be (a gain of `STAR_GAIN / (1 - cut)` stays finite).
+pub const STAR_CUT_MAX: f32 = 0.9;
+
+static STAR_CUT_LIVE: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(STAR_CUT.to_bits());
+
+/// `sky.star_cut`: the live cut, 0 (none) to [`STAR_CUT_MAX`]; a value that
+/// is not finite is left out.
+pub fn set_star_cut(v: f32) {
+    if v.is_finite() {
+        STAR_CUT_LIVE.store(v.clamp(0.0, STAR_CUT_MAX).to_bits(), std::sync::atomic::Ordering::Relaxed);
+    }
+}
+
+/// The live cut (`sky.star_cut`).
+pub fn star_cut_now() -> f32 {
+    f32::from_bits(STAR_CUT_LIVE.load(std::sync::atomic::Ordering::Relaxed))
+}
+
+/// A dome texel after the star cut pass (`volumes.wgsl`'s `fs_sky_star_cut`,
+/// a reverse-subtract blend on the unorm target): `cut` taken off each
+/// channel by the dome's lost share `1 - w`, never under 0. Nothing by day
+/// (`w` 1).
+pub fn star_cut(texel: [f32; 3], w: f32, cut: f32) -> [f32; 3] {
+    let take = (1.0 - w.clamp(0.0, 1.0)) * cut;
+    texel.map(|t| (t - take).max(0.0))
 }
 
 /// The dome's multiplier at a direction: the painted dome's tint by day,
 /// its own texels at the night's gain ([`night_gain`]) through the air at
 /// night, never under [`K_MIN`]. Only a sky with a stars part twinkles
 /// (`volumes.wgsl`'s `sky_k`).
-pub fn dome_k(tint: [f32; 3], t_view: [f32; 3], w: f32, stars: bool) -> [f32; 3] {
-    std::array::from_fn(|c| (w * tint[c] + (1.0 - w) * night_gain(stars) * t_view[c]).max(K_MIN))
+pub fn dome_k(tint: [f32; 3], t_view: [f32; 3], w: f32, stars: bool, cut: f32) -> [f32; 3] {
+    std::array::from_fn(|c| (w * tint[c] + (1.0 - w) * night_gain(stars, cut) * t_view[c]).max(K_MIN))
 }
 
 /// The air laid over everything, bodies included: the in-scatter and the
@@ -409,11 +445,11 @@ mod tests {
         let w = dome_weight(1.0);
         assert_eq!(w, 1.0);
         let tint = [0.8, 0.9, 1.1];
-        assert_eq!(dome_k(tint, tv, w, true), tint);
+        assert_eq!(dome_k(tint, tv, w, true, 0.0), tint);
         assert_eq!(body_through(tv, 0.5, true, w), [1.0; 3]);
         assert_eq!(body_through(tv, 0.5, false, w), [1.0; 3]);
         assert_eq!(air_add([0.3; 3], [0.02; 3], w), [0.0; 3]);
-        let p = pixel([0.4, 0.5, 0.6], ([0.0; 3], 0.0), dome_k(tint, tv, w, true), air_add([0.3; 3], [0.0; 3], w));
+        let p = pixel([0.4, 0.5, 0.6], ([0.0; 3], 0.0), dome_k(tint, tv, w, true, 0.0), air_add([0.3; 3], [0.0; 3], w));
         assert_eq!(p, [0.4 * 0.8, 0.5 * 0.9, 0.6 * 1.1]);
     }
 
@@ -431,7 +467,7 @@ mod tests {
         let tv = t_view(&t, 0.8);
         let floor = [0.02, 0.025, 0.035];
         let air = air_add(night, floor, w);
-        let k = dome_k([1.0; 3], tv, w, true);
+        let k = dome_k([1.0; 3], tv, w, true, 0.0);
         let star = [1.0, 1.0, 1.0];
         let sky = pixel(star, ([0.0; 3], 0.0), k, air);
         let empty_sky = pixel([0.0; 3], ([0.0; 3], 0.0), k, air);
@@ -508,7 +544,7 @@ mod tests {
         let t = tables();
         let tv = t_view(&t, 0.55);
         let w = dome_weight(0.0);
-        let k = dome_k([1.0; 3], tv, w, true);
+        let k = dome_k([1.0; 3], tv, w, true, 0.0);
         let noon_lit = 0.9;
         let night_lit = noon_lit * body_through(tv, 0.55, false, w)[1];
         let old = body_on_target(night_lit, k[1], false);
@@ -542,11 +578,37 @@ mod tests {
     #[test]
     fn a_starless_skys_dome_stays_faint_at_night() {
         let tv = t_view(&tables(), 0.5);
-        let starless = dome_k([1.0; 3], tv, 0.0, false);
-        let starred = dome_k([1.0; 3], tv, 0.0, true);
+        let starless = dome_k([1.0; 3], tv, 0.0, false, 0.0);
+        let starred = dome_k([1.0; 3], tv, 0.0, true, 0.0);
         assert!(starless[1] < 0.3 * starred[1], "{starless:?} against {starred:?}");
         assert!(starless.iter().all(|k| *k >= K_MIN));
-        assert_eq!(dome_k([0.7; 3], tv, 1.0, false), dome_k([0.7; 3], tv, 1.0, true), "by day the same");
+        assert_eq!(dome_k([0.7; 3], tv, 1.0, false, 0.0), dome_k([0.7; 3], tv, 1.0, true, 0.0), "by day the same");
+    }
+
+    /// At night the star cut takes the stars bitmap's faint background to 0,
+    /// a full star keeps its old night brightness through the raised gain,
+    /// and by day (the dome's share 1) nothing changes.
+    #[test]
+    fn the_star_cut_keeps_only_the_bright_points() {
+        let tv = t_view(&tables(), 0.8);
+        let cut = STAR_CUT;
+        let old = |texel: f32| texel * dome_k([1.0; 3], tv, 0.0, true, 0.0)[1];
+        let new = |texel: f32| star_cut([texel; 3], 0.0, cut)[1] * dome_k([1.0; 3], tv, 0.0, true, cut)[1];
+        assert_eq!(new(0.2), 0.0, "a faint background texel under the cut is gone");
+        assert_eq!(new(cut), 0.0);
+        assert!(old(0.2) > 0.0);
+        let (full, was) = (new(1.0), old(1.0));
+        assert!((full - was).abs() < 1e-6, "a full star keeps its brightness: {full} against {was}");
+        assert!(new(0.9) < old(0.9), "a dimmer star is dimmer than it was");
+        // By day the cut is nothing, and the dome's multiplier is the tint's.
+        for texel in [0.0, 0.2, 0.7, 1.0] {
+            assert_eq!(star_cut([texel; 3], 1.0, cut), [texel; 3]);
+        }
+        assert_eq!(dome_k([0.8; 3], tv, 1.0, true, cut), dome_k([0.8; 3], tv, 1.0, true, 0.0));
+        // A sky with no stars part has no gain raised.
+        assert_eq!(night_gain(false, cut), DOME_GAIN);
+        // Half the dome's share gone takes half the cut.
+        assert!((star_cut([1.0; 3], 0.5, cut)[0] - (1.0 - 0.5 * cut)).abs() < 1e-6);
     }
 
     /// No air, no twinkle; more at 20 degrees than overhead; the mean over a
@@ -578,7 +640,7 @@ mod tests {
     /// divided by.
     #[test]
     fn the_domes_multiplier_has_a_floor() {
-        let k = dome_k([0.0; 3], [0.0; 3], 0.0, true);
+        let k = dome_k([0.0; 3], [0.0; 3], 0.0, true, 0.0);
         assert_eq!(k, [K_MIN; 3]);
     }
 

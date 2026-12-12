@@ -1,42 +1,72 @@
 # Outskirts and Metropolis (docs/engine/native-render/post/clouds.md,
-# "Levels"): hazy streaks high over the city, mostly wisps with a few soft
-# fragments, warm in the late sun.
+# "Levels"): hazy streaks high over the city in a warm late sun. A thin,
+# high sheet of wisps drawn out along the wind, mostly see-through, under
+# a broad sheet of cirrus. The sky's own painted cloud layers
+# (`clouds_low2`, `clouds_low`, `ec_misty`, `skysmoke`) are not listed, so
+# the procedural weather places the sheet and both draw.
 # The `clds` tag (docs/engine/native-render/post/clouds.md, "The cloud
 # tag"): every field by its definition name, a field left out at its
-# default.
+# default. The fields' notes are in `multiplayer.clds.yaml`.
 fields:
+  # The veil: its cover where the procedural weather places it, all of
+  # it a deck, its base, its depth (about an eighth of the base), and the
+  # opacity of its fullest column (a typical column is a quarter opaque).
   coverage: 0.35
-  altitude: 550.0
-  thickness: 390.0
-  density: 0.0196
+  deck: 1.0
+  altitude: 1400.0
+  thickness: 170.0
+  opacity: 0.7
+
+  # The drift, the erosion, the style (0 billows, 1 wisps), the stretch
+  # along the wind and the curl.
   wind: [3.0, 0.8]
-  detail: 0.75
+  detail: 0.5
   cloud_type: 0.2
   style: 1.0
   stretch: 3.0
   curl: 1.0
-  shape_size: 3500.0
-  detail_size: 450.0
+
+  # The pattern, the mottle of Halo 2's tile (eight across the dome): the
+  # shape's tile about 0.45 of the base's height, the detail a sixth of it.
+  shape_size: 700.0
+  detail_size: 120.0
   weather_size: 24000.0
+
+  # The light is the sky's and the sun's alone: a warm late sun, the sky
+  # cube for the rest. `ambient` holds where the cube is not drawn.
   sun_tint: [1.0, 0.86, 0.68]
-  sun_strength: 0.7
+  sun_strength: 0.6
   ambient: [0.5, 0.48, 0.46]
-  ambient_bottom: 0.75
+  ambient_bottom: 0.6
   sun_azimuth_deg: 300.0
   sun_elevation_deg: 25.0
-  max_distance: 20000.0
-  horizon_fade_deg: 8.0
+  powder: 0.0
+  multi: 0.7
+  bounce: 0.75
+  silver: 0.4
+  sky_strength: 2.0
+
+  # The reach (the coverage ends from 35% to 80% of it: 10 to 5 degrees
+  # of elevation for this base), the horizon fade, the shafts.
+  max_distance: 22000.0
+  horizon_fade_deg: 6.0
+  sky_depth: 0.999
   shafts: 0.5
-  edge: 1.0
+
+  # The rims: soft.
+  softness: 0.8
+  edge: 0.4
   edge_size: 0.35
-  streak: 5.6
-  thin: 0.7
-  powder: 0.25
-  multi: 0.75
-  bounce: 0.35
-  silver: 0.5
-  sky_strength: 3.0
-  cirrus: 0.6
-  cirrus_altitude: 4000.0
+  streak: 4.0
+  thin: 0.4
+
+  # No grade: the colour is the light's.
+  contrast: 1.0
+  paint: 0.0
+  side: 0.0
+
+  # The second layer: cirrus streaks above the veil.
+  cirrus: 0.5
+  cirrus_altitude: 3600.0
   cirrus_size: 12000.0
   cirrus_stretch: 8.0

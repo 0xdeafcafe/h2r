@@ -9,8 +9,7 @@
 //! strength, the sky's light, the painted tones), its wind, its offset
 //! and its reach: those are the map's, not the cloud's. Lengths are world
 //! units at the scale of the shipped maps' layers
-//! (`content/sky/tags/*.clds.yaml`: bases 700 to 2600, slabs 1400 to
-//! 2900 deep, shape tiles 3000 to 6000). **Clear** sets the cover and the
+//! (`content/sky/tags/*.clds.yaml`). **Clear** sets the cover and the
 //! cirrus to none and keeps the rest.
 use sky_clouds::SkyClouds;
 
